@@ -40,7 +40,7 @@ export function TrialBalanceView() {
               <tbody>{lines.map(r => (
                 <tr key={r.accountCode + (r.isGroup ? 'g' : '')} style={{ ...(r.isGroup ? { fontWeight: 600 } : {}), cursor: r.accountId && !r.isGroup ? 'pointer' : undefined }}
                   title={r.accountId && !r.isGroup ? 'Bấm để xem sổ chi tiết tài khoản này' : undefined}
-                  onClick={() => { if (r.accountId && !r.isGroup) { navStore.ledger = { accountId: r.accountId, from, to }; navStore.go?.('ledger') } }}><td>{r.accountCode}</td>
+                  onClick={() => { if (r.accountId && !r.isGroup) navStore.go?.('ledger', undefined, { ledger: { accountId: r.accountId, from, to } }) }}><td>{r.accountCode}</td>
                   <td style={{ paddingLeft: 8 + 14 * (r.level ?? 0) }}>{r.accountName}</td>
                   {amounts(r).map((v, i) => <td key={i} className="num">{v === '0' ? '' : formatMoney(v)}</td>)}</tr>))}
               </tbody>
@@ -61,7 +61,7 @@ const signed = (v: string) => (v.startsWith('-') ? `${formatMoney(v.slice(1))} C
 
 export function AccountLedgerView() {
   const { accounts, partners } = useCatalog()
-  const jump = navStore.ledger
+  const [jump] = useState(() => navStore.intent?.ledger)
   const [accountId, setAccountId] = useState(jump?.accountId ?? '')
   const [partnerId, setPartnerId] = useState('')
   const [from, setFrom] = useState(jump?.from ?? firstOfMonth())
@@ -72,9 +72,9 @@ export function AccountLedgerView() {
     const q = new URLSearchParams({ accountId, from, to, ...(partnerId ? { partnerId } : {}) })
     await fetchData(() => get<Ledger>(`/reports/account-ledger?${q}`))
   })
-  // Arrived from a trial-balance row: show that account at once, then forget the request.
+  // Arrived from a trial-balance row: show that account at once.
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- chạy một lần khi mở từ dòng bảng cân đối; load đọc state mới nhất mỗi lần gọi
-  useEffect(() => { if (navStore.ledger) { navStore.ledger = undefined; load() } }, [])
+  useEffect(() => { if (jump) load() }, [])
   return (
     <>
       <div className="toolbar">

@@ -3,8 +3,24 @@ export type NavKind = 'Sales' | 'Purchase'
 /** Chứng từ cần mở thẳng (từ danh sách việc cần làm). */
 export type OpenType = 'voucher' | 'invoice' | 'stockDocument' | 'paymentOrder' | 'order' | 'contract' | 'advance' | 'serviceAcceptance' | 'productionOrder' | 'assetRequest'
 export interface OpenTarget { type: OpenType; id: string }
+/** Nguồn để lập chứng từ mới ở màn đích. Chỉ mang khóa: màn đích tải lại nguồn theo phiên, công ty và quyền hiện tại, không tin số liệu của màn đi. */
+export type SourceRef =
+  | { type: 'contract'; id: string }                               // hợp đồng → đơn hàng
+  | { type: 'order'; id: string }                                  // đơn hàng → phiếu kho, hoặc dịch vụ đã nghiệm thu → hóa đơn
+  | { type: 'stockDocument'; id: string }                          // phiếu kho → hóa đơn
+  | { type: 'openItems'; partnerId: string; lineIds: string[] }    // khoản công nợ mở → phiếu thu / chi
+  | { type: 'assetRequest'; id: string }                           // đề nghị mua sắm đã duyệt → thẻ tài sản
+export type SourceType = SourceRef['type']
+/** Ba ý định khác nhau: `open` mở đúng một hồ sơ, `from` lập chứng từ mới từ nguồn, `list` mở danh sách đã lọc. */
 export interface NavIntent {
   open?: OpenTarget
+  from?: SourceRef
+  /** Mở danh sách đúng tập hồ sơ (vd các lệnh chi vừa tạo) hoặc theo trạng thái. */
+  list?: { ids?: string[]; status?: string }
+  /** Sổ chi tiết: tài khoản và khoảng ngày. */
+  ledger?: { accountId: string; from: string; to: string }
+  /** Thiết lập: tab cần mở. */
+  setupTab?: string
   /** Thu/Chi tiền: loại chứng từ (CR, CP, BR, BP) và nghiệp vụ (businessEvent). */
   voucherType?: 'CR' | 'CP' | 'BR' | 'BP'
   businessEvent?: string

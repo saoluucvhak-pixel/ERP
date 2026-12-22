@@ -146,7 +146,7 @@ export function FlowTab({ module: m, labels, counts }: { module: AppModule; labe
           <ul>{m.reports.map(r => <li key={r.label}><button className="link" onClick={() => go(r.screen)}>{r.label}</button></li>)}</ul>
         </div>
       </div>
-      {m.catalogs.length > 0 && <div className="flow-catalogs">{m.catalogs.map(c => <button key={c.label} className="link" onClick={() => { navStore.setupTab = c.tab; go(c.screen) }}>{c.label}</button>)}</div>}
+      {m.catalogs.length > 0 && <div className="flow-catalogs">{m.catalogs.map(c => <button key={c.label} className="link" onClick={() => navStore.go?.(c.screen, undefined, c.tab ? { setupTab: c.tab } : undefined)}>{c.label}</button>)}</div>}
       {Object.keys(counts).length > 0 && <div className="flow-hints">{Object.entries(counts).map(([k, v]) => <span key={k} className="muted">{labels[k]}: <b>{v}</b> việc đang chờ</span>)}</div>}
     </div>
   )

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { get, post, put, type OpenItem, type Voucher } from './api'
-import { AccountSelect, ErrorBox, navStore, PartnerSelect, STATUS_VI, TYPE_VI, useAction, useCatalog, FlowStrip } from './common'
+import { useFresh } from './fresh'
+import { useSourceRef } from './opentarget'
+import { addOpenItems, pickItem, settleProblem, unlinkAll, type SettleLine } from './settleLines'
+import { AccountSelect, DoneMsg, ErrorBox, navStore, voucherLink, PartnerSelect, STATUS_VI, TYPE_VI, useAction, useCatalog, FlowStrip } from './common'
 import { useUnsavedWhenChanged } from './unsaved'
 import { addMoney, daysBefore, formatDate, formatMoney, parseMoney, today } from './money'
 
@@ -13,7 +16,9 @@ const EVENTS: Record<string, { value: string; label: string; needsPartner: boole
        { value: 'INTERNAL_TRANSFER', label: 'Chuyển tiền nội bộ', needsPartner: false, needsCounter: true }],
 }
 
-interface DocLine { amount: string; counterAccountId: string; settle: string; description: string; dueDate?: string }
+interface DocLine extends SettleLine { counterAccountId: string; description: string; dueDate?: string }
+interface DocOpenItems { accountCode: string | null; items: OpenItem[]; otherAccounts: { accountId: string; accountCode: string; open: string }[]; pending: { journalLineId: string; type: 'voucher' | 'paymentOrder'; id: string; number: string; amount: string }[] }
+const blank = (): DocLine => ({ amount: '', counterAccountId: '', settle: '', description: '' })
 
 /** Phiếu thu/chi, báo Nợ/Có: định khoản do Posting Rule Engine sinh ra theo nghiệp vụ được chọn. */
 /** Sửa phiếu Nháp: dựng lại form từ chứng từ đã lưu (dòng đối ứng = dòng khác TK quỹ/ngân hàng chính); lưu bằng PUT /documents. */
@@ -24,20 +29,19 @@ function linesOf(v: Voucher): DocLine[] {
 
 export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | null; onDone?: () => void }) {
   const { accounts, partners } = useCatalog()
-  // Arrived from the revenue cycle's receivable queue: prefill a customer receipt that settles that invoice (consumed once).
-  const [prefill] = useState(() => { const r = voucher ? undefined : navStore.receipt; navStore.receipt = undefined; return r })
+  // Mở từ khoản công nợ (chờ thu tiền, công nợ, chờ thanh toán): chỉ nhận đối tượng và ID khoản; số còn lại lấy từ máy chủ.
+  const source = useSourceRef('openItems'), from = voucher ? undefined : source
   // Ý định từ "Thêm nhanh" (Thu / Chi): App xóa sau khi dựng xong, nên đọc trong lúc render là an toàn kể cả khi dựng hai lần.
   const [intent] = useState(() => (voucher ? undefined : navStore.intent))
   const [type, setType] = useState(voucher?.voucherType ?? intent?.voucherType ?? 'CR')
   const [event, setEvent] = useState(voucher?.businessEvent ?? intent?.businessEvent ?? 'CUSTOMER_RECEIPT')
   const [date, setDate] = useState(voucher?.postingDate ?? today())
   const [description, setDescription] = useState(voucher?.description ?? '')
-  const [partnerId, setPartnerId] = useState(voucher?.partnerId ?? prefill?.partnerId ?? '')
+  const [partnerId, setPartnerId] = useState(voucher?.partnerId ?? from?.partnerId ?? '')
   const [cpName, setCpName] = useState(voucher?.counterpartyName ?? '')
   const [cpUnit, setCpUnit] = useState(voucher?.counterpartyUnit ?? '')
   const [mainAccountId, setMainAccountId] = useState(voucher?.mainAccountId ?? '')
-  const [lines, setLines] = useState<DocLine[]>(voucher ? linesOf(voucher) : [{ amount: prefill ? formatMoney(prefill.amount) : '', counterAccountId: '', settle: prefill?.settleJournalLineId ?? '', description: '' }])
-  const [openItems, setOpenItems] = useState<OpenItem[]>([])
+  const [lines, setLines] = useState<DocLine[]>(voucher ? linesOf(voucher) : [blank()])
   useUnsavedWhenChanged([type, event, date, description, partnerId, cpName, cpUnit, mainAccountId, lines], !!voucher)   // phiếu đang sửa do màn gọi quản lý
   const [created, setCreated] = useState<Voucher | null>(null)
   const [balance, setBalance] = useState<string | null>(null)
@@ -50,17 +54,26 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
   // Đổi loại phiếu thì về nghiệp vụ mặc định của loại đó; lần dựng đầu giữ nghiệp vụ đã chọn (từ phiếu sửa hoặc Thêm nhanh).
   const prevType = useRef(type)
   // oxlint-disable-next-line react/set-state-in-effect -- đổi loại phiếu thì về nghiệp vụ mặc định
-  useEffect(() => { if (!voucher) { if (prevType.current !== type) setEvent(EVENTS[type][0].value); setMainAccountId('') } prevType.current = type }, [type, voucher])
+  useEffect(() => { if (!voucher) { if (prevType.current !== type) { setEvent(EVENTS[type][0].value); setLines(unlinkAll) } setMainAccountId('') } prevType.current = type }, [type, voucher])
+  // Khoản mở theo đúng loại phiếu, nghiệp vụ, đối tượng và ngày đang chọn; đổi điều kiện thì danh sách cũ hết hiệu lực ngay, phản hồi muộn bị bỏ.
+  const itemsKey = `${type}|${event}|${partnerId}|${date}`
+  const { value: open, ready: openReady, load: loadOpen } = useFresh<DocOpenItems>(itemsKey)
+  const openItems = open?.items ?? []
+  const applied = useRef(false)
   useEffect(() => {
-    const acc = accounts.find(a => a.openItemNature === arapRole)
-    // oxlint-disable-next-line react/set-state-in-effect -- tải khoản mở khi đổi đối tượng/ngày
-    if (!acc || !partnerId) { setOpenItems([]); return }
-    const q = new URLSearchParams({ accountId: acc.id, partnerId, asOf: date })
-    get<OpenItem[]>(`/settlement/open-items?${q}`)
-      // Foreign-currency invoices are settled at their book rate through "Ngoại tệ → Thu/chi theo hóa đơn".
-      .then(items => setOpenItems(items.filter(i => i.side === (arapRole === 'Receivable' ? 'Debit' : 'Credit') && !i.foreignCurrency)))
-      .catch(() => setOpenItems([]))
-  }, [accounts, arapRole, partnerId, date])
+    if (!arapRole || !partnerId || !date) return
+    loadOpen(() => get<DocOpenItems>(`/documents/open-items?${new URLSearchParams({ documentType: type, businessEvent: event, partnerId, date })}`)).then(r => {
+      if (!r || !from || applied.current) return
+      applied.current = true
+      const mine = r.items.filter(i => from.lineIds.includes(i.journalLineId))
+      setLines(ls => addOpenItems(ls, mine, x => ({ ...blank(), ...x })))
+      setDescription(d => d || (mine.length ? `${type.startsWith('B') ? 'Chuyển khoản, ' : ''}${type.endsWith('R') ? 'Thu tiền' : 'Trả tiền'} theo ${mine.map(i => i.voucherNumber).join(', ')}`.slice(0, 250) : ''))
+      if (mine.length < from.lineIds.length) setError(new Error('Khoản công nợ vừa chọn không còn mở, là khoản ngoại tệ (dùng màn Ngoại tệ), hoặc nằm ở tài khoản mà nghiệp vụ này không thanh toán.'))
+    }).catch(setError)
+  }, [arapRole, type, event, partnerId, date, created, from, loadOpen, setError])
+  const pickPartner = (id: string) => { if (id !== partnerId) setLines(unlinkAll); setPartnerId(id) }
+  const pickEvent = (v: string) => { if (v !== event) setLines(unlinkAll); setEvent(v) }
+  const problem = settleProblem(lines, openItems, openReady)
 
   // Fund balance up to the document date (posted entries only) and the latest documents touching that fund.
   useEffect(() => {
@@ -81,6 +94,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
   const save = () => run(async () => {
     const amounts = lines.map(l => parseMoney(l.amount))
     if (amounts.some(a => a == null)) { setError(new Error('Có dòng số tiền không hợp lệ.')); return }
+    if (problem) { setError(new Error(problem)); return }
     const body = {
       documentType: type, businessEvent: event, voucherDate: voucher?.voucherDate ?? date, postingDate: date, description,
       partnerId: partnerId || null, mainAccountId: mainAccountId || null, counterpartyName: cpName.trim() || null, counterpartyUnit: cpUnit.trim() || null,
@@ -89,7 +103,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
     if (voucher) { await put(`/documents/${voucher.id}?rowVersion=${voucher.rowVersion}`, body); onDone?.(); return }
     const v = await post<Voucher>('/documents', body)
     setCreated(v)
-    setLines([{ amount: '', counterAccountId: '', settle: '', description: '' }])
+    setLines([blank()])
   })
 
   const upd = (i: number, p: Partial<DocLine>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
@@ -104,7 +118,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
         { label: 'Sổ quỹ, đối chiếu', journal: false, screen: 'ledger', count: 'kiểm kê quỹ định kỳ' },
       ]} />
       <ErrorBox error={error} />
-      {created && <div className="msg ok">Đã tạo {TYPE_VI[created.voucherType]} {created.number} (Nháp, {formatMoney(created.totalDebit)}). Gửi duyệt và ghi sổ ở màn hình Chứng từ.</div>}
+      <DoneMsg done={created && { text: `Đã tạo ${TYPE_VI[created.voucherType]} ${created.number} (Nháp, ${formatMoney(created.totalDebit)}). Còn gửi duyệt và ghi sổ.`, links: [voucherLink(created.id, created.number)] }} />
       {mainAccountId && balance != null && <div className={overdraw ? 'msg error' : 'msg ok'}>
         Số dư đã ghi sổ đến {formatDate(date)}: <b>{formatMoney(balance)}</b>
         {outflow && total !== '0' && <> · Phiếu này chi <b>{formatMoney(total)}</b> → còn {formatMoney(addMoney([balance, '-' + total]))}</>}
@@ -118,7 +132,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
             </select>
           </label>
           <label>Nghiệp vụ
-            <select value={event} onChange={e => setEvent(e.target.value)}>
+            <select value={event} onChange={e => pickEvent(e.target.value)}>
               {EVENTS[type].map(e => <option key={e.value} value={e.value}>{e.label}</option>)}
             </select>
           </label>
@@ -126,7 +140,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
           <label>{cashKind === 'Cash' ? 'Quỹ' : 'Tài khoản ngân hàng'}
             <AccountSelect accounts={accounts} value={mainAccountId} onChange={setMainAccountId} filter={a => a.cashKind === cashKind} />
           </label>
-          {ev.needsPartner && <label>Đối tượng<PartnerSelect partners={partners} value={partnerId} onChange={setPartnerId} /></label>}
+          {ev.needsPartner && <label>Đối tượng<PartnerSelect partners={partners} value={partnerId} onChange={pickPartner} /></label>}
           <label>Họ tên người {outflow ? 'nhận' : 'nộp'} tiền<input value={cpName} maxLength={200} onChange={e => setCpName(e.target.value)} placeholder={partners.find(p => p.id === partnerId)?.name ?? 'nếu khác đối tượng'} /></label>
           <label>Đơn vị / địa chỉ<input value={cpUnit} maxLength={300} onChange={e => setCpUnit(e.target.value)} placeholder={partners.find(p => p.id === partnerId)?.address ?? ''} /></label>
           <label style={{ flex: 1, minWidth: 220 }}>Diễn giải<input value={description} onChange={e => setDescription(e.target.value)} /></label>
@@ -142,20 +156,22 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
                 {ev.needsCounter && <td><AccountSelect accounts={accounts} value={l.counterAccountId} onChange={id => upd(i, { counterAccountId: id })}
                   filter={a => (event === 'INTERNAL_TRANSFER' ? a.cashKind !== 'None' : a.cashKind === 'None')} ariaLabel="TK đối ứng" /></td>}
                 {ev.needsPartner && <td>
-                  <select value={l.settle} aria-label="Chứng từ công nợ" onChange={e => {
-                    const item = openItems.find(o => o.journalLineId === e.target.value)
-                    upd(i, { settle: e.target.value, amount: item && !l.amount ? formatMoney(item.open) : l.amount })
-                  }}>
+                  <select value={l.settle} aria-label="Chứng từ công nợ" onChange={e => { const item = openItems.find(o => o.journalLineId === e.target.value); setLines(ls => ls.map((x, j) => (j === i ? pickItem(x, item) : x))) }}>
+                    {l.settle && !openItems.some(o => o.journalLineId === l.settle) && <option value={l.settle}>{openReady ? 'Khoản không còn mở — chọn lại' : 'Đang tải khoản công nợ…'}</option>}
                     <option value="">(ứng trước / chưa phân bổ)</option>
                     {openItems.map(o => <option key={o.journalLineId} value={o.journalLineId}>{o.voucherNumber} · {formatDate(o.postingDate)} · còn {formatMoney(o.open)}</option>)}
-                  </select></td>}
+                  </select>
+                  {open?.pending.filter(p => p.journalLineId === l.settle && p.id !== voucher?.id).map(p => <div key={p.id} className="muted">Đã có {p.type === 'voucher' ? 'phiếu' : 'lệnh chi'} chưa ghi sổ {p.number} ({formatMoney(p.amount)}) cho khoản này. <button className="link" onClick={() => navStore.go?.(p.type === 'voucher' ? 'vouchers' : 'bank', undefined, { open: { type: p.type, id: p.id } })}>Mở {p.number}</button></div>)}</td>}
                 <td><input aria-label="Diễn giải dòng" value={l.description} onChange={e => upd(i, { description: e.target.value })} /></td>
                 <td><button aria-label="Xóa dòng" onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>✕</button></td>
               </tr>
             ))}
           </tbody>
         </table>
-        <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, { amount: '', counterAccountId: '', settle: '', description: '' }])}>+ Thêm dòng</button>
+        <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, blank()])}>+ Thêm dòng</button>
+        {ev.needsPartner && openReady && openItems.some(o => !lines.some(l => l.settle === o.journalLineId)) && <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => setLines(ls => addOpenItems(ls, openItems, x => ({ ...blank(), ...x })))}>+ Thêm mọi khoản còn mở ({openItems.length})</button>}
+        {problem && <div className="msg error">{problem}</div>}
+        {!!open?.otherAccounts.length && <p className="muted">Đối tượng còn số mở ở tài khoản khác ({open.otherAccounts.map(o => `${o.accountCode}: ${formatMoney(o.open)}`).join('; ')}); nghiệp vụ này chỉ thanh toán được khoản ở {open.accountCode}.</p>}
         {recent.length > 0 && <><h3>Phiếu gần đây của {cashKind === 'Cash' ? 'quỹ' : 'tài khoản'} này</h3>
           <table className="grid"><thead><tr><th>Ngày</th><th>Số</th><th>Diễn giải</th><th className="num">Số tiền</th><th>Trạng thái</th></tr></thead><tbody>
             {recent.map(v => <tr key={v.id}><td>{formatDate(v.postingDate)}</td><td>{v.number}</td><td>{v.description}</td><td className="num">{formatMoney(v.totalDebit)}</td><td>{STATUS_VI[v.status]}</td></tr>)}

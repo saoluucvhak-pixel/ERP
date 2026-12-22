@@ -59,7 +59,16 @@ export function ExportButton({ fileName, sheet, columns, rows, disabled, title, 
 
 /** Cross-screen jump (e.g. trial balance row → account ledger): App registers `go`, the target screen consumes `ledger` once on mount. */
 /** kind: hướng bán/mua của phân hệ đang mở (Bán hàng → 'Sales', Mua hàng → 'Purchase'); các màn dùng chung (hợp đồng, đơn hàng, hóa đơn, nghiệm thu, chiết khấu) lấy làm giá trị ban đầu. */
-export const navStore: { go?: (screen: string, kind?: 'Sales' | 'Purchase', intent?: NavIntent) => void; intent?: NavIntent; intentDest?: string; setupTab?: string; kind?: 'Sales' | 'Purchase'; ledger?: { accountId: string; from: string; to: string }; receipt?: { partnerId: string; settleJournalLineId: string; amount: string } } = {}
+/** Điều hướng giữa các màn. Mọi dữ liệu mang theo nằm trong `intent`, chỉ được đặt SAU khi người dùng đồng ý rời màn (App.go); hủy rời màn thì không còn gì sót lại. */
+export const navStore: { go?: (screen: string, kind?: 'Sales' | 'Purchase', intent?: NavIntent) => void; intent?: NavIntent; intentDest?: string; kind?: 'Sales' | 'Purchase' } = {}
+
+/** Kết quả một thao tác: nội dung chi tiết (số chứng từ, số tiền) kèm nút mở đúng hồ sơ vừa tạo theo ID máy chủ trả về. */
+export interface Done { text: string; links?: { label: string; screen: string; kind?: 'Sales' | 'Purchase'; intent: NavIntent }[] }
+export const voucherLink = (id: string, number?: string | null) => ({ label: `Mở ${number ?? 'chứng từ'}`, screen: 'vouchers', intent: { open: { type: 'voucher' as const, id } } })
+export function DoneMsg({ done }: { done: Done | null }) {
+  if (!done?.text) return null
+  return <div className="msg ok" role="status">{done.text}{done.links?.map(l => <button key={l.label} className="link" style={{ marginLeft: 8 }} onClick={() => navStore.go?.(l.screen, l.kind, l.intent)}>{l.label}</button>)}</div>
+}
 
 export function useCompanyName() {
   const [name, setName] = useState('')

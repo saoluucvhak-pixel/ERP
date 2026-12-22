@@ -1,22 +1,20 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { get, post } from './api'
 import { AccountSelect, ErrorBox, Modal, PartnerSelect, useAction, useCatalog, FlowStrip, navStore } from './common'
 import { allStockDocs } from './stockdocs'
 import { useUnsavedWhenChanged } from './unsaved'
-import { useOpenTarget, focusRowProps } from './opentarget'
-import { addMoney, formatDate, formatMoney, optionalRate, parseMoney, parseRate, today } from './money'
+import { mergeById } from './mergeById'
+import { useOpenTarget, useSourceRef, focusRowProps } from './opentarget'
+import { usePermission } from './perms'
+import { changeSource, dropForeignSources, emptyLine, lineInput, sourceCandidates, type Candidate, type InvoiceSource, type LineDraft, type ServiceSource } from './invoiceLines'
+import { addMoney, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 
-interface Uninvoiced { stockDocumentId: string; stockDocumentNumber: string; postingDate: string; lineNo: number; itemCode: string; quantity: string; invoicedQuantity: string; bdmt: string | null }
 interface StockDoc { id: string; number: string; type: string; status: string; postingDate: string; lines: { lineNo: number; itemId: string; quantity: string }[] }
 interface Invoice { id: string; rowVersion: number; number: string; kind: string; purpose: string; invoiceSeries: string; invoiceNo: string; invoiceDate: string; postingDate: string; partnerId: string; currency: string | null; status: string; total: string; vat: string; tradeDiscount?: string; discountKind?: string | null; replacesInvoiceId?: string | null; lines?: { lineNo: number; unitPrice: string }[] }
 interface ReplacementAllocation { originalAllocationId: string; currency: string | null; amount: string; foreignAmount: string | null; unappliedAmount: string; unappliedForeign: string | null }
-interface SvcCand { orderId: string; orderNumber: string; orderLineNo: number; itemCode: string; itemName: string; unit: string; remaining: string; unitPrice: string; vatRate: string | null; description: string | null }
-interface Candidate { key: string; docId: string; lineNo: number; label: string; bdmt: string | null; remaining: string; svc?: SvcCand }
-interface LineDraft { candidate: string; basis: 'Quantity' | 'Bdmt'; price: string; vat: string; qty: string; accountId: string; description: string; discPct: string; discAmt: string }
 
 const STATUS_VI: Record<string, string> = { Draft: 'Nháp', Posted: 'Đã ghi sổ', Reversed: 'Đã đảo', Cancelled: 'Đã hủy' }
 const PURPOSE_VI: Record<string, string> = { Return: 'trả hàng', Discount: 'giảm giá', Increase: 'điều chỉnh tăng' }
-const empty = (): LineDraft => ({ candidate: '', basis: 'Bdmt', price: '', vat: '', qty: '', accountId: '', description: '', discPct: '', discAmt: '' })
 
 /** Hóa đơn mua / bán. Dăm gỗ: đơn giá theo BDMT (lấy từ kết quả đo / chứng thư của dòng phiếu kho); giá vốn vẫn tính theo MT. */
 export function TradeView() {
@@ -25,10 +23,15 @@ export function TradeView() {
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [list, setList] = useState<Invoice[]>([])
   const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
   const [adjusted, setAdjusted] = useState<Record<string, { amount: string; vat: string }>>({})   // hóa đơn điều chỉnh đã ghi sổ điều chỉnh số liệu của hóa đơn gốc
   const [head, setHead] = useState({ partnerId: '', series: '', no: '', invoiceDate: today(), postingDate: today(), dueDate: '', currency: '', rate: '', description: '', discPct: '', discDays: '' })
-  const [lines, setLines] = useState<LineDraft[]>([empty()])
+  const [lines, setLines] = useState<LineDraft[]>([emptyLine()])
   useUnsavedWhenChanged([head, lines])
+  const [notes, setNotes] = useState<Record<number, string>>({})   // vì sao một trường của dòng không điền được từ nguồn
+  const canOverride = usePermission('invoice.partner_override')
+  const [override, setOverride] = useState(false)
+  const [overrideReason, setOverrideReason] = useState('')
   const [info, setInfo] = useState('')
   const [allocationPlan, setAllocationPlan] = useState<{ invoice: Invoice; rows: ReplacementAllocation[] } | null>(null)
   const [adjusting, setAdjusting] = useState<Invoice | null>(null)
@@ -37,35 +40,79 @@ export function TradeView() {
   const [replacing, setReplacing] = useState<{ inv: Invoice; reason: string; prices: Record<number, string> } | null>(null)
   const openId = useOpenTarget('invoice')
   const [pinned, setPinned] = useState<Invoice | null>(null)
-  useEffect(() => { if (openId) get<Invoice>(`/invoices/${openId}`).then(setPinned).catch(() => { /* không còn / không có quyền */ }) }, [openId])
   const { busy, error, setError, run } = useAction()
 
+  // Trạng thái điều chỉnh gộp theo ID cho mọi trang và cả hóa đơn được mở thẳng.
+  const addAdjusted = useCallback(async (rows: Invoice[]) => {
+    const ids = rows.filter(x => x.status === 'Posted' && x.purpose === 'Normal').map(x => x.id)
+    const got = ids.length ? await get<Record<string, { amount: string; vat: string }>>(`/invoices/adjusted?ids=${ids.join(',')}`) : {}
+    setAdjusted(m => ({ ...Object.fromEntries(Object.entries(m).filter(([id]) => !ids.includes(id))), ...got }))
+  }, [])
+  const loadSources = useCallback(async () => {
+    try {
+      const [stock, services] = await Promise.all([get<InvoiceSource[]>(`/invoices/sources?kind=${kind}&asOf=${today()}`), get<ServiceSource[]>(`/service-acceptances/invoice-candidates?kind=${kind}`)])
+      const c = sourceCandidates(stock, services)
+      setCandidates(c)
+      return c
+    } catch (e) { setCandidates([]); throw e }   // không giữ nguồn cũ: dòng đã chọn sẽ bị chặn cho tới khi tải lại được
+  }, [kind])
   const load = useCallback(() => run(async () => {
     const pg = await get<{ items: Invoice[]; total: number }>(`/invoices?kind=${kind}&page=1&pageSize=100`)
-    setList(pg.items); setTotal(pg.total)
-    const posted = pg.items.filter(x => x.status === 'Posted' && x.purpose === 'Normal').map(x => x.id)
-    setAdjusted(posted.length ? await get<Record<string, { amount: string; vat: string }>>(`/invoices/adjusted?ids=${posted.join(',')}`) : {})
-    const un = await get<Uninvoiced[]>(`/reports/uninvoiced?kind=${kind}&asOf=${today()}`)
-    const c: Candidate[] = un.map(u => ({
-      key: `${u.stockDocumentId}:${u.lineNo}`, docId: u.stockDocumentId, lineNo: u.lineNo, bdmt: u.bdmt,
-      remaining: u.quantity, label: `${u.stockDocumentNumber}/${u.lineNo} · ${u.postingDate} · ${u.itemCode} ${formatMoney(u.quantity)}${u.bdmt ? ` · ${formatMoney(u.bdmt)} BDMT` : ' · chưa có BDMT'}`,
-    }))
-    if (kind === 'Purchase') {
-      const drafts = await allStockDocs<StockDoc>({ type: 'Receipt', status: 'Draft' })
-      for (const d of drafts) for (const l of d.lines)
-        c.push({ key: `${d.id}:${l.lineNo}`, docId: d.id, lineNo: l.lineNo, bdmt: null, remaining: l.quantity, label: `${d.number}/${l.lineNo} · ${d.postingDate} · phiếu nhập NHÁP ${formatMoney(l.quantity)} (ghi sổ cùng hóa đơn)` })
-    }
-    // Dịch vụ đã nghiệm thu (đơn → biên bản nghiệm thu xác nhận) còn lập được hóa đơn.
-    const sv = await get<SvcCand[]>(`/service-acceptances/invoice-candidates?kind=${kind}`)
-    for (const s of sv) c.push({ key: `svc:${s.orderId}:${s.orderLineNo}`, docId: '', lineNo: 0, bdmt: null, remaining: s.remaining, svc: s,
-      label: `Dịch vụ · ${s.orderNumber}/${s.orderLineNo} · ${s.itemCode} ${s.itemName} · nghiệm thu còn ${formatMoney(s.remaining)} ${s.unit}` })
-    setCandidates(c)
-  }), [run, kind])
+    setList(pg.items); setTotal(pg.total); setPage(1)
+    await addAdjusted(pg.items)
+    await loadSources()
+  }), [run, kind, addAdjusted, loadSources])
   const loadMore = async () => {
-    const pg = await get<{ items: Invoice[]; total: number }>(`/invoices?kind=${kind}&page=${Math.floor(list.length / 100) + 1}&pageSize=100`)
-    setList(l => [...l, ...pg.items]); setTotal(pg.total)
+    const pg = await get<{ items: Invoice[]; total: number }>(`/invoices?kind=${kind}&page=${page + 1}&pageSize=100`)
+    // Danh sách có thể đổi thứ tự giữa hai lần tải (có hóa đơn mới): gộp theo ID, không lặp dòng.
+    setList(l => mergeById(l, pg.items))
+    setTotal(pg.total); setPage(page + 1)
+    await addAdjusted(pg.items)
   }
   useEffect(() => { load() }, [load])
+  useEffect(() => { if (openId) get<Invoice>(`/invoices/${openId}`).then(async i => { setPinned(i); await addAdjusted([i]) }).catch(setError) }, [openId, addAdjusted, setError])
+
+  const describe = (c: Candidate) => `${kind === 'Sales' ? 'Bán hàng' : 'Mua hàng'} theo ${c.stock?.stockNumber ?? c.service?.orderNumber ?? ''}`
+  /** Đổi nguồn của dòng i: tính lại mọi trường kế thừa, hỏi trước khi bỏ phần người dùng tự sửa, tự điền đối tượng khi chưa chọn. */
+  const pickSource = (i: number, key: string) => {
+    const c = candidates.find(x => x.key === key)
+    const firstSource = !lines.some((l, j) => j !== i && l.candidate)
+    const srcCurrency = c?.stock?.orderNumber ? c.stock.orderCurrency ?? '' : c?.service ? c.service.currency ?? '' : head.currency
+    const currency = firstSource && !head.currency ? srcCurrency : head.currency
+    const r = changeSource(lines[i], c, currency)
+    if (r.lost.length && !window.confirm(`Dòng ${i + 1}: ${r.lost.join(', ')} bạn đã tự nhập sẽ được thay bằng dữ liệu của nguồn mới. Tiếp tục?`)) return
+    setLines(ls => ls.map((l, j) => (j === i ? r.line : l)))
+    setNotes(n => ({ ...n, [i]: r.note ?? '' }))
+    if (c) setHead(h => ({ ...h, partnerId: h.partnerId || c.partnerId || '', currency, description: h.description || describe(c) }))
+    else if (currency !== head.currency) setHead(h => ({ ...h, currency }))
+  }
+  const pickPartner = (partnerId: string) => {
+    const kept = override ? lines : dropForeignSources(lines, candidates, partnerId)
+    if (kept.length < lines.length && !window.confirm(`Đổi đối tượng sẽ bỏ ${lines.length - kept.length} dòng lấy từ phiếu của đối tượng khác. Tiếp tục?`)) return
+    if (kept.length < lines.length) { setLines(kept.length ? kept : [emptyLine()]); setNotes({}) }
+    setHead(h => ({ ...h, partnerId }))
+  }
+  const pickCurrency = (currency: string) => {
+    // Đơn giá đã điền từ đơn hàng theo loại tiền cũ không dùng được cho loại tiền mới.
+    setLines(ls => ls.map(l => (l.candidate && l.price && l.price === l.auto?.price ? { ...l, price: '', auto: { ...l.auto, price: '' } } : l)))
+    setHead(h => ({ ...h, currency, rate: '' }))
+  }
+  // Mở từ phiếu kho / đơn dịch vụ: điền sẵn mọi dòng còn lập được của đúng nguồn đó, một lần, sau khi tải xong nguồn.
+  const fromDoc = useSourceRef('stockDocument'), fromOrder = useSourceRef('order')
+  const sourceId = fromDoc?.id ?? fromOrder?.id
+  const applied = useRef(false)
+  useEffect(() => {
+    if (!sourceId || applied.current) return
+    applied.current = true
+    run(async () => {
+      const mine = (await loadSources()).filter(c => c.stock?.stockDocumentId === sourceId || c.stock?.orderId === sourceId || c.service?.orderId === sourceId)
+      if (mine.length === 0) throw new Error('Nguồn vừa chọn không còn dòng nào lập được hóa đơn (đã lập đủ, chưa ghi sổ, đã đảo hoặc chưa nghiệm thu).')
+      const currency = mine[0].stock?.orderCurrency ?? mine[0].service?.currency ?? ''
+      const made = mine.map(c => changeSource(emptyLine(), c, currency))
+      setHead(h => ({ ...h, partnerId: mine[0].partnerId ?? '', currency, description: h.description || `${kind === 'Sales' ? 'Bán hàng' : 'Mua hàng'} theo ${mine[0].stock?.stockNumber ?? mine[0].service?.orderNumber ?? ''}` }))
+      setLines(made.map(m => m.line)); setNotes(Object.fromEntries(made.map((m, i) => [i, m.note ?? ''])))
+    })
+  }, [sourceId, run, loadSources])
 
   useEffect(() => { if (kind === 'Sales') get<{ configured: boolean }>('/einvoice/status').then(s => setEinv(s.configured)).catch(() => setEinv(false)) }, [kind])
   const upd = (i: number, p: Partial<LineDraft>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
@@ -79,25 +126,13 @@ export function TradeView() {
       kind, partnerId: head.partnerId, awaitIssue: kind === 'Sales' && einv && awaitIssue, invoiceSeries: awaitIssue ? '' : head.series, invoiceNo: awaitIssue ? '' : head.no, invoiceDate: head.invoiceDate, postingDate: head.postingDate,
       dueDate: head.dueDate || null, currency: head.currency || null, exchangeRate: rate, description: head.description,
       paymentDiscountPercent: discPct, paymentDiscountDays: head.discDays.trim() ? Number(head.discDays) : null,
-      lines: lines.map((l, i) => {
-        const price = parseMoney(l.price)
-        if (!price) throw new Error(`Dòng ${i + 1}: đơn giá không hợp lệ.`)
-        const c = candidates.find(x => x.key === l.candidate)
-        // Chiết khấu thương mại ghi trên hóa đơn: % hoặc số tiền (không cả hai). Để trống thì máy chủ lấy tỷ lệ của dòng đơn hàng gắn với dòng này.
-        if (l.discPct.trim() && l.discAmt.trim()) throw new Error(`Dòng ${i + 1}: chiết khấu nhập theo % hoặc theo số tiền, không nhập cả hai.`)
-        const dPct = l.discPct.trim() ? parseRate(l.discPct) : null, dAmt = l.discAmt.trim() ? parseMoney(l.discAmt) : null
-        if ((l.discPct.trim() && dPct == null) || (l.discAmt.trim() && dAmt == null)) throw new Error(`Dòng ${i + 1}: chiết khấu không hợp lệ.`)
-        const disc = { discountPercent: dPct, discountAmount: dAmt }
-        if (c?.svc) return { unitPrice: price, basis: 'Quantity', quantity: parseMoney(l.qty), accountId: null, vatRate: optionalRate(l.vat), description: l.description || null, orderId: c.svc.orderId, orderLineNo: c.svc.orderLineNo, ...disc }
-        return c
-          ? { unitPrice: price, stockDocumentId: c.docId, stockLineNo: c.lineNo, basis: l.basis, vatRate: optionalRate(l.vat), description: l.description || null, ...disc }
-          : { unitPrice: price, basis: 'Quantity', quantity: parseMoney(l.qty), accountId: l.accountId || null, vatRate: optionalRate(l.vat), description: l.description || null, ...disc }
-      }),
+      partnerOverrideReason: override ? overrideReason.trim() || null : null,
+      lines: lines.map((l, i) => lineInput(l, i, lines, candidates)),
     }
     try {
       const inv = await post<Invoice>('/invoices', body)
       setInfo(`Đã lập ${inv.number} (Nháp): tiền hàng ${formatMoney(inv.total)}${inv.tradeDiscount && inv.tradeDiscount !== '0' ? ` (sau chiết khấu thương mại ${formatMoney(inv.tradeDiscount)})` : ''}, thuế ${formatMoney(inv.vat)}. Người khác có quyền ghi sổ sẽ ghi sổ.`)
-      setLines([empty()])
+      setLines([emptyLine()]); setNotes({}); setOverride(false); setOverrideReason('')
       await load()
     } catch (e) { setError(e) }
   })
@@ -120,7 +155,7 @@ export function TradeView() {
       {info && !error && <div className="msg ok">{info}</div>}
       <div className="panel">
         <div className="form-row">
-          <label>{kind === 'Sales' ? 'Khách hàng' : 'Nhà cung cấp'}<PartnerSelect partners={partners} value={head.partnerId} onChange={v => setHead(h => ({ ...h, partnerId: v }))} /></label>
+          <label>{kind === 'Sales' ? 'Khách hàng' : 'Nhà cung cấp'}<PartnerSelect partners={partners} value={head.partnerId} onChange={pickPartner} /></label>
           {kind === 'Sales' && einv && <label title="Ký hiệu và số hóa đơn do nhà cung cấp hóa đơn điện tử cấp khi bấm Phát hành; hóa đơn tự ghi sổ sau khi cơ quan thuế chấp nhận."><input type="checkbox" checked={awaitIssue} onChange={e => setAwaitIssue(e.target.checked)} /> Lấy số từ nhà cung cấp HĐĐT</label>}
           <label>Ký hiệu HĐ<input value={head.series} disabled={awaitIssue} onChange={e => setHead(h => ({ ...h, series: e.target.value }))} /></label>
           <label>Số HĐ<input value={head.no} disabled={awaitIssue} onChange={e => setHead(h => ({ ...h, no: e.target.value }))} /></label>
@@ -129,30 +164,40 @@ export function TradeView() {
           <label>Hạn thanh toán<input type="date" value={head.dueDate} onChange={e => setHead(h => ({ ...h, dueDate: e.target.value }))} /></label>
           <label title="Chiết khấu thanh toán: giảm P% tiền hàng nếu trả đủ trong N ngày kể từ ngày hóa đơn. Để trống thì lấy theo điều khoản của đối tượng.">CK thanh toán %<input className="num" size={5} value={head.discPct} onChange={e => setHead(h => ({ ...h, discPct: e.target.value }))} placeholder="vd 2" /></label>
           <label>trong (ngày)<input className="num" size={4} inputMode="numeric" value={head.discDays} onChange={e => setHead(h => ({ ...h, discDays: e.target.value.replace(/\D/g, '') }))} placeholder="vd 10" /></label>
-          <label>Nguyên tệ<select value={head.currency} onChange={e => setHead(h => ({ ...h, currency: e.target.value }))}><option value="">VND</option><option>USD</option><option>EUR</option><option>CNY</option><option>JPY</option></select></label>
+          <label>Nguyên tệ<select value={head.currency} onChange={e => pickCurrency(e.target.value)}><option value="">VND</option><option>USD</option><option>EUR</option><option>CNY</option><option>JPY</option></select></label>
           {head.currency && <label>Tỷ giá<input className="num" value={head.rate} onChange={e => setHead(h => ({ ...h, rate: e.target.value }))} /></label>}
           <label style={{ flex: 1, minWidth: 200 }}>Diễn giải<input value={head.description} onChange={e => setHead(h => ({ ...h, description: e.target.value }))} /></label>
         </div>
         <table className="grid">
-          <thead><tr><th>#</th><th>Dòng phiếu kho ({kind === 'Sales' ? 'xuất chưa lập HĐ' : 'nhập chưa có HĐ'}) / dịch vụ</th><th>Tính giá theo</th><th className="num">SL (dịch vụ)</th><th>TK (dịch vụ)</th><th className="num">Đơn giá</th><th className="num" title="Chiết khấu thương mại ghi trên hóa đơn: nhập % HOẶC số tiền. Doanh thu / thuế / công nợ tính trên tiền hàng sau chiết khấu.">CK %</th><th className="num">CK (số tiền)</th><th className="num">Thuế suất %</th><th>Diễn giải</th><th /></tr></thead>
-          <tbody>{lines.map((l, i) => (
+          <thead><tr><th>#</th><th>Dòng phiếu kho ({kind === 'Sales' ? 'xuất chưa lập HĐ' : 'nhập chưa có HĐ'}) / dịch vụ</th><th>Tính giá theo</th><th className="num">Số lượng</th><th>TK (dịch vụ)</th><th className="num">Đơn giá</th><th className="num" title="Chiết khấu thương mại ghi trên hóa đơn: nhập % HOẶC số tiền. Doanh thu / thuế / công nợ tính trên tiền hàng sau chiết khấu.">CK %</th><th className="num">CK (số tiền)</th><th className="num">Thuế suất %</th><th>Diễn giải</th><th /></tr></thead>
+          <tbody>{lines.map((l, i) => {
+            const c = candidates.find(x => x.key === l.candidate), stock = c?.stock
+            const options = candidates.filter(x => x.key === l.candidate || (!lines.some(o => o.candidate === x.key) && (override || !head.partnerId || !x.partnerId || x.partnerId === head.partnerId)))
+            return (
             <tr key={i}><td>{i + 1}</td>
-              <td><select aria-label="Dòng phiếu kho" value={l.candidate} onChange={e => { const c = candidates.find(x => x.key === e.target.value); upd(i, c?.svc ? { candidate: e.target.value, qty: c.svc.remaining, price: c.svc.unitPrice, vat: c.svc.vatRate ?? '', description: c.svc.description ?? '' } : { candidate: e.target.value }) }} style={{ maxWidth: 420 }}>
-                <option value="">— dịch vụ / không gắn phiếu kho —</option>{candidates.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select></td>
-              <td><select aria-label="Tính giá theo" value={l.candidate && !candidates.find(x => x.key === l.candidate)?.svc ? l.basis : 'Quantity'} disabled={!l.candidate || candidates.find(x => x.key === l.candidate)?.svc !== undefined} onChange={e => upd(i, { basis: e.target.value as LineDraft['basis'] })}>
-                <option value="Bdmt">BDMT</option><option value="Quantity">Số lượng (MT/ĐVT)</option></select></td>
-              <td><input className="num" aria-label="Số lượng" size={6} disabled={!!l.candidate && !candidates.find(x => x.key === l.candidate)?.svc} value={l.qty} onChange={e => upd(i, { qty: e.target.value })} /></td>
+              <td><select aria-label="Dòng phiếu kho" value={l.candidate} onChange={e => pickSource(i, e.target.value)} style={{ maxWidth: 420 }}>
+                <option value="">— dịch vụ / không gắn phiếu kho —</option>
+                {l.candidate && !c && <option value={l.candidate}>Nguồn không còn lập được — chọn lại</option>}
+                {options.map(x => <option key={x.key} value={x.key}>{x.label}</option>)}</select>
+                {l.candidate && !c && <div className="msg error">Nguồn đã chọn không còn lập được hóa đơn.</div>}
+                {notes[i] && c && <div className="muted">{notes[i]}</div>}</td>
+              <td><select aria-label="Tính giá theo" value={l.basis} disabled={!stock?.canUseBdmt} title={stock?.tracksDryness && !stock.canUseBdmt ? 'BDMT chỉ dùng khi dòng có kết quả đo đang hiệu lực và chưa lập hóa đơn phần nào' : undefined} onChange={e => upd(i, { basis: e.target.value as LineDraft['basis'], ...(e.target.value === 'Bdmt' && stock ? { qty: formatMoney(stock.quantity) } : {}) })}>
+                {stock?.canUseBdmt && <option value="Bdmt">BDMT ({formatMoney(stock.bdmt)})</option>}<option value="Quantity">Số lượng (MT/ĐVT)</option></select></td>
+              <td><input className="num" aria-label="Số lượng" size={6} disabled={!!stock && (!stock.canSplit || l.basis === 'Bdmt')} title={stock && !stock.canSplit ? 'Hóa đơn mua phải bao trọn dòng phiếu nhập' : undefined} value={l.qty} onChange={e => upd(i, { qty: e.target.value })} /></td>
               <td>{(!l.candidate) && <AccountSelect accounts={accounts} value={l.accountId} onChange={v => upd(i, { accountId: v })} ariaLabel="TK" />}</td>
               <td><input className="num" aria-label="Đơn giá" size={10} value={l.price} onChange={e => upd(i, { price: e.target.value })} /></td>
               <td><input className="num" aria-label="Chiết khấu %" size={4} value={l.discPct} placeholder="theo đơn" disabled={!!l.discAmt.trim()} onChange={e => upd(i, { discPct: e.target.value })} /></td>
               <td><input className="num" aria-label="Chiết khấu số tiền" size={8} value={l.discAmt} disabled={!!l.discPct.trim()} onChange={e => upd(i, { discAmt: e.target.value })} /></td>
               <td><input className="num" aria-label="Thuế suất" size={4} value={l.vat} placeholder="KCT" onChange={e => upd(i, { vat: e.target.value })} /></td>
               <td><input aria-label="Diễn giải dòng" value={l.description} onChange={e => upd(i, { description: e.target.value })} /></td>
-              <td><button aria-label="Xóa dòng" onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>✕</button></td></tr>))}
+              <td><button aria-label="Xóa dòng" onClick={() => { setLines(ls => ls.filter((_, j) => j !== i)); setNotes({}) }}>✕</button></td></tr>) })}
           </tbody>
         </table>
+        {canOverride && <div className="form-row"><label title="Ngoại lệ có quyền: lập hóa đơn cho đối tượng khác với đối tượng ghi trên phiếu kho; lý do được ghi nhật ký."><input type="checkbox" checked={override} onChange={e => setOverride(e.target.checked)} /> Lấy phiếu của đối tượng khác</label>
+          {override && <label style={{ flex: 1, minWidth: 240 }}>Lý do<input value={overrideReason} onChange={e => setOverrideReason(e.target.value)} placeholder="vd khách đổi pháp nhân, công văn số…" /></label>}</div>}
         <div className="toolbar" style={{ marginTop: 8 }}>
-          <button onClick={() => setLines(ls => [...ls, empty()])}>+ Thêm dòng</button>
+          <button onClick={() => setLines(ls => [...ls, emptyLine()])}>+ Thêm dòng</button>
+          <button onClick={() => run(async () => { await loadSources() })} disabled={busy}>Tải lại nguồn</button>
           <button className="primary" onClick={save} disabled={busy}>Lưu hóa đơn nháp</button>
           <span className="muted">Thành tiền = BDMT (hoặc số lượng) × đơn giá; BDMT lấy từ kết quả đo/chứng thư hiệu lực của dòng phiếu kho.</span>
         </div>
@@ -209,7 +254,7 @@ export function TradeView() {
                 }}>Đảo</button>}
               </td></tr>))}
             {list.length === 0 && <tr><td colSpan={9} className="muted">Chưa có hóa đơn.</td></tr>}
-            {list.length < total && <tr><td colSpan={9} className="muted">Đang hiển thị {list.length}/{total}. <button onClick={() => run(loadMore)}>Tải thêm</button></td></tr>}
+            {page * 100 < total && <tr><td colSpan={9} className="muted">Đang hiển thị {list.length}/{total}. <button onClick={() => run(loadMore)}>Tải thêm</button></td></tr>}
           </tbody>
         </table>
       </div>

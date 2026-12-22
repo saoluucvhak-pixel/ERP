@@ -14,7 +14,7 @@ const TABS = { accounts: 'Hệ thống tài khoản', auto: 'Hạch toán tự �
 
 /** Thiết lập công ty: catalogue the modules depend on. Codes are the company's own (legal chart [CẦN XÁC MINH TT99]). */
 export function SetupView() {
-  const [tab, setTab] = useState<keyof typeof TABS>(() => { const t = navStore.setupTab; navStore.setupTab = undefined; return t && t in TABS ? t as keyof typeof TABS : 'accounts' })
+  const [tab, setTab] = useState<keyof typeof TABS>(() => { const t = navStore.intent?.setupTab; return t && t in TABS ? t as keyof typeof TABS : 'accounts' })
   return (
     <>
       <div className="toolbar"><h2>Thiết lập</h2>

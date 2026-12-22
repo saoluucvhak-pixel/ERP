@@ -190,10 +190,11 @@ export default function App() {
       if (!m) return
       const intentKey = intent ? JSON.stringify(intent) : ''
       const sameScreen = m.key === moduleKeyRef.current && key === tabRef.current
-      if (sameScreen && intentKey) {
+      if (sameScreen && intent) {
         // Đã đang ở đúng màn: chỉ dựng lại khi ý định khác cái đang mở, và hỏi trước vì nội dung nhập dở chưa lưu sẽ mất.
         if (intentKey === appliedIntent.current) return
-        if (!window.confirm('Mở lại màn hình này cho chức năng mới? Nội dung đang nhập chưa lưu sẽ bị bỏ.')) return
+        const creates = intent.from || intent.voucherType || intent.stockType || intent.stockTab
+        if (creates ? !window.confirm('Mở lại màn hình này cho chức năng mới? Nội dung đang nhập chưa lưu sẽ bị bỏ.') : !confirmLeave()) return
         navStore.intent = intent; navStore.intentDest = `${m.key}/${key}`; appliedIntent.current = intentKey
         setNavSeq(n => n + 1)
         return
@@ -213,8 +214,8 @@ export default function App() {
     get<{ screen: string; count: number; kind?: string | null }[]>('/cycles/home/work-queue').then(w => setWork(Object.fromEntries(w.map(x => [x.kind ? `${x.screen}:${x.kind}` : x.screen, x.count])))).catch(() => setWork({}))
   }, [token, companyId, moduleKey, tab])
 
-  // Đổi công ty: bỏ mọi trạng thái điều hướng còn sót của công ty cũ (phiếu thu dựng sẵn, sổ cái nhảy tới, ý định mở chứng từ) để không dùng nhầm id của công ty khác.
-  useEffect(() => { navStore.receipt = undefined; navStore.ledger = undefined; navStore.intent = undefined; navStore.intentDest = undefined; navStore.setupTab = undefined }, [companyId])
+  // Đổi công ty: bỏ mọi trạng thái điều hướng còn sót của công ty cũ (nguồn lập chứng từ, sổ cái nhảy tới, ý định mở chứng từ) để không dùng nhầm id của công ty khác.
+  useEffect(() => { navStore.intent = undefined; navStore.intentDest = undefined; appliedIntent.current = '' }, [companyId])
   // Quyền tại công ty đang chọn (để ẩn chức năng không được phép, ví dụ Xuất Excel khi thiếu data.export).
   useEffect(() => {
     if (!token || !companyId) { setPermissions(null); return }

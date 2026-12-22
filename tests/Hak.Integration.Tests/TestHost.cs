@@ -38,7 +38,7 @@ public sealed class Scope : IDisposable
         Import = new JournalVoucherPackageService(Db, Engine, Audit, clock);
         Settlement = new SettlementService(Db, Audit, clock);
         Rules = new PostingRuleService(Db, Audit, clock);
-        Documents = new BusinessDocumentService(Db, Engine, Rules);
+        Documents = new BusinessDocumentService(Db, Engine, Rules, Settlement);
         Closing = new ClosingService(Db, Engine, Audit, clock);
         PaymentOrders = new PaymentOrderService(Db, Documents, Audit, clock);
         PaymentAcceptances = new Hak.Application.Cycles.PaymentAcceptanceService(Db, PaymentOrders, Settlement, Audit, clock);

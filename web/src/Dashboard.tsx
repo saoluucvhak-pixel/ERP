@@ -78,7 +78,7 @@ export function DashboardView() {
         <div className="panel" style={{ flex: '1 1 380px' }}>
           <strong>Tiền theo tài khoản</strong>
           <table className="grid"><tbody>{cash.map(x => (
-            <tr key={x.a.id} style={{ cursor: 'pointer' }} onClick={() => { navStore.ledger = { accountId: x.a.id, from: asOf.slice(0, 4) + '-01-01', to: asOf }; navStore.go?.('ledger') }}>
+            <tr key={x.a.id} style={{ cursor: 'pointer' }} onClick={() => navStore.go?.('ledger', undefined, { ledger: { accountId: x.a.id, from: asOf.slice(0, 4) + '-01-01', to: asOf } })}>
               <td>{x.a.code} – {x.a.name}</td><td style={{ width: 120 }}><Bar value={x.v} max={maxCash} tone={x.v.startsWith('-') ? 'var(--danger)' : undefined} /></td>
               <td className="num" style={{ color: x.v.startsWith('-') ? 'var(--danger)' : undefined }}>{formatMoney(x.v)}</td></tr>))}
             {cash.length === 0 && <tr><td className="muted">Chưa có tài khoản tiền (đánh dấu loại quỹ/ngân hàng ở Thiết lập).</td></tr>}</tbody></table>

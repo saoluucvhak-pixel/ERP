@@ -84,3 +84,27 @@ export async function postedInvoice(body) {
   await call('POST', `/invoices/${inv.id}/post?rowVersion=${inv.rowVersion}`, {}, await ctx.login('ktt'), ctx.company)
   return call('GET', `/invoices/${inv.id}`, null, ctx.preparerToken, ctx.company)
 }
+/** Dữ liệu riêng cho một luồng test: đối tượng mới để không lẫn với khoản của test khác. */
+let serial = 0
+export async function newPartner(roles, extra = {}) {
+  const code = `E${roles[0]}${Date.now().toString(36).slice(-5)}${serial++}`.toUpperCase()
+  const p = await call('POST', '/partners', { code, name: `Đối tượng thử ${code}`, taxCode: null, roles, ...extra }, await ctx.login('ktt'), ctx.company)
+  return { id: p.id, code }
+}
+export const warehouse = async code => (await call('GET', '/warehouses', null, ctx.preparerToken, ctx.company)).find(w => w.code === code).id
+/** Lập phiếu kho và (mặc định) ghi sổ bằng người khác. */
+export async function stockDoc(body, post = true) {
+  const d = await call('POST', '/stock-documents', { documentDate: isoToday(), postingDate: isoToday(), description: 'Phiếu thử', ...body }, ctx.preparerToken, ctx.company)
+  if (post) await call('POST', `/stock-documents/${d.id}/post?rowVersion=${d.rowVersion}`, {}, await ctx.login('ktt'), ctx.company)
+  return d
+}
+/** Tồn kho đầu để có hàng xuất. */
+export const stockIn = async (itemId, quantity, amount) => stockDoc({ type: 'Receipt', warehouseId: await warehouse('K-AVG'), lines: [{ itemId, quantity, amount, counterAccountId: ctx.A('RETAINED') }] })
+export async function confirmedOrder(body) {
+  const o = await call('POST', '/orders', { orderDate: isoToday(), description: 'Đơn thử', ...body }, ctx.preparerToken, ctx.company)
+  await call('POST', `/orders/${o.id}/confirm`, {}, await ctx.login('ktt'), ctx.company)
+  return o
+}
+export const labelled = (page, text) => page.locator(`label:has-text("${text}")`).first()
+export const enabledOption = (page, select, text) => page.waitForFunction(([s, t]) => [...document.querySelectorAll(s)].some(x => [...x.options].some(o => o.textContent.includes(t))), [select, text])
+export const optionValue = async (locator, text) => locator.locator('option', { hasText: text }).first().getAttribute('value')

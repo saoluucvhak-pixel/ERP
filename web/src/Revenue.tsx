@@ -230,7 +230,7 @@ export function RevenueView() {
             <tr key={r.invoiceId}><td style={{ color: r.daysOverdue > 0 ? 'var(--danger)' : undefined }}>{r.dueDate ?? '—'}{r.daysOverdue > 0 ? ` (quá hạn ${r.daysOverdue} ngày)` : ''}</td>
               <td>{r.invoiceSeries}/{r.invoiceNo}<div className="muted">{r.number}</div></td><td>{r.partnerCode} – {r.partnerName}</td>
               <td className="num">{formatMoney(r.open)}{r.open !== r.total && <div className="muted">/ {formatMoney(r.total)}</div>}</td>
-              <td><button className="primary" onClick={() => { navStore.receipt = { partnerId: r.partnerId, settleJournalLineId: r.settleJournalLineId, amount: r.open }; navStore.go?.('cash') }}>Lập phiếu thu</button></td></tr>))}
+              <td><button className="primary" onClick={() => navStore.go?.('cash', undefined, { voucherType: 'CR', businessEvent: 'CUSTOMER_RECEIPT', from: { type: 'openItems', partnerId: r.partnerId, lineIds: [r.settleJournalLineId] } })}>Lập phiếu thu</button></td></tr>))}
             {queue.length === 0 && <tr><td colSpan={5} className="muted">Không có hóa đơn bán nào còn nợ.</td></tr>}</tbody></table>
       </div>
 
