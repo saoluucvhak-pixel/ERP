@@ -198,3 +198,19 @@ test('6.1: bấm "Phải thu" ở Tổng quan mở công nợ phải thu, "Phả
     assert.equal(await page.locator('.tabs .active, [aria-selected=true], [aria-current=page]').filter({ hasText: title }).count(), 1, `${label} phải mở ${title}`)
   }
 })
+
+test('6.4: danh mục cần đặt hiện lượng đã đặt chưa nhận và mở đúng đơn vừa tạo', async () => {
+  const code = tag('VT')
+  const item = await chief('POST', '/items', { code, name: 'Vật tư dưới tồn tối thiểu', unit: 'cái', inventoryAccountCode: 'INV' })
+  await chief('PUT', `/items/${item.id}/commercial`, { salePrice: null, defaultVatRate: null, minStock: '50', reorderQty: '80' })
+  const supplier = await newPartner('Supplier')
+  const order = await write('POST', '/cycles/procurement/reorder-list/create-order', { partnerId: supplier.id, lines: [{ itemId: item.id, quantity: '80', unitPrice: '1000' }] })
+  const page = await open('ketoan')
+  await goScreen(page, 'procurement', 'Purchase')
+  const row = page.locator('tr', { hasText: code }).filter({ has: page.locator('input[type=checkbox]') })
+  await row.waitFor()
+  assert.match(await row.locator('td').nth(4).innerText(), /^80/)
+  const opened = page.waitForResponse(r => r.url().includes(order.id) && r.ok())
+  await row.getByRole('button', { name: order.number }).click()
+  await opened
+})
