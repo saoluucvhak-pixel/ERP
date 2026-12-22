@@ -29,7 +29,7 @@ Ghi sổ ACID; sổ cái/sổ kho/phân bổ/kết quả đo bất biến (inter
 1. Dữ liệu thực: ĐÃ CÓ thư mục dữ liệu FAST (đường dẫn ghi trong bộ nhớ riêng, không ghi ở đây; FAST, VFP, TCVN3; chỉ đọc, KHÔNG đọc SYS\dmuser). Công cụ tools/migrate-fast; 2026 khớp BCĐPS 7/7 tháng và khớp BCĐPS in từ FAST T6/2026. Chị QUYẾT ĐỊNH ÁP DỤNG TT99 từ 01/01/2026 (16/10; chuyển cả 2025 làm số so sánh, đã chạy thử khớp 19/19 tháng + B01/B02/B03 2025).
 
 ## Đã trả lời 22/12/2026
-- Đối chiếu GTGT: hóa đơn **điều chỉnh** đã ghi sổ mà không có HĐĐT tương ứng **phải báo chênh lệch** như hóa đơn thường (đã làm, `VatService.ReconcileAsync`).
+- Đối chiếu GTGT: hóa đơn **điều chỉnh** đã ghi sổ mà không có HĐĐT tương ứng **phải báo chênh lệch** như hóa đơn thường (đã làm, `VatService.ReconcileAsync`). HĐĐT của hóa đơn điều chỉnh đã bị hủy / thay thế mà sổ vẫn ghi cũng báo `CancelledButRecorded` (đã làm).
 
 - Nhập lại **cùng phiên bản bảng lương** sau khi đảo/hủy chứng từ: **giữ chặn, báo rõ lý do** (`VERSION_USED`, cả lúc xem trước); muốn nhập lại phải tăng `source_version`. Phân hệ lương không dùng `SourceKeys` là chủ ý.
 

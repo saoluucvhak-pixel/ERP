@@ -134,6 +134,54 @@ public class VatTests
     }
 
     [Fact]
+    public async Task PostedAdjustmentsWhoseEInvoiceWasCancelledOrReplaced_AreReported_LikeNormalInvoices()
+    {
+        using var fx = await SetupAsync();
+        fx.H.Acc["SALESDISC"] = (await fx.S.Setup.CreateAccountAsync(fx.H.Admin, "SALESDISC", "Giảm giá (thử)")).Id;
+        await fx.S.Rules.SetRoleMappingAsync(fx.H.Admin, "SALES_DISCOUNT", "SALESDISC");
+        var sale = await Book(fx, InvoiceKind.Sales, fx.Cus, "1C26TBB", "0000001", 20_000_000, 8, D(3, 5));
+        var buy = await Book(fx, InvoiceKind.Purchase, fx.Sup, "1C26TAA", "0000123", 10_000_000, 10, D(3, 5));
+        async Task<CommercialInvoice> Adjust(CommercialInvoice original, InvoicePurpose purpose, string series, string no, decimal amount, DateOnly date)
+        {
+            var a = await fx.Inv.CreateAdjustmentAsync(fx.H.Preparer, new AdjustmentInput(original.Id, purpose, series, no, date, date, "Điều chỉnh",
+                [new AdjustmentLineInput(1, Amount: amount)], purpose == InvoicePurpose.Discount ? DiscountKind.Allowance : null, AdjustmentReason: InvoiceAdjustmentReason.PriceChange));
+            return await fx.Inv.PostAsync(fx.H.Approver, a.Id);
+        }
+        var saleDown = await Adjust(sale, InvoicePurpose.Discount, "1C26TBB", "0000002", 1_000_000, D(3, 10));
+        var saleUp = await Adjust(sale, InvoicePurpose.Increase, "1C26TBB", "0000003", 500_000, D(3, 11));
+        var buyDown = await Adjust(buy, InvoicePurpose.Discount, "1C26TAA", "0000124", 2_000_000, D(3, 12));
+        var valid = await Adjust(sale, InvoicePurpose.Discount, "1C26TBB", "0000004", 300_000, D(3, 13));
+        var corrected = await Adjust(sale, InvoicePurpose.Discount, "1C26TBB", "0000005", 400_000, D(3, 14));
+        EInvoiceInput[] adjustments = [
+            EOut("1C26TBB", "0000002", -1_000_000, -80_000, D(3, 10)), EOut("1C26TBB", "0000003", 500_000, 40_000, D(3, 11)),
+            EIn(Supplier, "1C26TAA", "0000124", -2_000_000, -200_000, D(3, 12)), EOut("1C26TBB", "0000004", -300_000, -24_000, D(3, 13)),
+            EOut("1C26TBB", "0000005", -400_000, -32_000, D(3, 14))];
+        await fx.Vat.ImportEInvoicesAsync(fx.H.Approver, "a.json", "A", [
+            EOut("1C26TBB", "0000001", 20_000_000, 1_600_000, D(3, 5)), EIn(Supplier, "1C26TAA", "0000123", 10_000_000, 1_000_000, D(3, 5)),
+            .. adjustments.Select(a => a with { Status = EInvoiceStatus.Adjustment })]);
+        Assert.True((await fx.Vat.ReconcileAsync(fx.H.Auditor, D(3, 1), D(3, 31))).IsClean);
+
+        // The provider later cancels / replaces four of them; one is also reversed in the books, so nothing is left to correct there.
+        await fx.Vat.ImportEInvoicesAsync(fx.H.Approver, "b.json", "B", [
+            adjustments[0] with { Status = EInvoiceStatus.Cancelled }, adjustments[1] with { Status = EInvoiceStatus.Replaced },
+            adjustments[2] with { Status = EInvoiceStatus.Cancelled }, adjustments[4] with { Status = EInvoiceStatus.Cancelled }]);
+        await fx.Inv.ReverseAsync(fx.H.Approver, corrected.Id, D(3, 20), "HĐĐT điều chỉnh đã hủy");
+
+        var rec = await fx.Vat.ReconcileAsync(fx.H.Auditor, D(3, 1), D(3, 31));
+        Assert.All(rec.Differences, d => Assert.Equal(TaxDiffType.CancelledButRecorded, d.Type));
+        var found = rec.Differences.ToDictionary(d => d.InvoiceId!.Value);
+        Assert.Equal(new[] { saleDown.Id, saleUp.Id, buyDown.Id }.Order(), found.Keys.Order());
+        Assert.Equal((-1_000_000m, -80_000m, -80_000m), (found[saleDown.Id].BooksAmount!.Value, found[saleDown.Id].BooksVat!.Value, found[saleDown.Id].Difference));
+        Assert.Equal((500_000m, 40_000m, 40_000m), (found[saleUp.Id].BooksAmount!.Value, found[saleUp.Id].BooksVat!.Value, found[saleUp.Id].Difference));
+        Assert.Equal((-2_000_000m, -200_000m, -200_000m), (found[buyDown.Id].BooksAmount!.Value, found[buyDown.Id].BooksVat!.Value, found[buyDown.Id].Difference));
+        Assert.Contains("bị hủy", found[saleDown.Id].Suggestion);
+        Assert.Contains("bị thay thế", found[saleUp.Id].Suggestion);
+        Assert.All(found.Values, d => Assert.Contains("điều chỉnh", d.Suggestion));
+        Assert.Equal(3, rec.Matched); // two originals + the adjustment that is still valid
+        Assert.DoesNotContain(valid.Id, found.Keys);
+    }
+
+    [Fact]
     public async Task Import_IsIdempotentPerFile_AndRecordsLaterStatusChanges()
     {
         using var fx = await SetupAsync();

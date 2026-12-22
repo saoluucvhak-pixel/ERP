@@ -182,10 +182,15 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
 
             if (st is EInvoiceStatus.Cancelled or EInvoiceStatus.Replaced)
             {
-                if (normal.Count > 0)
-                    diffs.Add(new(TaxDiffType.CancelledButRecorded, e.Direction, label, e.AmountBeforeVat, normal.Sum(n => n.AmountBeforeVat), e.VatAmount, normal.Sum(n => n.VatAmount),
-                        normal.Sum(n => n.VatAmount), $"Hóa đơn đã {(st == EInvoiceStatus.Cancelled ? "bị hủy" : "bị thay thế")} trên hệ thống HĐĐT nhưng vẫn ghi sổ: đảo hóa đơn trong sổ và ghi nhận hóa đơn thay thế (nếu có).",
-                        normal[0].InvoiceId, e.Id));
+                // Every posted invoice carrying this number is affected, adjustments included (their amounts are signed).
+                if (recs is { Count: > 0 })
+                {
+                    foreach (var r in recs) seenBookIds.Add(r.InvoiceId);
+                    var what = normal.Count > 0 ? "Hóa đơn" : "Hóa đơn điều chỉnh";
+                    diffs.Add(new(TaxDiffType.CancelledButRecorded, e.Direction, label, e.AmountBeforeVat, recs.Sum(n => n.AmountBeforeVat), e.VatAmount, recs.Sum(n => n.VatAmount),
+                        recs.Sum(n => n.VatAmount), $"{what} đã {(st == EInvoiceStatus.Cancelled ? "bị hủy" : "bị thay thế")} trên hệ thống HĐĐT nhưng vẫn ghi sổ: đảo hóa đơn trong sổ và ghi nhận hóa đơn thay thế (nếu có).",
+                        recs[0].InvoiceId, e.Id));
+                }
                 continue;
             }
             if (st == EInvoiceStatus.Adjustment)
