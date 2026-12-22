@@ -1,7 +1,9 @@
 // Test giao diện bằng trình duyệt thật (chạy qua `npm run e2e`): mỗi test gắn với một lỗi / yêu cầu đã sửa trong rà soát 24/10/2026.
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 
@@ -545,4 +547,36 @@ test('Foreign replacement UI previews transferred foreign and book amounts befor
   assert.equal(cells[2].replace(/\D/g, ''), '10000000')
   assert.equal((await call('GET', `/invoices/${replacement.id}`, null, chief, ctx.company)).status, 'Draft')
   await page.close()
+})
+
+test('Sao lưu tự động: quản trị bật trên màn hình, chạy thử tạo bản đã kiểm tra và chép ra thư mục thứ hai; người khác bị từ chối', async () => {
+  const copy = mkdtempSync(path.join(tmpdir(), 'hak-e2e-copy-'))
+  const page = await browser.newPage(); opened.push({ page, log: [] })   // quản trị hệ thống không thuộc công ty nào nên không qua open()
+  await page.goto(WEB + '/')
+  await page.fill('input[type=text], input:not([type])', 'admin')
+  await page.fill('input[type=password]', creds.users.admin)
+  await page.click('button:has-text("Đăng nhập")')
+  await page.click('button:has-text("Quản trị hệ thống")')
+  await visible(page, 'text=Sao lưu tự động: chưa bật')
+  await page.getByLabel('Giờ sao lưu').fill('21:15')
+  await page.getByLabel('Chép thêm sang thư mục').fill(copy)
+  await page.getByLabel(/^Mật khẩu sao lưu tự động/).fill('Mat-khau-e2e-2026')
+  await page.getByLabel('Nhập lại mật khẩu tự động').fill('Mat-khau-e2e-2025')
+  await visible(page, 'text=Hai lần nhập mật khẩu chưa giống nhau.')
+  const save = page.getByRole('button', { name: 'Lưu cài đặt', exact: true })
+  assert.equal(await save.isDisabled(), true)
+  await page.getByLabel('Nhập lại mật khẩu tự động').fill('Mat-khau-e2e-2026')
+  await save.click()
+  await visible(page, 'text=Đã bật sao lưu tự động.')
+  await visible(page, 'text=mỗi ngày lúc 21:15')
+  await page.click('summary:has-text("Cài đặt sao lưu tự động")')
+  await page.getByRole('button', { name: 'Chạy thử ngay', exact: true }).click()
+  await visible(page, 'text=Đã sao lưu và kiểm tra hak-backup-')
+  if (process.env.E2E_SHOT) await page.locator('section', { hasText: 'Sao lưu / khôi phục' }).screenshot({ path: process.env.E2E_SHOT })
+  const files = readdirSync(copy)
+  assert.equal(files.length, 1); assert.match(files[0], /^hak-backup-.*\.hakbk$/)
+  await page.close()
+  await assert.rejects(call('PUT', '/admin/backups/auto-config', { enabled: false, time: '21:15', keepDays: 30 }, await ctx.login('ktt')), /403/)
+  await assert.rejects(call('POST', '/admin/backups/auto-run', {}, await ctx.login('ktt')), /403/)
+  rmSync(copy, { recursive: true })
 })

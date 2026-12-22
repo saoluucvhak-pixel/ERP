@@ -17,15 +17,21 @@ public sealed class BackupOptions
     public string Directory { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HAK", "backups");
     public int Iterations { get; set; } = BackupFile.DefaultIterations;
     public int MinPassphraseLength { get; set; } = 12;
+    /// <summary>Thư mục chứa pg_dump / pg_restore (chế độ PostgreSQL). Để trống: tự tìm trong PATH và các nơi cài PostgreSQL thường gặp.</summary>
+    public string? PostgresToolsDirectory { get; set; }
 }
 
 public sealed record BackupInfo(string FileName, long Size, DateTime CreatedAt, long DatabaseBytes, string DatabaseSha256, string Note);
 
 public sealed record CompanyChainCheck(Guid CompanyId, string CompanyCode, int Vouchers, int JournalEntries, long? BrokenAuditSeq);
 
-/// <summary>Result of decrypting and checking a backup. RestoredPath is set only by a restore.</summary>
+/// <summary>
+/// Result of decrypting and checking a backup. A restore sets RestoredPath (SQLite: a new file) or RestoredDatabase (PostgreSQL: a new database).
+/// MissingAttachments: tệp có tên trong cơ sở dữ liệu nhưng không có trong gói (thường do ảnh nằm ở máy trạm khác) — cảnh báo, không làm bản sao lưu mất hiệu lực.
+/// </summary>
 public sealed record BackupVerification(string FileName, DateTime CreatedAt, string Integrity, bool SystemAuditChainOk, IReadOnlyList<CompanyChainCheck> Companies,
-    string? RestoredPath, int AttachmentCount = 0, IReadOnlyList<string>? AttachmentProblems = null, string? RestoredAttachmentsPath = null)
+    string? RestoredPath, int AttachmentCount = 0, IReadOnlyList<string>? AttachmentProblems = null, string? RestoredAttachmentsPath = null,
+    string? RestoredDatabase = null, int MissingAttachments = 0)
 {
     public bool IsValid => Integrity == "ok" && SystemAuditChainOk && Companies.All(c => c.BrokenAuditSeq is null) && (AttachmentProblems is null || AttachmentProblems.Count == 0);
 }
@@ -36,14 +42,18 @@ public sealed record BackupManifest(int Version, DateTime CreatedAt, string Data
 public sealed record BackupManifestFile(string Path, long Size, string Sha256);
 
 /// <summary>
-/// Sao lưu / khôi phục (SQLite, one-machine mode). A backup is an online snapshot of the whole database (all companies), so only
-/// a system administrator may create, verify or restore one. Restore never touches the live database: the backup is decrypted
-/// to a new file, checked (SHA-256, PRAGMA integrity_check, every company's audit hash chain) and left beside the backups for
-/// the operator to switch Hak:DatabasePath to it. PostgreSQL (LAN) mode is backed up with pg_dump on the server [docs].
+/// Sao lưu / khôi phục cho cả hai chế độ. A backup is a consistent online snapshot of the whole database (all companies), so only a
+/// system administrator may create, verify or restore one. SQLite: online backup API. PostgreSQL: pg_dump (custom format); it is
+/// checked by actually restoring it into a temporary database. Restore never touches the live database: the checked copy is left as a
+/// new file (SQLite) or a new database (PostgreSQL) for the operator to switch to.
 /// </summary>
 public sealed class BackupService(HakDbContext db, AuditService audit, IClock clock, BackupOptions options, AttachmentStore? attachments = null)
 {
+    /// <summary>Ghi chú của bản do lịch tự động tạo; chỉ những bản này được tự dọn.</summary>
+    public const string AutoNote = "Tự động theo lịch";
+
     private const string DbEntry = "hak.db";
+    private const string DumpEntry = "hak.dump";
     private const string ManifestEntry = "manifest.json";
     private const string AttachmentPrefix = "attachments/";
 
@@ -60,10 +70,11 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
 
     private async Task<BackupInfo> CreateCoreAsync(Guid userId, string passphrase, string? note)
     {
-        RequireSqlite();
         if (string.IsNullOrEmpty(passphrase) || passphrase.Length < options.MinPassphraseLength)
             throw new DomainException(ErrorCodes.ValidationFailed, $"Mật khẩu sao lưu phải có ít nhất {options.MinPassphraseLength} ký tự (lưu giữ riêng, mất mật khẩu là mất bản sao lưu).");
+        await PreflightAsync();
         Directory.CreateDirectory(options.Directory);
+        DeleteStaleTemporaryFiles();
         var stamp = clock.UtcNow.ToString("yyyyMMdd-HHmmss");
         var snapshot = Path.Combine(options.Directory, $".snapshot-{Guid.NewGuid():N}.db");
         var fileName = $"hak-backup-{stamp}.hakbk";
@@ -72,10 +83,12 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
         if (File.Exists(target)) throw new DomainException(ErrorCodes.DuplicateCode, "Đã có bản sao lưu cùng thời điểm; thử lại sau một giây.");
         try
         {
-            // Online backup API: a consistent snapshot while other users keep working.
-            await using (var source = new SqliteConnection(db.Database.GetConnectionString()))
-            await using (var dest = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = snapshot, Pooling = false }.ToString()))
+            if (Postgres() is { } pg) await pg.DumpAsync(snapshot);
+            else
             {
+                // Online backup API: a consistent snapshot while other users keep working.
+                await using var source = new SqliteConnection(db.Database.GetConnectionString());
+                await using var dest = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = snapshot, Pooling = false }.ToString());
                 await source.OpenAsync();
                 await dest.OpenAsync();
                 source.BackupDatabase(dest);
@@ -85,7 +98,7 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
             BackupHeader header;
             await using (var input = File.OpenRead(package))
             await using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write))
-                header = BackupFile.Encrypt(input, output, passphrase, "SQLite+files", note?.Trim() ?? "", clock.UtcNow, options.Iterations);
+                header = BackupFile.Encrypt(input, output, passphrase, IsPostgres ? "PostgreSQL+files" : "SQLite+files", note?.Trim() ?? "", clock.UtcNow, options.Iterations);
             var info = new BackupInfo(fileName, new FileInfo(target).Length, header.CreatedAt, header.PlaintextLength, header.PlaintextSha256, header.Note);
             await LogAsync(userId, "backup.create", fileName, new { info.Size, info.DatabaseBytes, info.DatabaseSha256, note });
             return info;
@@ -125,57 +138,88 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
         var work = Path.Combine(options.Directory, $".verify-{Guid.NewGuid():N}.db");
         var stagedFiles = Path.Combine(options.Directory, $".verify-files-{Guid.NewGuid():N}");
         BackupVerification result;
+        PostgresBackupTools? pg = null;
+        string? scratch = null;
         try
         {
             BackupHeader header;
             await using (var input = File.OpenRead(path))
             await using (var output = new FileStream(raw, FileMode.CreateNew, FileAccess.Write))
                 header = BackupFile.Decrypt(input, output, passphrase);
-            var (attachmentCount, problems) = Unpack(raw, work, stagedFiles);
+            var (isDump, attachmentCount, problems) = Unpack(raw, work, stagedFiles);
 
-            string integrity;
-            await using (var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = work, Pooling = false, Mode = SqliteOpenMode.ReadOnly }.ToString()))
+            var integrity = "ok";
+            DbContextOptions<HakDbContext> copyOptions;
+            if (isDump)
             {
+                pg = Postgres() ?? throw new DomainException(ErrorCodes.NotSupported, "Đây là bản sao lưu của chế độ PostgreSQL: chỉ kiểm tra / khôi phục được khi HAK đang chạy ở chế độ PostgreSQL.");
+                await pg.RequireReadyAsync();
+                await pg.DropStaleScratchAsync();
+                scratch = await pg.CreateDatabaseAsync("verify", DateTime.UtcNow);
+                await pg.RestoreAsync(work, scratch);   // dựng lại toàn bộ dữ liệu, khóa ngoại, chỉ mục: hỏng chỗ nào là lỗi ngay
+                copyOptions = HakDb.PostgresOptions(pg.ConnectionStringFor(scratch));
+            }
+            else
+            {
+                await using var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = work, Pooling = false, Mode = SqliteOpenMode.ReadOnly }.ToString());
                 await c.OpenAsync();
                 await using var cmd = c.CreateCommand();
                 cmd.CommandText = "PRAGMA integrity_check";
                 integrity = (string)(await cmd.ExecuteScalarAsync())!;
+                copyOptions = HakDb.SqliteOptions(work);
             }
             var companies = new List<CompanyChainCheck>();
             bool systemOk;
-            await using (var copy = new HakDbContext(HakDb.SqliteOptions(work)))
+            int missing;
+            await using (var copy = new HakDbContext(copyOptions))
             {
+                // Bản sao lưu của phiên bản cũ: nâng cấp BẢN CHÉP lên lược đồ hiện tại rồi mới đọc (tệp .hakbk giữ nguyên).
+                var beforeAnchors = (await copy.Database.GetPendingMigrationsAsync()).Any(m => m.EndsWith("_Phase16SecurityHardening", StringComparison.Ordinal));
+                HakDb.Migrate(copy);
                 var chain = audit.ForDatabase(copy);   // cùng khóa chủ: chuỗi có khóa (SEC-09) kiểm được trên bản sao
+                if (beforeAnchors) await chain.EnsureAnchorsAsync();   // trước SEC-09 chưa có mốc neo: neo như lần khởi động đầu sau nâng cấp
                 systemOk = await chain.VerifyChainAsync(Guid.Empty) is null;
                 foreach (var co in await copy.Companies.AsNoTracking().OrderBy(x => x.Code).ToListAsync())
                     companies.Add(new CompanyChainCheck(co.Id, co.Code, await copy.Vouchers.CountAsync(v => v.CompanyId == co.Id),
                         await copy.JournalEntries.CountAsync(e => e.CompanyId == co.Id), await chain.VerifyChainAsync(co.Id)));
+                missing = await MissingAttachmentsAsync(copy, stagedFiles);
             }
             SqliteConnection.ClearAllPools();
             string? restored = null;
             string? restoredFiles = null;
+            string? restoredDatabase = null;
             var ok = integrity == "ok" && systemOk && companies.All(c => c.BrokenAuditSeq is null) && problems.Count == 0;
             if (restore)
             {
                 if (!ok) throw new DomainException(ErrorCodes.BackupInvalid, "Bản sao lưu không vượt qua kiểm tra toàn vẹn; không khôi phục.");
-                restored = Path.Combine(options.Directory, $"restored-{clock.UtcNow:yyyyMMdd-HHmmss}-{Path.GetFileNameWithoutExtension(fileName)}.db");
-                File.Move(work, restored);
+                var basePath = Path.Combine(options.Directory, $"restored-{clock.UtcNow:yyyyMMdd-HHmmss}-{Path.GetFileNameWithoutExtension(fileName)}");
+                if (isDump)
+                {
+                    restoredDatabase = await pg!.KeepAsync(scratch!, clock.UtcNow);
+                    scratch = null;
+                }
+                else
+                {
+                    restored = basePath + ".db";
+                    File.Move(work, restored);
+                }
                 if (attachmentCount > 0)
                 {
-                    restoredFiles = Path.ChangeExtension(restored, null) + "-attachments";
+                    restoredFiles = basePath + "-attachments";
                     Directory.Move(stagedFiles, restoredFiles);
                 }
             }
-            result = new BackupVerification(fileName, header.CreatedAt, integrity, systemOk, companies, restored, attachmentCount, problems, restoredFiles);
+            result = new BackupVerification(fileName, header.CreatedAt, integrity, systemOk, companies, restored, attachmentCount, problems, restoredFiles, restoredDatabase, missing);
         }
         finally
         {
+            if (scratch is not null) await pg!.TryDropAsync(scratch);
             SqliteConnection.ClearAllPools();
             TryDelete(raw);
             TryDelete(work);
             try { if (Directory.Exists(stagedFiles)) Directory.Delete(stagedFiles, true); } catch (IOException) { /* best effort */ }
         }
-        await LogAsync(userId, restore ? "backup.restore" : "backup.verify", fileName, new { result.IsValid, result.Integrity, result.RestoredPath, result.AttachmentCount, result.RestoredAttachmentsPath });
+        await LogAsync(userId, restore ? "backup.restore" : "backup.verify", fileName, new { result.IsValid, result.Integrity, result.RestoredPath, result.RestoredDatabase, result.AttachmentCount, result.MissingAttachments, result.RestoredAttachmentsPath });
         return result;
     }
 
@@ -192,7 +236,7 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
             {
                 dbHash = Convert.ToHexString(SHA256.HashData(src)).ToLowerInvariant();
                 src.Position = 0;
-                using var entry = zip.CreateEntry(DbEntry, CompressionLevel.Optimal).Open();
+                using var entry = zip.CreateEntry(IsPostgres ? DumpEntry : DbEntry, IsPostgres ? CompressionLevel.NoCompression : CompressionLevel.Optimal).Open();
                 src.CopyTo(entry);
             }
             if (attachments is not null && Directory.Exists(attachments.Root))
@@ -213,7 +257,7 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
     }
 
     /// <summary>Giải gói (hoặc nhận bản cũ là cơ sở dữ liệu thô) ra <paramref name="dbOut"/> và thư mục tệp; trả số tệp và các sai lệch so với manifest.</summary>
-    private static (int Count, List<string> Problems) Unpack(string raw, string dbOut, string filesDir)
+    private static (bool IsDump, int Count, List<string> Problems) Unpack(string raw, string dbOut, string filesDir)
     {
         var problems = new List<string>();
         Span<byte> magic = stackalloc byte[4];
@@ -221,10 +265,11 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
         if (!(magic[0] == 'P' && magic[1] == 'K'))
         {
             File.Move(raw, dbOut); // định dạng cũ: chỉ có cơ sở dữ liệu
-            return (0, problems);
+            return (false, 0, problems);
         }
         using var zip = ZipFile.OpenRead(raw);
-        var dbEntry = zip.GetEntry(DbEntry) ?? throw new DomainException(ErrorCodes.BackupInvalid, "Gói sao lưu thiếu cơ sở dữ liệu.");
+        var dump = zip.GetEntry(DumpEntry);
+        var dbEntry = dump ?? zip.GetEntry(DbEntry) ?? throw new DomainException(ErrorCodes.BackupInvalid, "Gói sao lưu thiếu cơ sở dữ liệu.");
         using (var o = new FileStream(dbOut, FileMode.CreateNew, FileAccess.Write)) dbEntry.Open().CopyTo(o);
         var manifestEntry = zip.GetEntry(ManifestEntry) ?? throw new DomainException(ErrorCodes.BackupInvalid, "Gói sao lưu thiếu manifest.");
         BackupManifest manifest;
@@ -246,7 +291,7 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
             if (check.Length != f.Size || !string.Equals(Convert.ToHexString(SHA256.HashData(check)), f.Sha256, StringComparison.OrdinalIgnoreCase))
                 problems.Add($"Tệp đính kèm {f.Path} không khớp mã băm.");
         }
-        return (manifest.Attachments.Count, problems);
+        return (dump is not null, manifest.Attachments.Count, problems);
     }
 
     // ------------------------------------------------------------------ helpers
@@ -259,13 +304,38 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
         return File.Exists(path) ? path : throw new DomainException(ErrorCodes.NotFound, $"Không có file sao lưu {fileName}.");
     }
 
-    private void RequireSqlite()
+    public string ProviderName => IsPostgres ? "PostgreSQL" : "SQLite";
+
+    private bool IsPostgres => !db.Database.IsSqlite();
+
+    private PostgresBackupTools? Postgres()
+        => IsPostgres ? new PostgresBackupTools(db.Database.GetConnectionString()!, options.PostgresToolsDirectory) : null;
+
+    /// <summary>Kiểm tra điều kiện sao lưu trước khi làm (PostgreSQL: có pg_dump / pg_restore đúng phiên bản và quyền CREATEDB); thiếu thì báo cách khắc phục.</summary>
+    public async Task PreflightAsync() { if (Postgres() is { } pg) await pg.RequireReadyAsync(); }
+
+    public Task RecordAutoConfigAsync(Guid userId, object data) => LogAsync(userId, "backup.auto_config", "auto-backup", data);
+
+    private static async Task<int> MissingAttachmentsAsync(HakDbContext copy, string filesDir)
     {
-        if (!db.Database.IsSqlite())
-            throw new DomainException(ErrorCodes.NotSupported, "Chế độ PostgreSQL (LAN): sao lưu bằng pg_dump trên máy chủ cơ sở dữ liệu theo hướng dẫn vận hành.");
+        try
+        {
+            var paths = await copy.Set<Hak.Domain.Attachments.FileAttachment>().AsNoTracking().Select(f => f.StoragePath).ToListAsync();
+            return paths.Count(p => !File.Exists(Path.Combine(filesDir, p)));
+        }
+        catch (System.Data.Common.DbException) { return 0; }   // bản sao lưu cũ, trước khi có bảng tệp đính kèm
     }
 
-    private async Task RequireSystemAdminAsync(Guid userId)
+    /// <summary>Tệp tạm CHƯA mã hóa còn sót khi phần mềm bị tắt giữa chừng (quá 24 giờ, chỉ đúng các tên do lớp này đặt).</summary>
+    private void DeleteStaleTemporaryFiles()
+    {
+        var limit = DateTime.UtcNow.AddHours(-24);
+        foreach (var pattern in new[] { ".snapshot-*.db", ".package-*.zip", ".verify-*.bin", ".verify-*.db" })
+            foreach (var f in Directory.GetFiles(options.Directory, pattern))
+                if (File.GetLastWriteTimeUtc(f) < limit) TryDelete(f);
+    }
+
+    public async Task RequireSystemAdminAsync(Guid userId)
     {
         if (!await db.Users.AnyAsync(u => u.Id == userId && u.IsActive && u.IsSystemAdmin))
             throw new DomainException(ErrorCodes.Forbidden, "Chỉ quản trị hệ thống được sao lưu / khôi phục (bản sao lưu chứa dữ liệu mọi công ty).");
