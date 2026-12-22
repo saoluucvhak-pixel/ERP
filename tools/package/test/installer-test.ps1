@@ -43,13 +43,10 @@ public static class Win {
 }
 "@
 
-# -Known: lỗi đã biết, đang sửa ở nơi khác; báo cảnh báo thay vì làm hỏng cả lần chạy.
-function Step([string]$Name, [scriptblock]$Body, [string]$Known) {
+function Step([string]$Name, [scriptblock]$Body) {
     Write-Host "::group::$Name"
     try { & $Body; $script:passed++; Write-Host "ĐẠT  $Name"; Write-Host "::endgroup::"; Add-Content $env:GITHUB_STEP_SUMMARY "- ✅ $Name" }
-    catch {
-        if ($Known) { Write-Host "::endgroup::"; Write-Host "::warning title=$Name::$Known"; Add-Content $env:GITHUB_STEP_SUMMARY "- ⚠️ $Name — $Known"; return }
-        $script:failed += $Name; Shot "loi"; Write-Host "::endgroup::"; Write-Host "::error title=$Name::$($_.Exception.Message -replace "`r?`n", ' | ')"; Add-Content $env:GITHUB_STEP_SUMMARY "- ❌ $Name — $($_.Exception.Message -replace "`r?`n", ' ')" }
+    catch { $script:failed += $Name; Shot "loi"; Write-Host "::endgroup::"; Write-Host "::error title=$Name::$($_.Exception.Message -replace "`r?`n", ' | ')"; Add-Content $env:GITHUB_STEP_SUMMARY "- ❌ $Name — $($_.Exception.Message -replace "`r?`n", ' ')" }
 }
 $script:shotNo = 0
 function Shot([string]$Name) {
@@ -232,7 +229,7 @@ else {
     }
     Step "Sổ chính thức: đăng nhập và số liệu như trước khi cài đè" { Probe check --url $live --state "$Out\live.json" }
     Step "Bản thử nghiệm: số liệu như trước khi cài đè" { if (-not (Up $trial)) { StartHak "Chay HAK - thu nghiem.cmd" $trial }; Probe check --url $trial --state "$Out\trial.json" }
-    Step "Bản sao lưu lập bằng bản cũ kiểm tra được bằng bản mới" { Probe backup --url $live --state "$Out\live.json" } -Known "Bản mới chưa đọc được bản sao lưu lập trước 22/10/2026 (thiếu bảng audit_chain_anchors); sửa ở PR sao lưu tự động"
+    Step "Bản sao lưu lập bằng bản cũ kiểm tra được bằng bản mới" { Probe backup --url $live --state "$Out\live.json" }
     StopHak
     foreach ($e in "Production", "Test") { Step "So từng dòng CSDL và từng tệp trước / sau khi cài đè ($e)" { Probe compare --data "$data\$e" --before "$Out\$e.json" } }
     Step "Ghi sổ tiếp được trên dữ liệu cũ; cài đè lần nữa vẫn nguyên" {
