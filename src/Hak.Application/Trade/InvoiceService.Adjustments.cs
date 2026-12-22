@@ -172,9 +172,9 @@ public sealed partial class InvoiceService
                     // Hàng trả lại giảm doanh thu đúng bằng số đã ghi (sau chiết khấu trên hóa đơn): mang theo tỷ lệ chiết khấu của dòng gốc;
                     // chiết khấu nhập bằng số tiền thì chia theo tỷ lệ số lượng (BDMT) trả lại.
                     line.DiscountPercent = ol.DiscountPercent;
-                    // Goods returned to a supplier are not re-measured: their BDMT is the original line's BDMT pro rata [CẦN XÁC MINH].
+                    // Goods returned to a supplier are not re-measured: their BDMT is the original line's BDMT pro rata (company decision 16/10/2026).
                     line.BasisQuantity = ol.Basis != PricingBasis.Bdmt ? rl.Quantity
-                        : purchase ? (rl.Quantity == ol.StockQuantity ? ol.BasisQuantity : MoneyMath.Round(ol.BasisQuantity * rl.Quantity / ol.StockQuantity!.Value, 3))
+                        : purchase ? DrynessCalculator.ProRata(ol.BasisQuantity, ol.StockQuantity!.Value, rl.Quantity)
                         : await ActiveBdmtAsync(ctx.CompanyId, receipt.Id, receipt.Number, rl.LineNo);
                     if (ol.DiscountPercent is null && ol.DiscountAmount > 0 && ol.BasisQuantity > 0)
                         line.DiscountAmount = line.BasisQuantity == ol.BasisQuantity ? ol.DiscountAmount : MoneyMath.Round(ol.DiscountAmount * line.BasisQuantity / ol.BasisQuantity, curDp);

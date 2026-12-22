@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Sửa bốn lỗi kho và giá vốn — 22/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chặn đảo phiếu xuất chưa tính giá sang tháng khác (BIZ-03), cặp xuất – đảo cùng tháng không còn chặn tính giá tháng sau, BDMT dăm trả nhà cung cấp theo tỷ lệ dòng gốc trong báo cáo tồn (BIZ-07), kiểm kê kho, các màn quá 1.000 phiếu kho. Không migration. Số liệu kiểm thử và chi tiết: `docs/audit/2026-12-22-inventory-fixes.md`.
+
 ## SEC-02: quyền xuất dữ liệu và xem lương — 22/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — xuất Excel nay phải được máy chủ cho phép (`POST /api/exports`, quyền `data.export`) và để lại nhật ký; bị từ chối thì không tạo tệp. Hàng chờ trả lương đã kín từ đợt SEC-02b, kiểm lại đúng với mọi vai trò mặc định. Theo quyết định của kế toán trưởng: sổ / công nợ lương theo từng người và tệp CSV chuyển tiền giữ nguyên người xem, người tải. Không migration, không vai trò nào đổi quyền. **611/611 backend** (126 domain + 485 SQLite), **77/77 frontend**, **17/17 E2E**, build đạt, lint không lỗi. CI của PR 109 đạt cả trên PostgreSQL. Chi tiết: `docs/audit/BUG_REGISTER.md` (SEC-02, SEC-02b).

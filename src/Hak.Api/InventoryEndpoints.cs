@@ -78,12 +78,16 @@ public static class InventoryEndpoints
             return Results.Ok(docs.Select(Dto));
         });
         // Phân trang phía máy chủ (mới nhất trước) kèm tổng số và cờ còn thêm: giao diện tải được MỌI phiếu, không bị cắt 1000 như danh sách cũ.
-        api.MapGet("/stock-documents/page", async (HttpContext http, HakDbContext db, DateOnly? from, DateOnly? to, int? skip, int? take) =>
+        api.MapGet("/stock-documents/page", async (HttpContext http, HakDbContext db, DateOnly? from, DateOnly? to, int? skip, int? take,
+            StockDocumentType? type, StockDocumentStatus? status, Guid? partnerId) =>
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
             var q = db.StockDocuments.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId);
             if (from is not null) q = q.Where(d => d.PostingDate >= from);
             if (to is not null) q = q.Where(d => d.PostingDate <= to);
+            if (type is not null) q = q.Where(d => d.Type == type);
+            if (status is not null) q = q.Where(d => d.Status == status);
+            if (partnerId is not null) q = q.Where(d => d.PartnerId == partnerId);
             var s = Math.Max(0, skip ?? 0); var t = Math.Clamp(take ?? 200, 1, 500);
             var total = await q.CountAsync();
             var docs = await q.Include(d => d.Lines).OrderByDescending(d => d.PostingDate).ThenByDescending(d => d.Number).Skip(s).Take(t).ToListAsync();
@@ -97,6 +101,9 @@ public static class InventoryEndpoints
             return Results.Ok(Dto(doc));
         });
         api.MapPost("/stock-documents", async (HttpContext http, StockDocumentInput r, StockService s) => Results.Ok(Dto(await s.CreateDocumentAsync(await http.SessionAsync(), r))));
+        // Kiểm kê: phiếu hàng thừa và phiếu hàng thiếu lập trong một giao dịch.
+        api.MapPost("/stock-documents/count-adjustment", async (HttpContext http, StockCountAdjustmentInput r, StockService s) =>
+            Results.Ok((await s.CreateCountAdjustmentAsync(await http.SessionAsync(), r)).Select(Dto)));
         api.MapPost("/stock-documents/{id:guid}/post", async (HttpContext http, Guid id, long rowVersion, StockService s) => Results.Ok(Dto(await s.PostDocumentAsync(await http.SessionAsync(), id, rowVersion))));
         api.MapPost("/stock-documents/{id:guid}/reverse", async (HttpContext http, Guid id, long rowVersion, ReverseRequest r, StockService s) =>
             Results.Ok(Dto(await s.ReverseDocumentAsync(await http.SessionAsync(), id, r.ReversalDate, r.Reason, rowVersion))));

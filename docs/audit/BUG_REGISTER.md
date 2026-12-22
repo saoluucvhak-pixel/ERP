@@ -66,9 +66,7 @@ Còn mở từ đợt này: chạy `tools/migrate-fast/hak_import.mjs` trên d�
 ## Chờ chị quyết (đổi quy tắc hạch toán hoặc phân quyền)
 | Mã | Mức | Vấn đề | Đề xuất |
 |---|---|---|---|
-| BIZ-03 | P2 | Đảo phiếu xuất bình quân cuối tháng sang tháng sau khi chưa tính giá → kẹt tính giá tháng sau. | Chặn đảo khác kỳ khi chưa tính giá. |
-| BIZ-07 | P2 | BDMT dăm trả NCC: sổ BDMT trừ theo bình quân kho, hóa đơn theo tỷ lệ dòng gốc (lệch 1,2 BDMT trong ví dụ). Đã chốt 16/10: theo tỷ lệ dòng gốc. | Ghi BDMT sổ theo tỷ lệ dòng gốc. |
-| SEC-08 | P3 | Quản trị hệ thống tự cấp cho mình vai trò kế toán trưởng và tắt kiểm soát hai người. | Không cho tự cấp / cần admin thứ hai. |
+| — | | BIZ-03, BIZ-07: **ĐÃ SỬA 22/12/2026** (`2026-12-22-inventory-fixes.md`). SEC-08: đã sửa trước đó (`AuditFixTests`, chặn tự cấp khi còn quản trị viên khác). | |
 
 ## Chưa làm (rõ cách sửa; cần di chuyển dữ liệu hoặc nhiều thay đổi)
 - **Hiệu suất:** DB-01 (giá xuất kho nạp toàn bộ lịch sử cho mỗi dòng xuất) — **GIẢM MỘT PHẦN 21/10**: thay chuỗi truy vấn theo lô 500 mã bằng một truy vấn nối; độ dốc theo lịch sử giảm ~3×, đo ở `docs/09-HIEU-NANG.md`; muốn phẳng hẳn cần bảng số dư lũy kế (migration), DB-02 (công nợ mở nạp toàn bộ dòng đã tất toán) và DB-03 (BCĐPS vòng lặp bậc hai) — **đã đo ở 12.000 chứng từ: dưới 0,3 s, chưa cần sửa**; xem lại khi dữ liệu lớn hơn, DB-04/05 (thiếu index phủ và `journal_lines(company_id, posting_date)` — cần migration), DB-06/09 (báo cáo kho và Tổng quan quét toàn lịch sử, không cache), DB-07 (nhập danh mục hàng loạt bậc hai), DB-11, DB-12. **Chưa đo benchmark nào**, nên mọi mức ảnh hưởng là ước tính từ đọc mã.

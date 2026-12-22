@@ -5,6 +5,7 @@ using Hak.Data;
 using Hak.Domain.Common;
 using Hak.Domain.Inventory;
 using Hak.Domain.Security;
+using Hak.Domain.Trade;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Application.Inventory;
@@ -22,7 +23,7 @@ public sealed record DailyRateView(Guid Id, Guid ItemId, string ItemCode, DateOn
 public sealed record PendingMeasurement(Guid DocumentId, string DocumentNumber, StockDocumentType Type, DateOnly PostingDate, int LineNo,
     Guid ItemId, string ItemCode, decimal Quantity, MeasurementKind ExpectedKind);
 
-public sealed record MeasurementView(Guid Id, string DocumentNumber, int LineNo, MeasurementKind Kind, decimal MeasuredMt, decimal LineMt,
+public sealed record MeasurementView(Guid Id, Guid DocumentId, string DocumentNumber, int LineNo, MeasurementKind Kind, decimal MeasuredMt, decimal LineMt,
     decimal DrynessPercent, decimal Bdmt, string MethodCode, EvidenceType EvidenceType, string EvidenceNo, string? EvidenceIssuer, DateOnly EvidenceDate,
     DateTime CreatedAt, DateTime? SupersededAt, string? SupersedeReason);
 
@@ -309,7 +310,9 @@ public sealed class DrynessService(HakDbContext db, AuditService audit, IClock c
                           orderby d.PostingDate, d.Number, l.LineNo
                           select new { DocId = d.Id, d.Number, d.Type, d.PostingDate, l.LineNo, ItemId = i.Id, ItemCode = i.Code, l.Quantity })
             .AsNoTracking().ToListAsync();
-        return rows.Select(r => new PendingMeasurement(r.DocId, r.Number, r.Type, r.PostingDate, r.LineNo, r.ItemId, r.ItemCode, r.Quantity,
+        // Dăm trả nhà cung cấp lấy BDMT theo tỷ lệ dòng gốc, không đo lại nên không chờ chứng thư.
+        var returns = await SupplierReturnBdmtAsync(ctx.CompanyId, rows.Where(r => r.Type == StockDocumentType.Issue).Select(r => r.DocId).Distinct().ToList());
+        return rows.Where(r => !returns.ContainsKey((r.DocId, r.LineNo))).Select(r => new PendingMeasurement(r.DocId, r.Number, r.Type, r.PostingDate, r.LineNo, r.ItemId, r.ItemCode, r.Quantity,
             r.Type switch { StockDocumentType.Receipt => MeasurementKind.Receipt, StockDocumentType.Issue => MeasurementKind.Shipment, _ => MeasurementKind.Other })).ToList();
     }
 
@@ -325,7 +328,7 @@ public sealed class DrynessService(HakDbContext db, AuditService audit, IClock c
                 select new { m, d.Number, LineMt = l.Quantity, MethodCode = me.Code };
         if (documentId is not null) q = q.Where(x => x.m.DocumentId == documentId);
         var rows = await q.AsNoTracking().ToListAsync();
-        return rows.OrderByDescending(x => x.m.CreatedAt).Select(x => new MeasurementView(x.m.Id, x.Number, x.m.LineNo, x.m.Kind, x.m.MeasuredMt, x.LineMt,
+        return rows.OrderByDescending(x => x.m.CreatedAt).Select(x => new MeasurementView(x.m.Id, x.m.DocumentId, x.Number, x.m.LineNo, x.m.Kind, x.m.MeasuredMt, x.LineMt,
             x.m.DrynessPercent, x.m.Bdmt, x.MethodCode, x.m.EvidenceType, x.m.EvidenceNo, x.m.EvidenceIssuer, x.m.EvidenceDate, x.m.CreatedAt, x.m.SupersededAt, x.m.SupersedeReason)).ToList();
     }
 
@@ -340,11 +343,53 @@ public sealed class DrynessService(HakDbContext db, AuditService audit, IClock c
         var docIds = moves.Select(m => m.DocumentId).Concat(originalMoves.Values.Select(m => m.DocumentId)).Distinct().ToList();
         var measures = await db.StockMeasurements.AsNoTracking().Where(m => m.CompanyId == companyId && docIds.Contains(m.DocumentId) && m.SupersededAt == null)
             .ToDictionaryAsync(m => (m.DocumentId, m.LineNo), m => m.Bdmt);
+        foreach (var (k, v) in await SupplierReturnBdmtAsync(companyId, docIds)) measures.TryAdd(k, v);
         var result = new Dictionary<Guid, decimal>();
         foreach (var mv in moves)
         {
             var key = mv.ReversesMovementId is { } o && originalMoves.TryGetValue(o, out var orig) ? (orig.DocumentId, orig.LineNo) : (mv.DocumentId, mv.LineNo);
             if (measures.TryGetValue(key, out var b)) result[mv.Id] = Math.Sign(mv.Quantity) * b;
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// BDMT của các dòng xuất trả nhà cung cấp trong <paramref name="documentIds"/>, theo tỷ lệ dòng hóa đơn mua gốc (BIZ-07, chị chốt 16/10/2026: không đo lại).
+    /// Hóa đơn gốc tính theo BDMT thì dùng BDMT của dòng hóa đơn; tính theo số lượng thì dùng kết quả đo của phiếu nhập gốc. Không đủ căn cứ thì bỏ qua, dòng đó tạm tính như phiếu xuất thường.
+    /// </summary>
+    private async Task<Dictionary<(Guid DocumentId, int LineNo), decimal>> SupplierReturnBdmtAsync(Guid companyId, IReadOnlyCollection<Guid> documentIds)
+    {
+        var result = new Dictionary<(Guid, int), decimal>();
+        if (documentIds.Count == 0) return result;
+        var lines = await (from l in db.StockDocumentLines
+                           join d in db.StockDocuments on l.DocumentId equals d.Id
+                           join i in db.CommercialInvoices on l.SourceInvoiceId equals i.Id
+                           join o in db.CommercialInvoiceLines on new { InvoiceId = i.Id, LineNo = l.SourceInvoiceLineNo!.Value } equals new { o.InvoiceId, o.LineNo }
+                           where l.CompanyId == companyId && documentIds.Contains(l.DocumentId) && d.Type == StockDocumentType.Issue && i.Kind == InvoiceKind.Purchase
+                           select new { l.DocumentId, l.LineNo, l.Quantity, o.Basis, o.BasisQuantity, o.StockQuantity, ReceiptId = o.StockDocumentId, ReceiptLineNo = o.StockLineNo })
+            .AsNoTracking().ToListAsync();
+        // Phiếu xuất lập tay ở màn Kho rồi mới gắn vào hóa đơn trả hàng thì không có liên kết dòng gốc: lấy đúng BDMT của dòng hóa đơn trả.
+        foreach (var x in await (from l in db.CommercialInvoiceLines
+                                 join i in db.CommercialInvoices on l.InvoiceId equals i.Id
+                                 where l.CompanyId == companyId && l.StockDocumentId != null && l.StockLineNo != null && documentIds.Contains(l.StockDocumentId.Value) && l.Basis == PricingBasis.Bdmt
+                                       && i.Kind == InvoiceKind.Purchase && i.Purpose == InvoicePurpose.Return && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted)
+                                 select new { DocumentId = l.StockDocumentId!.Value, LineNo = l.StockLineNo!.Value, l.BasisQuantity }).AsNoTracking().ToListAsync())
+            result[(x.DocumentId, x.LineNo)] = x.BasisQuantity;
+        if (lines.Count == 0) return result;
+        var receiptIds = lines.Where(l => l.Basis != PricingBasis.Bdmt && l.ReceiptId != null).Select(l => l.ReceiptId!.Value).Distinct().ToList();
+        var receipts = (await (from m in db.StockMeasurements
+                               join r in db.StockDocumentLines on new { m.DocumentId, m.LineNo } equals new { r.DocumentId, r.LineNo }
+                               where m.CompanyId == companyId && receiptIds.Contains(m.DocumentId) && m.SupersededAt == null
+                               select new { m.DocumentId, m.LineNo, m.Bdmt, r.Quantity }).AsNoTracking().ToListAsync())
+            .ToDictionary(r => (r.DocumentId, r.LineNo));
+        foreach (var l in lines)
+        {
+            if (l.Basis == PricingBasis.Bdmt)
+            {
+                if (l.StockQuantity is > 0) result[(l.DocumentId, l.LineNo)] = DrynessCalculator.ProRata(l.BasisQuantity, l.StockQuantity.Value, l.Quantity);
+            }
+            else if (l.ReceiptId is { } rid && l.ReceiptLineNo is { } rln && receipts.TryGetValue((rid, rln), out var r) && r.Quantity > 0)
+                result[(l.DocumentId, l.LineNo)] = DrynessCalculator.ProRata(r.Bdmt, r.Quantity, l.Quantity);
         }
         return result;
     }

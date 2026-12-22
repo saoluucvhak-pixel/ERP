@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ReservationsPanel } from './Reservations'
 import { toAlt, toMain } from './units'
 import { api, get, post, type Period } from './api'
+import { countStockDocs } from './stockdocs'
 import { AccountSelect, ErrorBox, ExportButton, navStore, PartnerSelect, PrintSheet, printSheet, useAction, useCatalog, FlowStrip } from './common'
 import { useUnsavedWhenChanged } from './unsaved'
 import { useOpenTarget } from './opentarget'
@@ -32,7 +33,7 @@ export function InventoryView() {
   const [tab, setTab] = useState<'docs' | 'count' | 'summary' | 'card' | 'costing' | 'bdmt' | 'reserve'>(intent?.stockTab ?? 'docs')
   const [counts, setCounts] = useState<{ draft: number; posted: number; pending: number }>({ draft: 0, posted: 0, pending: 0 })
   useEffect(() => {
-    Promise.all([get<StockDoc[]>('/stock-documents'), get<unknown[]>('/measurements/pending').catch(() => [])]).then(([d, p]) => setCounts({ draft: d.filter(x => x.status === 'Draft').length, posted: d.filter(x => x.status === 'Posted').length, pending: p.length })).catch(() => undefined)
+    Promise.all([countStockDocs({ status: 'Draft' }), countStockDocs({ status: 'Posted' }), get<unknown[]>('/measurements/pending').catch(() => [])]).then(([draft, posted, p]) => setCounts({ draft, posted, pending: p.length })).catch(() => undefined)
   }, [tab])
   const tabs = { docs: 'Phiếu kho', count: 'Kiểm kê', summary: 'Nhập – xuất – tồn', card: 'Thẻ kho', costing: 'Tính giá cuối tháng', bdmt: 'MT / BDMT', reserve: 'Giữ hàng' } as const
   return (
@@ -234,13 +235,18 @@ function StockCount() {
   const [warehouseId, setWarehouseId] = useState('')
   const [date, setDate] = useState(today())
   const [rows, setRows] = useState<CountRow[] | null>(null)
+  const [loadedDate, setLoadedDate] = useState('')   // ngày của cột "Tồn sổ sách" đang hiện; khác ngày kiểm kê đang chọn thì phải lấy lại tồn
+  const stale = rows != null && loadedDate !== date
   const [surplusAcc, setSurplusAcc] = useState('')
   const [shortAcc, setShortAcc] = useState('')
   const [info, setInfo] = useState('')
   const { busy, error, setError, run } = useAction()
   const load = () => run(async () => {
     const s = await get<{ itemId: string; itemCode: string; itemName: string; unit: string; closingQty: string }[]>(`/reports/inventory-summary?from=${date}&to=${date}&warehouseId=${warehouseId}`)
-    setRows(s.map(r => ({ itemId: r.itemId, code: r.itemCode, name: r.itemName, unit: r.unit, bookQty: r.closingQty, actual: '', surplusValue: '' })))
+    // Đổi ngày rồi lấy lại tồn: giữ số thực tế đã nhập theo từng vật tư (đổi kho thì bảng đã xóa trước đó).
+    const typed = new Map((rows ?? []).map(r => [r.itemId, r]))
+    setRows(s.map(r => ({ itemId: r.itemId, code: r.itemCode, name: r.itemName, unit: r.unit, bookQty: r.closingQty, actual: typed.get(r.itemId)?.actual ?? '', surplusValue: typed.get(r.itemId)?.surplusValue ?? '' })))
+    setLoadedDate(date)
     setInfo('')
   })
   const upd = (i: number, p: Partial<CountRow>) => setRows(rs => rs && rs.map((r, j) => (j === i ? { ...r, ...p } : r)))
@@ -249,17 +255,15 @@ function StockCount() {
   const surplus = counted.filter(r => !diff(r)!.startsWith('-') && diff(r) !== '0')
   const shortage = counted.filter(r => diff(r)!.startsWith('-'))
   const create = () => run(async () => {
-    if (!warehouseId) return
+    if (!warehouseId || stale) return
     if (surplus.length && !surplusAcc) { setError(new Error('Chọn TK đối ứng cho hàng thừa.')); return }
     if (shortage.length && !shortAcc) { setError(new Error('Chọn TK đối ứng cho hàng thiếu.')); return }
     const sv = surplus.map(r => parseMoney(r.surplusValue))
     if (sv.some(v => v == null)) { setError(new Error('Hàng thừa phải nhập giá trị nhập.')); return }
-    const base = { warehouseId, toWarehouseId: null, documentDate: date, postingDate: date }
-    const made: string[] = []
-    if (surplus.length) made.push((await post<StockDoc>('/stock-documents', { ...base, type: 'Receipt', description: `Kiểm kê kho ngày ${date}: hàng thừa`, partnerId: null,
-      lines: surplus.map((r, i) => ({ itemId: r.itemId, quantity: diff(r), amount: sv[i], counterAccountId: surplusAcc, description: null, orderId: null, orderLineNo: null })) })).number)
-    if (shortage.length) made.push((await post<StockDoc>('/stock-documents', { ...base, type: 'Issue', description: `Kiểm kê kho ngày ${date}: hàng thiếu`, partnerId: null,
-      lines: shortage.map(r => ({ itemId: r.itemId, quantity: diff(r)!.slice(1), amount: null, counterAccountId: shortAcc, description: null, orderId: null, orderLineNo: null })) })).number)
+    // Một lệnh cho cả hai phiếu: máy chủ lập đủ hoặc không lập phiếu nào, nên bấm lại sau khi lỗi không sinh phiếu trùng.
+    const made = surplus.length + shortage.length === 0 ? [] : (await post<StockDoc[]>('/stock-documents/count-adjustment', { warehouseId, countDate: date,
+      surplus: surplus.map((r, i) => ({ itemId: r.itemId, quantity: diff(r), amount: sv[i], counterAccountId: surplusAcc })),
+      shortage: shortage.map(r => ({ itemId: r.itemId, quantity: diff(r)!.slice(1), counterAccountId: shortAcc })) })).map(d => d.number)
     setInfo(made.length ? `Đã lập phiếu Nháp: ${made.join(', ')}. Ghi sổ ở tab Phiếu kho (người khác ghi sổ).` : 'Không có chênh lệch, không cần lập phiếu.')
     setRows(null)   // lấy lại tồn sổ sách trước khi kiểm kê tiếp: bấm lần nữa sẽ không lập trùng phiếu
   })
@@ -267,12 +271,13 @@ function StockCount() {
   return (
     <>
       <div className="toolbar">
-        <label>Kho<select value={warehouseId} onChange={e => { setWarehouseId(e.target.value); setRows(null) }}><option value="">— chọn —</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
-        <label>Ngày kiểm kê<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+        <label>Kho<select value={warehouseId} disabled={busy} onChange={e => { setWarehouseId(e.target.value); setRows(null) }}><option value="">— chọn —</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
+        <label>Ngày kiểm kê<input type="date" value={date} disabled={busy} onChange={e => setDate(e.target.value)} /></label>
         <button className="primary" disabled={busy || !warehouseId} onClick={load}>Lấy tồn sổ sách</button>
-        <button disabled={!rows} onClick={printSheet}>In biên bản</button>
+        <button disabled={!rows || stale} onClick={printSheet}>In biên bản</button>
       </div>
       <ErrorBox error={error} />
+      {stale && <div className="msg error">Tồn sổ sách đang hiện là của ngày {formatDate(loadedDate)}. Bấm "Lấy tồn sổ sách" để lấy tồn ngày {formatDate(date)}; số thực tế đã nhập được giữ lại.</div>}
       {info && !error && <div className="msg ok">{info}</div>}
       {rows && <div className="panel">
         <table className="grid">
@@ -287,7 +292,7 @@ function StockCount() {
         <div className="form-row" style={{ marginTop: 8 }}>
           <label>TK đối ứng hàng thừa<AccountSelect accounts={accounts} value={surplusAcc} onChange={setSurplusAcc} ariaLabel="TK hàng thừa" /></label>
           <label>TK đối ứng hàng thiếu<AccountSelect accounts={accounts} value={shortAcc} onChange={setShortAcc} ariaLabel="TK hàng thiếu" /></label>
-          <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy || counted.length === 0} onClick={create}>Lập phiếu điều chỉnh ({surplus.length} thừa, {shortage.length} thiếu)</button>
+          <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy || stale || counted.length === 0} onClick={create}>Lập phiếu điều chỉnh ({surplus.length} thừa, {shortage.length} thiếu)</button>
         </div>
         <p className="muted">Chỉ các dòng đã nhập số thực tế mới được xử lý. Phiếu ở trạng thái Nháp; hệ thống không tự chọn tài khoản xử lý chênh lệch — chị chọn theo quyết định của hội đồng kiểm kê.</p>
       </div>}
@@ -422,7 +427,7 @@ function Costing() {
 }
 
 interface Pending { documentId: string; documentNumber: string; type: string; postingDate: string; lineNo: number; itemCode: string; quantity: string; expectedKind: string }
-interface Measurement { id: string; documentNumber: string; lineNo: number; kind: string; measuredMt: string; lineMt: string; drynessPercent: string; bdmt: string; methodCode: string; evidenceType: string; evidenceNo: string; evidenceIssuer: string | null; evidenceDate: string; supersededAt: string | null; supersedeReason: string | null }
+interface Measurement { id: string; documentId: string; documentNumber: string; lineNo: number; kind: string; measuredMt: string; lineMt: string; drynessPercent: string; bdmt: string; methodCode: string; evidenceType: string; evidenceNo: string; evidenceIssuer: string | null; evidenceDate: string; supersededAt: string | null; supersedeReason: string | null }
 interface DrySummary { warehouseCode: string; itemCode: string; openingMt: string; openingBdmt: string; inMt: string; inBdmt: string; outMt: string; outBdmt: string; closingMt: string; closingBdmt: string; unmeasuredInMt: string; unmeasuredOutMt: string; estimatedInBdmt: string; estimatedOutBdmt: string; estimatedClosingBdmt: string; closingDrynessPercent: string | null }
 
 const KIND_VI: Record<string, string> = { Receipt: 'Đo khi nhập', Shipment: 'Đo ở tàu (xuất)', Other: 'Khác' }
@@ -506,12 +511,9 @@ function Bdmt() {
     const dryness = parseMoney(prompt('Độ khô (%) mới:', m.drynessPercent.replace('.', ',')) ?? ''); if (!dryness) return
     const evidenceNo = prompt('Số chứng thư / phiếu đo mới:', m.evidenceNo); if (!evidenceNo) return
     const reason = prompt('Lý do thay thế (bắt buộc):'); if (!reason) return
-    const doc = pending.find(p => p.documentNumber === m.documentNumber)
     run(async () => {
-      const docs = await get<{ id: string; number: string }[]>('/stock-documents')
-      const documentId = doc?.documentId ?? docs.find(d => d.number === m.documentNumber)!.id
       await post(`/measurements/${m.id}/supersede`, {
-        reason, measurement: { documentId, lineNo: m.lineNo, drynessPercent: dryness, evidenceType: m.evidenceType, evidenceNo, evidenceDate: m.evidenceDate, evidenceIssuer: m.evidenceIssuer, measuredMt: m.measuredMt, note: null },
+        reason, measurement: { documentId: m.documentId, lineNo: m.lineNo, drynessPercent: dryness, evidenceType: m.evidenceType, evidenceNo, evidenceDate: m.evidenceDate, evidenceIssuer: m.evidenceIssuer, measuredMt: m.measuredMt, note: null },
       })
       setInfo(`Đã thay thế kết quả đo ${m.documentNumber} dòng ${m.lineNo}.`)
       await load()

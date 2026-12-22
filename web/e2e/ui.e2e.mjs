@@ -378,6 +378,61 @@ test('Phân trang phía máy chủ: phiếu kho trả tổng số, cờ còn th�
   const next = await call('GET', `${q}&skip=2&take=2`, null, ctx.preparerToken, ctx.company)
   assert.equal(next.items.length, 1); assert.equal(next.hasMore, false)
   assert.ok(!first.items.some(x => x.id === next.items[0].id), 'trang sau không trùng trang trước')
+  const total = async f => (await call('GET', `${q}&take=1&${f}`, null, ctx.preparerToken, ctx.company)).total
+  assert.equal(await total('type=Receipt&status=Draft'), 3); assert.equal(await total('status=Posted'), 0); assert.equal(await total(`partnerId=${ctx.P('NCC01')}`), 0)
+})
+
+test('Kiểm kê: đổi ngày thì phải lấy lại tồn (giữ số đã nhập); hai phiếu thừa / thiếu lập trong một lệnh, lỗi thì bấm lại không trùng', async () => {
+  const as = (m, p2, b, t = ctx.preparerToken) => call(m, p2, b, t, ctx.company)
+  const approver = await ctx.login('ktt')
+  const wh = (await as('GET', '/warehouses')).find(w => w.code === 'K-AVG').id
+  for (const code of ['DAMSX', 'GOKEO']) {
+    const d = await as('POST', '/stock-documents', { type: 'Receipt', warehouseId: wh, documentDate: '2026-12-10', postingDate: '2026-12-10', description: 'E2E kiểm kê', partnerId: ctx.P('NCC01'),
+      lines: [{ itemId: ctx.item(code), quantity: '10', amount: '1000000', counterAccountId: ctx.A('GRNI') }] })
+    await as('POST', `/stock-documents/${d.id}/post?rowVersion=${d.rowVersion}`, {}, approver)
+  }
+  const drafts = async () => (await as('GET', '/stock-documents/page?status=Draft&take=500')).items.filter(d => d.description.startsWith('Kiểm kê kho'))
+  const page = await open('ketoan')
+  await page.click('.quick-add-btn'); await page.click('.quick-add-pop >> text="Kiểm kê"'); await visible(page, 'button.primary:has-text("Kiểm kê")')
+  await page.locator('label:has-text("Kho") select').first().selectOption(wh)
+  const date = page.locator('label:has-text("Ngày kiểm kê") input')
+  await date.fill('2026-12-09'); await page.click('button:has-text("Lấy tồn sổ sách")')
+  await visible(page, 'text=Lập phiếu điều chỉnh')
+  await date.fill('2026-12-15')
+  await visible(page, 'text=Tồn sổ sách đang hiện là của ngày 09/12/2026')
+  assert.ok(await page.locator('button:has-text("Lập phiếu điều chỉnh")').isDisabled(), 'tồn cũ thì không lập phiếu được')
+  await page.click('button:has-text("Lấy tồn sổ sách")')
+  await page.getByLabel('Thực tế DAMSX').fill('12'); await page.getByLabel('Thực tế GOKEO').fill('7')
+  await date.fill('2026-12-16'); await page.click('button:has-text("Lấy tồn sổ sách")')
+  await page.locator('text=Tồn sổ sách đang hiện là của ngày').waitFor({ state: 'detached' })
+  assert.equal(await page.getByLabel('Thực tế DAMSX').inputValue(), '12', 'giữ số thực tế đã nhập')
+  await page.getByLabel('Giá trị DAMSX').fill('200000')
+  for (const l of ['TK hàng thừa', 'TK hàng thiếu']) await page.getByLabel(l).selectOption(ctx.A('EXP'))
+  // Máy chủ báo lỗi lần đầu: không có phiếu nào; bấm lại thì đủ đúng hai phiếu.
+  await page.route('**/api/stock-documents/count-adjustment', r => r.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ code: 'VALIDATION_FAILED', message: 'E2E lỗi thử' }) }), { times: 1 })
+  await page.click('button:has-text("Lập phiếu điều chỉnh")'); await visible(page, 'text=E2E lỗi thử')
+  assert.equal((await drafts()).length, 0)
+  await page.click('button:has-text("Lập phiếu điều chỉnh")'); await visible(page, 'text=Đã lập phiếu Nháp')
+  const made = await drafts()
+  assert.deepEqual(made.map(d => [d.type, d.lines[0].quantity, d.postingDate]).sort(), [['Issue', '3', '2026-12-16'], ['Receipt', '2', '2026-12-16']])
+  await page.close()
+})
+
+test('Quá 1.000 phiếu: thay kết quả đo của phiếu không nằm trong danh sách phiếu mới nhất', async () => {
+  const as = (m, p2, b) => call(m, p2, b, ctx.preparerToken, ctx.company)
+  const wh = (await as('GET', '/warehouses')).find(w => w.code === 'K-FIFO').id
+  const d = await as('POST', '/stock-documents', { type: 'Receipt', warehouseId: wh, documentDate: '2026-12-11', postingDate: '2026-12-11', description: 'E2E phiếu cũ', partnerId: ctx.P('NCC01'),
+    lines: [{ itemId: ctx.item('DAM'), quantity: '10', amount: '1000000', counterAccountId: ctx.A('GRNI') }] })
+  await as('POST', '/measurements', { documentId: d.id, lineNo: 1, drynessPercent: '50', evidenceType: 'InternalReport', evidenceNo: 'E2E-1', evidenceDate: '2026-12-11' })
+  const page = await open('ketoan')
+  await page.route('**/api/stock-documents', r => r.request().method() === 'GET' ? r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }) : r.continue())   // phiếu đã trôi khỏi 1.000 phiếu mới nhất
+  await page.click('.quick-add-btn'); await page.click('.quick-add-pop >> text="Kiểm kê"'); await visible(page, 'button.primary:has-text("Kiểm kê")')
+  await page.click('.toolbar button:text-is("MT / BDMT")')
+  const answers = ['55', 'E2E-2', 'Đo lại']
+  page.removeAllListeners('dialog'); page.on('dialog', x => x.accept(answers.shift()))
+  await page.locator('tr', { hasText: 'E2E-1' }).locator('button:has-text("Thay")').click()
+  await visible(page, `text=Đã thay thế kết quả đo ${d.number}`)
+  await page.close()
 })
 
 test('Công nợ và Chiết khấu thanh toán tách theo chiều: Bán hàng chỉ phải thu, Mua hàng chỉ phải trả, không còn nút chuyển', async () => {

@@ -96,4 +96,10 @@ public static class DrynessCalculator
             throw new DomainException(ErrorCodes.ValidationFailed, $"Độ khô tối đa {method.DrynessDecimals} chữ số thập phân theo phương pháp {method.Code}.");
         return MoneyMath.Round(mt * drynessPercent / 100m, method.BdmtDecimals);
     }
+
+    /// <summary>
+    /// BDMT của phần dăm trả nhà cung cấp: theo tỷ lệ dòng gốc, không đo lại (chị chốt 16/10/2026). Hóa đơn trả hàng và báo cáo tồn dùng chung hàm này để hai bên luôn khớp.
+    /// </summary>
+    public static decimal ProRata(decimal originalBdmt, decimal originalMt, decimal returnedMt)
+        => returnedMt == originalMt ? originalBdmt : MoneyMath.Round(originalBdmt * returnedMt / originalMt, 3);
 }
