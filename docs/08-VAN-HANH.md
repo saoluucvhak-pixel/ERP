@@ -134,9 +134,10 @@ Cách cũ vẫn dùng được khi **chưa** lưu cài đặt trên màn hình (
 
 ### Chọn nơi lưu dữ liệu và gỡ chương trình không mất dữ liệu — 26/10/2026
 - **Chọn thư mục dữ liệu:** bộ cài `HAK-Setup.exe` có trang "Thư mục lưu dữ liệu" (mặc định `%LOCALAPPDATA%\HAK`; nên chọn ổ khác ổ Windows, ví dụ `D:\HAK-DuLieu`). Lựa chọn lưu ở `%LOCALAPPDATA%\HAK\data-location.txt` (nằm ngoài thư mục chương trình); các tệp `Chay HAK*.cmd` đọc tệp này và đặt `Hak__DataRoot`. Dữ liệu nằm ở `<thư mục>\Production` (sổ chính thức) và `<thư mục>\Test` (thử nghiệm): `hak.db`, `attachments`, `backups`, `secret.key`.
-- **Đổi sau này:** tắt HAK, chạy `Doi thu muc du lieu.cmd`, nhập thư mục mới. Dữ liệu được CHÉP sang nơi mới (robocopy) và GIỮ NGUYÊN ở nơi cũ; kiểm tra xong chị tự xóa thư mục cũ.
+- **Cài đè / cài lại:** máy đã có sổ sách thì bộ cài không hỏi lại thư mục dữ liệu, chỉ ghi rõ thư mục đang dùng ở trang Ready to Install. Bộ cài dựng **trước 22/12/2026** có hỏi: phải để nguyên thư mục đang hiện, chọn nơi khác thì HAK mở ra trống (dữ liệu cũ vẫn còn ở thư mục cũ; tắt HAK, mở `data-location.txt` bằng Notepad, ghi lại đường dẫn thư mục cũ rồi mở HAK; **không** chạy `Doi thu muc du lieu.cmd` của bản cũ để quay về, vì tệp đó chép đè CSDL trống lên sổ sách).
+- **Đổi sau này:** tắt HAK, chạy `Doi thu muc du lieu.cmd`, nhập thư mục mới. Nơi mới đã có sổ sách thì phần mềm không chép, chỉ hỏi có dùng sổ sách đó không. Dữ liệu được CHÉP sang nơi mới (robocopy) và GIỮ NGUYÊN ở nơi cũ; kiểm tra xong chị tự xóa thư mục cũ.
 - **Gỡ chương trình không xóa dữ liệu:** bộ cài không có bước xóa thư mục dữ liệu; khi gỡ, hộp thoại cho biết dữ liệu còn ở đâu. Cài lại hoặc nâng cấp thì dữ liệu cũ dùng tiếp (cùng `data-location.txt`).
-- Cấu hình trực tiếp: `Hak__DataRoot` (cả bốn thứ trên) hoặc từng đường dẫn riêng `Hak:DatabasePath`, `Hak:AttachmentsPath`, `Hak:BackupPath`, `Hak:SecretKeyFile` (ghi đè). Đã thử trên Linux với thư mục có dấu cách; chưa thử trên Windows; trang chọn thư mục của Inno Setup chưa được biên dịch thử (cần Inno Setup).
+- Cấu hình trực tiếp: `Hak__DataRoot` (cả bốn thứ trên) hoặc từng đường dẫn riêng `Hak:DatabasePath`, `Hak:AttachmentsPath`, `Hak:BackupPath`, `Hak:SecretKeyFile` (ghi đè). Đã thử trên Windows (GitHub Actions, 22/12/2026) với thư mục có dấu tiếng Việt và dấu cách; xem `docs/audit/2026-12-22-installer-test.md`.
 
 ### PostgreSQL (LAN)
 Sao lưu, kiểm tra, khôi phục và lịch tự động dùng chung màn hình với SQLite. Cần chuẩn bị:

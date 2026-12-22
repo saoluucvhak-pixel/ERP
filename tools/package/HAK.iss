@@ -29,6 +29,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Tao bieu tuong ngoai man hinh (Desktop)"; GroupDescription: "Bieu tuong:"
 
+[InstallDelete]
+; Tep giao dien co ten kem ma bam nen moi ban mot ten: xoa ban cu truoc khi chep (chi thu muc chuong trinh, khong dung du lieu).
+Type: filesandordirs; Name: "{app}\wwwroot"
+
 [Files]
 Source: "..\..\artifacts\HAK\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -73,19 +77,45 @@ begin
   DataPage.Values[0] := CurrentDataRoot();
 end;
 
+function HasData(Root: String): Boolean;
+begin
+  Result := FileExists(AddBackslash(Root) + 'Production\hak.db') or FileExists(AddBackslash(Root) + 'Test\hak.db');
+end;
+
+{ May da co so sach (cai de / cai lai): KHONG hoi thu muc du lieu. Chon noi khac o day chi doi duong dan, khong chep du lieu, nen HAK se mo ra trong tron.
+  Doi noi luu bang "Doi thu muc du lieu.cmd" (co chep du lieu). }
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = DataPage.ID) and HasData(CurrentDataRoot());
+end;
+
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+begin
+  Result := MemoDirInfo + NewLine + NewLine + 'Thu muc luu so sach:' + NewLine + Space + DataPage.Values[0];
+  if HasData(DataPage.Values[0]) then
+    Result := Result + NewLine + Space + '(da co so sach, duoc giu nguyen)';
+  if MemoTasksInfo <> '' then
+    Result := Result + NewLine + NewLine + MemoTasksInfo;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Lines: TArrayOfString;
 begin
   if CurStep = ssPostInstall then
   begin
     ForceDirectories(ExpandConstant('{localappdata}\HAK'));
     ForceDirectories(DataPage.Values[0]);
-    SaveStringToFile(LocationFile(), DataPage.Values[0] + #13#10, False);
+    { UTF-8 khong BOM: ten thu muc co the co dau tieng Viet; cac tep .cmd doc bang "chcp 65001". }
+    SetArrayLength(Lines, 1);
+    Lines[0] := DataPage.Values[0];
+    SaveStringsToUTF8FileWithoutBOM(LocationFile(), Lines, False);
   end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  if CurUninstallStep = usDone then
+  if (CurUninstallStep = usDone) and not UninstallSilent then
     MsgBox('Da go chuong trinh HAK.' + #13#10 + #13#10 + 'DU LIEU DUOC GIU NGUYEN tai:' + #13#10 + CurrentDataRoot() + #13#10 + #13#10 +
       'Chuong trinh khong xoa du lieu. Muon xoa, hay tu xoa thu muc do sau khi da sao luu.', mbInformation, MB_OK);
 end;

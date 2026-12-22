@@ -1,0 +1,76 @@
+name: installer-test
+# Thử bộ cài HAK-Setup.exe trên máy Windows dùng một lần: cài mới, cài đè lên bản cũ, gỡ, cài lại; so dữ liệu trước / sau từng dòng.
+# Dữ liệu là dữ liệu giả do kịch bản tự nạp (tools/package/test). Không phát hành gì.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tools/package/**'
+      - 'src/Hak.Api/Program.cs'
+      - 'src/Hak.Data/Migrations/**'
+      - 'src/Hak.Application/Backup/**'
+      - '.github/workflows/installer-test.yml'
+permissions:
+  contents: read
+concurrency:
+  group: installer-test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  installer:
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Cài mới, scenario: fresh }
+          # Bản dựng bộ cài gần nhất (20/10/2026): chưa có trang chọn thư mục dữ liệu, chưa có secret.key ký nhật ký.
+          - { name: Cài đè lên bản 20-10-2026, scenario: upgrade, old: f2ab3be19ff628d957d2c3ea5068c3d07731b381 }
+          # main ngày 22/12/2026: đã có trang chọn thư mục dữ liệu.
+          - { name: Cài đè lên bản 22-12-2026, scenario: upgrade, old: 5c337a5c891a794bb29ac38174125f0d11e779ea }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Dựng bộ cài
+        shell: pwsh
+        env:
+          OLD_REF: ${{ matrix.old }}
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          New-Item -ItemType Directory setups | Out-Null
+          function Build($root, $version, $name) {
+            & "$root/tools/package/package.ps1"
+            & $iscc /Q "/DAppVersion=$version" "/O$PWD\setups" "/F$name" "$root/tools/package/HAK.iss"
+            if ($LASTEXITCODE) { throw "iscc lỗi" }
+          }
+          Build $PWD.Path "2.0.0" "HAK-Setup-moi"
+          if ($env:OLD_REF) {
+            git worktree add --detach old $env:OLD_REF
+            if ($LASTEXITCODE) { throw "không lấy được bản cũ" }
+            Build "$($PWD.Path)\old" "1.0.0" "HAK-Setup-cu"
+          }
+          Get-ChildItem setups | Format-Table Name, Length
+      - name: Thử bộ cài
+        shell: pwsh
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          OLD_REF: ${{ matrix.old }}
+        run: |
+          $more = if ($env:OLD_REF) { @{ Old = "setups/HAK-Setup-cu.exe" } } else { @{} }
+          ./tools/package/test/installer-test.ps1 -Scenario $env:SCENARIO -New setups/HAK-Setup-moi.exe @more
+      - uses: actions/upload-artifact@v7
+        if: always()
+        continue-on-error: true
+        with:
+          name: installer-test-${{ strategy.job-index }}
+          path: installer-test-out
+          retention-days: 3
