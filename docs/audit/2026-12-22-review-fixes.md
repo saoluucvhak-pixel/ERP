@@ -25,6 +25,9 @@ Cập nhật gói: vite 8.4.5 (vá GHSA-p4f5-76q4-ffq7, mức critical, máy ch�
 ## Bổ sung cùng ngày: hóa đơn điều chỉnh thiếu HĐĐT
 Kế toán trưởng chốt: báo chênh lệch như hóa đơn thường. `VatService.ReconcileAsync` nay báo `MissingEInvoice` (hoặc `PartnerTaxCodeMissing` khi nhà cung cấp chưa có MST) cho hóa đơn trả hàng / giảm giá / điều chỉnh tăng, số tiền giữ dấu tăng giảm, theo ngày kê khai. HĐĐT lập ở kỳ khác vẫn báo là lệch kỳ, không báo thiếu. Test: `PostedAdjustmentsWithoutEInvoice_*`.
 
+## Bổ sung cùng ngày: nhập lại bảng lương sau khi đảo / hủy
+Kế toán trưởng chốt: giữ chặn, báo rõ lý do. Phiên bản bảng lương đã nhận không dùng lại, kể cả khi chứng từ đã đảo hoặc hủy. Trước đây xem trước báo `VALID` rồi lúc nhập mới bị từ chối với thông báo chung ("Mã đã tồn tại"); nay cả hai bước trả `VERSION_USED` kèm số chứng từ và cách xử lý (tăng số phiên bản). Phân hệ lương vì vậy KHÔNG dùng `SourceKeys`. Không migration. Test: `SameVersionAfterReversalOrCancellation_*`.
+
 ## Còn mở
 - Hóa đơn điều chỉnh còn trong sổ nhưng HĐĐT của nó đã bị hủy / thay thế: đối chiếu chưa báo (hóa đơn thường đã báo `CancelledButRecorded`).
 - SEC-02: chưa kiểm tra lại trong đợt này, giữ nguyên trạng thái trong `BUG_REGISTER.md`.
