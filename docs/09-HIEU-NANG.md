@@ -27,7 +27,7 @@ Mỗi chứng từ đi đủ 4 bước như người dùng thật: lập → g�
 | Số dư 1 TK cuối năm | 38 ms | 10 ms |
 | Kiểm tra chuỗi nhật ký kiểm toán (~80.000 bản ghi) | 1,9 s | 1,3 s |
 | Dung lượng CSDL | 136,5 MB (~6,8 KB/chứng từ) | — |
-| Sao lưu mã hóa / kiểm tra bản sao lưu | 3,1 s / 5,0 s | dùng `pg_dump` |
+| Sao lưu mã hóa / kiểm tra bản sao lưu | 3,1 s / 5,0 s | chưa đo (gói `.hakbk` qua `pg_dump`) |
 
 \* Đo trước bản sửa truy vấn TK đối ứng (mục 2); trên SQLite bản sửa giảm thời gian từ 2,4 s xuống 0,46 s.
 

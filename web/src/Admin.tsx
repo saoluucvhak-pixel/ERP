@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { get, post } from './api'
+import { get, post, put } from './api'
 import { ErrorBox, useAction } from './common'
 import { formatMoney } from './money'
 import { SmartFilter, useFilterState } from './SmartFilter'
@@ -11,7 +11,7 @@ interface UserRow { id: string; userName: string; fullName: string; isActive: bo
 interface RoleRow { code: string; name: string; permissions: string[] }
 interface Company { id: string; code: string; name: string }
 interface BackupInfo { fileName: string; size: number; createdAt: string; databaseBytes: number; databaseSha256: string; note: string }
-interface Verification { fileName: string; integrity: string; systemAuditChainOk: boolean; isValid: boolean; restoredPath: string | null
+interface Verification { fileName: string; integrity: string; systemAuditChainOk: boolean; isValid: boolean; restoredPath: string | null; restoredDatabase: string | null; restoredAttachmentsPath: string | null; attachmentCount: number; missingAttachments: number
   companies: { companyCode: string; vouchers: number; journalEntries: number; brokenAuditSeq: number | null }[] }
 interface AuditRow { seq: number; at: string; userName: string | null; device: string | null; action: string; entityType: string; entityId: string | null; result: string; dataJson: string | null }
 
@@ -211,8 +211,39 @@ function Users({ me, reload }: { me: Me; reload: number }) {
   )
 }
 
-interface AutoStatus { enabled: boolean; reason: string; time: string; copyPath: string | null; keepDays: number; nextRunLocal: string | null; lastSuccessUtc: string | null; lastFile: string | null
+interface AutoStatus { provider: string; directory: string; hasPassphrase: boolean; lastWarning: string | null; enabled: boolean; reason: string; time: string; copyPath: string | null; keepDays: number; nextRunLocal: string | null; lastSuccessUtc: string | null; lastFile: string | null
   lastCopyOk: boolean | null; lastError: string | null; latestBackupUtc: string | null; latestFile: string | null; stale: boolean; count: number }
+
+/** Cấu hình sao lưu tự động của máy đang chạy HAK. Mật khẩu nhập hai lần: gõ nhầm một ký tự là mất mọi bản sao lưu về sau. */
+function AutoBackupForm({ auto, busy, onSave, onRun }: { auto: AutoStatus; busy: boolean; onSave: (v: { enabled: boolean; time: string; keepDays: number; copyPath: string | null; passphrase: string | null }) => void; onRun: () => void }) {
+  const [enabled, setEnabled] = useState(auto.enabled || !auto.hasPassphrase)
+  const [time, setTime] = useState(auto.time.padStart(5, '0'))
+  const [keep, setKeep] = useState(String(auto.keepDays))
+  const [copy, setCopy] = useState(auto.copyPath ?? '')
+  const [pass, setPass] = useState('')
+  const [again, setAgain] = useState('')
+  const problem = pass !== '' && pass.length < 12 ? 'Mật khẩu sao lưu cần ít nhất 12 ký tự.' : pass !== again ? 'Hai lần nhập mật khẩu chưa giống nhau.'
+    : enabled && !auto.hasPassphrase && !pass ? 'Nhập mật khẩu sao lưu để bật.' : !/^\d+$/.test(keep) || Number(keep) < 1 ? 'Số ngày giữ phải từ 1 trở lên.' : ''
+  return (
+    <details open={!auto.enabled}><summary>Cài đặt sao lưu tự động</summary>
+      <div className="form-row">
+        <label><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> Tự sao lưu mỗi ngày</label>
+        <label>Giờ sao lưu <input type="time" value={time} onChange={e => setTime(e.target.value)} /></label>
+        <label>Giữ bản tự động (ngày) <input type="number" min={1} max={3650} value={keep} onChange={e => setKeep(e.target.value)} /></label>
+        <label>Chép thêm sang thư mục <input value={copy} onChange={e => setCopy(e.target.value)} placeholder="E:\SaoLuuHAK hoặc \\may-chu\sao-luu" /></label>
+      </div>
+      <div className="form-row">
+        <label>{auto.hasPassphrase ? 'Đổi mật khẩu sao lưu tự động (trống = giữ nguyên)' : 'Mật khẩu sao lưu tự động (≥ 12 ký tự)'} <input type="password" autoComplete="new-password" value={pass} onChange={e => setPass(e.target.value)} /></label>
+        <label>Nhập lại mật khẩu tự động <input type="password" autoComplete="new-password" value={again} onChange={e => setAgain(e.target.value)} /></label>
+        <button className="primary" disabled={busy || problem !== ''} onClick={() => onSave({ enabled, time, keepDays: Number(keep), copyPath: copy.trim() || null, passphrase: pass || null })}>Lưu cài đặt</button>
+        {auto.enabled && <button disabled={busy} onClick={onRun}>Chạy thử ngay</button>}
+      </div>
+      {problem && <p className="muted">{problem}</p>}
+      <p className="muted">Ghi mật khẩu ra giấy và cất riêng: khôi phục cần đúng mật khẩu này <strong>và</strong> tệp <code>secret.key</code> trong thư mục dữ liệu. HAK không tự chép <code>secret.key</code>: chép một lần ra nơi an toàn khác máy này. Đổi mật khẩu thì các bản cũ vẫn mở bằng mật khẩu cũ. Thư mục chép thêm nên nằm ngoài máy này (ổ USB, ổ mạng) để còn dữ liệu khi hỏng máy. Bản quá số ngày giữ sẽ tự xóa, luôn còn ít nhất 7 bản tự động; bản sao lưu làm tay không bị xóa.
+        {auto.provider === 'PostgreSQL' && ' Nhiều máy dùng chung dữ liệu thì chỉ bật trên một máy, nên là máy chủ.'}</p>
+    </details>
+  )
+}
 
 function Backups() {
   const [auto, setAuto] = useState<AutoStatus | null>(null)
@@ -220,6 +251,7 @@ function Backups() {
   const [pass, setPass] = useState('')
   const [note, setNote] = useState('')
   const [result, setResult] = useState<Verification | null>(null)
+  const [saved, setSaved] = useState(0)
   const [info, setInfo] = useState('')
   const { busy, error, run } = useAction()
   const load = useCallback(() => run(async () => { setList(await get<BackupInfo[]>('/admin/backups')); setAuto(await get<AutoStatus>('/admin/backups/auto-status')) }), [run])
@@ -231,15 +263,26 @@ function Backups() {
   return (
     <section className="panel">
       <h3>Sao lưu / khôi phục (mã hóa AES-256)</h3>
-      <p className="muted">Bản sao lưu chứa toàn bộ dữ liệu mọi công ty, mã hóa bằng mật khẩu sao lưu — <strong>mất mật khẩu là mất bản sao lưu</strong>; lưu mật khẩu tách riêng. Khôi phục không ghi đè dữ liệu đang chạy: hệ thống giải mã, kiểm tra toàn vẹn và chuỗi nhật ký rồi tạo file riêng để người vận hành chuyển sang.</p>
+      <p className="muted">Bản sao lưu chứa toàn bộ dữ liệu mọi công ty, mã hóa bằng mật khẩu sao lưu — <strong>mất mật khẩu là mất bản sao lưu</strong>; lưu mật khẩu tách riêng. Khôi phục không ghi đè dữ liệu đang chạy: hệ thống giải mã, kiểm tra toàn vẹn và chuỗi nhật ký rồi tạo {auto?.provider === 'PostgreSQL' ? 'cơ sở dữ liệu' : 'file'} riêng để người vận hành chuyển sang.</p>
       {auto && (auto.enabled
-        ? <div className={`msg ${auto.lastError ? 'error' : 'ok'}`}>Sao lưu tự động: <strong>bật</strong>, mỗi ngày lúc {auto.time}{auto.copyPath ? `, chép thêm sang ${auto.copyPath}` : ', CHƯA chép ra ngoài máy này (đặt Hak:AutoBackup:CopyPath)'}.
+        ? <div className={`msg ${auto.lastError ? 'error' : 'ok'}`}>Sao lưu tự động: <strong>bật</strong>, mỗi ngày lúc {auto.time}{auto.copyPath ? `, chép thêm sang ${auto.copyPath}` : ', CHƯA chép ra ngoài máy này'}.
             {auto.lastSuccessUtc ? ` Lần thành công gần nhất: ${new Date(auto.lastSuccessUtc).toLocaleString('vi-VN')} (${auto.lastFile}).` : ' Chưa chạy lần nào.'}
+            {auto.nextRunLocal && ` Lần tới: ${new Date(auto.nextRunLocal).toLocaleString('vi-VN')}.`}
             {auto.lastError && ` Lỗi: ${auto.lastError}`}</div>
-        : <div className="msg error">Sao lưu tự động: <strong>chưa bật</strong> — {auto.reason} Dữ liệu chỉ nằm trên máy này; chạy "Cai dat sao luu tu dong.cmd" trong thư mục chương trình hoặc xem docs/08.</div>)}
+        : <div className="msg error">Sao lưu tự động: <strong>chưa bật</strong>. {auto.reason !== 'Chưa bật.' && auto.reason} Dữ liệu chỉ nằm trên máy này; đặt mật khẩu và bấm "Lưu cài đặt" bên dưới để bật.</div>)}
+      {auto?.lastWarning && <div className="msg error">{auto.lastWarning}</div>}
       {auto?.stale && <div className="msg error">Đã quá 48 giờ không có bản sao lưu nào{auto.latestBackupUtc ? ` (gần nhất ${new Date(auto.latestBackupUtc).toLocaleString('vi-VN')})` : ''}. Bấm "Sao lưu ngay" hoặc bật sao lưu tự động.</div>}
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
+      {auto && <AutoBackupForm key={JSON.stringify([auto.enabled, auto.time, auto.keepDays, auto.copyPath, auto.hasPassphrase, saved])} auto={auto} busy={busy}
+        onSave={v => run(async () => { setInfo(''); await put('/admin/backups/auto-config', v); setSaved(n => n + 1); setInfo(v.enabled ? 'Đã bật sao lưu tự động.' : 'Đã lưu; sao lưu tự động đang tắt.'); await load() })}
+        onRun={() => run(async () => {
+          setInfo(''); await post('/admin/backups/auto-run')
+          const now = await get<AutoStatus>('/admin/backups/auto-status')
+          setAuto(now); setList(await get<BackupInfo[]>('/admin/backups'))
+          if (!now.lastError) setInfo(`Đã sao lưu và kiểm tra ${now.lastFile}${now.copyPath ? ', đã chép sang ' + now.copyPath : ''}.`)
+        })} />}
+      <h4>Sao lưu bằng tay</h4>
       <div className="form-row">
         <label>Mật khẩu sao lưu (≥ 12 ký tự) <input type="password" autoComplete="new-password" value={pass} onChange={e => setPass(e.target.value)} /></label>
         <label>Ghi chú <input value={note} onChange={e => setNote(e.target.value)} placeholder="Trước khi khóa sổ tháng…" /></label>
@@ -250,11 +293,14 @@ function Backups() {
       <table className="grid"><thead><tr><th>File</th><th>Thời điểm</th><th className="num">Dung lượng</th><th>Ghi chú</th><th /></tr></thead>
         <tbody>{list.map(b => <tr key={b.fileName}><td>{b.fileName}</td><td>{new Date(b.createdAt).toLocaleString('vi-VN')}</td><td className="num">{formatMoney(String(b.size))}</td><td>{b.note}</td>
           <td style={{ display: 'flex', gap: 6 }}><button disabled={busy} onClick={() => check(b.fileName, false)}>Kiểm tra</button>
-            <button disabled={busy} onClick={() => check(b.fileName, true)}>Khôi phục ra file mới</button></td></tr>)}</tbody></table>
+            <button disabled={busy} onClick={() => check(b.fileName, true)}>Khôi phục ra {auto?.provider === 'PostgreSQL' ? 'cơ sở dữ liệu' : 'file'} mới</button></td></tr>)}</tbody></table>
       {result && <div className={`msg ${result.isValid ? 'ok' : 'error'}`}>
         {result.fileName}: toàn vẹn CSDL {result.integrity}; chuỗi nhật ký hệ thống {result.systemAuditChainOk ? 'nguyên vẹn' : 'BỊ HỎNG'}.
         <ul>{result.companies.map(c => <li key={c.companyCode}>{c.companyCode}: {c.vouchers} chứng từ, {c.journalEntries} bút toán — chuỗi nhật ký {c.brokenAuditSeq == null ? 'nguyên vẹn' : `hỏng từ #${c.brokenAuditSeq}`}</li>)}</ul>
         {result.restoredPath && <div>Đã khôi phục ra <code>{result.restoredPath}</code>. Dừng phần mềm, đặt <code>Hak:DatabasePath</code> trỏ tới file này rồi khởi động lại.</div>}
+        {result.restoredDatabase && <div>Đã khôi phục ra cơ sở dữ liệu <code>{result.restoredDatabase}</code>. Dừng phần mềm trên mọi máy, đổi <code>Database=</code> trong <code>ConnectionStrings__Hak</code> sang tên này rồi khởi động lại.</div>}
+        {result.restoredAttachmentsPath && <div>Ảnh, tệp đính kèm ({result.attachmentCount}) ở <code>{result.restoredAttachmentsPath}</code>: chép vào thư mục <code>attachments</code>.</div>}
+        {result.missingAttachments > 0 && <div>{result.missingAttachments} tệp đính kèm có trong sổ nhưng không có trong bản sao lưu.</div>}
       </div>}
     </section>
   )

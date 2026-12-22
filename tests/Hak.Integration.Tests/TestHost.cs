@@ -268,6 +268,27 @@ public sealed class TestHost : IDisposable
         return v;
     }
 
+    /// <summary>Opens what a restore produced (a file on SQLite, a new hak_test_* database on PostgreSQL); the database is dropped on dispose.</summary>
+    public RestoredCopy OpenRestored(Hak.Application.Backup.BackupVerification v)
+    {
+        if (!IsPostgres)
+        {
+            Assert.NotNull(v.RestoredPath); Assert.Null(v.RestoredDatabase);
+            Assert.NotEqual(Path.GetFullPath(DbPath), Path.GetFullPath(v.RestoredPath!));
+            return new RestoredCopy(new HakDbContext(HakDb.SqliteOptions(v.RestoredPath!)), Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools);
+        }
+        Assert.Null(v.RestoredPath); Assert.NotNull(v.RestoredDatabase);
+        Assert.NotEqual(pgDatabase, v.RestoredDatabase);
+        Assert.StartsWith("hak_test_", v.RestoredDatabase);
+        var cs = new Npgsql.NpgsqlConnectionStringBuilder(ConnectionString) { Database = v.RestoredDatabase }.ConnectionString;
+        return new RestoredCopy(new HakDbContext(HakDb.PostgresOptions(cs)), () => AdminCommand($"DROP DATABASE IF EXISTS \"{v.RestoredDatabase}\" WITH (FORCE)"));
+    }
+
+    public sealed record RestoredCopy(HakDbContext Db, Action Cleanup) : IDisposable
+    {
+        public void Dispose() { Db.Dispose(); Cleanup(); }
+    }
+
     public void Dispose()
     {
         if (IsPostgres)
