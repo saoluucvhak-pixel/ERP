@@ -31,6 +31,8 @@ Ghi sổ ACID; sổ cái/sổ kho/phân bổ/kết quả đo bất biến (inter
 ## Đã trả lời 22/12/2026
 - Đối chiếu GTGT: hóa đơn **điều chỉnh** đã ghi sổ mà không có HĐĐT tương ứng **phải báo chênh lệch** như hóa đơn thường (đã làm, `VatService.ReconcileAsync`).
 
+- SEC-02: sổ, công nợ, tuổi nợ của TK phải trả người lao động **giữ nguyên** hiện theo từng người cho `report.view`; tệp CSV chuyển tiền **giữ nguyên** cho ai xem được lệnh chi. Không tự siết hai chỗ này. Nút xuất Excel mới phải dùng `ExportButton` (đã xin phép máy chủ qua `POST /api/exports`), không gọi thẳng `downloadXlsx` với số liệu.
+
 ## Đã trả lời 16/10/2026 (hỏi gộp một lần)
 - Sao kê không mã giao dịch, trùng tiền + ngày với đúng một bút toán: **chỉ gợi ý, bắt xác nhận tay** (không tự khớp).
 - Khấu hao/phân bổ tháng đầu–cuối: mặc định **tròn tháng** (từng thẻ vẫn đổi được).

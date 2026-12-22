@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import type { NavIntent } from './navIntents'
 import { hasPermission, usePermission } from './perms'
 import { refuseReason, type ActionOptions } from './actions'
-import { ApiError, UncertainError, UNCERTAIN_CODE, get, isStaleContext, hasPendingWrite, pendingWrites, pendingReviewNeeded, acknowledgePendingReview, retryPendingWrite, session, type Account, type Partner } from './api'
+import { ApiError, UncertainError, UNCERTAIN_CODE, get, post, isStaleContext, hasPendingWrite, pendingWrites, pendingReviewNeeded, acknowledgePendingReview, retryPendingWrite, session, type Account, type Partner } from './api'
 import { formatMoney } from './money'
 import { downloadXlsx, type Cell, type Column } from './xlsx'
 
@@ -43,10 +43,17 @@ export function ExportButton({ fileName, sheet, columns, rows, disabled, title, 
   { fileName: string; sheet: string; columns: Column[]; rows: Cell[][]; disabled?: boolean; title?: string; subtitle?: string }) {
   const [printing, setPrinting] = useState(false)
   const canExport = usePermission('data.export')   // quyền xuất dữ liệu; In vẫn dùng được (bản in chính thức)
+  const { busy, error, run } = useAction()
+  // Máy chủ kiểm quyền data.export và ghi nhật ký trước; bị từ chối hoặc mất kết nối thì không tạo tệp.
+  const exportXlsx = () => run(async () => {
+    await post('/exports', { fileName, sheet, rows: rows.length })
+    downloadXlsx(fileName, sheet, columns, rows)
+  })
   return <>
-    {canExport && <button disabled={disabled || rows.length === 0} onClick={() => downloadXlsx(fileName, sheet, columns, rows)}>Xuất Excel</button>}
+    {canExport && <button disabled={disabled || busy || rows.length === 0} onClick={exportXlsx}>Xuất Excel</button>}
     <button disabled={disabled || rows.length === 0} onClick={() => setPrinting(true)} title="In bản chính thức: tên công ty, tiêu đề, chữ ký">In</button>
     {printing && <TablePrint title={title ?? sheet} subtitle={subtitle ?? fileName.replace(/_/g, ' ')} columns={columns} rows={rows} onDone={() => setPrinting(false)} />}
+    <ErrorBox error={error} />
   </>
 }
 

@@ -46,6 +46,8 @@ public sealed record VoucherDto(Guid Id, string Number, string VoucherType, stri
         v.BusinessEvent, v.MainAccountId, v.PartnerId, v.CounterpartyName, v.CounterpartyUnit);
 }
 
+public sealed record DataExportRequest(string FileName, string Sheet, int Rows);
+
 public static class Endpoints
 {
     private static VoucherInput ToInput(VoucherRequest r) => new(r.VoucherType, r.VoucherDate, r.PostingDate, r.Description,
@@ -236,6 +238,11 @@ public static class Endpoints
             var result = await svc.ProcessAsync(ctx, await reader.ReadToEndAsync(), commit);
             return Results.Text(result.ToJson(), "application/json");
         });
+
+        // ---- data export ----
+        // Xin phép + ghi nhật ký trước khi trình duyệt dựng tệp Excel: quyền data.export do máy chủ quyết định, không chỉ ẩn nút (SEC-02).
+        api.MapPost("/exports", async (HttpContext http, DataExportRequest r, DataExportService s) =>
+        { await s.AuthorizeAsync(await http.SessionAsync(), r.FileName, r.Sheet, r.Rows); return Results.NoContent(); });
 
         // ---- audit ----
         api.MapGet("/audit/verify", async (HttpContext http, AuditService a) =>

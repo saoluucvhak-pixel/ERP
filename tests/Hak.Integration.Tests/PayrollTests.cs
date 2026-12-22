@@ -108,6 +108,32 @@ public class PayrollTests
         Assert.Equal("Posted", Assert.Single(await s.Payroll.SheetsAsync(h.Auditor, new(2026, 3, 1), new(2026, 3, 31))).VoucherStatus);
     }
 
+    /// <summary>
+    /// SEC-02: hàng chờ trả lương đòi sensitive.view hoặc bank.document. Sổ và công nợ của TK phải trả người lao động vẫn hiện theo từng người cho report.view:
+    /// chị chốt 22/12/2026 giữ nguyên, nên test ghi lại đúng phạm vi đó (đổi phạm vi phải là quyết định mới, không phải tác dụng phụ).
+    /// </summary>
+    [Fact]
+    public async Task PayrollQueue_NeedsSensitiveOrBank_WhileLedgersStayOpenToReportViewers()
+    {
+        using var h = await HostAsync();
+        using var s = h.NewScope();
+        var res = await s.Payroll.ProcessAsync(h.Preparer, Package(h, "PKG-PAY-0001", "1", March()), commit: true);
+        await PostAsync(h, s, res.VoucherId!.Value);
+        DateOnly to = new(2026, 3, 31);
+        var queue = new Hak.Application.Cycles.PayrollPaymentService(s.Db, s.Settlement, s.PaymentOrders, s.Audit);
+
+        foreach (var role in new[] { "INTERNAL_AUDITOR", "ARAP_ACCOUNTANT", "INVENTORY_ACCOUNTANT", "APPROVER", "CASHIER", "ADMIN" })
+            Assert.Equal(ErrorCodes.Forbidden, await CodeOf(() => queue.QueueAsync(As(role), to)));
+        foreach (var role in new[] { "CHIEF_ACCOUNTANT", "DIRECTOR", "GL_ACCOUNTANT", "ACCOUNTANT", "BANK_ACCOUNTANT" })
+            Assert.Equal([8_750_000m, 16_900_000m], (await queue.QueueAsync(As(role), to)).Select(r => r.Open));
+
+        Assert.Equal(2, (await s.Settlement.AgingAsync(h.Auditor, h.Acc["SAL_PAY"], to)).Rows.Count);
+        Assert.Contains(await s.Ledger.GeneralJournalAsync(h.Auditor, new(2026, 3, 1), to), r => r.PartnerCode == "NV01" && r.Credit == 8_750_000m);
+
+        Hak.Application.Security.SessionContext As(string role)
+            => new(h.AuditorId, h.CompanyId, Hak.Application.Security.RoleCatalog.Defaults[role].Perms.ToHashSet());
+    }
+
     [Fact]
     public async Task Replay_Duplicate_Conflict_AndNewVersionAfterReversal()
     {

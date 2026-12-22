@@ -187,6 +187,14 @@ public class ApiTests
         var cash = (string)(await Json(await ktt.PostAsJsonAsync("/api/accounts", new { code = "CASH", name = "Tiền mặt" })))["id"]!;
         var rev = (string)(await Json(await ktt.PostAsJsonAsync("/api/accounts", new { code = "REV", name = "Doanh thu" })))["id"]!;
 
+        // SEC-02: xuất Excel phải được máy chủ cho phép (kiểm toán nội bộ xem được báo cáo nhưng không có data.export).
+        var ktoanId = (string)(await Json(await admin.PostAsJsonAsync("/api/admin/users", new { userName = "kiemtoan", fullName = "Kiểm toán", password = Pw })))["id"]!;
+        await admin.PostAsJsonAsync("/api/admin/grants", new { userId = ktoanId, companyId = company, roleCode = "INTERNAL_AUDITOR" });
+        var kiemtoan = As(f, await Login(anon, "kiemtoan"), company);
+        var export = new { fileName = "So_cai_2026", sheet = "Sổ cái", rows = 3 };
+        Assert.Equal(HttpStatusCode.Forbidden, (await kiemtoan.PostAsJsonAsync("/api/exports", export)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await lap.PostAsJsonAsync("/api/exports", export)).StatusCode);
+
         // Money as JSON number is refused; as string it is accepted and echoed back as string.
         var asNumber = await lap.PostAsync("/api/vouchers", new StringContent(
             $$"""{"voucherType":"GJ","voucherDate":"2026-03-01","postingDate":"2026-03-01","description":"x","lines":[{"accountId":"{{cash}}","side":"D","amount":100}]}""",

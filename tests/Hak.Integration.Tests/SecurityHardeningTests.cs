@@ -182,4 +182,24 @@ public class SecurityHardeningTests
         Assert.Contains("LEDGER_IMMUTABLE", (await Assert.ThrowsAnyAsync<Exception>(() => s.Db.Database.ExecuteSqlRawAsync("UPDATE audit_chain_anchors SET legacy_seq = 0"))).ToString());
         Assert.Contains("LEDGER_IMMUTABLE", (await Assert.ThrowsAnyAsync<Exception>(() => s.Db.Database.ExecuteSqlRawAsync("DELETE FROM audit_chain_anchors"))).ToString());
     }
+
+    /// <summary>SEC-02: máy chủ quyết định quyền xuất Excel theo data.export và ghi nhật ký; bị từ chối thì không ghi gì.</summary>
+    [Fact]
+    public async Task DataExport_IsAuthorizedByTheServer_AndLogged()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var svc = new Hak.Application.Audit.DataExportService(s.Db, s.Audit);
+        foreach (var (role, (_, perms)) in Hak.Application.Security.RoleCatalog.Defaults)
+        {
+            var ctx = new Hak.Application.Security.SessionContext(h.AuditorId, h.CompanyId, perms.ToHashSet());
+            var before = await s.Db.AuditLogs.CountAsync(a => a.Action == "data.export");
+            var allowed = role is "ADMIN" or "CHIEF_ACCOUNTANT" or "GL_ACCOUNTANT";
+            if (allowed) await svc.AuthorizeAsync(ctx, "So_cai_" + role, "Sổ cái", 12);
+            else Assert.Equal(ErrorCodes.Forbidden, (await Assert.ThrowsAsync<DomainException>(() => svc.AuthorizeAsync(ctx, "So_cai", "Sổ cái", 12))).Code);
+            Assert.Equal(before + (allowed ? 1 : 0), await s.Db.AuditLogs.CountAsync(a => a.Action == "data.export"));
+        }
+        Assert.Equal(ErrorCodes.ValidationFailed, (await Assert.ThrowsAsync<DomainException>(() => svc.AuthorizeAsync(h.Approver, "So_cai", "Sổ cái", 0))).Code);
+        Assert.Null(await s.Audit.VerifyChainAsync(h.CompanyId));
+    }
 }

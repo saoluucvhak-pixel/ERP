@@ -27,5 +27,5 @@ Kế toán trưởng chốt: báo chênh lệch như hóa đơn thường. `VatS
 
 ## Còn mở
 - Hóa đơn điều chỉnh còn trong sổ nhưng HĐĐT của nó đã bị hủy / thay thế: đối chiếu chưa báo (hóa đơn thường đã báo `CancelledButRecorded`).
-- SEC-02: chưa kiểm tra lại trong đợt này, giữ nguyên trạng thái trong `BUG_REGISTER.md`.
+- SEC-02: chưa kiểm tra lại trong đợt này; đã xử lý ở đợt sau cùng ngày, xem `BUG_REGISTER.md`.
 - Dữ liệu cũ đã bị ảnh hưởng (lãi vay thiếu, chứng từ vay đã đảo trong kỳ đã trích) không tự sửa; đối chiếu ở màn Vay.

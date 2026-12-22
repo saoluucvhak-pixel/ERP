@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## SEC-02: quyền xuất dữ liệu và xem lương — 22/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — xuất Excel nay phải được máy chủ cho phép (`POST /api/exports`, quyền `data.export`) và để lại nhật ký; bị từ chối thì không tạo tệp. Hàng chờ trả lương đã kín từ đợt SEC-02b, kiểm lại đúng với mọi vai trò mặc định. Theo quyết định của kế toán trưởng: sổ / công nợ lương theo từng người và tệp CSV chuyển tiền giữ nguyên người xem, người tải. Không migration, không vai trò nào đổi quyền. **611/611 backend** (126 domain + 485 SQLite), **77/77 frontend**, **17/17 E2E**, build đạt, lint không lỗi. Chưa chạy PostgreSQL. Chi tiết: `docs/audit/BUG_REGISTER.md` (SEC-02, SEC-02b).
+
 ## Đối chiếu GTGT: hóa đơn điều chỉnh thiếu HĐĐT — 22/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — theo quyết định của kế toán trưởng, hóa đơn điều chỉnh (trả hàng, giảm giá, điều chỉnh tăng) đã ghi sổ mà không có HĐĐT nay được báo chênh lệch như hóa đơn thường. Không migration, không đổi giao diện. **609/609 backend** (126 domain + 483 SQLite). Chi tiết: `docs/audit/2026-12-22-review-fixes.md`.
