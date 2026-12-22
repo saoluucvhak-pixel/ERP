@@ -115,9 +115,10 @@ public sealed class PaymentDiscountService(HakDbContext db, AccountingEngine eng
         if (invs.Count == 0) return [];
         var open = (await new SettlementService(db, audit, clock).OpenItemsAsync(ctx, map.AccountId, null, asOf)).GroupBy(o => o.VoucherId).ToDictionary(g => g.Key, g => g.First());
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id);
-        var vids = invs.Select(i => i.Id.ToString()).ToList();
-        var drafts = (await db.Vouchers.AsNoTracking().Where(v => v.CompanyId == ctx.CompanyId && v.SourceSystem == Source && v.SourceId != null && vids.Contains(v.SourceId) && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed)
-            .Select(v => new { v.SourceId, v.Number, v.Status }).ToListAsync()).ToDictionary(v => v.SourceId!);
+        var vids = invs.Select(i => i.Id.ToString()).ToHashSet();
+        var drafts = (await db.Vouchers.AsNoTracking().Where(v => v.CompanyId == ctx.CompanyId && v.SourceSystem == Source && v.SourceId != null && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed)
+            .Select(v => new { v.SourceId, v.Number, v.Status }).ToListAsync())
+            .Where(v => vids.Contains(SourceKeys.Base(v.SourceId)!)).ToDictionary(v => SourceKeys.Base(v.SourceId)!);
         var rows = new List<DiscountCandidate>();
         foreach (var i in invs)
         {
@@ -189,7 +190,7 @@ public sealed class PaymentDiscountService(HakDbContext db, AccountingEngine eng
         }
         var isMulti = v.SourceId is not null && v.SourceId.StartsWith("MULTI:", StringComparison.Ordinal);
         Guid sourceInvoice = default, sourcePartner = default;
-        if (isMulti ? !(v.SourceId!.Length >= 42 && Guid.TryParse(v.SourceId[6..42], out sourcePartner)) : !Guid.TryParse(v.SourceId, out sourceInvoice)) { Fail("Chứng từ chiết khấu thanh toán thiếu hóa đơn nguồn."); return; }
+        if (isMulti ? !(v.SourceId!.Length >= 42 && Guid.TryParse(v.SourceId[6..42], out sourcePartner)) : !Guid.TryParse(SourceKeys.Base(v.SourceId), out sourceInvoice)) { Fail("Chứng từ chiết khấu thanh toán thiếu hóa đơn nguồn."); return; }
         var settle = v.Lines.Where(l => l.SettleJournalLineId is not null).ToList();
         if (settle.Count == 0 || (!isMulti && settle.Count != 1)) { Fail(isMulti ? "Chứng từ chiết khấu thanh toán nhiều hóa đơn phải có dòng bù trừ công nợ." : "Chứng từ chiết khấu thanh toán phải có đúng một dòng bù trừ công nợ của hóa đơn."); return; }
         decimal expectedTotal = 0; InvoiceKind? kind = null; var seen = new HashSet<Guid>();
@@ -260,7 +261,7 @@ public sealed class PaymentDiscountService(HakDbContext db, AccountingEngine eng
                 if (date < inv.PostingDate) throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày thanh toán không được trước ngày ghi sổ hóa đơn {inv.Number}.");
                 var terms = PaymentTerms.From(inv.PaymentDiscountPercent, inv.PaymentDiscountDays, inv.PaymentDiscountOptions);
                 var applicable = terms.HasTerms ? terms.Applicable(inv.InvoiceDate, date) : null;
-                if (await db.Vouchers.AsNoTracking().AnyAsync(v => v.CompanyId == ctx.CompanyId && v.SourceSystem == Source && v.SourceId == inv.Id.ToString() && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed))
+                if ((await SourceKeys.ResolveAsync(db, ctx.CompanyId, Source, inv.Id.ToString())).Live is not null)
                     throw new DomainException(ErrorCodes.DuplicateSource, $"Đã có chứng từ chiết khấu riêng cho hóa đơn {inv.Number}.");
                 totalDisc += applicable is { } ap ? ComputeDiscount(inv, o.Amount, o.Open, ap.Tier.Percent) : 0;
                 totalOpen += o.Open;
@@ -304,7 +305,7 @@ public sealed class PaymentDiscountService(HakDbContext db, AccountingEngine eng
                 ? new List<VoucherLineInput> { new(arap.AccountId, Side.Debit, cand.Open, inv.PartnerId, Description: desc, SettleJournalLineId: cand.JournalLineId), new(cash.Id, Side.Credit, cand.Open - d, Description: desc) }
                 : new List<VoucherLineInput> { new(cash.Id, Side.Debit, cand.Open - d, Description: desc), new(arap.AccountId, Side.Credit, cand.Open, inv.PartnerId, Description: desc, SettleJournalLineId: cand.JournalLineId) };
             if (d > 0) lines.Add(new VoucherLineInput(map.AccountId, purchase ? Side.Credit : Side.Debit, d, Description: $"Chiết khấu thanh toán {inv.Number}"));
-            var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, desc, lines, SourceSystem: Source, SourceId: inv.Id.ToString()));
+            var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, desc, lines, SourceSystem: Source, SourceId: await SourceKeys.NextAsync(db, ctx.CompanyId, Source, inv.Id.ToString())));
             await audit.AppendAsync(ctx.CompanyId, ctx, "payment_discount.voucher", "invoice", inv.Id.ToString(), new { inv.Number, cand.Open, discount = d, voucher = v.Number });
             await db.SaveChangesAsync();
             return v;

@@ -315,7 +315,7 @@ public sealed class SalesApprovalService(HakDbContext db, AccountingEngine engin
             if (provision > 0) lines.Add(new VoucherLineInput((await RoleAsync(ctx, "BAD_DEBT_PROVISION", "dự phòng phải thu khó đòi")).Id, Side.Debit, provision, Description: $"Dùng dự phòng xóa nợ {w.Number}"));
             if (expense > 0) lines.Add(new VoucherLineInput((await RoleAsync(ctx, "BAD_DEBT_EXPENSE", "chi phí xóa nợ")).Id, Side.Debit, expense, Description: $"Chi phí xóa nợ {w.Number}"));
             _ = ar;
-            var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, $"Xóa nợ phải thu {w.Number}: {w.Reason} (căn cứ: {w.Basis})", lines, SourceSystem: Source, SourceId: w.Id.ToString()));
+            var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, $"Xóa nợ phải thu {w.Number}: {w.Reason} (căn cứ: {w.Basis})", lines, SourceSystem: Source, SourceId: await SourceKeys.NextAsync(db, ctx.CompanyId, Source, w.Id.ToString())));
             w.VoucherId = v.Id;
             await audit.AppendAsync(ctx.CompanyId, ctx, "debt_writeoff.voucher", "debt_writeoff", w.Id.ToString(), new { w.Number, total, provision, expense, voucher = v.Number });
             await db.SaveChangesAsync();

@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Rà soát và sửa lỗi — 22/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — sửa 7 nhóm lỗi RV-01…RV-07: lập lại chứng từ sau khi đảo, khế ước vay, đối chiếu ngân hàng tại ngày đã qua, tổng hợp thuế GTGT, sửa nháp; vá cảnh báo critical của vite. Không có migration. **608/608 backend** (126 domain + 482 SQLite), **66/66** test phân hệ đã sửa trên PostgreSQL 16, **77/77 frontend**, **17/17 E2E**, build đạt, lint 0 lỗi/26 cảnh báo, npm audit 0. Chi tiết: `docs/audit/2026-12-22-review-fixes.md`.
+
 ## Tích hợp PR và kế hoạch ERP — 18/11/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — hợp nhất 14 PR #62–64, #78, #82–87, #89–92 từ main df1ede0. Bao gồm đóng gói Windows, sao lưu tự động SQLite, DataRoot, mốc ngày CKTM và cập nhật dependency. Xử lý xung đột tài liệu, project .NET, package.json/lockfile; sửa ngày fixture E2E để phù hợp bộ lọc tháng hiện tại.

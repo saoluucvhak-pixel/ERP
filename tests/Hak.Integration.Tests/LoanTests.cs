@@ -196,4 +196,66 @@ public class LoanTests
         Assert.Contains("LEDGER_IMMUTABLE", (await Assert.ThrowsAnyAsync<Exception>(() => s.Db.Database.ExecuteSqlRawAsync("UPDATE loan_rates SET annual_rate_percent = 0"))).Message);
         Assert.Contains("LEDGER_IMMUTABLE", (await Assert.ThrowsAnyAsync<Exception>(() => s.Db.Database.ExecuteSqlRawAsync("UPDATE loan_contracts SET maturity_date = start_date"))).Message);
     }
+
+    private static async Task<(TestHost H, Scope S, LoanContract Loan, Guid Draw)> DrawnLoanAsync()
+    {
+        var h = await HostAsync();
+        var s = h.NewScope();
+        var loan = await s.Loans.CreateAsync(h.Preparer, Vnd(h));
+        await s.Loans.ActivateAsync(h.Approver, loan.Id);
+        var draw = await MoveAsync(h, s, new(2026, 1, 1), 1_000_000_000, drawdown: true);
+        await s.Loans.LinkAsync(h.Preparer, loan.Id, [draw]);
+        return (h, s, loan, draw);
+    }
+
+    private static Task<Guid> VoucherOfAsync(Scope s, Guid lineId)
+        => (from l in s.Db.JournalLines join e in s.Db.JournalEntries on l.JournalEntryId equals e.Id where l.Id == lineId select e.VoucherId).SingleAsync();
+
+    [Fact]
+    public async Task LoanRepaidOnTheFirstDayOfAPeriod_CanBeClosed_WhenThatPeriodIsAccruedWithZeroInterest()
+    {
+        var (h, s, loan, _) = await DrawnLoanAsync();
+        using var _h = h; using var _s = s;
+        await s.Loans.LinkAsync(h.Preparer, loan.Id, [await MoveAsync(h, s, new(2026, 2, 1), 1_000_000_000, drawdown: false)]);
+        await s.Loans.AccrueAsync(h.Approver, await PeriodAsync(h, s, 1));
+        Assert.Equal(ErrorCodes.InterestPending, await CodeOf(() => s.Loans.CloseAsync(h.Preparer, loan.Id)));
+        await s.Loans.AccrueAsync(h.Approver, await PeriodAsync(h, s, 2));   // trả ngày 01/02: tháng 2 không có lãi
+        // Kỳ 2 đã trích (lãi 0): không được gắn thêm giải ngân trong kỳ đó mà không trích lại.
+        var late = await MoveAsync(h, s, new(2026, 2, 10), 100_000_000, drawdown: true);
+        Assert.Equal(ErrorCodes.PeriodAccrued, await CodeOf(() => s.Loans.LinkAsync(h.Preparer, loan.Id, [late])));
+        Assert.Equal(LoanStatus.Closed, (await s.Loans.CloseAsync(h.Preparer, loan.Id)).Status);
+    }
+
+    [Fact]
+    public async Task ReversingAnInterestRun_ReopensTheClosedLoan_SoReaccrualKeepsItsInterest()
+    {
+        var (h, s, loan, _) = await DrawnLoanAsync();
+        using var _h = h; using var _s = s;
+        await s.Loans.LinkAsync(h.Preparer, loan.Id, [await MoveAsync(h, s, new(2026, 1, 21), 1_000_000_000, drawdown: false)]);
+        await s.Loans.AccrueAsync(h.Approver, await PeriodAsync(h, s, 1));
+        await s.Loans.CloseAsync(h.Preparer, loan.Id);
+        var interest = await BalanceAsync(s, h.Acc["INT_EXP"]);
+        Assert.Equal(5_479_452m, interest);   // 1 tỷ × 10% × 20 / 365
+        await s.Loans.ReverseRunAsync(h.Approver, (await s.Loans.RunsAsync(h.Auditor)).First().Id, "Trích lại");
+        Assert.Equal(LoanStatus.Active, (await s.Loans.RegisterAsync(h.Auditor, new(2026, 1, 31))).Single().Status);
+        await s.Loans.AccrueAsync(h.Approver, await PeriodAsync(h, s, 1));
+        Assert.Equal(interest, await BalanceAsync(s, h.Acc["INT_EXP"]));
+        Assert.Equal(LoanStatus.Closed, (await s.Loans.CloseAsync(h.Preparer, loan.Id)).Status);
+    }
+
+    [Fact]
+    public async Task LinkedVoucher_CannotBeReversedInAnAccruedPeriod_AndItsReversalIsNeverOfferedAsARepayment()
+    {
+        var (h, s, loan, draw) = await DrawnLoanAsync();
+        using var _h = h; using var _s = s;
+        await s.Loans.AccrueAsync(h.Approver, await PeriodAsync(h, s, 1));
+        var voucher = await VoucherOfAsync(s, draw);
+        Assert.Equal(ErrorCodes.PeriodAccrued, await CodeOf(() => s.Engine.ReverseAsync(h.Approver, voucher, new(2026, 1, 31), "Nhầm khế ước")));
+        await s.Loans.ReverseRunAsync(h.Approver, (await s.Loans.RunsAsync(h.Auditor)).First().Id, "Giải ngân nhầm");
+        var rev = await s.Engine.ReverseAsync(h.Approver, voucher, new(2026, 1, 31), "Nhầm khế ước");
+        Assert.Empty(await s.Loans.CandidatesAsync(h.Auditor, loan.Id));
+        var mirror = await LoanLineAsync(h, s, rev.Id);
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Loans.LinkAsync(h.Preparer, loan.Id, [mirror])));
+        Assert.Equal(0m, (await s.Loans.RegisterAsync(h.Auditor, new(2026, 1, 31))).Single().Outstanding);
+    }
 }

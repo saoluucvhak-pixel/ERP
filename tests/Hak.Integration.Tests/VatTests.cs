@@ -210,4 +210,49 @@ public class VatTests
         await fx.S.Setup.UpdatePartnerAsync(fx.H.Admin, fx.SupNoMst, "Nhà cung cấp 1", "0311111111", true);
         Assert.True((await fx.Vat.ReconcileAsync(fx.H.Auditor, D(3, 1), D(3, 31))).IsClean);
     }
+
+    [Fact]
+    public async Task PeriodEndOffset_CanBeRegenerated_AfterTheVoucherIsReversed()
+    {
+        using var fx = await SetupAsync();
+        var offset = new VatOffsetService(fx.S.Db, fx.S.Engine);
+        var period = await fx.S.Db.AccountingPeriods.AsNoTracking().FirstAsync(p => p.CompanyId == fx.H.CompanyId && p.StartDate == D(3, 1));
+        await Book(fx, InvoiceKind.Purchase, fx.Sup, "1C26TAA", "0000931", 10_000_000, 10, D(3, 5));
+        await Book(fx, InvoiceKind.Sales, fx.Cus, "1C26TBB", "0000932", 20_000_000, 8, D(3, 10));
+        for (var round = 1; round <= 3; round++)
+        {
+            var v = await offset.GenerateAsync(fx.H.Preparer, period.Id);
+            Assert.Equal(ErrorCodes.DuplicateSource, await CodeOf(() => offset.GenerateAsync(fx.H.Preparer, period.Id)));   // vẫn chỉ một chứng từ còn hiệu lực
+            await fx.S.Engine.SubmitAsync(fx.H.Preparer, v.Id);
+            await fx.S.Engine.ApproveAsync(fx.H.Approver, v.Id);
+            await fx.S.Engine.PostAsync(fx.H.Approver, v.Id);
+            Assert.Equal(ErrorCodes.DuplicateSource, await CodeOf(() => offset.GenerateAsync(fx.H.Preparer, period.Id)));
+            await fx.S.Engine.ReverseAsync(fx.H.Approver, v.Id, D(3, 31), "Sót hóa đơn đầu vào");
+        }
+        Assert.Equal(1_000_000m, (await offset.PreviewAsync(fx.H.Auditor, period.Id)).OffsetAmount);
+    }
+
+    [Fact]
+    public async Task PayableSummary_IsNotReducedByTheOffsetVoucher_OrItsReversal()
+    {
+        using var fx = await SetupAsync();
+        var offset = new VatOffsetService(fx.S.Db, fx.S.Engine);
+        var period = await fx.S.Db.AccountingPeriods.AsNoTracking().FirstAsync(p => p.CompanyId == fx.H.CompanyId && p.StartDate == D(3, 1));
+        await Book(fx, InvoiceKind.Purchase, fx.Sup, "1C26TAA", "0000941", 10_000_000, 10, D(3, 5));
+        await Book(fx, InvoiceKind.Sales, fx.Cus, "1C26TBB", "0000942", 20_000_000, 8, D(3, 10));
+        async Task CheckAsync()
+        {
+            var x = await fx.Vat.PayableSummaryAsync(fx.H.Auditor, D(3, 1), D(3, 31));
+            Assert.Equal((1_600_000m, 1_000_000m, 600_000m), (x.OutputVat, x.InputVat, x.NetPayable));
+        }
+        var v = await offset.GenerateAsync(fx.H.Preparer, period.Id);
+        await fx.S.Engine.SubmitAsync(fx.H.Preparer, v.Id);
+        await fx.S.Engine.ApproveAsync(fx.H.Approver, v.Id);
+        await fx.S.Engine.PostAsync(fx.H.Approver, v.Id);
+        await CheckAsync();
+        await fx.S.Engine.ReverseAsync(fx.H.Approver, v.Id, D(4, 1), "Lập lại");
+        await CheckAsync();
+        var april = await fx.Vat.PayableSummaryAsync(fx.H.Auditor, D(4, 1), D(4, 30));
+        Assert.Equal((0m, 0m), (april.OutputVat, april.InputVat));
+    }
 }

@@ -103,7 +103,8 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
             var vatPreview = await vat.PreviewAsync(ctx, periodId);
             if (vatPreview.OffsetAmount > 0)
             {
-                var offsetDone = await db.Vouchers.AnyAsync(v => v.CompanyId == cid && v.SourceSystem == Hak.Application.Tax.VatOffsetService.SourceSystem && v.SourceId == p.Id.ToString() && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed);
+                var offsetKey = p.Id.ToString();
+                var offsetDone = await db.Vouchers.AnyAsync(v => v.CompanyId == cid && v.SourceSystem == Hak.Application.Tax.VatOffsetService.SourceSystem && (v.SourceId == offsetKey || v.SourceId!.StartsWith(offsetKey + "#")) && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed);
                 Add("VAT_OFFSET", Sev(!offsetDone, "Confirm"), "Khấu trừ thuế GTGT cuối kỳ đã lập", offsetDone ? 0 : 1, vatPreview.OffsetAmount, offsetDone ? "" : $"Có thể khấu trừ {vatPreview.OffsetAmount} nhưng chưa có chứng từ khấu trừ của kỳ.", "vat");
             }
         }

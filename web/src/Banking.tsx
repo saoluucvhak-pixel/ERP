@@ -251,7 +251,7 @@ function Reconciliation() {
               <thead><tr><th>Ngày</th><th>Mã GD</th><th>Nội dung</th><th className="num">Số tiền</th><th>Trạng thái / ứng viên</th></tr></thead>
               <tbody>{report.statementOnly.map(l => (
                 <tr key={l.id}><td>{formatDate(l.transactionDate)}</td><td>{refText(l.bankReference)}</td><td>{l.description}</td><td className="num">{formatMoney(l.amount)}</td>
-                  <td>{l.candidates.length === 0 ? <span className="muted">Chưa có bút toán tương ứng </span> : l.candidates.map(c => (
+                  <td>{l.status === 'Matched' ? <span className="muted">Đã khớp với bút toán ghi sổ sau ngày báo cáo</span> : <>{l.candidates.length === 0 ? <span className="muted">Chưa có bút toán tương ứng </span> : l.candidates.map(c => (
                     <button key={c.journalLineId} onClick={() => run(async () => { await post('/bank-reconciliation/confirm', { statementLineId: l.id, journalLineId: c.journalLineId }); await load() })}>
                       Khớp {c.voucherNumber} ({formatDate(c.postingDate)}, điểm {c.score})</button>))}
                     <button onClick={() => run(async () => {
@@ -266,7 +266,7 @@ function Reconciliation() {
                         const v = await post<{ number: string }>(`/bank-statement-lines/${l.id}/voucher`, { counterAccountId: draft.accountId, description: draft.description || null })
                         setDraft(null); setInfo(`Đã tạo chứng từ nháp ${v.number}. Gửi duyệt, ghi sổ ở màn hình Chứng từ, rồi bấm Xem đối chiếu và Khớp.`)
                       })}>Tạo nháp</button>
-                      <button onClick={() => setDraft(null)}>Hủy</button></div>}</td></tr>))}
+                      <button onClick={() => setDraft(null)}>Hủy</button></div>}</>}</td></tr>))}
               </tbody>
             </table>
           </div>

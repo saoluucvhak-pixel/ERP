@@ -217,17 +217,23 @@ public sealed class BankReconciliationService(HakDbContext db, AuditService audi
                            where l.CompanyId == ctx.CompanyId && l.AccountId == bankAccountId && l.PostingDate <= asOf
                            select new { l.Id, l.Side, l.Amount, l.PostingDate, l.Description, e.VoucherNumber }).AsNoTracking().ToListAsync();
         var book = lines.Sum(l => (int)l.Side * l.Amount);
-        var activeMatches = await db.ReconciliationMatches.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.VoidedAt == null)
-            .Select(m => new { m.JournalLineId, m.StatementLineId }).ToListAsync();
-        var matchedLedger = activeMatches.Select(m => m.JournalLineId).ToHashSet();
+        // Chỉ coi là đã khớp khi cả HAI phía đều phát sinh đến ngày báo cáo: khoản sổ ghi trước, ngân hàng ghi sau (hoặc ngược lại) vẫn là khoản chênh lệch ở ngày đó.
+        var matches = await (from m in db.ReconciliationMatches
+                             join sl in db.BankStatementLines on m.StatementLineId equals sl.Id
+                             join l in db.JournalLines on m.JournalLineId equals l.Id
+                             where m.CompanyId == ctx.CompanyId && m.VoidedAt == null && sl.BankAccountId == bankAccountId && sl.TransactionDate <= asOf && l.PostingDate <= asOf
+                             select new { m.JournalLineId, m.StatementLineId }).AsNoTracking().ToListAsync();
+        var matchedLedger = matches.Select(m => m.JournalLineId).ToHashSet();
+        var matchedStatement = matches.Select(m => m.StatementLineId).ToHashSet();
 
         var bookOnly = lines.Where(l => !matchedLedger.Contains(l.Id))
             .Select(l => new UnmatchedLedgerLine(l.Id, l.VoucherNumber, l.PostingDate, (int)l.Side * l.Amount, l.Description))
             .OrderBy(l => l.PostingDate).ToList();
 
-        var statementLines = await db.BankStatementLines.AsNoTracking()
-            .Where(l => l.CompanyId == ctx.CompanyId && l.BankAccountId == bankAccountId && l.TransactionDate <= asOf && l.Status != StatementLineStatus.Matched)
+        var allStatementLines = await db.BankStatementLines.AsNoTracking()
+            .Where(l => l.CompanyId == ctx.CompanyId && l.BankAccountId == bankAccountId && l.TransactionDate <= asOf)
             .OrderBy(l => l.TransactionDate).ThenBy(l => l.LineNo).ToListAsync();
+        var statementLines = allStatementLines.Where(l => !matchedStatement.Contains(l.Id)).ToList();
         var statementOnly = new List<UnmatchedStatementLine>();
         var pendingLines = statementLines.Where(l => l.Status == StatementLineStatus.PendingConfirmation).ToList();
         var pool = pendingLines.Count == 0 ? null
@@ -236,9 +242,11 @@ public sealed class BankReconciliationService(HakDbContext db, AuditService audi
             statementOnly.Add(new UnmatchedStatementLine(sl.Id, sl.TransactionDate, sl.Amount, sl.BankReference, sl.Description, sl.Status,
                 sl.Status == StatementLineStatus.PendingConfirmation ? await CandidatesAsync(ctx.CompanyId, sl, 3, pool) : []));
 
-        var latest = await db.BankStatements.AsNoTracking().Where(s => s.CompanyId == ctx.CompanyId && s.BankAccountId == bankAccountId && s.ToDate <= asOf)
-            .OrderByDescending(s => s.ToDate).FirstOrDefaultAsync();
-        decimal? bank = latest?.ClosingBalance;
+        // Số dư ngân hàng ĐÚNG ngày báo cáo: sao kê còn chạy qua ngày đó thì lấy số dư đầu + giao dịch đến ngày đó, không dùng số dư cuối của sao kê trước.
+        var latest = await db.BankStatements.AsNoTracking().Where(s => s.CompanyId == ctx.CompanyId && s.BankAccountId == bankAccountId && s.FromDate <= asOf)
+            .OrderByDescending(s => s.ToDate).ThenByDescending(s => s.FromDate).FirstOrDefaultAsync();
+        decimal? bank = latest is null ? null
+            : latest.ToDate <= asOf ? latest.ClosingBalance : latest.OpeningBalance + allStatementLines.Where(l => l.StatementId == latest.Id).Sum(l => l.Amount);
         decimal? unexplained = bank is null ? null : bank - (book + statementOnly.Sum(s => s.Amount) - bookOnly.Sum(b => b.SignedAmount));
         return new BankReconciliationReport(bankAccountId, asOf, book, bank, statementOnly, bookOnly, unexplained);
     }

@@ -95,7 +95,7 @@ public sealed class CashCountService(HakDbContext db, AccountingEngine engine, L
                 ? new[] { new VoucherLineInput(map.AccountId, Side.Debit, amount, Description: $"Quỹ thiếu theo biên bản {c.Number}"), new VoucherLineInput(c.CashAccountId, Side.Credit, amount, Description: $"Quỹ thiếu {c.Number}") }
                 : new[] { new VoucherLineInput(c.CashAccountId, Side.Debit, amount, Description: $"Quỹ thừa {c.Number}"), new VoucherLineInput(map.AccountId, Side.Credit, amount, Description: $"Quỹ thừa theo biên bản {c.Number}") };
             var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, $"Xử lý chênh lệch kiểm kê quỹ {c.Number} ngày {c.CountDate.Vn()} ({(shortage ? "thiếu" : "thừa")})", lines,
-                SourceSystem: Source, SourceId: c.Id.ToString()));
+                SourceSystem: Source, SourceId: await SourceKeys.NextAsync(db, ctx.CompanyId, Source, c.Id.ToString())));
             c.AdjustmentVoucherId = v.Id;
             await audit.AppendAsync(ctx.CompanyId, ctx, "cash_count.adjust", "cash_count", c.Id.ToString(), new { c.Number, c.Difference, voucher = v.Number });
             await db.SaveChangesAsync();
