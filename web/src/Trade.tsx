@@ -177,7 +177,7 @@ export function TradeView() {
             const options = candidates.filter(x => x.key === l.candidate || (!lines.some(o => o.candidate === x.key) && (override || !head.partnerId || !x.partnerId || x.partnerId === head.partnerId)))
             return (
             <tr key={i}><td>{i + 1}</td>
-              <td><select aria-label="Dòng phiếu kho" value={l.candidate} onChange={e => pickSource(i, e.target.value)} style={{ maxWidth: 420 }}>
+              <td><select aria-label="Dòng phiếu kho" disabled={busy} title={busy ? 'Đang tải lại số còn lại của các nguồn' : undefined} value={l.candidate} onChange={e => pickSource(i, e.target.value)} style={{ maxWidth: 420 }}>
                 <option value="">— dịch vụ / không gắn phiếu kho —</option>
                 {l.candidate && !c && <option value={l.candidate}>Nguồn không còn lập được — chọn lại</option>}
                 {options.map(x => <option key={x.key} value={x.key}>{x.label}</option>)}</select>

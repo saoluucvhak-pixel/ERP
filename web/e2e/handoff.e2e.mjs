@@ -36,6 +36,24 @@ test('Mục 2: phiếu 100, lập 40 rồi còn 60, 25 rồi còn 35; màn hình
   assert.deepEqual(saved.map(x => Number(x.total)).sort((a, b) => a - b), [22050000, 35280000])   // 25 và 40 × 900.000 × 98%
 })
 
+test('Mục 2: vừa lưu hóa đơn, danh sách nguồn chưa tải lại xong thì chưa cho chọn nguồn theo số cũ', async () => {
+  await stockIn(ctx.item('DAMSX'), '100', '50000000')
+  const kh = await newPartner('Customer'), slip = await dispatch(kh, '100')
+  const page = await open('ketoan')
+  await goScreen(page, 'trade', 'Sales')
+  await chooseSource(page, slip.number)
+  await cell(page, 'Số lượng').fill('40'); await cell(page, 'Đơn giá').fill('1000')
+  await labelled(page, 'Ký hiệu HĐ').locator('input').fill('E2E'); await labelled(page, 'Số HĐ').locator('input').fill('CHAM')
+  let release; const gate = new Promise(r => { release = r })
+  await page.route('**/api/invoices/sources*', async r => { await gate; await r.continue() })
+  await page.getByRole('button', { name: 'Lưu hóa đơn nháp' }).click()
+  await visible(page, 'text=Đã lập')
+  assert.equal(await cell(page, 'Dòng phiếu kho').isDisabled(), true)
+  release()
+  await chooseSource(page, slip.number)
+  assert.equal(await cell(page, 'Số lượng').inputValue(), '60')
+})
+
 test('Mục 2: đổi nguồn A → B → không nguồn thì số lượng, giá, thuế của nguồn cũ không ở lại', async () => {
   await stockIn(ctx.item('DAMSX'), '100', '50000000')
   const kh = await newPartner('Customer')
