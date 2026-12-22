@@ -327,9 +327,12 @@ test('Kiểm kê: đổi ngày thì phải lấy lại tồn (giữ số đã nh
   const as = (m, p2, b, t = ctx.preparerToken) => call(m, p2, b, t, ctx.company)
   const approver = await ctx.login('ktt')
   const wh = (await as('GET', '/warehouses')).find(w => w.code === 'K-AVG').id
-  for (const code of ['DAMSX', 'GOKEO']) {
+  // Vật tư riêng: các tệp E2E khác nhập xuất DAMSX, GOKEO ở ngày sau 10/12 nên không ghi lùi ngày được trên chúng.
+  const suffix = Date.now().toString(36).toUpperCase(), over = `KKT${suffix}`, short = `KKS${suffix}`
+  for (const code of [over, short]) {
+    const item = await as('POST', '/items', { code, name: `Vật tư kiểm kê ${code}`, unit: 'cái', inventoryAccountCode: 'INV' }, approver)
     const d = await as('POST', '/stock-documents', { type: 'Receipt', warehouseId: wh, documentDate: '2026-12-10', postingDate: '2026-12-10', description: 'E2E kiểm kê', partnerId: ctx.P('NCC01'),
-      lines: [{ itemId: ctx.item(code), quantity: '10', amount: '1000000', counterAccountId: ctx.A('GRNI') }] })
+      lines: [{ itemId: item.id, quantity: '10', amount: '1000000', counterAccountId: ctx.A('GRNI') }] })
     await as('POST', `/stock-documents/${d.id}/post?rowVersion=${d.rowVersion}`, {}, approver)
   }
   const drafts = async () => (await as('GET', '/stock-documents/page?status=Draft&take=500')).items.filter(d => d.description.startsWith('Kiểm kê kho'))
@@ -343,11 +346,11 @@ test('Kiểm kê: đổi ngày thì phải lấy lại tồn (giữ số đã nh
   await visible(page, 'text=Tồn sổ sách đang hiện là của ngày 09/12/2026')
   assert.ok(await page.locator('button:has-text("Lập phiếu điều chỉnh")').isDisabled(), 'tồn cũ thì không lập phiếu được')
   await page.click('button:has-text("Lấy tồn sổ sách")')
-  await page.getByLabel('Thực tế DAMSX').fill('12'); await page.getByLabel('Thực tế GOKEO').fill('7')
+  await page.getByLabel(`Thực tế ${over}`).fill('12'); await page.getByLabel(`Thực tế ${short}`).fill('7')
   await date.fill('2026-12-16'); await page.click('button:has-text("Lấy tồn sổ sách")')
   await page.locator('text=Tồn sổ sách đang hiện là của ngày').waitFor({ state: 'detached' })
-  assert.equal(await page.getByLabel('Thực tế DAMSX').inputValue(), '12', 'giữ số thực tế đã nhập')
-  await page.getByLabel('Giá trị DAMSX').fill('200000')
+  assert.equal(await page.getByLabel(`Thực tế ${over}`).inputValue(), '12', 'giữ số thực tế đã nhập')
+  await page.getByLabel(`Giá trị ${over}`).fill('200000')
   for (const l of ['TK hàng thừa', 'TK hàng thiếu']) await page.getByLabel(l).selectOption(ctx.A('EXP'))
   // Máy chủ báo lỗi lần đầu: không có phiếu nào; bấm lại thì đủ đúng hai phiếu.
   await page.route('**/api/stock-documents/count-adjustment', r => r.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ code: 'VALIDATION_FAILED', message: 'E2E lỗi thử' }) }), { times: 1 })

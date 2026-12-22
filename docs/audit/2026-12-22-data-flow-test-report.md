@@ -89,8 +89,8 @@ Khớp số tính tay: tồn kho, tiền, công nợ, thuế, lãi. Tổng Nợ 
 | `npm --prefix web test` | 113/113 |
 | `npm --prefix web run build` | Đạt |
 | Lint (`oxlint`) | 0 lỗi, 37 cảnh báo; bản trước đợt này 36, thêm 1 ở `Orders.tsx` |
-| E2E, từng tệp | 52/52: ui 20, freshness 7, handoff 5, chain 4, lists 5, groups 11 |
-| E2E mới chạy trên mã cũ | freshness, handoff (4 ca đầu), chain và lists đều đỏ như dự kiến |
+| `npm --prefix web run e2e`, sáu tệp chung một CSDL | 52/52: ui 20, freshness 7, handoff 5, chain 4, lists 5, groups 11. Lần đầu trên GitHub hỏng 1 ca kiểm kê cũ vì dùng chung vật tư với ca mới; ca đó nay có vật tư riêng |
+| E2E mới chạy trên mã cũ (`e8bd09f`) | freshness 7, handoff 4 ca đầu, chain, lists và groups 11/11 đều đỏ đúng lỗi cần bắt; ca handoff thứ 5 đỏ trên bản ngay trước khi sửa |
 
 Trong lúc chạy E2E khi máy đang tải nặng, ca "phiếu 100, lập 40" hỏng một lần: ngay sau khi lưu, danh sách nguồn chưa tải lại nên vẫn chọn được số cũ (60 thay vì 35). Đây là lỗi thật, máy chủ vẫn chặn vượt; nay ô chọn nguồn khóa tới khi tải lại xong và có ca kiểm thử riêng.
 
