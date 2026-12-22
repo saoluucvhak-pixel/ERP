@@ -168,11 +168,7 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
                      ?? throw new DomainException(ErrorCodes.PeriodNotFound, "Kỳ kế toán không tồn tại.");
         // Chứng từ kết chuyển đã bị đảo thì kỳ được kết chuyển lại (chị chốt 21/10/2026). Khóa nguồn của bản đã đảo bị chiếm, nên bản mới mang hậu tố #n.
         var key = periodId.ToString();
-        var history = await db.Vouchers.AsNoTracking()
-            .Where(v => v.CompanyId == ctx.CompanyId && v.SourceSystem == SourceSystem && (v.SourceId == key || v.SourceId!.StartsWith(key + "#")) && v.Status != VoucherStatus.Cancelled)
-            .ToListAsync();
-        var existing = history.FirstOrDefault(v => v.Status != VoucherStatus.Reversed);
-        var sourceId = history.Count == 0 ? key : $"{key}#{history.Count + 1}";
+        var (sourceId, existing) = await SourceKeys.ResolveAsync(db, ctx.CompanyId, SourceSystem, key);
         if (existing is not null)
             throw new DomainException(existing.Status is VoucherStatus.Posted ? ErrorCodes.AlreadyClosed : ErrorCodes.DuplicateSource,
                 $"Kỳ đã có chứng từ kết chuyển {existing.Number} ({existing.Status}). Hủy nháp hoặc đảo chứng từ đó trước khi tạo lại.");

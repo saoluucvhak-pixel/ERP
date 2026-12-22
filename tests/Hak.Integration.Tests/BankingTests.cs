@@ -329,4 +329,31 @@ public class BankingTests
         await s.PaymentOrders.ApproveAsync(preparerCanApprove, first.Id);
         Assert.True(await s.Db.AuditLogs.AnyAsync(a => a.Action == "company.approval_policy"));
     }
+
+    [Fact]
+    public async Task ReportAtAPastDate_KeepsItemsMatchedLater_AndUsesTheStatementBalanceOfThatDate()
+    {
+        var (h, s) = await SetupAsync();
+        using var _h = h; using var _s = s;
+        // Sổ ghi 30/03, ngân hàng ghi 02/04 (tiền đang chuyển); ngân hàng ghi 31/03, sổ ghi 01/04.
+        await PostDocAsync(h, s, Receipt(h, 3_000_000, new(2026, 3, 30), main: "BANK"));
+        await PostDocAsync(h, s, Receipt(h, 700_000, new(2026, 4, 1), main: "BANK"));
+        await s.BankRecon.ImportAsync(h.Approver, new StatementInput(h.Acc["BANK"], new(2026, 3, 1), new(2026, 4, 30), 0, 53_700_000, "q.csv", "q",
+            [new(new(2026, 3, 1), 50_000_000, "P-1", "a"), new(new(2026, 3, 31), 700_000, "P-2", "b"), new(new(2026, 4, 2), 3_000_000, "P-3", "c")]));
+        foreach (var line in await s.Db.BankStatementLines.AsNoTracking().ToListAsync())
+        {
+            var jl = await s.Db.JournalLines.AsNoTracking().SingleAsync(l => l.AccountId == h.Acc["BANK"] && l.Amount == line.Amount);
+            await s.BankRecon.ConfirmAsync(h.Approver, line.Id, jl.Id);
+        }
+
+        var march = await s.BankRecon.ReportAsync(h.Auditor, h.Acc["BANK"], new(2026, 3, 31));
+        Assert.Equal((53_000_000m, 50_700_000m), (march.BookBalance, march.StatementBalance!.Value));
+        Assert.Equal(3_000_000m, Assert.Single(march.BookOnly).SignedAmount);
+        Assert.Equal("P-2", Assert.Single(march.StatementOnly).BankReference);
+        Assert.Equal(0m, march.UnexplainedDifference);
+
+        var april = await s.BankRecon.ReportAsync(h.Auditor, h.Acc["BANK"], new(2026, 4, 30));
+        Assert.Empty(april.BookOnly); Assert.Empty(april.StatementOnly);
+        Assert.Equal((53_700_000m, 0m), (april.StatementBalance!.Value, april.UnexplainedDifference!.Value));
+    }
 }

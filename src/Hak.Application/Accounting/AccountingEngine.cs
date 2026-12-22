@@ -96,6 +96,8 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
     internal async Task<Voucher> UpdateDraftCoreAsync(SessionContext ctx, Guid voucherId, long expectedRowVersion, VoucherInput input, DocumentMeta? meta)
     {
         ctx.Require(Permissions.VoucherEditDraft);
+        if (string.IsNullOrWhiteSpace(input.Description))
+            throw new DomainException(ErrorCodes.ValidationFailed, "Diễn giải bắt buộc.");
         return await db.InTransactionAsync(async () =>
         {
             var v = await LoadVoucherAsync(ctx, voucherId);
@@ -302,6 +304,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
             var from = original.Status;
             original.MarkReversed();
             await Banking.PaymentOrderService.OnVoucherReversedAsync(db, original);
+            await Loans.LoanService.OnVoucherReversedAsync(db, original);
             original.RowVersion++;
             AddHistory(original, from, "reverse", ctx.UserId, $"Đảo bởi {rev.Number}: {reason}");
             await audit.AppendAsync(ctx.CompanyId, ctx, "voucher.reverse", "voucher", original.Id.ToString(),

@@ -1,3 +1,4 @@
+using Hak.Application.Common;
 using Hak.Application.Security;
 using Hak.Data;
 using Hak.Domain.Security;
@@ -79,9 +80,10 @@ public sealed class DiscountReportService(HakDbContext db)
                     owner = await db.VoucherLines.AsNoTracking().Where(l => l.VoucherId == x.Id && l.SettleJournalLineId != null && l.PartnerId != null).Select(l => l.PartnerId).FirstOrDefaultAsync();
                 if (owner is { } oid && await db.BusinessPartners.AsNoTracking().AnyAsync(p => p.Id == oid && p.CompanyId == ctx.CompanyId)) Row(oid)[6] += x.Amount;
             }
-            var invIds = rows.Select(x => Guid.TryParse(x.SourceId, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().ToList();
+            var invIds = rows.Select(x => Guid.TryParse(SourceKeys.Base(x.SourceId), out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().ToList();
             var owners = await db.CommercialInvoices.AsNoTracking().Where(i => invIds.Contains(i.Id) && i.Kind == kind).Select(i => new { i.Id, i.PartnerId }).ToDictionaryAsync(i => i.Id.ToString(), i => i.PartnerId);
-            foreach (var x in rows.Where(x => x.SourceId is not null && owners.ContainsKey(x.SourceId))) Row(owners[x.SourceId!])[6] += x.Amount;
+            foreach (var x in rows)
+                if (SourceKeys.Base(x.SourceId) is { } key && owners.TryGetValue(key, out var invoicePartner)) Row(invoicePartner)[6] += x.Amount;
         }
         DiscountReportRow Make(Guid id, string code, string name, decimal[] r)
         {

@@ -162,4 +162,39 @@ public class AdvanceTests
         await counts.CancelAsync(h.Preparer, c2.Id, "Đếm nhầm");
         Assert.Equal(CashCountStatus.Cancelled, (await counts.GetAsync(h.Auditor, c2.Id)).Row.Status);
     }
+
+    [Fact]
+    public async Task ReversedVouchers_CanBeRecreated_ForAdvancePaymentSettlementAndCashCount()
+    {
+        var (h, s, adv, emp) = await SetupAsync();
+        using var _ = h; using var __ = s;
+        var a = await adv.CreateAsync(h.Preparer, new(emp, "Công tác", 2_000_000, new(2026, 3, 10), new(2026, 3, 20)));
+        await adv.DecideAsync(h.Approver, a.Id, true, null);
+        var pay = await adv.CreatePaymentVoucherAsync(h.Preparer, a.Id, h.Acc["CASH"], new(2026, 3, 11));
+        await PostAsync(h, s, pay.Id);
+        await s.Engine.ReverseAsync(h.Approver, pay.Id, new(2026, 3, 11), "Chi nhầm quỹ");
+        pay = await adv.CreatePaymentVoucherAsync(h.Preparer, a.Id, h.Acc["CASH"], new(2026, 3, 12));
+        await PostAsync(h, s, pay.Id);
+
+        AdvanceLineInput[] lines = [new(h.Acc["EXP"], 2_000_000, "Vé xe")];
+        var set = await adv.SettleAsync(h.Preparer, a.Id, new(2026, 3, 16), lines, null);
+        await PostAsync(h, s, set.Id);
+        await s.Engine.ReverseAsync(h.Approver, set.Id, new(2026, 3, 16), "Sai khoản mục");
+        set = await adv.SettleAsync(h.Preparer, a.Id, new(2026, 3, 17), lines, null);
+        await PostAsync(h, s, set.Id);
+        Assert.Equal(AdvanceStatus.Settled, (await adv.ListAsync(h.Auditor, new(2026, 3, 31))).Single().Status);
+        Assert.Equal(0m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["ADV"], new(2026, 3, 31), emp));
+        Assert.Equal(98_000_000m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["CASH"], new(2026, 3, 31)));
+
+        h.Acc["SHORT"] = (await s.Setup.CreateAccountAsync(h.Admin, "SHORT", "Tài sản thiếu chờ xử lý (thử)")).Id;
+        await s.Rules.SetRoleMappingAsync(h.Admin, CashCountService.ShortageRole, "SHORT");
+        var counts = new CashCountService(s.Db, s.Engine, s.Ledger, s.Audit, h.Clock);
+        var c = await counts.CreateAsync(h.Preparer, new(h.Acc["CASH"], new(2026, 3, 31), [new(500_000, 195)]));   // 97,5 triệu, thiếu 500.000
+        await counts.ConfirmAsync(h.Approver, c.Id);
+        var adj = await counts.CreateAdjustmentVoucherAsync(h.Preparer, c.Id, new(2026, 3, 31));
+        await PostAsync(h, s, adj.Id);
+        await s.Engine.ReverseAsync(h.Approver, adj.Id, new(2026, 3, 31), "Lập lại");
+        await PostAsync(h, s, (await counts.CreateAdjustmentVoucherAsync(h.Preparer, c.Id, new(2026, 3, 31))).Id);
+        Assert.Equal(500_000m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["SHORT"], new(2026, 3, 31)));
+    }
 }

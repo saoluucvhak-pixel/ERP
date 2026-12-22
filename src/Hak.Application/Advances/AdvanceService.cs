@@ -109,7 +109,7 @@ public sealed class AdvanceService(HakDbContext db, AccountingEngine engine, Aud
             var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, $"Chi tạm ứng {a.Number} – {row.EmployeeName}: {a.Purpose}",
                 [new VoucherLineInput(advance.Id, Side.Debit, a.Amount, a.EmployeeId, Description: $"Tạm ứng {a.Number}", DueDate: a.DueDate),
                  new VoucherLineInput(cashAccountId, Side.Credit, a.Amount, Description: $"Chi tạm ứng {a.Number}")],
-                SourceSystem: Source, SourceId: $"{a.Id}:pay"));
+                SourceSystem: Source, SourceId: await SourceKeys.NextAsync(db, ctx.CompanyId, Source, $"{a.Id}:pay")));
             a.PaymentVoucherId = v.Id;
             await audit.AppendAsync(ctx.CompanyId, ctx, "advance.payment_voucher", "advance", a.Id.ToString(), new { a.Number, voucher = v.Number });
             await db.SaveChangesAsync();
@@ -155,7 +155,7 @@ public sealed class AdvanceService(HakDbContext db, AccountingEngine engine, Aud
             if (diff > 0) vl.Add(new VoucherLineInput(cashAccountId!.Value, Side.Debit, diff, Description: $"Hoàn ứng {a.Number}"));
             if (diff < 0) vl.Add(new VoucherLineInput(cashAccountId!.Value, Side.Credit, -diff, Description: $"Chi bổ sung theo quyết toán {a.Number}"));
             var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, $"Quyết toán tạm ứng {a.Number} – {row.EmployeeName}", vl,
-                SourceSystem: Source, SourceId: $"{a.Id}:settle"));
+                SourceSystem: Source, SourceId: await SourceKeys.NextAsync(db, ctx.CompanyId, Source, $"{a.Id}:settle")));
             await ClearOldSettlementLinesAsync(a);
             a.SettlementVoucherId = v.Id; a.SpentAmount = spent;
             foreach (var (l, i) in lines.Select((l, i) => (l, i)))

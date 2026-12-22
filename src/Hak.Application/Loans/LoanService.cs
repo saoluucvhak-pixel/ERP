@@ -166,11 +166,13 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
                                join e in db.JournalEntries on l.JournalEntryId equals e.Id
                                join v in db.Vouchers on e.VoucherId equals v.Id
                                where journalLineIds.Contains(l.Id) && l.CompanyId == ctx.CompanyId
-                               select new { l.Id, l.AccountId, l.PartnerId, l.ForeignCurrency, l.ForeignAmount, l.PostingDate, v.Status, v.Number }).AsNoTracking().ToListAsync();
+                               select new { l.Id, l.AccountId, l.PartnerId, l.ForeignCurrency, l.ForeignAmount, l.PostingDate, v.Status, v.Number, v.ReversesVoucherId }).AsNoTracking().ToListAsync();
             if (lines.Count != journalLineIds.Distinct().Count()) throw new DomainException(ErrorCodes.NotFound, "Có bút toán không tồn tại.");
-            var accruedTo = await AccruedToAsync(loan.Id) ?? (await LastActiveRunAsync(ctx.CompanyId))?.PeriodEnd;
+            var accruedTo = (await LastActiveRunAsync(ctx.CompanyId))?.PeriodEnd;
             foreach (var l in lines)
             {
+                if (l.ReversesVoucherId is not null)
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Chứng từ {l.Number} là bút toán đảo, không phải giải ngân / trả nợ.");
                 if (l.Status != VoucherStatus.Posted)
                     throw new DomainException(ErrorCodes.ValidationFailed, $"Chứng từ {l.Number} không còn hiệu lực (đã đảo).");
                 if (l.AccountId != loan.PrincipalAccountId || l.PartnerId != loan.LenderId)
@@ -179,7 +181,7 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
                     throw new DomainException(ErrorCodes.CurrencyMismatch, $"Dòng của chứng từ {l.Number} không cùng loại tiền với khế ước.");
                 if (l.PostingDate < loan.StartDate)
                     throw new DomainException(ErrorCodes.ValidationFailed, $"Chứng từ {l.Number} trước ngày bắt đầu khế ước.");
-                if (accruedTo is { } end && l.PostingDate >= loan.InterestFrom && l.PostingDate <= end)
+                if (accruedTo is { } end && l.PostingDate <= end && loan.InterestFrom <= end)
                     throw new DomainException(ErrorCodes.PeriodAccrued, $"Chứng từ {l.Number} thuộc kỳ đã trích lãi (đến {end:dd/MM/yyyy}); hủy lần trích lãi đó trước để tính lại lãi.");
             }
             if (await db.LoanLinks.AnyAsync(k => journalLineIds.Contains(k.JournalLineId)))
@@ -205,7 +207,8 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
             var lastMove = moves.Where(m => m.LoanId == loan.Id).Select(m => (DateOnly?)m.Date).Max();
             if (lastMove is { } lastRepayment)
             {
-                var accruedTo = await AccruedToAsync(loan.Id) ?? (await LastActiveRunAsync(ctx.CompanyId))?.PeriodEnd;
+                // Lấy lần trích lãi gần nhất của công ty, không lấy dòng lãi của khế ước: kỳ có lãi bằng 0 (trả gốc ngay ngày đầu kỳ) vẫn là kỳ đã trích.
+                var accruedTo = (await LastActiveRunAsync(ctx.CompanyId))?.PeriodEnd;
                 if (accruedTo is null || accruedTo < lastRepayment)
                     throw new DomainException(ErrorCodes.InterestPending,
                         $"Chưa trích lãi đến kỳ chứa ngày trả gốc cuối {lastRepayment:dd/MM/yyyy} (đã trích đến {(accruedTo is { } d ? d.ToString("dd/MM/yyyy") : "chưa trích")}); trích lãi kỳ đó rồi mới tất toán khế ước.");
@@ -227,7 +230,7 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
                           join e in db.JournalEntries on l.JournalEntryId equals e.Id
                           join v in db.Vouchers on e.VoucherId equals v.Id
                           where l.CompanyId == ctx.CompanyId && l.AccountId == loan.PrincipalAccountId && l.PartnerId == loan.LenderId
-                                && v.Status == VoucherStatus.Posted && l.ForeignCurrency == loan.Currency && !linked.Contains(l.Id) && l.PostingDate >= loan.StartDate
+                                && v.Status == VoucherStatus.Posted && v.ReversesVoucherId == null && l.ForeignCurrency == loan.Currency && !linked.Contains(l.Id) && l.PostingDate >= loan.StartDate
                           orderby l.PostingDate, e.VoucherNumber
                           select new { l.Id, e.VoucherNumber, l.PostingDate, l.Side, l.Amount, l.ForeignAmount, l.Description }).AsNoTracking().ToListAsync();
         return rows.Where(r => loan.Currency is null || r.ForeignAmount is not null)
@@ -323,8 +326,16 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
             if (run.Status != LoanRunStatus.Active) throw new DomainException(ErrorCodes.InvalidStateTransition, "Lần trích lãi đã bị hủy.");
             if (await db.LoanInterestRuns.AnyAsync(r => r.CompanyId == ctx.CompanyId && r.Status == LoanRunStatus.Active && r.PeriodStart > run.PeriodStart))
                 throw new DomainException(ErrorCodes.PeriodAccrued, "Các kỳ sau đã trích lãi; hủy từ kỳ gần nhất trở về trước.");
-            foreach (var e in await db.LoanInterestEntries.Where(e => e.RunId == run.Id && e.VoidedAt == null).ToListAsync())
-                e.VoidedAt = clock.UtcNow;
+            var entries = await db.LoanInterestEntries.Where(e => e.RunId == run.Id && e.VoidedAt == null).ToListAsync();
+            foreach (var e in entries) e.VoidedAt = clock.UtcNow;
+            // Khế ước chỉ được tất toán khi đã trích đủ lãi; hủy lãi thì điều kiện đó mất nên mở lại, nếu không lần trích lại sẽ bỏ sót khế ước này.
+            var loanIds = entries.Select(e => e.LoanId).Distinct().ToList();
+            foreach (var loan in await db.LoanContracts.Where(l => loanIds.Contains(l.Id) && l.Status == LoanStatus.Closed).ToListAsync())
+            {
+                loan.Status = LoanStatus.Active;
+                loan.RowVersion++;
+                await audit.AppendAsync(ctx.CompanyId, ctx, "loan.reopen", "loan", loan.Id.ToString(), new { run = run.Id, reason }, loan.RowVersion);
+            }
             if (run.VoucherId is { } vid) await engine.ReverseCoreAsync(ctx, vid, run.PeriodEnd, $"Hủy trích lãi vay: {reason}", allowModuleOwned: true);
             run.Status = LoanRunStatus.Reversed;
             run.ReversedAt = clock.UtcNow;
@@ -403,6 +414,28 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
                           select new { k.LoanId, l.PostingDate, l.Side, l.Amount, l.ForeignAmount }).AsNoTracking().ToListAsync();
         return rows.Select(r => (r.LoanId, r.PostingDate, r.Side == Side.Credit ? r.Amount : -r.Amount,
             r.ForeignAmount is { } f ? (decimal?)(r.Side == Side.Credit ? f : -f) : null)).ToList();
+    }
+
+    /// <summary>
+    /// AccountingEngine gọi trong giao dịch đảo chứng từ. Chứng từ giải ngân / trả nợ đã gắn khế ước là gốc tính lãi: đảo nó trong kỳ đã trích thì lãi đã ghi sổ sai,
+    /// nên phải hủy lần trích lãi trước. Ngoài kỳ đã trích thì cho đảo; khế ước đã tất toán được mở lại vì dư nợ gốc thay đổi.
+    /// </summary>
+    internal static async Task OnVoucherReversedAsync(HakDbContext db, Voucher original)
+    {
+        var loanIds = await (from k in db.LoanLinks join l in db.JournalLines on k.JournalLineId equals l.Id join e in db.JournalEntries on l.JournalEntryId equals e.Id
+                             where e.VoucherId == original.Id select k.LoanId).Distinct().ToListAsync();
+        if (loanIds.Count == 0) return;
+        var accruedTo = await db.LoanInterestRuns.Where(r => r.CompanyId == original.CompanyId && r.Status == LoanRunStatus.Active)
+            .OrderByDescending(r => r.PeriodEnd).Select(r => (DateOnly?)r.PeriodEnd).FirstOrDefaultAsync();
+        foreach (var loan in await db.LoanContracts.Where(l => loanIds.Contains(l.Id)).ToListAsync())
+        {
+            if (accruedTo is { } end && loan.InterestFrom <= end && original.PostingDate <= end)
+                throw new DomainException(ErrorCodes.PeriodAccrued,
+                    $"Chứng từ {original.Number} là giải ngân / trả nợ của khế ước {loan.Code} đã trích lãi đến {end:dd/MM/yyyy}; hủy lần trích lãi của kỳ đó trước khi đảo, rồi trích lại.");
+            if (loan.Status != LoanStatus.Closed) continue;
+            loan.Status = LoanStatus.Active;
+            loan.RowVersion++;
+        }
     }
 
     private async Task<DateOnly?> AccruedToAsync(Guid loanId)

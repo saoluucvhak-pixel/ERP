@@ -1,5 +1,6 @@
 using Hak.Application.Accounting;
 using Hak.Application.Audit;
+using Hak.Application.Common;
 using Hak.Application.Security;
 using Hak.Data;
 using Hak.Domain.Common;
@@ -95,8 +96,7 @@ public sealed class VatOffsetService(HakDbContext db, AccountingEngine engine)
     {
         ctx.Require(Permissions.VoucherCreate);
         var (period, start, end) = await ResolveAsync(ctx, periodId, quarterly);
-        var existing = await db.Vouchers.AsNoTracking()
-            .FirstOrDefaultAsync(v => v.CompanyId == ctx.CompanyId && v.SourceSystem == SourceSystem && v.SourceId == period.Id.ToString() && v.Status != VoucherStatus.Cancelled);
+        var (sourceId, existing) = await SourceKeys.ResolveAsync(db, ctx.CompanyId, SourceSystem, period.Id.ToString());
         if (existing is not null)
             throw new DomainException(ErrorCodes.DuplicateSource,
                 $"Kỳ đã có chứng từ khấu trừ thuế GTGT {existing.Number} ({existing.Status}). Hủy nháp hoặc đảo chứng từ đó trước khi tạo lại.");
@@ -111,7 +111,7 @@ public sealed class VatOffsetService(HakDbContext db, AccountingEngine engine)
         var description = quarterly ? $"Khấu trừ thuế GTGT quý {(start.Month - 1) / 3 + 1}/{start.Year}" : $"Khấu trừ thuế GTGT kỳ {start:MM/yyyy}";
         var voucher = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, end, end, description,
             preview.Lines.Select(l => new VoucherLineInput(l.AccountId, l.Side, l.Amount, Description: description)).ToList(),
-            SourceSystem: SourceSystem, SourceId: period.Id.ToString(), SourceVersion: "1"));
+            SourceSystem: SourceSystem, SourceId: sourceId, SourceVersion: "1"));
         return voucher;
     }
 
@@ -129,7 +129,7 @@ public sealed class VatOffsetService(HakDbContext db, AccountingEngine engine)
         return (last, start, end);
     }
 
-    private static List<Domain.Catalog.Account> Subtree(List<Domain.Catalog.Account> all, Guid rootId)
+    internal static List<Domain.Catalog.Account> Subtree(List<Domain.Catalog.Account> all, Guid rootId)
     {
         var result = new List<Domain.Catalog.Account>();
         var queue = new Queue<Guid>([rootId]);

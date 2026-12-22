@@ -322,6 +322,7 @@ public class PostingEngineTests
 
         using var a = h.NewScope();
         using var b = h.NewScope();
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => a.Engine.UpdateDraftAsync(h.Preparer, id, 1, h.Sale(2000) with { Description = null! })));   // thiếu diễn giải: lỗi nghiệp vụ, không phải lỗi 500
         await a.Engine.UpdateDraftAsync(h.Preparer, id, 1, h.Sale(2000));
         Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => b.Engine.UpdateDraftAsync(h.Preparer, id, 1, h.Sale(3000))));
         using var c = h.NewScope();

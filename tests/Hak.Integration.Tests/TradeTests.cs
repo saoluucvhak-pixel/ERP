@@ -1188,6 +1188,10 @@ public partial class TradeTests
         var row = Assert.Single(await appr.WriteOffsAsync(fx.H.Auditor), r => r.Id == w.Id);
         Assert.True(row.Done);
         Assert.Equal(103_856_000m, Assert.Single(await fx.S.Settlement.OpenItemsAsync(fx.H.Auditor, fx.A("AR"), null, D(12, 31))).Open);
+        // Đảo chứng từ xóa nợ thì lập lại được.
+        await fx.S.Engine.ReverseAsync(fx.H.Approver, v.Id, D(9, 1), "Sai dự phòng");
+        await PostVoucherAsync(fx, (await appr.CreateWriteOffVoucherAsync(fx.H.Preparer, w.Id, D(9, 2))).Id);
+        Assert.Equal(103_856_000m, await fx.Bal("AR"));
     }
 
     private static async Task PostVoucherAsync(Fx fx, Guid id)
@@ -1220,6 +1224,15 @@ public partial class TradeTests
         Assert.Equal(141_192_000m, await fx.Bal("CASH"));
         Assert.Equal(2_664_000m, await fx.Bal("FINEXP"));
         Assert.Empty(await pd.CandidatesAsync(fx.H.Auditor, InvoiceKind.Sales, D(3, 20)));
+        // Đảo chứng từ thu tiền thì lập lại được; báo cáo chiết khấu vẫn nhận đúng khách hàng.
+        await fx.S.Engine.ReverseAsync(fx.H.Approver, v.Id, D(3, 20), "Nhầm quỹ");
+        var again = await pd.CreateVoucherAsync(fx.H.Preparer, inv.Id, fx.A("CASH"), D(3, 21));
+        Assert.True(Assert.Single(await pd.CandidatesAsync(fx.H.Auditor, InvoiceKind.Sales, D(3, 21))).VoucherPending);
+        Assert.Equal(ErrorCodes.DuplicateSource, await CodeOf(() => pd.CreateVoucherAsync(fx.H.Preparer, inv.Id, fx.A("CASH"), D(3, 21))));
+        await PostVoucherAsync(fx, again.Id);
+        Assert.Equal(2_664_000m, await fx.Bal("FINEXP"));
+        var report = await new DiscountReportService(fx.S.Db).ReportAsync(fx.H.Auditor, InvoiceKind.Sales, D(3, 1), D(3, 31));
+        Assert.Equal(2_664_000m, report.Total.PaymentDiscount);
     }
 
     [Fact]

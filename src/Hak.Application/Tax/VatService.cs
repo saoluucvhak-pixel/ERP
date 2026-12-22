@@ -245,6 +245,7 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
                     $"Hóa đơn lập ngày {e.IssueDate.Vn()} nhưng hạch toán ngày {b.PostingDate.Vn()}: xác định đúng kỳ kê khai [CẦN XÁC MINH quy định kê khai bổ sung].", b.InvoiceId, e.Id));
         }
 
+        var einvoiceKeys = einvoices.Select(e => Key(e.Direction, e.SellerTaxCode, e.Series, e.Number)).ToHashSet();
         foreach (var b in books.Where(b => b.Purpose == InvoicePurpose.Normal && b.PostingDate >= from && b.PostingDate <= to && !seenBookIds.Contains(b.InvoiceId)))
         {
             var label = $"{(b.Direction == TaxDirection.Input ? "Đầu vào" : "Đầu ra")} {b.Number} {b.Series}/{b.InvoiceNo}";
@@ -255,7 +256,7 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
                 continue;
             }
             var key = Key(b.Direction, b.Direction == TaxDirection.Output ? own : b.CounterpartyTaxCode, b.Series, b.InvoiceNo);
-            if (einvoices.Any(e => Key(e.Direction, e.SellerTaxCode, e.Series, e.Number) == key)) continue; // issued in another period: reported above as period difference
+            if (einvoiceKeys.Contains(key)) continue; // issued in another period: reported above as period difference
             diffs.Add(new(TaxDiffType.MissingEInvoice, b.Direction, label, null, b.AmountBeforeVat, null, b.VatAmount, b.VatAmount,
                 b.Direction == TaxDirection.Input ? "Sổ có hóa đơn đầu vào nhưng không có trong dữ liệu HĐĐT: tra cứu hóa đơn trên hệ thống; không khấu trừ khi chưa xác thực."
                                                   : "Sổ có doanh thu nhưng không có HĐĐT tương ứng: kiểm tra việc xuất hóa đơn.", b.InvoiceId));
@@ -352,11 +353,18 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
         ctx.Require(Permissions.ReportView);
         var roles = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && (m.RoleCode == "VAT_INPUT" || m.RoleCode == "VAT_OUTPUT"))
             .ToDictionaryAsync(m => m.RoleCode, m => m.AccountId);
+        var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId).ToListAsync();
+        var offsets = db.Vouchers.Where(v => v.CompanyId == ctx.CompanyId && v.SourceSystem == VatOffsetService.SourceSystem);
         async Task<decimal> Movement(string role, Domain.Vouchers.Side side)
         {
             if (!roles.TryGetValue(role, out var acc)) return 0;
-            var sums = await db.JournalLines.Where(l => l.CompanyId == ctx.CompanyId && l.AccountId == acc && l.PostingDate >= from && l.PostingDate <= to)
-                .GroupBy(l => l.Side).Select(g => new { g.Key, T = g.Sum(x => x.Amount) }).ToListAsync();
+            var ids = VatOffsetService.Subtree(accounts, acc).Select(a => a.Id).ToList();
+            // Bút toán khấu trừ cuối kỳ (và bút toán đảo nó) chỉ bù trừ hai TK thuế với nhau, không phải thuế phát sinh.
+            var sums = await (from l in db.JournalLines
+                              join e in db.JournalEntries on l.JournalEntryId equals e.Id
+                              where l.CompanyId == ctx.CompanyId && ids.Contains(l.AccountId) && l.PostingDate >= @from && l.PostingDate <= to
+                                    && !offsets.Any(v => v.Id == e.VoucherId) && !db.Vouchers.Any(r => r.Id == e.VoucherId && offsets.Any(v => v.Id == r.ReversesVoucherId))
+                              group l by l.Side into g select new { g.Key, T = g.Sum(x => x.Amount) }).ToListAsync();
             return sums.Where(s => s.Key == side).Sum(s => s.T) - sums.Where(s => s.Key != side).Sum(s => s.T);
         }
         var output = await Movement("VAT_OUTPUT", Domain.Vouchers.Side.Credit);
@@ -380,11 +388,11 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
                           where i.CompanyId == companyId && i.Status == InvoiceStatus.Posted && taxDate >= fromDate && taxDate <= toDate
                           select new { i, p.TaxCode, p.Name, ReceivedDate = i.Kind == InvoiceKind.Purchase && receipt != null ? receipt.ReceivedDate : null }).AsNoTracking().ToListAsync();
         var ids = rows.Select(r => r.i.Id).ToList();
-        var lines = await db.CommercialInvoiceLines.AsNoTracking().Where(l => ids.Contains(l.InvoiceId)).ToListAsync();
+        var lines = (await db.CommercialInvoiceLines.AsNoTracking().Where(l => ids.Contains(l.InvoiceId)).ToListAsync()).ToLookup(l => l.InvoiceId);
         return rows.Select(r =>
         {
             var sign = r.i.Purpose is InvoicePurpose.Return or InvoicePurpose.Discount ? -1 : 1;
-            var ls = lines.Where(l => l.InvoiceId == r.i.Id).ToList();
+            var ls = lines[r.i.Id].ToList();
             var byRate = ls.GroupBy(l => l.VatRate is { } v ? v.ToString("0.####") : "KCT")
                 .ToDictionary(g => g.Key, g => (sign * g.Sum(x => x.FunctionalAmount), sign * g.Sum(x => x.VatAmount)));
             return new LedgerVatInvoice(r.i.Id, r.i.Number, r.i.Kind == InvoiceKind.Purchase ? TaxDirection.Input : TaxDirection.Output,

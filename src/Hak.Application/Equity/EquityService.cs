@@ -206,7 +206,7 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
             foreach (var l in d.Lines.Where(x => x.Net > 0).OrderBy(x => partners[x.ShareholderId].Code, StringComparer.Ordinal))
                 lines.Add(new VoucherLineInput(payable.Id, Side.Credit, l.Net, partners[l.ShareholderId].PartnerId, Description: $"Cổ tức {d.Number} – {partners[l.ShareholderId].Code}"));
             if (pitAcc is not null) lines.Add(new VoucherLineInput(pitAcc.Id, Side.Credit, pitTotal, null, Description: $"Thuế TNCN khấu trừ trên cổ tức {d.Number}"));
-            var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, $"Ghi nhận cổ tức, lợi nhuận phải trả {d.Number}: {d.Description}", lines, SourceSystem: Source, SourceId: $"dividend:{d.Id}:declare"));
+            var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, $"Ghi nhận cổ tức, lợi nhuận phải trả {d.Number}: {d.Description}", lines, SourceSystem: Source, SourceId: await SourceKeys.NextAsync(db, ctx.CompanyId, Source, $"dividend:{d.Id}:declare")));
             d.DeclarationVoucherId = v.Id; d.Status = DividendStatus.Declared;
             await audit.AppendAsync(ctx.CompanyId, ctx, "equity.dividend_declare", "dividend", d.Id.ToString(), new { d.Number, d.TotalAmount, pit = pitTotal, voucher = v.Number });
             await db.SaveChangesAsync();
@@ -235,7 +235,7 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
                                 where e.VoucherId == decl.Id && l.AccountId == payable.Id && l.PartnerId == partner.Id && l.Side == Side.Credit select l.Id).FirstAsync();
             var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, $"Chi cổ tức {d.Number} – {partner.Name}",
                 [new VoucherLineInput(payable.Id, Side.Debit, line.Net, partner.Id, Description: $"Chi cổ tức {d.Number}", SettleJournalLineId: target), new VoucherLineInput(cash.Id, Side.Credit, line.Net, Description: $"Chi cổ tức {partner.Code}")],
-                SourceSystem: Source, SourceId: $"dividend:{d.Id}:pay:{shareholderId}"));
+                SourceSystem: Source, SourceId: await SourceKeys.NextAsync(db, ctx.CompanyId, Source, $"dividend:{d.Id}:pay:{shareholderId}")));
             line.PaymentVoucherId = v.Id;
             await audit.AppendAsync(ctx.CompanyId, ctx, "equity.dividend_pay_voucher", "dividend", d.Id.ToString(), new { d.Number, partner = partner.Code, line.Net, voucher = v.Number });
             await db.SaveChangesAsync();
