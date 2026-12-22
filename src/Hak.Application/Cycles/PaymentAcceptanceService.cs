@@ -18,7 +18,7 @@ namespace Hak.Application.Cycles;
 /// <summary>Một hóa đơn mua còn nợ trong hàng chờ thanh toán theo ngày đáo hạn (chu trình Cung ứng).</summary>
 public sealed record PayableQueueRow(Guid InvoiceId, string Number, string InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, DateOnly? DueDate,
     Guid PartnerId, string PartnerCode, string PartnerName, decimal Total, decimal Open, bool HasReceiptLink, bool FromOrder,
-    Guid? AcceptanceId, string Stage, int MismatchCount = 0, IReadOnlyList<string>? MatchNotes = null, bool VarianceApproved = false);
+    Guid? AcceptanceId, string Stage, int MismatchCount = 0, IReadOnlyList<string>? MatchNotes = null, bool VarianceApproved = false, Guid? SettleJournalLineId = null);
 
 /// <summary>Một bàn giao trong hộp thư của chu trình thanh toán.</summary>
 public sealed record PaymentInboxRow(Guid AcceptanceId, Guid InvoiceId, string InvoiceNumber, string InvoiceSeries, string InvoiceNo, Guid PartnerId, string PartnerName,
@@ -79,7 +79,7 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
             rows.Add(new PayableQueueRow(inv.Id, inv.Number, inv.InvoiceSeries, inv.InvoiceNo, inv.InvoiceDate, inv.DueDate, inv.PartnerId, p.Code, p.Name,
                 item.Amount, item.Open, inv.Lines.Any(l => l.StockDocumentId != null), inv.Lines.Any(l => l.OrderId != null),
                 acc?.Id, acc is null ? Stages.NotAccepted : StageOf(acc, acc.PaymentOrderId is { } o ? orderStatus.GetValueOrDefault(o) : null, item.Open),
-                match.BlockingCount, match.Flags.Select(f => f.Message).ToList(), match.BlockingCount > 0 && approvedHashes.Contains((inv.Id, match.SnapshotHash))));
+                match.BlockingCount, match.Flags.Select(f => f.Message).ToList(), match.BlockingCount > 0 && approvedHashes.Contains((inv.Id, match.SnapshotHash)), lineId));
         }
         return rows.OrderBy(r => r.DueDate ?? DateOnly.MaxValue).ThenBy(r => r.InvoiceDate).ThenBy(r => r.Number, StringComparer.Ordinal).ToList();
     }

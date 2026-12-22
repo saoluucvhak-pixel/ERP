@@ -11,7 +11,7 @@ public sealed record ReserveRequest(Guid? WarehouseId);
 public sealed record ItemCommercialRequest(decimal? SalePrice, decimal? DefaultVatRate, decimal? MinStock, decimal? ReorderQty);
 public sealed record ItemAltUnitRequest(string? AltUnit, decimal? AltFactor);
 public sealed record ServiceItemRequest(string Code, string Name, string Unit, string? RevenueAccountCode, string? ExpenseAccountCode);
-public sealed record ItemRequest(string Code, string Name, string Unit, string InventoryAccountCode);
+public sealed record ItemRequest(string Code, string Name, string Unit, string InventoryAccountCode, bool TracksDryness = false);
 public sealed record CostingPolicyRequest(Guid WarehouseId, CostingMethod Method, DateOnly EffectiveFrom, string Note);
 public sealed record CostingRunRequest(Guid WarehouseId, Guid PeriodId);
 
@@ -58,7 +58,7 @@ public static class InventoryEndpoints
         api.MapPost("/items/service", async (HttpContext http, ServiceItemRequest r, StockService s) =>
             Results.Ok(new { (await s.CreateServiceItemAsync(await http.SessionAsync(), r.Code, r.Name, r.Unit, r.RevenueAccountCode, r.ExpenseAccountCode)).Id }));
         api.MapPost("/items", async (HttpContext http, ItemRequest r, StockService s) =>
-            Results.Ok(new { (await s.CreateItemAsync(await http.SessionAsync(), r.Code, r.Name, r.Unit, r.InventoryAccountCode)).Id }));
+            Results.Ok(new { (await s.CreateItemAsync(await http.SessionAsync(), r.Code, r.Name, r.Unit, r.InventoryAccountCode, r.TracksDryness)).Id }));
 
         // Giữ hàng theo kho cho đơn bán (Đợt 2): giữ không sinh bút toán và không trừ tồn thực.
         api.MapGet("/reservations", async (HttpContext http, Guid? orderId, bool? activeOnly, ReservationService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), orderId, activeOnly ?? true)));

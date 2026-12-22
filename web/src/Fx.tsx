@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, type OpenItem } from './api'
-import { AccountSelect, ErrorBox, PartnerSelect, useAction, useCatalog, FlowStrip } from './common'
+import { AccountSelect, ErrorBox, PartnerSelect, useAction, useCatalog, FlowStrip, DoneMsg } from './common'
+import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { useFresh, useResetOnChange } from './fresh'
 
@@ -17,7 +18,7 @@ export function FxView() {
   const [runs, setRuns] = useState<Run[]>([])
   const [rates, setRates] = useState<Record<string, { debit: string; credit: string }>>({})
   const [source, setSource] = useState('')
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const { busy, error, run } = useAction()
 
   const load = useCallback(() => run(async () => {
@@ -29,7 +30,7 @@ export function FxView() {
 
   const currencies = [...new Set(rows.filter(r => r.revalued && r.foreignBalance !== '0').map(r => r.currency))].sort()
   const lastActive = runs.find(r => r.status === 'Active')
-  const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); await load() })
+  const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
 
   const revalue = () => act(async () => {
     const payload = currencies.map(c => {
@@ -38,8 +39,8 @@ export function FxView() {
       if (!debit || !credit) throw new Error(`Tỷ giá ${c} không hợp lệ (tối đa 6 chữ số thập phân).`)
       return { currency: c, debitBalanceRate: debit, creditBalanceRate: credit }
     })
-    await post('/fx/revaluations', { date: asOf, rates: payload, rateSource: source })
-  }, `Đã đánh giá lại số dư ngoại tệ ngày ${formatDate(asOf)} và ghi sổ.`)
+    return post<{ voucherId: string | null }>('/fx/revaluations', { date: asOf, rates: payload, rateSource: source })
+  }, (r: { voucherId: string | null }) => ({ text: `Đã đánh giá lại số dư ngoại tệ ngày ${formatDate(asOf)}${r.voucherId ? ' và ghi sổ' : '; không có chênh lệch nên không có bút toán'}.`, links: r.voucherId ? [voucherLink(r.voucherId, 'bút toán đánh giá lại')] : [] }))
 
   return (
     <>
@@ -56,7 +57,7 @@ export function FxView() {
         { label: 'Chênh lệch tỷ giá chưa thực hiện → kết chuyển', journal: true, screen: 'periods', count: 'khóa kỳ, kết chuyển' },
       ]} />
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
 
       <table className="grid">
         <thead><tr><th>TK</th><th>Đối tượng</th><th>Loại tiền</th><th className="num">Số dư nguyên tệ</th><th className="num">Số dư quy đổi</th><th className="num">Tỷ giá ghi sổ</th><th>Đánh giá lại</th></tr></thead>

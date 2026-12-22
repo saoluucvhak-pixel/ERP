@@ -4,7 +4,7 @@ import { AccountSelect, ErrorBox, Modal, PartnerSelect, useAction, useCatalog, F
 import { allStockDocs } from './stockdocs'
 import { useUnsavedWhenChanged } from './unsaved'
 import { mergeById } from './mergeById'
-import { useOpenTarget, useSourceRef, focusRowProps } from './opentarget'
+import { useListIntent, useOpenTarget, useSourceRef, focusRowProps } from './opentarget'
 import { usePermission } from './perms'
 import { changeSource, dropForeignSources, emptyLine, lineInput, sourceCandidates, type Candidate, type InvoiceSource, type LineDraft, type ServiceSource } from './invoiceLines'
 import { addMoney, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
@@ -56,14 +56,16 @@ export function TradeView() {
       return c
     } catch (e) { setCandidates([]); throw e }   // không giữ nguồn cũ: dòng đã chọn sẽ bị chặn cho tới khi tải lại được
   }, [kind])
+  const [only, setOnly] = useState(useListIntent())   // từ bảng kiểm đóng kỳ: đúng trạng thái và khoảng ngày đã đếm
+  const pageUrl = useCallback((n: number) => `/invoices?${new URLSearchParams({ kind, ...(only?.status ? { status: only.status } : {}), ...(only?.from ? { from: only.from } : {}), ...(only?.to ? { to: only.to } : {}), page: String(n), pageSize: '100' })}`, [kind, only])
   const load = useCallback(() => run(async () => {
-    const pg = await get<{ items: Invoice[]; total: number }>(`/invoices?kind=${kind}&page=1&pageSize=100`)
+    const pg = await get<{ items: Invoice[]; total: number }>(pageUrl(1))
     setList(pg.items); setTotal(pg.total); setPage(1)
     await addAdjusted(pg.items)
     await loadSources()
-  }), [run, kind, addAdjusted, loadSources])
+  }), [run, pageUrl, addAdjusted, loadSources])
   const loadMore = async () => {
-    const pg = await get<{ items: Invoice[]; total: number }>(`/invoices?kind=${kind}&page=${page + 1}&pageSize=100`)
+    const pg = await get<{ items: Invoice[]; total: number }>(pageUrl(page + 1))
     // Danh sách có thể đổi thứ tự giữa hai lần tải (có hóa đơn mới): gộp theo ID, không lặp dòng.
     setList(l => mergeById(l, pg.items))
     setTotal(pg.total); setPage(page + 1)
@@ -72,7 +74,7 @@ export function TradeView() {
   useEffect(() => { load() }, [load])
   useEffect(() => { if (openId) get<Invoice>(`/invoices/${openId}`).then(async i => { setPinned(i); await addAdjusted([i]) }).catch(setError) }, [openId, addAdjusted, setError])
 
-  const describe = (c: Candidate) => `${kind === 'Sales' ? 'Bán hàng' : 'Mua hàng'} theo ${c.stock?.stockNumber ?? c.service?.orderNumber ?? ''}`
+  const describe = (c: Candidate) => `${kind === 'Sales' ? 'Bán hàng' : 'Mua hàng'} theo ${c.stock?.stockDocumentNumber ?? c.service?.orderNumber ?? ''}`
   /** Đổi nguồn của dòng i: tính lại mọi trường kế thừa, hỏi trước khi bỏ phần người dùng tự sửa, tự điền đối tượng khi chưa chọn. */
   const pickSource = (i: number, key: string) => {
     const c = candidates.find(x => x.key === key)
@@ -109,10 +111,10 @@ export function TradeView() {
       if (mine.length === 0) throw new Error('Nguồn vừa chọn không còn dòng nào lập được hóa đơn (đã lập đủ, chưa ghi sổ, đã đảo hoặc chưa nghiệm thu).')
       const currency = mine[0].stock?.orderCurrency ?? mine[0].service?.currency ?? ''
       const made = mine.map(c => changeSource(emptyLine(), c, currency))
-      setHead(h => ({ ...h, partnerId: mine[0].partnerId ?? '', currency, description: h.description || `${kind === 'Sales' ? 'Bán hàng' : 'Mua hàng'} theo ${mine[0].stock?.stockNumber ?? mine[0].service?.orderNumber ?? ''}` }))
+      setHead(h => ({ ...h, partnerId: mine[0].partnerId ?? '', currency, description: h.description || `${kind === 'Sales' ? 'Bán hàng' : 'Mua hàng'} theo ${mine[0].stock?.stockDocumentNumber ?? mine[0].service?.orderNumber ?? ''}` }))
       setLines(made.map(m => m.line)); setNotes(Object.fromEntries(made.map((m, i) => [i, m.note ?? ''])))
     })
-  }, [sourceId, run, loadSources])
+  }, [sourceId, kind, run, loadSources])
 
   useEffect(() => { if (kind === 'Sales') get<{ configured: boolean }>('/einvoice/status').then(s => setEinv(s.configured)).catch(() => setEinv(false)) }, [kind])
   const upd = (i: number, p: Partial<LineDraft>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
@@ -222,6 +224,7 @@ export function TradeView() {
           {allocationPlan.rows.length === 0 && <tr><td colSpan={5}>Không có phân bổ cần chuyển.</td></tr>}
         </tbody></table>
       </Modal>}
+      {only && <div className="toolbar"><span>Đang lọc: hóa đơn {(STATUS_VI[only.status ?? ''] ?? '').toLowerCase()}{only.from && only.to ? ` có ngày hạch toán từ ${formatDate(only.from)} đến ${formatDate(only.to)}` : ''}</span><button onClick={() => setOnly(undefined)}>Hiện mọi hóa đơn</button></div>}
       <div className="scroll">
         <table className="grid">
           <thead><tr><th>Số</th><th>Ký hiệu / Số HĐ</th><th>Ngày HĐ</th><th>Ngày HT</th><th>Đối tượng</th><th className="num">Tiền hàng (VND)</th><th className="num">Thuế</th><th>Trạng thái</th><th /></tr></thead>

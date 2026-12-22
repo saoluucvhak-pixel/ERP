@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, get, post, postRaw } from './api'
-import { AccountSelect, ErrorBox, ExportButton, FlowStrip, STATUS_VI, useAction, useCatalog } from './common'
+import { AccountSelect, ErrorBox, ExportButton, FlowStrip, STATUS_VI, useAction, useCatalog, DoneMsg } from './common'
+import type { Info } from './done'
 import { formatDate, formatMoney, today } from './money'
 import { useFresh } from './fresh'
 
@@ -117,7 +118,7 @@ function PayrollPayable({ onCount }: { onCount?: (n: number) => void }) {
   const [rows, setRows] = useState<PayableRow[]>([])
   const [pick, setPick] = useState<Set<string>>(new Set())
   const [bank, setBank] = useState('')
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const { busy, error, run } = useAction()
   const asOf = today()
   const load = useCallback(() => run(async () => { const r = await get<PayableRow[]>(`/cycles/finance/payroll-payable?asOf=${asOf}`); setRows(r); onCount?.(r.filter(x => !x.paymentOrderNumber).length) }), [run, asOf, onCount])
@@ -128,7 +129,7 @@ function PayrollPayable({ onCount }: { onCount?: (n: number) => void }) {
     <section className="panel">
       <h3>Hàng chờ trả lương <span className="muted">· phải trả người lao động còn nợ sau khi ghi sổ phiếu lương (cần ánh xạ vai trò TK PAYROLL_PAYABLE)</span></h3>
       <ErrorBox error={error} />
-      {info && <div className="msg ok">{info}</div>}
+      <DoneMsg done={info} />
       <table className="grid"><thead><tr><th /><th>Nhân viên</th><th>Chứng từ</th><th>Ngày</th><th className="num">Còn phải trả</th><th>Lệnh thanh toán</th></tr></thead>
         <tbody>{rows.map(r => <tr key={r.journalLineId}>
           <td><input type="checkbox" aria-label={`Chọn ${r.employeeCode}`} disabled={!!r.paymentOrderNumber} checked={pick.has(r.journalLineId)}
@@ -140,8 +141,9 @@ function PayrollPayable({ onCount }: { onCount?: (n: number) => void }) {
         <button onClick={() => setPick(chosen.length === free.length ? new Set() : new Set(free.map(r => r.journalLineId)))}>{chosen.length === free.length ? 'Bỏ chọn hết' : 'Chọn hết'}</button>
         <label>Tài khoản ngân hàng chi<AccountSelect accounts={accounts} value={bank} onChange={setBank} filter={a => a.cashKind === 'Bank'} ariaLabel="Tài khoản ngân hàng chi lương" /></label>
         <button className="primary" disabled={busy || !bank || chosen.length === 0} onClick={() => run(async () => {
-          const created = await post<{ number: string }[]>('/cycles/finance/payroll-payable/orders', { bankAccountId: bank, journalLineIds: chosen.map(r => r.journalLineId) })
-          setPick(new Set()); setInfo(`Đã lập ${created.length} lệnh thanh toán lương nháp (${created.map(o => o.number).join(', ')}); người khác duyệt ở màn Ngân hàng.`); await load()
+          const created = await post<{ id: string; number: string }[]>('/cycles/finance/payroll-payable/orders', { bankAccountId: bank, journalLineIds: chosen.map(r => r.journalLineId) })
+          setPick(new Set()); setInfo({ text: `Đã lập ${created.length} lệnh thanh toán lương nháp (${created.map(o => o.number).join(', ')}); người khác duyệt ở màn Ngân hàng.`,
+            links: [{ label: `Mở ${created.length} lệnh vừa lập`, screen: 'bank', intent: { tab: 'orders', list: { ids: created.map(o => o.id) } } }] }); await load()
         })}>Lập lệnh thanh toán lương ({chosen.length})</button></div>}
     </section>
   )

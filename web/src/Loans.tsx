@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Period } from './api'
-import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, useAction, useCatalog, FlowStrip } from './common'
+import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, useAction, useCatalog, FlowStrip, DoneMsg, navStore } from './common'
+import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, parseRate, today } from './money'
 import { useFresh } from './fresh'
 
@@ -17,7 +18,8 @@ const STATUS_VI = { Draft: 'Nháp', Active: 'Hiệu lực', Closed: 'Đã tất 
 
 export function LoansView() {
   const { accounts, partners } = useCatalog()
-  const [asOf, setAsOf] = useState(today())
+  const [intent] = useState(() => navStore.intent)   // từ bảng kiểm đóng kỳ: đúng kỳ, đúng ngày đối chiếu
+  const [asOf, setAsOf] = useState(intent?.list?.to ?? today())
   const { value: loanRows, ready, load: fetchRows } = useFresh<LoanRow[]>(asOf)
   const rows = loanRows ?? []
   const [runs, setRuns] = useState<Run[]>([])
@@ -27,9 +29,9 @@ export function LoansView() {
   const [linking, setLinking] = useState<{ loan: LoanRow; items: Candidate[]; picked: string[] } | null>(null)
   const [rateFor, setRateFor] = useState<LoanRow | null>(null)
   const [scheduleFor, setScheduleFor] = useState<LoanRow | null>(null)
-  const [periodId, setPeriodId] = useState('')
+  const [periodId, setPeriodId] = useState(intent?.periodId ?? '')
   const [fxRates, setFxRates] = useState<Record<string, string>>({})
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const { busy, error, run } = useAction()
 
   const load = useCallback(() => run(async () => {
@@ -39,7 +41,7 @@ export function LoansView() {
   }), [run, fetchRows, asOf])
   useEffect(() => { load() }, [load])
 
-  const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); await load() })
+  const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
   const lastActive = runs.find(r => r.status === 'Active')
   const nextPeriod = periods.find(p => p.status === 'Open' && (!lastActive || p.startDate > lastActive.periodEnd))
   const foreignCurrencies = [...new Set(rows.filter(r => r.status === 'Active' && r.currency).map(r => r.currency!))].sort()
@@ -52,9 +54,9 @@ export function LoansView() {
       if (!r) throw new Error(`Nhập tỷ giá ${c} để quy đổi lãi vay ngoại tệ.`)
       return { currency: c, debitBalanceRate: r, creditBalanceRate: r }
     })
-    await post('/loans/interest-runs', { periodId: id, rates })
-    setPeriodId('')
-  }, 'Đã trích lãi vay và ghi sổ.')
+    const r = await post<{ voucherId: string | null }>('/loans/interest-runs', { periodId: id, rates })
+    setPeriodId(''); return r
+  }, (r: { voucherId: string | null }) => r.voucherId ? { text: 'Đã trích lãi vay và ghi sổ.', links: [voucherLink(r.voucherId, 'bút toán lãi vay')] } : 'Đã trích lãi vay: kỳ này không phát sinh lãi nên không có bút toán.')
 
   return (
     <>
@@ -76,7 +78,7 @@ export function LoansView() {
         { label: 'Lịch trả nợ vào kế hoạch tiền', journal: false, screen: 'procurement', count: 'Dự báo dòng tiền ở Tổng quan' },
       ]} />
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
 
       {creating && <NewLoan accounts={accounts} partners={partners} onDone={msg => { setCreating(false); if (msg) { setInfo(msg); load() } }} />}
 
@@ -230,7 +232,7 @@ function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }
   const [rows, setRows] = useState<ScheduleRow[]>([])
   const [draft, setDraft] = useState<ScheduleRow[] | null>(null)
   const [gen, setGen] = useState({ installments: '12', firstDue: today(), rate: '' })
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
   const load = useCallback(() => run(async () => setRows(await get<ScheduleRow[]>(`/loans/${loan.id}/schedule?asOf=${today()}`))), [run, loan.id])
   useEffect(() => { load() }, [load])
@@ -240,7 +242,7 @@ function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }
     <section className="panel">
       <div className="toolbar"><h3>Lịch trả nợ {loan.code}</h3><span className="muted">hạn mức {formatMoney(loan.contractAmount)} · đáo hạn {formatDate(loan.maturityDate)}</span><button onClick={onClose}>Đóng</button></div>
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
       <div className="form-row">
         <label>Số kỳ (trả gốc đều theo tháng)<input inputMode="numeric" value={gen.installments} onChange={e => setGen({ ...gen, installments: e.target.value })} /></label>
         <label>Ngày trả đầu tiên<input type="date" value={gen.firstDue} onChange={e => setGen({ ...gen, firstDue: e.target.value })} /></label>

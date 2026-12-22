@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Period } from './api'
-import { AccountSelect, ErrorBox, ExportButton, useAction, useCatalog } from './common'
+import { AccountSelect, ErrorBox, ExportButton, useAction, useCatalog, DoneMsg, navStore } from './common'
+import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { QrLabelsButton } from './AssetQr'
 import { EntityGroupsButton, METHOD_CODE, useGroups } from './groupLib'
 import { AssetCyclePanels } from './AssetCycle'
@@ -37,7 +38,8 @@ const NO_ROWS: RegisterRow[] = []
 
 export function AssetsView() {
   const { accounts } = useCatalog()
-  const [asOf, setAsOf] = useState(today())
+  const [intent] = useState(() => navStore.intent)   // từ bảng kiểm đóng kỳ: đúng kỳ, đúng ngày đối chiếu
+  const [asOf, setAsOf] = useState(intent?.list?.to ?? today())
   const { value: register, ready, load: fetchRows } = useFresh<RegisterRow[]>(asOf)
   const rows = register ?? NO_ROWS
   const [runs, setRuns] = useState<Run[]>([])
@@ -50,7 +52,7 @@ export function AssetsView() {
   const [splitFor, setSplitFor] = useState<RegisterRow | null>(null)
   const [creating, setCreating] = useState(false)
   const [disposing, setDisposing] = useState<RegisterRow | null>(null)
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const { busy, error, run } = useAction()
 
   const load = useCallback(() => run(async () => {
@@ -60,7 +62,7 @@ export function AssetsView() {
   }), [run, fetchRows, asOf])
   useEffect(() => { load() }, [load])
 
-  const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); setDetail(null); await load() })
+  const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); setDetail(null); await load() })
   const assetChips = { active: (r: RegisterRow) => r.status === 'Active', fullyDepreciated: (r: RegisterRow) => r.status === 'Active' && toNumber(r.netBookValue) === 0, disposed: (r: RegisterRow) => r.status === 'Disposed', draft: (r: RegisterRow) => r.status === 'Draft' }
   const shown = rows.filter(r => (!f.sel.group || groups.inGroup(r.id, f.sel.group)) && (!f.sel.class || r.class === f.sel.class) && (!f.sel.status || r.status === f.sel.status) && (!f.chip || assetChips[f.chip as keyof typeof assetChips]?.(r))
     && matchesQuery(`${r.code} ${r.name} ${r.assetAccountCode} ${r.inServiceDate}`, toNumber(r.originalCost), f.q))
@@ -70,7 +72,7 @@ export function AssetsView() {
   const nextPeriod = lastActive
     ? periods.find(p => p.status === 'Open' && p.startDate > lastActive.periodEnd)
     : periods.find(p => p.status === 'Open' && earliest !== undefined && p.startDate <= earliest && p.endDate >= earliest)
-  const [periodId, setPeriodId] = useState('')
+  const [periodId, setPeriodId] = useState(intent?.periodId ?? '')
 
   return (
     <>
@@ -118,7 +120,7 @@ export function AssetsView() {
 
       <AssetCyclePanels assets={rows} depreciationNote={lastActive ? `kỳ gần nhất đến ${formatDate(lastActive.periodEnd)}` : 'chưa chạy kỳ nào'} />
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
 
       {creating && <NewAsset accounts={accounts} groups={groups} onDone={msg => { setCreating(false); if (msg) { setInfo(msg); load() } }} />}
 
@@ -167,7 +169,7 @@ export function AssetsView() {
           <button className="primary" disabled={busy || !(periodId || nextPeriod)} onClick={() => {
             const id = periodId || nextPeriod!.id
             setPeriodId('')
-            act(() => post(`/assets/depreciation-runs?periodId=${id}`), 'Đã chạy khấu hao và ghi sổ bút toán.')
+            act(() => post(`/assets/depreciation-runs?periodId=${id}`), (r: { voucherId: string | null }) => r.voucherId ? { text: 'Đã chạy khấu hao và ghi sổ bút toán.', links: [voucherLink(r.voucherId, 'bút toán khấu hao')] } : 'Đã chạy khấu hao: kỳ này không phát sinh nên không có bút toán.')
           }}>Chạy khấu hao</button>
         </div>
         <table className="grid"><thead><tr><th>Kỳ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>

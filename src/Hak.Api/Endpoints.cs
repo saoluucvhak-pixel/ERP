@@ -134,7 +134,7 @@ public static class Endpoints
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
             return Results.Ok(await db.Accounts.Where(a => a.CompanyId == ctx.CompanyId).OrderBy(a => a.Code)
-                .Select(a => new { a.Id, a.Code, a.Name, a.ParentId, a.IsPostable, a.RequiresPartner, a.IsActive, a.ReportTags, balanceDisplay = a.BalanceDisplay.ToString(),
+                .Select(a => new { a.Id, a.Code, a.Name, a.ParentId, a.IsPostable, a.RequiresPartner, a.IsActive, a.ReportTags, a.RowVersion, balanceDisplay = a.BalanceDisplay.ToString(),
                     openItemNature = a.OpenItemNature.ToString(), cashKind = a.CashKind.ToString(), negativeBalancePolicy = a.NegativeBalancePolicy.ToString() }).ToListAsync());
         });
         api.MapPost("/accounts", async (HttpContext http, AccountRequest r, SetupService s) =>
@@ -156,14 +156,15 @@ public static class Endpoints
 
         // ---- vouchers (Accounting Engine) ----
         // Paged list: filters by date, status, type, account and text (number / description); total is the full match count.
-        api.MapGet("/vouchers", async (HttpContext http, HakDbContext db, DateOnly? from, DateOnly? to, VoucherStatus? status, string? type,
+        api.MapGet("/vouchers", async (HttpContext http, HakDbContext db, DateOnly? from, DateOnly? to, string? status, string? type,
             Guid? accountId, string? text, int? skip, int? take) =>
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
             var q = db.Vouchers.AsNoTracking().Where(v => v.CompanyId == ctx.CompanyId);
             if (from is not null) q = q.Where(v => v.PostingDate >= from);
             if (to is not null) q = q.Where(v => v.PostingDate <= to);
-            if (status is not null) q = q.Where(v => v.Status == status);
+            var statuses = QueryLists.Enums<VoucherStatus>(status);   // một hoặc nhiều trạng thái: "Submitted,Approved"
+            if (statuses.Count > 0) q = q.Where(v => statuses.Contains(v.Status));
             if (!string.IsNullOrWhiteSpace(type)) q = q.Where(v => v.VoucherType == type);
             if (accountId is not null) q = q.Where(v => v.Lines.Any(l => l.AccountId == accountId));
             if (!string.IsNullOrWhiteSpace(text))

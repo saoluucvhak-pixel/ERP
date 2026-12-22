@@ -16,7 +16,7 @@ export interface NavIntent {
   open?: OpenTarget
   from?: SourceRef
   /** Mở danh sách đúng tập hồ sơ (vd các lệnh chi vừa tạo) hoặc theo trạng thái. */
-  list?: { ids?: string[]; status?: string }
+  list?: { ids?: string[]; status?: string; from?: string; to?: string }
   /** Sổ chi tiết: tài khoản và khoảng ngày. */
   ledger?: { accountId: string; from: string; to: string }
   /** Thiết lập: tab cần mở. */
@@ -26,7 +26,10 @@ export interface NavIntent {
   businessEvent?: string
   /** Kho: loại phiếu hoặc tab kiểm kê. */
   stockType?: 'Receipt' | 'Issue' | 'Transfer'
-  stockTab?: 'docs' | 'count'
+  stockTab?: 'docs' | 'count' | 'summary' | 'costing'
+  /** Màn có nhiều tab / kỳ: tab và kỳ kế toán cần mở. */
+  tab?: string
+  periodId?: string
 }
 export interface QuickItem { label: string; screen: string; kind?: NavKind; intent?: NavIntent }
 export interface QuickGroup { title: string; items: QuickItem[] }

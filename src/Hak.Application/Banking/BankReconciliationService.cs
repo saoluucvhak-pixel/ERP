@@ -137,6 +137,7 @@ public sealed class BankReconciliationService(HakDbContext db, AuditService audi
         ctx.Require(Permissions.BankReconcile);
         return await db.InTransactionAsync(async () =>
         {
+            if (!await db.BankStatements.AnyAsync(s => s.Id == statementId && s.CompanyId == ctx.CompanyId)) throw new DomainException(ErrorCodes.NotFound, "Sao kê không tồn tại trong công ty.");
             var lines = await db.BankStatementLines.Where(l => l.CompanyId == ctx.CompanyId && l.StatementId == statementId && l.Status != StatementLineStatus.Matched)
                 .OrderBy(l => l.LineNo).ToListAsync();
             var taken = new HashSet<Guid>();

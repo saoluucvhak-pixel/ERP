@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { get, post } from './api'
-import { ErrorBox, ExportButton, navStore, PrintSheet, PrintedAt, printSheet, useAction, useCompanyName } from './common'
+import { ErrorBox, ExportButton, navStore, PrintSheet, PrintedAt, printSheet, useAction, useCompanyName, DoneMsg } from './common'
+import { type Info, doneOf, type DoneOf } from './done'
 import { addMoney, amountInWords, formatMoney, parseMoney, today } from './money'
 import { useFresh } from './fresh'
 import type { Order } from './Orders'
@@ -47,7 +48,7 @@ export function RevenueView() {
   const [whs, setWhs] = useState<Warehouse[]>([])
   const [queue, setQueue] = useState<QueueRow[]>([])
   const [overdue, setOverdue] = useState<Overdue[]>([])
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const [print, setPrint] = useState<ReactNode>(null)
   const { busy, error, setError, run } = useAction()
   const asOf = today()
@@ -60,7 +61,7 @@ export function RevenueView() {
   }), [run, asOf])
   useEffect(() => { load() }, [load])
   useEffect(() => { get<Warehouse[]>('/warehouses').then(setWhs).catch(() => setWhs([])) }, [])
-  const act = (label: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(label); await load() })
+  const act = (label: DoneOf, fn: () => Promise<unknown>) => run(async () => { const r = await fn(); setInfo(doneOf(label, r)); await load() })
   const ask = (q: string) => { const v = prompt(q); return v && v.trim() ? v.trim() : null }
 
   // ---- create dispatch
@@ -87,9 +88,9 @@ export function RevenueView() {
     if (!delivering) return
     const lines = delivering.d.lines.map(l => ({ dispatchLineNo: l.lineNo, q: parseMoney(delivering.qty[l.lineNo] ?? l.outstanding) })).filter(l => l.q && l.q !== '0')
     if (lines.length === 0) { setError(new Error('Chưa có dòng nào có số lượng giao.')); return }
-    const res = await post<{ number: string }>('/cycles/revenue/deliveries', { dispatchOrderId: delivering.d.id, deliveryDate: delivering.date, shipTo: null,
+    const res = await post<{ number: string; stockDocumentId: string }>('/cycles/revenue/deliveries', { dispatchOrderId: delivering.d.id, deliveryDate: delivering.date, shipTo: null,
       carrier: delivering.carrier || null, deliveryStaff: delivering.staff || null, waybillNo: delivering.waybill || null, note: null, lines: lines.map(l => ({ dispatchLineNo: l.dispatchLineNo, quantity: l.q })) })
-    setInfo(`Đã lập phiếu giao hàng ${res.number} và phiếu xuất kho Nháp. Ghi sổ phiếu xuất kho ở màn Kho (người khác ghi sổ).`); setDelivering(null); await load()
+    setInfo({ text: `Đã lập phiếu giao hàng ${res.number} và phiếu xuất kho Nháp. Ghi sổ phiếu xuất kho ở màn Kho (người khác ghi sổ).`, links: [{ label: 'Mở phiếu xuất kho', screen: 'stock', intent: { stockTab: 'docs', open: { type: 'stockDocument', id: res.stockDocumentId } } }] }); setDelivering(null); await load()
   })
 
   const allDeliveries = dispatches.flatMap(d => d.deliveries.map(x => ({ d, x })))
@@ -146,7 +147,7 @@ export function RevenueView() {
       {print && <PrintOnce onDone={() => setPrint(null)}>{print}</PrintOnce>}
       <div className="toolbar"><h2>Chu trình doanh thu: bán hàng → thu tiền</h2><button onClick={() => load()} disabled={busy}>Tải lại</button></div>
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
 
       <div className="panel" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'stretch' }}>
         {STEPS.map((s, i) => (
@@ -192,13 +193,14 @@ export function RevenueView() {
               <thead><tr><th>Phiếu giao hàng</th><th>Ngày</th><th>Vận tải / vận đơn</th><th>Phiếu xuất kho</th><th>Giai đoạn</th><th>Hóa đơn</th><th /></tr></thead>
               <tbody>{d.deliveries.map(x => (
                 <tr key={x.id} style={x.stage === 'CANCELLED' ? { opacity: 0.55 } : undefined}>
-                  <td>{x.number}</td><td>{d8(x.deliveryDate)}</td><td>{[x.carrier, x.deliveryStaff, x.waybillNo].filter(Boolean).join(' · ')}</td><td>{x.stockNumber}</td><td>{STAGE_VI[x.stage] ?? x.stage}</td><td>{x.invoiceNumber ?? ''}</td>
+                  <td>{x.number}</td><td>{d8(x.deliveryDate)}</td><td>{[x.carrier, x.deliveryStaff, x.waybillNo].filter(Boolean).join(' · ')}</td><td><button className="link" onClick={() => navStore.go?.('stock', undefined, { stockTab: 'docs', open: { type: 'stockDocument', id: x.stockDocumentId } })}>{x.stockNumber}</button></td><td>{STAGE_VI[x.stage] ?? x.stage}</td>
+                  <td>{x.invoiceId ? <button className="link" onClick={() => navStore.go?.('trade', 'Sales', { open: { type: 'invoice', id: x.invoiceId! } })}>{x.invoiceNumber}</button> : ''}</td>
                   <td style={{ display: 'flex', gap: 4 }}>
                     <button onClick={() => printDelivery(d, x)}>In phiếu (4 liên)</button>
                     {x.stage === 'DELIVERED' && <button className="primary" disabled={busy} onClick={() => {
                       const series = ask('Ký hiệu hóa đơn (ví dụ 1C26TAA):'); if (!series) return
                       const no = ask('Số hóa đơn:'); if (!no) return
-                      act(`Đã lập hóa đơn nháp từ ${x.number} (giá, thuế suất, hạn thanh toán tự điền). Ghi sổ hóa đơn ở màn Mua / Bán.`, () => post(`/cycles/revenue/deliveries/${x.id}/invoice`, { invoiceSeries: series, invoiceNo: no, invoiceDate: today() }))
+                      act((i: { id: string; number: string }) => ({ text: `Đã lập hóa đơn nháp ${i.number} từ ${x.number} (giá, thuế suất, hạn thanh toán tự điền). Kiểm tra rồi ghi sổ ở màn Hóa đơn.`, links: [{ label: `Mở ${i.number}`, screen: 'trade', kind: 'Sales', intent: { open: { type: 'invoice', id: i.id } } }] }), () => post(`/cycles/revenue/deliveries/${x.id}/invoice`, { invoiceSeries: series, invoiceNo: no, invoiceDate: today() }))
                     }}>Lập hóa đơn</button>}
                     {x.stage === 'AWAITING_STOCK_POSTING' && <button className="danger" disabled={busy} onClick={() => { const r = ask('Lý do hủy phiếu giao hàng:'); if (r) act('Đã hủy phiếu giao hàng và phiếu xuất kho nháp.', () => post(`/cycles/revenue/deliveries/${x.id}/cancel`, { reason: r })) }}>Hủy</button>}
                   </td></tr>))}</tbody></table>}

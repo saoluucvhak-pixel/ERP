@@ -31,10 +31,14 @@ public static class BankingEndpoints
             var list = await db.PaymentOrders.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).OrderByDescending(p => p.Number).Take(500).ToListAsync();
             return Results.Ok(list.Select(Dto));
         });
-        api.MapGet("/payment-orders/page", async (HttpContext http, HakDbContext db, int? skip, int? take) =>
+        api.MapGet("/payment-orders/page", async (HttpContext http, HakDbContext db, string? ids, string? status, int? skip, int? take) =>
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
             var q = db.PaymentOrders.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId);
+            // Mở từ màn khác: đúng tập lệnh vừa lập (ids) hoặc theo trạng thái, kể cả lệnh nằm ngoài trang đầu.
+            var only = QueryLists.Ids(ids); var statuses = QueryLists.Enums<PaymentOrderStatus>(status);
+            if (only.Count > 0) q = q.Where(p => only.Contains(p.Id));
+            if (statuses.Count > 0) q = q.Where(p => statuses.Contains(p.Status));
             var s = Math.Max(0, skip ?? 0); var t = Math.Clamp(take ?? 200, 1, 500);
             var total = await q.CountAsync();
             var rows = await q.OrderByDescending(p => p.Number).Skip(s).Take(t).ToListAsync();
@@ -56,7 +60,7 @@ public static class BankingEndpoints
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
             return Results.Ok(await db.BankStatements.AsNoTracking().Where(s => s.CompanyId == ctx.CompanyId && s.BankAccountId == bankAccountId)
-                .OrderByDescending(s => s.ToDate).Select(s => new { s.Id, s.FromDate, s.ToDate, s.OpeningBalance, s.ClosingBalance, s.SourceName, s.ImportedAt, lines = s.Lines.Count })
+                .OrderByDescending(s => s.ToDate).Select(s => new { s.Id, s.FromDate, s.ToDate, s.OpeningBalance, s.ClosingBalance, s.SourceName, s.ImportedAt, lines = s.Lines.Count, openLines = s.Lines.Count(l => l.Status != StatementLineStatus.Matched) })
                 .ToListAsync());
         });
         api.MapPost("/bank-statements", async (HttpContext http, StatementRequest r, BankReconciliationService s) =>

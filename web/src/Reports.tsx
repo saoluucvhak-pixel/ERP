@@ -159,7 +159,7 @@ export function ReceivablesView() {
   const [side] = useState(() => navStore.kind)
   const openAccounts = accounts.filter(a => side === 'Sales' ? a.openItemNature === 'Receivable' : side === 'Purchase' ? a.openItemNature === 'Payable' : a.openItemNature !== 'None')
   const [accountId, setAccountId] = useState('')
-  const [asOf, setAsOf] = useState(today())
+  const [asOf, setAsOf] = useState(() => navStore.intent?.list?.to ?? today())
   const [partnerId, setPartnerId] = useState('')
   const [sel, setSel] = useState<string[]>([])
   const [anchor, setAnchor] = useState('')   // khoản gốc để chia cho nhiều chứng từ
@@ -195,6 +195,10 @@ export function ReceivablesView() {
   const canMatch = picked.length === 2 && !!pd && !!pc && !pd.foreignCurrency && !pc.foreignCurrency
   // Largest amount both items can still take (decimal strings; never floats).
   const maxMatch = canMatch ? (addMoney([pd.open, '-' + pc.open]).startsWith('-') ? pd.open : pc.open) : '0'
+  // Lập phiếu thu / chi cho đúng các khoản đã chọn: màn Thu/Chi tự tải lại số còn nợ, không mang số tiền từ đây.
+  const nature = accounts.find(a => a.id === accountId)?.openItemNature
+  const payable = picked.length > 0 && !!partnerId && picked.every(i => !i.foreignCurrency && i.side === (nature === 'Receivable' ? 'Debit' : 'Credit'))
+  const settleNow = () => navStore.go?.('cash', undefined, { voucherType: nature === 'Receivable' ? 'CR' : 'CP', businessEvent: nature === 'Receivable' ? 'CUSTOMER_RECEIPT' : 'SUPPLIER_PAYMENT', from: { type: 'openItems', partnerId, lineIds: picked.map(i => i.journalLineId) } })
   const match = () => run(async () => {
     const amount = allocAmount.trim() ? parseMoney(allocAmount) : maxMatch
     if (!amount) throw new Error('Số tiền phân bổ không hợp lệ.')
@@ -260,6 +264,7 @@ export function ReceivablesView() {
             <span className="muted">Chọn 1 khoản Nợ và 1 khoản Có để ghép tay</span>
             <label>Số tiền (để trống = tối đa {formatMoney(maxMatch)})<input className="num" value={allocAmount} onChange={e => setAllocAmount(e.target.value)} disabled={!canMatch} /></label>
             <button className="primary" disabled={busy || !ready || !canMatch} onClick={match}>Ghép</button>
+            <button disabled={busy || !ready || !payable} onClick={settleNow} title="Chọn các khoản còn nợ rồi lập phiếu; phân bổ đúng các khoản đã chọn">{nature === 'Receivable' ? 'Lập phiếu thu' : 'Lập phiếu chi'} ({picked.length} khoản)</button>
             <span className="muted">| Hoặc chia một khoản cho nhiều chứng từ: chọn "Gốc" ở một dòng rồi tích các dòng đối ứng</span>
             <button disabled={busy || !ready || !anchorItem || anchorItem.foreignCurrency != null || splitTargets.length === 0} onClick={split}
               title={anchorItem ? `Khoản gốc còn ${formatMoney(anchorItem.open)}; các chứng từ chọn cần ${formatMoney(splitNeed)}` : ''}>

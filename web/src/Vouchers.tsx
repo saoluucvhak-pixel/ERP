@@ -3,7 +3,7 @@ import { get, post, put, session, type Voucher } from './api'
 import { withRowVersion } from './actions'
 import { AccountSelect, CASHFLOW_VI, ErrorBox, ExportButton, PartnerSelect, PrintSheet, PrintedAt, printSheet, StatusBar, STATUS_VI, TYPE_VI, useAction, useCatalog } from './common'
 import { useUnsavedWhenChanged } from './unsaved'
-import { useOpenTarget } from './opentarget'
+import { useListIntent, useOpenTarget } from './opentarget'
 import { CashDocsView } from './CashDocs'
 import { canCopyVoucher, canEditAsCashDoc, canEditJournalVoucher, CASH_TYPES, isModuleGenerated } from './voucherguards'
 import { SmartFilter, useFilterState } from './SmartFilter'
@@ -13,7 +13,8 @@ interface LineDraft { accountId: string; side: 'D' | 'C'; amount: string; partne
 const emptyLine = (side: 'D' | 'C'): LineDraft => ({ accountId: '', side, amount: '', partnerId: '', description: '', cashFlowCode: '' })
 
 export function VouchersView() {
-  const [fs, patchFs, clearFs] = useFilterState('vouchers')
+  const list0 = useListIntent()   // từ Tổng quan / bảng kiểm đóng kỳ: đúng trạng thái và khoảng ngày đã đếm
+  const [fs, patchFs, clearFs] = useFilterState('vouchers', list0 && { sel: { status: list0.status ?? '' }, from: list0.from ?? '', to: list0.to ?? '' })
   const { from, to } = fs
   const status = fs.sel.status ?? ''
   const type = fs.sel.type ?? ''
@@ -35,7 +36,7 @@ export function VouchersView() {
   const { accounts: allAccounts } = useCatalog()
 
   const load = useCallback(() => run(async () => {
-    const q = new URLSearchParams({ from, to, skip: String(page * PAGE), take: String(PAGE), ...(status ? { status } : {}), ...(type ? { type } : {}), ...(search ? { text: search } : {}), ...(accountId ? { accountId } : {}) })
+    const q = new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}), skip: String(page * PAGE), take: String(PAGE), ...(status ? { status } : {}), ...(type ? { type } : {}), ...(search ? { text: search } : {}), ...(accountId ? { accountId } : {}) })
     const mine = ++loadSeq.current
     const data = await get<{ items: Voucher[]; total: number }>(`/vouchers?${q}`)
     if (mine !== loadSeq.current) return   // bộ lọc / trang đã đổi: bỏ phản hồi cũ
@@ -92,7 +93,7 @@ export function VouchersView() {
       </div>
       <SmartFilter label="Chứng từ" state={fs} patch={p => { patchFs(p); setPage(0) }} clear={() => { clearFs(); setAccountId(''); setPage(0) }} dateLabel="ngày hạch toán"
         placeholder="Tìm số chứng từ, diễn giải" hint="Tìm theo số chứng từ hoặc diễn giải (máy chủ tìm trên toàn bộ kỳ đã chọn)."
-        selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) },
+        selects={[{ key: 'status', label: 'Trạng thái', options: [...Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })), { value: 'Submitted,Approved', label: 'Chờ duyệt hoặc chờ ghi sổ' }] },
           { key: 'type', label: 'Loại', options: Object.entries(TYPE_VI).map(([value, label]) => ({ value, label })) }]}
         shown={list.length} total={total} />
       <div className="toolbar"><label>Tài khoản<AccountSelect accounts={allAccounts} value={accountId} onChange={id => { setAccountId(id); setPage(0) }} ariaLabel="Lọc theo tài khoản" /></label></div>

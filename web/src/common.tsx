@@ -1,6 +1,7 @@
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { NavIntent } from './navIntents'
+import type { Done, Info } from './done'
 import { hasPermission, usePermission } from './perms'
 import { refuseReason, type ActionOptions } from './actions'
 import { ApiError, UncertainError, UNCERTAIN_CODE, get, post, isStaleContext, hasPendingWrite, pendingWrites, pendingReviewNeeded, acknowledgePendingReview, retryPendingWrite, session, type Account, type Partner } from './api'
@@ -62,10 +63,8 @@ export function ExportButton({ fileName, sheet, columns, rows, disabled, title, 
 /** Điều hướng giữa các màn. Mọi dữ liệu mang theo nằm trong `intent`, chỉ được đặt SAU khi người dùng đồng ý rời màn (App.go); hủy rời màn thì không còn gì sót lại. */
 export const navStore: { go?: (screen: string, kind?: 'Sales' | 'Purchase', intent?: NavIntent) => void; intent?: NavIntent; intentDest?: string; kind?: 'Sales' | 'Purchase' } = {}
 
-/** Kết quả một thao tác: nội dung chi tiết (số chứng từ, số tiền) kèm nút mở đúng hồ sơ vừa tạo theo ID máy chủ trả về. */
-export interface Done { text: string; links?: { label: string; screen: string; kind?: 'Sales' | 'Purchase'; intent: NavIntent }[] }
-export const voucherLink = (id: string, number?: string | null) => ({ label: `Mở ${number ?? 'chứng từ'}`, screen: 'vouchers', intent: { open: { type: 'voucher' as const, id } } })
-export function DoneMsg({ done }: { done: Done | null }) {
+export function DoneMsg({ done: info }: { done: Info }) {
+  const done = typeof info === 'string' ? { text: info } as Done : info
   if (!done?.text) return null
   return <div className="msg ok" role="status">{done.text}{done.links?.map(l => <button key={l.label} className="link" style={{ marginLeft: 8 }} onClick={() => navStore.go?.(l.screen, l.kind, l.intent)}>{l.label}</button>)}</div>
 }

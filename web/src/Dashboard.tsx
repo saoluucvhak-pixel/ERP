@@ -87,10 +87,10 @@ export function DashboardView() {
         <div className="panel" style={{ flex: '1 1 380px' }}>
           <strong>Việc đang chờ {todo != null && <span className="badge">{todo}</span>}</strong>
           <table className="grid"><tbody>
-            <tr style={{ cursor: 'pointer' }} onClick={() => navStore.go?.('vouchers')}><td>Chứng từ nháp</td><td className="num">{counts?.draft ?? '—'}</td></tr>
-            <tr style={{ cursor: 'pointer' }} onClick={() => navStore.go?.('vouchers')}><td>Chứng từ chờ duyệt</td><td className="num">{counts?.submitted ?? '—'}</td></tr>
-            <tr style={{ cursor: 'pointer' }} onClick={() => navStore.go?.('vouchers')}><td>Chứng từ đã duyệt, chờ ghi sổ</td><td className="num">{counts?.approved ?? '—'}</td></tr>
-            <tr style={{ cursor: 'pointer' }} onClick={() => navStore.go?.('stock')}><td>Phiếu kho nháp</td><td className="num">{counts?.stockDrafts ?? '—'}</td></tr>
+            <tr style={{ cursor: 'pointer' }} onClick={() => navStore.go?.('vouchers', undefined, { list: { status: 'Draft' } })}><td>Chứng từ nháp</td><td className="num">{counts?.draft ?? '—'}</td></tr>
+            <tr style={{ cursor: 'pointer' }} onClick={() => navStore.go?.('vouchers', undefined, { list: { status: 'Submitted' } })}><td>Chứng từ chờ duyệt</td><td className="num">{counts?.submitted ?? '—'}</td></tr>
+            <tr style={{ cursor: 'pointer' }} onClick={() => navStore.go?.('vouchers', undefined, { list: { status: 'Approved' } })}><td>Chứng từ đã duyệt, chờ ghi sổ</td><td className="num">{counts?.approved ?? '—'}</td></tr>
+            <tr style={{ cursor: 'pointer' }} onClick={() => navStore.go?.('stock', undefined, { stockTab: 'docs', list: { status: 'Draft' } })}><td>Phiếu kho nháp</td><td className="num">{counts?.stockDrafts ?? '—'}</td></tr>
           </tbody></table>
         </div>
       </div>
@@ -106,7 +106,7 @@ export function DashboardView() {
         <table className="grid">
           <thead><tr><th>Khoảng thời gian</th><th className="num">Thu dự kiến</th><th className="num">Chi dự kiến</th><th className="num">Đã chấp nhận chi</th><th className="num">Số dư tiền cuối khoảng</th></tr></thead>
           <tbody>{plan.buckets.map(b => (
-            <tr key={b.label} style={{ cursor: b.inflowDocs + b.outflowDocs > 0 ? 'pointer' : undefined }} onClick={() => b.outflowDocs > 0 ? navStore.go?.('procurement') : b.inflowDocs > 0 ? navStore.go?.('revenue') : undefined}>
+            <tr key={b.label} style={{ cursor: b.inflowDocs + b.outflowDocs > 0 ? 'pointer' : undefined }} onClick={() => b.outflowDocs > 0 ? navStore.go?.('procurement', 'Purchase') : b.inflowDocs > 0 ? navStore.go?.('revenue', 'Sales') : undefined}>
               <td>{b.label}</td><td className="num">{b.inflow === '0' ? '' : `${formatMoney(b.inflow)} (${b.inflowDocs})`}</td><td className="num">{b.outflow === '0' ? '' : `${formatMoney(b.outflow)} (${b.outflowDocs})`}</td>
               <td className="num">{b.outflowAccepted === '0' ? '' : formatMoney(b.outflowAccepted)}</td>
               <td className="num" style={{ color: b.closingCash.startsWith('-') ? 'var(--danger)' : undefined, fontWeight: 600 }}>{formatMoney(b.closingCash)}</td></tr>))}

@@ -60,7 +60,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
         });
     }
 
-    public async Task<Item> CreateItemAsync(SessionContext ctx, string code, string name, string unit, string inventoryAccountCode)
+    public async Task<Item> CreateItemAsync(SessionContext ctx, string code, string name, string unit, string inventoryAccountCode, bool tracksDryness = false)
     {
         ctx.Require(Permissions.CatalogManage);
         return await db.InTransactionAsync(async () =>
@@ -71,9 +71,9 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                       ?? throw new DomainException(ErrorCodes.AccountNotFound, $"Tài khoản {inventoryAccountCode} không tồn tại.");
             if (!acc.IsPostable || acc.CashKind != CashKind.None || acc.OpenItemNature != OpenItemNature.None || acc.RequiresPartner)
                 throw new DomainException(ErrorCodes.ValidationFailed, $"Tài khoản {acc.Code} không dùng làm tài khoản hàng tồn kho (phải là TK chi tiết, không phải tiền/công nợ).");
-            var item = new Item { Id = Ids.New(), CompanyId = ctx.CompanyId, Code = code, Name = name, Unit = unit, InventoryAccountId = acc.Id, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
+            var item = new Item { Id = Ids.New(), CompanyId = ctx.CompanyId, Code = code, Name = name, Unit = unit, InventoryAccountId = acc.Id, TracksDryness = tracksDryness, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
             db.Items.Add(item);
-            await audit.AppendAsync(ctx.CompanyId, ctx, "item.create", "item", item.Id.ToString(), new { code, name, unit, inventoryAccountCode });
+            await audit.AppendAsync(ctx.CompanyId, ctx, "item.create", "item", item.Id.ToString(), new { code, name, unit, inventoryAccountCode, tracksDryness });
             await db.SaveChangesAsync();
             return item;
         });

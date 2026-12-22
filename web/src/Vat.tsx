@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, get, post, session, type Period } from './api'
-import { AccountSelect, ErrorBox, ExportButton, useAction, FlowStrip, useCatalog } from './common'
+import { AccountSelect, ErrorBox, ExportButton, useAction, FlowStrip, useCatalog, navStore } from './common'
 import { eInvoiceFromXml, type EInvoiceJson } from './einvoicexml'
 import { formatDate, formatMoney, parseMoney, today } from './money'
 import { useFresh } from './fresh'
@@ -14,7 +14,7 @@ const firstOfMonth = () => today().slice(0, 8) + '01'
 
 /** Thuế GTGT: đối chiếu 3 nguồn HĐĐT – sổ – tờ khai, bảng kê từ sổ, nhập dữ liệu HĐĐT, ghi nhận số đã kê khai. Không lập tờ khai chính thức. */
 export function VatView() {
-  const [tab, setTab] = useState<'rec' | 'offset' | 'listing' | 'import' | 'decl'>('rec')
+  const [tab, setTab] = useState<'rec' | 'offset' | 'listing' | 'import' | 'decl'>(() => (navStore.intent?.tab === 'offset' ? 'offset' : 'rec'))
   const tabs = { rec: 'Đối chiếu 3 nguồn', offset: 'Khấu trừ thuế cuối kỳ', listing: 'Bảng kê từ sổ', import: 'Nhập dữ liệu HĐĐT', decl: 'Số đã kê khai' } as const
   return (
     <>
@@ -242,7 +242,7 @@ function AccountPicks({ title, picked, onChange }: { title: string; picked: Offs
 /** Khấu trừ thuế GTGT cuối kỳ: Nợ thuế đầu ra / Có thuế đầu vào, số tiền = phần nhỏ hơn của hai số dư lũy kế. Chỉ tạo chứng từ NHÁP. */
 function Offset() {
   const [periods, setPeriods] = useState<Period[]>([])
-  const [periodId, setPeriodId] = useState('')
+  const [periodId, setPeriodId] = useState(() => navStore.intent?.periodId ?? '')
   const [data, setData] = useState<OffsetPreview | null>(null)
   const [info, setInfo] = useState('')
   const [inputs, setInputs] = useState<OffsetAccount[]>([])

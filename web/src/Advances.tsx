@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { get, post } from './api'
-import { AccountSelect, ErrorBox, ExportButton, Modal, PartnerSelect, PrintSheet, PrintedAt, printSheet, useAction, useCatalog, useCompanyName, FlowStrip } from './common'
+import { AccountSelect, ErrorBox, ExportButton, Modal, PartnerSelect, PrintSheet, PrintedAt, printSheet, useAction, useCatalog, useCompanyName, FlowStrip, DoneMsg } from './common'
+import { type Info, voucherLink } from './done'
 import { focusRowProps, useOpenTarget } from './opentarget'
 import { addMoney, amountInWords, formatDate, formatMoney, parseMoney, today } from './money'
 import { SmartFilter, useFilterState } from './SmartFilter'
@@ -30,7 +31,7 @@ export function AdvancesView() {
   const [pay, setPay] = useState<{ row: Row; cash: string; date: string } | null>(null)
   const [settle, setSettle] = useState<{ row: Row; date: string; cash: string; lines: SettleLine[] } | null>(null)
   const [view, setView] = useState<View | null>(null)
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
   const employees = partners.filter(p => p.isEmployee)
   const cashAccounts = accounts.filter(a => a.cashKind !== 'None')
@@ -51,8 +52,8 @@ export function AdvancesView() {
     if (!form) return
     const amount = parseMoney(form.amount)
     if (!form.employeeId || !amount) { setError(new Error('Chọn người nhận và nhập số tiền.')); return }
-    await post('/advances', { employeeId: form.employeeId, purpose: form.purpose, amount, requestDate: form.date, dueDate: form.due })
-    setForm(null); setInfo('Đã lập đề nghị tạm ứng.'); await load()
+    const made = await post<{ number: string }>('/advances', { employeeId: form.employeeId, purpose: form.purpose, amount, requestDate: form.date, dueDate: form.due })
+    setForm(null); setInfo(`Đã lập đề nghị tạm ứng ${made.number}.`); await load()
   })
   const startSettle = (r: Row) => setSettle({ row: r, date: today(), cash: '', lines: [{ accountId: '', amount: '', description: '', documentNo: '', documentDate: '' }] })
   const spent = settle ? addMoney(settle.lines.map(l => parseMoney(l.amount) ?? '0')) : '0'
@@ -61,8 +62,8 @@ export function AdvancesView() {
     if (!settle) return
     const lines = settle.lines.filter(l => l.accountId || l.amount).map(l => ({ expenseAccountId: l.accountId, amount: parseMoney(l.amount), description: l.description || null, documentNo: l.documentNo || null, documentDate: l.documentDate || null }))
     if (lines.some(l => !l.expenseAccountId || !l.amount)) { setError(new Error('Mỗi khoản chi cần tài khoản chi phí và số tiền hợp lệ.')); return }
-    const v = await post<{ number: string }>(`/advances/${settle.row.id}/settle`, { date: settle.date, lines, cashAccountId: settle.cash || null })
-    setSettle(null); setInfo(`Đã lập chứng từ quyết toán ${v.number} (nháp) — duyệt và ghi sổ ở màn Chứng từ.`); await load()
+    const v = await post<{ id: string; number: string }>(`/advances/${settle.row.id}/settle`, { date: settle.date, lines, cashAccountId: settle.cash || null })
+    setSettle(null); setInfo({ text: `Đã lập chứng từ quyết toán ${v.number} (nháp) — duyệt và ghi sổ ở màn Chứng từ.`, links: [voucherLink(v.id, v.number)] }); await load()
   })
 
   return (
@@ -85,7 +86,7 @@ export function AdvancesView() {
         { label: 'Tuổi nợ theo hạn quyết toán', journal: false, count: `${rows.filter(r => r.overdueDays > 0).length} khoản quá hạn` },
       ]} />
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
 
       {tab === 'list' && <>
         <SmartFilter label="Tạm ứng" state={f} patch={pf} clear={cf} shown={shown.length} total={rows.length} placeholder="Tìm số, nhân viên, lý do, số tiền (>5tr)"
@@ -130,8 +131,8 @@ export function AdvancesView() {
 
       {pay && <Modal title={`Chi tạm ứng ${pay.row.number}`} onClose={() => setPay(null)} busy={busy}
         footer={<><button onClick={() => setPay(null)}>Đóng</button><button className="primary" disabled={busy || !pay.cash} onClick={() => run(async () => {
-          const v = await post<{ number: string }>(`/advances/${pay.row.id}/payment-voucher`, { cashAccountId: pay.cash, date: pay.date })
-          setPay(null); setInfo(`Đã lập chứng từ chi ${v.number} (nháp) — gửi duyệt và ghi sổ ở màn Chứng từ; ghi sổ xong khoản tạm ứng chuyển sang Đã chi.`); await load()
+          const v = await post<{ id: string; number: string }>(`/advances/${pay.row.id}/payment-voucher`, { cashAccountId: pay.cash, date: pay.date })
+          setPay(null); setInfo({ text: `Đã lập chứng từ chi ${v.number} (nháp) — gửi duyệt và ghi sổ ở màn Chứng từ; ghi sổ xong khoản tạm ứng chuyển sang Đã chi.`, links: [voucherLink(v.id, v.number)] }); await load()
         })}>Lập chứng từ chi</button></>}>
         <p>{pay.row.employeeName} nhận <b>{formatMoney(pay.row.amount)}</b> — Nợ TK tạm ứng (theo người) / Có tài khoản tiền.</p>
         <div className="form-row"><label>Tài khoản tiền chi<AccountSelect accounts={cashAccounts} value={pay.cash} onChange={id => setPay({ ...pay, cash: id })} /></label>
@@ -212,7 +213,7 @@ export function CashCountView() {
   const [form, setForm] = useState<{ cash: string; date: string; qty: Record<string, string>; note: string; people: string } | null>(null)
   const [view, setView] = useState<CView | null>(null)
   const [adjust, setAdjust] = useState<{ row: CRow; date: string } | null>(null)
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
   const load = useCallback(() => run(async () => setRows(await get<CRow[]>(`/cash-counts?from=${f.from}&to=${f.to}`))), [run, f.from, f.to])
   useEffect(() => { load() }, [load])
@@ -235,7 +236,7 @@ export function CashCountView() {
         <button onClick={() => load()} disabled={busy}>Tải lại</button>
         <button className="primary" onClick={() => setForm({ cash: '', date: today(), qty: {}, note: '', people: '' })}>Lập biên bản kiểm kê</button></div>
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
       <SmartFilter label="Kiểm kê quỹ" state={f} patch={pf} clear={cf} dateLabel="ngày kiểm kê" shown={shown.length} total={rows.length} placeholder="Tìm số biên bản, tài khoản, ghi chú"
         chips={[{ key: 'Draft', label: 'Chờ xác nhận', count: rows.filter(r => r.status === 'Draft').length }, { key: 'Confirmed', label: 'Đã xác nhận', count: rows.filter(r => r.status === 'Confirmed').length },
           { key: 'diff', label: 'Có chênh lệch', count: rows.filter(r => r.difference && r.difference !== '0').length }]} />
@@ -268,8 +269,8 @@ export function CashCountView() {
 
       {adjust && <Modal title={`Xử lý chênh lệch ${adjust.row.number}`} onClose={() => setAdjust(null)} busy={busy}
         footer={<><button onClick={() => setAdjust(null)}>Đóng</button><button className="primary" disabled={busy} onClick={() => run(async () => {
-          const v = await post<{ number: string }>(`/cash-counts/${adjust.row.id}/adjust`, { date: adjust.date })
-          setAdjust(null); setInfo(`Đã lập chứng từ xử lý chênh lệch ${v.number} (nháp) — duyệt và ghi sổ ở màn Chứng từ.`); await load()
+          const v = await post<{ id: string; number: string }>(`/cash-counts/${adjust.row.id}/adjust`, { date: adjust.date })
+          setAdjust(null); setInfo({ text: `Đã lập chứng từ xử lý chênh lệch ${v.number} (nháp) — duyệt và ghi sổ ở màn Chứng từ.`, links: [voucherLink(v.id, v.number)] }); await load()
         })}>Lập chứng từ</button></>}>
         <p>Chênh lệch: <b>{adjust.row.difference?.startsWith('-') ? 'thiếu' : 'thừa'} {formatMoney((adjust.row.difference ?? '0').replace('-', ''))}</b>. Hạch toán qua vai trò tài khoản CASH_SHORTAGE (thiếu) / CASH_SURPLUS (thừa) — cần ánh xạ ở Thiết lập › Vai trò tài khoản.</p>
         <label>Ngày hạch toán<input type="date" value={adjust.date} onChange={e => setAdjust({ ...adjust, date: e.target.value })} /></label>

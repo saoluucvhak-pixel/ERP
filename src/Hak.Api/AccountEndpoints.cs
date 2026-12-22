@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Api;
 
 public sealed record AccountUpdateRequest(string Name, bool IsActive);
+public sealed record AccountFullRequest(long RowVersion, string Name, bool IsActive, string? ReportTags, string? ParentCode, AccountAttributesRequest? Attributes);
 public sealed record MoveAccountRequest(string? ParentCode);
 public sealed record AccountTagsRequest(string? Tags);
 public sealed record ChildAccountRequest(string Code, string Name, bool? RequiresPartner = null, Hak.Domain.Catalog.OpenItemNature? OpenItemNature = null,
@@ -17,6 +18,12 @@ public static class AccountEndpoints
     {
         app.MapPut("/api/accounts/{id:guid}", async (HttpContext http, Guid id, AccountUpdateRequest r, Hak.Application.Setup.SetupService s) =>
         { await s.UpdateAccountAsync(await http.SessionAsync(), id, r.Name, r.IsActive); return Results.NoContent(); });
+        app.MapPut("/api/accounts/{id:guid}/full", async (HttpContext http, Guid id, AccountFullRequest r, Hak.Application.Setup.SetupService s) =>
+        {
+            await s.UpdateAccountFullAsync(await http.SessionAsync(), id, r.RowVersion, r.Name, r.IsActive, r.ReportTags, r.ParentCode,
+                r.Attributes is { } a ? new Hak.Application.Setup.AccountEditAttributes(a.RequiresPartner, a.OpenItemNature, a.CashKind, a.NegativeBalancePolicy) : null);
+            return Results.NoContent();
+        });
         app.MapPost("/api/accounts/{id:guid}/parent", async (HttpContext http, Guid id, MoveAccountRequest r, Hak.Application.Setup.SetupService s) =>
         { await s.MoveAccountAsync(await http.SessionAsync(), id, r.ParentCode); return Results.NoContent(); });
         app.MapPost("/api/accounts/{id:guid}/tags", async (HttpContext http, Guid id, AccountTagsRequest r, Hak.Application.Setup.SetupService s) =>
