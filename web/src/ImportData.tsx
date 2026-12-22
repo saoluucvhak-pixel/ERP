@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { get, post, type Account } from './api'
 import { ErrorBox, useAction } from './common'
 import { useFresh } from './fresh'
-import { formatMoney, today } from './money'
+import { formatDate, formatMoney, today } from './money'
 import { excelDate, headerKey, readSheetFile } from './sheetread'
 import { downloadXlsx } from './xlsx'
 
@@ -177,6 +177,8 @@ function mapSheet(grid: string[][], fields: Field[]) {
   return null
 }
 
+interface OpeningVoucher { number: string; postingDate: string; description: string; debits: { accountCode: string; amount: string; remaining: string }[] }
+
 /** Nhập danh mục và số dư đầu kỳ từ Excel/CSV: đọc tệp → kiểm tra (không ghi) → nhập (tất cả hoặc không gì cả). */
 export function ImportData({ initialKind = 'accounts' }: { initialKind?: string }) {
   const [kind, setKind] = useState<keyof typeof KINDS>(initialKind in KINDS ? initialKind : 'accounts')
@@ -190,6 +192,8 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
   const [accounts, setAccounts] = useState<Account[]>([])
   const { busy, error, run } = useAction()
   useEffect(() => { if (kind === 'stock' && accounts.length === 0) get<Account[]>('/accounts').then(setAccounts).catch(() => undefined) }, [kind, accounts.length])
+  const [openings, setOpenings] = useState<OpeningVoucher[] | null>(null)
+  useEffect(() => { if (kind === 'assets') run(async () => setOpenings(await get<OpeningVoucher[]>('/import/opening-vouchers'))) }, [kind, run])
   const dated = kind === 'opening' || kind === 'stock'
   const k = KINDS[kind]
   const reset = () => { readSeq.current++; setSheet(null); setFileName('') }
@@ -237,7 +241,10 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
           <label style={{ flex: 1 }}>Diễn giải chứng từ <input value={description} onChange={e => setDescription(e.target.value)} placeholder={kind === 'stock' ? 'Tồn kho đầu kỳ' : 'Số dư đầu kỳ chuyển sang'} /></label>
         </div>}
         {kind === 'assets' && <div className="form-row">
-          <label>Số chứng từ OPB đã ghi sổ <input value={opb} onChange={e => setOpb(e.target.value.toUpperCase())} placeholder="VD: OPB2026-000001" /></label>
+          <label>Chứng từ số dư đầu kỳ (OPB) đã ghi sổ <select value={opb} onChange={e => setOpb(e.target.value)}><option value="">— chọn —</option>
+            {(openings ?? []).map(o => <option key={o.number} value={o.number}>{o.number} · {formatDate(o.postingDate)} · {o.description}</option>)}</select></label>
+          {openings?.length === 0 && <span className="muted">Chưa có chứng từ số dư đầu kỳ nào đã ghi sổ. Nhập và ghi sổ số dư tài khoản trước.</span>}
+          {(() => { const o = openings?.find(x => x.number === opb); return o && <span className="muted">Phần dư Nợ chưa gán cho thẻ nào: {o.debits.map(d => `${d.accountCode}: còn ${formatMoney(d.remaining)} / ${formatMoney(d.amount)}`).join(' · ')}</span> })()}
         </div>}
       </section>
 

@@ -157,6 +157,31 @@ public class FxTests
     }
 
     [Fact]
+    public async Task ForeignReceivable_TwoPartials_ReversingTheLast_ReopensExactlyThatPart()
+    {
+        using var h = await HostWithRealisedAsync();
+        using var s = h.NewScope();
+        await PostAsync(h, s, new(2026, 3, 5), "Bán hàng USD", Usd(h.Acc["AR"], Side.Debit, 1_000, 25_000, h.Partner["KH01"]), new(h.Acc["REV"], Side.Credit, 25_000_000));
+        var line = (await InvoiceItemAsync(h, s, new(2026, 3, 31))).JournalLineId;
+        async Task<Voucher> Pay(decimal usd, decimal rate, int day)
+        {
+            var v = await s.FxPayments.CreateDraftAsync(h.Preparer, new FxPaymentInput(new(2026, 3, day), h.Acc["BANKUSD"], rate, "Thu USD", [new FxSettleItem(line, usd)]));
+            await PostDraftAsync(h, s, v);
+            return v;
+        }
+        await Pay(400, 25_200, 10);
+        var second = await Pay(350, 24_900, 12);
+        var open = await InvoiceItemAsync(h, s, new(2026, 3, 31));
+        Assert.Equal((250m, 6_250_000m), (open.OpenForeign!.Value, open.Open));
+        await s.Engine.ReverseAsync(h.Approver, second.Id, new(2026, 3, 12), "Thu nhầm khách");
+        open = await InvoiceItemAsync(h, s, new(2026, 3, 31));
+        Assert.Equal((600m, 15_000_000m), (open.OpenForeign!.Value, open.Open));
+        Assert.Equal((-80_000m, 0m), (await BalanceAsync(s, h.Acc["FXGAIN"]), await BalanceAsync(s, h.Acc["FXLOSS"])));
+        await Pay(600, 25_000, 15);
+        Assert.Empty(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["AR"], null, new(2026, 3, 31)));
+    }
+
+    [Fact]
     public async Task SupplierPayment_FromForeignCash_UsesMovingAverageBookRate()
     {
         using var h = await HostWithRealisedAsync();

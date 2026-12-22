@@ -16,8 +16,11 @@ const CLASS_VI = { FixedAsset: 'TSCĐ', Tool: 'CCDC' } as const
 const REQ_VI = { Pending: 'Chờ duyệt', Approved: 'Đã duyệt, chờ mua / lập thẻ', Rejected: 'Bị từ chối', Fulfilled: 'Đã lập thẻ', Cancelled: 'Đã hủy' } as const
 const RESULT_VI = { NotCounted: 'Chưa kiểm', Found: 'Có, đúng sổ', Missing: 'Không thấy', Damaged: 'Hỏng' } as const
 
+/** Phần của đề nghị đã duyệt mà thẻ mới kế thừa. */
+export type CardRequest = Pick<Req, 'id' | 'number' | 'name' | 'class' | 'department' | 'estimatedCost'>
+
 /** Chu trình quản lý TSCĐ / CCDC (tệp phân tích ERP): đề nghị mua sắm → mua → ghi tăng → bàn giao → khấu hao → kiểm kê → ghi giảm. */
-export function AssetCyclePanels({ assets, depreciationNote }: { assets: AssetRef[]; depreciationNote: string }) {
+export function AssetCyclePanels({ assets, depreciationNote, onCreateCard, refresh }: { assets: AssetRef[]; depreciationNote: string; onCreateCard: (r: CardRequest) => void; refresh: number }) {
   const openId = useOpenTarget('assetRequest')
   const [reqs, setReqs] = useState<Req[]>([])
   const [cur, setCur] = useState<Cur[]>([])
@@ -34,7 +37,7 @@ export function AssetCyclePanels({ assets, depreciationNote }: { assets: AssetRe
   const load = useCallback(() => run(async () => {
     setReqs(await get<Req[]>('/assets/requests')); setCur(await get<Cur[]>('/assets/assignments')); setCounts(await get<Count[]>('/assets/counts'))
   }), [run])
-  useEffect(() => { load() }, [load])
+  useEffect(() => { load() }, [load, refresh])   // refresh: vừa lập thẻ từ đề nghị ở form thẻ
   const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load() })
   const ask = (q: string) => { const v = prompt(q); return v && v.trim() ? v.trim() : null }
 
@@ -82,6 +85,7 @@ export function AssetCyclePanels({ assets, depreciationNote }: { assets: AssetRe
               {r.status === 'Pending' && <>
                 <button disabled={busy} onClick={() => act(`Đã duyệt ${r.number}.`, () => post(`/assets/requests/${r.id}/decide`, { approve: true, note: null }))}>Duyệt</button>
                 <button disabled={busy} onClick={() => { const note = ask('Lý do từ chối:'); if (note) act(`Đã từ chối ${r.number}.`, () => post(`/assets/requests/${r.id}/decide`, { approve: false, note })) }}>Từ chối</button></>}
+              {r.status === 'Approved' && <button className="primary" disabled={busy} onClick={() => onCreateCard(r)}>Lập thẻ</button>}
               {r.status === 'Approved' && <select aria-label={`Gắn thẻ cho ${r.number}`} value="" disabled={busy} onChange={e => e.target.value && act(`Đã gắn thẻ vào ${r.number}.`, () => post(`/assets/requests/${r.id}/link`, { assetId: e.target.value }))}>
                 <option value="">Gắn thẻ đã lập…</option>
                 {assets.filter(a => a.class === r.class && a.status !== 'Cancelled' && !reqs.some(x => x.assetId === a.id)).map(a => <option key={a.id} value={a.id}>{a.code} – {a.name}</option>)}</select>}

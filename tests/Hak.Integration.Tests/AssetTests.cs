@@ -55,6 +55,27 @@ public class AssetTests
         return await s.Assets.ActivateAsync(h.Approver, a.Id);
     }
 
+    /// <summary>Mục 6.8: lập thẻ từ đề nghị đã duyệt là một lệnh; gắn không được thì cũng không để lại thẻ mồ côi.</summary>
+    [Fact]
+    public async Task AssetCard_FromApprovedRequest_IsOneAtomicCommand()
+    {
+        using var h = await HostAsync();
+        using var s = h.NewScope();
+        var cycle = new AssetCycleService(s.Db, s.Audit, h.Clock);
+        var line = await BuyAsync(h, s, "FA", 90_000_000, new(2026, 1, 10));
+        var tool = await cycle.RequestAsync(h.Preparer, new AssetRequestInput(AssetClass.Tool, "Dụng cụ", null, 1, new(2026, 1, 5), "x"));
+        var req = await cycle.RequestAsync(h.Preparer, new AssetRequestInput(AssetClass.FixedAsset, "Máy", "Xưởng 1", 90_000_000, new(2026, 1, 5), "x"));
+        var card = FixedAsset(h, "TS077", line, 40_000_000, new(2026, 1, 15));
+        Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => cycle.CreateAssetAsync(h.Preparer, req.Id, card, s.Assets)));   // chưa duyệt
+        await cycle.DecideAsync(h.Approver, req.Id, true, null); await cycle.DecideAsync(h.Approver, tool.Id, true, null);
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => cycle.CreateAssetAsync(h.Preparer, tool.Id, card, s.Assets)));         // khác loại
+        Assert.Equal(0, await s.Db.LongTermAssets.CountAsync());
+        var a = await cycle.CreateAssetAsync(h.Preparer, req.Id, card, s.Assets);
+        Assert.Equal((AssetStatus.Draft, 40_000_000m), (a.Status, a.OriginalCost));
+        Assert.Equal((AssetRequestStatus.Fulfilled, a.Id), (await s.Db.AssetRequests.AsNoTracking().Where(r => r.Id == req.Id).Select(r => new { r.Status, r.AssetId }).ToListAsync()).Select(r => (r.Status, r.AssetId!.Value)).Single());
+        Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => cycle.CreateAssetAsync(h.Preparer, req.Id, card with { Code = "TS078" }, s.Assets)));   // đề nghị đã dùng
+    }
+
     [Fact]
     public async Task AssetCycle_Request_Assign_Count()
     {

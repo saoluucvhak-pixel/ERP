@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, get, post, session, type Period } from './api'
+import { get, post, postRaw, type Period } from './api'
 import { AccountSelect, ErrorBox, ExportButton, useAction, FlowStrip, useCatalog, navStore } from './common'
 import { eInvoiceFromXml, type EInvoiceJson } from './einvoicexml'
 import { formatDate, formatMoney, parseMoney, today } from './money'
@@ -101,6 +101,7 @@ function Listing() {
   )
 }
 
+interface ImportOutcome { imported: number; duplicates: number; statusChanges: number; rejected: string[] }
 interface XmlRow { file: string; invoice?: EInvoiceJson; errors: string[] }
 
 function ImportEInvoices() {
@@ -111,23 +112,18 @@ function ImportEInvoices() {
     setXmlRows(await Promise.all([...files].map(async f => ({ file: f.name, ...eInvoiceFromXml(await f.text(), direction) }))))
   }
   const [text, setText] = useState('')
-  const [result, setResult] = useState<{ imported: number; duplicates: number; statusChanges: number; rejected: string[] } | null>(null)
+  const [result, setResult] = useState<ImportOutcome | null>(null)
   const { busy, error, setError, run } = useAction()
   const sendXml = () => run(async () => {
     const good = xmlRows.filter(r => r.invoice)
-    const res = await fetch('/api/vat/einvoices/import', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}`, 'X-Company-Id': session.companyId ?? '' },
-      body: JSON.stringify({ sourceName: `XML ${good.length} tệp: ${good.map(r => r.file).join(', ').slice(0, 200)}`, invoices: good.map(r => ({ ...r.invoice, direction })) }) })
-    const body = await res.json()
-    if (!res.ok) throw new ApiError(res.status, body.code, body.message, body.errors ?? [])
+    // postRaw: gửi nguyên văn một lần (máy chủ băm nội dung để chặn nhập lại), cùng cách xử lý hết phiên, đổi công ty và mất kết nối như mọi thao tác khác.
+    const body = await postRaw<ImportOutcome>('/vat/einvoices/import', JSON.stringify({ sourceName: `XML ${good.length} tệp: ${good.map(r => r.file).join(', ').slice(0, 200)}`, invoices: good.map(r => ({ ...r.invoice, direction })) }))
     setResult(body); setXmlRows([])
   })
   const send = () => run(async () => {
     try { JSON.parse(text) } catch { setError(new Error('Nội dung không phải JSON hợp lệ.')); return }
     // Send the raw text: the server fingerprints the exact file content to block re-import.
-    const res = await fetch('/api/vat/einvoices/import', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}`, 'X-Company-Id': session.companyId ?? '' }, body: text })
-    const body = await res.json()
-    if (!res.ok) throw new ApiError(res.status, body.code, body.message, body.errors ?? [])
-    setResult(body)
+    setResult(await postRaw<ImportOutcome>('/vat/einvoices/import', text))
   })
   return (
     <>

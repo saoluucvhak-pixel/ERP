@@ -224,7 +224,10 @@ export default function App() {
     return () => { live = false }
   }, [token, companyId])
 
+  // Rời công ty / phiên: đi qua cùng một câu hỏi như khi rời màn.
+  const switchCompany = () => { if (!confirmLeave()) return; session.setCompany(null); setCompanyId(null) }
   const logout = async () => {
+    if (!confirmLeave()) return
     try { await post('/auth/logout') } catch { /* already expired */ }
     session.setToken(null); session.setCompany(null); setCompanyId(null); setLoaded(null); setSystemAdmin(false); setToken(null)
   }
@@ -260,7 +263,7 @@ export default function App() {
         <div className="msg error">Tài khoản này tại công ty {company.code} chỉ có vai trò: <b>{(company.roles ?? []).join(', ') || '—'}</b>, chưa được xem chứng từ và sổ sách.
           Vai trò &quot;Administrator&quot; chỉ dùng để quản trị; để làm kế toán cần cấp thêm vai trò <b>Kế toán trưởng</b> hoặc <b>Kế toán tổng hợp</b>.</div>
         <p className="muted">Cách cấp: Đổi công ty → Quản trị hệ thống → Người dùng &amp; phân quyền → Cấp vai trò tại công ty (chọn tài khoản, công ty {company.code}, vai trò Kế toán trưởng) → Cấp; sau đó đăng xuất rồi đăng nhập lại.</p>
-        <button onClick={() => { session.setCompany(null); setCompanyId(null) }}>Đổi công ty</button>
+        <button onClick={switchCompany}>Đổi công ty</button>
         <button onClick={logout}>Đăng xuất</button>
       </div></div>
     )
@@ -281,7 +284,7 @@ export default function App() {
         <QuickAdd />
         {MODULES.map(m => <button key={m.key} className={m.key === moduleKey ? 'active' : ''} onClick={() => openModule(m.key)}>
           <span className="nav-icon" aria-hidden>{m.icon}</span>{m.label}{moduleCount(m) > 0 && <span className="nav-count" aria-label={`${moduleCount(m)} việc đang chờ`}>{moduleCount(m)}</span>}</button>)}
-        <button onClick={() => { session.setCompany(null); setCompanyId(null) }}>Đổi công ty</button>
+        <button onClick={switchCompany}>Đổi công ty</button>
         <button onClick={logout}>Đăng xuất</button>
       </nav>
       <div className="content">

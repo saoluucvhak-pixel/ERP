@@ -21,6 +21,8 @@ public static class ImportEndpoints
             Results.Ok(await s.ImportOpeningStockAsync(await http.SessionAsync(), r.Date, r.CounterAccountCode, r.Description, r.Rows, r.Commit)));
         app.MapPost("/api/import/assets", async (HttpContext http, AssetImportRequest r, Hak.Application.Setup.CatalogImportService s) =>
             Results.Ok(await s.ImportAssetsAsync(await http.SessionAsync(), r.OpeningVoucherNumber, r.Rows, r.Commit)));
+        app.MapGet("/api/import/opening-vouchers", async (HttpContext http, Hak.Application.Setup.CatalogImportService s) =>
+            Results.Ok(await s.OpeningVouchersAsync(await http.SessionAsync())));
         app.MapPost("/api/import/opening-balances", async (HttpContext http, OpeningImportRequest r, Hak.Application.Setup.CatalogImportService s) =>
             Results.Ok(await s.ImportOpeningBalancesAsync(await http.SessionAsync(), r.Date, r.Description, r.Rows, r.Commit)));
         app.MapPost("/api/import/vouchers", async (HttpContext http, ImportRequest<Hak.Application.Setup.VoucherImportRow> r, Hak.Application.Setup.CatalogImportService s) =>

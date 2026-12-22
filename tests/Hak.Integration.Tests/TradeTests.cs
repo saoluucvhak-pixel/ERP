@@ -33,7 +33,11 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
     private static async Task<Fx> SetupAsync()
     {
         var h = await TestHost.CreateAsync();
-        var s = h.NewScope();
+        return await ConfigureTradeAsync(h, h.NewScope());
+    }
+
+    private static async Task<Fx> ConfigureTradeAsync(TestHost h, Scope s)
+    {
         foreach (var (code, name) in new[] { ("INV", "Hàng tồn kho"), ("GRNI", "Hàng về chưa có hóa đơn"), ("VATIN", "Thuế GTGT đầu vào"), ("VATOUT", "Thuế GTGT đầu ra"), ("SALESREV", "Doanh thu bán hàng"), ("COGS", "Giá vốn"), ("SALESRET", "Hàng bán bị trả lại"), ("SALESDISC", "Giảm giá hàng bán") })
             h.Acc[code] = (await s.Setup.CreateAccountAsync(h.Admin, code, name + " (thử)")).Id;
         // GRNI followed per supplier (company decision 16/10/2026): every GRNI line must carry the supplier.

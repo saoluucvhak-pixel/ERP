@@ -4,6 +4,7 @@ import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, useAction, useCat
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, parseRate, today } from './money'
 import { useFresh } from './fresh'
+import { useUnsavedGuard } from './unsaved'
 
 interface LoanRow {
   id: string; code: string; description: string; lenderCode: string; accountCode: string; currency: string | null
@@ -231,12 +232,17 @@ const SCHEDULE_VI = { Pending: 'Chờ trả', Paid: 'Đã trả', Overdue: 'Quá
 function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }) {
   const [rows, setRows] = useState<ScheduleRow[]>([])
   const [draft, setDraft] = useState<ScheduleRow[] | null>(null)
+  const [basis, setBasis] = useState('')        // thông số đã dùng để sinh bản xem trước
+  const [edited, setEdited] = useState(false)   // bản xem trước đã được sửa tay
   const [gen, setGen] = useState({ installments: '12', firstDue: today(), rate: '' })
   const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
   const load = useCallback(() => run(async () => setRows(await get<ScheduleRow[]>(`/loans/${loan.id}/schedule?asOf=${today()}`))), [run, loan.id])
   useEffect(() => { load() }, [load])
   const shown = draft ?? rows
+  const stale = !!draft && basis !== JSON.stringify(gen)
+  useUnsavedGuard(!!draft)
+  const change = (i: number, patch: Partial<ScheduleRow>) => { setEdited(true); setDraft(d => d && d.map((x, j) => j === i ? { ...x, ...patch } : x)) }
   const total = (k: 'principalDue' | 'interestDue') => addMoney(shown.map(r => r[k]))
   return (
     <section className="panel">
@@ -248,24 +254,26 @@ function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }
         <label>Ngày trả đầu tiên<input type="date" value={gen.firstDue} onChange={e => setGen({ ...gen, firstDue: e.target.value })} /></label>
         <label>Lãi suất %/năm (trống = theo khế ước)<input inputMode="decimal" value={gen.rate} onChange={e => setGen({ ...gen, rate: e.target.value })} /></label>
         <button disabled={busy} onClick={() => run(async () => {
+          if (draft && edited && !window.confirm('Lịch đang xem đã sửa tay. Sinh lại sẽ bỏ các số đã sửa. Tiếp tục?')) return
           const rate = gen.rate.trim() ? parseRate(gen.rate) : null
           if (gen.rate.trim() && rate == null) throw new Error('Lãi suất không hợp lệ.')
           const items = await post<{ dueDate: string; principalDue: string; interestDue: string }[]>(`/loans/${loan.id}/schedule/preview`, { installments: Number(gen.installments), firstDue: gen.firstDue, annualRatePercent: rate })
-          setDraft(items)
+          setDraft(items); setBasis(JSON.stringify(gen)); setEdited(false)
         })}>Sinh lịch xem trước</button>
       </div>
       <table className="grid"><thead><tr><th>Ngày đến hạn</th><th className="num">Nợ gốc</th><th className="num">Lãi</th><th className="num">Cộng</th><th className="num">Gốc còn phải trả</th><th>Trạng thái</th></tr></thead>
         <tbody>{shown.map((r, i) => <tr key={r.id ?? i}><td>{formatDate(r.dueDate)}</td>
-          <td className="num">{draft ? <input aria-label={`Gốc kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.principalDue} onChange={e => setDraft(draft.map((x, j) => j === i ? { ...x, principalDue: e.target.value } : x))} /> : formatMoney(r.principalDue)}</td>
-          <td className="num">{draft ? <input aria-label={`Lãi kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.interestDue} onChange={e => setDraft(draft.map((x, j) => j === i ? { ...x, interestDue: e.target.value } : x))} /> : formatMoney(r.interestDue)}</td>
+          <td className="num">{draft ? <input aria-label={`Gốc kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.principalDue} onChange={e => change(i, { principalDue: e.target.value })} /> : formatMoney(r.principalDue)}</td>
+          <td className="num">{draft ? <input aria-label={`Lãi kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.interestDue} onChange={e => change(i, { interestDue: e.target.value })} /> : formatMoney(r.interestDue)}</td>
           <td className="num">{formatMoney(addMoney([r.principalDue, r.interestDue]))}</td>
           <td className="num">{r.principalOpen != null ? formatMoney(r.principalOpen) : ''}</td>
-          <td style={{ color: r.status === 'Overdue' ? 'var(--danger)' : undefined }}>{draft ? 'Bản xem trước' : r.status ? SCHEDULE_VI[r.status] : ''}</td></tr>)}
+          <td style={{ color: r.status === 'Overdue' ? 'var(--danger)' : undefined }}>{draft ? edited ? 'Xem trước, đã sửa tay' : 'Bản xem trước' : r.status ? SCHEDULE_VI[r.status] : ''}</td></tr>)}
           {shown.length === 0 && <tr><td colSpan={6} className="muted">Chưa có lịch trả nợ.</td></tr>}</tbody>
         {shown.length > 0 && <tfoot><tr><td><b>Cộng</b></td><td className="num"><b>{formatMoney(total('principalDue'))}</b></td><td className="num"><b>{formatMoney(total('interestDue'))}</b></td><td className="num"><b>{formatMoney(addMoney([total('principalDue'), total('interestDue')]))}</b></td><td /><td /></tr></tfoot>}
       </table>
+      {stale && <div className="msg error">Thông số đã đổi sau khi sinh lịch: bảng trên vẫn tính theo thông số cũ. Bấm "Sinh lịch xem trước" để tính lại, hoặc trả thông số về như cũ.</div>}
       {draft && <div className="toolbar">
-        <button className="primary" disabled={busy} onClick={() => run(async () => {
+        <button className="primary" disabled={busy || stale} onClick={() => run(async () => {
           const items = draft.map(r => ({ dueDate: r.dueDate, principalDue: parseMoney(r.principalDue), interestDue: parseMoney(r.interestDue) }))
           if (items.some(i => i.principalDue == null || i.interestDue == null)) { setError(new Error('Có số tiền không hợp lệ.')); return }
           await put(`/loans/${loan.id}/schedule`, items); setDraft(null); setInfo('Đã lưu lịch trả nợ; kế hoạch tiền ở màn Tổng quan sẽ tính các kỳ chưa trả.'); await load()

@@ -23,6 +23,9 @@ public sealed record StockDocumentInput(StockDocumentType Type, Guid WarehouseId
 /// <summary>Chênh lệch kiểm kê của một kho: hàng thừa thành phiếu nhập, hàng thiếu thành phiếu xuất, cùng ngày kiểm kê.</summary>
 public sealed record StockCountAdjustmentInput(Guid WarehouseId, DateOnly CountDate, IReadOnlyList<StockLineInput>? Surplus, IReadOnlyList<StockLineInput>? Shortage);
 
+/// <summary>Value of one stock document line according to the stock ledger (absolute); null while a movement of the line is not costed yet.</summary>
+public sealed record StockLineValueRow(int LineNo, decimal? Value);
+
 public sealed record InventorySummaryRow(Guid WarehouseId, string WarehouseCode, Guid ItemId, string ItemCode, string ItemName, string Unit,
     decimal OpeningQty, decimal OpeningValue, decimal InQty, decimal InValue, decimal OutQty, decimal OutValue,
     decimal ClosingQty, decimal ClosingValue, decimal PendingOutQty);
@@ -761,6 +764,20 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
     }
 
     // ------------------------------------------------------------------ reports
+
+    /// <summary>Giá trị từng dòng của một phiếu đã ghi sổ kho. Phiếu chuyển kho có hai biến động mỗi dòng: lấy chiều xuất để không cộng đôi.</summary>
+    public async Task<IReadOnlyList<StockLineValueRow>> DocumentValuesAsync(SessionContext ctx, Guid documentId)
+    {
+        ctx.Require(Permissions.VoucherView);
+        var type = await db.StockDocuments.Where(d => d.Id == documentId && d.CompanyId == ctx.CompanyId).Select(d => (StockDocumentType?)d.Type).FirstOrDefaultAsync()
+                   ?? throw new DomainException(ErrorCodes.NotFound, "Phiếu kho không tồn tại.");
+        var q = db.StockMovements.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.DocumentId == documentId);
+        if (type == StockDocumentType.Transfer) q = q.Where(m => m.Quantity < 0);
+        var moves = await q.ToListAsync();
+        var values = await ActiveValuesAsync(q, moves.Select(m => m.Id).ToHashSet());
+        return moves.GroupBy(m => m.LineNo).OrderBy(g => g.Key)
+            .Select(g => new StockLineValueRow(g.Key, g.All(m => values.ContainsKey(m.Id)) ? Math.Abs(g.Sum(m => values[m.Id])) : null)).ToList();
+    }
 
     /// <summary>Nhập – xuất – tồn per warehouse/item. Issues not yet costed are counted in PendingOutQty and carry no value yet.</summary>
     public async Task<IReadOnlyList<InventorySummaryRow>> SummaryAsync(SessionContext ctx, DateOnly from, DateOnly to, Guid? warehouseId = null)

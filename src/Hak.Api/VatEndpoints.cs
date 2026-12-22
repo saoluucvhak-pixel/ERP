@@ -35,10 +35,20 @@ public static class VatEndpoints
             var ctx = await http.SessionAsync();
             using var reader = new StreamReader(http.Request.Body);
             var raw = await reader.ReadToEndAsync();
-            var req = System.Text.Json.JsonSerializer.Deserialize<EInvoiceImportRequest>(raw, http.RequestServices
-                .GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions)
-                      ?? throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.PackageSchemaInvalid, "Nội dung rỗng.");
-            return Results.Ok(await s.ImportEInvoicesAsync(ctx, req.SourceName, raw, req.Invoices));
+            EInvoiceImportRequest? req;
+            try
+            {
+                req = System.Text.Json.JsonSerializer.Deserialize<EInvoiceImportRequest>(raw, http.RequestServices
+                    .GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions);
+            }
+            catch (System.Text.Json.JsonException ex)
+            {
+                throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.PackageSchemaInvalid, $"Nội dung không đúng định dạng{(ex.Path is { Length: > 0 } p ? $" tại {p}" : "")}; chưa nhập hóa đơn nào.");
+            }
+            if (req?.Invoices is null || req.Invoices.Any(i => i is null)) throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.PackageSchemaInvalid, "Nội dung rỗng hoặc thiếu danh sách hóa đơn (invoices).");
+            if (string.IsNullOrWhiteSpace(req.SourceName)) throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.PackageSchemaInvalid, "Thiếu tên nguồn dữ liệu (sourceName).");
+            // rates là phần chi tiết không bắt buộc: thiếu thì coi như không có chi tiết theo thuế suất.
+            return Results.Ok(await s.ImportEInvoicesAsync(ctx, req.SourceName, raw, [.. req.Invoices.Select(i => i.Rates is null ? i with { Rates = [] } : i)]));
         });
         api.MapGet("/vat/einvoices", async (HttpContext http, HakDbContext db, DateOnly from, DateOnly to) =>
         {

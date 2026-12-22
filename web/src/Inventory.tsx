@@ -226,19 +226,27 @@ function StockDocDetail({ doc: d, warehouses, items, partners, accounts }: { doc
   const wh = (id: string | null) => { const w = warehouses.find(x => x.id === id); return w ? `${w.code} – ${w.name}` : '' }
   const it = (id: string) => items.find(x => x.id === id)
   const par = partners.find(p => p.id === d.partnerId)
-  const total = addMoney(d.lines.map(l => l.amount ?? '0'))
+  // Phiếu xuất / chuyển không có giá trị nhập tay: lấy giá trị đã tính trong sổ kho. "Chờ tính giá" chỉ khi sổ kho thật sự chưa có giá.
+  const { error, run } = useAction()
+  const booked = d.status !== 'Draft' && d.status !== 'Cancelled'
+  const { value: costed, load: fetchValues } = useFresh<{ lineNo: number; value: string | null }[]>(`${d.id}|${d.rowVersion}`)
+  useEffect(() => { if (booked) run(() => fetchValues(() => get(`/stock-documents/${d.id}/values`))) }, [run, fetchValues, booked, d.id])
+  const valueOf = (l: StockDoc['lines'][number]) => l.amount ?? costed?.find(v => v.lineNo === l.lineNo)?.value ?? null
+  const waiting = booked && !costed ? 'đang tải…' : 'chờ tính giá'
+  const total = addMoney(d.lines.map(l => valueOf(l) ?? '0'))
   const dd = (s: string) => s.split('-').reverse().join('/')
   const title = d.type === 'Receipt' ? 'PHIẾU NHẬP KHO' : d.type === 'Issue' ? 'PHIẾU XUẤT KHO' : 'PHIẾU ĐIỀU CHUYỂN KHO'
   return (
     <div className="panel">
       <div className="toolbar">
         <strong>{d.number}</strong> <span className="muted">{TYPE_VI[d.type]} · {wh(d.warehouseId)}{d.toWarehouseId ? ' → ' + wh(d.toWarehouseId) : ''} · {formatDate(d.postingDate)} · {STATUS_VI[d.status] ?? d.status}</span>
-        <span style={{ marginLeft: 'auto' }} /><button onClick={printSheet}>In phiếu</button>
+        <span style={{ marginLeft: 'auto' }} /><button onClick={printSheet} disabled={booked && !costed}>In phiếu</button>
       </div>
+      <ErrorBox error={error} />
       <table className="grid">
         <thead><tr><th>#</th><th>Vật tư</th><th>ĐVT</th><th className="num">Số lượng</th><th className="num">Giá trị</th><th>TK đối ứng</th></tr></thead>
         <tbody>{d.lines.map(l => <tr key={l.lineNo}><td>{l.lineNo}</td><td>{it(l.itemId)?.code} – {it(l.itemId)?.name}</td><td>{it(l.itemId)?.unit}</td>
-          <td className="num">{formatMoney(l.quantity)}</td><td className="num">{l.amount == null ? <span className="muted">chờ tính giá</span> : formatMoney(l.amount)}</td>
+          <td className="num">{formatMoney(l.quantity)}</td><td className="num">{valueOf(l) == null ? <span className="muted">{waiting}</span> : formatMoney(valueOf(l))}</td>
           <td>{accounts.find(a => a.id === l.counterAccountId)?.code ?? ''}</td></tr>)}</tbody>
       </table>
       <PrintSheet>
@@ -251,7 +259,7 @@ function StockDocDetail({ doc: d, warehouses, items, partners, accounts }: { doc
         <table>
           <thead><tr><th>STT</th><th>Tên, mã vật tư</th><th>ĐVT</th><th>Số lượng</th><th>Thành tiền</th></tr></thead>
           <tbody>{d.lines.map(l => <tr key={l.lineNo}><td className="center">{l.lineNo}</td><td>{it(l.itemId)?.name} ({it(l.itemId)?.code})</td><td className="center">{it(l.itemId)?.unit}</td>
-            <td className="num">{formatMoney(l.quantity)}</td><td className="num">{l.amount == null ? '' : formatMoney(l.amount)}</td></tr>)}</tbody>
+            <td className="num">{formatMoney(l.quantity)}</td><td className="num">{valueOf(l) == null ? '' : formatMoney(valueOf(l))}</td></tr>)}</tbody>
           <tfoot><tr><td colSpan={4}><b>Cộng</b></td><td className="num"><b>{formatMoney(total)}</b></td></tr></tfoot>
         </table>
         <div className="signs"><div><b>Người lập phiếu</b><br /><i>(Ký, họ tên)</i></div><div><b>Người {d.type === 'Receipt' ? 'giao' : 'nhận'} hàng</b><br /><i>(Ký, họ tên)</i></div><div><b>Thủ kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div></div>

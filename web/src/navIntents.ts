@@ -9,7 +9,7 @@ export type SourceRef =
   | { type: 'order'; id: string }                                  // đơn hàng → phiếu kho, hoặc dịch vụ đã nghiệm thu → hóa đơn
   | { type: 'stockDocument'; id: string }                          // phiếu kho → hóa đơn
   | { type: 'openItems'; partnerId: string; lineIds: string[] }    // khoản công nợ mở → phiếu thu / chi
-  | { type: 'assetRequest'; id: string }                           // đề nghị mua sắm đã duyệt → thẻ tài sản
+  | { type: 'fxItems'; accountId: string; partnerId: string; lineIds: string[] }   // khoản nguyên tệ còn mở → thu / chi ngoại tệ theo hóa đơn
 export type SourceType = SourceRef['type']
 /** Ba ý định khác nhau: `open` mở đúng một hồ sơ, `from` lập chứng từ mới từ nguồn, `list` mở danh sách đã lọc. */
 export interface NavIntent {

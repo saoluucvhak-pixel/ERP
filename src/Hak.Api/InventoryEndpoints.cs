@@ -100,6 +100,8 @@ public static class InventoryEndpoints
                       ?? throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.NotFound, "Phiếu kho không tồn tại.");
             return Results.Ok(Dto(doc));
         });
+        // Giá trị từng dòng theo sổ kho (phiếu xuất không mang giá trị nhập tay): null = chưa tính giá.
+        api.MapGet("/stock-documents/{id:guid}/values", async (HttpContext http, Guid id, StockService s) => Results.Ok(await s.DocumentValuesAsync(await http.SessionAsync(), id)));
         api.MapPost("/stock-documents", async (HttpContext http, StockDocumentInput r, StockService s) => Results.Ok(Dto(await s.CreateDocumentAsync(await http.SessionAsync(), r))));
         // Kiểm kê: phiếu hàng thừa và phiếu hàng thiếu lập trong một giao dịch.
         api.MapPost("/stock-documents/count-adjustment", async (HttpContext http, StockCountAdjustmentInput r, StockService s) =>

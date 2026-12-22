@@ -51,6 +51,8 @@ public static class AssetEndpoints
             Results.Ok(await s.CancelRequestAsync(await http.SessionAsync(), id, r.Reason)));
         api.MapPost("/requests/{id:guid}/link", async (HttpContext http, Guid id, AssetLinkRequest r, AssetCycleService s) =>
             Results.Ok(await s.LinkAssetAsync(await http.SessionAsync(), id, r.AssetId)));
+        api.MapPost("/requests/{id:guid}/asset", async (HttpContext http, Guid id, AssetInput input, AssetCycleService s, AssetService assets) =>
+            Results.Ok(await s.CreateAssetAsync(await http.SessionAsync(), id, input, assets)));
         api.MapGet("/assignments", async (HttpContext http, AssetCycleService s) => Results.Ok(await s.CurrentAsync(await http.SessionAsync())));
         api.MapGet("/{id:guid}/assignments", async (HttpContext http, Guid id, AssetCycleService s) => Results.Ok(await s.AssignmentHistoryAsync(await http.SessionAsync(), id)));
         api.MapPost("/{id:guid}/assign", async (HttpContext http, Guid id, AssetAssignRequest r, AssetCycleService s) =>

@@ -117,6 +117,14 @@ public class EquityTests
         Assert.True(after.Lines.Single(l => l.PartnerCode == "CD1").Paid);
         Assert.False(after.Lines.Single(l => l.PartnerCode == "CD2").Paid);
         Assert.Equal(DividendStatus.Declared, after.Row.Status);
+        // Phiếu chi của cổ đông B bị hủy không đụng tới phần đã trả cho cổ đông A; B vẫn còn phải trả và lập lại được.
+        var payB = await eq.CreatePaymentAsync(h.Preparer, d.Id, sb.Id, h.Acc["CASH"], new(2026, 7, 1));
+        await s.Engine.CancelAsync(h.Preparer, payB.Id, "Sai tài khoản nhận");
+        after = await eq.DividendAsync(h.Auditor, d.Id);
+        Assert.Equal((true, false), (after.Lines.Single(l => l.PartnerCode == "CD1").Paid, after.Lines.Single(l => l.PartnerCode == "CD2").Paid));
+        Assert.Equal(0m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["CT"], new(2026, 7, 31), a));
+        var payB2 = await eq.CreatePaymentAsync(h.Preparer, d.Id, sb.Id, h.Acc["CASH"], new(2026, 7, 1));
+        await s.Engine.CancelAsync(h.Preparer, payB2.Id, "Để lần sau");
         // Đảo chứng từ chi rồi đảo chứng từ ghi nhận: lập lại được cả hai, không bị khóa nguồn cũ chặn.
         await s.Engine.ReverseAsync(h.Approver, pay.Id, new(2026, 7, 1), "Chi nhầm quỹ");
         var pay2 = await eq.CreatePaymentAsync(h.Preparer, d.Id, sa.Id, h.Acc["CASH"], new(2026, 7, 2));

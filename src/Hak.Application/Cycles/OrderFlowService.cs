@@ -155,6 +155,8 @@ public sealed class OrderFlowService(HakDbContext db, OrderService orders, ICloc
         return (await db.CommercialInvoices.AsNoTracking().Where(i => ids.Contains(i.Id)).Select(i => i.DueDate).ToListAsync()).Where(d => d != null).Min();
     }
 
+    private const string PaymentKind = "Thanh toán / bù trừ";
+
     private async Task<List<FlowDocument>> DocumentsAsync(SessionContext ctx, TradeOrder order, OrderFulfilment f)
     {
         var docs = new List<FlowDocument>();
@@ -193,7 +195,11 @@ public sealed class OrderFlowService(HakDbContext db, OrderService orders, ICloc
                     var otherLine = a.DebitLineId == partyLine ? a.CreditLineId : a.DebitLineId;
                     var ov = await (from jl in db.JournalLines join e in db.JournalEntries on jl.JournalEntryId equals e.Id join vv in db.Vouchers on e.VoucherId equals vv.Id
                                     where jl.Id == otherLine select new { vv.Id, vv.Number, vv.PostingDate }).FirstOrDefaultAsync();
-                    if (ov is not null) docs.Add(new FlowDocument("Thanh toán / bù trừ", ov.Id, ov.Number, "Posted", a.AllocationDate, null, a.Amount, "vouchers", "voucher", ov.Id));
+                    if (ov is null) continue;
+                    // Một phiếu thu / chi gộp trả nhiều hóa đơn của đơn: một dòng, số tiền là tổng phần đã phân bổ (không lặp chứng từ).
+                    var same = docs.FindIndex(d => d.Kind == PaymentKind && d.Id == ov.Id);
+                    if (same >= 0) docs[same] = docs[same] with { Amount = docs[same].Amount + a.Amount };
+                    else docs.Add(new FlowDocument(PaymentKind, ov.Id, ov.Number, "Posted", a.AllocationDate, null, a.Amount, "vouchers", "voucher", ov.Id));
                 }
             }
         }

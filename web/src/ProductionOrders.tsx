@@ -68,6 +68,9 @@ function Orders() {
   const ask = (q: string) => { const v = prompt(q); return v && v.trim() ? v.trim() : null }
   const order = orders.find(o => o.id === sel) ?? null
   const count = (s: OrderStatus) => orders.filter(o => o.status === s).length
+  // Một thành phẩm có thể có nhiều đối tượng tính giá thành (nhiều dây chuyền): chỉ tự điền khi có đúng một.
+  const objectsOf = (itemId: string) => m.objects.filter(o => o.itemId === itemId)
+  const onlyObject = (itemId: string) => { const l = objectsOf(itemId); return l.length === 1 ? l[0].id : '' }
   const fgItems = m.boms.map(b => m.items.find(i => i.id === b.itemId)).filter((i): i is Item => !!i)
 
   return (
@@ -86,10 +89,11 @@ function Orders() {
       <section className="panel">
         <h3>Lập lệnh sản xuất</h3>
         <div className="form-row">
-          <label>Thành phẩm (đã có định mức)<select value={form.itemId} onChange={e => setForm({ ...form, itemId: e.target.value, costObjectId: m.objects.find(o => o.itemId === e.target.value)?.id ?? '' })}>
+          <label>Thành phẩm (đã có định mức)<select value={form.itemId} onChange={e => setForm({ ...form, itemId: e.target.value, costObjectId: onlyObject(e.target.value) })}>
             <option value="">— chọn —</option>{fgItems.map(i => <option key={i.id} value={i.id}>{i.code} – {i.name}</option>)}</select></label>
           <label>Đối tượng tính giá thành<select value={form.costObjectId} onChange={e => setForm({ ...form, costObjectId: e.target.value })}>
             <option value="">— chọn —</option>{m.objects.filter(o => !form.itemId || o.itemId === form.itemId).map(o => <option key={o.id} value={o.id}>{o.code} – {o.name}</option>)}</select></label>
+          {form.itemId && !form.costObjectId && objectsOf(form.itemId).length > 1 && <span className="muted">Thành phẩm này có {objectsOf(form.itemId).length} đối tượng tính giá thành, chọn đúng đối tượng của lệnh này.</span>}
           <label>Kho<select value={form.warehouseId} onChange={e => setForm({ ...form, warehouseId: e.target.value })}>
             <option value="">— chọn —</option>{m.warehouses.map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
           <label>Số lượng kế hoạch<input inputMode="decimal" value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} /></label>

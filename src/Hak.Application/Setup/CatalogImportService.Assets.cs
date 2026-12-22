@@ -14,8 +14,34 @@ public sealed record AssetImportRow(int Line, string? Code, string? Name, string
     string? ExpenseAccount = null, string? OriginalCost = null, string? OpeningAccumulated = null, string? UsefulLifeMonths = null,
     string? RemainingLifeMonths = null, string? InServiceDate = null, string? Proration = null, string? ResidualValue = null);
 
+/// <summary>A posted opening-balance voucher that asset cards can take their cost from, with what is still unassigned per debit account.</summary>
+public sealed record OpeningVoucherRow(string Number, DateOnly PostingDate, string Description, IReadOnlyList<OpeningVoucherDebit> Debits);
+public sealed record OpeningVoucherDebit(string AccountCode, decimal Amount, decimal Remaining);
+
 public sealed partial class CatalogImportService
 {
+    /// <summary>
+    /// Chứng từ số dư đầu kỳ đã ghi sổ của công ty (mới nhất trước) để chọn thay vì gõ lại số. Phần đã gán tính mọi thẻ chưa hủy, đúng như
+    /// <see cref="ImportAssetsAsync"/> tính. Chỉ các TK không theo dõi đối tượng: TK tài sản / CCDC không bao giờ là TK công nợ.
+    /// </summary>
+    public async Task<IReadOnlyList<OpeningVoucherRow>> OpeningVouchersAsync(SessionContext ctx)
+    {
+        ctx.Require(Permissions.AssetManage);
+        var lines = await (from l in db.JournalLines
+                           join e in db.JournalEntries on l.JournalEntryId equals e.Id
+                           join v in db.Vouchers on e.VoucherId equals v.Id
+                           join a in db.Accounts on l.AccountId equals a.Id
+                           where v.CompanyId == ctx.CompanyId && v.VoucherType == VoucherTypes.OpeningBalance && v.Status == VoucherStatus.Posted && l.Side == Side.Debit && !a.RequiresPartner
+                           select new { v.Number, v.PostingDate, v.Description, l.Id, a.Code, l.Amount }).AsNoTracking().ToListAsync();
+        var used = (await (from s in db.AssetCostSources
+                           join a in db.LongTermAssets on s.AssetId equals a.Id
+                           where a.CompanyId == ctx.CompanyId && a.Status != AssetStatus.Cancelled
+                           select new { s.JournalLineId, s.Amount }).AsNoTracking().ToListAsync()).ToLookup(x => x.JournalLineId, x => x.Amount);
+        return lines.GroupBy(l => new { l.Number, l.PostingDate, l.Description }).OrderByDescending(g => g.Key.PostingDate).ThenByDescending(g => g.Key.Number, StringComparer.Ordinal)
+            .Select(g => new OpeningVoucherRow(g.Key.Number, g.Key.PostingDate, g.Key.Description,
+                [.. g.GroupBy(l => l.Code).OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => new OpeningVoucherDebit(c.Key, c.Sum(l => l.Amount), c.Sum(l => l.Amount - used[l.Id].Sum())))])).ToList();
+    }
+
     /// <summary>
     /// Opening fixed assets / tools. Cost cannot be typed in: each card's original cost is allocated from the debit lines on its
     /// asset account in the POSTED opening-balance voucher <paramref name="openingVoucherNumber"/> (the register and the ledger

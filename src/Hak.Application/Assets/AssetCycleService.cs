@@ -83,6 +83,14 @@ public sealed class AssetCycleService(HakDbContext db, AuditService audit, ICloc
         });
     }
 
+    /// <summary>Lập thẻ nháp từ đề nghị đã duyệt và gắn luôn vào đề nghị, trong một giao dịch (không để lại thẻ mồ côi khi gắn không được).</summary>
+    public Task<LongTermAsset> CreateAssetAsync(SessionContext ctx, Guid requestId, AssetInput input, AssetService assets) => db.InTransactionAsync(async () =>
+    {
+        var asset = await assets.CreateAsync(ctx, input);
+        await LinkAssetAsync(ctx, requestId, asset.Id);
+        return asset;
+    });
+
     /// <summary>Gắn thẻ tài sản đã lập (từ hóa đơn mua) vào đề nghị đã duyệt; đề nghị chuyển sang "Đã thực hiện".</summary>
     public async Task<AssetRequest> LinkAssetAsync(SessionContext ctx, Guid requestId, Guid assetId)
     {

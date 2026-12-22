@@ -199,6 +199,9 @@ export function ReceivablesView() {
   const nature = accounts.find(a => a.id === accountId)?.openItemNature
   const payable = picked.length > 0 && !!partnerId && picked.every(i => !i.foreignCurrency && i.side === (nature === 'Receivable' ? 'Debit' : 'Credit'))
   const settleNow = () => navStore.go?.('cash', undefined, { voucherType: nature === 'Receivable' ? 'CR' : 'CP', businessEvent: nature === 'Receivable' ? 'CUSTOMER_RECEIPT' : 'SUPPLIER_PAYMENT', from: { type: 'openItems', partnerId, lineIds: picked.map(i => i.journalLineId) } })
+  // Khoản nguyên tệ: màn Ngoại tệ, một lần thanh toán chỉ một loại tiền.
+  const fxPayable = picked.length > 0 && !!partnerId && picked.every(i => i.foreignCurrency && i.foreignCurrency === picked[0].foreignCurrency && i.side === (nature === 'Receivable' ? 'Debit' : 'Credit'))
+  const settleFx = () => navStore.go?.('fx', undefined, { from: { type: 'fxItems', accountId, partnerId, lineIds: picked.map(i => i.journalLineId) } })
   const match = () => run(async () => {
     const amount = allocAmount.trim() ? parseMoney(allocAmount) : maxMatch
     if (!amount) throw new Error('Số tiền phân bổ không hợp lệ.')
@@ -270,7 +273,7 @@ export function ReceivablesView() {
               title={anchorItem ? `Khoản gốc còn ${formatMoney(anchorItem.open)}; các chứng từ chọn cần ${formatMoney(splitNeed)}` : ''}>
               Chia khoản gốc cho {splitTargets.length} chứng từ{anchorItem ? ` (còn ${formatMoney(anchorItem.open)})` : ''}</button>
             {anchor && <button className="link" onClick={() => { setAnchor(''); setSel([]) }}>Bỏ khoản gốc</button>}
-            {picked.some(i => i.foreignCurrency) && <span className="muted">Khoản ngoại tệ ghép qua màn Ngoại tệ.</span>}
+            {picked.some(i => i.foreignCurrency) && <button disabled={busy || !ready || !fxPayable} onClick={settleFx} title="Thu / chi bằng nguyên tệ cho đúng các khoản đã chọn (cùng một loại tiền)">Thu / chi ngoại tệ ({picked.length} khoản)</button>}
           </div>
           <table className="grid">
             <thead><tr><th /><th>Gốc</th><th>Ngày</th><th>Hạn</th><th>Số CT</th><th>Loại</th><th>Chiều</th><th className="num">Số tiền</th><th className="num">Đã phân bổ</th><th className="num">Còn lại</th></tr></thead>

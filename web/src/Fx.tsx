@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSourceRef } from './opentarget'
 import { get, post, type OpenItem } from './api'
 import { AccountSelect, ErrorBox, PartnerSelect, useAction, useCatalog, FlowStrip, DoneMsg } from './common'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
@@ -105,8 +106,9 @@ interface Preview { currency: string; foreignTotal: string; cashAmount: string; 
 /** Thu/chi ngoại tệ theo hóa đơn: cash at the payment rate, invoices at their book rate, the gap as realised FX gain/loss. */
 function FxPaymentPanel({ date, onDone }: { date: string; onDone: (msg: string) => void }) {
   const { accounts, partners } = useCatalog()
-  const [accountId, setAccountId] = useState('')
-  const [partnerId, setPartnerId] = useState('')
+  const source = useSourceRef('fxItems')   // từ báo cáo công nợ: chọn sẵn đúng khoản, số còn lại tải lại từ máy chủ
+  const [accountId, setAccountId] = useState(source?.accountId ?? '')
+  const [partnerId, setPartnerId] = useState(source?.partnerId ?? '')
   const [cashAccountId, setCashAccountId] = useState('')
   const [rate, setRate] = useState('')
   const [description, setDescription] = useState('')
@@ -119,9 +121,19 @@ function FxPaymentPanel({ date, onDone }: { date: string; onDone: (msg: string) 
   useResetOnChange(itemsKey, () => setPicked({}))
   // Bản xem trước chỉ đúng với toàn bộ dữ liệu ảnh hưởng tới tính toán và định khoản: đổi tỷ giá, TK tiền, số tiền, chiết khấu, diễn giải… đều phải xem lại.
   const { value: preview, ready: previewReady, load: fetchPreview, clear: clearPreview } = useFresh<Preview>(JSON.stringify([itemsKey, cashAccountId, rate, description, applyDiscount, picked]))
+  const [missing, setMissing] = useState(0)
+  const preselect = useRef(source?.lineIds)
   const loadItems = useCallback(() => run(async () => {
     if (!accountId || !partnerId) return
-    await fetchItems(async () => (await get<OpenItem[]>(`/settlement/open-items?accountId=${accountId}&partnerId=${partnerId}&asOf=${date}`)).filter(i => i.foreignCurrency && i.openForeign && i.openForeign !== '0'))
+    await fetchItems(async () => {
+      const list = (await get<OpenItem[]>(`/settlement/open-items?accountId=${accountId}&partnerId=${partnerId}&asOf=${date}`)).filter(i => i.foreignCurrency && i.openForeign && i.openForeign !== '0')
+      const want = preselect.current; preselect.current = undefined
+      if (want) {
+        const found = list.filter(i => want.includes(i.journalLineId))
+        setPicked(Object.fromEntries(found.map(i => [i.journalLineId, i.openForeign ?? '']))); setMissing(want.length - found.length)
+      }
+      return list
+    })
   }), [run, fetchItems, accountId, partnerId, date])
   useEffect(() => { loadItems() }, [loadItems])
 
@@ -150,6 +162,7 @@ function FxPaymentPanel({ date, onDone }: { date: string; onDone: (msg: string) 
           Tỷ giá thanh toán (khi thu) <input inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)} /></label>
         <label>Diễn giải <input value={description} onChange={e => setDescription(e.target.value)} /></label>
       </div>
+      {missing > 0 && <p className="msg error">{missing} khoản đã chọn không còn mở, chọn lại.</p>}
       {accountId && partnerId && itemsReady && items.length === 0 && <p className="muted">Đối tượng không có hóa đơn ngoại tệ còn mở.</p>}
       {items.length > 0 && <table className="grid"><thead><tr><th></th><th>Chứng từ</th><th>Hạn</th><th>Loại tiền</th><th className="num">Nguyên tệ còn lại</th><th className="num">Giá trị ghi sổ còn lại</th><th className="num">Thanh toán (nguyên tệ)</th></tr></thead>
         <tbody>{items.map(i => <tr key={i.journalLineId}>
