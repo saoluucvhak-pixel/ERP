@@ -45,7 +45,6 @@ public class BackupTests
     public async Task AutoBackup_RunsOnSchedule_VerifiesCopiesOffTheMachine_AndKeepsTheNewest()
     {
         using var h = await TestHost.CreateAsync();
-        if (h.IsPostgres) return;                                         // PostgreSQL dùng pg_dump
         using var s = h.NewScope();
         var dir = Path.Combine(TestHost.Root, $"auto-{Guid.NewGuid():N}");
         var copy = Path.Combine(TestHost.Root, $"copy-{Guid.NewGuid():N}");
@@ -107,11 +106,6 @@ public class BackupTests
         using var s = h.NewScope();
         var dir = Path.Combine(TestHost.Root, $"backups-{Guid.NewGuid():N}");
         var svc = new BackupService(s.Db, s.Audit, h.Clock, new BackupOptions { Directory = dir, Iterations = 1_000 });
-        if (h.IsPostgres)
-        {
-            Assert.Equal(ErrorCodes.NotSupported, await CodeOf(() => svc.CreateAsync(h.AdminId, Pass)));
-            return;
-        }
         await h.PostedAsync(s, h.Sale(1_250_000));
         Assert.Equal(ErrorCodes.Forbidden, await CodeOf(() => svc.CreateAsync(h.ApproverId, Pass)));
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.CreateAsync(h.AdminId, "ngan")));
@@ -136,9 +130,8 @@ public class BackupTests
         // Work continues after the backup; restoring gives the state at backup time in a separate file.
         await h.PostedAsync(s, h.Sale(2_000_000));
         var restored = await svc.VerifyAsync(h.AdminId, backup.FileName, Pass, restore: true);
-        Assert.NotNull(restored.RestoredPath);
-        Assert.NotEqual(Path.GetFullPath(h.DbPath), Path.GetFullPath(restored.RestoredPath!));
-        await using (var copy = new HakDbContext(HakDb.SqliteOptions(restored.RestoredPath!)))
+        using var restoredDb = h.OpenRestored(restored);
+        var copy = restoredDb.Db;
         {
             Assert.Equal(1, await copy.JournalEntries.CountAsync());
             // Diễn tập khôi phục: số dư theo tài khoản / đối tượng và phân bổ công nợ của bản khôi phục khớp đúng trạng thái lúc sao lưu.
@@ -157,7 +150,6 @@ public class BackupTests
     {
         using var h = await TestHost.CreateAsync();
         using var s = h.NewScope();
-        if (h.IsPostgres) return;
         var dir = Path.Combine(TestHost.Root, $"backups-{Guid.NewGuid():N}");
         var store = new AttachmentStore(Path.Combine(TestHost.Root, $"att-{Guid.NewGuid():N}"));
         var photo = new byte[] { 0xFF, 0xD8, 0xFF, 1, 2, 3, 4, 5 };
@@ -167,12 +159,14 @@ public class BackupTests
 
         var backup = await svc.CreateAsync(h.AdminId, Pass);
         var restored = await svc.VerifyAsync(h.AdminId, backup.FileName, Pass, restore: true);
+        using var restoredDb = h.OpenRestored(restored);
         Assert.True(restored.IsValid);
         Assert.Equal(2, restored.AttachmentCount);
         Assert.NotNull(restored.RestoredAttachmentsPath);
         Assert.Equal(photo, await File.ReadAllBytesAsync(Path.Combine(restored.RestoredAttachmentsPath!, "2026", "10", "a.jpg")));
         SqliteConnection.ClearAllPools();
 
+        if (h.IsPostgres) return;   // định dạng cũ chỉ có ở SQLite
         // Legacy backup (plain SQLite file inside the envelope) is still verifiable.
         var legacyDb = Path.Combine(dir, "legacy.db");
         await using (var src = new SqliteConnection(s.Db.Database.GetConnectionString()))
@@ -187,5 +181,48 @@ public class BackupTests
         var legacy = await svc.VerifyAsync(h.AdminId, "hak-backup-legacy.hakbk", Pass);
         Assert.True(legacy.IsValid);
         Assert.Equal(0, legacy.AttachmentCount);
+    }
+
+    [Fact]
+    public async Task BackupMadeByAnOlderVersion_IsUpgradedInTheCopy_AndCanBeRestored()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var dir = Path.Combine(TestHost.Root, $"backups-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        // Cơ sở dữ liệu ở lược đồ cũ, trước khi có bảng neo nhật ký (audit_chain_anchors).
+        var dbFile = Path.Combine(dir, "old.bin");
+        using (var pg = h.IsPostgres ? ScratchPostgresDatabase.Create() : null)
+        {
+            await using (var old = new HakDbContext(pg is null ? HakDb.SqliteOptions(dbFile) : HakDb.PostgresOptions(pg.ConnectionString)))
+            {
+                var names = old.Database.GetMigrations().ToList();
+                var before = names[names.FindIndex(n => n.EndsWith("Phase16SecurityHardening", StringComparison.Ordinal)) - 1];
+                await Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>(old).MigrateAsync(before);
+                await new Hak.Application.Audit.AuditService(old, h.Clock).AppendAsync(Guid.Empty, null, "ban.cu", "test", "1", userIdOverride: h.AdminId);
+                await old.SaveChangesAsync();
+            }
+            SqliteConnection.ClearAllPools();
+            if (pg is not null) await new PostgresBackupTools(pg.ConnectionString, null).DumpAsync(dbFile);
+        }
+        using var package = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(package, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var bytes = await File.ReadAllBytesAsync(dbFile);
+            await using (var e = zip.CreateEntry(h.IsPostgres ? "hak.dump" : "hak.db").Open()) await e.WriteAsync(bytes);
+            await using (var e = zip.CreateEntry("manifest.json").Open())
+                await System.Text.Json.JsonSerializer.SerializeAsync(e, new BackupManifest(1, h.Clock.UtcNow, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), []));
+        }
+        package.Position = 0;
+        await using (var output = File.Create(Path.Combine(dir, "hak-backup-cu.hakbk")))
+            BackupFile.Encrypt(package, output, Pass, "cu", "", h.Clock.UtcNow, 1_000);
+
+        // Bản chạy thật luôn có khóa chủ: chuỗi nhật ký cũ chưa có mốc neo phải được neo trên bản chép, không bị coi là đã bị sửa.
+        var keyed = new Hak.Application.Audit.AuditService(s.Db, h.Clock, new Hak.Application.Security.MasterKey(new byte[32]));
+        var svc = new BackupService(s.Db, keyed, h.Clock, new BackupOptions { Directory = dir, Iterations = 1_000 });
+        var restored = await svc.VerifyAsync(h.AdminId, "hak-backup-cu.hakbk", Pass, restore: true);
+        using var copy = h.OpenRestored(restored);
+        Assert.True(restored.IsValid);
+        Assert.Empty(await copy.Db.Database.GetPendingMigrationsAsync());
     }
 }

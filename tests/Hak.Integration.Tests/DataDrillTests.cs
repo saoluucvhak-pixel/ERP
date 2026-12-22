@@ -114,7 +114,6 @@ public class DataDrillTests
         Assert.NotEmpty(before);
         Assert.Equal(before.Sum(x => x.Value.Debit), before.Sum(x => x.Value.Credit));
 
-        if (h.IsPostgres) return;   // sao lưu tệp chỉ có ở chế độ SQLite
         var dir = Path.Combine(TestHost.Root, $"drill-{Guid.NewGuid():N}");
         var svc = new BackupService(s.Db, s.Audit, h.Clock, new BackupOptions { Directory = dir, Iterations = 1_000 });
         var backup = await svc.CreateAsync(h.AdminId, Pass, "Diễn tập: dữ liệu mẫu FAST 2025–2026");
@@ -123,8 +122,8 @@ public class DataDrillTests
         Assert.Equal(expectedVouchers + 1, check.Companies.Single().Vouchers);   // + phiếu số dư đầu kỳ
 
         var restored = await svc.VerifyAsync(h.AdminId, backup.FileName, Pass, restore: true);
-        Assert.NotNull(restored.RestoredPath);
-        await using (var copy = new HakDbContext(HakDb.SqliteOptions(restored.RestoredPath!)))
+        using var restoredDb = h.OpenRestored(restored);
+        var copy = restoredDb.Db;
         {
             var after = await Totals(copy);
             Assert.Equal(before.Keys.OrderBy(k => k), after.Keys.OrderBy(k => k));

@@ -41,7 +41,7 @@ Gói **chưa ký số** — Windows SmartScreen có thể cảnh báo. Ký mã b
 | `Hak:Provider` | `Sqlite` / `PostgreSQL` | `Sqlite` |
 | `Hak:DatabasePath` | Đường dẫn tệp SQLite | `%LOCALAPPDATA%\HAK\<môi trường>\hak.db` |
 | `ConnectionStrings:Hak` | Chuỗi kết nối PostgreSQL — **chỉ đặt bằng biến môi trường `ConnectionStrings__Hak`**, không ghi vào tệp trong kho mã | — |
-| `Hak:BackupPath` | Thư mục bản sao lưu (SQLite) | `%LOCALAPPDATA%\HAK\<môi trường>\backups` |
+| `Hak:BackupPath` | Thư mục bản sao lưu | `%LOCALAPPDATA%\HAK\<môi trường>\backups` |
 | `AllowedHosts` | Tên máy được phép trong header Host, ngăn cách bằng `;` | `localhost;127.0.0.1;[::1]` (nếu cho máy khác truy cập API/giao diện, thêm tên máy: `AllowedHosts=localhost;may-chu`) |
 | `Hak:LoginRateLimitPerMinute` | Số lần gọi đăng nhập / tạo quản trị đầu tiên tối đa mỗi phút trên một IP (quá thì trả 429); `0` = tắt | `30` |
 | `Hak:SecretKey` | Khóa chủ (base64 của 32 byte) mã hóa khóa trao đổi lương/chứng từ trong CSDL; nên đặt bằng biến môi trường `Hak__SecretKey` | Không đặt → tự tạo tệp `secret.key` (`Hak:SecretKeyFile`, mặc định `%LOCALAPPDATA%\HAK\<môi trường>\secret.key`). Môi trường `Test` không mã hóa |
@@ -107,18 +107,31 @@ Khóa trao đổi (HMAC) trong CSDL được mã hóa AES-256-GCM bằng khóa c
 - **Kiểm tra** định kỳ (hằng tháng): giải mã, kiểm SHA-256, `integrity_check`, chuỗi nhật ký kiểm toán của mọi công ty.
 - **Khôi phục**: tạo tệp `restored-*.db` bên cạnh bản sao lưu (không ghi đè CSDL đang chạy). Sau đó: dừng phần mềm → đặt `Hak:DatabasePath` tới tệp khôi phục → khởi động → kiểm tra số liệu → giữ tệp cũ ít nhất đến khi xác nhận.
 
-### Sao lưu tự động hằng ngày (SQLite, một máy) — 26/10/2026
-Sao lưu làm tay dễ quên và dữ liệu chỉ nằm trên một máy, nên HAK có dịch vụ nền tự sao lưu. Cách bật nhanh: chạy `Cai dat sao luu tu dong.cmd` trong thư mục chương trình (hỏi mật khẩu sao lưu ≥ 12 ký tự, giờ sao lưu, thư mục chép ra ngoài máy), rồi tắt và mở lại HAK. Hoặc đặt biến môi trường của tài khoản Windows:
+### Sao lưu tự động hằng ngày (SQLite và PostgreSQL) — 22/12/2026
+**Bật trên màn hình:** Quản trị → Sao lưu → *Cài đặt sao lưu tự động*: giờ sao lưu, số ngày giữ, thư mục chép thêm, mật khẩu sao lưu (≥ 12 ký tự, nhập hai lần) → **Lưu cài đặt** → **Chạy thử ngay**. Có hiệu lực ngay, không cần mở lại phần mềm. Phần mềm không tự bật được khi chưa có mật khẩu do người dùng đặt.
+
+Mỗi lần chạy: tạo bản `.hakbk` mã hóa → giải mã kiểm tra toàn vẹn (cơ sở dữ liệu, chuỗi nhật ký kiểm toán) → chép sang thư mục thứ hai và so mã băm → dọn bản cũ.
+- **Máy tắt lúc đến giờ:** chạy bù khoảng 2 phút sau khi mở phần mềm. HAK phải đang chạy thì mới sao lưu được.
+- **Lỗi** thì thử lại sau 30 phút; nếu chỉ lỗi chép (chưa cắm USB, mất mạng) thì chỉ chép lại. Bản không qua kiểm tra không được tính là thành công, không chép ra ngoài, và chỉ giữ bản mới nhất.
+- **Dọn bản cũ** chỉ áp dụng cho bản tự động quá số ngày giữ, luôn còn ít nhất 7 bản. Bản làm tay không bao giờ tự xóa.
+- Quản trị → Sao lưu hiện lần chạy gần nhất, lần tới, lỗi, và cảnh báo khi quá 48 giờ không có bản nào.
+- **Cất riêng hai thứ:** mật khẩu sao lưu và tệp `secret.key`. HAK không tự chép `secret.key` theo bản sao lưu; mất một trong hai thì không khôi phục được.
+- Đổi mật khẩu sao lưu: bản cũ vẫn mở bằng mật khẩu cũ.
+
+Cài đặt lưu ở `auto-backup.json` trong thư mục dữ liệu của máy đó (`Hak:AutoBackup:SettingsFile`), mật khẩu mã hóa bằng khóa chủ. Ai đọc được cả tệp này và `secret.key` thì giải mã được, nên giữ quyền truy cập thư mục dữ liệu. Môi trường `Test` không có khóa chủ nên phải đặt mật khẩu bằng biến môi trường.
+
+Cách cũ vẫn dùng được khi **chưa** lưu cài đặt trên màn hình (`Cai dat sao luu tu dong.cmd` hoặc biến môi trường); đã lưu trên màn hình thì cài đặt đó được ưu tiên:
 
 | Biến | Ý nghĩa | Mặc định |
 |---|---|---|
 | `Hak__AutoBackup__Enabled` | `true` để bật | tắt |
 | `HAK_BACKUP_PASSPHRASE` | Mật khẩu sao lưu (≥ 12 ký tự). **Không ghi vào tệp cấu hình** | — |
 | `Hak__AutoBackup__Time` | Giờ sao lưu HH:mm theo giờ máy | `22:00` |
-| `Hak__AutoBackup__CopyPath` | Thư mục thứ hai **ngoài máy này** (ổ mạng, USB, thư mục đồng bộ đám mây): mỗi bản được chép sang đây | không |
-| `Hak__AutoBackup__KeepDays` | Xóa bản quá số ngày này (luôn giữ ít nhất 7 bản mới nhất) | 30 |
+| `Hak__AutoBackup__CopyPath` | Thư mục thứ hai **ngoài máy này** | không |
+| `Hak__AutoBackup__KeepDays` | Số ngày giữ bản tự động | 30 |
 
-Mỗi lần chạy: tạo bản `.hakbk` mã hóa → giải mã kiểm tra toàn vẹn (cơ sở dữ liệu + chuỗi nhật ký kiểm toán; hỏng thì báo lỗi, không coi là thành công) → chép sang `CopyPath` → dọn bản cũ. Lỗi thì thử lại sau 30 phút. Quản trị → Sao lưu hiện tình trạng (bật/tắt, lần thành công gần nhất, lỗi) và cảnh báo đỏ khi quá 48 giờ chưa có bản sao lưu nào. **Bản chép ngoài máy mới bảo vệ được khi hỏng ổ cứng hoặc mất máy**; nên đặt `CopyPath`. Mật khẩu sao lưu lưu trong biến môi trường của tài khoản Windows (đọc được bởi người dùng máy đó): cất thêm bản ghi riêng, mất mật khẩu là mất bản sao lưu. Chế độ PostgreSQL không dùng dịch vụ này (dùng `pg_dump`).
+**Bản sao lưu của phiên bản cũ** kiểm tra và khôi phục được: phần mềm nâng cấp bản chép lên cấu trúc hiện tại, tệp `.hakbk` giữ nguyên.
+
 ### Chọn nơi lưu dữ liệu và gỡ chương trình không mất dữ liệu — 26/10/2026
 - **Chọn thư mục dữ liệu:** bộ cài `HAK-Setup.exe` có trang "Thư mục lưu dữ liệu" (mặc định `%LOCALAPPDATA%\HAK`; nên chọn ổ khác ổ Windows, ví dụ `D:\HAK-DuLieu`). Lựa chọn lưu ở `%LOCALAPPDATA%\HAK\data-location.txt` (nằm ngoài thư mục chương trình); các tệp `Chay HAK*.cmd` đọc tệp này và đặt `Hak__DataRoot`. Dữ liệu nằm ở `<thư mục>\Production` (sổ chính thức) và `<thư mục>\Test` (thử nghiệm): `hak.db`, `attachments`, `backups`, `secret.key`.
 - **Đổi sau này:** tắt HAK, chạy `Doi thu muc du lieu.cmd`, nhập thư mục mới. Dữ liệu được CHÉP sang nơi mới (robocopy) và GIỮ NGUYÊN ở nơi cũ; kiểm tra xong chị tự xóa thư mục cũ.
@@ -126,14 +139,14 @@ Mỗi lần chạy: tạo bản `.hakbk` mã hóa → giải mã kiểm tra toà
 - Cấu hình trực tiếp: `Hak__DataRoot` (cả bốn thứ trên) hoặc từng đường dẫn riêng `Hak:DatabasePath`, `Hak:AttachmentsPath`, `Hak:BackupPath`, `Hak:SecretKeyFile` (ghi đè). Đã thử trên Linux với thư mục có dấu cách; chưa thử trên Windows; trang chọn thư mục của Inno Setup chưa được biên dịch thử (cần Inno Setup).
 
 ### PostgreSQL (LAN)
-Chức năng sao lưu trong phần mềm trả `NOT_SUPPORTED`; dùng công cụ của PostgreSQL trên máy chủ (Task Scheduler):
+Sao lưu, kiểm tra, khôi phục và lịch tự động dùng chung màn hình với SQLite. Cần chuẩn bị:
 
-```
-pg_dump -h 127.0.0.1 -U hak_app -Fc -f D:\hak-backup\hak-%DATE%.dump hak
-```
+1. Máy chạy sao lưu có `pg_dump` và `pg_restore` **cùng bản hoặc mới hơn** máy chủ. HAK tự tìm trong PATH, `Program Files\PostgreSQL\*\bin`, `%LOCALAPPDATA%\HAK\*\pgsql\bin`; nằm chỗ khác thì đặt `Hak__PostgresToolsPath`.
+2. Tài khoản kết nối có quyền tạo CSDL (để dựng bản tạm khi kiểm tra): `ALTER ROLE hak_app CREATEDB;`
+3. Máy chủ PostgreSQL còn trống ít nhất bằng dung lượng CSDL đang dùng, vì mỗi lần kiểm tra dựng lại toàn bộ dữ liệu vào `<tên CSDL>_verify_…` rồi xóa.
+4. **Chỉ bật lịch trên một máy**, nên là máy chủ. Ảnh đính kèm được sao lưu từ thư mục `attachments` của máy đó; ảnh nằm ở máy trạm khác thì màn hình báo số tệp thiếu. Muốn đủ, đặt `Hak:AttachmentsPath` của mọi máy vào cùng một thư mục mạng.
 
-- Mã hóa tệp dump trước khi đưa ra ngoài (BitLocker / 7-Zip AES-256).
-- Thử khôi phục định kỳ vào **CSDL mới**: `createdb hak_restore_test` rồi `pg_restore -d hak_restore_test <tệp>`; không khôi phục đè lên `hak` đang dùng.
+**Khôi phục** tạo CSDL mới `<tên CSDL>_restored_<giờ>`, không ghi đè CSDL đang dùng: dừng phần mềm trên mọi máy → đổi `Database=` trong `ConnectionStrings__Hak` → khởi động → kiểm tra số liệu → giữ CSDL cũ đến khi xác nhận. Các CSDL `_restored_` không tự xóa.
 
 ## 6. Nâng cấp phiên bản
 
@@ -171,6 +184,6 @@ Phiên bản trước bản sửa SEC-01 lưu vào bảng `idempotency_records` 
 | Quên mật khẩu quản trị duy nhất | Trên máy chạy API (cùng cấu hình CSDL), mở cửa sổ dòng lệnh: `Hak.Api.exe --reset-admin-password <tên đăng nhập>` → nhập mật khẩu mới 2 lần (không hiện ký tự). Chỉ áp dụng cho quản trị hệ thống đang hoạt động; tài khoản được mở khóa, mọi phiên bị đóng, ghi nhật ký `user.password_recover_local` (tên máy, tài khoản Windows). Vẫn nên duy trì ít nhất 2 quản trị hệ thống |
 
 ## Ảnh đính kèm và điện thoại
-- Ảnh sự cố / nghiệm thu nằm ở thư mục `attachments` cạnh tệp cơ sở dữ liệu (đổi bằng cấu hình `Hak:AttachmentsPath`). **Bản sao lưu mã hóa chỉ gồm cơ sở dữ liệu — sao chép thư mục `attachments` cùng lúc khi sao lưu** (mỗi tệp có mã SHA-256 trong cơ sở dữ liệu để kiểm tra).
+- Ảnh sự cố / nghiệm thu nằm ở thư mục `attachments` cạnh tệp cơ sở dữ liệu (đổi bằng cấu hình `Hak:AttachmentsPath`). Bản sao lưu mã hóa gồm cả thư mục này trên máy chạy sao lưu (mỗi tệp có mã SHA-256 trong cơ sở dữ liệu để kiểm tra).
 - **Bảo mật mạng LAN:** truy cập bằng HTTP thuần qua Wi-Fi/LAN thì mật khẩu và token đi dạng rõ. API ghi cảnh báo khi khởi động nếu nghe HTTP trên địa chỉ không phải loopback; đặt `Hak:RequireTlsForLan=true` (Production) để từ chối khởi động trong trường hợp đó và chạy sau proxy có chứng chỉ TLS (hoặc cấu hình Kestrel HTTPS). Chưa tự sinh chứng chỉ trong bộ cài.
 - Điện thoại truy cập bằng địa chỉ IP của máy chủ trong mạng Wi-Fi nội bộ (ví dụ `http://192.168.1.10:5080`); mở cổng đó trên tường lửa Windows cho mạng riêng. Quét QR bằng ứng dụng Camera của điện thoại. Quét ngay trong trang và cài ứng dụng offline cần HTTPS (đặt sau một proxy có chứng chỉ).

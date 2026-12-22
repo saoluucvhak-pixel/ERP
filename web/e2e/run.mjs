@@ -13,6 +13,7 @@ const web = path.resolve(here, '..')
 const apiPort = process.env.E2E_API_PORT ?? '15080'
 const webPort = process.env.E2E_WEB_PORT ?? '15173'
 const db = path.join(tmpdir(), `hak-e2e-${process.pid}.db`)
+const backupDir = path.join(tmpdir(), `hak-e2e-${process.pid}-backups`)
 const config = process.env.E2E_CONFIG ?? 'Debug'
 const logDir = path.join(here, 'artifacts')
 const children = []
@@ -24,7 +25,7 @@ const killTree = c => {
   if (c.exitCode !== null || !c.pid) return
   try { if (isWin) spawnSync('taskkill', ['/pid', String(c.pid), '/T', '/F']); else c.kill('SIGTERM') } catch { /* đã thoát */ }
 }
-const stop = () => { for (const c of children) killTree(c); for (const f of [db, db + '-wal', db + '-shm']) { try { rmSync(f) } catch { /* không có */ } } }
+const stop = () => { for (const c of children) killTree(c); for (const f of [db, db + '-wal', db + '-shm']) { try { rmSync(f) } catch { /* không có */ } } rmSync(backupDir, { recursive: true, force: true }) }
 process.on('exit', stop); process.on('SIGINT', () => process.exit(130)); process.on('SIGTERM', () => process.exit(143))
 
 const dumpLogs = () => {
@@ -54,7 +55,7 @@ const waitFor = async (url, what, child, ok, ms = 120000) => {
 
 // Optional isolated build output: allows testing precisely the same artifacts as the full backend suite.
 const artifactArgs = process.env.E2E_ARTIFACTS_PATH ? ['--artifacts-path', path.resolve(process.env.E2E_ARTIFACTS_PATH)] : []
-const api = start('api', 'dotnet', ['run', '--no-build', '-c', config, '--project', path.resolve(web, '../src/Hak.Api'), ...artifactArgs, '--urls', `http://127.0.0.1:${apiPort}`, '--Hak:Environment=Development', '--Hak:LoginRateLimitPerMinute=0', '--Hak:EInvoice:Provider=Simulated', `--Hak:DatabasePath=${db}`])
+const api = start('api', 'dotnet', ['run', '--no-build', '-c', config, '--project', path.resolve(web, '../src/Hak.Api'), ...artifactArgs, '--urls', `http://127.0.0.1:${apiPort}`, '--Hak:Environment=Development', '--Hak:LoginRateLimitPerMinute=0', '--Hak:EInvoice:Provider=Simulated', `--Hak:DatabasePath=${db}`, `--Hak:BackupPath=${backupDir}`, `--Hak:AutoBackup:SettingsFile=${path.join(backupDir, 'auto-backup.json')}`])
 api.name = 'api'
 await waitFor(`http://127.0.0.1:${apiPort}/api/health`, 'API', api, r => r.ok)
 const seed = spawnSync(process.execPath, ['scripts/dev-seed.mjs'], { cwd: web, env: { ...process.env, HAK_API: `http://127.0.0.1:${apiPort}/api` }, encoding: 'utf8' })
