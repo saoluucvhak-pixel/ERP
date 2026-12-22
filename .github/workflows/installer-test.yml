@@ -3,8 +3,6 @@ name: installer-test
 # Dữ liệu là dữ liệu giả do kịch bản tự nạp (tools/package/test). Không phát hành gì.
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-6zr843]   # TAM
   pull_request:
     paths:
       - 'tools/package/**'

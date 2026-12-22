@@ -14,5 +14,8 @@ Người dùng giải nén, chạy `Chay HAK.cmd` (sổ chính thức) hoặc `C
 ## 2. Bộ cài `HAK-Setup.exe` (Inno Setup 6) — cần Windows
 Sau bước 1 (có thư mục `artifacts\HAK`): `iscc /DAppVersion=1.0.0 tools\package\HAK.iss` → `artifacts\HAK-Setup.exe`. Cài theo người dùng, không cần quyền quản trị, có biểu tượng Start Menu / Desktop và gỡ cài đặt không xóa dữ liệu.
 
+## Thử bộ cài
+Workflow `installer-test` (GitHub Actions) tự chạy khi PR đổi bộ cài, migration hoặc phần sao lưu; chạy tay ở Actions → installer-test → Run workflow. Nó dựng bộ cài mới và bộ cài của bản cũ, bấm qua từng trang trên máy Windows dùng một lần, nạp dữ liệu giả rồi so từng dòng CSDL trước và sau khi cài đè. Kịch bản ở `tools/package/test`; không chạy trên máy đang dùng HAK.
+
 ## Chưa có
 Bộ cài Tauri/MSI (cần Visual Studio C++ và quyền quản trị) và ký số bộ cài (cần chứng thư số của công ty). Gói zip và HAK-Setup.exe chưa ký nên Windows SmartScreen sẽ cảnh báo "nhà phát hành không xác định".

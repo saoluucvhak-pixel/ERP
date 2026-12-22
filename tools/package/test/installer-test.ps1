@@ -154,6 +154,21 @@ if ($Scenario -eq "fresh") {
         $script:data = $moved
         StartHak; Probe check --url $live --state "$Out\live.json"
     }
+    Step "Đổi thư mục dữ liệu: không chép khi HAK đang chạy, không ghi đè sổ sách có sẵn ở nơi mới" {
+        $there = "C:\Dữ liệu HAK\Số cũ không dùng"
+        $hash = { (Get-FileHash -LiteralPath "$there\Production\hak.db").Hash }
+        $before = & $hash; $current = Get-Content $location -Raw
+        TypeInto "Doi thu muc du lieu.cmd" @("")
+        Assert ((Get-Content $location -Raw) -eq $current) "Đã đổi thư mục khi HAK đang chạy"
+        StopHak
+        TypeInto "Doi thu muc du lieu.cmd" @($there, "K", "")
+        Assert (((Get-Content $location -Raw) -eq $current) -and ((& $hash) -eq $before)) "Trả lời không mà vẫn đổi"
+        TypeInto "Doi thu muc du lieu.cmd" @($there, "C", "")
+        Assert ((& $hash) -eq $before) "Sổ sách có sẵn ở nơi mới bị ghi đè"
+        Assert ((Get-Content $location -Raw).Trim() -eq $there) "Không chuyển sang $there"
+        [IO.File]::WriteAllText($location, $current)
+        StartHak; Probe check --url $live --state "$Out\live.json"
+    }
     Step "Khôi phục mật khẩu quản trị bằng tệp .cmd" {
         StopHak
         TypeInto "Khoi phuc mat khau quan tri.cmd" @("admin", "Mat-khau-moi-2026", "Mat-khau-moi-2026", "")
@@ -177,11 +192,15 @@ if ($Scenario -eq "fresh") {
         Add-LocalGroupMember -SID "S-1-5-32-545" -Member $name
         $cred = [pscredential]::new("$env:COMPUTERNAME\$name", $secure)
         $shared = "C:\hak-setup"; New-Item -ItemType Directory $shared | Out-Null; Copy-Item $New "$shared\HAK-Setup.exe"
-        $p = Start-Process "$shared\HAK-Setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Credential $cred -LoadUserProfile -WorkingDirectory $shared -PassThru
-        if (-not $p.WaitForExit(240000)) { throw "Bộ cài treo" }
         $local = "C:\Users\$name\AppData\Local"
-        Assert (Test-Path -LiteralPath "$local\Programs\HAK\HAK.exe") "Không cài được vào $local (mã $($p.ExitCode)); C:\Users có: $((Get-ChildItem C:\Users).Name -join ', ')"
-        Start-Process cmd.exe -ArgumentList "/c `"`"$local\Programs\HAK\Chay HAK.cmd`"`"" -Credential $cred -LoadUserProfile -WorkingDirectory $shared
+        $as = @{ Credential = $cred; LoadUserProfile = $true; WorkingDirectory = $shared; PassThru = $true }
+        (Start-Process cmd.exe -ArgumentList "/c exit" @as).WaitForExit(60000) | Out-Null      # đăng nhập lần đầu: Windows tạo hồ sơ
+        # Start-Process truyền biến môi trường của người chạy kịch bản; đặt lại như khi người dùng tự đăng nhập.
+        $as.Environment = @{ USERNAME = $name; USERPROFILE = "C:\Users\$name"; LOCALAPPDATA = $local; APPDATA = "C:\Users\$name\AppData\Roaming"; TEMP = "$local\Temp"; TMP = "$local\Temp" }
+        $p = Start-Process "$shared\HAK-Setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$local\Temp\hak-setup.log`"" @as
+        if (-not $p.WaitForExit(240000)) { throw "Bộ cài treo" }
+        Assert (Test-Path -LiteralPath "$local\Programs\HAK\HAK.exe") "Không cài được vào $local (mã $($p.ExitCode)); nhật ký: $((Get-Content -LiteralPath "$local\Temp\hak-setup.log" -Tail 8 -ErrorAction SilentlyContinue) -join ' / ')"
+        Start-Process cmd.exe -ArgumentList "/c `"`"$local\Programs\HAK\Chay HAK.cmd`"`"" @as | Out-Null
         try { WaitUp $live | Out-Null } catch { throw "$($_.Exception.Message) data-location.txt = '$(Get-Content -LiteralPath "$local\HAK\data-location.txt" -Raw)'" }
         Assert (Test-Path -LiteralPath "$local\HAK\Production\hak.db") "Dữ liệu không nằm trong hồ sơ người dùng"
         Probe seed --url $live --state "$Out\user.json"; Probe check --url $live --state "$Out\user.json" --write
