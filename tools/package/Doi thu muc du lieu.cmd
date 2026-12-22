@@ -2,6 +2,8 @@
 rem HAK - doi thu muc luu du lieu (chi dung chu khong dau; CRLF). Du lieu CU duoc CHEP sang noi moi va GIU NGUYEN o cho cu den khi ban tu xoa.
 setlocal
 cd /d "%~dp0"
+rem data-location.txt luu UTF-8 (ten thu muc co the co dau tieng Viet): doi bang ma truoc khi doc.
+chcp 65001 >nul
 set "LOC=%LOCALAPPDATA%\HAK\data-location.txt"
 set "OLD=%LOCALAPPDATA%\HAK"
 if exist "%LOC%" set /p OLD=<"%LOC%"
