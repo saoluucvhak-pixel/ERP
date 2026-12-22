@@ -78,13 +78,21 @@ Khớp số tính tay: tồn kho, tiền, công nợ, thuế, lãi. Tổng Nợ 
 | | Trước | Sau |
 |---|---|---|
 | SQLite | 3 / 201 / 2.003 | 4 / 4 / 4 |
-| PostgreSQL | chưa đo bản cũ | @@PGQ@@ |
+| PostgreSQL | chưa đo bản cũ | 4 / 4 / 4 |
 
 ## Lệnh đã chạy
 
 | Lệnh | Kết quả |
 |---|---|
-@@RUNS@@
+| `dotnet test` toàn bộ, SQLite (chia 3 phần chạy song song) | 643/643: 126 domain + 517 tích hợp. Chạy trước khi thêm lượng "đã đặt chưa nhận" (`ReorderService`); sau đó chạy lại 11 ca API và danh mục cần đặt: đạt |
+| `dotnet test tests/Hak.Integration.Tests`, PostgreSQL 16 | 517/517 trên mã máy chủ cuối cùng. Lần đầu 515 đạt, 2 ca (`EveryWebApiCall…`, `ExampleFiles_MatchSchema`) hỏng vì chạy từ thư mục tạm nên không tìm thấy tệp của repo; chạy lại đúng thư mục: đạt |
+| `npm --prefix web test` | 113/113 |
+| `npm --prefix web run build` | Đạt |
+| Lint (`oxlint`) | 0 lỗi, 37 cảnh báo; bản trước đợt này 36, thêm 1 ở `Orders.tsx` |
+| E2E, từng tệp | 52/52: ui 20, freshness 7, handoff 5, chain 4, lists 5, groups 11 |
+| E2E mới chạy trên mã cũ | freshness, handoff (4 ca đầu), chain và lists đều đỏ như dự kiến |
+
+Trong lúc chạy E2E khi máy đang tải nặng, ca "phiếu 100, lập 40" hỏng một lần: ngay sau khi lưu, danh sách nguồn chưa tải lại nên vẫn chọn được số cũ (60 thay vì 35). Đây là lỗi thật, máy chủ vẫn chặn vượt; nay ô chọn nguồn khóa tới khi tải lại xong và có ca kiểm thử riêng.
 
 ## Chưa xác minh và rủi ro còn lại
 
