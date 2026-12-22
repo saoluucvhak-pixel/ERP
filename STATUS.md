@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Đối chiếu GTGT: hóa đơn điều chỉnh có HĐĐT đã hủy / thay thế — 22/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — hóa đơn điều chỉnh còn trong sổ mà HĐĐT của nó đã bị hủy hoặc thay thế nay được báo chênh lệch như hóa đơn thường. Không migration, không đổi giao diện. **610/610 backend** (126 domain + 484 SQLite). Chi tiết: `docs/audit/2026-12-22-review-fixes.md`.
+
 ## Đối chiếu GTGT: hóa đơn điều chỉnh thiếu HĐĐT — 22/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — theo quyết định của kế toán trưởng, hóa đơn điều chỉnh (trả hàng, giảm giá, điều chỉnh tăng) đã ghi sổ mà không có HĐĐT nay được báo chênh lệch như hóa đơn thường. Không migration, không đổi giao diện. **609/609 backend** (126 domain + 483 SQLite). Chi tiết: `docs/audit/2026-12-22-review-fixes.md`.
