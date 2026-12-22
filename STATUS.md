@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Đối chiếu GTGT: hóa đơn điều chỉnh thiếu HĐĐT — 22/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — theo quyết định của kế toán trưởng, hóa đơn điều chỉnh (trả hàng, giảm giá, điều chỉnh tăng) đã ghi sổ mà không có HĐĐT nay được báo chênh lệch như hóa đơn thường. Không migration, không đổi giao diện. **609/609 backend** (126 domain + 483 SQLite). Chi tiết: `docs/audit/2026-12-22-review-fixes.md`.
+
 ## Rà soát và sửa lỗi — 22/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — sửa 7 nhóm lỗi RV-01…RV-07: lập lại chứng từ sau khi đảo, khế ước vay, đối chiếu ngân hàng tại ngày đã qua, tổng hợp thuế GTGT, sửa nháp; vá cảnh báo critical của vite. Không có migration. **608/608 backend** (126 domain + 482 SQLite), **66/66** test phân hệ đã sửa trên PostgreSQL 16, **77/77 frontend**, **17/17 E2E**, build đạt, lint 0 lỗi/26 cảnh báo, npm audit 0. Chi tiết: `docs/audit/2026-12-22-review-fixes.md`.

@@ -27,7 +27,9 @@ Ghi sổ ACID; sổ cái/sổ kho/phân bổ/kết quả đo bất biến (inter
 
 ## Câu hỏi đang chờ người dùng (không chặn việc khác)
 1. Dữ liệu thực: ĐÃ CÓ thư mục dữ liệu FAST (đường dẫn ghi trong bộ nhớ riêng, không ghi ở đây; FAST, VFP, TCVN3; chỉ đọc, KHÔNG đọc SYS\dmuser). Công cụ tools/migrate-fast; 2026 khớp BCĐPS 7/7 tháng và khớp BCĐPS in từ FAST T6/2026. Chị QUYẾT ĐỊNH ÁP DỤNG TT99 từ 01/01/2026 (16/10; chuyển cả 2025 làm số so sánh, đã chạy thử khớp 19/19 tháng + B01/B02/B03 2025).
-2. (22/12/2026) Đối chiếu GTGT: hóa đơn ĐIỀU CHỈNH đã ghi sổ nhưng không có HĐĐT tương ứng hiện không được báo. Chị có muốn đưa vào danh sách chênh lệch như hóa đơn thường không?
+
+## Đã trả lời 22/12/2026
+- Đối chiếu GTGT: hóa đơn **điều chỉnh** đã ghi sổ mà không có HĐĐT tương ứng **phải báo chênh lệch** như hóa đơn thường (đã làm, `VatService.ReconcileAsync`).
 
 ## Đã trả lời 16/10/2026 (hỏi gộp một lần)
 - Sao kê không mã giao dịch, trùng tiền + ngày với đúng một bút toán: **chỉ gợi ý, bắt xác nhận tay** (không tự khớp).
