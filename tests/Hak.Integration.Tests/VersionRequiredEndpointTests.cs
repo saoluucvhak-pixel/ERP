@@ -54,6 +54,7 @@ public class VersionRequiredEndpointTests
         // Phân trang phía máy chủ trả tổng số và cờ còn thêm (danh sách rỗng thì total = 0).
         var stockPage = await Json(await ktt.GetAsync("/api/stock-documents/page?skip=0&take=10"));
         Assert.Equal((0, false), ((int)stockPage["total"]!, (bool)stockPage["hasMore"]!));
+        Assert.Equal(0, (int)(await Json(await ktt.GetAsync($"/api/stock-documents/page?type=Issue&status=Posted&partnerId={id}")))["total"]!);   // bộ lọc phía máy chủ
         var orderPage = await Json(await ktt.GetAsync("/api/payment-orders/page?skip=0&take=10"));
         Assert.Equal((0, false), ((int)orderPage["total"]!, (bool)orderPage["hasMore"]!));
         // Có phiên bản thì đi tiếp tới tầng nghiệp vụ (đối tượng không tồn tại → 404), chứng tỏ tham số được nhận.

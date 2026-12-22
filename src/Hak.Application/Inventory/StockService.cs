@@ -20,6 +20,9 @@ public sealed record StockLineInput(Guid ItemId, decimal Quantity, decimal? Amou
 public sealed record StockDocumentInput(StockDocumentType Type, Guid WarehouseId, DateOnly DocumentDate, DateOnly PostingDate, string Description,
     IReadOnlyList<StockLineInput> Lines, Guid? ToWarehouseId = null, Guid? PartnerId = null);
 
+/// <summary>Chênh lệch kiểm kê của một kho: hàng thừa thành phiếu nhập, hàng thiếu thành phiếu xuất, cùng ngày kiểm kê.</summary>
+public sealed record StockCountAdjustmentInput(Guid WarehouseId, DateOnly CountDate, IReadOnlyList<StockLineInput>? Surplus, IReadOnlyList<StockLineInput>? Shortage);
+
 public sealed record InventorySummaryRow(Guid WarehouseId, string WarehouseCode, Guid ItemId, string ItemCode, string ItemName, string Unit,
     decimal OpeningQty, decimal OpeningValue, decimal InQty, decimal InValue, decimal OutQty, decimal OutValue,
     decimal ClosingQty, decimal ClosingValue, decimal PendingOutQty);
@@ -262,6 +265,25 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
     }
 
     /// <summary>
+    /// Lập phiếu điều chỉnh kiểm kê (Nháp): phiếu nhập hàng thừa và phiếu xuất hàng thiếu trong MỘT giao dịch, để lỗi ở phiếu thứ hai không để lại phiếu thứ nhất
+    /// (người dùng bấm lập lại sẽ thành phiếu trùng).
+    /// </summary>
+    public async Task<IReadOnlyList<StockDocument>> CreateCountAdjustmentAsync(SessionContext ctx, StockCountAdjustmentInput input)
+    {
+        ctx.Require(Permissions.StockDocument);
+        var parts = new[] { (Type: StockDocumentType.Receipt, Lines: input.Surplus ?? [], Label: "hàng thừa"), (Type: StockDocumentType.Issue, Lines: input.Shortage ?? [], Label: "hàng thiếu") }
+            .Where(p => p.Lines.Count > 0).ToList();
+        if (parts.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Không có chênh lệch kiểm kê để lập phiếu.");
+        return await db.InTransactionAsync(async () =>
+        {
+            var docs = new List<StockDocument>();
+            foreach (var p in parts)
+                docs.Add(await CreateDocumentAsync(ctx, new StockDocumentInput(p.Type, input.WarehouseId, input.CountDate, input.CountDate, $"Kiểm kê kho ngày {input.CountDate.Vn()}: {p.Label}", p.Lines)));
+            return (IReadOnlyList<StockDocument>)docs;
+        });
+    }
+
+    /// <summary>
     /// Posts a stock document: quantity ledger + valuation (FIFO / moving average immediately, monthly average later)
     /// + the GL voucher for whatever value is known now. One transaction; any failure leaves the document a Draft.
     /// </summary>
@@ -418,6 +440,13 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                 await GuardCostedAsync(ctx.CompanyId, m.WarehouseId, reversalDate);
             }
             var values = await ActiveValuesAsync(movements.Select(m => m.Id).ToList());
+            // BIZ-03 (chị duyệt 22/12/2026): phiếu xuất kho bình quân cuối tháng chưa tính giá thì dòng đảo cũng không có giá trị. Hai dòng chỉ tự triệt tiêu khi cùng kỳ tính giá;
+            // đảo sang kỳ khác thì kỳ gốc vẫn tính giá vốn, hàng về kho kỳ sau có số lượng mà không có giá trị và các kỳ sau nữa không tính giá được.
+            if (movements.FirstOrDefault(m => !values.ContainsKey(m.Id)) is { } uncosted
+                && !await db.AccountingPeriods.AnyAsync(p => p.CompanyId == ctx.CompanyId && p.StartDate <= uncosted.MovementDate && p.EndDate >= uncosted.MovementDate
+                                                             && p.StartDate <= reversalDate && p.EndDate >= reversalDate))
+                throw new DomainException(ErrorCodes.CostingPending,
+                    $"Phiếu {doc.Number} chưa được tính giá bình quân tháng {uncosted.MovementDate:MM/yyyy} nên không đảo sang tháng khác được. Chọn ngày đảo trong tháng {uncosted.MovementDate:MM/yyyy}; nếu tháng đó đã khóa sổ thì mở lại kỳ, hoặc lập phiếu nhập điều chỉnh có giá trị.");
 
             var fy = await db.FiscalYears.AsNoTracking().FirstAsync(f => f.CompanyId == ctx.CompanyId && f.StartDate <= reversalDate && f.EndDate >= reversalDate);
             var rev = new StockDocument
@@ -440,6 +469,10 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                 db.StockMovements.Add(mirror);
                 if (values.TryGetValue(m.Id, out var val))
                     db.StockValuations.Add(new StockValuation { Id = Ids.New(), CompanyId = ctx.CompanyId, MovementId = mirror.Id, Value = -val, CreatedAt = clock.UtcNow });
+                else
+                    // Cặp xuất – đảo chưa tính giá trong cùng kỳ triệt tiêu nhau: chốt giá trị 0 cho cả hai, nếu không chúng mãi "chờ tính giá" và chặn tính giá mọi kỳ sau.
+                    foreach (var id in new[] { m.Id, mirror.Id })
+                        db.StockValuations.Add(new StockValuation { Id = Ids.New(), CompanyId = ctx.CompanyId, MovementId = id, Value = 0, CreatedAt = clock.UtcNow });
             }
             if (doc.VoucherId is { } vid)
                 rev.ReversalVoucherId = (await engine.ReverseCoreAsync(ctx, vid, reversalDate, $"Đảo phiếu kho {doc.Number}: {reason}", allowModuleOwned: true)).Id;

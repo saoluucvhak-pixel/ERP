@@ -54,7 +54,7 @@ const waitFor = async (url, what, child, ok, ms = 120000) => {
 
 // Optional isolated build output: allows testing precisely the same artifacts as the full backend suite.
 const artifactArgs = process.env.E2E_ARTIFACTS_PATH ? ['--artifacts-path', path.resolve(process.env.E2E_ARTIFACTS_PATH)] : []
-const api = start('api', 'dotnet', ['run', '--no-build', '-c', config, '--project', path.resolve(web, '../src/Hak.Api'), ...artifactArgs, '--urls', `http://127.0.0.1:${apiPort}`, '--Hak:Environment=Development', '--Hak:EInvoice:Provider=Simulated', `--Hak:DatabasePath=${db}`])
+const api = start('api', 'dotnet', ['run', '--no-build', '-c', config, '--project', path.resolve(web, '../src/Hak.Api'), ...artifactArgs, '--urls', `http://127.0.0.1:${apiPort}`, '--Hak:Environment=Development', '--Hak:LoginRateLimitPerMinute=0', '--Hak:EInvoice:Provider=Simulated', `--Hak:DatabasePath=${db}`])
 api.name = 'api'
 await waitFor(`http://127.0.0.1:${apiPort}/api/health`, 'API', api, r => r.ok)
 const seed = spawnSync(process.execPath, ['scripts/dev-seed.mjs'], { cwd: web, env: { ...process.env, HAK_API: `http://127.0.0.1:${apiPort}/api` }, encoding: 'utf8' })

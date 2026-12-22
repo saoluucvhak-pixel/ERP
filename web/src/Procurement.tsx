@@ -246,7 +246,7 @@ function InspectionLines({ receiptId, accepted, onChange }: { receiptId: string;
   const [lines, setLines] = useState<{ lineNo: number; itemId: string; quantity: string }[]>([])
   const [items, setItems] = useState<{ id: string; code: string; name: string; unit: string }[]>([])
   useEffect(() => {
-    get<{ id: string; lines: { lineNo: number; itemId: string; quantity: string }[] }[]>('/stock-documents').then(d => setLines(d.find(x => x.id === receiptId)?.lines ?? [])).catch(() => setLines([]))
+    get<{ lines: { lineNo: number; itemId: string; quantity: string }[] }>(`/stock-documents/${receiptId}`).then(d => setLines(d.lines)).catch(() => setLines([]))
     get<{ id: string; code: string; name: string; unit: string }[]>('/items').then(setItems).catch(() => setItems([]))
   }, [receiptId])
   return (

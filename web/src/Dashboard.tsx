@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { get, type Period } from './api'
 import { ErrorBox, ExportButton, navStore, useAction, useCatalog } from './common'
 import { OverviewCards, type OverviewData } from './Overview'
+import { countStockDocs } from './stockdocs'
 import { maxAbs, pct } from './dashboardmath'
 import { addMoney, formatDate, formatMoney, today } from './money'
 
@@ -37,7 +38,7 @@ export function DashboardView() {
       get<{ isReconciled: boolean }>(`/reports/subledger-reconciliation?asOf=${asOf}`),
       get<Period[]>('/periods'),
       total('/vouchers?status=Draft&take=1'), total('/vouchers?status=Submitted&take=1'), total('/vouchers?status=Approved&take=1'),
-      get<{ status: string }[]>('/stock-documents'),
+      countStockDocs({ status: 'Draft' }),
       get<{ netPayable: string }>(`/vat/payable-summary?from=${month1}&to=${asOf}`),
       get<Plan>(`/cycles/finance/cash-plan?asOf=${asOf}&weeks=8`),
       get<OverviewData>(`/dashboard/overview?asOf=${asOf}`),
@@ -46,7 +47,7 @@ export function DashboardView() {
     setRecon(r.status === 'fulfilled' ? r.value.isReconciled : null)
     setPeriods(p.status === 'fulfilled' ? p.value : [])
     setCounts({ draft: d.status === 'fulfilled' ? d.value : null, submitted: s.status === 'fulfilled' ? s.value : null, approved: a.status === 'fulfilled' ? a.value : null,
-      stockDrafts: st.status === 'fulfilled' ? st.value.filter(x => x.status === 'Draft').length : null })
+      stockDrafts: st.status === 'fulfilled' ? st.value : null })
     setVat(v.status === 'fulfilled' ? v.value.netPayable : null)
     setPlan(pl.status === 'fulfilled' ? pl.value : null)
     setOverview(ov.status === 'fulfilled' ? ov.value : null)

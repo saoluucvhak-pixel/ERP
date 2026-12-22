@@ -80,6 +80,45 @@ public partial class TradeTests
         return await fx.Inv.PostAsync(fx.H.Approver, inv.Id);
     }
 
+    /// <summary>BIZ-07 (chị chốt 16/10/2026): BDMT dăm trả nhà cung cấp theo tỷ lệ dòng hóa đơn gốc, báo cáo tồn khớp hóa đơn trả hàng và không chờ đo lại.</summary>
+    [Fact]
+    public async Task PurchaseReturn_OfWoodChips_TakesBdmtProRataFromTheOriginalLine_InTheStockReport()
+    {
+        using var fx = await SetupAsync();
+        var first = await DraftReceiptAsync(fx, 100, D(3, 2));
+        await fx.S.Dryness.RecordAsync(fx.H.Preparer, new MeasurementInput(first.Id, 1, 50m, EvidenceType.InternalReport, "PĐ-1", D(3, 2)));
+        var invoice = await fx.Inv.CreateAsync(fx.H.Preparer, Purchase(fx, "0000310", new InvoiceLineInput(3_000_000, first.Id, 1, Basis: PricingBasis.Bdmt)));
+        await fx.Inv.PostAsync(fx.H.Approver, invoice.Id);
+        var second = await PostedReceiptAsync(fx, 100, 120_000_000, D(3, 4), fx.Dam);
+        await fx.S.Dryness.RecordAsync(fx.H.Preparer, new MeasurementInput(second.Id, 1, 40m, EvidenceType.InternalReport, "PĐ-2", D(3, 4)));
+
+        var issue = await fx.Inv.CreatePurchaseReturnIssueAsync(fx.H.Preparer, invoice.Id, 1, 20, D(3, 10));
+        var credit = await fx.Inv.CreateAdjustmentAsync(fx.H.Preparer, new AdjustmentInput(invoice.Id, InvoicePurpose.Return, "1C26TAA", "0000311", D(3, 10), D(3, 10),
+            "Trả 20 MT", [new AdjustmentLineInput(1, issue.Id, 1)]));
+        Assert.Equal(10m, credit.Lines[0].BasisQuantity);                        // 50 BDMT × 20 / 100
+        await fx.Inv.PostAsync(fx.H.Approver, credit.Id);
+
+        var row = Assert.Single(await fx.S.Dryness.SummaryAsync(fx.H.Auditor, D(3, 1), D(3, 31)));
+        Assert.Equal((10m, 0m, 0m), (row.OutBdmt, row.EstimatedOutBdmt, row.UnmeasuredOutMt));   // trước đây tạm tính 9 theo bình quân kho
+        Assert.Equal((80m, 80m), (row.ClosingBdmt, row.EstimatedClosingBdmt));
+        Assert.DoesNotContain(await fx.S.Dryness.PendingAsync(fx.H.Auditor), p => p.DocumentId == issue.Id);
+
+        // Phiếu xuất lập tay ở màn Kho: trước khi gắn hóa đơn trả hàng thì tạm tính, gắn rồi thì theo BDMT của hóa đơn.
+        var manual = await fx.S.Stock.CreateDocumentAsync(fx.H.Preparer, new StockDocumentInput(StockDocumentType.Issue, fx.Wh, D(3, 11), D(3, 11), "Trả NCC lập tay",
+            [new StockLineInput(fx.Dam, 10, CounterAccountId: fx.A("GRNI"))], PartnerId: fx.H.Partner["NCC01"]));
+        Assert.Contains(await fx.S.Dryness.PendingAsync(fx.H.Auditor), p => p.DocumentId == manual.Id);
+        var credit2 = await fx.Inv.CreateAdjustmentAsync(fx.H.Preparer, new AdjustmentInput(invoice.Id, InvoicePurpose.Return, "1C26TAA", "0000312", D(3, 11), D(3, 11),
+            "Trả 10 MT", [new AdjustmentLineInput(1, manual.Id, 1)]));
+        await fx.Inv.PostAsync(fx.H.Approver, credit2.Id);
+        Assert.Equal((15m, 75m), (await fx.S.Dryness.SummaryAsync(fx.H.Auditor, D(3, 1), D(3, 31))) is [var r2] ? (r2.OutBdmt, r2.ClosingBdmt) : default);
+        Assert.DoesNotContain(await fx.S.Dryness.PendingAsync(fx.H.Auditor), p => p.DocumentId == manual.Id);
+
+        // Phiếu xuất bán thường vẫn chờ chứng thư và tạm tính theo bình quân như trước.
+        var sale = await PostedIssueAsync(fx, 17, D(3, 12));
+        Assert.Contains(await fx.S.Dryness.PendingAsync(fx.H.Auditor), p => p.DocumentId == sale.Id);
+        Assert.Equal(7.5m, Assert.Single(await fx.S.Dryness.SummaryAsync(fx.H.Auditor, D(3, 1), D(3, 31))).EstimatedOutBdmt);   // 75 × 17 / 170
+    }
+
     [Fact]
     public async Task PurchaseReturn_IssuedAtCost_CreditNoteClearsGrni_GapToCogs_AndSettlesAp()
     {

@@ -157,6 +157,58 @@ public class InventoryTests
         Assert.Equal(500_000m, await Balance(x, "EXP", D(3, 31)));
     }
 
+    /// <summary>BIZ-03: đảo phiếu xuất chưa tính giá sang tháng khác làm hàng về kho không có giá trị, giá vốn thừa và tháng sau nữa kẹt tính giá.</summary>
+    [Fact]
+    public async Task MonthlyAverage_UncostedIssue_CannotBeReversedInAnotherMonth()
+    {
+        using var x = await SetupAsync();
+        await ReceiveAsync(x, x.Monthly, D(3, 1), 10, 1_000_000);
+        var wrong = await IssueAsync(x, x.Monthly, D(3, 25), 4);
+
+        Assert.Equal(ErrorCodes.CostingPending, await CodeOf(() => x.S.Stock.ReverseDocumentAsync(x.H.Approver, wrong.Id, D(4, 2), "Xuất nhầm")));
+        Assert.Equal(6m, Assert.Single(await x.S.Stock.SummaryAsync(x.H.Auditor, D(4, 1), D(4, 30))).ClosingQty);   // bị từ chối thì không ghi gì
+
+        await x.S.Stock.ReverseDocumentAsync(x.H.Approver, wrong.Id, D(3, 31), "Xuất nhầm");                         // cùng tháng: được
+        Assert.Equal(0m, Assert.Single(await x.S.Stock.SummaryAsync(x.H.Auditor, D(3, 1), D(3, 31))).PendingOutQty);
+        await IssueAsync(x, x.Monthly, D(4, 10), 5);
+        await IssueAsync(x, x.Monthly, D(5, 10), 1);
+        foreach (var n in new[] { 4, 5 })                                                                            // tháng 3 chỉ có phiếu đã đảo: không cần tính giá, không chặn tháng sau
+            await x.S.Stock.RunMonthlyCostingAsync(x.H.Approver, x.Monthly, (await x.S.Db.AccountingPeriods.SingleAsync(p => p.PeriodNo == n)).Id);
+        Assert.Equal(400_000m, await Balance(x, "INV", D(5, 31)));
+        Assert.Equal(600_000m, await Balance(x, "EXP", D(5, 31)));
+        Assert.Equal(0m, Assert.Single(await x.S.Stock.ReconcileAsync(x.H.Auditor, D(5, 31))).Difference);
+    }
+
+    /// <summary>Kho tính giá ngay (FIFO / bình quân tức thời) vẫn đảo được sang tháng sau, giá trị về đủ.</summary>
+    [Fact]
+    public async Task ImmediateCosting_IssueCanStillBeReversedInAnotherMonth()
+    {
+        using var x = await SetupAsync();
+        await ReceiveAsync(x, x.Avg, D(3, 1), 10, 1_000_000);
+        var wrong = await IssueAsync(x, x.Avg, D(3, 25), 4);
+        await x.S.Stock.ReverseDocumentAsync(x.H.Approver, wrong.Id, D(4, 2), "Xuất nhầm");
+        Assert.Equal((1_000_000m, 0m), (await Balance(x, "INV", D(4, 30)), await Balance(x, "EXP", D(4, 30))));
+    }
+
+    /// <summary>Kiểm kê: phiếu hàng thừa và phiếu hàng thiếu lập cùng nhau hoặc không lập phiếu nào.</summary>
+    [Fact]
+    public async Task StockCount_SurplusAndShortageDrafts_AreCreatedTogetherOrNotAtAll()
+    {
+        using var x = await SetupAsync();
+        await ReceiveAsync(x, x.Avg, D(3, 1), 10, 1_000_000);
+        var before = await x.S.Db.StockDocuments.CountAsync();
+        var surplus = new StockLineInput(x.Dam, 2, 200_000, x.H.Acc["EXP"]);
+        Assert.Equal(ErrorCodes.AccountNotFound, await CodeOf(() => x.S.Stock.CreateCountAdjustmentAsync(x.H.Preparer,
+            new StockCountAdjustmentInput(x.Avg, D(3, 31), [surplus], [new StockLineInput(x.Dam, 1, CounterAccountId: Guid.NewGuid())]))));
+        Assert.Equal(before, await x.S.Db.StockDocuments.CountAsync());
+
+        var docs = await x.S.Stock.CreateCountAdjustmentAsync(x.H.Preparer,
+            new StockCountAdjustmentInput(x.Avg, D(3, 31), [surplus], [new StockLineInput(x.Dam, 1, CounterAccountId: x.H.Acc["EXP"])]));
+        Assert.Equal([StockDocumentType.Receipt, StockDocumentType.Issue], docs.Select(d => d.Type));
+        Assert.All(docs, d => Assert.Equal(StockDocumentStatus.Draft, d.Status));
+        Assert.Equal(ErrorCodes.VoucherNoLines, await CodeOf(() => x.S.Stock.CreateCountAdjustmentAsync(x.H.Preparer, new StockCountAdjustmentInput(x.Avg, D(3, 31), [], []))));
+    }
+
     [Fact]
     public async Task Transfer_MovesCostBetweenWarehouses_WithoutGlEntry()
     {

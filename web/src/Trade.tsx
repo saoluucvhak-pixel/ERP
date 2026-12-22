@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
 import { AccountSelect, ErrorBox, Modal, PartnerSelect, useAction, useCatalog, FlowStrip, navStore } from './common'
+import { allStockDocs } from './stockdocs'
 import { useUnsavedWhenChanged } from './unsaved'
 import { useOpenTarget, focusRowProps } from './opentarget'
 import { addMoney, formatDate, formatMoney, optionalRate, parseMoney, parseRate, today } from './money'
@@ -50,7 +51,7 @@ export function TradeView() {
       remaining: u.quantity, label: `${u.stockDocumentNumber}/${u.lineNo} · ${u.postingDate} · ${u.itemCode} ${formatMoney(u.quantity)}${u.bdmt ? ` · ${formatMoney(u.bdmt)} BDMT` : ' · chưa có BDMT'}`,
     }))
     if (kind === 'Purchase') {
-      const drafts = (await get<StockDoc[]>('/stock-documents')).filter(d => d.type === 'Receipt' && d.status === 'Draft')
+      const drafts = await allStockDocs<StockDoc>({ type: 'Receipt', status: 'Draft' })
       for (const d of drafts) for (const l of d.lines)
         c.push({ key: `${d.id}:${l.lineNo}`, docId: d.id, lineNo: l.lineNo, bdmt: null, remaining: l.quantity, label: `${d.number}/${l.lineNo} · ${d.postingDate} · phiếu nhập NHÁP ${formatMoney(l.quantity)} (ghi sổ cùng hóa đơn)` })
     }
@@ -235,9 +236,11 @@ function Adjust({ invoice, onDone }: { invoice: Invoice; onDone: (msg?: string) 
   const [receiptId, setReceiptId] = useState('')
   const [msg, setMsg] = useState('')
   const { busy, error, setError, run } = useAction()
-  const loadReceipts = useCallback(() => get<StockDoc[]>('/stock-documents').then(ds => setReceipts(ds.filter(d => purchase
-    ? d.type === 'Issue' && (d.status === 'Draft' || d.status === 'Posted')
-    : d.type === 'Receipt' && d.status === 'Draft'))), [purchase])
+  const loadReceipts = useCallback(() => {
+    // Máy chủ chỉ nhận phiếu trả của đúng đối tượng trên hóa đơn gốc nên lọc theo đối tượng luôn từ đây.
+    const f = { type: purchase ? 'Issue' : 'Receipt', partnerId: invoice.partnerId } as const
+    return Promise.all([allStockDocs<StockDoc>({ ...f, status: 'Draft' }), purchase ? allStockDocs<StockDoc>({ ...f, status: 'Posted' }) : []]).then(r => setReceipts(r.flat()))
+  }, [purchase, invoice.partnerId])
   useEffect(() => { loadReceipts() }, [loadReceipts])
 
   const makeReceipt = () => run(async () => {
