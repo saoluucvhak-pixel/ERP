@@ -45,7 +45,7 @@ public static class AdminEndpoints
             await s.ChangeOwnPasswordAsync(user.Id, session.Id, r.CurrentPassword, r.NewPassword, http.ClientSource());
             return Results.NoContent();
         });
-        // Quyền của người dùng tại công ty đang chọn (header X-Company-Id): giao diện dùng để ẩn chức năng không được phép (xuất file chạy ở trình duyệt nên máy chủ không chặn được, chỉ chặn dữ liệu gốc).
+        // Quyền của người dùng tại công ty đang chọn (header X-Company-Id): giao diện dùng để ẩn chức năng không được phép (xuất Excel còn phải được máy chủ cho phép ở POST /api/exports).
         app.MapGet("/api/me/permissions", async (HttpContext http) =>
         {
             var ctx = await http.SessionAsync();

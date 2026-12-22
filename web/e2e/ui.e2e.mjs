@@ -352,6 +352,17 @@ test('data.export: người chỉ có quyền xem (kiểm toán nội bộ) khô
   const chief = await openAs('ktt', creds.users.ktt)
   await visible(chief, 'button:has-text("Xuất Excel")')
   assert.ok(await chief.locator('button:has-text("Xuất Excel")').count() > 0, 'kế toán trưởng có data.export')
+  const [asked, file] = await Promise.all([
+    chief.waitForResponse(r => r.url().endsWith('/api/exports')), chief.waitForEvent('download'),
+    chief.locator('button:has-text("Xuất Excel")').first().click()])
+  assert.equal(asked.status(), 204, 'máy chủ cho phép trước khi tạo tệp')
+  assert.match(file.suggestedFilename(), /\.xlsx$/)
+  // Quyền bị máy chủ từ chối thì không có tệp nào được tạo, dù nút đang hiện.
+  await chief.route('**/api/exports', r => r.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: 'FORBIDDEN', message: 'Không có quyền xuất dữ liệu.' }) }))
+  let extra = 0; chief.on('download', () => extra++)
+  await chief.locator('button:has-text("Xuất Excel")').first().click()
+  await visible(chief, 'text=Không có quyền xuất dữ liệu.')
+  assert.equal(extra, 0, 'bị từ chối thì không tải tệp')
   await chief.close()
 })
 

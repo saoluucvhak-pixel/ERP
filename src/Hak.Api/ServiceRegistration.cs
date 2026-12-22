@@ -24,6 +24,7 @@ public static class ServiceRegistration
     {
         services.AddScoped<Hak.Application.Attachments.AttachmentService>();
         services.AddScoped<AuditService>();
+        services.AddScoped<DataExportService>();
         services.AddScoped<SetupService>();
         services.AddScoped<CatalogImportService>();
         services.AddScoped<AccountingEngine>();

@@ -32,5 +32,5 @@ Hóa đơn điều chỉnh còn trong sổ mà HĐĐT của nó có trạng thá
 Kế toán trưởng chốt: giữ chặn, báo rõ lý do. Phiên bản bảng lương đã nhận không dùng lại, kể cả khi chứng từ đã đảo hoặc hủy. Trước đây xem trước báo `VALID` rồi lúc nhập mới bị từ chối với thông báo chung ("Mã đã tồn tại"); nay cả hai bước trả `VERSION_USED` kèm số chứng từ và cách xử lý (tăng số phiên bản). Phân hệ lương vì vậy KHÔNG dùng `SourceKeys`. Không migration. Test: `SameVersionAfterReversalOrCancellation_*`.
 
 ## Còn mở
-- SEC-02: chưa kiểm tra lại trong đợt này, giữ nguyên trạng thái trong `BUG_REGISTER.md`.
+- SEC-02: chưa kiểm tra lại trong đợt này; đã xử lý ở đợt sau cùng ngày, xem `BUG_REGISTER.md`.
 - Dữ liệu cũ đã bị ảnh hưởng (lãi vay thiếu, chứng từ vay đã đảo trong kỳ đã trích) không tự sửa; đối chiếu ở màn Vay.
