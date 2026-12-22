@@ -31,6 +31,8 @@ Ghi sổ ACID; sổ cái/sổ kho/phân bổ/kết quả đo bất biến (inter
 ## Đã trả lời 22/12/2026
 - Đối chiếu GTGT: hóa đơn **điều chỉnh** đã ghi sổ mà không có HĐĐT tương ứng **phải báo chênh lệch** như hóa đơn thường (đã làm, `VatService.ReconcileAsync`).
 
+- Nhập lại **cùng phiên bản bảng lương** sau khi đảo/hủy chứng từ: **giữ chặn, báo rõ lý do** (`VERSION_USED`, cả lúc xem trước); muốn nhập lại phải tăng `source_version`. Phân hệ lương không dùng `SourceKeys` là chủ ý.
+
 ## Đã trả lời 16/10/2026 (hỏi gộp một lần)
 - Sao kê không mã giao dịch, trùng tiền + ngày với đúng một bút toán: **chỉ gợi ý, bắt xác nhận tay** (không tự khớp).
 - Khấu hao/phân bổ tháng đầu–cuối: mặc định **tròn tháng** (từng thẻ vẫn đổi được).

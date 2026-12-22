@@ -5,7 +5,7 @@ import { formatDate, formatMoney, today } from './money'
 
 interface Totals { employees: number; gross: string; socialInsurance: string; healthInsurance: string; unemploymentInsurance: string; personalIncomeTax: string; otherDeduction: string; net: string; employerContributions: string }
 interface ImportResult {
-  packageId: string; sourceId: string; sourceVersion: string; mode: string; outcome: 'VALID' | 'CREATED' | 'DUPLICATE' | 'CONFLICT' | 'INVALID'
+  packageId: string; sourceId: string; sourceVersion: string; mode: string; outcome: 'VALID' | 'CREATED' | 'DUPLICATE' | 'CONFLICT' | 'VERSION_USED' | 'INVALID'
   totals: Totals | null; voucherNumber: string | null; errors: { code: string; message: string; line: number | null }[]
 }
 interface Sheet { id: string; sourceId: string; sourceVersion: string; periodFrom: string; periodTo: string; postingDate: string; description: string; voucherNumber: string; voucherStatus: string; employees: number; gross: string; net: string }
@@ -13,7 +13,7 @@ interface SummaryRow { employeeId: string; employeeCode: string; employeeName: s
 
 const OUTCOME_VI: Record<ImportResult['outcome'], string> = {
   VALID: 'Hợp lệ (xem trước — chưa ghi gì)', CREATED: 'Đã nhập, lập chứng từ nháp', DUPLICATE: 'Đã nhập phiên bản này trước đây',
-  CONFLICT: 'Xung đột: phiên bản khác đang có hiệu lực', INVALID: 'Không hợp lệ — không ghi gì',
+  CONFLICT: 'Xung đột: phiên bản khác đang có hiệu lực', VERSION_USED: 'Phiên bản này đã dùng — cần tăng số phiên bản', INVALID: 'Không hợp lệ — không ghi gì',
 }
 
 export function PayrollView() {
