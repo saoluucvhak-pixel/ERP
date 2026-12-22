@@ -153,6 +153,43 @@ public class PayrollTests
         Assert.Equal(2, await s.Db.PayrollSheets.CountAsync());
     }
 
+    /// <summary>
+    /// Kế toán trưởng chốt 22/12/2026: phiên bản đã nhận không dùng lại, kể cả khi chứng từ đã đảo / hủy; xem trước phải báo như lúc nhập, kèm lý do.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "đã đảo")]
+    [InlineData(false, "đã hủy")]
+    public async Task SameVersionAfterReversalOrCancellation_IsRefusedWithReason_AlreadyInPreview(bool reverse, string reason)
+    {
+        using var h = await HostAsync();
+        using var s = h.NewScope();
+        var first = await s.Payroll.ProcessAsync(h.Preparer, Package(h, "PKG-PAY-0001", "1", March()), commit: true);
+        if (reverse)
+        {
+            await PostAsync(h, s, first.VoucherId!.Value);
+            await s.Engine.ReverseAsync(h.Approver, first.VoucherId!.Value, new(2026, 3, 31), "Đảo nhầm");
+        }
+        else await s.Engine.CancelAsync(h.Preparer, first.VoucherId!.Value, "Hủy nhầm");
+        var vouchers = await s.Db.Vouchers.CountAsync();
+
+        foreach (var commit in new[] { false, true })
+        {
+            var again = await s.Payroll.ProcessAsync(h.Preparer, Package(h, "PKG-PAY-0002", "1", March()), commit);
+            Assert.Equal(("VERSION_USED", first.VoucherId, first.VoucherNumber), (again.Outcome, again.VoucherId, again.VoucherNumber));
+            var error = Assert.Single(again.Errors);
+            Assert.Equal(ErrorCodes.DuplicateSource, error.Code);
+            Assert.Contains(reason, error.Message);
+            Assert.Contains("tăng số phiên bản", error.Message);
+        }
+        Assert.Equal((1, vouchers, 1), (await s.Db.PayrollSheets.CountAsync(), await s.Db.Vouchers.CountAsync(), await s.Db.ImportBatches.CountAsync()));
+
+        // Cùng số liệu, phiên bản mới: nhập được. Khi đó gửi lại phiên bản 1 vẫn báo đã dùng, không khuyên đảo phiên bản đang hiệu lực.
+        Assert.Equal("CREATED", (await s.Payroll.ProcessAsync(h.Preparer, Package(h, "PKG-PAY-0003", "2", March()), commit: true)).Outcome);
+        Assert.Equal("VERSION_USED", (await s.Payroll.ProcessAsync(h.Preparer, Package(h, "PKG-PAY-0004", "1", March()), commit: false)).Outcome);
+        Assert.Equal("DUPLICATE", (await s.Payroll.ProcessAsync(h.Preparer, Package(h, "PKG-PAY-0005", "2", March()), commit: false)).Outcome);
+        Assert.Equal("CONFLICT", (await s.Payroll.ProcessAsync(h.Preparer, Package(h, "PKG-PAY-0006", "3", March()), commit: false)).Outcome);
+    }
+
     [Fact]
     public async Task InvalidSheets_AreRejectedWithReasons_AndNothingIsWritten()
     {

@@ -23,7 +23,8 @@ namespace Hak.Application.Payroll;
 public sealed record PayrollTotals(int Employees, decimal Gross, decimal SocialInsurance, decimal HealthInsurance, decimal UnemploymentInsurance,
     decimal PersonalIncomeTax, decimal OtherDeduction, decimal Net, decimal EmployerContributions);
 
-/// <summary>Outcome: VALID (dry run), CREATED, DUPLICATE (same version already imported), CONFLICT (another version still in effect), INVALID.</summary>
+/// <summary>Outcome: VALID (dry run), CREATED, DUPLICATE (same version already imported), CONFLICT (another version still in effect),
+/// VERSION_USED (this version was imported and its voucher reversed / cancelled: a version is never reused, send a higher one), INVALID.</summary>
 public sealed record PayrollImportResult(string PackageId, string SourceId, string SourceVersion, string Mode, string Outcome, PayrollTotals? Totals,
     Guid? VoucherId, string? VoucherNumber, IReadOnlyList<ImportError> Errors, IReadOnlyList<VoucherLineInput> PreviewLines);
 
@@ -75,12 +76,19 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
             string? voucherNumber = null, IReadOnlyList<VoucherLineInput>? lines = null)
             => new(packageId, sourceId, sourceVersion, commit ? "COMMIT" : "DRY_RUN", outcome, totals, voucherId, voucherNumber, errors ?? [], lines ?? []);
 
-        // An earlier version still in effect (voucher not cancelled / reversed) blocks a new one: no silent overwrite.
-        var previous = await (from s in db.PayrollSheets
+        var received = await (from s in db.PayrollSheets
                               join v in db.Vouchers on s.VoucherId equals v.Id
                               where s.CompanyId == ctx.CompanyId && s.SourceSystem == sourceSystem && s.SourceId == sourceId
-                                    && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed
-                              select new { s.SourceVersion, v.Id, v.Number, v.Status }).AsNoTracking().FirstOrDefaultAsync();
+                              select new { s.SourceVersion, v.Id, v.Number, v.Status }).AsNoTracking().ToListAsync();
+        // A received version is immutable evidence and is never reused, even after its voucher was reversed / cancelled (quyết định 22/12/2026).
+        // Reported here so the preview says the same as the commit; the unique index on payroll_sheets remains the backstop.
+        var used = received.FirstOrDefault(r => r.SourceVersion == sourceVersion && r.Status is (VoucherStatus.Cancelled or VoucherStatus.Reversed));
+        if (used is not null)
+            return Result("VERSION_USED", errors: [new(ErrorCodes.DuplicateSource,
+                $"Bảng lương {sourceId} phiên bản {sourceVersion} đã nhận trước đây và chứng từ {used.Number} {(used.Status == VoucherStatus.Reversed ? "đã đảo" : "đã hủy")}; mỗi phiên bản chỉ nhập một lần. Muốn nhập lại (kể cả khi số liệu không đổi), tăng số phiên bản ở phần mềm lương rồi xuất gói mới.")],
+                voucherId: used.Id, voucherNumber: used.Number);
+        // An earlier version still in effect (voucher not cancelled / reversed) blocks a new one: no silent overwrite.
+        var previous = received.FirstOrDefault(r => r.Status is not (VoucherStatus.Cancelled or VoucherStatus.Reversed));
         if (previous is not null)
             return previous.SourceVersion == sourceVersion
                 ? Result("DUPLICATE", voucherId: previous.Id, voucherNumber: previous.Number)
