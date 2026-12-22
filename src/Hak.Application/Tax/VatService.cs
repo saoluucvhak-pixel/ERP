@@ -246,9 +246,11 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
         }
 
         var einvoiceKeys = einvoices.Select(e => Key(e.Direction, e.SellerTaxCode, e.Series, e.Number)).ToHashSet();
-        foreach (var b in books.Where(b => b.Purpose == InvoicePurpose.Normal && b.PostingDate >= from && b.PostingDate <= to && !seenBookIds.Contains(b.InvoiceId)))
+        // Hóa đơn điều chỉnh cũng phải có HĐĐT riêng (kế toán trưởng chốt 22/12/2026); ngày xét là ngày kê khai (ngày nhận hóa đơn nếu có chứng cứ).
+        foreach (var b in books.Where(b => BookTaxDate(b) >= from && BookTaxDate(b) <= to && !seenBookIds.Contains(b.InvoiceId)))
         {
-            var label = $"{(b.Direction == TaxDirection.Input ? "Đầu vào" : "Đầu ra")} {b.Number} {b.Series}/{b.InvoiceNo}";
+            var adjustment = b.Purpose != InvoicePurpose.Normal;
+            var label = $"{(b.Direction == TaxDirection.Input ? "Đầu vào" : "Đầu ra")}{(adjustment ? " (điều chỉnh)" : "")} {b.Number} {b.Series}/{b.InvoiceNo}";
             if (b.Direction == TaxDirection.Input && string.IsNullOrWhiteSpace(b.CounterpartyTaxCode))
             {
                 diffs.Add(new(TaxDiffType.PartnerTaxCodeMissing, b.Direction, label, null, b.AmountBeforeVat, null, b.VatAmount, b.VatAmount,
@@ -258,7 +260,10 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
             var key = Key(b.Direction, b.Direction == TaxDirection.Output ? own : b.CounterpartyTaxCode, b.Series, b.InvoiceNo);
             if (einvoiceKeys.Contains(key)) continue; // issued in another period: reported above as period difference
             diffs.Add(new(TaxDiffType.MissingEInvoice, b.Direction, label, null, b.AmountBeforeVat, null, b.VatAmount, b.VatAmount,
-                b.Direction == TaxDirection.Input ? "Sổ có hóa đơn đầu vào nhưng không có trong dữ liệu HĐĐT: tra cứu hóa đơn trên hệ thống; không khấu trừ khi chưa xác thực."
+                adjustment ? (b.Direction == TaxDirection.Input
+                        ? "Sổ có hóa đơn điều chỉnh đầu vào nhưng không có trong dữ liệu HĐĐT: yêu cầu người bán lập hóa đơn điều chỉnh hoặc nhập bổ sung dữ liệu HĐĐT."
+                        : "Sổ có hóa đơn điều chỉnh đầu ra nhưng không có HĐĐT tương ứng: phát hành hóa đơn điều chỉnh hoặc nhập bổ sung dữ liệu HĐĐT.")
+                : b.Direction == TaxDirection.Input ? "Sổ có hóa đơn đầu vào nhưng không có trong dữ liệu HĐĐT: tra cứu hóa đơn trên hệ thống; không khấu trừ khi chưa xác thực."
                                                   : "Sổ có doanh thu nhưng không có HĐĐT tương ứng: kiểm tra việc xuất hóa đơn.", b.InvoiceId));
         }
 
