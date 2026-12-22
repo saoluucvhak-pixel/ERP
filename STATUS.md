@@ -4,6 +4,10 @@
 
 `AWAITING_REAL_DATA_VALIDATION` — xuất Excel nay phải được máy chủ cho phép (`POST /api/exports`, quyền `data.export`) và để lại nhật ký; bị từ chối thì không tạo tệp. Hàng chờ trả lương đã kín từ đợt SEC-02b, kiểm lại đúng với mọi vai trò mặc định. Theo quyết định của kế toán trưởng: sổ / công nợ lương theo từng người và tệp CSV chuyển tiền giữ nguyên người xem, người tải. Không migration, không vai trò nào đổi quyền. **611/611 backend** (126 domain + 485 SQLite), **77/77 frontend**, **17/17 E2E**, build đạt, lint không lỗi. CI của PR 109 đạt cả trên PostgreSQL. Chi tiết: `docs/audit/BUG_REGISTER.md` (SEC-02, SEC-02b).
 
+## Đối chiếu GTGT: hóa đơn điều chỉnh có HĐĐT đã hủy / thay thế — 22/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — hóa đơn điều chỉnh còn trong sổ mà HĐĐT của nó đã bị hủy hoặc thay thế nay được báo chênh lệch như hóa đơn thường. Không migration, không đổi giao diện. **610/610 backend** (126 domain + 484 SQLite). Chi tiết: `docs/audit/2026-12-22-review-fixes.md`.
+
 ## Nhập lại bảng lương sau khi đảo / hủy — 22/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — theo quyết định của kế toán trưởng, phiên bản bảng lương đã nhận vẫn không dùng lại được sau khi đảo/hủy chứng từ, nhưng nay báo rõ lý do (`VERSION_USED`) ngay ở bước xem trước. Không migration. **611/611 backend** (126 domain + 485 SQLite), **77/77 frontend**, build đạt; chưa chạy PostgreSQL và E2E đợt này. Chi tiết: `docs/audit/2026-12-22-review-fixes.md`.
