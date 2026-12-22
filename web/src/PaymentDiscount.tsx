@@ -5,6 +5,7 @@ import { addMoney, formatDate, formatMoney, today } from './money'
 import { matchesQuery } from './filter'
 import { SmartFilter, useFilterState } from './SmartFilter'
 import { PaymentDiscountReports } from './PaymentDiscountReports'
+import { useFresh } from './fresh'
 
 interface OpenRow { journalLineId: string; voucherNumber: string; postingDate: string; open: string; description: string | null }
 interface Cand { invoiceId: string; invoiceNumber: string; invoiceSeries: string; invoiceNo: string; invoiceDate: string; partnerCode: string; partnerName: string; percent: string; days: number; deadline: string; daysLeft: number
@@ -15,32 +16,35 @@ export function PaymentDiscountView() {
   const { accounts, partners } = useCatalog()
   const [kind] = useState<'Purchase' | 'Sales'>(() => navStore.kind ?? 'Purchase')   // chiều do phân hệ đang mở quyết định
   const [asOf, setAsOf] = useState(today())
-  const [rows, setRows] = useState<Cand[]>([])
+  const { value: cands, ready, load: fetchRows } = useFresh<Cand[]>(`${kind}|${asOf}`)
+  const rows = cands ?? []
   const [f, pf, cf] = useFilterState('paydiscount')
   const [dlg, setDlg] = useState<{ c: Cand; cash: string; date: string } | null>(null)
   const [info, setInfo] = useState('')
   const [showReports, setShowReports] = useState(false)
-  const [picked, setPicked] = useState<string[]>([])                       // hóa đơn chọn để thanh toán gộp một chứng từ
+  const [picked, setPicked] = useState<{ id: string; label: string }[]>([])                       // hóa đơn chọn để thanh toán gộp một chứng từ
   const [multi, setMulti] = useState<{ ids: string[]; partner: string; cash: string; date: string } | null>(null)
   // Chiết khấu thanh toán độc lập: không xuất hóa đơn nên không ghép với hóa đơn — chọn khoản công nợ còn mở của đối tượng.
   const [solo, setSolo] = useState<{ partner: string; items: OpenRow[]; item: string; cash: string; date: string; discount: string; evidence: string } | null>(null)
-  const { busy, error, run } = useAction()
-  const load = useCallback(() => run(async () => setRows(await get<Cand[]>(`/payment-discounts?kind=${kind}&asOf=${asOf}`))), [run, kind, asOf])
+  const { busy, error, setError, run } = useAction()
+  const load = useCallback(() => run(() => fetchRows(() => get<Cand[]>(`/payment-discounts?kind=${kind}&asOf=${asOf}`))), [run, fetchRows, kind, asOf])
   useEffect(() => { load() }, [load])
   const shown = rows.filter(r => (!f.chip || (f.chip === 'open' ? !r.expired : f.chip === 'soon' ? !r.expired && r.daysLeft <= 3 : r.expired)) && matchesQuery(`${r.invoiceNumber} ${r.invoiceSeries}/${r.invoiceNo} ${r.partnerCode} ${r.partnerName}`, Number(r.open), f.q))
   const purchase = kind === 'Purchase'
+  // Hóa đơn đã chọn nhưng không còn trong danh sách của ngày đang xem (hết mở, đã có chứng từ): nêu rõ và bắt chọn lại, không gửi ID ẩn.
+  const valid = rows.filter(r => picked.some(p => p.id === r.invoiceId) && !r.voucherNumber)
+  const dropped = cands ? picked.filter(p => !valid.some(r => r.invoiceId === p.id)) : []
   return (
     <>
       <div className="toolbar"><h2>{purchase ? 'Chiết khấu thanh toán được hưởng (hóa đơn mua)' : 'Chiết khấu thanh toán cho khách (hóa đơn bán)'}</h2>
         <label>Tính đến ngày<input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
         <button onClick={() => setShowReports(x => !x)}>{showReports ? 'Ẩn báo cáo' : 'Báo cáo'}</button>
-        <button disabled={picked.length < 2} title="Chọn từ 2 hóa đơn của cùng một đối tượng; chiết khấu tính riêng từng hóa đơn" onClick={() => {
-          const sel = rows.filter(r => picked.includes(r.invoiceId))
-          if (new Set(sel.map(r => r.partnerCode)).size !== 1) { setInfo('Chỉ gộp các hóa đơn của cùng một đối tượng.'); return }
-          setMulti({ ids: picked, partner: sel[0].partnerId ?? '', cash: '', date: asOf })
-        }}>Thanh toán gộp ({picked.length})…</button>
+        <button disabled={!ready || dropped.length > 0 || valid.length < 2} title="Chọn từ 2 hóa đơn của cùng một đối tượng; chiết khấu tính riêng từng hóa đơn" onClick={() => {
+          if (new Set(valid.map(r => r.partnerId)).size !== 1 || !valid[0].partnerId) { setError(new Error('Chỉ gộp các hóa đơn của cùng một đối tượng.')); return }
+          setMulti({ ids: valid.map(r => r.invoiceId), partner: valid[0].partnerId, cash: '', date: asOf })
+        }}>Thanh toán gộp ({valid.length})…</button>
         <button onClick={() => setSolo({ partner: '', items: [], item: '', cash: '', date: asOf, discount: '', evidence: '' })}>Chiết khấu không theo hóa đơn…</button>
-        <ExportButton fileName={`Chiet_khau_thanh_toan_${kind}_${asOf}`} sheet="Chiết khấu thanh toán" disabled={shown.length === 0}
+        <ExportButton fileName={`Chiet_khau_thanh_toan_${kind}_${asOf}`} sheet="Chiết khấu thanh toán" disabled={!ready || shown.length === 0}
           columns={[{ header: 'Hóa đơn', width: 18 }, { header: 'Ngày HĐ', width: 12 }, { header: 'Đối tượng', width: 30 }, { header: 'Hạn hưởng', width: 12 }, { header: 'Còn mở', numeric: true, width: 16 }, { header: 'Chiết khấu', numeric: true, width: 14 }, { header: purchase ? 'Thực trả' : 'Thực thu', numeric: true, width: 16 }]}
           rows={shown.map(r => [`${r.invoiceSeries}/${r.invoiceNo}`, r.invoiceDate, `${r.partnerCode} – ${r.partnerName}`, r.deadline, r.open, r.discount, r.cashToPay])} /></div>
       <FlowStrip steps={[
@@ -52,12 +56,14 @@ export function PaymentDiscountView() {
       {showReports && <PaymentDiscountReports kind={kind} />}
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
+      {dropped.length > 0 && <div className="msg error" role="alert">Hóa đơn đã chọn không còn đủ điều kiện ở ngày {formatDate(asOf)}: {dropped.map(d => d.label).join(', ')}. Bỏ các hóa đơn này rồi chọn lại trước khi thanh toán gộp.
+        {' '}<button onClick={() => setPicked(p => p.filter(x => !dropped.some(d => d.id === x.id)))}>Bỏ hóa đơn không còn hợp lệ</button></div>}
       <SmartFilter label="Chiết khấu thanh toán" state={f} patch={pf} clear={cf} shown={shown.length} total={rows.length} placeholder="Tìm hóa đơn, đối tượng, số tiền"
         chips={[{ key: 'open', label: 'Còn hạn', count: rows.filter(r => !r.expired).length }, { key: 'soon', label: 'Sắp hết hạn (≤ 3 ngày)', count: rows.filter(r => !r.expired && r.daysLeft <= 3).length }, { key: 'expired', label: 'Quá hạn', count: rows.filter(r => r.expired).length }]} />
       <div className="scroll"><table className="grid">
         <thead><tr><th /><th>Hóa đơn</th><th>Đối tượng</th><th className="num">CK</th><th>Hạn hưởng</th><th className="num">Còn mở</th><th className="num">Chiết khấu</th><th className="num">{purchase ? 'Thực trả' : 'Thực thu'}</th><th /></tr></thead>
         <tbody>{shown.map(r => <tr key={r.invoiceId} style={{ opacity: r.expired ? 0.6 : undefined }}>
-          <td><input type="checkbox" aria-label="Chọn thanh toán gộp" disabled={!!r.voucherNumber} checked={picked.includes(r.invoiceId)} onChange={e => setPicked(p => e.target.checked ? [...p, r.invoiceId] : p.filter(x => x !== r.invoiceId))} /></td>
+          <td><input type="checkbox" aria-label="Chọn thanh toán gộp" disabled={!!r.voucherNumber} checked={picked.some(p => p.id === r.invoiceId)} onChange={e => setPicked(p => e.target.checked ? [...p, { id: r.invoiceId, label: `${r.invoiceSeries}/${r.invoiceNo}` }] : p.filter(x => x.id !== r.invoiceId))} /></td>
           <td>{r.invoiceSeries}/{r.invoiceNo}<div className="muted">{r.invoiceNumber} · {formatDate(r.invoiceDate)}</div></td><td>{r.partnerCode} – {r.partnerName}</td>
           <td className="num" title={r.termsText ?? undefined}>{formatMoney(r.percent)}% / {r.days} ngày{r.termsText && r.termsText.includes(',') ? <div className="muted">{r.termsText}</div> : null}</td>
           <td>{formatDate(r.deadline)}<div className="muted">{r.expired ? 'đã quá hạn' : r.daysLeft === 0 ? 'hôm nay là hạn cuối' : `còn ${r.daysLeft} ngày`}</div></td>

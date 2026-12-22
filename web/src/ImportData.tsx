@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { get, post, type Account } from './api'
 import { ErrorBox, useAction } from './common'
+import { useFresh } from './fresh'
 import { formatMoney, today } from './money'
 import { excelDate, headerKey, readSheetFile } from './sheetread'
 import { downloadXlsx } from './xlsx'
@@ -180,8 +181,8 @@ function mapSheet(grid: string[][], fields: Field[]) {
 export function ImportData({ initialKind = 'accounts' }: { initialKind?: string }) {
   const [kind, setKind] = useState<keyof typeof KINDS>(initialKind in KINDS ? initialKind : 'accounts')
   const [fileName, setFileName] = useState('')
-  const [sheet, setSheet] = useState<ReturnType<typeof mapSheet>>(null)
-  const [result, setResult] = useState<Result | null>(null)
+  const [sheet, setSheet] = useState<(NonNullable<ReturnType<typeof mapSheet>> & { id: number }) | null>(null)
+  const readSeq = useRef(0)   // chỉ nhận tệp được chọn sau cùng
   const [date, setDate] = useState(() => `${today().slice(0, 4)}-01-01`)
   const [description, setDescription] = useState('')
   const [counter, setCounter] = useState('')
@@ -191,15 +192,18 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
   useEffect(() => { if (kind === 'stock' && accounts.length === 0) get<Account[]>('/accounts').then(setAccounts).catch(() => undefined) }, [kind, accounts.length])
   const dated = kind === 'opening' || kind === 'stock'
   const k = KINDS[kind]
-  const reset = () => { setSheet(null); setResult(null); setFileName('') }
+  const reset = () => { readSeq.current++; setSheet(null); setFileName('') }
+  const payload = !sheet ? null : kind === 'opening' ? { date, description: description || null, rows: sheet.rows }
+    : kind === 'stock' ? { date, counterAccountCode: counter, description: description || null, rows: sheet.rows }
+    : kind === 'assets' ? { openingVoucherNumber: opb, rows: sheet.rows }
+    : { rows: sheet.rows }
+  // Kết quả kiểm tra gắn với toàn bộ nội dung sẽ gửi (loại, ngày, tài khoản, diễn giải, số OPB, từng dòng): đổi bất kỳ phần nào thì phải kiểm tra lại.
+  const checkKey = JSON.stringify([kind, sheet?.id, date, description, counter, opb])
+  const { value: result, ready, load, clear } = useFresh<Result>(checkKey)
 
   const send = (commit: boolean) => run(async () => {
-    if (!sheet) return
-    const body = kind === 'opening' ? { date, description: description || null, rows: sheet.rows, commit }
-      : kind === 'stock' ? { date, counterAccountCode: counter, description: description || null, rows: sheet.rows, commit }
-      : kind === 'assets' ? { openingVoucherNumber: opb, rows: sheet.rows, commit }
-      : { rows: sheet.rows, commit }
-    setResult(await post<Result>(k.path, body))
+    if (!payload) return
+    await load(() => post<Result>(k.path, { ...payload, commit }))
   })
 
   return (
@@ -214,11 +218,14 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
             const f = e.target.files?.[0]
             e.target.value = ''
             if (!f) return
+            reset(); clear()
+            const mine = readSeq.current
             run(async () => {
-              setResult(null); setFileName(f.name)
-              const mapped = mapSheet(await readSheetFile(f), k.fields)
+              const grid = await readSheetFile(f).catch((e: unknown) => { if (mine === readSeq.current) throw e; return null })
+              if (!grid || mine !== readSeq.current) return   // đã chọn tệp hoặc loại dữ liệu khác trong lúc đọc
+              const mapped = mapSheet(grid, k.fields)
               if (!mapped) throw new Error('Không tìm thấy dòng tiêu đề (cần ít nhất 2 cột trùng tên với tệp mẫu trong 10 dòng đầu).')
-              setSheet(mapped)
+              setFileName(f.name); setSheet({ ...mapped, id: mine })
             })
           }} /></label>
         </div>
@@ -246,7 +253,7 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
         {sheet.rows.length > 200 && <p className="muted">(hiển thị 200 dòng đầu)</p>}
         <div className="toolbar">
           <button disabled={busy || sheet.missing.length > 0 || sheet.rows.length === 0 || (kind === 'stock' && !counter) || (kind === 'assets' && !opb)} onClick={() => send(false)}>Kiểm tra</button>
-          <button className="primary" disabled={busy || !result || result.committed || result.issues.length > 0} onClick={() => send(true)}
+          <button className="primary" disabled={busy || !ready || !result || result.committed || result.issues.length > 0} onClick={() => send(true)}
             title="Chỉ nhập khi lần kiểm tra không còn lỗi">{kind === 'vouchers' ? 'Tạo chứng từ (Nháp)' : kind === 'opening' ? 'Tạo chứng từ số dư (Nháp)' : kind === 'stock' ? 'Tạo phiếu nhập kho (Nháp)' : kind === 'assets' ? 'Tạo thẻ tài sản (Nháp)' : 'Nhập'}</button>
         </div>
       </section>}

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { get } from './api'
 import { ErrorBox, ExportButton, useAction } from './common'
 import { formatDate, formatMoney, monthStart, today } from './money'
+import { useFresh } from './fresh'
 
 interface Line { lineNo: number; accountCode: string; partnerCode: string | null; debit: string; credit: string; description: string | null }
 interface Entry { postingDate: string; voucherType: string; voucherNumber: string; description: string; amount: string; duplicate: boolean; mainJournal: string; mainJournalName: string; alsoIn: string[]; lines: Line[] }
@@ -15,7 +16,7 @@ const J_VI: Record<string, string> = { Sales: 'Bán hàng', Purchases: 'Mua hàn
  */
 export function SpecialJournalsView() {
   const [range, setRange] = useState({ from: monthStart(), to: today() })
-  const [report, setReport] = useState<Report | null>(null)
+  const { value: report, ready, load } = useFresh<Report>(`${range.from}|${range.to}`)
   const [tab, setTab] = useState('CashReceipts')
   const { busy, error, run } = useAction()
   const book = report?.books.find(b => b.journal === tab)
@@ -24,7 +25,7 @@ export function SpecialJournalsView() {
       <div className="toolbar"><h2>Sổ nhật ký đặc biệt</h2>
         <label>Từ ngày<input type="date" value={range.from} onChange={e => setRange(r => ({ ...r, from: e.target.value }))} /></label>
         <label>Đến ngày<input type="date" value={range.to} onChange={e => setRange(r => ({ ...r, to: e.target.value }))} /></label>
-        <button className="primary" disabled={busy} onClick={() => run(async () => setReport(await get<Report>(`/reports/special-journals?from=${range.from}&to=${range.to}`)))}>Xem</button></div>
+        <button className="primary" disabled={busy} onClick={() => run(() => load(() => get<Report>(`/reports/special-journals?from=${range.from}&to=${range.to}`)))}>Xem</button></div>
       <ErrorBox error={error} />
       {report && <>
         <section className="panel">
@@ -33,7 +34,7 @@ export function SpecialJournalsView() {
           <p className="muted">Mỗi bút toán chỉ có một sổ chính (ưu tiên tiền mặt: thu tiền → chi tiền → bán hàng → mua hàng) và chỉ cộng vào sổ đó; ở sổ khác bút toán vẫn hiện để tra cứu, đánh dấu "trùng" và không cộng — nên Nhật ký chung dồn từ các sổ không bị cộng hai lần.</p>
         </section>
         <div className="toolbar">{report.books.map(b => <button key={b.journal} className={tab === b.journal ? 'primary' : ''} onClick={() => setTab(b.journal)}>{J_VI[b.journal]} ({b.count}{b.duplicateCount ? ` + ${b.duplicateCount} trùng` : ''})</button>)}
-          {book && <ExportButton fileName={`${book.name.replace(/ /g, '_')}_${range.from}_${range.to}`} sheet={J_VI[book.journal]} title={book.name} subtitle={`Từ ngày ${formatDate(range.from)} đến ngày ${formatDate(range.to)}`}
+          {book && <ExportButton disabled={!ready} fileName={`${book.name.replace(/ /g, '_')}_${range.from}_${range.to}`} sheet={J_VI[book.journal]} title={book.name} subtitle={`Từ ngày ${formatDate(range.from)} đến ngày ${formatDate(range.to)}`}
             columns={[{ header: 'Ngày' }, { header: 'Số CT' }, { header: 'Diễn giải', width: 40 }, { header: 'TK' }, { header: 'Đối tượng' }, { header: 'Nợ', numeric: true }, { header: 'Có', numeric: true }, { header: 'Ghi chú', width: 30 }]}
             rows={book.entries.flatMap(e => e.lines.map((l, i) => [e.postingDate, e.voucherNumber, i === 0 ? e.description : '', l.accountCode, l.partnerCode, l.debit, l.credit, i === 0 && e.duplicate ? `Trùng — đã cộng ở ${e.mainJournalName}` : null]))} />}</div>
         {book && <div className="scroll"><table className="grid">

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, get, post, put } from './api'
 import { AccountSelect, ErrorBox, ExportButton, Modal, useAction, useCatalog } from './common'
 import { formatMoney, parseMoney, today } from './money'
+import { useFresh } from './fresh'
 import { DOMAIN_VI, METHOD_CODE, METHOD_NUM, useGroups, type GroupDomain, type GroupRow } from './groupLib'
 
 interface Entity { id: string; code: string; name: string }
@@ -134,16 +135,16 @@ function Tree({ domain }: { domain: GroupDomain }) {
 
 function Report({ domain }: { domain: GroupDomain }) {
   const [asOf, setAsOf] = useState(today())
-  const [data, setData] = useState<Summary | null>(null)
+  const { value: data, ready, load: fetchData } = useFresh<Summary>(`${domain}|${asOf}`)
   const { busy, error, run } = useAction()
-  const load = useCallback(() => run(async () => setData(await get<Summary>(`/groups/${domain}/summary?asOf=${asOf}`))), [run, domain, asOf])
+  const load = useCallback(() => run(() => fetchData(() => get<Summary>(`/groups/${domain}/summary?asOf=${asOf}`))), [run, fetchData, domain, asOf])
   useEffect(() => { load() }, [load])
   const cols = data?.columns ?? []
   const rows = data?.rows ?? []
   return (
     <>
       <div className="toolbar"><label>Tính đến ngày<input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label><button onClick={() => load()} disabled={busy}>Xem</button>
-        <ExportButton fileName={`Theo_nhom_${domain}_${asOf}`} sheet="Theo nhóm" disabled={rows.length === 0} columns={[{ header: 'Mã nhóm', width: 16 }, { header: 'Tên nhóm', width: 34 }, { header: 'Số mục', numeric: true, width: 10 }, ...cols.map(c => ({ header: c.label, numeric: true, width: 18 }))]}
+        <ExportButton fileName={`Theo_nhom_${domain}_${asOf}`} sheet="Theo nhóm" disabled={!ready || rows.length === 0} columns={[{ header: 'Mã nhóm', width: 16 }, { header: 'Tên nhóm', width: 34 }, { header: 'Số mục', numeric: true, width: 10 }, ...cols.map(c => ({ header: c.label, numeric: true, width: 18 }))]}
           rows={[...rows.map(r => [r.code, `${'  '.repeat(r.level)}${r.name}`, String(r.count), ...cols.map(c => String(r.values[c.key] ?? 0))]), ['—', 'Chưa thuộc nhóm nào', String(data?.ungroupedCount ?? 0), ...cols.map(c => String(data?.ungroupedValues[c.key] ?? 0))]]} /></div>
       <ErrorBox error={error} />
       <div className="scroll"><table className="grid">

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { get } from './api'
 import { ErrorBox, useAction } from './common'
 import { formatDate, formatMoney, today } from './money'
+import { useFresh } from './fresh'
 
 interface Missed { invoiceId: string; invoiceNumber: string; invoiceNo: string; invoiceDate: string; partnerCode: string; partnerName: string; terms: string; lastDeadline: string; daysOver: number; open: string; lostDiscount: string }
 interface Suspect { invoiceId: string; invoiceNumber: string; invoiceNo: string; partnerCode: string; partnerName: string; originalAmount: string; allocated: string; open: string; openPercent: string }
@@ -14,17 +15,15 @@ export function PaymentDiscountReports({ kind }: { kind: 'Purchase' | 'Sales' })
   const [asOf, setAsOf] = useState(today())
   const [from, setFrom] = useState(`${today().slice(0, 4)}-01-01`)
   const [to, setTo] = useState(today())
-  const [missed, setMissed] = useState<Missed[]>([])
-  const [suspect, setSuspect] = useState<Suspect[]>([])
-  const [days, setDays] = useState<Days[]>([])
-  const [effect, setEffect] = useState<Effect | null>(null)
+  const { value, load: fetchAll } = useFresh<{ missed: Missed[]; suspect: Suspect[]; days: Days[]; effect: Effect }>(`${kind}|${asOf}|${from}|${to}`)
+  const missed = value?.missed ?? [], suspect = value?.suspect ?? [], days = value?.days ?? [], effect = value?.effect
   const { error, run } = useAction()
-  const load = useCallback(() => run(async () => {
-    setMissed(await get<Missed[]>(`/payment-discounts/reports/missed?kind=${kind}&asOf=${asOf}`))
-    setSuspect(await get<Suspect[]>(`/payment-discounts/reports/suspect?kind=${kind}&asOf=${asOf}`))
-    setDays(await get<Days[]>(`/payment-discounts/reports/days?kind=${kind}&from=${from}&to=${to}`))
-    setEffect(await get<Effect>(`/payment-discounts/reports/effect?kind=${kind}&from=${from}&to=${to}`))
-  }), [run, kind, asOf, from, to])
+  const load = useCallback(() => run(() => fetchAll(async () => ({
+    missed: await get<Missed[]>(`/payment-discounts/reports/missed?kind=${kind}&asOf=${asOf}`),
+    suspect: await get<Suspect[]>(`/payment-discounts/reports/suspect?kind=${kind}&asOf=${asOf}`),
+    days: await get<Days[]>(`/payment-discounts/reports/days?kind=${kind}&from=${from}&to=${to}`),
+    effect: await get<Effect>(`/payment-discounts/reports/effect?kind=${kind}&from=${from}&to=${to}`),
+  }))), [run, fetchAll, kind, asOf, from, to])
   useEffect(() => { load() }, [load])
   return (
     <section>

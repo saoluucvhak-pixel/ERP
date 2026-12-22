@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Period } from './api'
 import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, useAction, useCatalog, FlowStrip } from './common'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, parseRate, today } from './money'
+import { useFresh } from './fresh'
 
 interface LoanRow {
   id: string; code: string; description: string; lenderCode: string; accountCode: string; currency: string | null
@@ -17,10 +18,11 @@ const STATUS_VI = { Draft: 'Nháp', Active: 'Hiệu lực', Closed: 'Đã tất 
 export function LoansView() {
   const { accounts, partners } = useCatalog()
   const [asOf, setAsOf] = useState(today())
-  const [rows, setRows] = useState<LoanRow[]>([])
+  const { value: loanRows, ready, load: fetchRows } = useFresh<LoanRow[]>(asOf)
+  const rows = loanRows ?? []
   const [runs, setRuns] = useState<Run[]>([])
   const [periods, setPeriods] = useState<Period[]>([])
-  const [recon, setRecon] = useState<ReconRow[] | null>(null)
+  const { value: recon, load: fetchRecon } = useFresh<ReconRow[]>(asOf)
   const [creating, setCreating] = useState(false)
   const [linking, setLinking] = useState<{ loan: LoanRow; items: Candidate[]; picked: string[] } | null>(null)
   const [rateFor, setRateFor] = useState<LoanRow | null>(null)
@@ -31,10 +33,10 @@ export function LoansView() {
   const { busy, error, run } = useAction()
 
   const load = useCallback(() => run(async () => {
-    setRows(await get<LoanRow[]>(`/loans?asOf=${asOf}`))
+    await fetchRows(() => get<LoanRow[]>(`/loans?asOf=${asOf}`))
     setRuns(await get<Run[]>('/loans/interest-runs'))
     setPeriods(await get<Period[]>('/periods'))
-  }), [run, asOf])
+  }), [run, fetchRows, asOf])
   useEffect(() => { load() }, [load])
 
   const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); await load() })
@@ -61,7 +63,7 @@ export function LoansView() {
         <label>Tại ngày <input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
         <button onClick={() => load()}>Tải lại</button>
         <button className="primary" onClick={() => setCreating(true)}>Thêm khế ước</button>
-        <ExportButton fileName={'So_vay_' + asOf} sheet="Sổ theo dõi vay" columns={[{ header: 'Khế ước' }, { header: 'Nội dung', width: 30 }, { header: 'Bên cho vay' }, { header: 'TK' }, { header: 'Tiền' }, { header: 'Trạng thái' },
+        <ExportButton disabled={!ready} fileName={'So_vay_' + asOf} sheet="Sổ theo dõi vay" columns={[{ header: 'Khế ước' }, { header: 'Nội dung', width: 30 }, { header: 'Bên cho vay' }, { header: 'TK' }, { header: 'Tiền' }, { header: 'Trạng thái' },
           ...['Hạn mức', 'Đã giải ngân', 'Đã trả', 'Dư nợ', 'Dư nợ nguyên tệ', 'Lãi suất %'].map(h => ({ header: h, numeric: true })), { header: 'Đáo hạn' }, { header: 'Đến hạn ≤ 12 tháng' }, { header: 'Lãi đã trích', numeric: true }]}
           rows={rows.map(r => [r.code, r.description, r.lenderCode, r.accountCode, r.currency ?? 'VND', STATUS_VI[r.status], r.contractAmount, r.drawn, r.repaid, r.outstanding, r.outstandingForeign, r.currentRatePercent, r.maturityDate, r.dueWithin12Months ? 'Có' : '', r.interestAccrued])} />
       </div>
@@ -148,7 +150,7 @@ export function LoansView() {
 
       <section className="panel">
         <div className="toolbar"><h3>Đối chiếu sổ vay ↔ sổ cái tại {formatDate(asOf)}</h3>
-          <button onClick={() => run(async () => setRecon(await get<ReconRow[]>(`/loans/reconciliation?asOf=${asOf}`)))}>Đối chiếu</button></div>
+          <button onClick={() => run(() => fetchRecon(() => get<ReconRow[]>(`/loans/reconciliation?asOf=${asOf}`)))}>Đối chiếu</button></div>
         {recon && <table className="grid"><thead><tr><th>TK</th><th>Bên cho vay</th><th className="num">Sổ cái (dư Có)</th><th className="num">Theo khế ước</th><th className="num">Đánh giá lại tỷ giá</th><th className="num">Chênh lệch</th></tr></thead>
           <tbody>{recon.map(r => <tr key={`${r.accountId}|${r.lenderId}`} className={r.difference !== '0' ? 'warn' : ''}><td>{r.accountCode}</td><td>{r.lenderCode}</td>
             <td className="num">{formatMoney(r.ledgerBalance)}</td><td className="num">{formatMoney(r.registerBalance)}</td>

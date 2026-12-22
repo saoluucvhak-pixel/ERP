@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { get, post, type OpenItem } from './api'
 import { AccountSelect, ErrorBox, PartnerSelect, useAction, useCatalog, FlowStrip } from './common'
 import { formatDate, formatMoney, parseMoney, parseRate, today } from './money'
+import { useFresh, useResetOnChange } from './fresh'
 
 interface BalanceRow {
   accountId: string; accountCode: string; partnerId: string | null; partnerCode: string | null; currency: string
@@ -11,7 +12,8 @@ interface Run { id: string; revaluationDate: string; status: 'Active' | 'Reverse
 
 export function FxView() {
   const [asOf, setAsOf] = useState(today())
-  const [rows, setRows] = useState<BalanceRow[]>([])
+  const { value: balances, ready, load: fetchRows } = useFresh<BalanceRow[]>(asOf)
+  const rows = balances ?? []
   const [runs, setRuns] = useState<Run[]>([])
   const [rates, setRates] = useState<Record<string, { debit: string; credit: string }>>({})
   const [source, setSource] = useState('')
@@ -19,10 +21,11 @@ export function FxView() {
   const { busy, error, run } = useAction()
 
   const load = useCallback(() => run(async () => {
-    setRows(await get<BalanceRow[]>(`/fx/balances?asOf=${asOf}`))
+    await fetchRows(() => get<BalanceRow[]>(`/fx/balances?asOf=${asOf}`))
     setRuns(await get<Run[]>('/fx/revaluations'))
-  }), [run, asOf])
+  }), [run, fetchRows, asOf])
   useEffect(() => { load() }, [load])
+  useResetOnChange(asOf, () => setRates({}))   // tỷ giá đã gõ là của ngày cũ
 
   const currencies = [...new Set(rows.filter(r => r.revalued && r.foreignBalance !== '0').map(r => r.currency))].sort()
   const lastActive = runs.find(r => r.status === 'Active')
@@ -79,7 +82,7 @@ export function FxView() {
           </div>)}
           <label>Nguồn tỷ giá <input value={source} onChange={e => setSource(e.target.value)} placeholder="Ngân hàng …, ngày giờ niêm yết" /></label>
         </div>
-        <button className="primary" disabled={busy || !source.trim()} onClick={revalue}>Đánh giá lại và ghi sổ</button>
+        <button className="primary" disabled={busy || !ready || !source.trim()} onClick={revalue}>Đánh giá lại và ghi sổ</button>
       </section>
 
       <section className="panel">
@@ -107,19 +110,19 @@ function FxPaymentPanel({ date, onDone }: { date: string; onDone: (msg: string) 
   const [rate, setRate] = useState('')
   const [description, setDescription] = useState('')
   const [applyDiscount, setApplyDiscount] = useState(false)      // hưởng/cấp chiết khấu thanh toán theo điều khoản hóa đơn (tính theo nguyên tệ)
-  const [items, setItems] = useState<OpenItem[]>([])
   const [picked, setPicked] = useState<Record<string, string>>({})
-  const [preview, setPreview] = useState<Preview | null>(null)
   const { busy, error, run } = useAction()
-
-  useEffect(() => {
-    // oxlint-disable-next-line react/set-state-in-effect -- đổi tài khoản/đối tượng/ngày thì xóa lựa chọn và tải lại khoản mở
-    setPicked({}); setPreview(null)
-    if (!accountId || !partnerId) { setItems([]); return }
-    get<OpenItem[]>(`/settlement/open-items?accountId=${accountId}&partnerId=${partnerId}&asOf=${date}`)
-      .then(list => setItems(list.filter(i => i.foreignCurrency && i.openForeign && i.openForeign !== '0')))
-      .catch(() => setItems([]))
-  }, [accountId, partnerId, date])
+  const itemsKey = `${accountId}|${partnerId}|${date}`
+  const { value: openItems, ready: itemsReady, load: fetchItems } = useFresh<OpenItem[]>(itemsKey)
+  const items = openItems ?? []
+  useResetOnChange(itemsKey, () => setPicked({}))
+  // Bản xem trước chỉ đúng với toàn bộ dữ liệu ảnh hưởng tới tính toán và định khoản: đổi tỷ giá, TK tiền, số tiền, chiết khấu, diễn giải… đều phải xem lại.
+  const { value: preview, ready: previewReady, load: fetchPreview, clear: clearPreview } = useFresh<Preview>(JSON.stringify([itemsKey, cashAccountId, rate, description, applyDiscount, picked]))
+  const loadItems = useCallback(() => run(async () => {
+    if (!accountId || !partnerId) return
+    await fetchItems(async () => (await get<OpenItem[]>(`/settlement/open-items?accountId=${accountId}&partnerId=${partnerId}&asOf=${date}`)).filter(i => i.foreignCurrency && i.openForeign && i.openForeign !== '0'))
+  }), [run, fetchItems, accountId, partnerId, date])
+  useEffect(() => { loadItems() }, [loadItems])
 
   const payload = () => {
     const r = parseRate(rate)
@@ -146,24 +149,28 @@ function FxPaymentPanel({ date, onDone }: { date: string; onDone: (msg: string) 
           Tỷ giá thanh toán (khi thu) <input inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)} /></label>
         <label>Diễn giải <input value={description} onChange={e => setDescription(e.target.value)} /></label>
       </div>
-      {accountId && partnerId && items.length === 0 && <p className="muted">Đối tượng không có hóa đơn ngoại tệ còn mở.</p>}
+      {accountId && partnerId && itemsReady && items.length === 0 && <p className="muted">Đối tượng không có hóa đơn ngoại tệ còn mở.</p>}
       {items.length > 0 && <table className="grid"><thead><tr><th></th><th>Chứng từ</th><th>Hạn</th><th>Loại tiền</th><th className="num">Nguyên tệ còn lại</th><th className="num">Giá trị ghi sổ còn lại</th><th className="num">Thanh toán (nguyên tệ)</th></tr></thead>
         <tbody>{items.map(i => <tr key={i.journalLineId}>
-          <td><input type="checkbox" aria-label={`Chọn ${i.voucherNumber}`} checked={i.journalLineId in picked} onChange={e => { setPreview(null); setPicked(p => {
-            const n = { ...p }; if (e.target.checked) n[i.journalLineId] = i.openForeign ?? ''; else delete n[i.journalLineId]; return n }) }} /></td>
+          <td><input type="checkbox" aria-label={`Chọn ${i.voucherNumber}`} checked={i.journalLineId in picked} onChange={e => setPicked(p => {
+            const n = { ...p }; if (e.target.checked) n[i.journalLineId] = i.openForeign ?? ''; else delete n[i.journalLineId]; return n })} /></td>
           <td>{i.voucherNumber}</td><td>{formatDate(i.dueDate)}</td><td>{i.foreignCurrency}</td>
           <td className="num">{formatMoney(i.openForeign)}</td><td className="num">{formatMoney(i.open)}</td>
           <td className="num">{i.journalLineId in picked && <input inputMode="decimal" aria-label="Nguyên tệ thanh toán" value={picked[i.journalLineId]}
-            onChange={e => { setPreview(null); setPicked(p => ({ ...p, [i.journalLineId]: e.target.value })) }} />}</td>
+            onChange={e => setPicked(p => ({ ...p, [i.journalLineId]: e.target.value }))} />}</td>
         </tr>)}</tbody></table>}
-      <label style={{ display: 'block', marginTop: 8 }}><input type="checkbox" checked={applyDiscount} onChange={e => { setPreview(null); setApplyDiscount(e.target.checked) }} /> Áp chiết khấu thanh toán theo điều khoản của hóa đơn (nguyên tệ, theo bậc và hạn tính từ ngày tiền về; áp cho mọi hóa đơn đã chọn)</label>
+      <label style={{ display: 'block', marginTop: 8 }}><input type="checkbox" checked={applyDiscount} onChange={e => setApplyDiscount(e.target.checked)} /> Áp chiết khấu thanh toán theo điều khoản của hóa đơn (nguyên tệ, theo bậc và hạn tính từ ngày tiền về; áp cho mọi hóa đơn đã chọn)</label>
       {preview && <div className="msg ok">{formatMoney(preview.foreignTotal)} {preview.currency}: tiền {formatMoney(preview.cashAmount)}, giá trị ghi sổ {formatMoney(preview.bookAmount)} →
         {preview.difference.startsWith('-') ? ' lỗ ' : ' lãi '}tỷ giá đã thực hiện {formatMoney(preview.difference.replace('-', ''))}{preview.discountForeign && preview.discountForeign !== '0' ? ` · chiết khấu thanh toán ${formatMoney(preview.discountForeign)} ${preview.currency} (ghi ${formatMoney(preview.discountBook ?? '0')})` : ''}</div>}
       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-        <button disabled={busy || !cashAccountId || !description.trim()} onClick={() => run(async () => setPreview(await post<Preview>('/fx/payments/preview', payload())))}>Xem trước</button>
-        <button className="primary" disabled={busy || !preview} onClick={() => run(async () => {
-          const v = await post<{ number: string }>('/fx/payments', payload())
-          setPicked({}); setPreview(null)
+        <button disabled={busy || !cashAccountId || !description.trim()} onClick={() => run(() => fetchPreview(() => post<Preview>('/fx/payments/preview', payload())))}>Xem trước</button>
+        <button className="primary" disabled={busy || !previewReady} onClick={() => run(async () => {
+          if (!preview) return
+          // Máy chủ tính lại và so với số vừa xem: tỷ giá bình quân, số dư hoặc khoản mở đổi ở máy khác thì từ chối, phải xem trước lại.
+          const v = await post<{ number: string }>('/fx/payments', { ...payload(), expected: { currency: preview.currency, foreignTotal: preview.foreignTotal, cashAmount: preview.cashAmount,
+            bookAmount: preview.bookAmount, difference: preview.difference, discountForeign: preview.discountForeign ?? '0', discountBook: preview.discountBook ?? '0' } })
+            .catch(e => { clearPreview(); throw e })
+          setPicked({}); clearPreview(); await loadItems()
           onDone(`Đã lập chứng từ ${v.number} (Nháp) — gửi duyệt và ghi sổ ở màn hình Chứng từ.`)
         })}>Lập chứng từ nháp</button>
       </div>

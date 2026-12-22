@@ -10,6 +10,7 @@ import { AssetUsagePanel } from './AssetUsage'
 import { SmartFilter, useFilterState } from './SmartFilter'
 import { matchesQuery, toNumber } from './filter'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today } from './money'
+import { useFresh } from './fresh'
 
 interface RegisterRow {
   method?: 'StraightLine' | 'TimeBased' | 'UnitsOfProduction' | 'DecliningBalance'; frequency?: 'Monthly' | 'Quarterly' | 'Yearly'; totalUnits?: string | null; unitName?: string | null; scheduleEndDate?: string | null
@@ -32,14 +33,16 @@ const STATUS_VI = { Draft: 'Nháp', Active: 'Đang dùng', Disposed: 'Đã ghi g
 
 /** Amount of a candidate line not yet assigned (exact string arithmetic). */
 const remaining = (c: Candidate) => addMoney([c.lineAmount, '-' + c.assigned])
+const NO_ROWS: RegisterRow[] = []
 
 export function AssetsView() {
   const { accounts } = useCatalog()
   const [asOf, setAsOf] = useState(today())
-  const [rows, setRows] = useState<RegisterRow[]>([])
+  const { value: register, ready, load: fetchRows } = useFresh<RegisterRow[]>(asOf)
+  const rows = register ?? NO_ROWS
   const [runs, setRuns] = useState<Run[]>([])
   const [periods, setPeriods] = useState<Period[]>([])
-  const [recon, setRecon] = useState<ReconRow[] | null>(null)
+  const { value: recon, load: fetchRecon } = useFresh<ReconRow[]>(asOf)
   const [detail, setDetail] = useState<Detail | null>(null)
   const [f, pf, cf] = useFilterState('assets')
   const groups = useGroups('Asset')
@@ -51,10 +54,10 @@ export function AssetsView() {
   const { busy, error, run } = useAction()
 
   const load = useCallback(() => run(async () => {
-    setRows(await get<RegisterRow[]>(`/assets?asOf=${asOf}`))
+    await fetchRows(() => get<RegisterRow[]>(`/assets?asOf=${asOf}`))
     setRuns(await get<Run[]>('/assets/depreciation-runs'))
     setPeriods(await get<Period[]>('/periods'))
-  }), [run, asOf])
+  }), [run, fetchRows, asOf])
   useEffect(() => { load() }, [load])
 
   const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); setDetail(null); await load() })
@@ -77,7 +80,7 @@ export function AssetsView() {
         <button onClick={() => load()}>Tải lại</button>
         <button className="primary" onClick={() => { setCreating(true); setDetail(null) }}>Thêm thẻ tài sản</button>
         <QrLabelsButton items={shown.filter(r => r.status === 'Active').map(r => ({ code: r.code, name: r.name }))} />
-        <ExportButton fileName={'So_TSCD_' + asOf} sheet="Sổ tài sản" columns={[{ header: 'Mã' }, { header: 'Tên', width: 30 }, { header: 'Loại' }, { header: 'Trạng thái' }, { header: 'TK' }, { header: 'Ngày sử dụng' },
+        <ExportButton disabled={!ready} fileName={'So_TSCD_' + asOf} sheet="Sổ tài sản" columns={[{ header: 'Mã' }, { header: 'Tên', width: 30 }, { header: 'Loại' }, { header: 'Trạng thái' }, { header: 'TK' }, { header: 'Ngày sử dụng' },
           { header: 'Số tháng', numeric: true }, { header: 'Nguyên giá', numeric: true }, { header: 'Hao mòn / đã phân bổ', numeric: true }, { header: 'Còn lại', numeric: true }, { header: 'Ngày ghi giảm' }]}
           rows={rows.map(r => [r.code, r.name, CLASS_VI[r.class], STATUS_VI[r.status], r.assetAccountCode, r.inServiceDate, String(r.usefulLifeMonths), r.originalCost, r.accumulated, r.netBookValue, r.disposalDate])} />
       </div>
@@ -177,7 +180,7 @@ export function AssetsView() {
 
       <section className="panel">
         <div className="toolbar"><h3>Đối chiếu sổ tài sản ↔ sổ cái tại {formatDate(asOf)}</h3>
-          <button onClick={() => run(async () => setRecon(await get<ReconRow[]>(`/assets/reconciliation?asOf=${asOf}`)))}>Đối chiếu</button></div>
+          <button onClick={() => run(() => fetchRecon(() => get<ReconRow[]>(`/assets/reconciliation?asOf=${asOf}`)))}>Đối chiếu</button></div>
         {recon && <table className="grid"><thead><tr><th>TK</th><th>Nội dung</th><th className="num">Sổ tài sản</th><th className="num">Sổ cái</th><th className="num">Chênh lệch</th></tr></thead>
           <tbody>{recon.map(r => <tr key={r.accountId} className={r.difference !== '0' ? 'warn' : ''}><td>{r.accountCode}</td><td>{r.kind}</td>
             <td className="num">{formatMoney(r.registerBalance)}</td><td className="num">{formatMoney(r.ledgerBalance)}</td><td className="num">{formatMoney(r.difference)}</td></tr>)}</tbody></table>}

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { get, post, session, type OpenItem, type TrialBalanceRow } from './api'
 import { AccountSelect, ErrorBox, ExportButton, navStore, PartnerSelect, PrintSheet, PrintedAt, printSheet, TYPE_VI, useAction, useCatalog } from './common'
 import { addMoney, amountInWords, formatDate, formatMoney, parseMoney, today } from './money'
+import { useFresh, useResetOnChange } from './fresh'
 
 const firstOfMonth = () => today().slice(0, 8) + '01'
 
@@ -9,9 +10,9 @@ export function TrialBalanceView() {
   const [from, setFrom] = useState(firstOfMonth())
   const [to, setTo] = useState(today())
   const [rollup, setRollup] = useState(true)
-  const [data, setData] = useState<{ isBalanced: boolean; rows: TrialBalanceRow[]; groups: TrialBalanceRow[]; totals: Record<string, string> } | null>(null)
+  const { value: data, ready, load: fetchData } = useFresh<{ isBalanced: boolean; rows: TrialBalanceRow[]; groups: TrialBalanceRow[]; totals: Record<string, string> }>(`${from}|${to}|${rollup}`)
   const { busy, error, run } = useAction()
-  const load = () => run(async () => setData(await get(`/reports/trial-balance?from=${from}&to=${to}&rollup=${rollup}`)))
+  const load = () => run(() => fetchData(() => get(`/reports/trial-balance?from=${from}&to=${to}&rollup=${rollup}`)))
   const t = data?.totals
   // Parent (summary) accounts interleaved with their children by account code; they never enter the totals.
   const lines = data ? [...data.rows, ...(data.groups ?? [])].sort((a, b) => (a.accountCode < b.accountCode ? -1 : a.accountCode > b.accountCode ? 1 : (b.isGroup ? 1 : 0) - (a.isGroup ? 1 : 0))) : []
@@ -20,11 +21,11 @@ export function TrialBalanceView() {
     <>
       <div className="toolbar">
         <h2>Bảng cân đối số phát sinh</h2>
-        <label>Từ ngày<input type="date" value={from} onChange={e => { setFrom(e.target.value); setData(null) }} /></label>
-        <label>Đến ngày<input type="date" value={to} onChange={e => { setTo(e.target.value); setData(null) }} /></label>
+        <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
+        <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
         <label><input type="checkbox" checked={rollup} onChange={e => setRollup(e.target.checked)} /> Cộng dồn TK tổng hợp</label>
         <button className="primary" onClick={load} disabled={busy}>Xem</button>
-        <ExportButton fileName={`BCDPS_${from}_${to}`} sheet="BCĐPS" title="Bảng cân đối số phát sinh" subtitle={`Từ ngày ${from.split('-').reverse().join('/')} đến ngày ${to.split('-').reverse().join('/')}`} disabled={!data}
+        <ExportButton fileName={`BCDPS_${from}_${to}`} sheet="BCĐPS" title="Bảng cân đối số phát sinh" subtitle={`Từ ngày ${from.split('-').reverse().join('/')} đến ngày ${to.split('-').reverse().join('/')}`} disabled={!ready}
           columns={[{ header: 'TK' }, { header: 'Tên tài khoản', width: 40 }, ...['Dư đầu Nợ', 'Dư đầu Có', 'PS Nợ', 'PS Có', 'Dư cuối Nợ', 'Dư cuối Có'].map(h => ({ header: h, numeric: true }))]}
           rows={[...lines.map(r => [r.accountCode, '  '.repeat(r.level ?? 0) + r.accountName, ...amounts(r)]),
             ...(t ? [['Cộng', '', t.totalOpeningDebit, t.totalOpeningCredit, t.totalPeriodDebit, t.totalPeriodCredit, t.totalClosingDebit, t.totalClosingCredit]] : [])]} />
@@ -65,11 +66,11 @@ export function AccountLedgerView() {
   const [partnerId, setPartnerId] = useState('')
   const [from, setFrom] = useState(jump?.from ?? firstOfMonth())
   const [to, setTo] = useState(jump?.to ?? today())
-  const [data, setData] = useState<Ledger | null>(null)
+  const { value: data, ready, load: fetchData } = useFresh<Ledger>(`${accountId}|${partnerId}|${from}|${to}`)
   const { busy, error, run } = useAction()
   const load = () => run(async () => {
     const q = new URLSearchParams({ accountId, from, to, ...(partnerId ? { partnerId } : {}) })
-    setData(await get(`/reports/account-ledger?${q}`))
+    await fetchData(() => get<Ledger>(`/reports/account-ledger?${q}`))
   })
   // Arrived from a trial-balance row: show that account at once, then forget the request.
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- chạy một lần khi mở từ dòng bảng cân đối; load đọc state mới nhất mỗi lần gọi
@@ -80,11 +81,11 @@ export function AccountLedgerView() {
         <h2>Sổ chi tiết tài khoản / Sổ quỹ</h2>
         <label>Tài khoản<AccountSelect accounts={accounts} value={accountId} onChange={setAccountId} /></label>
         <label>Đối tượng<PartnerSelect partners={partners} value={partnerId} onChange={setPartnerId} /></label>
-        <label>Từ ngày<input type="date" value={from} onChange={e => { setFrom(e.target.value); setData(null) }} /></label>
-        <label>Đến ngày<input type="date" value={to} onChange={e => { setTo(e.target.value); setData(null) }} /></label>
+        <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
+        <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
         <button className="primary" onClick={load} disabled={busy || !accountId}>Xem</button>
         <ExportButton fileName={`So_chi_tiet_${data?.accountCode ?? ''}_${from}_${to}`} sheet={`Sổ TK ${data?.accountCode ?? ''}`} title={`Sổ chi tiết tài khoản ${data?.accountCode ?? ''}`}
-          subtitle={`${data?.accountName ?? ''} · từ ${from.split('-').reverse().join('/')} đến ${to.split('-').reverse().join('/')}`} disabled={!data}
+          subtitle={`${data?.accountName ?? ''} · từ ${from.split('-').reverse().join('/')} đến ${to.split('-').reverse().join('/')}`} disabled={!ready}
           columns={[{ header: 'Ngày' }, { header: 'Số CT' }, { header: 'Loại' }, { header: 'Diễn giải', width: 40 }, { header: 'TK đối ứng' },
             { header: 'Nợ', numeric: true }, { header: 'Có', numeric: true }, { header: 'Số dư (+Nợ / −Có)', numeric: true }]}
           rows={data ? [['', '', '', 'Số dư đầu kỳ', '', '', '', data.openingBalance],
@@ -148,6 +149,8 @@ function DebtConfirmation({ ledger, partner, from, to, onDone }: { ledger: Ledge
   )
 }
 
+/** Mọi phần của màn Công nợ lấy cùng một lần tải và cùng một bộ điều kiện; thiếu một phần thì không hiện phần nào. */
+interface DebtView { aging: { bucketLabels: string[]; rows: AgingRow[] }; recon: { isReconciled: boolean; rows: unknown[] }; items: OpenItem[]; allocs: AllocationRow[] }
 interface AgingRow { partnerId: string; partnerCode: string; partnerName: string; notDue: string; buckets: string[]; openObligations: string; unappliedCredits: string; net: string }
 
 export function ReceivablesView() {
@@ -157,11 +160,7 @@ export function ReceivablesView() {
   const openAccounts = accounts.filter(a => side === 'Sales' ? a.openItemNature === 'Receivable' : side === 'Purchase' ? a.openItemNature === 'Payable' : a.openItemNature !== 'None')
   const [accountId, setAccountId] = useState('')
   const [asOf, setAsOf] = useState(today())
-  const [aging, setAging] = useState<{ bucketLabels: string[]; rows: AgingRow[] } | null>(null)
   const [partnerId, setPartnerId] = useState('')
-  const [items, setItems] = useState<OpenItem[]>([])
-  const [recon, setRecon] = useState<{ isReconciled: boolean; rows: unknown[] } | null>(null)
-  const [allocs, setAllocs] = useState<AllocationRow[]>([])
   const [sel, setSel] = useState<string[]>([])
   const [anchor, setAnchor] = useState('')   // khoản gốc để chia cho nhiều chứng từ
   const [allocAmount, setAllocAmount] = useState('')
@@ -169,12 +168,24 @@ export function ReceivablesView() {
   const [info, setInfo] = useState('')
   const { busy, error, run } = useAction()
 
+  const key = `${accountId}|${partnerId}|${asOf}`
+  const { value: view, ready, load: fetchView } = useFresh<DebtView>(key)
+  // Đổi tài khoản, đối tượng hoặc ngày: bỏ ngay lựa chọn, khoản gốc, số tiền và biên bản của điều kiện cũ.
+  useResetOnChange(key, () => { setSel([]); setAnchor(''); setAllocAmount(''); setConfirm(null); setInfo('') })
+  const keyNow = useRef(key)
+  useEffect(() => { keyNow.current = key }, [key])
+  const aging = view?.aging ?? null, recon = view?.recon ?? null, items = view?.items ?? [], allocs = view?.allocs ?? []
   const load = () => run(async () => {
-    setAging(await get(`/reports/aging?accountId=${accountId}&asOf=${asOf}`))
-    setRecon(await get(`/reports/subledger-reconciliation?asOf=${asOf}`))
-    setItems(partnerId ? await get(`/settlement/open-items?accountId=${accountId}&partnerId=${partnerId}&asOf=${asOf}`) : [])
-    setAllocs(partnerId ? await get(`/settlement/allocations?accountId=${accountId}&partnerId=${partnerId}`) : [])
-    setSel([]); setAnchor('')
+    await fetchView(async () => {
+      const [aging, recon, items, allocs] = await Promise.all([
+        get<DebtView['aging']>(`/reports/aging?accountId=${accountId}&asOf=${asOf}`),
+        get<DebtView['recon']>(`/reports/subledger-reconciliation?asOf=${asOf}`),
+        partnerId ? get<OpenItem[]>(`/settlement/open-items?accountId=${accountId}&partnerId=${partnerId}&asOf=${asOf}`) : [],
+        partnerId ? get<AllocationRow[]>(`/settlement/allocations?accountId=${accountId}&partnerId=${partnerId}`) : [],
+      ])
+      return { aging, recon, items, allocs }
+    })
+    setSel([]); setAnchor(''); setAllocAmount('')
   })
   const picked = items.filter(i => sel.includes(i.journalLineId))
   const anchorItem = items.find(i => i.journalLineId === anchor)
@@ -202,7 +213,9 @@ export function ReceivablesView() {
   }
   const printConfirmation = () => run(async () => {
     const q = new URLSearchParams({ accountId, partnerId, from: `${asOf.slice(0, 4)}-01-01`, to: asOf })
-    setConfirm(await get<Ledger>(`/reports/account-ledger?${q}`))
+    const asked = key
+    const ledger = await get<Ledger>(`/reports/account-ledger?${q}`)
+    if (asked === keyNow.current) setConfirm(ledger)   // đã đổi đối tượng / tài khoản / ngày trong lúc tải: không in biên bản của người khác
   })
   const auto = () => run(async () => { await post('/settlement/auto', { accountId, partnerId, date: asOf }); await load() })
 
@@ -216,7 +229,7 @@ export function ReceivablesView() {
         <button className="primary" onClick={load} disabled={busy || !accountId}>Xem</button>
         <button onClick={auto} disabled={busy || !accountId || !partnerId}>Tự động bù trừ (FIFO)</button>
         <button onClick={printConfirmation} disabled={busy || !accountId || !partnerId}>Biên bản đối chiếu</button>
-        <ExportButton fileName={`Tuoi_no_${asOf}`} sheet="Tuổi nợ" disabled={!aging}
+        <ExportButton fileName={`Tuoi_no_${asOf}`} sheet="Tuổi nợ" disabled={!ready}
           columns={[{ header: 'Mã' }, { header: 'Đối tượng', width: 36 }, { header: 'Chưa đến hạn', numeric: true },
             ...(aging?.bucketLabels ?? []).map(b => ({ header: `Quá hạn ${b} ngày`, numeric: true })),
             { header: 'Tổng còn nợ', numeric: true }, { header: 'Trả trước chưa phân bổ', numeric: true }, { header: 'Thuần', numeric: true }]}
@@ -246,9 +259,9 @@ export function ReceivablesView() {
             <strong>Chứng từ còn mở</strong>
             <span className="muted">Chọn 1 khoản Nợ và 1 khoản Có để ghép tay</span>
             <label>Số tiền (để trống = tối đa {formatMoney(maxMatch)})<input className="num" value={allocAmount} onChange={e => setAllocAmount(e.target.value)} disabled={!canMatch} /></label>
-            <button className="primary" disabled={busy || !canMatch} onClick={match}>Ghép</button>
+            <button className="primary" disabled={busy || !ready || !canMatch} onClick={match}>Ghép</button>
             <span className="muted">| Hoặc chia một khoản cho nhiều chứng từ: chọn "Gốc" ở một dòng rồi tích các dòng đối ứng</span>
-            <button disabled={busy || !anchorItem || anchorItem.foreignCurrency != null || splitTargets.length === 0} onClick={split}
+            <button disabled={busy || !ready || !anchorItem || anchorItem.foreignCurrency != null || splitTargets.length === 0} onClick={split}
               title={anchorItem ? `Khoản gốc còn ${formatMoney(anchorItem.open)}; các chứng từ chọn cần ${formatMoney(splitNeed)}` : ''}>
               Chia khoản gốc cho {splitTargets.length} chứng từ{anchorItem ? ` (còn ${formatMoney(anchorItem.open)})` : ''}</button>
             {anchor && <button className="link" onClick={() => { setAnchor(''); setSel([]) }}>Bỏ khoản gốc</button>}
@@ -294,16 +307,16 @@ interface JournalRow { postingDate: string; voucherType: string; voucherNumber: 
 export function GeneralJournalView() {
   const [from, setFrom] = useState(firstOfMonth())
   const [to, setTo] = useState(today())
-  const [rows, setRows] = useState<JournalRow[] | null>(null)
+  const { value: rows, ready, load } = useFresh<JournalRow[]>(`${from}|${to}`)
   const { busy, error, run } = useAction()
   return (
     <>
       <div className="toolbar">
         <h2>Sổ Nhật ký chung</h2>
-        <label>Từ ngày<input type="date" value={from} onChange={e => { setFrom(e.target.value); setRows(null) }} /></label>
-        <label>Đến ngày<input type="date" value={to} onChange={e => { setTo(e.target.value); setRows(null) }} /></label>
-        <button className="primary" disabled={busy} onClick={() => run(async () => setRows(await get<JournalRow[]>(`/reports/general-journal?from=${from}&to=${to}`)))}>Xem</button>
-        <ExportButton fileName={`So_nhat_ky_chung_${from}_${to}`} sheet="Nhật ký chung" title="Sổ Nhật ký chung" subtitle={`Từ ngày ${from.split('-').reverse().join('/')} đến ngày ${to.split('-').reverse().join('/')}`} disabled={!rows}
+        <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
+        <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
+        <button className="primary" disabled={busy} onClick={() => run(() => load(() => get<JournalRow[]>(`/reports/general-journal?from=${from}&to=${to}`)))}>Xem</button>
+        <ExportButton fileName={`So_nhat_ky_chung_${from}_${to}`} sheet="Nhật ký chung" title="Sổ Nhật ký chung" subtitle={`Từ ngày ${from.split('-').reverse().join('/')} đến ngày ${to.split('-').reverse().join('/')}`} disabled={!ready}
           columns={[{ header: 'Ngày' }, { header: 'Số CT' }, { header: 'Loại' }, { header: 'Diễn giải', width: 40 }, { header: 'TK' }, { header: 'Đối tượng' },
             { header: 'Nợ', numeric: true }, { header: 'Có', numeric: true }]}
           rows={(rows ?? []).map(r => [r.postingDate, r.voucherNumber, TYPE_VI[r.voucherType] ?? r.voucherType, r.description, r.accountCode, r.partnerCode, r.debit, r.credit])} />

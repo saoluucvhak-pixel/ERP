@@ -2,7 +2,13 @@ using Hak.Application.Reports;
 
 namespace Hak.Api;
 
-public sealed record ReportRunRequest(Guid DefinitionId, DateOnly FromDate, DateOnly ToDate, DateOnly? CompareFrom, DateOnly? CompareTo, string? Note = null);
+public sealed record ReportRunRequest(Guid DefinitionId, DateOnly FromDate, DateOnly ToDate, DateOnly? CompareFrom, DateOnly? CompareTo, string? Note = null, string? ExpectedHash = null);
+/// <summary>Kết quả chạy kèm mã băm; khi chốt, máy khách gửi lại mã này để máy chủ so với số liệu tính lại tại thời điểm chốt.</summary>
+public sealed record ReportRunResponse : ReportRun
+{
+    public ReportRunResponse(ReportRun run) : base(run) => ResultHash = ReportService.ResultHash(run);
+    public string ResultHash { get; }
+}
 public sealed record NoteRequest(string Note);
 
 /// <summary>Report engine (docs/05): templates, runs with drill-down, finalised snapshots.</summary>
@@ -28,10 +34,15 @@ public static class ReportEngineEndpoints
 
         var reports = app.MapGroup("/api/report-runs");
         reports.MapPost("", async (HttpContext http, ReportRunRequest r, ReportService s) =>
-            Results.Ok(await s.RunAsync(await http.SessionAsync(), r.DefinitionId, r.FromDate, r.ToDate, r.CompareFrom, r.CompareTo)));
+        {
+            var run = await s.RunAsync(await http.SessionAsync(), r.DefinitionId, r.FromDate, r.ToDate, r.CompareFrom, r.CompareTo);
+            return Results.Ok(new ReportRunResponse(run));
+        });
         reports.MapPost("/snapshots", async (HttpContext http, ReportRunRequest r, ReportService s) =>
         {
-            var snap = await s.SnapshotAsync(await http.SessionAsync(), r.DefinitionId, r.FromDate, r.ToDate, r.CompareFrom, r.CompareTo, r.Note ?? "");
+            if (string.IsNullOrWhiteSpace(r.ExpectedHash))
+                throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.ValidationFailed, "Chạy và xem báo cáo trước khi chốt (thiếu mã kết quả đang xem).");
+            var snap = await s.SnapshotAsync(await http.SessionAsync(), r.DefinitionId, r.FromDate, r.ToDate, r.CompareFrom, r.CompareTo, r.Note ?? "", r.ExpectedHash);
             return Results.Ok(new { snap.Id, snap.Sha256 });
         });
         reports.MapGet("/snapshots", async (HttpContext http, Guid? definitionId, ReportService s) =>

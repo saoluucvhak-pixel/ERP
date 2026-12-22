@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { get } from './api'
 import { ErrorBox, ExportButton, useAction } from './common'
 import { today } from './money'
+import { useFresh } from './fresh'
 
 interface Ratio { group: string; name: string; unit: string; previous: number | null; current: number | null; formula: string }
 interface Analysis { from: string; to: string; previousFrom: string; previousTo: string; templatesVerified: boolean; ratios: Ratio[] }
@@ -14,9 +15,9 @@ const monthStart = () => today().slice(0, 8) + '01'
 export function AnalysisView() {
   const [from, setFrom] = useState(monthStart)
   const [to, setTo] = useState(today)
-  const [data, setData] = useState<Analysis | null>(null)
+  const { value: data, ready, load: fetchData } = useFresh<Analysis>(`${from}|${to}`)
   const { busy, error, run } = useAction()
-  const load = useCallback(() => run(async () => setData(await get<Analysis>(`/analysis/ratios?from=${from}&to=${to}`))), [run, from, to])
+  const load = useCallback(() => run(() => fetchData(() => get<Analysis>(`/analysis/ratios?from=${from}&to=${to}`))), [run, fetchData, from, to])
   useEffect(() => { load() }, [load])
   const groups = data ? [...new Set(data.ratios.map(r => r.group))] : []
   return (
@@ -26,7 +27,7 @@ export function AnalysisView() {
         <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
         <button onClick={() => load()} disabled={busy}>Xem</button>
-        {data && <ExportButton fileName={`Chi_so_phan_tich_${from}_${to}`} sheet="Chỉ số" title="Các chỉ số phân tích tài chính" subtitle={`Kỳ này ${d8(data.from)}–${d8(data.to)}; kỳ trước ${d8(data.previousFrom)}–${d8(data.previousTo)}`}
+        {data && <ExportButton disabled={!ready} fileName={`Chi_so_phan_tich_${from}_${to}`} sheet="Chỉ số" title="Các chỉ số phân tích tài chính" subtitle={`Kỳ này ${d8(data.from)}–${d8(data.to)}; kỳ trước ${d8(data.previousFrom)}–${d8(data.previousTo)}`}
           columns={[{ header: 'Chỉ số', width: 50 }, { header: 'ĐVT' }, { header: 'Kỳ trước', numeric: true }, { header: 'Kỳ này', numeric: true }, { header: 'Cách tính', width: 60 }]}
           rows={data.ratios.map(r => [r.name, r.unit, r.previous == null ? '' : String(r.previous), r.current == null ? '' : String(r.current), r.formula])} />}
       </div>

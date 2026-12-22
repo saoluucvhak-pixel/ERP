@@ -1,0 +1,86 @@
+// Phần dùng chung của các test giao diện: đăng nhập, gọi API chuẩn bị dữ liệu, mở trang, giữ ảnh / log khi test đỏ.
+import { after, afterEach, before } from 'node:test'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright'
+
+export const API = process.env.E2E_API
+export const WEB = process.env.E2E_WEB
+export const creds = JSON.parse(readFileSync(new URL('../.dev-credentials.json', import.meta.url), 'utf8'))
+
+export const call = async (method, path, body, token, company) => {
+  const res = await fetch(API + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(company ? { 'X-Company-Id': company } : {}) }, body: body ? JSON.stringify(body) : undefined })
+  const text = await res.text()
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${text.slice(0, 300)}`)
+  return text ? JSON.parse(text) : null
+}
+
+export let browser, ctx
+// Không ngủ cố định: mỗi bước chờ ĐÚNG phần tử / trạng thái mà bước sau cần (Playwright tự đợi tới hạn 30 giây rồi báo lỗi cụ thể).
+export const visible = (page, selector, opts) => page.locator(selector, opts).first().waitFor({ state: 'visible' })
+before(async () => {
+  // E2E_BROWSER_CHANNEL (ví dụ 'chrome', 'msedge') hoặc E2E_BROWSER_PATH để dùng trình duyệt có sẵn (Windows không cài Chromium của Playwright).
+  browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL || undefined, executablePath: process.env.E2E_BROWSER_PATH || undefined })
+  const login = async user => (await call('POST', '/auth/login', { userName: user, password: creds.users[user] })).token
+  const preparerToken = await login('ketoan')
+  const company = (await call('GET', '/me/companies', null, preparerToken))[0].id
+  const accs = await call('GET', '/accounts', null, preparerToken, company)
+  const partners = await call('GET', '/partners', null, preparerToken, company)
+  const items = await call('GET', '/items', null, preparerToken, company)
+  ctx = { login, preparerToken, company, A: code => accs.find(a => a.code === code).id, P: code => partners.find(p => p.code === code).id, item: code => items.find(i => i.code === code).id }
+})
+after(async () => { await browser?.close() })
+
+// Test đỏ thì giữ ảnh chụp + log console của mọi trang đang mở (e2e/artifacts, đã .gitignore) để chẩn đoán, không che lỗi.
+export const opened = []
+afterEach(async t => {
+  const pages = opened.splice(0)
+  if (t.passed !== false) { await Promise.all(pages.map(p => p.page.close().catch(() => {}))); return }
+  const dir = new URL('./artifacts/', import.meta.url)
+  mkdirSync(dir, { recursive: true })
+  const stem = t.name.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 60)
+  for (const [i, p] of pages.entries()) {
+    await p.page.screenshot({ path: fileURLToPath(new URL(`${stem}-${i}.png`, dir)), fullPage: true }).catch(() => {})
+    writeFileSync(new URL(`${stem}-${i}.log`, dir), p.log.join('\n'))
+  }
+})
+
+export async function open(user) {
+  const page = await browser.newPage()
+  const log = []
+  page.on('console', m => log.push(`[${m.type()}] ${m.text()}`))
+  page.on('pageerror', e => log.push(`[pageerror] ${e.message}`))
+  opened.push({ page, log })
+  page.on('dialog', d => d.accept())
+  await page.goto(WEB + '/')
+  await page.fill('input[type=text], input:not([type])', user)
+  await page.fill('input[type=password]', creds.users[user])
+  await page.click('button:has-text("Đăng nhập")')
+  await page.locator('button:has-text("DEV01"), .quick-add-btn').first().waitFor()
+  const company = page.locator('button', { hasText: 'DEV01' })
+  if (await company.count()) await company.first().click()
+  await page.waitForSelector('.quick-add-btn')
+  return page
+}
+export const selected = page => page.locator('select').evaluateAll(els => els.map(e => e.selectedOptions[0]?.textContent ?? ''))
+
+
+/** Mở màn hình bằng đúng cơ chế điều hướng của ứng dụng (navStore.go), không phụ thuộc nhãn tab. */
+export const goScreen = (page, screen, kind, intent) => page.evaluate(async a => { const { navStore } = await import('/src/common.tsx'); navStore.go(a.screen, a.kind, a.intent) }, { screen, kind, intent })
+export const isoToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+/** Gửi duyệt → duyệt → ghi sổ một chứng từ đã lập, đúng phiên bản dòng ở từng bước. */
+export async function postVoucher(id) {
+  const chief = await ctx.login('ktt')
+  let v = await call('GET', `/vouchers/${id}`, null, ctx.preparerToken, ctx.company)
+  for (const [step, token] of [['submit', ctx.preparerToken], ['approve', chief], ['post', chief]]) v = await call('POST', `/vouchers/${id}/${step}?rowVersion=${v.rowVersion}`, {}, token, ctx.company)
+  return v
+}
+export async function postedJournal(description, lines, date = isoToday()) {
+  const v = await call('POST', '/vouchers', { voucherType: 'GJ', voucherDate: date, postingDate: date, description, lines }, ctx.preparerToken, ctx.company)
+  await postVoucher(v.id); return v
+}
+export async function postedInvoice(body) {
+  const inv = await call('POST', '/invoices', body, ctx.preparerToken, ctx.company)
+  await call('POST', `/invoices/${inv.id}/post?rowVersion=${inv.rowVersion}`, {}, await ctx.login('ktt'), ctx.company)
+  return call('GET', `/invoices/${inv.id}`, null, ctx.preparerToken, ctx.company)
+}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
 import { ErrorBox, ExportButton, useAction } from './common'
+import { useFresh, useResetOnChange } from './fresh'
 import { formatDate, formatDateTime, formatMoney, today } from './money'
 
 interface DefInfo { id: string; code: string; version: number; name: string; category: string; legalReference: string | null; status: 'Draft' | 'Verified'
@@ -13,7 +14,7 @@ interface RunLine { lineNo: number; code: string; name: string; indent: number; 
   contributions: Contribution[]; error: string | null; values?: (string | null)[] | null; compareValues?: (string | null)[] | null }
 interface RunCheck { rule: string; message: string; left: string; right: string; passed: boolean; error: string | null; compareLeft: string | null; compareRight: string | null; comparePassed: boolean | null }
 interface Run { definitionId: string; code: string; version: number; name: string; legalReference: string | null; verified: boolean; companyName: string
-  fromDate: string; toDate: string; compareFrom: string | null; compareTo: string | null; lines: RunLine[]; checks: RunCheck[]; columns?: string[] | null }
+  fromDate: string; toDate: string; compareFrom: string | null; compareTo: string | null; lines: RunLine[]; checks: RunCheck[]; columns?: string[] | null; resultHash: string }
 interface SnapshotInfo { id: string; definitionCode: string; definitionVersion: number; definitionVerified: boolean; fromDate: string; toDate: string
   compareFrom: string | null; compareTo: string | null; sha256: string; note: string; createdAt: string; createdBy: string }
 
@@ -89,19 +90,22 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
   // Báo cáo tài chính xem lũy kế: mặc định từ đầu năm đến hôm nay; kỳ so sánh là cùng kỳ năm trước.
   const lastYear = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); const t = new Date(y - 1, m - 1, d); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}` }
   const [p, setP] = useState({ definitionId: '', fromDate: today().slice(0, 4) + '-01-01', toDate: today(), compare: false, compareFrom: lastYear(today().slice(0, 4) + '-01-01'), compareTo: lastYear(today()) })
-  const [result, setResult] = useState<Run | null>(null)
   const [picked, setPicked] = useState<RunLine | null>(null)
   const [note, setNote] = useState('')
   const [info, setInfo] = useState('')
   const { busy, error, run } = useAction()
   const body = () => ({ definitionId: p.definitionId, fromDate: p.fromDate, toDate: p.toDate,
     compareFrom: p.compare ? p.compareFrom : null, compareTo: p.compare ? p.compareTo : null })
+  // Kết quả, chi tiết chỉ tiêu và nút chốt chỉ tồn tại với đúng bộ tham số đã chạy: đổi mẫu, kỳ hoặc kỳ so sánh thì phải chạy lại.
+  const key = JSON.stringify(body())
+  const { value: result, ready, load } = useFresh<Run>(key)
+  useResetOnChange(key, () => { setPicked(null); setInfo('') })
   return (
     <>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       <section className="panel"><div className="form-row">
-        <label style={{ flex: 1 }}>Mẫu <select value={p.definitionId} onChange={e => { setP(x => ({ ...x, definitionId: e.target.value })); setResult(null) }}>
+        <label style={{ flex: 1 }}>Mẫu <select value={p.definitionId} onChange={e => setP(x => ({ ...x, definitionId: e.target.value }))}>
           <option value="">—</option>{defs.map(d => <option key={d.id} value={d.id}>{d.code} v{d.version} – {d.name} ({statusVi(d)})</option>)}</select></label>
         <label>Từ ngày <input type="date" value={p.fromDate} onChange={e => setP(x => ({ ...x, fromDate: e.target.value }))} /></label>
         <label>Đến ngày <input type="date" value={p.toDate} onChange={e => setP(x => ({ ...x, toDate: e.target.value }))} /></label>
@@ -109,16 +113,16 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
         {p.compare && <>
           <label>Từ <input type="date" value={p.compareFrom} onChange={e => setP(x => ({ ...x, compareFrom: e.target.value }))} /></label>
           <label>Đến <input type="date" value={p.compareTo} onChange={e => setP(x => ({ ...x, compareTo: e.target.value }))} /></label></>}
-        <button className="primary" disabled={busy || !p.definitionId} onClick={() => run(async () => { setInfo(''); setPicked(null); setResult(await post<Run>('/report-runs', body())) })}>Chạy</button>
+        <button className="primary" disabled={busy || !p.definitionId} onClick={() => run(async () => { setInfo(''); setPicked(null); await load(() => post<Run>('/report-runs', body())) })}>Chạy</button>
       </div>
       {defs.length === 0 && <p className="muted">Chưa có mẫu nào — khai báo ở tab "Mẫu báo cáo".</p>}</section>
       {result && <section className="panel">
         <div className="toolbar">
-          <ExportButton fileName={`${result.code}-${result.toDate}`} sheet={result.code} columns={exportColumns(result)} rows={exportRows(result)} title={result.name}
+          <ExportButton disabled={!ready} fileName={`${result.code}-${result.toDate}`} sheet={result.code} columns={exportColumns(result)} rows={exportRows(result)} title={result.name}
             subtitle={`${result.code} · kỳ ${formatDate(result.fromDate)} → ${formatDate(result.toDate)}${result.compareFrom ? ` · so sánh ${formatDate(result.compareFrom)} → ${formatDate(result.compareTo)}` : ''}${result.legalReference ? ` · ${result.legalReference}` : ''}${result.verified ? '' : ' · MẪU CHƯA XÁC MINH — chỉ dùng nội bộ'}`} />
           <label style={{ flex: 1 }}>Ghi chú khi chốt <input value={note} onChange={e => setNote(e.target.value)} placeholder="VD: số liệu trình ban giám đốc quý 3" /></label>
-          <button disabled={busy} title="Lưu nguyên kết quả này (kèm mã băm) — chỉ kế toán trưởng" onClick={() => run(async () => {
-            const s = await post<{ id: string; sha256: string }>('/report-runs/snapshots', { ...body(), note })
+          <button disabled={busy || !ready} title="Lưu nguyên kết quả này (kèm mã băm) — chỉ kế toán trưởng" onClick={() => run(async () => {
+            const s = await post<{ id: string; sha256: string }>('/report-runs/snapshots', { ...body(), note, expectedHash: result.resultHash })
             setInfo(`Đã chốt số liệu (mã băm ${s.sha256.slice(0, 12)}…).`); onSnapshot()
           })}>Chốt số liệu</button>
         </div>

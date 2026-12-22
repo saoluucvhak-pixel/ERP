@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { ErrorBox, ExportButton, FlowStrip, Modal, navStore, PartnerSelect, useAction, useCatalog } from './common'
 import { formatDate, formatMoney, parseMoney, parseRate, today } from './money'
+import { useFresh } from './fresh'
 import { RebateAmendments } from './RebateAmendments'
 import { VoidRunDialog } from './VoidRunDialog'
 
@@ -44,7 +45,7 @@ export function DiscountsView() {
   const [settle, setSettle] = useState<{ a: Agreement; series: string; no: string; invoiceDate: string; postingDate: string; byVoucher: boolean } | null>(null)
   const [from, setFrom] = useState(yearStart())
   const [to, setTo] = useState(today())
-  const [report, setReport] = useState<Report | null>(null)
+  const { value: report, ready: reportReady, load: fetchReport } = useFresh<Report>(`${kind}|${from}|${to}`)
   const [info, setInfo] = useState('')
   const [voiding, setVoiding] = useState<Agreement | null>(null)
   const [purchasePolicy, setPurchasePolicy] = useState<'RevalueInventory' | 'ReduceCogs'>('RevalueInventory')
@@ -54,7 +55,7 @@ export function DiscountsView() {
   useEffect(() => { load() }, [kind])
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- cách hạch toán chiết khấu chiều mua của công ty
   useEffect(() => { if (!sales) run(async () => setPurchasePolicy((await get<{ policy: 'RevalueInventory' | 'ReduceCogs' }>('/discounts/purchase-policy')).policy)) }, [kind])
-  const loadReport = useCallback(() => run(async () => setReport(await get<Report>(`/discounts/report?kind=${kind}&from=${from}&to=${to}`))), [run, kind, from, to])
+  const loadReport = useCallback(() => run(() => fetchReport(() => get<Report>(`/discounts/report?kind=${kind}&from=${from}&to=${to}`))), [run, fetchReport, kind, from, to])
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- tải báo cáo khi mở tab / đổi kỳ
   useEffect(() => { if (tab === 'report') loadReport() }, [tab, from, to, kind])
 
@@ -127,7 +128,7 @@ export function DiscountsView() {
 
       {tab === 'report' && <>
         <div className="toolbar"><label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label><label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
-          <ExportButton fileName={`Bao_cao_chiet_khau_${kind}_${from}_${to}`} sheet="Chiết khấu" disabled={!report}
+          <ExportButton fileName={`Bao_cao_chiet_khau_${kind}_${from}_${to}`} sheet="Chiết khấu" disabled={!reportReady}
             columns={[{ header: 'Đối tượng', width: 32 }, { header: sales ? 'Doanh số gộp' : 'Giá trị mua gộp', numeric: true, width: 16 }, { header: 'CK thương mại trên HĐ', numeric: true, width: 16 }, { header: 'CK thương mại sau bán', numeric: true, width: 16 },
               { header: 'Giảm giá', numeric: true, width: 14 }, { header: 'Trả lại', numeric: true, width: 14 }, { header: 'Điều chỉnh tăng', numeric: true, width: 14 }, { header: sales ? 'Doanh số thuần' : 'Giá trị mua thuần', numeric: true, width: 16 }, { header: 'CK thanh toán', numeric: true, width: 14 }]}
             rows={(report ? [...report.rows, report.total] : []).map(r => [r.partnerCode ? `${r.partnerCode} – ${r.partnerName}` : 'Cộng', r.gross, r.onInvoiceTradeDiscount, r.afterSaleTradeDiscount, r.allowance, r.returns, r.increase, r.net, r.paymentDiscount])} /></div>

@@ -176,6 +176,18 @@ public class FxTests
         Assert.Equal(60_000m, await BalanceAsync(s, h.Acc["FXLOSS"]));
         Assert.Equal(22_680_000m, await BalanceAsync(s, h.Acc["BANKUSD"]));     // 900 USD still at 25,200
 
+        // Số dư ngoại tệ của TK tiền đổi ở máy khác sau khi xem trước → tỷ giá bình quân đổi → không được lập theo số cũ.
+        await PostAsync(h, s, new(2026, 3, 11), "Mua dịch vụ USD", new(h.Acc["EXP"], Side.Debit, 2_510_000), Usd(h.Acc["AP"], Side.Credit, 100, 25_100, h.Partner["NCC01"]));
+        var small = Assert.Single(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["AP"], h.Partner["NCC01"], new(2026, 3, 31)));
+        var smallPay = new FxPaymentInput(new(2026, 3, 11), h.Acc["BANKUSD"], 25_500, "Trả 100 USD", [new FxSettleItem(small.JournalLineId, 100)]);
+        var seen = await s.FxPayments.PreviewAsync(h.Preparer, smallPay);
+        FxPaymentExpectation Expect(FxPaymentPreview p) => new(p.Currency, p.ForeignTotal, p.CashAmount, p.BookAmount, p.Difference, p.DiscountForeign, p.DiscountBook);
+        await PostAsync(h, s, new(2026, 3, 11), "Nhận USD", Usd(h.Acc["BANKUSD"], Side.Debit, 100, 26_200), new(h.Acc["EQUITY"], Side.Credit, 2_620_000));   // bình quân 25.200 → 25.300
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => s.FxPayments.CreateDraftAsync(h.Preparer, smallPay with { Expected = Expect(seen) })));
+        var seenAgain = await s.FxPayments.PreviewAsync(h.Preparer, smallPay);
+        Assert.Equal((2_520_000m, 2_530_000m), (seen.CashAmount, seenAgain.CashAmount));
+        await PostDraftAsync(h, s, await s.FxPayments.CreateDraftAsync(h.Preparer, smallPay with { Expected = Expect(seenAgain) }));
+
         // More than the USD balance cannot be paid out.
         await PostAsync(h, s, new(2026, 3, 12), "Mua dịch vụ USD", new(h.Acc["EXP"], Side.Debit, 25_100_000), Usd(h.Acc["AP"], Side.Credit, 1_000, 25_100, h.Partner["NCC01"]));
         var big = Assert.Single(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["AP"], h.Partner["NCC01"], new(2026, 3, 31)));

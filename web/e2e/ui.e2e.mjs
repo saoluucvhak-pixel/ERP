@@ -1,71 +1,10 @@
 // Test giao diện bằng trình duyệt thật (chạy qua `npm run e2e`): mỗi test gắn với một lỗi / yêu cầu đã sửa trong rà soát 24/10/2026.
-import test, { after, afterEach, before } from 'node:test'
+import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
-
-const API = process.env.E2E_API
-const WEB = process.env.E2E_WEB
-const creds = JSON.parse(readFileSync(new URL('../.dev-credentials.json', import.meta.url), 'utf8'))
-
-const call = async (method, path, body, token, company) => {
-  const res = await fetch(API + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(company ? { 'X-Company-Id': company } : {}) }, body: body ? JSON.stringify(body) : undefined })
-  const text = await res.text()
-  if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${text.slice(0, 300)}`)
-  return text ? JSON.parse(text) : null
-}
-
-let browser, ctx
-// Không ngủ cố định: mỗi bước chờ ĐÚNG phần tử / trạng thái mà bước sau cần (Playwright tự đợi tới hạn 30 giây rồi báo lỗi cụ thể).
-const visible = (page, selector, opts) => page.locator(selector, opts).first().waitFor({ state: 'visible' })
-before(async () => {
-  // E2E_BROWSER_CHANNEL (ví dụ 'chrome', 'msedge') hoặc E2E_BROWSER_PATH để dùng trình duyệt có sẵn (Windows không cài Chromium của Playwright).
-  browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL || undefined, executablePath: process.env.E2E_BROWSER_PATH || undefined })
-  const login = async user => (await call('POST', '/auth/login', { userName: user, password: creds.users[user] })).token
-  const preparerToken = await login('ketoan')
-  const company = (await call('GET', '/me/companies', null, preparerToken))[0].id
-  const accs = await call('GET', '/accounts', null, preparerToken, company)
-  const partners = await call('GET', '/partners', null, preparerToken, company)
-  const items = await call('GET', '/items', null, preparerToken, company)
-  ctx = { login, preparerToken, company, A: code => accs.find(a => a.code === code).id, P: code => partners.find(p => p.code === code).id, item: code => items.find(i => i.code === code).id }
-})
-after(async () => { await browser?.close() })
-
-// Test đỏ thì giữ ảnh chụp + log console của mọi trang đang mở (e2e/artifacts, đã .gitignore) để chẩn đoán, không che lỗi.
-const opened = []
-afterEach(async t => {
-  const pages = opened.splice(0)
-  if (t.passed !== false) { await Promise.all(pages.map(p => p.page.close().catch(() => {}))); return }
-  const dir = new URL('./artifacts/', import.meta.url)
-  mkdirSync(dir, { recursive: true })
-  const stem = t.name.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 60)
-  for (const [i, p] of pages.entries()) {
-    await p.page.screenshot({ path: fileURLToPath(new URL(`${stem}-${i}.png`, dir)), fullPage: true }).catch(() => {})
-    writeFileSync(new URL(`${stem}-${i}.log`, dir), p.log.join('\n'))
-  }
-})
-
-async function open(user) {
-  const page = await browser.newPage()
-  const log = []
-  page.on('console', m => log.push(`[${m.type()}] ${m.text()}`))
-  page.on('pageerror', e => log.push(`[pageerror] ${e.message}`))
-  opened.push({ page, log })
-  page.on('dialog', d => d.accept())
-  await page.goto(WEB + '/')
-  await page.fill('input[type=text], input:not([type])', user)
-  await page.fill('input[type=password]', creds.users[user])
-  await page.click('button:has-text("Đăng nhập")')
-  await page.locator('button:has-text("DEV01"), .quick-add-btn').first().waitFor()
-  const company = page.locator('button', { hasText: 'DEV01' })
-  if (await company.count()) await company.first().click()
-  await page.waitForSelector('.quick-add-btn')
-  return page
-}
-const selected = page => page.locator('select').evaluateAll(els => els.map(e => e.selectedOptions[0]?.textContent ?? ''))
+import { WEB, browser, call, creds, ctx, open, opened, selected, visible } from './lib.mjs'
 
 test('Retry ownership: server commits, response is lost, new login and reload do not replay the old write', async () => {
   const page = await open('ktt')

@@ -4,6 +4,8 @@ import { AccountSelect, ErrorBox, ExportButton, FlowStrip, PartnerSelect, PrintS
 import { useOpenTarget, focusRowProps } from './opentarget'
 import { addMoney, amountInWords, csvCell, formatDate, formatMoney, parseMoney, today } from './money'
 import type { PartnerBank } from './BankAccounts'
+import { useFresh, useResetOnChange } from './fresh'
+import { useUnsavedGuard } from './unsaved'
 
 interface PaymentOrder { id: string; rowVersion: number; number: string; bankAccountId: string; beneficiaryAccountNo: string | null; beneficiaryBank: string | null; partnerId: string; amount: string; requestedDate: string; description: string; status: string; executedDate: string | null; bankReference: string | null; voucherId: string | null }
 
@@ -189,16 +191,25 @@ function Reconciliation() {
   const [asOf, setAsOf] = useState(today())
   const [csv, setCsv] = useState('')
   const [hdr, setHdr] = useState({ fromDate: today().slice(0, 8) + '01', toDate: today(), opening: '0', closing: '0', sourceName: 'sao-ke.csv' })
-  const [report, setReport] = useState<Report | null>(null)
-  const [matches, setMatches] = useState<Match[]>([])
+  const key = `${bankAccountId}|${asOf}`
+  const { value: view, ready, load: fetchView } = useFresh<{ report: Report; matches: Match[] }>(key)
+  const report = view?.report ?? null, matches = view?.matches ?? []
   const [info, setInfo] = useState('')
   const [draft, setDraft] = useState<{ lineId: string; accountId: string; description: string; reason: string } | null>(null)
   const { busy, error, setError, run } = useAction()
+  useResetOnChange(key, () => { setDraft(null); setInfo('') })
+  useUnsavedGuard(!!csv.trim() || !!draft)
+  // Đổi tài khoản khi còn sao kê đang nhập: nội dung đó thuộc tài khoản cũ, phải được bỏ (có xác nhận), không để nạp nhầm sang tài khoản mới.
+  const changeAccount = (id: string) => {
+    if (id === bankAccountId) return
+    if ((csv.trim() || draft) && !window.confirm('Sao kê hoặc chứng từ đang nhập thuộc tài khoản hiện tại và sẽ bị bỏ khi đổi tài khoản. Tiếp tục?')) return
+    setCsv(''); setHdr(h => ({ ...h, opening: '0', closing: '0', sourceName: 'sao-ke.csv' })); setBankAccountId(id)
+  }
 
-  const load = () => run(async () => {
-    setReport(await get<Report>(`/reports/bank-reconciliation?bankAccountId=${bankAccountId}&asOf=${asOf}`))
-    setMatches(await get<Match[]>(`/bank-reconciliation/matches?bankAccountId=${bankAccountId}`))
-  })
+  const load = () => run(() => fetchView(async () => ({
+    report: await get<Report>(`/reports/bank-reconciliation?bankAccountId=${bankAccountId}&asOf=${asOf}`),
+    matches: await get<Match[]>(`/bank-reconciliation/matches?bankAccountId=${bankAccountId}`),
+  })))
 
   const importCsv = () => run(async () => {
     const lines = csv.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map((l, i) => {
@@ -223,7 +234,7 @@ function Reconciliation() {
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       <div className="toolbar">
-        <label>Tài khoản ngân hàng<AccountSelect accounts={accounts} value={bankAccountId} onChange={setBankAccountId} filter={a => a.cashKind === 'Bank'} /></label>
+        <label>Tài khoản ngân hàng<AccountSelect accounts={accounts} value={bankAccountId} onChange={changeAccount} filter={a => a.cashKind === 'Bank'} /></label>
         <label>Đến ngày<input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
         <button className="primary" onClick={load} disabled={busy || !bankAccountId}>Xem đối chiếu</button>
       </div>
@@ -252,9 +263,9 @@ function Reconciliation() {
               <tbody>{report.statementOnly.map(l => (
                 <tr key={l.id}><td>{formatDate(l.transactionDate)}</td><td>{refText(l.bankReference)}</td><td>{l.description}</td><td className="num">{formatMoney(l.amount)}</td>
                   <td>{l.status === 'Matched' ? <span className="muted">Đã khớp với bút toán ghi sổ sau ngày báo cáo</span> : <>{l.candidates.length === 0 ? <span className="muted">Chưa có bút toán tương ứng </span> : l.candidates.map(c => (
-                    <button key={c.journalLineId} onClick={() => run(async () => { await post('/bank-reconciliation/confirm', { statementLineId: l.id, journalLineId: c.journalLineId }); await load() })}>
+                    <button key={c.journalLineId} disabled={busy || !ready} onClick={() => run(async () => { await post('/bank-reconciliation/confirm', { statementLineId: l.id, journalLineId: c.journalLineId }); await load() })}>
                       Khớp {c.voucherNumber} ({formatDate(c.postingDate)}, điểm {c.score})</button>))}
-                    <button onClick={() => run(async () => {
+                    <button disabled={busy || !ready} onClick={() => run(async () => {
                       const s = await get<{ accountId: string | null; reason: string }>(`/bank-statement-lines/${l.id}/suggestion`)
                       setDraft({ lineId: l.id, accountId: s.accountId ?? '', description: l.description, reason: s.reason })
                     })}>Tạo chứng từ</button>
@@ -262,7 +273,7 @@ function Reconciliation() {
                       <span className="muted">{draft.reason}</span>
                       <label>TK đối ứng<AccountSelect accounts={accounts} value={draft.accountId} onChange={id => setDraft(d => d && { ...d, accountId: id })} filter={a => a.id !== bankAccountId && !a.requiresPartner} /></label>
                       <label>Diễn giải<input value={draft.description} onChange={e => setDraft(d => d && { ...d, description: e.target.value })} /></label>
-                      <button className="primary" disabled={busy || !draft.accountId} onClick={() => run(async () => {
+                      <button className="primary" disabled={busy || !ready || !draft.accountId} onClick={() => run(async () => {
                         const v = await post<{ number: string }>(`/bank-statement-lines/${l.id}/voucher`, { counterAccountId: draft.accountId, description: draft.description || null })
                         setDraft(null); setInfo(`Đã tạo chứng từ nháp ${v.number}. Gửi duyệt, ghi sổ ở màn hình Chứng từ, rồi bấm Xem đối chiếu và Khớp.`)
                       })}>Tạo nháp</button>
@@ -278,13 +289,13 @@ function Reconciliation() {
             </table>
           </div>
           <div className="panel">
-            <strong>Đã đối chiếu ({matches.length})</strong>
+            <strong>Đã đối chiếu của tài khoản, mọi ngày ({matches.length})</strong> <span className="muted">danh sách này không giới hạn theo “Đến ngày”; các số dư và hai bảng trên tính đến {formatDate(asOf)}</span>
             <table className="grid">
               <thead><tr><th>Ngày</th><th>Mã GD</th><th>Số CT</th><th className="num">Số tiền</th><th>Cách khớp</th><th /></tr></thead>
               <tbody>{matches.map(m => (
                 <tr key={m.id}><td>{formatDate(m.transactionDate)}</td><td>{refText(m.bankReference)}</td><td>{m.voucherNumber}</td><td className="num">{formatMoney(m.amount)}</td>
                   <td>{m.origin === 'Auto' ? `Tự động (điểm ${m.score})` : 'Thủ công'}</td>
-                  <td><button className="danger" onClick={() => { const reason = prompt('Lý do hủy đối chiếu:'); if (reason) run(async () => { await post(`/bank-reconciliation/${m.id}/unmatch`, { reason }); await load() }) }}>Hủy khớp</button></td></tr>))}
+                  <td><button className="danger" disabled={busy || !ready} onClick={() => { const reason = prompt('Lý do hủy đối chiếu:'); if (reason) run(async () => { await post(`/bank-reconciliation/${m.id}/unmatch`, { reason }); await load() }) }}>Hủy khớp</button></td></tr>))}
               </tbody>
             </table>
           </div>

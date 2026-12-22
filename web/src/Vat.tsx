@@ -3,6 +3,7 @@ import { ApiError, get, post, session, type Period } from './api'
 import { AccountSelect, ErrorBox, ExportButton, useAction, FlowStrip, useCatalog } from './common'
 import { eInvoiceFromXml, type EInvoiceJson } from './einvoicexml'
 import { formatDate, formatMoney, parseMoney, today } from './money'
+import { useFresh } from './fresh'
 
 const DIFF_VI: Record<string, string> = {
   MissingInBooks: 'Có HĐĐT, chưa ghi sổ', MissingEInvoice: 'Có trong sổ, không có HĐĐT', AmountDifference: 'Lệch tiền hàng', VatDifference: 'Lệch thuế',
@@ -34,10 +35,10 @@ interface Diff { type: string; direction: string | null; key: string; eInvoiceAm
 function Reconciliation() {
   const [from, setFrom] = useState(firstOfMonth())
   const [to, setTo] = useState(today())
-  const [data, setData] = useState<{ matched: number; isClean: boolean; differences: Diff[] } | null>(null)
-  const [sum, setSum] = useState<{ outputVat: string; inputVat: string; netPayable: string; note: string } | null>(null)
+  const { value, ready, load: fetchData } = useFresh<{ data: { matched: number; isClean: boolean; differences: Diff[] }; sum: { outputVat: string; inputVat: string; netPayable: string; note: string } }>(`${from}|${to}`)
+  const data = value?.data, sum = value?.sum
   const { busy, error, run } = useAction()
-  const load = () => run(async () => { setData(await get(`/vat/reconciliation?from=${from}&to=${to}`)); setSum(await get(`/vat/payable-summary?from=${from}&to=${to}`)) })
+  const load = () => run(() => fetchData(async () => ({ data: await get(`/vat/reconciliation?from=${from}&to=${to}`), sum: await get(`/vat/payable-summary?from=${from}&to=${to}`) })))
   const m = (v: string | null) => (v == null ? '' : formatMoney(v))
   return (
     <>
@@ -45,7 +46,7 @@ function Reconciliation() {
         <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
         <button className="primary" disabled={busy} onClick={load}>Đối chiếu</button>
-        <ExportButton fileName={`Doi_chieu_GTGT_${from}_${to}`} sheet="Đối chiếu GTGT" disabled={!data}
+        <ExportButton fileName={`Doi_chieu_GTGT_${from}_${to}`} sheet="Đối chiếu GTGT" disabled={!ready}
           columns={[{ header: 'Loại sai lệch', width: 26 }, { header: 'Hóa đơn / chỉ tiêu', width: 30 }, { header: 'Tiền HĐĐT', numeric: true }, { header: 'Tiền sổ', numeric: true }, { header: 'Thuế HĐĐT', numeric: true }, { header: 'Thuế sổ', numeric: true }, { header: 'Chênh lệch', numeric: true }, { header: 'Hướng xử lý', width: 60 }]}
           rows={(data?.differences ?? []).map(d => [DIFF_VI[d.type] ?? d.type, d.key, d.eInvoiceAmount, d.booksAmount, d.eInvoiceVat, d.booksVat, d.difference, d.suggestion])} />
       </div>
@@ -76,9 +77,9 @@ function Listing() {
   const [direction, setDirection] = useState<'Input' | 'Output'>('Input')
   const [from, setFrom] = useState(firstOfMonth())
   const [to, setTo] = useState(today())
-  const [rows, setRows] = useState<ListRow[] | null>(null)
+  const { value: rows, ready, load: fetchRows } = useFresh<ListRow[]>(`${direction}|${from}|${to}`)
   const { busy, error, run } = useAction()
-  const load = () => run(async () => setRows(await get(`/vat/listing?direction=${direction}&from=${from}&to=${to}`)))
+  const load = () => run(() => fetchRows(() => get(`/vat/listing?direction=${direction}&from=${from}&to=${to}`)))
   return (
     <>
       <div className="toolbar">
@@ -86,7 +87,7 @@ function Listing() {
         <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
         <button className="primary" disabled={busy} onClick={load}>Xem</button>
-        <ExportButton fileName={`Bang_ke_${direction === 'Input' ? 'vao' : 'ra'}_${from}_${to}`} sheet={direction === 'Input' ? 'Bảng kê vào' : 'Bảng kê ra'} disabled={!rows}
+        <ExportButton fileName={`Bang_ke_${direction === 'Input' ? 'vao' : 'ra'}_${from}_${to}`} sheet={direction === 'Input' ? 'Bảng kê vào' : 'Bảng kê ra'} disabled={!ready}
           columns={[{ header: 'Ký hiệu', width: 12 }, { header: 'Số HĐ', width: 12 }, { header: 'Ngày HĐ' }, { header: 'Ngày hạch toán' }, { header: 'Ngày nhận CKTM NCC' }, { header: 'MST', width: 16 }, { header: 'Tên', width: 36 }, { header: 'Thuế suất' }, { header: 'Tiền hàng', numeric: true }, { header: 'Thuế', numeric: true }]}
           rows={(rows ?? []).flatMap(r => r.byRate.map(b => [r.series, r.invoiceNo, r.invoiceDate, r.postingDate, r.receivedDate ?? '', r.counterpartyTaxCode ?? '', r.counterpartyName, b.rate === 'KCT' ? 'KCT' : b.rate + '%', b.amount, b.vat]))} />
       </div>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { get, post } from './api'
 import { ErrorBox, ExportButton, navStore, PrintSheet, PrintedAt, printSheet, useAction, useCompanyName } from './common'
 import { addMoney, amountInWords, formatMoney, parseMoney, today } from './money'
+import { useFresh } from './fresh'
 import type { Order } from './Orders'
 
 interface DLine { lineNo: number; orderLineNo: number; itemId: string; itemCode: string; itemName: string; unit: string; quantity: string; delivered: string; outstanding: string }
@@ -132,9 +133,9 @@ export function RevenueView() {
   // ---- reports
   const [from, setFrom] = useState(today().slice(0, 8) + '01')
   const [to, setTo] = useState(today())
-  const [analysis, setAnalysis] = useState<Analysis | null>(null)
-  const [coll, setColl] = useState<Collections | null>(null)
-  const loadReports = () => run(async () => { setAnalysis(await get<Analysis>(`/cycles/revenue/sales-analysis?from=${from}&to=${to}`)); setColl(await get<Collections>(`/cycles/revenue/collections?from=${from}&to=${to}`)) })
+  const { value: reports, ready: reportsReady, load: fetchReports } = useFresh<{ analysis: Analysis; coll: Collections }>(`${from}|${to}`)
+  const analysis = reports?.analysis, coll = reports?.coll
+  const loadReports = () => run(() => fetchReports(async () => ({ analysis: await get<Analysis>(`/cycles/revenue/sales-analysis?from=${from}&to=${to}`), coll: await get<Collections>(`/cycles/revenue/collections?from=${from}&to=${to}`) })))
   const sub = (a: string, b: string) => addMoney([a, b.startsWith('-') ? b.slice(1) : '-' + b])
   const margin = (r: { revenue: string; cost: string }) => sub(r.revenue, r.cost)
   const rowCols = (first: string) => [{ header: first, width: 34 }, { header: 'Số lượng', numeric: true }, { header: 'Doanh thu (chưa thuế)', numeric: true }, { header: 'Thuế GTGT', numeric: true }, { header: 'Số hóa đơn', numeric: true }, { header: 'Giá vốn', numeric: true }, { header: 'Lãi gộp', numeric: true }]
@@ -249,7 +250,7 @@ export function RevenueView() {
           <p>Doanh thu (chưa thuế, đã trừ hàng trả lại và giảm giá): <b>{formatMoney(analysis.totalRevenue)}</b> · Thuế GTGT: <b>{formatMoney(analysis.totalVat)}</b></p>
           {([['Theo loại (hàng hóa, dịch vụ)', analysis.byType ?? [], 'Loại'], ['Theo mặt hàng', analysis.byItem, 'Mặt hàng'], ['Theo khách hàng', analysis.byPartner, 'Khách hàng'], ['Theo tháng', analysis.byMonth, 'Tháng']] as const).map(([title, rows, first]) => (
             <div key={title} style={{ marginTop: 8 }}>
-              <div className="toolbar"><strong>{title}</strong><ExportButton fileName={`Ban_hang_${title.replace(/ /g, '_')}_${from}_${to}`} sheet={title} title={`Phân tích tiêu thụ ${title.toLowerCase()}`} subtitle={`Từ ${d8(from)} đến ${d8(to)}`} disabled={rows.length === 0} columns={rowCols(first)} rows={rowData(rows)} /></div>
+              <div className="toolbar"><strong>{title}</strong><ExportButton fileName={`Ban_hang_${title.replace(/ /g, '_')}_${from}_${to}`} sheet={title} title={`Phân tích tiêu thụ ${title.toLowerCase()}`} subtitle={`Từ ${d8(from)} đến ${d8(to)}`} disabled={!reportsReady || rows.length === 0} columns={rowCols(first)} rows={rowData(rows)} /></div>
               <table className="grid"><thead><tr><th>{first}</th><th className="num">Số lượng</th><th className="num">Doanh thu</th><th className="num">Thuế GTGT</th><th className="num">Số HĐ</th><th className="num">Giá vốn</th><th className="num">Lãi gộp</th></tr></thead>
                 <tbody>{rows.map(r => <tr key={r.key + r.name}><td>{r.key ? `${r.key} – ${r.name}` : r.name}</td><td className="num">{formatMoney(r.quantity)}</td><td className="num">{formatMoney(r.revenue)}</td><td className="num">{formatMoney(r.vat)}</td><td className="num">{r.invoices}</td><td className="num" title={r.uncostedLines ? `${r.uncostedLines} dòng chưa tính giá xuất` : undefined}>{formatMoney(r.cost)}{r.uncostedLines > 0 && ' *'}</td><td className="num">{formatMoney(margin(r))}</td></tr>)}
                   {rows.length === 0 && <tr><td colSpan={7} className="muted">Không có hóa đơn bán trong kỳ.</td></tr>}</tbody></table></div>))}
@@ -257,7 +258,7 @@ export function RevenueView() {
           <p className="muted">Giá vốn lấy từ giá trị đã tính của phiếu xuất kho gắn với hóa đơn bán (hàng trả lại trừ ngược). {analysis.uncostedLines > 0 ? `* Có ${analysis.uncostedLines} dòng chưa tính giá xuất (chạy tính giá cuối tháng ở màn Kho) nên giá vốn đang thiếu; dòng dịch vụ không có giá vốn.` : 'Dòng dịch vụ không có giá vốn.'}</p>
         </>}
         {coll && <div style={{ marginTop: 8 }}>
-          <div className="toolbar"><strong>Thu tiền bán hàng trong kỳ: {formatMoney(coll.total)}</strong><ExportButton fileName={`Thu_tien_ban_hang_${from}_${to}`} sheet="Thu tiền" title="Báo cáo thu tiền bán hàng" subtitle={`Từ ${d8(from)} đến ${d8(to)}`} disabled={coll.byPartner.length === 0}
+          <div className="toolbar"><strong>Thu tiền bán hàng trong kỳ: {formatMoney(coll.total)}</strong><ExportButton fileName={`Thu_tien_ban_hang_${from}_${to}`} sheet="Thu tiền" title="Báo cáo thu tiền bán hàng" subtitle={`Từ ${d8(from)} đến ${d8(to)}`} disabled={!reportsReady || coll.byPartner.length === 0}
             columns={[{ header: 'Khách hàng', width: 34 }, { header: 'Số phiếu', numeric: true }, { header: 'Đã thu', numeric: true }]} rows={coll.byPartner.map(r => [`${r.partnerCode} – ${r.partnerName}`, String(r.receipts), r.collected])} /></div>
           <table className="grid"><thead><tr><th>Khách hàng</th><th className="num">Số phiếu thu / báo có</th><th className="num">Đã thu</th></tr></thead>
             <tbody>{coll.byPartner.map(r => <tr key={r.partnerCode}><td>{r.partnerCode} – {r.partnerName}</td><td className="num">{r.receipts}</td><td className="num">{formatMoney(r.collected)}</td></tr>)}
