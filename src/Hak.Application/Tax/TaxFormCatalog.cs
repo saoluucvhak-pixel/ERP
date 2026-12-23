@@ -11,7 +11,7 @@ namespace Hak.Application.Tax;
 public sealed record UnsupportedTaxForm(string TaxType, string Name, string When, string Missing);
 
 /// <summary>
-/// Danh mục mẫu hồ sơ khai thuế, đọc từ các tệp JSON nhúng (Tax/Forms). Nội dung soạn theo nguồn thứ cấp nên mọi mẫu ở trạng thái chờ xác minh
+/// Danh mục mẫu hồ sơ khai thuế, đọc từ các tệp JSON nhúng (Tax/Forms). Mã và công thức đã so với văn bản gốc (ghi trong từng tệp), nhưng mọi mẫu vẫn ở trạng thái chờ xác minh
 /// cho tới khi kế toán trưởng của từng công ty đối chiếu văn bản gốc và xác nhận (TaxFormVerification).
 /// </summary>
 public static class TaxFormCatalog

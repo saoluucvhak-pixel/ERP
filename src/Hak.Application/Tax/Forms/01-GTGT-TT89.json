@@ -13,18 +13,16 @@
   "payable": "[40]",
   "carryForward": "43",
   "sources": [
-    "https://ketoanthienung.net/mau-so-01-gtgt-to-khai-thue-gia-tri-gia-tang-theo-tt-80-2021.htm_p7",
-    "https://asp.misa.vn/tt/kien-thuc/to-khai-thue-gtgt/",
-    "https://amis.misa.vn/296907/cach-ghi-mau-01-gtgt/"
+    "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/7/89-btc.signed.pdf#page=241"
   ],
-  "note": null,
+  "note": "Mã và công thức in trên mẫu đã so ngày 23/12/2026 với bản gốc Thông tư 89/2026 (bản quét có chữ ký số). Chờ kế toán trưởng xác nhận.",
   "indicators": [
     {"code": "21", "label": "Không phát sinh hoạt động mua, bán trong kỳ (1 = không phát sinh)", "kind": "flag"},
     {"code": "22", "label": "Thuế GTGT còn được khấu trừ kỳ trước chuyển sang", "source": "VAT.CARRY"},
     {"code": "23", "label": "Giá trị hàng hóa, dịch vụ mua vào", "source": "VAT.IN.NET", "negative": true},
-    {"code": "23a", "label": "Trong đó: hàng hóa, dịch vụ nhập khẩu (giá trị)", "negative": true},
+    {"code": "23a", "label": "Trong đó: hàng hóa nhập khẩu (giá trị)", "negative": true},
     {"code": "24", "label": "Thuế GTGT của hàng hóa, dịch vụ mua vào", "source": "VAT.IN.TAX", "negative": true},
-    {"code": "24a", "label": "Trong đó: thuế GTGT hàng hóa, dịch vụ nhập khẩu", "negative": true},
+    {"code": "24a", "label": "Trong đó: thuế GTGT hàng hóa nhập khẩu", "negative": true},
     {"code": "25", "label": "Thuế GTGT của hàng hóa, dịch vụ mua vào được khấu trừ kỳ này", "default": "[24]", "negative": true, "note": "Đề xuất bằng [24]; phần không đủ điều kiện khấu trừ phải loại ra và ghi lý do."},
     {"code": "26", "label": "Hàng hóa, dịch vụ bán ra không chịu thuế GTGT", "source": "VAT.OUT.KCT", "negative": true},
     {"code": "27", "label": "Hàng hóa, dịch vụ bán ra chịu thuế GTGT (giá trị)", "formula": "[29]+[30]+[32]+[32a]-[32b]", "negative": true},

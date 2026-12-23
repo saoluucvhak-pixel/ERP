@@ -14,7 +14,7 @@ public sealed record CitAdjustmentInput(int Year, string Indicator, decimal Amou
 public sealed record CitLossInput(int LossYear, decimal Amount, string Reference);
 public sealed record CitLossUseInput(Guid LossId, int Year, decimal Amount);
 public sealed record CitLossView(Guid Id, int LossYear, decimal Amount, decimal Used, decimal Remaining, int LastUseYear, string Reference, IReadOnlyList<CitLossUse> Uses, decimal? Suggested);
-public sealed record CitProvisional(decimal? FinalTax, decimal PaidInTime, decimal PaidTotal, DateOnly CountedThrough, decimal? Required, decimal? Shortfall, string Note);
+public sealed record CitProvisional(decimal? FinalTax, decimal PaidInTime, decimal PaidTotal, decimal PaidByFinalization, DateOnly CountedThrough, decimal? Required, decimal? Shortfall, string Note);
 public sealed record CitWorksheet(int Year, decimal? AccountingProfit, string ProfitNote, IReadOnlyList<CitAdjustment> Adjustments, IReadOnlyDictionary<string, decimal> ByIndicator,
     IReadOnlyList<CitLossView> Losses, decimal? IncomeBeforeLoss, CitProvisional Provisional);
 
@@ -54,7 +54,7 @@ public sealed class CitService(HakDbContext db, AuditService audit, IClock clock
             d["CIT.ADJ." + code] = new(w.ByIndicator.GetValueOrDefault(code), n == 0 ? "Bảng điều chỉnh không có khoản nào." : $"{n} khoản trong bảng điều chỉnh.");
         }
         d["CIT.LOSS"] = new(w.Losses.Sum(l => l.Uses.Where(u => u.Year == year).Sum(u => u.Amount)), "Sổ theo dõi lỗ: phần đã chọn chuyển vào năm này.");
-        d["CIT.PAID"] = new(w.Provisional.PaidTotal, "Các khoản đã nộp trong sổ nghĩa vụ thuế TNDN của năm; phần thuộc bất động sản phải tách tay.");
+        d["CIT.PAID"] = new(w.Provisional.PaidByFinalization, $"Các khoản đã nộp cho năm này trong sổ nghĩa vụ thuế, tính đến {CitRules.FinalizationDue(year).Vn()} (ghi chú 3 của mẫu 03/TNDN); phần thuộc bất động sản phải tách tay.");
         return d;
     }
 
@@ -165,7 +165,7 @@ public sealed class CitService(HakDbContext db, AuditService audit, IClock clock
         var latest = await db.TaxDossiers.AsNoTracking().Include(d => d.Lines).Where(d => d.CompanyId == ctx.CompanyId && d.FormCode == "03/TNDN" && d.PeriodFrom == new DateOnly(year, 1, 1)
                 && d.Status != TaxDossierStatus.Cancelled && d.Status != TaxDossierStatus.Rejected).OrderByDescending(d => d.SupplementNo).FirstOrDefaultAsync();
         var final = latest?.Lines.FirstOrDefault(l => l.Code == "E")?.Amount;
-        return new CitProvisional(final, inTime, paid.Sum(p => p.Amount), through, final is { } f ? Math.Round(f * CitRules.ProvisionalRatio, 0, MidpointRounding.AwayFromZero) : null,
+        return new CitProvisional(final, inTime, paid.Sum(p => p.Amount), paid.Where(p => p.Date <= CitRules.FinalizationDue(year)).Sum(p => p.Amount), through, final is { } f ? Math.Round(f * CitRules.ProvisionalRatio, 0, MidpointRounding.AwayFromZero) : null,
             final is { } g ? CitRules.ProvisionalShortfall(g, inTime) : null,
             final is null ? "Chưa có hồ sơ quyết toán của năm nên chưa so được với mức 80%." : "So với chỉ tiêu [E] của hồ sơ quyết toán mới nhất trong phần mềm.");
     }

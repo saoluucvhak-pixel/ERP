@@ -98,7 +98,8 @@ public class TaxDossierTests
         Assert.Equal(Old, await Pick("01/GTGT", D(6, 1), D(6, 30)));       // đồng hồ đang là 20/12: nộp muộn vẫn mẫu của kỳ
         Assert.Equal(New, await Pick("01/GTGT", D(7, 1), D(7, 31)));
         Assert.Equal(New, await Pick("01/GTGT", D(7, 1), D(9, 30)));
-        Assert.Null(await Pick("03/TNDN", D(1, 1), D(12, 31)));
+        Assert.Equal("03/TNDN@TT89", await Pick("03/TNDN", D(1, 1), D(12, 31)));   // ghi chú 3 của mẫu mới lấy ví dụ kỳ 2026
+        Assert.Equal(["Quarter"], TaxFormCatalog.Get("05/KK-TNCN@TT89").PeriodKinds);   // mẫu mới chỉ có kỳ quý
         Assert.Equal("05/QTT-TNCN@TT89", await Pick("05/QTT-TNCN", D(1, 1), D(12, 31)));
 
         var forms = await k.Tax.FormsAsync(k.Maker);

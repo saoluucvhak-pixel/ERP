@@ -13,11 +13,9 @@
   "payable": "[40]",
   "carryForward": "43",
   "sources": [
-    "https://ketoanthienung.net/mau-so-01-gtgt-to-khai-thue-gia-tri-gia-tang-theo-tt-80-2021.htm_p7",
-    "https://asp.misa.vn/tt/kien-thuc/to-khai-thue-gtgt/",
-    "https://amis.misa.vn/296907/cach-ghi-mau-01-gtgt/"
+    "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/6/15-vbhn-btc.pdf#page=398"
   ],
-  "note": null,
+  "note": "Mã và công thức in trên mẫu đã so ngày 23/12/2026 với bản hợp nhất 15/VBHN-BTC của Thông tư 80/2021; Thông tư 94/2025 và 21/2026 không đổi mẫu này. Chờ kế toán trưởng xác nhận.",
   "indicators": [
     {"code": "21", "label": "Không phát sinh hoạt động mua, bán trong kỳ (1 = không phát sinh)", "kind": "flag"},
     {"code": "22", "label": "Thuế GTGT còn được khấu trừ kỳ trước chuyển sang", "source": "VAT.CARRY"},

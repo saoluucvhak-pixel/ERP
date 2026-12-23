@@ -7,16 +7,14 @@
   "periodKinds": [
     "Year"
   ],
-  "taxPeriodFrom": "2026-07-01",
+  "taxPeriodFrom": "2026-01-01",
   "taxPeriodTo": null,
   "payable": "[E]",
   "carryForward": null,
   "sources": [
-    "https://ketoanthienung.net/mau-so-03-tndn-to-khai-quyet-toan-thue-thu-nhap-doanh-nghiep.htm",
-    "https://luatvietnam.vn/bieu-mau/mau-so-03-tndnmau-to-khai-quyet-toan-thue-thu-nhap-doanh-nghiep-571-107591-article.html",
-    "https://amis.misa.vn/36226/lap-to-khai-quyet-toan-thue-tndn-mau-03-tndn/"
+    "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/7/89-btc.signed.pdf#page=270"
   ],
-  "note": "Năm 2026 bắc qua ngày 01/07/2026 nên người lập phải tự chọn mẫu và ghi lý do.",
+  "note": "Mã và công thức in trên mẫu đã so ngày 23/12/2026 với bản gốc Thông tư 89/2026 (bản quét có chữ ký số). Chờ kế toán trưởng xác nhận. Điều 100 Thông tư 89 chỉ nêu kỳ trước 01/07/2026 dùng mẫu cũ, không nói riêng quyết toán năm 2026; ghi chú 3 của mẫu 03/TNDN mới lấy ví dụ kỳ 01/01/2026 đến 31/12/2026 nên năm 2026 mặc định dùng mẫu mới.",
   "indicators": [
     {"code": "A1", "label": "Tổng lợi nhuận kế toán trước thuế TNDN", "source": "CIT.PROFIT", "negative": true},
     {"code": "B1", "label": "Các khoản điều chỉnh tăng lợi nhuận trước thuế", "formula": "[B2]+[B3]+[B4]+[B5]+[B6]+[B7]"},
@@ -69,19 +67,19 @@
     {"code": "E", "label": "Tổng số thuế TNDN phải nộp quyết toán", "formula": "[E1]+[E2]+[E5]"},
     {"code": "E1", "label": "Của hoạt động sản xuất kinh doanh", "default": "[C17]"},
     {"code": "E2", "label": "Của chuyển nhượng bất động sản", "formula": "[E3]+[E4]"},
-    {"code": "E3", "label": "Của chuyển nhượng bất động sản nộp tại trụ sở chính"},
-    {"code": "E4", "label": "Của chuyển nhượng bất động sản nộp nơi khác"},
+    {"code": "E3", "label": "Của hoạt động chuyển nhượng bất động sản"},
+    {"code": "E4", "label": "Của chuyển nhượng cơ sở hạ tầng, nhà có thu tiền theo tiến độ"},
     {"code": "E5", "label": "Thuế TNDN phải nộp khác"},
     {"code": "E6", "label": "Trong đó: thuế thu hồi từ quỹ khoa học và công nghệ"},
     {"code": "G", "label": "Tổng số thuế TNDN đã tạm nộp", "formula": "[G1]+[G2]+[G3]+[G4]+[G5]"},
     {"code": "G1", "label": "Nộp thừa kỳ trước chuyển sang (sản xuất kinh doanh)"},
     {"code": "G2", "label": "Đã tạm nộp trong năm (sản xuất kinh doanh)", "source": "CIT.PAID"},
     {"code": "G3", "label": "Nộp thừa kỳ trước chuyển sang (bất động sản)"},
-    {"code": "G4", "label": "Đã tạm nộp trong năm (bất động sản, trụ sở chính)"},
-    {"code": "G5", "label": "Đã tạm nộp trong năm (bất động sản, nơi khác)"},
+    {"code": "G4", "label": "Đã tạm nộp trong năm (chuyển nhượng bất động sản)"},
+    {"code": "G5", "label": "Đã tạm nộp các kỳ trước và trong năm (cơ sở hạ tầng, nhà thu tiền theo tiến độ)"},
     {"code": "H1", "label": "Chênh lệch phải nộp và đã tạm nộp (sản xuất kinh doanh)", "formula": "[E1]+[E5]-[G2]", "negative": true},
-    {"code": "H2", "label": "Chênh lệch (bất động sản, trụ sở chính)", "formula": "[E3]-[G4]", "negative": true},
-    {"code": "H3", "label": "Chênh lệch (bất động sản, nơi khác)", "formula": "[E4]-[G5]", "negative": true},
+    {"code": "H2", "label": "Chênh lệch (chuyển nhượng bất động sản)", "formula": "[E3]-[G4]", "negative": true},
+    {"code": "H3", "label": "Chênh lệch (cơ sở hạ tầng, nhà thu tiền theo tiến độ)", "formula": "[E4]-[G5]", "negative": true},
     {"code": "I", "label": "Số thuế TNDN còn phải nộp đến hạn nộp hồ sơ quyết toán", "formula": "[E]-[G]", "negative": true},
     {"code": "I1", "label": "Còn phải nộp (sản xuất kinh doanh)", "formula": "[E1]+[E5]-[G1]-[G2]", "negative": true},
     {"code": "I2", "label": "Còn phải nộp (bất động sản)", "formula": "[E2]-[G3]-[G4]-[G5]", "negative": true}

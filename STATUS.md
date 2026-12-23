@@ -2,7 +2,7 @@
 
 ## Hồ sơ thuế, TNDN, TNCN, sổ nghĩa vụ thuế — 23/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — phần thuế còn thiếu của prompt V13 (TH03, TH04, TH05, 14.2): danh mục mẫu theo kỳ tính thuế, hồ sơ có soát – duyệt – ghi nhận nộp, bảng tính TNDN và TNCN, sổ nghĩa vụ nối chứng từ nộp, đọc tệp XML để đối chiếu. Mẫu dựng từ nguồn thứ cấp nên chờ xác minh; không tạo XML để nộp. Migration `Phase36TaxDossiers` (cả hai provider). Domain 138/138; tích hợp 570/570 trên SQLite và 570/570 trên PostgreSQL 16; frontend 139/139; E2E 74/74; build đạt, lint không lỗi. Chi tiết: `docs/audit/2026-12-23-v13-tax.md`.
+`AWAITING_REAL_DATA_VALIDATION` — phần thuế còn thiếu của prompt V13 (TH03, TH04, TH05, 14.2): danh mục mẫu theo kỳ tính thuế, hồ sơ có soát – duyệt – ghi nhận nộp, bảng tính TNDN và TNCN, sổ nghĩa vụ nối chứng từ nộp, đọc tệp XML để đối chiếu. Mã và công thức mẫu đã so với văn bản gốc, chờ kế toán trưởng xác nhận; không tạo XML để nộp. Migration `Phase36TaxDossiers` (cả hai provider). Domain 138/138; tích hợp 570/570 trên SQLite và 570/570 trên PostgreSQL 16; frontend 139/139; E2E 74/74; build đạt, lint không lỗi. Chi tiết: `docs/audit/2026-12-23-v13-tax.md`.
 
 ## Prompt V13: hai cách mở ERP, vai trò, phép tính, khóa sổ, báo cáo — 23/12/2026
 

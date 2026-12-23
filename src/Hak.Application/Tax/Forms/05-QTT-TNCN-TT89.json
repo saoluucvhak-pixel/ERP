@@ -12,10 +12,9 @@
   "payable": "[44]-[45]",
   "carryForward": null,
   "sources": [
-    "https://ketoanthienung.net/mau-so-05-qtt-tncn-to-khai-quyet-toan-thue-thu-nhap-ca-nhan.htm",
-    "https://amis.misa.vn/40106/lap-to-khai-quyet-toan-thue-tncn/"
+    "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/7/89-btc.signed.pdf#page=312"
   ],
-  "note": "Hai nguồn cho biết quyết toán từ kỳ 2026 dùng mẫu của Thông tư 89, quyết toán đến 2025 dùng mẫu của Thông tư 80. Chưa đối chiếu với văn bản gốc.",
+  "note": "Mã và công thức in trên mẫu đã so ngày 23/12/2026 với bản gốc Thông tư 89/2026 (bản quét có chữ ký số). Chờ kế toán trưởng xác nhận. Điều 100 Thông tư 89 chỉ nêu kỳ trước 01/07/2026 dùng mẫu cũ, không nói riêng quyết toán năm 2026; phần mềm mặc định dùng mẫu mới cho năm 2026 như mẫu 03/TNDN.",
   "indicators": [
     {"code": "15", "label": "Tổng số người lao động", "kind": "count", "source": "PIT.PEOPLE"},
     {"code": "16", "label": "Trong đó: cá nhân cư trú có hợp đồng lao động", "kind": "count", "source": "PIT.PEOPLE.CONTRACT"},

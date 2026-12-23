@@ -86,6 +86,7 @@ public class TaxFormTests
         var (a, b, c) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         Assert.Equal([(b, 100m), (c, 50m)], CitRules.SuggestUse([(c, 2023, 200m), (a, 2020, 500m), (b, 2021, 100m)], 2026, 150m));
         Assert.Empty(CitRules.SuggestUse([(b, 2021, 100m)], 2026, 0m));
+        Assert.Equal(new DateOnly(2027, 3, 31), CitRules.FinalizationDue(2026));
         Assert.Equal(30m, CitRules.ProvisionalShortfall(100m, 50m)); Assert.Equal(0m, CitRules.ProvisionalShortfall(100m, 90m));
     }
 

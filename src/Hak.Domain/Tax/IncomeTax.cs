@@ -56,7 +56,10 @@ public static class CitRules
 {
     /// <summary>Lỗ được chuyển liên tục không quá 5 năm kể từ năm tiếp theo năm phát sinh lỗ.</summary>
     public const int LossCarryYears = 5;
-    /// <summary>Tổng số tạm nộp bốn quý không thấp hơn 80% số phải nộp theo quyết toán (khoản 2 Điều 24 Nghị định 252/2026, đọc qua nguồn thứ cấp).</summary>
+    /// <summary>Hạn nộp hồ sơ quyết toán của năm dương lịch: 31/3 năm sau. Thuế nộp sau ngày này không tính là đã tạm nộp trên 03/TNDN.</summary>
+    public static DateOnly FinalizationDue(int year) => new(year + 1, 3, 31);
+
+    /// <summary>Tổng số tạm nộp bốn quý không thấp hơn 80% số phải nộp theo quyết toán (khoản 2 Điều 24 Nghị định 252/2026).</summary>
     public const decimal ProvisionalRatio = 0.80m;
     public static readonly string[] AdjustmentIndicators = ["B2", "B3", "B4", "B5", "B6", "B7", "B9", "B10", "B11", "B12", "C2"];
 

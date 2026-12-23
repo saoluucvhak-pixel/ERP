@@ -161,8 +161,8 @@ public static class TaxFormEvaluator
 }
 
 /// <summary>
-/// Chọn mẫu theo KỲ TÍNH THUẾ, không theo ngày nộp. Điều 100 Thông tư 89/2026 (đọc qua nguồn thứ cấp): kỳ trước 01/07/2026 giữ mẫu cũ kể cả khi nộp sau ngày đó;
-/// biểu mẫu điện tử đang dùng được dùng tiếp đến khi cơ quan thuế thông báo, nên vẫn chọn được mẫu cũ cho kỳ sau nếu ghi rõ lý do.
+/// Chọn mẫu theo KỲ TÍNH THUẾ, không theo ngày nộp. Khoản 1 Điều 100 Thông tư 89/2026: kỳ trước 01/07/2026 giữ mẫu cũ kể cả khi nộp sau ngày đó;
+/// Hệ thống của cơ quan thuế có thể chưa đổi biểu mẫu điện tử ngay, nên vẫn chọn được mẫu cũ cho kỳ sau nếu ghi rõ lý do.
 /// </summary>
 public static class TaxFormChooser
 {
@@ -176,7 +176,7 @@ public static class TaxFormChooser
         return (Fit.Applies, $"Đúng kỳ tính thuế của {form.Circular}.");
     }
 
-    /// <summary>Mẫu mặc định của kỳ; null khi không có mẫu nào trùm trọn kỳ (ví dụ quyết toán năm 2026), người lập phải tự chọn.</summary>
+    /// <summary>Mẫu mặc định của kỳ; null khi không có mẫu nào trùm trọn kỳ (ví dụ kỳ vắt qua ngày đổi mẫu), người lập phải tự chọn.</summary>
     public static TaxFormDefinition? Default(IEnumerable<TaxFormDefinition> forms, string code, DateOnly from, DateOnly to)
     {
         var fit = forms.Where(f => f.Code == code && Test(f, from, to).Fit == Fit.Applies).ToList();

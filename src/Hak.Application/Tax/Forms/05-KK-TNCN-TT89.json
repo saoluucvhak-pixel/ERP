@@ -5,7 +5,6 @@
   "taxType": "TNCN",
   "circular": "Thông tư 89/2026/TT-BTC",
   "periodKinds": [
-    "Month",
     "Quarter"
   ],
   "taxPeriodFrom": "2026-07-01",
@@ -13,10 +12,9 @@
   "payable": "[42]",
   "carryForward": null,
   "sources": [
-    "https://ketoanthienung.net/mau-so-05-kk-tncn-to-khai-thue-thu-nhap-ca-nhan-theo-tt-80-2021.htm",
-    "https://luatvietnam.vn/bieu-mau/mau-so-05-kk-tncn-to-khai-thue-thu-nhap-ca-nhan-ap-dung-doi-voi-to-chuc-ca-nhan-tra-cac-khoan-thu-nhap-tu-tien-luong-tien-cong-571-110594-article.html"
+    "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/7/89-btc.signed.pdf#page=307"
   ],
-  "note": null,
+  "note": "Mã và công thức in trên mẫu đã so ngày 23/12/2026 với bản gốc Thông tư 89/2026 (bản quét có chữ ký số). Chờ kế toán trưởng xác nhận.",
   "indicators": [
     {"code": "15", "label": "Tổng số người lao động được trả thu nhập", "kind": "count", "source": "PIT.PEOPLE"},
     {"code": "16", "label": "Trong đó: cá nhân cư trú có hợp đồng lao động", "kind": "count", "source": "PIT.PEOPLE.CONTRACT"},
@@ -39,7 +37,7 @@
     {"code": "33", "label": "Thu nhập tính thuế, cá nhân cư trú", "source": "PIT.BASE.R"},
     {"code": "34", "label": "Thu nhập tính thuế, cá nhân không cư trú", "source": "PIT.BASE.N"},
     {"code": "35", "label": "Số thuế TNCN phải khấu trừ trong kỳ", "default": "[36]+[42]", "note": "Đề xuất bằng thuế đã khấu trừ cộng thuế được miễn; khác thì nhập lại và ghi lý do."},
-    {"code": "36", "label": "Số thuế được miễn trong kỳ", "formula": "[38]+[40]+[41]"},
+    {"code": "36", "label": "Số thuế được miễn trong kỳ", "default": "[38]+[40]+[41]", "note": "Mẫu không in công thức; đề xuất bằng tổng [38], [40], [41]."},
     {"code": "37", "label": "Thu nhập được miễn thuế của nhân lực công nghiệp công nghệ số chất lượng cao"},
     {"code": "38", "label": "Thuế được miễn ứng với [37]"},
     {"code": "39", "label": "Thu nhập được miễn thuế của nhân lực công nghệ cao"},

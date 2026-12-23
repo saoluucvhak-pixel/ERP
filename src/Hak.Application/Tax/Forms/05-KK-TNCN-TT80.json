@@ -13,13 +13,12 @@
   "payable": "[29]",
   "carryForward": null,
   "sources": [
-    "https://ketoanthienung.net/mau-so-05-kk-tncn-to-khai-thue-thu-nhap-ca-nhan-theo-tt-80-2021.htm",
-    "https://helpact.misa.vn/kb/to-khai-05-kk-tncn-to-khai-thue-thu-nhap-ca-nhan/"
+    "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/6/15-vbhn-btc.pdf#page=503"
   ],
-  "note": null,
+  "note": "Mã và công thức in trên mẫu đã so ngày 23/12/2026 với bản hợp nhất 15/VBHN-BTC của Thông tư 80/2021; Thông tư 94/2025 và 21/2026 không đổi mẫu này. Chờ kế toán trưởng xác nhận.",
   "indicators": [
     {"code": "16", "label": "Tổng số người lao động được trả thu nhập", "kind": "count", "source": "PIT.PEOPLE"},
-    {"code": "17", "label": "Trong đó: cá nhân cư trú có hợp đồng lao động từ 3 tháng trở lên", "kind": "count", "source": "PIT.PEOPLE.CONTRACT"},
+    {"code": "17", "label": "Trong đó: cá nhân cư trú có hợp đồng lao động", "kind": "count", "source": "PIT.PEOPLE.CONTRACT"},
     {"code": "18", "label": "Tổng số cá nhân đã khấu trừ thuế", "kind": "count", "formula": "[19]+[20]"},
     {"code": "19", "label": "Cá nhân cư trú đã khấu trừ thuế", "kind": "count", "source": "PIT.WITHHELD.PEOPLE.R"},
     {"code": "20", "label": "Cá nhân không cư trú đã khấu trừ thuế", "kind": "count", "source": "PIT.WITHHELD.PEOPLE.N"},

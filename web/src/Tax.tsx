@@ -46,7 +46,7 @@ function Forms() {
   }
   return <>
     <ErrorBox error={error} />
-    <div className="panel">Các mẫu dưới đây được dựng từ nguồn thứ cấp, chưa đối chiếu văn bản gốc. Trước khi được xác nhận, mọi hồ sơ mang nhãn “Dự thảo đối chiếu, chưa dùng để nộp”. Mẫu được chọn theo kỳ tính thuế, không theo ngày nộp.</div>
+    <div className="panel">Mã và công thức của các mẫu dưới đây đã được so với văn bản gốc (đường dẫn ở từng mẫu), nhưng kế toán trưởng phải tự đối chiếu và xác nhận. Trước khi được xác nhận, mọi hồ sơ mang nhãn “Dự thảo đối chiếu, chưa dùng để nộp”. Mẫu được chọn theo kỳ tính thuế, không theo ngày nộp.</div>
     {data && <div className="scroll"><table className="grid">
       <thead><tr><th>Mẫu</th><th>Văn bản</th><th>Áp dụng cho kỳ</th><th>Tình trạng</th><th /></tr></thead>
       <tbody>{data.forms.map(f => <tr key={f.key}>
