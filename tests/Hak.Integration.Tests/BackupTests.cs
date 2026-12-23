@@ -166,6 +166,13 @@ public class BackupTests
         Assert.Equal(photo, await File.ReadAllBytesAsync(Path.Combine(restored.RestoredAttachmentsPath!, "2026", "10", "a.jpg")));
         SqliteConnection.ClearAllPools();
 
+        // V13 10.4: gói giải ra quá giới hạn thì dừng trước khi ghi, chỉ dọn tệp tạm của lần đó; bản sao lưu và dữ liệu đang chạy còn nguyên.
+        var before = Directory.EnumerateFileSystemEntries(dir).Order().ToList();
+        var small = new BackupService(s.Db, s.Audit, h.Clock, new BackupOptions { Directory = dir, Iterations = 1_000, MaxUnpackedBytes = 1_000 }, store);
+        Assert.Equal(ErrorCodes.BackupInvalid, await CodeOf(() => small.VerifyAsync(h.AdminId, backup.FileName, Pass, restore: true)));
+        Assert.Equal(before, Directory.EnumerateFileSystemEntries(dir).Order().ToList());
+        Assert.True((await svc.VerifyAsync(h.AdminId, backup.FileName, Pass)).IsValid);
+
         if (h.IsPostgres) return;   // định dạng cũ chỉ có ở SQLite
         // Legacy backup (plain SQLite file inside the envelope) is still verifiable.
         var legacyDb = Path.Combine(dir, "legacy.db");

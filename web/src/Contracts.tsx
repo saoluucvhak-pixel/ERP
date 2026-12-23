@@ -5,10 +5,11 @@ import { askText } from './ask'
 import { ErrorBox, PartnerSelect, useAction, useCatalog, FlowStrip, navStore } from './common'
 import { useOpenTarget } from './opentarget'
 import { mergeById } from './mergeById'
-import { formatDate, formatMoney, parseMoney, today } from './money'
+import { formatDate, formatMoney, parseMoney, parseSignedMoney, today } from './money'
 import { SmartFilter, overlaps, useFilterState } from './SmartFilter'
 import { matchesQuery, toNumber } from './filter'
 import { notPreparer } from './approval'
+import { QtyInput } from './QtyInput'
 
 type Kind = 'Sales' | 'Purchase'
 type CStatus = 'Draft' | 'PendingApproval' | 'Active' | 'Completed' | 'Cancelled'
@@ -122,7 +123,7 @@ export function ContractsView() {
         <table className="grid"><thead><tr><th>Vật tư, hàng hóa cam kết</th><th className="num">Số lượng cam kết</th><th className="num">Đơn giá</th><th className="num">Chiết khấu %</th><th className="num">Thuế %</th><th /></tr></thead>
           <tbody>{form.lines.map((l, i) => <tr key={i}>
             <td><select aria-label={`Vật tư HĐ ${i + 1}`} value={l.itemId} onChange={e => setLine(i, { itemId: e.target.value })}><option value="">—</option>{items.map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
-            <td><input className="num" aria-label={`Số lượng HĐ ${i + 1}`} value={l.qty} onChange={e => setLine(i, { qty: e.target.value })} size={9} /></td>
+            <td><QtyInput className="num" aria-label={`Số lượng HĐ ${i + 1}`} value={l.qty} onChange={e => setLine(i, { qty: e.target.value })} size={9} /></td>
             <td><input className="num" aria-label={`Đơn giá HĐ ${i + 1}`} value={l.price} onChange={e => setLine(i, { price: e.target.value })} size={11} /></td>
             <td><input className="num" value={l.discount} onChange={e => setLine(i, { discount: e.target.value })} size={4} /></td>
             <td><input className="num" value={l.tax} onChange={e => setLine(i, { tax: e.target.value })} size={4} /></td>
@@ -167,12 +168,12 @@ export function ContractsView() {
         </div>
         {amend && <div className="form-row"><strong>Phụ lục</strong>
           <label>Nội dung<input aria-label="Nội dung phụ lục" value={amend.summary} onChange={e => setAmend({ ...amend, summary: e.target.value })} size={34} /></label>
-          <label>Tăng / giảm giá trị<input className="num" aria-label="Giá trị phụ lục" value={amend.value} onChange={e => setAmend({ ...amend, value: e.target.value })} /></label>
+          <label>Tăng / giảm giá trị (giảm: gõ dấu trừ)<input className="num" aria-label="Giá trị phụ lục" value={amend.value} onChange={e => setAmend({ ...amend, value: e.target.value })} /></label>
           <label>Gia hạn đến<input type="date" value={amend.expiry} onChange={e => setAmend({ ...amend, expiry: e.target.value })} /></label>
-          {view.lines.map(l => <label key={l.id}>Thêm/bớt SL {l.itemCode}<input className="num" aria-label={`Thay đổi số lượng ${l.itemCode}`} value={amend.qty[l.itemId] ?? ''} onChange={e => setAmend({ ...amend, qty: { ...amend.qty, [l.itemId]: e.target.value } })} size={8} /></label>)}
+          {view.lines.map(l => <label key={l.id}>Thêm/bớt SL {l.itemCode} (bớt: dấu trừ)<QtyInput className="num" aria-label={`Thay đổi số lượng ${l.itemCode}`} value={amend.qty[l.itemId] ?? ''} onChange={e => setAmend({ ...amend, qty: { ...amend.qty, [l.itemId]: e.target.value } })} size={8} /></label>)}
           <button className="primary" disabled={busy || !amend.summary.trim()} onClick={() => {
-            const value = amend.value.trim() ? parseMoney(amend.value) : '0'
-            const changes = Object.entries(amend.qty).filter(([, v]) => v.trim()).map(([itemId, v]) => ({ itemId, qtyDelta: parseMoney(v) }))
+            const value = amend.value.trim() ? parseSignedMoney(amend.value) : '0'
+            const changes = Object.entries(amend.qty).filter(([, v]) => v.trim()).map(([itemId, v]) => ({ itemId, qtyDelta: parseSignedMoney(v) }))
             if (value == null || changes.some(c => c.qtyDelta == null)) { setError(new Error('Có ô số không hợp lệ.')); return }
             act('Đã lập phụ lục.', async () => { await post(`/contracts/${h.id}/amend`, { date: today(), summary: amend.summary, valueChange: value, newExpirationDate: amend.expiry || null, lineChanges: changes }); setAmend(null) })
           }}>Lưu phụ lục</button><button onClick={() => setAmend(null)}>Đóng</button></div>}

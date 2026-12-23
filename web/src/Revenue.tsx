@@ -8,6 +8,7 @@ import { addMoney, amountInWords, formatMoney, parseMoney, today } from './money
 import { useFresh } from './fresh'
 import type { Order } from './Orders'
 import { who } from './approval'
+import { QtyInput } from './QtyInput'
 
 interface DLine { lineNo: number; orderLineNo: number; itemId: string; itemCode: string; itemName: string; unit: string; quantity: string; delivered: string; outstanding: string }
 interface DeliveryLine { lineNo: number; dispatchLineNo: number; itemCode: string; itemName: string; unit: string; quantity: string }
@@ -73,7 +74,7 @@ export function RevenueView() {
   const remaining = (lineNo: number, ordered: string) => { const r = addMoney([ordered, '-' + dispatched(lineNo)]); return r.startsWith('-') ? '0' : r }
   const createDispatch = () => run(async () => {
     if (!order) return
-    const lines = order.lines.map(l => ({ orderLineNo: l.lineNo, q: parseMoney(qty[l.lineNo] ?? remaining(l.lineNo, l.quantity)) })).filter(l => l.q && l.q !== '0')
+    const lines = order.lines.map(l => ({ orderLineNo: l.lineNo, q: qty[l.lineNo] === undefined ? remaining(l.lineNo, l.quantity) : parseMoney(qty[l.lineNo]) })).filter(l => l.q && l.q !== '0')
     if (lines.length === 0) { setError(new Error('Chưa có dòng nào có số lượng.')); return }
     const res = await post<{ number: string }>('/cycles/revenue/dispatch-orders', { orderId, warehouseId, dispatchDate: today(), shipTo: shipTo || null, note: note || null, lines: lines.map(l => ({ orderLineNo: l.orderLineNo, quantity: l.q })) })
     setInfo(`Đã lập lệnh bán hàng ${res.number} (Đang lập). Phát hành để kho giao hàng.`); setQty({}); setNote(''); await load()
@@ -83,7 +84,7 @@ export function RevenueView() {
   const [delivering, setDelivering] = useState<{ d: Dispatch; qty: Record<number, string>; carrier: string; staff: string; waybill: string; date: string } | null>(null)
   const createDelivery = () => run(async () => {
     if (!delivering) return
-    const lines = delivering.d.lines.map(l => ({ dispatchLineNo: l.lineNo, q: parseMoney(delivering.qty[l.lineNo] ?? l.outstanding) })).filter(l => l.q && l.q !== '0')
+    const lines = delivering.d.lines.map(l => ({ dispatchLineNo: l.lineNo, q: delivering.qty[l.lineNo] === undefined ? l.outstanding : parseMoney(delivering.qty[l.lineNo]) })).filter(l => l.q && l.q !== '0')
     if (lines.length === 0) { setError(new Error('Chưa có dòng nào có số lượng giao.')); return }
     const res = await post<{ number: string; stockDocumentId: string }>('/cycles/revenue/deliveries', { dispatchOrderId: delivering.d.id, deliveryDate: delivering.date, shipTo: null,
       carrier: delivering.carrier || null, deliveryStaff: delivering.staff || null, waybillNo: delivering.waybill || null, note: null, lines: lines.map(l => ({ dispatchLineNo: l.dispatchLineNo, quantity: l.q })) })
@@ -168,7 +169,7 @@ export function RevenueView() {
           <thead><tr><th>Dòng</th><th className="num">Đặt</th><th className="num">Đã ra lệnh</th><th className="num">Còn lại</th><th className="num">Số lượng lệnh này</th></tr></thead>
           <tbody>{order.lines.map(l => <tr key={l.lineNo}><td>{l.lineNo} · {l.itemId.slice(0, 8)}</td><td className="num">{formatMoney(l.quantity)}</td><td className="num">{formatMoney(dispatched(l.lineNo))}</td>
             <td className="num">{formatMoney(remaining(l.lineNo, l.quantity))}</td>
-            <td><input className="num" aria-label={`Số lượng lệnh dòng ${l.lineNo}`} value={qty[l.lineNo] ?? formatMoney(remaining(l.lineNo, l.quantity))} onChange={e => setQty(q => ({ ...q, [l.lineNo]: e.target.value }))} /></td></tr>)}</tbody>
+            <td><QtyInput className="num" aria-label={`Số lượng lệnh dòng ${l.lineNo}`} value={qty[l.lineNo] ?? formatMoney(remaining(l.lineNo, l.quantity))} onChange={e => setQty(q => ({ ...q, [l.lineNo]: e.target.value }))} /></td></tr>)}</tbody>
         </table>}
       </div>
 
@@ -214,7 +215,7 @@ export function RevenueView() {
             </div>
             <table className="grid"><thead><tr><th>Hàng</th><th className="num">Còn phải giao</th><th className="num">Giao lần này</th></tr></thead>
               <tbody>{delivering.d.lines.filter(l => l.outstanding !== '0').map(l => <tr key={l.lineNo}><td>{l.itemCode} – {l.itemName}</td><td className="num">{formatMoney(l.outstanding)}</td>
-                <td><input className="num" aria-label={`Giao dòng ${l.lineNo}`} value={delivering.qty[l.lineNo] ?? formatMoney(l.outstanding)} onChange={e => setDelivering(v => v && { ...v, qty: { ...v.qty, [l.lineNo]: e.target.value } })} /></td></tr>)}</tbody></table>
+                <td><QtyInput className="num" aria-label={`Giao dòng ${l.lineNo}`} value={delivering.qty[l.lineNo] ?? formatMoney(l.outstanding)} onChange={e => setDelivering(v => v && { ...v, qty: { ...v.qty, [l.lineNo]: e.target.value } })} /></td></tr>)}</tbody></table>
             <div className="toolbar"><button className="primary" disabled={busy} onClick={createDelivery}>Lập phiếu giao hàng + phiếu xuất kho nháp</button><button onClick={() => setDelivering(null)}>Đóng</button></div>
           </div>)}
       </div>

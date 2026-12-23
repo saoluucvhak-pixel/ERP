@@ -7,6 +7,7 @@ import { formatDate, formatDateTime, formatMoney, parseMoney, today } from './mo
 import { useFresh } from './fresh'
 import { SmartFilter, inRange, useFilterState } from './SmartFilter'
 import { matchesQuery, toNumber } from './filter'
+import { QtyInput } from './QtyInput'
 
 type Status = 'Draft' | 'PendingApproval' | 'Approved' | 'InProgress' | 'Testing' | 'Completed' | 'Closed' | 'Rejected' | 'Cancelled'
 interface Material { id: string; itemId: string; itemCode: string; itemName: string; unit: string; qtyRequested: string; qtyIssued: string; unitPrice: string; status: 'Pending' | 'Issued' | 'Cancelled'; stockDocumentNumber: string | null }
@@ -129,7 +130,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
           <table className="grid"><thead><tr><th>Vật tư, phụ tùng thay thế</th><th className="num">Số lượng</th><th className="num">Đơn giá</th><th /></tr></thead>
             <tbody>{plan.mats.map((m, i) => <tr key={i}>
               <td><select aria-label={`Vật tư ${i + 1}`} value={m.itemId} onChange={e => setMat(i, { itemId: e.target.value })}><option value="">—</option>{items.map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
-              <td><input className="num" aria-label={`Số lượng vật tư ${i + 1}`} value={m.qty} onChange={e => setMat(i, { qty: e.target.value })} size={8} /></td>
+              <td><QtyInput className="num" aria-label={`Số lượng vật tư ${i + 1}`} value={m.qty} onChange={e => setMat(i, { qty: e.target.value })} size={8} /></td>
               <td><input className="num" aria-label={`Đơn giá vật tư ${i + 1}`} value={m.price} onChange={e => setMat(i, { price: e.target.value })} size={10} /></td>
               <td><button onClick={() => setPlan({ ...plan, mats: plan.mats.filter((_, k) => k !== i) })}>Bỏ</button></td></tr>)}</tbody></table>
           <div className="toolbar">

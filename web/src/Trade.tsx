@@ -9,6 +9,7 @@ import { usePermission } from './perms'
 import { changeSource, dropForeignSources, emptyLine, lineInput, sourceCandidates, type Candidate, type InvoiceSource, type LineDraft, type ServiceSource } from './invoiceLines'
 import { addMoney, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { Who } from './approval'
+import { QtyInput } from './QtyInput'
 
 /** Dòng hóa đơn gốc và các dòng phiếu trả hàng chưa dùng, do máy chủ ghép (GET /invoices/{id}/return-options). */
 interface ReturnLine { lineNo: number; itemCode: string | null; itemName: string | null; unit: string | null; description: string | null; stockNumber: string | null; warehouseCode: string | null; unitPrice: string; amount: string
@@ -170,7 +171,7 @@ export function TradeView() {
           <label title="Chiết khấu thanh toán: giảm P% tiền hàng nếu trả đủ trong N ngày kể từ ngày hóa đơn. Để trống thì lấy theo điều khoản của đối tượng.">CK thanh toán %<input className="num" size={5} value={head.discPct} onChange={e => setHead(h => ({ ...h, discPct: e.target.value }))} placeholder="vd 2" /></label>
           <label>trong (ngày)<input className="num" size={4} inputMode="numeric" value={head.discDays} onChange={e => setHead(h => ({ ...h, discDays: e.target.value.replace(/\D/g, '') }))} placeholder="vd 10" /></label>
           <label>Nguyên tệ<select value={head.currency} onChange={e => pickCurrency(e.target.value)}><option value="">VND</option><option>USD</option><option>EUR</option><option>CNY</option><option>JPY</option></select></label>
-          {head.currency && <label>Tỷ giá<input className="num" value={head.rate} onChange={e => setHead(h => ({ ...h, rate: e.target.value }))} /></label>}
+          {head.currency && <label>Tỷ giá<QtyInput className="num" value={head.rate} onChange={e => setHead(h => ({ ...h, rate: e.target.value }))} /></label>}
           <label style={{ flex: 1, minWidth: 200 }}>Diễn giải<input value={head.description} onChange={e => setHead(h => ({ ...h, description: e.target.value }))} /></label>
         </div>
         <table className="grid">
@@ -188,7 +189,7 @@ export function TradeView() {
                 {notes[i] && c && <div className="muted">{notes[i]}</div>}</td>
               <td><select aria-label="Tính giá theo" value={l.basis} disabled={!stock?.canUseBdmt} title={stock?.tracksDryness && !stock.canUseBdmt ? 'BDMT chỉ dùng khi dòng có kết quả đo đang hiệu lực và chưa lập hóa đơn phần nào' : undefined} onChange={e => upd(i, { basis: e.target.value as LineDraft['basis'], ...(e.target.value === 'Bdmt' && stock ? { qty: formatMoney(stock.quantity) } : {}) })}>
                 {stock?.canUseBdmt && <option value="Bdmt">BDMT ({formatMoney(stock.bdmt)})</option>}<option value="Quantity">Số lượng (MT/ĐVT)</option></select></td>
-              <td><input className="num" aria-label="Số lượng" size={6} disabled={!!stock && (!stock.canSplit || l.basis === 'Bdmt')} title={stock && !stock.canSplit ? 'Hóa đơn mua phải bao trọn dòng phiếu nhập' : undefined} value={l.qty} onChange={e => upd(i, { qty: e.target.value })} /></td>
+              <td><QtyInput className="num" aria-label="Số lượng" size={6} disabled={!!stock && (!stock.canSplit || l.basis === 'Bdmt')} title={stock && !stock.canSplit ? 'Hóa đơn mua phải bao trọn dòng phiếu nhập' : undefined} value={l.qty} onChange={e => upd(i, { qty: e.target.value })} /></td>
               <td>{(!l.candidate) && <AccountSelect accounts={accounts} value={l.accountId} onChange={v => upd(i, { accountId: v })} ariaLabel="TK" />}</td>
               <td><input className="num" aria-label="Đơn giá" size={10} value={l.price} onChange={e => upd(i, { price: e.target.value })} /></td>
               <td><input className="num" aria-label="Chiết khấu %" size={4} value={l.discPct} placeholder="theo đơn" disabled={!!l.discAmt.trim()} onChange={e => upd(i, { discPct: e.target.value })} /></td>
@@ -340,7 +341,7 @@ function Adjust({ invoice, onDone }: { invoice: Invoice; onDone: (msg?: string) 
         {purpose !== 'Return' && !(purpose === 'Discount' && dkind === 'Trade') && <label>Lý do điều chỉnh<select value={reason} onChange={e => setReason(e.target.value)}><option value="PriceChange">Thay đổi giá theo thỏa thuận / chất lượng</option><option value="InvoiceError">Sửa sai hóa đơn đã lập</option></select></label>}
         <label>Ngày<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
         {purpose === 'Return' ? <>
-          <label>SL trả lại{line?.unit ? ` (${line.unit})` : ''}<input className="num" value={qty} onChange={e => setQty(e.target.value)} disabled={!line} /></label>
+          <label>SL trả lại{line?.unit ? ` (${line.unit})` : ''}<QtyInput className="num" value={qty} onChange={e => setQty(e.target.value)} disabled={!line} /></label>
           <button style={{ alignSelf: 'flex-end' }} disabled={busy || !line || !qty.trim() || line.remaining === '0'} onClick={makeReceipt}>{purchase ? '1. Lập phiếu xuất trả NCC' : '1. Lập phiếu nhập trả lại'}</button>
           <label>{purchase ? 'Dòng phiếu xuất trả' : 'Dòng phiếu nhập trả lại'}<select value={stock ? stockKey : ''} disabled={!line} onChange={e => setStockKey(e.target.value)}><option value="">— chọn —</option>
             {line?.stockLines.map(x => <option key={`${x.documentId}:${x.lineNo}`} value={`${x.documentId}:${x.lineNo}`}>{x.number} dòng {x.lineNo} · {formatDate(x.postingDate)} · {formatMoney(x.quantity)} {line.unit} · kho {x.warehouseCode}{x.forThisLine ? '' : ' · phiếu lập tay'}</option>)}</select></label>

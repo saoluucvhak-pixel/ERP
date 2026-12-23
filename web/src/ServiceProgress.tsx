@@ -5,6 +5,7 @@ import type { Info } from './done'
 import { formatDate, formatMoney, parseMoney, today } from './money'
 import { useFresh } from './fresh'
 import type { Order } from './Orders'
+import { QtyInput } from './QtyInput'
 
 interface Item { id: string; code: string; name: string; unit: string; isService?: boolean }
 interface MsRow { id: string; orderId: string; orderNumber: string; orderLineNo: number; milestoneNo: number; name: string; percentage: string; quantity: string; unit: string; itemCode: string; dueDate: string; acceptanceNumber: string | null; status: string }
@@ -55,7 +56,7 @@ export function ServiceProgress({ orders, items, onChanged }: { orders: Order[];
             <option value="">— chọn —</option>{svcLines.map(x => <option key={`${x.o.id}:${x.l.lineNo}`} value={`${x.o.id}:${x.l.lineNo}`}>{x.o.number}/{x.l.lineNo} · {x.it.code} ({x.it.unit})</option>)}</select></label>
           <label>Ngày<input type="date" value={tf.date} onChange={e => setTf(f => ({ ...f, date: e.target.value }))} /></label>
           <label>Người thực hiện<input value={tf.worker} onChange={e => setTf(f => ({ ...f, worker: e.target.value }))} /></label>
-          <label>Số giờ<input inputMode="decimal" size={5} value={tf.hours} onChange={e => setTf(f => ({ ...f, hours: e.target.value }))} /></label>
+          <label>Số giờ<QtyInput inputMode="decimal" size={5} value={tf.hours} onChange={e => setTf(f => ({ ...f, hours: e.target.value }))} /></label>
           <label style={{ flex: 1 }}>Ghi chú<input value={tf.note} onChange={e => setTf(f => ({ ...f, note: e.target.value }))} /></label>
           <button disabled={busy || !tf.orderId || !tf.worker.trim() || !tf.hours} onClick={() => { const h = parseMoney(tf.hours); if (!h) { setError(new Error('Số giờ không hợp lệ.')); return } act('Đã ghi giờ.', async () => { clearPv(); await post('/service-progress/time', { orderId: tf.orderId, orderLineNo: tf.lineNo, workDate: tf.date, worker: tf.worker, hours: h, note: tf.note || null }); setTf(f => ({ ...f, hours: '', note: '' })) }) }}>Ghi giờ</button>
         </div>

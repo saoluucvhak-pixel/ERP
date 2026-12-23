@@ -26,7 +26,7 @@ function AskDialog({ req, finish }: { req: AskRequest; finish: (v: Record<string
     if (!valid) { setTouched(Object.fromEntries(fields.map(f => [f.key, true]))); return }
     finish(Object.fromEntries(fields.map(f => [f.key, f.type === 'password' ? values[f.key] : values[f.key].trim()])))
   }
-  return <Modal title={title} onClose={() => finish(null)} onSubmit={submit}
+  return <Modal quick title={title} onClose={() => finish(null)} onSubmit={submit}
     footer={<><button onClick={() => finish(null)}>{cancel}</button><button className={danger ? 'danger' : 'primary'} disabled={!valid} onClick={submit}>{ok}</button></>}>
     {note && <p style={{ whiteSpace: 'pre-wrap' }}>{note}</p>}
     {fields.map(f => {

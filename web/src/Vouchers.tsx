@@ -5,7 +5,7 @@ import { remainingSteps, runBatch, unfinished, type BatchDoc, type BatchRow, typ
 import { withRowVersion } from './actions'
 import { AccountSelect, CASHFLOW_VI, ErrorBox, ExportButton, PartnerSelect, PrintedAt, StatusBar, STATUS_VI, TYPE_VI, useAction, useCatalog } from './common'
 import { PrintCompany, PrintJob } from './print'
-import { useUnsavedWhenChanged } from './unsaved'
+import { confirmDiscard, useUnsavedWhenChanged } from './unsaved'
 import { useListIntent, useOpenTarget } from './opentarget'
 import { CashDocsView } from './CashDocs'
 import { canCopyVoucher, canEditAsCashDoc, canEditJournalVoucher, CASH_TYPES, isModuleGenerated } from './voucherguards'
@@ -283,10 +283,10 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
   const [lines, setLines] = useState<LineDraft[]>(src
     ? src.lines.map(l => ({ accountId: l.accountId, side: l.side, amount: formatMoney(l.amount), partnerId: l.partnerId ?? '', description: l.description ?? '', cashFlowCode: l.cashFlowCode ?? '' }))
     : [emptyLine('D'), emptyLine('C')])
-  useUnsavedWhenChanged([type, voucherDate, postingDate, description, lines])
+  const dirty = useUnsavedWhenChanged([type, voucherDate, postingDate, description, lines])
   const { busy, error, setError, run } = useAction()
-  const busyRef = useRef(false)
-  useEffect(() => { busyRef.current = busy })   // phím tắt Ctrl+S đọc cờ này (hàm xử lý phím giữ bản save cũ), tránh gửi hai lần
+  const saving = useRef(false)   // khóa ngay khi bấm (không đợi vẽ lại): Ctrl+S liền hai lần chỉ gửi một lần
+  const close = () => { if (!busy && confirmDiscard(dirty)) onDone() }
 
   const parsed = lines.map(l => parseMoney(l.amount))
   const totalD = useMemo(() => addMoney(lines.map((l, i) => (l.side === 'D' ? parsed[i] ?? '0' : '0'))), [lines, parsed])
@@ -296,7 +296,12 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
   const update = (i: number, patch: Partial<LineDraft>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)))
   const isCash = (id: string) => { const a = accounts.find(x => x.id === id); return !!a && (a.cashKind !== 'None' || (a.reportTags ?? '').split(',').includes('TDT')) }
 
-  const save = () => run(async () => {
+  const save = async () => {
+    if (saving.current) return
+    saving.current = true
+    try { await send() } finally { saving.current = false }
+  }
+  const send = () => run(async () => {
     const bad = parsed.findIndex(p => p == null)
     if (bad >= 0) { setError(new Error(`Dòng ${bad + 1}: số tiền không hợp lệ.`)); return }
     const body = {
@@ -311,10 +316,12 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (!busyRef.current) save() }
+      if (e.ctrlKey && e.key.toLowerCase() === 's') e.preventDefault()
+      if (e.defaultPrevented && e.key === 'Escape' || document.querySelector('[role=dialog]')) return   // menu, bộ chọn hoặc hộp thoại đang nằm trên nhận phím trước
+      if (e.ctrlKey && e.key.toLowerCase() === 's') void save()
       if (e.key === 'Insert') { e.preventDefault(); setLines(ls => [...ls, emptyLine(ls.at(-1)?.side === 'D' ? 'C' : 'D')]) }
       // Esc chỉ đóng form khi không đang ở ô nhập / danh sách thả xuống (Esc ở đó dùng để đóng danh sách, không để bỏ dữ liệu).
-      if (e.key === 'Escape' && !(e.target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName))) onDone()
+      if (e.key === 'Escape' && !(e.target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName))) close()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -325,7 +332,7 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
       <div className="toolbar">
         <h2>{voucher ? `Sửa chứng từ ${voucher.number}` : template ? `Sao chép từ ${template.number}` : 'Chứng từ mới'}</h2>
         <span className="muted"><kbd>Ctrl+S</kbd> lưu · <kbd>Insert</kbd> thêm dòng · <kbd>Esc</kbd> đóng</span>
-        <button onClick={onDone}>Đóng</button>
+        <button onClick={close} disabled={busy}>Đóng</button>
         <button className="primary" onClick={save} disabled={busy}>Lưu nháp</button>
       </div>
       <ErrorBox error={error} />

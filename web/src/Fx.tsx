@@ -6,6 +6,7 @@ import { AccountSelect, ErrorBox, PartnerSelect, useAction, useCatalog, FlowStri
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { useFresh, useResetOnChange } from './fresh'
+import { QtyInput } from './QtyInput'
 
 interface BalanceRow {
   accountId: string; accountCode: string; partnerId: string | null; partnerCode: string | null; currency: string
@@ -80,8 +81,8 @@ export function FxView() {
         {currencies.length === 0 && <p className="muted">Không còn số dư nguyên tệ cần tỷ giá; chạy đánh giá lại vẫn xử lý phần quy đổi còn sót trên số dư nguyên tệ bằng 0.</p>}
         <div className="form-grid">
           {currencies.map(c => <div key={c}>
-            <label>{c} – tỷ giá cho số dư Nợ (tài sản) <input inputMode="decimal" value={rates[c]?.debit ?? ''} onChange={e => setRates(x => ({ ...x, [c]: { debit: e.target.value, credit: x[c]?.credit ?? '' } }))} /></label>
-            <label>{c} – tỷ giá cho số dư Có (nợ phải trả) <input inputMode="decimal" placeholder="để trống = như trên" value={rates[c]?.credit ?? ''} onChange={e => setRates(x => ({ ...x, [c]: { debit: x[c]?.debit ?? '', credit: e.target.value } }))} /></label>
+            <label>{c} – tỷ giá cho số dư Nợ (tài sản) <QtyInput inputMode="decimal" value={rates[c]?.debit ?? ''} onChange={e => setRates(x => ({ ...x, [c]: { debit: e.target.value, credit: x[c]?.credit ?? '' } }))} /></label>
+            <label>{c} – tỷ giá cho số dư Có (nợ phải trả) <QtyInput inputMode="decimal" placeholder="để trống = như trên" value={rates[c]?.credit ?? ''} onChange={e => setRates(x => ({ ...x, [c]: { debit: x[c]?.debit ?? '', credit: e.target.value } }))} /></label>
           </div>)}
           <label>Nguồn tỷ giá <input value={source} onChange={e => setSource(e.target.value)} placeholder="Ngân hàng …, ngày giờ niêm yết" /></label>
         </div>
@@ -160,7 +161,7 @@ function FxPaymentPanel({ date, onDone }: { date: string; onDone: (msg: string) 
         <label>Đối tượng <PartnerSelect partners={partners} value={partnerId} onChange={setPartnerId} /></label>
         <label>TK tiền <AccountSelect accounts={accounts} value={cashAccountId} onChange={setCashAccountId} filter={a => a.cashKind !== 'None'} ariaLabel="TK tiền" /></label>
         <label title="Thu tiền: ghi theo tỷ giá này. Chi tiền: TK tiền ghi theo tỷ giá ghi sổ bình quân gia quyền di động của TK, tỷ giá này không dùng.">
-          Tỷ giá thanh toán (khi thu) <input inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)} /></label>
+          Tỷ giá thanh toán (khi thu) <QtyInput inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)} /></label>
         <label>Diễn giải <input value={description} onChange={e => setDescription(e.target.value)} /></label>
       </div>
       {missing > 0 && <p className="msg error">{missing} khoản đã chọn không còn mở, chọn lại.</p>}

@@ -7,6 +7,7 @@ import { formatDate, formatMoney, monthStart, parseMoney, today } from './money'
 import type { Order } from './Orders'
 import { ServiceProgress } from './ServiceProgress'
 import { who } from './approval'
+import { QtyInput } from './QtyInput'
 
 type AStatus = 'Requested' | 'Approved' | 'Rejected' | 'Cancelled'
 const STATUS_VI: Record<AStatus, string> = { Requested: 'Chờ xác nhận', Approved: 'Đã xác nhận', Rejected: 'Từ chối', Cancelled: 'Đã hủy' }
@@ -115,7 +116,7 @@ export function ServiceAcceptancesView() {
         </div>
         {order && <table className="grid"><thead><tr><th>Dòng</th><th>Dịch vụ</th><th className="num">Đặt</th><th className="num">Số lượng nghiệm thu lần này</th></tr></thead>
           <tbody>{order.lines.filter(l => isService(l.itemId)).map(l => { const it = items.find(i => i.id === l.itemId); return <tr key={l.lineNo}><td>{l.lineNo}</td><td>{it?.code} – {it?.name}</td><td className="num">{formatMoney(l.quantity)} {it?.unit}</td>
-            <td className="num"><input inputMode="decimal" aria-label={`Số lượng nghiệm thu dòng ${l.lineNo}`} value={form.v[l.lineNo] ?? ''} onChange={e => setForm({ ...form, v: { ...form.v, [l.lineNo]: e.target.value } })} /></td></tr> })}</tbody></table>}
+            <td className="num"><QtyInput inputMode="decimal" aria-label={`Số lượng nghiệm thu dòng ${l.lineNo}`} value={form.v[l.lineNo] ?? ''} onChange={e => setForm({ ...form, v: { ...form.v, [l.lineNo]: e.target.value } })} /></td></tr> })}</tbody></table>}
         <p className="muted">Số nghiệm thu mỗi dòng cộng dồn không vượt số lượng đặt (cộng dung sai của đơn). Biên bản được {who()} xác nhận rồi mới lập được hóa đơn.</p>
       </Modal>}
     </>

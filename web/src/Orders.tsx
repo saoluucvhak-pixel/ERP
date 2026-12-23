@@ -13,6 +13,7 @@ import { SmartFilter, inRange, useFilterState } from './SmartFilter'
 import { matchesQuery } from './filter'
 import { OrderFlowPanel, OrderWorklist } from './OrderFlow'
 import { Who } from './approval'
+import { QtyInput } from './QtyInput'
 
 export interface Order { id: string; number: string; kind: string; partnerId: string; contractNo: string | null; orderDate: string; description: string; overDeliveryTolerancePercent: string; status: string; statusReason: string | null; lines: { lineNo: number; itemId: string; quantity: string; basis: string; unitPrice: string; vatRate: string | null }[] }
 interface Item { id: string; code: string; name: string; unit: string; tracksDryness: boolean }
@@ -137,7 +138,7 @@ export function OrdersView() {
           <tbody>{lines.map((l, i) => (
             <tr key={i}><td>{i + 1}</td>
               <td><select aria-label="Vật tư" value={l.itemId} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? (contractId ? applyTerm(x, e.target.value, contractLines) : { ...x, itemId: e.target.value }) : x)))}><option value="">— chọn —</option>{(contractId ? items.filter(it => contractLines.length === 0 || contractLines.some(c => c.itemId === it.id)) : items).map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
-              <td><input className="num" aria-label="Số lượng" value={l.qty} onChange={e => upd(i, { qty: e.target.value })} />
+              <td><QtyInput className="num" aria-label="Số lượng" value={l.qty} onChange={e => upd(i, { qty: e.target.value })} />
                 {(t => t && <div className="muted">hợp đồng còn {formatMoney(t.remainingQty)} {t.unit}</div>)(contractLines.find(c => c.itemId === l.itemId))}</td>
               <td><select aria-label="Giá theo" value={items.find(it => it.id === l.itemId)?.tracksDryness ? l.basis : 'Quantity'} disabled={!items.find(it => it.id === l.itemId)?.tracksDryness} onChange={e => upd(i, { basis: e.target.value as OrderLineDraft['basis'] })}><option value="Bdmt">BDMT</option><option value="Quantity">Số lượng</option></select></td>
               <td><input className="num" aria-label="Đơn giá" value={l.price} onChange={e => upd(i, { price: e.target.value })} /></td>

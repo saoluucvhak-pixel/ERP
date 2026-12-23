@@ -69,6 +69,8 @@ if (einvoiceProvider.Equals("Simulated", StringComparison.OrdinalIgnoreCase))
 else if (einvoiceProvider.Equals("None", StringComparison.OrdinalIgnoreCase)) builder.Services.AddSingleton<Hak.Application.EInvoice.IEInvoiceProvider, Hak.Application.EInvoice.NullEInvoiceProvider>();
 else throw new InvalidOperationException($"Hak:EInvoice:Provider '{einvoiceProvider}' chưa có bộ chuyển đổi (None | Simulated).");
 builder.Services.AddHostedService<EInvoiceWorker>();
+builder.Services.AddSingleton<IdempotencyCleanupWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<IdempotencyCleanupWorker>());
 builder.Services.AddSingleton<AutoBackupStatus>();
 builder.Services.AddSingleton(sp => new AutoBackupStore(builder.Configuration["Hak:AutoBackup:SettingsFile"] ?? Path.Combine(dataDir, "auto-backup.json"), sp.GetRequiredService<MasterKey>()));
 builder.Services.AddSingleton<AutoBackupWorker>();
@@ -79,6 +81,7 @@ builder.Services.AddSingleton(new Hak.Application.Backup.BackupOptions
 {
     Directory = builder.Configuration["Hak:BackupPath"] ?? Path.Combine(dataDir, "backups"),
     PostgresToolsDirectory = builder.Configuration["Hak:PostgresToolsPath"],
+    MaxUnpackedBytes = builder.Configuration.GetValue("Hak:Backup:MaxUnpackedGigabytes", 200L) * 1024 * 1024 * 1024,
 });
 // Giới hạn tần suất đăng nhập theo IP (chặn dò mật khẩu/tên đăng nhập hàng loạt; khóa theo tài khoản vẫn giữ nguyên). 0 = tắt.
 var loginLimit = builder.Configuration.GetValue("Hak:LoginRateLimitPerMinute", 30);

@@ -1,3 +1,4 @@
+import { confirmDiscard } from './unsaved'
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { NavIntent } from './navIntents'
@@ -102,17 +103,21 @@ export function PrintedAt() {
 }
 
 /** Modal dialog: Esc or the backdrop closes it (unless busy); focus moves into it and Tab stays inside it; Enter in a field runs onSubmit (pass it only when the form is valid). */
-export function Modal({ title, onClose, children, footer, busy, onSubmit }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; busy?: boolean; onSubmit?: () => void }) {
+export function Modal({ title, onClose, children, footer, busy, onSubmit, quick }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; busy?: boolean; onSubmit?: () => void; quick?: boolean }) {
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   const latest = useRef({ onClose, busy, onSubmit })
   useEffect(() => { latest.current = { onClose, busy, onSubmit } })
+  const typed = useRef(false)   // đã gõ gì trong hộp: Esc, ✕ hoặc bấm ra ngoài phải hỏi trước khi bỏ
+  const dismiss = useRef(() => {})
+  useEffect(() => { dismiss.current = () => { if (!latest.current.busy && confirmDiscard(!quick && typed.current)) latest.current.onClose() } })
   useEffect(() => {
     if (!box) return
     const focusable = () => [...box.querySelectorAll<HTMLElement>('input, select, textarea, button')].filter(el => !(el as HTMLButtonElement).disabled)
     const back = document.activeElement as HTMLElement | null
     focusable().find(el => el.tagName !== 'BUTTON')?.focus()
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !latest.current.busy) latest.current.onClose()
+      if ([...document.querySelectorAll('.modal')].at(-1) !== box) return   // hộp khác đang nằm trên: chỉ hộp trên cùng nhận phím
+      if (e.key === 'Escape') { e.preventDefault(); dismiss.current(); return }
       const t = e.target as HTMLInputElement
       if (e.key === 'Enter' && t.tagName === 'INPUT' && t.type !== 'checkbox' && box.contains(t) && !latest.current.busy && latest.current.onSubmit) {
         e.preventDefault(); latest.current.onSubmit()
@@ -128,9 +133,9 @@ export function Modal({ title, onClose, children, footer, busy, onSubmit }: { ti
     return () => { window.removeEventListener('keydown', onKey); back?.focus?.() }
   }, [box])
   return createPortal(
-    <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose() }}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title} ref={setBox}>
-        <header><h3>{title}</h3><button className="tree-toggle" aria-label="Đóng" disabled={busy} onClick={onClose}>✕</button></header>
+    <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) dismiss.current() }}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={title} ref={setBox} onInput={e => { const t = e.target as HTMLInputElement; if (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' && !['checkbox', 'radio', 'search', 'file'].includes(t.type)) typed.current = true }}>
+        <header><h3>{title}</h3><button className="tree-toggle" aria-label="Đóng" disabled={busy} onClick={() => dismiss.current()}>✕</button></header>
         <div className="modal-body">{children}</div>
         {footer && <footer>{footer}</footer>}
       </div>

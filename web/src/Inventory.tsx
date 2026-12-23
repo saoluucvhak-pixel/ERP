@@ -14,6 +14,7 @@ import { mergeById } from './mergeById'
 import { addDeliverables, changeItem, dropOrderLinks, holdQuantity, orderKindOf, orderLineKey, orderProblem, pickOrderLine, setQuantity, type Deliverable, type StockLineDraft } from './stockLines'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today } from './money'
 import { Who, who } from './approval'
+import { QtyInput } from './QtyInput'
 
 interface Warehouse { id: string; code: string; name: string; policies: { method: string; effectiveFrom: string }[] }
 interface Item { id: string; code: string; name: string; unit: string; tracksDryness?: boolean; altUnit?: string | null; altFactor?: string | null }
@@ -64,6 +65,15 @@ export function InventoryView() {
       {tab === 'reserve' && <ReservationsPanel />}
     </>
   )
+}
+
+/** Lượng theo đơn vị quy đổi: giữ chuỗi đang gõ trong lúc con trỏ còn ở ô (gõ được "1,5"), rời ô thì hiện lại theo lượng chính. */
+function AltQuantity({ unit, factor, main, onMain }: { unit: string; factor: string; main: string; onMain: (q: string) => void }) {
+  const [text, setText] = useState<string | null>(null)
+  const q = parseMoney(main), alt = q ? toAlt(q, factor) : null
+  const type = (v: string) => { setText(v); const a = parseMoney(v), m = a ? toMain(a, factor) : null; if (m) onMain(formatMoney(m)); else if (v.trim() === '' || a === null) onMain('') }
+  return <div className="muted" style={{ fontSize: 12 }}>= <QtyInput className="num" aria-label={`Số lượng theo ${unit}`} size={7} placeholder={unit} value={text ?? (alt ? formatMoney(alt) : '')}
+    onChange={e => type(e.target.value)} onBlur={() => { if (text !== null && parseMoney(text)) setText(null) }} /> {unit}</div>
 }
 
 const emptyLine = (): StockLineDraft => ({ itemId: '', quantity: '', amount: '', counterAccountId: '', orderLine: '' })
@@ -190,12 +200,10 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
           <tbody>{lines.map((l, i) => (
             <tr key={i}><td>{i + 1}</td>
               <td><select aria-label="Vật tư" value={l.itemId} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? changeItem(x, e.target.value, orderLines) : x)))}><option value="">— chọn —</option>{items.map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
-              <td><input className="num" aria-label="Số lượng" value={l.quantity} onChange={e => setQty(i, e.target.value)} />
+              <td><QtyInput className="num" aria-label="Số lượng" value={l.quantity} onChange={e => setQty(i, e.target.value)} />
                 {l.orderLine && (d => d && <div className="muted">đặt {formatMoney(d.ordered)}, đã ghi sổ {formatMoney(d.posted)}{d.draft !== '0' ? `, phiếu nháp ${formatMoney(d.draft)}` : ''}, còn {formatMoney(d.outstanding)} {d.unit}</div>)(byKey(l.orderLine))}
                 {(() => { const it = items.find(x => x.id === l.itemId); if (!it?.altUnit || !it.altFactor) return null
-                  const q = parseMoney(l.quantity); const alt = q ? toAlt(q, it.altFactor) : null
-                  return <div className="muted" style={{ fontSize: 12 }}>= <input className="num" aria-label={`Số lượng theo ${it.altUnit}`} size={7} placeholder={it.altUnit} value={alt ? formatMoney(alt) : ''}
-                    onChange={e => { const a = parseMoney(e.target.value); if (a) { const m = toMain(a, it.altFactor!); if (m) setQty(i, formatMoney(m)) } else if (e.target.value.trim() === '') setQty(i, '') }} /> {it.altUnit}</div> })()}</td>
+                  return <AltQuantity unit={it.altUnit} factor={it.altFactor} main={l.quantity} onMain={q => setQty(i, q)} /> })()}</td>
               {type === 'Receipt' && <td><input className="num" aria-label="Giá trị" value={l.amount} onChange={e => upd(i, { amount: e.target.value })} onBlur={() => { const p = parseMoney(l.amount); if (p) upd(i, { amount: formatMoney(p) }) }} /></td>}
               {type !== 'Transfer' && <td><AccountSelect accounts={accounts} value={l.counterAccountId} onChange={v => upd(i, { counterAccountId: v })} ariaLabel="TK đối ứng" /></td>}
               {type !== 'Transfer' && <td><select aria-label="Theo đơn hàng" value={l.orderLine} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? pickOrderLine(x, byKey(e.target.value), type, counter) : x)))}><option value="">—</option>

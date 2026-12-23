@@ -7,6 +7,7 @@ import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, parseRate, 
 import { useFresh } from './fresh'
 import { useUnsavedGuard } from './unsaved'
 import { Who, who } from './approval'
+import { QtyInput } from './QtyInput'
 
 interface LoanRow {
   id: string; code: string; description: string; lenderCode: string; accountCode: string; currency: string | null
@@ -141,7 +142,7 @@ export function LoansView() {
             <option value="">— chọn kỳ —</option>
             {periods.filter(p => p.status === 'Open').map(p => <option key={p.id} value={p.id}>{formatMonth(p.startDate)}</option>)}
           </select>
-          {foreignCurrencies.map(c => <label key={c}>Tỷ giá {c} <input inputMode="decimal" value={fxRates[c] ?? ''} onChange={e => setFxRates(x => ({ ...x, [c]: e.target.value }))} /></label>)}
+          {foreignCurrencies.map(c => <label key={c}>Tỷ giá {c} <QtyInput inputMode="decimal" value={fxRates[c] ?? ''} onChange={e => setFxRates(x => ({ ...x, [c]: e.target.value }))} /></label>)}
           <button className="primary" disabled={busy} onClick={accrue}>Trích lãi</button>
         </div>
         <table className="grid"><thead><tr><th>Kỳ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
@@ -245,7 +246,8 @@ function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }
   const stale = !!draft && basis !== JSON.stringify(gen)
   useUnsavedGuard(!!draft)
   const change = (i: number, patch: Partial<ScheduleRow>) => { setEdited(true); setDraft(d => d && d.map((x, j) => j === i ? { ...x, ...patch } : x)) }
-  const total = (k: 'principalDue' | 'interestDue') => addMoney(shown.map(r => r[k]))
+  const exact = (v: string) => (draft ? parseMoney(v) ?? '0' : v)   // bản xem trước giữ chuỗi người dùng đang gõ; bảng đã lưu là số chuẩn của máy chủ
+  const total = (k: 'principalDue' | 'interestDue') => addMoney(shown.map(r => exact(r[k])))
   return (
     <section className="panel">
       <div className="toolbar"><h3>Lịch trả nợ {loan.code}</h3><span className="muted">hạn mức {formatMoney(loan.contractAmount)} · đáo hạn {formatDate(loan.maturityDate)}</span><button onClick={onClose}>Đóng</button></div>
@@ -260,14 +262,14 @@ function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }
           const rate = gen.rate.trim() ? parseRate(gen.rate) : null
           if (gen.rate.trim() && rate == null) throw new Error('Lãi suất không hợp lệ.')
           const items = await post<{ dueDate: string; principalDue: string; interestDue: string }[]>(`/loans/${loan.id}/schedule/preview`, { installments: Number(gen.installments), firstDue: gen.firstDue, annualRatePercent: rate })
-          setDraft(items); setBasis(JSON.stringify(gen)); setEdited(false)
+          setDraft(items.map(x => ({ ...x, principalDue: formatMoney(x.principalDue), interestDue: formatMoney(x.interestDue) }))); setBasis(JSON.stringify(gen)); setEdited(false)
         })}>Sinh lịch xem trước</button>
       </div>
       <table className="grid"><thead><tr><th>Ngày đến hạn</th><th className="num">Nợ gốc</th><th className="num">Lãi</th><th className="num">Cộng</th><th className="num">Gốc còn phải trả</th><th>Trạng thái</th></tr></thead>
         <tbody>{shown.map((r, i) => <tr key={r.id ?? i}><td>{formatDate(r.dueDate)}</td>
           <td className="num">{draft ? <input aria-label={`Gốc kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.principalDue} onChange={e => change(i, { principalDue: e.target.value })} /> : formatMoney(r.principalDue)}</td>
           <td className="num">{draft ? <input aria-label={`Lãi kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.interestDue} onChange={e => change(i, { interestDue: e.target.value })} /> : formatMoney(r.interestDue)}</td>
-          <td className="num">{formatMoney(addMoney([r.principalDue, r.interestDue]))}</td>
+          <td className="num">{formatMoney(addMoney([exact(r.principalDue), exact(r.interestDue)]))}</td>
           <td className="num">{r.principalOpen != null ? formatMoney(r.principalOpen) : ''}</td>
           <td style={{ color: r.status === 'Overdue' ? 'var(--danger)' : undefined }}>{draft ? edited ? 'Xem trước, đã sửa tay' : 'Bản xem trước' : r.status ? SCHEDULE_VI[r.status] : ''}</td></tr>)}
           {shown.length === 0 && <tr><td colSpan={6} className="muted">Chưa có lịch trả nợ.</td></tr>}</tbody>

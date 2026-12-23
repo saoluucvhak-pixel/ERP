@@ -20,7 +20,8 @@ public sealed partial class IdempotencyMiddleware(RequestDelegate next)
     public const string HeaderName = "Idempotency-Key";
     public const string ReusedCode = "IDEMPOTENCY_KEY_REUSED";
     public const string LegacyCode = "IDEMPOTENCY_LEGACY_RECORD";
-    private static readonly TimeSpan Retention = TimeSpan.FromDays(7);
+    /// <summary>Thời hạn hiệu lực của khóa: quá hạn thì coi như chưa từng có, dù tác vụ dọn dẹp đã chạy hay chưa. Trình duyệt ngừng tự gửi lại sau 6 ngày.</summary>
+    public static readonly TimeSpan Retention = TimeSpan.FromDays(7);
 
     [GeneratedRegex("^[A-Za-z0-9_-]{8,100}$")]
     private static partial Regex ValidKey();
@@ -62,7 +63,8 @@ public sealed partial class IdempotencyMiddleware(RequestDelegate next)
                 req.Body.Position = 0;
                 // Sau khi giành khóa ghi: nếu yêu cầu cùng khóa đã hoàn tất thì trả lại phản hồi cũ.
                 var existing = await db.IdempotencyRecords.AsNoTracking().FirstOrDefaultAsync(r => r.Scope == scope && r.Key == key);
-                if (existing is not null) { replay = existing; return; }
+                if (existing is not null && existing.CreatedAt >= clock.UtcNow - Retention) { replay = existing; return; }
+                if (existing is not null) await db.IdempotencyRecords.Where(r => r.Id == existing.Id).ExecuteDeleteAsync();   // hết hạn: nhường khóa cho lần gửi này
                 await next(http);
                 if (http.Response.StatusCode >= 400) throw new NotRecorded();   // lỗi: hoàn tác mọi thay đổi dở dang và không lưu
                 await buffer.FlushAsync();
@@ -72,7 +74,6 @@ public sealed partial class IdempotencyMiddleware(RequestDelegate next)
                     ContentType = http.Response.ContentType, ResponseBody = Encoding.UTF8.GetString(buffer.ToArray()), CreatedAt = clock.UtcNow,
                     RequiredPermissions = string.Join(',', required.Order(StringComparer.Ordinal)),
                 });
-                await db.IdempotencyRecords.Where(r => r.CreatedAt < clock.UtcNow - Retention).ExecuteDeleteAsync();
                 await db.SaveChangesAsync();
                 recorded = true;
             });

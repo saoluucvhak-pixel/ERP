@@ -314,3 +314,7 @@ button.link:hover { color: var(--accent); text-decoration: underline; }
 
 /* Dòng chứng từ được mở thẳng từ danh sách việc cần làm */
 .focus-row { outline: 2px solid var(--accent, #0b5cad); outline-offset: -2px; background: color-mix(in srgb, var(--accent, #0b5cad) 10%, transparent); }
+
+/* Số gõ có hai cách hiểu (1.500): hiện hai lựa chọn ngay dưới ô. */
+.ambiguous { display: block; white-space: normal; font-size: 12px; color: var(--danger, #b42318); }
+.ambiguous button { margin: 2px 4px 0 0; font-size: 12px; }

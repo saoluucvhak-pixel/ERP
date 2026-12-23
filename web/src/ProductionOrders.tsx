@@ -7,6 +7,7 @@ import { focusRowProps, useOpenTarget } from './opentarget'
 import { formatDate, formatMoney, parseMoney, today } from './money'
 import { PeriodCostingView } from './Production'
 import { who } from './approval'
+import { QtyInput } from './QtyInput'
 
 interface Item { id: string; code: string; name: string; unit: string }
 interface Warehouse { id: string; code: string; name: string }
@@ -98,7 +99,7 @@ function Orders() {
           {form.itemId && !form.costObjectId && objectsOf(form.itemId).length > 1 && <span className="muted">Thành phẩm này có {objectsOf(form.itemId).length} đối tượng tính giá thành, chọn đúng đối tượng của lệnh này.</span>}
           <label>Kho<select value={form.warehouseId} onChange={e => setForm({ ...form, warehouseId: e.target.value })}>
             <option value="">— chọn —</option>{m.warehouses.map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
-          <label>Số lượng kế hoạch<input inputMode="decimal" value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} /></label>
+          <label>Số lượng kế hoạch<QtyInput inputMode="decimal" value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} /></label>
           <label>Ngày bắt đầu<input type="date" value={form.start} onChange={e => setForm({ ...form, start: e.target.value })} /></label>
           <label>Ghi chú<input value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
           <button className="primary" disabled={busy || !form.itemId || !form.costObjectId || !form.warehouseId} onClick={() => {
@@ -194,7 +195,7 @@ function OrderDetail({ order: o, centers, busy, act, ask, onError }: { order: Or
       </>}
 
       {o.status === 'InProgress' && <div className="form-row">
-        <label>Số lượng thành phẩm thực nhập ({o.unit})<input inputMode="decimal" value={actual} onChange={e => setActual(e.target.value)} /></label>
+        <label>Số lượng thành phẩm thực nhập ({o.unit})<QtyInput inputMode="decimal" value={actual} onChange={e => setActual(e.target.value)} /></label>
         <button className="primary" disabled={busy || !actual} title="Ghi Nhật ký phân bổ chi phí chế biến và lập phiếu nhập thành phẩm Nháp" onClick={() => {
           const q = parseMoney(actual)
           if (!q) { onError(new Error('Số lượng thực nhập không hợp lệ.')); return }
@@ -216,7 +217,7 @@ function Master() {
   const load = useCallback(() => run(async () => { await m.load() }), [run, m.load])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [load])
   const act = (msg: DoneOf, fn: () => Promise<unknown>) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
-  const edit = (b: Bom) => { setBomItem(b.itemId); setBomNote(b.note ?? ''); setLines(b.lines.map(l => ({ rawItemId: l.rawItemId, qty: l.quantityPerUnit, scrap: l.scrapRate }))) }
+  const edit = (b: Bom) => { setBomItem(b.itemId); setBomNote(b.note ?? ''); setLines(b.lines.map(l => ({ rawItemId: l.rawItemId, qty: formatMoney(l.quantityPerUnit), scrap: formatMoney(l.scrapRate) }))) }
   return (
     <>
       <ErrorBox error={error} />
@@ -229,7 +230,7 @@ function Master() {
         </div>
         {lines.map((l, i) => <div className="form-row" key={i}>
           <label>Nguyên vật liệu<select value={l.rawItemId} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, rawItemId: e.target.value } : x))}><option value="">— chọn —</option>{m.items.filter(it => it.id !== bomItem).map(it => <option key={it.id} value={it.id}>{it.code} – {it.name}</option>)}</select></label>
-          <label>Số lượng / 1 đơn vị TP<input inputMode="decimal" value={l.qty} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, qty: e.target.value } : x))} /></label>
+          <label>Số lượng / 1 đơn vị TP<QtyInput inputMode="decimal" value={l.qty} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, qty: e.target.value } : x))} /></label>
           <label>Hao hụt cho phép (%)<input inputMode="decimal" value={l.scrap} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, scrap: e.target.value } : x))} /></label>
           {lines.length > 1 && <button onClick={() => setLines(lines.filter((_, j) => j !== i))}>Bỏ dòng</button>}
         </div>)}

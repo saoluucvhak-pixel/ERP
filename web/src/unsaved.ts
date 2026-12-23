@@ -13,6 +13,9 @@ export function confirmLeave(): boolean {
   return window.confirm('Còn nội dung đang nhập chưa lưu. Rời khỏi màn hình này sẽ mất nội dung đó. Tiếp tục?')
 }
 
+/** Đóng một biểu mẫu đang nhập dở (nút Đóng, Esc, bấm ra ngoài): cùng một câu hỏi ở mọi nơi. */
+export const confirmDiscard = (dirty: boolean) => !dirty || window.confirm('Biểu mẫu đang có nội dung chưa lưu. Đóng sẽ mất nội dung đó. Tiếp tục?')
+
 /** Đánh dấu biểu mẫu là "đang nhập dở" khi dirty = true (tự gỡ khi dirty = false hoặc khi biểu mẫu bị đóng). */
 export function useUnsavedGuard(dirty: boolean) {
   const id = useRef({})
@@ -32,5 +35,7 @@ export function useUnsavedGuard(dirty: boolean) {
 /** Biểu mẫu "dở dang" = giá trị hiện tại khác giá trị lúc mở biểu mẫu. Lưu xong mà biểu mẫu về trạng thái ban đầu thì hết dở dang. */
 export function useUnsavedWhenChanged(snapshot: unknown, disabled = false) {
   const [first] = useState(() => JSON.stringify(snapshot))
-  useUnsavedGuard(!disabled && JSON.stringify(snapshot) !== first)
+  const dirty = !disabled && JSON.stringify(snapshot) !== first
+  useUnsavedGuard(dirty)
+  return dirty
 }

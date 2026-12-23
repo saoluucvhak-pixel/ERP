@@ -1,0 +1,23 @@
+import { useId, useState, type ComponentProps } from 'react'
+import { ambiguousChoices, AMBIGUOUS_MARK, formatMoney } from './money'
+
+type Props = Omit<ComponentProps<'input'>, 'value' | 'onChange'> & { value: string; onChange: (e: { target: { value: string } }) => void }
+
+/**
+ * Ô số lượng / tỷ giá cho phép từ ba chữ số thập phân: người dùng tự gõ hoặc dán "1.500" thì có hai cách hiểu, phải chọn rõ trước khi lưu.
+ * Trong lúc chưa chọn, giá trị đưa lên màn mang dấu đánh dấu nên mọi hàm đọc số đều từ chối (nút Lưu và Ctrl+S báo ô không hợp lệ, không lưu nhầm 1.000 lần).
+ * Số do phần mềm tự điền (đã định dạng) không đi qua đường này nên không bị hỏi lại.
+ */
+export function QtyInput({ value, onChange, onBlur, ...rest }: Props) {
+  const id = useId()
+  const [left, setLeft] = useState(false)
+  const pending = value.endsWith(AMBIGUOUS_MARK), shown = pending ? value.slice(0, -AMBIGUOUS_MARK.length) : value
+  const choices = pending ? ambiguousChoices(shown) : null
+  return <>
+    <input {...rest} value={shown} aria-invalid={pending || undefined} aria-describedby={pending && left ? id : undefined}
+      onChange={e => { setLeft(false); const t = e.target.value; onChange({ target: { value: ambiguousChoices(t) ? t + AMBIGUOUS_MARK : t } }) }}
+      onBlur={e => { setLeft(true); onBlur?.(e) }} />
+    {choices && left && <span id={id} role="alert" className="ambiguous">“{shown}” là số nào?
+      {choices.map(c => <button key={c.value} type="button" onClick={() => onChange({ target: { value: formatMoney(c.value) } })}>{c.label}</button>)}</span>}
+  </>
+}
