@@ -34,6 +34,14 @@ if (!usePostgres && !provider.Equals("Sqlite", StringComparison.OrdinalIgnoreCas
 var dataDir = !string.IsNullOrWhiteSpace(builder.Configuration["Hak:DataRoot"])
     ? Path.Combine(Path.GetFullPath(builder.Configuration["Hak:DataRoot"]!), runtime.Environment)
     : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HAK", runtime.Environment);
+// Mở trực tiếp: tệp "Chay HAK.cmd" gọi HAK.exe --direct-ticket để lấy vé một lần. Chỉ đọc (hoặc tạo) tệp khóa của tài khoản Windows đang chạy, không mở CSDL.
+var directKeyFile = builder.Configuration["Hak:DirectKeyFile"] ?? Path.Combine(dataDir, "direct-access.key");
+if (args.Contains("--direct-ticket"))
+{
+    if (usePostgres) return 0;
+    Console.WriteLine(DirectAccess.CreateTicket(new DirectAccess(directKeyFile).Key(create: true)!, DateTime.UtcNow));
+    return 0;
+}
 string storage;
 if (usePostgres)
 {
@@ -103,6 +111,11 @@ var masterKey = runtime.Environment != "Test" || builder.Configuration["Hak:Secr
         builder.Configuration["Hak:SecretKeyFile"] ?? Path.Combine(dataDir, "secret.key")))
     : MasterKey.None;
 builder.Services.AddSingleton(masterKey);
+// Chế độ mở trực tiếp không dùng cho máy chủ mạng: PostgreSQL, hoặc đang nghe trên địa chỉ ngoài máy này.
+builder.Services.AddSingleton(sp => new DirectAccess(directKeyFile, () =>
+    usePostgres ? "Máy chủ dùng PostgreSQL phục vụ nhiều máy nên phải đăng nhập bằng tài khoản."
+    : (sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>().Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()?.Addresses ?? []).Any(LanSecurity.IsLan)
+        ? "Máy chủ đang cho máy khác trong mạng truy cập nên phải đăng nhập bằng tài khoản." : null));
 
 var app = builder.Build();
 // SEC2-03: cảnh báo (hoặc từ chối, nếu Hak:RequireTlsForLan=true ở Production) khi nghe HTTP thuần trên địa chỉ không phải loopback.

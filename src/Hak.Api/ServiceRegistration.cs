@@ -30,6 +30,7 @@ public static class ServiceRegistration
         services.AddScoped<AccountingEngine>();
         services.AddScoped<LedgerQueryService>();
         services.AddScoped<AuthService>();
+        services.AddScoped<AccessModeService>();
         services.AddScoped<JournalVoucherPackageService>();
         services.AddScoped<SettlementService>();
         services.AddScoped<PostingRuleService>();

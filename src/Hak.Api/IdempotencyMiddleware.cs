@@ -121,7 +121,7 @@ public sealed partial class IdempotencyMiddleware(RequestDelegate next)
     public static bool ExcludedPath(string path)
         => path.StartsWith("/api/auth/", StringComparison.OrdinalIgnoreCase) || path.StartsWith("/api/setup/", StringComparison.OrdinalIgnoreCase)
            || path.StartsWith("/api/backups", StringComparison.OrdinalIgnoreCase) || path.StartsWith("/api/admin/backups", StringComparison.OrdinalIgnoreCase)
-           || path.StartsWith("/api/admin/users", StringComparison.OrdinalIgnoreCase) || path.StartsWith("/api/me/", StringComparison.OrdinalIgnoreCase)
+           || path.StartsWith("/api/admin/users", StringComparison.OrdinalIgnoreCase) || path.StartsWith("/api/admin/access-mode", StringComparison.OrdinalIgnoreCase) || path.StartsWith("/api/me/", StringComparison.OrdinalIgnoreCase)
            || path.StartsWith("/api/exchange/keys", StringComparison.OrdinalIgnoreCase)
            || CallsExternalProvider(path);
 

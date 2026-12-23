@@ -57,7 +57,8 @@ export function ExpenseSplitEditor({ assetId, assetLabel, accounts, onClose }: {
         <button className="primary" disabled={busy || !ok || rows.some(r => !r.accountId)} onClick={() => {
           const body = rows.map(r => ({ expenseAccountId: r.accountId, label: r.label.trim() || null, percent: parseMoney(r.percent) }))
           if (body.some(b => b.percent == null)) { setError(new Error('Tỷ lệ không hợp lệ.')); return }
-          run(async () => { await put(`/assets/${assetId}/expense-splits${from ? `?from=${from}` : ''}`, body); setFrom(''); setInfo(rows.length ? 'Đã lưu cách chia chi phí.' : 'Đã bỏ cách chia, dùng tài khoản chi phí của thẻ.'); await load() })
+          const query = from ? '?from=' + from : ''
+          run(async () => { await put(`/assets/${assetId}/expense-splits${query}`, body); setFrom(''); setInfo(rows.length ? 'Đã lưu cách chia chi phí.' : 'Đã bỏ cách chia, dùng tài khoản chi phí của thẻ.'); await load() })
         }}>Lưu</button>
       </div>
       {new Set(history.map(h => h.effectiveFrom)).size > 1 && <table className="grid" aria-label="Lịch sử tỷ lệ chia"><thead><tr><th>Hiệu lực từ</th><th>Tài khoản</th><th>Bộ phận</th><th className="num">Tỷ lệ %</th></tr></thead>

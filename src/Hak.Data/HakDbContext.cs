@@ -49,6 +49,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
     public DbSet<UserCompanyRole> UserCompanyRoles => Set<UserCompanyRole>();
+    public DbSet<AccessModeState> AccessModes => Set<AccessModeState>();
     public DbSet<LoginSession> LoginSessions => Set<LoginSession>();
     public DbSet<LoginThrottle> LoginThrottles => Set<LoginThrottle>();
     public DbSet<AuditChainAnchor> AuditChainAnchors => Set<AuditChainAnchor>();
@@ -317,6 +318,13 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId);
             e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId);
             e.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId);
+        });
+        b.Entity<AccessModeState>(e =>
+        {
+            e.ToTable("access_modes");
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.DirectKeyHash).HasMaxLength(64);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerUserId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<LoginSession>(e =>
         {

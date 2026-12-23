@@ -14,7 +14,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Api;
 
 public sealed record LoginRequest(string UserName, string Password, string? Device);
-public sealed record BootstrapRequest(string UserName, string FullName, string Password);
+public sealed record BootstrapRequest(string UserName, string FullName, string Password, bool Solo = false);
+public sealed record DirectRequest(string? Ticket, string? FullName = null);
+public sealed record EnableLoginRequest(string? UserName, string? Password);
+public sealed record DisableLoginRequest(string UserName, string Password);
+public sealed record SoloOwnerRequest(bool AllowSelfApproval);
 public sealed record CreateUserRequest(string UserName, string FullName, string Password, bool IsSystemAdmin = false);
 public sealed record GrantRequest(Guid UserId, Guid CompanyId, string RoleCode);
 public sealed record ApprovalPolicyRequest(bool RequireDistinctApprover);
@@ -74,8 +78,29 @@ public static class Endpoints
         api.MapGet("/health", (HakRuntimeOptions o) => Results.Ok(new { status = "ok", environment = o.Environment }));
 
         // ---- authentication & administration ----
-        api.MapPost("/setup/bootstrap", async (BootstrapRequest r, SetupService s) =>
-            Results.Ok(new { (await s.BootstrapAdminAsync(r.UserName, r.FullName, r.Password)).Id })).RequireRateLimiting("login");
+        api.MapPost("/setup/bootstrap", async (BootstrapRequest r, SetupService s, AccessModeService m) =>
+        {
+            var admin = await s.BootstrapAdminAsync(r.UserName, r.FullName, r.Password);
+            if (r.Solo) await m.MarkSoloAsync(admin.Id);
+            return Results.Ok(new { admin.Id });
+        }).RequireRateLimiting("login");
+        // Mở trực tiếp: chỉ từ chính máy này và phải có vé một lần do chương trình trên máy ký.
+        api.MapPost("/setup/direct", async (HttpContext http, DirectRequest r, AccessModeService m) =>
+            http.IsLocalRequest() ? Results.Ok(await m.InitializeDirectAsync(r.Ticket, r.FullName ?? "", "web")) : throw NotLocal()).RequireRateLimiting("login");
+        api.MapPost("/auth/direct", async (HttpContext http, DirectRequest r, AccessModeService m) =>
+            http.IsLocalRequest() ? Results.Ok(await m.OpenDirectAsync(r.Ticket, "web")) : throw NotLocal()).RequireRateLimiting("login");
+        api.MapGet("/admin/access-mode", async (HttpContext http, AccessModeService m) => Results.Ok(await m.InfoAsync((await http.AuthAsync()).User.Id)));
+        api.MapPost("/admin/access-mode/login", async (HttpContext http, EnableLoginRequest r, AccessModeService m) =>
+        { await m.EnableLoginAsync((await http.AuthAsync()).User.Id, r.UserName, r.Password); return Results.NoContent(); });
+        api.MapPost("/admin/access-mode/direct", async (HttpContext http, DisableLoginRequest r, AccessModeService m) =>
+        {
+            var user = (await http.AuthAsync()).User;
+            if (!http.IsLocalRequest()) throw NotLocal();
+            await m.DisableLoginAsync(user.Id, r.UserName ?? "", r.Password ?? "", http.ClientSource());
+            return Results.NoContent();
+        });
+        api.MapPost("/admin/companies/{id:guid}/solo-owner", async (HttpContext http, Guid id, SoloOwnerRequest r, AccessModeService m) =>
+        { await m.GrantSoloOwnerAsync((await http.AuthAsync()).User.Id, id, r.AllowSelfApproval); return Results.NoContent(); });
         api.MapPost("/auth/login", async (HttpContext http, LoginRequest r, AuthService a) => Results.Ok(await a.LoginAsync(r.UserName, r.Password, r.Device, http.ClientSource()))).RequireRateLimiting("login");
         api.MapPost("/auth/logout", async (HttpContext http, AuthService a) => { var (_, s) = await http.AuthAsync(); await a.LogoutAsync(s.Id); return Results.NoContent(); });
         api.MapGet("/me/companies", async (HttpContext http, HakDbContext db) =>
@@ -258,4 +283,6 @@ public static class Endpoints
             return Results.Ok(new { intact = broken is null, firstBrokenSeq = broken });
         });
     }
+
+    private static Hak.Domain.Common.DomainException NotLocal() => new(Hak.Domain.Common.ErrorCodes.Unauthenticated, "Mở trực tiếp chỉ dùng được trên chính máy cài ERP.");
 }

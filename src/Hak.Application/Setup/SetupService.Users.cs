@@ -220,6 +220,7 @@ public sealed partial class SetupService
         await RequireSystemAdminAsync(adminId);
         if (string.IsNullOrWhiteSpace(reason)) throw new DomainException(ErrorCodes.ReasonRequired, "Phải ghi lý do.");
         if (!active && userId == adminId) throw new DomainException(ErrorCodes.ValidationFailed, "Không tự khóa tài khoản của chính mình.");
+        if (active) await RefuseSecondUserInDirectModeAsync();
         await db.InTransactionAsync(async () =>
         {
             var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId) ?? throw new DomainException(ErrorCodes.NotFound, "Người dùng không tồn tại.");
@@ -273,6 +274,8 @@ public sealed partial class SetupService
             user.LockedUntil = null;
             await Security.LoginThrottling.ClearAllAsync(db, user.Id);
             user.RowVersion++;
+            // Chủ sở hữu bản mở trực tiếp chuyển sang máy khác: mật khẩu vừa đặt là mật khẩu dùng khi bật đăng nhập.
+            if (await db.AccessModes.FirstOrDefaultAsync(m => m.OwnerUserId == user.Id) is { } mode) mode.OwnerHasPassword = true;
             var revoked = await RevokeSessionsAsync(user.Id, null);
             await audit.AppendAsync(Guid.Empty, null, "user.password_recover_local", "user", user.Id.ToString(),
                 new { machine = Environment.MachineName, osUser = Environment.UserName, revokedSessions = revoked }, userIdOverride: user.Id);

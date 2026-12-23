@@ -97,6 +97,17 @@ public static class HttpContextExtensions
     private const string AuthItem = "hak.auth";
 
     /// <summary>
+    /// Yêu cầu đến từ chính máy này, không qua proxy, với tên máy là địa chỉ nội bộ (chặn trang web ngoài trỏ tên miền về 127.0.0.1). Chỉ là lớp thứ hai: vẫn cần vé ký bằng khóa cục bộ.
+    /// </summary>
+    public static bool IsLocalRequest(this HttpContext http)
+    {
+        if (http.Connection.RemoteIpAddress is not { } ip || !System.Net.IPAddress.IsLoopback(ip)) return false;
+        if (http.Request.Headers.ContainsKey("X-Forwarded-For") || http.Request.Headers.ContainsKey("Forwarded")) return false;
+        var host = http.Request.Host.Host.Trim('[', ']');
+        return host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || System.Net.IPAddress.TryParse(host, out var h) && System.Net.IPAddress.IsLoopback(h);
+    }
+
+    /// <summary>
     /// Where a login attempt comes from, as the server sees it: the machine running this API and the client address of the connection
     /// (never a value the client sends). Lockouts are per source, so failures from one machine do not lock the account elsewhere (SEC-07).
     /// </summary>
@@ -110,9 +121,9 @@ public static class HttpContextExtensions
 /// </summary>
 public sealed class RequireSessionMiddleware(RequestDelegate next)
 {
-    /// <summary>Endpoint không cần đăng nhập: kiểm tra sống, đăng nhập, khởi tạo quản trị lần đầu và trạng thái khởi tạo.</summary>
+    /// <summary>Endpoint không cần đăng nhập: kiểm tra sống, đăng nhập, khởi tạo quản trị lần đầu và trạng thái khởi tạo; hai endpoint mở trực tiếp tự kiểm vé một lần và địa chỉ tại máy.</summary>
     public static readonly IReadOnlySet<string> Anonymous = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        { "/api/health", "/api/auth/login", "/api/setup/bootstrap", "/api/setup/status" };
+        { "/api/health", "/api/auth/login", "/api/setup/bootstrap", "/api/setup/status", "/api/setup/direct", "/api/auth/direct" };
 
     public async Task InvokeAsync(HttpContext http)
     {

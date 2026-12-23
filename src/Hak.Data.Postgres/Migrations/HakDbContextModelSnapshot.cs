@@ -6517,6 +6517,46 @@ namespace Hak.Data.Postgres.Migrations
                     b.ToTable("posting_rules");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Security.AccessModeState", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Direct")
+                        .HasColumnType("boolean")
+                        .HasColumnName("direct");
+
+                    b.Property<string>("DirectKeyHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("direct_key_hash");
+
+                    b.Property<bool>("OwnerHasPassword")
+                        .HasColumnType("boolean")
+                        .HasColumnName("owner_has_password");
+
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_user_id");
+
+                    b.Property<bool>("Solo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("solo");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_access_modes");
+
+                    b.HasIndex("OwnerUserId")
+                        .HasDatabaseName("ix_access_modes_owner_user_id");
+
+                    b.ToTable("access_modes", (string)null);
+                });
+
             modelBuilder.Entity("Hak.Domain.Security.AuditChainAnchor", b =>
                 {
                     b.Property<Guid>("CompanyId")
@@ -10833,6 +10873,15 @@ namespace Hak.Data.Postgres.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_closing_steps_accounts_target_account_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Security.AccessModeState", b =>
+                {
+                    b.HasOne("Hak.Domain.Security.User", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_access_modes_users_owner_user_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Security.LoginSession", b =>
