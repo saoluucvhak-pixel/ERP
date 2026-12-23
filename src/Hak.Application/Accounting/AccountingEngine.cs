@@ -430,6 +430,8 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
         // Chứng từ do phân hệ chiết khấu thanh toán sinh ra: kiểm tra lại điều kiện nguồn (hạn, số tiền, hóa đơn) ở mọi bước gửi duyệt / duyệt / ghi sổ.
         if (v.SourceSystem == Hak.Application.Trade.PaymentDiscountService.Source)
             await Hak.Application.Trade.PaymentDiscountService.CheckVoucherAsync(db, v, errors);
+        if (v.SourceSystem == Hak.Application.Fx.FxPaymentService.Source || (v.SourceSystem == Hak.Application.Trade.PaymentDiscountService.Source && v.SourceId?.StartsWith("FX:", StringComparison.Ordinal) == true))
+            await Hak.Application.Fx.FxPaymentService.CheckVoucherAsync(db, v, errors);
         if (v.SourceSystem == Hak.Application.Trade.DiscountAgreementService.VoucherSource)
             await Hak.Application.Trade.DiscountAgreementService.CheckSettlementVoucherAsync(db, v, errors);
         // Chứng từ kết chuyển cuối kỳ: phải khớp số dư tập nguồn HIỆN TẠI ở mọi bước gửi duyệt / duyệt / ghi sổ (biến động sau khi tạo nháp bị phát hiện).

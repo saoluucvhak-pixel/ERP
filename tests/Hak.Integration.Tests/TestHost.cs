@@ -49,6 +49,7 @@ public sealed class Scope : IDisposable
         Assets = new AssetService(Db, Engine, Audit, clock);
         Fx = new Hak.Application.Fx.FxService(Db, Engine, Audit, clock);
         FxPayments = new Hak.Application.Fx.FxPaymentService(Db, Engine, Audit, clock);
+        DebtOffset = new Hak.Application.Settlement.DebtOffsetService(Db, Engine, Audit, clock);
         Loans = new Hak.Application.Loans.LoanService(Db, Engine, Audit, clock);
         Payroll = new Hak.Application.Payroll.PayrollService(Db, Engine, Audit, clock);
         CatalogImport = new CatalogImportService(Db, Setup, Engine, Audit, Stock, Assets);
@@ -66,6 +67,7 @@ public sealed class Scope : IDisposable
     public Hak.Application.Loans.LoanService Loans { get; }
 
     public Hak.Application.Fx.FxPaymentService FxPayments { get; }
+    public Hak.Application.Settlement.DebtOffsetService DebtOffset { get; }
 
     public AssetService Assets { get; }
     public Hak.Application.Fx.FxService Fx { get; }

@@ -18,7 +18,7 @@ public sealed record DocumentRequest(string DocumentType, string BusinessEvent, 
 public sealed record AllocateRequest(Guid LineA, Guid LineB, decimal Amount, DateOnly? Date, decimal? ForeignAmount = null);
 public sealed record AllocateManyItem(Guid LineId, decimal? Amount);
 public sealed record AllocateManyRequest(Guid AnchorLineId, IReadOnlyList<AllocateManyItem> Targets, DateOnly? Date);
-public sealed record AutoAllocateRequest(Guid AccountId, Guid PartnerId, DateOnly Date);
+public sealed record AutoAllocateRequest(Guid AccountId, Guid PartnerId, DateOnly Date, IReadOnlyList<AutoAllocationExpected>? Expected = null);
 public sealed record ClosingRuleSetRequest(string Code, DateOnly EffectiveFrom, DateOnly? EffectiveTo, List<ClosingStepInput> Steps, string? Description);
 public sealed record PeriodRequest(Guid PeriodId);
 
@@ -79,6 +79,10 @@ public static class Phase2Endpoints
             Results.Ok(await s.OpenItemsAsync(await http.SessionAsync(), accountId, partnerId, asOf, includeSettled ?? false)));
         api.MapGet("/settlement/allocations", async (HttpContext http, Guid accountId, Guid partnerId, SettlementService s) =>
             Results.Ok(await s.AllocationsAsync(await http.SessionAsync(), accountId, partnerId)));
+        api.MapGet("/settlement/allocation-page", async (HttpContext http, Guid accountId, Guid partnerId, DateOnly? from, DateOnly? to, int? skip, int? take, SettlementService s) =>
+            Results.Ok(await s.AllocationPageAsync(await http.SessionAsync(), accountId, partnerId, from, to, skip ?? 0, take ?? 50)));
+        api.MapGet("/settlement/auto-preview", async (HttpContext http, Guid accountId, Guid partnerId, DateOnly date, SettlementService s) =>
+            Results.Ok(await s.PreviewAutoAsync(await http.SessionAsync(), accountId, partnerId, date)));
         api.MapPost("/settlement/allocate", async (HttpContext http, AllocateRequest r, SettlementService s) =>
         {
             var a = await s.AllocateAsync(await http.SessionAsync(), r.LineA, r.LineB, r.Amount, r.Date, r.ForeignAmount);
@@ -91,8 +95,15 @@ public static class Phase2Endpoints
         });
         api.MapPost("/settlement/auto", async (HttpContext http, AutoAllocateRequest r, SettlementService s) =>
         {
-            var list = await s.AutoAllocateAsync(await http.SessionAsync(), r.AccountId, r.PartnerId, r.Date);
+            var list = await s.AutoAllocateAsync(await http.SessionAsync(), r.AccountId, r.PartnerId, r.Date, r.Expected);
             return Results.Ok(list.Select(a => new { a.Id, a.DebitLineId, a.CreditLineId, a.Amount }));
+        });
+        // Bù trừ phải thu – phải trả của cùng đối tác: chứng từ nháp, duyệt và ghi sổ ở màn Chứng từ.
+        api.MapPost("/settlement/offset/preview", async (HttpContext http, DebtOffsetInput r, DebtOffsetService s) => Results.Ok(await s.PreviewAsync(await http.SessionAsync(), r)));
+        api.MapPost("/settlement/offset", async (HttpContext http, DebtOffsetInput r, DebtOffsetService s) =>
+        {
+            var v = await s.CreateDraftAsync(await http.SessionAsync(), r);
+            return Results.Ok(new { v.Id, v.Number, status = v.Status.ToString() });
         });
         api.MapPost("/settlement/{id:guid}/void", async (HttpContext http, Guid id, ReasonRequest r, SettlementService s) =>
         { await s.VoidAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });

@@ -46,4 +46,5 @@ public static class SettlementOrigins
     public const string Manual = "MANUAL";
     public const string Auto = "AUTO_FIFO";
     public const string Reversal = "REVERSAL";
+    public const string InvoiceReplacement = "INVOICE_REPLACEMENT";
 }

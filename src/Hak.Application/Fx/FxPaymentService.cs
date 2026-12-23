@@ -16,16 +16,18 @@ namespace Hak.Application.Fx;
 /// <summary>ApplyDiscount: hưởng/cấp chiết khấu thanh toán theo điều khoản của hóa đơn gốc (tính theo nguyên tệ của hóa đơn, bậc và hạn theo ngày thanh toán).</summary>
 public sealed record FxSettleItem(Guid JournalLineId, decimal ForeignAmount, bool ApplyDiscount = false);
 
-/// <summary>Receipt from a customer / payment to a supplier of foreign-currency invoices through a cash or bank account.</summary>
-public sealed record FxPaymentInput(DateOnly Date, Guid CashAccountId, decimal PaymentRate, string Description, IReadOnlyList<FxSettleItem> Items,
+/// <summary>Receipt from a customer / payment to a supplier of foreign-currency invoices through a cash or bank account.
+/// PaymentRate: chỉ cần khi THU. Khi chi, tiền ghi theo tỷ giá bình quân di động của tài khoản nên máy chủ tự tính, giá trị gửi lên bị bỏ qua.</summary>
+public sealed record FxPaymentInput(DateOnly Date, Guid CashAccountId, decimal? PaymentRate, string Description, IReadOnlyList<FxSettleItem> Items,
     FxPaymentExpectation? Expected = null);
 
 /// <summary>Các số người lập đã xem ở bước xem trước; máy chủ tính lại và từ chối nếu khác.</summary>
 public sealed record FxPaymentExpectation(string Currency, decimal ForeignTotal, decimal CashAmount, decimal BookAmount, decimal Difference, decimal DiscountForeign = 0, decimal DiscountBook = 0);
 
-/// <summary>Difference: + realised FX gain, − realised FX loss.</summary>
+/// <summary>Difference: + realised FX gain, − realised FX loss. Khi chi: CashRate là tỷ giá bình quân tính từ số dư CashForeignBefore / CashBookBefore của tài khoản tiền tại ngày chi.</summary>
 public sealed record FxPaymentPreview(string Currency, decimal ForeignTotal, decimal CashAmount, decimal BookAmount, decimal Difference,
-    IReadOnlyList<VoucherLineInput> Lines, decimal DiscountForeign = 0, decimal DiscountBook = 0);
+    IReadOnlyList<VoucherLineInput> Lines, decimal DiscountForeign = 0, decimal DiscountBook = 0,
+    bool Paying = false, decimal CashRate = 0, decimal? CashForeignBefore = null, decimal? CashBookBefore = null);
 
 /// <summary>
 /// Thu/chi ngoại tệ theo hóa đơn. Builds the voucher: the cash/bank line at the payment rate, one settling line per invoice at
@@ -39,6 +41,8 @@ public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, A
 {
     public const string GainRole = "FX_REALIZED_GAIN";
     public const string LossRole = "FX_REALIZED_LOSS";
+    /// <summary>Nguồn của chứng từ thu/chi ngoại tệ không chiết khấu: ghi sổ kiểm tra lại giá xuất tiền bình quân (<see cref="CheckVoucherAsync"/>).</summary>
+    public const string Source = "HAK.FXPAY";
 
     public async Task<FxPaymentPreview> PreviewAsync(SessionContext ctx, FxPaymentInput input)
     {
@@ -56,7 +60,7 @@ public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, A
                     $"Số liệu đã khác lúc xem trước (tiền {seen.CashAmount.Vn()} → {preview.CashAmount.Vn()}, chênh lệch tỷ giá {seen.Difference.Vn()} → {preview.Difference.Vn()}). Xem trước lại rồi mới lập chứng từ.");
             // Có chiết khấu: nguồn riêng để ghi sổ kiểm tra lại điều khoản / hạn / số tiền (PaymentDiscountService.CheckVoucherAsync) và khóa sửa tay.
             return await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, input.Date, input.Date, input.Description.Trim(), preview.Lines,
-                SourceSystem: preview.DiscountForeign > 0 ? Hak.Application.Trade.PaymentDiscountService.Source : null, SourceId: preview.DiscountForeign > 0 ? "FX:" + Ids.New().ToString("N") : null));
+                SourceSystem: preview.DiscountForeign > 0 ? Hak.Application.Trade.PaymentDiscountService.Source : Source, SourceId: "FX:" + Ids.New().ToString("N")));
         });
     }
 
@@ -69,7 +73,6 @@ public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, A
             throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi hóa đơn chỉ chọn một lần.");
         if (input.Items.Any(i => i.ApplyDiscount) && !input.Items.All(i => i.ApplyDiscount))
             throw new DomainException(ErrorCodes.ValidationFailed, "Chiết khấu thanh toán: hoặc áp cho mọi hóa đơn trong chứng từ, hoặc không hóa đơn nào (tách chứng từ).");
-        if (input.PaymentRate <= 0) throw new DomainException(ErrorCodes.AmountNotPositive, "Tỷ giá thanh toán phải lớn hơn 0.");
 
         var settlement = new SettlementService(db, audit, clock);
         var dp = await settlement.FunctionalDecimalsAsync(ctx.CompanyId);
@@ -81,6 +84,9 @@ public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, A
             throw new DomainException(ErrorCodes.SettlementMismatch, "Chức năng này dùng cho công nợ gốc ngoại tệ.");
         if (targets.Any(t => t.AccountId != first.AccountId || t.PartnerId != first.PartnerId || t.ForeignCurrency != first.ForeignCurrency || t.Side != first.Side))
             throw new DomainException(ErrorCodes.SettlementMismatch, "Các hóa đơn phải cùng tài khoản công nợ, cùng đối tượng, cùng loại tiền và cùng chiều.");
+        var paying = first.Side == Side.Credit;   // chiều theo dòng công nợ gốc, không theo tên tài khoản
+        if (!paying && input.PaymentRate is not > 0) throw new DomainException(ErrorCodes.AmountNotPositive, "Thu ngoại tệ phải có tỷ giá thanh toán lớn hơn 0.");
+        if (!paying && decimal.Round(input.PaymentRate!.Value, MoneyMath.RateScale) != input.PaymentRate) throw new DomainException(ErrorCodes.ValidationFailed, $"Tỷ giá thanh toán có quá {MoneyMath.RateScale} chữ số thập phân.");
         var account = await db.Accounts.AsNoTracking().FirstAsync(a => a.Id == first.AccountId);
         if (account.OpenItemNature == OpenItemNature.None) throw new DomainException(ErrorCodes.SettlementMismatch, $"TK {account.Code} không theo dõi công nợ.");
         var cash = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == input.CashAccountId && a.CompanyId == ctx.CompanyId)
@@ -110,12 +116,13 @@ public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, A
             }
         }
         var foreignTotal = input.Items.Sum(i => i.ForeignAmount) - discountForeign;           // tiền thực chuyển bằng nguyên tệ
-        decimal cashAmount, cashRate;
-        if (first.Side == Side.Credit)
+        decimal cashAmount, cashRate; decimal? foreignBefore = null, bookBefore = null;
+        if (paying)
         {
             // Paying out of a foreign-currency cash account: book value at the account's moving weighted-average rate
             // (company decision 16/10/2026); paying out the whole foreign balance takes its whole carrying amount.
             var (foreignBalance, bookBalance) = await CashBalanceAsync(cash.Id, currency, input.Date);
+            (foreignBefore, bookBefore) = (foreignBalance, bookBalance);
             if (foreignBalance < foreignTotal)
                 throw new DomainException(ErrorCodes.ValidationFailed, $"Số dư {currency} của TK {cash.Code} ngày {input.Date:dd/MM/yyyy} là {foreignBalance}, không đủ chi {foreignTotal}.");
             cashAmount = FxSettlementMath.BookValue(foreignBalance, bookBalance, foreignTotal, dp);
@@ -124,8 +131,8 @@ public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, A
         }
         else
         {
-            cashAmount = MoneyMath.Convert(foreignTotal, input.PaymentRate, dp);
-            cashRate = input.PaymentRate;
+            cashAmount = MoneyMath.Convert(foreignTotal, input.PaymentRate!.Value, dp);
+            cashRate = input.PaymentRate.Value;
         }
         lines.Insert(0, new VoucherLineInput(cash.Id, first.Side, cashAmount, null, currency, foreignTotal, cashRate, input.Description.Trim()));
         if (discountForeign > 0)
@@ -147,11 +154,36 @@ public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, A
                 signed > 0 ? "Lãi chênh lệch tỷ giá đã thực hiện" : "Lỗ chênh lệch tỷ giá đã thực hiện"));
         }
         // Difference: + realised gain, − realised loss (receipt above book or payment below book is a gain).
-        return new FxPaymentPreview(currency, foreignTotal, cashAmount, bookTotal, signed, lines, discountForeign, discountBook);
+        return new FxPaymentPreview(currency, foreignTotal, cashAmount, bookTotal, signed, lines, discountForeign, discountBook, paying, cashRate, foreignBefore, bookBefore);
     }
 
     /// <summary>Foreign and functional-currency balance of a cash account in one currency up to and including <paramref name="date"/>.</summary>
-    public async Task<(decimal Foreign, decimal Book)> CashBalanceAsync(Guid cashAccountId, string currency, DateOnly date)
+    public Task<(decimal Foreign, decimal Book)> CashBalanceAsync(Guid cashAccountId, string currency, DateOnly date) => CashBalanceAsync(db, cashAccountId, currency, date);
+
+    /// <summary>
+    /// Gửi duyệt / duyệt / ghi sổ chứng từ CHI ngoại tệ: số dư tài khoản tiền có thể đã đổi từ lúc lập nháp, nên giá xuất bình quân phải tính lại; khác thì chặn và yêu cầu lập lại,
+    /// không tự thay số người duyệt đã xem. Phần công nợ do kiểm tra giá trị ghi sổ chung (FX_BOOK_VALUE) đảm nhiệm. Chứng từ thu không cần: tiền ghi theo tỷ giá đã nhập.
+    /// </summary>
+    internal static async Task CheckVoucherAsync(HakDbContext db, Voucher v, List<ValidationError> errors)
+    {
+        var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == v.CompanyId);
+        var dp = await db.Currencies.Where(c => c.Code == company.FunctionalCurrency).Select(c => c.DecimalPlaces).FirstAsync();
+        foreach (var cash in v.Lines.Where(l => l.SettleJournalLineId is null && l.Side == Side.Credit && l.ForeignCurrency is not null && l.ForeignAmount is > 0))
+        {
+            var paid = cash.ForeignAmount!.Value;
+            var (foreign, book) = await CashBalanceAsync(db, cash.AccountId, cash.ForeignCurrency!, v.PostingDate);
+            if (foreign < paid)
+            {
+                errors.Add(new(ErrorCodes.ValidationFailed, $"Số dư {cash.ForeignCurrency} của tài khoản tiền ngày {v.PostingDate.Vn()} chỉ còn {foreign.Vn(2)}, không đủ chi {paid.Vn(2)}.", cash.LineNo));
+                continue;
+            }
+            var expected = FxSettlementMath.BookValue(foreign, book, paid, dp);
+            if (expected != cash.Amount)
+                errors.Add(new(ErrorCodes.FxBookValue, $"Giá xuất tiền bình quân đã đổi từ {cash.Amount.Vn()} thành {expected.Vn()} sau khi lập chứng từ; hủy chứng từ này, xem trước lại và lập chứng từ mới ở màn Ngoại tệ.", cash.LineNo));
+        }
+    }
+
+    private static async Task<(decimal Foreign, decimal Book)> CashBalanceAsync(HakDbContext db, Guid cashAccountId, string currency, DateOnly date)
     {
         var rows = await db.JournalLines.AsNoTracking().Where(l => l.AccountId == cashAccountId && l.ForeignCurrency == currency && l.PostingDate <= date)
             .GroupBy(l => l.Side).Select(g => new { g.Key, Amount = g.Sum(x => x.Amount), Foreign = g.Sum(x => x.ForeignAmount ?? 0) }).ToListAsync();

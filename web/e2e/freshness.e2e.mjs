@@ -90,7 +90,7 @@ test('P0-05: đổi tỷ giá hoặc TK tiền sau khi xem trước thì không 
   await panel.getByLabel('TK công nợ').selectOption(ctx.A('AR'))
   await panel.getByLabel('Đối tượng').first().selectOption(ctx.P('KH01'))
   await panel.getByLabel('TK tiền').selectOption(ctx.A('BANKUSD'))
-  const rate = panel.locator('label:has-text("Tỷ giá thanh toán") input')
+  const rate = panel.locator('label:has-text("Tỷ giá thu tiền") input')
   await rate.fill('25100'); await panel.locator('label:has-text("Diễn giải") input').fill('Thu thử')
   await panel.locator('tbody input[type=checkbox]').first().check()
   await panel.getByRole('button', { name: 'Xem trước' }).click()

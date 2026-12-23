@@ -298,7 +298,8 @@ public sealed class DepreciationEntrySplit
     public decimal Amount { get; set; }
 }
 
-/// <summary>Chia một số tiền theo tỷ lệ phần trăm: mỗi phần làm tròn tới <c>decimals</c> chữ số, phần chênh do làm tròn dồn vào dòng có tỷ lệ lớn nhất (dòng đầu khi bằng nhau) nên tổng luôn đúng số gốc.</summary>
+/// <summary>Chia một số tiền theo tỷ lệ phần trăm: mỗi phần làm tròn tới <c>decimals</c> chữ số, phần chênh do làm tròn dồn vào dòng có tỷ lệ lớn nhất (dòng đầu khi bằng nhau) nên tổng luôn đúng số gốc.
+/// Khi cách đó làm dòng lớn nhất trái dấu (số tiền rất nhỏ chia nhiều nơi), chia lại: mỗi phần lấy phần nguyên, các đơn vị nhỏ nhất còn lại giao lần lượt cho phần dư lớn nhất, hòa thì theo thứ tự dòng.</summary>
 public static class ExpenseSplitter
 {
     public static List<(int Index, decimal Amount)> Split(decimal amount, IReadOnlyList<decimal> percents, int decimals)
@@ -311,8 +312,21 @@ public static class ExpenseSplitter
         {
             var big = percents.Select((p, i) => (p, i)).OrderByDescending(x => x.p).ThenBy(x => x.i).First().i;
             parts[big] = (big, parts[big].Amount + diff);
+            if (percents.All(p => p >= 0) && parts[big].Amount * Math.Sign(amount) < 0) return LargestRemainder(amount, percents, decimals);
         }
         return parts;
+    }
+
+    private static List<(int Index, decimal Amount)> LargestRemainder(decimal amount, IReadOnlyList<decimal> percents, int decimals)
+    {
+        var unit = 1m;
+        for (var i = 0; i < decimals; i++) unit /= 10m;
+        var sign = Math.Sign(amount);
+        var exact = percents.Select(p => Math.Abs(amount) * p / 100m).ToList();
+        var floor = exact.Select(x => Math.Round(x, decimals, MidpointRounding.ToZero)).ToList();
+        var left = (int)((Math.Abs(amount) - floor.Sum()) / unit);
+        foreach (var i in Enumerable.Range(0, percents.Count).OrderByDescending(i => exact[i] - floor[i]).ThenBy(i => i).Take(left)) floor[i] += unit;
+        return floor.Select((x, i) => (i, sign * x)).ToList();
     }
 }
 
