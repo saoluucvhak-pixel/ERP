@@ -218,6 +218,18 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
           <label>Loại dữ liệu <select value={kind} onChange={e => { setKind(e.target.value as keyof typeof KINDS); reset() }}>
             {Object.entries(KINDS).map(([key, v]) => <option key={key} value={key}>{v.title}</option>)}</select></label>
           <button onClick={() => downloadXlsx(`mau-nhap-${kind}`, k.title, k.fields.map(f => ({ header: f.label, numeric: f.numeric })), k.example)}>Tải tệp mẫu (.xlsx)</button>
+          {kind === 'accounts' && <button disabled={busy} title="Chỉ điền bảng bên dưới để kiểm tra; chưa ghi gì" onClick={() => {
+            reset(); clear()
+            const mine = readSeq.current
+            run(async () => {
+              const { years } = await get<{ years: { regime: string }[] }>('/regime-changes/options')
+              if (!years[0]) throw new Error('Mở năm tài chính trước để biết công ty theo chế độ nào.')
+              const chart = await get<Record<string, string | number | null>[]>(`/regime-changes/chart?regime=${encodeURIComponent(years[0].regime)}`)
+              if (mine !== readSeq.current) return
+              if (chart.length === 0) throw new Error(`Phần mềm chưa kèm danh mục tài khoản cho chế độ ${years[0].regime}; nhập từ tệp.`)
+              setFileName(`Danh mục đề xuất theo ${years[0].regime}`); setSheet({ map: Object.fromEntries(k.fields.map((f, i) => [f.key, i])), rows: chart, missing: [], unknown: [], id: mine })
+            })
+          }}>Lấy danh mục đề xuất của chế độ</button>}
           <label>Tệp dữ liệu (.xlsx, .csv) <input type="file" accept=".xlsx,.csv,.txt" onChange={e => {
             const f = e.target.files?.[0]
             e.target.value = ''

@@ -28,7 +28,8 @@ public sealed record RegimeMapInput(string SourceCode, string? TargetCode, IRead
 public sealed record RegimeChangeInput(RegimeChangeKind Kind, Guid ToVersionId, Guid FiscalYearId, string Basis, string? NoticeNo, DateOnly? NoticeDate, string Explanation,
     IReadOnlyList<AccountImportRow> Chart, IReadOnlyList<RegimeMapInput> Map);
 
-public sealed record RegimeProposalRow(string SourceCode, string SourceName, string? TargetCode, string? TargetName, bool Used, decimal Balance, string? Note);
+/// <summary><paramref name="Review"/>: người lập cần xem lại dòng này; false khi tài khoản giữ nguyên số hiệu và ý nghĩa.</summary>
+public sealed record RegimeProposalRow(string SourceCode, string SourceName, string? TargetCode, string? TargetName, bool Used, decimal Balance, string? Note, bool Review);
 public sealed record RegimeProposal(string FromRegime, string ToRegime, DateOnly Date, bool HasSuggestions, IReadOnlyList<AccountImportRow> Chart, IReadOnlyList<RegimeProposalRow> Rows);
 
 /// <summary>Một dòng của bảng chuyển đổi số dư. Số có dấu: Nợ dương, Có âm.</summary>
@@ -107,13 +108,13 @@ public sealed class RegimeChangeService(HakDbContext db, AccountingEngine engine
         var list = new List<RegimeProposalRow>();
         foreach (var a in accounts)
         {
-            string? target = null, note = null;
+            string? target = null, note = null; var kept = false;
             if (suggestions?.TryGetValue(a.Code, out var s) == true) (target, note) = (s.Target, s.Note);
             else if (byCode.TryGetValue(a.Code, out var same)) { if (Yes(same.IsPostable)) target = a.Code; else note = "Là TK tổng hợp ở chế độ mới: chọn TK chi tiết."; }
-            else if (Ancestors(a.Code).FirstOrDefault(byCode.ContainsKey) is { } parent) { target = a.Code; note = $"TK chi tiết của công ty dưới {parent}, giữ nguyên."; }
+            else if (Ancestors(a.Code).FirstOrDefault(byCode.ContainsKey) is { } parent) { target = a.Code; note = $"TK chi tiết dưới {parent}, giữ nguyên."; kept = true; }
             else note = "Không có trong hệ thống tài khoản mới: chọn TK đích.";
             if (target is not null && note is null && byCode.GetValueOrDefault(target)?.Name is { } name && !string.Equals(name.Trim(), a.Name.Trim(), StringComparison.OrdinalIgnoreCase)) note = $"Tên ở chế độ mới: {name}.";
-            list.Add(new RegimeProposalRow(a.Code, a.Name, target, target is null ? null : byCode.GetValueOrDefault(target)?.Name ?? a.Name, used.Contains(a.Id), balances.Where(b => b.AccountId == a.Id).Sum(b => b.Amount), string.IsNullOrEmpty(note) ? null : note));
+            list.Add(new RegimeProposalRow(a.Code, a.Name, target, target is null ? null : byCode.GetValueOrDefault(target)?.Name ?? a.Name, used.Contains(a.Id), balances.Where(b => b.AccountId == a.Id).Sum(b => b.Amount), string.IsNullOrEmpty(note) ? null : note, !kept && (!string.IsNullOrEmpty(note) || target != a.Code)));
         }
         return new RegimeProposal(from.Code, to.Code, year.StartDate, suggestions is not null, rows, list);
     }

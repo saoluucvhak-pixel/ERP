@@ -350,7 +350,7 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
         </div>
         <table className="grid">
           <thead><tr><th>#</th><th>Nợ/Có</th><th>Tài khoản</th><th>Đối tượng</th><th className="num">Số tiền</th><th>Diễn giải dòng</th>
-            <th title="Mã số trên Báo cáo lưu chuyển tiền tệ (B03-DN). Để trống: phần mềm tự xác định theo TK đối ứng">Mã LCTT</th><th /></tr></thead>
+            <th title="Mã số trên Báo cáo lưu chuyển tiền tệ (B03). Để trống: phần mềm tự xác định theo TK đối ứng">Mã LCTT</th><th /></tr></thead>
           <tbody>
             {lines.map((l, i) => (
               <tr key={i}>

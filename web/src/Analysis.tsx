@@ -5,13 +5,13 @@ import { today } from './money'
 import { useFresh } from './fresh'
 
 interface Ratio { group: string; name: string; unit: string; previous: number | null; current: number | null; formula: string }
-interface Analysis { from: string; to: string; previousFrom: string; previousTo: string; templatesVerified: boolean; ratios: Ratio[] }
+interface Analysis { from: string; to: string; previousFrom: string; previousTo: string; templatesVerified: boolean; ratios: Ratio[]; positionForm: string; incomeForm: string; notes: string[] | null }
 
 const fmt = (v: number | null) => (v == null ? '—' : v.toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 const d8 = (s: string) => s.split('-').reverse().join('/')
 const monthStart = () => today().slice(0, 8) + '01'
 
-/** Phân tích tài chính: các chỉ số tính từ B01-DN, B02-DN đã nhập cho kỳ này so với kỳ liền trước cùng độ dài (mã số chỉ tiêu theo mẫu). */
+/** Phân tích tài chính: các chỉ số tính từ mẫu B01, B02 của chế độ áp dụng cho kỳ, cho kỳ này so với kỳ liền trước cùng độ dài (mã số chỉ tiêu theo mẫu). */
 export function AnalysisView() {
   const [from, setFrom] = useState(monthStart)
   const [to, setTo] = useState(today)
@@ -32,7 +32,8 @@ export function AnalysisView() {
           rows={data.ratios.map(r => [r.name, r.unit, r.previous == null ? '' : String(r.previous), r.current == null ? '' : String(r.current), r.formula])} />}
       </div>
       <ErrorBox error={error} />
-      {data && !data.templatesVerified && <div className="msg error">Mẫu B01-DN / B02-DN chưa được xác minh nên chỉ số chỉ để tham khảo.</div>}
+      {data && !data.templatesVerified && <div className="msg error">Mẫu {data.positionForm} / {data.incomeForm} chưa được xác minh nên chỉ số chỉ để tham khảo.</div>}
+      {data?.notes?.map((n, i) => <div key={i} className="msg">{n}</div>)}
       {data && <p className="muted">Kỳ này {d8(data.from)}–{d8(data.to)}, so với kỳ trước {d8(data.previousFrom)}–{d8(data.previousTo)}. Chỉ số lấy từ báo cáo theo mã số chỉ tiêu của mẫu; ô trống là chưa tính được (mẫu số bằng 0 hoặc kỳ chưa có số liệu). Vòng quay tính theo kỳ đã chọn, không quy năm.</p>}
       {data && groups.map(g => (
         <section key={g} className="panel">
