@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, get, post, put } from './api'
 import { askText } from './ask'
@@ -280,7 +281,7 @@ function PrintBb({ data, onDone }: { data: { r: ReceiptRow; bb: Inspection }; on
           <td className="num">{formatMoney(l.receivedQty)}</td><td className="num">{formatMoney(l.acceptedQty)}</td><td className="num">{l.rejectedQty === '0' ? '' : formatMoney(l.rejectedQty)}</td><td>{l.note}</td></tr>)}</tbody></table>
       <p>Kết luận: {bb.conclusion ?? '……………………………………………………………'}</p>
       <div className="signs"><div><b>Người nhận hàng</b><br /><i>(Ký, họ tên)</i></div><div><b>Thủ kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Ban kiểm nghiệm</b><br /><i>(Ký, họ tên)</i></div></div>
-      <div className="foot">Mẫu in nội bộ HAK Accounting — chưa đối chiếu mẫu theo chế độ kế toán [CẦN XÁC MINH].</div>
+      <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu mẫu theo chế độ kế toán [CẦN XÁC MINH].</div>
     </PrintJob>
   )
 }

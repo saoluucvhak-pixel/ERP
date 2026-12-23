@@ -35,6 +35,9 @@ export function acknowledgePendingReview() { reviewRequired = false; sessionStor
 
 let onExpired: (() => void) | null = null
 export const setSessionExpiredHandler = (h: (() => void) | null) => { onExpired = h }
+let onForbidden: (() => void) | null = null
+/** Máy chủ từ chối vì thiếu quyền: quyền vừa bị đổi, giao diện tải lại danh sách quyền. */
+export const setForbiddenHandler = (h: (() => void) | null) => { onForbidden = h }
 
 interface Ctx { readonly token: string | null; readonly companyId: string | null; readonly authOwner: string | null }
 const snapshot = (): Ctx => Object.freeze({ token, companyId, authOwner })
@@ -63,7 +66,7 @@ async function send(url: string, init: RequestInit): Promise<Response> {
   try { return await fetch(url, init) }
   catch {
     throw new ApiError(0, 'KHONG_KET_NOI', init.method === 'GET'
-      ? 'Không kết nối được máy chủ HAK. Kiểm tra kết nối và mở lại HAK.'
+      ? 'Không kết nối được máy chủ ERP. Kiểm tra kết nối và mở lại ERP.'
       : 'Mất kết nối khi gửi yêu cầu. Chưa xác định đã xử lý hay chưa; kiểm tra kết quả trước khi thực hiện lại.')
   }
 }
@@ -230,6 +233,7 @@ async function apiOnce<T>(method: string, path: string, bodyText: string | undef
   const data = parse(text, res.status)
   if (!res.ok) {
     if (res.status === 401 && ctx.token && sameAuth(ctx) && (data?.code ?? '') === 'UNAUTHENTICATED') { session.setToken(null); onExpired?.() }
+    if (res.status === 403 && sameCtx(ctx) && !path.startsWith('/me/')) onForbidden?.()
     throw new ApiError(res.status, data?.code ?? 'HTTP_' + res.status, data?.message ?? res.statusText, data?.errors ?? [])
   }
   return data as T

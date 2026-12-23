@@ -1,7 +1,7 @@
 import { setDistinctApprover, useDistinctApprover } from './approval'
 import { AskHost } from './AskHost'
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
-import { get, post, session, setSessionExpiredHandler } from './api'
+import { get, post, session, setForbiddenHandler, setSessionExpiredHandler } from './api'
 import { DashboardView } from './Dashboard'
 import { HomeLauncher } from './Home'
 import { FlowTab, MODULES, moduleOfScreen } from './Modules'
@@ -10,8 +10,9 @@ import { PendingBanner, navStore } from './common'
 import { Login } from './Login'
 import { PRODUCT_NAME } from './brand'
 import { confirmLeave } from './unsaved'
-import { setPermissions } from './perms'
-import { MobileMaintenance, isMobileRoute } from './MobileMaintenance'
+import { hasPermission, setPermissions, usePermissions } from './perms'
+import { canOpenScreen, hasNoWork } from './screenaccess'
+import { MaintenanceHome, MobileMaintenance, isMobileRoute } from './MobileMaintenance'
 
 // Màn hình nghiệp vụ tải theo nhu cầu (mỗi màn một chunk): lần mở đầu chỉ tải khung, Tổng quan và màn đang mở.
 const AdminView = lazy(() => import('./Admin').then(m => ({ default: m.AdminView })))
@@ -56,7 +57,7 @@ interface Company { id: string; code: string; name: string; roles?: string[]; pe
 /** Các màn hình (tab) của phần mềm; phân hệ ở thanh bên xếp chúng thành tab theo cấu trúc trong Modules.tsx. */
 const SCREENS = [
   { key: 'home', label: 'Tổng quan', el: () => <DashboardView /> },
-  { key: 'cycles', label: 'Quản lý chu trình', el: () => <HomeLauncher screens={LAUNCHER} /> },
+  { key: 'cycles', label: 'Quản lý chu trình', el: () => <HomeLauncher screens={LAUNCHER.filter(l => canOpenScreen('screen' in l ? l.screen : l.key, hasPermission))} /> },
   { key: 'contracts', label: 'Hợp đồng', el: () => <ContractsView /> },
   { key: 'orders', label: 'Đơn hàng', el: () => <OrdersView /> },
   { key: 'revenue', label: 'Bán hàng → Thu tiền', el: () => <RevenueView /> },
@@ -80,7 +81,7 @@ const SCREENS = [
   { key: 'fx', label: 'Ngoại tệ', el: () => <FxView /> },
   { key: 'loans', label: 'Vay', el: () => <LoansView /> },
   { key: 'vat', label: 'Thuế GTGT', el: () => <VatView /> },
-  { key: 'assets', label: 'Tài sản / CCDC', el: () => <AssetsView /> },
+  { key: 'assets', label: 'Tài sản / CCDC', el: () => hasPermission('report.view') ? <AssetsView /> : <MaintenanceHome /> },
   { key: 'vouchers', label: 'Chứng từ kế toán', el: () => <VouchersView /> },
   { key: 'journal', label: 'Sổ Nhật ký chung', el: () => <GeneralJournalView /> },
   { key: 'specialjournals', label: 'Sổ nhật ký đặc biệt', el: () => <SpecialJournalsView /> },
@@ -220,13 +221,23 @@ export default function App() {
 
   // Đổi công ty: bỏ mọi trạng thái điều hướng còn sót của công ty cũ (nguồn lập chứng từ, sổ cái nhảy tới, ý định mở chứng từ) để không dùng nhầm id của công ty khác.
   useEffect(() => { navStore.intent = undefined; navStore.intentDest = undefined; appliedIntent.current = '' }, [companyId])
-  // Quyền tại công ty đang chọn (để ẩn chức năng không được phép, ví dụ Xuất Excel khi thiếu data.export).
+  // Quyền tại công ty đang chọn: xóa quyền cũ trước khi tải; chưa tải được thì chưa vào màn nào. Bị máy chủ từ chối thì tải lại (quyền vừa đổi).
+  const { state: permState } = usePermissions()
+  const [permSeq, setPermSeq] = useState(0)
+  useEffect(() => { setPermissions('loading') }, [token, companyId])
   useEffect(() => {
-    if (!token || !companyId) { setPermissions(null); return }
+    if (!token || !companyId) return
     let live = true
-    get<string[]>('/me/permissions').then(p => { if (live) setPermissions(p) }).catch(() => { if (live) setPermissions(null) })
+    // Hết mọi vai trò ở công ty này thì máy chủ trả 403: coi là không còn quyền nào, khác với lỗi kết nối.
+    get<string[]>('/me/permissions').then(p => { if (live) setPermissions(p) }).catch((e: { status?: number }) => { if (live) setPermissions(e?.status === 403 ? [] : 'error') })
     return () => { live = false }
-  }, [token, companyId])
+  }, [token, companyId, permSeq])
+  useEffect(() => {
+    // Nhiều lời từ chối liền nhau chỉ tải lại một lần, nhưng lời từ chối cuối cùng luôn được tính.
+    let last = 0, timer: ReturnType<typeof setTimeout> | undefined
+    setForbiddenHandler(() => { timer ??= setTimeout(() => { timer = undefined; last = Date.now(); setPermSeq(n => n + 1) }, Math.max(0, last + 5000 - Date.now())) })
+    return () => { setForbiddenHandler(null); clearTimeout(timer) }
+  }, [])
 
   // Nhãn "người khác duyệt" theo quy trình duyệt của công ty; chưa tải được thì giữ cách gọi chặt.
   useDistinctApprover()
@@ -270,26 +281,34 @@ export default function App() {
     )
   }
 
-  // A grant without voucher.view (e.g. only 'Administrator') cannot open the accounting screens: say so and how to fix it.
-  if (company.permissions && !company.permissions.includes('voucher.view')) {
+  if (permState !== 'ready') return <div className="login"><div className="panel"><h2>{company.code} – {company.name}</h2>
+    {permState === 'loading' ? <span className="muted">Đang tải quyền…</span> : <>
+      <div className="msg error" role="alert">Chưa tải được quyền của bạn tại công ty này nên chưa mở màn nào.</div>
+      <button className="primary" onClick={() => { setPermissions('loading'); setPermSeq(n => n + 1) }}>Tải lại</button></>}
+    <button onClick={switchCompany}>Đổi công ty</button><button onClick={logout}>Đăng xuất</button></div></div>
+  // Chưa có vai trò nghiệp vụ (ví dụ chỉ "Administrator"): nói rõ và chỉ người cần liên hệ, không gợi ý cấp quyền kế toán chỉ để vào được.
+  if (hasNoWork(SCREENS.map(s => s.key), hasPermission)) {
     return (
       <div className="login"><div className="panel">
         <h2>{company.code} – {company.name}</h2>
-        <div className="msg error">Tài khoản này tại công ty {company.code} chỉ có vai trò: <b>{(company.roles ?? []).join(', ') || '—'}</b>, chưa được xem chứng từ và sổ sách.
-          Vai trò &quot;Administrator&quot; chỉ dùng để quản trị; để làm kế toán cần cấp thêm vai trò <b>Kế toán trưởng</b> hoặc <b>Kế toán tổng hợp</b>.</div>
-        <p className="muted">Cách cấp: Đổi công ty → Quản trị hệ thống → Người dùng &amp; phân quyền → Cấp vai trò tại công ty (chọn tài khoản, công ty {company.code}, vai trò Kế toán trưởng) → Cấp; sau đó đăng xuất rồi đăng nhập lại.</p>
+        <div className="msg error">Tài khoản này chưa được cấp quyền làm việc tại công ty {company.code}{company.roles?.length ? <> (vai trò hiện có: <b>{company.roles.join(', ')}</b>)</> : ''}.</div>
+        <p className="muted">Hãy báo quản trị hệ thống cấp vai trò đúng với công việc của bạn tại công ty này.{isSystemAdmin ? ' Bạn là quản trị hệ thống: mở Đổi công ty → Quản trị hệ thống → Người dùng & phân quyền.' : ''} Cấp xong bấm Tải lại quyền.</p>
+        <button className="primary" onClick={() => setPermSeq(n => n + 1)}>Tải lại quyền</button>
         <button onClick={switchCompany}>Đổi công ty</button>
         <button onClick={logout}>Đăng xuất</button>
       </div></div>
     )
   }
   if (mobile) return <><MobileMaintenance company={`${company.code} – ${company.name}`} onFull={() => { window.location.hash = '' }} onLogout={logout} /><AskHost /></>
-  const module = MODULES.find(m => m.key === moduleKey) ?? MODULES[0]
+  const can = (key: string) => canOpenScreen(key, hasPermission)
+  const modules = MODULES.map(m => ({ ...m, screens: m.screens.filter(can) })).filter((m, i) => (MODULES[i].screens.length === 0 ? can('home') : m.screens.length > 0))
+  const module = modules.find(m => m.key === moduleKey) ?? modules[0]
   // Cố ý ghi lúc render: màn dùng chung đọc chiều bán/mua ngay khi dựng (trước mọi effect).
   // oxlint-disable-next-line react/immutability
   navStore.kind = module.key === 'purchase' ? 'Purchase' : module.key === 'sales' ? 'Sales' : undefined   // đọc khi màn dùng chung được dựng
   const moduleCount = (m: (typeof MODULES)[number]) => m.screens.reduce((n, k) => n + (work[workKey(m.key, k)] ?? 0), 0)
-  const screenEl = (key: string) => SCREENS.find(s => s.key === key)?.el()
+  const screenEl = (key: string) => can(key) ? SCREENS.find(s => s.key === key)?.el()
+    : <div className="msg error" role="alert">Bạn không có quyền mở màn {SCREEN_LABELS[key]} tại công ty này. Cần dùng thì báo quản trị hệ thống.</div>
   const openModule = (key: string) => { if (!confirmLeave()) return; setModuleKey(key); setTab('flow') }
   return (
     <div className="shell">
@@ -297,7 +316,7 @@ export default function App() {
         <h1>{PRODUCT_NAME}</h1>
         <div className="company">{company.code} – {company.name}</div>
         <QuickAdd />
-        {MODULES.map(m => <button key={m.key} className={m.key === moduleKey ? 'active' : ''} onClick={() => openModule(m.key)}>
+        {modules.map(m => <button key={m.key} className={m.key === module.key ? 'active' : ''} onClick={() => openModule(m.key)}>
           <span className="nav-icon" aria-hidden>{m.icon}</span>{m.label}{moduleCount(m) > 0 && <span className="nav-count" aria-label={`${moduleCount(m)} việc đang chờ`}>{moduleCount(m)}</span>}</button>)}
         <button onClick={switchCompany}>Đổi công ty</button>
         <button onClick={logout}>Đăng xuất</button>

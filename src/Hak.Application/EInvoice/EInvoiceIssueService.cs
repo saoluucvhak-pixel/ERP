@@ -457,7 +457,7 @@ public sealed class EInvoiceIssueService(HakDbContext db, InvoiceService invoice
     private async Task<Guid> IssuedDocumentOfAsync(Guid companyId, Guid invoiceId, string role)
     {
         var d = await db.EInvoiceDocuments.AsNoTracking().Where(x => x.CompanyId == companyId && x.InvoiceId == invoiceId && x.Status == EInvoiceDocStatus.Issued).Select(x => (Guid?)x.Id).FirstOrDefaultAsync();
-        return d ?? throw new DomainException(ErrorCodes.ValidationFailed, $"Hóa đơn gốc {role} chưa có bản phát hành điện tử trong HAK. Phát hành hóa đơn gốc qua HAK, hoặc ghi nhận hóa đơn đã phát hành ngoài hệ thống trước.");
+        return d ?? throw new DomainException(ErrorCodes.ValidationFailed, $"Hóa đơn gốc {role} chưa có bản phát hành điện tử trong ERP. Phát hành hóa đơn gốc qua ERP, hoặc ghi nhận hóa đơn đã phát hành ngoài hệ thống trước.");
     }
 
     private async Task<(EInvoiceDocument Doc, EInvoiceOutboxItem? Outbox, ProviderIssueRequest Request)> BuildRequestAsync(SessionContext ctx, Guid documentId)

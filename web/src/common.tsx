@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from './brand'
 import { confirmDiscard } from './unsaved'
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -86,7 +87,7 @@ function TablePrint({ title, subtitle, columns, rows, onDone }: { title: string;
         })}</tr>)}</tbody>
       </table>
       <div className="signs"><div><b>Người lập biểu</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-      <div className="foot">HAK Accounting · in lúc <PrintedAt />. Mẫu in nội bộ, chưa đối chiếu mẫu sổ/báo cáo theo chế độ kế toán [CẦN XÁC MINH].</div>
+      <div className="foot">{PRODUCT_NAME} · in lúc <PrintedAt />. Mẫu in nội bộ, chưa đối chiếu mẫu sổ/báo cáo theo chế độ kế toán [CẦN XÁC MINH].</div>
     </PrintJob>
   )
 }

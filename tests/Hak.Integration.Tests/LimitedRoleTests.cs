@@ -46,7 +46,7 @@ public class LimitedRoleTests
 
         var forbidden = new[] { "/vouchers", "/periods", "/reports/trial-balance?from=2026-01-01&to=2026-01-31", "/reports/inventory-summary?from=2026-01-01&to=2026-01-31", "/orders?kind=Sales", "/invoices" };
         var kho = await As("khoa");
-        foreach (var path in new[] { "/warehouses", "/items", "/accounts", "/partners", "/stock-documents/page", "/reservations", "/measurements", "/measurements/pending", "/dryness-rates", "/orders/deliverable?kind=Purchase", "/stock/quantities?asOf=2026-01-31" })
+        foreach (var path in new[] { "/warehouses", "/items", "/accounts", "/partners", "/stock-documents/page", "/reservations", "/measurements", "/measurements/pending", "/reports/dryness-summary?from=2026-01-01&to=2026-01-31", "/dryness-rates", "/orders/deliverable?kind=Purchase", "/stock/quantities?asOf=2026-01-31" })
             Assert.True(await Code(kho, path) == HttpStatusCode.OK, path);
         foreach (var path in forbidden.Append("/assets?asOf=2026-01-31").Append("/costing-runs")) Assert.True(await Code(kho, path) == HttpStatusCode.Forbidden, path);
         // Danh mục phụ thuộc chỉ trả phần cần để chọn, không kèm hạn mức, điều khoản thanh toán hay giá bán.

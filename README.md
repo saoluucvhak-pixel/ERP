@@ -1,4 +1,4 @@
-# HAK Accounting Offline ERP
+# WATER ACCOUNTING OFFLINE ERP
 
 Phần mềm kế toán offline cho Windows (SQLite một máy / PostgreSQL LAN). Đã xong lõi Giai đoạn 1 và phần lớn Giai đoạn 2 (công nợ, quy tắc định khoản, thu/chi tiền, kết chuyển, giao diện web đầu tiên). Xem [STATUS.md](STATUS.md) để biết chính xác cái gì đã làm và chưa làm.
 

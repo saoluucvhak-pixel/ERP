@@ -1,4 +1,4 @@
-﻿; HAK Accounting - bo cai dat Windows (Inno Setup 6). Dong goi thu muc artifacts\HAK do tools\package\package.ps1 tao ra.
+﻿; WATER ACCOUNTING OFFLINE ERP - bo cai dat Windows (Inno Setup 6). Dong goi thu muc artifacts\HAK do tools\package\package.ps1 tao ra.
 ; Bien dich: iscc /DAppVersion=1.0.0 tools\package\HAK.iss  ->  artifacts\HAK-Setup.exe
 ; Cai theo nguoi dung (khong can quyen quan tri). Du lieu nam o %LOCALAPPDATA%\HAK\<Production|Test> nen go chuong trinh khong mat du lieu.
 #ifndef AppVersion
@@ -7,11 +7,11 @@
 
 [Setup]
 AppId={{FB0C342C-8351-4596-B623-5B80118D1B32}
-AppName=HAK Accounting
+AppName=WATER ACCOUNTING OFFLINE ERP
 AppVersion={#AppVersion}
 AppPublisher=HAK Group
 DefaultDirName={localappdata}\Programs\HAK
-DefaultGroupName=HAK Accounting
+DefaultGroupName=WATER ACCOUNTING OFFLINE ERP
 PrivilegesRequired=lowest
 ArchitecturesInstallIn64BitMode=x64compatible
 ArchitecturesAllowed=x64compatible
@@ -21,7 +21,7 @@ Compression=lzma2/max
 SolidCompression=yes
 DisableProgramGroupPage=yes
 WizardStyle=modern
-UninstallDisplayName=HAK Accounting
+UninstallDisplayName=WATER ACCOUNTING OFFLINE ERP
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -32,18 +32,23 @@ Name: "desktopicon"; Description: "Tao bieu tuong ngoai man hinh (Desktop)"; Gro
 [InstallDelete]
 ; Tep giao dien co ten kem ma bam nen moi ban mot ten: xoa ban cu truoc khi chep (chi thu muc chuong trinh, khong dung du lieu).
 Type: filesandordirs; Name: "{app}\wwwroot"
+; Bieu tuong mang ten cu cua ban truoc: xoa de khong con hai bieu tuong cho cung mot chuong trinh.
+Type: files; Name: "{autoprograms}\HAK Accounting.lnk"
+Type: files; Name: "{autoprograms}\HAK Accounting - thu nghiem.lnk"
+Type: files; Name: "{autoprograms}\HAK - Khoi phuc mat khau quan tri.lnk"
+Type: files; Name: "{autodesktop}\HAK Accounting.lnk"
 
 [Files]
 Source: "..\..\artifacts\HAK\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\HAK Accounting"; Filename: "{app}\Chay HAK.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\HAK.exe"
-Name: "{autoprograms}\HAK Accounting - thu nghiem"; Filename: "{app}\Chay HAK - thu nghiem.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\HAK.exe"
-Name: "{autoprograms}\HAK - Khoi phuc mat khau quan tri"; Filename: "{app}\Khoi phuc mat khau quan tri.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\HAK.exe"
-Name: "{autodesktop}\HAK Accounting"; Filename: "{app}\Chay HAK.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\HAK.exe"; Tasks: desktopicon
+Name: "{autoprograms}\WATER ACCOUNTING OFFLINE ERP"; Filename: "{app}\Chay HAK.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\HAK.exe"
+Name: "{autoprograms}\WATER ACCOUNTING OFFLINE ERP - thu nghiem"; Filename: "{app}\Chay HAK - thu nghiem.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\HAK.exe"
+Name: "{autoprograms}\WATER ERP - Khoi phuc mat khau quan tri"; Filename: "{app}\Khoi phuc mat khau quan tri.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\HAK.exe"
+Name: "{autodesktop}\WATER ACCOUNTING OFFLINE ERP"; Filename: "{app}\Chay HAK.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\HAK.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\Chay HAK.cmd"; WorkingDir: "{app}"; Description: "Mo HAK Accounting ngay"; Flags: postinstall nowait skipifsilent shellexec
+Filename: "{app}\Chay HAK.cmd"; WorkingDir: "{app}"; Description: "Mo WATER ACCOUNTING OFFLINE ERP ngay"; Flags: postinstall nowait skipifsilent shellexec
 
 [UninstallRun]
 Filename: "{cmd}"; Parameters: "/c taskkill /im HAK.exe /f"; Flags: runhidden; RunOnceId: "StopHak"
@@ -70,7 +75,7 @@ end;
 
 procedure InitializeWizard();
 begin
-  DataPage := CreateInputDirPage(wpSelectDir, 'Thu muc luu du lieu', 'Chon noi luu so sach cua HAK',
+  DataPage := CreateInputDirPage(wpSelectDir, 'Thu muc luu du lieu', 'Chon noi luu so sach cua ERP',
     'Du lieu (co so du lieu, anh dinh kem, ban sao luu, khoa chu) se nam o thu muc nay va se KHONG bi xoa khi go chuong trinh. ' +
     'Nen chon o dia khac o Windows hoac o co sao luu (vi du D:\HAK-DuLieu). Co the doi sau bang "Doi thu muc du lieu.cmd".', False, '');
   DataPage.Add('');
@@ -116,6 +121,6 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if (CurUninstallStep = usDone) and not UninstallSilent then
-    MsgBox('Da go chuong trinh HAK.' + #13#10 + #13#10 + 'DU LIEU DUOC GIU NGUYEN tai:' + #13#10 + CurrentDataRoot() + #13#10 + #13#10 +
+    MsgBox('Da go chuong trinh WATER ACCOUNTING OFFLINE ERP.' + #13#10 + #13#10 + 'DU LIEU DUOC GIU NGUYEN tai:' + #13#10 + CurrentDataRoot() + #13#10 + #13#10 +
       'Chuong trinh khong xoa du lieu. Muon xoa, hay tu xoa thu muc do sau khi da sao luu.', mbInformation, MB_OK);
 end;

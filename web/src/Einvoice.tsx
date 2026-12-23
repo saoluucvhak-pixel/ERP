@@ -100,7 +100,7 @@ export function EInvoiceView() {
             <td style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
               {needs(d) && <button className="primary" disabled={busy || !status?.configured} onClick={() => retry(d)}>{d.status === 'Rejected' ? 'Phát hành lại' : d.postError ? 'Ghi sổ lại' : 'Gửi lại'}</button>}
               {d.status === 'Issued' && d.relation !== 'Adjustment' && <button disabled={busy || !status?.configured} onClick={() => setAdj({ doc: d, reason: '', field: '', oldV: '', newV: '' })}>Điều chỉnh thông tin</button>}</td></tr>)}
-            {docs.length === 0 && <tr><td colSpan={8} className="muted">{attention ? 'Không có hóa đơn nào cần xử lý.' : 'Chưa có hóa đơn phát hành từ HAK. Lập hóa đơn bán (chọn “lấy số từ nhà cung cấp”) rồi bấm Phát hành ở màn Hóa đơn.'}</td></tr>}</tbody>
+            {docs.length === 0 && <tr><td colSpan={8} className="muted">{attention ? 'Không có hóa đơn nào cần xử lý.' : 'Chưa có hóa đơn phát hành từ ERP. Lập hóa đơn bán (chọn “lấy số từ nhà cung cấp”) rồi bấm Phát hành ở màn Hóa đơn.'}</td></tr>}</tbody>
         </table></div>
         <p className="muted">Hóa đơn đã phát hành không sửa được: sai tiền / thuế / hàng hóa thì lập hóa đơn điều chỉnh hoặc thay thế (màn Hóa đơn); sai thông tin không đổi tiền thì “Điều chỉnh thông tin” (không bút toán) hoặc thông báo sai sót. Các trường hợp được phép do kế toán trưởng xác minh theo quy định hiện hành [CẦN XÁC MINH].</p>
       </>}

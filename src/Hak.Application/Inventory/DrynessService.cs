@@ -208,7 +208,7 @@ public sealed class DrynessService(HakDbContext db, AuditService audit, IClock c
     /// </summary>
     public Task<IReadOnlyList<DrynessSummaryRow>> SummaryAsync(SessionContext ctx, DateOnly from, DateOnly to, Guid? warehouseId = null)
     {
-        ctx.Require(Permissions.ReportView);
+        ctx.RequireAny(Permissions.ReportView, Permissions.StockDocument);   // chỉ có số lượng, không có giá trị
         return SummaryCoreAsync(ctx.CompanyId, from, to, warehouseId);
     }
 

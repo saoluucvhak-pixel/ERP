@@ -5,6 +5,7 @@ import { formatDate, formatDateTime, parseMoney, today } from './money'
 import { PhotoQueue, Photos, photoItems, uploadPhoto } from './Photos'
 import { notSent, sendPhotos, type PhotoItem } from './photoqueue'
 import { assetCodeFromScan } from './qr'
+import { hasPermission, usePermission } from './perms'
 
 interface Asset { id: string; code: string; name: string; class: 'FixedAsset' | 'Tool'; status: string }
 interface Assign { assetId: string; department: string | null; custodian: string | null; location: string | null }
@@ -29,12 +30,14 @@ export function MobileMaintenance({ company, onFull, onLogout }: { company: stri
     <div className="mobile-app">
       <header><b>Bảo trì</b><span className="muted">{company}</span>
         <button onClick={onFull}>Bản đầy đủ</button><button onClick={onLogout}>Thoát</button></header>
-      {code ? <AssetPage code={code} /> : <Home />}
+      {code ? <AssetPage code={code} /> : <MaintenanceHome />}
     </div>
   )
 }
 
-function Home() {
+/** Quét hoặc nhập mã máy. Cũng là màn Tài sản của người chỉ có quyền bảo trì. */
+export function MaintenanceHome() {
+  const timesheet = usePermission('voucher.view') && hasPermission('invoice.document')
   const [manual, setManual] = useState('')
   const [scanning, setScanning] = useState(false)
   const [msg, setMsg] = useState('')
@@ -72,7 +75,7 @@ function Home() {
       <label>Hoặc nhập mã tài sản<input value={manual} onChange={e => setManual(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && manual.trim()) go(manual) }} placeholder="Ví dụ TSCD-001" autoCapitalize="characters" /></label>
       <button disabled={!manual.trim()} onClick={() => go(manual)}>Mở máy</button>
     </section>
-    <MobileTimesheet />
+    {timesheet && <MobileTimesheet />}
     </>
   )
 }
@@ -135,6 +138,7 @@ function AssetPage({ code }: { code: string }) {
   const [photos, setPhotos] = useState<{ id: string; number: string; items: PhotoItem[] } | null>(null)   // ảnh của phiếu vừa lập: ảnh nào đã nhận, ảnh nào còn thiếu
   const { busy, error, run, setError } = useAction()
   const pick = useRef<HTMLInputElement>(null)
+  const canReport = usePermission('asset.manage')
   const load = useCallback(() => run(async () => {
     const all = await get<Asset[]>(`/assets?asOf=${today()}`)
     const a = all.find(x => x.code.toLowerCase() === code.toLowerCase() && x.status !== 'Disposed') ?? all.find(x => x.code.toLowerCase() === code.toLowerCase()) ?? null
@@ -171,7 +175,7 @@ function AssetPage({ code }: { code: string }) {
         <div className="muted">{asset.code} · {asset.class === 'FixedAsset' ? 'TSCĐ' : 'CCDC'}{asset.status !== 'Active' ? ` · ${asset.status}` : ''}</div>
         {assign?.department && <div>Bộ phận: <b>{assign.department}</b>{assign.custodian ? ` · người giữ ${assign.custodian}` : ''}{assign.location ? ` · ${assign.location}` : ''}</div>}
       </section>
-      <section className="panel">
+      {canReport && <section className="panel">
         <h3>Báo sự cố</h3>
         <ErrorBox error={error} />
         {info && !error && <div className="msg ok">{info}</div>}
@@ -184,7 +188,8 @@ function AssetPage({ code }: { code: string }) {
           {form.files.length > 0 && <button type="button" onClick={() => setForm({ ...form, files: [] })}>Bỏ ảnh</button>}
         </div>
         <button className="primary" disabled={busy || !form.description.trim()} onClick={send}>{busy ? 'Đang gửi…' : 'Gửi báo sự cố'}</button>
-      </section>
+      </section>}
+      {!canReport && <ErrorBox error={error} />}
       {repairs.length > 0 && <section className="panel"><h3>Phiếu thi công đang xử lý</h3>
         {repairs.map(r => <div key={r.id} className="m-card"><b>{r.number}</b> · {REPAIR_VI[r.status] ?? r.status}{r.assignedTech ? ` · ${r.assignedTech}` : ''}<div>{r.description}</div>
           <Photos entityType="asset_repair" entityId={r.id} /></div>)}</section>}

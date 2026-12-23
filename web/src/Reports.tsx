@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from './brand'
 import { DebtOffset } from './DebtOffset'
 import { useEffect, useRef, useState } from 'react'
 import { get, post, type OpenItem, type TrialBalanceRow } from './api'
@@ -147,7 +148,7 @@ function DebtConfirmation({ ledger, partner, from, to, onDone }: { ledger: Ledge
       <p>Bằng chữ: <i>{amountInWords(abs)}</i></p>
       <p>Hai bên thống nhất số dư công nợ đến ngày {d(to)} như trên. Mọi chênh lệch (nếu có) xin phản hồi: ……………………………………………</p>
       <div className="signs"><div><b>Đại diện <PrintCompany /></b><br /><i>(Ký, họ tên, đóng dấu)</i></div><div><b>Đại diện {partner}</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-      <div className="foot">Mẫu in nội bộ HAK Accounting. Số liệu là số đã ghi sổ, in lúc <PrintedAt />.</div>
+      <div className="foot">Mẫu in nội bộ {PRODUCT_NAME}. Số liệu là số đã ghi sổ, in lúc <PrintedAt />.</div>
     </PrintJob>
   )
 }

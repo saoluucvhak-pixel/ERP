@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, put, type Voucher, session } from './api'
 import { askForm, askReversal, askText } from './ask'
@@ -227,7 +228,7 @@ function VoucherPrint({ voucher: v, onDone }: { voucher: Voucher; onDone: () => 
           <div><b>Người lập phiếu</b><br /><i>(Ký, họ tên)</i></div><div><b>Người {receipt ? 'nộp' : 'nhận'} tiền</b><br /><i>(Ký, họ tên)</i></div>
           {v.voucherType === 'CR' || v.voucherType === 'CP' ? <div><b>Thủ quỹ</b><br /><i>(Ký, họ tên)</i></div> : null}
         </div>
-        <div className="foot">Mẫu in nội bộ HAK Accounting — chưa đối chiếu với mẫu chứng từ theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
+        <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu chứng từ theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
       </PrintJob>
     )
   }
@@ -250,7 +251,7 @@ function VoucherPrint({ voucher: v, onDone }: { voucher: Voucher; onDone: () => 
       </table>
       <p>Bằng chữ: <i>{amountInWords(v.totalDebit)}</i></p>
       <div className="signs"><div><b>Người lập</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-      <div className="foot">Mẫu in nội bộ HAK Accounting — chưa đối chiếu với mẫu chứng từ theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
+      <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu chứng từ theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
     </PrintJob>
   )
 }

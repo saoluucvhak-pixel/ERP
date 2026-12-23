@@ -3,7 +3,7 @@ import { Modal } from './common'
 import { PrintCompany, PrintJob } from './print'
 import { assetUrl, getPublicUrl, isLocalAddress, qrSvg, setPublicUrl } from './qr'
 
-/** In nhãn QR dán lên máy: quét bằng camera điện thoại mở trang báo sự cố của đúng máy đó (cần điện thoại truy cập được địa chỉ máy chủ HAK, thường cùng mạng Wi-Fi nội bộ). */
+/** In nhãn QR dán lên máy: quét bằng camera điện thoại mở trang báo sự cố của đúng máy đó (cần điện thoại truy cập được địa chỉ máy chủ ERP, thường cùng mạng Wi-Fi nội bộ). */
 export function QrLabelsButton({ items, label = 'In nhãn QR' }: { items: { code: string; name: string }[]; label?: string }) {
   const [open, setOpen] = useState(false)
   const [printing, setPrinting] = useState(false)
@@ -13,7 +13,7 @@ export function QrLabelsButton({ items, label = 'In nhãn QR' }: { items: { code
     <button disabled={items.length === 0} onClick={() => setOpen(true)} title="In nhãn mã QR cho các tài sản đang hiển thị">{label}</button>
     {open && <Modal title={`Nhãn QR tài sản (${items.length})`} onClose={() => setOpen(false)}
       footer={<><button onClick={() => setOpen(false)}>Đóng</button><button className="primary" disabled={!base.trim()} onClick={() => { setPublicUrl(base); setOpen(false); setPrinting(true) }}>In {items.length} nhãn</button></>}>
-      <label>Địa chỉ máy chủ HAK mà điện thoại truy cập được
+      <label>Địa chỉ máy chủ ERP mà điện thoại truy cập được
         <input value={base} onChange={e => setBase(e.target.value)} placeholder="http://192.168.1.10:5080" /></label>
       {warn && <div className="msg error">Địa chỉ này (localhost / 127.0.0.1) chỉ dùng được trên chính máy tính này — điện thoại quét sẽ không mở được. Nhập địa chỉ IP của máy chủ trong mạng nội bộ, ví dụ http://192.168.1.10:5080.</div>}
       <p className="muted">Ví dụ mã đầu tiên: <code>{items[0] ? assetUrl(base || 'http://…', items[0].code) : ''}</code></p>

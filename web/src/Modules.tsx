@@ -1,4 +1,6 @@
 import { navStore } from './common'
+import { hasPermission } from './perms'
+import { canOpenScreen } from './screenaccess'
 
 /** Một nút trên sơ đồ quy trình: bấm để mở tab (màn hình) tương ứng. */
 export interface FlowNode { label: string; icon: string; screen: string }
@@ -124,8 +126,11 @@ export const MODULES: AppModule[] = [
 export const moduleOfScreen = (screen: string) => MODULES.find(m => m.screens.includes(screen))
 
 /** Tab "Quy trình": các nghiệp vụ nối nhau trên một trục, xen kẽ trên và dưới (như mẫu), báo cáo bên phải, lối tắt danh mục bên dưới. */
-export function FlowTab({ module: m, labels, counts }: { module: AppModule; labels: Record<string, string>; counts: Record<string, number> }) {
+export function FlowTab({ module, labels, counts }: { module: AppModule; labels: Record<string, string>; counts: Record<string, number> }) {
   const go = (screen: string) => navStore.go?.(screen)
+  // Chỉ vẽ nghiệp vụ, báo cáo và danh mục mà người dùng mở được.
+  const can = (x: { screen: string }) => canOpenScreen(x.screen, hasPermission)
+  const m = { ...module, flow: module.flow.filter(can), reports: module.reports.filter(can), catalogs: module.catalogs.filter(can) }
   const n = m.flow.length
   return (
     <div className="flow-tab">

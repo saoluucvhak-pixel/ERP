@@ -32,7 +32,7 @@ export async function uploadPhoto(entityType: 'maintenance_request' | 'asset_rep
   if (session.companyId) headers['X-Company-Id'] = session.companyId
   let res: Response
   try { res = await fetch(`/api/attachments/${entityType}/${entityId}?${q}`, { method: 'POST', headers, body: blob }) }
-  catch { throw new Error('Không kết nối được máy chủ HAK để gửi ảnh.') }
+  catch { throw new Error('Không kết nối được máy chủ ERP để gửi ảnh.') }
   if (!res.ok) { const d = await res.json().catch(() => null); throw new (res.status >= 500 ? Error : PhotoRefused)(d?.message ?? `Gửi ảnh không được (mã ${res.status}).`) }
 }
 

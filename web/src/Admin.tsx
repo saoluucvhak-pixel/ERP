@@ -5,6 +5,7 @@ import { askForm, askText } from './ask'
 import { ErrorBox, useAction } from './common'
 import { formatMoney } from './money'
 import { SmartFilter, useFilterState } from './SmartFilter'
+import { usePermission } from './perms'
 import { RolesEditor } from './Roles'
 import { LoginSettings, type AccessInfo } from './LoginSettings'
 
@@ -21,6 +22,7 @@ interface AuditRow { seq: number; at: string; userName: string | null; device: s
 export function AdminView() {
   const [me, setMe] = useState<Me | null>(null)
   const [rev, setRev] = useState(0)
+  const audit = usePermission('audit.view')
   useEffect(() => { get<Me>('/me').then(setMe).catch(() => setMe(null)) }, [])
   return (
     <>
@@ -31,7 +33,7 @@ export function AdminView() {
       {me?.isSystemAdmin && <Companies reload={rev} onChange={() => setRev(r => r + 1)} />}
       {me?.isSystemAdmin && <Users me={me} reload={rev} />}
       {me?.isSystemAdmin && <Backups />}
-      <AuditLog />
+      {audit && <AuditLog />}
     </>
   )
 }
@@ -261,7 +263,7 @@ function Users({ me, reload }: { me: Me; reload: number }) {
 interface AutoStatus { provider: string; directory: string; hasPassphrase: boolean; lastWarning: string | null; enabled: boolean; reason: string; time: string; copyPath: string | null; keepDays: number; nextRunLocal: string | null; lastSuccessUtc: string | null; lastFile: string | null
   lastCopyOk: boolean | null; lastError: string | null; latestBackupUtc: string | null; latestFile: string | null; stale: boolean; count: number }
 
-/** Cấu hình sao lưu tự động của máy đang chạy HAK. Mật khẩu nhập hai lần: gõ nhầm một ký tự là mất mọi bản sao lưu về sau. */
+/** Cấu hình sao lưu tự động của máy đang chạy ERP. Mật khẩu nhập hai lần: gõ nhầm một ký tự là mất mọi bản sao lưu về sau. */
 function AutoBackupForm({ auto, busy, onSave, onRun }: { auto: AutoStatus; busy: boolean; onSave: (v: { enabled: boolean; time: string; keepDays: number; copyPath: string | null; passphrase: string | null }) => void; onRun: () => void }) {
   const [enabled, setEnabled] = useState(auto.enabled || !auto.hasPassphrase)
   const [time, setTime] = useState(auto.time.padStart(5, '0'))
@@ -286,7 +288,7 @@ function AutoBackupForm({ auto, busy, onSave, onRun }: { auto: AutoStatus; busy:
         {auto.enabled && <button disabled={busy} onClick={onRun}>Chạy thử ngay</button>}
       </div>
       {problem && <p className="muted">{problem}</p>}
-      <p className="muted">Ghi mật khẩu ra giấy và cất riêng: khôi phục cần đúng mật khẩu này <strong>và</strong> tệp <code>secret.key</code> trong thư mục dữ liệu. HAK không tự chép <code>secret.key</code>: chép một lần ra nơi an toàn khác máy này. Đổi mật khẩu thì các bản cũ vẫn mở bằng mật khẩu cũ. Thư mục chép thêm nên nằm ngoài máy này (ổ USB, ổ mạng) để còn dữ liệu khi hỏng máy. Bản quá số ngày giữ sẽ tự xóa, luôn còn ít nhất 7 bản tự động; bản sao lưu làm tay không bị xóa.
+      <p className="muted">Ghi mật khẩu ra giấy và cất riêng: khôi phục cần đúng mật khẩu này <strong>và</strong> tệp <code>secret.key</code> trong thư mục dữ liệu. ERP không tự chép <code>secret.key</code>: chép một lần ra nơi an toàn khác máy này. Đổi mật khẩu thì các bản cũ vẫn mở bằng mật khẩu cũ. Thư mục chép thêm nên nằm ngoài máy này (ổ USB, ổ mạng) để còn dữ liệu khi hỏng máy. Bản quá số ngày giữ sẽ tự xóa, luôn còn ít nhất 7 bản tự động; bản sao lưu làm tay không bị xóa.
         {auto.provider === 'PostgreSQL' && ' Nhiều máy dùng chung dữ liệu thì chỉ bật trên một máy, nên là máy chủ.'}</p>
     </details>
   )

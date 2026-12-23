@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
 import { askForm, askText } from './ask'
@@ -206,7 +207,7 @@ function UncPrint({ orders, payer, partnerName, onDone }: { orders: PaymentOrder
             </tbody>
           </table>
           <div className="signs"><div><b>Người lập</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Chủ tài khoản</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-          <div className="foot">Mẫu in nội bộ HAK Accounting — chưa đối chiếu với mẫu ủy nhiệm chi của ngân hàng [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
+          <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu ủy nhiệm chi của ngân hàng [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
         </div>
       })}
     </PrintJob>

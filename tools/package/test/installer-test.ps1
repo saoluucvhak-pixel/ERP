@@ -75,7 +75,7 @@ function Drive([string]$Exe, [string]$DataDir, [string]$Name, [int]$Seconds = 30
     $pages = @(); $last = ""; $idle = 0
     for ($i = 0; $i -lt $Seconds; $i++) {
         Start-Sleep 1
-        $window = [Win]::Top() | Where-Object { $_.Class -eq "TWizardForm" -or ($_.Class -in "#32770", "TMessageForm", "TTaskDialogForm" -and $_.Text -match "HAK|Setup|Uninstall|Information") } | Sort-Object { $_.Class -eq "TWizardForm" } | Select-Object -First 1
+        $window = [Win]::Top() | Where-Object { $_.Class -eq "TWizardForm" -or ($_.Class -in "#32770", "TMessageForm", "TTaskDialogForm" -and $_.Text -match "HAK|WATER|Setup|Uninstall|Information") } | Sort-Object { $_.Class -eq "TWizardForm" } | Select-Object -First 1
         if (-not $window) { if ($process.HasExited -and -not (Get-Process "_unins*", "_iu*" -ErrorAction SilentlyContinue)) { $idle++; if ($idle -ge 3) { return , $pages } }; continue }
         $idle = 0
         $nodes = [Win]::Children($window.Handle)
@@ -125,15 +125,25 @@ if ($Scenario -eq "fresh") {
     Step "Dữ liệu nằm đúng thư mục đã chọn" { Assert (Test-Path -LiteralPath "$data\Production\hak.db") "Không có hak.db trong $data; data-location.txt = '$(Get-Content $location -Raw)'" }
     # Các bước sau vẫn chạy được khi bước trên hỏng.
     if (-not (Up $live)) { StopHak; [IO.File]::WriteAllText($location, "C:\HAK-DuLieu`r`n"); $data = "C:\HAK-DuLieu"; StartHak }
+    Step "Mở trực tiếp: máy này được phép và HAK.exe ký được vé một lần" {
+        Assert ((Invoke-RestMethod "$live/api/setup/status" -NoProxy).directAvailable) "Máy chủ báo không mở trực tiếp được"
+        $env:Hak__DataRoot = $data; $env:Hak__Environment = "Production"
+        try { $ticket = & (Join-Path $app "HAK.exe") --direct-ticket } finally { Remove-Item Env:Hak__DataRoot, Env:Hak__Environment }
+        Assert ($ticket -match "^\d+\.[\w-]+\.[\w-]+$") "Vé không đúng dạng"
+        Assert (Test-Path -LiteralPath "$data\Production\direct-access.key") "Không thấy tệp khóa trong thư mục dữ liệu"
+        $body = @{ ticket = $ticket.Substring(0, $ticket.Length - 2) + "xx"; fullName = "Thu" } | ConvertTo-Json
+        $code = (Invoke-WebRequest "$live/api/setup/direct" -Method Post -ContentType "application/json" -Body $body -SkipHttpErrorCheck -NoProxy).StatusCode
+        Assert ($code -eq 401) "Vé sửa đổi phải bị từ chối, nhận mã $code"
+    }
     Step "Tệp chương trình đủ và đúng mã băm; có biểu tượng Start Menu" {
         CheckProgram
-        $menu = Get-ChildItem ([Environment]::GetFolderPath("Programs")) -Recurse -Filter "HAK*.lnk"
-        Assert ($menu.Count -ge 3) "Chỉ thấy $($menu.Count) biểu tượng"
+        $menu = Get-ChildItem ([Environment]::GetFolderPath("Programs")) -Recurse | Where-Object Name -match "^WATER (ACCOUNTING OFFLINE )?ERP"
+        Assert (@($menu).Count -ge 3) "Chỉ thấy $($menu.Count) biểu tượng"
     }
     Step "Giao diện mở được trong trình duyệt Edge" {
         $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
         $dom = & $edge --headless --disable-gpu --no-first-run "--user-data-dir=$env:TEMP\edge-thu" --virtual-time-budget=15000 --dump-dom "$live/" 2>$null | Out-String
-        Assert ($dom -match "<input") "Trang không hiện ô nhập nào: $($dom.Substring(0, [Math]::Min(400, $dom.Length)))"
+        Assert ($dom -match "Mở trực tiếp") "Trang không hiện hai cách mở ERP: $($dom.Substring(0, [Math]::Min(400, $dom.Length)))"
         & $edge --headless --disable-gpu --no-first-run "--user-data-dir=$env:TEMP\edge-thu" --virtual-time-budget=15000 --window-size=1280,800 "--screenshot=$(Join-Path $Out 'fresh-giao-dien.png')" "$live/" 2>$null | Out-Null
     }
     Step "Nhập liệu, ghi sổ, đính kèm ảnh, sao lưu ở sổ chính thức" { Probe seed --url $live --state "$Out\live.json"; Probe check --url $live --state "$Out\live.json"; Probe backup --url $live --state "$Out\live.json" }

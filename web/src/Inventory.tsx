@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ReservationsPanel, type Reservation } from './Reservations'
 import { toAlt, toMain } from './units'
@@ -10,6 +11,7 @@ import { voucherLink, type Done } from './done'
 import { useUnsavedWhenChanged } from './unsaved'
 import { useListIntent, useOpenTarget, useSourceRef } from './opentarget'
 import { useFresh } from './fresh'
+import { usePermission } from './perms'
 import { mergeById } from './mergeById'
 import { addDeliverables, changeItem, dropOrderLinks, holdQuantity, orderKindOf, orderLineKey, orderProblem, pickOrderLine, setQuantity, type Deliverable, type StockLineDraft } from './stockLines'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today } from './money'
@@ -43,11 +45,14 @@ export function InventoryView() {
     Promise.all([countStockDocs({ status: 'Draft' }), countStockDocs({ status: 'Posted' }), get<unknown[]>('/measurements/pending').catch(() => [])]).then(([draft, posted, p]) => setCounts({ draft, posted, pending: p.length })).catch(() => undefined)
   }, [tab])
   const tabs = { docs: 'Phiếu kho', count: 'Kiểm kê', summary: 'Nhập – xuất – tồn', card: 'Thẻ kho', costing: 'Tính giá cuối tháng', bdmt: 'MT / BDMT', reserve: 'Giữ hàng' } as const
+  // Báo cáo có giá trị và tính giá chỉ hiện với người xem được báo cáo; thủ kho làm phiếu, kiểm kê, đo và giữ hàng.
+  const report = usePermission('report.view'), voucher = usePermission('voucher.view')
+  const shown = (Object.keys(tabs) as (keyof typeof tabs)[]).filter(k => k === 'summary' || k === 'card' ? report : k === 'costing' ? voucher : true)
   return (
     <>
       <div className="toolbar">
         <h2>Kho</h2>
-        {(Object.keys(tabs) as (keyof typeof tabs)[]).map(k => <button key={k} className={tab === k ? 'primary' : ''} onClick={() => setTab(k)}>{tabs[k]}</button>)}
+        {shown.map(k => <button key={k} className={tab === k ? 'primary' : ''} onClick={() => setTab(k)}>{tabs[k]}</button>)}
       </div>
       <FlowStrip steps={[
         { label: 'Phiếu nhập / xuất / chuyển (nháp)', journal: false, count: `${counts.draft} phiếu nháp` },
@@ -295,7 +300,7 @@ function StockDocDetail({ doc: d, warehouses, items, partners, accounts }: { doc
           <tfoot><tr><td colSpan={4}><b>Cộng</b></td><td className="num"><b>{formatMoney(total)}</b></td></tr></tfoot>
         </table>
         <div className="signs"><div><b>Người lập phiếu</b><br /><i>(Ký, họ tên)</i></div><div><b>Người {d.type === 'Receipt' ? 'giao' : 'nhận'} hàng</b><br /><i>(Ký, họ tên)</i></div><div><b>Thủ kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div></div>
-        <div className="foot">Mẫu in nội bộ HAK Accounting — chưa đối chiếu với mẫu chứng từ theo chế độ kế toán [CẦN XÁC MINH]. Thành tiền phiếu xuất để trống nếu chưa tính giá.</div>
+        <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu chứng từ theo chế độ kế toán [CẦN XÁC MINH]. Thành tiền phiếu xuất để trống nếu chưa tính giá.</div>
       </PrintJob>}
     </div>
   )
@@ -321,7 +326,7 @@ function StockCount() {
   const [info, setInfo] = useState('')
   const { busy, error, setError, run } = useAction()
   const load = () => run(async () => {
-    const s = await get<{ itemId: string; itemCode: string; itemName: string; unit: string; closingQty: string }[]>(`/reports/inventory-summary?from=${date}&to=${date}&warehouseId=${warehouseId}`)
+    const s = await get<{ itemId: string; itemCode: string; itemName: string; unit: string; closingQty: string }[]>(`/stock/quantities?asOf=${date}&warehouseId=${warehouseId}`)
     // Đổi ngày rồi lấy lại tồn: giữ số thực tế đã nhập theo từng vật tư (đổi kho thì bảng đã xóa trước đó).
     const typed = new Map((rows ?? []).map(r => [r.itemId, r]))
     setRows(s.map(r => ({ itemId: r.itemId, code: r.itemCode, name: r.itemName, unit: r.unit, bookQty: r.closingQty, actual: typed.get(r.itemId)?.actual ?? '', surplusValue: typed.get(r.itemId)?.surplusValue ?? '' })))
@@ -386,7 +391,7 @@ function StockCount() {
         </table>
         <p>Ý kiến xử lý chênh lệch: ……………………………………………………………………………</p>
         <div className="signs"><div><b>Thủ kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Đại diện Ban kiểm kê</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div></div>
-        <div className="foot">Mẫu in nội bộ HAK Accounting — chưa đối chiếu với mẫu theo chế độ kế toán [CẦN XÁC MINH].</div>
+        <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu theo chế độ kế toán [CẦN XÁC MINH].</div>
       </PrintJob>}
     </>
   )

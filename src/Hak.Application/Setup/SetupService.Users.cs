@@ -159,7 +159,7 @@ public sealed partial class SetupService
     /// <summary>Whether the approver must differ from the preparer in this company (segregation of duties).</summary>
     public async Task<bool> GetRequireDistinctApproverAsync(SessionContext ctx)
     {
-        ctx.Require(Permissions.VoucherView);
+        ctx.RequireAny(Permissions.VoucherView, Permissions.ReportView, Permissions.StockDocument, Permissions.AssetManage);
         return await db.Companies.AsNoTracking().Where(c => c.Id == ctx.CompanyId).Select(c => c.RequireDistinctApprover).FirstAsync();
     }
 
