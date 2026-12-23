@@ -6,7 +6,9 @@ import { DashboardView } from './Dashboard'
 import { HomeLauncher } from './Home'
 import { FlowTab, MODULES, moduleOfScreen } from './Modules'
 import { QuickAdd } from './QuickAdd'
-import { PendingBanner, ErrorBox, navStore, useAction } from './common'
+import { PendingBanner, navStore } from './common'
+import { Login } from './Login'
+import { PRODUCT_NAME } from './brand'
 import { confirmLeave } from './unsaved'
 import { setPermissions } from './perms'
 import { MobileMaintenance, isMobileRoute } from './MobileMaintenance'
@@ -249,7 +251,7 @@ export default function App() {
     // System administration needs no company: users, grants, backups (a fresh installation has no company role yet).
     return (
       <main className="main">
-        <div className="toolbar"><button onClick={() => setSystemAdmin(false)}>← Chọn công ty</button><button onClick={logout}>Đăng xuất</button></div>
+        <div className="toolbar"><button onClick={() => { setSystemAdmin(false); if (token) get<Company[]>('/me/companies').then(list => setLoaded({ token, list })).catch(() => undefined) }}>← Chọn công ty</button><button onClick={logout}>Đăng xuất</button></div>
         <Suspense fallback={<span className="muted">Đang tải…</span>}><AdminView /></Suspense>
         <AskHost />
       </main>
@@ -292,7 +294,7 @@ export default function App() {
   return (
     <div className="shell">
       <nav className="sidebar" aria-label="Phân hệ">
-        <h1>HAK Accounting</h1>
+        <h1>{PRODUCT_NAME}</h1>
         <div className="company">{company.code} – {company.name}</div>
         <QuickAdd />
         {MODULES.map(m => <button key={m.key} className={m.key === moduleKey ? 'active' : ''} onClick={() => openModule(m.key)}>
@@ -317,55 +319,5 @@ export default function App() {
         </main>
       </div>
     </div>
-  )
-}
-
-function Login({ onLogin, expired = false }: { onLogin: (token: string) => void; expired?: boolean }) {
-  const [userName, setUserName] = useState('')
-  const [password, setPassword] = useState('')
-  // null until the server says whether this is the first run — shows "đang kết nối" instead of a login form that may not apply.
-  const [firstRun, setFirstRun] = useState<boolean | null>(null)
-  const [statusError, setStatusError] = useState(false)
-  const [fullName, setFullName] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const { busy, error, run } = useAction()
-  useEffect(() => {
-    let stop = false
-    const check = (attempt: number) => get<{ needsBootstrap: boolean }>('/setup/status')
-      .then(s => { if (!stop) { setFirstRun(s.needsBootstrap); setStatusError(false) } })
-      .catch(() => { if (stop) return; setStatusError(attempt >= 3); setTimeout(() => check(attempt + 1), 2000) })
-    check(0)
-    return () => { stop = true }
-  }, [])
-  if (firstRun === null)
-    return <div className="login"><div className="panel"><h2 style={{ margin: 0 }}>HAK Accounting</h2>
-      <span className="muted">{statusError ? 'Chưa kết nối được máy chủ HAK — kiểm tra cửa sổ HAK còn chạy không; trang sẽ tự thử lại.' : 'Đang kết nối máy chủ…'}</span></div></div>
-  const login = async () => onLogin((await post<{ token: string }>('/auth/login', { userName, password, device: 'web' })).token)
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault()
-    run(async () => {
-      if (firstRun) {
-        if (password !== confirm) throw new Error('Hai lần nhập mật khẩu không khớp.')
-        await post('/setup/bootstrap', { userName, fullName, password })
-      }
-      await login()
-    })
-  }
-  return (
-    <form className="login" onSubmit={submit}>
-      <div className="panel">
-        <h2 style={{ margin: 0 }}>HAK Accounting</h2>
-        {firstRun
-          ? <span className="muted">Lần chạy đầu: cơ sở dữ liệu chưa có người dùng. Tạo <b>quản trị hệ thống</b> đầu tiên — người này tạo công ty, người dùng và phân quyền. Ghi nhớ mật khẩu và nên tạo thêm một quản trị dự phòng; nếu quên, đặt lại tại máy chủ bằng lệnh khôi phục (docs/08).</span>
-          : <span className="muted">Đăng nhập — dữ liệu chỉ lưu trên máy chủ nội bộ</span>}
-        {expired && <div className="msg error" role="alert">Phiên đăng nhập đã hết hạn hoặc máy chủ đã khởi động lại. Đăng nhập lại để tiếp tục.</div>}
-        <ErrorBox error={error} />
-        {firstRun && <label>Họ tên<input value={fullName} onChange={e => setFullName(e.target.value)} /></label>}
-        <label>Tên đăng nhập<input autoFocus value={userName} onChange={e => setUserName(e.target.value)} autoComplete="username" /></label>
-        <label>Mật khẩu<input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete={firstRun ? 'new-password' : 'current-password'} /></label>
-        {firstRun && <label>Nhập lại mật khẩu<input type="password" value={confirm} onChange={e => setConfirm(e.target.value)} autoComplete="new-password" /></label>}
-        <button className="primary" disabled={busy || !userName || !password || (firstRun && (!fullName || !confirm))}>{firstRun ? 'Tạo quản trị viên và đăng nhập' : 'Đăng nhập'}</button>
-      </div>
-    </form>
   )
 }
