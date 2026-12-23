@@ -15,7 +15,7 @@ namespace Hak.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.13");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.14");
 
             modelBuilder.Entity("Hak.Domain.Advances.AdvanceRequest", b =>
                 {
@@ -1642,6 +1642,10 @@ namespace Hak.Data.Migrations
                     b.Property<string>("BeneficiaryBank")
                         .HasColumnType("TEXT")
                         .HasColumnName("beneficiary_bank");
+
+                    b.Property<string>("BeneficiaryName")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("beneficiary_name");
 
                     b.Property<string>("BusinessEvent")
                         .IsRequired()

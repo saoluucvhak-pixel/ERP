@@ -1,12 +1,14 @@
 import { AcceptancePlanPanel } from './ContractServicePlan'
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
+import { askText } from './ask'
 import { ErrorBox, PartnerSelect, useAction, useCatalog, FlowStrip, navStore } from './common'
 import { useOpenTarget } from './opentarget'
 import { mergeById } from './mergeById'
 import { formatDate, formatMoney, parseMoney, today } from './money'
 import { SmartFilter, overlaps, useFilterState } from './SmartFilter'
 import { matchesQuery, toNumber } from './filter'
+import { notPreparer } from './approval'
 
 type Kind = 'Sales' | 'Purchase'
 type CStatus = 'Draft' | 'PendingApproval' | 'Active' | 'Completed' | 'Cancelled'
@@ -65,7 +67,7 @@ export function ContractsView() {
   const openId = useOpenTarget('contract')
   useEffect(() => { if (openId) open(openId) }, [openId]) // eslint-disable-line react-hooks/exhaustive-deps
   const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load(); if (view) setView(await get<View>(`/contracts/${view.header.id}`)) })
-  const ask = (q: string) => { const v = prompt(q); return v && v.trim() ? v.trim() : null }
+  const ask = (q: string) => askText(q)
   const mine = partners.filter(p => (kind === 'Sales' ? p.isCustomer : p.isSupplier))
   const blank = () => setForm({ id: null, name: '', category: 'Quantity', partnerId: '', effective: today(), expiration: '', terms: '', total: '', lines: [{ itemId: '', qty: '', price: '', discount: '', tax: '' }], ms: [] })
 
@@ -97,7 +99,7 @@ export function ContractsView() {
       </div>
       <FlowStrip steps={[
         { label: 'Dự thảo hợp đồng', journal: false, count: `${rows.filter(r => r.status === 'Draft').length} hợp đồng nháp` },
-        { label: 'Duyệt (người khác người lập)', journal: false, count: `${rows.filter(r => r.status === 'PendingApproval').length} chờ duyệt` },
+        { label: `Duyệt (${notPreparer()})`, journal: false, count: `${rows.filter(r => r.status === 'PendingApproval').length} chờ duyệt` },
         { label: 'Hiệu lực: đơn kế thừa trừ lùi số lượng / giá trị', journal: false, screen: 'orders', count: `${rows.filter(r => r.status === 'Active').length} đang hiệu lực` },
         { label: 'Phụ lục, mốc thanh toán', journal: false, count: `${alerts.length} cảnh báo` },
         { label: 'Thanh lý', journal: false, count: `${rows.filter(r => r.status === 'Completed').length} đã thanh lý` },
@@ -156,12 +158,12 @@ export function ContractsView() {
         <div className="toolbar">
           {h.status === 'Draft' && <><button disabled={busy} onClick={() => edit(view)}>Sửa dự thảo</button><button className="primary" disabled={busy} onClick={() => act(`Đã gửi duyệt ${h.code}.`, () => post(`/contracts/${h.id}/submit?version=${h.version}`))}>Gửi duyệt</button></>}
           {h.status === 'PendingApproval' && <><button className="primary" disabled={busy} onClick={() => act(`Đã duyệt ${h.code}.`, () => post(`/contracts/${h.id}/decide?version=${h.version}`, { approve: true, note: null }))}>Duyệt</button>
-            <button disabled={busy} onClick={() => { const note = ask('Lý do từ chối:'); if (note) act(`Đã trả ${h.code} về nháp.`, () => post(`/contracts/${h.id}/decide?version=${h.version}`, { approve: false, note })) }}>Từ chối</button></>}
+            <button disabled={busy} onClick={async () => { const note = await ask('Lý do từ chối:'); if (note) act(`Đã trả ${h.code} về nháp.`, () => post(`/contracts/${h.id}/decide?version=${h.version}`, { approve: false, note })) }}>Từ chối</button></>}
           {h.status === 'Active' && !h.expired && <button className="primary" disabled={busy} onClick={() => navStore.go?.('orders', kind, { from: { type: 'contract', id: h.id } })}>Lập đơn hàng</button>}
           {h.status === 'Active' && <><button disabled={busy} onClick={() => setAmend({ summary: '', value: '', expiry: '', qty: {} })}>Lập phụ lục</button>
-            <button disabled={busy} onClick={() => { const note = ask('Ghi chú thanh lý (đã thực hiện đủ / hết hiệu lực):'); if (note) act(`Đã thanh lý ${h.code}.`, () => post(`/contracts/${h.id}/complete?version=${h.version}`, { note })) }}>Thanh lý, đóng</button></>}
-          {['Draft', 'PendingApproval', 'Active'].includes(h.status) && <button disabled={busy} onClick={() => { const reason = ask('Lý do hủy hợp đồng:'); if (reason) act(`Đã hủy ${h.code}.`, () => post(`/contracts/${h.id}/cancel?version=${h.version}`, { reason })) }}>Hủy</button>}
-          <button disabled={busy} onClick={() => { const n = ask('Tên tệp (VD: HD-da-ky.pdf):'); const pth = n && ask('Đường dẫn lưu trữ tệp:'); if (n && pth) act('Đã đính kèm tài liệu.', () => post(`/contracts/${h.id}/documents`, { fileName: n, filePath: pth, fileType: n.split('.').pop() })) }}>Đính kèm tài liệu</button>
+            <button disabled={busy} onClick={async () => { const note = await ask('Ghi chú thanh lý (đã thực hiện đủ / hết hiệu lực):'); if (note) act(`Đã thanh lý ${h.code}.`, () => post(`/contracts/${h.id}/complete?version=${h.version}`, { note })) }}>Thanh lý, đóng</button></>}
+          {['Draft', 'PendingApproval', 'Active'].includes(h.status) && <button disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy hợp đồng:'); if (reason) act(`Đã hủy ${h.code}.`, () => post(`/contracts/${h.id}/cancel?version=${h.version}`, { reason })) }}>Hủy</button>}
+          <button disabled={busy} onClick={async () => { const n = await ask('Tên tệp (VD: HD-da-ky.pdf):'); const pth = n && await ask('Đường dẫn lưu trữ tệp:'); if (n && pth) act('Đã đính kèm tài liệu.', () => post(`/contracts/${h.id}/documents`, { fileName: n, filePath: pth, fileType: n.split('.').pop() })) }}>Đính kèm tài liệu</button>
         </div>
         {amend && <div className="form-row"><strong>Phụ lục</strong>
           <label>Nội dung<input aria-label="Nội dung phụ lục" value={amend.summary} onChange={e => setAmend({ ...amend, summary: e.target.value })} size={34} /></label>
@@ -182,7 +184,7 @@ export function ContractsView() {
         <h4>Mốc thanh toán</h4>
         <table className="grid"><thead><tr><th>Mốc</th><th>Hạn</th><th className="num">Phải thanh toán</th><th className="num">Đã thanh toán</th><th>Tình trạng</th><th /></tr></thead>
           <tbody>{view.milestones.map(m => <tr key={m.id}><td>{m.name}</td><td>{formatDate(m.dueDate)}</td><td className="num">{formatMoney(m.dueAmount)}</td><td className="num">{formatMoney(m.paidAmount)}</td><td>{PAY_VI[m.paymentStatus]}</td>
-            <td>{['Active', 'Completed'].includes(h.status) && m.paymentStatus !== 'PAID' && <button disabled={busy} onClick={() => { const t = ask('Số tiền đã thanh toán đợt này:'); const amt = t ? parseMoney(t) : null; if (amt) act('Đã ghi nhận thanh toán.', () => post(`/contracts/${h.id}/milestones/${m.id}/pay`, { amount: amt, date: today() })) }}>Ghi nhận thanh toán</button>}</td></tr>)}
+            <td>{['Active', 'Completed'].includes(h.status) && m.paymentStatus !== 'PAID' && <button disabled={busy} onClick={async () => { const t = await ask('Số tiền đã thanh toán đợt này:'); const amt = t ? parseMoney(t) : null; if (amt) act('Đã ghi nhận thanh toán.', () => post(`/contracts/${h.id}/milestones/${m.id}/pay`, { amount: amt, date: today() })) }}>Ghi nhận thanh toán</button>}</td></tr>)}
             {view.milestones.length === 0 && <tr><td colSpan={6} className="muted">Chưa khai mốc thanh toán.</td></tr>}</tbody></table>
         {view.lines.some(l => items.find(i => i.id === l.itemId)?.isService) && <AcceptancePlanPanel contractId={h.id} status={h.status} serviceLines={view.lines.filter(l => items.find(i => i.id === l.itemId)?.isService)} />}
         <h4>Đơn hàng kế thừa</h4>

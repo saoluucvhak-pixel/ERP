@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post } from './api'
-import { ErrorBox, Modal, PartnerSelect, useAction, useCatalog, FlowStrip } from './common'
+import { askText } from './ask'
+import { useSourceRef } from './opentarget'
+import { ErrorBox, navStore, Modal, PartnerSelect, useAction, useCatalog, FlowStrip } from './common'
 import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
 import { SmartFilter, useFilterState } from './SmartFilter'
 import { matchesQuery } from './filter'
@@ -16,7 +18,7 @@ interface WoRow { id: string; number: string; partnerId: string; partnerCode: st
 
 /** Phê duyệt trong chu trình doanh thu: yêu cầu trả hàng / giảm giá (duyệt trước khi nhận hàng, lập hóa đơn điều chỉnh) và xóa nợ phải thu khó đòi. */
 export function SalesApprovalsView() {
-  const [tab, setTab] = useState<'adj' | 'wo'>('adj')
+  const [tab, setTab] = useState<'adj' | 'wo'>(() => (navStore.intent?.from?.type === 'receivable' || navStore.intent?.tab === 'wo' ? 'wo' : 'adj'))
   const [policy, setPolicy] = useState(false)
   const { busy, error, run } = useAction()
   const loadPolicy = useCallback(() => run(async () => setPolicy((await get<{ require: boolean }>('/sales-approvals/policy')).require)), [run])
@@ -83,8 +85,8 @@ function Adjustments({ policy }: { policy: boolean }) {
           <td>{r.reason}{r.decisionNote ? <div className="muted">Duyệt: {r.decisionNote}</div> : null}</td><td>{STATUS_VI[r.status]}</td>
           <td style={{ whiteSpace: 'nowrap' }}>
             {r.status === 'Requested' && <><button className="primary" disabled={busy} onClick={() => act('Đã duyệt.', () => post(`/sales-approvals/adjustments/${r.id}/decide`, { approve: true }))}>Duyệt</button>
-              <button disabled={busy} onClick={() => { const n = prompt('Lý do từ chối:'); if (n?.trim()) act('Đã từ chối.', () => post(`/sales-approvals/adjustments/${r.id}/decide`, { approve: false, note: n.trim() })) }}>Từ chối</button></>}
-            {['Requested', 'Approved'].includes(r.status) && <button disabled={busy} onClick={() => { const n = prompt('Lý do hủy:'); if (n?.trim()) act('Đã hủy.', () => post(`/sales-approvals/adjustments/${r.id}/cancel`, { reason: n.trim() })) }}>Hủy</button>}
+              <button disabled={busy} onClick={async () => { const n = await askText('Lý do từ chối:'); if (n?.trim()) act('Đã từ chối.', () => post(`/sales-approvals/adjustments/${r.id}/decide`, { approve: false, note: n.trim() })) }}>Từ chối</button></>}
+            {['Requested', 'Approved'].includes(r.status) && <button disabled={busy} onClick={async () => { const n = await askText('Lý do hủy:'); if (n?.trim()) act('Đã hủy.', () => post(`/sales-approvals/adjustments/${r.id}/cancel`, { reason: n.trim() })) }}>Hủy</button>}
           </td></tr>)}
           {shown.length === 0 && <tr><td colSpan={8} className="muted">Chưa có yêu cầu.</td></tr>}</tbody>
       </table></div>
@@ -115,10 +117,24 @@ function WriteOffs() {
   useEffect(() => { load() }, [load])
   const shown = rows.filter(r => (!f.chip || (f.chip === 'done' ? r.done : r.status === f.chip)) && matchesQuery(`${r.number} ${r.partnerCode} ${r.partnerName} ${r.reason} ${r.basis}`, Number(r.total), f.q))
   const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load() })
-  const pick = (partnerId: string) => run(async () => {
-    const cands = partnerId ? await get<Cand[]>(`/sales-approvals/write-offs/candidates?partnerId=${partnerId}&asOf=${today()}`) : []
-    setForm(s => s && { ...s, partnerId, cands, amt: {}, prov: {} })
-  })
+  // Đổi khách thì bỏ ngay danh sách của khách cũ; phản hồi về muộn của khách cũ không được ghép vào khách mới.
+  const pick = useCallback((partnerId: string, lineIds: string[] = []) => {
+    setForm(s => s && { ...s, partnerId, cands: [], amt: {}, prov: {} })
+    if (!partnerId) return
+    void run(async () => {
+      const cands = await get<Cand[]>(`/sales-approvals/write-offs/candidates?partnerId=${partnerId}&asOf=${today()}`)
+      setForm(s => (s && s.partnerId === partnerId ? { ...s, cands, amt: Object.fromEntries(cands.filter(c => lineIds.includes(c.journalLineId)).map(c => [c.journalLineId, formatMoney(c.open)])) } : s))
+      const gone = lineIds.filter(id => !cands.some(c => c.journalLineId === id)).length
+      if (gone > 0) throw new Error(`${gone} khoản vừa chọn không còn xóa nợ được (đã thu hết, đang có phiếu xóa nợ khác hoặc là khoản ngoại tệ).`)
+    })
+  }, [run])
+  const source = useSourceRef('receivable'), sourceApplied = useRef(false)
+  useEffect(() => {
+    if (!source || sourceApplied.current) return
+    sourceApplied.current = true
+    setForm({ partnerId: source.partnerId, reason: '', basis: '', cands: [], amt: {}, prov: {} })
+    pick(source.partnerId, source.lineIds)
+  }, [source, pick])
   const save = () => run(async () => {
     if (!form) return
     const items = form.cands.filter(c => form.amt[c.journalLineId]?.trim()).map(c => ({ journalLineId: c.journalLineId, amount: parseMoney(form.amt[c.journalLineId]), provisionUsed: form.prov[c.journalLineId]?.trim() ? parseMoney(form.prov[c.journalLineId]) : '0' }))
@@ -146,16 +162,16 @@ function WriteOffs() {
           <td>{r.done ? 'Đã ghi sổ' : r.voucherNumber ? `Đã lập chứng từ ${r.voucherNumber}${r.voucherPending ? ' (chờ ghi sổ)' : ''}` : STATUS_VI[r.status]}</td>
           <td style={{ whiteSpace: 'nowrap' }}>
             {r.status === 'Requested' && <><button className="primary" disabled={busy} title="Cần quyền người có thẩm quyền (credit.override)" onClick={() => act('Đã duyệt xóa nợ.', () => post(`/sales-approvals/write-offs/${r.id}/decide`, { approve: true }))}>Duyệt</button>
-              <button disabled={busy} onClick={() => { const n = prompt('Lý do từ chối:'); if (n?.trim()) act('Đã từ chối.', () => post(`/sales-approvals/write-offs/${r.id}/decide`, { approve: false, note: n.trim() })) }}>Từ chối</button></>}
+              <button disabled={busy} onClick={async () => { const n = await askText('Lý do từ chối:'); if (n?.trim()) act('Đã từ chối.', () => post(`/sales-approvals/write-offs/${r.id}/decide`, { approve: false, note: n.trim() })) }}>Từ chối</button></>}
             {r.status === 'Approved' && !r.voucherNumber && <button className="primary" disabled={busy} onClick={() => setVdlg({ row: r, date: today() })}>Lập chứng từ</button>}
-            {['Requested', 'Approved'].includes(r.status) && !r.voucherNumber && <button disabled={busy} onClick={() => { const n = prompt('Lý do hủy:'); if (n?.trim()) act('Đã hủy.', () => post(`/sales-approvals/write-offs/${r.id}/cancel`, { reason: n.trim() })) }}>Hủy</button>}
+            {['Requested', 'Approved'].includes(r.status) && !r.voucherNumber && <button disabled={busy} onClick={async () => { const n = await askText('Lý do hủy:'); if (n?.trim()) act('Đã hủy.', () => post(`/sales-approvals/write-offs/${r.id}/cancel`, { reason: n.trim() })) }}>Hủy</button>}
           </td></tr>)}
           {shown.length === 0 && <tr><td colSpan={7} className="muted">Chưa có phiếu xóa nợ.</td></tr>}</tbody>
       </table></div>
 
       {form && <Modal title="Phiếu xóa nợ phải thu khó đòi" onClose={() => setForm(null)} busy={busy}
         footer={<><button onClick={() => setForm(null)}>Đóng</button><button className="primary" disabled={busy} onClick={save}>Lập phiếu</button></>}>
-        <label>Khách hàng<PartnerSelect partners={partners.filter(p => p.isCustomer)} value={form.partnerId} onChange={pick} /></label>
+        <label>Khách hàng<PartnerSelect partners={partners.filter(p => p.isCustomer)} value={form.partnerId} onChange={id => pick(id)} /></label>
         {form.partnerId && <div className="scroll"><table className="grid">
           <thead><tr><th>Chứng từ</th><th>Ngày</th><th>Hạn</th><th className="num">Còn nợ</th><th className="num">Xóa</th><th className="num">Trong đó dự phòng</th></tr></thead>
           <tbody>{form.cands.map(c => <tr key={c.journalLineId}><td>{c.voucherNumber}</td><td>{formatDate(c.postingDate)}</td><td>{formatDate(c.dueDate)}{c.overdueDays > 0 ? ` · quá ${c.overdueDays} ngày` : ''}</td><td className="num">{formatMoney(c.open)}</td>

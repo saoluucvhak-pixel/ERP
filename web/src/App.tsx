@@ -1,3 +1,5 @@
+import { setDistinctApprover, useDistinctApprover } from './approval'
+import { AskHost } from './AskHost'
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { get, post, session, setSessionExpiredHandler } from './api'
 import { DashboardView } from './Dashboard'
@@ -224,6 +226,16 @@ export default function App() {
     return () => { live = false }
   }, [token, companyId])
 
+  // Nhãn "người khác duyệt" theo quy trình duyệt của công ty; chưa tải được thì giữ cách gọi chặt.
+  useDistinctApprover()
+  useEffect(() => {
+    setDistinctApprover(true)
+    if (!token || !companyId) return
+    let live = true
+    get<{ requireDistinctApprover: boolean }>('/settings/approval').then(r => { if (live) setDistinctApprover(r.requireDistinctApprover) }).catch(() => { /* giữ cách gọi chặt */ })
+    return () => { live = false }
+  }, [token, companyId])
+
   // Rời công ty / phiên: đi qua cùng một câu hỏi như khi rời màn.
   const switchCompany = () => { if (!confirmLeave()) return; session.setCompany(null); setCompanyId(null) }
   const logout = async () => {
@@ -239,6 +251,7 @@ export default function App() {
       <main className="main">
         <div className="toolbar"><button onClick={() => setSystemAdmin(false)}>← Chọn công ty</button><button onClick={logout}>Đăng xuất</button></div>
         <Suspense fallback={<span className="muted">Đang tải…</span>}><AdminView /></Suspense>
+        <AskHost />
       </main>
     )
   }
@@ -268,7 +281,7 @@ export default function App() {
       </div></div>
     )
   }
-  if (mobile) return <MobileMaintenance company={`${company.code} – ${company.name}`} onFull={() => { window.location.hash = '' }} onLogout={logout} />
+  if (mobile) return <><MobileMaintenance company={`${company.code} – ${company.name}`} onFull={() => { window.location.hash = '' }} onLogout={logout} /><AskHost /></>
   const module = MODULES.find(m => m.key === moduleKey) ?? MODULES[0]
   // Cố ý ghi lúc render: màn dùng chung đọc chiều bán/mua ngay khi dựng (trước mọi effect).
   // oxlint-disable-next-line react/immutability
@@ -294,6 +307,7 @@ export default function App() {
             {tabLabel(module.key, k)}{work[workKey(module.key, k)] ? <span className="nav-count">{work[workKey(module.key, k)]}</span> : null}</button>)}
         </div>}
         <main className="main" key={company.id + module.key + tab + ':' + navSeq}>
+          <AskHost />
           <PendingBanner />
           <Suspense fallback={<span className="muted">Đang tải…</span>}>
             {module.screens.length === 0 ? screenEl(module.key)

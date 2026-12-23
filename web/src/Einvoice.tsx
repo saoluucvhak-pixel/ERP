@@ -1,19 +1,20 @@
 import { RiskNotices } from './RiskNotices'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
-import { ErrorBox, FlowStrip, Modal, navStore, useAction } from './common'
-import { formatDate, formatMoney } from './money'
+import { DoneMsg, ErrorBox, FlowStrip, Modal, navStore, useAction } from './common'
+import { formatDate, formatMoney, today } from './money'
+import type { Info } from './done'
 
 interface Doc { id: string; invoiceId: string | null; invoiceNumber: string | null; status: string; relation: string; nature: string; series: string | null; number: string | null; issueDate: string
   taxAuthorityCode: string | null; reason: string | null; lastError: string | null; postError: string | null; attempts: number; outboxState: string | null; nextAttemptAt: string | null; rowVersion: number
   partnerName: string | null; total: string | null; relatedNumber: string | null; provider: string }
-interface Suggestion { code: string; eInvoiceId: string; label: string; originalInvoiceId: string | null; originalNumber: string | null; amountBeforeVat: string; vatAmount: string; message: string }
+interface Suggestion { code: string; eInvoiceId: string; label: string; originalInvoiceId: string | null; originalNumber: string | null; bookedInvoiceId: string | null; bookedNumber: string | null; amountBeforeVat: string; vatAmount: string; message: string }
 interface Notice { id: string; number: string; kind: string; status: string; reason: string; response: string | null; rowVersion: number; createdAt: string; lines: { documentId: string; series: string | null; number: string | null; errorDescription: string }[] }
 
 const STATUS_VI: Record<string, string> = { Issuing: 'Đang chờ nhà cung cấp', Issued: 'Đã phát hành', Rejected: 'Bị từ chối', Replaced: 'Đã bị thay thế' }
 const RELATION_VI: Record<string, string> = { Original: 'Hóa đơn gốc', Replacement: 'Thay thế', Adjustment: 'Điều chỉnh' }
 const NATURE_VI: Record<string, string> = { Increase: 'tăng', Decrease: 'giảm', Information: 'thông tin', None: '' }
-const SUGGESTION_VI: Record<string, string> = { AdjustmentNotBooked: 'Điều chỉnh chưa ghi sổ', ReplacementNotBooked: 'Thay thế chưa ghi sổ', ReplacedOriginalStillActive: 'Hóa đơn gốc bị thay còn hiệu lực', OriginalNotBooked: 'Thiếu hóa đơn gốc' }
+const SUGGESTION_VI: Record<string, string> = { AdjustmentNotBooked: 'Điều chỉnh chưa ghi sổ', ReplacementNotBooked: 'Thay thế chưa ghi sổ', ReplacedOriginalStillActive: 'Hóa đơn gốc bị thay còn hiệu lực', OriginalNotBooked: 'Thiếu hóa đơn gốc', AdjustmentDraftPending: 'Đã có nháp, chờ ghi sổ' }
 const KIND_VI: Record<string, string> = { Explain: 'Giải trình', Adjust: 'Điều chỉnh', Replace: 'Thay thế' }
 const NOTICE_STATUS_VI: Record<string, string> = { Draft: 'Nháp', Sent: 'Đã gửi', Accepted: 'Cơ quan thuế tiếp nhận', Rejected: 'Cơ quan thuế không tiếp nhận' }
 
@@ -30,7 +31,7 @@ export function EInvoiceView() {
   const [docs, setDocs] = useState<Doc[]>([])
   const [notices, setNotices] = useState<Notice[]>([])
   const [attention, setAttention] = useState(false)
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const [adj, setAdj] = useState<{ doc: Doc; reason: string; field: string; oldV: string; newV: string } | null>(null)
   const [nf, setNf] = useState<{ kind: string; reason: string; pick: Record<string, string> } | null>(null)
   const { busy, error, run } = useAction()
@@ -68,17 +69,17 @@ export function EInvoiceView() {
         { label: 'Đối soát HĐĐT ↔ sổ ↔ tờ khai', journal: false, screen: 'vat' },
       ]} />}
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
       {!purchase && status && !status.configured && <div className="msg error" role="alert">Chưa cấu hình nhà cung cấp hóa đơn điện tử (Hak:EInvoice:Provider) nên chưa phát hành được. Có thể xem dữ liệu đã có.</div>}
       {!purchase && status?.configured && status.provider === 'SIMULATED' && <div className="msg">Đang dùng nhà cung cấp GIẢ LẬP (chỉ để thử): hóa đơn tạo ra không có giá trị pháp lý.</div>}
 
       {tab === 'inbound' && <>
         <div className="scroll"><table className="grid">
           <thead><tr><th>Hóa đơn của nhà cung cấp</th><th>Việc cần làm</th><th className="num">Tiền hàng</th><th className="num">Thuế</th><th>Hóa đơn gốc trong sổ</th><th /></tr></thead>
-          <tbody>{suggestions.map(x => <tr key={x.eInvoiceId}>
+          <tbody>{suggestions.map(x => <tr key={x.eInvoiceId + x.code}>
             <td>{x.label}</td><td style={{ whiteSpace: 'normal', maxWidth: 420 }}><b>{SUGGESTION_VI[x.code] ?? x.code}</b><div className="muted">{x.message}</div></td>
-            <td className="num">{formatMoney(x.amountBeforeVat)}</td><td className="num">{formatMoney(x.vatAmount)}</td><td>{x.originalNumber ?? <span className="muted">chưa có</span>}</td>
-            <td>{x.code === 'AdjustmentNotBooked' && x.originalInvoiceId && <button className="primary" disabled={busy} onClick={() => setDraft({ s: x, purpose: 'Discount', kind: 'Trade', date: new Date().toISOString().slice(0, 10) })}>Tạo hóa đơn điều chỉnh nháp…</button>}</td></tr>)}
+            <td className="num">{formatMoney(x.amountBeforeVat)}</td><td className="num">{formatMoney(x.vatAmount)}</td><td>{x.originalInvoiceId ? <button className="link" onClick={() => navStore.go?.('trade', 'Purchase', { open: { type: 'invoice', id: x.originalInvoiceId! } })}>{x.originalNumber}</button> : <span className="muted">chưa có</span>}</td>
+            <td>{x.bookedInvoiceId && <button className="primary" onClick={() => navStore.go?.('trade', 'Purchase', { open: { type: 'invoice', id: x.bookedInvoiceId! } })}>Mở nháp {x.bookedNumber}</button>}{x.code === 'AdjustmentNotBooked' && x.originalInvoiceId && <button className="primary" disabled={busy} onClick={() => setDraft({ s: x, purpose: 'Discount', kind: 'Trade', date: today() })}>Tạo hóa đơn điều chỉnh nháp…</button>}</td></tr>)}
             {suggestions.length === 0 && <tr><td colSpan={6} className="muted">Không có điều chỉnh / thay thế nào của nhà cung cấp đang chờ xử lý. Dữ liệu lấy từ hóa đơn điện tử đầu vào đã nhập (Thuế GTGT › Nhập dữ liệu HĐĐT).</td></tr>}</tbody>
         </table></div>
         <p className="muted">Hệ thống không tự ghi sổ: tạo hóa đơn điều chỉnh NHÁP mang đúng ký hiệu và số của nhà cung cấp; người có quyền ghi sổ kiểm tra rồi ghi sổ ở màn Hóa đơn mua. Hàng trả lại cần lập phiếu xuất trả nhà cung cấp trước.</p>
@@ -117,8 +118,8 @@ export function EInvoiceView() {
 
       {draft && <Modal title={`Hóa đơn điều chỉnh nháp — ${draft.s.label}`} onClose={() => setDraft(null)} busy={busy}
         footer={<><button onClick={() => setDraft(null)}>Đóng</button><button className="primary" disabled={busy} onClick={() => run(async () => {
-          const r = await post<{ number: string }>(`/einvoice/inbound/${draft.s.eInvoiceId}/adjustment-draft`, { purpose: draft.purpose, discountKind: draft.purpose === 'Discount' ? draft.kind : null, postingDate: draft.date })
-          setDraft(null); setInfo(`Đã tạo ${r.number} (nháp). Ghi sổ ở màn Hóa đơn mua.`); await load()
+          const r = await post<{ id: string; number: string }>(`/einvoice/inbound/${draft.s.eInvoiceId}/adjustment-draft`, { purpose: draft.purpose, discountKind: draft.purpose === 'Discount' ? draft.kind : null, postingDate: draft.date })
+          setDraft(null); setInfo({ text: `Đã tạo ${r.number} (nháp).`, links: [{ label: `Mở ${r.number}`, screen: 'trade', kind: 'Purchase', intent: { open: { type: 'invoice', id: r.id } } }] }); await load()
         })}>Tạo nháp</button></>}>
         <div className="form-row">
           <label>Loại điều chỉnh<select value={draft.purpose} onChange={e => setDraft({ ...draft, purpose: e.target.value })}><option value="Discount">Giảm (giảm giá / chiết khấu)</option><option value="Increase">Tăng</option></select></label>

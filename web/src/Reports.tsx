@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { get, post, session, type OpenItem, type TrialBalanceRow } from './api'
-import { AccountSelect, ErrorBox, ExportButton, navStore, PartnerSelect, PrintSheet, PrintedAt, printSheet, TYPE_VI, useAction, useCatalog } from './common'
+import { get, post, type OpenItem, type TrialBalanceRow } from './api'
+import { askText } from './ask'
+import { AccountSelect, ErrorBox, ExportButton, navStore, PartnerSelect, PrintedAt, TYPE_VI, useAction, useCatalog } from './common'
+import { PrintCompany, PrintJob } from './print'
 import { addMoney, amountInWords, formatDate, formatMoney, parseMoney, today } from './money'
 import { useFresh, useResetOnChange } from './fresh'
 
@@ -116,16 +118,13 @@ const ORIGIN_VI: Record<string, string> = { VOUCHER: 'Theo chứng từ', MANUAL
 
 /** Biên bản đối chiếu công nợ: số dư đầu kỳ, phát sinh, số dư cuối kỳ của một đối tượng, hai bên cùng ký xác nhận. */
 function DebtConfirmation({ ledger, partner, from, to, onDone }: { ledger: Ledger; partner: string; from: string; to: string; onDone: () => void }) {
-  const [company, setCompany] = useState('')
-  useEffect(() => { get<{ id: string; name: string }[]>('/me/companies').then(cs => setCompany(cs.find(c => c.id === session.companyId)?.name ?? '')).catch(() => undefined) }, [])
-  useEffect(() => { const t = setTimeout(() => { printSheet(); onDone() }, 150); return () => clearTimeout(t) }, [onDone])
   const d = (s: string) => s.split('-').reverse().join('/')
   const bal = ledger.closingBalance
   const neg = bal.startsWith('-')
   const abs = neg ? bal.slice(1) : bal
   return (
-    <PrintSheet>
-      <div><b>{company}</b></div>
+    <PrintJob onDone={onDone}>
+      <div><b><PrintCompany /></b></div>
       <h1>BIÊN BẢN ĐỐI CHIẾU CÔNG NỢ</h1>
       <div className="center">Từ ngày {d(from)} đến ngày {d(to)} · Tài khoản {ledger.accountCode} – {ledger.accountName}</div>
       <p>Đối tượng: <b>{partner}</b></p>
@@ -143,9 +142,9 @@ function DebtConfirmation({ ledger, partner, from, to, onDone }: { ledger: Ledge
       </table>
       <p>Bằng chữ: <i>{amountInWords(abs)}</i></p>
       <p>Hai bên thống nhất số dư công nợ đến ngày {d(to)} như trên. Mọi chênh lệch (nếu có) xin phản hồi: ……………………………………………</p>
-      <div className="signs"><div><b>Đại diện {company}</b><br /><i>(Ký, họ tên, đóng dấu)</i></div><div><b>Đại diện {partner}</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
+      <div className="signs"><div><b>Đại diện <PrintCompany /></b><br /><i>(Ký, họ tên, đóng dấu)</i></div><div><b>Đại diện {partner}</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
       <div className="foot">Mẫu in nội bộ HAK Accounting. Số liệu là số đã ghi sổ, in lúc <PrintedAt />.</div>
-    </PrintSheet>
+    </PrintJob>
   )
 }
 
@@ -202,6 +201,9 @@ export function ReceivablesView() {
   // Khoản nguyên tệ: màn Ngoại tệ, một lần thanh toán chỉ một loại tiền.
   const fxPayable = picked.length > 0 && !!partnerId && picked.every(i => i.foreignCurrency && i.foreignCurrency === picked[0].foreignCurrency && i.side === (nature === 'Receivable' ? 'Debit' : 'Credit'))
   const settleFx = () => navStore.go?.('fx', undefined, { from: { type: 'fxItems', accountId, partnerId, lineIds: picked.map(i => i.journalLineId) } })
+  // Khoản phải thu quá hạn khó đòi: mở phiếu đề nghị xóa nợ với đúng khách và đúng khoản; số còn nợ do màn đó tải lại.
+  const canWriteOff = nature === 'Receivable' && payable
+  const writeOff = () => navStore.go?.('salesapproval', undefined, { from: { type: 'receivable', partnerId, lineIds: picked.map(i => i.journalLineId) } })
   const match = () => run(async () => {
     const amount = allocAmount.trim() ? parseMoney(allocAmount) : maxMatch
     if (!amount) throw new Error('Số tiền phân bổ không hợp lệ.')
@@ -214,8 +216,8 @@ export function ReceivablesView() {
     const res = await post<{ amount: string }[]>('/settlement/allocate-many', { anchorLineId: anchor, targets, date: asOf })
     setInfo(`Đã phân bổ ${res.length} chứng từ, tổng ${formatMoney(addMoney(res.map(r => r.amount)))}.`); await load()
   })
-  const voidAlloc = (a: AllocationRow) => {
-    const reason = prompt(`Lý do hủy phân bổ ${a.debitVoucherNumber} ↔ ${a.creditVoucherNumber} (${formatMoney(a.amount)}):`)
+  const voidAlloc = async (a: AllocationRow) => {
+    const reason = await askText(`Lý do hủy phân bổ ${a.debitVoucherNumber} ↔ ${a.creditVoucherNumber} (${formatMoney(a.amount)}):`)
     if (reason) run(async () => { await post(`/settlement/${a.id}/void`, { reason }); setInfo('Đã hủy phân bổ.'); await load() })
   }
   const printConfirmation = () => run(async () => {
@@ -267,6 +269,7 @@ export function ReceivablesView() {
             <span className="muted">Chọn 1 khoản Nợ và 1 khoản Có để ghép tay</span>
             <label>Số tiền (để trống = tối đa {formatMoney(maxMatch)})<input className="num" value={allocAmount} onChange={e => setAllocAmount(e.target.value)} disabled={!canMatch} /></label>
             <button className="primary" disabled={busy || !ready || !canMatch} onClick={match}>Ghép</button>
+            {canWriteOff && <button disabled={busy || !ready} onClick={writeOff} title="Mở phiếu đề nghị xóa nợ khó đòi với đúng các khoản đã chọn">Đề nghị xóa nợ ({picked.length} khoản)</button>}
             <button disabled={busy || !ready || !payable} onClick={settleNow} title="Chọn các khoản còn nợ rồi lập phiếu; phân bổ đúng các khoản đã chọn">{nature === 'Receivable' ? 'Lập phiếu thu' : 'Lập phiếu chi'} ({picked.length} khoản)</button>
             <span className="muted">| Hoặc chia một khoản cho nhiều chứng từ: chọn "Gốc" ở một dòng rồi tích các dòng đối ứng</span>
             <button disabled={busy || !ready || !anchorItem || anchorItem.foreignCurrency != null || splitTargets.length === 0} onClick={split}

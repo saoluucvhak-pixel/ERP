@@ -425,6 +425,9 @@ public partial class TradeTests
         Assert.Equal(("1C26TAA", "0000900", InvoiceStatus.Draft, DiscountKind.Trade), (draft.InvoiceSeries, draft.InvoiceNo, draft.Status, draft.DiscountKind));
         Assert.Equal((500_000m, 50_000m), (draft.Lines.Sum(l => l.FunctionalAmount), draft.Lines.Sum(l => l.VatAmount)));
         Assert.Equal(ErrorCodes.DuplicateSource, await CodeOf(() => inbound.CreateAdjustmentDraftAsync(fx.H.Preparer, s1.EInvoiceId, InvoicePurpose.Discount, null, D(3, 22))));
+        // LT27: đã có bản nháp thì việc kế tiếp là mở bản nháp đó, không mời lập thêm.
+        var pending = Assert.Single(await inbound.SuggestionsAsync(fx.H.Auditor));
+        Assert.Equal((InboundSuggestionCode.AdjustmentDraftPending, draft.Id, draft.Number), (pending.Code, pending.BookedInvoiceId, pending.BookedNumber));
         await fx.Inv.PostAsync(fx.H.Approver, draft.Id);
         Assert.Empty(await inbound.SuggestionsAsync(fx.H.Auditor));                         // đã ghi sổ: hết việc
         Assert.Equal(-(5_500_000m - 550_000m), await fx.Bal("AP", fx.H.Partner["NCC01"]));

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, get, post, postRaw } from './api'
+import { askForm, askText } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, FlowStrip, STATUS_VI, useAction, useCatalog, DoneMsg } from './common'
 import type { Info } from './done'
-import { formatDate, formatMoney, today } from './money'
+import { addMoney, formatDate, formatMoney, today } from './money'
 import { useFresh } from './fresh'
+import { who } from './approval'
 
 interface Totals { employees: number; gross: string; socialInsurance: string; healthInsurance: string; unemploymentInsurance: string; personalIncomeTax: string; otherDeduction: string; net: string; employerContributions: string }
 interface ImportResult {
@@ -125,6 +127,8 @@ function PayrollPayable({ onCount }: { onCount?: (n: number) => void }) {
   useEffect(() => { load() }, [load])
   const free = rows.filter(r => !r.paymentOrderNumber)
   const chosen = free.filter(r => pick.has(r.journalLineId))   // chỉ các khoản đang hiện và còn tự do; khoản đã có lệnh ở máy khác bị loại khi tải lại
+  // Chọn hết chỉ khi mọi ID còn tự do đều đang được chọn (không so số lượng: danh sách có thể đã đổi người).
+  const allPicked = free.length > 0 && free.every(r => pick.has(r.journalLineId))
   return (
     <section className="panel">
       <h3>Hàng chờ trả lương <span className="muted">· phải trả người lao động còn nợ sau khi ghi sổ phiếu lương (cần ánh xạ vai trò TK PAYROLL_PAYABLE)</span></h3>
@@ -138,13 +142,14 @@ function PayrollPayable({ onCount }: { onCount?: (n: number) => void }) {
           <td>{r.paymentOrderNumber ? `${r.paymentOrderNumber} (${ORDER_STATUS_VI[r.paymentOrderStatus ?? ''] ?? r.paymentOrderStatus})` : '—'}</td></tr>)}
           {rows.length === 0 && <tr><td colSpan={6} className="muted">Không có khoản phải trả lương nào đang mở.</td></tr>}</tbody></table>
       {free.length > 0 && <div className="toolbar">
-        <button onClick={() => setPick(chosen.length === free.length ? new Set() : new Set(free.map(r => r.journalLineId)))}>{chosen.length === free.length ? 'Bỏ chọn hết' : 'Chọn hết'}</button>
+        <button onClick={() => setPick(allPicked ? new Set() : new Set(free.map(r => r.journalLineId)))}>{allPicked ? 'Bỏ chọn hết' : 'Chọn hết'}</button>
         <label>Tài khoản ngân hàng chi<AccountSelect accounts={accounts} value={bank} onChange={setBank} filter={a => a.cashKind === 'Bank'} ariaLabel="Tài khoản ngân hàng chi lương" /></label>
         <button className="primary" disabled={busy || !bank || chosen.length === 0} onClick={() => run(async () => {
-          const created = await post<{ id: string; number: string }[]>('/cycles/finance/payroll-payable/orders', { bankAccountId: bank, journalLineIds: chosen.map(r => r.journalLineId) })
-          setPick(new Set()); setInfo({ text: `Đã lập ${created.length} lệnh thanh toán lương nháp (${created.map(o => o.number).join(', ')}); người khác duyệt ở màn Ngân hàng.`,
+          const created = await post<{ id: string; number: string }[]>('/cycles/finance/payroll-payable/orders', { bankAccountId: bank, journalLineIds: chosen.map(r => r.journalLineId), asOf, expected: Object.fromEntries(chosen.map(r => [r.journalLineId, r.open])) })
+            .catch(async e => { await load(); throw e })   // số đã đổi: nạp lại để xem và xác nhận số mới, không tự thay
+          setPick(new Set()); setInfo({ text: `Đã lập ${created.length} lệnh thanh toán lương nháp (${created.map(o => o.number).join(', ')}); ${who()} duyệt ở màn Ngân hàng.`,
             links: [{ label: `Mở ${created.length} lệnh vừa lập`, screen: 'bank', intent: { tab: 'orders', list: { ids: created.map(o => o.id) } } }] }); await load()
-        })}>Lập lệnh thanh toán lương ({chosen.length})</button></div>}
+        })}>Lập lệnh thanh toán lương ({chosen.length}) · {formatMoney(addMoney(chosen.map(r => r.open)))}</button></div>}
     </section>
   )
 }
@@ -180,12 +185,12 @@ function ExchangeKeys() {
         <tbody>{keys.map(k => <tr key={k.id}><td>{k.sourceSystem}</td><td>{k.keyId}</td>
           <td>{k.isActive ? (k.exposed ? <span className="badge Locked">Đang dùng — đã lộ, cần cấp lại</span> : 'Đang dùng') : 'Ngừng dùng'}</td>
           <td>{k.isActive && <>
-            <button disabled={busy} className={k.exposed ? 'primary' : undefined} onClick={() => {
-              const newKeyId = prompt(`Mã khóa mới cho ${k.sourceSystem} (khác "${k.keyId}"):`)?.trim(); if (!newKeyId) return
-              const reason = prompt('Lý do cấp lại khóa:', k.exposed ? 'Bí mật bị lộ (SEC-01)' : ''); if (!reason) return
-              run(async () => { setIssued(await post(`/exchange/keys/${k.id}/rotate`, { keyId: newKeyId, reason })); await load() })
+            <button disabled={busy} className={k.exposed ? 'primary' : undefined} onClick={async () => {
+              const a = await askForm({ title: `Cấp lại khóa cho ${k.sourceSystem}`, fields: [
+                { key: 'keyId', label: 'Mã khóa mới', check: v => (v === k.keyId ? `Phải khác mã đang dùng "${k.keyId}".` : null) }, { key: 'reason', label: 'Lý do cấp lại khóa', initial: k.exposed ? 'Bí mật bị lộ (SEC-01)' : '' }] })
+              if (a) run(async () => { setIssued(await post(`/exchange/keys/${k.id}/rotate`, { keyId: a.keyId, reason: a.reason })); await load() })
             }}>Cấp lại</button>
-            <button disabled={busy} onClick={() => { const reason = prompt('Lý do ngừng dùng khóa:'); if (reason) run(async () => { await post(`/exchange/keys/${k.id}/deactivate`, { reason }); await load() }) }}>Ngừng dùng</button>
+            <button disabled={busy} onClick={async () => { const reason = await askText('Lý do ngừng dùng khóa:'); if (reason) run(async () => { await post(`/exchange/keys/${k.id}/deactivate`, { reason }); await load() }) }}>Ngừng dùng</button>
           </>}</td></tr>)}</tbody></table>
     </section>
   )

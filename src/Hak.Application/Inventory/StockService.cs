@@ -245,6 +245,8 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                 }
             }
 
+            if (input.Type == StockDocumentType.Issue) await EnsureReservedWarehouseAsync(ctx.CompanyId, input.WarehouseId, input.Lines.Select(l => (l.OrderId, l.OrderLineNo, l.Quantity)), "Phiếu xuất");
+
             var fy = await db.FiscalYears.AsNoTracking().FirstOrDefaultAsync(f => f.CompanyId == ctx.CompanyId && f.StartDate <= input.PostingDate && f.EndDate >= input.PostingDate)
                      ?? throw new DomainException(ErrorCodes.FiscalYearNotFound, $"Không có năm tài chính chứa ngày {input.PostingDate.Vn()}.");
             var prefix = input.Type switch { StockDocumentType.Receipt => "PN", StockDocumentType.Issue => "PX", _ => "DC" };
@@ -341,6 +343,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                 if (order.Status != Domain.Trade.OrderStatus.Confirmed)
                     throw new DomainException(ErrorCodes.OrderMismatch, $"Đơn {order.Number} ở trạng thái {order.Status}; không ghi sổ phiếu theo đơn này.");
             }
+            if (doc.Type == StockDocumentType.Issue) await EnsureReservedWarehouseAsync(ctx.CompanyId, doc.WarehouseId, doc.Lines.Select(l => (l.OrderId, l.OrderLineNo, l.Quantity)), $"Phiếu {doc.Number}");
             // Giới hạn vật lý của hàng trả lại: tái kiểm tra ngay khi ghi sổ (phiếu nháp cũ, hai phiếu cùng dòng hóa đơn gốc, chứng từ lập sau).
             var returnKeys = doc.Lines.Where(l => l.SourceInvoiceId is not null).Select(l => (doc.Id, l.LineNo)).ToList();
             foreach (var g in doc.Lines.Where(l => l.SourceInvoiceId is not null && l.SourceInvoiceLineNo is not null).GroupBy(l => (l.SourceInvoiceId!.Value, l.SourceInvoiceLineNo!.Value)))
@@ -366,7 +369,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                     {
                         var method = await GuardOrderAsync(ctx.CompanyId, doc.WarehouseId, item.Id, doc.PostingDate);
                         if (line.OrderId is { } reservedOrder && line.OrderLineNo is { } reservedLine)
-                            await ReservationService.ConsumeAsync(db, ctx.CompanyId, reservedOrder, reservedLine, line.Quantity, ctx.UserId, clock.UtcNow);
+                            await ReservationService.ConsumeAsync(db, ctx.CompanyId, reservedOrder, reservedLine, doc.WarehouseId, line.Quantity, ctx.UserId, clock.UtcNow);
                         var value = await IssueValueAsync(ctx.CompanyId, doc.WarehouseId, item.Id, line.Quantity, method, dp);
                         await AddMovementAsync(doc, line, doc.WarehouseId, -line.Quantity, value is null ? null : -value.Value, ++seq, line.CounterAccountId, doc.PartnerId);
                         if (value is { } v) AddGl(glLines, line.CounterAccountId!.Value, item.InventoryAccountId!.Value, doc.PartnerId, v, line.Description, debitPartner: true);
@@ -404,6 +407,13 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             await db.SaveChangesAsync();
             return doc;
         });
+    }
+
+    /// <summary>LT31: cộng các dòng cùng dòng đơn trong phiếu rồi kiểm tra không lấy phần đang giữ ở kho khác.</summary>
+    private async Task EnsureReservedWarehouseAsync(Guid companyId, Guid warehouseId, IEnumerable<(Guid? OrderId, int? OrderLineNo, decimal Quantity)> lines, string who)
+    {
+        foreach (var g in lines.Where(l => l.OrderId is not null && l.OrderLineNo is not null).GroupBy(l => (l.OrderId!.Value, l.OrderLineNo!.Value)))
+            await ReservationService.EnsureWarehouseAsync(db, companyId, g.Key.Item1, g.Key.Item2, warehouseId, g.Sum(l => l.Quantity), who);
     }
 
     /// <summary>

@@ -211,7 +211,7 @@ public sealed class AdvanceService(HakDbContext db, AccountingEngine engine, Aud
 
     private async Task<List<AdvanceRow>> RowsAsync(SessionContext ctx, IReadOnlyList<AdvanceRequest> list, DateOnly? asOf = null)
     {
-        var day = asOf ?? DateOnly.FromDateTime(clock.UtcNow);
+        var day = asOf ?? clock.Today();
         var vids = list.SelectMany(a => new[] { a.PaymentVoucherId, a.SettlementVoucherId }).Where(x => x != null).Select(x => x!.Value).Distinct().ToList();
         var vouchers = await db.Vouchers.AsNoTracking().Where(v => vids.Contains(v.Id)).Select(v => new { v.Id, v.Number, v.Status }).ToDictionaryAsync(v => v.Id);
         var eids = list.Select(a => a.EmployeeId).Distinct().ToList();

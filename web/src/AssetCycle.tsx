@@ -1,6 +1,7 @@
 import { CountPrintButton, HandoverPrintButton } from './AssetPrint'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
+import { askText } from './ask'
 import { ErrorBox, FlowStrip, useAction } from './common'
 import { focusRowProps, useOpenTarget } from './opentarget'
 import { formatDate, formatMoney, parseMoney, today } from './money'
@@ -39,7 +40,7 @@ export function AssetCyclePanels({ assets, depreciationNote, onCreateCard, refre
   }), [run])
   useEffect(() => { load() }, [load, refresh])   // refresh: vừa lập thẻ từ đề nghị ở form thẻ
   const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load() })
-  const ask = (q: string) => { const v = prompt(q); return v && v.trim() ? v.trim() : null }
+  const ask = (q: string) => askText(q)
 
   const draftCount = counts.find(c => c.status === 'Draft')
   const open = counts.find(c => c.id === openCount) ?? draftCount
@@ -84,12 +85,12 @@ export function AssetCyclePanels({ assets, depreciationNote, onCreateCard, refre
             <td style={{ display: 'flex', gap: 6 }}>
               {r.status === 'Pending' && <>
                 <button disabled={busy} onClick={() => act(`Đã duyệt ${r.number}.`, () => post(`/assets/requests/${r.id}/decide`, { approve: true, note: null }))}>Duyệt</button>
-                <button disabled={busy} onClick={() => { const note = ask('Lý do từ chối:'); if (note) act(`Đã từ chối ${r.number}.`, () => post(`/assets/requests/${r.id}/decide`, { approve: false, note })) }}>Từ chối</button></>}
+                <button disabled={busy} onClick={async () => { const note = await ask('Lý do từ chối:'); if (note) act(`Đã từ chối ${r.number}.`, () => post(`/assets/requests/${r.id}/decide`, { approve: false, note })) }}>Từ chối</button></>}
               {r.status === 'Approved' && <button className="primary" disabled={busy} onClick={() => onCreateCard(r)}>Lập thẻ</button>}
               {r.status === 'Approved' && <select aria-label={`Gắn thẻ cho ${r.number}`} value="" disabled={busy} onChange={e => e.target.value && act(`Đã gắn thẻ vào ${r.number}.`, () => post(`/assets/requests/${r.id}/link`, { assetId: e.target.value }))}>
                 <option value="">Gắn thẻ đã lập…</option>
                 {assets.filter(a => a.class === r.class && a.status !== 'Cancelled' && !reqs.some(x => x.assetId === a.id)).map(a => <option key={a.id} value={a.id}>{a.code} – {a.name}</option>)}</select>}
-              {(r.status === 'Pending' || r.status === 'Approved') && <button disabled={busy} onClick={() => { const reason = ask('Lý do hủy đề nghị:'); if (reason) act(`Đã hủy ${r.number}.`, () => post(`/assets/requests/${r.id}/cancel`, { reason })) }}>Hủy</button>}
+              {(r.status === 'Pending' || r.status === 'Approved') && <button disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy đề nghị:'); if (reason) act(`Đã hủy ${r.number}.`, () => post(`/assets/requests/${r.id}/cancel`, { reason })) }}>Hủy</button>}
             </td></tr>)}
             {reqs.length === 0 && <tr><td colSpan={8} className="muted">Chưa có đề nghị mua sắm.</td></tr>}</tbody></table>
       </section>
@@ -130,7 +131,7 @@ export function AssetCyclePanels({ assets, depreciationNote, onCreateCard, refre
           {open.status === 'Draft' && <div className="toolbar">
             <button disabled={busy || Object.keys(draft).length === 0} onClick={() => act('Đã lưu kết quả kiểm kê.', async () => { await put(`/assets/counts/${open.id}/lines`, Object.entries(draft).map(([assetId, d]) => ({ assetId, result: d.result, actualDepartment: d.actual || null, note: d.note || null }))); setDraft({}) })}>Lưu kết quả</button>
             <button className="primary" disabled={busy || Object.keys(draft).length > 0 || open.counted < open.total} title="Lưu kết quả và kiểm hết mọi tài sản trước khi chốt" onClick={() => act(`Đã chốt ${open.number}.`, () => post(`/assets/counts/${open.id}/complete`))}>Chốt kiểm kê</button>
-            <button disabled={busy} onClick={() => { const reason = ask('Lý do hủy phiếu:'); if (reason) act(`Đã hủy ${open.number}.`, () => post(`/assets/counts/${open.id}/cancel`, { reason })) }}>Hủy phiếu</button></div>}
+            <button disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy phiếu:'); if (reason) act(`Đã hủy ${open.number}.`, () => post(`/assets/counts/${open.id}/cancel`, { reason })) }}>Hủy phiếu</button></div>}
         </>}
       </section>
     </>

@@ -257,7 +257,7 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
             var loans = await db.LoanContracts.AsNoTracking().Include(l => l.Rates)
                 .Where(l => l.CompanyId == ctx.CompanyId && l.Status == LoanStatus.Active && l.InterestFrom <= period.EndDate).OrderBy(l => l.Code).ToListAsync();
             var moves = await MovesAsync(loans.Select(l => l.Id).ToList(), period.EndDate);
-            if (last is null && loans.FirstOrDefault(l => l.InterestFrom < period.StartDate && moves.Any(m => m.LoanId == l.Id && m.Date < period.StartDate)) is { } early)
+            if (last is null && loans.FirstOrDefault(l => l.InterestFrom < period.StartDate && HadBalanceBefore(moves.Where(m => m.LoanId == l.Id).Select(m => (m.Date, m.Amount)), period.StartDate)) is { } early)
                 throw new DomainException(ErrorCodes.InterestPending,
                     $"Khế ước {early.Code} có dư nợ tính lãi từ {early.InterestFrom:dd/MM/yyyy}; lần trích lãi đầu tiên phải từ kỳ chứa ngày đó.");
 
@@ -366,8 +366,8 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
         return loans.Select(l =>
         {
             var own = moves.Where(m => m.LoanId == l.Id).ToList();
-            var drawn = own.Where(m => m.Amount > 0).Sum(m => m.Amount);
-            var repaid = -own.Where(m => m.Amount < 0).Sum(m => m.Amount);
+            var drawn = own.Where(m => m.Drawdown).Sum(m => m.Amount);
+            var repaid = -own.Where(m => !m.Drawdown).Sum(m => m.Amount);
             return new LoanRegisterRow(l.Id, l.Code, l.Description, partners[l.LenderId], accounts[l.PrincipalAccountId], l.Currency, l.Status, l.ContractAmount,
                 drawn, repaid, drawn - repaid, l.Currency is null ? null : own.Sum(m => m.Foreign ?? 0),
                 l.Rates.Where(r => r.EffectiveFrom <= asOf).OrderBy(r => r.EffectiveFrom).LastOrDefault()?.AnnualRatePercent,
@@ -403,17 +403,42 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
 
     // ------------------------------------------------------------------ helpers
 
-    /// <summary>Principal movements of linked lines on posted (not reversed) vouchers: + drawdown (credit), − repayment (debit).</summary>
-    private async Task<List<(Guid LoanId, DateOnly Date, decimal Amount, decimal? Foreign)>> MovesAsync(List<Guid> loanIds, DateOnly asOf)
+    /// <summary>
+    /// Principal movements of linked lines: + drawdown (credit), − repayment (debit). A reversed voucher still counts from its own posting date and is
+    /// offset by its reversal on the reversal date, so the balance on any past day equals the ledger of that day (LT23). <c>Drawdown</c> is the kind of
+    /// the original line: the reversal of a repayment reduces "repaid", it is not a new drawdown.
+    /// </summary>
+    private async Task<List<(Guid LoanId, DateOnly Date, decimal Amount, decimal? Foreign, bool Drawdown)>> MovesAsync(List<Guid> loanIds, DateOnly asOf)
     {
         var rows = await (from k in db.LoanLinks
                           join l in db.JournalLines on k.JournalLineId equals l.Id
                           join e in db.JournalEntries on l.JournalEntryId equals e.Id
                           join v in db.Vouchers on e.VoucherId equals v.Id
-                          where loanIds.Contains(k.LoanId) && v.Status == VoucherStatus.Posted && l.PostingDate <= asOf
+                          where loanIds.Contains(k.LoanId) && (v.Status == VoucherStatus.Posted || v.Status == VoucherStatus.Reversed) && l.PostingDate <= asOf
                           select new { k.LoanId, l.PostingDate, l.Side, l.Amount, l.ForeignAmount }).AsNoTracking().ToListAsync();
-        return rows.Select(r => (r.LoanId, r.PostingDate, r.Side == Side.Credit ? r.Amount : -r.Amount,
-            r.ForeignAmount is { } f ? (decimal?)(r.Side == Side.Credit ? f : -f) : null)).ToList();
+        var reversals = await (from k in db.LoanLinks
+                               join l in db.JournalLines on k.JournalLineId equals l.Id
+                               join e in db.JournalEntries on l.JournalEntryId equals e.Id
+                               join r in db.Vouchers on (Guid?)e.VoucherId equals r.ReversesVoucherId
+                               join re in db.JournalEntries on r.Id equals re.VoucherId
+                               where loanIds.Contains(k.LoanId) && re.PostingDate <= asOf
+                               select new { k.LoanId, re.PostingDate, l.Side, l.Amount, l.ForeignAmount }).AsNoTracking().ToListAsync();
+        static decimal Signed(Side side, decimal amount) => side == Side.Credit ? amount : -amount;
+        return rows.Select(r => (r.LoanId, r.PostingDate, Signed(r.Side, r.Amount), r.ForeignAmount is { } f ? (decimal?)Signed(r.Side, f) : null, r.Side == Side.Credit))
+            .Concat(reversals.Select(r => (r.LoanId, r.PostingDate, -Signed(r.Side, r.Amount), r.ForeignAmount is { } f ? (decimal?)-Signed(r.Side, f) : null, r.Side == Side.Credit)))
+            .ToList();
+    }
+
+    /// <summary>Có ngày nào trước <paramref name="before"/> khế ước còn dư gốc cuối ngày hay không (giải ngân nhầm đã đảo ngay trong ngày thì không).</summary>
+    private static bool HadBalanceBefore(IEnumerable<(DateOnly Date, decimal Amount)> moves, DateOnly before)
+    {
+        decimal balance = 0;
+        foreach (var day in moves.Where(m => m.Date < before).GroupBy(m => m.Date).OrderBy(g => g.Key))
+        {
+            balance += day.Sum(m => m.Amount);
+            if (balance != 0) return true;
+        }
+        return false;
     }
 
     /// <summary>

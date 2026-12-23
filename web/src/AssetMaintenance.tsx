@@ -1,6 +1,7 @@
 import { PhotosToggle } from './Photos'
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Account } from './api'
+import { askText } from './ask'
 import { AccountSelect, ErrorBox, useAction } from './common'
 import { formatDate, formatDateTime, formatMoney, parseMoney, today } from './money'
 import { useFresh } from './fresh'
@@ -60,7 +61,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
   useEffect(() => { load() }, [load])
   useEffect(() => { run(async () => { setItems(await get<ItemRef[]>('/items')); setWhs(await get<Wh[]>('/warehouses')); setAccounts(await get<Account[]>('/accounts')) }) }, [run])
   const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load(); await loadKpi() })
-  const ask = (q: string) => { const v = prompt(q); return v && v.trim() ? v.trim() : null }
+  const ask = (q: string) => askText(q)
   const active = assets.filter(a => a.status === 'Active')
   const reqChips: Record<string, (r: Req) => boolean> = { urgent: r => (r.priority === 'High' || r.priority === 'Urgent') && ['New', 'Surveying', 'Proposed', 'Approved', 'InProgress'].includes(r.status), noPlan: r => (r.status === 'New' || r.status === 'Surveying') && !r.workOrderNumber }
   const shownReqs = reqs.filter(r => inRange(fr, r.reportedAt) && (!fr.sel.status || r.status === fr.sel.status) && (!fr.sel.priority || r.priority === fr.sel.priority) && (!fr.chip || reqChips[fr.chip]?.(r))
@@ -105,7 +106,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
             <td>{REQ_VI[r.status]}{r.workOrderNumber ? ` · ${r.workOrderNumber}` : ''}{r.status === 'Rejected' && r.note ? ` — ${r.note}` : ''}</td>
             <td style={{ display: 'flex', gap: 6 }}>{(r.status === 'New' || r.status === 'Surveying') && <>
               {!r.workOrderNumber && <button disabled={busy} onClick={() => setPlan({ id: null, requestId: r.id, assetId: r.assetId, type: 'Emergency', description: r.description, vendor: '', tech: '', cause: '', solution: '', labor: '', mats: [] })}>Khảo sát, lập phương án</button>}
-              <button disabled={busy} onClick={() => { const reason = ask('Lý do từ chối yêu cầu:'); if (reason) act(`Đã từ chối ${r.number}.`, () => post(`/assets/maintenance/requests/${r.id}/reject`, { reason })) }}>Từ chối</button></>}</td></tr>)}
+              <button disabled={busy} onClick={async () => { const reason = await ask('Lý do từ chối yêu cầu:'); if (reason) act(`Đã từ chối ${r.number}.`, () => post(`/assets/maintenance/requests/${r.id}/reject`, { reason })) }}>Từ chối</button></>}</td></tr>)}
             {shownReqs.length === 0 && <tr><td colSpan={7} className="muted">{reqs.length === 0 ? 'Chưa có yêu cầu sửa chữa.' : 'Không có yêu cầu khớp bộ lọc.'}</td></tr>}</tbody></table>
       </section>
 
@@ -148,15 +149,15 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
               <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {r.status === 'Draft' && <><button disabled={busy} onClick={() => editPlan(r)}>Sửa phương án</button><button className="primary" disabled={busy} onClick={() => act(`Đã gửi duyệt ${r.number}.`, () => post(`/assets/repairs/${r.id}/submit?rowVersion=${r.rowVersion}`))}>Gửi duyệt</button></>}
                 {r.status === 'PendingApproval' && <><button className="primary" disabled={busy} onClick={() => act(`Đã duyệt ${r.number}.`, () => post(`/assets/repairs/${r.id}/decide?rowVersion=${r.rowVersion}`, { approve: true, note: null }))}>Duyệt</button>
-                  <button disabled={busy} onClick={() => { const note = ask('Lý do từ chối phương án:'); if (note) act(`Đã từ chối ${r.number}.`, () => post(`/assets/repairs/${r.id}/decide?rowVersion=${r.rowVersion}`, { approve: false, note })) }}>Từ chối</button></>}
+                  <button disabled={busy} onClick={async () => { const note = await ask('Lý do từ chối phương án:'); if (note) act(`Đã từ chối ${r.number}.`, () => post(`/assets/repairs/${r.id}/decide?rowVersion=${r.rowVersion}`, { approve: false, note })) }}>Từ chối</button></>}
                 {r.status === 'Approved' && <button className="primary" disabled={busy} onClick={() => act(`Bắt đầu thi công ${r.number}.`, () => post(`/assets/repairs/${r.id}/start`))}>Bắt đầu thi công</button>}
                 {r.status === 'InProgress' && <>
                   {r.materials.some(m => m.status === 'Pending') && <button disabled={busy} onClick={() => setIssue({ id: r.id, number: r.number, warehouseId: whs[0]?.id ?? '', accountId: '' })}>Xuất vật tư</button>}
                   <button className="primary" disabled={busy} onClick={() => setTest({ id: r.id, number: r.number, labor: r.estimatedLaborCost === '0' ? '' : formatMoney(r.estimatedLaborCost), note: '' })}>Yêu cầu nghiệm thu</button></>}
                 {r.status === 'Testing' && <><button className="primary" disabled={busy} onClick={() => act(`Đã nghiệm thu ${r.number}.`, () => post(`/assets/repairs/${r.id}/accept`, { passed: true, note: null }))}>Nghiệm thu đạt</button>
-                  <button disabled={busy} onClick={() => { const note = ask('Lý do không đạt:'); if (note) act(`Trả ${r.number} về thi công.`, () => post(`/assets/repairs/${r.id}/accept`, { passed: false, note })) }}>Không đạt</button></>}
+                  <button disabled={busy} onClick={async () => { const note = await ask('Lý do không đạt:'); if (note) act(`Trả ${r.number} về thi công.`, () => post(`/assets/repairs/${r.id}/accept`, { passed: false, note })) }}>Không đạt</button></>}
                 {r.status === 'Completed' && <button className="primary" disabled={busy} onClick={() => act(`Đã đóng ${r.number}.`, () => post(`/assets/repairs/${r.id}/close`))}>Đóng phiếu</button>}
-                {['Draft', 'PendingApproval', 'Approved', 'InProgress'].includes(r.status) && <button disabled={busy} onClick={() => { const reason = ask('Lý do hủy phiếu:'); if (reason) act(`Đã hủy ${r.number}.`, () => post(`/assets/repairs/${r.id}/cancel`, { reason })) }}>Hủy</button>}
+                {['Draft', 'PendingApproval', 'Approved', 'InProgress'].includes(r.status) && <button disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy phiếu:'); if (reason) act(`Đã hủy ${r.number}.`, () => post(`/assets/repairs/${r.id}/cancel`, { reason })) }}>Hủy</button>}
               </td></tr>
             {open === r.id && <tr><td colSpan={8} className="muted">
               {r.requestNumber && <div>Yêu cầu: {r.requestNumber}</div>}

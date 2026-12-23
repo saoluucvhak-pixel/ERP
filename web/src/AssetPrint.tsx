@@ -1,26 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { get } from './api'
-import { PrintSheet, PrintedAt, printSheet, useCompanyName } from './common'
+import { ErrorBox, PrintedAt, useAction } from './common'
+import { PrintCompany, PrintJob } from './print'
 import { formatDate, formatMoney, addMoney, amountInWords, today } from './money'
 
 export interface PrintCountLine { code: string; name: string; bookDepartment: string | null; result: 'NotCounted' | 'Found' | 'Missing' | 'Damaged'; actualDepartment: string | null; note: string | null; netBookValue: string }
 export interface PrintCount { number: string; countDate: string; note: string | null; status: 'Draft' | 'Completed' | 'Cancelled'; total: number; counted: number; missing: number; damaged: number; moved: number; missingNetBookValue: string; lines: PrintCountLine[] }
 const RESULT = { NotCounted: 'Chưa kiểm', Found: 'Có, đúng sổ', Missing: 'Không thấy', Damaged: 'Hỏng' } as const
 
-function usePrintOnce(on: boolean, done: () => void) {
-  useEffect(() => { if (!on) return; const t = setTimeout(() => { printSheet(); done() }, 150); return () => clearTimeout(t) }, [on, done])
-}
-
 /** Biên bản kiểm kê tài sản cố định, công cụ dụng cụ (mẫu 05-TSCĐ theo chế độ kế toán [CẦN XÁC MINH]): số theo sổ, kết quả kiểm, chênh lệch, ý kiến, chữ ký. */
 export function CountPrintButton({ count }: { count: PrintCount }) {
   const [on, setOn] = useState(false)
-  const company = useCompanyName()
-  usePrintOnce(on, () => setOn(false))
   const missing = count.lines.filter(l => l.result === 'Missing'), damaged = count.lines.filter(l => l.result === 'Damaged'), moved = count.lines.filter(l => l.result === 'Found' && l.actualDepartment && l.actualDepartment !== l.bookDepartment)
   return <>
     <button onClick={() => setOn(true)}>In biên bản kiểm kê</button>
-    {on && <PrintSheet>
-      <div><b>{company}</b></div>
+    {on && <PrintJob onDone={() => setOn(false)}>
+      <div><b><PrintCompany /></b></div>
       <h1>BIÊN BẢN KIỂM KÊ TÀI SẢN CỐ ĐỊNH, CÔNG CỤ DỤNG CỤ</h1>
       <div className="center">Số: <b>{count.number}</b> · Thời điểm kiểm kê: ngày {formatDate(count.countDate)}{count.status !== 'Completed' ? ` · (${count.status === 'Draft' ? 'CHƯA CHỐT' : 'ĐÃ HỦY'})` : ''}</div>
       <p>Ban kiểm kê: ………………………………………………………………………………</p>
@@ -32,7 +27,7 @@ export function CountPrintButton({ count }: { count: PrintCount }) {
       <p>Ý kiến giải quyết số chênh lệch: {count.note ?? '…………………………………………………………………………'}</p>
       <div className="signs"><div><b>Thủ kho / người giữ tài sản</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán</b><br /><i>(Ký, họ tên)</i></div><div><b>Trưởng ban kiểm kê</b><br /><i>(Ký, họ tên)</i></div><div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
       <div className="foot">Mẫu in nội bộ HAK Accounting — chưa đối chiếu với mẫu biên bản kiểm kê TSCĐ theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
-    </PrintSheet>}
+    </PrintJob>}
   </>
 }
 
@@ -42,19 +37,20 @@ interface Reg { id: string; code: string; name: string; originalCost: string; ac
 /** Biên bản giao nhận tài sản cố định, công cụ dụng cụ (mẫu 01-TSCĐ [CẦN XÁC MINH]): bên giao (bộ phận / người giữ trước), bên nhận, nguyên giá, giá trị còn lại. */
 export function HandoverPrintButton({ assetId, code, name }: { assetId: string; code: string; name: string }) {
   const [data, setData] = useState<{ hist: Hist[]; reg: Reg | null } | null>(null)
-  const company = useCompanyName()
-  usePrintOnce(!!data, () => setData(null))
-  const load = async () => {
-    const hist = await get<Hist[]>(`/assets/${assetId}/assignments`).catch(() => [])
-    const reg = (await get<Reg[]>(`/assets?asOf=${today()}`).catch(() => [])).find(r => r.id === assetId) ?? null
+  const { busy, error, run } = useAction()
+  const load = () => run(async () => {
+    const hist = await get<Hist[]>(`/assets/${assetId}/assignments`)
+    if (hist.length === 0) throw new Error('Tài sản chưa có lần bàn giao nào để in.')
+    const reg = (await get<Reg[]>(`/assets?asOf=${today()}`)).find(r => r.id === assetId) ?? null
     setData({ hist, reg })
-  }
+  })
   const cur = data?.hist.find(h => h.endDate == null) ?? data?.hist[0]
   const prev = data ? data.hist.find(h => h !== cur) : undefined
   return <>
-    <button onClick={load} title="In biên bản giao nhận tài sản theo lần bàn giao hiện tại">In biên bản bàn giao</button>
-    {data && cur && <PrintSheet>
-      <div><b>{company}</b></div>
+    <ErrorBox error={error} />
+    <button disabled={busy} onClick={load} title="In biên bản giao nhận tài sản theo lần bàn giao hiện tại">In biên bản bàn giao</button>
+    {data && cur && <PrintJob onDone={() => setData(null)}>
+      <div><b><PrintCompany /></b></div>
       <h1>BIÊN BẢN GIAO NHẬN TÀI SẢN CỐ ĐỊNH, CÔNG CỤ DỤNG CỤ</h1>
       <div className="center">Ngày {formatDate(cur.startDate)}</div>
       <p><b>Bên giao:</b> {prev ? `${prev.department}${prev.custodian ? ` – ${prev.custodian}` : ''}` : 'Phòng kế toán / quản lý tài sản'}</p>
@@ -65,6 +61,6 @@ export function HandoverPrintButton({ assetId, code, name }: { assetId: string; 
       <p className="muted">Bên nhận chịu trách nhiệm giữ gìn, sử dụng đúng mục đích và báo ngay khi hỏng, mất.</p>
       <div className="signs"><div><b>Bên giao</b><br /><i>(Ký, họ tên)</i></div><div><b>Bên nhận</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
       <div className="foot">Mẫu in nội bộ HAK Accounting — chưa đối chiếu với mẫu biên bản giao nhận TSCĐ theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
-    </PrintSheet>}
+    </PrintJob>}
   </>
 }

@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ReservationsPanel } from './Reservations'
+import { ReservationsPanel, type Reservation } from './Reservations'
 import { toAlt, toMain } from './units'
 import { api, get, post, type Period } from './api'
+import { askForm, askReversal, askText } from './ask'
 import { countStockDocs } from './stockdocs'
-import { AccountSelect, DoneMsg, ErrorBox, ExportButton, navStore, PartnerSelect, PrintSheet, printSheet, useAction, useCatalog, FlowStrip } from './common'
+import { AccountSelect, DoneMsg, ErrorBox, ExportButton, navStore, PartnerSelect, useAction, useCatalog, FlowStrip } from './common'
+import { PrintCompany, PrintJob } from './print'
 import type { Done } from './done'
 import { useUnsavedWhenChanged } from './unsaved'
 import { useListIntent, useOpenTarget, useSourceRef } from './opentarget'
 import { useFresh } from './fresh'
 import { mergeById } from './mergeById'
-import { addDeliverables, changeItem, dropOrderLinks, orderKindOf, orderLineKey, orderProblem, pickOrderLine, setQuantity, type Deliverable, type StockLineDraft } from './stockLines'
+import { addDeliverables, changeItem, dropOrderLinks, holdQuantity, orderKindOf, orderLineKey, orderProblem, pickOrderLine, setQuantity, type Deliverable, type StockLineDraft } from './stockLines'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today } from './money'
+import { Who, who } from './approval'
 
 interface Warehouse { id: string; code: string; name: string; policies: { method: string; effectiveFrom: string }[] }
 interface Item { id: string; code: string; name: string; unit: string; tracksDryness?: boolean; altUnit?: string | null; altFactor?: string | null }
@@ -47,7 +50,7 @@ export function InventoryView() {
       </div>
       <FlowStrip steps={[
         { label: 'Phiếu nhập / xuất / chuyển (nháp)', journal: false, count: `${counts.draft} phiếu nháp` },
-        { label: 'Ghi sổ: sổ kho + Nhật ký (người khác ghi sổ)', journal: true, count: `${counts.posted} phiếu đã ghi sổ` },
+        { label: `Ghi sổ: sổ kho + Nhật ký (${who()} ghi sổ)`, journal: true, count: `${counts.posted} phiếu đã ghi sổ` },
         { label: 'Tính giá xuất cuối tháng (kho bình quân tháng)', journal: true, count: 'tab Tính giá cuối tháng' },
         { label: 'Kiểm kê định kỳ, đối chiếu sổ', journal: false, count: 'tab Kiểm kê' },
         { label: 'MT / BDMT (hàng theo dõi độ khô)', journal: false, count: `${counts.pending} dòng chờ kết quả đo` },
@@ -100,7 +103,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   })
   useEffect(() => { load() }, [load])
   // Dòng đơn còn nhận / giao được của đúng loại phiếu và đối tượng; đổi điều kiện thì danh sách và liên kết cũ hết hiệu lực ngay.
-  const orderKind = orderKindOf(type), fromOrder = useSourceRef('order')
+  const orderKind = orderKindOf(type), fromOrder = useSourceRef('order'), fromHold = useSourceRef('reservation')
   const { value: deliver, ready: orderReady, load: loadOrders } = useFresh<{ counterAccountId: string | null; lines: Deliverable[] }>(`${type}|${partnerId}`)
   const orderLines = deliver?.lines ?? [], counter = deliver?.counterAccountId ?? ''
   const byKey = (key: string) => orderLines.find(d => orderLineKey(d) === key)
@@ -118,6 +121,25 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
       setDescription(d => d || `${orderKind === 'Purchase' ? 'Nhập kho' : 'Xuất kho'} theo đơn ${r.lines[0].orderNumber}`)
       setLines(ls => addDeliverables(ls, r.lines, type, r.counterAccountId ?? '', emptyLine))
       if (r.lines.every(l => l.outstanding === '0')) setInfo('Đơn đã đủ số lượng đặt (tính cả phiếu nháp); chỉ còn phần dung sai. Chọn dòng đơn và nhập lượng thực tế nếu nhận hoặc giao thêm.')
+    }).catch(setError)
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- áp nguồn đúng một lần khi mở màn
+  }, [])
+  // Từ phần giữ hàng: tải lại phần giữ và dòng đơn, chỉ lấy đúng kho và đúng dòng đã giữ; phần giữ đã xuất hết hoặc đã nhả thì báo, không điền.
+  const holdApplied = useRef(false)
+  useEffect(() => {
+    if (!fromHold || holdApplied.current) return
+    holdApplied.current = true
+    Promise.all([
+      get<Reservation[]>(`/reservations?orderId=${fromHold.orderId}&activeOnly=true`),
+      get<{ counterAccountId: string | null; lines: Deliverable[] }>(`/orders/deliverable?kind=Sales&orderId=${fromHold.orderId}`),
+    ]).then(([holds, r]) => {
+      const hold = holds.find(x => x.id === fromHold.id)
+      if (!hold) throw new Error('Phần giữ hàng vừa chọn đã xuất hết hoặc đã được nhả. Hãy tải lại danh sách giữ hàng.')
+      const d = r.lines.find(l => l.orderLineNo === hold.orderLineNo && l.itemId === hold.itemId)
+      if (!d) throw new Error(`Đơn ${hold.orderNumber} dòng ${hold.orderLineNo} không còn giao được (đã đủ, đã đóng hoặc đã đổi).`)
+      setWarehouseId(hold.warehouseId); setPartnerId(d.partnerId)
+      setDescription(x => x || `Xuất kho theo đơn ${d.orderNumber} (hàng đang giữ)`)
+      setLines([pickOrderLine(emptyLine(), { ...d, outstanding: holdQuantity(d, hold.remaining) }, 'Issue', r.counterAccountId ?? '')])
     }).catch(setError)
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- áp nguồn đúng một lần khi mở màn
   }, [])
@@ -142,7 +164,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
       lines: lines.map((l, i) => ({ itemId: l.itemId, quantity: parsed[i].q, amount: parsed[i].a, counterAccountId: type === 'Transfer' ? null : l.counterAccountId || null, description: null,
         orderId: type !== 'Transfer' && l.orderLine ? l.orderLine.split(':')[0] : null, orderLineNo: type !== 'Transfer' && l.orderLine ? Number.parseInt(l.orderLine.split(':')[1], 10) : null })),
     })
-    setInfo(`Đã lập ${TYPE_VI[d.type]} ${d.number} (Nháp). Người khác có quyền ghi sổ sẽ ghi sổ phiếu.`)
+    setInfo(`Đã lập ${TYPE_VI[d.type]} ${d.number} (Nháp). ${Who()} có quyền ghi sổ sẽ ghi sổ phiếu.`)
     setLines([emptyLine()]); setPinned(d); setSelId(d.id)
     refreshOrders()
     await load()
@@ -206,10 +228,10 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
               <td style={{ display: 'flex', gap: 4 }} onClick={e => e.stopPropagation()}>
                 {d.status === 'Draft' && <button className="primary" disabled={busy} onClick={() => act(() => post(`/stock-documents/${d.id}/post?rowVersion=${d.rowVersion}`), `Đã ghi sổ ${d.number}.`)}>Ghi sổ</button>}
                 {invoiceKind(d) && <button onClick={() => navStore.go?.('trade', invoiceKind(d)!, { from: { type: 'stockDocument', id: d.id } })}>Lập hóa đơn</button>}
-                {d.status === 'Draft' && <button className="danger" onClick={() => { const r = prompt('Lý do hủy phiếu nháp:'); if (r) act(() => post(`/stock-documents/${d.id}/cancel?rowVersion=${d.rowVersion}`, { reason: r }), `Đã hủy ${d.number}.`) }}>Hủy</button>}
-                {d.status === 'Posted' && !d.number.startsWith('DP') && <button className="danger" onClick={() => {
-                  const reason = prompt('Lý do đảo phiếu:'); if (!reason) return
-                  const dt = prompt('Ngày đảo (yyyy-mm-dd):', d.postingDate); if (dt) act(() => post(`/stock-documents/${d.id}/reverse?rowVersion=${d.rowVersion}`, { reversalDate: dt, reason }), `Đã đảo ${d.number}.`)
+                {d.status === 'Draft' && <button className="danger" onClick={async () => { const r = await askText('Lý do hủy phiếu nháp:'); if (r) act(() => post(`/stock-documents/${d.id}/cancel?rowVersion=${d.rowVersion}`, { reason: r }), `Đã hủy ${d.number}.`) }}>Hủy</button>}
+                {d.status === 'Posted' && !d.number.startsWith('DP') && <button className="danger" onClick={async () => {
+                  const a = await askReversal(`phiếu ${d.number}`, d.postingDate)
+                  if (a) act(() => post(`/stock-documents/${d.id}/reverse?rowVersion=${d.rowVersion}`, { reversalDate: a.date, reason: a.reason }), `Đã đảo ${d.number}.`)
                 }}>Đảo</button>}
               </td></tr>))}
             {paging.hasMore && <tr><td colSpan={7}><span className="muted">Đã tải {list.length}/{paging.total} phiếu (mới nhất trước). </span><button disabled={busy} onClick={loadMore}>Tải thêm</button></td></tr>}
@@ -228,6 +250,7 @@ function StockDocDetail({ doc: d, warehouses, items, partners, accounts }: { doc
   const par = partners.find(p => p.id === d.partnerId)
   // Phiếu xuất / chuyển không có giá trị nhập tay: lấy giá trị đã tính trong sổ kho. "Chờ tính giá" chỉ khi sổ kho thật sự chưa có giá.
   const { error, run } = useAction()
+  const [printing, setPrinting] = useState(false)
   const booked = d.status !== 'Draft' && d.status !== 'Cancelled'
   const { value: costed, load: fetchValues } = useFresh<{ lineNo: number; value: string | null }[]>(`${d.id}|${d.rowVersion}`)
   useEffect(() => { if (booked) run(() => fetchValues(() => get(`/stock-documents/${d.id}/values`))) }, [run, fetchValues, booked, d.id])
@@ -240,7 +263,7 @@ function StockDocDetail({ doc: d, warehouses, items, partners, accounts }: { doc
     <div className="panel">
       <div className="toolbar">
         <strong>{d.number}</strong> <span className="muted">{TYPE_VI[d.type]} · {wh(d.warehouseId)}{d.toWarehouseId ? ' → ' + wh(d.toWarehouseId) : ''} · {formatDate(d.postingDate)} · {STATUS_VI[d.status] ?? d.status}</span>
-        <span style={{ marginLeft: 'auto' }} /><button onClick={printSheet} disabled={booked && !costed}>In phiếu</button>
+        <span style={{ marginLeft: 'auto' }} /><button onClick={() => setPrinting(true)} disabled={booked && !costed}>In phiếu</button>
       </div>
       <ErrorBox error={error} />
       <table className="grid">
@@ -249,7 +272,8 @@ function StockDocDetail({ doc: d, warehouses, items, partners, accounts }: { doc
           <td className="num">{formatMoney(l.quantity)}</td><td className="num">{valueOf(l) == null ? <span className="muted">{waiting}</span> : formatMoney(valueOf(l))}</td>
           <td>{accounts.find(a => a.id === l.counterAccountId)?.code ?? ''}</td></tr>)}</tbody>
       </table>
-      <PrintSheet>
+      {printing && <PrintJob onDone={() => setPrinting(false)}>
+        <div><b><PrintCompany /></b></div>
         <h1>{title}</h1>
         <div className="center">Số: <b>{d.number}</b> · Ngày {dd(d.postingDate)}</div>
         {d.status !== 'Posted' && <div className="center" style={{ marginTop: 6 }}><span className="stamp">{(STATUS_VI[d.status] ?? d.status).toUpperCase()} — CHƯA GHI SỔ</span></div>}
@@ -264,7 +288,7 @@ function StockDocDetail({ doc: d, warehouses, items, partners, accounts }: { doc
         </table>
         <div className="signs"><div><b>Người lập phiếu</b><br /><i>(Ký, họ tên)</i></div><div><b>Người {d.type === 'Receipt' ? 'giao' : 'nhận'} hàng</b><br /><i>(Ký, họ tên)</i></div><div><b>Thủ kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div></div>
         <div className="foot">Mẫu in nội bộ HAK Accounting — chưa đối chiếu với mẫu chứng từ theo chế độ kế toán [CẦN XÁC MINH]. Thành tiền phiếu xuất để trống nếu chưa tính giá.</div>
-      </PrintSheet>
+      </PrintJob>}
     </div>
   )
 }
@@ -283,6 +307,7 @@ function StockCount() {
   const [rows, setRows] = useState<CountRow[] | null>(null)
   const [loadedDate, setLoadedDate] = useState('')   // ngày của cột "Tồn sổ sách" đang hiện; khác ngày kiểm kê đang chọn thì phải lấy lại tồn
   const stale = rows != null && loadedDate !== date
+  const [printing, setPrinting] = useState(false)
   const [surplusAcc, setSurplusAcc] = useState('')
   const [shortAcc, setShortAcc] = useState('')
   const [info, setInfo] = useState('')
@@ -310,7 +335,7 @@ function StockCount() {
     const made = surplus.length + shortage.length === 0 ? [] : (await post<StockDoc[]>('/stock-documents/count-adjustment', { warehouseId, countDate: date,
       surplus: surplus.map((r, i) => ({ itemId: r.itemId, quantity: diff(r), amount: sv[i], counterAccountId: surplusAcc })),
       shortage: shortage.map(r => ({ itemId: r.itemId, quantity: diff(r)!.slice(1), counterAccountId: shortAcc })) })).map(d => d.number)
-    setInfo(made.length ? `Đã lập phiếu Nháp: ${made.join(', ')}. Ghi sổ ở tab Phiếu kho (người khác ghi sổ).` : 'Không có chênh lệch, không cần lập phiếu.')
+    setInfo(made.length ? `Đã lập phiếu Nháp: ${made.join(', ')}. Ghi sổ ở tab Phiếu kho (${who()} ghi sổ).` : 'Không có chênh lệch, không cần lập phiếu.')
     setRows(null)   // lấy lại tồn sổ sách trước khi kiểm kê tiếp: bấm lần nữa sẽ không lập trùng phiếu
   })
   const wname = warehouses.find(w => w.id === warehouseId)
@@ -320,7 +345,7 @@ function StockCount() {
         <label>Kho<select value={warehouseId} disabled={busy} onChange={e => { setWarehouseId(e.target.value); setRows(null) }}><option value="">— chọn —</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
         <label>Ngày kiểm kê<input type="date" value={date} disabled={busy} onChange={e => setDate(e.target.value)} /></label>
         <button className="primary" disabled={busy || !warehouseId} onClick={load}>Lấy tồn sổ sách</button>
-        <button disabled={!rows || stale} onClick={printSheet}>In biên bản</button>
+        <button disabled={!rows || stale} onClick={() => setPrinting(true)}>In biên bản</button>
       </div>
       <ErrorBox error={error} />
       {stale && <div className="msg error">Tồn sổ sách đang hiện là của ngày {formatDate(loadedDate)}. Bấm "Lấy tồn sổ sách" để lấy tồn ngày {formatDate(date)}; số thực tế đã nhập được giữ lại.</div>}
@@ -342,7 +367,8 @@ function StockCount() {
         </div>
         <p className="muted">Chỉ các dòng đã nhập số thực tế mới được xử lý. Phiếu ở trạng thái Nháp; hệ thống không tự chọn tài khoản xử lý chênh lệch — chị chọn theo quyết định của hội đồng kiểm kê.</p>
       </div>}
-      {rows && <PrintSheet>
+      {rows && printing && <PrintJob onDone={() => setPrinting(false)}>
+        <div><b><PrintCompany /></b></div>
         <h1>BIÊN BẢN KIỂM KÊ KHO</h1>
         <div className="center">Kho: {wname ? `${wname.code} – ${wname.name}` : ''} · Thời điểm kiểm kê: {date.split('-').reverse().join('/')}</div>
         <table>
@@ -353,7 +379,7 @@ function StockCount() {
         <p>Ý kiến xử lý chênh lệch: ……………………………………………………………………………</p>
         <div className="signs"><div><b>Thủ kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Đại diện Ban kiểm kê</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div></div>
         <div className="foot">Mẫu in nội bộ HAK Accounting — chưa đối chiếu với mẫu theo chế độ kế toán [CẦN XÁC MINH].</div>
-      </PrintSheet>}
+      </PrintJob>}
     </>
   )
 }
@@ -464,7 +490,7 @@ function Costing() {
           <tr key={r.id}><td>{formatMonth(r.periodStart)}</td><td>{warehouses.find(w => w.id === r.warehouseId)?.code}</td><td>{r.status === 'Active' ? 'Hiệu lực' : 'Đã hủy'}</td>
             <td style={{ whiteSpace: 'normal' }}>{(JSON.parse(r.resultJson || '[]') as { item: string; issuedQty: number | string; issuedValue: number | string }[])
               .map(x => `${x.item}: xuất ${formatMoney(String(x.issuedQty))} = ${formatMoney(String(x.issuedValue))}`).join('; ')}</td>
-            <td>{r.status === 'Active' && <button className="danger" onClick={() => { const reason = prompt('Lý do hủy lần tính giá:'); if (reason) run(async () => { await post(`/costing-runs/${r.id}/reverse`, { reason }); await load() }) }}>Hủy</button>}</td></tr>))}
+            <td>{r.status === 'Active' && <button className="danger" onClick={async () => { const reason = await askText('Lý do hủy lần tính giá:'); if (reason) run(async () => { await post(`/costing-runs/${r.id}/reverse`, { reason }); await load() }) }}>Hủy</button>}</td></tr>))}
           {runs.length === 0 && <tr><td colSpan={5} className="muted">Chưa có lần tính giá nào.</td></tr>}
         </tbody>
       </table>
@@ -553,10 +579,12 @@ function Bdmt() {
     await load()
   })
 
-  const supersede = (m: Measurement) => {
-    const dryness = parseMoney(prompt('Độ khô (%) mới:', m.drynessPercent.replace('.', ',')) ?? ''); if (!dryness) return
-    const evidenceNo = prompt('Số chứng thư / phiếu đo mới:', m.evidenceNo); if (!evidenceNo) return
-    const reason = prompt('Lý do thay thế (bắt buộc):'); if (!reason) return
+  const supersede = async (m: Measurement) => {
+    const a = await askForm({ title: 'Thay kết quả đo độ khô', fields: [
+      { key: 'dryness', label: 'Độ khô (%) mới', initial: m.drynessPercent.replace('.', ','), check: v => (parseMoney(v) ? null : 'Độ khô không hợp lệ.') },
+      { key: 'evidenceNo', label: 'Số chứng thư / phiếu đo mới', initial: m.evidenceNo }, { key: 'reason', label: 'Lý do thay thế' }] })
+    if (!a) return
+    const dryness = parseMoney(a.dryness)!, { evidenceNo, reason } = a
     run(async () => {
       await post(`/measurements/${m.id}/supersede`, {
         reason, measurement: { documentId: m.documentId, lineNo: m.lineNo, drynessPercent: dryness, evidenceType: m.evidenceType, evidenceNo, evidenceDate: m.evidenceDate, evidenceIssuer: m.evidenceIssuer, measuredMt: m.measuredMt, note: null },

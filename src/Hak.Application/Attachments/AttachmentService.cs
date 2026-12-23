@@ -63,7 +63,7 @@ public sealed class AttachmentService(HakDbContext db, AttachmentStore store, Au
         return string.IsNullOrEmpty(n) ? "anh" : n.Length > 120 ? n[^120..] : n;
     }
 
-    public async Task<FileAttachment> AddAsync(SessionContext ctx, string entityType, Guid entityId, string? fileName, byte[] data, string? caption)
+    public async Task<FileAttachment> AddAsync(SessionContext ctx, string entityType, Guid entityId, string? fileName, byte[] data, string? caption, Guid? uploadId = null)
     {
         ctx.Require(Permissions.AssetManage);
         if (!EntityTypes.Contains(entityType)) throw new DomainException(ErrorCodes.ValidationFailed, "Loại đối tượng đính kèm không hợp lệ.");
@@ -79,9 +79,13 @@ public sealed class AttachmentService(HakDbContext db, AttachmentStore store, Au
                     ? await db.MaintenanceRequests.AnyAsync(r => r.Id == entityId && r.CompanyId == ctx.CompanyId)
                     : await db.AssetRepairs.AnyAsync(r => r.Id == entityId && r.CompanyId == ctx.CompanyId);
                 if (!exists) throw new DomainException(ErrorCodes.NotFound, "Phiếu không tồn tại.");
+                // Mã gửi do máy khách đặt cho từng tệp: gửi lại sau khi mất phản hồi thì trả đúng ảnh đã nhận, không tạo ảnh thứ hai.
+                if (uploadId is { } key && await db.FileAttachments.AsNoTracking().FirstOrDefaultAsync(a => a.Id == key) is { } old)
+                    return old.CompanyId == ctx.CompanyId && old.EntityType == entityType && old.EntityId == entityId && old.Sha256 == Convert.ToHexString(SHA256.HashData(data))
+                        ? old : throw new DomainException(ErrorCodes.DuplicateSource, "Mã gửi ảnh đã dùng cho tệp khác; chọn lại ảnh rồi gửi.");
                 if (await db.FileAttachments.CountAsync(a => a.CompanyId == ctx.CompanyId && a.EntityType == entityType && a.EntityId == entityId) >= MaxPerEntity)
                     throw new DomainException(ErrorCodes.ValidationFailed, $"Mỗi phiếu tối đa {MaxPerEntity} ảnh.");
-                var id = Ids.New();
+                var id = uploadId ?? Ids.New();
                 var now = clock.UtcNow;
                 var relative = Path.Combine(ctx.CompanyId.ToString("N"), now.ToString("yyyy"), now.ToString("MM"), id.ToString("N") + kind.Ext);
                 await store.WriteAsync(relative, data);

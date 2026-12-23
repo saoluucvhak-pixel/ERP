@@ -1,3 +1,4 @@
+using Hak.Domain.Common;
 using Hak.Application.Advances;
 using Hak.Domain.Advances;
 
@@ -14,7 +15,7 @@ public static class AdvanceEndpoints
     {
         var adv = app.MapGroup("/api/advances");
         adv.MapGet("", async (HttpContext http, DateOnly? asOf, Guid? employeeId, AdvanceService s) =>
-            Results.Ok(await s.ListAsync(await http.SessionAsync(), asOf ?? DateOnly.FromDateTime(DateTime.UtcNow), employeeId)));
+            Results.Ok(await s.ListAsync(await http.SessionAsync(), asOf ?? new SystemClock().Today(), employeeId)));
         adv.MapGet("/aging", async (HttpContext http, DateOnly asOf, AdvanceService s) => Results.Ok(await s.AgingAsync(await http.SessionAsync(), asOf)));
         adv.MapPost("", async (HttpContext http, AdvanceInput i, AdvanceService s) => Results.Ok(new { (await s.CreateAsync(await http.SessionAsync(), i)).Id }));
         adv.MapGet("/{id:guid}", async (HttpContext http, Guid id, AdvanceService s) => Results.Ok(await s.GetAsync(await http.SessionAsync(), id)));

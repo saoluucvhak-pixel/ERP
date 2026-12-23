@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, type Period } from './api'
+import { askText } from './ask'
 import { AccountSelect, ErrorBox, useAction, useCatalog } from './common'
 import { formatDate, formatMoney, formatMonth, parseMoney } from './money'
 
@@ -100,8 +101,8 @@ export function PeriodCostingView() {
           <tbody>{runs.map(r => <tr key={r.id}><td>{objName(r.costObjectId)}</td><td>{formatMonth(r.periodStart)}</td><td className="num">{formatMoney(r.outputQuantity)}</td>
             <td className="num">{formatMoney(r.actualCost)}</td><td className="num">{formatMoney(r.unitCost)}</td><td className="num">{formatMoney(r.closingWip)}</td>
             <td>{r.status === 'Active' ? 'Hiệu lực' : 'Đã hủy'}</td>
-            <td>{r.status === 'Active' && latest(r) && <button disabled={busy} onClick={() => {
-              const reason = prompt('Lý do hủy tính giá thành:')
+            <td>{r.status === 'Active' && latest(r) && <button disabled={busy} onClick={async () => {
+              const reason = await askText('Lý do hủy tính giá thành:')
               if (reason) run(async () => { await post(`/production/cost-runs/${r.id}/reverse`, { reason }); setInfo('Đã hủy lần tính giá thành.'); await load() })
             }}>Hủy</button>}</td></tr>)}</tbody></table>
       </section>

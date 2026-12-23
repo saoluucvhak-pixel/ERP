@@ -42,7 +42,7 @@ public sealed record ContractAlert(Guid ContractId, string ContractCode, string 
 /// </summary>
 public sealed class ContractService(HakDbContext db, AuditService audit, IClock clock)
 {
-    private DateOnly Today => DateOnly.FromDateTime(clock.UtcNow);
+    private DateOnly Today => clock.Today();
 
     // ------------------------------------------------------------ dự thảo, duyệt
 

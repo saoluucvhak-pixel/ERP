@@ -52,7 +52,7 @@ public sealed class OrderFlowService(HakDbContext db, OrderService orders, ICloc
     {
         ctx.Require(Permissions.ReportView);
         skip = Math.Max(0, skip); take = Math.Clamp(take, 1, 200);
-        var today = DateOnly.FromDateTime(clock.UtcNow);
+        var today = clock.Today();
         var rows = new List<WorklistRow>();
         const int batch = 100;
         for (var offset = 0; ; offset += batch)

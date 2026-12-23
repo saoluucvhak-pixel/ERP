@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fill, unfill } from './autofill.ts'
 import { applyTerm, addTerms, unlinkContract, contractProblem, type OrderLineDraft } from './orderLines.ts'
-import { addDeliverables, changeItem, dropOrderLinks, orderProblem, pickOrderLine, setQuantity, type Deliverable, type StockLineDraft } from './stockLines.ts'
+import { addDeliverables, changeItem, dropOrderLinks, holdQuantity, orderProblem, pickOrderLine, setQuantity, type Deliverable, type StockLineDraft } from './stockLines.ts'
 import { mulMoney } from './money.ts'
 
 test('fill chỉ ghi vào ô trống hoặc ô do nguồn trước điền; unfill chỉ xóa phần tự điền', () => {
@@ -72,4 +72,11 @@ test('thêm nhiều dòng đơn: bỏ dòng trống, không lặp', () => {
   const r = addDeliverables([sb()], [d1, { ...d1, orderLineNo: 2, outstanding: '0', limit: '4' }], 'Issue', 'cogs', sb)
   assert.deepEqual(r.map(x => x.orderLine), ['o1:1'])
   assert.equal(addDeliverables(r, [d1], 'Issue', 'cogs', sb).length, 1)
+})
+
+test('xuất phần đang giữ: điền phần còn giữ, không quá phần đơn còn phải giao', () => {
+  const d = { outstanding: '6' } as Deliverable
+  assert.equal(holdQuantity(d, '4'), '4')
+  assert.equal(holdQuantity(d, '10'), '6')
+  assert.equal(holdQuantity(d, '6'), '6')
 })

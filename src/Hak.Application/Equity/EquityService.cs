@@ -16,7 +16,7 @@ public sealed record ShareholderInput(Guid PartnerId, decimal CommittedCapital, 
 public sealed record CapitalInput(Guid ShareholderId, CapitalMovementKind Kind, DateOnly Date, decimal Amount, Guid CashAccountId, string? Note = null);
 public sealed record DividendInput(DateOnly ResolutionDate, string Description, decimal TotalAmount, decimal PitRatePercent);
 
-public sealed record ShareholderRow(Guid Id, Guid PartnerId, string PartnerCode, string PartnerName, bool IsIndividual, bool IsActive, decimal CommittedCapital, decimal Contributed, decimal Remaining, decimal? OwnershipPercent);
+public sealed record ShareholderRow(Guid Id, Guid PartnerId, string PartnerCode, string PartnerName, bool IsIndividual, bool IsActive, decimal CommittedCapital, decimal Contributed, decimal Remaining, decimal? OwnershipPercent, decimal Pending = 0);
 public sealed record CapitalMovementRow(Guid Id, Guid ShareholderId, string PartnerCode, string PartnerName, CapitalMovementKind Kind, DateOnly Date, decimal Amount, string? VoucherNumber, bool VoucherPending, string? Note);
 public sealed record DividendLineView(Guid ShareholderId, string PartnerCode, string PartnerName, bool IsIndividual, decimal CapitalBasis, decimal? Percent, decimal Gross, decimal PitWithheld, decimal Net, string? PaymentVoucherNumber, bool PaymentPending, bool Paid);
 public sealed record DividendRow(Guid Id, string Number, DateOnly ResolutionDate, string Description, decimal TotalAmount, decimal PitRatePercent, DividendStatus Status, string? DeclarationVoucherNumber, bool DeclarationPending, decimal PitTotal, decimal NetTotal);
@@ -69,21 +69,43 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
         var list = await (from s in db.Shareholders join p in db.BusinessPartners on s.PartnerId equals p.Id where s.CompanyId == ctx.CompanyId
                           select new { s, p.Code, p.Name }).AsNoTracking().ToListAsync();
         var paid = await ContributedAsync(ctx.CompanyId, asOf);
+        var pending = (await PendingAsync(ctx.CompanyId)).Where(m => m.Date <= asOf).GroupBy(m => m.ShareholderId)
+            .ToDictionary(g => g.Key, g => g.Sum(m => m.Kind == CapitalMovementKind.Contribution ? m.Amount : -m.Amount));
         var total = list.Sum(x => paid.GetValueOrDefault(x.s.Id));
         return list.Select(x =>
         {
             var c = paid.GetValueOrDefault(x.s.Id);
-            return new ShareholderRow(x.s.Id, x.s.PartnerId, x.Code, x.Name, x.s.IsIndividual, x.s.IsActive, x.s.CommittedCapital, c, Math.Max(x.s.CommittedCapital - c, 0), total > 0 ? Math.Round(c / total * 100, 4) : null);
+            return new ShareholderRow(x.s.Id, x.s.PartnerId, x.Code, x.Name, x.s.IsIndividual, x.s.IsActive, x.s.CommittedCapital, c, Math.Max(x.s.CommittedCapital - c, 0), total > 0 ? Math.Round(c / total * 100, 4) : null, pending.GetValueOrDefault(x.s.Id));
         }).OrderByDescending(r => r.Contributed).ThenBy(r => r.PartnerCode, StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>Thực góp ròng (góp − rút) của từng chủ sở hữu đến ngày <paramref name="asOf"/>; chỉ tính các lần có chứng từ còn hiệu lực (không bị hủy/đảo).</summary>
-    private async Task<Dictionary<Guid, decimal>> ContributedAsync(Guid companyId, DateOnly asOf)
+    /// <summary>
+    /// Thực góp ròng (góp − rút) của từng chủ sở hữu tại ngày <paramref name="asOf"/>, chỉ tính chứng từ đã ghi sổ (LT21). Chứng từ bị đảo vẫn tính cho các ngày trước ngày đảo,
+    /// vì vậy một lần đảo ở kỳ sau không đổi cơ sở chia của nghị quyết cũ.
+    /// </summary>
+    private Task<Dictionary<Guid, decimal>> ContributedAsync(Guid companyId, DateOnly asOf) => ContributedAsync(db, companyId, asOf);
+
+    private static async Task<Dictionary<Guid, decimal>> ContributedAsync(HakDbContext db, Guid companyId, DateOnly asOf)
     {
         var rows = await (from m in db.CapitalMovements join v in db.Vouchers on m.VoucherId equals v.Id
-                          where m.CompanyId == companyId && m.Date <= asOf && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed
-                          select new { m.ShareholderId, m.Kind, m.Amount }).AsNoTracking().ToListAsync();
-        return rows.GroupBy(r => r.ShareholderId).ToDictionary(g => g.Key, g => g.Sum(r => r.Kind == CapitalMovementKind.Contribution ? r.Amount : -r.Amount));
+                          where m.CompanyId == companyId && v.PostingDate <= asOf && (v.Status == VoucherStatus.Posted || v.Status == VoucherStatus.Reversed)
+                          select new { m.ShareholderId, m.Kind, m.Amount, ReversedOn = db.Vouchers.Where(r => r.ReversesVoucherId == v.Id).Select(r => (DateOnly?)r.PostingDate).FirstOrDefault() }).AsNoTracking().ToListAsync();
+        return rows.Where(r => r.ReversedOn is not { } on || on > asOf)
+            .GroupBy(r => r.ShareholderId).ToDictionary(g => g.Key, g => g.Sum(r => r.Kind == CapitalMovementKind.Contribution ? r.Amount : -r.Amount));
+    }
+
+    /// <summary>Các lần góp / rút còn nằm ở chứng từ chưa ghi sổ: chỉ hiển thị và giữ chỗ cho phần rút, không vào cơ sở chia cổ tức.</summary>
+    private Task<List<CapitalMovement>> PendingAsync(Guid companyId)
+        => db.CapitalMovements.AsNoTracking().Where(m => m.CompanyId == companyId && db.Vouchers.Any(v => v.Id == m.VoucherId
+            && v.Status != VoucherStatus.Posted && v.Status != VoucherStatus.Reversed && v.Status != VoucherStatus.Cancelled)).ToListAsync();
+
+    /// <summary>Kiểm lại phiếu rút vốn khi gửi duyệt / duyệt / ghi sổ: phần góp có thể đã bị đảo hoặc rút bằng phiếu khác sau khi lập nháp.</summary>
+    internal static async Task CheckVoucherAsync(HakDbContext db, Voucher v, List<ValidationError> errors)
+    {
+        var m = await db.CapitalMovements.AsNoTracking().FirstOrDefaultAsync(x => x.VoucherId == v.Id && x.CompanyId == v.CompanyId);
+        if (m is not { Kind: CapitalMovementKind.Withdrawal }) return;
+        var net = Math.Min((await ContributedAsync(db, v.CompanyId, v.PostingDate)).GetValueOrDefault(m.ShareholderId), (await ContributedAsync(db, v.CompanyId, DateOnly.MaxValue)).GetValueOrDefault(m.ShareholderId));
+        if (m.Amount > net) errors.Add(new(ErrorCodes.ValidationFailed, $"Rút vốn {m.Amount.Vn()} vượt số thực góp đã ghi sổ {net.Vn()} đến ngày {v.PostingDate.Vn()}."));
     }
 
     // ------------------------------------------------------------------ góp / rút vốn
@@ -102,8 +124,10 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
             var capital = await RoleAccountAsync(ctx, "CAPITAL_CONTRIBUTED", "vốn góp của chủ sở hữu");
             if (input.Kind == CapitalMovementKind.Withdrawal)
             {
-                var net = (await ContributedAsync(ctx.CompanyId, input.Date)).GetValueOrDefault(sh.Id);
-                if (input.Amount > net) throw new DomainException(ErrorCodes.ValidationFailed, $"Rút vốn {input.Amount} vượt số thực góp {net} của {partner.Code} đến ngày {input.Date.Vn()}.");
+                var net = Math.Min((await ContributedAsync(ctx.CompanyId, input.Date)).GetValueOrDefault(sh.Id), (await ContributedAsync(ctx.CompanyId, DateOnly.MaxValue)).GetValueOrDefault(sh.Id));
+                var waiting = (await PendingAsync(ctx.CompanyId)).Where(m => m.ShareholderId == sh.Id && m.Kind == CapitalMovementKind.Withdrawal).Sum(m => m.Amount);
+                if (input.Amount > net - waiting)
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Rút vốn {input.Amount.Vn()} vượt số còn được rút {(net - waiting).Vn()} của {partner.Code} đến ngày {input.Date.Vn()} (thực góp đã ghi sổ {net.Vn()}, phiếu rút đang chờ {waiting.Vn()}).");
             }
             var contribution = input.Kind == CapitalMovementKind.Contribution;
             var label = contribution ? "Góp vốn" : "Rút vốn";
@@ -141,9 +165,12 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
         if (string.IsNullOrWhiteSpace(input.Description)) throw new DomainException(ErrorCodes.ValidationFailed, "Phải ghi căn cứ (số nghị quyết, kỳ lợi nhuận).");
         return await db.InTransactionAsync(async () =>
         {
-            var holders = await db.Shareholders.AsNoTracking().Where(s => s.CompanyId == ctx.CompanyId && s.IsActive).ToListAsync();
+            var holders = await db.Shareholders.AsNoTracking().Where(s => s.CompanyId == ctx.CompanyId).ToListAsync();
             var paid = await ContributedAsync(ctx.CompanyId, input.ResolutionDate);
             var basis = holders.Select(h => (h, c: paid.GetValueOrDefault(h.Id))).Where(x => x.c > 0).ToList();
+            // Bỏ người đã ngừng theo dõi mà còn vốn góp tại ngày chốt sẽ chia phần của họ cho người khác, nên phải xử lý trước.
+            if (basis.FirstOrDefault(x => !x.h.IsActive).h is { } off)
+                throw new DomainException(ErrorCodes.ValidationFailed, $"{await db.BusinessPartners.Where(p => p.Id == off.PartnerId).Select(p => p.Code).FirstAsync()} đã ngừng theo dõi nhưng còn vốn thực góp tại ngày {input.ResolutionDate.Vn()}: ghi nhận rút / chuyển vốn, hoặc bật lại theo dõi, rồi lập phương án.");
             var total = basis.Sum(x => x.c);
             if (total <= 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Chưa có vốn thực góp đến ngày {input.ResolutionDate.Vn()}.");
             var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
@@ -178,6 +205,13 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
             if (d.Status != DividendStatus.Draft) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phương án {d.Number} không ở trạng thái dự thảo.");
             var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
             if (company.RequireDistinctApprover && d.CreatedBy == ctx.UserId) throw new DomainException(ErrorCodes.SodViolation, "Người duyệt phương án chia cổ tức phải khác người lập.");
+            if (approve)
+            {
+                var now = (await ContributedAsync(ctx.CompanyId, d.ResolutionDate)).Where(x => x.Value > 0).ToDictionary();
+                var snapshot = await db.DividendLines.AsNoTracking().Where(l => l.ResolutionId == d.Id).Select(l => new { l.ShareholderId, l.CapitalBasis }).ToListAsync();
+                if (now.Count != snapshot.Count || snapshot.Any(l => now.GetValueOrDefault(l.ShareholderId) != l.CapitalBasis))
+                    throw new DomainException(ErrorCodes.ConcurrencyConflict, $"Vốn thực góp tại ngày {d.ResolutionDate.Vn()} đã thay đổi sau khi lập phương án {d.Number}; hủy dự thảo này và lập lại để xem tỷ lệ mới.");
+            }
             d.Status = approve ? DividendStatus.Approved : DividendStatus.Cancelled; d.DecisionNote = note; d.ApprovedBy = ctx.UserId; d.ApprovedAt = clock.UtcNow;
             await audit.AppendAsync(ctx.CompanyId, ctx, approve ? "equity.dividend_approve" : "equity.dividend_reject", "dividend", d.Id.ToString(), new { d.Number, note });
             await db.SaveChangesAsync();

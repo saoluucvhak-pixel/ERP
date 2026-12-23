@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Period } from './api'
+import { askText } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, useAction, useCatalog, FlowStrip, DoneMsg, navStore } from './common'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, parseRate, today } from './money'
 import { useFresh } from './fresh'
 import { useUnsavedGuard } from './unsaved'
+import { Who, who } from './approval'
 
 interface LoanRow {
   id: string; code: string; description: string; lenderCode: string; accountCode: string; currency: string | null
@@ -72,7 +74,7 @@ export function LoansView() {
       </div>
       <p className="muted">Giải ngân / trả nợ hạch toán bằng chứng từ thông thường (Nợ tiền / Có TK vay chi tiết bên cho vay) rồi gắn vào khế ước. Lãi tính theo dư nợ từng ngày × lãi suất từng ngày ÷ số ngày cơ sở; ngày giải ngân tính lãi, ngày trả nợ không tính [CẦN XÁC MINH theo hợp đồng].</p>
       <FlowStrip steps={[
-        { label: 'Khế ước (nháp → hiệu lực, người khác duyệt)', journal: false, count: `${rows.filter(r => r.status === 'Draft').length} nháp · ${rows.filter(r => r.status === 'Active').length} hiệu lực` },
+        { label: `Khế ước (nháp → hiệu lực, ${who()} duyệt)`, journal: false, count: `${rows.filter(r => r.status === 'Draft').length} nháp · ${rows.filter(r => r.status === 'Active').length} hiệu lực` },
         { label: 'Giải ngân, trả nợ gốc (liên kết chứng từ)', journal: true, screen: 'cash', count: 'chứng từ thu / chi gắn khế ước' },
         { label: 'Trích lãi hằng kỳ', journal: true, count: `${runs.filter(r => r.status === 'Active').length} kỳ đã trích` },
         { label: 'Đáo hạn trong 12 tháng', journal: false, count: `${rows.filter(r => r.dueWithin12Months).length} khế ước` },
@@ -96,7 +98,7 @@ export function LoansView() {
             <td style={{ display: 'flex', gap: 6 }}>
               {r.status === 'Draft' && <>
                 <button disabled={busy} onClick={() => act(() => post(`/loans/${r.id}/activate`), `Đã duyệt khế ước ${r.code}.`)}>Duyệt</button>
-                <button disabled={busy} onClick={() => { const reason = prompt('Lý do hủy khế ước:'); if (reason) act(() => post(`/loans/${r.id}/cancel`, { reason }), `Đã hủy ${r.code}.`) }}>Hủy</button>
+                <button disabled={busy} onClick={async () => { const reason = await askText('Lý do hủy khế ước:'); if (reason) act(() => post(`/loans/${r.id}/cancel`, { reason }), `Đã hủy ${r.code}.`) }}>Hủy</button>
               </>}
               {r.status === 'Active' && <>
                 <button disabled={busy} onClick={() => run(async () => setLinking({ loan: r, items: await get<Candidate[]>(`/loans/${r.id}/candidates`), picked: [] }))}>Gắn giải ngân / trả nợ</button>
@@ -145,8 +147,8 @@ export function LoansView() {
         <table className="grid"><thead><tr><th>Kỳ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
           <tbody>{runs.map(r => <tr key={r.id}><td>{formatMonth(r.periodStart)}</td>
             <td>{r.status === 'Active' ? (r.voucherId ? 'Hiệu lực' : 'Hiệu lực (không phát sinh)') : 'Đã hủy'}</td>
-            <td>{r.id === lastActive?.id && <button disabled={busy} onClick={() => {
-              const reason = prompt('Lý do hủy lần trích lãi:')
+            <td>{r.id === lastActive?.id && <button disabled={busy} onClick={async () => {
+              const reason = await askText('Lý do hủy lần trích lãi:')
               if (reason) act(() => post(`/loans/interest-runs/${r.id}/reverse`, { reason }), 'Đã hủy lần trích lãi.')
             }}>Hủy</button>}</td></tr>)}</tbody></table>
       </section>
@@ -196,7 +198,7 @@ function NewLoan({ accounts, partners, onDone }: { accounts: ReturnType<typeof u
     const amount = parseMoney(f.contractAmount), rate = parseMoney(f.annualRatePercent)
     if (!amount || rate == null) throw new Error('Hạn mức và lãi suất phải là số hợp lệ.')
     const l = await post<{ code: string }>('/loans', { ...f, contractAmount: amount, annualRatePercent: rate, currency: f.currency || null, interestFrom: f.interestFrom || null })
-    onDone(`Đã lập khế ước ${l.code} (Nháp). Người khác bấm "Duyệt" để khế ước có hiệu lực.`)
+    onDone(`Đã lập khế ước ${l.code} (Nháp). ${Who()} bấm "Duyệt" để khế ước có hiệu lực.`)
   })
   return (
     <section className="panel">

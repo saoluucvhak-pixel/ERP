@@ -2,6 +2,7 @@ using Hak.Application.Audit;
 using Hak.Application.Common;
 using Hak.Application.Rules;
 using Hak.Application.Security;
+using Hak.Application.Settlement;
 using Hak.Data;
 using Hak.Domain.Banking;
 using Hak.Domain.Catalog;
@@ -13,7 +14,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Application.Banking;
 
 public sealed record PaymentOrderInput(Guid BankAccountId, Guid PartnerId, decimal Amount, DateOnly RequestedDate, string Description,
-    string? BeneficiaryAccountNo = null, string? BeneficiaryBank = null, Guid? SettleJournalLineId = null, string BusinessEvent = "SUPPLIER_PAYMENT");
+    string? BeneficiaryAccountNo = null, string? BeneficiaryBank = null, Guid? SettleJournalLineId = null, string BusinessEvent = "SUPPLIER_PAYMENT", string? BeneficiaryName = null);
+
+public sealed record TransferFileItem(Guid Id, long RowVersion);
+public sealed record TransferFileRow(Guid Id, string Number, string BeneficiaryName, string BeneficiaryAccountNo, string BeneficiaryBank, decimal Amount, string Description, int ExportNo);
+/// <summary>Nội dung tệp chuyển tiền do máy chủ dựng. <c>Copy</c>: có lệnh đã nằm trong một tệp xuất trước đó hoặc đã gửi ngân hàng.</summary>
+public sealed record TransferFile(IReadOnlyList<TransferFileRow> Rows, decimal Total, bool Copy, DateTime ExportedAt);
 
 /// <summary>
 /// Payment orders (ủy nhiệm chi). Created → Approved → SentToBank → ExecutedByBank → Posted → Reconciled.
@@ -44,19 +50,22 @@ public sealed class PaymentOrderService(HakDbContext db, BusinessDocumentService
             var uncNumber = await Numbering.NextAsync(db, ctx.CompanyId, fy, "UNC");
 
             // Không nhập tay thông tin thụ hưởng: lấy tài khoản ngân hàng mặc định của đối tượng (chụp lại, đổi danh mục sau không đổi lệnh).
-            var beneficiaryNo = input.BeneficiaryAccountNo; var beneficiaryBank = input.BeneficiaryBank;
+            var beneficiaryNo = input.BeneficiaryAccountNo; var beneficiaryBank = input.BeneficiaryBank; var beneficiaryName = input.BeneficiaryName;
+            var known = await db.PartnerBankAccounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.PartnerId == input.PartnerId && a.IsActive).ToListAsync();
             if (string.IsNullOrWhiteSpace(beneficiaryNo) && string.IsNullOrWhiteSpace(beneficiaryBank))
             {
-                var def = await db.PartnerBankAccounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.PartnerId == input.PartnerId && a.IsActive)
-                    .OrderByDescending(a => a.IsDefault).ThenBy(a => a.CreatedAt).FirstOrDefaultAsync();
-                if (def is not null) { beneficiaryNo = def.AccountNo; beneficiaryBank = string.IsNullOrWhiteSpace(def.Branch) ? def.BankName : $"{def.BankName} – {def.Branch}"; }
+                // Nhiều tài khoản mà không có đúng một tài khoản mặc định thì để trống cho người lập chọn, không tự lấy cái đầu tiên.
+                var def = known.Count(a => a.IsDefault) == 1 ? known.Single(a => a.IsDefault) : known.Count == 1 ? known[0] : null;
+                if (def is not null) { beneficiaryNo = def.AccountNo; beneficiaryBank = BankLabel(def); beneficiaryName = def.AccountName; }
             }
+            else if (string.IsNullOrWhiteSpace(beneficiaryName)) beneficiaryName = NameOf(known, beneficiaryNo, beneficiaryBank);
+            await EnsurePayableAsync(ctx.CompanyId, input.SettleJournalLineId, input.PartnerId, input.Amount, null, "Lệnh chi");
 
             var po = new PaymentOrder
             {
                 Id = Ids.New(), CompanyId = ctx.CompanyId, Number = uncNumber, BankAccountId = input.BankAccountId,
                 PartnerId = input.PartnerId, BusinessEvent = input.BusinessEvent, Amount = input.Amount, RequestedDate = input.RequestedDate,
-                Description = input.Description.Trim(), BeneficiaryAccountNo = beneficiaryNo, BeneficiaryBank = beneficiaryBank,
+                Description = input.Description.Trim(), BeneficiaryAccountNo = beneficiaryNo, BeneficiaryBank = beneficiaryBank, BeneficiaryName = string.IsNullOrWhiteSpace(beneficiaryName) ? null : beneficiaryName.Trim(),
                 SettleJournalLineId = input.SettleJournalLineId, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1,
             };
             db.PaymentOrders.Add(po);
@@ -69,14 +78,107 @@ public sealed class PaymentOrderService(HakDbContext db, BusinessDocumentService
     public async Task<PaymentOrder> ApproveAsync(SessionContext ctx, Guid id, long? expectedRowVersion = null)
     {
         var distinct = await db.Companies.AsNoTracking().Where(c => c.Id == ctx.CompanyId).Select(c => c.RequireDistinctApprover).FirstAsync();
-        return await TransitionAsync(ctx, id, Permissions.PaymentOrderApprove, "approve", po => po.Approve(ctx.UserId, distinct), expectedRowVersion);
+        return await TransitionAsync(ctx, id, Permissions.PaymentOrderApprove, "approve", po => po.Approve(ctx.UserId, distinct), expectedRowVersion, checkPayable: true);
     }
 
     public Task<PaymentOrder> MarkSentAsync(SessionContext ctx, Guid id)
-        => TransitionAsync(ctx, id, Permissions.BankDocument, "send", po => po.MarkSent(ctx.UserId, clock.UtcNow));
+        => TransitionAsync(ctx, id, Permissions.BankDocument, "send", po => po.MarkSent(ctx.UserId, clock.UtcNow), checkPayable: true);
 
     public Task<PaymentOrder> CancelAsync(SessionContext ctx, Guid id, string reason, long? expectedRowVersion = null)
         => TransitionAsync(ctx, id, Permissions.BankDocument, "cancel", po => po.Cancel(reason), expectedRowVersion);
+
+    private static readonly PaymentOrderStatus[] Outstanding = [PaymentOrderStatus.Created, PaymentOrderStatus.Approved, PaymentOrderStatus.SentToBank, PaymentOrderStatus.ExecutedByBank];
+
+    private static string BankLabel(PartnerBankAccount a) => string.IsNullOrWhiteSpace(a.Branch) ? a.BankName : $"{a.BankName} – {a.Branch}";
+
+    /// <summary>Tên chủ tài khoản theo danh mục, chỉ khi khớp đúng một tài khoản (cùng số; trùng số ở hai ngân hàng thì phải khớp cả ngân hàng).</summary>
+    private static string? NameOf(IReadOnlyList<PartnerBankAccount> known, string? accountNo, string? bank)
+    {
+        var same = known.Where(a => a.AccountNo == accountNo).ToList();
+        if (same.Count > 1) same = same.Where(a => a.BankName == bank || BankLabel(a) == bank).ToList();
+        return same.Count == 1 ? same[0].AccountName : null;
+    }
+
+    /// <summary>
+    /// Các lệnh chưa hạch toán của cùng khoản phải trả, cộng cả lệnh này, không vượt số còn nợ hiện tại (LT04): khoản đó có thể đã được trả hoặc bù trừ ở màn khác.
+    /// Không tự giảm số tiền của lệnh đã lập hay đã duyệt.
+    /// </summary>
+    private async Task EnsurePayableAsync(Guid companyId, Guid? lineId, Guid partnerId, decimal amount, Guid? self, string who)
+    {
+        if (lineId is not { } id) return;
+        var line = await db.JournalLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id && l.CompanyId == companyId)
+                   ?? throw new DomainException(ErrorCodes.SettlementMismatch, $"{who}: khoản phải trả không tồn tại.");
+        if (line.PartnerId != partnerId) throw new DomainException(ErrorCodes.SettlementMismatch, $"{who}: khoản phải trả thuộc đối tượng khác.");
+        var (_, open) = await new SettlementService(db, audit, clock).OpenBothAsync(line);
+        var others = await db.PaymentOrders.AsNoTracking().Where(o => o.CompanyId == companyId && o.SettleJournalLineId == id && o.Id != self && Outstanding.Contains(o.Status))
+            .Select(o => new { o.Number, o.Amount }).ToListAsync();
+        var left = open - others.Sum(o => o.Amount);
+        if (amount > left)
+            throw new DomainException(ErrorCodes.SettlementExceedsOpen, $"{who}: số chi {amount.Vn()} vượt số còn phải trả {Math.Max(left, 0).Vn()} (còn nợ {open.Vn()}"
+                + (others.Count > 0 ? $", lệnh khác đang chờ: {string.Join(", ", others.Select(o => $"{o.Number} {o.Amount.Vn()}"))}" : "") + "). Hủy lệnh hoặc rút chấp nhận thanh toán rồi lập lại theo số còn nợ.");
+    }
+
+    /// <summary>Phần của khoản phải trả đã nằm trong lệnh gửi ngân hàng nhưng chưa hạch toán, không kể lệnh sinh ra chính chứng từ này.</summary>
+    internal static async Task<(decimal Amount, string Number)> AtBankAsync(HakDbContext db, Voucher v, Guid lineId)
+    {
+        var own = OrderIdOf(v);
+        var sent = await db.PaymentOrders.AsNoTracking().Where(o => o.CompanyId == v.CompanyId && o.SettleJournalLineId == lineId && o.Id != own
+            && (o.Status == PaymentOrderStatus.SentToBank || o.Status == PaymentOrderStatus.ExecutedByBank)).Select(o => new { o.Number, o.Amount }).ToListAsync();
+        return (sent.Sum(o => o.Amount), string.Join(", ", sent.Select(o => o.Number)));
+    }
+
+    /// <summary>Xác nhận tên chủ tài khoản cho lệnh chưa có (lệnh cũ hoặc số tài khoản nhập tay).</summary>
+    public Task<PaymentOrder> ConfirmBeneficiaryAsync(SessionContext ctx, Guid id, string name, long? expectedRowVersion = null)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new DomainException(ErrorCodes.ValidationFailed, "Tên chủ tài khoản bắt buộc.");
+        return TransitionAsync(ctx, id, Permissions.BankDocument, "beneficiary", po =>
+        {
+            if (po.Status is not (PaymentOrderStatus.Created or PaymentOrderStatus.Approved)) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Lệnh {po.Number} ở trạng thái {po.Status}; không đổi được thông tin thụ hưởng.");
+            if (!string.IsNullOrWhiteSpace(po.BeneficiaryName) && po.Status != PaymentOrderStatus.Created) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Lệnh {po.Number} đã duyệt với tên thụ hưởng \"{po.BeneficiaryName}\"; muốn đổi thì hủy và lập lệnh mới.");
+            po.BeneficiaryName = name.Trim();
+        }, expectedRowVersion);
+    }
+
+    /// <summary>
+    /// Nội dung tệp chuyển tiền (LT22). Máy chủ đọc lại cả lô ngay lúc xuất: chỉ nhận lệnh đã duyệt (hoặc đã gửi, đánh dấu bản sao), đúng phiên bản đang xem, đủ thông tin thụ hưởng.
+    /// Một lệnh không đạt thì không xuất cả lô. Không đổi trạng thái lệnh; mỗi lần xuất ghi vào nhật ký.
+    /// </summary>
+    public async Task<TransferFile> TransferFileAsync(SessionContext ctx, IReadOnlyList<TransferFileItem> items)
+    {
+        ctx.Require(Permissions.VoucherView);
+        if (items.Count == 0) throw new DomainException(ErrorCodes.ValidationFailed, "Chưa chọn lệnh nào.");
+        if (items.Select(i => i.Id).Distinct().Count() != items.Count) throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi lệnh chỉ chọn một lần.");
+        return await db.InTransactionAsync(async () =>
+        {
+            var ids = items.Select(i => i.Id).ToList();
+            var orders = await db.PaymentOrders.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+            var problems = new List<string>();
+            foreach (var i in items)
+            {
+                if (!orders.TryGetValue(i.Id, out var po)) { problems.Add("Có lệnh không tồn tại trong công ty này."); continue; }
+                if (po.Status is not (PaymentOrderStatus.Approved or PaymentOrderStatus.SentToBank))
+                    problems.Add($"{po.Number}: {po.Status switch { PaymentOrderStatus.Created => "chưa duyệt", PaymentOrderStatus.Cancelled => "đã hủy", _ => "ngân hàng đã chi" }}");
+                else if (po.RowVersion != i.RowVersion) problems.Add($"{po.Number}: đã thay đổi sau khi bạn xem");
+                else if (string.IsNullOrWhiteSpace(po.BeneficiaryAccountNo) || string.IsNullOrWhiteSpace(po.BeneficiaryBank)) problems.Add($"{po.Number}: thiếu số tài khoản hoặc ngân hàng thụ hưởng");
+                else if (string.IsNullOrWhiteSpace(po.BeneficiaryName)) problems.Add($"{po.Number}: chưa xác nhận tên chủ tài khoản");
+            }
+            if (problems.Count > 0) throw new DomainException(ErrorCodes.ConcurrencyConflict, $"Chưa xuất tệp chuyển tiền: {string.Join("; ", problems)}. Tải lại danh sách và chọn lại.");
+            var keys = ids.Select(i => i.ToString()).ToList();
+            var before = (await db.AuditLogs.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.Action == "payment_order.transfer_file" && keys.Contains(a.EntityId!)).Select(a => a.EntityId!).ToListAsync())
+                .CountBy(x => x).ToDictionary(x => x.Key, x => x.Value);
+            var total = ids.Sum(i => orders[i].Amount);
+            var rows = new List<TransferFileRow>();
+            foreach (var id in ids)
+            {
+                var po = orders[id];
+                var no = before.GetValueOrDefault(id.ToString()) + 1;
+                rows.Add(new TransferFileRow(po.Id, po.Number, po.BeneficiaryName!, po.BeneficiaryAccountNo!, po.BeneficiaryBank!, po.Amount, po.Description, no));
+                await audit.AppendAsync(ctx.CompanyId, ctx, "payment_order.transfer_file", "payment_order", po.Id.ToString(), new { po.Number, po.Amount, po.BeneficiaryAccountNo, exportNo = no, batch = ids.Count, total }, po.RowVersion);
+                await db.SaveChangesAsync();
+            }
+            return new TransferFile(rows, total, rows.Any(r => r.ExportNo > 1) || ids.Any(i => orders[i].Status == PaymentOrderStatus.SentToBank), clock.UtcNow);
+        });
+    }
 
     /// <summary>
     /// Records the bank's execution and generates the BP Draft voucher (via the posting rule for the order's
@@ -130,7 +232,7 @@ public sealed class PaymentOrderService(HakDbContext db, BusinessDocumentService
         return v;
     }
 
-    private async Task<PaymentOrder> TransitionAsync(SessionContext ctx, Guid id, string permission, string action, Action<PaymentOrder> apply, long? expectedRowVersion = null)
+    private async Task<PaymentOrder> TransitionAsync(SessionContext ctx, Guid id, string permission, string action, Action<PaymentOrder> apply, long? expectedRowVersion = null, bool checkPayable = false)
     {
         ctx.Require(permission);
         return await db.InTransactionAsync(async () =>
@@ -140,6 +242,7 @@ public sealed class PaymentOrderService(HakDbContext db, BusinessDocumentService
                 throw new DomainException(ErrorCodes.ConcurrencyConflict, $"Lệnh {po.Number} đã được thay đổi (phiên bản {po.RowVersion}, bạn đang xem phiên bản {rv}). Vui lòng tải lại.");
             var from = po.Status;
             apply(po);
+            if (checkPayable) await EnsurePayableAsync(ctx.CompanyId, po.SettleJournalLineId, po.PartnerId, po.Amount, po.Id, $"Lệnh {po.Number}");
             po.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, $"payment_order.{action}", "payment_order", po.Id.ToString(), new { po.Number, from, to = po.Status, po.CancelReason }, po.RowVersion);
             await db.SaveChangesAsync();

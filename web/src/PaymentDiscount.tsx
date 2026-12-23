@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
-import { AccountSelect, ErrorBox, ExportButton, FlowStrip, Modal, PartnerSelect, useAction, useCatalog, navStore } from './common'
+import { type Info, voucherLink } from './done'
+import { AccountSelect, DoneMsg, ErrorBox, ExportButton, FlowStrip, Modal, PartnerSelect, useAction, useCatalog, navStore } from './common'
 import { addMoney, formatDate, formatMoney, today } from './money'
 import { matchesQuery } from './filter'
 import { SmartFilter, useFilterState } from './SmartFilter'
@@ -20,15 +21,21 @@ export function PaymentDiscountView() {
   const rows = cands ?? []
   const [f, pf, cf] = useFilterState('paydiscount')
   const [dlg, setDlg] = useState<{ c: Cand; cash: string; date: string } | null>(null)
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const [showReports, setShowReports] = useState(false)
   const [picked, setPicked] = useState<{ id: string; label: string }[]>([])                       // hóa đơn chọn để thanh toán gộp một chứng từ
   const [multi, setMulti] = useState<{ ids: string[]; partner: string; cash: string; date: string } | null>(null)
   // Chiết khấu thanh toán độc lập: không xuất hóa đơn nên không ghép với hóa đơn — chọn khoản công nợ còn mở của đối tượng.
-  const [solo, setSolo] = useState<{ partner: string; items: OpenRow[]; item: string; cash: string; date: string; discount: string; evidence: string } | null>(null)
+  const [solo, setSolo] = useState<{ partner: string; item: string; cash: string; date: string; discount: string; evidence: string } | null>(null)
+  // Khoản mở theo đúng đối tượng và ngày đang chọn; đổi một trong hai hoặc đóng hộp thì phản hồi cũ không còn tác dụng (LT28).
+  const openKey = solo ? `${kind}|${solo.partner}|${solo.date}` : ''
+  const { value: openItems, ready: openReady, load: fetchOpen } = useFresh<OpenRow[]>(openKey)
   const { busy, error, setError, run } = useAction()
   const load = useCallback(() => run(() => fetchRows(() => get<Cand[]>(`/payment-discounts?kind=${kind}&asOf=${asOf}`))), [run, fetchRows, kind, asOf])
   useEffect(() => { load() }, [load])
+  const [soloPartner, soloDate] = [solo?.partner ?? '', solo?.date ?? '']
+  useEffect(() => { if (soloPartner && soloDate) run(() => fetchOpen(() => get<OpenRow[]>(`/payment-discounts/open-items?kind=${kind}&partnerId=${soloPartner}&asOf=${soloDate}`))) }, [run, fetchOpen, kind, soloPartner, soloDate])
+  const soloItem = openReady ? openItems?.find(o => o.journalLineId === solo?.item) : undefined
   const shown = rows.filter(r => (!f.chip || (f.chip === 'open' ? !r.expired : f.chip === 'soon' ? !r.expired && r.daysLeft <= 3 : r.expired)) && matchesQuery(`${r.invoiceNumber} ${r.invoiceSeries}/${r.invoiceNo} ${r.partnerCode} ${r.partnerName}`, Number(r.open), f.q))
   const purchase = kind === 'Purchase'
   // Hóa đơn đã chọn nhưng không còn trong danh sách của ngày đang xem (hết mở, đã có chứng từ): nêu rõ và bắt chọn lại, không gửi ID ẩn.
@@ -43,7 +50,7 @@ export function PaymentDiscountView() {
           if (new Set(valid.map(r => r.partnerId)).size !== 1 || !valid[0].partnerId) { setError(new Error('Chỉ gộp các hóa đơn của cùng một đối tượng.')); return }
           setMulti({ ids: valid.map(r => r.invoiceId), partner: valid[0].partnerId, cash: '', date: asOf })
         }}>Thanh toán gộp ({valid.length})…</button>
-        <button onClick={() => setSolo({ partner: '', items: [], item: '', cash: '', date: asOf, discount: '', evidence: '' })}>Chiết khấu không theo hóa đơn…</button>
+        <button onClick={() => setSolo({ partner: '', item: '', cash: '', date: asOf, discount: '', evidence: '' })}>Chiết khấu không theo hóa đơn…</button>
         <ExportButton fileName={`Chiet_khau_thanh_toan_${kind}_${asOf}`} sheet="Chiết khấu thanh toán" disabled={!ready || shown.length === 0}
           columns={[{ header: 'Hóa đơn', width: 18 }, { header: 'Ngày HĐ', width: 12 }, { header: 'Đối tượng', width: 30 }, { header: 'Hạn hưởng', width: 12 }, { header: 'Còn mở', numeric: true, width: 16 }, { header: 'Chiết khấu', numeric: true, width: 14 }, { header: purchase ? 'Thực trả' : 'Thực thu', numeric: true, width: 16 }]}
           rows={shown.map(r => [`${r.invoiceSeries}/${r.invoiceNo}`, r.invoiceDate, `${r.partnerCode} – ${r.partnerName}`, r.deadline, r.open, r.discount, r.cashToPay])} /></div>
@@ -55,7 +62,7 @@ export function PaymentDiscountView() {
       ]} />
       {showReports && <PaymentDiscountReports kind={kind} />}
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
       {dropped.length > 0 && <div className="msg error" role="alert">Hóa đơn đã chọn không còn đủ điều kiện ở ngày {formatDate(asOf)}: {dropped.map(d => d.label).join(', ')}. Bỏ các hóa đơn này rồi chọn lại trước khi thanh toán gộp.
         {' '}<button onClick={() => setPicked(p => p.filter(x => !dropped.some(d => d.id === x.id)))}>Bỏ hóa đơn không còn hợp lệ</button></div>}
       <SmartFilter label="Chiết khấu thanh toán" state={f} patch={pf} clear={cf} shown={shown.length} total={rows.length} placeholder="Tìm hóa đơn, đối tượng, số tiền"
@@ -75,8 +82,8 @@ export function PaymentDiscountView() {
 
       {multi && <Modal title={`${purchase ? 'Trả' : 'Thu'} tiền gộp ${multi.ids.length} hóa đơn`} onClose={() => setMulti(null)} busy={busy}
         footer={<><button onClick={() => setMulti(null)}>Đóng</button><button className="primary" disabled={busy || !multi.cash} onClick={() => run(async () => {
-          const v = await post<{ number: string }>('/payment-discounts/multi', { kind, partnerId: multi.partner, invoiceIds: multi.ids, cashAccountId: multi.cash, date: multi.date })
-          setMulti(null); setPicked([]); setInfo(`Đã lập chứng từ ${v.number} (nháp) — duyệt và ghi sổ ở màn Chứng từ.`); await load()
+          const v = await post<{ id: string; number: string }>('/payment-discounts/multi', { kind, partnerId: multi.partner, invoiceIds: multi.ids, cashAccountId: multi.cash, date: multi.date })
+          setMulti(null); setPicked([]); setInfo({ text: `Đã lập chứng từ ${v.number} (nháp).`, links: [voucherLink(v.id, v.number)] }); await load()
         })}>Lập chứng từ</button></>}>
         <p>Một chứng từ cho {multi.ids.length} hóa đơn: mỗi hóa đơn bù trừ trọn khoản còn mở, chiết khấu tính riêng theo điều khoản và hạn của từng hóa đơn (hóa đơn quá hạn chỉ bù trừ).</p>
         <div className="form-row"><label>Tài khoản tiền<AccountSelect accounts={accounts} value={multi.cash} onChange={id => setMulti({ ...multi, cash: id })} filter={a => a.cashKind === 'Cash' || a.cashKind === 'Bank'} /></label>
@@ -84,27 +91,24 @@ export function PaymentDiscountView() {
       </Modal>}
 
       {solo && <Modal title={`${purchase ? 'Trả' : 'Thu'} tiền có chiết khấu — không theo hóa đơn`} onClose={() => setSolo(null)} busy={busy}
-        footer={<><button onClick={() => setSolo(null)}>Đóng</button><button className="primary" disabled={busy || !solo.item || !solo.cash || !solo.discount || solo.evidence.trim().length < 3} onClick={() => run(async () => {
-          const v = await post<{ number: string }>('/payment-discounts/standalone', { kind, partnerId: solo.partner, settleJournalLineId: solo.item, cashAccountId: solo.cash, date: solo.date, discount: solo.discount, evidence: solo.evidence.trim() })
-          setSolo(null); setInfo(`Đã lập chứng từ ${v.number} (nháp) — duyệt và ghi sổ ở màn Chứng từ.`)
+        footer={<><button onClick={() => setSolo(null)}>Đóng</button><button className="primary" disabled={busy || !soloItem || !solo.cash || !solo.discount || solo.evidence.trim().length < 3} onClick={() => run(async () => {
+          const v = await post<{ id: string; number: string }>('/payment-discounts/standalone', { kind, partnerId: solo.partner, settleJournalLineId: solo.item, cashAccountId: solo.cash, date: solo.date, discount: solo.discount, evidence: solo.evidence.trim() })
+          setSolo(null); setInfo({ text: `Đã lập chứng từ ${v.number} (nháp).`, links: [voucherLink(v.id, v.number)] }); await load()
         })}>Lập chứng từ</button></>}>
         <p>Chiết khấu thanh toán không xuất hóa đơn nên không ghép với hóa đơn: chỉ là một dòng trong bút toán thanh toán riêng, bù trừ khoản công nợ còn mở bạn chọn.</p>
-        <div className="form-row"><label>Đối tượng<PartnerSelect partners={partners} value={solo.partner} onChange={id => run(async () => {
-          const items = id ? await get<OpenRow[]>(`/payment-discounts/open-items?kind=${kind}&partnerId=${id}&asOf=${solo.date}`) : []
-          setSolo({ ...solo, partner: id, items, item: '' })
-        })} /></label></div>
-        <div className="form-row"><label>Khoản công nợ còn mở<select value={solo.item} onChange={e => setSolo({ ...solo, item: e.target.value })}><option value="">— chọn —</option>
-          {solo.items.map(o => <option key={o.journalLineId} value={o.journalLineId}>{o.voucherNumber} · {formatDate(o.postingDate)} · còn {formatMoney(o.open)}</option>)}</select></label>
-          <label>Chiết khấu (đồng)<input inputMode="numeric" value={solo.discount} onChange={e => setSolo({ ...solo, discount: e.target.value.replace(/[^0-9]/g, '') })} /></label></div>
-        <div className="form-row"><label>Tài khoản tiền<AccountSelect accounts={accounts} value={solo.cash} onChange={id => setSolo({ ...solo, cash: id })} filter={a => a.cashKind === 'Cash' || a.cashKind === 'Bank'} /></label>
-          <label>Ngày tiền về ngân hàng<input type="date" value={solo.date} onChange={e => setSolo({ ...solo, date: e.target.value })} /></label></div>
-        <div className="form-row"><label>Chứng cứ tiền về (mã giao dịch ngân hàng / số chứng từ) — bắt buộc<input value={solo.evidence} onChange={e => setSolo({ ...solo, evidence: e.target.value })} /></label></div>
+        <div className="form-row"><label>Đối tượng<PartnerSelect partners={partners} value={solo.partner} onChange={id => setSolo(x => x && (id === x.partner ? x : { ...x, partner: id, item: '', discount: '', evidence: '' }))} /></label></div>
+        <div className="form-row"><label>Khoản công nợ còn mở<select value={soloItem ? solo.item : ''} disabled={!openReady} onChange={e => setSolo(x => x && { ...x, item: e.target.value, discount: '', evidence: '' })}><option value="">{solo.partner && !openReady ? 'đang tải…' : openReady && openItems?.length === 0 ? 'không còn khoản mở ở ngày này' : '— chọn —'}</option>
+          {(openItems ?? []).map(o => <option key={o.journalLineId} value={o.journalLineId}>{o.voucherNumber} · {formatDate(o.postingDate)} · còn {formatMoney(o.open)}</option>)}</select></label>
+          <label>Chiết khấu (đồng)<input inputMode="numeric" value={solo.discount} onChange={e => setSolo(x => x && { ...x, discount: e.target.value.replace(/[^0-9]/g, '') })} /></label></div>
+        <div className="form-row"><label>Tài khoản tiền<AccountSelect accounts={accounts} value={solo.cash} onChange={id => setSolo(x => x && { ...x, cash: id })} filter={a => a.cashKind === 'Cash' || a.cashKind === 'Bank'} /></label>
+          <label>Ngày tiền về ngân hàng<input type="date" value={solo.date} onChange={e => setSolo(x => x && { ...x, date: e.target.value })} /></label></div>
+        <div className="form-row"><label>Chứng cứ tiền về (mã giao dịch ngân hàng / số chứng từ) — bắt buộc<input value={solo.evidence} onChange={e => setSolo(x => x && { ...x, evidence: e.target.value })} /></label></div>
       </Modal>}
 
       {dlg && <Modal title={`${purchase ? 'Trả' : 'Thu'} tiền có chiết khấu — ${dlg.c.invoiceSeries}/${dlg.c.invoiceNo}`} onClose={() => setDlg(null)} busy={busy}
         footer={<><button onClick={() => setDlg(null)}>Đóng</button><button className="primary" disabled={busy || !dlg.cash} onClick={() => run(async () => {
-          const v = await post<{ number: string }>(`/payment-discounts/${dlg.c.invoiceId}/voucher`, { cashAccountId: dlg.cash, date: dlg.date })
-          setDlg(null); setInfo(`Đã lập chứng từ ${v.number} (nháp) — duyệt và ghi sổ ở màn Chứng từ.`); await load()
+          const v = await post<{ id: string; number: string }>(`/payment-discounts/${dlg.c.invoiceId}/voucher`, { cashAccountId: dlg.cash, date: dlg.date })
+          setDlg(null); setInfo({ text: `Đã lập chứng từ ${v.number} (nháp).`, links: [voucherLink(v.id, v.number)] }); await load()
         })}>Lập chứng từ</button></>}>
         <p>{dlg.c.partnerName}: còn mở <b>{formatMoney(dlg.c.open)}</b>, chiết khấu <b>{formatMoney(dlg.c.discount)}</b> → {purchase ? 'trả' : 'thu'} <b>{formatMoney(dlg.c.cashToPay)}</b>. Hạn hưởng {formatDate(dlg.c.deadline)}.</p>
         <div className="form-row"><label>Tài khoản tiền<AccountSelect accounts={accounts} value={dlg.cash} onChange={id => setDlg({ ...dlg, cash: id })} filter={a => a.cashKind === 'Cash' || a.cashKind === 'Bank'} /></label>

@@ -55,7 +55,7 @@ public sealed class LoanScheduleService(HakDbContext db, AuditService audit, ICl
                 db.LoanScheduleItems.Add(new LoanScheduleItem { Id = Ids.New(), CompanyId = ctx.CompanyId, LoanId = loanId, DueDate = i.DueDate, PrincipalDue = i.PrincipalDue, InterestDue = i.InterestDue });
             await audit.AppendAsync(ctx.CompanyId, ctx, "loan.schedule_save", "loan", loanId.ToString(), new { loan.Code, periods = items.Count, principal = items.Sum(i => i.PrincipalDue), interest = items.Sum(i => i.InterestDue) });
             await db.SaveChangesAsync();
-            return await ListCoreAsync(loan, DateOnly.FromDateTime(clock.UtcNow));
+            return await ListCoreAsync(loan, clock.Today());
         });
     }
 

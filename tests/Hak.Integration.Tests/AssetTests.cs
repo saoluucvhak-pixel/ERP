@@ -620,6 +620,12 @@ public class AssetTests
             await svc.AddAsync(h.Preparer, "maintenance_request", req.Id, "b.png", Png(), null);
             Assert.Equal(2, (await svc.ListAsync(h.Auditor, "maintenance_request", req.Id)).Count);
             Assert.Equal(2, (await svc.CountsAsync(h.Auditor, "maintenance_request"))[req.Id]);
+            // LT24: gửi lại cùng một ảnh (cùng mã tải lên) không tạo bản thứ hai; mã đã dùng cho nội dung hoặc hồ sơ khác thì bị từ chối.
+            var upload = Guid.NewGuid();
+            var first = await svc.AddAsync(h.Preparer, "maintenance_request", req.Id, "c.jpg", Jpeg(200), null, upload);
+            Assert.Equal(first.Id, (await svc.AddAsync(h.Preparer, "maintenance_request", req.Id, "c.jpg", Jpeg(200), null, upload)).Id);
+            Assert.Equal(3, (await svc.ListAsync(h.Auditor, "maintenance_request", req.Id)).Count);
+            Assert.NotNull(await CodeOf(() => svc.AddAsync(h.Preparer, "maintenance_request", req.Id, "c.jpg", Jpeg(300), null, upload)));
             var (meta, data) = await svc.ReadAsync(h.Auditor, a.Id);
             Assert.Equal(Jpeg(), data);
             Assert.Equal("image/jpeg", meta.ContentType);
@@ -635,7 +641,7 @@ public class AssetTests
             Assert.Equal(ErrorCodes.IntegrityViolation, await CodeOf(() => svc.ReadAsync(h.Auditor, a.Id)));
 
             // Giới hạn số ảnh mỗi phiếu.
-            for (var i = 2; i < Hak.Application.Attachments.AttachmentService.MaxPerEntity; i++) await svc.AddAsync(h.Preparer, "maintenance_request", req.Id, $"p{i}.jpg", Jpeg(10 + i), null);
+            for (var i = 3; i < Hak.Application.Attachments.AttachmentService.MaxPerEntity; i++) await svc.AddAsync(h.Preparer, "maintenance_request", req.Id, $"p{i}.jpg", Jpeg(10 + i), null);
             Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.AddAsync(h.Preparer, "maintenance_request", req.Id, "thua.jpg", Jpeg(5), null)));
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }

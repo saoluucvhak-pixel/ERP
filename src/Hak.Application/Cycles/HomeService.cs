@@ -44,7 +44,7 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
 
     public async Task<IReadOnlyList<WorkItem>> WorkQueueAsync(SessionContext ctx)
     {
-        var today = DateOnly.FromDateTime(clock.UtcNow);
+        var today = clock.Today();
         var cid = ctx.CompanyId;
         var result = new List<WorkItem>();
 
@@ -145,7 +145,7 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
     public async Task<IReadOnlyList<WorkTask>> TasksAsync(SessionContext ctx, int take = 100)
     {
         take = Math.Clamp(take, 1, 300);
-        var today = DateOnly.FromDateTime(clock.UtcNow);
+        var today = clock.Today();
         var cid = ctx.CompanyId;
         var distinct = await db.Companies.AsNoTracking().Where(c => c.Id == cid).Select(c => c.RequireDistinctApprover).FirstAsync();
         var rows = new List<(string Screen, string? Kind, string Type, Guid Id, string Number, string Title, string Action, Guid Owner, DateOnly Date, string? Blocked)>();

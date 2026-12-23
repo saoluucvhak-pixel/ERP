@@ -57,7 +57,11 @@ public class BankingTests
 
         Assert.Equal(ErrorCodes.Forbidden, await CodeOf(() => svc.CreateOrdersAsync(h.Auditor, h.Acc["BANK"], [row.JournalLineId], Mar10)));
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.CreateOrdersAsync(h.Preparer, h.Acc["BANK"], [], Mar10)));
-        var po = Assert.Single(await svc.CreateOrdersAsync(h.Preparer, h.Acc["BANK"], [row.JournalLineId], Mar10));
+        // LT25: số đã xem khác số còn phải trả lúc ghi → không lập lệnh nào, phải xem lại và xác nhận số mới.
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => svc.CreateOrdersAsync(h.Preparer, h.Acc["BANK"], [row.JournalLineId], Mar10, new Dictionary<Guid, decimal> { [row.JournalLineId] = 9_000_000m })));
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => svc.CreateOrdersAsync(h.Preparer, h.Acc["BANK"], [row.JournalLineId], Mar10, new Dictionary<Guid, decimal>())));
+        Assert.Null(Assert.Single(await svc.QueueAsync(h.Approver, Mar10)).PaymentOrderNumber);
+        var po = Assert.Single(await svc.CreateOrdersAsync(h.Preparer, h.Acc["BANK"], [row.JournalLineId], Mar10, new Dictionary<Guid, decimal> { [row.JournalLineId] = 8_000_000m }));
         Assert.Equal(("PAYROLL_PAYMENT", 8_000_000m, PaymentOrderStatus.Created, emp), (po.BusinessEvent, po.Amount, po.Status, po.PartnerId));
         Assert.Equal(po.Number, Assert.Single(await svc.QueueAsync(h.Approver, Mar10)).PaymentOrderNumber);
         Assert.Equal(ErrorCodes.DuplicateSource, await CodeOf(() => svc.CreateOrdersAsync(h.Preparer, h.Acc["BANK"], [row.JournalLineId], Mar10)));

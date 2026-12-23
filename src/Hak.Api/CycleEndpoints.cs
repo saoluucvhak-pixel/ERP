@@ -10,7 +10,7 @@ public sealed record MatchPolicyRequest(Hak.Domain.Cycles.MatchPolicyScope Scope
 public sealed record SupplierStatusRequest(SupplierStatus Status, string? Reason);
 public sealed record SupplierPolicyRequest(bool Require);
 public sealed record ReorderOrderRequest(Guid PartnerId, IReadOnlyList<ReorderOrderLine> Lines, DateOnly? ExpectedDate);
-public sealed record PayrollOrdersRequest(Guid BankAccountId, IReadOnlyList<Guid> JournalLineIds, DateOnly? AsOf);
+public sealed record PayrollOrdersRequest(Guid BankAccountId, IReadOnlyList<Guid> JournalLineIds, DateOnly? AsOf, IReadOnlyDictionary<Guid, decimal>? Expected = null);
 public sealed record CreatePaymentOrderRequest(Guid BankAccountId);
 public sealed record DeliveryInvoiceRequest(string InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate);
 
@@ -87,7 +87,7 @@ public static class CycleEndpoints
         api.MapGet("/finance/payroll-payable", async (HttpContext http, DateOnly asOf, PayrollPaymentService s) => Results.Ok(await s.QueueAsync(await http.SessionAsync(), asOf)));
         api.MapPost("/finance/payroll-payable/orders", async (HttpContext http, PayrollOrdersRequest r, PayrollPaymentService s, IClock clock) =>
         {
-            var created = await s.CreateOrdersAsync(await http.SessionAsync(), r.BankAccountId, r.JournalLineIds, r.AsOf ?? DateOnly.FromDateTime(clock.UtcNow));
+            var created = await s.CreateOrdersAsync(await http.SessionAsync(), r.BankAccountId, r.JournalLineIds, r.AsOf ?? clock.Today(), r.Expected ?? throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.ValidationFailed, "Thiếu số còn phải trả đã xem của từng khoản; tải lại hàng chờ rồi lập lệnh."));
             return Results.Ok(created.Select(o => new { o.Id, o.Number, o.Amount }));
         });
 

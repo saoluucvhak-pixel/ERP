@@ -21,9 +21,12 @@ public enum InboundSuggestionCode
     ReplacedOriginalStillActive = 3,
     /// <summary>Hóa đơn điều chỉnh / thay thế của nhà cung cấp tham chiếu hóa đơn gốc chưa có trong sổ.</summary>
     OriginalNotBooked = 4,
+    /// <summary>Đã lập hóa đơn điều chỉnh nháp từ bản ghi này, còn chờ kiểm tra và ghi sổ.</summary>
+    AdjustmentDraftPending = 5,
 }
 
-public sealed record InboundSuggestion(InboundSuggestionCode Code, Guid EInvoiceId, string Label, Guid? OriginalInvoiceId, string? OriginalNumber, decimal AmountBeforeVat, decimal VatAmount, string Message);
+public sealed record InboundSuggestion(InboundSuggestionCode Code, Guid EInvoiceId, string Label, Guid? OriginalInvoiceId, string? OriginalNumber, decimal AmountBeforeVat, decimal VatAmount, string Message,
+    Guid? BookedInvoiceId = null, string? BookedNumber = null);
 
 /// <summary>
 /// Hóa đơn MUA: nhà cung cấp phát hành điều chỉnh / thay thế (nhận qua nhập tệp hoặc cổng nhà cung cấp, đã nằm trong dữ liệu HĐĐT đầu vào). Hệ thống KHÔNG tự ghi sổ mà liệt kê việc cần làm
@@ -54,7 +57,13 @@ public sealed class EInvoiceInboundService(HakDbContext db, InvoiceService invoi
             }
             if (status == EInvoiceStatus.Adjustment)
             {
-                if (self.Any(s => s.Purpose != InvoicePurpose.Normal)) continue;
+                if (self.FirstOrDefault(s => s.Purpose != InvoicePurpose.Normal) is { } booked)
+                {
+                    // Nháp đã lập: vẫn hiện để mở lại đúng nháp (ví dụ mất phản hồi lúc tạo), không gợi ý tạo lần nữa.
+                    if (booked.Status == InvoiceStatus.Draft)
+                        result.Add(new(InboundSuggestionCode.AdjustmentDraftPending, rec.Id, label, original?.InvoiceId, original?.Number, rec.AmountBeforeVat, rec.VatAmount, $"Đã lập {booked.Number} (nháp) cho hóa đơn {rec.Series}/{rec.Number}: kiểm tra rồi ghi sổ.", booked.InvoiceId, booked.Number));
+                    continue;
+                }
                 result.Add(new(InboundSuggestionCode.AdjustmentNotBooked, rec.Id, label, original?.InvoiceId, original?.Number, rec.AmountBeforeVat, rec.VatAmount,
                     $"Nhà cung cấp điều chỉnh hóa đơn {rec.RelatedSeries}/{rec.RelatedNumber}: {rec.AmountBeforeVat:N0} + thuế {rec.VatAmount:N0}. Tạo hóa đơn điều chỉnh nháp (giảm giá / chiết khấu hoặc tăng); hàng trả lại thì lập phiếu xuất trả rồi hóa đơn trả hàng."));
             }

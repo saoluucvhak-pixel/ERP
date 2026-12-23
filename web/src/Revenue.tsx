@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { get, post } from './api'
-import { ErrorBox, ExportButton, navStore, PrintSheet, PrintedAt, printSheet, useAction, useCompanyName, DoneMsg } from './common'
+import { askText } from './ask'
+import { ErrorBox, ExportButton, navStore, PrintedAt, useAction, DoneMsg } from './common'
+import { PrintCompany, PrintJob } from './print'
 import { type Info, doneOf, type DoneOf } from './done'
 import { addMoney, amountInWords, formatMoney, parseMoney, today } from './money'
 import { useFresh } from './fresh'
 import type { Order } from './Orders'
+import { who } from './approval'
 
 interface DLine { lineNo: number; orderLineNo: number; itemId: string; itemCode: string; itemName: string; unit: string; quantity: string; delivered: string; outstanding: string }
 interface DeliveryLine { lineNo: number; dispatchLineNo: number; itemCode: string; itemName: string; unit: string; quantity: string }
@@ -35,14 +38,8 @@ const STEPS: { label: string; journal: boolean; screen?: string }[] = [
   { label: 'Thu tiền', journal: true, screen: 'cash' },
 ]
 
-function PrintOnce({ children, onDone }: { children: ReactNode; onDone: () => void }) {
-  useEffect(() => { const t = setTimeout(() => { printSheet(); onDone() }, 150); return () => clearTimeout(t) }, [onDone])
-  return <PrintSheet>{children}</PrintSheet>
-}
-
 /** Chu trình doanh thu: lệnh bán hàng → phiếu giao hàng → hóa đơn bán → hàng chờ thu tiền → báo cáo bán hàng và thu tiền. */
 export function RevenueView() {
-  const company = useCompanyName()
   const [orders, setOrders] = useState<Order[]>([])
   const [dispatches, setDispatches] = useState<Dispatch[]>([])
   const [whs, setWhs] = useState<Warehouse[]>([])
@@ -62,7 +59,7 @@ export function RevenueView() {
   useEffect(() => { load() }, [load])
   useEffect(() => { get<Warehouse[]>('/warehouses').then(setWhs).catch(() => setWhs([])) }, [])
   const act = (label: DoneOf, fn: () => Promise<unknown>) => run(async () => { const r = await fn(); setInfo(doneOf(label, r)); await load() })
-  const ask = (q: string) => { const v = prompt(q); return v && v.trim() ? v.trim() : null }
+  const ask = (q: string) => askText(q)
 
   // ---- create dispatch
   const [orderId, setOrderId] = useState('')
@@ -90,7 +87,7 @@ export function RevenueView() {
     if (lines.length === 0) { setError(new Error('Chưa có dòng nào có số lượng giao.')); return }
     const res = await post<{ number: string; stockDocumentId: string }>('/cycles/revenue/deliveries', { dispatchOrderId: delivering.d.id, deliveryDate: delivering.date, shipTo: null,
       carrier: delivering.carrier || null, deliveryStaff: delivering.staff || null, waybillNo: delivering.waybill || null, note: null, lines: lines.map(l => ({ dispatchLineNo: l.dispatchLineNo, quantity: l.q })) })
-    setInfo({ text: `Đã lập phiếu giao hàng ${res.number} và phiếu xuất kho Nháp. Ghi sổ phiếu xuất kho ở màn Kho (người khác ghi sổ).`, links: [{ label: 'Mở phiếu xuất kho', screen: 'stock', intent: { stockTab: 'docs', open: { type: 'stockDocument', id: res.stockDocumentId } } }] }); setDelivering(null); await load()
+    setInfo({ text: `Đã lập phiếu giao hàng ${res.number} và phiếu xuất kho Nháp. Ghi sổ phiếu xuất kho ở màn Kho (${who()} ghi sổ).`, links: [{ label: 'Mở phiếu xuất kho', screen: 'stock', intent: { stockTab: 'docs', open: { type: 'stockDocument', id: res.stockDocumentId } } }] }); setDelivering(null); await load()
   })
 
   const allDeliveries = dispatches.flatMap(d => d.deliveries.map(x => ({ d, x })))
@@ -99,7 +96,7 @@ export function RevenueView() {
 
   const copies = (title: string, labels: string[], body: ReactNode) => (
     <>{labels.map((l, i) => <div className="copy" key={i}>
-      <div><b>{company}</b></div><h1>{title}</h1><div className="center"><i>Liên {i + 1}: {l}</i></div>{body}
+      <div><b><PrintCompany /></b></div><h1>{title}</h1><div className="center"><i>Liên {i + 1}: {l}</i></div>{body}
       <div className="foot">Mẫu in nội bộ HAK Accounting — chưa đối chiếu mẫu theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div></div>)}</>)
   const printDispatch = (d: Dispatch) => setPrint(copies('LỆNH BÁN HÀNG', ['Kho hàng (làm căn cứ xuất kho)', 'Bộ phận chuẩn bị hàng', 'Bộ phận lập hóa đơn', 'Khách hàng (thông báo chấp nhận đơn đặt hàng)'], <>
     <div className="center">Số: <b>{d.number}</b> · Ngày {d8(d.dispatchDate)} · Theo đơn đặt hàng {d.orderNumber}</div>
@@ -118,7 +115,7 @@ export function RevenueView() {
 
   const printNotice = (n: Overdue) => setPrint(
     <div className="copy">
-      <div><b>{company}</b></div><h1>THÔNG BÁO NỢ QUÁ HẠN</h1>
+      <div><b><PrintCompany /></b></div><h1>THÔNG BÁO NỢ QUÁ HẠN</h1>
       <div className="center">Ngày {d8(asOf)}</div>
       <p>Kính gửi: <b>{n.partnerName}</b>{n.address ? ` · ${n.address}` : ''}{n.phone ? ` · ĐT ${n.phone}` : ''}</p>
       <p>Theo sổ sách của chúng tôi, đến ngày {d8(asOf)} quý khách còn các khoản nợ đã quá hạn thanh toán như sau:</p>
@@ -144,7 +141,7 @@ export function RevenueView() {
 
   return (
     <>
-      {print && <PrintOnce onDone={() => setPrint(null)}>{print}</PrintOnce>}
+      {print && <PrintJob onDone={() => setPrint(null)}>{print}</PrintJob>}
       <div className="toolbar"><h2>Chu trình doanh thu: bán hàng → thu tiền</h2><button onClick={() => load()} disabled={busy}>Tải lại</button></div>
       <ErrorBox error={error} />
       {!error && <DoneMsg done={info} />}
@@ -185,7 +182,7 @@ export function RevenueView() {
               <button onClick={() => printDispatch(d)}>In lệnh (4 liên)</button>
               {d.status === 'Draft' && <button className="primary" disabled={busy} onClick={() => act(`Đã phát hành ${d.number}.`, () => post(`/cycles/revenue/dispatch-orders/${d.id}/issue`))}>Phát hành</button>}
               {d.status === 'Issued' && d.lines.some(l => l.outstanding !== '0') && <button className="primary" disabled={busy} onClick={() => setDelivering({ d, qty: {}, carrier: '', staff: '', waybill: '', date: today() })}>Lập phiếu giao hàng</button>}
-              {d.status !== 'Cancelled' && d.deliveries.every(x => x.stage === 'CANCELLED') && <button className="danger" disabled={busy} onClick={() => { const r = ask('Lý do hủy lệnh:'); if (r) act('Đã hủy lệnh.', () => post(`/cycles/revenue/dispatch-orders/${d.id}/cancel`, { reason: r })) }}>Hủy lệnh</button>}
+              {d.status !== 'Cancelled' && d.deliveries.every(x => x.stage === 'CANCELLED') && <button className="danger" disabled={busy} onClick={async () => { const r = await ask('Lý do hủy lệnh:'); if (r) act('Đã hủy lệnh.', () => post(`/cycles/revenue/dispatch-orders/${d.id}/cancel`, { reason: r })) }}>Hủy lệnh</button>}
             </div>
             <table className="grid"><thead><tr><th>Hàng</th><th>ĐVT</th><th className="num">Lệnh</th><th className="num">Đã giao</th><th className="num">Còn lại</th></tr></thead>
               <tbody>{d.lines.map(l => <tr key={l.lineNo}><td>{l.itemCode} – {l.itemName}</td><td>{l.unit}</td><td className="num">{formatMoney(l.quantity)}</td><td className="num">{formatMoney(l.delivered)}</td><td className="num">{formatMoney(l.outstanding)}</td></tr>)}</tbody></table>
@@ -197,12 +194,12 @@ export function RevenueView() {
                   <td>{x.invoiceId ? <button className="link" onClick={() => navStore.go?.('trade', 'Sales', { open: { type: 'invoice', id: x.invoiceId! } })}>{x.invoiceNumber}</button> : ''}</td>
                   <td style={{ display: 'flex', gap: 4 }}>
                     <button onClick={() => printDelivery(d, x)}>In phiếu (4 liên)</button>
-                    {x.stage === 'DELIVERED' && <button className="primary" disabled={busy} onClick={() => {
-                      const series = ask('Ký hiệu hóa đơn (ví dụ 1C26TAA):'); if (!series) return
-                      const no = ask('Số hóa đơn:'); if (!no) return
+                    {x.stage === 'DELIVERED' && <button className="primary" disabled={busy} onClick={async () => {
+                      const series = await ask('Ký hiệu hóa đơn (ví dụ 1C26TAA):'); if (!series) return
+                      const no = await ask('Số hóa đơn:'); if (!no) return
                       act((i: { id: string; number: string }) => ({ text: `Đã lập hóa đơn nháp ${i.number} từ ${x.number} (giá, thuế suất, hạn thanh toán tự điền). Kiểm tra rồi ghi sổ ở màn Hóa đơn.`, links: [{ label: `Mở ${i.number}`, screen: 'trade', kind: 'Sales', intent: { open: { type: 'invoice', id: i.id } } }] }), () => post(`/cycles/revenue/deliveries/${x.id}/invoice`, { invoiceSeries: series, invoiceNo: no, invoiceDate: today() }))
                     }}>Lập hóa đơn</button>}
-                    {x.stage === 'AWAITING_STOCK_POSTING' && <button className="danger" disabled={busy} onClick={() => { const r = ask('Lý do hủy phiếu giao hàng:'); if (r) act('Đã hủy phiếu giao hàng và phiếu xuất kho nháp.', () => post(`/cycles/revenue/deliveries/${x.id}/cancel`, { reason: r })) }}>Hủy</button>}
+                    {x.stage === 'AWAITING_STOCK_POSTING' && <button className="danger" disabled={busy} onClick={async () => { const r = await ask('Lý do hủy phiếu giao hàng:'); if (r) act('Đã hủy phiếu giao hàng và phiếu xuất kho nháp.', () => post(`/cycles/revenue/deliveries/${x.id}/cancel`, { reason: r })) }}>Hủy</button>}
                   </td></tr>))}</tbody></table>}
           </div>))}
         {dispatches.length === 0 && <p className="muted">Chưa có lệnh bán hàng.</p>}

@@ -17,7 +17,7 @@ namespace Hak.Data.Postgres.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -1675,6 +1675,10 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<string>("BeneficiaryBank")
                         .HasColumnType("text")
                         .HasColumnName("beneficiary_bank");
+
+                    b.Property<string>("BeneficiaryName")
+                        .HasColumnType("text")
+                        .HasColumnName("beneficiary_name");
 
                     b.Property<string>("BusinessEvent")
                         .IsRequired()

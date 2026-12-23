@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { formatDate, formatMoney } from './money'
 import { get, post, type Period, type Voucher } from './api'
+import { askText } from './ask'
 import { DoneMsg, ErrorBox, navStore, useAction } from './common'
 import { doneOf, voucherLink, type DoneOf, type Info } from './done'
 import { checkLinks } from './closecheck'
@@ -52,8 +53,8 @@ export function PeriodsView() {
                 <button disabled={busy} onClick={() => run(async () => setCheck(await get<Checklist>(`/periods/${p.id}/close-checklist`)))}>Bảng kiểm đóng kỳ</button>
                 <button disabled={busy} onClick={() => confirm(`Khóa sổ kỳ ${p.periodNo} theo bảng kiểm? (từ chối nếu còn lỗi chặn)`) && act(async () => { await post(`/periods/${p.id}/lock-checked`); setCheck(null) }, `Đã khóa kỳ ${p.periodNo}.`)}>Khóa sổ</button>
               </>}
-              {p.status === 'Locked' && <button disabled={busy} onClick={() => {
-                const reason = prompt('Lý do mở lại kỳ (bắt buộc, được ghi nhật ký):')
+              {p.status === 'Locked' && <button disabled={busy} onClick={async () => {
+                const reason = await askText('Lý do mở lại kỳ (bắt buộc, được ghi nhật ký):')
                 if (reason) act(() => post(`/periods/${p.id}/reopen`, { reason }), `Đã mở lại kỳ ${p.periodNo}.`)
               }}>Mở lại</button>}
             </td>

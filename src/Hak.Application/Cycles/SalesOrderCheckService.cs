@@ -40,7 +40,7 @@ public sealed class SalesOrderCheckService(HakDbContext db, SettlementService se
     public async Task<SalesOrderCheck> ComputeAsync(SessionContext ctx, TradeOrder order)
     {
         var partner = await db.BusinessPartners.AsNoTracking().FirstAsync(p => p.Id == order.PartnerId);
-        var today = DateOnly.FromDateTime(clock.UtcNow);
+        var today = clock.Today();
         var terms = await Hak.Application.Setup.GroupDefaults.PartnerTermsAsync(db, ctx.CompanyId, partner);
         var creditLimit = terms.CreditLimit;
 

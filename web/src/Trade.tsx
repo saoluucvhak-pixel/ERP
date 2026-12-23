@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { get, post } from './api'
+import { askForm, askReversal, askText } from './ask'
 import { AccountSelect, ErrorBox, Modal, PartnerSelect, useAction, useCatalog, FlowStrip, navStore } from './common'
-import { allStockDocs } from './stockdocs'
 import { useUnsavedWhenChanged } from './unsaved'
 import { mergeById } from './mergeById'
 import { useListIntent, useOpenTarget, useSourceRef, focusRowProps } from './opentarget'
 import { usePermission } from './perms'
 import { changeSource, dropForeignSources, emptyLine, lineInput, sourceCandidates, type Candidate, type InvoiceSource, type LineDraft, type ServiceSource } from './invoiceLines'
 import { addMoney, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
+import { Who } from './approval'
 
-interface StockDoc { id: string; number: string; type: string; status: string; postingDate: string; lines: { lineNo: number; itemId: string; quantity: string }[] }
+/** Dòng hóa đơn gốc và các dòng phiếu trả hàng chưa dùng, do máy chủ ghép (GET /invoices/{id}/return-options). */
+interface ReturnLine { lineNo: number; itemCode: string | null; itemName: string | null; unit: string | null; description: string | null; stockNumber: string | null; warehouseCode: string | null; unitPrice: string; amount: string
+  quantity: string | null; returned: string; pending: string; remaining: string; stockLines: { documentId: string; number: string; lineNo: number; postingDate: string; warehouseCode: string; quantity: string; value: string | null; forThisLine: boolean }[] }
 interface Invoice { id: string; rowVersion: number; number: string; kind: string; purpose: string; invoiceSeries: string; invoiceNo: string; invoiceDate: string; postingDate: string; partnerId: string; currency: string | null; status: string; total: string; vat: string; tradeDiscount?: string; discountKind?: string | null; replacesInvoiceId?: string | null; lines?: { lineNo: number; unitPrice: string }[] }
 interface ReplacementAllocation { originalAllocationId: string; currency: string | null; amount: string; foreignAmount: string | null; unappliedAmount: string; unappliedForeign: string | null }
 
@@ -133,7 +136,7 @@ export function TradeView() {
     }
     try {
       const inv = await post<Invoice>('/invoices', body)
-      setInfo(`Đã lập ${inv.number} (Nháp): tiền hàng ${formatMoney(inv.total)}${inv.tradeDiscount && inv.tradeDiscount !== '0' ? ` (sau chiết khấu thương mại ${formatMoney(inv.tradeDiscount)})` : ''}, thuế ${formatMoney(inv.vat)}. Người khác có quyền ghi sổ sẽ ghi sổ.`)
+      setInfo(`Đã lập ${inv.number} (Nháp): tiền hàng ${formatMoney(inv.total)}${inv.tradeDiscount && inv.tradeDiscount !== '0' ? ` (sau chiết khấu thương mại ${formatMoney(inv.tradeDiscount)})` : ''}, thuế ${formatMoney(inv.vat)}. ${Who()} có quyền ghi sổ sẽ ghi sổ.`)
       setLines([emptyLine()]); setNotes({}); setOverride(false); setOverrideReason('')
       await load()
     } catch (e) { setError(e) }
@@ -244,16 +247,16 @@ export function TradeView() {
                   const diffs = await get<{ lineNo: number; receiptNumber: string; difference: string; inventoryPart: string; cogsPart: string; quantityInStock: string; receiptQuantity: string }[]>(`/invoices/${i.id}/price-differences`)
                   if (diffs.length > 0) {
                     const text = diffs.map(d => `Dòng ${d.lineNo} – phiếu ${d.receiptNumber}: chênh ${formatMoney(d.difference)} → tồn kho ${formatMoney(d.inventoryPart)} (còn ${formatMoney(d.quantityInStock)}/${formatMoney(d.receiptQuantity)}), giá vốn ${formatMoney(d.cogsPart)}`).join('\n')
-                    if (!confirm(`CẢNH BÁO: giá hóa đơn khác giá trị đã nhập kho.\n\n${text}\n\nGhi sổ và điều chỉnh như trên?`)) throw new Error('Đã hủy ghi sổ: chưa xác nhận chênh lệch giá.')
+                    if (!await askForm({ title: 'Giá hóa đơn khác giá trị đã nhập kho', note: `${text}\n\nGhi sổ và điều chỉnh như trên?`, ok: 'Ghi sổ và điều chỉnh' })) throw new Error('Đã hủy ghi sổ: chưa xác nhận chênh lệch giá.')
                   }
                   await post(`/invoices/${i.id}/post?rowVersion=${i.rowVersion}&acknowledgePriceDifferences=${diffs.length > 0}`)
                 }, `Đã ghi sổ ${i.number}.`, 'voucher.post')}>Ghi sổ</button>}
-                {i.status === 'Draft' && <button className="danger" onClick={() => { const reason = prompt('Lý do hủy:'); if (reason) act(() => post(`/invoices/${i.id}/cancel?rowVersion=${i.rowVersion}`, { reason }), `Đã hủy ${i.number}.`) }}>Hủy</button>}
+                {i.status === 'Draft' && <button className="danger" onClick={async () => { const reason = await askText('Lý do hủy:'); if (reason) act(() => post(`/invoices/${i.id}/cancel?rowVersion=${i.rowVersion}`, { reason }), `Đã hủy ${i.number}.`) }}>Hủy</button>}
                 {i.status === 'Posted' && i.purpose === 'Normal' && <button onClick={() => setAdjusting(i)}>Điều chỉnh</button>}
                 {i.status === 'Posted' && i.purpose === 'Normal' && kind === 'Sales' && einv && <button onClick={() => setReplacing({ inv: i, reason: '', prices: {} })}>Thay thế</button>}
-                {i.status === 'Posted' && <button className="danger" onClick={() => {
-                  const reason = prompt('Lý do đảo hóa đơn:'); if (!reason) return
-                  const d = prompt('Ngày đảo (yyyy-mm-dd):', i.postingDate); if (d) act(() => post(`/invoices/${i.id}/reverse?rowVersion=${i.rowVersion}`, { reversalDate: d, reason }), `Đã đảo ${i.number}.`, 'voucher.reverse')
+                {i.status === 'Posted' && <button className="danger" onClick={async () => {
+                  const a = await askReversal(`hóa đơn ${i.number}`, i.postingDate)
+                  if (a) act(() => post(`/invoices/${i.id}/reverse?rowVersion=${i.rowVersion}`, { reversalDate: a.date, reason: a.reason }), `Đã đảo ${i.number}.`, 'voucher.reverse')
                 }}>Đảo</button>}
               </td></tr>))}
             {list.length === 0 && <tr><td colSpan={9} className="muted">Chưa có hóa đơn.</td></tr>}
@@ -274,40 +277,48 @@ function Adjust({ invoice, onDone }: { invoice: Invoice; onDone: (msg?: string) 
   const [purpose, setPurpose] = useState<'Return' | 'Discount' | 'Increase'>('Return')
   const [reason, setReason] = useState('PriceChange')
   const [dkind, setDkind] = useState<'Trade' | 'Allowance'>('Trade')   // chiết khấu thương mại (sau bán, đạt doanh số…) hay giảm giá hàng (sai quy cách, kém chất lượng)
-  const [lineNo, setLineNo] = useState('1')
+  const [lineNo, setLineNo] = useState<number | null>(null)
   const [qty, setQty] = useState('')
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState(today())
   const [series, setSeries] = useState(invoice.invoiceSeries)
   const [no, setNo] = useState('')
-  const [receipts, setReceipts] = useState<StockDoc[]>([])
-  const [receiptId, setReceiptId] = useState('')
+  const [options, setOptions] = useState<ReturnLine[] | null>(null)
+  const [stockKey, setStockKey] = useState('')   // "phiếu:dòng" — luôn là một cặp, không suy ra dòng 1
   const [msg, setMsg] = useState('')
   const { busy, error, setError, run } = useAction()
-  const loadReceipts = useCallback(() => {
-    // Máy chủ chỉ nhận phiếu trả của đúng đối tượng trên hóa đơn gốc nên lọc theo đối tượng luôn từ đây.
-    const f = { type: purchase ? 'Issue' : 'Receipt', partnerId: invoice.partnerId } as const
-    return Promise.all([allStockDocs<StockDoc>({ ...f, status: 'Draft' }), purchase ? allStockDocs<StockDoc>({ ...f, status: 'Posted' }) : []]).then(r => setReceipts(r.flat()))
-  }, [purchase, invoice.partnerId])
-  useEffect(() => { loadReceipts() }, [loadReceipts])
+  useUnsavedWhenChanged([purpose, qty, amount, no, stockKey])
+  const loadOptions = useCallback(async () => { const o = await get<ReturnLine[]>(`/invoices/${invoice.id}/return-options`); setOptions(o); return o }, [invoice.id])
+  useEffect(() => { run(async () => { const o = await loadOptions(); if (o.length === 1) setLineNo(o[0].lineNo) }) }, [run, loadOptions])
+  const line = options?.find(o => o.lineNo === lineNo)
+  const stock = line?.stockLines.find(s => `${s.documentId}:${s.lineNo}` === stockKey)
+  /** Đổi dòng gốc hoặc loại điều chỉnh: bỏ phiếu, số lượng và số tiền của dòng cũ. */
+  const pick = (n: number) => { if (n === lineNo) return; setLineNo(n); setStockKey(''); setQty(''); setAmount(''); setMsg('') }
 
   const makeReceipt = () => run(async () => {
-    const q = parseMoney(qty); if (!q) { setError(new Error('Số lượng trả lại không hợp lệ.')); return }
-    const r = await post<{ id: string; number: string; value?: string }>(`/invoices/${invoice.id}/${purchase ? 'return-issue' : 'return-receipt'}`, { originalLineNo: Number.parseInt(lineNo, 10), quantity: q, date, warehouseId: null, description: null })
-    setMsg(purchase
-      ? `Đã lập phiếu xuất trả ${r.number} (nháp). Giá vốn tính theo phương pháp của kho khi ghi sổ; kho bình quân cuối tháng: ghi sổ phiếu và tính giá tháng trước khi ghi sổ hóa đơn trả hàng.`
-      : `Đã lập ${r.number} (nháp), giá trị theo giá vốn gốc ${formatMoney(r.value)}. Nếu là dăm gỗ: ghi nhận độ khô ở Kho › MT/BDMT trước khi lập hóa đơn trả hàng.`)
-    await loadReceipts(); setReceiptId(r.id)
+    if (!line) return
+    const q = parseMoney(qty); if (!q || q === '0') { setError(new Error('Số lượng trả lại không hợp lệ.')); return }
+    try {
+      const r = await post<{ id: string; number: string; value?: string }>(`/invoices/${invoice.id}/${purchase ? 'return-issue' : 'return-receipt'}`, { originalLineNo: line.lineNo, quantity: q, date, warehouseId: null, description: null })
+      setMsg(purchase
+        ? `Đã lập phiếu xuất trả ${r.number} (nháp). Giá vốn tính theo phương pháp của kho khi ghi sổ; kho bình quân cuối tháng: ghi sổ phiếu và tính giá tháng trước khi ghi sổ hóa đơn trả hàng.`
+        : `Đã lập ${r.number} (nháp), giá trị theo giá vốn gốc ${formatMoney(r.value)}. Nếu là dăm gỗ: ghi nhận độ khô ở Kho › MT/BDMT trước khi lập hóa đơn trả hàng.`)
+      const made = (await loadOptions()).find(o => o.lineNo === line.lineNo)?.stockLines.filter(s => s.documentId === r.id) ?? []
+      setStockKey(made.length === 1 ? `${made[0].documentId}:${made[0].lineNo}` : '')
+    } catch (e) { await loadOptions().catch(() => setOptions(null)); throw e }   // mất phản hồi: phiếu có thể đã được lập, xem lại danh sách trước khi lập tiếp
   })
   const makeInvoice = () => run(async () => {
-    const line = purpose === 'Return'
-      ? { originalLineNo: Number.parseInt(lineNo, 10), returnReceiptId: receiptId, returnReceiptLineNo: 1, amount: null, description: null }
-      : { originalLineNo: Number.parseInt(lineNo, 10), returnReceiptId: null, returnReceiptLineNo: null, amount: parseMoney(amount), description: null }
+    if (!line || (purpose === 'Return' && !stock)) return
+    const amt = parseMoney(amount)
+    if (purpose !== 'Return' && (!amt || amt === '0')) { setError(new Error('Số tiền điều chỉnh không hợp lệ.')); return }
+    const payload = purpose === 'Return'
+      ? { originalLineNo: line.lineNo, returnReceiptId: stock!.documentId, returnReceiptLineNo: stock!.lineNo, amount: null, description: null }
+      : { originalLineNo: line.lineNo, returnReceiptId: null, returnReceiptLineNo: null, amount: amt, description: null }
     const inv = await post<{ number: string; total: string; vat: string }>('/invoices/adjustments', {
       originalInvoiceId: invoice.id, purpose, discountKind: purpose === 'Discount' ? dkind : null, adjustmentReason: purpose === 'Return' ? 'GoodsReturn' : purpose === 'Discount' && dkind === 'Trade' ? 'CommercialRebate' : reason, invoiceSeries: series, invoiceNo: no, invoiceDate: date, postingDate: date,
-      description: `${purpose === 'Discount' && dkind === 'Trade' ? 'chiết khấu thương mại' : PURPOSE_VI[purpose]} theo HĐ ${invoice.invoiceSeries}/${invoice.invoiceNo}`, lines: [line],
+      description: `${purpose === 'Discount' && dkind === 'Trade' ? 'chiết khấu thương mại' : PURPOSE_VI[purpose]} theo HĐ ${invoice.invoiceSeries}/${invoice.invoiceNo}`, lines: [payload],
     })
-    onDone(`Đã lập ${inv.number} (nháp): ${formatMoney(inv.total)} + thuế ${formatMoney(inv.vat)}. Người khác có quyền ghi sổ sẽ ghi sổ.`)
+    onDone(`Đã lập ${inv.number} (nháp): ${formatMoney(inv.total)} + thuế ${formatMoney(inv.vat)}. Kiểm tra rồi ghi sổ ở danh sách bên dưới.`)
   })
 
   return (
@@ -315,20 +326,28 @@ function Adjust({ invoice, onDone }: { invoice: Invoice; onDone: (msg?: string) 
       <div className="toolbar"><strong>Điều chỉnh HĐ {invoice.invoiceSeries}/{invoice.invoiceNo}</strong><button onClick={() => onDone()}>Đóng</button></div>
       <ErrorBox error={error} />
       {msg && !error && <div className="msg ok">{msg}</div>}
+      {options && <div className="scroll"><table className="grid" aria-label="Dòng hóa đơn gốc">
+        <thead><tr><th>Chọn</th><th>Dòng</th><th>Hàng hóa, dịch vụ</th><th>Phiếu kho</th><th className="num">Đơn giá</th><th className="num">Thành tiền</th><th className="num">Số lượng</th><th className="num">Đã trả</th><th className="num">Đang chờ</th><th className="num">Còn được trả</th></tr></thead>
+        <tbody>{options.map(o => <tr key={o.lineNo} className={o.lineNo === lineNo ? 'selected' : ''} style={{ cursor: 'pointer' }} onClick={() => pick(o.lineNo)}>
+          <td><input type="radio" name="adjust-line" aria-label={`Chọn dòng ${o.lineNo}`} checked={o.lineNo === lineNo} onChange={() => pick(o.lineNo)} /></td>
+          <td>{o.lineNo}</td><td>{o.itemCode ? `${o.itemCode} – ${o.itemName}` : o.description}</td><td>{o.stockNumber ? `${o.stockNumber} · kho ${o.warehouseCode}` : <span className="muted">không có phiếu kho</span>}</td>
+          <td className="num">{formatMoney(o.unitPrice)}</td><td className="num">{formatMoney(o.amount)}</td>
+          {o.quantity == null ? <td colSpan={4} className="muted">chỉ điều chỉnh tiền, không trả hàng</td> : <><td className="num">{formatMoney(o.quantity)} {o.unit}</td><td className="num">{formatMoney(o.returned)}</td><td className="num">{formatMoney(o.pending)}</td><td className="num"><b>{formatMoney(o.remaining)}</b></td></>}</tr>)}</tbody></table></div>}
+      {options && !line && <p className="muted">Chọn dòng của hóa đơn gốc cần điều chỉnh.</p>}
       <div className="form-row">
-        <label>Loại<select value={purpose} onChange={e => setPurpose(e.target.value as typeof purpose)}><option value="Return">{purchase ? 'Hàng mua trả lại' : 'Hàng bán bị trả lại'}</option><option value="Discount">{purchase ? 'Giảm giá / chiết khấu hàng mua' : 'Giảm giá / chiết khấu hàng bán'}</option><option value="Increase">Điều chỉnh tăng</option></select></label>
+        <label>Loại<select value={purpose} onChange={e => { setPurpose(e.target.value as typeof purpose); setStockKey(''); setQty(''); setAmount('') }}><option value="Return">{purchase ? 'Hàng mua trả lại' : 'Hàng bán bị trả lại'}</option><option value="Discount">{purchase ? 'Giảm giá / chiết khấu hàng mua' : 'Giảm giá / chiết khấu hàng bán'}</option><option value="Increase">Điều chỉnh tăng</option></select></label>
         {purpose === 'Discount' && <label>Bản chất<select value={dkind} onChange={e => setDkind(e.target.value as typeof dkind)}><option value="Trade">Chiết khấu thương mại (đạt doanh số, mua nhiều)</option><option value="Allowance">Giảm giá hàng (sai quy cách, kém chất lượng)</option></select></label>}
         {purpose !== 'Return' && !(purpose === 'Discount' && dkind === 'Trade') && <label>Lý do điều chỉnh<select value={reason} onChange={e => setReason(e.target.value)}><option value="PriceChange">Thay đổi giá theo thỏa thuận / chất lượng</option><option value="InvoiceError">Sửa sai hóa đơn đã lập</option></select></label>}
-        <label>Dòng HĐ gốc<input className="num" size={3} value={lineNo} onChange={e => setLineNo(e.target.value)} /></label>
         <label>Ngày<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
         {purpose === 'Return' ? <>
-          <label>SL trả lại (MT)<input className="num" value={qty} onChange={e => setQty(e.target.value)} /></label>
-          <button style={{ alignSelf: 'flex-end' }} disabled={busy} onClick={makeReceipt}>{purchase ? '1. Lập phiếu xuất trả NCC' : '1. Lập phiếu nhập trả lại'}</button>
-          <label>{purchase ? 'Phiếu xuất trả' : 'Phiếu nhập trả lại'}<select value={receiptId} onChange={e => setReceiptId(e.target.value)}><option value="">— chọn —</option>{receipts.map(r => <option key={r.id} value={r.id}>{r.number} · {formatDate(r.postingDate)}</option>)}</select></label>
+          <label>SL trả lại{line?.unit ? ` (${line.unit})` : ''}<input className="num" value={qty} onChange={e => setQty(e.target.value)} disabled={!line} /></label>
+          <button style={{ alignSelf: 'flex-end' }} disabled={busy || !line || !qty.trim() || line.remaining === '0'} onClick={makeReceipt}>{purchase ? '1. Lập phiếu xuất trả NCC' : '1. Lập phiếu nhập trả lại'}</button>
+          <label>{purchase ? 'Dòng phiếu xuất trả' : 'Dòng phiếu nhập trả lại'}<select value={stock ? stockKey : ''} disabled={!line} onChange={e => setStockKey(e.target.value)}><option value="">— chọn —</option>
+            {line?.stockLines.map(x => <option key={`${x.documentId}:${x.lineNo}`} value={`${x.documentId}:${x.lineNo}`}>{x.number} dòng {x.lineNo} · {formatDate(x.postingDate)} · {formatMoney(x.quantity)} {line.unit} · kho {x.warehouseCode}{x.forThisLine ? '' : ' · phiếu lập tay'}</option>)}</select></label>
         </> : <label>Số tiền ({invoice.currency ?? 'VND'})<input className="num" value={amount} onChange={e => setAmount(e.target.value)} /></label>}
         <label>Ký hiệu HĐ<input value={series} onChange={e => setSeries(e.target.value)} /></label>
         <label>Số HĐ điều chỉnh<input value={no} onChange={e => setNo(e.target.value)} /></label>
-        <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy || !no || (purpose === 'Return' && !receiptId)} onClick={makeInvoice}>{purpose === 'Return' ? '2. ' : ''}Lập HĐ điều chỉnh</button>
+        <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy || !line || !no || (purpose === 'Return' && !stock)} onClick={makeInvoice}>{purpose === 'Return' ? '2. ' : ''}Lập HĐ điều chỉnh</button>
       </div>
     </div>
   )

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import { Modal, PrintSheet, printSheet, useCompanyName } from './common'
+import { useState } from 'react'
+import { Modal } from './common'
+import { PrintCompany, PrintJob } from './print'
 import { assetUrl, getPublicUrl, isLocalAddress, qrSvg, setPublicUrl } from './qr'
 
 /** In nhãn QR dán lên máy: quét bằng camera điện thoại mở trang báo sự cố của đúng máy đó (cần điện thoại truy cập được địa chỉ máy chủ HAK, thường cùng mạng Wi-Fi nội bộ). */
@@ -7,8 +8,6 @@ export function QrLabelsButton({ items, label = 'In nhãn QR' }: { items: { code
   const [open, setOpen] = useState(false)
   const [printing, setPrinting] = useState(false)
   const [base, setBase] = useState(getPublicUrl())
-  const company = useCompanyName()
-  useEffect(() => { if (!printing) return; const t = setTimeout(() => { printSheet(); setPrinting(false) }, 200); return () => clearTimeout(t) }, [printing])
   const warn = isLocalAddress(base)
   return <>
     <button disabled={items.length === 0} onClick={() => setOpen(true)} title="In nhãn mã QR cho các tài sản đang hiển thị">{label}</button>
@@ -20,10 +19,10 @@ export function QrLabelsButton({ items, label = 'In nhãn QR' }: { items: { code
       <p className="muted">Ví dụ mã đầu tiên: <code>{items[0] ? assetUrl(base || 'http://…', items[0].code) : ''}</code></p>
       {items[0] && <div style={{ width: 120 }} dangerouslySetInnerHTML={{ __html: qrSvg(assetUrl(base || 'http://…', items[0].code)) }} />}
     </Modal>}
-    {printing && <PrintSheet>
+    {printing && <PrintJob onDone={() => setPrinting(false)}>
       <div className="qr-labels">{items.map(i => <div key={i.code} className="qr-label">
         <div className="qr-img" dangerouslySetInnerHTML={{ __html: qrSvg(assetUrl(base, i.code)) }} />
-        <div className="qr-text"><b>{i.code}</b><div>{i.name}</div><small>{company} · Quét QR để báo sự cố</small></div></div>)}</div>
-    </PrintSheet>}
+        <div className="qr-text"><b>{i.code}</b><div>{i.name}</div><small><PrintCompany /> · Quét QR để báo sự cố</small></div></div>)}</div>
+    </PrintJob>}
   </>
 }

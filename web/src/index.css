@@ -83,10 +83,11 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-si
 
 /* ---------- Printing ---------- */
 @media screen { .print-sheet { display: none; } }
+.print-wait { position: fixed; right: 16px; bottom: 16px; z-index: 200; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel, #fff); color: var(--text, inherit); box-shadow: 0 4px 16px rgb(0 0 0 / 20%); }
 @media print {
   :root { color-scheme: light; }
   body { background: #fff; color: #000; font-size: 11pt; }
-  .sidebar, button, .no-print, details, input[type=file], [role=alert] { display: none !important; }
+  .sidebar, button, .print-wait, .no-print, details, input[type=file], [role=alert] { display: none !important; }
   .shell { display: block; }
   .main { padding: 0; }
   .scroll { max-height: none; overflow: visible; border: 0; }

@@ -4,8 +4,9 @@ import type { NavIntent } from './navIntents'
 import type { Done, Info } from './done'
 import { hasPermission, usePermission } from './perms'
 import { refuseReason, type ActionOptions } from './actions'
-import { ApiError, UncertainError, UNCERTAIN_CODE, get, post, isStaleContext, hasPendingWrite, pendingWrites, pendingReviewNeeded, acknowledgePendingReview, retryPendingWrite, session, type Account, type Partner } from './api'
+import { ApiError, UncertainError, UNCERTAIN_CODE, get, post, isStaleContext, hasPendingWrite, pendingWrites, pendingReviewNeeded, acknowledgePendingReview, retryPendingWrite, type Account, type Partner } from './api'
 import { formatMoney } from './money'
+import { PrintCompany, PrintJob } from './print'
 import { downloadXlsx, type Cell, type Column } from './xlsx'
 
 /**
@@ -40,15 +41,15 @@ export function FlowStrip({ steps }: { steps: FlowStep[] }) {
 }
 
 /** "Xuất Excel" for any report table: exact decimal values, typed numeric columns. */
-export function ExportButton({ fileName, sheet, columns, rows, disabled, title, subtitle }:
-  { fileName: string; sheet: string; columns: Column[]; rows: Cell[][]; disabled?: boolean; title?: string; subtitle?: string }) {
+export function ExportButton({ fileName, sheet, columns, rows, disabled, title, subtitle, fetchRows }:
+  { fileName: string; sheet: string; columns: Column[]; rows: Cell[][]; disabled?: boolean; title?: string; subtitle?: string; /** Lấy dòng từ máy chủ ngay lúc xuất (tệp chuyển tiền): bị từ chối thì không có tệp. */ fetchRows?: () => Promise<Cell[][]> }) {
   const [printing, setPrinting] = useState(false)
   const canExport = usePermission('data.export')   // quyền xuất dữ liệu; In vẫn dùng được (bản in chính thức)
   const { busy, error, run } = useAction()
   // Máy chủ kiểm quyền data.export và ghi nhật ký trước; bị từ chối hoặc mất kết nối thì không tạo tệp.
   const exportXlsx = () => run(async () => {
     await post('/exports', { fileName, sheet, rows: rows.length })
-    downloadXlsx(fileName, sheet, columns, rows)
+    downloadXlsx(fileName, sheet, columns, fetchRows ? await fetchRows() : rows)
   })
   return <>
     {canExport && <button disabled={disabled || busy || rows.length === 0} onClick={exportXlsx}>Xuất Excel</button>}
@@ -69,19 +70,11 @@ export function DoneMsg({ done: info }: { done: Info }) {
   return <div className="msg ok" role="status">{done.text}{done.links?.map(l => <button key={l.label} className="link" style={{ marginLeft: 8 }} onClick={() => navStore.go?.(l.screen, l.kind, l.intent)}>{l.label}</button>)}</div>
 }
 
-export function useCompanyName() {
-  const [name, setName] = useState('')
-  useEffect(() => { get<{ id: string; name: string }[]>('/me/companies').then(cs => setName(cs.find(c => c.id === session.companyId)?.name ?? '')).catch(() => undefined) }, [])
-  return name
-}
-
 /** Any report table on paper: company, title, period line, table with repeating header, signatures. Numeric columns use Vietnamese grouping from the exact string. */
 function TablePrint({ title, subtitle, columns, rows, onDone }: { title: string; subtitle: string; columns: Column[]; rows: Cell[][]; onDone: () => void }) {
-  const company = useCompanyName()
-  useEffect(() => { const t = setTimeout(() => { printSheet(); onDone() }, 150); return () => clearTimeout(t) }, [onDone])
   return (
-    <PrintSheet>
-      <div><b>{company}</b></div>
+    <PrintJob onDone={onDone}>
+      <div><b><PrintCompany /></b></div>
       <h1>{title.toUpperCase()}</h1>
       <div className="center">{subtitle}</div>
       <table>
@@ -93,7 +86,7 @@ function TablePrint({ title, subtitle, columns, rows, onDone }: { title: string;
       </table>
       <div className="signs"><div><b>Người lập biểu</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
       <div className="foot">HAK Accounting · in lúc <PrintedAt />. Mẫu in nội bộ, chưa đối chiếu mẫu sổ/báo cáo theo chế độ kế toán [CẦN XÁC MINH].</div>
-    </PrintSheet>
+    </PrintJob>
   )
 }
 
@@ -106,17 +99,6 @@ export function PrintedAt() {
     return () => window.removeEventListener('beforeprint', refresh)
   }, [])
   return <>{at}</>
-}
-
-/** A document laid out for paper, outside the app shell; shown only while printSheet() prints it. */
-export function PrintSheet({ children }: { children: ReactNode }) {
-  return createPortal(<div className="print-sheet">{children}</div>, document.body)
-}
-
-/** Prints only the PrintSheet content (window.print blocks until the print dialog closes). */
-export function printSheet() {
-  document.body.classList.add('print-sheet-mode')
-  try { window.print() } finally { document.body.classList.remove('print-sheet-mode') }
 }
 
 /** Modal dialog: Esc or the backdrop closes it (unless busy); focus moves into it and Tab stays inside it; Enter in a field runs onSubmit (pass it only when the form is valid). */

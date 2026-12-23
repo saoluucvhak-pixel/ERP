@@ -45,13 +45,25 @@ public sealed class PayrollPaymentService(HakDbContext db, SettlementService set
     }
 
     /// <summary>Lập lệnh thanh toán lương Nháp cho các khoản chọn (mỗi khoản một lệnh, đúng số còn nợ). Trả về các lệnh đã lập.</summary>
-    public async Task<IReadOnlyList<PaymentOrder>> CreateOrdersAsync(SessionContext ctx, Guid bankAccountId, IReadOnlyList<Guid> journalLineIds, DateOnly asOf)
+    public async Task<IReadOnlyList<PaymentOrder>> CreateOrdersAsync(SessionContext ctx, Guid bankAccountId, IReadOnlyList<Guid> journalLineIds, DateOnly asOf, IReadOnlyDictionary<Guid, decimal>? seen = null)
     {
         ctx.Require(Permissions.BankDocument);
         if (journalLineIds.Count == 0) throw new DomainException(ErrorCodes.ValidationFailed, "Chưa chọn khoản lương nào.");
         return await db.InTransactionAsync(async () =>
         {
             var queue = (await QueueAsync(ctx, asOf)).ToDictionary(r => r.JournalLineId);
+            // Số người lập đã xem và xác nhận phải đúng bằng số còn phải trả lúc ghi; lệch thì trả lại để xác nhận lại, không tự thay số và không lập một phần.
+            if (seen is not null)
+            {
+                var differences = new List<string>();
+                foreach (var id in journalLineIds.Distinct())
+                {
+                    if (!seen.TryGetValue(id, out var expected)) differences.Add("có khoản chưa kèm số đã xem");
+                    else if (queue.TryGetValue(id, out var now) && now.Open != expected) differences.Add($"{now.EmployeeCode} đã xem {expected.Vn()}, nay còn {now.Open.Vn()}");
+                }
+                if (differences.Count > 0)
+                    throw new DomainException(ErrorCodes.ConcurrencyConflict, $"Số còn phải trả đã thay đổi: {string.Join("; ", differences)}. Xem lại danh sách rồi xác nhận lập lệnh.");
+            }
             var created = new List<PaymentOrder>();
             foreach (var id in journalLineIds.Distinct())
             {

@@ -49,7 +49,7 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
         {
             var a = await ActiveAssetAsync(ctx, assetId);
             var r = new MaintenanceRequest { Id = Ids.New(), CompanyId = ctx.CompanyId, AssetId = a.Id, Priority = priority, Description = description.Trim(), ReportedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1,
-                Number = await NextNumberAsync(ctx.CompanyId, DateOnly.FromDateTime(clock.UtcNow), "YCSC") };
+                Number = await NextNumberAsync(ctx.CompanyId, clock.Today(), "YCSC") };
             db.MaintenanceRequests.Add(r);
             await audit.AppendAsync(ctx.CompanyId, ctx, "maintenance_request.create", "asset", a.Id.ToString(), new { r.Number, a.Code, priority }, r.RowVersion);
             await db.SaveChangesAsync();

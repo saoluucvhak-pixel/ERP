@@ -372,9 +372,10 @@ test('Quá 1.000 phiếu: thay kết quả đo của phiếu không nằm trong 
   await page.route('**/api/stock-documents', r => r.request().method() === 'GET' ? r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }) : r.continue())   // phiếu đã trôi khỏi 1.000 phiếu mới nhất
   await page.click('.quick-add-btn'); await page.click('.quick-add-pop >> text="Kiểm kê"'); await visible(page, 'button.primary:has-text("Kiểm kê")')
   await page.click('.toolbar button:text-is("MT / BDMT")')
-  const answers = ['55', 'E2E-2', 'Đo lại']
-  page.removeAllListeners('dialog'); page.on('dialog', x => x.accept(answers.shift()))
   await page.locator('tr', { hasText: 'E2E-1' }).locator('button:has-text("Thay")').click()
+  const box = page.getByRole('dialog', { name: 'Thay kết quả đo độ khô' }), inputs = box.locator('input')
+  await inputs.nth(0).fill('55'); await inputs.nth(1).fill('E2E-2'); await inputs.nth(2).fill('Đo lại')
+  await box.getByRole('button', { name: 'Đồng ý' }).click()
   await visible(page, `text=Đã thay thế kết quả đo ${d.number}`)
   await page.close()
 })
