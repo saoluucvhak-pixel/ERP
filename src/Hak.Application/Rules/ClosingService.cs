@@ -19,6 +19,14 @@ public sealed record ClosingStepInfo(int Sequence, string Description, string So
 public sealed record ClosingRuleSetInfo(Guid Id, string Code, int Version, string Status, DateOnly EffectiveFrom, DateOnly? EffectiveTo, string? Description,
     IReadOnlyList<ClosingStepInfo> Steps);
 
+public sealed record ClosingPreviewLine(string AccountCode, string AccountName, string Side, decimal Amount, string? PartnerName, string Description);
+
+/// <summary>Bản xem trước bút toán kết chuyển: quy tắc và phiên bản sẽ dùng, từng dòng, chứng từ kết chuyển đang có của kỳ. Không ghi gì.</summary>
+public sealed record ClosingPreview(string RuleSet, DateOnly EffectiveFrom, DateOnly? EffectiveTo, IReadOnlyList<ClosingPreviewLine> Lines, decimal Total,
+    Guid? VoucherId, string? VoucherNumber, string? VoucherStatus);
+
+public sealed record ClosingState(string? VoucherNumber, VoucherStatus? VoucherStatus, int ResidualCount, decimal Residual, string? ErrorCode, string? Error);
+
 /// <summary>
 /// GenerateClosingEntries (docs/03 §3). Produces one CLS Draft voucher per period from the active,
 /// versioned closing rule set. Idempotent: the voucher carries source HAK.CLOSING/&lt;period id&gt;, so a
@@ -41,7 +49,9 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
                 Id = Ids.New(), CompanyId = ctx.CompanyId, Code = code, Version = version, EffectiveFrom = effectiveFrom, EffectiveTo = effectiveTo,
                 Description = description, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
             };
+            if (effectiveTo is { } last && last < effectiveFrom) throw new DomainException(ErrorCodes.RuleInvalid, "Ngày hết hiệu lực trước ngày bắt đầu.");
             var seq = 0;
+            var used = new List<(string Prefix, string Step)>();
             foreach (var s in steps)
             {
                 var target = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.CompanyId == ctx.CompanyId && a.Code == s.TargetAccountCode)
@@ -51,6 +61,15 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
                 if (prefixes.Count == 0) throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{s.Description}' thiếu tài khoản nguồn.");
                 if (prefixes.Any(p => target.Code.StartsWith(p, StringComparison.Ordinal)))
                     throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{s.Description}': tài khoản đích nằm trong nhóm nguồn.");
+                if (!target.IsActive) throw new DomainException(ErrorCodes.AccountNotPostable, $"Tài khoản đích {target.Code} đã ngừng dùng.");
+                if (target.RequiresPartner) throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{s.Description}': tài khoản đích {target.Code} bắt buộc đối tượng nên bút toán kết chuyển không ghi sổ được.");
+                // Đích trả về nguồn của bước trước: số vừa kết chuyển lại quay về, tài khoản nguồn không tất toán.
+                if (used.FirstOrDefault(u => target.Code.StartsWith(u.Prefix, StringComparison.Ordinal)) is { Prefix: not null } loop)
+                    throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{s.Description}' chuyển ngược về {target.Code}, là nguồn của bước '{loop.Step}': các bước quay vòng.");
+                foreach (var prefix in prefixes)
+                    if (used.FirstOrDefault(u => u.Prefix.StartsWith(prefix, StringComparison.Ordinal) || prefix.StartsWith(u.Prefix, StringComparison.Ordinal)) is { Prefix: not null } dup)
+                        throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{s.Description}' lấy nguồn {prefix} trùng với bước '{dup.Step}' ({dup.Prefix}); mỗi tài khoản nguồn chỉ kết chuyển một lần.");
+                used.AddRange(prefixes.Select(x => (x, s.Description)));
                 set.Steps.Add(new ClosingStep { Id = Ids.New(), RuleSetId = set.Id, Sequence = ++seq, Description = s.Description, SourcePrefixes = string.Join(",", prefixes), TargetAccountId = target.Id });
             }
             db.ClosingRuleSets.Add(set);
@@ -81,7 +100,11 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
                       ?? throw new DomainException(ErrorCodes.NotFound, "Bộ quy tắc kết chuyển không tồn tại.");
             if (set.Status != RuleStatus.Draft) throw new DomainException(ErrorCodes.InvalidStateTransition, "Chỉ kích hoạt bộ quy tắc ở trạng thái Draft.");
             foreach (var old in await db.ClosingRuleSets.Where(r => r.CompanyId == ctx.CompanyId && r.Code == set.Code && r.Status == RuleStatus.Active).ToListAsync())
-                old.Status = RuleStatus.Retired;
+            {
+                // Bản mới bắt đầu sau: bản cũ vẫn áp dụng cho các kỳ trước đó (lập lại, đối chiếu năm cũ), chỉ kết thúc hiệu lực. Bản mới phủ hết thì bản cũ ngừng.
+                if (old.EffectiveFrom >= set.EffectiveFrom) old.Status = RuleStatus.Retired;
+                else if (old.EffectiveTo is null || old.EffectiveTo >= set.EffectiveFrom) old.EffectiveTo = set.EffectiveFrom.AddDays(-1);
+            }
             set.Status = RuleStatus.Active;
             set.ActivatedAt = clock.UtcNow;
             set.ActivatedBy = ctx.UserId;
@@ -97,6 +120,21 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
         var period = await db.AccountingPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.Id == periodId && p.CompanyId == ctx.CompanyId)
                      ?? throw new DomainException(ErrorCodes.PeriodNotFound, "Kỳ kế toán không tồn tại.");
         return await ComputeAsync(db, ctx.CompanyId, period);
+    }
+
+    /// <summary>Như <see cref="PreviewAsync"/> nhưng kèm tên tài khoản, đối tượng và chứng từ đang có để hiện trên màn hình.</summary>
+    public async Task<ClosingPreview> PreviewInfoAsync(SessionContext ctx, Guid periodId)
+    {
+        var (set, lines) = await PreviewAsync(ctx, periodId);
+        var accountIds = lines.Select(l => l.AccountId).Distinct().ToList();
+        var partnerIds = lines.Where(l => l.PartnerId != null).Select(l => l.PartnerId!.Value).Distinct().ToList();
+        var accounts = await db.Accounts.AsNoTracking().Where(a => accountIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id);
+        var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && partnerIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name);
+        var (_, live) = await SourceKeys.ResolveAsync(db, ctx.CompanyId, SourceSystem, periodId.ToString());
+        return new ClosingPreview($"{set.Code} v{set.Version}", set.EffectiveFrom, set.EffectiveTo,
+            lines.Select(l => new ClosingPreviewLine(accounts[l.AccountId].Code, accounts[l.AccountId].Name, l.Side == Side.Debit ? "D" : "C", l.Amount,
+                l.PartnerId is { } p ? partners.GetValueOrDefault(p) : null, l.Description ?? "")).ToList(),
+            lines.Where(l => l.Side == Side.Debit).Sum(l => l.Amount), live?.Id, live?.Number, live?.Status.ToString());
     }
 
     /// <summary>
@@ -159,6 +197,18 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
             }
         }
         return (set, lines);
+    }
+
+    /// <summary>Tình trạng kết chuyển của một kỳ, dùng cho bảng kiểm và màn xem trước. Residual = tổng số dư nguồn còn phải kết chuyển theo quy tắc hiện hành (sau khi đã ghi sổ thì là phát sinh thêm).</summary>
+    internal static async Task<ClosingState> StateAsync(HakDbContext db, Guid companyId, AccountingPeriod period)
+    {
+        var (_, live) = await SourceKeys.ResolveAsync(db, companyId, SourceSystem, period.Id.ToString());
+        try
+        {
+            var lines = (await ComputeAsync(db, companyId, period)).Lines;
+            return new ClosingState(live?.Number, live?.Status, lines.Count / 2, lines.Where(l => l.Side == Side.Debit).Sum(l => l.Amount), null, null);
+        }
+        catch (DomainException e) { return new ClosingState(live?.Number, live?.Status, 0, 0, e.Code, e.Message); }
     }
 
     public async Task<Voucher> GenerateAsync(SessionContext ctx, Guid periodId)

@@ -259,12 +259,17 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
     /// </summary>
     private async Task<ReportFacts> FactsAsync(Guid companyId, DateOnly fromDate, DateOnly toDate)
     {
+        // Bút toán đảo mang bản chất của bút toán gốc (BC03, KC06): đảo kết chuyển vẫn là kết chuyển, đảo đánh giá lại vẫn là đánh giá lại; chỉ đảo nghiệp vụ thường mới là REV.
         var rows = await (from l in db.JournalLines
                           join e in db.JournalEntries on l.JournalEntryId equals e.Id
                           join a in db.Accounts on l.AccountId equals a.Id
+                          join v in db.Vouchers on e.VoucherId equals v.Id
+                          join o in db.Vouchers on v.ReversesVoucherId equals (Guid?)o.Id into os
+                          from o in os.DefaultIfEmpty()
+                          let kind = o != null && (o.VoucherType == Domain.Vouchers.VoucherTypes.Closing || o.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation) ? o.VoucherType : e.VoucherType
                           where l.CompanyId == companyId && l.PostingDate <= toDate
-                          group l by new { a.Code, l.PartnerId, Before = l.PostingDate < fromDate || e.VoucherType == Domain.Vouchers.VoucherTypes.OpeningBalance, l.Side, Closing = e.VoucherType == Domain.Vouchers.VoucherTypes.Closing,
-                                           Reval = e.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation, Rev = e.VoucherType == Domain.Vouchers.VoucherTypes.Reversal } into g
+                          group l by new { a.Code, l.PartnerId, Before = l.PostingDate < fromDate || e.VoucherType == Domain.Vouchers.VoucherTypes.OpeningBalance, l.Side, Closing = kind == Domain.Vouchers.VoucherTypes.Closing,
+                                           Reval = kind == Domain.Vouchers.VoucherTypes.Revaluation, Rev = kind == Domain.Vouchers.VoucherTypes.Reversal } into g
                           select new { g.Key.Code, g.Key.PartnerId, g.Key.Before, g.Key.Side, g.Key.Closing, g.Key.Reval, g.Key.Rev, Total = g.Sum(x => x.Amount) }).AsNoTracking().ToListAsync();
         var facts = rows.GroupBy(r => (r.Code, r.PartnerId))
             .Select(g => new AccountFact(g.Key.Code, g.Key.PartnerId,
@@ -303,13 +308,15 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
                          join e in db.JournalEntries on l.JournalEntryId equals e.Id
                          join a in db.Accounts on l.AccountId equals a.Id
                          where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance
-                         select new { l.JournalEntryId, e.VoucherNumber, e.VoucherType, a.Code, l.Side, l.Amount, l.CashFlowCode }).AsNoTracking().ToList();
+                         join v in db.Vouchers on e.VoucherId equals v.Id
+                         let revaluation = e.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation || db.Vouchers.Any(o => o.Id == v.ReversesVoucherId && o.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation)
+                         select new { l.JournalEntryId, e.VoucherNumber, Revaluation = revaluation, a.Code, l.Side, l.Amount, l.CashFlowCode }).AsNoTracking().ToList();
             var items = new List<CashFlowItem>();
             var unclassified = new List<string>();
             // Revaluation of cash in foreign currency is never a receipt or payment: it is Mã 61 whatever the counter-account.
             foreach (var g in lines.GroupBy(x => (x.JournalEntryId, x.VoucherNumber)))
                 CashFlowBuilder.AddEntry(g.Key.VoucherNumber, g.Select(x => (x.Code, x.Side == Domain.Vouchers.Side.Debit, x.Amount,
-                        x.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation ? "61" : (string?)x.CashFlowCode)).ToList(),
+                        x.Revaluation ? "61" : (string?)x.CashFlowCode)).ToList(),
                     IsCash, TagsOf, items, unclassified);
             return (items, unclassified);
         }, () =>
@@ -379,6 +386,14 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
         var run = JsonSerializer.Deserialize<ReportRun>(s.ResultJson, Json)!;
         return (run, Hash(s.ResultJson) == s.Sha256, new ReportSnapshotInfo(s.Id, s.DefinitionCode, s.DefinitionVersion, s.DefinitionVerified,
             s.FromDate, s.ToDate, s.CompareFrom, s.CompareTo, s.Sha256, s.Note, s.CreatedAt, by));
+    }
+
+    /// <summary>Mẫu dùng cho màn tổng hợp: bản đã xác minh mới nhất; chưa có bản nào xác minh thì bản nháp mới nhất (người gọi phải ghi rõ là chưa xác minh). Bản nháp mới không tự thay bản đã xác minh.</summary>
+    public async Task<ReportDefinition?> CurrentTemplateAsync(SessionContext ctx, string code)
+    {
+        ctx.Require(Permissions.ReportView);
+        return await db.ReportDefinitions.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId && d.Code == code)
+            .OrderByDescending(d => d.Status == ReportDefinitionStatus.Verified).ThenByDescending(d => d.Version).FirstOrDefaultAsync();
     }
 
     private async Task<ReportDefinition> LoadAsync(SessionContext ctx, Guid id) =>

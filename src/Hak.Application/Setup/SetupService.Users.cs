@@ -177,6 +177,26 @@ public sealed partial class SetupService
         });
     }
 
+    public async Task<bool?> GetVatQuarterlyAsync(SessionContext ctx)
+    {
+        ctx.Require(Permissions.VoucherView);
+        return await db.Companies.AsNoTracking().Where(c => c.Id == ctx.CompanyId).Select(c => c.VatQuarterly).FirstAsync();
+    }
+
+    /// <summary>Kỳ kê khai GTGT của công ty (tháng / quý): dùng cho màn Khấu trừ và bảng kiểm đóng kỳ.</summary>
+    public async Task SetVatQuarterlyAsync(SessionContext ctx, bool quarterly)
+    {
+        ctx.Require(Permissions.ConfigManage);
+        await db.InTransactionAsync(async () =>
+        {
+            var company = await db.Companies.FirstAsync(c => c.Id == ctx.CompanyId);
+            if (company.VatQuarterly == quarterly) return;
+            await audit.AppendAsync(ctx.CompanyId, ctx, "company.vat_frequency", "company", company.Id.ToString(), new { old = company.VatQuarterly, quarterly });
+            company.VatQuarterly = quarterly;
+            await db.SaveChangesAsync();
+        });
+    }
+
     public async Task RevokeRoleAsync(Guid adminId, Guid userId, Guid companyId, string roleCode, string reason)
     {
         await RequireSystemAdminAsync(adminId);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { get, post, postRaw, type Period } from './api'
+import { get, post, postRaw, put, type Period } from './api'
 import { askText } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, useAction, FlowStrip, useCatalog, navStore } from './common'
 import { eInvoiceFromXml, type EInvoiceJson } from './einvoicexml'
@@ -244,10 +244,11 @@ function Offset() {
   const [info, setInfo] = useState('')
   const [inputs, setInputs] = useState<OffsetAccount[]>([])
   const [outputs, setOutputs] = useState<OffsetAccount[]>([])
-  const [quarterly, setQuarterly] = useState(() => { try { return localStorage.getItem('hak.vat.frequency') === 'quarter' } catch { return false } })
+  const [quarterly, setQuarterly] = useState(false)
+  const [company, setCompany] = useState<boolean | null>(null)   // kỳ kê khai đã khai cho công ty; null = chưa khai
   const { busy, error, run } = useAction()
   const ids = (l: OffsetAccount[]) => l.map(a => a.accountId)
-  useEffect(() => { run(async () => { const list = await get<Period[]>('/periods'); setPeriods(list); const open = list.filter(p => p.status === 'Open'); if (open.length) setPeriodId(open[0].id) }) }, [run])
+  useEffect(() => { run(async () => { const f = await get<{ quarterly: boolean | null }>('/settings/vat-frequency'); setCompany(f.quarterly); setQuarterly(f.quarterly === true); const list = await get<Period[]>('/periods'); setPeriods(list); const open = list.filter(p => p.status === 'Open'); if (open.length) setPeriodId(open[0].id) }) }, [run])
   const view = () => run(async () => {
     setInfo('')
     const q = new URLSearchParams({ periodId, quarterly: String(quarterly) })
@@ -271,10 +272,9 @@ function Offset() {
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       <div className="form-row">
-        <label>Kỳ kê khai <select value={quarterly ? 'quarter' : 'month'} onChange={e => {
-          const q = e.target.value === 'quarter'; setQuarterly(q); setData(null)
-          try { localStorage.setItem('hak.vat.frequency', q ? 'quarter' : 'month') } catch { /* chỉ là tùy chọn hiển thị */ }
-        }}><option value="month">Theo tháng</option><option value="quarter">Theo quý</option></select></label>
+        <label>Kỳ kê khai <select value={quarterly ? 'quarter' : 'month'} onChange={e => { setQuarterly(e.target.value === 'quarter'); setData(null) }}><option value="month">Theo tháng</option><option value="quarter">Theo quý</option></select></label>
+        {company !== quarterly && <button disabled={busy} title="Cần quyền thiết lập. Bảng kiểm khóa sổ dùng kỳ kê khai này." onClick={() => run(async () => { await put('/settings/vat-frequency', { quarterly }); setCompany(quarterly) })}>
+          {company == null ? 'Lưu làm kỳ kê khai của công ty' : `Đổi kỳ kê khai của công ty sang theo ${quarterly ? 'quý' : 'tháng'}`}</button>}
         <label>{quarterly ? 'Quý chứa tháng' : 'Kỳ kế toán'} <select value={periodId} onChange={e => { setPeriodId(e.target.value); setData(null) }}>
           {sorted.map(p => <option key={p.id} value={p.id}>{formatDate(p.startDate).slice(3)}{p.status === 'Locked' ? ' (đã khóa)' : ''}</option>)}</select></label>
         <button disabled={busy || !periodId} onClick={view}>Xem trước</button>

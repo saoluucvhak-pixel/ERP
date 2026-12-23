@@ -129,10 +129,7 @@ public static class Phase2Endpoints
         api.MapPost("/closing/rule-sets/{id:guid}/activate", async (HttpContext http, Guid id, ClosingService s) =>
         { await s.ActivateRuleSetAsync(await http.SessionAsync(), id); return Results.NoContent(); });
         api.MapGet("/closing/preview", async (HttpContext http, Guid periodId, ClosingService s) =>
-        {
-            var (set, lines) = await s.PreviewAsync(await http.SessionAsync(), periodId);
-            return Results.Ok(new { ruleSet = $"{set.Code} v{set.Version}", lines });
-        });
+            Results.Ok(await s.PreviewInfoAsync(await http.SessionAsync(), periodId)));
         api.MapPost("/closing/generate", async (HttpContext http, PeriodRequest r, ClosingService s) =>
             Results.Ok(VoucherDto.From(await s.GenerateAsync(await http.SessionAsync(), r.PeriodId))));
     }

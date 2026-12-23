@@ -5007,6 +5007,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("text")
                         .HasColumnName("tax_code");
 
+                    b.Property<bool?>("VatQuarterly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("vat_quarterly");
+
                     b.HasKey("Id")
                         .HasName("pk_companies");
 

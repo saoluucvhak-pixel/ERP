@@ -18,6 +18,8 @@ public sealed record BootstrapRequest(string UserName, string FullName, string P
 public sealed record CreateUserRequest(string UserName, string FullName, string Password, bool IsSystemAdmin = false);
 public sealed record GrantRequest(Guid UserId, Guid CompanyId, string RoleCode);
 public sealed record ApprovalPolicyRequest(bool RequireDistinctApprover);
+public sealed record VatFrequencyRequest(bool Quarterly);
+public sealed record LockPeriodRequest(IReadOnlyList<Hak.Application.Setup.CloseConfirmation>? Confirmations, string? Fingerprint);
 public sealed record RoleRequest(string Code, string Name, List<string> Permissions);
 public sealed record RegimeVersionRequest(string RegimeCode, string RegimeName, string VersionCode, DateOnly EffectiveFrom, DateOnly? EffectiveTo, List<LegalSourceInput> Sources);
 public sealed record VerifyRequest(string Note);
@@ -112,6 +114,9 @@ public static class Endpoints
             Results.Ok(new { requireDistinctApprover = await s.GetRequireDistinctApproverAsync(await http.SessionAsync()) }));
         api.MapPut("/settings/approval", async (HttpContext http, ApprovalPolicyRequest r, SetupService s) =>
         { await s.SetRequireDistinctApproverAsync(await http.SessionAsync(), r.RequireDistinctApprover); return Results.NoContent(); });
+        api.MapGet("/settings/vat-frequency", async (HttpContext http, SetupService s) => Results.Ok(new { quarterly = await s.GetVatQuarterlyAsync(await http.SessionAsync()) }));
+        api.MapPut("/settings/vat-frequency", async (HttpContext http, VatFrequencyRequest r, SetupService s) =>
+        { await s.SetVatQuarterlyAsync(await http.SessionAsync(), r.Quarterly); return Results.NoContent(); });
         api.MapPost("/fiscal-years", async (HttpContext http, FiscalYearRequest r, SetupService s) =>
         {
             var fy = await s.CreateFiscalYearAsync(await http.SessionAsync(), r.Code, r.StartDate, r.EndDate);
@@ -125,9 +130,9 @@ public static class Endpoints
         });
         // Bảng kiểm đóng kỳ (Đợt 5): lỗi chặn / cần xác nhận / chuyển kỳ hợp lệ; khóa theo bảng kiểm từ chối khi còn lỗi chặn.
         api.MapGet("/periods/{id:guid}/close-checklist", async (HttpContext http, Guid id, Hak.Application.Setup.PeriodCloseChecklistService s) => Results.Ok(await s.ForPeriodAsync(await http.SessionAsync(), id)));
-        api.MapPost("/periods/{id:guid}/lock-checked", async (HttpContext http, Guid id, Hak.Application.Setup.PeriodCloseChecklistService s) => { await s.LockCheckedAsync(await http.SessionAsync(), id); return Results.NoContent(); });
+        api.MapPost("/periods/{id:guid}/lock-checked", async (HttpContext http, Guid id, [Microsoft.AspNetCore.Mvc.FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] LockPeriodRequest? r, Hak.Application.Setup.PeriodCloseChecklistService s) => { await s.LockCheckedAsync(await http.SessionAsync(), id, r?.Confirmations, r?.Fingerprint); return Results.NoContent(); });
         // Khóa kỳ luôn đi qua bảng kiểm đóng kỳ (không còn đường khóa thẳng bỏ qua lỗi chặn).
-        api.MapPost("/periods/{id:guid}/lock", async (HttpContext http, Guid id, Hak.Application.Setup.PeriodCloseChecklistService s) => { await s.LockCheckedAsync(await http.SessionAsync(), id); return Results.NoContent(); });
+        api.MapPost("/periods/{id:guid}/lock", async (HttpContext http, Guid id, [Microsoft.AspNetCore.Mvc.FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] LockPeriodRequest? r, Hak.Application.Setup.PeriodCloseChecklistService s) => { await s.LockCheckedAsync(await http.SessionAsync(), id, r?.Confirmations, r?.Fingerprint); return Results.NoContent(); });
         api.MapPost("/periods/{id:guid}/reopen", async (HttpContext http, Guid id, ReasonRequest r, SetupService s) => { await s.ReopenPeriodAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
 
         api.MapGet("/accounts", async (HttpContext http, HakDbContext db) =>

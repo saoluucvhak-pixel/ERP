@@ -2394,7 +2394,7 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         using var fx = await SetupAsync();
         var (h, s) = (fx.H, fx.S);
         await Phase2Fixture.ConfigureAsync(h, s);
-        var check = new Hak.Application.Setup.PeriodCloseChecklistService(s.Db, s.Stock, s.Settlement, s.Assets, s.Loans, fx.Inv, s.Setup, new Hak.Application.Tax.VatOffsetService(s.Db, s.Engine));
+        var check = new Hak.Application.Setup.PeriodCloseChecklistService(s.Db, s.Stock, s.Settlement, s.Assets, s.Loans, fx.Inv, s.Setup, new Hak.Application.Tax.VatOffsetService(s.Db, s.Engine), s.Audit);
         var march = await s.Db.AccountingPeriods.AsNoTracking().SingleAsync(p => p.PeriodNo == 3);
         string Sev(Hak.Application.Setup.PeriodCloseChecklist c, string code) => c.Items.Single(i => i.Code == code).Severity;
 
@@ -2409,7 +2409,8 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         var set = await s.Closing.CreateRuleSetAsync(h.Admin, "CLOSE-CHK", new(2026, 1, 1), null, [new Hak.Application.Rules.ClosingStepInput("DT", "REV", "RESULT")]);
         await s.Closing.ActivateRuleSetAsync(h.Admin, set.Id);
         var withRules = await check.ForPeriodAsync(h.Auditor, march.Id);
-        Assert.Equal("Confirm", Sev(withRules, "CLOSING_VOUCHER"));
+        Assert.Equal("Ok", Sev(withRules, "CLOSING_VOUCHER"));          // chưa có doanh thu: đã kiểm tra, không phát sinh
+        Assert.Equal("Confirm", Sev(clean, "CLOSING_VOUCHER"));            // trước đó chưa có bộ quy tắc: vẫn hiện để người khóa kỳ biết
         Assert.True(withRules.CanLock);
 
         // An approved-but-unposted voucher is a blocking error: the checked lock refuses, the checklist says why.
@@ -2424,7 +2425,8 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
 
         // Once it is posted the carry-over items do not stop the lock.
         await s.Engine.PostAsync(h.Approver, v.Id);
-        await check.LockCheckedAsync(h.Approver, march.Id);
+        Assert.Equal(ErrorCodes.ReasonRequired, await CodeOf(() => check.LockCheckedAsync(h.Approver, march.Id)));      // mục "cần xác nhận" phải có lý do
+        await check.LockCheckedAsync(h.Approver, march.Id, (await check.ForPeriodAsync(h.Approver, march.Id)).Items.Where(i => i.Severity == "Confirm").Select(i => new Hak.Application.Setup.CloseConfirmation(i.Code, "Chấp nhận")).ToList());
         Assert.Equal(Hak.Domain.Organization.PeriodStatus.Locked, (await s.Db.AccountingPeriods.AsNoTracking().SingleAsync(p => p.Id == march.Id)).Status);
         Assert.Equal("Locked", (await check.ForPeriodAsync(h.Auditor, march.Id)).Status);
     }

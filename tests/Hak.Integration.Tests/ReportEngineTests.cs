@@ -74,7 +74,7 @@ public class ReportEngineTests
 
         var result = await analysis.AnalyseAsync(h.Auditor, new(2026, 1, 1), new(2026, 3, 31));
         Assert.False(result.TemplatesVerified);
-        Assert.Equal(new DateOnly(2025, 10, 3), result.PreviousFrom);              // kỳ trước cùng độ dài, liền trước
+        Assert.Equal(new DateOnly(2025, 10, 1), result.PreviousFrom);              // kỳ tròn quý: kỳ trước là trọn quý IV/2025
         var by = result.Ratios.ToDictionary(r => r.Name);
         Assert.Equal(3.7m, by["Hệ số nợ"].Current);                              // 50 / 1.350
         Assert.Equal(96.3m, by["Hệ số vốn tự có"].Current);                      // 1.300 / 1.350

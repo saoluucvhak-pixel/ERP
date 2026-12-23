@@ -20,11 +20,15 @@ public sealed class FinancialAnalysisService(ReportService reports)
         ctx.Require(Permissions.ReportView);
         if (to < from) throw new DomainException(ErrorCodes.ValidationFailed, "Đến ngày phải sau từ ngày.");
         var length = to.DayNumber - from.DayNumber + 1;
-        var prevTo = from.AddDays(-1); var prevFrom = prevTo.AddDays(-(length - 1));
+        // Kỳ trước liền kề: kỳ tròn tháng (tháng, quý, năm) thì lùi đúng số tháng, không lùi theo số ngày (tháng 2, năm nhuận, quý 90–92 ngày); kỳ lẻ mới lùi theo số ngày.
+        var prevTo = from.AddDays(-1);
+        var wholeMonths = from.Day == 1 && to.AddDays(1).Day == 1;
+        var prevFrom = wholeMonths ? from.AddMonths(-(to.Year * 12 + to.Month - from.Year * 12 - from.Month + 1)) : prevTo.AddDays(-(length - 1));
+        var prevLength = prevTo.DayNumber - prevFrom.DayNumber + 1;
 
         async Task<(ReportRun Cur, ReportRun Prev, bool Verified)> RunAsync(string code)
         {
-            var def = (await reports.ListAsync(ctx)).Where(d => d.Code == code).OrderByDescending(d => d.Version).FirstOrDefault()
+            var def = await reports.CurrentTemplateAsync(ctx, code)
                       ?? throw new DomainException(ErrorCodes.NotFound, $"Chưa nhập mẫu {code} (ở Tổng hợp → Báo cáo theo mẫu); cần mẫu để tính chỉ số.");
             var run = await reports.RunAsync(ctx, def.Id, from, to, prevFrom, prevTo);
             return (run, run, run.Verified);
@@ -38,6 +42,6 @@ public sealed class FinancialAnalysisService(ReportService reports)
             return code => map.GetValueOrDefault(code);
         }
         return new FinancialAnalysis(from, to, prevFrom, prevTo, v1 && v2,
-            FinancialRatios.Compute(Pick(b01, true), Pick(b01, false), Pick(b02, true), Pick(b02, false), length, length));
+            FinancialRatios.Compute(Pick(b01, true), Pick(b01, false), Pick(b02, true), Pick(b02, false), prevLength, length));
     }
 }

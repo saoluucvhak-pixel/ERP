@@ -4928,6 +4928,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("tax_code");
 
+                    b.Property<bool?>("VatQuarterly")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("vat_quarterly");
+
                     b.HasKey("Id")
                         .HasName("pk_companies");
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, type Period } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, useAction, useCatalog } from './common'
+import { AccountSelect, ErrorBox, navStore, useAction, useCatalog } from './common'
 import { formatDate, formatMoney, formatMonth, parseMoney } from './money'
 
 interface CostObject { id: string; code: string; name: string; itemId: string; wipAccountId: string; plannedUnitCost: string; isActive: boolean }
@@ -19,7 +19,7 @@ export function PeriodCostingView() {
   const [periods, setPeriods] = useState<Period[]>([])
   const [runs, setRuns] = useState<Run[]>([])
   const [form, setForm] = useState({ code: '', name: '', itemId: '', wipAccountId: '', plannedUnitCost: '' })
-  const [pick, setPick] = useState({ costObjectId: '', periodId: '', closingWip: '0', note: '' })
+  const [pick, setPick] = useState({ costObjectId: '', periodId: navStore.intent?.periodId ?? '', closingWip: '0', note: '' })
   const [preview, setPreview] = useState<Preview | null>(null)
   const [info, setInfo] = useState('')
   const { busy, error, run } = useAction()

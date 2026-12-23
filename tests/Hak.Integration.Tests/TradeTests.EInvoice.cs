@@ -330,7 +330,7 @@ public partial class TradeTests
         await fx.S.Db.Database.ExecuteSqlRawAsync("UPDATE e_invoice_documents SET post_error = 'ghi chú' WHERE status = 2");   // ghi chú lỗi vẫn đổi được
         await fx.S.Db.Database.ExecuteSqlRawAsync("UPDATE e_invoice_documents SET post_error = NULL WHERE status = 2");
 
-        var check = new Hak.Application.Setup.PeriodCloseChecklistService(fx.S.Db, fx.S.Stock, fx.S.Settlement, fx.S.Assets, fx.S.Loans, fx.Inv, fx.S.Setup, new VatOffsetService(fx.S.Db, fx.S.Engine));
+        var check = new Hak.Application.Setup.PeriodCloseChecklistService(fx.S.Db, fx.S.Stock, fx.S.Settlement, fx.S.Assets, fx.S.Loans, fx.Inv, fx.S.Setup, new VatOffsetService(fx.S.Db, fx.S.Engine), fx.S.Audit);
         var march = await fx.S.Db.AccountingPeriods.AsNoTracking().SingleAsync(p => p.PeriodNo == 3);
         Assert.Equal("Ok", (await check.ForPeriodAsync(fx.H.Auditor, march.Id)).Items.Single(i => i.Code == "EINVOICE_PENDING").Severity);
         sim.FailTransientCalls = 1;
@@ -361,7 +361,7 @@ public partial class TradeTests
 
         var listed = Assert.Single(await risk.ListAsync(fx.H.Auditor, D(3, 25)));
         Assert.Equal((true, "Received"), (listed.Overdue, listed.Status));                                           // quá hạn 20/3 chưa phản hồi
-        var check = new Hak.Application.Setup.PeriodCloseChecklistService(fx.S.Db, fx.S.Stock, fx.S.Settlement, fx.S.Assets, fx.S.Loans, fx.Inv, fx.S.Setup, new VatOffsetService(fx.S.Db, fx.S.Engine));
+        var check = new Hak.Application.Setup.PeriodCloseChecklistService(fx.S.Db, fx.S.Stock, fx.S.Settlement, fx.S.Assets, fx.S.Loans, fx.Inv, fx.S.Setup, new VatOffsetService(fx.S.Db, fx.S.Engine), fx.S.Audit);
         var march = await fx.S.Db.AccountingPeriods.AsNoTracking().SingleAsync(p => p.PeriodNo == 3);
         Assert.Equal("Confirm", (await check.ForPeriodAsync(fx.H.Auditor, march.Id)).Items.Single(i => i.Code == "EINVOICE_RISK_NOTICE").Severity);
 

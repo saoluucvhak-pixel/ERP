@@ -20,6 +20,8 @@ public sealed class Company
     public bool RequireSalesAdjustmentApproval { get; set; }
     /// <summary>Cách hạch toán chiết khấu thương mại được hưởng (chiều mua) bằng hóa đơn điều chỉnh: định giá lại hàng còn tồn / giá vốn hàng đã xuất, hoặc ghi giảm giá vốn ngay.</summary>
     public PurchaseRebatePolicy PurchaseRebatePolicy { get; set; }
+    /// <summary>Công ty khấu trừ, kê khai GTGT theo quý. Null = chưa khai báo (bảng kiểm coi như theo tháng và nhắc khai báo).</summary>
+    public bool? VatQuarterly { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
