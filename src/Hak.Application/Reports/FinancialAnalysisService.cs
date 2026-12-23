@@ -7,10 +7,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Application.Reports;
 
-public sealed record FinancialAnalysis(DateOnly From, DateOnly To, DateOnly PreviousFrom, DateOnly PreviousTo, bool TemplatesVerified, IReadOnlyList<RatioRow> Ratios);
+public sealed record FinancialAnalysis(DateOnly From, DateOnly To, DateOnly PreviousFrom, DateOnly PreviousTo, bool TemplatesVerified, IReadOnlyList<RatioRow> Ratios,
+    string PositionForm = "B01-DN", string IncomeForm = "B02-DN", IReadOnlyList<string>? Notes = null);
 
 /// <summary>
-/// Phân tích tài chính: chạy mẫu B01-DN và B02-DN đã nhập của công ty cho kỳ này và kỳ trước (cùng độ dài, liền trước) rồi tính các chỉ số theo mã số chỉ tiêu
+/// Phân tích tài chính: chạy mẫu B01, B02 theo chế độ kế toán của năm (DN hoặc DNN) cho kỳ này và kỳ trước (cùng độ dài, liền trước) rồi tính các chỉ số theo mã số chỉ tiêu
 /// (<see cref="FinancialRatios"/>). Chỉ đọc sổ đã ghi, không lưu. Không có mẫu thì báo rõ để nhập mẫu trước.
 /// </summary>
 public sealed class FinancialAnalysisService(ReportService reports)
@@ -26,22 +27,22 @@ public sealed class FinancialAnalysisService(ReportService reports)
         var prevFrom = wholeMonths ? from.AddMonths(-(to.Year * 12 + to.Month - from.Year * 12 - from.Month + 1)) : prevTo.AddDays(-(length - 1));
         var prevLength = prevTo.DayNumber - prevFrom.DayNumber + 1;
 
-        async Task<(ReportRun Cur, ReportRun Prev, bool Verified)> RunAsync(string code)
+        async Task<ReportRun> RunAsync(StatementKind kind)
         {
-            var def = await reports.CurrentTemplateAsync(ctx, code)
-                      ?? throw new DomainException(ErrorCodes.NotFound, $"Chưa nhập mẫu {code} (ở Tổng hợp → Báo cáo theo mẫu); cần mẫu để tính chỉ số.");
-            var run = await reports.RunAsync(ctx, def.Id, from, to, prevFrom, prevTo);
-            return (run, run, run.Verified);
+            var (set, form, def, regime) = await reports.StatementAsync(ctx, kind, to);
+            if (set is null) throw new DomainException(ErrorCodes.NotFound, $"Phần mềm chưa có bộ mẫu báo cáo của chế độ {regime}.");
+            if (def is null) throw new DomainException(ErrorCodes.NotFound, $"Chưa nhập mẫu {form} (ở Tổng hợp → Báo cáo theo mẫu); cần mẫu để tính chỉ số.");
+            return await reports.RunAsync(ctx, def.Id, from, to, prevFrom, prevTo);
         }
-        var (b01, _, v1) = await RunAsync("B01-DN");
-        var (b02, _, v2) = await RunAsync("B02-DN");
+        var b01 = await RunAsync(StatementKind.Position);
+        var b02 = await RunAsync(StatementKind.Income);
 
         static Func<string, decimal?> Pick(ReportRun r, bool compare)
         {
             var map = r.Lines.Where(l => l.Error is null).GroupBy(l => l.Code).ToDictionary(g => g.Key, g => compare ? g.First().CompareValue : g.First().Value);
             return code => map.GetValueOrDefault(code);
         }
-        return new FinancialAnalysis(from, to, prevFrom, prevTo, v1 && v2,
-            FinancialRatios.Compute(Pick(b01, true), Pick(b01, false), Pick(b02, true), Pick(b02, false), prevLength, length));
+        return new FinancialAnalysis(from, to, prevFrom, prevTo, b01.Verified && b02.Verified,
+            FinancialRatios.Compute(Pick(b01, true), Pick(b01, false), Pick(b02, true), Pick(b02, false), prevLength, length, b01.Code, b02.Code), b01.Code, b02.Code, b01.RegimeNotes);
     }
 }

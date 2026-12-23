@@ -162,6 +162,13 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                                                     && (Domain.Tax.DeclarationStatus)entry.OriginalValues[nameof(Domain.Tax.TaxDeclaration.Status)]! == Domain.Tax.DeclarationStatus.Filed:
                     throw Immutable("Tờ khai đã nộp không được sửa/xóa; lập tờ khai bổ sung theo quy định.");
 
+                case Domain.Regime.AccountCodeHistory when entry.State is EntityState.Modified or EntityState.Deleted:
+                case Domain.Regime.RegimeChange when entry.State == EntityState.Deleted:
+                    throw Immutable("Hồ sơ chuyển chế độ và số hiệu tài khoản cũ không được sửa hoặc xóa.");
+                case Domain.Regime.RegimeChange when entry.State == EntityState.Modified
+                                                     && (Domain.Regime.RegimeChangeStatus)entry.OriginalValues[nameof(Domain.Regime.RegimeChange.Status)]! != Domain.Regime.RegimeChangeStatus.Draft:
+                    throw Immutable("Hồ sơ chuyển chế độ đã áp dụng hoặc đã hủy, không sửa tiếp.");
+
                 case Domain.Tax.TaxDossierEvent or Domain.Tax.TaxFormVerification or Domain.Tax.TaxObligationEntry when entry.State is EntityState.Modified or EntityState.Deleted:
                     throw Immutable("Nhật ký hồ sơ thuế, xác nhận mẫu và sổ nghĩa vụ thuế chỉ được thêm; ghi sai thì thêm dòng ngược.");
 

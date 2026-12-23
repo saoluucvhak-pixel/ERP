@@ -41,11 +41,14 @@ public static class VoucherTypes
     /// <summary>Loan interest accrual run.</summary>
     public const string LoanInterest = "LIA";
 
+    /// <summary>Tách số dư khi chuyển chế độ kế toán (ngày đầu năm): thuộc số dư đầu kỳ của năm mới, không phải phát sinh.</summary>
+    public const string RegimeConversion = "RCV";
+
     /// <summary>Source systems whose vouchers may only be reversed through their own module.</summary>
-    public static readonly IReadOnlySet<string> ModuleOwnedSources = new HashSet<string> { "HAK.STOCK", "HAK.COSTING", "HAK.INVOICE", "HAK.ASSET", "HAK.FX", "HAK.LOAN", "HAK.PRODUCTION" };
+    public static readonly IReadOnlySet<string> ModuleOwnedSources = new HashSet<string> { "HAK.STOCK", "HAK.COSTING", "HAK.INVOICE", "HAK.ASSET", "HAK.FX", "HAK.LOAN", "HAK.PRODUCTION", "HAK.REGIME" };
 
     public static readonly IReadOnlySet<string> All =
-        new HashSet<string> { General, Closing, Allocation, Adjustment, Reversal, Revaluation, OpeningBalance, CashReceipt, CashPayment, BankReceipt, BankPayment, InventoryReceipt, InventoryIssue, InventoryCosting, PurchaseInvoice, SalesInvoice, Depreciation, AssetDisposal, LoanInterest };
+        new HashSet<string> { General, Closing, Allocation, Adjustment, Reversal, Revaluation, OpeningBalance, CashReceipt, CashPayment, BankReceipt, BankPayment, InventoryReceipt, InventoryIssue, InventoryCosting, PurchaseInvoice, SalesInvoice, Depreciation, AssetDisposal, LoanInterest, RegimeConversion };
 
     /// <summary>Business-document types: created only through the posting-rule engine, never as free-form vouchers.</summary>
     public static readonly IReadOnlySet<string> RuleDriven =

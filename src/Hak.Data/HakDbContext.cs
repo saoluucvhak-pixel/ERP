@@ -111,6 +111,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<EInvoiceStatusChange> EInvoiceStatusChanges => Set<EInvoiceStatusChange>();
     public DbSet<TaxDeclaration> TaxDeclarations => Set<TaxDeclaration>();
     public DbSet<TaxDeclarationLine> TaxDeclarationLines => Set<TaxDeclarationLine>();
+    public DbSet<RegimeChange> RegimeChanges => Set<RegimeChange>();
+    public DbSet<AccountCodeHistory> AccountCodeHistories => Set<AccountCodeHistory>();
     public DbSet<TaxDossier> TaxDossiers => Set<TaxDossier>();
     public DbSet<TaxDossierLine> TaxDossierLines => Set<TaxDossierLine>();
     public DbSet<TaxDossierEvent> TaxDossierEvents => Set<TaxDossierEvent>();
@@ -219,6 +221,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         {
             e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique();
             e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            // RegimeVersionId không khai khóa ngoại: thêm khóa ngoại trên SQLite buộc dựng lại bảng fiscal_years; giá trị chỉ do dịch vụ gán từ phiên bản có thật.
             e.HasMany(x => x.Periods).WithOne().HasForeignKey(x => x.FiscalYearId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_fiscal_years_dates", "end_date >= start_date"));
         });
@@ -606,6 +609,24 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.Property(x => x.RowVersion).IsConcurrencyToken();
         });
         b.Entity<TaxDeclarationLine>(e => e.HasIndex(x => new { x.DeclarationId, x.IndicatorCode }).IsUnique());
+        b.Entity<RegimeChange>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.EffectiveDate });
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<AccountingRegimeVersion>().WithMany().HasForeignKey(x => x.FromVersionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<AccountingRegimeVersion>().WithMany().HasForeignKey(x => x.ToVersionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<FiscalYear>().WithMany().HasForeignKey(x => x.FiscalYearId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Voucher>().WithMany().HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.NoticeNo).HasMaxLength(100); e.Property(x => x.ResultHash).HasMaxLength(64);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+        });
+        b.Entity<AccountCodeHistory>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.ValidTo }); e.HasIndex(x => new { x.ChangeId, x.AccountId }).IsUnique();
+            e.HasOne<RegimeChange>().WithMany().HasForeignKey(x => x.ChangeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Code).HasMaxLength(30); e.Property(x => x.Name).HasMaxLength(250);
+        });
         b.Entity<TaxDossier>(e =>
         {
             e.HasIndex(x => new { x.CompanyId, x.FormCode, x.PeriodFrom, x.PeriodTo, x.UnitScope, x.SupplementNo, x.Attempt }).IsUnique();

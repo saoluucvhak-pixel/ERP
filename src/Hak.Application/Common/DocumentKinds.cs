@@ -26,7 +26,7 @@ public static class DocumentKinds
         V(VoucherTypes.General, "Chứng từ ghi sổ chung", "Kế toán tổng hợp"), V(VoucherTypes.Closing, "Bút toán kết chuyển", "Kế toán tổng hợp"),
         V(VoucherTypes.Allocation, "Bút toán phân bổ", "Kế toán tổng hợp"), V(VoucherTypes.Adjustment, "Bút toán điều chỉnh", "Kế toán tổng hợp"),
         V(VoucherTypes.Reversal, "Bút toán đảo", "Kế toán tổng hợp"), V(VoucherTypes.Revaluation, "Đánh giá lại ngoại tệ", "Kế toán tổng hợp"),
-        V(VoucherTypes.OpeningBalance, "Số dư đầu kỳ", "Kế toán tổng hợp"),
+        V(VoucherTypes.OpeningBalance, "Số dư đầu kỳ", "Kế toán tổng hợp"), V(VoucherTypes.RegimeConversion, "Tách số dư khi chuyển chế độ", "Kế toán tổng hợp"),
         // Tiền
         V(VoucherTypes.CashReceipt, "Phiếu thu", "Tiền"), V(VoucherTypes.CashPayment, "Phiếu chi", "Tiền"),
         V(VoucherTypes.BankReceipt, "Giấy báo Có", "Tiền"), V(VoucherTypes.BankPayment, "Giấy báo Nợ", "Tiền"),
