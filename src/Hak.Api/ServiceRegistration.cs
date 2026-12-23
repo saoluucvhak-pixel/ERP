@@ -48,6 +48,8 @@ public static class ServiceRegistration
         services.AddScoped<HomeService>();
         services.AddScoped<Hak.Application.Reports.FinancialAnalysisService>();
         services.AddScoped<Hak.Application.Reports.DashboardOverviewService>();
+        services.AddScoped<Hak.Application.Reports.ClassificationReviewService>();
+        services.AddScoped<Hak.Application.Reports.ReportNarrativeService>();
         services.AddScoped<PayrollPaymentService>();
         services.AddScoped<Hak.Application.Assets.AssetCycleService>();
         services.AddScoped<Hak.Application.Assets.AssetRepairService>();

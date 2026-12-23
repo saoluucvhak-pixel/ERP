@@ -1,7 +1,7 @@
 // Prompt V13 (23/12/2026): đường đi của dữ liệu giữa các màn mới nối (LT26, LT31, LT33) và hộp nhập trong phần mềm.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, confirmedOrder, ctx, goScreen, isoToday, labelled, newPartner, open, postedInvoice, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
+import { call, confirmedOrder, ctx, goScreen, isoToday, labelled, newPartner, open, postedInvoice, postedJournal, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
 
 const api = (path) => call('GET', path, null, ctx.preparerToken, ctx.company)
 
@@ -183,4 +183,40 @@ test('Xác minh mẫu báo cáo trong hộp riêng: đúng mã và phiên bản,
   assert.equal(await box.count(), 0)
   const saved = (await call('GET', '/report-definitions', null, ctx.preparerToken, ctx.company)).find(d => d.id === def.id)
   assert.deepEqual([saved.status, saved.verificationNote], ['Verified', 'Đối chiếu số liệu thử'])
+})
+
+test('Thuyết minh bằng lời: lấy đề mục từ tệp khung, soạn, người khác duyệt; mục đã duyệt chỉ lập bản mới', async () => {
+  const maker = await open('ketoan')
+  await goScreen(maker, 'reports')
+  const tab = p => p.getByRole('button', { name: 'Thuyết minh bằng lời' }).click()
+  await tab(maker)
+  await maker.locator('input[type=file]').setInputFiles({ name: 'khung.md', mimeType: 'text/markdown', buffer: Buffer.from('## I. Đặc điểm\n1. Hình thức sở hữu vốn.\n2. Lĩnh vực kinh doanh.\n') })
+  await maker.getByText('Đã thêm 2 đề mục').waitFor()
+  await maker.locator('tr', { hasText: 'Lĩnh vực kinh doanh' }).getByRole('button', { name: 'Sửa' }).click()
+  await maker.locator('.modal textarea').fill('Sản xuất hàng thử nghiệm')
+  await maker.getByRole('button', { name: 'Lưu bản nháp' }).click()
+  await maker.getByText('Đã lưu bản nháp mục I.2.').waitFor()
+  assert.equal(await maker.getByRole('button', { name: 'Duyệt', exact: true }).count(), 0)
+
+  const chief = await open('ktt')
+  await goScreen(chief, 'reports'); await tab(chief)
+  const row = chief.locator('tr', { hasText: 'Lĩnh vực kinh doanh' })
+  await row.getByRole('button', { name: 'Duyệt', exact: true }).click()
+  await chief.getByText('Đã duyệt mục I.2.').waitFor()
+  await row.getByRole('button', { name: 'Lập bản mới' }).waitFor()
+  assert.match(await row.textContent(), /Sản xuất hàng thử nghiệm.*Đã duyệt · bản 1/s)
+})
+
+test('Rà phân loại: nêu đúng tài khoản còn số dư mà mẫu bỏ sót', async () => {
+  await postedJournal('Góp vốn thử', [{ accountId: ctx.A('CASH'), side: 'D', amount: '1000000' }, { accountId: ctx.A('RETAINED'), side: 'C', amount: '1000000' }])
+  const code = `R${Date.now().toString(36)}`.toUpperCase()
+  await call('POST', '/report-definitions', { code, name: 'Mẫu rà', category: 'Quản trị', legalReference: null, lines: [{ code: '10', name: 'Tiền', formula: 'BAL_D(CASH)', indent: 0, bold: false, note: null }], checks: [] }, ctx.preparerToken, ctx.company)
+  const page = await open('ktt')
+  await goScreen(page, 'reports')
+  await page.locator('select', { hasText: code }).selectOption({ label: await page.locator('option', { hasText: code }).first().textContent() })
+  await page.getByRole('button', { name: 'Rà phân loại' }).click()
+  const row = page.locator('tr', { hasText: 'RETAINED' })
+  await row.waitFor()
+  assert.match(await row.textContent(), /không chỉ tiêu nào lấy/)
+  assert.equal(await page.locator('td', { hasText: /^CASH / }).count(), 0)
 })

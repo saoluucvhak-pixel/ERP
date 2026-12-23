@@ -401,8 +401,10 @@ public sealed class SettlementService(HakDbContext db, AuditService audit, ICloc
             throw new DomainException(ErrorCodes.SettlementExceedsOpen,
                 $"Số phân bổ {amount} vượt số còn lại (Nợ còn {dOpen}, Có còn {cOpen}). Phần vượt phải để là khoản ứng trước chưa phân bổ.");
         // Phân bổ lùi ngày: một phân bổ đã hủy do đảo ở ngày sau vẫn còn hiệu lực cho tới ngày đảo, nên số mở tại các ngày ở giữa có thể nhỏ hơn hiện nay.
-        var dLeast = await LeastOpenFromAsync(debit, date);
-        var cLeast = await LeastOpenFromAsync(credit, date);
+        // Phân bổ do chính bút toán đảo sinh ra thì không chặn: ngày đảo đã được kiểm ở chứng từ, và số dư theo đối tượng vẫn khớp sổ tại từng ngày.
+        var systemPair = origin == SettlementOrigins.Reversal;
+        var dLeast = systemPair ? (Amount: amount, At: date) : await LeastOpenFromAsync(debit, date);
+        var cLeast = systemPair ? (Amount: amount, At: date) : await LeastOpenFromAsync(credit, date);
         if (amount > dLeast.Amount || amount > cLeast.Amount)
         {
             var worst = dLeast.Amount <= cLeast.Amount ? dLeast : cLeast;

@@ -172,6 +172,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<CostObject> CostObjects => Set<CostObject>();
     public DbSet<ProductionCostRun> ProductionCostRuns => Set<ProductionCostRun>();
     public DbSet<Hak.Domain.Reports.ReportDefinition> ReportDefinitions => Set<Hak.Domain.Reports.ReportDefinition>();
+    public DbSet<Hak.Domain.Reports.ReportNarrative> ReportNarratives => Set<Hak.Domain.Reports.ReportNarrative>();
     public DbSet<Hak.Domain.Reports.ReportSnapshot> ReportSnapshots => Set<Hak.Domain.Reports.ReportSnapshot>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -1015,6 +1016,16 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.Property(x => x.Code).HasMaxLength(30);
         });
         b.Entity<Hak.Domain.Reports.ReportCheck>(e => { e.ToTable("report_checks"); e.HasIndex(x => new { x.DefinitionId, x.LineNo }).IsUnique(); });
+        b.Entity<Hak.Domain.Reports.ReportNarrative>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.FromDate, x.ToDate, x.Section, x.Version }).IsUnique();
+            e.Property(x => x.Section).HasMaxLength(30);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.ResponsiblePerson).HasMaxLength(200);
+            e.Property(x => x.SourceReference).HasMaxLength(500);
+            e.Property(x => x.RelatedLines).HasMaxLength(200);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+        });
         b.Entity<Hak.Domain.Reports.ReportSnapshot>(e =>
         {
             e.HasIndex(x => new { x.CompanyId, x.DefinitionCode, x.ToDate });

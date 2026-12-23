@@ -217,6 +217,16 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
             from, to, compareFrom, compareTo, runLines, runChecks);
     }
 
+    /// <summary>Tài khoản còn số dư mà mẫu bỏ sót hoặc lấy trùng. Mẫu không dùng số dư cuối kỳ (kết quả kinh doanh, lưu chuyển tiền) thì không áp dụng.</summary>
+    internal async Task<(bool Applicable, IReadOnlyList<CoverageGap> Gaps)> CoverageAsync(SessionContext ctx, Guid id, DateOnly from, DateOnly to)
+    {
+        ctx.Require(Permissions.ReportView);
+        if (to < from) throw new DomainException(ErrorCodes.ValidationFailed, "Khoảng ngày báo cáo không hợp lệ.");
+        var d = await LoadAsync(ctx, id);
+        if (ReportColumns.Parse(d.Columns).Count > 0) return (false, []);
+        return BalanceCoverage.Check(d.Lines.OrderBy(l => l.LineNo).Select(l => (l.Code, l.Formula)).ToList(), d.Checks.Select(c => c.Rule).ToList(), await FactsAsync(ctx.CompanyId, from, to));
+    }
+
     /// <summary>
     /// Multi-column template: each column is evaluated as its own report (LINE() refers to the same column); every check must
     /// hold in every column. Drill-down sources are prefixed with the column name.
