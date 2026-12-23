@@ -26,6 +26,8 @@ public sealed record StockCountAdjustmentInput(Guid WarehouseId, DateOnly CountD
 /// <summary>Value of one stock document line according to the stock ledger (absolute); null while a movement of the line is not costed yet.</summary>
 public sealed record StockLineValueRow(int LineNo, decimal? Value);
 
+public sealed record StockQuantityRow(Guid WarehouseId, string WarehouseCode, Guid ItemId, string ItemCode, string ItemName, string Unit, decimal ClosingQty);
+
 public sealed record InventorySummaryRow(Guid WarehouseId, string WarehouseCode, Guid ItemId, string ItemCode, string ItemName, string Unit,
     decimal OpeningQty, decimal OpeningValue, decimal InQty, decimal InValue, decimal OutQty, decimal OutValue,
     decimal ClosingQty, decimal ClosingValue, decimal PendingOutQty);
@@ -826,6 +828,18 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
         var values = await ActiveValuesAsync(q, moves.Select(m => m.Id).ToHashSet());
         return moves.GroupBy(m => m.LineNo).OrderBy(g => g.Key)
             .Select(g => new StockLineValueRow(g.Key, g.All(m => values.ContainsKey(m.Id)) ? Math.Abs(g.Sum(m => values[m.Id])) : null)).ToList();
+    }
+
+    /// <summary>Số lượng tồn theo sổ kho đến hết một ngày, KHÔNG kèm giá trị: dùng cho kiểm kê của người chỉ có quyền phiếu kho.</summary>
+    public async Task<IReadOnlyList<StockQuantityRow>> QuantitiesAsync(SessionContext ctx, DateOnly asOf, Guid? warehouseId = null)
+    {
+        ctx.RequireAny(Permissions.ReportView, Permissions.StockDocument);
+        var rows = await (from m in db.StockMovements join i in db.Items on m.ItemId equals i.Id join w in db.Warehouses on m.WarehouseId equals w.Id
+                          where m.CompanyId == ctx.CompanyId && m.MovementDate <= asOf && (warehouseId == null || m.WarehouseId == warehouseId)
+                          select new { WarehouseId = w.Id, WarehouseCode = w.Code, i.Id, i.Code, i.Name, i.Unit, m.Quantity }).AsNoTracking().ToListAsync();
+        return rows.GroupBy(r => (r.WarehouseId, r.WarehouseCode, r.Id, r.Code, r.Name, r.Unit))
+            .Select(g => new StockQuantityRow(g.Key.WarehouseId, g.Key.WarehouseCode, g.Key.Id, g.Key.Code, g.Key.Name, g.Key.Unit, g.Sum(r => r.Quantity)))
+            .OrderBy(r => r.WarehouseCode, StringComparer.Ordinal).ThenBy(r => r.ItemCode, StringComparer.Ordinal).ToList();
     }
 
     /// <summary>Nhập – xuất – tồn per warehouse/item. Issues not yet costed are counted in PendingOutQty and carry no value yet.</summary>

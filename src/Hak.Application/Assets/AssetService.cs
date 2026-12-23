@@ -491,7 +491,7 @@ public sealed class AssetService(HakDbContext db, AccountingEngine engine, Audit
 
     public async Task<IReadOnlyList<AssetRegisterRow>> RegisterAsync(SessionContext ctx, DateOnly asOf)
     {
-        ctx.Require(Permissions.ReportView);
+        ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
         var assets = await db.LongTermAssets.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.Status != AssetStatus.Cancelled)
             .OrderBy(a => a.Code).ToListAsync();
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId).ToDictionaryAsync(a => a.Id, a => a.Code);

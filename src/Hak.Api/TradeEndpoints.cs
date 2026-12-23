@@ -139,6 +139,8 @@ public static class TradeEndpoints
             // Tài khoản đối ứng thường dùng theo vai trò công ty đã ánh xạ; chưa ánh xạ thì để người lập chọn.
             var role = kind == InvoiceKind.Purchase ? "GRNI" : "COGS";
             var counter = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == role).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
+            // Giao hàng bán không cần giá bán: người không xem báo cáo thì không nhận giá. Nhận hàng mua vẫn có giá vì phiếu nhập phải có giá trị.
+            if (kind == InvoiceKind.Sales && !ctx.Permissions.Contains(Permissions.ReportView)) lines = lines.Select(l => l with { UnitPrice = 0, DiscountPercent = 0 }).ToList();
             return Results.Ok(new { counterAccountId = counter, lines });
         });
         api.MapPost("/orders/{id:guid}/confirm", async (HttpContext http, Guid id, ConfirmOrderRequest? r, OrderService s) => { await s.ConfirmAsync(await http.SessionAsync(), id, r?.CreditOverrideReason); return Results.NoContent(); });

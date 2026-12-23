@@ -162,7 +162,7 @@ public static class Endpoints
 
         api.MapGet("/accounts", async (HttpContext http, HakDbContext db) =>
         {
-            var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
+            var ctx = await http.SessionAsync(); ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
             return Results.Ok(await db.Accounts.Where(a => a.CompanyId == ctx.CompanyId).OrderBy(a => a.Code)
                 .Select(a => new { a.Id, a.Code, a.Name, a.ParentId, a.IsPostable, a.RequiresPartner, a.IsActive, a.ReportTags, a.RowVersion, balanceDisplay = a.BalanceDisplay.ToString(),
                     openItemNature = a.OpenItemNature.ToString(), cashKind = a.CashKind.ToString(), negativeBalancePolicy = a.NegativeBalancePolicy.ToString() }).ToListAsync());
@@ -172,7 +172,11 @@ public static class Endpoints
                 r.OpenItemNature, r.CashKind, r.NegativeBalancePolicy)).Id }));
         api.MapGet("/partners", async (HttpContext http, HakDbContext db) =>
         {
-            var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
+            var ctx = await http.SessionAsync(); ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
+            // Thủ kho không xem chứng từ: chỉ mã, tên và vai trò để chọn đối tượng trên phiếu; không có hạn mức, điều khoản, liên hệ, và không có nhân viên.
+            if (!ctx.Permissions.Contains(Permissions.VoucherView))
+                return Results.Ok(await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && (p.Roles & (PartnerRoles.Supplier | PartnerRoles.Customer)) != 0).OrderBy(p => p.Code)
+                    .Select(p => new { p.Id, p.Code, p.Name, p.IsActive, isSupplier = (p.Roles & PartnerRoles.Supplier) != 0, isCustomer = (p.Roles & PartnerRoles.Customer) != 0, isEmployee = false, supplierStatus = p.SupplierStatus.ToString() }).ToListAsync());
             return Results.Ok(await db.BusinessPartners.Where(p => p.CompanyId == ctx.CompanyId).OrderBy(p => p.Code)
                 .Select(p => new { p.Id, p.Code, p.Name, p.TaxCode, p.IsActive, p.Address, p.Phone, p.Email, p.CreditLimit, p.PaymentTermsDays, p.PaymentDiscountPercent, p.PaymentDiscountDays, p.PaymentDiscountOptions, p.RowVersion,
                     isSupplier = (p.Roles & PartnerRoles.Supplier) != 0, isCustomer = (p.Roles & PartnerRoles.Customer) != 0, isEmployee = (p.Roles & PartnerRoles.Employee) != 0, supplierStatus = p.SupplierStatus.ToString(), p.SupplierStatusReason }).ToListAsync());

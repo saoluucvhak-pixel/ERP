@@ -102,7 +102,7 @@ public sealed class AttachmentService(HakDbContext db, AttachmentStore store, Au
 
     public async Task<IReadOnlyList<AttachmentView>> ListAsync(SessionContext ctx, string entityType, Guid entityId)
     {
-        ctx.Require(Permissions.ReportView);
+        ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
         var rows = await db.FileAttachments.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.EntityType == entityType && a.EntityId == entityId).OrderBy(a => a.UploadedAt).ToListAsync();
         return rows.Select(a => new AttachmentView(a.Id, a.EntityType, a.EntityId, a.FileName, a.ContentType, a.SizeBytes, a.Caption, a.UploadedAt, a.UploadedBy)).ToList();
     }
@@ -110,7 +110,7 @@ public sealed class AttachmentService(HakDbContext db, AttachmentStore store, Au
     /// <summary>Nội dung tệp; kiểm tra lại SHA-256 để phát hiện tệp bị sửa ngoài phần mềm.</summary>
     public async Task<(FileAttachment Meta, byte[] Data)> ReadAsync(SessionContext ctx, Guid id)
     {
-        ctx.Require(Permissions.ReportView);
+        ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
         var a = await db.FileAttachments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Tệp không tồn tại.");
         byte[] data;
         try { data = await store.ReadAsync(a.StoragePath); }
@@ -123,7 +123,7 @@ public sealed class AttachmentService(HakDbContext db, AttachmentStore store, Au
     /// <summary>Số ảnh của từng phiếu, để hiện biểu tượng trong danh sách.</summary>
     public async Task<IReadOnlyDictionary<Guid, int>> CountsAsync(SessionContext ctx, string entityType)
     {
-        ctx.Require(Permissions.ReportView);
+        ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
         var rows = await db.FileAttachments.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.EntityType == entityType).GroupBy(a => a.EntityId).Select(g => new { g.Key, N = g.Count() }).ToListAsync();
         return rows.ToDictionary(r => r.Key, r => r.N);
     }

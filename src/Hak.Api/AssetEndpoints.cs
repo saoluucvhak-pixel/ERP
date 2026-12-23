@@ -21,7 +21,13 @@ public static class AssetEndpoints
     public static void MapAssetEndpoints(this WebApplication app)
     {
         var api = app.MapGroup("/api/assets");
-        api.MapGet("", async (HttpContext http, DateOnly asOf, AssetService s) => Results.Ok(await s.RegisterAsync(await http.SessionAsync(), asOf)));
+        api.MapGet("", async (HttpContext http, DateOnly asOf, AssetService s) =>
+        {
+            var ctx = await http.SessionAsync();
+            var rows = await s.RegisterAsync(ctx, asOf);
+            // Người bảo trì không xem báo cáo: chỉ nhận diện tài sản, không có nguyên giá và giá trị còn lại.
+            return ctx.Permissions.Contains(Hak.Domain.Security.Permissions.ReportView) ? Results.Ok(rows) : Results.Ok(rows.Select(r => new { r.Id, r.Code, r.Name, r.Class, r.Status }));
+        });
         api.MapPost("", async (HttpContext http, AssetInput input, AssetService s) => Results.Ok(await s.CreateAsync(await http.SessionAsync(), input)));
         api.MapGet("/{id:guid}", async (HttpContext http, Guid id, AssetService s) => Results.Ok(await s.DetailAsync(await http.SessionAsync(), id)));
         api.MapPost("/{id:guid}/activate", async (HttpContext http, Guid id, AssetService s) => Results.Ok(await s.ActivateAsync(await http.SessionAsync(), id)));

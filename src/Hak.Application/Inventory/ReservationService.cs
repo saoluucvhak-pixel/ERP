@@ -157,7 +157,7 @@ public sealed class ReservationService(HakDbContext db, AuditService audit, IClo
 
     public async Task<IReadOnlyList<ReservationView>> ListAsync(SessionContext ctx, Guid? orderId = null, bool activeOnly = true)
     {
-        ctx.Require(Permissions.VoucherView);
+        ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
         var q = db.StockReservations.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId);
         if (orderId is not null) q = q.Where(r => r.OrderId == orderId);
         if (activeOnly) q = q.Where(r => r.Status == ReservationStatus.Active);
@@ -172,7 +172,7 @@ public sealed class ReservationService(HakDbContext db, AuditService audit, IClo
     /// <summary>Tồn vật lý / đang giữ / khả dụng / đang về của một vật tư (toàn công ty hoặc một kho).</summary>
     public async Task<StockAvailability> AvailabilityAsync(SessionContext ctx, Guid itemId, Guid? warehouseId = null)
     {
-        ctx.Require(Permissions.VoucherView);
+        ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
         var item = await db.Items.AsNoTracking().FirstOrDefaultAsync(i => i.Id == itemId && i.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Vật tư không tồn tại.");
         var moves = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.ItemId == itemId && (warehouseId == null || m.WarehouseId == warehouseId)).Select(m => m.Quantity).ToListAsync();
         var held = await db.StockReservations.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId && r.ItemId == itemId && r.Status == ReservationStatus.Active && (warehouseId == null || r.WarehouseId == warehouseId)).ToListAsync();

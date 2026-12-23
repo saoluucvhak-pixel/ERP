@@ -42,6 +42,9 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
         ["vouchers"] = Permissions.VoucherView,
     };
 
+    /// <summary>Xem được màn: có quyền xem của màn, hoặc có quyền phiếu kho đối với màn Kho (thủ kho không cần quyền xem chứng từ).</summary>
+    public static bool CanView(SessionContext ctx, string screen) => ctx.Permissions.Contains(ViewPermission[screen]) || screen == "stock" && ctx.Permissions.Contains(Permissions.StockDocument);
+
     public async Task<IReadOnlyList<WorkItem>> WorkQueueAsync(SessionContext ctx)
     {
         var today = clock.Today();
@@ -51,7 +54,7 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
         async Task Add(string screen, Func<Task<(int Count, string Hint)>> compute, InvoiceKind? kind = null)
         {
             // Nhiều mục đếm thẳng trên bảng (không qua service có kiểm quyền), nên kiểm quyền xem của màn hình ở đây, trước khi đếm.
-            if (!ctx.Permissions.Contains(ViewPermission[screen])) return;
+            if (!CanView(ctx, screen)) return;
             try { var (n, hint) = await compute(); if (n > 0) result.Add(new WorkItem(screen, n, hint, kind?.ToString())); }
             catch (DomainException e) when (e.Code == ErrorCodes.Forbidden) { /* không có quyền xem phân hệ này */ }
         }
@@ -150,7 +153,7 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
         var distinct = await db.Companies.AsNoTracking().Where(c => c.Id == cid).Select(c => c.RequireDistinctApprover).FirstAsync();
         var rows = new List<(string Screen, string? Kind, string Type, Guid Id, string Number, string Title, string Action, Guid Owner, DateOnly Date, string? Blocked)>();
         var dues = new Dictionary<Guid, DateOnly>();   // hạn xử lý theo chứng từ (nếu chứng từ có hạn)
-        bool Can(string screen) => ctx.Permissions.Contains(ViewPermission[screen]);
+        bool Can(string screen) => CanView(ctx, screen);
         string? Blocked(string permission, string label, Guid owner, bool separate)
             => !ctx.Permissions.Contains(permission) ? $"Cần quyền {label}"
              : separate && distinct && owner == ctx.UserId ? "Người lập không được tự thực hiện bước này; cần người khác" : null;

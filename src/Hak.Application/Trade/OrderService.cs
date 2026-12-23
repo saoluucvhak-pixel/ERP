@@ -202,7 +202,7 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
     /// </summary>
     public async Task<IReadOnlyList<DeliverableLine>> DeliverableAsync(SessionContext ctx, InvoiceKind kind, Guid? partnerId, Guid? orderId)
     {
-        ctx.Require(Permissions.ReportView);
+        ctx.RequireAny(Permissions.ReportView, Permissions.StockDocument);
         var rows = await (from l in db.TradeOrderLines join o in db.TradeOrders on l.OrderId equals o.Id join i in db.Items on l.ItemId equals i.Id
                           where o.CompanyId == ctx.CompanyId && o.Kind == kind && o.Status == OrderStatus.Confirmed && !i.IsService
                                 && (partnerId == null || o.PartnerId == partnerId) && (orderId == null || o.Id == orderId)
