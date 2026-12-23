@@ -43,6 +43,10 @@ public sealed record RegimeSimulation(string FromRegime, string ToRegime, DateOn
 public sealed record RegimeChangeInfo(Guid Id, string Kind, string Status, string FromRegime, string ToRegime, string FiscalYear, DateOnly EffectiveDate, string Basis, string? NoticeNo, DateOnly? NoticeDate,
     string Explanation, string? VoucherNumber, string CreatedBy, DateTime CreatedAt, string? AppliedBy, DateTime? AppliedAt, string? CancelReason, long RowVersion);
 
+public sealed record RegimeVersionOption(Guid Id, string Code, string Name, string Version, DateOnly EffectiveFrom, DateOnly? EffectiveTo, bool Verified);
+public sealed record RegimeYearOption(Guid Id, string Code, DateOnly StartDate, DateOnly EndDate, Guid RegimeVersionId, string Regime);
+public sealed record RegimeOptions(IReadOnlyList<RegimeVersionOption> Versions, IReadOnlyList<RegimeYearOption> Years);
+
 /// <summary>
 /// Lựa chọn và chuyển chế độ kế toán từ ngày đầu một năm tài chính. Cách chuyển: giữ nguyên bản thân tài khoản (bút toán, công nợ, hạn, thẻ tài sản, tồn kho, khế ước đều gắn với nó) và chỉ
 /// đổi số hiệu theo chế độ mới; số hiệu cũ lưu ở <see cref="AccountCodeHistory"/> để sổ năm cũ in như trước. Chỉ khi một tài khoản tách thành nhiều tài khoản mới có bút toán tách số dư
@@ -245,6 +249,21 @@ public sealed class RegimeChangeService(HakDbContext db, AccountingEngine engine
             if (after.GetValueOrDefault(byCode[g.Key].Id) != g.Sum(r => r.TargetBalance)) throw new DomainException(ErrorCodes.IntegrityViolation, $"Số dư {g.Key} sau khi chuyển không khớp mô phỏng; đã hủy toàn bộ thao tác.");
         c.ResultJson = JsonSerializer.Serialize(sim, Json);
         c.ResultHash = Hash(c.ResultJson);
+    }
+
+    /// <summary>Các phiên bản chế độ đã khai báo và chế độ của từng năm tài chính, để chọn khi lập hồ sơ.</summary>
+    public async Task<RegimeOptions> OptionsAsync(SessionContext ctx)
+    {
+        ctx.Require(Permissions.ReportView);
+        var versions = await (from v in db.AccountingRegimeVersions join r in db.AccountingRegimes on v.RegimeId equals r.Id orderby r.Code, v.EffectiveFrom
+                              select new RegimeVersionOption(v.Id, r.Code, r.Name, v.VersionCode, v.EffectiveFrom, v.EffectiveTo, v.VerificationStatus == VerificationStatus.Verified)).AsNoTracking().ToListAsync();
+        var years = new List<RegimeYearOption>();
+        foreach (var y in await db.FiscalYears.AsNoTracking().Where(y => y.CompanyId == ctx.CompanyId).OrderByDescending(y => y.StartDate).Select(y => new { y.Id, y.Code, y.StartDate, y.EndDate }).ToListAsync())
+        {
+            var regime = await RegimeResolver.AtAsync(db, ctx.CompanyId, y.StartDate);
+            years.Add(new RegimeYearOption(y.Id, y.Code, y.StartDate, y.EndDate, regime.VersionId, regime.Code));
+        }
+        return new RegimeOptions(versions, years);
     }
 
     public async Task<IReadOnlyList<RegimeChangeInfo>> ListAsync(SessionContext ctx)
