@@ -627,6 +627,39 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(ErrorCodes.StockBackdated, await CodeOf(() => fx.S.Stock.ReverseDocumentAsync(fx.H.Approver, r.Id, D(3, 6), "x")));
     }
 
+    /// <summary>GV02: kho bình quân, lô đầu đã xuất hết rồi nhập lô khác. Tồn lô sau không được coi là lượng của lô đầu.</summary>
+    [Fact]
+    public async Task PriceDifference_MovingAverage_DoesNotTreatALaterLotAsTheFirstOne()
+    {
+        using var fx = await SetupAsync();
+        var first = await PostedReceiptAsync(fx, 100, 1_000_000, D(3, 1), fx.Add);
+        await PostedIssueAsync(fx, 100, D(3, 2), fx.Add);
+        await PostedReceiptAsync(fx, 100, 1_000_000, D(3, 3), fx.Add);
+        var inv = await fx.Inv.CreateAsync(fx.H.Preparer, Purchase(fx, "920", new InvoiceLineInput(11_000, first.Id, 1)));       // +100.000 cho lô đầu
+        var warn = Assert.Single(await fx.Inv.PriceDifferencesAsync(fx.H.Approver, inv.Id));
+        Assert.Equal((0m, 0m, 100_000m), (warn.QuantityInStock, warn.InventoryPart, warn.CogsPart));
+        await fx.Inv.PostAsync(fx.H.Approver, inv.Id, acknowledgePriceDifferences: true);
+        Assert.Equal((1_000_000m, 1_100_000m), (await fx.Bal("INV"), await fx.Bal("COGS")));
+
+        // Đảo: cả 100.000 đã vào giá vốn nên trả lại giá vốn, tồn kho không đổi; hai sổ vẫn khớp.
+        await fx.Inv.ReverseAsync(fx.H.Approver, inv.Id, D(3, 10), "Sai giá");
+        Assert.Equal((1_000_000m, 1_000_000m), (await fx.Bal("INV"), await fx.Bal("COGS")));
+        Assert.Equal(0m, Assert.Single(await fx.S.Stock.ReconcileAsync(fx.H.Auditor, D(12, 31))).Difference);
+    }
+
+    /// <summary>GV02: hàng xuất sau ngày hóa đơn vẫn được tính là đã xuất; cảnh báo phải nói ra để người ghi sổ chọn ngày ghi sổ phù hợp.</summary>
+    [Fact]
+    public async Task PriceDifference_ReportsGoodsIssuedAfterTheInvoiceDate()
+    {
+        using var fx = await SetupAsync();
+        var r = await PostedReceiptAsync(fx, 10, 1_000_000, D(3, 1), fx.Add);
+        await PostedIssueAsync(fx, 4, D(4, 5), fx.Add);
+        var inv = await fx.Inv.CreateAsync(fx.H.Preparer, Purchase(fx, "921", new InvoiceLineInput(110_000, r.Id, 1)));
+        var warn = Assert.Single(await fx.Inv.PriceDifferencesAsync(fx.H.Approver, inv.Id));
+        Assert.Equal((6m, 4m), (warn.QuantityInStock, warn.IssuedAfterDate));
+        Assert.Equal(("COGS", 4m), (warn.Destinations!.Single().AccountCode, warn.Destinations![0].Quantity));
+    }
+
     [Fact]
     public async Task ReversingAPurchaseInvoice_AfterTheGoodsWereIssued_RepricesTheIssuedPartToCogs_AndKeepsTheStockLedgerUsable()
     {

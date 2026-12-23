@@ -245,9 +245,9 @@ export function TradeView() {
                 })}>Phát hành HĐĐT</button>}
                 {i.status === 'Draft' && !i.invoiceSeries.startsWith('CHO-PHAT-HANH') && <button className="primary" disabled={busy} onClick={() => act(async () => {
                   // Purchase invoices against receipts already posted at another value: show the split and require confirmation.
-                  const diffs = await get<{ lineNo: number; receiptNumber: string; difference: string; inventoryPart: string; cogsPart: string; quantityInStock: string; receiptQuantity: string }[]>(`/invoices/${i.id}/price-differences`)
+                  const diffs = await get<{ lineNo: number; receiptNumber: string; difference: string; inventoryPart: string; cogsPart: string; quantityInStock: string; receiptQuantity: string; issuedAfterDate: string; destinations: { accountCode: string | null; name: string; quantity: string }[] }[]>(`/invoices/${i.id}/price-differences`)
                   if (diffs.length > 0) {
-                    const text = diffs.map(d => `Dòng ${d.lineNo} – phiếu ${d.receiptNumber}: chênh ${formatMoney(d.difference)} → tồn kho ${formatMoney(d.inventoryPart)} (còn ${formatMoney(d.quantityInStock)}/${formatMoney(d.receiptQuantity)}), giá vốn ${formatMoney(d.cogsPart)}`).join('\n')
+                    const text = diffs.map(d => `Dòng ${d.lineNo} – phiếu ${d.receiptNumber}: chênh ${formatMoney(d.difference)} → tồn kho ${formatMoney(d.inventoryPart)} (còn ${formatMoney(d.quantityInStock)}/${formatMoney(d.receiptQuantity)}), giá vốn ${formatMoney(d.cogsPart)}${d.issuedAfterDate !== '0' ? `. Có ${formatMoney(d.issuedAfterDate)} xuất sau ngày ghi sổ ${formatDate(i.postingDate)}: phần giá vốn này ghi vào ngày hóa đơn, không vào kỳ xuất` : ''}${d.destinations.length ? `. Hàng đã xuất sau phiếu nhập này: ${d.destinations.map(x => `${x.accountCode ? `${x.accountCode} ` : ''}${x.name} ${formatMoney(x.quantity)}`).join(', ')}` : ''}`).join('\n')
                     if (!await askForm({ title: 'Giá hóa đơn khác giá trị đã nhập kho', note: `${text}\n\nGhi sổ và điều chỉnh như trên?`, ok: 'Ghi sổ và điều chỉnh' })) throw new Error('Đã hủy ghi sổ: chưa xác nhận chênh lệch giá.')
                   }
                   await post(`/invoices/${i.id}/post?rowVersion=${i.rowVersion}&acknowledgePriceDifferences=${diffs.length > 0}`)

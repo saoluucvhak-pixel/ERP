@@ -308,6 +308,9 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
                                 where i.OrderId == o.Id && d.Status == StockDocumentStatus.Draft select d.Number).ToListAsync();
             if (drafts.Count > 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Còn phiếu xuất nguyên vật liệu chưa ghi sổ: {string.Join(", ", drafts)}. Ghi sổ hoặc hủy trước khi hoàn thành lệnh.");
             var sheet = await CostSheetCoreAsync(ctx.CompanyId, o, actualQuantity, true, requireCosted: true);
+            // Phiếu nhập thành phẩm phải ghi được vào kho của lệnh: kho đã tính giá bình quân tháng thì chỉ nhận phiếu của tháng sau.
+            if (await db.CostingRuns.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId && r.WarehouseId == o.WarehouseId && r.Status == CostingRunStatus.Active && r.PeriodEnd >= date).MaxAsync(r => (DateOnly?)r.PeriodEnd) is { } costedTo)
+                throw new DomainException(ErrorCodes.PeriodCosted, $"Kho của lệnh đã tính giá bình quân đến {costedTo.Vn()} nên không nhập thành phẩm ngày {date.Vn()} được. Chọn ngày hoàn thành từ {costedTo.AddDays(1).Vn()}; để nhập thành phẩm cùng tháng thì tách kho thành phẩm khỏi kho nguyên liệu.");
             if (sheet.TotalCost <= 0) throw new DomainException(ErrorCodes.ValidationFailed, "Lệnh chưa có chi phí nào (chưa xuất nguyên vật liệu hoặc báo công).");
             var obj = await db.CostObjects.AsNoTracking().FirstAsync(c => c.Id == o.CostObjectId);
 
@@ -419,7 +422,7 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
             .GroupBy(v => v.MovementId).ToDictionary(g => g.Key, g => g.Sum(v => v.Value));
         var uncosted = moves.Count(mv => !vals.ContainsKey(mv.Id));
         if (requireCosted && uncosted > 0)
-            throw new DomainException(ErrorCodes.ValidationFailed, $"{uncosted} dòng xuất nguyên vật liệu chưa được tính giá xuất (chạy tính giá cuối tháng ở màn Kho) nên chưa tính được giá thành.");
+            throw new DomainException(ErrorCodes.CostingPending, $"{uncosted} dòng xuất nguyên vật liệu chưa được tính giá xuất (chạy tính giá cuối tháng ở màn Kho) nên chưa tính được giá thành.");
         var bom = await db.Boms.AsNoTracking().Include(b => b.Lines).FirstAsync(b => b.CompanyId == companyId && b.ItemId == o.ItemId);
         var rawIds = moves.Select(mv => mv.ItemId).Concat(bom.Lines.Select(l => l.RawItemId)).Distinct().ToList();
         var items = await db.Items.AsNoTracking().Where(i => rawIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id);

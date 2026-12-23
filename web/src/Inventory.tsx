@@ -4,9 +4,9 @@ import { toAlt, toMain } from './units'
 import { api, get, post, type Period } from './api'
 import { askForm, askReversal, askText } from './ask'
 import { countStockDocs } from './stockdocs'
-import { AccountSelect, DoneMsg, ErrorBox, ExportButton, navStore, PartnerSelect, useAction, useCatalog, FlowStrip } from './common'
+import { AccountSelect, DoneMsg, ErrorBox, ExportButton, Modal, navStore, PartnerSelect, useAction, useCatalog, FlowStrip } from './common'
 import { PrintCompany, PrintJob } from './print'
-import type { Done } from './done'
+import { voucherLink, type Done } from './done'
 import { useUnsavedWhenChanged } from './unsaved'
 import { useListIntent, useOpenTarget, useSourceRef } from './opentarget'
 import { useFresh } from './fresh'
@@ -437,7 +437,23 @@ function Summary() {
   )
 }
 
-interface CardRow { date: string; documentNumber: string; description: string | null; inQty: string; outQty: string; value: string | null; balanceQty: string; balanceValue: string | null }
+interface CardRow { date: string; documentNumber: string; description: string | null; inQty: string; outQty: string; value: string | null; balanceQty: string; balanceValue: string | null; documentId: string | null; lineNo: number }
+interface IssueCost { documentNumber: string; lineNo: number; itemCode: string; unit: string; warehouseCode: string; method: string; quantity: string; value: string | null; baseQuantity: string; baseValue: string; unitCost: string | null; rounding: string
+  layers: { receiptNumber: string | null; receiptDate: string | null; quantity: string; value: string }[]; voucherId: string | null; voucherNumber: string | null }
+
+/** Vì sao dòng xuất có giá này: lớp nhập đã dùng (FIFO) hoặc cơ sở bình quân, phần làm tròn và bút toán sổ cái. */
+function IssueCostModal({ cost, onClose }: { cost: IssueCost; onClose: () => void }) {
+  return (
+    <Modal title={`Giá xuất ${cost.itemCode} – phiếu ${cost.documentNumber}`} onClose={onClose}>
+      <p>Kho {cost.warehouseCode}, {METHOD_VI[cost.method] ?? cost.method}. Xuất {formatMoney(cost.quantity)} {cost.unit}{cost.value == null ? ': chưa tính giá, chạy tính giá cuối tháng của kho.' : ` = ${formatMoney(cost.value)}${cost.unitCost ? ` (${formatMoney(cost.unitCost)} một ${cost.unit})` : ''}.`}</p>
+      {cost.method === 'Fifo'
+        ? <table className="grid"><thead><tr><th>Phiếu nhập</th><th>Ngày</th><th className="num">Lượng lấy ra</th><th className="num">Giá trị</th></tr></thead>
+          <tbody>{cost.layers.map((l, i) => <tr key={i}><td>{l.receiptNumber}</td><td>{l.receiptDate ? formatDate(l.receiptDate) : ''}</td><td className="num">{formatMoney(l.quantity)}</td><td className="num">{formatMoney(l.value)}</td></tr>)}</tbody></table>
+        : cost.value != null && <p>Cơ sở bình quân {cost.method === 'MonthlyAverage' ? '(tồn đầu kỳ cộng nhập cả kỳ)' : '(tồn ngay trước khi xuất)'}: {formatMoney(cost.baseValue)} ÷ {formatMoney(cost.baseQuantity)} {cost.unit}. Làm tròn {formatMoney(cost.rounding)}.</p>}
+      {cost.voucherId && <DoneMsg done={{ text: `Bút toán ${cost.voucherNumber ?? ''}`, links: [voucherLink(cost.voucherId, 'bút toán')] }} />}
+    </Modal>
+  )
+}
 
 function StockCard() {
   const { warehouses, items } = useStockCatalog()
@@ -445,10 +461,11 @@ function StockCard() {
   const [itemId, setItemId] = useState('')
   const [from, setFrom] = useState(today().slice(0, 8) + '01')
   const [to, setTo] = useState(today())
-  const [rows, setRows] = useState<CardRow[] | null>(null)
+  const { value: rows, load: fetchRows } = useFresh<CardRow[]>([warehouseId, itemId, from, to].join('|'))
+  const [cost, setCost] = useState<IssueCost | null>(null)
   const selItem = items.find(i => i.id === itemId)
   const { busy, error, run } = useAction()
-  const load = () => run(async () => setRows(await get(`/reports/stock-card?warehouseId=${warehouseId}&itemId=${itemId}&from=${from}&to=${to}`)))
+  const load = () => run(() => fetchRows(() => get<CardRow[]>(`/reports/stock-card?warehouseId=${warehouseId}&itemId=${itemId}&from=${from}&to=${to}`)))
   return (
     <>
       <div className="toolbar">
@@ -460,12 +477,14 @@ function StockCard() {
       </div>
       <ErrorBox error={error} />
       {rows && <table className="grid">
-        <thead><tr><th>Ngày</th><th>Số phiếu</th><th>Diễn giải</th><th className="num">Nhập</th><th className="num">Xuất</th><th className="num">Giá trị</th><th className="num">Tồn SL</th>{selItem?.altUnit && <th className="num">Tồn quy đổi ({selItem.altUnit})</th>}<th className="num">Tồn GT</th></tr></thead>
+        <thead><tr><th>Ngày</th><th>Số phiếu</th><th>Diễn giải</th><th className="num">Nhập</th><th className="num">Xuất</th><th className="num">Giá trị</th><th className="num">Tồn SL</th>{selItem?.altUnit && <th className="num">Tồn quy đổi ({selItem.altUnit})</th>}<th className="num">Tồn GT</th><th /></tr></thead>
         <tbody>{rows.map((r, i) => <tr key={i}><td>{formatDate(r.date)}</td><td>{r.documentNumber}</td><td>{r.description}</td>
           <td className="num">{r.inQty === '0' ? '' : formatMoney(r.inQty)}</td><td className="num">{r.outQty === '0' ? '' : formatMoney(r.outQty)}</td>
           <td className="num">{r.value == null ? <span className="muted">chờ tính giá</span> : formatMoney(r.value)}</td>
-          <td className="num">{formatMoney(r.balanceQty)}</td>{selItem?.altUnit && <td className="num">{altText(selItem, r.balanceQty)}</td>}<td className="num">{r.balanceValue == null ? '—' : formatMoney(r.balanceValue)}</td></tr>)}</tbody>
+          <td className="num">{formatMoney(r.balanceQty)}</td>{selItem?.altUnit && <td className="num">{altText(selItem, r.balanceQty)}</td>}<td className="num">{r.balanceValue == null ? '—' : formatMoney(r.balanceValue)}</td>
+          <td>{r.documentId && r.outQty !== '0' && <button disabled={busy} onClick={() => run(async () => setCost(await get<IssueCost>(`/reports/issue-cost?documentId=${r.documentId}&lineNo=${r.lineNo}`)))}>Cách tính giá</button>}</td></tr>)}</tbody>
       </table>}
+      {cost && <IssueCostModal cost={cost} onClose={() => setCost(null)} />}
     </>
   )
 }

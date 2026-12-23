@@ -126,6 +126,8 @@ public static class InventoryEndpoints
 
         api.MapGet("/reports/inventory-summary", async (HttpContext http, DateOnly from, DateOnly to, Guid? warehouseId, StockService s) =>
             Results.Ok(await s.SummaryAsync(await http.SessionAsync(), from, to, warehouseId)));
+        api.MapGet("/reports/issue-cost", async (HttpContext http, Guid documentId, int lineNo, StockService s) =>
+            Results.Ok(await s.ExplainIssueCostAsync(await http.SessionAsync(), documentId, lineNo)));
         api.MapGet("/reports/stock-card", async (HttpContext http, Guid warehouseId, Guid itemId, DateOnly from, DateOnly to, StockService s) =>
             Results.Ok(await s.StockCardAsync(await http.SessionAsync(), warehouseId, itemId, from, to)));
         api.MapGet("/reports/inventory-reconciliation", async (HttpContext http, DateOnly asOf, StockService s) =>
