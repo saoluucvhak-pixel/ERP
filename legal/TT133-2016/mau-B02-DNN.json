@@ -1,0 +1,137 @@
+{
+ "code": "B02-DNN",
+ "name": "Báo cáo kết quả hoạt động kinh doanh",
+ "category": "BCTC",
+ "legalReference": "Mẫu số B02 - DNN, Phụ lục 2 TT 133/2016/TT-BTC; hướng dẫn lập: Điều 81 (Công báo 1103+1104)",
+ "lines": [
+  {
+   "code": "01",
+   "name": "1. Doanh thu bán hàng và cung cấp dịch vụ",
+   "formula": "LINE(02) + NET_C(511*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Phát sinh Có 511 không gồm thuế gián thu; không tính bút toán kết chuyển"
+  },
+  {
+   "code": "02",
+   "name": "2. Các khoản giảm trừ doanh thu",
+   "formula": "PS_D(511*) - VT_D(511* ; CLS) - (MOV_D(511* ; 333*) - MOV_C(511* ; 333*))",
+   "indent": 1,
+   "bold": false,
+   "note": "Phát sinh Nợ 511 đối ứng 111, 112, 131 (chiết khấu, giảm giá, hàng trả lại); không gồm kết chuyển và thuế gián thu (đối ứng 333)"
+  },
+  {
+   "code": "10",
+   "name": "3. Doanh thu thuần về bán hàng và cung cấp dịch vụ (10= 01- 02)",
+   "formula": "LINE(01) - LINE(02)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "11",
+   "name": "4. Giá vốn hàng bán",
+   "formula": "NET_D(632*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Giá vốn 632 phát sinh trong kỳ"
+  },
+  {
+   "code": "20",
+   "name": "5. Lợi nhuận gộp về bán hàng và cung cấp dịch vụ (20 = 10 - 11)",
+   "formula": "LINE(10) - LINE(11)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "21",
+   "name": "6. Doanh thu hoạt động tài chính",
+   "formula": "NET_C(515*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Doanh thu tài chính 515 phát sinh trong kỳ"
+  },
+  {
+   "code": "22",
+   "name": "7. Chi phí tài chính",
+   "formula": "NET_D(635*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Chi phí tài chính 635 phát sinh trong kỳ"
+  },
+  {
+   "code": "23",
+   "name": "- Trong đó: Chi phí lãi vay",
+   "formula": "NET_D(635*[LV])",
+   "indent": 2,
+   "bold": false,
+   "note": "Chi phí lãi vay trong 635 (TK chi tiết nhãn LV)"
+  },
+  {
+   "code": "24",
+   "name": "8. Chi phí quản lý kinh doanh",
+   "formula": "NET_D(642*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Chi phí quản lý kinh doanh 642 (6421 bán hàng, 6422 quản lý doanh nghiệp)"
+  },
+  {
+   "code": "30",
+   "name": "9. Lợi nhuận thuần từ hoạt động kinh doanh (30 = 20 + 21 - 22 - 24)",
+   "formula": "LINE(20) + LINE(21) - LINE(22) - LINE(24)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "31",
+   "name": "10. Thu nhập khác",
+   "formula": "NET_C(711*[!TLTS]) + MAX0(NET_C(711*[TLTS]) - NET_D(811*[TLTS]))",
+   "indent": 1,
+   "bold": false,
+   "note": "Thu nhập khác 711; thanh lý, nhượng bán TSCĐ trình bày phần chênh lệch lãi (nhãn TLTS)"
+  },
+  {
+   "code": "32",
+   "name": "11. Chi phí khác",
+   "formula": "NET_D(811*[!TLTS]) + MAX0(NET_D(811*[TLTS]) - NET_C(711*[TLTS]))",
+   "indent": 1,
+   "bold": false,
+   "note": "Chi phí khác 811; thanh lý, nhượng bán TSCĐ trình bày phần chênh lệch lỗ (nhãn TLTS)"
+  },
+  {
+   "code": "40",
+   "name": "12. Lợi nhuận khác (40 = 31 - 32)",
+   "formula": "LINE(31) - LINE(32)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "50",
+   "name": "13. Tổng lợi nhuận kế toán trước thuế (50 = 30 + 40)",
+   "formula": "LINE(30) + LINE(40)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "51",
+   "name": "14. Chi phí thuế TNDN",
+   "formula": "NET_D(821*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Chi phí thuế TNDN 821; ghi giảm chi phí ghi âm"
+  },
+  {
+   "code": "60",
+   "name": "15. Lợi nhuận sau thuế thu nhập doanh nghiệp (60 = 50 - 51)",
+   "formula": "LINE(50) - LINE(51)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  }
+ ],
+ "checks": []
+}

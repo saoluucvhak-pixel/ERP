@@ -256,9 +256,12 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
                 Enumerable.Range(0, columns.Count).Select(k => current[k].Lines[i].Value).ToList(),
                 compare.Count == 0 ? null : Enumerable.Range(0, columns.Count).Select(k => compare[k].Lines[i].Value).ToList());
         }).ToList();
-        var runChecks = Enumerable.Range(0, columns.Count).SelectMany(k => current[k].Checks.Select((c, i) => new ReportRunCheck(c.Rule, $"{c.Message} [{columns[k]}]",
-            c.Left, c.Right, c.Passed, c.Error, compare.Count > 0 ? compare[k].Checks[i].Left : null, compare.Count > 0 ? compare[k].Checks[i].Right : null,
-            compare.Count > 0 ? compare[k].Checks[i].Passed : null))).ToList();
+        // Quy tắc không tham chiếu LINE() cho cùng một kết quả ở mọi cột: chỉ báo một lần, không gắn tên cột.
+        var perColumn = checks.Select(c => ReportFormula.ParseCheck(c.Rule) is var (left, right) && (left.LineRefs.Any() || right.LineRefs.Any())).ToList();
+        var runChecks = Enumerable.Range(0, columns.Count).SelectMany(k => current[k].Checks.Select((c, i) => (c, i)).Where(x => k == 0 || perColumn[x.i])
+            .Select(x => new ReportRunCheck(x.c.Rule, perColumn[x.i] ? $"{x.c.Message} [{columns[k]}]" : x.c.Message,
+            x.c.Left, x.c.Right, x.c.Passed, x.c.Error, compare.Count > 0 ? compare[k].Checks[x.i].Left : null, compare.Count > 0 ? compare[k].Checks[x.i].Right : null,
+            compare.Count > 0 ? compare[k].Checks[x.i].Passed : null))).ToList();
         return new ReportRun(d.Id, d.Code, d.Version, d.Name, d.LegalReference, d.Status == ReportDefinitionStatus.Verified, company,
             from, to, compareFrom, compareTo, runLines, runChecks, columns);
     }

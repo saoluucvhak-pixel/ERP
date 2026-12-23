@@ -1,0 +1,1109 @@
+[
+ {
+  "stt": "01",
+  "code": "111",
+  "name": "Tiền mặt",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "1111",
+  "name": "Tiền Việt Nam",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "111",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "1112",
+  "name": "Ngoại tệ",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "111",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "02",
+  "code": "112",
+  "name": "Tiền gửi Ngân hàng",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "1121",
+  "name": "Tiền Việt Nam",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "112",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "1122",
+  "name": "Ngoại tệ",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "112",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "03",
+  "code": "121",
+  "name": "Chứng khoán kinh doanh",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "04",
+  "code": "128",
+  "name": "Đầu tư nắm giữ đến ngày đáo hạn",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "1281",
+  "name": "Tiền gửi có kỳ hạn",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "128",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "1288",
+  "name": "Các khoản đầu tư khác nắm giữ đến ngày đáo hạn",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "128",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "05",
+  "code": "131",
+  "name": "Phải thu của khách hàng",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "06",
+  "code": "133",
+  "name": "Thuế GTGT được khấu trừ",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "1331",
+  "name": "Thuế GTGT được khấu trừ của hàng hóa, dịch vụ",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "133",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "1332",
+  "name": "Thuế GTGT được khấu trừ của TSCĐ",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "133",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "07",
+  "code": "136",
+  "name": "Phải thu nội bộ",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "1361",
+  "name": "Vốn kinh doanh ở đơn vị trực thuộc",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "136",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "1368",
+  "name": "Phải thu nội bộ khác",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "136",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "08",
+  "code": "138",
+  "name": "Phải thu khác",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "1381",
+  "name": "Tài sản thiếu chờ xử lý",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "138",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "1386",
+  "name": "Cầm cố, thế chấp, ký quỹ, ký cược",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "138",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "1388",
+  "name": "Phải thu khác",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "138",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "09",
+  "code": "141",
+  "name": "Tạm ứng",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "10",
+  "code": "151",
+  "name": "Hàng mua đang đi đường",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "11",
+  "code": "152",
+  "name": "Nguyên liệu, vật liệu",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "12",
+  "code": "153",
+  "name": "Công cụ, dụng cụ",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "13",
+  "code": "154",
+  "name": "Chi phí sản xuất, kinh doanh dở dang",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "14",
+  "code": "155",
+  "name": "Thành phẩm",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "15",
+  "code": "156",
+  "name": "Hàng hóa",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "16",
+  "code": "157",
+  "name": "Hàng gửi đi bán",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "17",
+  "code": "211",
+  "name": "Tài sản cố định",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "2111",
+  "name": "TSCĐ hữu hình",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "211",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "2112",
+  "name": "TSCĐ thuê tài chính",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "211",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "2113",
+  "name": "TSCĐ vô hình",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "211",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "18",
+  "code": "214",
+  "name": "Hao mòn tài sản cố định",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "2141",
+  "name": "Hao mòn TSCĐ hữu hình",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "214",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "2142",
+  "name": "Hao mòn TSCĐ thuê tài chính",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "214",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "2143",
+  "name": "Hao mòn TSCĐ vô hình",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "214",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "2147",
+  "name": "Hao mòn bất động sản đầu tư",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "214",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "19",
+  "code": "217",
+  "name": "Bất động sản đầu tư",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "20",
+  "code": "228",
+  "name": "Đầu tư góp vốn vào đơn vị khác",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "2281",
+  "name": "Đầu tư vào công ty liên doanh, liên kết",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "228",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "2288",
+  "name": "Đầu tư khác",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "228",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "21",
+  "code": "229",
+  "name": "Dự phòng tổn thất tài sản",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "2291",
+  "name": "Dự phòng giảm giá chứng khoán kinh doanh",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "229",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "2292",
+  "name": "Dự phòng tổn thất đầu tư vào đơn vị khác",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "229",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "2293",
+  "name": "Dự phòng phải thu khó đòi",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "229",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "2294",
+  "name": "Dự phòng giảm giá hàng tồn kho",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "229",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "22",
+  "code": "241",
+  "name": "Xây dựng cơ bản dở dang",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "2411",
+  "name": "Mua sắm TSCĐ",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "241",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "2412",
+  "name": "Xây dựng cơ bản",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "241",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "2413",
+  "name": "Sửa chữa lớn TSCĐ",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "241",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "23",
+  "code": "242",
+  "name": "Chi phí trả trước",
+  "group": "LOẠI TÀI KHOẢN TÀI SẢN",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "24",
+  "code": "331",
+  "name": "Phải trả cho người bán",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "25",
+  "code": "333",
+  "name": "Thuế và các khoản phải nộp Nhà nước",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "3331",
+  "name": "Thuế giá trị gia tăng phải nộp",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "333",
+  "level": 2,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "33311",
+  "name": "Thuế GTGT đầu ra",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "3331",
+  "level": 3,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "33312",
+  "name": "Thuế GTGT hàng nhập khẩu",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "3331",
+  "level": 3,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3332",
+  "name": "Thuế tiêu thụ đặc biệt",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "333",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3333",
+  "name": "Thuế xuất, nhập khẩu",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "333",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3334",
+  "name": "Thuế thu nhập doanh nghiệp",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "333",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3335",
+  "name": "Thuế thu nhập cá nhân",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "333",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3336",
+  "name": "Thuế tài nguyên",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "333",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3337",
+  "name": "Thuế nhà đất, tiền thuê đất",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "333",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3338",
+  "name": "Thuế bảo vệ môi trường và các loại thuế khác",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "333",
+  "level": 2,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "33381",
+  "name": "Thuế bảo vệ môi trường",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "3338",
+  "level": 3,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "33382",
+  "name": "Các loại thuế khác",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "3338",
+  "level": 3,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3339",
+  "name": "Phí, lệ phí và các khoản phải nộp khác",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "333",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "26",
+  "code": "334",
+  "name": "Phải trả người lao động",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "27",
+  "code": "335",
+  "name": "Chi phí phải trả",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "28",
+  "code": "336",
+  "name": "Phải trả nội bộ",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "3361",
+  "name": "Phải trả nội bộ về vốn kinh doanh",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "336",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3368",
+  "name": "Phải trả nội bộ khác",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "336",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "29",
+  "code": "338",
+  "name": "Phải trả, phải nộp khác",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "3381",
+  "name": "Tài sản thừa chờ giải quyết",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "338",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3382",
+  "name": "Kinh phí công đoàn",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "338",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3383",
+  "name": "Bảo hiểm xã hội",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "338",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3384",
+  "name": "Bảo hiểm y tế",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "338",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3385",
+  "name": "Bảo hiểm thất nghiệp",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "338",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3386",
+  "name": "Nhận ký quỹ, ký cược",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "338",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3387",
+  "name": "Doanh thu chưa thực hiện",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "338",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3388",
+  "name": "Phải trả, phải nộp khác",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "338",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "30",
+  "code": "341",
+  "name": "Vay và nợ thuê tài chính",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "3411",
+  "name": "Các khoản đi vay",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "341",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3412",
+  "name": "Nợ thuê tài chính",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "341",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "31",
+  "code": "352",
+  "name": "Dự phòng phải trả",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "3521",
+  "name": "Dự phòng bảo hành sản phẩm hàng hóa",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "352",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3522",
+  "name": "Dự phòng bảo hành công trình xây dựng",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "352",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3524",
+  "name": "Dự phòng phải trả khác",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "352",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "32",
+  "code": "353",
+  "name": "Quỹ khen thưởng phúc lợi",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "3531",
+  "name": "Quỹ khen thưởng",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "353",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3532",
+  "name": "Quỹ phúc lợi",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "353",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3533",
+  "name": "Quỹ phúc lợi đã hình thành TSCĐ",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "353",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3534",
+  "name": "Quỹ thưởng ban quản lý điều hành công ty",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "353",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "33",
+  "code": "356",
+  "name": "Quỹ phát triển khoa học và công nghệ",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "3561",
+  "name": "Quỹ phát triển khoa học và công nghệ",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "356",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "3562",
+  "name": "Quỹ phát triển khoa học và công nghệ đã hình thành TSCĐ",
+  "group": "LOẠI TÀI KHOẢN NỢ PHẢI TRẢ",
+  "parent": "356",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "34",
+  "code": "411",
+  "name": "Vốn đầu tư của chủ sở hữu",
+  "group": "LOẠI TÀI KHOẢN VỐN CHỦ SỞ HỮU",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "4111",
+  "name": "Vốn góp của chủ sở hữu",
+  "group": "LOẠI TÀI KHOẢN VỐN CHỦ SỞ HỮU",
+  "parent": "411",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "4112",
+  "name": "Thặng dư vốn cổ phần",
+  "group": "LOẠI TÀI KHOẢN VỐN CHỦ SỞ HỮU",
+  "parent": "411",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "4118",
+  "name": "Vốn khác",
+  "group": "LOẠI TÀI KHOẢN VỐN CHỦ SỞ HỮU",
+  "parent": "411",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "35",
+  "code": "413",
+  "name": "Chênh lệch tỷ giá hối đoái",
+  "group": "LOẠI TÀI KHOẢN VỐN CHỦ SỞ HỮU",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "36",
+  "code": "418",
+  "name": "Các quỹ thuộc vốn chủ sở hữu",
+  "group": "LOẠI TÀI KHOẢN VỐN CHỦ SỞ HỮU",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "37",
+  "code": "419",
+  "name": "Cổ phiếu quỹ",
+  "group": "LOẠI TÀI KHOẢN VỐN CHỦ SỞ HỮU",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "38",
+  "code": "421",
+  "name": "Lợi nhuận sau thuế chưa phân phối",
+  "group": "LOẠI TÀI KHOẢN VỐN CHỦ SỞ HỮU",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "4211",
+  "name": "Lợi nhuận sau thuế chưa phân phối năm trước",
+  "group": "LOẠI TÀI KHOẢN VỐN CHỦ SỞ HỮU",
+  "parent": "421",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "4212",
+  "name": "Lợi nhuận sau thuế chưa phân phối năm nay",
+  "group": "LOẠI TÀI KHOẢN VỐN CHỦ SỞ HỮU",
+  "parent": "421",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "39",
+  "code": "511",
+  "name": "Doanh thu bán hàng và cung cấp dịch vụ",
+  "group": "LOẠI TÀI KHOẢN DOANH THU",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "5111",
+  "name": "Doanh thu bán hàng hóa",
+  "group": "LOẠI TÀI KHOẢN DOANH THU",
+  "parent": "511",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "5112",
+  "name": "Doanh thu bán thành phẩm",
+  "group": "LOẠI TÀI KHOẢN DOANH THU",
+  "parent": "511",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "5113",
+  "name": "Doanh thu cung cấp dịch vụ",
+  "group": "LOẠI TÀI KHOẢN DOANH THU",
+  "parent": "511",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "5118",
+  "name": "Doanh thu khác",
+  "group": "LOẠI TÀI KHOẢN DOANH THU",
+  "parent": "511",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "40",
+  "code": "515",
+  "name": "Doanh thu hoạt động tài chính",
+  "group": "LOẠI TÀI KHOẢN DOANH THU",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "41",
+  "code": "611",
+  "name": "Mua hàng",
+  "group": "LOẠI TÀI KHOẢN CHI PHÍ SẢN XUẤT, KINH DOANH",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "42",
+  "code": "631",
+  "name": "Giá thành sản xuất",
+  "group": "LOẠI TÀI KHOẢN CHI PHÍ SẢN XUẤT, KINH DOANH",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "43",
+  "code": "632",
+  "name": "Giá vốn hàng bán",
+  "group": "LOẠI TÀI KHOẢN CHI PHÍ SẢN XUẤT, KINH DOANH",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "44",
+  "code": "635",
+  "name": "Chi phí tài chính",
+  "group": "LOẠI TÀI KHOẢN CHI PHÍ SẢN XUẤT, KINH DOANH",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "45",
+  "code": "642",
+  "name": "Chi phí quản lý kinh doanh",
+  "group": "LOẠI TÀI KHOẢN CHI PHÍ SẢN XUẤT, KINH DOANH",
+  "parent": "",
+  "level": 1,
+  "postable": false
+ },
+ {
+  "stt": "",
+  "code": "6421",
+  "name": "Chi phí bán hàng",
+  "group": "LOẠI TÀI KHOẢN CHI PHÍ SẢN XUẤT, KINH DOANH",
+  "parent": "642",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "",
+  "code": "6422",
+  "name": "Chi phí quản lý doanh nghiệp",
+  "group": "LOẠI TÀI KHOẢN CHI PHÍ SẢN XUẤT, KINH DOANH",
+  "parent": "642",
+  "level": 2,
+  "postable": true
+ },
+ {
+  "stt": "46",
+  "code": "711",
+  "name": "Thu nhập khác",
+  "group": "LOẠI TÀI KHOẢN THU NHẬP KHÁC",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "47",
+  "code": "811",
+  "name": "Chi phí khác",
+  "group": "LOẠI TÀI KHOẢN CHI PHÍ KHÁC",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "48",
+  "code": "821",
+  "name": "Chi phí thuế thu nhập doanh nghiệp",
+  "group": "LOẠI TÀI KHOẢN CHI PHÍ KHÁC",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ },
+ {
+  "stt": "49",
+  "code": "911",
+  "name": "Xác định kết quả kinh doanh",
+  "group": "TÀI KHOẢN XÁC ĐỊNH KẾT QUẢ KINH DOANH",
+  "parent": "",
+  "level": 1,
+  "postable": true
+ }
+]
