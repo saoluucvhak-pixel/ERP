@@ -33,11 +33,11 @@ public sealed partial class SetupService
                 .Select(g => new UserGrant(g.CompanyId, g.CompanyCode, g.RoleCode, g.RoleName)).ToList())).ToList();
     }
 
-    public async Task<IReadOnlyList<(Guid Id, string Code, string Name)>> ListCompaniesAsync(Guid adminId)
+    public async Task<IReadOnlyList<(Guid Id, string Code, string Name, bool RequireDistinctApprover)>> ListCompaniesAsync(Guid adminId)
     {
         await RequireSystemAdminAsync(adminId);
-        return (await db.Companies.AsNoTracking().OrderBy(c => c.Code).Select(c => new { c.Id, c.Code, c.Name }).ToListAsync())
-            .Select(c => (c.Id, c.Code, c.Name)).ToList();
+        return (await db.Companies.AsNoTracking().OrderBy(c => c.Code).Select(c => new { c.Id, c.Code, c.Name, c.RequireDistinctApprover }).ToListAsync())
+            .Select(c => (c.Id, c.Code, c.Name, c.RequireDistinctApprover)).ToList();
     }
 
     public async Task<IReadOnlyList<RegimeVersionInfo>> ListRegimeVersionsAsync(Guid adminId)
@@ -159,7 +159,7 @@ public sealed partial class SetupService
     /// <summary>Whether the approver must differ from the preparer in this company (segregation of duties).</summary>
     public async Task<bool> GetRequireDistinctApproverAsync(SessionContext ctx)
     {
-        ctx.Require(Permissions.VoucherView);
+        ctx.RequireAny(Permissions.VoucherView, Permissions.ReportView, Permissions.StockDocument, Permissions.AssetManage);
         return await db.Companies.AsNoTracking().Where(c => c.Id == ctx.CompanyId).Select(c => c.RequireDistinctApprover).FirstAsync();
     }
 
@@ -173,6 +173,26 @@ public sealed partial class SetupService
             if (company.RequireDistinctApprover == requireDistinct) return;
             company.RequireDistinctApprover = requireDistinct;
             await audit.AppendAsync(ctx.CompanyId, ctx, "company.approval_policy", "company", company.Id.ToString(), new { requireDistinctApprover = requireDistinct });
+            await db.SaveChangesAsync();
+        });
+    }
+
+    public async Task<bool?> GetVatQuarterlyAsync(SessionContext ctx)
+    {
+        ctx.Require(Permissions.VoucherView);
+        return await db.Companies.AsNoTracking().Where(c => c.Id == ctx.CompanyId).Select(c => c.VatQuarterly).FirstAsync();
+    }
+
+    /// <summary>Kỳ kê khai GTGT của công ty (tháng / quý): dùng cho màn Khấu trừ và bảng kiểm đóng kỳ.</summary>
+    public async Task SetVatQuarterlyAsync(SessionContext ctx, bool quarterly)
+    {
+        ctx.Require(Permissions.ConfigManage);
+        await db.InTransactionAsync(async () =>
+        {
+            var company = await db.Companies.FirstAsync(c => c.Id == ctx.CompanyId);
+            if (company.VatQuarterly == quarterly) return;
+            await audit.AppendAsync(ctx.CompanyId, ctx, "company.vat_frequency", "company", company.Id.ToString(), new { old = company.VatQuarterly, quarterly });
+            company.VatQuarterly = quarterly;
             await db.SaveChangesAsync();
         });
     }
@@ -200,6 +220,7 @@ public sealed partial class SetupService
         await RequireSystemAdminAsync(adminId);
         if (string.IsNullOrWhiteSpace(reason)) throw new DomainException(ErrorCodes.ReasonRequired, "Phải ghi lý do.");
         if (!active && userId == adminId) throw new DomainException(ErrorCodes.ValidationFailed, "Không tự khóa tài khoản của chính mình.");
+        if (active) await RefuseSecondUserInDirectModeAsync();
         await db.InTransactionAsync(async () =>
         {
             var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId) ?? throw new DomainException(ErrorCodes.NotFound, "Người dùng không tồn tại.");
@@ -253,6 +274,8 @@ public sealed partial class SetupService
             user.LockedUntil = null;
             await Security.LoginThrottling.ClearAllAsync(db, user.Id);
             user.RowVersion++;
+            // Chủ sở hữu bản mở trực tiếp chuyển sang máy khác: mật khẩu vừa đặt là mật khẩu dùng khi bật đăng nhập.
+            if (await db.AccessModes.FirstOrDefaultAsync(m => m.OwnerUserId == user.Id) is { } mode) mode.OwnerHasPassword = true;
             var revoked = await RevokeSessionsAsync(user.Id, null);
             await audit.AppendAsync(Guid.Empty, null, "user.password_recover_local", "user", user.Id.ToString(),
                 new { machine = Environment.MachineName, osUser = Environment.UserName, revokedSessions = revoked }, userIdOverride: user.Id);

@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
+import { effectivePermissions, grantEffect, revokeEffect, type PermissionModule } from './access'
+import { askForm, askText } from './ask'
 import { ErrorBox, useAction } from './common'
 import { formatMoney } from './money'
 import { SmartFilter, useFilterState } from './SmartFilter'
+import { usePermission } from './perms'
 import { RolesEditor } from './Roles'
+import { LoginSettings, type AccessInfo } from './LoginSettings'
 
 interface Me { id: string; userName: string; fullName: string; isSystemAdmin: boolean }
 interface Grant { companyId: string; companyCode: string; roleCode: string; roleName: string }
 interface UserRow { id: string; userName: string; fullName: string; isActive: boolean; isSystemAdmin: boolean; lockedUntil: string | null; grants: Grant[] }
 interface RoleRow { code: string; name: string; permissions: string[] }
-interface Company { id: string; code: string; name: string }
+interface Company { id: string; code: string; name: string; requireDistinctApprover: boolean }
 interface BackupInfo { fileName: string; size: number; createdAt: string; databaseBytes: number; databaseSha256: string; note: string }
 interface Verification { fileName: string; integrity: string; systemAuditChainOk: boolean; isValid: boolean; restoredPath: string | null; restoredDatabase: string | null; restoredAttachmentsPath: string | null; attachmentCount: number; missingAttachments: number
   companies: { companyCode: string; vouchers: number; journalEntries: number; brokenAuditSeq: number | null }[] }
@@ -18,16 +22,18 @@ interface AuditRow { seq: number; at: string; userName: string | null; device: s
 export function AdminView() {
   const [me, setMe] = useState<Me | null>(null)
   const [rev, setRev] = useState(0)
+  const audit = usePermission('audit.view')
   useEffect(() => { get<Me>('/me').then(setMe).catch(() => setMe(null)) }, [])
   return (
     <>
       <div className="toolbar"><h2>Quản trị</h2></div>
       <OwnPassword />
+      {me?.isSystemAdmin && <LoginSettings />}
       {me?.isSystemAdmin && <Regimes onChange={() => setRev(r => r + 1)} />}
       {me?.isSystemAdmin && <Companies reload={rev} onChange={() => setRev(r => r + 1)} />}
       {me?.isSystemAdmin && <Users me={me} reload={rev} />}
       {me?.isSystemAdmin && <Backups />}
-      <AuditLog />
+      {audit && <AuditLog />}
     </>
   )
 }
@@ -127,8 +133,11 @@ function Companies({ reload, onChange }: { reload: number; onChange: () => void 
   const [regimes, setRegimes] = useState<RegimeVersion[]>([])
   const [f, setF] = useState({ code: '', name: '', taxCode: '', functionalCurrency: 'VND', regimeVersionId: '' })
   const [info, setInfo] = useState('')
+  // Chủ sở hữu làm một mình: tạo công ty xong thì tự xác nhận nhận đủ quyền. Hệ thống nhiều người không có lựa chọn này.
+  const [solo, setSolo] = useState(false)
+  const [owner, setOwner] = useState({ full: false, selfApproval: false })
   const { busy, error, run } = useAction()
-  const load = useCallback(() => run(async () => { setList(await get<Company[]>('/admin/companies')); setRegimes(await get<RegimeVersion[]>('/admin/regime-versions')) }), [run])
+  const load = useCallback(() => run(async () => { setList(await get<Company[]>('/admin/companies')); setSolo((await get<AccessInfo>('/admin/access-mode')).solo && (await get<UserRow[]>('/admin/users')).filter(u => u.isActive).length === 1); setRegimes(await get<RegimeVersion[]>('/admin/regime-versions')) }), [run])
   useEffect(() => { load() }, [load, reload])
   return (
     <section className="panel">
@@ -144,10 +153,20 @@ function Companies({ reload, onChange }: { reload: number; onChange: () => void 
         <label>Chế độ kế toán <select value={f.regimeVersionId} onChange={e => setF(x => ({ ...x, regimeVersionId: e.target.value }))}><option value="">—</option>
           {regimes.map(r => <option key={r.id} value={r.id}>{r.regime} {r.version} (từ {r.effectiveFrom}{r.status === 'Verified' ? ', đã xác minh' : ', CHƯA xác minh'})</option>)}</select></label>
         <button disabled={busy || !f.code || !f.name || !f.regimeVersionId} onClick={() => run(async () => {
-          await post('/admin/companies', { ...f, taxCode: f.taxCode || null }); setInfo(`Đã tạo công ty ${f.code}. Cấp vai trò cho người dùng ở phần dưới.`)
+          const created = await post<{ id: string }>('/admin/companies', { ...f, taxCode: f.taxCode || null })
+          const code = f.code
+          // Công ty đã có: xóa ô nhập trước, để lỗi ở bước cấp quyền không khiến bấm lại và tạo công ty trùng.
           setF({ code: '', name: '', taxCode: '', functionalCurrency: 'VND', regimeVersionId: '' }); await load(); onChange()
+          if (solo && owner.full) await post(`/admin/companies/${created.id}/solo-owner`, { allowSelfApproval: owner.selfApproval })
+          setInfo(solo && owner.full ? `Đã tạo công ty ${code} và cấp đủ quyền cho bạn. Bấm "Chọn công ty" để vào làm việc.` : `Đã tạo công ty ${code}. Cấp vai trò cho người dùng ở phần dưới.`)
+          setOwner({ full: false, selfApproval: false }); onChange()
         })}>Tạo công ty</button>
       </div>
+      {solo && <fieldset className="plain"><legend>Tôi làm một mình ở công ty này</legend>
+        <label className="inline"><input type="checkbox" checked={owner.full} onChange={e => setOwner({ full: e.target.checked, selfApproval: e.target.checked && owner.selfApproval })} /> Cấp cho tôi đủ quyền nghiệp vụ của công ty mới (lập, duyệt, ghi sổ, đảo, khóa và mở kỳ, lương, xuất dữ liệu). Quyền này chỉ áp dụng cho công ty vừa tạo.</label>
+        <label className="inline"><input type="checkbox" disabled={!owner.full} checked={owner.selfApproval} onChange={e => setOwner(o => ({ ...o, selfApproval: e.target.checked }))} /> Cho phép tôi tự duyệt và ghi sổ chứng từ do chính tôi lập. Mỗi bước vẫn phải bấm riêng, nhật ký ghi đúng tên tôi.</label>
+        {owner.full && !owner.selfApproval && <p className="muted">Không chọn ô thứ hai thì chứng từ bạn lập phải chờ một người khác duyệt.</p>}
+      </fieldset>}
       {regimes.length === 0 && <p className="muted">Chưa có phiên bản chế độ kế toán nào — cần khai báo (kèm căn cứ pháp lý) trước khi tạo công ty.</p>}
     </section>
   )
@@ -157,6 +176,8 @@ function Users({ me, reload }: { me: Me; reload: number }) {
   const [users, setUsers] = useState<UserRow[]>([])
   const [roles, setRoles] = useState<RoleRow[]>([])
   const [companies, setCompanies] = useState<Company[]>([])
+  const [catalog, setCatalog] = useState<PermissionModule[]>([])
+  const [shown, setShown] = useState<string | null>(null)   // người đang xem quyền thực tế
   const [form, setForm] = useState({ userName: '', fullName: '', password: '' })
   const [grant, setGrant] = useState({ userId: '', companyId: '', roleCode: '' })
   const [info, setInfo] = useState('')
@@ -165,12 +186,33 @@ function Users({ me, reload }: { me: Me; reload: number }) {
     setUsers(await get<UserRow[]>('/admin/users'))
     setRoles(await get<RoleRow[]>('/admin/roles'))
     setCompanies(await get<Company[]>('/admin/companies'))
+    setCatalog(await get<PermissionModule[]>('/admin/permission-catalog'))
   }), [run])
   useEffect(() => { load() }, [load, reload])   // a company created above must appear in the grant form at once
   const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); await load() })
+  const list = (xs: string[]) => xs.length ? xs.join(', ') : 'không có'
+  const revoke = async (u: UserRow, g: Grant) => {
+    const e = revokeEffect(u.grants, g, roles, catalog)
+    const reason = await askText(`Lý do thu hồi ${g.roleName} của ${u.userName} tại ${g.companyCode}:`, '', { note: `Mất quyền: ${list(e.lost)}.${e.kept.length ? `\nVẫn còn nhờ vai trò khác: ${list(e.kept)}.` : ''}` })
+    if (reason) act(() => post(`/admin/users/${u.id}/revoke`, { companyId: g.companyId, roleCode: g.roleCode, reason }), 'Đã thu hồi quyền.')
+  }
+  // Người thứ hai vào hệ thống: quản trị rà chính sách tự duyệt trước; phần mềm không tự đổi chính sách.
+  const createUser = async () => {
+    const selfApproval = companies.filter(c => !c.requireDistinctApprover)
+    if (users.filter(u => u.isActive).length === 1 && selfApproval.length > 0 && !await askForm({ title: 'Thêm người dùng thứ hai', ok: 'Đã rà, tạo người dùng',
+      note: `Công ty ${selfApproval.map(c => c.code).join(', ')} đang cho một người vừa lập vừa duyệt. Nên bật "người lập khác người duyệt" ở Thiết lập → Quy trình duyệt, và xem lại chứng từ đang chờ duyệt.\nNgười mới chưa có quyền gì cho tới khi được cấp vai trò. Chính sách hiện tại giữ nguyên cho tới khi bạn đổi.` })) return
+    run(async () => {
+      const u = await post<{ id: string }>('/admin/users', form)
+      setInfo(`Đã tạo người dùng ${form.userName}. Người này chưa có quyền: chọn công ty và vai trò ở phần dưới rồi bấm Cấp.`)
+      setForm({ userName: '', fullName: '', password: '' }); setGrant({ userId: u.id, companyId: '', roleCode: '' }); await load()
+    })
+  }
+  const target = users.find(u => u.id === grant.userId)
+  const gains = target && grant.companyId && grant.roleCode ? grantEffect(target.grants, grant.companyId, grant.roleCode, roles, catalog) : null
+  const viewed = users.find(u => u.id === shown)
 
   return (
-    <section className="panel">
+    <section className="panel" id="user-admin">
       <h3>Người dùng & phân quyền</h3>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
@@ -179,21 +221,27 @@ function Users({ me, reload }: { me: Me; reload: number }) {
           <td>{u.userName}{u.isSystemAdmin && <span className="muted"> · quản trị hệ thống</span>}</td><td>{u.fullName}</td>
           <td>{u.isActive ? (u.lockedUntil ? `Tạm khóa đến ${new Date(u.lockedUntil).toLocaleTimeString()}` : 'Hoạt động') : 'Đã khóa'}</td>
           <td>{u.grants.map(g => <div key={g.companyId + g.roleCode}>{g.companyCode}: {g.roleName}
-            <button disabled={busy} style={{ marginLeft: 6 }} onClick={() => { const reason = prompt(`Lý do thu hồi ${g.roleName} của ${u.userName} tại ${g.companyCode}:`)
-              if (reason) act(() => post(`/admin/users/${u.id}/revoke`, { companyId: g.companyId, roleCode: g.roleCode, reason }), 'Đã thu hồi quyền.') }}>Thu hồi</button></div>)}</td>
+            <button disabled={busy} style={{ marginLeft: 6 }} onClick={() => revoke(u, g)}>Thu hồi</button></div>)}</td>
           <td style={{ display: 'flex', gap: 6 }}>
-            {u.id !== me.id && <button disabled={busy} onClick={() => { const reason = prompt(u.isActive ? 'Lý do khóa tài khoản:' : 'Lý do mở khóa:')
+            {u.grants.length > 0 && <button aria-expanded={shown === u.id} onClick={() => setShown(x => (x === u.id ? null : u.id))}>Quyền thực tế</button>}
+            {u.id !== me.id && <button disabled={busy} onClick={async () => { const reason = await askText(u.isActive ? 'Lý do khóa tài khoản:' : 'Lý do mở khóa:')
               if (reason) act(() => post(`/admin/users/${u.id}/active`, { active: !u.isActive, reason }), u.isActive ? 'Đã khóa tài khoản và đóng mọi phiên.' : 'Đã mở khóa.') }}>{u.isActive ? 'Khóa' : 'Mở khóa'}</button>}
-            <button disabled={busy} onClick={() => { const p = prompt(`Mật khẩu tạm cho ${u.userName} (giao trực tiếp, người dùng đổi lại):`)
+            <button disabled={busy} onClick={async () => { const p = await askText(`Mật khẩu tạm cho ${u.userName}`, '', { type: 'password', note: 'Giao trực tiếp cho người dùng; người dùng đổi lại sau khi đăng nhập.' })
               if (p) act(() => post(`/admin/users/${u.id}/reset-password`, { newPassword: p }), 'Đã đặt lại mật khẩu và đóng các phiên.') }}>Đặt lại mật khẩu</button>
           </td></tr>)}</tbody></table></div>
+
+      {viewed && [...new Map(viewed.grants.map(g => [g.companyId, g.companyCode]))].map(([cid, ccode]) => <div key={cid}>
+        <h4>Quyền thực tế của {viewed.userName} tại {ccode}</h4>
+        <table className="grid" aria-label={`Quyền thực tế tại ${ccode}`}><thead><tr><th>Phân hệ</th><th>Thao tác</th><th>Vai trò cấp</th></tr></thead>
+          <tbody>{effectivePermissions(viewed.grants, cid, roles, catalog).flatMap(m => m.permissions.map((x, i) => <tr key={x.code}><td>{i === 0 ? m.label : ''}</td><td>{x.label}</td><td>{x.from.join(', ')}</td></tr>))}</tbody></table>
+      </div>)}
 
       <h4>Thêm người dùng</h4>
       <div className="form-row">
         <label>Tên đăng nhập <input value={form.userName} onChange={e => setForm(f => ({ ...f, userName: e.target.value }))} /></label>
         <label>Họ tên <input value={form.fullName} onChange={e => setForm(f => ({ ...f, fullName: e.target.value }))} /></label>
         <label>Mật khẩu ban đầu <input type="password" autoComplete="new-password" value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} /></label>
-        <button disabled={busy || !form.userName || !form.password} onClick={() => act(async () => { await post('/admin/users', form); setForm({ userName: '', fullName: '', password: '' }) }, 'Đã tạo người dùng.')}>Tạo</button>
+        <button disabled={busy || !form.userName || !form.password} onClick={createUser}>Tạo</button>
       </div>
 
       <h4>Cấp vai trò tại công ty</h4>
@@ -203,6 +251,7 @@ function Users({ me, reload }: { me: Me; reload: number }) {
         <label>Vai trò <select value={grant.roleCode} onChange={e => setGrant(g => ({ ...g, roleCode: e.target.value }))}><option value="">—</option>{roles.map(r => <option key={r.code} value={r.code}>{r.name}</option>)}</select></label>
         <button disabled={busy || !grant.userId || !grant.companyId || !grant.roleCode} onClick={() => act(() => post('/admin/grants', grant), 'Đã cấp vai trò.')}>Cấp</button>
       </div>
+      {gains && <p className="muted">{gains.length ? `${target!.userName} sẽ có thêm: ${gains.join(', ')}.` : `${target!.userName} đã có đủ các quyền của vai trò này.`}</p>}
       <details><summary>Quyền của từng vai trò mặc định</summary>
         <table className="grid"><tbody>{roles.map(r => <tr key={r.code}><td>{r.name}</td><td style={{ whiteSpace: 'normal' }}>{r.permissions.join(', ')}</td></tr>)}</tbody></table>
       </details>
@@ -214,7 +263,7 @@ function Users({ me, reload }: { me: Me; reload: number }) {
 interface AutoStatus { provider: string; directory: string; hasPassphrase: boolean; lastWarning: string | null; enabled: boolean; reason: string; time: string; copyPath: string | null; keepDays: number; nextRunLocal: string | null; lastSuccessUtc: string | null; lastFile: string | null
   lastCopyOk: boolean | null; lastError: string | null; latestBackupUtc: string | null; latestFile: string | null; stale: boolean; count: number }
 
-/** Cấu hình sao lưu tự động của máy đang chạy HAK. Mật khẩu nhập hai lần: gõ nhầm một ký tự là mất mọi bản sao lưu về sau. */
+/** Cấu hình sao lưu tự động của máy đang chạy ERP. Mật khẩu nhập hai lần: gõ nhầm một ký tự là mất mọi bản sao lưu về sau. */
 function AutoBackupForm({ auto, busy, onSave, onRun }: { auto: AutoStatus; busy: boolean; onSave: (v: { enabled: boolean; time: string; keepDays: number; copyPath: string | null; passphrase: string | null }) => void; onRun: () => void }) {
   const [enabled, setEnabled] = useState(auto.enabled || !auto.hasPassphrase)
   const [time, setTime] = useState(auto.time.padStart(5, '0'))
@@ -239,7 +288,7 @@ function AutoBackupForm({ auto, busy, onSave, onRun }: { auto: AutoStatus; busy:
         {auto.enabled && <button disabled={busy} onClick={onRun}>Chạy thử ngay</button>}
       </div>
       {problem && <p className="muted">{problem}</p>}
-      <p className="muted">Ghi mật khẩu ra giấy và cất riêng: khôi phục cần đúng mật khẩu này <strong>và</strong> tệp <code>secret.key</code> trong thư mục dữ liệu. HAK không tự chép <code>secret.key</code>: chép một lần ra nơi an toàn khác máy này. Đổi mật khẩu thì các bản cũ vẫn mở bằng mật khẩu cũ. Thư mục chép thêm nên nằm ngoài máy này (ổ USB, ổ mạng) để còn dữ liệu khi hỏng máy. Bản quá số ngày giữ sẽ tự xóa, luôn còn ít nhất 7 bản tự động; bản sao lưu làm tay không bị xóa.
+      <p className="muted">Ghi mật khẩu ra giấy và cất riêng: khôi phục cần đúng mật khẩu này <strong>và</strong> tệp <code>secret.key</code> trong thư mục dữ liệu. ERP không tự chép <code>secret.key</code>: chép một lần ra nơi an toàn khác máy này. Đổi mật khẩu thì các bản cũ vẫn mở bằng mật khẩu cũ. Thư mục chép thêm nên nằm ngoài máy này (ổ USB, ổ mạng) để còn dữ liệu khi hỏng máy. Bản quá số ngày giữ sẽ tự xóa, luôn còn ít nhất 7 bản tự động; bản sao lưu làm tay không bị xóa.
         {auto.provider === 'PostgreSQL' && ' Nhiều máy dùng chung dữ liệu thì chỉ bật trên một máy, nên là máy chủ.'}</p>
     </details>
   )
@@ -256,8 +305,8 @@ function Backups() {
   const { busy, error, run } = useAction()
   const load = useCallback(() => run(async () => { setList(await get<BackupInfo[]>('/admin/backups')); setAuto(await get<AutoStatus>('/admin/backups/auto-status')) }), [run])
   useEffect(() => { load() }, [load])
-  const check = (fileName: string, restore: boolean) => {
-    const p = prompt(`Mật khẩu của bản sao lưu ${fileName}:`)
+  const check = async (fileName: string, restore: boolean) => {
+    const p = await askText(`Mật khẩu của bản sao lưu ${fileName}`, '', { type: 'password' })
     if (p) run(async () => { setInfo(''); setResult(await post<Verification>(`/admin/backups/${restore ? 'restore' : 'verify'}`, { fileName, passphrase: p })) })
   }
   return (

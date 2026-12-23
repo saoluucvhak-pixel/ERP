@@ -225,6 +225,23 @@ public class IdempotencyReplayAuthTests
         Assert.Equal(HttpStatusCode.OK, fresh.StatusCode);
         Assert.Equal(await fresh.Content.ReadAsStringAsync(), await (await Keyed(writer, "replay-auth-0003", Voucher("Ghi sau nâng cấp"))).Content.ReadAsStringAsync());
         Assert.Equal(2, await Total());
+
+        // V13 10.4: hiệu lực khóa do tuổi bản ghi quyết định, không do tác vụ dọn dẹp chạy sớm hay muộn.
+        var worker = f.Services.GetRequiredService<Hak.Api.IdempotencyCleanupWorker>();
+        async Task Age(TimeSpan age)
+        {
+            using var scope = f.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<Hak.Data.HakDbContext>().IdempotencyRecords.Where(r => r.Key == "replay-auth-0003").ExecuteUpdateAsync(x => x.SetProperty(r => r.CreatedAt, DateTime.UtcNow - age));
+        }
+        await Age(Hak.Api.IdempotencyMiddleware.Retention - TimeSpan.FromMinutes(5));
+        Assert.Equal(0, await worker.RunOnceAsync());                                                          // còn hạn: không dọn, vẫn phát lại
+        Assert.True((await Keyed(writer, "replay-auth-0003", Voucher("Ghi sau nâng cấp"))).Headers.Contains("Idempotent-Replay"));
+        await Age(Hak.Api.IdempotencyMiddleware.Retention + TimeSpan.FromMinutes(5));
+        var expired = await Keyed(writer, "replay-auth-0003", Voucher("Ghi sau nâng cấp"));                   // quá hạn dù chưa dọn: coi như khóa mới
+        Assert.Equal((HttpStatusCode.OK, false), (expired.StatusCode, expired.Headers.Contains("Idempotent-Replay")));
+        Assert.Equal(3, await Total());
+        await Age(Hak.Api.IdempotencyMiddleware.Retention + TimeSpan.FromMinutes(5));
+        Assert.Equal(1, await worker.RunOnceAsync());
         _ = setupId;
     }
 }

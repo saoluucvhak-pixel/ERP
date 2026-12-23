@@ -14,6 +14,11 @@ public sealed record MilestoneRow(Guid Id, Guid OrderId, string OrderNumber, int
     Guid? AcceptanceId, string? AcceptanceNumber, ApprovalStatus? AcceptanceStatus, string Status);
 public sealed record TimeEntryRow(Guid Id, Guid OrderId, string OrderNumber, int OrderLineNo, string ItemCode, DateOnly WorkDate, string Worker, decimal Hours, string? Note, Guid? AcceptanceId, string? AcceptanceNumber, bool Locked);
 
+public sealed record TimesheetPreviewLine(Guid Id, DateOnly WorkDate, string Worker, decimal Hours, string? Note);
+/// <summary>Xem trước lần chốt giờ; <c>Fingerprint</c> gửi lại lúc chốt để không chốt một tập giờ khác tập đã xem.</summary>
+public sealed record TimesheetPreview(Guid OrderId, string OrderNumber, int OrderLineNo, DateOnly Through, decimal HoursPerUnit, decimal Hours, decimal Quantity, string Unit,
+    IReadOnlyList<TimesheetPreviewLine> Lines, string Fingerprint);
+
 /// <summary>
 /// Dịch vụ theo mốc và theo giờ công (Odoo: milestone / timesheet; ERPNext: Timesheet → hóa đơn; SAP: billing plan / service entry sheet). Cả hai chỉ là cách ghi nhận số lượng đã thực hiện
 /// để lập biên bản nghiệm thu dịch vụ — hóa đơn vẫn chỉ lập trong phạm vi nghiệm thu đã xác nhận. Mốc: tỷ lệ % số lượng dòng đơn, hoàn thành mốc lập biên bản; chấm giờ: cộng giờ đến một ngày,
@@ -47,7 +52,7 @@ public sealed class ServiceProgressService(HakDbContext db, ServiceAcceptanceSer
     public async Task<IReadOnlyList<MilestoneRow>> MilestonesAsync(SessionContext ctx, Guid? orderId, DateOnly? today = null)
     {
         ctx.Require(Permissions.VoucherView);
-        var day = today ?? DateOnly.FromDateTime(clock.UtcNow);
+        var day = today ?? clock.Today();
         var ms = await db.ServiceMilestones.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && (orderId == null || m.OrderId == orderId)).ToListAsync();
         var orders = await db.TradeOrders.AsNoTracking().Include(o => o.Lines).Where(o => o.CompanyId == ctx.CompanyId).ToDictionaryAsync(o => o.Id);
         var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
@@ -130,24 +135,55 @@ public sealed class ServiceProgressService(HakDbContext db, ServiceAcceptanceSer
         return (openOnly ? rows.Where(r => !r.Locked) : rows).ToList();
     }
 
+    private async Task<List<ServiceTimeEntry>> OpenEntriesAsync(SessionContext ctx, Guid orderId, int orderLineNo, DateOnly through)
+    {
+        var es = await db.ServiceTimeEntries.Where(e => e.CompanyId == ctx.CompanyId && e.OrderId == orderId && e.OrderLineNo == orderLineNo && e.WorkDate <= through).ToListAsync();
+        var open = new List<ServiceTimeEntry>();
+        foreach (var e in es) if (!await LockedAsync(e)) open.Add(e);
+        return open.OrderBy(e => e.WorkDate).ThenBy(e => e.CreatedAt).ThenBy(e => e.Id).ToList();
+    }
+
+    private static (decimal Hours, decimal Quantity) Convert(IEnumerable<ServiceTimeEntry> open, decimal hoursPerUnit)
+    {
+        if (hoursPerUnit <= 0 || !MoneyMath.HasAtMostDecimals(hoursPerUnit, 2)) throw new DomainException(ErrorCodes.ValidationFailed, "Số giờ mỗi đơn vị tính phải lớn hơn 0 (ví dụ 1 giờ, 8 giờ = 1 ngày công).");
+        var hours = open.Sum(e => e.Hours);
+        return (hours, Math.Round(hours / hoursPerUnit, MoneyMath.StorageScale, MidpointRounding.AwayFromZero));
+    }
+
+    /// <summary>Dấu của đúng tập giờ đã xem: thêm, bỏ hoặc thay một dòng (kể cả thay bằng dòng cùng số giờ) đều ra dấu khác.</summary>
+    private static string Fingerprint(IEnumerable<ServiceTimeEntry> open, decimal hoursPerUnit)
+        => System.Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(FormattableString.Invariant($"{hoursPerUnit:0.####}|")
+            + string.Join('|', open.OrderBy(e => e.Id).Select(e => FormattableString.Invariant($"{e.Id}:{e.WorkDate:yyyyMMdd}:{e.Hours:0.####}:{e.Worker}"))))));
+
+    /// <summary>Xem trước lần chốt giờ bằng cùng phép tính với lúc chốt (LT32).</summary>
+    public async Task<TimesheetPreview> PreviewTimesheetAsync(SessionContext ctx, Guid orderId, int orderLineNo, DateOnly through, decimal hoursPerUnit)
+    {
+        ctx.Require(Permissions.VoucherView);
+        var (order, line) = await ServiceLineAsync(ctx, orderId, orderLineNo);
+        var open = await OpenEntriesAsync(ctx, orderId, orderLineNo, through);
+        var (hours, qty) = Convert(open, hoursPerUnit);
+        var unit = await db.Items.AsNoTracking().Where(i => i.Id == line.ItemId).Select(i => i.Unit).FirstAsync();
+        return new TimesheetPreview(orderId, order.Number, orderLineNo, through, hoursPerUnit, hours, qty, unit,
+            open.Select(e => new TimesheetPreviewLine(e.Id, e.WorkDate, e.Worker, e.Hours, e.Note)).ToList(), Fingerprint(open, hoursPerUnit));
+    }
+
     /// <summary>Chốt chấm giờ: cộng giờ chưa chốt của dòng đơn đến hết <paramref name="through"/>, quy đổi ra số lượng (giờ ÷ số giờ mỗi đơn vị tính) và lập biên bản nghiệm thu.</summary>
-    public async Task<ServiceAcceptance> CloseTimesheetAsync(SessionContext ctx, Guid orderId, int orderLineNo, DateOnly through, decimal hoursPerUnit, DateOnly acceptanceDate)
+    /// <param name="confirmed">Dấu của tập giờ người chốt đã xem; có giờ mới, bớt hoặc sửa sau đó thì từ chối để xem lại.</param>
+    public async Task<ServiceAcceptance> CloseTimesheetAsync(SessionContext ctx, Guid orderId, int orderLineNo, DateOnly through, decimal hoursPerUnit, DateOnly acceptanceDate, string? confirmed = null)
     {
         ctx.Require(Permissions.InvoiceDocument);
-        if (hoursPerUnit <= 0 || !MoneyMath.HasAtMostDecimals(hoursPerUnit, 2)) throw new DomainException(ErrorCodes.ValidationFailed, "Số giờ mỗi đơn vị tính phải lớn hơn 0 (ví dụ 1 giờ, 8 giờ = 1 ngày công).");
         return await db.InTransactionAsync(async () =>
         {
             await ServiceLineAsync(ctx, orderId, orderLineNo);
-            var es = (await db.ServiceTimeEntries.Where(e => e.CompanyId == ctx.CompanyId && e.OrderId == orderId && e.OrderLineNo == orderLineNo && e.WorkDate <= through).ToListAsync());
-            var open = new List<ServiceTimeEntry>();
-            foreach (var e in es) if (!await LockedAsync(e)) open.Add(e);
+            var open = await OpenEntriesAsync(ctx, orderId, orderLineNo, through);
             if (open.Count == 0) throw new DomainException(ErrorCodes.ValidationFailed, "Không có giờ nào chưa chốt đến ngày này.");
-            var hours = open.Sum(e => e.Hours);
-            var qty = Math.Round(hours / hoursPerUnit, MoneyMath.StorageScale, MidpointRounding.AwayFromZero);
+            var (hours, qty) = Convert(open, hoursPerUnit);
+            if (confirmed is not null && confirmed != Fingerprint(open, hoursPerUnit))
+                throw new DomainException(ErrorCodes.ConcurrencyConflict, $"Giờ công đã thay đổi sau khi xem trước: hiện có {open.Count} dòng, {hours.Vn()} giờ, quy đổi {qty.Vn()}. Xem lại rồi chốt.");
             if (qty <= 0) throw new DomainException(ErrorCodes.AmountNotPositive, "Số lượng quy đổi bằng 0; giảm số giờ mỗi đơn vị tính.");
-            var acc = await acceptances.CreateAsync(ctx, new ServiceAcceptanceInput(orderId, acceptanceDate, [new ServiceAcceptanceLineInput(orderLineNo, qty, $"{hours} giờ")], $"Chốt chấm giờ đến {through.Vn()}: {hours} giờ ÷ {hoursPerUnit} = {qty}"));
+            var acc = await acceptances.CreateAsync(ctx, new ServiceAcceptanceInput(orderId, acceptanceDate, [new ServiceAcceptanceLineInput(orderLineNo, qty, $"{hours.Vn()} giờ")], $"Chốt chấm giờ đến {through.Vn()}: {hours.Vn()} giờ ÷ {hoursPerUnit.Vn()} = {qty.Vn()}"));
             foreach (var e in open) e.AcceptanceId = acc.Id;
-            await audit.AppendAsync(ctx.CompanyId, ctx, "service_time.close", "service_acceptance", acc.Id.ToString(), new { acc.Number, hours, hoursPerUnit, qty, entries = open.Count });
+            await audit.AppendAsync(ctx.CompanyId, ctx, "service_time.close", "service_acceptance", acc.Id.ToString(), new { acc.Number, hours, hoursPerUnit, qty, entries = open.Select(e => e.Id) });
             await db.SaveChangesAsync();
             return acc;
         });

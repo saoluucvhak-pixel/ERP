@@ -94,14 +94,14 @@ public sealed class EInvoiceRiskNoticeService(HakDbContext db, AuditService audi
     {
         ctx.Require(Permissions.ReportView);
         var ns = await db.EInvoiceRiskNotices.AsNoTracking().Include(n => n.Lines).Where(n => n.CompanyId == ctx.CompanyId).OrderBy(n => n.Status).ThenBy(n => n.ResponseDeadline).ThenByDescending(n => n.ReceivedDate).Take(300).ToListAsync();
-        return await ToViewsAsync(ns, today ?? DateOnly.FromDateTime(clock.UtcNow));
+        return await ToViewsAsync(ns, today ?? clock.Today());
     }
 
     public async Task<RiskNoticeView> ViewAsync(SessionContext ctx, Guid id)
     {
         ctx.Require(Permissions.ReportView);
         var n = await db.EInvoiceRiskNotices.AsNoTracking().Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Thông báo không tồn tại.");
-        return (await ToViewsAsync([n], DateOnly.FromDateTime(clock.UtcNow)))[0];
+        return (await ToViewsAsync([n], clock.Today()))[0];
     }
 
     private async Task<IReadOnlyList<RiskNoticeView>> ToViewsAsync(IReadOnlyList<EInvoiceRiskNotice> ns, DateOnly today)

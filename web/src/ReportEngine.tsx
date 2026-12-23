@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
-import { ErrorBox, ExportButton, useAction } from './common'
+import { ErrorBox, ExportButton, Modal, useAction } from './common'
+import { Narratives } from './Narratives'
 import { useFresh, useResetOnChange } from './fresh'
 import { formatDate, formatDateTime, formatMoney, today } from './money'
 
@@ -16,9 +17,9 @@ interface RunCheck { rule: string; message: string; left: string; right: string;
 interface Run { definitionId: string; code: string; version: number; name: string; legalReference: string | null; verified: boolean; companyName: string
   fromDate: string; toDate: string; compareFrom: string | null; compareTo: string | null; lines: RunLine[]; checks: RunCheck[]; columns?: string[] | null; resultHash: string }
 interface SnapshotInfo { id: string; definitionCode: string; definitionVersion: number; definitionVerified: boolean; fromDate: string; toDate: string
-  compareFrom: string | null; compareTo: string | null; sha256: string; note: string; createdAt: string; createdBy: string }
+  compareFrom: string | null; compareTo: string | null; sha256: string; note: string; createdAt: string; createdBy: string; periodsLocked: boolean; packageId: string | null; booksChanged: boolean }
 
-const TABS = { run: 'Chạy báo cáo', defs: 'Mẫu báo cáo', snaps: 'Kết quả đã chốt' } as const
+const TABS = { run: 'Chạy báo cáo', notes: 'Thuyết minh bằng lời', defs: 'Mẫu báo cáo', snaps: 'Kết quả đã chốt' } as const
 
 /** Báo cáo theo mẫu (Report Engine). Mẫu do doanh nghiệp khai báo; mẫu BCTC pháp lý chưa xác minh không được dựng sẵn. */
 export function ReportEngineView() {
@@ -38,6 +39,7 @@ export function ReportEngineView() {
       {tab === 'defs' && (editing
         ? <Editor initial={editing} onDone={() => { setEditing(null); load() }} />
         : <Definitions defs={defs} reload={load} onEdit={setEditing} />)}
+      {tab === 'notes' && <Narratives />}
       {tab === 'snaps' && <Snapshots />}
     </>
   )
@@ -93,12 +95,14 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
   const [picked, setPicked] = useState<RunLine | null>(null)
   const [note, setNote] = useState('')
   const [info, setInfo] = useState('')
+  const [pack, setPack] = useState<string[] | null>(null)   // đang chọn mẫu để chốt thành bộ
   const { busy, error, run } = useAction()
   const body = () => ({ definitionId: p.definitionId, fromDate: p.fromDate, toDate: p.toDate,
     compareFrom: p.compare ? p.compareFrom : null, compareTo: p.compare ? p.compareTo : null })
   // Kết quả, chi tiết chỉ tiêu và nút chốt chỉ tồn tại với đúng bộ tham số đã chạy: đổi mẫu, kỳ hoặc kỳ so sánh thì phải chạy lại.
   const key = JSON.stringify(body())
   const { value: result, ready, load } = useFresh<Run>(key)
+  const review = useFresh<Review>(key)
   useResetOnChange(key, () => { setPicked(null); setInfo('') })
   return (
     <>
@@ -114,8 +118,22 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
           <label>Từ <input type="date" value={p.compareFrom} onChange={e => setP(x => ({ ...x, compareFrom: e.target.value }))} /></label>
           <label>Đến <input type="date" value={p.compareTo} onChange={e => setP(x => ({ ...x, compareTo: e.target.value }))} /></label></>}
         <button className="primary" disabled={busy || !p.definitionId} onClick={() => run(async () => { setInfo(''); setPicked(null); await load(() => post<Run>('/report-runs', body())) })}>Chạy</button>
+        <button disabled={busy || !p.definitionId} title="Tìm tài khoản còn số dư mà mẫu bỏ sót hoặc lấy trùng, và khoản có hạn trả không khớp nhãn dài hạn" onClick={() => run(async () => { setInfo(''); await review.load(() => post<Review>('/report-runs/classification-review', body())) })}>Rà phân loại</button>
+        <button disabled={busy || defs.length < 2} title="Chốt nhiều báo cáo cùng một mốc sổ; chỉ kế toán trưởng" onClick={() => setPack(pack ? null : [])}>Chốt trọn bộ…</button>
       </div>
+      {pack && <div>
+        <p className="muted">Chọn các báo cáo cần chốt cho kỳ ở trên. Phần mềm tính và lưu tất cả cùng lúc, trên cùng một mốc sổ; một báo cáo lỗi hoặc không cân thì không chốt báo cáo nào.</p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, margin: '6px 0' }}>{defs.map(d => <label key={d.id}><input type="checkbox" checked={pack.includes(d.id)}
+          onChange={e => setPack(e.target.checked ? [...pack, d.id] : pack.filter(x => x !== d.id))} /> {d.code} v{d.version} ({statusVi(d)})</label>)}</div>
+        <div className="form-row"><label style={{ flex: 1 }}>Ghi chú của bộ <input value={note} onChange={e => setNote(e.target.value)} /></label>
+          <button className="primary" disabled={busy || pack.length < 2} onClick={() => run(async () => {
+            const { fromDate, toDate, compareFrom, compareTo } = body()
+            const r = await post<{ code: string; periodsLocked: boolean }[]>('/report-runs/snapshots/package', { definitionIds: pack, fromDate, toDate, compareFrom, compareTo, note })
+            setPack(null); setInfo(`Đã chốt bộ ${r.map(x => x.code).join(', ')}.${r.some(x => !x.periodsLocked) ? ' Kỳ chưa khóa sổ nên đây là bản nội bộ.' : ''} Xem ở tab số liệu đã chốt.`); onSnapshot()
+          })}>Chốt {pack.length} báo cáo</button></div>
+      </div>}
       {defs.length === 0 && <p className="muted">Chưa có mẫu nào — khai báo ở tab "Mẫu báo cáo".</p>}</section>
+      {review.value && <ReviewPanel r={review.value} />}
       {result && <section className="panel">
         <div className="toolbar">
           <ExportButton disabled={!ready} fileName={`${result.code}-${result.toDate}`} sheet={result.code} columns={exportColumns(result)} rows={exportRows(result)} title={result.name}
@@ -138,6 +156,27 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
   )
 }
 
+interface Review { asOf: string; applicable: boolean; unmapped: { accountCode: string; accountName: string; closing: string; taken: string; problem: string; message: string }[]
+  maturity: { accountCode: string; source: string; party: string; amount: string; dueDate: string | null; expectedLongTerm: boolean }[] }
+
+/** Chỉ nêu ra để kế toán xem; phần mềm không tự đổi nhãn hay công thức. */
+function ReviewPanel({ r }: { r: Review }) {
+  const clean = r.unmapped.length === 0 && r.maturity.length === 0
+  return <section className="panel">
+    <h3>Rà phân loại tại {formatDate(r.asOf)}</h3>
+    {!r.applicable && <p className="muted">Mẫu này không lập theo số dư cuối kỳ nên không rà được tài khoản bỏ sót.</p>}
+    {clean && <div className="msg ok">{r.applicable ? 'Mọi tài khoản còn số dư đều vào chỉ tiêu đúng một lần, và hạn trả khớp nhãn dài hạn.' : 'Hạn trả khớp nhãn dài hạn.'}</div>}
+    {r.unmapped.length > 0 && <><h4>{r.unmapped.length} tài khoản chưa vào báo cáo đúng số dư</h4><div className="scroll"><table className="grid">
+      <thead><tr><th>Tài khoản</th><th>Vấn đề</th><th className="num">Số dư (âm là dư Có)</th><th className="num">Đã vào chỉ tiêu</th></tr></thead>
+      <tbody>{r.unmapped.map(u => <tr key={u.accountCode}><td>{u.accountCode} {u.accountName}</td><td>{u.message}</td><td className="num">{formatMoney(u.closing)}</td><td className="num">{formatMoney(u.taken)}</td></tr>)}</tbody></table></div>
+      <p className="muted">Kiểm tra lại công thức của mẫu, hoặc kết chuyển doanh thu, chi phí nếu chưa làm.</p></>}
+    {r.maturity.length > 0 && <><h4>{r.maturity.length} khoản có hạn trả không khớp nhãn dài hạn (DH) của tài khoản</h4><div className="scroll"><table className="grid">
+      <thead><tr><th>Tài khoản</th><th>Nguồn</th><th>Đối tượng</th><th>Đến hạn</th><th className="num">Số tiền</th><th>Cần xem</th></tr></thead>
+      <tbody>{r.maturity.map((m, i) => <tr key={i}><td>{m.accountCode}</td><td>{m.source}</td><td>{m.party}</td><td>{formatDate(m.dueDate)}</td><td className="num">{formatMoney(m.amount)}</td>
+        <td>{m.expectedLongTerm ? 'Đến hạn sau 12 tháng, đang nằm ở ngắn hạn' : 'Đến hạn trong 12 tháng, đang nằm ở dài hạn'}</td></tr>)}</tbody></table></div></>}
+  </section>
+}
+
 function download(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove()
@@ -147,12 +186,18 @@ function download(name: string, text: string) {
 const EMPTY: DefInput = { code: '', name: '', category: 'Quản trị', legalReference: null, lines: [{ code: '10', name: '', formula: '', indent: 0, bold: false, note: null }], checks: [] }
 
 function Definitions({ defs, reload, onEdit }: { defs: DefInfo[]; reload: () => void; onEdit: (d: DefInput) => void }) {
-  const [notes, setNotes] = useState<Record<string, string>>({})
+  const [verifying, setVerifying] = useState<DefInfo | null>(null)
+  const [note, setNote] = useState('')
   const [info, setInfo] = useState('')
   const { busy, error, run } = useAction()
+  const verify = () => {
+    if (!verifying || !note.trim() || busy) return
+    const d = verifying
+    void run(async () => { await post(`/report-definitions/${d.id}/verify`, { note: note.trim() }); setVerifying(null); setInfo(`Đã xác minh ${d.code} phiên bản ${d.version}.`); reload() })
+  }
   return (
     <>
-      <ErrorBox error={error} />
+      {!verifying && <ErrorBox error={error} />}
       {info && !error && <div className="msg ok">{info}</div>}
       <section className="panel">
         <div className="toolbar">
@@ -168,11 +213,7 @@ function Definitions({ defs, reload, onEdit }: { defs: DefInfo[]; reload: () => 
             <td>{d.lineCount}</td><td>{d.snapshots}</td>
             <td>{d.status === 'Verified' ? <span title={d.verificationNote ?? ''}>Đã xác minh {d.verifiedAt?.slice(0, 10)}</span>
               : <div className="form-row"><span className="muted">Nháp</span>
-                <input aria-label={`Nội dung xác minh ${d.code}`} placeholder="Đối chiếu với…, người chịu trách nhiệm" value={notes[d.id] ?? ''}
-                  onChange={e => setNotes(n => ({ ...n, [d.id]: e.target.value }))} />
-                <button disabled={busy || !(notes[d.id] ?? '').trim()} onClick={() => run(async () => {
-                  await post(`/report-definitions/${d.id}/verify`, { note: notes[d.id] }); setInfo(`Đã xác minh ${d.code} v${d.version}.`); reload()
-                })}>Xác minh</button></div>}</td>
+                <button disabled={busy} aria-label={`Xác minh ${d.code} v${d.version}`} onClick={() => { setInfo(''); setNote(''); setVerifying(d) }}>Xác minh…</button></div>}</td>
             <td><div className="form-row">
               <button onClick={() => run(async () => onEdit(await get<DefInput>(`/report-definitions/${d.id}`)))}>{d.status === 'Verified' ? 'Tạo phiên bản mới' : 'Sửa'}</button>
               <button onClick={() => run(async () => download(`${d.code}-v${d.version}.json`, JSON.stringify(await get<DefInput>(`/report-definitions/${d.id}`), null, 2)))}>Xuất JSON</button>
@@ -182,6 +223,14 @@ function Definitions({ defs, reload, onEdit }: { defs: DefInfo[]; reload: () => 
         <p className="muted">Mẫu do doanh nghiệp khai báo; hệ thống không dựng sẵn mẫu BCTC theo TT 99/2025 khi chưa có văn bản gốc đã đối chiếu.
           Người xác minh phải khác người soạn; mẫu đã xác minh không sửa được — sửa thì tạo phiên bản mới.</p>
       </section>
+      {verifying && <Modal title={`Xác minh mẫu ${verifying.code} phiên bản ${verifying.version}`} busy={busy} onClose={() => setVerifying(null)} onSubmit={verify}
+        footer={<><button disabled={busy} onClick={() => setVerifying(null)}>Đóng</button><button className="primary" disabled={busy || !note.trim()} onClick={verify}>{busy ? 'Đang ghi…' : 'Xác minh'}</button></>}>
+        <ErrorBox error={error} />
+        <p><strong>{verifying.name}</strong> · {verifying.category} · {verifying.lineCount} chỉ tiêu{verifying.legalReference && <span className="muted"> · {verifying.legalReference}</span>}</p>
+        <p className="muted">Sau khi xác minh, mẫu này không sửa được nữa; muốn sửa phải tạo phiên bản mới. Người xác minh phải khác người soạn, trừ khi công ty đã cho một người vừa lập vừa duyệt.</p>
+        <label>Đã đối chiếu với văn bản hoặc số liệu nào, ai chịu trách nhiệm
+          <textarea rows={3} aria-label={`Nội dung xác minh ${verifying.code}`} value={note} onChange={e => setNote(e.target.value)} /></label>
+      </Modal>}
     </>
   )
 }
@@ -248,6 +297,9 @@ function Editor({ initial, onDone }: { initial: DefInput; onDone: () => void }) 
   )
 }
 
+/** Bản chốt chỉ là số chính thức của công ty khi mẫu đã xác minh và kỳ đã khóa; mọi trường hợp khác là bản nội bộ. Không có nghĩa là đã nộp. */
+const snapshotKind = (s: SnapshotInfo) => (s.definitionVerified && s.periodsLocked ? 'Chốt sau khóa sổ, mẫu đã xác minh' : `Bản nội bộ (${[!s.periodsLocked && 'kỳ chưa khóa lúc chốt', !s.definitionVerified && 'mẫu chưa xác minh'].filter(Boolean).join(', ')})`)
+
 function Snapshots() {
   const [list, setList] = useState<SnapshotInfo[]>([])
   const [shown, setShown] = useState<{ run: Run; hashValid: boolean; info: SnapshotInfo } | null>(null)
@@ -257,16 +309,17 @@ function Snapshots() {
     <>
       <ErrorBox error={error} />
       <section className="panel"><table className="grid">
-        <thead><tr><th>Thời điểm chốt</th><th>Mẫu</th><th>Kỳ</th><th>Người chốt</th><th>Ghi chú</th><th>Mã băm</th><th /></tr></thead>
+        <thead><tr><th>Thời điểm chốt</th><th>Mẫu</th><th>Kỳ</th><th>Tính chất</th><th>Người chốt</th><th>Ghi chú</th><th>Mã băm</th><th /></tr></thead>
         <tbody>{list.map(s => <tr key={s.id}><td>{formatDateTime(s.createdAt)}</td>
           <td>{s.definitionCode} v{s.definitionVersion}{s.definitionVerified ? '' : ' (chưa xác minh)'}</td>
           <td>{formatDate(s.fromDate)} → {formatDate(s.toDate)}{s.compareFrom && <div className="muted">so sánh {formatDate(s.compareFrom)} → {formatDate(s.compareTo)}</div>}</td>
+          <td style={{ whiteSpace: 'normal' }}>{snapshotKind(s)}{s.packageId && <div className="muted">Bộ {s.packageId.slice(-6)}</div>}{s.booksChanged && <div style={{ color: 'var(--danger)' }}>Sổ có bút toán ghi thêm sau khi chốt</div>}</td>
           <td>{s.createdBy}</td><td>{s.note}</td><td><code>{s.sha256.slice(0, 12)}…</code></td>
           <td><button onClick={() => run(async () => setShown(await get(`/report-runs/snapshots/${s.id}`)))}>Xem</button></td></tr>)}</tbody></table>
         {list.length === 0 && <p className="muted">Chưa chốt kết quả nào.</p>}</section>
       {shown && <section className="panel">
         <div className={shown.hashValid ? 'msg ok' : 'msg error'}>{shown.hashValid ? 'Mã băm khớp — nội dung đúng như lúc chốt.' : 'MÃ BĂM KHÔNG KHỚP — dữ liệu đã bị thay đổi sau khi chốt!'}
-          {' '}Chốt bởi {shown.info.createdBy} lúc {formatDateTime(shown.info.createdAt)}.</div>
+          {' '}Chốt bởi {shown.info.createdBy} lúc {formatDateTime(shown.info.createdAt)}. {snapshotKind(shown.info)}.{shown.info.booksChanged ? ' Sổ đã có bút toán ghi thêm vào kỳ này sau khi chốt.' : ''}</div>
         <div className="toolbar"><ExportButton fileName={`${shown.run.code}-${shown.run.toDate}-chot`} sheet={shown.run.code}
           columns={exportColumns(shown.run)} rows={exportRows(shown.run)} /></div>
         <ResultTable r={shown.run} />

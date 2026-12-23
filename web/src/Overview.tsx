@@ -4,7 +4,7 @@ import { addMoney, formatMoney } from './money'
 
 export interface OverviewData {
   asOf: string; year: number; cash: string; cashOnHand: string; bank: string; receivable: string; payable: string; inventory: string
-  hasIncomeTemplate: boolean; incomeTemplateVerified: boolean
+  hasIncomeTemplate: boolean; incomeTemplateVerified: boolean; incomeMissingLines: string[]
   income: { month: number; revenue: string; netSales: string; cost: string; profit: string }[]
   cashFlow: { month: number; inflow: string; outflow: string; closing: string }[]
   costBreakdown: { name: string; amount: string }[]
@@ -41,6 +41,7 @@ export function OverviewCards({ data, aging, vat }: { data: OverviewData | null;
     <>
       {noTemplate && <div className="msg error">Chưa nhập mẫu B02-DN nên chưa có doanh thu, chi phí, lợi nhuận. Nhập mẫu ở Tổng hợp → Báo cáo theo mẫu (tệp mau-B02-DN.json). <button className="link" style={{ color: 'var(--accent)' }} onClick={() => navStore.go?.('reports')}>Mở Báo cáo theo mẫu</button></div>}
       {data.hasIncomeTemplate && !data.incomeTemplateVerified && <p className="muted">Doanh thu, chi phí, lợi nhuận lấy từ mẫu B02-DN chưa xác minh — chỉ để tham khảo.</p>}
+      {(data.incomeMissingLines ?? []).length > 0 && <div className="msg error">Mẫu B02-DN thiếu hoặc tính lỗi chỉ tiêu {data.incomeMissingLines.join(', ')} nên doanh thu, chi phí, lợi nhuận bên dưới chưa đủ. <button className="link" style={{ color: 'var(--accent)' }} onClick={() => navStore.go?.('reports')}>Mở Báo cáo theo mẫu</button></div>}
       <div className="ov-grid">
         <Card title="Tình hình tài chính" grow={2} right={<span className="muted">Đvt: Triệu đồng</span>}>
           <div className="ov-two">
@@ -55,7 +56,7 @@ export function OverviewCards({ data, aging, vat }: { data: OverviewData | null;
               <Num label="Chi phí" value={noTemplate ? '0' : yearCost} go="reports" />
               <Num label="Lợi nhuận" value={noTemplate ? '0' : yearProfit} go="reports" danger={Number(yearProfit) < 0} />
               <Num label="Hàng tồn kho" value={data.inventory} go="stock" />
-              {vat != null && <Num label="Thuế GTGT tháng này (dự thảo)" value={vat} go="vat" />}
+              {vat != null ? <Num label="Thuế GTGT phát sinh tháng này (dự thảo)" value={vat} go="vat" /> : <div className="ov-row"><span>Thuế GTGT phát sinh tháng này</span><b className="muted">chưa đủ dữ liệu</b></div>}
             </div>
           </div>
           <div className="muted ov-foot">Số đã ghi sổ đến {data.asOf.split('-').reverse().join('/')}. Doanh thu, chi phí, lợi nhuận: từ đầu năm {data.year}.</div>

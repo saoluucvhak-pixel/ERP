@@ -171,6 +171,13 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
                                     && m.MovementDate >= period.StartDate && m.MovementDate <= period.EndDate
                               orderby m.Sequence
                               select new { m.Id, m.DocumentId, d.Number, m.LineNo, m.MovementDate, m.Quantity }).AsNoTracking().ToListAsync();
+        // Vật tư đã xuất vào dở dang mà chưa có giá (kho bình quân cuối tháng) thì dở dang đang thiếu: dừng lại, không coi giá là 0. Cặp xuất – đảo chưa tính giá tự triệt tiêu.
+        var pending = await (from m in db.StockMovements join d in db.StockDocuments on m.DocumentId equals d.Id join w in db.Warehouses on m.WarehouseId equals w.Id
+                             where m.CompanyId == companyId && m.CounterAccountId == obj.WipAccountId && m.Quantity < 0 && m.ReversesMovementId == null && m.MovementDate <= period.EndDate
+                                   && !db.StockValuations.Any(v => v.MovementId == m.Id && v.VoidedAt == null) && !db.StockMovements.Any(r => r.ReversesMovementId == m.Id)
+                             orderby m.Sequence select new { d.Number, w.Code }).AsNoTracking().ToListAsync();
+        if (pending.Count > 0)
+            throw new DomainException(ErrorCodes.CostingPending, $"Phiếu xuất vật tư chưa tính giá: {string.Join(", ", pending.Select(x => x.Number).Distinct().Take(5))}. Tính giá xuất kho {string.Join(", ", pending.Select(x => x.Code).Distinct())} kỳ {period.StartDate:MM/yyyy} trước rồi mới tính giá thành.");
         var ids = receipts.Select(r => r.Id).ToList();
         var valuations = await db.StockValuations.AsNoTracking().Where(v => ids.Contains(v.MovementId) && v.VoidedAt == null).ToDictionaryAsync(v => v.MovementId, v => v.Value);
         var adjustments = (await db.StockValueAdjustments.AsNoTracking().Where(a => ids.Contains(a.TargetMovementId) && a.AdjustmentDate <= period.EndDate)

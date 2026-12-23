@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { get, post, postRaw, type Period } from './api'
+import { applySuggestions, type Suggestion } from './vatDraft'
+import { get, post, postRaw, put, type Period } from './api'
+import { askText } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, useAction, FlowStrip, useCatalog, navStore } from './common'
 import { eInvoiceFromXml, type EInvoiceJson } from './einvoicexml'
 import { formatDate, formatMoney, parseMoney, today } from './money'
@@ -15,7 +17,7 @@ const firstOfMonth = () => today().slice(0, 8) + '01'
 /** Thuế GTGT: đối chiếu 3 nguồn HĐĐT – sổ – tờ khai, bảng kê từ sổ, nhập dữ liệu HĐĐT, ghi nhận số đã kê khai. Không lập tờ khai chính thức. */
 export function VatView() {
   const [tab, setTab] = useState<'rec' | 'offset' | 'listing' | 'import' | 'decl'>(() => (navStore.intent?.tab === 'offset' ? 'offset' : 'rec'))
-  const tabs = { rec: 'Đối chiếu 3 nguồn', offset: 'Khấu trừ thuế cuối kỳ', listing: 'Bảng kê từ sổ', import: 'Nhập dữ liệu HĐĐT', decl: 'Số đã kê khai' } as const
+  const tabs = { rec: 'Đối chiếu 3 nguồn', offset: 'Khấu trừ thuế cuối kỳ', listing: 'Bảng kê từ sổ', import: 'Nhập dữ liệu HĐĐT', decl: 'Dự thảo tờ khai' } as const
   return (
     <>
       <div className="toolbar"><h2>Thuế GTGT</h2>
@@ -35,7 +37,7 @@ interface Diff { type: string; direction: string | null; key: string; eInvoiceAm
 function Reconciliation() {
   const [from, setFrom] = useState(firstOfMonth())
   const [to, setTo] = useState(today())
-  const { value, ready, load: fetchData } = useFresh<{ data: { matched: number; isClean: boolean; differences: Diff[] }; sum: { outputVat: string; inputVat: string; netPayable: string; note: string } }>(`${from}|${to}`)
+  const { value, ready, load: fetchData } = useFresh<{ data: { matched: number; isClean: boolean; differences: Diff[] }; sum: { outputVat: string | null; inputVat: string | null; netPayable: string | null; note: string } }>(`${from}|${to}`)
   const data = value?.data, sum = value?.sum
   const { busy, error, run } = useAction()
   const load = () => run(() => fetchData(async () => ({ data: await get(`/vat/reconciliation?from=${from}&to=${to}`), sum: await get(`/vat/payable-summary?from=${from}&to=${to}`) })))
@@ -58,7 +60,7 @@ function Reconciliation() {
         { label: 'Tờ khai GTGT (số đã kê khai)', journal: false, count: 'nộp thì khóa, bổ sung khi sai' },
       ]} />
       <ErrorBox error={error} />
-      {sum && <div className="panel">Thuế đầu ra <strong>{formatMoney(sum.outputVat)}</strong> − đầu vào <strong>{formatMoney(sum.inputVat)}</strong> = <strong>{formatMoney(sum.netPayable)}</strong> <span className="muted">· {sum.note}</span></div>}
+      {sum && <div className={sum.netPayable == null ? 'msg error' : 'panel'}>Thuế phát sinh trong kỳ theo sổ: đầu ra <strong>{sum.outputVat == null ? 'chưa có dữ liệu' : formatMoney(sum.outputVat)}</strong>, đầu vào <strong>{sum.inputVat == null ? 'chưa có dữ liệu' : formatMoney(sum.inputVat)}</strong>, chênh lệch <strong>{sum.netPayable == null ? 'chưa tính được' : formatMoney(sum.netPayable)}</strong> <span className="muted">· {sum.note}</span></div>}
       {data && <>
         <div className={`msg ${data.isClean ? 'ok' : 'error'}`}>{data.isClean ? `Khớp hoàn toàn (${data.matched} hóa đơn).` : `${data.matched} hóa đơn khớp; ${data.differences.length} sai lệch cần xử lý.`}</div>
         <div className="scroll"><table className="grid">
@@ -157,7 +159,7 @@ function ImportEInvoices() {
   )
 }
 
-interface Decl { id: string; periodFrom: string; periodTo: string; status: string; filingReference: string | null; lines: { indicatorCode: string; label: string; declaredAmount: string; measure: string; vatRate: string | null }[] }
+interface Decl { id: string; rowVersion: number; periodFrom: string; periodTo: string; status: string; filingReference: string | null; lines: { indicatorCode: string; label: string; declaredAmount: string; measure: string; vatRate: string | null }[] }
 interface LineDraft { code: string; label: string; amount: string; measure: string; rate: string }
 
 function Declarations() {
@@ -166,26 +168,39 @@ function Declarations() {
   const [to, setTo] = useState(today())
   const [lines, setLines] = useState<LineDraft[]>([{ code: '', label: '', amount: '', measure: 'None', rate: '' }])
   const [info, setInfo] = useState('')
+  const [editing, setEditing] = useState<{ id: string; rowVersion: number } | null>(null)   // bản nháp đang mở; phiên bản đã xem được gửi lại khi lưu
   const { busy, error, setError, run } = useAction()
   const load = useCallback(() => run(async () => setList(await get<Decl[]>('/vat/declarations'))), [run])
+  const edit = (d: Decl) => {
+    setEditing({ id: d.id, rowVersion: d.rowVersion }); setFrom(d.periodFrom); setTo(d.periodTo); setInfo('')
+    setLines(d.lines.map(l => ({ code: l.indicatorCode, label: l.label, amount: formatMoney(l.declaredAmount), measure: l.measure, rate: l.vatRate == null ? '' : formatMoney(l.vatRate) })))
+  }
+  const reset = () => { setEditing(null); setLines([{ code: '', label: '', amount: '', measure: 'None', rate: '' }]) }
+  const suggest = () => run(async () => {
+    const found = await get<Suggestion[]>(`/vat/declarations/suggest?from=${from}&to=${to}`)
+    setLines(ls => applySuggestions(ls, found, formatMoney))
+    setInfo(found.length === 0 ? 'Kỳ này chưa có hóa đơn đã ghi sổ.' : 'Đã lấy số từ hóa đơn đã ghi sổ vào các ô còn trống. Nhập mã chỉ tiêu theo mẫu đang dùng và kiểm tra điều kiện khấu trừ trước khi lưu.')
+  })
   useEffect(() => { load() }, [load])
   const upd = (i: number, p: Partial<LineDraft>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
   const save = () => run(async () => {
     const parsed = lines.map(l => ({ ...l, a: parseMoney(l.amount) ?? (l.amount.trim() === '0' ? '0' : null) }))
     if (parsed.some(l => !l.code || l.a == null)) { setError(new Error('Mỗi chỉ tiêu cần mã và số tiền hợp lệ.')); return }
-    await post('/vat/declarations', { periodFrom: from, periodTo: to, lines: parsed.map(l => ({ indicatorCode: l.code, label: l.label, declaredAmount: l.a, measure: l.measure, vatRate: l.rate ? parseMoney(l.rate) : null })) })
-    setInfo('Đã lưu số đã kê khai.'); await load()
+    await post('/vat/declarations', { periodFrom: from, periodTo: to, lines: parsed.map(l => ({ indicatorCode: l.code, label: l.label, declaredAmount: l.a, measure: l.measure, vatRate: l.rate ? parseMoney(l.rate) : null })), rowVersion: editing?.rowVersion ?? null })
+    setInfo('Đã lưu bản nháp.'); reset(); await load()
   })
   return (
     <>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       <div className="panel">
-        <p className="muted">Nhập số liệu đã kê khai theo mẫu tờ khai đang dùng (mã & tên chỉ tiêu do kế toán nhập — hệ thống không mô phỏng mẫu tờ khai). Chỉ tiêu có “so với” sẽ được đối chiếu với sổ.</p>
+        <p className="muted"><b>Dự thảo đối chiếu, chưa dùng để nộp.</b> Mã và tên chỉ tiêu do kế toán nhập theo mẫu tờ khai đang dùng; phần mềm không dựng mẫu tờ khai. Chỉ tiêu có “so với” sẽ được đối chiếu với sổ.</p>
         <div className="form-row">
-          <label>Kỳ từ<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
-          <label>đến<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
-          <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy} onClick={save}>Lưu</button>
+          <label>Kỳ từ<input type="date" value={from} disabled={!!editing} onChange={e => setFrom(e.target.value)} /></label>
+          <label>đến<input type="date" value={to} disabled={!!editing} onChange={e => setTo(e.target.value)} /></label>
+          <button style={{ alignSelf: 'flex-end' }} disabled={busy} onClick={suggest}>Lấy số từ sổ</button>
+          <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy} onClick={save}>{editing ? 'Lưu bản nháp đang sửa' : 'Lưu bản nháp'}</button>
+          {editing && <button style={{ alignSelf: 'flex-end' }} disabled={busy} onClick={reset}>Thôi sửa</button>}
         </div>
         <table className="grid">
           <thead><tr><th>Mã chỉ tiêu</th><th>Tên chỉ tiêu</th><th className="num">Số đã kê khai</th><th>So với</th><th className="num">Thuế suất</th><th /></tr></thead>
@@ -201,9 +216,9 @@ function Declarations() {
       </div>
       <table className="grid">
         <thead><tr><th>Kỳ</th><th>Trạng thái</th><th>Chỉ tiêu</th><th /></tr></thead>
-        <tbody>{list.map(d => <tr key={d.id}><td>{formatDate(d.periodFrom)} → {formatDate(d.periodTo)}</td><td>{d.status === 'Filed' ? `Đã nộp (${d.filingReference})` : 'Nháp'}</td>
+        <tbody>{list.map(d => <tr key={d.id}><td>{formatDate(d.periodFrom)} → {formatDate(d.periodTo)}</td><td>{d.status === 'Filed' ? `Đã ghi nhận nộp ngoài phần mềm (${d.filingReference})` : 'Nháp'}</td>
           <td style={{ whiteSpace: 'normal' }}>{d.lines.map(l => `${l.indicatorCode}: ${formatMoney(l.declaredAmount)}`).join('; ')}</td>
-          <td>{d.status !== 'Filed' && <button onClick={() => { const ref = prompt('Mã giao dịch / số tham chiếu nộp tờ khai:'); if (ref) run(async () => { await post(`/vat/declarations/${d.id}/filed`, { filingReference: ref, filedDate: today() }); await load() }) }}>Đánh dấu đã nộp</button>}</td></tr>)}</tbody>
+          <td>{d.status !== 'Filed' && <button disabled={busy} onClick={() => edit(d)}>Sửa</button>} {d.status !== 'Filed' && <button disabled={busy} onClick={async () => { const ref = await askText('Mã giao dịch / số tham chiếu nộp tờ khai:'); if (ref) run(async () => { await post(`/vat/declarations/${d.id}/filed`, { filingReference: ref, filedDate: today(), rowVersion: d.rowVersion }); await load() }) }}>Đánh dấu đã nộp</button>}</td></tr>)}</tbody>
       </table>
     </>
   )
@@ -243,10 +258,11 @@ function Offset() {
   const [info, setInfo] = useState('')
   const [inputs, setInputs] = useState<OffsetAccount[]>([])
   const [outputs, setOutputs] = useState<OffsetAccount[]>([])
-  const [quarterly, setQuarterly] = useState(() => { try { return localStorage.getItem('hak.vat.frequency') === 'quarter' } catch { return false } })
+  const [quarterly, setQuarterly] = useState(false)
+  const [company, setCompany] = useState<boolean | null>(null)   // kỳ kê khai đã khai cho công ty; null = chưa khai
   const { busy, error, run } = useAction()
   const ids = (l: OffsetAccount[]) => l.map(a => a.accountId)
-  useEffect(() => { run(async () => { const list = await get<Period[]>('/periods'); setPeriods(list); const open = list.filter(p => p.status === 'Open'); if (open.length) setPeriodId(open[0].id) }) }, [run])
+  useEffect(() => { run(async () => { const f = await get<{ quarterly: boolean | null }>('/settings/vat-frequency'); setCompany(f.quarterly); setQuarterly(f.quarterly === true); const list = await get<Period[]>('/periods'); setPeriods(list); const open = list.filter(p => p.status === 'Open'); if (open.length) setPeriodId(open[0].id) }) }, [run])
   const view = () => run(async () => {
     setInfo('')
     const q = new URLSearchParams({ periodId, quarterly: String(quarterly) })
@@ -270,10 +286,9 @@ function Offset() {
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       <div className="form-row">
-        <label>Kỳ kê khai <select value={quarterly ? 'quarter' : 'month'} onChange={e => {
-          const q = e.target.value === 'quarter'; setQuarterly(q); setData(null)
-          try { localStorage.setItem('hak.vat.frequency', q ? 'quarter' : 'month') } catch { /* chỉ là tùy chọn hiển thị */ }
-        }}><option value="month">Theo tháng</option><option value="quarter">Theo quý</option></select></label>
+        <label>Kỳ kê khai <select value={quarterly ? 'quarter' : 'month'} onChange={e => { setQuarterly(e.target.value === 'quarter'); setData(null) }}><option value="month">Theo tháng</option><option value="quarter">Theo quý</option></select></label>
+        {company !== quarterly && <button disabled={busy} title="Cần quyền thiết lập. Bảng kiểm khóa sổ dùng kỳ kê khai này." onClick={() => run(async () => { await put('/settings/vat-frequency', { quarterly }); setCompany(quarterly) })}>
+          {company == null ? 'Lưu làm kỳ kê khai của công ty' : `Đổi kỳ kê khai của công ty sang theo ${quarterly ? 'quý' : 'tháng'}`}</button>}
         <label>{quarterly ? 'Quý chứa tháng' : 'Kỳ kế toán'} <select value={periodId} onChange={e => { setPeriodId(e.target.value); setData(null) }}>
           {sorted.map(p => <option key={p.id} value={p.id}>{formatDate(p.startDate).slice(3)}{p.status === 'Locked' ? ' (đã khóa)' : ''}</option>)}</select></label>
         <button disabled={busy || !periodId} onClick={view}>Xem trước</button>

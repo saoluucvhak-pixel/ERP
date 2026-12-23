@@ -493,3 +493,64 @@ public static class ReportEvaluator
         return problems;
     }
 }
+
+/// <param name="Closing">Số dư cuối của tài khoản: dương = dư Nợ, âm = dư Có.</param>
+/// <param name="Taken">Phần đã vào các chỉ tiêu, cùng quy ước dấu.</param>
+/// <param name="LineCodes">Các chỉ tiêu lấy số của tài khoản này.</param>
+public sealed record CoverageGap(string AccountCode, decimal Closing, decimal Taken, IReadOnlyList<string> LineCodes, string Problem);
+
+/// <summary>
+/// Rà ánh xạ của mẫu lập theo số dư (BC05): mỗi tài khoản còn số dư phải vào các chỉ tiêu đúng bằng số dư của nó. Bảng vẫn có thể cân khi một khoản bị bỏ sót ở cả hai bên hoặc
+/// nằm nhầm chỗ, nên phải so từng tài khoản, không chỉ so hai tổng.
+/// </summary>
+public static class BalanceCoverage
+{
+    public const string Missing = "Missing", Duplicate = "Duplicate", Partial = "Partial";
+
+    /// <summary>Chỉ xét các chỉ tiêu góp vào những tổng dùng trong phần kiểm tra của mẫu (không có kiểm tra thì xét tất cả), để dòng "trong đó" không bị coi là trùng.</summary>
+    public static (bool HasBalanceLines, IReadOnlyList<CoverageGap> Gaps) Check(IReadOnlyList<(string Code, string? Formula)> lines, IReadOnlyList<string> checkRules, ReportFacts facts)
+    {
+        var parsed = lines.Where(l => !string.IsNullOrWhiteSpace(l.Formula)).ToDictionary(l => l.Code, l => ReportFormula.Parse(l.Formula!), StringComparer.Ordinal);
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        var queue = new Queue<string>(checkRules.SelectMany(r => { var (left, right) = ReportFormula.ParseCheck(r); return ReportFormula.LineRefs(left).Concat(ReportFormula.LineRefs(right)); }));
+        if (queue.Count == 0) used.UnionWith(parsed.Keys);
+        while (queue.TryDequeue(out var code))
+            if (parsed.TryGetValue(code, out var node) && used.Add(code)) foreach (var r in ReportFormula.LineRefs(node)) queue.Enqueue(r);
+
+        var functions = used.SelectMany(code => Functions(parsed[code]).Select(f => (Code: code, Function: f))).Where(x => IsClosing(x.Function.Name)).ToList();
+        var gaps = new List<CoverageGap>();
+        foreach (var account in facts.Facts.GroupBy(f => f.AccountCode, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var closing = account.Sum(f => f.Closing);
+            var byPartner = account.GroupBy(f => f.PartnerId).Select(g => g.Sum(f => f.Closing)).ToList();
+            var gross = facts.IsGrossByPartner(account.Key);
+            decimal debit = 0, credit = 0; var codes = new List<string>();
+            foreach (var (code, f) in functions)
+            {
+                if (!AccountSet.Contains(f.Accounts, account.Key, facts.TagsOf(account.Key))) continue;
+                var parts = f.Name.Contains("GROSS", StringComparison.Ordinal) && gross ? byPartner : [closing];
+                var d = f.Name.EndsWith("_C", StringComparison.Ordinal) ? 0 : parts.Where(x => x > 0).Sum();
+                var c = f.Name.EndsWith("_D", StringComparison.Ordinal) ? 0 : -parts.Where(x => x < 0).Sum();
+                if (d == 0 && c == 0) continue;
+                debit += d; credit += c; codes.Add(code);
+            }
+            if (debit - credit == closing) continue;
+            // Lấy thừa ở một bên = trùng; thiếu hẳn = chưa vào chỉ tiêu nào; còn lại là chỉ vào một phần (thường là thiếu bên dư ngược).
+            var haveDebit = byPartner.Where(x => x > 0).Sum(); var haveCredit = -byPartner.Where(x => x < 0).Sum();
+            var problem = codes.Count == 0 ? Missing : debit > haveDebit || credit > haveCredit ? Duplicate : Partial;
+            gaps.Add(new CoverageGap(account.Key, closing, debit - credit, codes.Distinct().Order(StringComparer.Ordinal).ToList(), problem));
+        }
+        return (functions.Count > 0, gaps);
+    }
+
+    private static bool IsClosing(string name) => name.StartsWith("BAL_", StringComparison.Ordinal) || name.StartsWith("GROSS_", StringComparison.Ordinal);
+
+    private static IEnumerable<FunctionNode> Functions(FormulaNode node) => node switch
+    {
+        FunctionNode f => [f],
+        NegateNode n => Functions(n.Inner),
+        MaxZeroNode m => Functions(m.Inner),
+        BinaryNode b => Functions(b.Left).Concat(Functions(b.Right)),
+        _ => [],
+    };
+}

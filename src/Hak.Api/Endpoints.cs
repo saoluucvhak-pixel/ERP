@@ -14,10 +14,16 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Api;
 
 public sealed record LoginRequest(string UserName, string Password, string? Device);
-public sealed record BootstrapRequest(string UserName, string FullName, string Password);
+public sealed record BootstrapRequest(string UserName, string FullName, string Password, bool Solo = false);
+public sealed record DirectRequest(string? Ticket, string? FullName = null);
+public sealed record EnableLoginRequest(string? UserName, string? Password);
+public sealed record DisableLoginRequest(string UserName, string Password);
+public sealed record SoloOwnerRequest(bool AllowSelfApproval);
 public sealed record CreateUserRequest(string UserName, string FullName, string Password, bool IsSystemAdmin = false);
 public sealed record GrantRequest(Guid UserId, Guid CompanyId, string RoleCode);
 public sealed record ApprovalPolicyRequest(bool RequireDistinctApprover);
+public sealed record VatFrequencyRequest(bool Quarterly);
+public sealed record LockPeriodRequest(IReadOnlyList<Hak.Application.Setup.CloseConfirmation>? Confirmations, string? Fingerprint);
 public sealed record RoleRequest(string Code, string Name, List<string> Permissions);
 public sealed record RegimeVersionRequest(string RegimeCode, string RegimeName, string VersionCode, DateOnly EffectiveFrom, DateOnly? EffectiveTo, List<LegalSourceInput> Sources);
 public sealed record VerifyRequest(string Note);
@@ -72,8 +78,29 @@ public static class Endpoints
         api.MapGet("/health", (HakRuntimeOptions o) => Results.Ok(new { status = "ok", environment = o.Environment }));
 
         // ---- authentication & administration ----
-        api.MapPost("/setup/bootstrap", async (BootstrapRequest r, SetupService s) =>
-            Results.Ok(new { (await s.BootstrapAdminAsync(r.UserName, r.FullName, r.Password)).Id })).RequireRateLimiting("login");
+        api.MapPost("/setup/bootstrap", async (BootstrapRequest r, SetupService s, AccessModeService m) =>
+        {
+            var admin = await s.BootstrapAdminAsync(r.UserName, r.FullName, r.Password);
+            if (r.Solo) await m.MarkSoloAsync(admin.Id);
+            return Results.Ok(new { admin.Id });
+        }).RequireRateLimiting("login");
+        // Mở trực tiếp: chỉ từ chính máy này và phải có vé một lần do chương trình trên máy ký.
+        api.MapPost("/setup/direct", async (HttpContext http, DirectRequest r, AccessModeService m) =>
+            http.IsLocalRequest() ? Results.Ok(await m.InitializeDirectAsync(r.Ticket, r.FullName ?? "", "web")) : throw NotLocal()).RequireRateLimiting("login");
+        api.MapPost("/auth/direct", async (HttpContext http, DirectRequest r, AccessModeService m) =>
+            http.IsLocalRequest() ? Results.Ok(await m.OpenDirectAsync(r.Ticket, "web")) : throw NotLocal()).RequireRateLimiting("login");
+        api.MapGet("/admin/access-mode", async (HttpContext http, AccessModeService m) => Results.Ok(await m.InfoAsync((await http.AuthAsync()).User.Id)));
+        api.MapPost("/admin/access-mode/login", async (HttpContext http, EnableLoginRequest r, AccessModeService m) =>
+        { await m.EnableLoginAsync((await http.AuthAsync()).User.Id, r.UserName, r.Password); return Results.NoContent(); });
+        api.MapPost("/admin/access-mode/direct", async (HttpContext http, DisableLoginRequest r, AccessModeService m) =>
+        {
+            var user = (await http.AuthAsync()).User;
+            if (!http.IsLocalRequest()) throw NotLocal();
+            await m.DisableLoginAsync(user.Id, r.UserName ?? "", r.Password ?? "", http.ClientSource());
+            return Results.NoContent();
+        });
+        api.MapPost("/admin/companies/{id:guid}/solo-owner", async (HttpContext http, Guid id, SoloOwnerRequest r, AccessModeService m) =>
+        { await m.GrantSoloOwnerAsync((await http.AuthAsync()).User.Id, id, r.AllowSelfApproval); return Results.NoContent(); });
         api.MapPost("/auth/login", async (HttpContext http, LoginRequest r, AuthService a) => Results.Ok(await a.LoginAsync(r.UserName, r.Password, r.Device, http.ClientSource()))).RequireRateLimiting("login");
         api.MapPost("/auth/logout", async (HttpContext http, AuthService a) => { var (_, s) = await http.AuthAsync(); await a.LogoutAsync(s.Id); return Results.NoContent(); });
         api.MapGet("/me/companies", async (HttpContext http, HakDbContext db) =>
@@ -112,6 +139,9 @@ public static class Endpoints
             Results.Ok(new { requireDistinctApprover = await s.GetRequireDistinctApproverAsync(await http.SessionAsync()) }));
         api.MapPut("/settings/approval", async (HttpContext http, ApprovalPolicyRequest r, SetupService s) =>
         { await s.SetRequireDistinctApproverAsync(await http.SessionAsync(), r.RequireDistinctApprover); return Results.NoContent(); });
+        api.MapGet("/settings/vat-frequency", async (HttpContext http, SetupService s) => Results.Ok(new { quarterly = await s.GetVatQuarterlyAsync(await http.SessionAsync()) }));
+        api.MapPut("/settings/vat-frequency", async (HttpContext http, VatFrequencyRequest r, SetupService s) =>
+        { await s.SetVatQuarterlyAsync(await http.SessionAsync(), r.Quarterly); return Results.NoContent(); });
         api.MapPost("/fiscal-years", async (HttpContext http, FiscalYearRequest r, SetupService s) =>
         {
             var fy = await s.CreateFiscalYearAsync(await http.SessionAsync(), r.Code, r.StartDate, r.EndDate);
@@ -125,14 +155,14 @@ public static class Endpoints
         });
         // Bảng kiểm đóng kỳ (Đợt 5): lỗi chặn / cần xác nhận / chuyển kỳ hợp lệ; khóa theo bảng kiểm từ chối khi còn lỗi chặn.
         api.MapGet("/periods/{id:guid}/close-checklist", async (HttpContext http, Guid id, Hak.Application.Setup.PeriodCloseChecklistService s) => Results.Ok(await s.ForPeriodAsync(await http.SessionAsync(), id)));
-        api.MapPost("/periods/{id:guid}/lock-checked", async (HttpContext http, Guid id, Hak.Application.Setup.PeriodCloseChecklistService s) => { await s.LockCheckedAsync(await http.SessionAsync(), id); return Results.NoContent(); });
+        api.MapPost("/periods/{id:guid}/lock-checked", async (HttpContext http, Guid id, [Microsoft.AspNetCore.Mvc.FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] LockPeriodRequest? r, Hak.Application.Setup.PeriodCloseChecklistService s) => { await s.LockCheckedAsync(await http.SessionAsync(), id, r?.Confirmations, r?.Fingerprint); return Results.NoContent(); });
         // Khóa kỳ luôn đi qua bảng kiểm đóng kỳ (không còn đường khóa thẳng bỏ qua lỗi chặn).
-        api.MapPost("/periods/{id:guid}/lock", async (HttpContext http, Guid id, Hak.Application.Setup.PeriodCloseChecklistService s) => { await s.LockCheckedAsync(await http.SessionAsync(), id); return Results.NoContent(); });
+        api.MapPost("/periods/{id:guid}/lock", async (HttpContext http, Guid id, [Microsoft.AspNetCore.Mvc.FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] LockPeriodRequest? r, Hak.Application.Setup.PeriodCloseChecklistService s) => { await s.LockCheckedAsync(await http.SessionAsync(), id, r?.Confirmations, r?.Fingerprint); return Results.NoContent(); });
         api.MapPost("/periods/{id:guid}/reopen", async (HttpContext http, Guid id, ReasonRequest r, SetupService s) => { await s.ReopenPeriodAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
 
         api.MapGet("/accounts", async (HttpContext http, HakDbContext db) =>
         {
-            var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
+            var ctx = await http.SessionAsync(); ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
             return Results.Ok(await db.Accounts.Where(a => a.CompanyId == ctx.CompanyId).OrderBy(a => a.Code)
                 .Select(a => new { a.Id, a.Code, a.Name, a.ParentId, a.IsPostable, a.RequiresPartner, a.IsActive, a.ReportTags, a.RowVersion, balanceDisplay = a.BalanceDisplay.ToString(),
                     openItemNature = a.OpenItemNature.ToString(), cashKind = a.CashKind.ToString(), negativeBalancePolicy = a.NegativeBalancePolicy.ToString() }).ToListAsync());
@@ -142,7 +172,11 @@ public static class Endpoints
                 r.OpenItemNature, r.CashKind, r.NegativeBalancePolicy)).Id }));
         api.MapGet("/partners", async (HttpContext http, HakDbContext db) =>
         {
-            var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
+            var ctx = await http.SessionAsync(); ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
+            // Thủ kho không xem chứng từ: chỉ mã, tên và vai trò để chọn đối tượng trên phiếu; không có hạn mức, điều khoản, liên hệ, và không có nhân viên.
+            if (!ctx.Permissions.Contains(Permissions.VoucherView))
+                return Results.Ok(await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && (p.Roles & (PartnerRoles.Supplier | PartnerRoles.Customer)) != 0).OrderBy(p => p.Code)
+                    .Select(p => new { p.Id, p.Code, p.Name, p.IsActive, isSupplier = (p.Roles & PartnerRoles.Supplier) != 0, isCustomer = (p.Roles & PartnerRoles.Customer) != 0, isEmployee = false, supplierStatus = p.SupplierStatus.ToString() }).ToListAsync());
             return Results.Ok(await db.BusinessPartners.Where(p => p.CompanyId == ctx.CompanyId).OrderBy(p => p.Code)
                 .Select(p => new { p.Id, p.Code, p.Name, p.TaxCode, p.IsActive, p.Address, p.Phone, p.Email, p.CreditLimit, p.PaymentTermsDays, p.PaymentDiscountPercent, p.PaymentDiscountDays, p.PaymentDiscountOptions, p.RowVersion,
                     isSupplier = (p.Roles & PartnerRoles.Supplier) != 0, isCustomer = (p.Roles & PartnerRoles.Customer) != 0, isEmployee = (p.Roles & PartnerRoles.Employee) != 0, supplierStatus = p.SupplierStatus.ToString(), p.SupplierStatusReason }).ToListAsync());
@@ -253,4 +287,6 @@ public static class Endpoints
             return Results.Ok(new { intact = broken is null, firstBrokenSeq = broken });
         });
     }
+
+    private static Hak.Domain.Common.DomainException NotLocal() => new(Hak.Domain.Common.ErrorCodes.Unauthenticated, "Mở trực tiếp chỉ dùng được trên chính máy cài ERP.");
 }

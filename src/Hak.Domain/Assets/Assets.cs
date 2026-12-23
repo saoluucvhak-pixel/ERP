@@ -5,6 +5,10 @@ namespace Hak.Domain.Assets;
 /// <summary>TSCĐ (depreciated, with an accumulated-depreciation account) or CCDC / prepaid cost (allocated straight off its own account).</summary>
 public enum AssetClass { FixedAsset = 1, Tool = 2 }
 
+/// <summary>Bản chất nghiệp vụ của thẻ thuộc lớp <see cref="AssetClass.Tool"/>: công cụ dụng cụ (có số lượng, đơn vị, kho xuất) hoặc chi phí trả trước (có hợp đồng, nhà cung cấp).
+/// Hai loại dùng chung bộ máy phân bổ. Null = thẻ cũ chưa phân loại, cần người dùng xác nhận.</summary>
+public enum AllocationKind { Tool = 1, Prepaid = 2 }
+
 /// <summary>
 /// Phương pháp khấu hao / phân bổ chọn theo từng thẻ. Căn cứ và điều kiện áp dụng từng phương pháp: legal/KHAU-HAO/CAN-CU-KHAU-HAO.md (Thông tư 45/2013/TT-BTC Điều 9, Điều 13, đã sửa đổi).
 /// StraightLine: đường thẳng theo tháng, tháng đầu / cuối theo <see cref="ProrationPolicy"/>.
@@ -74,6 +78,13 @@ public sealed class LongTermAsset
     public DateOnly? DisposalDate { get; set; }
     public Guid? DisposalVoucherId { get; set; }
     public string? Note { get; set; }
+    /// <summary>Thông tin quản lý, không ảnh hưởng số phân bổ nên bổ sung được cả khi thẻ đang dùng (<see cref="AllocationKind"/>).</summary>
+    public AllocationKind? AllocationKind { get; set; }
+    public decimal? Quantity { get; set; }
+    public string? QuantityUnit { get; set; }
+    /// <summary>Số hợp đồng / đơn bảo hiểm / thỏa thuận thuê của chi phí trả trước.</summary>
+    public string? ContractRef { get; set; }
+    public Guid? SupplierId { get; set; }
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
     public DateTime? ActivatedAt { get; set; }
@@ -274,7 +285,8 @@ public static class DepreciationCalculator
 
 /// <summary>
 /// Chia chi phí khấu hao / phân bổ của một thẻ cho nhiều bộ phận hưởng lợi (ví dụ bảo hiểm, tiền thuê nhà xưởng trả trước). Mỗi dòng là một tài khoản chi phí (và nhãn bộ phận) kèm tỷ lệ %;
-/// tổng các dòng đúng 100. Không có dòng nào thì dùng tài khoản chi phí của thẻ. Đổi cách chia chỉ áp dụng cho các kỳ chạy sau; các kỳ đã chạy giữ nguyên (xem <see cref="DepreciationEntrySplit"/>).
+/// tổng các dòng cùng <see cref="EffectiveFrom"/> đúng 100. Không có dòng nào thì dùng tài khoản chi phí của thẻ. Mỗi lần đổi là một bộ tỷ lệ mới có ngày hiệu lực, bộ cũ giữ lại:
+/// chạy lại một kỳ cũ vẫn lấy đúng tỷ lệ của kỳ đó. Các kỳ đã chạy giữ nguyên (xem <see cref="DepreciationEntrySplit"/>).
 /// </summary>
 public sealed class AssetExpenseSplit
 {
@@ -285,6 +297,8 @@ public sealed class AssetExpenseSplit
     /// <summary>Tên bộ phận / đối tượng hưởng lợi (hiển thị trên diễn giải bút toán và báo cáo).</summary>
     public string? Label { get; set; }
     public decimal Percent { get; set; }
+    /// <summary>Bộ tỷ lệ áp dụng cho các kỳ bắt đầu từ ngày này; ngày nhỏ nhất = từ đầu (dữ liệu trước khi có ngày hiệu lực).</summary>
+    public DateOnly EffectiveFrom { get; set; } = DateOnly.MinValue;
 }
 
 /// <summary>Phần chi phí của một dòng khấu hao / phân bổ chia cho từng tài khoản và bộ phận, ghi lại lúc chạy kỳ. Chỉ thêm, không sửa, không xóa; bị hủy cùng dòng khấu hao cha.</summary>
@@ -298,7 +312,8 @@ public sealed class DepreciationEntrySplit
     public decimal Amount { get; set; }
 }
 
-/// <summary>Chia một số tiền theo tỷ lệ phần trăm: mỗi phần làm tròn tới <c>decimals</c> chữ số, phần chênh do làm tròn dồn vào dòng có tỷ lệ lớn nhất (dòng đầu khi bằng nhau) nên tổng luôn đúng số gốc.</summary>
+/// <summary>Chia một số tiền theo tỷ lệ phần trăm: mỗi phần làm tròn tới <c>decimals</c> chữ số, phần chênh do làm tròn dồn vào dòng có tỷ lệ lớn nhất (dòng đầu khi bằng nhau) nên tổng luôn đúng số gốc.
+/// Khi cách đó làm dòng lớn nhất trái dấu (số tiền rất nhỏ chia nhiều nơi), chia lại: mỗi phần lấy phần nguyên, các đơn vị nhỏ nhất còn lại giao lần lượt cho phần dư lớn nhất, hòa thì theo thứ tự dòng.</summary>
 public static class ExpenseSplitter
 {
     public static List<(int Index, decimal Amount)> Split(decimal amount, IReadOnlyList<decimal> percents, int decimals)
@@ -311,8 +326,21 @@ public static class ExpenseSplitter
         {
             var big = percents.Select((p, i) => (p, i)).OrderByDescending(x => x.p).ThenBy(x => x.i).First().i;
             parts[big] = (big, parts[big].Amount + diff);
+            if (percents.All(p => p >= 0) && parts[big].Amount * Math.Sign(amount) < 0) return LargestRemainder(amount, percents, decimals);
         }
         return parts;
+    }
+
+    private static List<(int Index, decimal Amount)> LargestRemainder(decimal amount, IReadOnlyList<decimal> percents, int decimals)
+    {
+        var unit = 1m;
+        for (var i = 0; i < decimals; i++) unit /= 10m;
+        var sign = Math.Sign(amount);
+        var exact = percents.Select(p => Math.Abs(amount) * p / 100m).ToList();
+        var floor = exact.Select(x => Math.Round(x, decimals, MidpointRounding.ToZero)).ToList();
+        var left = (int)((Math.Abs(amount) - floor.Sum()) / unit);
+        foreach (var i in Enumerable.Range(0, percents.Count).OrderByDescending(i => exact[i] - floor[i]).ThenBy(i => i).Take(left)) floor[i] += unit;
+        return floor.Select((x, i) => (i, sign * x)).ToList();
     }
 }
 

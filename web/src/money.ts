@@ -36,7 +36,7 @@ function parseDecimal(input: string, maxFrac: number): string | null {
     if (!m) return null
     int = m[1].replace(/\./g, '')
     frac = m[2]
-  } else if (/^\d{1,3}(?:\.\d{3})+$/.test(t)) {
+  } else if (/^[1-9]\d{0,2}(?:\.\d{3})+$/.test(t)) {   // nhóm nghìn không bắt đầu bằng 0: "0.500" là 0,5
     int = t.replace(/\./g, '')
   } else {
     m = t.match(/^(\d+)(?:\.(\d+))?$/)
@@ -52,6 +52,28 @@ function parseDecimal(input: string, maxFrac: number): string | null {
 export function parseMoney(input: string): string | null {
   return parseDecimal(input, 4)
 }
+
+/** Số điều chỉnh được phép âm (phụ lục hợp đồng tăng / giảm). Chỉ một dấu âm đứng đầu; "-0" là 0. Các ô khác vẫn dùng parseMoney, không nhận số âm. */
+export function parseSignedMoney(input: string): string | null {
+  const t = input.trim(), neg = /^[-\u2212]/.test(t), v = parseDecimal(neg ? t.slice(1) : t, 4)
+  return v === null || !neg || /^[0.]+$/.test(v) ? v : '-' + v
+}
+
+/** Dấu gắn sau chuỗi đang chờ người dùng chọn cách hiểu; mọi hàm đọc số từ chối chuỗi có dấu này. */
+export const AMBIGUOUS_MARK = '?'
+/**
+ * Hai cách hiểu của chuỗi GÕ TAY hoặc dán ở ô cho phép từ ba chữ số thập phân: "1.500" là 1,5 hay 1 500. null khi chuỗi chỉ có một cách hiểu.
+ * Không dùng cho ô tiền (ở đó dấu chấm nhóm ba luôn là ngăn nghìn), cũng không dùng cho số phần mềm tự điền.
+ */
+export function ambiguousChoices(typed: string): { value: string; label: string }[] | null {
+  const m = /^\s*(\d{1,3})\.(\d{3})\s*$/.exec(typed)
+  if (!m) return null
+  const int = m[1].replace(/^0+(?=\d)/, ''), frac = m[2].replace(/0+$/, '')
+  if (int === '0') return null   // 0.500: không ai viết không nghìn năm trăm
+  const small = frac ? `${int}.${frac}` : int, big = int + m[2]
+  return [{ value: small, label: `${formatMoney(small)} (${wordsOf(small)})` }, { value: big, label: `${int} ${m[2]} (${wordsOf(big)})` }]
+}
+const wordsOf = (v: string) => { const w = amountInWords(v, '').trim(); return w.charAt(0).toLowerCase() + w.slice(1) }
 
 /** Exchange rate (functional units per foreign unit, up to 6 decimals), same grammar as parseMoney; null if invalid. */
 export function parseRate(input: string): string | null {

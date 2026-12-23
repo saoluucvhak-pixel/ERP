@@ -330,7 +330,7 @@ public partial class TradeTests
         await fx.S.Db.Database.ExecuteSqlRawAsync("UPDATE e_invoice_documents SET post_error = 'ghi chú' WHERE status = 2");   // ghi chú lỗi vẫn đổi được
         await fx.S.Db.Database.ExecuteSqlRawAsync("UPDATE e_invoice_documents SET post_error = NULL WHERE status = 2");
 
-        var check = new Hak.Application.Setup.PeriodCloseChecklistService(fx.S.Db, fx.S.Stock, fx.S.Settlement, fx.S.Assets, fx.S.Loans, fx.Inv, fx.S.Setup, new VatOffsetService(fx.S.Db, fx.S.Engine));
+        var check = new Hak.Application.Setup.PeriodCloseChecklistService(fx.S.Db, fx.S.Stock, fx.S.Settlement, fx.S.Assets, fx.S.Loans, fx.Inv, fx.S.Setup, new VatOffsetService(fx.S.Db, fx.S.Engine), fx.S.Audit);
         var march = await fx.S.Db.AccountingPeriods.AsNoTracking().SingleAsync(p => p.PeriodNo == 3);
         Assert.Equal("Ok", (await check.ForPeriodAsync(fx.H.Auditor, march.Id)).Items.Single(i => i.Code == "EINVOICE_PENDING").Severity);
         sim.FailTransientCalls = 1;
@@ -361,7 +361,7 @@ public partial class TradeTests
 
         var listed = Assert.Single(await risk.ListAsync(fx.H.Auditor, D(3, 25)));
         Assert.Equal((true, "Received"), (listed.Overdue, listed.Status));                                           // quá hạn 20/3 chưa phản hồi
-        var check = new Hak.Application.Setup.PeriodCloseChecklistService(fx.S.Db, fx.S.Stock, fx.S.Settlement, fx.S.Assets, fx.S.Loans, fx.Inv, fx.S.Setup, new VatOffsetService(fx.S.Db, fx.S.Engine));
+        var check = new Hak.Application.Setup.PeriodCloseChecklistService(fx.S.Db, fx.S.Stock, fx.S.Settlement, fx.S.Assets, fx.S.Loans, fx.Inv, fx.S.Setup, new VatOffsetService(fx.S.Db, fx.S.Engine), fx.S.Audit);
         var march = await fx.S.Db.AccountingPeriods.AsNoTracking().SingleAsync(p => p.PeriodNo == 3);
         Assert.Equal("Confirm", (await check.ForPeriodAsync(fx.H.Auditor, march.Id)).Items.Single(i => i.Code == "EINVOICE_RISK_NOTICE").Severity);
 
@@ -425,6 +425,9 @@ public partial class TradeTests
         Assert.Equal(("1C26TAA", "0000900", InvoiceStatus.Draft, DiscountKind.Trade), (draft.InvoiceSeries, draft.InvoiceNo, draft.Status, draft.DiscountKind));
         Assert.Equal((500_000m, 50_000m), (draft.Lines.Sum(l => l.FunctionalAmount), draft.Lines.Sum(l => l.VatAmount)));
         Assert.Equal(ErrorCodes.DuplicateSource, await CodeOf(() => inbound.CreateAdjustmentDraftAsync(fx.H.Preparer, s1.EInvoiceId, InvoicePurpose.Discount, null, D(3, 22))));
+        // LT27: đã có bản nháp thì việc kế tiếp là mở bản nháp đó, không mời lập thêm.
+        var pending = Assert.Single(await inbound.SuggestionsAsync(fx.H.Auditor));
+        Assert.Equal((InboundSuggestionCode.AdjustmentDraftPending, draft.Id, draft.Number), (pending.Code, pending.BookedInvoiceId, pending.BookedNumber));
         await fx.Inv.PostAsync(fx.H.Approver, draft.Id);
         Assert.Empty(await inbound.SuggestionsAsync(fx.H.Auditor));                         // đã ghi sổ: hết việc
         Assert.Equal(-(5_500_000m - 550_000m), await fx.Bal("AP", fx.H.Partner["NCC01"]));

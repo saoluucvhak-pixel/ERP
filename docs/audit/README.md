@@ -3,6 +3,8 @@
 | Tài liệu | Trạng thái |
 |---|---|
 | `data-flow.md`, `2026-12-22-data-flow-test-report.md` | Có — bản đồ dữ liệu giữa các màn, ma trận và kết quả kiểm thử 22/12/2026 |
+| `2026-12-23-v13-report.md` | Có — kết quả theo prompt V13: đã làm, chưa làm, việc chờ kế toán quyết |
+| `accounting-calculations.md`, `closing-tax-financial-statements.md` | Có — cách tính, kết chuyển, khóa sổ, thuế, báo cáo; ca kiểm thử tương ứng |
 | `BUG_REGISTER.md` | Có — sổ lỗi, trạng thái từng lỗi |
 | `TEST_EVIDENCE.md` | Có — bằng chứng đã chạy và chưa chạy |
 | `ERP_AUDIT_REPORT.md` | Chưa viết đủ — tổng hợp khi hết đợt sửa |

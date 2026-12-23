@@ -71,7 +71,15 @@ public sealed partial class SetupService(HakDbContext db, AuditService audit, IC
     public async Task<User> CreateUserAsync(Guid adminId, string userName, string fullName, string password, bool isSystemAdmin = false)
     {
         await RequireSystemAdminAsync(adminId);
+        await RefuseSecondUserInDirectModeAsync();
         return await CreateUserCoreAsync(adminId, userName, fullName, password, isSystemAdmin);
+    }
+
+    /// <summary>Mở trực tiếp không phân biệt được ai đang dùng máy, nên phải bật đăng nhập trước khi có người thứ hai.</summary>
+    private async Task RefuseSecondUserInDirectModeAsync()
+    {
+        if (await db.AccessModes.AsNoTracking().AnyAsync(m => m.Direct))
+            throw new DomainException(ErrorCodes.ValidationFailed, "ERP đang ở chế độ mở trực tiếp cho một người. Bật đăng nhập ở phần Tài khoản và đăng nhập trước khi thêm hoặc mở khóa người dùng khác.");
     }
 
     private async Task<User> CreateUserCoreAsync(Guid? adminId, string userName, string fullName, string password, bool isSystemAdmin)

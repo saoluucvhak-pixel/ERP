@@ -285,4 +285,37 @@ public class InventoryTests
         Assert.Contains("LEDGER_IMMUTABLE", ex.Message);
         Assert.Equal(0m, Assert.Single(await x.S.Stock.ReconcileAsync(x.H.Auditor, D(3, 31))).Difference);
     }
+
+    /// <summary>GV01, GV05: ba phương pháp cùng dữ liệu ra ba kết quả riêng ở sổ kho, sổ cái, và bảng giải thích nêu đúng cơ sở của từng dòng xuất.</summary>
+    [Fact]
+    public async Task ThreeMethods_SameMovements_MatchTheReferenceTable_AndExplainTheirCost()
+    {
+        using var x = await SetupAsync();
+        var h = x.H;
+        async Task<(decimal Issue, IssueCostExplanation Why)> Run(Guid wh, DateOnly to)
+        {
+            await ReceiveAsync(x, wh, D(2, 1), 100, 1_000_000);
+            await ReceiveAsync(x, wh, D(3, 2), 100, 1_400_000);
+            var issue = await IssueAsync(x, wh, D(3, 10), 150);
+            await ReceiveAsync(x, wh, D(3, 20), 100, 1_800_000);
+            if (wh == x.Monthly)
+            {
+                Assert.Null((await x.S.Stock.ExplainIssueCostAsync(h.Auditor, issue.Id, 1)).Value);
+                await x.S.Stock.RunMonthlyCostingAsync(h.Approver, wh, await x.S.Db.AccountingPeriods.Where(p => p.CompanyId == h.CompanyId && p.StartDate == D(3, 1)).Select(p => p.Id).SingleAsync());
+            }
+            var card = await x.S.Stock.StockCardAsync(h.Auditor, wh, x.Dam, D(3, 1), to);
+            Assert.Equal(4_200_000m - await IssueValueAsync(x, issue), card[^1].BalanceValue);
+            return (await IssueValueAsync(x, issue), await x.S.Stock.ExplainIssueCostAsync(h.Auditor, issue.Id, 1));
+        }
+        var fifo = await Run(x.Fifo, D(3, 31));
+        Assert.Equal(1_700_000m, fifo.Issue);
+        Assert.Equal([(100m, 1_000_000m), (50m, 700_000m)], fifo.Why.Layers.Select(l => (l.Quantity, l.Value)));
+        var avg = await Run(x.Avg, D(3, 31));
+        Assert.Equal((1_800_000m, 200m, 2_400_000m, 12_000m, 0m), (avg.Issue, avg.Why.BaseQuantity, avg.Why.BaseValue, avg.Why.UnitCost, avg.Why.Rounding));
+        var monthly = await Run(x.Monthly, D(3, 31));
+        Assert.Equal((2_100_000m, 300m, 4_200_000m, 14_000m), (monthly.Issue, monthly.Why.BaseQuantity, monthly.Why.BaseValue, monthly.Why.UnitCost));
+        Assert.NotNull(monthly.Why.CostingRunId);
+        Assert.All(new[] { fifo.Why, avg.Why, monthly.Why }, w => Assert.NotNull(w.VoucherId));
+        Assert.All(await x.S.Stock.ReconcileAsync(h.Auditor, D(12, 31)), r => Assert.Equal(0m, r.Difference));
+    }
 }

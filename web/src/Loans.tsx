@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Period } from './api'
+import { askText } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, useAction, useCatalog, FlowStrip, DoneMsg, navStore } from './common'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, parseRate, today } from './money'
 import { useFresh } from './fresh'
 import { useUnsavedGuard } from './unsaved'
+import { Who, who } from './approval'
+import { QtyInput } from './QtyInput'
 
 interface LoanRow {
   id: string; code: string; description: string; lenderCode: string; accountCode: string; currency: string | null
@@ -72,7 +75,7 @@ export function LoansView() {
       </div>
       <p className="muted">Giải ngân / trả nợ hạch toán bằng chứng từ thông thường (Nợ tiền / Có TK vay chi tiết bên cho vay) rồi gắn vào khế ước. Lãi tính theo dư nợ từng ngày × lãi suất từng ngày ÷ số ngày cơ sở; ngày giải ngân tính lãi, ngày trả nợ không tính [CẦN XÁC MINH theo hợp đồng].</p>
       <FlowStrip steps={[
-        { label: 'Khế ước (nháp → hiệu lực, người khác duyệt)', journal: false, count: `${rows.filter(r => r.status === 'Draft').length} nháp · ${rows.filter(r => r.status === 'Active').length} hiệu lực` },
+        { label: `Khế ước (nháp → hiệu lực, ${who()} duyệt)`, journal: false, count: `${rows.filter(r => r.status === 'Draft').length} nháp · ${rows.filter(r => r.status === 'Active').length} hiệu lực` },
         { label: 'Giải ngân, trả nợ gốc (liên kết chứng từ)', journal: true, screen: 'cash', count: 'chứng từ thu / chi gắn khế ước' },
         { label: 'Trích lãi hằng kỳ', journal: true, count: `${runs.filter(r => r.status === 'Active').length} kỳ đã trích` },
         { label: 'Đáo hạn trong 12 tháng', journal: false, count: `${rows.filter(r => r.dueWithin12Months).length} khế ước` },
@@ -96,7 +99,7 @@ export function LoansView() {
             <td style={{ display: 'flex', gap: 6 }}>
               {r.status === 'Draft' && <>
                 <button disabled={busy} onClick={() => act(() => post(`/loans/${r.id}/activate`), `Đã duyệt khế ước ${r.code}.`)}>Duyệt</button>
-                <button disabled={busy} onClick={() => { const reason = prompt('Lý do hủy khế ước:'); if (reason) act(() => post(`/loans/${r.id}/cancel`, { reason }), `Đã hủy ${r.code}.`) }}>Hủy</button>
+                <button disabled={busy} onClick={async () => { const reason = await askText('Lý do hủy khế ước:'); if (reason) act(() => post(`/loans/${r.id}/cancel`, { reason }), `Đã hủy ${r.code}.`) }}>Hủy</button>
               </>}
               {r.status === 'Active' && <>
                 <button disabled={busy} onClick={() => run(async () => setLinking({ loan: r, items: await get<Candidate[]>(`/loans/${r.id}/candidates`), picked: [] }))}>Gắn giải ngân / trả nợ</button>
@@ -139,14 +142,14 @@ export function LoansView() {
             <option value="">— chọn kỳ —</option>
             {periods.filter(p => p.status === 'Open').map(p => <option key={p.id} value={p.id}>{formatMonth(p.startDate)}</option>)}
           </select>
-          {foreignCurrencies.map(c => <label key={c}>Tỷ giá {c} <input inputMode="decimal" value={fxRates[c] ?? ''} onChange={e => setFxRates(x => ({ ...x, [c]: e.target.value }))} /></label>)}
+          {foreignCurrencies.map(c => <label key={c}>Tỷ giá {c} <QtyInput inputMode="decimal" value={fxRates[c] ?? ''} onChange={e => setFxRates(x => ({ ...x, [c]: e.target.value }))} /></label>)}
           <button className="primary" disabled={busy} onClick={accrue}>Trích lãi</button>
         </div>
         <table className="grid"><thead><tr><th>Kỳ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
           <tbody>{runs.map(r => <tr key={r.id}><td>{formatMonth(r.periodStart)}</td>
             <td>{r.status === 'Active' ? (r.voucherId ? 'Hiệu lực' : 'Hiệu lực (không phát sinh)') : 'Đã hủy'}</td>
-            <td>{r.id === lastActive?.id && <button disabled={busy} onClick={() => {
-              const reason = prompt('Lý do hủy lần trích lãi:')
+            <td>{r.id === lastActive?.id && <button disabled={busy} onClick={async () => {
+              const reason = await askText('Lý do hủy lần trích lãi:')
               if (reason) act(() => post(`/loans/interest-runs/${r.id}/reverse`, { reason }), 'Đã hủy lần trích lãi.')
             }}>Hủy</button>}</td></tr>)}</tbody></table>
       </section>
@@ -196,7 +199,7 @@ function NewLoan({ accounts, partners, onDone }: { accounts: ReturnType<typeof u
     const amount = parseMoney(f.contractAmount), rate = parseMoney(f.annualRatePercent)
     if (!amount || rate == null) throw new Error('Hạn mức và lãi suất phải là số hợp lệ.')
     const l = await post<{ code: string }>('/loans', { ...f, contractAmount: amount, annualRatePercent: rate, currency: f.currency || null, interestFrom: f.interestFrom || null })
-    onDone(`Đã lập khế ước ${l.code} (Nháp). Người khác bấm "Duyệt" để khế ước có hiệu lực.`)
+    onDone(`Đã lập khế ước ${l.code} (Nháp). ${Who()} bấm "Duyệt" để khế ước có hiệu lực.`)
   })
   return (
     <section className="panel">
@@ -243,7 +246,8 @@ function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }
   const stale = !!draft && basis !== JSON.stringify(gen)
   useUnsavedGuard(!!draft)
   const change = (i: number, patch: Partial<ScheduleRow>) => { setEdited(true); setDraft(d => d && d.map((x, j) => j === i ? { ...x, ...patch } : x)) }
-  const total = (k: 'principalDue' | 'interestDue') => addMoney(shown.map(r => r[k]))
+  const exact = (v: string) => (draft ? parseMoney(v) ?? '0' : v)   // bản xem trước giữ chuỗi người dùng đang gõ; bảng đã lưu là số chuẩn của máy chủ
+  const total = (k: 'principalDue' | 'interestDue') => addMoney(shown.map(r => exact(r[k])))
   return (
     <section className="panel">
       <div className="toolbar"><h3>Lịch trả nợ {loan.code}</h3><span className="muted">hạn mức {formatMoney(loan.contractAmount)} · đáo hạn {formatDate(loan.maturityDate)}</span><button onClick={onClose}>Đóng</button></div>
@@ -258,14 +262,14 @@ function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }
           const rate = gen.rate.trim() ? parseRate(gen.rate) : null
           if (gen.rate.trim() && rate == null) throw new Error('Lãi suất không hợp lệ.')
           const items = await post<{ dueDate: string; principalDue: string; interestDue: string }[]>(`/loans/${loan.id}/schedule/preview`, { installments: Number(gen.installments), firstDue: gen.firstDue, annualRatePercent: rate })
-          setDraft(items); setBasis(JSON.stringify(gen)); setEdited(false)
+          setDraft(items.map(x => ({ ...x, principalDue: formatMoney(x.principalDue), interestDue: formatMoney(x.interestDue) }))); setBasis(JSON.stringify(gen)); setEdited(false)
         })}>Sinh lịch xem trước</button>
       </div>
       <table className="grid"><thead><tr><th>Ngày đến hạn</th><th className="num">Nợ gốc</th><th className="num">Lãi</th><th className="num">Cộng</th><th className="num">Gốc còn phải trả</th><th>Trạng thái</th></tr></thead>
         <tbody>{shown.map((r, i) => <tr key={r.id ?? i}><td>{formatDate(r.dueDate)}</td>
           <td className="num">{draft ? <input aria-label={`Gốc kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.principalDue} onChange={e => change(i, { principalDue: e.target.value })} /> : formatMoney(r.principalDue)}</td>
           <td className="num">{draft ? <input aria-label={`Lãi kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.interestDue} onChange={e => change(i, { interestDue: e.target.value })} /> : formatMoney(r.interestDue)}</td>
-          <td className="num">{formatMoney(addMoney([r.principalDue, r.interestDue]))}</td>
+          <td className="num">{formatMoney(addMoney([exact(r.principalDue), exact(r.interestDue)]))}</td>
           <td className="num">{r.principalOpen != null ? formatMoney(r.principalOpen) : ''}</td>
           <td style={{ color: r.status === 'Overdue' ? 'var(--danger)' : undefined }}>{draft ? edited ? 'Xem trước, đã sửa tay' : 'Bản xem trước' : r.status ? SCHEDULE_VI[r.status] : ''}</td></tr>)}
           {shown.length === 0 && <tr><td colSpan={6} className="muted">Chưa có lịch trả nợ.</td></tr>}</tbody>

@@ -20,12 +20,12 @@ public static class AdminEndpoints
         var admin = app.MapGroup("/api/admin");
         admin.MapGet("/users", async (HttpContext http, Hak.Application.Setup.SetupService s) => Results.Ok(await s.ListUsersAsync((await http.AuthAsync()).User.Id)));
         admin.MapGet("/companies", async (HttpContext http, Hak.Application.Setup.SetupService s) =>
-            Results.Ok((await s.ListCompaniesAsync((await http.AuthAsync()).User.Id)).Select(c => new { id = c.Id, code = c.Code, name = c.Name })));
+            Results.Ok((await s.ListCompaniesAsync((await http.AuthAsync()).User.Id)).Select(c => new { id = c.Id, code = c.Code, name = c.Name, requireDistinctApprover = c.RequireDistinctApprover })));
         admin.MapGet("/regime-versions", async (HttpContext http, Hak.Application.Setup.SetupService s) =>
             Results.Ok(await s.ListRegimeVersionsAsync((await http.AuthAsync()).User.Id)));
         // First run: the login screen offers to create the first administrator while no user exists.
-        app.MapGet("/api/setup/status", async (Hak.Application.Setup.SetupService s, Hak.Application.Common.HakRuntimeOptions o) =>
-            Results.Ok(new { needsBootstrap = await s.NeedsBootstrapAsync(), environment = o.Environment }));
+        app.MapGet("/api/setup/status", async (HttpContext http, Hak.Application.Setup.SetupService s, Hak.Application.Security.AccessModeService m, Hak.Application.Security.DirectAccess d, Hak.Application.Common.HakRuntimeOptions o) =>
+            Results.Ok(new { needsBootstrap = await s.NeedsBootstrapAsync(), environment = o.Environment, direct = await m.IsDirectAsync(), directAvailable = d.UnavailableReason is null && http.IsLocalRequest() }));
 
         admin.MapGet("/roles",async (HttpContext http, Hak.Application.Setup.SetupService s) => Results.Ok(await s.ListRolesAsync((await http.AuthAsync()).User.Id)));
         admin.MapGet("/permission-catalog", async (HttpContext http, Hak.Application.Setup.SetupService s) => Results.Ok(await s.PermissionCatalogAsync((await http.AuthAsync()).User.Id)));

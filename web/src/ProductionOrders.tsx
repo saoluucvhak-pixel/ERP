@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
+import { askText } from './ask'
 import { ErrorBox, FlowStrip, navStore, useAction, DoneMsg } from './common'
 import { doneOf, type DoneOf, type Info } from './done'
 import { focusRowProps, useOpenTarget } from './opentarget'
 import { formatDate, formatMoney, parseMoney, today } from './money'
 import { PeriodCostingView } from './Production'
+import { who } from './approval'
+import { QtyInput } from './QtyInput'
 
 interface Item { id: string; code: string; name: string; unit: string }
 interface Warehouse { id: string; code: string; name: string }
@@ -65,7 +68,7 @@ function Orders() {
   const load = useCallback(() => run(async () => { await m.load(); setOrders(await get<Order[]>('/production/orders')) }), [run, m.load])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [load])
   const act = (msg: DoneOf, fn: () => Promise<unknown>) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
-  const ask = (q: string) => { const v = prompt(q); return v && v.trim() ? v.trim() : null }
+  const ask = (q: string) => askText(q)
   const order = orders.find(o => o.id === sel) ?? null
   const count = (s: OrderStatus) => orders.filter(o => o.status === s).length
   // Một thành phẩm có thể có nhiều đối tượng tính giá thành (nhiều dây chuyền): chỉ tự điền khi có đúng một.
@@ -96,13 +99,13 @@ function Orders() {
           {form.itemId && !form.costObjectId && objectsOf(form.itemId).length > 1 && <span className="muted">Thành phẩm này có {objectsOf(form.itemId).length} đối tượng tính giá thành, chọn đúng đối tượng của lệnh này.</span>}
           <label>Kho<select value={form.warehouseId} onChange={e => setForm({ ...form, warehouseId: e.target.value })}>
             <option value="">— chọn —</option>{m.warehouses.map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
-          <label>Số lượng kế hoạch<input inputMode="decimal" value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} /></label>
+          <label>Số lượng kế hoạch<QtyInput inputMode="decimal" value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} /></label>
           <label>Ngày bắt đầu<input type="date" value={form.start} onChange={e => setForm({ ...form, start: e.target.value })} /></label>
           <label>Ghi chú<input value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
           <button className="primary" disabled={busy || !form.itemId || !form.costObjectId || !form.warehouseId} onClick={() => {
             const qty = parseMoney(form.qty)
             if (!qty) { setError(new Error('Số lượng kế hoạch không hợp lệ.')); return }
-            act('Đã lập lệnh sản xuất; người khác ban hành.', async () => { const o = await post<{ id: string }>('/production/orders', { itemId: form.itemId, costObjectId: form.costObjectId, warehouseId: form.warehouseId, plannedQuantity: qty, plannedStart: form.start, note: form.note || null }); setSel(o.id); setForm({ ...form, qty: '', note: '' }) })
+            act(`Đã lập lệnh sản xuất; ${who()} ban hành.`, async () => { const o = await post<{ id: string }>('/production/orders', { itemId: form.itemId, costObjectId: form.costObjectId, warehouseId: form.warehouseId, plannedQuantity: qty, plannedStart: form.start, note: form.note || null }); setSel(o.id); setForm({ ...form, qty: '', note: '' }) })
           }}>Lập lệnh</button>
         </div>
       </section>
@@ -120,7 +123,7 @@ function Orders() {
   )
 }
 
-function OrderDetail({ order: o, centers, busy, act, ask, onError }: { order: Order; centers: WorkCenter[]; busy: boolean; act: (msg: DoneOf, fn: () => Promise<unknown>) => void; ask: (q: string) => string | null; onError: (e: unknown) => void }) {
+function OrderDetail({ order: o, centers, busy, act, ask, onError }: { order: Order; centers: WorkCenter[]; busy: boolean; act: (msg: DoneOf, fn: () => Promise<unknown>) => void; ask: (q: string) => Promise<string | null>; onError: (e: unknown) => void }) {
   const [reqs, setReqs] = useState<Requirement[]>([])
   const [confs, setConfs] = useState<Confirmation[]>([])
   const [issues, setIssues] = useState<Issue[]>([])
@@ -142,7 +145,7 @@ function OrderDetail({ order: o, centers, busy, act, ask, onError }: { order: Or
         {o.status === 'Cancelled' && <span className="step stopped">Đã hủy</span>}
         <span className="actions">
           {o.status === 'Draft' && <button className="primary" disabled={busy} onClick={() => act(`Đã ban hành ${o.number}.`, () => post(`/production/orders/${o.id}/release`))}>Ban hành</button>}
-          {(o.status === 'Draft' || o.status === 'Released') && <button className="danger" disabled={busy} onClick={() => { const reason = ask('Lý do hủy lệnh:'); if (reason) act(`Đã hủy ${o.number}.`, () => post(`/production/orders/${o.id}/cancel`, { reason })) }}>Hủy</button>}
+          {(o.status === 'Draft' || o.status === 'Released') && <button className="danger" disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy lệnh:'); if (reason) act(`Đã hủy ${o.number}.`, () => post(`/production/orders/${o.id}/cancel`, { reason })) }}>Hủy</button>}
           {o.status === 'Completed' && <button className="primary" disabled={busy} onClick={() => act(`Đã đóng ${o.number}.`, () => post(`/production/orders/${o.id}/close`))}>Đóng lệnh</button>}
         </span>
       </div>
@@ -162,7 +165,7 @@ function OrderDetail({ order: o, centers, busy, act, ask, onError }: { order: Or
       <table className="grid"><thead><tr><th>Ngày</th><th>Tổ xưởng</th><th className="num">Giờ công</th><th className="num">Giờ máy</th><th className="num">CP nhân công</th><th className="num">CP máy, SXC</th><th>Ghi chú</th><th /></tr></thead>
         <tbody>{confs.map(c => <tr key={c.id} style={{ opacity: c.voided ? 0.5 : 1, textDecoration: c.voided ? 'line-through' : undefined }}><td>{formatDate(c.workDate)}</td><td>{c.workCenterCode} – {c.workCenterName}</td><td className="num">{c.laborHours}</td><td className="num">{c.machineHours}</td>
           <td className="num">{formatMoney(c.laborCost)}</td><td className="num">{formatMoney(c.overheadCost)}</td><td>{c.voided ? `Đã hủy: ${c.voidReason}` : c.note ?? ''}</td>
-          <td>{running && !c.voided && <button disabled={busy} onClick={() => { const reason = ask('Lý do hủy báo công:'); if (reason) act('Đã hủy báo công.', () => post(`/production/confirmations/${c.id}/void`, { reason })) }}>Hủy</button>}</td></tr>)}
+          <td>{running && !c.voided && <button disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy báo công:'); if (reason) act('Đã hủy báo công.', () => post(`/production/confirmations/${c.id}/void`, { reason })) }}>Hủy</button>}</td></tr>)}
           {confs.length === 0 && <tr><td colSpan={8} className="muted">Chưa có báo công.</td></tr>}</tbody></table>
       {running && <div className="form-row">
         <label>Tổ xưởng<select value={conf.centerId} onChange={e => setConf({ ...conf, centerId: e.target.value })}><option value="">— chọn —</option>{centers.filter(c => c.isActive).map(c => <option key={c.id} value={c.id}>{c.code} – {c.name}</option>)}</select></label>
@@ -192,11 +195,11 @@ function OrderDetail({ order: o, centers, busy, act, ask, onError }: { order: Or
       </>}
 
       {o.status === 'InProgress' && <div className="form-row">
-        <label>Số lượng thành phẩm thực nhập ({o.unit})<input inputMode="decimal" value={actual} onChange={e => setActual(e.target.value)} /></label>
+        <label>Số lượng thành phẩm thực nhập ({o.unit})<QtyInput inputMode="decimal" value={actual} onChange={e => setActual(e.target.value)} /></label>
         <button className="primary" disabled={busy || !actual} title="Ghi Nhật ký phân bổ chi phí chế biến và lập phiếu nhập thành phẩm Nháp" onClick={() => {
           const q = parseMoney(actual)
           if (!q) { onError(new Error('Số lượng thực nhập không hợp lệ.')); return }
-          act(`Đã hoàn thành ${o.number}; phiếu nhập thành phẩm nháp chờ người khác ghi sổ ở màn Kho.`, () => post(`/production/orders/${o.id}/complete`, { actualQuantity: q, date: today() }))
+          act(`Đã hoàn thành ${o.number}; phiếu nhập thành phẩm nháp chờ ${who()} ghi sổ ở màn Kho.`, () => post(`/production/orders/${o.id}/complete`, { actualQuantity: q, date: today() }))
         }}>Hoàn thành lệnh</button>
         <span className="muted">Cần mọi phiếu xuất nguyên vật liệu đã ghi sổ và đã có giá xuất.</span></div>}
     </section>
@@ -214,7 +217,7 @@ function Master() {
   const load = useCallback(() => run(async () => { await m.load() }), [run, m.load])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [load])
   const act = (msg: DoneOf, fn: () => Promise<unknown>) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
-  const edit = (b: Bom) => { setBomItem(b.itemId); setBomNote(b.note ?? ''); setLines(b.lines.map(l => ({ rawItemId: l.rawItemId, qty: l.quantityPerUnit, scrap: l.scrapRate }))) }
+  const edit = (b: Bom) => { setBomItem(b.itemId); setBomNote(b.note ?? ''); setLines(b.lines.map(l => ({ rawItemId: l.rawItemId, qty: formatMoney(l.quantityPerUnit), scrap: formatMoney(l.scrapRate) }))) }
   return (
     <>
       <ErrorBox error={error} />
@@ -227,7 +230,7 @@ function Master() {
         </div>
         {lines.map((l, i) => <div className="form-row" key={i}>
           <label>Nguyên vật liệu<select value={l.rawItemId} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, rawItemId: e.target.value } : x))}><option value="">— chọn —</option>{m.items.filter(it => it.id !== bomItem).map(it => <option key={it.id} value={it.id}>{it.code} – {it.name}</option>)}</select></label>
-          <label>Số lượng / 1 đơn vị TP<input inputMode="decimal" value={l.qty} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, qty: e.target.value } : x))} /></label>
+          <label>Số lượng / 1 đơn vị TP<QtyInput inputMode="decimal" value={l.qty} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, qty: e.target.value } : x))} /></label>
           <label>Hao hụt cho phép (%)<input inputMode="decimal" value={l.scrap} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, scrap: e.target.value } : x))} /></label>
           {lines.length > 1 && <button onClick={() => setLines(lines.filter((_, j) => j !== i))}>Bỏ dòng</button>}
         </div>)}

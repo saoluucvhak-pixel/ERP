@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addMoney, amountInWords, csvCell, daysBefore, formatMoney, optionalRate, parseMoney, parseRate, parseWholeNumber, today, formatDate, formatDateTime, formatMonth } from './money.ts'
+import { addMoney, ambiguousChoices, AMBIGUOUS_MARK, parseSignedMoney, amountInWords, csvCell, daysBefore, formatMoney, optionalRate, parseMoney, parseRate, parseWholeNumber, today, formatDate, formatDateTime, formatMonth } from './money.ts'
 
 test('formatMoney groups with dots and uses comma decimals, never via Number', () => {
   assert.equal(formatMoney('1234567'), '1.234.567')
@@ -119,4 +119,28 @@ test('parseWholeNumber chỉ nhận số nguyên thuần chữ số (không đ�
   assert.equal(parseWholeNumber('30'), 30)
   assert.equal(parseWholeNumber(' 0 '), 0)
   for (const bad of ['30abc', '1e3', '-5', '3.5', '3,5', '', ' ', '1234567890']) assert.equal(parseWholeNumber(bad), null, bad)
+})
+
+test('số điều chỉnh nhận một dấu âm, ô thường thì không', () => {
+  assert.equal(parseSignedMoney('-1.234,56'), '-1234.56')
+  assert.equal(parseSignedMoney('−5'), '-5')
+  assert.equal(parseSignedMoney('12 000'), '12000')
+  assert.equal(parseSignedMoney('-0'), '0')
+  assert.equal(parseSignedMoney('-0,000'), '0.000')
+  for (const bad of ['--5', '- ', '-', '', '1e3', '-1.23.456', '5-', '-1,23456']) assert.equal(parseSignedMoney(bad), null, bad)
+  assert.equal(parseMoney('-5'), null)
+  assert.equal(parseMoney('1e3'), null)
+  assert.equal(parseMoney('0,125'), '0.125')
+  assert.equal(parseMoney('0.500'), '0.500', 'không ai viết 0 nghìn 500')
+})
+
+test('"1.500" gõ tay ở ô ba chữ số lẻ có hai cách hiểu và chặn lưu cho tới khi chọn', () => {
+  const c = ambiguousChoices('1.500')!
+  assert.deepEqual(c.map(x => x.value), ['1.5', '1500'])
+  assert.deepEqual(c.map(x => x.label), ['1,5 (một phẩy năm)', '1 500 (một nghìn năm trăm)'])
+  assert.deepEqual(ambiguousChoices('12.345')!.map(x => x.value), ['12.345', '12345'])
+  for (const clear of ['1500', '1,5', '1.5', '1.500,5', '1.234.567', '0.500', '1 500', '1.5000']) assert.equal(ambiguousChoices(clear), null, clear)
+  assert.equal(parseMoney('1.500' + AMBIGUOUS_MARK), null)
+  assert.equal(parseRate('25.300' + AMBIGUOUS_MARK), null)
+  assert.equal(parseMoney(formatMoney('1.5')), '1.5'); assert.equal(parseMoney(formatMoney('1500')), '1500')
 })

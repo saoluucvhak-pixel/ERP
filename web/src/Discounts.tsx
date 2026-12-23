@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
+import { askText } from './ask'
 import { ErrorBox, ExportButton, FlowStrip, Modal, navStore, PartnerSelect, useAction, useCatalog } from './common'
 import { formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { useFresh } from './fresh'
@@ -83,7 +84,7 @@ export function DiscountsView() {
   const voidRun = (a: Agreement) => setVoiding(a)
   const toggle = (a: Agreement) => run(async () => { await post(`/discounts/agreements/${a.id}/active`, { rowVersion: a.rowVersion, active: !a.isActive }); await load() })
 
-  const edit = (a: Agreement) => setForm({ id: a.id, rowVersion: a.rowVersion, partnerId: a.partnerId, code: a.code, name: a.name, fromDate: a.fromDate, toDate: a.toDate, tiers: a.tiers.map(t => ({ threshold: formatMoney(t.threshold), percent: t.percent })), progressive: !!a.progressive })
+  const edit = (a: Agreement) => setForm({ id: a.id, rowVersion: a.rowVersion, partnerId: a.partnerId, code: a.code, name: a.name, fromDate: a.fromDate, toDate: a.toDate, tiers: a.tiers.map(t => ({ threshold: formatMoney(t.threshold), percent: formatMoney(t.percent) })), progressive: !!a.progressive })
   const updTier = (i: number, p: Partial<Tier>) => setForm(f => f && ({ ...f, tiers: f.tiers.map((t, j) => (j === i ? { ...t, ...p } : t)) }))
 
   return (
@@ -165,7 +166,7 @@ export function DiscountsView() {
         onClose={() => setVoiding(null)} onConfirm={async reason => { await post(`/discounts/agreements/${voiding.id}/void-run`, { reason }); setInfo(`Đã hủy quyết toán ${voiding.code}.`); await load() }} />}
       {preview && !settle && <Modal title={`Tính chiết khấu — ${preview.a.code}`} onClose={() => setPreview(null)} busy={busy}
         footer={<><button onClick={() => setPreview(null)}>Đóng</button><button disabled={busy} title="Bảng kê các hóa đơn gốc được chiết khấu, đính kèm hóa đơn điều chỉnh / chứng từ (Mẫu 01/BK-ĐCTT)" onClick={() => run(async () => setStatement(await get<Statement>(`/discounts/agreements/${preview.a.id}/statement`)))}>Bảng kê…</button>{!preview.p.settled && <button disabled={busy} title="Ước tính theo doanh số đến ngày chọn; sinh chứng từ nháp Nợ giảm trừ doanh thu / Có phải trả chiết khấu" onClick={() => run(async () => {
-            const asOf = window.prompt('Trích trước đến ngày (yyyy-mm-dd)', today() < preview.a.toDate ? today() : preview.a.toDate)
+            const asOf = await askText('Trích trước đến ngày', today() < preview.a.toDate ? today() : preview.a.toDate, { type: 'date' })
             if (!asOf) return
             const r = await post<{ adjustment: string }>(`/discounts/agreements/${preview.a.id}/accrue`, { rowVersion: preview.a.rowVersion, asOf })
             setInfo(`Đã lập chứng từ trích trước ${formatMoney(r.adjustment)} (nháp) — duyệt và ghi sổ ở màn Chứng từ.`); setPreview(null); await load()

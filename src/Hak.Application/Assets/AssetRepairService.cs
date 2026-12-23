@@ -49,7 +49,7 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
         {
             var a = await ActiveAssetAsync(ctx, assetId);
             var r = new MaintenanceRequest { Id = Ids.New(), CompanyId = ctx.CompanyId, AssetId = a.Id, Priority = priority, Description = description.Trim(), ReportedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1,
-                Number = await NextNumberAsync(ctx.CompanyId, DateOnly.FromDateTime(clock.UtcNow), "YCSC") };
+                Number = await NextNumberAsync(ctx.CompanyId, clock.Today(), "YCSC") };
             db.MaintenanceRequests.Add(r);
             await audit.AppendAsync(ctx.CompanyId, ctx, "maintenance_request.create", "asset", a.Id.ToString(), new { r.Number, a.Code, priority }, r.RowVersion);
             await db.SaveChangesAsync();
@@ -59,7 +59,7 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
 
     public async Task<IReadOnlyList<MaintenanceRequestView>> RequestsAsync(SessionContext ctx, Guid? assetId = null)
     {
-        ctx.Require(Permissions.ReportView);
+        ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
         var q = db.MaintenanceRequests.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId);
         if (assetId != null) q = q.Where(r => r.AssetId == assetId);
         var rows = await q.OrderByDescending(r => r.ReportedAt).Take(300).ToListAsync();
@@ -227,7 +227,7 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
 
     public async Task<IReadOnlyList<AssetRepairView>> ListAsync(SessionContext ctx, Guid? assetId = null)
     {
-        ctx.Require(Permissions.ReportView);
+        ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
         var q = db.AssetRepairs.AsNoTracking().Include(r => r.Materials).Where(r => r.CompanyId == ctx.CompanyId);
         if (assetId != null) q = q.Where(r => r.AssetId == assetId);
         var rows = await q.OrderByDescending(r => r.ReportedDate).ThenByDescending(r => r.Number).Take(300).ToListAsync();
@@ -269,7 +269,7 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
 
     public async Task<IReadOnlyList<PreventiveScheduleView>> SchedulesAsync(SessionContext ctx, DateOnly today)
     {
-        ctx.Require(Permissions.ReportView);
+        ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
         var rows = await db.PreventiveSchedules.AsNoTracking().Where(s => s.CompanyId == ctx.CompanyId).OrderBy(s => s.NextDueDate).ToListAsync();
         var assets = await AssetsAsync(rows.Select(r => r.AssetId));
         return rows.Select(s => new PreventiveScheduleView(s.Id, s.AssetId, assets[s.AssetId].Code, assets[s.AssetId].Name, s.TaskName, s.FrequencyDays, s.LastPerformedAt, s.NextDueDate, s.IsActive,

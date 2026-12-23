@@ -1,11 +1,15 @@
+import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
-import { AccountSelect, ErrorBox, ExportButton, Modal, PartnerSelect, PrintSheet, PrintedAt, printSheet, useAction, useCatalog, useCompanyName, FlowStrip } from './common'
+import { askText } from './ask'
+import { AccountSelect, ErrorBox, ExportButton, Modal, PartnerSelect, PrintedAt, useAction, useCatalog, FlowStrip } from './common'
+import { PrintCompany, PrintJob } from './print'
 import { addMoney, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { SmartFilter, useFilterState } from './SmartFilter'
 import { matchesQuery } from './filter'
+import { notPreparer } from './approval'
 
-interface Holder { id: string; partnerId: string; partnerCode: string; partnerName: string; isIndividual: boolean; isActive: boolean; committedCapital: string; contributed: string; remaining: string; ownershipPercent: string | null }
+interface Holder { id: string; partnerId: string; partnerCode: string; partnerName: string; isIndividual: boolean; isActive: boolean; committedCapital: string; contributed: string; remaining: string; ownershipPercent: string | null; pending?: string }
 interface Move { id: string; shareholderId: string; partnerCode: string; partnerName: string; kind: 'Contribution' | 'Withdrawal'; date: string; amount: string; voucherNumber: string | null; voucherPending: boolean; note: string | null }
 type DStatus = 'Draft' | 'Approved' | 'Declared' | 'Cancelled'
 interface Div { id: string; number: string; resolutionDate: string; description: string; totalAmount: string; pitRatePercent: string; status: DStatus; declarationVoucherNumber: string | null; declarationPending: boolean; pitTotal: string; netTotal: string }
@@ -64,7 +68,7 @@ function Holders() {
         <tbody>{shown.map(r => { const v = val(r); const dirty = !!edit[r.id]; return <tr key={r.id}>
           <td>{r.partnerCode}</td><td>{r.partnerName}</td>
           <td className="num"><input className="num" size={14} aria-label="Vốn cam kết" value={v.committed} onChange={e => setEdit(s => ({ ...s, [r.id]: { ...v, committed: e.target.value } }))} /></td>
-          <td className="num">{formatMoney(r.contributed)}</td><td className="num">{formatMoney(r.remaining)}</td><td className="num">{r.ownershipPercent == null ? '' : formatMoney(r.ownershipPercent)}</td>
+          <td className="num">{formatMoney(r.contributed)}{r.pending && r.pending !== '0' && <div className="muted">chờ ghi sổ {formatMoney(r.pending)}</div>}</td><td className="num">{formatMoney(r.remaining)}</td><td className="num">{r.ownershipPercent == null ? '' : formatMoney(r.ownershipPercent)}</td>
           <td><input type="checkbox" aria-label="Cá nhân" checked={v.individual} onChange={e => setEdit(s => ({ ...s, [r.id]: { ...v, individual: e.target.checked } }))} /></td>
           <td><input type="checkbox" aria-label="Đang theo dõi" checked={v.active} onChange={e => setEdit(s => ({ ...s, [r.id]: { ...v, active: e.target.checked } }))} /></td>
           <td>{dirty && <button className="primary" disabled={busy} onClick={() => run(async () => {
@@ -141,7 +145,7 @@ function Dividends() {
       <div className="toolbar"><button className="primary" onClick={() => setForm({ date: today(), desc: '', total: '', pit: '5' })}>Lập phương án chia cổ tức</button></div>
       <FlowStrip steps={[
         { label: 'Phương án chia theo vốn thực góp (nghị quyết)', journal: false, count: `${rows.filter(r => r.status === 'Draft').length} dự thảo` },
-        { label: 'Duyệt (người khác người lập)', journal: false, count: `${rows.filter(r => r.status === 'Approved' && !r.declarationVoucherNumber).length} chờ ghi nhận` },
+        { label: `Duyệt (${notPreparer()})`, journal: false, count: `${rows.filter(r => r.status === 'Approved' && !r.declarationVoucherNumber).length} chờ ghi nhận` },
         { label: 'Ghi nhận phải trả, khấu trừ TNCN (Nhật ký)', journal: true, screen: 'vouchers', count: `${rows.filter(r => r.status === 'Declared').length} đã ghi nhận` },
         { label: 'Chi từng người (bù trừ khoản phải trả)', journal: true, screen: 'cash', count: 'chứng từ chi theo người' },
       ]} />
@@ -169,9 +173,9 @@ function Dividends() {
 
       {view && v && <Modal title={`Phương án ${v.number}`} onClose={() => setView(null)} busy={busy}
         footer={<>{v.status === 'Draft' && <><button className="primary" disabled={busy} onClick={() => act('Đã duyệt phương án.', () => post(`/equity/dividends/${v.id}/decide`, { approve: true }))}>Duyệt</button>
-          <button disabled={busy} onClick={() => { const n = prompt('Lý do từ chối:'); if (n?.trim()) act('Đã từ chối.', () => post(`/equity/dividends/${v.id}/decide`, { approve: false, note: n.trim() })) }}>Từ chối</button></>}
+          <button disabled={busy} onClick={async () => { const n = await askText('Lý do từ chối:'); if (n?.trim()) act('Đã từ chối.', () => post(`/equity/dividends/${v.id}/decide`, { approve: false, note: n.trim() })) }}>Từ chối</button></>}
           {v.status === 'Approved' && !v.declarationPending && <button className="primary" disabled={busy} onClick={() => setDec({ date: v.resolutionDate })}>Lập chứng từ ghi nhận phải trả</button>}
-          {['Draft', 'Approved'].includes(v.status) && !v.declarationVoucherNumber && <button disabled={busy} onClick={() => { const n = prompt('Lý do hủy:'); if (n?.trim()) act('Đã hủy phương án.', () => post(`/equity/dividends/${v.id}/cancel`, { reason: n.trim() })) }}>Hủy</button>}
+          {['Draft', 'Approved'].includes(v.status) && !v.declarationVoucherNumber && <button disabled={busy} onClick={async () => { const n = await askText('Lý do hủy:'); if (n?.trim()) act('Đã hủy phương án.', () => post(`/equity/dividends/${v.id}/cancel`, { reason: n.trim() })) }}>Hủy</button>}
           <PrintDividend view={view} /><button onClick={() => setView(null)}>Đóng</button></>}>
         <p>{v.description} · Nghị quyết ngày {formatDate(v.resolutionDate)} · Thuế TNCN {formatMoney(v.pitRatePercent)}% · <b>{DSTATUS_VI[v.status]}</b>{view.decisionNote ? ` · ${view.decisionNote}` : ''}</p>
         <div className="scroll"><table className="grid">
@@ -205,21 +209,19 @@ function Dividends() {
 
 /** Bảng chia cổ tức in kèm nghị quyết: chủ sở hữu, tỷ lệ, số chia, thuế, thực nhận, chữ ký nhận. */
 function PrintDividend({ view }: { view: DView }) {
-  const company = useCompanyName()
   const [on, setOn] = useState(false)
-  useEffect(() => { if (!on) return; const t = setTimeout(() => { printSheet(); setOn(false) }, 150); return () => clearTimeout(t) }, [on])
   const v = view.row
   return <>
     <button onClick={() => setOn(true)}>In bảng chia</button>
-    {on && <PrintSheet>
-      <div><b>{company}</b></div>
+    {on && <PrintJob onDone={() => setOn(false)}>
+      <div><b><PrintCompany /></b></div>
       <h1>BẢNG CHIA CỔ TỨC, LỢI NHUẬN</h1>
       <div className="center">Số: <b>{v.number}</b> · Theo nghị quyết ngày {formatDate(v.resolutionDate)} · {v.description}</div>
       <table><thead><tr><th>STT</th><th>Chủ sở hữu</th><th>Vốn thực góp</th><th>Tỷ lệ %</th><th>Số chia</th><th>Thuế TNCN</th><th>Thực nhận</th><th>Ký nhận</th></tr></thead>
         <tbody>{view.lines.map((l, i) => <tr key={l.shareholderId}><td className="center">{i + 1}</td><td>{l.partnerName}</td><td className="num">{formatMoney(l.capitalBasis)}</td><td className="num">{l.percent == null ? '' : formatMoney(l.percent)}</td><td className="num">{formatMoney(l.gross)}</td><td className="num">{formatMoney(l.pitWithheld)}</td><td className="num">{formatMoney(l.net)}</td><td /></tr>)}</tbody>
         <tfoot><tr><td colSpan={4}><b>Cộng</b></td><td className="num"><b>{formatMoney(v.totalAmount)}</b></td><td className="num"><b>{formatMoney(v.pitTotal)}</b></td><td className="num"><b>{formatMoney(v.netTotal)}</b></td><td /></tr></tfoot></table>
       <div className="signs"><div><b>Người lập</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-      <div className="foot">Mẫu in nội bộ HAK Accounting [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
-    </PrintSheet>}
+      <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
+    </PrintJob>}
   </>
 }

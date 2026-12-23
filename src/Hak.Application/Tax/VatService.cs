@@ -53,7 +53,14 @@ public sealed record VatReconciliation(DateOnly From, DateOnly To, int Matched, 
 
 public sealed record DeclarationLineInput(string IndicatorCode, string Label, decimal DeclaredAmount, TaxMeasure Measure = TaxMeasure.None, decimal? VatRate = null);
 
-public sealed record VatPayableSummary(DateOnly From, DateOnly To, decimal OutputVat, decimal InputVat, decimal NetPayable, string Note);
+public sealed record VatPayableSummary(DateOnly From, DateOnly To, decimal? OutputVat, decimal? InputVat, decimal? NetPayable, string Note)
+{
+    /// <summary>Vai trò tài khoản chưa khai báo: số tương ứng là null (chưa đủ dữ liệu), không phải bằng 0.</summary>
+    public IReadOnlyList<string> MissingRoles { get; init; } = [];
+}
+
+/// <summary>Một số tính sẵn từ hóa đơn đã ghi sổ của kỳ, để điền vào dự thảo tờ khai (mã chỉ tiêu do người lập chọn theo mẫu đang dùng).</summary>
+public sealed record DeclarationSuggestion(TaxMeasure Measure, decimal? VatRate, bool NotTaxed, decimal Amount);
 
 /// <summary>
 /// VAT (master prompt §20): e-invoice registry (source 1), VAT listings from the books (source 2), declared figures
@@ -314,11 +321,15 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
         return new VatReconciliation(from, to, matched, diffs.OrderBy(d => d.Type).ThenBy(d => d.Key, StringComparer.Ordinal).ToList());
     }
 
-    public async Task<TaxDeclaration> SaveDeclarationAsync(SessionContext ctx, DateOnly from, DateOnly to, IReadOnlyList<DeclarationLineInput> lines)
+    public async Task<TaxDeclaration> SaveDeclarationAsync(SessionContext ctx, DateOnly from, DateOnly to, IReadOnlyList<DeclarationLineInput> lines, long? expectedVersion = null)
     {
         ctx.Require(Permissions.ConfigManage);
+        lines = lines.Select(l => l with { IndicatorCode = NormIndicator(l.IndicatorCode), Label = l.Label?.Trim() ?? "" }).ToList();
+        if (lines.Any(l => l.IndicatorCode.Length == 0)) throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi chỉ tiêu phải có mã.");
+        if (lines.FirstOrDefault(l => l.Measure == TaxMeasure.None && l.VatRate != null) is { } noMeasure)
+            throw new DomainException(ErrorCodes.ValidationFailed, $"Chỉ tiêu {noMeasure.IndicatorCode} có thuế suất nhưng chưa chọn số để so với sổ.");
         if (to < from || lines.Count == 0) throw new DomainException(ErrorCodes.ValidationFailed, "Kỳ hoặc chỉ tiêu tờ khai không hợp lệ.");
-        if (lines.GroupBy(l => l.IndicatorCode).Any(g => g.Count() > 1)) throw new DomainException(ErrorCodes.ValidationFailed, "Mã chỉ tiêu bị trùng.");
+        if (lines.GroupBy(l => l.IndicatorCode).FirstOrDefault(g => g.Count() > 1) is { } dup) throw new DomainException(ErrorCodes.ValidationFailed, $"Mã chỉ tiêu {dup.Key} bị trùng.");
         return await db.InTransactionAsync(async () =>
         {
             var d = await db.TaxDeclarations.Include(x => x.Lines).FirstOrDefaultAsync(x => x.CompanyId == ctx.CompanyId && x.TaxType == "GTGT" && x.PeriodFrom == from && x.PeriodTo == to);
@@ -328,8 +339,12 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
                 db.TaxDeclarations.Add(d);
             }
             else if (d.Status == DeclarationStatus.Filed) throw new DomainException(ErrorCodes.LedgerImmutable, "Tờ khai đã đánh dấu đã nộp; không sửa.");
+            // Hai người cùng lập tờ khai một kỳ: người lưu sau phải mở bản nháp hiện có, không ghi đè số của người trước.
+            else if (expectedVersion != d.RowVersion)
+                throw new DomainException(ErrorCodes.ConcurrencyConflict, expectedVersion is null
+                    ? "Kỳ này đã có bản nháp. Mở bản nháp đó để sửa, không lập đè." : "Bản nháp đã được người khác sửa. Tải lại danh sách rồi mở lại bản nháp.");
             else db.TaxDeclarationLines.RemoveRange(d.Lines);
-            d.Lines = lines.Select(l => new TaxDeclarationLine { Id = Ids.New(), DeclarationId = d.Id, IndicatorCode = l.IndicatorCode.Trim(), Label = l.Label, DeclaredAmount = l.DeclaredAmount, Measure = l.Measure, VatRate = l.VatRate }).ToList();
+            d.Lines = lines.Select(l => new TaxDeclarationLine { Id = Ids.New(), DeclarationId = d.Id, IndicatorCode = l.IndicatorCode, Label = l.Label, DeclaredAmount = l.DeclaredAmount, Measure = l.Measure, VatRate = l.VatRate }).ToList();
             db.TaxDeclarationLines.AddRange(d.Lines);
             d.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "tax_declaration.save", "tax_declaration", d.Id.ToString(), new { from, to, lines });
@@ -338,8 +353,30 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
         });
     }
 
+    /// <summary>Mã chỉ tiêu so trùng không phân biệt ngoặc vuông, khoảng trắng và chữ hoa/thường: "[23]", " 23 " và "23" là một.</summary>
+    private static string NormIndicator(string? code) => string.Concat((code ?? "").Where(c => !char.IsWhiteSpace(c) && c is not '[' and not ']')).ToUpperInvariant();
+
+    /// <summary>Số tính sẵn từ hóa đơn đã ghi sổ của kỳ, theo chiều và thuế suất; dùng cùng cách tính với bước đối chiếu tờ khai nên số chưa sửa tay thì khớp.</summary>
+    public async Task<IReadOnlyList<DeclarationSuggestion>> SuggestDeclarationAsync(SessionContext ctx, DateOnly from, DateOnly to)
+    {
+        ctx.Require(Permissions.ReportView);
+        if (to < from) throw new DomainException(ErrorCodes.ValidationFailed, "Kỳ không hợp lệ.");
+        var books = (await LedgerInvoicesAsync(ctx.CompanyId, from, to)).Where(b => BookTaxDate(b) >= from && BookTaxDate(b) <= to).ToList();
+        var result = new List<DeclarationSuggestion>();
+        foreach (var (dir, amount, vat) in new[] { (TaxDirection.Input, TaxMeasure.InputAmountBeforeVat, TaxMeasure.InputVat), (TaxDirection.Output, TaxMeasure.OutputAmountBeforeVat, TaxMeasure.OutputVat) })
+        {
+            foreach (var g in books.Where(b => b.Direction == dir).SelectMany(b => b.ByRate).GroupBy(kv => kv.Key).OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                var rate = decimal.TryParse(g.Key, System.Globalization.CultureInfo.InvariantCulture, out var r) ? r : (decimal?)null;
+                result.Add(new(amount, rate, rate is null, g.Sum(x => x.Value.Amount)));
+                if (rate is not null) result.Add(new(vat, rate, false, g.Sum(x => x.Value.Vat)));
+            }
+        }
+        return result;
+    }
+
     /// <summary>Records that the declaration was filed (outside this system) and freezes it.</summary>
-    public async Task MarkFiledAsync(SessionContext ctx, Guid declarationId, string filingReference, DateOnly filedDate)
+    public async Task MarkFiledAsync(SessionContext ctx, Guid declarationId, string filingReference, DateOnly filedDate, long? expectedVersion = null)
     {
         ctx.Require(Permissions.ConfigManage);
         if (string.IsNullOrWhiteSpace(filingReference)) throw new DomainException(ErrorCodes.ValidationFailed, "Phải nhập mã giao dịch/số tham chiếu nộp tờ khai.");
@@ -348,6 +385,7 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
             var d = await db.TaxDeclarations.FirstOrDefaultAsync(x => x.Id == declarationId && x.CompanyId == ctx.CompanyId)
                     ?? throw new DomainException(ErrorCodes.NotFound, "Tờ khai không tồn tại.");
             if (d.Status == DeclarationStatus.Filed) throw new DomainException(ErrorCodes.InvalidStateTransition, "Tờ khai đã đánh dấu đã nộp.");
+            if (expectedVersion is { } seen && seen != d.RowVersion) throw new DomainException(ErrorCodes.ConcurrencyConflict, "Bản nháp đã được sửa sau khi mở. Tải lại và xem số mới trước khi đánh dấu đã nộp.");
             d.Status = DeclarationStatus.Filed;
             d.FilingReference = filingReference;
             d.FiledDate = filedDate;
@@ -365,9 +403,9 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
             .ToDictionaryAsync(m => m.RoleCode, m => m.AccountId);
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId).ToListAsync();
         var offsets = db.Vouchers.Where(v => v.CompanyId == ctx.CompanyId && v.SourceSystem == VatOffsetService.SourceSystem);
-        async Task<decimal> Movement(string role, Domain.Vouchers.Side side)
+        async Task<decimal?> Movement(string role, Domain.Vouchers.Side side)
         {
-            if (!roles.TryGetValue(role, out var acc)) return 0;
+            if (!roles.TryGetValue(role, out var acc)) return null;
             var ids = VatOffsetService.Subtree(accounts, acc).Select(a => a.Id).ToList();
             // Bút toán khấu trừ cuối kỳ (và bút toán đảo nó) chỉ bù trừ hai TK thuế với nhau, không phải thuế phát sinh.
             var sums = await (from l in db.JournalLines
@@ -379,6 +417,9 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
         }
         var output = await Movement("VAT_OUTPUT", Domain.Vouchers.Side.Credit);
         var input = await Movement("VAT_INPUT", Domain.Vouchers.Side.Debit);
+        string[] missing = [.. new[] { "VAT_OUTPUT", "VAT_INPUT" }.Where(r => !roles.ContainsKey(r))];
+        if (missing.Length > 0)
+            return new VatPayableSummary(from, to, output, input, null, $"Chưa đủ dữ liệu: chưa khai tài khoản cho vai trò {string.Join(", ", missing)} (Thiết lập → Vai trò tài khoản).") { MissingRoles = missing };
         return new VatPayableSummary(from, to, output, input, output - input,
             "Số liệu dự thảo từ sổ (phát sinh TK thuế GTGT trong kỳ); chưa tính số thuế còn được khấu trừ kỳ trước và các điều chỉnh. Không phải tờ khai chính thức.");
     }

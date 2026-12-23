@@ -55,7 +55,7 @@ public sealed class ContractServicePlanService(HakDbContext db, AuditService aud
     public async Task<IReadOnlyList<AcceptancePlanRow>> PlanAsync(SessionContext ctx, Guid contractId, DateOnly? today = null)
     {
         ctx.Require(Permissions.VoucherView);
-        var day = today ?? DateOnly.FromDateTime(clock.UtcNow);
+        var day = today ?? clock.Today();
         var c = await db.Contracts.AsNoTracking().Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == contractId && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Hợp đồng không tồn tại.");
         var plans = await db.ContractAcceptancePlans.AsNoTracking().Where(p => p.ContractId == contractId).ToListAsync();
         var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
@@ -83,7 +83,7 @@ public sealed class ContractServicePlanService(HakDbContext db, AuditService aud
     public async Task<IReadOnlyList<AcceptancePlanOverdue>> OverdueAsync(SessionContext ctx, InvoiceKind? kind, DateOnly? today = null)
     {
         ctx.Require(Permissions.ReportView);
-        var day = today ?? DateOnly.FromDateTime(clock.UtcNow);
+        var day = today ?? clock.Today();
         var contracts = await db.Contracts.AsNoTracking().Where(c => c.CompanyId == ctx.CompanyId && c.Status == ContractStatus.Active && (kind == null || c.Kind == kind)).ToListAsync();
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id, p => p.Name);
         var result = new List<AcceptancePlanOverdue>();

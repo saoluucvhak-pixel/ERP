@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, type Period } from './api'
-import { AccountSelect, ErrorBox, useAction, useCatalog } from './common'
+import { askText } from './ask'
+import { AccountSelect, ErrorBox, navStore, useAction, useCatalog } from './common'
 import { formatDate, formatMoney, formatMonth, parseMoney } from './money'
 
 interface CostObject { id: string; code: string; name: string; itemId: string; wipAccountId: string; plannedUnitCost: string; isActive: boolean }
@@ -18,7 +19,7 @@ export function PeriodCostingView() {
   const [periods, setPeriods] = useState<Period[]>([])
   const [runs, setRuns] = useState<Run[]>([])
   const [form, setForm] = useState({ code: '', name: '', itemId: '', wipAccountId: '', plannedUnitCost: '' })
-  const [pick, setPick] = useState({ costObjectId: '', periodId: '', closingWip: '0', note: '' })
+  const [pick, setPick] = useState({ costObjectId: '', periodId: navStore.intent?.periodId ?? '', closingWip: '0', note: '' })
   const [preview, setPreview] = useState<Preview | null>(null)
   const [info, setInfo] = useState('')
   const { busy, error, run } = useAction()
@@ -100,8 +101,8 @@ export function PeriodCostingView() {
           <tbody>{runs.map(r => <tr key={r.id}><td>{objName(r.costObjectId)}</td><td>{formatMonth(r.periodStart)}</td><td className="num">{formatMoney(r.outputQuantity)}</td>
             <td className="num">{formatMoney(r.actualCost)}</td><td className="num">{formatMoney(r.unitCost)}</td><td className="num">{formatMoney(r.closingWip)}</td>
             <td>{r.status === 'Active' ? 'Hiệu lực' : 'Đã hủy'}</td>
-            <td>{r.status === 'Active' && latest(r) && <button disabled={busy} onClick={() => {
-              const reason = prompt('Lý do hủy tính giá thành:')
+            <td>{r.status === 'Active' && latest(r) && <button disabled={busy} onClick={async () => {
+              const reason = await askText('Lý do hủy tính giá thành:')
               if (reason) run(async () => { await post(`/production/cost-runs/${r.id}/reverse`, { reason }); setInfo('Đã hủy lần tính giá thành.'); await load() })
             }}>Hủy</button>}</td></tr>)}</tbody></table>
       </section>

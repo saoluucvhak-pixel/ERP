@@ -1,6 +1,9 @@
+import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
-import { AccountSelect, ErrorBox, ExportButton, FlowStrip, PartnerSelect, PrintSheet, PrintedAt, printSheet, useAction, useCatalog, useCompanyName, DoneMsg, navStore } from './common'
+import { askForm, askText } from './ask'
+import { AccountSelect, ErrorBox, ExportButton, FlowStrip, PartnerSelect, PrintedAt, useAction, useCatalog, DoneMsg, navStore } from './common'
+import { PrintCompany, PrintJob } from './print'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { useListIntent, useOpenTarget, focusRowProps } from './opentarget'
 import { mergeById } from './mergeById'
@@ -8,8 +11,11 @@ import { addMoney, amountInWords, csvCell, formatDate, formatMoney, parseMoney, 
 import type { PartnerBank } from './BankAccounts'
 import { useFresh, useResetOnChange } from './fresh'
 import { useUnsavedGuard } from './unsaved'
+import { notPreparer } from './approval'
 
-interface PaymentOrder { id: string; rowVersion: number; number: string; bankAccountId: string; beneficiaryAccountNo: string | null; beneficiaryBank: string | null; partnerId: string; amount: string; requestedDate: string; description: string; status: string; executedDate: string | null; bankReference: string | null; voucherId: string | null }
+interface PaymentOrder { id: string; rowVersion: number; number: string; bankAccountId: string; beneficiaryAccountNo: string | null; beneficiaryBank: string | null; beneficiaryName: string | null; partnerId: string; amount: string; requestedDate: string; description: string; status: string; executedDate: string | null; bankReference: string | null; voucherId: string | null }
+
+interface TransferFile { rows: { id: string; number: string; beneficiaryName: string; beneficiaryAccountNo: string; beneficiaryBank: string; amount: string; description: string; exportNo: number }[]; total: string; copy: boolean }
 
 const PO_STATUS: Record<string, string> = {
   Created: 'Đã lập', Approved: 'Đã duyệt', SentToBank: 'Đã gửi NH', ExecutedByBank: 'NH đã thực hiện', Posted: 'Đã hạch toán', Reconciled: 'Đã đối chiếu sao kê', Cancelled: 'Đã hủy',
@@ -35,7 +41,7 @@ function PaymentOrders() {
   const [only, setOnly] = useState(useListIntent())   // đúng các lệnh vừa lập, hoặc theo trạng thái
   const [pinned, setPinned] = useState<PaymentOrder | null>(null)   // lệnh được mở thẳng, kể cả khi nằm ngoài trang đầu
   const [list, setList] = useState<PaymentOrder[]>([])
-  const [form, setForm] = useState({ bankAccountId: '', partnerId: '', amount: '', requestedDate: today(), description: '', beneficiaryAccountNo: '', beneficiaryBank: '' })
+  const [form, setForm] = useState({ bankAccountId: '', partnerId: '', amount: '', requestedDate: today(), description: '', beneficiaryAccountNo: '', beneficiaryBank: '', beneficiaryName: '' })
   const [info, setInfo] = useState<Info>(null)
   const [pbanks, setPbanks] = useState<PartnerBank[]>([])
   const [cbanks, setCbanks] = useState<{ accountId: string; bankName: string; accountNo: string; accountName: string }[]>([])
@@ -59,34 +65,56 @@ function PaymentOrders() {
   const shown = pinned && !list.some(p => p.id === pinned.id) ? [pinned, ...list] : list
   const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
   const partnerName = (id: string) => partners.find(p => p.id === id)?.code ?? ''
-  /** Tên chủ tài khoản thụ hưởng: theo tài khoản trùng số trong danh mục của đối tượng, nếu không có thì tên đối tượng. */
-  const beneficiary = (p: PaymentOrder) => pbanks.find(b => b.partnerId === p.partnerId && b.accountNo === p.beneficiaryAccountNo)?.accountName ?? partners.find(x => x.id === p.partnerId)?.name ?? ''
   const payer = (p: PaymentOrder) => cbanks.find(c => c.accountId === p.bankAccountId)
   const chosen = shown.filter(p => picked.has(p.id))
-  const csv = () => {
+  /** Chỉ lệnh đã duyệt (hoặc đã gửi, xuất lại thành bản sao) và đủ thông tin thụ hưởng mới vào được tệp chuyển tiền. */
+  const transferable = (p: PaymentOrder) => ['Approved', 'SentToBank'].includes(p.status) && !!p.beneficiaryAccountNo && !!p.beneficiaryBank && !!p.beneficiaryName
+  const blocked = chosen.filter(p => !transferable(p))
+  /** Máy chủ kiểm lại cả lô ngay lúc xuất: có lệnh vừa bị hủy, đổi hoặc chưa duyệt thì không có tệp nào. */
+  const transferFile = async () => {
+    const f = await post<TransferFile>('/payment-orders/transfer-file', { items: chosen.map(p => ({ id: p.id, rowVersion: p.rowVersion })) })
+    setInfo({ text: `Đã xuất tệp ${f.rows.length} lệnh, tổng ${formatMoney(f.total)}.${f.copy ? ' Đây là BẢN SAO: có lệnh đã nằm trong tệp xuất trước hoặc đã gửi ngân hàng, kiểm tra để không chuyển hai lần.' : ''} Trạng thái lệnh chưa đổi; nạp ngân hàng xong thì bấm "Đã gửi NH".` })
+    return f
+  }
+  const csv = () => run(async () => {
+    const f = await transferFile()
     const q = csvCell
-    const body = ['STT;Số UNC;Tên người thụ hưởng;Số tài khoản;Ngân hàng;Số tiền;Nội dung'].concat(chosen.map((p, i) => [i + 1, p.number, q(beneficiary(p)), `'${p.beneficiaryAccountNo ?? ''}`, q(p.beneficiaryBank ?? ''), p.amount.replace('.', ','), q(p.description)].join(';')))
+    const body = ['STT;Số UNC;Tên người thụ hưởng;Số tài khoản;Ngân hàng;Số tiền;Nội dung'].concat(f.rows.map((p, i) => [i + 1, p.number, q(p.beneficiaryName), `'${p.beneficiaryAccountNo}`, q(p.beneficiaryBank), p.amount.replace('.', ','), q(p.description)].join(';')))
     const url = URL.createObjectURL(new Blob(['\ufeff' + body.join('\r\n')], { type: 'text/csv;charset=utf-8' }))
-    const a = document.createElement('a'); a.href = url; a.download = `Chuyen_tien_${today()}.csv`; a.click(); URL.revokeObjectURL(url)
+    const a = document.createElement('a'); a.href = url; a.download = `Chuyen_tien_${today()}${f.copy ? '_BAN_SAO' : ''}.csv`; a.click(); URL.revokeObjectURL(url)
+  })
+  /** In từ dữ liệu vừa đọc lại; lệnh đã đổi so với lúc chọn thì không in. */
+  const printUnc = (orders: PaymentOrder[]) => run(async () => {
+    const fresh: PaymentOrder[] = []
+    for (let i = 0; i < orders.length; i += 100) fresh.push(...(await get<{ items: PaymentOrder[] }>(`/payment-orders/page?ids=${orders.slice(i, i + 100).map(p => p.id).join(',')}&take=200`)).items)
+    const changed = orders.filter(p => fresh.find(x => x.id === p.id)?.rowVersion !== p.rowVersion)
+    if (changed.length) { await load(); throw new Error(`Lệnh ${changed.map(p => p.number).join(', ')} đã thay đổi sau khi bạn chọn. Danh sách đã tải lại, hãy kiểm tra rồi in lại.`) }
+    setPrinting(orders)
+  })
+  const confirmName = async (p: PaymentOrder) => {
+    const name = await askText('Tên chủ tài khoản thụ hưởng', '', { note: `Lệnh ${p.number}: tài khoản ${p.beneficiaryAccountNo} tại ${p.beneficiaryBank}. Nhập đúng tên chủ tài khoản theo hồ sơ của người nhận tiền.` })
+    if (name) act(() => post(`/payment-orders/${p.id}/beneficiary?rowVersion=${p.rowVersion}`, { name }), `Đã xác nhận người thụ hưởng của ${p.number}.`)
   }
 
+  const bankOf = (b?: PartnerBank) => ({ beneficiaryAccountNo: b?.accountNo ?? '', beneficiaryBank: b ? (b.branch ? `${b.bankName} – ${b.branch}` : b.bankName) : '', beneficiaryName: b?.accountName ?? '' })
+  const ownBanks = pbanks.filter(b => b.partnerId === form.partnerId && b.isActive !== false)
   /** Chọn đối tượng thì điền tài khoản thụ hưởng mặc định của đúng đối tượng đó; đổi đối tượng thì bỏ tài khoản của người cũ (kể cả khi đã sửa tay: số tài khoản không bao giờ đi theo người khác). */
   const pickPartner = (id: string) => setForm(f => {
     if (id === f.partnerId) return f
-    const own = pbanks.filter(b => b.partnerId === id && b.isActive !== false), b = own.find(x => x.isDefault) ?? (own.length === 1 ? own[0] : undefined)
-    return { ...f, partnerId: id, beneficiaryAccountNo: b?.accountNo ?? '', beneficiaryBank: b?.bankName ?? '' }
+    const own = pbanks.filter(b => b.partnerId === id && b.isActive !== false), b = own.length === 1 ? own[0] : own.filter(x => x.isDefault).length === 1 ? own.find(x => x.isDefault) : undefined
+    return { ...f, partnerId: id, ...bankOf(b) }
   })
   const create = () => {
     const amount = parseMoney(form.amount)
     if (!amount) { setError(new Error('Số tiền không hợp lệ.')); return }
-    act(() => post('/payment-orders', { ...form, amount, settleJournalLineId: null, businessEvent: 'SUPPLIER_PAYMENT' }), (o: PaymentOrder) => { setForm(f => ({ ...f, partnerId: '', amount: '', description: '', beneficiaryAccountNo: '', beneficiaryBank: '' })); return `Đã lập lệnh thanh toán ${o.number}.` })
+    act(() => post('/payment-orders', { ...form, amount, settleJournalLineId: null, businessEvent: 'SUPPLIER_PAYMENT' }), (o: PaymentOrder) => { setForm(f => ({ ...f, partnerId: '', amount: '', description: '', beneficiaryAccountNo: '', beneficiaryBank: '', beneficiaryName: '' })); return `Đã lập lệnh thanh toán ${o.number}.` })
   }
 
   return (
     <>
       <FlowStrip steps={[
         { label: 'Lệnh thanh toán Nháp (từ chấp nhận thanh toán, hàng chờ trả lương hoặc lập tay)', journal: false, count: `${list.filter(o => o.status === 'Created').length} lệnh chờ duyệt` },
-        { label: 'Duyệt lệnh (người khác người lập)', journal: false, count: `${list.filter(o => o.status === 'Approved').length} lệnh chờ gửi ngân hàng` },
+        { label: `Duyệt lệnh (${notPreparer()})`, journal: false, count: `${list.filter(o => o.status === 'Approved').length} lệnh chờ gửi ngân hàng` },
         { label: 'Gửi ngân hàng', journal: false, count: `${list.filter(o => o.status === 'SentToBank').length} lệnh chờ ngân hàng chi` },
         { label: 'Ngân hàng đã chi → lập chứng từ chi', journal: true, screen: 'vouchers', count: `${list.filter(o => o.status === 'ExecutedByBank').length} lệnh chờ ghi sổ` },
         { label: 'Đối chiếu sao kê', journal: false, count: `${list.filter(o => o.status === 'Posted').length} lệnh chờ đối chiếu` },
@@ -99,8 +127,11 @@ function PaymentOrders() {
           <label>Nhà cung cấp<PartnerSelect partners={partners} value={form.partnerId} onChange={pickPartner} /></label>
           <label>Số tiền<input className="num" value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} onBlur={() => { const p = parseMoney(form.amount); if (p) setForm(f => ({ ...f, amount: formatMoney(p) })) }} /></label>
           <label>Ngày đề nghị<input type="date" value={form.requestedDate} onChange={e => setForm(f => ({ ...f, requestedDate: e.target.value }))} /></label>
-          <label>Số TK thụ hưởng<input value={form.beneficiaryAccountNo} onChange={e => setForm(f => ({ ...f, beneficiaryAccountNo: e.target.value }))} /></label>
-          <label>Ngân hàng thụ hưởng<input value={form.beneficiaryBank} onChange={e => setForm(f => ({ ...f, beneficiaryBank: e.target.value }))} /></label>
+          {ownBanks.length > 1 && <label>Tài khoản đã khai<select aria-label="Tài khoản thụ hưởng đã khai" value={ownBanks.find(b => b.accountNo === form.beneficiaryAccountNo && bankOf(b).beneficiaryBank === form.beneficiaryBank)?.id ?? ''} onChange={e => setForm(f => ({ ...f, ...bankOf(ownBanks.find(b => b.id === e.target.value)) }))}>
+            <option value="">— chọn tài khoản nhận tiền —</option>{ownBanks.map(b => <option key={b.id} value={b.id}>{b.accountNo} · {b.bankName} · {b.accountName}</option>)}</select></label>}
+          <label>Số TK thụ hưởng<input value={form.beneficiaryAccountNo} onChange={e => setForm(f => ({ ...f, beneficiaryAccountNo: e.target.value, beneficiaryName: '' }))} /></label>
+          <label>Ngân hàng thụ hưởng<input value={form.beneficiaryBank} onChange={e => setForm(f => ({ ...f, beneficiaryBank: e.target.value, beneficiaryName: '' }))} /></label>
+          <label>Tên chủ tài khoản<input value={form.beneficiaryName} onChange={e => setForm(f => ({ ...f, beneficiaryName: e.target.value }))} /></label>
           <label style={{ flex: 1, minWidth: 220 }}>Nội dung<input value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} /></label>
           <button className="primary" onClick={create} disabled={busy} style={{ alignSelf: 'flex-end' }}>Lập lệnh</button>
         </div>
@@ -108,11 +139,13 @@ function PaymentOrders() {
       {only && <div className="toolbar"><span>Đang lọc: {only.ids ? `${only.ids.length} lệnh vừa lập` : (only.status ?? '').split(',').map(s => PO_STATUS[s] ?? s).join(', ')}</span><button onClick={() => setOnly(undefined)}>Hiện mọi lệnh</button></div>}
       <div className="toolbar">
         <span className="muted">Đã chọn {chosen.length} lệnh · {formatMoney(addMoney(chosen.map(p => p.amount)))}</span>
-        <ExportButton fileName={`Chuyen_tien_${today()}`} sheet="Chuyển tiền" disabled={chosen.length === 0}
+        {blocked.length > 0 && <span className="muted" style={{ color: 'var(--danger)' }}>Chưa đưa vào tệp chuyển tiền được: {blocked.map(p => p.number).join(', ')} (chưa duyệt, đã chi, hoặc thiếu tài khoản / tên người thụ hưởng)</span>}
+        <ExportButton fileName={`Chuyen_tien_${today()}`} sheet="Chuyển tiền" disabled={chosen.length === 0 || blocked.length > 0}
+          fetchRows={async () => (await transferFile()).rows.map((p, i) => [String(i + 1), p.number, p.beneficiaryName, p.beneficiaryAccountNo, p.beneficiaryBank, p.amount, p.description])}
           columns={[{ header: 'STT', width: 6 }, { header: 'Số UNC', width: 16 }, { header: 'Tên người thụ hưởng', width: 34 }, { header: 'Số tài khoản', width: 20 }, { header: 'Ngân hàng', width: 28 }, { header: 'Số tiền', numeric: true, width: 18 }, { header: 'Nội dung', width: 40 }]}
-          rows={chosen.map((p, i) => [String(i + 1), p.number, beneficiary(p), p.beneficiaryAccountNo, p.beneficiaryBank, p.amount, p.description])} />
-        <button disabled={chosen.length === 0} onClick={csv} title="CSV UTF-8, dấu ; ngăn cột — để nạp vào ngân hàng điện tử (mẫu từng ngân hàng khác nhau: đối chiếu trước khi nạp)">Xuất CSV</button>
-        <button disabled={chosen.length === 0} onClick={() => setPrinting(chosen)}>In UNC đã chọn</button>
+          rows={chosen.map((p, i) => [String(i + 1), p.number, p.beneficiaryName, p.beneficiaryAccountNo, p.beneficiaryBank, p.amount, p.description])} />
+        <button disabled={busy || chosen.length === 0 || blocked.length > 0} onClick={csv} title="CSV UTF-8, dấu ; ngăn cột — để nạp vào ngân hàng điện tử (mẫu từng ngân hàng khác nhau: đối chiếu trước khi nạp)">Xuất CSV</button>
+        <button disabled={chosen.length === 0} onClick={() => printUnc(chosen)}>In UNC đã chọn</button>
       </div>
       <div className="scroll">
         <table className="grid">
@@ -121,22 +154,21 @@ function PaymentOrders() {
             <tr key={p.id} {...focusRowProps(p.id, openId)}>
               <td><input type="checkbox" aria-label={`Chọn ${p.number}`} disabled={p.status === 'Cancelled'} checked={picked.has(p.id)} onChange={e => setPicked(s => { const n = new Set(s); if (e.target.checked) n.add(p.id); else n.delete(p.id); return n })} /></td>
               <td>{p.number}</td><td>{formatDate(p.requestedDate)}</td><td>{partnerName(p.partnerId)}</td>
-              <td>{p.beneficiaryAccountNo ? <>{p.beneficiaryAccountNo}<div className="muted">{p.beneficiaryBank}</div></> : <span className="muted" title="Khai báo ở Danh mục đối tượng › Ngân hàng">chưa có</span>}</td><td>{p.description}</td>
+              <td>{p.beneficiaryAccountNo ? <>{p.beneficiaryAccountNo}<div className="muted">{p.beneficiaryBank}</div>{p.beneficiaryName ? <div className="muted">{p.beneficiaryName}</div> : ['Created', 'Approved'].includes(p.status) && <button className="link" disabled={busy} onClick={() => confirmName(p)}>Xác nhận tên chủ tài khoản</button>}</> : <span className="muted" title="Khai báo ở Danh mục đối tượng › Ngân hàng">chưa có</span>}</td><td>{p.description}</td>
               <td className="num">{formatMoney(p.amount)}</td><td><span className="badge">{PO_STATUS[p.status] ?? p.status}</span></td><td>{p.bankReference}</td>
               <td style={{ display: 'flex', gap: 4 }}>
                 {p.status === 'Created' && <button disabled={busy} onClick={() => act(() => post(`/payment-orders/${p.id}/approve?rowVersion=${p.rowVersion}`), `Đã duyệt ${p.number}.`)}>Duyệt</button>}
                 {p.status === 'Approved' && <button disabled={busy} onClick={() => act(() => post(`/payment-orders/${p.id}/send`), `Đã ghi nhận gửi ngân hàng ${p.number}.`)}>Đã gửi NH</button>}
-                {p.status === 'SentToBank' && <button onClick={() => {
-                  const ref = prompt('Mã giao dịch ngân hàng:'); if (!ref) return
-                  const date = prompt('Ngày ngân hàng thực hiện (yyyy-mm-dd):', today()); if (!date) return
-                  act(() => post(`/payment-orders/${p.id}/execute`, { executedDate: date, bankReference: ref }),
+                {p.status === 'SentToBank' && <button onClick={async () => {
+                  const a = await askForm({ title: `Ngân hàng đã thực hiện ${p.number}`, note: `${formatMoney(p.amount)} cho ${p.beneficiaryName ?? partnerName(p.partnerId)}`, fields: [{ key: 'ref', label: 'Mã giao dịch ngân hàng' }, { key: 'date', label: 'Ngày ngân hàng thực hiện', type: 'date', initial: today() }] })
+                  if (a) act(() => post(`/payment-orders/${p.id}/execute`, { executedDate: a.date, bankReference: a.ref }),
                     (r: { voucher: { id: string; number: string } }) => ({ text: `Đã ghi nhận ngân hàng thực hiện ${p.number}; đã tạo báo Nợ ${r.voucher.number} (Nháp) — duyệt và ghi sổ ở màn hình Chứng từ.`, links: [voucherLink(r.voucher.id, r.voucher.number)] }))
                 }}>NH đã thực hiện</button>}
                 {p.status === 'ExecutedByBank' && <button disabled={busy} onClick={() => act(() => post(`/payment-orders/${p.id}/recreate-voucher`), (v: { id: string; number: string }) => ({ text: `Đã lập lại chứng từ hạch toán ${v.number}.`, links: [voucherLink(v.id, v.number)] }))}>Lập lại chứng từ</button>}
                 {p.voucherId && <button className="link" onClick={() => navStore.go?.('vouchers', undefined, { open: { type: 'voucher', id: p.voucherId! } })}>Mở chứng từ</button>}
-                {p.status !== 'Cancelled' && <button onClick={() => setPrinting([p])}>In UNC</button>}
-                {['Created', 'Approved', 'SentToBank'].includes(p.status) && <button className="danger" onClick={() => {
-                  const reason = prompt('Lý do hủy lệnh:'); if (reason) act(() => post(`/payment-orders/${p.id}/cancel?rowVersion=${p.rowVersion}`, { reason }), `Đã hủy ${p.number}.`)
+                {p.status !== 'Cancelled' && <button onClick={() => printUnc([p])}>In UNC</button>}
+                {['Created', 'Approved', 'SentToBank'].includes(p.status) && <button className="danger" onClick={async () => {
+                  const reason = await askText('Lý do hủy lệnh:'); if (reason) act(() => post(`/payment-orders/${p.id}/cancel?rowVersion=${p.rowVersion}`, { reason }), `Đã hủy ${p.number}.`)
                 }}>Hủy</button>}
               </td>
             </tr>))}
@@ -145,29 +177,28 @@ function PaymentOrders() {
           </tbody>
         </table>
       </div>
-      {printing && <UncPrint orders={printing} beneficiary={beneficiary} payer={payer} partnerName={id => partners.find(p => p.id === id)?.name ?? ''} onDone={() => setPrinting(null)} />}
+      {printing && <UncPrint orders={printing} payer={payer} partnerName={id => partners.find(p => p.id === id)?.name ?? ''} onDone={() => setPrinting(null)} />}
     </>
   )
 }
 
 /** Ủy nhiệm chi: mỗi lệnh một trang, đủ bên chi, bên thụ hưởng, số tiền bằng số và bằng chữ, nội dung, chữ ký. */
-function UncPrint({ orders, beneficiary, payer, partnerName, onDone }: { orders: PaymentOrder[]; beneficiary: (p: PaymentOrder) => string; payer: (p: PaymentOrder) => { bankName: string; accountNo: string; accountName: string } | undefined; partnerName: (id: string) => string; onDone: () => void }) {
-  const company = useCompanyName()
-  useEffect(() => { const t = setTimeout(() => { printSheet(); onDone() }, 200); return () => clearTimeout(t) }, [onDone])
+function UncPrint({ orders, payer, partnerName, onDone }: { orders: PaymentOrder[]; payer: (p: PaymentOrder) => { bankName: string; accountNo: string; accountName: string } | undefined; partnerName: (id: string) => string; onDone: () => void }) {
   return (
-    <PrintSheet>
+    <PrintJob onDone={onDone}>
       {orders.map(p => {
         const pay = payer(p)
         return <div key={p.id} style={{ pageBreakAfter: 'always' }}>
-          <div><b>{pay?.accountName || company}</b></div>
+          <div><b>{pay?.accountName || <PrintCompany />}</b></div>
           <h1>ỦY NHIỆM CHI</h1>
-          <div className="center">Số: <b>{p.number}</b> · Ngày {formatDate(p.requestedDate)}{p.status === 'Created' ? ' · (CHƯA DUYỆT)' : ''}</div>
+          <div className="center">Số: <b>{p.number}</b> · Ngày {formatDate(p.requestedDate)}</div>
+          {['Created', 'SentToBank', 'ExecutedByBank', 'Posted', 'Reconciled'].includes(p.status) && <div className="center"><span className="stamp">{p.status === 'Created' ? 'BẢN NHÁP — CHƯA DUYỆT, KHÔNG NỘP NGÂN HÀNG' : 'BẢN SAO — LỆNH ĐÃ GỬI NGÂN HÀNG'}</span></div>}
           <table>
             <tbody>
-              <tr><td><b>Đơn vị trả tiền</b></td><td>{pay?.accountName || company}</td></tr>
+              <tr><td><b>Đơn vị trả tiền</b></td><td>{pay?.accountName || <PrintCompany />}</td></tr>
               <tr><td><b>Số tài khoản</b></td><td>{pay?.accountNo ?? '………………………………'}</td></tr>
               <tr><td><b>Tại ngân hàng</b></td><td>{pay?.bankName ?? '………………………………'}</td></tr>
-              <tr><td><b>Đơn vị nhận tiền</b></td><td>{beneficiary(p) || partnerName(p.partnerId)}</td></tr>
+              <tr><td><b>Đơn vị nhận tiền</b></td><td>{p.beneficiaryName ?? `${partnerName(p.partnerId)} (chưa xác nhận tên chủ tài khoản)`}</td></tr>
               <tr><td><b>Số tài khoản</b></td><td>{p.beneficiaryAccountNo ?? '………………………………'}</td></tr>
               <tr><td><b>Tại ngân hàng</b></td><td>{p.beneficiaryBank ?? '………………………………'}</td></tr>
               <tr><td><b>Số tiền bằng số</b></td><td className="num"><b>{formatMoney(p.amount)}</b> đồng</td></tr>
@@ -176,10 +207,10 @@ function UncPrint({ orders, beneficiary, payer, partnerName, onDone }: { orders:
             </tbody>
           </table>
           <div className="signs"><div><b>Người lập</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Chủ tài khoản</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-          <div className="foot">Mẫu in nội bộ HAK Accounting — chưa đối chiếu với mẫu ủy nhiệm chi của ngân hàng [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
+          <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu ủy nhiệm chi của ngân hàng [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
         </div>
       })}
-    </PrintSheet>
+    </PrintJob>
   )
 }
 
@@ -333,7 +364,7 @@ function Reconciliation() {
               <tbody>{matches.map(m => (
                 <tr key={m.id}><td>{formatDate(m.transactionDate)}</td><td>{refText(m.bankReference)}</td><td>{m.voucherNumber}</td><td className="num">{formatMoney(m.amount)}</td>
                   <td>{m.origin === 'Auto' ? `Tự động (điểm ${m.score})` : 'Thủ công'}</td>
-                  <td><button className="danger" disabled={busy || !ready} onClick={() => { const reason = prompt('Lý do hủy đối chiếu:'); if (reason) run(async () => { await post(`/bank-reconciliation/${m.id}/unmatch`, { reason }); await load() }) }}>Hủy khớp</button></td></tr>))}
+                  <td><button className="danger" disabled={busy || !ready} onClick={async () => { const reason = await askText('Lý do hủy đối chiếu:'); if (reason) run(async () => { await post(`/bank-reconciliation/${m.id}/unmatch`, { reason }); await load() }) }}>Hủy khớp</button></td></tr>))}
               </tbody>
             </table>
           </div>

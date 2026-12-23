@@ -28,6 +28,18 @@ public static class CostingCalculator
         return new IssueCost(ConsumeFifo(layers, issueQty, decimals), onHandQty, onHandValue);
     }
 
+    /// <summary>Các lớp nhập mà một lần xuất FIFO lấy ra, cùng phép làm tròn với <see cref="Fifo"/> (tổng giá trị bằng đúng giá xuất).</summary>
+    public static IReadOnlyList<(long Sequence, decimal Quantity, decimal Value)> FifoConsumption(IEnumerable<CostedMovement> history, decimal issueQty, int decimals)
+    {
+        RequirePositive(issueQty);
+        var layers = BuildFifoLayers(history, decimals);
+        EnsureAvailable(layers.Sum(l => l.Qty), issueQty);
+        var before = layers.ToList();
+        ConsumeFifo(layers, issueQty, decimals);
+        var after = layers.ToDictionary(l => l.Seq);
+        return before.Select(l => after.TryGetValue(l.Seq, out var left) ? (l.Seq, l.Qty - left.Qty, l.Value - left.Value) : (l.Seq, l.Qty, l.Value)).Where(l => l.Item2 != 0).ToList();
+    }
+
     public static IssueCost MovingAverage(IEnumerable<CostedMovement> history, decimal issueQty, int decimals)
     {
         RequirePositive(issueQty);
@@ -74,6 +86,22 @@ public static class CostingCalculator
     /// <summary>Quantity of a receipt layer still in stock under FIFO (used to split a purchase price difference).</summary>
     public static decimal FifoRemaining(IEnumerable<CostedMovement> history, long receiptSequence, int decimals)
         => BuildFifoLayers(history, decimals).Where(l => l.Seq == receiptSequence).Sum(l => l.Qty);
+
+    /// <summary>
+    /// Kho bình quân không giữ lô riêng, nên lượng của một phiếu nhập còn trong kho lấy bằng mức tồn thấp nhất kể từ khi nhập (không quá lượng phiếu).
+    /// Đây là mức nhiều nhất có thể còn: khi kho đã xuống thấp hơn, hàng nhập sau đó thuộc lô khác. Không có phiếu nhập sau thì bằng min(lượng phiếu, tồn hiện tại).
+    /// </summary>
+    public static decimal AverageRemaining(IEnumerable<(long Sequence, decimal Quantity)> history, long receiptSequence)
+    {
+        decimal onHand = 0, remaining = 0;
+        foreach (var (seq, qty) in history.OrderBy(m => m.Sequence))
+        {
+            onHand += qty;
+            if (seq == receiptSequence) remaining = qty;
+            if (seq >= receiptSequence) remaining = Math.Min(remaining, onHand);
+        }
+        return Math.Max(0, remaining);
+    }
 
     private static LinkedList<(long Seq, decimal Qty, decimal Value)> BuildFifoLayers(IEnumerable<CostedMovement> history, int decimals)
     {

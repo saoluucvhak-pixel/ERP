@@ -153,7 +153,10 @@ public sealed partial class InvoiceService
                         throw new DomainException(ErrorCodes.ValidationFailed, purchase
                             ? $"Dòng {n}: phải là phiếu xuất trả hàng (nháp hoặc đã ghi sổ) của cùng nhà cung cấp."
                             : $"Dòng {n}: phải là phiếu nhập hàng trả lại (nháp) của cùng khách hàng.");
-                    var rl = receipt.Lines.Single(x => x.LineNo == rln);
+                    var rl = receipt.Lines.FirstOrDefault(x => x.LineNo == rln)
+                             ?? throw new DomainException(ErrorCodes.NotFound, $"Dòng {n}: phiếu {receipt.Number} không có dòng {rln}. Tải lại danh sách và chọn lại dòng phiếu.");
+                    if (rl.SourceInvoiceId is { } si && (si != orig.Id || rl.SourceInvoiceLineNo != ol.LineNo))
+                        throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: phiếu {receipt.Number} dòng {rln} được lập cho dòng hóa đơn khác{(si == orig.Id ? $" (dòng {rl.SourceInvoiceLineNo})" : "")}, không gắn với dòng {ol.LineNo}.");
                     if (rl.ItemId != ol.ItemId) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: vật tư trả lại khác vật tư trên hóa đơn gốc.");
                     if (await db.CommercialInvoiceLines.AnyAsync(x => x.CompanyId == ctx.CompanyId && x.StockDocumentId == receipt.Id && x.StockLineNo == rl.LineNo
                             && db.CommercialInvoices.Any(i => i.Id == x.InvoiceId && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted))))

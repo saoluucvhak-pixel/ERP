@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Period } from './api'
+import { askText } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, useAction, useCatalog, DoneMsg, navStore } from './common'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { QrLabelsButton } from './AssetQr'
@@ -8,15 +9,18 @@ import { AssetCyclePanels, type CardRequest } from './AssetCycle'
 import { AssetJournal } from './AssetJournal'
 import { ExpenseAllocationReport, ExpenseSplitEditor } from './AssetExpenseSplit'
 import { AssetUsagePanel } from './AssetUsage'
+import { AllocationFields, AllocationInfoEditor, DepreciationPreviewTable, allocationBody, kindText, type AllocationDraft, type DepreciationPreview } from './AssetAllocation'
 import { SmartFilter, useFilterState } from './SmartFilter'
 import { matchesQuery, toNumber } from './filter'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today } from './money'
 import { useFresh } from './fresh'
+import { Who } from './approval'
 
 interface RegisterRow {
   method?: 'StraightLine' | 'TimeBased' | 'UnitsOfProduction' | 'DecliningBalance'; frequency?: 'Monthly' | 'Quarterly' | 'Yearly'; totalUnits?: string | null; unitName?: string | null; scheduleEndDate?: string | null
   id: string; code: string; name: string; class: 'FixedAsset' | 'Tool'; status: 'Draft' | 'Active' | 'Disposed' | 'Cancelled'
   assetAccountCode: string; inServiceDate: string; scheduleStartDate: string; usefulLifeMonths: number; originalCost: string; accumulated: string; netBookValue: string; disposalDate: string | null
+  kind?: 'Tool' | 'Prepaid' | null; quantity?: string | null; quantityUnit?: string | null; contractRef?: string | null; supplierId?: string | null
 }
 interface Candidate { journalLineId: string; voucherNumber: string; postingDate: string; accountCode: string; description: string | null; lineAmount: string; assigned: string }
 interface Run { id: string; periodStart: string; periodEnd: string; status: 'Active' | 'Reversed'; voucherId: string | null }
@@ -27,13 +31,13 @@ interface Detail {
   schedule: { periodEnd: string; planned: string; cumulative: string; booked: string | null }[]
 }
 
-const CLASS_VI = { FixedAsset: 'TSCĐ', Tool: 'CCDC' } as const
 const METHOD_VI: Record<string, string> = { StraightLine: 'Đường thẳng', TimeBased: 'Theo thời gian (số ngày)', UnitsOfProduction: 'Theo sản lượng', DecliningBalance: 'Số dư giảm dần' }
 const FREQ_VI: Record<string, string> = { Monthly: 'hàng tháng', Quarterly: 'hàng quý', Yearly: 'hàng năm' }
 const STATUS_VI = { Draft: 'Nháp', Active: 'Đang dùng', Disposed: 'Đã ghi giảm', Cancelled: 'Đã hủy' } as const
 
 /** Amount of a candidate line not yet assigned (exact string arithmetic). */
 const remaining = (c: Candidate) => addMoney([c.lineAmount, '-' + c.assigned])
+const classKey = (r: RegisterRow) => r.class === 'FixedAsset' ? 'FixedAsset' : r.kind ?? 'Unset'
 const NO_ROWS: RegisterRow[] = []
 
 export function AssetsView() {
@@ -49,6 +53,7 @@ export function AssetsView() {
   const [f, pf, cf] = useFilterState('assets')
   const groups = useGroups('Asset')
   const [journalId, setJournalId] = useState<string | null>(null)
+  const [infoFor, setInfoFor] = useState<RegisterRow | null>(null)
   const [splitFor, setSplitFor] = useState<RegisterRow | null>(null)
   const [creating, setCreating] = useState<{ request?: CardRequest } | null>(null)
   const [cycleSeq, setCycleSeq] = useState(0)
@@ -63,9 +68,9 @@ export function AssetsView() {
   }), [run, fetchRows, asOf])
   useEffect(() => { load() }, [load])
 
-  const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); setDetail(null); await load() })
+  const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); setDetail(null); clearPreview(); await load() })
   const assetChips = { active: (r: RegisterRow) => r.status === 'Active', fullyDepreciated: (r: RegisterRow) => r.status === 'Active' && toNumber(r.netBookValue) === 0, disposed: (r: RegisterRow) => r.status === 'Disposed', draft: (r: RegisterRow) => r.status === 'Draft' }
-  const shown = rows.filter(r => (!f.sel.group || groups.inGroup(r.id, f.sel.group)) && (!f.sel.class || r.class === f.sel.class) && (!f.sel.status || r.status === f.sel.status) && (!f.chip || assetChips[f.chip as keyof typeof assetChips]?.(r))
+  const shown = rows.filter(r => (!f.sel.group || groups.inGroup(r.id, f.sel.group)) && (!f.sel.class || classKey(r) === f.sel.class) && (!f.sel.status || r.status === f.sel.status) && (!f.chip || assetChips[f.chip as keyof typeof assetChips]?.(r))
     && matchesQuery(`${r.code} ${r.name} ${r.assetAccountCode} ${r.inServiceDate}`, toNumber(r.originalCost), f.q))
   const lastActive = runs.find(r => r.status === 'Active')
   // Next period after the last run; before the first run, the period of the earliest depreciation start (runs go in period order from there).
@@ -74,6 +79,8 @@ export function AssetsView() {
     ? periods.find(p => p.status === 'Open' && p.startDate > lastActive.periodEnd)
     : periods.find(p => p.status === 'Open' && earliest !== undefined && p.startDate <= earliest && p.endDate >= earliest)
   const [periodId, setPeriodId] = useState(intent?.periodId ?? '')
+  const runPeriod = periodId || nextPeriod?.id || ''
+  const { value: preview, load: fetchPreview, clear: clearPreview } = useFresh<DepreciationPreview>(runPeriod)
 
   return (
     <>
@@ -85,11 +92,11 @@ export function AssetsView() {
         <QrLabelsButton items={shown.filter(r => r.status === 'Active').map(r => ({ code: r.code, name: r.name }))} />
         <ExportButton disabled={!ready} fileName={'So_TSCD_' + asOf} sheet="Sổ tài sản" columns={[{ header: 'Mã' }, { header: 'Tên', width: 30 }, { header: 'Loại' }, { header: 'Trạng thái' }, { header: 'TK' }, { header: 'Ngày sử dụng' },
           { header: 'Số tháng', numeric: true }, { header: 'Nguyên giá', numeric: true }, { header: 'Hao mòn / đã phân bổ', numeric: true }, { header: 'Còn lại', numeric: true }, { header: 'Ngày ghi giảm' }]}
-          rows={rows.map(r => [r.code, r.name, CLASS_VI[r.class], STATUS_VI[r.status], r.assetAccountCode, r.inServiceDate, String(r.usefulLifeMonths), r.originalCost, r.accumulated, r.netBookValue, r.disposalDate])} />
+          rows={rows.map(r => [r.code, r.name, kindText(r), STATUS_VI[r.status], r.assetAccountCode, r.inServiceDate, String(r.usefulLifeMonths), r.originalCost, r.accumulated, r.netBookValue, r.disposalDate])} />
       </div>
       <p className="muted">Nguyên giá lấy từ bút toán đã ghi sổ (hóa đơn mua, chứng từ, số dư đầu) nên sổ tài sản luôn khớp sổ cái. Phương pháp, kỳ ghi sổ và cách tính tháng đầu / cuối chọn theo từng thẻ (căn cứ: Thông tư 45/2013/TT-BTC, xem legal/KHAU-HAO).</p>
       <SmartFilter label="Sổ tài sản" state={f} patch={pf} clear={cf} shown={shown.length} total={rows.length} placeholder="Tìm mã, tên, TK, ngày; ví dụ: may nghien >100tr"
-        selects={[...(groups.options.length ? [{ key: 'group', label: 'Nhóm', options: groups.options }] : []), { key: 'class', label: 'Loại', options: [{ value: 'FixedAsset', label: 'TSCĐ' }, { value: 'Tool', label: 'CCDC' }] }, { key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]}
+        selects={[...(groups.options.length ? [{ key: 'group', label: 'Nhóm', options: groups.options }] : []), { key: 'class', label: 'Loại', options: [{ value: 'FixedAsset', label: 'TSCĐ' }, { value: 'Tool', label: 'CCDC' }, { value: 'Prepaid', label: 'Chi phí trả trước' }, { value: 'Unset', label: 'Cần xác nhận loại' }] }, { key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]}
         chips={[{ key: 'active', label: 'Đang dùng', count: rows.filter(assetChips.active).length }, { key: 'fullyDepreciated', label: 'Đã khấu hao hết', count: rows.filter(assetChips.fullyDepreciated).length },
           { key: 'draft', label: 'Chưa ghi tăng', count: rows.filter(assetChips.draft).length }, { key: 'disposed', label: 'Đã ghi giảm', count: rows.filter(assetChips.disposed).length }]} />
       <table className="grid">
@@ -97,7 +104,7 @@ export function AssetsView() {
           <th className="num">Nguyên giá</th><th className="num">Hao mòn / đã phân bổ</th><th className="num">Còn lại</th><th>Thao tác</th></tr></thead>
         <tbody>{shown.map(r => (
           <tr key={r.id}>
-            <td>{r.code}</td><td>{r.name}</td><td><EntityGroupsButton g={groups} domain="Asset" entityId={r.id} title={r.name} onSaved={groups.reload} /></td><td>{CLASS_VI[r.class]}</td>
+            <td>{r.code}</td><td>{r.name}</td><td><EntityGroupsButton g={groups} domain="Asset" entityId={r.id} title={r.name} onSaved={groups.reload} /></td><td>{kindText(r)}</td>
             <td><span className={`badge ${r.status}`}>{STATUS_VI[r.status]}{r.disposalDate ? ` ${formatDate(r.disposalDate)}` : ''}</span></td>
             <td>{r.assetAccountCode}</td><td>{formatDate(r.inServiceDate)}</td><td title={r.method === 'UnitsOfProduction' && r.totalUnits ? `Tổng sản lượng dự kiến ${formatMoney(r.totalUnits)} ${r.unitName ?? ''}` : r.method === 'TimeBased' && r.scheduleEndDate ? `Phân bổ đến ${formatDate(r.scheduleEndDate)}` : undefined}>{METHOD_VI[r.method ?? 'StraightLine']} · {FREQ_VI[r.frequency ?? 'Monthly']}</td><td>{r.method === 'UnitsOfProduction' ? '—' : r.usefulLifeMonths}</td>
             <td className="num">{formatMoney(r.originalCost)}</td><td className="num">{formatMoney(r.accumulated)}</td><td className="num">{formatMoney(r.netBookValue)}</td>
@@ -106,12 +113,13 @@ export function AssetsView() {
               <button onClick={() => { setJournalId(r.id); setDetail(null) }}>Nhật ký</button>
               {r.status === 'Draft' && <>
                 <button disabled={busy} onClick={() => act(() => post(`/assets/${r.id}/activate`), `Đã ghi tăng ${r.code}.`)}>Ghi tăng</button>
-                <button disabled={busy} onClick={() => { const reason = prompt('Lý do hủy thẻ:'); if (reason) act(() => post(`/assets/${r.id}/cancel`, { reason }), `Đã hủy thẻ ${r.code}.`) }}>Hủy</button>
+                <button disabled={busy} onClick={async () => { const reason = await askText('Lý do hủy thẻ:'); if (reason) act(() => post(`/assets/${r.id}/cancel`, { reason }), `Đã hủy thẻ ${r.code}.`) }}>Hủy</button>
               </>}
               {(r.status === 'Active' || r.status === 'Draft') && <button disabled={busy} onClick={() => { setSplitFor(r); setDetail(null); setJournalId(null) }}>Chia chi phí</button>}
+              {r.class === 'Tool' && r.status !== 'Cancelled' && <button disabled={busy} onClick={() => { setInfoFor(r); setDetail(null); setJournalId(null) }}>{r.kind ? 'Loại, thông tin' : 'Xác nhận loại'}</button>}
               {r.status === 'Active' && <button disabled={busy} onClick={() => setDisposing(r)}>Ghi giảm</button>}
-              {r.status === 'Disposed' && <button disabled={busy} onClick={() => {
-                const reason = prompt('Lý do hủy ghi giảm:')
+              {r.status === 'Disposed' && <button disabled={busy} onClick={async () => {
+                const reason = await askText('Lý do hủy ghi giảm:')
                 if (reason) act(() => post(`/assets/${r.id}/dispose/reverse`, { reason }), `Đã hủy ghi giảm ${r.code}.`)
               }}>Hủy ghi giảm</button>}
             </td>
@@ -133,6 +141,7 @@ export function AssetsView() {
         onCancel={() => setDisposing(null)} />}
 
       {splitFor && <ExpenseSplitEditor key={splitFor.id} assetId={splitFor.id} assetLabel={`${splitFor.code} – ${splitFor.name}`} accounts={accounts} onClose={() => setSplitFor(null)} />}
+      {infoFor && <AllocationInfoEditor key={infoFor.id} asset={infoFor} onClose={saved => { setInfoFor(null); if (saved) { setInfo(saved); load() } }} />}
       {journalId && <AssetJournal key={journalId} assetId={journalId} onClose={() => setJournalId(null)} />}
 
       {detail && (
@@ -167,16 +176,18 @@ export function AssetsView() {
             <option value="">— chọn kỳ —</option>
             {periods.filter(p => p.status === 'Open').map(p => <option key={p.id} value={p.id}>{formatMonth(p.startDate)}</option>)}
           </select>
-          <button className="primary" disabled={busy || !(periodId || nextPeriod)} onClick={() => {
-            const id = periodId || nextPeriod!.id
-            setPeriodId('')
-            act(() => post(`/assets/depreciation-runs?periodId=${id}`), (r: { voucherId: string | null }) => r.voucherId ? { text: 'Đã chạy khấu hao và ghi sổ bút toán.', links: [voucherLink(r.voucherId, 'bút toán khấu hao')] } : 'Đã chạy khấu hao: kỳ này không phát sinh nên không có bút toán.')
-          }}>Chạy khấu hao</button>
+          <button className={preview ? '' : 'primary'} disabled={busy || !runPeriod} onClick={() => run(() => fetchPreview(() => get<DepreciationPreview>(`/assets/depreciation-preview?periodId=${runPeriod}`)))}>Xem trước</button>
+          {preview && <button className="primary" disabled={busy || preview.blocking.length > 0} onClick={() => act(async () => {
+            const r = await post<{ voucherId: string | null }>(`/assets/depreciation-runs?periodId=${runPeriod}&fingerprint=${preview.fingerprint}`)
+            setPeriodId(''); clearPreview()
+            return r
+          }, (r: { voucherId: string | null }) => r.voucherId ? { text: 'Đã chạy khấu hao và ghi sổ bút toán.', links: [voucherLink(r.voucherId, 'bút toán khấu hao')] } : 'Đã chạy khấu hao: kỳ này không phát sinh nên không có bút toán.')}>Ghi sổ khấu hao</button>}
         </div>
+        {preview && <DepreciationPreviewTable preview={preview} accounts={accounts} />}
         <table className="grid"><thead><tr><th>Kỳ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
           <tbody>{runs.map(r => <tr key={r.id}><td>{formatMonth(r.periodStart)}</td><td>{r.status === 'Active' ? 'Hiệu lực' : 'Đã hủy'}{r.status === 'Active' && !r.voucherId ? ' (không phát sinh)' : ''}</td>
-            <td>{r.id === lastActive?.id && <button disabled={busy} onClick={() => {
-              const reason = prompt('Lý do hủy lần chạy khấu hao:')
+            <td>{r.id === lastActive?.id && <button disabled={busy} onClick={async () => {
+              const reason = await askText('Lý do hủy lần chạy khấu hao:')
               if (reason) act(() => post(`/assets/depreciation-runs/${r.id}/reverse`, { reason }), 'Đã hủy lần chạy khấu hao.')
             }}>Hủy</button>}</td></tr>)}</tbody></table>
       </section>
@@ -222,6 +233,7 @@ function NewAsset({ accounts, groups, request, onDone }: { request?: CardRequest
     proration: 'FullMonth', frequency: 'Monthly', method: 'StraightLine', scheduleEndDate: '', decliningFactor: '', totalUnits: '', unitName: '', residualValue: '0', usefulLifeMonths: '60', inServiceDate: today(), note: '',
     takenOver: false, openingAccumulated: '0', remainingLifeMonths: '', scheduleStartDate: '',
   })
+  const [alloc, setAlloc] = useState<AllocationDraft>({ kind: '', quantity: '', quantityUnit: '', contractRef: '', supplierId: '' })
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [picked, setPicked] = useState<Record<string, string>>({})
   const { busy, error, run } = useAction()
@@ -261,6 +273,7 @@ function NewAsset({ accounts, groups, request, onDone }: { request?: CardRequest
       method: f.method, scheduleEndDate: f.method === 'TimeBased' ? f.scheduleEndDate || null : null,
       decliningFactor: f.method === 'DecliningBalance' && f.decliningFactor.trim() ? money(f.decliningFactor, 'Hệ số') : null,
       totalUnits: f.method === 'UnitsOfProduction' ? money(f.totalUnits, 'Tổng sản lượng dự kiến') : null, unitName: f.method === 'UnitsOfProduction' ? f.unitName || null : null,
+      allocation: f.class === 'Tool' ? allocationBody(alloc) : null,
       inServiceDate: f.inServiceDate, costSources, note: f.note || null,
       openingAccumulated: f.takenOver ? money(f.openingAccumulated, 'Hao mòn lũy kế đầu') : '0',
       remainingLifeMonths: f.takenOver ? Number(f.remainingLifeMonths) : null,
@@ -272,7 +285,7 @@ function NewAsset({ accounts, groups, request, onDone }: { request?: CardRequest
       try { await put(`/groups/Asset/entity/${a.id}`, { groupIds: [groupId] }); await put(`/groups/Asset/entity/${a.id}/primary`, { groupId }) }
       catch (e) { groupNote = ` Chưa gắn được nhóm (${e instanceof Error ? e.message : 'lỗi'}); gắn lại ở cột Nhóm.` }
     }
-    onDone(`Đã lập thẻ ${a.code} (Nháp)${request ? ` cho đề nghị ${request.number}` : ''}. Người khác bấm "Ghi tăng" để bắt đầu khấu hao.${groupNote}`)
+    onDone(`Đã lập thẻ ${a.code} (Nháp)${request ? ` cho đề nghị ${request.number}` : ''}. ${Who()} bấm "Ghi tăng" để bắt đầu khấu hao.${groupNote}`)
   })
 
   return (
@@ -290,7 +303,8 @@ function NewAsset({ accounts, groups, request, onDone }: { request?: CardRequest
         }}><option value="">— không chọn —</option>{groups.options.filter(o => groups.byId[o.value]?.isActive).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
         <label>Mã <input value={f.code} onChange={e => set('code', e.target.value)} /></label>
         <label>Tên <input value={f.name} onChange={e => set('name', e.target.value)} /></label>
-        <label>Loại <select disabled={!!request} value={f.class} onChange={e => setF(x => ({ ...x, class: e.target.value as 'FixedAsset' | 'Tool', ...(e.target.value === 'Tool' ? { proration: 'FullMonth', ...(x.method === 'DecliningBalance' ? { method: 'StraightLine' } : {}) } : { proration: 'Daily' }) }))}><option value="FixedAsset">TSCĐ</option><option value="Tool">CCDC / chi phí trả trước</option></select></label>
+        <label>Loại <select disabled={!!request} value={f.class} onChange={e => setF(x => ({ ...x, class: e.target.value as 'FixedAsset' | 'Tool', ...(e.target.value === 'Tool' ? { proration: 'FullMonth', ...(x.method === 'DecliningBalance' ? { method: 'StraightLine' } : {}) } : {}) }))}><option value="FixedAsset">TSCĐ</option><option value="Tool">CCDC / chi phí trả trước</option></select></label>
+        {f.class === 'Tool' && <AllocationFields value={alloc} onChange={setAlloc} />}
         <label>TK tài sản <AccountSelect accounts={accounts} value={f.assetAccountId} onChange={v => set('assetAccountId', v)} filter={a => a.cashKind === 'None' && a.openItemNature === 'None' && !a.requiresPartner} ariaLabel="TK tài sản" /></label>
         {f.class === 'FixedAsset' && <label>TK hao mòn <AccountSelect accounts={accounts} value={f.accumulatedAccountId} onChange={v => set('accumulatedAccountId', v)} ariaLabel="TK hao mòn" /></label>}
         <label>TK chi phí <AccountSelect accounts={accounts} value={f.expenseAccountId} onChange={v => set('expenseAccountId', v)} ariaLabel="TK chi phí" /></label>

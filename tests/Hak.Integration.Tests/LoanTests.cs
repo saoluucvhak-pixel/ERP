@@ -258,4 +258,24 @@ public class LoanTests
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Loans.LinkAsync(h.Preparer, loan.Id, [mirror])));
         Assert.Equal(0m, (await s.Loans.RegisterAsync(h.Auditor, new(2026, 1, 31))).Single().Outstanding);
     }
+
+    /// <summary>LT23: đảo phiếu trả gốc ở kỳ sau; dư từng ngày phải khớp sổ cái và "đã trả" không biến thành giải ngân.</summary>
+    [Fact]
+    public async Task V13_ReversedRepayment_KeepsTheBalanceOfEveryPastDay()
+    {
+        var (h, s, loan, _) = await DrawnLoanAsync();
+        using var _h = h; using var _s = s;
+        var pay = await MoveAsync(h, s, new(2026, 1, 20), 300_000_000, drawdown: false);
+        await s.Loans.LinkAsync(h.Preparer, loan.Id, [pay]);
+        await s.Engine.ReverseAsync(h.Approver, await VoucherOfAsync(s, pay), new(2026, 2, 10), "Trả nhầm");
+        foreach (var (day, repaid) in new[] { (new DateOnly(2026, 1, 19), 0m), (new(2026, 1, 31), 300_000_000m), (new(2026, 2, 9), 300_000_000m), (new(2026, 2, 10), 0m) })
+        {
+            var r = (await s.Loans.RegisterAsync(h.Auditor, day)).Single();
+            Assert.Equal((1_000_000_000m, repaid, 1_000_000_000m - repaid), (r.Drawn, r.Repaid, r.Outstanding));
+            Assert.Equal(0m, Assert.Single(await s.Loans.ReconcileAsync(h.Auditor, day)).Difference);
+        }
+        // Lãi tháng 1 tính trên dư theo sổ: 19 ngày × 1 tỷ + 12 ngày × 700 triệu.
+        await s.Loans.AccrueAsync(h.Approver, await PeriodAsync(h, s, 1));
+        Assert.Equal(Math.Round((19 * 1_000_000_000m + 12 * 700_000_000m) * 0.1m / 365, 0, MidpointRounding.AwayFromZero), await BalanceAsync(s, h.Acc["INT_EXP"]));
+    }
 }

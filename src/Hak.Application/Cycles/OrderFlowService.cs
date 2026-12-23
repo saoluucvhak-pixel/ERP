@@ -40,7 +40,9 @@ public sealed class OrderFlowService(HakDbContext db, OrderService orders, ICloc
         var order = await db.TradeOrders.AsNoTracking().Include(o => o.Lines).FirstOrDefaultAsync(o => o.Id == orderId && o.CompanyId == ctx.CompanyId)
                     ?? throw new DomainException(ErrorCodes.NotFound, "Đơn hàng không tồn tại.");
         var names = await UserNamesAsync(ctx.CompanyId, [order.CreatedBy, order.ConfirmedBy ?? order.CreatedBy]);
-        return await BuildAsync(ctx, order, names, withDocuments: true);
+        var f = await orders.FulfilmentAsync(ctx, order.Id);
+        var flow = Build(order, f, await PartnerNamesAsync(ctx.CompanyId, [order]), await ServiceItemsAsync(ctx.CompanyId, [order]), names);
+        return flow with { Documents = await DocumentsAsync(ctx, order, f) };
     }
 
     /// <summary>
@@ -52,7 +54,7 @@ public sealed class OrderFlowService(HakDbContext db, OrderService orders, ICloc
     {
         ctx.Require(Permissions.ReportView);
         skip = Math.Max(0, skip); take = Math.Clamp(take, 1, 200);
-        var today = DateOnly.FromDateTime(clock.UtcNow);
+        var today = clock.Today();
         var rows = new List<WorklistRow>();
         const int batch = 100;
         for (var offset = 0; ; offset += batch)
@@ -62,9 +64,12 @@ public sealed class OrderFlowService(HakDbContext db, OrderService orders, ICloc
                 .OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.Number).ThenBy(o => o.Id).Skip(offset).Take(batch).ToListAsync();
             if (list.Count == 0) break;
             var names = await UserNamesAsync(ctx.CompanyId, list.SelectMany(o => new[] { o.CreatedBy, o.ConfirmedBy ?? o.CreatedBy }));
+            var progress = await orders.FulfilmentsAsync(ctx, list);
+            var partners = await PartnerNamesAsync(ctx.CompanyId, list);
+            var services = await ServiceItemsAsync(ctx.CompanyId, list);
             foreach (var o in list)
             {
-                var flow = await BuildAsync(ctx, o, names, withDocuments: false);
+                var flow = Build(o, progress[o.Id], partners, services, names);
                 if (flow.Next is not { } n) continue;
                 rows.Add(new WorklistRow(o.Id, o.Number, kind.ToString(), flow.PartnerName, n.Code, n.Label, n.Screen, n.OwnerId, n.OwnerName, n.Due,
                     Math.Max(0, today.DayNumber - o.OrderDate.DayNumber), n.Due is { } d && d < today));
@@ -75,12 +80,20 @@ public sealed class OrderFlowService(HakDbContext db, OrderService orders, ICloc
         return new WorklistPage(ordered.Skip(skip).Take(take).ToList(), ordered.Count, skip + take < ordered.Count);
     }
 
-    private async Task<OrderFlow> BuildAsync(SessionContext ctx, TradeOrder order, IReadOnlyDictionary<Guid, string> names, bool withDocuments)
+    private async Task<Dictionary<Guid, string>> PartnerNamesAsync(Guid companyId, IReadOnlyList<TradeOrder> list)
     {
-        var f = await orders.FulfilmentAsync(ctx, order.Id);
-        var partner = await db.BusinessPartners.AsNoTracking().Where(p => p.Id == order.PartnerId).Select(p => p.Name).FirstAsync();
-        var itemIds = order.Lines.Select(l => l.ItemId).Distinct().ToList();
-        var services = (await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id) && i.IsService).Select(i => i.Id).ToListAsync()).ToHashSet();
+        var ids = list.Select(o => o.PartnerId).Distinct().ToList();
+        return await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == companyId && ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name);
+    }
+
+    private async Task<HashSet<Guid>> ServiceItemsAsync(Guid companyId, IReadOnlyList<TradeOrder> list)
+    {
+        var ids = list.SelectMany(o => o.Lines).Select(l => l.ItemId).Distinct().ToList();
+        return (await db.Items.AsNoTracking().Where(i => i.CompanyId == companyId && ids.Contains(i.Id) && i.IsService).Select(i => i.Id).ToListAsync()).ToHashSet();
+    }
+
+    private static OrderFlow Build(TradeOrder order, OrderFulfilment f, IReadOnlyDictionary<Guid, string> partners, IReadOnlySet<Guid> services, IReadOnlyDictionary<Guid, string> names)
+    {
         var sales = order.Kind == InvoiceKind.Sales;
         var owner = order.ConfirmedBy ?? order.CreatedBy;
         string Who(Guid id) => names.GetValueOrDefault(id, "");
@@ -131,7 +144,7 @@ public sealed class OrderFlowService(HakDbContext db, OrderService orders, ICloc
             : new FlowAxis("Payment", "Partial", $"Đã {money} một phần", $"{settled}/{total}; còn {open}");
 
         // ---- hành động kế tiếp
-        var firstDue = await FirstDueAsync(f, order);
+        var firstDue = f.Invoices.Where(i => i.Purpose == InvoicePurpose.Normal && i.Open > 0 && i.DueDate != null).Min(i => i.DueDate);
         FlowNextAction? next = null;
         FlowNextAction Act(string code, string label, string screen, DateOnly? due) => new(code, label, screen, owner, Who(owner), due);
         if (order.Status == OrderStatus.Draft) next = Act("CONFIRM", "Xác nhận đơn", "orders", null);
@@ -144,15 +157,7 @@ public sealed class OrderFlowService(HakDbContext db, OrderService orders, ICloc
             else if (invoicing.State == "Full" && payment.State == "Full") next = Act("CLOSE", "Đóng đơn", "orders", null);
         }
 
-        var docs = withDocuments ? await DocumentsAsync(ctx, order, f) : [];
-        return new OrderFlow(order.Id, order.Number, order.Kind.ToString(), order.Status.ToString(), order.PartnerId, partner, [approval, fulfilment, invoicing, payment], docs, next);
-    }
-
-    private async Task<DateOnly?> FirstDueAsync(OrderFulfilment f, TradeOrder order)
-    {
-        var ids = f.Invoices.Where(i => i.Purpose == InvoicePurpose.Normal && i.Open > 0).Select(i => i.InvoiceId).ToList();
-        if (ids.Count == 0) return null;
-        return (await db.CommercialInvoices.AsNoTracking().Where(i => ids.Contains(i.Id)).Select(i => i.DueDate).ToListAsync()).Where(d => d != null).Min();
+        return new OrderFlow(order.Id, order.Number, order.Kind.ToString(), order.Status.ToString(), order.PartnerId, partners[order.PartnerId], [approval, fulfilment, invoicing, payment], [], next);
     }
 
     private const string PaymentKind = "Thanh toán / bù trừ";

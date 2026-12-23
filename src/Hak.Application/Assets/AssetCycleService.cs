@@ -148,14 +148,14 @@ public sealed class AssetCycleService(HakDbContext db, AuditService audit, ICloc
 
     public async Task<IReadOnlyList<AssetAssignment>> AssignmentHistoryAsync(SessionContext ctx, Guid assetId)
     {
-        ctx.Require(Permissions.ReportView);
+        ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
         return await db.AssetAssignments.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && x.AssetId == assetId).OrderByDescending(x => x.StartDate).ThenByDescending(x => x.CreatedAt).ToListAsync();
     }
 
     /// <summary>Mỗi tài sản đang sử dụng và bộ phận / người đang giữ (chưa bàn giao thì để trống).</summary>
     public async Task<IReadOnlyList<AssetCurrentAssignment>> CurrentAsync(SessionContext ctx)
     {
-        ctx.Require(Permissions.ReportView);
+        ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
         var assets = await db.LongTermAssets.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.Status == AssetStatus.Active).OrderBy(a => a.Code).ToListAsync();
         var open = (await db.AssetAssignments.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && x.EndDate == null).ToListAsync()).ToDictionary(x => x.AssetId);
         return assets.Select(a => open.TryGetValue(a.Id, out var o)

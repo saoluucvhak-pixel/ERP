@@ -33,6 +33,8 @@ public sealed class PaymentOrder
     public string Description { get; set; } = "";
     public string? BeneficiaryAccountNo { get; set; }
     public string? BeneficiaryBank { get; set; }
+    /// <summary>Tên chủ tài khoản thụ hưởng, chụp lúc lập lệnh hoặc do người dùng xác nhận. Trống ở lệnh cũ: phải xác nhận trước khi xuất tệp chuyển tiền, không suy ra từ tên đối tượng.</summary>
+    public string? BeneficiaryName { get; set; }
     /// <summary>Optional payable line to settle when the payment is accounted for.</summary>
     public Guid? SettleJournalLineId { get; set; }
 

@@ -1,4 +1,5 @@
 using Hak.Application.Assets;
+using Hak.Application.Common;
 using Hak.Application.Inventory;
 using Hak.Application.Loans;
 using Hak.Application.Security;
@@ -19,14 +20,17 @@ namespace Hak.Application.Setup;
 /// <param name="Severity">Blocking: sai lệch phải xử lý trước khi khóa kỳ. Confirm: còn việc dở, người khóa kỳ phải biết rõ. CarryOver: số chuyển kỳ hợp lệ (không buộc bằng 0). Ok: đạt.</param>
 public sealed record CloseCheckItem(string Code, string Severity, string Title, int Count, decimal? Amount, string Detail, string Screen);
 
-public sealed record PeriodCloseChecklist(Guid PeriodId, int PeriodNo, DateOnly From, DateOnly To, string Status, bool CanLock, IReadOnlyList<CloseCheckItem> Items);
+public sealed record PeriodCloseChecklist(Guid PeriodId, int PeriodNo, DateOnly From, DateOnly To, string Status, bool CanLock, IReadOnlyList<CloseCheckItem> Items, string Fingerprint);
+
+/// <summary>Người khóa kỳ xác nhận một mục còn mở và ghi lý do.</summary>
+public sealed record CloseConfirmation(string Code, string Reason);
 
 /// <summary>
 /// Bảng kiểm đóng kỳ (Đợt 5): đối chiếu kho–sổ cái, công nợ–sổ cái, tài sản–sổ cái, vay–sổ cái, xuất kho chờ tính giá, chứng từ chưa xử lý, sao kê chưa khớp. Phân biệt rõ
 /// LỖI CHẶN (sai lệch số liệu) với việc cần xác nhận và khoản CHUYỂN KỲ HỢP LỆ — hàng về chưa có hóa đơn (GRNI), hàng giao chưa lập hóa đơn, tiền đang chuyển: không buộc bằng 0.
-/// Chỉ đọc. Khóa kỳ theo bảng kiểm (<see cref="LockCheckedAsync"/>) từ chối khi còn lỗi chặn; lệnh khóa cũ giữ nguyên để không đổi hành vi của người đang dùng.
+/// Chỉ đọc. Khóa kỳ theo bảng kiểm (<see cref="LockCheckedAsync"/>) từ chối khi còn lỗi chặn hoặc còn mục cần xác nhận mà chưa ghi lý do; bảng kiểm lúc khóa được lưu vào nhật ký.
 /// </summary>
-public sealed class PeriodCloseChecklistService(HakDbContext db, StockService stock, SettlementService settlement, AssetService assets, LoanService loans, InvoiceService invoices, SetupService setup, Hak.Application.Tax.VatOffsetService vat)
+public sealed class PeriodCloseChecklistService(HakDbContext db, StockService stock, SettlementService settlement, AssetService assets, LoanService loans, InvoiceService invoices, SetupService setup, Hak.Application.Tax.VatOffsetService vat, Hak.Application.Audit.AuditService audit)
 {
     public async Task<PeriodCloseChecklist> ForPeriodAsync(SessionContext ctx, Guid periodId)
     {
@@ -98,17 +102,26 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
             var done = await db.LoanInterestRuns.AnyAsync(r => r.CompanyId == cid && r.Status == Hak.Domain.Loans.LoanRunStatus.Active && r.PeriodEnd >= periodEnd);
             Add("LOAN_INTEREST_RUN", Sev(!done, "Confirm"), "Lãi vay kỳ này đã trích", done ? 0 : 1, null, done ? "" : "Còn khế ước vay đang hiệu lực nhưng chưa có lần trích lãi phủ kỳ này.", "loans");
         }
-        try
+        await VatOffsetItemAsync(ctx, p, Add);
+        // Giá thành: tài khoản dở dang của đối tượng tính giá còn số dư mà kỳ chưa tính giá thành thực tế.
+        var wipObjects = await db.CostObjects.AsNoTracking().Where(c => c.CompanyId == cid && !db.ProductionCostRuns.Any(r => r.CostObjectId == c.Id && r.Status == Hak.Domain.Production.ProductionRunStatus.Active && r.PeriodEnd >= periodEnd))
+            .Select(c => new { c.Code, c.WipAccountId }).ToListAsync();
+        if (wipObjects.Count > 0)
         {
-            var vatPreview = await vat.PreviewAsync(ctx, periodId);
-            if (vatPreview.OffsetAmount > 0)
-            {
-                var offsetKey = p.Id.ToString();
-                var offsetDone = await db.Vouchers.AnyAsync(v => v.CompanyId == cid && v.SourceSystem == Hak.Application.Tax.VatOffsetService.SourceSystem && (v.SourceId == offsetKey || v.SourceId!.StartsWith(offsetKey + "#")) && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed);
-                Add("VAT_OFFSET", Sev(!offsetDone, "Confirm"), "Khấu trừ thuế GTGT cuối kỳ đã lập", offsetDone ? 0 : 1, vatPreview.OffsetAmount, offsetDone ? "" : $"Có thể khấu trừ {vatPreview.OffsetAmount} nhưng chưa có chứng từ khấu trừ của kỳ.", "vat");
-            }
+            var wipIds = wipObjects.Select(c => c.WipAccountId).ToList();
+            var wip = (await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == cid && wipIds.Contains(l.AccountId) && l.PostingDate <= periodEnd).GroupBy(l => new { l.AccountId, l.Side })
+                .Select(g => new { g.Key.AccountId, g.Key.Side, T = g.Sum(x => x.Amount) }).ToListAsync()).GroupBy(x => x.AccountId).ToDictionary(g => g.Key, g => g.Sum(x => (int)x.Side * x.T));
+            var openWip = wipObjects.Where(c => wip.GetValueOrDefault(c.WipAccountId) != 0).ToList();
+            Add("PRODUCTION_COST", Sev(openWip.Count > 0, "Confirm"), "Giá thành kỳ này đã tính", openWip.Count, openWip.Sum(c => wip[c.WipAccountId]),
+                openWip.Count > 0 ? $"Còn chi phí dở dang chưa tính giá thành: {string.Join(", ", openWip.Select(c => c.Code))}. Nếu toàn bộ là dở dang cuối kỳ thì xác nhận." : "", "production");
         }
-        catch (DomainException) { /* chưa ánh xạ vai trò thuế: công ty không dùng khấu trừ GTGT tự động */ }
+        // Đánh giá lại ngoại tệ khi lập báo cáo tài chính năm: chỉ nhắc ở kỳ cuối năm tài chính.
+        if (await db.FiscalYears.AnyAsync(f => f.CompanyId == cid && f.EndDate == periodEnd)
+            && await db.JournalLines.AnyAsync(l => l.CompanyId == cid && l.PostingDate <= periodEnd && l.ForeignAmount != null && l.ForeignAmount != 0))
+        {
+            var done = await db.FxRevaluationRuns.AnyAsync(r => r.CompanyId == cid && r.Status == Hak.Domain.Fx.FxRunStatus.Active && r.RevaluationDate == periodEnd);
+            Add("FX_REVALUATION", Sev(!done, "Confirm"), "Đánh giá lại ngoại tệ cuối năm đã chạy", done ? 0 : 1, null, done ? "" : "Sổ có phát sinh ngoại tệ nhưng chưa đánh giá lại tại ngày cuối năm tài chính.", "fx");
+        }
         // Hóa đơn điện tử phát hành từ HAK trong kỳ: còn chờ nhà cung cấp, bị từ chối, hoặc đã phát hành nhưng chưa ghi sổ được thì kỳ không đóng được (sổ và hệ thống HĐĐT sẽ lệch).
         if (await db.EInvoiceDocuments.AnyAsync(d => d.CompanyId == cid && d.InvoiceId != null))
         {
@@ -125,26 +138,81 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
             Add("EINVOICE_RISK_NOTICE", Sev(true, "Confirm"), "Thông báo 01/TB-RSĐT của cơ quan thuế đã phản hồi", pendingRisk.Count, null,
                 $"{pendingRisk.Count} thông báo chưa phản hồi" + (overdue > 0 ? $", trong đó {overdue} thông báo có hạn phản hồi trước ngày cuối kỳ" : "") + ": xử lý ở màn Hóa đơn điện tử › Thông báo của cơ quan thuế.", "einvoice");
         }
-        var hasClosingRules = await db.ClosingRuleSets.AnyAsync(r => r.CompanyId == cid && r.Status == Hak.Domain.Rules.RuleStatus.Active && r.EffectiveFrom <= periodEnd && (r.EffectiveTo == null || r.EffectiveTo >= periodEnd));
-        if (hasClosingRules)
+        // Kết chuyển: chưa có quy tắc, chưa lập, nháp, đã ghi nhưng có phát sinh thêm, và không phát sinh là các trạng thái khác nhau.
+        var cls = await Hak.Application.Rules.ClosingService.StateAsync(db, cid, p);
+        var (closingOk, closingText) = cls switch
         {
-            var key = p.Id.ToString();
-            var closed = await db.Vouchers.AnyAsync(v => v.CompanyId == cid && v.SourceSystem == Hak.Application.Rules.ClosingService.SourceSystem && (v.SourceId == key || v.SourceId!.StartsWith(key + "#")) && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed);
-            Add("CLOSING_VOUCHER", Sev(!closed, "Confirm"), "Chứng từ kết chuyển cuối kỳ đã lập", closed ? 0 : 1, null, closed ? "" : "Có bộ quy tắc kết chuyển đang hiệu lực nhưng kỳ chưa có chứng từ kết chuyển (làm sau khi các bút toán điều chỉnh xong).", "periods");
-        }
+            { ErrorCode: ErrorCodes.RuleMissing } => (false, "Chưa có bộ quy tắc kết chuyển hiệu lực cho kỳ này; khai ở Thiết lập › Hạch toán tự động, hoặc xác nhận nếu công ty chưa kết chuyển ở kỳ này."),
+            { Error: { } e } => (false, e),
+            { VoucherStatus: null, ResidualCount: 0 } => (true, "Đã kiểm tra, không phát sinh số cần kết chuyển."),
+            { VoucherStatus: null } => (false, "Kỳ chưa có chứng từ kết chuyển (làm sau khi các bút toán điều chỉnh xong)."),
+            { VoucherStatus: VoucherStatus.Posted, ResidualCount: 0 } => (true, $"Đã ghi sổ {cls.VoucherNumber}."),
+            { VoucherStatus: VoucherStatus.Posted } => (false, $"Đã kết chuyển bằng {cls.VoucherNumber} nhưng sau đó có thêm phát sinh; đảo chứng từ này rồi kết chuyển lại."),
+            _ => (false, $"Chứng từ {cls.VoucherNumber} chưa ghi sổ."),
+        };
+        Add("CLOSING_VOUCHER", Sev(!closingOk, "Confirm"), "Chứng từ kết chuyển cuối kỳ đã ghi sổ", closingOk ? 0 : 1, closingOk ? null : cls.Residual, closingText, "periods");
 
         var blocking = items.Count(i => i.Severity == "Blocking");
-        return new PeriodCloseChecklist(p.Id, p.PeriodNo, periodStart, periodEnd, p.Status.ToString(), blocking == 0 && p.Status == PeriodStatus.Open, items);
+        return new PeriodCloseChecklist(p.Id, p.PeriodNo, periodStart, periodEnd, p.Status.ToString(), blocking == 0 && p.Status == PeriodStatus.Open, items, Fingerprint(items));
     }
 
-    /// <summary>Khóa kỳ chỉ khi bảng kiểm không còn lỗi chặn; các mục cần xác nhận và chuyển kỳ không cản trở nhưng nằm trong nhật ký khóa kỳ của lệnh khóa.</summary>
-    public async Task LockCheckedAsync(SessionContext ctx, Guid periodId)
+    private async Task VatOffsetItemAsync(SessionContext ctx, AccountingPeriod p, Action<string, string, string, int, decimal?, string, string> add)
+    {
+        const string title = "Khấu trừ thuế GTGT cuối kỳ đã ghi sổ";
+        var quarterly = await db.Companies.AsNoTracking().Where(c => c.Id == ctx.CompanyId).Select(c => c.VatQuarterly).FirstAsync();
+        if (quarterly == true && p.EndDate.Month % 3 != 0) { add("VAT_OFFSET", "Ok", title, 0, null, "Công ty khấu trừ theo quý: chưa đến tháng cuối quý.", "vat"); return; }
+        try
+        {
+            var preview = await vat.PreviewAsync(ctx, p.Id, quarterly: quarterly == true);
+            var (_, live) = await Hak.Application.Common.SourceKeys.ResolveAsync(db, ctx.CompanyId, Hak.Application.Tax.VatOffsetService.SourceSystem, preview.PeriodId.ToString());
+            var ok = preview.OffsetAmount == 0;
+            var text = (live?.Status, ok) switch
+            {
+                (null, true) => "Đã kiểm tra, không có số cần khấu trừ.",
+                (null, false) => "Chưa có chứng từ khấu trừ của kỳ." + (quarterly is null ? " Nếu công ty kê khai theo quý thì chọn kỳ quý ở màn Thuế GTGT › Khấu trừ." : ""),
+                (VoucherStatus.Posted, true) => $"Đã ghi sổ {live!.Number}.",
+                (VoucherStatus.Posted, false) => $"Đã khấu trừ bằng {live!.Number} nhưng sau đó có thêm phát sinh; đảo chứng từ này rồi lập lại.",
+                _ => $"Chứng từ {live!.Number} chưa ghi sổ.",
+            };
+            if (live is not null && live.Status != VoucherStatus.Posted) ok = false;
+            add("VAT_OFFSET", ok ? "Ok" : "Confirm", title, ok ? 0 : 1, preview.OffsetAmount, text, "vat");
+        }
+        catch (DomainException e) when (e.Code == ErrorCodes.RuleMissing)
+        {
+            // Chưa ánh xạ tài khoản thuế: chỉ bỏ qua khi kỳ thật sự không có thuế trên hóa đơn.
+            var taxed = await db.CommercialInvoices.CountAsync(i => i.CompanyId == ctx.CompanyId && i.Status == InvoiceStatus.Posted && i.PostingDate >= p.StartDate && i.PostingDate <= p.EndDate && i.Lines.Any(l => l.VatAmount != 0));
+            add("VAT_OFFSET", taxed > 0 ? "Confirm" : "Ok", title, taxed, null, taxed > 0 ? $"{taxed} hóa đơn có thuế nhưng không tính được số khấu trừ: {e.Message}" : "Không áp dụng: chưa khai tài khoản thuế và kỳ không có hóa đơn có thuế.", "vat");
+        }
+        catch (DomainException e) { add("VAT_OFFSET", "Confirm", title, 1, null, $"Không kiểm tra được: {e.Message}", "vat"); }
+    }
+
+    private static string Fingerprint(IEnumerable<CloseCheckItem> items) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+        items.Where(i => i.Severity != "Ok").Select(i => new { i.Code, i.Severity, i.Count, Amount = i.Amount?.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture), i.Detail }))))[..32];
+
+    /// <summary>
+    /// Khóa kỳ theo bảng kiểm: không còn lỗi chặn, và mỗi mục cần xác nhận đều có lý do. Bảng kiểm chạy lại và khóa trong CÙNG một giao dịch ghi (khóa ghi duy nhất của SQLite / PostgreSQL),
+    /// nên không chứng từ nào ghi sổ chen giữa lúc kiểm và lúc khóa.
+    /// </summary>
+    /// <param name="fingerprint">Dấu của bảng kiểm người khóa đã xem; khác bảng kiểm hiện tại thì phải xem lại.</param>
+    public async Task LockCheckedAsync(SessionContext ctx, Guid periodId, IReadOnlyList<CloseConfirmation>? confirmations = null, string? fingerprint = null)
     {
         ctx.Require(Permissions.PeriodLock);
-        var list = await ForPeriodAsync(ctx, periodId);
-        var blocking = list.Items.Where(i => i.Severity == "Blocking").ToList();
-        if (blocking.Count > 0)
-            throw new DomainException(ErrorCodes.PeriodHasPending, $"Bảng kiểm đóng kỳ còn {blocking.Count} lỗi chặn: {string.Join("; ", blocking.Select(b => b.Title))}.");
-        await setup.LockPeriodAsync(ctx, periodId);
+        await db.InTransactionAsync(async () =>
+        {
+            var list = await ForPeriodAsync(ctx, periodId);
+            if (list.Status == nameof(PeriodStatus.Locked)) return;
+            var blocking = list.Items.Where(i => i.Severity == "Blocking").ToList();
+            if (blocking.Count > 0)
+                throw new DomainException(ErrorCodes.PeriodHasPending, $"Bảng kiểm đóng kỳ còn {blocking.Count} lỗi chặn: {string.Join("; ", blocking.Select(b => b.Title))}.");
+            if (fingerprint is not null && fingerprint != list.Fingerprint)
+                throw new DomainException(ErrorCodes.ConcurrencyConflict, "Bảng kiểm đóng kỳ đã thay đổi sau khi xem; mở lại bảng kiểm, xem các mục còn mở rồi khóa.");
+            var reasons = (confirmations ?? []).Where(c => !string.IsNullOrWhiteSpace(c.Reason)).GroupBy(c => c.Code).ToDictionary(g => g.Key, g => g.First().Reason.Trim());
+            var unanswered = list.Items.Where(i => i.Severity == "Confirm" && !reasons.ContainsKey(i.Code)).ToList();
+            if (unanswered.Count > 0)
+                throw new DomainException(ErrorCodes.ReasonRequired, $"Còn {unanswered.Count} mục cần xác nhận kèm lý do trước khi khóa kỳ: {string.Join("; ", unanswered.Select(i => i.Title))}.");
+            await audit.AppendAsync(ctx.CompanyId, ctx, "period.lock_checklist", "accounting_period", periodId.ToString(),
+                new { list.PeriodNo, list.From, list.To, list.Fingerprint, items = list.Items.Select(i => new { i.Code, i.Severity, i.Title, i.Count, i.Amount, i.Detail, reason = reasons.GetValueOrDefault(i.Code) }) });
+            await setup.LockPeriodAsync(ctx, periodId);
+        });
     }
 }

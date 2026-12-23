@@ -142,6 +142,59 @@ public class ProductionCostTests
         Assert.Equal(0m, await BalanceAsync(s, h.Acc["WIP"]));
     }
 
+    /// <summary>GV04: kho nguyên liệu tính giá cuối tháng. Chưa tính giá vật tư thì không tính giá thành (không coi là 0); đã tính giá thành thì không hủy được giá vật tư bên dưới.</summary>
+    [Fact]
+    public async Task ActualCost_WaitsForMonthlyMaterialCosting_AndProtectsIt()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var fx = await SetupAsync(s, h);
+        var raw = (await s.Stock.CreateWarehouseAsync(h.Admin, "KHO-NL", "Kho nguyên liệu")).Id;
+        await s.Stock.SetCostingPolicyAsync(h.Admin, raw, CostingMethod.MonthlyAverage, D(1, 1), "QĐ test");
+        var svc = new ProductionCostService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock);
+        await PostDocAsync(s, h, StockDocumentType.Receipt, raw, fx.Log, 100, 50_000_000, h.Acc["EQUITY"], D(3, 1));
+        await PostDocAsync(s, h, StockDocumentType.Issue, raw, fx.Log, 60, null, h.Acc["WIP"], D(3, 2));                       // chờ giá cuối tháng
+        await PostDocAsync(s, h, StockDocumentType.Receipt, fx.Wh, fx.Chip, 50, 30_000_000, h.Acc["WIP"], D(3, 20));          // giá kế hoạch
+        await PostDocAsync(s, h, StockDocumentType.Issue, fx.Wh, fx.Chip, 20, null, h.Acc["COGS"], D(3, 25));                 // bán 20/50 theo giá kế hoạch: 12 triệu
+        await PostDocAsync(s, h, StockDocumentType.Receipt, raw, fx.Log, 100, 70_000_000, h.Acc["EQUITY"], D(3, 28));
+
+        Assert.Equal(ErrorCodes.CostingPending, await CodeOf(() => svc.RunAsync(h.Approver, fx.Object, fx.March, 0, "")));
+        Assert.Equal(ErrorCodes.CostingPending, await CodeOf(() => svc.PreviewAsync(h.Auditor, fx.Object, fx.March, 0)));
+
+        var costing = await s.Stock.RunMonthlyCostingAsync(h.Approver, raw, fx.March);                                          // (50 + 70) / 200 = 600.000/tấn → 36 triệu
+        var run = await svc.RunAsync(h.Approver, fx.Object, fx.March, 0, "");
+        Assert.Equal((36_000_000m, 720_000m, 6_000_000m), (run.ActualCost, run.UnitCost, run.Difference));
+        Assert.Equal((0m, 21_600_000m, 14_400_000m), (await BalanceAsync(s, h.Acc["WIP"]), await BalanceAsync(s, h.Acc["FG"]), await BalanceAsync(s, h.Acc["COGS"])));
+        Assert.Equal(ErrorCodes.PeriodCosted, await CodeOf(() => s.Stock.ReverseCostingRunAsync(h.Approver, costing.Id, "Tính lại")));
+
+        await svc.ReverseAsync(h.Approver, run.Id, "Tính lại");
+        await s.Stock.ReverseCostingRunAsync(h.Approver, costing.Id, "Tính lại");
+        Assert.All(await s.Stock.ReconcileAsync(h.Auditor, D(12, 31)), r => Assert.Equal(0m, r.Difference));
+    }
+
+    /// <summary>GV04: lệnh sản xuất hoàn thành đã chốt giá vật tư thì không hủy được lần tính giá tháng của vật tư đó.</summary>
+    [Fact]
+    public async Task CompletedOrder_KeepsItsMonthlyMaterialCostingRun()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var fx = await SetupAsync(s, h);
+        var wh = (await s.Stock.CreateWarehouseAsync(h.Admin, "KHO-T", "Kho tính giá tháng")).Id;
+        await s.Stock.SetCostingPolicyAsync(h.Admin, wh, CostingMethod.MonthlyAverage, D(1, 1), "QĐ test");
+        var svc = new ProductionOrderService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock);
+        await svc.SaveBomAsync(h.Preparer, fx.Chip, [new(fx.Log, 1, 0)], null);
+        await PostDocAsync(s, h, StockDocumentType.Receipt, wh, fx.Log, 100, 50_000_000, h.Acc["EQUITY"], D(3, 1));
+        var order = await svc.CreateAsync(h.Preparer, new ProductionOrderInput(fx.Chip, fx.Object, wh, 10, D(3, 2)));
+        await svc.ReleaseAsync(h.Approver, order.Id);
+        await s.Stock.PostDocumentAsync(h.Approver, (await svc.CreateIssueAsync(h.Preparer, order.Id, null, D(3, 3))).Id);
+        Assert.Equal(ErrorCodes.CostingPending, await CodeOf(() => svc.CompleteAsync(h.Approver, order.Id, 10, D(3, 10))));
+        var costing = await s.Stock.RunMonthlyCostingAsync(h.Approver, wh, fx.March);
+        // Cùng kho đã tính giá tháng 3 thì phiếu nhập thành phẩm ngày trong tháng 3 không bao giờ ghi sổ được: báo ngay lúc hoàn thành, không để lại phiếu nháp chết.
+        Assert.Equal(ErrorCodes.PeriodCosted, await CodeOf(() => svc.CompleteAsync(h.Approver, order.Id, 10, D(3, 10))));
+        await svc.CompleteAsync(h.Approver, order.Id, 10, D(4, 1));
+        Assert.Equal(ErrorCodes.PeriodCosted, await CodeOf(() => s.Stock.ReverseCostingRunAsync(h.Approver, costing.Id, "Tính lại")));
+    }
+
     [Fact]
     public void Spread_AddsUpExactly()
     {

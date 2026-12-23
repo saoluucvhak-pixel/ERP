@@ -1,3 +1,4 @@
+using Hak.Domain.Common;
 using Hak.Application.Banking;
 using Hak.Data;
 using Hak.Domain.Banking;
@@ -11,6 +12,8 @@ public sealed record StatementRequest(Guid BankAccountId, DateOnly FromDate, Dat
     string SourceName, string SourceContent, List<StatementLineInput> Lines);
 public sealed record ConfirmMatchRequest(Guid StatementLineId, Guid JournalLineId);
 
+public sealed record TransferFileRequest(IReadOnlyList<TransferFileItem> Items);
+public sealed record BeneficiaryRequest(string Name);
 public sealed record StatementVoucherRequest(Guid CounterAccountId, Guid? PartnerId, string? Description);
 
 public static class BankingEndpoints
@@ -18,7 +21,7 @@ public static class BankingEndpoints
     private static object Dto(PaymentOrder p) => new
     {
         p.Id, p.Number, p.BankAccountId, p.PartnerId, p.BusinessEvent, p.Amount, p.RequestedDate, p.Description, p.BeneficiaryAccountNo,
-        p.BeneficiaryBank, status = p.Status.ToString(), p.ExecutedDate, p.BankReference, p.VoucherId, p.CancelReason, p.RowVersion,
+        p.BeneficiaryBank, p.BeneficiaryName, status = p.Status.ToString(), p.ExecutedDate, p.BankReference, p.VoucherId, p.CancelReason, p.RowVersion,
     };
 
     public static void MapBankingEndpoints(this WebApplication app)
@@ -45,6 +48,8 @@ public static class BankingEndpoints
             return Results.Ok(new { items = rows.Select(Dto), total, hasMore = s + rows.Count < total });
         });
         api.MapPost("/payment-orders", async (HttpContext http, PaymentOrderInput r, PaymentOrderService s) => Results.Ok(Dto(await s.CreateAsync(await http.SessionAsync(), r))));
+        api.MapPost("/payment-orders/transfer-file", async (HttpContext http, TransferFileRequest r, PaymentOrderService s) => Results.Ok(await s.TransferFileAsync(await http.SessionAsync(), r.Items)));
+        api.MapPost("/payment-orders/{id:guid}/beneficiary", async (HttpContext http, Guid id, long rowVersion, BeneficiaryRequest r, PaymentOrderService s) => Results.Ok(Dto(await s.ConfirmBeneficiaryAsync(await http.SessionAsync(), id, r.Name, rowVersion))));
         api.MapPost("/payment-orders/{id:guid}/approve", async (HttpContext http, Guid id, long rowVersion, PaymentOrderService s) => Results.Ok(Dto(await s.ApproveAsync(await http.SessionAsync(), id, rowVersion))));
         api.MapPost("/payment-orders/{id:guid}/send", async (HttpContext http, Guid id, PaymentOrderService s) => Results.Ok(Dto(await s.MarkSentAsync(await http.SessionAsync(), id))));
         api.MapPost("/payment-orders/{id:guid}/cancel", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, PaymentOrderService s) => Results.Ok(Dto(await s.CancelAsync(await http.SessionAsync(), id, r.Reason, rowVersion))));

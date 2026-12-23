@@ -34,7 +34,8 @@ public sealed record InvoiceInput(InvoiceKind Kind, Guid PartnerId, string Invoi
     string? PaymentDiscountOptions = null);
 
 public sealed record PriceDifferenceWarning(int LineNo, string ReceiptNumber, decimal ReceiptValue, decimal InvoiceValue, decimal Difference,
-    decimal ReceiptQuantity, decimal QuantityInStock, decimal InventoryPart, decimal CogsPart, string Method);
+    decimal ReceiptQuantity, decimal QuantityInStock, decimal InventoryPart, decimal CogsPart, string Method, decimal IssuedAfterDate = 0,
+    IReadOnlyList<IssueDestination>? Destinations = null);
 
 public sealed record UninvoicedLine(Guid StockDocumentId, string StockDocumentNumber, DateOnly PostingDate, int LineNo, Guid ItemId, string ItemCode,
     decimal Quantity, decimal InvoicedQuantity, decimal? Bdmt, Guid? PartnerId, decimal RemainingQuantity);
@@ -138,7 +139,9 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             if (diff == 0) continue;
             var split = await stock.PriceDifferenceSplitAsync(ctx.CompanyId, receipt.Id, rl.LineNo, diff);
             result.Add(new PriceDifferenceWarning(l.LineNo, receipt.Number, rl.Amount ?? 0, l.FunctionalAmount, diff, split.ReceiptQuantity, split.QuantityInStock,
-                split.InStockPart, split.IssuedPart, split.Method.ToString()));
+                split.InStockPart, split.IssuedPart, split.Method.ToString(),
+                split.IssuedPart == 0 ? 0 : await stock.IssuedAfterAsync(ctx.CompanyId, split.ReceiptMovementId, inv.PostingDate),
+                split.IssuedPart == 0 ? [] : await stock.IssueDestinationsAsync(ctx.CompanyId, split.ReceiptMovementId)));
         }
         return result;
     }

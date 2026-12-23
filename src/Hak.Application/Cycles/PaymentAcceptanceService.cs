@@ -94,7 +94,7 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
         var invs = await db.CommercialInvoices.AsNoTracking().Where(i => list.Select(a => a.InvoiceId).Contains(i.Id)).ToDictionaryAsync(i => i.Id);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id);
         var pos = await db.PaymentOrders.AsNoTracking().Where(o => list.Select(a => a.PaymentOrderId).Contains(o.Id)).ToDictionaryAsync(o => o.Id);
-        var asOf = DateOnly.FromDateTime(clock.UtcNow);
+        var asOf = clock.Today();
         var ap = await RoleAccountAsync(ctx.CompanyId, "AP_TRADE");
         var open = ap is null ? [] : (await settlement.OpenItemsAsync(ctx, ap.Value, null, asOf, includeSettled: true)).ToDictionary(o => o.JournalLineId);
         return list.Select(a =>
@@ -145,7 +145,7 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
             var ap = await RoleAccountAsync(ctx.CompanyId, "AP_TRADE") ?? throw Unmapped("AP_TRADE");
             var lineId = (await PayableLinesAsync(ctx.CompanyId, ap, [inv])).GetValueOrDefault(inv.Id);
             if (lineId == Guid.Empty) throw new DomainException(ErrorCodes.NotFound, "Không tìm thấy dòng công nợ phải trả của hóa đơn.");
-            var today = DateOnly.FromDateTime(clock.UtcNow);
+            var today = clock.Today();
             var asOf = today > inv.PostingDate ? today : inv.PostingDate;
             var item = (await settlement.OpenItemsAsync(ctx, ap, inv.PartnerId, asOf)).FirstOrDefault(o => o.JournalLineId == lineId);
             if (item is null || item.Open <= 0)
@@ -205,7 +205,7 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
         var match = await new PurchaseMatchService(db).MatchCoreAsync(ctx.CompanyId, inv.Id);
         if (match.BlockingCount > 0 && !await PurchaseVarianceService.HasValidApprovalAsync(db, ctx.CompanyId, inv.Id, match.SnapshotHash))
             throw new DomainException(ErrorCodes.PaymentMatchFailed, $"Dữ liệu đối chiếu của hóa đơn {inv.Number} đã thay đổi sau lần duyệt: {string.Join(" | ", match.Lines.SelectMany(l => l.Flags.Where(f => f.Blocking).Select(f => $"Dòng {l.LineNo}: {f.Message}")))}. Cần người có quyền duyệt sai lệch duyệt lại trước khi lập lệnh chi.");
-        var today = DateOnly.FromDateTime(clock.UtcNow);
+        var today = clock.Today();
         var requested = acc.DueDate is { } d && d > today ? d : today;
         var po = await orders.CreateAsync(ctx, new PaymentOrderInput(bankAccountId, acc.PartnerId, acc.Amount, requested,
             $"Thanh toán hóa đơn {inv.InvoiceSeries}/{inv.InvoiceNo}", SettleJournalLineId: acc.SettleJournalLineId));

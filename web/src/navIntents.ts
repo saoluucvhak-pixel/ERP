@@ -7,6 +7,8 @@ export interface OpenTarget { type: OpenType; id: string }
 export type SourceRef =
   | { type: 'contract'; id: string }                               // hợp đồng → đơn hàng
   | { type: 'order'; id: string }                                  // đơn hàng → phiếu kho, hoặc dịch vụ đã nghiệm thu → hóa đơn
+  | { type: 'reservation'; id: string; orderId: string }           // phần giữ hàng → phiếu xuất đúng kho, đơn, dòng
+  | { type: 'receivable'; partnerId: string; lineIds: string[] }   // khoản phải thu → phiếu đề nghị xóa nợ
   | { type: 'stockDocument'; id: string }                          // phiếu kho → hóa đơn
   | { type: 'openItems'; partnerId: string; lineIds: string[] }    // khoản công nợ mở → phiếu thu / chi
   | { type: 'fxItems'; accountId: string; partnerId: string; lineIds: string[] }   // khoản nguyên tệ còn mở → thu / chi ngoại tệ theo hóa đơn

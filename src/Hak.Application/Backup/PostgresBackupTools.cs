@@ -132,7 +132,7 @@ public sealed class PostgresBackupTools(string connectionString, string? toolsDi
         var best = found.Where(f => f.Major >= serverMajor).OrderBy(f => f.Major).Select(f => f.Directory).FirstOrDefault();
         if (best is not null) return best;
         var why = found.Count == 0 ? "không tìm thấy" : $"chỉ có bản {string.Join(", ", found.Select(f => f.Major).Distinct())}, cũ hơn máy chủ";
-        throw new DomainException(ErrorCodes.ValidationFailed, $"Sao lưu PostgreSQL cần pg_dump và pg_restore bản {serverMajor} trở lên trên máy chạy HAK ({why}). Cài PostgreSQL (chỉ cần Command Line Tools) hoặc đặt Hak:PostgresToolsPath tới thư mục bin.");
+        throw new DomainException(ErrorCodes.ValidationFailed, $"Sao lưu PostgreSQL cần pg_dump và pg_restore bản {serverMajor} trở lên trên máy chạy ERP ({why}). Cài PostgreSQL (chỉ cần Command Line Tools) hoặc đặt Hak:PostgresToolsPath tới thư mục bin.");
     }
 
     private static IEnumerable<string> CommonDirectories()

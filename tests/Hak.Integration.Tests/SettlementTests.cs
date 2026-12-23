@@ -185,6 +185,100 @@ public class SettlementTests
         Assert.True((await s.Settlement.ReconcileAsync(h.Auditor, Mar31)).IsReconciled);
     }
 
+    /// <summary>CN03: phân bổ cũ bị hủy do đảo ở tháng 4 vẫn còn hiệu lực trong tháng 3, nên không được phân bổ lùi ngày vào tháng 3 làm số mở âm.</summary>
+    [Fact]
+    public async Task BackDatedAllocation_NeverMakesAnEarlierDateNegative()
+    {
+        var (h, s) = await SetupAsync();
+        using var _h = h; using var _s = s;
+        var inv = LineOf(s, (await h.PostedAsync(s, Invoice(h, 5_000_000, new(2026, 3, 1)))).Id, h.Acc["AR"]);
+        var bounced = await PostDocAsync(h, s, Receipt(h, 5_000_000, Mar10, inv));
+        var advance = LineOf(s, (await PostDocAsync(h, s, Receipt(h, 5_000_000, new(2026, 3, 12)))).Id, h.Acc["AR"]);
+        await s.Engine.ReverseAsync(h.Approver, bounced.Id, new(2026, 4, 5), "Séc bị trả lại");
+
+        Assert.Equal(ErrorCodes.SettlementExceedsOpen, await CodeOf(() => s.Settlement.AllocateAsync(h.Approver, inv, advance, 5_000_000, Mar31)));
+        Assert.Equal(ErrorCodes.SettlementExceedsOpen, await CodeOf(() => s.Settlement.AllocateManyAsync(h.Approver, advance, [(inv, 5_000_000m)], Mar31)));
+        await s.Settlement.AllocateAsync(h.Approver, inv, advance, 5_000_000, new(2026, 4, 5));
+        for (var d = new DateOnly(2026, 3, 1); d <= new DateOnly(2026, 4, 30); d = d.AddDays(1))
+            Assert.True((await s.Settlement.ReconcileAsync(h.Auditor, d)).IsReconciled, d.ToString());
+    }
+
+    /// <summary>CN01, CN03: ghép tự động xem trước được, đúng thứ tự hạn nợ, dữ liệu đổi thì từ chối; phân bổ sau ngày xem không làm hỏng cả lượt.</summary>
+    [Fact]
+    public async Task AutoAllocation_PreviewMatchesPosting_AndRefusesStaleData()
+    {
+        var (h, s) = await SetupAsync();
+        using var _h = h; using var _s = s;
+        var a = LineOf(s, (await h.PostedAsync(s, Invoice(h, 1_000_000, new(2026, 3, 1), new(2026, 5, 1)))).Id, h.Acc["AR"]);
+        var b = LineOf(s, (await h.PostedAsync(s, Invoice(h, 1_000_000, new(2026, 3, 2), new(2026, 4, 1)))).Id, h.Acc["AR"]);
+        var pay = LineOf(s, (await PostDocAsync(h, s, Receipt(h, 1_500_000, Mar10))).Id, h.Acc["AR"]);
+        var plan = await s.Settlement.PreviewAutoAsync(h.Auditor, h.Acc["AR"], h.Partner["KH01"], Mar31);
+        Assert.Equal([(b, 1_000_000m), (a, 500_000m)], plan.Pairs.Select(p => (p.DebitLineId, p.Amount)));   // đến hạn trước dùng trước
+        Assert.Equal((a, 500_000m), (Assert.Single(plan.Rest).JournalLineId, plan.Rest[0].After));
+        var seen = plan.Pairs.Select(p => new Hak.Application.Settlement.AutoAllocationExpected(p.DebitLineId, p.CreditLineId, p.Amount)).ToList();
+
+        // Máy khác phân bổ 300.000 vào tháng 4: danh sách đã xem không còn đúng.
+        await s.Settlement.AllocateAsync(h.Approver, a, pay, 300_000, new(2026, 4, 2));
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => s.Settlement.AutoAllocateAsync(h.Approver, h.Acc["AR"], h.Partner["KH01"], Mar31, seen)));
+        var made = await s.Settlement.AutoAllocateAsync(h.Approver, h.Acc["AR"], h.Partner["KH01"], Mar31);       // chỉ dùng phần còn được phép: 1.200.000
+        Assert.Equal(1_200_000m, made.Sum(x => x.Amount));
+        Assert.True((await s.Settlement.ReconcileAsync(h.Auditor, Mar31)).IsReconciled);
+
+        var page = await s.Settlement.AllocationPageAsync(h.Auditor, h.Acc["AR"], h.Partner["KH01"], null, Mar31, 1, 1);
+        Assert.Equal((2, 1), (page.Total, page.Rows.Count));
+    }
+
+    /// <summary>CN04: đối tác phải thu 120, phải trả 80, bù 70 → còn 50 và 10; tiền, doanh thu, chi phí không đổi; đảo thì trở lại 120 và 80.</summary>
+    [Fact]
+    public async Task OffsettingReceivableAgainstPayable_TouchesOnlyTheTwoDebts_AndReverses()
+    {
+        var (h, s) = await SetupAsync();
+        using var _h = h; using var _s = s;
+        var kh = h.Partner["KH01"];
+        var ar = LineOf(s, (await h.PostedAsync(s, Invoice(h, 120_000_000, new(2026, 3, 1)))).Id, h.Acc["AR"]);
+        var ap = LineOf(s, (await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, new(2026, 3, 2), new(2026, 3, 2), "Mua hàng của KH01",
+            [new(h.Acc["EXP"], Side.Debit, 80_000_000), new(h.Acc["AP"], Side.Credit, 80_000_000, kh)]))).Id, h.Acc["AP"]);
+        async Task<(decimal Ar, decimal Ap)> OpenAsync() => (
+            (await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["AR"], kh, Mar31)).Sum(i => (int)i.Side * i.Open), -(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["AP"], kh, Mar31)).Sum(i => (int)i.Side * i.Open));
+        async Task<decimal> OthersAsync() => (await s.Db.JournalLines.AsNoTracking().Where(l => l.AccountId != h.Acc["AR"] && l.AccountId != h.Acc["AP"]).Select(l => l.Amount).ToListAsync()).Sum();
+        var others = await OthersAsync();
+        Hak.Application.Settlement.DebtOffsetInput In(decimal a, decimal b, string evidence = "BB 01/2026") => new(Mar10, kh, [new(ar, a)], [new(ap, b)], evidence);
+
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.DebtOffset.CreateDraftAsync(h.Preparer, In(70_000_000, 60_000_000))));
+        Assert.Equal(ErrorCodes.SettlementExceedsOpen, await CodeOf(() => s.DebtOffset.CreateDraftAsync(h.Preparer, In(90_000_000, 90_000_000))));
+        Assert.Equal(ErrorCodes.ReasonRequired, await CodeOf(() => s.DebtOffset.CreateDraftAsync(h.Preparer, In(70_000_000, 70_000_000, " "))));
+        var draft = await s.DebtOffset.CreateDraftAsync(h.Preparer, In(70_000_000, 70_000_000));
+        Assert.Equal((120_000_000m, 80_000_000m), await OpenAsync());                        // chưa duyệt: vẫn trình bày riêng
+        await s.Engine.SubmitAsync(h.Preparer, draft.Id); await s.Engine.ApproveAsync(h.Approver, draft.Id); await s.Engine.PostAsync(h.Approver, draft.Id);
+        Assert.Equal((50_000_000m, 10_000_000m), await OpenAsync());
+        Assert.Equal(others, await OthersAsync());
+        var alloc = Assert.Single(await s.Settlement.AllocationsAsync(h.Auditor, h.Acc["AP"], kh));
+        Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => s.Settlement.VoidAsync(h.Approver, alloc.Id, "hủy một vế")));
+
+        await s.Engine.ReverseAsync(h.Approver, draft.Id, new(2026, 3, 20), "Đối tác không đồng ý");
+        Assert.Equal((120_000_000m, 80_000_000m), await OpenAsync());
+        Assert.True((await s.Settlement.ReconcileAsync(h.Auditor, Mar31)).IsReconciled);
+        await LedgerInvariants.AssertAsync(s.Db);
+    }
+
+    /// <summary>CN02: phân bổ do chứng từ hệ thống sở hữu (đảo, đánh giá lại, chiết khấu…) phải hủy ở nghiệp vụ nguồn; phân bổ của phiếu thu thường vẫn hủy được.</summary>
+    [Fact]
+    public async Task VoidingASystemOwnedAllocation_IsRefused()
+    {
+        var (h, s) = await SetupAsync();
+        using var _h = h; using var _s = s;
+        var inv = await h.PostedAsync(s, Invoice(h, 5_000_000, new(2026, 3, 1)));
+        await s.Engine.ReverseAsync(h.Approver, inv.Id, new(2026, 3, 15), "Lập sai");
+        var mirror = Assert.Single(await s.Settlement.AllocationsAsync(h.Auditor, h.Acc["AR"], h.Partner["KH01"]));
+        Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => s.Settlement.VoidAsync(h.Approver, mirror.Id, "thử")));
+
+        var inv2 = LineOf(s, (await h.PostedAsync(s, Invoice(h, 1_000_000, new(2026, 3, 1)))).Id, h.Acc["AR"]);
+        await PostDocAsync(h, s, Receipt(h, 1_000_000, Mar10, inv2));
+        var paid = (await s.Settlement.AllocationsAsync(h.Auditor, h.Acc["AR"], h.Partner["KH01"])).Single(a => a.Amount == 1_000_000m);
+        await s.Settlement.VoidAsync(h.Approver, paid.Id, "Ghép nhầm hóa đơn");
+        Assert.True((await s.Settlement.ReconcileAsync(h.Auditor, Mar31)).IsReconciled);
+    }
+
     [Fact]
     public async Task Allocation_MustMatchAccountPartnerAndSides_AndNotExceedOpen()
     {

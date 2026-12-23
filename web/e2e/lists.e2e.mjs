@@ -21,7 +21,7 @@ test('P1-01: số ở Tổng quan và bảng kiểm đóng kỳ mở ra danh sá
   assert.ok((await page.locator('.smart-filter').innerText()).includes(String(count)), 'số dòng trên bộ lọc bằng số ở Tổng quan')
 
   await goScreen(page, 'periods')
-  await page.locator('tbody tr').first().getByRole('button', { name: 'Bảng kiểm đóng kỳ' }).click()
+  await page.locator('tbody tr').first().getByRole('button', { name: 'Bảng kiểm và khóa sổ' }).click()
   const row = page.locator('tr', { hasText: 'Chứng từ nháp trong kỳ' }); await row.waitFor()
   const inPeriod = Number(await row.locator('td.num').first().innerText())
   await row.getByRole('button', { name: 'Mở' }).click()
@@ -33,7 +33,8 @@ test('P1-03: tạo bút toán kết chuyển hiện số chứng từ và mở �
   const page = await open('ketoan')
   await goScreen(page, 'periods')
   const made = page.waitForResponse(r => r.url().endsWith('/closing/generate'))
-  await page.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'Tạo bút toán kết chuyển' }) }).last().getByRole('button', { name: 'Tạo bút toán kết chuyển' }).click()
+  await page.locator('tbody tr').filter({ has: page.getByRole('button', { name: 'Xem trước kết chuyển' }) }).last().getByRole('button', { name: 'Xem trước kết chuyển' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Tạo bút toán kết chuyển' }).click()
   const res = await made
   if (!res.ok()) assert.fail(`kết chuyển: ${await res.text()}`)
   const v = await res.json()

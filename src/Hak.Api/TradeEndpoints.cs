@@ -107,6 +107,7 @@ public static class TradeEndpoints
             var d = await s.CreateReturnReceiptAsync(await http.SessionAsync(), id, r.OriginalLineNo, r.Quantity, r.Date, r.WarehouseId, r.Description);
             return Results.Ok(new { d.Id, d.Number, value = d.Lines[0].Amount });
         });
+        api.MapGet("/invoices/{id:guid}/return-options", async (HttpContext http, Guid id, InvoiceService s) => Results.Ok(await s.ReturnOptionsAsync(await http.SessionAsync(), id)));
         api.MapPost("/invoices/adjustments", async (HttpContext http, AdjustmentRequest r, InvoiceService s) => Results.Ok(Dto(await s.CreateAdjustmentAsync(await http.SessionAsync(),
             new AdjustmentInput(r.OriginalInvoiceId, r.Purpose, r.InvoiceSeries, r.InvoiceNo, r.InvoiceDate, r.PostingDate, r.Description, r.Lines, r.DiscountKind, AdjustmentReason: r.AdjustmentReason)))));
         api.MapGet("/orders", async (HttpContext http, HakDbContext db, InvoiceKind? kind, OrderStatus? status, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "from")] DateOnly? dateFrom, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "to")] DateOnly? dateTo, string? search, int? page, int? pageSize) =>
@@ -138,6 +139,8 @@ public static class TradeEndpoints
             // Tài khoản đối ứng thường dùng theo vai trò công ty đã ánh xạ; chưa ánh xạ thì để người lập chọn.
             var role = kind == InvoiceKind.Purchase ? "GRNI" : "COGS";
             var counter = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == role).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
+            // Giao hàng bán không cần giá bán: người không xem báo cáo thì không nhận giá. Nhận hàng mua vẫn có giá vì phiếu nhập phải có giá trị.
+            if (kind == InvoiceKind.Sales && !ctx.Permissions.Contains(Permissions.ReportView)) lines = lines.Select(l => l with { UnitPrice = 0, DiscountPercent = 0 }).ToList();
             return Results.Ok(new { counterAccountId = counter, lines });
         });
         api.MapPost("/orders/{id:guid}/confirm", async (HttpContext http, Guid id, ConfirmOrderRequest? r, OrderService s) => { await s.ConfirmAsync(await http.SessionAsync(), id, r?.CreditOverrideReason); return Results.NoContent(); });

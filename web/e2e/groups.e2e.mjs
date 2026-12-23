@@ -107,6 +107,7 @@ test('6.13: nhập thẻ tài sản đầu kỳ chọn OPB đã ghi sổ, thấy
   await select.locator('option', { hasText: v.number }).waitFor({ state: 'attached' })
   await select.selectOption(v.number)
   await visible(page, 'text=FA: còn 70.000.000 / 70.000.000')
+  await chief('POST', `/vouchers/${v.id}/reverse`, { reversalDate: jan, reason: 'Dọn số dư thử: chưa gán thẻ thì thẻ và sổ cái lệch, ca khóa sổ không khóa được' })
 })
 
 test('6.8: ảnh báo sự cố gửi lỗi thì chỉ gửi lại đúng ảnh đó vào phiếu đã có', async () => {

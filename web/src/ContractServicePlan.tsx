@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { get, put } from './api'
 import { ErrorBox, useAction } from './common'
 import { formatDate, formatMoney, parseMoney, today } from './money'
+import { QtyInput } from './QtyInput'
 
 interface PlanRow { id: string; contractLineNo: number; planNo: number; name: string; itemCode: string; itemName: string; unit: string; plannedDate: string; plannedQty: string; cumulativePlanned: string; accepted: string; status: string }
 interface Draft { contractLineNo: number; name: string; plannedDate: string; plannedQty: string }
@@ -39,7 +40,7 @@ export function AcceptancePlanPanel({ contractId, status, serviceLines }: { cont
             <td><select aria-label="Dòng dịch vụ" value={d.contractLineNo} onChange={e => setEdit(es => es!.map((x, j) => j === i ? { ...x, contractLineNo: Number(e.target.value) } : x))}>{serviceLines.map(l => <option key={l.lineNo} value={l.lineNo}>{l.lineNo}. {l.itemCode} (cam kết {formatMoney(l.committedQty)} {l.unit})</option>)}</select></td>
             <td><input aria-label="Tên đợt" value={d.name} onChange={e => setEdit(es => es!.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} /></td>
             <td><input type="date" aria-label="Ngày dự kiến" value={d.plannedDate} onChange={e => setEdit(es => es!.map((x, j) => j === i ? { ...x, plannedDate: e.target.value } : x))} /></td>
-            <td className="num"><input inputMode="decimal" aria-label="Số lượng đợt" value={d.plannedQty} onChange={e => setEdit(es => es!.map((x, j) => j === i ? { ...x, plannedQty: e.target.value } : x))} /></td>
+            <td className="num"><QtyInput inputMode="decimal" aria-label="Số lượng đợt" value={d.plannedQty} onChange={e => setEdit(es => es!.map((x, j) => j === i ? { ...x, plannedQty: e.target.value } : x))} /></td>
             <td><button aria-label="Xóa đợt" onClick={() => setEdit(es => es!.filter((_, j) => j !== i))}>✕</button></td></tr>)}</tbody></table>
         <div className="toolbar"><button onClick={() => setEdit(es => [...es!, { contractLineNo: serviceLines[0].lineNo, name: '', plannedDate: today(), plannedQty: '' }])}>+ Thêm đợt</button>
           <button className="primary" disabled={busy} onClick={save}>Lưu lịch</button><button onClick={() => { setEdit(null); setError(null) }}>Đóng</button></div>

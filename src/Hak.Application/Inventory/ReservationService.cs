@@ -115,10 +115,30 @@ public sealed class ReservationService(HakDbContext db, AuditService audit, IClo
             Close(r, ReservationStatus.Released, userId, now, reason);
     }
 
-    /// <summary>Phiếu xuất theo đơn ghi sổ: trừ dần phần đang giữ của dòng đơn (cũ nhất trước); hết thì đóng là đã dùng.</summary>
-    internal static async Task ConsumeAsync(HakDbContext db, Guid companyId, Guid orderId, int orderLineNo, decimal quantity, Guid userId, DateTime now)
+    /// <summary>
+    /// Phiếu xuất theo đơn không được lấy ngầm phần đang giữ ở kho khác (LT31): sau khi xuất <paramref name="quantity"/> từ kho này, phần còn phải giao của dòng đơn
+    /// vẫn phải đủ cho phần đang giữ ở các kho còn lại. Muốn đổi kho thì nhả giữ (có lý do) rồi giữ lại.
+    /// </summary>
+    internal static async Task EnsureWarehouseAsync(HakDbContext db, Guid companyId, Guid orderId, int orderLineNo, Guid warehouseId, decimal quantity, string who)
     {
-        var active = (await db.StockReservations.Where(r => r.CompanyId == companyId && r.OrderId == orderId && r.OrderLineNo == orderLineNo && r.Status == ReservationStatus.Active).ToListAsync())
+        var elsewhere = (await db.StockReservations.AsNoTracking().Where(r => r.CompanyId == companyId && r.OrderId == orderId && r.OrderLineNo == orderLineNo
+            && r.Status == ReservationStatus.Active && r.WarehouseId != warehouseId).ToListAsync()).Where(r => r.Remaining > 0).ToList();
+        if (elsewhere.Count == 0) return;
+        var ordered = await db.TradeOrderLines.AsNoTracking().Where(l => l.OrderId == orderId && l.LineNo == orderLineNo).Select(l => l.Quantity).FirstAsync();
+        var delivered = (await (from l in db.StockDocumentLines join d in db.StockDocuments on l.DocumentId equals d.Id
+                                where d.CompanyId == companyId && d.Type == StockDocumentType.Issue && d.Status == StockDocumentStatus.Posted && l.OrderId == orderId && l.OrderLineNo == orderLineNo
+                                select l.Quantity).ToListAsync()).Sum();
+        var free = Math.Max(0, ordered - delivered - elsewhere.Sum(r => r.Remaining));
+        if (quantity <= free) return;
+        var warehouses = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == companyId).ToDictionaryAsync(w => w.Id, w => w.Code);
+        throw new DomainException(ErrorCodes.OrderMismatch,
+            $"{who}: dòng {orderLineNo} của đơn đang giữ {string.Join(", ", elsewhere.GroupBy(r => r.WarehouseId).Select(g => $"{g.Sum(r => r.Remaining).Vn()} ở kho {warehouses[g.Key]}"))}; kho {warehouses[warehouseId]} chỉ còn được xuất {free.Vn()}. Xuất từ kho đang giữ, hoặc nhả giữ ở kho đó trước.");
+    }
+
+    /// <summary>Phiếu xuất theo đơn ghi sổ: trừ dần phần đang giữ của dòng đơn tại đúng kho xuất (cũ nhất trước); hết thì đóng là đã dùng.</summary>
+    internal static async Task ConsumeAsync(HakDbContext db, Guid companyId, Guid orderId, int orderLineNo, Guid warehouseId, decimal quantity, Guid userId, DateTime now)
+    {
+        var active = (await db.StockReservations.Where(r => r.CompanyId == companyId && r.OrderId == orderId && r.OrderLineNo == orderLineNo && r.WarehouseId == warehouseId && r.Status == ReservationStatus.Active).ToListAsync())
             .OrderBy(r => r.CreatedAt).ToList();
         foreach (var r in active)
         {
@@ -137,7 +157,7 @@ public sealed class ReservationService(HakDbContext db, AuditService audit, IClo
 
     public async Task<IReadOnlyList<ReservationView>> ListAsync(SessionContext ctx, Guid? orderId = null, bool activeOnly = true)
     {
-        ctx.Require(Permissions.VoucherView);
+        ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
         var q = db.StockReservations.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId);
         if (orderId is not null) q = q.Where(r => r.OrderId == orderId);
         if (activeOnly) q = q.Where(r => r.Status == ReservationStatus.Active);
@@ -152,7 +172,7 @@ public sealed class ReservationService(HakDbContext db, AuditService audit, IClo
     /// <summary>Tồn vật lý / đang giữ / khả dụng / đang về của một vật tư (toàn công ty hoặc một kho).</summary>
     public async Task<StockAvailability> AvailabilityAsync(SessionContext ctx, Guid itemId, Guid? warehouseId = null)
     {
-        ctx.Require(Permissions.VoucherView);
+        ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
         var item = await db.Items.AsNoTracking().FirstOrDefaultAsync(i => i.Id == itemId && i.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Vật tư không tồn tại.");
         var moves = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.ItemId == itemId && (warehouseId == null || m.WarehouseId == warehouseId)).Select(m => m.Quantity).ToListAsync();
         var held = await db.StockReservations.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId && r.ItemId == itemId && r.Status == ReservationStatus.Active && (warehouseId == null || r.WarehouseId == warehouseId)).ToListAsync();

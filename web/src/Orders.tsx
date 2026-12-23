@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { get, post } from './api'
+import { askText } from './ask'
 import { DoneMsg, ErrorBox, PartnerSelect, useAction, useCatalog, FlowStrip, navStore } from './common'
 import type { Done } from './done'
 import { useUnsavedWhenChanged } from './unsaved'
@@ -11,6 +12,8 @@ import { formatDate, formatMoney, optionalRate, parseMoney, today } from './mone
 import { SmartFilter, inRange, useFilterState } from './SmartFilter'
 import { matchesQuery } from './filter'
 import { OrderFlowPanel, OrderWorklist } from './OrderFlow'
+import { Who } from './approval'
+import { QtyInput } from './QtyInput'
 
 export interface Order { id: string; number: string; kind: string; partnerId: string; contractNo: string | null; orderDate: string; description: string; overDeliveryTolerancePercent: string; status: string; statusReason: string | null; lines: { lineNo: number; itemId: string; quantity: string; basis: string; unitPrice: string; vatRate: string | null }[] }
 interface Item { id: string; code: string; name: string; unit: string; tracksDryness: boolean }
@@ -98,7 +101,7 @@ export function OrdersView() {
       overDeliveryTolerancePercent: optionalRate(head.tolerance, 'Dung sai giao vượt') ?? '0', currency: null, expectedDate: null,
       lines: parsed.map(l => ({ itemId: l.itemId, quantity: l.q, unitPrice: l.p, basis: item(l.itemId)?.tracksDryness ? l.basis : 'Quantity', vatRate: l.v, description: null })),
     })
-    setDone({ text: `Đã lập đơn ${made.number} (nháp). Người khác có quyền duyệt sẽ xác nhận đơn.` }); setFlowId(made.id)
+    setDone({ text: `Đã lập đơn ${made.number} (nháp). ${Who()} có quyền duyệt sẽ xác nhận đơn.` }); setFlowId(made.id)
     setLines([emptyLine()]); if (contractId) loadTerms(() => get<{ lines: ContractTerm[] }>(`/contracts/${contractId}`)).catch(setError)
     await load()
   })
@@ -135,7 +138,7 @@ export function OrdersView() {
           <tbody>{lines.map((l, i) => (
             <tr key={i}><td>{i + 1}</td>
               <td><select aria-label="Vật tư" value={l.itemId} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? (contractId ? applyTerm(x, e.target.value, contractLines) : { ...x, itemId: e.target.value }) : x)))}><option value="">— chọn —</option>{(contractId ? items.filter(it => contractLines.length === 0 || contractLines.some(c => c.itemId === it.id)) : items).map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
-              <td><input className="num" aria-label="Số lượng" value={l.qty} onChange={e => upd(i, { qty: e.target.value })} />
+              <td><QtyInput className="num" aria-label="Số lượng" value={l.qty} onChange={e => upd(i, { qty: e.target.value })} />
                 {(t => t && <div className="muted">hợp đồng còn {formatMoney(t.remainingQty)} {t.unit}</div>)(contractLines.find(c => c.itemId === l.itemId))}</td>
               <td><select aria-label="Giá theo" value={items.find(it => it.id === l.itemId)?.tracksDryness ? l.basis : 'Quantity'} disabled={!items.find(it => it.id === l.itemId)?.tracksDryness} onChange={e => upd(i, { basis: e.target.value as OrderLineDraft['basis'] })}><option value="Bdmt">BDMT</option><option value="Quantity">Số lượng</option></select></td>
               <td><input className="num" aria-label="Đơn giá" value={l.price} onChange={e => upd(i, { price: e.target.value })} /></td>
@@ -180,8 +183,8 @@ export function OrdersView() {
           {check.anyShortage && <p className="muted">Thiếu hàng không chặn xác nhận: thỏa thuận ngày giao với khách và giao trễ phần thiếu.</p>}
           <div className="toolbar">
             {!check.exceedsCredit && <button className="primary" disabled={busy} onClick={() => act(() => post(`/orders/${check.orderId}/confirm`), `Đã xác nhận ${check.number}.`).then(() => setCheck(null))}>Xác nhận đơn</button>}
-            {check.exceedsCredit && <button className="danger" disabled={busy} title="Chỉ người có quyền chấp thuận vượt hạn mức; lý do được ghi nhật ký" onClick={() => {
-              const reason = prompt('Lý do chấp thuận bán vượt hạn mức tín dụng (người có thẩm quyền):')
+            {check.exceedsCredit && <button className="danger" disabled={busy} title="Chỉ người có quyền chấp thuận vượt hạn mức; lý do được ghi nhật ký" onClick={async () => {
+              const reason = await askText('Lý do chấp thuận bán vượt hạn mức tín dụng (người có thẩm quyền):')
               if (reason && reason.trim()) act(() => post(`/orders/${check.orderId}/confirm`, { creditOverrideReason: reason.trim() }), `Đã xác nhận ${check.number} vượt hạn mức (ghi nhật ký).`).then(() => setCheck(null))
             }}>Xác nhận vượt hạn mức…</button>}
           </div>
@@ -201,8 +204,8 @@ export function OrdersView() {
                 <button onClick={() => run(async () => setDetail(await get<Fulfil>(`/orders/${o.id}/fulfilment`)))}>Tiến độ</button>
                 {o.status === 'Draft' && <button className="primary" onClick={() => confirm(o)}>{o.kind === 'Sales' ? 'Kiểm tra & xác nhận' : 'Xác nhận'}</button>}
                 {o.status === 'Confirmed' && <button onClick={() => navStore.go?.('stock', undefined, { stockTab: 'docs', stockType: o.kind === 'Sales' ? 'Issue' : 'Receipt', from: { type: 'order', id: o.id } })}>{o.kind === 'Sales' ? 'Lập phiếu xuất' : 'Lập phiếu nhập'}</button>}
-                {o.status === 'Confirmed' && <button onClick={() => { const r = prompt('Lý do đóng đơn:'); if (r) act(() => post(`/orders/${o.id}/close`, { reason: r }), `Đã đóng ${o.number}.`) }}>Đóng đơn</button>}
-                {(o.status === 'Draft' || o.status === 'Confirmed') && <button className="danger" onClick={() => { const r = prompt('Lý do hủy đơn:'); if (r) act(() => post(`/orders/${o.id}/cancel`, { reason: r }), `Đã hủy ${o.number}.`) }}>Hủy</button>}
+                {o.status === 'Confirmed' && <button onClick={async () => { const r = await askText('Lý do đóng đơn:'); if (r) act(() => post(`/orders/${o.id}/close`, { reason: r }), `Đã đóng ${o.number}.`) }}>Đóng đơn</button>}
+                {(o.status === 'Draft' || o.status === 'Confirmed') && <button className="danger" onClick={async () => { const r = await askText('Lý do hủy đơn:'); if (r) act(() => post(`/orders/${o.id}/cancel`, { reason: r }), `Đã hủy ${o.number}.`) }}>Hủy</button>}
               </td></tr>))}
             {shownList.length === 0 && <tr><td colSpan={7} className="muted">{list.length === 0 ? 'Chưa có đơn hàng.' : 'Không có đơn khớp bộ lọc.'}</td></tr>}
             {list.length < total && <tr><td colSpan={7} className="muted">Đang hiển thị {list.length}/{total}. <button onClick={() => run(loadMore)}>Tải thêm</button></td></tr>}

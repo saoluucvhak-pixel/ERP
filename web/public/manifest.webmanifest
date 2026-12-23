@@ -1,6 +1,6 @@
 {
-  "name": "HAK Accounting — Bảo trì",
-  "short_name": "HAK Bảo trì",
+  "name": "WATER ACCOUNTING OFFLINE ERP — Bảo trì",
+  "short_name": "WATER Bảo trì",
   "description": "Quét mã QR trên máy, báo sự cố kèm ảnh, xem phiếu sửa chữa.",
   "start_url": "/#/m",
   "scope": "/",

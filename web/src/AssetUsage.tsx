@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { get, put, type Period } from './api'
 import { ErrorBox, useAction } from './common'
 import { formatDate, formatMoney, parseMoney } from './money'
+import { QtyInput } from './QtyInput'
 
 interface UsageRow { periodId: string; periodStart: string; periodEnd: string; quantity: string; cumulative: string; remaining: string | null; locked: boolean }
 export interface UsageAsset { id: string; code: string; name: string; unitName: string | null; totalUnits: string | null }
@@ -27,7 +28,7 @@ export function AssetUsagePanel({ assets, periods }: { assets: UsageAsset[]; per
       <div className="form-row">
         <label>Thẻ<select aria-label="Thẻ theo sản lượng" value={assetId} onChange={e => { setAssetId(e.target.value); setInfo('') }}><option value="">—</option>{assets.map(a => <option key={a.id} value={a.id}>{a.code} – {a.name}</option>)}</select></label>
         <label>Kỳ<select aria-label="Kỳ sản lượng" value={periodId} onChange={e => setPeriodId(e.target.value)}><option value="">—</option>{periods.filter(p => p.status === 'Open').map(p => <option key={p.id} value={p.id}>{p.startDate.slice(5, 7)}/{p.startDate.slice(0, 4)}</option>)}</select></label>
-        <label>Sản lượng{asset?.unitName ? ` (${asset.unitName})` : ''}<input className="num" aria-label="Sản lượng kỳ" inputMode="decimal" value={qty} onChange={e => setQty(e.target.value)} /></label>
+        <label>Sản lượng{asset?.unitName ? ` (${asset.unitName})` : ''}<QtyInput className="num" aria-label="Sản lượng kỳ" inputMode="decimal" value={qty} onChange={e => setQty(e.target.value)} /></label>
         <button className="primary" disabled={busy || !assetId || !periodId || !qty.trim()} onClick={() => {
           const q = parseMoney(qty)
           if (q == null) { setError(new Error('Sản lượng không hợp lệ.')); return }

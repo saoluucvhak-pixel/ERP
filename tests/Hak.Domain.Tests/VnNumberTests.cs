@@ -46,6 +46,26 @@ public class ExpenseSplitterTests
         Assert.Equal(101m, odd.Sum(p => p.Amount));
     }
 
+    /// <summary>PB01: 2 đồng chia 25% × 4 trước đây ra −1, 1, 1, 1. Đơn vị nhỏ nhất được chia theo phần dư, hòa thì theo thứ tự dòng.</summary>
+    [Fact]
+    public void Split_SmallAmounts_NeverNegative()
+    {
+        Assert.Equal([1m, 1m, 0m, 0m], Hak.Domain.Assets.ExpenseSplitter.Split(2m, [25m, 25m, 25m, 25m], 0).Select(p => p.Amount));
+        Assert.Equal([0m, 0m, 0m, 0m], Hak.Domain.Assets.ExpenseSplitter.Split(0m, [25m, 25m, 25m, 25m], 0).Select(p => p.Amount));
+        Assert.Equal([0.01m, 0.01m, 0m], Hak.Domain.Assets.ExpenseSplitter.Split(0.02m, [33.3333m, 33.3333m, 33.3334m], 2).Select(p => p.Amount).OrderByDescending(x => x));
+        foreach (var amount in new[] { 1m, 2m, 3m, 7m, 101m, 999_999_999_999m })
+            for (var n = 3; n <= 20; n++)
+            {
+                var each = Math.Round(100m / n, 4, MidpointRounding.ToZero);
+                var percents = Enumerable.Repeat(each, n).ToArray();
+                percents[^1] += 100m - each * n;
+                var parts = Hak.Domain.Assets.ExpenseSplitter.Split(amount, percents, 0);
+                Assert.Equal(amount, parts.Sum(p => p.Amount));
+                Assert.All(parts, p => Assert.True(p.Amount >= 0 && p.Amount == decimal.Truncate(p.Amount)));
+                Assert.Equal(parts, Hak.Domain.Assets.ExpenseSplitter.Split(amount, percents, 0));   // tái lập được
+            }
+    }
+
     [Fact]
     public void Split_RequiresTotalOf100() => Assert.Throws<Hak.Domain.Common.DomainException>(() => Hak.Domain.Assets.ExpenseSplitter.Split(100m, [60m, 30m], 0));
 }

@@ -1,6 +1,10 @@
+import { PRODUCT_NAME } from './brand'
+import { DebtOffset } from './DebtOffset'
 import { useEffect, useRef, useState } from 'react'
-import { get, post, session, type OpenItem, type TrialBalanceRow } from './api'
-import { AccountSelect, ErrorBox, ExportButton, navStore, PartnerSelect, PrintSheet, PrintedAt, printSheet, TYPE_VI, useAction, useCatalog } from './common'
+import { get, post, type OpenItem, type TrialBalanceRow } from './api'
+import { askText } from './ask'
+import { AccountSelect, ErrorBox, ExportButton, navStore, PartnerSelect, PrintedAt, TYPE_VI, useAction, useCatalog } from './common'
+import { PrintCompany, PrintJob } from './print'
 import { addMoney, amountInWords, formatDate, formatMoney, parseMoney, today } from './money'
 import { useFresh, useResetOnChange } from './fresh'
 
@@ -83,7 +87,7 @@ export function AccountLedgerView() {
         <label>Đối tượng<PartnerSelect partners={partners} value={partnerId} onChange={setPartnerId} /></label>
         <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
-        <button className="primary" onClick={load} disabled={busy || !accountId}>Xem</button>
+        <button className="primary" onClick={() => load()} disabled={busy || !accountId}>Xem</button>
         <ExportButton fileName={`So_chi_tiet_${data?.accountCode ?? ''}_${from}_${to}`} sheet={`Sổ TK ${data?.accountCode ?? ''}`} title={`Sổ chi tiết tài khoản ${data?.accountCode ?? ''}`}
           subtitle={`${data?.accountName ?? ''} · từ ${from.split('-').reverse().join('/')} đến ${to.split('-').reverse().join('/')}`} disabled={!ready}
           columns={[{ header: 'Ngày' }, { header: 'Số CT' }, { header: 'Loại' }, { header: 'Diễn giải', width: 40 }, { header: 'TK đối ứng' },
@@ -111,21 +115,21 @@ export function AccountLedgerView() {
   )
 }
 
-interface AllocationRow { id: string; allocationDate: string; amount: string; origin: string; isActive: boolean; voidReason: string | null; debitVoucherNumber: string; creditVoucherNumber: string }
-const ORIGIN_VI: Record<string, string> = { VOUCHER: 'Theo chứng từ', MANUAL: 'Thủ công', AUTO_FIFO: 'Tự động FIFO', REVERSAL: 'Đảo chứng từ' }
+interface AllocationRow { id: string; allocationDate: string; amount: string; origin: string; isActive: boolean; voidReason: string | null; debitVoucherNumber: string; creditVoucherNumber: string; ownedBy: string | null }
+const ALLOC_PAGE = 50
+interface AutoPlan { pairs: { debitLineId: string; debitVoucherNumber: string; dueDate: string; creditLineId: string; creditVoucherNumber: string; amount: string; debitAfter: string; creditAfter: string }[]
+  rest: { journalLineId: string; voucherNumber: string; side: 'Debit' | 'Credit'; open: string; usable: string; after: string }[]; total: string }
+const ORIGIN_VI: Record<string, string> = { VOUCHER: 'Theo chứng từ', MANUAL: 'Thủ công', AUTO_FIFO: 'Ghép tự động', REVERSAL: 'Đảo chứng từ', INVOICE_REPLACEMENT: 'Thay thế hóa đơn' }
 
 /** Biên bản đối chiếu công nợ: số dư đầu kỳ, phát sinh, số dư cuối kỳ của một đối tượng, hai bên cùng ký xác nhận. */
 function DebtConfirmation({ ledger, partner, from, to, onDone }: { ledger: Ledger; partner: string; from: string; to: string; onDone: () => void }) {
-  const [company, setCompany] = useState('')
-  useEffect(() => { get<{ id: string; name: string }[]>('/me/companies').then(cs => setCompany(cs.find(c => c.id === session.companyId)?.name ?? '')).catch(() => undefined) }, [])
-  useEffect(() => { const t = setTimeout(() => { printSheet(); onDone() }, 150); return () => clearTimeout(t) }, [onDone])
   const d = (s: string) => s.split('-').reverse().join('/')
   const bal = ledger.closingBalance
   const neg = bal.startsWith('-')
   const abs = neg ? bal.slice(1) : bal
   return (
-    <PrintSheet>
-      <div><b>{company}</b></div>
+    <PrintJob onDone={onDone}>
+      <div><b><PrintCompany /></b></div>
       <h1>BIÊN BẢN ĐỐI CHIẾU CÔNG NỢ</h1>
       <div className="center">Từ ngày {d(from)} đến ngày {d(to)} · Tài khoản {ledger.accountCode} – {ledger.accountName}</div>
       <p>Đối tượng: <b>{partner}</b></p>
@@ -143,14 +147,14 @@ function DebtConfirmation({ ledger, partner, from, to, onDone }: { ledger: Ledge
       </table>
       <p>Bằng chữ: <i>{amountInWords(abs)}</i></p>
       <p>Hai bên thống nhất số dư công nợ đến ngày {d(to)} như trên. Mọi chênh lệch (nếu có) xin phản hồi: ……………………………………………</p>
-      <div className="signs"><div><b>Đại diện {company}</b><br /><i>(Ký, họ tên, đóng dấu)</i></div><div><b>Đại diện {partner}</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-      <div className="foot">Mẫu in nội bộ HAK Accounting. Số liệu là số đã ghi sổ, in lúc <PrintedAt />.</div>
-    </PrintSheet>
+      <div className="signs"><div><b>Đại diện <PrintCompany /></b><br /><i>(Ký, họ tên, đóng dấu)</i></div><div><b>Đại diện {partner}</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
+      <div className="foot">Mẫu in nội bộ {PRODUCT_NAME}. Số liệu là số đã ghi sổ, in lúc <PrintedAt />.</div>
+    </PrintJob>
   )
 }
 
 /** Mọi phần của màn Công nợ lấy cùng một lần tải và cùng một bộ điều kiện; thiếu một phần thì không hiện phần nào. */
-interface DebtView { aging: { bucketLabels: string[]; rows: AgingRow[] }; recon: { isReconciled: boolean; rows: unknown[] }; items: OpenItem[]; allocs: AllocationRow[] }
+interface DebtView { aging: { bucketLabels: string[]; rows: AgingRow[] }; recon: { isReconciled: boolean; rows: unknown[] }; items: OpenItem[]; allocs: { rows: AllocationRow[]; total: number } }
 interface AgingRow { partnerId: string; partnerCode: string; partnerName: string; notDue: string; buckets: string[]; openObligations: string; unappliedCredits: string; net: string }
 
 export function ReceivablesView() {
@@ -174,18 +178,19 @@ export function ReceivablesView() {
   useResetOnChange(key, () => { setSel([]); setAnchor(''); setAllocAmount(''); setConfirm(null); setInfo('') })
   const keyNow = useRef(key)
   useEffect(() => { keyNow.current = key }, [key])
-  const aging = view?.aging ?? null, recon = view?.recon ?? null, items = view?.items ?? [], allocs = view?.allocs ?? []
-  const load = () => run(async () => {
+  const aging = view?.aging ?? null, recon = view?.recon ?? null, items = view?.items ?? [], allocs = view?.allocs.rows ?? [], allocTotal = view?.allocs.total ?? 0
+  const [allocSkip, setAllocSkip] = useState(0)
+  const load = (skip = 0) => run(async () => {
     await fetchView(async () => {
       const [aging, recon, items, allocs] = await Promise.all([
         get<DebtView['aging']>(`/reports/aging?accountId=${accountId}&asOf=${asOf}`),
         get<DebtView['recon']>(`/reports/subledger-reconciliation?asOf=${asOf}`),
         partnerId ? get<OpenItem[]>(`/settlement/open-items?accountId=${accountId}&partnerId=${partnerId}&asOf=${asOf}`) : [],
-        partnerId ? get<AllocationRow[]>(`/settlement/allocations?accountId=${accountId}&partnerId=${partnerId}`) : [],
+        partnerId ? get<DebtView['allocs']>(`/settlement/allocation-page?accountId=${accountId}&partnerId=${partnerId}&skip=${skip}&take=${ALLOC_PAGE}`) : { rows: [], total: 0 },
       ])
       return { aging, recon, items, allocs }
     })
-    setSel([]); setAnchor(''); setAllocAmount('')
+    setSel([]); setAnchor(''); setAllocAmount(''); setAllocSkip(skip)
   })
   const picked = items.filter(i => sel.includes(i.journalLineId))
   const anchorItem = items.find(i => i.journalLineId === anchor)
@@ -202,6 +207,9 @@ export function ReceivablesView() {
   // Khoản nguyên tệ: màn Ngoại tệ, một lần thanh toán chỉ một loại tiền.
   const fxPayable = picked.length > 0 && !!partnerId && picked.every(i => i.foreignCurrency && i.foreignCurrency === picked[0].foreignCurrency && i.side === (nature === 'Receivable' ? 'Debit' : 'Credit'))
   const settleFx = () => navStore.go?.('fx', undefined, { from: { type: 'fxItems', accountId, partnerId, lineIds: picked.map(i => i.journalLineId) } })
+  // Khoản phải thu quá hạn khó đòi: mở phiếu đề nghị xóa nợ với đúng khách và đúng khoản; số còn nợ do màn đó tải lại.
+  const canWriteOff = nature === 'Receivable' && payable
+  const writeOff = () => navStore.go?.('salesapproval', undefined, { from: { type: 'receivable', partnerId, lineIds: picked.map(i => i.journalLineId) } })
   const match = () => run(async () => {
     const amount = allocAmount.trim() ? parseMoney(allocAmount) : maxMatch
     if (!amount) throw new Error('Số tiền phân bổ không hợp lệ.')
@@ -214,8 +222,8 @@ export function ReceivablesView() {
     const res = await post<{ amount: string }[]>('/settlement/allocate-many', { anchorLineId: anchor, targets, date: asOf })
     setInfo(`Đã phân bổ ${res.length} chứng từ, tổng ${formatMoney(addMoney(res.map(r => r.amount)))}.`); await load()
   })
-  const voidAlloc = (a: AllocationRow) => {
-    const reason = prompt(`Lý do hủy phân bổ ${a.debitVoucherNumber} ↔ ${a.creditVoucherNumber} (${formatMoney(a.amount)}):`)
+  const voidAlloc = async (a: AllocationRow) => {
+    const reason = await askText(`Lý do hủy phân bổ ${a.debitVoucherNumber} ↔ ${a.creditVoucherNumber} (${formatMoney(a.amount)}):`)
     if (reason) run(async () => { await post(`/settlement/${a.id}/void`, { reason }); setInfo('Đã hủy phân bổ.'); await load() })
   }
   const printConfirmation = () => run(async () => {
@@ -224,7 +232,15 @@ export function ReceivablesView() {
     const ledger = await get<Ledger>(`/reports/account-ledger?${q}`)
     if (asked === keyNow.current) setConfirm(ledger)   // đã đổi đối tượng / tài khoản / ngày trong lúc tải: không in biên bản của người khác
   })
-  const auto = () => run(async () => { await post('/settlement/auto', { accountId, partnerId, date: asOf }); await load() })
+  // Ghép tự động: xem danh sách cặp trước, xác nhận mới ghi; máy chủ từ chối khi công nợ đã đổi so với danh sách đã xem.
+  const { value: autoPlan, load: fetchAuto, clear: clearAuto } = useFresh<AutoPlan>(key)
+  const auto = () => run(() => fetchAuto(() => get<AutoPlan>(`/settlement/auto-preview?accountId=${accountId}&partnerId=${partnerId}&date=${asOf}`)))
+  const confirmAuto = () => run(async () => {
+    if (!autoPlan) return
+    const made = await post<unknown[]>('/settlement/auto', { accountId, partnerId, date: asOf, expected: autoPlan.pairs.map(p => ({ debitLineId: p.debitLineId, creditLineId: p.creditLineId, amount: p.amount })) }).catch(e => { clearAuto(); throw e })
+    clearAuto(); setInfo(`Đã ghép ${made.length} cặp, tổng ${formatMoney(autoPlan.total)}.`); await load()
+  })
+  const [offsetting, setOffsetting] = useState(false)
 
   return (
     <>
@@ -233,8 +249,9 @@ export function ReceivablesView() {
         <label>Tài khoản công nợ<AccountSelect accounts={openAccounts} value={accountId} onChange={setAccountId} /></label>
         <label>Đối tượng (chi tiết)<PartnerSelect partners={partners} value={partnerId} onChange={setPartnerId} /></label>
         <label>Đến ngày<input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
-        <button className="primary" onClick={load} disabled={busy || !accountId}>Xem</button>
-        <button onClick={auto} disabled={busy || !accountId || !partnerId}>Tự động bù trừ (FIFO)</button>
+        <button className="primary" onClick={() => load()} disabled={busy || !accountId}>Xem</button>
+        <button onClick={auto} disabled={busy || !accountId || !partnerId} title="Ghép khoản đến hạn trước với khoản trả trước, có xem trước">Ghép tự động</button>
+        <button onClick={() => setOffsetting(true)} disabled={busy || !partnerId} title="Lập chứng từ bù trừ nợ phải thu với nợ phải trả của cùng đối tác">Bù trừ phải thu, phải trả</button>
         <button onClick={printConfirmation} disabled={busy || !accountId || !partnerId}>Biên bản đối chiếu</button>
         <ExportButton fileName={`Tuoi_no_${asOf}`} sheet="Tuổi nợ" disabled={!ready}
           columns={[{ header: 'Mã' }, { header: 'Đối tượng', width: 36 }, { header: 'Chưa đến hạn', numeric: true },
@@ -245,6 +262,20 @@ export function ReceivablesView() {
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       {confirm && <DebtConfirmation ledger={confirm} partner={(() => { const p = partners.find(x => x.id === partnerId); return p ? `${p.code} – ${p.name}` : '' })()} from={`${asOf.slice(0, 4)}-01-01`} to={asOf} onDone={() => setConfirm(null)} />}
+      {offsetting && partnerId && <DebtOffset partnerId={partnerId} date={asOf} onClose={() => setOffsetting(false)} />}
+      {autoPlan && (
+        <div className="panel">
+          <strong>Ghép tự động đến {formatDate(asOf)}: {autoPlan.pairs.length} cặp, tổng {formatMoney(autoPlan.total)}</strong>
+          <p className="muted">Thứ tự dùng: hạn nợ, ngày ghi sổ, số chứng từ. Chưa ghi gì cho đến khi xác nhận.</p>
+          {autoPlan.pairs.length > 0 && <table className="grid">
+            <thead><tr><th>Khoản bên Nợ</th><th>Hạn</th><th>Khoản bên Có</th><th className="num">Số ghép</th><th className="num">Bên Nợ còn</th><th className="num">Bên Có còn</th></tr></thead>
+            <tbody>{autoPlan.pairs.map(p => <tr key={p.debitLineId + p.creditLineId}><td>{p.debitVoucherNumber}</td><td>{formatDate(p.dueDate)}</td><td>{p.creditVoucherNumber}</td>
+              <td className="num">{formatMoney(p.amount)}</td><td className="num">{formatMoney(p.debitAfter)}</td><td className="num">{formatMoney(p.creditAfter)}</td></tr>)}</tbody>
+          </table>}
+          {autoPlan.rest.length > 0 && <p className="muted">Chưa dùng hết: {autoPlan.rest.map(r => `${r.voucherNumber} còn ${formatMoney(r.after)}${r.usable === r.open ? '' : ` (chỉ được phân bổ ${formatMoney(r.usable)} vì đã có phân bổ sau ngày này)`}`).join('; ')}</p>}
+          <button className="primary" disabled={busy || autoPlan.pairs.length === 0} onClick={confirmAuto}>Ghi {autoPlan.pairs.length} cặp ghép</button> <button onClick={clearAuto}>Bỏ qua</button>
+        </div>
+      )}
       {recon && <div className={`msg ${recon.isReconciled ? 'ok' : 'error'}`}>{recon.isReconciled ? 'Sổ chi tiết công nợ khớp sổ cái.' : `Sổ chi tiết lệch sổ cái: ${recon.rows.length} dòng cần kiểm tra.`}</div>}
       {aging && (
         <div className="panel">
@@ -267,6 +298,7 @@ export function ReceivablesView() {
             <span className="muted">Chọn 1 khoản Nợ và 1 khoản Có để ghép tay</span>
             <label>Số tiền (để trống = tối đa {formatMoney(maxMatch)})<input className="num" value={allocAmount} onChange={e => setAllocAmount(e.target.value)} disabled={!canMatch} /></label>
             <button className="primary" disabled={busy || !ready || !canMatch} onClick={match}>Ghép</button>
+            {canWriteOff && <button disabled={busy || !ready} onClick={writeOff} title="Mở phiếu đề nghị xóa nợ khó đòi với đúng các khoản đã chọn">Đề nghị xóa nợ ({picked.length} khoản)</button>}
             <button disabled={busy || !ready || !payable} onClick={settleNow} title="Chọn các khoản còn nợ rồi lập phiếu; phân bổ đúng các khoản đã chọn">{nature === 'Receivable' ? 'Lập phiếu thu' : 'Lập phiếu chi'} ({picked.length} khoản)</button>
             <span className="muted">| Hoặc chia một khoản cho nhiều chứng từ: chọn "Gốc" ở một dòng rồi tích các dòng đối ứng</span>
             <button disabled={busy || !ready || !anchorItem || anchorItem.foreignCurrency != null || splitTargets.length === 0} onClick={split}
@@ -285,7 +317,7 @@ export function ReceivablesView() {
                   : s.filter(id => id !== o.journalLineId))} /></td>
                 <td><input type="radio" name="anchor" aria-label={`Chọn ${o.voucherNumber} làm khoản gốc`} checked={anchor === o.journalLineId} disabled={!!o.foreignCurrency}
                   onChange={() => { setAnchor(o.journalLineId); setSel([]) }} /></td>
-                <td>{formatDate(o.postingDate)}</td><td>{formatDate(o.dueDate)}</td><td>{o.voucherNumber}</td><td>{TYPE_VI[o.voucherType] ?? o.voucherType}</td>
+                <td>{formatDate(o.postingDate)}</td><td>{formatDate(o.dueDate)}</td><td>{o.voucherNumber}{o.originVoucherNumber && <span className="muted"> (gốc {o.originVoucherNumber})</span>}</td><td>{TYPE_VI[o.voucherType] ?? o.voucherType}</td>
                 <td>{o.side === 'Debit' ? 'Nợ' : 'Có'}</td><td className="num">{formatMoney(o.amount)}</td><td className="num">{formatMoney(o.allocated)}</td><td className="num">{formatMoney(o.open)}</td></tr>))}
             </tbody>
           </table>
@@ -300,9 +332,12 @@ export function ReceivablesView() {
               <tr key={a.id} style={a.isActive ? undefined : { opacity: 0.55 }}>
                 <td>{formatDate(a.allocationDate)}</td><td>{a.debitVoucherNumber}</td><td>{a.creditVoucherNumber}</td><td className="num">{formatMoney(a.amount)}</td>
                 <td>{ORIGIN_VI[a.origin] ?? a.origin}</td><td>{a.isActive ? 'Hiệu lực' : `Đã hủy: ${a.voidReason ?? ''}`}</td>
-                <td>{a.isActive && <button className="danger" disabled={busy} onClick={() => voidAlloc(a)}>Hủy</button>}</td></tr>))}
+                <td>{a.isActive && (a.ownedBy ? <span className="muted" title="Đảo hoặc hủy ở nghiệp vụ nguồn">Thuộc {a.ownedBy}</span> : <button className="danger" disabled={busy} onClick={() => voidAlloc(a)}>Hủy</button>)}</td></tr>))}
             </tbody>
           </table>
+          {allocTotal > ALLOC_PAGE && <div className="toolbar"><span>Dòng {allocSkip + 1}–{allocSkip + allocs.length} trong {allocTotal}</span>
+            <button disabled={busy || allocSkip === 0} onClick={() => load(Math.max(0, allocSkip - ALLOC_PAGE))}>Trang trước</button>
+            <button disabled={busy || allocSkip + allocs.length >= allocTotal} onClick={() => load(allocSkip + ALLOC_PAGE)}>Trang sau</button></div>}
         </div>
       )}
     </>

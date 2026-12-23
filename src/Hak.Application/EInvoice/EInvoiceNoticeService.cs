@@ -39,7 +39,7 @@ public sealed class EInvoiceNoticeService(HakDbContext db, EInvoiceIssueService 
             if (lines.Any(l => string.IsNullOrWhiteSpace(l.ErrorDescription))) throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi hóa đơn phải mô tả sai sót.");
             if (await db.EInvoiceErrorNoticeLines.AnyAsync(l => ids.Contains(l.DocumentId) && db.EInvoiceErrorNotices.Any(n => n.Id == l.NoticeId && (n.Status == ErrorNoticeStatus.Draft || n.Status == ErrorNoticeStatus.Sent))))
                 throw new DomainException(ErrorCodes.DuplicateSource, "Có hóa đơn đã nằm trong một thông báo đang chờ xử lý.");
-            var date = DateOnly.FromDateTime(clock.UtcNow);
+            var date = clock.Today();
             var n = new EInvoiceErrorNotice
             {
                 Id = Ids.New(), CompanyId = ctx.CompanyId, Number = await Numbering.NextAsync(db, ctx.CompanyId, date, "TBSS"), Kind = kind, Reason = reason.Trim(),

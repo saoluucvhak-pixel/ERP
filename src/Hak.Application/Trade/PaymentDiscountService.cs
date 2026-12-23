@@ -33,6 +33,9 @@ public sealed class PaymentDiscountService(HakDbContext db, AccountingEngine eng
     /// </summary>
     internal static async Task<decimal> ForeignDiscountAsync(HakDbContext db, Guid companyId, JournalLine target, decimal foreignPaid, DateOnly payDate)
     {
+        // Khoản đã đánh giá lại tỷ giá: điều khoản, hạn và nguyên tệ gốc nằm ở hóa đơn ban đầu, không ở bút toán đánh giá lại.
+        if ((await new SettlementService(db, null!, null!).OriginLinesAsync(companyId, [target.Id])).TryGetValue(target.Id, out var origin))
+            target = await db.JournalLines.AsNoTracking().FirstAsync(l => l.Id == origin.LineId);
         var voucherId = await db.JournalEntries.AsNoTracking().Where(e => e.Id == target.JournalEntryId).Select(e => (Guid?)e.VoucherId).FirstOrDefaultAsync();
         var inv = await db.CommercialInvoices.AsNoTracking().Include(i => i.Lines).FirstOrDefaultAsync(i => i.VoucherId == voucherId && i.CompanyId == companyId);
         if (inv is null || inv.Status != InvoiceStatus.Posted || inv.Purpose != InvoicePurpose.Normal || inv.Currency is null || target.ForeignAmount is null || target.ForeignAmount == 0)

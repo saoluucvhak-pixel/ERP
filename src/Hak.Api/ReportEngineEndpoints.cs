@@ -3,12 +3,17 @@ using Hak.Application.Reports;
 namespace Hak.Api;
 
 public sealed record ReportRunRequest(Guid DefinitionId, DateOnly FromDate, DateOnly ToDate, DateOnly? CompareFrom, DateOnly? CompareTo, string? Note = null, string? ExpectedHash = null);
+public sealed record ReportPackageRequest(List<Guid> DefinitionIds, DateOnly FromDate, DateOnly ToDate, DateOnly? CompareFrom, DateOnly? CompareTo, string? Note = null);
 /// <summary>Kết quả chạy kèm mã băm; khi chốt, máy khách gửi lại mã này để máy chủ so với số liệu tính lại tại thời điểm chốt.</summary>
 public sealed record ReportRunResponse : ReportRun
 {
     public ReportRunResponse(ReportRun run) : base(run) => ResultHash = ReportService.ResultHash(run);
     public string ResultHash { get; }
 }
+public sealed record NarrativeSaveRequest(NarrativeInput Input, long? RowVersion);
+public sealed record NarrativeOutlineRequest(DateOnly FromDate, DateOnly ToDate, List<NarrativeOutlineItem> Items);
+public sealed record NarrativeCarryRequest(DateOnly SourceFrom, DateOnly SourceTo, DateOnly FromDate, DateOnly ToDate);
+public sealed record NarrativeApproveRequest(long RowVersion);
 public sealed record NoteRequest(string Note);
 
 /// <summary>Report engine (docs/05): templates, runs with drill-down, finalised snapshots.</summary>
@@ -38,6 +43,16 @@ public static class ReportEngineEndpoints
             var run = await s.RunAsync(await http.SessionAsync(), r.DefinitionId, r.FromDate, r.ToDate, r.CompareFrom, r.CompareTo);
             return Results.Ok(new ReportRunResponse(run));
         });
+        reports.MapPost("/classification-review", async (HttpContext http, ReportRunRequest r, ClassificationReviewService s) =>
+            Results.Ok(await s.ReviewAsync(await http.SessionAsync(), r.DefinitionId, r.FromDate, r.ToDate)));
+
+        var notes = app.MapGroup("/api/report-narratives");
+        notes.MapGet("", async (HttpContext http, DateOnly from, DateOnly to, bool? includeOld, ReportNarrativeService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), from, to, includeOld ?? false)));
+        notes.MapPost("", async (HttpContext http, NarrativeSaveRequest r, ReportNarrativeService s) => Results.Ok(await s.SaveAsync(await http.SessionAsync(), r.Input, r.RowVersion)));
+        notes.MapPost("/outline", async (HttpContext http, NarrativeOutlineRequest r, ReportNarrativeService s) => Results.Ok(new { count = await s.AddOutlineAsync(await http.SessionAsync(), r.FromDate, r.ToDate, r.Items) }));
+        notes.MapPost("/carry-over", async (HttpContext http, NarrativeCarryRequest r, ReportNarrativeService s) => Results.Ok(new { count = await s.CarryOverAsync(await http.SessionAsync(), r.SourceFrom, r.SourceTo, r.FromDate, r.ToDate) }));
+        notes.MapPost("/{id:guid}/approve", async (HttpContext http, Guid id, NarrativeApproveRequest r, ReportNarrativeService s) => { await s.ApproveAsync(await http.SessionAsync(), id, r.RowVersion); return Results.NoContent(); });
+
         reports.MapPost("/snapshots", async (HttpContext http, ReportRunRequest r, ReportService s) =>
         {
             if (string.IsNullOrWhiteSpace(r.ExpectedHash))
@@ -45,6 +60,8 @@ public static class ReportEngineEndpoints
             var snap = await s.SnapshotAsync(await http.SessionAsync(), r.DefinitionId, r.FromDate, r.ToDate, r.CompareFrom, r.CompareTo, r.Note ?? "", r.ExpectedHash);
             return Results.Ok(new { snap.Id, snap.Sha256 });
         });
+        reports.MapPost("/snapshots/package", async (HttpContext http, ReportPackageRequest r, ReportService s) =>
+            Results.Ok((await s.SnapshotPackageAsync(await http.SessionAsync(), r.DefinitionIds, r.FromDate, r.ToDate, r.CompareFrom, r.CompareTo, r.Note ?? "")).Select(x => new { x.Id, code = x.DefinitionCode, x.Sha256, x.PackageId, x.PeriodsLocked })));
         reports.MapGet("/snapshots", async (HttpContext http, Guid? definitionId, ReportService s) =>
             Results.Ok(await s.SnapshotsAsync(await http.SessionAsync(), definitionId)));
         reports.MapGet("/snapshots/{id:guid}", async (HttpContext http, Guid id, ReportService s) =>

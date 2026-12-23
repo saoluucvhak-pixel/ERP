@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, get, post } from './api'
 import { ErrorBox, useAction } from './common'
 import { formatDate, formatDateTime, parseMoney, today } from './money'
-import { Photos, uploadPhoto } from './Photos'
+import { PhotoQueue, Photos, photoItems, uploadPhoto } from './Photos'
+import { notSent, sendPhotos, type PhotoItem } from './photoqueue'
 import { assetCodeFromScan } from './qr'
+import { hasPermission, usePermission } from './perms'
 
 interface Asset { id: string; code: string; name: string; class: 'FixedAsset' | 'Tool'; status: string }
 interface Assign { assetId: string; department: string | null; custodian: string | null; location: string | null }
@@ -28,12 +30,14 @@ export function MobileMaintenance({ company, onFull, onLogout }: { company: stri
     <div className="mobile-app">
       <header><b>Bảo trì</b><span className="muted">{company}</span>
         <button onClick={onFull}>Bản đầy đủ</button><button onClick={onLogout}>Thoát</button></header>
-      {code ? <AssetPage code={code} /> : <Home />}
+      {code ? <AssetPage code={code} /> : <MaintenanceHome />}
     </div>
   )
 }
 
-function Home() {
+/** Quét hoặc nhập mã máy. Cũng là màn Tài sản của người chỉ có quyền bảo trì. */
+export function MaintenanceHome() {
+  const timesheet = usePermission('voucher.view') && hasPermission('invoice.document')
   const [manual, setManual] = useState('')
   const [scanning, setScanning] = useState(false)
   const [msg, setMsg] = useState('')
@@ -71,7 +75,7 @@ function Home() {
       <label>Hoặc nhập mã tài sản<input value={manual} onChange={e => setManual(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && manual.trim()) go(manual) }} placeholder="Ví dụ TSCD-001" autoCapitalize="characters" /></label>
       <button disabled={!manual.trim()} onClick={() => go(manual)}>Mở máy</button>
     </section>
-    <MobileTimesheet />
+    {timesheet && <MobileTimesheet />}
     </>
   )
 }
@@ -131,9 +135,10 @@ function AssetPage({ code }: { code: string }) {
   const [repairs, setRepairs] = useState<Repair[]>([])
   const [form, setForm] = useState({ priority: 'Medium', description: '', files: [] as File[] })
   const [info, setInfo] = useState('')
-  const [failed, setFailed] = useState<{ id: string; number: string; files: File[] } | null>(null)   // ảnh chưa gửi được của phiếu đã lập
+  const [photos, setPhotos] = useState<{ id: string; number: string; items: PhotoItem[] } | null>(null)   // ảnh của phiếu vừa lập: ảnh nào đã nhận, ảnh nào còn thiếu
   const { busy, error, run, setError } = useAction()
   const pick = useRef<HTMLInputElement>(null)
+  const canReport = usePermission('asset.manage')
   const load = useCallback(() => run(async () => {
     const all = await get<Asset[]>(`/assets?asOf=${today()}`)
     const a = all.find(x => x.code.toLowerCase() === code.toLowerCase() && x.status !== 'Disposed') ?? all.find(x => x.code.toLowerCase() === code.toLowerCase()) ?? null
@@ -151,16 +156,14 @@ function AssetPage({ code }: { code: string }) {
     const r = await post<{ id: string; number: string }>('/assets/maintenance/requests', { assetId: asset.id, priority: form.priority, description: form.description })
     const files = form.files
     setForm({ priority: 'Medium', description: '', files: [] })   // phiếu đã có số: từ đây chỉ còn gửi ảnh, không gửi lại yêu cầu
-    await sendPhotos({ id: r.id, number: r.number, files }, files.length)
+    await deliver({ id: r.id, number: r.number, items: photoItems(files) })
     await load()
   })
-  const sendPhotos = async (t: { id: string; number: string; files: File[] }, total: number) => {
-    const left: File[] = []
-    for (const f of t.files) { try { await uploadPhoto('maintenance_request', t.id, f) } catch { left.push(f) } }
-    setFailed(left.length ? { ...t, files: left } : null)
-    setInfo(`Đã gửi báo sự cố ${t.number}${total ? ` kèm ${t.files.length - left.length}/${total} ảnh` : ''}.`)
+  const deliver = async (t: { id: string; number: string; items: PhotoItem[] }) => {
+    const items = await sendPhotos(t.items, i => uploadPhoto('maintenance_request', t.id, i.file, i.id), x => setPhotos({ ...t, items: x }))
+    setPhotos(notSent(items).length ? { ...t, items } : null)
+    setInfo(`Đã gửi báo sự cố ${t.number}${items.length ? ` kèm ${items.length - notSent(items).length}/${items.length} ảnh` : ''}.`)
   }
-  const resend = () => run(async () => { if (failed) { await sendPhotos(failed, failed.files.length); await load() } })
 
   if (asset === undefined) return <section className="panel"><ErrorBox error={error} /><span className="muted">Đang tải…</span></section>
   if (asset === null) return <section className="panel"><ErrorBox error={error} /><div className="msg error">Không tìm thấy tài sản mã “{code}”.</div><a href="#/m">← Quét / nhập mã khác</a></section>
@@ -172,13 +175,11 @@ function AssetPage({ code }: { code: string }) {
         <div className="muted">{asset.code} · {asset.class === 'FixedAsset' ? 'TSCĐ' : 'CCDC'}{asset.status !== 'Active' ? ` · ${asset.status}` : ''}</div>
         {assign?.department && <div>Bộ phận: <b>{assign.department}</b>{assign.custodian ? ` · người giữ ${assign.custodian}` : ''}{assign.location ? ` · ${assign.location}` : ''}</div>}
       </section>
-      <section className="panel">
+      {canReport && <section className="panel">
         <h3>Báo sự cố</h3>
         <ErrorBox error={error} />
         {info && !error && <div className="msg ok">{info}</div>}
-        {failed && <div className="msg error">Ảnh chưa gửi được: {failed.files.map(f => f.name).join(', ')}. Phiếu {failed.number} đã lập rồi, chỉ cần gửi lại ảnh.
-          <div className="photo-row"><button type="button" className="primary" disabled={busy} onClick={resend}>Gửi lại {failed.files.length} ảnh</button>
-            <button type="button" disabled={busy} onClick={() => setFailed(null)}>Bỏ ảnh này</button></div></div>}
+        {photos && <PhotoQueue items={photos.items} busy={busy} onRetry={() => run(async () => { await deliver(photos); await load() })} onDrop={() => setPhotos(null)} />}
         <label>Mức độ<select value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })}>{Object.entries(PRIORITY_VI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label>Hiện tượng<textarea rows={3} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Máy kêu to, rò dầu, không khởi động…" /></label>
         <div className="photo-row">
@@ -187,7 +188,8 @@ function AssetPage({ code }: { code: string }) {
           {form.files.length > 0 && <button type="button" onClick={() => setForm({ ...form, files: [] })}>Bỏ ảnh</button>}
         </div>
         <button className="primary" disabled={busy || !form.description.trim()} onClick={send}>{busy ? 'Đang gửi…' : 'Gửi báo sự cố'}</button>
-      </section>
+      </section>}
+      {!canReport && <ErrorBox error={error} />}
       {repairs.length > 0 && <section className="panel"><h3>Phiếu thi công đang xử lý</h3>
         {repairs.map(r => <div key={r.id} className="m-card"><b>{r.number}</b> · {REPAIR_VI[r.status] ?? r.status}{r.assignedTech ? ` · ${r.assignedTech}` : ''}<div>{r.description}</div>
           <Photos entityType="asset_repair" entityId={r.id} /></div>)}</section>}

@@ -126,7 +126,7 @@ public sealed class DrynessService(HakDbContext db, AuditService audit, IClock c
 
     public async Task<IReadOnlyList<DailyRateView>> DailyRatesAsync(SessionContext ctx, Guid? itemId, DateOnly? fromDate, DateOnly? toDate)
     {
-        ctx.Require(Permissions.ReportView);
+        ctx.RequireAny(Permissions.ReportView, Permissions.StockDocument);
         var q = from r in db.DrynessDailyRates join i in db.Items on r.ItemId equals i.Id
                 where r.CompanyId == ctx.CompanyId && (itemId == null || r.ItemId == itemId) && (fromDate == null || r.Date >= fromDate) && (toDate == null || r.Date <= toDate)
                 select new { r, i.Code };
@@ -208,7 +208,7 @@ public sealed class DrynessService(HakDbContext db, AuditService audit, IClock c
     /// </summary>
     public Task<IReadOnlyList<DrynessSummaryRow>> SummaryAsync(SessionContext ctx, DateOnly from, DateOnly to, Guid? warehouseId = null)
     {
-        ctx.Require(Permissions.ReportView);
+        ctx.RequireAny(Permissions.ReportView, Permissions.StockDocument);   // chỉ có số lượng, không có giá trị
         return SummaryCoreAsync(ctx.CompanyId, from, to, warehouseId);
     }
 
@@ -301,7 +301,7 @@ public sealed class DrynessService(HakDbContext db, AuditService audit, IClock c
     /// </summary>
     public async Task<IReadOnlyList<PendingMeasurement>> PendingAsync(SessionContext ctx)
     {
-        ctx.Require(Permissions.ReportView);
+        ctx.RequireAny(Permissions.ReportView, Permissions.StockDocument);
         var rows = await (from d in db.StockDocuments
                           join l in db.StockDocumentLines on d.Id equals l.DocumentId
                           join i in db.Items on l.ItemId equals i.Id
@@ -319,7 +319,7 @@ public sealed class DrynessService(HakDbContext db, AuditService audit, IClock c
     /// <summary>All measurements (active and superseded) for audit, newest first.</summary>
     public async Task<IReadOnlyList<MeasurementView>> HistoryAsync(SessionContext ctx, Guid? documentId = null)
     {
-        ctx.Require(Permissions.ReportView);
+        ctx.RequireAny(Permissions.ReportView, Permissions.StockDocument);
         var q = from m in db.StockMeasurements
                 join d in db.StockDocuments on m.DocumentId equals d.Id
                 join l in db.StockDocumentLines on new { m.DocumentId, m.LineNo } equals new { l.DocumentId, l.LineNo }

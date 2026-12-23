@@ -49,6 +49,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
     public DbSet<UserCompanyRole> UserCompanyRoles => Set<UserCompanyRole>();
+    public DbSet<AccessModeState> AccessModes => Set<AccessModeState>();
     public DbSet<LoginSession> LoginSessions => Set<LoginSession>();
     public DbSet<LoginThrottle> LoginThrottles => Set<LoginThrottle>();
     public DbSet<AuditChainAnchor> AuditChainAnchors => Set<AuditChainAnchor>();
@@ -171,6 +172,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<CostObject> CostObjects => Set<CostObject>();
     public DbSet<ProductionCostRun> ProductionCostRuns => Set<ProductionCostRun>();
     public DbSet<Hak.Domain.Reports.ReportDefinition> ReportDefinitions => Set<Hak.Domain.Reports.ReportDefinition>();
+    public DbSet<Hak.Domain.Reports.ReportNarrative> ReportNarratives => Set<Hak.Domain.Reports.ReportNarrative>();
     public DbSet<Hak.Domain.Reports.ReportSnapshot> ReportSnapshots => Set<Hak.Domain.Reports.ReportSnapshot>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -317,6 +319,13 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId);
             e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId);
             e.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId);
+        });
+        b.Entity<AccessModeState>(e =>
+        {
+            e.ToTable("access_modes");
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.DirectKeyHash).HasMaxLength(64);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerUserId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<LoginSession>(e =>
         {
@@ -689,6 +698,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasOne<Account>().WithMany().HasForeignKey(x => x.AssetAccountId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Account>().WithMany().HasForeignKey(x => x.AccumulatedAccountId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Account>().WithMany().HasForeignKey(x => x.ExpenseAccountId).OnDelete(DeleteBehavior.Restrict);
+            // SupplierId không đặt khóa ngoại: SQLite thêm khóa ngoại phải dựng lại bảng, làm mất trigger bất biến của thẻ tài sản. AssetService kiểm tra nhà cung cấp thuộc công ty.
+            e.Property(x => x.QuantityUnit).HasMaxLength(30); e.Property(x => x.ContractRef).HasMaxLength(100);
             e.HasMany(x => x.CostSources).WithOne().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.Code).HasMaxLength(30);
             e.Property(x => x.Name).HasMaxLength(250);
@@ -923,7 +934,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         });
         b.Entity<AssetExpenseSplit>(e =>
         {
-            e.HasIndex(x => new { x.AssetId, x.ExpenseAccountId, x.Label }).IsUnique();
+            e.HasIndex(x => new { x.AssetId, x.EffectiveFrom, x.ExpenseAccountId, x.Label }).IsUnique();
+            e.Property(x => x.EffectiveFrom).HasDefaultValue(DateOnly.MinValue);
             e.HasOne<LongTermAsset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Account>().WithMany().HasForeignKey(x => x.ExpenseAccountId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -1004,6 +1016,16 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.Property(x => x.Code).HasMaxLength(30);
         });
         b.Entity<Hak.Domain.Reports.ReportCheck>(e => { e.ToTable("report_checks"); e.HasIndex(x => new { x.DefinitionId, x.LineNo }).IsUnique(); });
+        b.Entity<Hak.Domain.Reports.ReportNarrative>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.FromDate, x.ToDate, x.Section, x.Version }).IsUnique();
+            e.Property(x => x.Section).HasMaxLength(30);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.ResponsiblePerson).HasMaxLength(200);
+            e.Property(x => x.SourceReference).HasMaxLength(500);
+            e.Property(x => x.RelatedLines).HasMaxLength(200);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+        });
         b.Entity<Hak.Domain.Reports.ReportSnapshot>(e =>
         {
             e.HasIndex(x => new { x.CompanyId, x.DefinitionCode, x.ToDate });
@@ -1193,6 +1215,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<CashCountLine>().Property(x => x.Denomination).HasConversion(money);
         b.Entity<LongTermAsset>().Property(x => x.DecliningFactor).HasConversion(moneyNullable);
         b.Entity<LongTermAsset>().Property(x => x.TotalUnits).HasConversion(moneyNullable);
+        b.Entity<LongTermAsset>().Property(x => x.Quantity).HasConversion(moneyNullable);
         b.Entity<DepreciationEntrySplit>().Property(x => x.Amount).HasConversion(money);
         b.Entity<LoanContract>().Property(x => x.ContractAmount).HasConversion(money);
         b.Entity<LoanScheduleItem>().Property(x => x.PrincipalDue).HasConversion(money);

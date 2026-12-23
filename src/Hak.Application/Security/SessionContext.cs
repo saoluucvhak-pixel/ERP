@@ -24,6 +24,14 @@ public sealed record SessionContext(
             throw new DomainException(ErrorCodes.Forbidden, $"Người dùng không có quyền '{permission}' tại công ty này.");
     }
 
+    /// <summary>Đủ MỘT trong các quyền là được (màn dùng chung cho nhiều công việc). Quyền thỏa mãn được ghi lại như <see cref="Require"/>.</summary>
+    public void RequireAny(params ReadOnlySpan<string> anyOf)
+    {
+        foreach (var p in anyOf) if (Permissions.Contains(p)) { Tracker.Value?.Add(p); return; }
+        Tracker.Value?.Add(anyOf[0]);
+        throw new DomainException(ErrorCodes.Forbidden, $"Người dùng không có quyền '{string.Join("' hoặc '", anyOf!)}' tại công ty này.");
+    }
+
     public void RequireCompany(Guid companyId)
     {
         if (companyId != CompanyId)

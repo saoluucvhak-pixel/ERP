@@ -15,10 +15,25 @@ namespace Hak.Application.Settlement;
 
 public sealed record OpenItem(Guid JournalLineId, Guid VoucherId, string VoucherNumber, string VoucherType, DateOnly PostingDate, DateOnly DueDate,
     Guid AccountId, Guid PartnerId, Side Side, decimal Amount, decimal Allocated, decimal Open, string? Description,
-    string? ForeignCurrency = null, decimal? ForeignAmount = null, decimal? OpenForeign = null);
+    string? ForeignCurrency = null, decimal? ForeignAmount = null, decimal? OpenForeign = null, int LineNo = 0,
+    Guid? OriginLineId = null, string? OriginVoucherNumber = null)
+{
+    /// <summary>Dòng còn phải theo dõi: còn tiền hạch toán, hoặc còn nguyên tệ dù phần quy đổi đã làm tròn về 0.</summary>
+    public bool HasOpen => Open != 0 || (OpenForeign ?? 0) != 0;
+}
+
+/// <summary>Một cặp ghép tự động, kèm số còn lại của mỗi khoản sau khi ghép.</summary>
+public sealed record AutoAllocationPair(Guid DebitLineId, string DebitVoucherNumber, DateOnly DueDate, Guid CreditLineId, string CreditVoucherNumber, DateOnly CreditDate,
+    decimal Amount, decimal DebitAfter, decimal CreditAfter);
+/// <summary>Khoản chưa dùng hết: số mở tại ngày xem, số còn được phép phân bổ và số còn lại sau khi ghép.</summary>
+public sealed record AutoAllocationRest(Guid JournalLineId, string VoucherNumber, Side Side, decimal Open, decimal Usable, decimal After);
+public sealed record AutoAllocationPlan(DateOnly Date, IReadOnlyList<AutoAllocationPair> Pairs, IReadOnlyList<AutoAllocationRest> Rest, decimal Total);
+public sealed record AutoAllocationExpected(Guid DebitLineId, Guid CreditLineId, decimal Amount);
+
+public sealed record AllocationPage(IReadOnlyList<AllocationRow> Rows, int Total);
 
 public sealed record AllocationRow(Guid Id, DateOnly AllocationDate, decimal Amount, decimal? ForeignAmount, string Origin, bool IsActive, string? VoidReason,
-    string DebitVoucherNumber, string CreditVoucherNumber, DateTime CreatedAt);
+    string DebitVoucherNumber, string CreditVoucherNumber, DateTime CreatedAt, string? OwnedBy = null);
 
 public sealed record AgingRow(Guid PartnerId, string PartnerCode, string PartnerName, decimal NotDue, IReadOnlyList<decimal> Buckets,
     decimal OpenObligations, decimal UnappliedCredits, decimal Net);
@@ -135,6 +150,7 @@ public sealed class SettlementService(HakDbContext db, AuditService audit, ICloc
             var a = await db.SettlementAllocations.FirstOrDefaultAsync(x => x.Id == allocationId && x.CompanyId == ctx.CompanyId)
                     ?? throw new DomainException(ErrorCodes.NotFound, "Phân bổ không tồn tại.");
             if (!a.IsActive) throw new DomainException(ErrorCodes.InvalidStateTransition, "Phân bổ đã bị hủy trước đó.");
+            if (await OwnedByAsync(a) is { } owner) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phân bổ này do {owner} tạo ra; hủy riêng sẽ làm lệch công nợ với nghiệp vụ nguồn. Đảo hoặc hủy ở nghiệp vụ đó.");
             await RequireOpenPeriodAsync(ctx.CompanyId, a.AllocationDate);
             Void(a, ctx.UserId, reason);
             await audit.AppendAsync(ctx.CompanyId, ctx, "settlement.void", "settlement_allocation", a.Id.ToString(), new { reason, a.Amount });
@@ -142,32 +158,75 @@ public sealed class SettlementService(HakDbContext db, AuditService audit, ICloc
         });
     }
 
+    /// <summary>Nghiệp vụ hệ thống sở hữu phân bổ (đảo, đánh giá lại, thay thế hóa đơn, chiết khấu, chứng từ phân hệ, khoản ngoại tệ); null khi được phép hủy riêng.</summary>
+    private async Task<string?> OwnedByAsync(SettlementAllocation a)
+    {
+        var v = await db.Vouchers.AsNoTracking().Where(x => x.Id == a.SourceVoucherId).Select(x => new { x.Number, x.VoucherType, x.SourceSystem }).FirstOrDefaultAsync();
+        return OwnedBy(a, v is null ? null : (v.Number, v.VoucherType, v.SourceSystem));
+    }
+
+    private static string? OwnedBy(SettlementAllocation a, (string Number, string VoucherType, string? SourceSystem)? source)
+    {
+        if (a.Origin is SettlementOrigins.Manual or SettlementOrigins.Auto) return null;
+        if (a.Origin == SettlementOrigins.Reversal) return "bút toán đảo";
+        if (a.Origin == SettlementOrigins.InvoiceReplacement) return "hóa đơn thay thế";
+        if (source is not { } v) return null;
+        if (v.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation) return $"bút toán đánh giá lại ngoại tệ {v.Number}";
+        if (v.SourceSystem?.StartsWith("HAK.", StringComparison.Ordinal) == true) return $"chứng từ {v.Number} của phân hệ nghiệp vụ";
+        return a.ForeignAmount is not null ? $"chứng từ thanh toán ngoại tệ {v.Number}" : null;
+    }
+
     /// <summary>
-    /// Matches the oldest open credits against the oldest open obligations (by due date, then posting date). Functional-currency
-    /// items only: foreign items carry different book rates, so their matching produces FX differences and needs a voucher.
+    /// Danh sách ghép tự động: khoản đến hạn trước dùng trước (hạn nợ → ngày ghi sổ → số chứng từ → số dòng), chỉ khoản đồng tiền hạch toán. Khoản ngoại tệ có tỷ giá ghi sổ riêng
+    /// nên phải ghép bằng chứng từ có dòng chênh lệch tỷ giá. Số dùng để ghép là số còn được phép phân bổ từ ngày chọn, có thể nhỏ hơn số mở tại ngày đó vì các phân bổ sau ngày.
     /// </summary>
-    public async Task<IReadOnlyList<SettlementAllocation>> AutoAllocateAsync(SessionContext ctx, Guid accountId, Guid partnerId, DateOnly date)
+    public async Task<AutoAllocationPlan> PreviewAutoAsync(SessionContext ctx, Guid accountId, Guid partnerId, DateOnly date)
+    {
+        ctx.Require(Permissions.ReportView);
+        return await AutoPlanAsync(ctx.CompanyId, accountId, partnerId, date);
+    }
+
+    private async Task<AutoAllocationPlan> AutoPlanAsync(Guid companyId, Guid accountId, Guid partnerId, DateOnly date)
+    {
+        var items = (await OpenItemsCoreAsync(companyId, accountId, partnerId, date)).Where(i => i.ForeignCurrency is null && i.Open > 0)
+            .OrderBy(i => i.DueDate).ThenBy(i => i.PostingDate).ThenBy(i => i.VoucherNumber, StringComparer.Ordinal).ThenBy(i => i.LineNo).ThenBy(i => i.JournalLineId).ToList();
+        var usable = new Dictionary<Guid, decimal>();
+        foreach (var i in items)
+        {
+            var line = await FindLineAsync(companyId, i.JournalLineId);
+            usable[i.JournalLineId] = Math.Max(0, Math.Min(i.Open, Math.Min(await OpenAmountAsync(line), (await LeastOpenFromAsync(line, date)).Amount)));
+        }
+        var debits = new Queue<OpenItem>(items.Where(i => i.Side == Side.Debit && usable[i.JournalLineId] > 0));
+        var credits = new Queue<OpenItem>(items.Where(i => i.Side == Side.Credit && usable[i.JournalLineId] > 0));
+        var left = new Dictionary<Guid, decimal>(usable);
+        var pairs = new List<AutoAllocationPair>();
+        while (debits.TryPeek(out var d) && credits.TryPeek(out var c))
+        {
+            var amt = Math.Min(left[d.JournalLineId], left[c.JournalLineId]);
+            left[d.JournalLineId] -= amt; left[c.JournalLineId] -= amt;
+            pairs.Add(new AutoAllocationPair(d.JournalLineId, d.VoucherNumber, d.DueDate, c.JournalLineId, c.VoucherNumber, c.PostingDate, amt, left[d.JournalLineId], left[c.JournalLineId]));
+            if (left[d.JournalLineId] == 0) debits.Dequeue();
+            if (left[c.JournalLineId] == 0) credits.Dequeue();
+        }
+        var rest = items.Where(i => left[i.JournalLineId] > 0 || usable[i.JournalLineId] < i.Open)
+            .Select(i => new AutoAllocationRest(i.JournalLineId, i.VoucherNumber, i.Side, i.Open, usable[i.JournalLineId], left[i.JournalLineId])).ToList();
+        return new AutoAllocationPlan(date, pairs, rest, pairs.Sum(p => p.Amount));
+    }
+
+    /// <summary>Ghi các cặp của <see cref="PreviewAutoAsync"/>. <paramref name="expected"/>: danh sách người dùng đã xem; số liệu đổi thì từ chối để xem lại.</summary>
+    public async Task<IReadOnlyList<SettlementAllocation>> AutoAllocateAsync(SessionContext ctx, Guid accountId, Guid partnerId, DateOnly date, IReadOnlyList<AutoAllocationExpected>? expected = null)
     {
         ctx.Require(Permissions.SettlementManage);
         return await db.InTransactionAsync(async () =>
         {
             await RequireOpenPeriodAsync(ctx.CompanyId, date);
-            var items = (await OpenItemsCoreAsync(ctx.CompanyId, accountId, partnerId, date)).Where(i => i.ForeignCurrency is null).ToList();
-            var debits = new Queue<OpenItem>(items.Where(i => i.Side == Side.Debit && i.Open > 0).OrderBy(i => i.DueDate).ThenBy(i => i.PostingDate).ThenBy(i => i.VoucherNumber));
-            var credits = new Queue<OpenItem>(items.Where(i => i.Side == Side.Credit && i.Open > 0).OrderBy(i => i.DueDate).ThenBy(i => i.PostingDate).ThenBy(i => i.VoucherNumber));
+            var plan = await AutoPlanAsync(ctx.CompanyId, accountId, partnerId, date);
+            if (expected is not null && !expected.SequenceEqual(plan.Pairs.Select(p => new AutoAllocationExpected(p.DebitLineId, p.CreditLineId, p.Amount))))
+                throw new DomainException(ErrorCodes.ConcurrencyConflict, "Công nợ đã thay đổi sau khi xem trước; xem lại danh sách ghép rồi mới ghi.");
             var created = new List<SettlementAllocation>();
-            decimal dRem = 0, cRem = 0;
-            OpenItem? d = null, c = null;
-            while (true)
-            {
-                if (d is null || dRem == 0) { if (!debits.TryDequeue(out d)) break; dRem = d.Open; }
-                if (c is null || cRem == 0) { if (!credits.TryDequeue(out c)) break; cRem = c.Open; }
-                var amt = Math.Min(dRem, cRem);
-                var debitLine = await FindLineAsync(ctx.CompanyId, d.JournalLineId);
-                var creditLine = await FindLineAsync(ctx.CompanyId, c.JournalLineId);
-                created.Add(await AllocateCoreAsync(ctx.CompanyId, debitLine, creditLine, amt, date, SettlementOrigins.Auto, null, ctx.UserId));
-                dRem -= amt; cRem -= amt;
-            }
+            foreach (var p in plan.Pairs)
+                created.Add(await AllocateCoreAsync(ctx.CompanyId, await FindLineAsync(ctx.CompanyId, p.DebitLineId), await FindLineAsync(ctx.CompanyId, p.CreditLineId), p.Amount, date,
+                    SettlementOrigins.Auto, null, ctx.UserId));
             await audit.AppendAsync(ctx.CompanyId, ctx, "settlement.auto", "partner", partnerId.ToString(),
                 new { accountId, date, count = created.Count, total = created.Sum(x => x.Amount) });
             await db.SaveChangesAsync();
@@ -181,22 +240,32 @@ public sealed class SettlementService(HakDbContext db, AuditService audit, ICloc
     {
         ctx.Require(Permissions.ReportView);
         var items = await OpenItemsCoreAsync(ctx.CompanyId, accountId, partnerId, asOf);
-        return includeSettled ? items : items.Where(i => i.Open != 0).ToList();
+        return includeSettled ? items : items.Where(i => i.HasOpen).ToList();
     }
 
     /// <summary>Allocations (active and voided) of one account + partner, newest first, with the vouchers on both sides.</summary>
     public async Task<IReadOnlyList<AllocationRow>> AllocationsAsync(SessionContext ctx, Guid accountId, Guid partnerId, int take = 200)
+        => (await AllocationPageAsync(ctx, accountId, partnerId, null, null, 0, take)).Rows;
+
+    /// <summary>Lịch sử phân bổ theo trang, có tổng số dòng; lọc theo ngày phân bổ. OwnedBy khác null: phân bổ do nghiệp vụ nguồn sở hữu, không hủy riêng được.</summary>
+    public async Task<AllocationPage> AllocationPageAsync(SessionContext ctx, Guid accountId, Guid partnerId, DateOnly? from, DateOnly? to, int skip, int take)
     {
         ctx.Require(Permissions.ReportView);
-        var rows = await db.SettlementAllocations.AsNoTracking()
-            .Where(a => a.CompanyId == ctx.CompanyId && a.AccountId == accountId && a.PartnerId == partnerId)
-            .OrderByDescending(a => a.CreatedAt).Take(Math.Clamp(take, 1, 1000)).ToListAsync();
+        var q = db.SettlementAllocations.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.AccountId == accountId && a.PartnerId == partnerId);
+        if (from is not null) q = q.Where(a => a.AllocationDate >= from);
+        if (to is not null) q = q.Where(a => a.AllocationDate <= to);
+        var total = await q.CountAsync();
+        var rows = await q.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id).Skip(Math.Max(0, skip)).Take(Math.Clamp(take, 1, 1000)).ToListAsync();
         var lineIds = rows.SelectMany(a => new[] { a.DebitLineId, a.CreditLineId }).Distinct().ToList();
         var numbers = await (from l in db.JournalLines.AsNoTracking().Where(l => lineIds.Contains(l.Id))
                              join e in db.JournalEntries.AsNoTracking() on l.JournalEntryId equals e.Id
                              select new { l.Id, e.VoucherNumber }).ToDictionaryAsync(x => x.Id, x => x.VoucherNumber);
-        return rows.Select(a => new AllocationRow(a.Id, a.AllocationDate, a.Amount, a.ForeignAmount, a.Origin, a.IsActive, a.VoidReason,
-            numbers.GetValueOrDefault(a.DebitLineId, ""), numbers.GetValueOrDefault(a.CreditLineId, ""), a.CreatedAt)).ToList();
+        var sourceIds = rows.Where(a => a.SourceVoucherId is not null).Select(a => a.SourceVoucherId!.Value).Distinct().ToList();
+        var sources = (await db.Vouchers.AsNoTracking().Where(v => sourceIds.Contains(v.Id)).Select(v => new { v.Id, v.Number, v.VoucherType, v.SourceSystem }).ToListAsync())
+            .ToDictionary(v => v.Id, v => (v.Number, v.VoucherType, v.SourceSystem));
+        return new AllocationPage(rows.Select(a => new AllocationRow(a.Id, a.AllocationDate, a.Amount, a.ForeignAmount, a.Origin, a.IsActive, a.VoidReason,
+            numbers.GetValueOrDefault(a.DebitLineId, ""), numbers.GetValueOrDefault(a.CreditLineId, ""), a.CreatedAt,
+            OwnedBy(a, a.SourceVoucherId is { } sid && sources.TryGetValue(sid, out var sv) ? sv : null))).ToList(), total);
     }
 
     /// <summary>Tuổi nợ của mọi TK phải thu / phải trả trong một lần gọi (màn hình Tổng quan); TK không lập được báo cáo thì bỏ qua.</summary>
@@ -331,6 +400,17 @@ public sealed class SettlementService(HakDbContext db, AuditService audit, ICloc
         if (amount > dOpen || amount > cOpen)
             throw new DomainException(ErrorCodes.SettlementExceedsOpen,
                 $"Số phân bổ {amount} vượt số còn lại (Nợ còn {dOpen}, Có còn {cOpen}). Phần vượt phải để là khoản ứng trước chưa phân bổ.");
+        // Phân bổ lùi ngày: một phân bổ đã hủy do đảo ở ngày sau vẫn còn hiệu lực cho tới ngày đảo, nên số mở tại các ngày ở giữa có thể nhỏ hơn hiện nay.
+        // Phân bổ do chính bút toán đảo sinh ra thì không chặn: ngày đảo đã được kiểm ở chứng từ, và số dư theo đối tượng vẫn khớp sổ tại từng ngày.
+        var systemPair = origin == SettlementOrigins.Reversal;
+        var dLeast = systemPair ? (Amount: amount, At: date) : await LeastOpenFromAsync(debit, date);
+        var cLeast = systemPair ? (Amount: amount, At: date) : await LeastOpenFromAsync(credit, date);
+        if (amount > dLeast.Amount || amount > cLeast.Amount)
+        {
+            var worst = dLeast.Amount <= cLeast.Amount ? dLeast : cLeast;
+            throw new DomainException(ErrorCodes.SettlementExceedsOpen,
+                $"Ngày phân bổ {date.Vn()} làm số mở bị âm: tại ngày {worst.At.Vn()} chỉ còn phân bổ được {worst.Amount.Vn()} (có chứng từ đảo sau ngày này). Chọn ngày phân bổ muộn hơn.");
+        }
         if (debit.ForeignCurrency is null) foreignAmount = null;
         else
         {
@@ -383,6 +463,28 @@ public sealed class SettlementService(HakDbContext db, AuditService audit, ICloc
         return (fromDb.Sum(s => s.Amount) + pending.Sum(t => t.Amount), fromDb.Sum(s => s.ForeignAmount ?? 0) + pending.Sum(t => t.ForeignAmount ?? 0));
     }
 
+    /// <summary>
+    /// Số nhỏ nhất còn mở của một dòng tính từ <paramref name="date"/> trở đi: phân bổ đã hủy do đảo có hiệu lực đến trước ngày đảo, phân bổ đang hiệu lực tính ở mọi ngày
+    /// (kể cả phân bổ có ngày muộn hơn). Đây là số được phép phân bổ tại ngày đó, khác với số mở chỉ để xem.
+    /// </summary>
+    internal async Task<(decimal Amount, DateOnly At)> LeastOpenFromAsync(JournalLine line, DateOnly date)
+    {
+        var tracked = db.ChangeTracker.Entries<SettlementAllocation>().Select(e => e.Entity)
+            .Where(a => a.DebitLineId == line.Id || a.CreditLineId == line.Id).ToDictionary(a => a.Id);
+        var stored = await db.SettlementAllocations.AsNoTracking()
+            .Where(a => (a.DebitLineId == line.Id || a.CreditLineId == line.Id) && (a.VoidedAt == null || a.VoidEffectiveDate > date)).ToListAsync();
+        var all = stored.Where(a => !tracked.ContainsKey(a.Id)).Concat(tracked.Values.Where(a => a.VoidedAt == null || a.VoidEffectiveDate > date)).ToList();
+        var active = all.Where(a => a.VoidedAt == null).Sum(a => a.Amount);
+        var ended = all.Where(a => a.VoidedAt != null).ToList();
+        var worst = (Amount: line.Amount - active, At: date);
+        foreach (var at in ended.Select(a => a.AllocationDate > date ? a.AllocationDate : date).Distinct().Order())
+        {
+            var open = line.Amount - active - ended.Where(a => a.AllocationDate <= at && a.VoidEffectiveDate > at).Sum(a => a.Amount);
+            if (open < worst.Amount) worst = (open, at);
+        }
+        return worst;
+    }
+
     private async Task<List<OpenItem>> OpenItemsCoreAsync(Guid companyId, Guid accountId, Guid? partnerId, DateOnly asOf)
     {
         var q = from l in db.JournalLines
@@ -405,13 +507,48 @@ public sealed class SettlementService(HakDbContext db, AuditService audit, ICloc
             allocatedForeign[a.DebitLineId] = allocatedForeign.GetValueOrDefault(a.DebitLineId) + (a.ForeignAmount ?? 0);
             allocatedForeign[a.CreditLineId] = allocatedForeign.GetValueOrDefault(a.CreditLineId) + (a.ForeignAmount ?? 0);
         }
+        var origins = await OriginLinesAsync(companyId, lines.Where(x => x.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation).Select(x => x.l.Id).ToList());
         return lines.Select(x =>
         {
+            var hasOrigin = origins.TryGetValue(x.l.Id, out var origin);
             var alloc = allocated.GetValueOrDefault(x.l.Id);
             return new OpenItem(x.l.Id, x.VoucherId, x.VoucherNumber, x.VoucherType, x.l.PostingDate, x.l.DueDate ?? x.l.PostingDate,
                 x.l.AccountId, x.l.PartnerId!.Value, x.l.Side, x.l.Amount, alloc, x.l.Amount - alloc, x.l.Description,
-                x.l.ForeignCurrency, x.l.ForeignAmount, x.l.ForeignCurrency is null ? null : (x.l.ForeignAmount ?? 0) - allocatedForeign.GetValueOrDefault(x.l.Id));
-        }).OrderBy(i => i.PostingDate).ThenBy(i => i.VoucherNumber).ToList();
+                x.l.ForeignCurrency, x.l.ForeignAmount, x.l.ForeignCurrency is null ? null : (x.l.ForeignAmount ?? 0) - allocatedForeign.GetValueOrDefault(x.l.Id), x.l.LineNo,
+                hasOrigin ? origin.LineId : null, hasOrigin ? origin.VoucherNumber : null);
+        }).OrderBy(i => i.PostingDate).ThenBy(i => i.VoucherNumber).ThenBy(i => i.LineNo).ToList();
+    }
+
+    /// <summary>
+    /// Dòng công nợ gốc (hóa đơn) của các dòng do đánh giá lại ngoại tệ mở ra. Bút toán đánh giá lại luôn ghi cặp liền nhau: dòng tất toán trỏ về khoản cũ, dòng kế tiếp mở lại
+    /// đúng số nguyên tệ đó; nên đi ngược qua dòng liền trước, lặp lại khi đã đánh giá nhiều kỳ.
+    /// </summary>
+    internal async Task<Dictionary<Guid, (Guid LineId, string VoucherNumber)>> OriginLinesAsync(Guid companyId, IReadOnlyCollection<Guid> revaluedLineIds)
+    {
+        var result = new Dictionary<Guid, (Guid, string)>();
+        var current = revaluedLineIds.ToDictionary(id => id, id => id);   // dòng hỏi → dòng đang xét
+        while (current.Count > 0)
+        {
+            var ids = current.Values.Distinct().ToList();
+            var rows = await (from l in db.JournalLines.AsNoTracking()
+                              join e in db.JournalEntries.AsNoTracking() on l.JournalEntryId equals e.Id
+                              where l.CompanyId == companyId && ids.Contains(l.Id)
+                              select new { l.Id, l.LineNo, l.AccountId, l.PartnerId, e.VoucherId, e.VoucherNumber, e.VoucherType }).ToListAsync();
+            var byId = rows.ToDictionary(r => r.Id);
+            var vouchers = rows.Where(r => r.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation).Select(r => r.VoucherId).Distinct().ToList();
+            var closing = (await db.VoucherLines.AsNoTracking().Where(l => vouchers.Contains(l.VoucherId) && l.SettleJournalLineId != null)
+                .Select(l => new { l.VoucherId, l.LineNo, l.AccountId, l.PartnerId, Target = l.SettleJournalLineId!.Value }).ToListAsync()).ToDictionary(l => (l.VoucherId, l.LineNo));
+            var next = new Dictionary<Guid, Guid>();
+            foreach (var (asked, at) in current)
+            {
+                if (!byId.TryGetValue(at, out var r)) continue;
+                if (r.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation && closing.TryGetValue((r.VoucherId, r.LineNo - 1), out var c) && c.AccountId == r.AccountId && c.PartnerId == r.PartnerId)
+                    next[asked] = c.Target;
+                else if (at != asked) result[asked] = (r.Id, r.VoucherNumber);
+            }
+            current = next;
+        }
+        return result;
     }
 
     private async Task RequireOpenPeriodAsync(Guid companyId, DateOnly date)

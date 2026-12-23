@@ -156,7 +156,7 @@ public sealed partial class InvoiceService
                 if (period is null || period.Status != Domain.Organization.PeriodStatus.Open)
                     throw new DomainException(ErrorCodes.PeriodLocked, "Kỳ tái phân bổ hóa đơn thay thế không mở.");
                 var (debit, credit) = line.Side == Side.Debit ? (line, counter) : (counter, line);
-                var allocation = await settlement.AllocateCoreAsync(ctx.CompanyId, debit, credit, amount, date, "INVOICE_REPLACEMENT", invoice.VoucherId, ctx.UserId, old.ForeignAmount);
+                var allocation = await settlement.AllocateCoreAsync(ctx.CompanyId, debit, credit, amount, date, SettlementOrigins.InvoiceReplacement, invoice.VoucherId, ctx.UserId, old.ForeignAmount);
                 await audit.AppendAsync(ctx.CompanyId, ctx, "invoice.replacement.allocation", "settlement_allocation", allocation.Id.ToString(), new { old.OriginalAllocationId, newAllocationId = allocation.Id, old.CounterLineId, amount, old.ForeignAmount });
                 left -= amount;
             }

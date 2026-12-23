@@ -121,7 +121,7 @@ public sealed class SupplierService(HakDbContext db, OrderService orders, AuditS
     public async Task<TradeOrder> CreateOrderFromReorderAsync(SessionContext ctx, Guid partnerId, IReadOnlyList<ReorderOrderLine> lines, DateOnly? expectedDate = null)
     {
         if (lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Chưa chọn vật tư nào để đặt.");
-        var today = DateOnly.FromDateTime(clock.UtcNow);
+        var today = clock.Today();
         return await orders.CreateAsync(ctx, new OrderInput(InvoiceKind.Purchase, partnerId, today, "Đặt hàng bổ sung theo danh mục cần đặt hàng",
             lines.Select(l => new OrderLineInput(l.ItemId, l.Quantity, l.UnitPrice)).ToList(), expectedDate));
     }

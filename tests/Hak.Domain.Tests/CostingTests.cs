@@ -89,4 +89,30 @@ public class CostingTests
         // Wood chips are measured in tonnes with decimals: 12.5 t worth 25,000,000; issue 2.75 t.
         Assert.Equal(5_500_000m, CostingCalculator.MovingAverage([In(1, 12.5m, 25_000_000)], 2.75m, 0).Value);
     }
+
+    /// <summary>Bộ so sánh ba phương pháp của prompt V13 mục 11.5: tồn 100 × 10.000, nhập 100 × 14.000, xuất 150, nhập 100 × 18.000.</summary>
+    [Fact]
+    public void ThreeMethods_SameData_GiveTheirOwnIssueAndClosingValues()
+    {
+        CostedMovement[] before = [In(1, 100, 1_000_000), In(2, 100, 1_400_000)];
+        const decimal total = 4_200_000m;
+        var fifo = CostingCalculator.Fifo(before, 150, 0).Value;
+        Assert.Equal((1_700_000m, 2_500_000m), (fifo, total - fifo));
+        var moving = CostingCalculator.MovingAverage(before, 150, 0).Value;
+        Assert.Equal((1_800_000m, 2_400_000m), (moving, total - moving));
+        var monthly = Assert.Single(CostingCalculator.MonthlyAverage(100, 1_000_000, 200, 3_200_000, [150], 0));
+        Assert.Equal((2_100_000m, 2_100_000m), (monthly, total - monthly));
+    }
+
+    /// <summary>Kho bình quân: lượng của một lô còn trong kho không vượt mức tồn thấp nhất kể từ khi nhập; phiếu đã đảo coi như không có.</summary>
+    [Fact]
+    public void AverageRemaining_IsCappedByTheLowestStockSinceTheReceipt()
+    {
+        static (long, decimal) M(long s, decimal q) => (s, q);
+        Assert.Equal(40m, CostingCalculator.AverageRemaining([M(1, 100), M(2, -60)], 1));
+        Assert.Equal(0m, CostingCalculator.AverageRemaining([M(1, 100), M(2, -100), M(3, 100)], 1));
+        Assert.Equal(50m, CostingCalculator.AverageRemaining([M(1, 100), M(2, -50), M(3, 100)], 1));
+        Assert.Equal(100m, CostingCalculator.AverageRemaining([M(1, 100), M(2, -50), M(3, 100)], 3));
+        Assert.Equal(100m, CostingCalculator.AverageRemaining([M(1, 30), M(2, 100), M(3, -20)], 2));
+    }
 }

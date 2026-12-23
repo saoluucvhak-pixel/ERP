@@ -35,6 +35,9 @@ export function acknowledgePendingReview() { reviewRequired = false; sessionStor
 
 let onExpired: (() => void) | null = null
 export const setSessionExpiredHandler = (h: (() => void) | null) => { onExpired = h }
+let onForbidden: (() => void) | null = null
+/** Máy chủ từ chối vì thiếu quyền: quyền vừa bị đổi, giao diện tải lại danh sách quyền. */
+export const setForbiddenHandler = (h: (() => void) | null) => { onForbidden = h }
 
 interface Ctx { readonly token: string | null; readonly companyId: string | null; readonly authOwner: string | null }
 const snapshot = (): Ctx => Object.freeze({ token, companyId, authOwner })
@@ -63,7 +66,7 @@ async function send(url: string, init: RequestInit): Promise<Response> {
   try { return await fetch(url, init) }
   catch {
     throw new ApiError(0, 'KHONG_KET_NOI', init.method === 'GET'
-      ? 'Không kết nối được máy chủ HAK. Kiểm tra kết nối và mở lại HAK.'
+      ? 'Không kết nối được máy chủ ERP. Kiểm tra kết nối và mở lại ERP.'
       : 'Mất kết nối khi gửi yêu cầu. Chưa xác định đã xử lý hay chưa; kiểm tra kết quả trước khi thực hiện lại.')
   }
 }
@@ -103,7 +106,7 @@ export function supportsSafeRetry(path: string): boolean {
     const p = new URL(decoded, 'https://hak.invalid').pathname.toLowerCase()
     // Match IdempotencyMiddleware.CallsExternalProvider: calls to the e-invoice provider run outside the idempotency transaction.
     if (/^\/einvoice\/(.*\/)?(issue|retry|process-pending|adjust-information|send)\/?$/.test(p)) return false
-    return !['/auth', '/setup', '/backups', '/admin/backups', '/admin/users', '/me', '/exchange/keys']
+    return !['/auth', '/setup', '/backups', '/admin/backups', '/admin/users', '/admin/access-mode', '/me', '/exchange/keys']
       .some(prefix => p === prefix || p.startsWith(prefix + '/') || ['/backups', '/admin/backups', '/admin/users', '/exchange/keys'].includes(prefix) && p.startsWith(prefix))
   } catch { return false }
 }
@@ -230,6 +233,7 @@ async function apiOnce<T>(method: string, path: string, bodyText: string | undef
   const data = parse(text, res.status)
   if (!res.ok) {
     if (res.status === 401 && ctx.token && sameAuth(ctx) && (data?.code ?? '') === 'UNAUTHENTICATED') { session.setToken(null); onExpired?.() }
+    if (res.status === 403 && sameCtx(ctx) && !path.startsWith('/me/')) onForbidden?.()
     throw new ApiError(res.status, data?.code ?? 'HTTP_' + res.status, data?.message ?? res.statusText, data?.errors ?? [])
   }
   return data as T
@@ -254,4 +258,4 @@ export interface VoucherLine { lineNo: number; accountId: string; side: 'D' | 'C
 export interface Voucher { id: string; number: string; voucherType: string; status: string; voucherDate: string; postingDate: string; description: string; totalDebit: string; totalCredit: string; rowVersion: number; reversesVoucherId: string | null; lines: VoucherLine[]; businessEvent?: string | null; mainAccountId?: string | null; partnerId?: string | null; sourceSystem?: string | null; counterpartyName?: string | null; counterpartyUnit?: string | null }
 export interface TrialBalanceRow { accountId?: string; accountCode: string; accountName: string; openingDebit: string; openingCredit: string; periodDebit: string; periodCredit: string; closingDebit: string; closingCredit: string; level?: number; isGroup?: boolean }
 export interface OpenItem { journalLineId: string; voucherNumber: string; voucherType: string; postingDate: string; dueDate: string; partnerId: string; side: 'Debit' | 'Credit'; amount: string; allocated: string; open: string; description: string | null
-  foreignCurrency?: string | null; foreignAmount?: string | null; openForeign?: string | null }
+  foreignCurrency?: string | null; foreignAmount?: string | null; openForeign?: string | null; originVoucherNumber?: string | null }

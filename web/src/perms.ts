@@ -1,12 +1,26 @@
 import { useSyncExternalStore } from 'react'
 
-/** Quyền của người dùng ở công ty đang chọn (null = chưa tải: chưa ẩn gì, tránh nhấp nháy). Nạp ở App sau khi chọn công ty. */
-let granted: ReadonlySet<string> | null = null
+/** Trạng thái quyền của người dùng ở công ty đang chọn. Đang tải hoặc tải lỗi thì coi như CHƯA có quyền nào; máy chủ vẫn là nơi quyết định cuối cùng. */
+export type PermissionState = 'loading' | 'error' | 'ready'
+let state: PermissionState = 'loading'
+let granted: ReadonlySet<string> = new Set()
 const listeners = new Set<() => void>()
-export const setPermissions = (p: readonly string[] | null) => { granted = p ? new Set(p) : null; listeners.forEach(l => l()) }
-export const hasPermission = (p: string) => granted === null || granted.has(p)
+const subscribe = (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb) } }
 
-/** Hook: có quyền `p` hay không (chưa tải xong thì coi là có; máy chủ vẫn là nơi quyết định cuối cùng với dữ liệu). */
-export function usePermission(p: string): boolean {
-  return useSyncExternalStore(cb => { listeners.add(cb); return () => { listeners.delete(cb) } }, () => hasPermission(p))
+export function setPermissions(p: readonly string[] | 'loading' | 'error') {
+  // Danh sách không đổi thì giữ nguyên tập cũ: màn đang nhập dở không phải dựng lại.
+  if (typeof p !== 'string' && state === 'ready' && p.length === granted.size && p.every(x => granted.has(x))) return
+  state = typeof p === 'string' ? p : 'ready'
+  granted = new Set(typeof p === 'string' ? [] : p)
+  listeners.forEach(l => l())
+}
+export const getPermissionState = () => state
+export const hasPermission = (p: string) => granted.has(p)
+
+/** Hook: có quyền `p` hay không. */
+export function usePermission(p: string): boolean { return useSyncExternalStore(subscribe, () => hasPermission(p)) }
+/** Hook: trạng thái tải và tập quyền hiện tại (tập đổi tham chiếu khi quyền đổi). */
+export function usePermissions(): { state: PermissionState; granted: ReadonlySet<string> } {
+  const g = useSyncExternalStore(subscribe, () => granted), s = useSyncExternalStore(subscribe, () => state)
+  return { state: s, granted: g }
 }

@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Prompt V13: hai cách mở ERP, vai trò, phép tính, khóa sổ, báo cáo — 23/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — phần của prompt V13 chưa có trong PR 120: mở trực tiếp hoặc bằng tài khoản, vai trò kho / bảo trì vào đúng việc, xem trước khấu hao – ngoại tệ – ghép công nợ – kết chuyển, khóa sổ có lý do từng mục, chốt bộ báo cáo cùng mốc sổ, rà phân loại, thuyết minh bằng lời, tên sản phẩm WATER ACCOUNTING OFFLINE ERP. Sáu migration Phase30–35 (SQLite + PostgreSQL). **Chưa làm:** bộ TT133 và chuyển đổi chế độ, hồ sơ TNDN / TNCN, quy trình duyệt tờ khai, sổ nghĩa vụ thuế, XML; ba ứng dụng HAK tham chiếu chưa đối chiếu; phần Windows chưa chạy thử. Chi tiết, kết quả kiểm thử và các câu chờ kế toán trưởng: `docs/audit/2026-12-23-v13-report.md`.
+
 ## Kế thừa dữ liệu giữa các màn, nghiệm thu xuyên phân hệ — 22/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — theo prompt tổng thể: số liệu gắn với đúng điều kiện đã tải (P0-01…07), mở đúng hồ sơ theo ID (P1), chuyển nguồn hợp đồng → đơn → phiếu kho → hóa đơn → thu/chi không gõ lại, lập hóa đơn từng phần, rà 14 nhóm màn hình, kịch bản xuyên kỳ cho hai công ty trùng mã. Không migration, không đổi quyền hay công thức. Kết quả kiểm thử, ma trận và phần tồn đọng: `docs/audit/2026-12-22-data-flow-test-report.md`; bản đồ dữ liệu: `docs/audit/data-flow.md`.

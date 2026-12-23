@@ -30,6 +30,7 @@ public static class ServiceRegistration
         services.AddScoped<AccountingEngine>();
         services.AddScoped<LedgerQueryService>();
         services.AddScoped<AuthService>();
+        services.AddScoped<AccessModeService>();
         services.AddScoped<JournalVoucherPackageService>();
         services.AddScoped<SettlementService>();
         services.AddScoped<PostingRuleService>();
@@ -47,6 +48,8 @@ public static class ServiceRegistration
         services.AddScoped<HomeService>();
         services.AddScoped<Hak.Application.Reports.FinancialAnalysisService>();
         services.AddScoped<Hak.Application.Reports.DashboardOverviewService>();
+        services.AddScoped<Hak.Application.Reports.ClassificationReviewService>();
+        services.AddScoped<Hak.Application.Reports.ReportNarrativeService>();
         services.AddScoped<PayrollPaymentService>();
         services.AddScoped<Hak.Application.Assets.AssetCycleService>();
         services.AddScoped<Hak.Application.Assets.AssetRepairService>();
@@ -89,6 +92,7 @@ public static class ServiceRegistration
         services.AddScoped<Hak.Application.Assets.AssetService>();
         services.AddScoped<Hak.Application.Fx.FxService>();
         services.AddScoped<Hak.Application.Fx.FxPaymentService>();
+        services.AddScoped<Hak.Application.Settlement.DebtOffsetService>();
         services.AddScoped<Hak.Application.Loans.LoanService>();
         services.AddScoped<Hak.Application.Loans.LoanScheduleService>();
         services.AddScoped<Hak.Application.Payroll.PayrollService>();

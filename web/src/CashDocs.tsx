@@ -7,6 +7,7 @@ import { AccountSelect, DoneMsg, ErrorBox, navStore, PartnerSelect, STATUS_VI, T
 import { voucherLink } from './done'
 import { useUnsavedWhenChanged } from './unsaved'
 import { addMoney, daysBefore, formatDate, formatMoney, parseMoney, today } from './money'
+import { who } from './approval'
 
 const EVENTS: Record<string, { value: string; label: string; needsPartner: boolean; needsCounter: boolean }[]> = {
   CR: [{ value: 'CUSTOMER_RECEIPT', label: 'Thu tiền khách hàng', needsPartner: true, needsCounter: false }],
@@ -114,7 +115,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
       <div className="toolbar"><h2>{voucher ? `Sửa ${TYPE_VI[voucher.voucherType]} ${voucher.number}` : 'Thu / Chi tiền'}</h2>{onDone && <button onClick={onDone}>Đóng</button>}<button className="primary" onClick={save} disabled={busy}>Lưu nháp</button></div>
       <FlowStrip steps={[
         { label: 'Lập phiếu thu / chi (nháp)', journal: false, count: 'theo quy tắc định khoản' },
-        { label: 'Gửi duyệt → duyệt (người khác)', journal: false, screen: 'vouchers', count: 'màn Chứng từ' },
+        { label: `Gửi duyệt → duyệt (${who()})`, journal: false, screen: 'vouchers', count: 'màn Chứng từ' },
         { label: 'Ghi sổ (Nhật ký: tiền / đối ứng)', journal: true, screen: 'vouchers', count: 'bù trừ công nợ nếu có' },
         { label: 'Sổ quỹ, đối chiếu', journal: false, screen: 'ledger', count: 'kiểm kê quỹ định kỳ' },
       ]} />

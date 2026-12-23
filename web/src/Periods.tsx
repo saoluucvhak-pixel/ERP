@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
 import { formatDate, formatMoney } from './money'
 import { get, post, type Period, type Voucher } from './api'
-import { DoneMsg, ErrorBox, navStore, useAction } from './common'
+import { askText } from './ask'
+import { DoneMsg, ErrorBox, Modal, navStore, useAction } from './common'
 import { doneOf, voucherLink, type DoneOf, type Info } from './done'
-import { checkLinks } from './closecheck'
+import { checkLinks, confirmationsOf } from './closecheck'
 
 interface CheckItem { code: string; severity: string; title: string; count: number; amount: string | null; detail: string; screen: string }
-interface Checklist { periodId: string; from: string; to: string; periodNo: number; canLock: boolean; items: CheckItem[] }
+interface Checklist { periodId: string; from: string; to: string; periodNo: number; canLock: boolean; items: CheckItem[]; fingerprint: string }
+interface PreviewLine { accountCode: string; accountName: string; side: string; amount: string; partnerName: string | null; description: string }
+interface ClosingPreview { ruleSet: string; effectiveFrom: string; effectiveTo: string | null; lines: PreviewLine[]; total: string; voucherId: string | null; voucherNumber: string | null; voucherStatus: string | null }
+const VOUCHER_VI: Record<string, string> = { Draft: 'nháp', Submitted: 'đã gửi duyệt', Approved: 'đã duyệt, chưa ghi sổ', Posted: 'đã ghi sổ' }
 const SEV_VI: Record<string, string> = { Blocking: 'Lỗi chặn', Confirm: 'Cần xác nhận', CarryOver: 'Chuyển kỳ hợp lệ', Ok: 'Đạt' }
 const SEV_COLOR: Record<string, string> = { Blocking: 'var(--danger)', Confirm: 'var(--warn, #b7791f)', CarryOver: 'var(--muted, #666)', Ok: 'var(--ok, #2f855a)' }
 
@@ -14,11 +18,22 @@ export function PeriodsView() {
   const [periods, setPeriods] = useState<Period[]>([])
   const [info, setInfo] = useState<Info>(null)
   const [check, setCheck] = useState<Checklist | null>(null)
+  const [reasons, setReasons] = useState<Record<string, string>>({})
+  const [preview, setPreview] = useState<{ period: Period; data: ClosingPreview } | null>(null)
   const { busy, error, run } = useAction()
   const load = useCallback(() => run(async () => setPeriods(await get<Period[]>('/periods'))), [run])
   useEffect(() => { load() }, [load])
 
   const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
+
+  const openCheck = (id: string) => run(async () => { setCheck(await get<Checklist>(`/periods/${id}/close-checklist`)); setReasons({}) })
+  const openPreview = (period: Period) => run(async () => setPreview({ period, data: await get<ClosingPreview>(`/closing/preview?periodId=${period.id}`) }))
+  const generate = (p: Period) => act(async () => { const v = await post<Voucher>('/closing/generate', { periodId: p.id }); setPreview(null); return v },
+    (v: Voucher) => ({ text: `Đã tạo chứng từ kết chuyển ${v.number} (Nháp). Duyệt và ghi sổ ở màn hình Chứng từ.`, links: [voucherLink(v.id, v.number)] }))
+  const lock = (c: Checklist) => act(async () => {
+    await post(`/periods/${c.periodId}/lock-checked`, { confirmations: confirmationsOf(c.items, reasons).ready, fingerprint: c.fingerprint }); setCheck(null)
+  }, `Đã khóa kỳ ${c.periodNo}.`)
+  const missing = check ? confirmationsOf(check.items, reasons).missing : []
 
   return (
     <>
@@ -28,14 +43,19 @@ export function PeriodsView() {
       {check && (
         <div className="panel">
           <div className="toolbar"><strong>Bảng kiểm đóng kỳ {check.periodNo}</strong>
-            <span style={{ color: check.canLock ? 'var(--ok, #2f855a)' : 'var(--danger)' }}>{check.canLock ? 'Không còn lỗi chặn — khóa được' : 'Còn lỗi chặn — chưa khóa được'}</span>
+            <span style={{ color: check.canLock ? 'var(--ok, #2f855a)' : 'var(--danger)' }}>{check.canLock ? (missing.length ? `Không có lỗi chặn. Còn ${missing.length} mục cần ghi lý do trước khi khóa.` : 'Đủ điều kiện khóa sổ.') : 'Còn lỗi chặn, chưa khóa được.'}</span>
+            <button className="primary" disabled={busy || !check.canLock || missing.length > 0} onClick={() => lock(check)}>Khóa sổ kỳ {check.periodNo}</button>
+            <button disabled={busy} onClick={() => openCheck(check.periodId)}>Kiểm tra lại</button>
             <button onClick={() => setCheck(null)}>Đóng</button></div>
           <table className="grid">
             <thead><tr><th>Mức</th><th>Mục kiểm</th><th className="num">Số</th><th className="num">Giá trị</th><th>Chi tiết</th><th /></tr></thead>
             <tbody>{[...check.items].sort((a, b) => ['Blocking', 'Confirm', 'CarryOver', 'Ok'].indexOf(a.severity) - ['Blocking', 'Confirm', 'CarryOver', 'Ok'].indexOf(b.severity)).map(i => (
               <tr key={i.code}><td style={{ color: SEV_COLOR[i.severity], fontWeight: 600 }}>{SEV_VI[i.severity] ?? i.severity}</td><td>{i.title}</td>
-                <td className="num">{i.count}</td><td className="num">{i.amount != null ? formatMoney(i.amount) : ''}</td><td>{i.detail}</td>
-                <td>{i.severity !== 'Ok' && checkLinks(i.code, i.screen, { id: check.periodId, startDate: check.from, endDate: check.to }).map(l => <button key={l.label} onClick={() => navStore.go?.(l.screen, l.kind, l.intent)}>{l.label}</button>)}</td></tr>))}
+                <td className="num">{i.count}</td><td className="num">{i.amount != null ? formatMoney(i.amount) : ''}</td><td>{i.detail}
+                  {i.severity === 'Confirm' && <input style={{ display: 'block', width: '100%', marginTop: 4 }} aria-label={`Lý do vẫn khóa: ${i.title}`} placeholder="Lý do vẫn khóa sổ khi mục này còn mở" maxLength={500}
+                    value={reasons[i.code] ?? ''} onChange={e => setReasons({ ...reasons, [i.code]: e.target.value })} />}</td>
+                <td>{i.code === 'CLOSING_VOUCHER' && i.severity !== 'Ok' && <button disabled={busy} onClick={() => { const p = periods.find(x => x.id === check.periodId); if (p) openPreview(p) }}>Xem trước kết chuyển</button>}
+                  {i.severity !== 'Ok' && checkLinks(i.code, i.screen, { id: check.periodId, startDate: check.from, endDate: check.to }).map(l => <button key={l.label} onClick={() => navStore.go?.(l.screen, l.kind, l.intent)}>{l.label}</button>)}</td></tr>))}
             </tbody>
           </table>
         </div>)}
@@ -47,19 +67,31 @@ export function PeriodsView() {
             <td><span className={`badge ${p.status}`}>{p.status === 'Open' ? 'Mở' : 'Đã khóa'}</span></td>
             <td style={{ display: 'flex', gap: 6 }}>
               {p.status === 'Open' && <>
-                <button disabled={busy} onClick={() => act(() => post<Voucher>('/closing/generate', { periodId: p.id }),
-                  (v: Voucher) => ({ text: `Đã tạo chứng từ kết chuyển ${v.number} (Nháp) — duyệt và ghi sổ ở màn hình Chứng từ.`, links: [voucherLink(v.id, v.number)] }))}>Tạo bút toán kết chuyển</button>
-                <button disabled={busy} onClick={() => run(async () => setCheck(await get<Checklist>(`/periods/${p.id}/close-checklist`)))}>Bảng kiểm đóng kỳ</button>
-                <button disabled={busy} onClick={() => confirm(`Khóa sổ kỳ ${p.periodNo} theo bảng kiểm? (từ chối nếu còn lỗi chặn)`) && act(async () => { await post(`/periods/${p.id}/lock-checked`); setCheck(null) }, `Đã khóa kỳ ${p.periodNo}.`)}>Khóa sổ</button>
+                <button disabled={busy} onClick={() => openPreview(p)}>Xem trước kết chuyển</button>
+                <button disabled={busy} onClick={() => openCheck(p.id)}>Bảng kiểm và khóa sổ</button>
               </>}
-              {p.status === 'Locked' && <button disabled={busy} onClick={() => {
-                const reason = prompt('Lý do mở lại kỳ (bắt buộc, được ghi nhật ký):')
+              {p.status === 'Locked' && <button disabled={busy} onClick={async () => {
+                const reason = await askText('Lý do mở lại kỳ (bắt buộc, được ghi nhật ký):')
                 if (reason) act(() => post(`/periods/${p.id}/reopen`, { reason }), `Đã mở lại kỳ ${p.periodNo}.`)
               }}>Mở lại</button>}
             </td>
           </tr>))}
         </tbody>
       </table>
+      {preview && <Modal quick title={`Kết chuyển kỳ ${preview.period.periodNo} (đến ${formatDate(preview.period.endDate)})`} busy={busy} onClose={() => setPreview(null)}
+        footer={<><button onClick={() => setPreview(null)}>Đóng</button>
+          {preview.data.voucherId == null && <button className="primary" disabled={busy || preview.data.lines.length === 0} onClick={() => generate(preview.period)}>Tạo bút toán kết chuyển</button>}</>}>
+        <ErrorBox error={error} />
+        <p>Quy tắc: <b>{preview.data.ruleSet}</b>, hiệu lực từ {formatDate(preview.data.effectiveFrom)}{preview.data.effectiveTo ? ` đến ${formatDate(preview.data.effectiveTo)}` : ''}. Số dư lấy từ chứng từ đã ghi sổ đến hết kỳ.</p>
+        {preview.data.voucherId && <p>Kỳ này đã có chứng từ kết chuyển {preview.data.voucherNumber} ({VOUCHER_VI[preview.data.voucherStatus ?? ''] ?? preview.data.voucherStatus}).{' '}
+          <button onClick={() => navStore.go?.('vouchers', undefined, { open: { type: 'voucher', id: preview.data.voucherId! } })}>Mở {preview.data.voucherNumber}</button>
+          {preview.data.lines.length > 0 && preview.data.voucherStatus === 'Posted' ? ' Các dòng dưới đây là số dư phát sinh thêm sau khi kết chuyển: đảo chứng từ cũ rồi kết chuyển lại.' : ''}</p>}
+        {preview.data.lines.length === 0 ? <p className="muted">Không còn số dư cần kết chuyển.</p> :
+          <table className="grid"><thead><tr><th>Tài khoản</th><th>Nội dung</th><th className="num">Nợ</th><th className="num">Có</th></tr></thead>
+            <tbody>{preview.data.lines.map((l, n) => <tr key={n}><td>{l.accountCode} {l.accountName}{l.partnerName ? ` (${l.partnerName})` : ''}</td><td>{l.description}</td>
+              <td className="num">{l.side === 'D' ? formatMoney(l.amount) : ''}</td><td className="num">{l.side === 'C' ? formatMoney(l.amount) : ''}</td></tr>)}</tbody>
+            <tfoot><tr><th colSpan={2}>Cộng</th><th className="num">{formatMoney(preview.data.total)}</th><th className="num">{formatMoney(preview.data.total)}</th></tr></tfoot></table>}
+      </Modal>}
     </>
   )
 }

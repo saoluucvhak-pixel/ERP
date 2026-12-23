@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { get, post } from './api'
+import { askText } from './ask'
 import { ErrorBox, ExportButton, FlowStrip, Modal, useAction, navStore } from './common'
 import { focusRowProps, useOpenTarget, useSourceRef } from './opentarget'
 import { formatDate, formatMoney, monthStart, parseMoney, today } from './money'
 import type { Order } from './Orders'
 import { ServiceProgress } from './ServiceProgress'
+import { who } from './approval'
+import { QtyInput } from './QtyInput'
 
 type AStatus = 'Requested' | 'Approved' | 'Rejected' | 'Cancelled'
 const STATUS_VI: Record<AStatus, string> = { Requested: 'Chờ xác nhận', Approved: 'Đã xác nhận', Rejected: 'Từ chối', Cancelled: 'Đã hủy' }
@@ -48,7 +51,7 @@ export function ServiceAcceptancesView() {
     const lines = Object.entries(form.v).filter(([, v]) => v.trim()).map(([n, v]) => ({ orderLineNo: Number(n), quantity: parseMoney(v) }))
     if (lines.length === 0 || lines.some(l => !l.quantity)) { setError(new Error('Nhập số lượng nghiệm thu cho ít nhất một dòng (số hợp lệ).')); return }
     await post('/service-acceptances', { orderId: order.id, acceptanceDate: form.date, note: form.note || null, lines })
-    setForm(null); setInfo('Đã lập biên bản nghiệm thu; chờ người khác xác nhận.'); await load()
+    setForm(null); setInfo(`Đã lập biên bản nghiệm thu; chờ ${who()} xác nhận.`); await load()
   })
   return (
     <>
@@ -80,8 +83,8 @@ export function ServiceAcceptancesView() {
             <td>{r.lines.map(l => `${l.itemCode} × ${formatMoney(l.quantity)} ${l.unit} (dòng ${l.orderLineNo})`).join('; ')}{r.note ? <div className="muted">{r.note}</div> : null}</td>
             <td>{STATUS_VI[r.status]}{r.decisionNote ? <div className="muted">{r.decisionNote}</div> : null}</td>
             <td>{r.status === 'Requested' && <><button className="primary" disabled={busy} title="Cần quyền duyệt chứng từ; khác người lập" onClick={() => act('Đã xác nhận nghiệm thu.', () => post(`/service-acceptances/${r.id}/decide`, { approve: true }))}>Xác nhận</button>
-              <button disabled={busy} onClick={() => { const n = prompt('Lý do từ chối:'); if (n?.trim()) act('Đã từ chối.', () => post(`/service-acceptances/${r.id}/decide`, { approve: false, note: n.trim() })) }}>Từ chối</button></>}
-              {(r.status === 'Requested' || r.status === 'Approved') && <button disabled={busy} onClick={() => { const n = prompt('Lý do hủy:'); if (n?.trim()) act('Đã hủy biên bản.', () => post(`/service-acceptances/${r.id}/cancel`, { reason: n.trim() })) }}>Hủy</button>}</td></tr>)}
+              <button disabled={busy} onClick={async () => { const n = await askText('Lý do từ chối:'); if (n?.trim()) act('Đã từ chối.', () => post(`/service-acceptances/${r.id}/decide`, { approve: false, note: n.trim() })) }}>Từ chối</button></>}
+              {(r.status === 'Requested' || r.status === 'Approved') && <button disabled={busy} onClick={async () => { const n = await askText('Lý do hủy:'); if (n?.trim()) act('Đã hủy biên bản.', () => post(`/service-acceptances/${r.id}/cancel`, { reason: n.trim() })) }}>Hủy</button>}</td></tr>)}
             {rows.length === 0 && <tr><td colSpan={7} className="muted">Chưa có biên bản nghiệm thu.</td></tr>}</tbody></table></div></section>
       <section className="panel">
         <div className="toolbar"><strong>{kind === 'Sales' ? 'Báo cáo doanh thu dịch vụ' : 'Báo cáo chi phí dịch vụ mua'}</strong>
@@ -113,8 +116,8 @@ export function ServiceAcceptancesView() {
         </div>
         {order && <table className="grid"><thead><tr><th>Dòng</th><th>Dịch vụ</th><th className="num">Đặt</th><th className="num">Số lượng nghiệm thu lần này</th></tr></thead>
           <tbody>{order.lines.filter(l => isService(l.itemId)).map(l => { const it = items.find(i => i.id === l.itemId); return <tr key={l.lineNo}><td>{l.lineNo}</td><td>{it?.code} – {it?.name}</td><td className="num">{formatMoney(l.quantity)} {it?.unit}</td>
-            <td className="num"><input inputMode="decimal" aria-label={`Số lượng nghiệm thu dòng ${l.lineNo}`} value={form.v[l.lineNo] ?? ''} onChange={e => setForm({ ...form, v: { ...form.v, [l.lineNo]: e.target.value } })} /></td></tr> })}</tbody></table>}
-        <p className="muted">Số nghiệm thu mỗi dòng cộng dồn không vượt số lượng đặt (cộng dung sai của đơn). Biên bản được người khác xác nhận rồi mới lập được hóa đơn.</p>
+            <td className="num"><QtyInput inputMode="decimal" aria-label={`Số lượng nghiệm thu dòng ${l.lineNo}`} value={form.v[l.lineNo] ?? ''} onChange={e => setForm({ ...form, v: { ...form.v, [l.lineNo]: e.target.value } })} /></td></tr> })}</tbody></table>}
+        <p className="muted">Số nghiệm thu mỗi dòng cộng dồn không vượt số lượng đặt (cộng dung sai của đơn). Biên bản được {who()} xác nhận rồi mới lập được hóa đơn.</p>
       </Modal>}
     </>
   )

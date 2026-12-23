@@ -88,7 +88,7 @@ public sealed class SalesApprovalService(HakDbContext db, AccountingEngine engin
                 }
             }
             var r = new AdjustmentRequest { Id = Ids.New(), CompanyId = ctx.CompanyId, InvoiceId = inv.Id, Kind = input.Kind, Reason = input.Reason.Trim(), CreatedBy = ctx.UserId, CreatedAt = clock.UtcNow };
-            r.Number = await NextNumberAsync(ctx.CompanyId, DateOnly.FromDateTime(clock.UtcNow), input.Kind == AdjustmentKind.Return ? "YCTH" : "YCGG");
+            r.Number = await NextNumberAsync(ctx.CompanyId, clock.Today(), input.Kind == AdjustmentKind.Return ? "YCTH" : "YCGG");
             foreach (var l in input.Lines)
                 r.Lines.Add(new AdjustmentRequestLine { Id = Ids.New(), RequestId = r.Id, OriginalLineNo = l.OriginalLineNo, Quantity = input.Kind == AdjustmentKind.Return ? l.Quantity : null, Amount = input.Kind == AdjustmentKind.Discount ? l.Amount : null, Note = l.Note });
             db.AdjustmentRequests.Add(r);
@@ -230,9 +230,28 @@ public sealed class SalesApprovalService(HakDbContext db, AccountingEngine engin
     {
         var rows = await (from i in db.DebtWriteOffItems join w in db.DebtWriteOffs on i.WriteOffId equals w.Id
                           where w.CompanyId == companyId && w.Id != exclude && w.Status != ApprovalStatus.Rejected && w.Status != ApprovalStatus.Cancelled
-                                && (w.VoucherId == null || db.Vouchers.Any(v => v.Id == w.VoucherId && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed))
+                                // Chứng từ đã ghi sổ thì số mở đã giảm, trừ thêm là trừ hai lần; chứng từ bị hủy / đảo thì phiếu vẫn được duyệt và lập lại được, nên vẫn giữ chỗ.
+                                && !db.Vouchers.Any(v => v.Id == w.VoucherId && v.Status == VoucherStatus.Posted)
                           select new { i.JournalLineId, i.Amount }).AsNoTracking().ToListAsync();
         return rows.GroupBy(r => r.JournalLineId).ToDictionary(g => g.Key, g => g.Sum(r => r.Amount));
+    }
+
+    /// <summary>
+    /// Số đã đề nghị / duyệt phải còn nằm trong số mở hiện tại: khách có thể đã trả tiền, được bù trừ hoặc điều chỉnh xen giữa (LT33). Không tự giảm quyết định đã duyệt.
+    /// </summary>
+    private async Task EnsureStillOpenAsync(SessionContext ctx, DebtWriteOff w, IReadOnlyList<DebtWriteOffItem> items)
+    {
+        var others = await TakenAsync(ctx.CompanyId, w.Id);
+        var ids = items.Select(i => i.JournalLineId).ToList();
+        var lines = await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == ctx.CompanyId && ids.Contains(l.Id)).ToListAsync();
+        var settlement = new SettlementService(db, audit, clock);
+        foreach (var i in items)
+        {
+            var (_, open) = await settlement.OpenBothAsync(lines.Single(l => l.Id == i.JournalLineId));
+            var left = open - others.GetValueOrDefault(i.JournalLineId);
+            if (i.Amount > left)
+                throw new DomainException(ErrorCodes.SettlementExceedsOpen, $"Phiếu {w.Number}: khoản nợ chỉ còn {Math.Max(left, 0).Vn()}, thấp hơn số xóa {i.Amount.Vn()} (đã thu hoặc bù trừ sau khi lập phiếu). Hủy phiếu này và lập phiếu mới theo số còn nợ.");
+        }
     }
 
     public async Task<DebtWriteOff> RequestWriteOffAsync(SessionContext ctx, WriteOffInput input)
@@ -246,14 +265,14 @@ public sealed class SalesApprovalService(HakDbContext db, AccountingEngine engin
         return await db.InTransactionAsync(async () =>
         {
             if (!await db.BusinessPartners.AnyAsync(p => p.Id == input.PartnerId && p.CompanyId == ctx.CompanyId)) throw new DomainException(ErrorCodes.PartnerWrongCompany, "Khách hàng không tồn tại.");
-            var open = (await CandidatesAsync(ctx, input.PartnerId, DateOnly.FromDateTime(clock.UtcNow))).ToDictionary(c => c.JournalLineId);
+            var open = (await CandidatesAsync(ctx, input.PartnerId, clock.Today())).ToDictionary(c => c.JournalLineId);
             foreach (var i in input.Items)
             {
                 if (!open.TryGetValue(i.JournalLineId, out var c)) throw new DomainException(ErrorCodes.NotFound, "Có khoản không còn mở, không thuộc khách hàng này hoặc đã nằm trong phiếu xóa nợ khác.");
                 if (i.Amount > c.Open) throw new DomainException(ErrorCodes.SettlementExceedsOpen, $"Khoản {c.VoucherNumber}: xóa {i.Amount} vượt số còn mở {c.Open}.");
             }
             var w = new DebtWriteOff { Id = Ids.New(), CompanyId = ctx.CompanyId, PartnerId = input.PartnerId, Reason = input.Reason.Trim(), Basis = input.Basis.Trim(), CreatedBy = ctx.UserId, CreatedAt = clock.UtcNow };
-            w.Number = await NextNumberAsync(ctx.CompanyId, DateOnly.FromDateTime(clock.UtcNow), "XND");
+            w.Number = await NextNumberAsync(ctx.CompanyId, clock.Today(), "XND");
             foreach (var i in input.Items) w.Items.Add(new DebtWriteOffItem { Id = Ids.New(), WriteOffId = w.Id, JournalLineId = i.JournalLineId, Amount = i.Amount, ProvisionUsed = i.ProvisionUsed });
             db.DebtWriteOffs.Add(w);
             await audit.AppendAsync(ctx.CompanyId, ctx, "debt_writeoff.request", "debt_writeoff", w.Id.ToString(), new { w.Number, partner = input.PartnerId, total = input.Items.Sum(i => i.Amount), w.Reason, w.Basis });
@@ -272,6 +291,7 @@ public sealed class SalesApprovalService(HakDbContext db, AccountingEngine engin
             if (w.Status != ApprovalStatus.Requested) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {w.Number} không ở trạng thái chờ duyệt.");
             var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
             if (company.RequireDistinctApprover && w.CreatedBy == ctx.UserId) throw new DomainException(ErrorCodes.SodViolation, "Người duyệt xóa nợ phải khác người lập phiếu.");
+            if (approve) await EnsureStillOpenAsync(ctx, w, await db.DebtWriteOffItems.AsNoTracking().Where(i => i.WriteOffId == w.Id).ToListAsync());
             w.Status = approve ? ApprovalStatus.Approved : ApprovalStatus.Rejected; w.DecisionNote = note; w.DecidedBy = ctx.UserId; w.DecidedAt = clock.UtcNow;
             await audit.AppendAsync(ctx.CompanyId, ctx, approve ? "debt_writeoff.approve" : "debt_writeoff.reject", "debt_writeoff", w.Id.ToString(), new { w.Number, note });
             await db.SaveChangesAsync();
@@ -303,7 +323,7 @@ public sealed class SalesApprovalService(HakDbContext db, AccountingEngine engin
             var w = await db.DebtWriteOffs.Include(x => x.Items).FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Phiếu xóa nợ không tồn tại.");
             if (w.Status != ApprovalStatus.Approved) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {w.Number} chưa được duyệt.");
             if (await LiveVoucherAsync(w.VoucherId) is { } live) throw new DomainException(ErrorCodes.DuplicateSource, $"Đã có chứng từ {live.Number}.");
-            var ar = await ReceivableAccountAsync(ctx);
+            await EnsureStillOpenAsync(ctx, w, [.. w.Items]);
             var provision = w.Items.Sum(i => i.ProvisionUsed); var total = w.Items.Sum(i => i.Amount); var expense = total - provision;
             var lines = new List<VoucherLineInput>();
             var lineAccounts = await db.JournalLines.AsNoTracking().Where(l => w.Items.Select(i => i.JournalLineId).Contains(l.Id)).ToDictionaryAsync(l => l.Id);
@@ -314,7 +334,6 @@ public sealed class SalesApprovalService(HakDbContext db, AccountingEngine engin
             }
             if (provision > 0) lines.Add(new VoucherLineInput((await RoleAsync(ctx, "BAD_DEBT_PROVISION", "dự phòng phải thu khó đòi")).Id, Side.Debit, provision, Description: $"Dùng dự phòng xóa nợ {w.Number}"));
             if (expense > 0) lines.Add(new VoucherLineInput((await RoleAsync(ctx, "BAD_DEBT_EXPENSE", "chi phí xóa nợ")).Id, Side.Debit, expense, Description: $"Chi phí xóa nợ {w.Number}"));
-            _ = ar;
             var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, $"Xóa nợ phải thu {w.Number}: {w.Reason} (căn cứ: {w.Basis})", lines, SourceSystem: Source, SourceId: await SourceKeys.NextAsync(db, ctx.CompanyId, Source, w.Id.ToString())));
             w.VoucherId = v.Id;
             await audit.AppendAsync(ctx.CompanyId, ctx, "debt_writeoff.voucher", "debt_writeoff", w.Id.ToString(), new { w.Number, total, provision, expense, voucher = v.Number });

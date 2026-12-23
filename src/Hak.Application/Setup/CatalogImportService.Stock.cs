@@ -123,7 +123,7 @@ public sealed partial class CatalogImportService
         foreach (var w in valid.Select(v => v.Wh).DistinctBy(w => w.Id).Where(w => busy.Contains(w.Id)))
             notes.Add($"Kho {w.Code} đã có phát sinh nhập/xuất — kiểm tra để tránh nhập trùng tồn đầu kỳ.");
         var total = valid.Sum(v => v.Value);
-        notes.Add($"Tổng giá trị tồn đầu kỳ {VietnameseNumber(total)}:chứng từ số dư đầu kỳ (OPB) phải ghi Nợ TK {counterCode} đúng số này thay cho các TK hàng tồn kho.");
+        notes.Add($"Tổng giá trị tồn đầu kỳ {VietnameseNumber(total)}: chứng từ số dư đầu kỳ (OPB) phải ghi Nợ TK {counterCode} đúng số này thay cho các TK hàng tồn kho.");
         var result = new ImportResult(false, valid.Count, 0, Sorted(issues), notes, TotalDebit: total, TotalCredit: total);
         if (!commit || issues.Count > 0) return result;
 

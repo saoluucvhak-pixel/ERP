@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
+import { askText } from './ask'
 import { ErrorBox, useAction } from './common'
 import { formatDate, formatMoney, today } from './money'
 
@@ -42,7 +43,7 @@ export function PurchaseControlPanel() {
     const a = await get<Approval | null>(`/cycles/procurement/invoices/${invoiceId}/variance`).catch(() => null)
     setMatch({ m, a }); setInfo('')
   })
-  const ask = (q: string) => { const v = prompt(q); return v && v.trim() ? v.trim() : null }
+  const ask = (q: string) => askText(q)
   const savePolicy = () => run(async () => {
     const price = dec(form.pricePercent), abs = dec(form.priceAbsolute), qty = dec(form.quantityPercent)
     if (price == null || abs == null || qty == null) throw new Error('Dung sai phải là số không âm (tối đa 4 chữ số thập phân).')
@@ -101,8 +102,8 @@ export function PurchaseControlPanel() {
           </table>
           {match.a
             ? <div className={match.a.stillValid ? 'msg ok' : 'msg'}>Phê duyệt sai lệch: {match.a.status}{match.a.stillValid ? ' (còn hiệu lực)' : ' (đã hết hiệu lực)'} · {match.a.reason} · {new Date(match.a.approvedAt).toLocaleString('vi-VN')}
-                {match.a.status === 'Active' && <> <button className="danger" disabled={busy} onClick={() => { const r = ask('Lý do thu hồi phê duyệt:'); if (r) run(async () => { await post(`/cycles/procurement/variance/${match.a!.id}/revoke`, { reason: r }); setInfo('Đã thu hồi phê duyệt sai lệch.'); await openMatch(match.m.invoiceId) }) }}>Thu hồi</button></>}</div>
-            : match.m.blockingCount > 0 && <button className="primary" disabled={busy} onClick={() => { const r = ask('Lý do duyệt sai lệch (bắt buộc):'); if (r) run(async () => { await post(`/cycles/procurement/invoices/${match.m.invoiceId}/approve-variance`, { reason: r }); setInfo('Đã duyệt sai lệch.'); await openMatch(match.m.invoiceId) }) }}>Duyệt sai lệch</button>}
+                {match.a.status === 'Active' && <> <button className="danger" disabled={busy} onClick={async () => { const r = await ask('Lý do thu hồi phê duyệt:'); if (r) run(async () => { await post(`/cycles/procurement/variance/${match.a!.id}/revoke`, { reason: r }); setInfo('Đã thu hồi phê duyệt sai lệch.'); await openMatch(match.m.invoiceId) }) }}>Thu hồi</button></>}</div>
+            : match.m.blockingCount > 0 && <button className="primary" disabled={busy} onClick={async () => { const r = await ask('Lý do duyệt sai lệch (bắt buộc):'); if (r) run(async () => { await post(`/cycles/procurement/invoices/${match.m.invoiceId}/approve-variance`, { reason: r }); setInfo('Đã duyệt sai lệch.'); await openMatch(match.m.invoiceId) }) }}>Duyệt sai lệch</button>}
         </div>}
       </div>
 

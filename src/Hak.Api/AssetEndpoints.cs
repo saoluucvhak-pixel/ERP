@@ -21,7 +21,13 @@ public static class AssetEndpoints
     public static void MapAssetEndpoints(this WebApplication app)
     {
         var api = app.MapGroup("/api/assets");
-        api.MapGet("", async (HttpContext http, DateOnly asOf, AssetService s) => Results.Ok(await s.RegisterAsync(await http.SessionAsync(), asOf)));
+        api.MapGet("", async (HttpContext http, DateOnly asOf, AssetService s) =>
+        {
+            var ctx = await http.SessionAsync();
+            var rows = await s.RegisterAsync(ctx, asOf);
+            // Người bảo trì không xem báo cáo: chỉ nhận diện tài sản, không có nguyên giá và giá trị còn lại.
+            return ctx.Permissions.Contains(Hak.Domain.Security.Permissions.ReportView) ? Results.Ok(rows) : Results.Ok(rows.Select(r => new { r.Id, r.Code, r.Name, r.Class, r.Status }));
+        });
         api.MapPost("", async (HttpContext http, AssetInput input, AssetService s) => Results.Ok(await s.CreateAsync(await http.SessionAsync(), input)));
         api.MapGet("/{id:guid}", async (HttpContext http, Guid id, AssetService s) => Results.Ok(await s.DetailAsync(await http.SessionAsync(), id)));
         api.MapPost("/{id:guid}/activate", async (HttpContext http, Guid id, AssetService s) => Results.Ok(await s.ActivateAsync(await http.SessionAsync(), id)));
@@ -34,7 +40,8 @@ public static class AssetEndpoints
         api.MapGet("/cost-candidates", async (HttpContext http, Guid accountId, AssetService s) =>
             Results.Ok(await s.CostCandidatesAsync(await http.SessionAsync(), accountId)));
         api.MapGet("/{id:guid}/expense-splits", async (HttpContext http, Guid id, AssetService s) => Results.Ok(await s.ExpenseSplitsAsync(await http.SessionAsync(), id)));
-        api.MapPut("/{id:guid}/expense-splits", async (HttpContext http, Guid id, IReadOnlyList<ExpenseSplitInput> r, AssetService s) => Results.Ok(await s.SetExpenseSplitsAsync(await http.SessionAsync(), id, r)));
+        api.MapPut("/{id:guid}/expense-splits", async (HttpContext http, Guid id, DateOnly? from, IReadOnlyList<ExpenseSplitInput> r, AssetService s) => Results.Ok(await s.SetExpenseSplitsAsync(await http.SessionAsync(), id, r, from)));
+        api.MapPut("/{id:guid}/allocation-info", async (HttpContext http, Guid id, AllocationInfo r, AssetService s) => { await s.SetAllocationInfoAsync(await http.SessionAsync(), id, r); return Results.NoContent(); });
         api.MapGet("/{id:guid}/usage", async (HttpContext http, Guid id, AssetService s) => Results.Ok(await s.UsageAsync(await http.SessionAsync(), id)));
         api.MapPut("/{id:guid}/usage", async (HttpContext http, Guid id, AssetUsageRequest r, AssetService s) => Results.Ok(await s.RecordUsageAsync(await http.SessionAsync(), id, r.PeriodId, r.Quantity)));
         api.MapPut("/{id:guid}/frequency", async (HttpContext http, Guid id, AssetFrequencyRequest r, AssetService s) => { await s.SetFrequencyAsync(await http.SessionAsync(), id, r.Frequency); return Results.NoContent(); });
@@ -87,7 +94,8 @@ public static class AssetEndpoints
         api.MapGet("/{id:guid}/journal", async (HttpContext http, Guid id, AssetJournalService s) => Results.Ok(await s.GetAsync(await http.SessionAsync(), id)));
 
         api.MapGet("/depreciation-runs", async (HttpContext http, AssetService s) => Results.Ok(await s.RunsAsync(await http.SessionAsync())));
-        api.MapPost("/depreciation-runs", async (HttpContext http, Guid periodId, AssetService s) => Results.Ok(await s.RunAsync(await http.SessionAsync(), periodId)));
+        api.MapPost("/depreciation-runs", async (HttpContext http, Guid periodId, string? fingerprint, AssetService s) => Results.Ok(await s.RunAsync(await http.SessionAsync(), periodId, fingerprint)));
+        api.MapGet("/depreciation-preview", async (HttpContext http, Guid periodId, AssetService s) => Results.Ok(await s.PreviewRunAsync(await http.SessionAsync(), periodId)));
         api.MapPost("/depreciation-runs/{id:guid}/reverse", async (HttpContext http, Guid id, ReasonRequest r, AssetService s) =>
         { await s.ReverseRunAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
     }

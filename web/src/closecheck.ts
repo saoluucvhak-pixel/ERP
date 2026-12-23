@@ -20,8 +20,14 @@ export function checkLinks(code: string, screen: string, p: ClosePeriod): CheckL
     case 'BANK_UNMATCHED': return one({ tab: 'recon', list: dates })
     case 'PAYMENTS_IN_TRANSIT': return one({ tab: 'orders', list: { status: 'SentToBank,ExecutedByBank' } })
     case 'SUBLEDGER_GL': case 'ASSET_GL': case 'LOAN_GL': return one({ list: { to: p.endDate } })
-    case 'DEPRECIATION_RUN': case 'LOAN_INTEREST_RUN': case 'VAT_OFFSET': return one({ periodId: p.id, tab: code === 'VAT_OFFSET' ? 'offset' : undefined })
-    case 'CLOSING_VOUCHER': return []     // làm ngay ở màn đang mở, bằng nút "Tạo bút toán kết chuyển" của kỳ
+    case 'DEPRECIATION_RUN': case 'LOAN_INTEREST_RUN': case 'VAT_OFFSET': case 'PRODUCTION_COST': return one({ periodId: p.id, tab: code === 'VAT_OFFSET' ? 'offset' : undefined })
+    case 'CLOSING_VOUCHER': return []     // xem trước và tạo ngay ở màn đang mở
     default: return one()
   }
+}
+
+/** Mục "Cần xác nhận" phải có lý do mới khóa được; mục Lỗi chặn không xác nhận thay được. */
+export function confirmationsOf(items: { code: string; severity: string }[], reasons: Record<string, string>) {
+  const need = items.filter(i => i.severity === 'Confirm').map(i => ({ code: i.code, reason: (reasons[i.code] ?? '').trim() }))
+  return { ready: need.filter(x => x.reason), missing: need.filter(x => !x.reason).map(x => x.code) }
 }

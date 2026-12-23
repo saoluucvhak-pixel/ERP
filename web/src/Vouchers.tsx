@@ -1,8 +1,12 @@
+import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { get, post, put, session, type Voucher } from './api'
+import { get, post, put, type Voucher, session } from './api'
+import { askForm, askReversal, askText } from './ask'
+import { remainingSteps, runBatch, unfinished, type BatchDoc, type BatchRow, type BatchStep } from './batch'
 import { withRowVersion } from './actions'
-import { AccountSelect, CASHFLOW_VI, ErrorBox, ExportButton, PartnerSelect, PrintSheet, PrintedAt, printSheet, StatusBar, STATUS_VI, TYPE_VI, useAction, useCatalog } from './common'
-import { useUnsavedWhenChanged } from './unsaved'
+import { AccountSelect, CASHFLOW_VI, ErrorBox, ExportButton, PartnerSelect, PrintedAt, StatusBar, STATUS_VI, TYPE_VI, useAction, useCatalog } from './common'
+import { PrintCompany, PrintJob } from './print'
+import { confirmDiscard, useUnsavedWhenChanged } from './unsaved'
 import { useListIntent, useOpenTarget } from './opentarget'
 import { CashDocsView } from './CashDocs'
 import { canCopyVoucher, canEditAsCashDoc, canEditJournalVoucher, CASH_TYPES, isModuleGenerated } from './voucherguards'
@@ -19,6 +23,9 @@ export function VouchersView() {
   const status = fs.sel.status ?? ''
   const type = fs.sel.type ?? ''
   const [search, setSearch] = useState(fs.q.trim())
+  const [printing, setPrinting] = useState(false)
+  const [batch, setBatch] = useState<{ label: string; rows: BatchRow[] } | null>(null)
+  const [onlyLeft, setOnlyLeft] = useState(false)
   const [page, setPage] = useState(0)
   useEffect(() => { const t = setTimeout(() => { setSearch(fs.q.trim()); setPage(0) }, 350); return () => clearTimeout(t) }, [fs.q])
   const [total, setTotal] = useState(0)
@@ -55,25 +62,33 @@ export function VouchersView() {
     setInfo(out.text); setInfoBad(!!out.bad)
     await load()
   }, { exclusive: true, needs })   // bấm đúp không gửi hai lần; thiếu quyền thì báo ngay thay vì chờ máy chủ từ chối
-  // Bulk actions on the ticked vouchers: one by one in posting-date order through the same endpoints as a single voucher, so every
-  // check still applies (approver ≠ preparer, open period, cash funds not negative…); failures are listed, the rest continue.
-  const bulk = (label: string, from: string[], steps: string[]) => run(async () => {
-    const todo = list.filter(x => checked.has(x.id) && from.includes(x.status))
-      .sort((a, b) => (a.postingDate === b.postingDate ? (a.number < b.number ? -1 : 1) : a.postingDate < b.postingDate ? -1 : 1))
-    let done = 0
-    const failed: string[] = []
-    for (const x of todo) {
-      try {
-        let rv = x.rowVersion
-        for (const s of steps) rv = (await post<Voucher>(withRowVersion(`/vouchers/${x.id}/${s}`, rv))).rowVersion
-        done++
-      } catch (e) { failed.push(`${x.number}: ${e instanceof Error ? e.message : String(e)}`) }
-    }
-    const skipped = checked.size - todo.length
-    setInfoBad(false); setInfo(`${label}: ${done} chứng từ.${skipped ? ` Bỏ qua ${skipped} chứng từ không ở trạng thái phù hợp.` : ''}${failed.length ? ` Không làm được ${failed.length}: ${failed.slice(0, 8).join(' | ')}${failed.length > 8 ? ' …' : ''}` : ''}`)
+  // Làm theo lô: lần lượt theo ngày ghi sổ, qua đúng các thao tác của từng chứng từ nên mọi kiểm tra vẫn áp dụng; mỗi chứng từ có kết quả riêng.
+  const batchApi = {
+    step: (d: BatchDoc, s: BatchStep) => post<Voucher>(withRowVersion(`/vouchers/${d.id}/${s}`, d.rowVersion)),
+    read: (id: string) => get<Voucher>(`/vouchers/${id}`), expired: () => !session.token,
+  }
+  const runDocs = async (label: string, docs: BatchDoc[], steps: BatchStep[]) => {
+    const rows = await runBatch(docs, steps, batchApi, r => setBatch({ label, rows: r }))
+    setBatch({ label, rows })
+    const left = unfinished(rows), skipped = rows.filter(r => r.state === 'skipped').length
+    setInfoBad(left.length > 0)
+    setInfo(`${label}: ${rows.filter(r => r.state === 'done').length}/${rows.length} chứng từ.${skipped ? ` Bỏ qua ${skipped}.` : ''}${left.length ? ` Còn ${left.length} chứng từ cần xử lý, xem bảng kết quả.` : ''}`)
     setChecked(new Set())
     await load()
-  })
+  }
+  const byDate = (a: Voucher, b: Voucher) => (a.postingDate === b.postingDate ? (a.number < b.number ? -1 : 1) : a.postingDate < b.postingDate ? -1 : 1)
+  const bulk = (label: string, steps: BatchStep[]) => run(() => runDocs(label, list.filter(x => checked.has(x.id)).sort(byDate), steps), { exclusive: true })
+  /** Làm tiếp phần còn lại: đọc lại trạng thái thật, cho xem trước rồi mới gửi đúng bước còn thiếu. */
+  const resume = () => run(async () => {
+    if (!batch) return
+    const left = unfinished(batch.rows), steps = left[0].steps
+    const docs = (await Promise.all(left.map(r => get<Voucher>(`/vouchers/${r.id}`)))).sort(byDate)
+    const ok = await askForm({ title: `Làm tiếp ${docs.length} chứng từ`, ok: 'Làm tiếp', note: docs.map(d => {
+      const todo = remainingSteps(d.status, steps)
+      return `${d.number}: ${STATUS_VI[d.status] ?? d.status} → ${todo === null ? 'bỏ qua' : todo.length === 0 ? 'đã xong' : todo.map(x => STEP_VI[x]).join(', ')}`
+    }).join('\n') })
+    if (ok) await runDocs(batch.label, docs, steps)
+  }, { exclusive: true })
   const count = (...s: string[]) => list.filter(x => checked.has(x.id) && s.includes(x.status)).length
 
   if (editing && editing !== 'new' && !('copyOf' in editing) && canEditAsCashDoc(editing))
@@ -98,16 +113,25 @@ export function VouchersView() {
         shown={list.length} total={total} />
       <div className="toolbar"><label>Tài khoản<AccountSelect accounts={allAccounts} value={accountId} onChange={id => { setAccountId(id); setPage(0) }} ariaLabel="Lọc theo tài khoản" /></label></div>
       <ErrorBox error={error} />
-      {info && !error && <div className={infoBad || info.includes('Không làm được') ? 'msg error' : 'msg ok'}>{info}</div>}
+      {info && !error && <div className={infoBad ? 'msg error' : 'msg ok'}>{info}</div>}
       {checked.size > 0 && <div className="toolbar panel">
         <strong>Đã chọn {checked.size} chứng từ</strong>
-        <button disabled={busy || !count('Draft')} onClick={() => bulk('Đã gửi duyệt', ['Draft'], ['submit'])}>Gửi duyệt ({count('Draft')})</button>
-        <button disabled={busy || !count('Submitted')} onClick={() => bulk('Đã duyệt', ['Submitted'], ['approve'])}>Duyệt ({count('Submitted')})</button>
-        <button disabled={busy || !count('Approved')} onClick={() => bulk('Đã ghi sổ', ['Approved'], ['post'])}>Ghi sổ ({count('Approved')})</button>
-        <button className="primary" disabled={busy || !count('Submitted')} onClick={() => bulk('Đã duyệt và ghi sổ', ['Submitted'], ['approve', 'post'])}>Duyệt và ghi sổ ({count('Submitted')})</button>
+        <button disabled={busy || !count('Draft')} onClick={() => bulk('Đã gửi duyệt', ['submit'])}>Gửi duyệt ({count('Draft')})</button>
+        <button disabled={busy || !count('Submitted')} onClick={() => bulk('Đã duyệt', ['approve'])}>Duyệt ({count('Submitted')})</button>
+        <button disabled={busy || !count('Approved')} onClick={() => bulk('Đã ghi sổ', ['post'])}>Ghi sổ ({count('Approved')})</button>
+        <button className="primary" disabled={busy || !count('Submitted')} onClick={() => bulk('Đã duyệt và ghi sổ', ['approve', 'post'])}>Duyệt và ghi sổ ({count('Submitted')})</button>
         <button disabled={busy} onClick={() => setChecked(new Set())}>Bỏ chọn</button>
         <span className="muted">Làm lần lượt theo ngày; chứng từ nào không qua kiểm tra được liệt kê, các chứng từ khác vẫn tiếp tục.</span>
       </div>}
+      {batch && <section className="panel" aria-label="Kết quả làm theo lô">
+        <div className="toolbar"><strong>Kết quả: {batch.label.toLowerCase()}</strong>
+          <label><input type="checkbox" checked={onlyLeft} onChange={e => setOnlyLeft(e.target.checked)} /> Chỉ chứng từ còn phải xử lý</label>
+          {unfinished(batch.rows).length > 0 && <button className="primary" disabled={busy} onClick={resume}>Làm tiếp {unfinished(batch.rows).length} chứng từ</button>}
+          <button disabled={busy} onClick={() => setBatch(null)}>Đóng bảng kết quả</button></div>
+        <div className="scroll"><table className="grid"><thead><tr><th>Chứng từ</th><th>Kết quả</th><th>Trạng thái hiện tại</th><th>Lý do</th></tr></thead>
+          <tbody>{(onlyLeft ? unfinished(batch.rows) : batch.rows).map(r => <tr key={r.id}><td><button className="link" onClick={() => run(async () => setSelected(await get<Voucher>(`/vouchers/${r.id}`)))}>{r.number}</button></td>
+            <td>{BATCH_VI[r.state]}</td><td>{STATUS_VI[r.status] ?? r.status}</td><td style={{ whiteSpace: 'normal' }}>{r.error}</td></tr>)}</tbody></table></div>
+      </section>}
       {v && (
         <div className="panel">
           <div className="toolbar">
@@ -119,26 +143,26 @@ export function VouchersView() {
               ? { text: errs.map((e: { lineNo: number | null; message: string }) => `${e.lineNo ? 'Dòng ' + e.lineNo + ': ' : ''}${e.message}`).join(' | '), bad: true }
               : { text: 'Hợp lệ, có thể gửi duyệt.' },
             () => post<{ code: string; message: string; lineNo: number | null }[]>(`/vouchers/${v.id}/validate`))}>Kiểm tra</button>
-            {v.status === 'Posted' && <button className="danger" onClick={() => {
-              const reason = prompt('Lý do đảo bút toán:'); if (!reason) return
-              const date = prompt('Ngày đảo (yyyy-mm-dd):', v.postingDate); if (date) act('Đã đảo bút toán', () => post(`/vouchers/${v.id}/reverse`, { reversalDate: date, reason }), 'voucher.reverse')
+            {v.status === 'Posted' && <button className="danger" onClick={async () => {
+              const a = await askReversal(v.number, v.postingDate)
+              if (a) act('Đã đảo bút toán', () => post(`/vouchers/${v.id}/reverse`, { reversalDate: a.date, reason: a.reason }), 'voucher.reverse')
             }}>Đảo</button>}
-            {(v.status === 'Draft' || v.status === 'Submitted') && <button className="danger" onClick={() => {
-              const reason = prompt('Lý do hủy:'); if (reason) act('Đã hủy', () => post(withRowVersion(`/vouchers/${v.id}/cancel`, v.rowVersion), { reason }))
+            {(v.status === 'Draft' || v.status === 'Submitted') && <button className="danger" onClick={async () => {
+              const reason = await askText('Lý do hủy:'); if (reason) act('Đã hủy', () => post(withRowVersion(`/vouchers/${v.id}/cancel`, v.rowVersion), { reason }))
             }}>Hủy</button>}
             {canCopyVoucher(v) && <button onClick={() => setEditing({ copyOf: v })}>Sao chép</button>}
-            <button onClick={printSheet}>In chứng từ</button>
+            <button onClick={() => setPrinting(true)}>In chứng từ</button>
           </div>
           <StatusBar steps={VOUCHER_STEPS} current={v.status} stopped={{ Reversed: 'Đã đảo', Cancelled: 'Đã hủy' }}>
               {v.status === 'Draft' && <button disabled={busy} onClick={() => act('Đã gửi duyệt', () => post(withRowVersion(`/vouchers/${v.id}/submit`, v.rowVersion)), 'voucher.submit')}>Gửi duyệt</button>}
               {v.status === 'Submitted' && <button disabled={busy} onClick={() => act('Đã duyệt', () => post(withRowVersion(`/vouchers/${v.id}/approve`, v.rowVersion)), 'voucher.approve')}>Duyệt</button>}
-              {(v.status === 'Submitted' || v.status === 'Approved') && <button onClick={() => {
-              const reason = prompt('Lý do trả lại:'); if (reason) act('Đã trả lại', () => post(withRowVersion(`/vouchers/${v.id}/reject`, v.rowVersion), { reason }))
+              {(v.status === 'Submitted' || v.status === 'Approved') && <button onClick={async () => {
+              const reason = await askText('Lý do trả lại:'); if (reason) act('Đã trả lại', () => post(withRowVersion(`/vouchers/${v.id}/reject`, v.rowVersion), { reason }))
             }}>Trả lại</button>}
               {v.status === 'Approved' && <button className="primary" disabled={busy} onClick={() => act('Đã ghi sổ', () => post(withRowVersion(`/vouchers/${v.id}/post`, v.rowVersion)), 'voucher.post')}>Ghi sổ</button>}
           </StatusBar>
           <LinesTable voucher={v} />
-          <VoucherPrint voucher={v} />
+          {printing && <VoucherPrint voucher={v} onDone={() => setPrinting(false)} />}
         </div>
       )}
       <div className="scroll">
@@ -169,14 +193,14 @@ export function VouchersView() {
 }
 
 const PAGE = 200
+const STEP_VI: Record<BatchStep, string> = { submit: 'gửi duyệt', approve: 'duyệt', post: 'ghi sổ' }
+const BATCH_VI: Record<BatchRow['state'], string> = { done: 'Xong', failed: 'Không làm được', unknown: 'Chưa rõ kết quả', waiting: 'Chưa chạy', skipped: 'Bỏ qua' }
 
 const VOUCHER_STEPS = [{ key: 'Draft', label: 'Nháp' }, { key: 'Submitted', label: 'Chờ duyệt' }, { key: 'Approved', label: 'Đã duyệt' }, { key: 'Posted', label: 'Đã ghi sổ' }]
 
 /** Printed voucher (internal layout — the legal forms of the accounting regime are not reproduced until verified). */
-function VoucherPrint({ voucher: v }: { voucher: Voucher }) {
+function VoucherPrint({ voucher: v, onDone }: { voucher: Voucher; onDone: () => void }) {
   const { accounts, partners } = useCatalog()
-  const [company, setCompany] = useState('')
-  useEffect(() => { get<{ id: string; name: string }[]>('/me/companies').then(cs => setCompany(cs.find(c => c.id === session.companyId)?.name ?? '')).catch(() => undefined) }, [])
   const acc = (id: string) => accounts.find(a => a.id === id)?.code ?? ''
   const par = (id: string | null) => (id ? partners.find(p => p.id === id) : undefined)
   const d = (s: string) => s.split('-').reverse().join('/')
@@ -187,8 +211,8 @@ function VoucherPrint({ voucher: v }: { voucher: Voucher }) {
     const counter = [...new Set(v.lines.filter(l => l.accountId !== v.mainAccountId).map(l => acc(l.accountId)).filter(Boolean))].join(', ')
     const title = `${receipt ? 'PHIẾU THU' : 'PHIẾU CHI'}${v.voucherType === 'BR' || v.voucherType === 'BP' ? ' (BÁO ' + (receipt ? 'CÓ' : 'NỢ') + ' NGÂN HÀNG)' : ''}`
     return (
-      <PrintSheet>
-        <div><b>{company}</b></div>
+      <PrintJob onDone={onDone} ready={accounts.length > 0}>
+        <div><b><PrintCompany /></b></div>
         <h1>{title}</h1>
         <div className="center">Ngày {d(v.voucherDate)} · Số: <b>{v.number}</b></div>
         <div className="center">{receipt ? 'Nợ' : 'Có'}: {main} · {receipt ? 'Có' : 'Nợ'}: {counter}</div>
@@ -204,13 +228,13 @@ function VoucherPrint({ voucher: v }: { voucher: Voucher }) {
           <div><b>Người lập phiếu</b><br /><i>(Ký, họ tên)</i></div><div><b>Người {receipt ? 'nộp' : 'nhận'} tiền</b><br /><i>(Ký, họ tên)</i></div>
           {v.voucherType === 'CR' || v.voucherType === 'CP' ? <div><b>Thủ quỹ</b><br /><i>(Ký, họ tên)</i></div> : null}
         </div>
-        <div className="foot">Mẫu in nội bộ HAK Accounting — chưa đối chiếu với mẫu chứng từ theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
-      </PrintSheet>
+        <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu chứng từ theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
+      </PrintJob>
     )
   }
   return (
-    <PrintSheet>
-      <div><b>{company}</b></div>
+    <PrintJob onDone={onDone} ready={accounts.length > 0}>
+      <div><b><PrintCompany /></b></div>
       <h1>{(TYPE_VI[v.voucherType] ?? 'Chứng từ kế toán').toUpperCase()}</h1>
       <div className="center">Số: <b>{v.number}</b> · Ngày chứng từ: {d(v.voucherDate)} · Ngày ghi sổ: {d(v.postingDate)}</div>
       {v.status !== 'Posted' && <div className="center" style={{ marginTop: 6 }}><span className="stamp">{STATUS_VI[v.status]?.toUpperCase()} — CHƯA GHI SỔ</span></div>}
@@ -227,8 +251,8 @@ function VoucherPrint({ voucher: v }: { voucher: Voucher }) {
       </table>
       <p>Bằng chữ: <i>{amountInWords(v.totalDebit)}</i></p>
       <div className="signs"><div><b>Người lập</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-      <div className="foot">Mẫu in nội bộ HAK Accounting — chưa đối chiếu với mẫu chứng từ theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
-    </PrintSheet>
+      <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu chứng từ theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
+    </PrintJob>
   )
 }
 
@@ -260,10 +284,10 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
   const [lines, setLines] = useState<LineDraft[]>(src
     ? src.lines.map(l => ({ accountId: l.accountId, side: l.side, amount: formatMoney(l.amount), partnerId: l.partnerId ?? '', description: l.description ?? '', cashFlowCode: l.cashFlowCode ?? '' }))
     : [emptyLine('D'), emptyLine('C')])
-  useUnsavedWhenChanged([type, voucherDate, postingDate, description, lines])
+  const dirty = useUnsavedWhenChanged([type, voucherDate, postingDate, description, lines])
   const { busy, error, setError, run } = useAction()
-  const busyRef = useRef(false)
-  useEffect(() => { busyRef.current = busy })   // phím tắt Ctrl+S đọc cờ này (hàm xử lý phím giữ bản save cũ), tránh gửi hai lần
+  const saving = useRef(false)   // khóa ngay khi bấm (không đợi vẽ lại): Ctrl+S liền hai lần chỉ gửi một lần
+  const close = () => { if (!busy && confirmDiscard(dirty)) onDone() }
 
   const parsed = lines.map(l => parseMoney(l.amount))
   const totalD = useMemo(() => addMoney(lines.map((l, i) => (l.side === 'D' ? parsed[i] ?? '0' : '0'))), [lines, parsed])
@@ -273,7 +297,12 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
   const update = (i: number, patch: Partial<LineDraft>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)))
   const isCash = (id: string) => { const a = accounts.find(x => x.id === id); return !!a && (a.cashKind !== 'None' || (a.reportTags ?? '').split(',').includes('TDT')) }
 
-  const save = () => run(async () => {
+  const save = async () => {
+    if (saving.current) return
+    saving.current = true
+    try { await send() } finally { saving.current = false }
+  }
+  const send = () => run(async () => {
     const bad = parsed.findIndex(p => p == null)
     if (bad >= 0) { setError(new Error(`Dòng ${bad + 1}: số tiền không hợp lệ.`)); return }
     const body = {
@@ -288,10 +317,12 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (!busyRef.current) save() }
+      if (e.ctrlKey && e.key.toLowerCase() === 's') e.preventDefault()
+      if (e.defaultPrevented && e.key === 'Escape' || document.querySelector('[role=dialog]')) return   // menu, bộ chọn hoặc hộp thoại đang nằm trên nhận phím trước
+      if (e.ctrlKey && e.key.toLowerCase() === 's') void save()
       if (e.key === 'Insert') { e.preventDefault(); setLines(ls => [...ls, emptyLine(ls.at(-1)?.side === 'D' ? 'C' : 'D')]) }
       // Esc chỉ đóng form khi không đang ở ô nhập / danh sách thả xuống (Esc ở đó dùng để đóng danh sách, không để bỏ dữ liệu).
-      if (e.key === 'Escape' && !(e.target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName))) onDone()
+      if (e.key === 'Escape' && !(e.target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName))) close()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -302,7 +333,7 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
       <div className="toolbar">
         <h2>{voucher ? `Sửa chứng từ ${voucher.number}` : template ? `Sao chép từ ${template.number}` : 'Chứng từ mới'}</h2>
         <span className="muted"><kbd>Ctrl+S</kbd> lưu · <kbd>Insert</kbd> thêm dòng · <kbd>Esc</kbd> đóng</span>
-        <button onClick={onDone}>Đóng</button>
+        <button onClick={close} disabled={busy}>Đóng</button>
         <button className="primary" onClick={save} disabled={busy}>Lưu nháp</button>
       </div>
       <ErrorBox error={error} />

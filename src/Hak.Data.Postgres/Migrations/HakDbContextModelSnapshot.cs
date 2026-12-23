@@ -17,7 +17,7 @@ namespace Hak.Data.Postgres.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -511,6 +511,12 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
 
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("date")
+                        .HasDefaultValue(new DateOnly(1, 1, 1))
+                        .HasColumnName("effective_from");
+
                     b.Property<Guid>("ExpenseAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("expense_account_id");
@@ -530,9 +536,9 @@ namespace Hak.Data.Postgres.Migrations
                     b.HasIndex("ExpenseAccountId")
                         .HasDatabaseName("ix_asset_expense_splits_expense_account_id");
 
-                    b.HasIndex("AssetId", "ExpenseAccountId", "Label")
+                    b.HasIndex("AssetId", "EffectiveFrom", "ExpenseAccountId", "Label")
                         .IsUnique()
-                        .HasDatabaseName("ix_asset_expense_splits_asset_id_expense_account_id_label");
+                        .HasDatabaseName("ix_asset_expense_splits_asset_id_effective_from_expense_accoun~");
 
                     b.ToTable("asset_expense_splits");
                 });
@@ -1056,6 +1062,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("allocation_frequency");
 
+                    b.Property<int?>("AllocationKind")
+                        .HasColumnType("integer")
+                        .HasColumnName("allocation_kind");
+
                     b.Property<Guid>("AssetAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("asset_account_id");
@@ -1073,6 +1083,11 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
+
+                    b.Property<string>("ContractRef")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("contract_ref");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1131,6 +1146,16 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("proration");
 
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("QuantityUnit")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("quantity_unit");
+
                     b.Property<int?>("RemainingLifeMonths")
                         .HasColumnType("integer")
                         .HasColumnName("remaining_life_months");
@@ -1156,6 +1181,10 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("integer")
                         .HasColumnName("status");
+
+                    b.Property<Guid?>("SupplierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id");
 
                     b.Property<decimal?>("TotalUnits")
                         .HasPrecision(19, 4)
@@ -1675,6 +1704,10 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<string>("BeneficiaryBank")
                         .HasColumnType("text")
                         .HasColumnName("beneficiary_bank");
+
+                    b.Property<string>("BeneficiaryName")
+                        .HasColumnType("text")
+                        .HasColumnName("beneficiary_name");
 
                     b.Property<string>("BusinessEvent")
                         .IsRequired()
@@ -4974,6 +5007,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("text")
                         .HasColumnName("tax_code");
 
+                    b.Property<bool?>("VatQuarterly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("vat_quarterly");
+
                     b.HasKey("Id")
                         .HasName("pk_companies");
 
@@ -6141,6 +6178,112 @@ namespace Hak.Data.Postgres.Migrations
                     b.ToTable("report_lines", (string)null);
                 });
 
+            modelBuilder.Entity("Hak.Domain.Reports.ReportNarrative", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<Guid?>("ApprovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by");
+
+                    b.Property<Guid?>("CarriedFromId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("carried_from_id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("content");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("FromDate")
+                        .HasColumnType("date")
+                        .HasColumnName("from_date");
+
+                    b.Property<string>("RelatedLines")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("related_lines");
+
+                    b.Property<string>("ResponsiblePerson")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("responsible_person");
+
+                    b.Property<bool>("ReviewedAfterCarry")
+                        .HasColumnType("boolean")
+                        .HasColumnName("reviewed_after_carry");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("Section")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("section");
+
+                    b.Property<string>("SourceReference")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("source_reference");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("title");
+
+                    b.Property<DateOnly>("ToDate")
+                        .HasColumnType("date")
+                        .HasColumnName("to_date");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_report_narratives");
+
+                    b.HasIndex("CompanyId", "FromDate", "ToDate", "Section", "Version")
+                        .IsUnique()
+                        .HasDatabaseName("ix_report_narratives_company_id_from_date_to_date_section_vers~");
+
+                    b.ToTable("report_narratives");
+                });
+
             modelBuilder.Entity("Hak.Domain.Reports.ReportSnapshot", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6194,6 +6337,14 @@ namespace Hak.Data.Postgres.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("note");
+
+                    b.Property<Guid?>("PackageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("package_id");
+
+                    b.Property<bool>("PeriodsLocked")
+                        .HasColumnType("boolean")
+                        .HasColumnName("periods_locked");
 
                     b.Property<string>("ResultJson")
                         .IsRequired()
@@ -6470,6 +6621,46 @@ namespace Hak.Data.Postgres.Migrations
                         .HasDatabaseName("ix_posting_rules_company_id_document_type_business_event_status");
 
                     b.ToTable("posting_rules");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Security.AccessModeState", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Direct")
+                        .HasColumnType("boolean")
+                        .HasColumnName("direct");
+
+                    b.Property<string>("DirectKeyHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("direct_key_hash");
+
+                    b.Property<bool>("OwnerHasPassword")
+                        .HasColumnType("boolean")
+                        .HasColumnName("owner_has_password");
+
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_user_id");
+
+                    b.Property<bool>("Solo")
+                        .HasColumnType("boolean")
+                        .HasColumnName("solo");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_access_modes");
+
+                    b.HasIndex("OwnerUserId")
+                        .HasDatabaseName("ix_access_modes_owner_user_id");
+
+                    b.ToTable("access_modes", (string)null);
                 });
 
             modelBuilder.Entity("Hak.Domain.Security.AuditChainAnchor", b =>
@@ -10788,6 +10979,15 @@ namespace Hak.Data.Postgres.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_closing_steps_accounts_target_account_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Security.AccessModeState", b =>
+                {
+                    b.HasOne("Hak.Domain.Security.User", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_access_modes_users_owner_user_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Security.LoginSession", b =>

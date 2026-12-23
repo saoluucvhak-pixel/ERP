@@ -8,7 +8,7 @@ public static class AttachmentEndpoints
     {
         var api = app.MapGroup("/api/attachments");
         // Nội dung ảnh gửi thẳng trong thân yêu cầu (Content-Type chỉ để tham khảo: loại thật xác định theo chữ ký đầu tệp), giới hạn 8 MB.
-        api.MapPost("/{entityType}/{entityId:guid}", async (HttpContext http, string entityType, Guid entityId, string? fileName, string? caption, AttachmentService s) =>
+        api.MapPost("/{entityType}/{entityId:guid}", async (HttpContext http, string entityType, Guid entityId, string? fileName, string? caption, Guid? uploadId, AttachmentService s) =>
         {
             var ctx = await http.SessionAsync();
             if (http.Request.ContentLength is > AttachmentService.MaxBytes) return Results.Json(new { code = "VALIDATION_FAILED", message = "Ảnh quá lớn (tối đa 8 MB).", errors = Array.Empty<object>() }, statusCode: 413);
@@ -19,7 +19,7 @@ public static class AttachmentEndpoints
                 ms.Write(buffer, 0, n);
                 if (ms.Length > AttachmentService.MaxBytes) return Results.Json(new { code = "VALIDATION_FAILED", message = "Ảnh quá lớn (tối đa 8 MB).", errors = Array.Empty<object>() }, statusCode: 413);
             }
-            var a = await s.AddAsync(ctx, entityType, entityId, fileName, ms.ToArray(), caption);
+            var a = await s.AddAsync(ctx, entityType, entityId, fileName, ms.ToArray(), caption, uploadId);
             return Results.Ok(new { a.Id, a.FileName, a.SizeBytes, a.ContentType });
         });
         api.MapGet("/{entityType}/{entityId:guid}", async (HttpContext http, string entityType, Guid entityId, AttachmentService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), entityType, entityId)));

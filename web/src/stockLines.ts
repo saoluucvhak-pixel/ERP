@@ -24,6 +24,8 @@ export function pickOrderLine(line: StockLineDraft, d: Deliverable | undefined, 
   const filled = fill({ ...base, orderLine: orderLineKey(d), itemId: d.itemId }, { quantity: d.outstanding === '0' ? '' : formatMoney(d.outstanding), counterAccountId })
   return fill(filled, { amount: estimate(d, filled.quantity, type) })
 }
+/** Lượng điền sẵn khi xuất phần đang giữ: phần còn giữ, nhưng không quá phần đơn còn phải giao (đã trừ phiếu nháp). */
+export const holdQuantity = (d: Deliverable, held: string) => (addMoney([d.outstanding, '-' + held]).startsWith('-') ? d.outstanding : held)
 export const setQuantity = (line: StockLineDraft, quantity: string, d: Deliverable | undefined, type: StockType): StockLineDraft =>
   d && line.orderLine ? fill({ ...line, quantity }, { amount: estimate(d, quantity, type) }) : { ...line, quantity }
 /** Đổi vật tư: liên kết đơn của vật tư khác không còn đúng. */

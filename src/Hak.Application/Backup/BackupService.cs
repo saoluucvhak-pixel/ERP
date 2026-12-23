@@ -19,6 +19,8 @@ public sealed class BackupOptions
     public int MinPassphraseLength { get; set; } = 12;
     /// <summary>Thư mục chứa pg_dump / pg_restore (chế độ PostgreSQL). Để trống: tự tìm trong PATH và các nơi cài PostgreSQL thường gặp.</summary>
     public string? PostgresToolsDirectory { get; set; }
+    /// <summary>Tổng dung lượng tối đa khi giải gói một bản sao lưu (Hak:Backup:MaxUnpackedGigabytes, mặc định 200 GB); chặn gói hỏng hoặc gói cố ý phình to làm đầy ổ đĩa.</summary>
+    public long MaxUnpackedBytes { get; set; } = 200L * 1024 * 1024 * 1024;
 }
 
 public sealed record BackupInfo(string FileName, long Size, DateTime CreatedAt, long DatabaseBytes, string DatabaseSha256, string Note);
@@ -146,7 +148,7 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
             await using (var input = File.OpenRead(path))
             await using (var output = new FileStream(raw, FileMode.CreateNew, FileAccess.Write))
                 header = BackupFile.Decrypt(input, output, passphrase);
-            var (isDump, attachmentCount, problems) = Unpack(raw, work, stagedFiles);
+            var (isDump, attachmentCount, problems) = Unpack(raw, work, stagedFiles, options.MaxUnpackedBytes);
 
             var integrity = "ok";
             DbContextOptions<HakDbContext> copyOptions;
@@ -256,8 +258,27 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
         }
     }
 
+    private const long MaxManifestBytes = 256L * 1024 * 1024;
+
+    private static DomainException TooLarge(long size, long limit)
+        => new(ErrorCodes.BackupInvalid, $"Bản sao lưu giải ra quá lớn ({size / 1024 / 1024:N0} MB, giới hạn {limit / 1024 / 1024:N0} MB) nên đã dừng. Nếu dữ liệu thật sự lớn, tăng Hak:Backup:MaxUnpackedGigabytes.");
+
+    /// <summary>Chép một mục ra tệp, đếm số byte thực đọc: quá <paramref name="limit"/> thì dừng ngay.</summary>
+    private static void Extract(ZipArchiveEntry entry, string path, long limit)
+    {
+        using var from = entry.Open();
+        using var to = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+        var buffer = new byte[81920];
+        long total = 0;
+        for (int n; (n = from.Read(buffer)) > 0;)
+        {
+            if ((total += n) > limit) throw TooLarge(total, limit);
+            to.Write(buffer, 0, n);
+        }
+    }
+
     /// <summary>Giải gói (hoặc nhận bản cũ là cơ sở dữ liệu thô) ra <paramref name="dbOut"/> và thư mục tệp; trả số tệp và các sai lệch so với manifest.</summary>
-    private static (bool IsDump, int Count, List<string> Problems) Unpack(string raw, string dbOut, string filesDir)
+    private static (bool IsDump, int Count, List<string> Problems) Unpack(string raw, string dbOut, string filesDir, long maxBytes)
     {
         var problems = new List<string>();
         Span<byte> magic = stackalloc byte[4];
@@ -270,10 +291,18 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
         using var zip = ZipFile.OpenRead(raw);
         var dump = zip.GetEntry(DumpEntry);
         var dbEntry = dump ?? zip.GetEntry(DbEntry) ?? throw new DomainException(ErrorCodes.BackupInvalid, "Gói sao lưu thiếu cơ sở dữ liệu.");
-        using (var o = new FileStream(dbOut, FileMode.CreateNew, FileAccess.Write)) dbEntry.Open().CopyTo(o);
         var manifestEntry = zip.GetEntry(ManifestEntry) ?? throw new DomainException(ErrorCodes.BackupInvalid, "Gói sao lưu thiếu manifest.");
+        // Kiểm tra trước khi ghi ra đĩa: tổng dung lượng khai trong gói so với giới hạn và chỗ trống. Trong lúc đọc vẫn đếm lại, vì số khai có thể sai.
+        long declared = 0;
+        foreach (var e in zip.Entries) declared = checked(declared + e.Length);
+        if (declared > maxBytes) throw TooLarge(declared, maxBytes);
+        if (manifestEntry.Length > MaxManifestBytes) throw TooLarge(manifestEntry.Length, MaxManifestBytes);
+        var free = new DriveInfo(Path.GetFullPath(Path.GetDirectoryName(dbOut)!)).AvailableFreeSpace;
+        if (declared > free) throw new DomainException(ErrorCodes.BackupInvalid, $"Ổ đĩa còn {free / 1024 / 1024:N0} MB, không đủ để giải bản sao lưu {declared / 1024 / 1024:N0} MB. Dọn chỗ trống rồi thử lại; dữ liệu đang chạy không bị ảnh hưởng.");
+        Extract(dbEntry, dbOut, dbEntry.Length);
         BackupManifest manifest;
-        using (var r = new StreamReader(manifestEntry.Open()))
+        using (var ms = manifestEntry.Open())
+        using (var r = new StreamReader(ms))
             manifest = JsonSerializer.Deserialize<BackupManifest>(r.ReadToEnd()) ?? throw new DomainException(ErrorCodes.BackupInvalid, "Manifest sao lưu hỏng.");
         using (var o = File.OpenRead(dbOut))
             if (!string.Equals(Convert.ToHexString(SHA256.HashData(o)), manifest.DatabaseSha256, StringComparison.OrdinalIgnoreCase))
@@ -285,8 +314,9 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
             if (entry is null) { problems.Add($"Thiếu tệp đính kèm {f.Path}."); continue; }
             var dest = Path.GetFullPath(Path.Combine(root, f.Path));
             if (!dest.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal)) { problems.Add($"Đường dẫn tệp không hợp lệ: {f.Path}."); continue; }
+            if (entry.Length != f.Size) { problems.Add($"Tệp đính kèm {f.Path} sai kích thước so với manifest."); continue; }
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-            using (var o = new FileStream(dest, FileMode.Create, FileAccess.Write)) entry.Open().CopyTo(o);
+            Extract(entry, dest, f.Size);
             using var check = File.OpenRead(dest);
             if (check.Length != f.Size || !string.Equals(Convert.ToHexString(SHA256.HashData(check)), f.Sha256, StringComparison.OrdinalIgnoreCase))
                 problems.Add($"Tệp đính kèm {f.Path} không khớp mã băm.");

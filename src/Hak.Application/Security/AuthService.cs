@@ -57,12 +57,7 @@ public sealed class AuthService(HakDbContext db, AuditService audit, IClock cloc
             throw new DomainException(ErrorCodes.Unauthenticated, LoginDeniedMessage);
         }
 
-        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-        var session = new LoginSession
-        {
-            Id = Ids.New(), UserId = user.Id, TokenHash = PasswordHasher.Sha256Hex(token), Device = device,
-            CreatedAt = clock.UtcNow, ExpiresAt = clock.UtcNow.Add(options.SessionLifetime),
-        };
+        var (token, session) = NewSession(user.Id, device, clock, options);
         await db.InTransactionAsync(async () =>
         {
             await LoginThrottling.ResetAsync(db, user, source);
@@ -71,6 +66,17 @@ public sealed class AuthService(HakDbContext db, AuditService audit, IClock cloc
             await db.SaveChangesAsync();
         });
         return new LoginResult(token, session.Id, user.Id, session.ExpiresAt);
+    }
+
+    /// <summary>Phiên mới (chưa lưu) và mã phiên chỉ trả cho người gọi một lần; CSDL chỉ giữ mã băm.</summary>
+    internal static (string Token, LoginSession Session) NewSession(Guid userId, string? device, IClock clock, HakRuntimeOptions options)
+    {
+        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        return (token, new LoginSession
+        {
+            Id = Ids.New(), UserId = userId, TokenHash = PasswordHasher.Sha256Hex(token), Device = device,
+            CreatedAt = clock.UtcNow, ExpiresAt = clock.UtcNow.Add(options.SessionLifetime),
+        });
     }
 
     /// <summary>Validates the bearer token and returns the user (no company scope yet).</summary>

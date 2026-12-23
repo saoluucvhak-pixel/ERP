@@ -17,6 +17,16 @@ namespace Hak.Application.Fx;
 public sealed record FxBalanceRow(Guid AccountId, string AccountCode, Guid? PartnerId, string? PartnerCode, string Currency,
     decimal ForeignBalance, decimal BookBalance, decimal? BookRate, bool Revalued, string? Note);
 
+/// <summary>Một dòng của bảng đánh giá lại. Số có dấu: Nợ dương. JournalLineId null = số dư tiền / vay gộp theo tài khoản; có giá trị = một khoản công nợ còn mở.
+/// IsAdvance: khoản ngược chiều bản chất tài khoản (ứng trước, khách trả trước) để người lập xem có phải khoản mục tiền tệ không.</summary>
+public sealed record FxRevaluationRow(Guid? JournalLineId, Guid AccountId, string AccountCode, Guid? PartnerId, string? PartnerCode, string? VoucherNumber, string? OriginVoucherNumber,
+    DateOnly? DueDate, string Currency, Side Side, decimal ForeignBalance, decimal BookBalance, decimal? BookRate, decimal? Rate, decimal? Target, decimal? Adjustment,
+    bool IsAdvance, bool Excluded, string? Note);
+
+/// <summary>NeededRates: loại tiền phải nhập tỷ giá; MissingRates: loại còn thiếu.</summary>
+public sealed record FxRevaluationPlan(DateOnly Date, IReadOnlyList<string> NeededRates, IReadOnlyList<string> MissingRates, IReadOnlyList<FxRevaluationRow> Rows,
+    decimal Gains, decimal Losses, string Fingerprint);
+
 /// <summary>
 /// Foreign-currency monetary items (master prompt: FX). Balances are tracked per (account, partner, currency) from the
 /// currency-tagged journal lines. The period-end run revalues every bucket of a non-open-item account (cash, bank, loans…)
@@ -45,12 +55,114 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
         }).OrderBy(r => r.AccountCode, StringComparer.Ordinal).ThenBy(r => r.PartnerCode).ThenBy(r => r.Currency).ToList();
     }
 
-    public async Task<FxRevaluationRun> RevalueAsync(SessionContext ctx, DateOnly date, IReadOnlyList<FxRate> rates, string rateSource)
+    /// <summary>
+    /// Bảng xem trước đánh giá lại: từng số dư tiền/vay và từng hóa đơn còn mở, giá trị ghi sổ, tỷ giá áp dụng, giá trị mới và chênh lệch có dấu. Tỷ giá còn thiếu thì cột giá trị mới để trống.
+    /// Không ghi gì; <see cref="FxRevaluationPlan.Fingerprint"/> gửi kèm khi ghi sổ để phát hiện số liệu đã đổi.
+    /// </summary>
+    public async Task<FxRevaluationPlan> PreviewAsync(SessionContext ctx, DateOnly date, IReadOnlyList<FxRate> rates, IReadOnlyCollection<Guid>? excludedLineIds = null)
+    {
+        ctx.Require(Permissions.ReportView);
+        return (await PlanAsync(ctx, date, rates, excludedLineIds ?? [])).Plan;
+    }
+
+    private static void CheckRates(IReadOnlyList<FxRate> rates)
+    {
+        if (rates.Select(r => r.Currency.ToUpperInvariant()).Distinct().Count() != rates.Count)
+            throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi loại tiền chỉ nhập một bộ tỷ giá.");
+        foreach (var r in rates)
+        {
+            if (r.DebitBalanceRate <= 0 || r.CreditBalanceRate <= 0) throw new DomainException(ErrorCodes.AmountNotPositive, $"Tỷ giá {r.Currency} phải lớn hơn 0.");
+            if (decimal.Round(r.DebitBalanceRate, MoneyMath.RateScale) != r.DebitBalanceRate || decimal.Round(r.CreditBalanceRate, MoneyMath.RateScale) != r.CreditBalanceRate)
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Tỷ giá {r.Currency} có quá {MoneyMath.RateScale} chữ số thập phân.");
+        }
+    }
+
+    private async Task<(FxRevaluationPlan Plan, List<VoucherLineInput> Lines)> PlanAsync(SessionContext ctx, DateOnly date, IReadOnlyList<FxRate> rates, IReadOnlyCollection<Guid> excluded)
+    {
+        CheckRates(rates);
+        var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
+        var dp = await db.Currencies.Where(c => c.Code == company.FunctionalCurrency).Select(c => c.DecimalPlaces).FirstAsync();
+        var (all, accounts) = await BucketsAsync(ctx.CompanyId, date);
+        var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).Select(p => new { p.Id, p.Code }).ToDictionaryAsync(p => p.Id, p => p.Code);
+        var byCurrency = rates.ToDictionary(r => r.Currency.ToUpperInvariant());
+        var gl = new List<VoucherLineInput>();
+        var rows = new List<FxRevaluationRow>();
+
+        foreach (var b in all.Where(b => accounts[b.AccountId].OpenItemNature == OpenItemNature.None && b.Currency != company.FunctionalCurrency)
+                     .OrderBy(b => accounts[b.AccountId].Code, StringComparer.Ordinal).ThenBy(b => b.PartnerId).ThenBy(b => b.Currency, StringComparer.Ordinal))
+        {
+            var acc = accounts[b.AccountId];
+            var side = (b.ForeignBalance != 0 ? b.ForeignBalance : b.BookBalance) > 0 ? Side.Debit : Side.Credit;
+            FxRevaluationRow Row(decimal? rate, decimal? target, decimal? adjustment, string? note) => new(null, b.AccountId, acc.Code, b.PartnerId,
+                b.PartnerId is { } pid ? partners[pid] : null, null, null, null, b.Currency, side, b.ForeignBalance, b.BookBalance, b.BookRate, rate, target, adjustment, false, false, note);
+            var has = byCurrency.TryGetValue(b.Currency, out var r);
+            if (b.ForeignBalance != 0 && !has) { rows.Add(Row(null, null, null, null)); continue; }
+            var (target, adjustment) = FxCalculator.Revalue(b, r ?? new FxRate(b.Currency, 1, 1), dp);   // không có tỷ giá: chỉ còn trường hợp nguyên tệ = 0, giá trị mới = 0
+            rows.Add(Row(b.ForeignBalance == 0 ? null : side == Side.Debit ? r!.DebitBalanceRate : r!.CreditBalanceRate, target, adjustment,
+                b.ForeignBalance == 0 ? "Nguyên tệ đã hết, xử lý phần quy đổi còn lại" : null));
+            if (adjustment == 0) continue;
+            gl.Add(new VoucherLineInput(b.AccountId, adjustment > 0 ? Side.Debit : Side.Credit, Math.Abs(adjustment), b.PartnerId, ForeignCurrency: b.Currency, Description:
+                b.ForeignBalance == 0 ? $"Xử lý số dư quy đổi còn lại {b.Currency}" : $"Đánh giá lại {b.Currency} {b.ForeignBalance.Vn(2)} theo tỷ giá cuối kỳ"));
+        }
+
+        // Receivables/payables: each open foreign item is closed at its carrying amount and re-opened at the closing rate
+        // (same partner, due date and foreign amount), so later payments settle it at the revalued rate. Lấy theo TỪNG khoản mở của mọi tài khoản có dòng ngoại tệ:
+        // hai khoản đối ứng ròng bằng 0 vẫn là hai khoản, không được bỏ qua vì số dư gộp bằng 0.
+        var settlement = new Settlement.SettlementService(db, audit, clock);
+        foreach (var acc in accounts.Values.Where(a => a.OpenItemNature != OpenItemNature.None).OrderBy(a => a.Code, StringComparer.Ordinal))
+        {
+            foreach (var item in (await settlement.OpenItemsAsync(ctx, acc.Id, null, date)).Where(i => i.ForeignCurrency is not null && i.ForeignCurrency != company.FunctionalCurrency))
+            {
+                var openForeign = item.OpenForeign ?? 0;
+                var cur = item.ForeignCurrency!.ToUpperInvariant();
+                var sign = (int)item.Side;
+                // Khoản ngược chiều bản chất tài khoản là tiền ứng trước / khách trả trước: có đánh giá lại hay không tùy khoản đó có phải hoàn bằng tiền hay không.
+                var advance = item.Side == Side.Credit == (acc.OpenItemNature == OpenItemNature.Receivable);
+                var skip = excluded.Contains(item.JournalLineId);
+                FxRevaluationRow Row(decimal? rate, decimal? target, string? note) => new(item.JournalLineId, acc.Id, acc.Code, item.PartnerId, partners[item.PartnerId], item.VoucherNumber,
+                    item.OriginVoucherNumber, item.DueDate, cur, item.Side, sign * openForeign, sign * item.Open, openForeign == 0 ? null : Math.Round(item.Open / openForeign, 6), rate,
+                    target is { } t ? sign * t : null, target is { } t2 ? sign * (t2 - item.Open) : null, advance, skip, note);
+                if (skip) { rows.Add(Row(null, item.Open, "Loại khỏi đánh giá lại")); continue; }
+                var closeSide = item.Side == Side.Debit ? Side.Credit : Side.Debit;
+                if (openForeign == 0)
+                {
+                    rows.Add(Row(null, 0, "Nguyên tệ đã hết, xử lý phần quy đổi còn lại"));
+                    gl.Add(new VoucherLineInput(acc.Id, closeSide, item.Open, item.PartnerId, ForeignCurrency: cur,
+                        Description: $"Xử lý số quy đổi còn lại của {item.VoucherNumber}", SettleJournalLineId: item.JournalLineId));
+                    continue;
+                }
+                if (item.Open == 0) { rows.Add(Row(null, 0, "Còn nguyên tệ nhưng giá trị quy đổi đã làm tròn về 0: xử lý bằng chứng từ riêng")); continue; }
+                if (!byCurrency.TryGetValue(cur, out var r)) { rows.Add(Row(null, null, null)); continue; }
+                var rate = item.Side == Side.Debit ? r.DebitBalanceRate : r.CreditBalanceRate;
+                var target = MoneyMath.Convert(openForeign, rate, dp);
+                rows.Add(Row(rate, target, null));
+                if (target == item.Open) continue;
+                var closeRate = Domain.Fx.FxSettlementMath.ExactRate(openForeign, item.Open, dp)
+                                ?? throw new DomainException(ErrorCodes.FxBookValue, $"Không biểu diễn được giá trị ghi sổ của {item.VoucherNumber} theo tỷ giá 6 chữ số.");
+                var name = item.OriginVoucherNumber ?? item.VoucherNumber;
+                gl.Add(new VoucherLineInput(acc.Id, closeSide, item.Open, item.PartnerId, cur, openForeign, closeRate,
+                    $"Tất toán {name} theo giá trị ghi sổ để đánh giá lại", SettleJournalLineId: item.JournalLineId));
+                gl.Add(new VoucherLineInput(acc.Id, item.Side, target, item.PartnerId, cur, openForeign, rate,
+                    $"{name} đánh giá lại {openForeign.Vn(2)} {cur} theo tỷ giá {rate.Vn(2)}", item.DueDate));
+            }
+        }
+
+        var missing = rows.Where(r => !r.Excluded && r.Target is null).Select(r => r.Currency).Distinct().Order(StringComparer.Ordinal).ToList();
+        var needed = rows.Where(r => !r.Excluded && r.ForeignBalance != 0 && r.BookBalance != 0).Select(r => r.Currency).Distinct().Order(StringComparer.Ordinal).ToList();
+        var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            rows.Select(r => new { r.JournalLineId, r.AccountId, r.PartnerId, r.Currency, r.Side, r.ForeignBalance, r.BookBalance, r.Rate, r.Target, r.Excluded }))))[..32];
+        return (new FxRevaluationPlan(date, needed, missing, rows, rows.Where(r => r.Adjustment > 0).Sum(r => r.Adjustment!.Value),
+            -rows.Where(r => r.Adjustment < 0).Sum(r => r.Adjustment!.Value), fingerprint), gl);
+    }
+
+    /// <param name="excludedLineIds">Khoản công nợ người lập xác định không phải khoản mục tiền tệ (ví dụ ứng trước để nhận hàng): giữ nguyên giá trị ghi sổ, ghi lại trong kết quả lần chạy.</param>
+    /// <param name="expectedFingerprint">Dấu số liệu của bản đã xem trước; khác thì từ chối để xem lại.</param>
+    public async Task<FxRevaluationRun> RevalueAsync(SessionContext ctx, DateOnly date, IReadOnlyList<FxRate> rates, string rateSource,
+        IReadOnlyCollection<Guid>? excludedLineIds = null, string? expectedFingerprint = null)
     {
         ctx.Require(Permissions.VoucherPost);
         if (string.IsNullOrWhiteSpace(rateSource)) throw new DomainException(ErrorCodes.ReasonRequired, "Phải ghi nguồn tỷ giá (ngân hàng, thời điểm).");
-        if (rates.Select(r => r.Currency.ToUpperInvariant()).Distinct().Count() != rates.Count)
-            throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi loại tiền chỉ nhập một bộ tỷ giá.");
+        CheckRates(rates);
         return await db.InTransactionAsync(async () =>
         {
             var period = await db.AccountingPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.CompanyId == ctx.CompanyId && p.StartDate <= date && p.EndDate >= date)
@@ -64,70 +176,19 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
                            .Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync()
                        ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, $"Chưa ánh xạ vai trò tài khoản {RevaluationRole} (TK nhận chênh lệch đánh giá lại).");
 
-            var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
-            var dp = await db.Currencies.Where(c => c.Code == company.FunctionalCurrency).Select(c => c.DecimalPlaces).FirstAsync();
-            var (all, accounts) = await BucketsAsync(ctx.CompanyId, date);
-            var buckets = all.Where(b => accounts[b.AccountId].OpenItemNature == OpenItemNature.None && b.Currency != company.FunctionalCurrency).ToList();
-            var byCurrency = rates.ToDictionary(r => r.Currency.ToUpperInvariant());
-            var missing = buckets.Where(b => b.ForeignBalance != 0 && !byCurrency.ContainsKey(b.Currency)).Select(b => b.Currency).Distinct().ToList();
-            if (missing.Count > 0)
-                throw new DomainException(ErrorCodes.ValidationFailed, $"Thiếu tỷ giá cuối kỳ cho: {string.Join(", ", missing)}.");
-
+            var (plan, gl) = await PlanAsync(ctx, date, rates, excludedLineIds ?? []);
+            if (plan.MissingRates.Count > 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Thiếu tỷ giá cuối kỳ cho: {string.Join(", ", plan.MissingRates)}.");
+            if (expectedFingerprint is not null && expectedFingerprint != plan.Fingerprint)
+                throw new DomainException(ErrorCodes.ConcurrencyConflict, "Số dư ngoại tệ hoặc tỷ giá đã khác bản xem trước; xem trước lại rồi mới ghi sổ.");
             var run = new FxRevaluationRun
             {
-                Id = Ids.New(), CompanyId = ctx.CompanyId, RevaluationDate = date, RatesJson = JsonSerializer.Serialize(rates),
-                RateSource = rateSource.Trim(), CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
+                Id = Ids.New(), CompanyId = ctx.CompanyId, RevaluationDate = date, RatesJson = JsonSerializer.Serialize(rates), RateSource = rateSource.Trim(),
+                CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
             };
-            var gl = new List<VoucherLineInput>();
-            var result = new List<object>();
-            decimal gains = 0, losses = 0;
-            foreach (var b in buckets)
-            {
-                var rate = byCurrency.GetValueOrDefault(b.Currency) ?? new FxRate(b.Currency, 1, 1); // only reached for zero foreign balances
-                var (target, adjustment) = FxCalculator.Revalue(b, rate, dp);
-                if (adjustment == 0) continue;
-                var label = b.ForeignBalance == 0 ? $"Xử lý số dư quy đổi còn lại {b.Currency}" : $"Đánh giá lại {b.Currency} {b.ForeignBalance.Vn(2)} theo tỷ giá cuối kỳ";
-                gl.Add(new VoucherLineInput(b.AccountId, adjustment > 0 ? Side.Debit : Side.Credit, Math.Abs(adjustment), b.PartnerId, ForeignCurrency: b.Currency, Description: label));
-                if (adjustment > 0) gains += adjustment; else losses -= adjustment;
-                result.Add(new { account = accounts[b.AccountId].Code, b.PartnerId, b.Currency, b.ForeignBalance, book = b.BookBalance, target, adjustment });
-            }
-            // Receivables/payables: each open foreign item is closed at its carrying amount and re-opened at the closing rate
-            // (same partner, due date and foreign amount), so later payments settle it at the revalued rate.
-            var settlement = new Settlement.SettlementService(db, audit, clock);
-            var openItemAccounts = all.Select(b => b.AccountId).Distinct().Where(a => accounts[a].OpenItemNature != OpenItemNature.None).ToList();
-            foreach (var accountId in openItemAccounts)
-            {
-                foreach (var item in (await settlement.OpenItemsAsync(ctx, accountId, null, date)).Where(i => i.ForeignCurrency is not null && i.ForeignCurrency != company.FunctionalCurrency))
-                {
-                    var openForeign = item.OpenForeign ?? 0;
-                    var cur = item.ForeignCurrency!;
-                    var closeSide = item.Side == Side.Debit ? Side.Credit : Side.Debit;
-                    decimal target = 0;
-                    if (openForeign != 0)
-                    {
-                        if (!byCurrency.TryGetValue(cur, out var r)) throw new DomainException(ErrorCodes.ValidationFailed, $"Thiếu tỷ giá cuối kỳ cho: {cur}.");
-                        var rate = item.Side == Side.Debit ? r.DebitBalanceRate : r.CreditBalanceRate;
-                        target = MoneyMath.Convert(openForeign, rate, dp);
-                        if (target == item.Open) continue;
-                        var closeRate = Domain.Fx.FxSettlementMath.ExactRate(openForeign, item.Open, dp)
-                                        ?? throw new DomainException(ErrorCodes.FxBookValue, $"Không biểu diễn được giá trị ghi sổ của {item.VoucherNumber} theo tỷ giá 6 chữ số.");
-                        gl.Add(new VoucherLineInput(accountId, closeSide, item.Open, item.PartnerId, cur, openForeign, closeRate,
-                            $"Tất toán {item.VoucherNumber} theo giá trị ghi sổ để đánh giá lại", SettleJournalLineId: item.JournalLineId));
-                        gl.Add(new VoucherLineInput(accountId, item.Side, target, item.PartnerId, cur, openForeign, rate,
-                            $"{item.VoucherNumber} đánh giá lại {openForeign.Vn(2)} {cur} theo tỷ giá {rate.Vn(2)}", item.DueDate));
-                    }
-                    else if (item.Open != 0)
-                        gl.Add(new VoucherLineInput(accountId, closeSide, item.Open, item.PartnerId, ForeignCurrency: cur,
-                            Description: $"Xử lý số quy đổi còn lại của {item.VoucherNumber}", SettleJournalLineId: item.JournalLineId));
-                    else continue;
-                    var delta = (int)item.Side * (target - item.Open);   // debit-positive change of the account
-                    if (delta > 0) gains += delta; else losses -= delta;
-                    result.Add(new { account = accounts[accountId].Code, item.PartnerId, item = item.VoucherNumber, cur, openForeign, book = item.Open, target, adjustment = delta });
-                }
-            }
-
-            if (gains > 0) gl.Add(new VoucherLineInput(role, Side.Credit, gains, Description: "Lãi chênh lệch tỷ giá do đánh giá lại"));
-            if (losses > 0) gl.Add(new VoucherLineInput(role, Side.Debit, losses, Description: "Lỗ chênh lệch tỷ giá do đánh giá lại"));
+            var result = plan.Rows.Where(r => r.Excluded || r.Adjustment != 0)
+                .Select(r => new { account = r.AccountCode, r.PartnerId, item = r.VoucherNumber, origin = r.OriginVoucherNumber, r.Currency, r.ForeignBalance, book = r.BookBalance, target = r.Target, adjustment = r.Adjustment, r.Excluded }).ToList();
+            if (plan.Gains > 0) gl.Add(new VoucherLineInput(role, Side.Credit, plan.Gains, Description: "Lãi chênh lệch tỷ giá do đánh giá lại"));
+            if (plan.Losses > 0) gl.Add(new VoucherLineInput(role, Side.Debit, plan.Losses, Description: "Lỗ chênh lệch tỷ giá do đánh giá lại"));
             db.FxRevaluationRuns.Add(run);
             run.ResultJson = JsonSerializer.Serialize(result);
             if (gl.Count > 0)
@@ -136,7 +197,7 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
                     $"Đánh giá lại khoản mục tiền tệ có gốc ngoại tệ ngày {date:dd/MM/yyyy} ({rateSource.Trim()})", gl, SourceSystem: FxSource, SourceId: run.Id.ToString()));
                 run.VoucherId = v.Id;
             }
-            await audit.AppendAsync(ctx.CompanyId, ctx, "fx.revalue", "fx_revaluation_run", run.Id.ToString(), new { date, rates, rateSource, result });
+            await audit.AppendAsync(ctx.CompanyId, ctx, "fx.revalue", "fx_revaluation_run", run.Id.ToString(), new { date, rates, rateSource, excluded = excludedLineIds?.Count ?? 0, result });
             await db.SaveChangesAsync();
             return run;
         });
@@ -188,7 +249,7 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
             .Where(l => l.CompanyId == companyId && l.ForeignCurrency != null && l.PostingDate <= asOf)
             .Select(l => new { l.AccountId, l.PartnerId, l.ForeignCurrency, l.Side, l.Amount, l.ForeignAmount }).ToListAsync();
         var buckets = FxCalculator.Buckets(lines.Select(l => (l.AccountId, l.PartnerId, l.ForeignCurrency!.ToUpperInvariant(), l.Side, l.Amount, l.ForeignAmount)));
-        var ids = buckets.Select(b => b.AccountId).Distinct().ToList();
+        var ids = lines.Select(l => l.AccountId).Distinct().ToList();   // mọi tài khoản có dòng ngoại tệ, kể cả khi số dư gộp bằng 0
         var accounts = await db.Accounts.AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id);
         return (buckets, accounts);
     }

@@ -1,3 +1,4 @@
+import { setDistinctApprover } from './approval'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Account } from './api'
 import { AccountSelect, ErrorBox, Modal, navStore, useAction } from './common'
@@ -384,7 +385,7 @@ function ApprovalPolicy() {
   const { busy, error, run } = useAction()
   const load = useCallback(() => run(async () => setDistinct((await get<{ requireDistinctApprover: boolean }>('/settings/approval')).requireDistinctApprover)), [run])
   useEffect(() => { load() }, [load])
-  const choose = (v: boolean) => run(async () => { await put('/settings/approval', { requireDistinctApprover: v }); setDistinct(v); setInfo('Đã lưu. Áp dụng ngay cho các thao tác duyệt tiếp theo.') })
+  const choose = (v: boolean) => run(async () => { await put('/settings/approval', { requireDistinctApprover: v }); setDistinct(v); setDistinctApprover(v); setInfo('Đã lưu. Áp dụng ngay cho các thao tác duyệt tiếp theo.') })
   return (
     <section className="panel">
       <h3>Quy trình lập và duyệt</h3>

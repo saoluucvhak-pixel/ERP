@@ -32,7 +32,7 @@ public static class InventoryEndpoints
 
         api.MapGet("/warehouses", async (HttpContext http, HakDbContext db) =>
         {
-            var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
+            var ctx = await http.SessionAsync(); ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
             var whs = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == ctx.CompanyId).OrderBy(w => w.Code).ToListAsync();
             var policies = await db.CostingPolicies.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToListAsync();
             return Results.Ok(whs.Select(w => new
@@ -46,7 +46,11 @@ public static class InventoryEndpoints
             Results.Ok(new { (await s.SetCostingPolicyAsync(await http.SessionAsync(), r.WarehouseId, r.Method, r.EffectiveFrom, r.Note)).Id }));
         api.MapGet("/items", async (HttpContext http, HakDbContext db) =>
         {
-            var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
+            var ctx = await http.SessionAsync(); ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
+            // Thủ kho không xem chứng từ: chỉ phần cần để chọn vật tư và tính đơn vị quy đổi, không có giá bán và tài khoản doanh thu / chi phí.
+            if (!ctx.Permissions.Contains(Permissions.VoucherView))
+                return Results.Ok(await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).OrderBy(i => i.Code)
+                    .Select(i => new { i.Id, i.Code, i.Name, i.Unit, i.InventoryAccountId, i.IsService, i.IsActive, i.TracksDryness, i.RequiresQc, i.IssueDrynessBasis, i.AltUnit, i.AltFactor }).ToListAsync());
             return Results.Ok(await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).OrderBy(i => i.Code)
                 .Select(i => new { i.Id, i.Code, i.Name, i.Unit, i.InventoryAccountId, i.IsService, i.RevenueAccountId, i.ExpenseAccountId, i.IsActive, i.TracksDryness, i.RequiresQc, i.IssueDrynessBasis, i.AltUnit, i.AltFactor, i.SalePrice, i.DefaultVatRate, i.MinStock, i.ReorderQty }).ToListAsync());
         });
@@ -64,11 +68,12 @@ public static class InventoryEndpoints
         api.MapGet("/reservations", async (HttpContext http, Guid? orderId, bool? activeOnly, ReservationService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), orderId, activeOnly ?? true)));
         api.MapPost("/orders/{id:guid}/reserve", async (HttpContext http, Guid id, ReserveRequest? r, ReservationService s) => Results.Ok(await s.ReserveAsync(await http.SessionAsync(), id, r?.WarehouseId)));
         api.MapPost("/reservations/{id:guid}/release", async (HttpContext http, Guid id, ReasonRequest r, ReservationService s) => { await s.ReleaseAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
+        api.MapGet("/stock/quantities", async (HttpContext http, DateOnly asOf, Guid? warehouseId, StockService s) => Results.Ok(await s.QuantitiesAsync(await http.SessionAsync(), asOf, warehouseId)));
         api.MapGet("/stock/availability", async (HttpContext http, Guid itemId, Guid? warehouseId, ReservationService s) => Results.Ok(await s.AvailabilityAsync(await http.SessionAsync(), itemId, warehouseId)));
 
         api.MapGet("/stock-documents", async (HttpContext http, HakDbContext db, DateOnly? from, DateOnly? to) =>
         {
-            var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
+            var ctx = await http.SessionAsync(); ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
             var q = db.StockDocuments.AsNoTracking().Include(d => d.Lines).Where(d => d.CompanyId == ctx.CompanyId);
             if (from is not null) q = q.Where(d => d.PostingDate >= from);
             if (to is not null) q = q.Where(d => d.PostingDate <= to);
@@ -81,7 +86,7 @@ public static class InventoryEndpoints
         api.MapGet("/stock-documents/page", async (HttpContext http, HakDbContext db, DateOnly? from, DateOnly? to, int? skip, int? take,
             StockDocumentType? type, StockDocumentStatus? status, Guid? partnerId) =>
         {
-            var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
+            var ctx = await http.SessionAsync(); ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
             var q = db.StockDocuments.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId);
             if (from is not null) q = q.Where(d => d.PostingDate >= from);
             if (to is not null) q = q.Where(d => d.PostingDate <= to);
@@ -95,7 +100,7 @@ public static class InventoryEndpoints
         });
         api.MapGet("/stock-documents/{id:guid}", async (HttpContext http, Guid id, HakDbContext db) =>
         {
-            var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
+            var ctx = await http.SessionAsync(); ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
             var doc = await db.StockDocuments.AsNoTracking().Include(d => d.Lines).FirstOrDefaultAsync(d => d.Id == id && d.CompanyId == ctx.CompanyId)
                       ?? throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.NotFound, "Phiếu kho không tồn tại.");
             return Results.Ok(Dto(doc));
@@ -126,6 +131,8 @@ public static class InventoryEndpoints
 
         api.MapGet("/reports/inventory-summary", async (HttpContext http, DateOnly from, DateOnly to, Guid? warehouseId, StockService s) =>
             Results.Ok(await s.SummaryAsync(await http.SessionAsync(), from, to, warehouseId)));
+        api.MapGet("/reports/issue-cost", async (HttpContext http, Guid documentId, int lineNo, StockService s) =>
+            Results.Ok(await s.ExplainIssueCostAsync(await http.SessionAsync(), documentId, lineNo)));
         api.MapGet("/reports/stock-card", async (HttpContext http, Guid warehouseId, Guid itemId, DateOnly from, DateOnly to, StockService s) =>
             Results.Ok(await s.StockCardAsync(await http.SessionAsync(), warehouseId, itemId, from, to)));
         api.MapGet("/reports/inventory-reconciliation", async (HttpContext http, DateOnly asOf, StockService s) =>
