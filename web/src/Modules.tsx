@@ -3,7 +3,7 @@ import { hasPermission } from './perms'
 import { canOpenScreen } from './screenaccess'
 
 /** Một nút trên sơ đồ quy trình: bấm để mở tab (màn hình) tương ứng. */
-export interface FlowNode { label: string; icon: string; screen: string }
+export interface FlowNode { label: string; icon: string; screen: string; /** Tab mở sẵn của màn đích. */ tab?: string }
 export interface ModuleLink { label: string; screen: string; /** Tab mở sẵn ở màn Thiết lập. */ tab?: string }
 export interface AppModule {
   key: string
@@ -91,9 +91,9 @@ export const MODULES: AppModule[] = [
     catalogs: [{ label: 'Nhân viên', screen: 'catalog' }, CAT_SETUP],
   },
   {
-    key: 'tax', label: 'Thuế', icon: '🧮', screens: ['vat'], title: 'NGHIỆP VỤ THUẾ GTGT',
-    flow: [{ label: 'Hóa đơn đầu vào, đầu ra', icon: '📄', screen: 'vat' }, { label: 'Bảng kê', icon: '📋', screen: 'vat' }, { label: 'Tờ khai thuế GTGT', icon: '🧾', screen: 'vat' }],
-    reports: [{ label: 'Bảng kê hóa đơn mua vào, bán ra', screen: 'vat' }, { label: 'Tờ khai thuế GTGT', screen: 'vat' }],
+    key: 'tax', label: 'Thuế', icon: '🧮', screens: ['vat', 'tax'], title: 'NGHIỆP VỤ THUẾ',
+    flow: [{ label: 'Hóa đơn đầu vào, đầu ra', icon: '📄', screen: 'vat' }, { label: 'Bảng kê', icon: '📋', screen: 'vat' }, { label: 'Hồ sơ khai thuế', icon: '🧾', screen: 'tax' }, { label: 'Sổ nghĩa vụ thuế', icon: '📒', screen: 'tax', tab: 'ledger' }],
+    reports: [{ label: 'Bảng kê hóa đơn mua vào, bán ra', screen: 'vat' }, { label: 'Đối chiếu hóa đơn, sổ và tờ khai GTGT', screen: 'vat' }, { label: 'Hồ sơ khai thuế GTGT, TNDN, TNCN', screen: 'tax' }],
     catalogs: [CAT_SETUP],
   },
   {
@@ -140,7 +140,7 @@ export function FlowTab({ module, labels, counts }: { module: AppModule; labels:
           <div className="flow-diagram" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
             <div className="flow-line" style={{ gridColumn: `1 / ${n + 1}` }} />
             {m.flow.map((node, i) => (
-              <button key={i} className={`flow-node ${i % 2 === 0 ? 'up' : 'down'}`} style={{ gridColumn: i + 1, gridRow: i % 2 === 0 ? 1 : 3 }} onClick={() => go(node.screen)} title={labels[node.screen]}>
+              <button key={i} className={`flow-node ${i % 2 === 0 ? 'up' : 'down'}`} style={{ gridColumn: i + 1, gridRow: i % 2 === 0 ? 1 : 3 }} onClick={() => (node.tab ? navStore.go?.(node.screen, undefined, { tab: node.tab }) : go(node.screen))} title={labels[node.screen]}>
                 <span className="flow-icon" aria-hidden>{node.icon}</span>
                 <span className="flow-label">{node.label}</span>
               </button>))}

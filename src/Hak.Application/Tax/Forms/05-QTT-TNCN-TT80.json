@@ -1,0 +1,54 @@
+{
+  "key": "05/QTT-TNCN@TT80",
+  "code": "05/QTT-TNCN",
+  "title": "Tờ khai quyết toán thuế TNCN của tổ chức trả thu nhập",
+  "taxType": "TNCN",
+  "circular": "Thông tư 80/2021/TT-BTC",
+  "periodKinds": [
+    "Year"
+  ],
+  "taxPeriodFrom": "2021-01-01",
+  "taxPeriodTo": "2025-12-31",
+  "payable": "[40]-[41]",
+  "carryForward": null,
+  "sources": [
+    "https://ketoanthienung.net/mau-so-05-qtt-tncn-to-khai-quyet-toan-thue-thu-nhap-ca-nhan.htm",
+    "https://amis.misa.vn/40106/lap-to-khai-quyet-toan-thue-tncn/"
+  ],
+  "note": "Hai nguồn cho biết quyết toán từ kỳ 2026 dùng mẫu của Thông tư 89, quyết toán đến 2025 dùng mẫu của Thông tư 80. Chưa đối chiếu với văn bản gốc.",
+  "indicators": [
+    {"code": "16", "label": "Tổng số người lao động", "kind": "count", "source": "PIT.PEOPLE"},
+    {"code": "17", "label": "Trong đó: cá nhân cư trú có hợp đồng lao động", "kind": "count", "source": "PIT.PEOPLE.CONTRACT"},
+    {"code": "18", "label": "Tổng số cá nhân đã khấu trừ thuế", "kind": "count", "formula": "[19]+[20]"},
+    {"code": "19", "label": "Cá nhân cư trú đã khấu trừ thuế", "kind": "count", "source": "PIT.WITHHELD.PEOPLE.R"},
+    {"code": "20", "label": "Cá nhân không cư trú đã khấu trừ thuế", "kind": "count", "source": "PIT.WITHHELD.PEOPLE.N"},
+    {"code": "21", "label": "Số cá nhân được miễn, giảm thuế theo hiệp định tránh đánh thuế hai lần", "kind": "count"},
+    {"code": "22", "label": "Tổng số cá nhân giảm trừ gia cảnh", "kind": "count", "note": "Các nguồn diễn đạt chỉ tiêu này khác nhau nên phải nhập tay theo hướng dẫn của mẫu gốc."},
+    {"code": "23", "label": "Tổng thu nhập chịu thuế trả cho cá nhân", "formula": "[24]+[25]"},
+    {"code": "24", "label": "Thu nhập chịu thuế trả cá nhân cư trú", "source": "PIT.INCOME.R"},
+    {"code": "25", "label": "Thu nhập chịu thuế trả cá nhân không cư trú", "source": "PIT.INCOME.N"},
+    {"code": "26", "label": "Trong đó: thu nhập từ phí bảo hiểm của doanh nghiệp bảo hiểm nước ngoài"},
+    {"code": "27", "label": "Thu nhập chịu thuế được miễn theo hợp đồng dầu khí"},
+    {"code": "28", "label": "Tổng thu nhập chịu thuế thuộc diện phải khấu trừ", "formula": "[29]+[30]"},
+    {"code": "29", "label": "Thuộc diện khấu trừ, cá nhân cư trú", "source": "PIT.SUBJECT.R"},
+    {"code": "30", "label": "Thuộc diện khấu trừ, cá nhân không cư trú", "source": "PIT.SUBJECT.N"},
+    {"code": "31", "label": "Tổng số thuế TNCN đã khấu trừ", "formula": "[32]+[33]"},
+    {"code": "32", "label": "Thuế đã khấu trừ, cá nhân cư trú", "source": "PIT.TAX.R"},
+    {"code": "33", "label": "Thuế đã khấu trừ, cá nhân không cư trú", "source": "PIT.TAX.N"},
+    {"code": "34", "label": "Trong đó: thuế đã khấu trừ trên phí bảo hiểm"},
+    {"code": "35", "label": "Tổng số cá nhân ủy quyền quyết toán thay", "kind": "count", "source": "PIT.AUTH.PEOPLE"},
+    {"code": "36", "label": "Thuế TNCN đã khấu trừ của cá nhân ủy quyền", "source": "PIT.AUTH.WITHHELD"},
+    {"code": "37", "label": "Trong đó: thuế đã khấu trừ tại tổ chức trước khi điều chuyển", "source": "PIT.AUTH.PRIOR"},
+    {"code": "38", "label": "Tổng số thuế TNCN phải nộp của cá nhân ủy quyền", "source": "PIT.AUTH.DUE"},
+    {"code": "39", "label": "Thuế được miễn do còn phải nộp từ 50.000 đồng trở xuống", "source": "PIT.AUTH.SMALL"},
+    {"code": "40", "label": "Tổng số thuế TNCN còn phải nộp", "formula": "MAX0([38]-[36]-[39])"},
+    {"code": "41", "label": "Tổng số thuế TNCN đã nộp thừa", "formula": "MAX0(-([38]-[36]-[39]))"}
+  ],
+  "checks": [
+    {"rule": "[17] <= [16]", "message": "Số người có hợp đồng không được lớn hơn tổng số người.", "blocking": true},
+    {"rule": "[18] <= [16]", "message": "Số người đã khấu trừ không được lớn hơn tổng số người.", "blocking": true},
+    {"rule": "[35] <= [16]", "message": "Số người ủy quyền không được lớn hơn tổng số người.", "blocking": true},
+    {"rule": "[28] <= [23]", "message": "Thu nhập thuộc diện khấu trừ không được lớn hơn tổng thu nhập chịu thuế.", "blocking": true},
+    {"rule": "[37] <= [36]", "message": "Thuế khấu trừ ở tổ chức cũ là một phần của thuế đã khấu trừ.", "blocking": true}
+  ]
+}

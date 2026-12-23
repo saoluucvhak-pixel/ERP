@@ -1,0 +1,56 @@
+[
+ {
+  "taxType": "GTGT",
+  "name": "Dự án đầu tư (02/GTGT)",
+  "when": "Có dự án đầu tư đang được khấu trừ, hoàn thuế riêng",
+  "missing": "Chưa tách thuế đầu vào theo dự án đầu tư"
+ },
+ {
+  "taxType": "GTGT",
+  "name": "Bảng kê đi kèm, phụ lục giảm thuế GTGT",
+  "when": "Kỳ có hàng hóa, dịch vụ được giảm thuế suất",
+  "missing": "Chưa có mẫu phụ lục đã xác minh; số thuế đã giảm lấy từ hóa đơn"
+ },
+ {
+  "taxType": "TNDN",
+  "name": "Phụ lục của tờ khai quyết toán (kết quả kinh doanh, chuyển lỗ, ưu đãi)",
+  "when": "Quyết toán năm",
+  "missing": "Chưa đối chiếu được mẫu phụ lục gốc; số liệu lấy từ bảng điều chỉnh và sổ theo dõi lỗ"
+ },
+ {
+  "taxType": "TNCN",
+  "name": "Bảng kê chi tiết 05-1, 05-2, 05-3/BK-QTT-TNCN",
+  "when": "Quyết toán năm",
+  "missing": "Phần mềm có bảng tính theo từng người, chưa trình bày theo đúng cột của mẫu"
+ },
+ {
+  "taxType": "Nhà thầu",
+  "name": "Thuế nhà thầu nước ngoài",
+  "when": "Trả tiền cho tổ chức, cá nhân nước ngoài có thu nhập tại Việt Nam",
+  "missing": "Chưa phân loại hợp đồng, thanh toán theo thuế nhà thầu"
+ },
+ {
+  "taxType": "Giao dịch liên kết",
+  "name": "Kê khai thông tin giao dịch liên kết",
+  "when": "Có giao dịch với bên liên kết",
+  "missing": "Chưa khai quan hệ liên kết của đối tượng"
+ },
+ {
+  "taxType": "Tài nguyên, phí bảo vệ môi trường",
+  "name": "Thuế tài nguyên và phí bảo vệ môi trường",
+  "when": "Có khai thác tài nguyên hoặc xả thải thuộc diện chịu phí",
+  "missing": "Chưa có sản lượng khai thác, chỉ số xả thải"
+ },
+ {
+  "taxType": "TTĐB",
+  "name": "Thuế tiêu thụ đặc biệt",
+  "when": "Kinh doanh hàng hóa, dịch vụ chịu thuế tiêu thụ đặc biệt",
+  "missing": "Chưa phân loại mặt hàng chịu thuế"
+ },
+ {
+  "taxType": "Xuất nhập khẩu",
+  "name": "Thuế xuất khẩu, nhập khẩu và hồ sơ xuất khẩu dăm gỗ",
+  "when": "Có tờ khai hải quan",
+  "missing": "Chưa lưu tờ khai hải quan và bộ chứng từ xuất khẩu theo lô"
+ }
+]

@@ -111,6 +111,18 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<EInvoiceStatusChange> EInvoiceStatusChanges => Set<EInvoiceStatusChange>();
     public DbSet<TaxDeclaration> TaxDeclarations => Set<TaxDeclaration>();
     public DbSet<TaxDeclarationLine> TaxDeclarationLines => Set<TaxDeclarationLine>();
+    public DbSet<TaxDossier> TaxDossiers => Set<TaxDossier>();
+    public DbSet<TaxDossierLine> TaxDossierLines => Set<TaxDossierLine>();
+    public DbSet<TaxDossierEvent> TaxDossierEvents => Set<TaxDossierEvent>();
+    public DbSet<TaxFormVerification> TaxFormVerifications => Set<TaxFormVerification>();
+    public DbSet<TaxObligation> TaxObligations => Set<TaxObligation>();
+    public DbSet<TaxObligationEntry> TaxObligationEntries => Set<TaxObligationEntry>();
+    public DbSet<CitAdjustment> CitAdjustments => Set<CitAdjustment>();
+    public DbSet<CitLoss> CitLosses => Set<CitLoss>();
+    public DbSet<CitLossUse> CitLossUses => Set<CitLossUse>();
+    public DbSet<PitProfile> PitProfiles => Set<PitProfile>();
+    public DbSet<PitDependant> PitDependants => Set<PitDependant>();
+    public DbSet<PitIncomeItem> PitIncomeItems => Set<PitIncomeItem>();
     public DbSet<LongTermAsset> LongTermAssets => Set<LongTermAsset>();
     public DbSet<AssetCostSource> AssetCostSources => Set<AssetCostSource>();
     public DbSet<DepreciationRun> DepreciationRuns => Set<DepreciationRun>();
@@ -594,6 +606,46 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.Property(x => x.RowVersion).IsConcurrencyToken();
         });
         b.Entity<TaxDeclarationLine>(e => e.HasIndex(x => new { x.DeclarationId, x.IndicatorCode }).IsUnique());
+        b.Entity<TaxDossier>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.FormCode, x.PeriodFrom, x.PeriodTo, x.UnitScope, x.SupplementNo, x.Attempt }).IsUnique();
+            e.HasOne<TaxDossier>().WithMany().HasForeignKey(x => x.PreviousId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.DossierId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.TaxType).HasMaxLength(20); e.Property(x => x.FormKey).HasMaxLength(40); e.Property(x => x.FormCode).HasMaxLength(30);
+            e.Property(x => x.FormHash).HasMaxLength(64); e.Property(x => x.DataHash).HasMaxLength(64); e.Property(x => x.SourceHash).HasMaxLength(64);
+            e.Property(x => x.PeriodKind).HasMaxLength(10); e.Property(x => x.UnitScope).HasMaxLength(50);
+            e.Property(x => x.SubmissionReference).HasMaxLength(100); e.Property(x => x.ReceiptReference).HasMaxLength(100);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+            e.Ignore(x => x.IsFiled);
+        });
+        b.Entity<TaxDossierLine>(e => { e.HasIndex(x => new { x.DossierId, x.Code }).IsUnique(); e.Property(x => x.Code).HasMaxLength(20); });
+        b.Entity<TaxDossierEvent>(e => { e.HasIndex(x => new { x.DossierId, x.At }); e.HasOne<TaxDossier>().WithMany().HasForeignKey(x => x.DossierId).OnDelete(DeleteBehavior.Restrict); e.Property(x => x.Action).HasMaxLength(30); });
+        b.Entity<TaxFormVerification>(e => { e.HasIndex(x => new { x.CompanyId, x.FormKey, x.FormHash }); e.Property(x => x.FormKey).HasMaxLength(40); e.Property(x => x.FormHash).HasMaxLength(64); });
+        b.Entity<TaxObligation>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.TaxType, x.Authority, x.UnitScope, x.PeriodFrom, x.PeriodTo, x.Code }).IsUnique();
+            e.Property(x => x.TaxType).HasMaxLength(20); e.Property(x => x.Authority).HasMaxLength(200); e.Property(x => x.UnitScope).HasMaxLength(50); e.Property(x => x.Code).HasMaxLength(50);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+        });
+        b.Entity<TaxObligationEntry>(e =>
+        {
+            e.HasIndex(x => x.ObligationId); e.HasIndex(x => x.JournalLineId); e.HasIndex(x => x.ReversesEntryId).IsUnique();
+            e.HasOne<TaxObligation>().WithMany().HasForeignKey(x => x.ObligationId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<TaxDossier>().WithMany().HasForeignKey(x => x.DossierId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<JournalLine>().WithMany().HasForeignKey(x => x.JournalLineId).OnDelete(DeleteBehavior.Restrict);
+            e.Ignore(x => x.Effect);
+        });
+        b.Entity<CitAdjustment>(e => { e.HasIndex(x => new { x.CompanyId, x.Year }); e.Property(x => x.Indicator).HasMaxLength(20); e.HasOne<Voucher>().WithMany().HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Restrict); });
+        b.Entity<CitLoss>(e => e.HasIndex(x => new { x.CompanyId, x.LossYear }));
+        b.Entity<CitLossUse>(e => { e.HasIndex(x => new { x.CompanyId, x.Year }); e.HasOne<CitLoss>().WithMany().HasForeignKey(x => x.LossId).OnDelete(DeleteBehavior.Restrict); });
+        b.Entity<PitProfile>(e => { e.HasIndex(x => new { x.CompanyId, x.EmployeeId, x.EffectiveFrom }); e.HasOne<BusinessPartner>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict); });
+        b.Entity<PitDependant>(e => { e.HasIndex(x => new { x.CompanyId, x.EmployeeId }); e.HasOne<BusinessPartner>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict); });
+        b.Entity<PitIncomeItem>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.PaidDate }); e.HasIndex(x => x.SheetId);
+            e.HasOne<BusinessPartner>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<PayrollSheet>().WithMany().HasForeignKey(x => x.SheetId).OnDelete(DeleteBehavior.Restrict);
+        });
         b.Entity<PaymentOrder>(e =>
         {
             e.HasIndex(x => new { x.CompanyId, x.Number }).IsUnique();
@@ -1157,6 +1209,15 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<EInvoiceRateLine>().Property(x => x.AmountBeforeVat).HasConversion(money);
         b.Entity<EInvoiceRateLine>().Property(x => x.VatAmount).HasConversion(money);
         b.Entity<TaxDeclarationLine>().Property(x => x.DeclaredAmount).HasConversion(money);
+        b.Entity<TaxDossierLine>().Property(x => x.Computed).HasConversion(moneyNullable);
+        b.Entity<TaxDossierLine>().Property(x => x.Amount).HasConversion(moneyNullable);
+        b.Entity<TaxObligationEntry>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<CitAdjustment>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<CitLoss>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<CitLossUse>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<PitIncomeItem>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<PitIncomeItem>().Property(x => x.Insurance).HasConversion(money);
+        b.Entity<PitIncomeItem>().Property(x => x.TaxWithheld).HasConversion(money);
         b.Entity<AssetRequest>().Property(x => x.EstimatedCost).HasConversion(money);
         foreach (var prop in new[] { nameof(Contract.ExchangeRate), nameof(Contract.TotalAmount), nameof(Contract.TaxAmount) }) b.Entity<Contract>().Property(prop).HasConversion(money);
         foreach (var prop in new[] { nameof(ContractLine.CommittedQty), nameof(ContractLine.UnitPrice), nameof(ContractLine.DiscountRate), nameof(ContractLine.TaxRate) }) b.Entity<ContractLine>().Property(prop).HasConversion(money);

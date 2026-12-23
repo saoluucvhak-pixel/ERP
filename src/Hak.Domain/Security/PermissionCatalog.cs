@@ -48,6 +48,14 @@ public static class PermissionCatalog
             new(Permissions.LoanManage, "Khế ước vay"),
             new(Permissions.ProductionManage, "Sản xuất, giá thành"),
         ]),
+        new("tax", "Hồ sơ thuế",
+        [
+            new(Permissions.TaxPrepare, "Lập hồ sơ khai thuế, bảng điều chỉnh thuế"),
+            new(Permissions.TaxReview, "Soát hồ sơ khai thuế"),
+            new(Permissions.TaxApprove, "Duyệt hồ sơ khai thuế, xác nhận mẫu"),
+            new(Permissions.TaxExport, "Xuất hồ sơ khai thuế (cần thêm quyền Xuất dữ liệu)"),
+            new(Permissions.TaxResult, "Ghi kết quả nộp, sổ nghĩa vụ thuế"),
+        ]),
         new("reports", "Báo cáo",
         [
             new(Permissions.ReportView, "Xem sổ và báo cáo"),

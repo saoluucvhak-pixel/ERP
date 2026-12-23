@@ -162,6 +162,34 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                                                     && (Domain.Tax.DeclarationStatus)entry.OriginalValues[nameof(Domain.Tax.TaxDeclaration.Status)]! == Domain.Tax.DeclarationStatus.Filed:
                     throw Immutable("Tờ khai đã nộp không được sửa/xóa; lập tờ khai bổ sung theo quy định.");
 
+                case Domain.Tax.TaxDossierEvent or Domain.Tax.TaxFormVerification or Domain.Tax.TaxObligationEntry when entry.State is EntityState.Modified or EntityState.Deleted:
+                    throw Immutable("Nhật ký hồ sơ thuế, xác nhận mẫu và sổ nghĩa vụ thuế chỉ được thêm; ghi sai thì thêm dòng ngược.");
+
+                case Domain.Tax.TaxDossier or Domain.Tax.TaxObligation or Domain.Tax.CitAdjustment or Domain.Tax.CitLoss or Domain.Tax.CitLossUse
+                    or Domain.Tax.PitProfile or Domain.Tax.PitDependant or Domain.Tax.PitIncomeItem when entry.State == EntityState.Deleted:
+                    throw Immutable("Hồ sơ và dữ liệu thuế không được xóa; dùng chức năng hủy có ghi lý do.");
+
+                case Domain.Tax.TaxDossier when entry.State == EntityState.Modified:
+                    CheckTaxDossier(entry);
+                    break;
+
+                case Domain.Tax.TaxDossierLine dl when entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted:
+                {
+                    var head = ctx.ChangeTracker.Entries<Domain.Tax.TaxDossier>().FirstOrDefault(e => e.Entity.Id == dl.DossierId);
+                    var st = head is null
+                        ? ctx.Set<Domain.Tax.TaxDossier>().AsNoTracking().Where(x => x.Id == dl.DossierId).Select(x => (Domain.Tax.TaxDossierStatus?)x.Status).FirstOrDefault()
+                        : head.State == EntityState.Added ? null : (Domain.Tax.TaxDossierStatus)head.OriginalValues[nameof(Domain.Tax.TaxDossier.Status)]!;
+                    if (st is not null && st != Domain.Tax.TaxDossierStatus.Draft) throw Immutable("Chỉ sửa được chỉ tiêu của hồ sơ thuế còn là bản nháp.");
+                    break;
+                }
+
+                case Domain.Tax.CitAdjustment or Domain.Tax.CitLoss or Domain.Tax.CitLossUse or Domain.Tax.PitProfile or Domain.Tax.PitDependant or Domain.Tax.PitIncomeItem when entry.State == EntityState.Modified:
+                    if (entry.OriginalValues["VoidedAt"] is not null
+                        || entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue) && p.Metadata.Name is not ("VoidedAt" or "VoidedBy" or "VoidReason")
+                            && !(p.Metadata.Name == "EffectiveTo" && p.OriginalValue is null)))
+                        throw Immutable("Dữ liệu thuế đã ghi chỉ được hủy một lần (hoặc ghi ngày hết hiệu lực), không sửa; ghi sai thì hủy rồi nhập lại.");
+                    break;
+
                 case Domain.Attachments.FileAttachment when entry.State is EntityState.Modified or EntityState.Deleted:
                     throw Immutable("Tệp đính kèm (ảnh sự cố, ảnh nghiệm thu) là chứng cứ: chỉ thêm, không sửa hoặc xóa.");
 
@@ -222,6 +250,19 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                     break;
             }
         }
+    }
+
+    /// <summary>Hồ sơ đã nộp: chỉ đổi được trạng thái tiến lên và các ô kết quả của cơ quan thuế. Đã có kết quả hoặc đã hủy thì không đổi nữa.</summary>
+    private static void CheckTaxDossier(EntityEntry entry)
+    {
+        var was = (Domain.Tax.TaxDossierStatus)entry.OriginalValues[nameof(Domain.Tax.TaxDossier.Status)]!;
+        var now = (Domain.Tax.TaxDossierStatus)entry.CurrentValues[nameof(Domain.Tax.TaxDossier.Status)]!;
+        if (was >= Domain.Tax.TaxDossierStatus.Accepted) throw Immutable("Hồ sơ thuế đã có kết quả hoặc đã hủy, không sửa; lập hồ sơ bổ sung hoặc lập lại.");
+        if (was < Domain.Tax.TaxDossierStatus.Submitted) return;
+        if (now < was || now == Domain.Tax.TaxDossierStatus.Cancelled
+            || entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue) && p.Metadata.Name is not (nameof(Domain.Tax.TaxDossier.Status) or nameof(Domain.Tax.TaxDossier.RowVersion)
+                or nameof(Domain.Tax.TaxDossier.ReceiptReference) or nameof(Domain.Tax.TaxDossier.ReceivedAt) or nameof(Domain.Tax.TaxDossier.DecidedAt) or nameof(Domain.Tax.TaxDossier.DecisionNote))))
+            throw Immutable("Hồ sơ thuế đã nộp không được sửa; khai bổ sung bằng hồ sơ mới.");
     }
 
     private static void CheckPostedVoucher(EntityEntry entry, Voucher v)

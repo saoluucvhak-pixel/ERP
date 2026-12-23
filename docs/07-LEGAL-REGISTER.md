@@ -18,5 +18,8 @@ Quy ước: **Đã xác minh** = đã đọc văn bản gốc và có người k
 | L-12 | Ghi nhận doanh thu (thời điểm) theo TT99/chuẩn mực | SAL | Chưa tra cứu | |
 | L-13 | Khấu hao TSCĐ (khung thời gian, phương pháp) | FA | Chưa tra cứu | |
 | L-14 | Định dạng mã số thuế hiện hành | SYS | Chưa tra cứu | |
+| L-15 | Mẫu tờ khai 01/GTGT, 05/KK-TNCN, 05/QTT-TNCN, 03/TNDN theo TT80/2021 và TT89/2026 (hiệu lực 01/07/2026); chuyển tiếp ở Điều 100 | TAX | **Đã tra cứu thứ cấp (23/12/2026), chờ đọc văn bản gốc** | Định nghĩa ở `src/Hak.Application/Tax/Forms`, nguồn ghi trong từng tệp. QĐ 2551/QĐ-BTC ngày 15/09/2026 đính chính khoản 5 Điều 99. Kế toán trưởng xác nhận từng mẫu ở Thuế → Danh mục mẫu; chưa xác nhận thì hồ sơ mang nhãn dự thảo |
+| L-16 | Biểu thuế TNCN và giảm trừ gia cảnh đến 2025 và từ 2026 | TAX | **Đã tra cứu thứ cấp, chờ đọc văn bản gốc** | `pit-parameters.json`; bậc thuế 7 bậc cũ cần rà lại |
+| L-17 | Chuyển lỗ TNDN 5 năm; tạm nộp bốn quý không thấp hơn 80% (khoản 2 Điều 24 Nghị định 252/2026) | TAX | **Đã tra cứu thứ cấp, chờ đọc văn bản gốc** | `CitRules` |
 
 Quy trình đưa một mục sang “Đã xác minh”: lưu bản sao văn bản gốc + SHA-256 → ghi `legal_sources` → nhập cấu hình → chạy bộ test của cấu hình → kế toán trưởng ký → `VerifyRegimeVersion` (hệ thống chặn ghi sổ Production nếu chưa bước này).

@@ -1,0 +1,60 @@
+{
+  "key": "01/GTGT@TT80",
+  "code": "01/GTGT",
+  "title": "Tờ khai thuế giá trị gia tăng",
+  "taxType": "GTGT",
+  "circular": "Thông tư 80/2021/TT-BTC",
+  "periodKinds": [
+    "Month",
+    "Quarter"
+  ],
+  "taxPeriodFrom": "2022-01-01",
+  "taxPeriodTo": "2026-06-30",
+  "payable": "[40]",
+  "carryForward": "43",
+  "sources": [
+    "https://ketoanthienung.net/mau-so-01-gtgt-to-khai-thue-gia-tri-gia-tang-theo-tt-80-2021.htm_p7",
+    "https://asp.misa.vn/tt/kien-thuc/to-khai-thue-gtgt/",
+    "https://amis.misa.vn/296907/cach-ghi-mau-01-gtgt/"
+  ],
+  "note": null,
+  "indicators": [
+    {"code": "21", "label": "Không phát sinh hoạt động mua, bán trong kỳ (1 = không phát sinh)", "kind": "flag"},
+    {"code": "22", "label": "Thuế GTGT còn được khấu trừ kỳ trước chuyển sang", "source": "VAT.CARRY"},
+    {"code": "23", "label": "Giá trị hàng hóa, dịch vụ mua vào", "source": "VAT.IN.NET", "negative": true},
+    {"code": "23a", "label": "Trong đó: hàng hóa, dịch vụ nhập khẩu (giá trị)", "negative": true},
+    {"code": "24", "label": "Thuế GTGT của hàng hóa, dịch vụ mua vào", "source": "VAT.IN.TAX", "negative": true},
+    {"code": "24a", "label": "Trong đó: thuế GTGT hàng hóa, dịch vụ nhập khẩu", "negative": true},
+    {"code": "25", "label": "Thuế GTGT của hàng hóa, dịch vụ mua vào được khấu trừ kỳ này", "default": "[24]", "negative": true, "note": "Đề xuất bằng [24]; phần không đủ điều kiện khấu trừ phải loại ra và ghi lý do."},
+    {"code": "26", "label": "Hàng hóa, dịch vụ bán ra không chịu thuế GTGT", "source": "VAT.OUT.KCT", "negative": true},
+    {"code": "27", "label": "Hàng hóa, dịch vụ bán ra chịu thuế GTGT (giá trị)", "formula": "[29]+[30]+[32]+[32a]", "negative": true},
+    {"code": "28", "label": "Thuế GTGT của hàng hóa, dịch vụ bán ra", "formula": "[31]+[33]", "negative": true},
+    {"code": "29", "label": "Bán ra chịu thuế suất 0%", "source": "VAT.OUT.NET.0", "negative": true},
+    {"code": "30", "label": "Bán ra chịu thuế suất 5% (giá trị)", "source": "VAT.OUT.NET.5", "negative": true},
+    {"code": "31", "label": "Bán ra chịu thuế suất 5% (thuế)", "source": "VAT.OUT.TAX.5", "negative": true},
+    {"code": "32", "label": "Bán ra chịu thuế suất 10% (giá trị, gồm phần đang được giảm thuế suất)", "source": "VAT.OUT.NET.10", "negative": true},
+    {"code": "33", "label": "Bán ra chịu thuế suất 10% (thuế, sau khi giảm)", "source": "VAT.OUT.TAX.10", "negative": true},
+    {"code": "32a", "label": "Bán ra không phải kê khai, tính nộp thuế GTGT", "negative": true, "note": "Hóa đơn không ghi thuế suất đang gom vào [26]; phần không phải kê khai thì tách sang đây."},
+    {"code": "34", "label": "Tổng doanh thu hàng hóa, dịch vụ bán ra", "formula": "[26]+[27]", "negative": true},
+    {"code": "35", "label": "Tổng thuế GTGT của hàng hóa, dịch vụ bán ra", "formula": "[28]", "negative": true},
+    {"code": "36", "label": "Thuế GTGT phát sinh trong kỳ", "formula": "[35]-[25]", "negative": true},
+    {"code": "37", "label": "Điều chỉnh giảm thuế GTGT còn được khấu trừ của các kỳ trước"},
+    {"code": "38", "label": "Điều chỉnh tăng thuế GTGT còn được khấu trừ của các kỳ trước"},
+    {"code": "39a", "label": "Thuế GTGT nhận bàn giao được khấu trừ trong kỳ"},
+    {"code": "40a", "label": "Thuế GTGT phải nộp của hoạt động sản xuất kinh doanh trong kỳ", "formula": "MAX0([36]-[22]+[37]-[38]-[39a])"},
+    {"code": "40b", "label": "Thuế GTGT mua vào của dự án đầu tư được bù trừ"},
+    {"code": "40", "label": "Thuế GTGT còn phải nộp trong kỳ", "formula": "[40a]-[40b]"},
+    {"code": "41", "label": "Thuế GTGT chưa khấu trừ hết kỳ này", "formula": "MAX0(-([36]-[22]+[37]-[38]-[39a]))"},
+    {"code": "42", "label": "Thuế GTGT đề nghị hoàn"},
+    {"code": "43", "label": "Thuế GTGT còn được khấu trừ chuyển kỳ sau", "formula": "[41]-[42]"}
+  ],
+  "checks": [
+    {"rule": "[40b] <= [40a]", "message": "[40b] không được lớn hơn [40a].", "blocking": true},
+    {"rule": "[42] <= [41]", "message": "[42] không được lớn hơn [41].", "blocking": true},
+    {"rule": "[25] <= [24]", "message": "[25] đang lớn hơn [24]: thuế của kỳ trước khai bổ sung phải ghi ở [37], [38].", "blocking": false},
+    {"rule": "[23a] <= [23]", "message": "[23a] là một phần của [23].", "blocking": false},
+    {"rule": "[24a] <= [24]", "message": "[24a] là một phần của [24].", "blocking": false},
+    {"rule": "[31] <= [30]*0.05+1000", "message": "[31] lớn hơn 5% của [30].", "blocking": false},
+    {"rule": "[33] <= [32]*0.1+1000", "message": "[33] lớn hơn 10% của [32].", "blocking": false}
+  ]
+}

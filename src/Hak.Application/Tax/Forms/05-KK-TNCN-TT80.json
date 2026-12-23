@@ -1,0 +1,46 @@
+{
+  "key": "05/KK-TNCN@TT80",
+  "code": "05/KK-TNCN",
+  "title": "Tờ khai thuế TNCN của tổ chức trả tiền lương, tiền công",
+  "taxType": "TNCN",
+  "circular": "Thông tư 80/2021/TT-BTC",
+  "periodKinds": [
+    "Month",
+    "Quarter"
+  ],
+  "taxPeriodFrom": "2022-01-01",
+  "taxPeriodTo": "2026-06-30",
+  "payable": "[29]",
+  "carryForward": null,
+  "sources": [
+    "https://ketoanthienung.net/mau-so-05-kk-tncn-to-khai-thue-thu-nhap-ca-nhan-theo-tt-80-2021.htm",
+    "https://helpact.misa.vn/kb/to-khai-05-kk-tncn-to-khai-thue-thu-nhap-ca-nhan/"
+  ],
+  "note": null,
+  "indicators": [
+    {"code": "16", "label": "Tổng số người lao động được trả thu nhập", "kind": "count", "source": "PIT.PEOPLE"},
+    {"code": "17", "label": "Trong đó: cá nhân cư trú có hợp đồng lao động từ 3 tháng trở lên", "kind": "count", "source": "PIT.PEOPLE.CONTRACT"},
+    {"code": "18", "label": "Tổng số cá nhân đã khấu trừ thuế", "kind": "count", "formula": "[19]+[20]"},
+    {"code": "19", "label": "Cá nhân cư trú đã khấu trừ thuế", "kind": "count", "source": "PIT.WITHHELD.PEOPLE.R"},
+    {"code": "20", "label": "Cá nhân không cư trú đã khấu trừ thuế", "kind": "count", "source": "PIT.WITHHELD.PEOPLE.N"},
+    {"code": "21", "label": "Tổng thu nhập chịu thuế trả cho cá nhân", "formula": "[22]+[23]"},
+    {"code": "22", "label": "Thu nhập chịu thuế trả cá nhân cư trú", "source": "PIT.INCOME.R"},
+    {"code": "23", "label": "Thu nhập chịu thuế trả cá nhân không cư trú", "source": "PIT.INCOME.N"},
+    {"code": "24", "label": "Trong đó: thu nhập từ phí bảo hiểm không bắt buộc của doanh nghiệp bảo hiểm nước ngoài"},
+    {"code": "25", "label": "Thu nhập chịu thuế được miễn theo hợp đồng dầu khí"},
+    {"code": "26", "label": "Tổng thu nhập chịu thuế thuộc diện phải khấu trừ", "formula": "[27]+[28]"},
+    {"code": "27", "label": "Thuộc diện khấu trừ, cá nhân cư trú", "source": "PIT.SUBJECT.R"},
+    {"code": "28", "label": "Thuộc diện khấu trừ, cá nhân không cư trú", "source": "PIT.SUBJECT.N"},
+    {"code": "29", "label": "Tổng số thuế TNCN đã khấu trừ", "formula": "[30]+[31]"},
+    {"code": "30", "label": "Thuế đã khấu trừ, cá nhân cư trú", "source": "PIT.TAX.R"},
+    {"code": "31", "label": "Thuế đã khấu trừ, cá nhân không cư trú", "source": "PIT.TAX.N"},
+    {"code": "32", "label": "Trong đó: thuế đã khấu trừ trên phí bảo hiểm ở [24]", "default": "[24]*0.1"}
+  ],
+  "checks": [
+    {"rule": "[17] <= [16]", "message": "[17] không được lớn hơn [16].", "blocking": true},
+    {"rule": "[18] <= [16]", "message": "[18] không được lớn hơn [16].", "blocking": true},
+    {"rule": "[26] <= [21]", "message": "Thu nhập thuộc diện khấu trừ không được lớn hơn tổng thu nhập chịu thuế.", "blocking": true},
+    {"rule": "[24] <= [21]", "message": "[24] là một phần của [21].", "blocking": true},
+    {"rule": "[29] <= [26]", "message": "Thuế đã khấu trừ lớn hơn thu nhập thuộc diện khấu trừ.", "blocking": true}
+  ]
+}

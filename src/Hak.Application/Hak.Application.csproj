@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="..\..\schemas\*.json" LogicalName="Hak.Schemas.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Tax\Forms\*.json" LogicalName="Hak.TaxForms.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <PropertyGroup>

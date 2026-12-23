@@ -45,7 +45,9 @@ public sealed class AttachmentService(HakDbContext db, AttachmentStore store, Au
 {
     public const long MaxBytes = 8 * 1024 * 1024;
     public const int MaxPerEntity = 12;
-    private static readonly string[] EntityTypes = ["maintenance_request", "asset_repair"];
+    private static readonly string[] EntityTypes = ["maintenance_request", "asset_repair", TaxDossier];
+    /// <summary>Giấy tờ của hồ sơ thuế (thông báo tiếp nhận, chấp nhận, giấy nộp tiền): nhận thêm PDF, quyền theo phân hệ thuế.</summary>
+    public const string TaxDossier = "tax_dossier";
 
     /// <summary>Loại ảnh theo chữ ký đầu tệp; null nếu không phải JPEG / PNG / WebP.</summary>
     public static (string ContentType, string Ext)? Sniff(ReadOnlySpan<byte> d)
@@ -65,17 +67,18 @@ public sealed class AttachmentService(HakDbContext db, AttachmentStore store, Au
 
     public async Task<FileAttachment> AddAsync(SessionContext ctx, string entityType, Guid entityId, string? fileName, byte[] data, string? caption, Guid? uploadId = null)
     {
-        ctx.Require(Permissions.AssetManage);
+        if (entityType == TaxDossier) ctx.RequireAny(Permissions.TaxResult, Permissions.TaxPrepare, Permissions.ConfigManage); else ctx.Require(Permissions.AssetManage);
         if (!EntityTypes.Contains(entityType)) throw new DomainException(ErrorCodes.ValidationFailed, "Loại đối tượng đính kèm không hợp lệ.");
         if (data.Length == 0) throw new DomainException(ErrorCodes.ValidationFailed, "Tệp rỗng.");
         if (data.Length > MaxBytes) throw new DomainException(ErrorCodes.ValidationFailed, $"Ảnh lớn hơn {MaxBytes / 1024 / 1024} MB; chụp lại ở độ phân giải thấp hơn.");
-        var kind = Sniff(data) ?? throw new DomainException(ErrorCodes.ValidationFailed, "Chỉ nhận ảnh JPEG, PNG hoặc WebP.");
+        var kind = Sniff(data) ?? (entityType == TaxDossier && data.AsSpan().StartsWith("%PDF-"u8) ? ("application/pdf", ".pdf")
+            : throw new DomainException(ErrorCodes.ValidationFailed, entityType == TaxDossier ? "Chỉ nhận tệp PDF hoặc ảnh JPEG, PNG, WebP." : "Chỉ nhận ảnh JPEG, PNG hoặc WebP."));
         FileAttachment? added = null;
         try
         {
             return await db.InTransactionAsync(async () =>
             {
-                var exists = entityType == "maintenance_request"
+                var exists = entityType == TaxDossier ? await db.TaxDossiers.AnyAsync(r => r.Id == entityId && r.CompanyId == ctx.CompanyId) : entityType == "maintenance_request"
                     ? await db.MaintenanceRequests.AnyAsync(r => r.Id == entityId && r.CompanyId == ctx.CompanyId)
                     : await db.AssetRepairs.AnyAsync(r => r.Id == entityId && r.CompanyId == ctx.CompanyId);
                 if (!exists) throw new DomainException(ErrorCodes.NotFound, "Phiếu không tồn tại.");
@@ -100,9 +103,14 @@ public sealed class AttachmentService(HakDbContext db, AttachmentStore store, Au
         catch { if (added is not null) store.Delete(added.StoragePath); throw; }   // giao dịch lỗi thì không để tệp mồ côi
     }
 
+    private static void RequireRead(SessionContext ctx, string entityType)
+    {
+        if (entityType == TaxDossier) ctx.Require(Permissions.ReportView); else ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
+    }
+
     public async Task<IReadOnlyList<AttachmentView>> ListAsync(SessionContext ctx, string entityType, Guid entityId)
     {
-        ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
+        RequireRead(ctx, entityType);
         var rows = await db.FileAttachments.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.EntityType == entityType && a.EntityId == entityId).OrderBy(a => a.UploadedAt).ToListAsync();
         return rows.Select(a => new AttachmentView(a.Id, a.EntityType, a.EntityId, a.FileName, a.ContentType, a.SizeBytes, a.Caption, a.UploadedAt, a.UploadedBy)).ToList();
     }
@@ -112,6 +120,7 @@ public sealed class AttachmentService(HakDbContext db, AttachmentStore store, Au
     {
         ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
         var a = await db.FileAttachments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Tệp không tồn tại.");
+        RequireRead(ctx, a.EntityType);
         byte[] data;
         try { data = await store.ReadAsync(a.StoragePath); }
         catch (FileNotFoundException) { throw new DomainException(ErrorCodes.NotFound, "Tệp đính kèm không còn trên máy chủ."); }
@@ -123,7 +132,7 @@ public sealed class AttachmentService(HakDbContext db, AttachmentStore store, Au
     /// <summary>Số ảnh của từng phiếu, để hiện biểu tượng trong danh sách.</summary>
     public async Task<IReadOnlyDictionary<Guid, int>> CountsAsync(SessionContext ctx, string entityType)
     {
-        ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
+        RequireRead(ctx, entityType);
         var rows = await db.FileAttachments.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.EntityType == entityType).GroupBy(a => a.EntityId).Select(g => new { g.Key, N = g.Count() }).ToListAsync();
         return rows.ToDictionary(r => r.Key, r => r.N);
     }

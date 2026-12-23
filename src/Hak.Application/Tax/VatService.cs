@@ -282,7 +282,9 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
         // TT91/2026 Điều 10(5), (6)(d): commercial rebates/returns/price changes are not invoice-error corrections. Unknown legacy reasons require review.
         // "Kỳ đã nộp" = có tờ khai GTGT trạng thái Đã nộp chứa ngày ghi sổ hóa đơn gốc và kết thúc trước ngày ghi sổ hóa đơn điều chỉnh.
         var adjustmentCutover = new DateOnly(2026, 7, 1);
-        var filed = await db.TaxDeclarations.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId && d.TaxType == "GTGT" && d.Status == DeclarationStatus.Filed).ToListAsync();
+        var filed = (await db.TaxDeclarations.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId && d.TaxType == "GTGT" && d.Status == DeclarationStatus.Filed).Select(d => new { d.PeriodFrom, d.PeriodTo }).ToListAsync())
+            .Concat(await db.TaxDossiers.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId && d.TaxType == "GTGT"
+                && (d.Status == TaxDossierStatus.Submitted || d.Status == TaxDossierStatus.Received || d.Status == TaxDossierStatus.Accepted)).Select(d => new { d.PeriodFrom, d.PeriodTo }).ToListAsync()).ToList();
         foreach (var b in books.Where(b => b.Purpose != InvoicePurpose.Normal && b.PostingDate >= from && b.PostingDate <= to && b.PostingDate >= adjustmentCutover && b.VatAmount != 0))
         {
             var adjustment = await db.CommercialInvoices.AsNoTracking().FirstAsync(i => i.Id == b.InvoiceId && i.CompanyId == ctx.CompanyId);
@@ -323,7 +325,7 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
 
     public async Task<TaxDeclaration> SaveDeclarationAsync(SessionContext ctx, DateOnly from, DateOnly to, IReadOnlyList<DeclarationLineInput> lines, long? expectedVersion = null)
     {
-        ctx.Require(Permissions.ConfigManage);
+        ctx.RequireAny(Permissions.TaxPrepare, Permissions.ConfigManage);
         lines = lines.Select(l => l with { IndicatorCode = NormIndicator(l.IndicatorCode), Label = l.Label?.Trim() ?? "" }).ToList();
         if (lines.Any(l => l.IndicatorCode.Length == 0)) throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi chỉ tiêu phải có mã.");
         if (lines.FirstOrDefault(l => l.Measure == TaxMeasure.None && l.VatRate != null) is { } noMeasure)
@@ -354,7 +356,7 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
     }
 
     /// <summary>Mã chỉ tiêu so trùng không phân biệt ngoặc vuông, khoảng trắng và chữ hoa/thường: "[23]", " 23 " và "23" là một.</summary>
-    private static string NormIndicator(string? code) => string.Concat((code ?? "").Where(c => !char.IsWhiteSpace(c) && c is not '[' and not ']')).ToUpperInvariant();
+    private static string NormIndicator(string? code) => TaxCodes.Normalize(code);
 
     /// <summary>Số tính sẵn từ hóa đơn đã ghi sổ của kỳ, theo chiều và thuế suất; dùng cùng cách tính với bước đối chiếu tờ khai nên số chưa sửa tay thì khớp.</summary>
     public async Task<IReadOnlyList<DeclarationSuggestion>> SuggestDeclarationAsync(SessionContext ctx, DateOnly from, DateOnly to)
@@ -378,7 +380,7 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
     /// <summary>Records that the declaration was filed (outside this system) and freezes it.</summary>
     public async Task MarkFiledAsync(SessionContext ctx, Guid declarationId, string filingReference, DateOnly filedDate, long? expectedVersion = null)
     {
-        ctx.Require(Permissions.ConfigManage);
+        ctx.RequireAny(Permissions.TaxResult, Permissions.ConfigManage);
         if (string.IsNullOrWhiteSpace(filingReference)) throw new DomainException(ErrorCodes.ValidationFailed, "Phải nhập mã giao dịch/số tham chiếu nộp tờ khai.");
         await db.InTransactionAsync(async () =>
         {
