@@ -498,6 +498,12 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("company_id");
 
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue(new DateOnly(1, 1, 1))
+                        .HasColumnName("effective_from");
+
                     b.Property<Guid>("ExpenseAccountId")
                         .HasColumnType("TEXT")
                         .HasColumnName("expense_account_id");
@@ -516,9 +522,9 @@ namespace Hak.Data.Migrations
                     b.HasIndex("ExpenseAccountId")
                         .HasDatabaseName("ix_asset_expense_splits_expense_account_id");
 
-                    b.HasIndex("AssetId", "ExpenseAccountId", "Label")
+                    b.HasIndex("AssetId", "EffectiveFrom", "ExpenseAccountId", "Label")
                         .IsUnique()
-                        .HasDatabaseName("ix_asset_expense_splits_asset_id_expense_account_id_label");
+                        .HasDatabaseName("ix_asset_expense_splits_asset_id_effective_from_expense_account_id_label");
 
                     b.ToTable("asset_expense_splits");
                 });
@@ -1032,6 +1038,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("allocation_frequency");
 
+                    b.Property<int?>("AllocationKind")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("allocation_kind");
+
                     b.Property<Guid>("AssetAccountId")
                         .HasColumnType("TEXT")
                         .HasColumnName("asset_account_id");
@@ -1049,6 +1059,11 @@ namespace Hak.Data.Migrations
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("TEXT")
                         .HasColumnName("company_id");
+
+                    b.Property<string>("ContractRef")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("contract_ref");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT")
@@ -1104,6 +1119,15 @@ namespace Hak.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("proration");
 
+                    b.Property<long?>("Quantity")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("QuantityUnit")
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("quantity_unit");
+
                     b.Property<int?>("RemainingLifeMonths")
                         .HasColumnType("INTEGER")
                         .HasColumnName("remaining_life_months");
@@ -1128,6 +1152,10 @@ namespace Hak.Data.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER")
                         .HasColumnName("status");
+
+                    b.Property<Guid?>("SupplierId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("supplier_id");
 
                     b.Property<long?>("TotalUnits")
                         .HasColumnType("INTEGER")

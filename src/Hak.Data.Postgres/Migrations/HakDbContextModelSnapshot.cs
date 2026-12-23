@@ -511,6 +511,12 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
 
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("date")
+                        .HasDefaultValue(new DateOnly(1, 1, 1))
+                        .HasColumnName("effective_from");
+
                     b.Property<Guid>("ExpenseAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("expense_account_id");
@@ -530,9 +536,9 @@ namespace Hak.Data.Postgres.Migrations
                     b.HasIndex("ExpenseAccountId")
                         .HasDatabaseName("ix_asset_expense_splits_expense_account_id");
 
-                    b.HasIndex("AssetId", "ExpenseAccountId", "Label")
+                    b.HasIndex("AssetId", "EffectiveFrom", "ExpenseAccountId", "Label")
                         .IsUnique()
-                        .HasDatabaseName("ix_asset_expense_splits_asset_id_expense_account_id_label");
+                        .HasDatabaseName("ix_asset_expense_splits_asset_id_effective_from_expense_accoun~");
 
                     b.ToTable("asset_expense_splits");
                 });
@@ -1056,6 +1062,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("allocation_frequency");
 
+                    b.Property<int?>("AllocationKind")
+                        .HasColumnType("integer")
+                        .HasColumnName("allocation_kind");
+
                     b.Property<Guid>("AssetAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("asset_account_id");
@@ -1073,6 +1083,11 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
+
+                    b.Property<string>("ContractRef")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("contract_ref");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1131,6 +1146,16 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("proration");
 
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("QuantityUnit")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("quantity_unit");
+
                     b.Property<int?>("RemainingLifeMonths")
                         .HasColumnType("integer")
                         .HasColumnName("remaining_life_months");
@@ -1156,6 +1181,10 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("integer")
                         .HasColumnName("status");
+
+                    b.Property<Guid?>("SupplierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id");
 
                     b.Property<decimal?>("TotalUnits")
                         .HasPrecision(19, 4)

@@ -384,10 +384,71 @@ public class AssetTests
         Assert.Equal(3_000_000m, await BalanceAsync(s, h.Acc["DEP_EXP"]));                                                  // lũy kế 300
         var usage = await s.Assets.UsageAsync(h.Auditor, a.Id);
         Assert.Equal((300m, 700m, true), (usage[1].Cumulative, usage[1].Remaining ?? 0, usage[1].Locked));
-        // Ghi giảm: giá trị còn lại 7.000.000 chuyển vào TK đã chọn.
+        // Ghi giảm giữa tháng 3: phải khai sản lượng đến ngày giảm (KH02); 0 thì giá trị còn lại 7.000.000 chuyển vào TK đã chọn.
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Assets.DisposeAsync(h.Approver, a.Id, new(2026, 3, 20), h.Acc["LOSS"], "Thanh lý máy")));
+        await s.Assets.RecordUsageAsync(h.Preparer, a.Id, mar, 0);
         await s.Assets.DisposeAsync(h.Approver, a.Id, new(2026, 3, 20), h.Acc["LOSS"], "Thanh lý máy");
         Assert.Equal(7_000_000m, await BalanceAsync(s, h.Acc["LOSS"]));
         Assert.Equal(0m, await BalanceAsync(s, h.Acc["FA"]));
+    }
+
+    /// <summary>KH02, KH03: sản lượng tháng ghi giảm được tính; thẻ đã phân bổ hết không bắt khai sản lượng; bảng xem trước nêu lý do và khớp số ghi.</summary>
+    [Fact]
+    public async Task UnitsOfProduction_FullyAllocatedAndDisposalMonth()
+    {
+        using var h = await HostAsync();
+        using var s = h.NewScope();
+        var l1 = await BuyAsync(h, s, "FA", 100_000_000, new(2026, 1, 2)); var l2 = await BuyAsync(h, s, "FA", 1_000_000, new(2026, 1, 2));
+        var a = await ActiveAsync(h, s, FixedAsset(h, "SL01", l1, 100_000_000, new(2026, 1, 1), 1) with { Method = DepreciationMethod.UnitsOfProduction, TotalUnits = 50_000, UnitName = "tấn" });
+        var b = await ActiveAsync(h, s, FixedAsset(h, "SL02", l2, 1_000_000, new(2026, 1, 1), 1) with { Method = DepreciationMethod.UnitsOfProduction, TotalUnits = 10, UnitName = "giờ" });
+        var jan = await PeriodAsync(h, s, 1); var feb = await PeriodAsync(h, s, 2);
+        await s.Assets.RecordUsageAsync(h.Preparer, a.Id, jan, 2_500);
+        var blocked = await s.Assets.PreviewRunAsync(h.Auditor, jan);
+        Assert.Contains("SL02", Assert.Single(blocked.Blocking));
+        await s.Assets.RecordUsageAsync(h.Preparer, b.Id, jan, 10);
+        var preview = await s.Assets.PreviewRunAsync(h.Auditor, jan);
+        Assert.Equal(5_000_000m, preview.Rows.Single(r => r.AssetId == a.Id).Amount);
+        Assert.Equal(6_000_000m, preview.Total);
+        await s.Assets.RecordUsageAsync(h.Preparer, a.Id, jan, 2_600);
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => s.Assets.RunAsync(h.Approver, jan, preview.Fingerprint)));
+        await s.Assets.RecordUsageAsync(h.Preparer, a.Id, jan, 2_500);
+        await s.Assets.RunAsync(h.Approver, jan, preview.Fingerprint);
+        Assert.Equal(6_000_000m, await BalanceAsync(s, h.Acc["DEP_EXP"]));
+
+        await s.Assets.RecordUsageAsync(h.Preparer, a.Id, feb, 500);
+        var done = (await s.Assets.PreviewRunAsync(h.Auditor, feb)).Rows.Single(r => r.AssetId == b.Id);
+        Assert.Equal((0m, true), (done.Amount, done.Reason!.Contains("phân bổ hết")));
+        await s.Assets.DisposeAsync(h.Approver, a.Id, new(2026, 2, 15), h.Acc["LOSS"], "Thanh lý");      // 500 đơn vị đến ngày giảm: 1.000.000
+        Assert.Equal(7_000_000m, await BalanceAsync(s, h.Acc["DEP_EXP"]));
+        Assert.Equal(94_000_000m, await BalanceAsync(s, h.Acc["LOSS"]));
+        await s.Assets.RunAsync(h.Approver, feb);                                                          // SL02 đã hết, không cần khai
+    }
+
+    /// <summary>PB04: đổi tỷ lệ từ kỳ 2 rồi hủy, chạy lại kỳ 1 vẫn theo tỷ lệ cũ; PB02: thẻ cũ bổ sung được phân loại.</summary>
+    [Fact]
+    public async Task ExpenseSplit_HasEffectiveDates_AndToolsCanBeClassified()
+    {
+        using var h = await HostAsync();
+        using var s = h.NewScope();
+        var line = await BuyAsync(h, s, "PREPAID", 12_000_000, new(2026, 1, 2));
+        var t = await ActiveAsync(h, s, new AssetInput("CC01", "Bàn ghế", AssetClass.Tool, h.Acc["PREPAID"], null, h.Acc["DEP_EXP"], ProrationPolicy.FullMonth, 0, 12, new(2026, 1, 1), [new(line, 12_000_000)]));
+        ExpenseSplitInput[] Ratio(decimal x, decimal y) => [new(h.Acc["DEP_EXP"], "Xưởng", x), new(h.Acc["DEP_EXP"], "Văn phòng", y)];
+        await s.Assets.SetExpenseSplitsAsync(h.Preparer, t.Id, Ratio(60, 40));
+        var jan = await PeriodAsync(h, s, 1); var feb = await PeriodAsync(h, s, 2);
+        var run = await s.Assets.RunAsync(h.Approver, jan);
+        Assert.Equal(ErrorCodes.PeriodDepreciated, await CodeOf(() => s.Assets.SetExpenseSplitsAsync(h.Preparer, t.Id, Ratio(30, 70), new DateOnly(2026, 1, 1))));
+        await s.Assets.SetExpenseSplitsAsync(h.Preparer, t.Id, Ratio(30, 70));                              // từ tháng 2
+        await s.Assets.ReverseRunAsync(h.Approver, run.Id, "Chạy lại");
+        await s.Assets.RunAsync(h.Approver, jan);
+        async Task<decimal> Of(string label, int month) => (await s.Assets.ExpenseAllocationAsync(h.Auditor, new(2026, month, 1), new(2026, month, 28))).Single(r => r.Label == label).Amount;
+        Assert.Equal((600_000m, 400_000m), (await Of("Xưởng", 1), await Of("Văn phòng", 1)));
+        await s.Assets.RunAsync(h.Approver, feb);
+        Assert.Equal((300_000m, 700_000m), (await Of("Xưởng", 2), await Of("Văn phòng", 2)));
+
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Assets.SetAllocationInfoAsync(h.Preparer, t.Id, new(AllocationKind.Tool, 5, "bộ", "HD01"))));
+        await s.Assets.SetAllocationInfoAsync(h.Preparer, t.Id, new(AllocationKind.Tool, 5, "bộ"));
+        var row = Assert.Single(await s.Assets.RegisterAsync(h.Auditor, new(2026, 3, 1)));
+        Assert.Equal((AllocationKind.Tool, 5m, "bộ", 10_000_000m), (row.Kind!.Value, row.Quantity!.Value, row.QuantityUnit, row.NetBookValue));
     }
 
     [Fact]

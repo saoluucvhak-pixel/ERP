@@ -689,6 +689,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasOne<Account>().WithMany().HasForeignKey(x => x.AssetAccountId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Account>().WithMany().HasForeignKey(x => x.AccumulatedAccountId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Account>().WithMany().HasForeignKey(x => x.ExpenseAccountId).OnDelete(DeleteBehavior.Restrict);
+            // SupplierId không đặt khóa ngoại: SQLite thêm khóa ngoại phải dựng lại bảng, làm mất trigger bất biến của thẻ tài sản. AssetService kiểm tra nhà cung cấp thuộc công ty.
+            e.Property(x => x.QuantityUnit).HasMaxLength(30); e.Property(x => x.ContractRef).HasMaxLength(100);
             e.HasMany(x => x.CostSources).WithOne().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.Code).HasMaxLength(30);
             e.Property(x => x.Name).HasMaxLength(250);
@@ -923,7 +925,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         });
         b.Entity<AssetExpenseSplit>(e =>
         {
-            e.HasIndex(x => new { x.AssetId, x.ExpenseAccountId, x.Label }).IsUnique();
+            e.HasIndex(x => new { x.AssetId, x.EffectiveFrom, x.ExpenseAccountId, x.Label }).IsUnique();
+            e.Property(x => x.EffectiveFrom).HasDefaultValue(DateOnly.MinValue);
             e.HasOne<LongTermAsset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Account>().WithMany().HasForeignKey(x => x.ExpenseAccountId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -1193,6 +1196,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<CashCountLine>().Property(x => x.Denomination).HasConversion(money);
         b.Entity<LongTermAsset>().Property(x => x.DecliningFactor).HasConversion(moneyNullable);
         b.Entity<LongTermAsset>().Property(x => x.TotalUnits).HasConversion(moneyNullable);
+        b.Entity<LongTermAsset>().Property(x => x.Quantity).HasConversion(moneyNullable);
         b.Entity<DepreciationEntrySplit>().Property(x => x.Amount).HasConversion(money);
         b.Entity<LoanContract>().Property(x => x.ContractAmount).HasConversion(money);
         b.Entity<LoanScheduleItem>().Property(x => x.PrincipalDue).HasConversion(money);

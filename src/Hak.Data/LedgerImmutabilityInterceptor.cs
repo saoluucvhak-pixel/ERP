@@ -175,7 +175,10 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                     if (entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue) && p.Metadata.Name is not (
                             nameof(Domain.Assets.LongTermAsset.Status) or nameof(Domain.Assets.LongTermAsset.DisposalDate)
                             or nameof(Domain.Assets.LongTermAsset.DisposalVoucherId) or nameof(Domain.Assets.LongTermAsset.RowVersion)
-                            or nameof(Domain.Assets.LongTermAsset.AllocationFrequency))))
+                            or nameof(Domain.Assets.LongTermAsset.AllocationFrequency)
+                            // Thông tin quản lý CCDC / chi phí trả trước, không vào phép tính phân bổ (AssetService.SetAllocationInfoAsync có ghi nhật ký).
+                            or nameof(Domain.Assets.LongTermAsset.AllocationKind) or nameof(Domain.Assets.LongTermAsset.Quantity) or nameof(Domain.Assets.LongTermAsset.QuantityUnit)
+                            or nameof(Domain.Assets.LongTermAsset.ContractRef) or nameof(Domain.Assets.LongTermAsset.SupplierId))))
                         throw Immutable($"Tài sản {a.Code} đã ghi tăng, thông số khấu hao không được sửa.");
                     break;
 
