@@ -30,7 +30,7 @@ public sealed record OrderLineFulfilment(int LineNo, Guid ItemId, string ItemCod
 public sealed record DeliverableLine(Guid OrderId, string OrderNumber, int OrderLineNo, Guid PartnerId, DateOnly OrderDate, Guid ItemId, string ItemCode, string ItemName, string Unit,
     decimal Ordered, decimal Posted, decimal Draft, decimal Outstanding, decimal Limit, PricingBasis Basis, decimal UnitPrice, decimal DiscountPercent, string? Currency);
 
-public sealed record OrderInvoiceView(Guid InvoiceId, string Number, string InvoiceSeries, string InvoiceNo, InvoicePurpose Purpose, decimal Total, decimal Settled, decimal Open);
+public sealed record OrderInvoiceView(Guid InvoiceId, string Number, string InvoiceSeries, string InvoiceNo, InvoicePurpose Purpose, decimal Total, decimal Settled, decimal Open, DateOnly? DueDate = null);
 
 public sealed record OrderFulfilment(Guid OrderId, string Number, InvoiceKind Kind, OrderStatus Status, IReadOnlyList<OrderLineFulfilment> Lines, IReadOnlyList<OrderInvoiceView> Invoices);
 
@@ -149,51 +149,69 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
         ctx.Require(Permissions.ReportView);
         var order = await db.TradeOrders.AsNoTracking().Include(o => o.Lines).FirstOrDefaultAsync(o => o.Id == orderId && o.CompanyId == ctx.CompanyId)
                     ?? throw new DomainException(ErrorCodes.NotFound, "Đơn hàng không tồn tại.");
-        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
-        var stock = await (from l in db.StockDocumentLines join d in db.StockDocuments on l.DocumentId equals d.Id
-                           where l.OrderId == orderId && (d.Status == StockDocumentStatus.Posted || d.Status == StockDocumentStatus.Draft)
-                           select new { l.DocumentId, l.LineNo, l.OrderLineNo, l.Quantity, d.Status }).AsNoTracking().ToListAsync();
-        var posted = stock.Where(s => s.Status == StockDocumentStatus.Posted).ToList();
-        var docIds = posted.Select(p => p.DocumentId).Distinct().ToList();
-        var measures = await db.StockMeasurements.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && docIds.Contains(m.DocumentId) && m.SupersededAt == null)
-            .Select(m => new { m.DocumentId, m.LineNo, m.Bdmt }).ToListAsync();
-        var invLines = await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
-                              where l.OrderId == orderId && i.Status == InvoiceStatus.Posted
-                              select new { i.Id, l.LineNo, l.OrderLineNo, l.StockQuantity, l.FunctionalAmount, i.Purpose }).AsNoTracking().ToListAsync();
-        var origInvoiceIds = invLines.Select(x => x.Id).Distinct().ToList();
-        var returns = await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
-                             where i.Status == InvoiceStatus.Posted && i.Purpose == InvoicePurpose.Return && i.AdjustsInvoiceId != null && origInvoiceIds.Contains(i.AdjustsInvoiceId.Value)
-                             select new { Orig = i.AdjustsInvoiceId!.Value, l.AdjustsLineNo, l.StockQuantity, l.FunctionalAmount }).AsNoTracking().ToListAsync();
+        return (await FulfilmentsAsync(ctx, [order]))[order.Id];
+    }
 
-        var lines = order.Lines.OrderBy(l => l.LineNo).Select(ol =>
-        {
-            var p = posted.Where(s => s.OrderLineNo == ol.LineNo).ToList();
-            var inv = invLines.Where(x => x.OrderLineNo == ol.LineNo && x.Purpose == InvoicePurpose.Normal).ToList();
-            var ret = returns.Where(r => inv.Any(i => i.Id == r.Orig && i.LineNo == r.AdjustsLineNo)).ToList();
-            var bdmt = measures.Where(m => p.Any(s => s.DocumentId == m.DocumentId && s.LineNo == m.LineNo)).Sum(m => m.Bdmt);
-            var stockPosted = p.Sum(s => s.Quantity);
-            return new OrderLineFulfilment(ol.LineNo, ol.ItemId, items[ol.ItemId].Code, ol.Quantity, ol.Basis, ol.UnitPrice, stockPosted,
-                stock.Where(s => s.Status == StockDocumentStatus.Draft && s.OrderLineNo == ol.LineNo).Sum(s => s.Quantity), bdmt,
-                inv.Sum(x => x.StockQuantity ?? 0), inv.Sum(x => x.FunctionalAmount), ret.Sum(r => r.StockQuantity ?? 0), ret.Sum(r => r.FunctionalAmount),
-                ol.Quantity - stockPosted, ol.DiscountPercent ?? 0);
-        }).ToList();
+    /// <summary>Tiến độ của nhiều đơn một lượt (đơn đã nạp kèm dòng, cùng công ty): số truy vấn không tăng theo số đơn. Từng bảng con được gom riêng theo đơn rồi mới ghép nên không nhân dòng.</summary>
+    internal async Task<IReadOnlyDictionary<Guid, OrderFulfilment>> FulfilmentsAsync(SessionContext ctx, IReadOnlyList<TradeOrder> list)
+    {
+        ctx.Require(Permissions.ReportView);
+        if (list.Any(o => o.CompanyId != ctx.CompanyId)) throw new DomainException(ErrorCodes.Forbidden, "Dữ liệu không thuộc phạm vi công ty của phiên làm việc.");
+        var orderIds = list.Select(o => o.Id).ToList();
+        var itemIds = list.SelectMany(o => o.Lines).Select(l => l.ItemId).Distinct().ToList();
+        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId && itemIds.Contains(i.Id)).Select(i => new { i.Id, i.Code }).ToDictionaryAsync(i => i.Id, i => i.Code);
+        var stock = (await (from l in db.StockDocumentLines join d in db.StockDocuments on l.DocumentId equals d.Id
+                            where l.OrderId != null && orderIds.Contains(l.OrderId.Value) && (d.Status == StockDocumentStatus.Posted || d.Status == StockDocumentStatus.Draft)
+                            select new { OrderId = l.OrderId!.Value, l.DocumentId, l.LineNo, l.OrderLineNo, l.Quantity, d.Status }).AsNoTracking().ToListAsync()).ToLookup(s => s.OrderId);
+        var docIds = stock.SelectMany(g => g).Where(s => s.Status == StockDocumentStatus.Posted).Select(p => p.DocumentId).Distinct().ToList();
+        var measures = (await db.StockMeasurements.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && docIds.Contains(m.DocumentId) && m.SupersededAt == null)
+            .Select(m => new { m.DocumentId, m.LineNo, m.Bdmt }).ToListAsync()).ToLookup(m => (m.DocumentId, m.LineNo), m => m.Bdmt);
+        var invLines = (await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
+                               where l.OrderId != null && orderIds.Contains(l.OrderId.Value) && i.Status == InvoiceStatus.Posted
+                               select new { OrderId = l.OrderId!.Value, i.Id, l.LineNo, l.OrderLineNo, l.StockQuantity, l.FunctionalAmount, i.Purpose }).AsNoTracking().ToListAsync()).ToLookup(x => x.OrderId);
+        var origInvoiceIds = invLines.SelectMany(g => g).Select(x => x.Id).Distinct().ToList();
+        var returns = (await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
+                              where i.Status == InvoiceStatus.Posted && i.Purpose == InvoicePurpose.Return && i.AdjustsInvoiceId != null && origInvoiceIds.Contains(i.AdjustsInvoiceId.Value)
+                              select new { Orig = i.AdjustsInvoiceId!.Value, l.AdjustsLineNo, l.StockQuantity, l.FunctionalAmount }).AsNoTracking().ToListAsync()).ToLookup(r => (r.Orig, r.AdjustsLineNo));
 
-        // Invoices touching the order and how much of each is settled (paid / offset) per the AR/AP subledger.
-        var allInvoiceIds = origInvoiceIds.Concat(await db.CommercialInvoices.Where(i => i.AdjustsInvoiceId != null && origInvoiceIds.Contains(i.AdjustsInvoiceId.Value) && i.Status == InvoiceStatus.Posted)
-            .Select(i => i.Id).ToListAsync()).Distinct().ToList();
-        var invoices = new List<OrderInvoiceView>();
-        foreach (var inv in await db.CommercialInvoices.AsNoTracking().Include(i => i.Lines).Where(i => allInvoiceIds.Contains(i.Id)).OrderBy(i => i.PostingDate).ToListAsync())
+        // Invoices touching the orders (and their adjustments) and how much of each is settled (paid / offset) per the AR/AP subledger.
+        var invoices = await db.CommercialInvoices.AsNoTracking().Include(i => i.Lines)
+            .Where(i => origInvoiceIds.Contains(i.Id) || i.AdjustsInvoiceId != null && origInvoiceIds.Contains(i.AdjustsInvoiceId.Value) && i.Status == InvoiceStatus.Posted).ToListAsync();
+        var voucherIds = invoices.Where(i => i.VoucherId != null).Select(i => i.VoucherId!.Value).Distinct().ToList();
+        var partyLines = (await (from jl in db.JournalLines join e in db.JournalEntries on jl.JournalEntryId equals e.Id
+                                 join a in db.Accounts on jl.AccountId equals a.Id
+                                 where e.CompanyId == ctx.CompanyId && voucherIds.Contains(e.VoucherId) && jl.PartnerId != null && a.OpenItemNature != Domain.Catalog.OpenItemNature.None
+                                 select new { e.VoucherId, PartnerId = jl.PartnerId!.Value, jl.Id, jl.LineNo }).AsNoTracking().ToListAsync())
+            .GroupBy(x => (x.VoucherId, x.PartnerId)).ToDictionary(g => g.Key, g => g.OrderBy(x => x.LineNo).First().Id);
+        var partyIds = partyLines.Values.ToList();
+        var allocations = await db.SettlementAllocations.AsNoTracking().Where(a => a.VoidedAt == null && (partyIds.Contains(a.DebitLineId) || partyIds.Contains(a.CreditLineId)))
+            .Select(a => new { a.DebitLineId, a.CreditLineId, a.Amount }).ToListAsync();
+        var settledByLine = allocations.SelectMany(a => new[] { (Line: a.DebitLineId, a.Amount), (Line: a.CreditLineId, a.Amount) }).GroupBy(x => x.Line).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
+
+        return list.ToDictionary(o => o.Id, order =>
         {
-            var total = inv.Lines.Sum(l => l.FunctionalAmount + l.VatAmount);
-            var partyLine = await (from jl in db.JournalLines join e in db.JournalEntries on jl.JournalEntryId equals e.Id
-                                   join a in db.Accounts on jl.AccountId equals a.Id
-                                   where e.VoucherId == inv.VoucherId && jl.PartnerId == inv.PartnerId && a.OpenItemNature != Domain.Catalog.OpenItemNature.None
-                                   select jl.Id).FirstOrDefaultAsync();
-            var settled = await db.SettlementAllocations.Where(a => a.VoidedAt == null && (a.DebitLineId == partyLine || a.CreditLineId == partyLine))
-                .SumAsync(a => (decimal?)a.Amount) ?? 0;
-            invoices.Add(new OrderInvoiceView(inv.Id, inv.Number, inv.InvoiceSeries, inv.InvoiceNo, inv.Purpose, total, settled, total - settled));
-        }
-        return new OrderFulfilment(order.Id, order.Number, order.Kind, order.Status, lines, invoices);
+            var posted = stock[order.Id].Where(s => s.Status == StockDocumentStatus.Posted).ToList();
+            var lines = order.Lines.OrderBy(l => l.LineNo).Select(ol =>
+            {
+                var p = posted.Where(s => s.OrderLineNo == ol.LineNo).ToList();
+                var inv = invLines[order.Id].Where(x => x.OrderLineNo == ol.LineNo && x.Purpose == InvoicePurpose.Normal).ToList();
+                var ret = inv.SelectMany(i => returns[(i.Id, (int?)i.LineNo)]).ToList();
+                var bdmt = p.Select(s => (s.DocumentId, s.LineNo)).Distinct().SelectMany(k => measures[k]).Sum();
+                var stockPosted = p.Sum(s => s.Quantity);
+                return new OrderLineFulfilment(ol.LineNo, ol.ItemId, items[ol.ItemId], ol.Quantity, ol.Basis, ol.UnitPrice, stockPosted,
+                    stock[order.Id].Where(s => s.Status == StockDocumentStatus.Draft && s.OrderLineNo == ol.LineNo).Sum(s => s.Quantity), bdmt,
+                    inv.Sum(x => x.StockQuantity ?? 0), inv.Sum(x => x.FunctionalAmount), ret.Sum(r => r.StockQuantity ?? 0), ret.Sum(r => r.FunctionalAmount),
+                    ol.Quantity - stockPosted, ol.DiscountPercent ?? 0);
+            }).ToList();
+            var own = invLines[order.Id].Select(x => x.Id).ToHashSet();
+            var views = invoices.Where(i => own.Contains(i.Id) || i.AdjustsInvoiceId is { } orig && own.Contains(orig) && i.Status == InvoiceStatus.Posted).OrderBy(i => i.PostingDate).ThenBy(i => i.Number, StringComparer.Ordinal).Select(inv =>
+            {
+                var total = inv.Lines.Sum(l => l.FunctionalAmount + l.VatAmount);
+                var settled = inv.VoucherId is { } vid && partyLines.TryGetValue((vid, inv.PartnerId), out var line) ? settledByLine.GetValueOrDefault(line) : 0;
+                return new OrderInvoiceView(inv.Id, inv.Number, inv.InvoiceSeries, inv.InvoiceNo, inv.Purpose, total, settled, total - settled, inv.DueDate);
+            }).ToList();
+            return new OrderFulfilment(order.Id, order.Number, order.Kind, order.Status, lines, views);
+        });
     }
 
     /// <summary>

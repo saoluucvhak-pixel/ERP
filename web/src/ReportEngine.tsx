@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
-import { ErrorBox, ExportButton, useAction } from './common'
+import { ErrorBox, ExportButton, Modal, useAction } from './common'
 import { useFresh, useResetOnChange } from './fresh'
 import { formatDate, formatDateTime, formatMoney, today } from './money'
 
@@ -160,12 +160,18 @@ function download(name: string, text: string) {
 const EMPTY: DefInput = { code: '', name: '', category: 'Quản trị', legalReference: null, lines: [{ code: '10', name: '', formula: '', indent: 0, bold: false, note: null }], checks: [] }
 
 function Definitions({ defs, reload, onEdit }: { defs: DefInfo[]; reload: () => void; onEdit: (d: DefInput) => void }) {
-  const [notes, setNotes] = useState<Record<string, string>>({})
+  const [verifying, setVerifying] = useState<DefInfo | null>(null)
+  const [note, setNote] = useState('')
   const [info, setInfo] = useState('')
   const { busy, error, run } = useAction()
+  const verify = () => {
+    if (!verifying || !note.trim() || busy) return
+    const d = verifying
+    void run(async () => { await post(`/report-definitions/${d.id}/verify`, { note: note.trim() }); setVerifying(null); setInfo(`Đã xác minh ${d.code} phiên bản ${d.version}.`); reload() })
+  }
   return (
     <>
-      <ErrorBox error={error} />
+      {!verifying && <ErrorBox error={error} />}
       {info && !error && <div className="msg ok">{info}</div>}
       <section className="panel">
         <div className="toolbar">
@@ -181,11 +187,7 @@ function Definitions({ defs, reload, onEdit }: { defs: DefInfo[]; reload: () => 
             <td>{d.lineCount}</td><td>{d.snapshots}</td>
             <td>{d.status === 'Verified' ? <span title={d.verificationNote ?? ''}>Đã xác minh {d.verifiedAt?.slice(0, 10)}</span>
               : <div className="form-row"><span className="muted">Nháp</span>
-                <input aria-label={`Nội dung xác minh ${d.code}`} placeholder="Đối chiếu với…, người chịu trách nhiệm" value={notes[d.id] ?? ''}
-                  onChange={e => setNotes(n => ({ ...n, [d.id]: e.target.value }))} />
-                <button disabled={busy || !(notes[d.id] ?? '').trim()} onClick={() => run(async () => {
-                  await post(`/report-definitions/${d.id}/verify`, { note: notes[d.id] }); setInfo(`Đã xác minh ${d.code} v${d.version}.`); reload()
-                })}>Xác minh</button></div>}</td>
+                <button disabled={busy} aria-label={`Xác minh ${d.code} v${d.version}`} onClick={() => { setInfo(''); setNote(''); setVerifying(d) }}>Xác minh…</button></div>}</td>
             <td><div className="form-row">
               <button onClick={() => run(async () => onEdit(await get<DefInput>(`/report-definitions/${d.id}`)))}>{d.status === 'Verified' ? 'Tạo phiên bản mới' : 'Sửa'}</button>
               <button onClick={() => run(async () => download(`${d.code}-v${d.version}.json`, JSON.stringify(await get<DefInput>(`/report-definitions/${d.id}`), null, 2)))}>Xuất JSON</button>
@@ -195,6 +197,14 @@ function Definitions({ defs, reload, onEdit }: { defs: DefInfo[]; reload: () => 
         <p className="muted">Mẫu do doanh nghiệp khai báo; hệ thống không dựng sẵn mẫu BCTC theo TT 99/2025 khi chưa có văn bản gốc đã đối chiếu.
           Người xác minh phải khác người soạn; mẫu đã xác minh không sửa được — sửa thì tạo phiên bản mới.</p>
       </section>
+      {verifying && <Modal title={`Xác minh mẫu ${verifying.code} phiên bản ${verifying.version}`} busy={busy} onClose={() => setVerifying(null)} onSubmit={verify}
+        footer={<><button disabled={busy} onClick={() => setVerifying(null)}>Đóng</button><button className="primary" disabled={busy || !note.trim()} onClick={verify}>{busy ? 'Đang ghi…' : 'Xác minh'}</button></>}>
+        <ErrorBox error={error} />
+        <p><strong>{verifying.name}</strong> · {verifying.category} · {verifying.lineCount} chỉ tiêu{verifying.legalReference && <span className="muted"> · {verifying.legalReference}</span>}</p>
+        <p className="muted">Sau khi xác minh, mẫu này không sửa được nữa; muốn sửa phải tạo phiên bản mới. Người xác minh phải khác người soạn, trừ khi công ty đã cho một người vừa lập vừa duyệt.</p>
+        <label>Đã đối chiếu với văn bản hoặc số liệu nào, ai chịu trách nhiệm
+          <textarea rows={3} aria-label={`Nội dung xác minh ${verifying.code}`} value={note} onChange={e => setNote(e.target.value)} /></label>
+      </Modal>}
     </>
   )
 }
