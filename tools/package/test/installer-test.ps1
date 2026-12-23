@@ -114,6 +114,14 @@ function TypeInto([string]$Cmd, [string[]]$Lines, [int]$Seconds = 90) {
     if (-not $process.WaitForExit($Seconds * 1000)) { Shot "cmd-treo"; $process.Kill($true); throw "$Cmd không kết thúc" }
 }
 
+# Chạy lại đúng dòng đối chiếu của tệp .cmd để nhật ký có lời báo lỗi (cửa sổ cmd đã đóng).
+function CompareOutput([string]$From, [string]$To) {
+    $line = Get-Content (Join-Path $app "Doi thu muc du lieu.cmd") | Where-Object { $_ -match "function HashOf" }
+    $command = [regex]::Match($line, '-Command "(.*)" <nul').Groups[1].Value
+    $env:OLD = $From; $env:NEW = $To
+    try { "$(powershell -NoProfile -Command $command 2>&1 | Out-String) mã $LASTEXITCODE" } finally { Remove-Item Env:OLD, Env:NEW }
+}
+
 if ($Scenario -eq "fresh") {
     $data = "C:\Dữ liệu HAK\Sổ sách"      # chữ có dấu và dấu cách: chị đặt tên thư mục như vậy là chuyện thường
     Step "Cài mới bằng giao diện, chọn thư mục dữ liệu có dấu tiếng Việt, bấm Finish thì HAK mở" {
@@ -157,6 +165,7 @@ if ($Scenario -eq "fresh") {
         $moved = "C:\Nơi mới\HAK"
         TypeInto "Doi thu muc du lieu.cmd" @($moved, "")
         Assert (Test-Path -LiteralPath "$moved\Production\hak.db") "Dữ liệu không được chép sang $moved; data-location.txt = '$(Get-Content $location -Raw)'"
+        Assert ((Get-Content $location -Raw).Trim() -eq $moved) "Đã chép nhưng không chuyển sang $moved; đối chiếu báo: $(CompareOutput $data $moved)"
         Rename-Item -LiteralPath $data "Số cũ không dùng"      # chắc chắn HAK đọc nơi mới
         $script:data = $moved
         StartHak; Probe check --url $live --state "$Out\live.json"

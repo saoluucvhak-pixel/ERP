@@ -14,6 +14,8 @@ set "NEW="
 set /p NEW=Thu muc du lieu MOI (vi du D:\HAK-DuLieu): 
 if "%NEW%"=="" (echo Khong doi gi. & pause & exit /b 1)
 if /i "%NEW%"=="%OLD%" (echo Trung thu muc cu. Khong doi gi. & pause & exit /b 1)
+rem Chay tu PowerShell 7 thi bien nay tro sang thu vien cua ban 7, Windows PowerShell khong nap duoc lenh cua no. Bo trong de no tu lay mac dinh.
+set "PSModulePath="
 rem Noi moi nam trong noi cu (hoac nguoc lai): xoa thu muc cu sau nay se mat luon so sach moi.
 powershell -NoProfile -Command "$o=[IO.Path]::GetFullPath($env:OLD).TrimEnd('\')+'\'; $n=[IO.Path]::GetFullPath($env:NEW).TrimEnd('\')+'\'; if ($o.StartsWith($n,'OrdinalIgnoreCase') -or $n.StartsWith($o,'OrdinalIgnoreCase')) { exit 3 }" <nul
 if errorlevel 1 (echo Thu muc moi va thu muc cu nam trong nhau, hoac duong dan khong hop le. Chon thu muc rieng. Khong doi gi. & pause & exit /b 1)
@@ -28,8 +30,8 @@ for %%e in (Production Test) do if exist "%OLD%\%%e" (
   if errorlevel 8 (echo LOI khi chep %%e. Khong doi gi. & pause & exit /b 1)
 )
 echo Dang doi chieu tung tep ...
-powershell -NoProfile -Command "$ErrorActionPreference='Stop'; foreach ($e in 'Production','Test') { $s=Join-Path $env:OLD $e; if (Test-Path -LiteralPath $s) { $s=(Get-Item -LiteralPath $s).FullName; foreach ($f in Get-ChildItem -LiteralPath $s -Recurse -File -Force) { $t=Join-Path (Join-Path $env:NEW $e) $f.FullName.Substring($s.Length+1); if ((Get-FileHash -LiteralPath $f.FullName).Hash -ne (Get-FileHash -LiteralPath $t).Hash) { Write-Host $f.FullName; exit 4 } } } }" <nul
-if errorlevel 1 (echo LOI: ban chep khong giong ban goc. Van dung thu muc cu %OLD%. Xoa ban chep do dang trong %NEW% roi chay lai. & pause & exit /b 1)
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; function HashOf($p) { $r=[IO.File]::OpenRead($p); try { [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($r)) } finally { $r.Dispose() } }; foreach ($e in 'Production','Test') { $s=Join-Path $env:OLD $e; if (Test-Path -LiteralPath $s) { $s=(Get-Item -LiteralPath $s).FullName; foreach ($f in Get-ChildItem -LiteralPath $s -Recurse -File -Force) { $t=Join-Path (Join-Path $env:NEW $e) $f.FullName.Substring($s.Length+1); if ((HashOf $f.FullName) -ne (HashOf $t)) { Write-Host $f.FullName; exit 4 } } } }" <nul
+if errorlevel 1 (echo LOI: ban chep khong giong ban goc, hoac chua doi chieu duoc. Van dung thu muc cu %OLD%. Xoa ban chep do dang trong %NEW% roi chay lai. & pause & exit /b 1)
 >"%LOC%" echo %NEW%
 echo.
 echo Da chep va doi chieu du lieu sang %NEW%, da ghi nho thu muc moi.
