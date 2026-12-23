@@ -3,6 +3,7 @@ using Hak.Application.Reports;
 namespace Hak.Api;
 
 public sealed record ReportRunRequest(Guid DefinitionId, DateOnly FromDate, DateOnly ToDate, DateOnly? CompareFrom, DateOnly? CompareTo, string? Note = null, string? ExpectedHash = null);
+public sealed record ReportPackageRequest(List<Guid> DefinitionIds, DateOnly FromDate, DateOnly ToDate, DateOnly? CompareFrom, DateOnly? CompareTo, string? Note = null);
 /// <summary>Kết quả chạy kèm mã băm; khi chốt, máy khách gửi lại mã này để máy chủ so với số liệu tính lại tại thời điểm chốt.</summary>
 public sealed record ReportRunResponse : ReportRun
 {
@@ -45,6 +46,8 @@ public static class ReportEngineEndpoints
             var snap = await s.SnapshotAsync(await http.SessionAsync(), r.DefinitionId, r.FromDate, r.ToDate, r.CompareFrom, r.CompareTo, r.Note ?? "", r.ExpectedHash);
             return Results.Ok(new { snap.Id, snap.Sha256 });
         });
+        reports.MapPost("/snapshots/package", async (HttpContext http, ReportPackageRequest r, ReportService s) =>
+            Results.Ok((await s.SnapshotPackageAsync(await http.SessionAsync(), r.DefinitionIds, r.FromDate, r.ToDate, r.CompareFrom, r.CompareTo, r.Note ?? "")).Select(x => new { x.Id, code = x.DefinitionCode, x.Sha256, x.PackageId, x.PeriodsLocked })));
         reports.MapGet("/snapshots", async (HttpContext http, Guid? definitionId, ReportService s) =>
             Results.Ok(await s.SnapshotsAsync(await http.SessionAsync(), definitionId)));
         reports.MapGet("/snapshots/{id:guid}", async (HttpContext http, Guid id, ReportService s) =>

@@ -216,7 +216,18 @@ public class VatTests
         var summary = await fx.Vat.PayableSummaryAsync(fx.H.Auditor, D(3, 1), D(3, 31));
         Assert.Equal((1_600_000m, 1_000_000m, 600_000m), (summary.OutputVat, summary.InputVat, summary.NetPayable));
 
-        await fx.Vat.MarkFiledAsync(fx.H.Admin, decl.Id, "11320260300001", D(4, 20));
+        // Người thứ hai lập cùng kỳ không ghi đè bản nháp; mã "[out-8]" và "OUT-8 " là một.
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => fx.Vat.SaveDeclarationAsync(fx.H.Admin, D(3, 1), D(3, 31), [new DeclarationLineInput("X", "x", 1)])));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => fx.Vat.SaveDeclarationAsync(fx.H.Admin, D(3, 1), D(3, 31), [new("[out-8]", "a", 1), new("OUT-8 ", "b", 1)], decl.RowVersion)));
+        var seen = decl.RowVersion;
+        // Dự thảo lấy số từ hóa đơn đã ghi sổ thì đối chiếu không còn lệch.
+        var suggest = await fx.Vat.SuggestDeclarationAsync(fx.H.Auditor, D(3, 1), D(3, 31));
+        Assert.Equal([(TaxMeasure.InputAmountBeforeVat, 10_000_000m), (TaxMeasure.InputVat, 1_000_000m), (TaxMeasure.OutputAmountBeforeVat, 20_000_000m), (TaxMeasure.OutputVat, 1_600_000m)], suggest.Select(x => (x.Measure, x.Amount)));
+        decl = await fx.Vat.SaveDeclarationAsync(fx.H.Admin, D(3, 1), D(3, 31), suggest.Select((x, i) => new DeclarationLineInput($"C{i}", "Lấy từ sổ", x.Amount, x.Measure, x.VatRate)).ToList(), seen);
+        Assert.Empty((await fx.Vat.ReconcileAsync(fx.H.Auditor, D(3, 1), D(3, 31))).Differences);
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => fx.Vat.MarkFiledAsync(fx.H.Admin, decl.Id, "x", D(4, 20), seen)));
+
+        await fx.Vat.MarkFiledAsync(fx.H.Admin, decl.Id, "11320260300001", D(4, 20), decl.RowVersion);
         Assert.Equal(ErrorCodes.LedgerImmutable, await CodeOf(() => fx.Vat.SaveDeclarationAsync(fx.H.Admin, D(3, 1), D(3, 31), [new DeclarationLineInput("X", "x", 1)])));
     }
 
@@ -344,5 +355,19 @@ public class VatTests
         await CheckAsync();
         var april = await fx.Vat.PayableSummaryAsync(fx.H.Auditor, D(4, 1), D(4, 30));
         Assert.Equal((0m, 0m), (april.OutputVat, april.InputVat));
+    }
+
+    /// <summary>TH02: thiếu ánh xạ tài khoản thuế thì báo chưa đủ dữ liệu, không trả 0 như thể không phát sinh thuế.</summary>
+    [Fact]
+    public async Task PayableSummary_WithoutRoleMapping_IsUnknown_NotZero()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var acc = await s.Setup.CreateAccountAsync(h.Admin, "VOUT", "Thuế đầu ra");
+        await s.Rules.SetRoleMappingAsync(h.Admin, "VAT_OUTPUT", "VOUT");
+        var x = await new VatService(s.Db, s.Audit, new SystemClock()).PayableSummaryAsync(h.Auditor, D(3, 1), D(3, 31));
+        Assert.Equal((0m, null, null), (x.OutputVat, x.InputVat, x.NetPayable));
+        Assert.Equal(["VAT_INPUT"], x.MissingRoles);
+        Assert.Contains("Chưa đủ dữ liệu", x.Note);
     }
 }

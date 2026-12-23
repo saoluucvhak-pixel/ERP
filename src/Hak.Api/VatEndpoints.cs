@@ -8,9 +8,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Api;
 
 public sealed record EInvoiceImportRequest(string SourceName, List<EInvoiceInput> Invoices);
-public sealed record DeclarationRequest(DateOnly PeriodFrom, DateOnly PeriodTo, List<DeclarationLineInput> Lines);
+public sealed record DeclarationRequest(DateOnly PeriodFrom, DateOnly PeriodTo, List<DeclarationLineInput> Lines, long? RowVersion = null);
 public sealed record VatOffsetRequest(Guid PeriodId, Guid[]? InputAccountIds = null, Guid[]? OutputAccountIds = null, bool Quarterly = false);
-public sealed record FiledRequest(string FilingReference, DateOnly FiledDate);
+public sealed record FiledRequest(string FilingReference, DateOnly FiledDate, long? RowVersion = null);
 public sealed record CompanyProfileRequest(string Name, string? TaxCode);
 public sealed record PartnerUpdateRequest(string Name, string? TaxCode, bool IsActive = true);
 
@@ -75,13 +75,15 @@ public static class VatEndpoints
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.ReportView);
             return Results.Ok(await db.TaxDeclarations.AsNoTracking().Include(d => d.Lines).Where(d => d.CompanyId == ctx.CompanyId).OrderByDescending(d => d.PeriodFrom)
-                .Select(d => new { d.Id, d.PeriodFrom, d.PeriodTo, status = d.Status.ToString(), d.FilingReference, d.FiledDate,
+                .Select(d => new { d.Id, d.PeriodFrom, d.PeriodTo, status = d.Status.ToString(), d.FilingReference, d.FiledDate, d.RowVersion,
                     lines = d.Lines.OrderBy(l => l.IndicatorCode).Select(l => new { l.IndicatorCode, l.Label, l.DeclaredAmount, measure = l.Measure.ToString(), l.VatRate }) }).ToListAsync());
         });
         api.MapPost("/vat/declarations", async (HttpContext http, DeclarationRequest r, VatService s) =>
-            Results.Ok(new { (await s.SaveDeclarationAsync(await http.SessionAsync(), r.PeriodFrom, r.PeriodTo, r.Lines)).Id }));
+            Results.Ok(new { (await s.SaveDeclarationAsync(await http.SessionAsync(), r.PeriodFrom, r.PeriodTo, r.Lines, r.RowVersion)).Id }));
+        api.MapGet("/vat/declarations/suggest", async (HttpContext http, DateOnly from, DateOnly to, VatService s) =>
+            Results.Ok((await s.SuggestDeclarationAsync(await http.SessionAsync(), from, to)).Select(x => new { measure = x.Measure.ToString(), x.VatRate, x.NotTaxed, x.Amount })));
         api.MapPost("/vat/declarations/{id:guid}/filed", async (HttpContext http, Guid id, FiledRequest r, VatService s) =>
-        { await s.MarkFiledAsync(await http.SessionAsync(), id, r.FilingReference, r.FiledDate); return Results.NoContent(); });
+        { await s.MarkFiledAsync(await http.SessionAsync(), id, r.FilingReference, r.FiledDate, r.RowVersion); return Results.NoContent(); });
         api.MapGet("/vat/offset", async (HttpContext http, Guid periodId, string? inputAccounts, string? outputAccounts, bool? quarterly, VatOffsetService s) =>
             Results.Ok(await s.PreviewAsync(await http.SessionAsync(), periodId, ParseIds(inputAccounts), ParseIds(outputAccounts), quarterly ?? false)));
         api.MapPost("/vat/offset", async (HttpContext http, VatOffsetRequest r, VatOffsetService s) => Results.Ok(await s.GenerateAsync(await http.SessionAsync(), r.PeriodId, r.InputAccountIds, r.OutputAccountIds, r.Quarterly)));

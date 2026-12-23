@@ -16,7 +16,7 @@ interface RunCheck { rule: string; message: string; left: string; right: string;
 interface Run { definitionId: string; code: string; version: number; name: string; legalReference: string | null; verified: boolean; companyName: string
   fromDate: string; toDate: string; compareFrom: string | null; compareTo: string | null; lines: RunLine[]; checks: RunCheck[]; columns?: string[] | null; resultHash: string }
 interface SnapshotInfo { id: string; definitionCode: string; definitionVersion: number; definitionVerified: boolean; fromDate: string; toDate: string
-  compareFrom: string | null; compareTo: string | null; sha256: string; note: string; createdAt: string; createdBy: string }
+  compareFrom: string | null; compareTo: string | null; sha256: string; note: string; createdAt: string; createdBy: string; periodsLocked: boolean; packageId: string | null; booksChanged: boolean }
 
 const TABS = { run: 'Chạy báo cáo', defs: 'Mẫu báo cáo', snaps: 'Kết quả đã chốt' } as const
 
@@ -93,6 +93,7 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
   const [picked, setPicked] = useState<RunLine | null>(null)
   const [note, setNote] = useState('')
   const [info, setInfo] = useState('')
+  const [pack, setPack] = useState<string[] | null>(null)   // đang chọn mẫu để chốt thành bộ
   const { busy, error, run } = useAction()
   const body = () => ({ definitionId: p.definitionId, fromDate: p.fromDate, toDate: p.toDate,
     compareFrom: p.compare ? p.compareFrom : null, compareTo: p.compare ? p.compareTo : null })
@@ -114,7 +115,19 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
           <label>Từ <input type="date" value={p.compareFrom} onChange={e => setP(x => ({ ...x, compareFrom: e.target.value }))} /></label>
           <label>Đến <input type="date" value={p.compareTo} onChange={e => setP(x => ({ ...x, compareTo: e.target.value }))} /></label></>}
         <button className="primary" disabled={busy || !p.definitionId} onClick={() => run(async () => { setInfo(''); setPicked(null); await load(() => post<Run>('/report-runs', body())) })}>Chạy</button>
+        <button disabled={busy || defs.length < 2} title="Chốt nhiều báo cáo cùng một mốc sổ; chỉ kế toán trưởng" onClick={() => setPack(pack ? null : [])}>Chốt trọn bộ…</button>
       </div>
+      {pack && <div>
+        <p className="muted">Chọn các báo cáo cần chốt cho kỳ ở trên. Phần mềm tính và lưu tất cả cùng lúc, trên cùng một mốc sổ; một báo cáo lỗi hoặc không cân thì không chốt báo cáo nào.</p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, margin: '6px 0' }}>{defs.map(d => <label key={d.id}><input type="checkbox" checked={pack.includes(d.id)}
+          onChange={e => setPack(e.target.checked ? [...pack, d.id] : pack.filter(x => x !== d.id))} /> {d.code} v{d.version} ({statusVi(d)})</label>)}</div>
+        <div className="form-row"><label style={{ flex: 1 }}>Ghi chú của bộ <input value={note} onChange={e => setNote(e.target.value)} /></label>
+          <button className="primary" disabled={busy || pack.length < 2} onClick={() => run(async () => {
+            const { fromDate, toDate, compareFrom, compareTo } = body()
+            const r = await post<{ code: string; periodsLocked: boolean }[]>('/report-runs/snapshots/package', { definitionIds: pack, fromDate, toDate, compareFrom, compareTo, note })
+            setPack(null); setInfo(`Đã chốt bộ ${r.map(x => x.code).join(', ')}.${r.some(x => !x.periodsLocked) ? ' Kỳ chưa khóa sổ nên đây là bản nội bộ.' : ''} Xem ở tab số liệu đã chốt.`); onSnapshot()
+          })}>Chốt {pack.length} báo cáo</button></div>
+      </div>}
       {defs.length === 0 && <p className="muted">Chưa có mẫu nào — khai báo ở tab "Mẫu báo cáo".</p>}</section>
       {result && <section className="panel">
         <div className="toolbar">
@@ -248,6 +261,9 @@ function Editor({ initial, onDone }: { initial: DefInput; onDone: () => void }) 
   )
 }
 
+/** Bản chốt chỉ là số chính thức của công ty khi mẫu đã xác minh và kỳ đã khóa; mọi trường hợp khác là bản nội bộ. Không có nghĩa là đã nộp. */
+const snapshotKind = (s: SnapshotInfo) => (s.definitionVerified && s.periodsLocked ? 'Chốt sau khóa sổ, mẫu đã xác minh' : `Bản nội bộ (${[!s.periodsLocked && 'kỳ chưa khóa lúc chốt', !s.definitionVerified && 'mẫu chưa xác minh'].filter(Boolean).join(', ')})`)
+
 function Snapshots() {
   const [list, setList] = useState<SnapshotInfo[]>([])
   const [shown, setShown] = useState<{ run: Run; hashValid: boolean; info: SnapshotInfo } | null>(null)
@@ -257,16 +273,17 @@ function Snapshots() {
     <>
       <ErrorBox error={error} />
       <section className="panel"><table className="grid">
-        <thead><tr><th>Thời điểm chốt</th><th>Mẫu</th><th>Kỳ</th><th>Người chốt</th><th>Ghi chú</th><th>Mã băm</th><th /></tr></thead>
+        <thead><tr><th>Thời điểm chốt</th><th>Mẫu</th><th>Kỳ</th><th>Tính chất</th><th>Người chốt</th><th>Ghi chú</th><th>Mã băm</th><th /></tr></thead>
         <tbody>{list.map(s => <tr key={s.id}><td>{formatDateTime(s.createdAt)}</td>
           <td>{s.definitionCode} v{s.definitionVersion}{s.definitionVerified ? '' : ' (chưa xác minh)'}</td>
           <td>{formatDate(s.fromDate)} → {formatDate(s.toDate)}{s.compareFrom && <div className="muted">so sánh {formatDate(s.compareFrom)} → {formatDate(s.compareTo)}</div>}</td>
+          <td style={{ whiteSpace: 'normal' }}>{snapshotKind(s)}{s.packageId && <div className="muted">Bộ {s.packageId.slice(-6)}</div>}{s.booksChanged && <div style={{ color: 'var(--danger)' }}>Sổ có bút toán ghi thêm sau khi chốt</div>}</td>
           <td>{s.createdBy}</td><td>{s.note}</td><td><code>{s.sha256.slice(0, 12)}…</code></td>
           <td><button onClick={() => run(async () => setShown(await get(`/report-runs/snapshots/${s.id}`)))}>Xem</button></td></tr>)}</tbody></table>
         {list.length === 0 && <p className="muted">Chưa chốt kết quả nào.</p>}</section>
       {shown && <section className="panel">
         <div className={shown.hashValid ? 'msg ok' : 'msg error'}>{shown.hashValid ? 'Mã băm khớp — nội dung đúng như lúc chốt.' : 'MÃ BĂM KHÔNG KHỚP — dữ liệu đã bị thay đổi sau khi chốt!'}
-          {' '}Chốt bởi {shown.info.createdBy} lúc {formatDateTime(shown.info.createdAt)}.</div>
+          {' '}Chốt bởi {shown.info.createdBy} lúc {formatDateTime(shown.info.createdAt)}. {snapshotKind(shown.info)}.{shown.info.booksChanged ? ' Sổ đã có bút toán ghi thêm vào kỳ này sau khi chốt.' : ''}</div>
         <div className="toolbar"><ExportButton fileName={`${shown.run.code}-${shown.run.toDate}-chot`} sheet={shown.run.code}
           columns={exportColumns(shown.run)} rows={exportRows(shown.run)} /></div>
         <ResultTable r={shown.run} />

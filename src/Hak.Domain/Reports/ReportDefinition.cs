@@ -105,6 +105,10 @@ public sealed class ReportSnapshot
     public string ResultJson { get; set; } = "";
     public string Sha256 { get; set; } = "";
     public string Note { get; set; } = "";
+    /// <summary>Lúc chốt mọi kỳ kế toán trong khoảng báo cáo đã khóa. Chưa khóa: chỉ là bản nội bộ.</summary>
+    public bool PeriodsLocked { get; set; }
+    /// <summary>Các báo cáo chốt cùng một lần (B01, B02, B03, B09…) mang chung mã này và lấy cùng một mốc sổ.</summary>
+    public Guid? PackageId { get; set; }
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
 }

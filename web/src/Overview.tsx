@@ -56,7 +56,7 @@ export function OverviewCards({ data, aging, vat }: { data: OverviewData | null;
               <Num label="Chi phí" value={noTemplate ? '0' : yearCost} go="reports" />
               <Num label="Lợi nhuận" value={noTemplate ? '0' : yearProfit} go="reports" danger={Number(yearProfit) < 0} />
               <Num label="Hàng tồn kho" value={data.inventory} go="stock" />
-              {vat != null && <Num label="Thuế GTGT tháng này (dự thảo)" value={vat} go="vat" />}
+              {vat != null ? <Num label="Thuế GTGT phát sinh tháng này (dự thảo)" value={vat} go="vat" /> : <div className="ov-row"><span>Thuế GTGT phát sinh tháng này</span><b className="muted">chưa đủ dữ liệu</b></div>}
             </div>
           </div>
           <div className="muted ov-foot">Số đã ghi sổ đến {data.asOf.split('-').reverse().join('/')}. Doanh thu, chi phí, lợi nhuận: từ đầu năm {data.year}.</div>

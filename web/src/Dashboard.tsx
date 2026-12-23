@@ -39,7 +39,7 @@ export function DashboardView() {
       get<Period[]>('/periods'),
       total('/vouchers?status=Draft&take=1'), total('/vouchers?status=Submitted&take=1'), total('/vouchers?status=Approved&take=1'),
       countStockDocs({ status: 'Draft' }),
-      get<{ netPayable: string }>(`/vat/payable-summary?from=${month1}&to=${asOf}`),
+      get<{ netPayable: string | null }>(`/vat/payable-summary?from=${month1}&to=${asOf}`),
       get<Plan>(`/cycles/finance/cash-plan?asOf=${asOf}&weeks=8`),
       get<OverviewData>(`/dashboard/overview?asOf=${asOf}`),
     ])

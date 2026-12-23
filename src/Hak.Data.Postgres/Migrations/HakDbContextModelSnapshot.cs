@@ -6232,6 +6232,14 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("text")
                         .HasColumnName("note");
 
+                    b.Property<Guid?>("PackageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("package_id");
+
+                    b.Property<bool>("PeriodsLocked")
+                        .HasColumnType("boolean")
+                        .HasColumnName("periods_locked");
+
                     b.Property<string>("ResultJson")
                         .IsRequired()
                         .HasColumnType("text")

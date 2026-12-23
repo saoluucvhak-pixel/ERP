@@ -340,4 +340,33 @@ public class ReportEngineTests
         var snap = await s.Reports.SnapshotAsync(h.Approver, def.Id, from, to, null, null, "xem lại rồi chốt", again);
         Assert.True((await s.Reports.SnapshotAsync(h.Auditor, snap.Id)).HashValid);
     }
+
+    /// <summary>BC04: chốt cả bộ trong một giao dịch, cùng mã bộ; một mẫu không đạt kiểm tra thì không chốt mẫu nào; bản chốt trước khi khóa kỳ hoặc trước khi sổ đổi được đánh dấu.</summary>
+    [Fact]
+    public async Task SnapshotPackage_IsAllOrNothing_AndFlagsUnlockedPeriodsAndLaterPostings()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        await SeedAsync(h, s);
+        DateOnly from = new(2026, 1, 1), to = new(2026, 12, 31);
+        var a = await s.Reports.SaveDraftAsync(h.Preparer, Template);
+        var b = await s.Reports.SaveDraftAsync(h.Preparer, Template with { Code = "MAU2" });
+        var bad = await s.Reports.SaveDraftAsync(h.Preparer, Template with { Code = "MAU3", Checks = [new("LINE(200) = LINE(310)", "Cố ý sai")] });
+        var e = await Assert.ThrowsAsync<DomainException>(() => s.Reports.SnapshotPackageAsync(h.Approver, [a.Id, bad.Id], from, to, null, null, "x"));
+        Assert.StartsWith("MAU3", e.Message);
+        s.Db.ChangeTracker.Clear();
+        Assert.Empty(await s.Reports.SnapshotsAsync(h.Auditor));
+
+        var set = await s.Reports.SnapshotPackageAsync(h.Approver, [a.Id, b.Id], from, to, null, null, "Bộ quý");
+        var list = await s.Reports.SnapshotsAsync(h.Auditor);
+        Assert.Equal(2, list.Count);
+        Assert.All(list, x => Assert.Equal((set[0].PackageId, false, false), (x.PackageId, x.PeriodsLocked, x.BooksChanged)));
+        h.Clock.UtcNow = h.Clock.UtcNow.AddHours(1);
+        await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, new(2026, 6, 1), new(2026, 6, 1), "Ghi thêm",
+            [new VoucherLineInput(h.Acc["EXP"], Side.Debit, 10), new VoucherLineInput(h.Acc["CASH"], Side.Credit, 10)]));
+        Assert.All(await s.Reports.SnapshotsAsync(h.Auditor), x => Assert.True(x.BooksChanged));
+
+        foreach (var p in await s.Db.AccountingPeriods.AsNoTracking().OrderBy(p => p.StartDate).ToListAsync()) await s.Setup.LockPeriodAsync(h.Approver, p.Id);
+        Assert.True((await s.Reports.SnapshotAsync(h.Approver, a.Id, from, to, null, null, "sau khóa")).PeriodsLocked);
+    }
 }

@@ -117,6 +117,9 @@ test('FX05: đánh giá lại phải xem trước; tỷ giá bên Có không t�
 })
 
 test('Khóa sổ: mục cần xác nhận phải ghi lý do, khóa rồi mở lại được', async () => {
+  const feb = `${isoToday().slice(0, 4)}-02-10`
+  await call('POST', '/vouchers', { voucherType: 'GJ', voucherDate: feb, postingDate: feb, description: 'Nháp tháng 2',
+    lines: [{ accountId: ctx.A('CASH'), side: 'D', amount: '1000' }, { accountId: ctx.A('RETAINED'), side: 'C', amount: '1000' }] }, ctx.preparerToken, ctx.company)
   const page = await open('ktt')
   await goScreen(page, 'periods')
   const row = page.locator('tbody tr').filter({ hasText: `28/02/` }).or(page.locator('tbody tr').filter({ hasText: `29/02/` })).first()
@@ -135,4 +138,30 @@ test('Khóa sổ: mục cần xác nhận phải ghi lý do, khóa rồi mở l�
   await page.getByRole('dialog').locator('input, textarea').first().fill('Kiểm thử')
   await page.getByRole('dialog').locator('button.primary').click()
   await row.getByText('Mở', { exact: true }).waitFor()
+})
+
+test('Dự thảo tờ khai GTGT: lấy số từ sổ, lưu, mở lại sửa; lập đè bản nháp có sẵn bị từ chối', async () => {
+  const kh = await newPartner('Customer')
+  await postedInvoice({ kind: 'Sales', partnerId: kh.id, invoiceSeries: 'V13T', invoiceNo: String(Date.now()).slice(-7), invoiceDate: isoToday(), postingDate: isoToday(), dueDate: null, currency: null, exchangeRate: null, description: 'Thuế',
+    lines: [{ quantity: '1', unitPrice: '1000000', accountId: ctx.A('SALESREV'), vatRate: '8' }] })
+  const page = await open('admin')
+  await goScreen(page, 'vat')
+  await page.locator('.toolbar').getByRole('button', { name: /Tờ khai/ }).click()
+  await page.getByRole('button', { name: 'Lấy số từ sổ' }).click()
+  await page.getByText('Đã lấy số từ hóa đơn').waitFor()
+  const codes = page.getByLabel('Mã chỉ tiêu')
+  const n = await codes.count()
+  assert.ok(n >= 2)
+  for (let i = 0; i < n; i++) await codes.nth(i).fill(`C${i}`)
+  await page.getByRole('button', { name: 'Lưu bản nháp' }).click()
+  await page.getByText('Đã lưu bản nháp.').waitFor()
+  await page.getByRole('button', { name: 'Lấy số từ sổ' }).click()
+  await page.waitForFunction(k => document.querySelectorAll('[aria-label="Mã chỉ tiêu"]').length >= k, n)
+  for (let i = 0; i < n; i++) await codes.nth(i).fill(`C${i}`)
+  await page.getByRole('button', { name: 'Lưu bản nháp' }).click()
+  await page.getByText('Kỳ này đã có bản nháp').first().waitFor()
+  await page.getByRole('button', { name: 'Sửa', exact: true }).first().click()
+  await page.getByLabel('Tên chỉ tiêu').first().fill('Đã sửa')
+  await page.getByRole('button', { name: 'Lưu bản nháp đang sửa' }).click()
+  await page.getByText('Đã lưu bản nháp.').waitFor()
 })
