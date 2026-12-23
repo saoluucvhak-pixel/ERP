@@ -119,6 +119,7 @@ public class InventoryTests
         await ReceiveAsync(x, x.Monthly, D(3, 20), 10, 1_600_000);
         var i2 = await IssueAsync(x, x.Monthly, D(3, 25), 6);
         Assert.Null(i1.VoucherId); // no value known yet → no GL entry
+        Assert.Null(Assert.Single(await x.S.Stock.DocumentValuesAsync(x.H.Auditor, i1.Id)).Value);   // màn chi tiết phiếu: "chờ tính giá" chỉ khi thật sự chưa có giá
         var row = Assert.Single(await x.S.Stock.SummaryAsync(x.H.Auditor, D(3, 1), D(3, 31)));
         Assert.Equal(10m, row.PendingOutQty);
         Assert.Equal(0m, Assert.Single(await x.S.Stock.ReconcileAsync(x.H.Auditor, D(3, 31))).Difference);
@@ -126,6 +127,7 @@ public class InventoryTests
         var march = await x.S.Db.AccountingPeriods.SingleAsync(p => p.PeriodNo == 3);
         var run = await x.S.Stock.RunMonthlyCostingAsync(x.H.Approver, x.Monthly, march.Id);
         Assert.Equal((520_000m, 780_000m), (await IssueValueAsync(x, i1), await IssueValueAsync(x, i2))); // 2,600,000 / 20 = 130,000 per tonne
+        Assert.Equal((1, (decimal?)520_000m), (await x.S.Stock.DocumentValuesAsync(x.H.Auditor, i1.Id)).Select(v => (v.LineNo, v.Value)).Single());
         Assert.Equal(1_300_000m, await Balance(x, "INV", D(3, 31)));
         Assert.Equal(1_300_000m, await Balance(x, "EXP", D(3, 31)));
         Assert.NotNull(run.VoucherId);

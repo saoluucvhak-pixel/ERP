@@ -228,6 +228,11 @@ public sealed class PostingRuleService(HakDbContext db, AuditService audit, IClo
         return result;
     }
 
+    /// <summary>Tài khoản mà biểu thức vai trò (ROLE:…) của quy tắc trỏ tới ở công ty này.</summary>
+    internal async Task<Guid> RoleAccountAsync(Guid companyId, string expr)
+        => ResolveAccount(expr, new BusinessDocument("", "", default, default, "", null, null, []), new BusinessDocumentLine(0),
+            await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId).ToDictionaryAsync(m => m.RoleCode, m => m.AccountId));
+
     private static Guid ResolveAccount(string expr, BusinessDocument doc, BusinessDocumentLine line, IReadOnlyDictionary<string, Guid> roles)
     {
         foreach (var alt in expr.Split('|', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))

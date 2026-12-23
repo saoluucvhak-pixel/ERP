@@ -26,6 +26,10 @@ public sealed record OrderLineFulfilment(int LineNo, Guid ItemId, string ItemCod
     decimal StockPosted, decimal StockDraft, decimal Bdmt, decimal Invoiced, decimal InvoicedAmount, decimal ReturnedQty, decimal ReturnedAmount, decimal Outstanding,
     decimal DiscountPercent = 0);
 
+/// <summary>Dòng đơn đã xác nhận còn nhận / giao được. <paramref name="Outstanding"/> = đặt − đã ghi sổ − phiếu nháp (gợi ý); <paramref name="Limit"/> = tối đa còn nhận được khi tính dung sai.</summary>
+public sealed record DeliverableLine(Guid OrderId, string OrderNumber, int OrderLineNo, Guid PartnerId, DateOnly OrderDate, Guid ItemId, string ItemCode, string ItemName, string Unit,
+    decimal Ordered, decimal Posted, decimal Draft, decimal Outstanding, decimal Limit, PricingBasis Basis, decimal UnitPrice, decimal DiscountPercent, string? Currency);
+
 public sealed record OrderInvoiceView(Guid InvoiceId, string Number, string InvoiceSeries, string InvoiceNo, InvoicePurpose Purpose, decimal Total, decimal Settled, decimal Open);
 
 public sealed record OrderFulfilment(Guid OrderId, string Number, InvoiceKind Kind, OrderStatus Status, IReadOnlyList<OrderLineFulfilment> Lines, IReadOnlyList<OrderInvoiceView> Invoices);
@@ -190,6 +194,35 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
             invoices.Add(new OrderInvoiceView(inv.Id, inv.Number, inv.InvoiceSeries, inv.InvoiceNo, inv.Purpose, total, settled, total - settled));
         }
         return new OrderFulfilment(order.Id, order.Number, order.Kind, order.Status, lines, invoices);
+    }
+
+    /// <summary>
+    /// Các dòng hàng hóa của đơn đã xác nhận còn nhận (đơn mua) / giao (đơn bán) được, để lập phiếu kho từ đơn. Phiếu nháp cũng giữ chỗ, đúng như giới hạn mà
+    /// <see cref="CheckStockAgainstOrderAsync"/> áp khi lập phiếu; dịch vụ không qua kho nên không có mặt. Hàng trả lại không mở lại lượng còn giao.
+    /// </summary>
+    public async Task<IReadOnlyList<DeliverableLine>> DeliverableAsync(SessionContext ctx, InvoiceKind kind, Guid? partnerId, Guid? orderId)
+    {
+        ctx.Require(Permissions.ReportView);
+        var rows = await (from l in db.TradeOrderLines join o in db.TradeOrders on l.OrderId equals o.Id join i in db.Items on l.ItemId equals i.Id
+                          where o.CompanyId == ctx.CompanyId && o.Kind == kind && o.Status == OrderStatus.Confirmed && !i.IsService
+                                && (partnerId == null || o.PartnerId == partnerId) && (orderId == null || o.Id == orderId)
+                          select new { o.Id, o.Number, o.PartnerId, o.OrderDate, o.Currency, o.OverDeliveryTolerancePercent, l.LineNo, l.ItemId, i.Code, i.Name, i.Unit, l.Quantity, l.Basis, l.UnitPrice, l.DiscountPercent })
+            .AsNoTracking().ToListAsync();
+        var moved = await (from sl in db.StockDocumentLines join d in db.StockDocuments on sl.DocumentId equals d.Id join o in db.TradeOrders on sl.OrderId equals o.Id
+                           where d.CompanyId == ctx.CompanyId && (d.Status == StockDocumentStatus.Draft || d.Status == StockDocumentStatus.Posted) && o.Kind == kind && o.Status == OrderStatus.Confirmed
+                                 && (partnerId == null || o.PartnerId == partnerId) && (orderId == null || o.Id == orderId)
+                           select new { sl.OrderId, sl.OrderLineNo, sl.Quantity, d.Status }).AsNoTracking().ToListAsync();
+        var byLine = moved.GroupBy(m => (m.OrderId!.Value, m.OrderLineNo!.Value)).ToDictionary(g => g.Key,
+            g => (Posted: g.Where(x => x.Status == StockDocumentStatus.Posted).Sum(x => x.Quantity), Draft: g.Where(x => x.Status == StockDocumentStatus.Draft).Sum(x => x.Quantity)));
+        return rows.Select(r =>
+        {
+            var m = byLine.GetValueOrDefault((r.Id, r.LineNo));
+            var used = m.Posted + m.Draft;
+            // Dung sai có thể sinh quá 4 chữ số: làm tròn xuống để gợi ý không bao giờ vượt giới hạn máy chủ áp.
+            var limit = Math.Round(r.Quantity * (1 + r.OverDeliveryTolerancePercent / 100m) - used, 4, MidpointRounding.ToZero);
+            return new DeliverableLine(r.Id, r.Number, r.LineNo, r.PartnerId, r.OrderDate, r.ItemId, r.Code, r.Name, r.Unit, r.Quantity, m.Posted, m.Draft,
+                Math.Max(0, r.Quantity - used), Math.Max(0, limit), r.Basis, r.UnitPrice, r.DiscountPercent ?? 0, r.Currency);
+        }).Where(l => l.Limit > 0).OrderBy(l => l.OrderDate).ThenBy(l => l.OrderNumber, StringComparer.Ordinal).ThenBy(l => l.OrderLineNo).ToList();
     }
 
     private async Task<TradeOrder> TransitionAsync(SessionContext ctx, Guid id, string permission, string action, Func<TradeOrder, Company, Task> apply)

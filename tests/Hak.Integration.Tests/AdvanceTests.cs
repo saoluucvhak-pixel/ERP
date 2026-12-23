@@ -105,6 +105,40 @@ public class AdvanceTests
     }
 
     [Fact]
+    public async Task Settlement_SpendingExactlyTheAdvance_NeedsNoCash()
+    {
+        var (h, s, adv, emp) = await SetupAsync();
+        using var _ = h; using var __ = s;
+        var a = await adv.CreateAsync(h.Preparer, new(emp, "Công tác", 10_000_000, new(2026, 3, 10), new(2026, 3, 20)));
+        await adv.DecideAsync(h.Approver, a.Id, true, null);
+        await PostAsync(h, s, (await adv.CreatePaymentVoucherAsync(h.Preparer, a.Id, h.Acc["CASH"], new(2026, 3, 11))).Id);
+        var set = await adv.SettleAsync(h.Preparer, a.Id, new(2026, 3, 16), [new(h.Acc["EXP"], 10_000_000, "Vé máy bay")], null);   // không hoàn, không chi thêm: không cần quỹ
+        await PostAsync(h, s, set.Id);
+        Assert.Equal((AdvanceStatus.Settled, 0m), (await adv.ListAsync(h.Auditor, new(2026, 3, 16))).Select(r => (r.Status, r.Outstanding)).Single());
+        Assert.Equal(90_000_000m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["CASH"], new(2026, 3, 31)));
+        Assert.Equal(0m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["ADV"], new(2026, 3, 31), emp));
+    }
+
+    [Fact]
+    public async Task CashCount_BackdatedPostingAfterConfirm_DoesNotChangeTheFrozenCount()
+    {
+        var (h, s, _, _) = await SetupAsync();
+        using var _h = h; using var __ = s;
+        h.Acc["SHORT"] = (await s.Setup.CreateAccountAsync(h.Admin, "SHORT", "Tài sản thiếu chờ xử lý (thử)")).Id;
+        await s.Rules.SetRoleMappingAsync(h.Admin, CashCountService.ShortageRole, "SHORT");
+        var counts = new CashCountService(s.Db, s.Engine, s.Ledger, s.Audit, h.Clock);
+        var c = await counts.CreateAsync(h.Preparer, new(h.Acc["CASH"], new(2026, 3, 31), [new(500_000, 199)]));
+        await counts.ConfirmAsync(h.Approver, c.Id);
+        // Sau khi xác nhận mới ghi một phiếu chi lùi ngày trước ngày kiểm kê: biên bản giữ nguyên số đã chốt, bút toán xử lý theo số đã chốt.
+        await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, new(2026, 3, 20), new(2026, 3, 20), "Chi bổ sung", [new(h.Acc["EXP"], Side.Debit, 300_000), new(h.Acc["CASH"], Side.Credit, 300_000)]));
+        var row = (await counts.GetAsync(h.Auditor, c.Id)).Row;
+        Assert.Equal((100_000_000m, -500_000m), (row.BookBalance, row.Difference));
+        await PostAsync(h, s, (await counts.CreateAdjustmentVoucherAsync(h.Preparer, c.Id, new(2026, 3, 31))).Id);
+        Assert.Equal(500_000m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["SHORT"], new(2026, 3, 31)));
+        Assert.Equal(ErrorCodes.DuplicateSource, await CodeOf(() => counts.CreateAdjustmentVoucherAsync(h.Preparer, c.Id, new(2026, 3, 31))));
+    }
+
+    [Fact]
     public async Task Rejection_NeedsReason_And_CancelBeforePayment()
     {
         var (h, s, adv, emp) = await SetupAsync();

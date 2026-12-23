@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, get, post, put } from './api'
-import { AccountSelect, ErrorBox, ExportButton, navStore, PrintSheet, printSheet, useAction, useCatalog, useCompanyName } from './common'
+import { AccountSelect, ErrorBox, ExportButton, navStore, PrintSheet, printSheet, useAction, useCatalog, useCompanyName, DoneMsg } from './common'
+import { type Info, doneOf, type DoneOf } from './done'
 import { PurchaseControlPanel } from './PurchaseControl'
 import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
 
 interface QueueRow { invoiceId: string; number: string; invoiceSeries: string; invoiceNo: string; invoiceDate: string; dueDate: string | null; partnerId: string; partnerCode: string; partnerName: string
-  total: string; open: string; hasReceiptLink: boolean; fromOrder: boolean; acceptanceId: string | null; stage: string; mismatchCount: number; matchNotes: string[] | null }
+  total: string; open: string; hasReceiptLink: boolean; fromOrder: boolean; acceptanceId: string | null; settleJournalLineId?: string | null; stage: string; mismatchCount: number; matchNotes: string[] | null }
 interface InspLine { stockLineNo: number; itemCode: string; itemName: string; unit: string; receivedQty: string; acceptedQty: string; rejectedQty: string; note: string | null }
 interface Inspection { id: string; number: string; inspectionDate: string; inspector: string; conclusion: string | null; lines: InspLine[] }
 interface ReceiptRow { stockDocumentId: string; stockNumber: string; documentDate: string; status: string; partnerName: string; description: string; totalQty: string; inspection: Inspection | null }
-interface ReorderRow { itemId: string; code: string; name: string; unit: string; onHand: string; minStock: string; suggestedQty: string; lastPrice: string | null; lastPartnerId: string | null }
+interface ReorderRow { itemId: string; code: string; name: string; unit: string; onHand: string; minStock: string; suggestedQty: string; lastPrice: string | null; lastPartnerId: string | null; onOrder: string; orders: { orderId: string; number: string; status: string; remaining: string }[] }
 interface SupplierRow { id: string; code: string; name: string; isActive: boolean; isSupplier: boolean; supplierStatus: 'Approved' | 'Pending' | 'Blocked'; supplierStatusReason: string | null }
 interface RatingRow { partnerId: string; receipts: number; purchaseAmount: string; acceptRate: string | null; onTimeRate: string | null; score: number | null; grade: string | null }
 const SUPPLIER_VI = { Approved: 'Đã duyệt', Pending: 'Chờ duyệt', Blocked: 'Bị chặn' } as const
 interface InboxRow { acceptanceId: string; invoiceNumber: string; invoiceSeries: string; invoiceNo: string; partnerName: string; amount: string; open: string; dueDate: string | null; stage: string
-  paymentOrderNumber: string | null; acceptedAt: string; note: string | null; closeReason: string | null }
+  paymentOrderId: string | null; paymentOrderNumber: string | null; acceptedAt: string; note: string | null; closeReason: string | null }
 
 const STAGE_VI: Record<string, string> = {
   NOT_ACCEPTED: 'Chưa chấp nhận', AWAITING_ORDER: 'Chờ tạo lệnh', ORDER_CREATED: 'Lệnh chờ duyệt', ORDER_APPROVED: 'Lệnh đã duyệt',
@@ -48,7 +49,7 @@ export function ProcurementView() {
   const [printBb, setPrintBb] = useState<{ r: ReceiptRow; bb: Inspection } | null>(null)
   const company = useCompanyName()
   const [bank, setBank] = useState('')
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const { busy, error, run } = useAction()
   const asOf = today()
 
@@ -64,7 +65,7 @@ export function ProcurementView() {
   }), [run, asOf])
   useEffect(() => { load() }, [load])
 
-  const act = (label: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(label); await load() })
+  const act = (label: DoneOf, fn: () => Promise<unknown>) => run(async () => { const r = await fn(); setInfo(doneOf(label, r)); await load() })
   const ask = (q: string) => { const v = prompt(q); return v && v.trim() ? v.trim() : null }
   const count = (s: string) => queue.filter(r => r.stage === s).length
   const stepCount: Record<number, number | null> = { 0: reorder.length, 2: receipts.filter(r => !r.inspection).length, 4: count('NOT_ACCEPTED'), 5: count('AWAITING_ORDER') + count('ORDER_CREATED'), 6: count('ORDER_APPROVED') + count('SENT_TO_BANK') + count('BANK_EXECUTED') }
@@ -77,7 +78,7 @@ export function ProcurementView() {
           rows={queue.map(r => [r.dueDate ?? '', `${r.invoiceSeries}/${r.invoiceNo}`, `${r.partnerCode} – ${r.partnerName}`, r.open, STAGE_VI[r.stage] ?? r.stage])} />
       </div>
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
 
       <div className="panel" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'stretch' }}>
         {STEPS.map((s, i) => (
@@ -124,16 +125,17 @@ export function ProcurementView() {
 
       <div className="panel">
         <strong>Danh mục cần đặt hàng</strong>
-        <span className="muted"> · vật tư có tồn hiện tại thấp hơn tồn tối thiểu (khai báo ở Thiết lập → Vật tư); số lượng đề xuất = số lượng đặt tối ưu</span>
+        <span className="muted"> · vật tư có tồn hiện tại thấp hơn tồn tối thiểu (khai báo ở Thiết lập → Vật tư); số lượng đề xuất = số lượng đặt tối ưu, chưa trừ phần đã đặt chưa nhận</span>
         <table className="grid">
-          <thead><tr><th>Vật tư</th><th>ĐVT</th><th className="num">Tồn hiện tại</th><th className="num">Tồn tối thiểu</th><th className="num">Đề xuất đặt</th><th className="num">SL đặt</th><th className="num">Đơn giá (gợi ý theo đơn gần nhất)</th></tr></thead>
+          <thead><tr><th>Vật tư</th><th>ĐVT</th><th className="num">Tồn hiện tại</th><th className="num">Tồn tối thiểu</th><th className="num">Đã đặt chưa nhận</th><th className="num">Đề xuất đặt</th><th className="num">SL đặt</th><th className="num">Đơn giá (gợi ý theo đơn gần nhất)</th></tr></thead>
           <tbody>{reorder.map(r => {
             const p = pick[r.itemId]
-            return <tr key={r.itemId}><td><input type="checkbox" aria-label={`Chọn ${r.code}`} checked={!!p} onChange={e => setPick(v => { const n = { ...v }; if (e.target.checked) { n[r.itemId] = { qty: r.suggestedQty, price: r.lastPrice ?? '' }; if (!orderSupplier && r.lastPartnerId) setOrderSupplier(r.lastPartnerId) } else delete n[r.itemId]; return n })} /> {r.code} – {r.name}</td><td>{r.unit}</td><td className="num" style={{ color: 'var(--danger)' }}>{formatMoney(r.onHand)}</td><td className="num">{formatMoney(r.minStock)}</td><td className="num">{formatMoney(r.suggestedQty)}</td>
+            return <tr key={r.itemId}><td><input type="checkbox" aria-label={`Chọn ${r.code}`} checked={!!p} onChange={e => setPick(v => { const n = { ...v }; if (e.target.checked) { n[r.itemId] = { qty: r.suggestedQty, price: r.lastPrice ?? '' }; if (!orderSupplier && r.lastPartnerId) setOrderSupplier(r.lastPartnerId) } else delete n[r.itemId]; return n })} /> {r.code} – {r.name}</td><td>{r.unit}</td><td className="num" style={{ color: 'var(--danger)' }}>{formatMoney(r.onHand)}</td><td className="num">{formatMoney(r.minStock)}</td>
+              <td className="num">{r.orders.length === 0 ? '0' : <>{formatMoney(r.onOrder)} {r.orders.map(o => <button key={o.orderId} className="link" title={`${o.status === 'Draft' ? 'Đơn nháp' : 'Đơn đã xác nhận'}, chưa nhận ${formatMoney(o.remaining)}`} onClick={() => navStore.go?.('orders', 'Purchase', { open: { type: 'order', id: o.orderId } })}>{o.number}</button>)}</>}</td><td className="num">{formatMoney(r.suggestedQty)}</td>
               <td className="num">{p ? <input aria-label={`Số lượng ${r.code}`} style={{ width: 90, textAlign: 'right' }} value={p.qty} onChange={e => setPick(v => ({ ...v, [r.itemId]: { ...p, qty: e.target.value } }))} /> : null}</td>
               <td className="num">{p ? <input aria-label={`Đơn giá ${r.code}`} style={{ width: 110, textAlign: 'right' }} value={p.price} onChange={e => setPick(v => ({ ...v, [r.itemId]: { ...p, price: e.target.value } }))} /> : null}</td></tr>
           })}
-            {reorder.length === 0 && <tr><td colSpan={7} className="muted">Không có vật tư nào dưới tồn tối thiểu (hoặc chưa khai báo tồn tối thiểu).</td></tr>}</tbody>
+            {reorder.length === 0 && <tr><td colSpan={8} className="muted">Không có vật tư nào dưới tồn tối thiểu (hoặc chưa khai báo tồn tối thiểu).</td></tr>}</tbody>
         </table>
         {Object.keys(pick).length > 0 && <div className="toolbar">
           <select aria-label="Nhà cung cấp đặt hàng" value={orderSupplier} onChange={e => setOrderSupplier(e.target.value)}>
@@ -143,8 +145,8 @@ export function ProcurementView() {
           <button className="primary" disabled={busy || !orderSupplier} onClick={() => run(async () => {
             const lines = Object.entries(pick).map(([itemId, v]) => ({ itemId, quantity: parseMoney(v.qty), unitPrice: parseMoney(v.price || '0') }))
             if (lines.some(l => l.quantity == null || l.unitPrice == null)) throw new Error('Số lượng hoặc đơn giá không hợp lệ.')
-            const o = await post<{ number: string }>('/cycles/procurement/reorder-list/create-order', { partnerId: orderSupplier, lines })
-            setPick({}); setInfo(`Đã tạo đơn mua nháp ${o.number}; người khác xác nhận ở màn Đơn hàng.`); await load()
+            const o = await post<{ id: string; number: string }>('/cycles/procurement/reorder-list/create-order', { partnerId: orderSupplier, lines })
+            setPick({}); setInfo({ text: `Đã tạo đơn mua nháp ${o.number}; người khác xác nhận ở màn Đơn hàng.`, links: [{ label: `Mở ${o.number}`, screen: 'orders', kind: 'Purchase', intent: { open: { type: 'order', id: o.id } } }] }); await load()
           })}>Tạo đơn mua nháp từ các dòng đã chọn</button></div>}
       </div>
 
@@ -200,6 +202,7 @@ export function ProcurementView() {
                       }
                     })
                   }}>Chấp nhận thanh toán</button>}
+                  {r.stage === 'AWAITING_ORDER' && r.settleJournalLineId && <button disabled={busy} title="Trả bằng tiền mặt hoặc báo Nợ, không qua lệnh thanh toán" onClick={() => navStore.go?.('cash', undefined, { voucherType: 'CP', businessEvent: 'SUPPLIER_PAYMENT', from: { type: 'openItems', partnerId: r.partnerId, lineIds: [r.settleJournalLineId!] } })}>Lập phiếu chi</button>}
                   {r.acceptanceId && (r.stage === 'AWAITING_ORDER' || r.stage === 'ORDER_CREATED') && <button disabled={busy} onClick={() => {
                     const reason = ask('Lý do rút chấp nhận:')
                     if (reason) act('Đã rút chấp nhận.', () => post(`/cycles/procurement/acceptances/${r.acceptanceId}/cancel`, { reason }))
@@ -222,10 +225,10 @@ export function ProcurementView() {
           <tbody>{inbox.map(r => (
             <tr key={r.acceptanceId}>
               <td>{r.dueDate ?? '—'}</td><td>{r.invoiceSeries}/{r.invoiceNo}{r.note && <div className="muted">{r.note}</div>}</td><td>{r.partnerName}</td>
-              <td className="num">{formatMoney(r.amount)}</td><td>{STAGE_VI[r.stage] ?? r.stage}</td><td>{r.paymentOrderNumber ?? ''}</td>
+              <td className="num">{formatMoney(r.amount)}</td><td>{STAGE_VI[r.stage] ?? r.stage}</td><td>{r.paymentOrderId && r.paymentOrderNumber ? <button className="link" onClick={() => navStore.go?.('bank', undefined, { tab: 'orders', open: { type: 'paymentOrder', id: r.paymentOrderId! } })}>{r.paymentOrderNumber}</button> : ''}</td>
               <td style={{ display: 'flex', gap: 4 }}>
                 {r.stage === 'AWAITING_ORDER' && !r.paymentOrderNumber && <>
-                  <button className="primary" disabled={busy || !bank} title={bank ? '' : 'Chọn tài khoản ngân hàng chi'} onClick={() => act('Đã tạo lệnh thanh toán Nháp.', () => post(`/cycles/payment/acceptances/${r.acceptanceId}/create-order`, { bankAccountId: bank }))}>Tạo lệnh</button>
+                  <button className="primary" disabled={busy || !bank} title={bank ? '' : 'Chọn tài khoản ngân hàng chi'} onClick={() => act((o: { id: string; number: string }) => ({ text: `Đã tạo lệnh thanh toán ${o.number} (Nháp); người khác duyệt ở màn Ngân hàng.`, links: [{ label: `Mở ${o.number}`, screen: 'bank', intent: { tab: 'orders', open: { type: 'paymentOrder', id: o.id } } }] }), () => post(`/cycles/payment/acceptances/${r.acceptanceId}/create-order`, { bankAccountId: bank }))}>Tạo lệnh</button>
                   <button className="danger" disabled={busy} onClick={() => {
                     const reason = ask('Lý do từ chối (trả về Cung ứng):')
                     if (reason) act('Đã từ chối, trả về Cung ứng.', () => post(`/cycles/payment/acceptances/${r.acceptanceId}/reject`, { reason }))

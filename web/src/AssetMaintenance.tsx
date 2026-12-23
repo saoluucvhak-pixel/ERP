@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Account } from './api'
 import { AccountSelect, ErrorBox, useAction } from './common'
 import { formatDate, formatDateTime, formatMoney, parseMoney, today } from './money'
+import { useFresh } from './fresh'
 import { SmartFilter, inRange, useFilterState } from './SmartFilter'
 import { matchesQuery, toNumber } from './filter'
 
@@ -30,11 +31,12 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
   const [photoN, setPhotoN] = useState<Record<string, number>>({})
   const [wos, setWos] = useState<Repair[]>([])
   const [scheds, setScheds] = useState<Sched[]>([])
-  const [kpi, setKpi] = useState<Kpi[]>([])
   const [items, setItems] = useState<ItemRef[]>([])
   const [whs, setWhs] = useState<Wh[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [range, setRange] = useState({ from: monthStart(), to: today() })
+  const { value: kpiRows, load: fetchKpi } = useFresh<Kpi[]>(`${range.from}|${range.to}`)
+  const kpi = kpiRows ?? []
   const [rq, setRq] = useState({ assetId: '', priority: 'Medium', description: '' })
   const [plan, setPlan] = useState<{ id: string | null; requestId: string | null; assetId: string; type: 'Emergency' | 'Preventive'; description: string; vendor: string; tech: string; cause: string; solution: string; labor: string; mats: MatLine[] } | null>(null)
   const [issue, setIssue] = useState<{ id: string; number: string; warehouseId: string; accountId: string } | null>(null)
@@ -52,11 +54,12 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
     setReqs(await get<Req[]>('/assets/maintenance/requests'))
     setPhotoN({ ...(await get<Record<string, number>>('/attachments/maintenance_request/counts').catch(() => ({}))), ...(await get<Record<string, number>>('/attachments/asset_repair/counts').catch(() => ({}))) })
     setScheds(await get<Sched[]>(`/assets/maintenance/schedules?today=${today()}`))
-    setKpi(await get<Kpi[]>(`/assets/maintenance/kpi?from=${range.from}&to=${range.to}`))
-  }), [run, range, onOpenCount])
+  }), [run, onOpenCount])
+  const loadKpi = useCallback(() => run(() => fetchKpi(() => get<Kpi[]>(`/assets/maintenance/kpi?from=${range.from}&to=${range.to}`))), [run, fetchKpi, range])
+  useEffect(() => { loadKpi() }, [loadKpi])
   useEffect(() => { load() }, [load])
   useEffect(() => { run(async () => { setItems(await get<ItemRef[]>('/items')); setWhs(await get<Wh[]>('/warehouses')); setAccounts(await get<Account[]>('/accounts')) }) }, [run])
-  const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load() })
+  const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load(); await loadKpi() })
   const ask = (q: string) => { const v = prompt(q); return v && v.trim() ? v.trim() : null }
   const active = assets.filter(a => a.status === 'Active')
   const reqChips: Record<string, (r: Req) => boolean> = { urgent: r => (r.priority === 'High' || r.priority === 'Urgent') && ['New', 'Surveying', 'Proposed', 'Approved', 'InProgress'].includes(r.status), noPlan: r => (r.status === 'New' || r.status === 'Surveying') && !r.workOrderNumber }

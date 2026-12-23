@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Integration.Tests;
 
-public partial class TradeTests
+public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private static async Task<string> CodeOf(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
     private static DateOnly D(int m, int d) => new(2026, m, d);
@@ -33,7 +33,11 @@ public partial class TradeTests
     private static async Task<Fx> SetupAsync()
     {
         var h = await TestHost.CreateAsync();
-        var s = h.NewScope();
+        return await ConfigureTradeAsync(h, h.NewScope());
+    }
+
+    private static async Task<Fx> ConfigureTradeAsync(TestHost h, Scope s)
+    {
         foreach (var (code, name) in new[] { ("INV", "Hàng tồn kho"), ("GRNI", "Hàng về chưa có hóa đơn"), ("VATIN", "Thuế GTGT đầu vào"), ("VATOUT", "Thuế GTGT đầu ra"), ("SALESREV", "Doanh thu bán hàng"), ("COGS", "Giá vốn"), ("SALESRET", "Hàng bán bị trả lại"), ("SALESDISC", "Giảm giá hàng bán") })
             h.Acc[code] = (await s.Setup.CreateAccountAsync(h.Admin, code, name + " (thử)")).Id;
         // GRNI followed per supplier (company decision 16/10/2026): every GRNI line must carry the supplier.
@@ -838,13 +842,19 @@ public partial class TradeTests
         Assert.Equal((OrderStatus.Draft, InvoiceKind.Purchase), (draft.Status, draft.Kind));
         var hint = Assert.Single(await reorder.ListAsync(h.Auditor));
         Assert.Equal((55_000m, h.Partner["NCC01"]), (hint.LastPrice, hint.LastPartnerId));
+        // Mở lại danh mục sau khi đã đặt: thấy lượng đã đặt chưa nhận và đúng đơn, đề xuất giữ nguyên để người mua tự quyết (không tự gộp yêu cầu).
+        Assert.Equal((200m, 200m, draft.Id, "Draft"), (hint.OnOrder, hint.SuggestedQty, Assert.Single(hint.Orders).OrderId, hint.Orders[0].Status));
         Assert.Equal(ErrorCodes.VoucherNoLines, await CodeOf(() => suppliers.CreateOrderFromReorderAsync(h.Preparer, h.Partner["NCC01"], [])));
 
         // Nhập đúng hạn 200 kg theo đơn, kiểm nghiệm đạt 180 → tỷ lệ đạt 90%, giao đúng hạn 100% → điểm 94 hạng A.
         await Orders(fx).ConfirmAsync(h.Approver, draft.Id);
         var receipt = await s.Stock.CreateDocumentAsync(h.Preparer, new StockDocumentInput(StockDocumentType.Receipt, fx.Wh, D(3, 8), D(3, 8), "Nhập theo đơn",
             [new StockLineInput(fx.Add, 200, 11_000_000, fx.A("GRNI"), OrderId: draft.Id, OrderLineNo: 1)], PartnerId: h.Partner["NCC01"]));
+        Assert.Equal(200m, Assert.Single(await reorder.ListAsync(h.Auditor)).OnOrder);   // phiếu nhập còn nháp: hàng chưa về
         await s.Stock.PostDocumentAsync(h.Approver, receipt.Id);
+        await PostedIssueAsync(fx, 170, D(3, 9), fx.Add);
+        var again = Assert.Single(await reorder.ListAsync(h.Auditor));
+        Assert.Equal((30m, 0m, 0), (again.OnHand, again.OnOrder, again.Orders.Count));   // đơn đã nhận đủ không còn tính là đang về
         await inspections.CreateAsync(h.Preparer, new Hak.Application.Cycles.InspectionInput(receipt.Id, D(3, 8), "Thủ kho", null, [new(1, 180)]));
         var row = Assert.Single(await suppliers.RatingAsync(h.Auditor, D(3, 1), D(3, 31)), r => r.Code == "NCC01");
         Assert.Equal((1, 90m, 1, 100m, 94, "A"), (row.Receipts, row.AcceptRate, row.OnTimeReceipts, row.OnTimeRate, row.Score, row.Grade));

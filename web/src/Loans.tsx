@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Period } from './api'
-import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, useAction, useCatalog, FlowStrip } from './common'
+import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, useAction, useCatalog, FlowStrip, DoneMsg, navStore } from './common'
+import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, parseRate, today } from './money'
+import { useFresh } from './fresh'
+import { useUnsavedGuard } from './unsaved'
 
 interface LoanRow {
   id: string; code: string; description: string; lenderCode: string; accountCode: string; currency: string | null
@@ -16,28 +19,30 @@ const STATUS_VI = { Draft: 'Nháp', Active: 'Hiệu lực', Closed: 'Đã tất 
 
 export function LoansView() {
   const { accounts, partners } = useCatalog()
-  const [asOf, setAsOf] = useState(today())
-  const [rows, setRows] = useState<LoanRow[]>([])
+  const [intent] = useState(() => navStore.intent)   // từ bảng kiểm đóng kỳ: đúng kỳ, đúng ngày đối chiếu
+  const [asOf, setAsOf] = useState(intent?.list?.to ?? today())
+  const { value: loanRows, ready, load: fetchRows } = useFresh<LoanRow[]>(asOf)
+  const rows = loanRows ?? []
   const [runs, setRuns] = useState<Run[]>([])
   const [periods, setPeriods] = useState<Period[]>([])
-  const [recon, setRecon] = useState<ReconRow[] | null>(null)
+  const { value: recon, load: fetchRecon } = useFresh<ReconRow[]>(asOf)
   const [creating, setCreating] = useState(false)
   const [linking, setLinking] = useState<{ loan: LoanRow; items: Candidate[]; picked: string[] } | null>(null)
   const [rateFor, setRateFor] = useState<LoanRow | null>(null)
   const [scheduleFor, setScheduleFor] = useState<LoanRow | null>(null)
-  const [periodId, setPeriodId] = useState('')
+  const [periodId, setPeriodId] = useState(intent?.periodId ?? '')
   const [fxRates, setFxRates] = useState<Record<string, string>>({})
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const { busy, error, run } = useAction()
 
   const load = useCallback(() => run(async () => {
-    setRows(await get<LoanRow[]>(`/loans?asOf=${asOf}`))
+    await fetchRows(() => get<LoanRow[]>(`/loans?asOf=${asOf}`))
     setRuns(await get<Run[]>('/loans/interest-runs'))
     setPeriods(await get<Period[]>('/periods'))
-  }), [run, asOf])
+  }), [run, fetchRows, asOf])
   useEffect(() => { load() }, [load])
 
-  const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); await load() })
+  const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
   const lastActive = runs.find(r => r.status === 'Active')
   const nextPeriod = periods.find(p => p.status === 'Open' && (!lastActive || p.startDate > lastActive.periodEnd))
   const foreignCurrencies = [...new Set(rows.filter(r => r.status === 'Active' && r.currency).map(r => r.currency!))].sort()
@@ -50,9 +55,9 @@ export function LoansView() {
       if (!r) throw new Error(`Nhập tỷ giá ${c} để quy đổi lãi vay ngoại tệ.`)
       return { currency: c, debitBalanceRate: r, creditBalanceRate: r }
     })
-    await post('/loans/interest-runs', { periodId: id, rates })
-    setPeriodId('')
-  }, 'Đã trích lãi vay và ghi sổ.')
+    const r = await post<{ voucherId: string | null }>('/loans/interest-runs', { periodId: id, rates })
+    setPeriodId(''); return r
+  }, (r: { voucherId: string | null }) => r.voucherId ? { text: 'Đã trích lãi vay và ghi sổ.', links: [voucherLink(r.voucherId, 'bút toán lãi vay')] } : 'Đã trích lãi vay: kỳ này không phát sinh lãi nên không có bút toán.')
 
   return (
     <>
@@ -61,7 +66,7 @@ export function LoansView() {
         <label>Tại ngày <input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
         <button onClick={() => load()}>Tải lại</button>
         <button className="primary" onClick={() => setCreating(true)}>Thêm khế ước</button>
-        <ExportButton fileName={'So_vay_' + asOf} sheet="Sổ theo dõi vay" columns={[{ header: 'Khế ước' }, { header: 'Nội dung', width: 30 }, { header: 'Bên cho vay' }, { header: 'TK' }, { header: 'Tiền' }, { header: 'Trạng thái' },
+        <ExportButton disabled={!ready} fileName={'So_vay_' + asOf} sheet="Sổ theo dõi vay" columns={[{ header: 'Khế ước' }, { header: 'Nội dung', width: 30 }, { header: 'Bên cho vay' }, { header: 'TK' }, { header: 'Tiền' }, { header: 'Trạng thái' },
           ...['Hạn mức', 'Đã giải ngân', 'Đã trả', 'Dư nợ', 'Dư nợ nguyên tệ', 'Lãi suất %'].map(h => ({ header: h, numeric: true })), { header: 'Đáo hạn' }, { header: 'Đến hạn ≤ 12 tháng' }, { header: 'Lãi đã trích', numeric: true }]}
           rows={rows.map(r => [r.code, r.description, r.lenderCode, r.accountCode, r.currency ?? 'VND', STATUS_VI[r.status], r.contractAmount, r.drawn, r.repaid, r.outstanding, r.outstandingForeign, r.currentRatePercent, r.maturityDate, r.dueWithin12Months ? 'Có' : '', r.interestAccrued])} />
       </div>
@@ -74,7 +79,7 @@ export function LoansView() {
         { label: 'Lịch trả nợ vào kế hoạch tiền', journal: false, screen: 'procurement', count: 'Dự báo dòng tiền ở Tổng quan' },
       ]} />
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
 
       {creating && <NewLoan accounts={accounts} partners={partners} onDone={msg => { setCreating(false); if (msg) { setInfo(msg); load() } }} />}
 
@@ -148,7 +153,7 @@ export function LoansView() {
 
       <section className="panel">
         <div className="toolbar"><h3>Đối chiếu sổ vay ↔ sổ cái tại {formatDate(asOf)}</h3>
-          <button onClick={() => run(async () => setRecon(await get<ReconRow[]>(`/loans/reconciliation?asOf=${asOf}`)))}>Đối chiếu</button></div>
+          <button onClick={() => run(() => fetchRecon(() => get<ReconRow[]>(`/loans/reconciliation?asOf=${asOf}`)))}>Đối chiếu</button></div>
         {recon && <table className="grid"><thead><tr><th>TK</th><th>Bên cho vay</th><th className="num">Sổ cái (dư Có)</th><th className="num">Theo khế ước</th><th className="num">Đánh giá lại tỷ giá</th><th className="num">Chênh lệch</th></tr></thead>
           <tbody>{recon.map(r => <tr key={`${r.accountId}|${r.lenderId}`} className={r.difference !== '0' ? 'warn' : ''}><td>{r.accountCode}</td><td>{r.lenderCode}</td>
             <td className="num">{formatMoney(r.ledgerBalance)}</td><td className="num">{formatMoney(r.registerBalance)}</td>
@@ -227,41 +232,48 @@ const SCHEDULE_VI = { Pending: 'Chờ trả', Paid: 'Đã trả', Overdue: 'Quá
 function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }) {
   const [rows, setRows] = useState<ScheduleRow[]>([])
   const [draft, setDraft] = useState<ScheduleRow[] | null>(null)
+  const [basis, setBasis] = useState('')        // thông số đã dùng để sinh bản xem trước
+  const [edited, setEdited] = useState(false)   // bản xem trước đã được sửa tay
   const [gen, setGen] = useState({ installments: '12', firstDue: today(), rate: '' })
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
   const load = useCallback(() => run(async () => setRows(await get<ScheduleRow[]>(`/loans/${loan.id}/schedule?asOf=${today()}`))), [run, loan.id])
   useEffect(() => { load() }, [load])
   const shown = draft ?? rows
+  const stale = !!draft && basis !== JSON.stringify(gen)
+  useUnsavedGuard(!!draft)
+  const change = (i: number, patch: Partial<ScheduleRow>) => { setEdited(true); setDraft(d => d && d.map((x, j) => j === i ? { ...x, ...patch } : x)) }
   const total = (k: 'principalDue' | 'interestDue') => addMoney(shown.map(r => r[k]))
   return (
     <section className="panel">
       <div className="toolbar"><h3>Lịch trả nợ {loan.code}</h3><span className="muted">hạn mức {formatMoney(loan.contractAmount)} · đáo hạn {formatDate(loan.maturityDate)}</span><button onClick={onClose}>Đóng</button></div>
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
       <div className="form-row">
         <label>Số kỳ (trả gốc đều theo tháng)<input inputMode="numeric" value={gen.installments} onChange={e => setGen({ ...gen, installments: e.target.value })} /></label>
         <label>Ngày trả đầu tiên<input type="date" value={gen.firstDue} onChange={e => setGen({ ...gen, firstDue: e.target.value })} /></label>
         <label>Lãi suất %/năm (trống = theo khế ước)<input inputMode="decimal" value={gen.rate} onChange={e => setGen({ ...gen, rate: e.target.value })} /></label>
         <button disabled={busy} onClick={() => run(async () => {
+          if (draft && edited && !window.confirm('Lịch đang xem đã sửa tay. Sinh lại sẽ bỏ các số đã sửa. Tiếp tục?')) return
           const rate = gen.rate.trim() ? parseRate(gen.rate) : null
           if (gen.rate.trim() && rate == null) throw new Error('Lãi suất không hợp lệ.')
           const items = await post<{ dueDate: string; principalDue: string; interestDue: string }[]>(`/loans/${loan.id}/schedule/preview`, { installments: Number(gen.installments), firstDue: gen.firstDue, annualRatePercent: rate })
-          setDraft(items)
+          setDraft(items); setBasis(JSON.stringify(gen)); setEdited(false)
         })}>Sinh lịch xem trước</button>
       </div>
       <table className="grid"><thead><tr><th>Ngày đến hạn</th><th className="num">Nợ gốc</th><th className="num">Lãi</th><th className="num">Cộng</th><th className="num">Gốc còn phải trả</th><th>Trạng thái</th></tr></thead>
         <tbody>{shown.map((r, i) => <tr key={r.id ?? i}><td>{formatDate(r.dueDate)}</td>
-          <td className="num">{draft ? <input aria-label={`Gốc kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.principalDue} onChange={e => setDraft(draft.map((x, j) => j === i ? { ...x, principalDue: e.target.value } : x))} /> : formatMoney(r.principalDue)}</td>
-          <td className="num">{draft ? <input aria-label={`Lãi kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.interestDue} onChange={e => setDraft(draft.map((x, j) => j === i ? { ...x, interestDue: e.target.value } : x))} /> : formatMoney(r.interestDue)}</td>
+          <td className="num">{draft ? <input aria-label={`Gốc kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.principalDue} onChange={e => change(i, { principalDue: e.target.value })} /> : formatMoney(r.principalDue)}</td>
+          <td className="num">{draft ? <input aria-label={`Lãi kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.interestDue} onChange={e => change(i, { interestDue: e.target.value })} /> : formatMoney(r.interestDue)}</td>
           <td className="num">{formatMoney(addMoney([r.principalDue, r.interestDue]))}</td>
           <td className="num">{r.principalOpen != null ? formatMoney(r.principalOpen) : ''}</td>
-          <td style={{ color: r.status === 'Overdue' ? 'var(--danger)' : undefined }}>{draft ? 'Bản xem trước' : r.status ? SCHEDULE_VI[r.status] : ''}</td></tr>)}
+          <td style={{ color: r.status === 'Overdue' ? 'var(--danger)' : undefined }}>{draft ? edited ? 'Xem trước, đã sửa tay' : 'Bản xem trước' : r.status ? SCHEDULE_VI[r.status] : ''}</td></tr>)}
           {shown.length === 0 && <tr><td colSpan={6} className="muted">Chưa có lịch trả nợ.</td></tr>}</tbody>
         {shown.length > 0 && <tfoot><tr><td><b>Cộng</b></td><td className="num"><b>{formatMoney(total('principalDue'))}</b></td><td className="num"><b>{formatMoney(total('interestDue'))}</b></td><td className="num"><b>{formatMoney(addMoney([total('principalDue'), total('interestDue')]))}</b></td><td /><td /></tr></tfoot>}
       </table>
+      {stale && <div className="msg error">Thông số đã đổi sau khi sinh lịch: bảng trên vẫn tính theo thông số cũ. Bấm "Sinh lịch xem trước" để tính lại, hoặc trả thông số về như cũ.</div>}
       {draft && <div className="toolbar">
-        <button className="primary" disabled={busy} onClick={() => run(async () => {
+        <button className="primary" disabled={busy || stale} onClick={() => run(async () => {
           const items = draft.map(r => ({ dueDate: r.dueDate, principalDue: parseMoney(r.principalDue), interestDue: parseMoney(r.interestDue) }))
           if (items.some(i => i.principalDue == null || i.interestDue == null)) { setError(new Error('Có số tiền không hợp lệ.')); return }
           await put(`/loans/${loan.id}/schedule`, items); setDraft(null); setInfo('Đã lưu lịch trả nợ; kế hoạch tiền ở màn Tổng quan sẽ tính các kỳ chưa trả.'); await load()

@@ -13,7 +13,8 @@ namespace Hak.Application.Cycles;
 public sealed record FlowAxis(string Axis, string State, string Label, string Detail);
 
 /// <param name="Screen">Khóa màn hình của ứng dụng để đi tới chứng từ.</param>
-public sealed record FlowDocument(string Kind, Guid Id, string Number, string Status, DateOnly? Date, decimal? Quantity, decimal? Amount, string Screen);
+/// <param name="OpenType">Loại hồ sơ mà màn đích mở được theo ID (stockDocument, invoice, voucher, order); cùng <paramref name="OpenId"/> để mở đúng hồ sơ thay vì chỉ mở màn hình.</param>
+public sealed record FlowDocument(string Kind, Guid Id, string Number, string Status, DateOnly? Date, decimal? Quantity, decimal? Amount, string Screen, string? OpenType = null, Guid? OpenId = null);
 
 public sealed record FlowNextAction(string Code, string Label, string Screen, Guid OwnerId, string OwnerName, DateOnly? Due);
 
@@ -154,6 +155,8 @@ public sealed class OrderFlowService(HakDbContext db, OrderService orders, ICloc
         return (await db.CommercialInvoices.AsNoTracking().Where(i => ids.Contains(i.Id)).Select(i => i.DueDate).ToListAsync()).Where(d => d != null).Min();
     }
 
+    private const string PaymentKind = "Thanh toán / bù trừ";
+
     private async Task<List<FlowDocument>> DocumentsAsync(SessionContext ctx, TradeOrder order, OrderFulfilment f)
     {
         var docs = new List<FlowDocument>();
@@ -163,24 +166,24 @@ public sealed class OrderFlowService(HakDbContext db, OrderService orders, ICloc
         foreach (var g in stock.GroupBy(s => s.Id))
         {
             var first = g.First();
-            docs.Add(new FlowDocument(first.Type == StockDocumentType.Issue ? "Phiếu xuất" : "Phiếu nhập", first.Id, first.Number, first.Status.ToString(), first.PostingDate, g.Sum(x => x.Quantity), null, "stock"));
+            docs.Add(new FlowDocument(first.Type == StockDocumentType.Issue ? "Phiếu xuất" : "Phiếu nhập", first.Id, first.Number, first.Status.ToString(), first.PostingDate, g.Sum(x => x.Quantity), null, "stock", "stockDocument", first.Id));
         }
         var stockIds = stock.Select(s => s.Id).Distinct().ToList();
         foreach (var bb in await db.GoodsInspections.AsNoTracking().Where(i => stockIds.Contains(i.StockDocumentId) && !i.IsCancelled).ToListAsync())
-            docs.Add(new FlowDocument("Biên bản kiểm nghiệm", bb.Id, bb.Number, "Active", bb.InspectionDate, null, null, "procurement"));
+            docs.Add(new FlowDocument("Biên bản kiểm nghiệm", bb.Id, bb.Number, "Active", bb.InspectionDate, null, null, "stock", "stockDocument", bb.StockDocumentId));   // biên bản xem cùng phiếu nhập của nó
         foreach (var r in await db.StockReservations.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId && r.OrderId == order.Id).OrderBy(r => r.CreatedAt).ToListAsync())
-            docs.Add(new FlowDocument("Giữ hàng", r.Id, $"Dòng {r.OrderLineNo}", r.Status.ToString(), DateOnly.FromDateTime(r.CreatedAt), r.Remaining, null, "orders"));
+            docs.Add(new FlowDocument("Giữ hàng", r.Id, $"Dòng {r.OrderLineNo}", r.Status.ToString(), DateOnly.FromDateTime(r.CreatedAt), r.Remaining, null, "orders", "order", order.Id));
 
         var invoiceIds = f.Invoices.Select(x => x.InvoiceId).ToList();
         var invoices = await db.CommercialInvoices.AsNoTracking().Where(i => invoiceIds.Contains(i.Id)).ToListAsync();
         foreach (var iv in f.Invoices)
         {
             var inv = invoices.First(x => x.Id == iv.InvoiceId);
-            docs.Add(new FlowDocument(iv.Purpose == InvoicePurpose.Normal ? "Hóa đơn" : $"Hóa đơn điều chỉnh ({iv.Purpose})", iv.InvoiceId, iv.Number, inv.Status.ToString(), inv.PostingDate, null, iv.Total, "trade"));
+            docs.Add(new FlowDocument(iv.Purpose == InvoicePurpose.Normal ? "Hóa đơn" : $"Hóa đơn điều chỉnh ({iv.Purpose})", iv.InvoiceId, iv.Number, inv.Status.ToString(), inv.PostingDate, null, iv.Total, "trade", "invoice", iv.InvoiceId));
             if (inv.VoucherId is { } vid)
             {
                 var v = await db.Vouchers.AsNoTracking().Where(x => x.Id == vid).Select(x => new { x.Number, x.PostingDate }).FirstOrDefaultAsync();
-                if (v is not null) docs.Add(new FlowDocument("Chứng từ kế toán", vid, v.Number, "Posted", v.PostingDate, null, iv.Total, "vouchers"));
+                if (v is not null) docs.Add(new FlowDocument("Chứng từ kế toán", vid, v.Number, "Posted", v.PostingDate, null, iv.Total, "vouchers", "voucher", vid));
                 // Tiền đã phân bổ vào công nợ của hóa đơn: chứng từ phía đối ứng (phiếu thu / chi, bù trừ).
                 var partyLine = await (from jl in db.JournalLines join e in db.JournalEntries on jl.JournalEntryId equals e.Id
                                        join a in db.Accounts on jl.AccountId equals a.Id
@@ -192,7 +195,11 @@ public sealed class OrderFlowService(HakDbContext db, OrderService orders, ICloc
                     var otherLine = a.DebitLineId == partyLine ? a.CreditLineId : a.DebitLineId;
                     var ov = await (from jl in db.JournalLines join e in db.JournalEntries on jl.JournalEntryId equals e.Id join vv in db.Vouchers on e.VoucherId equals vv.Id
                                     where jl.Id == otherLine select new { vv.Id, vv.Number, vv.PostingDate }).FirstOrDefaultAsync();
-                    if (ov is not null) docs.Add(new FlowDocument("Thanh toán / bù trừ", ov.Id, ov.Number, "Posted", a.AllocationDate, null, a.Amount, "vouchers"));
+                    if (ov is null) continue;
+                    // Một phiếu thu / chi gộp trả nhiều hóa đơn của đơn: một dòng, số tiền là tổng phần đã phân bổ (không lặp chứng từ).
+                    var same = docs.FindIndex(d => d.Kind == PaymentKind && d.Id == ov.Id);
+                    if (same >= 0) docs[same] = docs[same] with { Amount = docs[same].Amount + a.Amount };
+                    else docs.Add(new FlowDocument(PaymentKind, ov.Id, ov.Number, "Posted", a.AllocationDate, null, a.Amount, "vouchers", "voucher", ov.Id));
                 }
             }
         }

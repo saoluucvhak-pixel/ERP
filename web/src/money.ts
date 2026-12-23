@@ -182,3 +182,17 @@ export function csvCell(text: string): string {
   const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text
   return `"${safe.replace(/"/g, '""')}"`
 }
+
+/** Tích các số thập phân dạng chuỗi, làm tròn nửa lên tới `scale` chữ số lẻ; tính bằng BigInt. null nếu có thừa số không hợp lệ hoặc âm. */
+export function mulMoney(factors: string[], scale: number): string | null {
+  let n = 1n, frac = 0
+  for (const f of factors) {
+    if (!/^\d+(\.\d+)?$/.test(f)) return null
+    const [i, d = ''] = f.split('.')
+    n *= BigInt(i + d); frac += d.length
+  }
+  if (frac > scale) { const div = 10n ** BigInt(frac - scale); n = (n * 2n + div) / (div * 2n) } else n *= 10n ** BigInt(scale - frac)
+  const s = n.toString().padStart(scale + 1, '0')
+  const out = scale === 0 ? s : `${s.slice(0, -scale)}.${s.slice(-scale)}`.replace(/\.?0+$/, '')
+  return out
+}

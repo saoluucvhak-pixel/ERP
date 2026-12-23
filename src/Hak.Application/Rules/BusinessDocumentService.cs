@@ -1,5 +1,6 @@
 using Hak.Application.Accounting;
 using Hak.Application.Security;
+using Hak.Application.Settlement;
 using Hak.Data;
 using Hak.Domain.Catalog;
 using Hak.Domain.Common;
@@ -9,12 +10,19 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Application.Rules;
 
+/// <summary>Chứng từ chưa ghi sổ (phiếu thu/chi hoặc lệnh thanh toán) đã nhắm tới một khoản mở: không trừ số còn lại, chỉ để người lập mở tiếp thay vì lập trùng.</summary>
+public sealed record PendingSettlement(Guid JournalLineId, string Type, Guid Id, string Number, decimal Amount);
+public sealed record OtherAccountOpen(Guid AccountId, string AccountCode, decimal Open);
+
+/// <summary>Khoản công nợ một phiếu thu/chi thanh toán được: đúng tài khoản mà quy tắc định khoản sẽ ghi. <see cref="OtherAccounts"/> cho biết đối tượng còn nợ ở tài khoản khác (không thanh toán được bằng nghiệp vụ này).</summary>
+public sealed record DocumentOpenItems(Guid? AccountId, string? AccountCode, IReadOnlyList<OpenItem> Items, IReadOnlyList<OtherAccountOpen> OtherAccounts, IReadOnlyList<PendingSettlement> Pending);
+
 /// <summary>
 /// Cash and bank documents (master prompt §10–11): phiếu thu (CR), phiếu chi (CP), báo Có (BR), báo Nợ (BP).
 /// The document is turned into voucher lines by the active posting rule, then follows the normal
 /// Draft → Submitted → Approved → Posted workflow of the Accounting Engine.
 /// </summary>
-public sealed class BusinessDocumentService(HakDbContext db, AccountingEngine engine, PostingRuleService rules)
+public sealed class BusinessDocumentService(HakDbContext db, AccountingEngine engine, PostingRuleService rules, SettlementService settlement)
 {
     public async Task<Voucher> CreateAsync(SessionContext ctx, BusinessDocument doc)
     {
@@ -26,6 +34,45 @@ public sealed class BusinessDocumentService(HakDbContext db, AccountingEngine en
     {
         var (input, meta) = await PrepareAsync(ctx, doc);
         return await engine.UpdateDraftCoreAsync(ctx, voucherId, expectedRowVersion, input, meta);
+    }
+
+    /// <summary>
+    /// Khoản mở để chọn khi lập phiếu. Số còn lại là số nhỏ hơn giữa số mở tại ngày phiếu và số mở hiện tại: phiếu lập lùi ngày không được dùng phần đã thu/chi sau đó
+    /// (cùng cách tính với bước kiểm tra khi ghi sổ). Khoản ngoại tệ đi theo màn Ngoại tệ nên không có ở đây.
+    /// </summary>
+    public async Task<DocumentOpenItems> OpenItemsAsync(SessionContext ctx, string documentType, string businessEvent, Guid partnerId, DateOnly date)
+    {
+        ctx.Require(Permissions.ReportView);
+        var rule = await rules.ResolveAsync(ctx.CompanyId, documentType, businessEvent, date);
+        var line = PostingRuleService.ParseDefinition(rule.DefinitionJson).Lines.FirstOrDefault(l => l.Settle == "LINE:SETTLE" && l.Partner == "DOC:PARTNER");
+        if (line is null) return new DocumentOpenItems(null, null, [], [], []);
+        var accountId = await rules.RoleAccountAsync(ctx.CompanyId, line.Account);
+        var side = line.Side == "D" ? Side.Credit : Side.Debit;
+        async Task<List<OpenItem>> OnAsync(Guid acc)
+        {
+            var now = (await settlement.OpenItemsAsync(ctx, acc, partnerId, DateOnly.MaxValue)).ToDictionary(i => i.JournalLineId, i => i.Open);
+            return (await settlement.OpenItemsAsync(ctx, acc, partnerId, date)).Where(i => i.Side == side && i.ForeignCurrency is null)
+                .Select(i => i with { Open = Math.Min(i.Open, now.GetValueOrDefault(i.JournalLineId)) }).Where(i => i.Open > 0).ToList();
+        }
+        var account = await db.Accounts.AsNoTracking().FirstAsync(a => a.Id == accountId);
+        var others = new List<OtherAccountOpen>();
+        foreach (var other in await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.IsPostable && a.Id != accountId && a.OpenItemNature == account.OpenItemNature
+                                                                          && account.OpenItemNature != OpenItemNature.None && db.JournalLines.Any(j => j.AccountId == a.Id && j.PartnerId == partnerId)).OrderBy(a => a.Code).ToListAsync())
+        {
+            var open = (await OnAsync(other.Id)).Sum(i => i.Open);
+            if (open != 0) others.Add(new OtherAccountOpen(other.Id, other.Code, open));
+        }
+        var items = await OnAsync(accountId);
+        var ids = items.Select(i => i.JournalLineId).ToList();
+        var pending = (await (from l in db.VoucherLines.AsNoTracking() join v in db.Vouchers on l.VoucherId equals v.Id
+                              where v.CompanyId == ctx.CompanyId && l.SettleJournalLineId != null && ids.Contains(l.SettleJournalLineId.Value)
+                                    && (v.Status == VoucherStatus.Draft || v.Status == VoucherStatus.Submitted || v.Status == VoucherStatus.Approved)
+                              select new { Line = l.SettleJournalLineId!.Value, v.Id, v.Number, l.Amount }).ToListAsync())
+            .Select(x => new PendingSettlement(x.Line, "voucher", x.Id, x.Number, x.Amount)).ToList();
+        pending.AddRange((await db.PaymentOrders.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && p.SettleJournalLineId != null && ids.Contains(p.SettleJournalLineId.Value)
+                              && p.VoucherId == null && p.Status != Domain.Banking.PaymentOrderStatus.Cancelled).ToListAsync())
+            .Select(p => new PendingSettlement(p.SettleJournalLineId!.Value, "paymentOrder", p.Id, p.Number, p.Amount)));
+        return new DocumentOpenItems(accountId, account.Code, items, others, pending);
     }
 
     private async Task<(VoucherInput, DocumentMeta)> PrepareAsync(SessionContext ctx, BusinessDocument doc)

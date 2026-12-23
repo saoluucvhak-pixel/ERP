@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { get, post } from './api'
-import { ErrorBox, ExportButton, navStore, PrintSheet, PrintedAt, printSheet, useAction, useCompanyName } from './common'
+import { ErrorBox, ExportButton, navStore, PrintSheet, PrintedAt, printSheet, useAction, useCompanyName, DoneMsg } from './common'
+import { type Info, doneOf, type DoneOf } from './done'
 import { addMoney, amountInWords, formatMoney, parseMoney, today } from './money'
+import { useFresh } from './fresh'
 import type { Order } from './Orders'
 
 interface DLine { lineNo: number; orderLineNo: number; itemId: string; itemCode: string; itemName: string; unit: string; quantity: string; delivered: string; outstanding: string }
@@ -46,7 +48,7 @@ export function RevenueView() {
   const [whs, setWhs] = useState<Warehouse[]>([])
   const [queue, setQueue] = useState<QueueRow[]>([])
   const [overdue, setOverdue] = useState<Overdue[]>([])
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const [print, setPrint] = useState<ReactNode>(null)
   const { busy, error, setError, run } = useAction()
   const asOf = today()
@@ -59,7 +61,7 @@ export function RevenueView() {
   }), [run, asOf])
   useEffect(() => { load() }, [load])
   useEffect(() => { get<Warehouse[]>('/warehouses').then(setWhs).catch(() => setWhs([])) }, [])
-  const act = (label: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(label); await load() })
+  const act = (label: DoneOf, fn: () => Promise<unknown>) => run(async () => { const r = await fn(); setInfo(doneOf(label, r)); await load() })
   const ask = (q: string) => { const v = prompt(q); return v && v.trim() ? v.trim() : null }
 
   // ---- create dispatch
@@ -86,9 +88,9 @@ export function RevenueView() {
     if (!delivering) return
     const lines = delivering.d.lines.map(l => ({ dispatchLineNo: l.lineNo, q: parseMoney(delivering.qty[l.lineNo] ?? l.outstanding) })).filter(l => l.q && l.q !== '0')
     if (lines.length === 0) { setError(new Error('Chưa có dòng nào có số lượng giao.')); return }
-    const res = await post<{ number: string }>('/cycles/revenue/deliveries', { dispatchOrderId: delivering.d.id, deliveryDate: delivering.date, shipTo: null,
+    const res = await post<{ number: string; stockDocumentId: string }>('/cycles/revenue/deliveries', { dispatchOrderId: delivering.d.id, deliveryDate: delivering.date, shipTo: null,
       carrier: delivering.carrier || null, deliveryStaff: delivering.staff || null, waybillNo: delivering.waybill || null, note: null, lines: lines.map(l => ({ dispatchLineNo: l.dispatchLineNo, quantity: l.q })) })
-    setInfo(`Đã lập phiếu giao hàng ${res.number} và phiếu xuất kho Nháp. Ghi sổ phiếu xuất kho ở màn Kho (người khác ghi sổ).`); setDelivering(null); await load()
+    setInfo({ text: `Đã lập phiếu giao hàng ${res.number} và phiếu xuất kho Nháp. Ghi sổ phiếu xuất kho ở màn Kho (người khác ghi sổ).`, links: [{ label: 'Mở phiếu xuất kho', screen: 'stock', intent: { stockTab: 'docs', open: { type: 'stockDocument', id: res.stockDocumentId } } }] }); setDelivering(null); await load()
   })
 
   const allDeliveries = dispatches.flatMap(d => d.deliveries.map(x => ({ d, x })))
@@ -132,9 +134,9 @@ export function RevenueView() {
   // ---- reports
   const [from, setFrom] = useState(today().slice(0, 8) + '01')
   const [to, setTo] = useState(today())
-  const [analysis, setAnalysis] = useState<Analysis | null>(null)
-  const [coll, setColl] = useState<Collections | null>(null)
-  const loadReports = () => run(async () => { setAnalysis(await get<Analysis>(`/cycles/revenue/sales-analysis?from=${from}&to=${to}`)); setColl(await get<Collections>(`/cycles/revenue/collections?from=${from}&to=${to}`)) })
+  const { value: reports, ready: reportsReady, load: fetchReports } = useFresh<{ analysis: Analysis; coll: Collections }>(`${from}|${to}`)
+  const analysis = reports?.analysis, coll = reports?.coll
+  const loadReports = () => run(() => fetchReports(async () => ({ analysis: await get<Analysis>(`/cycles/revenue/sales-analysis?from=${from}&to=${to}`), coll: await get<Collections>(`/cycles/revenue/collections?from=${from}&to=${to}`) })))
   const sub = (a: string, b: string) => addMoney([a, b.startsWith('-') ? b.slice(1) : '-' + b])
   const margin = (r: { revenue: string; cost: string }) => sub(r.revenue, r.cost)
   const rowCols = (first: string) => [{ header: first, width: 34 }, { header: 'Số lượng', numeric: true }, { header: 'Doanh thu (chưa thuế)', numeric: true }, { header: 'Thuế GTGT', numeric: true }, { header: 'Số hóa đơn', numeric: true }, { header: 'Giá vốn', numeric: true }, { header: 'Lãi gộp', numeric: true }]
@@ -145,7 +147,7 @@ export function RevenueView() {
       {print && <PrintOnce onDone={() => setPrint(null)}>{print}</PrintOnce>}
       <div className="toolbar"><h2>Chu trình doanh thu: bán hàng → thu tiền</h2><button onClick={() => load()} disabled={busy}>Tải lại</button></div>
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
 
       <div className="panel" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'stretch' }}>
         {STEPS.map((s, i) => (
@@ -191,13 +193,14 @@ export function RevenueView() {
               <thead><tr><th>Phiếu giao hàng</th><th>Ngày</th><th>Vận tải / vận đơn</th><th>Phiếu xuất kho</th><th>Giai đoạn</th><th>Hóa đơn</th><th /></tr></thead>
               <tbody>{d.deliveries.map(x => (
                 <tr key={x.id} style={x.stage === 'CANCELLED' ? { opacity: 0.55 } : undefined}>
-                  <td>{x.number}</td><td>{d8(x.deliveryDate)}</td><td>{[x.carrier, x.deliveryStaff, x.waybillNo].filter(Boolean).join(' · ')}</td><td>{x.stockNumber}</td><td>{STAGE_VI[x.stage] ?? x.stage}</td><td>{x.invoiceNumber ?? ''}</td>
+                  <td>{x.number}</td><td>{d8(x.deliveryDate)}</td><td>{[x.carrier, x.deliveryStaff, x.waybillNo].filter(Boolean).join(' · ')}</td><td><button className="link" onClick={() => navStore.go?.('stock', undefined, { stockTab: 'docs', open: { type: 'stockDocument', id: x.stockDocumentId } })}>{x.stockNumber}</button></td><td>{STAGE_VI[x.stage] ?? x.stage}</td>
+                  <td>{x.invoiceId ? <button className="link" onClick={() => navStore.go?.('trade', 'Sales', { open: { type: 'invoice', id: x.invoiceId! } })}>{x.invoiceNumber}</button> : ''}</td>
                   <td style={{ display: 'flex', gap: 4 }}>
                     <button onClick={() => printDelivery(d, x)}>In phiếu (4 liên)</button>
                     {x.stage === 'DELIVERED' && <button className="primary" disabled={busy} onClick={() => {
                       const series = ask('Ký hiệu hóa đơn (ví dụ 1C26TAA):'); if (!series) return
                       const no = ask('Số hóa đơn:'); if (!no) return
-                      act(`Đã lập hóa đơn nháp từ ${x.number} (giá, thuế suất, hạn thanh toán tự điền). Ghi sổ hóa đơn ở màn Mua / Bán.`, () => post(`/cycles/revenue/deliveries/${x.id}/invoice`, { invoiceSeries: series, invoiceNo: no, invoiceDate: today() }))
+                      act((i: { id: string; number: string }) => ({ text: `Đã lập hóa đơn nháp ${i.number} từ ${x.number} (giá, thuế suất, hạn thanh toán tự điền). Kiểm tra rồi ghi sổ ở màn Hóa đơn.`, links: [{ label: `Mở ${i.number}`, screen: 'trade', kind: 'Sales', intent: { open: { type: 'invoice', id: i.id } } }] }), () => post(`/cycles/revenue/deliveries/${x.id}/invoice`, { invoiceSeries: series, invoiceNo: no, invoiceDate: today() }))
                     }}>Lập hóa đơn</button>}
                     {x.stage === 'AWAITING_STOCK_POSTING' && <button className="danger" disabled={busy} onClick={() => { const r = ask('Lý do hủy phiếu giao hàng:'); if (r) act('Đã hủy phiếu giao hàng và phiếu xuất kho nháp.', () => post(`/cycles/revenue/deliveries/${x.id}/cancel`, { reason: r })) }}>Hủy</button>}
                   </td></tr>))}</tbody></table>}
@@ -229,7 +232,7 @@ export function RevenueView() {
             <tr key={r.invoiceId}><td style={{ color: r.daysOverdue > 0 ? 'var(--danger)' : undefined }}>{r.dueDate ?? '—'}{r.daysOverdue > 0 ? ` (quá hạn ${r.daysOverdue} ngày)` : ''}</td>
               <td>{r.invoiceSeries}/{r.invoiceNo}<div className="muted">{r.number}</div></td><td>{r.partnerCode} – {r.partnerName}</td>
               <td className="num">{formatMoney(r.open)}{r.open !== r.total && <div className="muted">/ {formatMoney(r.total)}</div>}</td>
-              <td><button className="primary" onClick={() => { navStore.receipt = { partnerId: r.partnerId, settleJournalLineId: r.settleJournalLineId, amount: r.open }; navStore.go?.('cash') }}>Lập phiếu thu</button></td></tr>))}
+              <td><button className="primary" onClick={() => navStore.go?.('cash', undefined, { voucherType: 'CR', businessEvent: 'CUSTOMER_RECEIPT', from: { type: 'openItems', partnerId: r.partnerId, lineIds: [r.settleJournalLineId] } })}>Lập phiếu thu</button></td></tr>))}
             {queue.length === 0 && <tr><td colSpan={5} className="muted">Không có hóa đơn bán nào còn nợ.</td></tr>}</tbody></table>
       </div>
 
@@ -249,7 +252,7 @@ export function RevenueView() {
           <p>Doanh thu (chưa thuế, đã trừ hàng trả lại và giảm giá): <b>{formatMoney(analysis.totalRevenue)}</b> · Thuế GTGT: <b>{formatMoney(analysis.totalVat)}</b></p>
           {([['Theo loại (hàng hóa, dịch vụ)', analysis.byType ?? [], 'Loại'], ['Theo mặt hàng', analysis.byItem, 'Mặt hàng'], ['Theo khách hàng', analysis.byPartner, 'Khách hàng'], ['Theo tháng', analysis.byMonth, 'Tháng']] as const).map(([title, rows, first]) => (
             <div key={title} style={{ marginTop: 8 }}>
-              <div className="toolbar"><strong>{title}</strong><ExportButton fileName={`Ban_hang_${title.replace(/ /g, '_')}_${from}_${to}`} sheet={title} title={`Phân tích tiêu thụ ${title.toLowerCase()}`} subtitle={`Từ ${d8(from)} đến ${d8(to)}`} disabled={rows.length === 0} columns={rowCols(first)} rows={rowData(rows)} /></div>
+              <div className="toolbar"><strong>{title}</strong><ExportButton fileName={`Ban_hang_${title.replace(/ /g, '_')}_${from}_${to}`} sheet={title} title={`Phân tích tiêu thụ ${title.toLowerCase()}`} subtitle={`Từ ${d8(from)} đến ${d8(to)}`} disabled={!reportsReady || rows.length === 0} columns={rowCols(first)} rows={rowData(rows)} /></div>
               <table className="grid"><thead><tr><th>{first}</th><th className="num">Số lượng</th><th className="num">Doanh thu</th><th className="num">Thuế GTGT</th><th className="num">Số HĐ</th><th className="num">Giá vốn</th><th className="num">Lãi gộp</th></tr></thead>
                 <tbody>{rows.map(r => <tr key={r.key + r.name}><td>{r.key ? `${r.key} – ${r.name}` : r.name}</td><td className="num">{formatMoney(r.quantity)}</td><td className="num">{formatMoney(r.revenue)}</td><td className="num">{formatMoney(r.vat)}</td><td className="num">{r.invoices}</td><td className="num" title={r.uncostedLines ? `${r.uncostedLines} dòng chưa tính giá xuất` : undefined}>{formatMoney(r.cost)}{r.uncostedLines > 0 && ' *'}</td><td className="num">{formatMoney(margin(r))}</td></tr>)}
                   {rows.length === 0 && <tr><td colSpan={7} className="muted">Không có hóa đơn bán trong kỳ.</td></tr>}</tbody></table></div>))}
@@ -257,7 +260,7 @@ export function RevenueView() {
           <p className="muted">Giá vốn lấy từ giá trị đã tính của phiếu xuất kho gắn với hóa đơn bán (hàng trả lại trừ ngược). {analysis.uncostedLines > 0 ? `* Có ${analysis.uncostedLines} dòng chưa tính giá xuất (chạy tính giá cuối tháng ở màn Kho) nên giá vốn đang thiếu; dòng dịch vụ không có giá vốn.` : 'Dòng dịch vụ không có giá vốn.'}</p>
         </>}
         {coll && <div style={{ marginTop: 8 }}>
-          <div className="toolbar"><strong>Thu tiền bán hàng trong kỳ: {formatMoney(coll.total)}</strong><ExportButton fileName={`Thu_tien_ban_hang_${from}_${to}`} sheet="Thu tiền" title="Báo cáo thu tiền bán hàng" subtitle={`Từ ${d8(from)} đến ${d8(to)}`} disabled={coll.byPartner.length === 0}
+          <div className="toolbar"><strong>Thu tiền bán hàng trong kỳ: {formatMoney(coll.total)}</strong><ExportButton fileName={`Thu_tien_ban_hang_${from}_${to}`} sheet="Thu tiền" title="Báo cáo thu tiền bán hàng" subtitle={`Từ ${d8(from)} đến ${d8(to)}`} disabled={!reportsReady || coll.byPartner.length === 0}
             columns={[{ header: 'Khách hàng', width: 34 }, { header: 'Số phiếu', numeric: true }, { header: 'Đã thu', numeric: true }]} rows={coll.byPartner.map(r => [`${r.partnerCode} – ${r.partnerName}`, String(r.receipts), r.collected])} /></div>
           <table className="grid"><thead><tr><th>Khách hàng</th><th className="num">Số phiếu thu / báo có</th><th className="num">Đã thu</th></tr></thead>
             <tbody>{coll.byPartner.map(r => <tr key={r.partnerCode}><td>{r.partnerCode} – {r.partnerName}</td><td className="num">{r.receipts}</td><td className="num">{formatMoney(r.collected)}</td></tr>)}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
-import { ErrorBox, FlowStrip, navStore, useAction } from './common'
+import { ErrorBox, FlowStrip, navStore, useAction, DoneMsg } from './common'
+import { doneOf, type DoneOf, type Info } from './done'
 import { focusRowProps, useOpenTarget } from './opentarget'
 import { formatDate, formatMoney, parseMoney, today } from './money'
 import { PeriodCostingView } from './Production'
@@ -59,14 +60,17 @@ function Orders() {
   const openId = useOpenTarget('productionOrder')
   const [sel, setSel] = useState<string | null>(openId ?? null)
   const [form, setForm] = useState({ itemId: '', costObjectId: '', warehouseId: '', qty: '', start: today(), note: '' })
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
   const load = useCallback(() => run(async () => { await m.load(); setOrders(await get<Order[]>('/production/orders')) }), [run, m.load])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [load])
-  const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load() })
+  const act = (msg: DoneOf, fn: () => Promise<unknown>) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
   const ask = (q: string) => { const v = prompt(q); return v && v.trim() ? v.trim() : null }
   const order = orders.find(o => o.id === sel) ?? null
   const count = (s: OrderStatus) => orders.filter(o => o.status === s).length
+  // Một thành phẩm có thể có nhiều đối tượng tính giá thành (nhiều dây chuyền): chỉ tự điền khi có đúng một.
+  const objectsOf = (itemId: string) => m.objects.filter(o => o.itemId === itemId)
+  const onlyObject = (itemId: string) => { const l = objectsOf(itemId); return l.length === 1 ? l[0].id : '' }
   const fgItems = m.boms.map(b => m.items.find(i => i.id === b.itemId)).filter((i): i is Item => !!i)
 
   return (
@@ -80,15 +84,16 @@ function Orders() {
         { label: 'Đóng lệnh', journal: false },
       ]} />
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
 
       <section className="panel">
         <h3>Lập lệnh sản xuất</h3>
         <div className="form-row">
-          <label>Thành phẩm (đã có định mức)<select value={form.itemId} onChange={e => setForm({ ...form, itemId: e.target.value, costObjectId: m.objects.find(o => o.itemId === e.target.value)?.id ?? '' })}>
+          <label>Thành phẩm (đã có định mức)<select value={form.itemId} onChange={e => setForm({ ...form, itemId: e.target.value, costObjectId: onlyObject(e.target.value) })}>
             <option value="">— chọn —</option>{fgItems.map(i => <option key={i.id} value={i.id}>{i.code} – {i.name}</option>)}</select></label>
           <label>Đối tượng tính giá thành<select value={form.costObjectId} onChange={e => setForm({ ...form, costObjectId: e.target.value })}>
             <option value="">— chọn —</option>{m.objects.filter(o => !form.itemId || o.itemId === form.itemId).map(o => <option key={o.id} value={o.id}>{o.code} – {o.name}</option>)}</select></label>
+          {form.itemId && !form.costObjectId && objectsOf(form.itemId).length > 1 && <span className="muted">Thành phẩm này có {objectsOf(form.itemId).length} đối tượng tính giá thành, chọn đúng đối tượng của lệnh này.</span>}
           <label>Kho<select value={form.warehouseId} onChange={e => setForm({ ...form, warehouseId: e.target.value })}>
             <option value="">— chọn —</option>{m.warehouses.map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
           <label>Số lượng kế hoạch<input inputMode="decimal" value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} /></label>
@@ -115,7 +120,7 @@ function Orders() {
   )
 }
 
-function OrderDetail({ order: o, centers, busy, act, ask, onError }: { order: Order; centers: WorkCenter[]; busy: boolean; act: (msg: string, fn: () => Promise<unknown>) => void; ask: (q: string) => string | null; onError: (e: unknown) => void }) {
+function OrderDetail({ order: o, centers, busy, act, ask, onError }: { order: Order; centers: WorkCenter[]; busy: boolean; act: (msg: DoneOf, fn: () => Promise<unknown>) => void; ask: (q: string) => string | null; onError: (e: unknown) => void }) {
   const [reqs, setReqs] = useState<Requirement[]>([])
   const [confs, setConfs] = useState<Confirmation[]>([])
   const [issues, setIssues] = useState<Issue[]>([])
@@ -149,9 +154,9 @@ function OrderDetail({ order: o, centers, busy, act, ask, onError }: { order: Or
 
       <h4>Phiếu xuất nguyên vật liệu</h4>
       <table className="grid"><thead><tr><th>Phiếu kho</th><th>Ngày</th><th>Trạng thái</th></tr></thead>
-        <tbody>{issues.map(i => <tr key={i.stockDocumentId}><td><a href="#kho" onClick={e => { e.preventDefault(); navStore.go?.('stock') }}>{i.number}</a></td><td>{formatDate(i.date)}</td><td>{DOC_VI[i.status] ?? i.status}{i.status === 'Draft' ? ' — ghi sổ ở màn Kho' : ''}</td></tr>)}
+        <tbody>{issues.map(i => <tr key={i.stockDocumentId}><td><a href="#kho" onClick={e => { e.preventDefault(); navStore.go?.('stock', undefined, { stockTab: 'docs', open: { type: 'stockDocument', id: i.stockDocumentId } }) }}>{i.number}</a></td><td>{formatDate(i.date)}</td><td>{DOC_VI[i.status] ?? i.status}{i.status === 'Draft' ? ' — ghi sổ ở màn Kho' : ''}</td></tr>)}
           {issues.length === 0 && <tr><td colSpan={3} className="muted">Chưa xuất nguyên vật liệu.</td></tr>}</tbody></table>
-      {running && <div className="toolbar"><button disabled={busy || reqs.every(r => r.remaining === '0')} onClick={() => act('Đã lập phiếu xuất nguyên vật liệu nháp theo phần còn phải xuất; ghi sổ ở màn Kho.', () => post(`/production/orders/${o.id}/issues`, { date: today(), lines: null }))}>Lập phiếu xuất nguyên vật liệu theo định mức</button></div>}
+      {running && <div className="toolbar"><button disabled={busy || reqs.every(r => r.remaining === '0')} onClick={() => act((d: { id: string; number: string }) => ({ text: `Đã lập phiếu xuất nguyên vật liệu ${d.number} (nháp) theo phần còn phải xuất; ghi sổ ở màn Kho.`, links: [{ label: `Mở ${d.number}`, screen: 'stock', intent: { stockTab: 'docs', open: { type: 'stockDocument', id: d.id } } }] }), () => post(`/production/orders/${o.id}/issues`, { date: today(), lines: null }))}>Lập phiếu xuất nguyên vật liệu theo định mức</button></div>}
 
       <h4>Báo công</h4>
       <table className="grid"><thead><tr><th>Ngày</th><th>Tổ xưởng</th><th className="num">Giờ công</th><th className="num">Giờ máy</th><th className="num">CP nhân công</th><th className="num">CP máy, SXC</th><th>Ghi chú</th><th /></tr></thead>
@@ -204,16 +209,16 @@ function Master() {
   const [lines, setLines] = useState<{ rawItemId: string; qty: string; scrap: string }[]>([{ rawItemId: '', qty: '', scrap: '0' }])
   const [bomNote, setBomNote] = useState('')
   const [wc, setWc] = useState({ code: '', name: '', labor: '', overhead: '' })
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
   const load = useCallback(() => run(async () => { await m.load() }), [run, m.load])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [load])
-  const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load() })
+  const act = (msg: DoneOf, fn: () => Promise<unknown>) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
   const edit = (b: Bom) => { setBomItem(b.itemId); setBomNote(b.note ?? ''); setLines(b.lines.map(l => ({ rawItemId: l.rawItemId, qty: l.quantityPerUnit, scrap: l.scrapRate }))) }
   return (
     <>
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
       <section className="panel">
         <h3>Định mức nguyên vật liệu <span className="muted">· số lượng nguyên vật liệu cho 1 đơn vị thành phẩm và tỷ lệ hao hụt cho phép; mỗi thành phẩm một định mức hiện hành, sửa được và có nhật ký kiểm toán</span></h3>
         <div className="form-row">

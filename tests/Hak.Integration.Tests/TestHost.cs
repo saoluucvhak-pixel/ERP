@@ -38,7 +38,7 @@ public sealed class Scope : IDisposable
         Import = new JournalVoucherPackageService(Db, Engine, Audit, clock);
         Settlement = new SettlementService(Db, Audit, clock);
         Rules = new PostingRuleService(Db, Audit, clock);
-        Documents = new BusinessDocumentService(Db, Engine, Rules);
+        Documents = new BusinessDocumentService(Db, Engine, Rules, Settlement);
         Closing = new ClosingService(Db, Engine, Audit, clock);
         PaymentOrders = new PaymentOrderService(Db, Documents, Audit, clock);
         PaymentAcceptances = new Hak.Application.Cycles.PaymentAcceptanceService(Db, PaymentOrders, Settlement, Audit, clock);
@@ -204,7 +204,20 @@ public sealed class TestHost : IDisposable
         var version = await s.Setup.CreateRegimeVersionAsync(h.AdminId, "TEST-REGIME", "Chế độ kiểm thử", "TEST-1",
             new DateOnly(2020, 1, 1), null, [new LegalSourceInput("TEST", "TEST-FIXTURE", null, null, null)]);
         h.RegimeVersionId = version.Id;
-        h.CompanyId = (await s.Setup.CreateCompanyAsync(h.AdminId, "TEST01", "Công ty kiểm thử", null, "VND", version.Id)).Id;
+        await h.UseNewCompanyAsync("TEST01");
+        return h;
+    }
+
+    /// <summary>
+    /// Creates a company with the standard fixture (same account and partner codes in every company) and makes it the current one:
+    /// contexts, <see cref="Acc"/> and <see cref="Partner"/> now point to it. Keep the old contexts in locals to go back to the previous company.
+    /// </summary>
+    public async Task UseNewCompanyAsync(string companyCode)
+    {
+        var h = this;
+        using var s = h.NewScope();
+        Acc.Clear(); Partner.Clear();
+        h.CompanyId = (await s.Setup.CreateCompanyAsync(h.AdminId, companyCode, "Công ty kiểm thử", null, "VND", h.RegimeVersionId)).Id;
 
         await s.Setup.GrantRoleAsync(h.AdminId, h.AdminId, h.CompanyId, "ADMIN");
         await s.Setup.GrantRoleAsync(h.AdminId, h.PreparerId, h.CompanyId, "GL_ACCOUNTANT");
@@ -232,7 +245,7 @@ public sealed class TestHost : IDisposable
                      ("RETAINED", "Lợi nhuận chưa phân phối", null, false, BalanceDisplay.Net, OpenItemNature.None, CashKind.None, NegativeBalancePolicy.None),
                  })
             h.Acc[code] = (await s.Setup.CreateAccountAsync(h.Admin, code, name, parent, true, partner, display, openItem, cash, neg)).Id;
-        h.Acc["ASSETS"] = s.Db.Accounts.Single(a => a.Code == "ASSETS").Id;
+        h.Acc["ASSETS"] = s.Db.Accounts.Single(a => a.CompanyId == h.CompanyId && a.Code == "ASSETS").Id;
 
         h.Partner["KH01"] = (await s.Setup.CreatePartnerAsync(h.Admin, "KH01", "Khách hàng 1", PartnerRoles.Customer)).Id;
         h.Partner["KH02"] = (await s.Setup.CreatePartnerAsync(h.Admin, "KH02", "Khách hàng 2", PartnerRoles.Customer)).Id;
@@ -245,7 +258,6 @@ public sealed class TestHost : IDisposable
             SecretBase64 = Convert.ToBase64String(h.ExchangeSecret),
         });
         await s.Db.SaveChangesAsync();
-        return h;
     }
 
     public VoucherInput Sale(decimal amount, DateOnly? date = null, string partner = "KH01", string? sourceId = null)

@@ -314,4 +314,30 @@ public class ReportEngineTests
         var d2 = await s.Reports.SaveDraftAsync(h.Preparer, broken);
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Reports.SnapshotAsync(h.Approver, d2.Id, new(2026, 1, 1), new(2026, 12, 31), null, null, "x")));
     }
+
+    [Fact]
+    public async Task Snapshot_IsRefused_WhenTheLedgerChangedAfterTheResultWasViewed()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        await SeedAsync(h, s);
+        var def = await s.Reports.SaveDraftAsync(h.Preparer, Template);
+        DateOnly from = new(2026, 1, 1), to = new(2026, 12, 31);
+        var viewed = ReportService.ResultHash(await s.Reports.RunAsync(h.Approver, def.Id, from, to));
+        Assert.Equal(viewed, ReportService.ResultHash(await s.Reports.RunAsync(h.Auditor, def.Id, from, to)));   // chạy lại, người khác chạy: cùng số, cùng mã
+
+        // Máy B ghi thêm một bút toán giữa lúc xem và lúc chốt.
+        using (var b = h.NewScope())
+            await h.PostedAsync(b, new(VoucherTypes.General, new(2026, 4, 5), new(2026, 4, 5), "Bán chịu thêm",
+                [new(h.Acc["AR"], Side.Debit, 70, h.Partner["KH01"]), new(h.Acc["REV"], Side.Credit, 70)]));
+
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => s.Reports.SnapshotAsync(h.Approver, def.Id, from, to, null, null, "chốt số cũ", viewed)));
+        Assert.Empty(await s.Reports.SnapshotsAsync(h.Auditor, def.Id));
+        // Kỳ khác với kỳ đã xem cũng không chốt được bằng mã của kỳ cũ.
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => s.Reports.SnapshotAsync(h.Approver, def.Id, from, new(2026, 3, 31), null, null, "nhầm kỳ", viewed)));
+
+        var again = ReportService.ResultHash(await s.Reports.RunAsync(h.Approver, def.Id, from, to));
+        var snap = await s.Reports.SnapshotAsync(h.Approver, def.Id, from, to, null, null, "xem lại rồi chốt", again);
+        Assert.True((await s.Reports.SnapshotAsync(h.Auditor, snap.Id)).HashValid);
+    }
 }

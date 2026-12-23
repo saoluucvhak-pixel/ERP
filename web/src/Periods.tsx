@@ -1,28 +1,30 @@
 import { useCallback, useEffect, useState } from 'react'
 import { formatDate, formatMoney } from './money'
 import { get, post, type Period, type Voucher } from './api'
-import { ErrorBox, navStore, useAction } from './common'
+import { DoneMsg, ErrorBox, navStore, useAction } from './common'
+import { doneOf, voucherLink, type DoneOf, type Info } from './done'
+import { checkLinks } from './closecheck'
 
 interface CheckItem { code: string; severity: string; title: string; count: number; amount: string | null; detail: string; screen: string }
-interface Checklist { periodNo: number; canLock: boolean; items: CheckItem[] }
+interface Checklist { periodId: string; from: string; to: string; periodNo: number; canLock: boolean; items: CheckItem[] }
 const SEV_VI: Record<string, string> = { Blocking: 'Lỗi chặn', Confirm: 'Cần xác nhận', CarryOver: 'Chuyển kỳ hợp lệ', Ok: 'Đạt' }
 const SEV_COLOR: Record<string, string> = { Blocking: 'var(--danger)', Confirm: 'var(--warn, #b7791f)', CarryOver: 'var(--muted, #666)', Ok: 'var(--ok, #2f855a)' }
 
 export function PeriodsView() {
   const [periods, setPeriods] = useState<Period[]>([])
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const [check, setCheck] = useState<Checklist | null>(null)
   const { busy, error, run } = useAction()
   const load = useCallback(() => run(async () => setPeriods(await get<Period[]>('/periods'))), [run])
   useEffect(() => { load() }, [load])
 
-  const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); await load() })
+  const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
 
   return (
     <>
       <div className="toolbar"><h2>Kỳ kế toán, khóa sổ và kết chuyển</h2><button onClick={() => load()}>Tải lại</button></div>
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={info} />}
       {check && (
         <div className="panel">
           <div className="toolbar"><strong>Bảng kiểm đóng kỳ {check.periodNo}</strong>
@@ -33,7 +35,7 @@ export function PeriodsView() {
             <tbody>{[...check.items].sort((a, b) => ['Blocking', 'Confirm', 'CarryOver', 'Ok'].indexOf(a.severity) - ['Blocking', 'Confirm', 'CarryOver', 'Ok'].indexOf(b.severity)).map(i => (
               <tr key={i.code}><td style={{ color: SEV_COLOR[i.severity], fontWeight: 600 }}>{SEV_VI[i.severity] ?? i.severity}</td><td>{i.title}</td>
                 <td className="num">{i.count}</td><td className="num">{i.amount != null ? formatMoney(i.amount) : ''}</td><td>{i.detail}</td>
-                <td>{i.severity !== 'Ok' && <button onClick={() => navStore.go?.(i.screen)}>Mở</button>}</td></tr>))}
+                <td>{i.severity !== 'Ok' && checkLinks(i.code, i.screen, { id: check.periodId, startDate: check.from, endDate: check.to }).map(l => <button key={l.label} onClick={() => navStore.go?.(l.screen, l.kind, l.intent)}>{l.label}</button>)}</td></tr>))}
             </tbody>
           </table>
         </div>)}
@@ -45,10 +47,8 @@ export function PeriodsView() {
             <td><span className={`badge ${p.status}`}>{p.status === 'Open' ? 'Mở' : 'Đã khóa'}</span></td>
             <td style={{ display: 'flex', gap: 6 }}>
               {p.status === 'Open' && <>
-                <button disabled={busy} onClick={() => act(async () => {
-                  const v = await post<Voucher>('/closing/generate', { periodId: p.id })
-                  setInfo(`Đã tạo chứng từ kết chuyển ${v.number} (Nháp) — duyệt và ghi sổ ở màn hình Chứng từ.`)
-                }, 'Đã tạo chứng từ kết chuyển (Nháp).')}>Tạo bút toán kết chuyển</button>
+                <button disabled={busy} onClick={() => act(() => post<Voucher>('/closing/generate', { periodId: p.id }),
+                  (v: Voucher) => ({ text: `Đã tạo chứng từ kết chuyển ${v.number} (Nháp) — duyệt và ghi sổ ở màn hình Chứng từ.`, links: [voucherLink(v.id, v.number)] }))}>Tạo bút toán kết chuyển</button>
                 <button disabled={busy} onClick={() => run(async () => setCheck(await get<Checklist>(`/periods/${p.id}/close-checklist`)))}>Bảng kiểm đóng kỳ</button>
                 <button disabled={busy} onClick={() => confirm(`Khóa sổ kỳ ${p.periodNo} theo bảng kiểm? (từ chối nếu còn lỗi chặn)`) && act(async () => { await post(`/periods/${p.id}/lock-checked`); setCheck(null) }, `Đã khóa kỳ ${p.periodNo}.`)}>Khóa sổ</button>
               </>}

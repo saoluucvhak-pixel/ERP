@@ -1,6 +1,7 @@
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { NavIntent } from './navIntents'
+import type { Done, Info } from './done'
 import { hasPermission, usePermission } from './perms'
 import { refuseReason, type ActionOptions } from './actions'
 import { ApiError, UncertainError, UNCERTAIN_CODE, get, post, isStaleContext, hasPendingWrite, pendingWrites, pendingReviewNeeded, acknowledgePendingReview, retryPendingWrite, session, type Account, type Partner } from './api'
@@ -59,7 +60,14 @@ export function ExportButton({ fileName, sheet, columns, rows, disabled, title, 
 
 /** Cross-screen jump (e.g. trial balance row → account ledger): App registers `go`, the target screen consumes `ledger` once on mount. */
 /** kind: hướng bán/mua của phân hệ đang mở (Bán hàng → 'Sales', Mua hàng → 'Purchase'); các màn dùng chung (hợp đồng, đơn hàng, hóa đơn, nghiệm thu, chiết khấu) lấy làm giá trị ban đầu. */
-export const navStore: { go?: (screen: string, kind?: 'Sales' | 'Purchase', intent?: NavIntent) => void; intent?: NavIntent; intentDest?: string; setupTab?: string; kind?: 'Sales' | 'Purchase'; ledger?: { accountId: string; from: string; to: string }; receipt?: { partnerId: string; settleJournalLineId: string; amount: string } } = {}
+/** Điều hướng giữa các màn. Mọi dữ liệu mang theo nằm trong `intent`, chỉ được đặt SAU khi người dùng đồng ý rời màn (App.go); hủy rời màn thì không còn gì sót lại. */
+export const navStore: { go?: (screen: string, kind?: 'Sales' | 'Purchase', intent?: NavIntent) => void; intent?: NavIntent; intentDest?: string; kind?: 'Sales' | 'Purchase' } = {}
+
+export function DoneMsg({ done: info }: { done: Info }) {
+  const done = typeof info === 'string' ? { text: info } as Done : info
+  if (!done?.text) return null
+  return <div className="msg ok" role="status">{done.text}{done.links?.map(l => <button key={l.label} className="link" style={{ marginLeft: 8 }} onClick={() => navStore.go?.(l.screen, l.kind, l.intent)}>{l.label}</button>)}</div>
+}
 
 export function useCompanyName() {
   const [name, setName] = useState('')

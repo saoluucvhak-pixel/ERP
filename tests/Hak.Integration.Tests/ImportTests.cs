@@ -208,9 +208,13 @@ public class ImportTests
         ];
         var notPosted = await s.CatalogImport.ImportAssetsAsync(h.Preparer, opb.VoucherNumber!, rows, commit: false);
         Assert.Equal(0, Assert.Single(notPosted.Issues).Line);                              // the OPB voucher is still a draft
+        Assert.Empty(await s.CatalogImport.OpeningVouchersAsync(h.Preparer));                // tra cứu chỉ đưa ra chứng từ đã ghi sổ
         await s.Engine.SubmitAsync(h.Preparer, opb.VoucherId!.Value);
         await s.Engine.ApproveAsync(h.Approver, opb.VoucherId.Value);
         await s.Engine.PostAsync(h.Approver, opb.VoucherId.Value);
+
+        async Task<string> Free() => string.Join(" ", Assert.Single(await s.CatalogImport.OpeningVouchersAsync(h.Preparer)).Debits.Select(d => $"{d.AccountCode}={d.Amount:0}/{d.Remaining:0}"));
+        Assert.Equal("FA=300000000/300000000 TOOLS=30000000/30000000", await Free());
 
         var bad = await s.CatalogImport.ImportAssetsAsync(h.Preparer, opb.VoucherNumber!,
             [.. rows, new(5, "TS03", "Thừa", "TSCĐ", "FA", "FA_ACC", "EXP", "1", "0", "12", "12", "2025-01-01"),
@@ -220,6 +224,7 @@ public class ImportTests
 
         var ok = await s.CatalogImport.ImportAssetsAsync(h.Preparer, opb.VoucherNumber!, rows, commit: true);
         Assert.True(ok.Committed);
+        Assert.Equal("FA=300000000/0 TOOLS=30000000/0", await Free());
         Assert.Empty(ok.Notes);                                                              // FA_ACC 100m = 80m + 20m, nothing left unassigned
         var ts01 = await s.Db.LongTermAssets.AsNoTracking().SingleAsync(a => a.Code == "TS01");
         Assert.Equal((200_000_000m, 80_000_000m, 36, new DateOnly(2026, 1, 1), AssetStatus.Draft),

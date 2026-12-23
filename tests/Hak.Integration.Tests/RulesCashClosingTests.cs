@@ -101,6 +101,42 @@ public class RulesCashClosingTests
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Documents.CreateAsync(h.Preparer, Receipt(h, 1, Mar10) with { MainAccountId = h.Acc["BANK"] })));
     }
 
+    /// <summary>Phiếu thu chỉ gợi ý khoản mở trên đúng tài khoản mà quy tắc định khoản sẽ ghi, dù công ty có nhiều tài khoản phải thu.</summary>
+    [Fact]
+    public async Task OpenItemsForDocument_FollowTheRuleAccount_AndTheAmountStillAllocatable()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        // Tài khoản phải thu khác, mã đứng trước AR: cách cũ của giao diện (lấy tài khoản phải thu đầu tiên) sẽ chọn nhầm.
+        h.Acc["AA_OTHER"] = (await s.Setup.CreateAccountAsync(h.Admin, "AA_OTHER", "Phải thu khác", null, true, true, Hak.Domain.Catalog.BalanceDisplay.GrossByPartner, Hak.Domain.Catalog.OpenItemNature.Receivable)).Id;
+        await ConfigureAsync(h, s);
+        var sale = await h.PostedAsync(s, h.Sale(10_000_000));
+        await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, Mar10, Mar10, "Phải thu khác",
+            [new VoucherLineInput(h.Acc["AA_OTHER"], Side.Debit, 3_000_000, h.Partner["KH01"]), new VoucherLineInput(h.Acc["REV"], Side.Credit, 3_000_000)]));
+
+        Task<DocumentOpenItems> Items(string partner, DateOnly date, string type = VoucherTypes.CashReceipt, string ev = "CUSTOMER_RECEIPT")
+            => s.Documents.OpenItemsAsync(h.Preparer, type, ev, h.Partner[partner], date);
+        var r = await Items("KH01", new(2026, 3, 31));
+        var item = Assert.Single(r.Items);
+        Assert.Equal((LineOf(s, sale.Id, h.Acc["AR"]), 10_000_000m), (item.JournalLineId, item.Open));
+        Assert.Equal(("AA_OTHER", 3_000_000m), Assert.Single(r.OtherAccounts.Select(a => (a.AccountCode, a.Open))));
+        Assert.Empty((await Items("KH02", new(2026, 3, 31))).Items);
+        Assert.Empty((await Items("KH01", new(2026, 3, 9))).Items);                               // trước ngày phát sinh
+
+        // Phiếu nháp chưa trừ số còn lại nhưng phải được nêu tên để không lập trùng.
+        var pendingDraft = await s.Documents.CreateAsync(h.Preparer, Receipt(h, 2_000_000, new(2026, 3, 20), item.JournalLineId));
+        r = await Items("KH01", new(2026, 3, 31));
+        Assert.Equal((10_000_000m, pendingDraft.Number, 2_000_000m), (Assert.Single(r.Items).Open, Assert.Single(r.Pending).Number, r.Pending[0].Amount));
+        await s.Engine.CancelAsync(h.Preparer, pendingDraft.Id, "Lập thử");
+        Assert.Empty((await Items("KH01", new(2026, 3, 31))).Pending);
+
+        // Thu 4 triệu ngày 20/3 → còn 6 triệu; lập phiếu lùi ngày 15/3 cũng chỉ được dùng 6 triệu còn lại, không phải 10 triệu.
+        await PostDocAsync(h, s, Receipt(h, 4_000_000, new(2026, 3, 20), item.JournalLineId));
+        Assert.Equal(6_000_000m, Assert.Single((await Items("KH01", new(2026, 3, 31))).Items).Open);
+        Assert.Equal(6_000_000m, Assert.Single((await Items("KH01", new(2026, 3, 15))).Items).Open);
+        Assert.Empty((await Items("KH01", new(2026, 3, 31), VoucherTypes.CashPayment, "EXPENSE")).Items);   // nghiệp vụ không thanh toán công nợ
+    }
+
     [Fact]
     public async Task NegativeCash_IsBlocked_IncludingBackdatedPayments()
     {

@@ -1,5 +1,6 @@
 using Hak.Application.Accounting;
 using Hak.Application.Audit;
+using Hak.Application.Common;
 using Hak.Application.Security;
 using Hak.Application.Settlement;
 using Hak.Data;
@@ -16,7 +17,11 @@ namespace Hak.Application.Fx;
 public sealed record FxSettleItem(Guid JournalLineId, decimal ForeignAmount, bool ApplyDiscount = false);
 
 /// <summary>Receipt from a customer / payment to a supplier of foreign-currency invoices through a cash or bank account.</summary>
-public sealed record FxPaymentInput(DateOnly Date, Guid CashAccountId, decimal PaymentRate, string Description, IReadOnlyList<FxSettleItem> Items);
+public sealed record FxPaymentInput(DateOnly Date, Guid CashAccountId, decimal PaymentRate, string Description, IReadOnlyList<FxSettleItem> Items,
+    FxPaymentExpectation? Expected = null);
+
+/// <summary>Các số người lập đã xem ở bước xem trước; máy chủ tính lại và từ chối nếu khác.</summary>
+public sealed record FxPaymentExpectation(string Currency, decimal ForeignTotal, decimal CashAmount, decimal BookAmount, decimal Difference, decimal DiscountForeign = 0, decimal DiscountBook = 0);
 
 /// <summary>Difference: + realised FX gain, − realised FX loss.</summary>
 public sealed record FxPaymentPreview(string Currency, decimal ForeignTotal, decimal CashAmount, decimal BookAmount, decimal Difference,
@@ -43,10 +48,16 @@ public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, A
 
     public async Task<Voucher> CreateDraftAsync(SessionContext ctx, FxPaymentInput input)
     {
-        var preview = await BuildAsync(ctx, input);
-        // Có chiết khấu: nguồn riêng để ghi sổ kiểm tra lại điều khoản / hạn / số tiền (PaymentDiscountService.CheckVoucherAsync) và khóa sửa tay.
-        return await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, input.Date, input.Date, input.Description.Trim(), preview.Lines,
-            SourceSystem: preview.DiscountForeign > 0 ? Hak.Application.Trade.PaymentDiscountService.Source : null, SourceId: preview.DiscountForeign > 0 ? "FX:" + Ids.New().ToString("N") : null));
+        return await db.InTransactionAsync(async () =>
+        {
+            var preview = await BuildAsync(ctx, input);
+            if (input.Expected is { } seen && seen != new FxPaymentExpectation(preview.Currency, preview.ForeignTotal, preview.CashAmount, preview.BookAmount, preview.Difference, preview.DiscountForeign, preview.DiscountBook))
+                throw new DomainException(ErrorCodes.ConcurrencyConflict,
+                    $"Số liệu đã khác lúc xem trước (tiền {seen.CashAmount.Vn()} → {preview.CashAmount.Vn()}, chênh lệch tỷ giá {seen.Difference.Vn()} → {preview.Difference.Vn()}). Xem trước lại rồi mới lập chứng từ.");
+            // Có chiết khấu: nguồn riêng để ghi sổ kiểm tra lại điều khoản / hạn / số tiền (PaymentDiscountService.CheckVoucherAsync) và khóa sửa tay.
+            return await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, input.Date, input.Date, input.Description.Trim(), preview.Lines,
+                SourceSystem: preview.DiscountForeign > 0 ? Hak.Application.Trade.PaymentDiscountService.Source : null, SourceId: preview.DiscountForeign > 0 ? "FX:" + Ids.New().ToString("N") : null));
+        });
     }
 
     private async Task<FxPaymentPreview> BuildAsync(SessionContext ctx, FxPaymentInput input)

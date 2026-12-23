@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { get, post } from './api'
 import { ErrorBox, ExportButton, FlowStrip, Modal, useAction, navStore } from './common'
-import { focusRowProps, useOpenTarget } from './opentarget'
+import { focusRowProps, useOpenTarget, useSourceRef } from './opentarget'
 import { formatDate, formatMoney, monthStart, parseMoney, today } from './money'
 import type { Order } from './Orders'
 import { ServiceProgress } from './ServiceProgress'
@@ -18,13 +18,13 @@ interface Cand { orderId: string; orderNumber: string; orderLineNo: number; item
 
 /** Nghiệm thu dịch vụ (khâu thay cho giao / nhận hàng của dịch vụ: vận chuyển thuê, tư vấn…): lập biên bản theo dòng đơn hàng, người khác xác nhận, hóa đơn chỉ lập trong phạm vi đã nghiệm thu. */
 export function ServiceAcceptancesView() {
-  const openId = useOpenTarget('serviceAcceptance')
+  const openId = useOpenTarget('serviceAcceptance'), fromOrder = useSourceRef('order')
   const [kind] = useState<'Sales' | 'Purchase'>(() => navStore.kind ?? 'Sales')   // chiều do phân hệ đang mở quyết định
   const [rows, setRows] = useState<Row[]>([])
   const [orders, setOrders] = useState<Order[]>([])
   const [items, setItems] = useState<Item[]>([])
   const [cands, setCands] = useState<Cand[]>([])
-  const [form, setForm] = useState<{ orderId: string; date: string; note: string; v: Record<number, string> } | null>(null)
+  const [form, setForm] = useState<{ orderId: string; date: string; note: string; v: Record<number, string> } | null>(() => (fromOrder ? { orderId: fromOrder.id, date: today(), note: '', v: {} } : null))
   const [sub, setSub] = useState<'acc' | 'progress'>('acc')
   const [info, setInfo] = useState('')
   const [range, setRange] = useState({ from: monthStart(), to: today() })
@@ -71,9 +71,9 @@ export function ServiceAcceptancesView() {
         <div className="scroll"><table className="grid"><thead><tr><th>Hợp đồng</th><th>Đối tượng</th><th>Đợt</th><th>Dịch vụ</th><th>Ngày dự kiến</th><th className="num">Trễ (ngày)</th><th className="num">Còn thiếu</th></tr></thead>
           <tbody>{late.map((l, i) => <tr key={i}><td>{l.contractCode}</td><td>{l.partnerName}</td><td>{l.name}</td><td>{l.itemCode}</td><td>{formatDate(l.plannedDate)}</td><td className="num">{l.daysLate}</td><td className="num">{formatMoney(l.missing)}</td></tr>)}</tbody></table></div></section>}
       <section className="panel"><h3>Dịch vụ đã nghiệm thu, chờ lập hóa đơn</h3>
-        <div className="scroll"><table className="grid"><thead><tr><th>Đơn</th><th>Dòng</th><th>Dịch vụ</th><th className="num">Đặt</th><th className="num">Đã nghiệm thu</th><th className="num">Đã lập hóa đơn</th><th className="num">Còn lập được</th></tr></thead>
-          <tbody>{cands.map(c => <tr key={`${c.orderId}-${c.orderLineNo}`}><td>{c.orderNumber}</td><td>{c.orderLineNo}</td><td>{c.itemCode} – {c.itemName}</td><td className="num">{formatMoney(c.ordered)}</td><td className="num">{formatMoney(c.accepted)}</td><td className="num">{formatMoney(c.invoiced)}</td><td className="num"><b>{formatMoney(c.remaining)}</b></td></tr>)}
-            {cands.length === 0 && <tr><td colSpan={7} className="muted">Không có dịch vụ nào chờ lập hóa đơn. Lập hóa đơn ở màn Hóa đơn, chọn dòng dịch vụ đã nghiệm thu.</td></tr>}</tbody></table></div></section>
+        <div className="scroll"><table className="grid"><thead><tr><th>Đơn</th><th>Dòng</th><th>Dịch vụ</th><th className="num">Đặt</th><th className="num">Đã nghiệm thu</th><th className="num">Đã lập hóa đơn</th><th className="num">Còn lập được</th><th /></tr></thead>
+          <tbody>{cands.map(c => <tr key={`${c.orderId}-${c.orderLineNo}`}><td>{c.orderNumber}</td><td>{c.orderLineNo}</td><td>{c.itemCode} – {c.itemName}</td><td className="num">{formatMoney(c.ordered)}</td><td className="num">{formatMoney(c.accepted)}</td><td className="num">{formatMoney(c.invoiced)}</td><td className="num"><b>{formatMoney(c.remaining)}</b></td><td><button className="primary" onClick={() => navStore.go?.('trade', kind, { from: { type: 'order', id: c.orderId } })}>Lập hóa đơn</button></td></tr>)}
+            {cands.length === 0 && <tr><td colSpan={8} className="muted">Không có dịch vụ nào chờ lập hóa đơn.</td></tr>}</tbody></table></div></section>
       <section className="panel"><h3>Biên bản nghiệm thu</h3>
         <div className="scroll"><table className="grid"><thead><tr><th>Số</th><th>Ngày</th><th>Đơn</th><th>Đối tượng</th><th>Dịch vụ nghiệm thu</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{rows.map(r => <tr key={r.id} {...focusRowProps(r.id, openId)}><td>{r.number}</td><td>{formatDate(r.acceptanceDate)}</td><td>{r.orderNumber}</td><td>{r.partnerCode} – {r.partnerName}</td>

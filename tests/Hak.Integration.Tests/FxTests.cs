@@ -157,6 +157,31 @@ public class FxTests
     }
 
     [Fact]
+    public async Task ForeignReceivable_TwoPartials_ReversingTheLast_ReopensExactlyThatPart()
+    {
+        using var h = await HostWithRealisedAsync();
+        using var s = h.NewScope();
+        await PostAsync(h, s, new(2026, 3, 5), "Bán hàng USD", Usd(h.Acc["AR"], Side.Debit, 1_000, 25_000, h.Partner["KH01"]), new(h.Acc["REV"], Side.Credit, 25_000_000));
+        var line = (await InvoiceItemAsync(h, s, new(2026, 3, 31))).JournalLineId;
+        async Task<Voucher> Pay(decimal usd, decimal rate, int day)
+        {
+            var v = await s.FxPayments.CreateDraftAsync(h.Preparer, new FxPaymentInput(new(2026, 3, day), h.Acc["BANKUSD"], rate, "Thu USD", [new FxSettleItem(line, usd)]));
+            await PostDraftAsync(h, s, v);
+            return v;
+        }
+        await Pay(400, 25_200, 10);
+        var second = await Pay(350, 24_900, 12);
+        var open = await InvoiceItemAsync(h, s, new(2026, 3, 31));
+        Assert.Equal((250m, 6_250_000m), (open.OpenForeign!.Value, open.Open));
+        await s.Engine.ReverseAsync(h.Approver, second.Id, new(2026, 3, 12), "Thu nhầm khách");
+        open = await InvoiceItemAsync(h, s, new(2026, 3, 31));
+        Assert.Equal((600m, 15_000_000m), (open.OpenForeign!.Value, open.Open));
+        Assert.Equal((-80_000m, 0m), (await BalanceAsync(s, h.Acc["FXGAIN"]), await BalanceAsync(s, h.Acc["FXLOSS"])));
+        await Pay(600, 25_000, 15);
+        Assert.Empty(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["AR"], null, new(2026, 3, 31)));
+    }
+
+    [Fact]
     public async Task SupplierPayment_FromForeignCash_UsesMovingAverageBookRate()
     {
         using var h = await HostWithRealisedAsync();
@@ -175,6 +200,18 @@ public class FxTests
         await PostDraftAsync(h, s, await s.FxPayments.CreateDraftAsync(h.Preparer, pay));
         Assert.Equal(60_000m, await BalanceAsync(s, h.Acc["FXLOSS"]));
         Assert.Equal(22_680_000m, await BalanceAsync(s, h.Acc["BANKUSD"]));     // 900 USD still at 25,200
+
+        // Số dư ngoại tệ của TK tiền đổi ở máy khác sau khi xem trước → tỷ giá bình quân đổi → không được lập theo số cũ.
+        await PostAsync(h, s, new(2026, 3, 11), "Mua dịch vụ USD", new(h.Acc["EXP"], Side.Debit, 2_510_000), Usd(h.Acc["AP"], Side.Credit, 100, 25_100, h.Partner["NCC01"]));
+        var small = Assert.Single(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["AP"], h.Partner["NCC01"], new(2026, 3, 31)));
+        var smallPay = new FxPaymentInput(new(2026, 3, 11), h.Acc["BANKUSD"], 25_500, "Trả 100 USD", [new FxSettleItem(small.JournalLineId, 100)]);
+        var seen = await s.FxPayments.PreviewAsync(h.Preparer, smallPay);
+        FxPaymentExpectation Expect(FxPaymentPreview p) => new(p.Currency, p.ForeignTotal, p.CashAmount, p.BookAmount, p.Difference, p.DiscountForeign, p.DiscountBook);
+        await PostAsync(h, s, new(2026, 3, 11), "Nhận USD", Usd(h.Acc["BANKUSD"], Side.Debit, 100, 26_200), new(h.Acc["EQUITY"], Side.Credit, 2_620_000));   // bình quân 25.200 → 25.300
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => s.FxPayments.CreateDraftAsync(h.Preparer, smallPay with { Expected = Expect(seen) })));
+        var seenAgain = await s.FxPayments.PreviewAsync(h.Preparer, smallPay);
+        Assert.Equal((2_520_000m, 2_530_000m), (seen.CashAmount, seenAgain.CashAmount));
+        await PostDraftAsync(h, s, await s.FxPayments.CreateDraftAsync(h.Preparer, smallPay with { Expected = Expect(seenAgain) }));
 
         // More than the USD balance cannot be paid out.
         await PostAsync(h, s, new(2026, 3, 12), "Mua dịch vụ USD", new(h.Acc["EXP"], Side.Debit, 25_100_000), Usd(h.Acc["AP"], Side.Credit, 1_000, 25_100, h.Partner["NCC01"]));

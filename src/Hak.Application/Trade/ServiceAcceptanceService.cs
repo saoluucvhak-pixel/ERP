@@ -16,7 +16,7 @@ public sealed record ServiceAcceptanceRow(Guid Id, string Number, InvoiceKind Ki
     ApprovalStatus Status, string? Note, string? DecisionNote, DateTime CreatedAt, IReadOnlyList<ServiceAcceptanceLineView> Lines);
 /// <summary>Dòng dịch vụ của đơn hàng: đã đặt, đã nghiệm thu (đã xác nhận), đã lập hóa đơn, còn có thể lập hóa đơn — kèm giá, thuế suất, tài khoản mặc định để điền vào hóa đơn.</summary>
 public sealed record ServiceInvoiceCandidate(Guid OrderId, string OrderNumber, int OrderLineNo, Guid ItemId, string ItemCode, string ItemName, string Unit, decimal Ordered, decimal Accepted, decimal Invoiced,
-    decimal Remaining, decimal UnitPrice, decimal? VatRate, Guid? AccountId, string? Description);
+    decimal Remaining, decimal UnitPrice, decimal? VatRate, Guid? AccountId, string? Description, Guid PartnerId, string? Currency, decimal? DiscountPercent);
 
 /// <summary>
 /// Dịch vụ (vận chuyển thuê, tư vấn…) theo thông lệ các ERP (SAP: service master + service entry sheet; Odoo: sản phẩm loại dịch vụ, lập hóa đơn theo số lượng đã thực hiện; ERPNext: mặt hàng không tồn kho;
@@ -137,7 +137,7 @@ public sealed class ServiceAcceptanceService(HakDbContext db, AuditService audit
                 if (rem <= 0) continue;
                 var it = items[l.ItemId];
                 result.Add(new ServiceInvoiceCandidate(o.Id, o.Number, l.LineNo, it.Id, it.Code, it.Name, it.Unit, l.Quantity, accepted.GetValueOrDefault(l.LineNo), invoiced.GetValueOrDefault(l.LineNo), rem,
-                    l.UnitPrice, l.VatRate ?? it.DefaultVatRate, kind == InvoiceKind.Sales ? it.RevenueAccountId : it.ExpenseAccountId, l.Description ?? it.Name));
+                    l.UnitPrice, l.VatRate ?? it.DefaultVatRate, kind == InvoiceKind.Sales ? it.RevenueAccountId : it.ExpenseAccountId, l.Description ?? it.Name, o.PartnerId, o.Currency, l.DiscountPercent));
             }
         }
         return result.OrderBy(r => r.OrderNumber, StringComparer.Ordinal).ThenBy(r => r.OrderLineNo).ToList();

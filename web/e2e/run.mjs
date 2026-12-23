@@ -2,7 +2,7 @@
 // Yêu cầu: đã build API (dotnet build), .NET SDK trong PATH, trình duyệt Playwright (npx playwright install chromium)
 // hoặc E2E_BROWSER_CHANNEL=chrome|msedge / E2E_BROWSER_PATH=<exe> để dùng trình duyệt có sẵn. Chạy được trên Windows và Linux.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -69,7 +69,8 @@ await waitFor(`http://127.0.0.1:${webPort}/`, 'web', vite, async r => r.ok && (a
 // Cổng proxy tới API phải thông, nếu không web lên nhưng mọi gọi API đều lỗi.
 await waitFor(`http://127.0.0.1:${webPort}/api/health`, 'proxy web→API', vite, r => r.ok)
 
-const files = ['e2e/ui.e2e.mjs'].filter(f => existsSync(path.join(web, f)))
+// E2E_FILES=e2e/a.e2e.mjs,e2e/b.e2e.mjs để chỉ chạy vài tệp khi đang sửa.
+const files = (process.env.E2E_FILES?.split(',') ?? readdirSync(here).filter(f => f.endsWith('.e2e.mjs')).sort().reverse().map(f => `e2e/${f}`)).filter(f => existsSync(path.join(web, f)))
 const test = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...files], { cwd: web, stdio: 'inherit', env: { ...process.env, E2E_API: `http://127.0.0.1:${apiPort}/api`, E2E_WEB: `http://127.0.0.1:${webPort}` } })
 if (test.status !== 0) dumpLogs()
 process.exit(test.status ?? 1)

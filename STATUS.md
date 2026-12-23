@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Kế thừa dữ liệu giữa các màn, nghiệm thu xuyên phân hệ — 22/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — theo prompt tổng thể: số liệu gắn với đúng điều kiện đã tải (P0-01…07), mở đúng hồ sơ theo ID (P1), chuyển nguồn hợp đồng → đơn → phiếu kho → hóa đơn → thu/chi không gõ lại, lập hóa đơn từng phần, rà 14 nhóm màn hình, kịch bản xuyên kỳ cho hai công ty trùng mã. Không migration, không đổi quyền hay công thức. Kết quả kiểm thử, ma trận và phần tồn đọng: `docs/audit/2026-12-22-data-flow-test-report.md`; bản đồ dữ liệu: `docs/audit/data-flow.md`.
+
 ## Thử bộ cài Windows — 22/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — bộ cài chạy thật trên Windows của GitHub Actions (cài mới, cài đè lên bản 20/10 và 22/12, gỡ, cài lại): dữ liệu giữ nguyên từng dòng. Sửa lỗi cài đè chọn thư mục khác làm HAK mở ra trống và lỗi thư mục có dấu tiếng Việt. Chưa thử trên máy của kế toán. Chi tiết: `docs/audit/2026-12-22-installer-test.md`.

@@ -14,7 +14,7 @@ const TABS = { accounts: 'Hệ thống tài khoản', auto: 'Hạch toán tự �
 
 /** Thiết lập công ty: catalogue the modules depend on. Codes are the company's own (legal chart [CẦN XÁC MINH TT99]). */
 export function SetupView() {
-  const [tab, setTab] = useState<keyof typeof TABS>(() => { const t = navStore.setupTab; navStore.setupTab = undefined; return t && t in TABS ? t as keyof typeof TABS : 'accounts' })
+  const [tab, setTab] = useState<keyof typeof TABS>(() => { const t = navStore.intent?.setupTab; return t && t in TABS ? t as keyof typeof TABS : 'accounts' })
   return (
     <>
       <div className="toolbar"><h2>Thiết lập</h2>
@@ -191,11 +191,8 @@ function EditAccountDialog({ account: a, list, onClose, onDone }: { account: Acc
   const descendants = new Set<string>([a.id])
   for (let grew = true; grew;) { grew = false; for (const x of list) if (x.parentId && descendants.has(x.parentId) && !descendants.has(x.id)) { descendants.add(x.id); grew = true } }
   const save = () => run(async () => {
-    if (name !== a.name || active !== a.isActive) await put(`/accounts/${a.id}`, { name, isActive: active })
-    if (tags.trim() !== (a.reportTags ?? '')) await post(`/accounts/${a.id}/tags`, { tags: tags.trim() || null })
-    if (parent !== (a.parentId ? byId[a.parentId]?.code ?? '' : '')) await post(`/accounts/${a.id}/parent`, { parentCode: parent || null })
-    const o = attrsOf(a)
-    if (a.isPostable && JSON.stringify(o) !== JSON.stringify(attrs)) await post(`/accounts/${a.id}/attributes`, attrs)
+    // Một lệnh duy nhất: phần nào không hợp lệ thì không phần nào được lưu; tài khoản đã đổi ở máy khác thì báo để tải lại.
+    await put(`/accounts/${a.id}/full`, { rowVersion: a.rowVersion, name, isActive: active, reportTags: tags.trim() || null, parentCode: parent || null, attributes: a.isPostable ? attrs : null })
     onDone()
   })
   return <Modal title={`Sửa tài khoản ${a.code}`} onClose={onClose} busy={busy} onSubmit={name.trim() ? save : undefined}
@@ -338,8 +335,7 @@ function Stock() {
             filter={a => a.cashKind === 'None' && a.openItemNature === 'None' && !a.requiresPartner} ariaLabel="TK kho" /></label>
           <label><input type="checkbox" checked={item.tracksDryness} onChange={e => setItem(x => ({ ...x, tracksDryness: e.target.checked }))} /> Đo độ khô</label>
           <button disabled={busy || !item.code || !item.name || !item.unit || !item.inventoryAccountId} onClick={() => act(async () => {
-            const created = await post<{ id: string }>('/items', { code: item.code, name: item.name, unit: item.unit, inventoryAccountCode: accounts.find(a => a.id === item.inventoryAccountId)?.code })
-            if (item.tracksDryness) await post(`/items/${created.id}/tracks-dryness`, { tracks: true })
+            await post('/items', { tracksDryness: item.tracksDryness, code: item.code, name: item.name, unit: item.unit, inventoryAccountCode: accounts.find(a => a.id === item.inventoryAccountId)?.code })
             setItem({ code: '', name: '', unit: '', inventoryAccountId: '', tracksDryness: false })
           }, 'Đã thêm vật tư.')}>Thêm vật tư</button>
         </div>

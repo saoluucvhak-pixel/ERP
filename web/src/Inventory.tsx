@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ReservationsPanel } from './Reservations'
 import { toAlt, toMain } from './units'
 import { api, get, post, type Period } from './api'
 import { countStockDocs } from './stockdocs'
-import { AccountSelect, ErrorBox, ExportButton, navStore, PartnerSelect, PrintSheet, printSheet, useAction, useCatalog, FlowStrip } from './common'
+import { AccountSelect, DoneMsg, ErrorBox, ExportButton, navStore, PartnerSelect, PrintSheet, printSheet, useAction, useCatalog, FlowStrip } from './common'
+import type { Done } from './done'
 import { useUnsavedWhenChanged } from './unsaved'
-import { useOpenTarget } from './opentarget'
+import { useListIntent, useOpenTarget, useSourceRef } from './opentarget'
+import { useFresh } from './fresh'
+import { mergeById } from './mergeById'
+import { addDeliverables, changeItem, dropOrderLinks, orderKindOf, orderLineKey, orderProblem, pickOrderLine, setQuantity, type Deliverable, type StockLineDraft } from './stockLines'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today } from './money'
-import type { Order } from './Orders'
 
 interface Warehouse { id: string; code: string; name: string; policies: { method: string; effectiveFrom: string }[] }
 interface Item { id: string; code: string; name: string; unit: string; tracksDryness?: boolean; altUnit?: string | null; altFactor?: string | null }
@@ -60,7 +63,7 @@ export function InventoryView() {
   )
 }
 
-interface LineDraft { itemId: string; quantity: string; amount: string; counterAccountId: string; orderLine: string }
+const emptyLine = (): StockLineDraft => ({ itemId: '', quantity: '', amount: '', counterAccountId: '', orderLine: '' })
 
 function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Transfer' }) {
   const { accounts, partners } = useCatalog()
@@ -72,63 +75,91 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   const [date, setDate] = useState(today())
   const [partnerId, setPartnerId] = useState('')
   const [description, setDescription] = useState('')
-  const [lines, setLines] = useState<LineDraft[]>([{ itemId: '', quantity: '', amount: '', counterAccountId: '', orderLine: '' }])
+  const [lines, setLines] = useState<StockLineDraft[]>([emptyLine()])
   useUnsavedWhenChanged([date, partnerId, description, lines])
-  const [info, setInfo] = useState('')
+  const [done, setDone] = useState<Done | null>(null)
+  const setInfo = (text: string) => setDone({ text })
   const { busy, error, setError, run } = useAction()
-  const [orders, setOrders] = useState<Order[]>([])
-  const [from, setFrom] = useState(today().slice(0, 8) + '01')
-  const [to, setTo] = useState(today())
-  const [statusFilter, setStatusFilter] = useState('')
+  const list0 = useListIntent()   // từ Tổng quan / bảng kiểm đóng kỳ: đúng trạng thái và khoảng ngày đã đếm
+  const [from, setFrom] = useState(list0?.from ?? (list0 ? '' : today().slice(0, 8) + '01'))
+  const [to, setTo] = useState(list0?.to ?? (list0 ? '' : today()))
+  const [statusFilter, setStatusFilter] = useState(list0?.status ?? '')
   const openId = useOpenTarget('stockDocument')
   const [selId, setSelId] = useState(openId ?? '')
   const [pinned, setPinned] = useState<StockDoc | null>(null)
   useEffect(() => { if (openId) get<StockDoc>(`/stock-documents/${openId}`).then(setPinned).catch(() => { /* không còn / không có quyền */ }) }, [openId])
   const [paging, setPaging] = useState({ total: 0, hasMore: false })
+  const pageUrl = useCallback((skip: number) => `/stock-documents/page?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}), ...(statusFilter ? { status: statusFilter } : {}), skip: String(skip), take: '200' })}`, [from, to, statusFilter])
   const load = useCallback(() => run(async () => {
-    const page = await get<{ items: StockDoc[]; total: number; hasMore: boolean }>(`/stock-documents/page?from=${from}&to=${to}&skip=0&take=200`)
+    const page = await get<{ items: StockDoc[]; total: number; hasMore: boolean }>(pageUrl(0))
     setList(page.items); setPaging({ total: page.total, hasMore: page.hasMore })
-    setOrders(await get<Order[]>('/orders'))
-  }), [run, from, to])
+  }), [run, pageUrl])
   const loadMore = () => run(async () => {
-    const page = await get<{ items: StockDoc[]; total: number; hasMore: boolean }>(`/stock-documents/page?from=${from}&to=${to}&skip=${list.length}&take=200`)
-    setList(l => [...l, ...page.items]); setPaging({ total: page.total, hasMore: page.hasMore })
+    const page = await get<{ items: StockDoc[]; total: number; hasMore: boolean }>(pageUrl(list.length))
+    setList(l => mergeById(l, page.items)); setPaging({ total: page.total, hasMore: page.hasMore })
   })
   useEffect(() => { load() }, [load])
-  const orderKind = type === 'Receipt' ? 'Purchase' : type === 'Issue' ? 'Sales' : ''
-  const orderLines = orders.filter(o => o.status === 'Confirmed' && o.kind === orderKind && o.partnerId === partnerId)
-    .flatMap(o => o.lines.map(l => ({ key: `${o.id}:${l.lineNo}`, itemId: l.itemId, label: `${o.number}/${l.lineNo} · đặt ${formatMoney(l.quantity)}` })))
+  // Dòng đơn còn nhận / giao được của đúng loại phiếu và đối tượng; đổi điều kiện thì danh sách và liên kết cũ hết hiệu lực ngay.
+  const orderKind = orderKindOf(type), fromOrder = useSourceRef('order')
+  const { value: deliver, ready: orderReady, load: loadOrders } = useFresh<{ counterAccountId: string | null; lines: Deliverable[] }>(`${type}|${partnerId}`)
+  const orderLines = deliver?.lines ?? [], counter = deliver?.counterAccountId ?? ''
+  const byKey = (key: string) => orderLines.find(d => orderLineKey(d) === key)
+  const refreshOrders = useCallback(() => {
+    if (orderKind && partnerId) loadOrders(() => get<{ counterAccountId: string | null; lines: Deliverable[] }>(`/orders/deliverable?kind=${orderKind}&partnerId=${partnerId}`)).catch(setError)
+  }, [orderKind, partnerId, loadOrders, setError])
+  useEffect(() => { refreshOrders() }, [refreshOrders])
+  const applied = useRef(false)
+  useEffect(() => {
+    if (!fromOrder || !orderKind || applied.current) return
+    applied.current = true
+    get<{ counterAccountId: string | null; lines: Deliverable[] }>(`/orders/deliverable?kind=${orderKind}&orderId=${fromOrder.id}`).then(r => {
+      if (r.lines.length === 0) throw new Error('Đơn vừa chọn không còn dòng hàng nào nhận hoặc giao được (chưa xác nhận, đã đủ, đã đóng, hoặc chỉ có dịch vụ).')
+      setPartnerId(r.lines[0].partnerId)
+      setDescription(d => d || `${orderKind === 'Purchase' ? 'Nhập kho' : 'Xuất kho'} theo đơn ${r.lines[0].orderNumber}`)
+      setLines(ls => addDeliverables(ls, r.lines, type, r.counterAccountId ?? '', emptyLine))
+      if (r.lines.every(l => l.outstanding === '0')) setInfo('Đơn đã đủ số lượng đặt (tính cả phiếu nháp); chỉ còn phần dung sai. Chọn dòng đơn và nhập lượng thực tế nếu nhận hoặc giao thêm.')
+    }).catch(setError)
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- áp nguồn đúng một lần khi mở màn
+  }, [])
+  const pickPartner = (id: string) => { if (id !== partnerId) setLines(dropOrderLinks); setPartnerId(id) }
+  const pickType = (t: typeof type) => { if (t !== type) setLines(dropOrderLinks); setType(t) }
+  const problem = type === 'Transfer' ? null : orderProblem(lines, orderLines, orderReady)
+  // Phiếu xuất bán hàng đã ghi sổ, hoặc phiếu nhập từ nhà cung cấp: đi thẳng sang lập hóa đơn. Màn Hóa đơn tự kiểm tra phần còn lập được.
+  const invoiceKind = (d: StockDoc): 'Sales' | 'Purchase' | null => { const p = partners.find(x => x.id === d.partnerId); return d.status !== 'Posted' || !p ? null : d.type === 'Issue' && p.isCustomer ? 'Sales' : d.type === 'Receipt' && p.isSupplier ? 'Purchase' : null }
   const wh = (id: string | null) => warehouses.find(w => w.id === id)?.code ?? ''
   const shown = (pinned && !list.some(d => d.id === pinned.id) ? [pinned, ...list] : list).filter(d => d.id === openId || !statusFilter || d.status === statusFilter)
   const sel = (pinned && pinned.id === selId ? pinned : null) ?? list.find(d => d.id === selId) ?? null
-  const upd = (i: number, p: Partial<LineDraft>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
+  const setQty = (i: number, q: string) => setLines(ls => ls.map((l, j) => (j === i ? setQuantity(l, q, byKey(l.orderLine), type) : l)))
+  const upd = (i: number, p: Partial<StockLineDraft>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
 
   const save = () => run(async () => {
+    if (problem) { setError(new Error(problem)); return }
     const parsed = lines.map(l => ({ q: parseMoney(l.quantity), a: type === 'Receipt' ? parseMoney(l.amount || '0') : null }))
     if (parsed.some(p => !p.q || (type === 'Receipt' && p.a == null))) { setError(new Error('Số lượng/giá trị không hợp lệ.')); return }
     const d = await post<StockDoc>('/stock-documents', {
       type, warehouseId, toWarehouseId: type === 'Transfer' ? toWarehouseId : null, documentDate: date, postingDate: date, description,
-      partnerId: partnerId || null,
+      partnerId: type === 'Transfer' ? null : partnerId || null,
       lines: lines.map((l, i) => ({ itemId: l.itemId, quantity: parsed[i].q, amount: parsed[i].a, counterAccountId: type === 'Transfer' ? null : l.counterAccountId || null, description: null,
-        orderId: l.orderLine ? l.orderLine.split(':')[0] : null, orderLineNo: l.orderLine ? Number.parseInt(l.orderLine.split(':')[1], 10) : null })),
+        orderId: type !== 'Transfer' && l.orderLine ? l.orderLine.split(':')[0] : null, orderLineNo: type !== 'Transfer' && l.orderLine ? Number.parseInt(l.orderLine.split(':')[1], 10) : null })),
     })
     setInfo(`Đã lập ${TYPE_VI[d.type]} ${d.number} (Nháp). Người khác có quyền ghi sổ sẽ ghi sổ phiếu.`)
-    setLines([{ itemId: '', quantity: '', amount: '', counterAccountId: '', orderLine: '' }])
+    setLines([emptyLine()]); setPinned(d); setSelId(d.id)
+    refreshOrders()
     await load()
   })
-  const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); await load() })
+  const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); setPinned(p => (p ? null : p)); refreshOrders(); await load() })
 
   return (
     <>
       <ErrorBox error={error} />
-      {info && !error && <div className="msg ok">{info}</div>}
+      {!error && <DoneMsg done={done} />}
       <div className="panel">
         <div className="form-row">
-          <label>Loại phiếu<select value={type} onChange={e => setType(e.target.value as typeof type)}>{Object.entries(TYPE_VI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label>Loại phiếu<select value={type} onChange={e => pickType(e.target.value as typeof type)}>{Object.entries(TYPE_VI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           <label>{type === 'Transfer' ? 'Kho xuất' : 'Kho'}<select value={warehouseId} onChange={e => setWarehouseId(e.target.value)}><option value="">— chọn —</option>{warehouses.map(w => <option key={w.id} value={w.id}>{whLabel(w)}</option>)}</select></label>
           {type === 'Transfer' && <label>Kho nhận<select value={toWarehouseId} onChange={e => setToWarehouseId(e.target.value)}><option value="">— chọn —</option>{warehouses.map(w => <option key={w.id} value={w.id}>{whLabel(w)}</option>)}</select></label>}
           <label>Ngày<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
-          {type !== 'Transfer' && <label>Đối tượng<PartnerSelect partners={partners} value={partnerId} onChange={setPartnerId} /></label>}
+          {type !== 'Transfer' && <label>Đối tượng<PartnerSelect partners={partners} value={partnerId} onChange={pickPartner} /></label>}
           <label style={{ flex: 1, minWidth: 200 }}>Diễn giải<input value={description} onChange={e => setDescription(e.target.value)} /></label>
           <button className="primary" onClick={save} disabled={busy} style={{ alignSelf: 'flex-end' }}>Lưu nháp</button>
         </div>
@@ -136,19 +167,25 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
           <thead><tr><th>#</th><th>Vật tư</th><th className="num">Số lượng</th>{type === 'Receipt' && <th className="num">Giá trị</th>}{type !== 'Transfer' && <th>TK đối ứng</th>}{type !== 'Transfer' && <th>Theo đơn hàng</th>}<th /></tr></thead>
           <tbody>{lines.map((l, i) => (
             <tr key={i}><td>{i + 1}</td>
-              <td><select aria-label="Vật tư" value={l.itemId} onChange={e => upd(i, { itemId: e.target.value })}><option value="">— chọn —</option>{items.map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
-              <td><input className="num" aria-label="Số lượng" value={l.quantity} onChange={e => upd(i, { quantity: e.target.value })} />
+              <td><select aria-label="Vật tư" value={l.itemId} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? changeItem(x, e.target.value, orderLines) : x)))}><option value="">— chọn —</option>{items.map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
+              <td><input className="num" aria-label="Số lượng" value={l.quantity} onChange={e => setQty(i, e.target.value)} />
+                {l.orderLine && (d => d && <div className="muted">đặt {formatMoney(d.ordered)}, đã ghi sổ {formatMoney(d.posted)}{d.draft !== '0' ? `, phiếu nháp ${formatMoney(d.draft)}` : ''}, còn {formatMoney(d.outstanding)} {d.unit}</div>)(byKey(l.orderLine))}
                 {(() => { const it = items.find(x => x.id === l.itemId); if (!it?.altUnit || !it.altFactor) return null
                   const q = parseMoney(l.quantity); const alt = q ? toAlt(q, it.altFactor) : null
                   return <div className="muted" style={{ fontSize: 12 }}>= <input className="num" aria-label={`Số lượng theo ${it.altUnit}`} size={7} placeholder={it.altUnit} value={alt ? formatMoney(alt) : ''}
-                    onChange={e => { const a = parseMoney(e.target.value); if (a) { const m = toMain(a, it.altFactor!); if (m) upd(i, { quantity: formatMoney(m) }) } else if (e.target.value.trim() === '') upd(i, { quantity: '' }) }} /> {it.altUnit}</div> })()}</td>
+                    onChange={e => { const a = parseMoney(e.target.value); if (a) { const m = toMain(a, it.altFactor!); if (m) setQty(i, formatMoney(m)) } else if (e.target.value.trim() === '') setQty(i, '') }} /> {it.altUnit}</div> })()}</td>
               {type === 'Receipt' && <td><input className="num" aria-label="Giá trị" value={l.amount} onChange={e => upd(i, { amount: e.target.value })} onBlur={() => { const p = parseMoney(l.amount); if (p) upd(i, { amount: formatMoney(p) }) }} /></td>}
               {type !== 'Transfer' && <td><AccountSelect accounts={accounts} value={l.counterAccountId} onChange={v => upd(i, { counterAccountId: v })} ariaLabel="TK đối ứng" /></td>}
-              {type !== 'Transfer' && <td><select aria-label="Theo đơn hàng" value={l.orderLine} onChange={e => upd(i, { orderLine: e.target.value })}><option value="">—</option>{orderLines.filter(o => !l.itemId || o.itemId === l.itemId).map(o => <option key={o.key} value={o.key}>{o.label}</option>)}</select></td>}
+              {type !== 'Transfer' && <td><select aria-label="Theo đơn hàng" value={l.orderLine} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? pickOrderLine(x, byKey(e.target.value), type, counter) : x)))}><option value="">—</option>
+                {l.orderLine && !byKey(l.orderLine) && <option value={l.orderLine}>{orderReady ? 'Dòng đơn không còn hiệu lực — chọn lại' : 'Đang tải đơn hàng…'}</option>}
+                {orderLines.filter(o => !l.itemId || o.itemId === l.itemId || orderLineKey(o) === l.orderLine).map(o => <option key={orderLineKey(o)} value={orderLineKey(o)}>{o.orderNumber}/{o.orderLineNo} · {o.itemCode} · còn {formatMoney(o.outstanding)} / {formatMoney(o.ordered)} {o.unit}</option>)}</select></td>}
               <td><button aria-label="Xóa dòng" onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>✕</button></td></tr>))}
           </tbody>
         </table>
-        <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, { itemId: '', quantity: '', amount: '', counterAccountId: '', orderLine: '' }])}>+ Thêm dòng</button>
+        <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, emptyLine()])}>+ Thêm dòng</button>
+        {orderKind && partnerId && orderReady && orderLines.some(d => d.outstanding !== '0' && !lines.some(l => l.orderLine === orderLineKey(d))) && <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => setLines(ls => addDeliverables(ls, orderLines, type, counter, emptyLine))}>+ Lấy các dòng đơn còn {type === 'Receipt' ? 'nhận' : 'giao'}</button>}
+        {problem && <div className="msg error">{problem}</div>}
+        {type === 'Receipt' && lines.some(l => l.orderLine && l.amount && l.amount === l.auto?.amount) && <p className="muted">Giá trị đang tạm tính theo đơn giá mua chưa thuế của đơn, sửa được; chênh lệch với hóa đơn được xử lý khi ghi sổ hóa đơn.</p>}
         <p className="muted">Giá xuất kho do hệ thống tính theo phương pháp của kho; kho bình quân cuối tháng chỉ có giá trị sau khi chạy “Tính giá cuối tháng”.</p>
       </div>
       <div className="toolbar">
@@ -168,6 +205,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
               <td><span className="badge">{STATUS_VI[d.status] ?? d.status}</span></td>
               <td style={{ display: 'flex', gap: 4 }} onClick={e => e.stopPropagation()}>
                 {d.status === 'Draft' && <button className="primary" disabled={busy} onClick={() => act(() => post(`/stock-documents/${d.id}/post?rowVersion=${d.rowVersion}`), `Đã ghi sổ ${d.number}.`)}>Ghi sổ</button>}
+                {invoiceKind(d) && <button onClick={() => navStore.go?.('trade', invoiceKind(d)!, { from: { type: 'stockDocument', id: d.id } })}>Lập hóa đơn</button>}
                 {d.status === 'Draft' && <button className="danger" onClick={() => { const r = prompt('Lý do hủy phiếu nháp:'); if (r) act(() => post(`/stock-documents/${d.id}/cancel?rowVersion=${d.rowVersion}`, { reason: r }), `Đã hủy ${d.number}.`) }}>Hủy</button>}
                 {d.status === 'Posted' && !d.number.startsWith('DP') && <button className="danger" onClick={() => {
                   const reason = prompt('Lý do đảo phiếu:'); if (!reason) return
@@ -188,19 +226,27 @@ function StockDocDetail({ doc: d, warehouses, items, partners, accounts }: { doc
   const wh = (id: string | null) => { const w = warehouses.find(x => x.id === id); return w ? `${w.code} – ${w.name}` : '' }
   const it = (id: string) => items.find(x => x.id === id)
   const par = partners.find(p => p.id === d.partnerId)
-  const total = addMoney(d.lines.map(l => l.amount ?? '0'))
+  // Phiếu xuất / chuyển không có giá trị nhập tay: lấy giá trị đã tính trong sổ kho. "Chờ tính giá" chỉ khi sổ kho thật sự chưa có giá.
+  const { error, run } = useAction()
+  const booked = d.status !== 'Draft' && d.status !== 'Cancelled'
+  const { value: costed, load: fetchValues } = useFresh<{ lineNo: number; value: string | null }[]>(`${d.id}|${d.rowVersion}`)
+  useEffect(() => { if (booked) run(() => fetchValues(() => get(`/stock-documents/${d.id}/values`))) }, [run, fetchValues, booked, d.id])
+  const valueOf = (l: StockDoc['lines'][number]) => l.amount ?? costed?.find(v => v.lineNo === l.lineNo)?.value ?? null
+  const waiting = booked && !costed ? 'đang tải…' : 'chờ tính giá'
+  const total = addMoney(d.lines.map(l => valueOf(l) ?? '0'))
   const dd = (s: string) => s.split('-').reverse().join('/')
   const title = d.type === 'Receipt' ? 'PHIẾU NHẬP KHO' : d.type === 'Issue' ? 'PHIẾU XUẤT KHO' : 'PHIẾU ĐIỀU CHUYỂN KHO'
   return (
     <div className="panel">
       <div className="toolbar">
         <strong>{d.number}</strong> <span className="muted">{TYPE_VI[d.type]} · {wh(d.warehouseId)}{d.toWarehouseId ? ' → ' + wh(d.toWarehouseId) : ''} · {formatDate(d.postingDate)} · {STATUS_VI[d.status] ?? d.status}</span>
-        <span style={{ marginLeft: 'auto' }} /><button onClick={printSheet}>In phiếu</button>
+        <span style={{ marginLeft: 'auto' }} /><button onClick={printSheet} disabled={booked && !costed}>In phiếu</button>
       </div>
+      <ErrorBox error={error} />
       <table className="grid">
         <thead><tr><th>#</th><th>Vật tư</th><th>ĐVT</th><th className="num">Số lượng</th><th className="num">Giá trị</th><th>TK đối ứng</th></tr></thead>
         <tbody>{d.lines.map(l => <tr key={l.lineNo}><td>{l.lineNo}</td><td>{it(l.itemId)?.code} – {it(l.itemId)?.name}</td><td>{it(l.itemId)?.unit}</td>
-          <td className="num">{formatMoney(l.quantity)}</td><td className="num">{l.amount == null ? <span className="muted">chờ tính giá</span> : formatMoney(l.amount)}</td>
+          <td className="num">{formatMoney(l.quantity)}</td><td className="num">{valueOf(l) == null ? <span className="muted">{waiting}</span> : formatMoney(valueOf(l))}</td>
           <td>{accounts.find(a => a.id === l.counterAccountId)?.code ?? ''}</td></tr>)}</tbody>
       </table>
       <PrintSheet>
@@ -213,7 +259,7 @@ function StockDocDetail({ doc: d, warehouses, items, partners, accounts }: { doc
         <table>
           <thead><tr><th>STT</th><th>Tên, mã vật tư</th><th>ĐVT</th><th>Số lượng</th><th>Thành tiền</th></tr></thead>
           <tbody>{d.lines.map(l => <tr key={l.lineNo}><td className="center">{l.lineNo}</td><td>{it(l.itemId)?.name} ({it(l.itemId)?.code})</td><td className="center">{it(l.itemId)?.unit}</td>
-            <td className="num">{formatMoney(l.quantity)}</td><td className="num">{l.amount == null ? '' : formatMoney(l.amount)}</td></tr>)}</tbody>
+            <td className="num">{formatMoney(l.quantity)}</td><td className="num">{valueOf(l) == null ? '' : formatMoney(valueOf(l))}</td></tr>)}</tbody>
           <tfoot><tr><td colSpan={4}><b>Cộng</b></td><td className="num"><b>{formatMoney(total)}</b></td></tr></tfoot>
         </table>
         <div className="signs"><div><b>Người lập phiếu</b><br /><i>(Ký, họ tên)</i></div><div><b>Người {d.type === 'Receipt' ? 'giao' : 'nhận'} hàng</b><br /><i>(Ký, họ tên)</i></div><div><b>Thủ kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div></div>
@@ -323,8 +369,8 @@ const altText = (item: Item | undefined, mainQty: string) => {
 
 function Summary() {
   const { items } = useStockCatalog()
-  const [from, setFrom] = useState(today().slice(0, 8) + '01')
-  const [to, setTo] = useState(today())
+  const [from, setFrom] = useState(() => navStore.intent?.list?.from ?? today().slice(0, 8) + '01')
+  const [to, setTo] = useState(() => navStore.intent?.list?.to ?? today())
   const [rows, setRows] = useState<SummaryRow[] | null>(null)
   const [recon, setRecon] = useState<{ accountCode: string; difference: string; pendingIssueQty: string }[]>([])
   const { busy, error, run } = useAction()
@@ -397,7 +443,7 @@ function Costing() {
   const [periods, setPeriods] = useState<Period[]>([])
   const [runs, setRuns] = useState<Run[]>([])
   const [warehouseId, setWarehouseId] = useState('')
-  const [periodId, setPeriodId] = useState('')
+  const [periodId, setPeriodId] = useState(() => navStore.intent?.periodId ?? '')
   const [info, setInfo] = useState('')
   const { busy, error, run } = useAction()
   const load = useCallback(() => run(async () => { setRuns(await get('/costing-runs')); setPeriods(await get('/periods')) }), [run])

@@ -87,6 +87,8 @@ public static class TradeEndpoints
                       ?? throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.NotFound, "Hóa đơn không tồn tại.");
             return Results.Ok(Dto(inv));
         });
+        // Nguồn điền sẵn cho hóa đơn: số còn lại và điều khoản đơn hàng do máy chủ tính, gồm cả phiếu nhập còn nháp ở chiều mua.
+        api.MapGet("/invoices/sources", async (HttpContext http, InvoiceKind kind, DateOnly asOf, InvoiceService s) => Results.Ok(await s.SourcesAsync(await http.SessionAsync(), kind, asOf)));
         api.MapGet("/invoices/{id:guid}/price-differences", async (HttpContext http, Guid id, InvoiceService s) => Results.Ok(await s.PriceDifferencesAsync(await http.SessionAsync(), id)));
         api.MapGet("/invoices/{id:guid}/replacement-allocations", async (HttpContext http, Guid id, InvoiceService s) => Results.Ok(await s.ReplacementAllocationsAsync(await http.SessionAsync(), id)));
         api.MapPost("/invoices/{id:guid}/post", async (HttpContext http, Guid id, long rowVersion, bool? acknowledgePriceDifferences, InvoiceService s) =>   // rowVersion bắt buộc: thiếu → 400, cũ → 409
@@ -124,7 +126,20 @@ public static class TradeEndpoints
                 lines = o.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, basis = l.Basis.ToString(), l.UnitPrice, l.VatRate, l.Description }),
             });
         });
-        api.MapPost("/orders", async (HttpContext http, OrderInput r, OrderService s) => Results.Ok(new { (await s.CreateAsync(await http.SessionAsync(), r)).Id }));
+        api.MapPost("/orders", async (HttpContext http, OrderInput r, OrderService s) =>
+        {
+            var o = await s.CreateAsync(await http.SessionAsync(), r);
+            return Results.Ok(new { o.Id, o.Number });
+        });
+        api.MapGet("/orders/deliverable", async (HttpContext http, InvoiceKind kind, Guid? partnerId, Guid? orderId, OrderService s, HakDbContext db) =>
+        {
+            var ctx = await http.SessionAsync();
+            var lines = await s.DeliverableAsync(ctx, kind, partnerId, orderId);
+            // Tài khoản đối ứng thường dùng theo vai trò công ty đã ánh xạ; chưa ánh xạ thì để người lập chọn.
+            var role = kind == InvoiceKind.Purchase ? "GRNI" : "COGS";
+            var counter = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == role).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
+            return Results.Ok(new { counterAccountId = counter, lines });
+        });
         api.MapPost("/orders/{id:guid}/confirm", async (HttpContext http, Guid id, ConfirmOrderRequest? r, OrderService s) => { await s.ConfirmAsync(await http.SessionAsync(), id, r?.CreditOverrideReason); return Results.NoContent(); });
         api.MapPost("/orders/{id:guid}/close", async (HttpContext http, Guid id, ReasonRequest r, OrderService s) => { await s.CloseAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
         api.MapPost("/orders/{id:guid}/cancel", async (HttpContext http, Guid id, ReasonRequest r, OrderService s) => { await s.CancelAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });

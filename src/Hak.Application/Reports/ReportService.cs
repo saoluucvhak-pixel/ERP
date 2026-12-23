@@ -30,7 +30,7 @@ public sealed record ReportRunCheck(string Rule, string Message, decimal Left, d
     decimal? CompareLeft, decimal? CompareRight, bool? ComparePassed);
 
 /// <summary>Result of running a template. <see cref="Verified"/> false = print "CHƯA XÁC MINH" on every page.</summary>
-public sealed record ReportRun(Guid DefinitionId, string Code, int Version, string Name, string? LegalReference, bool Verified, string CompanyName,
+public record ReportRun(Guid DefinitionId, string Code, int Version, string Name, string? LegalReference, bool Verified, string CompanyName,
     DateOnly FromDate, DateOnly ToDate, DateOnly? CompareFrom, DateOnly? CompareTo,
     IReadOnlyList<ReportRunLine> Lines, IReadOnlyList<ReportRunCheck> Checks, IReadOnlyList<string>? Columns = null)
 {
@@ -330,16 +330,19 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
     // ---------------- Snapshots ----------------
 
     /// <summary>Finalises the figures: runs the report and stores the exact result. Refused while any line or check fails.</summary>
-    public async Task<ReportSnapshot> SnapshotAsync(SessionContext ctx, Guid id, DateOnly from, DateOnly to, DateOnly? compareFrom, DateOnly? compareTo, string note)
+    public async Task<ReportSnapshot> SnapshotAsync(SessionContext ctx, Guid id, DateOnly from, DateOnly to, DateOnly? compareFrom, DateOnly? compareTo, string note, string? expectedHash = null)
     {
         ctx.Require(Permissions.PeriodLock);
-        var run = await RunAsync(ctx, id, from, to, compareFrom, compareTo);
-        if (run.HasErrors) throw new DomainException(ErrorCodes.ReportFormulaInvalid, "Báo cáo còn chỉ tiêu lỗi; sửa trước khi chốt.");
-        if (!run.ChecksPassed)
-            throw new DomainException(ErrorCodes.ValidationFailed, "Quy tắc kiểm tra chưa đạt: " + string.Join("; ", run.Checks.Where(c => !c.Passed || c.ComparePassed == false).Select(c => c.Message)));
-        var json = JsonSerializer.Serialize(run, Json);
+        // Tính lại, so với số người chốt đã xem và lưu trong cùng một giao dịch: không có bút toán nào chen vào giữa.
         return await db.InTransactionAsync(async () =>
         {
+            var run = await RunAsync(ctx, id, from, to, compareFrom, compareTo);
+            if (expectedHash is not null && !string.Equals(expectedHash, ResultHash(run), StringComparison.OrdinalIgnoreCase))
+                throw new DomainException(ErrorCodes.ConcurrencyConflict, "Số liệu, mẫu hoặc kỳ báo cáo đã khác kết quả đang xem (có thể có bút toán mới ghi sổ). Chạy lại báo cáo, xem lại rồi mới chốt.");
+            if (run.HasErrors) throw new DomainException(ErrorCodes.ReportFormulaInvalid, "Báo cáo còn chỉ tiêu lỗi; sửa trước khi chốt.");
+            if (!run.ChecksPassed)
+                throw new DomainException(ErrorCodes.ValidationFailed, "Quy tắc kiểm tra chưa đạt: " + string.Join("; ", run.Checks.Where(c => !c.Passed || c.ComparePassed == false).Select(c => c.Message)));
+            var json = JsonSerializer.Serialize(run, Json);
             var s = new ReportSnapshot
             {
                 Id = Ids.New(), CompanyId = ctx.CompanyId, DefinitionId = run.DefinitionId, DefinitionCode = run.Code, DefinitionVersion = run.Version,
@@ -381,6 +384,9 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
     private async Task<ReportDefinition> LoadAsync(SessionContext ctx, Guid id) =>
         await db.ReportDefinitions.AsNoTracking().Include(d => d.Lines).Include(d => d.Checks).FirstOrDefaultAsync(d => d.Id == id && d.CompanyId == ctx.CompanyId)
         ?? throw new DomainException(ErrorCodes.NotFound, "Mẫu báo cáo không tồn tại.");
+
+    /// <summary>Dấu vân tay của đúng kết quả người dùng đang xem (không có thời điểm sinh trong kết quả, nên cùng sổ + cùng mẫu cho cùng giá trị).</summary>
+    public static string ResultHash(ReportRun run) => Hash(JsonSerializer.Serialize(run, Json));
 
     private static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 }

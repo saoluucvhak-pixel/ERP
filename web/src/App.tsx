@@ -190,10 +190,11 @@ export default function App() {
       if (!m) return
       const intentKey = intent ? JSON.stringify(intent) : ''
       const sameScreen = m.key === moduleKeyRef.current && key === tabRef.current
-      if (sameScreen && intentKey) {
+      if (sameScreen && intent) {
         // Đã đang ở đúng màn: chỉ dựng lại khi ý định khác cái đang mở, và hỏi trước vì nội dung nhập dở chưa lưu sẽ mất.
         if (intentKey === appliedIntent.current) return
-        if (!window.confirm('Mở lại màn hình này cho chức năng mới? Nội dung đang nhập chưa lưu sẽ bị bỏ.')) return
+        const creates = intent.from || intent.voucherType || intent.stockType || intent.stockTab
+        if (creates ? !window.confirm('Mở lại màn hình này cho chức năng mới? Nội dung đang nhập chưa lưu sẽ bị bỏ.') : !confirmLeave()) return
         navStore.intent = intent; navStore.intentDest = `${m.key}/${key}`; appliedIntent.current = intentKey
         setNavSeq(n => n + 1)
         return
@@ -213,8 +214,8 @@ export default function App() {
     get<{ screen: string; count: number; kind?: string | null }[]>('/cycles/home/work-queue').then(w => setWork(Object.fromEntries(w.map(x => [x.kind ? `${x.screen}:${x.kind}` : x.screen, x.count])))).catch(() => setWork({}))
   }, [token, companyId, moduleKey, tab])
 
-  // Đổi công ty: bỏ mọi trạng thái điều hướng còn sót của công ty cũ (phiếu thu dựng sẵn, sổ cái nhảy tới, ý định mở chứng từ) để không dùng nhầm id của công ty khác.
-  useEffect(() => { navStore.receipt = undefined; navStore.ledger = undefined; navStore.intent = undefined; navStore.intentDest = undefined; navStore.setupTab = undefined }, [companyId])
+  // Đổi công ty: bỏ mọi trạng thái điều hướng còn sót của công ty cũ (nguồn lập chứng từ, sổ cái nhảy tới, ý định mở chứng từ) để không dùng nhầm id của công ty khác.
+  useEffect(() => { navStore.intent = undefined; navStore.intentDest = undefined; appliedIntent.current = '' }, [companyId])
   // Quyền tại công ty đang chọn (để ẩn chức năng không được phép, ví dụ Xuất Excel khi thiếu data.export).
   useEffect(() => {
     if (!token || !companyId) { setPermissions(null); return }
@@ -223,7 +224,10 @@ export default function App() {
     return () => { live = false }
   }, [token, companyId])
 
+  // Rời công ty / phiên: đi qua cùng một câu hỏi như khi rời màn.
+  const switchCompany = () => { if (!confirmLeave()) return; session.setCompany(null); setCompanyId(null) }
   const logout = async () => {
+    if (!confirmLeave()) return
     try { await post('/auth/logout') } catch { /* already expired */ }
     session.setToken(null); session.setCompany(null); setCompanyId(null); setLoaded(null); setSystemAdmin(false); setToken(null)
   }
@@ -259,7 +263,7 @@ export default function App() {
         <div className="msg error">Tài khoản này tại công ty {company.code} chỉ có vai trò: <b>{(company.roles ?? []).join(', ') || '—'}</b>, chưa được xem chứng từ và sổ sách.
           Vai trò &quot;Administrator&quot; chỉ dùng để quản trị; để làm kế toán cần cấp thêm vai trò <b>Kế toán trưởng</b> hoặc <b>Kế toán tổng hợp</b>.</div>
         <p className="muted">Cách cấp: Đổi công ty → Quản trị hệ thống → Người dùng &amp; phân quyền → Cấp vai trò tại công ty (chọn tài khoản, công ty {company.code}, vai trò Kế toán trưởng) → Cấp; sau đó đăng xuất rồi đăng nhập lại.</p>
-        <button onClick={() => { session.setCompany(null); setCompanyId(null) }}>Đổi công ty</button>
+        <button onClick={switchCompany}>Đổi công ty</button>
         <button onClick={logout}>Đăng xuất</button>
       </div></div>
     )
@@ -280,7 +284,7 @@ export default function App() {
         <QuickAdd />
         {MODULES.map(m => <button key={m.key} className={m.key === moduleKey ? 'active' : ''} onClick={() => openModule(m.key)}>
           <span className="nav-icon" aria-hidden>{m.icon}</span>{m.label}{moduleCount(m) > 0 && <span className="nav-count" aria-label={`${moduleCount(m)} việc đang chờ`}>{moduleCount(m)}</span>}</button>)}
-        <button onClick={() => { session.setCompany(null); setCompanyId(null) }}>Đổi công ty</button>
+        <button onClick={switchCompany}>Đổi công ty</button>
         <button onClick={logout}>Đăng xuất</button>
       </nav>
       <div className="content">

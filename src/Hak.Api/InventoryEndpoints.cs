@@ -11,7 +11,7 @@ public sealed record ReserveRequest(Guid? WarehouseId);
 public sealed record ItemCommercialRequest(decimal? SalePrice, decimal? DefaultVatRate, decimal? MinStock, decimal? ReorderQty);
 public sealed record ItemAltUnitRequest(string? AltUnit, decimal? AltFactor);
 public sealed record ServiceItemRequest(string Code, string Name, string Unit, string? RevenueAccountCode, string? ExpenseAccountCode);
-public sealed record ItemRequest(string Code, string Name, string Unit, string InventoryAccountCode);
+public sealed record ItemRequest(string Code, string Name, string Unit, string InventoryAccountCode, bool TracksDryness = false);
 public sealed record CostingPolicyRequest(Guid WarehouseId, CostingMethod Method, DateOnly EffectiveFrom, string Note);
 public sealed record CostingRunRequest(Guid WarehouseId, Guid PeriodId);
 
@@ -58,7 +58,7 @@ public static class InventoryEndpoints
         api.MapPost("/items/service", async (HttpContext http, ServiceItemRequest r, StockService s) =>
             Results.Ok(new { (await s.CreateServiceItemAsync(await http.SessionAsync(), r.Code, r.Name, r.Unit, r.RevenueAccountCode, r.ExpenseAccountCode)).Id }));
         api.MapPost("/items", async (HttpContext http, ItemRequest r, StockService s) =>
-            Results.Ok(new { (await s.CreateItemAsync(await http.SessionAsync(), r.Code, r.Name, r.Unit, r.InventoryAccountCode)).Id }));
+            Results.Ok(new { (await s.CreateItemAsync(await http.SessionAsync(), r.Code, r.Name, r.Unit, r.InventoryAccountCode, r.TracksDryness)).Id }));
 
         // Giữ hàng theo kho cho đơn bán (Đợt 2): giữ không sinh bút toán và không trừ tồn thực.
         api.MapGet("/reservations", async (HttpContext http, Guid? orderId, bool? activeOnly, ReservationService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), orderId, activeOnly ?? true)));
@@ -100,6 +100,8 @@ public static class InventoryEndpoints
                       ?? throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.NotFound, "Phiếu kho không tồn tại.");
             return Results.Ok(Dto(doc));
         });
+        // Giá trị từng dòng theo sổ kho (phiếu xuất không mang giá trị nhập tay): null = chưa tính giá.
+        api.MapGet("/stock-documents/{id:guid}/values", async (HttpContext http, Guid id, StockService s) => Results.Ok(await s.DocumentValuesAsync(await http.SessionAsync(), id)));
         api.MapPost("/stock-documents", async (HttpContext http, StockDocumentInput r, StockService s) => Results.Ok(Dto(await s.CreateDocumentAsync(await http.SessionAsync(), r))));
         // Kiểm kê: phiếu hàng thừa và phiếu hàng thiếu lập trong một giao dịch.
         api.MapPost("/stock-documents/count-adjustment", async (HttpContext http, StockCountAdjustmentInput r, StockService s) =>

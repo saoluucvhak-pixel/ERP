@@ -11,6 +11,9 @@ namespace Hak.Application.Setup;
 public sealed record AccountAttributes(bool? RequiresPartner = null, OpenItemNature? OpenItemNature = null, CashKind? CashKind = null,
     NegativeBalancePolicy? NegativeBalancePolicy = null, string? ReportTags = null);
 
+/// <summary>Thuộc tính tài khoản chi tiết khi sửa.</summary>
+public sealed record AccountEditAttributes(bool RequiresPartner, OpenItemNature OpenItemNature, CashKind CashKind, NegativeBalancePolicy NegativeBalancePolicy);
+
 public sealed partial class SetupService
 {
     /// <summary>
@@ -75,6 +78,26 @@ public sealed partial class SetupService
     /// tracking, open-item nature and cash kind only while the account has no postings or vouchers (they decide how lines are
     /// validated and settled, so changing them later would leave earlier lines inconsistent).
     /// </summary>
+    /// <summary>
+    /// Lưu cả hộp thoại sửa tài khoản trong MỘT lệnh: tên, trạng thái, nhãn báo cáo, cấp trên, thuộc tính. Một phần không hợp lệ thì không phần nào được lưu;
+    /// <paramref name="expectedRowVersion"/> là phiên bản người dùng đã mở, khác thì từ chối. Từng phần vẫn đi qua kiểm tra và nhật ký riêng của nó.
+    /// </summary>
+    public async Task UpdateAccountFullAsync(SessionContext ctx, Guid accountId, long expectedRowVersion, string name, bool isActive, string? tags, string? parentCode, AccountEditAttributes? attributes)
+    {
+        ctx.Require(Permissions.CatalogManage);
+        await db.InTransactionAsync(async () =>
+        {
+            var acc = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == accountId && a.CompanyId == ctx.CompanyId)
+                      ?? throw new DomainException(ErrorCodes.AccountNotFound, "Tài khoản không tồn tại.");
+            if (acc.RowVersion != expectedRowVersion)
+                throw new DomainException(ErrorCodes.ConcurrencyConflict, $"TK {acc.Code} đã được thay đổi (phiên bản {acc.RowVersion}, bạn đang sửa phiên bản {expectedRowVersion}). Đóng hộp thoại, tải lại rồi sửa tiếp.");
+            if (acc.Name != name.Trim() || acc.IsActive != isActive) await UpdateAccountAsync(ctx, accountId, name, isActive);
+            await SetAccountTagsAsync(ctx, accountId, tags);
+            await MoveAccountAsync(ctx, accountId, parentCode);
+            if (attributes is { } x && acc.IsPostable) await UpdateAccountAttributesAsync(ctx, accountId, x.RequiresPartner, x.OpenItemNature, x.CashKind, x.NegativeBalancePolicy);
+        });
+    }
+
     public async Task UpdateAccountAttributesAsync(SessionContext ctx, Guid accountId, bool requiresPartner, OpenItemNature openItemNature,
         CashKind cashKind, NegativeBalancePolicy negativeBalancePolicy)
     {

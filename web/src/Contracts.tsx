@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { ErrorBox, PartnerSelect, useAction, useCatalog, FlowStrip, navStore } from './common'
 import { useOpenTarget } from './opentarget'
+import { mergeById } from './mergeById'
 import { formatDate, formatMoney, parseMoney, today } from './money'
 import { SmartFilter, overlaps, useFilterState } from './SmartFilter'
 import { matchesQuery, toNumber } from './filter'
@@ -48,7 +49,7 @@ export function ContractsView() {
   const [paging, setPaging] = useState({ total: 0, hasMore: false })
   const loadMore = () => run(async () => {
     const next = await get<ContractPage>(`/contracts/page?kind=${kind}&skip=${rows.length}&take=${PAGE}`)
-    setRows(r => [...r, ...next.items]); setPaging({ total: next.total, hasMore: next.hasMore })
+    setRows(r => mergeById(r, next.items)); setPaging({ total: next.total, hasMore: next.hasMore })
   })
 
   const load = useCallback(() => run(async () => {
@@ -156,6 +157,7 @@ export function ContractsView() {
           {h.status === 'Draft' && <><button disabled={busy} onClick={() => edit(view)}>Sửa dự thảo</button><button className="primary" disabled={busy} onClick={() => act(`Đã gửi duyệt ${h.code}.`, () => post(`/contracts/${h.id}/submit?version=${h.version}`))}>Gửi duyệt</button></>}
           {h.status === 'PendingApproval' && <><button className="primary" disabled={busy} onClick={() => act(`Đã duyệt ${h.code}.`, () => post(`/contracts/${h.id}/decide?version=${h.version}`, { approve: true, note: null }))}>Duyệt</button>
             <button disabled={busy} onClick={() => { const note = ask('Lý do từ chối:'); if (note) act(`Đã trả ${h.code} về nháp.`, () => post(`/contracts/${h.id}/decide?version=${h.version}`, { approve: false, note })) }}>Từ chối</button></>}
+          {h.status === 'Active' && !h.expired && <button className="primary" disabled={busy} onClick={() => navStore.go?.('orders', kind, { from: { type: 'contract', id: h.id } })}>Lập đơn hàng</button>}
           {h.status === 'Active' && <><button disabled={busy} onClick={() => setAmend({ summary: '', value: '', expiry: '', qty: {} })}>Lập phụ lục</button>
             <button disabled={busy} onClick={() => { const note = ask('Ghi chú thanh lý (đã thực hiện đủ / hết hiệu lực):'); if (note) act(`Đã thanh lý ${h.code}.`, () => post(`/contracts/${h.id}/complete?version=${h.version}`, { note })) }}>Thanh lý, đóng</button></>}
           {['Draft', 'PendingApproval', 'Active'].includes(h.status) && <button disabled={busy} onClick={() => { const reason = ask('Lý do hủy hợp đồng:'); if (reason) act(`Đã hủy ${h.code}.`, () => post(`/contracts/${h.id}/cancel?version=${h.version}`, { reason })) }}>Hủy</button>}
@@ -185,8 +187,8 @@ export function ContractsView() {
         {view.lines.some(l => items.find(i => i.id === l.itemId)?.isService) && <AcceptancePlanPanel contractId={h.id} status={h.status} serviceLines={view.lines.filter(l => items.find(i => i.id === l.itemId)?.isService)} />}
         <h4>Đơn hàng kế thừa</h4>
         <table className="grid"><thead><tr><th>Đơn</th><th>Ngày</th><th>Trạng thái</th><th className="num">Giá trị</th></tr></thead>
-          <tbody>{view.orders.map(o => <tr key={o.orderId}><td>{o.number}</td><td>{formatDate(o.orderDate)}</td><td>{ORDER_VI[o.status] ?? o.status}</td><td className="num">{formatMoney(o.amount)}</td></tr>)}
-            {view.orders.length === 0 && <tr><td colSpan={4} className="muted">Chưa có đơn kế thừa. Lập ở màn Đơn hàng, chọn "Theo hợp đồng".</td></tr>}</tbody></table>
+          <tbody>{view.orders.map(o => <tr key={o.orderId}><td><button className="link" onClick={() => navStore.go?.('orders', kind, { open: { type: 'order', id: o.orderId } })}>{o.number}</button></td><td>{formatDate(o.orderDate)}</td><td>{ORDER_VI[o.status] ?? o.status}</td><td className="num">{formatMoney(o.amount)}</td></tr>)}
+            {view.orders.length === 0 && <tr><td colSpan={4} className="muted">Chưa có đơn kế thừa. Bấm “Lập đơn hàng” ở trên.</td></tr>}</tbody></table>
         {view.amendments.length > 0 && <><h4>Phụ lục</h4><ul>{view.amendments.map(a => <li key={a.id}>{a.code} ({formatDate(a.amendmentDate)}): {a.summary}{a.valueChange !== '0' ? ` · giá trị ${formatMoney(a.valueChange)}` : ''}{a.newExpirationDate ? ` · gia hạn đến ${a.newExpirationDate}` : ''}</li>)}</ul></>}
         {view.documents.length > 0 && <><h4>Tài liệu</h4><ul>{view.documents.map(d => <li key={d.id}>{d.fileName} — {d.filePath}</li>)}</ul></>}
       </section>}

@@ -2,6 +2,7 @@
 
 | Tài liệu | Trạng thái |
 |---|---|
+| `data-flow.md`, `2026-12-22-data-flow-test-report.md` | Có — bản đồ dữ liệu giữa các màn, ma trận và kết quả kiểm thử 22/12/2026 |
 | `BUG_REGISTER.md` | Có — sổ lỗi, trạng thái từng lỗi |
 | `TEST_EVIDENCE.md` | Có — bằng chứng đã chạy và chưa chạy |
 | `ERP_AUDIT_REPORT.md` | Chưa viết đủ — tổng hợp khi hết đợt sửa |

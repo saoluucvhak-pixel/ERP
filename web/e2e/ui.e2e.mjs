@@ -1,71 +1,10 @@
 // Test giao diện bằng trình duyệt thật (chạy qua `npm run e2e`): mỗi test gắn với một lỗi / yêu cầu đã sửa trong rà soát 24/10/2026.
-import test, { after, afterEach, before } from 'node:test'
+import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
-
-const API = process.env.E2E_API
-const WEB = process.env.E2E_WEB
-const creds = JSON.parse(readFileSync(new URL('../.dev-credentials.json', import.meta.url), 'utf8'))
-
-const call = async (method, path, body, token, company) => {
-  const res = await fetch(API + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(company ? { 'X-Company-Id': company } : {}) }, body: body ? JSON.stringify(body) : undefined })
-  const text = await res.text()
-  if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${text.slice(0, 300)}`)
-  return text ? JSON.parse(text) : null
-}
-
-let browser, ctx
-// Không ngủ cố định: mỗi bước chờ ĐÚNG phần tử / trạng thái mà bước sau cần (Playwright tự đợi tới hạn 30 giây rồi báo lỗi cụ thể).
-const visible = (page, selector, opts) => page.locator(selector, opts).first().waitFor({ state: 'visible' })
-before(async () => {
-  // E2E_BROWSER_CHANNEL (ví dụ 'chrome', 'msedge') hoặc E2E_BROWSER_PATH để dùng trình duyệt có sẵn (Windows không cài Chromium của Playwright).
-  browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL || undefined, executablePath: process.env.E2E_BROWSER_PATH || undefined })
-  const login = async user => (await call('POST', '/auth/login', { userName: user, password: creds.users[user] })).token
-  const preparerToken = await login('ketoan')
-  const company = (await call('GET', '/me/companies', null, preparerToken))[0].id
-  const accs = await call('GET', '/accounts', null, preparerToken, company)
-  const partners = await call('GET', '/partners', null, preparerToken, company)
-  const items = await call('GET', '/items', null, preparerToken, company)
-  ctx = { login, preparerToken, company, A: code => accs.find(a => a.code === code).id, P: code => partners.find(p => p.code === code).id, item: code => items.find(i => i.code === code).id }
-})
-after(async () => { await browser?.close() })
-
-// Test đỏ thì giữ ảnh chụp + log console của mọi trang đang mở (e2e/artifacts, đã .gitignore) để chẩn đoán, không che lỗi.
-const opened = []
-afterEach(async t => {
-  const pages = opened.splice(0)
-  if (t.passed !== false) { await Promise.all(pages.map(p => p.page.close().catch(() => {}))); return }
-  const dir = new URL('./artifacts/', import.meta.url)
-  mkdirSync(dir, { recursive: true })
-  const stem = t.name.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 60)
-  for (const [i, p] of pages.entries()) {
-    await p.page.screenshot({ path: fileURLToPath(new URL(`${stem}-${i}.png`, dir)), fullPage: true }).catch(() => {})
-    writeFileSync(new URL(`${stem}-${i}.log`, dir), p.log.join('\n'))
-  }
-})
-
-async function open(user) {
-  const page = await browser.newPage()
-  const log = []
-  page.on('console', m => log.push(`[${m.type()}] ${m.text()}`))
-  page.on('pageerror', e => log.push(`[pageerror] ${e.message}`))
-  opened.push({ page, log })
-  page.on('dialog', d => d.accept())
-  await page.goto(WEB + '/')
-  await page.fill('input[type=text], input:not([type])', user)
-  await page.fill('input[type=password]', creds.users[user])
-  await page.click('button:has-text("Đăng nhập")')
-  await page.locator('button:has-text("DEV01"), .quick-add-btn').first().waitFor()
-  const company = page.locator('button', { hasText: 'DEV01' })
-  if (await company.count()) await company.first().click()
-  await page.waitForSelector('.quick-add-btn')
-  return page
-}
-const selected = page => page.locator('select').evaluateAll(els => els.map(e => e.selectedOptions[0]?.textContent ?? ''))
+import { WEB, browser, call, creds, ctx, open, opened, selected, visible } from './lib.mjs'
 
 test('Retry ownership: server commits, response is lost, new login and reload do not replay the old write', async () => {
   const page = await open('ktt')
@@ -388,9 +327,12 @@ test('Kiểm kê: đổi ngày thì phải lấy lại tồn (giữ số đã nh
   const as = (m, p2, b, t = ctx.preparerToken) => call(m, p2, b, t, ctx.company)
   const approver = await ctx.login('ktt')
   const wh = (await as('GET', '/warehouses')).find(w => w.code === 'K-AVG').id
-  for (const code of ['DAMSX', 'GOKEO']) {
+  // Vật tư riêng: các tệp E2E khác nhập xuất DAMSX, GOKEO ở ngày sau 10/12 nên không ghi lùi ngày được trên chúng.
+  const suffix = Date.now().toString(36).toUpperCase(), over = `KKT${suffix}`, short = `KKS${suffix}`
+  for (const code of [over, short]) {
+    const item = await as('POST', '/items', { code, name: `Vật tư kiểm kê ${code}`, unit: 'cái', inventoryAccountCode: 'INV' }, approver)
     const d = await as('POST', '/stock-documents', { type: 'Receipt', warehouseId: wh, documentDate: '2026-12-10', postingDate: '2026-12-10', description: 'E2E kiểm kê', partnerId: ctx.P('NCC01'),
-      lines: [{ itemId: ctx.item(code), quantity: '10', amount: '1000000', counterAccountId: ctx.A('GRNI') }] })
+      lines: [{ itemId: item.id, quantity: '10', amount: '1000000', counterAccountId: ctx.A('GRNI') }] })
     await as('POST', `/stock-documents/${d.id}/post?rowVersion=${d.rowVersion}`, {}, approver)
   }
   const drafts = async () => (await as('GET', '/stock-documents/page?status=Draft&take=500')).items.filter(d => d.description.startsWith('Kiểm kê kho'))
@@ -404,11 +346,11 @@ test('Kiểm kê: đổi ngày thì phải lấy lại tồn (giữ số đã nh
   await visible(page, 'text=Tồn sổ sách đang hiện là của ngày 09/12/2026')
   assert.ok(await page.locator('button:has-text("Lập phiếu điều chỉnh")').isDisabled(), 'tồn cũ thì không lập phiếu được')
   await page.click('button:has-text("Lấy tồn sổ sách")')
-  await page.getByLabel('Thực tế DAMSX').fill('12'); await page.getByLabel('Thực tế GOKEO').fill('7')
+  await page.getByLabel(`Thực tế ${over}`).fill('12'); await page.getByLabel(`Thực tế ${short}`).fill('7')
   await date.fill('2026-12-16'); await page.click('button:has-text("Lấy tồn sổ sách")')
   await page.locator('text=Tồn sổ sách đang hiện là của ngày').waitFor({ state: 'detached' })
-  assert.equal(await page.getByLabel('Thực tế DAMSX').inputValue(), '12', 'giữ số thực tế đã nhập')
-  await page.getByLabel('Giá trị DAMSX').fill('200000')
+  assert.equal(await page.getByLabel(`Thực tế ${over}`).inputValue(), '12', 'giữ số thực tế đã nhập')
+  await page.getByLabel(`Giá trị ${over}`).fill('200000')
   for (const l of ['TK hàng thừa', 'TK hàng thiếu']) await page.getByLabel(l).selectOption(ctx.A('EXP'))
   // Máy chủ báo lỗi lần đầu: không có phiếu nào; bấm lại thì đủ đúng hai phiếu.
   await page.route('**/api/stock-documents/count-adjustment', r => r.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ code: 'VALIDATION_FAILED', message: 'E2E lỗi thử' }) }), { times: 1 })

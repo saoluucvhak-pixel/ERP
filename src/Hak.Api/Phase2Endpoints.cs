@@ -71,6 +71,9 @@ public static class Phase2Endpoints
         api.MapPut("/documents/{id:guid}", async (HttpContext http, Guid id, long rowVersion, DocumentRequest r, BusinessDocumentService s) =>
             Results.Ok(VoucherDto.From(await s.UpdateAsync(await http.SessionAsync(), id, rowVersion, ToDoc(r)))));
 
+        api.MapGet("/documents/open-items", async (HttpContext http, string documentType, string businessEvent, Guid partnerId, DateOnly date, BusinessDocumentService s) =>
+            Results.Ok(await s.OpenItemsAsync(await http.SessionAsync(), documentType, businessEvent, partnerId, date)));
+
         // ---- receivables / payables ----
         api.MapGet("/settlement/open-items", async (HttpContext http, Guid accountId, Guid? partnerId, DateOnly asOf, bool? includeSettled, SettlementService s) =>
             Results.Ok(await s.OpenItemsAsync(await http.SessionAsync(), accountId, partnerId, asOf, includeSettled ?? false)));

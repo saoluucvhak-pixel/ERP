@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, get, post, postRaw } from './api'
-import { AccountSelect, ErrorBox, ExportButton, FlowStrip, STATUS_VI, useAction, useCatalog } from './common'
+import { AccountSelect, ErrorBox, ExportButton, FlowStrip, STATUS_VI, useAction, useCatalog, DoneMsg } from './common'
+import type { Info } from './done'
 import { formatDate, formatMoney, today } from './money'
+import { useFresh } from './fresh'
 
 interface Totals { employees: number; gross: string; socialInsurance: string; healthInsurance: string; unemploymentInsurance: string; personalIncomeTax: string; otherDeduction: string; net: string; employerContributions: string }
 interface ImportResult {
@@ -21,24 +23,24 @@ export function PayrollView() {
   const [to, setTo] = useState(today())
   const [file, setFile] = useState<{ name: string; text: string } | null>(null)
   const [result, setResult] = useState<ImportResult | null>(null)
-  const [sheets, setSheets] = useState<Sheet[]>([])
-  const [summary, setSummary] = useState<SummaryRow[]>([])
-  const [summaryDenied, setSummaryDenied] = useState(false)
+  const fileSeq = useRef(0)
+  const { value: view, ready, load: fetchView } = useFresh<{ sheets: Sheet[]; summary: SummaryRow[] | null }>(`${from}|${to}`)
+  const sheets = view?.sheets ?? [], summary = view?.summary ?? [], summaryDenied = view !== null && view.summary === null
   const [unpaid, setUnpaid] = useState(0)
   const { busy, error, run } = useAction()
 
-  const load = useCallback(() => run(async () => {
-    setSheets(await get<Sheet[]>(`/payroll/sheets?from=${from}&to=${to}`))
+  const load = useCallback(() => run(() => fetchView(async () => ({
+    sheets: await get<Sheet[]>(`/payroll/sheets?from=${from}&to=${to}`),
     // Lương từng người cần quyền xem thông tin nhạy cảm; thiếu quyền thì vẫn xem được tổng hợp theo phiếu, bảng từng người để trống.
-    try { setSummary(await get<SummaryRow[]>(`/payroll/summary?from=${from}&to=${to}`)); setSummaryDenied(false) }
-    catch (e) { if (e instanceof ApiError && e.status === 403) { setSummary([]); setSummaryDenied(true) } else throw e }
-  }), [run, from, to])
+    summary: await get<SummaryRow[]>(`/payroll/summary?from=${from}&to=${to}`).catch(e => { if (e instanceof ApiError && e.status === 403) return null; throw e }),
+  }))), [run, fetchView, from, to])
   useEffect(() => { load() }, [load])
 
   const send = (commit: boolean) => run(async () => {
     if (!file) throw new Error('Chọn file bảng lương (JSON).')
+    const mine = fileSeq.current
     const r = await postRaw<ImportResult>(`/payroll/import?commit=${commit}`, file.text)
-    setResult(r)
+    if (mine === fileSeq.current) setResult(r)   // đã chọn tệp khác trong lúc kiểm tra: không gán kết quả của tệp cũ
     if (commit) await load()
   })
 
@@ -56,8 +58,10 @@ export function PayrollView() {
       <section className="panel">
         <div className="form-row">
           <label>File bảng lương <input type="file" accept=".json,application/json" onChange={async e => {
-            const f = e.target.files?.[0]; setResult(null)
-            setFile(f ? { name: f.name, text: await f.text() } : null)
+            const f = e.target.files?.[0]; const mine = ++fileSeq.current
+            setResult(null); setFile(null)   // chưa đọc xong tệp mới thì không còn nội dung tệp cũ để gửi
+            const text = await f?.text()
+            if (f && text !== undefined && mine === fileSeq.current) setFile({ name: f.name, text })
           }} /></label>
           <button disabled={busy || !file} onClick={() => send(false)}>Kiểm tra (xem trước)</button>
           <button className="primary" disabled={busy || result?.outcome !== 'VALID'} onClick={() => send(true)}>Nhập và lập chứng từ nháp</button>
@@ -93,7 +97,7 @@ export function PayrollView() {
       <section className="panel">
         <div className="toolbar"><h3>Tổng hợp theo nhân viên (chỉ bảng lương đã ghi sổ)</h3>
           {summaryDenied && <span className="muted">Bạn không có quyền xem lương từng người (cần quyền thông tin nhạy cảm); vẫn xem được tổng hợp theo bảng lương ở trên.</span>}
-          <ExportButton fileName={'Tong_hop_luong_' + from + '_' + to} sheet="Tổng hợp lương" columns={[{ header: 'Mã' }, { header: 'Họ tên', width: 28 },
+          <ExportButton disabled={!ready} fileName={'Tong_hop_luong_' + from + '_' + to} sheet="Tổng hợp lương" columns={[{ header: 'Mã' }, { header: 'Họ tên', width: 28 },
             ...['Lương gộp', 'BHXH', 'BHYT', 'BHTN', 'Thuế TNCN', 'Khấu trừ khác', 'Thực lĩnh', 'DN đóng'].map(h => ({ header: h, numeric: true }))]}
             rows={summary.map(r => [r.employeeCode, r.employeeName, r.gross, r.socialInsurance, r.healthInsurance, r.unemploymentInsurance, r.personalIncomeTax, r.otherDeduction, r.net, r.employerContributions])} /></div>
         <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Họ tên</th><th className="num">Lương gộp</th><th className="num">BHXH</th><th className="num">BHYT</th><th className="num">BHTN</th>
@@ -114,17 +118,18 @@ function PayrollPayable({ onCount }: { onCount?: (n: number) => void }) {
   const [rows, setRows] = useState<PayableRow[]>([])
   const [pick, setPick] = useState<Set<string>>(new Set())
   const [bank, setBank] = useState('')
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState<Info>(null)
   const { busy, error, run } = useAction()
   const asOf = today()
   const load = useCallback(() => run(async () => { const r = await get<PayableRow[]>(`/cycles/finance/payroll-payable?asOf=${asOf}`); setRows(r); onCount?.(r.filter(x => !x.paymentOrderNumber).length) }), [run, asOf, onCount])
   useEffect(() => { load() }, [load])
   const free = rows.filter(r => !r.paymentOrderNumber)
+  const chosen = free.filter(r => pick.has(r.journalLineId))   // chỉ các khoản đang hiện và còn tự do; khoản đã có lệnh ở máy khác bị loại khi tải lại
   return (
     <section className="panel">
       <h3>Hàng chờ trả lương <span className="muted">· phải trả người lao động còn nợ sau khi ghi sổ phiếu lương (cần ánh xạ vai trò TK PAYROLL_PAYABLE)</span></h3>
       <ErrorBox error={error} />
-      {info && <div className="msg ok">{info}</div>}
+      <DoneMsg done={info} />
       <table className="grid"><thead><tr><th /><th>Nhân viên</th><th>Chứng từ</th><th>Ngày</th><th className="num">Còn phải trả</th><th>Lệnh thanh toán</th></tr></thead>
         <tbody>{rows.map(r => <tr key={r.journalLineId}>
           <td><input type="checkbox" aria-label={`Chọn ${r.employeeCode}`} disabled={!!r.paymentOrderNumber} checked={pick.has(r.journalLineId)}
@@ -133,12 +138,13 @@ function PayrollPayable({ onCount }: { onCount?: (n: number) => void }) {
           <td>{r.paymentOrderNumber ? `${r.paymentOrderNumber} (${ORDER_STATUS_VI[r.paymentOrderStatus ?? ''] ?? r.paymentOrderStatus})` : '—'}</td></tr>)}
           {rows.length === 0 && <tr><td colSpan={6} className="muted">Không có khoản phải trả lương nào đang mở.</td></tr>}</tbody></table>
       {free.length > 0 && <div className="toolbar">
-        <button onClick={() => setPick(pick.size === free.length ? new Set() : new Set(free.map(r => r.journalLineId)))}>{pick.size === free.length ? 'Bỏ chọn hết' : 'Chọn hết'}</button>
+        <button onClick={() => setPick(chosen.length === free.length ? new Set() : new Set(free.map(r => r.journalLineId)))}>{chosen.length === free.length ? 'Bỏ chọn hết' : 'Chọn hết'}</button>
         <label>Tài khoản ngân hàng chi<AccountSelect accounts={accounts} value={bank} onChange={setBank} filter={a => a.cashKind === 'Bank'} ariaLabel="Tài khoản ngân hàng chi lương" /></label>
-        <button className="primary" disabled={busy || !bank || pick.size === 0} onClick={() => run(async () => {
-          const created = await post<{ number: string }[]>('/cycles/finance/payroll-payable/orders', { bankAccountId: bank, journalLineIds: [...pick] })
-          setPick(new Set()); setInfo(`Đã lập ${created.length} lệnh thanh toán lương nháp (${created.map(o => o.number).join(', ')}); người khác duyệt ở màn Ngân hàng.`); await load()
-        })}>Lập lệnh thanh toán lương ({pick.size})</button></div>}
+        <button className="primary" disabled={busy || !bank || chosen.length === 0} onClick={() => run(async () => {
+          const created = await post<{ id: string; number: string }[]>('/cycles/finance/payroll-payable/orders', { bankAccountId: bank, journalLineIds: chosen.map(r => r.journalLineId) })
+          setPick(new Set()); setInfo({ text: `Đã lập ${created.length} lệnh thanh toán lương nháp (${created.map(o => o.number).join(', ')}); người khác duyệt ở màn Ngân hàng.`,
+            links: [{ label: `Mở ${created.length} lệnh vừa lập`, screen: 'bank', intent: { tab: 'orders', list: { ids: created.map(o => o.id) } } }] }); await load()
+        })}>Lập lệnh thanh toán lương ({chosen.length})</button></div>}
     </section>
   )
 }

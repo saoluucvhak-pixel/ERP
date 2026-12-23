@@ -18,8 +18,8 @@ const milText = (v: string) => mil(v).toLocaleString('vi-VN', { maximumFractionD
 const months = (n: { month: number }[]) => n.map(m => `Th ${m.month}`)
 const sum = (vals: string[]) => addMoney(vals)
 
-function Num({ label, value, go, danger }: { label: string; value: string; go?: string; danger?: boolean }) {
-  return <div className="ov-row" style={{ cursor: go ? 'pointer' : undefined }} onClick={() => go && navStore.go?.(go)}><span>{label}</span><b style={{ color: danger ? 'var(--danger)' : 'var(--accent)' }}>{milText(value)}</b></div>
+function Num({ label, value, go, kind, danger }: { label: string; value: string; go?: string; kind?: 'Sales' | 'Purchase'; danger?: boolean }) {
+  return <div className="ov-row" style={{ cursor: go ? 'pointer' : undefined }} onClick={() => go && navStore.go?.(go, kind)}><span>{label}</span><b style={{ color: danger ? 'var(--danger)' : 'var(--accent)' }}>{milText(value)}</b></div>
 }
 function Card({ title, right, children, grow }: { title: string; right?: React.ReactNode; children: React.ReactNode; grow?: number }) {
   return <section className="ov-card" style={{ flex: `${grow ?? 1} 1 340px` }}><div className="ov-head"><h3>{title}</h3>{right}</div>{children}</section>
@@ -47,8 +47,8 @@ export function OverviewCards({ data, aging, vat }: { data: OverviewData | null;
             <div>
               <div className="ov-sum" onClick={() => navStore.go?.('ledger')}><span>TỔNG TIỀN</span><b>{milText(data.cash)}</b></div>
               <div className="ov-sub"><Num label="Tiền mặt" value={data.cashOnHand} go="ledger" /><Num label="Tiền gửi" value={data.bank} go="ledger" /></div>
-              <Num label="Phải thu" value={data.receivable} go="arap" />
-              <Num label="Phải trả" value={data.payable} go="arap" />
+              <Num label="Phải thu" value={data.receivable} go="arap" kind="Sales" />
+              <Num label="Phải trả" value={data.payable} go="arap" kind="Purchase" />
             </div>
             <div>
               <Num label="Doanh thu" value={noTemplate ? '0' : yearRevenue} go="reports" />
