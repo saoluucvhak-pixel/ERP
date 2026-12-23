@@ -17,7 +17,7 @@ const firstOfMonth = () => today().slice(0, 8) + '01'
 /** Thuế GTGT: đối chiếu 3 nguồn HĐĐT – sổ – tờ khai, bảng kê từ sổ, nhập dữ liệu HĐĐT, ghi nhận số đã kê khai. Không lập tờ khai chính thức. */
 export function VatView() {
   const [tab, setTab] = useState<'rec' | 'offset' | 'listing' | 'import' | 'decl'>(() => (navStore.intent?.tab === 'offset' ? 'offset' : 'rec'))
-  const tabs = { rec: 'Đối chiếu 3 nguồn', offset: 'Khấu trừ thuế cuối kỳ', listing: 'Bảng kê từ sổ', import: 'Nhập dữ liệu HĐĐT', decl: 'Số đã kê khai' } as const
+  const tabs = { rec: 'Đối chiếu 3 nguồn', offset: 'Khấu trừ thuế cuối kỳ', listing: 'Bảng kê từ sổ', import: 'Nhập dữ liệu HĐĐT', decl: 'Dự thảo tờ khai' } as const
   return (
     <>
       <div className="toolbar"><h2>Thuế GTGT</h2>
@@ -216,7 +216,7 @@ function Declarations() {
       </div>
       <table className="grid">
         <thead><tr><th>Kỳ</th><th>Trạng thái</th><th>Chỉ tiêu</th><th /></tr></thead>
-        <tbody>{list.map(d => <tr key={d.id}><td>{formatDate(d.periodFrom)} → {formatDate(d.periodTo)}</td><td>{d.status === 'Filed' ? `Đã nộp (${d.filingReference})` : 'Nháp'}</td>
+        <tbody>{list.map(d => <tr key={d.id}><td>{formatDate(d.periodFrom)} → {formatDate(d.periodTo)}</td><td>{d.status === 'Filed' ? `Đã ghi nhận nộp ngoài phần mềm (${d.filingReference})` : 'Nháp'}</td>
           <td style={{ whiteSpace: 'normal' }}>{d.lines.map(l => `${l.indicatorCode}: ${formatMoney(l.declaredAmount)}`).join('; ')}</td>
           <td>{d.status !== 'Filed' && <button disabled={busy} onClick={() => edit(d)}>Sửa</button>} {d.status !== 'Filed' && <button disabled={busy} onClick={async () => { const ref = await askText('Mã giao dịch / số tham chiếu nộp tờ khai:'); if (ref) run(async () => { await post(`/vat/declarations/${d.id}/filed`, { filingReference: ref, filedDate: today(), rowVersion: d.rowVersion }); await load() }) }}>Đánh dấu đã nộp</button>}</td></tr>)}</tbody>
       </table>

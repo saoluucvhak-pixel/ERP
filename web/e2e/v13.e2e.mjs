@@ -144,9 +144,9 @@ test('Dự thảo tờ khai GTGT: lấy số từ sổ, lưu, mở lại sửa; 
   const kh = await newPartner('Customer')
   await postedInvoice({ kind: 'Sales', partnerId: kh.id, invoiceSeries: 'V13T', invoiceNo: String(Date.now()).slice(-7), invoiceDate: isoToday(), postingDate: isoToday(), dueDate: null, currency: null, exchangeRate: null, description: 'Thuế',
     lines: [{ quantity: '1', unitPrice: '1000000', accountId: ctx.A('SALESREV'), vatRate: '8' }] })
-  const page = await open('admin')
+  const page = await open('ktt')
   await goScreen(page, 'vat')
-  await page.locator('.toolbar').getByRole('button', { name: /Tờ khai/ }).click()
+  await page.locator('.toolbar').getByRole('button', { name: "Dự thảo tờ khai" }).click()
   await page.getByRole('button', { name: 'Lấy số từ sổ' }).click()
   await page.getByText('Đã lấy số từ hóa đơn').waitFor()
   const codes = page.getByLabel('Mã chỉ tiêu')
