@@ -19,6 +19,7 @@ public static class AccountRoles
         new("GRNI", "Mua hàng / kho", "Hàng về chưa có hóa đơn (đối ứng phiếu nhập chờ hóa đơn, xuất trả nhà cung cấp)"),
         new("VAT_INPUT", "Thuế GTGT", "Thuế GTGT đầu vào được khấu trừ"),
         new("VAT_OUTPUT", "Thuế GTGT", "Thuế GTGT đầu ra phải nộp"),
+        new("CIT_PAYABLE", "Thuế TNDN", "Thuế thu nhập doanh nghiệp phải nộp, dùng để tìm khoản đã nộp và so sổ nghĩa vụ thuế với sổ cái", Optional: true),
         new("SALES_REVENUE", "Bán hàng", "Doanh thu bán hàng (mặc định khi dòng hóa đơn không chọn TK)"),
         new("SALES_RETURNS", "Bán hàng", "Hàng bán bị trả lại"),
         new("SALES_DISCOUNT", "Bán hàng", "Giảm giá hàng bán (và chiết khấu thương mại nếu chưa tách tài khoản riêng)"),

@@ -11,13 +11,13 @@ public static class AttachmentEndpoints
         api.MapPost("/{entityType}/{entityId:guid}", async (HttpContext http, string entityType, Guid entityId, string? fileName, string? caption, Guid? uploadId, AttachmentService s) =>
         {
             var ctx = await http.SessionAsync();
-            if (http.Request.ContentLength is > AttachmentService.MaxBytes) return Results.Json(new { code = "VALIDATION_FAILED", message = "Ảnh quá lớn (tối đa 8 MB).", errors = Array.Empty<object>() }, statusCode: 413);
+            if (http.Request.ContentLength is > AttachmentService.MaxBytes) return Results.Json(new { code = "VALIDATION_FAILED", message = "Tệp quá lớn (tối đa 8 MB).", errors = Array.Empty<object>() }, statusCode: 413);
             using var ms = new MemoryStream();
             var buffer = new byte[81920]; int n;
             while ((n = await http.Request.Body.ReadAsync(buffer)) > 0)
             {
                 ms.Write(buffer, 0, n);
-                if (ms.Length > AttachmentService.MaxBytes) return Results.Json(new { code = "VALIDATION_FAILED", message = "Ảnh quá lớn (tối đa 8 MB).", errors = Array.Empty<object>() }, statusCode: 413);
+                if (ms.Length > AttachmentService.MaxBytes) return Results.Json(new { code = "VALIDATION_FAILED", message = "Tệp quá lớn (tối đa 8 MB).", errors = Array.Empty<object>() }, statusCode: 413);
             }
             var a = await s.AddAsync(ctx, entityType, entityId, fileName, ms.ToArray(), caption, uploadId);
             return Results.Ok(new { a.Id, a.FileName, a.SizeBytes, a.ContentType });

@@ -208,6 +208,7 @@ app.MapInventoryEndpoints();
 app.MapDrynessEndpoints();
 app.MapTradeEndpoints();
 app.MapVatEndpoints();
+app.MapTaxEndpoints();
 app.MapAssetEndpoints();
 app.MapContractEndpoints();
 app.MapAdvanceEndpoints();

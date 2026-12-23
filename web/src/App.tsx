@@ -45,6 +45,7 @@ const ProductionView = lazy(() => import('./ProductionOrders').then(m => ({ defa
 const ReportEngineView = lazy(() => import('./ReportEngine').then(m => ({ default: m.ReportEngineView })))
 const PeriodsView = lazy(() => import('./Periods').then(m => ({ default: m.PeriodsView })))
 const TradeView = lazy(() => import('./Trade').then(m => ({ default: m.TradeView })))
+const TaxView = lazy(() => import('./Tax').then(m => ({ default: m.TaxView })))
 const VatView = lazy(() => import('./Vat').then(m => ({ default: m.VatView })))
 const AccountLedgerView = lazy(() => import('./Reports').then(m => ({ default: m.AccountLedgerView })))
 const GeneralJournalView = lazy(() => import('./Reports').then(m => ({ default: m.GeneralJournalView })))
@@ -81,6 +82,7 @@ const SCREENS = [
   { key: 'fx', label: 'Ngoại tệ', el: () => <FxView /> },
   { key: 'loans', label: 'Vay', el: () => <LoansView /> },
   { key: 'vat', label: 'Thuế GTGT', el: () => <VatView /> },
+  { key: 'tax', label: 'Hồ sơ và nghĩa vụ thuế', el: () => <TaxView /> },
   { key: 'assets', label: 'Tài sản / CCDC', el: () => hasPermission('report.view') ? <AssetsView /> : <MaintenanceHome /> },
   { key: 'vouchers', label: 'Chứng từ kế toán', el: () => <VouchersView /> },
   { key: 'journal', label: 'Sổ Nhật ký chung', el: () => <GeneralJournalView /> },
@@ -123,6 +125,7 @@ const LAUNCHER = [
   { key: 'fx', group: 'Tài chính, thanh toán', label: 'Ngoại tệ' },
   { key: 'loans', group: 'Tài chính, thanh toán', label: 'Vay' },
   { key: 'vat', group: 'Tài chính, thanh toán', label: 'Thuế GTGT' },
+  { key: 'tax', group: 'Tài chính, thanh toán', label: 'Hồ sơ và nghĩa vụ thuế' },
   { key: 'assets', group: 'Tài chính, thanh toán', label: 'Tài sản / CCDC' },
   { key: 'vouchers', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Chứng từ kế toán' },
   { key: 'journal', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ Nhật ký chung' },

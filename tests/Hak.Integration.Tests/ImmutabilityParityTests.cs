@@ -75,6 +75,9 @@ public partial class ImmutabilityParityTests
         foreach (var t in new[] { "discount_accruals", "e_invoice_error_notice_lines", "e_invoice_risk_notice_lines" })
         { Assert.Contains($"{t}:UPDATE", sqlite); Assert.Contains($"{t}:DELETE", sqlite); }
         foreach (var t in new[] { "e_invoice_error_notices", "e_invoice_risk_notices" }) Assert.Contains($"{t}:DELETE", sqlite);
+        // Hồ sơ thuế và sổ nghĩa vụ (Phase36).
+        foreach (var t in new[] { "tax_dossiers", "tax_dossier_lines", "tax_dossier_events", "tax_form_verifications", "tax_obligation_entries" })
+        { Assert.Contains($"{t}:UPDATE", sqlite); Assert.Contains($"{t}:DELETE", sqlite); }
         Assert.Contains("e_invoice_outbox:UPDATE", sqlite);
         Assert.Contains("e_invoice_documents:UPDATE", sqlite);
     }
@@ -86,6 +89,7 @@ public partial class ImmutabilityParityTests
     [InlineData("loan_contracts")]
     [InlineData("stock_valuations")]
     [InlineData("settlement_allocations")]
+    [InlineData("tax_dossiers")]
     public void ConditionalTriggers_CheckTheSameColumns(string table)
     {
         var sqlite = FrozenColumns(Sqlite, table);

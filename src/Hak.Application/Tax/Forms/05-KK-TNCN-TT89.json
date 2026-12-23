@@ -1,0 +1,61 @@
+{
+  "key": "05/KK-TNCN@TT89",
+  "code": "05/KK-TNCN",
+  "title": "Tờ khai thuế TNCN của tổ chức trả tiền lương, tiền công",
+  "taxType": "TNCN",
+  "circular": "Thông tư 89/2026/TT-BTC",
+  "periodKinds": [
+    "Quarter"
+  ],
+  "taxPeriodFrom": "2026-07-01",
+  "taxPeriodTo": null,
+  "payable": "[42]",
+  "carryForward": null,
+  "sources": [
+    "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/7/89-btc.signed.pdf#page=307"
+  ],
+  "note": "Mã và công thức in trên mẫu đã so ngày 23/12/2026 với bản gốc Thông tư 89/2026 (bản quét có chữ ký số). Chờ kế toán trưởng xác nhận.",
+  "indicators": [
+    {"code": "15", "label": "Tổng số người lao động được trả thu nhập", "kind": "count", "source": "PIT.PEOPLE"},
+    {"code": "16", "label": "Trong đó: cá nhân cư trú có hợp đồng lao động", "kind": "count", "source": "PIT.PEOPLE.CONTRACT"},
+    {"code": "17", "label": "Tổng số cá nhân đã khấu trừ thuế", "kind": "count", "formula": "[18]+[19]"},
+    {"code": "18", "label": "Cá nhân cư trú đã khấu trừ thuế", "kind": "count", "source": "PIT.WITHHELD.PEOPLE.R"},
+    {"code": "19", "label": "Cá nhân không cư trú đã khấu trừ thuế", "kind": "count", "source": "PIT.WITHHELD.PEOPLE.N"},
+    {"code": "20", "label": "Tổng thu nhập chịu thuế trả cho cá nhân", "formula": "[21]+[22]"},
+    {"code": "21", "label": "Thu nhập chịu thuế trả cá nhân cư trú", "source": "PIT.INCOME.R"},
+    {"code": "22", "label": "Thu nhập chịu thuế trả cá nhân không cư trú", "source": "PIT.INCOME.N"},
+    {"code": "23", "label": "Trong đó: thu nhập từ phí bảo hiểm không bắt buộc của doanh nghiệp bảo hiểm nước ngoài"},
+    {"code": "24", "label": "Tổng thu nhập được miễn trong kỳ", "formula": "[25]+[26]+[27]+[28]"},
+    {"code": "25", "label": "Miễn theo hợp đồng dầu khí"},
+    {"code": "26", "label": "Miễn từ nhiệm vụ khoa học, công nghệ và đổi mới sáng tạo"},
+    {"code": "27", "label": "Miễn cho chuyên gia hỗ trợ khởi nghiệp sáng tạo"},
+    {"code": "28", "label": "Thu nhập được miễn khác", "source": "PIT.EXEMPT"},
+    {"code": "29", "label": "Tổng thu nhập chịu thuế thuộc diện khấu trừ", "formula": "[30]+[31]"},
+    {"code": "30", "label": "Thuộc diện khấu trừ, cá nhân cư trú", "source": "PIT.SUBJECT.R"},
+    {"code": "31", "label": "Thuộc diện khấu trừ, cá nhân không cư trú", "source": "PIT.SUBJECT.N"},
+    {"code": "32", "label": "Thu nhập tính thuế", "formula": "[33]+[34]"},
+    {"code": "33", "label": "Thu nhập tính thuế, cá nhân cư trú", "source": "PIT.BASE.R"},
+    {"code": "34", "label": "Thu nhập tính thuế, cá nhân không cư trú", "source": "PIT.BASE.N"},
+    {"code": "35", "label": "Số thuế TNCN phải khấu trừ trong kỳ", "default": "[36]+[42]", "note": "Đề xuất bằng thuế đã khấu trừ cộng thuế được miễn; khác thì nhập lại và ghi lý do."},
+    {"code": "36", "label": "Số thuế được miễn trong kỳ", "default": "[38]+[40]+[41]", "note": "Mẫu không in công thức; đề xuất bằng tổng [38], [40], [41]."},
+    {"code": "37", "label": "Thu nhập được miễn thuế của nhân lực công nghiệp công nghệ số chất lượng cao"},
+    {"code": "38", "label": "Thuế được miễn ứng với [37]"},
+    {"code": "39", "label": "Thu nhập được miễn thuế của nhân lực công nghệ cao"},
+    {"code": "40", "label": "Thuế được miễn ứng với [39]"},
+    {"code": "41", "label": "Thuế được miễn khác"},
+    {"code": "42", "label": "Tổng số thuế TNCN đã khấu trừ", "formula": "[43]+[44]"},
+    {"code": "43", "label": "Thuế đã khấu trừ, cá nhân cư trú", "source": "PIT.TAX.R"},
+    {"code": "44", "label": "Thuế đã khấu trừ, cá nhân không cư trú", "source": "PIT.TAX.N"},
+    {"code": "45", "label": "Trong đó: thuế đã khấu trừ trên phí bảo hiểm ở [23]"}
+  ],
+  "checks": [
+    {"rule": "[16] <= [15]", "message": "[16] không được lớn hơn [15].", "blocking": true},
+    {"rule": "[17] <= [15]", "message": "[17] không được lớn hơn [15].", "blocking": true},
+    {"rule": "[23] <= [20]", "message": "[23] là một phần của [20].", "blocking": true},
+    {"rule": "[29] <= [20]", "message": "Thu nhập thuộc diện khấu trừ không được lớn hơn tổng thu nhập chịu thuế.", "blocking": true},
+    {"rule": "[38] <= [37]", "message": "[38] không được lớn hơn [37].", "blocking": true},
+    {"rule": "[40] <= [39]", "message": "[40] không được lớn hơn [39].", "blocking": true},
+    {"rule": "[42] <= [29]", "message": "Thuế đã khấu trừ lớn hơn thu nhập thuộc diện khấu trừ.", "blocking": true},
+    {"rule": "[42] <= [32]", "message": "Thuế đã khấu trừ lớn hơn thu nhập tính thuế.", "blocking": true}
+  ]
+}

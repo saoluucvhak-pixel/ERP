@@ -378,6 +378,54 @@ internal static class ImmutabilityTriggers
         yield return "DROP FUNCTION IF EXISTS hak_einvoice_outbox_key_frozen();";
     }
 
+    private static readonly string[] TaxAppendOnly = ["tax_dossier_events", "tax_form_verifications", "tax_obligation_entries"];
+    private static readonly string[] TaxNoDelete = ["tax_dossiers", "tax_obligations", "cit_adjustments", "cit_losses", "cit_loss_uses", "pit_profiles", "pit_dependants", "pit_income_items"];
+
+    /// <summary>
+    /// Phase 36 (hồ sơ thuế): nhật ký, xác nhận mẫu và sổ nghĩa vụ chỉ thêm; hồ sơ đã nộp (4, 5) giữ nguyên số liệu, định danh và không lùi trạng thái; đã có kết quả hoặc đã hủy (6, 7, 8) thì không đổi;
+    /// chỉ tiêu chỉ sửa được khi hồ sơ còn là bản nháp (1).
+    /// </summary>
+    public static IEnumerable<string> TaxStatements()
+    {
+        foreach (var t in TaxAppendOnly) yield return $"CREATE TRIGGER trg_{t}_append_only BEFORE UPDATE OR DELETE ON {t} FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+        foreach (var t in TaxNoDelete) yield return $"CREATE TRIGGER trg_{t}_no_delete BEFORE DELETE ON {t} FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return """
+            CREATE OR REPLACE FUNCTION hak_tax_dossier_frozen() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+              IF OLD.status >= 6 OR (OLD.status >= 4 AND (NEW.status < OLD.status OR NEW.status = 8
+                   OR NEW.company_id IS DISTINCT FROM OLD.company_id OR NEW.tax_type IS DISTINCT FROM OLD.tax_type OR NEW.form_key IS DISTINCT FROM OLD.form_key OR NEW.form_code IS DISTINCT FROM OLD.form_code
+                   OR NEW.form_hash IS DISTINCT FROM OLD.form_hash OR NEW.period_from IS DISTINCT FROM OLD.period_from OR NEW.period_to IS DISTINCT FROM OLD.period_to OR NEW.unit_scope IS DISTINCT FROM OLD.unit_scope
+                   OR NEW.kind IS DISTINCT FROM OLD.kind OR NEW.supplement_no IS DISTINCT FROM OLD.supplement_no OR NEW.attempt IS DISTINCT FROM OLD.attempt OR NEW.previous_id IS DISTINCT FROM OLD.previous_id
+                   OR NEW.data_hash IS DISTINCT FROM OLD.data_hash OR NEW.source_hash IS DISTINCT FROM OLD.source_hash OR NEW.prepared_by IS DISTINCT FROM OLD.prepared_by OR NEW.reviewed_by IS DISTINCT FROM OLD.reviewed_by
+                   OR NEW.approved_by IS DISTINCT FROM OLD.approved_by OR NEW.submission_reference IS DISTINCT FROM OLD.submission_reference OR NEW.submitted_at IS DISTINCT FROM OLD.submitted_at OR NEW.submitted_by IS DISTINCT FROM OLD.submitted_by)) THEN
+                RAISE EXCEPTION 'LEDGER_IMMUTABLE';
+              END IF;
+              RETURN NEW;
+            END $$;
+            CREATE TRIGGER trg_tax_dossiers_filed_frozen BEFORE UPDATE ON tax_dossiers FOR EACH ROW EXECUTE FUNCTION hak_tax_dossier_frozen();
+
+            CREATE OR REPLACE FUNCTION hak_tax_dossier_lines_draft() RETURNS trigger LANGUAGE plpgsql AS $$
+            DECLARE v_status integer;
+            BEGIN
+              SELECT status INTO v_status FROM tax_dossiers WHERE id = CASE WHEN TG_OP = 'INSERT' THEN NEW.dossier_id ELSE OLD.dossier_id END;
+              IF v_status <> 1 THEN RAISE EXCEPTION 'LEDGER_IMMUTABLE'; END IF;
+              IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+              RETURN NEW;
+            END $$;
+            CREATE TRIGGER trg_tax_dossier_lines_draft_only BEFORE INSERT OR UPDATE OR DELETE ON tax_dossier_lines FOR EACH ROW EXECUTE FUNCTION hak_tax_dossier_lines_draft();
+            """;
+    }
+
+    public static IEnumerable<string> TaxDownStatements()
+    {
+        foreach (var t in TaxAppendOnly) yield return $"DROP TRIGGER IF EXISTS trg_{t}_append_only ON {t};";
+        foreach (var t in TaxNoDelete) yield return $"DROP TRIGGER IF EXISTS trg_{t}_no_delete ON {t};";
+        yield return "DROP TRIGGER IF EXISTS trg_tax_dossiers_filed_frozen ON tax_dossiers;";
+        yield return "DROP TRIGGER IF EXISTS trg_tax_dossier_lines_draft_only ON tax_dossier_lines;";
+        yield return "DROP FUNCTION IF EXISTS hak_tax_dossier_frozen();";
+        yield return "DROP FUNCTION IF EXISTS hak_tax_dossier_lines_draft();";
+    }
+
     public static IEnumerable<string> EInvoiceDownStatements()
     {
         yield return "DROP TRIGGER IF EXISTS trg_einvoice_messages_append_only ON e_invoice_messages;";

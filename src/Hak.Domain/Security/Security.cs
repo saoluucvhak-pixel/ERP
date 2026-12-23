@@ -145,4 +145,10 @@ public static class Permissions
     public const string LoanManage = "loan.manage";
     /// <summary>Lập định mức, tổ xưởng, lệnh sản xuất, báo công (chu trình sản xuất). Ban hành lệnh cần voucher.approve; hoàn thành lệnh cần voucher.post và stock.document.</summary>
     public const string ProductionManage = "production.manage";
+    /// <summary>Hồ sơ thuế: năm việc tách riêng, không vai trò mặc định nào có sẵn. Người có config.manage làm được như trước khi tách.</summary>
+    public const string TaxPrepare = "tax.prepare";
+    public const string TaxReview = "tax.review";
+    public const string TaxApprove = "tax.approve";
+    public const string TaxExport = "tax.export";
+    public const string TaxResult = "tax.result";
 }

@@ -4,9 +4,9 @@ import { test } from 'node:test'
 import { goScreen, open } from './lib.mjs'
 
 const SCREENS = ['vouchers', 'cash', 'advances', 'cashcount', 'equity', 'bank', 'fx', 'loans', 'procurement', 'contracts', 'orders', 'services', 'trade', 'arap', 'einvoice', 'discounts', 'paydiscount',
-  'revenue', 'salesapproval', 'stock', 'production', 'assets', 'payroll', 'vat', 'reports', 'journal', 'ledger', 'tb', 'periods', 'setup', 'catalog', 'groups', 'specialjournals', 'analysis', 'opening', 'admin']
+  'revenue', 'salesapproval', 'stock', 'production', 'assets', 'payroll', 'vat', 'tax', 'reports', 'journal', 'ledger', 'tb', 'periods', 'setup', 'catalog', 'groups', 'specialjournals', 'analysis', 'opening', 'admin']
 
-const TABBED = new Set(['vat', 'setup', 'stock', 'reports'])   // màn có các nút chuyển tab cạnh tiêu đề
+const TABBED = new Set(['vat', 'tax', 'setup', 'stock', 'reports'])   // màn có các nút chuyển tab cạnh tiêu đề
 
 /** Phần tử nào làm thân trang rộng hơn khung (bỏ qua phần đã nằm trong vùng cuộn riêng). */
 const overflowing = page => page.evaluate(() => {
