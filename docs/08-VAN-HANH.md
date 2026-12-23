@@ -55,9 +55,15 @@ Production + PostgreSQL: chương trình **từ chối khởi động** nếu `S
 
 1. Khởi động API. CSDL được tạo/nâng cấp tự động (migration) và nạp dữ liệu tham chiếu (vai trò, quyền, loại tiền).
 2. Mở giao diện: khi CSDL chưa có người dùng, màn hình đăng nhập chuyển sang **Lần chạy đầu** → tạo quản trị hệ thống (mật khẩu ≥ 10 ký tự). Chỉ làm được một lần.
+   Màn này có hai cách mở ERP (bản một máy, từ 23/12/2026):
+   - **Mở trực tiếp**: chỉ dùng trên chính máy đó, mở bằng biểu tượng ERP. Biểu tượng chạy `HAK.exe --direct-ticket` để lấy vé dùng một lần, gắn với tài khoản Windows đã khởi tạo; gõ địa chỉ vào trình duyệt hoặc vào từ máy khác thì không vào được. Không có mật khẩu chung nào.
+   - **Tài khoản đăng nhập**: mỗi người một mật khẩu. Bắt buộc khi dùng qua mạng nội bộ hoặc PostgreSQL.
+   Đổi qua lại ở **Quản trị → Tài khoản & đăng nhập**, có kiểm tra và ghi nhật ký, không ảnh hưởng sổ sách. Trước khi bỏ mở trực tiếp phải đặt được mật khẩu quản trị.
 3. **Quản trị → Chế độ kế toán**: khai báo phiên bản (mã, hiệu lực, ít nhất một căn cứ pháp lý). Phiên bản mới luôn **CHƯA xác minh**; chỉ bấm *Xác minh* sau khi đã đối chiếu văn bản gốc và ghi rõ người ký.
 4. **Quản trị → Công ty**: tạo công ty (đồng tiền hạch toán, chế độ kế toán).
 5. **Quản trị → Người dùng**: tạo người dùng, cấp vai trò theo công ty. Nguyên tắc: người lập chứng từ khác người duyệt/ghi sổ.
+   Công ty một người: khi tạo công ty chọn "Tôi dùng một mình" để một người vừa lập vừa duyệt. Khi thêm người thứ hai, phần mềm hỏi có bật lại việc tách người lập và người duyệt không.
+   Vai trò tự tạo chỉ có quyền **Kho** hoặc **Bảo trì** nay mở được đúng màn của mình: thủ kho thấy vật tư, kho, phiếu và số lượng tồn; tổ bảo trì thấy tài sản, yêu cầu, lịch. Các vai trò này không thấy sổ, công nợ, lương, giá bán, hạn mức. Vai trò mặc định không được thêm quyền gì.
 6. Đăng nhập vào công ty → **Thiết lập**:
    - Năm tài chính (tạo kỳ tháng);
    - Hệ thống tài khoản — nhập hàng loạt ở tab *Nhập từ Excel/CSV* (tải tệp mẫu, *Kiểm tra*, rồi *Nhập*); sau đó **mở TK chi tiết trước khi hạch toán** ở tab *Hệ thống tài khoản* (dạng cây): nút **+ TK con** trên TK cần chi tiết (vd 331 → 3311 phải trả người bán, 3318 hàng về chưa có hóa đơn; 112 → 1121 theo từng ngân hàng). TK cha tự chuyển thành TK tổng hợp; khi TK cha đã có bút toán hoặc đã gắn vai trò thì không chuyển được — phần mềm báo lý do;
@@ -181,10 +187,12 @@ Phiên bản trước bản sửa SEC-01 lưu vào bảng `idempotency_records` 
 | `CONCURRENCY_CONFLICT` | Người khác vừa sửa cùng dữ liệu — tải lại rồi làm lại |
 | `LEDGER_IMMUTABLE` | Cố sửa dữ liệu đã ghi sổ — dùng đảo/điều chỉnh |
 | `RULE_ROLE_UNMAPPED` | Thiếu ánh xạ vai trò TK — Thiết lập → Vai trò tài khoản |
+| Khôi phục sang máy khác mà trước đây mở trực tiếp | Vé mở trực tiếp gắn với tài khoản Windows của máy cũ nên không dùng được. Chạy `HAK.exe --reset-admin-password <tên>` trên máy mới rồi đăng nhập bằng mật khẩu, sau đó chọn lại cách mở ở Quản trị |
 | Tài khoản bị khóa | Đăng nhập từ máy khác, chờ 15 phút, hoặc quản trị đặt lại mật khẩu |
 | Quên mật khẩu quản trị duy nhất | Trên máy chạy API (cùng cấu hình CSDL), mở cửa sổ dòng lệnh: `Hak.Api.exe --reset-admin-password <tên đăng nhập>` → nhập mật khẩu mới 2 lần (không hiện ký tự). Chỉ áp dụng cho quản trị hệ thống đang hoạt động; tài khoản được mở khóa, mọi phiên bị đóng, ghi nhật ký `user.password_recover_local` (tên máy, tài khoản Windows). Vẫn nên duy trì ít nhất 2 quản trị hệ thống |
 
 ## Ảnh đính kèm và điện thoại
 - Ảnh sự cố / nghiệm thu nằm ở thư mục `attachments` cạnh tệp cơ sở dữ liệu (đổi bằng cấu hình `Hak:AttachmentsPath`). Bản sao lưu mã hóa gồm cả thư mục này trên máy chạy sao lưu (mỗi tệp có mã SHA-256 trong cơ sở dữ liệu để kiểm tra).
 - **Bảo mật mạng LAN:** truy cập bằng HTTP thuần qua Wi-Fi/LAN thì mật khẩu và token đi dạng rõ. API ghi cảnh báo khi khởi động nếu nghe HTTP trên địa chỉ không phải loopback; đặt `Hak:RequireTlsForLan=true` (Production) để từ chối khởi động trong trường hợp đó và chạy sau proxy có chứng chỉ TLS (hoặc cấu hình Kestrel HTTPS). Chưa tự sinh chứng chỉ trong bộ cài.
+- **Proxy:** ERP không tin các tiêu đề `X-Forwarded-*` do máy gửi vào. Khi đặt sau proxy, nhật ký và giới hạn sai mật khẩu ghi địa chỉ của proxy, nên nhiều người sẽ dùng chung một mức chặn. Muốn lấy địa chỉ thật phải khai đúng địa chỉ proxy được tin cậy; phần này chưa làm vì chưa có mô hình dùng proxy được xác nhận. Dùng LAN trực tiếp thì không cần.
 - Điện thoại truy cập bằng địa chỉ IP của máy chủ trong mạng Wi-Fi nội bộ (ví dụ `http://192.168.1.10:5080`); mở cổng đó trên tường lửa Windows cho mạng riêng. Quét QR bằng ứng dụng Camera của điện thoại. Quét ngay trong trang và cài ứng dụng offline cần HTTPS (đặt sau một proxy có chứng chỉ).

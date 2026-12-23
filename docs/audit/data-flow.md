@@ -42,3 +42,17 @@ Kết quả kiểm thử và ma trận mã việc: `2026-12-22-data-flow-test-re
 
 `web/src/fresh.ts` gắn kết quả với đúng bộ điều kiện đã tải. Đổi kỳ, tài khoản, đối tượng, tệp hoặc tỷ giá thì bảng, tổng, nút xuất, in và thao tác biến mất ngay; phản hồi về muộn bị bỏ. Chốt báo cáo và lập chứng từ ngoại tệ còn được máy chủ so lại với số đang xem trong cùng giao dịch.
 Áp cho: Báo cáo theo mẫu, Nhập dữ liệu, Công nợ, Ngân hàng, Ngoại tệ, Thuế GTGT, Sổ nhật ký đặc biệt, Phân tích, Nhóm, Chiết khấu, Bảo trì, Lương, Vay, Tài sản.
+
+## Bổ sung 23/12/2026 (prompt V13)
+
+| Màn đi → màn đến | Khóa | Kiểm lại ở máy chủ | Test |
+|---|---|---|---|
+| Phần đã giữ hàng → Phiếu xuất (LT31) | `reservationId` | Đúng kho đã giữ; xuất từ kho khác không trừ phần giữ của kho này | v13 LT31; `V13_Lt31…` |
+| Khoản phải thu → Đề nghị xóa nợ (LT33) | `journalLineId` | Số mở khi lập, duyệt và khi sinh chứng từ | v13 LT33; `V13_Lt33…` |
+| Hóa đơn gốc → Trả hàng (LT26) | Dòng hóa đơn + dòng phiếu kho | Cặp dòng cùng hàng, cùng hóa đơn, lượng còn trả được | v13 LT26; `V13_Lt26…` |
+| Lệnh chi → Tệp chuyển tiền (LT22) | ID lệnh | Lệnh đã duyệt, chưa đổi tài khoản thụ hưởng; đánh dấu lần xuất lại | `V13_Lt22…` |
+| Vốn góp → Nghị quyết chia (LT21) | Ngày chốt | Chỉ vốn đã ghi sổ tại ngày chốt | `V13_Lt21…` |
+| Chấm giờ → Nghiệm thu (LT32) | Tập dòng giờ đã xem | Đúng tập giờ đã xem trước | `V13_Lt32…` |
+| Phải thu ↔ phải trả cùng đối tác (CN04) | Hai `journalLineId` | Số mở từng khoản, đúng đối tượng và loại tiền | v13 CN04; `OffsettingReceivableAgainstPayable…` |
+
+Hàng chờ theo đơn (`OrderFlowService.WorklistAsync`) nạp theo lô 100 đơn; hồ sơ từng đơn và hàng chờ dùng chung một phép tính nên không lệch nhau (`OrderWorklist_LoadsInBatches…`).
