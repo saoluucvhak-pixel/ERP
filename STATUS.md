@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Kiểu giao diện kính mờ và bảng màu — 24/12/2026
+
+ba kiểu kính với ba ảnh nền, tám bảng màu phẳng, sáng, tối, theo máy; chọn ở nút "Giao diện", lưu theo máy; bản in không đổi. Không migration, không đổi API. Chi tiết: `docs/audit/2026-12-24-glass-themes.md`.
+
 ## Ô số, form, bảng, lint, cỡ gói giao diện — 24/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — ô số hai cách hiểu kể cả số âm, tỷ lệ, số giờ, đơn giá ngoại tệ, dán từ Excel; bỏ hết hộp `confirm` của trình duyệt; 71 bảng rộng có vùng cuộn; lint 0; chunk `index` 314 kB. Không migration. Chi tiết: `docs/audit/2026-12-24-input-tables-lint.md`.

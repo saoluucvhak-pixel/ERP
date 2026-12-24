@@ -1,4 +1,5 @@
 import { setDistinctApprover, useDistinctApprover } from './approval'
+import { AppearanceButton } from './Appearance'
 import { AskHost } from './AskHost'
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { get, post, session, setForbiddenHandler, setSessionExpiredHandler } from './api'
@@ -266,7 +267,7 @@ export default function App() {
     try { await post('/auth/logout') } catch { /* already expired */ }
     session.setToken(null); session.setCompany(null); setCompanyId(null); setLoaded(null); setSystemAdmin(false); setToken(null); setMustChange(false)
   }
-  if (!token) return <Login expired={expired} onLogin={t => { session.setToken(t); setToken(t); setExpired(false); setMustChange(false) }} />
+  if (!token) return <><Login expired={expired} onLogin={t => { session.setToken(t); setToken(t); setExpired(false); setMustChange(false) }} /><AppearanceButton className="skin-corner" /></>
   if (mustChange) return <FirstPassword onDone={() => setMustChange(false)} onLogout={logout} />
   if (companies === null) return <div className="login"><div className="panel"><span className="muted">Đang tải…</span></div></div>
   if (systemAdmin) {
@@ -329,6 +330,7 @@ export default function App() {
         <QuickAdd />
         {modules.map(m => <button key={m.key} className={m.key === module.key ? 'active' : ''} onClick={() => openModule(m.key)}>
           <span className="nav-icon" aria-hidden>{m.icon}</span>{m.label}{moduleCount(m) > 0 && <span className="nav-count" aria-label={`${moduleCount(m)} việc đang chờ`}>{moduleCount(m)}</span>}</button>)}
+        <AppearanceButton />
         <button onClick={switchCompany}>Đổi công ty</button>
         <button onClick={logout}>Đăng xuất</button>
       </nav>
