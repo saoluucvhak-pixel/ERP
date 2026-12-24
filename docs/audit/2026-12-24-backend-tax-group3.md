@@ -56,7 +56,15 @@ Trạng thái: `AWAITING_REAL_DATA_VALIDATION`. Chỉ thử bằng dữ liệu g
 
 ## Kiểm thử
 
-@@TESTS@@
+| Bộ | Kết quả |
+|---|---|
+| Domain | 162/162 |
+| Tích hợp SQLite | 699/699 |
+| Tích hợp PostgreSQL 16 | 699/699 |
+| Giao diện (`npm test`) | 174/174, build đạt, lint 0 |
+| Trình duyệt (toàn bộ 18 tệp) | 99/99 |
+
+Thử làm hỏng cùng lúc bốn chỗ trong mã (đọc lẫn phụ lục XML, lỗ hết hạn, thu nhập nơi trước, cảnh báo sau khi xuất): cả bốn ca tương ứng đều báo đỏ, sau đó đã trả lại mã.
 
 Ca mới: `ReverseProxyTests.cs`, `AttachmentStorageTests.cs`, `TradeTests.FxCashPlan.cs`, `Tt99InterimTests.cs`, `TaxAppendixTests.cs`, `ReportFormulaTests.cs`, `taxappendix.test.ts`, `tax.e2e.mjs`, `queue.e2e.mjs`.
 
