@@ -126,7 +126,8 @@ test('6.8: ảnh báo sự cố gửi lỗi thì chỉ gửi lại đúng ảnh 
   await page.locator('section', { hasText: 'Báo sự cố' }).locator('input[type=file]').setInputFiles([{ name: 'tot.png', mimeType: 'image/png', buffer: png }, { name: 'hong.png', mimeType: 'image/png', buffer: png }])
   await page.locator('textarea').fill('Máy kêu to')
   await page.getByRole('button', { name: 'Gửi báo sự cố' }).click()
-  const retry = page.getByRole('button', { name: 'Gửi lại 1 ảnh' }); await retry.waitFor()
+  const retry = page.getByRole('button', { name: 'Gửi lại 1 ảnh' })
+  await visible(page, 'text=hong.png: không gửi được')   // nút đã hiện (khóa) từ lúc ảnh này còn đang gửi: phải chờ lần gửi đầu hỏng hẳn rồi mới cho đường truyền tốt lại
   fail = false
   await retry.click()
   await retry.waitFor({ state: 'detached' })
