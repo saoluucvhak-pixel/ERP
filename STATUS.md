@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Nhóm 3: reverse proxy, tệp đính kèm, kế hoạch tiền ngoại tệ, mẫu TT99 còn thiếu, phụ lục thuế — 24/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chỉ tin `X-Forwarded-*` từ proxy đã khai; tệp đính kèm ghi tạm rồi mới xác nhận, tệp mồ côi vào thư mục cách ly; kế hoạch tiền quy đổi theo tỷ giá hiện hành; đủ bộ mẫu TT99 giữa niên độ và không hoạt động liên tục; phụ lục 03-1A, 03-2, 05-1, 05-2, 05-3 và so XML có phụ lục. Không migration. Chưa thử với tệp HTKK thật. Chi tiết: `docs/audit/2026-12-24-backend-tax-group3.md`.
+
 ## Prompt V13.5: sửa sai theo trạng thái, nhập nhanh, bộ lọc, số mẫu — 24/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — sửa nháp, thu hồi, nhân bản, ngừng dùng danh mục; xem trước lệnh hàng loạt; Enter, dán từ Excel, lưu bộ lọc, tìm không dấu, nhắc nghi trùng; tuổi nợ tách khoản chưa có hạn và đến hạn hôm nay. Không migration. **Chưa làm:** phân bổ chi phí mua vào giá hàng, sửa nháp hóa đơn thay thế hoặc điều chỉnh, lọc OR. Chi tiết và số liệu kiểm thử: `docs/audit/2026-12-24-v13-5-edit-undo-input.md`.
