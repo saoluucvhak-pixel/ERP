@@ -1,0 +1,47 @@
+import { addMoney, formatDate, formatMoney } from './money.ts'
+import type { Cell, Column, Section } from './xlsx.ts'
+
+export interface FxExplainRow { kind: 'Receipt' | 'Payment' | 'Offset' | 'Revaluation'; journalLineId: string | null; accountCode: string; partnerCode: string | null; originNumber: string | null; date: string; dueDate: string | null
+  currency: string; foreign: string; bookRate: string | null; before: string; rate: string | null; after: string; discount: string; difference: string; reversal: boolean; voucherId: string | null; voucherNumber: string | null; note: string | null }
+interface Missing { accountCode: string; partnerCode: string | null; originNumber: string | null; currency: string; foreign: string; book: string }
+export interface FxExplanation { from: string; to: string; functionalCurrency: string; rows: FxExplainRow[]
+  totals: { currency: string; realizedGain: string; realizedLoss: string; unrealizedGain: string; unrealizedLoss: string }[]
+  realizedGain: string; realizedLoss: string; unrealizedGain: string; unrealizedLoss: string; net: string
+  excluded: (Missing & { date: string; reason: string; by: string })[]; revaluedAtEnd: boolean; missing: Missing[]
+  roundings: { voucherNumber: string; item: string; currency: string; foreign: string; rate: string; amount: string; rounding: string }[]
+  checks: { name: string; accounts: string[]; explained: string; ledger: string; difference: string; other: string; otherEntries: { voucherId: string; voucherNumber: string; date: string; description: string; amount: string }[]; closed: string }[]
+  sources: { date: string; source: string; rates: { currency: string; debitBalanceRate: string; creditBalanceRate: string }[]; voucherId: string | null; voucherNumber: string | null }[] }
+
+const KIND = { Receipt: 'Thu, đã thực hiện', Payment: 'Chi, đã thực hiện', Offset: 'Bù trừ, đã thực hiện', Revaluation: 'Đánh giá lại' }
+export const fxRowVi = (r: Pick<FxExplainRow, 'kind' | 'reversal'>) => KIND[r.kind] + (r.reversal ? ' (đảo)' : '')
+const n = (header: string): Column => ({ header, numeric: true })
+const t = (header: string, width = 14): Column => ({ header, width })
+
+/** Cùng một bộ số cho màn, bản in và Excel. Không có dòng cộng nguyên tệ vì mỗi loại tiền là một đơn vị khác nhau. */
+export function fxExport(x: FxExplanation): { subtitle: string; warnings: string[]; columns: Column[]; rows: Cell[][]; totals: Cell[][]; sections: Section[] } {
+  const off = x.checks.filter(c => c.difference !== '0')
+  const warnings = [
+    ...(off.length ? [`Bảng chưa khớp sổ cái: ${off.map(c => `${c.name} lệch ${formatMoney(c.difference)}`).join('; ')}.`] : []),
+    ...(x.missing.length ? [`Còn ${x.missing.length} khoản ngoại tệ chưa đánh giá lại tại ngày ${formatDate(x.to)}; số đánh giá lại chưa đủ kỳ.`] : []),
+  ]
+  const sections: Section[] = [
+    { name: 'Tổng hợp theo loại tiền', columns: [t('Loại tiền'), n('Lãi đã thực hiện'), n('Lỗ đã thực hiện'), n('Lãi đánh giá lại'), n('Lỗ đánh giá lại')],
+      rows: x.totals.map(r => [r.currency, r.realizedGain, r.realizedLoss, r.unrealizedGain, r.unrealizedLoss]), totals: [['Cộng', x.realizedGain, x.realizedLoss, x.unrealizedGain, x.unrealizedLoss]] },
+    { name: 'Đối chiếu sổ cái', columns: [t('Nhóm', 30), t('Tài khoản'), n('Theo bảng này'), n('Theo sổ cái'), n('Lệch'), n('Phát sinh khác'), n('Đã kết chuyển')],
+      rows: x.checks.map(c => [c.name, c.accounts.join(', '), c.explained, c.ledger, c.difference, c.other, c.closed]) },
+    { name: 'Khoản không đánh giá lại', columns: [t('Ngày'), t('TK'), t('Đối tượng'), t('Chứng từ gốc'), t('Loại tiền'), n('Nguyên tệ'), n('Giá trị ghi sổ'), t('Lý do', 36), t('Người chọn', 24)],
+      rows: x.excluded.map(e => [e.date, e.accountCode, e.partnerCode, e.originNumber, e.currency, e.foreign, e.book, e.reason, e.by]) },
+    { name: 'Khoản chưa đánh giá lại', columns: [t('TK'), t('Đối tượng'), t('Chứng từ gốc'), t('Loại tiền'), n('Nguyên tệ'), n('Giá trị ghi sổ')], rows: x.missing.map(e => [e.accountCode, e.partnerCode, e.originNumber, e.currency, e.foreign, e.book]) },
+    { name: 'Làm tròn', columns: [t('Bút toán'), t('Khoản'), t('Loại tiền'), n('Nguyên tệ'), n('Tỷ giá'), n('Số ghi sổ'), n('Làm tròn')], rows: x.roundings.map(e => [e.voucherNumber, e.item, e.currency, e.foreign, e.rate, e.amount, e.rounding]) },
+    { name: 'Nguồn tỷ giá', columns: [t('Ngày'), t('Nguồn', 36), t('Loại tiền'), n('Tỷ giá số dư Nợ'), n('Tỷ giá số dư Có'), t('Bút toán')], rows: x.sources.flatMap(s => s.rates.map(r => [s.date, s.source, r.currency, r.debitBalanceRate, r.creditBalanceRate, s.voucherNumber])) },
+  ]
+  // Không có ghi chú nào thì bỏ cột, để bảng vừa một khổ ngang.
+  const notes = x.rows.some(r => r.note)
+  return {
+    subtitle: `Từ ngày ${formatDate(x.from)} đến ngày ${formatDate(x.to)}. Đơn vị: ${x.functionalCurrency}. Chênh lệch ròng ${formatMoney(x.net)}`, warnings,
+    columns: [t('Chứng từ gốc'), t('Đối tượng'), t('Loại', 24), t('Ngày'), t('TK'), t('Hạn'), t('Loại tiền'), n('Nguyên tệ'), n('Tỷ giá ghi sổ'), n('Giá trị trước'), n('Tỷ giá áp dụng'), n('Giá trị sau'), n('Chiết khấu'), n('Chênh lệch'), t('Bút toán'), ...(notes ? [t('Ghi chú', 36)] : [])],
+    rows: x.rows.map(r => [r.originNumber, r.partnerCode, fxRowVi(r), r.date, r.accountCode, r.dueDate, r.currency, r.foreign, r.bookRate, r.before, r.rate, r.after, r.discount, r.difference, r.voucherNumber, ...(notes ? [r.note] : [])]),
+    totals: x.rows.length ? [['Cộng', '', '', '', '', '', '', null, null, null, null, null, addMoney(x.rows.map(r => r.discount)), addMoney(x.rows.map(r => r.difference)), '', ...(notes ? [''] : [])]] : [],
+    sections: sections.filter(s => s.rows.length > 0),
+  }
+}

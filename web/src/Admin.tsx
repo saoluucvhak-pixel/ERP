@@ -15,7 +15,7 @@ interface Me { id: string; userName: string; fullName: string; isSystemAdmin: bo
 interface Grant { companyId: string; companyCode: string; roleCode: string; roleName: string }
 interface UserRow { id: string; userName: string; fullName: string; isActive: boolean; isSystemAdmin: boolean; lockedUntil: string | null; grants: Grant[] }
 interface RoleRow { code: string; name: string; permissions: string[] }
-interface Company { id: string; code: string; name: string; requireDistinctApprover: boolean }
+interface Company { id: string; code: string; name: string; requireDistinctApprover: boolean; taxCode?: string | null; address?: string | null }
 interface BackupInfo { fileName: string; size: number; createdAt: string; databaseBytes: number; databaseSha256: string; note: string }
 interface Verification { fileName: string; integrity: string; systemAuditChainOk: boolean; isValid: boolean; restoredPath: string | null; restoredDatabase: string | null; restoredAttachmentsPath: string | null; attachmentCount: number; missingAttachments: number
   companies: { companyCode: string; vouchers: number; journalEntries: number; brokenAuditSeq: number | null }[] }
@@ -148,12 +148,18 @@ function Companies({ reload, onChange }: { reload: number; onChange: () => void 
   const { busy, error, run } = useAction()
   const load = useCallback(() => run(async () => { setList(await get<Company[]>('/admin/companies')); setSolo((await get<AccessInfo>('/admin/access-mode')).solo && (await get<UserRow[]>('/admin/users')).filter(u => u.isActive).length === 1); setRegimes(await get<RegimeVersion[]>('/admin/regime-versions')) }), [run])
   useEffect(() => { load() }, [load, reload])
+  const editProfile = async (c: Company) => {
+    const v = await askForm({ title: `Hồ sơ công ty ${c.code}`, ok: 'Lưu', note: 'Tên, mã số thuế, địa chỉ in ở đầu chứng từ và báo cáo. Chứng từ đã ghi sổ giữ thông tin lúc ghi sổ khi in lại.', fields: [
+      { key: 'name', label: 'Tên công ty', initial: c.name }, { key: 'taxCode', label: 'Mã số thuế', initial: c.taxCode ?? '', optional: true }, { key: 'address', label: 'Địa chỉ', initial: c.address ?? '', optional: true }] })
+    if (v) run(async () => { await put(`/admin/companies/${c.id}`, { name: v.name, taxCode: v.taxCode || null, address: v.address || null }); await load(); onChange(); setInfo(`Đã lưu hồ sơ công ty ${c.code}.`) })
+  }
   return (
     <section className="panel">
       <h3>Công ty</h3>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
-      <table className="grid"><tbody>{list.map(c => <tr key={c.id}><td>{c.code}</td><td>{c.name}</td></tr>)}</tbody></table>
+      <table className="grid"><thead><tr><th>Mã</th><th>Tên công ty</th><th>Mã số thuế</th><th>Địa chỉ</th><th /></tr></thead>
+        <tbody>{list.map(c => <tr key={c.id}><td>{c.code}</td><td>{c.name}</td><td>{c.taxCode}</td><td>{c.address ?? <span className="muted">chưa khai</span>}</td><td><button disabled={busy} onClick={() => editProfile(c)}>Sửa hồ sơ</button></td></tr>)}</tbody></table>
       <div className="form-row" style={{ marginTop: 8 }}>
         <label>Mã <input value={f.code} onChange={e => setF(x => ({ ...x, code: e.target.value.toUpperCase() }))} /></label>
         <label style={{ flex: 1 }}>Tên công ty <input value={f.name} onChange={e => setF(x => ({ ...x, name: e.target.value }))} /></label>

@@ -130,3 +130,9 @@ test('tên trang tính không trùng sau khi cắt 31 ký tự và bỏ ký tự
   assert.equal(new Set(names.map(n => n.toLowerCase())).size, 5)
   assert.ok(names.every(n => n.length <= 31 && n && !/[\\/?*[\]:]/.test(n)))
 })
+
+test('Bảng phụ nằm ở trang riêng, đủ dòng, được nêu ở trang trình bày', () => {
+  const f = parts(buildReport('Tỷ giá', [{ header: 'Mã' }], [['A']], { ...INFO, sections: [{ name: 'Làm tròn', columns: [{ header: 'CT' }, { header: 'Lệch', numeric: true }], rows: [['PT1', '0.35'], ['PT2', '-0.5']] }] }))
+  assert.match(f.get('xl/workbook.xml')!, /name="Tỷ giá".*name="Dữ liệu".*name="Làm tròn"/)
+  assert.match(f.get('xl/worksheets/sheet3.xml')!, /PT1.*<v>0\.35<\/v>.*PT2.*<v>-0\.5<\/v>/); assert.match(f.get('xl/worksheets/sheet1.xml')!, /Làm tròn \(2 dòng\)/)
+})

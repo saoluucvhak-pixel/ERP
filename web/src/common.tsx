@@ -8,9 +8,13 @@ import type { Done, Info } from './done'
 import { usePermission } from './perms'
 import { ApiError, UncertainError, UNCERTAIN_CODE, post, hasPendingWrite, pendingWrites, pendingReviewNeeded, acknowledgePendingReview, retryPendingWrite, type Account, type Partner } from './api'
 import { formatMoney } from './money'
-import { PrintCompany, PrintJob } from './print'
+import { PrintJob } from './print'
+import { loadTablePrint, sheetStyle } from './printdata'
+import { LegalHead, Signs } from './printdoc'
+import { PrintedAt } from './printedat'
+import { hasLongWord, planTable, type TablePlan } from './printlayout'
 import { exportFileName } from './exportfile'
-import { downloadReport, exportText, type Cell, type Column } from './xlsx'
+import { downloadReport, exportText, type Cell, type Column, type Section } from './xlsx'
 
 /**
  * Thanh trạng thái của chứng từ (kiểu Odoo): các bước theo thứ tự, bước hiện tại tô đậm, các bước đã qua đánh dấu; trạng thái dừng ngoài luồng
@@ -49,13 +53,14 @@ export interface TableData { rows: Cell[][]; totals?: Cell[][] }
  * Nút "Xuất Excel" và "In" của một bảng. Hai nút dùng cùng một tập dòng, tên công ty, kỳ và cảnh báo.
  * `rows` là các dòng đang có trên màn. Danh sách phân trang phải truyền `load` để lấy đủ mọi trang, kèm `count` là số dòng của cả tập (hiện cạnh nút).
  */
-export function ExportButton({ fileName, sheet, columns, rows, disabled, title, subtitle, fetchRows, load, count, chosen, totals, warnings, status, sensitive, company }:
+export function ExportButton({ fileName, sheet, columns, rows, disabled, title, subtitle, fetchRows, load, count, chosen, totals, warnings, status, sensitive, company, sections }:
   { fileName: string; sheet: string; columns: Column[]; rows: Cell[][]; disabled?: boolean; title?: string; subtitle?: string
     /** Chỉ cho Excel: lấy dòng từ máy chủ ngay lúc xuất (tệp chuyển tiền, dự thảo tờ khai): bị từ chối thì không có tệp. */ fetchRows?: () => Promise<Cell[][]>
     /** Lấy đủ dòng cho cả Excel và In. */ load?: () => Promise<TableData>; count?: number
     /** Bảng gồm các dòng người dùng đã đánh dấu: ghi rõ trên nút để không nhầm với cả danh sách. */ chosen?: boolean
     /** Dòng cộng: in đậm ở bản trình bày, không lẫn vào trang dữ liệu. */ totals?: Cell[][]
     /** Điều người đọc phải biết trước khi dùng số; ghi vào cả tệp lẫn bản in. */ warnings?: string[]
+    /** Bảng phụ (loại trừ, làm tròn, đối chiếu…): trang riêng trong Excel, in tiếp sau bảng chính. */ sections?: Section[]
     /** Trạng thái ghi ở cuối tên tệp (nháp, đã chốt). */ status?: string
     /** Bảng có lương, thu nhập từng người. */ sensitive?: boolean
     /** Tên pháp nhân của bản đã chốt; bỏ trống thì lấy tên hiện nay từ máy chủ. */ company?: string }) {
@@ -68,9 +73,9 @@ export function ExportButton({ fileName, sheet, columns, rows, disabled, title, 
   const exportXlsx = () => run(async () => {
     setInfo('')
     const d = load ? await load() : { rows: fetchRows ? await fetchRows() : rows, totals }
-    const head = await post<{ companyCode: string; companyName: string; taxCode: string | null }>('/exports', { fileName, sheet, rows: d.rows.length, sensitive })
+    const head = await post<{ companyCode: string; companyName: string; taxCode: string | null }>('/exports', { fileName, sheet, rows: d.rows.length + (sections ?? []).reduce((n, s) => n + s.rows.length, 0), sensitive })
     const file = exportFileName(head.companyCode, fileName, status)
-    downloadReport(file, sheet, columns, d.rows, { company: company ?? head.companyName, taxCode: head.taxCode, title: name, subtitle: period, warnings, totals: d.totals, signers: ['Người lập biểu', 'Kế toán trưởng', 'Giám đốc'], at: new Date().toLocaleString('vi-VN') })
+    downloadReport(file, sheet, columns, d.rows, { company: company ?? head.companyName, taxCode: head.taxCode, title: name, subtitle: period, warnings, totals: d.totals, signers: ['Người lập biểu', 'Kế toán trưởng', 'Giám đốc'], at: new Date().toLocaleString('vi-VN'), sections })
     setInfo(`Đã tạo ${file}.xlsx, ${d.rows.length} dòng.`)
   }, { exclusive: true })
   const print = () => run(async () => { setInfo(''); setPrinting(load ? await load() : { rows, totals }) }, { exclusive: true })
@@ -78,7 +83,7 @@ export function ExportButton({ fileName, sheet, columns, rows, disabled, title, 
     {canExport && <button disabled={disabled || busy || n === 0} onClick={exportXlsx}>Xuất Excel{what}</button>}
     <button disabled={disabled || busy || n === 0} onClick={print} title="In bản có tên công ty, tiêu đề, chỗ ký">In{what}</button>
     {!chosen && count !== undefined && count > 0 && <span className="muted">{count} dòng</span>}
-    {printing && <TablePrint company={company} title={name} subtitle={period} warnings={warnings} columns={columns} data={printing} onDone={() => setPrinting(null)} />}
+    {printing && <TablePrint company={company} title={name} subtitle={period} warnings={warnings} columns={columns} data={printing} sections={sections} onDone={() => setPrinting(null)} />}
     {info && !error && <span className="muted" role="status">{info}</span>}
     <ErrorBox error={error} />
   </>
@@ -90,38 +95,33 @@ export function DoneMsg({ done: info }: { done: Info }) {
   return <div className="msg ok" role="status">{done.text}{done.links?.map(l => <button key={l.label} className="link" style={{ marginLeft: 8 }} onClick={() => navStore.go?.(l.screen, l.kind, l.intent)}>{l.label}</button>)}</div>
 }
 
-/** Any report table on paper: company, title, period line, table with repeating header, signatures. Numeric columns use Vietnamese grouping from the exact string. */
-function TablePrint({ company, title, subtitle, warnings, columns, data, onDone }: { company?: string; title: string; subtitle: string; warnings?: string[]; columns: Column[]; data: TableData; onDone: () => void }) {
-  const line = (r: Cell[], i: number, total = false) => <tr key={i} className={total ? 'total' : undefined}>{columns.map((c, j) => {
-    const v = r[j]
-    return <td key={j} className={c.numeric ? 'num' : undefined} style={{ whiteSpace: 'pre-wrap' }}>{v == null ? '' : c.numeric ? formatMoney(v) : exportText(v)}</td>
-  })}</tr>
-  return (
-    <PrintJob onDone={onDone}>
-      <div><b>{company ?? <PrintCompany />}</b></div>
-      <h1>{title.toUpperCase()}</h1>
-      <div className="center">{subtitle}</div>
-      {warnings?.map(w => <div key={w} className="center"><b>Lưu ý: {w}</b></div>)}
+const printText = (v: Cell, c: Column) => (v == null ? '' : c.numeric ? formatMoney(v) : exportText(v))
+/** Bảng số liệu trên giấy: khổ và cỡ chữ theo bề rộng bảng, quá rộng thì tách nhóm cột và lặp cột khóa. Dòng cộng chỉ in ở cuối; bảng phụ in sau bảng chính; ô ký ở cuối cùng. */
+function TablePrint({ company, title, subtitle, warnings, columns, data, sections = [], onDone }: { company?: string; title: string; subtitle: string; warnings?: string[]; columns: Column[]; data: TableData; sections?: Section[]; onDone: () => void }) {
+  return <PrintJob onDone={onDone} load={loadTablePrint} label={title}>{d => {
+    const head = company ? { name: company, taxCode: null, address: null } : d.facts.company
+    let main: TablePlan['orientation'] | undefined   // bảng phụ theo khổ của bảng chính để in nối tiếp, không bỏ trống nửa trang
+    const sheets = [{ name: '', columns, ...data }, ...sections].flatMap(t => {
+      const all = [...t.rows, ...(t.totals ?? [])].map(r => t.columns.map((c, i) => printText(r[i], c))), plan = planTable(t.columns, all, main ? { ...d.layout, orientation: main } : d.layout)
+      main ??= plan.orientation
+      return plan.parts.map((part, k) => ({ t, all, plan, part, k }))
+    })
+    return sheets.map(({ t, all, plan, part, k }, at) => <div key={at} className={`${t.name && k === 0 ? 'part' : 'copy'} ${d.layout.color}`} style={sheetStyle(d.layout, plan.orientation, plan.fontSize)}>
+      {!t.name && <LegalHead company={head} layout={d.layout} />}
+      {t.name ? <h2>{t.name}</h2> : <><h1>{title.toUpperCase()}</h1><div className="center">{subtitle}</div></>}
+      {at === 0 && warnings?.map(w => <div key={w} className="center"><b>Lưu ý: {w}</b></div>)}
+      {plan.parts.length > 1 && <div className="center"><i>Phần cột {k + 1}/{plan.parts.length}. Bảng rộng nên tách cột, ghép các phần theo {part.filter(i => plan.parts.every(p => p.includes(i))).map(i => `"${t.columns[i].header}"`).join(' và ')}.</i></div>}
       <table>
-        <thead><tr>{columns.map((c, i) => <th key={i}>{c.header}</th>)}</tr></thead>
-        <tbody>{data.rows.map((r, i) => line(r, i))}{data.totals?.map((r, i) => line(r, data.rows.length + i, true))}</tbody>
+        <thead><tr>{part.map(i => <th key={i}>{t.columns[i].header}</th>)}</tr></thead>
+        <tbody>{all.map((r, j) => <tr key={j} className={j >= t.rows.length ? 'total' : undefined}>{part.map(i => <td key={i} className={t.columns[i].numeric ? 'num' : hasLongWord(r[i]) ? 'text' : undefined} style={{ whiteSpace: t.columns[i].numeric ? undefined : 'pre-wrap' }}>{r[i]}</td>)}</tr>)}
+          {all.length === 0 && <tr><td colSpan={part.length} className="center">Không có dòng nào.</td></tr>}</tbody>
       </table>
-      <div className="signs"><div><b>Người lập biểu</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-      <div className="foot">{PRODUCT_NAME} · {data.rows.length} dòng · in lúc <PrintedAt />. Mẫu in nội bộ, không phải mẫu sổ hay báo cáo pháp định.</div>
-    </PrintJob>
-  )
+      <div className="close">{at === sheets.length - 1 && <Signs signers={d.layout.signers ?? TABLE_SIGNERS} />}
+      {(at === sheets.length - 1 || !t.name) && <div className="foot">{d.layout.footer && <div>{d.layout.footer}</div>}{PRODUCT_NAME} · {data.rows.length} dòng · in lúc <PrintedAt />. Mẫu in nội bộ, không phải mẫu sổ hay báo cáo pháp định.</div>}</div>
+    </div>)
+  }}</PrintJob>
 }
-
-/** Print timestamp: refreshed right before the browser prints, so the footer shows when it was printed, not when the sheet was mounted. */
-export function PrintedAt() {
-  const [at, setAt] = useState(() => new Date().toLocaleString('vi-VN'))
-  useEffect(() => {
-    const refresh = () => setAt(new Date().toLocaleString('vi-VN'))
-    window.addEventListener('beforeprint', refresh)
-    return () => window.removeEventListener('beforeprint', refresh)
-  }, [])
-  return <>{at}</>
-}
+const TABLE_SIGNERS = [{ title: 'Người lập biểu', note: 'Ký, họ tên' }, { title: 'Kế toán trưởng', note: 'Ký, họ tên' }, { title: 'Giám đốc', note: 'Ký, họ tên, đóng dấu' }]
 
 /** Modal dialog: Esc or the backdrop closes it (unless busy); focus moves into it and Tab stays inside it; Enter in a field runs onSubmit (pass it only when the form is valid). */
 export function Modal({ title, onClose, children, footer, busy, onSubmit, quick }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; busy?: boolean; onSubmit?: () => void; quick?: boolean }) {

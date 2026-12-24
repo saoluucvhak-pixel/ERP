@@ -9,7 +9,7 @@ import { STATUS_VI, TYPE_VI } from './labels'
 import { useAction, useCatalog } from './hooks'
 import { voucherLink } from './done'
 import { useUnsavedWhenChanged } from './unsaved'
-import { addMoney, daysBefore, formatDate, formatMoney, parseMoney, today } from './money'
+import { attachedCount, addMoney, daysBefore, formatDate, formatMoney, parseMoney, today } from './money'
 import { who } from './approval'
 import { enterMoves } from './enternav'
 
@@ -46,9 +46,10 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
   const [partnerId, setPartnerId] = useState(voucher?.partnerId ?? from?.partnerId ?? '')
   const [cpName, setCpName] = useState(voucher?.counterpartyName ?? '')
   const [cpUnit, setCpUnit] = useState(voucher?.counterpartyUnit ?? '')
+  const [attached, setAttached] = useState(voucher?.attachedCount?.toString() ?? '')
   const [mainAccountId, setMainAccountId] = useState(voucher?.mainAccountId ?? '')
   const [lines, setLines] = useState<DocLine[]>(voucher ? linesOf(voucher) : [blank()])
-  useUnsavedWhenChanged([type, event, date, description, partnerId, cpName, cpUnit, mainAccountId, lines], !!voucher)   // phiếu đang sửa do màn gọi quản lý
+  useUnsavedWhenChanged([type, event, date, description, partnerId, cpName, cpUnit, attached, mainAccountId, lines], !!voucher)   // phiếu đang sửa do màn gọi quản lý
   const [created, setCreated] = useState<Voucher | null>(null)
   const [balance, setBalance] = useState<string | null>(null)
   const [recent, setRecent] = useState<Voucher[]>([])
@@ -103,13 +104,13 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
     if (problem) { setError(new Error(problem)); return }
     const body = {
       documentType: type, businessEvent: event, voucherDate: voucher?.voucherDate ?? date, postingDate: date, description,
-      partnerId: partnerId || null, mainAccountId: mainAccountId || null, counterpartyName: cpName.trim() || null, counterpartyUnit: cpUnit.trim() || null,
+      partnerId: partnerId || null, mainAccountId: mainAccountId || null, counterpartyName: cpName.trim() || null, counterpartyUnit: cpUnit.trim() || null, attachedCount: attachedCount(attached),
       lines: lines.map((l, i) => ({ amount: amounts[i], counterAccountId: ev.needsCounter ? l.counterAccountId || null : null, settleJournalLineId: l.settle || null, description: l.description || null, dueDate: l.dueDate ?? null })),
     }
     if (voucher) { await put(`/documents/${voucher.id}?rowVersion=${voucher.rowVersion}`, body); onDone?.(); return }
     const v = await post<Voucher>('/documents', body)
     setCreated(v)
-    setLines([blank()])
+    setLines([blank()]); setAttached('')
   })
 
   const upd = (i: number, p: Partial<DocLine>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
@@ -150,6 +151,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
           <label>Họ tên người {outflow ? 'nhận' : 'nộp'} tiền<input value={cpName} maxLength={200} onChange={e => setCpName(e.target.value)} placeholder={partners.find(p => p.id === partnerId)?.name ?? 'nếu khác đối tượng'} /></label>
           <label>Đơn vị / địa chỉ<input value={cpUnit} maxLength={300} onChange={e => setCpUnit(e.target.value)} placeholder={partners.find(p => p.id === partnerId)?.address ?? ''} /></label>
           <label style={{ flex: 1, minWidth: 220 }}>Diễn giải<input value={description} onChange={e => setDescription(e.target.value)} /></label>
+          <label title="In ở dòng Kèm theo … chứng từ gốc. Để trống nếu chưa biết.">Số chứng từ gốc kèm theo<input inputMode="numeric" style={{ width: 90 }} value={attached} onChange={e => setAttached(e.target.value)} /></label>
         </div>
         <div className="scroll"><table className="grid">
           <thead><tr><th>#</th><th className="num">Số tiền</th>{ev.needsCounter && <th>TK đối ứng</th>}{ev.needsPartner && <th>Thanh toán cho chứng từ</th>}<th>Diễn giải</th><th /></tr></thead>

@@ -122,6 +122,9 @@ function dataSheet(st: Styles, columns: Column[], rows: Cell[][], w: number[], d
     (filter ? `<autoFilter ref="A1:${colName(columns.length - 1)}${rows.length + 1}"/>` : '') + '</worksheet>'
 }
 
+/** Bảng phụ đi kèm bảng chính: một trang dữ liệu riêng trong Excel, một bảng riêng ở bản in. */
+export interface Section { name: string; columns: Column[]; rows: Cell[][]; totals?: Cell[][] }
+
 export interface ReportInfo {
   company: string; taxCode?: string | null; title: string; subtitle?: string
   /** Những điều người đọc phải biết trước khi dùng số: chưa đủ số, chưa khóa, chỉ là phần đã lọc… */
@@ -130,6 +133,7 @@ export interface ReportInfo {
   totals?: Cell[][]
   signers?: string[]
   at?: string
+  sections?: Section[]
 }
 
 /** Khổ A4 dọc hay ngang và số trang ngang: cỡ chữ in không nhỏ hơn khoảng 9 pt (thu tối đa còn 82%). */
@@ -222,20 +226,24 @@ export function buildReport(sheetName: string, columns: Column[], rows: Cell[][]
   const st = new Styles(), w = widths(columns, [...rows, ...(info.totals ?? [])])
   const chunk = maxRows - 1, pieces: Cell[][][] = []
   for (let i = 0; i === 0 || i < rows.length; i += chunk) pieces.push(rows.slice(i, i + chunk))
-  const [shown, ...names] = sheetNames([sheetName, ...pieces.map(() => 'Dữ liệu')])
+  const extra = info.sections ?? []
+  const [shown, ...rest] = sheetNames([sheetName, ...pieces.map(() => 'Dữ liệu'), ...extra.map(s => s.name)]), names = rest.slice(0, pieces.length), extraNames = rest.slice(pieces.length)
   const rounded = [...rows, ...(info.totals ?? [])].reduce((n, r) => n + columns.filter((c, i) => { const v = r[i]; return c.numeric && v != null && NUM.test(v) && !exact(canonical(v)) }).length, 0)
   // Không đủ chỗ cho phần đầu và dòng cộng trên một trang thì trang trình bày chỉ liệt kê phạm vi, số liệu ở các trang dữ liệu.
   const split = pieces.length > 1 || rows.length + 40 > MAX_ROWS
   const notes = [`Số dòng: ${rows.length}${info.at ? `. Tạo lúc ${info.at}` : ''}`,
     ...(rounded ? [`${rounded} ô có hơn 15 chữ số có nghĩa được ghi nguyên văn dạng chữ, vì Excel chỉ giữ 15 chữ số; các ô này không vào phép cộng của Excel.`] : []),
-    ...(split ? pieces.map((p, i) => `${names[i]}: dòng ${i * chunk + 1} đến ${i * chunk + p.length}`) : [])]
+    ...(split ? pieces.map((p, i) => `${names[i]}: dòng ${i * chunk + 1} đến ${i * chunk + p.length}`) : []),
+    ...(extra.length ? [`Bảng phụ ở các trang: ${extra.map((s, i) => `${extraNames[i]} (${s.rows.length} dòng)`).join(', ')}`] : [])]
   const front = shownSheet(st, columns, split ? [] : rows, w, info, notes)
   const q = (n: string) => `'${esc(n.replace(/'/g, "''"))}'!`, end = colName(columns.length - 1)
   const across = paper(w).across > 1 ? `${q(shown)}$A:$A,` : ''
   const defined = names.map((n, i) => `<definedName name="_xlnm._FilterDatabase" localSheetId="${i + 1}" hidden="1">${q(n)}$A$1:$${end}$${pieces[i].length + 1}</definedName>`).join('') +
+    extra.map((s, i) => `<definedName name="_xlnm._FilterDatabase" localSheetId="${i + 1 + names.length}" hidden="1">${q(extraNames[i])}$A$1:$${colName(s.columns.length - 1)}$${s.rows.length + 1}</definedName>`).join('') +
     `<definedName name="_xlnm.Print_Area" localSheetId="0">${q(shown)}$A$1:$${end}$${front.last}</definedName>` +
     `<definedName name="_xlnm.Print_Titles" localSheetId="0">${across}${q(shown)}$${front.headRow}:$${front.headRow}</definedName>`
-  return workbook([{ name: shown, xml: front.xml }, ...pieces.map((p, i) => ({ name: names[i], xml: dataSheet(st, columns, p, w) }))], st, defined)
+  return workbook([{ name: shown, xml: front.xml }, ...pieces.map((p, i) => ({ name: names[i], xml: dataSheet(st, columns, p, w) })),
+    ...extra.map((s, i) => ({ name: extraNames[i], xml: dataSheet(st, s.columns, s.rows, widths(s.columns, s.rows)) }))], st, defined)
 }
 
 /** Zip archive with STORE entries (no compression), UTF-8 names. */

@@ -18,3 +18,5 @@ export function cells(r: Run, l: RunLine): (string | null)[] {
   return r.compareFrom ? now.flatMap((v, i) => [v, then[i] ?? null]) : now
 }
 export const hasValue = (l: RunLine) => l.value !== null || (l.values ?? []).some(v => v !== null)
+/** Báo cáo tình hình tài chính (B01 của các chế độ, cả bản giữa niên độ): số tại một ngày, không phải số của một kỳ. */
+export const isAtDate = (code: string) => /^B01/i.test(code)

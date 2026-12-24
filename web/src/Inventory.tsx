@@ -9,6 +9,7 @@ import { countStockDocs } from './stockdocs'
 import { AccountSelect, DoneMsg, ErrorBox, ExportButton, Modal, PartnerSelect, FlowStrip } from './common'
 import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
+import { StockPrint } from './DocPrints'
 import { PrintCompany, PrintJob } from './print'
 import { voucherLink, type Done } from './done'
 import { confirmDiscard, useDraftGuard } from './unsaved'
@@ -272,7 +273,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
           columns={[{ header: 'Ngày' }, { header: 'Số' }, { header: 'Loại' }, { header: 'Kho' }, { header: 'Diễn giải', width: 40 }, { header: 'Trạng thái' }]}
           rows={exportRows(list)} />
       </div>
-      {sel && <StockDocDetail doc={sel} warehouses={warehouses} items={items} partners={partners} accounts={accounts} />}
+      {sel && <StockDocDetail doc={sel} warehouses={warehouses} items={items} accounts={accounts} />}
       <div className="scroll">
         <table className="grid">
           <thead><tr><th>Ngày</th><th>Số</th><th>Loại</th><th>Kho</th><th>Diễn giải</th><th>Trạng thái</th><th /></tr></thead>
@@ -300,10 +301,9 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
 }
 
 /** Chi tiết một phiếu kho + in Phiếu nhập kho / xuất kho / điều chuyển (mẫu in nội bộ). */
-function StockDocDetail({ doc: d, warehouses, items, partners, accounts }: { doc: StockDoc; warehouses: Warehouse[]; items: Item[]; partners: { id: string; code: string; name: string }[]; accounts: { id: string; code: string }[] }) {
+function StockDocDetail({ doc: d, warehouses, items, accounts }: { doc: StockDoc; warehouses: Warehouse[]; items: Item[]; accounts: { id: string; code: string }[] }) {
   const wh = (id: string | null) => { const w = warehouses.find(x => x.id === id); return w ? `${w.code} – ${w.name}` : '' }
   const it = (id: string) => items.find(x => x.id === id)
-  const par = partners.find(p => p.id === d.partnerId)
   // Phiếu xuất / chuyển không có giá trị nhập tay: lấy giá trị đã tính trong sổ kho. "Chờ tính giá" chỉ khi sổ kho thật sự chưa có giá.
   const { error, run } = useAction()
   const [printing, setPrinting] = useState(false)
@@ -312,14 +312,11 @@ function StockDocDetail({ doc: d, warehouses, items, partners, accounts }: { doc
   useEffect(() => { if (booked) run(() => fetchValues(() => get(`/stock-documents/${d.id}/values`))) }, [run, fetchValues, booked, d.id])
   const valueOf = (l: StockDoc['lines'][number]) => l.amount ?? costed?.find(v => v.lineNo === l.lineNo)?.value ?? null
   const waiting = booked && !costed ? 'đang tải…' : 'chờ tính giá'
-  const total = addMoney(d.lines.map(l => valueOf(l) ?? '0'))
-  const dd = (s: string) => s.split('-').reverse().join('/')
-  const title = d.type === 'Receipt' ? 'PHIẾU NHẬP KHO' : d.type === 'Issue' ? 'PHIẾU XUẤT KHO' : 'PHIẾU ĐIỀU CHUYỂN KHO'
   return (
     <div className="panel">
       <div className="toolbar">
         <strong>{d.number}</strong> <span className="muted">{TYPE_VI[d.type]} · {wh(d.warehouseId)}{d.toWarehouseId ? ' → ' + wh(d.toWarehouseId) : ''} · {formatDate(d.postingDate)} · {STATUS_VI[d.status] ?? d.status}</span>
-        <span style={{ marginLeft: 'auto' }} /><button onClick={() => setPrinting(true)} disabled={booked && !costed}>In phiếu</button>
+        <span style={{ marginLeft: 'auto' }} /><button onClick={() => setPrinting(true)}>In phiếu</button>
       </div>
       <ErrorBox error={error} />
       <div className="scroll"><table className="grid">
@@ -328,23 +325,7 @@ function StockDocDetail({ doc: d, warehouses, items, partners, accounts }: { doc
           <td className="num">{formatMoney(l.quantity)}</td><td className="num">{valueOf(l) == null ? <span className="muted">{waiting}</span> : formatMoney(valueOf(l))}</td>
           <td>{accounts.find(a => a.id === l.counterAccountId)?.code ?? ''}</td></tr>)}</tbody>
       </table></div>
-      {printing && <PrintJob onDone={() => setPrinting(false)}>
-        <div><b><PrintCompany /></b></div>
-        <h1>{title}</h1>
-        <div className="center">Số: <b>{d.number}</b> · Ngày {dd(d.postingDate)}</div>
-        {d.status !== 'Posted' && <div className="center" style={{ marginTop: 6 }}><span className="stamp">{(STATUS_VI[d.status] ?? d.status).toUpperCase()} — CHƯA GHI SỔ</span></div>}
-        <p>Họ tên người {d.type === 'Receipt' ? 'giao hàng' : 'nhận hàng'}: {par ? `${par.code} – ${par.name}` : '………………………………'}</p>
-        <p>Lý do: {d.description}</p>
-        <p>{d.type === 'Transfer' ? `Từ kho: ${wh(d.warehouseId)} → Đến kho: ${wh(d.toWarehouseId)}` : `Kho: ${wh(d.warehouseId)}`}</p>
-        <table>
-          <thead><tr><th>STT</th><th>Tên, mã vật tư</th><th>ĐVT</th><th>Số lượng</th><th>Thành tiền</th></tr></thead>
-          <tbody>{d.lines.map(l => <tr key={l.lineNo}><td className="center">{l.lineNo}</td><td>{it(l.itemId)?.name} ({it(l.itemId)?.code})</td><td className="center">{it(l.itemId)?.unit}</td>
-            <td className="num">{formatMoney(l.quantity)}</td><td className="num">{valueOf(l) == null ? '' : formatMoney(valueOf(l))}</td></tr>)}</tbody>
-          <tfoot><tr><td colSpan={4}><b>Cộng</b></td><td className="num"><b>{formatMoney(total)}</b></td></tr></tfoot>
-        </table>
-        <div className="signs"><div><b>Người lập phiếu</b><br /><i>(Ký, họ tên)</i></div><div><b>Người {d.type === 'Receipt' ? 'giao' : 'nhận'} hàng</b><br /><i>(Ký, họ tên)</i></div><div><b>Thủ kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div></div>
-        <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu chứng từ theo chế độ kế toán [CẦN XÁC MINH]. Thành tiền phiếu xuất để trống nếu chưa tính giá.</div>
-      </PrintJob>}
+      {printing && <StockPrint doc={d} statusLabel={STATUS_VI[d.status]} onDone={() => setPrinting(false)} />}
     </div>
   )
 }

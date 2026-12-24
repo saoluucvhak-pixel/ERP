@@ -11,6 +11,7 @@ import { ImportData } from './ImportData'
 import { RegimeChangeView } from './RegimeChange'
 import { CompanyBanks } from './BankAccounts'
 import { NumberingView } from './Numbering'
+import { PrintTemplates } from './PrintTemplates'
 import { EntityGroupsButton } from './groupLib'
 import { useGroups } from './groupdata'
 import { formatDate, formatMoney, parseMoney } from './money'
@@ -20,7 +21,7 @@ import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { confirmSimilar } from './similar'
 
-const TABS = { accounts: 'Hệ thống tài khoản', auto: 'Hạch toán tự động', roles: 'Vai trò tài khoản', stock: 'Kho & vật tư', years: 'Năm tài chính', regime: 'Chế độ kế toán', approval: 'Quy trình duyệt', banks: 'Tài khoản ngân hàng', numbering: 'Bộ mã chứng từ', import: 'Nhập từ Excel/CSV' } as const
+const TABS = { accounts: 'Hệ thống tài khoản', auto: 'Hạch toán tự động', roles: 'Vai trò tài khoản', stock: 'Kho & vật tư', years: 'Năm tài chính', regime: 'Chế độ kế toán', approval: 'Quy trình duyệt', banks: 'Tài khoản ngân hàng', numbering: 'Bộ mã chứng từ', print: 'Mẫu in', import: 'Nhập từ Excel/CSV' } as const
 
 /** Thiết lập công ty: catalogue the modules depend on. Codes are the company's own (legal chart [CẦN XÁC MINH TT99]). */
 export function SetupView() {
@@ -37,6 +38,7 @@ export function SetupView() {
       {tab === 'regime' && <RegimeChangeView />}
       {tab === 'banks' && <CompanyBanks />}
       {tab === 'numbering' && <NumberingView />}
+      {tab === 'print' && <PrintTemplates />}
       {tab === 'auto' && <AutoPosting go={setTab} />}
       {tab === 'approval' && <ApprovalPolicy />}
       {tab === 'import' && <ImportData />}
