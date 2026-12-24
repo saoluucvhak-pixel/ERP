@@ -148,6 +148,9 @@ public class ReportFormulaTests
     [InlineData("BAL_D(111 ; 911)")]
     [InlineData("LINE(10) LINE(20)")]
     [InlineData("1 / 2")]
+    [InlineData("YTD(LINE(10))")]          // chỉ tiêu khác đã có số của riêng nó, không lấy lại được theo lũy kế
+    [InlineData("YTD(YTD(NET_C(511)))")]
+    [InlineData("YTD(NET_C(511)")]
     public void BadFormulas_AreRefusedWithAPosition(string formula)
     {
         var ex = Assert.Throws<DomainException>(() => ReportFormula.Parse(formula));
@@ -167,5 +170,32 @@ public class ReportFormulaTests
 
         var (lines, _) = ReportEvaluator.Evaluate([("1", "LINE(2)"), ("2", "LINE(1)")], [], Facts());
         Assert.All(lines, l => Assert.NotNull(l.Error));
+    }
+
+    [Fact]
+    public void Ytd_ReadsTheFactsFromTheStartOfTheFiscalYear_TheRestReadsThePeriod()
+    {
+        // Quý II: doanh thu 70, giảm trừ 0; từ đầu năm: doanh thu 100, giảm trừ 10, tiền đầu năm 5, tiền đầu quý 95.
+        var quarter = new ReportFacts([new("511", null, 0, 0, 70), new("111", null, 95, 70, 0)], () => ([], []));
+        var year = new ReportFacts([new("511", null, 0, 0, 100), new("521", null, 0, 10, 0), new("111", null, 5, 160, 0)], () => ([], []));
+        var (lines, checks) = ReportEvaluator.Evaluate(
+        [
+            ("01", "NET_C(511)"), ("01L", "YTD(NET_C(511) - NET_D(521))"), ("60", "OPEN_D(111)"), ("60L", "YTD(OPEN_D(111))"),
+            ("M", "LINE(01L) - MAX0(YTD(NET_C(511)) - 40)"),
+        ], [("YTD(BAL_D(111)) = BAL_D(111)", "tiền cuối kỳ")], quarter, year);
+        Assert.Equal([70m, 90m, 95m, 5m, 30m], lines.Select(l => l.Value!.Value));
+        Assert.All(lines, l => Assert.Null(l.Error));
+        Assert.Equal([new Contribution("511", 100), new Contribution("521", -10)], lines[1].Contributions);
+        Assert.True(checks[0].Passed);
+    }
+
+    [Fact]
+    public void Ytd_WithoutAFiscalYear_IsAnError_NotZero()
+    {
+        var (lines, _) = ReportEvaluator.Evaluate([("01", "NET_C(REV)"), ("01L", "YTD(NET_C(REV))")], [], Facts());
+        Assert.Null(lines[0].Error);
+        Assert.Contains("năm tài chính", lines[1].Error);
+        Assert.True(ReportFormula.UsesYearToDate("1 - MAX0(-YTD(NET_C(REV)))"));
+        Assert.False(ReportFormula.UsesYearToDate("NET_C(REV)"));
     }
 }

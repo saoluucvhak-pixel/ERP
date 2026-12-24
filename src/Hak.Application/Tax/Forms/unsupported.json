@@ -13,15 +13,9 @@
  },
  {
   "taxType": "TNDN",
-  "name": "Phụ lục của tờ khai quyết toán (kết quả kinh doanh, chuyển lỗ, ưu đãi)",
+  "name": "Phụ lục ưu đãi, bất động sản, quỹ khoa học và phân bổ của 03/TNDN (03-3 đến 03-9)",
   "when": "Quyết toán năm",
-  "missing": "Chưa đối chiếu được mẫu phụ lục gốc; số liệu lấy từ bảng điều chỉnh và sổ theo dõi lỗ"
- },
- {
-  "taxType": "TNCN",
-  "name": "Bảng kê chi tiết 05-1, 05-2, 05-3/BK-QTT-TNCN",
-  "when": "Quyết toán năm",
-  "missing": "Phần mềm có bảng tính theo từng người, chưa trình bày theo đúng cột của mẫu"
+  "missing": "Mới có phụ lục 03-1A (mẫu cũ) và 03-2; các phụ lục còn lại lập ở phần mềm kê khai"
  },
  {
   "taxType": "Nhà thầu",

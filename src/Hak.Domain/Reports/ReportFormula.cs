@@ -22,6 +22,8 @@ namespace Hak.Domain.Reports;
 ///   non-cash revaluation from balance changes (B03-DN indirect method, working-capital lines).</item>
 /// <item><c>CF(01, 02…)</c> — cash flows of the period with these B03-DN codes (+ inflow, − outflow), see <see cref="CashFlowBuilder"/>.</item>
 /// <item><c>MAX0(expr)</c> — the expression when positive, else 0 (net presentation of gains vs losses).</item>
+/// <item><c>YTD(expr)</c> — the expression over the whole time from the start of the fiscal year to the end of the period (lũy kế từ
+///   đầu năm, interim statements): movements add up from the first day of the year and OPEN_* is the balance on that day.</item>
 /// <item><c>LINE(code)</c>, numbers, <c>+ - *</c>, parentheses.</item>
 /// </list>
 /// A pattern is an account code, a prefix with <c>*</c> (<c>111*</c>), or an exclusion <c>!1388*</c>, optionally filtered by the
@@ -34,6 +36,7 @@ public sealed record BinaryNode(char Op, FormulaNode Left, FormulaNode Right) : 
 public sealed record LineNode(string Code) : FormulaNode;
 public sealed record FunctionNode(string Name, IReadOnlyList<AccountPattern> Accounts, IReadOnlyList<AccountPattern> Counters) : FormulaNode;
 public sealed record MaxZeroNode(FormulaNode Inner) : FormulaNode;
+public sealed record YearToDateNode(FormulaNode Inner) : FormulaNode;
 
 public sealed record AccountPattern(string Code, bool Prefix, bool Exclude, IReadOnlyList<string>? With = null, IReadOnlyList<string>? Without = null)
 {
@@ -89,8 +92,12 @@ public static class ReportFormula
         _ => [],
     };
 
+    /// <summary>True when a formula (or check rule side) needs the figures from the start of the fiscal year.</summary>
+    public static bool UsesYearToDate(string? text) => text is not null && text.Contains("YTD", StringComparison.OrdinalIgnoreCase);
+
     private sealed class Parser(string text)
     {
+        private bool inYearToDate;
         private int pos;
 
         public FormulaNode ParseAll()
@@ -153,6 +160,7 @@ public static class ReportFormula
                 Skip();
                 var code = Token();
                 if (code.Length == 0) throw Error("LINE cần mã chỉ tiêu");
+                if (inYearToDate) throw Error("LINE không dùng được trong YTD (chỉ tiêu kia đã có số riêng của nó)");
                 if (!Eat(')')) throw Error("Thiếu ')'");
                 return new LineNode(code);
             }
@@ -162,7 +170,16 @@ public static class ReportFormula
                 if (!Eat(')')) throw Error("Thiếu ')'");
                 return new MaxZeroNode(inner);
             }
-            if (!Functions.Contains(name)) throw Error($"Hàm {name} không có (dùng: {string.Join(", ", Functions.Order())}, LINE, MAX0)");
+            if (name == "YTD")
+            {
+                if (inYearToDate) throw Error("YTD không lồng trong YTD");
+                inYearToDate = true;
+                var inner = Expr();
+                inYearToDate = false;
+                if (!Eat(')')) throw Error("Thiếu ')'");
+                return new YearToDateNode(inner);
+            }
+            if (!Functions.Contains(name)) throw Error($"Hàm {name} không có (dùng: {string.Join(", ", Functions.Order())}, LINE, MAX0, YTD)");
             var accounts = Patterns();
             var counters = Eat(';') ? Patterns() : [];
             if (!Eat(')')) throw Error("Thiếu ')'");
@@ -283,9 +300,11 @@ public sealed record CheckResult(string Rule, string Message, decimal Left, deci
 public static class ReportEvaluator
 {
     /// <summary>Evaluates every line (a line with no formula is a heading) and every check. Errors are per line, never thrown.</summary>
+    /// <param name="yearToDate">Figures from the start of the fiscal year to the end of the period, for YTD(…); null = not known.</param>
     public static (IReadOnlyList<LineResult> Lines, IReadOnlyList<CheckResult> Checks) Evaluate(
-        IReadOnlyList<(string Code, string? Formula)> lines, IReadOnlyList<(string Rule, string Message)> checks, ReportFacts facts)
+        IReadOnlyList<(string Code, string? Formula)> lines, IReadOnlyList<(string Rule, string Message)> checks, ReportFacts facts, ReportFacts? yearToDate = null)
     {
+        var period = facts;
         var parsed = new Dictionary<string, FormulaNode?>(StringComparer.Ordinal);
         var parseErrors = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (code, formula) in lines)
@@ -343,6 +362,13 @@ public static class ReportEvaluator
                 {
                     var (v, parts, e) = Eval(m.Inner);
                     return v > 0 ? (v, parts, e) : (0m, [], e);
+                }
+                case YearToDateNode y:
+                {
+                    if (yearToDate is null) return (0m, [], "Chưa xác định được năm tài chính chứa kỳ báo cáo nên không tính được số lũy kế từ đầu năm");
+                    facts = yearToDate;         // no LINE inside, so nothing evaluated here is cached for the period
+                    try { return Eval(y.Inner); }
+                    finally { facts = period; }
                 }
                 default: throw new InvalidOperationException();
             }

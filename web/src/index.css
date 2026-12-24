@@ -100,6 +100,10 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-si
   body:not(.print-sheet-mode) .print-sheet { display: none; }
   body.print-sheet-mode > :not(.print-sheet) { display: none !important; }
   @page { margin: 14mm 12mm; }
+  /* Bảng kê từ 11 cột in khổ ngang, chữ nhỏ để không mất cột. */
+  @page rong { size: A4 landscape; margin: 8mm; }
+  .print-sheet:has(th:nth-child(11)) { page: rong; }
+  .print-sheet table:has(th:nth-child(11)) :is(th, td) { font-size: 6.5pt; padding: 2px; }
 }
 .print-sheet { font-family: "Times New Roman", serif; color: #000; background: #fff; }
 .print-sheet h1 { text-align: center; font-size: 16pt; margin: 6px 0 2px; }

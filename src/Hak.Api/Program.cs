@@ -79,6 +79,8 @@ else throw new InvalidOperationException($"Hak:EInvoice:Provider '{einvoiceProvi
 builder.Services.AddHostedService<EInvoiceWorker>();
 builder.Services.AddSingleton<IdempotencyCleanupWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<IdempotencyCleanupWorker>());
+builder.Services.AddSingleton<AttachmentCleanupWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<AttachmentCleanupWorker>());
 builder.Services.AddSingleton<AutoBackupStatus>();
 builder.Services.AddSingleton(sp => new AutoBackupStore(builder.Configuration["Hak:AutoBackup:SettingsFile"] ?? Path.Combine(dataDir, "auto-backup.json"), sp.GetRequiredService<MasterKey>()));
 builder.Services.AddSingleton<AutoBackupWorker>();
@@ -112,8 +114,10 @@ var masterKey = runtime.Environment != "Test" || builder.Configuration["Hak:Secr
     : MasterKey.None;
 builder.Services.AddSingleton(masterKey);
 // Chế độ mở trực tiếp không dùng cho máy chủ mạng: PostgreSQL, hoặc đang nghe trên địa chỉ ngoài máy này.
+var reverseProxy = ReverseProxy.Options(builder.Configuration);
 builder.Services.AddSingleton(sp => new DirectAccess(directKeyFile, () =>
-    usePostgres ? "Máy chủ dùng PostgreSQL phục vụ nhiều máy nên phải đăng nhập bằng tài khoản."
+    reverseProxy is not null ? "Máy chủ chạy sau proxy phục vụ nhiều máy nên phải đăng nhập bằng tài khoản."
+    : usePostgres ? "Máy chủ dùng PostgreSQL phục vụ nhiều máy nên phải đăng nhập bằng tài khoản."
     : (sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>().Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()?.Addresses ?? []).Any(LanSecurity.IsLan)
         ? "Máy chủ đang cho máy khác trong mạng truy cập nên phải đăng nhập bằng tài khoản." : null));
 
@@ -163,6 +167,9 @@ using (var scope = app.Services.CreateScope())
         catch (DomainException ex) { Console.Error.WriteLine($"{ex.Code}: {ex.Message}"); return 1; }
     }
 }
+
+// Đứng trước mọi bước dùng địa chỉ máy khách hoặc giao thức (HSTS, giới hạn đăng nhập, nhật ký).
+if (reverseProxy is not null) app.UseForwardedHeaders(reverseProxy);
 
 // Header bảo mật cho mọi chế độ (API và giao diện đóng gói). HSTS chỉ gửi khi truy cập qua HTTPS (Production).
 if (runtime.IsProduction) app.UseHsts();

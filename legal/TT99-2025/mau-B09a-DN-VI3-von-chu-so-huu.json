@@ -1,0 +1,97 @@
+{
+ "code": "B09A-DN-VI3",
+ "name": "Thuyết minh BCTC chọn lọc — VI.3 Biến động nguồn vốn chủ sở hữu giữa niên độ",
+ "category": "BCTC",
+ "legalReference": "Mẫu số B 09a - DN mục VI.3, Phụ lục IV TT 99/2025/TT-BTC (Công báo 1579+1580). Mẫu không kẻ bảng cho mục này; bảng dùng khoản mục của B 09 - DN mục V.27a",
+ "columns": [
+  "Vốn góp của chủ sở hữu",
+  "Thặng dư vốn",
+  "Quyền chọn chuyển đổi trái phiếu",
+  "Vốn khác của chủ sở hữu",
+  "Chênh lệch đánh giá lại tài sản",
+  "Chênh lệch tỷ giá hối đoái",
+  "LNST chưa phân phối và các quỹ",
+  "Các khoản mục khác",
+  "Cộng"
+ ],
+ "lines": [
+  {
+   "code": "VI3",
+   "name": "3. Biến động nguồn vốn chủ sở hữu, giá trị lũy kế từ đầu năm (cùng kỳ niên độ trước: chạy kèm kỳ so sánh)",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "VI3.0",
+   "name": "Số dư đầu năm",
+   "formula": "YTD(-OPEN_NET(4111*)) | YTD(-OPEN_NET(4112*)) | YTD(-OPEN_NET(4113*)) | YTD(-OPEN_NET(4118*)) | YTD(-OPEN_NET(412*)) | YTD(-OPEN_NET(413*)) | YTD(-OPEN_NET(421*, 414*, 418*)) | YTD(-OPEN_NET(419*)) | YTD(-OPEN_NET(411*, 412*, 413*, 414*, 418*, 419*, 421*))",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "VI3.1",
+   "name": "- Tăng vốn từ đầu năm",
+   "formula": "YTD(PS_C(4111*)) | YTD(PS_C(4112*)) | YTD(PS_C(4113*)) | YTD(PS_C(4118*)) |  |  |  |  | YTD(PS_C(411*))",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "VI3.2",
+   "name": "- Lãi từ đầu năm",
+   "formula": " |  |  |  |  |  | YTD(MAX0(NET_C(511*, 515*, 711*) - NET_D(521*, 632*, 635*, 641*, 642*, 811*, 821*))) |  | YTD(MAX0(NET_C(511*, 515*, 711*) - NET_D(521*, 632*, 635*, 641*, 642*, 811*, 821*)))",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "VI3.3",
+   "name": "- Tăng khác",
+   "formula": " |  |  |  | YTD(PS_C(412*)) | YTD(PS_C(413*)) | YTD(PS_C(421*, 414*, 418*) - MAX0(NET_C(511*, 515*, 711*) - NET_D(521*, 632*, 635*, 641*, 642*, 811*, 821*))) | YTD(PS_C(419*)) | YTD(PS_C(412*, 413*, 414*, 418*, 419*, 421*) - MAX0(NET_C(511*, 515*, 711*) - NET_D(521*, 632*, 635*, 641*, 642*, 811*, 821*)))",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "VI3.4",
+   "name": "- Giảm vốn từ đầu năm",
+   "formula": "YTD(PS_D(4111*)) | YTD(PS_D(4112*)) | YTD(PS_D(4113*)) | YTD(PS_D(4118*)) |  |  |  |  | YTD(PS_D(411*))",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "VI3.5",
+   "name": "- Lỗ từ đầu năm",
+   "formula": " |  |  |  |  |  | YTD(MAX0(-(NET_C(511*, 515*, 711*) - NET_D(521*, 632*, 635*, 641*, 642*, 811*, 821*)))) |  | YTD(MAX0(-(NET_C(511*, 515*, 711*) - NET_D(521*, 632*, 635*, 641*, 642*, 811*, 821*))))",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "VI3.6",
+   "name": "- Giảm khác",
+   "formula": " |  |  |  | YTD(PS_D(412*)) | YTD(PS_D(413*)) | YTD(PS_D(421*, 414*, 418*) - MAX0(-(NET_C(511*, 515*, 711*) - NET_D(521*, 632*, 635*, 641*, 642*, 811*, 821*)))) | YTD(PS_D(419*)) | YTD(PS_D(412*, 413*, 414*, 418*, 419*, 421*) - MAX0(-(NET_C(511*, 515*, 711*) - NET_D(521*, 632*, 635*, 641*, 642*, 811*, 821*))))",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "VI3.9",
+   "name": "Số dư cuối kỳ",
+   "formula": "YTD(-BAL_NET(4111*)) | YTD(-BAL_NET(4112*)) | YTD(-BAL_NET(4113*)) | YTD(-BAL_NET(4118*)) | YTD(-BAL_NET(412*)) | YTD(-BAL_NET(413*)) | YTD(-BAL_NET(421*, 414*, 418*)) | YTD(-BAL_NET(419*)) | YTD(-BAL_NET(411*, 412*, 413*, 414*, 418*, 419*, 421*))",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  }
+ ],
+ "checks": [
+  {
+   "rule": "LINE(VI3.9) = LINE(VI3.0) + LINE(VI3.1) + LINE(VI3.2) + LINE(VI3.3) - LINE(VI3.4) - LINE(VI3.5) - LINE(VI3.6)",
+   "message": "Số dư đầu năm + tăng − giảm = Số dư cuối kỳ"
+  }
+ ]
+}

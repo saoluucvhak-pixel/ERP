@@ -25,7 +25,7 @@ public static class TaxFormCatalog
 
     public static TaxFormDefinition Get(string key) => Forms.FirstOrDefault(f => f.Key == key) ?? throw new DomainException(ErrorCodes.NotFound, $"Không có mẫu '{key}' trong danh mục.");
     /// <summary>Băm định nghĩa của mẫu hoặc của bảng tham số; null nếu khóa không có trong danh mục.</summary>
-    public static string? HashOf(string key) => Data.Value.Hashes.GetValueOrDefault(key);
+    public static string? HashOf(string key) => Data.Value.Hashes.GetValueOrDefault(key) ?? TaxAppendixCatalog.HashOf(key);
     public static PitParameters? PitFor(int year) => PitParameters.FirstOrDefault(p => p.FromYear <= year && (p.ToYear is null || year <= p.ToYear));
 
     public static string Sha(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

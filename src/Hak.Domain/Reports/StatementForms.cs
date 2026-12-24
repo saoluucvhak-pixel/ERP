@@ -18,6 +18,7 @@ public enum Indicator
 {
     TotalAssets, Liabilities, Equity, NonCurrentLiabilities, CurrentAssets, CurrentLiabilities, Inventory, Cash, Receivables,
     NetSales, CostOfSales, GrossProfit, Interest, ProfitBeforeTax, ProfitAfterTax,
+    Sales, SalesDeductions, InvestmentProperty, FinancialIncome, FinancialCost, SellingCost, AdminCost, OtherIncome, OtherCost,
 }
 
 /// <summary>
@@ -46,6 +47,8 @@ public sealed record StatementSet(string Family, string Suffix, IReadOnlyList<St
     private static readonly IReadOnlyDictionary<Indicator, string> DnIncome = new Dictionary<Indicator, string>
     {
         [Indicator.NetSales] = "10", [Indicator.CostOfSales] = "11", [Indicator.GrossProfit] = "20", [Indicator.Interest] = "24", [Indicator.ProfitBeforeTax] = "50", [Indicator.ProfitAfterTax] = "60",
+        [Indicator.Sales] = "01", [Indicator.SalesDeductions] = "02", [Indicator.InvestmentProperty] = "21", [Indicator.FinancialIncome] = "22", [Indicator.FinancialCost] = "23", [Indicator.SellingCost] = "25", [Indicator.AdminCost] = "26",
+        [Indicator.OtherIncome] = "31", [Indicator.OtherCost] = "32",
     };
 
     private static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<Indicator, string>> Codes = new Dictionary<string, IReadOnlyDictionary<Indicator, string>>(StringComparer.Ordinal)
@@ -69,6 +72,8 @@ public sealed record StatementSet(string Family, string Suffix, IReadOnlyList<St
         ["B02-DNN"] = new Dictionary<Indicator, string>
         {
             [Indicator.NetSales] = "10", [Indicator.CostOfSales] = "11", [Indicator.GrossProfit] = "20", [Indicator.Interest] = "23", [Indicator.ProfitBeforeTax] = "50", [Indicator.ProfitAfterTax] = "60",
+            // Mẫu gộp chi phí bán hàng và quản lý doanh nghiệp vào "Chi phí quản lý kinh doanh" nên không có SellingCost.
+            [Indicator.Sales] = "01", [Indicator.SalesDeductions] = "02", [Indicator.FinancialIncome] = "21", [Indicator.FinancialCost] = "22", [Indicator.AdminCost] = "24", [Indicator.OtherIncome] = "31", [Indicator.OtherCost] = "32",
         },
     };
 

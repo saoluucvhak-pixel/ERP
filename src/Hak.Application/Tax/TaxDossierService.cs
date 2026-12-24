@@ -51,6 +51,7 @@ public sealed class TaxDossierService(HakDbContext db, AuditService audit, ICloc
             return new(key, code, title, type, circular, kinds, from, to, note, sources, count, hash, v is not null, v is null ? null : names.GetValueOrDefault(v.VerifiedBy), v?.VerifiedAt, v?.LegalReference);
         }
         return [.. TaxFormCatalog.Forms.Select(f => View(f.Key, f.Code, f.Title, f.TaxType, f.Circular, f.PeriodKinds, f.TaxPeriodFrom, f.TaxPeriodTo, f.Note, f.Sources, f.Indicators.Count)),
+            .. TaxAppendixCatalog.All.Select(a => { var p = TaxFormCatalog.Get(a.Parent); return View(a.Key, a.Code, a.Title, p.TaxType, a.Circular, p.PeriodKinds, p.TaxPeriodFrom, p.TaxPeriodTo, a.Note, a.Sources, a.Sections.Sum(s => s.Indicators?.Count ?? s.Columns!.Count)); }),
             .. TaxFormCatalog.PitParameters.Select(p => View(p.Key, "Biểu thuế", $"Biểu thuế và giảm trừ gia cảnh TNCN từ {p.FromYear}{(p.ToYear is { } t ? $" đến {t}" : "")}", "TNCN", p.Basis, ["Year"], new(p.FromYear, 1, 1), p.ToYear is { } y ? new(y, 12, 31) : null, p.Note, p.Sources, p.Brackets.Count))];
     }
 
@@ -126,6 +127,11 @@ public sealed class TaxDossierService(HakDbContext db, AuditService audit, ICloc
         var sources = form.Indicators.Where(i => i.Source is not null).GroupBy(i => i.Source!).ToDictionary(g => g.Key, g => byCode.GetValueOrDefault(g.First().Code)?.Computed);
         return TaxFormEvaluator.Evaluate(form, sources, d.Lines.Where(l => l is { Entered: true, Amount: not null }).ToDictionary(l => TaxCodes.Normalize(l.Code), l => l.Amount!.Value));
     }
+
+    /// <summary>Các mẫu, phụ lục mà công ty đã đối chiếu đúng bản định nghĩa hiện nay.</summary>
+    internal async Task<IReadOnlySet<string>> VerifiedAsync(Guid companyId, IReadOnlyCollection<string> keys)
+        => (await db.TaxFormVerifications.AsNoTracking().Where(v => v.CompanyId == companyId && keys.Contains(v.FormKey)).Select(v => new { v.FormKey, v.FormHash }).ToListAsync())
+            .Where(v => TaxFormCatalog.HashOf(v.FormKey) == v.FormHash).Select(v => v.FormKey).ToHashSet(StringComparer.Ordinal);
 
     private async Task<bool> IsVerifiedAsync(SessionContext ctx, TaxDossier d)
         => TaxFormCatalog.HashOf(d.FormKey) == d.FormHash && await db.TaxFormVerifications.AnyAsync(v => v.CompanyId == ctx.CompanyId && v.FormKey == d.FormKey && v.FormHash == d.FormHash);
@@ -472,6 +478,21 @@ public sealed class TaxDossierService(HakDbContext db, AuditService audit, ICloc
     }
 
     private void Past(DateTimeOffset at) { if (at.UtcDateTime > clock.UtcNow.AddMinutes(5)) throw new DomainException(ErrorCodes.ValidationFailed, "Thời điểm không được ở tương lai."); }
+
+    /// <summary>Ghi nhật ký của hồ sơ cho phụ lục: chỉ mã phụ lục và dấu vân tay, không ghi tên hay số của từng người.</summary>
+    internal async Task LogAppendixAsync(SessionContext ctx, Guid id, string reference, string? hash)
+    {
+        ctx.RequireAny(Permissions.TaxExport, Permissions.ConfigManage);
+        ctx.Require(Permissions.DataExport);
+        await db.InTransactionAsync(async () =>
+        {
+            var d = await LoadAsync(ctx, id, tracked: false);
+            if (d.Status == TaxDossierStatus.Cancelled) throw new DomainException(ErrorCodes.InvalidStateTransition, "Hồ sơ đã hủy, không xuất.");
+            Log(ctx, d, "Exported", reference, hash);
+            await audit.AppendAsync(ctx.CompanyId, ctx, "tax.dossier.export", "tax_dossier", id.ToString(), new { reference, d.DataHash });
+            await db.SaveChangesAsync();
+        });
+    }
 
     private void Log(SessionContext ctx, TaxDossier d, string action, string? reference, string? note) => db.TaxDossierEvents.Add(new TaxDossierEvent { Id = Ids.New(), CompanyId = ctx.CompanyId, DossierId = d.Id, Action = action, DataHash = d.DataHash, Reference = reference, Note = note, At = clock.UtcNow, By = ctx.UserId });
 

@@ -1,5 +1,6 @@
 // Hồ sơ thuế (V13 mục 14): lập, nhập số có lý do, người khác soát và duyệt, ghi nhận nộp rồi khóa; nối chứng từ nộp; quyền xuất và quyền xem lương.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { answerConfirms, WEB, addUser, browser, call, ctx, goScreen, isoToday, opened, postedJournal, visible } from './lib.mjs'
 
@@ -112,4 +113,24 @@ test('Bảng tính TNDN, TNCN, danh mục mẫu mở được ở màn hẹp, kh
   await page.getByRole('button', { name: 'Xem để đối chiếu' }).first().click()
   await visible(page, 'th:has-text("Cách có số")')
   assert.equal(await page.locator('main .msg.error[role=alert]').count(), 0)
+})
+
+test('Phụ lục chuyển lỗ mở từ hồ sơ quyết toán, khớp tờ khai; tải bản nháp XML rồi so lại', { timeout: 120000 }, async () => {
+  const u = await person(['report.view', 'voucher.view', 'tax.prepare', 'tax.export', 'data.export'])
+  const loss = await call('POST', '/tax/cit/losses', { lossYear: Number(YEAR) - 2, amount: '7000000', reference: 'QT thử' }, u.token, ctx.company)
+  await call('POST', '/tax/cit/loss-uses', { lossId: loss.id, year: Number(YEAR), amount: '3000000' }, u.token, ctx.company)
+  await call('POST', '/tax/dossiers', { formKey: YEAR >= '2026' ? '03/TNDN@TT89' : '03/TNDN@TT80', periodFrom: `${YEAR}-01-01`, periodTo: `${YEAR}-12-31` }, u.token, ctx.company)
+  const page = await signIn(u)
+  await goScreen(page, 'tax')
+  await page.locator('tr', { hasText: '03/TNDN' }).getByRole('button', { name: 'Mở' }).first().click()
+  const box = page.getByRole('region', { name: 'Phụ lục', exact: true })
+  await box.getByRole('button', { name: '03-2/TNDN' }).click()
+  await box.locator('td', { hasText: '4.000.000' }).first().waitFor()
+  await box.getByText('Khớp', { exact: true }).waitFor()
+  const file = page.waitForEvent('download')
+  await box.getByRole('button', { name: 'Tải bản nháp XML' }).click()
+  const saved = await (await file).path()
+  await page.getByLabel('So với tệp XML của phần mềm kê khai').setInputFiles({ name: 'nhap.xml', mimeType: 'text/xml', buffer: readFileSync(saved) })
+  const result = page.getByRole('region', { name: 'So với tệp XML' })
+  await result.getByText('Phụ lục 03-2/TNDN: không ô nào lệch').waitFor()
 })

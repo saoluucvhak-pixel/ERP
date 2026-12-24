@@ -1,5 +1,6 @@
 using Hak.Application.Cycles;
 using Hak.Application.Loans;
+using Hak.Domain.Common;
 using Hak.Domain.Fx;
 using Hak.Domain.Trade;
 using Xunit;
@@ -12,10 +13,11 @@ public partial class TradeTests
     private static CashPlanService CashPlanOf(Fx fx)
         => new(fx.S.Db, fx.S.Ledger, new SalesReportService(fx.S.Db, fx.S.Settlement), fx.S.PaymentAcceptances, new LoanScheduleService(fx.S.Db, fx.S.Audit, fx.H.Clock));
 
-    private static async Task<CommercialInvoice> UsdSaleAsync(Fx fx, string no, decimal amount, decimal? vat = null)
+    private static async Task<CommercialInvoice> UsdSaleAsync(Fx fx, string no, decimal amount, decimal? vat = null, DateOnly? day = null, decimal rate = 25_000)
     {
-        var d = await fx.Inv.CreateAsync(fx.H.Preparer, new(InvoiceKind.Sales, fx.H.Partner["KH01"], "TFS", no, D(3, 5), D(3, 5), "Bán USD",
-            [new(amount, Quantity: 1, AccountId: fx.A("SALESREV"), VatRate: vat)], DueDate: D(4, 10), Currency: "USD", ExchangeRate: 25_000));
+        var on = day ?? D(3, 5);
+        var d = await fx.Inv.CreateAsync(fx.H.Preparer, new(InvoiceKind.Sales, fx.H.Partner["KH01"], "TFS", no, on, on, "Bán USD",
+            [new(amount, Quantity: 1, AccountId: fx.A("SALESREV"), VatRate: vat)], DueDate: D(4, 10), Currency: "USD", ExchangeRate: rate));
         return await fx.Inv.PostAsync(fx.H.Approver, d.Id);
     }
 
@@ -34,6 +36,45 @@ public partial class TradeTests
         Assert.Equal(new CashPlanCurrency("USD", 2_000, 0), Assert.Single(plan.Buckets[2].Foreign));
         Assert.Empty(plan.Buckets[1].Foreign);
         Assert.Empty(plan.Notes);
+    }
+
+    /// <summary>Kế hoạch tiền quy đổi theo tỷ giá mới nhất đã biết, không theo tỷ giá lúc lập từng hóa đơn; sổ sách và hàng chờ không đổi.</summary>
+    [Fact]
+    public async Task FxCashPlan_ConvertsEveryForeignInvoiceAtTheCurrentRate()
+    {
+        using var fx = await FxQueueSetupAsync();
+        await UsdPurchaseAsync(fx, "N1");                                  // 1.000 USD ở 25.000 + thuế 2.500.000 đồng
+        await UsdSaleAsync(fx, "N2", 2_000);                                // 2.000 USD ở 25.000
+        await UsdSaleAsync(fx, "N3", 100, day: D(3, 20), rate: 26_000);     // tỷ giá mới hơn
+        var svc = CashPlanOf(fx);
+        var p = await svc.PlanAsync(fx.H.Auditor, D(3, 20), 4);
+        Assert.Equal((54_600_000m, 28_500_000m), (p.TotalInflow, p.TotalOutflow));
+        var r = Assert.Single(p.Rates);
+        Assert.Equal(("USD", 26_000m, 26_000m, (DateOnly?)D(3, 20)), (r.Currency, r.ReceivableRate, r.PayableRate, r.Date));
+        // Xem lại một ngày trước đó thì không dùng tỷ giá của ngày sau.
+        Assert.Equal((50_000_000m, 25_000m), await svc.PlanAsync(fx.H.Auditor, D(3, 19), 4) is var q ? (q.TotalInflow, q.Rates[0].ReceivableRate) : default);
+        // Giá trị ghi sổ còn nợ không đổi.
+        Assert.Equal(52_600_000m, (await new SalesReportService(fx.S.Db, fx.S.Settlement).ReceivableQueueAsync(fx.H.Auditor, D(3, 20))).Sum(x => x.Open));
+
+        // Đánh giá lại mới hơn hóa đơn: phải thu theo tỷ giá dư Nợ, phải trả theo tỷ giá dư Có.
+        await fx.S.Fx.RevalueAsync(fx.H.Approver, D(3, 31), [new FxRate("USD", 25_500, 25_700)], "NH 31/03");
+        p = await svc.PlanAsync(fx.H.Auditor, D(3, 31), 4);
+        Assert.Equal((53_550_000m, 28_200_000m), (p.TotalInflow, p.TotalOutflow));
+    }
+
+    [Fact]
+    public async Task FxCashPlan_UsesTheRateTypedByTheUser_AndRefusesBadOnes()
+    {
+        using var fx = await FxQueueSetupAsync();
+        await UsdPurchaseAsync(fx, "T1");
+        await UsdSaleAsync(fx, "T2", 2_000);
+        var svc = CashPlanOf(fx);
+        var p = await svc.PlanAsync(fx.H.Auditor, D(3, 31), 4, CashPlanService.ParseRates("usd:27000.5"));
+        Assert.Equal((54_001_000m, 29_500_500m), (p.TotalInflow, p.TotalOutflow));
+        Assert.Equal((27_000.5m, "người xem nhập"), (p.Rates[0].PayableRate, p.Rates[0].Source));
+        foreach (var bad in new[] { "USD", "USD:0", "USD:-1", "USD:abc", "USD:1,USD:2", "USD:1.1234567" })
+            Assert.Equal(ErrorCodes.ValidationFailed, Assert.Throws<DomainException>(() => CashPlanService.ParseRates(bad)).Code);
+        Assert.Empty(CashPlanService.ParseRates(null));
     }
 
     [Fact]
