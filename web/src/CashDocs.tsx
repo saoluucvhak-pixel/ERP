@@ -8,6 +8,7 @@ import { voucherLink } from './done'
 import { useUnsavedWhenChanged } from './unsaved'
 import { addMoney, daysBefore, formatDate, formatMoney, parseMoney, today } from './money'
 import { who } from './approval'
+import { enterMoves } from './enternav'
 
 const EVENTS: Record<string, { value: string; label: string; needsPartner: boolean; needsCounter: boolean }[]> = {
   CR: [{ value: 'CUSTOMER_RECEIPT', label: 'Thu tiền khách hàng', needsPartner: true, needsCounter: false }],
@@ -126,7 +127,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
         {outflow && total !== '0' && <> · Phiếu này chi <b>{formatMoney(total)}</b> → còn {formatMoney(addMoney([balance, '-' + total]))}</>}
         {overdraw && ' — vượt số dư, hệ thống sẽ chặn khi ghi sổ nếu quỹ không cho phép âm.'}
       </div>}
-      <div className="panel">
+      <div className="panel" onKeyDown={enterMoves}>
         <div className="form-row">
           <label>Loại chứng từ
             <select value={type} onChange={e => setType(e.target.value)} disabled={!!voucher}>

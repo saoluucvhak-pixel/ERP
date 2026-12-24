@@ -1,6 +1,6 @@
 import { choices } from './active'
 import { PRODUCT_NAME } from './brand'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ReservationsPanel, type Reservation } from './Reservations'
 import { toAlt, toMain } from './units'
 import { api, get, post, put, type Period } from './api'
@@ -19,6 +19,9 @@ import { addDeliverables, changeItem, dropOrderLinks, holdQuantity, orderKindOf,
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today } from './money'
 import { Who, who } from './approval'
 import { QtyInput } from './QtyInput'
+import { enterMoves } from './enternav'
+import { PasteLines } from './PasteLines'
+import type { PasteColumn } from './pastetable'
 
 interface Warehouse { id: string; code: string; name: string; policies: { method: string; effectiveFrom: string }[] }
 interface Item { id: string; code: string; name: string; unit: string; tracksDryness?: boolean; altUnit?: string | null; altFactor?: string | null }
@@ -164,6 +167,11 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   }, [])
   const pickPartner = (id: string) => { if (id !== partnerId) setLines(dropOrderLinks); setPartnerId(id) }
   const pickType = (t: typeof type) => { if (t !== type) setLines(dropOrderLinks); setType(t) }
+  const undo = useRef<StockEditLine[]>([])
+  const pasteColumns = useMemo<PasteColumn[]>(() => [
+    { key: 'item', label: 'Mã vật tư', aliases: ['ma hang', 'vat tu', 'ma'], kind: 'code', codes: items }, { key: 'qty', label: 'Số lượng', aliases: ['sl'], kind: 'money' },
+    ...(type === 'Receipt' ? [{ key: 'amount', label: 'Giá trị', aliases: ['thanh tien', 'so tien'], kind: 'money' as const }] : []),
+    ...(type === 'Transfer' ? [] : [{ key: 'account', label: 'TK đối ứng', aliases: ['tai khoan doi ung', 'tk'], kind: 'code' as const, codes: accounts.map(a => ({ id: a.id, code: a.code, name: a.name, isActive: a.isActive && a.isPostable })) }])], [items, accounts, type])
   const problem = type === 'Transfer' ? null : orderProblem(lines, orderLines, orderReady)
   // Phiếu xuất bán hàng đã ghi sổ, hoặc phiếu nhập từ nhà cung cấp: đi thẳng sang lập hóa đơn. Màn Hóa đơn tự kiểm tra phần còn lập được.
   const invoiceKind = (d: StockDoc): 'Sales' | 'Purchase' | null => { const p = partners.find(x => x.id === d.partnerId); return d.status !== 'Posted' || !p ? null : d.type === 'Issue' && p.isCustomer ? 'Sales' : d.type === 'Receipt' && p.isSupplier ? 'Purchase' : null }
@@ -215,7 +223,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
     <>
       <ErrorBox error={error} />
       {!error && <DoneMsg done={done} />}
-      <div className="panel" ref={form}>
+      <div className="panel" ref={form} onKeyDown={enterMoves}>
         {editing && <div className="toolbar"><strong>Đang sửa phiếu nháp {editing.number}</strong><button disabled={busy} onClick={() => { if (confirmDiscard(dirty)) { reset(); setDone(null) } }}>Thôi sửa</button></div>}
         <div className="form-row">
           <label>Loại phiếu<select value={type} disabled={!!editing} onChange={e => pickType(e.target.value as typeof type)}>{Object.entries(TYPE_VI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
@@ -244,6 +252,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
           </tbody>
         </table>
         <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, emptyLine()])}>+ Thêm dòng</button>
+        <PasteLines key={type} columns={pasteColumns} disabled={busy} onUndo={() => setLines(undo.current)} onAdd={rows => { undo.current = lines; setLines(ls => [...ls.filter(l => l.itemId || l.quantity.trim()), ...rows.map(r => ({ ...emptyLine(), itemId: r.cells.item.value, quantity: r.cells.qty.value, amount: r.cells.amount?.value ?? '', counterAccountId: r.cells.account?.value ?? '' }))]) }} />
         {orderKind && partnerId && orderReady && orderLines.some(d => d.outstanding !== '0' && !lines.some(l => l.orderLine === orderLineKey(d))) && <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => setLines(ls => addDeliverables(ls, orderLines, type, counter, emptyLine))}>+ Lấy các dòng đơn còn {type === 'Receipt' ? 'nhận' : 'giao'}</button>}
         {problem && <div className="msg error">{problem}</div>}
         {type === 'Receipt' && lines.some(l => l.orderLine && l.amount && l.amount === l.auto?.amount) && <p className="muted">Giá trị đang tạm tính theo đơn giá mua chưa thuế của đơn, sửa được; chênh lệch với hóa đơn được xử lý khi ghi sổ hóa đơn.</p>}

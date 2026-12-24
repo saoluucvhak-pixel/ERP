@@ -12,6 +12,7 @@ import { changeSource, dropForeignSources, emptyLine, lineInput, sourceCandidate
 import { addMoney, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { Who } from './approval'
 import { QtyInput } from './QtyInput'
+import { enterMoves } from './enternav'
 import { Uninvoiced } from './Uninvoiced'
 
 /** Dòng hóa đơn gốc và các dòng phiếu trả hàng chưa dùng, do máy chủ ghép (GET /invoices/{id}/return-options). */
@@ -190,7 +191,7 @@ export function TradeView() {
       ]} />
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
-      <div className="panel" ref={form}>
+      <div className="panel" ref={form} onKeyDown={enterMoves}>
         {editing && <div className="toolbar"><strong>Đang sửa hóa đơn nháp {editing.number}</strong><button disabled={busy} onClick={() => { if (confirmDiscard(dirty)) { reset(); setInfo('') } }}>Thôi sửa</button></div>}
         <div className="form-row">
           <label>{kind === 'Sales' ? 'Khách hàng' : 'Nhà cung cấp'}<PartnerSelect partners={partners} value={head.partnerId} onChange={pickPartner} /></label>

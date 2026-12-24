@@ -10,7 +10,7 @@ import { maxAbs, pct } from './dashboardmath'
 import { addMoney, formatDate, formatMoney, today } from './money'
 
 interface TbRow { accountId: string; accountCode: string; accountName: string; closingDebit: string; closingCredit: string }
-interface Aging { bucketLabels: string[]; rows: { notDue: string; buckets: string[] }[] }
+interface Aging { bucketLabels: string[]; rows: { notDue: string; dueToday: string; noDueDate: string; buckets: string[] }[] }
 interface PlanBucket { label: string; inflow: string; inflowDocs: number; outflow: string; outflowAccepted: string; outflowDocs: number; net: string; closingCash: string; foreign: { currency: string; inflow: string; outflow: string }[] }
 interface Plan { openingCash: string; buckets: PlanBucket[]; totalInflow: string; totalOutflow: string; endingCash: string; notes: string[] }
 interface Counts { draft: number | null; submitted: number | null; approved: number | null; stockDrafts: number | null }
@@ -132,10 +132,10 @@ export function DashboardView() {
 
       {aging.length > 0 && <details className="panel"><summary><strong>Tuổi nợ chi tiết theo tài khoản</strong></summary>
         {aging.map(x => {
-          const cols = [{ label: 'Chưa đến hạn', v: addMoney(x.data.rows.map(r => r.notDue)) }, ...x.data.bucketLabels.map((l, i) => ({ label: `Quá hạn ${l} ngày`, v: addMoney(x.data.rows.map(r => r.buckets[i])) }))]
+          const cols = [{ label: 'Chưa có hạn', v: addMoney(x.data.rows.map(r => r.noDueDate)) }, { label: 'Chưa đến hạn', v: addMoney(x.data.rows.map(r => r.notDue)) }, { label: 'Đến hạn hôm nay', v: addMoney(x.data.rows.map(r => r.dueToday)) }, ...x.data.bucketLabels.map((l, i) => ({ label: `Quá hạn ${l} ngày`, v: addMoney(x.data.rows.map(r => r.buckets[i])) }))]
           const max = maxAbs(cols.map(c => c.v))
           return <div key={x.code} style={{ marginTop: 8 }}><div className="muted">{x.code} – {x.name} ({x.nature === 'Receivable' ? 'phải thu' : 'phải trả'})</div>
-            <table className="grid"><tbody>{cols.map((c, i) => <tr key={i}><td style={{ width: 160 }}>{c.label}</td><td><Bar value={c.v} max={max} tone={i === 0 ? undefined : 'var(--danger)'} /></td><td className="num">{formatMoney(c.v)}</td></tr>)}</tbody></table></div>
+            <table className="grid"><tbody>{cols.map((c, i) => <tr key={i}><td style={{ width: 160 }}>{c.label}</td><td><Bar value={c.v} max={max} tone={i < 3 ? undefined : 'var(--danger)'} /></td><td className="num">{formatMoney(c.v)}</td></tr>)}</tbody></table></div>
         })}
       </details>}
 

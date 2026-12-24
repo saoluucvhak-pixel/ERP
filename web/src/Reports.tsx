@@ -155,7 +155,7 @@ function DebtConfirmation({ ledger, partner, from, to, onDone }: { ledger: Ledge
 
 /** Mọi phần của màn Công nợ lấy cùng một lần tải và cùng một bộ điều kiện; thiếu một phần thì không hiện phần nào. */
 interface DebtView { aging: { bucketLabels: string[]; rows: AgingRow[] }; recon: { isReconciled: boolean; rows: unknown[] }; items: OpenItem[]; allocs: { rows: AllocationRow[]; total: number } }
-interface AgingRow { partnerId: string; partnerCode: string; partnerName: string; notDue: string; buckets: string[]; openObligations: string; unappliedCredits: string; net: string }
+interface AgingRow { partnerId: string; partnerCode: string; partnerName: string; notDue: string; buckets: string[]; openObligations: string; unappliedCredits: string; net: string; dueToday: string; noDueDate: string }
 
 export function ReceivablesView() {
   const { accounts, partners } = useCatalog()
@@ -254,10 +254,10 @@ export function ReceivablesView() {
         <button onClick={() => setOffsetting(true)} disabled={busy || !partnerId} title="Lập chứng từ bù trừ nợ phải thu với nợ phải trả của cùng đối tác">Bù trừ phải thu, phải trả</button>
         <button onClick={printConfirmation} disabled={busy || !accountId || !partnerId}>Biên bản đối chiếu</button>
         <ExportButton fileName={`Tuoi_no_${asOf}`} sheet="Tuổi nợ" disabled={!ready}
-          columns={[{ header: 'Mã' }, { header: 'Đối tượng', width: 36 }, { header: 'Chưa đến hạn', numeric: true },
+          columns={[{ header: 'Mã' }, { header: 'Đối tượng', width: 36 }, { header: 'Chưa có hạn', numeric: true }, { header: 'Chưa đến hạn', numeric: true }, { header: 'Đến hạn đúng ngày xem', numeric: true },
             ...(aging?.bucketLabels ?? []).map(b => ({ header: `Quá hạn ${b} ngày`, numeric: true })),
             { header: 'Tổng còn nợ', numeric: true }, { header: 'Trả trước chưa phân bổ', numeric: true }, { header: 'Thuần', numeric: true }]}
-          rows={(aging?.rows ?? []).map(r => [r.partnerCode, r.partnerName, r.notDue, ...r.buckets, r.openObligations, r.unappliedCredits, r.net])} />
+          rows={(aging?.rows ?? []).map(r => [r.partnerCode, r.partnerName, r.noDueDate, r.notDue, r.dueToday, ...r.buckets, r.openObligations, r.unappliedCredits, r.net])} />
       </div>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
@@ -281,10 +281,10 @@ export function ReceivablesView() {
         <div className="panel">
           <strong>Tuổi nợ đến {formatDate(asOf)}</strong>
           <table className="grid">
-            <thead><tr><th>Đối tượng</th><th className="num">Chưa đến hạn</th>{aging.bucketLabels.map(b => <th key={b} className="num">Quá hạn {b} ngày</th>)}<th className="num">Tổng còn nợ</th><th className="num">Trả trước chưa phân bổ</th><th className="num">Thuần</th></tr></thead>
+            <thead><tr><th>Đối tượng</th><th className="num" title="Chứng từ không khai hạn thanh toán: chưa xếp vào quá hạn, cần bổ sung hạn">Chưa có hạn</th><th className="num">Chưa đến hạn</th><th className="num">Đến hạn đúng ngày xem</th>{aging.bucketLabels.map(b => <th key={b} className="num">Quá hạn {b} ngày</th>)}<th className="num">Tổng còn nợ</th><th className="num">Trả trước chưa phân bổ</th><th className="num">Thuần</th></tr></thead>
             <tbody>{aging.rows.map(r => (
               <tr key={r.partnerId} onClick={() => setPartnerId(r.partnerId)} style={{ cursor: 'pointer' }}>
-                <td>{r.partnerCode} – {r.partnerName}</td><td className="num">{formatMoney(r.notDue)}</td>
+                <td>{r.partnerCode} – {r.partnerName}</td>{[r.noDueDate, r.notDue, r.dueToday].map((v, i) => <td key={i} className="num">{formatMoney(v)}</td>)}
                 {r.buckets.map((b, i) => <td key={i} className="num">{formatMoney(b)}</td>)}
                 <td className="num">{formatMoney(r.openObligations)}</td><td className="num">{formatMoney(r.unappliedCredits)}</td><td className="num">{formatMoney(r.net)}</td></tr>))}
             </tbody>

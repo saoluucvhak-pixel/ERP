@@ -233,4 +233,19 @@ public partial class TradeTests
         await stock.UpdateWarehouseAsync(h.Admin, fx.Wh, yard, new("Bãi dăm cũ", null, false));
         Assert.Equal(ErrorCodes.Forbidden, await CodeOf(() => stock.UpdateItemAsync(h.Auditor, free.Id, seen, seen)));
     }
+
+    /// <summary>V13.5 SO06: chiết khấu chung 100 trên 600 và 400 chia theo giá trị: 60 và 40, thuế 54 và 36, thanh toán 990, không trừ lần hai.</summary>
+    [Fact]
+    public async Task SO06_SharedDiscount_SplitByValue_TaxesTheNetAmountOnce()
+    {
+        using var fx = await SetupAsync();
+        var lines = new List<InvoiceLineInput>();
+        await PostedReceiptAsync(fx, 10, 1_000, D(3, 1), fx.Add);
+        foreach (var (price, discount) in new[] { (600m, 60m), (400m, 40m) })
+            lines.Add(new InvoiceLineInput(price, (await PostedIssueAsync(fx, 1, D(3, 2), fx.Add)).Id, 1, VatRate: 10, DiscountAmount: discount));
+        var inv = await fx.Inv.CreateAsync(fx.H.Preparer, new InvoiceInput(InvoiceKind.Sales, fx.H.Partner["KH01"], "1C26TBB", "0000777", D(3, 3), D(3, 3), "SO06", lines));
+        await fx.Inv.PostAsync(fx.H.Approver, inv.Id);
+        Assert.Equal([(540m, 54m), (360m, 36m)], inv.Lines.OrderBy(l => l.LineNo).Select(l => (l.Amount, l.VatAmount)));
+        Assert.Equal((990m, -900m, -90m), (await fx.Bal("AR"), await fx.Bal("SALESREV"), await fx.Bal("VATOUT")));
+    }
 }

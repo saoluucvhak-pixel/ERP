@@ -63,7 +63,7 @@ export const overlaps = (s: { from: string; to: string }, start: string, end: st
 function localDay(iso: string): string { const d = new Date(iso); return Number.isNaN(d.getTime()) ? iso.slice(0, 10) : ymd(d) }
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 /** Các mốc chọn nhanh theo lịch địa phương. */
-export function datePresets(now = new Date()): { key: string; label: string; from: string; to: string }[] {
+export function datePresets(now = new Date(), fiscal?: { from: string; to: string } | null): { key: string; label: string; from: string; to: string }[] {
   const y = now.getFullYear(), m = now.getMonth(), d = now.getDate(), dow = (now.getDay() + 6) % 7
   const q = Math.floor(m / 3) * 3
   return [
@@ -72,7 +72,19 @@ export function datePresets(now = new Date()): { key: string; label: string; fro
     { key: 'month', label: 'Tháng này', from: ymd(new Date(y, m, 1)), to: ymd(now) },
     { key: 'lastmonth', label: 'Tháng trước', from: ymd(new Date(y, m - 1, 1)), to: ymd(new Date(y, m, 0)) },
     { key: 'quarter', label: 'Quý này', from: ymd(new Date(y, q, 1)), to: ymd(now) },
+    { key: 'lastquarter', label: 'Quý trước', from: ymd(new Date(y, q - 3, 1)), to: ymd(new Date(y, q, 0)) },
     { key: 'year', label: 'Năm nay', from: ymd(new Date(y, 0, 1)), to: ymd(now) },
+    { key: 'lastyear', label: 'Năm trước', from: ymd(new Date(y - 1, 0, 1)), to: ymd(new Date(y - 1, 11, 31)) },
+    // Niên độ lệch năm dương lịch mới cần nút riêng.
+    ...(fiscal && fiscal.from !== ymd(new Date(y, 0, 1)) ? [{ key: 'fiscal', label: 'Niên độ này', from: fiscal.from, to: ymd(now) < fiscal.to ? ymd(now) : fiscal.to }] : []),
     { key: 'all', label: 'Tất cả ngày', from: '', to: '' },
   ]
+}
+
+/** Đúng khoảng ngày đang chọn của năm trước; ngày 29/02 lùi về 28/02. */
+export const sameRangeLastYear = (s: { from: string; to: string }) => ({ from: yearBack(s.from), to: yearBack(s.to) })
+function yearBack(iso: string): string {
+  if (!iso) return ''
+  const [y, m, d] = iso.split('-').map(Number), last = new Date(y - 1, m, 0).getDate()
+  return `${y - 1}-${iso.slice(5, 7)}-${String(Math.min(d, last)).padStart(2, '0')}`
 }

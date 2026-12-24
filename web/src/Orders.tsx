@@ -1,5 +1,5 @@
 import { choices } from './active'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
 import { DoneMsg, ErrorBox, PartnerSelect, useAction, useCatalog, FlowStrip, navStore } from './common'
@@ -16,6 +16,9 @@ import { matchesQuery } from './filter'
 import { OrderFlowPanel, OrderWorklist } from './OrderFlow'
 import { Who } from './approval'
 import { QtyInput } from './QtyInput'
+import { enterMoves } from './enternav'
+import { PasteLines } from './PasteLines'
+import type { PasteColumn } from './pastetable'
 
 export interface Order { id: string; rowVersion: number; number: string; kind: string; partnerId: string; contractId?: string | null; contractNo: string | null; currency?: string | null; expectedDate?: string | null; orderDate: string; description: string; overDeliveryTolerancePercent: string; status: string; statusReason: string | null; lines: SavedOrderLine[] }
 interface Item { id: string; code: string; name: string; unit: string; tracksDryness: boolean }
@@ -89,6 +92,10 @@ export function OrdersView() {
   }, [contracts, fromContract])
   const refreshTerms = useCallback(() => { if (contractId) loadTerms(() => get<{ lines: ContractTerm[] }>(`/contracts/${contractId}${editing ? `?editingOrder=${editing.id}` : ''}`)).catch(setError) }, [contractId, editing, loadTerms, setError])
   useEffect(() => { refreshTerms() }, [refreshTerms])
+  const undo = useRef<OrderEditLine[]>([])
+  const pasteColumns = useMemo<PasteColumn[]>(() => [
+    { key: 'item', label: 'Mã vật tư', aliases: ['ma hang', 'vat tu', 'ma'], kind: 'code', codes: items }, { key: 'qty', label: 'Số lượng', aliases: ['sl'], kind: 'money' },
+    { key: 'price', label: 'Đơn giá', aliases: ['gia'], kind: 'money' }, { key: 'vat', label: 'Thuế %', aliases: ['thue suat', 'thue', 'vat'], kind: 'rate' }], [items])
   const problem = !contractId ? null : !termsReady ? 'Đang tải điều khoản hợp đồng, vui lòng đợi rồi lưu.' : contract?.category === 'Value' && contractLines.length === 0 ? null
     : contract?.category === 'Quantity' ? contractProblem(lines, contractLines) : null
   const upd = (i: number, p: Partial<OrderEditLine>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
@@ -154,7 +161,7 @@ export function OrdersView() {
       ]} />
       <ErrorBox error={error} />
       {!error && <DoneMsg done={done} />}
-      <div className="panel" ref={form}>
+      <div className="panel" ref={form} onKeyDown={enterMoves}>
         {editing && <div className="toolbar"><strong>Đang sửa đơn nháp {editing.number}</strong><button disabled={busy} onClick={() => { if (confirmDiscard(dirty)) { reset(); setDone(null) } }}>Thôi sửa</button></div>}
         <div className="form-row">
           <label>{kind === 'Sales' ? 'Khách hàng' : 'Nhà cung cấp'}{contractId ? <input readOnly aria-label="Đối tác theo hợp đồng" value={(p => (p ? `${p.code} – ${p.name}` : ''))(partners.find(p => p.id === head.partnerId))} /> : <PartnerSelect partners={partners} value={head.partnerId} onChange={v => setHead(h => ({ ...h, partnerId: v }))} />}</label>
@@ -179,6 +186,7 @@ export function OrdersView() {
           </tbody>
         </table>
         <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, emptyLine()])}>+ Thêm dòng</button>
+        {!contractId && <PasteLines columns={pasteColumns} disabled={busy} onUndo={() => setLines(undo.current)} onAdd={rows => { undo.current = lines; setLines(ls => [...ls.filter(l => l.itemId || l.qty.trim() || l.price.trim()), ...rows.map(r => ({ ...emptyLine(), itemId: r.cells.item.value, qty: r.cells.qty.value, price: r.cells.price.value, vat: r.cells.vat.value }))]) }} />}
         {contractId && termsReady && contractLines.length > 0 && <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => setLines(ls => addTerms(ls, contractLines, emptyLine))}>+ Lấy các dòng cam kết còn lại</button>}
         {problem && <div className="msg error">{problem}</div>}
       </div>

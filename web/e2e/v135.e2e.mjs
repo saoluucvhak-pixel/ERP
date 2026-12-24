@@ -1,7 +1,7 @@
 // V13.5 mục 17 và UX06: sửa nháp, nhân bản, thu hồi xác nhận, ngừng dùng danh mục, đi bằng nút trên giao diện.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, confirmedOrder, ctx, goScreen, isoToday, newPartner, open, stockDoc, visible, warehouse } from './lib.mjs'
+import { call, confirmedOrder, ctx, goScreen, isoToday, labelled, newPartner, open, stockDoc, visible, warehouse } from './lib.mjs'
 
 const api = path => call('GET', path, null, ctx.preparerToken, ctx.company)
 const cell = (page, name, row = 0) => page.locator(`[aria-label="${name}"]`).nth(row)
@@ -107,4 +107,87 @@ test('vật tư: đổi tên, ngừng dùng thì không còn trong đơn mới, 
   await goScreen(page, 'orders', 'Purchase')
   await page.waitForFunction(() => document.querySelector('[aria-label="Vật tư"]')?.options.length > 2)
   assert.equal(await cell(page, 'Vật tư').locator('option', { hasText: it.code }).count(), 0)
+})
+
+const journal = async (text, amount = '1234', date = isoToday()) => call('POST', '/vouchers', { voucherType: 'GJ', voucherDate: date, postingDate: date, description: text,
+  lines: [{ accountId: ctx.A('CASH'), side: 'D', amount }, { accountId: ctx.A('RETAINED'), side: 'C', amount }] }, ctx.preparerToken, ctx.company)
+const askBox = page => page.locator('.modal')
+
+test('chứng từ: thu hồi khi chờ duyệt, tìm không dấu, chọn cả kết quả lọc và xem trước trước khi chạy loạt', async () => {
+  const tag = `Lô thử ${Date.now().toString(36)}`, made = []
+  for (let i = 0; i < 4; i++) made.push(await journal(`${tag} chi phí số ${i}`, String(2000 + i)))
+  await call('POST', `/vouchers/${made[3].id}/submit?rowVersion=${made[3].rowVersion}`, {}, ctx.preparerToken, ctx.company)
+  const page = await open('ketoan')
+  await goScreen(page, 'vouchers')
+  await page.locator('input[type=search]').fill(tag.toLowerCase().replace('lô thử', 'lo thu') + ' chi phi')
+  await page.waitForFunction(() => document.querySelectorAll('.scroll table.grid tbody tr').length === 4)   // chờ bộ lọc áp xong
+  assert.equal(await page.locator('table.grid tbody tr', { hasText: tag }).count(), 4)
+
+  await rowOf(page, made[3].number).click()
+  await button(page, 'Thu hồi').click()
+  await answer(page, 'Sai số tiền')
+  await visible(page, 'text=Đã thu hồi về nháp')
+  assert.equal((await api(`/vouchers/${made[3].id}`)).status, 'Draft')
+
+  await page.getByRole('checkbox', { name: /tất cả|trang/i }).first().check()
+  await rowOf(page, made[0].number).getByRole('checkbox').uncheck()
+  await button(page, 'Gửi duyệt (3)').click()
+  assert.match(await askBox(page).innerText(), /Đã chọn 3, thực hiện 3, tổng 6\.006/)
+  await button(askBox(page), 'Bỏ qua').click()
+  assert.equal((await api(`/vouchers/${made[1].id}`)).status, 'Draft')   // bỏ qua thì không có gì chạy
+  await button(page, 'Gửi duyệt (3)').click()
+  await button(askBox(page), 'Làm').click()
+  await rowOf(page, made[1].number).locator('text=Chờ duyệt').first().waitFor()
+  const now = await Promise.all(made.map(m => api(`/vouchers/${m.id}`)))
+  assert.deepEqual(now.map(v => v.status), ['Draft', 'Submitted', 'Submitted', 'Submitted'])
+})
+
+test('chứng từ mới: đi bằng Enter, dán từ Excel, hoàn tác, lưu và thêm mới, nhắc nghi trùng', async () => {
+  const text = `Dán thử ${Date.now().toString(36)}`
+  const page = await open('ketoan')
+  await goScreen(page, 'vouchers')
+  await page.getByRole('button', { name: /Chứng từ mới|Thêm chứng từ/ }).first().click()
+  const desc = labelled(page, 'Diễn giải').locator('input')
+  await desc.fill(text)
+  await desc.press('Enter')
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Nợ/Có')
+  await page.keyboard.press('Shift+Enter')
+  assert.equal(await page.evaluate(() => document.activeElement.value), text)
+
+  const paste = async body => { await button(page, 'Dán từ Excel').click(); await page.getByLabel('Bảng dán từ Excel').fill(body) }
+  await paste('Nợ\tEXP\t1.500\nCó\tKHONGCO\t1.500')
+  await visible(page, 'text=1 dòng có ô sai (dòng 2)')
+  assert.ok(await page.getByRole('button', { name: 'Thêm 2 dòng' }).isDisabled())
+  await page.getByLabel('Bảng dán từ Excel').fill('Nợ\tEXP\t1.500\nCó\tCASH\t1.500')
+  await button(page, 'Thêm 2 dòng').click()
+  await visible(page, 'text=Cân bằng')
+  assert.equal(await cell(page, 'Số tiền').count(), 1)
+  assert.equal(await page.getByLabel('Số tiền', { exact: true }).count(), 2)
+  await button(page, 'Hoàn tác dán 2 dòng').click()
+  assert.equal(await page.getByLabel('Số tiền', { exact: true }).first().inputValue(), '')
+  await paste('Nợ\tEXP\t1.500\nCó\tCASH\t1.500')
+  await button(page, 'Thêm 2 dòng').click()
+  await button(page, 'Lưu và thêm mới').click()
+  await visible(page, 'text=Nhập tiếp chứng từ mới')
+  assert.equal(await desc.inputValue(), '')
+
+  await desc.fill(text)
+  await paste('Nợ\tEXP\t1.500\nCó\tCASH\t1.500')
+  await button(page, 'Thêm 2 dòng').click()
+  await button(page, 'Lưu nháp').click()
+  await visible(page, 'text=Có thể đã nhập chứng từ này')
+  await button(askBox(page), 'Xem lại').click()
+  const found = await api(`/vouchers?text=${encodeURIComponent(text)}`)
+  assert.equal(found.total, 1)   // xem lại thì chưa lưu bản thứ hai
+})
+
+test('bộ lọc: lưu, xóa lọc rồi mở lại đúng điều kiện', async () => {
+  const page = await open('ketoan')
+  await goScreen(page, 'vouchers')
+  await page.locator('input[type=search]').fill('tien thue kho')
+  await button(page, 'Lưu bộ lọc').click()
+  await answer(page, 'Tiền thuê kho')
+  await page.locator('input[type=search]').fill('')
+  await page.getByLabel('Bộ lọc đã lưu').selectOption({ label: 'Tiền thuê kho' })
+  assert.equal(await page.locator('input[type=search]').inputValue(), 'tien thue kho')
 })
