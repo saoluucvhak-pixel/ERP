@@ -448,6 +448,12 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                 .OrderBy(o => o.Number).Select(o => o.Number).ToListAsync();
             if (lockedBy.Count > 0)
                 throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {doc.Number} thuộc lệnh sản xuất đã hoàn thành ({string.Join(", ", lockedBy)}); không đảo được khi giá thành đã chốt.");
+            // Giá phiếu trả vật tư lấy từ các phiếu xuất của lệnh; đảo một phiếu xuất khi còn phiếu trả nháp thì lượng và giá của phiếu trả không còn nguồn.
+            var returns = await (from i in db.ProductionOrderIssues join r in db.ProductionOrderIssues on i.OrderId equals r.OrderId join d in db.StockDocuments on r.StockDocumentId equals d.Id
+                                 where i.StockDocumentId == doc.Id && i.Kind == Hak.Domain.Production.ProductionDocumentKind.MaterialIssue
+                                       && r.Kind == Hak.Domain.Production.ProductionDocumentKind.MaterialReturn && d.Status == StockDocumentStatus.Draft select d.Number).ToListAsync();
+            if (returns.Count > 0)
+                throw new DomainException(ErrorCodes.InvalidStateTransition, $"Lệnh sản xuất của phiếu {doc.Number} còn phiếu trả nguyên vật liệu nháp ({string.Join(", ", returns)}). Ghi sổ hoặc hủy phiếu trả trước.");
             if (reversalDate < doc.PostingDate) throw new DomainException(ErrorCodes.ValidationFailed, "Ngày đảo không được trước ngày ghi sổ phiếu.");
             await RequireOpenPeriodAsync(ctx.CompanyId, reversalDate);
 
@@ -815,6 +821,11 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                             where o.Status == Hak.Domain.Production.ProductionOrderStatus.Completed || o.Status == Hak.Domain.Production.ProductionOrderStatus.Closed
                             select o.Number).Distinct().ToListAsync();
         if (orders.Count > 0) throw new DomainException(ErrorCodes.PeriodCosted, $"Giá xuất vật tư kỳ {run.PeriodStart:MM/yyyy} đã vào giá thành đã chốt của lệnh {string.Join(", ", orders.Order().Take(5))}; không hủy lần tính giá này được.");
+        var returned = await (from m in valued join i in db.ProductionOrderIssues on m.DocumentId equals i.StockDocumentId join r in db.ProductionOrderIssues on i.OrderId equals r.OrderId
+                              join d in db.StockDocuments on r.StockDocumentId equals d.Id
+                              where i.Kind == Hak.Domain.Production.ProductionDocumentKind.MaterialIssue && r.Kind == Hak.Domain.Production.ProductionDocumentKind.MaterialReturn
+                                    && (d.Status == StockDocumentStatus.Draft || d.Status == StockDocumentStatus.Posted) select d.Number).Distinct().ToListAsync();
+        if (returned.Count > 0) throw new DomainException(ErrorCodes.PeriodCosted, $"Giá xuất vật tư kỳ {run.PeriodStart:MM/yyyy} đã dùng cho phiếu trả nguyên vật liệu {string.Join(", ", returned.Order().Take(5))}; đảo hoặc hủy phiếu trả trước.");
         var objects = await (from m in valued join c in db.CostObjects on m.CounterAccountId equals c.WipAccountId join r in db.ProductionCostRuns on c.Id equals r.CostObjectId
                              where c.CompanyId == companyId && r.Status == Hak.Domain.Production.ProductionRunStatus.Active && r.PeriodEnd >= run.PeriodStart
                              select c.Code).Distinct().ToListAsync();

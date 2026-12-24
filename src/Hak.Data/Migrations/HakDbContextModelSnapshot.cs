@@ -5697,6 +5697,12 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("company_id");
 
+                    b.Property<int>("Kind")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1)
+                        .HasColumnName("kind");
+
                     b.Property<Guid>("OrderId")
                         .HasColumnType("TEXT")
                         .HasColumnName("order_id");
@@ -6344,6 +6350,78 @@ namespace Hak.Data.Migrations
                         .HasDatabaseName("ix_report_narratives_company_id_from_date_to_date_section_version");
 
                     b.ToTable("report_narratives");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Reports.ReportPackage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("FromDate")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("from_date");
+
+                    b.Property<string>("GapsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("gaps_json");
+
+                    b.Property<string>("NarrativesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("narratives_json");
+
+                    b.Property<string>("NarrativesSha256")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("narratives_sha256");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("note");
+
+                    b.Property<string>("PackageType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("package_type");
+
+                    b.Property<string>("Regime")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("regime");
+
+                    b.Property<DateOnly>("ToDate")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("to_date");
+
+                    b.Property<bool>("ToTaxOffice")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("to_tax_office");
+
+                    b.HasKey("Id")
+                        .HasName("pk_report_packages");
+
+                    b.HasIndex("CompanyId", "ToDate")
+                        .HasDatabaseName("ix_report_packages_company_id_to_date");
+
+                    b.ToTable("report_packages");
                 });
 
             modelBuilder.Entity("Hak.Domain.Reports.ReportSnapshot", b =>

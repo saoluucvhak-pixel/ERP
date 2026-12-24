@@ -23,12 +23,12 @@ public sealed record PayableQueueRow(Guid InvoiceId, string Number, string Invoi
     Guid PartnerId, string PartnerCode, string PartnerName, decimal Total, decimal Open, bool HasReceiptLink, bool FromOrder,
     Guid? AcceptanceId, string Stage, int MismatchCount = 0, IReadOnlyList<string>? MatchNotes = null, bool VarianceApproved = false, Guid? SettleJournalLineId = null,
     string? Currency = null, decimal? ForeignTotal = null, decimal? OpenForeign = null, decimal OpenFunctionalPart = 0, Guid? FunctionalLineId = null, Guid? PayableAccountId = null,
-    Guid? PendingVoucherId = null, string? PendingVoucherNumber = null);
+    Guid? PendingVoucherId = null, string? PendingVoucherNumber = null, decimal? AcceptedAmount = null);
 
 /// <summary>Một bàn giao trong hộp thư của chu trình thanh toán.</summary>
 public sealed record PaymentInboxRow(Guid AcceptanceId, Guid InvoiceId, string InvoiceNumber, string InvoiceSeries, string InvoiceNo, Guid PartnerId, string PartnerName,
     decimal Amount, decimal Open, DateOnly? DueDate, string Stage, Guid? PaymentOrderId, string? PaymentOrderNumber, string? PaymentOrderStatus,
-    DateTime AcceptedAt, string? Note, string? CloseReason, string? Currency = null, decimal? OpenForeign = null, Guid? PendingVoucherId = null, string? PendingVoucherNumber = null);
+    DateTime AcceptedAt, string? Note, string? CloseReason, string? Currency = null, decimal? OpenForeign = null, Guid? PendingVoucherId = null, string? PendingVoucherNumber = null, bool NeedsReview = false);
 
 /// <summary>
 /// Cung ứng → Thanh toán (docs/10, mục 3). Chấp nhận thanh toán không ghi Nhật ký; chu trình thanh toán nhận bàn giao và tự tạo
@@ -92,7 +92,7 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
                 line.Total, left.Open, inv.Lines.Any(l => l.StockDocumentId != null), inv.Lines.Any(l => l.OrderId != null),
                 acc?.Id, acc is null ? Stages.NotAccepted : StageOf(acc, acc.PaymentOrderId is { } o ? orderStatus.GetValueOrDefault(o) : null, left.HasOpen, voucher is not null),
                 match.BlockingCount, match.Flags.Select(f => f.Message).ToList(), match.BlockingCount > 0 && approvedHashes.Contains((inv.Id, match.SnapshotHash)), line.Main.Id,
-                line.Main.ForeignCurrency, line.Main.ForeignAmount, left.Foreign, left.FunctionalPart, line.Functional?.Id, ap, voucher?.Id, voucher?.Number));
+                line.Main.ForeignCurrency, line.Main.ForeignAmount, left.Foreign, left.FunctionalPart, line.Functional?.Id, ap, voucher?.Id, voucher?.Number, acc?.Amount));
         }
         return rows.OrderBy(r => r.DueDate ?? DateOnly.MaxValue).ThenBy(r => r.InvoiceDate).ThenBy(r => r.Number, StringComparer.Ordinal).ToList();
     }
@@ -121,14 +121,18 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
             var voucher = foreign is null ? null : pending.GetValueOrDefault(foreign.Main.Id);
             return new PaymentInboxRow(a.Id, a.InvoiceId, inv.Number, inv.InvoiceSeries, inv.InvoiceNo, a.PartnerId, partners[a.PartnerId].Name, a.Amount, left, a.DueDate,
                 StageOf(a, po?.Status, rest?.HasOpen ?? left > 0, voucher is not null), po?.Id, po?.Number, po?.Status.ToString(), a.AcceptedAt, a.Note, a.CloseReason,
-                foreign?.Main.ForeignCurrency, rest?.Foreign, voucher?.Id, voucher?.Number);
+                foreign?.Main.ForeignCurrency, rest?.Foreign, voucher?.Id, voucher?.Number,
+                NeedsReview: foreign is null && left > 0 && a.Amount > left && po?.Status is (null or PaymentOrderStatus.Cancelled or PaymentOrderStatus.Created or PaymentOrderStatus.Approved));
         }).ToList();
     }
 
     // ---------------------------------------------------------------- commands
 
-    /// <summary>Chấp nhận thanh toán một hóa đơn mua đã ghi sổ. Không ghi Nhật ký. Bàn giao sang thanh toán trong cùng giao dịch.</summary>
-    public async Task<PaymentAcceptance> AcceptAsync(SessionContext ctx, Guid invoiceId, string? note, bool acknowledgeMismatch = false)
+    /// <summary>
+    /// Chấp nhận thanh toán một hóa đơn mua đã ghi sổ. Không ghi Nhật ký. Bàn giao sang thanh toán trong cùng giao dịch.
+    /// <paramref name="amount"/> nhỏ hơn số còn nợ là chấp nhận một phần; phần còn lại chỉ chấp nhận tiếp được khi lệnh chi của phần trước đã hạch toán, để không có hai bàn giao cùng tranh một khoản nợ.
+    /// </summary>
+    public async Task<PaymentAcceptance> AcceptAsync(SessionContext ctx, Guid invoiceId, string? note, bool acknowledgeMismatch = false, decimal? amount = null)
     {
         ctx.Require(Permissions.PaymentAccept);
         return await db.InTransactionAsync(async () =>
@@ -140,9 +144,10 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
                 throw new DomainException(ErrorCodes.ValidationFailed, "Chỉ hóa đơn mua thông thường mới được chấp nhận thanh toán.");
             if (inv.Status != InvoiceStatus.Posted || inv.VoucherId is null)
                 throw new DomainException(ErrorCodes.InvalidStateTransition, "Hóa đơn phải đã ghi sổ mới chấp nhận thanh toán.");
-            if (await db.PaymentAcceptances.AnyAsync(a => a.CompanyId == ctx.CompanyId && a.InvoiceId == invoiceId
-                    && (a.Status == PaymentAcceptanceStatus.Pending || a.Status == PaymentAcceptanceStatus.OrderCreated)))
-                throw new DomainException(ErrorCodes.DuplicateSource, "Hóa đơn đã được chấp nhận thanh toán.");
+            var active = db.PaymentAcceptances.Where(a => a.CompanyId == ctx.CompanyId && a.InvoiceId == invoiceId
+                && (a.Status == PaymentAcceptanceStatus.Pending || a.Status == PaymentAcceptanceStatus.OrderCreated));
+            if (await active.AnyAsync(a => !db.PaymentOrders.Any(o => o.Id == a.PaymentOrderId && (o.Status == PaymentOrderStatus.Posted || o.Status == PaymentOrderStatus.Reconciled))))
+                throw new DomainException(ErrorCodes.DuplicateSource, "Hóa đơn đã được chấp nhận thanh toán và chưa chi xong phần đó.");
 
             // Đối chiếu nhiều bên trước khi chấp nhận (tệp mục V.2.2.3): lệch số lượng thực nhận đạt hoặc lệch đơn giá phải xử lý, hoặc xác nhận kèm lý do (ghi nhật ký).
             var match = await new PurchaseMatchService(db).MatchCoreAsync(ctx.CompanyId, inv.Id);
@@ -166,16 +171,27 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
             var asOf = today > inv.PostingDate ? today : inv.PostingDate;
             var left = Remaining(line, (await settlement.OpenItemsAsync(ctx, ap, inv.PartnerId, asOf)).ToDictionary(o => o.JournalLineId));
             if (!left.HasOpen)
-                throw new DomainException(ErrorCodes.InvalidStateTransition, "Hóa đơn không còn khoản phải trả.");
+                throw await active.AnyAsync() ? new DomainException(ErrorCodes.DuplicateSource, "Hóa đơn đã được chấp nhận và thanh toán đủ.")
+                    : new DomainException(ErrorCodes.InvalidStateTransition, "Hóa đơn không còn khoản phải trả.");
+            if (amount is { } part)
+            {
+                if (part <= 0) throw new DomainException(ErrorCodes.AmountNotPositive, "Số tiền chấp nhận thanh toán phải lớn hơn 0.");
+                if (line.IsForeign && part != left.Open)
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Hóa đơn {inv.Number} bằng {line.Main.ForeignCurrency}: chấp nhận cả hóa đơn, trả từng phần nguyên tệ ở màn Ngoại tệ.");
+                if (part > left.Open) throw new DomainException(ErrorCodes.SettlementExceedsOpen, $"Số chấp nhận {part.Vn()} vượt số còn phải trả {left.Open.Vn()} của hóa đơn {inv.Number}.");
+                var currency = await db.Companies.Where(c => c.Id == ctx.CompanyId).Select(c => c.FunctionalCurrency).FirstAsync();
+                var dp = await db.Currencies.Where(c => c.Code == currency).Select(c => c.DecimalPlaces).FirstAsync();
+                if (!MoneyMath.HasAtMostDecimals(part, dp)) throw new DomainException(ErrorCodes.AmountPrecision, $"Số tiền vượt quá {dp} chữ số thập phân.");
+            }
 
             var acc = new PaymentAcceptance
             {
-                Id = Ids.New(), CompanyId = ctx.CompanyId, InvoiceId = inv.Id, PartnerId = inv.PartnerId, SettleJournalLineId = line.Main.Id, Amount = left.Open,
+                Id = Ids.New(), CompanyId = ctx.CompanyId, InvoiceId = inv.Id, PartnerId = inv.PartnerId, SettleJournalLineId = line.Main.Id, Amount = amount ?? left.Open,
                 DueDate = inv.DueDate, Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(), AcceptedBy = ctx.UserId, AcceptedAt = clock.UtcNow, RowVersion = 1,
             };
             db.PaymentAcceptances.Add(acc);
             await audit.AppendAsync(ctx.CompanyId, ctx, "payment_acceptance.accept", "payment_acceptance", acc.Id.ToString(),
-                new { invoice = inv.Number, amount = acc.Amount, currency = line.Main.ForeignCurrency, foreignAmount = left.Foreign, acc.DueDate, mismatchAcknowledged = mismatchNote.Count > 0, mismatch = mismatchNote, varianceApproval = approvalId }, acc.RowVersion);
+                new { invoice = inv.Number, amount = acc.Amount, open = left.Open, currency = line.Main.ForeignCurrency, foreignAmount = left.Foreign, acc.DueDate, mismatchAcknowledged = mismatchNote.Count > 0, mismatch = mismatchNote, varianceApproval = approvalId }, acc.RowVersion);
             await db.SaveChangesAsync();
 
             // Chu trình thanh toán tự nhận: tạo lệnh Nháp nếu đã có tài khoản ngân hàng mặc định và người chấp nhận có quyền lập lệnh.
@@ -193,7 +209,8 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
         return await db.InTransactionAsync(async () =>
         {
             var acc = await LoadAsync(ctx, acceptanceId);
-            if (acc.Status != PaymentAcceptanceStatus.Pending)
+            // Lệnh trước đã hủy thì bàn giao trở lại hộp thư: lập lệnh mới, số còn nợ được kiểm tra lại khi lập.
+            if (!await AwaitsOrderAsync(acc))
                 throw new DomainException(ErrorCodes.InvalidStateTransition, "Bàn giao không còn ở trạng thái chờ tạo lệnh.");
             var inv = await db.CommercialInvoices.AsNoTracking().FirstAsync(i => i.Id == acc.InvoiceId);
             return await CreateOrderCoreAsync(ctx, acc, inv, bankAccountId);
@@ -247,7 +264,7 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
             var acc = await LoadAsync(ctx, id);
             if (acc.Status is PaymentAcceptanceStatus.Rejected or PaymentAcceptanceStatus.Cancelled)
                 throw new DomainException(ErrorCodes.InvalidStateTransition, "Bàn giao đã đóng.");
-            if (requirePending && acc.Status != PaymentAcceptanceStatus.Pending)
+            if (requirePending && !await AwaitsOrderAsync(acc))
                 throw new DomainException(ErrorCodes.InvalidStateTransition, "Chỉ từ chối được bàn giao chưa tạo lệnh.");
             if (acc.PaymentOrderId is { } poId)
             {
@@ -267,6 +284,11 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
             return tracked;
         });
     }
+
+    /// <summary>Bàn giao đang chờ lập lệnh: chưa có lệnh nào, hoặc lệnh gần nhất đã hủy.</summary>
+    private async Task<bool> AwaitsOrderAsync(PaymentAcceptance acc)
+        => acc.Status == PaymentAcceptanceStatus.Pending
+           || acc.Status == PaymentAcceptanceStatus.OrderCreated && acc.PaymentOrderId is { } id && await db.PaymentOrders.AnyAsync(o => o.Id == id && o.Status == PaymentOrderStatus.Cancelled);
 
     private async Task<PaymentAcceptance> LoadAsync(SessionContext ctx, Guid id)
         => await db.PaymentAcceptances.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id && a.CompanyId == ctx.CompanyId)
@@ -349,9 +371,11 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
         return result;
     }
 
+    /// <summary>Bàn giao đang chạy của từng hóa đơn; bàn giao có lệnh đã hạch toán là xong, phần còn nợ của hóa đơn lại chờ chấp nhận.</summary>
     private async Task<Dictionary<Guid, PaymentAcceptance>> ActiveAcceptancesAsync(Guid companyId)
         => (await db.PaymentAcceptances.AsNoTracking().Where(a => a.CompanyId == companyId
-                && (a.Status == PaymentAcceptanceStatus.Pending || a.Status == PaymentAcceptanceStatus.OrderCreated)).ToListAsync())
+                && (a.Status == PaymentAcceptanceStatus.Pending || a.Status == PaymentAcceptanceStatus.OrderCreated)
+                && !db.PaymentOrders.Any(o => o.Id == a.PaymentOrderId && (o.Status == PaymentOrderStatus.Posted || o.Status == PaymentOrderStatus.Reconciled))).ToListAsync())
             .GroupBy(a => a.InvoiceId).ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.AcceptedAt).First());
 
     private async Task<Dictionary<Guid, PaymentOrderStatus>> OrderStatusesAsync(IReadOnlyList<Guid> ids)

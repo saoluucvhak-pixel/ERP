@@ -3,7 +3,9 @@ using Hak.Application.Reports;
 namespace Hak.Api;
 
 public sealed record ReportRunRequest(Guid DefinitionId, DateOnly FromDate, DateOnly ToDate, DateOnly? CompareFrom, DateOnly? CompareTo, string? Note = null, string? ExpectedHash = null);
-public sealed record ReportPackageRequest(List<PackageItem>? Items, DateOnly FromDate, DateOnly ToDate, DateOnly? CompareFrom, DateOnly? CompareTo, string? Note = null);
+public sealed record ReportPackageRequest(List<PackageItem>? Items, DateOnly FromDate, DateOnly ToDate, DateOnly? CompareFrom, DateOnly? CompareTo, string? Note = null,
+    Hak.Domain.Reports.StatementPackageType? Type = null, bool ToTaxOffice = false, string? ExpectedNarrativesHash = null);
+public sealed record ReportPackagePlanRequest(List<Guid>? DefinitionIds, DateOnly FromDate, DateOnly ToDate, Hak.Domain.Reports.StatementPackageType? Type = null, bool ToTaxOffice = false);
 /// <summary>Kết quả chạy kèm mã băm; khi chốt, máy khách gửi lại mã này để máy chủ so với số liệu tính lại tại thời điểm chốt.</summary>
 public sealed record ReportRunResponse : ReportRun
 {
@@ -60,8 +62,16 @@ public static class ReportEngineEndpoints
             var snap = await s.SnapshotAsync(await http.SessionAsync(), r.DefinitionId, r.FromDate, r.ToDate, r.CompareFrom, r.CompareTo, r.Note ?? "", r.ExpectedHash);
             return Results.Ok(new { snap.Id, snap.Sha256 });
         });
+        reports.MapPost("/package-plan", async (HttpContext http, ReportPackagePlanRequest r, ReportService s) =>
+            Results.Ok(await s.PlanPackageAsync(await http.SessionAsync(), r.DefinitionIds ?? [], r.FromDate, r.ToDate, r.Type, r.ToTaxOffice)));
+        reports.MapGet("/packages", async (HttpContext http, ReportService s) => Results.Ok(await s.PackagesAsync(await http.SessionAsync())));
         reports.MapPost("/snapshots/package", async (HttpContext http, ReportPackageRequest r, ReportService s) =>
-            Results.Ok((await s.SnapshotPackageAsync(await http.SessionAsync(), r.Items ?? [], r.FromDate, r.ToDate, r.CompareFrom, r.CompareTo, r.Note ?? "")).Select(x => new { x.Id, code = x.DefinitionCode, x.Sha256, x.PackageId, x.PeriodsLocked })));
+        {
+            if (string.IsNullOrWhiteSpace(r.ExpectedNarrativesHash))
+                throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.ValidationFailed, "Xem trọn bộ trước khi chốt (thiếu mã phần lời thuyết minh đang xem).");
+            var saved = await s.SnapshotPackageAsync(await http.SessionAsync(), r.Items ?? [], r.FromDate, r.ToDate, r.CompareFrom, r.CompareTo, r.Note ?? "", new PackageOptions(r.Type, r.ToTaxOffice, r.ExpectedNarrativesHash));
+            return Results.Ok(saved.Select(x => new { x.Id, code = x.DefinitionCode, x.Sha256, x.PackageId, x.PeriodsLocked }));
+        });
         reports.MapGet("/snapshots", async (HttpContext http, Guid? definitionId, ReportService s) =>
             Results.Ok(await s.SnapshotsAsync(await http.SessionAsync(), definitionId)));
         reports.MapGet("/snapshots/{id:guid}", async (HttpContext http, Guid id, ReportService s) =>

@@ -397,7 +397,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                                   join o in db.ProductionOrders.AsNoTracking() on i.OrderId equals o.Id
                                   join d in db.StockDocuments.AsNoTracking() on i.StockDocumentId equals d.Id
                                   join l in db.StockDocumentLines.AsNoTracking() on d.Id equals l.DocumentId
-                                  where o.CompanyId == ctx.CompanyId && finishedStatuses.Contains(o.Status) && d.Status == StockDocumentStatus.Posted
+                                  where i.Kind == ProductionDocumentKind.MaterialIssue && o.CompanyId == ctx.CompanyId && finishedStatuses.Contains(o.Status) && d.Status == StockDocumentStatus.Posted
                                         && d.PostingDate >= firstReceipt && itemIds.Contains(l.ItemId)
                                   select o.Number).Distinct().OrderBy(n => n).ToListAsync();
             if (consumed.Count > 0)

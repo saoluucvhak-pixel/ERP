@@ -89,6 +89,27 @@ public class RegimeChangeTests
         await y.PostAsync(new(2026, 10, 1), VoucherTypes.General, y.D("bank", 1), y.C("capital", 1));
     }
 
+    /// <summary>V13.3 mục 15.4: kỳ vắt qua ngày chuyển chế độ xem được nhưng không chốt được mẫu báo cáo tài chính, cả chốt đơn lẫn chốt bộ.</summary>
+    [Fact]
+    public async Task Statements_AreNotFrozenAcrossTheConversionDate()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var (to, year, _, _) = await CompanyAsync(h, s);
+        await ConvertAsync(h, s, Input(await s.Regimes.ProposeAsync(h.Admin, to, year), to, year));
+        async Task<Guid> Draft(string code) => (await s.Reports.SaveDraftAsync(h.Preparer, new ReportDefinitionInput(code, code, "Kiểm thử", null, [new("10", "Số", "0")], []))).Id;
+        var (b01, b02, own) = (await Draft("B01-DN"), await Draft("B02-DN"), await Draft("QUANTRI"));
+        DateOnly from = new(2025, 7, 1), end = new(2026, 6, 30);
+        async Task<PackageItem> Seen(Guid id) => new(id, ReportService.ResultHash(await s.Reports.RunAsync(h.Approver, id, from, end)));
+        PackageItem[] items = [await Seen(b01), await Seen(b02)];
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Reports.SnapshotAsync(h.Approver, b02, from, end, null, null, "x", items[1].ExpectedHash)));
+        s.Db.ChangeTracker.Clear();
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Reports.SnapshotPackageAsync(h.Approver, items, from, end, null, null, "x")));
+        s.Db.ChangeTracker.Clear();
+        Assert.Contains((await s.Reports.PlanPackageAsync(h.Auditor, [b01, b02], from, end, null, false)).Blocking, x => x.Contains("vắt qua ngày chuyển chế độ"));
+        await s.Reports.SnapshotAsync(h.Approver, own, from, end, null, null, "mẫu quản trị vẫn chốt được");
+    }
+
     [Fact]
     public async Task Conversion_KeepsOldBooks_CarriesEveryBalance_AndRestatesComparatives()
     {

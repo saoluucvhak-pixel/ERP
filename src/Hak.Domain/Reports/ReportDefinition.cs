@@ -112,3 +112,27 @@ public sealed class ReportSnapshot
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
 }
+
+/// <summary>
+/// Một lần chốt trọn bộ báo cáo, bất biến như từng kết quả đã chốt: loại bộ, nơi nhận, phần lời thuyết minh đúng phiên bản lúc chốt và những điểm còn thiếu để phát hành.
+/// Phần mềm chưa có quy trình phát hành hay nộp, nên mọi bộ ở đây đều là bản chốt nội bộ.
+/// </summary>
+public sealed class ReportPackage
+{
+    /// <summary>Trùng <see cref="ReportSnapshot.PackageId"/> của các báo cáo trong bộ.</summary>
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    /// <summary><see cref="StatementPackageType"/>, hoặc <c>Management</c> khi bộ chỉ gồm mẫu quản trị.</summary>
+    public string PackageType { get; set; } = "";
+    public bool ToTaxOffice { get; set; }
+    public string Regime { get; set; } = "";
+    public DateOnly FromDate { get; set; }
+    public DateOnly ToDate { get; set; }
+    public string NarrativesJson { get; set; } = "[]";
+    public string NarrativesSha256 { get; set; } = "";
+    /// <summary>Danh sách điểm chưa đủ tại lúc chốt (JSON).</summary>
+    public string GapsJson { get; set; } = "[]";
+    public string Note { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public Guid CreatedBy { get; set; }
+}
