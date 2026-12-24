@@ -48,11 +48,12 @@ public sealed class ReportLibraryService(HakDbContext db, ReportService reports)
             return new ReportLibrary(regime.Code, regime.Name, regime.Status == VerificationStatus.Verified, null, $"Phần mềm chưa kèm bộ mẫu cho chế độ {regime.Code}; khai báo mẫu bằng tệp JSON.", []);
         var have = (await db.ReportDefinitions.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId).Select(d => new { d.Code, d.Version, d.Status }).ToListAsync())
             .GroupBy(d => d.Code).ToDictionary(g => g.Key, g => g.MaxBy(d => d.Version)!, StringComparer.Ordinal);
+        var interim = set.InterimFull.Concat(set.InterimCondensed).ToList();
         var forms = Packs.Value[pack].Select(d =>
         {
-            var form = set.GoingConcern.Concat(set.NotGoingConcern).Concat(set.InterimFull).FirstOrDefault(f => StatementSet.Belongs(d.Code, f));
+            var form = set.GoingConcern.Concat(set.NotGoingConcern).Concat(interim).FirstOrDefault(f => StatementSet.Belongs(d.Code, f));
             var own = have.GetValueOrDefault(d.Code);
-            return new LibraryForm(d.Code, d.Name, d.LegalReference, (form?.Duty ?? StatementDuty.Encouraged).ToString(), form is not null && !set.GoingConcern.Concat(set.InterimFull).Any(f => StatementSet.Belongs(d.Code, f)), form?.Choice,
+            return new LibraryForm(d.Code, d.Name, d.LegalReference, (form?.Duty ?? StatementDuty.Encouraged).ToString(), form is not null && !set.GoingConcern.Concat(interim).Any(f => StatementSet.Belongs(d.Code, f)), form?.Choice,
                 own?.Version, own?.Status.ToString());
         }).ToList();
         return new ReportLibrary(regime.Code, regime.Name, regime.Status == VerificationStatus.Verified, set.Family, null, forms);

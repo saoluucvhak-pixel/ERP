@@ -1,0 +1,87 @@
+{
+ "code": "B09-DNKLT-V-BD",
+ "name": "Thuyết minh BCTC (không hoạt động liên tục) — V. Biến động bất động sản đầu tư, vay, dự phòng phải trả",
+ "category": "BCTC",
+ "legalReference": "Mẫu số B 09 - DNKLT, Phụ lục IV TT 99/2025/TT-BTC (Công báo 1579+1580); mục V.13, V.16, V.25",
+ "columns": [
+  "Đầu năm",
+  "Tăng trong năm",
+  "Giảm trong năm",
+  "Cuối năm"
+ ],
+ "lines": [
+  {
+   "code": "V13",
+   "name": "13. Tăng, giảm bất động sản đầu tư",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V13.1",
+   "name": "Nguyên giá",
+   "formula": "OPEN_D(217*) | PS_D(217*) | PS_C(217*) | ",
+   "indent": 1,
+   "bold": false,
+   "note": "Mẫu không trình bày số cuối năm"
+  },
+  {
+   "code": "V13.2",
+   "name": "Giá trị hao mòn lũy kế",
+   "formula": "OPEN_C(2147*) | PS_C(2147*) | PS_D(2147*) | ",
+   "indent": 1,
+   "bold": false,
+   "note": "Mẫu không trình bày số cuối năm"
+  },
+  {
+   "code": "V13.3",
+   "name": "Giá trị còn lại",
+   "formula": "OPEN_D(217*) - OPEN_C(2147*) | | | BAL_D(217*) - BAL_C(2147*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Số cuối năm theo giá trị ghi sổ sau khi đã đánh giá lại"
+  },
+  {
+   "code": "V16",
+   "name": "16. Vay và nợ thuê tài chính",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V16.A",
+   "name": "a) Vay",
+   "formula": "OPEN_C(3411*) | PS_C(3411*) | PS_D(3411*) | BAL_C(3411*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V16.B",
+   "name": "b) Các khoản nợ thuê tài chính",
+   "formula": "OPEN_C(3412*) | PS_C(3412*) | PS_D(3412*) | BAL_C(3412*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V16.9",
+   "name": "Cộng",
+   "formula": "LINE(V16.A) + LINE(V16.B)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V25",
+   "name": "25. Dự phòng phải trả",
+   "formula": "OPEN_C(352*) | PS_C(352*) | PS_D(352*) | BAL_C(352*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  }
+ ],
+ "checks": []
+}

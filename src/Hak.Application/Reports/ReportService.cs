@@ -207,8 +207,14 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
         var (regime, notes, restate) = await RegimeNotesAsync(ctx, d.Code, from, to, compareFrom, compareTo);
         if (columns.Count > 0) return (await RunColumnsAsync(ctx, d, company, lines, checks, columns, from, to, compareFrom, compareTo, restate)) with { Regime = regime, RegimeNotes = notes };
         var defs = lines.Select(l => (l.Code, l.Formula)).ToList();
-        var current = ReportEvaluator.Evaluate(defs, checks, await FactsAsync(ctx.CompanyId, from, to));
-        var compare = compareFrom is null ? default : ReportEvaluator.Evaluate(defs, checks, await FactsAsync(ctx.CompanyId, compareFrom.Value, compareTo!.Value, restate));
+        var (facts, yearFacts) = await FactsWithYearAsync(ctx.CompanyId, d, from, to);
+        var current = ReportEvaluator.Evaluate(defs, checks, facts, yearFacts);
+        (IReadOnlyList<LineResult> Lines, IReadOnlyList<CheckResult> Checks) compare = default;
+        if (compareFrom is { } cf)
+        {
+            var (before, beforeYear) = await FactsWithYearAsync(ctx.CompanyId, d, cf, compareTo!.Value, restate, to);
+            compare = ReportEvaluator.Evaluate(defs, checks, before, beforeYear);
+        }
         var runLines = lines.Select((l, i) => new ReportRunLine(l.LineNo, l.Code, l.Name, l.Indent, l.Bold, l.Note,
             current.Lines[i].Value, compare.Lines?[i].Value, current.Lines[i].Contributions,
             current.Lines[i].Error ?? (compare.Lines?[i].Error is { } ce ? $"Kỳ so sánh: {ce}" : null))).ToList();
@@ -236,15 +242,15 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
         List<(string Rule, string Message)> checks, IReadOnlyList<string> columns, DateOnly from, DateOnly to, DateOnly? compareFrom, DateOnly? compareTo, DateOnly? restate)
     {
         var slots = lines.Select(l => ReportColumns.Slots(l.Formula, columns.Count)).ToList();
-        var facts = await FactsAsync(ctx.CompanyId, from, to);
-        var compareFacts = compareFrom is null ? null : await FactsAsync(ctx.CompanyId, compareFrom.Value, compareTo!.Value, restate);
+        var (facts, yearFacts) = await FactsWithYearAsync(ctx.CompanyId, d, from, to);
+        (ReportFacts? compareFacts, ReportFacts? compareYear) = compareFrom is null ? (null, null) : await FactsWithYearAsync(ctx.CompanyId, d, compareFrom.Value, compareTo!.Value, restate, to);
         var current = new List<(IReadOnlyList<LineResult> Lines, IReadOnlyList<CheckResult> Checks)>();
         var compare = new List<(IReadOnlyList<LineResult> Lines, IReadOnlyList<CheckResult> Checks)>();
         for (var k = 0; k < columns.Count; k++)
         {
             var defs = lines.Select((l, i) => (l.Code, slots[i][k])).ToList();
-            current.Add(ReportEvaluator.Evaluate(defs, checks, facts));
-            if (compareFacts is not null) compare.Add(ReportEvaluator.Evaluate(defs, checks, compareFacts));
+            current.Add(ReportEvaluator.Evaluate(defs, checks, facts, yearFacts));
+            if (compareFacts is not null) compare.Add(ReportEvaluator.Evaluate(defs, checks, compareFacts, compareYear));
         }
         var runLines = lines.Select((l, i) =>
         {
@@ -265,6 +271,23 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
             compare.Count > 0 ? compare[k].Checks[x.i].Passed : null))).ToList();
         return new ReportRun(d.Id, d.Code, d.Version, d.Name, d.LegalReference, d.Status == ReportDefinitionStatus.Verified, company,
             from, to, compareFrom, compareTo, runLines, runChecks, columns);
+    }
+
+    /// <summary>Số liệu của kỳ và, khi mẫu có YTD(…), số liệu từ đầu năm tài chính đến cuối kỳ (null khi không biết năm tài chính).</summary>
+    /// <param name="currentTo">Ngày cuối kỳ báo cáo khi <paramref name="to"/> thuộc kỳ so sánh: năm trước chưa mở trong phần mềm thì lùi ngày đầu niên độ hiện tại từng năm một.</param>
+    private async Task<(ReportFacts Period, ReportFacts? Year)> FactsWithYearAsync(Guid companyId, ReportDefinition d, DateOnly from, DateOnly to, DateOnly? restateAt = null, DateOnly? currentTo = null)
+    {
+        var period = await FactsAsync(companyId, from, to, restateAt);
+        if (!d.Lines.Any(l => ReportFormula.UsesYearToDate(l.Formula)) && !d.Checks.Any(c => ReportFormula.UsesYearToDate(c.Rule))) return (period, null);
+        async Task<DateOnly?> StartAsync(DateOnly day) => await db.FiscalYears.AsNoTracking().Where(f => f.CompanyId == companyId && f.StartDate <= day && f.EndDate >= day).Select(f => (DateOnly?)f.StartDate).FirstOrDefaultAsync();
+        var start = await StartAsync(to);
+        if (start is null && currentTo is { } now && await StartAsync(now) is { } own && own > to)
+        {
+            var back = 1;
+            while (own.AddYears(-back) > to) back++;
+            start = own.AddYears(-back);
+        }
+        return (period, start is null ? null : start == from ? period : await FactsAsync(companyId, start.Value, to, restateAt));
     }
 
     /// <summary>

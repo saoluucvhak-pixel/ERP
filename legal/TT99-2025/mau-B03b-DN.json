@@ -1,0 +1,82 @@
+{
+ "code": "B03B-DN",
+ "name": "Báo cáo lưu chuyển tiền tệ giữa niên độ (dạng tóm lược)",
+ "category": "BCTC",
+ "legalReference": "Mẫu số B 03b - DN, Phụ lục IV TT 99/2025/TT-BTC (Công báo 1579+1580)",
+ "lines": [
+  {
+   "code": "20",
+   "name": "1. Lưu chuyển tiền thuần từ hoạt động kinh doanh",
+   "formula": "CF(01, 02, 03, 04, 05, 06, 07) | YTD(CF(01, 02, 03, 04, 05, 06, 07))",
+   "indent": 0,
+   "bold": false,
+   "note": "Bằng Mã số 20 của mẫu B03a-DN"
+  },
+  {
+   "code": "30",
+   "name": "2. Lưu chuyển tiền thuần từ hoạt động đầu tư",
+   "formula": "CF(21, 22, 23, 24, 25, 26, 27) | YTD(CF(21, 22, 23, 24, 25, 26, 27))",
+   "indent": 0,
+   "bold": false,
+   "note": "Bằng Mã số 30 của mẫu B03a-DN"
+  },
+  {
+   "code": "40",
+   "name": "3. Lưu chuyển tiền thuần từ hoạt động tài chính",
+   "formula": "CF(31, 32, 33, 34, 35, 36) | YTD(CF(31, 32, 33, 34, 35, 36))",
+   "indent": 0,
+   "bold": false,
+   "note": "Bằng Mã số 40 của mẫu B03a-DN"
+  },
+  {
+   "code": "50",
+   "name": "4. Lưu chuyển tiền thuần trong kỳ (50 = 20 + 30 + 40)",
+   "formula": "LINE(20) + LINE(30) + LINE(40)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "60",
+   "name": "5. Tiền và tương đương tiền đầu kỳ",
+   "formula": "OPEN_D(111*[!HCSD], 112*[!HCSD], 113*[!HCSD], 1281*[TDT,!HCSD], 1288*[TDT,!HCSD]) | YTD(OPEN_D(111*[!HCSD], 112*[!HCSD], 113*[!HCSD], 1281*[TDT,!HCSD], 1288*[TDT,!HCSD]))",
+   "indent": 0,
+   "bold": false,
+   "note": "Số dư đầu quý (cột quý) và đầu năm (cột lũy kế)"
+  },
+  {
+   "code": "61",
+   "name": "6. Ảnh hưởng của thay đổi tỷ giá hối đoái quy đổi ngoại tệ",
+   "formula": "CF(61) | YTD(CF(61))",
+   "indent": 0,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "62",
+   "name": "7. Ảnh hưởng của việc tái phân loại các khoản tương đương tiền cuối kỳ",
+   "formula": null,
+   "indent": 0,
+   "bold": false,
+   "note": "Phần mềm không tự tính: sổ chuyển giữa tiền và khoản không còn là tương đương tiền đã vào Mã số 30. Nếu công ty tái phân loại mà không ghi sổ thì Mã số 70 lệch số dư và quy tắc kiểm tra sẽ báo"
+  },
+  {
+   "code": "70",
+   "name": "8. Tiền và tương đương tiền cuối kỳ (70 = 50+60+61+62)",
+   "formula": "LINE(50) + LINE(60) + LINE(61) + LINE(62)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  }
+ ],
+ "checks": [
+  {
+   "rule": "LINE(70) = BAL_D(111*[!HCSD], 112*[!HCSD], 113*[!HCSD], 1281*[TDT,!HCSD], 1288*[TDT,!HCSD])",
+   "message": "Tiền và tương đương tiền cuối kỳ (70) = số dư cuối kỳ tiền và tương đương tiền (Mã 110 trên B01-DN). Nếu lệch: TK 111/112/113 phải khai báo Loại tiền; khoản tương đương tiền gắn nhãn TDT"
+  }
+ ],
+ "columns": [
+  "Quý này",
+  "Lũy kế từ đầu năm"
+ ]
+}
