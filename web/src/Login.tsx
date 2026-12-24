@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { get, post } from './api'
 import { PRODUCT_NAME } from './brand'
-import { ErrorBox, useAction } from './common'
+import { ErrorBox } from './common'
+import { useAction } from './hooks'
 import { consumeLaunchTicket, hasLaunchTicket } from './ticket'
 
 interface Status { needsBootstrap: boolean; direct: boolean; directAvailable: boolean }

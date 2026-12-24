@@ -1,5 +1,5 @@
 /** Bộ lọc cá nhân có đặt tên, lưu trên máy này theo người dùng, công ty và màn hình. Khoảng ngày theo mốc nhanh được lưu dạng tương đối (mở lại tháng sau vẫn là "Tháng này" của tháng đó). */
-import type { FilterState } from './SmartFilter.tsx'
+import type { FilterState } from './filterstate.ts'
 
 export interface SavedFilter { name: string; q: string; sel: Record<string, string>; chip: string | null; preset: string | null; from: string; to: string }
 export interface Preset { key: string; from: string; to: string }

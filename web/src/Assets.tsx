@@ -1,18 +1,24 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Period } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, useAction, useCatalog, DoneMsg, navStore } from './common'
+import { AccountSelect, ErrorBox, ExportButton, DoneMsg } from './common'
+import { useAction, useCatalog } from './hooks'
+import { navStore } from './nav'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { QrLabelsButton } from './AssetQr'
-import { EntityGroupsButton, METHOD_CODE, useGroups } from './groupLib'
+import { EntityGroupsButton } from './groupLib'
+import { METHOD_CODE, useGroups } from './groupdata'
 import { AssetCyclePanels, type CardRequest } from './AssetCycle'
 import { AssetJournal } from './AssetJournal'
 import { ExpenseAllocationReport, ExpenseSplitEditor } from './AssetExpenseSplit'
 import { AssetUsagePanel } from './AssetUsage'
-import { AllocationFields, AllocationInfoEditor, DepreciationPreviewTable, allocationBody, kindText, type AllocationDraft, type DepreciationPreview } from './AssetAllocation'
-import { SmartFilter, useFilterState } from './SmartFilter'
+import { AllocationFields, AllocationInfoEditor, DepreciationPreviewTable, type DepreciationPreview } from './AssetAllocation'
+import { allocationBody, kindText, type AllocationDraft } from './allocation'
+import { SmartFilter } from './SmartFilter'
+import { useFilterState } from './filterstate'
 import { matchesQuery, toNumber } from './filter'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today } from './money'
+import { QtyInput } from './QtyInput'
 import { useFresh } from './fresh'
 import { Who } from './approval'
 
@@ -99,7 +105,7 @@ export function AssetsView() {
         selects={[...(groups.options.length ? [{ key: 'group', label: 'Nhóm', options: groups.options }] : []), { key: 'class', label: 'Loại', options: [{ value: 'FixedAsset', label: 'TSCĐ' }, { value: 'Tool', label: 'CCDC' }, { value: 'Prepaid', label: 'Chi phí trả trước' }, { value: 'Unset', label: 'Cần xác nhận loại' }] }, { key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]}
         chips={[{ key: 'active', label: 'Đang dùng', count: rows.filter(assetChips.active).length }, { key: 'fullyDepreciated', label: 'Đã khấu hao hết', count: rows.filter(assetChips.fullyDepreciated).length },
           { key: 'draft', label: 'Chưa ghi tăng', count: rows.filter(assetChips.draft).length }, { key: 'disposed', label: 'Đã ghi giảm', count: rows.filter(assetChips.disposed).length }]} />
-      <table className="grid">
+      <div className="scroll"><table className="grid">
         <thead><tr><th>Mã</th><th>Tên</th><th>Nhóm</th><th>Loại</th><th>Trạng thái</th><th>TK</th><th>Ngày sử dụng</th><th>Phương pháp, kỳ ghi sổ</th><th>Tháng</th>
           <th className="num">Nguyên giá</th><th className="num">Hao mòn / đã phân bổ</th><th className="num">Còn lại</th><th>Thao tác</th></tr></thead>
         <tbody>{shown.map(r => (
@@ -125,7 +131,7 @@ export function AssetsView() {
             </td>
           </tr>))}
         </tbody>
-      </table>
+      </table></div>
 
       <AssetCyclePanels refresh={cycleSeq} onCreateCard={request => { setCreating({ request }); setDetail(null) }} assets={rows} depreciationNote={lastActive ? `kỳ gần nhất đến ${formatDate(lastActive.periodEnd)}` : 'chưa chạy kỳ nào'} />
       <ErrorBox error={error} />
@@ -316,8 +322,8 @@ function NewAsset({ accounts, groups, request, onDone }: { request?: CardRequest
         {f.method === 'TimeBased' && <label>Phân bổ đến ngày <input type="date" aria-label="Ngày kết thúc phân bổ" value={f.scheduleEndDate} onChange={e => set('scheduleEndDate', e.target.value)} /></label>}
         {f.method === 'DecliningBalance' && <div className="msg" style={{ gridColumn: '1 / -1' }}>Chỉ áp dụng cho doanh nghiệp thuộc lĩnh vực công nghệ đòi hỏi thay đổi, phát triển nhanh và TSCĐ là máy móc, thiết bị, dụng cụ đo lường, thí nghiệm đầu tư mới (Thông tư 45/2013 Điều 13 khoản 2). Phần mềm không kiểm tra được điều kiện này.</div>}
         {f.method === 'UnitsOfProduction' && <div className="msg" style={{ gridColumn: '1 / -1' }}>Chỉ áp dụng cho TSCĐ trực tiếp tham gia sản xuất, xác định được tổng sản lượng theo công suất thiết kế và công suất sử dụng thực tế bình quân không thấp hơn 100% công suất thiết kế (Thông tư 45/2013 Điều 13 khoản 3).</div>}
-        {f.method === 'DecliningBalance' && <label title="Để trống: tự chọn theo thời gian sử dụng (đến 4 năm 1,5; trên 4 đến 6 năm 2,0; trên 6 năm 2,5 — Thông tư 45/2013 Điều 13)">Hệ số điều chỉnh <input inputMode="decimal" aria-label="Hệ số số dư giảm dần" placeholder="tự động" value={f.decliningFactor} onChange={e => set('decliningFactor', e.target.value)} /></label>}
-        {f.method === 'UnitsOfProduction' && <><label>Tổng sản lượng dự kiến <input inputMode="decimal" aria-label="Tổng sản lượng dự kiến" value={f.totalUnits} onChange={e => set('totalUnits', e.target.value)} /></label>
+        {f.method === 'DecliningBalance' && <label title="Để trống: tự chọn theo thời gian sử dụng (đến 4 năm 1,5; trên 4 đến 6 năm 2,0; trên 6 năm 2,5 — Thông tư 45/2013 Điều 13)">Hệ số điều chỉnh <QtyInput inputMode="decimal" aria-label="Hệ số số dư giảm dần" placeholder="tự động" value={f.decliningFactor} onChange={e => set('decliningFactor', e.target.value)} /></label>}
+        {f.method === 'UnitsOfProduction' && <><label>Tổng sản lượng dự kiến <QtyInput inputMode="decimal" aria-label="Tổng sản lượng dự kiến" value={f.totalUnits} onChange={e => set('totalUnits', e.target.value)} /></label>
           <label>Đơn vị sản lượng <input aria-label="Đơn vị sản lượng" placeholder="tấn, giờ máy, km…" value={f.unitName} onChange={e => set('unitName', e.target.value)} /></label></>}
         <label>Giá trị thu hồi ước tính <input inputMode="decimal" value={f.residualValue} onChange={e => set('residualValue', e.target.value)} /></label>
         {(f.method === 'StraightLine' || f.method === 'DecliningBalance') && <label>Tính tháng đầu/cuối <select value={f.proration} onChange={e => set('proration', e.target.value)}>
@@ -334,14 +340,14 @@ function NewAsset({ accounts, groups, request, onDone }: { request?: CardRequest
       </div>
       <h4>Bút toán hình thành nguyên giá (phát sinh Nợ TK tài sản, đã ghi sổ)</h4>
       {f.assetAccountId && candidates.length === 0 && <p className="muted">Không có bút toán nào còn chưa gán trên tài khoản này.</p>}
-      {candidates.length > 0 && <table className="grid"><thead><tr><th></th><th>Chứng từ</th><th>Ngày</th><th>Diễn giải</th><th className="num">Số tiền</th><th className="num">Đã gán</th><th className="num">Gán cho thẻ này</th></tr></thead>
+      {candidates.length > 0 && <div className="scroll"><table className="grid"><thead><tr><th></th><th>Chứng từ</th><th>Ngày</th><th>Diễn giải</th><th className="num">Số tiền</th><th className="num">Đã gán</th><th className="num">Gán cho thẻ này</th></tr></thead>
         <tbody>{candidates.map(c => <tr key={c.journalLineId}>
           <td><input type="checkbox" aria-label={`Chọn ${c.voucherNumber}`} checked={c.journalLineId in picked} onChange={e => setPicked(p => {
             const n = { ...p }; if (e.target.checked) n[c.journalLineId] = remaining(c); else delete n[c.journalLineId]; return n })} /></td>
           <td>{c.voucherNumber}</td><td>{formatDate(c.postingDate)}</td><td>{c.description}</td><td className="num">{formatMoney(c.lineAmount)}</td><td className="num">{formatMoney(c.assigned)}</td>
           <td className="num">{c.journalLineId in picked && <input inputMode="decimal" value={picked[c.journalLineId]} aria-label="Số tiền gán"
             onChange={e => setPicked(p => ({ ...p, [c.journalLineId]: e.target.value }))} />}</td>
-        </tr>)}</tbody></table>}
+        </tr>)}</tbody></table></div>}
       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
         <button className="primary" disabled={busy || !f.code || !f.name || !f.assetAccountId || !f.expenseAccountId} onClick={submit}>Lưu nháp</button>
         <button onClick={() => onDone()}>Hủy</button>

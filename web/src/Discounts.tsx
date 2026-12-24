@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
-import { ErrorBox, ExportButton, FlowStrip, Modal, navStore, PartnerSelect, useAction, useCatalog } from './common'
+import { ErrorBox, ExportButton, FlowStrip, Modal, PartnerSelect } from './common'
+import { navStore } from './nav'
+import { useAction, useCatalog } from './hooks'
 import { formatDate, formatMoney, parseMoney, parseRate, today } from './money'
+import { QtyInput } from './QtyInput'
 import { useFresh } from './fresh'
 import { RebateAmendments } from './RebateAmendments'
 import { VoidRunDialog } from './VoidRunDialog'
@@ -155,7 +158,7 @@ export function DiscountsView() {
         <table className="grid"><thead><tr><th className="num">Doanh số từ (chưa thuế)</th><th className="num">Chiết khấu %</th><th /></tr></thead>
           <tbody>{form.tiers.map((t, i) => <tr key={i}>
             <td><input className="num" aria-label="Doanh số từ" value={t.threshold} onChange={e => updTier(i, { threshold: e.target.value })} /></td>
-            <td><input className="num" aria-label="Chiết khấu %" size={6} value={t.percent} onChange={e => updTier(i, { percent: e.target.value })} /></td>
+            <td><QtyInput className="num" aria-label="Chiết khấu %" size={6} value={t.percent} onChange={e => updTier(i, { percent: e.target.value })} /></td>
             <td><button aria-label="Xóa bậc" disabled={form.tiers.length === 1} onClick={() => setForm({ ...form, tiers: form.tiers.filter((_, j) => j !== i) })}>✕</button></td></tr>)}</tbody></table>
         <label><input type="checkbox" checked={form.progressive} onChange={e => setForm({ ...form, progressive: e.target.checked })} /> Lũy tiến từng phần (mỗi phần doanh số nhận tỷ lệ của bậc chứa nó); bỏ chọn = hồi tố: bậc đạt áp cho toàn bộ doanh số</label>
         <button onClick={() => setForm({ ...form, tiers: [...form.tiers, { threshold: '', percent: '' }] })}>+ Thêm bậc</button>
@@ -196,10 +199,10 @@ export function DiscountsView() {
         <p>Quyết toán {formatMoney(lifecycle.data.amount)}; đã ghi sổ hóa đơn {formatMoney(lifecycle.data.postedInvoiceAmount)}; trích trước {formatMoney(lifecycle.data.accruedAmount)}, đã bù trừ {formatMoney(lifecycle.data.accrualCleared)}.</p>
         {!sales && <p>{STATUS_VI[lifecycle.data.valuationStatus]}</p>}
         {lifecycle.data.warning && <p className="muted">{lifecycle.data.warning}</p>}
-        <table className="grid"><thead><tr><th>Hóa đơn</th><th>Ghi sổ</th><th className="num">CKTM</th><th className="num">Trích trước bù trừ</th><th>Ngày nhận</th><th>Chứng cứ HĐĐT</th></tr></thead><tbody>
+        <div className="scroll"><table className="grid"><thead><tr><th>Hóa đơn</th><th>Ghi sổ</th><th className="num">CKTM</th><th className="num">Trích trước bù trừ</th><th>Ngày nhận</th><th>Chứng cứ HĐĐT</th></tr></thead><tbody>
           {lifecycle.data.invoices.map(i => <tr key={i.id}><td>{i.number} · {i.series}/{i.invoiceNo}</td><td>{STATUS_VI[i.status] ?? i.status}</td><td className="num">{formatMoney(i.amount)}</td><td className="num">{formatMoney(i.accruedToClear)}</td><td>{i.receivedDate ? formatDate(i.receivedDate) : '—'}</td><td>{i.hasLegalEvidence ? 'Đã có' : 'Cần đối chiếu'}</td></tr>)}
           {lifecycle.data.invoices.length === 0 && <tr><td colSpan={6}>Chưa có hóa đơn quyết toán được liên kết.</td></tr>}
-        </tbody></table>
+        </tbody></table></div>
         {(lifecycle.data.byVoucher || !sales) && <>
           <p>{lifecycle.data.byVoucher ? 'Hóa đơn nhận sau phải là CKTM nháp của đúng hóa đơn nguồn. Liên kết trước khi phát hành/ghi sổ để bù trừ khoản đã hạch toán.' : 'Ghi ngày thực nhận hóa đơn NCC để theo dõi đúng kỳ VAT. Ngày nhận đã lưu là chứng cứ có nhật ký.'} Phần VAT chỉ ghi theo hóa đơn; không tự coi hồ sơ đã kê khai.</p>
           <div className="form-row"><label>{lifecycle.data.byVoucher ? 'Hóa đơn CKTM nháp' : 'Hóa đơn chưa lưu ngày nhận'}<select value={linkInvoice} onChange={e => { setLinkInvoice(e.target.value); const i = lifecycle.data.candidates.find(i => i.id === e.target.value); if (i) setReceivedDate(i.invoiceDate > today() ? i.invoiceDate : today()) }}><option value="">— chọn hóa đơn —</option>{lifecycle.data.candidates.map(i => <option key={i.id} value={i.id}>{i.number} · {i.series}/{i.invoiceNo} · {formatMoney(i.amount)}</option>)}</select></label>
@@ -217,9 +220,9 @@ export function DiscountsView() {
         <div className="toolbar"><ExportButton disabled={statement.snapshotAvailable === false} fileName={`Bang_ke_CKTM_${statement.agreementCode}`} sheet="Bảng kê CKTM" title={`Bảng kê chiết khấu thương mại – ${statement.agreementName}`} subtitle={`${statement.partnerCode} ${statement.partnerName} · ${formatDate(statement.fromDate)} – ${formatDate(statement.toDate)}`}
           columns={[{ header: 'STT', width: 6 }, { header: 'Ký hiệu HĐ gốc', width: 14 }, { header: 'Số HĐ gốc', width: 12 }, { header: 'Ngày HĐ gốc', width: 12 }, { header: 'Doanh số chưa thuế', numeric: true, width: 18 }, { header: 'Chiết khấu', numeric: true, width: 16 }, { header: 'Ký hiệu HĐ điều chỉnh', width: 16 }, { header: 'Số HĐ điều chỉnh', width: 14 }, { header: 'Thuế điều chỉnh', numeric: true, width: 14 }]}
           rows={statement.rows.map(r => [String(r.no), r.originalSeries, r.originalNo, formatDate(r.originalDate), r.sales, r.discount, r.adjustmentSeries ?? '', r.adjustmentNo ?? '', r.adjustmentVat])} /></div>
-        <table className="grid"><thead><tr><th>STT</th><th>HĐ gốc</th><th>Ngày</th><th className="num">Doanh số</th><th className="num">Chiết khấu</th><th>HĐ điều chỉnh</th><th className="num">Thuế điều chỉnh</th></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>STT</th><th>HĐ gốc</th><th>Ngày</th><th className="num">Doanh số</th><th className="num">Chiết khấu</th><th>HĐ điều chỉnh</th><th className="num">Thuế điều chỉnh</th></tr></thead>
           <tbody>{statement.rows.map(r => <tr key={r.no}><td>{r.no}</td><td>{r.originalSeries}/{r.originalNo}</td><td>{formatDate(r.originalDate)}</td><td className="num">{formatMoney(r.sales)}</td><td className="num">{formatMoney(r.discount)}</td><td>{r.adjustmentNo ? `${r.adjustmentSeries}/${r.adjustmentNo}` : '—'}</td><td className="num">{r.adjustmentNo ? formatMoney(r.adjustmentVat) : ''}</td></tr>)}
-            <tr><td colSpan={3}><b>Cộng</b></td><td className="num"><b>{formatMoney(statement.totalSales)}</b></td><td className="num"><b>{formatMoney(statement.totalDiscount)}</b></td><td colSpan={2} /></tr></tbody></table>
+            <tr><td colSpan={3}><b>Cộng</b></td><td className="num"><b>{formatMoney(statement.totalSales)}</b></td><td className="num"><b>{formatMoney(statement.totalDiscount)}</b></td><td colSpan={2} /></tr></tbody></table></div>
       </Modal>}
 
       {settle && <Modal title={`Quyết toán ${settle.a.code}`} onClose={() => setSettle(null)} busy={busy}

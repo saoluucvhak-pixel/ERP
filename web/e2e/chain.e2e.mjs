@@ -1,7 +1,7 @@
 // Mục 3, 4 và P1-01…P1-04 của prompt tổng thể (22/12/2026): đi hết chuỗi bằng nút trên giao diện, kiểm tra ĐÚNG ID và đúng trường gửi lên máy chủ.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, confirmedOrder, ctx, enabledOption, goScreen, isoToday, labelled, newPartner, open, optionValue, postedInvoice, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
+import { call, confirmedOrder, ctx, enabledOption, goScreen, isoToday, labelled, newPartner, open, postedInvoice, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
 
 const api = path => call('GET', path, null, ctx.preparerToken, ctx.company)
 const cell = (page, name, row = 0) => page.locator(`[aria-label="${name}"]`).nth(row)

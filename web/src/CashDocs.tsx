@@ -3,7 +3,10 @@ import { get, post, put, type OpenItem, type Voucher } from './api'
 import { useFresh } from './fresh'
 import { useSourceRef } from './opentarget'
 import { addOpenItems, pickItem, settleProblem, unlinkAll, type SettleLine } from './settleLines'
-import { AccountSelect, DoneMsg, ErrorBox, navStore, PartnerSelect, STATUS_VI, TYPE_VI, useAction, useCatalog, FlowStrip } from './common'
+import { AccountSelect, DoneMsg, ErrorBox, PartnerSelect, FlowStrip } from './common'
+import { navStore } from './nav'
+import { STATUS_VI, TYPE_VI } from './labels'
+import { useAction, useCatalog } from './hooks'
 import { voucherLink } from './done'
 import { useUnsavedWhenChanged } from './unsaved'
 import { addMoney, daysBefore, formatDate, formatMoney, parseMoney, today } from './money'
@@ -148,7 +151,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
           <label>Đơn vị / địa chỉ<input value={cpUnit} maxLength={300} onChange={e => setCpUnit(e.target.value)} placeholder={partners.find(p => p.id === partnerId)?.address ?? ''} /></label>
           <label style={{ flex: 1, minWidth: 220 }}>Diễn giải<input value={description} onChange={e => setDescription(e.target.value)} /></label>
         </div>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>#</th><th className="num">Số tiền</th>{ev.needsCounter && <th>TK đối ứng</th>}{ev.needsPartner && <th>Thanh toán cho chứng từ</th>}<th>Diễn giải</th><th /></tr></thead>
           <tbody>
             {lines.map((l, i) => (
@@ -170,7 +173,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
         <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, blank()])}>+ Thêm dòng</button>
         {ev.needsPartner && openReady && openItems.some(o => !lines.some(l => l.settle === o.journalLineId)) && <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => setLines(ls => addOpenItems(ls, openItems, x => ({ ...blank(), ...x })))}>+ Thêm mọi khoản còn mở ({openItems.length})</button>}
         {problem && <div className="msg error">{problem}</div>}

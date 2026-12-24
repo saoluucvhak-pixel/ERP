@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, get, post, put } from './api'
-import { AccountSelect, ErrorBox, ExportButton, Modal, useAction, useCatalog } from './common'
-import { formatMoney, parseMoney, today } from './money'
+import { askConfirm } from './ask'
+import { AccountSelect, ErrorBox, ExportButton, Modal } from './common'
+import { useAction, useCatalog } from './hooks'
+import { formatMoney, optionalRate, parseMoney, today } from './money'
+import { QtyInput } from './QtyInput'
 import { useFresh } from './fresh'
-import { DOMAIN_VI, METHOD_CODE, METHOD_NUM, useGroups, type GroupDomain, type GroupRow } from './groupLib'
+import { DOMAIN_VI, METHOD_CODE, METHOD_NUM, useGroups, type GroupDomain, type GroupRow } from './groupdata'
 import { confirmSimilar } from './similar'
 
 interface Entity { id: string; code: string; name: string }
@@ -56,8 +59,8 @@ function Tree({ domain }: { domain: GroupDomain }) {
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       <div className="toolbar"><button className="primary" onClick={() => setForm({ id: null, code: '', name: '', parentId: current?.id ?? '', note: '', active: true, limit: '', days: '', vat: '', aAsset: '', aAccum: '', aExp: '', aLife: '', aMethod: '' })}>{current ? `Thêm nhóm con của ${current.code}` : 'Thêm nhóm gốc'}</button>
-        {current && <button onClick={() => setForm({ id: current.id, code: current.code, name: current.name, parentId: current.parentId ?? '', note: current.note ?? '', active: current.isActive, limit: current.defaultCreditLimit ?? '', days: current.defaultPaymentTermsDays?.toString() ?? '', vat: current.defaultVatRate ?? '', aAsset: current.asset?.assetAccountId ?? '', aAccum: current.asset?.accumulatedAccountId ?? '', aExp: current.asset?.expenseAccountId ?? '', aLife: current.asset?.usefulLifeMonths?.toString() ?? '', aMethod: current.asset?.method ? METHOD_CODE[current.asset.method] : '' })}>Sửa nhóm {current.code}</button>}
-        {current && <button disabled={busy || current.children > 0 || current.directMembers > 0} title="Chỉ xóa được nhóm không có nhóm con và thành viên" onClick={() => { if (confirm(`Xóa nhóm ${current.code}?`)) act('Đã xóa nhóm.', async () => { await api('DELETE', `/groups/by-id/${current.id}`); setSel(null) }) }}>Xóa</button>}
+        {current && <button onClick={() => setForm({ id: current.id, code: current.code, name: current.name, parentId: current.parentId ?? '', note: current.note ?? '', active: current.isActive, limit: current.defaultCreditLimit ?? '', days: current.defaultPaymentTermsDays?.toString() ?? '', vat: formatMoney(current.defaultVatRate), aAsset: current.asset?.assetAccountId ?? '', aAccum: current.asset?.accumulatedAccountId ?? '', aExp: current.asset?.expenseAccountId ?? '', aLife: current.asset?.usefulLifeMonths?.toString() ?? '', aMethod: current.asset?.method ? METHOD_CODE[current.asset.method] : '' })}>Sửa nhóm {current.code}</button>}
+        {current && <button disabled={busy || current.children > 0 || current.directMembers > 0} title="Chỉ xóa được nhóm không có nhóm con và thành viên" onClick={async () => { if (await askConfirm(`Xóa nhóm ${current.code}?`, `Nhóm ${current.code} – ${current.name} sẽ bị xóa khỏi danh mục.`, 'Xóa nhóm', true)) act('Đã xóa nhóm.', async () => { await api('DELETE', `/groups/by-id/${current.id}`); setSel(null) }) }}>Xóa</button>}
         {sel && <button onClick={() => setSel(null)}>Bỏ chọn</button>}</div>
       <div className="form-row" style={{ alignItems: 'flex-start' }}>
         <div className="panel" style={{ flex: '1 1 320px' }}>
@@ -87,9 +90,10 @@ function Tree({ domain }: { domain: GroupDomain }) {
         footer={<><button onClick={() => setForm(null)}>Đóng</button><button className="primary" disabled={busy || !form.name.trim() || (!form.id && !form.code.trim())} onClick={() => run(async () => {
           const limit = form.limit.trim() ? parseMoney(form.limit) : null
           if (form.limit.trim() && limit == null) throw new Error('Hạn mức tín dụng không hợp lệ.')
+          const vat = optionalRate(form.vat, 'Thuế suất GTGT mặc định')
           if ((!form.id || form.name.trim() !== g.byId[form.id]?.name) && !await confirmSimilar(`${domain}Group`, form.name, { excludeId: form.id || undefined })) return
-          if (form.id) await put(`/groups/by-id/${form.id}`, { name: form.name, parentId: form.parentId || null, note: form.note || null, isActive: form.active, defaultCreditLimit: limit, defaultPaymentTermsDays: form.days ? Number(form.days) : null, defaultVatRate: form.vat || null, asset: domain === 'Asset' ? { assetAccountId: form.aAsset || null, accumulatedAccountId: form.aAccum || null, expenseAccountId: form.aExp || null, usefulLifeMonths: form.aLife ? Number(form.aLife) : null, method: form.aMethod ? METHOD_NUM[form.aMethod] : null } : null })
-          else await post('/groups', { domain, code: form.code, name: form.name, parentId: form.parentId || null, note: form.note || null, defaultCreditLimit: limit, defaultPaymentTermsDays: form.days ? Number(form.days) : null, defaultVatRate: form.vat || null, asset: domain === 'Asset' ? { assetAccountId: form.aAsset || null, accumulatedAccountId: form.aAccum || null, expenseAccountId: form.aExp || null, usefulLifeMonths: form.aLife ? Number(form.aLife) : null, method: form.aMethod ? METHOD_NUM[form.aMethod] : null } : null })
+          if (form.id) await put(`/groups/by-id/${form.id}`, { name: form.name, parentId: form.parentId || null, note: form.note || null, isActive: form.active, defaultCreditLimit: limit, defaultPaymentTermsDays: form.days ? Number(form.days) : null, defaultVatRate: vat, asset: domain === 'Asset' ? { assetAccountId: form.aAsset || null, accumulatedAccountId: form.aAccum || null, expenseAccountId: form.aExp || null, usefulLifeMonths: form.aLife ? Number(form.aLife) : null, method: form.aMethod ? METHOD_NUM[form.aMethod] : null } : null })
+          else await post('/groups', { domain, code: form.code, name: form.name, parentId: form.parentId || null, note: form.note || null, defaultCreditLimit: limit, defaultPaymentTermsDays: form.days ? Number(form.days) : null, defaultVatRate: vat, asset: domain === 'Asset' ? { assetAccountId: form.aAsset || null, accumulatedAccountId: form.aAccum || null, expenseAccountId: form.aExp || null, usefulLifeMonths: form.aLife ? Number(form.aLife) : null, method: form.aMethod ? METHOD_NUM[form.aMethod] : null } : null })
           setForm(null); setInfo('Đã lưu nhóm.'); await g.reload()
         })}>Lưu</button></>}>
         <div className="form-row">
@@ -117,7 +121,7 @@ function Tree({ domain }: { domain: GroupDomain }) {
           </div>
           <p className="muted">Điền sẵn khi lập thẻ tài sản mới có chọn nhóm này (nhóm chưa khai thì kế thừa nhóm cha). Thẻ lưu giá trị riêng và vẫn sửa được; đổi mặc định không đổi thẻ đã lập.</p>
         </>}
-        {domain === 'Item' && <label>Thuế suất GTGT mặc định (%)<input inputMode="decimal" value={form.vat} onChange={e => setForm({ ...form, vat: e.target.value.replace(/[^0-9.]/g, '') })} /></label>}
+        {domain === 'Item' && <label>Thuế suất GTGT mặc định (%)<QtyInput inputMode="decimal" value={form.vat} onChange={e => setForm({ ...form, vat: e.target.value })} /></label>}
         {form.id && <label className="check"><input type="checkbox" checked={form.active} onChange={e => setForm({ ...form, active: e.target.checked })} /> Đang dùng</label>}
         <p className="muted">Mã gồm chữ hoa, số, dấu -; không đổi sau khi tạo. Nhóm chỉ để phân loại và báo cáo, không đổi số liệu đã ghi sổ.</p>
       </Modal>}

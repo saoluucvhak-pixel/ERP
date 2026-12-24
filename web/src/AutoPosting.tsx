@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, type Account } from './api'
-import { AccountSelect, ErrorBox, useAction } from './common'
+import { AccountSelect, ErrorBox } from './common'
+import { useAction } from './hooks'
 import { formatDate, today } from './money'
 
 interface RoleRow { code: string; module: string; description: string; optional: boolean; account: string | null }

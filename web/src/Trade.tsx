@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { get, post, put } from './api'
-import { askForm, askReversal, askText } from './ask'
+import { askForm, askReversal, askText, askConfirm } from './ask'
 import { priceConfirmation, type PriceWarning } from './priceWarnings'
-import { AccountSelect, ErrorBox, Modal, PartnerSelect, useAction, useCatalog, FlowStrip, navStore } from './common'
+import { AccountSelect, ErrorBox, Modal, PartnerSelect, FlowStrip } from './common'
+import { useAction, useCatalog } from './hooks'
+import { navStore } from './nav'
 import { confirmDiscard, useDraftGuard, useUnsavedWhenChanged } from './unsaved'
 import { invoiceEditLines, type Editing, type SavedInvoiceLine } from './draftedit'
 import { mergeById } from './mergeById'
@@ -92,21 +94,21 @@ export function TradeView() {
 
   const describe = (c: Candidate) => `${kind === 'Sales' ? 'Bán hàng' : 'Mua hàng'} theo ${c.stock?.stockDocumentNumber ?? c.service?.orderNumber ?? ''}`
   /** Đổi nguồn của dòng i: tính lại mọi trường kế thừa, hỏi trước khi bỏ phần người dùng tự sửa, tự điền đối tượng khi chưa chọn. */
-  const pickSource = (i: number, key: string) => {
+  const pickSource = async (i: number, key: string) => {
     const c = candidates.find(x => x.key === key)
     const firstSource = !lines.some((l, j) => j !== i && l.candidate)
     const srcCurrency = c?.stock?.orderNumber ? c.stock.orderCurrency ?? '' : c?.service ? c.service.currency ?? '' : head.currency
     const currency = firstSource && !head.currency ? srcCurrency : head.currency
     const r = changeSource(lines[i], c, currency)
-    if (r.lost.length && !window.confirm(`Dòng ${i + 1}: ${r.lost.join(', ')} bạn đã tự nhập sẽ được thay bằng dữ liệu của nguồn mới. Tiếp tục?`)) return
+    if (r.lost.length && !await askConfirm('Đổi nguồn của dòng?', `Dòng ${i + 1}: ${r.lost.join(', ')} đã tự nhập sẽ được thay bằng dữ liệu của nguồn mới.`, 'Đổi nguồn')) return
     setLines(ls => ls.map((l, j) => (j === i ? r.line : l)))
     setNotes(n => ({ ...n, [i]: r.note ?? '' }))
     if (c) setHead(h => ({ ...h, partnerId: h.partnerId || c.partnerId || '', currency, description: h.description || describe(c) }))
     else if (currency !== head.currency) setHead(h => ({ ...h, currency }))
   }
-  const pickPartner = (partnerId: string) => {
+  const pickPartner = async (partnerId: string) => {
     const kept = override ? lines : dropForeignSources(lines, candidates, partnerId)
-    if (kept.length < lines.length && !window.confirm(`Đổi đối tượng sẽ bỏ ${lines.length - kept.length} dòng lấy từ phiếu của đối tượng khác. Tiếp tục?`)) return
+    if (kept.length < lines.length && !await askConfirm('Đổi đối tượng?', `Đổi đối tượng sẽ bỏ ${lines.length - kept.length} dòng lấy từ phiếu của đối tượng khác.`, 'Đổi đối tượng', true)) return
     if (kept.length < lines.length) { setLines(kept.length ? kept : [emptyLine()]); setNotes({}) }
     setHead(h => ({ ...h, partnerId }))
   }
@@ -137,8 +139,8 @@ export function TradeView() {
 
   const reset = () => { const h = blankHead(), ls = [emptyLine()]; setEditing(null); setAwaitIssue(false); setHead(h); setLines(ls); markSaved([h, ls]); setNotes({}); setOverride(false); setOverrideReason('') }
   /** Sửa đúng hóa đơn nháp (giữ số nội bộ, liên kết nguồn), hoặc chép hóa đơn không gắn nguồn thành nháp mới: không chép số hóa đơn và tỷ giá. */
-  const openDraft = (id: string, copy: boolean) => {
-    if (!confirmDiscard(dirty)) return
+  const openDraft = async (id: string, copy: boolean) => {
+    if (!await confirmDiscard(dirty)) return
     run(async () => {
       const i = await get<Invoice>(`/invoices/${id}`)
       if (!copy && i.status !== 'Draft') throw new Error(`Hóa đơn ${i.number} không còn là nháp. Tải lại danh sách rồi thử lại.`)
@@ -192,7 +194,7 @@ export function TradeView() {
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       <div className="panel" ref={form} onKeyDown={enterMoves}>
-        {editing && <div className="toolbar"><strong>Đang sửa hóa đơn nháp {editing.number}</strong><button disabled={busy} onClick={() => { if (confirmDiscard(dirty)) { reset(); setInfo('') } }}>Thôi sửa</button></div>}
+        {editing && <div className="toolbar"><strong>Đang sửa hóa đơn nháp {editing.number}</strong><button disabled={busy} onClick={async () => { if (await confirmDiscard(dirty)) { reset(); setInfo('') } }}>Thôi sửa</button></div>}
         <div className="form-row">
           <label>{kind === 'Sales' ? 'Khách hàng' : 'Nhà cung cấp'}<PartnerSelect partners={partners} value={head.partnerId} onChange={pickPartner} /></label>
           {kind === 'Sales' && einv && <label title="Ký hiệu và số hóa đơn do nhà cung cấp hóa đơn điện tử cấp khi bấm Phát hành; hóa đơn tự ghi sổ sau khi cơ quan thuế chấp nhận."><input type="checkbox" checked={awaitIssue} onChange={e => setAwaitIssue(e.target.checked)} /> Lấy số từ nhà cung cấp HĐĐT</label>}
@@ -201,13 +203,13 @@ export function TradeView() {
           <label>Ngày hóa đơn<input type="date" value={head.invoiceDate} onChange={e => setHead(h => ({ ...h, invoiceDate: e.target.value }))} /></label>
           <label>Ngày hạch toán<input type="date" value={head.postingDate} onChange={e => setHead(h => ({ ...h, postingDate: e.target.value }))} /></label>
           <label>Hạn thanh toán<input type="date" value={head.dueDate} onChange={e => setHead(h => ({ ...h, dueDate: e.target.value }))} /></label>
-          <label title="Chiết khấu thanh toán: giảm P% tiền hàng nếu trả đủ trong N ngày kể từ ngày hóa đơn. Để trống thì lấy theo điều khoản của đối tượng.">CK thanh toán %<input className="num" size={5} value={head.discPct} onChange={e => setHead(h => ({ ...h, discPct: e.target.value }))} placeholder="vd 2" /></label>
+          <label title="Chiết khấu thanh toán: giảm P% tiền hàng nếu trả đủ trong N ngày kể từ ngày hóa đơn. Để trống thì lấy theo điều khoản của đối tượng.">CK thanh toán %<QtyInput className="num" size={5} value={head.discPct} onChange={e => setHead(h => ({ ...h, discPct: e.target.value }))} placeholder="vd 2" /></label>
           <label>trong (ngày)<input className="num" size={4} inputMode="numeric" value={head.discDays} onChange={e => setHead(h => ({ ...h, discDays: e.target.value.replace(/\D/g, '') }))} placeholder="vd 10" /></label>
           <label>Nguyên tệ<select value={head.currency} onChange={e => pickCurrency(e.target.value)}><option value="">VND</option><option>USD</option><option>EUR</option><option>CNY</option><option>JPY</option></select></label>
           {head.currency && <label>Tỷ giá<QtyInput className="num" value={head.rate} onChange={e => setHead(h => ({ ...h, rate: e.target.value }))} /></label>}
           <label style={{ flex: 1, minWidth: 200 }}>Diễn giải<input value={head.description} onChange={e => setHead(h => ({ ...h, description: e.target.value }))} /></label>
         </div>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>#</th><th>Dòng phiếu kho ({kind === 'Sales' ? 'xuất chưa lập HĐ' : 'nhập chưa có HĐ'}) / dịch vụ</th><th>Tính giá theo</th><th className="num">Số lượng</th><th>TK (dịch vụ)</th><th className="num">Đơn giá</th><th className="num" title="Chiết khấu thương mại ghi trên hóa đơn: nhập % HOẶC số tiền. Doanh thu / thuế / công nợ tính trên tiền hàng sau chiết khấu.">CK %</th><th className="num">CK (số tiền)</th><th className="num">Thuế suất %</th><th>Diễn giải</th><th /></tr></thead>
           <tbody>{lines.map((l, i) => {
             const c = candidates.find(x => x.key === l.candidate), stock = c?.stock
@@ -224,14 +226,14 @@ export function TradeView() {
                 {stock?.canUseBdmt && <option value="Bdmt">BDMT ({formatMoney(stock.bdmt)})</option>}<option value="Quantity">Số lượng (MT/ĐVT)</option></select></td>
               <td><QtyInput className="num" aria-label="Số lượng" size={6} disabled={!!stock && (!stock.canSplit || l.basis === 'Bdmt')} title={stock && !stock.canSplit ? 'Phiếu nhập còn nháp: hóa đơn phải bao trọn dòng. Ghi sổ phiếu trước thì lập từng phần được' : undefined} value={l.qty} onChange={e => upd(i, { qty: e.target.value })} /></td>
               <td>{(!l.candidate) && <AccountSelect accounts={accounts} value={l.accountId} onChange={v => upd(i, { accountId: v })} ariaLabel="TK" />}</td>
-              <td><input className="num" aria-label="Đơn giá" size={10} value={l.price} onChange={e => upd(i, { price: e.target.value })} /></td>
-              <td><input className="num" aria-label="Chiết khấu %" size={4} value={l.discPct} placeholder="theo đơn" disabled={!!l.discAmt.trim()} onChange={e => upd(i, { discPct: e.target.value })} /></td>
+              <td><QtyInput className="num" aria-label="Đơn giá" size={10} ask={!!head.currency} value={l.price} onChange={e => upd(i, { price: e.target.value })} /></td>
+              <td><QtyInput className="num" aria-label="Chiết khấu %" size={4} value={l.discPct} placeholder="theo đơn" disabled={!!l.discAmt.trim()} onChange={e => upd(i, { discPct: e.target.value })} /></td>
               <td><input className="num" aria-label="Chiết khấu số tiền" size={8} value={l.discAmt} disabled={!!l.discPct.trim()} onChange={e => upd(i, { discAmt: e.target.value })} /></td>
-              <td><input className="num" aria-label="Thuế suất" size={4} value={l.vat} placeholder="KCT" onChange={e => upd(i, { vat: e.target.value })} /></td>
+              <td><QtyInput className="num" aria-label="Thuế suất" size={4} value={l.vat} placeholder="KCT" onChange={e => upd(i, { vat: e.target.value })} /></td>
               <td><input aria-label="Diễn giải dòng" value={l.description} onChange={e => upd(i, { description: e.target.value })} /></td>
               <td><button aria-label="Xóa dòng" onClick={() => { setLines(ls => ls.filter((_, j) => j !== i)); setNotes({}) }}>✕</button></td></tr>) })}
           </tbody>
-        </table>
+        </table></div>
         {canOverride && <div className="form-row"><label title="Ngoại lệ có quyền: lập hóa đơn cho đối tượng khác với đối tượng ghi trên phiếu kho; lý do được ghi nhật ký."><input type="checkbox" checked={override} onChange={e => setOverride(e.target.checked)} /> Lấy phiếu của đối tượng khác</label>
           {override && <label style={{ flex: 1, minWidth: 240 }}>Lý do<input value={overrideReason} onChange={e => setOverrideReason(e.target.value)} placeholder="vd khách đổi pháp nhân, công văn số…" /></label>}</div>}
         <div className="toolbar" style={{ marginTop: 8 }}>
@@ -251,7 +253,7 @@ export function TradeView() {
         <p className="muted">Để trống = giữ nguyên dòng của hóa đơn gốc. Nhập đơn giá mới ở dòng cần sửa. Hóa đơn gốc vẫn có hiệu lực cho tới khi hóa đơn thay thế được cơ quan thuế chấp nhận.</p>
         <table className="grid"><thead><tr><th>Dòng</th><th className="num">Đơn giá cũ</th><th className="num">Đơn giá mới</th></tr></thead>
           <tbody>{(replacing.inv.lines ?? []).map(l => <tr key={l.lineNo}><td>{l.lineNo}</td><td className="num">{formatMoney(l.unitPrice)}</td>
-            <td><input className="num" aria-label={`Đơn giá mới dòng ${l.lineNo}`} value={replacing.prices[l.lineNo] ?? ''} onChange={e => setReplacing({ ...replacing, prices: { ...replacing.prices, [l.lineNo]: e.target.value } })} /></td></tr>)}</tbody></table>
+            <td><QtyInput className="num" aria-label={`Đơn giá mới dòng ${l.lineNo}`} ask={!!replacing.inv.currency} value={replacing.prices[l.lineNo] ?? ''} onChange={e => setReplacing({ ...replacing, prices: { ...replacing.prices, [l.lineNo]: e.target.value } })} /></td></tr>)}</tbody></table>
       </Modal>}
       {adjusting && <Adjust invoice={adjusting} onDone={msg => { setAdjusting(null); if (msg) setInfo(msg); load() }} />}
       {allocationPlan && <Modal title={`Phân bổ hóa đơn thay thế — ${allocationPlan.invoice.number}`} onClose={() => setAllocationPlan(null)} busy={busy} footer={<button onClick={() => setAllocationPlan(null)}>Đóng</button>}>

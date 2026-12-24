@@ -1,7 +1,7 @@
 // Người chỉ có quyền kho hoặc bảo trì: vào đúng chức năng của mình, không thấy sổ sách; quyền bị thu hồi thì giao diện theo kịp.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { WEB, addUser, browser, call, ctx, goScreen, isoToday, opened, postedJournal, visible } from './lib.mjs'
+import { answerConfirms, WEB, addUser, browser, call, ctx, goScreen, isoToday, opened, postedJournal, visible } from './lib.mjs'
 
 let n = 0
 async function limitedUser(permissions) {
@@ -15,7 +15,7 @@ async function limitedUser(permissions) {
 }
 async function signIn(user, hash = '') {
   const page = await browser.newPage(), log = []
-  opened.push({ page, log }); page.on('pageerror', e => log.push(e.message)); page.on('dialog', d => d.accept())
+  opened.push({ page, log }); page.on('pageerror', e => log.push(e.message)); await answerConfirms(page)
   page.refused = []; page.on('response', r => { if (r.status() === 403) page.refused.push(new URL(r.url()).pathname) })
   await page.goto(WEB + '/' + hash)
   await page.getByLabel('Tên đăng nhập').fill(user.userName); await page.getByLabel('Mật khẩu').fill(user.password)

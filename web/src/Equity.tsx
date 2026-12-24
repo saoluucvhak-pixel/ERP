@@ -2,10 +2,13 @@ import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, Modal, PartnerSelect, PrintedAt, useAction, useCatalog, FlowStrip } from './common'
+import { AccountSelect, ErrorBox, ExportButton, Modal, PartnerSelect, PrintedAt, FlowStrip } from './common'
+import { useAction, useCatalog } from './hooks'
 import { PrintCompany, PrintJob } from './print'
 import { addMoney, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
-import { SmartFilter, useFilterState } from './SmartFilter'
+import { QtyInput } from './QtyInput'
+import { SmartFilter } from './SmartFilter'
+import { useFilterState } from './filterstate'
 import { matchesQuery } from './filter'
 import { notPreparer } from './approval'
 
@@ -166,7 +169,7 @@ function Dividends() {
         })}>Lập phương án</button></>}>
         <div className="form-row"><label>Ngày nghị quyết<input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
           <label>Tổng số chia<input className="num" value={form.total} onChange={e => setForm({ ...form, total: e.target.value })} /></label>
-          <label>Thuế TNCN khấu trừ cổ đông cá nhân (%)<input className="num" size={6} value={form.pit} onChange={e => setForm({ ...form, pit: e.target.value })} /></label></div>
+          <label>Thuế TNCN khấu trừ cổ đông cá nhân (%)<QtyInput className="num" size={6} value={form.pit} onChange={e => setForm({ ...form, pit: e.target.value })} /></label></div>
         <label style={{ display: 'block' }}>Căn cứ (số nghị quyết, kỳ lợi nhuận)<input style={{ width: '100%' }} value={form.desc} onChange={e => setForm({ ...form, desc: e.target.value })} /></label>
         <p className="muted">Thuế suất do kế toán khai báo theo quy định hiện hành về thuế thu nhập cá nhân [CẦN XÁC MINH]; phần dư làm tròn dồn vào người góp nhiều nhất.</p>
       </Modal>}

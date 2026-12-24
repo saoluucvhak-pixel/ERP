@@ -3,7 +3,10 @@ import { DebtOffset } from './DebtOffset'
 import { useEffect, useRef, useState } from 'react'
 import { get, post, type OpenItem, type TrialBalanceRow } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, navStore, PartnerSelect, PrintedAt, TYPE_VI, useAction, useCatalog } from './common'
+import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, PrintedAt } from './common'
+import { navStore } from './nav'
+import { TYPE_VI } from './labels'
+import { useAction, useCatalog } from './hooks'
 import { PrintCompany, PrintJob } from './print'
 import { addMoney, amountInWords, formatDate, formatMoney, parseMoney, today } from './money'
 import { useFresh, useResetOnChange } from './fresh'
@@ -267,11 +270,11 @@ export function ReceivablesView() {
         <div className="panel">
           <strong>Ghép tự động đến {formatDate(asOf)}: {autoPlan.pairs.length} cặp, tổng {formatMoney(autoPlan.total)}</strong>
           <p className="muted">Thứ tự dùng: hạn nợ, ngày ghi sổ, số chứng từ. Chưa ghi gì cho đến khi xác nhận.</p>
-          {autoPlan.pairs.length > 0 && <table className="grid">
+          {autoPlan.pairs.length > 0 && <div className="scroll"><table className="grid">
             <thead><tr><th>Khoản bên Nợ</th><th>Hạn</th><th>Khoản bên Có</th><th className="num">Số ghép</th><th className="num">Bên Nợ còn</th><th className="num">Bên Có còn</th></tr></thead>
             <tbody>{autoPlan.pairs.map(p => <tr key={p.debitLineId + p.creditLineId}><td>{p.debitVoucherNumber}</td><td>{formatDate(p.dueDate)}</td><td>{p.creditVoucherNumber}</td>
               <td className="num">{formatMoney(p.amount)}</td><td className="num">{formatMoney(p.debitAfter)}</td><td className="num">{formatMoney(p.creditAfter)}</td></tr>)}</tbody>
-          </table>}
+          </table></div>}
           {autoPlan.rest.length > 0 && <p className="muted">Chưa dùng hết: {autoPlan.rest.map(r => `${r.voucherNumber} còn ${formatMoney(r.after)}${r.usable === r.open ? '' : ` (chỉ được phân bổ ${formatMoney(r.usable)} vì đã có phân bổ sau ngày này)`}`).join('; ')}</p>}
           <button className="primary" disabled={busy || autoPlan.pairs.length === 0} onClick={confirmAuto}>Ghi {autoPlan.pairs.length} cặp ghép</button> <button onClick={clearAuto}>Bỏ qua</button>
         </div>
@@ -280,7 +283,7 @@ export function ReceivablesView() {
       {aging && (
         <div className="panel">
           <strong>Tuổi nợ đến {formatDate(asOf)}</strong>
-          <table className="grid">
+          <div className="scroll"><table className="grid">
             <thead><tr><th>Đối tượng</th><th className="num" title="Chứng từ không khai hạn thanh toán: chưa xếp vào quá hạn, cần bổ sung hạn">Chưa có hạn</th><th className="num">Chưa đến hạn</th><th className="num">Đến hạn đúng ngày xem</th>{aging.bucketLabels.map(b => <th key={b} className="num">Quá hạn {b} ngày</th>)}<th className="num">Tổng còn nợ</th><th className="num">Trả trước chưa phân bổ</th><th className="num">Thuần</th></tr></thead>
             <tbody>{aging.rows.map(r => (
               <tr key={r.partnerId} onClick={() => setPartnerId(r.partnerId)} style={{ cursor: 'pointer' }}>
@@ -288,7 +291,7 @@ export function ReceivablesView() {
                 {r.buckets.map((b, i) => <td key={i} className="num">{formatMoney(b)}</td>)}
                 <td className="num">{formatMoney(r.openObligations)}</td><td className="num">{formatMoney(r.unappliedCredits)}</td><td className="num">{formatMoney(r.net)}</td></tr>))}
             </tbody>
-          </table>
+          </table></div>
         </div>
       )}
       {items.length > 0 && (
@@ -307,7 +310,7 @@ export function ReceivablesView() {
             {anchor && <button className="link" onClick={() => { setAnchor(''); setSel([]) }}>Bỏ khoản gốc</button>}
             {picked.some(i => i.foreignCurrency) && <button disabled={busy || !ready || !fxPayable} onClick={settleFx} title="Thu / chi bằng nguyên tệ cho đúng các khoản đã chọn (cùng một loại tiền)">Thu / chi ngoại tệ ({picked.length} khoản)</button>}
           </div>
-          <table className="grid">
+          <div className="scroll"><table className="grid">
             <thead><tr><th /><th>Gốc</th><th>Ngày</th><th>Hạn</th><th>Số CT</th><th>Loại</th><th>Chiều</th><th className="num">Số tiền</th><th className="num">Đã phân bổ</th><th className="num">Còn lại</th></tr></thead>
             <tbody>{items.map(o => (
               <tr key={o.journalLineId}><td><input type="checkbox" aria-label={`Chọn ${o.voucherNumber}`} checked={sel.includes(o.journalLineId)}
@@ -320,13 +323,13 @@ export function ReceivablesView() {
                 <td>{formatDate(o.postingDate)}</td><td>{formatDate(o.dueDate)}</td><td>{o.voucherNumber}{o.originVoucherNumber && <span className="muted"> (gốc {o.originVoucherNumber})</span>}</td><td>{TYPE_VI[o.voucherType] ?? o.voucherType}</td>
                 <td>{o.side === 'Debit' ? 'Nợ' : 'Có'}</td><td className="num">{formatMoney(o.amount)}</td><td className="num">{formatMoney(o.allocated)}</td><td className="num">{formatMoney(o.open)}</td></tr>))}
             </tbody>
-          </table>
+          </table></div>
         </div>
       )}
       {allocs.length > 0 && (
         <div className="panel">
           <strong>Lịch sử phân bổ của đối tượng</strong>
-          <table className="grid">
+          <div className="scroll"><table className="grid">
             <thead><tr><th>Ngày</th><th>CT bên Nợ</th><th>CT bên Có</th><th className="num">Số tiền</th><th>Nguồn</th><th>Trạng thái</th><th /></tr></thead>
             <tbody>{allocs.map(a => (
               <tr key={a.id} style={a.isActive ? undefined : { opacity: 0.55 }}>
@@ -334,7 +337,7 @@ export function ReceivablesView() {
                 <td>{ORIGIN_VI[a.origin] ?? a.origin}</td><td>{a.isActive ? 'Hiệu lực' : `Đã hủy: ${a.voidReason ?? ''}`}</td>
                 <td>{a.isActive && (a.ownedBy ? <span className="muted" title="Đảo hoặc hủy ở nghiệp vụ nguồn">Thuộc {a.ownedBy}</span> : <button className="danger" disabled={busy} onClick={() => voidAlloc(a)}>Hủy</button>)}</td></tr>))}
             </tbody>
-          </table>
+          </table></div>
           {allocTotal > ALLOC_PAGE && <div className="toolbar"><span>Dòng {allocSkip + 1}–{allocSkip + allocs.length} trong {allocTotal}</span>
             <button disabled={busy || allocSkip === 0} onClick={() => load(Math.max(0, allocSkip - ALLOC_PAGE))}>Trang trước</button>
             <button disabled={busy || allocSkip + allocs.length >= allocTotal} onClick={() => load(allocSkip + ALLOC_PAGE)}>Trang sau</button></div>}

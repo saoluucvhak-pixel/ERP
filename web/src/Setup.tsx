@@ -3,16 +3,21 @@ import { askForm } from './ask'
 import { setDistinctApprover } from './approval'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Account } from './api'
-import { AccountSelect, ErrorBox, Modal, navStore, useAction } from './common'
+import { AccountSelect, ErrorBox, Modal } from './common'
+import { navStore } from './nav'
+import { useAction } from './hooks'
 import { AutoPosting } from './AutoPosting'
 import { ImportData } from './ImportData'
 import { RegimeChangeView } from './RegimeChange'
 import { CompanyBanks } from './BankAccounts'
 import { NumberingView } from './Numbering'
-import { EntityGroupsButton, useGroups } from './groupLib'
+import { EntityGroupsButton } from './groupLib'
+import { useGroups } from './groupdata'
 import { formatDate, formatMoney, parseMoney } from './money'
+import { QtyInput } from './QtyInput'
 import { matchesQuery } from './filter'
-import { SmartFilter, useFilterState } from './SmartFilter'
+import { SmartFilter } from './SmartFilter'
+import { useFilterState } from './filterstate'
 import { confirmSimilar } from './similar'
 
 const TABS = { accounts: 'Hệ thống tài khoản', auto: 'Hạch toán tự động', roles: 'Vai trò tài khoản', stock: 'Kho & vật tư', years: 'Năm tài chính', regime: 'Chế độ kế toán', approval: 'Quy trình duyệt', banks: 'Tài khoản ngân hàng', numbering: 'Bộ mã chứng từ', import: 'Nhập từ Excel/CSV' } as const
@@ -244,7 +249,7 @@ function Roles() {
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       {missing > 0 && <div className="msg error">{missing} vai trò bắt buộc chưa ánh xạ — chỉ cần ánh xạ vai trò của các phân hệ công ty sử dụng.</div>}
-      <table className="grid"><thead><tr><th>Phân hệ</th><th>Vai trò</th><th>Ý nghĩa</th><th>Đang ánh xạ</th><th>Đổi thành</th><th /></tr></thead>
+      <div className="scroll"><table className="grid"><thead><tr><th>Phân hệ</th><th>Vai trò</th><th>Ý nghĩa</th><th>Đang ánh xạ</th><th>Đổi thành</th><th /></tr></thead>
         <tbody>{roles.map(r => <tr key={r.code}><td>{r.module}</td><td>{r.code}</td><td style={{ whiteSpace: 'normal' }}>{r.description}</td>
           <td>{r.account ?? <span className="muted">{r.optional ? 'tùy chọn (dùng vai trò chung)' : 'chưa ánh xạ'}</span>}</td>
           <td><AccountSelect accounts={accounts} value={pick[r.code] ?? ''} onChange={v => setPick(p => ({ ...p, [r.code]: v }))} ariaLabel={`TK cho ${r.code}`} /></td>
@@ -252,7 +257,7 @@ function Roles() {
             const code = accounts.find(a => a.id === pick[r.code])?.code
             await post('/rules/role-mappings', { roleCode: r.code, accountCode: code }); setInfo(`Đã ánh xạ ${r.code} → ${code}.`)
             setPick(p => { const n = { ...p }; delete n[r.code]; return n }); await load()
-          })}>Lưu</button>}</td></tr>)}</tbody></table>
+          })}>Lưu</button>}</td></tr>)}</tbody></table></div>
     </>
   )
 }
@@ -265,7 +270,7 @@ function ItemCommercialCells({ item, busy, onSave }: { item: Item; busy: boolean
   const [err, setErr] = useState('')
   const dirty = (Object.keys(init) as (keyof typeof init)[]).some(k => v[k] !== init[k])
   const p = (t: string) => (t.trim() ? parseMoney(t) : null)
-  const field = (k: keyof typeof init, label: string) => <td><input className="num" aria-label={`${label} ${item.code}`} value={v[k]} size={9} onChange={e => setV(x => ({ ...x, [k]: e.target.value }))} /></td>
+  const field = (k: keyof typeof init, label: string) => <td><QtyInput className="num" aria-label={`${label} ${item.code}`} ask={k !== 'salePrice'} value={v[k]} size={9} onChange={e => setV(x => ({ ...x, [k]: e.target.value }))} /></td>
   return <>
     {field('salePrice', 'Giá bán')}{field('vat', 'Thuế GTGT')}{field('min', 'Tồn tối thiểu')}{field('reorder', 'SL đặt tối ưu')}
     <td>{dirty && <button className="primary" disabled={busy} title={err} onClick={() => {
@@ -282,8 +287,8 @@ function ItemAltUnitCell({ item, busy, onSave }: { item: Item; busy: boolean; on
   const [f, setF] = useState(item.altFactor ? formatMoney(item.altFactor) : '')
   if (item.tracksDryness) return <td className="muted" title="Hệ số quy đổi theo độ khô tại từng thời điểm đo">BDMT – theo độ khô thời điểm</td>
   const dirty = u !== (item.altUnit ?? '') || f !== (item.altFactor ? formatMoney(item.altFactor) : '')
-  return <td>1 <input aria-label={`ĐVT phụ ${item.code}`} value={u} size={5} onChange={e => setU(e.target.value)} /> = <input className="num" aria-label={`Hệ số quy đổi ${item.code}`} value={f} size={7} onChange={e => setF(e.target.value)} /> {item.unit}
-    {dirty && <button className="primary" disabled={busy} onClick={() => onSave(u.trim() || null, f.trim() ? parseMoney(f) : null)}>Lưu</button>}</td>
+  return <td>1 <input aria-label={`ĐVT phụ ${item.code}`} value={u} size={5} onChange={e => setU(e.target.value)} /> = <QtyInput className="num" aria-label={`Hệ số quy đổi ${item.code}`} value={f} size={7} onChange={e => setF(e.target.value)} /> {item.unit}
+    {dirty && <button className="primary" disabled={busy || (!!f.trim() && parseMoney(f) == null)} onClick={() => onSave(u.trim() || null, f.trim() ? parseMoney(f) : null)}>Lưu</button>}</td>
 }
 
 interface Item { id: string; code: string; name: string; unit: string; inventoryAccountId: string | null; isService?: boolean; revenueAccountId?: string | null; expenseAccountId?: string | null; isActive: boolean; tracksDryness: boolean; requiresQc?: boolean; issueDrynessBasis?: 'WarehouseAverage' | 'DailyRate'; altUnit?: string | null; altFactor?: string | null; salePrice?: string | null; defaultVatRate?: string | null; minStock?: string | null; reorderQty?: string | null }
@@ -341,7 +346,7 @@ function Stock() {
       </section>
       <section className="panel">
         <h3>Vật tư, hàng hóa</h3>
-        <table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>ĐVT</th><th>TK kho</th><th className="num">Giá bán</th><th className="num">Thuế GTGT %</th><th className="num" title="Tồn dưới mức này thì vật tư vào danh mục cần đặt hàng">Tồn tối thiểu</th><th className="num">SL đặt tối ưu</th><th /><th>Đơn vị quy đổi cố định</th><th>Đo độ khô (MT/BDMT)</th><th title="Cách tính BDMT tạm cho phiếu xuất chưa có chứng thư">BDMT phiếu xuất</th><th title="Phiếu nhập từ nhà cung cấp / khách trả lại chỉ ghi sổ khi có biên bản kiểm nghiệm đạt toàn bộ số lượng">Bắt buộc kiểm tra chất lượng</th><th>Nhóm</th><th /></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>ĐVT</th><th>TK kho</th><th className="num">Giá bán</th><th className="num">Thuế GTGT %</th><th className="num" title="Tồn dưới mức này thì vật tư vào danh mục cần đặt hàng">Tồn tối thiểu</th><th className="num">SL đặt tối ưu</th><th /><th>Đơn vị quy đổi cố định</th><th>Đo độ khô (MT/BDMT)</th><th title="Cách tính BDMT tạm cho phiếu xuất chưa có chứng thư">BDMT phiếu xuất</th><th title="Phiếu nhập từ nhà cung cấp / khách trả lại chỉ ghi sổ khi có biên bản kiểm nghiệm đạt toàn bộ số lượng">Bắt buộc kiểm tra chất lượng</th><th>Nhóm</th><th /></tr></thead>
           <tbody>{items.map(i => <tr key={i.id}><td>{i.code}</td><td>{i.name}{!i.isActive && <span className="badge">Ngừng dùng</span>}</td><td>{i.unit}</td><td>{i.isService ? <span title={`Dịch vụ — không qua kho. TK doanh thu ${accounts.find(a => a.id === i.revenueAccountId)?.code ?? 'theo vai trò'}, TK chi phí ${accounts.find(a => a.id === i.expenseAccountId)?.code ?? '—'}`}>Dịch vụ</span> : accounts.find(a => a.id === i.inventoryAccountId)?.code}</td>
             <ItemCommercialCells item={i} busy={busy} onSave={(body) => act(() => put(`/items/${i.id}/commercial`, body), `Đã lưu thông tin thương mại ${i.code}.`)} />
             <ItemAltUnitCell key={`${i.id}-${i.altUnit}-${i.altFactor}`} item={i} busy={busy} onSave={(altUnit, altFactor) => act(() => put(`/items/${i.id}/alt-unit`, { altUnit, altFactor }), `Đã lưu đơn vị quy đổi ${i.code}.`)} />
@@ -352,7 +357,7 @@ function Stock() {
               <option value="WarehouseAverage">Bình quân độ khô kho xuất</option><option value="DailyRate">Độ khô công bố theo ngày</option></select>}</td>
             <td><input type="checkbox" aria-label={`Bắt buộc kiểm tra chất lượng ${i.code}`} checked={!!i.requiresQc} disabled={busy}
               onChange={e => act(() => post(`/items/${i.id}/requires-qc`, { requires: e.target.checked }), 'Đã cập nhật yêu cầu kiểm tra chất lượng.')} /></td>
-            <td><EntityGroupsButton g={itemGroups} domain="Item" entityId={i.id} title={i.name} /></td><td>{basicButtons('items', i)}</td></tr>)}</tbody></table>
+            <td><EntityGroupsButton g={itemGroups} domain="Item" entityId={i.id} title={i.name} /></td><td>{basicButtons('items', i)}</td></tr>)}</tbody></table></div>
         <div className="form-row" style={{ marginTop: 8 }}>
           <label>Mã <input value={item.code} onChange={e => setItem(x => ({ ...x, code: e.target.value.toUpperCase() }))} /></label>
           <label>Tên <input value={item.name} onChange={e => setItem(x => ({ ...x, name: e.target.value }))} /></label>

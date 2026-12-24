@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, put, type Account } from './api'
-import { AccountSelect, ErrorBox, useAction } from './common'
-import { SmartFilter, useFilterState } from './SmartFilter'
+import { AccountSelect, ErrorBox } from './common'
+import { useAction } from './hooks'
+import { SmartFilter } from './SmartFilter'
+import { useFilterState } from './filterstate'
 import { addMoney, formatDate, formatMoney, parseMoney } from './money'
+import { QtyInput } from './QtyInput'
 
 interface SplitView { expenseAccountId: string; accountCode: string; accountName: string; label: string | null; percent: string; effectiveFrom: string }
 interface Row { expenseAccountId: string; accountCode: string; accountName: string; label: string | null; amount: string }
@@ -47,7 +50,7 @@ export function ExpenseSplitEditor({ assetId, assetLabel, accounts, onClose }: {
         <tbody>{rows.map((r, i) => <tr key={i}>
           <td><AccountSelect accounts={accounts} value={r.accountId} onChange={v => set(i, { accountId: v })} filter={a => a.cashKind === 'None' && a.openItemNature === 'None' && !a.requiresPartner} ariaLabel={`TK chi phí dòng ${i + 1}`} /></td>
           <td><input aria-label={`Bộ phận dòng ${i + 1}`} value={r.label} onChange={e => set(i, { label: e.target.value })} /></td>
-          <td><input className="num" aria-label={`Tỷ lệ dòng ${i + 1}`} inputMode="decimal" size={8} value={r.percent} onChange={e => set(i, { percent: e.target.value })} /></td>
+          <td><QtyInput className="num" aria-label={`Tỷ lệ dòng ${i + 1}`} inputMode="decimal" size={8} value={r.percent} onChange={e => set(i, { percent: e.target.value })} /></td>
           <td><button onClick={() => setRows(rs => rs.filter((_, k) => k !== i))}>Bỏ</button></td></tr>)}
           {rows.length === 0 && <tr><td colSpan={4} className="muted">Chưa chia: dùng tài khoản chi phí của thẻ.</td></tr>}</tbody></table>
       <div className="toolbar" style={{ marginTop: 8 }}>

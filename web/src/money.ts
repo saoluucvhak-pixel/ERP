@@ -63,15 +63,15 @@ export function parseSignedMoney(input: string): string | null {
 export const AMBIGUOUS_MARK = '?'
 /**
  * Hai cách hiểu của chuỗi GÕ TAY hoặc dán ở ô cho phép từ ba chữ số thập phân: "1.500" là 1,5 hay 1 500. null khi chuỗi chỉ có một cách hiểu.
- * Không dùng cho ô tiền (ở đó dấu chấm nhóm ba luôn là ngăn nghìn), cũng không dùng cho số phần mềm tự điền.
+ * Nhận cả số có dấu âm đứng đầu (ô tăng / giảm). Không dùng cho ô tiền (ở đó dấu chấm nhóm ba luôn là ngăn nghìn), cũng không dùng cho số phần mềm tự điền.
  */
 export function ambiguousChoices(typed: string): { value: string; label: string }[] | null {
-  const m = /^\s*(\d{1,3})\.(\d{3})\s*$/.exec(typed)
+  const m = /^\s*([-\u2212]?)\s*(\d{1,3})\.(\d{3})\s*$/.exec(typed)
   if (!m) return null
-  const int = m[1].replace(/^0+(?=\d)/, ''), frac = m[2].replace(/0+$/, '')
+  const sign = m[1] && '-', int = m[2].replace(/^0+(?=\d)/, ''), frac = m[3].replace(/0+$/, '')
   if (int === '0') return null   // 0.500: không ai viết không nghìn năm trăm
-  const small = frac ? `${int}.${frac}` : int, big = int + m[2]
-  return [{ value: small, label: `${formatMoney(small)} (${wordsOf(small)})` }, { value: big, label: `${int} ${m[2]} (${wordsOf(big)})` }]
+  const small = sign + (frac ? `${int}.${frac}` : int), big = sign + int + m[3]
+  return [{ value: small, label: `${formatMoney(small)} (${wordsOf(small)})` }, { value: big, label: `${sign}${int} ${m[3]} (${wordsOf(big)})` }]
 }
 const wordsOf = (v: string) => { const w = amountInWords(v, '').trim(); return w.charAt(0).toLowerCase() + w.slice(1) }
 
@@ -185,6 +185,7 @@ export function amountInWords(value: string, unit = 'đồng'): string {
  */
 export function optionalRate(input: string, label = 'Thuế suất'): string | null {
   if (input.trim() === '') return null
+  if (input.endsWith(AMBIGUOUS_MARK)) throw new Error(`${label} "${input.slice(0, -AMBIGUOUS_MARK.length).trim()}" có hai cách hiểu: chọn số đúng ngay tại ô trước khi lưu.`)
   const parsed = parseMoney(input)
   if (parsed == null) throw new Error(`${label} "${input.trim()}" không hợp lệ: chỉ nhập số (ví dụ 10 hoặc 8,5), không kèm ký hiệu %.`)
   return parsed

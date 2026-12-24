@@ -2,7 +2,9 @@ import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, get, post, put } from './api'
 import { askForm, askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, navStore, useAction, useCatalog, DoneMsg } from './common'
+import { AccountSelect, ErrorBox, ExportButton, DoneMsg } from './common'
+import { navStore } from './nav'
+import { useAction, useCatalog } from './hooks'
 import { PrintCompany, PrintJob } from './print'
 import { type Info, doneOf, type DoneOf } from './done'
 import { PurchaseControlPanel } from './PurchaseControl'
@@ -114,7 +116,7 @@ export function ProcurementView() {
       <div className="panel">
         <strong>Nhận hàng và biên bản kiểm nghiệm</strong>
         <span className="muted"> · biên bản ghi số lượng thực nhận đạt của từng dòng phiếu nhập (không ghi Nhật ký); hóa đơn vượt số lượng đạt hoặc lệch đơn giá đơn đặt hàng thì bị chặn chấp nhận thanh toán</span>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>Phiếu nhập</th><th>Ngày</th><th>Nhà cung cấp</th><th className="num">Số lượng nhận</th><th>Biên bản kiểm nghiệm</th><th /></tr></thead>
           <tbody>{receipts.slice(0, 30).map(r => (
             <tr key={r.stockDocumentId}><td>{r.stockNumber}<div className="muted">{r.status === 'Draft' ? 'Nháp' : 'Đã ghi sổ'}</div></td><td>{formatDate(r.documentDate)}</td><td>{r.partnerName}</td><td className="num">{formatMoney(r.totalQty)}</td>
@@ -125,7 +127,7 @@ export function ProcurementView() {
                 {r.inspection && <button className="danger" disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy biên bản (để lập lại):'); if (reason) act('Đã hủy biên bản kiểm nghiệm.', () => post(`/cycles/procurement/inspections/${r.inspection!.id}/cancel`, { reason })) }}>Hủy</button>}
               </td></tr>))}
             {receipts.length === 0 && <tr><td colSpan={6} className="muted">Chưa có phiếu nhập kho.</td></tr>}</tbody>
-        </table>
+        </table></div>
         {inspecting && <div className="panel" style={{ marginTop: 8 }}>
           <strong>Biên bản kiểm nghiệm cho {inspecting.r.stockNumber}</strong>
           <div className="form-row">
@@ -147,7 +149,7 @@ export function ProcurementView() {
       <div className="panel">
         <strong>Danh mục cần đặt hàng</strong>
         <span className="muted"> · vật tư có tồn hiện tại thấp hơn tồn tối thiểu (khai báo ở Thiết lập → Vật tư); số lượng đề xuất = số lượng đặt tối ưu, chưa trừ phần đã đặt chưa nhận</span>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>Vật tư</th><th>ĐVT</th><th className="num">Tồn hiện tại</th><th className="num">Tồn tối thiểu</th><th className="num">Đã đặt chưa nhận</th><th className="num">Đề xuất đặt</th><th className="num">SL đặt</th><th className="num">Đơn giá (gợi ý theo đơn gần nhất)</th></tr></thead>
           <tbody>{reorder.map(r => {
             const p = pick[r.itemId]
@@ -157,7 +159,7 @@ export function ProcurementView() {
               <td className="num">{p ? <input aria-label={`Đơn giá ${r.code}`} style={{ width: 110, textAlign: 'right' }} value={p.price} onChange={e => setPick(v => ({ ...v, [r.itemId]: { ...p, price: e.target.value } }))} /> : null}</td></tr>
           })}
             {reorder.length === 0 && <tr><td colSpan={8} className="muted">Không có vật tư nào dưới tồn tối thiểu (hoặc chưa khai báo tồn tối thiểu).</td></tr>}</tbody>
-        </table>
+        </table></div>
         {Object.keys(pick).length > 0 && <div className="toolbar">
           <select aria-label="Nhà cung cấp đặt hàng" value={orderSupplier} onChange={e => setOrderSupplier(e.target.value)}>
             <option value="">— Chọn nhà cung cấp —</option>
@@ -177,7 +179,7 @@ export function ProcurementView() {
         <label className="muted" style={{ display: 'block', margin: '6px 0' }}>
           <input type="checkbox" checked={policy} disabled={busy} onChange={e => act('Đã cập nhật chính sách duyệt nhà cung cấp.', () => put('/cycles/procurement/suppliers/policy', { require: e.target.checked }))} /> Nhà cung cấp mới phải được duyệt trước khi đặt hàng
         </label>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>Nhà cung cấp</th><th>Trạng thái</th><th className="num">Phiếu nhập</th><th className="num">Giá trị nhập</th><th className="num">Đạt kiểm nghiệm</th><th className="num">Đúng hạn</th><th className="num">Điểm</th><th>Hạng</th><th></th></tr></thead>
           <tbody>{suppliers.map(p => { const r = rating[p.id]; return <tr key={p.id}>
             <td>{p.code} – {p.name}</td>
@@ -189,7 +191,7 @@ export function ProcurementView() {
               {p.supplierStatus !== 'Blocked' && <button disabled={busy} onClick={async () => { const reason = await ask('Lý do chặn nhà cung cấp:'); if (reason) act(`Đã chặn ${p.code}.`, () => put(`/cycles/procurement/suppliers/${p.id}/status`, { status: 'Blocked', reason })) }}>Chặn</button>}
               {p.supplierStatus === 'Approved' && <button disabled={busy} onClick={async () => { const reason = await ask('Lý do đưa về chờ duyệt:'); if (reason) act(`Đã đưa ${p.code} về chờ duyệt.`, () => put(`/cycles/procurement/suppliers/${p.id}/status`, { status: 'Pending', reason })) }}>Chờ duyệt</button>}</td></tr> })}
             {suppliers.length === 0 && <tr><td colSpan={9} className="muted">Chưa có nhà cung cấp.</td></tr>}</tbody>
-        </table>
+        </table></div>
       </div>
 
       <div className="panel">

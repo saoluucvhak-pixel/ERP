@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
 import { askText } from './ask'
-import { ErrorBox, useAction } from './common'
+import { ErrorBox } from './common'
+import { useAction } from './hooks'
 import { formatDate, formatMoney, today } from './money'
+import { QtyInput } from './QtyInput'
 
 interface Policy { id: string; scope: string; partnerId: string | null; partnerName: string | null; version: number; pricePercent: string; priceAbsolute: string; quantityPercent: string; effectiveFrom: string; isActive: boolean; note: string | null }
 interface Supplier { id: string; code: string; name: string; isSupplier?: boolean; isActive: boolean }
@@ -60,19 +62,19 @@ export function PurchaseControlPanel() {
       <div className="panel">
         <strong>Dung sai đối chiếu hóa đơn mua</strong>
         <span className="muted"> · hóa đơn vượt dung sai (giá hoặc số lượng) bị chặn chấp nhận thanh toán, trừ khi người có quyền duyệt sai lệch; mỗi lần đổi tạo phiên bản mới</span>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>Phạm vi</th><th>Nhà cung cấp</th><th className="num">Phiên bản</th><th className="num">Giá lệch % </th><th className="num">Giá lệch tuyệt đối</th><th className="num">Số lượng lệch %</th><th>Hiệu lực từ</th><th>Ghi chú</th></tr></thead>
           <tbody>{policies.map(p => (
             <tr key={p.id} style={p.isActive ? undefined : { opacity: .55 }}><td>{SCOPE_VI[p.scope] ?? p.scope}</td><td>{p.partnerName ?? ''}</td><td className="num">{p.version}{p.isActive ? '' : ' (cũ)'}</td>
               <td className="num">{formatMoney(p.pricePercent)}</td><td className="num">{formatMoney(p.priceAbsolute)}</td><td className="num">{formatMoney(p.quantityPercent)}</td><td>{formatDate(p.effectiveFrom)}</td><td>{p.note}</td></tr>))}
             {policies.length === 0 && <tr><td colSpan={8} className="muted">Chưa khai báo: hệ thống dùng dung sai 0 (không cho lệch).</td></tr>}</tbody>
-        </table>
+        </table></div>
         <div className="form-row">
           <label>Phạm vi<select value={form.scope} onChange={e => setForm(f => ({ ...f, scope: e.target.value }))}><option value="Company">Cả công ty</option><option value="Partner">Theo nhà cung cấp</option></select></label>
           {form.scope === 'Partner' && <label>Nhà cung cấp<select value={form.partnerId} onChange={e => setForm(f => ({ ...f, partnerId: e.target.value }))}><option value="">—</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.code} – {s.name}</option>)}</select></label>}
-          <label>Giá lệch %<input style={{ width: 80 }} value={form.pricePercent} onChange={e => setForm(f => ({ ...f, pricePercent: e.target.value }))} /></label>
+          <label>Giá lệch %<QtyInput style={{ width: 80 }} value={form.pricePercent} onChange={e => setForm(f => ({ ...f, pricePercent: e.target.value }))} /></label>
           <label>Giá lệch tuyệt đối<input style={{ width: 110 }} value={form.priceAbsolute} onChange={e => setForm(f => ({ ...f, priceAbsolute: e.target.value }))} /></label>
-          <label>SL lệch %<input style={{ width: 80 }} value={form.quantityPercent} onChange={e => setForm(f => ({ ...f, quantityPercent: e.target.value }))} /></label>
+          <label>SL lệch %<QtyInput style={{ width: 80 }} value={form.quantityPercent} onChange={e => setForm(f => ({ ...f, quantityPercent: e.target.value }))} /></label>
           <label>Hiệu lực từ<input type="date" value={form.effectiveFrom} onChange={e => setForm(f => ({ ...f, effectiveFrom: e.target.value }))} /></label>
           <label style={{ flex: 1 }}>Ghi chú<input value={form.note} onChange={e => setForm(f => ({ ...f, note: e.target.value }))} /></label>
           <button className="primary" disabled={busy} onClick={savePolicy}>Lưu chính sách</button>
@@ -93,13 +95,13 @@ export function PurchaseControlPanel() {
           <div className="toolbar"><strong>Đối chiếu {match.m.number}</strong>
             <span className="muted">{match.m.matched ? 'Khớp' : `${match.m.blockingCount} chỗ chặn`}{match.m.policyVersion != null ? ` · chính sách v${match.m.policyVersion}` : ''}</span>
             <button onClick={() => setMatch(null)}>Đóng</button></div>
-          <table className="grid">
+          <div className="scroll"><table className="grid">
             <thead><tr><th>Dòng</th><th>Vật tư</th><th className="num">Hóa đơn</th><th className="num">Đã nhận</th><th className="num">Đạt</th><th className="num">Đặt</th><th className="num">Giá HĐ</th><th className="num">Giá đơn</th><th>Cảnh báo</th></tr></thead>
             <tbody>{match.m.lines.map(l => (
               <tr key={l.lineNo}><td>{l.lineNo}</td><td>{l.itemCode}</td><td className="num">{l.invoicedQty != null ? formatMoney(l.invoicedQty) : ''}</td><td className="num">{l.receivedQty != null ? formatMoney(l.receivedQty) : ''}</td>
                 <td className="num">{l.acceptedQty != null ? formatMoney(l.acceptedQty) : ''}</td><td className="num">{l.orderedQty != null ? formatMoney(l.orderedQty) : ''}</td><td className="num">{formatMoney(l.unitPrice)}</td><td className="num">{l.orderPrice != null ? formatMoney(l.orderPrice) : ''}</td>
                 <td>{l.flags.map(f => <div key={f.code} style={{ color: f.blocking ? 'var(--danger)' : undefined }}>{f.message}</div>)}</td></tr>))}</tbody>
-          </table>
+          </table></div>
           {match.a
             ? <div className={match.a.stillValid ? 'msg ok' : 'msg'}>Phê duyệt sai lệch: {match.a.status}{match.a.stillValid ? ' (còn hiệu lực)' : ' (đã hết hiệu lực)'} · {match.a.reason} · {new Date(match.a.approvedAt).toLocaleString('vi-VN')}
                 {match.a.status === 'Active' && <> <button className="danger" disabled={busy} onClick={async () => { const r = await ask('Lý do thu hồi phê duyệt:'); if (r) run(async () => { await post(`/cycles/procurement/variance/${match.a!.id}/revoke`, { reason: r }); setInfo('Đã thu hồi phê duyệt sai lệch.'); await openMatch(match.m.invoiceId) }) }}>Thu hồi</button></>}</div>
@@ -115,12 +117,12 @@ export function PurchaseControlPanel() {
             <option value="">— Chọn đơn mua —</option>{orders.map(o => <option key={o.id} value={o.id}>{o.number}</option>)}
           </select>
         </div>
-        {recv && <table className="grid">
+        {recv && <div className="scroll"><table className="grid">
           <thead><tr><th>Dòng</th><th>Vật tư</th><th className="num">Đặt</th><th className="num">Thực đến</th><th className="num">Đạt</th><th className="num">Không đạt</th><th className="num">Chờ QC</th><th className="num">Đã nhập kho</th><th className="num">Đã lập HĐ</th><th className="num">Chưa về</th></tr></thead>
           <tbody>{recv.lines.map(l => (
             <tr key={l.lineNo}><td>{l.lineNo}</td><td>{l.itemCode} ({l.unit})</td><td className="num">{formatMoney(l.ordered)}</td><td className="num">{formatMoney(l.arrived)}</td><td className="num">{formatMoney(l.accepted)}</td>
               <td className="num" style={l.rejected !== '0' ? { color: 'var(--danger)' } : undefined}>{formatMoney(l.rejected)}</td><td className="num">{formatMoney(l.pendingQc)}</td><td className="num">{formatMoney(l.postedToStock)}</td><td className="num">{formatMoney(l.invoiced)}</td><td className="num">{formatMoney(l.notYetArrived)}</td></tr>))}</tbody>
-        </table>}
+        </table></div>}
       </div>
     </>
   )

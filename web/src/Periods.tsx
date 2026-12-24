@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { formatDate, formatMoney } from './money'
 import { get, post, type Period, type Voucher } from './api'
 import { askText } from './ask'
-import { DoneMsg, ErrorBox, Modal, navStore, useAction } from './common'
+import { DoneMsg, ErrorBox, Modal } from './common'
+import { navStore } from './nav'
+import { useAction } from './hooks'
 import { doneOf, voucherLink, type DoneOf, type Info } from './done'
 import { checkLinks, confirmationsOf } from './closecheck'
 
@@ -47,7 +49,7 @@ export function PeriodsView() {
             <button className="primary" disabled={busy || !check.canLock || missing.length > 0} onClick={() => lock(check)}>Khóa sổ kỳ {check.periodNo}</button>
             <button disabled={busy} onClick={() => openCheck(check.periodId)}>Kiểm tra lại</button>
             <button onClick={() => setCheck(null)}>Đóng</button></div>
-          <table className="grid">
+          <div className="scroll"><table className="grid">
             <thead><tr><th>Mức</th><th>Mục kiểm</th><th className="num">Số</th><th className="num">Giá trị</th><th>Chi tiết</th><th /></tr></thead>
             <tbody>{[...check.items].sort((a, b) => ['Blocking', 'Confirm', 'CarryOver', 'Ok'].indexOf(a.severity) - ['Blocking', 'Confirm', 'CarryOver', 'Ok'].indexOf(b.severity)).map(i => (
               <tr key={i.code}><td style={{ color: SEV_COLOR[i.severity], fontWeight: 600 }}>{SEV_VI[i.severity] ?? i.severity}</td><td>{i.title}</td>
@@ -57,7 +59,7 @@ export function PeriodsView() {
                 <td>{i.code === 'CLOSING_VOUCHER' && i.severity !== 'Ok' && <button disabled={busy} onClick={() => { const p = periods.find(x => x.id === check.periodId); if (p) openPreview(p) }}>Xem trước kết chuyển</button>}
                   {i.severity !== 'Ok' && checkLinks(i.code, i.screen, { id: check.periodId, startDate: check.from, endDate: check.to }).map(l => <button key={l.label} onClick={() => navStore.go?.(l.screen, l.kind, l.intent)}>{l.label}</button>)}</td></tr>))}
             </tbody>
-          </table>
+          </table></div>
         </div>)}
       <table className="grid">
         <thead><tr><th>Kỳ</th><th>Từ</th><th>Đến</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>

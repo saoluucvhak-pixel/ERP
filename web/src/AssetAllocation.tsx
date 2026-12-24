@@ -1,26 +1,12 @@
+import { type AllocationKind, type AllocationDraft, kindText, allocationBody } from './allocation'
 import { useState } from 'react'
 import { put, type Account } from './api'
-import { ErrorBox, Modal, PartnerSelect, useAction, useCatalog } from './common'
-import { formatDate, formatMoney, formatMonth, parseMoney } from './money'
+import { ErrorBox, Modal, PartnerSelect } from './common'
+import { useAction, useCatalog } from './hooks'
+import { formatDate, formatMoney, formatMonth } from './money'
 import { QtyInput } from './QtyInput'
 
-/** Lớp "Tool" ở máy chủ gồm hai loại nghiệp vụ dùng chung bộ máy phân bổ; thẻ cũ chưa có loại thì hiện "cần xác nhận", không tự đoán. */
-export type AllocationKind = 'Tool' | 'Prepaid'
 export interface AllocationAsset { id: string; code: string; name: string; class: 'FixedAsset' | 'Tool'; kind?: AllocationKind | null; quantity?: string | null; quantityUnit?: string | null; contractRef?: string | null; supplierId?: string | null }
-export interface AllocationDraft { kind: '' | AllocationKind; quantity: string; quantityUnit: string; contractRef: string; supplierId: string }
-
-export const kindText = (a: { class: 'FixedAsset' | 'Tool'; kind?: AllocationKind | null }) =>
-  a.class === 'FixedAsset' ? 'TSCĐ' : a.kind === 'Tool' ? 'CCDC' : a.kind === 'Prepaid' ? 'Chi phí trả trước' : 'CCDC / trả trước (cần xác nhận)'
-
-/** Dữ liệu gửi máy chủ; ném lỗi khi chưa chọn loại hoặc số lượng sai. */
-export function allocationBody(d: AllocationDraft) {
-  if (!d.kind) throw new Error('Chọn loại: công cụ dụng cụ hay chi phí trả trước.')
-  if (d.kind === 'Prepaid') return { kind: d.kind, contractRef: d.contractRef.trim() || null, supplierId: d.supplierId || null }
-  const quantity = d.quantity.trim() ? parseMoney(d.quantity) : null
-  if (d.quantity.trim() && quantity == null) throw new Error('Số lượng không hợp lệ.')
-  return { kind: d.kind, quantity, quantityUnit: d.quantityUnit.trim() || null }
-}
-
 export function AllocationFields({ value, onChange }: { value: AllocationDraft; onChange: (v: AllocationDraft) => void }) {
   const { partners } = useCatalog()
   const set = (p: Partial<AllocationDraft>) => onChange({ ...value, ...p })
@@ -63,13 +49,13 @@ export function DepreciationPreviewTable({ preview, accounts }: { preview: Depre
     <section aria-label="Xem trước khấu hao" style={{ overflowX: 'auto' }}>
       <h4>Xem trước kỳ {formatMonth(preview.periodStart)} <span className="muted">· chưa ghi sổ; đến ngày {formatDate(preview.periodEnd)}</span></h4>
       {preview.blocking.map(b => <div key={b} className="msg error">{b}</div>)}
-      <table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>Loại</th><th className="num">Nguyên giá</th><th className="num">Giá trị thu hồi</th><th className="num">Hao mòn trước khi chuyển sang</th><th className="num">Cơ sở phân bổ</th><th className="num">Lũy kế phải ghi</th><th className="num">Đã ghi</th>
+      <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>Loại</th><th className="num">Nguyên giá</th><th className="num">Giá trị thu hồi</th><th className="num">Hao mòn trước khi chuyển sang</th><th className="num">Cơ sở phân bổ</th><th className="num">Lũy kế phải ghi</th><th className="num">Đã ghi</th>
         <th className="num">Kỳ này</th><th className="num">Còn lại</th><th>Ghi vào / lý do bằng 0</th></tr></thead>
         <tbody>{preview.rows.map(r => <tr key={r.assetId}><td>{r.code}</td><td>{r.name}</td><td>{kindText(r)}</td><td className="num">{formatMoney(r.originalCost)}</td><td className="num">{formatMoney(r.residualValue)}</td><td className="num">{formatMoney(r.openingAccumulated)}</td>
           <td className="num">{formatMoney(r.scheduleBase)}</td><td className="num">{formatMoney(r.target)}</td><td className="num">{formatMoney(r.booked)}</td><td className="num"><b>{formatMoney(r.amount)}</b></td><td className="num">{formatMoney(r.remainingAfter)}</td>
           <td>{r.reason ?? r.parts.map(p => `${code(p.accountId)}${p.label ? ` ${p.label}` : ''}: ${formatMoney(p.amount)}`).join('; ')}</td></tr>)}
           {preview.rows.length === 0 && <tr><td colSpan={12} className="muted">Không có thẻ đang dùng.</td></tr>}
-          {preview.rows.length > 0 && <tr><td colSpan={9}><b>Cộng</b></td><td className="num"><b>{formatMoney(preview.total)}</b></td><td colSpan={2} /></tr>}</tbody></table>
+          {preview.rows.length > 0 && <tr><td colSpan={9}><b>Cộng</b></td><td className="num"><b>{formatMoney(preview.total)}</b></td><td colSpan={2} /></tr>}</tbody></table></div>
     </section>
   )
 }

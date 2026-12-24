@@ -144,3 +144,17 @@ test('"1.500" gõ tay ở ô ba chữ số lẻ có hai cách hiểu và chặn 
   assert.equal(parseRate('25.300' + AMBIGUOUS_MARK), null)
   assert.equal(parseMoney(formatMoney('1.5')), '1.5'); assert.equal(parseMoney(formatMoney('1500')), '1500')
 })
+
+test('ô tăng / giảm: "-2.250" cũng có hai cách hiểu, không lặng lẽ thành -2250', () => {
+  const c = ambiguousChoices('-2.250')!
+  assert.deepEqual(c.map(x => x.value), ['-2.25', '-2250'])
+  assert.match(c[0].label, /^-2,25 \(âm hai phẩy/); assert.match(c[1].label, /^-2 250 \(âm hai nghìn/)
+  assert.equal(parseSignedMoney(formatMoney(c[0].value)), '-2.25'); assert.equal(parseSignedMoney(formatMoney(c[1].value)), '-2250')
+  assert.equal(ambiguousChoices('−1.500')![0].value, '-1.5')
+  assert.equal(parseSignedMoney('-2.250' + AMBIGUOUS_MARK), null)
+  for (const clear of ['-1500', '-1,5', '-0.500', '-1.234.567']) assert.equal(ambiguousChoices(clear), null, clear)
+})
+
+test('thuế suất, dung sai chưa chọn cách hiểu thì báo rõ, không lộ dấu nội bộ', () => {
+  assert.throws(() => optionalRate('8.125' + AMBIGUOUS_MARK), /"8\.125" có hai cách hiểu/)
+})

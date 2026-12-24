@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { get } from './api'
-import { ErrorBox, navStore, useAction } from './common'
+import { ErrorBox } from './common'
+import { navStore } from './nav'
+import { useAction } from './hooks'
 import { formatDate, formatMoney } from './money'
 import type { NavIntent, OpenType } from './navIntents'
 
@@ -43,7 +45,7 @@ export function OrderFlowPanel({ orderId, onClose }: { orderId: string; onClose:
           ? <div className="msg ok">Việc kế tiếp: <strong>{flow.next.label}</strong> · phụ trách {flow.next.ownerName || '—'}{flow.next.due ? ` · hạn ${formatDate(flow.next.due)}` : ''}
               {' '}<button onClick={() => goNext(flow.orderId, flow.kind, flow.next!)}>Làm tiếp</button></div>
           : <div className="muted">Không còn việc kế tiếp.</div>}
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>Loại</th><th>Số</th><th>Trạng thái</th><th>Ngày</th><th className="num">Số lượng</th><th className="num">Số tiền</th><th /></tr></thead>
           <tbody>{flow.documents.map((d, i) => (
             <tr key={`${d.kind}-${d.id}-${i}`}><td>{d.kind}</td><td>{d.number}</td><td>{d.status}</td><td>{d.date ? formatDate(d.date) : ''}</td>
@@ -51,7 +53,7 @@ export function OrderFlowPanel({ orderId, onClose }: { orderId: string; onClose:
               <td>{d.openType && d.openId ? (d.openId !== flow.orderId && <button onClick={() => navStore.go?.(d.screen, d.openType === 'invoice' ? flow.kind as 'Sales' | 'Purchase' : undefined, { open: { type: d.openType!, id: d.openId! } })}>Mở {d.number}</button>) : null}</td></tr>))}
             {flow.documents.length === 0 && <tr><td colSpan={7} className="muted">Chưa có chứng từ phát sinh.</td></tr>}
           </tbody>
-        </table>
+        </table></div>
       </>}
     </div>
   )
@@ -73,7 +75,7 @@ export function OrderWorklist({ kind, onOpen }: { kind: 'Sales' | 'Purchase'; on
     <div className="panel">
       <strong>Việc cần làm theo đơn</strong>
       <ErrorBox error={error} />
-      <table className="grid">
+      <div className="scroll"><table className="grid">
         <thead><tr><th>Đơn</th><th>Đối tượng</th><th>Việc kế tiếp</th><th>Phụ trách</th><th>Hạn</th><th className="num">Tuổi (ngày)</th><th /></tr></thead>
         <tbody>{(rows ?? []).map(r => (
           <tr key={r.orderId} style={r.overdue ? { color: 'var(--danger)' } : undefined}>
@@ -81,7 +83,7 @@ export function OrderWorklist({ kind, onOpen }: { kind: 'Sales' | 'Purchase'; on
             <td style={{ display: 'flex', gap: 4 }}><button onClick={() => onOpen(r.orderId)}>Hồ sơ</button><button onClick={() => goNext(r.orderId, r.kind, { code: r.actionCode, screen: r.screen })}>Làm tiếp</button></td></tr>))}
           {rows && rows.length === 0 && <tr><td colSpan={7} className="muted">Không có đơn nào đang chờ xử lý.</td></tr>}
         </tbody>
-      </table>
+      </table></div>
       {rows && more.total > 0 && <p className="muted">Hiện {rows.length}/{more.total} đơn còn việc.{more.hasMore && <> <button disabled={busy} onClick={() => load(rows.length)}>Xem thêm</button></>}</p>}
     </div>
   )

@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Partner } from './api'
-import { ErrorBox, useAction } from './common'
+import { ErrorBox } from './common'
+import { useAction } from './hooks'
 import { formatMoney, parseMoney, parseRate, parseWholeNumber } from './money'
+import { QtyInput } from './QtyInput'
 import { matchesQuery } from './filter'
-import { SmartFilter, useFilterState } from './SmartFilter'
+import { SmartFilter } from './SmartFilter'
+import { useFilterState } from './filterstate'
 import { PartnerBankModal } from './BankAccounts'
-import { EntityGroupsButton, useGroups } from './groupLib'
+import { EntityGroupsButton } from './groupLib'
+import { useGroups } from './groupdata'
 import { confirmSimilar } from './similar'
 
 /** Danh mục đối tượng: thêm, sửa tên / mã số thuế, ngừng sử dụng (không xóa đối tượng đã phát sinh). */
@@ -59,7 +63,7 @@ export function CatalogView() {
             <td><input aria-label="Email" value={v.email} onChange={e => set(p, { email: e.target.value })} /></td>
             <td><input className="num" aria-label="Hạn mức tín dụng" value={v.creditLimit} onChange={e => set(p, { creditLimit: e.target.value })} size={14} /></td>
             <td><input className="num" aria-label="Hạn thanh toán (ngày)" value={v.terms} onChange={e => set(p, { terms: e.target.value })} size={4} /></td>
-            <td><input className="num" aria-label="Chiết khấu thanh toán %" value={v.discPct} onChange={e => set(p, { discPct: e.target.value })} size={4} title="Chiết khấu thanh toán: P% nếu trả đủ trong N ngày" /> / <input className="num" aria-label="Chiết khấu thanh toán ngày" value={v.discDays} onChange={e => set(p, { discDays: e.target.value.replace(/\D/g, '') })} size={3} /> <input aria-label="Tùy chọn chiết khấu thanh toán" value={v.discOpts} onChange={e => set(p, { discOpts: e.target.value })} size={16} placeholder="base=incl;grace=1;tier=3:5" title="Tùy chọn: base=incl (cơ sở gồm thuế) hoặc excl; grace=N ngày dung sai; tier=P:N bậc phụ (vd 3:5 = 3% trong 5 ngày, có thể lặp)" /></td>
+            <td><QtyInput className="num" aria-label="Chiết khấu thanh toán %" value={v.discPct} onChange={e => set(p, { discPct: e.target.value })} size={4} title="Chiết khấu thanh toán: P% nếu trả đủ trong N ngày" /> / <input className="num" aria-label="Chiết khấu thanh toán ngày" value={v.discDays} onChange={e => set(p, { discDays: e.target.value.replace(/\D/g, '') })} size={3} /> <input aria-label="Tùy chọn chiết khấu thanh toán" value={v.discOpts} onChange={e => set(p, { discOpts: e.target.value })} size={16} placeholder="base=incl;grace=1;tier=3:5" title="Tùy chọn: base=incl (cơ sở gồm thuế) hoặc excl; grace=N ngày dung sai; tier=P:N bậc phụ (vd 3:5 = 3% trong 5 ngày, có thể lặp)" /></td>
             <td><EntityGroupsButton g={groups} domain="Partner" entityId={p.id} title={p.name} onSaved={groups.reload} /></td>
             <td><input type="checkbox" aria-label="Đang dùng" checked={v.isActive} onChange={e => set(p, { isActive: e.target.checked })} /></td>
             <td><button onClick={() => setBankOf(p)} title="Số tài khoản ngân hàng nhận tiền">Ngân hàng</button>{dirty && <button className="primary" disabled={busy} onClick={() => run(async () => {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { WEB, addUser, browser, call, creds, ctx, open, opened, selected, visible } from './lib.mjs'
+import { answerConfirms, WEB, addUser, browser, call, creds, ctx, open, opened, selected, visible } from './lib.mjs'
 
 test('Retry ownership: server commits, response is lost, new login and reload do not replay the old write', async () => {
   const page = await open('ktt')
@@ -252,16 +252,15 @@ test('Worklist: đề nghị mua sắm tài sản chờ duyệt mở thẳng và
 
 test('Cảnh báo nội dung nhập dở: đổi phân hệ khi đang nhập phiếu thì hỏi, hủy thì ở lại', async () => {
   const page = await open('ktt')
-  page.removeAllListeners('dialog')
-  const asked = []
-  page.on('dialog', d => { asked.push(d.message()); d.dismiss() })
+  const { asked } = await answerConfirms(page, false)
   await page.click('.quick-add-btn'); await page.click('.quick-add-pop >> text="Thu tiền"')
   await page.fill('label:has-text("Diễn giải") input', 'E2E đang nhập dở')
   await page.click('.sidebar button:has-text("Kho")')
-  assert.equal(asked.length, 1, 'phải hỏi trước khi rời')
-  assert.match(asked[0], /chưa lưu/)
+  await page.waitForFunction(() => window.__confirms.asked.length > 0 && !document.querySelector('.modal'))
+  assert.equal((await asked()).length, 1, 'phải hỏi trước khi rời')
+  assert.match((await asked())[0], /chưa lưu/)
   assert.equal(await page.locator('label:has-text("Diễn giải") input').inputValue(), 'E2E đang nhập dở', 'hủy thì ở lại, giữ nội dung')
-  page.removeAllListeners('dialog'); page.on('dialog', d => d.accept())
+  await answerConfirms(page, true)
   await page.click('.sidebar button:has-text("Kho")'); await page.locator('label:has-text("Diễn giải") input').waitFor({ state: 'detached' })
   assert.equal(await page.locator('label:has-text("Diễn giải") input').count(), 0, 'đồng ý thì rời màn')
   await page.close()
@@ -273,7 +272,7 @@ test('data.export: người chỉ có quyền xem (kiểm toán nội bộ) khô
   const u = { id: await addUser(admin, 'e2eaudit', 'Kiểm toán E2E', pw) }
   await call('POST', '/admin/grants', { userId: u.id, companyId: ctx.company, roleCode: 'INTERNAL_AUDITOR' }, admin)
   const openAs = async (user, password) => {
-    const page = await browser.newPage(); page.on('dialog', d => d.accept())
+    const page = await browser.newPage(); await answerConfirms(page)
     await page.goto(WEB + '/')
     await page.fill('input[type=text], input:not([type])', user); await page.fill('input[type=password]', password)
     await page.click('button:has-text("Đăng nhập")')

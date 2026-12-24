@@ -1,7 +1,9 @@
-import { ExportButton, navStore } from './common'
+import { ExportButton } from './common'
+import { navStore } from './nav'
 import type { NavIntent } from './navIntents'
 import { incomeRows, monthLabels, monthState, partialNote, type Figure, type OverviewData } from './overviewdata'
-import { BarChart, CHART_COLORS, Donut, Legend, LineChart } from './charts'
+import { BarChart, Donut, Legend, LineChart } from './charts'
+import { CHART_COLORS } from './chartcolors'
 import { addMoney, formatDate, formatMoney } from './money'
 
 export interface AgingLite { nature: string; data: { rows: { notDue: string; dueToday: string; noDueDate: string; buckets: string[] }[] } }

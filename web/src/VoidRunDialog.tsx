@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { get } from './api'
-import { ErrorBox, Modal, useAction } from './common'
+import { ErrorBox, Modal } from './common'
+import { useAction } from './hooks'
 import { formatMoney } from './money'
 
 interface Dependents { invoices: { id: string; number: string; series: string; invoiceNo: string; status: string; amount: string }[] }

@@ -1,7 +1,7 @@
 // Mục 2 và P1 của prompt tổng thể (22/12/2026): số còn lại, nguồn của dòng và dữ liệu mang theo khi chuyển màn.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, confirmedOrder, ctx, enabledOption, goScreen, isoToday, labelled, newPartner, open, optionValue, postedInvoice, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
+import { answerConfirms, call, confirmedOrder, ctx, enabledOption, goScreen, isoToday, labelled, newPartner, open, optionValue, postedInvoice, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
 
 const api = (path) => call('GET', path, null, ctx.preparerToken, ctx.company)
 const cell = (page, name, row = 0) => page.locator(`[aria-label="${name}"]`).nth(row)
@@ -97,10 +97,10 @@ test('P1-05: người dùng từ chối rời màn thì phiếu thu dựng sẵn
   await goScreen(page, 'trade', 'Sales')
   await labelled(page, 'Số HĐ').locator('input').fill('đang nhập dở')
   const lineId = (await api(`/documents/open-items?documentType=CR&businessEvent=CUSTOMER_RECEIPT&partnerId=${kh.id}&date=${isoToday()}`)).items[0].journalLineId
-  await page.evaluate(() => { window.confirm = () => false })
+  await answerConfirms(page, false)
   await goScreen(page, 'cash', undefined, { voucherType: 'CR', businessEvent: 'CUSTOMER_RECEIPT', from: { type: 'openItems', partnerId: kh.id, lineIds: [lineId] } })
   assert.equal(await labelled(page, 'Số HĐ').locator('input').inputValue(), 'đang nhập dở', 'đã từ chối rời màn')
-  await page.evaluate(() => { window.confirm = () => true })
+  await answerConfirms(page, true)
   await goScreen(page, 'cash')
   await visible(page, 'h2:has-text("Thu / Chi tiền")')
   assert.equal(await page.locator('[aria-label="Số tiền"]').first().inputValue(), '')
