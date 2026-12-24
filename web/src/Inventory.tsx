@@ -6,7 +6,9 @@ import { toAlt, toMain } from './units'
 import { api, get, post, put, type Period } from './api'
 import { askForm, askReversal, askText } from './ask'
 import { countStockDocs } from './stockdocs'
-import { AccountSelect, DoneMsg, ErrorBox, ExportButton, Modal, navStore, PartnerSelect, useAction, useCatalog, FlowStrip } from './common'
+import { AccountSelect, DoneMsg, ErrorBox, ExportButton, Modal, PartnerSelect, FlowStrip } from './common'
+import { navStore } from './nav'
+import { useAction, useCatalog } from './hooks'
 import { PrintCompany, PrintJob } from './print'
 import { voucherLink, type Done } from './done'
 import { confirmDiscard, useDraftGuard } from './unsaved'
@@ -169,7 +171,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   const pickType = (t: typeof type) => { if (t !== type) setLines(dropOrderLinks); setType(t) }
   const undo = useRef<StockEditLine[]>([])
   const pasteColumns = useMemo<PasteColumn[]>(() => [
-    { key: 'item', label: 'Mã vật tư', aliases: ['ma hang', 'vat tu', 'ma'], kind: 'code', codes: items }, { key: 'qty', label: 'Số lượng', aliases: ['sl'], kind: 'money' },
+    { key: 'item', label: 'Mã vật tư', aliases: ['ma hang', 'vat tu', 'ma'], kind: 'code', codes: items }, { key: 'qty', label: 'Số lượng', aliases: ['sl'], kind: 'quantity' },
     ...(type === 'Receipt' ? [{ key: 'amount', label: 'Giá trị', aliases: ['thanh tien', 'so tien'], kind: 'money' as const }] : []),
     ...(type === 'Transfer' ? [] : [{ key: 'account', label: 'TK đối ứng', aliases: ['tai khoan doi ung', 'tk'], kind: 'code' as const, codes: accounts.map(a => ({ id: a.id, code: a.code, name: a.name, isActive: a.isActive && a.isPostable })) }])], [items, accounts, type])
   const problem = type === 'Transfer' ? null : orderProblem(lines, orderLines, orderReady)
@@ -183,8 +185,8 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
 
   const reset = () => { const ls = [emptyLine()]; setEditing(null); setDescription(''); setLines(ls); markSaved([date, partnerId, '', ls]) }
   /** Sửa đúng phiếu nháp (giữ số phiếu) hoặc chép thành phiếu mới ghi ngày hôm nay, không mang theo liên kết đơn hàng. Đọc lại từ máy chủ để lấy phiên bản mới nhất. */
-  const openDraft = (id: string, copy: boolean) => {
-    if (!confirmDiscard(dirty)) return
+  const openDraft = async (id: string, copy: boolean) => {
+    if (!await confirmDiscard(dirty)) return
     run(async () => {
       const d = await get<StockDoc>(`/stock-documents/${id}`)
       if (!copy && d.status !== 'Draft') throw new Error(`Phiếu ${d.number} không còn là nháp. Tải lại danh sách rồi thử lại.`)
@@ -224,7 +226,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
       <ErrorBox error={error} />
       {!error && <DoneMsg done={done} />}
       <div className="panel" ref={form} onKeyDown={enterMoves}>
-        {editing && <div className="toolbar"><strong>Đang sửa phiếu nháp {editing.number}</strong><button disabled={busy} onClick={() => { if (confirmDiscard(dirty)) { reset(); setDone(null) } }}>Thôi sửa</button></div>}
+        {editing && <div className="toolbar"><strong>Đang sửa phiếu nháp {editing.number}</strong><button disabled={busy} onClick={async () => { if (await confirmDiscard(dirty)) { reset(); setDone(null) } }}>Thôi sửa</button></div>}
         <div className="form-row">
           <label>Loại phiếu<select value={type} disabled={!!editing} onChange={e => pickType(e.target.value as typeof type)}>{Object.entries(TYPE_VI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           <label>{type === 'Transfer' ? 'Kho xuất' : 'Kho'}<select value={warehouseId} onChange={e => setWarehouseId(e.target.value)}><option value="">— chọn —</option>{choices(warehouses, warehouseId).map(w => <option key={w.id} value={w.id}>{whLabel(w)}</option>)}</select></label>
@@ -234,7 +236,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
           <label style={{ flex: 1, minWidth: 200 }}>Diễn giải<input value={description} onChange={e => setDescription(e.target.value)} /></label>
           <button className="primary" onClick={save} disabled={busy} style={{ alignSelf: 'flex-end' }}>{editing ? 'Lưu sửa đổi' : 'Lưu nháp'}</button>
         </div>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>#</th><th>Vật tư</th><th className="num">Số lượng</th>{type === 'Receipt' && <th className="num">Giá trị</th>}{type !== 'Transfer' && <th>TK đối ứng</th>}{type !== 'Transfer' && <th>Theo đơn hàng</th>}<th /></tr></thead>
           <tbody>{lines.map((l, i) => (
             <tr key={i}><td>{i + 1}</td>
@@ -250,7 +252,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
                 {orderLines.filter(o => !l.itemId || o.itemId === l.itemId || orderLineKey(o) === l.orderLine).map(o => <option key={orderLineKey(o)} value={orderLineKey(o)}>{o.orderNumber}/{o.orderLineNo} · {o.itemCode} · còn {formatMoney(o.outstanding)} / {formatMoney(o.ordered)} {o.unit}</option>)}</select></td>}
               <td><button aria-label="Xóa dòng" onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>✕</button></td></tr>))}
           </tbody>
-        </table>
+        </table></div>
         <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, emptyLine()])}>+ Thêm dòng</button>
         <PasteLines key={type} columns={pasteColumns} disabled={busy} onUndo={() => setLines(undo.current)} onAdd={rows => { undo.current = lines; setLines(ls => [...ls.filter(l => l.itemId || l.quantity.trim()), ...rows.map(r => ({ ...emptyLine(), itemId: r.cells.item.value, quantity: r.cells.qty.value, amount: r.cells.amount?.value ?? '', counterAccountId: r.cells.account?.value ?? '' }))]) }} />
         {orderKind && partnerId && orderReady && orderLines.some(d => d.outstanding !== '0' && !lines.some(l => l.orderLine === orderLineKey(d))) && <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => setLines(ls => addDeliverables(ls, orderLines, type, counter, emptyLine))}>+ Lấy các dòng đơn còn {type === 'Receipt' ? 'nhận' : 'giao'}</button>}
@@ -316,12 +318,12 @@ function StockDocDetail({ doc: d, warehouses, items, partners, accounts }: { doc
         <span style={{ marginLeft: 'auto' }} /><button onClick={() => setPrinting(true)} disabled={booked && !costed}>In phiếu</button>
       </div>
       <ErrorBox error={error} />
-      <table className="grid">
+      <div className="scroll"><table className="grid">
         <thead><tr><th>#</th><th>Vật tư</th><th>ĐVT</th><th className="num">Số lượng</th><th className="num">Giá trị</th><th>TK đối ứng</th></tr></thead>
         <tbody>{d.lines.map(l => <tr key={l.lineNo}><td>{l.lineNo}</td><td>{it(l.itemId)?.code} – {it(l.itemId)?.name}</td><td>{it(l.itemId)?.unit}</td>
           <td className="num">{formatMoney(l.quantity)}</td><td className="num">{valueOf(l) == null ? <span className="muted">{waiting}</span> : formatMoney(valueOf(l))}</td>
           <td>{accounts.find(a => a.id === l.counterAccountId)?.code ?? ''}</td></tr>)}</tbody>
-      </table>
+      </table></div>
       {printing && <PrintJob onDone={() => setPrinting(false)}>
         <div><b><PrintCompany /></b></div>
         <h1>{title}</h1>
@@ -377,6 +379,8 @@ function StockCount() {
   const shortage = counted.filter(r => diff(r)!.startsWith('-'))
   const create = () => run(async () => {
     if (!warehouseId || stale) return
+    const unread = (rows ?? []).find(r => r.actual.trim() && parseMoney(r.actual) == null)   // ô gõ sai không được lặng lẽ coi là chưa đếm
+    if (unread) throw new Error(`Số thực tế của ${unread.code} không hợp lệ hoặc có hai cách hiểu. Sửa ô đó rồi lập phiếu.`)
     if (surplus.length && !surplusAcc) { setError(new Error('Chọn TK đối ứng cho hàng thừa.')); return }
     if (shortage.length && !shortAcc) { setError(new Error('Chọn TK đối ứng cho hàng thiếu.')); return }
     const sv = surplus.map(r => parseMoney(r.surplusValue))
@@ -401,15 +405,15 @@ function StockCount() {
       {stale && <div className="msg error">Tồn sổ sách đang hiện là của ngày {formatDate(loadedDate)}. Bấm "Lấy tồn sổ sách" để lấy tồn ngày {formatDate(date)}; số thực tế đã nhập được giữ lại.</div>}
       {info && !error && <div className="msg ok">{info}</div>}
       {rows && <div className="panel">
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>Vật tư</th><th>ĐVT</th><th className="num">Tồn sổ sách</th><th className="num">Thực tế</th><th className="num">Chênh lệch</th><th className="num">Giá trị nhập (nếu thừa)</th></tr></thead>
           <tbody>{rows.map((r, i) => { const d = diff(r); return (
             <tr key={r.code}><td>{r.code} – {r.name}</td><td>{r.unit}</td><td className="num">{formatMoney(r.bookQty)}</td>
-              <td><input className="num" aria-label={`Thực tế ${r.code}`} value={r.actual} onChange={e => upd(i, { actual: e.target.value })} /></td>
+              <td><QtyInput className="num" aria-label={`Thực tế ${r.code}`} value={r.actual} onChange={e => upd(i, { actual: e.target.value })} /></td>
               <td className="num" style={{ color: d && d !== '0' ? 'var(--danger)' : undefined }}>{d == null ? '' : formatMoney(d)}</td>
               <td>{d && d !== '0' && !d.startsWith('-') && <input className="num" aria-label={`Giá trị ${r.code}`} value={r.surplusValue} onChange={e => upd(i, { surplusValue: e.target.value })} />}</td></tr>) })}
             {rows.length === 0 && <tr><td colSpan={6} className="muted">Kho chưa có vật tư phát sinh đến ngày này.</td></tr>}</tbody>
-        </table>
+        </table></div>
         <div className="form-row" style={{ marginTop: 8 }}>
           <label>TK đối ứng hàng thừa<AccountSelect accounts={accounts} value={surplusAcc} onChange={setSurplusAcc} ariaLabel="TK hàng thừa" /></label>
           <label>TK đối ứng hàng thiếu<AccountSelect accounts={accounts} value={shortAcc} onChange={setShortAcc} ariaLabel="TK hàng thiếu" /></label>
@@ -518,14 +522,14 @@ function StockCard() {
         <button className="primary" onClick={load} disabled={busy || !warehouseId || !itemId}>Xem</button>
       </div>
       <ErrorBox error={error} />
-      {rows && <table className="grid">
+      {rows && <div className="scroll"><table className="grid">
         <thead><tr><th>Ngày</th><th>Số phiếu</th><th>Diễn giải</th><th className="num">Nhập</th><th className="num">Xuất</th><th className="num">Giá trị</th><th className="num">Tồn SL</th>{selItem?.altUnit && <th className="num">Tồn quy đổi ({selItem.altUnit})</th>}<th className="num">Tồn GT</th><th /></tr></thead>
         <tbody>{rows.map((r, i) => <tr key={i}><td>{formatDate(r.date)}</td><td>{r.documentNumber}</td><td>{r.description}</td>
           <td className="num">{r.inQty === '0' ? '' : formatMoney(r.inQty)}</td><td className="num">{r.outQty === '0' ? '' : formatMoney(r.outQty)}</td>
           <td className="num">{r.value == null ? <span className="muted">chờ tính giá</span> : formatMoney(r.value)}</td>
           <td className="num">{formatMoney(r.balanceQty)}</td>{selItem?.altUnit && <td className="num">{altText(selItem, r.balanceQty)}</td>}<td className="num">{r.balanceValue == null ? '—' : formatMoney(r.balanceValue)}</td>
           <td>{r.documentId && r.outQty !== '0' && <button disabled={busy} onClick={() => run(async () => setCost(await get<IssueCost>(`/reports/issue-cost?documentId=${r.documentId}&lineNo=${r.lineNo}`)))}>Cách tính giá</button>}</td></tr>)}</tbody>
-      </table>}
+      </table></div>}
       {cost && <IssueCostModal cost={cost} onClose={() => setCost(null)} />}
     </>
   )
@@ -603,7 +607,7 @@ function DailyRates() {
       <div className="toolbar">
         <label>Vật tư<select value={itemId || tracked[0]?.id || ''} onChange={e => setItemId(e.target.value)}>{tracked.map(i => <option key={i.id} value={i.id}>{i.code} – {i.name}</option>)}</select></label>
         <label>Ngày<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
-        <label>Độ khô %<input className="num" size={7} value={pct} onChange={e => setPct(e.target.value)} /></label>
+        <label>Độ khô %<QtyInput className="num" size={7} value={pct} onChange={e => setPct(e.target.value)} /></label>
         <label>Ghi chú<input value={note} onChange={e => setNote(e.target.value)} /></label>
         <button className="primary" disabled={busy || tracked.length === 0} onClick={save}>Ghi độ khô</button>
       </div>
@@ -676,35 +680,35 @@ function Bdmt() {
       </div>
       <div className="panel">
         <strong>Tồn MT / BDMT</strong>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>Kho</th><th>Vật tư</th><th className="num">Đầu MT</th><th className="num">Đầu BDMT</th><th className="num">Nhập MT</th><th className="num">Nhập BDMT</th><th className="num">Xuất MT</th><th className="num">Xuất BDMT</th><th className="num">Cuối MT</th><th className="num">Cuối BDMT (đã đo)</th><th className="num" title="Tồn BDMT gồm cả phần xuất, chuyển kho chưa đo được tính tạm theo độ khô bình quân của kho lúc xuất">Cuối BDMT (kể cả tạm tính)</th><th className="num">Độ khô bình quân tồn %</th><th className="num">MT chưa có kết quả đo</th></tr></thead>
           <tbody>{rows.map(r => <tr key={r.warehouseCode + r.itemCode}><td>{r.warehouseCode}</td><td>{r.itemCode}</td>
             {[r.openingMt, r.openingBdmt, r.inMt, r.inBdmt, r.outMt, r.outBdmt, r.closingMt, r.closingBdmt].map((v, i) => <td key={i} className="num">{n(v)}</td>)}
             <td className="num" title={r.estimatedOutBdmt !== '0' ? `Xuất tạm tính ${formatMoney(r.estimatedOutBdmt)} BDMT theo bình quân thời điểm` : undefined}>{n(r.estimatedClosingBdmt)}{r.estimatedOutBdmt !== '0' || r.estimatedInBdmt !== '0' ? ' *' : ''}</td>
             <td className="num">{r.closingDrynessPercent == null ? '' : formatMoney(r.closingDrynessPercent)}</td>
             <td className="num">{n(r.unmeasuredInMt)}{r.unmeasuredOutMt !== '0' ? ` / xuất ${formatMoney(r.unmeasuredOutMt)}` : ''}</td></tr>)}</tbody>
-        </table>
+        </table></div>
         {rows.some(r => r.estimatedOutBdmt !== '0' || r.estimatedInBdmt !== '0') && <p className="muted">* Có phần tạm tính: xuất và chuyển kho chưa có kết quả đo được tính BDMT theo <b>độ khô bình quân thời điểm</b> của kho lúc xuất (BDMT tồn ÷ MT tồn); hàng chuyển kho mang đúng BDMT đó sang kho nhận. Có chứng thư hoặc kết quả đo thì số đo thay số tạm tính. Không ghi sổ cái.</p>}
       </div>
       <div className="panel">
         <strong>Chờ kết quả đo / chứng thư ({pending.length})</strong>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>Ngày</th><th>Phiếu</th><th>Vật tư</th><th className="num">MT trên phiếu</th><th>Loại đo</th><th>Độ khô %</th><th>MT theo chứng thư</th><th>Số chứng thư / phiếu đo</th><th>Đơn vị giám định</th><th>Ngày</th><th /></tr></thead>
           <tbody>{pending.map(p => (
             <tr key={key(p)}><td>{formatDate(p.postingDate)}</td><td>{p.documentNumber}/{p.lineNo}</td><td>{p.itemCode}</td><td className="num">{formatMoney(p.quantity)}</td><td>{KIND_VI[p.expectedKind]}</td>
-              <td><input className="num" aria-label="Độ khô %" size={6} value={f(p).dryness} onChange={e => setF(p, { dryness: e.target.value })} /></td>
-              <td><input className="num" aria-label="MT theo chứng thư" size={8} placeholder="= phiếu" value={f(p).mt} onChange={e => setF(p, { mt: e.target.value })} /></td>
+              <td><QtyInput className="num" aria-label="Độ khô %" size={6} value={f(p).dryness} onChange={e => setF(p, { dryness: e.target.value })} /></td>
+              <td><QtyInput className="num" aria-label="MT theo chứng thư" size={8} placeholder="= phiếu" value={f(p).mt} onChange={e => setF(p, { mt: e.target.value })} /></td>
               <td><input aria-label="Số chứng thư" value={f(p).evidenceNo} onChange={e => setF(p, { evidenceNo: e.target.value })} placeholder={p.expectedKind === 'Shipment' ? 'Chứng thư (bắt buộc)' : 'Phiếu đo'} /></td>
               <td><input aria-label="Đơn vị giám định" value={f(p).issuer} onChange={e => setF(p, { issuer: e.target.value })} /></td>
               <td><input type="date" aria-label="Ngày chứng từ" value={f(p).date} onChange={e => setF(p, { date: e.target.value })} /></td>
               <td><button className="primary" disabled={busy} onClick={() => save(p)}>Ghi nhận</button></td></tr>))}
             {pending.length === 0 && <tr><td colSpan={11} className="muted">Không có dòng chờ kết quả đo.</td></tr>}
           </tbody>
-        </table>
+        </table></div>
       </div>
       <div className="panel">
         <strong>Lịch sử kết quả đo</strong>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>Phiếu</th><th>Loại</th><th className="num">MT</th><th className="num">Độ khô %</th><th className="num">BDMT</th><th>Chứng từ</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{history.map(m => (
             <tr key={m.id} style={m.supersededAt ? { opacity: .6 } : undefined}><td>{m.documentNumber}/{m.lineNo}</td><td>{KIND_VI[m.kind]}</td>
@@ -714,7 +718,7 @@ function Bdmt() {
               <td>{m.supersededAt ? `Đã thay thế: ${m.supersedeReason}` : 'Hiệu lực'}</td>
               <td>{!m.supersededAt && <button onClick={() => supersede(m)}>Thay thế</button>}</td></tr>))}
           </tbody>
-        </table>
+        </table></div>
       </div>
     </>
   )

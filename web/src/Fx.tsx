@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSourceRef } from './opentarget'
 import { get, post, type OpenItem } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, PartnerSelect, useAction, useCatalog, FlowStrip, DoneMsg } from './common'
+import { AccountSelect, ErrorBox, PartnerSelect, FlowStrip, DoneMsg } from './common'
+import { useAction, useCatalog } from './hooks'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { useFresh, useResetOnChange } from './fresh'
@@ -83,7 +84,7 @@ export function FxView() {
       <ErrorBox error={error} />
       {!error && <DoneMsg done={info} />}
 
-      <table className="grid">
+      <div className="scroll"><table className="grid">
         <thead><tr><th>TK</th><th>Đối tượng</th><th>Loại tiền</th><th className="num">Số dư nguyên tệ</th><th className="num">Số dư quy đổi</th><th className="num">Tỷ giá ghi sổ</th><th>Đánh giá lại</th></tr></thead>
         <tbody>{rows.map(r => (
           <tr key={`${r.accountId}|${r.partnerId}|${r.currency}`}>
@@ -93,7 +94,7 @@ export function FxView() {
             <td>{r.revalued ? 'Có' : 'Không'}{r.note && <span className="muted"> — {r.note}</span>}</td>
           </tr>))}
         </tbody>
-      </table>
+      </table></div>
 
       <FxPaymentPanel date={asOf} onDone={msg => { setInfo(msg); load() }} />
 
@@ -210,7 +211,7 @@ function FxPaymentPanel({ date, onDone }: { date: string; onDone: (msg: string) 
       </div>
       {missing > 0 && <p className="msg error">{missing} khoản đã chọn không còn mở, chọn lại.</p>}
       {accountId && partnerId && itemsReady && items.length === 0 && <p className="muted">Đối tượng không có hóa đơn ngoại tệ còn mở.</p>}
-      {items.length > 0 && <table className="grid"><thead><tr><th></th><th>Chứng từ</th><th>Hạn</th><th>Loại tiền</th><th className="num">Nguyên tệ còn lại</th><th className="num">Giá trị ghi sổ còn lại</th><th className="num">Thanh toán (nguyên tệ)</th></tr></thead>
+      {items.length > 0 && <div className="scroll"><table className="grid"><thead><tr><th></th><th>Chứng từ</th><th>Hạn</th><th>Loại tiền</th><th className="num">Nguyên tệ còn lại</th><th className="num">Giá trị ghi sổ còn lại</th><th className="num">Thanh toán (nguyên tệ)</th></tr></thead>
         <tbody>{items.map(i => <tr key={i.journalLineId}>
           <td><input type="checkbox" aria-label={`Chọn ${i.voucherNumber}`} checked={i.journalLineId in picked} onChange={e => setPicked(p => {
             const n = { ...p }; if (e.target.checked) n[i.journalLineId] = i.openForeign ?? ''; else delete n[i.journalLineId]; return n })} /></td>
@@ -218,7 +219,7 @@ function FxPaymentPanel({ date, onDone }: { date: string; onDone: (msg: string) 
           <td className="num">{formatMoney(i.openForeign)}</td><td className="num">{formatMoney(i.open)}</td>
           <td className="num">{i.journalLineId in picked && <input inputMode="decimal" aria-label="Nguyên tệ thanh toán" value={picked[i.journalLineId]}
             onChange={e => setPicked(p => ({ ...p, [i.journalLineId]: e.target.value }))} />}</td>
-        </tr>)}</tbody></table>}
+        </tr>)}</tbody></table></div>}
       <label style={{ display: 'block', marginTop: 8 }}><input type="checkbox" checked={applyDiscount} onChange={e => setApplyDiscount(e.target.checked)} /> Áp chiết khấu thanh toán theo điều khoản của hóa đơn (nguyên tệ, theo bậc và hạn tính từ ngày tiền về; áp cho mọi hóa đơn đã chọn)</label>
       {preview && <div className="msg ok">{formatMoney(preview.foreignTotal)} {preview.currency}: tiền {formatMoney(preview.cashAmount)} (tỷ giá {formatMoney(preview.cashRate)}{preview.paying && preview.cashForeignBefore ? `, bình quân của số dư ${formatMoney(preview.cashForeignBefore)} ${preview.currency} = ${formatMoney(preview.cashBookBefore ?? '0')} ngày ${formatDate(date)}` : ''}), giá trị ghi sổ {formatMoney(preview.bookAmount)} →
         {preview.difference.startsWith('-') ? ' lỗ ' : ' lãi '}tỷ giá đã thực hiện {formatMoney(preview.difference.replace('-', ''))}{preview.discountForeign && preview.discountForeign !== '0' ? ` · chiết khấu thanh toán ${formatMoney(preview.discountForeign)} ${preview.currency} (ghi ${formatMoney(preview.discountBook ?? '0')})` : ''}</div>}

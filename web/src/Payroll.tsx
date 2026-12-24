@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, get, post, postRaw } from './api'
 import { askForm, askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, FlowStrip, STATUS_VI, useAction, useCatalog, DoneMsg } from './common'
+import { AccountSelect, ErrorBox, ExportButton, FlowStrip, DoneMsg } from './common'
+import { STATUS_VI } from './labels'
+import { useAction, useCatalog } from './hooks'
 import type { Info } from './done'
 import { addMoney, formatDate, formatMoney, today } from './money'
 import { useFresh } from './fresh'
@@ -80,10 +82,10 @@ export function PayrollView() {
 
       <section className="panel">
         <h3>Bảng lương đã nhận</h3>
-        <table className="grid"><thead><tr><th>Bảng lương</th><th>Phiên bản</th><th>Kỳ</th><th>Ngày hạch toán</th><th>Chứng từ</th><th>Trạng thái</th><th className="num">Số NV</th><th className="num">Lương gộp</th><th className="num">Thực lĩnh</th></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Bảng lương</th><th>Phiên bản</th><th>Kỳ</th><th>Ngày hạch toán</th><th>Chứng từ</th><th>Trạng thái</th><th className="num">Số NV</th><th className="num">Lương gộp</th><th className="num">Thực lĩnh</th></tr></thead>
           <tbody>{sheets.map(s => <tr key={s.id}><td title={s.description}>{s.sourceId}</td><td>{s.sourceVersion}</td><td>{formatDate(s.periodFrom)} – {formatDate(s.periodTo)}</td><td>{formatDate(s.postingDate)}</td>
             <td>{s.voucherNumber}</td><td>{STATUS_VI[s.voucherStatus] ?? s.voucherStatus}</td><td className="num">{s.employees}</td><td className="num">{formatMoney(s.gross)}</td><td className="num">{formatMoney(s.net)}</td></tr>)}
-            {sheets.length === 0 && <tr><td colSpan={9} className="muted">Chưa có bảng lương trong khoảng ngày.</td></tr>}</tbody></table>
+            {sheets.length === 0 && <tr><td colSpan={9} className="muted">Chưa có bảng lương trong khoảng ngày.</td></tr>}</tbody></table></div>
       </section>
 
       <FlowStrip steps={[
@@ -134,13 +136,13 @@ function PayrollPayable({ onCount }: { onCount?: (n: number) => void }) {
       <h3>Hàng chờ trả lương <span className="muted">· phải trả người lao động còn nợ sau khi ghi sổ phiếu lương (cần ánh xạ vai trò TK PAYROLL_PAYABLE)</span></h3>
       <ErrorBox error={error} />
       <DoneMsg done={info} />
-      <table className="grid"><thead><tr><th /><th>Nhân viên</th><th>Chứng từ</th><th>Ngày</th><th className="num">Còn phải trả</th><th>Lệnh thanh toán</th></tr></thead>
+      <div className="scroll"><table className="grid"><thead><tr><th /><th>Nhân viên</th><th>Chứng từ</th><th>Ngày</th><th className="num">Còn phải trả</th><th>Lệnh thanh toán</th></tr></thead>
         <tbody>{rows.map(r => <tr key={r.journalLineId}>
           <td><input type="checkbox" aria-label={`Chọn ${r.employeeCode}`} disabled={!!r.paymentOrderNumber} checked={pick.has(r.journalLineId)}
             onChange={e => setPick(v => { const n = new Set(v); if (e.target.checked) n.add(r.journalLineId); else n.delete(r.journalLineId); return n })} /></td>
           <td>{r.employeeCode} – {r.employeeName}</td><td>{r.voucherNumber}</td><td>{formatDate(r.postingDate)}</td><td className="num">{formatMoney(r.open)}</td>
           <td>{r.paymentOrderNumber ? `${r.paymentOrderNumber} (${ORDER_STATUS_VI[r.paymentOrderStatus ?? ''] ?? r.paymentOrderStatus})` : '—'}</td></tr>)}
-          {rows.length === 0 && <tr><td colSpan={6} className="muted">Không có khoản phải trả lương nào đang mở.</td></tr>}</tbody></table>
+          {rows.length === 0 && <tr><td colSpan={6} className="muted">Không có khoản phải trả lương nào đang mở.</td></tr>}</tbody></table></div>
       {free.length > 0 && <div className="toolbar">
         <button onClick={() => setPick(allPicked ? new Set() : new Set(free.map(r => r.journalLineId)))}>{allPicked ? 'Bỏ chọn hết' : 'Chọn hết'}</button>
         <label>Tài khoản ngân hàng chi<AccountSelect accounts={accounts} value={bank} onChange={setBank} filter={a => a.cashKind === 'Bank'} ariaLabel="Tài khoản ngân hàng chi lương" /></label>

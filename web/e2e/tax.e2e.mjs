@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { WEB, addUser, browser, call, ctx, goScreen, isoToday, opened, postedJournal, visible } from './lib.mjs'
+import { answerConfirms, WEB, addUser, browser, call, ctx, goScreen, isoToday, opened, postedJournal, visible } from './lib.mjs'
 
 const YEAR = isoToday().slice(0, 4), MONTH = isoToday().slice(5, 7)
 let n = 0
@@ -18,7 +18,7 @@ async function person(permissions) {
 }
 async function signIn(u, viewport) {
   const page = await browser.newPage({ viewport }), log = []
-  opened.push({ page, log }); page.on('pageerror', e => log.push(e.message)); page.on('console', m => log.push(m.text())); page.on('dialog', d => d.accept())
+  opened.push({ page, log }); page.on('pageerror', e => log.push(e.message)); page.on('console', m => log.push(m.text())); await answerConfirms(page)
   await page.goto(WEB + '/')
   await page.getByLabel('Tên đăng nhập').fill(u.userName); await page.getByLabel('Mật khẩu').fill(u.password)
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()

@@ -1,14 +1,12 @@
+import { DEFAULT_ROLES } from './access'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, api } from './api'
-import { ErrorBox, useAction } from './common'
+import { ErrorBox } from './common'
+import { useAction } from './hooks'
 
 interface PermissionInfo { code: string; label: string }
 interface PermissionModule { key: string; label: string; permissions: PermissionInfo[] }
 interface RoleRow { code: string; name: string; permissions: string[] }
-
-/** Vai trò có sẵn: chỉ xem, không sửa. Muốn khác thì tạo vai trò riêng (có thể lấy một vai trò có sẵn làm mẫu). */
-export const DEFAULT_ROLES = ['ADMIN', 'CHIEF_ACCOUNTANT', 'GL_ACCOUNTANT', 'ACCOUNTANT', 'ARAP_ACCOUNTANT', 'BANK_ACCOUNTANT',
-  'INVENTORY_ACCOUNTANT', 'CASHIER', 'APPROVER', 'DIRECTOR', 'INTERNAL_AUDITOR']
 
 /** Chọn phân hệ và chức năng cho từng vai trò (system administrators only). */
 export function RolesEditor() {

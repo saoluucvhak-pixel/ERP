@@ -1,12 +1,12 @@
+import { navStore } from './nav'
+import { useAction } from './hooks'
 import { PRODUCT_NAME } from './brand'
 import { confirmDiscard } from './unsaved'
-import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { NavIntent } from './navIntents'
 import type { Done, Info } from './done'
-import { hasPermission, usePermission } from './perms'
-import { refuseReason, type ActionOptions } from './actions'
-import { ApiError, UncertainError, UNCERTAIN_CODE, get, post, isStaleContext, hasPendingWrite, pendingWrites, pendingReviewNeeded, acknowledgePendingReview, retryPendingWrite, type Account, type Partner } from './api'
+import { usePermission } from './perms'
+import { ApiError, UncertainError, UNCERTAIN_CODE, post, hasPendingWrite, pendingWrites, pendingReviewNeeded, acknowledgePendingReview, retryPendingWrite, type Account, type Partner } from './api'
 import { formatMoney } from './money'
 import { PrintCompany, PrintJob } from './print'
 import { downloadXlsx, type Cell, type Column } from './xlsx'
@@ -61,11 +61,6 @@ export function ExportButton({ fileName, sheet, columns, rows, disabled, title, 
   </>
 }
 
-/** Cross-screen jump (e.g. trial balance row → account ledger): App registers `go`, the target screen consumes `ledger` once on mount. */
-/** kind: hướng bán/mua của phân hệ đang mở (Bán hàng → 'Sales', Mua hàng → 'Purchase'); các màn dùng chung (hợp đồng, đơn hàng, hóa đơn, nghiệm thu, chiết khấu) lấy làm giá trị ban đầu. */
-/** Điều hướng giữa các màn. Mọi dữ liệu mang theo nằm trong `intent`, chỉ được đặt SAU khi người dùng đồng ý rời màn (App.go); hủy rời màn thì không còn gì sót lại. */
-export const navStore: { go?: (screen: string, kind?: 'Sales' | 'Purchase', intent?: NavIntent) => void; intent?: NavIntent; intentDest?: string; kind?: 'Sales' | 'Purchase' } = {}
-
 export function DoneMsg({ done: info }: { done: Info }) {
   const done = typeof info === 'string' ? { text: info } as Done : info
   if (!done?.text) return null
@@ -110,12 +105,13 @@ export function Modal({ title, onClose, children, footer, busy, onSubmit, quick 
   useEffect(() => { latest.current = { onClose, busy, onSubmit } })
   const typed = useRef(false)   // đã gõ gì trong hộp: Esc, ✕ hoặc bấm ra ngoài phải hỏi trước khi bỏ
   const dismiss = useRef(() => {})
-  useEffect(() => { dismiss.current = () => { if (!latest.current.busy && confirmDiscard(!quick && typed.current)) latest.current.onClose() } })
+  useEffect(() => { dismiss.current = async () => { if (!latest.current.busy && await confirmDiscard(!quick && typed.current)) latest.current.onClose() } })
   useEffect(() => {
     if (!box) return
     const focusable = () => [...box.querySelectorAll<HTMLElement>('input, select, textarea, button')].filter(el => !(el as HTMLButtonElement).disabled)
     const back = document.activeElement as HTMLElement | null
-    focusable().find(el => el.tagName !== 'BUTTON')?.focus()
+    // Hộp chỉ có câu hỏi: đặt con trỏ vào nút đầu ở chân hộp (nút thôi), để Enter không bấm lại nút nằm phía sau.
+    ;(focusable().find(el => el.tagName !== 'BUTTON') ?? box.querySelector<HTMLElement>('footer button:not(:disabled)'))?.focus()
     const onKey = (e: KeyboardEvent) => {
       if ([...document.querySelectorAll('.modal')].at(-1) !== box) return   // hộp khác đang nằm trên: chỉ hộp trên cùng nhận phím
       if (e.key === 'Escape') { e.preventDefault(); dismiss.current(); return }
@@ -167,21 +163,6 @@ export function ErrorBox({ error }: { error: unknown }) {
   return <div className="msg error" role="alert">{String(error)}</div>
 }
 
-/** Runs an async action, tracking busy state and the last error. */
-export function useAction() {
-  const [inFlight, setInFlight] = useState(0)
-  const [error, setError] = useState<unknown>(null)
-  const count = useRef(0)   // số thao tác đang chạy, đọc được ngay trong cùng một lần bấm (state chỉ cập nhật sau render)
-  const run = useCallback(async <T,>(fn: () => Promise<T>, opts?: ActionOptions): Promise<T | undefined> => {
-    const refused = refuseReason(opts, count.current, hasPermission)
-    if (refused) { if (refused.reason === 'permission') setError(refused); return undefined }
-    // Đếm số thao tác đang chạy: thao tác thứ nhất xong không được làm "hết bận" khi thao tác thứ hai còn chạy.
-    count.current++; setInFlight(n => n + 1); setError(null)
-    try { return await fn() } catch (e) { if (!isStaleContext(e)) setError(e); return undefined } finally { count.current--; setInFlight(n => n - 1) }
-  }, [])
-  return { busy: inFlight > 0, error, setError, run }
-}
-
 /**
  * Thao tác ghi mất kết nối chưa biết đã lưu hay chưa (kể cả sau khi tải lại trang): luôn hiện một dòng nhắc kèm nút thử lại an toàn (cùng khóa chống trùng, không ghi trùng),
  * để người dùng không phải nhập lại và vô tình tạo chứng từ thứ hai.
@@ -226,16 +207,6 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
   }
 }
 
-export function useCatalog() {
-  const [accounts, setAccounts] = useState<Account[]>([])
-  const [partners, setPartners] = useState<Partner[]>([])
-  useEffect(() => {
-    get<Account[]>('/accounts').then(setAccounts).catch(e => { if (!isStaleContext(e)) setAccounts([]) })
-    get<Partner[]>('/partners').then(setPartners).catch(e => { if (!isStaleContext(e)) setPartners([]) })
-  }, [])
-  return { accounts, partners, postable: accounts.filter(a => a.isPostable && a.isActive) }
-}
-
 export function AccountSelect({ accounts, value, onChange, filter, ariaLabel }:
   { accounts: Account[]; value: string; onChange: (id: string) => void; filter?: (a: Account) => boolean; ariaLabel?: string }) {
   return (
@@ -256,23 +227,3 @@ export function PartnerSelect({ partners, value, onChange }: { partners: Partner
   )
 }
 
-export const STATUS_VI: Record<string, string> = {
-  Draft: 'Nháp', Submitted: 'Chờ duyệt', Approved: 'Đã duyệt', Posted: 'Đã ghi sổ', Reversed: 'Đã đảo', Cancelled: 'Đã hủy',
-}
-
-/** Mã luồng tiền dùng chung cho B03-DN và B03-DNN; empty = derived from the counter-account. */
-export const CASHFLOW_VI: Record<string, string> = {
-  '01': 'Thu bán hàng, cung cấp DV', '02': 'Chi trả người cung cấp', '03': 'Chi trả người lao động', '04': 'Chi phí đi vay đã trả',
-  '05': 'Thuế TNDN đã nộp', '06': 'Thu khác HĐKD', '07': 'Chi khác HĐKD', '21': 'Chi mua sắm, XD TSCĐ, TS dài hạn',
-  '22': 'Thu thanh lý TSCĐ, TS dài hạn', '23': 'Chi cho vay, mua công cụ nợ', '24': 'Thu hồi cho vay, bán công cụ nợ',
-  '25': 'Chi góp vốn vào đơn vị khác', '26': 'Thu hồi góp vốn', '27': 'Thu lãi, cổ tức, lợi nhuận được chia',
-  '31': 'Thu phát hành CP, nhận vốn góp', '32': 'Trả lại vốn góp, mua lại CP', '33': 'Thu từ đi vay', '34': 'Trả nợ gốc vay',
-  '35': 'Trả nợ gốc thuê tài chính', '36': 'Cổ tức, lợi nhuận đã trả', '61': 'Ảnh hưởng chênh lệch tỷ giá',
-}
-
-export const TYPE_VI: Record<string, string> = {
-  GJ: 'Chứng từ khác', CLS: 'Kết chuyển', ALC: 'Phân bổ', ADJ: 'Điều chỉnh', REV: 'Đảo', FXR: 'Đánh giá', OPB: 'Số dư đầu', RCV: 'Chuyển chế độ',
-  CR: 'Phiếu thu', CP: 'Phiếu chi', BR: 'Báo Có', BP: 'Báo Nợ',
-  IR: 'Nhập kho', II: 'Xuất kho', IC: 'Tính giá xuất kho', PI: 'Hóa đơn mua', SI: 'Hóa đơn bán',
-  DEP: 'Khấu hao / phân bổ', FAD: 'Ghi giảm tài sản', LIA: 'Trích lãi vay',
-}

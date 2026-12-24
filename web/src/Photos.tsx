@@ -1,40 +1,13 @@
+import { uploadPhoto, photoItems } from './photoupload'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { get, newIdempotencyKey, session } from './api'
-import { notSent, PHOTO_VI, PhotoRefused, sendPhotos, type PhotoItem } from './photoqueue'
+import { get, session } from './api'
+import { notSent, PHOTO_VI, sendPhotos, type PhotoItem } from './photoqueue'
 import { useUnsavedGuard } from './unsaved'
-import { ErrorBox, useAction } from './common'
+import { ErrorBox } from './common'
+import { useAction } from './hooks'
 import { formatDateTime } from './money'
 
 export interface PhotoMeta { id: string; fileName: string; contentType: string; sizeBytes: number; caption: string | null; uploadedAt: string }
-
-/** Thu nhỏ ảnh chụp từ camera (cạnh dài tối đa 1600 px, JPEG 0,8) trước khi gửi: tiết kiệm đường truyền LAN / Wi-Fi và dung lượng lưu trữ. */
-export async function shrinkImage(file: File, maxSide = 1600, quality = 0.8): Promise<Blob> {
-  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return file          // định dạng khác (ví dụ HEIC) để máy chủ từ chối với thông báo rõ ràng
-  try {
-    const bmp = await createImageBitmap(file)
-    const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height))
-    if (scale === 1 && file.size < 1_500_000) { bmp.close(); return file }
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.round(bmp.width * scale); canvas.height = Math.round(bmp.height * scale)
-    canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height)
-    bmp.close()
-    const blob = await new Promise<Blob | null>(res => canvas.toBlob(res, 'image/jpeg', quality))
-    return blob && blob.size < file.size ? blob : file
-  } catch { return file }
-}
-
-/** Gửi một ảnh lên phiếu (thân yêu cầu là chính ảnh; máy chủ kiểm tra chữ ký tệp, tối đa 8 MB). */
-export async function uploadPhoto(entityType: 'maintenance_request' | 'asset_repair', entityId: string, file: File, uploadId: string) {
-  const blob = await shrinkImage(file)
-  const q = new URLSearchParams({ fileName: file.name || 'anh.jpg', uploadId })
-  const headers: Record<string, string> = { 'Content-Type': blob.type || 'application/octet-stream', 'X-Device': 'web' }
-  if (session.token) headers.Authorization = `Bearer ${session.token}`
-  if (session.companyId) headers['X-Company-Id'] = session.companyId
-  let res: Response
-  try { res = await fetch(`/api/attachments/${entityType}/${entityId}?${q}`, { method: 'POST', headers, body: blob }) }
-  catch { throw new Error('Không kết nối được máy chủ ERP để gửi ảnh.') }
-  if (!res.ok) { const d = await res.json().catch(() => null); throw new (res.status >= 500 ? Error : PhotoRefused)(d?.message ?? `Gửi ảnh không được (mã ${res.status}).`) }
-}
 
 function useBlobUrl(id: string) {
   const [url, setUrl] = useState<string | null>(null)
@@ -63,8 +36,6 @@ export function PhotoQueue({ items, busy, onRetry, onDrop }: { items: PhotoItem[
     <div className="photo-row"><button type="button" className="primary" disabled={busy} onClick={onRetry}>Gửi lại {left.length} ảnh</button>
       <button type="button" disabled={busy} onClick={onDrop}>Bỏ các ảnh này</button></div></div>
 }
-export const photoItems = (files: File[]): PhotoItem[] => files.map(file => ({ id: newIdempotencyKey(), name: file.name || 'ảnh chụp', file, state: 'waiting' }))
-
 /** Ảnh đính kèm của một phiếu: xem ảnh thu nhỏ, bấm để xem lớn, chụp / chọn thêm ảnh (ảnh là chứng cứ nên không xóa). */
 export function Photos({ entityType, entityId, canAdd = true, onChange }: { entityType: 'maintenance_request' | 'asset_repair'; entityId: string; canAdd?: boolean; onChange?: () => void }) {
   const [list, setList] = useState<PhotoMeta[]>([])

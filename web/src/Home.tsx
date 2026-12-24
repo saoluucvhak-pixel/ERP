@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { get } from './api'
-import { navStore } from './common'
+import { navStore } from './nav'
 import { Worklist } from './Worklist'
 
 interface WorkItem { screen: string; count: number; hint: string; kind?: 'Sales' | 'Purchase' | null }

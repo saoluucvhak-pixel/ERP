@@ -25,6 +25,9 @@ export function askForm(options: AskOptions): Promise<Record<string, string> | n
   return new Promise(resolve => { if (show) show({ options, resolve }); else resolve(null) })
 }
 
+/** Câu hỏi đồng ý / thôi. Chỉ true khi người dùng bấm nút đồng ý; Esc, ✕, bấm ra ngoài đều là thôi. */
+export const askConfirm = async (title: string, note: string, ok = 'Tiếp tục', danger = false) => (await askForm({ title, note, ok, danger })) !== null
+
 /** Một ô chữ (thường là lý do). Trả chuỗi đã cắt khoảng trắng hai đầu. */
 export async function askText(label: string, initial = '', extra: Partial<Omit<AskField, 'key' | 'label' | 'initial'>> & { note?: string } = {}): Promise<string | null> {
   const { note, ...field } = extra

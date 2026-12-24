@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
 import { askForm } from './ask'
-import { ErrorBox, useAction } from './common'
+import { ErrorBox } from './common'
+import { useAction } from './hooks'
 
 export interface AccessInfo { direct: boolean; solo: boolean; ownerHasPassword: boolean; ownerUserName: string | null; blockers: string[] }
 

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Period } from './api'
-import { askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, useAction, useCatalog, FlowStrip, DoneMsg, navStore } from './common'
+import { askText, askConfirm } from './ask'
+import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, FlowStrip, DoneMsg } from './common'
+import { useAction, useCatalog } from './hooks'
+import { navStore } from './nav'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, parseRate, today } from './money'
 import { useFresh } from './fresh'
@@ -105,7 +107,7 @@ export function LoansView() {
                 <button disabled={busy} onClick={() => run(async () => setLinking({ loan: r, items: await get<Candidate[]>(`/loans/${r.id}/candidates`), picked: [] }))}>Gắn giải ngân / trả nợ</button>
                 <button disabled={busy} onClick={() => setRateFor(r)}>Đổi lãi suất</button>
                 <button disabled={busy} onClick={() => setScheduleFor(r)}>Lịch trả nợ</button>
-                <button disabled={busy} onClick={() => confirm(`Tất toán khế ước ${r.code}?`) && act(() => post(`/loans/${r.id}/close`), `Đã tất toán ${r.code}.`)}>Tất toán</button>
+                <button disabled={busy} onClick={async () => { if (await askConfirm(`Tất toán khế ước ${r.code}?`, 'Chỉ tất toán được khi khế ước hết dư nợ gốc và đã trích lãi đến kỳ trả gốc cuối.', 'Tất toán')) act(() => post(`/loans/${r.id}/close`), `Đã tất toán ${r.code}.`) }}>Tất toán</button>
               </>}
             </td>
           </tr>))}
@@ -116,12 +118,12 @@ export function LoansView() {
         <section className="panel">
           <div className="toolbar"><h3>Gắn bút toán vào khế ước {linking.loan.code}</h3><button onClick={() => setLinking(null)}>Đóng</button></div>
           {linking.items.length === 0 && <p className="muted">Không có bút toán chưa gắn trên TK {linking.loan.accountCode} của {linking.loan.lenderCode}.</p>}
-          {linking.items.length > 0 && <table className="grid"><thead><tr><th></th><th>Chứng từ</th><th>Ngày</th><th>Loại</th><th className="num">Số tiền</th><th className="num">Nguyên tệ</th><th>Diễn giải</th></tr></thead>
+          {linking.items.length > 0 && <div className="scroll"><table className="grid"><thead><tr><th></th><th>Chứng từ</th><th>Ngày</th><th>Loại</th><th className="num">Số tiền</th><th className="num">Nguyên tệ</th><th>Diễn giải</th></tr></thead>
             <tbody>{linking.items.map(c => <tr key={c.journalLineId}>
               <td><input type="checkbox" aria-label={`Chọn ${c.voucherNumber}`} checked={linking.picked.includes(c.journalLineId)}
                 onChange={e => setLinking(l => l && ({ ...l, picked: e.target.checked ? [...l.picked, c.journalLineId] : l.picked.filter(x => x !== c.journalLineId) }))} /></td>
               <td>{c.voucherNumber}</td><td>{formatDate(c.postingDate)}</td><td>{c.side}</td><td className="num">{formatMoney(c.amount)}</td><td className="num">{formatMoney(c.foreignAmount)}</td><td>{c.description}</td>
-            </tr>)}</tbody></table>}
+            </tr>)}</tbody></table></div>}
           <button className="primary" disabled={busy || linking.picked.length === 0} onClick={() => act(async () => {
             await post(`/loans/${linking.loan.id}/links`, { journalLineIds: linking.picked }); setLinking(null)
           }, 'Đã gắn bút toán vào khế ước.')}>Gắn</button>
@@ -157,10 +159,10 @@ export function LoansView() {
       <section className="panel">
         <div className="toolbar"><h3>Đối chiếu sổ vay ↔ sổ cái tại {formatDate(asOf)}</h3>
           <button onClick={() => run(() => fetchRecon(() => get<ReconRow[]>(`/loans/reconciliation?asOf=${asOf}`)))}>Đối chiếu</button></div>
-        {recon && <table className="grid"><thead><tr><th>TK</th><th>Bên cho vay</th><th className="num">Sổ cái (dư Có)</th><th className="num">Theo khế ước</th><th className="num">Đánh giá lại tỷ giá</th><th className="num">Chênh lệch</th></tr></thead>
+        {recon && <div className="scroll"><table className="grid"><thead><tr><th>TK</th><th>Bên cho vay</th><th className="num">Sổ cái (dư Có)</th><th className="num">Theo khế ước</th><th className="num">Đánh giá lại tỷ giá</th><th className="num">Chênh lệch</th></tr></thead>
           <tbody>{recon.map(r => <tr key={`${r.accountId}|${r.lenderId}`} className={r.difference !== '0' ? 'warn' : ''}><td>{r.accountCode}</td><td>{r.lenderCode}</td>
             <td className="num">{formatMoney(r.ledgerBalance)}</td><td className="num">{formatMoney(r.registerBalance)}</td>
-            <td className="num">{formatMoney(r.revaluationAdjustments)}</td><td className="num">{formatMoney(r.difference)}</td></tr>)}</tbody></table>}
+            <td className="num">{formatMoney(r.revaluationAdjustments)}</td><td className="num">{formatMoney(r.difference)}</td></tr>)}</tbody></table></div>}
         {recon && <p className="muted">Chênh lệch là bút toán trên TK vay của bên cho vay chưa gắn vào khế ước nào.</p>}
       </section>
     </>
@@ -177,7 +179,7 @@ function RateForm({ loan, busy, onSubmit, onCancel }: { loan: LoanRow; busy: boo
       <h3>Lãi suất mới cho {loan.code}</h3>
       <div className="form-row">
         <label>Hiệu lực từ <input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
-        <label>Lãi suất %/năm <input inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)} /></label>
+        <label>Lãi suất %/năm <QtyInput inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)} /></label>
         <label>Căn cứ <input value={note} onChange={e => setNote(e.target.value)} placeholder="Phụ lục / thông báo lãi suất số…" /></label>
       </div>
       <div style={{ display: 'flex', gap: 8 }}>
@@ -216,7 +218,7 @@ function NewLoan({ accounts, partners, onDone }: { accounts: ReturnType<typeof u
         <label>Hạn mức / số tiền vay <input inputMode="decimal" value={f.contractAmount} onChange={e => set('contractAmount', e.target.value)} /></label>
         <label>Ngày bắt đầu <input type="date" value={f.startDate} onChange={e => set('startDate', e.target.value)} /></label>
         <label>Ngày đáo hạn <input type="date" value={f.maturityDate} onChange={e => set('maturityDate', e.target.value)} /></label>
-        <label>Lãi suất %/năm <input inputMode="decimal" value={f.annualRatePercent} onChange={e => set('annualRatePercent', e.target.value)} /></label>
+        <label>Lãi suất %/năm <QtyInput inputMode="decimal" value={f.annualRatePercent} onChange={e => set('annualRatePercent', e.target.value)} /></label>
         <label>Cơ sở tính ngày <select value={f.dayCount} onChange={e => set('dayCount', e.target.value)}><option value="Actual365">Thực tế / 365</option><option value="Actual360">Thực tế / 360</option></select></label>
         <label>Tính lãi từ ngày (khế ước chuyển từ hệ thống cũ) <input type="date" value={f.interestFrom} onChange={e => set('interestFrom', e.target.value)} /></label>
       </div>
@@ -256,16 +258,16 @@ function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }
       <div className="form-row">
         <label>Số kỳ (trả gốc đều theo tháng)<input inputMode="numeric" value={gen.installments} onChange={e => setGen({ ...gen, installments: e.target.value })} /></label>
         <label>Ngày trả đầu tiên<input type="date" value={gen.firstDue} onChange={e => setGen({ ...gen, firstDue: e.target.value })} /></label>
-        <label>Lãi suất %/năm (trống = theo khế ước)<input inputMode="decimal" value={gen.rate} onChange={e => setGen({ ...gen, rate: e.target.value })} /></label>
+        <label>Lãi suất %/năm (trống = theo khế ước)<QtyInput inputMode="decimal" value={gen.rate} onChange={e => setGen({ ...gen, rate: e.target.value })} /></label>
         <button disabled={busy} onClick={() => run(async () => {
-          if (draft && edited && !window.confirm('Lịch đang xem đã sửa tay. Sinh lại sẽ bỏ các số đã sửa. Tiếp tục?')) return
+          if (draft && edited && !await askConfirm('Sinh lại lịch trả nợ?', 'Lịch đang xem đã sửa tay. Sinh lại sẽ bỏ các số đã sửa.', 'Sinh lại', true)) return
           const rate = gen.rate.trim() ? parseRate(gen.rate) : null
           if (gen.rate.trim() && rate == null) throw new Error('Lãi suất không hợp lệ.')
           const items = await post<{ dueDate: string; principalDue: string; interestDue: string }[]>(`/loans/${loan.id}/schedule/preview`, { installments: Number(gen.installments), firstDue: gen.firstDue, annualRatePercent: rate })
           setDraft(items.map(x => ({ ...x, principalDue: formatMoney(x.principalDue), interestDue: formatMoney(x.interestDue) }))); setBasis(JSON.stringify(gen)); setEdited(false)
         })}>Sinh lịch xem trước</button>
       </div>
-      <table className="grid"><thead><tr><th>Ngày đến hạn</th><th className="num">Nợ gốc</th><th className="num">Lãi</th><th className="num">Cộng</th><th className="num">Gốc còn phải trả</th><th>Trạng thái</th></tr></thead>
+      <div className="scroll"><table className="grid"><thead><tr><th>Ngày đến hạn</th><th className="num">Nợ gốc</th><th className="num">Lãi</th><th className="num">Cộng</th><th className="num">Gốc còn phải trả</th><th>Trạng thái</th></tr></thead>
         <tbody>{shown.map((r, i) => <tr key={r.id ?? i}><td>{formatDate(r.dueDate)}</td>
           <td className="num">{draft ? <input aria-label={`Gốc kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.principalDue} onChange={e => change(i, { principalDue: e.target.value })} /> : formatMoney(r.principalDue)}</td>
           <td className="num">{draft ? <input aria-label={`Lãi kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.interestDue} onChange={e => change(i, { interestDue: e.target.value })} /> : formatMoney(r.interestDue)}</td>
@@ -274,7 +276,7 @@ function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }
           <td style={{ color: r.status === 'Overdue' ? 'var(--danger)' : undefined }}>{draft ? edited ? 'Xem trước, đã sửa tay' : 'Bản xem trước' : r.status ? SCHEDULE_VI[r.status] : ''}</td></tr>)}
           {shown.length === 0 && <tr><td colSpan={6} className="muted">Chưa có lịch trả nợ.</td></tr>}</tbody>
         {shown.length > 0 && <tfoot><tr><td><b>Cộng</b></td><td className="num"><b>{formatMoney(total('principalDue'))}</b></td><td className="num"><b>{formatMoney(total('interestDue'))}</b></td><td className="num"><b>{formatMoney(addMoney([total('principalDue'), total('interestDue')]))}</b></td><td /><td /></tr></tfoot>}
-      </table>
+      </table></div>
       {stale && <div className="msg error">Thông số đã đổi sau khi sinh lịch: bảng trên vẫn tính theo thông số cũ. Bấm "Sinh lịch xem trước" để tính lại, hoặc trả thông số về như cũ.</div>}
       {draft && <div className="toolbar">
         <button className="primary" disabled={busy || stale} onClick={() => run(async () => {

@@ -2,7 +2,9 @@ import { choices } from './active'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
-import { ErrorBox, FlowStrip, navStore, useAction, DoneMsg } from './common'
+import { ErrorBox, FlowStrip, DoneMsg } from './common'
+import { navStore } from './nav'
+import { useAction } from './hooks'
 import { doneOf, type DoneOf, type Info } from './done'
 import { focusRowProps, useOpenTarget } from './opentarget'
 import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
@@ -113,13 +115,13 @@ function Orders() {
         </div>
       </section>
 
-      <table className="grid">
+      <div className="scroll"><table className="grid">
         <thead><tr><th>Số lệnh</th><th>Thành phẩm</th><th className="num">Kế hoạch</th><th className="num">Thực nhập</th><th>Bắt đầu</th><th>Trạng thái</th><th className="num">Giá thành</th><th className="num">Giá thành đơn vị</th></tr></thead>
         <tbody>{orders.map(o => <tr key={o.id} {...(o.id === openId && o.id !== sel ? focusRowProps(o.id, openId) : { className: o.id === sel ? 'selected' : '' })} style={{ cursor: 'pointer' }} onClick={() => setSel(o.id)}>
           <td>{o.number}</td><td>{o.itemCode} – {o.itemName}</td><td className="num">{formatMoney(o.plannedQuantity)} {o.unit}</td><td className="num">{o.actualQuantity ? `${formatMoney(o.actualQuantity)} ${o.unit}` : ''}</td>
           <td>{o.plannedStart}</td><td>{STATUS_VI[o.status]}</td><td className="num">{o.status === 'Completed' || o.status === 'Closed' ? formatMoney(o.totalCost) : ''}</td><td className="num">{o.status === 'Completed' || o.status === 'Closed' ? formatMoney(o.unitCost) : ''}</td></tr>)}
           {orders.length === 0 && <tr><td colSpan={8} className="muted">Chưa có lệnh sản xuất. Lập định mức ở tab &quot;Định mức &amp; tổ xưởng&quot; trước.</td></tr>}</tbody>
-      </table>
+      </table></div>
 
       {order && <OrderDetail key={order.id} order={order} centers={m.centers} busy={busy} act={act} ask={ask} onError={setError} />}
     </>
@@ -160,9 +162,9 @@ function OrderDetail({ order: o, centers, busy, act, ask, onError }: { order: Or
       </div>
 
       <h4>Nhu cầu nguyên vật liệu theo định mức</h4>
-      <table className="grid"><thead><tr><th>Nguyên vật liệu</th><th className="num">Cần theo định mức</th><th className="num">Đã xuất</th><th className="num">Còn phải xuất</th><th className="num">Tồn kho</th><th className="num">Thiếu</th></tr></thead>
+      <div className="scroll"><table className="grid"><thead><tr><th>Nguyên vật liệu</th><th className="num">Cần theo định mức</th><th className="num">Đã xuất</th><th className="num">Còn phải xuất</th><th className="num">Tồn kho</th><th className="num">Thiếu</th></tr></thead>
         <tbody>{reqs.map(r => <tr key={r.rawItemId}><td>{r.code} – {r.name}</td><td className="num">{formatMoney(r.required)} {r.unit}</td><td className="num">{formatMoney(r.issued)}</td><td className="num">{formatMoney(r.remaining)}</td><td className="num">{formatMoney(r.onHand)}</td>
-          <td className="num" style={{ color: r.shortage !== '0' ? 'var(--danger)' : undefined }}>{r.shortage !== '0' ? formatMoney(r.shortage) : ''}</td></tr>)}</tbody></table>
+          <td className="num" style={{ color: r.shortage !== '0' ? 'var(--danger)' : undefined }}>{r.shortage !== '0' ? formatMoney(r.shortage) : ''}</td></tr>)}</tbody></table></div>
 
       <h4>Phiếu kho của lệnh</h4>
       <table className="grid"><thead><tr><th>Phiếu kho</th><th>Loại</th><th>Ngày</th><th className="num">Thành phẩm</th><th>Trạng thái</th></tr></thead>
@@ -189,16 +191,16 @@ function OrderDetail({ order: o, centers, busy, act, ask, onError }: { order: Or
         }}>Lập phiếu trả nguyên vật liệu</button></details>}
 
       <h4>Báo công</h4>
-      <table className="grid"><thead><tr><th>Ngày</th><th>Tổ xưởng</th><th className="num">Giờ công</th><th className="num">Giờ máy</th><th className="num">CP nhân công</th><th className="num">CP máy, SXC</th><th>Ghi chú</th><th /></tr></thead>
+      <div className="scroll"><table className="grid"><thead><tr><th>Ngày</th><th>Tổ xưởng</th><th className="num">Giờ công</th><th className="num">Giờ máy</th><th className="num">CP nhân công</th><th className="num">CP máy, SXC</th><th>Ghi chú</th><th /></tr></thead>
         <tbody>{confs.map(c => <tr key={c.id} style={{ opacity: c.voided ? 0.5 : 1, textDecoration: c.voided ? 'line-through' : undefined }}><td>{formatDate(c.workDate)}</td><td>{c.workCenterCode} – {c.workCenterName}</td><td className="num">{c.laborHours}</td><td className="num">{c.machineHours}</td>
           <td className="num">{formatMoney(c.laborCost)}</td><td className="num">{formatMoney(c.overheadCost)}</td><td>{c.voided ? `Đã hủy: ${c.voidReason}` : c.note ?? ''}</td>
           <td>{running && !c.voided && <button disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy báo công:'); if (reason) act('Đã hủy báo công.', () => post(`/production/confirmations/${c.id}/void`, { reason })) }}>Hủy</button>}</td></tr>)}
-          {confs.length === 0 && <tr><td colSpan={8} className="muted">Chưa có báo công.</td></tr>}</tbody></table>
+          {confs.length === 0 && <tr><td colSpan={8} className="muted">Chưa có báo công.</td></tr>}</tbody></table></div>
       {running && <div className="form-row">
         <label>Tổ xưởng<select value={conf.centerId} onChange={e => setConf({ ...conf, centerId: e.target.value })}><option value="">— chọn —</option>{centers.filter(c => c.isActive).map(c => <option key={c.id} value={c.id}>{c.code} – {c.name}</option>)}</select></label>
         <label>Ngày<input type="date" value={conf.date} onChange={e => setConf({ ...conf, date: e.target.value })} /></label>
-        <label>Giờ nhân công<input inputMode="decimal" value={conf.labor} onChange={e => setConf({ ...conf, labor: e.target.value })} /></label>
-        <label>Giờ máy<input inputMode="decimal" value={conf.machine} onChange={e => setConf({ ...conf, machine: e.target.value })} /></label>
+        <label>Giờ nhân công<QtyInput inputMode="decimal" value={conf.labor} onChange={e => setConf({ ...conf, labor: e.target.value })} /></label>
+        <label>Giờ máy<QtyInput inputMode="decimal" value={conf.machine} onChange={e => setConf({ ...conf, machine: e.target.value })} /></label>
         <label>Ghi chú<input value={conf.note} onChange={e => setConf({ ...conf, note: e.target.value })} /></label>
         <button disabled={busy || !conf.centerId || (!conf.labor && !conf.machine)} onClick={() => {
           const labor = parseMoney(conf.labor || '0'); const machine = parseMoney(conf.machine || '0')
@@ -258,7 +260,7 @@ function Master() {
         {lines.map((l, i) => <div className="form-row" key={i}>
           <label>Nguyên vật liệu<select value={l.rawItemId} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, rawItemId: e.target.value } : x))}><option value="">— chọn —</option>{m.items.filter(it => it.id !== bomItem).map(it => <option key={it.id} value={it.id}>{it.code} – {it.name}</option>)}</select></label>
           <label>Số lượng / 1 đơn vị TP<QtyInput inputMode="decimal" value={l.qty} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, qty: e.target.value } : x))} /></label>
-          <label>Hao hụt cho phép (%)<input inputMode="decimal" value={l.scrap} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, scrap: e.target.value } : x))} /></label>
+          <label>Hao hụt cho phép (%)<QtyInput inputMode="decimal" value={l.scrap} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, scrap: e.target.value } : x))} /></label>
           {lines.length > 1 && <button onClick={() => setLines(lines.filter((_, j) => j !== i))}>Bỏ dòng</button>}
         </div>)}
         <div className="toolbar">

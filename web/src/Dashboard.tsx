@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, type Period } from './api'
-import { ErrorBox, ExportButton, navStore, useAction, useCatalog } from './common'
+import { ErrorBox, ExportButton } from './common'
+import { navStore } from './nav'
+import { useAction, useCatalog } from './hooks'
+import { QtyInput } from './QtyInput'
 import { OverviewCards } from './Overview'
 import type { Basis, OverviewData } from './overviewdata'
-import { useFresh } from './fresh'
+import { useFresh, useResetOnChange } from './fresh'
 import { useRemembered } from './remember'
 import { countStockDocs } from './stockdocs'
 import { maxAbs, pct } from './dashboardmath'
@@ -69,7 +72,8 @@ export function DashboardView() {
     setPlan(await get<Plan>(`/cycles/finance/cash-plan?asOf=${asOf}&weeks=8&rates=${encodeURIComponent(q)}`))
   })
   const [overviewError, setOverviewError] = useState<unknown>(null)
-  const loadOverview = useCallback(() => { setOverviewError(null); fetchOverview(() => get<OverviewData>(`/dashboard/overview?asOf=${asOf}&basis=${basis}`)).catch(setOverviewError) }, [fetchOverview, asOf, basis])
+  useResetOnChange(`${asOf}|${basis}`, () => setOverviewError(null))
+  const loadOverview = useCallback(() => { fetchOverview(() => get<OverviewData>(`/dashboard/overview?asOf=${asOf}&basis=${basis}`)).then(() => setOverviewError(null), setOverviewError) }, [fetchOverview, asOf, basis])
   useEffect(() => { loadOverview() }, [loadOverview])
 
   // Aging of every receivable / payable account, one request.
@@ -126,7 +130,7 @@ export function DashboardView() {
         </div>
         {plan.rates.length > 0 && <div className="toolbar" role="group" aria-label="Tỷ giá quy đổi">
           {plan.rates.map(r => <label key={r.currency}>1 {r.currency}: thu {formatMoney(r.receivableRate)}, chi {formatMoney(r.payableRate)} <span className="muted">{r.source}{r.date && `, ${formatDate(r.date)}`}</span>
-            <input className="num" style={{ width: 110 }} placeholder="Tỷ giá thử" aria-label={`Tỷ giá thử ${r.currency}`} value={rates[r.currency] ?? ''} onChange={e => setRates(x => ({ ...x, [r.currency]: e.target.value }))} /></label>)}
+            <QtyInput inputMode="decimal" className="num" style={{ width: 110 }} placeholder="Tỷ giá thử" aria-label={`Tỷ giá thử ${r.currency}`} value={rates[r.currency] ?? ''} onChange={e => setRates(x => ({ ...x, [r.currency]: e.target.value }))} /></label>)}
           <button disabled={busy || badRate} onClick={() => planWith(rates)}>Tính lại</button>
           {Object.keys(rates).length > 0 && <button disabled={busy} onClick={() => { setRates({}); planWith({}) }}>Dùng tỷ giá trên sổ</button>}
         </div>}

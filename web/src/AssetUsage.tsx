@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, put, type Period } from './api'
-import { ErrorBox, useAction } from './common'
+import { ErrorBox } from './common'
+import { useAction } from './hooks'
 import { formatDate, formatMoney, parseMoney } from './money'
 import { QtyInput } from './QtyInput'
 
@@ -36,10 +37,10 @@ export function AssetUsagePanel({ assets, periods }: { assets: UsageAsset[]; per
         }}>Lưu sản lượng</button>
       </div>
       {asset?.totalUnits && <p className="muted">Tổng sản lượng dự kiến: {formatMoney(asset.totalUnits)} {asset.unitName ?? ''}</p>}
-      <table className="grid"><thead><tr><th>Kỳ</th><th>Từ – đến</th><th className="num">Sản lượng kỳ</th><th className="num">Lũy kế</th><th className="num">Còn lại</th><th>Trạng thái</th></tr></thead>
+      <div className="scroll"><table className="grid"><thead><tr><th>Kỳ</th><th>Từ – đến</th><th className="num">Sản lượng kỳ</th><th className="num">Lũy kế</th><th className="num">Còn lại</th><th>Trạng thái</th></tr></thead>
         <tbody>{rows.map(r => <tr key={r.periodId}><td>{r.periodStart.slice(5, 7)}/{r.periodStart.slice(0, 4)}</td><td>{formatDate(r.periodStart)} – {formatDate(r.periodEnd)}</td><td className="num">{formatMoney(r.quantity)}</td>
           <td className="num">{formatMoney(r.cumulative)}</td><td className="num">{r.remaining == null ? '' : formatMoney(r.remaining)}</td><td>{r.locked ? 'Đã chạy khấu hao (khóa)' : 'Chưa chạy'}</td></tr>)}
-          {rows.length === 0 && <tr><td colSpan={6} className="muted">{assetId ? 'Chưa nhập sản lượng kỳ nào.' : 'Chọn thẻ để xem và nhập sản lượng.'}</td></tr>}</tbody></table>
+          {rows.length === 0 && <tr><td colSpan={6} className="muted">{assetId ? 'Chưa nhập sản lượng kỳ nào.' : 'Chọn thẻ để xem và nhập sản lượng.'}</td></tr>}</tbody></table></div>
     </section>
   )
 }

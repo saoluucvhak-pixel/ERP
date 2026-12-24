@@ -1,3 +1,4 @@
+import { printSheet } from './printready'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { get, session } from './api'
@@ -6,12 +7,6 @@ import { waitUntilPrintable } from './printready'
 /** Trang in nằm ngoài khung ứng dụng; chỉ hiện trong lúc in. */
 export function PrintSheet({ children }: { children: ReactNode }) {
   return createPortal(<div className="print-sheet">{children}</div>, document.body)
-}
-
-/** Chỉ in nội dung PrintSheet (window.print chờ tới khi hộp thoại in đóng). */
-export function printSheet() {
-  document.body.classList.add('print-sheet-mode')
-  try { window.print() } finally { document.body.classList.remove('print-sheet-mode') }
 }
 
 const Company = createContext('')

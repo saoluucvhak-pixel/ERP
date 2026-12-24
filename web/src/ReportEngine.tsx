@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
-import { ErrorBox, ExportButton, Modal, navStore, useAction } from './common'
+import { ErrorBox, ExportButton, Modal } from './common'
+import { navStore } from './nav'
+import { useAction } from './hooks'
 import { sourceAccounts } from './drill'
 import { PackagePrint, type PrintedPackage } from './PackagePrint'
 import { cells, hasValue, valueHeaders, type Run, type RunLine } from './reportrun'
@@ -255,7 +257,7 @@ function Definitions({ defs, reload, onEdit }: { defs: DefInfo[]; reload: () => 
           }} /></label>
         </div>
         {library && <LibraryPanel onLoaded={text => { setInfo(text); reload() }} />}
-        <table className="grid"><thead><tr><th>Mã</th><th>Phiên bản</th><th>Tên</th><th>Nhóm</th><th>Chỉ tiêu</th><th>Đã chốt</th><th>Trạng thái</th><th /></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Phiên bản</th><th>Tên</th><th>Nhóm</th><th>Chỉ tiêu</th><th>Đã chốt</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{defs.map(d => <tr key={d.id}>
             <td>{d.code}</td><td>{d.version}</td><td>{d.name}{d.legalReference && <div className="muted">{d.legalReference}</div>}</td><td>{d.category}</td>
             <td>{d.lineCount}</td><td>{d.snapshots}</td>
@@ -267,7 +269,7 @@ function Definitions({ defs, reload, onEdit }: { defs: DefInfo[]; reload: () => 
               <button onClick={() => run(async () => download(`${d.code}-v${d.version}.json`, JSON.stringify(await get<DefInput>(`/report-definitions/${d.id}`), null, 2)))}>Xuất JSON</button>
               {d.status === 'Draft' && d.snapshots === 0 && <button disabled={busy} onClick={() => run(async () => {
                 await post(`/report-definitions/${d.id}/discard`); setInfo(`Đã xóa bản nháp ${d.code} v${d.version}.`); reload()
-              })}>Xóa nháp</button>}</div></td></tr>)}</tbody></table>
+              })}>Xóa nháp</button>}</div></td></tr>)}</tbody></table></div>
         <p className="muted">Bộ mẫu đi kèm (TT 99/2025, TT 133/2016) nạp vào là bản nháp; chỉ dùng chính thức sau khi có người đối chiếu văn bản gốc và xác minh.
           Người xác minh phải khác người soạn; mẫu đã xác minh không sửa được — sửa thì tạo phiên bản mới.</p>
       </section>
@@ -421,14 +423,14 @@ function Snapshots() {
           {k.narrativesChanged && <div className="msg">Phần lời của kỳ này đã được sửa hoặc duyệt lại sau khi chốt. Bản trong bộ vẫn giữ nguyên; muốn dùng bản mới thì chốt bộ mới.</div>}
           {k.gaps.length > 0 && <ul>{k.gaps.map((g, i) => <li key={i}>{g}</li>)}</ul>}
           {k.narratives.length > 0 ? <NarrativeList items={k.narratives} /> : <p className="muted">Bộ này chốt khi chưa có phần lời.</p>}</details>)}</section>}
-      <section className="panel"><table className="grid">
+      <section className="panel"><div className="scroll"><table className="grid">
         <thead><tr><th>Thời điểm chốt</th><th>Mẫu</th><th>Kỳ</th><th>Tính chất</th><th>Người chốt</th><th>Ghi chú</th><th>Mã băm</th><th /></tr></thead>
         <tbody>{list.map(s => <tr key={s.id}><td>{formatDateTime(s.createdAt)}</td>
           <td>{s.definitionCode} v{s.definitionVersion}{s.definitionVerified ? '' : ' (chưa xác minh)'}</td>
           <td>{formatDate(s.fromDate)} → {formatDate(s.toDate)}{s.compareFrom && <div className="muted">so sánh {formatDate(s.compareFrom)} → {formatDate(s.compareTo)}</div>}</td>
           <td style={{ whiteSpace: 'normal' }}>{snapshotKind(s)}{s.packageId && <div className="muted">Bộ {s.packageId.slice(-6)}</div>}{s.booksChanged && <div style={{ color: 'var(--danger)' }}>Sổ có bút toán ghi thêm sau khi chốt</div>}</td>
           <td>{s.createdBy}</td><td>{s.note}</td><td><code>{s.sha256.slice(0, 12)}…</code></td>
-          <td><button onClick={() => run(async () => setShown(await get(`/report-runs/snapshots/${s.id}`)))}>Xem</button></td></tr>)}</tbody></table>
+          <td><button onClick={() => run(async () => setShown(await get(`/report-runs/snapshots/${s.id}`)))}>Xem</button></td></tr>)}</tbody></table></div>
         {list.length === 0 && <p className="muted">Chưa chốt kết quả nào.</p>}</section>
       {shown && <section className="panel">
         <div className={shown.hashValid ? 'msg ok' : 'msg error'}>{shown.hashValid ? 'Mã băm khớp — nội dung đúng như lúc chốt.' : 'MÃ BĂM KHÔNG KHỚP — dữ liệu đã bị thay đổi sau khi chốt!'}

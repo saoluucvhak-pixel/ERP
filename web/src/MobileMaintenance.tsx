@@ -1,8 +1,12 @@
+import { mobileCode } from './mobileroute'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, get, post } from './api'
-import { ErrorBox, useAction } from './common'
+import { ErrorBox } from './common'
+import { useAction } from './hooks'
 import { formatDate, formatDateTime, parseMoney, today } from './money'
-import { PhotoQueue, Photos, photoItems, uploadPhoto } from './Photos'
+import { QtyInput } from './QtyInput'
+import { PhotoQueue, Photos } from './Photos'
+import { photoItems, uploadPhoto } from './photoupload'
 import { notSent, sendPhotos, type PhotoItem } from './photoqueue'
 import { assetCodeFromScan } from './qr'
 import { hasPermission, usePermission } from './perms'
@@ -15,9 +19,6 @@ interface Repair { id: string; number: string; assetId: string; status: string; 
 const PRIORITY_VI: Record<string, string> = { Low: 'Thấp', Medium: 'Trung bình', High: 'Cao', Urgent: 'Khẩn cấp' }
 const REQ_VI: Record<string, string> = { New: 'Mới', Surveying: 'Đang khảo sát', Proposed: 'Đã đề xuất phương án', Approved: 'Đã duyệt', InProgress: 'Đang sửa', Done: 'Đã xong', Rejected: 'Từ chối', Cancelled: 'Đã hủy' }
 const REPAIR_VI: Record<string, string> = { Draft: 'Nháp', PendingApproval: 'Chờ duyệt', Approved: 'Đã duyệt', InProgress: 'Đang thi công', Testing: 'Nghiệm thu thử', Completed: 'Hoàn thành', Closed: 'Đã đóng', Rejected: 'Từ chối', Cancelled: 'Đã hủy' }
-
-export const mobileCode = () => { const m = /^#\/m\/a\/([^/?#]+)/.exec(window.location.hash); try { return m ? decodeURIComponent(m[1]) : null } catch { return m?.[1] ?? null } }
-export const isMobileRoute = () => window.location.hash.startsWith('#/m')
 
 /**
  * Trang bảo trì trên điện thoại (mở bằng cách quét mã QR dán trên máy, địa chỉ dạng /#/m/a/{mã tài sản}): xem máy, báo sự cố kèm ảnh chụp, xem phiếu yêu cầu và
@@ -111,13 +112,13 @@ function MobileTimesheet() {
       <label>Dịch vụ<select aria-label="Dịch vụ chấm giờ" value={f.key} onChange={e => setF({ ...f, key: e.target.value })}><option value="">— chọn —</option>{lines.map(l => <option key={l.key} value={l.key}>{l.label}</option>)}</select></label>
       <label>Ngày<input type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></label>
       <label>Người thực hiện<input value={f.worker} onChange={e => setF({ ...f, worker: e.target.value })} /></label>
-      <label>Số giờ<input inputMode="decimal" value={f.hours} onChange={e => setF({ ...f, hours: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="Ví dụ 4 hoặc 1.5" /></label>
+      <label>Số giờ<QtyInput inputMode="decimal" value={f.hours} onChange={e => setF({ ...f, hours: e.target.value })} placeholder="Ví dụ 4 hoặc 1,5" /></label>
       <label>Ghi chú<input value={f.note} onChange={e => setF({ ...f, note: e.target.value })} /></label>
       <button className="primary" disabled={busy || !sel || !f.worker.trim() || !f.hours} onClick={() => {
-        const h = Number(f.hours)
+        const hours = parseMoney(f.hours), h = Number(hours)
         if (!h || h <= 0 || h > 24) { setError(new Error('Số giờ phải lớn hơn 0 và không quá 24.')); return }
         run(async () => {
-          await post('/service-progress/time', { orderId: sel!.orderId, orderLineNo: sel!.lineNo, workDate: f.date, worker: f.worker, hours: parseMoney(f.hours), note: f.note || null })
+          await post('/service-progress/time', { orderId: sel!.orderId, orderLineNo: sel!.lineNo, workDate: f.date, worker: f.worker, hours, note: f.note || null })
           try { localStorage.setItem('hak.worker', f.worker) } catch { /* bỏ qua */ }
           setF({ ...f, hours: '', note: '' }); setInfo('Đã ghi giờ.'); await load()
         })

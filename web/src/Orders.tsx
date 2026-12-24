@@ -2,16 +2,20 @@ import { choices } from './active'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
-import { DoneMsg, ErrorBox, PartnerSelect, useAction, useCatalog, FlowStrip, navStore } from './common'
+import { DoneMsg, ErrorBox, PartnerSelect, FlowStrip } from './common'
+import { useAction, useCatalog } from './hooks'
+import { navStore } from './nav'
 import type { Done } from './done'
 import { confirmDiscard, useDraftGuard } from './unsaved'
 import { keptOf, orderEditLines, type Editing, type OrderEditLine, type SavedOrderLine } from './draftedit'
 import { useOpenTarget, useSourceRef } from './opentarget'
-import { useFresh } from './fresh'
+import { useFresh, useResetOnChange } from './fresh'
 import { mergeById } from './mergeById'
 import { addTerms, applyTerm, contractProblem, unlinkContract, type ContractTerm, type OrderLineDraft } from './orderLines'
 import { formatDate, formatMoney, optionalRate, parseMoney, today } from './money'
-import { SmartFilter, inRange, useFilterState } from './SmartFilter'
+import { SmartFilter } from './SmartFilter'
+import { inRange } from './filter'
+import { useFilterState } from './filterstate'
 import { matchesQuery } from './filter'
 import { OrderFlowPanel, OrderWorklist } from './OrderFlow'
 import { Who } from './approval'
@@ -61,8 +65,30 @@ export function OrdersView() {
   const contract = contracts.find(c => c.id === contractId)
   const fromContract = useSourceRef('contract')
   const { busy, error, setError, run } = useAction()
-  // oxlint-disable-next-line react/set-state-in-effect -- đổi chiều mua/bán thì tải lại hợp đồng và xóa lựa chọn cũ
-  useEffect(() => { get<ContractRef[]>(`/contracts?kind=${kind}`).then(c => setContracts(c.filter(x => x.status === 'Active' && !x.expired))).catch(() => setContracts([])); setContractId('') }, [kind])
+  /** Gắn / đổi / bỏ hợp đồng: mã và đối tác lấy theo hợp đồng; giá, thuế và lượng của hợp đồng trước bị xóa, phần tự nhập được giữ. */
+  const attachContract = useCallback((c: ContractRef | undefined, had: boolean) => {
+    setLines(unlinkContract); setContractId(c?.id ?? '')
+    setHead(h => ({ ...h, partnerId: c ? c.partnerId : had ? '' : h.partnerId, contractNo: c ? c.code : had ? '' : h.contractNo }))
+  }, [])
+  const pickContract = (id: string) => attachContract(contracts.find(x => x.id === id), !!contractId)
+  // Đổi chiều mua/bán: bỏ hợp đồng đang chọn ngay trong lần dựng đó; danh sách của chiều cũ về muộn thì bỏ qua.
+  useResetOnChange(kind, () => { setContracts([]); setContractId('') })
+  const applied = useRef(false)
+  useEffect(() => {
+    let live = true
+    get<ContractRef[]>(`/contracts?kind=${kind}`).then(all => {
+      if (!live) return
+      const usable = all.filter(x => x.status === 'Active' && !x.expired)
+      setContracts(usable)
+      // Mở từ màn Hợp đồng: áp hợp đồng nguồn đúng một lần, ngay khi danh sách về.
+      if (!fromContract || applied.current) return
+      applied.current = true
+      const source = usable.find(c => c.id === fromContract.id)
+      if (source) attachContract(source, false)
+      else setError(new Error('Hợp đồng vừa chọn không còn hiệu lực nên không lập đơn kế thừa được.'))
+    }).catch(() => { if (live) setContracts([]) })
+    return () => { live = false }
+  }, [kind, fromContract, attachContract, setError])
   useEffect(() => { get<Item[]>('/items').then(setItems).catch(() => setItems([])) }, [])
   const loadSeq = useRef(0)
   const load = useCallback(() => run(async () => {
@@ -76,26 +102,12 @@ export function OrdersView() {
     setList(l => mergeById(l, pg.items)); setTotal(pg.total)
   }
   useEffect(() => { load() }, [load])
-  /** Gắn / đổi / bỏ hợp đồng: mã và đối tác lấy theo hợp đồng; giá, thuế và lượng của hợp đồng trước bị xóa, phần tự nhập được giữ. */
-  const pickContract = (id: string) => {
-    setLines(unlinkContract); setContractId(id)
-    const c = contracts.find(x => x.id === id)
-    setHead(h => ({ ...h, partnerId: c ? c.partnerId : contractId ? '' : h.partnerId, contractNo: c ? c.code : contractId ? '' : h.contractNo }))
-  }
-  const applied = useRef(false)
-  useEffect(() => {
-    if (!fromContract || applied.current || contracts.length === 0) return
-    applied.current = true
-    if (contracts.some(c => c.id === fromContract.id)) pickContract(fromContract.id)
-    else setError(new Error('Hợp đồng vừa chọn không còn hiệu lực nên không lập đơn kế thừa được.'))
-  // oxlint-disable-next-line react-hooks/exhaustive-deps -- áp nguồn đúng một lần khi danh sách hợp đồng về
-  }, [contracts, fromContract])
   const refreshTerms = useCallback(() => { if (contractId) loadTerms(() => get<{ lines: ContractTerm[] }>(`/contracts/${contractId}${editing ? `?editingOrder=${editing.id}` : ''}`)).catch(setError) }, [contractId, editing, loadTerms, setError])
   useEffect(() => { refreshTerms() }, [refreshTerms])
   const undo = useRef<OrderEditLine[]>([])
   const pasteColumns = useMemo<PasteColumn[]>(() => [
-    { key: 'item', label: 'Mã vật tư', aliases: ['ma hang', 'vat tu', 'ma'], kind: 'code', codes: items }, { key: 'qty', label: 'Số lượng', aliases: ['sl'], kind: 'money' },
-    { key: 'price', label: 'Đơn giá', aliases: ['gia'], kind: 'money' }, { key: 'vat', label: 'Thuế %', aliases: ['thue suat', 'thue', 'vat'], kind: 'rate' }], [items])
+    { key: 'item', label: 'Mã vật tư', aliases: ['ma hang', 'vat tu', 'ma'], kind: 'code', codes: items }, { key: 'qty', label: 'Số lượng', aliases: ['sl'], kind: 'quantity' },
+    { key: 'price', label: 'Đơn giá', aliases: ['gia'], kind: head.currency ? 'quantity' : 'money' }, { key: 'vat', label: 'Thuế %', aliases: ['thue suat', 'thue', 'vat'], kind: 'rate' }], [items, head.currency])
   const problem = !contractId ? null : !termsReady ? 'Đang tải điều khoản hợp đồng, vui lòng đợi rồi lưu.' : contract?.category === 'Value' && contractLines.length === 0 ? null
     : contract?.category === 'Quantity' ? contractProblem(lines, contractLines) : null
   const upd = (i: number, p: Partial<OrderEditLine>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
@@ -109,8 +121,8 @@ export function OrdersView() {
   /** Biểu mẫu về trạng thái lập mới. */
   const reset = () => { const h = blankHead(), ls = [emptyLine()]; setEditing(null); setContractId(''); setHead(h); setLines(ls); markSaved([h, ls]) }
   /** Nạp đơn vào biểu mẫu: sửa đúng đơn nháp (giữ ID, số đơn), hoặc chép thành đơn mới ghi ngày hôm nay. Luôn đọc lại từ máy chủ để lấy phiên bản mới nhất. */
-  const openDraft = (id: string, copy: boolean) => {
-    if (!confirmDiscard(dirty)) return
+  const openDraft = async (id: string, copy: boolean) => {
+    if (!await confirmDiscard(dirty)) return
     run(async () => {
       const o = await get<Order>(`/orders/${id}`)
       if (!copy && o.status !== 'Draft') throw new Error(`Đơn ${o.number} không còn là nháp. Tải lại danh sách rồi thử lại.`)
@@ -162,17 +174,17 @@ export function OrdersView() {
       <ErrorBox error={error} />
       {!error && <DoneMsg done={done} />}
       <div className="panel" ref={form} onKeyDown={enterMoves}>
-        {editing && <div className="toolbar"><strong>Đang sửa đơn nháp {editing.number}</strong><button disabled={busy} onClick={() => { if (confirmDiscard(dirty)) { reset(); setDone(null) } }}>Thôi sửa</button></div>}
+        {editing && <div className="toolbar"><strong>Đang sửa đơn nháp {editing.number}</strong><button disabled={busy} onClick={async () => { if (await confirmDiscard(dirty)) { reset(); setDone(null) } }}>Thôi sửa</button></div>}
         <div className="form-row">
           <label>{kind === 'Sales' ? 'Khách hàng' : 'Nhà cung cấp'}{contractId ? <input readOnly aria-label="Đối tác theo hợp đồng" value={(p => (p ? `${p.code} – ${p.name}` : ''))(partners.find(p => p.id === head.partnerId))} /> : <PartnerSelect partners={partners} value={head.partnerId} onChange={v => setHead(h => ({ ...h, partnerId: v }))} />}</label>
           <label>Số hợp đồng<input value={head.contractNo} readOnly={!!contractId} title={contractId ? 'Lấy theo hợp đồng đã chọn' : undefined} onChange={e => setHead(h => ({ ...h, contractNo: e.target.value }))} /></label>
           <label title="Đơn kế thừa hợp đồng: lấy giá cam kết, trừ lùi số lượng còn lại; bị chặn khi hết hạn hoặc vượt cam kết">Theo hợp đồng<select aria-label="Theo hợp đồng" value={contractId} onChange={e => pickContract(e.target.value)}><option value="">— không —</option>{contractId && !contract && <option value={contractId}>{head.contractNo || 'Hợp đồng của đơn'} (không còn hiệu lực)</option>}{contracts.map(c => <option key={c.id} value={c.id}>{c.code} – {c.name}</option>)}</select></label>
           <label>Ngày đơn<input type="date" value={head.orderDate} onChange={e => setHead(h => ({ ...h, orderDate: e.target.value }))} /></label>
-          <label>Dung sai giao vượt %<input className="num" size={4} value={head.tolerance} onChange={e => setHead(h => ({ ...h, tolerance: e.target.value }))} /></label>
+          <label>Dung sai giao vượt %<QtyInput className="num" size={4} value={head.tolerance} onChange={e => setHead(h => ({ ...h, tolerance: e.target.value }))} /></label>
           <label style={{ flex: 1, minWidth: 200 }}>Diễn giải<input value={head.description} onChange={e => setHead(h => ({ ...h, description: e.target.value }))} /></label>
           <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy} onClick={save}>{editing ? 'Lưu sửa đổi' : 'Lưu đơn nháp'}</button>
         </div>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>#</th><th>Vật tư</th><th className="num">Số lượng (ĐVT chính)</th><th>Giá theo</th><th className="num">Đơn giá</th><th className="num">Thuế %</th><th /></tr></thead>
           <tbody>{lines.map((l, i) => (
             <tr key={i}><td>{i + 1}</td>
@@ -180,11 +192,11 @@ export function OrdersView() {
               <td><QtyInput className="num" aria-label="Số lượng" value={l.qty} onChange={e => upd(i, { qty: e.target.value })} />
                 {(t => t && <div className="muted">hợp đồng còn {formatMoney(t.remainingQty)} {t.unit}</div>)(contractLines.find(c => c.itemId === l.itemId))}</td>
               <td><select aria-label="Giá theo" value={items.find(it => it.id === l.itemId)?.tracksDryness ? l.basis : 'Quantity'} disabled={!items.find(it => it.id === l.itemId)?.tracksDryness} onChange={e => upd(i, { basis: e.target.value as OrderLineDraft['basis'] })}><option value="Bdmt">BDMT</option><option value="Quantity">Số lượng</option></select></td>
-              <td><input className="num" aria-label="Đơn giá" value={l.price} onChange={e => upd(i, { price: e.target.value })} /></td>
-              <td><input className="num" aria-label="Thuế suất" size={4} value={l.vat} placeholder="KCT" onChange={e => upd(i, { vat: e.target.value })} /></td>
+              <td><QtyInput className="num" aria-label="Đơn giá" ask={!!head.currency} value={l.price} onChange={e => upd(i, { price: e.target.value })} /></td>
+              <td><QtyInput className="num" aria-label="Thuế suất" size={4} value={l.vat} placeholder="KCT" onChange={e => upd(i, { vat: e.target.value })} /></td>
               <td><button aria-label="Xóa dòng" onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>✕</button></td></tr>))}
           </tbody>
-        </table>
+        </table></div>
         <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, emptyLine()])}>+ Thêm dòng</button>
         {!contractId && <PasteLines columns={pasteColumns} disabled={busy} onUndo={() => setLines(undo.current)} onAdd={rows => { undo.current = lines; setLines(ls => [...ls.filter(l => l.itemId || l.qty.trim() || l.price.trim()), ...rows.map(r => ({ ...emptyLine(), itemId: r.cells.item.value, qty: r.cells.qty.value, price: r.cells.price.value, vat: r.cells.vat.value }))]) }} />}
         {contractId && termsReady && contractLines.length > 0 && <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => setLines(ls => addTerms(ls, contractLines, emptyLine))}>+ Lấy các dòng cam kết còn lại</button>}
@@ -195,11 +207,11 @@ export function OrdersView() {
       {detail && (
         <div className="panel">
           <div className="toolbar"><strong>Tiến độ đơn {detail.number}</strong><button onClick={() => setDetail(null)}>Đóng</button></div>
-          <table className="grid">
+          <div className="scroll"><table className="grid">
             <thead><tr><th>Dòng</th><th>Vật tư</th><th className="num">Đặt</th><th className="num">Đã {kind === 'Sales' ? 'giao' : 'nhận'}</th><th className="num">Phiếu nháp</th><th className="num">BDMT</th><th className="num">Đã lập HĐ</th><th className="num">Tiền HĐ</th><th className="num">Trả lại</th><th className="num">Còn lại</th></tr></thead>
             <tbody>{detail.lines.map(l => <tr key={l.lineNo}><td>{l.lineNo}</td><td>{l.itemCode}</td>
               {[l.ordered, l.stockPosted, l.stockDraft, l.bdmt, l.invoiced, l.invoicedAmount, l.returnedQty, l.outstanding].map((v, i) => <td key={i} className="num">{n(v)}</td>)}</tr>)}</tbody>
-          </table>
+          </table></div>
           <table className="grid" style={{ marginTop: 8 }}>
             <thead><tr><th>Hóa đơn</th><th>Loại</th><th className="num">Tổng thanh toán</th><th className="num">Đã thu/trả</th><th className="num">Còn lại</th></tr></thead>
             <tbody>{detail.invoices.map(i => <tr key={i.invoiceId}><td>{i.number} · {i.invoiceSeries}/{i.invoiceNo}</td><td>{i.purpose}</td><td className="num">{formatMoney(i.total)}</td><td className="num">{formatMoney(i.settled)}</td><td className="num">{formatMoney(i.open)}</td></tr>)}

@@ -25,3 +25,7 @@ export function grantEffect(grants: GrantInfo[], companyId: string, roleCode: st
   const added = new Set(roles.find(r => r.code === roleCode)?.permissions ?? [])
   return catalog.flatMap(m => m.permissions).filter(p => added.has(p.code) && !now.has(p.code)).map(p => p.label)
 }
+
+/** Vai trò có sẵn: chỉ xem, không sửa. Muốn khác thì tạo vai trò riêng (có thể lấy một vai trò có sẵn làm mẫu). */
+export const DEFAULT_ROLES = ['ADMIN', 'CHIEF_ACCOUNTANT', 'GL_ACCOUNTANT', 'ACCOUNTANT', 'ARAP_ACCOUNTANT', 'BANK_ACCOUNTANT',
+  'INVENTORY_ACCOUNTANT', 'CASHIER', 'APPROVER', 'DIRECTOR', 'INTERNAL_AUDITOR']

@@ -1,3 +1,4 @@
+import { askConfirm } from './ask.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 /** Các biểu mẫu đang có nội dung nhập dở chưa lưu. Rời màn (đổi tab, phân hệ, công ty, đăng xuất) hoặc đóng / tải lại trang thì phải hỏi trước. */
@@ -8,13 +9,13 @@ const beforeUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnVal
 export const hasUnsavedWork = () => dirtySources.size > 0
 
 /** Hỏi người dùng trước khi rời màn nếu còn nội dung chưa lưu; trả về true nếu được phép đi tiếp. */
-export function confirmLeave(): boolean {
+export async function confirmLeave(): Promise<boolean> {
   if (!hasUnsavedWork()) return true
-  return window.confirm('Còn nội dung đang nhập chưa lưu. Rời khỏi màn hình này sẽ mất nội dung đó. Tiếp tục?')
+  return askConfirm('Rời màn hình?', 'Còn nội dung đang nhập chưa lưu. Rời khỏi màn hình này sẽ mất nội dung đó.', 'Rời màn', true)
 }
 
 /** Đóng một biểu mẫu đang nhập dở (nút Đóng, Esc, bấm ra ngoài): cùng một câu hỏi ở mọi nơi. */
-export const confirmDiscard = (dirty: boolean) => !dirty || window.confirm('Biểu mẫu đang có nội dung chưa lưu. Đóng sẽ mất nội dung đó. Tiếp tục?')
+export const confirmDiscard = async (dirty: boolean) => !dirty || askConfirm('Bỏ nội dung đang nhập?', 'Biểu mẫu đang có nội dung chưa lưu. Đóng sẽ mất nội dung đó.', 'Bỏ nội dung', true)
 
 /** Đánh dấu biểu mẫu là "đang nhập dở" khi dirty = true (tự gỡ khi dirty = false hoặc khi biểu mẫu bị đóng). */
 export function useUnsavedGuard(dirty: boolean) {

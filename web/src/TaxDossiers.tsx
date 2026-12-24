@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, session } from './api'
-import { askForm, askText } from './ask'
-import { DoneMsg, ErrorBox, ExportButton, Modal, useAction } from './common'
+import { askForm, askText, askConfirm } from './ask'
+import { DoneMsg, ErrorBox, ExportButton, Modal } from './common'
+import { useAction } from './hooks'
 import type { Done } from './done'
 import { useFresh, useResetOnChange } from './fresh'
 import { formatDate, formatDateTime, formatMoney, parseRate, parseSignedMoney, today } from './money'
@@ -121,7 +122,7 @@ function DossierView({ id, onBack, onSupplement, creating }: { id: string; onBac
   const result = async (title: string, label: string, note?: string) => askForm({ title, note, fields: [{ key: 'ref', label }, { key: 'date', label: 'Ngày', type: 'date', initial: today() }, { key: 'time', label: 'Giờ (giờ Việt Nam)', initial: nowTime(), check: v => isTime(v) ? null : 'Ghi giờ dạng 08:30.' }] })
   const editable = may('save')
   return <>
-    <div className="toolbar"><button onClick={() => { if (!dirty || window.confirm('Có số chưa lưu. Rời hồ sơ sẽ mất các số đó.')) onBack() }}>← Danh sách hồ sơ</button><h3>{d.title}</h3><span className={`badge ${h.status}`}>{TAX_STATUS[h.status]}</span></div>
+    <div className="toolbar"><button onClick={async () => { if (!dirty || await askConfirm('Rời hồ sơ?', 'Có số chưa lưu. Rời hồ sơ sẽ mất các số đó.', 'Rời hồ sơ', true)) onBack() }}>← Danh sách hồ sơ</button><h3>{d.title}</h3><span className={`badge ${h.status}`}>{TAX_STATUS[h.status]}</span></div>
     <div className={`msg ${d.formVerified ? 'ok' : 'error'}`} role="note"><b>{d.useLabel}</b></div>
     <ErrorBox error={error} /><DoneMsg done={done} />
     <section className="panel">

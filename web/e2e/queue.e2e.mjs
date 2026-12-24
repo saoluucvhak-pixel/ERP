@@ -82,6 +82,9 @@ test('Kế hoạch tiền: hóa đơn USD quy đổi theo tỷ giá hiện hành
   await panel.getByLabel('Tỷ giá thử USD').fill('abc')
   assert.equal(await panel.getByRole('button', { name: 'Tính lại' }).isDisabled(), true)
   await panel.getByLabel('Tỷ giá thử USD').fill('26.000')
+  await panel.getByLabel('Tỷ giá thử USD').blur()
+  await panel.getByRole('alert').getByRole('button').last().click()   // "26.000" có hai cách hiểu: chọn hai mươi sáu nghìn
+  assert.equal(await panel.getByLabel('Tỷ giá thử USD').inputValue(), '26.000')
   await panel.getByRole('button', { name: 'Tính lại' }).click()
   await panel.getByText('người xem nhập').waitFor()
   assert.equal(await total.textContent(), vn(tried))

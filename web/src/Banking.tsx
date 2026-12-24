@@ -1,8 +1,10 @@
 import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
-import { askForm, askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, FlowStrip, PartnerSelect, PrintedAt, useAction, useCatalog, DoneMsg, navStore } from './common'
+import { askForm, askText, askConfirm } from './ask'
+import { AccountSelect, ErrorBox, ExportButton, FlowStrip, PartnerSelect, PrintedAt, DoneMsg } from './common'
+import { useAction, useCatalog } from './hooks'
+import { navStore } from './nav'
 import { PrintCompany, PrintJob } from './print'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { useListIntent, useOpenTarget, focusRowProps } from './opentarget'
@@ -250,9 +252,9 @@ function Reconciliation() {
   useResetOnChange(bankAccountId, () => setImported(null))
   useUnsavedGuard(!!csv.trim() || !!draft)
   // Đổi tài khoản khi còn sao kê đang nhập: nội dung đó thuộc tài khoản cũ, phải được bỏ (có xác nhận), không để nạp nhầm sang tài khoản mới.
-  const changeAccount = (id: string) => {
+  const changeAccount = async (id: string) => {
     if (id === bankAccountId) return
-    if ((csv.trim() || draft) && !window.confirm('Sao kê hoặc chứng từ đang nhập thuộc tài khoản hiện tại và sẽ bị bỏ khi đổi tài khoản. Tiếp tục?')) return
+    if ((csv.trim() || draft) && !await askConfirm('Đổi tài khoản ngân hàng?', 'Sao kê hoặc chứng từ đang nhập thuộc tài khoản hiện tại và sẽ bị bỏ khi đổi tài khoản.', 'Đổi tài khoản', true)) return
     setCsv(''); setHdr(h => ({ ...h, opening: '0', closing: '0', sourceName: 'sao-ke.csv' })); setBankAccountId(id)
   }
 
@@ -315,9 +317,9 @@ function Reconciliation() {
       </details>
       {statements && statements.length > 0 && <details className="panel" open={!!imported}>
         <summary>Sao kê đã nhập ({statements.length})</summary>
-        <table className="grid"><thead><tr><th>Từ ngày</th><th>Đến ngày</th><th>Tệp</th><th className="num">Số giao dịch</th><th className="num">Chưa khớp</th><th className="num">Số dư cuối</th><th /></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Từ ngày</th><th>Đến ngày</th><th>Tệp</th><th className="num">Số giao dịch</th><th className="num">Chưa khớp</th><th className="num">Số dư cuối</th><th /></tr></thead>
           <tbody>{statements.map(s => <tr key={s.id} className={s.id === imported?.id ? 'focus-row' : undefined}><td>{formatDate(s.fromDate)}</td><td>{formatDate(s.toDate)}</td><td>{s.sourceName}</td><td className="num">{s.lines}</td><td className="num">{s.openLines}</td><td className="num">{formatMoney(s.closingBalance)}</td>
-            <td>{s.openLines > 0 && <button disabled={busy} onClick={() => run(() => matchStatement(s.id))}>Chạy lại tự khớp</button>}</td></tr>)}</tbody></table>
+            <td>{s.openLines > 0 && <button disabled={busy} onClick={() => run(() => matchStatement(s.id))}>Chạy lại tự khớp</button>}</td></tr>)}</tbody></table></div>
       </details>}
       {report && (
         <>
@@ -359,14 +361,14 @@ function Reconciliation() {
           </div>
           <div className="panel">
             <strong>Đã đối chiếu của tài khoản, mọi ngày ({matches.length})</strong> <span className="muted">danh sách này không giới hạn theo “Đến ngày”; các số dư và hai bảng trên tính đến {formatDate(asOf)}</span>
-            <table className="grid">
+            <div className="scroll"><table className="grid">
               <thead><tr><th>Ngày</th><th>Mã GD</th><th>Số CT</th><th className="num">Số tiền</th><th>Cách khớp</th><th /></tr></thead>
               <tbody>{matches.map(m => (
                 <tr key={m.id}><td>{formatDate(m.transactionDate)}</td><td>{refText(m.bankReference)}</td><td>{m.voucherNumber}</td><td className="num">{formatMoney(m.amount)}</td>
                   <td>{m.origin === 'Auto' ? `Tự động (điểm ${m.score})` : 'Thủ công'}</td>
                   <td><button className="danger" disabled={busy || !ready} onClick={async () => { const reason = await askText('Lý do hủy đối chiếu:'); if (reason) run(async () => { await post(`/bank-reconciliation/${m.id}/unmatch`, { reason }); await load() }) }}>Hủy khớp</button></td></tr>))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         </>
       )}

@@ -257,6 +257,8 @@ button.link:hover { color: var(--accent); text-decoration: underline; }
   .main { padding: 10px; }
   .content .module-tabs { overflow-x: auto; flex-wrap: nowrap; white-space: nowrap; }
   .main table.grid, .panel table.grid { display: block; max-width: 100%; overflow-x: auto; }
+  /* Bảng nằm trong vùng cuộn: để vùng đó cuộn, nếu không hàng tiêu đề mất bám dính trên điện thoại. */
+  .main .scroll > table.grid, .panel .scroll > table.grid { display: table; max-width: none; overflow: visible; }
   .toolbar { gap: 6px; }
   .sf-search { flex-basis: 100%; }
   .sf-chip { font-size: 12px; padding: 3px 10px; }
