@@ -94,6 +94,8 @@ public sealed class Voucher
     /// <summary>Họ tên người giao / nhận và đơn vị, địa chỉ ghi trên chứng từ (yếu tố chung của mọi chứng từ trong kho thông tin chung; không bắt buộc có trong danh mục đối tượng).</summary>
     public string? CounterpartyName { get; set; }
     public string? CounterpartyUnit { get; set; }
+    /// <summary>Số chứng từ gốc kèm theo do người lập khai. Null: chưa khai, khác với 0 là không có.</summary>
+    public int? AttachedCount { get; set; }
 
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }

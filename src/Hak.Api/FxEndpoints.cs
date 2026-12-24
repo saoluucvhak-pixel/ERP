@@ -3,8 +3,8 @@ using Hak.Domain.Fx;
 
 namespace Hak.Api;
 
-public sealed record FxRevalueRequest(DateOnly Date, List<FxRate> Rates, string RateSource, List<Guid>? ExcludedLineIds = null, string? Fingerprint = null);
-public sealed record FxPreviewRequest(DateOnly Date, List<FxRate>? Rates, List<Guid>? ExcludedLineIds);
+public sealed record FxRevalueRequest(DateOnly Date, List<FxRate> Rates, string RateSource, List<FxExclusion>? Exclusions = null, string? Fingerprint = null);
+public sealed record FxPreviewRequest(DateOnly Date, List<FxRate>? Rates, List<FxExclusion>? Exclusions = null);
 
 public static class FxEndpoints
 {
@@ -14,9 +14,10 @@ public static class FxEndpoints
         api.MapGet("/balances", async (HttpContext http, DateOnly asOf, FxService s) => Results.Ok(await s.BalancesAsync(await http.SessionAsync(), asOf)));
         api.MapGet("/revaluations", async (HttpContext http, FxService s) => Results.Ok(await s.RunsAsync(await http.SessionAsync())));
         api.MapPost("/revaluations", async (HttpContext http, FxRevalueRequest r, FxService s) =>
-            Results.Ok(await s.RevalueAsync(await http.SessionAsync(), r.Date, r.Rates, r.RateSource, r.ExcludedLineIds, r.Fingerprint)));
+            Results.Ok(await s.RevalueAsync(await http.SessionAsync(), r.Date, r.Rates, r.RateSource, r.Exclusions, r.Fingerprint)));
         api.MapPost("/revaluations/preview", async (HttpContext http, FxPreviewRequest r, FxService s) =>
-            Results.Ok(await s.PreviewAsync(await http.SessionAsync(), r.Date, r.Rates ?? [], r.ExcludedLineIds)));
+            Results.Ok(await s.PreviewAsync(await http.SessionAsync(), r.Date, r.Rates ?? [], r.Exclusions)));
+        api.MapGet("/explanation", async (HttpContext http, DateOnly from, DateOnly to, FxExplanationService s) => Results.Ok(await s.GetAsync(await http.SessionAsync(), from, to)));
         // Thu/chi ngoại tệ theo hóa đơn: preview the voucher (book values, realised difference), then create it as a Draft.
         api.MapPost("/payments/preview", async (HttpContext http, FxPaymentInput input, FxPaymentService s) =>
             Results.Ok(await s.PreviewAsync(await http.SessionAsync(), input)));

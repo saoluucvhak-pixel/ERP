@@ -11,7 +11,7 @@ public sealed record EInvoiceImportRequest(string SourceName, List<EInvoiceInput
 public sealed record DeclarationRequest(DateOnly PeriodFrom, DateOnly PeriodTo, List<DeclarationLineInput> Lines, long? RowVersion = null);
 public sealed record VatOffsetRequest(Guid PeriodId, Guid[]? InputAccountIds = null, Guid[]? OutputAccountIds = null, bool Quarterly = false);
 public sealed record FiledRequest(string FilingReference, DateOnly FiledDate, long? RowVersion = null);
-public sealed record CompanyProfileRequest(string Name, string? TaxCode);
+public sealed record CompanyProfileRequest(string Name, string? TaxCode, string? Address = null);
 public sealed record PartnerUpdateRequest(string Name, string? TaxCode, bool IsActive = true);
 
 public static class VatEndpoints
@@ -22,7 +22,7 @@ public static class VatEndpoints
         api.MapPut("/admin/companies/{id:guid}", async (HttpContext http, Guid id, CompanyProfileRequest r, SetupService s) =>
         {
             var (user, _) = await http.AuthAsync();
-            await s.UpdateCompanyProfileAsync(user.Id, id, r.Name, r.TaxCode);
+            await s.UpdateCompanyProfileAsync(user.Id, id, r.Name, r.TaxCode, r.Address);
             return Results.NoContent();
         });
 

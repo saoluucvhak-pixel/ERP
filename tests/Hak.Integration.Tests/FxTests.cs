@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Integration.Tests;
 
 /// <summary>Foreign-currency balances per (account, partner, currency) and period-end revaluation.</summary>
-public class FxTests
+public partial class FxTests
 {
     private static async Task<string> CodeOf(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
 
@@ -312,10 +312,10 @@ public class FxTests
         var advance = blank.Rows.Single(r => r.IsAdvance);
         Assert.Equal(-100m, advance.ForeignBalance);
 
-        var plan = await s.Fx.PreviewAsync(h.Auditor, mar, [UsdRate(24_500, 24_700)], [advance.JournalLineId!.Value]);
+        var plan = await s.Fx.PreviewAsync(h.Auditor, mar, [UsdRate(24_500, 24_700)], [new(advance.JournalLineId!.Value, null)]);
         Assert.Equal((500_000m, 0m), (plan.Gains, plan.Losses));
         Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => s.Fx.RevalueAsync(h.Approver, mar, [UsdRate(24_500, 24_700)], "NH", null, plan.Fingerprint)));   // đã xem với khoản ứng bị loại
-        await s.Fx.RevalueAsync(h.Approver, mar, [UsdRate(24_500, 24_700)], "NH", [advance.JournalLineId!.Value], plan.Fingerprint);
+        await s.Fx.RevalueAsync(h.Approver, mar, [UsdRate(24_500, 24_700)], "NH", [new(advance.JournalLineId!.Value, "Khách ứng để lấy hàng")], plan.Fingerprint);
         var items = await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["AR"], h.Partner["KH01"], mar);
         Assert.Equal(2_400_000m, items.Single(i => i.Side == Side.Credit).Open);
         var first = items.Single(i => i.Side == Side.Debit);

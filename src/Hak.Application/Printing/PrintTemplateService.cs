@@ -1,0 +1,167 @@
+using Hak.Application.Audit;
+using Hak.Application.Common;
+using Hak.Application.Security;
+using Hak.Data;
+using Hak.Domain.Common;
+using Hak.Domain.Printing;
+using Hak.Domain.Security;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hak.Application.Printing;
+
+/// <summary>Nature: Internal = mẫu nội bộ; Statutory = nhãn, mã số, cột do quy định, chỉ in theo bộ mẫu đã xác minh. Customizable: công ty được đổi phần trình bày.</summary>
+public sealed record PrintCatalogEntry(string Kind, string Name, string Where, string Nature, bool Customizable, string Note);
+
+/// <summary>Danh mục các bản in của phần mềm. Thêm bản in mới thì khai ở đây.</summary>
+public static class PrintCatalog
+{
+    public const string Cash = "cash";
+    public const string Voucher = "voucher";
+    public const string Stock = "stock";
+    public const string Payment = "payment";
+    public const string Table = "table";
+
+    public static readonly IReadOnlyList<PrintCatalogEntry> All =
+    [
+        new(Cash, "Phiếu thu, phiếu chi, báo Có, báo Nợ", "Tổng hợp › Chứng từ kế toán", "Internal", true, "Số tiền lấy theo dòng tiền thật."),
+        new(Voucher, "Phiếu kế toán", "Tổng hợp › Chứng từ kế toán", "Internal", true, "Mọi chứng từ ghi sổ khác phiếu thu, chi."),
+        new(Stock, "Phiếu nhập, xuất, điều chuyển kho", "Kho › Phiếu kho", "Internal", true, "Đơn giá và giá trị theo quyền xem chứng từ."),
+        new(Payment, "Ủy nhiệm chi", "Ngân hàng › Lệnh chi", "Partner", true, "Mẫu nội bộ, chưa đối chiếu mẫu của ngân hàng."),
+        new(Table, "Bảng số liệu và danh sách", "Nút In trên các bảng", "Internal", true, "Sổ, báo cáo quản trị, danh sách đang lọc."),
+        new("statements", "Bộ báo cáo tài chính", "Báo cáo theo mẫu › In cả bộ", "Statutory", false, "Theo mẫu TT99, TT133 đã nạp và xác minh. Không đổi nhãn, mã số, cột."),
+        new("narratives", "Thuyết minh báo cáo tài chính", "Báo cáo › Thuyết minh", "Statutory", false, "Phần lời của B09."),
+        new("debt", "Đối chiếu công nợ, nhắc nợ quá hạn", "Báo cáo, Bán hàng", "Internal", false, "Bố cục cố định."),
+        new("stockcount", "Biên bản kiểm kê kho", "Kho › Kiểm kê", "Internal", false, "Bố cục cố định."),
+        new("inspection", "Biên bản kiểm nghiệm", "Mua hàng › Kiểm nghiệm", "Internal", false, "Bố cục cố định."),
+        new("asset", "Biên bản bàn giao, kiểm kê tài sản, nhãn QR", "Tài sản", "Internal", false, "Bố cục cố định."),
+        new("advance", "Đề nghị tạm ứng, kiểm kê quỹ", "Tạm ứng, Kiểm kê quỹ", "Internal", false, "Bố cục cố định."),
+        new("equity", "Vốn góp, cổ tức", "Tài chính › Vốn góp", "Internal", false, "Bố cục cố định."),
+    ];
+
+    public static PrintCatalogEntry Customizable(string kind) => All.FirstOrDefault(k => k.Kind == kind && k.Customizable)
+        ?? throw new DomainException(ErrorCodes.ValidationFailed, All.Any(k => k.Kind == kind) ? "Mẫu này không cho đổi cách trình bày." : "Loại mẫu in không có.");
+}
+
+public sealed record PrintTemplateRow(Guid Id, string Kind, string Name, int Version, string Status, PrintLayout Layout, DateOnly? EffectiveFrom, DateOnly? RetiredFrom,
+    string CreatedBy, DateTime CreatedAt, string? ApprovedBy, DateTime? ApprovedAt, bool InUse, long RowVersion);
+
+/// <summary>
+/// Thư viện mẫu in nội bộ: nhân bản, sửa nháp, duyệt có ngày áp dụng, ngừng dùng. Mẫu đã duyệt không sửa; chứng từ in theo mẫu có hiệu lực vào ngày chứng từ, nên đổi mẫu không
+/// làm đổi bản in của chứng từ cũ. Ngày áp dụng và ngày ngừng không được lùi về trước hôm nay vì lý do đó.
+/// </summary>
+public sealed class PrintTemplateService(HakDbContext db, AuditService audit, IClock clock)
+{
+    public DateOnly Today => DateOnly.FromDateTime(clock.UtcNow.AddHours(7));
+
+    public const string StandardName = "Bản chuẩn của phần mềm";
+
+    public async Task<(PrintLayout Layout, string Name)> ActiveAsync(Guid companyId, string kind, DateOnly date)
+    {
+        var t = await InForce(companyId, date).Where(x => x.Kind == kind).OrderByDescending(x => x.EffectiveFrom).ThenByDescending(x => x.Version).FirstOrDefaultAsync();
+        return t is null ? (new PrintLayout(), StandardName) : (PrintLayout.Parse(t.LayoutJson), $"{t.Name}, phiên bản {t.Version}");
+    }
+
+    private IQueryable<PrintTemplate> InForce(Guid companyId, DateOnly date) => db.PrintTemplates.AsNoTracking()
+        .Where(t => t.CompanyId == companyId && t.EffectiveFrom != null && t.EffectiveFrom <= date && (t.RetiredFrom == null || t.RetiredFrom > date));
+
+    public async Task<IReadOnlyList<PrintTemplateRow>> ListAsync(SessionContext ctx)
+    {
+        ctx.RequireAny(Permissions.CatalogManage, Permissions.PeriodLock, Permissions.VoucherView);
+        var all = await db.PrintTemplates.AsNoTracking().Where(t => t.CompanyId == ctx.CompanyId).ToListAsync();
+        var userIds = all.SelectMany(t => new[] { t.CreatedBy, t.ApprovedBy ?? t.CreatedBy }).Distinct().ToList();
+        var users = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName);
+        var today = Today;
+        var inUse = all.Where(t => t.EffectiveFrom <= today && (t.RetiredFrom is null || t.RetiredFrom > today)).GroupBy(t => t.Kind)
+            .Select(g => g.OrderByDescending(t => t.EffectiveFrom).ThenByDescending(t => t.Version).First().Id).ToHashSet();
+        return all.OrderBy(t => t.Kind, StringComparer.Ordinal).ThenByDescending(t => t.Version).Select(t => new PrintTemplateRow(t.Id, t.Kind, t.Name, t.Version, t.Status.ToString(), PrintLayout.Parse(t.LayoutJson),
+            t.EffectiveFrom, t.RetiredFrom, users.GetValueOrDefault(t.CreatedBy, ""), t.CreatedAt, t.ApprovedBy is { } a ? users.GetValueOrDefault(a, "") : null, t.ApprovedAt, inUse.Contains(t.Id), t.RowVersion)).ToList();
+    }
+
+    public async Task<PrintTemplate> CreateAsync(SessionContext ctx, string kind, string name, PrintLayout layout)
+    {
+        ctx.Require(Permissions.CatalogManage);
+        PrintCatalog.Customizable(kind);
+        var (n, json) = (Name(name), layout.Checked().ToJson());
+        return await db.InTransactionAsync(async () =>
+        {
+            var last = await db.PrintTemplates.Where(t => t.CompanyId == ctx.CompanyId && t.Kind == kind).MaxAsync(t => (int?)t.Version) ?? 0;
+            var t = new PrintTemplate { Id = Ids.New(), CompanyId = ctx.CompanyId, Kind = kind, Name = n, Version = last + 1, LayoutJson = json, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1 };
+            db.PrintTemplates.Add(t);
+            await LogAsync(ctx, "create", t);
+            return t;
+        });
+    }
+
+    public Task<PrintTemplate> UpdateAsync(SessionContext ctx, Guid id, long rowVersion, string name, PrintLayout layout)
+    {
+        ctx.Require(Permissions.CatalogManage);
+        return ChangeAsync(ctx, id, rowVersion, "update", t =>
+        {
+            if (t.Status != PrintTemplateStatus.Draft) throw new DomainException(ErrorCodes.InvalidStateTransition, "Chỉ sửa được mẫu nháp. Mẫu đã duyệt thì nhân bản thành phiên bản mới.");
+            (t.Name, t.LayoutJson, t.CreatedBy) = (Name(name), layout.Checked().ToJson(), ctx.UserId);   // người sửa là người lập của bản này
+            return Task.CompletedTask;
+        });
+    }
+
+    public Task<PrintTemplate> ApproveAsync(SessionContext ctx, Guid id, long rowVersion, DateOnly effectiveFrom)
+    {
+        ctx.Require(Permissions.PeriodLock);
+        return ChangeAsync(ctx, id, rowVersion, "approve", async t =>
+        {
+            if (t.Status != PrintTemplateStatus.Draft) throw new DomainException(ErrorCodes.InvalidStateTransition, "Chỉ duyệt được mẫu nháp.");
+            if (t.CreatedBy == ctx.UserId && await db.Companies.AsNoTracking().Where(c => c.Id == ctx.CompanyId).Select(c => c.RequireDistinctApprover).FirstAsync())
+                throw new DomainException(ErrorCodes.SodViolation, "Người duyệt mẫu in không được trùng người lập mẫu.");
+            if (effectiveFrom < Today) throw new DomainException(ErrorCodes.ValidationFailed, "Ngày áp dụng không được trước hôm nay: chứng từ đã in giữ nguyên cách trình bày cũ.");
+            (t.Status, t.EffectiveFrom, t.ApprovedAt, t.ApprovedBy) = (PrintTemplateStatus.Approved, effectiveFrom, clock.UtcNow, ctx.UserId);
+        });
+    }
+
+    /// <summary>Bỏ mẫu nháp, hoặc ngừng dùng mẫu đã duyệt cho chứng từ có ngày từ <paramref name="from"/>.</summary>
+    public Task<PrintTemplate> RetireAsync(SessionContext ctx, Guid id, long rowVersion, DateOnly? from = null)
+        => ChangeAsync(ctx, id, rowVersion, "retire", t => { Retire(ctx, t, from ?? Today); return Task.CompletedTask; });
+
+    /// <summary>Quay lại bản chuẩn: ngừng mọi mẫu đã duyệt của loại này từ hôm nay. Chứng từ có ngày trước hôm nay vẫn in như cũ.</summary>
+    public async Task<int> UseStandardAsync(SessionContext ctx, string kind)
+    {
+        ctx.Require(Permissions.PeriodLock);
+        PrintCatalog.Customizable(kind);
+        return await db.InTransactionAsync(async () =>
+        {
+            var approved = await db.PrintTemplates.Where(t => t.CompanyId == ctx.CompanyId && t.Kind == kind && t.Status == PrintTemplateStatus.Approved).ToListAsync();
+            foreach (var t in approved) { Retire(ctx, t, Today); t.RowVersion++; await LogAsync(ctx, "retire", t); }
+            return approved.Count;
+        });
+    }
+
+    private void Retire(SessionContext ctx, PrintTemplate t, DateOnly from)
+    {
+        if (t.Status == PrintTemplateStatus.Retired) throw new DomainException(ErrorCodes.InvalidStateTransition, "Mẫu đã ngừng dùng.");
+        ctx.Require(t.Status == PrintTemplateStatus.Draft ? Permissions.CatalogManage : Permissions.PeriodLock);
+        if (t.Status == PrintTemplateStatus.Approved)
+        {
+            if (from < Today) throw new DomainException(ErrorCodes.ValidationFailed, "Ngày ngừng dùng không được trước hôm nay.");
+            t.RetiredFrom = from;
+        }
+        (t.Status, t.RetiredAt, t.RetiredBy) = (PrintTemplateStatus.Retired, clock.UtcNow, ctx.UserId);
+    }
+
+    private static string Name(string name) => string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100
+        ? throw new DomainException(ErrorCodes.ValidationFailed, "Tên mẫu bắt buộc, tối đa 100 ký tự.") : name.Trim();
+
+    private async Task<PrintTemplate> ChangeAsync(SessionContext ctx, Guid id, long rowVersion, string action, Func<PrintTemplate, Task> change) => await db.InTransactionAsync(async () =>
+    {
+        var t = await db.PrintTemplates.FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Mẫu in không tồn tại.");
+        if (t.RowVersion != rowVersion) throw new DomainException(ErrorCodes.ConcurrencyConflict, "Mẫu in vừa được người khác thay đổi. Tải lại rồi làm lại.");
+        await change(t);
+        t.RowVersion++;
+        await LogAsync(ctx, action, t);
+        return t;
+    });
+
+    private async Task LogAsync(SessionContext ctx, string action, PrintTemplate t)
+    {
+        await audit.AppendAsync(ctx.CompanyId, ctx, $"print_template.{action}", "print_template", t.Id.ToString(),
+            new { t.Kind, t.Name, t.Version, status = t.Status.ToString(), t.EffectiveFrom, t.RetiredFrom, t.LayoutJson }, t.RowVersion);
+        await db.SaveChangesAsync();
+    }
+}

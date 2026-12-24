@@ -26,7 +26,7 @@ public sealed record DocumentMeta(string BusinessEvent, Guid PostingRuleId, int 
 
 public sealed record VoucherInput(
     string VoucherType, DateOnly VoucherDate, DateOnly PostingDate, string Description, IReadOnlyList<VoucherLineInput> Lines,
-    Guid? BranchId = null, string? SourceSystem = null, string? SourceId = null, string? SourceVersion = null);
+    Guid? BranchId = null, string? SourceSystem = null, string? SourceId = null, string? SourceVersion = null, int? AttachedCount = null);
 
 /// <summary>
 /// Posting engine (docs/03). The only component that writes journal entries. Independent of UI:
@@ -53,6 +53,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
             throw new DomainException(ErrorCodes.ValidationFailed, $"Loại chứng từ '{input.VoucherType}' không hợp lệ cho thao tác này.");
         if (string.IsNullOrWhiteSpace(input.Description))
             throw new DomainException(ErrorCodes.ValidationFailed, "Diễn giải bắt buộc.");
+        if (input.AttachedCount is < 0 or > 9999) throw new DomainException(ErrorCodes.ValidationFailed, "Số chứng từ gốc kèm theo từ 0 đến 9999.");
         if ((input.SourceSystem is null) != (input.SourceId is null))
             throw new DomainException(ErrorCodes.ValidationFailed, "Nguồn chứng từ phải có cả source_system và source_id.");
 
@@ -74,7 +75,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
                 AdjustsVoucherId = adjustsVoucherId, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1,
                 BusinessEvent = meta?.BusinessEvent, PostingRuleId = meta?.PostingRuleId, PostingRuleVersion = meta?.PostingRuleVersion,
                 MainAccountId = meta?.MainAccountId, PartnerId = meta?.PartnerId,
-                CounterpartyName = meta?.CounterpartyName, CounterpartyUnit = meta?.CounterpartyUnit,
+                CounterpartyName = meta?.CounterpartyName, CounterpartyUnit = meta?.CounterpartyUnit, AttachedCount = input.AttachedCount,
             };
             v.Number = await NextNumberAsync(ctx.CompanyId, fy, v.VoucherType);
             v.Lines = BuildLines(v, input.Lines);
@@ -99,6 +100,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
         ctx.Require(Permissions.VoucherEditDraft);
         if (string.IsNullOrWhiteSpace(input.Description))
             throw new DomainException(ErrorCodes.ValidationFailed, "Diễn giải bắt buộc.");
+        if (input.AttachedCount is < 0 or > 9999) throw new DomainException(ErrorCodes.ValidationFailed, "Số chứng từ gốc kèm theo từ 0 đến 9999.");
         return await db.InTransactionAsync(async () =>
         {
             var v = await LoadVoucherAsync(ctx, voucherId);
@@ -134,6 +136,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
             v.PostingDate = input.PostingDate;
             v.Description = input.Description.Trim();
             v.BranchId = input.BranchId;
+            v.AttachedCount = input.AttachedCount;
             v.Lines = BuildLines(v, input.Lines);
             db.VoucherLines.AddRange(v.Lines);
             v.RowVersion++;
@@ -419,6 +422,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
         v.RowVersion++;
         AddHistory(v, from, "post", ctx.UserId);
         await Banking.PaymentOrderService.OnVoucherPostedAsync(db, v);
+        await Printing.PrintCapture.AddAsync(db, clock, v.CompanyId, ctx.UserId, Domain.Printing.PrintDocumentTypes.Voucher, v.Id, v.PostingDate, Printing.PrintDataService.KeysOf(v));
         await audit.AppendAsync(v.CompanyId, ctx, "voucher.post", "voucher", v.Id.ToString(),
             new { v.Number, journal = entry.Id, period = period.PeriodNo, amount = v.TotalDebit }, v.RowVersion);
         return entry;

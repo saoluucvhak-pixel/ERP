@@ -230,18 +230,19 @@ public sealed partial class SetupService(HakDbContext db, AuditService audit, IC
     }
 
     /// <summary>Updates name/tax code. Functional currency and regime are deliberately not editable here (see docs/01 §5.9).</summary>
-    public async Task<Company> UpdateCompanyProfileAsync(Guid adminId, Guid companyId, string name, string? taxCode)
+    public async Task<Company> UpdateCompanyProfileAsync(Guid adminId, Guid companyId, string name, string? taxCode, string? address = null)
     {
         await RequireSystemAdminAsync(adminId);
         if (string.IsNullOrWhiteSpace(name)) throw new DomainException(ErrorCodes.ValidationFailed, "Tên công ty bắt buộc.");
         return await db.InTransactionAsync(async () =>
         {
             var c = await db.Companies.FirstOrDefaultAsync(x => x.Id == companyId) ?? throw new DomainException(ErrorCodes.NotFound, "Công ty không tồn tại.");
-            var old = new { c.Name, c.TaxCode };
+            var old = new { c.Name, c.TaxCode, c.Address };
             c.Name = name.Trim();
             c.TaxCode = string.IsNullOrWhiteSpace(taxCode) ? null : taxCode.Trim();
+            c.Address = string.IsNullOrWhiteSpace(address) ? null : address.Trim();
             c.RowVersion++;
-            await audit.AppendAsync(companyId, null, "company.update", "company", c.Id.ToString(), new { old, c.Name, c.TaxCode }, c.RowVersion, userIdOverride: adminId);
+            await audit.AppendAsync(companyId, null, "company.update", "company", c.Id.ToString(), new { old, c.Name, c.TaxCode, c.Address }, c.RowVersion, userIdOverride: adminId);
             await db.SaveChangesAsync();
             return c;
         });
