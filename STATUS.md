@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Prompt V13.5: sửa sai theo trạng thái, nhập nhanh, bộ lọc, số mẫu — 24/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — sửa nháp, thu hồi, nhân bản, ngừng dùng danh mục; xem trước lệnh hàng loạt; Enter, dán từ Excel, lưu bộ lọc, tìm không dấu, nhắc nghi trùng; tuổi nợ tách khoản chưa có hạn và đến hạn hôm nay. Không migration. **Chưa làm:** phân bổ chi phí mua vào giá hàng, sửa nháp hóa đơn thay thế hoặc điều chỉnh, lọc OR. Chi tiết và số liệu kiểm thử: `docs/audit/2026-12-24-v13-5-edit-undo-input.md`.
+
 ## Phần còn thiếu của prompt V13: ngoại tệ trong kế hoạch tiền, đổi mật khẩu lần đầu, BC01, BC05, BC06, hạn chuyển lỗ — 24/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — hàng chờ thu và kế hoạch tiền tính cả hóa đơn, khế ước ngoại tệ (sửa ba lỗi có từ trước); người dùng mới và người vừa được đặt lại mật khẩu phải tự đổi; mẫu B01a-DN cho báo cáo quý; nhãn báo cáo của tài khoản có ngày áp dụng; in trọn bộ báo cáo tài chính; hạn chuyển lỗ 5 năm đã so với văn bản gốc. Migration `Phase40FirstPassword` (cả hai provider). 156/156 domain; 644/644 tích hợp trên SQLite và 644/644 trên PostgreSQL 16; 155/155 frontend; 85/85 E2E. **Chưa làm:** mẫu B02a, B03a, B09a. Chi tiết: `docs/audit/2026-12-24-v13-remaining.md`.

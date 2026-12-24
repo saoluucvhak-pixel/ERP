@@ -58,3 +58,13 @@ Kết quả kiểm thử và ma trận mã việc: `2026-12-22-data-flow-test-re
 | Phải thu ↔ phải trả cùng đối tác (CN04) | Hai `journalLineId` | Số mở từng khoản, đúng đối tượng và loại tiền | v13 CN04; `OffsettingReceivableAgainstPayable…` |
 
 Hàng chờ theo đơn (`OrderFlowService.WorklistAsync`) nạp theo lô 100 đơn; hồ sơ từng đơn và hàng chờ dùng chung một phép tính nên không lệch nhau (`OrderWorklist_LoadsInBatches…`).
+
+## Bổ sung 24/12/2026 (prompt V13.5)
+
+| Đường đi | Dữ liệu mang theo | Kiểm tra ở máy chủ |
+|---|---|---|
+| Danh sách → Sửa nháp (đơn hàng, phiếu kho, hóa đơn) | ID, phiên bản; dòng nguồn tải lại với tham số `editing` | Phiên bản, trạng thái, lượng còn lại trừ chính nháp đang sửa |
+| Danh sách → Nhân bản | Nội dung nháp, không có số hóa đơn, liên kết, phân bổ | Như lập mới |
+| Đơn đã xác nhận → Thu hồi để sửa | ID, phiên bản, lý do | Không giảm dưới lượng đã giao; giải phóng phần giữ chỗ |
+| Chứng từ chờ duyệt → Thu hồi | ID, phiên bản, lý do | Chỉ người lập hoặc người gửi |
+| Bảng Excel → dòng nháp | Mã đã đối chiếu danh mục | Như nhập tay |

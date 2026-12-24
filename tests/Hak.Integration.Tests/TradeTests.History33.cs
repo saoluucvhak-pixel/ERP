@@ -65,6 +65,22 @@ public partial class TradeTests
         Assert.Equal((0, -1, 0, null), await At(4, 10));
     }
 
+    /// <summary>CK25: phiếu 10; ghi lùi 3 về 30/03 rồi lập 2 cho tháng 4: tại 31/03 tính lại còn 7, nay chỉ còn lập được 5.</summary>
+    [Fact]
+    public async Task CK25_BackdatedInvoice_ChangesTheHistory_AndTheLimitIsAlwaysTodays()
+    {
+        using var fx = await SetupAsync();
+        await PostedReceiptAsync(fx, 50, 5_000_000, D(3, 1), fx.Add);
+        var doc = (await SoldAsync(fx, D(3, 28), 10)).Id;
+        async Task<(decimal, decimal)> At(DateOnly d) { var l = (await fx.Inv.UninvoicedAsync(fx.H.Auditor, InvoiceKind.Sales, d)).Single(x => x.StockDocumentId == doc); return (l.RemainingQuantity, l.AvailableNow); }
+        Assert.Equal((10m, 10m), await At(D(3, 31)));
+        await fx.Inv.PostAsync(fx.H.Approver, (await fx.Inv.CreateAsync(fx.H.Preparer, SaleOf(fx, "K1", D(3, 30), null, (doc, 1, 3)))).Id);
+        await fx.Inv.PostAsync(fx.H.Approver, (await fx.Inv.CreateAsync(fx.H.Preparer, SaleOf(fx, "K2", D(4, 6), null, (doc, 1, 2)))).Id);
+        Assert.Equal((7m, 5m), await At(D(3, 31)));
+        Assert.Equal((5m, 5m), await At(D(4, 6)));
+        Assert.Equal(ErrorCodes.OverInvoiced, await CodeOf(() => fx.Inv.CreateAsync(fx.H.Preparer, SaleOf(fx, "K3", D(4, 7), null, (doc, 1, 6)))));
+    }
+
     [Fact]
     public async Task ReplacementDraft_KeepsTheOriginalQuantity_UntilItIsPosted()
     {

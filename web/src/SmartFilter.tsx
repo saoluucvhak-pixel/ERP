@@ -82,7 +82,7 @@ export function SmartFilter({ label, state, patch, clear, selects = [], chips = 
 }) {
   const [ctx, setCtx] = useState<{ user: string; fiscal: { from: string; to: string } | null } | null>(null)
   useEffect(() => { let live = true; filterContext().then(c => { if (live) setCtx(c) }).catch(() => { /* không có mốc niên độ và bộ lọc đã lưu; lọc vẫn dùng được */ }); return () => { live = false } }, [])
-  const presets = datePresets(new Date(), ctx?.fiscal)
+  const presets = datePresets(undefined, ctx?.fiscal)
   return (
     <div className="smart-filter" role="search" aria-label={label}>
       <div className="sf-row">
