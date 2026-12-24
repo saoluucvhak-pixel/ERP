@@ -341,6 +341,33 @@ public class ReportEngineTests
         Assert.True((await s.Reports.SnapshotAsync(h.Auditor, snap.Id)).HashValid);
     }
 
+    /// <summary>V13.2 BC04, CK09, CK16: xem cả bộ, sổ đổi trước khi chốt thì không báo cáo nào được chốt; thiếu mã kết quả đang xem cũng không chốt.</summary>
+    [Fact]
+    public async Task SnapshotPackage_IsRefusedAsAWhole_WhenTheLedgerChangedAfterViewing()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        await SeedAsync(h, s);
+        DateOnly from = new(2026, 1, 1), to = new(2026, 12, 31);
+        // Bút toán ghi thêm chỉ chạm MAU2: MAU1 vẫn đúng số đã xem nhưng cả bộ vẫn phải bị từ chối.
+        ReportDefinitionInput Of(string code, string formula) => new(code, "Mẫu " + code, "Kiểm thử", null, [new("10", "Số", formula)], []);
+        var a = await s.Reports.SaveDraftAsync(h.Preparer, Of("MAU1", "BAL_D(CASH)"));
+        var b = await s.Reports.SaveDraftAsync(h.Preparer, Of("MAU2", "BAL_D(AR)"));
+        async Task<PackageItem> Seen(Guid id) => new(id, ReportService.ResultHash(await s.Reports.RunAsync(h.Approver, id, from, to)));
+        PackageItem[] seen = [await Seen(a.Id), await Seen(b.Id)];
+        await h.PostedAsync(s, new(VoucherTypes.General, new(2026, 4, 5), new(2026, 4, 5), "Bán chịu thêm",
+            [new(h.Acc["AR"], Side.Debit, 70, h.Partner["KH01"]), new(h.Acc["REV"], Side.Credit, 70)]));
+
+        var e = await Assert.ThrowsAsync<DomainException>(() => s.Reports.SnapshotPackageAsync(h.Approver, seen, from, to, null, null, "chốt số cũ"));
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, e.Code);
+        Assert.StartsWith("MAU2", e.Message);
+        s.Db.ChangeTracker.Clear();
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Reports.SnapshotPackageAsync(h.Approver, [seen[0], new(b.Id, "")], from, to, null, null, "thiếu mã")));
+        Assert.Empty(await s.Reports.SnapshotsAsync(h.Auditor));
+
+        Assert.Equal(2, (await s.Reports.SnapshotPackageAsync(h.Approver, [seen[0], await Seen(b.Id)], from, to, null, null, "xem lại rồi chốt")).Count);
+    }
+
     /// <summary>BC04: chốt cả bộ trong một giao dịch, cùng mã bộ; một mẫu không đạt kiểm tra thì không chốt mẫu nào; bản chốt trước khi khóa kỳ hoặc trước khi sổ đổi được đánh dấu.</summary>
     [Fact]
     public async Task SnapshotPackage_IsAllOrNothing_AndFlagsUnlockedPeriodsAndLaterPostings()
@@ -352,12 +379,14 @@ public class ReportEngineTests
         var a = await s.Reports.SaveDraftAsync(h.Preparer, Template);
         var b = await s.Reports.SaveDraftAsync(h.Preparer, Template with { Code = "MAU2" });
         var bad = await s.Reports.SaveDraftAsync(h.Preparer, Template with { Code = "MAU3", Checks = [new("LINE(200) = LINE(310)", "Cố ý sai")] });
-        var e = await Assert.ThrowsAsync<DomainException>(() => s.Reports.SnapshotPackageAsync(h.Approver, [a.Id, bad.Id], from, to, null, null, "x"));
+        async Task<PackageItem> Seen(Guid id) => new(id, ReportService.ResultHash(await s.Reports.RunAsync(h.Approver, id, from, to)));
+        PackageItem[] withBad = [await Seen(a.Id), await Seen(bad.Id)];
+        var e = await Assert.ThrowsAsync<DomainException>(() => s.Reports.SnapshotPackageAsync(h.Approver, withBad, from, to, null, null, "x"));
         Assert.StartsWith("MAU3", e.Message);
         s.Db.ChangeTracker.Clear();
         Assert.Empty(await s.Reports.SnapshotsAsync(h.Auditor));
 
-        var set = await s.Reports.SnapshotPackageAsync(h.Approver, [a.Id, b.Id], from, to, null, null, "Bộ quý");
+        var set = await s.Reports.SnapshotPackageAsync(h.Approver, [await Seen(a.Id), await Seen(b.Id)], from, to, null, null, "Bộ quý");
         var list = await s.Reports.SnapshotsAsync(h.Auditor);
         Assert.Equal(2, list.Count);
         Assert.All(list, x => Assert.Equal((set[0].PackageId, false, false), (x.PackageId, x.PeriodsLocked, x.BooksChanged)));

@@ -80,7 +80,7 @@ public partial class TradeTests
         await fx.S.Stock.PostDocumentAsync(fx.H.Approver, returned.Id);
 
         var buy = await fx.Inv.SourcesAsync(fx.H.Preparer, InvoiceKind.Purchase, D(12, 31));
-        Assert.Equal([(draft.Id, true, 30m, false), (posted.Id, false, 20m, false)], buy.OrderByDescending(x => x.IsDraft).Select(x => (x.StockDocumentId, x.IsDraft, x.RemainingQuantity, x.CanSplit)));
+        Assert.Equal([(draft.Id, true, 30m, false), (posted.Id, false, 20m, true)], buy.OrderByDescending(x => x.IsDraft).Select(x => (x.StockDocumentId, x.IsDraft, x.RemainingQuantity, x.CanSplit)));
         await fx.Inv.CreateAsync(fx.H.Preparer, Purchase(fx, "900", new InvoiceLineInput(50_000, draft.Id, 1)));
         Assert.Equal(posted.Id, Assert.Single(await fx.Inv.SourcesAsync(fx.H.Preparer, InvoiceKind.Purchase, D(12, 31))).StockDocumentId);   // phiếu nháp đã nằm trên hóa đơn khác
 

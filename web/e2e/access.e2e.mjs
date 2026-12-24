@@ -75,7 +75,8 @@ test('Mở trực tiếp: chọn lần đầu, mở lại không hỏi, không c
   await dialog.getByLabel('Mật khẩu mới', { exact: true }).fill('MatKhau#2026')
   await dialog.getByLabel('Nhập lại mật khẩu', { exact: true }).fill('MatKhau#2026')
   await dialog.getByRole('button', { name: 'Bật đăng nhập' }).click()
-  await visible(page, 'button:has-text("Đăng nhập")')
+  // Đúng nút của màn đăng nhập: has-text không phân biệt hoa thường nên khớp luôn "Bật đăng nhập", tab bị đóng khi yêu cầu chưa tới máy chủ.
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).waitFor()
   await page.close()
 
   page = await openTab('#direct=' + ticket())   // đã bật đăng nhập: vé không còn tác dụng

@@ -9315,6 +9315,11 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("order_line_no");
 
+                    b.Property<decimal?>("ReceiptValue")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("receipt_value");
+
                     b.Property<Guid?>("StockDocumentId")
                         .HasColumnType("uuid")
                         .HasColumnName("stock_document_id");

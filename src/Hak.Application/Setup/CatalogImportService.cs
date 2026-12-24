@@ -261,7 +261,7 @@ public sealed partial class CatalogImportService(HakDbContext db, SetupService s
         if (issues.Count == 0 && totalDebit != totalCredit)
             issues.Add(new(0, "Tổng", $"Tổng Nợ {totalDebit} khác tổng Có {totalCredit} (chênh {totalDebit - totalCredit})."));
         if (lines.Count == 0 && issues.Count == 0) issues.Add(new(0, "Tổng", "Không có dòng số dư nào."));
-        if (await db.Vouchers.AnyAsync(v => v.CompanyId == ctx.CompanyId && v.VoucherType == VoucherTypes.OpeningBalance && v.Status != VoucherStatus.Cancelled))
+        if (await db.Vouchers.AnyAsync(v => v.CompanyId == ctx.CompanyId && v.VoucherType == VoucherTypes.OpeningBalance && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed))
             notes.Add("Công ty đã có chứng từ số dư đầu kỳ (OPB) khác — kiểm tra để tránh nhập trùng.");
 
         var result = new ImportResult(false, lines.Count, 0, Sorted(issues), notes, TotalDebit: totalDebit, TotalCredit: totalCredit);

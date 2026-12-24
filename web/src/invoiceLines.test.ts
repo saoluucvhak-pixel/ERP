@@ -19,7 +19,7 @@ test('nguồn hiện tổng, đã lập và còn lại; số lượng gửi đi 
   const p = payload(line, [c])
   assert.equal(p.stockQuantity, '60'); assert.equal(p.basis, 'Quantity'); assert.equal(p.unitPrice, '80000'); assert.equal(p.vatRate, '0'); assert.equal(p.description, 'Theo đơn')
 })
-test('lập một phần chiều bán được, vượt phần còn lại thì chặn; chiều mua phải trọn dòng', () => {
+test('lập một phần chiều bán được, vượt phần còn lại thì chặn; phiếu nhập còn nháp phải trọn dòng', () => {
   const [c] = cands(src(order)); const { line } = pick(emptyLine(), c)
   assert.equal(payload({ ...line, qty: '25' }, [c]).stockQuantity, '25')
   assert.throws(() => payload({ ...line, qty: '60,5' }, [c]), /vượt số còn lại 60/)

@@ -52,7 +52,7 @@
 | Business document → Posting rule → Voucher → Journal | ✅ `CashDocument_*`, `Phase2Fixture` |
 | Period-end closing → Journal | ✅ `Closing_MovesResultAccounts_*` |
 | Inventory → Accounting (phiếu kho → IR/II; tính giá tháng → IC; sổ kho = sổ cái) | ✅ `InventoryTests` |
-| Purchase → Inventory/Payables (hóa đơn định giá phiếu nhập nháp theo BDMT, GRNI → AP + VAT) | ✅ `TradeTests` |
+| Purchase → Inventory/Payables (hóa đơn định giá phiếu nhập nháp theo BDMT, GRNI → AP + VAT; hóa đơn từng phần của phiếu đã ghi sổ) | ✅ `TradeTests` |
 | Sales → Receivables (hóa đơn theo BDMT chứng thư, ngoại tệ; chống ghi trùng doanh thu) | ✅ `TradeTests` |
 | Payroll/Tax → Accounting; Posting → BCTC | ⏳ theo giai đoạn |
 

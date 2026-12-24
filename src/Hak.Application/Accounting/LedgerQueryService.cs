@@ -87,8 +87,9 @@ public sealed class LedgerQueryService(HakDbContext db)
         var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, to);
         // Opening-balance vouchers (OPB) are "số dư đầu kỳ chuyển sang": always in the opening columns, never a movement.
         var baseQ = db.JournalLines.Where(l => l.CompanyId == ctx.CompanyId && l.PostingDate <= to);
-        var opening = await SumBySideAsync(baseQ.Where(l => l.PostingDate < from || db.JournalEntries.Any(e => e.Id == l.JournalEntryId && (e.VoucherType == VoucherTypes.OpeningBalance || (e.VoucherType == VoucherTypes.RegimeConversion && l.PostingDate == from)))));
-        var period = await SumBySideAsync(baseQ.Where(l => l.PostingDate >= from && !db.JournalEntries.Any(e => e.Id == l.JournalEntryId && (e.VoucherType == VoucherTypes.OpeningBalance || (e.VoucherType == VoucherTypes.RegimeConversion && l.PostingDate == from)))));
+        var reversed = await OpeningEntries.ReversalIdsAsync(db, ctx.CompanyId);
+        var opening = await SumBySideAsync(baseQ.Where(l => l.PostingDate < from || reversed.Contains(l.JournalEntryId) || db.JournalEntries.Any(e => e.Id == l.JournalEntryId && (e.VoucherType == VoucherTypes.OpeningBalance || (e.VoucherType == VoucherTypes.RegimeConversion && l.PostingDate == from)))));
+        var period = await SumBySideAsync(baseQ.Where(l => l.PostingDate >= from && !reversed.Contains(l.JournalEntryId) && !db.JournalEntries.Any(e => e.Id == l.JournalEntryId && (e.VoucherType == VoucherTypes.OpeningBalance || (e.VoucherType == VoucherTypes.RegimeConversion && l.PostingDate == from)))));
 
         var rows = new List<TrialBalanceRow>();
         foreach (var accId in opening.Select(s => s.AccountId).Concat(period.Select(s => s.AccountId)).Distinct())
@@ -150,7 +151,8 @@ public sealed class LedgerQueryService(HakDbContext db)
                       ?? throw new DomainException(ErrorCodes.AccountNotFound, "Tài khoản không tồn tại.");
         var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, toDate);
         var opening = await AccountBalanceAsync(ctx, accountId, fromDate.AddDays(-1), partnerId);
-        bool IsOpening(string type, DateOnly date) => type == VoucherTypes.OpeningBalance || (type == VoucherTypes.RegimeConversion && date == fromDate);
+        var reversed = await OpeningEntries.ReversalIdsAsync(db, ctx.CompanyId);
+        bool IsOpening(string type, JournalLine l) => type == VoucherTypes.OpeningBalance || (type == VoucherTypes.RegimeConversion && l.PostingDate == fromDate) || reversed.Contains(l.JournalEntryId);
 
         var q = from l in db.JournalLines
                 join e in db.JournalEntries on l.JournalEntryId equals e.Id
@@ -159,8 +161,8 @@ public sealed class LedgerQueryService(HakDbContext db)
         if (partnerId is not null) q = q.Where(x => x.l.PartnerId == partnerId);
         var all = await q.AsNoTracking().ToListAsync();
         // Opening-balance vouchers inside the range are part of the opening balance, not rows of the book.
-        opening += all.Where(x => IsOpening(x.VoucherType, x.l.PostingDate)).Sum(x => (int)x.l.Side * x.l.Amount);
-        var lines = all.Where(x => !IsOpening(x.VoucherType, x.l.PostingDate)).ToList();
+        opening += all.Where(x => IsOpening(x.VoucherType, x.l)).Sum(x => (int)x.l.Side * x.l.Amount);
+        var lines = all.Where(x => !IsOpening(x.VoucherType, x.l)).ToList();
 
         // Lines of the same entries, found by joining on the same filter (a large IN list of entry ids plans badly on SQLite).
         var mine = db.JournalLines.Where(l => l.CompanyId == ctx.CompanyId && l.AccountId == accountId && l.PostingDate >= fromDate && l.PostingDate <= toDate);

@@ -91,6 +91,11 @@ public sealed class CommercialInvoiceLine
     public int? StockLineNo { get; set; }
     /// <summary>Stock quantity (main unit) this line covers from the linked stock line.</summary>
     public decimal? StockQuantity { get; set; }
+    /// <summary>
+    /// Hóa đơn mua: phần giá trị phiếu nhập (hàng về chưa có hóa đơn) mà dòng này đã đối trừ, ghi lúc ghi sổ. Hóa đơn cuối của một dòng phiếu nhận phần còn lại nên tổng luôn đúng giá trị phiếu.
+    /// Null: chưa ghi sổ, hoặc hóa đơn ghi trước khi cho lập từng phần (khi đó luôn trọn dòng phiếu).
+    /// </summary>
+    public decimal? ReceiptValue { get; set; }
     /// <summary>Expense/revenue account for lines without stock (services) or to override the default.</summary>
     public Guid? AccountId { get; set; }
     public PricingBasis Basis { get; set; } = PricingBasis.Quantity;
