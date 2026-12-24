@@ -1,6 +1,7 @@
 import { useCallback, useEffect } from 'react'
 import { get } from './api'
-import { ErrorBox, ExportButton, useAction } from './common'
+import { ErrorBox, ExportButton } from './common'
+import { useAction } from './hooks'
 import { today } from './money'
 import { useFresh } from './fresh'
 import { useRemembered } from './remember'
@@ -45,12 +46,12 @@ export function AnalysisView() {
       {data && groups.map(g => (
         <section key={g} className="panel">
           <h3 style={{ marginTop: 0 }}>{g}</h3>
-          <table className="grid"><thead><tr><th>Tên</th><th>ĐVT</th><th className="num">{then}</th><th className="num">Kỳ này</th><th>+/−</th><th>Cách tính</th></tr></thead>
+          <div className="scroll"><table className="grid"><thead><tr><th>Tên</th><th>ĐVT</th><th className="num">{then}</th><th className="num">Kỳ này</th><th>+/−</th><th>Cách tính</th></tr></thead>
             <tbody>{data.ratios.filter(r => r.group === g).map(r => {
               const up = r.previous != null && r.current != null ? Math.sign(r.current - r.previous) : 0
               return <tr key={r.name}><td>{r.name}</td><td>{r.unit}</td><td className="num">{fmt(r.previous)}</td><td className="num">{fmt(r.current)}</td>
                 <td style={{ color: up > 0 ? 'var(--ok)' : up < 0 ? 'var(--danger)' : undefined }}>{up > 0 ? '▲' : up < 0 ? '▼' : ''}</td><td className="muted">{r.formula}</td></tr>
-            })}</tbody></table>
+            })}</tbody></table></div>
         </section>))}
     </>
   )

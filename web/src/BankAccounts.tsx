@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Partner } from './api'
-import { AccountSelect, ErrorBox, Modal, useAction, useCatalog } from './common'
+import { AccountSelect, ErrorBox, Modal } from './common'
+import { useAction, useCatalog } from './hooks'
 
 export interface PartnerBank { id: string; partnerId: string; partnerCode: string; partnerName: string; bankName: string; branch: string | null; accountNo: string; accountName: string; isDefault: boolean; isActive: boolean }
 interface CompanyBank { id: string; accountId: string; accountCode: string; bankName: string; branch: string | null; accountNo: string; accountName: string; isActive: boolean }

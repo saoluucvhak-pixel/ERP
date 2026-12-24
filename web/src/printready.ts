@@ -7,3 +7,9 @@ export async function waitUntilPrintable(doc: Doc, frame: (f: () => void) => unk
     .map(i => new Promise<void>(done => { i.addEventListener('load', done, { once: true }); i.addEventListener('error', done, { once: true }) })))
   await new Promise<void>(done => frame(() => frame(done)))
 }
+
+/** Chỉ in nội dung PrintSheet (window.print chờ tới khi hộp thoại in đóng). */
+export function printSheet() {
+  document.body.classList.add('print-sheet-mode')
+  try { window.print() } finally { document.body.classList.remove('print-sheet-mode') }
+}

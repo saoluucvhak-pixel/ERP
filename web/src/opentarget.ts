@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { navStore } from './common'
+import { navStore } from './nav'
 import type { NavIntent, OpenType, SourceRef, SourceType } from './navIntents'
 
 /** Chứng từ mà danh sách việc cần làm yêu cầu mở thẳng ở màn này (đọc lúc dựng; App xóa ý định khi rời màn đích). */

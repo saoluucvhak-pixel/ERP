@@ -1,10 +1,12 @@
 import { PRODUCT_NAME } from './brand'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { get, post, put, type Voucher, session } from './api'
 import { askForm, askReversal, askText } from './ask'
 import { remainingSteps, runBatch, splitBatch, unfinished, type BatchDoc, type BatchRow, type BatchStep } from './batch'
 import { withRowVersion } from './actions'
-import { AccountSelect, CASHFLOW_VI, ErrorBox, ExportButton, PartnerSelect, PrintedAt, StatusBar, STATUS_VI, TYPE_VI, useAction, useCatalog } from './common'
+import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, PrintedAt, StatusBar } from './common'
+import { CASHFLOW_VI, STATUS_VI, TYPE_VI } from './labels'
+import { useAction, useCatalog } from './hooks'
 import { PrintCompany, PrintJob } from './print'
 import { confirmDiscard, useDraftGuard } from './unsaved'
 import { useListIntent, useOpenTarget } from './opentarget'
@@ -14,7 +16,8 @@ import { PasteLines } from './PasteLines'
 import type { PasteColumn, PasteRow } from './pastetable'
 import { CashDocsView } from './CashDocs'
 import { canCopyVoucher, canEditAsCashDoc, canEditJournalVoucher, CASH_TYPES, isModuleGenerated } from './voucherguards'
-import { SmartFilter, useFilterState } from './SmartFilter'
+import { SmartFilter } from './SmartFilter'
+import { useFilterState } from './filterstate'
 import { addMoney, amountInWords, formatDate, formatMoney, parseMoney, today } from './money'
 
 interface LineDraft { accountId: string; side: 'D' | 'C'; amount: string; partnerId: string; description: string; cashFlowCode: string }
@@ -290,7 +293,7 @@ function LinesTable({ voucher }: { voucher: Voucher }) {
   const acc = (id: string) => accounts.find(a => a.id === id)?.code ?? id.slice(0, 8)
   const par = (id: string | null) => (id ? partners.find(p => p.id === id)?.code ?? '' : '')
   return (
-    <table className="grid">
+    <div className="scroll"><table className="grid">
       <thead><tr><th>#</th><th>Tài khoản</th><th>Đối tượng</th><th>Diễn giải</th><th className="num">Nợ</th><th className="num">Có</th></tr></thead>
       <tbody>
         {voucher.lines.map(l => (
@@ -299,7 +302,7 @@ function LinesTable({ voucher }: { voucher: Voucher }) {
         ))}
       </tbody>
       <tfoot><tr><td colSpan={4}>Cộng</td><td className="num">{formatMoney(voucher.totalDebit)}</td><td className="num">{formatMoney(voucher.totalCredit)}</td></tr></tfoot>
-    </table>
+    </table></div>
   )
 }
 
@@ -318,7 +321,7 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
   const undo = useRef<LineDraft[]>([])
   const { busy, error, setError, run } = useAction()
   const saving = useRef(false)   // khóa ngay khi bấm (không đợi vẽ lại): Ctrl+S liền hai lần chỉ gửi một lần
-  const close = () => { if (!busy && confirmDiscard(dirty)) onDone() }
+  const close = async () => { if (!busy && await confirmDiscard(dirty)) onDone() }
 
   const parsed = lines.map(l => parseMoney(l.amount))
   const totalD = useMemo(() => addMoney(lines.map((l, i) => (l.side === 'D' ? parsed[i] ?? '0' : '0'))), [lines, parsed])
@@ -363,18 +366,20 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
     onDone()
   })
 
+  // Luôn đọc nội dung mới nhất của form, còn việc nghe phím chỉ gắn một lần khi mở và gỡ khi đóng.
+  const onShortcut = useEffectEvent((e: KeyboardEvent) => {
+    if (e.ctrlKey && e.key.toLowerCase() === 's') e.preventDefault()
+    if (e.defaultPrevented && e.key === 'Escape' || document.querySelector('[role=dialog]')) return   // menu, bộ chọn hoặc hộp thoại đang nằm trên nhận phím trước
+    if (e.ctrlKey && e.key.toLowerCase() === 's') void save()
+    if (e.key === 'Insert') { e.preventDefault(); setLines(ls => [...ls, emptyLine(ls.at(-1)?.side === 'D' ? 'C' : 'D')]) }
+    // Esc chỉ đóng form khi không đang ở ô nhập / danh sách thả xuống (Esc ở đó dùng để đóng danh sách, không để bỏ dữ liệu).
+    if (e.key === 'Escape' && !(e.target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName))) void close()
+  })
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key.toLowerCase() === 's') e.preventDefault()
-      if (e.defaultPrevented && e.key === 'Escape' || document.querySelector('[role=dialog]')) return   // menu, bộ chọn hoặc hộp thoại đang nằm trên nhận phím trước
-      if (e.ctrlKey && e.key.toLowerCase() === 's') void save()
-      if (e.key === 'Insert') { e.preventDefault(); setLines(ls => [...ls, emptyLine(ls.at(-1)?.side === 'D' ? 'C' : 'D')]) }
-      // Esc chỉ đóng form khi không đang ở ô nhập / danh sách thả xuống (Esc ở đó dùng để đóng danh sách, không để bỏ dữ liệu).
-      if (e.key === 'Escape' && !(e.target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName))) close()
-    }
+    const onKey = (e: KeyboardEvent) => onShortcut(e)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [])
 
   return (
     <>
@@ -398,7 +403,7 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
           <label>Ngày hạch toán<input type="date" value={postingDate} onChange={e => setPostingDate(e.target.value)} /></label>
           <label style={{ flex: 1, minWidth: 240 }}>Diễn giải<input value={description} onChange={e => setDescription(e.target.value)} /></label>
         </div>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>#</th><th>Nợ/Có</th><th>Tài khoản</th><th>Đối tượng</th><th className="num">Số tiền</th><th>Diễn giải dòng</th>
             <th title="Mã số trên Báo cáo lưu chuyển tiền tệ (B03). Để trống: phần mềm tự xác định theo TK đối ứng">Mã LCTT</th><th /></tr></thead>
           <tbody>
@@ -422,7 +427,7 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
             <tr><td colSpan={4}>Tổng Nợ / Tổng Có</td><td className="num">{formatMoney(totalD)} / {formatMoney(totalC)}</td>
               <td colSpan={3} style={{ color: diff === '0' ? 'var(--ok)' : 'var(--danger)' }}>{diff === '0' ? 'Cân bằng' : `Chênh lệch ${formatMoney(diff)}`}</td></tr>
           </tfoot>
-        </table>
+        </table></div>
         <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, emptyLine('D')])}>+ Thêm dòng</button>
         <PasteLines columns={pasteColumns} disabled={busy} onUndo={() => setLines(undo.current)} onAdd={rows => { undo.current = lines; setLines(ls => [...ls.filter(l => l.accountId || l.amount), ...rows.map(pastedLine)]) }} />
         {diff !== '0' && <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => {

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, type Period } from './api'
-import { ErrorBox, ExportButton, navStore, useAction, useCatalog } from './common'
+import { ErrorBox, ExportButton } from './common'
+import { navStore } from './nav'
+import { useAction, useCatalog } from './hooks'
 import { OverviewCards } from './Overview'
 import type { Basis, OverviewData } from './overviewdata'
-import { useFresh } from './fresh'
+import { useFresh, useResetOnChange } from './fresh'
 import { useRemembered } from './remember'
 import { countStockDocs } from './stockdocs'
 import { maxAbs, pct } from './dashboardmath'
@@ -61,7 +63,8 @@ export function DashboardView() {
   }), [run, asOf, month1])
   useEffect(() => { load() }, [load])
   const [overviewError, setOverviewError] = useState<unknown>(null)
-  const loadOverview = useCallback(() => { setOverviewError(null); fetchOverview(() => get<OverviewData>(`/dashboard/overview?asOf=${asOf}&basis=${basis}`)).catch(setOverviewError) }, [fetchOverview, asOf, basis])
+  useResetOnChange(`${asOf}|${basis}`, () => setOverviewError(null))
+  const loadOverview = useCallback(() => { fetchOverview(() => get<OverviewData>(`/dashboard/overview?asOf=${asOf}&basis=${basis}`)).then(() => setOverviewError(null), setOverviewError) }, [fetchOverview, asOf, basis])
   useEffect(() => { loadOverview() }, [loadOverview])
 
   // Aging of every receivable / payable account, one request.

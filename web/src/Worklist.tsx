@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { get } from './api'
-import { navStore } from './common'
+import { navStore } from './nav'
 import { formatDate } from './money'
 import type { OpenType } from './navIntents'
 

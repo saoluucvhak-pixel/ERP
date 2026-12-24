@@ -1,6 +1,6 @@
 import { post } from './api'
 import { askForm } from './ask'
-import { STATUS_VI } from './common'
+import { STATUS_VI } from './labels'
 import { formatDate, formatMoney } from './money'
 
 export interface VoucherSuspect { id: string; number: string; postingDate: string; description: string; status: string; amount: string }

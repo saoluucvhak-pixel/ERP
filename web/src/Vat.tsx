@@ -2,9 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { applySuggestions, type Suggestion } from './vatDraft'
 import { get, post, postRaw, put, type Period } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, useAction, FlowStrip, useCatalog, navStore } from './common'
+import { AccountSelect, ErrorBox, ExportButton, FlowStrip } from './common'
+import { useAction, useCatalog } from './hooks'
+import { navStore } from './nav'
 import { eInvoiceFromXml, type EInvoiceJson } from './einvoicexml'
-import { formatDate, formatMoney, parseMoney, today } from './money'
+import { formatDate, formatMoney, parseMoney, today, optionalRate } from './money'
+import { QtyInput } from './QtyInput'
 import { useFresh } from './fresh'
 
 const DIFF_VI: Record<string, string> = {
@@ -139,13 +142,13 @@ function ImportEInvoices() {
           <label>Chọn các tệp .xml<input type="file" accept=".xml,text/xml" multiple onChange={e => pickXml(e.target.files)} /></label>
         </div>
         {xmlRows.length > 0 && <>
-          <table className="grid">
+          <div className="scroll"><table className="grid">
             <thead><tr><th>Tệp</th><th>Ký hiệu/Số</th><th>Ngày</th><th>Người bán</th><th className="num">Tiền hàng</th><th className="num">Thuế</th><th>Tính chất</th><th>Kết quả đọc</th></tr></thead>
             <tbody>{xmlRows.map((r, i) => <tr key={i}><td>{r.file}</td><td>{r.invoice ? `${r.invoice.series}/${r.invoice.number}` : ''}</td><td>{formatDate(r.invoice?.issueDate)}</td>
               <td>{r.invoice ? `${r.invoice.sellerTaxCode} – ${r.invoice.sellerName}` : ''}</td><td className="num">{formatMoney(r.invoice?.amountBeforeVat)}</td><td className="num">{formatMoney(r.invoice?.vatAmount)}</td>
               <td>{r.invoice && ({ Original: 'Gốc', Replacement: 'Thay thế', Adjustment: 'Điều chỉnh' })[r.invoice.status]}</td>
               <td style={{ whiteSpace: 'normal', color: r.errors.length ? 'var(--danger)' : 'var(--ok)' }}>{r.errors.length ? r.errors.join(' ') : 'Đọc được'}</td></tr>)}</tbody>
-          </table>
+          </table></div>
           <button className="primary" style={{ marginTop: 8 }} disabled={busy || !xmlRows.some(r => r.invoice)} onClick={sendXml}>Nhập {xmlRows.filter(r => r.invoice).length} hóa đơn đọc được</button>
           <p className="muted">Hãy đối chiếu vài dòng với hóa đơn gốc trước khi nhập. Tệp lỗi không được nhập. Định dạng XML chưa được kiểm chứng trên tệp thật của nhà cung cấp HĐĐT của HAK [CẦN XÁC MINH].</p>
         </>}
@@ -186,7 +189,7 @@ function Declarations() {
   const save = () => run(async () => {
     const parsed = lines.map(l => ({ ...l, a: parseMoney(l.amount) ?? (l.amount.trim() === '0' ? '0' : null) }))
     if (parsed.some(l => !l.code || l.a == null)) { setError(new Error('Mỗi chỉ tiêu cần mã và số tiền hợp lệ.')); return }
-    await post('/vat/declarations', { periodFrom: from, periodTo: to, lines: parsed.map(l => ({ indicatorCode: l.code, label: l.label, declaredAmount: l.a, measure: l.measure, vatRate: l.rate ? parseMoney(l.rate) : null })), rowVersion: editing?.rowVersion ?? null })
+    await post('/vat/declarations', { periodFrom: from, periodTo: to, lines: parsed.map(l => ({ indicatorCode: l.code, label: l.label, declaredAmount: l.a, measure: l.measure, vatRate: optionalRate(l.rate) })), rowVersion: editing?.rowVersion ?? null })
     setInfo('Đã lưu bản nháp.'); reset(); await load()
   })
   return (
@@ -202,16 +205,16 @@ function Declarations() {
           <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy} onClick={save}>{editing ? 'Lưu bản nháp đang sửa' : 'Lưu bản nháp'}</button>
           {editing && <button style={{ alignSelf: 'flex-end' }} disabled={busy} onClick={reset}>Thôi sửa</button>}
         </div>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>Mã chỉ tiêu</th><th>Tên chỉ tiêu</th><th className="num">Số đã kê khai</th><th>So với</th><th className="num">Thuế suất</th><th /></tr></thead>
           <tbody>{lines.map((l, i) => <tr key={i}>
             <td><input aria-label="Mã chỉ tiêu" size={8} value={l.code} onChange={e => upd(i, { code: e.target.value })} /></td>
             <td><input aria-label="Tên chỉ tiêu" value={l.label} onChange={e => upd(i, { label: e.target.value })} /></td>
             <td><input className="num" aria-label="Số đã kê khai" value={l.amount} onChange={e => upd(i, { amount: e.target.value })} /></td>
             <td><select aria-label="So với" value={l.measure} onChange={e => upd(i, { measure: e.target.value })}>{Object.entries(MEASURE_VI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></td>
-            <td><input className="num" aria-label="Thuế suất" size={4} value={l.rate} placeholder="tất cả" onChange={e => upd(i, { rate: e.target.value })} /></td>
+            <td><QtyInput className="num" aria-label="Thuế suất" size={4} value={l.rate} placeholder="tất cả" onChange={e => upd(i, { rate: e.target.value })} /></td>
             <td><button aria-label="Xóa dòng" onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>✕</button></td></tr>)}</tbody>
-        </table>
+        </table></div>
         <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, { code: '', label: '', amount: '', measure: 'None', rate: '' }])}>+ Thêm chỉ tiêu</button>
       </div>
       <table className="grid">

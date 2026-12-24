@@ -3,10 +3,13 @@ import { PhotosToggle } from './Photos'
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Account } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, useAction } from './common'
+import { AccountSelect, ErrorBox } from './common'
+import { useAction } from './hooks'
 import { formatDate, formatDateTime, formatMoney, parseMoney, today } from './money'
 import { useFresh } from './fresh'
-import { SmartFilter, inRange, useFilterState } from './SmartFilter'
+import { SmartFilter } from './SmartFilter'
+import { inRange } from './filter'
+import { useFilterState } from './filterstate'
 import { matchesQuery, toNumber } from './filter'
 import { QtyInput } from './QtyInput'
 
@@ -103,13 +106,13 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
         <SmartFilter label="Yêu cầu sửa chữa" dateLabel="ngày báo sự cố" state={fr} patch={pfr} clear={cfr} shown={shownReqs.length} total={reqs.length} placeholder="Tìm số, tài sản, hiện tượng"
           selects={[{ key: 'priority', label: 'Ưu tiên', options: Object.entries(PRIORITY_VI).map(([value, label]) => ({ value, label })) }, { key: 'status', label: 'Trạng thái', options: Object.entries(REQ_VI).map(([value, label]) => ({ value, label })) }]}
           chips={[{ key: 'urgent', label: 'Ưu tiên cao / khẩn cấp đang xử lý', count: reqs.filter(reqChips.urgent).length }, { key: 'noPlan', label: 'Chưa có phương án', count: reqs.filter(reqChips.noPlan).length }]} />
-        <table className="grid"><thead><tr><th>Số</th><th>Tài sản</th><th>Ưu tiên</th><th>Hiện tượng</th><th>Báo lúc</th><th>Trạng thái</th><th /></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Số</th><th>Tài sản</th><th>Ưu tiên</th><th>Hiện tượng</th><th>Báo lúc</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{shownReqs.map(r => <tr key={r.id}><td>{r.number}</td><td>{r.assetCode} – {r.assetName}</td><td>{PRIORITY_VI[r.priority]}</td><td>{r.description}<PhotosToggle entityType="maintenance_request" entityId={r.id} count={photoN[r.id] ?? 0} onChange={() => load()} /></td><td>{formatDateTime(r.reportedAt)}</td>
             <td>{REQ_VI[r.status]}{r.workOrderNumber ? ` · ${r.workOrderNumber}` : ''}{r.status === 'Rejected' && r.note ? ` — ${r.note}` : ''}</td>
             <td style={{ display: 'flex', gap: 6 }}>{(r.status === 'New' || r.status === 'Surveying') && <>
               {!r.workOrderNumber && <button disabled={busy} onClick={() => setPlan({ id: null, requestId: r.id, assetId: r.assetId, type: 'Emergency', description: r.description, vendor: '', tech: '', cause: '', solution: '', labor: '', mats: [] })}>Khảo sát, lập phương án</button>}
               <button disabled={busy} onClick={async () => { const reason = await ask('Lý do từ chối yêu cầu:'); if (reason) act(`Đã từ chối ${r.number}.`, () => post(`/assets/maintenance/requests/${r.id}/reject`, { reason })) }}>Từ chối</button></>}</td></tr>)}
-            {shownReqs.length === 0 && <tr><td colSpan={7} className="muted">{reqs.length === 0 ? 'Chưa có yêu cầu sửa chữa.' : 'Không có yêu cầu khớp bộ lọc.'}</td></tr>}</tbody></table>
+            {shownReqs.length === 0 && <tr><td colSpan={7} className="muted">{reqs.length === 0 ? 'Chưa có yêu cầu sửa chữa.' : 'Không có yêu cầu khớp bộ lọc.'}</td></tr>}</tbody></table></div>
       </section>
 
       <section className="panel" aria-label="Phiếu thi công">
@@ -143,7 +146,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
           selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]}
           chips={[{ key: 'pending', label: 'Chờ duyệt', count: wos.filter(woChips.pending).length }, { key: 'doing', label: 'Đang thi công', count: wos.filter(woChips.doing).length },
             { key: 'testing', label: 'Chờ nghiệm thu', count: wos.filter(woChips.testing).length }, { key: 'preventive', label: 'Bảo trì định kỳ', count: wos.filter(woChips.preventive).length }]} />
-        <table className="grid"><thead><tr><th>Số</th><th>Tài sản</th><th>Loại</th><th>Nội dung</th><th className="num">Dự toán</th><th className="num">Thực tế</th><th>Trạng thái</th><th /></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Số</th><th>Tài sản</th><th>Loại</th><th>Nội dung</th><th className="num">Dự toán</th><th className="num">Thực tế</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{shownWos.map(r => <Fragment key={r.id}>
             <tr><td><button className="link" onClick={() => setOpen(open === r.id ? null : r.id)}>{r.number}</button></td><td>{r.assetCode} – {r.assetName}</td><td>{r.type === 'Emergency' ? 'Sửa chữa' : 'Bảo trì'}</td>
               <td>{r.description}<PhotosToggle entityType="asset_repair" entityId={r.id} count={photoN[r.id] ?? 0} onChange={() => load()} /></td><td className="num">{formatMoney(r.estimatedTotal)}</td><td className="num">{r.status === 'Draft' || r.status === 'PendingApproval' || r.status === 'Approved' ? '' : formatMoney(r.actualTotal)}</td>
@@ -168,7 +171,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
               <div>Dự toán nhân công {formatMoney(r.estimatedLaborCost)} + vật tư {formatMoney(r.estimatedMaterialCost)}{r.actualLaborCost != null ? `; thực tế nhân công ${formatMoney(r.actualLaborCost)} + vật tư ${formatMoney(r.actualMaterialCost)}` : ''}</div>
               {r.materials.length > 0 && <ul>{r.materials.map(m => <li key={m.id}>{m.itemCode} – {m.itemName}: {formatMoney(m.qtyRequested)} {m.unit} × {formatMoney(m.unitPrice)}{m.status === 'Issued' ? ` — đã xuất${m.stockDocumentNumber ? ` (phiếu ${m.stockDocumentNumber})` : ''}` : ''}</li>)}</ul>}
             </td></tr>}</Fragment>)}
-            {shownWos.length === 0 && <tr><td colSpan={8} className="muted">{wos.length === 0 ? 'Chưa có phiếu thi công.' : 'Không có phiếu khớp bộ lọc.'}</td></tr>}</tbody></table>
+            {shownWos.length === 0 && <tr><td colSpan={8} className="muted">{wos.length === 0 ? 'Chưa có phiếu thi công.' : 'Không có phiếu khớp bộ lọc.'}</td></tr>}</tbody></table></div>
         {issue && <div className="form-row"><strong>{issue.number}</strong>
           <label>Kho xuất<select aria-label="Kho xuất vật tư" value={issue.warehouseId} onChange={e => setIssue({ ...issue, warehouseId: e.target.value })}>{choices(whs, issue.warehouseId).map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
           <label>TK chi phí sửa chữa <AccountSelect accounts={accounts} value={issue.accountId} onChange={v => setIssue({ ...issue, accountId: v })} filter={a => a.cashKind === 'None' && a.openItemNature === 'None' && !a.requiresPartner} ariaLabel="TK chi phí sửa chữa" /></label>
@@ -191,11 +194,11 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
           <label>Hạn đầu tiên<input type="date" value={sf.due} onChange={e => setSf({ ...sf, due: e.target.value })} /></label>
           <button className="primary" disabled={busy || !sf.assetId || !sf.task.trim() || !/^\d+$/.test(sf.days)} onClick={() => act('Đã lưu lịch bảo trì.', async () => { await post('/assets/maintenance/schedules', { id: null, assetId: sf.assetId, taskName: sf.task, frequencyDays: Number(sf.days), nextDueDate: sf.due, isActive: true }); setSf({ ...sf, task: '' }) })}>Thêm lịch</button>
         </div>
-        <table className="grid"><thead><tr><th>Tài sản</th><th>Hạng mục</th><th className="num">Chu kỳ</th><th>Lần gần nhất</th><th>Hạn kế tiếp</th><th>Tình trạng</th><th /></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Tài sản</th><th>Hạng mục</th><th className="num">Chu kỳ</th><th>Lần gần nhất</th><th>Hạn kế tiếp</th><th>Tình trạng</th><th /></tr></thead>
           <tbody>{scheds.map(s => <tr key={s.id}><td>{s.assetCode} – {s.assetName}</td><td>{s.taskName}</td><td className="num">{s.frequencyDays} ngày</td><td>{formatDate(s.lastPerformedAt)}</td><td>{formatDate(s.nextDueDate)}</td>
             <td>{!s.isActive ? 'Đã tắt' : s.overdue ? `Quá hạn ${-s.daysToDue} ngày` : s.daysToDue <= 7 ? `Còn ${s.daysToDue} ngày` : ''}</td>
             <td>{s.isActive && <button disabled={busy} onClick={() => act('Đã lập phiếu bảo trì Nháp.', () => post(`/assets/maintenance/schedules/${s.id}/work-order?date=${today()}`))}>Lập phiếu bảo trì</button>}</td></tr>)}
-            {scheds.length === 0 && <tr><td colSpan={7} className="muted">Chưa có lịch bảo trì.</td></tr>}</tbody></table>
+            {scheds.length === 0 && <tr><td colSpan={7} className="muted">Chưa có lịch bảo trì.</td></tr>}</tbody></table></div>
       </section>
 
       <section className="panel" aria-label="KPI bảo trì">
@@ -203,10 +206,10 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
         <div className="toolbar">
           <label>Từ<input type="date" value={range.from} onChange={e => setRange({ ...range, from: e.target.value })} /></label>
           <label>Đến<input type="date" value={range.to} onChange={e => setRange({ ...range, to: e.target.value })} /></label></div>
-        <table className="grid"><thead><tr><th>Tài sản</th><th>Bộ phận</th><th className="num">Số sự cố</th><th className="num">Giờ sửa</th><th className="num">MTTR (giờ)</th><th className="num">MTBF (giờ)</th><th className="num">Dừng máy %</th><th className="num">Nhân công</th><th className="num">Vật tư</th><th className="num">Tổng chi phí</th></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Tài sản</th><th>Bộ phận</th><th className="num">Số sự cố</th><th className="num">Giờ sửa</th><th className="num">MTTR (giờ)</th><th className="num">MTBF (giờ)</th><th className="num">Dừng máy %</th><th className="num">Nhân công</th><th className="num">Vật tư</th><th className="num">Tổng chi phí</th></tr></thead>
           <tbody>{kpi.map(k => <tr key={k.assetId}><td>{k.assetCode} – {k.assetName}</td><td>{k.department ?? ''}</td><td className="num">{k.failures}</td><td className="num">{formatMoney(k.repairHours)}</td><td className="num">{formatMoney(k.mttr)}</td><td className="num">{formatMoney(k.mtbf)}</td><td className="num">{formatMoney(k.downtimeRate)}</td>
             <td className="num">{formatMoney(k.laborCost)}</td><td className="num">{formatMoney(k.materialCost)}</td><td className="num">{formatMoney(k.totalCost)}</td></tr>)}
-            {kpi.length === 0 && <tr><td colSpan={10} className="muted">Chưa có phiếu nghiệm thu trong kỳ.</td></tr>}</tbody></table>
+            {kpi.length === 0 && <tr><td colSpan={10} className="muted">Chưa có phiếu nghiệm thu trong kỳ.</td></tr>}</tbody></table></div>
       </section>
     </>
   )

@@ -3,11 +3,15 @@ import { AcceptancePlanPanel } from './ContractServicePlan'
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
-import { ErrorBox, PartnerSelect, useAction, useCatalog, FlowStrip, navStore } from './common'
+import { ErrorBox, PartnerSelect, FlowStrip } from './common'
+import { useAction, useCatalog } from './hooks'
+import { navStore } from './nav'
 import { useOpenTarget } from './opentarget'
 import { mergeById } from './mergeById'
 import { formatDate, formatMoney, parseMoney, parseSignedMoney, today } from './money'
-import { SmartFilter, overlaps, useFilterState } from './SmartFilter'
+import { SmartFilter } from './SmartFilter'
+import { overlaps } from './filter'
+import { useFilterState } from './filterstate'
 import { matchesQuery, toNumber } from './filter'
 import { notPreparer } from './approval'
 import { QtyInput } from './QtyInput'
@@ -84,7 +88,7 @@ export function ContractsView() {
     act(form.id ? 'Đã lưu hợp đồng (phiên bản mới).' : 'Đã lập hợp đồng nháp.', async () => { if (form.id) await put(`/contracts/${form.id}`, body); else await post('/contracts', body); setForm(null) })
   }
   const edit = (v: View) => setForm({ id: v.header.id, name: v.header.name, category: v.header.category, partnerId: v.header.partnerId, effective: v.header.effectiveDate, expiration: v.header.expirationDate, terms: v.paymentTerms ?? '', total: v.header.category === 'Value' ? formatMoney(v.header.totalAmount) : '',
-    lines: v.lines.map(l => ({ itemId: l.itemId, qty: formatMoney(l.committedQty), price: formatMoney(l.unitPrice), discount: l.discountRate === '0' ? '' : l.discountRate, tax: l.taxRate === '0' ? '' : l.taxRate })), ms: v.milestones.map(m => ({ name: m.name, amount: formatMoney(m.dueAmount), date: m.dueDate })) })
+    lines: v.lines.map(l => ({ itemId: l.itemId, qty: formatMoney(l.committedQty), price: formatMoney(l.unitPrice), discount: l.discountRate === '0' ? '' : formatMoney(l.discountRate), tax: l.taxRate === '0' ? '' : formatMoney(l.taxRate) })), ms: v.milestones.map(m => ({ name: m.name, amount: formatMoney(m.dueAmount), date: m.dueDate })) })
   const setLine = (i: number, p: Partial<LineDraft>) => form && setForm({ ...form, lines: form.lines.map((l, k) => k === i ? { ...l, ...p } : l) })
   const setMs = (i: number, p: Partial<MsDraft>) => form && setForm({ ...form, ms: form.ms.map((m, k) => k === i ? { ...m, ...p } : m) })
   const h = view?.header
@@ -121,14 +125,14 @@ export function ContractsView() {
           {form.category === 'Value' && <label>Tổng giá trị (hạn mức)<input className="num" aria-label="Tổng giá trị hợp đồng" value={form.total} onChange={e => setForm({ ...form, total: e.target.value })} /></label>}
           <label style={{ flex: 1, minWidth: 220 }}>Điều khoản thanh toán<input value={form.terms} onChange={e => setForm({ ...form, terms: e.target.value })} /></label>
         </div>
-        <table className="grid"><thead><tr><th>Vật tư, hàng hóa cam kết</th><th className="num">Số lượng cam kết</th><th className="num">Đơn giá</th><th className="num">Chiết khấu %</th><th className="num">Thuế %</th><th /></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Vật tư, hàng hóa cam kết</th><th className="num">Số lượng cam kết</th><th className="num">Đơn giá</th><th className="num">Chiết khấu %</th><th className="num">Thuế %</th><th /></tr></thead>
           <tbody>{form.lines.map((l, i) => <tr key={i}>
             <td><select aria-label={`Vật tư HĐ ${i + 1}`} value={l.itemId} onChange={e => setLine(i, { itemId: e.target.value })}><option value="">—</option>{choices(items, l.itemId).map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
             <td><QtyInput className="num" aria-label={`Số lượng HĐ ${i + 1}`} value={l.qty} onChange={e => setLine(i, { qty: e.target.value })} size={9} /></td>
             <td><input className="num" aria-label={`Đơn giá HĐ ${i + 1}`} value={l.price} onChange={e => setLine(i, { price: e.target.value })} size={11} /></td>
-            <td><input className="num" value={l.discount} onChange={e => setLine(i, { discount: e.target.value })} size={4} /></td>
-            <td><input className="num" value={l.tax} onChange={e => setLine(i, { tax: e.target.value })} size={4} /></td>
-            <td><button onClick={() => setForm({ ...form, lines: form.lines.filter((_, k) => k !== i) })}>Bỏ</button></td></tr>)}</tbody></table>
+            <td><QtyInput className="num" value={l.discount} onChange={e => setLine(i, { discount: e.target.value })} size={4} /></td>
+            <td><QtyInput className="num" value={l.tax} onChange={e => setLine(i, { tax: e.target.value })} size={4} /></td>
+            <td><button onClick={() => setForm({ ...form, lines: form.lines.filter((_, k) => k !== i) })}>Bỏ</button></td></tr>)}</tbody></table></div>
         <button onClick={() => setForm({ ...form, lines: [...form.lines, { itemId: '', qty: '', price: '', discount: '', tax: '' }] })}>+ Thêm dòng</button>
         <table className="grid" style={{ marginTop: 8 }}><thead><tr><th>Mốc thanh toán / tạm ứng / nghiệm thu</th><th className="num">Số tiền</th><th>Hạn</th><th /></tr></thead>
           <tbody>{form.ms.map((m, i) => <tr key={i}><td><input aria-label={`Tên mốc ${i + 1}`} value={m.name} onChange={e => setMs(i, { name: e.target.value })} size={30} /></td>
@@ -145,12 +149,12 @@ export function ContractsView() {
           selects={[{ key: 'status', label: 'Trạng thái', options: [...(Object.keys(STATUS_VI) as CStatus[]).map(k => ({ value: k, label: STATUS_VI[k] })), { value: 'Expired', label: 'Hết hạn, chưa thanh lý' }] }]}
           chips={[{ key: 'expiring', label: 'Sắp hết hạn (≤ 60 ngày)', count: rows.filter(chipTests.expiring).length }, { key: 'expired', label: 'Đã hết hạn', count: rows.filter(chipTests.expired).length },
             { key: 'nearLimit', label: 'Dùng ≥ 90% hạn mức', count: rows.filter(chipTests.nearLimit).length }, { key: 'pending', label: 'Chờ duyệt', count: rows.filter(chipTests.pending).length }]} />
-        <table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>Đối tác</th><th>Loại</th><th>Hiệu lực</th><th className="num">Giá trị</th><th className="num">Đã đặt</th><th className="num">% thực hiện</th><th>Trạng thái</th></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>Đối tác</th><th>Loại</th><th>Hiệu lực</th><th className="num">Giá trị</th><th className="num">Đã đặt</th><th className="num">% thực hiện</th><th>Trạng thái</th></tr></thead>
           <tbody>{shownRows.map(r => <tr key={r.id}><td><button className="link" onClick={() => open(r.id)}>{r.code}</button></td><td>{r.name}</td><td>{r.partnerCode} – {r.partnerName}</td><td>{CATEGORY_VI[r.category]}</td>
             <td>{formatDate(r.effectiveDate)} → {formatDate(r.expirationDate)}</td><td className="num">{formatMoney(r.totalAmount)}</td><td className="num">{formatMoney(r.orderedAmount)}</td><td className="num">{formatMoney(r.percentDone)}</td>
             <td>{r.expired ? 'Hết hạn, chưa thanh lý' : STATUS_VI[r.status]}{r.version > 1 ? ` · v${r.version}` : ''}</td></tr>)}
             {paging.hasMore && <tr><td colSpan={9}><span className="muted">Đã tải {rows.length}/{paging.total} hợp đồng (các con số và bộ lọc ở trên chỉ tính phần đã tải). </span><button disabled={busy} onClick={loadMore}>Tải thêm</button></td></tr>}
-            {shownRows.length === 0 && <tr><td colSpan={9} className="muted">{rows.length === 0 ? 'Chưa có hợp đồng.' : 'Không có hợp đồng khớp bộ lọc.'}</td></tr>}</tbody></table>
+            {shownRows.length === 0 && <tr><td colSpan={9} className="muted">{rows.length === 0 ? 'Chưa có hợp đồng.' : 'Không có hợp đồng khớp bộ lọc.'}</td></tr>}</tbody></table></div>
       </section>
 
       {view && h && <section className="panel" aria-label="Chi tiết hợp đồng">
@@ -179,15 +183,15 @@ export function ContractsView() {
             act('Đã lập phụ lục.', async () => { await post(`/contracts/${h.id}/amend`, { date: today(), summary: amend.summary, valueChange: value, newExpirationDate: amend.expiry || null, lineChanges: changes }); setAmend(null) })
           }}>Lưu phụ lục</button><button onClick={() => setAmend(null)}>Đóng</button></div>}
         <h4>Hàng hóa cam kết và thực hiện (trừ lùi)</h4>
-        <table className="grid"><thead><tr><th>Vật tư</th><th className="num">Cam kết</th><th className="num">Đơn giá</th><th className="num">CK %</th><th className="num">Giá sau CK</th><th className="num">Đã đặt</th><th className="num">Còn lại</th><th className="num">%</th><th className="num">Giá trị cam kết</th></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Vật tư</th><th className="num">Cam kết</th><th className="num">Đơn giá</th><th className="num">CK %</th><th className="num">Giá sau CK</th><th className="num">Đã đặt</th><th className="num">Còn lại</th><th className="num">%</th><th className="num">Giá trị cam kết</th></tr></thead>
           <tbody>{view.lines.map(l => <tr key={l.id}><td>{l.itemCode} – {l.itemName}</td><td className="num">{formatMoney(l.committedQty)} {l.unit}</td><td className="num">{formatMoney(l.unitPrice)}</td><td className="num">{formatMoney(l.discountRate)}</td><td className="num">{formatMoney(l.netPrice)}</td>
             <td className="num">{formatMoney(l.orderedQty)}</td><td className="num">{formatMoney(l.remainingQty)}</td><td className="num">{formatMoney(l.percentDone)}</td><td className="num">{formatMoney(l.committedAmount)}</td></tr>)}
-            {view.lines.length === 0 && <tr><td colSpan={9} className="muted">Hợp đồng khung giá trị: hạn mức {formatMoney(h.totalAmount)}, đã đặt {formatMoney(h.orderedAmount)}.</td></tr>}</tbody></table>
+            {view.lines.length === 0 && <tr><td colSpan={9} className="muted">Hợp đồng khung giá trị: hạn mức {formatMoney(h.totalAmount)}, đã đặt {formatMoney(h.orderedAmount)}.</td></tr>}</tbody></table></div>
         <h4>Mốc thanh toán</h4>
-        <table className="grid"><thead><tr><th>Mốc</th><th>Hạn</th><th className="num">Phải thanh toán</th><th className="num">Đã thanh toán</th><th>Tình trạng</th><th /></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Mốc</th><th>Hạn</th><th className="num">Phải thanh toán</th><th className="num">Đã thanh toán</th><th>Tình trạng</th><th /></tr></thead>
           <tbody>{view.milestones.map(m => <tr key={m.id}><td>{m.name}</td><td>{formatDate(m.dueDate)}</td><td className="num">{formatMoney(m.dueAmount)}</td><td className="num">{formatMoney(m.paidAmount)}</td><td>{PAY_VI[m.paymentStatus]}</td>
             <td>{['Active', 'Completed'].includes(h.status) && m.paymentStatus !== 'PAID' && <button disabled={busy} onClick={async () => { const t = await ask('Số tiền đã thanh toán đợt này:'); const amt = t ? parseMoney(t) : null; if (amt) act('Đã ghi nhận thanh toán.', () => post(`/contracts/${h.id}/milestones/${m.id}/pay`, { amount: amt, date: today() })) }}>Ghi nhận thanh toán</button>}</td></tr>)}
-            {view.milestones.length === 0 && <tr><td colSpan={6} className="muted">Chưa khai mốc thanh toán.</td></tr>}</tbody></table>
+            {view.milestones.length === 0 && <tr><td colSpan={6} className="muted">Chưa khai mốc thanh toán.</td></tr>}</tbody></table></div>
         {view.lines.some(l => items.find(i => i.id === l.itemId)?.isService) && <AcceptancePlanPanel contractId={h.id} status={h.status} serviceLines={view.lines.filter(l => items.find(i => i.id === l.itemId)?.isService)} />}
         <h4>Đơn hàng kế thừa</h4>
         <table className="grid"><thead><tr><th>Đơn</th><th>Ngày</th><th>Trạng thái</th><th className="num">Giá trị</th></tr></thead>
@@ -199,13 +203,13 @@ export function ContractsView() {
 
       <section className="panel" aria-label="Báo cáo hợp đồng">
         <h3>Lịch thanh toán theo hợp đồng</h3>
-        <table className="grid"><thead><tr><th>Hợp đồng</th><th>Đối tác</th><th>Mốc</th><th>Hạn</th><th className="num">Phải thanh toán</th><th className="num">Còn lại</th><th>Tình trạng</th></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Hợp đồng</th><th>Đối tác</th><th>Mốc</th><th>Hạn</th><th className="num">Phải thanh toán</th><th className="num">Còn lại</th><th>Tình trạng</th></tr></thead>
           <tbody>{sched.map(m => <Fragment key={m.milestoneId}><tr><td>{m.contractCode}</td><td>{m.partnerName}</td><td>{m.name}</td><td>{formatDate(m.dueDate)}</td><td className="num">{formatMoney(m.dueAmount)}</td><td className="num">{formatMoney(m.remaining)}</td><td>{PAY_VI[m.paymentStatus as keyof typeof PAY_VI]}</td></tr></Fragment>)}
-            {sched.length === 0 && <tr><td colSpan={7} className="muted">Chưa có mốc thanh toán.</td></tr>}</tbody></table>
+            {sched.length === 0 && <tr><td colSpan={7} className="muted">Chưa có mốc thanh toán.</td></tr>}</tbody></table></div>
         <h3>Chênh lệch giá so với hợp đồng</h3>
-        <table className="grid"><thead><tr><th>Hợp đồng</th><th>Vật tư</th><th className="num">Giá cam kết (sau CK)</th><th className="num">SL đã đặt</th><th className="num">Giá bình quân thực tế</th><th className="num">Thấp nhất</th><th className="num">Cao nhất</th><th className="num">Chênh lệch %</th></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Hợp đồng</th><th>Vật tư</th><th className="num">Giá cam kết (sau CK)</th><th className="num">SL đã đặt</th><th className="num">Giá bình quân thực tế</th><th className="num">Thấp nhất</th><th className="num">Cao nhất</th><th className="num">Chênh lệch %</th></tr></thead>
           <tbody>{variance.map((v, i) => <tr key={i}><td>{v.contractCode}</td><td>{v.itemCode} – {v.itemName}</td><td className="num">{formatMoney(v.contractPrice)}</td><td className="num">{formatMoney(v.orderedQty)}</td><td className="num">{formatMoney(v.averagePrice)}</td><td className="num">{formatMoney(v.minPrice)}</td><td className="num">{formatMoney(v.maxPrice)}</td><td className="num">{formatMoney(v.variancePercent)}</td></tr>)}
-            {variance.length === 0 && <tr><td colSpan={8} className="muted">Chưa có đơn kế thừa để so giá.</td></tr>}</tbody></table>
+            {variance.length === 0 && <tr><td colSpan={8} className="muted">Chưa có đơn kế thừa để so giá.</td></tr>}</tbody></table></div>
       </section>
     </>
   )

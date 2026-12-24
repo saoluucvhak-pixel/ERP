@@ -3,7 +3,9 @@ import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { get, post } from './api'
 import { askText } from './ask'
-import { ErrorBox, ExportButton, navStore, PrintedAt, useAction, DoneMsg } from './common'
+import { ErrorBox, ExportButton, PrintedAt, DoneMsg } from './common'
+import { navStore } from './nav'
+import { useAction } from './hooks'
 import { PrintCompany, PrintJob } from './print'
 import { type Info, doneOf, type DoneOf } from './done'
 import { addMoney, amountInWords, formatMoney, parseMoney, today } from './money'
@@ -199,7 +201,7 @@ export function RevenueView() {
             </div>
             <table className="grid"><thead><tr><th>Hàng</th><th>ĐVT</th><th className="num">Lệnh</th><th className="num">Đã giao</th><th className="num">Còn lại</th></tr></thead>
               <tbody>{d.lines.map(l => <tr key={l.lineNo}><td>{l.itemCode} – {l.itemName}</td><td>{l.unit}</td><td className="num">{formatMoney(l.quantity)}</td><td className="num">{formatMoney(l.delivered)}</td><td className="num">{formatMoney(l.outstanding)}</td></tr>)}</tbody></table>
-            {d.deliveries.length > 0 && <table className="grid" style={{ marginTop: 4 }}>
+            {d.deliveries.length > 0 && <div className="scroll"><table className="grid" style={{ marginTop: 4 }}>
               <thead><tr><th>Phiếu giao hàng</th><th>Ngày</th><th>Vận tải / vận đơn</th><th>Phiếu xuất kho</th><th>Giai đoạn</th><th>Hóa đơn</th><th /></tr></thead>
               <tbody>{d.deliveries.map(x => (
                 <tr key={x.id} style={x.stage === 'CANCELLED' ? { opacity: 0.55 } : undefined}>
@@ -213,7 +215,7 @@ export function RevenueView() {
                       act((i: { id: string; number: string }) => ({ text: `Đã lập hóa đơn nháp ${i.number} từ ${x.number} (giá, thuế suất, hạn thanh toán tự điền). Kiểm tra rồi ghi sổ ở màn Hóa đơn.`, links: [{ label: `Mở ${i.number}`, screen: 'trade', kind: 'Sales', intent: { open: { type: 'invoice', id: i.id } } }] }), () => post(`/cycles/revenue/deliveries/${x.id}/invoice`, { invoiceSeries: series, invoiceNo: no, invoiceDate: today() }))
                     }}>Lập hóa đơn</button>}
                     {x.stage === 'AWAITING_STOCK_POSTING' && <button className="danger" disabled={busy} onClick={async () => { const r = await ask('Lý do hủy phiếu giao hàng:'); if (r) act('Đã hủy phiếu giao hàng và phiếu xuất kho nháp.', () => post(`/cycles/revenue/deliveries/${x.id}/cancel`, { reason: r })) }}>Hủy</button>}
-                  </td></tr>))}</tbody></table>}
+                  </td></tr>))}</tbody></table></div>}
           </div>))}
         {dispatches.length === 0 && <p className="muted">Chưa có lệnh bán hàng.</p>}
         {delivering && (
@@ -251,10 +253,10 @@ export function RevenueView() {
 
       <div className="panel">
         <div className="toolbar"><strong>Nợ quá hạn theo khách hàng</strong><span className="muted">in thông báo gửi khách (tệp mục V.1.1.2.9)</span></div>
-        <table className="grid"><thead><tr><th>Khách hàng</th><th>Liên hệ</th><th className="num">Số hóa đơn</th><th className="num">Quá hạn lâu nhất (ngày)</th><th className="num">Tổng nợ quá hạn</th><th /></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Khách hàng</th><th>Liên hệ</th><th className="num">Số hóa đơn</th><th className="num">Quá hạn lâu nhất (ngày)</th><th className="num">Tổng nợ quá hạn</th><th /></tr></thead>
           <tbody>{overdue.map(n => <tr key={n.partnerId}><td>{n.partnerCode} – {n.partnerName}</td><td>{[n.phone, n.email].filter(Boolean).join(' · ')}</td><td className="num">{n.invoices.length}</td>
             <td className="num" style={{ color: 'var(--danger)' }}>{n.maxDaysOverdue}</td><td className="num">{formatMoney(n.totalOpen)}{n.invoices.some(i => i.currency) && <div className="muted">{totalOwed(n).join(' + ')}</div>}</td><td><button onClick={() => printNotice(n)}>In thông báo</button></td></tr>)}
-            {overdue.length === 0 && <tr><td colSpan={6} className="muted">Không có khách hàng nào nợ quá hạn.</td></tr>}</tbody></table>
+            {overdue.length === 0 && <tr><td colSpan={6} className="muted">Không có khách hàng nào nợ quá hạn.</td></tr>}</tbody></table></div>
       </div>
 
       <div className="panel">
@@ -266,9 +268,9 @@ export function RevenueView() {
           {([['Theo loại (hàng hóa, dịch vụ)', analysis.byType ?? [], 'Loại'], ['Theo mặt hàng', analysis.byItem, 'Mặt hàng'], ['Theo khách hàng', analysis.byPartner, 'Khách hàng'], ['Theo tháng', analysis.byMonth, 'Tháng']] as const).map(([title, rows, first]) => (
             <div key={title} style={{ marginTop: 8 }}>
               <div className="toolbar"><strong>{title}</strong><ExportButton fileName={`Ban_hang_${title.replace(/ /g, '_')}_${from}_${to}`} sheet={title} title={`Phân tích tiêu thụ ${title.toLowerCase()}`} subtitle={`Từ ${d8(from)} đến ${d8(to)}`} disabled={!reportsReady || rows.length === 0} columns={rowCols(first)} rows={rowData(rows)} /></div>
-              <table className="grid"><thead><tr><th>{first}</th><th className="num">Số lượng</th><th className="num">Doanh thu</th><th className="num">Thuế GTGT</th><th className="num">Số HĐ</th><th className="num">Giá vốn</th><th className="num">Lãi gộp</th></tr></thead>
+              <div className="scroll"><table className="grid"><thead><tr><th>{first}</th><th className="num">Số lượng</th><th className="num">Doanh thu</th><th className="num">Thuế GTGT</th><th className="num">Số HĐ</th><th className="num">Giá vốn</th><th className="num">Lãi gộp</th></tr></thead>
                 <tbody>{rows.map(r => <tr key={r.key + r.name}><td>{r.key ? `${r.key} – ${r.name}` : r.name}</td><td className="num">{formatMoney(r.quantity)}</td><td className="num">{formatMoney(r.revenue)}</td><td className="num">{formatMoney(r.vat)}</td><td className="num">{r.invoices}</td><td className="num" title={r.uncostedLines ? `${r.uncostedLines} dòng chưa tính giá xuất` : undefined}>{formatMoney(r.cost)}{r.uncostedLines > 0 && ' *'}</td><td className="num">{formatMoney(margin(r))}</td></tr>)}
-                  {rows.length === 0 && <tr><td colSpan={7} className="muted">Không có hóa đơn bán trong kỳ.</td></tr>}</tbody></table></div>))}
+                  {rows.length === 0 && <tr><td colSpan={7} className="muted">Không có hóa đơn bán trong kỳ.</td></tr>}</tbody></table></div></div>))}
           <p>Giá vốn: <b>{formatMoney(analysis.totalCost)}</b> · Lãi gộp: <b>{formatMoney(sub(analysis.totalRevenue, analysis.totalCost))}</b></p>
           <p className="muted">Giá vốn lấy từ giá trị đã tính của phiếu xuất kho gắn với hóa đơn bán (hàng trả lại trừ ngược). {analysis.uncostedLines > 0 ? `* Có ${analysis.uncostedLines} dòng chưa tính giá xuất (chạy tính giá cuối tháng ở màn Kho) nên giá vốn đang thiếu; dòng dịch vụ không có giá vốn.` : 'Dòng dịch vụ không có giá vốn.'}</p>
         </>}

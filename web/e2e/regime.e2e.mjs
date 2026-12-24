@@ -1,7 +1,7 @@
 // V13 mục 12: công ty theo TT133 nhập danh mục đề xuất, nạp bộ mẫu DNN, rồi chuyển sang TT99 từ đầu năm sau bằng hai người khác nhau.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { addUser, browser, call, creds, goScreen, labelled, opened, visible, WEB } from './lib.mjs'
+import { answerConfirms, addUser, browser, call, creds, goScreen, labelled, opened, visible, WEB } from './lib.mjs'
 
 const PW = 'E2e-Regime-Pass-1'
 
@@ -9,7 +9,7 @@ const PW = 'E2e-Regime-Pass-1'
 async function openAs(user, companyCode) {
   const page = await browser.newPage(); const log = []
   page.on('console', m => log.push(`[${m.type()}] ${m.text()}`)); page.on('pageerror', e => log.push(`[pageerror] ${e.message}`))
-  opened.push({ page, log }); page.on('dialog', d => d.accept())
+  opened.push({ page, log }); await answerConfirms(page)
   await page.goto(WEB + '/')
   await page.fill('input[type=text], input:not([type])', user); await page.fill('input[type=password]', PW)
   await page.click('button:has-text("Đăng nhập")')

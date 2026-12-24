@@ -1,14 +1,14 @@
 // Mục 6 của prompt tổng thể (22/12/2026): các điểm phải sửa khi rà 14 nhóm điều hướng.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, ctx, goScreen, isoToday, labelled, newPartner, open, postedJournal, stockDoc, stockIn, visible, warehouse, WEB } from './lib.mjs'
+import { answerConfirms, call, ctx, goScreen, isoToday, labelled, newPartner, open, postedJournal, stockDoc, stockIn, visible, warehouse, WEB } from './lib.mjs'
 
 const api = path => call('GET', path, null, ctx.preparerToken, ctx.company)
 const write = (method, path, body) => call(method, path, body, ctx.preparerToken, ctx.company)
 const chief = async (method, path, body) => call(method, path, body, await ctx.login('ktt'), ctx.company)
 const tag = p => `${p}${Date.now().toString(36).slice(-6)}`.toUpperCase()
-/** Thay cách trả lời hộp thoại mặc định (luôn đồng ý) để đọc nội dung và chọn. */
-const dialogs = (page, answer) => { const seen = []; page.removeAllListeners('dialog'); page.on('dialog', d => { seen.push(d.message()); return answer() ? d.accept() : d.dismiss() }); return seen }
+/** Chờ hỏi đủ n lần và hộp đã đóng. */
+const askedTimes = (page, n) => page.waitForFunction(k => window.__confirms.asked.length === k && !document.querySelector('.modal'), n)
 
 test('6.6: phiếu xuất đã tính giá hiện đúng giá trị xuất theo sổ kho, không còn "chờ tính giá"', async () => {
   await stockIn(ctx.item('GOKEO'), '10', '5000000')
@@ -40,13 +40,13 @@ test('6.3: lịch vay đã sửa tay không bị sinh lại im lặng; đổi th
 
   await first.fill('12345678')
   await labelled(page, 'Số kỳ').locator('input').fill('6')
-  let ok = false
-  const seen = dialogs(page, () => ok)
+  const { asked } = await answerConfirms(page, false)
   await page.getByRole('button', { name: 'Sinh lịch xem trước' }).click()
+  await askedTimes(page, 1)
   await page.waitForFunction(() => document.querySelector('[aria-label="Gốc kỳ 12"]'))
-  assert.equal(seen.length, 1); assert.match(seen[0], /sửa tay/)
+  assert.match((await asked())[0], /sửa tay/)
   assert.equal(await first.inputValue(), '12345678')
-  ok = true
+  await answerConfirms(page, true)
   await page.getByRole('button', { name: 'Sinh lịch xem trước' }).click()
   await page.locator('[aria-label="Gốc kỳ 12"]').waitFor({ state: 'detached' })
   assert.notEqual(await first.inputValue(), '12345678')
@@ -158,12 +158,10 @@ test('6.14: đổi công ty, đăng xuất khi đang nhập dở phải hỏi; t
   await page.locator('summary', { hasText: 'Nhập sao kê' }).click()
   const box = page.locator('details textarea').first()
   await box.fill('đang nhập dở')
-  let ok = false
-  const seen = dialogs(page, () => ok)
-  for (const name of ['Đổi công ty', 'Đăng xuất']) await page.getByRole('button', { name, exact: true }).first().click()
-  assert.equal(seen.length, 2)
+  await answerConfirms(page, false)
+  for (const [i, name] of ['Đổi công ty', 'Đăng xuất'].entries()) { await page.getByRole('button', { name, exact: true }).first().click(); await askedTimes(page, i + 1) }
   assert.equal(await box.inputValue(), 'đang nhập dở')
-  ok = true
+  await answerConfirms(page, true)
   await page.getByRole('button', { name: 'Đổi công ty', exact: true }).first().click()
   await page.locator('button', { hasText: 'DEV01' }).first().waitFor()
 })

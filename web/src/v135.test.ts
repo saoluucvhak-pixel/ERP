@@ -60,3 +60,13 @@ test('lệnh hàng loạt: tách chứng từ đi được và loại ra theo tr
   const r = splitBatch([d('1', 'Draft'), d('2', 'Submitted'), d('3', 'Posted'), d('4', 'Posted'), d('5', 'Approved')], ['approve', 'post'])
   assert.deepEqual([r.go.map(x => x.id), r.out], [['2', '5'], [{ status: 'Draft', count: 1 }, { status: 'Posted', count: 2 }]])
 })
+
+test('dán số lượng "1.500": chặn cho tới khi chọn cách hiểu cho cả bảng; ô số tiền giữ nghĩa ngăn nghìn', () => {
+  const cols: PasteColumn[] = [{ key: 'qty', label: 'Số lượng', kind: 'quantity' }, { key: 'rate', label: 'Thuế %', kind: 'rate' }, { key: 'amount', label: 'Số tiền', kind: 'money' }]
+  const read = (dots?: 'thousand' | 'decimal') => readPaste('1.500\t8.125%\t1.500\n2,5\t8\t2.000', cols, dots).rows
+  assert.deepEqual(read().map(r => r.error), [true, false])
+  assert.match(read()[0].cells.qty.error!, /hai cách hiểu/); assert.equal(read()[0].cells.amount.value, '1.500')
+  assert.equal(read('thousand')[0].cells.qty.value, '1.500'); assert.equal(read('decimal')[0].cells.qty.value, '1,5')
+  assert.equal(read('decimal')[0].cells.rate.value, '8,125'); assert.equal(read('decimal')[1].cells.qty.value, '2,5')
+  assert.ok(read('decimal').every(r => !r.error))
+})

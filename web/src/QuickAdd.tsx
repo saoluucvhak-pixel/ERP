@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { navStore } from './common'
+import { navStore } from './nav'
 import { QUICK_GROUPS } from './navIntents'
 import { hasPermission, usePermissions } from './perms'
 import { canCreateAt } from './screenaccess'

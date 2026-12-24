@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { get, post } from './api'
-import { ErrorBox, Modal, useAction } from './common'
+import { ErrorBox, Modal } from './common'
+import { useAction } from './hooks'
 import { VoidRunDialog } from './VoidRunDialog'
 import { addMoney, formatDate, formatMoney, today } from './money'
 
@@ -50,9 +51,9 @@ export function RebateAmendments({ agreement, onClose, onChanged, onProgress, on
     })}>Tính lại chênh lệch</button>
     {preview && <>
       <p>Doanh số hiện tại: <b>{formatMoney(preview.eligibleSales)}</b>. Quyền lợi trước: {formatMoney(preview.previousAmount)}; quyền lợi hiện tại: {formatMoney(preview.targetAmount)}; chênh lệch tiền hạch toán: <b>{formatMoney(preview.difference)}</b>.</p>
-      <table className="grid"><thead><tr><th>Hóa đơn / dòng</th><th>Tiền</th><th className="num">Đã chốt</th><th className="num">Quyền lợi mới</th><th className="num">Chênh lệch</th><th className="num">Tiền hạch toán</th><th>VAT %</th></tr></thead><tbody>
+      <div className="scroll"><table className="grid"><thead><tr><th>Hóa đơn / dòng</th><th>Tiền</th><th className="num">Đã chốt</th><th className="num">Quyền lợi mới</th><th className="num">Chênh lệch</th><th className="num">Tiền hạch toán</th><th>VAT %</th></tr></thead><tbody>
         {preview.lines.map(l => <tr key={`${l.originalInvoiceId}-${l.lineNo}`}><td>{l.series}/{l.invoiceNo} · {l.lineNo}</td><td>{l.currency ?? 'Tiền hạch toán'}</td><td className="num">{formatMoney(l.previous)}</td><td className="num">{formatMoney(l.target)}</td><td className="num">{formatMoney(l.difference)}</td><td className="num">{formatMoney(l.functionalDifference)}</td><td>{l.vatRate ?? 'Không chịu thuế'}</td></tr>)}
-      </tbody></table>
+      </tbody></table></div>
       {preview.lines.length === 0 ? <p>Không có chênh lệch theo từng dòng; không tạo chứng từ.</p> : <>
         <p>Số dương tạo hóa đơn giảm CKTM bổ sung; số âm tạo hóa đơn tăng để thu hồi CKTM. Tổng bằng 0 vẫn phải xử lý nếu phân bổ theo nguồn/thuế suất thay đổi. Hóa đơn tạo ở trạng thái nháp, chưa tự ghi sổ hoặc xác nhận hoàn tất thuế.</p>
         <div className="form-row">

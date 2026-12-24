@@ -2,9 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post } from './api'
 import { askText } from './ask'
 import { useSourceRef } from './opentarget'
-import { ErrorBox, navStore, Modal, PartnerSelect, useAction, useCatalog, FlowStrip } from './common'
+import { ErrorBox, Modal, PartnerSelect, FlowStrip } from './common'
+import { navStore } from './nav'
+import { useAction, useCatalog } from './hooks'
 import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
-import { SmartFilter, useFilterState } from './SmartFilter'
+import { QtyInput } from './QtyInput'
+import { SmartFilter } from './SmartFilter'
+import { useFilterState } from './filterstate'
 import { matchesQuery } from './filter'
 
 type AStatus = 'Requested' | 'Approved' | 'Rejected' | 'Cancelled'
@@ -98,7 +102,7 @@ function Adjustments({ policy }: { policy: boolean }) {
         </div>
         {inv && <table className="grid"><thead><tr><th>Dòng</th><th>Vật tư</th><th className="num">Số lượng bán</th><th className="num">Giá trị (chưa thuế)</th><th className="num">{form.kind === 'Return' ? 'Số lượng trả' : 'Số tiền giảm'}</th></tr></thead>
           <tbody>{inv.lines.filter(l => form.kind === 'Discount' || l.stockDocumentId).map(l => <tr key={l.lineNo}><td>{l.lineNo}</td><td>{code(l.itemId)}</td><td className="num">{formatMoney(l.stockQuantity)}</td><td className="num">{formatMoney(l.functionalAmount)}</td>
-            <td className="num"><input className="num" size={12} aria-label={`Dòng ${l.lineNo}`} value={form.v[l.lineNo] ?? ''} onChange={e => setForm({ ...form, v: { ...form.v, [l.lineNo]: e.target.value } })} /></td></tr>)}</tbody></table>}
+            <td className="num"><QtyInput className="num" size={12} aria-label={`Dòng ${l.lineNo}`} ask={form.kind === 'Return'} value={form.v[l.lineNo] ?? ''} onChange={e => setForm({ ...form, v: { ...form.v, [l.lineNo]: e.target.value } })} /></td></tr>)}</tbody></table>}
         <label style={{ display: 'block' }}>Lý do<input style={{ width: '100%' }} value={form.reason} placeholder="Ví dụ: độ khô không đạt hợp đồng, biên bản giám định số …" onChange={e => setForm({ ...form, reason: e.target.value })} /></label>
       </Modal>}
     </>

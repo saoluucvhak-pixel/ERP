@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, get, post, put } from './api'
-import { DoneMsg, ErrorBox, Modal, useAction } from './common'
+import { DoneMsg, ErrorBox, Modal } from './common'
+import { useAction } from './hooks'
 import type { Info } from './done'
 import { formatDate, formatMoney, parseMoney, today } from './money'
 import { useFresh } from './fresh'
@@ -66,7 +67,7 @@ export function ServiceProgress({ orders, items, onChanged }: { orders: Order[];
             {times.length === 0 && <tr><td colSpan={8} className="muted">Chưa có dòng chấm giờ.</td></tr>}</tbody></table></div>
         {sel && <div className="toolbar" style={{ marginTop: 8 }}>
           <label>Chốt giờ đến ngày<input type="date" value={close.through} onChange={e => setClose(c => ({ ...c, through: e.target.value }))} /></label>
-          <label>Số giờ mỗi {sel.it.unit}<input inputMode="decimal" size={4} value={close.perUnit} onChange={e => setClose(c => ({ ...c, perUnit: e.target.value }))} /></label>
+          <label>Số giờ mỗi {sel.it.unit}<QtyInput inputMode="decimal" size={4} value={close.perUnit} onChange={e => setClose(c => ({ ...c, perUnit: e.target.value }))} /></label>
           <button disabled={busy || !perUnit || !close.through} onClick={review}>Xem giờ sẽ chốt</button>
           {pv && <span className="muted">{pv.lines.length} dòng, {formatMoney(pv.hours)} giờ → {formatMoney(pv.quantity)} {pv.unit} ({[...new Set(pv.lines.map(l => l.worker))].join(', ')})</span>}
           <button className="primary" disabled={busy || !pvReady} onClick={() => pv && run(async () => {
@@ -85,7 +86,7 @@ export function ServiceProgress({ orders, items, onChanged }: { orders: Order[];
         <table className="grid"><thead><tr><th>Tên mốc</th><th className="num">Tỷ lệ %</th><th>Hạn</th><th /></tr></thead>
           <tbody>{setup.rows.map((r, i) => <tr key={i}>
             <td><input aria-label="Tên mốc" value={r.name} onChange={e => setSetup(s => s && { ...s, rows: s.rows.map((x, j) => j === i ? { ...x, name: e.target.value } : x) })} /></td>
-            <td className="num"><input aria-label="Tỷ lệ mốc" size={6} inputMode="decimal" value={r.pct} onChange={e => setSetup(s => s && { ...s, rows: s.rows.map((x, j) => j === i ? { ...x, pct: e.target.value } : x) })} /></td>
+            <td className="num"><QtyInput aria-label="Tỷ lệ mốc" size={6} inputMode="decimal" value={r.pct} onChange={e => setSetup(s => s && { ...s, rows: s.rows.map((x, j) => j === i ? { ...x, pct: e.target.value } : x) })} /></td>
             <td><input type="date" aria-label="Hạn mốc" value={r.due} onChange={e => setSetup(s => s && { ...s, rows: s.rows.map((x, j) => j === i ? { ...x, due: e.target.value } : x) })} /></td>
             <td><button aria-label="Xóa mốc" onClick={() => setSetup(s => s && { ...s, rows: s.rows.filter((_, j) => j !== i) })}>✕</button></td></tr>)}</tbody></table>
         <div className="toolbar"><button onClick={() => setSetup(s => s && { ...s, rows: [...s.rows, { name: '', pct: '', due: today() }] })}>+ Thêm mốc</button></div>

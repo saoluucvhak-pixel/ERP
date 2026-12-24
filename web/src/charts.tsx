@@ -1,6 +1,3 @@
-/** Biểu đồ SVG nhỏ cho màn Tổng quan (không dùng thư viện). Số liệu chỉ để trực quan; số chính xác nằm trong bảng và thẻ. */
-export const CHART_COLORS = ['#1a9a4a', '#f0832e', '#3b82f6', '#e05a77', '#8b5cf6', '#14b8a6']
-
 const W = 640, H = 230, L = 46, R = 12, T = 12, B = 28
 
 function niceMax(v: number) {
@@ -66,13 +63,12 @@ export function LineChart({ labels, series, label }: { labels: string[]; series:
 export function Donut({ parts, label }: { parts: { name: string; value: number; color: string }[]; label: string }) {
   const total = parts.reduce((n, p) => n + p.value, 0)
   const r = 70, c = 2 * Math.PI * r
-  let offset = 0
   return (
     <svg viewBox="0 0 200 200" role="img" aria-label={label} style={{ width: 200, height: 200 }}>
       <circle cx="100" cy="100" r={r} fill="none" stroke="var(--line)" strokeWidth="34" />
-      {total > 0 && parts.map(p => {
-        const len = (p.value / total) * c; const el = <circle key={p.name} cx="100" cy="100" r={r} fill="none" stroke={p.color} strokeWidth="34" strokeDasharray={`${len} ${c - len}`} strokeDashoffset={-offset} transform="rotate(-90 100 100)"><title>{`${p.name}: ${tick(p.value)}`}</title></circle>
-        offset += len; return el
+      {total > 0 && parts.map((p, i) => {
+        const len = (p.value / total) * c, offset = (parts.slice(0, i).reduce((n, x) => n + x.value, 0) / total) * c
+        return <circle key={p.name} cx="100" cy="100" r={r} fill="none" stroke={p.color} strokeWidth="34" strokeDasharray={`${len} ${c - len}`} strokeDashoffset={-offset} transform="rotate(-90 100 100)"><title>{`${p.name}: ${tick(p.value)}`}</title></circle>
       })}
     </svg>
   )

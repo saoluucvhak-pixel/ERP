@@ -53,13 +53,34 @@ afterEach(async t => {
   }
 })
 
+/**
+ * Trả lời các hộp hỏi "có / không" của ứng dụng (rời màn, bỏ nội dung, đổi nguồn…) thay người dùng, như page.on('dialog') với hộp của trình duyệt.
+ * Mặc định đồng ý. Gọi lại để đổi cách trả lời; asked() trả các câu đã hỏi kể từ lần gọi đó. `null` = để yên cho test tự bấm.
+ */
+export async function answerConfirms(page, ok = true) {
+  const install = answer => {
+    window.__confirms = { answer, asked: [] }
+    if (window.__confirmWatch) return
+    const known = /^(Rời màn hình|Bỏ nội dung đang nhập|Mở lại màn hình này|Đổi tài khoản ngân hàng|Đổi nguồn của dòng|Đổi đối tượng|Sinh lại lịch trả nợ|Rời hồ sơ|Xóa nhóm|Tất toán khế ước)/
+    const seen = new WeakSet()
+    window.__confirmWatch = new MutationObserver(() => {
+      const box = [...document.querySelectorAll('.modal')].at(-1)
+      if (!box || seen.has(box) || window.__confirms.answer === null || !known.test(box.getAttribute('aria-label') ?? '')) return
+      seen.add(box); window.__confirms.asked.push(box.innerText)
+      const buttons = box.querySelectorAll('footer button'); buttons[window.__confirms.answer ? buttons.length - 1 : 0].click()
+    })
+    window.__confirmWatch.observe(document, { childList: true, subtree: true })
+  }
+  await page.addInitScript(install, ok); await page.evaluate(install, ok)
+  return { asked: () => page.evaluate(() => window.__confirms.asked) }
+}
 export async function open(user) {
   const page = await browser.newPage()
   const log = []
   page.on('console', m => log.push(`[${m.type()}] ${m.text()}`))
   page.on('pageerror', e => log.push(`[pageerror] ${e.message}`))
   opened.push({ page, log })
-  page.on('dialog', d => d.accept())
+  await answerConfirms(page)
   await page.goto(WEB + '/')
   await page.fill('input[type=text], input:not([type])', user)
   await page.fill('input[type=password]', creds.users[user])
@@ -74,7 +95,7 @@ export const selected = page => page.locator('select').evaluateAll(els => els.ma
 
 
 /** Mở màn hình bằng đúng cơ chế điều hướng của ứng dụng (navStore.go), không phụ thuộc nhãn tab. */
-export const goScreen = (page, screen, kind, intent) => page.evaluate(async a => { const { navStore } = await import('/src/common.tsx'); navStore.go(a.screen, a.kind, a.intent) }, { screen, kind, intent })
+export const goScreen = (page, screen, kind, intent) => page.evaluate(async a => { const { navStore } = await import('/src/nav.ts'); await navStore.go(a.screen, a.kind, a.intent) }, { screen, kind, intent })
 export const isoToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 /** Gửi duyệt → duyệt → ghi sổ một chứng từ đã lập, đúng phiên bản dòng ở từng bước. */
 export async function postVoucher(id) {

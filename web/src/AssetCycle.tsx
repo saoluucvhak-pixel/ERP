@@ -2,7 +2,8 @@ import { CountPrintButton, HandoverPrintButton } from './AssetPrint'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
-import { ErrorBox, FlowStrip, useAction } from './common'
+import { ErrorBox, FlowStrip } from './common'
+import { useAction } from './hooks'
 import { focusRowProps, useOpenTarget } from './opentarget'
 import { formatDate, formatMoney, parseMoney, today } from './money'
 import { MaintenancePanels } from './AssetMaintenance'
@@ -79,7 +80,7 @@ export function AssetCyclePanels({ assets, depreciationNote, onCreateCard, refre
             act('Đã lập đề nghị mua sắm.', async () => { await post('/assets/requests', { class: form.class, name: form.name, department: form.department || null, estimatedCost: cost, neededDate: form.neededDate, reason: form.reason }); setForm({ ...form, name: '', department: '', cost: '', reason: '' }) })
           }}>Lập đề nghị</button>
         </div>
-        <table className="grid"><thead><tr><th>Số</th><th>Loại</th><th>Tên</th><th>Bộ phận</th><th className="num">Dự kiến</th><th>Cần trước</th><th>Trạng thái</th><th /></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Số</th><th>Loại</th><th>Tên</th><th>Bộ phận</th><th className="num">Dự kiến</th><th>Cần trước</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{reqs.map(r => <tr key={r.id} {...focusRowProps(r.id, openId)}><td>{r.number}</td><td>{CLASS_VI[r.class]}</td><td title={r.reason}>{r.name}</td><td>{r.department ?? ''}</td><td className="num">{formatMoney(r.estimatedCost)}</td><td>{formatDate(r.neededDate)}</td>
             <td title={r.decisionNote ?? ''}>{REQ_VI[r.status]}{r.decisionNote ? ` — ${r.decisionNote}` : ''}</td>
             <td style={{ display: 'flex', gap: 6 }}>
@@ -92,15 +93,15 @@ export function AssetCyclePanels({ assets, depreciationNote, onCreateCard, refre
                 {assets.filter(a => a.class === r.class && a.status !== 'Cancelled' && !reqs.some(x => x.assetId === a.id)).map(a => <option key={a.id} value={a.id}>{a.code} – {a.name}</option>)}</select>}
               {(r.status === 'Pending' || r.status === 'Approved') && <button disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy đề nghị:'); if (reason) act(`Đã hủy ${r.number}.`, () => post(`/assets/requests/${r.id}/cancel`, { reason })) }}>Hủy</button>}
             </td></tr>)}
-            {reqs.length === 0 && <tr><td colSpan={8} className="muted">Chưa có đề nghị mua sắm.</td></tr>}</tbody></table>
+            {reqs.length === 0 && <tr><td colSpan={8} className="muted">Chưa có đề nghị mua sắm.</td></tr>}</tbody></table></div>
       </section>
 
       <section className="panel">
         <h3>Bàn giao, sử dụng <span className="muted">· tài sản đang dùng và bộ phận / người đang giữ; mỗi lần bàn giao mới đóng lần trước và lưu lịch sử</span></h3>
-        <table className="grid"><thead><tr><th>Tài sản</th><th>Loại</th><th>Bộ phận</th><th>Người giữ</th><th>Vị trí</th><th>Từ ngày</th><th /></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Tài sản</th><th>Loại</th><th>Bộ phận</th><th>Người giữ</th><th>Vị trí</th><th>Từ ngày</th><th /></tr></thead>
           <tbody>{cur.map(c => <tr key={c.assetId}><td>{c.code} – {c.name}</td><td>{CLASS_VI[c.class]}</td><td>{c.department ?? <span className="muted">chưa bàn giao</span>}</td><td>{c.custodian ?? ''}</td><td>{c.location ?? ''}</td><td>{formatDate(c.since)}</td>
             <td><button disabled={busy} onClick={() => setAssign({ assetId: c.assetId, code: c.code, department: c.department ?? '', custodian: c.custodian ?? '', location: c.location ?? '' })}>{c.department ? 'Điều chuyển' : 'Bàn giao'}</button>{c.department && <HandoverPrintButton assetId={c.assetId} code={c.code} name={c.name} />}</td></tr>)}
-            {cur.length === 0 && <tr><td colSpan={7} className="muted">Chưa có tài sản đang sử dụng.</td></tr>}</tbody></table>
+            {cur.length === 0 && <tr><td colSpan={7} className="muted">Chưa có tài sản đang sử dụng.</td></tr>}</tbody></table></div>
         {assign && <div className="form-row">
           <strong>{assign.code}</strong>
           <label>Bộ phận<input value={assign.department} onChange={e => setAssign({ ...assign, department: e.target.value })} /></label>
@@ -123,11 +124,11 @@ export function AssetCyclePanels({ assets, depreciationNote, onCreateCard, refre
         {open && <>
           <div className="toolbar"><CountPrintButton count={open} /></div>
           <p>Phiếu <b>{open.number}</b> ngày {formatDate(open.countDate)}: đã kiểm {open.counted}/{open.total}; không thấy <b>{open.missing}</b> (giá trị còn lại {formatMoney(open.missingNetBookValue)}); hỏng <b>{open.damaged}</b>; khác bộ phận theo sổ <b>{open.moved}</b>.</p>
-          <table className="grid"><thead><tr><th>Tài sản</th><th>Bộ phận theo sổ</th><th>Kết quả</th><th>Bộ phận thực tế</th><th>Ghi chú</th><th className="num">Giá trị còn lại</th></tr></thead>
+          <div className="scroll"><table className="grid"><thead><tr><th>Tài sản</th><th>Bộ phận theo sổ</th><th>Kết quả</th><th>Bộ phận thực tế</th><th>Ghi chú</th><th className="num">Giá trị còn lại</th></tr></thead>
             <tbody>{open.lines.map(l => { const d = lineOf(l); const edit = open.status === 'Draft'; return <tr key={l.assetId}><td>{l.code} – {l.name}</td><td>{l.bookDepartment ?? ''}</td>
               <td>{edit ? <select aria-label={`Kết quả ${l.code}`} value={d.result} onChange={e => setDraft({ ...draft, [l.assetId]: { ...d, result: e.target.value as CountLine['result'] } })}>{(Object.keys(RESULT_VI) as CountLine['result'][]).map(k => <option key={k} value={k}>{RESULT_VI[k]}</option>)}</select> : RESULT_VI[l.result]}</td>
               <td>{edit ? <input aria-label={`Bộ phận thực tế ${l.code}`} value={d.actual} onChange={e => setDraft({ ...draft, [l.assetId]: { ...d, actual: e.target.value } })} /> : l.actualDepartment ?? ''}</td>
-              <td>{edit ? <input aria-label={`Ghi chú ${l.code}`} value={d.note} onChange={e => setDraft({ ...draft, [l.assetId]: { ...d, note: e.target.value } })} /> : l.note ?? ''}</td><td className="num">{formatMoney(l.netBookValue)}</td></tr> })}</tbody></table>
+              <td>{edit ? <input aria-label={`Ghi chú ${l.code}`} value={d.note} onChange={e => setDraft({ ...draft, [l.assetId]: { ...d, note: e.target.value } })} /> : l.note ?? ''}</td><td className="num">{formatMoney(l.netBookValue)}</td></tr> })}</tbody></table></div>
           {open.status === 'Draft' && <div className="toolbar">
             <button disabled={busy || Object.keys(draft).length === 0} onClick={() => act('Đã lưu kết quả kiểm kê.', async () => { await put(`/assets/counts/${open.id}/lines`, Object.entries(draft).map(([assetId, d]) => ({ assetId, result: d.result, actualDepartment: d.actual || null, note: d.note || null }))); setDraft({}) })}>Lưu kết quả</button>
             <button className="primary" disabled={busy || Object.keys(draft).length > 0 || open.counted < open.total} title="Lưu kết quả và kiểm hết mọi tài sản trước khi chốt" onClick={() => act(`Đã chốt ${open.number}.`, () => post(`/assets/counts/${open.id}/complete`))}>Chốt kiểm kê</button>

@@ -1,7 +1,7 @@
 // Nhóm P0 của prompt tổng thể (22/12/2026): số liệu, lựa chọn và nút thao tác không được sống lâu hơn bộ điều kiện đã sinh ra chúng.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, ctx, goScreen, isoToday, open, postedInvoice, postedJournal, visible } from './lib.mjs'
+import { answerConfirms, call, ctx, goScreen, isoToday, open, postedInvoice, postedJournal, visible } from './lib.mjs'
 
 const gone = (page, selector) => page.locator(selector).first().waitFor({ state: 'detached', timeout: 5000 })
 const label = (page, text) => page.locator(`label:has-text("${text}")`).first()
@@ -74,10 +74,11 @@ test('P0-04: đổi tài khoản ngân hàng thì đối chiếu cũ biến mấ
   await page.locator('summary:has-text("Nhập sao kê")').click()
   const text = page.getByLabel('Nội dung sao kê')
   await text.fill('2026-01-05;1.000;X;thử')
-  page.removeAllListeners('dialog'); page.once('dialog', d => d.dismiss())
-  await acc.selectOption(ctx.A('BANK2')).catch(() => {})
+  await answerConfirms(page, false)
+  await acc.selectOption(ctx.A('BANK2'))
+  await page.waitForFunction(() => window.__confirms.asked.length > 0 && !document.querySelector('.modal'))
   assert.equal(await acc.inputValue(), ctx.A('BANK')); assert.notEqual(await text.inputValue(), '')
-  page.once('dialog', d => d.accept())
+  await answerConfirms(page, true)
   await acc.selectOption(ctx.A('BANK2'))
   await page.waitForFunction(() => document.querySelector('textarea[aria-label="Nội dung sao kê"]')?.value === '')
   assert.equal(await acc.inputValue(), ctx.A('BANK2'))

@@ -2,7 +2,9 @@ import { choices } from './active'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, type Period } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, navStore, useAction, useCatalog } from './common'
+import { AccountSelect, ErrorBox } from './common'
+import { navStore } from './nav'
+import { useAction, useCatalog } from './hooks'
 import { formatDate, formatMoney, formatMonth, parseMoney } from './money'
 
 interface CostObject { id: string; code: string; name: string; itemId: string; wipAccountId: string; plannedUnitCost: string; isActive: boolean }
@@ -98,14 +100,14 @@ export function PeriodCostingView() {
 
       <section className="panel">
         <h3>Các lần tính giá thành</h3>
-        <table className="grid"><thead><tr><th>Đối tượng</th><th>Kỳ</th><th className="num">Sản lượng</th><th className="num">Giá thành</th><th className="num">Đơn vị</th><th className="num">Dở dang cuối</th><th>Trạng thái</th><th /></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Đối tượng</th><th>Kỳ</th><th className="num">Sản lượng</th><th className="num">Giá thành</th><th className="num">Đơn vị</th><th className="num">Dở dang cuối</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{runs.map(r => <tr key={r.id}><td>{objName(r.costObjectId)}</td><td>{formatMonth(r.periodStart)}</td><td className="num">{formatMoney(r.outputQuantity)}</td>
             <td className="num">{formatMoney(r.actualCost)}</td><td className="num">{formatMoney(r.unitCost)}</td><td className="num">{formatMoney(r.closingWip)}</td>
             <td>{r.status === 'Active' ? 'Hiệu lực' : 'Đã hủy'}</td>
             <td>{r.status === 'Active' && latest(r) && <button disabled={busy} onClick={async () => {
               const reason = await askText('Lý do hủy tính giá thành:')
               if (reason) run(async () => { await post(`/production/cost-runs/${r.id}/reverse`, { reason }); setInfo('Đã hủy lần tính giá thành.'); await load() })
-            }}>Hủy</button>}</td></tr>)}</tbody></table>
+            }}>Hủy</button>}</td></tr>)}</tbody></table></div>
       </section>
     </>
   )

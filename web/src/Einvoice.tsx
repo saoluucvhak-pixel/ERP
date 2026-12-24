@@ -1,7 +1,9 @@
 import { RiskNotices } from './RiskNotices'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
-import { DoneMsg, ErrorBox, FlowStrip, Modal, navStore, useAction } from './common'
+import { DoneMsg, ErrorBox, FlowStrip, Modal } from './common'
+import { navStore } from './nav'
+import { useAction } from './hooks'
 import { formatDate, formatMoney, today } from './money'
 import type { Info } from './done'
 

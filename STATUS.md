@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Ô số, form, bảng, lint, cỡ gói giao diện — 24/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — ô số hai cách hiểu kể cả số âm, tỷ lệ, số giờ, đơn giá ngoại tệ, dán từ Excel; bỏ hết hộp `confirm` của trình duyệt; 71 bảng rộng có vùng cuộn; lint 0; chunk `index` 314 kB. Không migration. Chi tiết: `docs/audit/2026-12-24-input-tables-lint.md`.
+
 ## Prompt V13.5: sửa sai theo trạng thái, nhập nhanh, bộ lọc, số mẫu — 24/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — sửa nháp, thu hồi, nhân bản, ngừng dùng danh mục; xem trước lệnh hàng loạt; Enter, dán từ Excel, lưu bộ lọc, tìm không dấu, nhắc nghi trùng; tuổi nợ tách khoản chưa có hạn và đến hạn hôm nay. Không migration. **Chưa làm:** phân bổ chi phí mua vào giá hàng, sửa nháp hóa đơn thay thế hoặc điều chỉnh, lọc OR. Chi tiết và số liệu kiểm thử: `docs/audit/2026-12-24-v13-5-edit-undo-input.md`.

@@ -1,13 +1,10 @@
 // Mục 3, 4 và P1-01…P1-04 của prompt tổng thể (22/12/2026): đi hết chuỗi bằng nút trên giao diện, kiểm tra ĐÚNG ID và đúng trường gửi lên máy chủ.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, confirmedOrder, ctx, enabledOption, goScreen, isoToday, labelled, newPartner, open, optionValue, postedInvoice, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
+import { call, ctx, goScreen, isoToday, labelled, newPartner, open, postedInvoice, visible } from './lib.mjs'
 
 const api = path => call('GET', path, null, ctx.preparerToken, ctx.company)
 const cell = (page, name, row = 0) => page.locator(`[aria-label="${name}"]`).nth(row)
-const vals = (page, ...names) => Promise.all(names.map(n => cell(page, n).inputValue()))
-const sent = (page, path) => page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/api' + path)).then(r => r.postDataJSON())
-const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
 test('P1-01: số ở Tổng quan và bảng kiểm đóng kỳ mở ra danh sách đúng bằng số đã đếm', async () => {
   const old = await call('POST', '/vouchers', { voucherType: 'GJ', voucherDate: `${isoToday().slice(0, 4)}-01-15`, postingDate: `${isoToday().slice(0, 4)}-01-15`, description: 'Nháp tháng 1',

@@ -1,7 +1,8 @@
 import { PRODUCT_NAME } from './brand'
 import { useState } from 'react'
 import { get } from './api'
-import { ErrorBox, PrintedAt, useAction } from './common'
+import { ErrorBox, PrintedAt } from './common'
+import { useAction } from './hooks'
 import { PrintCompany, PrintJob } from './print'
 import { formatDate, formatMoney, addMoney, amountInWords, today } from './money'
 

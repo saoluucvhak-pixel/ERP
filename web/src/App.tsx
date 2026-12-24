@@ -2,19 +2,24 @@ import { setDistinctApprover, useDistinctApprover } from './approval'
 import { AskHost } from './AskHost'
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { get, post, session, setForbiddenHandler, setSessionExpiredHandler } from './api'
-import { DashboardView } from './Dashboard'
+import { askConfirm } from './ask'
 import { HomeLauncher } from './Home'
-import { FlowTab, MODULES, moduleOfScreen } from './Modules'
+import { FlowTab } from './Modules'
+import { MODULES, moduleOfScreen } from './appmodules'
 import { QuickAdd } from './QuickAdd'
-import { PendingBanner, navStore } from './common'
+import { PendingBanner } from './common'
+import { navStore } from './nav'
 import { FirstPassword, Login } from './Login'
 import { PRODUCT_NAME } from './brand'
 import { confirmLeave } from './unsaved'
 import { hasPermission, setPermissions, usePermissions } from './perms'
 import { canOpenScreen, hasNoWork } from './screenaccess'
-import { MaintenanceHome, MobileMaintenance, isMobileRoute } from './MobileMaintenance'
+import { isMobileRoute } from './mobileroute'
 
 // Màn hình nghiệp vụ tải theo nhu cầu (mỗi màn một chunk): lần mở đầu chỉ tải khung, Tổng quan và màn đang mở.
+const DashboardView = lazy(() => import('./Dashboard').then(m => ({ default: m.DashboardView })))
+const MaintenanceHome = lazy(() => import('./MobileMaintenance').then(m => ({ default: m.MaintenanceHome })))
+const MobileMaintenance = lazy(() => import('./MobileMaintenance').then(m => ({ default: m.MobileMaintenance })))
 const AdminView = lazy(() => import('./Admin').then(m => ({ default: m.AdminView })))
 const AssetsView = lazy(() => import('./Assets').then(m => ({ default: m.AssetsView })))
 const BankingView = lazy(() => import('./Banking').then(m => ({ default: m.BankingView })))
@@ -189,8 +194,8 @@ export default function App() {
   // Cùng màn đang mở: đường 'dựng lại màn' bên dưới có hộp xác nhận riêng, không hỏi hai lần.
   const sameScreenNow = (key: string) => tabRef.current === key
   useEffect(() => {
-    navStore.go = (key, kind, intent) => {
-      if (!(intent && sameScreenNow(key)) && !confirmLeave()) return   // đi sang màn khác khi còn nội dung nhập dở: hỏi trước
+    navStore.go = async (key, kind, intent) => {
+      if (!(intent && sameScreenNow(key)) && !await confirmLeave()) return   // đi sang màn khác khi còn nội dung nhập dở: hỏi trước
       if (key === 'home' || key === 'cycles') { setModuleKey(key); setTab('flow'); return }
       const current = MODULES.find(x => x.key === moduleKeyRef.current)
       // Có chỉ định chiều bán / mua thì vào đúng phân hệ Bán hàng / Mua hàng (màn dùng chung đọc chiều từ phân hệ đang mở).
@@ -204,7 +209,7 @@ export default function App() {
         // Đã đang ở đúng màn: chỉ dựng lại khi ý định khác cái đang mở, và hỏi trước vì nội dung nhập dở chưa lưu sẽ mất.
         if (intentKey === appliedIntent.current) return
         const creates = intent.from || intent.voucherType || intent.stockType || intent.stockTab
-        if (creates ? !window.confirm('Mở lại màn hình này cho chức năng mới? Nội dung đang nhập chưa lưu sẽ bị bỏ.') : !confirmLeave()) return
+        if (creates ? !await askConfirm('Mở lại màn hình này?', 'Màn hình sẽ mở lại cho chức năng mới. Nội dung đang nhập chưa lưu sẽ bị bỏ.', 'Mở lại', true) : !await confirmLeave()) return
         navStore.intent = intent; navStore.intentDest = `${m.key}/${key}`; appliedIntent.current = intentKey
         setNavSeq(n => n + 1)
         return
@@ -255,9 +260,9 @@ export default function App() {
   }, [token, companyId])
 
   // Rời công ty / phiên: đi qua cùng một câu hỏi như khi rời màn.
-  const switchCompany = () => { if (!confirmLeave()) return; session.setCompany(null); setCompanyId(null) }
+  const switchCompany = async () => { if (!await confirmLeave()) return; session.setCompany(null); setCompanyId(null) }
   const logout = async () => {
-    if (!confirmLeave()) return
+    if (!await confirmLeave()) return
     try { await post('/auth/logout') } catch { /* already expired */ }
     session.setToken(null); session.setCompany(null); setCompanyId(null); setLoaded(null); setSystemAdmin(false); setToken(null); setMustChange(false)
   }
@@ -305,7 +310,7 @@ export default function App() {
       </div></div>
     )
   }
-  if (mobile) return <><MobileMaintenance company={`${company.code} – ${company.name}`} onFull={() => { window.location.hash = '' }} onLogout={logout} /><AskHost /></>
+  if (mobile) return <><Suspense fallback={<span className="muted">Đang tải…</span>}><MobileMaintenance company={`${company.code} – ${company.name}`} onFull={() => { window.location.hash = '' }} onLogout={logout} /></Suspense><AskHost /></>
   const can = (key: string) => canOpenScreen(key, hasPermission)
   const modules = MODULES.map(m => ({ ...m, screens: m.screens.filter(can) })).filter((m, i) => (MODULES[i].screens.length === 0 ? can('home') : m.screens.length > 0))
   const module = modules.find(m => m.key === moduleKey) ?? modules[0]
@@ -315,7 +320,7 @@ export default function App() {
   const moduleCount = (m: (typeof MODULES)[number]) => m.screens.reduce((n, k) => n + (work[workKey(m.key, k)] ?? 0), 0)
   const screenEl = (key: string) => can(key) ? SCREENS.find(s => s.key === key)?.el()
     : <div className="msg error" role="alert">Bạn không có quyền mở màn {SCREEN_LABELS[key]} tại công ty này. Cần dùng thì báo quản trị hệ thống.</div>
-  const openModule = (key: string) => { if (!confirmLeave()) return; setModuleKey(key); setTab('flow') }
+  const openModule = async (key: string) => { if (!await confirmLeave()) return; setModuleKey(key); setTab('flow') }
   return (
     <div className="shell">
       <nav className="sidebar" aria-label="Phân hệ">
@@ -329,8 +334,8 @@ export default function App() {
       </nav>
       <div className="content">
         {module.screens.length > 0 && <div className="module-tabs" role="tablist" aria-label={module.label}>
-          <button role="tab" aria-selected={tab === 'flow'} className={tab === 'flow' ? 'active' : ''} onClick={() => { if (confirmLeave()) setTab('flow') }}>Quy trình</button>
-          {module.screens.map(k => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => { if (confirmLeave()) setTab(k) }}>
+          <button role="tab" aria-selected={tab === 'flow'} className={tab === 'flow' ? 'active' : ''} onClick={async () => { if (await confirmLeave()) setTab('flow') }}>Quy trình</button>
+          {module.screens.map(k => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={async () => { if (await confirmLeave()) setTab(k) }}>
             {tabLabel(module.key, k)}{work[workKey(module.key, k)] ? <span className="nav-count">{work[workKey(module.key, k)]}</span> : null}</button>)}
         </div>}
         <main className="main" key={company.id + module.key + tab + ':' + navSeq}>
