@@ -30,7 +30,9 @@ public sealed class ClassificationReviewService(HakDbContext db, ReportService r
     {
         ctx.Require(Permissions.ReportView);
         var (applicable, gaps) = await reports.CoverageAsync(ctx, definitionId, from, to);
-        var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId).Select(a => new { a.Id, a.Code, a.Name, a.ReportTags, a.OpenItemNature }).ToListAsync();
+        var tags = await Regime.RegimeResolver.TagsAsync(db, ctx.CompanyId, to);
+        var accounts = (await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId).Select(a => new { a.Id, a.Code, a.Name, a.OpenItemNature }).ToListAsync())
+            .Select(a => new { a.Id, a.Code, a.Name, ReportTags = tags.GetValueOrDefault(a.Id), a.OpenItemNature }).ToList();
         var byCode = accounts.ToDictionary(a => a.Code, StringComparer.Ordinal);
         var unmapped = !applicable ? [] : gaps.Select(g => new UnmappedAccount(g.AccountCode, byCode[g.AccountCode].Name, g.Closing, g.Taken, g.LineCodes, g.Problem, g.Problem switch
         {

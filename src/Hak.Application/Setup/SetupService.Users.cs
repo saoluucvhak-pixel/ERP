@@ -1,5 +1,6 @@
 using Hak.Application.Common;
 using Hak.Application.Security;
+using Hak.Domain.Catalog;
 using Hak.Domain.Common;
 using Hak.Domain.Regime;
 using Hak.Domain.Security;
@@ -12,6 +13,9 @@ public sealed record UserGrant(Guid CompanyId, string CompanyCode, string RoleCo
 public sealed record UserRow(Guid Id, string UserName, string FullName, bool IsActive, bool IsSystemAdmin, DateTime? LockedUntil, IReadOnlyList<UserGrant> Grants);
 
 public sealed record RoleRow(string Code, string Name, IReadOnlyList<string> Permissions);
+
+/// <summary>Nhãn báo cáo đã dùng đến hết ngày <paramref name="ValidTo"/>.</summary>
+public sealed record AccountTagPeriod(DateOnly ValidTo, string? Tags);
 
 public sealed record RegimeVersionInfo(Guid Id, string Regime, string RegimeName, string Version, DateOnly EffectiveFrom, DateOnly? EffectiveTo, string Status,
     string? VerificationNote, DateTime? VerifiedAt, IReadOnlyList<LegalSourceInput> Sources);
@@ -88,7 +92,8 @@ public sealed partial class SetupService
     /// Sets the report tags of an account (DH, TDT, HCSD, LV, BDSDT, DGL, …) used by financial-statement formulas such as
     /// 131*[DH]. Only the presentation changes, never a posting.
     /// </summary>
-    public async Task SetAccountTagsAsync(SessionContext ctx, Guid accountId, string? tags)
+    /// <param name="from">Ngày nhãn mới bắt đầu áp dụng; kỳ kết thúc trước ngày này vẫn dùng nhãn cũ. Để trống: thay nhãn hiện hành cho mọi kỳ kể từ mốc đổi gần nhất (sửa nhãn đặt sai).</param>
+    public async Task SetAccountTagsAsync(SessionContext ctx, Guid accountId, string? tags, DateOnly? from = null)
     {
         ctx.Require(Permissions.CatalogManage);
         var normalized = NormalizeTags(tags);
@@ -96,13 +101,30 @@ public sealed partial class SetupService
         {
             var acc = await db.Accounts.FirstOrDefaultAsync(a => a.Id == accountId && a.CompanyId == ctx.CompanyId)
                       ?? throw new DomainException(ErrorCodes.AccountNotFound, "Tài khoản không tồn tại.");
-            if (acc.ReportTags == normalized) return;
             var before = acc.ReportTags;
+            if (from is { } start)
+            {
+                var last = start.AddDays(-1);
+                var later = await db.AccountTagHistories.Where(x => x.AccountId == acc.Id && x.ValidTo >= last).OrderBy(x => x.ValidTo).ToListAsync();
+                var old = later.Count > 0 ? later[0].Tags : before;   // nhãn đang áp dụng tại ngày liền trước mốc mới
+                if (before == normalized && later.Count == 0) return;
+                db.AccountTagHistories.RemoveRange(later);
+                await db.SaveChangesAsync();
+                if (old != normalized) db.AccountTagHistories.Add(new AccountTagHistory { Id = Ids.New(), CompanyId = ctx.CompanyId, AccountId = acc.Id, Tags = old, ValidTo = last, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId });
+            }
+            else if (before == normalized) return;
             acc.ReportTags = normalized;
             acc.RowVersion++;
-            await audit.AppendAsync(ctx.CompanyId, ctx, "account.tags", "account", acc.Id.ToString(), new { acc.Code, before, after = normalized }, acc.RowVersion);
+            await audit.AppendAsync(ctx.CompanyId, ctx, "account.tags", "account", acc.Id.ToString(), new { acc.Code, before, after = normalized, from }, acc.RowVersion);
             await db.SaveChangesAsync();
         });
+    }
+
+    /// <summary>Nhãn cũ của một tài khoản kèm ngày cuối còn áp dụng, mốc mới nhất trước.</summary>
+    public async Task<IReadOnlyList<AccountTagPeriod>> AccountTagHistoryAsync(SessionContext ctx, Guid accountId)
+    {
+        ctx.RequireAny(Permissions.ReportView, Permissions.CatalogManage);
+        return await db.AccountTagHistories.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && x.AccountId == accountId).OrderByDescending(x => x.ValidTo).Select(x => new AccountTagPeriod(x.ValidTo, x.Tags)).ToListAsync();
     }
 
     /// <summary>"dh, tdt" → "DH,TDT"; null when empty. Tags are A–Z, 0–9, _ (max 20 chars, 10 tags).</summary>
@@ -235,7 +257,7 @@ public sealed partial class SetupService
         });
     }
 
-    /// <summary>Sets a new password chosen by the administrator (to be changed by the user); clears the lockout and ends sessions.</summary>
+    /// <summary>Sets a new password chosen by the administrator (the user must change it at the next login); clears the lockout and ends sessions.</summary>
     public async Task ResetPasswordAsync(Guid adminId, Guid userId, string newPassword)
     {
         await RequireSystemAdminAsync(adminId);
@@ -244,6 +266,7 @@ public sealed partial class SetupService
         {
             var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId) ?? throw new DomainException(ErrorCodes.NotFound, "Người dùng không tồn tại.");
             user.PasswordHash = PasswordHasher.Hash(newPassword, options.PasswordIterations);
+            user.MustChangePassword = userId != adminId;
             user.FailedLoginCount = 0;
             user.LockedUntil = null;
             await Security.LoginThrottling.ClearAllAsync(db, userId);
@@ -270,6 +293,7 @@ public sealed partial class SetupService
             if (!user.IsSystemAdmin || !user.IsActive)
                 throw new DomainException(ErrorCodes.Forbidden, "Chỉ khôi phục tại máy cho quản trị hệ thống đang hoạt động; người dùng khác do quản trị đặt lại.");
             user.PasswordHash = PasswordHasher.Hash(newPassword, options.PasswordIterations);
+            user.MustChangePassword = false;
             user.FailedLoginCount = 0;
             user.LockedUntil = null;
             await Security.LoginThrottling.ClearAllAsync(db, user.Id);
@@ -314,6 +338,7 @@ public sealed partial class SetupService
         {
             var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId && u.IsActive) ?? throw new DomainException(ErrorCodes.Unauthenticated, "Tài khoản không hợp lệ.");
             user.PasswordHash = PasswordHasher.Hash(newPassword, options.PasswordIterations);
+            user.MustChangePassword = false;
             await Security.LoginThrottling.ResetAsync(db, user, source);
             user.RowVersion++;
             var revoked = await RevokeSessionsAsync(userId, currentSessionId);

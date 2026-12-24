@@ -1926,6 +1926,51 @@ namespace Hak.Data.Migrations
                     b.ToTable("accounts");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Catalog.AccountTagHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("account_id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Tags")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("tags");
+
+                    b.Property<DateOnly>("ValidTo")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("valid_to");
+
+                    b.HasKey("Id")
+                        .HasName("pk_account_tag_histories");
+
+                    b.HasIndex("AccountId", "ValidTo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_account_tag_histories_account_id_valid_to");
+
+                    b.HasIndex("CompanyId", "ValidTo")
+                        .HasDatabaseName("ix_account_tag_histories_company_id_valid_to");
+
+                    b.ToTable("account_tag_histories");
+                });
+
             modelBuilder.Entity("Hak.Domain.Catalog.BusinessPartner", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7060,6 +7105,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("locked_until");
 
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("must_change_password");
+
                     b.Property<string>("NormalizedUserName")
                         .IsRequired()
                         .HasColumnType("TEXT")
@@ -11213,6 +11262,16 @@ namespace Hak.Data.Migrations
                         .HasForeignKey("ParentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_accounts_accounts_parent_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Catalog.AccountTagHistory", b =>
+                {
+                    b.HasOne("Hak.Domain.Catalog.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_account_tag_histories_accounts_account_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Catalog.BusinessPartner", b =>

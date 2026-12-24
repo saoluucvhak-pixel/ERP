@@ -42,6 +42,51 @@ public class ApiTests
         => Assert.Equal(expected, Hak.Api.DecimalAsStringConverter.Canonical(decimal.Parse(stored, System.Globalization.CultureInfo.InvariantCulture)));
 
     [Fact]
+    public async Task NewUserAndResetPassword_MustChangePasswordBeforeAnythingElse()
+    {
+        Directory.CreateDirectory(TestHost.Root);
+        using var pg = TestHost.PostgresServer is null ? null : ScratchPostgresDatabase.Create();
+        await using var f = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseSetting("Hak:Environment", "Test");
+            b.UseSetting("Hak:LoginRateLimitPerMinute", "0");
+            if (pg is null) b.UseSetting("Hak:DatabasePath", Path.Combine(TestHost.Root, $"api-{Guid.NewGuid():N}.db"));
+            else { b.UseSetting("Hak:Provider", "PostgreSQL"); b.UseSetting("ConnectionStrings:Hak", pg.ConnectionString); }
+        });
+        var anon = f.CreateClient();
+        async Task<HttpClient> SignIn(string user, string password)
+            => As(f, (string)(await Json(await anon.PostAsJsonAsync("/api/auth/login", new { userName = user, password })))["token"]!);
+        static async Task<string?> Refused(HttpResponseMessage r)
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
+            return (string?)JsonNode.Parse(await r.Content.ReadAsStringAsync())!["code"];
+        }
+        await Json(await anon.PostAsJsonAsync("/api/setup/bootstrap", new { userName = "admin", fullName = "Admin", password = Pw }));
+        var admin = As(f, await Login(anon, "admin"));   // người tự đặt mật khẩu của mình ở lần chạy đầu: không phải đổi
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/me/companies")).StatusCode);
+        var id = (string)(await Json(await admin.PostAsJsonAsync("/api/admin/users", new { userName = "moi", fullName = "Người mới", password = "Mat-khau-tam-1", isSystemAdmin = true })))["id"]!;
+
+        var first = await SignIn("moi", "Mat-khau-tam-1");
+        Assert.Equal("PASSWORD_CHANGE_REQUIRED", await Refused(await first.GetAsync("/api/me/companies")));
+        Assert.Equal("PASSWORD_CHANGE_REQUIRED", await Refused(await first.GetAsync("/api/admin/users")));
+        Assert.Equal("PASSWORD_CHANGE_REQUIRED", await Refused(await first.PostAsJsonAsync("/api/admin/users", new { userName = "x", fullName = "X", password = Pw })));
+        Assert.True((bool)(await Json(await first.GetAsync("/api/me")))["mustChangePassword"]!);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await first.PostAsJsonAsync("/api/me/password", new { currentPassword = "Mat-khau-tam-1", newPassword = "Mat-khau-tam-1" })).StatusCode);
+        Assert.Equal("PASSWORD_CHANGE_REQUIRED", await Refused(await first.GetAsync("/api/me/companies")));
+        Assert.Equal(HttpStatusCode.NoContent, (await first.PostAsJsonAsync("/api/me/password", new { currentPassword = "Mat-khau-tam-1", newPassword = Pw })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await first.GetAsync("/api/me/companies")).StatusCode);   // cùng phiên, không phải đăng nhập lại
+
+        // Quản trị đặt lại mật khẩu cho người khác: lại là mật khẩu tạm. Tự đặt lại cho mình thì không.
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync($"/api/admin/users/{id}/reset-password", new { newPassword = "Mat-khau-tam-2" })).StatusCode);
+        var second = await SignIn("moi", "Mat-khau-tam-2");
+        Assert.Equal("PASSWORD_CHANGE_REQUIRED", await Refused(await second.GetAsync("/api/me/companies")));
+        Assert.Equal(HttpStatusCode.NoContent, (await second.PostAsync("/api/auth/logout", null)).StatusCode);
+        var adminId = (string)(await Json(await admin.GetAsync("/api/me")))["id"]!;
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync($"/api/admin/users/{adminId}/reset-password", new { newPassword = "Tu-dat-lai-123" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await (await SignIn("admin", "Tu-dat-lai-123")).GetAsync("/api/me/companies")).StatusCode);
+    }
+
+    [Fact]
     public async Task EveryWebApiCall_HasAServerRoute()
     {
         // Mọi đường dẫn API mà giao diện gọi (web/src) phải trùng một route của server: đường dẫn lệch nhau thì màn hình luôn nhận 404
@@ -169,8 +214,8 @@ public class ApiTests
         })))["id"]!;
         var company = (string)(await Json(await admin.PostAsJsonAsync("/api/admin/companies",
             new { code = "API01", name = "Công ty API", functionalCurrency = "VND", regimeVersionId = regime })))["id"]!;
-        var lapId = (string)(await Json(await admin.PostAsJsonAsync("/api/admin/users", new { userName = "lap", fullName = "Lập", password = Pw })))["id"]!;
-        var kttId = (string)(await Json(await admin.PostAsJsonAsync("/api/admin/users", new { userName = "ktt", fullName = "KTT", password = Pw })))["id"]!;
+        var lapId = await FirstLogin.CreateUserAsync(admin, anon, "lap", "Lập", Pw);
+        var kttId = await FirstLogin.CreateUserAsync(admin, anon, "ktt", "KTT", Pw);
         foreach (var (uid, role) in new[] { (lapId, "GL_ACCOUNTANT"), (kttId, "CHIEF_ACCOUNTANT") })
             Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync("/api/admin/grants", new { userId = uid, companyId = company, roleCode = role })).StatusCode);
 
@@ -188,7 +233,7 @@ public class ApiTests
         var rev = (string)(await Json(await ktt.PostAsJsonAsync("/api/accounts", new { code = "REV", name = "Doanh thu" })))["id"]!;
 
         // SEC-02: xuất Excel phải được máy chủ cho phép (kiểm toán nội bộ xem được báo cáo nhưng không có data.export).
-        var ktoanId = (string)(await Json(await admin.PostAsJsonAsync("/api/admin/users", new { userName = "kiemtoan", fullName = "Kiểm toán", password = Pw })))["id"]!;
+        var ktoanId = await FirstLogin.CreateUserAsync(admin, anon, "kiemtoan", "Kiểm toán", Pw);
         await admin.PostAsJsonAsync("/api/admin/grants", new { userId = ktoanId, companyId = company, roleCode = "INTERNAL_AUDITOR" });
         var kiemtoan = As(f, await Login(anon, "kiemtoan"), company);
         var export = new { fileName = "So_cai_2026", sheet = "Sổ cái", rows = 3 };

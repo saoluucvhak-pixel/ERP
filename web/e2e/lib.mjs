@@ -15,6 +15,14 @@ export const call = async (method, path, body, token, company) => {
   return text ? JSON.parse(text) : null
 }
 
+/** Người dùng mới như thật: quản trị giao mật khẩu tạm, người dùng đổi sang `password` ở lần đăng nhập đầu. */
+export async function addUser(admin, userName, fullName, password) {
+  const temporary = `Tam-${password}`
+  const { id } = await call('POST', '/admin/users', { userName, fullName, password: temporary }, admin)
+  await call('POST', '/me/password', { currentPassword: temporary, newPassword: password }, (await call('POST', '/auth/login', { userName, password: temporary })).token)
+  return id
+}
+
 export let browser, ctx
 // Không ngủ cố định: mỗi bước chờ ĐÚNG phần tử / trạng thái mà bước sau cần (Playwright tự đợi tới hạn 30 giây rồi báo lỗi cụ thể).
 export const visible = (page, selector, opts) => page.locator(selector, opts).first().waitFor({ state: 'visible' })

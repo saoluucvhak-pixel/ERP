@@ -341,7 +341,11 @@ public class TaxDossierTests
         Assert.Equal<(decimal?, decimal?, decimal?)>((65_000_000m, 0m, 25_000_000m), (w.IncomeBeforeLoss, w.Losses[0].Suggested, w.Losses[1].Suggested));
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => k.Cit.UseLossAsync(k.Maker, new(expired, 2026, 1))));
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => k.Cit.UseLossAsync(k.Maker, new(loss, 2026, 25_000_001))));
+        var part = await k.Cit.UseLossAsync(k.Maker, new(loss, 2026, 5_000_000));
+        Assert.Contains("Còn 20.000.000 đồng", (await k.Cit.SourcesAsync(k.Maker, 2026))["CIT.LOSS"].Note);   // chuyển thiếu thì nhắc, không chặn
+        await k.Cit.VoidAsync(k.Maker, "use", part, "Nhập thiếu");
         var use = await k.Cit.UseLossAsync(k.Maker, new(loss, 2026, 25_000_000));
+        Assert.DoesNotContain("Còn", (await k.Cit.SourcesAsync(k.Maker, 2026))["CIT.LOSS"].Note);
         Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => k.Cit.VoidAsync(k.Maker, "loss", loss, "x")));
 
         Assert.Contains("loại kỳ", await MessageOf(() => k.Tax.CreateAsync(k.Maker, new(Cit80, D(1, 1), D(3, 31)))));

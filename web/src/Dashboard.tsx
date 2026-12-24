@@ -11,13 +11,16 @@ import { addMoney, formatDate, formatMoney, today } from './money'
 
 interface TbRow { accountId: string; accountCode: string; accountName: string; closingDebit: string; closingCredit: string }
 interface Aging { bucketLabels: string[]; rows: { notDue: string; buckets: string[] }[] }
-interface PlanBucket { label: string; inflow: string; inflowDocs: number; outflow: string; outflowAccepted: string; outflowDocs: number; net: string; closingCash: string }
-interface Plan { openingCash: string; buckets: PlanBucket[]; totalInflow: string; totalOutflow: string; endingCash: string }
+interface PlanBucket { label: string; inflow: string; inflowDocs: number; outflow: string; outflowAccepted: string; outflowDocs: number; net: string; closingCash: string; foreign: { currency: string; inflow: string; outflow: string }[] }
+interface Plan { openingCash: string; buckets: PlanBucket[]; totalInflow: string; totalOutflow: string; endingCash: string; notes: string[] }
 interface Counts { draft: number | null; submitted: number | null; approved: number | null; stockDrafts: number | null }
 
 function Bar({ value, max, tone = 'var(--accent, #2b6cb0)' }: { value: string; max: string; tone?: string }) {
   return <div style={{ background: 'var(--line)', borderRadius: 3, height: 8, minWidth: 80 }}><div style={{ width: `${pct(value, max)}%`, background: tone, height: 8, borderRadius: 3 }} /></div>
 }
+
+/** Phần ngoại tệ nằm trong số thu hoặc chi của một khoảng, vd "1.000 USD". */
+const foreignPart = (b: PlanBucket, side: 'inflow' | 'outflow') => b.foreign.filter(f => f[side] !== '0').map(f => `${formatMoney(f[side])} ${f.currency}`).join(', ')
 
 /** Tổng quan: số dư tiền, công nợ, tuổi nợ, việc đang chờ, tình trạng kiểm soát. Chỉ đọc; mục nào người dùng không đủ quyền xem thì hiện "—". */
 export function DashboardView() {
@@ -108,21 +111,22 @@ export function DashboardView() {
       {plan && <div className="panel">
         <div className="toolbar">
           <strong>Kế hoạch tiền theo ngày đáo hạn</strong>
-          <span className="muted">dự báo từ hạn thanh toán của hóa đơn bán và mua còn nợ; số dư đầu = tiền mặt + ngân hàng đã ghi sổ ({formatMoney(plan.openingCash)})</span>
+          <span className="muted">dự báo từ hạn thanh toán của hóa đơn bán, mua còn nợ và lịch trả nợ vay; khoản ngoại tệ tính theo giá trị ghi sổ, tiền thực nhận hoặc thực chi theo tỷ giá ngày thanh toán; số dư đầu = tiền mặt + ngân hàng đã ghi sổ ({formatMoney(plan.openingCash)})</span>
           <ExportButton fileName={`Ke_hoach_tien_${asOf}`} sheet="Kế hoạch tiền" title="Kế hoạch tiền theo ngày đáo hạn" subtitle={`Từ ngày ${asOf.split('-').reverse().join('/')}, số dư tiền đầu kỳ ${formatMoney(plan.openingCash)}`}
-            columns={[{ header: 'Khoảng thời gian', width: 30 }, { header: 'Thu dự kiến', numeric: true }, { header: 'Chi dự kiến', numeric: true }, { header: 'Trong đó đã chấp nhận chi', numeric: true }, { header: 'Thu − chi', numeric: true }, { header: 'Số dư tiền cuối khoảng', numeric: true }]}
-            rows={plan.buckets.map(b => [b.label, b.inflow, b.outflow, b.outflowAccepted, b.net, b.closingCash])} />
+            columns={[{ header: 'Khoảng thời gian', width: 30 }, { header: 'Thu dự kiến', numeric: true }, { header: 'Chi dự kiến', numeric: true }, { header: 'Trong đó đã chấp nhận chi', numeric: true }, { header: 'Thu − chi', numeric: true }, { header: 'Số dư tiền cuối khoảng', numeric: true }, { header: 'Trong đó thu ngoại tệ' }, { header: 'Trong đó chi ngoại tệ' }]}
+            rows={plan.buckets.map(b => [b.label, b.inflow, b.outflow, b.outflowAccepted, b.net, b.closingCash, foreignPart(b, 'inflow'), foreignPart(b, 'outflow')])} />
         </div>
         <table className="grid">
           <thead><tr><th>Khoảng thời gian</th><th className="num">Thu dự kiến</th><th className="num">Chi dự kiến</th><th className="num">Đã chấp nhận chi</th><th className="num">Số dư tiền cuối khoảng</th></tr></thead>
           <tbody>{plan.buckets.map(b => (
             <tr key={b.label} style={{ cursor: b.inflowDocs + b.outflowDocs > 0 ? 'pointer' : undefined }} onClick={() => b.outflowDocs > 0 ? navStore.go?.('procurement', 'Purchase') : b.inflowDocs > 0 ? navStore.go?.('revenue', 'Sales') : undefined}>
-              <td>{b.label}</td><td className="num">{b.inflow === '0' ? '' : `${formatMoney(b.inflow)} (${b.inflowDocs})`}</td><td className="num">{b.outflow === '0' ? '' : `${formatMoney(b.outflow)} (${b.outflowDocs})`}</td>
+              <td>{b.label}</td><td className="num">{b.inflow === '0' ? '' : `${formatMoney(b.inflow)} (${b.inflowDocs})`}{foreignPart(b, 'inflow') && <div className="muted">gồm {foreignPart(b, 'inflow')}</div>}</td><td className="num">{b.outflow === '0' ? '' : `${formatMoney(b.outflow)} (${b.outflowDocs})`}{foreignPart(b, 'outflow') && <div className="muted">gồm {foreignPart(b, 'outflow')}</div>}</td>
               <td className="num">{b.outflowAccepted === '0' ? '' : formatMoney(b.outflowAccepted)}</td>
               <td className="num" style={{ color: b.closingCash.startsWith('-') ? 'var(--danger)' : undefined, fontWeight: 600 }}>{formatMoney(b.closingCash)}</td></tr>))}
           </tbody>
           <tfoot><tr><td>Cộng</td><td className="num">{formatMoney(plan.totalInflow)}</td><td className="num">{formatMoney(plan.totalOutflow)}</td><td /><td className="num">{formatMoney(plan.endingCash)}</td></tr></tfoot>
         </table>
+        {plan.notes.map((n, i) => <p key={i} className="muted">{n}</p>)}
         {plan.buckets.some(b => b.closingCash.startsWith('-')) && <p style={{ color: 'var(--danger)' }}>Số dư tiền dự kiến âm ở một khoảng: cần chuẩn bị tiền, vay hoặc đàm phán lại hạn thanh toán.</p>}
       </div>}
 

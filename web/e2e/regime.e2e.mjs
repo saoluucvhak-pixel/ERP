@@ -1,7 +1,7 @@
 // V13 mục 12: công ty theo TT133 nhập danh mục đề xuất, nạp bộ mẫu DNN, rồi chuyển sang TT99 từ đầu năm sau bằng hai người khác nhau.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { browser, call, creds, goScreen, labelled, opened, visible, WEB } from './lib.mjs'
+import { addUser, browser, call, creds, goScreen, labelled, opened, visible, WEB } from './lib.mjs'
 
 const PW = 'E2e-Regime-Pass-1'
 
@@ -26,7 +26,7 @@ test('Công ty TT133: danh mục đề xuất, bộ mẫu DNN, chuyển sang TT9
   const tt133 = await version('TT133', 'Chế độ doanh nghiệp nhỏ và vừa', '2016', '2017-01-01'); await version('TT99', 'Chế độ kế toán doanh nghiệp', '2025', '2026-01-01')
   const company = (await call('POST', '/admin/companies', { code, name: 'Công ty nhỏ', taxCode: null, functionalCurrency: 'VND', regimeVersionId: tt133 }, admin)).id
   for (const userName of [lap, duyet]) {
-    const userId = (await call('POST', '/admin/users', { userName, fullName: userName, password: PW }, admin)).id
+    const userId = await addUser(admin, userName, userName, PW)
     for (const roleCode of ['ADMIN', 'CHIEF_ACCOUNTANT']) await call('POST', '/admin/grants', { userId, companyId: company, roleCode }, admin)
   }
   const token = async u => (await call('POST', '/auth/login', { userName: u, password: PW })).token

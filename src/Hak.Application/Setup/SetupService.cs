@@ -92,6 +92,7 @@ public sealed partial class SetupService(HakDbContext db, AuditService audit, IC
         {
             Id = Ids.New(), UserName = userName.Trim(), NormalizedUserName = norm, FullName = fullName,
             PasswordHash = PasswordHasher.Hash(password, options.PasswordIterations), IsSystemAdmin = isSystemAdmin, CreatedAt = clock.UtcNow,
+            MustChangePassword = adminId is not null,   // quản trị đầu tiên tự đặt mật khẩu của mình
         };
         await db.InTransactionAsync(async () =>
         {

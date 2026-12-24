@@ -7,6 +7,7 @@
 | `2026-12-23-v13-tt133.md` | Có — bộ TT133, chế độ theo năm, chuyển chế độ: căn cứ, cách làm, phần còn mở |
 | `accounting-calculations.md`, `closing-tax-financial-statements.md` | Có — cách tính, kết chuyển, khóa sổ, thuế, báo cáo; ca kiểm thử tương ứng |
 | `2026-12-24-v13-leftovers.md` | Có — hóa đơn mua ngoại tệ trong hàng chờ thanh toán, cảnh báo tên danh mục gần trùng |
+| `2026-12-24-v13-remaining.md` | Có — ngoại tệ trong kế hoạch tiền, đổi mật khẩu lần đầu, B01a-DN, nhãn theo ngày, in trọn bộ, hạn chuyển lỗ |
 | `BUG_REGISTER.md` | Có — sổ lỗi, trạng thái từng lỗi |
 | `TEST_EVIDENCE.md` | Có — bằng chứng đã chạy và chưa chạy |
 | `ERP_AUDIT_REPORT.md` | Chưa viết đủ — tổng hợp khi hết đợt sửa |

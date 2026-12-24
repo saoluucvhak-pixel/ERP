@@ -69,11 +69,11 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
             .Where(i => i.CompanyId == ctx.CompanyId && i.Kind == InvoiceKind.Purchase && i.Purpose == InvoicePurpose.Normal
                         && i.Status == InvoiceStatus.Posted && i.VoucherId != null && i.PostingDate <= asOf).ToListAsync();
         var lines = await PayableLinesAsync(ctx.CompanyId, ap, invoices);
-        var open = (await settlement.OpenItemsAsync(ctx, ap, null, asOf)).ToDictionary(o => o.JournalLineId);
+        var open = SettlementService.ByOriginalLine(await settlement.OpenItemsAsync(ctx, ap, null, asOf));
         var accept = await ActiveAcceptancesAsync(ctx.CompanyId);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id);
         var orderStatus = await OrderStatusesAsync(accept.Values.Select(a => a.PaymentOrderId).OfType<Guid>().ToList());
-        var pending = await PendingVouchersAsync(ctx.CompanyId, lines.Values.Where(l => l.IsForeign).ToList());
+        var pending = await PendingVouchersAsync(ctx.CompanyId, lines.Values.Where(l => l.IsForeign).ToList(), open);
         var matcher = new PurchaseMatchService(db);
         var approvedHashes = (await db.PurchaseVarianceApprovals.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && x.Status == VarianceApprovalStatus.Active)
             .Select(x => new { x.InvoiceId, x.SnapshotHash }).ToListAsync()).Select(x => (x.InvoiceId, x.SnapshotHash)).ToHashSet();
@@ -91,7 +91,7 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
             rows.Add(new PayableQueueRow(inv.Id, inv.Number, inv.InvoiceSeries, inv.InvoiceNo, inv.InvoiceDate, inv.DueDate, inv.PartnerId, p.Code, p.Name,
                 line.Total, left.Open, inv.Lines.Any(l => l.StockDocumentId != null), inv.Lines.Any(l => l.OrderId != null),
                 acc?.Id, acc is null ? Stages.NotAccepted : StageOf(acc, acc.PaymentOrderId is { } o ? orderStatus.GetValueOrDefault(o) : null, left.HasOpen, voucher is not null),
-                match.BlockingCount, match.Flags.Select(f => f.Message).ToList(), match.BlockingCount > 0 && approvedHashes.Contains((inv.Id, match.SnapshotHash)), line.Main.Id,
+                match.BlockingCount, match.Flags.Select(f => f.Message).ToList(), match.BlockingCount > 0 && approvedHashes.Contains((inv.Id, match.SnapshotHash)), open.GetValueOrDefault(line.Main.Id)?.JournalLineId ?? line.Main.Id,
                 line.Main.ForeignCurrency, line.Main.ForeignAmount, left.Foreign, left.FunctionalPart, line.Functional?.Id, ap, voucher?.Id, voucher?.Number, acc?.Amount));
         }
         return rows.OrderBy(r => r.DueDate ?? DateOnly.MaxValue).ThenBy(r => r.InvoiceDate).ThenBy(r => r.Number, StringComparer.Ordinal).ToList();
@@ -109,9 +109,9 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
         var pos = await db.PaymentOrders.AsNoTracking().Where(o => list.Select(a => a.PaymentOrderId).Contains(o.Id)).ToDictionaryAsync(o => o.Id);
         var asOf = clock.Today();
         var ap = await RoleAccountAsync(ctx.CompanyId, "AP_TRADE");
-        var open = ap is null ? [] : (await settlement.OpenItemsAsync(ctx, ap.Value, null, asOf, includeSettled: true)).ToDictionary(o => o.JournalLineId);
+        var open = ap is null ? [] : SettlementService.ByOriginalLine(await settlement.OpenItemsAsync(ctx, ap.Value, null, asOf, includeSettled: true));
         var lines = ap is null ? [] : await PayableLinesAsync(ctx.CompanyId, ap.Value, invs.Values.Where(i => i.VoucherId != null).ToList());
-        var pending = await PendingVouchersAsync(ctx.CompanyId, lines.Values.Where(l => l.IsForeign).ToList());
+        var pending = await PendingVouchersAsync(ctx.CompanyId, lines.Values.Where(l => l.IsForeign).ToList(), open);
         return list.Select(a =>
         {
             var inv = invs[a.InvoiceId]; pos.TryGetValue(a.PaymentOrderId ?? Guid.Empty, out var po);
@@ -169,7 +169,7 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
                        ?? throw new DomainException(ErrorCodes.NotFound, "Không tìm thấy dòng công nợ phải trả của hóa đơn.");
             var today = clock.Today();
             var asOf = today > inv.PostingDate ? today : inv.PostingDate;
-            var left = Remaining(line, (await settlement.OpenItemsAsync(ctx, ap, inv.PartnerId, asOf)).ToDictionary(o => o.JournalLineId));
+            var left = Remaining(line, SettlementService.ByOriginalLine(await settlement.OpenItemsAsync(ctx, ap, inv.PartnerId, asOf)));
             if (!left.HasOpen)
                 throw await active.AnyAsync() ? new DomainException(ErrorCodes.DuplicateSource, "Hóa đơn đã được chấp nhận và thanh toán đủ.")
                     : new DomainException(ErrorCodes.InvalidStateTransition, "Hóa đơn không còn khoản phải trả.");
@@ -275,7 +275,8 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
             }
             var inv = await db.CommercialInvoices.AsNoTracking().FirstAsync(i => i.Id == acc.InvoiceId);
             if (inv.Currency is not null && await RoleAccountAsync(ctx.CompanyId, "AP_TRADE") is { } ap
-                && (await PendingVouchersAsync(ctx.CompanyId, (await PayableLinesAsync(ctx.CompanyId, ap, [inv])).Values.ToList())).Values.FirstOrDefault() is { } voucher)
+                && (await PendingVouchersAsync(ctx.CompanyId, (await PayableLinesAsync(ctx.CompanyId, ap, [inv])).Values.ToList(),
+                    SettlementService.ByOriginalLine(await settlement.OpenItemsAsync(ctx, ap, inv.PartnerId, DateOnly.MaxValue, includeSettled: true)))).Values.FirstOrDefault() is { } voucher)
                 throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn đã có chứng từ chi {voucher.Number} chờ ghi sổ; hủy chứng từ đó trước.");
             var tracked = await db.PaymentAcceptances.FirstAsync(a => a.Id == id);
             tracked.Status = to; tracked.ClosedBy = ctx.UserId; tracked.ClosedAt = clock.UtcNow; tracked.CloseReason = reason.Trim(); tracked.RowVersion++;
@@ -357,17 +358,19 @@ public sealed class PaymentAcceptanceService(HakDbContext db, PaymentOrderServic
     }
 
     /// <summary>Chứng từ chi đã lập nhưng chưa ghi sổ cho hóa đơn ngoại tệ (cả phần nguyên tệ lẫn phần thuế), theo dòng nguyên tệ.</summary>
-    private async Task<Dictionary<Guid, PendingVoucher>> PendingVouchersAsync(Guid companyId, IReadOnlyList<PayableLines> lines)
+    private async Task<Dictionary<Guid, PendingVoucher>> PendingVouchersAsync(Guid companyId, IReadOnlyList<PayableLines> lines, IReadOnlyDictionary<Guid, OpenItem> open)
     {
         if (lines.Count == 0) return [];
-        var ids = lines.SelectMany(l => new[] { l.Main.Id, l.Functional?.Id ?? l.Main.Id }).Distinct().ToList();
+        // Sau đánh giá lại, chứng từ chi trỏ vào dòng đã mở lại chứ không phải dòng gốc của hóa đơn.
+        Guid Current(PayableLines l) => open.GetValueOrDefault(l.Main.Id)?.JournalLineId ?? l.Main.Id;
+        var ids = lines.SelectMany(l => new[] { l.Main.Id, Current(l), l.Functional?.Id ?? l.Main.Id }).Distinct().ToList();
         var rows = await (from v in db.Vouchers.AsNoTracking().Where(v => v.CompanyId == companyId && (v.Status == VoucherStatus.Draft || v.Status == VoucherStatus.Submitted || v.Status == VoucherStatus.Approved))
                           from l in v.Lines where l.SettleJournalLineId != null && ids.Contains(l.SettleJournalLineId.Value)
                           orderby v.Number select new { LineId = l.SettleJournalLineId!.Value, v.Id, v.Number }).ToListAsync();
         var byLine = rows.ToLookup(r => r.LineId, r => new PendingVoucher(r.Id, r.Number));
         var result = new Dictionary<Guid, PendingVoucher>();
         foreach (var l in lines)
-            if ((byLine[l.Main.Id].FirstOrDefault() ?? (l.Functional is { } f ? byLine[f.Id].FirstOrDefault() : null)) is { } v) result[l.Main.Id] = v;
+            if ((byLine[Current(l)].FirstOrDefault() ?? byLine[l.Main.Id].FirstOrDefault() ?? (l.Functional is { } f ? byLine[f.Id].FirstOrDefault() : null)) is { } v) result[l.Main.Id] = v;
         return result;
     }
 

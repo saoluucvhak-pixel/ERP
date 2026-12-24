@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { WEB, browser, call, creds, ctx, open, opened, selected, visible } from './lib.mjs'
+import { WEB, addUser, browser, call, creds, ctx, open, opened, selected, visible } from './lib.mjs'
 
 test('Retry ownership: server commits, response is lost, new login and reload do not replay the old write', async () => {
   const page = await open('ktt')
@@ -270,7 +270,7 @@ test('Cảnh báo nội dung nhập dở: đổi phân hệ khi đang nhập phi
 test('data.export: người chỉ có quyền xem (kiểm toán nội bộ) không thấy nút Xuất Excel, kế toán trưởng thấy', async () => {
   const admin = (await call('POST', '/auth/login', { userName: 'admin', password: creds.users.admin })).token
   const pw = 'E2e-Password-123'
-  const u = await call('POST', '/admin/users', { userName: 'e2eaudit', fullName: 'Kiểm toán E2E', password: pw }, admin)
+  const u = { id: await addUser(admin, 'e2eaudit', 'Kiểm toán E2E', pw) }
   await call('POST', '/admin/grants', { userId: u.id, companyId: ctx.company, roleCode: 'INTERNAL_AUDITOR' }, admin)
   const openAs = async (user, password) => {
     const page = await browser.newPage(); page.on('dialog', d => d.accept())

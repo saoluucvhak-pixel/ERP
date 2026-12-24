@@ -1,8 +1,10 @@
+using System.Text.Json;
 using Hak.Application.Audit;
 using Hak.Application.Common;
 using Hak.Application.Security;
 using Hak.Data;
 using Hak.Domain.Common;
+using Hak.Domain.Fx;
 using Hak.Domain.Loans;
 using Hak.Domain.Security;
 using Hak.Domain.Vouchers;
@@ -14,7 +16,11 @@ public enum ScheduleStatus { Pending, Paid, Overdue }
 
 public sealed record ScheduleRow(Guid Id, DateOnly DueDate, decimal PrincipalDue, decimal InterestDue, decimal PrincipalOpen, ScheduleStatus Status, string? Note);
 
-public sealed record UpcomingRepayment(Guid LoanId, string LoanCode, DateOnly DueDate, decimal PrincipalOpen, decimal InterestDue, ScheduleStatus Status)
+/// <param name="Currency">Loại tiền của khế ước (null là tiền hạch toán); gốc, lãi và Total theo loại tiền này.</param>
+/// <param name="Rate">Tỷ giá quy đổi; null khi khế ước ngoại tệ chưa giải ngân và chưa có tỷ giá đánh giá lại.</param>
+/// <param name="Functional">Total quy đổi ra tiền hạch toán; null khi chưa có tỷ giá.</param>
+public sealed record UpcomingRepayment(Guid LoanId, string LoanCode, DateOnly DueDate, decimal PrincipalOpen, decimal InterestDue, ScheduleStatus Status,
+    string? Currency = null, decimal? Rate = 1, decimal? Functional = null)
 {
     public decimal Total => PrincipalOpen + InterestDue;
 }
@@ -65,16 +71,45 @@ public sealed class LoanScheduleService(HakDbContext db, AuditService audit, ICl
         return await ListCoreAsync(await LoadAsync(ctx, loanId), asOf);
     }
 
-    /// <summary>Các kỳ trả nợ chưa trả của khế ước VND đang hiệu lực (cho kế hoạch tiền): gốc còn phải trả và lãi kỳ, kể cả quá hạn.</summary>
+    /// <summary>
+    /// Các kỳ trả nợ chưa trả của khế ước đang hiệu lực (cho kế hoạch tiền): gốc còn phải trả và lãi kỳ, kể cả quá hạn. Khế ước ngoại tệ quy đổi theo tỷ giá dư Có của
+    /// lần đánh giá lại gần nhất đến <paramref name="asOf"/>; chưa đánh giá lại thì theo tỷ giá nhận nợ bình quân của các lần giải ngân.
+    /// </summary>
     public async Task<IReadOnlyList<UpcomingRepayment>> UpcomingAsync(SessionContext ctx, DateOnly asOf)
     {
         ctx.Require(Permissions.ReportView);
-        var loans = await db.LoanContracts.AsNoTracking().Include(l => l.Rates).Where(l => l.CompanyId == ctx.CompanyId && l.Status == LoanStatus.Active && l.Currency == null).ToListAsync();
+        var loans = await db.LoanContracts.AsNoTracking().Include(l => l.Rates).Where(l => l.CompanyId == ctx.CompanyId && l.Status == LoanStatus.Active).ToListAsync();
+        var dp = await db.Currencies.Where(c => db.Companies.Any(x => x.Id == ctx.CompanyId && x.FunctionalCurrency == c.Code)).Select(c => c.DecimalPlaces).FirstAsync();
+        var closing = loans.Any(l => l.Currency is not null) ? await ClosingRatesAsync(ctx.CompanyId, asOf) : [];
         var result = new List<UpcomingRepayment>();
         foreach (var l in loans)
+        {
+            var rate = l.Currency is null ? 1 : closing.TryGetValue(l.Currency, out var c) ? c : await DrawdownRateAsync(l, asOf);
             foreach (var r in await ListCoreAsync(l, asOf))
-                if (r.Status != ScheduleStatus.Paid) result.Add(new UpcomingRepayment(l.Id, l.Code, r.DueDate, r.PrincipalOpen, r.InterestDue, r.Status));
+                if (r.Status != ScheduleStatus.Paid)
+                    result.Add(new UpcomingRepayment(l.Id, l.Code, r.DueDate, r.PrincipalOpen, r.InterestDue, r.Status, l.Currency, rate,
+                        rate is { } x ? MoneyMath.Convert(r.PrincipalOpen + r.InterestDue, x, dp) : null));
+        }
         return result.OrderBy(r => r.DueDate).ToList();
+    }
+
+    /// <summary>Tỷ giá dư Có theo loại tiền của lần đánh giá lại gần nhất còn hiệu lực đến ngày xem.</summary>
+    private async Task<Dictionary<string, decimal>> ClosingRatesAsync(Guid companyId, DateOnly asOf)
+    {
+        var runs = await db.FxRevaluationRuns.AsNoTracking().Where(r => r.CompanyId == companyId && r.Status == FxRunStatus.Active && r.RevaluationDate <= asOf)
+            .OrderByDescending(r => r.RevaluationDate).Select(r => r.RatesJson).ToListAsync();
+        var result = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rate in runs.SelectMany(json => JsonSerializer.Deserialize<List<FxRate>>(json) ?? [])) result.TryAdd(rate.Currency, rate.CreditBalanceRate);
+        return result;
+    }
+
+    private async Task<decimal?> DrawdownRateAsync(LoanContract loan, DateOnly asOf)
+    {
+        var drawn = await (from k in db.LoanLinks join l in db.JournalLines on k.JournalLineId equals l.Id
+                           join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id
+                           where k.LoanId == loan.Id && v.Status == VoucherStatus.Posted && l.Side == Side.Credit && l.PostingDate <= asOf select new { l.Amount, l.ForeignAmount }).ToListAsync();
+        var foreign = drawn.Sum(d => d.ForeignAmount ?? 0);
+        return foreign == 0 ? null : drawn.Sum(d => d.Amount) / foreign;
     }
 
     private async Task<IReadOnlyList<ScheduleRow>> ListCoreAsync(LoanContract loan, DateOnly asOf)
@@ -82,8 +117,9 @@ public sealed class LoanScheduleService(HakDbContext db, AuditService audit, ICl
         var items = await db.LoanScheduleItems.AsNoTracking().Where(s => s.LoanId == loan.Id).OrderBy(s => s.DueDate).ToListAsync();
         var repaid = await (from k in db.LoanLinks join l in db.JournalLines on k.JournalLineId equals l.Id
                             join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id
-                            where k.LoanId == loan.Id && v.Status == VoucherStatus.Posted && l.Side == Side.Debit select l.Amount).ToListAsync();
-        var left = repaid.Sum();   // gốc đã trả, phân bổ dần cho các kỳ theo thứ tự đến hạn
+                            where k.LoanId == loan.Id && v.Status == VoucherStatus.Posted && l.Side == Side.Debit select new { l.Amount, l.ForeignAmount }).ToListAsync();
+        // Lịch của khế ước ngoại tệ tính bằng nguyên tệ nên so với số nguyên tệ đã trả, không so với số quy đổi.
+        var left = repaid.Sum(r => loan.Currency is null ? r.Amount : r.ForeignAmount ?? 0);   // gốc đã trả, phân bổ dần cho các kỳ theo thứ tự đến hạn
         var rows = new List<ScheduleRow>();
         foreach (var s in items)
         {

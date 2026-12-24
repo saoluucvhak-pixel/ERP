@@ -41,7 +41,7 @@ public class VersionRequiredEndpointTests
             sources = new[] { new { ruleGroup = "TEST", documentNo = "TEST-FIXTURE" } },
         })))["id"]!;
         var company = (string)(await Json(await admin.PostAsJsonAsync("/api/admin/companies", new { code = "VER01", name = "Công ty phiên bản", functionalCurrency = "VND", regimeVersionId = regime })))["id"]!;
-        var uid = (string)(await Json(await admin.PostAsJsonAsync("/api/admin/users", new { userName = "ktt", fullName = "KTT", password = Pw })))["id"]!;
+        var uid = await FirstLogin.CreateUserAsync(admin, anon, "ktt", "KTT", Pw);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync("/api/admin/grants", new { userId = uid, companyId = company, roleCode = "CHIEF_ACCOUNTANT" })).StatusCode);
         var ktt = As((string)(await Json(await anon.PostAsJsonAsync("/api/auth/login", new { userName = "ktt", password = Pw })))["token"]!, company);
 

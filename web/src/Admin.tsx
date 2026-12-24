@@ -210,7 +210,7 @@ function Users({ me, reload }: { me: Me; reload: number }) {
       note: `Công ty ${selfApproval.map(c => c.code).join(', ')} đang cho một người vừa lập vừa duyệt. Nên bật "người lập khác người duyệt" ở Thiết lập → Quy trình duyệt, và xem lại chứng từ đang chờ duyệt.\nNgười mới chưa có quyền gì cho tới khi được cấp vai trò. Chính sách hiện tại giữ nguyên cho tới khi bạn đổi.` })) return
     run(async () => {
       const u = await post<{ id: string }>('/admin/users', form)
-      setInfo(`Đã tạo người dùng ${form.userName}. Người này chưa có quyền: chọn công ty và vai trò ở phần dưới rồi bấm Cấp.`)
+      setInfo(`Đã tạo người dùng ${form.userName}. Lần đăng nhập đầu người này phải tự đổi mật khẩu. Người này chưa có quyền: chọn công ty và vai trò ở phần dưới rồi bấm Cấp.`)
       setForm({ userName: '', fullName: '', password: '' }); setGrant({ userId: u.id, companyId: '', roleCode: '' }); await load()
     })
   }
@@ -233,7 +233,7 @@ function Users({ me, reload }: { me: Me; reload: number }) {
             {u.grants.length > 0 && <button aria-expanded={shown === u.id} onClick={() => setShown(x => (x === u.id ? null : u.id))}>Quyền thực tế</button>}
             {u.id !== me.id && <button disabled={busy} onClick={async () => { const reason = await askText(u.isActive ? 'Lý do khóa tài khoản:' : 'Lý do mở khóa:')
               if (reason) act(() => post(`/admin/users/${u.id}/active`, { active: !u.isActive, reason }), u.isActive ? 'Đã khóa tài khoản và đóng mọi phiên.' : 'Đã mở khóa.') }}>{u.isActive ? 'Khóa' : 'Mở khóa'}</button>}
-            <button disabled={busy} onClick={async () => { const p = await askText(`Mật khẩu tạm cho ${u.userName}`, '', { type: 'password', note: 'Giao trực tiếp cho người dùng; người dùng đổi lại sau khi đăng nhập.' })
+            <button disabled={busy} onClick={async () => { const p = await askText(`Mật khẩu tạm cho ${u.userName}`, '', { type: 'password', note: 'Giao trực tiếp cho người dùng; lần đăng nhập tới người dùng phải đổi mật khẩu rồi mới làm việc được.' })
               if (p) act(() => post(`/admin/users/${u.id}/reset-password`, { newPassword: p }), 'Đã đặt lại mật khẩu và đóng các phiên.') }}>Đặt lại mật khẩu</button>
           </td></tr>)}</tbody></table></div>
 

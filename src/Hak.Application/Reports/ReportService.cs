@@ -303,8 +303,8 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
                 g.Where(r => !r.Before && r.Rev && r.Side == Domain.Vouchers.Side.Credit).Sum(r => r.Total)))
             .ToList();
         if (restateAt is { } at) facts.AddRange(await SplitAdjustmentsAsync(companyId, toDate, at, CodeOf));
-        var tags = (await db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId && a.ReportTags != null).Select(a => new { a.Id, a.ReportTags }).ToListAsync())
-            .ToDictionary(a => CodeOf(a.Id), a => (IReadOnlySet<string>)a.ReportTags!.Split(',').ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+        var tags = (await Regime.RegimeResolver.TagsAsync(db, companyId, restateAt ?? toDate))
+            .ToDictionary(a => CodeOf(a.Key), a => (IReadOnlySet<string>)a.Value.Split(',').ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
         var grossByPartner = (await db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId && a.BalanceDisplay == Domain.Catalog.BalanceDisplay.GrossByPartner)
             .Select(a => a.Id).ToListAsync()).Select(CodeOf).ToHashSet(StringComparer.Ordinal);
         return new ReportFacts(facts, () =>

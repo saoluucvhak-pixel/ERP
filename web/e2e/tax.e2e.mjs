@@ -1,7 +1,7 @@
 // Hồ sơ thuế (V13 mục 14): lập, nhập số có lý do, người khác soát và duyệt, ghi nhận nộp rồi khóa; nối chứng từ nộp; quyền xuất và quyền xem lương.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { WEB, browser, call, ctx, goScreen, isoToday, opened, postedJournal, visible } from './lib.mjs'
+import { WEB, addUser, browser, call, ctx, goScreen, isoToday, opened, postedJournal, visible } from './lib.mjs'
 
 const YEAR = isoToday().slice(0, 4), MONTH = isoToday().slice(5, 7)
 let n = 0
@@ -10,7 +10,7 @@ async function person(permissions) {
   const admin = await ctx.login('admin'), tag = `T${Date.now().toString(36)}${n++}`.toUpperCase()
   await call('POST', '/admin/roles', { code: tag, name: `Vai trò ${tag}`, permissions }, admin)
   const u = { userName: tag.toLowerCase(), password: `Mk-${tag}-thu-1` }
-  u.id = (await call('POST', '/admin/users', { userName: u.userName, fullName: `Người ${tag}`, password: u.password }, admin)).id
+  u.id = await addUser(admin, u.userName, `Người ${tag}`, u.password)
   await call('POST', '/admin/grants', { userId: u.id, companyId: ctx.company, roleCode: tag }, admin)
   u.token = (await call('POST', '/auth/login', { userName: u.userName, password: u.password })).token
   return u

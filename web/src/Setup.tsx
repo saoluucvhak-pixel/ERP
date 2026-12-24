@@ -8,7 +8,7 @@ import { RegimeChangeView } from './RegimeChange'
 import { CompanyBanks } from './BankAccounts'
 import { NumberingView } from './Numbering'
 import { EntityGroupsButton, useGroups } from './groupLib'
-import { formatMoney, parseMoney } from './money'
+import { formatDate, formatMoney, parseMoney } from './money'
 import { matchesQuery } from './filter'
 import { SmartFilter, useFilterState } from './SmartFilter'
 import { confirmSimilar } from './similar'
@@ -188,15 +188,19 @@ function EditAccountDialog({ account: a, list, onClose, onDone }: { account: Acc
   const [name, setName] = useState(a.name)
   const [active, setActive] = useState(a.isActive)
   const [tags, setTags] = useState(a.reportTags ?? '')
+  const [tagsFrom, setTagsFrom] = useState('')
+  const [history, setHistory] = useState<{ validTo: string; tags: string | null }[]>([])
+  useEffect(() => { get<{ validTo: string; tags: string | null }[]>(`/accounts/${a.id}/tag-history`).then(setHistory).catch(() => setHistory([])) }, [a.id])
   const [parent, setParent] = useState(a.parentId ? byId[a.parentId]?.code ?? '' : '')
   const [attrs, setAttrs] = useState<Attrs>(attrsOf(a))
   const { busy, error, run } = useAction()
   // A summary account cannot sit under itself or its own descendants.
   const descendants = new Set<string>([a.id])
   for (let grew = true; grew;) { grew = false; for (const x of list) if (x.parentId && descendants.has(x.parentId) && !descendants.has(x.id)) { descendants.add(x.id); grew = true } }
+  const tagsChanged = tags.trim() !== (a.reportTags ?? '')
   const save = () => run(async () => {
     // Một lệnh duy nhất: phần nào không hợp lệ thì không phần nào được lưu; tài khoản đã đổi ở máy khác thì báo để tải lại.
-    await put(`/accounts/${a.id}/full`, { rowVersion: a.rowVersion, name, isActive: active, reportTags: tags.trim() || null, parentCode: parent || null, attributes: a.isPostable ? attrs : null })
+    await put(`/accounts/${a.id}/full`, { rowVersion: a.rowVersion, name, isActive: active, reportTags: tags.trim() || null, parentCode: parent || null, attributes: a.isPostable ? attrs : null, tagsFrom: tagsChanged && tagsFrom ? tagsFrom : null })
     onDone()
   })
   return <Modal title={`Sửa tài khoản ${a.code}`} onClose={onClose} busy={busy} onSubmit={name.trim() ? save : undefined}
@@ -212,6 +216,9 @@ function EditAccountDialog({ account: a, list, onClose, onDone }: { account: Acc
       <label>Nhãn BC <input value={tags} onChange={e => setTags(e.target.value)} placeholder="vd DH, TDT" /></label>
       <label className="check"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} /> Đang dùng</label>
     </div>
+    {tagsChanged && <div className="form-row"><label>Nhãn mới áp dụng từ ngày <input type="date" value={tagsFrom} onChange={e => setTagsFrom(e.target.value)} /></label>
+      <span className="muted">Báo cáo của kỳ kết thúc trước ngày này vẫn dùng nhãn cũ. Để trống nếu nhãn cũ đặt sai và cần sửa cho cả các kỳ trước.</span></div>}
+    {history.length > 0 && <p className="muted">Nhãn trước đây: {history.map(h => `đến ${formatDate(h.validTo)}: ${h.tags ?? 'không có'}`).join('; ')}.</p>}
     {a.isPostable
       ? <><AttrFields v={attrs} set={setAttrs} /><p className="muted">Đổi cấp trên chỉ đổi cách cộng dồn báo cáo, không đổi bút toán. Đối tượng, công nợ, loại tiền chỉ đổi được khi TK chưa có chứng từ.</p></>
       : <p className="muted">TK tổng hợp: thuộc tính hạch toán đặt ở các TK chi tiết.</p>}

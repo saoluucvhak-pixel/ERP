@@ -49,6 +49,32 @@ function PasswordLogin({ onLogin, expired, bare = false }: Props & { bare?: bool
   </div></form>
 }
 
+/** Mật khẩu đang dùng do quản trị đặt (người mới, hoặc vừa được đặt lại): đổi xong mới vào ERP. Máy chủ cũng chặn mọi việc khác cho tới lúc đó. */
+export function FirstPassword({ onDone, onLogout }: { onDone: () => void; onLogout: () => void }) {
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const { busy, error, run } = useAction()
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    run(async () => {
+      if (next !== confirm) throw new Error('Hai lần nhập mật khẩu mới không khớp.')
+      await post('/me/password', { currentPassword: current, newPassword: next })
+      onDone()
+    })
+  }
+  return <form className="login" onSubmit={submit}><div className="panel">
+    <h2 style={{ margin: 0 }}>Đặt mật khẩu của bạn</h2>
+    <span className="muted">Mật khẩu vừa dùng do quản trị đặt. Đổi sang mật khẩu chỉ mình bạn biết rồi vào ERP.</span>
+    <ErrorBox error={error} />
+    <label>Mật khẩu quản trị đã giao<input autoFocus type="password" value={current} onChange={e => setCurrent(e.target.value)} autoComplete="current-password" /></label>
+    <label>Mật khẩu mới<input type="password" value={next} onChange={e => setNext(e.target.value)} autoComplete="new-password" /></label>
+    <label>Nhập lại mật khẩu mới<input type="password" value={confirm} onChange={e => setConfirm(e.target.value)} autoComplete="new-password" /></label>
+    <button className="primary" disabled={busy || !current || !next || !confirm}>Đổi mật khẩu và vào ERP</button>
+    <button type="button" onClick={onLogout}>Đăng xuất</button>
+  </div></form>
+}
+
 /** Chế độ mở trực tiếp: đổi vé một lần lấy phiên. Không có vé (mở bằng địa chỉ, mở từ máy khác) thì không vào được. */
 function DirectOpen({ onLogin, expired }: Props) {
   const { busy, error, run } = useAction()

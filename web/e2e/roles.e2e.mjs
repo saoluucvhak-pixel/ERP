@@ -1,14 +1,14 @@
 // Người chỉ có quyền kho hoặc bảo trì: vào đúng chức năng của mình, không thấy sổ sách; quyền bị thu hồi thì giao diện theo kịp.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { WEB, browser, call, ctx, goScreen, isoToday, opened, postedJournal, visible } from './lib.mjs'
+import { WEB, addUser, browser, call, ctx, goScreen, isoToday, opened, postedJournal, visible } from './lib.mjs'
 
 let n = 0
 async function limitedUser(permissions) {
   const admin = await ctx.login('admin'), tag = `${Date.now().toString(36)}${n++}`.toUpperCase()
   await call('POST', '/admin/roles', { code: `R${tag}`, name: `Vai trò thử ${tag}`, permissions }, admin)
   const user = { userName: `u${tag.toLowerCase()}`, password: `Mk-${tag}-thu-1` }
-  user.id = (await call('POST', '/admin/users', { userName: user.userName, fullName: 'Người thử', password: user.password }, admin)).id
+  user.id = await addUser(admin, user.userName, 'Người thử', user.password)
   await call('POST', '/admin/grants', { userId: user.id, companyId: ctx.company, roleCode: `R${tag}` }, admin)
   user.revoke = () => call('POST', `/admin/users/${user.id}/revoke`, { companyId: ctx.company, roleCode: `R${tag}`, reason: 'thử' }, admin)
   return user

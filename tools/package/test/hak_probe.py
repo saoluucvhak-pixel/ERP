@@ -106,7 +106,10 @@ def seed(args):
     api.call("POST", f"/admin/regime-versions/{regime}/verify", {"note": "Dữ liệu giả trên máy dùng một lần"})   # Production chỉ ghi sổ khi đã xác minh
     company = state["company"] = api.call("POST", "/admin/companies", {"code": "THU01", "name": "Công ty thử bộ cài Đà Nẵng", "taxCode": "0101234567", "functionalCurrency": "VND", "regimeVersionId": regime})["id"]
     for user, name, roles in (("ketoan", "Kế toán (thử)", ["GL_ACCOUNTANT"]), ("ktt", "Kế toán trưởng (thử)", ["CHIEF_ACCOUNTANT", "ADMIN"])):
-        user_id = api.call("POST", "/admin/users", {"userName": user, "fullName": name, "password": pw[user]})["id"]
+        # Quản trị giao mật khẩu tạm, người dùng tự đổi ở lần đăng nhập đầu (bản trước không bắt đổi nhưng vẫn cho đổi).
+        temporary = secrets.token_urlsafe(12)
+        user_id = api.call("POST", "/admin/users", {"userName": user, "fullName": name, "password": temporary})["id"]
+        Api(args.url).login(user, temporary).call("POST", "/me/password", {"currentPassword": temporary, "newPassword": pw[user]})
         for role in roles:
             api.call("POST", "/admin/grants", {"userId": user_id, "companyId": company, "roleCode": role})
     api.login("ktt", pw["ktt"], company)

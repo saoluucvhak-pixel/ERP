@@ -53,7 +53,9 @@ public sealed class CitService(HakDbContext db, AuditService audit, IClock clock
             var n = w.Adjustments.Count(a => a.Indicator == code);
             d["CIT.ADJ." + code] = new(w.ByIndicator.GetValueOrDefault(code), n == 0 ? "Bảng điều chỉnh không có khoản nào." : $"{n} khoản trong bảng điều chỉnh.");
         }
-        d["CIT.LOSS"] = new(w.Losses.Sum(l => l.Uses.Where(u => u.Year == year).Sum(u => u.Amount)), "Sổ theo dõi lỗ: phần đã chọn chuyển vào năm này.");
+        var pending = w.Losses.Sum(l => l.Suggested ?? 0);
+        d["CIT.LOSS"] = new(w.Losses.Sum(l => l.Uses.Where(u => u.Year == year).Sum(u => u.Amount)), "Sổ theo dõi lỗ: phần đã chọn chuyển vào năm này."
+            + (pending > 0 ? $" Còn {pending.Vn()} đồng lỗ còn hạn chưa chuyển dù năm này vẫn còn thu nhập (Điều 7 Nghị định 320/2025: chuyển toàn bộ và liên tục)." : ""));
         d["CIT.PAID"] = new(w.Provisional.PaidByFinalization, $"Các khoản đã nộp cho năm này trong sổ nghĩa vụ thuế, tính đến {CitRules.FinalizationDue(year).Vn()} (ghi chú 3 của mẫu 03/TNDN); phần thuộc bất động sản phải tách tay.");
         return d;
     }

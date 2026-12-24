@@ -62,6 +62,7 @@ Production + PostgreSQL: chương trình **từ chối khởi động** nếu `S
 3. **Quản trị → Chế độ kế toán**: khai báo phiên bản (mã, hiệu lực, ít nhất một căn cứ pháp lý). Phiên bản mới luôn **CHƯA xác minh**; chỉ bấm *Xác minh* sau khi đã đối chiếu văn bản gốc và ghi rõ người ký.
 4. **Quản trị → Công ty**: tạo công ty (đồng tiền hạch toán, chế độ kế toán).
 5. **Quản trị → Người dùng**: tạo người dùng, cấp vai trò theo công ty. Nguyên tắc: người lập chứng từ khác người duyệt/ghi sổ.
+   Mật khẩu quản trị đặt chỉ là mật khẩu tạm: người mới, hoặc người vừa được đặt lại mật khẩu, phải đổi ở lần đăng nhập kế tiếp rồi mới vào được ERP. Người đang dùng từ trước không bị bắt đổi.
    Công ty một người: khi tạo công ty chọn "Tôi dùng một mình" để một người vừa lập vừa duyệt. Khi thêm người thứ hai, phần mềm hỏi có bật lại việc tách người lập và người duyệt không.
    Vai trò tự tạo chỉ có quyền **Kho** hoặc **Bảo trì** nay mở được đúng màn của mình: thủ kho thấy vật tư, kho, phiếu và số lượng tồn; tổ bảo trì thấy tài sản, yêu cầu, lịch. Các vai trò này không thấy sổ, công nợ, lương, giá bán, hạn mức. Vai trò mặc định không được thêm quyền gì.
 6. Đăng nhập vào công ty → **Thiết lập**:

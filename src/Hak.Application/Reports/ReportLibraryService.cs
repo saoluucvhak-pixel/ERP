@@ -50,9 +50,9 @@ public sealed class ReportLibraryService(HakDbContext db, ReportService reports)
             .GroupBy(d => d.Code).ToDictionary(g => g.Key, g => g.MaxBy(d => d.Version)!, StringComparer.Ordinal);
         var forms = Packs.Value[pack].Select(d =>
         {
-            var form = set.GoingConcern.Concat(set.NotGoingConcern).FirstOrDefault(f => StatementSet.Belongs(d.Code, f));
+            var form = set.GoingConcern.Concat(set.NotGoingConcern).Concat(set.InterimFull).FirstOrDefault(f => StatementSet.Belongs(d.Code, f));
             var own = have.GetValueOrDefault(d.Code);
-            return new LibraryForm(d.Code, d.Name, d.LegalReference, (form?.Duty ?? StatementDuty.Encouraged).ToString(), form is not null && !set.GoingConcern.Any(f => StatementSet.Belongs(d.Code, f)), form?.Choice,
+            return new LibraryForm(d.Code, d.Name, d.LegalReference, (form?.Duty ?? StatementDuty.Encouraged).ToString(), form is not null && !set.GoingConcern.Concat(set.InterimFull).Any(f => StatementSet.Belongs(d.Code, f)), form?.Choice,
                 own?.Version, own?.Status.ToString());
         }).ToList();
         return new ReportLibrary(regime.Code, regime.Name, regime.Status == VerificationStatus.Verified, set.Family, null, forms);

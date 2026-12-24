@@ -21,8 +21,8 @@
 |---|---|---|
 | Mục 12, LT20 | Đã làm 23/12/2026: `2026-12-23-v13-tt133.md` | Kế toán trưởng xác minh danh mục và mẫu; đối chiếu trên sổ một công ty đang dùng TT133 |
 | 14.2 | Hồ sơ xuất khẩu dăm gỗ, thuế nhà thầu và các hồ sơ có điều kiện khác | Mẫu hồ sơ một lô xuất khẩu; công ty có phát sinh không |
-| BC01 | Lãi trên cổ phiếu (70, 71), 420a và 420b giữa niên độ | Công ty có thuộc diện trình bày không |
-| BC05 | Lịch sử nhãn tài khoản theo thời gian | Chạy lại kỳ cũ hiện dùng nhãn hôm nay; số chính thức của kỳ cũ xem ở bản đã chốt |
-| BC06 | Ghép tự động bảng số liệu B09 và phần lời vào một bản in | Hiện in hai phần riêng |
+| BC01 | Lãi trên cổ phiếu (70, 71). 420a, 420b giữa niên độ đã có ở mẫu B01a-DN (24/12/2026) | Chỉ công ty cổ phần phải trình bày 70, 71 |
+| BC01 | Mẫu B02a, B03a, B09a và dạng tóm lược | B02a có cột quý và cột lũy kế trong cùng bảng; bộ chạy báo cáo hiện chỉ có một kỳ cho các cột |
+| BC05, BC06 | Đã làm 24/12/2026: `2026-12-24-v13-remaining.md` | Kế toán trưởng thử trên dữ liệu thật |
 | 15.1 | Bộ giữa niên độ, bộ không hoạt động liên tục, báo cáo hợp nhất | Mẫu đã xác minh; có nghĩa vụ hợp nhất hay không |
 | XML nộp thuế | Không tạo. Có đọc tệp XML của phần mềm kê khai để so với dự thảo | Đặc tả chính thức và phần mềm tiếp nhận để thử bằng dữ liệu giả |

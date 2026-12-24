@@ -7,6 +7,7 @@ import { PrintCompany, PrintJob } from './print'
 import { type Info, doneOf, type DoneOf } from './done'
 import { addMoney, amountInWords, formatMoney, parseMoney, today } from './money'
 import { useFresh } from './fresh'
+import { type OverdueAmount, overdueTotals } from './overdue'
 import type { Order } from './Orders'
 import { who } from './approval'
 import { QtyInput } from './QtyInput'
@@ -18,8 +19,8 @@ interface Delivery { id: string; number: string; deliveryDate: string; shipTo: s
 interface Dispatch { id: string; number: string; orderId: string; orderNumber: string; partnerId: string; partnerName: string; partnerAddress: string | null; warehouseId: string; warehouseCode: string
   dispatchDate: string; shipTo: string | null; note: string | null; status: string; cancelReason: string | null; lines: DLine[]; deliveries: Delivery[] }
 interface QueueRow { invoiceId: string; number: string; invoiceSeries: string; invoiceNo: string; invoiceDate: string; dueDate: string | null; daysOverdue: number; partnerId: string; partnerCode: string; partnerName: string
-  total: string; open: string; settleJournalLineId: string }
-interface OverdueInv { invoiceId: string; invoiceSeries: string; invoiceNo: string; invoiceDate: string; dueDate: string; daysOverdue: number; total: string; open: string }
+  total: string; open: string; settleJournalLineId: string; currency: string | null; openForeign: string | null; openFunctionalPart: string; functionalLineId: string | null; receivableAccountId: string | null }
+interface OverdueInv extends OverdueAmount { invoiceId: string; invoiceSeries: string; invoiceNo: string; invoiceDate: string; dueDate: string; daysOverdue: number; total: string }
 interface Overdue { partnerId: string; partnerCode: string; partnerName: string; address: string | null; phone: string | null; email: string | null; totalOpen: string; maxDaysOverdue: number; invoices: OverdueInv[] }
 interface Row { key: string; name: string; quantity: string; revenue: string; vat: string; invoices: number; cost: string; uncostedLines: number }
 interface Analysis { byItem: Row[]; byPartner: Row[]; byMonth: Row[]; byType?: Row[]; totalRevenue: string; totalVat: string; totalCost: string; uncostedLines: number }
@@ -115,6 +116,12 @@ export function RevenueView() {
       <tbody>{x.lines.map(l => <tr key={l.lineNo}><td className="center">{l.lineNo}</td><td>{l.itemName} ({l.itemCode})</td><td className="center">{l.unit}</td><td className="num">{formatMoney(l.quantity)}</td></tr>)}</tbody></table>
     <div className="signs"><div><b>Người lập phiếu</b><br /><i>(Ký, họ tên)</i></div><div><b>Thủ kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Người giao hàng</b><br /><i>(Ký, họ tên)</i></div><div><b>Người nhận hàng</b><br /><i>(Ký, họ tên)</i></div></div></>))
 
+  const more = (v: string | null) => v != null && v !== '0'
+  /** Số khách phải trả: hóa đơn ngoại tệ ghi nguyên tệ, phần thuế ghi tiền hạch toán. */
+  const owed = (i: OverdueAmount) => (!i.currency ? formatMoney(i.open) : [more(i.openForeign) && `${formatMoney(i.openForeign)} ${i.currency}`, more(i.openFunctionalPart) && `${formatMoney(i.openFunctionalPart)} VND`].filter(Boolean).join(' + '))
+  const totalOwed = (n: Overdue) => { const t = overdueTotals(n.invoices); return [...t.foreign.map(f => `${formatMoney(f.amount)} ${f.currency}`), ...(more(t.functional) ? [t.foreign.length ? `${formatMoney(t.functional)} VND` : formatMoney(t.functional)] : [])] }
+  const cashFor = (r: QueueRow, lineId: string) => navStore.go?.('cash', undefined, { voucherType: 'CR', businessEvent: 'CUSTOMER_RECEIPT', from: { type: 'openItems', partnerId: r.partnerId, lineIds: [lineId] } })
+
   const printNotice = (n: Overdue) => setPrint(
     <div className="copy">
       <div><b><PrintCompany /></b></div><h1>THÔNG BÁO NỢ QUÁ HẠN</h1>
@@ -122,9 +129,9 @@ export function RevenueView() {
       <p>Kính gửi: <b>{n.partnerName}</b>{n.address ? ` · ${n.address}` : ''}{n.phone ? ` · ĐT ${n.phone}` : ''}</p>
       <p>Theo sổ sách của chúng tôi, đến ngày {d8(asOf)} quý khách còn các khoản nợ đã quá hạn thanh toán như sau:</p>
       <table><thead><tr><th>Hóa đơn</th><th>Ngày hóa đơn</th><th>Hạn thanh toán</th><th>Quá hạn (ngày)</th><th>Còn nợ</th></tr></thead>
-        <tbody>{n.invoices.map(i => <tr key={i.invoiceId}><td>{i.invoiceSeries}/{i.invoiceNo}</td><td className="center">{d8(i.invoiceDate)}</td><td className="center">{d8(i.dueDate)}</td><td className="num">{i.daysOverdue}</td><td className="num">{formatMoney(i.open)}</td></tr>)}</tbody>
-        <tfoot><tr><td colSpan={4}><b>Cộng</b></td><td className="num"><b>{formatMoney(n.totalOpen)}</b></td></tr></tfoot></table>
-      <p>Bằng chữ: <i>{amountInWords(n.totalOpen)}</i></p>
+        <tbody>{n.invoices.map(i => <tr key={i.invoiceId}><td>{i.invoiceSeries}/{i.invoiceNo}</td><td className="center">{d8(i.invoiceDate)}</td><td className="center">{d8(i.dueDate)}</td><td className="num">{i.daysOverdue}</td><td className="num">{owed(i)}</td></tr>)}</tbody>
+        <tfoot><tr><td colSpan={4}><b>Cộng</b></td><td className="num">{totalOwed(n).map(x => <div key={x}><b>{x}</b></div>)}</td></tr></tfoot></table>
+      {more(overdueTotals(n.invoices).functional) && <p>{n.invoices.some(i => i.currency) ? 'Phần bằng tiền Việt Nam, bằng chữ' : 'Bằng chữ'}: <i>{amountInWords(overdueTotals(n.invoices).functional)}</i></p>}
       <p>Đề nghị quý khách thanh toán trong thời gian sớm nhất hoặc liên hệ để thống nhất kế hoạch thanh toán. Nếu số liệu có chênh lệch, xin phản hồi để đối chiếu. Nếu quý khách đã thanh toán, xin bỏ qua thông báo này.</p>
       <div className="signs"><div><b>Kế toán công nợ</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
       <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu mẫu theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
@@ -225,16 +232,19 @@ export function RevenueView() {
       </div>
 
       <div className="panel">
-        <div className="toolbar"><strong>Hàng chờ thu tiền theo ngày đáo hạn</strong><span className="muted">hóa đơn bán VND đã ghi sổ còn nợ</span>
+        <div className="toolbar"><strong>Hàng chờ thu tiền theo ngày đáo hạn</strong><span className="muted">hóa đơn bán đã ghi sổ còn nợ; hóa đơn ngoại tệ hiện cả nguyên tệ và giá trị ghi sổ, thu ở màn Ngoại tệ</span>
           <ExportButton fileName={`Cho_thu_tien_${asOf}`} sheet="Chờ thu tiền" title="Hóa đơn bán chờ thu tiền theo ngày đáo hạn" subtitle={`Đến ngày ${d8(asOf)}`} disabled={queue.length === 0}
-            columns={[{ header: 'Đáo hạn' }, { header: 'Quá hạn (ngày)', numeric: true }, { header: 'Hóa đơn', width: 20 }, { header: 'Khách hàng', width: 34 }, { header: 'Còn nợ', numeric: true }]}
-            rows={queue.map(r => [r.dueDate ?? '', String(r.daysOverdue), `${r.invoiceSeries}/${r.invoiceNo}`, `${r.partnerCode} – ${r.partnerName}`, r.open])} /></div>
+            columns={[{ header: 'Đáo hạn' }, { header: 'Quá hạn (ngày)', numeric: true }, { header: 'Hóa đơn', width: 20 }, { header: 'Khách hàng', width: 34 }, { header: 'Còn nợ', numeric: true }, { header: 'Loại tiền' }, { header: 'Nguyên tệ còn nợ', numeric: true }]}
+            rows={queue.map(r => [r.dueDate ?? '', String(r.daysOverdue), `${r.invoiceSeries}/${r.invoiceNo}`, `${r.partnerCode} – ${r.partnerName}`, r.open, r.currency ?? '', r.openForeign ?? ''])} /></div>
         <table className="grid"><thead><tr><th>Đáo hạn</th><th>Hóa đơn</th><th>Khách hàng</th><th className="num">Còn nợ</th><th /></tr></thead>
           <tbody>{queue.map(r => (
-            <tr key={r.invoiceId}><td style={{ color: r.daysOverdue > 0 ? 'var(--danger)' : undefined }}>{r.dueDate ?? '—'}{r.daysOverdue > 0 ? ` (quá hạn ${r.daysOverdue} ngày)` : ''}</td>
+            <tr key={r.invoiceId}><td style={{ color: r.daysOverdue > 0 ? 'var(--danger)' : undefined }}>{r.dueDate ? d8(r.dueDate) : '—'}{r.daysOverdue > 0 ? ` (quá hạn ${r.daysOverdue} ngày)` : ''}</td>
               <td>{r.invoiceSeries}/{r.invoiceNo}<div className="muted">{r.number}</div></td><td>{r.partnerCode} – {r.partnerName}</td>
-              <td className="num">{formatMoney(r.open)}{r.open !== r.total && <div className="muted">/ {formatMoney(r.total)}</div>}</td>
-              <td><button className="primary" onClick={() => navStore.go?.('cash', undefined, { voucherType: 'CR', businessEvent: 'CUSTOMER_RECEIPT', from: { type: 'openItems', partnerId: r.partnerId, lineIds: [r.settleJournalLineId] } })}>Lập phiếu thu</button></td></tr>))}
+              <td className="num">{formatMoney(r.open)}{r.open !== r.total && <div className="muted">/ {formatMoney(r.total)}</div>}
+                {r.currency && <div className="muted">{formatMoney(r.openForeign ?? '0')} {r.currency}{more(r.openFunctionalPart) && ` + thuế ${formatMoney(r.openFunctionalPart)}`}</div>}</td>
+              <td><div className="form-row">{!r.currency ? <button className="primary" onClick={() => cashFor(r, r.settleJournalLineId)}>Lập phiếu thu</button> : <>
+                {more(r.openForeign) && r.receivableAccountId && <button className="primary" title="Màn Ngoại tệ tải lại khoản nợ, tính tỷ giá tiền về và chênh lệch tỷ giá" onClick={() => navStore.go?.('fx', undefined, { from: { type: 'fxItems', accountId: r.receivableAccountId!, partnerId: r.partnerId, lineIds: [r.settleJournalLineId] } })}>Thu {r.currency}</button>}
+                {more(r.openFunctionalPart) && r.functionalLineId && <button title="Phần thuế GTGT của hóa đơn ghi nợ bằng tiền hạch toán" onClick={() => cashFor(r, r.functionalLineId!)}>Thu phần thuế</button>}</>}</div></td></tr>))}
             {queue.length === 0 && <tr><td colSpan={5} className="muted">Không có hóa đơn bán nào còn nợ.</td></tr>}</tbody></table>
       </div>
 
@@ -242,7 +252,7 @@ export function RevenueView() {
         <div className="toolbar"><strong>Nợ quá hạn theo khách hàng</strong><span className="muted">in thông báo gửi khách (tệp mục V.1.1.2.9)</span></div>
         <table className="grid"><thead><tr><th>Khách hàng</th><th>Liên hệ</th><th className="num">Số hóa đơn</th><th className="num">Quá hạn lâu nhất (ngày)</th><th className="num">Tổng nợ quá hạn</th><th /></tr></thead>
           <tbody>{overdue.map(n => <tr key={n.partnerId}><td>{n.partnerCode} – {n.partnerName}</td><td>{[n.phone, n.email].filter(Boolean).join(' · ')}</td><td className="num">{n.invoices.length}</td>
-            <td className="num" style={{ color: 'var(--danger)' }}>{n.maxDaysOverdue}</td><td className="num">{formatMoney(n.totalOpen)}</td><td><button onClick={() => printNotice(n)}>In thông báo</button></td></tr>)}
+            <td className="num" style={{ color: 'var(--danger)' }}>{n.maxDaysOverdue}</td><td className="num">{formatMoney(n.totalOpen)}{n.invoices.some(i => i.currency) && <div className="muted">{totalOwed(n).join(' + ')}</div>}</td><td><button onClick={() => printNotice(n)}>In thông báo</button></td></tr>)}
             {overdue.length === 0 && <tr><td colSpan={6} className="muted">Không có khách hàng nào nợ quá hạn.</td></tr>}</tbody></table>
       </div>
 

@@ -74,7 +74,7 @@ public partial class TradeTests
     }
 
     [Fact]
-    public async Task FxQueue_WithoutVat_CanBeCancelled_AndCashPlanStaysInFunctionalCurrencyOnly()
+    public async Task FxQueue_WithoutVat_CanBeCancelled()
     {
         using var fx = await FxQueueSetupAsync();
         var (h, s) = (fx.H, fx.S);
@@ -84,10 +84,6 @@ public partial class TradeTests
         var acc = await s.PaymentAcceptances.AcceptAsync(h.Preparer, inv.Id, null);
         await s.PaymentAcceptances.CancelAsync(h.Preparer, acc.Id, "Hoãn");
         Assert.Equal("NOT_ACCEPTED", Assert.Single(await s.PaymentAcceptances.PayableQueueAsync(h.Auditor, D(3, 31))).Stage);
-
-        // Phía thu của kế hoạch tiền chưa tính hóa đơn ngoại tệ, nên phía chi cũng không tính để hai phía cùng phạm vi.
-        var plan = await new CashPlanService(s.Db, s.Ledger, new SalesReportService(s.Db, s.Settlement), s.PaymentAcceptances, new Hak.Application.Loans.LoanScheduleService(s.Db, s.Audit, h.Clock)).PlanAsync(h.Auditor, D(3, 31));
-        Assert.Equal(0m, plan.TotalOutflow);
     }
 
     [Fact]
