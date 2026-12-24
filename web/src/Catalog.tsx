@@ -6,6 +6,7 @@ import { matchesQuery } from './filter'
 import { SmartFilter, useFilterState } from './SmartFilter'
 import { PartnerBankModal } from './BankAccounts'
 import { EntityGroupsButton, useGroups } from './groupLib'
+import { confirmSimilar } from './similar'
 
 /** Danh mục đối tượng: thêm, sửa tên / mã số thuế, ngừng sử dụng (không xóa đối tượng đã phát sinh). */
 export function CatalogView() {
@@ -39,6 +40,7 @@ export function CatalogView() {
         <label>Mã số thuế<input value={nw.taxCode} onChange={e => setNw(n => ({ ...n, taxCode: e.target.value }))} /></label>
         <label>Vai trò<select value={nw.roles} onChange={e => setNw(n => ({ ...n, roles: e.target.value }))}><option value="Customer">Khách hàng</option><option value="Supplier">Nhà cung cấp</option><option value="Employee">Nhân viên</option><option value="Customer, Supplier">Khách hàng + NCC</option></select></label>
         <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy || !nw.code || !nw.name} onClick={() => run(async () => {
+          if (!await confirmSimilar('Partner', nw.name, { taxCode: nw.taxCode })) return
           await post('/partners', { code: nw.code, name: nw.name, roles: nw.roles, taxCode: nw.taxCode || null }); setInfo(`Đã thêm ${nw.code}.`); setNw({ code: '', name: '', taxCode: '', roles: 'Customer' }); await load()
         })}>Thêm</button>
       </div>
@@ -70,6 +72,7 @@ export function CatalogView() {
               const discDays = v.discDays.trim() ? parseWholeNumber(v.discDays) : null
               if (v.discDays.trim() && discDays == null) throw new Error('Số ngày chiết khấu thanh toán phải là số (chỉ gồm chữ số).')
               if (p.rowVersion == null) throw new Error('Thiếu phiên bản đối tượng; tải lại danh sách rồi lưu lại.')
+              if ((v.name.trim() !== p.name || v.taxCode.trim() !== (p.taxCode ?? '')) && !await confirmSimilar('Partner', v.name, { taxCode: v.taxCode, excludeId: p.id })) return
               // MỘT lệnh cập nhật hợp nhất (một giao dịch, đúng phiên bản đã xem): hoặc lưu đủ, hoặc không đổi gì.
               await put(`/partners/${p.id}/full`, { rowVersion: p.rowVersion, name: v.name, taxCode: v.taxCode || null, isActive: v.isActive, address: v.address || null, phone: v.phone || null, email: v.email || null, creditLimit: limit, paymentTermsDays: terms, paymentDiscountPercent: disc, paymentDiscountDays: discDays, paymentDiscountOptions: v.discOpts.trim() || null }); setEdit(s => { const c = { ...s }; delete c[p.id]; return c }); setInfo(`Đã cập nhật ${p.code}.`); await load()
             })}>Lưu</button>}</td></tr>

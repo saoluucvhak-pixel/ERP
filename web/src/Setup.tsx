@@ -11,6 +11,7 @@ import { EntityGroupsButton, useGroups } from './groupLib'
 import { formatMoney, parseMoney } from './money'
 import { matchesQuery } from './filter'
 import { SmartFilter, useFilterState } from './SmartFilter'
+import { confirmSimilar } from './similar'
 
 const TABS = { accounts: 'Hệ thống tài khoản', auto: 'Hạch toán tự động', roles: 'Vai trò tài khoản', stock: 'Kho & vật tư', years: 'Năm tài chính', regime: 'Chế độ kế toán', approval: 'Quy trình duyệt', banks: 'Tài khoản ngân hàng', numbering: 'Bộ mã chứng từ', import: 'Nhập từ Excel/CSV' } as const
 
@@ -294,7 +295,8 @@ function Stock() {
     setWhs(await get<Warehouse[]>('/warehouses')); setItems(await get<Item[]>('/items')); setAccounts(await get<Account[]>('/accounts'))
   }), [run])
   useEffect(() => { load() }, [load])
-  const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); await load() })
+  // fn trả false: người dùng chọn xem lại vì tên gần trùng, không lưu và không báo đã lưu.
+  const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { if (await fn() === false) return; setInfo(msg); await load() })
   return (
     <>
       <ErrorBox error={error} />
@@ -306,7 +308,7 @@ function Stock() {
         <div className="form-row" style={{ marginTop: 8 }}>
           <label>Mã kho <input value={wh.code} onChange={e => setWh(x => ({ ...x, code: e.target.value.toUpperCase() }))} /></label>
           <label>Tên kho <input value={wh.name} onChange={e => setWh(x => ({ ...x, name: e.target.value }))} /></label>
-          <button disabled={busy || !wh.code || !wh.name} onClick={() => act(async () => { await post('/warehouses', wh); setWh({ code: '', name: '' }) }, 'Đã thêm kho.')}>Thêm kho</button>
+          <button disabled={busy || !wh.code || !wh.name} onClick={() => act(async () => { if (!await confirmSimilar('Warehouse', wh.name)) return false; await post('/warehouses', wh); setWh({ code: '', name: '' }) }, 'Đã thêm kho.')}>Thêm kho</button>
         </div>
         <div className="form-row">
           <label>Kho <select value={policy.warehouseId} onChange={e => setPolicy(p => ({ ...p, warehouseId: e.target.value }))}><option value="">—</option>{whs.map(w => <option key={w.id} value={w.id}>{w.code}</option>)}</select></label>
@@ -338,6 +340,7 @@ function Stock() {
             filter={a => a.cashKind === 'None' && a.openItemNature === 'None' && !a.requiresPartner} ariaLabel="TK kho" /></label>
           <label><input type="checkbox" checked={item.tracksDryness} onChange={e => setItem(x => ({ ...x, tracksDryness: e.target.checked }))} /> Đo độ khô</label>
           <button disabled={busy || !item.code || !item.name || !item.unit || !item.inventoryAccountId} onClick={() => act(async () => {
+            if (!await confirmSimilar('Item', item.name)) return false
             await post('/items', { tracksDryness: item.tracksDryness, code: item.code, name: item.name, unit: item.unit, inventoryAccountCode: accounts.find(a => a.id === item.inventoryAccountId)?.code })
             setItem({ code: '', name: '', unit: '', inventoryAccountId: '', tracksDryness: false })
           }, 'Đã thêm vật tư.')}>Thêm vật tư</button>
@@ -351,6 +354,7 @@ function Stock() {
           <label>TK chi phí <AccountSelect accounts={accounts} value={svc.expenseAccountId} onChange={v => setSvc(x => ({ ...x, expenseAccountId: v }))}
             filter={a => a.cashKind === 'None' && a.openItemNature === 'None' && !a.requiresPartner} ariaLabel="TK chi phí dịch vụ" /></label>
           <button disabled={busy || !svc.code || !svc.name || !svc.unit} onClick={() => act(async () => {
+            if (!await confirmSimilar('Item', svc.name)) return false
             await post('/items/service', { code: svc.code, name: svc.name, unit: svc.unit, revenueAccountCode: accounts.find(a => a.id === svc.revenueAccountId)?.code ?? null, expenseAccountCode: accounts.find(a => a.id === svc.expenseAccountId)?.code ?? null })
             setSvc({ code: '', name: '', unit: '', revenueAccountId: '', expenseAccountId: '' })
           }, 'Đã thêm dịch vụ.')}>Thêm dịch vụ</button>

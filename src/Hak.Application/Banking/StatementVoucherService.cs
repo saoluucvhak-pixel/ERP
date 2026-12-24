@@ -1,4 +1,3 @@
-using System.Text;
 using Hak.Application.Accounting;
 using Hak.Application.Audit;
 using Hak.Application.Common;
@@ -79,22 +78,5 @@ public sealed class StatementVoucherService(HakDbContext db, AccountingEngine en
         ?? throw new DomainException(ErrorCodes.NotFound, "Dòng sao kê không tồn tại.");
 
     /// <summary>Lower-case, no diacritics, punctuation as spaces: "Phí SMS-Banking" → "phi sms banking".</summary>
-    internal static string Plain(string s)
-    {
-        var sb = new StringBuilder();
-        foreach (var c in s)
-        {
-            var x = char.ToLowerInvariant(c);
-            x = Fold.TryGetValue(x, out var b) ? b : x;
-            sb.Append(char.IsLetterOrDigit(x) ? x : ' ');
-        }
-        return string.Join(' ', sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-    }
-
-    // The server runs with invariant globalization (no Unicode decomposition), so Vietnamese letters are folded by table.
-    private static readonly Dictionary<char, char> Fold = new[]
-    {
-        ("àáạảãâầấậẩẫăằắặẳẵ", 'a'), ("èéẹẻẽêềếệểễ", 'e'), ("ìíịỉĩ", 'i'), ("òóọỏõôồốộổỗơờớợởỡ", 'o'),
-        ("ùúụủũưừứựửữ", 'u'), ("ỳýỵỷỹ", 'y'), ("đ", 'd'),
-    }.SelectMany(p => p.Item1.Select(c => (c, p.Item2))).ToDictionary(p => p.c, p => p.Item2);
+    internal static string Plain(string s) => VnText.Plain(s);
 }

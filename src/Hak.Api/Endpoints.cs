@@ -185,6 +185,9 @@ public static class Endpoints
         { await s.UpdatePartnerFullAsync(await http.SessionAsync(), id, r.RowVersion, r.Name, r.TaxCode, r.IsActive, r.Address, r.Phone, r.Email, r.CreditLimit, r.PaymentTermsDays, r.PaymentDiscountPercent, r.PaymentDiscountDays, r.PaymentDiscountOptions); return Results.NoContent(); });
         api.MapPut("/partners/{id:guid}/commercial", async (HttpContext http, Guid id, PartnerCommercialRequest r, SetupService s) =>
         { await s.UpdatePartnerCommercialAsync(await http.SessionAsync(), id, r.Address, r.Phone, r.Email, r.CreditLimit, r.PaymentTermsDays, r.PaymentDiscountPercent, r.PaymentDiscountDays, r.PaymentDiscountOptions); return Results.NoContent(); });
+        // Cảnh báo tên gần trùng trước khi thêm danh mục; chỉ đọc, không chặn việc thêm.
+        api.MapGet("/catalog/similar", async (HttpContext http, SimilarNameKind kind, string name, string? taxCode, Guid? excludeId, SimilarNameService s) =>
+            Results.Ok(await s.FindAsync(await http.SessionAsync(), new(kind, name, taxCode, excludeId))));
         api.MapPost("/partners", async (HttpContext http, PartnerRequest r, SetupService s) =>
             Results.Ok(new { (await s.CreatePartnerAsync(await http.SessionAsync(), r.Code, r.Name, r.Roles, r.TaxCode)).Id }));
 

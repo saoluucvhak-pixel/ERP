@@ -78,7 +78,7 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
             var notAccepted = queue.Count(r => r.Stage == "NOT_ACCEPTED");
             var awaiting = (await acceptances.InboxAsync(ctx)).Count(r => r.Stage == "AWAITING_ORDER");
             var low = (await reorder.ListAsync(ctx)).Count;
-            return (notAccepted + awaiting + low, Join((notAccepted, "hóa đơn mua chờ chấp nhận thanh toán"), (awaiting, "bàn giao chờ tạo lệnh chi"), (low, "vật tư dưới tồn tối thiểu")));
+            return (notAccepted + awaiting + low, Join((notAccepted, "hóa đơn mua chờ chấp nhận thanh toán"), (awaiting, "bàn giao chờ lập lệnh hoặc chứng từ chi"), (low, "vật tư dưới tồn tối thiểu")));
         });
         foreach (var kind in new[] { InvoiceKind.Sales, InvoiceKind.Purchase })
         {
