@@ -137,3 +137,25 @@ export async function confirmedOrder(body) {
 export const labelled = (page, text) => page.locator(`label:has-text("${text}")`).first()
 export const enabledOption = (page, select, text) => page.waitForFunction(([s, t]) => [...document.querySelectorAll(s)].some(x => [...x.options].some(o => o.textContent.includes(t))), [select, text])
 export const optionValue = async (locator, text) => locator.locator('option', { hasText: text }).first().getAttribute('value')
+
+// Bản in và tệp thật: PDF dựng bằng chính Chromium từ trang in của ứng dụng; đặt E2E_OUT=<thư mục> để giữ tệp lại xem.
+const OUT = process.env.E2E_OUT
+/** Thay window.print: giữ lại trang in và CSS thay vì mở hộp thoại. */
+export const capture = page => page.evaluate(() => { window.sheet = null; window.print = () => { window.sheet = { css: [...document.querySelectorAll('style')].map(s => s.textContent).join('\n'), html: document.querySelector('.print-sheet').outerHTML, text: document.querySelector('.print-sheet').innerText } } })
+/** PDF thật của trang vừa in: chữ, số trang và khổ từng trang (pt). */
+export async function printed(page, name) {
+  const sheet = await (await page.waitForFunction(() => window.sheet)).jsonValue()
+  await page.evaluate(() => { window.sheet = null })
+  const paper = await browser.newPage()
+  await paper.setContent(`<html><head><style>${sheet.css}</style></head><body class="print-sheet-mode">${sheet.html}</body></html>`)
+  const pdf = await paper.pdf({ preferCSSPageSize: true, printBackground: true })
+  await paper.close()
+  if (OUT) { mkdirSync(OUT, { recursive: true }); writeFileSync(`${OUT}/${name}.pdf`, pdf) }
+  const raw = pdf.toString('latin1'), sizes = [...raw.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)/g)].map(m => [Math.round(m[1]), Math.round(m[2])])
+  return { ...sheet, sizes, pages: sizes.length }
+}
+export async function saveDownload(page, button, name) {
+  const wait = page.waitForEvent('download'); await button.click(); const file = await wait
+  if (OUT) await file.saveAs(`${OUT}/${name}.xlsx`)
+  return file
+}

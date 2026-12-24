@@ -1,33 +1,17 @@
 // V13.6: bản in và Excel mở được thật. PDF dựng bằng chính Chromium từ trang in của ứng dụng; đặt E2E_OUT=<thư mục> để giữ tệp lại xem.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { addUser, browser, call, ctx, goScreen, isoToday, labelled, newPartner, open, postVoucher, postedInvoice, postedJournal, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
+import { addUser, call, capture, ctx, goScreen, isoToday, labelled, newPartner, open, postVoucher, postedInvoice, postedJournal, printed, saveDownload, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
 
 /** Ngày hôm nay theo giờ Việt Nam, đúng cách máy chủ xét ngày áp dụng mẫu in. */
 const vnToday = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10)
-const OUT = process.env.E2E_OUT
-/** Thay window.print: giữ lại trang in và CSS thay vì mở hộp thoại. */
-const capture = page => page.evaluate(() => { window.sheet = null; window.print = () => { window.sheet = { css: [...document.querySelectorAll('style')].map(s => s.textContent).join('\n'), html: document.querySelector('.print-sheet').outerHTML, text: document.querySelector('.print-sheet').innerText } } })
-/** PDF thật của trang vừa in: chữ, số trang và khổ từng trang (pt). */
-async function printed(page, name) {
-  const sheet = await (await page.waitForFunction(() => window.sheet)).jsonValue()
-  await page.evaluate(() => { window.sheet = null })
-  const paper = await browser.newPage()
-  await paper.setContent(`<html><head><style>${sheet.css}</style></head><body class="print-sheet-mode">${sheet.html}</body></html>`)
-  const pdf = await paper.pdf({ preferCSSPageSize: true, printBackground: true })
-  await paper.close()
-  if (OUT) { mkdirSync(OUT, { recursive: true }); writeFileSync(`${OUT}/${name}.pdf`, pdf) }
-  const raw = pdf.toString('latin1'), sizes = [...raw.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)/g)].map(m => [Math.round(m[1]), Math.round(m[2])])
-  return { ...sheet, sizes, pages: sizes.length }
-}
 const api = async (method, path, body, user = 'ktt') => call(method, path, body, user === 'ketoan' ? ctx.preparerToken : await ctx.login(user), ctx.company)
 const printVoucher = async (page, id, name) => {
   await goScreen(page, 'vouchers', undefined, { open: { type: 'voucher', id } })
   await capture(page); await page.getByRole('button', { name: 'In chứng từ' }).click()
   return printed(page, name)
 }
-const saveSheet = async (page, name) => { const wait = page.waitForEvent('download'); await page.locator('section', { hasText: name.title }).getByRole('button', { name: 'Xuất Excel' }).click(); const file = await wait; if (OUT) await file.saveAs(`${OUT}/${name.file}.xlsx`); return file }
+const saveSheet = (page, name) => saveDownload(page, page.locator('section', { hasText: name.title }).getByRole('button', { name: 'Xuất Excel' }), name.file)
 
 test('IN01, IN02: phiếu chi in tiền thật chi; in lại giữ tên lúc ghi sổ dù đối tượng và địa chỉ công ty đã đổi', async () => {
   const s = await newPartner('Supplier', { address: '12 Đường Cũ' }), companies = await call('GET', '/admin/companies', null, await ctx.login('admin')), own = companies.find(c => c.id === ctx.company)
@@ -141,4 +125,16 @@ test('IN03: 1 đến 18 cột, 0 đến 500 dòng: đủ cột, đủ dòng, t�
     for (let i = 1; i <= cols - 2; i++) assert.ok(p.text.includes(`Số tiền ${i}`))
     assert.ok(Math.min(...[...p.html.matchAll(/--print-font: ?([\d.]+)pt/g)].map(m => +m[1])) >= 9); assert.match(p.text, /Giám đốc/)
   }
+})
+
+test('IN01: ủy nhiệm chi in tài khoản, ngân hàng hai bên, tiền bằng chữ; lệnh chưa duyệt có dòng cảnh báo', async () => {
+  const s = await newPartner('Supplier')
+  await api('POST', `/bank-accounts/partners/${s.id}`, { bankName: 'Ngân hàng Giả Lập', branch: null, accountNo: '000111222', accountName: 'CTY THU NGHIEM', isDefault: true })
+  const o = await api('POST', '/payment-orders', { bankAccountId: ctx.A('BANK'), partnerId: s.id, amount: '12500000', requestedDate: isoToday(), description: 'Thanh toán tiền hàng thử', settleJournalLineId: null, businessEvent: 'SUPPLIER_PAYMENT' }, 'ketoan')
+  const page = await open('ktt')
+  await goScreen(page, 'bank', undefined, { tab: 'orders', list: { ids: [o.id] } })
+  const show = async name => { await capture(page); await page.locator('tr', { hasText: o.number }).getByRole('button', { name: 'In UNC' }).click(); return printed(page, name) }
+  const p = await show('uy-nhiem-chi')
+  for (const x of [/ỦY NHIỆM CHI/, /CTY THU NGHIEM/, /000111222/, /12\.500\.000 đồng/, /Mười hai triệu năm trăm nghìn đồng/, /CHƯA DUYỆT, KHÔNG NỘP NGÂN HÀNG/]) assert.match(p.text, x)
+  assert.equal(p.pages, 1)
 })

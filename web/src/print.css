@@ -29,6 +29,11 @@
 .print-sheet td.text { overflow-wrap: anywhere; min-width: 24mm; }
 .print-sheet td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .print-sheet tr.total { font-weight: bold; }
+/* Tên bảng, đơn vị tính đứng cùng trang với bảng của nó. */
+.print-sheet .lead { break-inside: avoid; break-after: avoid; }
+.print-sheet .lead > * { break-after: avoid; }
+/* Dòng số thứ tự cột của mẫu báo cáo tài chính. */
+.print-sheet th.no { font-weight: 400; font-style: italic; padding: 0 5px; }
 .print-sheet thead { display: table-header-group; }
 /* Dòng cộng chỉ in một lần, sau dòng cuối. */
 .print-sheet tfoot { display: table-row-group; }
@@ -38,6 +43,7 @@
 .print-sheet .signs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; text-align: center; margin-top: 12px; min-height: var(--print-sign, 26mm); break-inside: avoid; }
 /* Phần ký và chân trang đi cùng nhau, và đi cùng dòng cuối của bảng. */
 .print-sheet .close { break-inside: avoid; break-before: avoid; }
+.print-sheet .close > * { break-after: avoid; }
 .print-sheet .foot { margin-top: 6px; font-size: 8.5pt; color: #444; }
 .print-sheet .stamp { border: 2px solid #000; display: inline-block; padding: 2px 10px; font-weight: bold; }
 .print-sheet .brand h1, .print-sheet .brand thead th { color: #16324a; }

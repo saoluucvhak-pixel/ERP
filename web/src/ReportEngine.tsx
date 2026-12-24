@@ -5,6 +5,7 @@ import { navStore } from './nav'
 import { useAction } from './hooks'
 import { sourceAccounts } from './drill'
 import { PackagePrint, type PrintedPackage } from './PackagePrint'
+import { lineCode, noteRef } from './legalform'
 import { cells, hasValue, valueHeaders, type Run, type RunLine } from './reportrun'
 import { Narratives } from './Narratives'
 import { useFresh, useResetOnChange } from './fresh'
@@ -64,11 +65,11 @@ function ResultTable({ r, onPick, picked }: { r: Run; onPick?: (l: RunLine) => v
       <p><b>{r.companyName}</b> · {r.name} ({r.code} v{r.version}{r.legalReference ? ` · ${r.legalReference}` : ''}) · kỳ {formatDate(r.fromDate)} → {formatDate(r.toDate)}
         {compare && <> · so sánh {formatDate(r.compareFrom)} → {formatDate(r.compareTo)}</>}</p>
       <div className="scroll"><table className="grid">
-        <thead><tr><th>Chỉ tiêu</th><th>Mã số</th><th>Thuyết minh</th>{valueHeaders(r).map(h => <th key={h} className="num">{h}</th>)}</tr></thead>
+        <thead><tr><th>Chỉ tiêu</th><th>Mã số</th><th>Thuyết minh, cách lấy số</th>{valueHeaders(r).map(h => <th key={h} className="num">{h}</th>)}</tr></thead>
         <tbody>{r.lines.map(l => <tr key={l.lineNo} onClick={() => onPick?.(l)} style={{ cursor: onPick && hasValue(l) ? 'pointer' : undefined,
           fontWeight: l.bold ? 600 : undefined, background: picked === l.code ? 'var(--hover, #eef3fb)' : undefined }}>
           <td style={{ paddingLeft: 8 + 16 * l.indent }}>{l.name}{l.error && <div className="msg error" style={{ margin: 0 }}>{l.error}</div>}</td>
-          <td>{/^H\d+$/.test(l.code) && !hasValue(l) ? '' : l.code}</td><td>{l.note}</td>
+          <td>{lineCode(l)}</td><td>{l.note}</td>
           {cells(r, l).map((v, i) => <td key={i} className="num">{v === null ? '' : formatMoney(v)}</td>)}</tr>)}</tbody></table></div>
       {r.checks.length > 0 && <><h4>Kiểm tra</h4><ul>{r.checks.map((c, i) => <li key={i} className={c.passed && c.comparePassed !== false ? '' : 'msg error'}>
         {c.passed && c.comparePassed !== false ? '✓' : '✗'} {c.message} — {c.rule}: {formatMoney(c.left)} / {formatMoney(c.right)}
@@ -77,8 +78,9 @@ function ResultTable({ r, onPick, picked }: { r: Run; onPick?: (l: RunLine) => v
   )
 }
 
+/** Tệp Excel: cột Thuyết minh chỉ có số tham chiếu như bản in, lời giải thích cách lấy số đứng riêng ở cột cuối. */
 function exportColumns(r: Run) {
-  return [{ header: 'Chỉ tiêu', width: 50 }, { header: 'Mã số' }, { header: 'Thuyết minh' }, ...valueHeaders(r).map(h => ({ header: h, numeric: true }))]
+  return [{ header: 'Chỉ tiêu', width: 50 }, { header: 'Mã số' }, { header: 'Thuyết minh' }, ...valueHeaders(r).map(h => ({ header: h, numeric: true })), { header: 'Cách lấy số', width: 60 }]
 }
 /** Điều phải đọc trước khi dùng số của lần chạy này: đi vào cả tệp Excel lẫn bản in. */
 function runWarnings(r: Run): string[] {
@@ -87,7 +89,7 @@ function runWarnings(r: Run): string[] {
 }
 const runPeriod = (r: Run) => `${r.code} · kỳ ${formatDate(r.fromDate)} → ${formatDate(r.toDate)}${r.compareFrom ? ` · so sánh ${formatDate(r.compareFrom)} → ${formatDate(r.compareTo)}` : ''}${r.legalReference ? ` · ${r.legalReference}` : ''}`
 function exportRows(r: Run) {
-  return r.lines.map(l => [' '.repeat(l.indent * 3) + l.name, l.code, l.note ?? '', ...cells(r, l)])
+  return r.lines.map(l => { const ref = noteRef(l.note); return ['\u00a0'.repeat(l.indent * 3) + l.name, lineCode(l), ref, ...cells(r, l), ref ? '' : l.note ?? ''] })
 }
 
 function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => void }) {
