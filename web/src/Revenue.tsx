@@ -131,11 +131,14 @@ export function RevenueView() {
     </div>)
 
   // ---- reports
-  const [from, setFrom] = useState(today().slice(0, 8) + '01')
-  const [to, setTo] = useState(today())
+  const [range] = useState(() => navStore.intent?.list)   // từ Tổng quan: đúng khoảng ngày đang xem
+  const [from, setFrom] = useState(range?.from ?? today().slice(0, 8) + '01')
+  const [to, setTo] = useState(range?.to ?? today())
   const { value: reports, ready: reportsReady, load: fetchReports } = useFresh<{ analysis: Analysis; coll: Collections }>(`${from}|${to}`)
   const analysis = reports?.analysis, coll = reports?.coll
   const loadReports = () => run(() => fetchReports(async () => ({ analysis: await get<Analysis>(`/cycles/revenue/sales-analysis?from=${from}&to=${to}`), coll: await get<Collections>(`/cycles/revenue/collections?from=${from}&to=${to}`) })))
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- chạy một lần khi mở từ Tổng quan
+  useEffect(() => { if (range?.from) loadReports() }, [])
   const sub = (a: string, b: string) => addMoney([a, b.startsWith('-') ? b.slice(1) : '-' + b])
   const margin = (r: { revenue: string; cost: string }) => sub(r.revenue, r.cost)
   const rowCols = (first: string) => [{ header: first, width: 34 }, { header: 'Số lượng', numeric: true }, { header: 'Doanh thu (chưa thuế)', numeric: true }, { header: 'Thuế GTGT', numeric: true }, { header: 'Số hóa đơn', numeric: true }, { header: 'Giá vốn', numeric: true }, { header: 'Lãi gộp', numeric: true }]

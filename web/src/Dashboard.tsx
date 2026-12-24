@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, type Period } from './api'
 import { ErrorBox, ExportButton, navStore, useAction, useCatalog } from './common'
-import { OverviewCards, type OverviewData } from './Overview'
+import { OverviewCards } from './Overview'
+import type { Basis, OverviewData } from './overviewdata'
+import { useFresh } from './fresh'
+import { useRemembered } from './remember'
 import { countStockDocs } from './stockdocs'
 import { maxAbs, pct } from './dashboardmath'
 import { addMoney, formatDate, formatMoney, today } from './money'
@@ -26,14 +29,17 @@ export function DashboardView() {
   const [recon, setRecon] = useState<boolean | null>(null)
   const [vat, setVat] = useState<string | null>(null)
   const [plan, setPlan] = useState<Plan | null>(null)
-  const [overview, setOverview] = useState<OverviewData | null>(null)
   const { busy, error, run } = useAction()
-  const asOf = today()
+  // Ngày xem và góc nhìn được nhớ: mở B02, sổ, kho rồi quay lại vẫn đúng kỳ đang xem.
+  const [view, setView] = useRemembered<{ asOf: string; basis: Basis }>('dashboard', () => ({ asOf: today(), basis: 'Fiscal' }))
+  const { asOf, basis } = view
+  const { value: overview, load: fetchOverview } = useFresh<OverviewData>(`${asOf}|${basis}`)
+  const periodFrom = overview?.from ?? `${asOf.slice(0, 4)}-01-01`
   const month1 = asOf.slice(0, 8) + '01'
 
   const load = useCallback(() => run(async () => {
     const total = async (path: string) => (await get<{ total: number }>(path)).total
-    const [t, r, p, d, s, a, st, v, pl, ov] = await Promise.allSettled([
+    const [t, r, p, d, s, a, st, v, pl] = await Promise.allSettled([
       get<{ isBalanced: boolean; rows: TbRow[] }>(`/reports/trial-balance?from=${asOf.slice(0, 4)}-01-01&to=${asOf}&rollup=false`),
       get<{ isReconciled: boolean }>(`/reports/subledger-reconciliation?asOf=${asOf}`),
       get<Period[]>('/periods'),
@@ -41,7 +47,6 @@ export function DashboardView() {
       countStockDocs({ status: 'Draft' }),
       get<{ netPayable: string | null }>(`/vat/payable-summary?from=${month1}&to=${asOf}`),
       get<Plan>(`/cycles/finance/cash-plan?asOf=${asOf}&weeks=8`),
-      get<OverviewData>(`/dashboard/overview?asOf=${asOf}`),
     ])
     setTb(t.status === 'fulfilled' ? t.value : null)
     setRecon(r.status === 'fulfilled' ? r.value.isReconciled : null)
@@ -50,9 +55,11 @@ export function DashboardView() {
       stockDrafts: st.status === 'fulfilled' ? st.value : null })
     setVat(v.status === 'fulfilled' ? v.value.netPayable : null)
     setPlan(pl.status === 'fulfilled' ? pl.value : null)
-    setOverview(ov.status === 'fulfilled' ? ov.value : null)
   }), [run, asOf, month1])
   useEffect(() => { load() }, [load])
+  const [overviewError, setOverviewError] = useState<unknown>(null)
+  const loadOverview = useCallback(() => { setOverviewError(null); fetchOverview(() => get<OverviewData>(`/dashboard/overview?asOf=${asOf}&basis=${basis}`)).catch(setOverviewError) }, [fetchOverview, asOf, basis])
+  useEffect(() => { loadOverview() }, [loadOverview])
 
   // Aging of every receivable / payable account, one request.
   useEffect(() => {
@@ -70,15 +77,18 @@ export function DashboardView() {
 
   return (
     <>
-      <div className="toolbar"><h2>Tổng quan</h2><span className="muted">Số đã ghi sổ đến {asOf.split('-').reverse().join('/')}</span><button onClick={() => load()} disabled={busy}>Tải lại</button></div>
-      <ErrorBox error={error} />
+      <div className="toolbar"><h2>Tổng quan</h2><label>Đến ngày<input type="date" value={asOf} onChange={e => e.target.value && setView(x => ({ ...x, asOf: e.target.value }))} /></label>
+        <label>Tính từ<select value={basis} onChange={e => setView(x => ({ ...x, basis: e.target.value as Basis }))}><option value="Fiscal">Đầu niên độ kế toán</option><option value="Calendar">Đầu năm dương lịch</option></select></label>
+        {overview && <span className="muted">{formatDate(overview.from)} – {formatDate(overview.asOf)}{basis === 'Fiscal' && !overview.fiscalStart ? ' (chưa mở niên độ chứa ngày này nên tính từ 01/01)' : ''}</span>}
+        <button onClick={() => { load(); loadOverview() }} disabled={busy}>Tải lại</button></div>
+      <ErrorBox error={error ?? overviewError} />
       <OverviewCards data={overview} aging={aging} vat={vat} />
 
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <div className="panel" style={{ flex: '1 1 380px' }}>
           <strong>Tiền theo tài khoản</strong>
           <table className="grid"><tbody>{cash.map(x => (
-            <tr key={x.a.id} style={{ cursor: 'pointer' }} onClick={() => navStore.go?.('ledger', undefined, { ledger: { accountId: x.a.id, from: asOf.slice(0, 4) + '-01-01', to: asOf } })}>
+            <tr key={x.a.id} style={{ cursor: 'pointer' }} onClick={() => navStore.go?.('ledger', undefined, { ledger: { accountId: x.a.id, from: periodFrom, to: asOf } })}>
               <td>{x.a.code} – {x.a.name}</td><td style={{ width: 120 }}><Bar value={x.v} max={maxCash} tone={x.v.startsWith('-') ? 'var(--danger)' : undefined} /></td>
               <td className="num" style={{ color: x.v.startsWith('-') ? 'var(--danger)' : undefined }}>{formatMoney(x.v)}</td></tr>))}
             {cash.length === 0 && <tr><td className="muted">Chưa có tài khoản tiền (đánh dấu loại quỹ/ngân hàng ở Thiết lập).</td></tr>}</tbody></table>
