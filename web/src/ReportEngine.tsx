@@ -5,6 +5,7 @@ import { navStore } from './nav'
 import { useAction } from './hooks'
 import { sourceAccounts } from './drill'
 import { PackagePrint, type PrintedPackage } from './PackagePrint'
+import { lineCode, noteRef } from './legalform'
 import { cells, hasValue, valueHeaders, type Run, type RunLine } from './reportrun'
 import { Narratives } from './Narratives'
 import { useFresh, useResetOnChange } from './fresh'
@@ -64,11 +65,11 @@ function ResultTable({ r, onPick, picked }: { r: Run; onPick?: (l: RunLine) => v
       <p><b>{r.companyName}</b> · {r.name} ({r.code} v{r.version}{r.legalReference ? ` · ${r.legalReference}` : ''}) · kỳ {formatDate(r.fromDate)} → {formatDate(r.toDate)}
         {compare && <> · so sánh {formatDate(r.compareFrom)} → {formatDate(r.compareTo)}</>}</p>
       <div className="scroll"><table className="grid">
-        <thead><tr><th>Chỉ tiêu</th><th>Mã số</th><th>Thuyết minh</th>{valueHeaders(r).map(h => <th key={h} className="num">{h}</th>)}</tr></thead>
+        <thead><tr><th>Chỉ tiêu</th><th>Mã số</th><th>Thuyết minh, cách lấy số</th>{valueHeaders(r).map(h => <th key={h} className="num">{h}</th>)}</tr></thead>
         <tbody>{r.lines.map(l => <tr key={l.lineNo} onClick={() => onPick?.(l)} style={{ cursor: onPick && hasValue(l) ? 'pointer' : undefined,
           fontWeight: l.bold ? 600 : undefined, background: picked === l.code ? 'var(--hover, #eef3fb)' : undefined }}>
           <td style={{ paddingLeft: 8 + 16 * l.indent }}>{l.name}{l.error && <div className="msg error" style={{ margin: 0 }}>{l.error}</div>}</td>
-          <td>{/^H\d+$/.test(l.code) && !hasValue(l) ? '' : l.code}</td><td>{l.note}</td>
+          <td>{lineCode(l)}</td><td>{l.note}</td>
           {cells(r, l).map((v, i) => <td key={i} className="num">{v === null ? '' : formatMoney(v)}</td>)}</tr>)}</tbody></table></div>
       {r.checks.length > 0 && <><h4>Kiểm tra</h4><ul>{r.checks.map((c, i) => <li key={i} className={c.passed && c.comparePassed !== false ? '' : 'msg error'}>
         {c.passed && c.comparePassed !== false ? '✓' : '✗'} {c.message} — {c.rule}: {formatMoney(c.left)} / {formatMoney(c.right)}
@@ -77,11 +78,18 @@ function ResultTable({ r, onPick, picked }: { r: Run; onPick?: (l: RunLine) => v
   )
 }
 
+/** Tệp Excel: cột Thuyết minh chỉ có số tham chiếu như bản in, lời giải thích cách lấy số đứng riêng ở cột cuối. */
 function exportColumns(r: Run) {
-  return [{ header: 'Chỉ tiêu', width: 50 }, { header: 'Mã số' }, { header: 'Thuyết minh' }, ...valueHeaders(r).map(h => ({ header: h, numeric: true }))]
+  return [{ header: 'Chỉ tiêu', width: 50 }, { header: 'Mã số' }, { header: 'Thuyết minh' }, ...valueHeaders(r).map(h => ({ header: h, numeric: true })), { header: 'Cách lấy số', width: 60 }]
 }
+/** Điều phải đọc trước khi dùng số của lần chạy này: đi vào cả tệp Excel lẫn bản in. */
+function runWarnings(r: Run): string[] {
+  const broken = r.lines.filter(l => l.error).length, failed = r.checks.filter(c => !c.passed || c.comparePassed === false).length
+  return [...(r.verified ? [] : [`Mẫu ${r.code} chưa được xác minh, chỉ dùng nội bộ.`]), ...(broken ? [`Còn ${broken} chỉ tiêu chưa lập được, để trống trong bảng.`] : []), ...(failed ? [`${failed} kiểm tra số liệu không đạt.`] : []), ...(r.regimeNotes ?? [])]
+}
+const runPeriod = (r: Run) => `${r.code} · kỳ ${formatDate(r.fromDate)} → ${formatDate(r.toDate)}${r.compareFrom ? ` · so sánh ${formatDate(r.compareFrom)} → ${formatDate(r.compareTo)}` : ''}${r.legalReference ? ` · ${r.legalReference}` : ''}`
 function exportRows(r: Run) {
-  return r.lines.map(l => [' '.repeat(l.indent * 3) + l.name, l.code, l.note ?? '', ...cells(r, l)])
+  return r.lines.map(l => { const ref = noteRef(l.note); return ['\u00a0'.repeat(l.indent * 3) + l.name, lineCode(l), ref, ...cells(r, l), ref ? '' : l.note ?? ''] })
 }
 
 function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => void }) {
@@ -182,7 +190,7 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
       {result && <section className="panel">
         <div className="toolbar">
           <ExportButton disabled={!ready} fileName={`${result.code}-${result.toDate}`} sheet={result.code} columns={exportColumns(result)} rows={exportRows(result)} title={result.name}
-            subtitle={`${result.code} · kỳ ${formatDate(result.fromDate)} → ${formatDate(result.toDate)}${result.compareFrom ? ` · so sánh ${formatDate(result.compareFrom)} → ${formatDate(result.compareTo)}` : ''}${result.legalReference ? ` · ${result.legalReference}` : ''}${result.verified ? '' : ' · MẪU CHƯA XÁC MINH — chỉ dùng nội bộ'}${result.regimeNotes?.length ? ` · ${result.regimeNotes.join(' ')}` : ''}`} />
+            subtitle={runPeriod(result)} warnings={[...runWarnings(result), 'Số chạy từ sổ hiện nay, chưa chốt.']} />
           <label style={{ flex: 1 }}>Ghi chú khi chốt <input value={note} onChange={e => setNote(e.target.value)} placeholder="VD: số liệu trình ban giám đốc quý 3" /></label>
           <button disabled={busy || !ready} title="Lưu nguyên kết quả này (kèm mã băm) — chỉ kế toán trưởng" onClick={() => run(async () => {
             const s = await post<{ id: string; sha256: string }>('/report-runs/snapshots', { ...body(), note, expectedHash: result.resultHash })
@@ -435,7 +443,8 @@ function Snapshots() {
       {shown && <section className="panel">
         <div className={shown.hashValid ? 'msg ok' : 'msg error'}>{shown.hashValid ? 'Mã băm khớp — nội dung đúng như lúc chốt.' : 'MÃ BĂM KHÔNG KHỚP — dữ liệu đã bị thay đổi sau khi chốt!'}
           {' '}Chốt bởi {shown.info.createdBy} lúc {formatDateTime(shown.info.createdAt)}. {snapshotKind(shown.info)}.{shown.info.booksChanged ? ' Sổ đã có bút toán ghi thêm vào kỳ này sau khi chốt.' : ''}</div>
-        <div className="toolbar"><ExportButton fileName={`${shown.run.code}-${shown.run.toDate}-chot`} sheet={shown.run.code}
+        <div className="toolbar"><ExportButton fileName={`${shown.run.code}-${shown.run.toDate}`} status={`chot-${shown.info.sha256.slice(0, 8)}`} sheet={shown.run.code} title={shown.run.name} company={shown.run.companyName} subtitle={runPeriod(shown.run)}
+          warnings={[...(shown.hashValid ? [] : ['Mã băm KHÔNG khớp, dữ liệu đã bị thay đổi sau khi chốt.']), `${snapshotKind(shown.info)}, chốt lúc ${formatDateTime(shown.info.createdAt)}.`, ...(shown.info.booksChanged ? ['Sổ có bút toán ghi thêm vào kỳ này sau khi chốt.'] : []), ...runWarnings(shown.run)]}
           columns={exportColumns(shown.run)} rows={exportRows(shown.run)} /></div>
         <ResultTable r={shown.run} />
       </section>}

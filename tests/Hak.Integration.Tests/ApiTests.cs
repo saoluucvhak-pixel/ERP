@@ -238,7 +238,7 @@ public class ApiTests
         var kiemtoan = As(f, await Login(anon, "kiemtoan"), company);
         var export = new { fileName = "So_cai_2026", sheet = "Sổ cái", rows = 3 };
         Assert.Equal(HttpStatusCode.Forbidden, (await kiemtoan.PostAsJsonAsync("/api/exports", export)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await lap.PostAsJsonAsync("/api/exports", export)).StatusCode);
+        Assert.False(string.IsNullOrEmpty((string?)(await Json(await lap.PostAsJsonAsync("/api/exports", export)))["companyName"]));
 
         // Money as JSON number is refused; as string it is accepted and echoed back as string.
         var asNumber = await lap.PostAsync("/api/vouchers", new StringContent(

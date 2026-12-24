@@ -37,11 +37,11 @@ public sealed partial class SetupService
                 .Select(g => new UserGrant(g.CompanyId, g.CompanyCode, g.RoleCode, g.RoleName)).ToList())).ToList();
     }
 
-    public async Task<IReadOnlyList<(Guid Id, string Code, string Name, bool RequireDistinctApprover)>> ListCompaniesAsync(Guid adminId)
+    public async Task<IReadOnlyList<(Guid Id, string Code, string Name, bool RequireDistinctApprover, string? TaxCode, string? Address)>> ListCompaniesAsync(Guid adminId)
     {
         await RequireSystemAdminAsync(adminId);
-        return (await db.Companies.AsNoTracking().OrderBy(c => c.Code).Select(c => new { c.Id, c.Code, c.Name, c.RequireDistinctApprover }).ToListAsync())
-            .Select(c => (c.Id, c.Code, c.Name, c.RequireDistinctApprover)).ToList();
+        return (await db.Companies.AsNoTracking().OrderBy(c => c.Code).Select(c => new { c.Id, c.Code, c.Name, c.RequireDistinctApprover, c.TaxCode, c.Address }).ToListAsync())
+            .Select(c => (c.Id, c.Code, c.Name, c.RequireDistinctApprover, c.TaxCode, c.Address)).ToList();
     }
 
     public async Task<IReadOnlyList<RegimeVersionInfo>> ListRegimeVersionsAsync(Guid adminId)

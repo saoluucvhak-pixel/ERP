@@ -49,6 +49,9 @@ public sealed class Scope : IDisposable
         Assets = new AssetService(Db, Engine, Audit, clock);
         Fx = new Hak.Application.Fx.FxService(Db, Engine, Audit, clock);
         FxPayments = new Hak.Application.Fx.FxPaymentService(Db, Engine, Audit, clock);
+        FxExplanation = new Hak.Application.Fx.FxExplanationService(Db, Fx);
+        PrintTemplates = new Hak.Application.Printing.PrintTemplateService(Db, Audit, clock);
+        PrintData = new Hak.Application.Printing.PrintDataService(Db, PrintTemplates, Stock);
         DebtOffset = new Hak.Application.Settlement.DebtOffsetService(Db, Engine, Audit, clock);
         Loans = new Hak.Application.Loans.LoanService(Db, Engine, Audit, clock);
         Payroll = new Hak.Application.Payroll.PayrollService(Db, Engine, Audit, clock);
@@ -70,6 +73,9 @@ public sealed class Scope : IDisposable
 
     public Hak.Application.Fx.FxPaymentService FxPayments { get; }
     public Hak.Application.Settlement.DebtOffsetService DebtOffset { get; }
+    public Hak.Application.Fx.FxExplanationService FxExplanation { get; }
+    public Hak.Application.Printing.PrintTemplateService PrintTemplates { get; }
+    public Hak.Application.Printing.PrintDataService PrintData { get; }
 
     public AssetService Assets { get; }
     public Hak.Application.Fx.FxService Fx { get; }

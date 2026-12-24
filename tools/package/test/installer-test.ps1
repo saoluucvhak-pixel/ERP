@@ -81,7 +81,13 @@ function Drive([string]$Exe, [string]$DataDir, [string]$Name, [int]$Seconds = 30
         $nodes = [Win]::Children($window.Handle)
         $text = (@($window.Text) + ($nodes | ForEach-Object Text) | Where-Object { $_ }) -join " | "
         $dataPage = $text -match "Thu muc luu du lieu"
-        if ($dataPage -and $DataDir) { $nodes | Where-Object Class -match "Edit" | Select-Object -First 1 | ForEach-Object { [Win]::SetText($_.Handle, $DataDir) } }
+        # Windows có thể chưa vẽ xong trang: chỉ đi tiếp khi ô nhập đã hiện và đọc lại đúng thư mục, nếu không bộ cài lấy thư mục mặc định.
+        if ($dataPage -and $DataDir) {
+            $edit = if ($text -match "KHONG bi xoa khi go") { $nodes | Where-Object Class -match "Edit" | Select-Object -First 1 }
+            if (-not $edit) { continue }
+            [Win]::SetText($edit.Handle, $DataDir)
+            if (-not ([Win]::Children($window.Handle) | Where-Object { $_.Handle -eq $edit.Handle -and $_.Text -eq $DataDir })) { continue }
+        }
         if ($text -ne $last) { $pages += $text; $last = $text; Write-Host "  trang: $($text -replace '\s+', ' ')"; Shot $Name }
         $button = $nodes | Where-Object { $_.Class -match "Button" -and $_.Text -match "^&?(Next|Install|Finish|Yes|OK)\b" } | Select-Object -First 1
         if ($button) { [Win]::Click($button.Handle) }

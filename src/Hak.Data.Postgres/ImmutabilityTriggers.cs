@@ -437,6 +437,37 @@ internal static class ImmutabilityTriggers
         yield return "CREATE TRIGGER trg_report_packages_append_only BEFORE UPDATE OR DELETE ON report_packages FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
     }
 
+    public static IEnumerable<string> PrintStatements()
+    {
+        yield return "CREATE TRIGGER trg_document_print_facts_append_only BEFORE UPDATE OR DELETE ON document_print_facts FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return "CREATE TRIGGER trg_print_templates_no_delete BEFORE DELETE ON print_templates FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return """
+            CREATE OR REPLACE FUNCTION hak_print_frozen() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'LEDGER_IMMUTABLE'; END $$;
+            """;
+        yield return """
+            CREATE TRIGGER trg_print_templates_approved_frozen BEFORE UPDATE ON print_templates FOR EACH ROW
+            WHEN (OLD.status <> 1 AND (NEW.layout_json IS DISTINCT FROM OLD.layout_json OR NEW.name IS DISTINCT FROM OLD.name OR NEW.kind IS DISTINCT FROM OLD.kind
+                OR NEW.version IS DISTINCT FROM OLD.version OR NEW.effective_from IS DISTINCT FROM OLD.effective_from OR NEW.company_id IS DISTINCT FROM OLD.company_id))
+            EXECUTE FUNCTION hak_print_frozen();
+            """;
+        yield return """
+            CREATE TRIGGER trg_vouchers_print_frozen BEFORE UPDATE ON vouchers FOR EACH ROW
+            WHEN (OLD.status IN (4, 5) AND (NEW.attached_count IS DISTINCT FROM OLD.attached_count OR NEW.counterparty_name IS DISTINCT FROM OLD.counterparty_name
+                OR NEW.counterparty_unit IS DISTINCT FROM OLD.counterparty_unit))
+            EXECUTE FUNCTION hak_print_frozen();
+            """;
+    }
+
+    public static IEnumerable<string> PrintDownStatements()
+    {
+        yield return "DROP TRIGGER IF EXISTS trg_vouchers_print_frozen ON vouchers;";
+        yield return "DROP TRIGGER IF EXISTS trg_document_print_facts_append_only ON document_print_facts;";
+        yield return "DROP TRIGGER IF EXISTS trg_print_templates_no_delete ON print_templates;";
+        yield return "DROP TRIGGER IF EXISTS trg_print_templates_approved_frozen ON print_templates;";
+        yield return "DROP FUNCTION IF EXISTS hak_print_frozen();";
+    }
+
     public static IEnumerable<string> TaxDownStatements()
     {
         foreach (var t in TaxAppendOnly) yield return $"DROP TRIGGER IF EXISTS trg_{t}_append_only ON {t};";

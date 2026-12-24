@@ -99,6 +99,9 @@ public static class ServiceRegistration
         services.AddScoped<Hak.Application.Assets.AssetService>();
         services.AddScoped<Hak.Application.Fx.FxService>();
         services.AddScoped<Hak.Application.Fx.FxPaymentService>();
+        services.AddScoped<Hak.Application.Fx.FxExplanationService>();
+        services.AddScoped<Hak.Application.Printing.PrintTemplateService>();
+        services.AddScoped<Hak.Application.Printing.PrintDataService>();
         services.AddScoped<Hak.Application.Settlement.DebtOffsetService>();
         services.AddScoped<Hak.Application.Loans.LoanService>();
         services.AddScoped<Hak.Application.Loans.LoanScheduleService>();

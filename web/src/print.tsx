@@ -1,7 +1,8 @@
 import { printSheet } from './printready'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { get, session } from './api'
+import { ApiError, get, session } from './api'
+import { cssText } from './printlayout'
 import { waitUntilPrintable } from './printready'
 
 /** Trang in nằm ngoài khung ứng dụng; chỉ hiện trong lúc in. */
@@ -14,30 +15,31 @@ const Company = createContext('')
 export const PrintCompany = () => <>{useContext(Company)}</>
 
 /**
- * Một lần in. Chờ tên công ty, dữ liệu bắt buộc (`ready`), phông và hình rồi gọi in đúng một lần; không dùng thời gian chờ cố định.
+ * Một lần in. Chờ tên công ty, dữ liệu bắt buộc (`ready`, `load`), phông và hình rồi gọi in đúng một lần; không dùng thời gian chờ cố định.
  * Quá hạn hoặc tải lỗi thì báo và cho thử lại, không in bản thiếu tên pháp nhân. Đóng màn, đổi chứng từ hay đổi công ty thì bỏ yêu cầu in.
+ * `load` đọc dữ liệu in ngay lúc bấm In, `children` nhận kết quả. `label` được nhắc ở lề dưới mọi trang để không lẫn trang của hai chứng từ.
  */
-export function PrintJob({ children, onDone, ready = true, timeoutMs = 15000 }: { children: ReactNode; onDone: () => void; ready?: boolean; timeoutMs?: number }) {
+export function PrintJob<T = undefined>({ children, onDone, ready = true, load, label, timeoutMs = 15000 }: { children: ReactNode | ((data: T) => ReactNode); onDone: () => void; ready?: boolean; load?: () => Promise<T>; label?: string; timeoutMs?: number }) {
   const [companyId] = useState(() => session.companyId)
-  const [name, setName] = useState('')
+  const [loaded, setLoaded] = useState<{ name: string; data: T } | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
-  const done = useRef(onDone), printed = useRef(false)
+  const done = useRef(onDone), printed = useRef(false), loader = useRef(load)
   useEffect(() => { done.current = onDone })
   useEffect(() => {
     let live = true
-    get<{ id: string; name: string }[]>('/me/companies').then(cs => {
+    const name = get<{ id: string; name: string }[]>('/me/companies').then(cs => cs.find(c => c.id === companyId)?.name?.trim(), () => { throw new Error('không tải được tên công ty') })
+    Promise.all([name, loader.current?.()]).then(([own, data]) => {
       if (!live) return
-      const own = cs.find(c => c.id === companyId)?.name?.trim()
-      if (own) setName(own); else setError('không đọc được tên công ty')
-    }).catch(() => { if (live) setError('không tải được tên công ty') })
+      if (own) setLoaded({ name: own, data: data as T }); else setError('không đọc được tên công ty')
+    }).catch(e => { if (live) setError(e instanceof ApiError ? `không tải được dữ liệu in (${e.message})` : e instanceof Error ? e.message : 'không tải được dữ liệu in') })
     return () => { live = false }
   }, [companyId, attempt])
   useEffect(() => {
     if (error || printed.current) return
     const late = setTimeout(() => setError('dữ liệu tải quá lâu'), timeoutMs)
     let live = true
-    if (name && ready) void waitUntilPrintable(document).then(() => {
+    if (loaded && ready) void waitUntilPrintable(document).then(() => {
       if (!live || printed.current) return
       clearTimeout(late)
       if (session.companyId !== companyId) { done.current(); return }
@@ -45,11 +47,12 @@ export function PrintJob({ children, onDone, ready = true, timeoutMs = 15000 }: 
       try { printSheet() } finally { done.current() }
     })
     return () => { live = false; clearTimeout(late) }
-  }, [name, ready, error, companyId, timeoutMs, attempt])
-  return <Company.Provider value={name}>
+  }, [loaded, ready, error, companyId, timeoutMs, attempt])
+  return <Company.Provider value={loaded?.name ?? ''}>
     {createPortal(<div className="print-wait" role="status">
       {error ? <>Chưa in được: {error}. <button onClick={() => { setError(''); setAttempt(n => n + 1) }}>Thử lại</button></> : 'Đang chuẩn bị bản in…'} <button onClick={onDone}>Bỏ in</button>
     </div>, document.body)}
-    <PrintSheet>{children}</PrintSheet>
+    {label && <style>{`@page { @bottom-left { content: ${cssText(label)}; font: 8.5pt "Times New Roman", serif; color: #444; } }`}</style>}
+    {loaded && <PrintSheet>{typeof children === 'function' ? children(loaded.data) : children}</PrintSheet>}
   </Company.Provider>
 }

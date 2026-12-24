@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Hak.Application.Accounting;
 using Hak.Application.Audit;
 using Hak.Application.Common;
@@ -22,6 +23,14 @@ public sealed record FxBalanceRow(Guid AccountId, string AccountCode, Guid? Part
 public sealed record FxRevaluationRow(Guid? JournalLineId, Guid AccountId, string AccountCode, Guid? PartnerId, string? PartnerCode, string? VoucherNumber, string? OriginVoucherNumber,
     DateOnly? DueDate, string Currency, Side Side, decimal ForeignBalance, decimal BookBalance, decimal? BookRate, decimal? Rate, decimal? Target, decimal? Adjustment,
     bool IsAdvance, bool Excluded, string? Note);
+
+/// <summary>Khoản ứng trước hoặc khách trả trước người lập loại khỏi đánh giá lại, kèm lý do. Lý do bắt buộc khi ghi sổ.</summary>
+public sealed record FxExclusion(Guid LineId, string? Reason);
+
+/// <summary>Một dòng kết quả lưu trong <see cref="FxRevaluationRun.ResultJson"/>. Lần chạy cũ chỉ có mười trường đầu và chỉ lưu dòng có thay đổi.</summary>
+public sealed record FxRunRow([property: JsonPropertyName("account")] string Account, Guid? PartnerId, [property: JsonPropertyName("item")] string? Item, [property: JsonPropertyName("origin")] string? Origin,
+    string Currency, decimal ForeignBalance, [property: JsonPropertyName("book")] decimal Book, [property: JsonPropertyName("target")] decimal? Target, [property: JsonPropertyName("adjustment")] decimal? Adjustment, bool Excluded,
+    Guid? LineId = null, Guid? AccountId = null, string? PartnerCode = null, decimal? BookRate = null, decimal? Rate = null, string? Note = null, bool IsAdvance = false, DateOnly? DueDate = null, string? Reason = null);
 
 /// <summary>NeededRates: loại tiền phải nhập tỷ giá; MissingRates: loại còn thiếu.</summary>
 public sealed record FxRevaluationPlan(DateOnly Date, IReadOnlyList<string> NeededRates, IReadOnlyList<string> MissingRates, IReadOnlyList<FxRevaluationRow> Rows,
@@ -59,10 +68,10 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
     /// Bảng xem trước đánh giá lại: từng số dư tiền/vay và từng hóa đơn còn mở, giá trị ghi sổ, tỷ giá áp dụng, giá trị mới và chênh lệch có dấu. Tỷ giá còn thiếu thì cột giá trị mới để trống.
     /// Không ghi gì; <see cref="FxRevaluationPlan.Fingerprint"/> gửi kèm khi ghi sổ để phát hiện số liệu đã đổi.
     /// </summary>
-    public async Task<FxRevaluationPlan> PreviewAsync(SessionContext ctx, DateOnly date, IReadOnlyList<FxRate> rates, IReadOnlyCollection<Guid>? excludedLineIds = null)
+    public async Task<FxRevaluationPlan> PreviewAsync(SessionContext ctx, DateOnly date, IReadOnlyList<FxRate> rates, IReadOnlyCollection<FxExclusion>? exclusions = null)
     {
         ctx.Require(Permissions.ReportView);
-        return (await PlanAsync(ctx, date, rates, excludedLineIds ?? [])).Plan;
+        return (await PlanAsync(ctx, date, rates, exclusions ?? [])).Plan;
     }
 
     private static void CheckRates(IReadOnlyList<FxRate> rates)
@@ -77,9 +86,11 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
         }
     }
 
-    private async Task<(FxRevaluationPlan Plan, List<VoucherLineInput> Lines)> PlanAsync(SessionContext ctx, DateOnly date, IReadOnlyList<FxRate> rates, IReadOnlyCollection<Guid> excluded)
+    private async Task<(FxRevaluationPlan Plan, List<VoucherLineInput> Lines)> PlanAsync(SessionContext ctx, DateOnly date, IReadOnlyList<FxRate> rates, IReadOnlyCollection<FxExclusion> exclusions)
     {
         CheckRates(rates);
+        if (exclusions.Select(x => x.LineId).Distinct().Count() != exclusions.Count) throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi khoản chỉ loại trừ một lần.");
+        var excluded = exclusions.Select(x => x.LineId).ToHashSet();
         var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
         var dp = await db.Currencies.Where(c => c.Code == company.FunctionalCurrency).Select(c => c.DecimalPlaces).FirstAsync();
         var (all, accounts) = await BucketsAsync(ctx.CompanyId, date);
@@ -147,6 +158,12 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
             }
         }
 
+        // Chỉ khoản ngược chiều (ứng trước, khách trả trước) mới có thể không phải khoản mục tiền tệ; công nợ thường mà bỏ qua là sót đánh giá.
+        var found = rows.Where(r => r.Excluded).ToList();
+        if (found.FirstOrDefault(r => !r.IsAdvance) is { } wrong)
+            throw new DomainException(ErrorCodes.ValidationFailed, $"{wrong.OriginVoucherNumber ?? wrong.VoucherNumber} là công nợ phải đánh giá lại, không loại trừ được. Chỉ loại được khoản ứng trước, khách trả trước.");
+        if (found.Count != excluded.Count) throw new DomainException(ErrorCodes.ConcurrencyConflict, "Có khoản loại trừ không còn mở. Tải lại rồi chọn lại.");
+
         var missing = rows.Where(r => !r.Excluded && r.Target is null).Select(r => r.Currency).Distinct().Order(StringComparer.Ordinal).ToList();
         var needed = rows.Where(r => !r.Excluded && r.ForeignBalance != 0 && r.BookBalance != 0).Select(r => r.Currency).Distinct().Order(StringComparer.Ordinal).ToList();
         var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
@@ -155,14 +172,16 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
             -rows.Where(r => r.Adjustment < 0).Sum(r => r.Adjustment!.Value), fingerprint), gl);
     }
 
-    /// <param name="excludedLineIds">Khoản công nợ người lập xác định không phải khoản mục tiền tệ (ví dụ ứng trước để nhận hàng): giữ nguyên giá trị ghi sổ, ghi lại trong kết quả lần chạy.</param>
+    /// <param name="exclusions">Khoản ứng trước người lập xác định không phải khoản mục tiền tệ (ví dụ ứng trước để nhận hàng): giữ nguyên giá trị ghi sổ, ghi lại lý do trong kết quả lần chạy.</param>
     /// <param name="expectedFingerprint">Dấu số liệu của bản đã xem trước; khác thì từ chối để xem lại.</param>
     public async Task<FxRevaluationRun> RevalueAsync(SessionContext ctx, DateOnly date, IReadOnlyList<FxRate> rates, string rateSource,
-        IReadOnlyCollection<Guid>? excludedLineIds = null, string? expectedFingerprint = null)
+        IReadOnlyCollection<FxExclusion>? exclusions = null, string? expectedFingerprint = null)
     {
         ctx.Require(Permissions.VoucherPost);
         if (string.IsNullOrWhiteSpace(rateSource)) throw new DomainException(ErrorCodes.ReasonRequired, "Phải ghi nguồn tỷ giá (ngân hàng, thời điểm).");
         CheckRates(rates);
+        var reasons = (exclusions ?? []).DistinctBy(x => x.LineId).ToDictionary(x => x.LineId, x => x.Reason?.Trim() ?? "");
+        if (reasons.Values.Any(r => r.Length == 0)) throw new DomainException(ErrorCodes.ReasonRequired, "Phải ghi lý do cho từng khoản không đánh giá lại.");
         return await db.InTransactionAsync(async () =>
         {
             var period = await db.AccountingPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.CompanyId == ctx.CompanyId && p.StartDate <= date && p.EndDate >= date)
@@ -176,7 +195,7 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
                            .Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync()
                        ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, $"Chưa ánh xạ vai trò tài khoản {RevaluationRole} (TK nhận chênh lệch đánh giá lại).");
 
-            var (plan, gl) = await PlanAsync(ctx, date, rates, excludedLineIds ?? []);
+            var (plan, gl) = await PlanAsync(ctx, date, rates, exclusions ?? []);
             if (plan.MissingRates.Count > 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Thiếu tỷ giá cuối kỳ cho: {string.Join(", ", plan.MissingRates)}.");
             if (expectedFingerprint is not null && expectedFingerprint != plan.Fingerprint)
                 throw new DomainException(ErrorCodes.ConcurrencyConflict, "Số dư ngoại tệ hoặc tỷ giá đã khác bản xem trước; xem trước lại rồi mới ghi sổ.");
@@ -185,8 +204,9 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
                 Id = Ids.New(), CompanyId = ctx.CompanyId, RevaluationDate = date, RatesJson = JsonSerializer.Serialize(rates), RateSource = rateSource.Trim(),
                 CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
             };
-            var result = plan.Rows.Where(r => r.Excluded || r.Adjustment != 0)
-                .Select(r => new { account = r.AccountCode, r.PartnerId, item = r.VoucherNumber, origin = r.OriginVoucherNumber, r.Currency, r.ForeignBalance, book = r.BookBalance, target = r.Target, adjustment = r.Adjustment, r.Excluded }).ToList();
+            // Lưu đủ mọi dòng, kể cả dòng không đổi giá trị: bảng giải trình đọc lại từ đây, không tính lại từ sổ đã có phát sinh sau đó.
+            var result = plan.Rows.Select(r => new FxRunRow(r.AccountCode, r.PartnerId, r.VoucherNumber, r.OriginVoucherNumber, r.Currency, r.ForeignBalance, r.BookBalance, r.Target, r.Adjustment, r.Excluded,
+                r.JournalLineId, r.AccountId, r.PartnerCode, r.BookRate, r.Rate, r.Note, r.IsAdvance, r.DueDate, r.JournalLineId is { } lid ? reasons.GetValueOrDefault(lid) : null)).ToList();
             if (plan.Gains > 0) gl.Add(new VoucherLineInput(role, Side.Credit, plan.Gains, Description: "Lãi chênh lệch tỷ giá do đánh giá lại"));
             if (plan.Losses > 0) gl.Add(new VoucherLineInput(role, Side.Debit, plan.Losses, Description: "Lỗ chênh lệch tỷ giá do đánh giá lại"));
             db.FxRevaluationRuns.Add(run);
@@ -197,7 +217,7 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
                     $"Đánh giá lại khoản mục tiền tệ có gốc ngoại tệ ngày {date:dd/MM/yyyy} ({rateSource.Trim()})", gl, SourceSystem: FxSource, SourceId: run.Id.ToString()));
                 run.VoucherId = v.Id;
             }
-            await audit.AppendAsync(ctx.CompanyId, ctx, "fx.revalue", "fx_revaluation_run", run.Id.ToString(), new { date, rates, rateSource, excluded = excludedLineIds?.Count ?? 0, result });
+            await audit.AppendAsync(ctx.CompanyId, ctx, "fx.revalue", "fx_revaluation_run", run.Id.ToString(), new { date, rates, rateSource, excluded = exclusions ?? [], rows = result.Count, changed = result.Where(r => r.Excluded || r.Adjustment != 0) });
             await db.SaveChangesAsync();
             return run;
         });

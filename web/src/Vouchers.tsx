@@ -1,13 +1,12 @@
-import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { get, post, put, type Voucher, session } from './api'
 import { askForm, askReversal, askText } from './ask'
 import { remainingSteps, runBatch, splitBatch, unfinished, type BatchDoc, type BatchRow, type BatchStep } from './batch'
 import { withRowVersion } from './actions'
-import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, PrintedAt, StatusBar } from './common'
+import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, StatusBar } from './common'
 import { CASHFLOW_VI, STATUS_VI, TYPE_VI } from './labels'
 import { useAction, useCatalog } from './hooks'
-import { PrintCompany, PrintJob } from './print'
+import { VoucherPrint } from './DocPrints'
 import { confirmDiscard, useDraftGuard } from './unsaved'
 import { useListIntent, useOpenTarget } from './opentarget'
 import { enterMoves } from './enternav'
@@ -17,8 +16,9 @@ import type { PasteColumn, PasteRow } from './pastetable'
 import { CashDocsView } from './CashDocs'
 import { canCopyVoucher, canEditAsCashDoc, canEditJournalVoucher, CASH_TYPES, isModuleGenerated } from './voucherguards'
 import { SmartFilter } from './SmartFilter'
+import { loadEveryPage } from './exportfile'
 import { useFilterState } from './filterstate'
-import { addMoney, amountInWords, formatDate, formatMoney, parseMoney, today } from './money'
+import { attachedCount, addMoney, formatDate, formatMoney, parseMoney, today } from './money'
 
 interface LineDraft { accountId: string; side: 'D' | 'C'; amount: string; partnerId: string; description: string; cashFlowCode: string }
 const emptyLine = (side: 'D' | 'C'): LineDraft => ({ accountId: '', side, amount: '', partnerId: '', description: '', cashFlowCode: '' })
@@ -65,13 +65,11 @@ export function VouchersView() {
     setChecked(c => { const n = new Map(c); for (const v of data.items) if (n.has(v.id)) n.set(v.id, v); return n })   // phiên bản mới nhất của chứng từ đã chọn
   }), [pageQuery, page, run, openId])
   const tick = (docs: Voucher[], on: boolean) => setChecked(c => { const n = new Map(c); for (const x of docs) if (on) n.set(x.id, x); else n.delete(x.id); return n })
+  /** Mọi chứng từ khớp bộ lọc, đủ các trang; danh sách đổi giữa chừng hoặc khác số đang hiện thì dừng. */
+  const everyMatch = (expected?: number) => loadEveryPage((skip, take) => get<{ items: Voucher[]; total: number }>(`/vouchers?${pageQuery(skip, take)}`), v => v.id, { expected })
   /** Chọn mọi chứng từ khớp bộ lọc, kể cả ở trang khác; sau đó bỏ dấu từng chứng từ muốn loại. */
   const chooseAll = () => run(async () => {
-    const all = new Map<string, Voucher>()
-    for (let skip = 0, left = 1; left > 0; skip += 1000) {
-      const d = await get<{ items: Voucher[]; total: number }>(`/vouchers?${pageQuery(skip, 1000)}`)
-      d.items.forEach(v => all.set(v.id, v)); left = d.items.length === 0 ? 0 : d.total - skip - d.items.length
-    }
+    const all = new Map((await everyMatch()).map(v => [v.id, v]))
     if (chosenFor.current === pageQuery) setChecked(all)
   }, { exclusive: true })
   useEffect(() => { load() }, [load])
@@ -117,6 +115,9 @@ export function VouchersView() {
     }).join('\n') })
     if (ok) await runDocs(batch.label, docs, steps)
   }, { exclusive: true })
+  const listExport = { fileName: `Chung_tu_${from}_${to}`, sheet: 'Chứng từ', title: 'Danh sách chứng từ kế toán', columns: EXPORT_COLUMNS }
+  const account = allAccounts.find(a => a.id === accountId)
+  const filterText = [from || to ? `Ngày hạch toán từ ${from ? formatDate(from) : 'đầu'} đến ${to ? formatDate(to) : 'nay'}` : 'Mọi ngày hạch toán', status && `trạng thái ${status.split(',').map(s => STATUS_VI[s] ?? s).join(', ')}`, type && `loại ${TYPE_VI[type] ?? type}`, account && `tài khoản ${account.code}`, search && `tìm "${search}"`].filter(Boolean).join('; ')
   const count = (...s: string[]) => [...checked.values()].filter(x => s.includes(x.status)).length
 
   if (editing && editing !== 'new' && !('copyOf' in editing) && canEditAsCashDoc(editing))
@@ -129,9 +130,7 @@ export function VouchersView() {
       <div className="toolbar">
         <h2>Chứng từ kế toán</h2>
         <button onClick={() => load()} disabled={busy}>Tải lại</button>
-        <ExportButton fileName={`Chung_tu_${from}_${to}`} sheet="Chứng từ" disabled={list.length === 0}
-          columns={[{ header: 'Ngày HT', width: 12 }, { header: 'Số', width: 16 }, { header: 'Loại', width: 22 }, { header: 'Diễn giải', width: 50 }, { header: 'Số tiền', numeric: true, width: 18 }, { header: 'Trạng thái', width: 14 }]}
-          rows={list.map(x => [x.postingDate, x.number, TYPE_VI[x.voucherType] ?? x.voucherType, x.description ?? '', x.totalDebit, STATUS_VI[x.status] ?? x.status])} />
+        <ExportButton {...listExport} subtitle={filterText} disabled={busy || list.length === 0} rows={exportRows(list)} count={total} load={async () => exportData(await everyMatch(total))} />
         <button className="primary" onClick={() => setEditing('new')}>Thêm chứng từ</button>
       </div>
       <SmartFilter label="Chứng từ" state={fs} patch={p => { patchFs(p); setPage(0) }} clear={() => { clearFs(); setPage(0) }} dateLabel="ngày hạch toán"
@@ -144,6 +143,7 @@ export function VouchersView() {
       {info && !error && <div className={infoBad ? 'msg error' : 'msg ok'}>{info}</div>}
       {checked.size > 0 && <div className="toolbar panel">
         <strong>Đã chọn {checked.size} chứng từ</strong>
+        <ExportButton {...listExport} chosen subtitle={`${filterText}. Chỉ gồm ${checked.size} chứng từ đã chọn`} disabled={busy} {...exportData([...checked.values()].sort(byDate))} />
         <button disabled={busy || !count('Draft')} onClick={() => bulk('Đã gửi duyệt', ['submit'])}>Gửi duyệt ({count('Draft')})</button>
         <button disabled={busy || !count('Submitted')} onClick={() => bulk('Đã duyệt', ['approve'])}>Duyệt ({count('Submitted')})</button>
         <button disabled={busy || !count('Approved')} onClick={() => bulk('Đã ghi sổ', ['post'])}>Ghi sổ ({count('Approved')})</button>
@@ -225,68 +225,13 @@ export function VouchersView() {
 }
 
 const PAGE = 200
+const EXPORT_COLUMNS = [{ header: 'Ngày HT', width: 12 }, { header: 'Số', width: 16 }, { header: 'Loại', width: 22 }, { header: 'Diễn giải', width: 50 }, { header: 'Số tiền', numeric: true, width: 18 }, { header: 'Trạng thái', width: 14 }]
+const exportRows = (docs: Voucher[]) => docs.map(x => [x.postingDate, x.number, TYPE_VI[x.voucherType] ?? x.voucherType, x.description ?? '', x.totalDebit, STATUS_VI[x.status] ?? x.status])
+const exportData = (docs: Voucher[]) => ({ rows: exportRows(docs), totals: [['Cộng', '', '', `${docs.length} chứng từ`, addMoney(docs.map(d => d.totalDebit)), '']] })
 const STEP_VI: Record<BatchStep, string> = { submit: 'gửi duyệt', approve: 'duyệt', post: 'ghi sổ' }
 const BATCH_VI: Record<BatchRow['state'], string> = { done: 'Xong', failed: 'Không làm được', unknown: 'Chưa rõ kết quả', waiting: 'Chưa chạy', skipped: 'Bỏ qua' }
 
 const VOUCHER_STEPS = [{ key: 'Draft', label: 'Nháp' }, { key: 'Submitted', label: 'Chờ duyệt' }, { key: 'Approved', label: 'Đã duyệt' }, { key: 'Posted', label: 'Đã ghi sổ' }]
-
-/** Printed voucher (internal layout — the legal forms of the accounting regime are not reproduced until verified). */
-function VoucherPrint({ voucher: v, onDone }: { voucher: Voucher; onDone: () => void }) {
-  const { accounts, partners } = useCatalog()
-  const acc = (id: string) => accounts.find(a => a.id === id)?.code ?? ''
-  const par = (id: string | null) => (id ? partners.find(p => p.id === id) : undefined)
-  const d = (s: string) => s.split('-').reverse().join('/')
-  if (CASH_TYPES.includes(v.voucherType)) {
-    const receipt = v.voucherType === 'CR' || v.voucherType === 'BR'
-    const p = par(v.partnerId ?? v.lines.find(l => l.partnerId)?.partnerId ?? null)
-    const main = acc(v.mainAccountId ?? '')
-    const counter = [...new Set(v.lines.filter(l => l.accountId !== v.mainAccountId).map(l => acc(l.accountId)).filter(Boolean))].join(', ')
-    const title = `${receipt ? 'PHIẾU THU' : 'PHIẾU CHI'}${v.voucherType === 'BR' || v.voucherType === 'BP' ? ' (BÁO ' + (receipt ? 'CÓ' : 'NỢ') + ' NGÂN HÀNG)' : ''}`
-    return (
-      <PrintJob onDone={onDone} ready={accounts.length > 0}>
-        <div><b><PrintCompany /></b></div>
-        <h1>{title}</h1>
-        <div className="center">Ngày {d(v.voucherDate)} · Số: <b>{v.number}</b></div>
-        <div className="center">{receipt ? 'Nợ' : 'Có'}: {main} · {receipt ? 'Có' : 'Nợ'}: {counter}</div>
-        {v.status !== 'Posted' && <div className="center" style={{ marginTop: 6 }}><span className="stamp">{STATUS_VI[v.status]?.toUpperCase()} — CHƯA GHI SỔ</span></div>}
-        <p>Họ và tên người {receipt ? 'nộp' : 'nhận'} tiền: <b>{v.counterpartyName || (p ? p.name : '…………………………………')}</b></p>
-        <p>Đơn vị, địa chỉ: {v.counterpartyUnit || p?.address || '…………………………………………………'}{p?.taxCode ? ` · MST: ${p.taxCode}` : ''}</p>
-        <p>Lý do {receipt ? 'nộp' : 'chi'}: {v.description}</p>
-        <p>Số tiền: <b>{formatMoney(v.totalDebit)}</b> đồng</p>
-        <p>Bằng chữ: <i>{amountInWords(v.totalDebit)}</i></p>
-        <p>Kèm theo: ………… chứng từ gốc.</p>
-        <div className="signs">
-          <div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div>
-          <div><b>Người lập phiếu</b><br /><i>(Ký, họ tên)</i></div><div><b>Người {receipt ? 'nộp' : 'nhận'} tiền</b><br /><i>(Ký, họ tên)</i></div>
-          {v.voucherType === 'CR' || v.voucherType === 'CP' ? <div><b>Thủ quỹ</b><br /><i>(Ký, họ tên)</i></div> : null}
-        </div>
-        <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu chứng từ theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
-      </PrintJob>
-    )
-  }
-  return (
-    <PrintJob onDone={onDone} ready={accounts.length > 0}>
-      <div><b><PrintCompany /></b></div>
-      <h1>{(TYPE_VI[v.voucherType] ?? 'Chứng từ kế toán').toUpperCase()}</h1>
-      <div className="center">Số: <b>{v.number}</b> · Ngày chứng từ: {d(v.voucherDate)} · Ngày ghi sổ: {d(v.postingDate)}</div>
-      {v.status !== 'Posted' && <div className="center" style={{ marginTop: 6 }}><span className="stamp">{STATUS_VI[v.status]?.toUpperCase()} — CHƯA GHI SỔ</span></div>}
-      <p>Nội dung: {v.description}</p>
-      <table>
-        <thead><tr><th>STT</th><th>Diễn giải</th><th>TK Nợ</th><th>TK Có</th><th>Đối tượng</th><th>Số tiền</th></tr></thead>
-        <tbody>{v.lines.map(l => {
-          const p = par(l.partnerId)
-          return <tr key={l.lineNo}><td className="center">{l.lineNo}</td><td>{l.description ?? v.description}</td>
-            <td>{l.side === 'D' ? acc(l.accountId) : ''}</td><td>{l.side === 'C' ? acc(l.accountId) : ''}</td>
-            <td>{p ? `${p.code} – ${p.name}` : ''}</td><td className="num">{formatMoney(l.amount)}</td></tr>
-        })}</tbody>
-        <tfoot><tr><td colSpan={5}><b>Cộng</b> (Nợ = Có)</td><td className="num"><b>{formatMoney(v.totalDebit)}</b></td></tr></tfoot>
-      </table>
-      <p>Bằng chữ: <i>{amountInWords(v.totalDebit)}</i></p>
-      <div className="signs"><div><b>Người lập</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-      <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu chứng từ theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
-    </PrintJob>
-  )
-}
 
 function LinesTable({ voucher }: { voucher: Voucher }) {
   const { accounts, partners } = useCatalog()
@@ -313,10 +258,11 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
   const [voucherDate, setVoucherDate] = useState(voucher?.voucherDate ?? today())
   const [postingDate, setPostingDate] = useState(voucher?.postingDate ?? today())
   const [description, setDescription] = useState(src?.description ?? '')
+  const [attached, setAttached] = useState(voucher?.attachedCount?.toString() ?? '')
   const [lines, setLines] = useState<LineDraft[]>(src
     ? src.lines.map(l => ({ accountId: l.accountId, side: l.side, amount: formatMoney(l.amount), partnerId: l.partnerId ?? '', description: l.description ?? '', cashFlowCode: l.cashFlowCode ?? '' }))
     : [emptyLine('D'), emptyLine('C')])
-  const [dirty, markSaved] = useDraftGuard([type, voucherDate, postingDate, description, lines])
+  const [dirty, markSaved] = useDraftGuard([type, voucherDate, postingDate, description, attached, lines])
   const [savedNote, setSavedNote] = useState('')
   const undo = useRef<LineDraft[]>([])
   const { busy, error, setError, run } = useAction()
@@ -348,7 +294,7 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
     const bad = parsed.findIndex(p => p == null)
     if (bad >= 0) { setError(new Error(`Dòng ${bad + 1}: số tiền không hợp lệ.`)); return }
     const body = {
-      voucherType: type, voucherDate, postingDate, description,
+      voucherType: type, voucherDate, postingDate, description, attachedCount: attachedCount(attached),
       lines: lines.map((l, i) => ({ accountId: l.accountId, side: l.side, amount: parsed[i], partnerId: l.partnerId || null, description: l.description || null,
         cashFlowCode: isCash(l.accountId) ? l.cashFlowCode || null : null })),
     }
@@ -359,7 +305,7 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
       if (another) {
         // Giữ loại và ngày cho chứng từ kế tiếp; phần nội dung bắt đầu lại từ trống.
         const ls = [emptyLine('D'), emptyLine('C')]
-        setDescription(''); setLines(ls); markSaved([type, voucherDate, postingDate, '', ls]); setSavedNote(`Đã lưu ${made.number} (nháp). Nhập tiếp chứng từ mới.`)
+        setDescription(''); setAttached(''); setLines(ls); markSaved([type, voucherDate, postingDate, '', '', ls]); setSavedNote(`Đã lưu ${made.number} (nháp). Nhập tiếp chứng từ mới.`)
         return
       }
     }
@@ -401,6 +347,7 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
           </label>
           <label>Ngày chứng từ<input type="date" value={voucherDate} onChange={e => setVoucherDate(e.target.value)} /></label>
           <label>Ngày hạch toán<input type="date" value={postingDate} onChange={e => setPostingDate(e.target.value)} /></label>
+          <label title="In ở dòng Kèm theo … chứng từ gốc. Để trống nếu chưa biết.">Số chứng từ gốc kèm theo<input inputMode="numeric" style={{ width: 90 }} value={attached} onChange={e => setAttached(e.target.value)} /></label>
           <label style={{ flex: 1, minWidth: 240 }}>Diễn giải<input value={description} onChange={e => setDescription(e.target.value)} /></label>
         </div>
         <div className="scroll"><table className="grid">

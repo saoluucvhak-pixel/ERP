@@ -92,7 +92,7 @@ test('Xuất cần cả quyền xuất dữ liệu và quyền xuất hồ sơ t
   await openFirst(page)
   const file = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Xuất Excel' }).click()
-  assert.match((await file).suggestedFilename(), /^Du_thao_01_GTGT/)
+  assert.match((await file).suggestedFilename(), /^DEV01_Du_thao_01_GTGT/)
   await page.reload()
 })
 

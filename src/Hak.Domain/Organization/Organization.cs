@@ -9,6 +9,8 @@ public sealed class Company
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
     public string? TaxCode { get; set; }
+    /// <summary>Địa chỉ trụ sở, in ở đầu chứng từ.</summary>
+    public string? Address { get; set; }
     /// <summary>ISO 4217 functional (accounting) currency.</summary>
     public string FunctionalCurrency { get; set; } = "VND";
     public Guid RegimeVersionId { get; set; }

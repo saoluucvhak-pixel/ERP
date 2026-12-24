@@ -3,7 +3,8 @@ import { DebtOffset } from './DebtOffset'
 import { useEffect, useRef, useState } from 'react'
 import { get, post, type OpenItem, type TrialBalanceRow } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, PrintedAt } from './common'
+import { AccountSelect, ErrorBox, ExportButton, PartnerSelect } from './common'
+import { PrintedAt } from './printedat'
 import { navStore } from './nav'
 import { TYPE_VI } from './labels'
 import { useAction, useCatalog } from './hooks'
@@ -34,8 +35,9 @@ export function TrialBalanceView() {
         <button className="primary" onClick={load} disabled={busy}>Xem</button>
         <ExportButton fileName={`BCDPS_${from}_${to}`} sheet="BCĐPS" title="Bảng cân đối số phát sinh" subtitle={`Từ ngày ${from.split('-').reverse().join('/')} đến ngày ${to.split('-').reverse().join('/')}`} disabled={!ready}
           columns={[{ header: 'TK' }, { header: 'Tên tài khoản', width: 40 }, ...['Dư đầu Nợ', 'Dư đầu Có', 'PS Nợ', 'PS Có', 'Dư cuối Nợ', 'Dư cuối Có'].map(h => ({ header: h, numeric: true }))]}
-          rows={[...lines.map(r => [r.accountCode, '  '.repeat(r.level ?? 0) + r.accountName, ...amounts(r)]),
-            ...(t ? [['Cộng', '', t.totalOpeningDebit, t.totalOpeningCredit, t.totalPeriodDebit, t.totalPeriodCredit, t.totalClosingDebit, t.totalClosingCredit]] : [])]} />
+          rows={lines.map(r => [r.accountCode, '  '.repeat(r.level ?? 0) + r.accountName, ...amounts(r)])}
+          totals={t ? [['Cộng', '', t.totalOpeningDebit, t.totalOpeningCredit, t.totalPeriodDebit, t.totalPeriodCredit, t.totalClosingDebit, t.totalClosingCredit]] : undefined}
+          warnings={[...(data && !data.isBalanced ? ['Bảng KHÔNG cân đối, cần kiểm tra trước khi dùng.'] : []), ...(rollup ? ['Có dòng tài khoản tổng hợp đã gồm số của tài khoản chi tiết; dòng Cộng không cộng trùng.'] : [])]} />
       </div>
       <ErrorBox error={error} />
       {data && (
@@ -96,8 +98,8 @@ export function AccountLedgerView() {
           columns={[{ header: 'Ngày' }, { header: 'Số CT' }, { header: 'Loại' }, { header: 'Diễn giải', width: 40 }, { header: 'TK đối ứng' },
             { header: 'Nợ', numeric: true }, { header: 'Có', numeric: true }, { header: 'Số dư (+Nợ / −Có)', numeric: true }]}
           rows={data ? [['', '', '', 'Số dư đầu kỳ', '', '', '', data.openingBalance],
-            ...data.rows.map(r => [r.postingDate, r.voucherNumber, TYPE_VI[r.voucherType] ?? r.voucherType, r.description, r.counterAccounts, r.debit, r.credit, r.runningBalance]),
-            ['', '', '', 'Cộng phát sinh / số dư cuối kỳ', '', data.totalDebit, data.totalCredit, data.closingBalance]] : []} />
+            ...data.rows.map(r => [r.postingDate, r.voucherNumber, TYPE_VI[r.voucherType] ?? r.voucherType, r.description, r.counterAccounts, r.debit, r.credit, r.runningBalance])] : []}
+          totals={data ? [['', '', '', 'Cộng phát sinh / số dư cuối kỳ', '', data.totalDebit, data.totalCredit, data.closingBalance]] : undefined} />
       </div>
       <ErrorBox error={error} />
       {data && (
@@ -256,7 +258,7 @@ export function ReceivablesView() {
         <button onClick={auto} disabled={busy || !accountId || !partnerId} title="Ghép khoản đến hạn trước với khoản trả trước, có xem trước">Ghép tự động</button>
         <button onClick={() => setOffsetting(true)} disabled={busy || !partnerId} title="Lập chứng từ bù trừ nợ phải thu với nợ phải trả của cùng đối tác">Bù trừ phải thu, phải trả</button>
         <button onClick={printConfirmation} disabled={busy || !accountId || !partnerId}>Biên bản đối chiếu</button>
-        <ExportButton fileName={`Tuoi_no_${asOf}`} sheet="Tuổi nợ" disabled={!ready}
+        <ExportButton fileName={`Tuoi_no_${asOf}`} sheet="Tuổi nợ" title="Bảng phân tích tuổi nợ" subtitle={`Tính đến ngày ${formatDate(asOf)}`} disabled={!ready}
           columns={[{ header: 'Mã' }, { header: 'Đối tượng', width: 36 }, { header: 'Chưa có hạn', numeric: true }, { header: 'Chưa đến hạn', numeric: true }, { header: 'Đến hạn đúng ngày xem', numeric: true },
             ...(aging?.bucketLabels ?? []).map(b => ({ header: `Quá hạn ${b} ngày`, numeric: true })),
             { header: 'Tổng còn nợ', numeric: true }, { header: 'Trả trước chưa phân bổ', numeric: true }, { header: 'Thuần', numeric: true }]}

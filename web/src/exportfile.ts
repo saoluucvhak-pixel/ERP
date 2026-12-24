@@ -1,0 +1,28 @@
+const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+
+/** Tên tệp gợi ý: mã đơn vị, mã mẫu và kỳ, trạng thái. Chỉ chữ không dấu, số, gạch nối, gạch dưới để lưu được trên mọi máy. */
+export function exportFileName(companyCode: string, base: string, status = ''): string {
+  return [companyCode, base, status].map(s => plain(s).replace(/[^A-Za-z0-9-]+/g, '_').replace(/^_+|_+$/g, '')).filter(Boolean).join('_')
+}
+
+const CHANGED = 'Danh sách vừa thay đổi trong lúc tải nên chưa tạo tệp. Bấm Tải lại rồi làm lại.'
+
+/**
+ * Lấy hết các trang của một danh sách. Máy chủ không giữ ảnh chụp giữa các trang, nên tổng khác đi hoặc có dòng lặp nghĩa là danh sách đã đổi:
+ * dừng và bắt làm lại, không trả một tập dữ liệu trộn hai thời điểm. `expected` là số dòng người dùng đang thấy trên màn.
+ */
+export async function loadEveryPage<T>(page: (skip: number, take: number) => Promise<{ items: T[]; total: number }>, key: (x: T) => string, { size = 1000, expected }: { size?: number; expected?: number } = {}): Promise<T[]> {
+  const all: T[] = [], seen = new Set<string>()
+  let total = -1, pages = 0
+  do {
+    const d = await page(all.length, size)
+    if (total >= 0 && d.total !== total) throw new Error(CHANGED)
+    total = d.total
+    if (expected !== undefined && total !== expected) throw new Error(`Danh sách nay có ${total} dòng, màn đang hiện ${expected} dòng. Bấm Tải lại để xem trước khi xuất hoặc in.`)
+    for (const x of d.items) { if (seen.has(key(x))) throw new Error(CHANGED); seen.add(key(x)); all.push(x) }
+    if (d.items.length === 0 && all.length < total) throw new Error(CHANGED)
+    pages++
+  } while (all.length < total)
+  if (pages > 1 && (await page(0, 1)).total !== total) throw new Error(CHANGED)
+  return all
+}

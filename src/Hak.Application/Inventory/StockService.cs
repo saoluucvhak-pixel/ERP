@@ -552,10 +552,15 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             doc.PostedAt = clock.UtcNow;
             doc.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "stock.post", "stock_document", doc.Id.ToString(), new { doc.Number, doc.VoucherId }, doc.RowVersion);
+            await CapturePrintAsync(ctx, doc, doc.Lines.Select(l => l.ItemId));
             await db.SaveChangesAsync();
             return doc;
         });
     }
+
+    private Task CapturePrintAsync(SessionContext ctx, StockDocument doc, IEnumerable<Guid> items)
+        => Printing.PrintCapture.AddAsync(db, clock, ctx.CompanyId, ctx.UserId, Domain.Printing.PrintDocumentTypes.Stock, doc.Id, doc.PostingDate,
+            new Printing.PrintKeys([doc.PartnerId], doc.Lines.Select(l => l.CounterAccountId), items.Select(i => (Guid?)i), [doc.WarehouseId, doc.ToWarehouseId]));
 
     /// <summary>LT31: cộng các dòng cùng dòng đơn trong phiếu rồi kiểm tra không lấy phần đang giữ ở kho khác.</summary>
     private async Task EnsureReservedWarehouseAsync(Guid companyId, Guid warehouseId, IEnumerable<(Guid? OrderId, int? OrderLineNo, decimal Quantity)> lines, string who)
@@ -653,6 +658,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             doc.Status = StockDocumentStatus.Reversed;
             doc.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "stock.reverse", "stock_document", doc.Id.ToString(), new { doc.Number, reversal = rev.Number, reason }, doc.RowVersion);
+            await CapturePrintAsync(ctx, rev, movements.Select(m => m.ItemId));
             await db.SaveChangesAsync();
             return rev;
         });

@@ -1,15 +1,14 @@
-import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
 import { askForm, askText, askConfirm } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, FlowStrip, PartnerSelect, PrintedAt, DoneMsg } from './common'
+import { AccountSelect, ErrorBox, ExportButton, FlowStrip, PartnerSelect, DoneMsg } from './common'
 import { useAction, useCatalog } from './hooks'
+import { UncPrint } from './DocPrints'
 import { navStore } from './nav'
-import { PrintCompany, PrintJob } from './print'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { useListIntent, useOpenTarget, focusRowProps } from './opentarget'
 import { mergeById } from './mergeById'
-import { addMoney, amountInWords, csvCell, formatDate, formatMoney, parseMoney, today } from './money'
+import { addMoney, csvCell, formatDate, formatMoney, parseMoney, today } from './money'
 import type { PartnerBank } from './BankAccounts'
 import { useFresh, useResetOnChange } from './fresh'
 import { useUnsavedGuard } from './unsaved'
@@ -46,7 +45,6 @@ function PaymentOrders() {
   const [form, setForm] = useState({ bankAccountId: '', partnerId: '', amount: '', requestedDate: today(), description: '', beneficiaryAccountNo: '', beneficiaryBank: '', beneficiaryName: '' })
   const [info, setInfo] = useState<Info>(null)
   const [pbanks, setPbanks] = useState<PartnerBank[]>([])
-  const [cbanks, setCbanks] = useState<{ accountId: string; bankName: string; accountNo: string; accountName: string }[]>([])
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [printing, setPrinting] = useState<PaymentOrder[] | null>(null)
   const { busy, error, setError, run } = useAction()
@@ -61,13 +59,11 @@ function PaymentOrders() {
     setList(page.items); setPaging({ total: page.total, hasMore: page.hasMore })
     if (openId) setPinned((await get<{ items: PaymentOrder[] }>(`/payment-orders/page?ids=${openId}`)).items[0] ?? null)
     setPbanks(await get<PartnerBank[]>('/bank-accounts/partners').catch(() => []))
-    setCbanks(await get<{ accountId: string; bankName: string; accountNo: string; accountName: string }[]>('/bank-accounts/company').catch(() => []))
   }), [run, pageUrl, openId])
   useEffect(() => { load() }, [load])
   const shown = pinned && !list.some(p => p.id === pinned.id) ? [pinned, ...list] : list
   const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
   const partnerName = (id: string) => partners.find(p => p.id === id)?.code ?? ''
-  const payer = (p: PaymentOrder) => cbanks.find(c => c.accountId === p.bankAccountId)
   const chosen = shown.filter(p => picked.has(p.id))
   /** Chỉ lệnh đã duyệt (hoặc đã gửi, xuất lại thành bản sao) và đủ thông tin thụ hưởng mới vào được tệp chuyển tiền. */
   const transferable = (p: PaymentOrder) => ['Approved', 'SentToBank'].includes(p.status) && !!p.beneficiaryAccountNo && !!p.beneficiaryBank && !!p.beneficiaryName
@@ -179,40 +175,8 @@ function PaymentOrders() {
           </tbody>
         </table>
       </div>
-      {printing && <UncPrint orders={printing} payer={payer} partnerName={id => partners.find(p => p.id === id)?.name ?? ''} onDone={() => setPrinting(null)} />}
+      {printing && <UncPrint orders={printing} onDone={() => setPrinting(null)} />}
     </>
-  )
-}
-
-/** Ủy nhiệm chi: mỗi lệnh một trang, đủ bên chi, bên thụ hưởng, số tiền bằng số và bằng chữ, nội dung, chữ ký. */
-function UncPrint({ orders, payer, partnerName, onDone }: { orders: PaymentOrder[]; payer: (p: PaymentOrder) => { bankName: string; accountNo: string; accountName: string } | undefined; partnerName: (id: string) => string; onDone: () => void }) {
-  return (
-    <PrintJob onDone={onDone}>
-      {orders.map(p => {
-        const pay = payer(p)
-        return <div key={p.id} style={{ pageBreakAfter: 'always' }}>
-          <div><b>{pay?.accountName || <PrintCompany />}</b></div>
-          <h1>ỦY NHIỆM CHI</h1>
-          <div className="center">Số: <b>{p.number}</b> · Ngày {formatDate(p.requestedDate)}</div>
-          {['Created', 'SentToBank', 'ExecutedByBank', 'Posted', 'Reconciled'].includes(p.status) && <div className="center"><span className="stamp">{p.status === 'Created' ? 'BẢN NHÁP — CHƯA DUYỆT, KHÔNG NỘP NGÂN HÀNG' : 'BẢN SAO — LỆNH ĐÃ GỬI NGÂN HÀNG'}</span></div>}
-          <table>
-            <tbody>
-              <tr><td><b>Đơn vị trả tiền</b></td><td>{pay?.accountName || <PrintCompany />}</td></tr>
-              <tr><td><b>Số tài khoản</b></td><td>{pay?.accountNo ?? '………………………………'}</td></tr>
-              <tr><td><b>Tại ngân hàng</b></td><td>{pay?.bankName ?? '………………………………'}</td></tr>
-              <tr><td><b>Đơn vị nhận tiền</b></td><td>{p.beneficiaryName ?? `${partnerName(p.partnerId)} (chưa xác nhận tên chủ tài khoản)`}</td></tr>
-              <tr><td><b>Số tài khoản</b></td><td>{p.beneficiaryAccountNo ?? '………………………………'}</td></tr>
-              <tr><td><b>Tại ngân hàng</b></td><td>{p.beneficiaryBank ?? '………………………………'}</td></tr>
-              <tr><td><b>Số tiền bằng số</b></td><td className="num"><b>{formatMoney(p.amount)}</b> đồng</td></tr>
-              <tr><td><b>Số tiền bằng chữ</b></td><td><i>{amountInWords(p.amount)}</i></td></tr>
-              <tr><td><b>Nội dung</b></td><td>{p.description}</td></tr>
-            </tbody>
-          </table>
-          <div className="signs"><div><b>Người lập</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Chủ tài khoản</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-          <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu ủy nhiệm chi của ngân hàng [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
-        </div>
-      })}
-    </PrintJob>
   )
 }
 

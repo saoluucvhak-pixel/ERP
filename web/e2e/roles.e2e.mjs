@@ -63,3 +63,19 @@ test('Tổ bảo trì: vào thẳng trang điện thoại, báo sự cố đư�
   await visible(page, 'h2:has-text("Quét mã QR trên máy"), .flow-tab')
   assert.doesNotMatch((await menu(page)).join('|'), /Tổng hợp|Tiền lương|Kho/)
 })
+
+test('IN10: bị thu quyền trong lúc đang xuất thì máy chủ từ chối và không có tệp nào tải về', { timeout: 120000 }, async () => {
+  await postedJournal('Có số để xuất', [{ accountId: ctx.A('CASH'), side: 'D', amount: '1000' }, { accountId: ctx.A('REV'), side: 'C', amount: '1000' }])
+  const user = await limitedUser(['report.view', 'voucher.view', 'data.export'])
+  const page = await signIn(user), files = []
+  page.on('download', d => files.push(d.suggestedFilename()))
+  await goScreen(page, 'tb')
+  const button = page.getByRole('button', { name: /^Xuất Excel/ }).first(); await button.waitFor()
+  await page.getByRole('button', { name: 'Xem', exact: true }).click()
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.startsWith('Xuất Excel') && !b.disabled))
+  await page.route(/\/api\/exports$/, async route => { await user.revoke(); await route.continue() })
+  const answer = page.waitForResponse(/\/api\/exports$/); await button.click()
+  assert.equal((await answer).status(), 403)
+  await visible(page, 'text=/chưa được cấp quyền|không có quyền/')
+  assert.deepEqual(files, [])
+})

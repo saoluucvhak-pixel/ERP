@@ -3,6 +3,7 @@ import { useSourceRef } from './opentarget'
 import { get, post, type OpenItem } from './api'
 import { askText } from './ask'
 import { AccountSelect, ErrorBox, PartnerSelect, FlowStrip, DoneMsg } from './common'
+import { FxExplainPanel } from './FxExplain'
 import { useAction, useCatalog } from './hooks'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { formatDate, formatMoney, parseMoney, parseRate, today } from './money'
@@ -35,15 +36,15 @@ export function FxView() {
 
   // Loại tiền cần tỷ giá do máy chủ xét theo từng khoản còn mở: hai khoản đối ứng ròng bằng 0 vẫn phải đánh giá, danh sách số dư gộp không cho biết.
   const { value: scope, ready: scopeReady, load: fetchScope } = useFresh<Plan>(asOf)
-  const [excluded, setExcluded] = useState<string[]>([])
-  const { value: plan, ready: planReady, load: fetchPlan, clear: clearPlan } = useFresh<Plan>(JSON.stringify([asOf, rates, excluded]))
+  const [excluded, setExcluded] = useState<Record<string, string>>({})   // khoản không đánh giá lại → lý do
+  const { value: plan, ready: planReady, load: fetchPlan, clear: clearPlan } = useFresh<Plan>(JSON.stringify([asOf, rates, Object.keys(excluded).sort()]))
   const load = useCallback(() => run(async () => {
     await fetchRows(() => get<BalanceRow[]>(`/fx/balances?asOf=${asOf}`))
     await fetchScope(() => post<Plan>('/fx/revaluations/preview', { date: asOf, rates: [] }))
     setRuns(await get<Run[]>('/fx/revaluations'))
   }), [run, fetchRows, fetchScope, asOf])
   useEffect(() => { load() }, [load])
-  useResetOnChange(asOf, () => { setRates({}); setExcluded([]) })   // tỷ giá đã gõ là của ngày cũ
+  useResetOnChange(asOf, () => { setRates({}); setExcluded({}) })   // tỷ giá đã gõ là của ngày cũ
 
   const currencies = scope?.neededRates ?? []
   const advances = (scope?.rows ?? []).filter(r => r.isAdvance && r.journalLineId)
@@ -58,11 +59,12 @@ export function FxView() {
     return { currency: c, debitBalanceRate: debit, creditBalanceRate: credit }
   })
   const setRate = (c: string, patch: Partial<RateInput>) => setRates(x => ({ ...x, [c]: { ...(x[c] ?? NO_RATE), ...patch } }))
-  const preview = () => run(async () => { const list = ratePayload(); await fetchPlan(() => post<Plan>('/fx/revaluations/preview', { date: asOf, rates: list, excludedLineIds: excluded })) })
+  const exclusions = Object.entries(excluded).map(([lineId, reason]) => ({ lineId, reason: reason.trim() })), unexplained = exclusions.some(x => !x.reason)
+  const preview = () => run(async () => { const list = ratePayload(); await fetchPlan(() => post<Plan>('/fx/revaluations/preview', { date: asOf, rates: list, exclusions })) })
   const revalue = () => act(async () => {
     if (!plan) throw new Error('Xem trước rồi mới ghi sổ.')
     // Máy chủ tính lại và so dấu số liệu: khoản mở hoặc số dư đổi ở máy khác thì từ chối, phải xem trước lại.
-    const r = await post<{ voucherId: string | null }>('/fx/revaluations', { date: asOf, rates: ratePayload(), rateSource: source, excludedLineIds: excluded, fingerprint: plan.fingerprint }).catch(e => { clearPlan(); throw e })
+    const r = await post<{ voucherId: string | null }>('/fx/revaluations', { date: asOf, rates: ratePayload(), rateSource: source, exclusions, fingerprint: plan.fingerprint }).catch(e => { clearPlan(); throw e })
     clearPlan()
     return r
   }, (r: { voucherId: string | null }) => ({ text: `Đã đánh giá lại số dư ngoại tệ ngày ${formatDate(asOf)}${r.voucherId ? ' và ghi sổ' : '; không có chênh lệch nên không có bút toán'}.`, links: r.voucherId ? [voucherLink(r.voucherId, 'bút toán đánh giá lại')] : [] }))
@@ -112,8 +114,9 @@ export function FxView() {
         {advances.length > 0 && <fieldset className="choices">
           <legend>Khoản ứng trước, khách trả trước bằng ngoại tệ</legend>
           <p className="muted">Khoản sẽ được cấn bằng hàng hóa, dịch vụ (không hoàn lại bằng tiền) thường không phải khoản mục tiền tệ. Bỏ chọn khoản không đánh giá lại; mặc định đánh giá tất cả như trước.</p>
-          {advances.map(r => <label key={r.journalLineId}><input type="checkbox" checked={!excluded.includes(r.journalLineId!)}
-            onChange={e => setExcluded(x => e.target.checked ? x.filter(id => id !== r.journalLineId) : [...x, r.journalLineId!])} /> {r.accountCode} · {r.partnerCode} · {r.originVoucherNumber ?? r.voucherNumber} · {formatMoney(r.foreignBalance)} {r.currency}</label>)}
+          {advances.map(r => <div key={r.journalLineId}><label><input type="checkbox" checked={!(r.journalLineId! in excluded)}
+            onChange={e => setExcluded(x => ({ ...Object.fromEntries(Object.entries(x).filter(([id]) => id !== r.journalLineId)), ...(e.target.checked ? {} : { [r.journalLineId!]: '' }) }))} /> {r.accountCode} · {r.partnerCode} · {r.originVoucherNumber ?? r.voucherNumber} · {formatMoney(r.foreignBalance)} {r.currency}</label>
+            {r.journalLineId! in excluded && <label>Lý do không đánh giá lại {r.originVoucherNumber ?? r.voucherNumber} <input maxLength={200} value={excluded[r.journalLineId!]} onChange={e => setExcluded(x => ({ ...x, [r.journalLineId!]: e.target.value }))} /></label>}</div>)}
         </fieldset>}
         {plan && <div className="scroll"><table className="grid">
           <caption>Dự kiến đánh giá lại: lãi {formatMoney(plan.gains)}, lỗ {formatMoney(plan.losses)}. Hai số ghi riêng vào tài khoản chênh lệch đánh giá lại.</caption>
@@ -126,9 +129,11 @@ export function FxView() {
         </table></div>}
         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
           <button disabled={busy || !scopeReady} onClick={preview}>Xem trước đánh giá lại</button>
-          <button className="primary" disabled={busy || !ready || !planReady || !source.trim()} onClick={revalue} title={planReady ? '' : 'Xem trước rồi mới ghi sổ'}>Đánh giá lại và ghi sổ</button>
+          <button className="primary" disabled={busy || !ready || !planReady || !source.trim() || unexplained} onClick={revalue} title={!planReady ? 'Xem trước rồi mới ghi sổ' : unexplained ? 'Ghi lý do cho từng khoản không đánh giá lại' : ''}>Đánh giá lại và ghi sổ</button>
         </div>
       </section>
+
+      <FxExplainPanel />
 
       <section className="panel">
         <h3>Các lần đánh giá lại</h3>

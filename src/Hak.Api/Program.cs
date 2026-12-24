@@ -229,6 +229,7 @@ app.MapDiscountEndpoints();
 app.MapEInvoiceEndpoints();
 app.MapEquityEndpoints();
 app.MapFxEndpoints();
+app.MapPrintEndpoints();
 app.MapLoanEndpoints();
 app.MapPayrollEndpoints();
 app.MapProductionEndpoints();

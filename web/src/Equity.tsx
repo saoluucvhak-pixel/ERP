@@ -2,7 +2,8 @@ import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, Modal, PartnerSelect, PrintedAt, FlowStrip } from './common'
+import { AccountSelect, ErrorBox, ExportButton, Modal, PartnerSelect, FlowStrip } from './common'
+import { PrintedAt } from './printedat'
 import { useAction, useCatalog } from './hooks'
 import { PrintCompany, PrintJob } from './print'
 import { addMoney, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
@@ -52,7 +53,7 @@ function Holders() {
     <>
       <ErrorBox error={error} />
       <div className="toolbar"><label>Tính đến ngày<input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
-        <ExportButton fileName={`Chu_so_huu_${asOf}`} sheet="Chủ sở hữu" disabled={shown.length === 0}
+        <ExportButton fileName={`Chu_so_huu_${asOf}`} sheet="Chủ sở hữu" title="Danh sách chủ sở hữu và vốn góp" subtitle={`Tính đến ngày ${formatDate(asOf)}`} disabled={shown.length === 0}
           columns={[{ header: 'Mã', width: 12 }, { header: 'Tên', width: 30 }, { header: 'Vốn cam kết', numeric: true, width: 18 }, { header: 'Thực góp', numeric: true, width: 18 }, { header: 'Còn phải góp', numeric: true, width: 18 }, { header: 'Tỷ lệ %', numeric: true, width: 10 }]}
           rows={shown.map(r => [r.partnerCode, r.partnerName, r.committedCapital, r.contributed, r.remaining, r.ownershipPercent])} /></div>
       <div className="panel form-row">

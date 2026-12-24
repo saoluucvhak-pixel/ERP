@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Mẫu in, Excel, bảng giải trình tỷ giá (prompt V13.6) — 24/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — phiếu in tiền thật và tên lúc ghi sổ; bộ báo cáo in theo hình thức mẫu Công báo của TT 99, TT 133; thư viện mẫu in có duyệt; Excel nhiều trang; bảng giải trình chênh lệch tỷ giá khớp sổ. Migration `Phase41PrintTemplates`. Chi tiết, phần chưa kiểm tra: `docs/audit/2026-12-24-v13-6-print-export-fx.md`.
+
 ## Kiểu giao diện kính mờ và bảng màu — 24/12/2026
 
 Ba kiểu kính với ba ảnh nền, tám bảng màu phẳng, sáng, tối, theo máy; chọn ở nút "Giao diện", lưu theo máy; bản in không đổi. Không migration, không đổi API. Chi tiết: `docs/audit/2026-12-24-glass-themes.md`.

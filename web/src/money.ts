@@ -86,6 +86,14 @@ export function parseWholeNumber(input: string): number | null {
   return /^\d{1,9}$/.test(t) ? Number(t) : null
 }
 
+/** Số chứng từ gốc kèm theo: để trống là chưa ghi (khác với 0); sai định dạng thì báo lỗi, không lặng lẽ bỏ. */
+export function attachedCount(input: string): number | null {
+  if (input.trim() === '') return null
+  const n = parseWholeNumber(input)
+  if (n === null || n > 9999) throw new Error('Số chứng từ gốc kèm theo phải là số nguyên từ 0 đến 9999, hoặc để trống.')
+  return n
+}
+
 /** Exact decimal addition on strings (up to 4 fraction digits) using BigInt. */
 export function addMoney(values: string[]): string {
   const SCALE = 10000n

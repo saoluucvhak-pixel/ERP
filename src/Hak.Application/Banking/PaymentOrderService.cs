@@ -243,6 +243,8 @@ public sealed class PaymentOrderService(HakDbContext db, BusinessDocumentService
             var from = po.Status;
             apply(po);
             if (checkPayable) await EnsurePayableAsync(ctx.CompanyId, po.SettleJournalLineId, po.PartnerId, po.Amount, po.Id, $"Lệnh {po.Number}");
+            if (action == "approve")
+                await Printing.PrintCapture.AddAsync(db, clock, ctx.CompanyId, ctx.UserId, Domain.Printing.PrintDocumentTypes.Payment, po.Id, po.RequestedDate, new Printing.PrintKeys([po.PartnerId], [po.BankAccountId], PayerAccount: po.BankAccountId));
             po.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, $"payment_order.{action}", "payment_order", po.Id.ToString(), new { po.Number, from, to = po.Status, po.CancelReason }, po.RowVersion);
             await db.SaveChangesAsync();

@@ -20,7 +20,7 @@ public static class AdminEndpoints
         var admin = app.MapGroup("/api/admin");
         admin.MapGet("/users", async (HttpContext http, Hak.Application.Setup.SetupService s) => Results.Ok(await s.ListUsersAsync((await http.AuthAsync()).User.Id)));
         admin.MapGet("/companies", async (HttpContext http, Hak.Application.Setup.SetupService s) =>
-            Results.Ok((await s.ListCompaniesAsync((await http.AuthAsync()).User.Id)).Select(c => new { id = c.Id, code = c.Code, name = c.Name, requireDistinctApprover = c.RequireDistinctApprover })));
+            Results.Ok((await s.ListCompaniesAsync((await http.AuthAsync()).User.Id)).Select(c => new { id = c.Id, code = c.Code, name = c.Name, requireDistinctApprover = c.RequireDistinctApprover, taxCode = c.TaxCode, address = c.Address })));
         admin.MapGet("/regime-versions", async (HttpContext http, Hak.Application.Setup.SetupService s) =>
             Results.Ok(await s.ListRegimeVersionsAsync((await http.AuthAsync()).User.Id)));
         // First run: the login screen offers to create the first administrator while no user exists.

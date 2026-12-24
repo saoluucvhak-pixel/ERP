@@ -2,7 +2,8 @@ import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { get, post } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, Modal, PartnerSelect, PrintedAt, FlowStrip, DoneMsg } from './common'
+import { AccountSelect, ErrorBox, ExportButton, Modal, PartnerSelect, FlowStrip, DoneMsg } from './common'
+import { PrintedAt } from './printedat'
 import { useAction, useCatalog } from './hooks'
 import { PrintCompany, PrintJob } from './print'
 import { type Info, voucherLink } from './done'
@@ -79,7 +80,7 @@ export function AdvancesView() {
         <button className={tab === 'aging' ? 'primary' : ''} onClick={() => setTab('aging')}>Tuổi nợ tạm ứng</button>
         <label>Tính đến ngày<input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
         <button onClick={() => load()} disabled={busy}>Tải lại</button>
-        <ExportButton fileName={`Tam_ung_${asOf}`} sheet="Tạm ứng" disabled={shown.length === 0}
+        <ExportButton fileName={`Tam_ung_${asOf}`} sheet="Tạm ứng" title="Sổ theo dõi tạm ứng" subtitle={`Tính đến ngày ${formatDate(asOf)}`} disabled={shown.length === 0}
           columns={[{ header: 'Số', width: 16 }, { header: 'Nhân viên', width: 24 }, { header: 'Lý do', width: 36 }, { header: 'Số tiền', numeric: true, width: 16 }, { header: 'Ngày đề nghị', width: 14 }, { header: 'Hạn quyết toán', width: 14 }, { header: 'Trạng thái', width: 26 }, { header: 'Còn nợ', numeric: true, width: 16 }, { header: 'Quá hạn (ngày)', numeric: true, width: 12 }]}
           rows={shown.map(r => [r.number, `${r.employeeCode} – ${r.employeeName}`, r.purpose, r.amount, r.requestDate, r.dueDate, stateText(r), r.outstanding, String(r.overdueDays)])} />
         <button className="primary" onClick={() => setForm({ employeeId: '', purpose: '', amount: '', date: today(), due: today() })}>Lập đề nghị tạm ứng</button>
