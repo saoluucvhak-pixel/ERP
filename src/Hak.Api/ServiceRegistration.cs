@@ -23,6 +23,7 @@ public static class ServiceRegistration
     public static IServiceCollection AddHakApplicationServices(this IServiceCollection services)
     {
         services.AddScoped<Hak.Application.Attachments.AttachmentService>();
+        services.AddScoped<Hak.Application.Attachments.AttachmentCleanup>();
         services.AddScoped<AuditService>();
         services.AddScoped<DataExportService>();
         services.AddScoped<SetupService>();

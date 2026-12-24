@@ -96,6 +96,8 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
                 source.BackupDatabase(dest);
             }
             // Gói sao lưu = cơ sở dữ liệu + ảnh/tệp đính kèm + manifest (bản cũ chỉ có cơ sở dữ liệu thô vẫn đọc được).
+            // Dòng đã nằm trong bản chụp mà tệp còn ở chỗ chờ thì hoàn tất trước; tệp đang gửi dở và tệp cách ly không thuộc bản sao lưu.
+            if (attachments is not null) await new AttachmentCleanup(db, attachments).CompleteAsync();
             BuildPackage(snapshot, package);
             BackupHeader header;
             await using (var input = File.OpenRead(package))
@@ -241,11 +243,11 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
                 using var entry = zip.CreateEntry(IsPostgres ? DumpEntry : DbEntry, IsPostgres ? CompressionLevel.NoCompression : CompressionLevel.Optimal).Open();
                 src.CopyTo(entry);
             }
-            if (attachments is not null && Directory.Exists(attachments.Root))
-                foreach (var file in Directory.EnumerateFiles(attachments.Root, "*", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
+            if (attachments is not null)
+                foreach (var file in attachments.FinalFiles().OrderBy(f => f, StringComparer.Ordinal))
                 {
-                    var rel = Path.GetRelativePath(attachments.Root, file).Replace('\\', '/');
-                    using var src = File.OpenRead(file);
+                    var rel = file.Replace('\\', '/');
+                    using var src = File.OpenRead(Path.Combine(attachments.Root, file));
                     var hash = Convert.ToHexString(SHA256.HashData(src)).ToLowerInvariant();
                     src.Position = 0;
                     // Ảnh đã nén sẵn: không nén lại.
