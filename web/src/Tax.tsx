@@ -32,6 +32,8 @@ export function TaxView() {
 interface Form { key: string; code: string; title: string; taxType: string; circular: string; taxPeriodFrom: string; taxPeriodTo: string | null; note: string | null; sources: string[]; indicators: number; hash: string
   verified: boolean; verifiedByName: string | null; verifiedAt: string | null; legalReference: string | null }
 interface Definition { form: { indicators: { code: string; label: string; formula: string | null; default: string | null; source: string | null; note: string | null }[]; checks: { rule: string; message: string; blocking: boolean }[] } | null
+  appendix: { sections: { title: string; blank: string | null; columns: { code: string; label: string; source: string | null; total: string | null; note: string | null }[] | null
+    indicators: { code: string; label: string; formula: string | null; source: string | null; note: string | null }[] | null }[]; reconcile: { form: string; label: string }[] } | null
   pit: { selfDeduction: string; dependantDeduction: string; brackets: { upTo: string | null; rate: string }[] } | null }
 
 function Forms() {
@@ -65,6 +67,11 @@ function Forms() {
         <tbody>{shown.def.form.indicators.map(i => <tr key={i.code}><td>[{i.code}]</td><td style={{ whiteSpace: 'normal', minWidth: 240 }}>{i.label}{i.note && <div className="muted">{i.note}</div>}</td>
           <td style={{ whiteSpace: 'normal' }}>{i.formula ?? (i.default ? `Đề xuất ${i.default}` : i.source ? 'Lấy từ sổ hoặc bảng tính' : 'Nhập tay')}</td></tr>)}
           {shown.def.form.checks.map(c => <tr key={c.rule}><td>Kiểm tra</td><td style={{ whiteSpace: 'normal' }}>{c.message}</td><td style={{ whiteSpace: 'normal' }}>{c.rule}{c.blocking ? '' : ' (chỉ nhắc)'}</td></tr>)}</tbody></table></div>}
+      {shown.def.appendix && <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Chỉ tiêu, cột</th><th>Mã ô tổng</th><th>Cách có số</th></tr></thead>
+        {shown.def.appendix.sections.map(s => <tbody key={s.title}><tr><th colSpan={4}>{s.title}{s.blank && <div className="muted">{s.blank}</div>}</th></tr>
+          {(s.columns ?? s.indicators ?? []).map(c => <tr key={c.code}><td>[{c.code}]</td><td style={{ whiteSpace: 'normal', minWidth: 240 }}>{c.label}{c.note && <div className="muted">{c.note}</div>}</td><td>{'total' in c && c.total && `[${c.total}]`}</td>
+            <td style={{ whiteSpace: 'normal' }}>{'formula' in c && c.formula ? c.formula : c.source && !s.blank ? 'Lấy từ sổ hoặc hồ sơ người lao động' : 'Điền tay'}</td></tr>)}</tbody>)}
+        <tbody>{shown.def.appendix.reconcile.map(r => <tr key={r.form}><td>Kiểm tra</td><td colSpan={3} style={{ whiteSpace: 'normal' }}>{r.label} (tờ khai chính {r.form})</td></tr>)}</tbody></table></div>}
       {shown.def.pit && <PitTable pit={shown.def.pit} />}
     </section>}
     {data && <section className="panel"><h3>Hồ sơ chưa hỗ trợ</h3>

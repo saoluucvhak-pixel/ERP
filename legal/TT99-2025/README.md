@@ -85,6 +85,23 @@
 | `mau-B02-DN.json` | Báo cáo kết quả hoạt động kinh doanh, 21 dòng | Bảng mẫu: 1577+1578. Công thức: Phần C mục 3, Công báo 1579+1580 và 1581+1582 |
 | `mau-B03-DN.json` | Báo cáo lưu chuyển tiền tệ — **phương pháp trực tiếp**, 30 dòng | Bảng mẫu: 1577+1578 (bảng 16). Hướng dẫn: Phần D, Công báo 1581+1582 |
 | `mau-B03-DN-gian-tiep.json` | Báo cáo lưu chuyển tiền tệ — **phương pháp gián tiếp**, 41 dòng | Bảng mẫu: 1577+1578 (bảng 19). Hướng dẫn: Phần D mục 4.1.2, Công báo 1581+1582 |
+| `mau-B02a-DN.json`, `mau-B03a-DN.json`, `mau-B03a-DN-gian-tiep.json`, `mau-B09a-DN-VI3-von-chu-so-huu.json` | Bộ giữa niên độ dạng đầy đủ (cùng B01a) | Công báo 1579+1580, bảng 60 đến 69 |
+| `mau-B01b-DN.json`, `mau-B02b-DN.json`, `mau-B03b-DN.json` | Bộ giữa niên độ dạng tóm lược (dùng chung B09a) | Công báo 1579+1580, bảng 70 đến 78 |
+| `mau-B01-DNKLT.json`, `mau-B02-DNKLT.json`, `mau-B03-DNKLT.json`, `mau-B03-DNKLT-gian-tiep.json`, `mau-B09-DNKLT-*.json` | Bộ không đáp ứng giả định hoạt động liên tục | Điều 24; Công báo 1577+1578 (B01), 1579+1580 (B09 và Phần B mục 2) |
+| `mau-B09a-DN-thuyet-minh.md`, `mau-B09-DNKLT-thuyet-minh.md` | Khung lời thuyết minh | Công báo 1579+1580 |
+
+**Mẫu giữa niên độ** (sinh bằng `tools/interim.py`):
+- B02a, B02b, B03b có hai cột *Quý này* và *Lũy kế từ đầu năm*. Cột lũy kế dùng hàm `YTD(…)`: tính từ ngày đầu năm tài chính chứa ngày cuối kỳ. Cột *Năm trước* lấy bằng kỳ so sánh.
+- B03a chỉ có số lũy kế theo đúng mẫu, nên chạy cho quý II vẫn ra số 6 tháng.
+- Mã 62 của B03b (tái phân loại tương đương tiền) phần mềm không tự tính; nếu có, quy tắc 70 = số dư tiền sẽ báo lệch.
+- Chưa mở năm tài chính chứa kỳ thì cột lũy kế báo lỗi, không ra 0.
+
+**Mẫu không hoạt động liên tục** (sinh bằng `tools/klt.py`):
+- B01-DNKLT gộp ngắn hạn và dài hạn, không có chỉ tiêu dự phòng, nguyên giá, hao mòn, chênh lệch đánh giá lại và chênh lệch tỷ giá. Còn số dư 229, 214, 412, 413 thì quy tắc kiểm tra báo; phần mềm không tự đánh giá lại tài sản.
+- B02-DNKLT, B03-DNKLT dùng nguyên chỉ tiêu của B02-DN, B03-DN (khoản 3 Điều 24).
+- Dự phòng ở B09-DNKLT chỉ có cột đầu năm, đúng mẫu.
+
+**Kiểm thử:** `Tt99InterimTests` (hai quý, niên độ lệch năm dương lịch, bộ không hoạt động liên tục). Các mẫu này CHƯA được kế toán trưởng xác minh.
 
 Các tệp được sinh bằng `tools/templates.py` từ các bảng xuất ra của bản Word (B01, B02, B03 trực tiếp và gián tiếp); các mẫu B09 sinh bằng `tools/b09.py` (xem mục Thuyết minh BCTC). `tools/chart.py` và `tools/suggest.py` sinh danh mục tài khoản. Cả ba tệp dùng để kiểm tra lại khi Bộ Tài chính sửa đổi văn bản.
 

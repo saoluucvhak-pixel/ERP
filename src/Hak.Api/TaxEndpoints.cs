@@ -26,7 +26,7 @@ public static class TaxEndpoints
         api.MapGet("/forms/definition", async (HttpContext http, string key, TaxDossierService s) =>
         {
             (await http.SessionAsync()).Require(Hak.Domain.Security.Permissions.ReportView);
-            return Results.Ok(new { form = TaxFormCatalog.Forms.FirstOrDefault(f => f.Key == key), pit = TaxFormCatalog.PitParameters.FirstOrDefault(p => p.Key == key) });
+            return Results.Ok(new { form = TaxFormCatalog.Forms.FirstOrDefault(f => f.Key == key), appendix = TaxAppendixCatalog.All.FirstOrDefault(a => a.Key == key), pit = TaxFormCatalog.PitParameters.FirstOrDefault(p => p.Key == key) });
         });
         api.MapGet("/forms/choices", async (HttpContext http, string code, DateOnly from, DateOnly to, TaxDossierService s) => Results.Ok(await s.ChoicesAsync(await http.SessionAsync(), code, from, to)));
         api.MapPost("/forms/verify", async (HttpContext http, TaxVerifyFormRequest r, TaxDossierService s) => { await s.VerifyFormAsync(await http.SessionAsync(), r.Key, r.Hash, r.LegalReference); return Results.NoContent(); });
@@ -38,7 +38,11 @@ public static class TaxEndpoints
         d.MapPut("/{id:guid}", async (HttpContext http, Guid id, TaxSaveRequest r, TaxDossierService s) => Results.Ok(await s.SaveAsync(await http.SessionAsync(), id, r.RowVersion, r.Entries ?? [], r.Note)));
         d.MapGet("/{id:guid}/compare", async (HttpContext http, Guid id, TaxDossierService s) => Results.Ok(await s.CompareAsync(await http.SessionAsync(), id)));
         d.MapGet("/{id:guid}/books", async (HttpContext http, Guid id, TaxDossierService s) => Results.Ok(await s.BooksChangedAsync(await http.SessionAsync(), id)));
-        d.MapPost("/{id:guid}/compare-xml", async (HttpContext http, Guid id, TaxXmlRequest r, TaxDossierService s) => Results.Ok(await s.CompareXmlAsync(await http.SessionAsync(), id, r.Xml)));
+        d.MapPost("/{id:guid}/compare-xml", async (HttpContext http, Guid id, TaxXmlRequest r, TaxAppendixService s) => Results.Ok(await s.CompareXmlAsync(await http.SessionAsync(), id, r.Xml)));
+        d.MapGet("/{id:guid}/appendices", async (HttpContext http, Guid id, TaxAppendixService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), id)));
+        d.MapGet("/{id:guid}/appendix", async (HttpContext http, Guid id, string key, TaxAppendixService s) => Results.Ok(await s.GetAsync(await http.SessionAsync(), id, key)));
+        d.MapPost("/{id:guid}/export-appendix", async (HttpContext http, Guid id, string key, TaxAppendixService s) => Results.Ok(await s.ExportAsync(await http.SessionAsync(), id, key)));
+        d.MapPost("/{id:guid}/export-xml", async (HttpContext http, Guid id, TaxAppendixService s) => Results.Ok(await s.ExportXmlAsync(await http.SessionAsync(), id)));
         d.MapPost("/{id:guid}/review", async (HttpContext http, Guid id, TaxStepRequest r, TaxDossierService s) => Results.Ok(await s.ReviewAsync(await http.SessionAsync(), id, r.RowVersion)));
         d.MapPost("/{id:guid}/approve", async (HttpContext http, Guid id, TaxStepRequest r, TaxDossierService s) => Results.Ok(await s.ApproveAsync(await http.SessionAsync(), id, r.RowVersion)));
         d.MapPost("/{id:guid}/return", async (HttpContext http, Guid id, TaxStepRequest r, TaxDossierService s) => Results.Ok(await s.ReturnAsync(await http.SessionAsync(), id, r.RowVersion, r.Reason ?? "")));

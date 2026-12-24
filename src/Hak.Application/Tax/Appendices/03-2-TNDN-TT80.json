@@ -1,0 +1,107 @@
+{
+ "key": "03-2/TNDN@TT80",
+ "parent": "03/TNDN@TT80",
+ "code": "03-2/TNDN",
+ "title": "Phụ lục chuyển lỗ (trên HTKK thường ghi 03-2A)",
+ "circular": "Thông tư 80/2021/TT-BTC",
+ "people": false,
+ "sources": [
+  "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/6/15-vbhn-btc.pdf#page=445"
+ ],
+ "note": "Mã và công thức in trên mẫu đã so ngày 24/12/2026 với bản hợp nhất 15/VBHN-BTC của Thông tư 80/2021. Chờ kế toán trưởng xác nhận. Hai cột đầu và các cột số tiền của mẫu không in mã.",
+ "sections": [
+  {
+   "title": "I. Lỗ của hoạt động sản xuất kinh doanh được chuyển trong kỳ",
+   "source": "LOSS",
+   "columns": [
+    {
+     "code": "STT",
+     "label": "STT",
+     "kind": "count",
+     "source": "NO"
+    },
+    {
+     "code": "YEAR",
+     "label": "Năm phát sinh lỗ",
+     "kind": "text",
+     "source": "YEAR"
+    },
+    {
+     "code": "AMOUNT",
+     "label": "Số lỗ phát sinh",
+     "kind": "money",
+     "source": "AMOUNT"
+    },
+    {
+     "code": "BEFORE",
+     "label": "Số lỗ đã chuyển trong các kỳ tính thuế trước",
+     "kind": "money",
+     "source": "BEFORE"
+    },
+    {
+     "code": "USED",
+     "label": "Số lỗ được chuyển trong kỳ tính thuế này",
+     "kind": "money",
+     "source": "USED",
+     "total": "04"
+    },
+    {
+     "code": "AFTER",
+     "label": "Số lỗ còn được chuyển sang các kỳ tính thuế sau",
+     "kind": "money",
+     "source": "AFTER"
+    }
+   ]
+  },
+  {
+   "title": "II. Lỗ của hoạt động chuyển nhượng bất động sản được chuyển trong kỳ",
+   "columns": [
+    {
+     "code": "STT",
+     "label": "STT",
+     "kind": "count",
+     "source": "NO"
+    },
+    {
+     "code": "YEAR",
+     "label": "Năm phát sinh lỗ",
+     "kind": "text",
+     "source": "YEAR"
+    },
+    {
+     "code": "AMOUNT",
+     "label": "Số lỗ phát sinh",
+     "kind": "money",
+     "source": "AMOUNT"
+    },
+    {
+     "code": "BEFORE",
+     "label": "Số lỗ đã chuyển trong các kỳ tính thuế trước",
+     "kind": "money",
+     "source": "BEFORE"
+    },
+    {
+     "code": "USED",
+     "label": "Số lỗ được chuyển trong kỳ tính thuế này",
+     "kind": "money",
+     "source": "USED",
+     "total": "05"
+    },
+    {
+     "code": "AFTER",
+     "label": "Số lỗ còn được chuyển sang các kỳ tính thuế sau",
+     "kind": "money",
+     "source": "AFTER"
+    }
+   ],
+   "blank": "Sổ theo dõi lỗ chưa tách lỗ chuyển nhượng bất động sản; có phát sinh thì điền tay."
+  }
+ ],
+ "reconcile": [
+  {
+   "form": "C3a",
+   "label": "[04] tổng hợp vào [C3a] của 03/TNDN",
+   "measure": "04"
+  }
+ ]
+}

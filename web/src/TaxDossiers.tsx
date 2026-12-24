@@ -8,6 +8,7 @@ import { useFresh, useResetOnChange } from './fresh'
 import { formatDate, formatDateTime, formatMoney, parseRate, parseSignedMoney, today } from './money'
 import { hasPermission, usePermissions } from './perms'
 import { canStep, isTime, mayTax, periodName, TAX_ACTION, TAX_FORMS, TAX_STATUS, taxPeriods, vnMoment } from './taxlib'
+import { TaxAppendices, XmlAppendices, type XmlAppendix } from './TaxAppendices'
 import { useUnsavedGuard } from './unsaved'
 
 interface Head { id: string; taxType: string; formCode: string; formKey: string; circular: string; periodFrom: string; periodTo: string; unitScope: string; kind: string; supplementNo: number; attempt: number; status: string
@@ -19,7 +20,8 @@ interface Dossier { head: Head; title: string; formVerified: boolean; useLabel: 
   blocking: string[]; events: { action: string; reference: string | null; note: string | null; at: string; byName: string }[] }
 interface CompareLine { code: string; label: string; before: string | null; after: string | null; difference: string }
 interface Compare { previousLabel: string; sameForm: boolean; changes: CompareLine[]; payableBefore: string; payableAfter: string; carryBefore: string | null; carryAfter: string | null; effects: string[] }
-interface XmlCompare { matched: number; differences: { code: string; label: string; draft: string | null; file: string | null; difference: string }[]; warnings: string[] }
+interface XmlCompare { main: XmlMain; appendices: XmlAppendix[] }
+interface XmlMain { matched: number; differences: { code: string; label: string; draft: string | null; file: string | null; difference: string }[]; warnings: string[] }
 
 const kindName = (h: Head) => (h.kind === 'Original' ? 'Lần đầu' : `Bổ sung lần ${h.supplementNo}`) + (h.attempt > 1 ? `, lập lần ${h.attempt}` : '')
 const show = (l: Line, v: string | null) => v === null ? '' : l.kind === 'flag' ? (v === '1' ? 'Có' : 'Không') : l.kind === 'percent' ? `${formatMoney(v)}%` : formatMoney(v)
@@ -154,9 +156,10 @@ function DossierView({ id, onBack, onSupplement, creating }: { id: string; onBac
     {compare && <section className="panel" aria-label="So với hồ sơ trước"><h3>So với {compare.previousLabel.toLowerCase()}</h3>
       <ul>{compare.effects.map(e => <li key={e}>{e}</li>)}</ul>
       {compare.sameForm ? compare.changes.length > 0 && <Changes title="Chỉ tiêu thay đổi" rows={compare.changes} before="Hồ sơ trước" after="Hồ sơ này" /> : <p className="muted">Hai hồ sơ dùng hai mẫu khác nhau nên không so từng mã; chỉ so số phải nộp và số chuyển kỳ sau.</p>}</section>}
-    {xml && <section className="panel" aria-label="So với tệp XML"><h3>{xml.differences.length === 0 ? `Khớp ${xml.matched} chỉ tiêu.` : `${xml.differences.length} chỉ tiêu lệch, ${xml.matched} chỉ tiêu khớp`}</h3>
-      <ul>{xml.warnings.map(w => <li key={w}>{w}</li>)}</ul>
-      {xml.differences.length > 0 && <Changes title="Chỉ tiêu lệch" rows={xml.differences.map(x => ({ code: x.code, label: x.label, before: x.draft, after: x.file, difference: x.difference }))} before="Dự thảo" after="Tệp XML" />}</section>}
+    {xml && <section className="panel" aria-label="So với tệp XML"><h3>{xml.main.differences.length === 0 ? `Khớp ${xml.main.matched} chỉ tiêu.` : `${xml.main.differences.length} chỉ tiêu lệch, ${xml.main.matched} chỉ tiêu khớp`}</h3>
+      <ul>{xml.main.warnings.map(w => <li key={w}>{w}</li>)}</ul>
+      {xml.main.differences.length > 0 && <Changes title="Chỉ tiêu lệch" rows={xml.main.differences.map(x => ({ code: x.code, label: x.label, before: x.draft, after: x.file, difference: x.difference }))} before="Dự thảo" after="Tệp XML" />}
+      <XmlAppendices rows={xml.appendices} /></section>}
     <div className="scroll"><table className="grid">
       <thead><tr><th>Mã</th><th>Chỉ tiêu</th><th className="num">Số tính được</th><th className="num">Số trên hồ sơ</th><th>Lý do, nguồn</th></tr></thead>
       <tbody>{d.lines.map(l => { const e = edits[l.code], reasonNeeded = l.computed !== null || !!l.sourceNote; return <tr key={l.code}>
@@ -167,6 +170,7 @@ function DossierView({ id, onBack, onSupplement, creating }: { id: string; onBac
           {l.difference && l.difference !== '0' && <div className="muted">chênh {formatMoney(l.difference)}</div>}</td>
         <td style={{ whiteSpace: 'normal', minWidth: 200 }}>{editable && l.canEdit && (e || l.entered) && reasonNeeded ? <input aria-label={`Lý do ${l.code}`} placeholder="Lý do nhập khác số tính được" value={e?.reason ?? l.overrideReason ?? ''} maxLength={500} onChange={x => change(l, { reason: x.target.value })} /> : l.overrideReason}
           {l.overrideByName && <div className="muted">{l.overrideByName} nhập</div>}{l.sourceNote && <div className="muted">{l.sourceNote}</div>}{l.formula && <div className="muted">{l.canEdit ? 'Đề xuất ' : ''}{l.formula}</div>}{l.error && <div style={{ color: 'var(--danger)' }}>{l.error}</div>}</td></tr> })}</tbody></table></div>
+    <TaxAppendices id={id} version={h.rowVersion} canExport={may('export')} head={`${periodName(h.periodFrom, h.periodTo)}, ${kindName(h)}, bản số ${h.rowVersion}`} />
     <Receipts id={id} canAdd={mayTax('tax.result', hasPermission) || mayTax('tax.prepare', hasPermission)} />
     <section className="panel"><h3>Nhật ký hồ sơ</h3><div className="scroll"><table className="grid"><thead><tr><th>Lúc</th><th>Việc</th><th>Người</th><th>Tham chiếu, ghi chú</th></tr></thead>
       <tbody>{d.events.map((e, i) => <tr key={i}><td>{formatDateTime(e.at)}</td><td>{TAX_ACTION[e.action] ?? e.action}</td><td>{e.byName}</td><td style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{[e.reference, e.note].filter(Boolean).join(' · ')}</td></tr>)}</tbody></table></div></section>

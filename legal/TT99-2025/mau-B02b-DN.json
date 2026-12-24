@@ -1,0 +1,45 @@
+{
+ "code": "B02B-DN",
+ "name": "Báo cáo kết quả hoạt động kinh doanh giữa niên độ (dạng tóm lược)",
+ "category": "BCTC",
+ "legalReference": "Mẫu số B 02b - DN, Phụ lục IV TT 99/2025/TT-BTC (Công báo 1579+1580)",
+ "lines": [
+  {
+   "code": "01",
+   "name": "1. Doanh thu bán hàng và cung cấp dịch vụ",
+   "formula": "NET_C(511*[!BDSDT]) | YTD(NET_C(511*[!BDSDT]))",
+   "indent": 0,
+   "bold": false,
+   "note": "Bằng Mã số 01 của mẫu B02a-DN"
+  },
+  {
+   "code": "31",
+   "name": "2. Doanh thu hoạt động tài chính và thu nhập khác",
+   "formula": "NET_C(515*[!DGL]) + MAX0(NET_C(515*[DGL]) - NET_D(635*[DGL])) + NET_C(711*[!TLTS]) + MAX0(NET_C(711*[TLTS]) - NET_D(811*[TLTS])) | YTD(NET_C(515*[!DGL]) + MAX0(NET_C(515*[DGL]) - NET_D(635*[DGL])) + NET_C(711*[!TLTS]) + MAX0(NET_C(711*[TLTS]) - NET_D(811*[TLTS])))",
+   "indent": 0,
+   "bold": false,
+   "note": "Bằng Mã số 22 cộng Mã số 31 của mẫu B02a-DN"
+  },
+  {
+   "code": "50",
+   "name": "3. Tổng lợi nhuận kế toán trước thuế",
+   "formula": "((((NET_C(511*[!BDSDT])) - (NET_D(521*))) - (NET_D(632*[!BDSDT]))) + (NET_C(511*[BDSDT]) - NET_D(632*[BDSDT])) + (NET_C(515*[!DGL]) + MAX0(NET_C(515*[DGL]) - NET_D(635*[DGL]))) - ((NET_D(635*[!DGL]) + MAX0(NET_D(635*[DGL]) - NET_C(515*[DGL]))) + (NET_D(641*)) + (NET_D(642*)))) + ((NET_C(711*[!TLTS]) + MAX0(NET_C(711*[TLTS]) - NET_D(811*[TLTS]))) - (NET_D(811*[!TLTS]) + MAX0(NET_D(811*[TLTS]) - NET_C(711*[TLTS])))) | YTD(((((NET_C(511*[!BDSDT])) - (NET_D(521*))) - (NET_D(632*[!BDSDT]))) + (NET_C(511*[BDSDT]) - NET_D(632*[BDSDT])) + (NET_C(515*[!DGL]) + MAX0(NET_C(515*[DGL]) - NET_D(635*[DGL]))) - ((NET_D(635*[!DGL]) + MAX0(NET_D(635*[DGL]) - NET_C(515*[DGL]))) + (NET_D(641*)) + (NET_D(642*)))) + ((NET_C(711*[!TLTS]) + MAX0(NET_C(711*[TLTS]) - NET_D(811*[TLTS]))) - (NET_D(811*[!TLTS]) + MAX0(NET_D(811*[TLTS]) - NET_C(711*[TLTS])))))",
+   "indent": 0,
+   "bold": true,
+   "note": "Bằng Mã số 50 của mẫu B02a-DN"
+  },
+  {
+   "code": "60",
+   "name": "4. Lợi nhuận sau thuế thu nhập doanh nghiệp",
+   "formula": "(((((NET_C(511*[!BDSDT])) - (NET_D(521*))) - (NET_D(632*[!BDSDT]))) + (NET_C(511*[BDSDT]) - NET_D(632*[BDSDT])) + (NET_C(515*[!DGL]) + MAX0(NET_C(515*[DGL]) - NET_D(635*[DGL]))) - ((NET_D(635*[!DGL]) + MAX0(NET_D(635*[DGL]) - NET_C(515*[DGL]))) + (NET_D(641*)) + (NET_D(642*)))) + ((NET_C(711*[!TLTS]) + MAX0(NET_C(711*[TLTS]) - NET_D(811*[TLTS]))) - (NET_D(811*[!TLTS]) + MAX0(NET_D(811*[TLTS]) - NET_C(711*[TLTS]))))) - ((NET_D(8211*)) + (NET_D(8212*))) | YTD((((((NET_C(511*[!BDSDT])) - (NET_D(521*))) - (NET_D(632*[!BDSDT]))) + (NET_C(511*[BDSDT]) - NET_D(632*[BDSDT])) + (NET_C(515*[!DGL]) + MAX0(NET_C(515*[DGL]) - NET_D(635*[DGL]))) - ((NET_D(635*[!DGL]) + MAX0(NET_D(635*[DGL]) - NET_C(515*[DGL]))) + (NET_D(641*)) + (NET_D(642*)))) + ((NET_C(711*[!TLTS]) + MAX0(NET_C(711*[TLTS]) - NET_D(811*[TLTS]))) - (NET_D(811*[!TLTS]) + MAX0(NET_D(811*[TLTS]) - NET_C(711*[TLTS]))))) - ((NET_D(8211*)) + (NET_D(8212*))))",
+   "indent": 0,
+   "bold": true,
+   "note": "Bằng Mã số 60 của mẫu B02a-DN"
+  }
+ ],
+ "checks": [],
+ "columns": [
+  "Quý này",
+  "Lũy kế từ đầu năm"
+ ]
+}

@@ -1,0 +1,87 @@
+{
+ "key": "05-3/BK-QTT-TNCN@TT89",
+ "parent": "05/QTT-TNCN@TT89",
+ "code": "05-3/BK-QTT-TNCN",
+ "title": "Bảng kê chi tiết người phụ thuộc giảm trừ gia cảnh",
+ "circular": "Thông tư 89/2026/TT-BTC",
+ "people": true,
+ "sources": [
+  "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/7/89-btc.signed.pdf#page=320"
+ ],
+ "note": "Mã và công thức in trên mẫu đã so ngày 24/12/2026 với bản gốc Thông tư 89/2026 (bản quét có chữ ký số). Chờ kế toán trưởng xác nhận. Người phụ thuộc chưa có mã số thuế thì phải khai chỉ tiêu [12].",
+ "sections": [
+  {
+   "title": "Người phụ thuộc",
+   "source": "DEPENDANTS",
+   "columns": [
+    {
+     "code": "06",
+     "label": "STT",
+     "kind": "count",
+     "source": "NO"
+    },
+    {
+     "code": "07",
+     "label": "Họ và tên người nộp thuế",
+     "kind": "text",
+     "source": "NAME"
+    },
+    {
+     "code": "08",
+     "label": "MST của người nộp thuế",
+     "kind": "text",
+     "source": "TAX_CODE"
+    },
+    {
+     "code": "09",
+     "label": "Họ và tên người phụ thuộc",
+     "kind": "text",
+     "source": "DEPENDANT"
+    },
+    {
+     "code": "10",
+     "label": "Ngày sinh người phụ thuộc",
+     "kind": "text",
+     "note": "Phần mềm chưa lưu; điền tay."
+    },
+    {
+     "code": "11",
+     "label": "MST của người phụ thuộc",
+     "kind": "text",
+     "source": "DEPENDANT_TAX_CODE"
+    },
+    {
+     "code": "12",
+     "label": "Loại giấy tờ (Số ĐDCN/Hộ chiếu/GKS)",
+     "kind": "text",
+     "note": "Phần mềm chưa lưu; điền tay cho người chưa có mã số thuế."
+    },
+    {
+     "code": "13",
+     "label": "Số giấy tờ",
+     "kind": "text",
+     "note": "Phần mềm chưa lưu; điền tay cho người chưa có mã số thuế."
+    },
+    {
+     "code": "14",
+     "label": "Quan hệ với người nộp thuế",
+     "kind": "text",
+     "source": "RELATIONSHIP"
+    },
+    {
+     "code": "15",
+     "label": "Thời gian tính giảm trừ: từ tháng",
+     "kind": "text",
+     "source": "FROM_MONTH"
+    },
+    {
+     "code": "16",
+     "label": "Thời gian tính giảm trừ: đến tháng",
+     "kind": "text",
+     "source": "TO_MONTH"
+    }
+   ]
+  }
+ ],
+ "reconcile": []
+}

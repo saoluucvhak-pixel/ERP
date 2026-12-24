@@ -3,18 +3,20 @@ import { get, type Period } from './api'
 import { ErrorBox, ExportButton } from './common'
 import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
+import { QtyInput } from './QtyInput'
 import { OverviewCards } from './Overview'
 import type { Basis, OverviewData } from './overviewdata'
 import { useFresh, useResetOnChange } from './fresh'
 import { useRemembered } from './remember'
 import { countStockDocs } from './stockdocs'
 import { maxAbs, pct } from './dashboardmath'
-import { addMoney, formatDate, formatMoney, today } from './money'
+import { addMoney, formatDate, formatMoney, parseRate, today } from './money'
 
 interface TbRow { accountId: string; accountCode: string; accountName: string; closingDebit: string; closingCredit: string }
 interface Aging { bucketLabels: string[]; rows: { notDue: string; dueToday: string; noDueDate: string; buckets: string[] }[] }
 interface PlanBucket { label: string; inflow: string; inflowDocs: number; outflow: string; outflowAccepted: string; outflowDocs: number; net: string; closingCash: string; foreign: { currency: string; inflow: string; outflow: string }[] }
-interface Plan { openingCash: string; buckets: PlanBucket[]; totalInflow: string; totalOutflow: string; endingCash: string; notes: string[] }
+interface PlanRate { currency: string; receivableRate: string; payableRate: string; date: string | null; source: string }
+interface Plan { openingCash: string; buckets: PlanBucket[]; totalInflow: string; totalOutflow: string; endingCash: string; notes: string[]; rates: PlanRate[] }
 interface Counts { draft: number | null; submitted: number | null; approved: number | null; stockDrafts: number | null }
 
 function Bar({ value, max, tone = 'var(--accent, #2b6cb0)' }: { value: string; max: string; tone?: string }) {
@@ -34,6 +36,8 @@ export function DashboardView() {
   const [recon, setRecon] = useState<boolean | null>(null)
   const [vat, setVat] = useState<string | null>(null)
   const [plan, setPlan] = useState<Plan | null>(null)
+  // Tỷ giá người xem thử: chỉ dùng cho bản dự báo đang mở, không lưu.
+  const [rates, setRates] = useState<Record<string, string>>({})
   const { busy, error, run } = useAction()
   // Ngày xem và góc nhìn được nhớ: mở B02, sổ, kho rồi quay lại vẫn đúng kỳ đang xem.
   const [view, setView] = useRemembered<{ asOf: string; basis: Basis }>('dashboard', () => ({ asOf: today(), basis: 'Fiscal' }))
@@ -62,6 +66,11 @@ export function DashboardView() {
     setPlan(pl.status === 'fulfilled' ? pl.value : null)
   }), [run, asOf, month1])
   useEffect(() => { load() }, [load])
+  const badRate = Object.values(rates).some(r => r.trim() !== '' && !(Number(parseRate(r)) > 0))
+  const planWith = (typed: Record<string, string>) => run(async () => {
+    const q = Object.entries(typed).filter(([, r]) => r.trim() !== '').map(([c, r]) => `${c}:${parseRate(r)}`).join(',')
+    setPlan(await get<Plan>(`/cycles/finance/cash-plan?asOf=${asOf}&weeks=8&rates=${encodeURIComponent(q)}`))
+  })
   const [overviewError, setOverviewError] = useState<unknown>(null)
   useResetOnChange(`${asOf}|${basis}`, () => setOverviewError(null))
   const loadOverview = useCallback(() => { fetchOverview(() => get<OverviewData>(`/dashboard/overview?asOf=${asOf}&basis=${basis}`)).then(() => setOverviewError(null), setOverviewError) }, [fetchOverview, asOf, basis])
@@ -114,11 +123,17 @@ export function DashboardView() {
       {plan && <div className="panel">
         <div className="toolbar">
           <strong>Kế hoạch tiền theo ngày đáo hạn</strong>
-          <span className="muted">dự báo từ hạn thanh toán của hóa đơn bán, mua còn nợ và lịch trả nợ vay; khoản ngoại tệ tính theo giá trị ghi sổ, tiền thực nhận hoặc thực chi theo tỷ giá ngày thanh toán; số dư đầu = tiền mặt + ngân hàng đã ghi sổ ({formatMoney(plan.openingCash)})</span>
+          <span className="muted">dự báo từ hạn thanh toán của hóa đơn bán, mua còn nợ và lịch trả nợ vay; khoản ngoại tệ quy đổi theo tỷ giá hiện hành; số dư đầu = tiền mặt + ngân hàng đã ghi sổ ({formatMoney(plan.openingCash)})</span>
           <ExportButton fileName={`Ke_hoach_tien_${asOf}`} sheet="Kế hoạch tiền" title="Kế hoạch tiền theo ngày đáo hạn" subtitle={`Từ ngày ${asOf.split('-').reverse().join('/')}, số dư tiền đầu kỳ ${formatMoney(plan.openingCash)}`}
             columns={[{ header: 'Khoảng thời gian', width: 30 }, { header: 'Thu dự kiến', numeric: true }, { header: 'Chi dự kiến', numeric: true }, { header: 'Trong đó đã chấp nhận chi', numeric: true }, { header: 'Thu − chi', numeric: true }, { header: 'Số dư tiền cuối khoảng', numeric: true }, { header: 'Trong đó thu ngoại tệ' }, { header: 'Trong đó chi ngoại tệ' }]}
             rows={plan.buckets.map(b => [b.label, b.inflow, b.outflow, b.outflowAccepted, b.net, b.closingCash, foreignPart(b, 'inflow'), foreignPart(b, 'outflow')])} />
         </div>
+        {plan.rates.length > 0 && <div className="toolbar" role="group" aria-label="Tỷ giá quy đổi">
+          {plan.rates.map(r => <label key={r.currency}>1 {r.currency}: thu {formatMoney(r.receivableRate)}, chi {formatMoney(r.payableRate)} <span className="muted">{r.source}{r.date && `, ${formatDate(r.date)}`}</span>
+            <QtyInput inputMode="decimal" className="num" style={{ width: 110 }} placeholder="Tỷ giá thử" aria-label={`Tỷ giá thử ${r.currency}`} value={rates[r.currency] ?? ''} onChange={e => setRates(x => ({ ...x, [r.currency]: e.target.value }))} /></label>)}
+          <button disabled={busy || badRate} onClick={() => planWith(rates)}>Tính lại</button>
+          {Object.keys(rates).length > 0 && <button disabled={busy} onClick={() => { setRates({}); planWith({}) }}>Dùng tỷ giá trên sổ</button>}
+        </div>}
         <table className="grid">
           <thead><tr><th>Khoảng thời gian</th><th className="num">Thu dự kiến</th><th className="num">Chi dự kiến</th><th className="num">Đã chấp nhận chi</th><th className="num">Số dư tiền cuối khoảng</th></tr></thead>
           <tbody>{plan.buckets.map(b => (

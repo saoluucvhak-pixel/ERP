@@ -1,0 +1,182 @@
+{
+ "code": "B01B-DN",
+ "name": "Báo cáo tình hình tài chính giữa niên độ (dạng tóm lược)",
+ "category": "BCTC",
+ "legalReference": "Mẫu số B 01b - DN, Phụ lục IV TT 99/2025/TT-BTC (Công báo 1579+1580)",
+ "lines": [
+  {
+   "code": "100",
+   "name": "A - TÀI SẢN NGẮN HẠN (100=110+120+130+140+150+160)",
+   "formula": "LINE(110) + LINE(120) + LINE(130) + LINE(140) + LINE(150) + LINE(160)",
+   "indent": 0,
+   "bold": true,
+   "note": "Bằng Mã số 100 của mẫu B01a-DN"
+  },
+  {
+   "code": "110",
+   "name": "I. Tiền và các khoản tương đương tiền",
+   "formula": "(BAL_D(111*[!HCSD], 112*[!HCSD], 113*[!HCSD])) + (BAL_D(1281*[TDT,!HCSD], 1288*[TDT,!HCSD]))",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng Mã số 110 của mẫu B01a-DN"
+  },
+  {
+   "code": "120",
+   "name": "II. Đầu tư tài chính ngắn hạn",
+   "formula": "(BAL_D(121*)) + (-BAL_C(2291*)) + (BAL_D(128*[!TDT,!DH])) + (-BAL_C(2292*[HTM,!DH])) + (BAL_D(2281*[BCC,!DH])) + (-BAL_C(2292*[BCC,!DH]))",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng Mã số 120 của mẫu B01a-DN"
+  },
+  {
+   "code": "130",
+   "name": "III. Các khoản phải thu ngắn hạn",
+   "formula": "(GROSS_D(131*[!DH])) + (GROSS_D(331*[!DH])) + (GROSS_D(1362*[!DH], 1363*[!DH], 1368*[!DH])) + (GROSS_D(337*)) + (GROSS_D(1388*[!DH], 334*[!DH], 338*[!DH], 141*[!DH], 244*[!DH])) + (-BAL_C(2293*[!DH])) + (BAL_D(1381*))",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng Mã số 130 của mẫu B01a-DN"
+  },
+  {
+   "code": "140",
+   "name": "IV. Hàng tồn kho",
+   "formula": "(BAL_D(151*, 152*, 153*[!DH], 154*[!DH], 155*, 156*, 157*, 158*)) + (-BAL_C(2294*[!DH]))",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng Mã số 140 của mẫu B01a-DN"
+  },
+  {
+   "code": "150",
+   "name": "V. Tài sản sinh học ngắn hạn",
+   "formula": "(BAL_D(2152*[!DH])) + (BAL_D(2153*[!DH])) + (-BAL_C(2295*[!DH]))",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng Mã số 150 của mẫu B01a-DN"
+  },
+  {
+   "code": "160",
+   "name": "VI. Tài sản ngắn hạn khác",
+   "formula": "(BAL_D(242*[!DH])) + (BAL_D(133*)) + (GROSS_D(1383*, 333*)) + (BAL_D(171*)) + (BAL_D(2288*[!DH]) + BAL_D(111*[HCSD,!DH], 112*[HCSD,!DH], 113*[HCSD,!DH], 128*[TDT,HCSD,!DH]))",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng Mã số 160 của mẫu B01a-DN"
+  },
+  {
+   "code": "200",
+   "name": "B - TÀI SẢN DÀI HẠN (200 = 210 + 220 + 230 + 240 + 250 + 260 + 270)",
+   "formula": "LINE(210) + LINE(220) + LINE(230) + LINE(240) + LINE(250) + LINE(260) + LINE(270)",
+   "indent": 0,
+   "bold": true,
+   "note": "Bằng Mã số 200 của mẫu B01a-DN"
+  },
+  {
+   "code": "210",
+   "name": "I. Các khoản phải thu dài hạn",
+   "formula": "(GROSS_D(131*[DH])) + (GROSS_D(331*[DH])) + (BAL_D(1361*)) + (GROSS_D(1362*[DH], 1363*[DH], 1368*[DH])) + (GROSS_D(1388*[DH], 334*[DH], 338*[DH], 141*[DH], 244*[DH])) + (-BAL_C(2293*[DH]))",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng Mã số 210 của mẫu B01a-DN"
+  },
+  {
+   "code": "220",
+   "name": "II. Tài sản cố định",
+   "formula": "((BAL_D(211*)) + (-BAL_C(2141*))) + ((BAL_D(212*)) + (-BAL_C(2142*))) + ((BAL_D(213*)) + (-BAL_C(2143*)))",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng Mã số 220 của mẫu B01a-DN"
+  },
+  {
+   "code": "230",
+   "name": "III. Tài sản sinh học dài hạn",
+   "formula": "((BAL_D(21511*)) + ((BAL_D(215121*)) + (-BAL_C(215122*)))) + (BAL_D(2152*[DH])) + (BAL_D(2153*[DH])) + (-BAL_C(2295*[DH]))",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng Mã số 230 của mẫu B01a-DN"
+  },
+  {
+   "code": "240",
+   "name": "IV. Bất động sản đầu tư",
+   "formula": "(BAL_D(217*)) + (-BAL_C(2147*))",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng Mã số 240 của mẫu B01a-DN"
+  },
+  {
+   "code": "250",
+   "name": "V. Tài sản dở dang dài hạn",
+   "formula": "(BAL_D(154*[DH]) - BAL_C(2294*[DH,SXDD])) + (BAL_D(241*))",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng Mã số 250 của mẫu B01a-DN"
+  },
+  {
+   "code": "260",
+   "name": "VI. Đầu tư tài chính dài hạn",
+   "formula": "(BAL_D(221*)) + (BAL_D(222*)) + (BAL_D(2281*) - (BAL_D(2281*[BCC,!DH]))) + (-BAL_C(2292*[!HTM]) + BAL_C(2292*[BCC,!DH])) + (BAL_D(128*[DH,!TDT])) + (-BAL_C(2292*[HTM,DH]))",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng Mã số 260 của mẫu B01a-DN"
+  },
+  {
+   "code": "270",
+   "name": "VII. Tài sản dài hạn khác",
+   "formula": "(BAL_D(242*[DH])) + (BAL_D(243*)) + (BAL_D(153*[DH]) - BAL_C(2294*[DH,!SXDD])) + (BAL_D(2288*[DH]) + BAL_D(111*[HCSD,DH], 112*[HCSD,DH], 113*[HCSD,DH]))",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng Mã số 270 của mẫu B01a-DN"
+  },
+  {
+   "code": "280",
+   "name": "TỔNG CỘNG TÀI SẢN (280 = 100 + 200)",
+   "formula": "LINE(100) + LINE(200)",
+   "indent": 0,
+   "bold": true,
+   "note": "Bằng Mã số 280 của mẫu B01a-DN"
+  },
+  {
+   "code": "300",
+   "name": "A - NỢ PHẢI TRẢ (300 = 310 + 330)",
+   "formula": "LINE(310) + LINE(330)",
+   "indent": 0,
+   "bold": true,
+   "note": "Bằng Mã số 300 của mẫu B01a-DN"
+  },
+  {
+   "code": "310",
+   "name": "I. Nợ ngắn hạn",
+   "formula": "(GROSS_C(331*[!DH])) + (GROSS_C(131*[!DH])) + (BAL_C(332*)) + (GROSS_C(333*[!DH])) + (GROSS_C(334*)) + (BAL_C(335*[!DH])) + (GROSS_C(3362*[!DH], 3363*[!DH], 3368*[!DH])) + (GROSS_C(337*)) + (BAL_C(3387*[!DH])) + (GROSS_C(338*[!DH], !3387*, 138*[!DH], 344*[!DH])) + (GROSS_C(341*[!DH], 3431*[!DH])) + (BAL_C(352*[!DH])) + (BAL_C(353*)) + (BAL_C(357*)) + (BAL_C(171*))",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng Mã số 310 của mẫu B01a-DN"
+  },
+  {
+   "code": "330",
+   "name": "II. Nợ dài hạn",
+   "formula": "(GROSS_C(331*[DH])) + (GROSS_C(131*[DH])) + (GROSS_C(333*[DH])) + (BAL_C(335*[DH])) + (BAL_C(3361*)) + (GROSS_C(3362*[DH], 3363*[DH], 3368*[DH])) + (BAL_C(3387*[DH])) + (GROSS_C(338*[DH], !3387*, 344*[DH])) + (GROSS_C(341*[DH], 3431*[DH])) + (BAL_C(3432*)) + (BAL_C(41112*[NO])) + (BAL_C(347*)) + (BAL_C(352*[DH])) + (BAL_C(356*))",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng Mã số 330 của mẫu B01a-DN"
+  },
+  {
+   "code": "400",
+   "name": "B - VỐN CHỦ SỞ HỮU",
+   "formula": "(BAL_C(4111*) - (BAL_C(41112*[NO]))) + (-BAL_NET(4112*)) + (BAL_C(4113*)) + (BAL_C(4118*)) + (-BAL_D(419*)) + (-BAL_NET(412*)) + (-BAL_NET(413*)) + (BAL_C(414*)) + (BAL_C(418*)) + ((-BAL_NET(4211*)) + (-BAL_NET(4212*)))",
+   "indent": 0,
+   "bold": true,
+   "note": "Bằng Mã số 400 của mẫu B01a-DN"
+  },
+  {
+   "code": "440",
+   "name": "TỔNG CỘNG NGUỒN VỐN (440 = 300 + 400)",
+   "formula": "LINE(300) + LINE(400)",
+   "indent": 0,
+   "bold": true,
+   "note": "Bằng Mã số 440 của mẫu B01a-DN"
+  }
+ ],
+ "checks": [
+  {
+   "rule": "LINE(280) = LINE(440)",
+   "message": "Tổng cộng tài sản (280) = Tổng cộng nguồn vốn (440) — nếu lệch: kiểm tra đã kết chuyển kết quả chưa, TK nào có số dư chưa được chỉ tiêu nào lấy"
+  }
+ ]
+}
