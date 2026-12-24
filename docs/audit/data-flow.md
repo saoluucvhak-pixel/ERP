@@ -33,6 +33,8 @@ Kết quả kiểm thử và ma trận mã việc: `2026-12-22-data-flow-test-re
 | Màn đi | Mở | Ghi chú |
 |---|---|---|
 | Hồ sơ đơn hàng, lệnh sản xuất, Việc cần làm | Đúng chứng từ theo ID | Kể cả bản ghi ngoài trang đầu. Phiếu thu gộp nhiều hóa đơn của một đơn hiện **một dòng, đúng tổng** |
+| Báo cáo theo mẫu: chi tiết chỉ tiêu | Sổ chi tiết đúng tài khoản, đúng kỳ | Quay lại thì mẫu, kỳ và chỉ tiêu còn mở |
+| Tổng quan: kết quả kinh doanh | Báo cáo theo mẫu, đúng mẫu B02 và đúng kỳ | Quay lại giữ góc nhìn niên độ hoặc dương lịch |
 | Tổng quan: nháp, chờ duyệt, chờ ghi sổ | Danh sách đã lọc, đúng bằng số đếm | |
 | Tổng quan: Phải thu / Phải trả | Công nợ phải thu / phải trả | Trước đây "Phải thu" mở nhầm công nợ phải trả |
 | Bảng kiểm đóng kỳ | Danh sách đúng kỳ, đúng trạng thái | |
