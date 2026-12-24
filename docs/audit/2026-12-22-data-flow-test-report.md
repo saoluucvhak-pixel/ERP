@@ -57,7 +57,7 @@ SQLite và PostgreSQL: ✓ = ca backend liên quan đạt trong lần chạy to�
 | 6.10 | Đã sửa | `Vat.tsx`, `VatEndpoints` | Nguyên văn tệp | — | groups 6.10 | — | — | |
 | 6.11, 6.12 | Đã có kiểm soát | `SpecialJournals`, `PeriodCloseChecklistService`, `ReportService` | — | — | Bộ test sẵn có | ✓ | ✓ | |
 | 6.13 | Đã sửa | `OpeningVouchersAsync`, `ImportData.tsx` | Số OPB, ngày, phần còn gán | Tệp thẻ | groups 6.13; `ImportTests` | ✓ | ✓ | |
-| 6.14 | Đã sửa | `App.tsx` | — | Xác nhận bỏ nội dung | groups 6.14 | — | — | Cảnh báo tên gần trùng: chưa làm |
+| 6.14 | Đã sửa | `App.tsx` | — | Xác nhận bỏ nội dung | groups 6.14 | — | — | Cảnh báo tên gần trùng: đã làm 24/12/2026 |
 | Mục 8 | Đạt | — | — | — | `Acceptance32_FullCycleAcrossPeriods…` | ✓ | ✓ | |
 
 ### Lỗi do kịch bản nghiệm thu tìm ra thêm

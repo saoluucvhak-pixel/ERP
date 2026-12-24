@@ -16,7 +16,7 @@ test('Hóa đơn mua USD: chấp nhận ở hàng chờ, sang màn Ngoại tệ 
   assert.match(await row.textContent(), /2\.750\.000.*100 USD \+ thuế 250\.000/)
   await row.getByRole('button', { name: 'Chấp nhận thanh toán' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Đồng ý' }).click()
-  await row.getByRole('button', { name: 'Lập phiếu chi phần thuế' }).waitFor()
+  await row.getByRole('button', { name: 'Chi phần thuế' }).waitFor()
   const inbox = page.locator('.panel', { hasText: 'Hộp thư chu trình thanh toán' }).locator('tbody tr', { hasText: 'E2E/USDQ' })
   assert.equal(await inbox.getByRole('button', { name: 'Tạo lệnh' }).count(), 0, 'khoản nguyên tệ không lập lệnh chi VND')
   await row.getByRole('button', { name: 'Chi USD' }).click()
@@ -37,7 +37,7 @@ test('Hóa đơn mua USD: chấp nhận ở hàng chờ, sang màn Ngoại tệ 
   assert.equal(await row.getByRole('button', { name: /Chi USD|Rút chấp nhận/ }).count(), 0)
   await postVoucher(v.id)
   await goScreen(page, 'home'); await goScreen(page, 'procurement', 'Purchase')
-  await row.getByRole('button', { name: 'Lập phiếu chi phần thuế' }).click()
+  await row.getByRole('button', { name: 'Chi phần thuế' }).click()
   await page.waitForFunction(() => [...document.querySelectorAll('input')].some(i => i.value === '250.000'))
 })
 

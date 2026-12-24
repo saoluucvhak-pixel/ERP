@@ -83,7 +83,8 @@ Chỉ giới thiệu trong tệp. Hiện hệ thống nhận bảng lương JSON
 - **"Đã thanh toán" không lưu**: suy ra từ số còn lại của dòng công nợ và trạng thái lệnh, nên không bao giờ lệch sổ.
 - API `/api/cycles/...`; màn hình **Mua hàng → Thanh toán** (các khâu kèm cờ ghi Nhật ký, hàng chờ theo ngày đáo hạn, hộp thư thanh toán).
 - Test: 2 test tích hợp (chấp nhận không sinh bút toán; từ chối rồi chấp nhận lại; tạo lệnh; duyệt, gửi, chi, ghi sổ → đã thanh toán; ngân hàng mặc định tự tạo lệnh; rút chấp nhận hủy lệnh).
-- Chưa làm tiếp: yêu cầu mua hàng từ tồn tối thiểu, biên bản kiểm nghiệm, xếp hạng nhà cung cấp, hóa đơn ngoại tệ (đi qua màn Ngoại tệ).
+- Chưa làm tiếp: yêu cầu mua hàng từ tồn tối thiểu, biên bản kiểm nghiệm, xếp hạng nhà cung cấp.
+- 24/12/2026: hóa đơn mua ngoại tệ vào hàng chờ; sau khi chấp nhận thì chi ở màn Ngoại tệ (nguyên tệ) và phiếu chi (phần thuế), không lập lệnh thanh toán. Chi tiết `docs/audit/2026-12-24-v13-leftovers.md`.
 
 ## 9b. Đã làm đợt 2 (19/10/2026): danh mục theo tệp, kiểm tra đầu vào đơn bán, danh mục cần đặt hàng
 - **Danh mục khách hàng/NCC** (tệp mục V.1.2.1): thêm địa chỉ, điện thoại, email, **hạn mức tín dụng**, điều kiện thanh toán (số ngày); sửa trên màn Danh mục đối tượng (`PUT /partners/{id}/commercial`). Số dư công nợ hiện tại **tính từ sổ**, không lưu riêng.
@@ -324,7 +325,7 @@ Mỗi thẻ chọn **phương pháp** (căn cứ pháp lý từng phương pháp
 
 ## 10. Sổ việc chưa làm (lưu 19/10/2026 để tiếp tục ở các phiên sau)
 **Chu trình doanh thu** (mục 2): đơn ngoại … (hàng trả lại / giảm giá / xóa nợ có phê duyệt: xong, mục 9v; chưa có gửi email thông báo nợ quá hạn); đơn ngoại tệ lập hóa đơn từ phiếu giao hàng (cần tỷ giá); liên kết số phiếu giao hàng hiện trên phiếu xuất kho ở màn Kho; đơn giao trễ (backorder) thành lệnh bán hàng tiếp theo tự động.
-**Chu trình cung ứng** (mục 3): chiết khấu thanh toán theo hạn (kế hoạch tiền đã có); hóa đơn mua ngoại tệ vào hàng chờ; biên bản kiểm nghiệm cho hàng nhận ngoài phiếu nhập (dịch vụ).
+**Chu trình cung ứng** (mục 3): chiết khấu thanh toán theo hạn (kế hoạch tiền đã có); biên bản kiểm nghiệm cho hàng nhận ngoài phiếu nhập (dịch vụ).
 **Thanh toán / tài chính**: vốn góp và cổ tức; khoản vay sắp giải ngân và chi lương vào kế hoạch tiền; TK công nợ riêng theo đối tác, TK giá vốn riêng theo vật tư, loại vật tư, cột phân hệ nguồn trên Sổ Nhật ký chung và loại giao dịch trên thẻ kho (mục 9j); thu tiền khách hàng (`RECEIPT_EXPECTED`), xuất file UNC theo mẫu ngân hàng, hạn mức duyệt theo vai trò.
 **Chuyển đổi**: đã có định mức, tổ xưởng, lệnh sản xuất, báo công, giá thành lệnh (mục 9j theo tài liệu thiết kế chị gửi); còn kế hoạch sản xuất theo đơn bán / dự báo (MRP tự động), sản phẩm dở dang cuối kỳ theo lệnh, kiểm tra chất lượng trước khi nhập kho, phân bổ chi phí chung theo định mức, chu trình riêng của dăm gỗ (đo độ khô khi sản xuất) — chờ chị mô tả. Đường dẫn Scribd, Studocu phiên làm việc không truy cập được.
 **Nền**: cột lũy kế từ đầu năm trên bảng cân đối phát sinh; chiều phân tích (hợp đồng/lô tàu, bộ phận, khoản mục phí, đối tượng tập hợp chi phí) kế thừa dọc chuỗi; quy tắc bộ mã và mã tự kiểm tra; khóa màn hình khi rời máy.

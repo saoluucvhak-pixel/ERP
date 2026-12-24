@@ -29,6 +29,9 @@ const STAGE_VI: Record<string, string> = {
   SENT_TO_BANK: 'Đã gửi ngân hàng', BANK_EXECUTED: 'NH đã chi, chờ ghi sổ', PAID: 'Đã thanh toán', REJECTED: 'Bị từ chối', CANCELLED: 'Đã rút',
 }
 
+/** Hóa đơn ngoại tệ không có lệnh thanh toán: khâu sau khi chấp nhận là lập chứng từ chi. */
+const stageVi = (r: { stage: string; currency: string | null }) => r.currency && r.stage === 'AWAITING_ORDER' ? 'Chờ lập chứng từ chi' : STAGE_VI[r.stage] ?? r.stage
+
 /** Khâu của chu trình theo tệp phân tích ERP (mục V.2): "ghi Nhật ký" = khâu đó phát sinh bút toán. */
 const STEPS: { label: string; journal: boolean; screen?: string; note?: string }[] = [
   { label: 'Yêu cầu mua hàng', journal: false },
@@ -84,7 +87,7 @@ export function ProcurementView() {
   const payFrom = (r: QueueRow) => r.stage !== 'AWAITING_ORDER' || !r.settleJournalLineId ? null : r.currency
     ? <>
       {more(r.openForeign) && r.payableAccountId && <button disabled={busy} title="Màn Ngoại tệ tải lại khoản nợ, tính tỷ giá xuất tiền và chênh lệch tỷ giá" onClick={() => navStore.go?.('fx', undefined, { from: { type: 'fxItems', accountId: r.payableAccountId!, partnerId: r.partnerId, lineIds: [r.settleJournalLineId!] } })}>Chi {r.currency}</button>}
-      {more(r.openFunctionalPart) && r.functionalLineId && <button disabled={busy} title="Phần thuế GTGT của hóa đơn ghi nợ bằng tiền hạch toán" onClick={() => cashFor(r, r.functionalLineId!)}>Lập phiếu chi phần thuế</button>}
+      {more(r.openFunctionalPart) && r.functionalLineId && <button disabled={busy} title="Phần thuế GTGT của hóa đơn ghi nợ bằng tiền hạch toán" onClick={() => cashFor(r, r.functionalLineId!)}>Chi phần thuế</button>}
     </>
     : <button disabled={busy} title="Trả bằng tiền mặt hoặc báo Nợ, không qua lệnh thanh toán" onClick={() => cashFor(r, r.settleJournalLineId!)}>Lập phiếu chi</button>
 
@@ -93,7 +96,7 @@ export function ProcurementView() {
       <div className="toolbar"><h2>Chu trình mua hàng → thanh toán</h2><button onClick={() => load()} disabled={busy}>Tải lại</button>
         <ExportButton fileName={`Cho_thanh_toan_${asOf}`} sheet="Chờ thanh toán" title="Hóa đơn mua chờ thanh toán theo ngày đáo hạn" subtitle={`Đến ngày ${asOf.split('-').reverse().join('/')}`} disabled={queue.length === 0}
           columns={[{ header: 'Đáo hạn' }, { header: 'Hóa đơn', width: 20 }, { header: 'Nhà cung cấp', width: 34 }, { header: 'Còn nợ', numeric: true }, { header: 'Loại tiền' }, { header: 'Nguyên tệ còn nợ', numeric: true }, { header: 'Giai đoạn', width: 24 }]}
-          rows={queue.map(r => [r.dueDate ?? '', `${r.invoiceSeries}/${r.invoiceNo}`, `${r.partnerCode} – ${r.partnerName}`, r.open, r.currency ?? '', r.openForeign ?? '', STAGE_VI[r.stage] ?? r.stage])} />
+          rows={queue.map(r => [r.dueDate ?? '', `${r.invoiceSeries}/${r.invoiceNo}`, `${r.partnerCode} – ${r.partnerName}`, r.open, r.currency ?? '', r.openForeign ?? '', stageVi(r)])} />
       </div>
       <ErrorBox error={error} />
       {!error && <DoneMsg done={info} />}
@@ -192,7 +195,7 @@ export function ProcurementView() {
       <div className="panel">
         <strong>Hàng chờ thanh toán theo ngày đáo hạn</strong>
         <span className="muted"> · hóa đơn mua đã ghi sổ còn nợ; hóa đơn ngoại tệ hiện cả nguyên tệ và giá trị ghi sổ, chi ở màn Ngoại tệ</span>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>Đáo hạn</th><th>Hóa đơn</th><th>Nhà cung cấp</th><th className="num">Còn nợ</th><th>Đối chiếu</th><th>Giai đoạn</th><th /></tr></thead>
           <tbody>{queue.map(r => {
             const overdue = r.dueDate != null && r.dueDate < asOf
@@ -204,8 +207,8 @@ export function ProcurementView() {
                   {r.currency && <div className="muted">{formatMoney(r.openForeign ?? '0')} {r.currency}{more(r.openFunctionalPart) && ` + thuế ${formatMoney(r.openFunctionalPart)}`}</div>}</td>
                 <td>{r.hasReceiptLink ? '✓ phiếu nhập' : <span className="muted">không gắn phiếu nhập</span>} · {r.fromOrder ? '✓ đơn mua' : <span className="muted">không theo đơn</span>}
                   <div title={(r.matchNotes ?? []).join('\n')} style={{ color: r.mismatchCount > 0 ? 'var(--danger)' : 'var(--ok)' }}>{r.mismatchCount > 0 ? `⚠ ${r.mismatchCount} chỗ lệch: ${(r.matchNotes ?? []).filter(n => n.includes('vượt') || n.includes('khác')).join(' ')}` : '✓ khớp khi đối chiếu'}</div></td>
-                <td>{STAGE_VI[r.stage] ?? r.stage}</td>
-                <td style={{ display: 'flex', gap: 4 }}>
+                <td>{stageVi(r)}</td>
+                <td><div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', minWidth: 170 }}>
                   {r.stage === 'NOT_ACCEPTED' && <button className="primary" disabled={busy} onClick={async () => {
                     const note = await askText('Ghi chú chấp nhận thanh toán (có thể để trống)', '', { optional: true, note: 'Ví dụ: đã đối chiếu đơn – phiếu nhập – hóa đơn.' })
                     if (note === null) return
@@ -226,11 +229,11 @@ export function ProcurementView() {
                     const reason = await ask('Lý do rút chấp nhận:')
                     if (reason) act('Đã rút chấp nhận.', () => post(`/cycles/procurement/acceptances/${r.acceptanceId}/cancel`, { reason }))
                   }}>Rút chấp nhận</button>}
-                </td>
+                </div></td>
               </tr>)
           })}
             {queue.length === 0 && <tr><td colSpan={7} className="muted">Không có hóa đơn mua nào còn nợ.</td></tr>}</tbody>
-        </table>
+        </table></div>
       </div>
 
       <div className="panel">
@@ -239,23 +242,23 @@ export function ProcurementView() {
           <label>Tài khoản ngân hàng chi<AccountSelect accounts={accounts} value={bank} onChange={setBank} filter={a => a.cashKind === 'Bank'} ariaLabel="Tài khoản ngân hàng chi" /></label>
           <span className="muted">Công ty đã ánh xạ vai trò BANK_PAYMENT_DEFAULT thì lệnh được tạo tự động ngay khi chấp nhận. Duyệt, gửi ngân hàng, ghi nhận NH đã chi: màn Ngân hàng. Hóa đơn ngoại tệ không lập lệnh: bấm Chi theo loại tiền để lập chứng từ chi.</span>
         </div>
-        <table className="grid">
+        <div className="scroll"><table className="grid">
           <thead><tr><th>Đáo hạn</th><th>Hóa đơn</th><th>Nhà cung cấp</th><th className="num">Số tiền</th><th>Giai đoạn</th><th>Lệnh</th><th /></tr></thead>
           <tbody>{inbox.map(r => (
             <tr key={r.acceptanceId}>
               <td>{r.dueDate ?? '—'}</td><td>{r.invoiceSeries}/{r.invoiceNo}{r.note && <div className="muted">{r.note}</div>}</td><td>{r.partnerName}</td>
-              <td className="num">{formatMoney(r.amount)}{r.currency && <div className="muted">còn {formatMoney(r.openForeign ?? '0')} {r.currency}</div>}</td><td>{STAGE_VI[r.stage] ?? r.stage}</td><td>{r.paymentOrderId && r.paymentOrderNumber ? <button className="link" onClick={() => navStore.go?.('bank', undefined, { tab: 'orders', open: { type: 'paymentOrder', id: r.paymentOrderId! } })}>{r.paymentOrderNumber}</button> : openVoucher(r)}</td>
-              <td style={{ display: 'flex', gap: 4 }}>
+              <td className="num">{formatMoney(r.amount)}{r.currency && <div className="muted">còn {formatMoney(r.openForeign ?? '0')} {r.currency}</div>}</td><td>{stageVi(r)}</td><td>{r.paymentOrderId && r.paymentOrderNumber ? <button className="link" onClick={() => navStore.go?.('bank', undefined, { tab: 'orders', open: { type: 'paymentOrder', id: r.paymentOrderId! } })}>{r.paymentOrderNumber}</button> : openVoucher(r)}</td>
+              <td><div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', minWidth: 170 }}>
                 {r.stage === 'AWAITING_ORDER' && !r.paymentOrderNumber && <>
                   {r.currency ? (() => { const q = queue.find(x => x.invoiceId === r.invoiceId); return q && payFrom(q) })() : <button className="primary" disabled={busy || !bank} title={bank ? '' : 'Chọn tài khoản ngân hàng chi'} onClick={() => act((o: { id: string; number: string }) => ({ text: `Đã tạo lệnh thanh toán ${o.number} (Nháp); ${who()} duyệt ở màn Ngân hàng.`, links: [{ label: `Mở ${o.number}`, screen: 'bank', intent: { tab: 'orders', open: { type: 'paymentOrder', id: o.id } } }] }), () => post(`/cycles/payment/acceptances/${r.acceptanceId}/create-order`, { bankAccountId: bank }))}>Tạo lệnh</button>}
                   <button className="danger" disabled={busy} onClick={async () => {
                     const reason = await ask('Lý do từ chối (trả về Cung ứng):')
                     if (reason) act('Đã từ chối, trả về Cung ứng.', () => post(`/cycles/payment/acceptances/${r.acceptanceId}/reject`, { reason }))
                   }}>Từ chối</button></>}
-              </td>
+              </div></td>
             </tr>))}
             {inbox.length === 0 && <tr><td colSpan={7} className="muted">Hộp thư trống.</td></tr>}</tbody>
-        </table>
+        </table></div>
       </div>
 
       <PurchaseControlPanel />

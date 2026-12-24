@@ -1,4 +1,3 @@
-using System.Text;
 using Hak.Application.Accounting;
 using Hak.Application.Audit;
 using Hak.Application.Common;
