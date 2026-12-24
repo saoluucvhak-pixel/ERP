@@ -315,7 +315,7 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
     /// Các dòng hàng hóa của đơn đã xác nhận còn nhận (đơn mua) / giao (đơn bán) được, để lập phiếu kho từ đơn. Phiếu nháp cũng giữ chỗ, đúng như giới hạn mà
     /// <see cref="CheckStockAgainstOrderAsync"/> áp khi lập phiếu; dịch vụ không qua kho nên không có mặt. Hàng trả lại không mở lại lượng còn giao.
     /// </summary>
-    public async Task<IReadOnlyList<DeliverableLine>> DeliverableAsync(SessionContext ctx, InvoiceKind kind, Guid? partnerId, Guid? orderId)
+    public async Task<IReadOnlyList<DeliverableLine>> DeliverableAsync(SessionContext ctx, InvoiceKind kind, Guid? partnerId, Guid? orderId, Guid? editing = null)
     {
         ctx.RequireAny(Permissions.ReportView, Permissions.StockDocument);
         var rows = await (from l in db.TradeOrderLines join o in db.TradeOrders on l.OrderId equals o.Id join i in db.Items on l.ItemId equals i.Id
@@ -325,7 +325,7 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
             .AsNoTracking().ToListAsync();
         var moved = await (from sl in db.StockDocumentLines join d in db.StockDocuments on sl.DocumentId equals d.Id join o in db.TradeOrders on sl.OrderId equals o.Id
                            where d.CompanyId == ctx.CompanyId && (d.Status == StockDocumentStatus.Draft || d.Status == StockDocumentStatus.Posted) && o.Kind == kind && o.Status == OrderStatus.Confirmed
-                                 && (partnerId == null || o.PartnerId == partnerId) && (orderId == null || o.Id == orderId)
+                                 && (partnerId == null || o.PartnerId == partnerId) && (orderId == null || o.Id == orderId) && (editing == null || d.Id != editing)
                            select new { sl.OrderId, sl.OrderLineNo, sl.Quantity, d.Status }).AsNoTracking().ToListAsync();
         var byLine = moved.GroupBy(m => (m.OrderId!.Value, m.OrderLineNo!.Value)).ToDictionary(g => g.Key,
             g => (Posted: g.Where(x => x.Status == StockDocumentStatus.Posted).Sum(x => x.Quantity), Draft: g.Where(x => x.Status == StockDocumentStatus.Draft).Sum(x => x.Quantity)));

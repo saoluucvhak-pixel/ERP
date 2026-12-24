@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { get, post } from './api'
+import { get, post, put } from './api'
 import { askForm, askReversal, askText } from './ask'
 import { priceConfirmation, type PriceWarning } from './priceWarnings'
 import { AccountSelect, ErrorBox, Modal, PartnerSelect, useAction, useCatalog, FlowStrip, navStore } from './common'
-import { useUnsavedWhenChanged } from './unsaved'
+import { confirmDiscard, useDraftGuard, useUnsavedWhenChanged } from './unsaved'
+import { invoiceEditLines, type Editing, type SavedInvoiceLine } from './draftedit'
 import { mergeById } from './mergeById'
 import { useListIntent, useOpenTarget, useSourceRef, focusRowProps } from './opentarget'
 import { usePermission } from './perms'
@@ -16,8 +17,11 @@ import { Uninvoiced } from './Uninvoiced'
 /** Dòng hóa đơn gốc và các dòng phiếu trả hàng chưa dùng, do máy chủ ghép (GET /invoices/{id}/return-options). */
 interface ReturnLine { lineNo: number; itemCode: string | null; itemName: string | null; unit: string | null; description: string | null; stockNumber: string | null; warehouseCode: string | null; unitPrice: string; amount: string
   quantity: string | null; returned: string; pending: string; remaining: string; stockLines: { documentId: string; number: string; lineNo: number; postingDate: string; warehouseCode: string; quantity: string; value: string | null; forThisLine: boolean }[] }
-interface Invoice { id: string; rowVersion: number; number: string; kind: string; purpose: string; invoiceSeries: string; invoiceNo: string; invoiceDate: string; postingDate: string; partnerId: string; currency: string | null; status: string; total: string; vat: string; tradeDiscount?: string; discountKind?: string | null; replacesInvoiceId?: string | null; lines?: { lineNo: number; unitPrice: string }[] }
+interface Invoice { id: string; rowVersion: number; number: string; kind: string; purpose: string; invoiceSeries: string; invoiceNo: string; invoiceDate: string; postingDate: string; partnerId: string; currency: string | null; status: string; total: string; vat: string; tradeDiscount?: string; dueDate?: string | null; exchangeRate?: string | null; description: string; paymentDiscountPercent?: string | null; paymentDiscountDays?: number | null; partnerOverrideReason?: string | null; discountKind?: string | null; replacesInvoiceId?: string | null; lines?: SavedInvoiceLine[] }
 interface ReplacementAllocation { originalAllocationId: string; currency: string | null; amount: string; foreignAmount: string | null; unappliedAmount: string; unappliedForeign: string | null }
+
+const blankHead = () => ({ partnerId: '', series: '', no: '', invoiceDate: today(), postingDate: today(), dueDate: '', currency: '', rate: '', description: '', discPct: '', discDays: '' })
+const AWAIT = 'CHO-PHAT-HANH'   // ký hiệu tạm của hóa đơn chờ nhà cung cấp cấp số
 
 const STATUS_VI: Record<string, string> = { Draft: 'Nháp', Posted: 'Đã ghi sổ', Reversed: 'Đã đảo', Cancelled: 'Đã hủy' }
 const PURPOSE_VI: Record<string, string> = { Return: 'trả hàng', Discount: 'giảm giá', Increase: 'điều chỉnh tăng' }
@@ -31,9 +35,11 @@ export function TradeView() {
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [adjusted, setAdjusted] = useState<Record<string, { amount: string; vat: string }>>({})   // hóa đơn điều chỉnh đã ghi sổ điều chỉnh số liệu của hóa đơn gốc
-  const [head, setHead] = useState({ partnerId: '', series: '', no: '', invoiceDate: today(), postingDate: today(), dueDate: '', currency: '', rate: '', description: '', discPct: '', discDays: '' })
+  const [head, setHead] = useState(blankHead)
   const [lines, setLines] = useState<LineDraft[]>([emptyLine()])
-  useUnsavedWhenChanged([head, lines])
+  const [dirty, markSaved] = useDraftGuard([head, lines])
+  const [editing, setEditing] = useState<Editing | null>(null)
+  const form = useRef<HTMLDivElement>(null)
   const [notes, setNotes] = useState<Record<number, string>>({})   // vì sao một trường của dòng không điền được từ nguồn
   const canOverride = usePermission('invoice.partner_override')
   const [override, setOverride] = useState(false)
@@ -54,14 +60,17 @@ export function TradeView() {
     const got = ids.length ? await get<Record<string, { amount: string; vat: string }>>(`/invoices/adjusted?ids=${ids.join(',')}`) : {}
     setAdjusted(m => ({ ...Object.fromEntries(Object.entries(m).filter(([id]) => !ids.includes(id))), ...got }))
   }, [])
-  const loadSources = useCallback(async () => {
+  const sourceSeq = useRef(0)
+  const loadSources = useCallback(async (editingId = editing?.id) => {
+    const mine = editingId ? `&editing=${editingId}` : ''   // phần nháp đang sửa tự giữ vẫn chọn lại được
+    const seq = ++sourceSeq.current
     try {
-      const [stock, services] = await Promise.all([get<InvoiceSource[]>(`/invoices/sources?kind=${kind}&asOf=${today()}`), get<ServiceSource[]>(`/service-acceptances/invoice-candidates?kind=${kind}`)])
+      const [stock, services] = await Promise.all([get<InvoiceSource[]>(`/invoices/sources?kind=${kind}&asOf=${today()}${mine}`), get<ServiceSource[]>(`/service-acceptances/invoice-candidates?kind=${kind}${mine}`)])
       const c = sourceCandidates(stock, services)
-      setCandidates(c)
+      if (seq === sourceSeq.current) setCandidates(c)   // lần tải cũ về sau không được đè lần mới
       return c
-    } catch (e) { setCandidates([]); throw e }   // không giữ nguồn cũ: dòng đã chọn sẽ bị chặn cho tới khi tải lại được
-  }, [kind])
+    } catch (e) { if (seq === sourceSeq.current) setCandidates([]); throw e }   // không giữ nguồn cũ: dòng đã chọn sẽ bị chặn cho tới khi tải lại được
+  }, [kind, editing?.id])
   const [only, setOnly] = useState(useListIntent())   // từ bảng kiểm đóng kỳ: đúng trạng thái và khoảng ngày đã đếm
   const pageUrl = useCallback((n: number) => `/invoices?${new URLSearchParams({ kind, ...(only?.status ? { status: only.status } : {}), ...(only?.from ? { from: only.from } : {}), ...(only?.to ? { to: only.to } : {}), page: String(n), pageSize: '100' })}`, [kind, only])
   const load = useCallback(() => run(async () => {
@@ -125,6 +134,24 @@ export function TradeView() {
   useEffect(() => { if (kind === 'Sales') get<{ configured: boolean }>('/einvoice/status').then(s => setEinv(s.configured)).catch(() => setEinv(false)) }, [kind])
   const upd = (i: number, p: Partial<LineDraft>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
 
+  const reset = () => { const h = blankHead(), ls = [emptyLine()]; setEditing(null); setAwaitIssue(false); setHead(h); setLines(ls); markSaved([h, ls]); setNotes({}); setOverride(false); setOverrideReason('') }
+  /** Sửa đúng hóa đơn nháp (giữ số nội bộ, liên kết nguồn), hoặc chép hóa đơn không gắn nguồn thành nháp mới: không chép số hóa đơn và tỷ giá. */
+  const openDraft = (id: string, copy: boolean) => {
+    if (!confirmDiscard(dirty)) return
+    run(async () => {
+      const i = await get<Invoice>(`/invoices/${id}`)
+      if (!copy && i.status !== 'Draft') throw new Error(`Hóa đơn ${i.number} không còn là nháp. Tải lại danh sách rồi thử lại.`)
+      const found = await loadSources(copy ? undefined : i.id), waiting = i.invoiceSeries.startsWith(AWAIT)
+      const h = { partnerId: i.partnerId, series: waiting ? '' : i.invoiceSeries, no: copy || waiting ? '' : i.invoiceNo, invoiceDate: copy ? today() : i.invoiceDate, postingDate: copy ? today() : i.postingDate, dueDate: copy ? '' : i.dueDate ?? '',
+        currency: i.currency ?? '', rate: copy || !i.exchangeRate ? '' : i.exchangeRate.replace('.', ','), description: i.description, discPct: (i.paymentDiscountPercent ?? '').replace('.', ','), discDays: i.paymentDiscountDays == null ? '' : String(i.paymentDiscountDays) }
+      const ls = invoiceEditLines(i.lines ?? [], found)
+      setEditing(copy ? null : { id: i.id, rowVersion: i.rowVersion, number: i.number }); setAwaitIssue(waiting); setHead(h); setLines(ls); markSaved(copy ? null : [h, ls]); setNotes({})
+      setOverride(!copy && !!i.partnerOverrideReason); setOverrideReason(copy ? '' : i.partnerOverrideReason ?? '')
+      setInfo(copy ? `Đang lập hóa đơn mới theo ${i.number}. Nhập số hóa đơn, kiểm tra lại rồi lưu.` : `Đang sửa hóa đơn ${i.number}.`)
+      form.current?.scrollIntoView({ block: 'start' })
+    })
+  }
+
   const save = () => run(async () => {
     const rate = head.currency ? parseRate(head.rate) : null
     if (head.currency && rate == null) throw new Error('Tỷ giá không hợp lệ (tối đa 6 số lẻ).')
@@ -138,9 +165,11 @@ export function TradeView() {
       lines: lines.map((l, i) => lineInput(l, i, lines, candidates)),
     }
     try {
-      const inv = await post<Invoice>('/invoices', body)
-      setInfo(`Đã lập ${inv.number} (Nháp): tiền hàng ${formatMoney(inv.total)}${inv.tradeDiscount && inv.tradeDiscount !== '0' ? ` (sau chiết khấu thương mại ${formatMoney(inv.tradeDiscount)})` : ''}, thuế ${formatMoney(inv.vat)}. ${Who()} có quyền ghi sổ sẽ ghi sổ.`)
-      setLines([emptyLine()]); setNotes({}); setOverride(false); setOverrideReason('')
+      const was = editing
+      const inv = was ? await put<Invoice>(`/invoices/${was.id}?rowVersion=${was.rowVersion}`, body) : await post<Invoice>('/invoices', body)
+      setInfo(`${was ? 'Đã lưu sửa đổi' : 'Đã lập'} ${inv.number} (Nháp): tiền hàng ${formatMoney(inv.total)}${inv.tradeDiscount && inv.tradeDiscount !== '0' ? ` (sau chiết khấu thương mại ${formatMoney(inv.tradeDiscount)})` : ''}, thuế ${formatMoney(inv.vat)}. ${Who()} có quyền ghi sổ sẽ ghi sổ.`)
+      if (was) reset()
+      else { const ls = [emptyLine()]; setLines(ls); markSaved([head, ls]); setNotes({}); setOverride(false); setOverrideReason('') }
       await load()
     } catch (e) { setError(e) }
   })
@@ -161,7 +190,8 @@ export function TradeView() {
       ]} />
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
-      <div className="panel">
+      <div className="panel" ref={form}>
+        {editing && <div className="toolbar"><strong>Đang sửa hóa đơn nháp {editing.number}</strong><button disabled={busy} onClick={() => { if (confirmDiscard(dirty)) { reset(); setInfo('') } }}>Thôi sửa</button></div>}
         <div className="form-row">
           <label>{kind === 'Sales' ? 'Khách hàng' : 'Nhà cung cấp'}<PartnerSelect partners={partners} value={head.partnerId} onChange={pickPartner} /></label>
           {kind === 'Sales' && einv && <label title="Ký hiệu và số hóa đơn do nhà cung cấp hóa đơn điện tử cấp khi bấm Phát hành; hóa đơn tự ghi sổ sau khi cơ quan thuế chấp nhận."><input type="checkbox" checked={awaitIssue} onChange={e => setAwaitIssue(e.target.checked)} /> Lấy số từ nhà cung cấp HĐĐT</label>}
@@ -206,7 +236,7 @@ export function TradeView() {
         <div className="toolbar" style={{ marginTop: 8 }}>
           <button onClick={() => setLines(ls => [...ls, emptyLine()])}>+ Thêm dòng</button>
           <button onClick={() => run(async () => { await loadSources() })} disabled={busy}>Tải lại nguồn</button>
-          <button className="primary" onClick={save} disabled={busy}>Lưu hóa đơn nháp</button>
+          <button className="primary" onClick={save} disabled={busy}>{editing ? 'Lưu sửa đổi' : 'Lưu hóa đơn nháp'}</button>
           <span className="muted">Thành tiền = BDMT (hoặc số lượng) × đơn giá; BDMT lấy từ kết quả đo/chứng thư hiệu lực của dòng phiếu kho.</span>
         </div>
       </div>
@@ -240,12 +270,14 @@ export function TradeView() {
               <td><span className="badge">{STATUS_VI[i.status] ?? i.status}</span></td>
               <td style={{ display: 'flex', gap: 4 }}>
                 {i.status === 'Draft' && i.replacesInvoiceId && <button disabled={busy} onClick={() => run(async () => setAllocationPlan({ invoice: i, rows: await get<ReplacementAllocation[]>(`/invoices/${i.id}/replacement-allocations`) }))}>Phân bổ thay thế</button>}
+                {i.status === 'Draft' && i.purpose === 'Normal' && !i.replacesInvoiceId && <button disabled={busy} onClick={() => openDraft(i.id, false)}>Sửa</button>}
+                {i.purpose === 'Normal' && !i.replacesInvoiceId && i.lines?.every(l => !l.stockDocumentId && !l.orderId) && <button disabled={busy} title="Lập hóa đơn mới giống hóa đơn này (chỉ hóa đơn không gắn phiếu kho, đơn dịch vụ)" onClick={() => openDraft(i.id, true)}>Nhân bản</button>}
                 {i.status === 'Draft' && kind === 'Sales' && einv && <button className="primary" disabled={busy} onClick={() => run(async () => {
                   const d = await post<{ status: string; series: string | null; number: string | null; postError: string | null; lastError: string | null }>(`/einvoice/invoices/${i.id}/issue?rowVersion=${i.rowVersion}`)
                   setInfo(d.status === 'Issued' ? `Đã phát hành ${d.series}/${d.number}${d.postError ? ` nhưng chưa ghi sổ: ${d.postError}` : ' và ghi sổ.'}` : d.status === 'Rejected' ? `Bị từ chối: ${d.lastError}` : 'Đang chờ nhà cung cấp — theo dõi ở màn Hóa đơn điện tử.')
                   await load()
                 })}>Phát hành HĐĐT</button>}
-                {i.status === 'Draft' && !i.invoiceSeries.startsWith('CHO-PHAT-HANH') && <button className="primary" disabled={busy} onClick={() => act(async () => {
+                {i.status === 'Draft' && !i.invoiceSeries.startsWith(AWAIT) && <button className="primary" disabled={busy} onClick={() => act(async () => {
                   // Hóa đơn mua lệch giá phiếu nhập, hoặc kéo theo dòng phiếu nháp chưa có hóa đơn: hiện rõ và bắt xác nhận.
                   const warnings = await get<PriceWarning[]>(`/invoices/${i.id}/price-differences`), confirm = priceConfirmation(warnings, i.postingDate)
                   if (confirm && !await askForm(confirm)) throw new Error('Đã hủy ghi sổ: chưa xác nhận các điểm phần mềm nêu.')

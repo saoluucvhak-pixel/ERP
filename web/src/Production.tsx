@@ -1,3 +1,4 @@
+import { choices } from './active'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, type Period } from './api'
 import { askText } from './ask'
@@ -56,7 +57,7 @@ export function PeriodCostingView() {
           <label>Mã <input value={form.code} onChange={e => setForm(f => ({ ...f, code: e.target.value }))} /></label>
           <label>Tên <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} /></label>
           <label>Thành phẩm <select value={form.itemId} onChange={e => setForm(f => ({ ...f, itemId: e.target.value }))}><option value="">— chọn —</option>
-            {items.map(i => <option key={i.id} value={i.id}>{i.code} – {i.name}</option>)}</select></label>
+            {choices(items).map(i => <option key={i.id} value={i.id}>{i.code} – {i.name}</option>)}</select></label>
           <label>TK dở dang <AccountSelect accounts={accounts} value={form.wipAccountId} onChange={v => setForm(f => ({ ...f, wipAccountId: v }))}
             filter={a => a.cashKind === 'None' && a.openItemNature === 'None'} ariaLabel="TK dở dang" /></label>
           <label>Giá kế hoạch / đơn vị <input inputMode="decimal" value={form.plannedUnitCost} onChange={e => setForm(f => ({ ...f, plannedUnitCost: e.target.value }))} /></label>

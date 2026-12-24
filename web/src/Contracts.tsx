@@ -1,3 +1,4 @@
+import { choices } from './active'
 import { AcceptancePlanPanel } from './ContractServicePlan'
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
@@ -122,7 +123,7 @@ export function ContractsView() {
         </div>
         <table className="grid"><thead><tr><th>Vật tư, hàng hóa cam kết</th><th className="num">Số lượng cam kết</th><th className="num">Đơn giá</th><th className="num">Chiết khấu %</th><th className="num">Thuế %</th><th /></tr></thead>
           <tbody>{form.lines.map((l, i) => <tr key={i}>
-            <td><select aria-label={`Vật tư HĐ ${i + 1}`} value={l.itemId} onChange={e => setLine(i, { itemId: e.target.value })}><option value="">—</option>{items.map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
+            <td><select aria-label={`Vật tư HĐ ${i + 1}`} value={l.itemId} onChange={e => setLine(i, { itemId: e.target.value })}><option value="">—</option>{choices(items, l.itemId).map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
             <td><QtyInput className="num" aria-label={`Số lượng HĐ ${i + 1}`} value={l.qty} onChange={e => setLine(i, { qty: e.target.value })} size={9} /></td>
             <td><input className="num" aria-label={`Đơn giá HĐ ${i + 1}`} value={l.price} onChange={e => setLine(i, { price: e.target.value })} size={11} /></td>
             <td><input className="num" value={l.discount} onChange={e => setLine(i, { discount: e.target.value })} size={4} /></td>

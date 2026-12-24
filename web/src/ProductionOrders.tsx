@@ -1,3 +1,4 @@
+import { choices } from './active'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
@@ -100,7 +101,7 @@ function Orders() {
             <option value="">— chọn —</option>{m.objects.filter(o => !form.itemId || o.itemId === form.itemId).map(o => <option key={o.id} value={o.id}>{o.code} – {o.name}</option>)}</select></label>
           {form.itemId && !form.costObjectId && objectsOf(form.itemId).length > 1 && <span className="muted">Thành phẩm này có {objectsOf(form.itemId).length} đối tượng tính giá thành, chọn đúng đối tượng của lệnh này.</span>}
           <label>Kho<select value={form.warehouseId} onChange={e => setForm({ ...form, warehouseId: e.target.value })}>
-            <option value="">— chọn —</option>{m.warehouses.map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
+            <option value="">— chọn —</option>{choices(m.warehouses).map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
           <label>Số lượng kế hoạch<QtyInput inputMode="decimal" value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} /></label>
           <label>Ngày bắt đầu<input type="date" value={form.start} onChange={e => setForm({ ...form, start: e.target.value })} /></label>
           <label>Ghi chú<input value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>

@@ -128,6 +128,9 @@ public partial class TradeTests
         var e = await fx.S.Stock.UpdateDraftAsync(fx.H.Preparer, d.Id, d.RowVersion, ReceiptFor(fx, o, (1, 9)));
         Assert.Equal((d.Id, d.Number, 9m), (e.Id, e.Number, e.Lines.Single().Quantity));
         Assert.Equal(ErrorCodes.OverDelivered, await CodeOf(() => fx.S.Stock.UpdateDraftAsync(fx.H.Preparer, d.Id, e.RowVersion, ReceiptFor(fx, o, (1, 11)))));
+        // Nguồn cho màn sửa: phần phiếu đang sửa giữ được tính là còn nhận được; màn lập mới vẫn chỉ thấy phần còn lại.
+        Assert.Equal((1m, 10m), ((await OrdersOf(fx).DeliverableAsync(fx.H.Preparer, InvoiceKind.Purchase, null, o.Id)).Single().Outstanding,
+            (await OrdersOf(fx).DeliverableAsync(fx.H.Preparer, InvoiceKind.Purchase, null, o.Id, d.Id)).Single().Outstanding));
         Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => fx.S.Stock.UpdateDraftAsync(fx.H.Preparer, d.Id, 1, ReceiptFor(fx, o, (1, 1)))));
         fx.S.Db.ChangeTracker.Clear();
         Assert.Equal(9m, (await fx.S.Db.StockDocumentLines.AsNoTracking().SingleAsync()).Quantity);
@@ -167,6 +170,7 @@ public partial class TradeTests
         var e = await fx.Inv.UpdateDraftAsync(fx.H.Preparer, inv.Id, inv.RowVersion, In("I2", new InvoiceLineInput(100_000, r.Id, 1, 6, VatRate: 8)) with { Description = "Sửa" });
         Assert.Equal((inv.Id, inv.Number, "Sửa", 48_000m), (e.Id, e.Number, e.Description, e.Lines.Single().VatAmount));
         Assert.Equal($"{r.Number}/2:4", await RemainingAsync(fx));
+        Assert.Equal([(1, 6m), (2, 4m)], (await fx.Inv.SourcesAsync(fx.H.Preparer, InvoiceKind.Purchase, D(12, 31), inv.Id)).Select(x => (x.LineNo, x.RemainingQuantity)));
         Assert.Equal(ErrorCodes.OverInvoiced, await CodeOf(() => fx.Inv.UpdateDraftAsync(fx.H.Preparer, inv.Id, e.RowVersion, In("I2", new InvoiceLineInput(100_000, r.Id, 1, 7)))));
         Assert.Equal(ErrorCodes.DuplicateInvoice, await CodeOf(() => fx.Inv.UpdateDraftAsync(fx.H.Preparer, inv.Id, e.RowVersion, In("I1", new InvoiceLineInput(100_000, r.Id, 1, 1)))));
         Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => fx.Inv.UpdateDraftAsync(fx.H.Preparer, inv.Id, 1, In("I2", new InvoiceLineInput(100_000, r.Id, 1, 1)))));

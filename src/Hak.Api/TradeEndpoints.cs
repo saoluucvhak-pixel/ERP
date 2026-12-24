@@ -96,7 +96,7 @@ public static class TradeEndpoints
             return Results.Ok(Dto(inv));
         });
         // Nguồn điền sẵn cho hóa đơn: số còn lại và điều khoản đơn hàng do máy chủ tính, gồm cả phiếu nhập còn nháp ở chiều mua.
-        api.MapGet("/invoices/sources", async (HttpContext http, InvoiceKind kind, DateOnly asOf, InvoiceService s) => Results.Ok(await s.SourcesAsync(await http.SessionAsync(), kind, asOf)));
+        api.MapGet("/invoices/sources", async (HttpContext http, InvoiceKind kind, DateOnly asOf, Guid? editing, InvoiceService s) => Results.Ok(await s.SourcesAsync(await http.SessionAsync(), kind, asOf, editing)));
         api.MapGet("/invoices/{id:guid}/price-differences", async (HttpContext http, Guid id, InvoiceService s) => Results.Ok(await s.PriceDifferencesAsync(await http.SessionAsync(), id)));
         api.MapGet("/invoices/{id:guid}/replacement-allocations", async (HttpContext http, Guid id, InvoiceService s) => Results.Ok(await s.ReplacementAllocationsAsync(await http.SessionAsync(), id)));
         api.MapPost("/invoices/{id:guid}/post", async (HttpContext http, Guid id, long rowVersion, bool? acknowledgePriceDifferences, InvoiceService s) =>   // rowVersion bắt buộc: thiếu → 400, cũ → 409
@@ -143,10 +143,10 @@ public static class TradeEndpoints
             var o = await s.CreateAsync(await http.SessionAsync(), r);
             return Results.Ok(new { o.Id, o.Number });
         });
-        api.MapGet("/orders/deliverable", async (HttpContext http, InvoiceKind kind, Guid? partnerId, Guid? orderId, OrderService s, HakDbContext db) =>
+        api.MapGet("/orders/deliverable", async (HttpContext http, InvoiceKind kind, Guid? partnerId, Guid? orderId, Guid? editing, OrderService s, HakDbContext db) =>
         {
             var ctx = await http.SessionAsync();
-            var lines = await s.DeliverableAsync(ctx, kind, partnerId, orderId);
+            var lines = await s.DeliverableAsync(ctx, kind, partnerId, orderId, editing);
             // Tài khoản đối ứng thường dùng theo vai trò công ty đã ánh xạ; chưa ánh xạ thì để người lập chọn.
             var role = kind == InvoiceKind.Purchase ? "GRNI" : "COGS";
             var counter = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == role).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();

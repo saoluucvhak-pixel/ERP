@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 /** Các biểu mẫu đang có nội dung nhập dở chưa lưu. Rời màn (đổi tab, phân hệ, công ty, đăng xuất) hoặc đóng / tải lại trang thì phải hỏi trước. */
 const dirtySources = new Set<object>()
@@ -38,4 +38,12 @@ export function useUnsavedWhenChanged(snapshot: unknown, disabled = false) {
   const dirty = !disabled && JSON.stringify(snapshot) !== first
   useUnsavedGuard(dirty)
   return dirty
+}
+
+/** Biểu mẫu mở lại được nhiều lần (lập mới, sửa nháp, nhân bản): "dở dang" = khác bản mốc gần nhất. `mark(next)` đặt mốc mới khi nạp một bản nháp hoặc vừa lưu xong. */
+export function useDraftGuard(snapshot: unknown): [boolean, (next: unknown) => void] {
+  const [base, setBase] = useState(() => JSON.stringify(snapshot))
+  const dirty = JSON.stringify(snapshot) !== base
+  useUnsavedGuard(dirty)
+  return [dirty, useCallback((next: unknown) => setBase(JSON.stringify(next)), [])]
 }

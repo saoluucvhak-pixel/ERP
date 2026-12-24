@@ -1,3 +1,5 @@
+import { choices } from './active'
+import { askForm } from './ask'
 import { setDistinctApprover } from './approval'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Account } from './api'
@@ -287,6 +289,8 @@ function ItemAltUnitCell({ item, busy, onSave }: { item: Item; busy: boolean; on
 interface Item { id: string; code: string; name: string; unit: string; inventoryAccountId: string | null; isService?: boolean; revenueAccountId?: string | null; expenseAccountId?: string | null; isActive: boolean; tracksDryness: boolean; requiresQc?: boolean; issueDrynessBasis?: 'WarehouseAverage' | 'DailyRate'; altUnit?: string | null; altFactor?: string | null; salePrice?: string | null; defaultVatRate?: string | null; minStock?: string | null; reorderQty?: string | null }
 const METHOD_VI: Record<string, string> = { Fifo: 'Nhập trước xuất trước', MovingAverage: 'Bình quân tức thời', MonthlyAverage: 'Bình quân cuối tháng' }
 
+const basics = (x: { name: string; unit?: string; isActive?: boolean }) => ({ name: x.name, unit: x.unit ?? null, isActive: x.isActive !== false })
+
 function Stock() {
   const [whs, setWhs] = useState<Warehouse[]>([])
   const [items, setItems] = useState<Item[]>([])
@@ -304,21 +308,31 @@ function Stock() {
   useEffect(() => { load() }, [load])
   // fn trả false: người dùng chọn xem lại vì tên gần trùng, không lưu và không báo đã lưu.
   const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { if (await fn() === false) return; setInfo(msg); await load() })
+  /** Đổi tên (vật tư: cả đơn vị khi chưa phát sinh), ngừng dùng, dùng lại. Gửi kèm số liệu đang thấy: người khác vừa sửa thì máy chủ từ chối. */
+  const rename = async (kind: 'items' | 'warehouses', x: { id: string; code: string; name: string; unit?: string; isActive?: boolean }) => {
+    const r = await askForm({ title: `Sửa ${x.code}`, ok: 'Lưu', note: 'Mã giữ nguyên. Chứng từ đã lập hiện theo tên mới.', fields: [{ key: 'name', label: 'Tên', initial: x.name }, ...(kind === 'items' ? [{ key: 'unit', label: 'Đơn vị tính', initial: x.unit }] : [])] })
+    if (r) act(() => put(`/${kind}/${x.id}`, { seen: basics(x), next: { ...basics(x), name: r.name, unit: r.unit ?? null } }), `Đã sửa ${x.code}.`)
+  }
+  const toggle = (kind: 'items' | 'warehouses', x: { id: string; code: string; name: string; unit?: string; isActive?: boolean }) =>
+    act(() => put(`/${kind}/${x.id}`, { seen: basics(x), next: { ...basics(x), isActive: x.isActive === false } }), x.isActive === false ? `Đã dùng lại ${x.code}.` : `Đã ngừng dùng ${x.code}. Lịch sử giữ nguyên, chứng từ mới không chọn được nữa.`)
+  const basicButtons = (kind: 'items' | 'warehouses', x: Item | Warehouse) => <span style={{ display: 'flex', gap: 4 }}>
+    <button disabled={busy} aria-label={`Sửa ${x.code}`} onClick={() => rename(kind, x)}>Sửa</button>
+    <button disabled={busy} aria-label={`${x.isActive === false ? 'Dùng lại' : 'Ngừng dùng'} ${x.code}`} onClick={() => toggle(kind, x)}>{x.isActive === false ? 'Dùng lại' : 'Ngừng dùng'}</button></span>
   return (
     <>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       <section className="panel">
         <h3>Kho</h3>
-        <table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>Phương pháp tính giá xuất kho (hiệu lực từ)</th></tr></thead>
-          <tbody>{whs.map(w => <tr key={w.id}><td>{w.code}</td><td>{w.name}</td><td>{w.policies.map(p => `${METHOD_VI[p.method] ?? p.method} (từ ${p.effectiveFrom})`).join('; ') || <span className="muted">chưa thiết lập — chưa nhập xuất được</span>}</td></tr>)}</tbody></table>
+        <table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>Phương pháp tính giá xuất kho (hiệu lực từ)</th><th /></tr></thead>
+          <tbody>{whs.map(w => <tr key={w.id}><td>{w.code}</td><td>{w.name}{!w.isActive && <span className="badge">Ngừng dùng</span>}</td><td>{w.policies.map(p => `${METHOD_VI[p.method] ?? p.method} (từ ${p.effectiveFrom})`).join('; ') || <span className="muted">chưa thiết lập — chưa nhập xuất được</span>}</td><td>{basicButtons('warehouses', w)}</td></tr>)}</tbody></table>
         <div className="form-row" style={{ marginTop: 8 }}>
           <label>Mã kho <input value={wh.code} onChange={e => setWh(x => ({ ...x, code: e.target.value.toUpperCase() }))} /></label>
           <label>Tên kho <input value={wh.name} onChange={e => setWh(x => ({ ...x, name: e.target.value }))} /></label>
           <button disabled={busy || !wh.code || !wh.name} onClick={() => act(async () => { if (!await confirmSimilar('Warehouse', wh.name)) return false; await post('/warehouses', wh); setWh({ code: '', name: '' }) }, 'Đã thêm kho.')}>Thêm kho</button>
         </div>
         <div className="form-row">
-          <label>Kho <select value={policy.warehouseId} onChange={e => setPolicy(p => ({ ...p, warehouseId: e.target.value }))}><option value="">—</option>{whs.map(w => <option key={w.id} value={w.id}>{w.code}</option>)}</select></label>
+          <label>Kho <select value={policy.warehouseId} onChange={e => setPolicy(p => ({ ...p, warehouseId: e.target.value }))}><option value="">—</option>{choices(whs, policy.warehouseId).map(w => <option key={w.id} value={w.id}>{w.code}</option>)}</select></label>
           <label>Phương pháp <select value={policy.method} onChange={e => setPolicy(p => ({ ...p, method: e.target.value }))}>{Object.entries(METHOD_VI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           <label>Hiệu lực từ (ngày đầu năm tài chính) <input type="date" value={policy.effectiveFrom} onChange={e => setPolicy(p => ({ ...p, effectiveFrom: e.target.value }))} /></label>
           <label>Căn cứ / quyết định <input value={policy.note} onChange={e => setPolicy(p => ({ ...p, note: e.target.value }))} /></label>
@@ -327,8 +341,8 @@ function Stock() {
       </section>
       <section className="panel">
         <h3>Vật tư, hàng hóa</h3>
-        <table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>ĐVT</th><th>TK kho</th><th className="num">Giá bán</th><th className="num">Thuế GTGT %</th><th className="num" title="Tồn dưới mức này thì vật tư vào danh mục cần đặt hàng">Tồn tối thiểu</th><th className="num">SL đặt tối ưu</th><th /><th>Đơn vị quy đổi cố định</th><th>Đo độ khô (MT/BDMT)</th><th title="Cách tính BDMT tạm cho phiếu xuất chưa có chứng thư">BDMT phiếu xuất</th><th title="Phiếu nhập từ nhà cung cấp / khách trả lại chỉ ghi sổ khi có biên bản kiểm nghiệm đạt toàn bộ số lượng">Bắt buộc kiểm tra chất lượng</th><th>Nhóm</th></tr></thead>
-          <tbody>{items.map(i => <tr key={i.id}><td>{i.code}</td><td>{i.name}</td><td>{i.unit}</td><td>{i.isService ? <span title={`Dịch vụ — không qua kho. TK doanh thu ${accounts.find(a => a.id === i.revenueAccountId)?.code ?? 'theo vai trò'}, TK chi phí ${accounts.find(a => a.id === i.expenseAccountId)?.code ?? '—'}`}>Dịch vụ</span> : accounts.find(a => a.id === i.inventoryAccountId)?.code}</td>
+        <table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>ĐVT</th><th>TK kho</th><th className="num">Giá bán</th><th className="num">Thuế GTGT %</th><th className="num" title="Tồn dưới mức này thì vật tư vào danh mục cần đặt hàng">Tồn tối thiểu</th><th className="num">SL đặt tối ưu</th><th /><th>Đơn vị quy đổi cố định</th><th>Đo độ khô (MT/BDMT)</th><th title="Cách tính BDMT tạm cho phiếu xuất chưa có chứng thư">BDMT phiếu xuất</th><th title="Phiếu nhập từ nhà cung cấp / khách trả lại chỉ ghi sổ khi có biên bản kiểm nghiệm đạt toàn bộ số lượng">Bắt buộc kiểm tra chất lượng</th><th>Nhóm</th><th /></tr></thead>
+          <tbody>{items.map(i => <tr key={i.id}><td>{i.code}</td><td>{i.name}{!i.isActive && <span className="badge">Ngừng dùng</span>}</td><td>{i.unit}</td><td>{i.isService ? <span title={`Dịch vụ — không qua kho. TK doanh thu ${accounts.find(a => a.id === i.revenueAccountId)?.code ?? 'theo vai trò'}, TK chi phí ${accounts.find(a => a.id === i.expenseAccountId)?.code ?? '—'}`}>Dịch vụ</span> : accounts.find(a => a.id === i.inventoryAccountId)?.code}</td>
             <ItemCommercialCells item={i} busy={busy} onSave={(body) => act(() => put(`/items/${i.id}/commercial`, body), `Đã lưu thông tin thương mại ${i.code}.`)} />
             <ItemAltUnitCell key={`${i.id}-${i.altUnit}-${i.altFactor}`} item={i} busy={busy} onSave={(altUnit, altFactor) => act(() => put(`/items/${i.id}/alt-unit`, { altUnit, altFactor }), `Đã lưu đơn vị quy đổi ${i.code}.`)} />
             <td><input type="checkbox" aria-label={`Đo độ khô ${i.code}`} checked={i.tracksDryness} disabled={busy}
@@ -338,7 +352,7 @@ function Stock() {
               <option value="WarehouseAverage">Bình quân độ khô kho xuất</option><option value="DailyRate">Độ khô công bố theo ngày</option></select>}</td>
             <td><input type="checkbox" aria-label={`Bắt buộc kiểm tra chất lượng ${i.code}`} checked={!!i.requiresQc} disabled={busy}
               onChange={e => act(() => post(`/items/${i.id}/requires-qc`, { requires: e.target.checked }), 'Đã cập nhật yêu cầu kiểm tra chất lượng.')} /></td>
-            <td><EntityGroupsButton g={itemGroups} domain="Item" entityId={i.id} title={i.name} /></td></tr>)}</tbody></table>
+            <td><EntityGroupsButton g={itemGroups} domain="Item" entityId={i.id} title={i.name} /></td><td>{basicButtons('items', i)}</td></tr>)}</tbody></table>
         <div className="form-row" style={{ marginTop: 8 }}>
           <label>Mã <input value={item.code} onChange={e => setItem(x => ({ ...x, code: e.target.value.toUpperCase() }))} /></label>
           <label>Tên <input value={item.name} onChange={e => setItem(x => ({ ...x, name: e.target.value }))} /></label>
