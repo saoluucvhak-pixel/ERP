@@ -38,6 +38,9 @@ public record ReportRun(Guid DefinitionId, string Code, int Version, string Name
     public bool ChecksPassed => Checks.All(c => c.Passed && c.ComparePassed != false);
 }
 
+/// <summary>Một báo cáo trong bộ cần chốt, kèm mã kết quả (<see cref="ReportService.ResultHash"/>) của lần xem gần nhất.</summary>
+public sealed record PackageItem(Guid DefinitionId, string ExpectedHash);
+
 public sealed record ReportSnapshotInfo(Guid Id, string DefinitionCode, int DefinitionVersion, bool DefinitionVerified, DateOnly FromDate, DateOnly ToDate,
     DateOnly? CompareFrom, DateOnly? CompareTo, string Sha256, string Note, DateTime CreatedAt, string CreatedBy,
     bool PeriodsLocked, Guid? PackageId, bool BooksChanged);
@@ -277,6 +280,8 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
     {
         var labels = await Regime.RegimeResolver.LabelsAsync(db, companyId, restateAt ?? toDate);
         string CodeOf(Guid id) => labels[id].Code;
+        // Đảo số dư đầu kỳ cũng là đầu kỳ: không vào phát sinh, đối ứng hay dòng tiền (V13.2 LT15, LT19).
+        var openingReversals = await Accounting.OpeningEntries.ReversalIdsAsync(db, companyId);
         // Bút toán đảo mang bản chất của bút toán gốc (BC03, KC06): đảo kết chuyển vẫn là kết chuyển, đảo đánh giá lại vẫn là đánh giá lại; chỉ đảo nghiệp vụ thường mới là REV.
         var rows = await (from l in db.JournalLines
                           join e in db.JournalEntries on l.JournalEntryId equals e.Id
@@ -285,7 +290,7 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
                           from o in os.DefaultIfEmpty()
                           let kind = o != null && (o.VoucherType == Domain.Vouchers.VoucherTypes.Closing || o.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation) ? o.VoucherType : e.VoucherType
                           where l.CompanyId == companyId && l.PostingDate <= toDate
-                          group l by new { l.AccountId, l.PartnerId, Before = l.PostingDate < fromDate || e.VoucherType == Domain.Vouchers.VoucherTypes.OpeningBalance
+                          group l by new { l.AccountId, l.PartnerId, Before = l.PostingDate < fromDate || e.VoucherType == Domain.Vouchers.VoucherTypes.OpeningBalance || openingReversals.Contains(e.Id)
                                                || (e.VoucherType == Domain.Vouchers.VoucherTypes.RegimeConversion && l.PostingDate == fromDate), l.Side, Closing = kind == Domain.Vouchers.VoucherTypes.Closing,
                                            Reval = kind == Domain.Vouchers.VoucherTypes.Revaluation, Rev = kind == Domain.Vouchers.VoucherTypes.Reversal } into g
                           select new { g.Key.AccountId, g.Key.PartnerId, g.Key.Before, g.Key.Side, g.Key.Closing, g.Key.Reval, g.Key.Rev, Total = g.Sum(x => x.Amount) }).AsNoTracking().ToListAsync();
@@ -309,7 +314,7 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
         {
             var lines = (from l in db.JournalLines
                          join e in db.JournalEntries on l.JournalEntryId equals e.Id
-                         where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance && e.VoucherType != Domain.Vouchers.VoucherTypes.RegimeConversion
+                         where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance && e.VoucherType != Domain.Vouchers.VoucherTypes.RegimeConversion && !openingReversals.Contains(e.Id)
                          select new { l.JournalEntryId, e.VoucherNumber, l.AccountId, l.Side, l.Amount }).AsNoTracking().ToList();
             var moves = new List<CounterMove>();
             var ambiguous = new List<AmbiguousEntry>();
@@ -324,7 +329,7 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
             bool IsCash(string code) => !TagsOf(code).Contains("HCSD") && (kinds.GetValueOrDefault(code) != Domain.Catalog.CashKind.None || TagsOf(code).Contains("TDT"));
             var lines = (from l in db.JournalLines
                          join e in db.JournalEntries on l.JournalEntryId equals e.Id
-                         where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance && e.VoucherType != Domain.Vouchers.VoucherTypes.RegimeConversion
+                         where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance && e.VoucherType != Domain.Vouchers.VoucherTypes.RegimeConversion && !openingReversals.Contains(e.Id)
                          join v in db.Vouchers on e.VoucherId equals v.Id
                          let revaluation = e.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation || db.Vouchers.Any(o => o.Id == v.ReversesVoucherId && o.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation)
                          select new { l.JournalEntryId, e.VoucherNumber, Revaluation = revaluation, l.AccountId, l.Side, l.Amount, l.CashFlowCode }).AsNoTracking().ToList();
@@ -340,7 +345,7 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
         {
             var rows = (from l in db.JournalLines
                         join e in db.JournalEntries on l.JournalEntryId equals e.Id
-                        where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance && e.VoucherType != Domain.Vouchers.VoucherTypes.RegimeConversion
+                        where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance && e.VoucherType != Domain.Vouchers.VoucherTypes.RegimeConversion && !openingReversals.Contains(e.Id)
                         group l by new { l.AccountId, e.VoucherType, l.Side } into g
                         select new { g.Key.AccountId, g.Key.VoucherType, g.Key.Side, Total = g.Sum(x => x.Amount) }).AsNoTracking().ToList();
             return rows.GroupBy(r => (Code: CodeOf(r.AccountId), r.VoucherType))
@@ -432,10 +437,13 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
     /// <summary>
     /// Chốt nhiều báo cáo cùng lúc: tính và lưu trong MỘT giao dịch nên mọi báo cáo trong bộ lấy cùng một mốc sổ. Một báo cáo lỗi hoặc không đạt quy tắc kiểm tra thì không chốt báo cáo nào.
     /// </summary>
-    public async Task<IReadOnlyList<ReportSnapshot>> SnapshotPackageAsync(SessionContext ctx, IReadOnlyList<Guid> definitionIds, DateOnly from, DateOnly to, DateOnly? compareFrom, DateOnly? compareTo, string note)
+    /// <param name="items">Mẫu và mã kết quả người chốt đang xem; sổ đã đổi sau khi xem thì mẫu đó khác mã và cả bộ không chốt.</param>
+    public async Task<IReadOnlyList<ReportSnapshot>> SnapshotPackageAsync(SessionContext ctx, IReadOnlyList<PackageItem> items, DateOnly from, DateOnly to, DateOnly? compareFrom, DateOnly? compareTo, string note)
     {
         ctx.Require(Permissions.PeriodLock);
+        var definitionIds = items.Select(i => i.DefinitionId).ToList();
         if (definitionIds.Count < 2 || definitionIds.Distinct().Count() != definitionIds.Count) throw new DomainException(ErrorCodes.ValidationFailed, "Chọn từ hai mẫu báo cáo khác nhau để chốt thành bộ.");
+        if (items.Any(i => string.IsNullOrWhiteSpace(i.ExpectedHash))) throw new DomainException(ErrorCodes.ValidationFailed, "Chạy và xem từng báo cáo trong bộ trước khi chốt (thiếu mã kết quả đang xem).");
         var package = Ids.New();
         return await db.InTransactionAsync(async () =>
         {
@@ -444,9 +452,9 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
             if ((await Regime.RegimeResolver.AtAsync(db, ctx.CompanyId, to)).Statements is { } set && set.CheckPackage(defs.Select(d => d.Code).ToList()).Blocking is { Count: > 0 } mixed)
                 throw new DomainException(ErrorCodes.ValidationFailed, string.Join(" ", mixed));
             var list = new List<ReportSnapshot>();
-            foreach (var id in definitionIds)
+            foreach (var (id, expectedHash) in items)
             {
-                try { list.Add(await SnapshotAsync(ctx, id, from, to, compareFrom, compareTo, note, null, package)); }
+                try { list.Add(await SnapshotAsync(ctx, id, from, to, compareFrom, compareTo, note, expectedHash, package)); }
                 catch (DomainException e) { throw new DomainException(e.Code, $"{defs.FirstOrDefault(d => d.Id == id)?.Code ?? "Mẫu"}: {e.Message}"); }
             }
             return list;

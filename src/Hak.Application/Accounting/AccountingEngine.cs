@@ -4,6 +4,7 @@ using Hak.Application.Security;
 using Hak.Application.Settlement;
 using Hak.Domain.Catalog;
 using Hak.Data;
+using Hak.Domain.Assets;
 using Hak.Domain.Common;
 using Hak.Domain.Ledger;
 using Hak.Domain.Organization;
@@ -252,6 +253,11 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
                     $"Chứng từ {original.Number} do phân hệ nghiệp vụ ({src}) sinh ra; đảo bằng chức năng của phân hệ đó (đảo phiếu kho, hủy lần tính giá, hủy khấu hao, hủy ghi giảm…) để sổ chi tiết và sổ cái luôn khớp.");
             if (reversalDate < original.PostingDate)
                 throw new DomainException(ErrorCodes.ValidationFailed, "Ngày đảo không được trước ngày hạch toán của chứng từ gốc.");
+            // Số dư đầu kỳ chỉ đảo đúng ngày của nó: đảo ngày khác thì báo cáo giữa hai ngày có cả số cũ lẫn số nhập lại, và cuối kỳ trước khác đầu kỳ sau.
+            if (original.VoucherType == VoucherTypes.OpeningBalance && reversalDate != original.PostingDate)
+                throw new DomainException(ErrorCodes.ValidationFailed,
+                    $"Số dư đầu kỳ {original.Number} chỉ đảo được đúng ngày {original.PostingDate.Vn()} (kỳ đã khóa thì mở lại kỳ trước). Muốn sửa số ở ngày khác thì lập chứng từ điều chỉnh.");
+            await CheckNotAnAssetCostSourceAsync(original);
             var matched = await (from m in db.ReconciliationMatches
                                  join l in db.JournalLines on m.JournalLineId equals l.Id
                                  join e in db.JournalEntries on l.JournalEntryId equals e.Id
@@ -312,6 +318,24 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
             await db.SaveChangesAsync();
             return rev;
         });
+    }
+
+    /// <summary>
+    /// Nguyên giá của thẻ tài sản là các dòng Nợ đã ghi sổ (<see cref="AssetCostSource"/>). Đảo chứng từ đó khi thẻ đang dùng hoặc đã ghi giảm thì thẻ vẫn khấu hao trên nguyên giá
+    /// không còn trong sổ. Thẻ nháp không giữ chứng từ: lúc ghi tăng nguồn được kiểm lại.
+    /// </summary>
+    private async Task CheckNotAnAssetCostSourceAsync(Voucher original)
+    {
+        var cards = await (from s in db.AssetCostSources
+                           join a in db.LongTermAssets on s.AssetId equals a.Id
+                           join l in db.JournalLines on s.JournalLineId equals l.Id
+                           join e in db.JournalEntries on l.JournalEntryId equals e.Id
+                           where e.VoucherId == original.Id && (a.Status == AssetStatus.Active || a.Status == AssetStatus.Disposed)
+                           select a.Code).Distinct().OrderBy(c => c).ToListAsync();
+        if (cards.Count > 0)
+            throw new DomainException(ErrorCodes.InvalidStateTransition,
+                $"Chứng từ {original.Number} là nguồn nguyên giá của thẻ tài sản đã ghi tăng ({string.Join(", ", cards)}); đảo thì thẻ còn khấu hao trên nguyên giá không có trong sổ. " +
+                "Sai số tiền hoặc tài khoản thì lập chứng từ hoặc hóa đơn điều chỉnh; tài sản không còn thì ghi giảm thẻ.");
     }
 
     /// <summary>AdjustVoucher: a new Draft ADJ linked to a posted voucher; goes through normal approval.</summary>

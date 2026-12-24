@@ -9170,6 +9170,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("order_line_no");
 
+                    b.Property<long?>("ReceiptValue")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("receipt_value");
+
                     b.Property<Guid?>("StockDocumentId")
                         .HasColumnType("TEXT")
                         .HasColumnName("stock_document_id");

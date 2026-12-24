@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { get, post } from './api'
 import { askForm, askReversal, askText } from './ask'
+import { priceConfirmation, type PriceWarning } from './priceWarnings'
 import { AccountSelect, ErrorBox, Modal, PartnerSelect, useAction, useCatalog, FlowStrip, navStore } from './common'
 import { useUnsavedWhenChanged } from './unsaved'
 import { mergeById } from './mergeById'
@@ -189,7 +190,7 @@ export function TradeView() {
                 {notes[i] && c && <div className="muted">{notes[i]}</div>}</td>
               <td><select aria-label="Tính giá theo" value={l.basis} disabled={!stock?.canUseBdmt} title={stock?.tracksDryness && !stock.canUseBdmt ? 'BDMT chỉ dùng khi dòng có kết quả đo đang hiệu lực và chưa lập hóa đơn phần nào' : undefined} onChange={e => upd(i, { basis: e.target.value as LineDraft['basis'], ...(e.target.value === 'Bdmt' && stock ? { qty: formatMoney(stock.quantity) } : {}) })}>
                 {stock?.canUseBdmt && <option value="Bdmt">BDMT ({formatMoney(stock.bdmt)})</option>}<option value="Quantity">Số lượng (MT/ĐVT)</option></select></td>
-              <td><QtyInput className="num" aria-label="Số lượng" size={6} disabled={!!stock && (!stock.canSplit || l.basis === 'Bdmt')} title={stock && !stock.canSplit ? 'Hóa đơn mua phải bao trọn dòng phiếu nhập' : undefined} value={l.qty} onChange={e => upd(i, { qty: e.target.value })} /></td>
+              <td><QtyInput className="num" aria-label="Số lượng" size={6} disabled={!!stock && (!stock.canSplit || l.basis === 'Bdmt')} title={stock && !stock.canSplit ? 'Phiếu nhập còn nháp: hóa đơn phải bao trọn dòng. Ghi sổ phiếu trước thì lập từng phần được' : undefined} value={l.qty} onChange={e => upd(i, { qty: e.target.value })} /></td>
               <td>{(!l.candidate) && <AccountSelect accounts={accounts} value={l.accountId} onChange={v => upd(i, { accountId: v })} ariaLabel="TK" />}</td>
               <td><input className="num" aria-label="Đơn giá" size={10} value={l.price} onChange={e => upd(i, { price: e.target.value })} /></td>
               <td><input className="num" aria-label="Chiết khấu %" size={4} value={l.discPct} placeholder="theo đơn" disabled={!!l.discAmt.trim()} onChange={e => upd(i, { discPct: e.target.value })} /></td>
@@ -244,13 +245,10 @@ export function TradeView() {
                   await load()
                 })}>Phát hành HĐĐT</button>}
                 {i.status === 'Draft' && !i.invoiceSeries.startsWith('CHO-PHAT-HANH') && <button className="primary" disabled={busy} onClick={() => act(async () => {
-                  // Purchase invoices against receipts already posted at another value: show the split and require confirmation.
-                  const diffs = await get<{ lineNo: number; receiptNumber: string; difference: string; inventoryPart: string; cogsPart: string; quantityInStock: string; receiptQuantity: string; issuedAfterDate: string; destinations: { accountCode: string | null; name: string; quantity: string }[] }[]>(`/invoices/${i.id}/price-differences`)
-                  if (diffs.length > 0) {
-                    const text = diffs.map(d => `Dòng ${d.lineNo} – phiếu ${d.receiptNumber}: chênh ${formatMoney(d.difference)} → tồn kho ${formatMoney(d.inventoryPart)} (còn ${formatMoney(d.quantityInStock)}/${formatMoney(d.receiptQuantity)}), giá vốn ${formatMoney(d.cogsPart)}${d.issuedAfterDate !== '0' ? `. Có ${formatMoney(d.issuedAfterDate)} xuất sau ngày ghi sổ ${formatDate(i.postingDate)}: phần giá vốn này ghi vào ngày hóa đơn, không vào kỳ xuất` : ''}${d.destinations.length ? `. Hàng đã xuất sau phiếu nhập này: ${d.destinations.map(x => `${x.accountCode ? `${x.accountCode} ` : ''}${x.name} ${formatMoney(x.quantity)}`).join(', ')}` : ''}`).join('\n')
-                    if (!await askForm({ title: 'Giá hóa đơn khác giá trị đã nhập kho', note: `${text}\n\nGhi sổ và điều chỉnh như trên?`, ok: 'Ghi sổ và điều chỉnh' })) throw new Error('Đã hủy ghi sổ: chưa xác nhận chênh lệch giá.')
-                  }
-                  await post(`/invoices/${i.id}/post?rowVersion=${i.rowVersion}&acknowledgePriceDifferences=${diffs.length > 0}`)
+                  // Hóa đơn mua lệch giá phiếu nhập, hoặc kéo theo dòng phiếu nháp chưa có hóa đơn: hiện rõ và bắt xác nhận.
+                  const warnings = await get<PriceWarning[]>(`/invoices/${i.id}/price-differences`), confirm = priceConfirmation(warnings, i.postingDate)
+                  if (confirm && !await askForm(confirm)) throw new Error('Đã hủy ghi sổ: chưa xác nhận các điểm phần mềm nêu.')
+                  await post(`/invoices/${i.id}/post?rowVersion=${i.rowVersion}&acknowledgePriceDifferences=${warnings.length > 0}`)
                 }, `Đã ghi sổ ${i.number}.`, 'voucher.post')}>Ghi sổ</button>}
                 {i.status === 'Draft' && <button className="danger" onClick={async () => { const reason = await askText('Lý do hủy:'); if (reason) act(() => post(`/invoices/${i.id}/cancel?rowVersion=${i.rowVersion}`, { reason }), `Đã hủy ${i.number}.`) }}>Hủy</button>}
                 {i.status === 'Posted' && i.purpose === 'Normal' && <button onClick={() => setAdjusting(i)}>Điều chỉnh</button>}

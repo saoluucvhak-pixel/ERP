@@ -96,7 +96,7 @@ export function lineInput(l: LineDraft, index: number, all: LineDraft[], candida
   const s = c.stock!
   if (l.basis === 'Bdmt' && !s.canUseBdmt) throw new Error(`${at}: chưa tính được theo BDMT (cần kết quả đo đang hiệu lực và dòng chưa lập hóa đơn phần nào).`)
   if ((l.basis === 'Bdmt' || !s.canSplit) && !same(qty, s.quantity))
-    throw new Error(`${at}: phải lập trọn dòng phiếu ${formatMoney(s.quantity)} ${s.unit}${l.basis === 'Bdmt' ? ' vì BDMT đo cho cả dòng' : ' để hóa đơn mua đối trừ được với phiếu nhập'}.`)
+    throw new Error(`${at}: phải lập trọn dòng phiếu ${formatMoney(s.quantity)} ${s.unit}${l.basis === 'Bdmt' ? ' vì BDMT đo cho cả dòng' : ' vì phiếu nhập còn nháp; ghi sổ phiếu trước thì lập từng phần được'}.`)
   // Gửi đúng số người dùng đang thấy và xác nhận: nếu phần còn lại đã đổi ở máy khác, máy chủ từ chối thay vì âm thầm lấy số khác.
   return { ...common, stockDocumentId: s.stockDocumentId, stockLineNo: s.lineNo, stockQuantity: qty, basis: l.basis }
 }

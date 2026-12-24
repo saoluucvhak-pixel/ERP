@@ -107,6 +107,10 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
   const key = JSON.stringify(body())
   const { value: result, ready, load } = useFresh<Run>(key)
   const review = useFresh<Review>(key)
+  // Bộ báo cáo đã xem: đổi kỳ, kỳ so sánh hoặc danh sách mẫu thì phải xem lại; chốt gửi mã của đúng các số này để máy chủ so.
+  const seen = useFresh<Run[]>(JSON.stringify([p.fromDate, p.toDate, p.compare, p.compareFrom, p.compareTo, pack]))
+  const viewPack = (ids: string[]) => { const { fromDate, toDate, compareFrom, compareTo } = body()
+    return seen.load(() => Promise.all(ids.map(definitionId => post<Run>('/report-runs', { definitionId, fromDate, toDate, compareFrom, compareTo })))) }
   useResetOnChange(key, () => { setPicked(null); setInfo('') })
   return (
     <>
@@ -126,16 +130,24 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
         <button disabled={busy || defs.length < 2} title="Chốt nhiều báo cáo cùng một mốc sổ; chỉ kế toán trưởng" onClick={() => setPack(pack ? null : [])}>Chốt trọn bộ…</button>
       </div>
       {pack && <div>
-        <p className="muted">Chọn các báo cáo cần chốt cho kỳ ở trên. Phần mềm tính và lưu tất cả cùng lúc, trên cùng một mốc sổ; một báo cáo lỗi hoặc không cân thì không chốt báo cáo nào.</p>
+        <p className="muted">Chọn các báo cáo cho kỳ ở trên, bấm Xem trọn bộ, rồi chốt. Phần mềm so lại với số đang xem và lưu tất cả cùng một mốc sổ; sổ đã đổi, một báo cáo lỗi hoặc không cân thì không chốt báo cáo nào.</p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, margin: '6px 0' }}>{defs.map(d => <label key={d.id}><input type="checkbox" checked={pack.includes(d.id)}
           onChange={e => setPack(e.target.checked ? [...pack, d.id] : pack.filter(x => x !== d.id))} /> {d.code} v{d.version} ({statusVi(d)})</label>)}</div>
         <PackageHints date={p.toDate} codes={defs.filter(d => pack.includes(d.id)).map(d => d.code)} />
         <div className="form-row"><label style={{ flex: 1 }}>Ghi chú của bộ <input value={note} onChange={e => setNote(e.target.value)} /></label>
-          <button className="primary" disabled={busy || pack.length < 2} onClick={() => run(async () => {
+          <button disabled={busy || pack.length < 2} onClick={() => run(async () => { setInfo(''); await viewPack(pack) })}>Xem trọn bộ</button>
+          <button className="primary" disabled={busy || !seen.ready} title={seen.ready ? undefined : 'Xem trọn bộ trước khi chốt'} onClick={() => run(async () => {
             const { fromDate, toDate, compareFrom, compareTo } = body()
-            const r = await post<{ code: string; periodsLocked: boolean }[]>('/report-runs/snapshots/package', { definitionIds: pack, fromDate, toDate, compareFrom, compareTo, note })
+            const items = seen.value!.map(x => ({ definitionId: x.definitionId, expectedHash: x.resultHash }))
+            let r: { code: string; periodsLocked: boolean }[]
+            try { r = await post('/report-runs/snapshots/package', { items, fromDate, toDate, compareFrom, compareTo, note }) }
+            catch (e) { seen.clear(); throw e }   // số đang xem có thể đã cũ: bắt xem lại trước khi chốt lần nữa
             setPack(null); setInfo(`Đã chốt bộ ${r.map(x => x.code).join(', ')}.${r.some(x => !x.periodsLocked) ? ' Kỳ chưa khóa sổ nên đây là bản nội bộ.' : ''} Xem ở tab số liệu đã chốt.`); onSnapshot()
           })}>Chốt {pack.length} báo cáo</button></div>
+        {seen.value?.map(r => { const failed = r.checks.filter(c => !c.passed || c.comparePassed === false).length, broken = r.lines.filter(l => l.error).length
+          return <details key={r.definitionId} open={failed + broken > 0}>
+            <summary>{r.code} v{r.version} – {r.name}: {broken > 0 ? `${broken} chỉ tiêu lỗi` : failed > 0 ? `${failed} kiểm tra không đạt` : r.checks.length > 0 ? `đạt ${r.checks.length} kiểm tra` : 'không có kiểm tra'}</summary>
+            <ResultTable r={r} /></details> })}
       </div>}
       {defs.length === 0 && <p className="muted">Chưa có mẫu nào — khai báo ở tab "Mẫu báo cáo".</p>}</section>
       {review.value && <ReviewPanel r={review.value} />}
