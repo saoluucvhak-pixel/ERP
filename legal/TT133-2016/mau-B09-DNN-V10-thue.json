@@ -1,0 +1,103 @@
+{
+ "code": "B09-DNN-V10",
+ "name": "Thuyết minh BCTC, mục V.10: thuế và các khoản phải nộp nhà nước",
+ "category": "BCTC",
+ "legalReference": "Mẫu số B09 - DNN, Phụ lục 2 TT 133/2016/TT-BTC (Công báo 1105+1106); hướng dẫn lập: Điều 81 (Công báo 1103+1104); số dương: phải nộp, số âm: nộp thừa; đã nộp = Nợ 333 đối ứng tiền, phải nộp = phần còn lại của biến động",
+ "columns": [
+  "Đầu năm",
+  "Số phải nộp trong năm",
+  "Số đã thực nộp trong năm",
+  "Cuối năm"
+ ],
+ "lines": [
+  {
+   "code": "V10",
+   "name": "10. Thuế và các khoản phải nộp nhà nước",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V10.3331",
+   "name": "- Thuế giá trị gia tăng",
+   "formula": "-OPEN_NET(3331*) | OPEN_NET(3331*) - BAL_NET(3331*) + MOV_D(3331* ; 111*, 112*) - MOV_C(3331* ; 111*, 112*) | MOV_D(3331* ; 111*, 112*) - MOV_C(3331* ; 111*, 112*) | -BAL_NET(3331*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Chi tiết từng loại thuế theo TK cấp 2 của 333"
+  },
+  {
+   "code": "V10.3332",
+   "name": "- Thuế tiêu thụ đặc biệt",
+   "formula": "-OPEN_NET(3332*) | OPEN_NET(3332*) - BAL_NET(3332*) + MOV_D(3332* ; 111*, 112*) - MOV_C(3332* ; 111*, 112*) | MOV_D(3332* ; 111*, 112*) - MOV_C(3332* ; 111*, 112*) | -BAL_NET(3332*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Chi tiết từng loại thuế theo TK cấp 2 của 333"
+  },
+  {
+   "code": "V10.3333",
+   "name": "- Thuế xuất, nhập khẩu",
+   "formula": "-OPEN_NET(3333*) | OPEN_NET(3333*) - BAL_NET(3333*) + MOV_D(3333* ; 111*, 112*) - MOV_C(3333* ; 111*, 112*) | MOV_D(3333* ; 111*, 112*) - MOV_C(3333* ; 111*, 112*) | -BAL_NET(3333*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Chi tiết từng loại thuế theo TK cấp 2 của 333"
+  },
+  {
+   "code": "V10.3334",
+   "name": "- Thuế thu nhập doanh nghiệp",
+   "formula": "-OPEN_NET(3334*) | OPEN_NET(3334*) - BAL_NET(3334*) + MOV_D(3334* ; 111*, 112*) - MOV_C(3334* ; 111*, 112*) | MOV_D(3334* ; 111*, 112*) - MOV_C(3334* ; 111*, 112*) | -BAL_NET(3334*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Chi tiết từng loại thuế theo TK cấp 2 của 333"
+  },
+  {
+   "code": "V10.3335",
+   "name": "- Thuế thu nhập cá nhân",
+   "formula": "-OPEN_NET(3335*) | OPEN_NET(3335*) - BAL_NET(3335*) + MOV_D(3335* ; 111*, 112*) - MOV_C(3335* ; 111*, 112*) | MOV_D(3335* ; 111*, 112*) - MOV_C(3335* ; 111*, 112*) | -BAL_NET(3335*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Chi tiết từng loại thuế theo TK cấp 2 của 333"
+  },
+  {
+   "code": "V10.3336",
+   "name": "- Thuế tài nguyên",
+   "formula": "-OPEN_NET(3336*) | OPEN_NET(3336*) - BAL_NET(3336*) + MOV_D(3336* ; 111*, 112*) - MOV_C(3336* ; 111*, 112*) | MOV_D(3336* ; 111*, 112*) - MOV_C(3336* ; 111*, 112*) | -BAL_NET(3336*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Chi tiết từng loại thuế theo TK cấp 2 của 333"
+  },
+  {
+   "code": "V10.3337",
+   "name": "- Thuế nhà đất, tiền thuê đất",
+   "formula": "-OPEN_NET(3337*) | OPEN_NET(3337*) - BAL_NET(3337*) + MOV_D(3337* ; 111*, 112*) - MOV_C(3337* ; 111*, 112*) | MOV_D(3337* ; 111*, 112*) - MOV_C(3337* ; 111*, 112*) | -BAL_NET(3337*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Chi tiết từng loại thuế theo TK cấp 2 của 333"
+  },
+  {
+   "code": "V10.3338",
+   "name": "- Thuế bảo vệ môi trường và các loại thuế khác",
+   "formula": "-OPEN_NET(3338*) | OPEN_NET(3338*) - BAL_NET(3338*) + MOV_D(3338* ; 111*, 112*) - MOV_C(3338* ; 111*, 112*) | MOV_D(3338* ; 111*, 112*) - MOV_C(3338* ; 111*, 112*) | -BAL_NET(3338*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Chi tiết từng loại thuế theo TK cấp 2 của 333"
+  },
+  {
+   "code": "V10.3339",
+   "name": "- Phí, lệ phí và các khoản phải nộp khác",
+   "formula": "-OPEN_NET(3339*) | OPEN_NET(3339*) - BAL_NET(3339*) + MOV_D(3339* ; 111*, 112*) - MOV_C(3339* ; 111*, 112*) | MOV_D(3339* ; 111*, 112*) - MOV_C(3339* ; 111*, 112*) | -BAL_NET(3339*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Chi tiết từng loại thuế theo TK cấp 2 của 333"
+  },
+  {
+   "code": "V10.9",
+   "name": "Cộng",
+   "formula": "LINE(V10.3331) + LINE(V10.3332) + LINE(V10.3333) + LINE(V10.3334) + LINE(V10.3335) + LINE(V10.3336) + LINE(V10.3337) + LINE(V10.3338) + LINE(V10.3339)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  }
+ ],
+ "checks": []
+}

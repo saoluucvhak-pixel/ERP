@@ -35,7 +35,13 @@ public sealed record InvoiceInput(InvoiceKind Kind, Guid PartnerId, string Invoi
 
 public sealed record PriceDifferenceWarning(int LineNo, string ReceiptNumber, decimal ReceiptValue, decimal InvoiceValue, decimal Difference,
     decimal ReceiptQuantity, decimal QuantityInStock, decimal InventoryPart, decimal CogsPart, string Method, decimal IssuedAfterDate = 0,
-    IReadOnlyList<IssueDestination>? Destinations = null);
+    IReadOnlyList<IssueDestination>? Destinations = null, string Kind = PriceDifferenceWarning.Price, string? ItemCode = null)
+{
+    /// <summary>Hóa đơn lệch với phần giá trị phiếu nhập đã ghi sổ mà nó đối trừ.</summary>
+    public const string Price = "Price";
+    /// <summary>Dòng của phiếu nhập nháp không có trong hóa đơn nhưng sẽ vào sổ cùng phiếu, theo giá tạm trên phiếu (LineNo là số dòng của PHIẾU).</summary>
+    public const string UninvoicedLine = "UninvoicedLine";
+}
 
 public sealed record UninvoicedLine(Guid StockDocumentId, string StockDocumentNumber, DateOnly PostingDate, int LineNo, Guid ItemId, string ItemCode,
     decimal Quantity, decimal InvoicedQuantity, decimal? Bdmt, Guid? PartnerId, decimal RemainingQuantity);
@@ -130,18 +136,63 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                   ?? throw new DomainException(ErrorCodes.NotFound, "Hóa đơn không tồn tại.");
         var result = new List<PriceDifferenceWarning>();
         if (inv.Kind != InvoiceKind.Purchase || inv.Purpose != InvoicePurpose.Normal) return result;
+        var shares = await ReceiptSharesAsync(inv);
         foreach (var l in inv.Lines.Where(x => x.StockDocumentId is not null).OrderBy(x => x.LineNo))
         {
-            var receipt = await db.StockDocuments.AsNoTracking().Include(d => d.Lines).FirstAsync(d => d.Id == l.StockDocumentId);
-            if (receipt.Status != StockDocumentStatus.Posted) continue;
-            var rl = receipt.Lines.Single(x => x.LineNo == l.StockLineNo);
-            var diff = l.FunctionalAmount - (rl.Amount ?? 0);
+            if (!shares.TryGetValue(l.Id, out var share)) continue;                         // phiếu còn nháp: hóa đơn đặt giá, không có chênh lệch
+            var (receipt, rl, value) = share;
+            var diff = l.FunctionalAmount - value;
             if (diff == 0) continue;
             var split = await stock.PriceDifferenceSplitAsync(ctx.CompanyId, receipt.Id, rl.LineNo, diff);
-            result.Add(new PriceDifferenceWarning(l.LineNo, receipt.Number, rl.Amount ?? 0, l.FunctionalAmount, diff, split.ReceiptQuantity, split.QuantityInStock,
+            result.Add(new PriceDifferenceWarning(l.LineNo, receipt.Number, value, l.FunctionalAmount, diff, split.ReceiptQuantity, split.QuantityInStock,
                 split.InStockPart, split.IssuedPart, split.Method.ToString(),
                 split.IssuedPart == 0 ? 0 : await stock.IssuedAfterAsync(ctx.CompanyId, split.ReceiptMovementId, inv.PostingDate),
                 split.IssuedPart == 0 ? [] : await stock.IssueDestinationsAsync(ctx.CompanyId, split.ReceiptMovementId)));
+        }
+        // Phiếu nhập nháp được ghi sổ CẢ PHIẾU cùng hóa đơn: dòng nào không có trong hóa đơn sẽ vào kho theo giá tạm (có thể là 0), người ghi sổ phải thấy trước.
+        var docIds = inv.Lines.Select(l => l.StockDocumentId).OfType<Guid>().Distinct().ToList();
+        var outside = (await (from d in db.StockDocuments
+                              join rl in db.StockDocumentLines on d.Id equals rl.DocumentId
+                              join i in db.Items on rl.ItemId equals i.Id
+                              where docIds.Contains(d.Id) && d.Status == StockDocumentStatus.Draft
+                              select new { d.Id, d.Number, rl.LineNo, rl.Quantity, rl.Amount, i.Code }).AsNoTracking().ToListAsync())
+            .Where(x => !inv.Lines.Any(l => l.StockDocumentId == x.Id && l.StockLineNo == x.LineNo)).OrderBy(x => x.Number, StringComparer.Ordinal).ThenBy(x => x.LineNo);
+        result.AddRange(outside.Select(x => new PriceDifferenceWarning(x.LineNo, x.Number, x.Amount ?? 0, 0, 0, x.Quantity, 0, 0, 0, "", Kind: PriceDifferenceWarning.UninvoicedLine, ItemCode: x.Code)));
+        return result;
+    }
+
+    private sealed record ReceiptShare(StockDocument Receipt, StockDocumentLine Line, decimal Value);
+
+    /// <summary>
+    /// Phần giá trị của dòng phiếu nhập ĐÃ GHI SỔ mà mỗi dòng hóa đơn đối trừ khỏi hàng về chưa có hóa đơn: theo tỷ lệ số lượng, riêng dòng lấy hết số còn lại nhận toàn bộ giá trị còn lại
+    /// nên không có số lẻ treo lại. Chỉ tính hóa đơn khác đang còn ghi sổ; hóa đơn nháp đã giữ số lượng nhưng chưa đối trừ giá trị.
+    /// </summary>
+    private async Task<Dictionary<Guid, ReceiptShare>> ReceiptSharesAsync(CommercialInvoice inv)
+    {
+        var docIds = inv.Lines.Select(l => l.StockDocumentId).OfType<Guid>().Distinct().ToList();
+        var receipts = await db.StockDocuments.AsNoTracking().Include(d => d.Lines).Where(d => docIds.Contains(d.Id) && d.Status == StockDocumentStatus.Posted).ToDictionaryAsync(d => d.Id);
+        var posted = await (from l in db.CommercialInvoiceLines
+                            join i in db.CommercialInvoices on l.InvoiceId equals i.Id
+                            where i.CompanyId == inv.CompanyId && i.Kind == InvoiceKind.Purchase && i.Purpose == InvoicePurpose.Normal && i.Status == InvoiceStatus.Posted
+                                  && i.Id != inv.Id && i.Id != inv.ReplacesInvoiceId && l.StockDocumentId != null && docIds.Contains(l.StockDocumentId.Value)
+                            select new { Doc = l.StockDocumentId!.Value, l.StockLineNo, l.StockQuantity, l.ReceiptValue }).AsNoTracking().ToListAsync();
+        var dp = await (from x in db.Companies join c in db.Currencies on x.FunctionalCurrency equals c.Code where x.Id == inv.CompanyId select c.DecimalPlaces).FirstAsync();
+        var result = new Dictionary<Guid, ReceiptShare>();
+        foreach (var g in inv.Lines.Where(l => l.StockDocumentId is { } d && receipts.ContainsKey(d)).GroupBy(l => (Doc: l.StockDocumentId!.Value, l.StockLineNo)))
+        {
+            var receipt = receipts[g.Key.Doc];
+            var rl = receipt.Lines.Single(x => x.LineNo == g.Key.StockLineNo);
+            var total = rl.Amount ?? 0;
+            var others = posted.Where(x => x.Doc == g.Key.Doc && x.StockLineNo == g.Key.StockLineNo).ToList();
+            var quantity = others.Sum(x => x.StockQuantity ?? 0);
+            var left = total - others.Sum(x => x.ReceiptValue ?? total);
+            foreach (var l in g.OrderBy(x => x.LineNo))
+            {
+                quantity += l.StockQuantity ?? 0;
+                var value = quantity >= rl.Quantity ? left : Math.Min(left, MoneyMath.Round(total * (l.StockQuantity ?? 0) / rl.Quantity, dp));
+                left -= value;
+                result[l.Id] = new ReceiptShare(receipt, rl, value);
+            }
         }
         return result;
     }
@@ -172,11 +223,17 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             }
             var warnings = await PriceDifferencesAsync(ctx, inv.Id);
             if (warnings.Count > 0 && !acknowledgePriceDifferences)
+            {
+                var prices = warnings.Where(w => w.Kind == PriceDifferenceWarning.Price).ToList();
+                var outside = warnings.Count - prices.Count;
                 throw new DomainException(ErrorCodes.PriceDifference,
-                    $"Hóa đơn lệch giá với {warnings.Count} dòng phiếu nhập đã ghi sổ (tổng {warnings.Sum(w => w.Difference)}): " +
-                    $"điều chỉnh tồn kho {warnings.Sum(w => w.InventoryPart)}, điều chỉnh giá vốn {warnings.Sum(w => w.CogsPart)}. Xác nhận để ghi sổ.",
-                    warnings.Select(w => new ValidationError(ErrorCodes.PriceDifference,
-                        $"Phiếu {w.ReceiptNumber}: nhập kho {w.ReceiptValue}, hóa đơn {w.InvoiceValue}, chênh {w.Difference} → tồn kho {w.InventoryPart} (còn {w.QuantityInStock}/{w.ReceiptQuantity}), giá vốn {w.CogsPart}", w.LineNo)).ToList());
+                    (prices.Count == 0 ? "" : $"Hóa đơn lệch giá với {prices.Count} dòng phiếu nhập đã ghi sổ (tổng {prices.Sum(w => w.Difference)}): " +
+                    $"điều chỉnh tồn kho {prices.Sum(w => w.InventoryPart)}, điều chỉnh giá vốn {prices.Sum(w => w.CogsPart)}. ") +
+                    (outside == 0 ? "" : $"Phiếu nhập nháp còn {outside} dòng không có trong hóa đơn, sẽ vào sổ kho theo giá tạm. ") + "Xác nhận để ghi sổ.",
+                    warnings.Select(w => new ValidationError(ErrorCodes.PriceDifference, w.Kind == PriceDifferenceWarning.UninvoicedLine
+                        ? $"Phiếu {w.ReceiptNumber} dòng {w.LineNo} ({w.ItemCode}): {w.ReceiptQuantity} chưa có hóa đơn, vào kho theo giá tạm {w.ReceiptValue}"
+                        : $"Phiếu {w.ReceiptNumber}: nhập kho {w.ReceiptValue}, hóa đơn {w.InvoiceValue}, chênh {w.Difference} → tồn kho {w.InventoryPart} (còn {w.QuantityInStock}/{w.ReceiptQuantity}), giá vốn {w.CogsPart}", w.LineNo)).ToList());
+            }
             var itemAccounts = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).Where(i => i.InventoryAccountId != null).ToDictionaryAsync(i => i.Id, i => i.InventoryAccountId!.Value);
 
             var roles = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId).ToDictionaryAsync(m => m.RoleCode, m => m.AccountId);
@@ -185,43 +242,35 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
 
             await CheckTotalsAgainstSourcesAsync(ctx.CompanyId, inv);
             var gl = new List<VoucherLineInput>();
+            foreach (var l in inv.Lines.OrderBy(x => x.LineNo)) await RecheckLineAsync(ctx, inv, l);
+            if (inv.Kind == InvoiceKind.Purchase) await PostDraftReceiptsAsync(ctx, inv, () => Role("GRNI"));
+            var shares = inv.Kind == InvoiceKind.Purchase ? await ReceiptSharesAsync(inv) : [];
             foreach (var l in inv.Lines.OrderBy(x => x.LineNo))
             {
-                await RecheckLineAsync(ctx, inv, l);
                 if (inv.Kind == InvoiceKind.Purchase)
                 {
                     var debit = l.StockDocumentId is null ? l.AccountId!.Value : Role("GRNI");
-                    if (l.StockDocumentId is { } sd)
+                    if (l.StockDocumentId is not null)
                     {
-                        var receipt = await db.StockDocuments.AsNoTracking().Include(d => d.Lines).FirstAsync(d => d.Id == sd);
-                        var rl = receipt.Lines.Single(x => x.LineNo == l.StockLineNo);
-                        if (receipt.Status == StockDocumentStatus.Draft)
+                        var (receipt, rl, receiptValue) = shares[l.Id];
+                        l.ReceiptValue = receiptValue;
+                        if (rl.CounterAccountId != Role("GRNI"))
+                            throw new DomainException(ErrorCodes.PriceDifference,
+                                $"Dòng {l.LineNo}: phiếu {receipt.Number} không ghi vào TK hàng về chưa có hóa đơn; không đối trừ tự động được.");
+                        var diff = l.FunctionalAmount - receiptValue;
+                        if (diff != 0)
                         {
-                            if (l.StockQuantity != rl.Quantity)
-                                throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {l.LineNo}: hóa đơn định giá phiếu nhập nháp phải bao trọn số lượng dòng phiếu.");
-                            await stock.SetDraftReceiptValueAsync(ctx.CompanyId, receipt.Id, rl.LineNo, l.FunctionalAmount, Role("GRNI"));
-                            await stock.PostDocumentAsync(ctx, receipt.Id);
-                        }
-                        else
-                        {
-                            if (rl.CounterAccountId != Role("GRNI") || l.StockQuantity != rl.Quantity)
-                                throw new DomainException(ErrorCodes.PriceDifference,
-                                    $"Dòng {l.LineNo}: phiếu {receipt.Number} không ghi vào TK hàng về chưa có hóa đơn hoặc hóa đơn không bao trọn dòng phiếu; không đối trừ tự động được.");
-                            var diff = l.FunctionalAmount - rl.Amount!.Value;
-                            if (diff != 0)
-                            {
-                                // Policy confirmed by the business (2026-10-15): stock still on hand → inventory value; goods already issued → COGS.
-                                var split = await stock.AdjustReceiptValueAsync(ctx, receipt.Id, rl.LineNo, diff, inv.PostingDate, inv.Id,
-                                    $"Chênh lệch giá HĐ {inv.InvoiceSeries}/{inv.InvoiceNo}");
-                                gl.Add(new VoucherLineInput(Role("GRNI"), Side.Debit, rl.Amount.Value, inv.PartnerId, Description: l.Description));
-                                if (split.InStockPart != 0)
-                                    gl.Add(new VoucherLineInput(itemAccounts[rl.ItemId], split.InStockPart > 0 ? Side.Debit : Side.Credit, Math.Abs(split.InStockPart),
-                                        Description: $"Điều chỉnh giá trị tồn kho theo HĐ {inv.InvoiceNo}"));
-                                if (split.IssuedPart != 0)
-                                    gl.Add(new VoucherLineInput(Role("COGS"), split.IssuedPart > 0 ? Side.Debit : Side.Credit, Math.Abs(split.IssuedPart),
-                                        Description: $"Điều chỉnh giá vốn hàng đã xuất theo HĐ {inv.InvoiceNo}"));
-                                continue;
-                            }
+                            // Policy confirmed by the business (2026-10-15): stock still on hand → inventory value; goods already issued → COGS.
+                            var split = await stock.AdjustReceiptValueAsync(ctx, receipt.Id, rl.LineNo, diff, inv.PostingDate, inv.Id,
+                                $"Chênh lệch giá HĐ {inv.InvoiceSeries}/{inv.InvoiceNo}");
+                            gl.Add(new VoucherLineInput(Role("GRNI"), Side.Debit, receiptValue, inv.PartnerId, Description: l.Description));
+                            if (split.InStockPart != 0)
+                                gl.Add(new VoucherLineInput(itemAccounts[rl.ItemId], split.InStockPart > 0 ? Side.Debit : Side.Credit, Math.Abs(split.InStockPart),
+                                    Description: $"Điều chỉnh giá trị tồn kho theo HĐ {inv.InvoiceNo}"));
+                            if (split.IssuedPart != 0)
+                                gl.Add(new VoucherLineInput(Role("COGS"), split.IssuedPart > 0 ? Side.Debit : Side.Credit, Math.Abs(split.IssuedPart),
+                                    Description: $"Điều chỉnh giá vốn hàng đã xuất theo HĐ {inv.InvoiceNo}"));
+                            continue;
                         }
                     }
                     // GRNI is followed per supplier (company decision 16/10/2026: a 331 detail account), as the receipt posted it.
@@ -260,6 +309,27 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             await db.SaveChangesAsync();
             return inv;
         });
+    }
+
+    /// <summary>
+    /// Phiếu nhập còn nháp mà hóa đơn gắn vào: đặt giá mọi dòng có trong hóa đơn rồi mới ghi sổ phiếu MỘT lần. Dòng phiếu chỉ có một giá nhập kho nên hóa đơn phải bao trọn dòng;
+    /// muốn lập từng phần thì ghi sổ phiếu trước.
+    /// </summary>
+    private async Task PostDraftReceiptsAsync(SessionContext ctx, CommercialInvoice inv, Func<Guid> grni)
+    {
+        foreach (var g in inv.Lines.Where(l => l.StockDocumentId is not null).OrderBy(l => l.LineNo).GroupBy(l => l.StockDocumentId!.Value))
+        {
+            var receipt = await db.StockDocuments.AsNoTracking().Include(d => d.Lines).FirstAsync(d => d.Id == g.Key);
+            if (receipt.Status != StockDocumentStatus.Draft) continue;
+            foreach (var l in g)
+            {
+                if (l.StockQuantity != receipt.Lines.Single(x => x.LineNo == l.StockLineNo).Quantity)
+                    throw new DomainException(ErrorCodes.ValidationFailed,
+                        $"Dòng {l.LineNo}: phiếu {receipt.Number} còn nháp nên hóa đơn phải bao trọn số lượng dòng phiếu. Muốn lập hóa đơn từng phần thì ghi sổ phiếu nhập trước.");
+                await stock.SetDraftReceiptValueAsync(ctx.CompanyId, receipt.Id, l.StockLineNo!.Value, l.FunctionalAmount, grni());
+            }
+            await stock.PostDocumentAsync(ctx, receipt.Id);
+        }
     }
 
     /// <summary>Reverses the invoice voucher (settlements released by the engine). Receipts stay on GRNI awaiting a new invoice.</summary>

@@ -571,6 +571,33 @@ public class AssetTests
         Assert.Empty(await s.Assets.CostCandidatesAsync(h.Auditor, h.Acc["FA"]));
     }
 
+    /// <summary>V13.2 LT12: chứng từ đang là nguồn nguyên giá của thẻ đang dùng hoặc đã ghi giảm thì không đảo được; thẻ nháp hoặc đã hủy thì không giữ.</summary>
+    [Fact]
+    public async Task SourceVoucher_OfAnActiveOrDisposedCard_CannotBeReversed()
+    {
+        using var h = await HostAsync();
+        using var s = h.NewScope();
+        var line = await BuyAsync(h, s, "FA", 100_000_000, new(2026, 1, 10));
+        var voucher = await (from l in s.Db.JournalLines join e in s.Db.JournalEntries on l.JournalEntryId equals e.Id where l.Id == line select e.VoucherId).SingleAsync();
+        var draft = await s.Assets.CreateAsync(h.Preparer, FixedAsset(h, "TS001", line, 60_000_000, new(2026, 1, 15)));
+        await ActiveAsync(h, s, FixedAsset(h, "TS002", line, 40_000_000, new(2026, 1, 15)));
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => s.Engine.ReverseAsync(h.Approver, voucher, new(2026, 1, 20), "Mua nhầm"));
+        Assert.Equal(ErrorCodes.InvalidStateTransition, ex.Code);
+        Assert.Contains("TS002", ex.Message);
+        Assert.DoesNotContain("TS001", ex.Message);
+        s.Db.ChangeTracker.Clear();
+        Assert.Equal(100_000_000m, await BalanceAsync(s, h.Acc["FA"]));
+        Assert.Equal(VoucherStatus.Posted, (await s.Db.Vouchers.AsNoTracking().SingleAsync(v => v.Id == voucher)).Status);
+
+        // Chỉ có thẻ nháp dùng dòng này thì vẫn đảo được như trước; thẻ nháp bị chặn khi ghi tăng.
+        var other = await BuyAsync(h, s, "FA", 5_000_000, new(2026, 1, 11));
+        var otherVoucher = await (from l in s.Db.JournalLines join e in s.Db.JournalEntries on l.JournalEntryId equals e.Id where l.Id == other select e.VoucherId).SingleAsync();
+        await s.Assets.CreateAsync(h.Preparer, FixedAsset(h, "TS003", other, 5_000_000, new(2026, 1, 15)));
+        await s.Engine.ReverseAsync(h.Approver, otherVoucher, new(2026, 1, 20), "Mua nhầm");
+        Assert.Equal(AssetStatus.Draft, draft.Status);
+    }
+
     [Fact]
     public async Task Runs_ReverseLatestFirst_AndRerunGivesSameResult_FirstRunMustCoverEarliestStart()
     {

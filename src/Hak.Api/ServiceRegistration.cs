@@ -106,6 +106,8 @@ public static class ServiceRegistration
         services.AddScoped<Hak.Application.Production.ProductionOrderService>();
         services.AddScoped<Hak.Application.Backup.BackupService>();
         services.AddScoped<Hak.Application.Reports.ReportService>();
+        services.AddScoped<Hak.Application.Reports.ReportLibraryService>();
+        services.AddScoped<Hak.Application.Regime.RegimeChangeService>();
         return services;
     }
 }

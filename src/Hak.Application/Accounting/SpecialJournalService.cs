@@ -37,12 +37,14 @@ public sealed class SpecialJournalService(HakDbContext db)
                          orderby l.PostingDate, e.VoucherNumber, l.LineNo
                          select new { e.Id, e.PostingDate, e.VoucherType, e.VoucherNumber, e.VoucherId, e.Description, l.LineNo, l.AccountId, l.PartnerId, l.Side, l.Amount, LineDescription = l.Description }).ToListAsync();
 
+        // Đảo số dư đầu kỳ cũng không phải thu, chi, mua, bán: xếp như chính số dư đầu kỳ.
+        var openingReversals = await OpeningEntries.ReversalIdsAsync(db, cid);
         var entries = new List<SpecialJournalEntry>();
         var perJournal = Enum.GetValues<SpecialJournal>().ToDictionary(j => j, _ => new List<SpecialJournalEntry>());
         foreach (var g in raw.GroupBy(r => r.Id))
         {
             var first = g.First();
-            var touched = SpecialJournals.Touched(first.VoucherType, g.Select(r => (r.AccountId, r.Side)).ToList(), context);
+            var touched = SpecialJournals.Touched(openingReversals.Contains(first.Id) ? VoucherTypes.OpeningBalance : first.VoucherType, g.Select(r => (r.AccountId, r.Side)).ToList(), context);
             var main = SpecialJournals.Main(touched);
             var lines = g.Select(r => new SpecialJournalLine(r.LineNo, accounts[r.AccountId].Code, r.PartnerId is { } p ? partners.GetValueOrDefault(p) : null,
                 r.Side == Side.Debit ? r.Amount : 0, r.Side == Side.Credit ? r.Amount : 0, r.LineDescription)).ToList();

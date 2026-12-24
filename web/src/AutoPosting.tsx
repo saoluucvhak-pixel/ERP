@@ -19,6 +19,10 @@ const TEMPLATES: { key: string; label: string; steps: { description: string; sou
     { description: 'Kết chuyển doanh thu và thu nhập', sourcePrefixes: '511,515,711', target: '911' },
     { description: 'Kết chuyển giá vốn và chi phí', sourcePrefixes: '632,635,641,642,811,821', target: '911' },
     { description: 'Kết chuyển lãi / lỗ', sourcePrefixes: '911', target: '4212' } ] },
+  { key: 'tt133', label: 'Kết chuyển xác định kết quả kinh doanh (mã TK theo TT133)', steps: [
+    { description: 'Kết chuyển doanh thu và thu nhập', sourcePrefixes: '511,515,711', target: '911' },
+    { description: 'Kết chuyển giá vốn và chi phí', sourcePrefixes: '632,635,642,811,821', target: '911' },
+    { description: 'Kết chuyển lãi / lỗ', sourcePrefixes: '911', target: '4212' } ] },
   { key: 'fx', label: 'Kết chuyển chênh lệch tỷ giá đánh giá lại (chọn TK 515 nếu lãi, 635 nếu lỗ)', steps: [
     { description: 'Kết chuyển chênh lệch tỷ giá đánh giá lại cuối kỳ', sourcePrefixes: '413', target: '' } ] },
 ]
@@ -131,7 +135,7 @@ function ClosingSets({ sets, accounts, reload }: { sets: RuleSet[]; accounts: Ac
         <label>Điền từ mẫu gợi ý <select value="" onChange={e => applyTemplate(e.target.value)}><option value="">— chọn mẫu —</option>
           {TEMPLATES.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}</select></label>
       </div>
-      <p className="muted">Mẫu chỉ điền sẵn biểu mẫu để bạn sửa. Hãy đối chiếu mã tài khoản với chế độ kế toán công ty đang áp dụng (TT99 hay TT200) trước khi lưu.</p>
+      <p className="muted">Mẫu chỉ điền sẵn biểu mẫu để bạn sửa. Hãy đối chiếu mã tài khoản với chế độ kế toán công ty đang áp dụng (TT99, TT133 hay TT200) trước khi lưu.</p>
       <table className="grid"><thead><tr><th>Diễn giải</th><th>TK nguồn (đầu số)</th><th>TK đích</th><th /></tr></thead><tbody>
         {steps.map((s, i) => <tr key={i}>
           <td><input aria-label="Diễn giải" value={s.description} onChange={e => setStep(i, { description: e.target.value })} style={{ width: '100%' }} /></td>

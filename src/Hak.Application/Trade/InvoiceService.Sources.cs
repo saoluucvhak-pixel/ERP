@@ -51,7 +51,7 @@ public sealed partial class InvoiceService
             var order = l.OrderId is { } oid && l.OrderLineNo is { } oln ? orderLines.GetValueOrDefault((oid, oln)) : null;
             return new InvoiceSource(l.DocumentId, l.Number, l.PostingDate, l.Status == StockDocumentStatus.Draft, l.LineNo, l.ItemId, l.ItemCode, l.ItemName, l.Unit,
                 l.Quantity, l.Invoiced, l.Remaining,
-                CanSplit: kind == InvoiceKind.Sales,                                        // hóa đơn mua phải bao trọn dòng phiếu nhập mới ghi sổ được (PostAsync)
+                CanSplit: kind == InvoiceKind.Sales || l.Status == StockDocumentStatus.Posted,   // phiếu nhập còn nháp thì hóa đơn mua phải trọn dòng (PostDraftReceiptsAsync)
                 l.TracksDryness, l.Bdmt, CanUseBdmt: l is { TracksDryness: true, Bdmt: not null, Invoiced: 0 },
                 l.PartnerId, partner?.Code, partner?.Name, l.DefaultVatRate,
                 order?.Id, order?.Number, order?.Line.LineNo, order?.Currency, order?.Line.UnitPrice, order?.Line.Basis, order?.Line.VatRate, order?.Line.DiscountPercent, order?.Line.Description);

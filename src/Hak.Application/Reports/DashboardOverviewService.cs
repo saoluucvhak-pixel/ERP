@@ -5,6 +5,7 @@ using Hak.Application.Security;
 using Hak.Data;
 using Hak.Domain.Catalog;
 using Hak.Domain.Common;
+using Hak.Domain.Reports;
 using Hak.Domain.Security;
 using Hak.Domain.Vouchers;
 using Microsoft.EntityFrameworkCore;
@@ -18,13 +19,13 @@ public sealed record ItemFigure(string Code, string Name, string Unit, decimal Q
 
 /// <summary>
 /// Màn hình Tổng quan (kiểu thẻ tổng hợp): tình hình tài chính, doanh thu – chi phí – lợi nhuận theo tháng, dòng tiền theo tháng, hàng tồn kho lớn nhất,
-/// mặt hàng bán chạy, cơ cấu chi phí. Doanh thu, chi phí, lợi nhuận lấy từ mẫu B02-DN đã nhập theo mã số chỉ tiêu (không tự phân loại tài khoản);
+/// mặt hàng bán chạy, cơ cấu chi phí. Doanh thu, chi phí, lợi nhuận lấy từ mẫu B02 của chế độ kế toán (B02-DN hoặc B02-DNN) đã nhập theo mã số chỉ tiêu (không tự phân loại tài khoản);
 /// chưa có mẫu thì phần đó để trống (<see cref="HasIncomeTemplate"/> = false); chỉ tiêu mẫu không có hoặc tính lỗi nằm ở <see cref="IncomeMissingLines"/> — số tổng hợp khi đó chưa đủ, không phải bằng 0. Tiền, công nợ, tồn kho lấy thẳng từ sổ đã ghi.
 /// </summary>
 public sealed record DashboardOverview(DateOnly AsOf, int Year, decimal Cash, decimal CashOnHand, decimal Bank, decimal Receivable, decimal Payable, decimal Inventory,
     bool HasIncomeTemplate, bool IncomeTemplateVerified, IReadOnlyList<MonthIncome> Income, IReadOnlyList<MonthCash> CashFlow, IReadOnlyList<CostPart> CostBreakdown,
     IReadOnlyList<ItemFigure> InventoryTop, IReadOnlyList<ItemFigure> BestSellers,
-    IReadOnlyList<string> IncomeMissingLines);
+    IReadOnlyList<string> IncomeMissingLines, string IncomeForm = "");
 
 public sealed class DashboardOverviewService(HakDbContext db, ReportService reports, LedgerQueryService ledger, StockService stock, SalesReportService sales)
 {
@@ -60,32 +61,31 @@ public sealed class DashboardOverviewService(HakDbContext db, ReportService repo
             cashFlow.Add(new MonthCash(m, inflow, outflow, running));
         }
 
-        // Doanh thu, chi phí, lợi nhuận: chạy B02-DN từng tháng
-        var income = new List<MonthIncome>(); var costParts = new Dictionary<string, decimal>(); var hasTemplate = false; var verified = false;
-        var missing = new SortedSet<string>(StringComparer.Ordinal);
-        var def = await reports.CurrentTemplateAsync(ctx, "B02-DN");
-        if (def is not null)
+        // Doanh thu, chi phí, lợi nhuận: chạy báo cáo kết quả kinh doanh từng tháng, mẫu theo chế độ của năm tài chính chứa tháng đó.
+        var income = new List<MonthIncome>(); var costParts = new Dictionary<string, decimal>(); var hasTemplate = false; var verified = true;
+        var missing = new SortedSet<string>(StringComparer.Ordinal); var forms = new SortedSet<string>(StringComparer.Ordinal);
+        for (var m = 1; m <= asOf.Month; m++)
         {
-            hasTemplate = true; verified = def.Status == Hak.Domain.Reports.ReportDefinitionStatus.Verified;
-            for (var m = 1; m <= asOf.Month; m++)
+            var from = new DateOnly(year, m, 1); var to = m == asOf.Month ? asOf : from.AddMonths(1).AddDays(-1);
+            var (set, form, def, _) = await reports.StatementAsync(ctx, StatementKind.Income, to);
+            if (form != "") forms.Add(form);
+            if (set is null || def is null) continue;
+            hasTemplate = true; verified &= def.Status == ReportDefinitionStatus.Verified;
+            var run = await reports.RunAsync(ctx, def.Id, from, to);
+            decimal V(string code)
             {
-                var from = new DateOnly(year, m, 1); var to = m == asOf.Month ? asOf : from.AddMonths(1).AddDays(-1);
-                var run = await reports.RunAsync(ctx, def.Id, from, to);
-                decimal V(string code)
-                {
-                    if (run.Lines.FirstOrDefault(l => l.Code == code && l.Error is null)?.Value is { } value) return value;
-                    missing.Add(code);
-                    return 0;
-                }
-                var netSales = V("10");
-                var revenue = netSales + V("21") + V("22") + V("31");
-                var cost = V("11") + V("23") + V("25") + V("26") + V("32") + V("51") + V("52");
-                income.Add(new MonthIncome(m, revenue, netSales, cost, revenue - cost));
-                foreach (var (name, amount) in new[] { ("Giá vốn hàng bán", V("11")), ("Chi phí bán hàng", V("25")), ("Chi phí quản lý doanh nghiệp", V("26")), ("Chi phí tài chính", V("23")),
-                             ("Chi phí khác", V("32")), ("Thuế thu nhập doanh nghiệp", V("51") + V("52")) })
-                    costParts[name] = costParts.GetValueOrDefault(name) + amount;
+                if (run.Lines.FirstOrDefault(l => l.Code == code && l.Error is null)?.Value is { } value) return value;
+                missing.Add(code);
+                return 0;
             }
+            var netSales = V(set.RevenueCodes[0]);
+            var revenue = netSales + set.RevenueCodes.Skip(1).Sum(V);
+            var parts = set.CostCodes.Select(c => (c.Name, Amount: c.Codes.Sum(V))).ToList();
+            var cost = parts.Sum(c => c.Amount);
+            income.Add(new MonthIncome(m, revenue, netSales, cost, revenue - cost));
+            foreach (var (name, amount) in parts) costParts[name] = costParts.GetValueOrDefault(name) + amount;
         }
+        verified &= hasTemplate;
 
         // Hàng tồn kho lớn nhất; mặt hàng bán chạy
         var summary = await stock.SummaryAsync(ctx, jan1, asOf);
@@ -95,6 +95,6 @@ public sealed class DashboardOverviewService(HakDbContext db, ReportService repo
         var best = analysis.ByItem.Where(r => r.Key != "").OrderByDescending(r => r.Revenue).Take(5).Select(r => new ItemFigure(r.Key, r.Name, "", r.Quantity, r.Revenue)).ToList();
 
         return new DashboardOverview(asOf, year, cashOnHand + bank, cashOnHand, bank, receivable, payable, byItem.Sum(i => i.Value), hasTemplate, verified, income, cashFlow,
-            costParts.Where(p => p.Value != 0).Select(p => new CostPart(p.Key, p.Value)).OrderByDescending(p => p.Amount).ToList(), byItem.Take(5).ToList(), best, missing.ToList());
+            costParts.Where(p => p.Value != 0).Select(p => new CostPart(p.Key, p.Value)).OrderByDescending(p => p.Amount).ToList(), byItem.Take(5).ToList(), best, missing.ToList(), string.Join(", ", forms));
     }
 }

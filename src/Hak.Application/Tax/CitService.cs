@@ -145,16 +145,21 @@ public sealed class CitService(HakDbContext db, AuditService audit, IClock clock
 
     private static Dictionary<string, decimal> Totals(IEnumerable<CitAdjustment> rows) => rows.GroupBy(a => a.Indicator).ToDictionary(g => g.Key, g => g.Sum(a => a.Amount));
 
-    /// <summary>Lợi nhuận trước thuế = Mã số 50 của báo cáo kết quả kinh doanh B02-DN. Chưa nhập mẫu, chưa có số liệu hoặc mẫu lỗi thì để trống, không tự lấy 0.</summary>
+    /// <summary>Lợi nhuận trước thuế = Mã số 50 của báo cáo kết quả kinh doanh theo chế độ của năm (B02-DN hoặc B02-DNN). Chưa nhập mẫu, chưa có số liệu hoặc mẫu lỗi thì để trống, không tự lấy 0.</summary>
     private async Task<(decimal?, string)> ProfitAsync(SessionContext ctx, int year)
     {
-        if (await reports.CurrentTemplateAsync(ctx, "B02-DN") is not { } t) return (null, "Chưa nhập mẫu B02-DN ở Báo cáo theo mẫu; nhập lợi nhuận trước thuế và ghi nguồn.");
         var (from, to) = (new DateOnly(year, 1, 1), new DateOnly(year, 12, 31));
+        var (set, form, template, regime) = await reports.StatementAsync(ctx, Domain.Reports.StatementKind.Income, to);
+        if (set is null) return (null, $"Phần mềm chưa có bộ mẫu báo cáo của chế độ {regime}; nhập lợi nhuận trước thuế và ghi nguồn.");
+        // Năm tài chính lệch năm dương lịch có thể vắt qua hai chế độ: hai mẫu có mã số khác nghĩa nên không tự cộng.
+        if ((await reports.StatementAsync(ctx, Domain.Reports.StatementKind.Income, from)).Set?.Suffix != set.Suffix) return (null, $"Năm {year} vắt qua hai chế độ kế toán; nhập lợi nhuận trước thuế của từng phần và ghi nguồn.");
+        if (template is not { } t) return (null, $"Chưa nhập mẫu {form} ở Báo cáo theo mẫu; nhập lợi nhuận trước thuế và ghi nguồn.");
+        var code = Domain.Reports.StatementSet.Code(set.IncomeForm, Domain.Reports.Indicator.ProfitBeforeTax)!;
         if (!await db.JournalLines.AnyAsync(l => l.CompanyId == ctx.CompanyId && l.PostingDate >= from && l.PostingDate <= to)) return (null, $"Năm {year} chưa có bút toán nào trên sổ.");
         var run = await reports.RunAsync(ctx, t.Id, from, to);
-        var line = run.Lines.FirstOrDefault(l => l.Code == "50");
-        if (line?.Value is not { } v || line.Error is not null) return (null, $"Mẫu B02-DN phiên bản {t.Version} chưa tính được mã số 50{(line?.Error is { } e ? $": {e}" : "")}.");
-        return (v, $"Mã số 50, mẫu B02-DN phiên bản {t.Version}{(t.Status == Domain.Reports.ReportDefinitionStatus.Verified ? "" : " (mẫu chưa xác minh)")}.");
+        var line = run.Lines.FirstOrDefault(l => l.Code == code);
+        if (line?.Value is not { } v || line.Error is not null) return (null, $"Mẫu {t.Code} phiên bản {t.Version} chưa tính được mã số {code}{(line?.Error is { } e ? $": {e}" : "")}.");
+        return (v, $"Mã số {code}, mẫu {t.Code} phiên bản {t.Version}{(t.Status == Domain.Reports.ReportDefinitionStatus.Verified ? "" : " (mẫu chưa xác minh)")}.");
     }
 
     private async Task<CitProvisional> ProvisionalAsync(SessionContext ctx, int year)

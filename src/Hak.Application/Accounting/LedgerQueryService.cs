@@ -56,8 +56,8 @@ public sealed class LedgerQueryService(HakDbContext db)
     public async Task<TrialBalance> TrialBalanceAsync(SessionContext ctx, DateOnly from, DateOnly to, bool rollup = false)
     {
         var tb = await TrialBalanceCoreAsync(ctx, from, to);
-        var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId).ToDictionaryAsync(a => a.Id);
-        int Depth(Account a) { var d = 0; for (var p = a.ParentId; p is { } id && accounts.TryGetValue(id, out var parent); p = parent.ParentId) d++; return d; }
+        var accounts = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, to);
+        int Depth(Regime.AccountLabel a) { var d = 0; for (var p = a.ParentId; p is { } id && accounts.TryGetValue(id, out var parent); p = parent.ParentId) d++; return d; }
         var rows = tb.Rows.Select(r => r with { Level = Depth(accounts[r.AccountId]) }).ToList();
         if (!rollup) return tb with { Rows = rows };
 
@@ -73,7 +73,7 @@ public sealed class LedgerQueryService(HakDbContext db)
         {
             var a = accounts[kv.Key];
             var s = kv.Value;
-            return new TrialBalanceRow(a.Id, a.Code, a.Name, s[0], s[1], s[2], s[3], s[4], s[5], Depth(a), IsGroup: true);
+            return new TrialBalanceRow(kv.Key, a.Code, a.Name, s[0], s[1], s[2], s[3], s[4], s[5], Depth(a), IsGroup: true);
         }).OrderBy(g => g.AccountCode, StringComparer.Ordinal).ToList();
         return tb with { Rows = rows, Groups = groups };
     }
@@ -84,10 +84,12 @@ public sealed class LedgerQueryService(HakDbContext db)
         if (to < from) throw new DomainException(ErrorCodes.ValidationFailed, "Khoảng ngày không hợp lệ.");
 
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId).ToDictionaryAsync(a => a.Id);
+        var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, to);
         // Opening-balance vouchers (OPB) are "số dư đầu kỳ chuyển sang": always in the opening columns, never a movement.
         var baseQ = db.JournalLines.Where(l => l.CompanyId == ctx.CompanyId && l.PostingDate <= to);
-        var opening = await SumBySideAsync(baseQ.Where(l => l.PostingDate < from || db.JournalEntries.Any(e => e.Id == l.JournalEntryId && e.VoucherType == VoucherTypes.OpeningBalance)));
-        var period = await SumBySideAsync(baseQ.Where(l => l.PostingDate >= from && !db.JournalEntries.Any(e => e.Id == l.JournalEntryId && e.VoucherType == VoucherTypes.OpeningBalance)));
+        var reversed = await OpeningEntries.ReversalIdsAsync(db, ctx.CompanyId);
+        var opening = await SumBySideAsync(baseQ.Where(l => l.PostingDate < from || reversed.Contains(l.JournalEntryId) || db.JournalEntries.Any(e => e.Id == l.JournalEntryId && (e.VoucherType == VoucherTypes.OpeningBalance || (e.VoucherType == VoucherTypes.RegimeConversion && l.PostingDate == from)))));
+        var period = await SumBySideAsync(baseQ.Where(l => l.PostingDate >= from && !reversed.Contains(l.JournalEntryId) && !db.JournalEntries.Any(e => e.Id == l.JournalEntryId && (e.VoucherType == VoucherTypes.OpeningBalance || (e.VoucherType == VoucherTypes.RegimeConversion && l.PostingDate == from)))));
 
         var rows = new List<TrialBalanceRow>();
         foreach (var accId in opening.Select(s => s.AccountId).Concat(period.Select(s => s.AccountId)).Distinct())
@@ -116,7 +118,7 @@ public sealed class LedgerQueryService(HakDbContext db)
                 (od, oc) = BalanceMath.ToColumns(netOpening);
                 (cd, cc) = BalanceMath.ToColumns(netClosing);
             }
-            rows.Add(new TrialBalanceRow(acc.Id, acc.Code, acc.Name, od, oc, pd, pc, cd, cc));
+            rows.Add(new TrialBalanceRow(acc.Id, labels[acc.Id].Code, labels[acc.Id].Name, od, oc, pd, pc, cd, cc));
         }
         return new TrialBalance(from, to, rows.OrderBy(r => r.AccountCode, StringComparer.Ordinal).ToList());
     }
@@ -131,9 +133,10 @@ public sealed class LedgerQueryService(HakDbContext db)
                           from p in pj.DefaultIfEmpty()
                           where l.CompanyId == ctx.CompanyId && l.PostingDate >= fromDate && l.PostingDate <= toDate
                           orderby l.PostingDate, e.VoucherNumber, l.LineNo
-                          select new { l.PostingDate, e.VoucherType, e.VoucherNumber, e.VoucherId, l.LineNo, a.Code, PartnerCode = p == null ? null : p.Code, l.Side, l.Amount, l.Description })
+                          select new { l.PostingDate, e.VoucherType, e.VoucherNumber, e.VoucherId, l.LineNo, l.AccountId, PartnerCode = p == null ? null : p.Code, l.Side, l.Amount, l.Description })
             .AsNoTracking().ToListAsync();
-        return rows.Select(r => new JournalBookRow(r.PostingDate, r.VoucherType, r.VoucherNumber, r.VoucherId, r.LineNo, r.Code, r.PartnerCode,
+        var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, toDate);
+        return rows.Select(r => new JournalBookRow(r.PostingDate, r.VoucherType, r.VoucherNumber, r.VoucherId, r.LineNo, labels[r.AccountId].Code, r.PartnerCode,
             r.Side == Side.Debit ? r.Amount : 0, r.Side == Side.Credit ? r.Amount : 0, r.Description)).ToList();
     }
 
@@ -146,7 +149,10 @@ public sealed class LedgerQueryService(HakDbContext db)
         ctx.Require(Permissions.ReportView);
         var account = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == accountId && a.CompanyId == ctx.CompanyId)
                       ?? throw new DomainException(ErrorCodes.AccountNotFound, "Tài khoản không tồn tại.");
+        var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, toDate);
         var opening = await AccountBalanceAsync(ctx, accountId, fromDate.AddDays(-1), partnerId);
+        var reversed = await OpeningEntries.ReversalIdsAsync(db, ctx.CompanyId);
+        bool IsOpening(string type, JournalLine l) => type == VoucherTypes.OpeningBalance || (type == VoucherTypes.RegimeConversion && l.PostingDate == fromDate) || reversed.Contains(l.JournalEntryId);
 
         var q = from l in db.JournalLines
                 join e in db.JournalEntries on l.JournalEntryId equals e.Id
@@ -155,19 +161,18 @@ public sealed class LedgerQueryService(HakDbContext db)
         if (partnerId is not null) q = q.Where(x => x.l.PartnerId == partnerId);
         var all = await q.AsNoTracking().ToListAsync();
         // Opening-balance vouchers inside the range are part of the opening balance, not rows of the book.
-        opening += all.Where(x => x.VoucherType == VoucherTypes.OpeningBalance).Sum(x => (int)x.l.Side * x.l.Amount);
-        var lines = all.Where(x => x.VoucherType != VoucherTypes.OpeningBalance).ToList();
+        opening += all.Where(x => IsOpening(x.VoucherType, x.l)).Sum(x => (int)x.l.Side * x.l.Amount);
+        var lines = all.Where(x => !IsOpening(x.VoucherType, x.l)).ToList();
 
         // Lines of the same entries, found by joining on the same filter (a large IN list of entry ids plans badly on SQLite).
         var mine = db.JournalLines.Where(l => l.CompanyId == ctx.CompanyId && l.AccountId == accountId && l.PostingDate >= fromDate && l.PostingDate <= toDate);
         if (partnerId is not null) mine = mine.Where(l => l.PartnerId == partnerId);
         var siblings = await (from m in mine.Select(m => m.JournalEntryId).Distinct()
                               join l in db.JournalLines on m equals l.JournalEntryId
-                              join a in db.Accounts on l.AccountId equals a.Id
-                              select new { l.JournalEntryId, l.Side, a.Code }).AsNoTracking().ToListAsync();
+                              select new { l.JournalEntryId, l.Side, l.AccountId }).AsNoTracking().ToListAsync();
         // Counter-accounts per (entry, side): one pass instead of scanning every sibling for every row.
         var counterCodes = siblings.GroupBy(s => (s.JournalEntryId, s.Side))
-            .ToDictionary(g => g.Key, g => string.Join(", ", g.Select(s => s.Code).Distinct().OrderBy(c => c, StringComparer.Ordinal)));
+            .ToDictionary(g => g.Key, g => string.Join(", ", g.Select(s => labels[s.AccountId].Code).Distinct().OrderBy(c => c, StringComparer.Ordinal)));
 
         var running = opening;
         var rows = new List<AccountLedgerRow>();
@@ -178,7 +183,7 @@ public sealed class LedgerQueryService(HakDbContext db)
             rows.Add(new AccountLedgerRow(x.l.PostingDate, x.VoucherType, x.VoucherNumber, x.VoucherId, x.l.Description, counters,
                 x.l.Side == Side.Debit ? x.l.Amount : 0, x.l.Side == Side.Credit ? x.l.Amount : 0, running));
         }
-        return new AccountLedger(account.Id, account.Code, account.Name, fromDate, toDate, opening, rows,
+        return new AccountLedger(account.Id, labels[account.Id].Code, labels[account.Id].Name, fromDate, toDate, opening, rows,
             rows.Sum(r => r.Debit), rows.Sum(r => r.Credit), running);
     }
 

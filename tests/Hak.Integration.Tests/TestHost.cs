@@ -54,9 +54,11 @@ public sealed class Scope : IDisposable
         Payroll = new Hak.Application.Payroll.PayrollService(Db, Engine, Audit, clock);
         CatalogImport = new CatalogImportService(Db, Setup, Engine, Audit, Stock, Assets);
         Reports = new Hak.Application.Reports.ReportService(Db, Audit, clock);
+        Regimes = new Hak.Application.Regime.RegimeChangeService(Db, Engine, CatalogImport, Audit, clock);
         StatementVouchers = new StatementVoucherService(Db, Engine, Audit);
     }
 
+    public Hak.Application.Regime.RegimeChangeService Regimes { get; }
     public Hak.Application.Reports.ReportService Reports { get; }
     public StatementVoucherService StatementVouchers { get; }
 
@@ -273,6 +275,18 @@ public sealed class TestHost : IDisposable
     }
 
     /// <summary>Draft → Submitted (preparer) → Approved (approver) → Posted (approver).</summary>
+    /// <summary>Công ty không có tài khoản nào, theo một phiên bản chế độ và năm tài chính cho trước (thử hệ thống tài khoản thật của từng chế độ).</summary>
+    public async Task UseBareCompanyAsync(string companyCode, Guid regimeVersionId, DateOnly yearStart)
+    {
+        using var s = NewScope();
+        Acc.Clear(); Partner.Clear();
+        CompanyId = (await s.Setup.CreateCompanyAsync(AdminId, companyCode, $"Công ty {companyCode}", null, "VND", regimeVersionId)).Id;
+        foreach (var (user, role) in new[] { (AdminId, "ADMIN"), (PreparerId, "GL_ACCOUNTANT"), (ApproverId, "CHIEF_ACCOUNTANT"), (AuditorId, "INTERNAL_AUDITOR") }) await s.Setup.GrantRoleAsync(AdminId, user, CompanyId, role);
+        Admin = await s.Auth.ResolveContextAsync(AdminId, CompanyId); Preparer = await s.Auth.ResolveContextAsync(PreparerId, CompanyId);
+        Approver = await s.Auth.ResolveContextAsync(ApproverId, CompanyId); Auditor = await s.Auth.ResolveContextAsync(AuditorId, CompanyId);
+        FiscalYearId = (await s.Setup.CreateFiscalYearAsync(Admin, $"FY{yearStart:yyyyMM}", yearStart, yearStart.AddYears(1).AddDays(-1))).Id;
+    }
+
     public async Task<Voucher> PostedAsync(Scope s, VoucherInput input)
     {
         var v = await s.Engine.CreateDraftAsync(Preparer, input);

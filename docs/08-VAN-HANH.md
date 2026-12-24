@@ -69,7 +69,7 @@ Production + PostgreSQL: chương trình **từ chối khởi động** nếu `S
    - Hệ thống tài khoản — nhập hàng loạt ở tab *Nhập từ Excel/CSV* (tải tệp mẫu, *Kiểm tra*, rồi *Nhập*); sau đó **mở TK chi tiết trước khi hạch toán** ở tab *Hệ thống tài khoản* (dạng cây): nút **+ TK con** trên TK cần chi tiết (vd 331 → 3311 phải trả người bán, 3318 hàng về chưa có hóa đơn; 112 → 1121 theo từng ngân hàng). TK cha tự chuyển thành TK tổng hợp; khi TK cha đã có bút toán hoặc đã gắn vai trò thì không chuyển được — phần mềm báo lý do;
    - Vai trò tài khoản (ánh xạ mọi vai trò bắt buộc; thiếu thì phân hệ từ chối ghi sổ `RULE_ROLE_UNMAPPED`);
    - Đối tượng, kho, vật tư, phương pháp tính giá theo kho.
-7. Số dư đầu kỳ: tab *Nhập từ Excel/CSV* → *Số dư đầu kỳ* → tạo chứng từ OPB (Nháp) → **Chứng từ**: gửi duyệt → duyệt → ghi sổ. Công nợ nhập chi tiết từng hóa đơn còn nợ (có hạn thanh toán) để theo dõi thanh toán sau này.
+7. Số dư đầu kỳ: tab *Nhập từ Excel/CSV* → *Số dư đầu kỳ* → tạo chứng từ OPB (Nháp) → **Chứng từ**: gửi duyệt → duyệt → ghi sổ. Công nợ nhập chi tiết từng hóa đơn còn nợ (có hạn thanh toán) để theo dõi thanh toán sau này. Nhập sai thì đảo OPB **đúng ngày của nó** rồi nhập lại: báo cáo chỉ còn số mới ở cột đầu kỳ. Khi thẻ TSCĐ/CCDC đã ghi tăng từ OPB thì không đảo được nữa, dùng chứng từ điều chỉnh.
    Tồn kho đầu kỳ: nhập danh mục vật tư, rồi chọn loại *Tồn kho đầu kỳ* với một **TK trung gian**. Mỗi kho được tạo một phiếu nhập NHÁP, ghi Nợ TK kho / Có TK trung gian. Trong chứng từ OPB, ghi **Nợ TK trung gian** thay cho các TK hàng tồn kho, để TK trung gian về 0. Kho phải đã có phương pháp tính giá trước khi ghi sổ phiếu. Sau khi ghi sổ, dùng đối chiếu kho – sổ cái để kiểm tra.
    TSCĐ/CCDC đầu kỳ: làm sau khi chứng từ OPB đã ghi sổ. Chọn loại *TSCĐ / CCDC đầu kỳ* và nhập số chứng từ OPB.
    - Nguyên giá từng thẻ được lấy từ dòng Nợ TK tài sản trên OPB.
@@ -77,6 +77,19 @@ Production + PostgreSQL: chương trình **từ chối khởi động** nếu `S
    - Với CCDC, nhập giá trị còn lại vào cột Nguyên giá.
    - Thẻ ở trạng thái nháp; người thứ hai ghi tăng.
 8. Đối chiếu: Bảng cân đối số phát sinh tại ngày số dư phải khớp số liệu phần mềm cũ trước khi bắt đầu ghi nghiệp vụ mới.
+
+## 3a. Chế độ kế toán theo năm và chuyển chế độ
+
+Mỗi năm tài chính theo một chế độ. Xem ở **Thiết lập → Chế độ kế toán**. Phần mềm không tự đổi chế độ.
+
+**Công ty mới theo TT133:** Quản trị → Chế độ kế toán → *Điền sẵn TT 133/2016* → Khai báo; tạo công ty với chế độ này; mở năm tài chính; Thiết lập → Nhập từ Excel/CSV → *Lấy danh mục đề xuất của chế độ* → Kiểm tra → Nhập; Báo cáo theo mẫu → Mẫu báo cáo → *Nạp bộ mẫu đi kèm*. Mẫu nạp vào là bản nháp, đối chiếu văn bản gốc rồi mới xác minh.
+
+**Chuyển chế độ (ví dụ TT133 sang TT99):**
+1. Khóa hết các kỳ của năm cũ, mở năm mới, chưa ghi sổ nghiệp vụ nào của năm mới.
+2. Lập hồ sơ: chọn năm, chế độ mới, ghi căn cứ, số thông báo gửi cơ quan thuế, giải trình. Bấm *Lấy bảng tài khoản*, xem từng dòng gợi ý. Tài khoản tách làm nhiều thì bấm *Tách…*, số dư Có gõ số âm.
+3. *Mô phỏng*. Mục "Phải xử lý" và "Chờ phân loại" phải hết mới áp dụng được. Lưu nháp.
+4. **Sao lưu** (mục 5). Người có quyền khóa kỳ, khác người lập, mở hồ sơ, xem bảng chuyển đổi rồi *Áp dụng*. Không có nút hoàn tác; muốn quay lại phải khôi phục bản sao lưu.
+5. Sau khi chuyển: lập bộ quy tắc kết chuyển mới, xem lại vai trò tài khoản và tài khoản mặc định, nạp bộ mẫu của chế độ mới, so bảng cân đối đầu năm mới với cuối năm cũ.
 
 ## 4. Chế độ LAN với PostgreSQL
 

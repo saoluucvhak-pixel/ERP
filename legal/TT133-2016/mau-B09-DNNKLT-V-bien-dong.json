@@ -1,0 +1,87 @@
+{
+ "code": "B09-DNNKLT-V-BD",
+ "name": "Thuyết minh BCTC (không hoạt động liên tục), mục V.5, V.6: tăng giảm tài sản và khoản vay",
+ "category": "BCTC",
+ "legalReference": "Mẫu số B09 - DNNKLT, Phụ lục 2 TT 133/2016/TT-BTC (Công báo 1105+1106); hướng dẫn lập: Điều 81 (Công báo 1103+1104)",
+ "columns": [
+  "Đầu năm",
+  "Tăng trong năm",
+  "Giảm trong năm",
+  "Cuối năm"
+ ],
+ "lines": [
+  {
+   "code": "V5",
+   "name": "5. Tăng, giảm tài sản cố định và bất động sản đầu tư",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V5.1",
+   "name": "- Giá trị còn lại TSCĐ hữu hình",
+   "formula": "OPEN_D(2111*) - OPEN_C(2141*) | PS_D(2111*) + PS_D(2141*) | PS_C(2111*) + PS_C(2141*) | BAL_D(2111*) - BAL_C(2141*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V5.2",
+   "name": "- Giá trị còn lại TSCĐ vô hình",
+   "formula": "OPEN_D(2113*) - OPEN_C(2143*) | PS_D(2113*) + PS_D(2143*) | PS_C(2113*) + PS_C(2143*) | BAL_D(2113*) - BAL_C(2143*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V5.3",
+   "name": "- Giá trị còn lại TSCĐ thuê tài chính",
+   "formula": "OPEN_D(2112*) - OPEN_C(2142*) | PS_D(2112*) + PS_D(2142*) | PS_C(2112*) + PS_C(2142*) | BAL_D(2112*) - BAL_C(2142*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V5.4",
+   "name": "- Giá trị còn lại BĐSĐT",
+   "formula": "OPEN_D(217*) - OPEN_C(2147*) | PS_D(217*) + PS_D(2147*) | PS_C(217*) + PS_C(2147*) | BAL_D(217*) - BAL_C(2147*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V6",
+   "name": "6. Vay và nợ thuê tài chính",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V6.A",
+   "name": "a) Vay",
+   "formula": "OPEN_C(3411*) | PS_C(3411*) | PS_D(3411*) | BAL_C(3411*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V6.B",
+   "name": "b) Các khoản nợ gốc thuê tài chính",
+   "formula": "OPEN_C(3412*) | PS_C(3412*) | PS_D(3412*) | BAL_C(3412*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V6.9",
+   "name": "Cộng",
+   "formula": "LINE(V6.A) + LINE(V6.B)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  }
+ ],
+ "checks": []
+}

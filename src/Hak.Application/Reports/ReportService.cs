@@ -32,11 +32,14 @@ public sealed record ReportRunCheck(string Rule, string Message, decimal Left, d
 /// <summary>Result of running a template. <see cref="Verified"/> false = print "CHƯA XÁC MINH" on every page.</summary>
 public record ReportRun(Guid DefinitionId, string Code, int Version, string Name, string? LegalReference, bool Verified, string CompanyName,
     DateOnly FromDate, DateOnly ToDate, DateOnly? CompareFrom, DateOnly? CompareTo,
-    IReadOnlyList<ReportRunLine> Lines, IReadOnlyList<ReportRunCheck> Checks, IReadOnlyList<string>? Columns = null)
+    IReadOnlyList<ReportRunLine> Lines, IReadOnlyList<ReportRunCheck> Checks, IReadOnlyList<string>? Columns = null, string? Regime = null, IReadOnlyList<string>? RegimeNotes = null)
 {
     public bool HasErrors => Lines.Any(l => l.Error is not null) || Checks.Any(c => c.Error is not null);
     public bool ChecksPassed => Checks.All(c => c.Passed && c.ComparePassed != false);
 }
+
+/// <summary>Một báo cáo trong bộ cần chốt, kèm mã kết quả (<see cref="ReportService.ResultHash"/>) của lần xem gần nhất.</summary>
+public sealed record PackageItem(Guid DefinitionId, string ExpectedHash);
 
 public sealed record ReportSnapshotInfo(Guid Id, string DefinitionCode, int DefinitionVersion, bool DefinitionVerified, DateOnly FromDate, DateOnly ToDate,
     DateOnly? CompareFrom, DateOnly? CompareTo, string Sha256, string Note, DateTime CreatedAt, string CreatedBy,
@@ -204,17 +207,18 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
         var lines = d.Lines.OrderBy(l => l.LineNo).ToList();
         var checks = d.Checks.OrderBy(c => c.LineNo).Select(c => (c.Rule, c.Message)).ToList();
         var columns = ReportColumns.Parse(d.Columns);
-        if (columns.Count > 0) return await RunColumnsAsync(ctx, d, company, lines, checks, columns, from, to, compareFrom, compareTo);
+        var (regime, notes, restate) = await RegimeNotesAsync(ctx, d.Code, from, to, compareFrom, compareTo);
+        if (columns.Count > 0) return (await RunColumnsAsync(ctx, d, company, lines, checks, columns, from, to, compareFrom, compareTo, restate)) with { Regime = regime, RegimeNotes = notes };
         var defs = lines.Select(l => (l.Code, l.Formula)).ToList();
         var current = ReportEvaluator.Evaluate(defs, checks, await FactsAsync(ctx.CompanyId, from, to));
-        var compare = compareFrom is null ? default : ReportEvaluator.Evaluate(defs, checks, await FactsAsync(ctx.CompanyId, compareFrom.Value, compareTo!.Value));
+        var compare = compareFrom is null ? default : ReportEvaluator.Evaluate(defs, checks, await FactsAsync(ctx.CompanyId, compareFrom.Value, compareTo!.Value, restate));
         var runLines = lines.Select((l, i) => new ReportRunLine(l.LineNo, l.Code, l.Name, l.Indent, l.Bold, l.Note,
             current.Lines[i].Value, compare.Lines?[i].Value, current.Lines[i].Contributions,
             current.Lines[i].Error ?? (compare.Lines?[i].Error is { } ce ? $"Kỳ so sánh: {ce}" : null))).ToList();
         var runChecks = current.Checks.Select((c, i) => new ReportRunCheck(c.Rule, c.Message, c.Left, c.Right, c.Passed, c.Error,
             compare.Checks?[i].Left, compare.Checks?[i].Right, compare.Checks?[i].Passed)).ToList();
         return new ReportRun(d.Id, d.Code, d.Version, d.Name, d.LegalReference, d.Status == ReportDefinitionStatus.Verified, company,
-            from, to, compareFrom, compareTo, runLines, runChecks);
+            from, to, compareFrom, compareTo, runLines, runChecks, Regime: regime, RegimeNotes: notes);
     }
 
     /// <summary>Tài khoản còn số dư mà mẫu bỏ sót hoặc lấy trùng. Mẫu không dùng số dư cuối kỳ (kết quả kinh doanh, lưu chuyển tiền) thì không áp dụng.</summary>
@@ -232,11 +236,11 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
     /// hold in every column. Drill-down sources are prefixed with the column name.
     /// </summary>
     private async Task<ReportRun> RunColumnsAsync(SessionContext ctx, ReportDefinition d, string company, List<ReportLine> lines,
-        List<(string Rule, string Message)> checks, IReadOnlyList<string> columns, DateOnly from, DateOnly to, DateOnly? compareFrom, DateOnly? compareTo)
+        List<(string Rule, string Message)> checks, IReadOnlyList<string> columns, DateOnly from, DateOnly to, DateOnly? compareFrom, DateOnly? compareTo, DateOnly? restate)
     {
         var slots = lines.Select(l => ReportColumns.Slots(l.Formula, columns.Count)).ToList();
         var facts = await FactsAsync(ctx.CompanyId, from, to);
-        var compareFacts = compareFrom is null ? null : await FactsAsync(ctx.CompanyId, compareFrom.Value, compareTo!.Value);
+        var compareFacts = compareFrom is null ? null : await FactsAsync(ctx.CompanyId, compareFrom.Value, compareTo!.Value, restate);
         var current = new List<(IReadOnlyList<LineResult> Lines, IReadOnlyList<CheckResult> Checks)>();
         var compare = new List<(IReadOnlyList<LineResult> Lines, IReadOnlyList<CheckResult> Checks)>();
         for (var k = 0; k < columns.Count; k++)
@@ -256,9 +260,12 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
                 Enumerable.Range(0, columns.Count).Select(k => current[k].Lines[i].Value).ToList(),
                 compare.Count == 0 ? null : Enumerable.Range(0, columns.Count).Select(k => compare[k].Lines[i].Value).ToList());
         }).ToList();
-        var runChecks = Enumerable.Range(0, columns.Count).SelectMany(k => current[k].Checks.Select((c, i) => new ReportRunCheck(c.Rule, $"{c.Message} [{columns[k]}]",
-            c.Left, c.Right, c.Passed, c.Error, compare.Count > 0 ? compare[k].Checks[i].Left : null, compare.Count > 0 ? compare[k].Checks[i].Right : null,
-            compare.Count > 0 ? compare[k].Checks[i].Passed : null))).ToList();
+        // Quy tắc không tham chiếu LINE() cho cùng một kết quả ở mọi cột: chỉ báo một lần, không gắn tên cột.
+        var perColumn = checks.Select(c => ReportFormula.ParseCheck(c.Rule) is var (left, right) && (ReportFormula.LineRefs(left).Any() || ReportFormula.LineRefs(right).Any())).ToList();
+        var runChecks = Enumerable.Range(0, columns.Count).SelectMany(k => current[k].Checks.Select((c, i) => (c, i)).Where(x => k == 0 || perColumn[x.i])
+            .Select(x => new ReportRunCheck(x.c.Rule, perColumn[x.i] ? $"{x.c.Message} [{columns[k]}]" : x.c.Message,
+            x.c.Left, x.c.Right, x.c.Passed, x.c.Error, compare.Count > 0 ? compare[k].Checks[x.i].Left : null, compare.Count > 0 ? compare[k].Checks[x.i].Right : null,
+            compare.Count > 0 ? compare[k].Checks[x.i].Passed : null))).ToList();
         return new ReportRun(d.Id, d.Code, d.Version, d.Name, d.LegalReference, d.Status == ReportDefinitionStatus.Verified, company,
             from, to, compareFrom, compareTo, runLines, runChecks, columns);
     }
@@ -268,21 +275,26 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
     /// movements without closing vouchers (CLS) for NET_D / NET_C, on revaluation vouchers (FXR) and on reversal vouchers (REV);
     /// plus each account's report tags.
     /// </summary>
-    private async Task<ReportFacts> FactsAsync(Guid companyId, DateOnly fromDate, DateOnly toDate)
+    /// <param name="restateAt">Đọc số liệu theo số hiệu tài khoản tại ngày này (trình bày lại số so sánh của năm trước khi chuyển chế độ); null = số hiệu của chính kỳ đó.</param>
+    private async Task<ReportFacts> FactsAsync(Guid companyId, DateOnly fromDate, DateOnly toDate, DateOnly? restateAt = null)
     {
+        var labels = await Regime.RegimeResolver.LabelsAsync(db, companyId, restateAt ?? toDate);
+        string CodeOf(Guid id) => labels[id].Code;
+        // Đảo số dư đầu kỳ cũng là đầu kỳ: không vào phát sinh, đối ứng hay dòng tiền (V13.2 LT15, LT19).
+        var openingReversals = await Accounting.OpeningEntries.ReversalIdsAsync(db, companyId);
         // Bút toán đảo mang bản chất của bút toán gốc (BC03, KC06): đảo kết chuyển vẫn là kết chuyển, đảo đánh giá lại vẫn là đánh giá lại; chỉ đảo nghiệp vụ thường mới là REV.
         var rows = await (from l in db.JournalLines
                           join e in db.JournalEntries on l.JournalEntryId equals e.Id
-                          join a in db.Accounts on l.AccountId equals a.Id
                           join v in db.Vouchers on e.VoucherId equals v.Id
                           join o in db.Vouchers on v.ReversesVoucherId equals (Guid?)o.Id into os
                           from o in os.DefaultIfEmpty()
                           let kind = o != null && (o.VoucherType == Domain.Vouchers.VoucherTypes.Closing || o.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation) ? o.VoucherType : e.VoucherType
                           where l.CompanyId == companyId && l.PostingDate <= toDate
-                          group l by new { a.Code, l.PartnerId, Before = l.PostingDate < fromDate || e.VoucherType == Domain.Vouchers.VoucherTypes.OpeningBalance, l.Side, Closing = kind == Domain.Vouchers.VoucherTypes.Closing,
+                          group l by new { l.AccountId, l.PartnerId, Before = l.PostingDate < fromDate || e.VoucherType == Domain.Vouchers.VoucherTypes.OpeningBalance || openingReversals.Contains(e.Id)
+                                               || (e.VoucherType == Domain.Vouchers.VoucherTypes.RegimeConversion && l.PostingDate == fromDate), l.Side, Closing = kind == Domain.Vouchers.VoucherTypes.Closing,
                                            Reval = kind == Domain.Vouchers.VoucherTypes.Revaluation, Rev = kind == Domain.Vouchers.VoucherTypes.Reversal } into g
-                          select new { g.Key.Code, g.Key.PartnerId, g.Key.Before, g.Key.Side, g.Key.Closing, g.Key.Reval, g.Key.Rev, Total = g.Sum(x => x.Amount) }).AsNoTracking().ToListAsync();
-        var facts = rows.GroupBy(r => (r.Code, r.PartnerId))
+                          select new { g.Key.AccountId, g.Key.PartnerId, g.Key.Before, g.Key.Side, g.Key.Closing, g.Key.Reval, g.Key.Rev, Total = g.Sum(x => x.Amount) }).AsNoTracking().ToListAsync();
+        var facts = rows.GroupBy(r => (Code: CodeOf(r.AccountId), r.PartnerId))
             .Select(g => new AccountFact(g.Key.Code, g.Key.PartnerId,
                 g.Where(r => r.Before).Sum(r => (int)r.Side * r.Total),
                 g.Where(r => !r.Before && r.Side == Domain.Vouchers.Side.Debit).Sum(r => r.Total),
@@ -293,40 +305,39 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
                 g.Where(r => !r.Before && r.Rev && r.Side == Domain.Vouchers.Side.Debit).Sum(r => r.Total),
                 g.Where(r => !r.Before && r.Rev && r.Side == Domain.Vouchers.Side.Credit).Sum(r => r.Total)))
             .ToList();
-        var tags = (await db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId && a.ReportTags != null).Select(a => new { a.Code, a.ReportTags }).ToListAsync())
-            .ToDictionary(a => a.Code, a => (IReadOnlySet<string>)a.ReportTags!.Split(',').ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+        if (restateAt is { } at) facts.AddRange(await SplitAdjustmentsAsync(companyId, toDate, at, CodeOf));
+        var tags = (await db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId && a.ReportTags != null).Select(a => new { a.Id, a.ReportTags }).ToListAsync())
+            .ToDictionary(a => CodeOf(a.Id), a => (IReadOnlySet<string>)a.ReportTags!.Split(',').ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
         var grossByPartner = (await db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId && a.BalanceDisplay == Domain.Catalog.BalanceDisplay.GrossByPartner)
-            .Select(a => a.Code).ToListAsync()).ToHashSet(StringComparer.Ordinal);
+            .Select(a => a.Id).ToListAsync()).Select(CodeOf).ToHashSet(StringComparer.Ordinal);
         return new ReportFacts(facts, () =>
         {
             var lines = (from l in db.JournalLines
                          join e in db.JournalEntries on l.JournalEntryId equals e.Id
-                         join a in db.Accounts on l.AccountId equals a.Id
-                         where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance
-                         select new { l.JournalEntryId, e.VoucherNumber, a.Code, l.Side, l.Amount }).AsNoTracking().ToList();
+                         where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance && e.VoucherType != Domain.Vouchers.VoucherTypes.RegimeConversion && !openingReversals.Contains(e.Id)
+                         select new { l.JournalEntryId, e.VoucherNumber, l.AccountId, l.Side, l.Amount }).AsNoTracking().ToList();
             var moves = new List<CounterMove>();
             var ambiguous = new List<AmbiguousEntry>();
             foreach (var g in lines.GroupBy(x => (x.JournalEntryId, x.VoucherNumber)))
-                ReportFacts.PairEntry(g.Key.VoucherNumber, g.Select(x => (x.Code, x.Side == Domain.Vouchers.Side.Debit, x.Amount)).ToList(), moves, ambiguous);
+                ReportFacts.PairEntry(g.Key.VoucherNumber, g.Select(x => (CodeOf(x.AccountId), x.Side == Domain.Vouchers.Side.Debit, x.Amount)).ToList(), moves, ambiguous);
             return (moves, ambiguous);
         }, tags, () =>
         {
             // Cash = cash accounts (CashKind) + cash equivalents (tag TDT), excluding restricted cash (tag HCSD).
-            var kinds = db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId).Select(a => new { a.Code, a.CashKind }).ToDictionary(a => a.Code, a => a.CashKind, StringComparer.Ordinal);
+            var kinds = db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId).Select(a => new { a.Id, a.CashKind }).ToDictionary(a => CodeOf(a.Id), a => a.CashKind, StringComparer.Ordinal);
             IReadOnlySet<string> TagsOf(string code) => tags.GetValueOrDefault(code) ?? new HashSet<string>();
             bool IsCash(string code) => !TagsOf(code).Contains("HCSD") && (kinds.GetValueOrDefault(code) != Domain.Catalog.CashKind.None || TagsOf(code).Contains("TDT"));
             var lines = (from l in db.JournalLines
                          join e in db.JournalEntries on l.JournalEntryId equals e.Id
-                         join a in db.Accounts on l.AccountId equals a.Id
-                         where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance
+                         where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance && e.VoucherType != Domain.Vouchers.VoucherTypes.RegimeConversion && !openingReversals.Contains(e.Id)
                          join v in db.Vouchers on e.VoucherId equals v.Id
                          let revaluation = e.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation || db.Vouchers.Any(o => o.Id == v.ReversesVoucherId && o.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation)
-                         select new { l.JournalEntryId, e.VoucherNumber, Revaluation = revaluation, a.Code, l.Side, l.Amount, l.CashFlowCode }).AsNoTracking().ToList();
+                         select new { l.JournalEntryId, e.VoucherNumber, Revaluation = revaluation, l.AccountId, l.Side, l.Amount, l.CashFlowCode }).AsNoTracking().ToList();
             var items = new List<CashFlowItem>();
             var unclassified = new List<string>();
             // Revaluation of cash in foreign currency is never a receipt or payment: it is Mã 61 whatever the counter-account.
             foreach (var g in lines.GroupBy(x => (x.JournalEntryId, x.VoucherNumber)))
-                CashFlowBuilder.AddEntry(g.Key.VoucherNumber, g.Select(x => (x.Code, x.Side == Domain.Vouchers.Side.Debit, x.Amount,
+                CashFlowBuilder.AddEntry(g.Key.VoucherNumber, g.Select(x => (CodeOf(x.AccountId), x.Side == Domain.Vouchers.Side.Debit, x.Amount,
                         x.Revaluation ? "61" : (string?)x.CashFlowCode)).ToList(),
                     IsCash, TagsOf, items, unclassified);
             return (items, unclassified);
@@ -334,15 +345,61 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
         {
             var rows = (from l in db.JournalLines
                         join e in db.JournalEntries on l.JournalEntryId equals e.Id
-                        join a in db.Accounts on l.AccountId equals a.Id
-                        where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance
-                        group l by new { a.Code, e.VoucherType, l.Side } into g
-                        select new { g.Key.Code, g.Key.VoucherType, g.Key.Side, Total = g.Sum(x => x.Amount) }).AsNoTracking().ToList();
-            return rows.GroupBy(r => (r.Code, r.VoucherType))
+                        where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance && e.VoucherType != Domain.Vouchers.VoucherTypes.RegimeConversion && !openingReversals.Contains(e.Id)
+                        group l by new { l.AccountId, e.VoucherType, l.Side } into g
+                        select new { g.Key.AccountId, g.Key.VoucherType, g.Key.Side, Total = g.Sum(x => x.Amount) }).AsNoTracking().ToList();
+            return rows.GroupBy(r => (Code: CodeOf(r.AccountId), r.VoucherType))
                 .Select(g => new TypeMove(g.Key.Code, g.Key.VoucherType,
                     g.Where(r => r.Side == Domain.Vouchers.Side.Debit).Sum(r => r.Total), g.Where(r => r.Side == Domain.Vouchers.Side.Credit).Sum(r => r.Total)))
                 .ToList();
         }, grossByPartner);
+    }
+
+    /// <summary>
+    /// Chế độ của kỳ báo cáo và những điều người đọc phải biết: mẫu không thuộc bộ của chế độ, khoảng ngày vắt qua hai chế độ, số so sánh được trình bày lại.
+    /// Kỳ so sánh nằm trước ngày chuyển chế độ được đọc theo số hiệu tài khoản của năm nay (trình bày lại); kết quả gốc của năm trước vẫn lập được bằng mẫu cũ.
+    /// </summary>
+    private async Task<(string? Regime, IReadOnlyList<string>? Notes, DateOnly? RestateAt)> RegimeNotesAsync(SessionContext ctx, string code, DateOnly from, DateOnly to, DateOnly? compareFrom, DateOnly? compareTo)
+    {
+        var regime = await Regime.RegimeResolver.AtAsync(db, ctx.CompanyId, to);
+        var notes = new List<string>();
+        if (FormMismatch(regime, code) is { } wrong) notes.Add(wrong);
+        var changes = await db.RegimeChanges.AsNoTracking().Where(c => c.CompanyId == ctx.CompanyId && c.Kind == Domain.Regime.RegimeChangeKind.Conversion && c.Status == Domain.Regime.RegimeChangeStatus.Applied)
+            .OrderBy(c => c.EffectiveDate).ToListAsync();
+        if (changes.FirstOrDefault(c => c.EffectiveDate > from && c.EffectiveDate <= to) is { } across)
+            notes.Add($"Khoảng ngày vắt qua ngày chuyển chế độ {across.EffectiveDate.Vn()}: số liệu lấy theo số hiệu tài khoản sau khi chuyển. Lập báo cáo riêng cho từng năm.");
+        DateOnly? restate = null;
+        if (compareTo is { } ct && changes.LastOrDefault(c => c.EffectiveDate > ct && c.EffectiveDate <= to) is { } change)
+        {
+            restate = to;
+            var before = await Regime.RegimeResolver.AtAsync(db, ctx.CompanyId, ct);
+            notes.Add($"Số so sánh của kỳ {compareFrom!.Value.Vn()} – {ct.Vn()} (chế độ {before.Code}) được trình bày lại theo tài khoản của chế độ {regime.Code}, căn cứ hồ sơ chuyển chế độ ngày {change.EffectiveDate.Vn()}. {change.Explanation}".TrimEnd());
+            if (change.VoucherId is not null)
+                notes.Add("Tài khoản tách thành nhiều tài khoản: số dư cuối kỳ so sánh tách theo số đã xác định tại ngày chuyển; số phát sinh của kỳ so sánh để ở tài khoản chính.");
+            if (before.Statements?.Suffix == "DNN" && regime.Statements?.Suffix == "DN")
+                notes.Add("Các khoản giảm trừ doanh thu của kỳ so sánh ghi trực tiếp vào Nợ 511 theo TT133 nên đã nằm trong doanh thu thuần; thuyết minh nếu trọng yếu.");
+        }
+        return (regime.Code, notes.Count == 0 ? null : notes, restate);
+    }
+
+    /// <summary>Mẫu của chế độ này dùng cho năm thuộc chế độ khác. Chỉ kết luận với chế độ phần mềm có bộ mẫu theo văn bản (TT99, TT133) hoặc chế độ siêu nhỏ.</summary>
+    private static string? FormMismatch(Regime.RegimeInfo regime, string code)
+    {
+        if (StatementSet.SuffixOf(code) is not { } suffix) return null;
+        if (regime.Statements is not { } set) return $"Năm này theo chế độ {regime.Code}; mẫu {code} không thuộc chế độ đó và phần mềm chưa có bộ mẫu của chế độ này.";
+        var known = set.Suffix == "DNN" || regime.Code.Contains("99", StringComparison.Ordinal);
+        return known && suffix != set.Suffix ? $"Mẫu {code} không thuộc bộ mẫu của chế độ {regime.Code} áp dụng cho năm này." : null;
+    }
+
+    /// <summary>Điều chỉnh số đầu kỳ của tài khoản tách, để số dư cuối kỳ so sánh bằng số dư đầu năm nay sau khi tách.</summary>
+    private async Task<List<AccountFact>> SplitAdjustmentsAsync(Guid companyId, DateOnly compareTo, DateOnly at, Func<Guid, string> codeOf)
+    {
+        var vouchers = await db.RegimeChanges.AsNoTracking().Where(c => c.CompanyId == companyId && c.Status == Domain.Regime.RegimeChangeStatus.Applied && c.VoucherId != null && c.EffectiveDate > compareTo && c.EffectiveDate <= at)
+            .Select(c => c.VoucherId!.Value).ToListAsync();
+        if (vouchers.Count == 0) return [];
+        var lines = await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id where vouchers.Contains(e.VoucherId)
+                           select new { l.AccountId, l.PartnerId, l.Side, l.Amount }).AsNoTracking().ToListAsync();
+        return lines.Select(l => new AccountFact(codeOf(l.AccountId), l.PartnerId, (int)l.Side * l.Amount, 0, 0)).ToList();
     }
 
     // ---------------- Snapshots ----------------
@@ -357,6 +414,7 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
             var run = await RunAsync(ctx, id, from, to, compareFrom, compareTo);
             if (expectedHash is not null && !string.Equals(expectedHash, ResultHash(run), StringComparison.OrdinalIgnoreCase))
                 throw new DomainException(ErrorCodes.ConcurrencyConflict, "Số liệu, mẫu hoặc kỳ báo cáo đã khác kết quả đang xem (có thể có bút toán mới ghi sổ). Chạy lại báo cáo, xem lại rồi mới chốt.");
+            if (FormMismatch(await Regime.RegimeResolver.AtAsync(db, ctx.CompanyId, to), run.Code) is { } wrong) throw new DomainException(ErrorCodes.ValidationFailed, wrong + " Không chốt.");
             if (run.HasErrors) throw new DomainException(ErrorCodes.ReportFormulaInvalid, "Báo cáo còn chỉ tiêu lỗi; sửa trước khi chốt.");
             if (!run.ChecksPassed)
                 throw new DomainException(ErrorCodes.ValidationFailed, "Quy tắc kiểm tra chưa đạt: " + string.Join("; ", run.Checks.Where(c => !c.Passed || c.ComparePassed == false).Select(c => c.Message)));
@@ -379,19 +437,24 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
     /// <summary>
     /// Chốt nhiều báo cáo cùng lúc: tính và lưu trong MỘT giao dịch nên mọi báo cáo trong bộ lấy cùng một mốc sổ. Một báo cáo lỗi hoặc không đạt quy tắc kiểm tra thì không chốt báo cáo nào.
     /// </summary>
-    public async Task<IReadOnlyList<ReportSnapshot>> SnapshotPackageAsync(SessionContext ctx, IReadOnlyList<Guid> definitionIds, DateOnly from, DateOnly to, DateOnly? compareFrom, DateOnly? compareTo, string note)
+    /// <param name="items">Mẫu và mã kết quả người chốt đang xem; sổ đã đổi sau khi xem thì mẫu đó khác mã và cả bộ không chốt.</param>
+    public async Task<IReadOnlyList<ReportSnapshot>> SnapshotPackageAsync(SessionContext ctx, IReadOnlyList<PackageItem> items, DateOnly from, DateOnly to, DateOnly? compareFrom, DateOnly? compareTo, string note)
     {
         ctx.Require(Permissions.PeriodLock);
+        var definitionIds = items.Select(i => i.DefinitionId).ToList();
         if (definitionIds.Count < 2 || definitionIds.Distinct().Count() != definitionIds.Count) throw new DomainException(ErrorCodes.ValidationFailed, "Chọn từ hai mẫu báo cáo khác nhau để chốt thành bộ.");
+        if (items.Any(i => string.IsNullOrWhiteSpace(i.ExpectedHash))) throw new DomainException(ErrorCodes.ValidationFailed, "Chạy và xem từng báo cáo trong bộ trước khi chốt (thiếu mã kết quả đang xem).");
         var package = Ids.New();
         return await db.InTransactionAsync(async () =>
         {
             var defs = await db.ReportDefinitions.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId && definitionIds.Contains(d.Id)).Select(d => new { d.Id, d.Code }).ToListAsync();
             if (defs.GroupBy(d => d.Code).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new DomainException(ErrorCodes.ValidationFailed, $"Bộ báo cáo có hai phiên bản của mẫu {twice.Key}; chỉ chọn một.");
+            if ((await Regime.RegimeResolver.AtAsync(db, ctx.CompanyId, to)).Statements is { } set && set.CheckPackage(defs.Select(d => d.Code).ToList()).Blocking is { Count: > 0 } mixed)
+                throw new DomainException(ErrorCodes.ValidationFailed, string.Join(" ", mixed));
             var list = new List<ReportSnapshot>();
-            foreach (var id in definitionIds)
+            foreach (var (id, expectedHash) in items)
             {
-                try { list.Add(await SnapshotAsync(ctx, id, from, to, compareFrom, compareTo, note, null, package)); }
+                try { list.Add(await SnapshotAsync(ctx, id, from, to, compareFrom, compareTo, note, expectedHash, package)); }
                 catch (DomainException e) { throw new DomainException(e.Code, $"{defs.FirstOrDefault(d => d.Id == id)?.Code ?? "Mẫu"}: {e.Message}"); }
             }
             return list;
@@ -436,6 +499,19 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
         ctx.Require(Permissions.ReportView);
         return await db.ReportDefinitions.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId && d.Code == code)
             .OrderByDescending(d => d.Status == ReportDefinitionStatus.Verified).ThenByDescending(d => d.Version).FirstOrDefaultAsync();
+    }
+
+    /// <summary>Mẫu của một loại báo cáo theo chế độ áp dụng tại <paramref name="date"/>. <c>Form</c> là mã mẫu cần có, để báo người dùng nhập khi chưa có mẫu.</summary>
+    public async Task<(StatementSet? Set, string Form, ReportDefinition? Template, string Regime)> StatementAsync(SessionContext ctx, StatementKind kind, DateOnly date)
+    {
+        ctx.Require(Permissions.ReportView);
+        var regime = await Regime.RegimeResolver.AtAsync(db, ctx.CompanyId, date);
+        if (regime.Statements is not { } set) return (null, "", null, regime.Code);
+        var forms = kind == StatementKind.Income ? [set.IncomeForm] : set.PositionForms;
+        ReportDefinition? best = null;
+        foreach (var f in forms)
+            if (await CurrentTemplateAsync(ctx, f) is { } t && (best is null || (t.Status == ReportDefinitionStatus.Verified && best.Status != ReportDefinitionStatus.Verified))) best = t;
+        return (set, best?.Code ?? string.Join(" hoặc ", forms), best, regime.Code);
     }
 
     private async Task<ReportDefinition> LoadAsync(SessionContext ctx, Guid id) =>
