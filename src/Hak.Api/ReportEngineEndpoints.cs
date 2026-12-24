@@ -64,6 +64,7 @@ public static class ReportEngineEndpoints
         });
         reports.MapPost("/package-plan", async (HttpContext http, ReportPackagePlanRequest r, ReportService s) =>
             Results.Ok(await s.PlanPackageAsync(await http.SessionAsync(), r.DefinitionIds ?? [], r.FromDate, r.ToDate, r.Type, r.ToTaxOffice)));
+        reports.MapGet("/accounts", async (HttpContext http, DateOnly asOf, ReportService s) => Results.Ok(await s.AccountsAsync(await http.SessionAsync(), asOf)));
         reports.MapGet("/packages", async (HttpContext http, ReportService s) => Results.Ok(await s.PackagesAsync(await http.SessionAsync())));
         reports.MapPost("/snapshots/package", async (HttpContext http, ReportPackageRequest r, ReportService s) =>
         {

@@ -24,6 +24,8 @@ public sealed record PackagePlan(string Regime, StatementPackageType Type, bool 
 public sealed record ReportPackageInfo(Guid Id, string PackageType, string TypeName, bool ToTaxOffice, string Regime, DateOnly FromDate, DateOnly ToDate, IReadOnlyList<string> Gaps,
     IReadOnlyList<PackageNarrative> Narratives, bool NarrativesIntact, bool NarrativesChanged, string Note, DateTime CreatedAt, string CreatedBy);
 
+public sealed record ReportAccount(Guid Id, string Code, string Name);
+
 /// <summary>Bộ báo cáo: chọn loại bộ, xét thành phần, kỳ so sánh riêng từng mẫu, phần lời thuyết minh, chốt trong một giao dịch (V13.3 BC04, BC06, mục 15.1 và 15.4).</summary>
 public sealed partial class ReportService
 {
@@ -114,6 +116,13 @@ public sealed partial class ReportService
             return new ReportPackageInfo(r.p.Id, r.p.PackageType, Enum.TryParse<StatementPackageType>(r.p.PackageType, out var t) ? StatementSet.NameOf(t) : "Bộ báo cáo quản trị", r.p.ToTaxOffice, r.p.Regime, r.p.FromDate, r.p.ToDate,
                 JsonSerializer.Deserialize<List<string>>(r.p.GapsJson, Json)!, narratives, Hash(r.p.NarrativesJson) == r.p.NarrativesSha256, now[(r.p.FromDate, r.p.ToDate)] != r.p.NarrativesSha256, r.p.Note, r.p.CreatedAt, r.FullName);
         }).ToList();
+    }
+
+    /// <summary>Tài khoản theo đúng số hiệu in trên báo cáo tại một ngày, để mở Sổ chi tiết từ chi tiết chỉ tiêu (chuyển chế độ có thể đã đổi số hiệu của cùng tài khoản).</summary>
+    public async Task<IReadOnlyList<ReportAccount>> AccountsAsync(SessionContext ctx, DateOnly asOf)
+    {
+        ctx.Require(Permissions.ReportView);
+        return (await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, asOf)).Select(x => new ReportAccount(x.Key, x.Value.Code, x.Value.Name)).OrderBy(x => x.Code, StringComparer.Ordinal).ToList();
     }
 
     private sealed record PackageForm(Guid Id, string Code, bool Verified);
