@@ -1,3 +1,4 @@
+import { AppearanceButton } from './Appearance'
 import { mobileCode } from './mobileroute'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, get, post } from './api'
@@ -30,7 +31,7 @@ export function MobileMaintenance({ company, onFull, onLogout }: { company: stri
   return (
     <div className="mobile-app">
       <header><b>Bảo trì</b><span className="muted">{company}</span>
-        <button onClick={onFull}>Bản đầy đủ</button><button onClick={onLogout}>Thoát</button></header>
+        <AppearanceButton /><button onClick={onFull}>Bản đầy đủ</button><button onClick={onLogout}>Thoát</button></header>
       {code ? <AssetPage code={code} /> : <MaintenanceHome />}
     </div>
   )

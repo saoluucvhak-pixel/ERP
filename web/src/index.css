@@ -1,54 +1,54 @@
+/* Màu gốc: cũng là màu bản in. Bảng màu trên màn hình (kể cả chế độ tối) nằm ở themes.css. */
 :root {
   --bg: #f4f5f7;
   --panel: #ffffff;
   --text: #1d2330;
   --muted: #5f6b7a;
   --line: #d9dee5;
-  --accent: #0b5cad;
+  --accent: #1a9a4a;
   --accent-text: #ffffff;
   --danger: #b42318;
   --ok: #1a7f37;
   --warn: #9a6700;
   --row-alt: #f8f9fb;
-  --sidebar: #16263d;
+  --sidebar: #2b2f36;
   --sidebar-text: #dbe4f0;
+  --head: var(--panel);
+  --field-line: var(--line);
+  --hover: #eef3fb;
+  --bg-soft: #f7f8fa;
+  /* Nền đỏ có chữ trắng (số việc chờ, trạng thái hủy): một màu cho cả sáng và tối để chữ luôn đọc được. */
+  --danger-solid: #b42318;
   font-family: "Segoe UI", system-ui, sans-serif;
   font-size: 14px;
   color: var(--text);
   background: var(--bg);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #12161c; --panel: #1b2129; --text: #e6e9ee; --muted: #9aa5b4; --line: #2f3843;
-    --accent: #4c9be8; --accent-text: #0b1420; --danger: #f97066; --ok: #4ac26b; --warn: #e3b341;
-    --row-alt: #20272f; --sidebar: #0c1118; --sidebar-text: #c5d0de;
-  }
-}
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); }
-button { font: inherit; padding: 5px 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 4px; cursor: pointer; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+button { font: inherit; padding: 5px 12px; border: 1px solid var(--field-line); background: var(--panel); color: var(--text); border-radius: 4px; cursor: pointer; }
 button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 button.danger { color: var(--danger); }
 button:disabled { opacity: .5; cursor: default; }
-input, select, textarea { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--text); }
+input, select, textarea { font: inherit; padding: 4px 6px; border: 1px solid var(--field-line); border-radius: 4px; background: var(--panel); color: var(--text); }
 input.num { text-align: right; font-variant-numeric: tabular-nums; }
 label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }
 label > input, label > select { color: var(--text); font-size: 14px; }
 
 .shell { display: grid; grid-template-columns: 210px 1fr; min-height: 100vh; }
 .sidebar { background: var(--sidebar); color: var(--sidebar-text); padding: 12px 0; }
-.sidebar h1 { font-size: 15px; margin: 0 16px 4px; }
+.sidebar h1 { font-size: 15px; margin: 0 16px 4px; color: var(--sidebar-title); }
 .sidebar .company { font-size: 12px; margin: 0 16px 14px; opacity: .8; }
 .sidebar button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: transparent; color: inherit; padding: 8px 16px; }
 .sidebar .nav-group { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; opacity: .65; margin: 12px 16px 2px; }
-.sidebar button.active { background: rgba(255,255,255,.12); font-weight: 600; }
+.sidebar button.active { font-weight: 600; }
 .main { padding: 14px 18px; min-width: 0; }
 .toolbar { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; }
 .toolbar h2 { margin: 0 auto 0 0; font-size: 18px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px; margin-bottom: 12px; }
 .grid { width: 100%; border-collapse: collapse; background: var(--panel); }
 .grid th, .grid td { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: left; white-space: nowrap; }
-.grid th { font-size: 12px; color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--panel); }
+.grid th { font-size: 12px; color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--head); }
 .grid tbody tr:nth-child(even) { background: var(--row-alt); }
 .grid tbody tr.selected { outline: 2px solid var(--accent); outline-offset: -2px; }
 .grid td.num, .grid th.num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -138,7 +138,7 @@ label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--t
 .app-name { font-weight: 600; }
 .app-desc { font-size: 12px; color: var(--muted); }
 .app-hint { font-size: 12px; color: var(--warn); }
-.badge-count { background: var(--danger); color: #fff; border-radius: 999px; padding: 0 7px; font-size: 12px; font-weight: 600; min-width: 20px; text-align: center; margin-left: auto; align-self: flex-start; }
+.badge-count { background: var(--danger-solid); color: #fff; border-radius: 999px; padding: 0 7px; font-size: 12px; font-weight: 600; min-width: 20px; text-align: center; margin-left: auto; align-self: flex-start; }
 
 /* Thanh trạng thái chứng từ */
 .statusbar { display: flex; align-items: center; gap: 0; flex-wrap: wrap; margin: 6px 0 10px; }
@@ -146,18 +146,17 @@ label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--t
 .statusbar .step:first-child { margin-left: 0; clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%); padding-left: 12px; }
 .statusbar .step.done { color: var(--text); }
 .statusbar .step.current { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
-.statusbar .step.stopped { background: var(--danger); color: #fff; border-color: var(--danger); font-weight: 600; }
+.statusbar .step.stopped { background: var(--danger-solid); color: #fff; border-color: var(--danger); font-weight: 600; }
 .statusbar .actions { margin-left: auto; display: flex; gap: 6px; }
 
 /* Khung phân hệ theo mẫu: thanh bên + tab phân hệ + tab Quy trình */
-:root { --accent: #1a9a4a; --accent-text: #ffffff; --sidebar: #2b2f36; }
-@media (prefers-color-scheme: dark) { :root { --accent: #3fb36a; --accent-text: #0b1420; --sidebar: #14171c; } }
 .shell { grid-template-columns: 230px 1fr; }
+.sidebar { position: relative; z-index: 6; }   /* trên hàng tab dính: bảng Thêm nhanh thò ra ngoài thanh bên */
 .content { min-width: 0; display: flex; flex-direction: column; }
 .sidebar button { display: flex; align-items: center; gap: 10px; border-radius: 6px; margin: 2px 8px; width: calc(100% - 16px); padding: 9px 12px; }
-.sidebar button.active { background: var(--accent); color: #fff; }
+.sidebar button.active { background: var(--sidebar-active); color: var(--sidebar-active-text); }
 .sidebar .nav-icon { width: 22px; text-align: center; }
-.nav-count { margin-left: auto; background: var(--danger); color: #fff; border-radius: 999px; padding: 0 7px; font-size: 11px; font-weight: 600; min-width: 18px; text-align: center; }
+.nav-count { margin-left: auto; background: var(--danger-solid); color: #fff; border-radius: 999px; padding: 0 7px; font-size: 11px; font-weight: 600; min-width: 18px; text-align: center; }
 .module-tabs { display: flex; gap: 2px; flex-wrap: wrap; background: var(--panel); border-bottom: 1px solid var(--line); padding: 0 14px; position: sticky; top: 0; z-index: 5; }
 .module-tabs button { border: 0; border-radius: 0; background: transparent; padding: 12px 14px; border-bottom: 3px solid transparent; display: flex; gap: 6px; align-items: center; }
 .module-tabs button.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
@@ -189,7 +188,7 @@ button.link:hover { color: var(--accent); text-decoration: underline; }
 @media (max-width: 900px) { .flow-main { grid-template-columns: 1fr; } .content .module-tabs { position: static; } }
 
 .quick-add { position: relative; margin: 0 8px 10px; }
-.sidebar .quick-add-btn { width: 100%; margin: 0; justify-content: center; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.08); }
+.sidebar .quick-add-btn { width: 100%; margin: 0; justify-content: center; border: 1px solid color-mix(in srgb, var(--sidebar-text) 35%, transparent); background: color-mix(in srgb, var(--sidebar-text) 10%, transparent); }
 .quick-add-pop { position: absolute; left: 0; top: 100%; z-index: 20; width: 560px; max-width: 90vw; background: var(--panel); color: var(--text); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.28); padding: 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 4px; }
 .quick-group { display: flex; flex-direction: column; gap: 6px; }
 .quick-title { font-weight: 700; border-left: 3px solid var(--accent); background: var(--row-alt); padding: 6px 8px; }

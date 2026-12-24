@@ -205,6 +205,14 @@ Phiên bản trước bản sửa SEC-01 lưu vào bảng `idempotency_records` 
 | Tài khoản bị khóa | Đăng nhập từ máy khác, chờ 15 phút, hoặc quản trị đặt lại mật khẩu |
 | Quên mật khẩu quản trị duy nhất | Trên máy chạy API (cùng cấu hình CSDL), mở cửa sổ dòng lệnh: `Hak.Api.exe --reset-admin-password <tên đăng nhập>` → nhập mật khẩu mới 2 lần (không hiện ký tự). Chỉ áp dụng cho quản trị hệ thống đang hoạt động; tài khoản được mở khóa, mọi phiên bị đóng, ghi nhật ký `user.password_recover_local` (tên máy, tài khoản Windows). Vẫn nên duy trì ít nhất 2 quản trị hệ thống |
 
+## Giao diện trên từng máy
+
+Nút **Giao diện** ở cuối thanh bên (và góc phải màn đăng nhập) mở hộp chọn: ba kiểu kính mờ (Kính Sương, Kính Lục, Kính Đêm) với ba ảnh nền, tám bảng màu phẳng, và chế độ sáng, tối hoặc theo máy.
+
+- Đổi là áp dụng và lưu ngay trong trình duyệt của máy đó; không cần quyền, không ảnh hưởng máy khác hay dữ liệu.
+- Ảnh nền nằm sẵn trong phần mềm, không tải từ mạng. Bản in luôn nền trắng chữ đen.
+- Máy yếu cuộn không mượt ở kiểu kính: chọn một bảng màu phẳng, hoặc tắt hiệu ứng trong suốt của Windows (Cài đặt → Cá nhân hóa → Màu → Hiệu ứng trong suốt), khi đó kiểu kính tự dùng nền đặc.
+
 ## Ảnh đính kèm và điện thoại
 - Ảnh sự cố / nghiệm thu nằm ở thư mục `attachments` cạnh tệp cơ sở dữ liệu (đổi bằng cấu hình `Hak:AttachmentsPath`). Bản sao lưu mã hóa gồm cả thư mục này trên máy chạy sao lưu (mỗi tệp có mã SHA-256 trong cơ sở dữ liệu để kiểm tra).
 - Tệp vừa gửi nằm ở `attachments/_staging` cho tới khi dòng trong cơ sở dữ liệu ghi xong, rồi mới chuyển sang thư mục của công ty. Máy tắt giữa chừng thì phần mềm tự hoàn tất khi mở tệp hoặc ở lượt dọn. Lượt dọn chạy 5 phút sau khi khởi động và mỗi 24 giờ (`Hak:Attachments:CleanupHours`, 0 = tắt): xóa tệp gửi dở quá 24 giờ, còn tệp không có trong cơ sở dữ liệu thì chuyển sang `attachments/_orphans` chứ không xóa. Mở nhầm cơ sở dữ liệu cũ rồi mở lại bản đúng thì tệp ở `_orphans` tự về chỗ cũ khi được đọc. Bản sao lưu không gồm hai thư mục này.
