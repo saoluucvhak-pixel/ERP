@@ -162,15 +162,21 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
 
     // ------------------------------------------------------------------ helpers
 
+    internal sealed record OutputMovement(Guid Id, Guid DocumentId, string Number, int LineNo, DateOnly MovementDate, decimal Quantity);
+
+    /// <summary>Phiếu nhập thành phẩm đã ghi sổ của đối tượng trong khoảng ngày, theo thứ tự sổ kho.</summary>
+    internal static async Task<List<OutputMovement>> ReceiptsAsync(HakDbContext db, Guid companyId, CostObject obj, DateOnly start, DateOnly end)
+        => await (from m in db.StockMovements
+                  join d in db.StockDocuments on m.DocumentId equals d.Id
+                  where m.CompanyId == companyId && d.Type == StockDocumentType.Receipt && d.Status == StockDocumentStatus.Posted
+                        && m.Quantity > 0 && m.ReversesMovementId == null && m.CounterAccountId == obj.WipAccountId && m.ItemId == obj.ItemId
+                        && m.MovementDate >= start && m.MovementDate <= end
+                  orderby m.Sequence
+                  select new OutputMovement(m.Id, m.DocumentId, d.Number, m.LineNo, m.MovementDate, m.Quantity)).AsNoTracking().ToListAsync();
+
     private async Task<ProductionCostPreview> ComputeAsync(Guid companyId, CostObject obj, AccountingPeriod period, decimal closingWip)
     {
-        var receipts = await (from m in db.StockMovements
-                              join d in db.StockDocuments on m.DocumentId equals d.Id
-                              where m.CompanyId == companyId && d.Type == StockDocumentType.Receipt && d.Status == StockDocumentStatus.Posted
-                                    && m.Quantity > 0 && m.ReversesMovementId == null && m.CounterAccountId == obj.WipAccountId && m.ItemId == obj.ItemId
-                                    && m.MovementDate >= period.StartDate && m.MovementDate <= period.EndDate
-                              orderby m.Sequence
-                              select new { m.Id, m.DocumentId, d.Number, m.LineNo, m.MovementDate, m.Quantity }).AsNoTracking().ToListAsync();
+        var receipts = await ReceiptsAsync(db, companyId, obj, period.StartDate, period.EndDate);
         // Vật tư đã xuất vào dở dang mà chưa có giá (kho bình quân cuối tháng) thì dở dang đang thiếu: dừng lại, không coi giá là 0. Cặp xuất – đảo chưa tính giá tự triệt tiêu.
         var pending = await (from m in db.StockMovements join d in db.StockDocuments on m.DocumentId equals d.Id join w in db.Warehouses on m.WarehouseId equals w.Id
                              where m.CompanyId == companyId && m.CounterAccountId == obj.WipAccountId && m.Quantity < 0 && m.ReversesMovementId == null && m.MovementDate <= period.EndDate

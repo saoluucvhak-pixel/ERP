@@ -36,6 +36,9 @@ public sealed class ReportLibraryService(HakDbContext db, ReportService reports)
             }).OrderBy(d => d.Code, StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
     });
 
+    /// <summary>Mã các mẫu đi kèm của một chế độ; rỗng khi phần mềm chưa kèm bộ mẫu.</summary>
+    internal static IReadOnlyList<string> CodesFor(string regimeCode) => RegimeChangeService.PackOf(regimeCode) is { } pack ? Packs.Value[pack].Select(d => d.Code).ToList() : [];
+
     public async Task<ReportLibrary> ListAsync(SessionContext ctx, DateOnly date)
     {
         ctx.Require(Permissions.ReportView);

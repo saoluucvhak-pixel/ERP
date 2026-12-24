@@ -94,17 +94,17 @@ public class ReportEngineTests
 
         var before = await overview.OverviewAsync(h.Auditor, new(2026, 3, 31));
         Assert.False(before.HasIncomeTemplate);
-        Assert.Empty(before.Income);
+        Assert.Equal([1, 2, 3], before.Income.Where(i => i.State == IncomeMonthState.NoTemplate && i.Revenue is null).Select(i => i.Month));   // tháng thiếu mẫu vẫn hiện, để trống
         Assert.Equal((850m, 850m, 0m, 450m, 0m), (before.Cash, before.CashOnHand, before.Bank, before.Receivable, before.Payable));
         Assert.Equal([(1, 1_000m, 0m, 1_000m), (2, 0m, 0m, 1_000m), (3, 50m, 200m, 850m)], before.CashFlow.Select(c => (c.Month, c.Inflow, c.Outflow, c.Closing)).ToArray());
 
         await s.Reports.SaveDraftAsync(h.Preparer, new("B02-DN", "Kết quả kinh doanh (mẫu thử)", "Kiểm thử", null,
-            [new("10", "Doanh thu thuần", "MOV_C(REV ; AR)"), new("11", "Giá vốn", "MOV_D(EXP)")], []));
+            [new("10", "Doanh thu thuần", "MOV_C(REV ; AR)"), new("11", "Giá vốn", "MOV_D(EXP)"), .. new[] { "21", "22", "23", "25", "26", "31", "32", "51", "52" }.Select(c => new ReportLineInput(c, $"Mã {c}", "0"))], []));
         var after = await overview.OverviewAsync(h.Auditor, new(2026, 3, 31));
         Assert.True(after.HasIncomeTemplate);
         Assert.False(after.IncomeTemplateVerified);
-        Assert.Equal([(1, 0m, 0m, 0m), (2, 500m, 0m, 500m), (3, 0m, 200m, -200m)], after.Income.Select(i => (i.Month, i.Revenue, i.Cost, i.Profit)).ToArray());
-        Assert.Equal(("Giá vốn hàng bán", 200m), (after.CostBreakdown[0].Name, after.CostBreakdown[0].Amount));
+        Assert.Equal([(1, (decimal?)0m, (decimal?)0m, (decimal?)0m), (2, 500m, 0m, 500m), (3, 0m, 200m, -200m)], after.Income.Select(i => (i.Month, i.Revenue, i.Cost, i.Profit)).ToArray());
+        Assert.Equal(("Giá vốn hàng bán", 200m), (after.CostBreakdown[0].Name, after.CostBreakdown[0].Amount.Total));
     }
 
     [Fact]

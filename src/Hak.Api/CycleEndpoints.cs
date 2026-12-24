@@ -5,7 +5,7 @@ using Hak.Domain.Cycles;
 
 namespace Hak.Api;
 
-public sealed record AcceptPaymentRequest(string? Note, bool AcknowledgeMismatch = false);
+public sealed record AcceptPaymentRequest(string? Note, bool AcknowledgeMismatch = false, decimal? Amount = null);
 public sealed record MatchPolicyRequest(Hak.Domain.Cycles.MatchPolicyScope Scope, Guid? PartnerId, decimal PricePercent, decimal PriceAbsolute, decimal QuantityPercent, DateOnly EffectiveFrom, string? Note);
 public sealed record SupplierStatusRequest(SupplierStatus Status, string? Reason);
 public sealed record SupplierPolicyRequest(bool Require);
@@ -43,7 +43,7 @@ public static class CycleEndpoints
             Results.Ok(await s.SetPolicyAsync(await http.SessionAsync(), new MatchPolicyInput(r.Scope, r.PartnerId, r.PricePercent, r.PriceAbsolute, r.QuantityPercent, r.EffectiveFrom, r.Note))));
         api.MapGet("/procurement/orders/{id:guid}/receiving", async (HttpContext http, Guid id, PurchaseReceivingService s) => Results.Ok(await s.ForOrderAsync(await http.SessionAsync(), id)));
         api.MapPost("/procurement/invoices/{id:guid}/accept-payment", async (HttpContext http, Guid id, AcceptPaymentRequest r, PaymentAcceptanceService s) =>
-            Results.Ok(Dto(await s.AcceptAsync(await http.SessionAsync(), id, r.Note, r.AcknowledgeMismatch))));
+            Results.Ok(Dto(await s.AcceptAsync(await http.SessionAsync(), id, r.Note, r.AcknowledgeMismatch, r.Amount))));
         api.MapPost("/procurement/acceptances/{id:guid}/cancel", async (HttpContext http, Guid id, ReasonRequest r, PaymentAcceptanceService s) =>
             Results.Ok(Dto(await s.CancelAsync(await http.SessionAsync(), id, r.Reason))));
 

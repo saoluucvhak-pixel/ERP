@@ -89,6 +89,27 @@ public class RegimeChangeTests
         await y.PostAsync(new(2026, 10, 1), VoucherTypes.General, y.D("bank", 1), y.C("capital", 1));
     }
 
+    /// <summary>V13.3 mục 15.4: kỳ vắt qua ngày chuyển chế độ xem được nhưng không chốt được mẫu báo cáo tài chính, cả chốt đơn lẫn chốt bộ.</summary>
+    [Fact]
+    public async Task Statements_AreNotFrozenAcrossTheConversionDate()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var (to, year, _, _) = await CompanyAsync(h, s);
+        await ConvertAsync(h, s, Input(await s.Regimes.ProposeAsync(h.Admin, to, year), to, year));
+        async Task<Guid> Draft(string code) => (await s.Reports.SaveDraftAsync(h.Preparer, new ReportDefinitionInput(code, code, "Kiểm thử", null, [new("10", "Số", "0")], []))).Id;
+        var (b01, b02, own) = (await Draft("B01-DN"), await Draft("B02-DN"), await Draft("QUANTRI"));
+        DateOnly from = new(2025, 7, 1), end = new(2026, 6, 30);
+        async Task<PackageItem> Seen(Guid id) => new(id, ReportService.ResultHash(await s.Reports.RunAsync(h.Approver, id, from, end)));
+        PackageItem[] items = [await Seen(b01), await Seen(b02)];
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Reports.SnapshotAsync(h.Approver, b02, from, end, null, null, "x", items[1].ExpectedHash)));
+        s.Db.ChangeTracker.Clear();
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Reports.SnapshotPackageAsync(h.Approver, items, from, end, null, null, "x")));
+        s.Db.ChangeTracker.Clear();
+        Assert.Contains((await s.Reports.PlanPackageAsync(h.Auditor, [b01, b02], from, end, null, false)).Blocking, x => x.Contains("vắt qua ngày chuyển chế độ"));
+        await s.Reports.SnapshotAsync(h.Approver, own, from, end, null, null, "mẫu quản trị vẫn chốt được");
+    }
+
     [Fact]
     public async Task Conversion_KeepsOldBooks_CarriesEveryBalance_AndRestatesComparatives()
     {
@@ -270,7 +291,7 @@ public class RegimeChangeTests
         var o = await overview.OverviewAsync(h.Auditor, new(2026, 12, 31));
         Assert.Empty(o.IncomeMissingLines);
         Assert.Equal((1_200m, 966m, 234m), (o.Income.Sum(i => i.Revenue), o.Income.Sum(i => i.Cost), o.Income.Sum(i => i.Profit)));
-        Assert.Contains(o.CostBreakdown, c => c is { Name: "Chi phí quản lý kinh doanh", Amount: 200 });
+        Assert.Contains(o.CostBreakdown, c => c is { Name: "Chi phí quản lý kinh doanh", Amount.Total: 200 });
 
         // B01a không phân loại ngắn hạn: hệ số thanh toán để trống, không lấy nhầm mã số.
         var a = await new FinancialAnalysisService(s.Reports).AnalyseAsync(h.Auditor, new(2026, 1, 1), new(2026, 12, 31));

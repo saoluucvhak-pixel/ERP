@@ -21,10 +21,10 @@ function Axes({ labels, min, max }: { labels: string[]; min: number; max: number
   </>
 }
 
-export interface Series { name: string; color: string; values: number[] }
+export interface Series { name: string; color: string; /** null: tháng chưa có số (thiếu mẫu, chỉ tiêu lỗi); không vẽ thành 0. */ values: (number | null)[] }
 
 export function BarChart({ labels, series, label }: { labels: string[]; series: Series[]; label: string }) {
-  const all = series.flatMap(s => s.values)
+  const all = series.flatMap(s => s.values).filter(v => v !== null)
   const max = niceMax(Math.max(0, ...all)); const min = Math.min(0, ...all) < 0 ? -niceMax(-Math.min(...all)) : 0
   const y = (v: number) => T + (H - T - B) * (1 - (v - min) / (max - min || 1))
   const band = (W - L - R) / labels.length; const bw = Math.min(26, (band - 8) / series.length)
@@ -32,15 +32,23 @@ export function BarChart({ labels, series, label }: { labels: string[]; series: 
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} style={{ width: '100%', height: 'auto' }}>
       <Axes labels={labels} min={min} max={max} />
       {labels.map((_, i) => series.map((s, j) => {
-        const v = s.values[i] ?? 0; const x = L + band * i + band / 2 - (bw * series.length) / 2 + bw * j
+        const v = s.values[i]; if (v == null) return null
+        const x = L + band * i + band / 2 - (bw * series.length) / 2 + bw * j
         return <rect key={`${i}-${j}`} x={x} y={Math.min(y(v), y(0))} width={bw - 2} height={Math.abs(y(v) - y(0))} fill={s.color} rx="2"><title>{`${s.name} ${labels[i]}: ${tick(v)}`}</title></rect>
       }))}
     </svg>
   )
 }
 
+/** Cắt đường tại tháng chưa có số, không nối thẳng qua. */
+function segments(values: (number | null)[]): [number, number][][] {
+  const out: [number, number][][] = [[]]
+  values.forEach((v, i) => { if (v == null) out.push([]); else out[out.length - 1].push([i, v]) })
+  return out.filter(x => x.length > 1)
+}
+
 export function LineChart({ labels, series, label }: { labels: string[]; series: Series[]; label: string }) {
-  const all = series.flatMap(s => s.values)
+  const all = series.flatMap(s => s.values).filter(v => v !== null)
   const max = niceMax(Math.max(0, ...all)); const min = Math.min(0, ...all) < 0 ? -niceMax(-Math.min(...all)) : 0
   const y = (v: number) => T + (H - T - B) * (1 - (v - min) / (max - min || 1))
   const band = (W - L - R) / labels.length
@@ -48,8 +56,8 @@ export function LineChart({ labels, series, label }: { labels: string[]; series:
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} style={{ width: '100%', height: 'auto' }}>
       <Axes labels={labels} min={min} max={max} />
       {series.map(s => <g key={s.name}>
-        <polyline fill="none" stroke={s.color} strokeWidth="2" points={s.values.map((v, i) => `${L + band * i + band / 2},${y(v)}`).join(' ')} />
-        {s.values.map((v, i) => <circle key={i} cx={L + band * i + band / 2} cy={y(v)} r="3.5" fill="var(--panel)" stroke={s.color} strokeWidth="2"><title>{`${s.name} ${labels[i]}: ${tick(v)}`}</title></circle>)}
+        {segments(s.values).map((seg, k) => <polyline key={k} fill="none" stroke={s.color} strokeWidth="2" points={seg.map(([i, v]) => `${L + band * i + band / 2},${y(v)}`).join(' ')} />)}
+        {s.values.map((v, i) => v == null ? null : <circle key={i} cx={L + band * i + band / 2} cy={y(v)} r="3.5" fill="var(--panel)" stroke={s.color} strokeWidth="2"><title>{`${s.name} ${labels[i]}: ${tick(v)}`}</title></circle>)}
       </g>)}
     </svg>
   )

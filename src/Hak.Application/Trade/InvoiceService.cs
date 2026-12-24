@@ -43,8 +43,14 @@ public sealed record PriceDifferenceWarning(int LineNo, string ReceiptNumber, de
     public const string UninvoicedLine = "UninvoicedLine";
 }
 
+/// <summary>
+/// Dòng phiếu kho chưa lập đủ hóa đơn TẠI NGÀY báo cáo. <c>InvoicedQuantity</c> / <c>RemainingQuantity</c>: theo hóa đơn đã ghi sổ và còn hiệu lực tại ngày đó.
+/// <c>AvailableNow</c>: lượng còn lập được hóa đơn hôm nay (trừ cả hóa đơn ghi sau ngày báo cáo và hóa đơn nháp <c>DraftQuantity</c>). <c>RemainingValue</c>: chỉ chiều mua, phần hàng về chưa có hóa đơn còn treo tại ngày đó.
+/// <c>HistoryIncomplete</c>: có hóa đơn đã đảo nhưng không tìm thấy bút toán đảo, nên chưa kết luận được số tại ngày.
+/// </summary>
 public sealed record UninvoicedLine(Guid StockDocumentId, string StockDocumentNumber, DateOnly PostingDate, int LineNo, Guid ItemId, string ItemCode,
-    decimal Quantity, decimal InvoicedQuantity, decimal? Bdmt, Guid? PartnerId, decimal RemainingQuantity);
+    decimal Quantity, decimal InvoicedQuantity, decimal? Bdmt, Guid? PartnerId, decimal RemainingQuantity,
+    string ItemName, string Unit, decimal? RemainingValue, decimal DraftQuantity, decimal AvailableNow, bool HistoryIncomplete);
 
 /// <summary>
 /// Purchase and sales invoices (master prompt §12–13). Account roles used (company configuration, never hard-coded):
@@ -391,7 +397,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                                   join o in db.ProductionOrders.AsNoTracking() on i.OrderId equals o.Id
                                   join d in db.StockDocuments.AsNoTracking() on i.StockDocumentId equals d.Id
                                   join l in db.StockDocumentLines.AsNoTracking() on d.Id equals l.DocumentId
-                                  where o.CompanyId == ctx.CompanyId && finishedStatuses.Contains(o.Status) && d.Status == StockDocumentStatus.Posted
+                                  where i.Kind == ProductionDocumentKind.MaterialIssue && o.CompanyId == ctx.CompanyId && finishedStatuses.Contains(o.Status) && d.Status == StockDocumentStatus.Posted
                                         && d.PostingDate >= firstReceipt && itemIds.Contains(l.ItemId)
                                   select o.Number).Distinct().OrderBy(n => n).ToListAsync();
             if (consumed.Count > 0)
@@ -605,7 +611,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             var itemId = g.First().ItemId!.Value;
             if (!await db.Items.AnyAsync(i => i.Id == itemId && i.IsService)) continue;
             var number = await db.TradeOrders.AsNoTracking().Where(o => o.Id == g.Key.OrderId).Select(o => o.Number).FirstAsync();
-            await ServiceAcceptanceService.CheckInvoiceAgainstAcceptanceAsync(db, g.Key.OrderId, g.Key.LineNo, number, g.Sum(x => x.BasisQuantity), inv.ReplacesInvoiceId ?? inv.Id);
+            await ServiceAcceptanceService.CheckInvoiceAgainstAcceptanceAsync(db, g.Key.OrderId, g.Key.LineNo, number, g.Sum(x => x.BasisQuantity), inv.Id, inv.ReplacesInvoiceId);
         }
         foreach (var g in inv.Lines.Where(x => x.StockDocumentId is not null && x.StockLineNo is not null)
                      .GroupBy(x => (Doc: x.StockDocumentId!.Value, LineNo: x.StockLineNo!.Value)).Where(g => g.Count() > 1))
@@ -647,21 +653,25 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             throw new DomainException(ErrorCodes.OverInvoiced, $"Phiếu {docNumber} dòng {lineNo}: đã lập hóa đơn {used}, thêm {wanted} vượt số lượng {lineQty}.");
     }
 
-    /// <summary>Dòng hóa đơn đang giữ số lượng nguồn: hóa đơn nháp và đã ghi sổ, trừ hóa đơn đang bị thay thế (không tính hai lần cùng hóa đơn thay thế). Một định nghĩa dùng chung cho kiểm soát lẫn báo cáo.</summary>
-    private IQueryable<CommercialInvoiceLine> LiveInvoiceLines(Guid companyId, Guid? excludeInvoice = null, Guid? alsoExclude = null)
+    private sealed class HoldRow { public Guid Doc; public int LineNo; public Guid InvoiceId; public Guid Root; public decimal? Quantity; public bool Draft; }
+
+    /// <summary>Dòng hóa đơn đang giữ số lượng nguồn: hóa đơn nháp và đã ghi sổ. Cộng bằng <see cref="SourceHolds.Held"/> để nháp thay thế và hóa đơn gốc không bị tính hai lần. Một định nghĩa dùng chung cho kiểm soát lẫn màn chọn nguồn.</summary>
+    private IQueryable<HoldRow> LiveInvoiceLines(Guid companyId, Guid? excludeInvoice = null, Guid? alsoExclude = null)
         => from l in db.CommercialInvoiceLines
            join i in db.CommercialInvoices on l.InvoiceId equals i.Id
-           where l.CompanyId == companyId && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted) && i.Id != excludeInvoice && i.Id != alsoExclude
-                 && !db.CommercialInvoices.Any(r => r.ReplacesInvoiceId == i.Id && r.Status == InvoiceStatus.Draft && r.Id != excludeInvoice)
-           select l;
+           where l.CompanyId == companyId && l.StockDocumentId != null && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted) && i.Id != excludeInvoice && i.Id != alsoExclude
+           select new HoldRow { Doc = l.StockDocumentId!.Value, LineNo = l.StockLineNo ?? 0, InvoiceId = i.Id, Quantity = l.StockQuantity, Draft = i.Status == InvoiceStatus.Draft,
+               Root = i.Status == InvoiceStatus.Draft && i.ReplacesInvoiceId != null ? i.ReplacesInvoiceId.Value : i.Id };
+
+    private static decimal Held(IEnumerable<HoldRow> rows) => SourceHolds.Held(rows.Select(x => new SourceHold(x.InvoiceId, x.Root, x.Quantity ?? 0)));
 
     /// <summary>Quantity of a stock line already on Draft or Posted invoices (cancelled/reversed invoices release it).</summary>
     private async Task<decimal> InvoicedQuantityAsync(Guid companyId, Guid docId, int lineNo, Guid? excludeInvoice, Guid? alsoExclude = null)
     {
-        var rows = await LiveInvoiceLines(companyId, excludeInvoice, alsoExclude).Where(l => l.StockDocumentId == docId && l.StockLineNo == lineNo).Select(l => l.StockQuantity).ToListAsync();
+        var rows = await LiveInvoiceLines(companyId, excludeInvoice, alsoExclude).Where(l => l.Doc == docId && l.LineNo == lineNo).ToListAsync();
         var pending = db.CommercialInvoiceLines.Local.Where(l => l.StockDocumentId == docId && l.StockLineNo == lineNo && db.Entry(l).State == EntityState.Added && l.InvoiceId != excludeInvoice)
             .Sum(l => l.StockQuantity ?? 0);
-        return rows.Sum(x => x ?? 0) + pending;
+        return Held(rows) + pending;
     }
 
     private async Task<decimal> ActiveBdmtAsync(Guid companyId, Guid docId, string docNumber, int lineNo)

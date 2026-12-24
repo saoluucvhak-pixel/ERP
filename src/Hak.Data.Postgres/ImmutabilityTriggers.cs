@@ -431,6 +431,12 @@ internal static class ImmutabilityTriggers
         yield return "DROP TRIGGER IF EXISTS trg_regime_changes_frozen ON regime_changes;";
     }
 
+    /// <summary>Bộ báo cáo đã chốt (Phase39): không sửa, không xóa.</summary>
+    public static IEnumerable<string> ReportPackageStatements()
+    {
+        yield return "CREATE TRIGGER trg_report_packages_append_only BEFORE UPDATE OR DELETE ON report_packages FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+    }
+
     public static IEnumerable<string> TaxDownStatements()
     {
         foreach (var t in TaxAppendOnly) yield return $"DROP TRIGGER IF EXISTS trg_{t}_append_only ON {t};";

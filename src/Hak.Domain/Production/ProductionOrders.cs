@@ -91,13 +91,25 @@ public sealed class ProductionOrder
     }
 }
 
-/// <summary>Phiếu xuất kho nguyên vật liệu gắn với lệnh sản xuất (bảng production_material_issues; số lượng, giá vốn lấy từ phiếu kho).</summary>
+/// <summary>Vai trò của phiếu kho trong lệnh sản xuất.</summary>
+public enum ProductionDocumentKind
+{
+    /// <summary>Xuất nguyên vật liệu cho lệnh.</summary>
+    MaterialIssue = 1,
+    /// <summary>Nhập lại nguyên vật liệu thừa, theo giá đã xuất cho lệnh.</summary>
+    MaterialReturn = 2,
+    /// <summary>Nhập thành phẩm từng đợt theo giá thành kế hoạch, trước khi hoàn thành lệnh. Phiếu của lần hoàn thành nằm ở <see cref="ProductionOrder.ReceiptDocumentId"/>.</summary>
+    Output = 3,
+}
+
+/// <summary>Phiếu kho gắn với lệnh sản xuất: xuất, trả nguyên vật liệu và nhập thành phẩm từng đợt (bảng production_material_issues; số lượng, giá vốn lấy từ phiếu kho).</summary>
 public sealed class ProductionOrderIssue
 {
     public Guid Id { get; set; }
     public Guid CompanyId { get; set; }
     public Guid OrderId { get; set; }
     public Guid StockDocumentId { get; set; }
+    public ProductionDocumentKind Kind { get; set; } = ProductionDocumentKind.MaterialIssue;
 }
 
 /// <summary>Báo công: giờ nhân công và giờ máy thực tế tại một tổ xưởng (bảng production_labor_confirmations); đơn giá chốt tại thời điểm báo.</summary>

@@ -21,6 +21,8 @@ export interface NavIntent {
   list?: { ids?: string[]; status?: string; from?: string; to?: string }
   /** Sổ chi tiết: tài khoản và khoảng ngày. */
   ledger?: { accountId: string; from: string; to: string }
+  /** Báo cáo theo mẫu: mẫu và kỳ cần chạy (màn đích tự chạy lại, không nhận số). */
+  report?: { definitionId: string; from: string; to: string }
   /** Thiết lập: tab cần mở. */
   setupTab?: string
   /** Thu/Chi tiền: loại chứng từ (CR, CP, BR, BP) và nghiệp vụ (businessEvent). */

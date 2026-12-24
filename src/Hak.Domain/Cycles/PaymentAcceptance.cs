@@ -26,7 +26,7 @@ public sealed class PaymentAcceptance
     public Guid PartnerId { get; set; }
     /// <summary>Dòng công nợ phải trả của hóa đơn (tài khoản AP_TRADE, bên Có) mà lệnh thanh toán sẽ tất toán.</summary>
     public Guid SettleJournalLineId { get; set; }
-    /// <summary>Số còn phải trả tại thời điểm chấp nhận (VND).</summary>
+    /// <summary>Số được chấp nhận chi: cả số còn phải trả lúc chấp nhận, hoặc một phần của nó (VND).</summary>
     public decimal Amount { get; set; }
     public DateOnly? DueDate { get; set; }
     public PaymentAcceptanceStatus Status { get; set; } = PaymentAcceptanceStatus.Pending;

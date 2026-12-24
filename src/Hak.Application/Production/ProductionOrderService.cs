@@ -35,7 +35,12 @@ public sealed record ProductionOrderRow(Guid Id, string Number, Guid ItemId, str
 public sealed record ConfirmationRow(Guid Id, DateOnly WorkDate, string WorkCenterCode, string WorkCenterName, decimal LaborHours, decimal MachineHours, decimal LaborCost, decimal OverheadCost,
     string? Note, bool Voided, string? VoidReason);
 
-public sealed record OrderIssueRow(Guid StockDocumentId, string Number, StockDocumentStatus Status, DateOnly Date);
+/// <summary>Phiếu kho của lệnh. <c>Quantity</c> chỉ có với phiếu nhập thành phẩm (một mặt hàng); <c>Value</c> là giá trị trên phiếu nhập, phiếu xuất do kho tính giá.</summary>
+public sealed record OrderIssueRow(Guid StockDocumentId, string Number, StockDocumentStatus Status, DateOnly Date, ProductionDocumentKind Kind, decimal? Quantity, decimal? Value);
+
+/// <summary>Nguyên vật liệu còn trả lại kho được: đã xuất và ghi sổ trừ phần đã trả (kể cả phiếu trả nháp), giá trị tương ứng theo giá đã xuất cho lệnh.</summary>
+public sealed record ReturnableRow(Guid RawItemId, string Code, string Name, string Unit, decimal Quantity, decimal? Value);
+public sealed record MaterialReturnLine(Guid RawItemId, decimal Quantity);
 
 /// <summary>
 /// Chu trình sản xuất theo tài liệu thiết kế (định mức → lệnh sản xuất → xuất nguyên vật liệu → báo công → nhập thành phẩm → giá thành).
@@ -235,6 +240,79 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
         });
     }
 
+    public async Task<IReadOnlyList<ReturnableRow>> ReturnableAsync(SessionContext ctx, Guid orderId)
+    {
+        ctx.Require(Permissions.ReportView);
+        await LoadAsync(ctx, orderId, tracking: false);
+        return await ReturnableCoreAsync(orderId);
+    }
+
+    /// <summary>
+    /// Lập phiếu nhập lại nguyên vật liệu thừa (Nháp): giá trị theo giá bình quân đã xuất cho lệnh, trả hết thì lấy trọn phần còn lại; đối ứng TK dở dang nên giảm đúng chi phí của lệnh.
+    /// Kho bình quân cuối tháng chưa tính giá thì chưa có giá để trả, không tự lấy giá 0.
+    /// </summary>
+    public async Task<StockDocument> CreateReturnAsync(SessionContext ctx, Guid orderId, IReadOnlyList<MaterialReturnLine> lines, DateOnly date)
+    {
+        ctx.Require(Permissions.ProductionManage);
+        ctx.Require(Permissions.StockDocument);
+        if (lines.Count == 0) throw new DomainException(ErrorCodes.ValidationFailed, "Chưa nhập nguyên vật liệu trả lại.");
+        if (lines.Select(l => l.RawItemId).Distinct().Count() != lines.Count) throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi nguyên vật liệu chỉ có một dòng trong phiếu trả.");
+        if (lines.Any(l => l.Quantity <= 0 || !MoneyMath.HasAtMostDecimals(l.Quantity, MoneyMath.StorageScale))) throw new DomainException(ErrorCodes.ValidationFailed, "Số lượng trả lại phải lớn hơn 0 (tối đa 4 chữ số thập phân).");
+        return await db.InTransactionAsync(async () =>
+        {
+            var o = await LoadAsync(ctx, orderId);
+            if (o.Status != ProductionOrderStatus.InProgress) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Lệnh {o.Number} không ở trạng thái đang sản xuất; không trả nguyên vật liệu.");
+            var left = (await ReturnableCoreAsync(orderId)).ToDictionary(r => r.RawItemId);
+            var firstIssue = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id
+                                    where i.OrderId == orderId && i.Kind == ProductionDocumentKind.MaterialIssue && d.Status == StockDocumentStatus.Posted select (DateOnly?)d.PostingDate).MinAsync();
+            if (firstIssue is { } f && date < f) throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày trả không được trước ngày xuất nguyên vật liệu {f.Vn()}.");
+            var dp = await DecimalsAsync(ctx.CompanyId);
+            var input = new List<StockLineInput>();
+            var wip = (await db.CostObjects.AsNoTracking().FirstAsync(c => c.Id == o.CostObjectId)).WipAccountId;
+            foreach (var l in lines)
+            {
+                if (!left.TryGetValue(l.RawItemId, out var r) || l.Quantity > r.Quantity)
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Số trả lại {l.Quantity.Vn()} vượt số còn trả được {(r?.Quantity ?? 0).Vn()}{(r is null ? "" : $" {r.Unit} {r.Code}")} của lệnh {o.Number}.");
+                if (r.Value is not { } value)
+                    throw new DomainException(ErrorCodes.CostingPending, $"{r.Code}: phiếu xuất cho lệnh chưa có giá xuất. Tính giá xuất kho tháng đó ở màn Kho rồi mới lập phiếu trả.");
+                input.Add(new StockLineInput(l.RawItemId, l.Quantity, l.Quantity == r.Quantity ? value : Math.Round(value * l.Quantity / r.Quantity, dp, MidpointRounding.AwayFromZero), wip));
+            }
+            var doc = await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Receipt, o.WarehouseId, date, date, $"Nhập lại nguyên vật liệu thừa của lệnh sản xuất {o.Number}", input));
+            return await LinkAsync(ctx, o, doc, ProductionDocumentKind.MaterialReturn, "production_order.return");
+        });
+    }
+
+    /// <summary>
+    /// Nhập thành phẩm một đợt khi lệnh còn đang chạy (phiếu Nháp), theo giá thành kế hoạch của đối tượng tính giá thành như phiếu nhập thành phẩm thường.
+    /// Chênh lệch với giá thành thực tế được phân bổ lại khi hoàn thành lệnh.
+    /// </summary>
+    public async Task<StockDocument> CreateOutputAsync(SessionContext ctx, Guid orderId, decimal quantity, DateOnly date)
+    {
+        ctx.Require(Permissions.ProductionManage);
+        ctx.Require(Permissions.StockDocument);
+        if (quantity <= 0 || !MoneyMath.HasAtMostDecimals(quantity, MoneyMath.StorageScale)) throw new DomainException(ErrorCodes.ValidationFailed, "Số lượng thành phẩm nhập đợt này phải lớn hơn 0.");
+        return await db.InTransactionAsync(async () =>
+        {
+            var o = await LoadAsync(ctx, orderId);
+            if (o.Status != ProductionOrderStatus.InProgress) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Lệnh {o.Number} không ở trạng thái đang sản xuất; không nhập thành phẩm từng đợt.");
+            var obj = await db.CostObjects.AsNoTracking().FirstAsync(c => c.Id == o.CostObjectId);
+            var value = Math.Round(quantity * obj.PlannedUnitCost, await DecimalsAsync(ctx.CompanyId), MidpointRounding.AwayFromZero);
+            if (value <= 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Đối tượng {obj.Code} chưa có giá thành kế hoạch nên chưa có giá để nhập thành phẩm từng đợt. Hoàn thành lệnh một lần, hoặc dùng đối tượng có giá thành kế hoạch.");
+            var doc = await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Receipt, o.WarehouseId, date, date, $"Nhập thành phẩm từng đợt lệnh sản xuất {o.Number}",
+                [new StockLineInput(o.ItemId, quantity, value, obj.WipAccountId)]));
+            return await LinkAsync(ctx, o, doc, ProductionDocumentKind.Output, "production_order.output");
+        });
+    }
+
+    private async Task<StockDocument> LinkAsync(SessionContext ctx, ProductionOrder o, StockDocument doc, ProductionDocumentKind kind, string action)
+    {
+        db.ProductionOrderIssues.Add(new ProductionOrderIssue { Id = Ids.New(), CompanyId = ctx.CompanyId, OrderId = o.Id, StockDocumentId = doc.Id, Kind = kind });
+        o.RowVersion++;
+        await audit.AppendAsync(ctx.CompanyId, ctx, action, "production_order", o.Id.ToString(), new { o.Number, doc = doc.Number }, o.RowVersion);
+        await db.SaveChangesAsync();
+        return doc;
+    }
+
     public async Task<ProductionConfirmation> ConfirmWorkAsync(SessionContext ctx, Guid orderId, Guid workCenterId, DateOnly date, decimal laborHours, decimal machineHours, string? note)
     {
         ctx.Require(Permissions.ProductionManage);
@@ -306,7 +384,11 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
             if (o.Status != ProductionOrderStatus.InProgress) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Lệnh {o.Number} chưa có sản xuất phát sinh hoặc đã hoàn thành.");
             var drafts = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id
                                 where i.OrderId == o.Id && d.Status == StockDocumentStatus.Draft select d.Number).ToListAsync();
-            if (drafts.Count > 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Còn phiếu xuất nguyên vật liệu chưa ghi sổ: {string.Join(", ", drafts)}. Ghi sổ hoặc hủy trước khi hoàn thành lệnh.");
+            if (drafts.Count > 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Còn phiếu kho của lệnh chưa ghi sổ: {string.Join(", ", drafts)}. Ghi sổ hoặc hủy trước khi hoàn thành lệnh.");
+            var batches = await OutputsAsync(o.Id);
+            var received = batches.Sum(b => b.Quantity);
+            if (actualQuantity < received) throw new DomainException(ErrorCodes.ValidationFailed, $"Tổng thành phẩm {actualQuantity.Vn()} nhỏ hơn số đã nhập từng đợt {received.Vn()}. Nhập tổng số của cả lệnh, gồm các đợt đã nhập.");
+            if (batches.Count > 0 && date < batches.Max(b => b.Date)) throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày hoàn thành không được trước đợt nhập thành phẩm gần nhất {batches.Max(b => b.Date).Vn()}.");
             var sheet = await CostSheetCoreAsync(ctx.CompanyId, o, actualQuantity, true, requireCosted: true);
             // Phiếu nhập thành phẩm phải ghi được vào kho của lệnh: kho đã tính giá bình quân tháng thì chỉ nhận phiếu của tháng sau.
             if (await db.CostingRuns.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId && r.WarehouseId == o.WarehouseId && r.Status == CostingRunStatus.Active && r.PeriodEnd >= date).MaxAsync(r => (DateOnly?)r.PeriodEnd) is { } costedTo)
@@ -326,18 +408,89 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
                     $"Phân bổ chi phí chế biến lệnh sản xuất {o.Number}", gl, SourceSystem: AllocationSource, SourceId: o.Id.ToString()));
                 o.AllocationVoucherId = v.Id;
             }
-            var receipt = await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Receipt, o.WarehouseId, date, date, $"Nhập thành phẩm lệnh sản xuất {o.Number}",
-                [new StockLineInput(o.ItemId, actualQuantity, sheet.TotalCost, obj.WipAccountId)]));
-            o.ReceiptDocumentId = receipt.Id;
+            // Giá thành chia đều theo số lượng cho các đợt đã nhập và phần nhập lần này; phần chia khớp đúng tổng.
+            var last = actualQuantity - received;
+            var shares = ProductionCostService.Spread(sheet.TotalCost, batches.Select(b => b.Quantity).Append(last).ToList(), await DecimalsAsync(ctx.CompanyId));
+            await RevalueOutputsAsync(ctx, o, obj, batches, shares, date);
+            StockDocument? receipt = null;
+            if (last > 0)
+                receipt = await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Receipt, o.WarehouseId, date, date, $"Nhập thành phẩm lệnh sản xuất {o.Number}",
+                    [new StockLineInput(o.ItemId, last, shares[^1], obj.WipAccountId)]));
+            o.ReceiptDocumentId = receipt?.Id ?? batches[^1].DocumentId;
             o.ActualQuantity = actualQuantity; o.CompletedDate = date;
             o.MaterialCost = sheet.MaterialCost; o.LaborCost = sheet.LaborCost; o.OverheadCost = sheet.OverheadCost; o.TotalCost = sheet.TotalCost;
             o.UnitCost = Math.Round(sheet.TotalCost / actualQuantity, 4, MidpointRounding.AwayFromZero);
             o.Status = ProductionOrderStatus.Completed; o.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "production_order.complete", "production_order", o.Id.ToString(),
-                new { o.Number, actualQuantity, sheet.MaterialCost, sheet.LaborCost, sheet.OverheadCost, sheet.TotalCost, o.UnitCost, receipt = receipt.Number }, o.RowVersion);
+                new { o.Number, actualQuantity, sheet.MaterialCost, sheet.LaborCost, sheet.OverheadCost, sheet.TotalCost, o.UnitCost, receipt = receipt?.Number, batches = batches.Count }, o.RowVersion);
             await db.SaveChangesAsync();
             return o;
         });
+    }
+
+    private sealed record OutputBatch(Guid DocumentId, int LineNo, DateOnly Date, decimal Quantity, decimal Value);
+
+    /// <summary>Các đợt thành phẩm đã ghi sổ của lệnh, giá trị gồm cả điều chỉnh giá thành cuối kỳ đã ghi.</summary>
+    private async Task<IReadOnlyList<OutputBatch>> OutputsAsync(Guid orderId)
+    {
+        var moves = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id join m in db.StockMovements on d.Id equals m.DocumentId
+                           where i.OrderId == orderId && i.Kind == ProductionDocumentKind.Output && d.Status == StockDocumentStatus.Posted && m.ReversesMovementId == null
+                           orderby m.Sequence select new { m.Id, m.DocumentId, m.LineNo, m.MovementDate, m.Quantity }).AsNoTracking().ToListAsync();
+        var ids = moves.Select(m => m.Id).ToList();
+        var docs = moves.Select(m => m.DocumentId).ToList();
+        var values = await db.StockValuations.AsNoTracking().Where(v => ids.Contains(v.MovementId) && v.VoidedAt == null).ToDictionaryAsync(v => v.MovementId, v => v.Value);
+        // Phần chênh lệch kỳ trước đã ghi nằm ở sổ kho (còn tồn) và giá vốn (đã xuất); số của cả hai phần lấy ở lần tính giá thành.
+        var booked = await BookedDifferencesAsync(orderId, moves.Select(m => m.MovementDate).ToList());
+        return moves.Select(m => new OutputBatch(m.DocumentId, m.LineNo, m.MovementDate, m.Quantity, values.GetValueOrDefault(m.Id) + booked.GetValueOrDefault(m.Id))).ToList();
+    }
+
+    /// <summary>Chênh lệch giá thành cuối kỳ đã ghi cho từng phiếu nhập thành phẩm, chia lại đúng cách lần tính giá thành đã chia.</summary>
+    private async Task<Dictionary<Guid, decimal>> BookedDifferencesAsync(Guid orderId, IReadOnlyList<DateOnly> dates)
+    {
+        var result = new Dictionary<Guid, decimal>();
+        if (dates.Count == 0) return result;
+        var (first, last) = (dates.Min(), dates.Max());
+        var o = await db.ProductionOrders.AsNoTracking().FirstAsync(x => x.Id == orderId);
+        var obj = await db.CostObjects.AsNoTracking().FirstAsync(c => c.Id == o.CostObjectId);
+        var runs = await db.ProductionCostRuns.AsNoTracking().Where(r => r.CostObjectId == obj.Id && r.Status == ProductionRunStatus.Active && r.PeriodStart <= last && r.PeriodEnd >= first).ToListAsync();
+        foreach (var run in runs)
+        {
+            var receipts = await ProductionCostService.ReceiptsAsync(db, o.CompanyId, obj, run.PeriodStart, run.PeriodEnd);
+            if (receipts.Sum(r => r.Quantity) != run.OutputQuantity)
+                throw new DomainException(ErrorCodes.PeriodCosted, $"Phiếu nhập thành phẩm kỳ {run.PeriodStart:MM/yyyy} đã đổi sau lần tính giá thành {obj.Code}; hủy lần tính đó và tính lại trước khi hoàn thành lệnh.");
+            var shares = ProductionCostService.Spread(run.Difference, receipts.Select(r => r.Quantity).ToList(), await DecimalsAsync(o.CompanyId));
+            for (var i = 0; i < receipts.Count; i++) result[receipts[i].Id] = shares[i];
+        }
+        return result;
+    }
+
+    /// <summary>Đưa các đợt đã nhập theo giá kế hoạch về giá thành thực tế: phần còn tồn vào tồn kho, phần đã xuất vào giá vốn (chính sách chênh lệch giá chị xác nhận 15/10/2026), đối ứng dở dang.</summary>
+    private async Task RevalueOutputsAsync(SessionContext ctx, ProductionOrder o, CostObject obj, IReadOnlyList<OutputBatch> batches, decimal[] targets, DateOnly date)
+    {
+        decimal inStock = 0, issued = 0;
+        for (var i = 0; i < batches.Count; i++)
+        {
+            var difference = targets[i] - batches[i].Value;
+            if (difference == 0) continue;
+            var split = await stock.AdjustReceiptValueAsync(ctx, batches[i].DocumentId, batches[i].LineNo, difference, date, o.Id, $"Giá thành thực tế lệnh {o.Number}");
+            inStock += split.InStockPart; issued += split.IssuedPart;
+            await db.SaveChangesAsync();
+        }
+        if (inStock == 0 && issued == 0) return;
+        var item = await db.Items.AsNoTracking().FirstAsync(i => i.Id == o.ItemId);
+        var label = $"Giá thành lệnh {o.Number}";
+        var gl = new List<VoucherLineInput>();
+        if (inStock != 0) gl.Add(new VoucherLineInput(item.InventoryAccountId!.Value, inStock > 0 ? Side.Debit : Side.Credit, Math.Abs(inStock), Description: $"{label}: thành phẩm còn tồn"));
+        if (issued != 0)
+        {
+            var cogs = (await db.AccountRoleMappings.AsNoTracking().FirstOrDefaultAsync(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "COGS"))?.AccountId
+                       ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, "Chưa ánh xạ vai trò tài khoản COGS.");
+            gl.Add(new VoucherLineInput(cogs, issued > 0 ? Side.Debit : Side.Credit, Math.Abs(issued), Description: $"{label}: thành phẩm đã xuất"));
+        }
+        var total = inStock + issued;
+        if (total != 0) gl.Add(new VoucherLineInput(obj.WipAccountId, total > 0 ? Side.Credit : Side.Debit, Math.Abs(total), Description: $"{label}: chênh lệch so với giá kế hoạch"));
+        await engine.PostSystemVoucherAsync(ctx, new VoucherInput(VoucherTypes.InventoryCosting, date, date, $"Điều chỉnh giá thành các đợt đã nhập của lệnh {o.Number}", gl,
+            SourceSystem: AllocationSource, SourceId: $"{o.Id}:outputs"));
     }
 
     /// <summary>Đóng lệnh sau khi phiếu nhập thành phẩm đã ghi sổ: khóa mọi thay đổi.</summary>
@@ -381,7 +534,10 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
         ctx.Require(Permissions.ReportView);
         await LoadAsync(ctx, orderId, tracking: false);
         return await (from i in db.ProductionOrderIssues.AsNoTracking() join d in db.StockDocuments on i.StockDocumentId equals d.Id
-                      where i.OrderId == orderId orderby d.DocumentDate, d.Number select new OrderIssueRow(d.Id, d.Number, d.Status, d.DocumentDate)).ToListAsync();
+                      where i.OrderId == orderId orderby d.DocumentDate, d.Number 
+                      select new OrderIssueRow(d.Id, d.Number, d.Status, d.DocumentDate, i.Kind,
+                          i.Kind == ProductionDocumentKind.Output ? d.Lines.Select(l => (decimal?)l.Quantity).FirstOrDefault() : null,
+                          i.Kind == ProductionDocumentKind.Output ? d.Lines.Select(l => l.Amount).FirstOrDefault() : null)).ToListAsync();
     }
 
     // ------------------------------------------------------------ internals
@@ -392,8 +548,27 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
     {
         var rows = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id
                           join l in db.StockDocumentLines on d.Id equals l.DocumentId
-                          where i.OrderId == orderId && d.Status == StockDocumentStatus.Posted select new { l.ItemId, l.Quantity }).ToListAsync();
-        return rows.GroupBy(r => r.ItemId).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity));
+                          where i.OrderId == orderId && i.Kind != ProductionDocumentKind.Output && d.Status == StockDocumentStatus.Posted select new { l.ItemId, l.Quantity, i.Kind }).ToListAsync();
+        return rows.GroupBy(r => r.ItemId).ToDictionary(g => g.Key, g => g.Sum(r => r.Kind == ProductionDocumentKind.MaterialReturn ? -r.Quantity : r.Quantity));
+    }
+
+    private async Task<IReadOnlyList<ReturnableRow>> ReturnableCoreAsync(Guid orderId)
+    {
+        var posted = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id join m in db.StockMovements on d.Id equals m.DocumentId
+                            where i.OrderId == orderId && i.Kind != ProductionDocumentKind.Output && d.Status == StockDocumentStatus.Posted select new { m.Id, m.ItemId, m.Quantity }).AsNoTracking().ToListAsync();
+        var ids = posted.Select(m => m.Id).ToList();
+        var values = (await db.StockValuations.AsNoTracking().Where(v => v.VoidedAt == null && ids.Contains(v.MovementId)).ToListAsync()).GroupBy(v => v.MovementId).ToDictionary(g => g.Key, g => g.Sum(v => v.Value));
+        var drafts = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id join l in db.StockDocumentLines on d.Id equals l.DocumentId
+                            where i.OrderId == orderId && i.Kind == ProductionDocumentKind.MaterialReturn && d.Status == StockDocumentStatus.Draft select new { l.ItemId, l.Quantity, l.Amount }).AsNoTracking().ToListAsync();
+        var itemIds = posted.Select(m => m.ItemId).Distinct().ToList();
+        var items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
+        return posted.GroupBy(m => m.ItemId).Select(g =>
+        {
+            var held = drafts.Where(d => d.ItemId == g.Key).ToList();
+            var known = g.All(m => values.ContainsKey(m.Id));
+            return new ReturnableRow(g.Key, items[g.Key].Code, items[g.Key].Name, items[g.Key].Unit, -g.Sum(m => m.Quantity) - held.Sum(d => d.Quantity),
+                known ? -g.Sum(m => values[m.Id]) - held.Sum(d => d.Amount ?? 0) : null);
+        }).Where(r => r.Quantity > 0).OrderBy(r => r.Code, StringComparer.Ordinal).ToList();
     }
 
     private async Task<CostSheet> CostSheetCoreAsync(Guid companyId, ProductionOrder o, decimal quantity, bool isActual, bool requireCosted)
@@ -415,7 +590,7 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
     private async Task<(decimal Total, IReadOnlyList<MaterialUsageRow> Rows)> MaterialsAsync(Guid companyId, ProductionOrder o, decimal quantity, bool requireCosted)
     {
         var docs = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id
-                          where i.OrderId == o.Id && d.Status == StockDocumentStatus.Posted select d.Id).ToListAsync();
+                          where i.OrderId == o.Id && i.Kind != ProductionDocumentKind.Output && d.Status == StockDocumentStatus.Posted select d.Id).ToListAsync();
         var moves = await db.StockMovements.AsNoTracking().Where(mv => docs.Contains(mv.DocumentId)).ToListAsync();
         var moveIds = moves.Select(mv => mv.Id).ToList();
         var vals = (await db.StockValuations.AsNoTracking().Where(v => v.VoidedAt == null && moveIds.Contains(v.MovementId)).ToListAsync())
@@ -430,8 +605,8 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
         {
             var line = bom.Lines.FirstOrDefault(l => l.RawItemId == id);
             var mine = moves.Where(mv => mv.ItemId == id).ToList();
-            var issuedQty = mine.Sum(mv => Math.Abs(mv.Quantity));
-            var cost = mine.Sum(mv => Math.Abs(vals.GetValueOrDefault(mv.Id)));
+            var issuedQty = -mine.Sum(mv => mv.Quantity);   // phiếu trả mang dấu dương nên tự trừ
+            var cost = -mine.Sum(mv => vals.GetValueOrDefault(mv.Id));
             var standard = line is null ? 0 : StandardQty(line, quantity);
             return new MaterialUsageRow(id, items[id].Code, items[id].Name, items[id].Unit, standard, issuedQty, issuedQty - standard, cost);
         }).OrderBy(r => r.Code, StringComparer.Ordinal).ToList();

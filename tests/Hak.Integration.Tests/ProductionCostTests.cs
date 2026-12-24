@@ -105,6 +105,112 @@ public class ProductionCostTests
         Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => svc.ConfirmWorkAsync(h.Preparer, order.Id, wc.Id, D(3, 11), 1, 0, null)));
     }
 
+    /// <summary>Lệnh đang chạy: 110 tấn gỗ đã xuất (66 triệu), giá thành kế hoạch 700.000/MT.</summary>
+    private static async Task<(ProductionOrderService Svc, ProductionOrder Order, StockDocument Issue)> RunningOrderAsync(Fx fx, Scope s)
+    {
+        var h = fx.H;
+        var svc = new ProductionOrderService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock);
+        await svc.SaveBomAsync(h.Preparer, fx.Chip, [new(fx.Log, 1, 10)], null);
+        await PostDocAsync(s, h, StockDocumentType.Receipt, fx.Wh, fx.Log, 150, 90_000_000, h.Acc["EQUITY"], D(3, 1));
+        var order = await svc.CreateAsync(h.Preparer, new ProductionOrderInput(fx.Chip, fx.Object, fx.Wh, 100, D(3, 2)));
+        await svc.ReleaseAsync(h.Approver, order.Id);
+        var issue = await svc.CreateIssueAsync(h.Preparer, order.Id, null, D(3, 3));
+        await s.Stock.PostDocumentAsync(h.Approver, issue.Id);
+        return (svc, order, issue);
+    }
+
+    /// <summary>V13.3 mục 6.7: trả vật tư thừa giảm đúng chi phí của lệnh; nhập thành phẩm hai đợt, bán giữa chừng, hoàn thành thì mọi đợt cùng một giá thành và dở dang về 0.</summary>
+    [Fact]
+    public async Task Order_ReturnsMaterial_ReceivesOutputInBatches_AndCompletionSettlesEveryBatchAtActualCost()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var fx = await SetupAsync(s, h);
+        var (svc, order, issue) = await RunningOrderAsync(fx, s);
+
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.CreateReturnAsync(h.Preparer, order.Id, [new(fx.Log, 111)], D(3, 5))));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.CreateReturnAsync(h.Preparer, order.Id, [new(fx.Chip, 1)], D(3, 5))));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.CreateReturnAsync(h.Preparer, order.Id, [new(fx.Log, 1)], D(3, 2))));   // trước ngày xuất
+        var back = await svc.CreateReturnAsync(h.Preparer, order.Id, [new(fx.Log, 10)], D(3, 5));
+        Assert.Equal((100m, 60_000_000m), Assert.Single(await svc.ReturnableAsync(h.Auditor, order.Id)) is var left ? (left.Quantity, left.Value!.Value) : default);   // phiếu nháp đã giữ phần của nó
+        Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => s.Stock.ReverseDocumentAsync(h.Approver, issue.Id, D(3, 5), "còn phiếu trả nháp")));
+        s.Db.ChangeTracker.Clear();
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.CompleteAsync(h.Approver, order.Id, 98, D(3, 20))));
+        await s.Stock.PostDocumentAsync(h.Approver, back.Id);
+        Assert.Equal(60_000_000m, await BalanceAsync(s, h.Acc["WIP"]));
+        var need = Assert.Single(await svc.RequirementsAsync(h.Auditor, order.Id));
+        Assert.Equal((100m, 10m), (need.Issued, need.Remaining));
+        Assert.Equal(60_000_000m, (await svc.CostSheetAsync(h.Auditor, order.Id)).MaterialCost);
+
+        var batch = await svc.CreateOutputAsync(h.Preparer, order.Id, 40, D(3, 10));
+        Assert.Equal(28_000_000m, batch.Lines[0].Amount);   // 40 × giá kế hoạch 700.000
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.CompleteAsync(h.Approver, order.Id, 98, D(3, 20))));   // đợt nhập còn nháp
+        await s.Stock.PostDocumentAsync(h.Approver, batch.Id);
+        await PostDocAsync(s, h, StockDocumentType.Issue, fx.Wh, fx.Chip, 10, null, h.Acc["COGS"], D(3, 12));   // bán 10 MT trước khi lệnh xong
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.CompleteAsync(h.Approver, order.Id, 39, D(3, 20))));   // nhỏ hơn số đã nhập
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.CompleteAsync(h.Approver, order.Id, 98, D(3, 9))));    // trước đợt nhập
+
+        var done = await svc.CompleteAsync(h.Approver, order.Id, 98, D(3, 20));
+        Assert.Equal((98m, 60_000_000m), (done.ActualQuantity!.Value, done.TotalCost));
+        // 40/98 × 60 triệu = 24.489.796 → giảm 3.510.204 so với giá tạm: 30/40 còn tồn, 10/40 đã bán.
+        Assert.Equal(7_000_000m - 877_551m, await BalanceAsync(s, h.Acc["COGS"]));
+        var last = await s.Db.StockDocuments.AsNoTracking().Include(d => d.Lines).SingleAsync(d => d.Id == done.ReceiptDocumentId);
+        Assert.Equal((58m, 35_510_204m), (last.Lines[0].Quantity, last.Lines[0].Amount!.Value));
+        await s.Stock.PostDocumentAsync(h.Preparer, last.Id);
+        Assert.Equal(0m, await BalanceAsync(s, h.Acc["WIP"]));
+        Assert.Equal(60_000_000m - 7_000_000m + 877_551m, await BalanceAsync(s, h.Acc["FG"]));
+        Assert.All(await s.Stock.ReconcileAsync(h.Auditor, D(12, 31)), r => Assert.Equal(0m, r.Difference));
+        foreach (var id in new[] { issue.Id, back.Id, batch.Id })
+            Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => s.Stock.ReverseDocumentAsync(h.Approver, id, D(3, 21), "lệnh đã hoàn thành")));
+        s.Db.ChangeTracker.Clear();
+        Assert.Equal(3, (await svc.IssuesAsync(h.Auditor, order.Id)).Count);
+        Assert.Equal(ProductionOrderStatus.Closed, (await svc.CloseAsync(h.Preparer, order.Id)).Status);
+        await LedgerInvariants.AssertAsync(s.Db);
+    }
+
+    /// <summary>Lệnh kéo qua hai kỳ: đợt tháng 3 đã được tính giá thành cuối kỳ, hoàn thành tháng 4 không cộng hai lần phần chênh lệch đã ghi (cả phần đã xuất bán).</summary>
+    [Fact]
+    public async Task Order_AcrossPeriods_DoesNotCountThePeriodEndCostingTwice()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var fx = await SetupAsync(s, h);
+        var (svc, order, _) = await RunningOrderAsync(fx, s);
+        var batch = await svc.CreateOutputAsync(h.Preparer, order.Id, 40, D(3, 10));
+        await s.Stock.PostDocumentAsync(h.Approver, batch.Id);
+        await PostDocAsync(s, h, StockDocumentType.Issue, fx.Wh, fx.Chip, 10, null, h.Acc["COGS"], D(3, 12));
+        // Dở dang 66 − 28 = 38 triệu; để lại 36 triệu → chênh lệch 2 triệu: 1,5 triệu còn tồn, 0,5 triệu đã bán.
+        await new ProductionCostService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock).RunAsync(h.Approver, fx.Object, fx.March, 36_000_000, "Dở dang cuối tháng 3");
+        Assert.Equal(7_500_000m, await BalanceAsync(s, h.Acc["COGS"]));
+
+        var done = await svc.CompleteAsync(h.Approver, order.Id, 100, D(4, 10));
+        await s.Stock.PostDocumentAsync(h.Preparer, done.ReceiptDocumentId!.Value);
+        Assert.Equal(0m, await BalanceAsync(s, h.Acc["WIP"]));
+        // Đợt 40 MT về đúng 26,4 triệu (đang 30 triệu): giảm 3,6 triệu, trong đó 1/4 ở giá vốn.
+        Assert.Equal(6_600_000m, await BalanceAsync(s, h.Acc["COGS"]));
+        Assert.Equal(66_000_000m - 6_600_000m, await BalanceAsync(s, h.Acc["FG"]));
+        Assert.All(await s.Stock.ReconcileAsync(h.Auditor, D(12, 31)), r => Assert.Equal(0m, r.Difference));
+    }
+
+    /// <summary>Nhập đủ bằng các đợt thì hoàn thành không lập thêm phiếu; đợt nhập còn đảo được khi lệnh chưa xong.</summary>
+    [Fact]
+    public async Task Order_FullyReceivedInBatches_CompletesWithoutAnotherReceipt()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var fx = await SetupAsync(s, h);
+        var (svc, order, _) = await RunningOrderAsync(fx, s);
+        var wrong = await svc.CreateOutputAsync(h.Preparer, order.Id, 90, D(3, 10));
+        await s.Stock.PostDocumentAsync(h.Approver, wrong.Id);
+        await s.Stock.ReverseDocumentAsync(h.Approver, wrong.Id, D(3, 10), "Đếm nhầm");
+        foreach (var q in new[] { 60m, 40m }) await s.Stock.PostDocumentAsync(h.Approver, (await svc.CreateOutputAsync(h.Preparer, order.Id, q, D(3, 11))).Id);
+        var before = await s.Db.StockDocuments.CountAsync();
+        var done = await svc.CompleteAsync(h.Approver, order.Id, 100, D(3, 20));
+        Assert.Equal(before, await s.Db.StockDocuments.CountAsync());
+        Assert.Equal((660_000m, 0m, 66_000_000m), (done.UnitCost, await BalanceAsync(s, h.Acc["WIP"]), await BalanceAsync(s, h.Acc["FG"])));
+        Assert.Equal(ProductionOrderStatus.Closed, (await svc.CloseAsync(h.Preparer, order.Id)).Status);
+    }
+
     [Fact]
     public async Task ActualCost_ReplacesPlannedCost_SplitBetweenStockAndCogs_LeavesClosingWip_AndReverses()
     {

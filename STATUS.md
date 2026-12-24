@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Prompt V13.3: số lịch sử hóa đơn, Tổng quan theo niên độ, loại bộ báo cáo, sản xuất nhiều đợt, thanh toán từng phần — 24/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — RS01–RS05 và điểm 6–12 của lần rà V13.2. Nháp thay thế không còn giải phóng lượng của hóa đơn gốc; bộ báo cáo có loại bộ, phần lời và kỳ so sánh riêng, mọi bộ chốt là bản nội bộ. Migration `Phase39ReportPackages` (cả hai provider). 774/774 SQLite, 152/152 frontend, 82/82 E2E. **Chưa làm:** quy trình phát hành báo cáo tài chính. Chi tiết: `docs/audit/2026-12-24-v13-3-fixes.md`.
+
 ## Chặn đảo phiếu nhập còn hóa đơn mua — 24/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — phiếu nhập, phiếu trả nhà cung cấp chỉ đảo được sau khi đã đảo các hóa đơn mua đã ghi sổ của phiếu. Không migration. Chi tiết: `docs/audit/2026-12-24-v13-2-fixes.md` mục 6.

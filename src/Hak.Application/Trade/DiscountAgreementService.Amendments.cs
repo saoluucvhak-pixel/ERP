@@ -125,7 +125,7 @@ public sealed partial class DiscountAgreementService
         var items = await database.StockDocumentLines.Where(l => stockIds.Contains(l.DocumentId)).Select(l => l.ItemId).Distinct().ToListAsync();
         var production = await (from issue in database.ProductionOrderIssues join order in database.ProductionOrders on issue.OrderId equals order.Id
             join doc in database.StockDocuments on issue.StockDocumentId equals doc.Id join line in database.StockDocumentLines on doc.Id equals line.DocumentId
-            where order.CompanyId == companyId && order.Status != Hak.Domain.Production.ProductionOrderStatus.Cancelled
+            where issue.Kind == Hak.Domain.Production.ProductionDocumentKind.MaterialIssue && order.CompanyId == companyId && order.Status != Hak.Domain.Production.ProductionOrderStatus.Cancelled
                 && doc.Status == Hak.Domain.Inventory.StockDocumentStatus.Posted && doc.PostingDate >= first && warehouses.Contains(doc.WarehouseId) && items.Contains(line.ItemId)
             select issue.Id).AnyAsync();
         var repair = await (from material in database.AssetRepairMaterials join doc in database.StockDocuments on material.StockDocumentId equals doc.Id

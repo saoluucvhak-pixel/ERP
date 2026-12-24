@@ -166,7 +166,7 @@ public class PeriodCloseTests
         await s.Reports.SaveDraftAsync(h.Preparer, Input("NET_C(EXP)"));
         var o = await new DashboardOverviewService(s.Db, s.Reports, s.Ledger, s.Stock, new SalesReportService(s.Db, s.Settlement)).OverviewAsync(h.Auditor, MarchEnd);
         Assert.True(o.IncomeTemplateVerified);
-        Assert.Equal(1_000m, o.Income[^1].Revenue);
+        Assert.Equal((1_000m, null), (o.Income[^1].NetSales, o.Income[^1].Revenue));   // tổng doanh thu cần mã 21, mẫu không có nên để trống
         Assert.Contains("21", o.IncomeMissingLines);
     }
 }

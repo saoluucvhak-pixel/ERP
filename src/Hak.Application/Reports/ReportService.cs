@@ -38,9 +38,6 @@ public record ReportRun(Guid DefinitionId, string Code, int Version, string Name
     public bool ChecksPassed => Checks.All(c => c.Passed && c.ComparePassed != false);
 }
 
-/// <summary>Một báo cáo trong bộ cần chốt, kèm mã kết quả (<see cref="ReportService.ResultHash"/>) của lần xem gần nhất.</summary>
-public sealed record PackageItem(Guid DefinitionId, string ExpectedHash);
-
 public sealed record ReportSnapshotInfo(Guid Id, string DefinitionCode, int DefinitionVersion, bool DefinitionVerified, DateOnly FromDate, DateOnly ToDate,
     DateOnly? CompareFrom, DateOnly? CompareTo, string Sha256, string Note, DateTime CreatedAt, string CreatedBy,
     bool PeriodsLocked, Guid? PackageId, bool BooksChanged);
@@ -50,7 +47,7 @@ public sealed record ReportSnapshotInfo(Guid Id, string DefinitionCode, int Defi
 /// (period.lock, maker-checker), then frozen. Running reads posted journal lines only. A snapshot stores the exact result
 /// (JSON + SHA-256) when figures are finalised; it can be re-displayed and its hash re-checked at any time.
 /// </summary>
-public sealed class ReportService(HakDbContext db, AuditService audit, IClock clock)
+public sealed partial class ReportService(HakDbContext db, AuditService audit, IClock clock)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = false };
 
@@ -415,6 +412,7 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
             if (expectedHash is not null && !string.Equals(expectedHash, ResultHash(run), StringComparison.OrdinalIgnoreCase))
                 throw new DomainException(ErrorCodes.ConcurrencyConflict, "Số liệu, mẫu hoặc kỳ báo cáo đã khác kết quả đang xem (có thể có bút toán mới ghi sổ). Chạy lại báo cáo, xem lại rồi mới chốt.");
             if (FormMismatch(await Regime.RegimeResolver.AtAsync(db, ctx.CompanyId, to), run.Code) is { } wrong) throw new DomainException(ErrorCodes.ValidationFailed, wrong + " Không chốt.");
+            if (StatementSet.SuffixOf(run.Code) is not null && await RegimeCrossingAsync(ctx.CompanyId, from, to) is { } crossing) throw new DomainException(ErrorCodes.ValidationFailed, crossing);
             if (run.HasErrors) throw new DomainException(ErrorCodes.ReportFormulaInvalid, "Báo cáo còn chỉ tiêu lỗi; sửa trước khi chốt.");
             if (!run.ChecksPassed)
                 throw new DomainException(ErrorCodes.ValidationFailed, "Quy tắc kiểm tra chưa đạt: " + string.Join("; ", run.Checks.Where(c => !c.Passed || c.ComparePassed == false).Select(c => c.Message)));
@@ -431,33 +429,6 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
                 new { run.Code, run.Version, from, to, compareFrom, compareTo, s.Sha256, run.Verified, s.PeriodsLocked, s.PackageId });
             await db.SaveChangesAsync();
             return s;
-        });
-    }
-
-    /// <summary>
-    /// Chốt nhiều báo cáo cùng lúc: tính và lưu trong MỘT giao dịch nên mọi báo cáo trong bộ lấy cùng một mốc sổ. Một báo cáo lỗi hoặc không đạt quy tắc kiểm tra thì không chốt báo cáo nào.
-    /// </summary>
-    /// <param name="items">Mẫu và mã kết quả người chốt đang xem; sổ đã đổi sau khi xem thì mẫu đó khác mã và cả bộ không chốt.</param>
-    public async Task<IReadOnlyList<ReportSnapshot>> SnapshotPackageAsync(SessionContext ctx, IReadOnlyList<PackageItem> items, DateOnly from, DateOnly to, DateOnly? compareFrom, DateOnly? compareTo, string note)
-    {
-        ctx.Require(Permissions.PeriodLock);
-        var definitionIds = items.Select(i => i.DefinitionId).ToList();
-        if (definitionIds.Count < 2 || definitionIds.Distinct().Count() != definitionIds.Count) throw new DomainException(ErrorCodes.ValidationFailed, "Chọn từ hai mẫu báo cáo khác nhau để chốt thành bộ.");
-        if (items.Any(i => string.IsNullOrWhiteSpace(i.ExpectedHash))) throw new DomainException(ErrorCodes.ValidationFailed, "Chạy và xem từng báo cáo trong bộ trước khi chốt (thiếu mã kết quả đang xem).");
-        var package = Ids.New();
-        return await db.InTransactionAsync(async () =>
-        {
-            var defs = await db.ReportDefinitions.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId && definitionIds.Contains(d.Id)).Select(d => new { d.Id, d.Code }).ToListAsync();
-            if (defs.GroupBy(d => d.Code).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new DomainException(ErrorCodes.ValidationFailed, $"Bộ báo cáo có hai phiên bản của mẫu {twice.Key}; chỉ chọn một.");
-            if ((await Regime.RegimeResolver.AtAsync(db, ctx.CompanyId, to)).Statements is { } set && set.CheckPackage(defs.Select(d => d.Code).ToList()).Blocking is { Count: > 0 } mixed)
-                throw new DomainException(ErrorCodes.ValidationFailed, string.Join(" ", mixed));
-            var list = new List<ReportSnapshot>();
-            foreach (var (id, expectedHash) in items)
-            {
-                try { list.Add(await SnapshotAsync(ctx, id, from, to, compareFrom, compareTo, note, expectedHash, package)); }
-                catch (DomainException e) { throw new DomainException(e.Code, $"{defs.FirstOrDefault(d => d.Id == id)?.Code ?? "Mẫu"}: {e.Message}"); }
-            }
-            return list;
         });
     }
 
@@ -512,6 +483,13 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
         foreach (var f in forms)
             if (await CurrentTemplateAsync(ctx, f) is { } t && (best is null || (t.Status == ReportDefinitionStatus.Verified && best.Status != ReportDefinitionStatus.Verified))) best = t;
         return (set, best?.Code ?? string.Join(" hoặc ", forms), best, regime.Code);
+    }
+
+    /// <summary>Ngày bắt đầu niên độ chứa <paramref name="date"/>; null khi chưa mở niên độ đó.</summary>
+    public async Task<DateOnly?> FiscalYearStartAsync(SessionContext ctx, DateOnly date)
+    {
+        ctx.Require(Permissions.ReportView);
+        return (await Regime.RegimeResolver.AtAsync(db, ctx.CompanyId, date)).YearStart;
     }
 
     private async Task<ReportDefinition> LoadAsync(SessionContext ctx, Guid id) =>

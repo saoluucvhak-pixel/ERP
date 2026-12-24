@@ -1,7 +1,7 @@
 import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, get, post, put } from './api'
-import { askText } from './ask'
+import { askForm, askText } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, navStore, useAction, useCatalog, DoneMsg } from './common'
 import { PrintCompany, PrintJob } from './print'
 import { type Info, doneOf, type DoneOf } from './done'
@@ -21,7 +21,7 @@ interface ReorderRow { itemId: string; code: string; name: string; unit: string;
 interface SupplierRow { id: string; code: string; name: string; isActive: boolean; isSupplier: boolean; supplierStatus: 'Approved' | 'Pending' | 'Blocked'; supplierStatusReason: string | null }
 interface RatingRow { partnerId: string; receipts: number; purchaseAmount: string; acceptRate: string | null; onTimeRate: string | null; score: number | null; grade: string | null }
 const SUPPLIER_VI = { Approved: 'Đã duyệt', Pending: 'Chờ duyệt', Blocked: 'Bị chặn' } as const
-interface InboxRow { acceptanceId: string; invoiceId: string; currency: string | null; openForeign: string | null; pendingVoucherId: string | null; pendingVoucherNumber: string | null; invoiceNumber: string; invoiceSeries: string; invoiceNo: string; partnerName: string; amount: string; open: string; dueDate: string | null; stage: string
+interface InboxRow { acceptanceId: string; invoiceId: string; currency: string | null; openForeign: string | null; needsReview: boolean; pendingVoucherId: string | null; pendingVoucherNumber: string | null; invoiceNumber: string; invoiceSeries: string; invoiceNo: string; partnerName: string; amount: string; open: string; dueDate: string | null; stage: string
   paymentOrderId: string | null; paymentOrderNumber: string | null; acceptedAt: string; note: string | null; closeReason: string | null }
 
 const STAGE_VI: Record<string, string> = {
@@ -210,16 +210,19 @@ export function ProcurementView() {
                 <td>{stageVi(r)}</td>
                 <td><div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', minWidth: 170 }}>
                   {r.stage === 'NOT_ACCEPTED' && <button className="primary" disabled={busy} onClick={async () => {
-                    const note = await askText('Ghi chú chấp nhận thanh toán (có thể để trống)', '', { optional: true, note: 'Ví dụ: đã đối chiếu đơn – phiếu nhập – hóa đơn.' })
-                    if (note === null) return
+                    const answer = await askForm({ title: `Chấp nhận thanh toán ${r.invoiceSeries}/${r.invoiceNo}`, ok: 'Chấp nhận', note: r.currency ? 'Hóa đơn ngoại tệ: chấp nhận cả hóa đơn, trả từng phần ở màn Ngoại tệ.' : `Còn nợ ${formatMoney(r.open)}. Trả một phần thì sửa số tiền; phần còn lại chấp nhận tiếp sau khi lệnh chi của phần này đã hạch toán.`, fields: [
+                      ...(r.currency ? [] : [{ key: 'amount', label: 'Số tiền chấp nhận chi', initial: formatMoney(r.open), check: (v: string) => { const a = parseMoney(v); return !a || a === '0' || a.startsWith('-') ? 'Số tiền không hợp lệ.' : addMoney([r.open, `-${a}`]).startsWith('-') ? `Không vượt số còn nợ ${formatMoney(r.open)}.` : null } }]),
+                      { key: 'note', label: 'Ghi chú (có thể để trống)', optional: true }] })
+                    if (!answer) return
+                    const note = answer.note.trim(), amount = r.currency ? null : parseMoney(answer.amount)
                     const url = `/cycles/procurement/invoices/${r.invoiceId}/accept-payment`
                     act(`Đã chấp nhận thanh toán ${r.invoiceSeries}/${r.invoiceNo}; chu trình thanh toán đã nhận bàn giao.`, async () => {
-                      try { await post(url, { note }) } catch (e) {
+                      try { await post(url, { note, amount }) } catch (e) {
                         // Lệch khi đối chiếu: người có trách nhiệm có thể vẫn chấp nhận nhưng phải ghi lý do (được ghi nhật ký).
                         if (e instanceof ApiError && e.code === 'PAYMENT_MATCH_FAILED') {
                           const reason = await askText('Lý do vẫn chấp nhận thanh toán', '', { note: e.message })
                           if (!reason) throw new Error('Đã không chấp nhận: hóa đơn còn lệch khi đối chiếu.')
-                          await post(url, { note: reason, acknowledgeMismatch: true })
+                          await post(url, { note: reason, acknowledgeMismatch: true, amount })
                         } else throw e
                       }
                     })
@@ -247,9 +250,9 @@ export function ProcurementView() {
           <tbody>{inbox.map(r => (
             <tr key={r.acceptanceId}>
               <td>{r.dueDate ?? '—'}</td><td>{r.invoiceSeries}/{r.invoiceNo}{r.note && <div className="muted">{r.note}</div>}</td><td>{r.partnerName}</td>
-              <td className="num">{formatMoney(r.amount)}{r.currency && <div className="muted">còn {formatMoney(r.openForeign ?? '0')} {r.currency}</div>}</td><td>{stageVi(r)}</td><td>{r.paymentOrderId && r.paymentOrderNumber ? <button className="link" onClick={() => navStore.go?.('bank', undefined, { tab: 'orders', open: { type: 'paymentOrder', id: r.paymentOrderId! } })}>{r.paymentOrderNumber}</button> : openVoucher(r)}</td>
+              <td className="num">{formatMoney(r.amount)}{r.needsReview && <div style={{ color: 'var(--danger)' }}>Hóa đơn chỉ còn nợ {formatMoney(r.open)}. {r.stage === 'AWAITING_ORDER' ? 'Từ chối hoặc rút chấp nhận' : 'Hủy lệnh'} rồi chấp nhận lại.</div>}{r.currency && <div className="muted">còn {formatMoney(r.openForeign ?? '0')} {r.currency}</div>}</td><td>{stageVi(r)}</td><td>{r.paymentOrderId && r.paymentOrderNumber ? <button className="link" onClick={() => navStore.go?.('bank', undefined, { tab: 'orders', open: { type: 'paymentOrder', id: r.paymentOrderId! } })}>{r.paymentOrderNumber}</button> : openVoucher(r)}{r.stage === 'AWAITING_ORDER' && r.paymentOrderNumber && <div className="muted">đã hủy, chờ lập lệnh mới</div>}</td>
               <td><div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', minWidth: 170 }}>
-                {r.stage === 'AWAITING_ORDER' && !r.paymentOrderNumber && <>
+                {r.stage === 'AWAITING_ORDER' && <>
                   {r.currency ? (() => { const q = queue.find(x => x.invoiceId === r.invoiceId); return q && payFrom(q) })() : <button className="primary" disabled={busy || !bank} title={bank ? '' : 'Chọn tài khoản ngân hàng chi'} onClick={() => act((o: { id: string; number: string }) => ({ text: `Đã tạo lệnh thanh toán ${o.number} (Nháp); ${who()} duyệt ở màn Ngân hàng.`, links: [{ label: `Mở ${o.number}`, screen: 'bank', intent: { tab: 'orders', open: { type: 'paymentOrder', id: o.id } } }] }), () => post(`/cycles/payment/acceptances/${r.acceptanceId}/create-order`, { bankAccountId: bank }))}>Tạo lệnh</button>}
                   <button className="danger" disabled={busy} onClick={async () => {
                     const reason = await ask('Lý do từ chối (trả về Cung ứng):')

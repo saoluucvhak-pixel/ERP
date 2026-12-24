@@ -15,7 +15,7 @@ test('Hóa đơn mua USD: chấp nhận ở hàng chờ, sang màn Ngoại tệ 
   await row.waitFor()
   assert.match(await row.textContent(), /2\.750\.000.*100 USD \+ thuế 250\.000/)
   await row.getByRole('button', { name: 'Chấp nhận thanh toán' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Đồng ý' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Chấp nhận' }).click()
   await row.getByRole('button', { name: 'Chi phần thuế' }).waitFor()
   const inbox = page.locator('.panel', { hasText: 'Hộp thư chu trình thanh toán' }).locator('tbody tr', { hasText: 'E2E/USDQ' })
   assert.equal(await inbox.getByRole('button', { name: 'Tạo lệnh' }).count(), 0, 'khoản nguyên tệ không lập lệnh chi VND')

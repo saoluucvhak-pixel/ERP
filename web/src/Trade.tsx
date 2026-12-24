@@ -11,6 +11,7 @@ import { changeSource, dropForeignSources, emptyLine, lineInput, sourceCandidate
 import { addMoney, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { Who } from './approval'
 import { QtyInput } from './QtyInput'
+import { Uninvoiced } from './Uninvoiced'
 
 /** Dòng hóa đơn gốc và các dòng phiếu trả hàng chưa dùng, do máy chủ ghép (GET /invoices/{id}/return-options). */
 interface ReturnLine { lineNo: number; itemCode: string | null; itemName: string | null; unit: string | null; description: string | null; stockNumber: string | null; warehouseCode: string | null; unitPrice: string; amount: string
@@ -263,6 +264,7 @@ export function TradeView() {
           </tbody>
         </table>
       </div>
+      <Uninvoiced kind={kind} partners={partners} />
     </>
   )
 }

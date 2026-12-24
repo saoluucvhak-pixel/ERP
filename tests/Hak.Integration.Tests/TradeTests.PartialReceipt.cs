@@ -23,8 +23,9 @@ public partial class TradeTests
         return await fx.Inv.PostAsync(fx.H.Approver, inv.Id, acknowledge);
     }
 
+    /// <summary>Lượng còn lập được hóa đơn hôm nay (đã trừ hóa đơn nháp), không phải số lịch sử tại ngày.</summary>
     private static async Task<string> RemainingAsync(Fx fx)
-        => string.Join(" ", (await fx.Inv.UninvoicedAsync(fx.H.Auditor, InvoiceKind.Purchase, D(12, 31))).Select(l => $"{l.StockDocumentNumber}/{l.LineNo}:{l.RemainingQuantity:0.##}"));
+        => string.Join(" ", (await fx.Inv.UninvoicedAsync(fx.H.Auditor, InvoiceKind.Purchase, D(12, 31))).Where(l => l.AvailableNow > 0).Select(l => $"{l.StockDocumentNumber}/{l.LineNo}:{l.AvailableNow:0.##}"));
 
     /// <summary>Đặt 10, nhận 6 và 4, hóa đơn 5: còn 1 và 4. Hóa đơn sau lấy hết: GRNI về 0, tồn kho không nhập lần hai.</summary>
     [Fact]

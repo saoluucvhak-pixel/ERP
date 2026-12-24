@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Hak.Application.Security;
 using Hak.Data;
+using Hak.Application.Trade;
 using Hak.Domain.Common;
 using Hak.Domain.Cycles;
 using Hak.Domain.Security;
@@ -60,8 +61,9 @@ public sealed class PurchaseMatchService(HakDbContext db)
         var others = await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
                             where i.CompanyId == companyId && i.Id != inv.Id && i.Kind == InvoiceKind.Purchase && i.Purpose == InvoicePurpose.Normal
                                   && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted)
+                                  && i.Id != inv.ReplacesInvoiceId && !(i.Status == InvoiceStatus.Draft && i.ReplacesInvoiceId == inv.Id)   // gốc và bản thay thế là một khoản
                                   && ((l.StockDocumentId != null && scopeDocIds.Contains(l.StockDocumentId.Value)) || (l.OrderId != null && orderIds.Contains(l.OrderId.Value)))
-                            select new { l.StockDocumentId, l.StockLineNo, l.OrderId, l.OrderLineNo, l.StockQuantity, l.BasisQuantity, l.Basis }).ToListAsync();
+                            select new { i.Id, Root = i.Status == InvoiceStatus.Draft && i.ReplacesInvoiceId != null ? i.ReplacesInvoiceId.Value : i.Id, l.StockDocumentId, l.StockLineNo, l.OrderId, l.OrderLineNo, l.StockQuantity, l.BasisQuantity, l.Basis }).ToListAsync();
         var otherDocs = await db.StockDocuments.AsNoTracking().Include(d => d.Lines).Where(d => scopeDocIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id);
         var policy = await PolicyForAsync(companyId, inv.PartnerId, inv.InvoiceDate);
         var tolPricePct = policy?.PricePercent ?? 0;
@@ -88,7 +90,7 @@ public sealed class PurchaseMatchService(HakDbContext db)
                 else
                 {
                     accepted = bb.Lines.FirstOrDefault(x => x.StockLineNo == l.StockLineNo)?.AcceptedQty;
-                    var priorOnReceipt = others.Where(o => o.StockDocumentId == sd && o.StockLineNo == l.StockLineNo).Sum(o => o.StockQuantity ?? 0);
+                    var priorOnReceipt = SourceHolds.Held(others.Where(o => o.StockDocumentId == sd && o.StockLineNo == l.StockLineNo).Select(o => new SourceHold(o.Id, o.Root, o.StockQuantity ?? 0)));
                     cumReceipt = priorOnReceipt + (invoiced ?? 0);
                     if (accepted is { } a && cumReceipt is { } q && q > a)
                         flags.Add(new MatchFlag("OVER_ACCEPTED", true, priorOnReceipt > 0
@@ -109,9 +111,9 @@ public sealed class PurchaseMatchService(HakDbContext db)
                 }
                 // Lượng lũy kế trên dòng đơn (mọi hóa đơn còn hiệu lực): tính theo lượng phiếu kho; dòng không qua kho (dịch vụ) tính theo lượng tính giá khi cùng cơ sở lượng.
                 decimal Qty(decimal? stock, decimal basisQty, PricingBasis basis) => stock ?? (basis == PricingBasis.Quantity ? basisQty : 0);
-                var priorOnOrder = others.Where(o => o.OrderId == order.Id && o.OrderLineNo == orderLineNo || (o.StockDocumentId != null && otherDocs.TryGetValue(o.StockDocumentId.Value, out var od)
+                var priorOnOrder = SourceHolds.Held(others.Where(o => o.OrderId == order.Id && o.OrderLineNo == orderLineNo || (o.StockDocumentId != null && otherDocs.TryGetValue(o.StockDocumentId.Value, out var od)
                                                        && od.Lines.FirstOrDefault(x => x.LineNo == o.StockLineNo) is { } osl && osl.OrderId == order.Id && osl.OrderLineNo == orderLineNo))
-                    .Sum(o => Qty(o.StockQuantity, o.BasisQuantity, o.Basis));
+                    .Select(o => new SourceHold(o.Id, o.Root, Qty(o.StockQuantity, o.BasisQuantity, o.Basis))));
                 cumOrder = priorOnOrder + Qty(l.StockQuantity, l.BasisQuantity, l.Basis);
                 var tolQty = Math.Max(tolQtyPct, order.OverDeliveryTolerancePercent);   // dung sai giao vượt đã ghi trên đơn vẫn được tôn trọng
                 if (cumOrder > ol.Quantity * (1 + tolQty / 100m))

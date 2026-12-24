@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
-import { ErrorBox, ExportButton, Modal, useAction } from './common'
+import { ErrorBox, ExportButton, Modal, navStore, useAction } from './common'
+import { sourceAccounts } from './drill'
 import { Narratives } from './Narratives'
 import { useFresh, useResetOnChange } from './fresh'
 import { formatDate, formatDateTime, formatMoney, today } from './money'
+import { useRemembered } from './remember'
 
 interface DefInfo { id: string; code: string; version: number; name: string; category: string; legalReference: string | null; status: 'Draft' | 'Verified'
   verificationNote: string | null; verifiedAt: string | null; lineCount: number; snapshots: number; createdAt: string }
@@ -18,7 +20,12 @@ interface Run { definitionId: string; code: string; version: number; name: strin
   fromDate: string; toDate: string; compareFrom: string | null; compareTo: string | null; lines: RunLine[]; checks: RunCheck[]; columns?: string[] | null; resultHash: string; regime?: string | null; regimeNotes?: string[] | null }
 interface LibraryForm { code: string; name: string; legalReference: string | null; duty: 'Required' | 'Encouraged' | 'WhenRequested'; notGoingConcern: boolean; choice: string | null; loaded: number | null; loadedStatus: string | null }
 interface Library { regime: string; regimeName: string; regimeVerified: boolean; family: string | null; message: string | null; forms: LibraryForm[] }
-interface PackageCheck { regime: string; blocking: string[]; missing: string[]; hints: string[] }
+interface PlannedForm { definitionId: string; code: string; compareFrom: string | null; compareTo: string | null; reason: string }
+interface PackageNarrative { id: string; section: string; title: string; content: string; responsiblePerson: string | null; sourceReference: string | null; relatedLines: string | null; version: number; status: string }
+interface PackagePlan { regime: string; type: string; official: boolean; types: { type: string; name: string; forms: string[] }[]; items: PlannedForm[]; blocking: string[]; gaps: string[]; hints: string[]; narratives: PackageNarrative[]; narrativesHash: string }
+interface PackageInfo { id: string; typeName: string; toTaxOffice: boolean; regime: string; fromDate: string; toDate: string; gaps: string[]; narratives: PackageNarrative[]; narrativesIntact: boolean; narrativesChanged: boolean; note: string; createdAt: string; createdBy: string }
+interface ReportAccount { id: string; code: string; name: string }
+type PackCompare = 'own' | 'shared' | 'none'
 interface SnapshotInfo { id: string; definitionCode: string; definitionVersion: number; definitionVerified: boolean; fromDate: string; toDate: string
   compareFrom: string | null; compareTo: string | null; sha256: string; note: string; createdAt: string; createdBy: string; periodsLocked: boolean; packageId: string | null; booksChanged: boolean }
 
@@ -95,8 +102,11 @@ function exportRows(r: Run) {
 function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => void }) {
   // Báo cáo tài chính xem lũy kế: mặc định từ đầu năm đến hôm nay; kỳ so sánh là cùng kỳ năm trước.
   const lastYear = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); const t = new Date(y - 1, m - 1, d); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}` }
-  const [p, setP] = useState({ definitionId: '', fromDate: today().slice(0, 4) + '-01-01', toDate: today(), compare: false, compareFrom: lastYear(today().slice(0, 4) + '-01-01'), compareTo: lastYear(today()) })
-  const [picked, setPicked] = useState<RunLine | null>(null)
+  const initial = () => ({ definitionId: '', fromDate: today().slice(0, 4) + '-01-01', toDate: today(), compare: false, compareFrom: lastYear(today().slice(0, 4) + '-01-01'), compareTo: lastYear(today()), ran: false })
+  // Nhớ mẫu, kỳ và chỉ tiêu đang mở: xem Sổ chi tiết rồi quay lại thì chạy lại đúng báo cáo đó (số luôn lấy mới từ máy chủ).
+  const [jump] = useState(() => navStore.intent?.report)
+  const [p, setP] = useRemembered('reports.run', initial, jump && { ...initial(), definitionId: jump.definitionId, fromDate: jump.from, toDate: jump.to, ran: true })
+  const [pickedCode, setPickedCode] = useRemembered('reports.picked', () => '', jump && '')
   const [note, setNote] = useState('')
   const [info, setInfo] = useState('')
   const [pack, setPack] = useState<string[] | null>(null)   // đang chọn mẫu để chốt thành bộ
@@ -108,10 +118,30 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
   const { value: result, ready, load } = useFresh<Run>(key)
   const review = useFresh<Review>(key)
   // Bộ báo cáo đã xem: đổi kỳ, kỳ so sánh hoặc danh sách mẫu thì phải xem lại; chốt gửi mã của đúng các số này để máy chủ so.
-  const seen = useFresh<Run[]>(JSON.stringify([p.fromDate, p.toDate, p.compare, p.compareFrom, p.compareTo, pack]))
-  const viewPack = (ids: string[]) => { const { fromDate, toDate, compareFrom, compareTo } = body()
-    return seen.load(() => Promise.all(ids.map(definitionId => post<Run>('/report-runs', { definitionId, fromDate, toDate, compareFrom, compareTo })))) }
-  useResetOnChange(key, () => { setPicked(null); setInfo('') })
+  const [packType, setPackType] = useState('')   // '' = theo mã mẫu đang chọn
+  const [toTax, setToTax] = useState(false)
+  const [packCompare, setPackCompare] = useState<PackCompare>('own')
+  const planKey = JSON.stringify({ definitionIds: pack ?? [], fromDate: p.fromDate, toDate: p.toDate, type: packType || null, toTaxOffice: toTax })
+  const { value: plan, load: fetchPlan } = useFresh<PackagePlan>(planKey)
+  useEffect(() => { const q = JSON.parse(planKey) as { definitionIds: string[] }; if (q.definitionIds.length) void run(() => fetchPlan(() => post<PackagePlan>('/report-runs/package-plan', q))) }, [planKey, fetchPlan, run])
+  const seen = useFresh<{ plan: PackagePlan; runs: Run[] }>(JSON.stringify([planKey, packCompare, packCompare === 'shared' && [p.compareFrom, p.compareTo]]))
+  const viewPack = () => { const { fromDate, toDate } = body()
+    return seen.load(async () => {
+      const plan = await post<PackagePlan>('/report-runs/package-plan', JSON.parse(planKey))
+      const runs = await Promise.all(plan.items.map(i => post<Run>('/report-runs', { definitionId: i.definitionId, fromDate, toDate,
+        ...(packCompare === 'own' ? { compareFrom: i.compareFrom, compareTo: i.compareTo } : packCompare === 'shared' ? { compareFrom: p.compareFrom, compareTo: p.compareTo } : { compareFrom: null, compareTo: null }) })))
+      return { plan, runs }
+    }) }
+  const shownPlan = seen.value?.plan ?? plan
+  useResetOnChange(key, () => { setPickedCode(''); setInfo('') })
+  const execute = () => load(() => post<Run>('/report-runs', body()))
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- chạy một lần khi mở lại màn hoặc mở từ màn khác
+  useEffect(() => { if (p.ran && p.definitionId) void run(execute) }, [])
+  const picked = pickedCode ? result?.lines.find(l => l.code === pickedCode && hasValue(l)) ?? null : null
+  const accounts = useFresh<ReportAccount[]>(p.toDate)
+  const { load: fetchAccounts } = accounts
+  useEffect(() => { if (pickedCode) void run(() => fetchAccounts(() => get<ReportAccount[]>(`/report-runs/accounts?asOf=${p.toDate}`))) }, [pickedCode, p.toDate, fetchAccounts, run])
+  const byCode = new Map((accounts.value ?? []).map(a => [a.code, a]))
   return (
     <>
       <ErrorBox error={error} />
@@ -125,7 +155,7 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
         {p.compare && <>
           <label>Từ <input type="date" value={p.compareFrom} onChange={e => setP(x => ({ ...x, compareFrom: e.target.value }))} /></label>
           <label>Đến <input type="date" value={p.compareTo} onChange={e => setP(x => ({ ...x, compareTo: e.target.value }))} /></label></>}
-        <button className="primary" disabled={busy || !p.definitionId} onClick={() => run(async () => { setInfo(''); setPicked(null); await load(() => post<Run>('/report-runs', body())) })}>Chạy</button>
+        <button className="primary" disabled={busy || !p.definitionId} onClick={() => run(async () => { setInfo(''); setPickedCode(''); setP(x => ({ ...x, ran: true })); await execute() })}>Chạy</button>
         <button disabled={busy || !p.definitionId} title="Tìm tài khoản còn số dư mà mẫu bỏ sót hoặc lấy trùng, và khoản có hạn trả không khớp nhãn dài hạn" onClick={() => run(async () => { setInfo(''); await review.load(() => post<Review>('/report-runs/classification-review', body())) })}>Rà phân loại</button>
         <button disabled={busy || defs.length < 2} title="Chốt nhiều báo cáo cùng một mốc sổ; chỉ kế toán trưởng" onClick={() => setPack(pack ? null : [])}>Chốt trọn bộ…</button>
       </div>
@@ -133,18 +163,27 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
         <p className="muted">Chọn các báo cáo cho kỳ ở trên, bấm Xem trọn bộ, rồi chốt. Phần mềm so lại với số đang xem và lưu tất cả cùng một mốc sổ; sổ đã đổi, một báo cáo lỗi hoặc không cân thì không chốt báo cáo nào.</p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, margin: '6px 0' }}>{defs.map(d => <label key={d.id}><input type="checkbox" checked={pack.includes(d.id)}
           onChange={e => setPack(e.target.checked ? [...pack, d.id] : pack.filter(x => x !== d.id))} /> {d.code} v{d.version} ({statusVi(d)})</label>)}</div>
-        <PackageHints date={p.toDate} codes={defs.filter(d => pack.includes(d.id)).map(d => d.code)} />
+        {pack.length > 0 && <div className="form-row">
+          {shownPlan && shownPlan.types.length > 0 && <label>Loại bộ <select value={packType} onChange={e => setPackType(e.target.value)}>
+            <option value="">Theo mẫu đang chọn{shownPlan.official && !packType ? `: ${shownPlan.types.find(t => t.type === shownPlan.type)?.name ?? ''}` : ''}</option>
+            {shownPlan.types.map(t => <option key={t.type} value={t.type}>{t.name} ({t.forms.join(', ')})</option>)}</select></label>}
+          <label>Số so sánh <select value={packCompare} onChange={e => setPackCompare(e.target.value as PackCompare)}>
+            <option value="own">Theo từng mẫu (đề xuất)</option><option value="shared">Một kỳ chung cho cả bộ</option><option value="none">Không lấy số so sánh</option></select></label>
+          {packCompare === 'shared' && <><label>So sánh từ <input type="date" value={p.compareFrom} onChange={e => setP(x => ({ ...x, compareFrom: e.target.value }))} /></label>
+            <label>So sánh đến <input type="date" value={p.compareTo} onChange={e => setP(x => ({ ...x, compareTo: e.target.value }))} /></label></>}
+          <label><input type="checkbox" checked={toTax} onChange={e => setToTax(e.target.checked)} /> Bộ gửi cơ quan thuế</label></div>}
+        {pack.length > 0 && shownPlan && <PlanPanel plan={shownPlan} compare={packCompare} />}
         <div className="form-row"><label style={{ flex: 1 }}>Ghi chú của bộ <input value={note} onChange={e => setNote(e.target.value)} /></label>
-          <button disabled={busy || pack.length < 2} onClick={() => run(async () => { setInfo(''); await viewPack(pack) })}>Xem trọn bộ</button>
-          <button className="primary" disabled={busy || !seen.ready} title={seen.ready ? undefined : 'Xem trọn bộ trước khi chốt'} onClick={() => run(async () => {
-            const { fromDate, toDate, compareFrom, compareTo } = body()
-            const items = seen.value!.map(x => ({ definitionId: x.definitionId, expectedHash: x.resultHash }))
+          <button disabled={busy || pack.length < 2} onClick={() => run(async () => { setInfo(''); await viewPack() })}>Xem trọn bộ</button>
+          <button className="primary" disabled={busy || !seen.ready || seen.value!.plan.blocking.length > 0} title={!seen.ready ? 'Xem trọn bộ trước khi chốt' : seen.value!.plan.blocking.length > 0 ? 'Bộ còn lỗi thành phần, xem dòng đỏ ở trên' : undefined} onClick={() => run(async () => {
+            const { fromDate, toDate } = body(), { plan, runs } = seen.value!
+            const items = runs.map(x => ({ definitionId: x.definitionId, expectedHash: x.resultHash, compareFrom: x.compareFrom, compareTo: x.compareTo, ownCompare: true }))
             let r: { code: string; periodsLocked: boolean }[]
-            try { r = await post('/report-runs/snapshots/package', { items, fromDate, toDate, compareFrom, compareTo, note }) }
+            try { r = await post('/report-runs/snapshots/package', { items, fromDate, toDate, compareFrom: null, compareTo: null, note, type: plan.official ? plan.type : null, toTaxOffice: toTax, expectedNarrativesHash: plan.narrativesHash }) }
             catch (e) { seen.clear(); throw e }   // số đang xem có thể đã cũ: bắt xem lại trước khi chốt lần nữa
-            setPack(null); setInfo(`Đã chốt bộ ${r.map(x => x.code).join(', ')}.${r.some(x => !x.periodsLocked) ? ' Kỳ chưa khóa sổ nên đây là bản nội bộ.' : ''} Xem ở tab số liệu đã chốt.`); onSnapshot()
+            setPack(null); setInfo(`Đã chốt bộ ${r.map(x => x.code).join(', ')}.${plan.gaps.length ? ` Đây là bản nội bộ, còn ${plan.gaps.length} điểm thiếu.` : r.some(x => !x.periodsLocked) ? ' Kỳ chưa khóa sổ nên đây là bản nội bộ.' : ''} Xem ở tab ${TABS.snaps}.`); onSnapshot()
           })}>Chốt {pack.length} báo cáo</button></div>
-        {seen.value?.map(r => { const failed = r.checks.filter(c => !c.passed || c.comparePassed === false).length, broken = r.lines.filter(l => l.error).length
+        {seen.value?.runs.map(r => { const failed = r.checks.filter(c => !c.passed || c.comparePassed === false).length, broken = r.lines.filter(l => l.error).length
           return <details key={r.definitionId} open={failed + broken > 0}>
             <summary>{r.code} v{r.version} – {r.name}: {broken > 0 ? `${broken} chỉ tiêu lỗi` : failed > 0 ? `${failed} kiểm tra không đạt` : r.checks.length > 0 ? `đạt ${r.checks.length} kiểm tra` : 'không có kiểm tra'}</summary>
             <ResultTable r={r} /></details> })}
@@ -154,20 +193,22 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
       {result && <section className="panel">
         <div className="toolbar">
           <ExportButton disabled={!ready} fileName={`${result.code}-${result.toDate}`} sheet={result.code} columns={exportColumns(result)} rows={exportRows(result)} title={result.name}
-            subtitle={`${result.code} · kỳ ${formatDate(result.fromDate)} → ${formatDate(result.toDate)}${result.compareFrom ? ` · so sánh ${formatDate(result.compareFrom)} → ${formatDate(result.compareTo)}` : ''}${result.legalReference ? ` · ${result.legalReference}` : ''}${result.verified ? '' : ' · MẪU CHƯA XÁC MINH — chỉ dùng nội bộ'}`} />
+            subtitle={`${result.code} · kỳ ${formatDate(result.fromDate)} → ${formatDate(result.toDate)}${result.compareFrom ? ` · so sánh ${formatDate(result.compareFrom)} → ${formatDate(result.compareTo)}` : ''}${result.legalReference ? ` · ${result.legalReference}` : ''}${result.verified ? '' : ' · MẪU CHƯA XÁC MINH — chỉ dùng nội bộ'}${result.regimeNotes?.length ? ` · ${result.regimeNotes.join(' ')}` : ''}`} />
           <label style={{ flex: 1 }}>Ghi chú khi chốt <input value={note} onChange={e => setNote(e.target.value)} placeholder="VD: số liệu trình ban giám đốc quý 3" /></label>
           <button disabled={busy || !ready} title="Lưu nguyên kết quả này (kèm mã băm) — chỉ kế toán trưởng" onClick={() => run(async () => {
             const s = await post<{ id: string; sha256: string }>('/report-runs/snapshots', { ...body(), note, expectedHash: result.resultHash })
             setInfo(`Đã chốt số liệu (mã băm ${s.sha256.slice(0, 12)}…).`); onSnapshot()
           })}>Chốt số liệu</button>
         </div>
-        <ResultTable r={result} onPick={l => hasValue(l) && setPicked(l)} picked={picked?.code} />
+        <ResultTable r={result} onPick={l => hasValue(l) && setPickedCode(l.code)} picked={picked?.code} />
       </section>}
       {picked && <section className="panel">
         <h3>Chi tiết chỉ tiêu {picked.code} – {picked.name}{picked.value !== null && <>: {formatMoney(picked.value)}</>}</h3>
         <table className="grid"><thead><tr><th>Nguồn (TK, TK/đối ứng, chỉ tiêu)</th><th className="num">Số tiền</th></tr></thead>
-          <tbody>{picked.contributions.map((c, i) => <tr key={i}><td>{c.source}</td><td className="num">{formatMoney(c.amount)}</td></tr>)}</tbody></table>
-        <p className="muted">Xem dòng sổ của từng TK ở màn hình "Sổ chi tiết / Sổ quỹ".</p>
+          <tbody>{picked.contributions.map((c, i) => <tr key={i}><td>{c.source}{sourceAccounts(c.source, byCode).map(a =>
+            <button key={a.id} className="link" style={{ marginLeft: 8 }} title={a.name} onClick={() => navStore.go?.('ledger', undefined, { ledger: { accountId: a.id, from: p.fromDate, to: p.toDate } })}>Sổ chi tiết {a.code}</button>)}</td>
+            <td className="num">{formatMoney(c.amount)}</td></tr>)}</tbody></table>
+        <p className="muted">Sổ chi tiết mở đúng tài khoản và kỳ này; quay lại Báo cáo theo mẫu thì báo cáo và chỉ tiêu đang xem được mở lại.</p>
       </section>}
     </>
   )
@@ -285,17 +326,21 @@ function LibraryPanel({ onLoaded }: { onLoaded: (text: string) => void }) {
   </section>
 }
 
-/** Bộ đang chọn còn thiếu mẫu nào theo chế độ của kỳ. Chỉ nhắc; lẫn mẫu của chế độ khác thì máy chủ không cho chốt. */
-function PackageHints({ date, codes }: { date: string; codes: string[] }) {
-  const { error, run } = useAction()
-  const key = JSON.stringify([date, codes])
-  const { value, load } = useFresh<PackageCheck>(key)
-  useEffect(() => { const [d, c] = JSON.parse(key) as [string, string[]]; if (d && c.length) void run(() => load(() => post<PackageCheck>('/report-library/package-check', { date: d, codes: c }))) }, [key, load, run])
-  return <><ErrorBox error={error} />
-    {value && value.blocking.map((t, i) => <div key={i} className="msg error">{t}</div>)}
-    {value && value.missing.length > 0 && <div className="msg"><b>Bộ báo cáo năm còn thiếu:</b> {value.missing.join('; ')}</div>}
-    {value && value.hints.length > 0 && <p className="muted">Có thể lập thêm: {value.hints.join('; ')}.</p>}</>
+/** Thành phần của bộ đang chọn: lỗi phải sửa, điểm còn thiếu, kỳ so sánh từng mẫu và phần lời sẽ đi cùng. Không thay cho việc kế toán trưởng rà soát. */
+function PlanPanel({ plan, compare }: { plan: PackagePlan; compare: PackCompare }) {
+  return <>
+    {plan.blocking.map((t, i) => <div key={i} className="msg error">{t}</div>)}
+    {plan.gaps.length > 0 && <div className="msg"><b>Còn thiếu ({plan.gaps.length}), chỉ chốt được làm bản nội bộ:</b><ul style={{ margin: '4px 0' }}>{plan.gaps.map((t, i) => <li key={i}>{t}</li>)}</ul></div>}
+    {plan.hints.length > 0 && <p className="muted">Có thể lập thêm: {plan.hints.join('; ')}.</p>}
+    {compare === 'own' && <div className="scroll"><table className="grid"><thead><tr><th>Mẫu</th><th>Kỳ so sánh</th><th>Lý do</th></tr></thead>
+      <tbody>{plan.items.map(i => <tr key={i.definitionId}><td>{i.code}</td><td>{i.compareTo ? `${formatDate(i.compareFrom)} → ${formatDate(i.compareTo)}` : 'Không có'}</td><td>{i.reason}</td></tr>)}</tbody></table></div>}
+    {plan.narratives.length > 0 && <details><summary>Phần lời thuyết minh đi cùng bộ: {plan.narratives.length} mục</summary><NarrativeList items={plan.narratives} /></details>}
+  </>
 }
+
+const NarrativeList = ({ items }: { items: PackageNarrative[] }) => <>{items.map(n => <div key={n.id} style={{ margin: '8px 0' }}>
+  <b>{n.section}. {n.title}</b> <span className="muted">phiên bản {n.version}, {n.status === 'Approved' ? 'đã duyệt' : 'chưa duyệt'}{n.responsiblePerson ? `, ${n.responsiblePerson}` : ''}{n.sourceReference ? `, nguồn: ${n.sourceReference}` : ''}</span>
+  <div style={{ whiteSpace: 'pre-wrap' }}>{n.content || '(chưa có nội dung)'}</div></div>)}</>
 
 function Editor({ initial, onDone }: { initial: DefInput; onDone: () => void }) {
   const [d, setD] = useState<DefInput>(initial)
@@ -366,10 +411,18 @@ function Snapshots() {
   const [list, setList] = useState<SnapshotInfo[]>([])
   const [shown, setShown] = useState<{ run: Run; hashValid: boolean; info: SnapshotInfo } | null>(null)
   const { error, run } = useAction()
-  useEffect(() => { run(async () => setList(await get<SnapshotInfo[]>('/report-runs/snapshots'))) }, [run])
+  const [packs, setPacks] = useState<PackageInfo[]>([])
+  useEffect(() => { run(async () => { const [l, k] = await Promise.all([get<SnapshotInfo[]>('/report-runs/snapshots'), get<PackageInfo[]>('/report-runs/packages')]); setList(l); setPacks(k) }) }, [run])
   return (
     <>
       <ErrorBox error={error} />
+      {packs.length > 0 && <section className="panel"><h3>Bộ báo cáo đã chốt</h3>
+        {packs.map(k => <details key={k.id}><summary>Bộ {k.id.slice(-6)}: {k.typeName}{k.toTaxOffice ? ', gửi cơ quan thuế' : ''}, kỳ {formatDate(k.fromDate)} → {formatDate(k.toDate)}{k.gaps.length > 0 ? `, bản nội bộ còn ${k.gaps.length} điểm thiếu` : ''}{k.narrativesChanged ? ', phần lời đã sửa sau khi chốt' : ''}</summary>
+          <p className="muted">{k.regime} · chốt bởi {k.createdBy} lúc {formatDateTime(k.createdAt)}{k.note ? ` · ${k.note}` : ''} · mẫu: {list.filter(s => s.packageId === k.id).map(s => s.definitionCode).join(', ')}</p>
+          {!k.narrativesIntact && <div className="msg error">Mã băm phần lời không khớp: dữ liệu đã bị thay đổi sau khi chốt.</div>}
+          {k.narrativesChanged && <div className="msg">Phần lời của kỳ này đã được sửa hoặc duyệt lại sau khi chốt. Bản trong bộ vẫn giữ nguyên; muốn dùng bản mới thì chốt bộ mới.</div>}
+          {k.gaps.length > 0 && <ul>{k.gaps.map((g, i) => <li key={i}>{g}</li>)}</ul>}
+          {k.narratives.length > 0 ? <NarrativeList items={k.narratives} /> : <p className="muted">Bộ này chốt khi chưa có phần lời.</p>}</details>)}</section>}
       <section className="panel"><table className="grid">
         <thead><tr><th>Thời điểm chốt</th><th>Mẫu</th><th>Kỳ</th><th>Tính chất</th><th>Người chốt</th><th>Ghi chú</th><th>Mã băm</th><th /></tr></thead>
         <tbody>{list.map(s => <tr key={s.id}><td>{formatDateTime(s.createdAt)}</td>

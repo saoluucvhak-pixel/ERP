@@ -1,5 +1,6 @@
 using Hak.Application.Security;
 using Hak.Data;
+using Hak.Application.Trade;
 using Hak.Domain.Common;
 using Hak.Domain.Inventory;
 using Hak.Domain.Security;
@@ -37,7 +38,7 @@ public sealed class PurchaseReceivingService(HakDbContext db)
         var invoiceLines = await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
                                   where i.CompanyId == ctx.CompanyId && i.Kind == InvoiceKind.Purchase && i.Purpose == InvoicePurpose.Normal && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted)
                                         && ((l.OrderId == order.Id) || (l.StockDocumentId != null && docIds.Contains(l.StockDocumentId.Value)))
-                                  select new { l.Id, l.OrderId, l.OrderLineNo, l.StockDocumentId, l.StockLineNo, l.StockQuantity, l.BasisQuantity, l.Basis }).ToListAsync();
+                                  select new { InvoiceId = i.Id, Root = i.Status == InvoiceStatus.Draft && i.ReplacesInvoiceId != null ? i.ReplacesInvoiceId.Value : i.Id, l.OrderId, l.OrderLineNo, l.StockDocumentId, l.StockLineNo, l.StockQuantity, l.BasisQuantity, l.Basis }).ToListAsync();
 
         var lines = new List<OrderReceivingLine>();
         foreach (var ol in order.Lines.OrderBy(l => l.LineNo))
@@ -54,8 +55,8 @@ public sealed class PurchaseReceivingService(HakDbContext db)
                 if (r.Status == StockDocumentStatus.Posted) posted += r.Quantity;
             }
             var keys = myReceipts.Select(r => (r.DocumentId, r.LineNo)).ToHashSet();
-            var invoiced = invoiceLines.Where(l => (l.OrderId == order.Id && l.OrderLineNo == ol.LineNo) || (l.StockDocumentId is { } d && keys.Contains((d, l.StockLineNo ?? 0))))
-                .Sum(l => l.StockQuantity ?? (l.Basis == PricingBasis.Quantity ? l.BasisQuantity : 0));
+            var invoiced = SourceHolds.Held(invoiceLines.Where(l => (l.OrderId == order.Id && l.OrderLineNo == ol.LineNo) || (l.StockDocumentId is { } d && keys.Contains((d, l.StockLineNo ?? 0))))
+                .Select(l => new SourceHold(l.InvoiceId, l.Root, l.StockQuantity ?? (l.Basis == PricingBasis.Quantity ? l.BasisQuantity : 0))));
             lines.Add(new OrderReceivingLine(ol.LineNo, ol.ItemId, item.Code, item.Unit, ol.Quantity, arrived, accepted, rejected, pending, posted, invoiced, Math.Max(0, ol.Quantity - arrived)));
         }
         return new OrderReceiving(order.Id, order.Number, order.Status.ToString(), lines);
