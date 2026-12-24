@@ -416,6 +416,21 @@ internal static class ImmutabilityTriggers
             """;
     }
 
+    /// <summary>Phase 37 (chuyển chế độ kế toán): số hiệu cũ chỉ thêm; hồ sơ chỉ sửa khi còn là bản nháp (1).</summary>
+    public static IEnumerable<string> RegimeStatements()
+    {
+        yield return "CREATE TRIGGER trg_account_code_histories_append_only BEFORE UPDATE OR DELETE ON account_code_histories FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return "CREATE TRIGGER trg_regime_changes_no_delete BEFORE DELETE ON regime_changes FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return "CREATE TRIGGER trg_regime_changes_frozen BEFORE UPDATE ON regime_changes FOR EACH ROW WHEN (OLD.status <> 1) EXECUTE FUNCTION hak_ledger_immutable();";
+    }
+
+    public static IEnumerable<string> RegimeDownStatements()
+    {
+        yield return "DROP TRIGGER IF EXISTS trg_account_code_histories_append_only ON account_code_histories;";
+        yield return "DROP TRIGGER IF EXISTS trg_regime_changes_no_delete ON regime_changes;";
+        yield return "DROP TRIGGER IF EXISTS trg_regime_changes_frozen ON regime_changes;";
+    }
+
     public static IEnumerable<string> TaxDownStatements()
     {
         foreach (var t in TaxAppendOnly) yield return $"DROP TRIGGER IF EXISTS trg_{t}_append_only ON {t};";

@@ -4,7 +4,7 @@ import { addMoney, formatMoney } from './money'
 
 export interface OverviewData {
   asOf: string; year: number; cash: string; cashOnHand: string; bank: string; receivable: string; payable: string; inventory: string
-  hasIncomeTemplate: boolean; incomeTemplateVerified: boolean; incomeMissingLines: string[]
+  hasIncomeTemplate: boolean; incomeTemplateVerified: boolean; incomeMissingLines: string[]; incomeForm: string
   income: { month: number; revenue: string; netSales: string; cost: string; profit: string }[]
   cashFlow: { month: number; inflow: string; outflow: string; closing: string }[]
   costBreakdown: { name: string; amount: string }[]
@@ -39,9 +39,9 @@ export function OverviewCards({ data, aging, vat }: { data: OverviewData | null;
   }
   return (
     <>
-      {noTemplate && <div className="msg error">Chưa nhập mẫu B02-DN nên chưa có doanh thu, chi phí, lợi nhuận. Nhập mẫu ở Tổng hợp → Báo cáo theo mẫu (tệp mau-B02-DN.json). <button className="link" style={{ color: 'var(--accent)' }} onClick={() => navStore.go?.('reports')}>Mở Báo cáo theo mẫu</button></div>}
-      {data.hasIncomeTemplate && !data.incomeTemplateVerified && <p className="muted">Doanh thu, chi phí, lợi nhuận lấy từ mẫu B02-DN chưa xác minh — chỉ để tham khảo.</p>}
-      {(data.incomeMissingLines ?? []).length > 0 && <div className="msg error">Mẫu B02-DN thiếu hoặc tính lỗi chỉ tiêu {data.incomeMissingLines.join(', ')} nên doanh thu, chi phí, lợi nhuận bên dưới chưa đủ. <button className="link" style={{ color: 'var(--accent)' }} onClick={() => navStore.go?.('reports')}>Mở Báo cáo theo mẫu</button></div>}
+      {noTemplate && <div className="msg error">Chưa nạp mẫu {data.incomeForm || 'B02'} nên chưa có doanh thu, chi phí, lợi nhuận. Nạp ở Tổng hợp → Báo cáo theo mẫu → Mẫu báo cáo → Nạp bộ mẫu đi kèm. <button className="link" style={{ color: 'var(--accent)' }} onClick={() => navStore.go?.('reports')}>Mở Báo cáo theo mẫu</button></div>}
+      {data.hasIncomeTemplate && !data.incomeTemplateVerified && <p className="muted">Doanh thu, chi phí, lợi nhuận lấy từ mẫu {data.incomeForm} chưa xác minh — chỉ để tham khảo.</p>}
+      {(data.incomeMissingLines ?? []).length > 0 && <div className="msg error">Mẫu {data.incomeForm} thiếu hoặc tính lỗi chỉ tiêu {data.incomeMissingLines.join(', ')} nên doanh thu, chi phí, lợi nhuận bên dưới chưa đủ. <button className="link" style={{ color: 'var(--accent)' }} onClick={() => navStore.go?.('reports')}>Mở Báo cáo theo mẫu</button></div>}
       <div className="ov-grid">
         <Card title="Tình hình tài chính" grow={2} right={<span className="muted">Đvt: Triệu đồng</span>}>
           <div className="ov-two">

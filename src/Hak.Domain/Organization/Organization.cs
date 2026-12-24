@@ -55,6 +55,8 @@ public sealed class FiscalYear
     public string Code { get; set; } = "";
     public DateOnly StartDate { get; set; }
     public DateOnly EndDate { get; set; }
+    /// <summary>Chế độ kế toán của năm này. Null = chế độ hiện hành của công ty (dữ liệu trước khi có trường này).</summary>
+    public Guid? RegimeVersionId { get; set; }
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
     public List<AccountingPeriod> Periods { get; set; } = [];

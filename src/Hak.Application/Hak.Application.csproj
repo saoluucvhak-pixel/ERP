@@ -12,6 +12,8 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\schemas\*.json" LogicalName="Hak.Schemas.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Tax\Forms\*.json" LogicalName="Hak.TaxForms.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\legal\TT133-2016\mau-*.json;..\..\legal\TT133-2016\nhap-he-thong-tk-de-xuat.csv" LogicalName="Hak.Legal.TT133.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\legal\TT99-2025\mau-*.json;..\..\legal\TT99-2025\nhap-he-thong-tk-de-xuat.csv" LogicalName="Hak.Legal.TT99.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -25,7 +25,7 @@ public static class SpecialJournals
     public static IReadOnlyList<SpecialJournal> Touched(string voucherType, IReadOnlyCollection<(Guid AccountId, Side Side)> lines, SpecialJournalContext c)
     {
         // Số dư đầu kỳ và kết chuyển không phải nghiệp vụ phát sinh trong sổ đặc biệt.
-        if (voucherType is VoucherTypes.OpeningBalance or VoucherTypes.Closing) return [];
+        if (voucherType is VoucherTypes.OpeningBalance or VoucherTypes.RegimeConversion or VoucherTypes.Closing) return [];
         var touched = new List<SpecialJournal>();
         bool Any(Side side, IReadOnlySet<Guid> set) => lines.Any(l => l.Side == side && set.Contains(l.AccountId));
         bool MoneyIn = lines.Any(l => l.Side == Side.Debit && c.IsMoney(l.AccountId)), MoneyOut = lines.Any(l => l.Side == Side.Credit && c.IsMoney(l.AccountId));

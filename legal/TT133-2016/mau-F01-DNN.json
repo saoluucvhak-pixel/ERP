@@ -1,0 +1,1026 @@
+{
+ "code": "F01-DNN",
+ "name": "Bảng cân đối tài khoản (nộp cho cơ quan thuế)",
+ "category": "BCTC",
+ "legalReference": "Mẫu số F01 - DNN, mục III Phụ lục 2 TT 133/2016/TT-BTC (Công báo 1105+1106)",
+ "columns": [
+  "Số dư đầu kỳ Nợ",
+  "Số dư đầu kỳ Có",
+  "Phát sinh Nợ",
+  "Phát sinh Có",
+  "Số dư cuối kỳ Nợ",
+  "Số dư cuối kỳ Có"
+ ],
+ "lines": [
+  {
+   "code": "111",
+   "name": "Tiền mặt",
+   "formula": "OPEN_GROSS_D(111*) | OPEN_GROSS_C(111*) | MOV_D(111*) | MOV_C(111*) | GROSS_D(111*) | GROSS_C(111*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "1111",
+   "name": "Tiền Việt Nam",
+   "formula": "OPEN_GROSS_D(1111*) | OPEN_GROSS_C(1111*) | MOV_D(1111*) | MOV_C(1111*) | GROSS_D(1111*) | GROSS_C(1111*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "1112",
+   "name": "Ngoại tệ",
+   "formula": "OPEN_GROSS_D(1112*) | OPEN_GROSS_C(1112*) | MOV_D(1112*) | MOV_C(1112*) | GROSS_D(1112*) | GROSS_C(1112*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "112",
+   "name": "Tiền gửi Ngân hàng",
+   "formula": "OPEN_GROSS_D(112*) | OPEN_GROSS_C(112*) | MOV_D(112*) | MOV_C(112*) | GROSS_D(112*) | GROSS_C(112*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "1121",
+   "name": "Tiền Việt Nam",
+   "formula": "OPEN_GROSS_D(1121*) | OPEN_GROSS_C(1121*) | MOV_D(1121*) | MOV_C(1121*) | GROSS_D(1121*) | GROSS_C(1121*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "1122",
+   "name": "Ngoại tệ",
+   "formula": "OPEN_GROSS_D(1122*) | OPEN_GROSS_C(1122*) | MOV_D(1122*) | MOV_C(1122*) | GROSS_D(1122*) | GROSS_C(1122*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "121",
+   "name": "Chứng khoán kinh doanh",
+   "formula": "OPEN_GROSS_D(121*) | OPEN_GROSS_C(121*) | MOV_D(121*) | MOV_C(121*) | GROSS_D(121*) | GROSS_C(121*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "128",
+   "name": "Đầu tư nắm giữ đến ngày đáo hạn",
+   "formula": "OPEN_GROSS_D(128*) | OPEN_GROSS_C(128*) | MOV_D(128*) | MOV_C(128*) | GROSS_D(128*) | GROSS_C(128*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "1281",
+   "name": "Tiền gửi có kỳ hạn",
+   "formula": "OPEN_GROSS_D(1281*) | OPEN_GROSS_C(1281*) | MOV_D(1281*) | MOV_C(1281*) | GROSS_D(1281*) | GROSS_C(1281*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "1288",
+   "name": "Các khoản đầu tư khác nắm giữ đến ngày đáo hạn",
+   "formula": "OPEN_GROSS_D(1288*) | OPEN_GROSS_C(1288*) | MOV_D(1288*) | MOV_C(1288*) | GROSS_D(1288*) | GROSS_C(1288*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "131",
+   "name": "Phải thu của khách hàng",
+   "formula": "OPEN_GROSS_D(131*) | OPEN_GROSS_C(131*) | MOV_D(131*) | MOV_C(131*) | GROSS_D(131*) | GROSS_C(131*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "133",
+   "name": "Thuế GTGT được khấu trừ",
+   "formula": "OPEN_GROSS_D(133*) | OPEN_GROSS_C(133*) | MOV_D(133*) | MOV_C(133*) | GROSS_D(133*) | GROSS_C(133*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "1331",
+   "name": "Thuế GTGT được khấu trừ của hàng hóa, dịch vụ",
+   "formula": "OPEN_GROSS_D(1331*) | OPEN_GROSS_C(1331*) | MOV_D(1331*) | MOV_C(1331*) | GROSS_D(1331*) | GROSS_C(1331*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "1332",
+   "name": "Thuế GTGT được khấu trừ của TSCĐ",
+   "formula": "OPEN_GROSS_D(1332*) | OPEN_GROSS_C(1332*) | MOV_D(1332*) | MOV_C(1332*) | GROSS_D(1332*) | GROSS_C(1332*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "136",
+   "name": "Phải thu nội bộ",
+   "formula": "OPEN_GROSS_D(136*) | OPEN_GROSS_C(136*) | MOV_D(136*) | MOV_C(136*) | GROSS_D(136*) | GROSS_C(136*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "1361",
+   "name": "Vốn kinh doanh ở đơn vị trực thuộc",
+   "formula": "OPEN_GROSS_D(1361*) | OPEN_GROSS_C(1361*) | MOV_D(1361*) | MOV_C(1361*) | GROSS_D(1361*) | GROSS_C(1361*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "1368",
+   "name": "Phải thu nội bộ khác",
+   "formula": "OPEN_GROSS_D(1368*) | OPEN_GROSS_C(1368*) | MOV_D(1368*) | MOV_C(1368*) | GROSS_D(1368*) | GROSS_C(1368*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "138",
+   "name": "Phải thu khác",
+   "formula": "OPEN_GROSS_D(138*) | OPEN_GROSS_C(138*) | MOV_D(138*) | MOV_C(138*) | GROSS_D(138*) | GROSS_C(138*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "1381",
+   "name": "Tài sản thiếu chờ xử lý",
+   "formula": "OPEN_GROSS_D(1381*) | OPEN_GROSS_C(1381*) | MOV_D(1381*) | MOV_C(1381*) | GROSS_D(1381*) | GROSS_C(1381*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "1386",
+   "name": "Cầm cố, thế chấp, ký quỹ, ký cược",
+   "formula": "OPEN_GROSS_D(1386*) | OPEN_GROSS_C(1386*) | MOV_D(1386*) | MOV_C(1386*) | GROSS_D(1386*) | GROSS_C(1386*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "1388",
+   "name": "Phải thu khác",
+   "formula": "OPEN_GROSS_D(1388*) | OPEN_GROSS_C(1388*) | MOV_D(1388*) | MOV_C(1388*) | GROSS_D(1388*) | GROSS_C(1388*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "141",
+   "name": "Tạm ứng",
+   "formula": "OPEN_GROSS_D(141*) | OPEN_GROSS_C(141*) | MOV_D(141*) | MOV_C(141*) | GROSS_D(141*) | GROSS_C(141*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "151",
+   "name": "Hàng mua đang đi đường",
+   "formula": "OPEN_GROSS_D(151*) | OPEN_GROSS_C(151*) | MOV_D(151*) | MOV_C(151*) | GROSS_D(151*) | GROSS_C(151*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "152",
+   "name": "Nguyên liệu, vật liệu",
+   "formula": "OPEN_GROSS_D(152*) | OPEN_GROSS_C(152*) | MOV_D(152*) | MOV_C(152*) | GROSS_D(152*) | GROSS_C(152*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "153",
+   "name": "Công cụ, dụng cụ",
+   "formula": "OPEN_GROSS_D(153*) | OPEN_GROSS_C(153*) | MOV_D(153*) | MOV_C(153*) | GROSS_D(153*) | GROSS_C(153*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "154",
+   "name": "Chi phí sản xuất, kinh doanh dở dang",
+   "formula": "OPEN_GROSS_D(154*) | OPEN_GROSS_C(154*) | MOV_D(154*) | MOV_C(154*) | GROSS_D(154*) | GROSS_C(154*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "155",
+   "name": "Thành phẩm",
+   "formula": "OPEN_GROSS_D(155*) | OPEN_GROSS_C(155*) | MOV_D(155*) | MOV_C(155*) | GROSS_D(155*) | GROSS_C(155*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "156",
+   "name": "Hàng hóa",
+   "formula": "OPEN_GROSS_D(156*) | OPEN_GROSS_C(156*) | MOV_D(156*) | MOV_C(156*) | GROSS_D(156*) | GROSS_C(156*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "157",
+   "name": "Hàng gửi đi bán",
+   "formula": "OPEN_GROSS_D(157*) | OPEN_GROSS_C(157*) | MOV_D(157*) | MOV_C(157*) | GROSS_D(157*) | GROSS_C(157*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "211",
+   "name": "Tài sản cố định",
+   "formula": "OPEN_GROSS_D(211*) | OPEN_GROSS_C(211*) | MOV_D(211*) | MOV_C(211*) | GROSS_D(211*) | GROSS_C(211*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "2111",
+   "name": "TSCĐ hữu hình",
+   "formula": "OPEN_GROSS_D(2111*) | OPEN_GROSS_C(2111*) | MOV_D(2111*) | MOV_C(2111*) | GROSS_D(2111*) | GROSS_C(2111*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "2112",
+   "name": "TSCĐ thuê tài chính",
+   "formula": "OPEN_GROSS_D(2112*) | OPEN_GROSS_C(2112*) | MOV_D(2112*) | MOV_C(2112*) | GROSS_D(2112*) | GROSS_C(2112*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "2113",
+   "name": "TSCĐ vô hình",
+   "formula": "OPEN_GROSS_D(2113*) | OPEN_GROSS_C(2113*) | MOV_D(2113*) | MOV_C(2113*) | GROSS_D(2113*) | GROSS_C(2113*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "214",
+   "name": "Hao mòn tài sản cố định",
+   "formula": "OPEN_GROSS_D(214*) | OPEN_GROSS_C(214*) | MOV_D(214*) | MOV_C(214*) | GROSS_D(214*) | GROSS_C(214*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "2141",
+   "name": "Hao mòn TSCĐ hữu hình",
+   "formula": "OPEN_GROSS_D(2141*) | OPEN_GROSS_C(2141*) | MOV_D(2141*) | MOV_C(2141*) | GROSS_D(2141*) | GROSS_C(2141*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "2142",
+   "name": "Hao mòn TSCĐ thuê tài chính",
+   "formula": "OPEN_GROSS_D(2142*) | OPEN_GROSS_C(2142*) | MOV_D(2142*) | MOV_C(2142*) | GROSS_D(2142*) | GROSS_C(2142*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "2143",
+   "name": "Hao mòn TSCĐ vô hình",
+   "formula": "OPEN_GROSS_D(2143*) | OPEN_GROSS_C(2143*) | MOV_D(2143*) | MOV_C(2143*) | GROSS_D(2143*) | GROSS_C(2143*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "2147",
+   "name": "Hao mòn bất động sản đầu tư",
+   "formula": "OPEN_GROSS_D(2147*) | OPEN_GROSS_C(2147*) | MOV_D(2147*) | MOV_C(2147*) | GROSS_D(2147*) | GROSS_C(2147*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "217",
+   "name": "Bất động sản đầu tư",
+   "formula": "OPEN_GROSS_D(217*) | OPEN_GROSS_C(217*) | MOV_D(217*) | MOV_C(217*) | GROSS_D(217*) | GROSS_C(217*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "228",
+   "name": "Đầu tư góp vốn vào đơn vị khác",
+   "formula": "OPEN_GROSS_D(228*) | OPEN_GROSS_C(228*) | MOV_D(228*) | MOV_C(228*) | GROSS_D(228*) | GROSS_C(228*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "2281",
+   "name": "Đầu tư vào công ty liên doanh, liên kết",
+   "formula": "OPEN_GROSS_D(2281*) | OPEN_GROSS_C(2281*) | MOV_D(2281*) | MOV_C(2281*) | GROSS_D(2281*) | GROSS_C(2281*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "2288",
+   "name": "Đầu tư khác",
+   "formula": "OPEN_GROSS_D(2288*) | OPEN_GROSS_C(2288*) | MOV_D(2288*) | MOV_C(2288*) | GROSS_D(2288*) | GROSS_C(2288*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "229",
+   "name": "Dự phòng tổn thất tài sản",
+   "formula": "OPEN_GROSS_D(229*) | OPEN_GROSS_C(229*) | MOV_D(229*) | MOV_C(229*) | GROSS_D(229*) | GROSS_C(229*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "2291",
+   "name": "Dự phòng giảm giá chứng khoán kinh doanh",
+   "formula": "OPEN_GROSS_D(2291*) | OPEN_GROSS_C(2291*) | MOV_D(2291*) | MOV_C(2291*) | GROSS_D(2291*) | GROSS_C(2291*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "2292",
+   "name": "Dự phòng tổn thất đầu tư vào đơn vị khác",
+   "formula": "OPEN_GROSS_D(2292*) | OPEN_GROSS_C(2292*) | MOV_D(2292*) | MOV_C(2292*) | GROSS_D(2292*) | GROSS_C(2292*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "2293",
+   "name": "Dự phòng phải thu khó đòi",
+   "formula": "OPEN_GROSS_D(2293*) | OPEN_GROSS_C(2293*) | MOV_D(2293*) | MOV_C(2293*) | GROSS_D(2293*) | GROSS_C(2293*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "2294",
+   "name": "Dự phòng giảm giá hàng tồn kho",
+   "formula": "OPEN_GROSS_D(2294*) | OPEN_GROSS_C(2294*) | MOV_D(2294*) | MOV_C(2294*) | GROSS_D(2294*) | GROSS_C(2294*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "241",
+   "name": "Xây dựng cơ bản dở dang",
+   "formula": "OPEN_GROSS_D(241*) | OPEN_GROSS_C(241*) | MOV_D(241*) | MOV_C(241*) | GROSS_D(241*) | GROSS_C(241*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "2411",
+   "name": "Mua sắm TSCĐ",
+   "formula": "OPEN_GROSS_D(2411*) | OPEN_GROSS_C(2411*) | MOV_D(2411*) | MOV_C(2411*) | GROSS_D(2411*) | GROSS_C(2411*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "2412",
+   "name": "Xây dựng cơ bản",
+   "formula": "OPEN_GROSS_D(2412*) | OPEN_GROSS_C(2412*) | MOV_D(2412*) | MOV_C(2412*) | GROSS_D(2412*) | GROSS_C(2412*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "2413",
+   "name": "Sửa chữa lớn TSCĐ",
+   "formula": "OPEN_GROSS_D(2413*) | OPEN_GROSS_C(2413*) | MOV_D(2413*) | MOV_C(2413*) | GROSS_D(2413*) | GROSS_C(2413*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "242",
+   "name": "Chi phí trả trước",
+   "formula": "OPEN_GROSS_D(242*) | OPEN_GROSS_C(242*) | MOV_D(242*) | MOV_C(242*) | GROSS_D(242*) | GROSS_C(242*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "331",
+   "name": "Phải trả cho người bán",
+   "formula": "OPEN_GROSS_D(331*) | OPEN_GROSS_C(331*) | MOV_D(331*) | MOV_C(331*) | GROSS_D(331*) | GROSS_C(331*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "333",
+   "name": "Thuế và các khoản phải nộp Nhà nước",
+   "formula": "OPEN_GROSS_D(333*) | OPEN_GROSS_C(333*) | MOV_D(333*) | MOV_C(333*) | GROSS_D(333*) | GROSS_C(333*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "3331",
+   "name": "Thuế giá trị gia tăng phải nộp",
+   "formula": "OPEN_GROSS_D(3331*) | OPEN_GROSS_C(3331*) | MOV_D(3331*) | MOV_C(3331*) | GROSS_D(3331*) | GROSS_C(3331*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "33311",
+   "name": "Thuế GTGT đầu ra",
+   "formula": "OPEN_GROSS_D(33311*) | OPEN_GROSS_C(33311*) | MOV_D(33311*) | MOV_C(33311*) | GROSS_D(33311*) | GROSS_C(33311*)",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "33312",
+   "name": "Thuế GTGT hàng nhập khẩu",
+   "formula": "OPEN_GROSS_D(33312*) | OPEN_GROSS_C(33312*) | MOV_D(33312*) | MOV_C(33312*) | GROSS_D(33312*) | GROSS_C(33312*)",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3332",
+   "name": "Thuế tiêu thụ đặc biệt",
+   "formula": "OPEN_GROSS_D(3332*) | OPEN_GROSS_C(3332*) | MOV_D(3332*) | MOV_C(3332*) | GROSS_D(3332*) | GROSS_C(3332*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3333",
+   "name": "Thuế xuất, nhập khẩu",
+   "formula": "OPEN_GROSS_D(3333*) | OPEN_GROSS_C(3333*) | MOV_D(3333*) | MOV_C(3333*) | GROSS_D(3333*) | GROSS_C(3333*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3334",
+   "name": "Thuế thu nhập doanh nghiệp",
+   "formula": "OPEN_GROSS_D(3334*) | OPEN_GROSS_C(3334*) | MOV_D(3334*) | MOV_C(3334*) | GROSS_D(3334*) | GROSS_C(3334*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3335",
+   "name": "Thuế thu nhập cá nhân",
+   "formula": "OPEN_GROSS_D(3335*) | OPEN_GROSS_C(3335*) | MOV_D(3335*) | MOV_C(3335*) | GROSS_D(3335*) | GROSS_C(3335*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3336",
+   "name": "Thuế tài nguyên",
+   "formula": "OPEN_GROSS_D(3336*) | OPEN_GROSS_C(3336*) | MOV_D(3336*) | MOV_C(3336*) | GROSS_D(3336*) | GROSS_C(3336*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3337",
+   "name": "Thuế nhà đất, tiền thuê đất",
+   "formula": "OPEN_GROSS_D(3337*) | OPEN_GROSS_C(3337*) | MOV_D(3337*) | MOV_C(3337*) | GROSS_D(3337*) | GROSS_C(3337*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3338",
+   "name": "Thuế bảo vệ môi trường và các loại thuế khác",
+   "formula": "OPEN_GROSS_D(3338*) | OPEN_GROSS_C(3338*) | MOV_D(3338*) | MOV_C(3338*) | GROSS_D(3338*) | GROSS_C(3338*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "33381",
+   "name": "Thuế bảo vệ môi trường",
+   "formula": "OPEN_GROSS_D(33381*) | OPEN_GROSS_C(33381*) | MOV_D(33381*) | MOV_C(33381*) | GROSS_D(33381*) | GROSS_C(33381*)",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "33382",
+   "name": "Các loại thuế khác",
+   "formula": "OPEN_GROSS_D(33382*) | OPEN_GROSS_C(33382*) | MOV_D(33382*) | MOV_C(33382*) | GROSS_D(33382*) | GROSS_C(33382*)",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3339",
+   "name": "Phí, lệ phí và các khoản phải nộp khác",
+   "formula": "OPEN_GROSS_D(3339*) | OPEN_GROSS_C(3339*) | MOV_D(3339*) | MOV_C(3339*) | GROSS_D(3339*) | GROSS_C(3339*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "334",
+   "name": "Phải trả người lao động",
+   "formula": "OPEN_GROSS_D(334*) | OPEN_GROSS_C(334*) | MOV_D(334*) | MOV_C(334*) | GROSS_D(334*) | GROSS_C(334*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "335",
+   "name": "Chi phí phải trả",
+   "formula": "OPEN_GROSS_D(335*) | OPEN_GROSS_C(335*) | MOV_D(335*) | MOV_C(335*) | GROSS_D(335*) | GROSS_C(335*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "336",
+   "name": "Phải trả nội bộ",
+   "formula": "OPEN_GROSS_D(336*) | OPEN_GROSS_C(336*) | MOV_D(336*) | MOV_C(336*) | GROSS_D(336*) | GROSS_C(336*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "3361",
+   "name": "Phải trả nội bộ về vốn kinh doanh",
+   "formula": "OPEN_GROSS_D(3361*) | OPEN_GROSS_C(3361*) | MOV_D(3361*) | MOV_C(3361*) | GROSS_D(3361*) | GROSS_C(3361*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3368",
+   "name": "Phải trả nội bộ khác",
+   "formula": "OPEN_GROSS_D(3368*) | OPEN_GROSS_C(3368*) | MOV_D(3368*) | MOV_C(3368*) | GROSS_D(3368*) | GROSS_C(3368*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "338",
+   "name": "Phải trả, phải nộp khác",
+   "formula": "OPEN_GROSS_D(338*) | OPEN_GROSS_C(338*) | MOV_D(338*) | MOV_C(338*) | GROSS_D(338*) | GROSS_C(338*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "3381",
+   "name": "Tài sản thừa chờ giải quyết",
+   "formula": "OPEN_GROSS_D(3381*) | OPEN_GROSS_C(3381*) | MOV_D(3381*) | MOV_C(3381*) | GROSS_D(3381*) | GROSS_C(3381*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3382",
+   "name": "Kinh phí công đoàn",
+   "formula": "OPEN_GROSS_D(3382*) | OPEN_GROSS_C(3382*) | MOV_D(3382*) | MOV_C(3382*) | GROSS_D(3382*) | GROSS_C(3382*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3383",
+   "name": "Bảo hiểm xã hội",
+   "formula": "OPEN_GROSS_D(3383*) | OPEN_GROSS_C(3383*) | MOV_D(3383*) | MOV_C(3383*) | GROSS_D(3383*) | GROSS_C(3383*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3384",
+   "name": "Bảo hiểm y tế",
+   "formula": "OPEN_GROSS_D(3384*) | OPEN_GROSS_C(3384*) | MOV_D(3384*) | MOV_C(3384*) | GROSS_D(3384*) | GROSS_C(3384*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3385",
+   "name": "Bảo hiểm thất nghiệp",
+   "formula": "OPEN_GROSS_D(3385*) | OPEN_GROSS_C(3385*) | MOV_D(3385*) | MOV_C(3385*) | GROSS_D(3385*) | GROSS_C(3385*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3386",
+   "name": "Nhận ký quỹ, ký cược",
+   "formula": "OPEN_GROSS_D(3386*) | OPEN_GROSS_C(3386*) | MOV_D(3386*) | MOV_C(3386*) | GROSS_D(3386*) | GROSS_C(3386*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3387",
+   "name": "Doanh thu chưa thực hiện",
+   "formula": "OPEN_GROSS_D(3387*) | OPEN_GROSS_C(3387*) | MOV_D(3387*) | MOV_C(3387*) | GROSS_D(3387*) | GROSS_C(3387*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3388",
+   "name": "Phải trả, phải nộp khác",
+   "formula": "OPEN_GROSS_D(3388*) | OPEN_GROSS_C(3388*) | MOV_D(3388*) | MOV_C(3388*) | GROSS_D(3388*) | GROSS_C(3388*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "341",
+   "name": "Vay và nợ thuê tài chính",
+   "formula": "OPEN_GROSS_D(341*) | OPEN_GROSS_C(341*) | MOV_D(341*) | MOV_C(341*) | GROSS_D(341*) | GROSS_C(341*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "3411",
+   "name": "Các khoản đi vay",
+   "formula": "OPEN_GROSS_D(3411*) | OPEN_GROSS_C(3411*) | MOV_D(3411*) | MOV_C(3411*) | GROSS_D(3411*) | GROSS_C(3411*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3412",
+   "name": "Nợ thuê tài chính",
+   "formula": "OPEN_GROSS_D(3412*) | OPEN_GROSS_C(3412*) | MOV_D(3412*) | MOV_C(3412*) | GROSS_D(3412*) | GROSS_C(3412*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "352",
+   "name": "Dự phòng phải trả",
+   "formula": "OPEN_GROSS_D(352*) | OPEN_GROSS_C(352*) | MOV_D(352*) | MOV_C(352*) | GROSS_D(352*) | GROSS_C(352*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "3521",
+   "name": "Dự phòng bảo hành sản phẩm hàng hóa",
+   "formula": "OPEN_GROSS_D(3521*) | OPEN_GROSS_C(3521*) | MOV_D(3521*) | MOV_C(3521*) | GROSS_D(3521*) | GROSS_C(3521*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3522",
+   "name": "Dự phòng bảo hành công trình xây dựng",
+   "formula": "OPEN_GROSS_D(3522*) | OPEN_GROSS_C(3522*) | MOV_D(3522*) | MOV_C(3522*) | GROSS_D(3522*) | GROSS_C(3522*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3524",
+   "name": "Dự phòng phải trả khác",
+   "formula": "OPEN_GROSS_D(3524*) | OPEN_GROSS_C(3524*) | MOV_D(3524*) | MOV_C(3524*) | GROSS_D(3524*) | GROSS_C(3524*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "353",
+   "name": "Quỹ khen thưởng phúc lợi",
+   "formula": "OPEN_GROSS_D(353*) | OPEN_GROSS_C(353*) | MOV_D(353*) | MOV_C(353*) | GROSS_D(353*) | GROSS_C(353*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "3531",
+   "name": "Quỹ khen thưởng",
+   "formula": "OPEN_GROSS_D(3531*) | OPEN_GROSS_C(3531*) | MOV_D(3531*) | MOV_C(3531*) | GROSS_D(3531*) | GROSS_C(3531*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3532",
+   "name": "Quỹ phúc lợi",
+   "formula": "OPEN_GROSS_D(3532*) | OPEN_GROSS_C(3532*) | MOV_D(3532*) | MOV_C(3532*) | GROSS_D(3532*) | GROSS_C(3532*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3533",
+   "name": "Quỹ phúc lợi đã hình thành TSCĐ",
+   "formula": "OPEN_GROSS_D(3533*) | OPEN_GROSS_C(3533*) | MOV_D(3533*) | MOV_C(3533*) | GROSS_D(3533*) | GROSS_C(3533*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3534",
+   "name": "Quỹ thưởng ban quản lý điều hành công ty",
+   "formula": "OPEN_GROSS_D(3534*) | OPEN_GROSS_C(3534*) | MOV_D(3534*) | MOV_C(3534*) | GROSS_D(3534*) | GROSS_C(3534*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "356",
+   "name": "Quỹ phát triển khoa học và công nghệ",
+   "formula": "OPEN_GROSS_D(356*) | OPEN_GROSS_C(356*) | MOV_D(356*) | MOV_C(356*) | GROSS_D(356*) | GROSS_C(356*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "3561",
+   "name": "Quỹ phát triển khoa học và công nghệ",
+   "formula": "OPEN_GROSS_D(3561*) | OPEN_GROSS_C(3561*) | MOV_D(3561*) | MOV_C(3561*) | GROSS_D(3561*) | GROSS_C(3561*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "3562",
+   "name": "Quỹ phát triển khoa học và công nghệ đã hình thành TSCĐ",
+   "formula": "OPEN_GROSS_D(3562*) | OPEN_GROSS_C(3562*) | MOV_D(3562*) | MOV_C(3562*) | GROSS_D(3562*) | GROSS_C(3562*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "411",
+   "name": "Vốn đầu tư của chủ sở hữu",
+   "formula": "OPEN_GROSS_D(411*) | OPEN_GROSS_C(411*) | MOV_D(411*) | MOV_C(411*) | GROSS_D(411*) | GROSS_C(411*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "4111",
+   "name": "Vốn góp của chủ sở hữu",
+   "formula": "OPEN_GROSS_D(4111*) | OPEN_GROSS_C(4111*) | MOV_D(4111*) | MOV_C(4111*) | GROSS_D(4111*) | GROSS_C(4111*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "4112",
+   "name": "Thặng dư vốn cổ phần",
+   "formula": "OPEN_GROSS_D(4112*) | OPEN_GROSS_C(4112*) | MOV_D(4112*) | MOV_C(4112*) | GROSS_D(4112*) | GROSS_C(4112*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "4118",
+   "name": "Vốn khác",
+   "formula": "OPEN_GROSS_D(4118*) | OPEN_GROSS_C(4118*) | MOV_D(4118*) | MOV_C(4118*) | GROSS_D(4118*) | GROSS_C(4118*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "413",
+   "name": "Chênh lệch tỷ giá hối đoái",
+   "formula": "OPEN_GROSS_D(413*) | OPEN_GROSS_C(413*) | MOV_D(413*) | MOV_C(413*) | GROSS_D(413*) | GROSS_C(413*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "418",
+   "name": "Các quỹ thuộc vốn chủ sở hữu",
+   "formula": "OPEN_GROSS_D(418*) | OPEN_GROSS_C(418*) | MOV_D(418*) | MOV_C(418*) | GROSS_D(418*) | GROSS_C(418*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "419",
+   "name": "Cổ phiếu quỹ",
+   "formula": "OPEN_GROSS_D(419*) | OPEN_GROSS_C(419*) | MOV_D(419*) | MOV_C(419*) | GROSS_D(419*) | GROSS_C(419*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "421",
+   "name": "Lợi nhuận sau thuế chưa phân phối",
+   "formula": "OPEN_GROSS_D(421*) | OPEN_GROSS_C(421*) | MOV_D(421*) | MOV_C(421*) | GROSS_D(421*) | GROSS_C(421*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "4211",
+   "name": "Lợi nhuận sau thuế chưa phân phối năm trước",
+   "formula": "OPEN_GROSS_D(4211*) | OPEN_GROSS_C(4211*) | MOV_D(4211*) | MOV_C(4211*) | GROSS_D(4211*) | GROSS_C(4211*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "4212",
+   "name": "Lợi nhuận sau thuế chưa phân phối năm nay",
+   "formula": "OPEN_GROSS_D(4212*) | OPEN_GROSS_C(4212*) | MOV_D(4212*) | MOV_C(4212*) | GROSS_D(4212*) | GROSS_C(4212*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "511",
+   "name": "Doanh thu bán hàng và cung cấp dịch vụ",
+   "formula": "OPEN_GROSS_D(511*) | OPEN_GROSS_C(511*) | MOV_D(511*) | MOV_C(511*) | GROSS_D(511*) | GROSS_C(511*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "5111",
+   "name": "Doanh thu bán hàng hóa",
+   "formula": "OPEN_GROSS_D(5111*) | OPEN_GROSS_C(5111*) | MOV_D(5111*) | MOV_C(5111*) | GROSS_D(5111*) | GROSS_C(5111*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "5112",
+   "name": "Doanh thu bán thành phẩm",
+   "formula": "OPEN_GROSS_D(5112*) | OPEN_GROSS_C(5112*) | MOV_D(5112*) | MOV_C(5112*) | GROSS_D(5112*) | GROSS_C(5112*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "5113",
+   "name": "Doanh thu cung cấp dịch vụ",
+   "formula": "OPEN_GROSS_D(5113*) | OPEN_GROSS_C(5113*) | MOV_D(5113*) | MOV_C(5113*) | GROSS_D(5113*) | GROSS_C(5113*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "5118",
+   "name": "Doanh thu khác",
+   "formula": "OPEN_GROSS_D(5118*) | OPEN_GROSS_C(5118*) | MOV_D(5118*) | MOV_C(5118*) | GROSS_D(5118*) | GROSS_C(5118*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "515",
+   "name": "Doanh thu hoạt động tài chính",
+   "formula": "OPEN_GROSS_D(515*) | OPEN_GROSS_C(515*) | MOV_D(515*) | MOV_C(515*) | GROSS_D(515*) | GROSS_C(515*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "611",
+   "name": "Mua hàng",
+   "formula": "OPEN_GROSS_D(611*) | OPEN_GROSS_C(611*) | MOV_D(611*) | MOV_C(611*) | GROSS_D(611*) | GROSS_C(611*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "631",
+   "name": "Giá thành sản xuất",
+   "formula": "OPEN_GROSS_D(631*) | OPEN_GROSS_C(631*) | MOV_D(631*) | MOV_C(631*) | GROSS_D(631*) | GROSS_C(631*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "632",
+   "name": "Giá vốn hàng bán",
+   "formula": "OPEN_GROSS_D(632*) | OPEN_GROSS_C(632*) | MOV_D(632*) | MOV_C(632*) | GROSS_D(632*) | GROSS_C(632*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "635",
+   "name": "Chi phí tài chính",
+   "formula": "OPEN_GROSS_D(635*) | OPEN_GROSS_C(635*) | MOV_D(635*) | MOV_C(635*) | GROSS_D(635*) | GROSS_C(635*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "642",
+   "name": "Chi phí quản lý kinh doanh",
+   "formula": "OPEN_GROSS_D(642*) | OPEN_GROSS_C(642*) | MOV_D(642*) | MOV_C(642*) | GROSS_D(642*) | GROSS_C(642*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "6421",
+   "name": "Chi phí bán hàng",
+   "formula": "OPEN_GROSS_D(6421*) | OPEN_GROSS_C(6421*) | MOV_D(6421*) | MOV_C(6421*) | GROSS_D(6421*) | GROSS_C(6421*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "6422",
+   "name": "Chi phí quản lý doanh nghiệp",
+   "formula": "OPEN_GROSS_D(6422*) | OPEN_GROSS_C(6422*) | MOV_D(6422*) | MOV_C(6422*) | GROSS_D(6422*) | GROSS_C(6422*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "711",
+   "name": "Thu nhập khác",
+   "formula": "OPEN_GROSS_D(711*) | OPEN_GROSS_C(711*) | MOV_D(711*) | MOV_C(711*) | GROSS_D(711*) | GROSS_C(711*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "811",
+   "name": "Chi phí khác",
+   "formula": "OPEN_GROSS_D(811*) | OPEN_GROSS_C(811*) | MOV_D(811*) | MOV_C(811*) | GROSS_D(811*) | GROSS_C(811*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "821",
+   "name": "Chi phí thuế thu nhập doanh nghiệp",
+   "formula": "OPEN_GROSS_D(821*) | OPEN_GROSS_C(821*) | MOV_D(821*) | MOV_C(821*) | GROSS_D(821*) | GROSS_C(821*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "911",
+   "name": "Xác định kết quả kinh doanh",
+   "formula": "OPEN_GROSS_D(911*) | OPEN_GROSS_C(911*) | MOV_D(911*) | MOV_C(911*) | GROSS_D(911*) | GROSS_C(911*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "TONG",
+   "name": "Tổng cộng",
+   "formula": "LINE(111) + LINE(112) + LINE(121) + LINE(128) + LINE(131) + LINE(133) + LINE(136) + LINE(138) + LINE(141) + LINE(151) + LINE(152) + LINE(153) + LINE(154) + LINE(155) + LINE(156) + LINE(157) + LINE(211) + LINE(214) + LINE(217) + LINE(228) + LINE(229) + LINE(241) + LINE(242) + LINE(331) + LINE(333) + LINE(334) + LINE(335) + LINE(336) + LINE(338) + LINE(341) + LINE(352) + LINE(353) + LINE(356) + LINE(411) + LINE(413) + LINE(418) + LINE(419) + LINE(421) + LINE(511) + LINE(515) + LINE(611) + LINE(631) + LINE(632) + LINE(635) + LINE(642) + LINE(711) + LINE(811) + LINE(821) + LINE(911)",
+   "indent": 0,
+   "bold": true,
+   "note": "Chỉ cộng tài khoản cấp 1, không cộng lại tài khoản chi tiết"
+  }
+ ],
+ "checks": [
+  {
+   "rule": "OPEN_GROSS_D(111*, 112*, 121*, 128*, 131*, 133*, 136*, 138*, 141*, 151*, 152*, 153*, 154*, 155*, 156*, 157*, 211*, 214*, 217*, 228*, 229*, 241*, 242*, 331*, 333*, 334*, 335*, 336*, 338*, 341*, 352*, 353*, 356*, 411*, 413*, 418*, 419*, 421*, 511*, 515*, 611*, 631*, 632*, 635*, 642*, 711*, 811*, 821*, 911*) = OPEN_GROSS_C(111*, 112*, 121*, 128*, 131*, 133*, 136*, 138*, 141*, 151*, 152*, 153*, 154*, 155*, 156*, 157*, 211*, 214*, 217*, 228*, 229*, 241*, 242*, 331*, 333*, 334*, 335*, 336*, 338*, 341*, 352*, 353*, 356*, 411*, 413*, 418*, 419*, 421*, 511*, 515*, 611*, 631*, 632*, 635*, 642*, 711*, 811*, 821*, 911*)",
+   "message": "Tổng số dư đầu kỳ Nợ = Có"
+  },
+  {
+   "rule": "MOV_D(111*, 112*, 121*, 128*, 131*, 133*, 136*, 138*, 141*, 151*, 152*, 153*, 154*, 155*, 156*, 157*, 211*, 214*, 217*, 228*, 229*, 241*, 242*, 331*, 333*, 334*, 335*, 336*, 338*, 341*, 352*, 353*, 356*, 411*, 413*, 418*, 419*, 421*, 511*, 515*, 611*, 631*, 632*, 635*, 642*, 711*, 811*, 821*, 911*) = MOV_C(111*, 112*, 121*, 128*, 131*, 133*, 136*, 138*, 141*, 151*, 152*, 153*, 154*, 155*, 156*, 157*, 211*, 214*, 217*, 228*, 229*, 241*, 242*, 331*, 333*, 334*, 335*, 336*, 338*, 341*, 352*, 353*, 356*, 411*, 413*, 418*, 419*, 421*, 511*, 515*, 611*, 631*, 632*, 635*, 642*, 711*, 811*, 821*, 911*)",
+   "message": "Tổng phát sinh Nợ = Có"
+  },
+  {
+   "rule": "GROSS_D(111*, 112*, 121*, 128*, 131*, 133*, 136*, 138*, 141*, 151*, 152*, 153*, 154*, 155*, 156*, 157*, 211*, 214*, 217*, 228*, 229*, 241*, 242*, 331*, 333*, 334*, 335*, 336*, 338*, 341*, 352*, 353*, 356*, 411*, 413*, 418*, 419*, 421*, 511*, 515*, 611*, 631*, 632*, 635*, 642*, 711*, 811*, 821*, 911*) = GROSS_C(111*, 112*, 121*, 128*, 131*, 133*, 136*, 138*, 141*, 151*, 152*, 153*, 154*, 155*, 156*, 157*, 211*, 214*, 217*, 228*, 229*, 241*, 242*, 331*, 333*, 334*, 335*, 336*, 338*, 341*, 352*, 353*, 356*, 411*, 413*, 418*, 419*, 421*, 511*, 515*, 611*, 631*, 632*, 635*, 642*, 711*, 811*, 821*, 911*)",
+   "message": "Tổng số dư cuối kỳ Nợ = Có"
+  },
+  {
+   "rule": "MOV_D(1*, 2*, 3*, 4*, 5*, 6*, 7*, 8*, 9*) + MOV_C(1*, 2*, 3*, 4*, 5*, 6*, 7*, 8*, 9*) + OPEN_GROSS_D(1*, 2*, 3*, 4*, 5*, 6*, 7*, 8*, 9*) = MOV_D(111*, 112*, 121*, 128*, 131*, 133*, 136*, 138*, 141*, 151*, 152*, 153*, 154*, 155*, 156*, 157*, 211*, 214*, 217*, 228*, 229*, 241*, 242*, 331*, 333*, 334*, 335*, 336*, 338*, 341*, 352*, 353*, 356*, 411*, 413*, 418*, 419*, 421*, 511*, 515*, 611*, 631*, 632*, 635*, 642*, 711*, 811*, 821*, 911*) + MOV_C(111*, 112*, 121*, 128*, 131*, 133*, 136*, 138*, 141*, 151*, 152*, 153*, 154*, 155*, 156*, 157*, 211*, 214*, 217*, 228*, 229*, 241*, 242*, 331*, 333*, 334*, 335*, 336*, 338*, 341*, 352*, 353*, 356*, 411*, 413*, 418*, 419*, 421*, 511*, 515*, 611*, 631*, 632*, 635*, 642*, 711*, 811*, 821*, 911*) + OPEN_GROSS_D(111*, 112*, 121*, 128*, 131*, 133*, 136*, 138*, 141*, 151*, 152*, 153*, 154*, 155*, 156*, 157*, 211*, 214*, 217*, 228*, 229*, 241*, 242*, 331*, 333*, 334*, 335*, 336*, 338*, 341*, 352*, 353*, 356*, 411*, 413*, 418*, 419*, 421*, 511*, 515*, 611*, 631*, 632*, 635*, 642*, 711*, 811*, 821*, 911*)",
+   "message": "Mọi tài khoản có số đều thuộc một tài khoản cấp 1 của Phụ lục 1; nếu lệch: còn dùng tài khoản ngoài danh mục TT133"
+  }
+ ]
+}

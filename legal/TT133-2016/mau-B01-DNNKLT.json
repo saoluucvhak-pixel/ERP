@@ -1,0 +1,338 @@
+{
+ "code": "B01-DNNKLT",
+ "name": "Báo cáo tình hình tài chính (doanh nghiệp không đáp ứng giả định hoạt động liên tục)",
+ "category": "BCTC",
+ "legalReference": "Mẫu số B01 - DNNKLT, Phụ lục 2 TT 133/2016/TT-BTC; hướng dẫn lập: Điều 81 (Công báo 1103+1104)",
+ "lines": [
+  {
+   "code": "H001",
+   "name": "TÀI SẢN",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "110",
+   "name": "I. Tiền và các khoản tương đương tiền",
+   "formula": "BAL_D(111*, 112*, 1281*[TDT], 1288*[TDT])",
+   "indent": 0,
+   "bold": true,
+   "note": "Dư Nợ 111, 112 và 1281, 1288 chi tiết khoản tương đương tiền (nhãn TDT)"
+  },
+  {
+   "code": "120",
+   "name": "II. Đầu tư tài chính",
+   "formula": "LINE(121) + LINE(122) + LINE(123)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "121",
+   "name": "1. Chứng khoán kinh doanh",
+   "formula": "BAL_D(121*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Nợ 121"
+  },
+  {
+   "code": "122",
+   "name": "2. Đầu tư nắm giữ đến ngày đáo hạn",
+   "formula": "BAL_D(1281*[!TDT], 1288*[!TDT,!CV])",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Nợ 1281, 1288 (trừ tương đương tiền và khoản cho vay)"
+  },
+  {
+   "code": "123",
+   "name": "3. Đầu tư góp vốn vào đơn vị khác",
+   "formula": "BAL_D(228*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Nợ 228"
+  },
+  {
+   "code": "130",
+   "name": "III. Các khoản phải thu",
+   "formula": "LINE(131) + LINE(132) + LINE(133) + LINE(134) + LINE(135)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "131",
+   "name": "1. Phải thu của khách hàng",
+   "formula": "GROSS_D(131*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Nợ chi tiết 131 theo từng khách hàng"
+  },
+  {
+   "code": "132",
+   "name": "2. Trả trước cho người bán",
+   "formula": "GROSS_D(331*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Nợ chi tiết 331 theo từng người bán"
+  },
+  {
+   "code": "133",
+   "name": "3. Vốn kinh doanh ở đơn vị trực thuộc",
+   "formula": "BAL_D(1361*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Nợ 1361"
+  },
+  {
+   "code": "134",
+   "name": "4. Phải thu khác",
+   "formula": "GROSS_D(1288*[CV,!TDT], 1368*, 1386*, 1388*, 334*, 338*, 141*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Nợ chi tiết 1288 (khoản cho vay, nhãn CV), 1368, 1386, 1388, 334, 338, 141"
+  },
+  {
+   "code": "135",
+   "name": "5. Tài sản thiếu chờ xử lý",
+   "formula": "BAL_D(1381*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Nợ 1381"
+  },
+  {
+   "code": "140",
+   "name": "IV. Hàng tồn kho",
+   "formula": "BAL_D(151*, 152*, 153*, 154*, 155*, 156*, 157*)",
+   "indent": 0,
+   "bold": true,
+   "note": "Dư Nợ 151 đến 157, theo giá trị đã đánh giá lại"
+  },
+  {
+   "code": "150",
+   "name": "V. Tài sản cố định và bất động sản đầu tư",
+   "formula": "BAL_D(211*, 217*) - BAL_C(214*)",
+   "indent": 0,
+   "bold": true,
+   "note": "Giá trị còn lại: dư Nợ 211, 217 trừ dư Có 214"
+  },
+  {
+   "code": "160",
+   "name": "VI. Xây dựng cơ bản dở dang",
+   "formula": "BAL_D(241*)",
+   "indent": 0,
+   "bold": true,
+   "note": "Dư Nợ 241"
+  },
+  {
+   "code": "170",
+   "name": "VII. Tài sản khác",
+   "formula": "LINE(171) + LINE(172)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "171",
+   "name": "1. Thuế GTGT được khấu trừ",
+   "formula": "BAL_D(133*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Nợ 133"
+  },
+  {
+   "code": "172",
+   "name": "2. Tài sản khác",
+   "formula": "GROSS_D(242*, 333*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Nợ chi tiết 242, 333"
+  },
+  {
+   "code": "200",
+   "name": "TỔNG CỘNG TÀI SẢN (200 = 110 + 120 + 130 + 140 + 150 + 160 + 170)",
+   "formula": "LINE(110) + LINE(120) + LINE(130) + LINE(140) + LINE(150) + LINE(160) + LINE(170)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "H020",
+   "name": "NGUỒN VỐN",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "300",
+   "name": "I. Nợ phải trả",
+   "formula": "LINE(311) + LINE(312) + LINE(313) + LINE(314) + LINE(315) + LINE(316) + LINE(317) + LINE(318) + LINE(319) + LINE(320)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "311",
+   "name": "1. Phải trả người bán",
+   "formula": "GROSS_C(331*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có chi tiết 331 theo từng người bán"
+  },
+  {
+   "code": "312",
+   "name": "2. Người mua trả tiền trước",
+   "formula": "GROSS_C(131*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có chi tiết 131 theo từng khách hàng"
+  },
+  {
+   "code": "313",
+   "name": "3. Thuế và các khoản phải nộp Nhà nước",
+   "formula": "GROSS_C(333*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có chi tiết 333"
+  },
+  {
+   "code": "314",
+   "name": "4. Phải trả người lao động",
+   "formula": "GROSS_C(334*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có chi tiết 334"
+  },
+  {
+   "code": "315",
+   "name": "5. Phải trả khác",
+   "formula": "GROSS_C(335*, 3368*, 338*, 1388*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có chi tiết 335, 3368, 338, 1388"
+  },
+  {
+   "code": "316",
+   "name": "6. Vay và nợ thuê tài chính",
+   "formula": "BAL_C(341*, 4111*[NO])",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có 341 và cổ phiếu ưu đãi 4111 được phân loại là nợ phải trả (nhãn NO)"
+  },
+  {
+   "code": "317",
+   "name": "7. Phải trả nội bộ về vốn kinh doanh",
+   "formula": "BAL_C(3361*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có 3361"
+  },
+  {
+   "code": "318",
+   "name": "8. Dự phòng phải trả",
+   "formula": "BAL_C(352*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có 352"
+  },
+  {
+   "code": "319",
+   "name": "9. Quỹ khen thưởng, phúc lợi",
+   "formula": "BAL_C(353*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có 353"
+  },
+  {
+   "code": "320",
+   "name": "10. Quỹ phát triển khoa học và công nghệ",
+   "formula": "BAL_C(356*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có 356"
+  },
+  {
+   "code": "400",
+   "name": "II. Vốn chủ sở hữu",
+   "formula": "LINE(411) + LINE(412) + LINE(413) + LINE(414) + LINE(415) + LINE(416) + LINE(417)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "411",
+   "name": "1. Vốn góp của chủ sở hữu",
+   "formula": "BAL_C(4111*[!NO])",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có 4111 (trừ cổ phiếu ưu đãi được phân loại là nợ phải trả, nhãn NO)"
+  },
+  {
+   "code": "412",
+   "name": "2. Thặng dư vốn cổ phần",
+   "formula": "-BAL_NET(4112*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có 4112; dư Nợ ghi âm"
+  },
+  {
+   "code": "413",
+   "name": "3. Vốn khác của chủ sở hữu",
+   "formula": "BAL_C(4118*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có 4118"
+  },
+  {
+   "code": "414",
+   "name": "4. Cổ phiếu quỹ (*)",
+   "formula": "-BAL_D(419*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Nợ 419, ghi âm"
+  },
+  {
+   "code": "415",
+   "name": "5. Chênh lệch tỷ giá hối đoái",
+   "formula": "-BAL_NET(413*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có 413; dư Nợ ghi âm"
+  },
+  {
+   "code": "416",
+   "name": "6. Các quỹ thuộc vốn chủ sở hữu",
+   "formula": "BAL_C(418*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có 418"
+  },
+  {
+   "code": "417",
+   "name": "7. Lợi nhuận sau thuế chưa phân phối",
+   "formula": "-BAL_NET(421*)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dư Có 421; dư Nợ ghi âm"
+  },
+  {
+   "code": "500",
+   "name": "TỔNG CỘNG NGUỒN VỐN (500 = 300 + 400)",
+   "formula": "LINE(300) + LINE(400)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  }
+ ],
+ "checks": [
+  {
+   "rule": "LINE(200) = LINE(500)",
+   "message": "Tổng cộng tài sản (200) = Tổng cộng nguồn vốn (500); nếu lệch: kiểm tra đã kết chuyển kết quả chưa, TK nào còn số dư mà chưa chỉ tiêu nào lấy"
+  },
+  {
+   "rule": "BAL_C(229*) = 0",
+   "message": "Mẫu này không có chỉ tiêu dự phòng tổn thất tài sản: tài sản đã đánh giá lại nên số dư TK 229 phải được xử lý trước khi lập"
+  }
+ ]
+}

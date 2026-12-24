@@ -1,0 +1,365 @@
+{
+ "code": "B09-DNNKLT-V",
+ "name": "Thuyết minh BCTC (không hoạt động liên tục), mục V: số dư các khoản mục",
+ "category": "BCTC",
+ "legalReference": "Mẫu số B09 - DNNKLT, Phụ lục 2 TT 133/2016/TT-BTC (Công báo 1105+1106); hướng dẫn lập: Điều 81 (Công báo 1103+1104)",
+ "columns": [
+  "Cuối năm",
+  "Đầu năm"
+ ],
+ "lines": [
+  {
+   "code": "V1",
+   "name": "1. Tiền và tương đương tiền",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V1.1",
+   "name": "- Tiền mặt",
+   "formula": "BAL_D(111*) | OPEN_D(111*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V1.2",
+   "name": "- Tiền gửi ngân hàng không kỳ hạn",
+   "formula": "BAL_D(112*) | OPEN_D(112*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V1.3",
+   "name": "- Tương đương tiền",
+   "formula": "BAL_D(1281*[TDT], 1288*[TDT]) | OPEN_D(1281*[TDT], 1288*[TDT])",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V1.9",
+   "name": "Cộng",
+   "formula": "LINE(V1.1) + LINE(V1.2) + LINE(V1.3)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V2",
+   "name": "2. Các khoản đầu tư tài chính",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V2.A",
+   "name": "a) Chứng khoán kinh doanh",
+   "formula": "BAL_D(121*) | OPEN_D(121*)",
+   "indent": 1,
+   "bold": true,
+   "note": "Tách cổ phiếu, trái phiếu, loại khác: mở TK con của 121 hoặc ghi ở phần văn bản"
+  },
+  {
+   "code": "V2.B",
+   "name": "b) Đầu tư nắm giữ đến ngày đáo hạn",
+   "formula": null,
+   "indent": 1,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V2.B1",
+   "name": "- Tiền gửi có kỳ hạn",
+   "formula": "BAL_D(1281*[!TDT]) | OPEN_D(1281*[!TDT])",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V2.B2",
+   "name": "- Các khoản đầu tư khác nắm giữ đến ngày đáo hạn",
+   "formula": "BAL_D(1288*[!TDT,!CV]) | OPEN_D(1288*[!TDT,!CV])",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V2.C",
+   "name": "c) Đầu tư góp vốn vào đơn vị khác",
+   "formula": "BAL_D(228*) | OPEN_D(228*)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V3",
+   "name": "3. Các khoản phải thu",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V3.A",
+   "name": "a) Phải thu của khách hàng",
+   "formula": "GROSS_D(131*) | OPEN_GROSS_D(131*)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V3.B",
+   "name": "b) Trả trước cho người bán",
+   "formula": "GROSS_D(331*) | OPEN_GROSS_D(331*)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V3.C",
+   "name": "c) Phải thu khác",
+   "formula": "LINE(V3.C1) + LINE(V3.C2) + LINE(V3.C3) + LINE(V3.C4)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V3.C1",
+   "name": "- Phải thu về cho vay",
+   "formula": "BAL_D(1288*[CV,!TDT]) | OPEN_D(1288*[CV,!TDT])",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V3.C2",
+   "name": "- Tạm ứng",
+   "formula": "GROSS_D(141*) | OPEN_GROSS_D(141*)",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V3.C3",
+   "name": "- Phải thu nội bộ khác",
+   "formula": "GROSS_D(1368*) | OPEN_GROSS_D(1368*)",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V3.C4",
+   "name": "- Phải thu khác",
+   "formula": "GROSS_D(1386*, 1388*, 334*, 338*) | OPEN_GROSS_D(1386*, 1388*, 334*, 338*)",
+   "indent": 2,
+   "bold": false,
+   "note": "Dư Nợ 1386, 1388 và dư Nợ chi tiết 334, 338"
+  },
+  {
+   "code": "V3.D",
+   "name": "d) Tài sản thiếu chờ xử lý",
+   "formula": "BAL_D(1381*) | OPEN_D(1381*)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V4",
+   "name": "4. Hàng tồn kho",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V4.1",
+   "name": "- Hàng đang đi trên đường",
+   "formula": "BAL_D(151*) | OPEN_D(151*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V4.2",
+   "name": "- Nguyên liệu, vật liệu",
+   "formula": "BAL_D(152*) | OPEN_D(152*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V4.3",
+   "name": "- Công cụ, dụng cụ",
+   "formula": "BAL_D(153*) | OPEN_D(153*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V4.4",
+   "name": "- Chi phí sản xuất kinh doanh dở dang",
+   "formula": "BAL_D(154*) | OPEN_D(154*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V4.5",
+   "name": "- Thành phẩm",
+   "formula": "BAL_D(155*) | OPEN_D(155*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V4.6",
+   "name": "- Hàng hóa",
+   "formula": "BAL_D(156*) | OPEN_D(156*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V4.7",
+   "name": "- Hàng gửi bán",
+   "formula": "BAL_D(157*) | OPEN_D(157*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V4.9",
+   "name": "Cộng",
+   "formula": "LINE(V4.1) + LINE(V4.2) + LINE(V4.3) + LINE(V4.4) + LINE(V4.5) + LINE(V4.6) + LINE(V4.7)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V7",
+   "name": "7. Các khoản phải trả",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V7.A",
+   "name": "a) Phải trả người bán",
+   "formula": "GROSS_C(331*) | OPEN_GROSS_C(331*)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V7.B",
+   "name": "b) Người mua trả tiền trước",
+   "formula": "GROSS_C(131*) | OPEN_GROSS_C(131*)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V7.C",
+   "name": "c) Phải trả khác",
+   "formula": null,
+   "indent": 1,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V7.C1",
+   "name": "- Chi phí phải trả",
+   "formula": "BAL_C(335*) | OPEN_C(335*)",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V7.C2",
+   "name": "- Phải trả nội bộ khác",
+   "formula": "GROSS_C(3368*) | OPEN_GROSS_C(3368*)",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V7.C3",
+   "name": "- Phải trả, phải nộp khác",
+   "formula": "LINE(V7.C4) + LINE(V7.C5) + LINE(V7.C6)",
+   "indent": 2,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V7.C4",
+   "name": "+ Tài sản thừa chờ xử lý",
+   "formula": "BAL_C(3381*) | OPEN_C(3381*)",
+   "indent": 3,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V7.C5",
+   "name": "+ Các khoản phải nộp theo lương",
+   "formula": "GROSS_C(3382*, 3383*, 3384*, 3385*) | OPEN_GROSS_C(3382*, 3383*, 3384*, 3385*)",
+   "indent": 3,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V7.C6",
+   "name": "+ Các khoản khác",
+   "formula": "GROSS_C(3386*, 3387*, 3388*, 1388*) | OPEN_GROSS_C(3386*, 3387*, 3388*, 1388*)",
+   "indent": 3,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V9",
+   "name": "9. Dự phòng phải trả",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V9.1",
+   "name": "- Dự phòng bảo hành sản phẩm hàng hóa",
+   "formula": "BAL_C(3521*) | OPEN_C(3521*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V9.2",
+   "name": "- Dự phòng bảo hành công trình xây dựng",
+   "formula": "BAL_C(3522*) | OPEN_C(3522*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V9.3",
+   "name": "- Dự phòng phải trả khác",
+   "formula": "BAL_C(3524*) | OPEN_C(3524*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V9.9",
+   "name": "Cộng",
+   "formula": "LINE(V9.1) + LINE(V9.2) + LINE(V9.3)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  }
+ ],
+ "checks": []
+}

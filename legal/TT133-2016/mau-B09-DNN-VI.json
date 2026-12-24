@@ -1,0 +1,171 @@
+{
+ "code": "B09-DNN-VI",
+ "name": "Thuyết minh BCTC, mục VI: kết quả hoạt động kinh doanh",
+ "category": "BCTC",
+ "legalReference": "Mẫu số B09 - DNN, Phụ lục 2 TT 133/2016/TT-BTC (Công báo 1105+1106); hướng dẫn lập: Điều 81 (Công báo 1103+1104)",
+ "columns": null,
+ "lines": [
+  {
+   "code": "VI1",
+   "name": "1. Tổng doanh thu bán hàng và cung cấp dịch vụ",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "VI1.1",
+   "name": "- Doanh thu bán hàng hóa",
+   "formula": "NET_C(5111*) + PS_D(5111*) - VT_D(5111* ; CLS) - (MOV_D(5111* ; 333*) - MOV_C(5111* ; 333*))",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "VI1.2",
+   "name": "- Doanh thu bán thành phẩm",
+   "formula": "NET_C(5112*) + PS_D(5112*) - VT_D(5112* ; CLS) - (MOV_D(5112* ; 333*) - MOV_C(5112* ; 333*))",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "VI1.3",
+   "name": "- Doanh thu cung cấp dịch vụ",
+   "formula": "NET_C(5113*) + PS_D(5113*) - VT_D(5113* ; CLS) - (MOV_D(5113* ; 333*) - MOV_C(5113* ; 333*))",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "VI1.4",
+   "name": "- Doanh thu khác",
+   "formula": "NET_C(5118*) + PS_D(5118*) - VT_D(5118* ; CLS) - (MOV_D(5118* ; 333*) - MOV_C(5118* ; 333*))",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "VI1.9",
+   "name": "Cộng",
+   "formula": "LINE(VI1.1) + LINE(VI1.2) + LINE(VI1.3) + LINE(VI1.4)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "VI2",
+   "name": "2. Các khoản giảm trừ doanh thu",
+   "formula": "PS_D(511*) - VT_D(511* ; CLS) - (MOV_D(511* ; 333*) - MOV_C(511* ; 333*))",
+   "indent": 0,
+   "bold": true,
+   "note": "Tách chiết khấu, giảm giá, hàng trả lại: ghi ở phần văn bản"
+  },
+  {
+   "code": "VI3",
+   "name": "3. Giá vốn hàng bán",
+   "formula": "NET_D(632*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "VI4",
+   "name": "4. Doanh thu hoạt động tài chính",
+   "formula": "NET_C(515*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "VI5",
+   "name": "5. Chi phí tài chính",
+   "formula": "NET_D(635*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "VI5.1",
+   "name": "- Lãi tiền vay",
+   "formula": "NET_D(635*[LV])",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "VI6",
+   "name": "6. Chi phí quản lý kinh doanh",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "VI6.A",
+   "name": "a) Các khoản chi phí quản lý doanh nghiệp phát sinh trong kỳ",
+   "formula": "PS_D(6422*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "VI6.B",
+   "name": "b) Các khoản chi phí bán hàng phát sinh trong kỳ",
+   "formula": "PS_D(6421*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "VI6.C",
+   "name": "c) Các khoản ghi giảm chi phí quản lý kinh doanh",
+   "formula": "PS_C(642*) - VT_C(642* ; CLS)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "VI6.9",
+   "name": "Cộng thuần (bằng Mã số 24 của B02-DNN)",
+   "formula": "LINE(VI6.A) + LINE(VI6.B) - LINE(VI6.C)",
+   "indent": 1,
+   "bold": true,
+   "note": "Dòng HAK thêm để đối chiếu với B02-DNN"
+  },
+  {
+   "code": "VI7",
+   "name": "7. Thu nhập khác",
+   "formula": "NET_C(711*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "VI8",
+   "name": "8. Chi phí khác",
+   "formula": "NET_D(811*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "VI9",
+   "name": "9. Chi phí thuế thu nhập doanh nghiệp hiện hành",
+   "formula": "NET_D(821*)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  }
+ ],
+ "checks": [
+  {
+   "rule": "LINE(VI1.9) - LINE(VI2) = NET_C(511*)",
+   "message": "Tổng doanh thu trừ khoản giảm trừ = doanh thu thuần 511; nếu lệch: có TK con của 511 ngoài 5111, 5112, 5113, 5118"
+  },
+  {
+   "rule": "LINE(VI6.9) = NET_D(642*)",
+   "message": "Chi phí quản lý kinh doanh khớp Mã số 24; nếu lệch: có TK con của 642 ngoài 6421, 6422"
+  }
+ ]
+}

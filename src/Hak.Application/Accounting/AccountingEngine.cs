@@ -335,12 +335,15 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
 
         await ThrowIfInvalidAsync(v, company);
         var period = await OpenPeriodForAsync(v.CompanyId, v.PostingDate);
-        var regime = await db.AccountingRegimeVersions.AsNoTracking().FirstAsync(r => r.Id == company.RegimeVersionId);
+        // Chế độ gắn với NĂM TÀI CHÍNH: hiệu lực xét theo ngày bắt đầu năm, nên năm 01/10/2025–30/09/2026 không đổi chế độ giữa chừng tại 01/01/2026.
+        var year = await db.FiscalYears.AsNoTracking().Where(f => f.Id == period.FiscalYearId).Select(f => new { f.StartDate, f.RegimeVersionId }).FirstAsync();
+        var yearRegime = year.RegimeVersionId ?? await Regime.RegimeResolver.VersionForNewYearAsync(db, v.CompanyId, year.StartDate);
+        var regime = await db.AccountingRegimeVersions.AsNoTracking().FirstAsync(r => r.Id == yearRegime);
         if (options.IsProduction && regime.VerificationStatus != VerificationStatus.Verified)
             throw new DomainException(ErrorCodes.RegimeNotVerified,
                 $"Chế độ kế toán {regime.VersionCode} chưa được xác minh với văn bản pháp luật gốc; không được ghi sổ ở môi trường Production.");
-        if (v.PostingDate < regime.EffectiveFrom || (regime.EffectiveTo is { } to && v.PostingDate > to))
-            throw new DomainException(ErrorCodes.RegimeNotEffective, $"Ngày hạch toán {v.PostingDate.Vn()} ngoài hiệu lực của chế độ kế toán {regime.VersionCode}.");
+        if (year.StartDate < regime.EffectiveFrom || (regime.EffectiveTo is { } to && year.StartDate > to))
+            throw new DomainException(ErrorCodes.RegimeNotEffective, $"Năm tài chính bắt đầu {year.StartDate.Vn()} ngoài hiệu lực của chế độ kế toán {regime.VersionCode} (áp dụng cho năm bắt đầu từ {regime.EffectiveFrom.Vn()}).");
 
         var now = clock.UtcNow;
         var entry = new JournalEntry

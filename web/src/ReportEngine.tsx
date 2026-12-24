@@ -15,7 +15,10 @@ interface RunLine { lineNo: number; code: string; name: string; indent: number; 
   contributions: Contribution[]; error: string | null; values?: (string | null)[] | null; compareValues?: (string | null)[] | null }
 interface RunCheck { rule: string; message: string; left: string; right: string; passed: boolean; error: string | null; compareLeft: string | null; compareRight: string | null; comparePassed: boolean | null }
 interface Run { definitionId: string; code: string; version: number; name: string; legalReference: string | null; verified: boolean; companyName: string
-  fromDate: string; toDate: string; compareFrom: string | null; compareTo: string | null; lines: RunLine[]; checks: RunCheck[]; columns?: string[] | null; resultHash: string }
+  fromDate: string; toDate: string; compareFrom: string | null; compareTo: string | null; lines: RunLine[]; checks: RunCheck[]; columns?: string[] | null; resultHash: string; regime?: string | null; regimeNotes?: string[] | null }
+interface LibraryForm { code: string; name: string; legalReference: string | null; duty: 'Required' | 'Encouraged' | 'WhenRequested'; notGoingConcern: boolean; choice: string | null; loaded: number | null; loadedStatus: string | null }
+interface Library { regime: string; regimeName: string; regimeVerified: boolean; family: string | null; message: string | null; forms: LibraryForm[] }
+interface PackageCheck { regime: string; blocking: string[]; missing: string[]; hints: string[] }
 interface SnapshotInfo { id: string; definitionCode: string; definitionVersion: number; definitionVerified: boolean; fromDate: string; toDate: string
   compareFrom: string | null; compareTo: string | null; sha256: string; note: string; createdAt: string; createdBy: string; periodsLocked: boolean; packageId: string | null; booksChanged: boolean }
 
@@ -52,6 +55,7 @@ function ResultTable({ r, onPick, picked }: { r: Run; onPick?: (l: RunLine) => v
   return (
     <>
       {!r.verified && <div className="msg error">MẪU CHƯA XÁC MINH — số liệu chỉ để kiểm tra nội bộ, không dùng nộp cơ quan nhà nước.</div>}
+      {r.regimeNotes?.map((n, i) => <div key={i} className="msg">{n}</div>)}
       <p><b>{r.companyName}</b> · {r.name} ({r.code} v{r.version}{r.legalReference ? ` · ${r.legalReference}` : ''}) · kỳ {formatDate(r.fromDate)} → {formatDate(r.toDate)}
         {compare && <> · so sánh {formatDate(r.compareFrom)} → {formatDate(r.compareTo)}</>}</p>
       <div className="scroll"><table className="grid">
@@ -125,6 +129,7 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
         <p className="muted">Chọn các báo cáo cần chốt cho kỳ ở trên. Phần mềm tính và lưu tất cả cùng lúc, trên cùng một mốc sổ; một báo cáo lỗi hoặc không cân thì không chốt báo cáo nào.</p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, margin: '6px 0' }}>{defs.map(d => <label key={d.id}><input type="checkbox" checked={pack.includes(d.id)}
           onChange={e => setPack(e.target.checked ? [...pack, d.id] : pack.filter(x => x !== d.id))} /> {d.code} v{d.version} ({statusVi(d)})</label>)}</div>
+        <PackageHints date={p.toDate} codes={defs.filter(d => pack.includes(d.id)).map(d => d.code)} />
         <div className="form-row"><label style={{ flex: 1 }}>Ghi chú của bộ <input value={note} onChange={e => setNote(e.target.value)} /></label>
           <button className="primary" disabled={busy || pack.length < 2} onClick={() => run(async () => {
             const { fromDate, toDate, compareFrom, compareTo } = body()
@@ -189,6 +194,7 @@ function Definitions({ defs, reload, onEdit }: { defs: DefInfo[]; reload: () => 
   const [verifying, setVerifying] = useState<DefInfo | null>(null)
   const [note, setNote] = useState('')
   const [info, setInfo] = useState('')
+  const [library, setLibrary] = useState(false)
   const { busy, error, run } = useAction()
   const verify = () => {
     if (!verifying || !note.trim() || busy) return
@@ -202,11 +208,13 @@ function Definitions({ defs, reload, onEdit }: { defs: DefInfo[]; reload: () => 
       <section className="panel">
         <div className="toolbar">
           <button className="primary" onClick={() => onEdit(EMPTY)}>Mẫu mới</button>
+          <button disabled={busy} onClick={() => setLibrary(x => !x)}>Nạp bộ mẫu đi kèm…</button>
           <label>Nhập mẫu từ tệp JSON <input type="file" accept=".json" onChange={e => {
             const f = e.target.files?.[0]; e.target.value = ''
             if (f) run(async () => { const d = JSON.parse(await f.text()) as DefInput; onEdit({ ...EMPTY, ...d, checks: d.checks ?? [] }) })
           }} /></label>
         </div>
+        {library && <LibraryPanel onLoaded={text => { setInfo(text); reload() }} />}
         <table className="grid"><thead><tr><th>Mã</th><th>Phiên bản</th><th>Tên</th><th>Nhóm</th><th>Chỉ tiêu</th><th>Đã chốt</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{defs.map(d => <tr key={d.id}>
             <td>{d.code}</td><td>{d.version}</td><td>{d.name}{d.legalReference && <div className="muted">{d.legalReference}</div>}</td><td>{d.category}</td>
@@ -220,7 +228,7 @@ function Definitions({ defs, reload, onEdit }: { defs: DefInfo[]; reload: () => 
               {d.status === 'Draft' && d.snapshots === 0 && <button disabled={busy} onClick={() => run(async () => {
                 await post(`/report-definitions/${d.id}/discard`); setInfo(`Đã xóa bản nháp ${d.code} v${d.version}.`); reload()
               })}>Xóa nháp</button>}</div></td></tr>)}</tbody></table>
-        <p className="muted">Mẫu do doanh nghiệp khai báo; hệ thống không dựng sẵn mẫu BCTC theo TT 99/2025 khi chưa có văn bản gốc đã đối chiếu.
+        <p className="muted">Bộ mẫu đi kèm (TT 99/2025, TT 133/2016) nạp vào là bản nháp; chỉ dùng chính thức sau khi có người đối chiếu văn bản gốc và xác minh.
           Người xác minh phải khác người soạn; mẫu đã xác minh không sửa được — sửa thì tạo phiên bản mới.</p>
       </section>
       {verifying && <Modal title={`Xác minh mẫu ${verifying.code} phiên bản ${verifying.version}`} busy={busy} onClose={() => setVerifying(null)} onSubmit={verify}
@@ -233,6 +241,48 @@ function Definitions({ defs, reload, onEdit }: { defs: DefInfo[]; reload: () => 
       </Modal>}
     </>
   )
+}
+
+const DUTY_VI = { Required: 'Bắt buộc', Encouraged: 'Khuyến khích', WhenRequested: 'Khi gửi cơ quan thuế' }
+
+/** Bộ mẫu đi kèm phần mềm, theo chế độ của năm tài chính chứa ngày đã chọn. Mẫu công ty đã có thì giữ nguyên. */
+function LibraryPanel({ onLoaded }: { onLoaded: (text: string) => void }) {
+  const [date, setDate] = useState(today)
+  const [picked, setPicked] = useState<string[]>([])
+  const { busy, error, run } = useAction()
+  const { value: lib, ready, load: fetchLib } = useFresh<Library>(date)
+  const load = useCallback(() => run(() => fetchLib(() => get<Library>(`/report-library?date=${date}`))), [run, fetchLib, date])
+  useEffect(() => { load() }, [load])
+  useResetOnChange(date, () => setPicked([]))
+  const free = lib?.forms.filter(f => f.loaded === null) ?? []
+  return <section className="panel">
+    <ErrorBox error={error} />
+    <div className="form-row"><label>Bộ mẫu cho năm có ngày <input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+      {lib && <span>Chế độ: <b>{lib.regimeName}</b>{!lib.regimeVerified && ' (CHƯA xác minh)'}</span>}
+      <button disabled={busy || !ready || free.length === 0} onClick={() => setPicked(free.filter(f => !f.notGoingConcern).map(f => f.code))}>Chọn các mẫu chưa có</button>
+      <button className="primary" disabled={busy || !ready || picked.length === 0} onClick={() => run(async () => {
+        const r = await post<{ created: string[]; skipped: string[] }>('/report-library/load', { date, codes: picked })
+        setPicked([]); onLoaded(`Đã nạp ${r.created.length} mẫu ở trạng thái nháp${r.skipped.length ? `; giữ nguyên ${r.skipped.join(', ')} đã có` : ''}. Đối chiếu văn bản gốc rồi xác minh từng mẫu.`); await load()
+      })}>Nạp {picked.length} mẫu</button></div>
+    {lib?.message && <p className="muted">{lib.message}</p>}
+    {lib && lib.forms.length > 0 && <div className="scroll"><table className="grid"><thead><tr><th /><th>Mã</th><th>Tên</th><th>Mức</th><th>Công ty đang có</th></tr></thead>
+      <tbody>{lib.forms.map(f => <tr key={f.code}><td><input type="checkbox" aria-label={`Chọn mẫu ${f.code}`} disabled={f.loaded !== null} checked={picked.includes(f.code)} onChange={e => setPicked(x => (e.target.checked ? [...x, f.code] : x.filter(c => c !== f.code)))} /></td>
+        <td>{f.code}</td><td style={{ whiteSpace: 'normal' }}>{f.name}{f.legalReference && <div className="muted">{f.legalReference}</div>}</td>
+        <td>{f.notGoingConcern ? 'Khi không hoạt động liên tục' : DUTY_VI[f.duty]}{f.choice && !f.notGoingConcern && <div className="muted">chọn một mẫu {f.choice}</div>}</td>
+        <td>{f.loaded === null ? '' : `v${f.loaded} (${statusVi({ status: f.loadedStatus ?? 'Draft' })})`}</td></tr>)}</tbody></table></div>}
+  </section>
+}
+
+/** Bộ đang chọn còn thiếu mẫu nào theo chế độ của kỳ. Chỉ nhắc; lẫn mẫu của chế độ khác thì máy chủ không cho chốt. */
+function PackageHints({ date, codes }: { date: string; codes: string[] }) {
+  const { error, run } = useAction()
+  const key = JSON.stringify([date, codes])
+  const { value, load } = useFresh<PackageCheck>(key)
+  useEffect(() => { const [d, c] = JSON.parse(key) as [string, string[]]; if (d && c.length) void run(() => load(() => post<PackageCheck>('/report-library/package-check', { date: d, codes: c }))) }, [key, load, run])
+  return <><ErrorBox error={error} />
+    {value && value.blocking.map((t, i) => <div key={i} className="msg error">{t}</div>)}
+    {value && value.missing.length > 0 && <div className="msg"><b>Bộ báo cáo năm còn thiếu:</b> {value.missing.join('; ')}</div>}
+    {value && value.hints.length > 0 && <p className="muted">Có thể lập thêm: {value.hints.join('; ')}.</p>}</>
 }
 
 function Editor({ initial, onDone }: { initial: DefInput; onDone: () => void }) {

@@ -61,6 +61,9 @@ interface LegalSourceRow { ruleGroup: string; documentNo: string; issuedDate: st
 interface RegimeVersion { id: string; regime: string; regimeName: string; version: string; effectiveFrom: string; effectiveTo: string | null; status: string
   verificationNote: string | null; verifiedAt: string | null; sources: LegalSourceRow[] }
 
+const REGIME_133 = [['Phạm vi, lựa chọn chế độ', 'Điều 2, Điều 3'], ['Hệ thống tài khoản', 'Điều 11–68, Phụ lục 1'], ['Báo cáo tài chính', 'Điều 69–83, Phụ lục 2'],
+  ['Chứng từ kế toán', 'Điều 84–87, Phụ lục 3'], ['Sổ kế toán', 'Điều 88–90, Phụ lục 4']]
+
 const EMPTY_SOURCE: LegalSourceRow = { ruleGroup: '', documentNo: '', issuedDate: '', article: '', url: '' }
 
 /** Chế độ kế toán: phiên bản + căn cứ pháp lý; chỉ xác minh sau khi đối chiếu văn bản gốc (docs/07). */
@@ -114,6 +117,10 @@ function Regimes({ onChange }: { onChange: () => void }) {
           setSources([['Hệ thống tài khoản', 'Điều 11, Phụ lục II'], ['Báo cáo tài chính', 'Điều 14–27, Phụ lục IV'], ['Chứng từ kế toán', 'Điều 8–10, Phụ lục I'],
             ['Sổ kế toán', 'Điều 12–13, Phụ lục III']].map(([ruleGroup, article]) => ({ ruleGroup, documentNo: '99/2025/TT-BTC', issuedDate: '2025-10-27', article, url: '' })))
         }}>Điền sẵn TT 99/2025</button>
+        <button title="Chỉ điền form theo legal/TT133-2016/README.md; xem lại rồi tự bấm Khai báo, xác minh là bước riêng" onClick={() => {
+          setF({ regimeCode: 'TT133', regimeName: 'Chế độ kế toán doanh nghiệp nhỏ và vừa (Thông tư 133/2016/TT-BTC)', versionCode: '2016', effectiveFrom: '2017-01-01', effectiveTo: '' })
+          setSources(REGIME_133.map(([ruleGroup, article]) => ({ ruleGroup, documentNo: '133/2016/TT-BTC', issuedDate: '2016-08-26', article, url: '' })))
+        }}>Điền sẵn TT 133/2016</button>
         <button onClick={() => setSources(x => [...x, { ...EMPTY_SOURCE }])}>+ Căn cứ pháp lý</button>
         <button className="primary" disabled={busy || !f.regimeCode || !f.regimeName || !f.versionCode || !f.effectiveFrom || validSources.length === 0} onClick={() => run(async () => {
           await post('/admin/regime-versions', { ...f, effectiveTo: f.effectiveTo || null,

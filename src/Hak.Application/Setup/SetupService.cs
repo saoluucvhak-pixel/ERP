@@ -257,7 +257,8 @@ public sealed partial class SetupService(HakDbContext db, AuditService audit, IC
                 throw new DomainException(ErrorCodes.FiscalYearOverlap, "Năm tài chính chồng lấn với năm đã có.");
             if (existing.Any(f => f.Code == code))
                 throw new DomainException(ErrorCodes.DuplicateCode, $"Mã năm tài chính {code} đã tồn tại.");
-            var fy = new FiscalYear { Id = Ids.New(), CompanyId = ctx.CompanyId, Code = code, StartDate = start, EndDate = end, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
+            var fy = new FiscalYear { Id = Ids.New(), CompanyId = ctx.CompanyId, Code = code, StartDate = start, EndDate = end, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
+                RegimeVersionId = await Regime.RegimeResolver.VersionForNewYearAsync(db, ctx.CompanyId, start) };
             fy.Periods = AccountingPeriod.MonthlyFor(fy);
             db.FiscalYears.Add(fy);
             await audit.AppendAsync(ctx.CompanyId, ctx, "fiscal_year.create", "fiscal_year", fy.Id.ToString(), new { code, start, end, periods = fy.Periods.Count });
@@ -289,6 +290,8 @@ public sealed partial class SetupService(HakDbContext db, AuditService audit, IC
                 if (pending > 0)
                     throw new DomainException(ErrorCodes.PeriodHasPending, $"Còn {pending} chứng từ đã gửi duyệt/đã duyệt chưa ghi sổ trong kỳ; xử lý trước khi khóa sổ.");
             }
+            if (target == PeriodStatus.Open && await db.RegimeChanges.AnyAsync(c => c.CompanyId == ctx.CompanyId && c.Kind == RegimeChangeKind.Conversion && c.Status == RegimeChangeStatus.Applied && c.EffectiveDate > p.StartDate))
+                throw new DomainException(ErrorCodes.PeriodLocked, "Kỳ này thuộc năm trước ngày chuyển chế độ kế toán; số dư đã là căn cứ chuyển nên không mở lại. Sai sót năm trước điều chỉnh ở năm hiện hành.");
             p.Status = target;
             p.LockedAt = target == PeriodStatus.Locked ? clock.UtcNow : null;
             p.LockedBy = target == PeriodStatus.Locked ? ctx.UserId : null;

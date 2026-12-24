@@ -1,0 +1,63 @@
+{
+ "code": "B09-DNNKLT-V10",
+ "name": "Thuyết minh BCTC, mục V.10: đối chiếu biến động vốn chủ sở hữu",
+ "category": "BCTC",
+ "legalReference": "Mẫu số B09 - DNNKLT, Phụ lục 2 TT 133/2016/TT-BTC (Công báo 1105+1106); hướng dẫn lập: Điều 81 (Công báo 1103+1104)",
+ "columns": [
+  "Vốn góp",
+  "Thặng dư vốn cổ phần",
+  "Vốn khác",
+  "Cổ phiếu quỹ",
+  "Chênh lệch tỷ giá",
+  "LNST chưa phân phối và các quỹ",
+  "Cộng"
+ ],
+ "lines": [
+  {
+   "code": "V10",
+   "name": "a) Bảng đối chiếu biến động của vốn chủ sở hữu",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V10.1",
+   "name": "Số dư đầu năm",
+   "formula": "-OPEN_NET(4111*) | -OPEN_NET(4112*) | -OPEN_NET(4118*) | -OPEN_NET(419*) | -OPEN_NET(413*) | -OPEN_NET(418*, 421*) | -OPEN_NET(4111*, 4112*, 4118*, 419*, 413*, 418*, 421*)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "V10.2",
+   "name": "Tăng vốn trong năm",
+   "formula": "PS_C(4111*) | PS_C(4112*) | PS_C(4118*) | PS_C(419*) | PS_C(413*) | PS_C(418*, 421*) | PS_C(4111*, 4112*, 4118*, 419*, 413*, 418*, 421*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V10.3",
+   "name": "Giảm vốn trong năm",
+   "formula": "PS_D(4111*) | PS_D(4112*) | PS_D(4118*) | PS_D(419*) | PS_D(413*) | PS_D(418*, 421*) | PS_D(4111*, 4112*, 4118*, 419*, 413*, 418*, 421*)",
+   "indent": 1,
+   "bold": false,
+   "note": null
+  },
+  {
+   "code": "V10.4",
+   "name": "Số dư cuối năm",
+   "formula": "-BAL_NET(4111*) | -BAL_NET(4112*) | -BAL_NET(4118*) | -BAL_NET(419*) | -BAL_NET(413*) | -BAL_NET(418*, 421*) | -BAL_NET(4111*, 4112*, 4118*, 419*, 413*, 418*, 421*)",
+   "indent": 1,
+   "bold": true,
+   "note": null
+  }
+ ],
+ "checks": [
+  {
+   "rule": "LINE(V10.1) + LINE(V10.2) - LINE(V10.3) = LINE(V10.4)",
+   "message": "Đầu năm + tăng - giảm = cuối năm"
+  }
+ ]
+}

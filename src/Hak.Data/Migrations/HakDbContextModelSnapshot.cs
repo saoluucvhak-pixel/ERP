@@ -5001,6 +5001,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("end_date");
 
+                    b.Property<Guid?>("RegimeVersionId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("regime_version_id");
+
                     b.Property<DateOnly>("StartDate")
                         .HasColumnType("TEXT")
                         .HasColumnName("start_date");
@@ -5770,6 +5774,61 @@ namespace Hak.Data.Migrations
                     b.ToTable("work_centers");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Regime.AccountCodeHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("account_id");
+
+                    b.Property<Guid>("ChangeId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("change_id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("code");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("name");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("parent_id");
+
+                    b.Property<DateOnly>("ValidTo")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("valid_to");
+
+                    b.HasKey("Id")
+                        .HasName("pk_account_code_histories");
+
+                    b.HasIndex("AccountId")
+                        .HasDatabaseName("ix_account_code_histories_account_id");
+
+                    b.HasIndex("ChangeId", "AccountId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_account_code_histories_change_id_account_id");
+
+                    b.HasIndex("CompanyId", "ValidTo")
+                        .HasDatabaseName("ix_account_code_histories_company_id_valid_to");
+
+                    b.ToTable("account_code_histories");
+                });
+
             modelBuilder.Entity("Hak.Domain.Regime.AccountingRegime", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5891,6 +5950,124 @@ namespace Hak.Data.Migrations
                         .HasDatabaseName("ix_legal_sources_regime_version_id");
 
                     b.ToTable("legal_sources");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Regime.RegimeChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("AppliedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("applied_at");
+
+                    b.Property<Guid?>("AppliedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("applied_by");
+
+                    b.Property<string>("Basis")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("basis");
+
+                    b.Property<string>("CancelReason")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("EffectiveDate")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("effective_date");
+
+                    b.Property<string>("Explanation")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("explanation");
+
+                    b.Property<Guid>("FiscalYearId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("fiscal_year_id");
+
+                    b.Property<Guid>("FromVersionId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("from_version_id");
+
+                    b.Property<string>("InputJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("input_json");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("kind");
+
+                    b.Property<DateOnly?>("NoticeDate")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("notice_date");
+
+                    b.Property<string>("NoticeNo")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("notice_no");
+
+                    b.Property<string>("ResultHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("result_hash");
+
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("result_json");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("row_version");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("ToVersionId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("to_version_id");
+
+                    b.Property<Guid?>("VoucherId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("voucher_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_regime_changes");
+
+                    b.HasIndex("FiscalYearId")
+                        .HasDatabaseName("ix_regime_changes_fiscal_year_id");
+
+                    b.HasIndex("FromVersionId")
+                        .HasDatabaseName("ix_regime_changes_from_version_id");
+
+                    b.HasIndex("ToVersionId")
+                        .HasDatabaseName("ix_regime_changes_to_version_id");
+
+                    b.HasIndex("VoucherId")
+                        .HasDatabaseName("ix_regime_changes_voucher_id");
+
+                    b.HasIndex("CompanyId", "EffectiveDate")
+                        .HasDatabaseName("ix_regime_changes_company_id_effective_date");
+
+                    b.ToTable("regime_changes");
                 });
 
             modelBuilder.Entity("Hak.Domain.Reports.ReportCheck", b =>
@@ -11646,6 +11823,23 @@ namespace Hak.Data.Migrations
                         .HasConstraintName("fk_production_order_issues_stock_documents_stock_document_id");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Regime.AccountCodeHistory", b =>
+                {
+                    b.HasOne("Hak.Domain.Catalog.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_account_code_histories_accounts_account_id");
+
+                    b.HasOne("Hak.Domain.Regime.RegimeChange", null)
+                        .WithMany()
+                        .HasForeignKey("ChangeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_account_code_histories_regime_changes_change_id");
+                });
+
             modelBuilder.Entity("Hak.Domain.Regime.AccountingRegimeVersion", b =>
                 {
                     b.HasOne("Hak.Domain.Regime.AccountingRegime", null)
@@ -11664,6 +11858,43 @@ namespace Hak.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_legal_sources_accounting_regime_versions_regime_version_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Regime.RegimeChange", b =>
+                {
+                    b.HasOne("Hak.Domain.Organization.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_regime_changes_companies_company_id");
+
+                    b.HasOne("Hak.Domain.Organization.FiscalYear", null)
+                        .WithMany()
+                        .HasForeignKey("FiscalYearId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_regime_changes_fiscal_years_fiscal_year_id");
+
+                    b.HasOne("Hak.Domain.Regime.AccountingRegimeVersion", null)
+                        .WithMany()
+                        .HasForeignKey("FromVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_regime_changes_accounting_regime_versions_from_version_id");
+
+                    b.HasOne("Hak.Domain.Regime.AccountingRegimeVersion", null)
+                        .WithMany()
+                        .HasForeignKey("ToVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_regime_changes_accounting_regime_versions_to_version_id");
+
+                    b.HasOne("Hak.Domain.Vouchers.Voucher", null)
+                        .WithMany()
+                        .HasForeignKey("VoucherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_regime_changes_vouchers_voucher_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Reports.ReportCheck", b =>

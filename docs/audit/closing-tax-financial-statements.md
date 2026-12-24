@@ -19,7 +19,7 @@
 
 | Mã | Phần thiếu | Cần gì để làm |
 |---|---|---|
-| Mục 12, LT20 | Bộ TT133, chuyển đổi chế độ, số so sánh hai chế độ | Có công ty thật dùng TT133 không; bản gốc danh mục tài khoản và mẫu để kế toán trưởng xác minh |
+| Mục 12, LT20 | Đã làm 23/12/2026: `2026-12-23-v13-tt133.md` | Kế toán trưởng xác minh danh mục và mẫu; đối chiếu trên sổ một công ty đang dùng TT133 |
 | 14.2 | Hồ sơ xuất khẩu dăm gỗ, thuế nhà thầu và các hồ sơ có điều kiện khác | Mẫu hồ sơ một lô xuất khẩu; công ty có phát sinh không |
 | BC01 | Lãi trên cổ phiếu (70, 71), 420a và 420b giữa niên độ | Công ty có thuộc diện trình bày không |
 | BC05 | Lịch sử nhãn tài khoản theo thời gian | Chạy lại kỳ cũ hiện dùng nhãn hôm nay; số chính thức của kỳ cũ xem ở bản đã chốt |

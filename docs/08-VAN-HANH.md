@@ -78,6 +78,19 @@ Production + PostgreSQL: chương trình **từ chối khởi động** nếu `S
    - Thẻ ở trạng thái nháp; người thứ hai ghi tăng.
 8. Đối chiếu: Bảng cân đối số phát sinh tại ngày số dư phải khớp số liệu phần mềm cũ trước khi bắt đầu ghi nghiệp vụ mới.
 
+## 3a. Chế độ kế toán theo năm và chuyển chế độ
+
+Mỗi năm tài chính theo một chế độ. Xem ở **Thiết lập → Chế độ kế toán**. Phần mềm không tự đổi chế độ.
+
+**Công ty mới theo TT133:** Quản trị → Chế độ kế toán → *Điền sẵn TT 133/2016* → Khai báo; tạo công ty với chế độ này; mở năm tài chính; Thiết lập → Nhập từ Excel/CSV → *Lấy danh mục đề xuất của chế độ* → Kiểm tra → Nhập; Báo cáo theo mẫu → Mẫu báo cáo → *Nạp bộ mẫu đi kèm*. Mẫu nạp vào là bản nháp, đối chiếu văn bản gốc rồi mới xác minh.
+
+**Chuyển chế độ (ví dụ TT133 sang TT99):**
+1. Khóa hết các kỳ của năm cũ, mở năm mới, chưa ghi sổ nghiệp vụ nào của năm mới.
+2. Lập hồ sơ: chọn năm, chế độ mới, ghi căn cứ, số thông báo gửi cơ quan thuế, giải trình. Bấm *Lấy bảng tài khoản*, xem từng dòng gợi ý. Tài khoản tách làm nhiều thì bấm *Tách…*, số dư Có gõ số âm.
+3. *Mô phỏng*. Mục "Phải xử lý" và "Chờ phân loại" phải hết mới áp dụng được. Lưu nháp.
+4. **Sao lưu** (mục 5). Người có quyền khóa kỳ, khác người lập, mở hồ sơ, xem bảng chuyển đổi rồi *Áp dụng*. Không có nút hoàn tác; muốn quay lại phải khôi phục bản sao lưu.
+5. Sau khi chuyển: lập bộ quy tắc kết chuyển mới, xem lại vai trò tài khoản và tài khoản mặc định, nạp bộ mẫu của chế độ mới, so bảng cân đối đầu năm mới với cuối năm cũ.
+
 ## 4. Chế độ LAN với PostgreSQL
 
 Máy chủ CSDL (đã thử với PostgreSQL 18.6):

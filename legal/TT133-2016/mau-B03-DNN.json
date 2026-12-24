@@ -1,0 +1,230 @@
+{
+ "code": "B03-DNN",
+ "name": "Báo cáo lưu chuyển tiền tệ (theo phương pháp trực tiếp)",
+ "category": "BCTC",
+ "legalReference": "Mẫu số B03 - DNN (phương pháp trực tiếp), Phụ lục 2 TT 133/2016/TT-BTC; hướng dẫn lập: Điều 81 (Công báo 1103+1104); báo cáo khuyến khích lập, không bắt buộc (Điều 71)",
+ "lines": [
+  {
+   "code": "H001",
+   "name": "I. Lưu chuyển tiền từ hoạt động kinh doanh",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "01",
+   "name": "1. Tiền thu từ bán hàng, cung cấp dịch vụ và doanh thu khác",
+   "formula": "CF(01)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 01 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "02",
+   "name": "2. Tiền chi trả cho người cung cấp hàng hóa, dịch vụ",
+   "formula": "CF(02)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 02 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "03",
+   "name": "3. Tiền chi trả cho người lao động",
+   "formula": "CF(03)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 03 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "04",
+   "name": "4. Tiền lãi vay đã trả",
+   "formula": "CF(04)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 04 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "05",
+   "name": "5. Thuế thu nhập doanh nghiệp đã nộp",
+   "formula": "CF(05)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 05 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "06",
+   "name": "6. Tiền thu khác từ hoạt động kinh doanh",
+   "formula": "CF(06)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 06 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "07",
+   "name": "7. Tiền chi khác cho hoạt động kinh doanh",
+   "formula": "CF(07)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 07 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "20",
+   "name": "Lưu chuyển tiền thuần từ hoạt động kinh doanh",
+   "formula": "LINE(01) + LINE(02) + LINE(03) + LINE(04) + LINE(05) + LINE(06) + LINE(07)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "H010",
+   "name": "II. Lưu chuyển tiền từ hoạt động đầu tư",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "21",
+   "name": "1. Tiền chi để mua sắm, xây dựng TSCĐ, BĐSĐT và các tài sản dài hạn khác",
+   "formula": "CF(21)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 21 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "22",
+   "name": "2. Tiền thu từ thanh lý, nhượng bán TSCĐ, BĐSĐT và các tài sản dài hạn khác",
+   "formula": "CF(22)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 22 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "23",
+   "name": "3. Tiền chi cho vay, đầu tư góp vốn vào đơn vị khác",
+   "formula": "CF(23, 25)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 23, 25 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "24",
+   "name": "4. Tiền thu hồi cho vay, đầu tư góp vốn vào đơn vị khác",
+   "formula": "CF(24, 26)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 24, 26 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "25",
+   "name": "5. Tiền thu lãi cho vay, cổ tức và lợi nhuận được chia",
+   "formula": "CF(27)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 27 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "30",
+   "name": "Lưu chuyển tiền thuần từ hoạt động đầu tư",
+   "formula": "LINE(21) + LINE(22) + LINE(23) + LINE(24) + LINE(25)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "H017",
+   "name": "III. Lưu chuyển tiền từ hoạt động tài chính",
+   "formula": null,
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "31",
+   "name": "1. Tiền thu từ phát hành cổ phiếu, nhận vốn góp của chủ sở hữu",
+   "formula": "CF(31)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 31 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "32",
+   "name": "2. Tiền trả lại vốn góp cho các chủ sở hữu, mua lại cổ phiếu của doanh nghiệp đã phát hành",
+   "formula": "CF(32)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 32 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "33",
+   "name": "3. Tiền thu từ đi vay",
+   "formula": "CF(33)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 33 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "34",
+   "name": "4. Tiền trả nợ gốc vay và nợ thuê tài chính",
+   "formula": "CF(34, 35)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 34, 35 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "35",
+   "name": "5. Cổ tức, lợi nhuận đã trả cho chủ sở hữu",
+   "formula": "CF(36)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 36 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "40",
+   "name": "Lưu chuyển tiền thuần từ hoạt động tài chính",
+   "formula": "LINE(31) + LINE(32) + LINE(33) + LINE(34) + LINE(35)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "50",
+   "name": "Lưu chuyển tiền thuần trong kỳ (50 = 20 + 30 + 40)",
+   "formula": "LINE(20) + LINE(30) + LINE(40)",
+   "indent": 0,
+   "bold": true,
+   "note": null
+  },
+  {
+   "code": "60",
+   "name": "Tiền và tương đương tiền đầu kỳ",
+   "formula": "OPEN_D(111*, 112*, 1281*[TDT], 1288*[TDT])",
+   "indent": 1,
+   "bold": false,
+   "note": "Bằng số đầu năm của chỉ tiêu Tiền và các khoản tương đương tiền (Mã 110)"
+  },
+  {
+   "code": "61",
+   "name": "Ảnh hưởng của thay đổi tỷ giá hối đoái quy đổi ngoại tệ",
+   "formula": "CF(61)",
+   "indent": 1,
+   "bold": false,
+   "note": "Dòng tiền có mã luồng tiền 61 trên sổ (phân loại theo mã chọn trên chứng từ, nhãn CFxx của TK đối ứng, hoặc mặc định theo TK đối ứng)"
+  },
+  {
+   "code": "70",
+   "name": "Tiền và tương đương tiền cuối kỳ (70 = 50 + 60 + 61)",
+   "formula": "LINE(50) + LINE(60) + LINE(61)",
+   "indent": 0,
+   "bold": true,
+   "note": "Bằng số cuối năm của chỉ tiêu Tiền và các khoản tương đương tiền (Mã 110)"
+  }
+ ],
+ "checks": [
+  {
+   "rule": "LINE(70) = BAL_D(111*, 112*, 1281*[TDT], 1288*[TDT])",
+   "message": "Tiền và tương đương tiền cuối kỳ (70) = Mã 110 trên Báo cáo tình hình tài chính. Nếu lệch: TK 111, 112 phải khai báo Loại tiền, khoản tương đương tiền gắn nhãn TDT, không gắn nhãn HCSD"
+  }
+ ]
+}
