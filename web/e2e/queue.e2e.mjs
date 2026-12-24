@@ -65,3 +65,27 @@ test('Thêm đối tượng gần trùng tên: hỏi lại, Xem lại thì khôn
   await page.locator(`text=Đã thêm ST2${n}.`).waitFor()
   assert.ok(await has(`ST2${n}`))
 })
+
+test('Kế hoạch tiền: hóa đơn USD quy đổi theo tỷ giá hiện hành, thử tỷ giá khác rồi trả về tỷ giá trên sổ', async () => {
+  const kh = await newPartner('Customer')
+  await postedInvoice({ kind: 'Sales', partnerId: kh.id, invoiceSeries: 'E2E', invoiceNo: 'USDPLAN', invoiceDate: isoToday(), postingDate: isoToday(), dueDate: isoToday(), currency: 'USD', exchangeRate: '25000', description: 'Bán USD',
+    lines: [{ quantity: '1', unitPrice: '1000', accountId: ctx.A('REV'), vatRate: '0' }] })
+  const plan = async rates => (await api(`/cycles/finance/cash-plan?asOf=${isoToday()}&weeks=8${rates}`)).totalInflow
+  const [book, tried] = [await plan(''), await plan('&rates=USD:26000')]
+  assert.notEqual(book, tried)
+  const vn = v => v.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+  const page = await open('ketoan')
+  await goScreen(page, 'home')
+  const panel = page.locator('.panel', { hasText: 'Kế hoạch tiền theo ngày đáo hạn' })
+  const total = panel.locator('tfoot td').nth(1)
+  await page.waitForFunction(t => [...document.querySelectorAll('tfoot td')].some(x => x.textContent === t), vn(book))
+  await panel.getByLabel('Tỷ giá thử USD').fill('abc')
+  assert.equal(await panel.getByRole('button', { name: 'Tính lại' }).isDisabled(), true)
+  await panel.getByLabel('Tỷ giá thử USD').fill('26.000')
+  await panel.getByRole('button', { name: 'Tính lại' }).click()
+  await panel.getByText('người xem nhập').waitFor()
+  assert.equal(await total.textContent(), vn(tried))
+  await panel.getByRole('button', { name: 'Dùng tỷ giá trên sổ' }).click()
+  await panel.getByText('người xem nhập').waitFor({ state: 'detached' })
+  assert.equal(await total.textContent(), vn(book))
+})
