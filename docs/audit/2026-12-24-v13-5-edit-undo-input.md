@@ -111,7 +111,7 @@ Cỡ 100.000 đo lúc máy đang chạy cả bộ kiểm thử, nên số thật
 |---|---|
 | Domain | 157/157 |
 | Tích hợp SQLite | Chạy đủ 669 ca: 667 đạt. Hai ca lỗi (tìm chứng từ khớp cả số năm; đường dẫn API lồng chuỗi) đã sửa, chạy lại đạt, thêm một ca |
-| Tích hợp PostgreSQL 16 | Xem kết quả CI của PR |
+| Tích hợp PostgreSQL 16 | 670/670 |
 | Giao diện | 165/165, build đạt, lint 40 cảnh báo như trước đợt này |
 | Trình duyệt | 92/92, gồm 7 ca mới ở `web/e2e/v135.e2e.mjs` |
 
