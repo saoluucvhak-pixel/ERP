@@ -138,3 +138,16 @@ test('IN01: ủy nhiệm chi in tài khoản, ngân hàng hai bên, tiền bằn
   for (const x of [/ỦY NHIỆM CHI/, /CTY THU NGHIEM/, /000111222/, /12\.500\.000 đồng/, /Mười hai triệu năm trăm nghìn đồng/, /CHƯA DUYỆT, KHÔNG NỘP NGÂN HÀNG/]) assert.match(p.text, x)
   assert.equal(p.pages, 1)
 })
+
+test('IN02: đổi công ty khi bản in đang tải thì không in, không lẫn đơn vị', async () => {
+  const v = await postedJournal('In rồi đổi công ty', [{ accountId: ctx.A('CASH'), side: 'D', amount: '1000' }, { accountId: ctx.A('REV'), side: 'C', amount: '1000' }])
+  const page = await open('ktt')
+  await goScreen(page, 'vouchers', undefined, { open: { type: 'voucher', id: v.id } }); await capture(page)
+  let release; const held = new Promise(done => { release = done }), asked = page.waitForRequest(/\/print-data\/voucher\//)
+  await page.route(/\/print-data\/voucher\//, async route => { await held; await route.continue().catch(() => {}) })
+  await page.getByRole('button', { name: 'In chứng từ' }).click(); await asked; await visible(page, 'text=Đang chuẩn bị bản in')
+  await page.evaluate(async () => { const { session } = await import('/src/api.ts'); session.setCompany('00000000-0000-0000-0000-000000000001') })
+  release()
+  await page.waitForFunction(() => !document.querySelector('.print-wait') || /Chưa in được/.test(document.querySelector('.print-wait').textContent))
+  assert.equal(await page.evaluate(() => window.sheet), null)
+})
