@@ -58,7 +58,9 @@ TG01 đến TG08: mỗi ca một test ở `FxTests.Explanation.cs`, số kỳ v�
 
 ## Kiểm thử
 
-KIEMTHU
+- Nghiệp vụ (Domain) 162/162. Tích hợp SQLite 713/713, PostgreSQL 16 713/713.
+- Giao diện 228/228, build đạt, lint 0.
+- E2E đủ: 109/110. Ca đỏ do ô "Số chứng từ gốc kèm theo" mới chen vào giữa Diễn giải và dòng hạch toán, làm phím Enter dừng ở ô đó. Đã đưa ô lên trước Diễn giải; chạy lại tệp có ca đỏ đạt 7/7. Hai ca thêm sau lượt chạy đủ (IN02 đổi công ty, IN10 thu quyền) đạt khi chạy riêng.
 
 ## Giới hạn
 

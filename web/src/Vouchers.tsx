@@ -347,8 +347,8 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
           </label>
           <label>Ngày chứng từ<input type="date" value={voucherDate} onChange={e => setVoucherDate(e.target.value)} /></label>
           <label>Ngày hạch toán<input type="date" value={postingDate} onChange={e => setPostingDate(e.target.value)} /></label>
-          <label style={{ flex: 1, minWidth: 240 }}>Diễn giải<input value={description} onChange={e => setDescription(e.target.value)} /></label>
           <label title="In ở dòng Kèm theo … chứng từ gốc. Để trống nếu chưa biết.">Số chứng từ gốc kèm theo<input inputMode="numeric" style={{ width: 90 }} value={attached} onChange={e => setAttached(e.target.value)} /></label>
+          <label style={{ flex: 1, minWidth: 240 }}>Diễn giải<input value={description} onChange={e => setDescription(e.target.value)} /></label>
         </div>
         <div className="scroll"><table className="grid">
           <thead><tr><th>#</th><th>Nợ/Có</th><th>Tài khoản</th><th>Đối tượng</th><th className="num">Số tiền</th><th>Diễn giải dòng</th>

@@ -150,8 +150,8 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
           {ev.needsPartner && <label>Đối tượng<PartnerSelect partners={partners} value={partnerId} onChange={pickPartner} /></label>}
           <label>Họ tên người {outflow ? 'nhận' : 'nộp'} tiền<input value={cpName} maxLength={200} onChange={e => setCpName(e.target.value)} placeholder={partners.find(p => p.id === partnerId)?.name ?? 'nếu khác đối tượng'} /></label>
           <label>Đơn vị / địa chỉ<input value={cpUnit} maxLength={300} onChange={e => setCpUnit(e.target.value)} placeholder={partners.find(p => p.id === partnerId)?.address ?? ''} /></label>
-          <label style={{ flex: 1, minWidth: 220 }}>Diễn giải<input value={description} onChange={e => setDescription(e.target.value)} /></label>
           <label title="In ở dòng Kèm theo … chứng từ gốc. Để trống nếu chưa biết.">Số chứng từ gốc kèm theo<input inputMode="numeric" style={{ width: 90 }} value={attached} onChange={e => setAttached(e.target.value)} /></label>
+          <label style={{ flex: 1, minWidth: 220 }}>Diễn giải<input value={description} onChange={e => setDescription(e.target.value)} /></label>
         </div>
         <div className="scroll"><table className="grid">
           <thead><tr><th>#</th><th className="num">Số tiền</th>{ev.needsCounter && <th>TK đối ứng</th>}{ev.needsPartner && <th>Thanh toán cho chứng từ</th>}<th>Diễn giải</th><th /></tr></thead>
