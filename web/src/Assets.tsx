@@ -96,9 +96,9 @@ export function AssetsView() {
         <button onClick={() => load()}>Tải lại</button>
         <button className="primary" onClick={() => { setCreating({}); setDetail(null) }}>Thêm thẻ tài sản</button>
         <QrLabelsButton items={shown.filter(r => r.status === 'Active').map(r => ({ code: r.code, name: r.name }))} />
-        <ExportButton disabled={!ready} fileName={'So_TSCD_' + asOf} sheet="Sổ tài sản" columns={[{ header: 'Mã' }, { header: 'Tên', width: 30 }, { header: 'Loại' }, { header: 'Trạng thái' }, { header: 'TK' }, { header: 'Ngày sử dụng' },
+        <ExportButton disabled={!ready} fileName={'So_TSCD_' + asOf} sheet="Sổ tài sản" title="Sổ theo dõi tài sản cố định, công cụ dụng cụ" subtitle={`Tính đến ngày ${formatDate(asOf)}`} columns={[{ header: 'Mã' }, { header: 'Tên', width: 30 }, { header: 'Loại' }, { header: 'Trạng thái' }, { header: 'TK' }, { header: 'Ngày sử dụng' },
           { header: 'Số tháng', numeric: true }, { header: 'Nguyên giá', numeric: true }, { header: 'Hao mòn / đã phân bổ', numeric: true }, { header: 'Còn lại', numeric: true }, { header: 'Ngày ghi giảm' }]}
-          rows={rows.map(r => [r.code, r.name, kindText(r), STATUS_VI[r.status], r.assetAccountCode, r.inServiceDate, String(r.usefulLifeMonths), r.originalCost, r.accumulated, r.netBookValue, r.disposalDate])} />
+          rows={shown.map(r => [r.code, r.name, kindText(r), STATUS_VI[r.status], r.assetAccountCode, r.inServiceDate, String(r.usefulLifeMonths), r.originalCost, r.accumulated, r.netBookValue, r.disposalDate])} />
       </div>
       <p className="muted">Nguyên giá lấy từ bút toán đã ghi sổ (hóa đơn mua, chứng từ, số dư đầu) nên sổ tài sản luôn khớp sổ cái. Phương pháp, kỳ ghi sổ và cách tính tháng đầu / cuối chọn theo từng thẻ (căn cứ: Thông tư 45/2013/TT-BTC, xem legal/KHAU-HAO).</p>
       <SmartFilter label="Sổ tài sản" state={f} patch={pf} clear={cf} shown={shown.length} total={rows.length} placeholder="Tìm mã, tên, TK, ngày; ví dụ: may nghien >100tr"

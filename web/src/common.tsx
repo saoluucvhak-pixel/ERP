@@ -9,7 +9,8 @@ import { usePermission } from './perms'
 import { ApiError, UncertainError, UNCERTAIN_CODE, post, hasPendingWrite, pendingWrites, pendingReviewNeeded, acknowledgePendingReview, retryPendingWrite, type Account, type Partner } from './api'
 import { formatMoney } from './money'
 import { PrintCompany, PrintJob } from './print'
-import { downloadXlsx, type Cell, type Column } from './xlsx'
+import { exportFileName } from './exportfile'
+import { downloadReport, exportText, type Cell, type Column } from './xlsx'
 
 /**
  * Thanh trạng thái của chứng từ (kiểu Odoo): các bước theo thứ tự, bước hiện tại tô đậm, các bước đã qua đánh dấu; trạng thái dừng ngoài luồng
@@ -42,21 +43,43 @@ export function FlowStrip({ steps }: { steps: FlowStep[] }) {
   )
 }
 
-/** "Xuất Excel" for any report table: exact decimal values, typed numeric columns. */
-export function ExportButton({ fileName, sheet, columns, rows, disabled, title, subtitle, fetchRows }:
-  { fileName: string; sheet: string; columns: Column[]; rows: Cell[][]; disabled?: boolean; title?: string; subtitle?: string; /** Lấy dòng từ máy chủ ngay lúc xuất (tệp chuyển tiền): bị từ chối thì không có tệp. */ fetchRows?: () => Promise<Cell[][]> }) {
-  const [printing, setPrinting] = useState(false)
+export interface TableData { rows: Cell[][]; totals?: Cell[][] }
+
+/**
+ * Nút "Xuất Excel" và "In" của một bảng. Hai nút dùng cùng một tập dòng, tên công ty, kỳ và cảnh báo.
+ * `rows` là các dòng đang có trên màn. Danh sách phân trang phải truyền `load` để lấy đủ mọi trang, kèm `count` là số dòng của cả tập (hiện cạnh nút).
+ */
+export function ExportButton({ fileName, sheet, columns, rows, disabled, title, subtitle, fetchRows, load, count, chosen, totals, warnings, status, sensitive, company }:
+  { fileName: string; sheet: string; columns: Column[]; rows: Cell[][]; disabled?: boolean; title?: string; subtitle?: string
+    /** Chỉ cho Excel: lấy dòng từ máy chủ ngay lúc xuất (tệp chuyển tiền, dự thảo tờ khai): bị từ chối thì không có tệp. */ fetchRows?: () => Promise<Cell[][]>
+    /** Lấy đủ dòng cho cả Excel và In. */ load?: () => Promise<TableData>; count?: number
+    /** Bảng gồm các dòng người dùng đã đánh dấu: ghi rõ trên nút để không nhầm với cả danh sách. */ chosen?: boolean
+    /** Dòng cộng: in đậm ở bản trình bày, không lẫn vào trang dữ liệu. */ totals?: Cell[][]
+    /** Điều người đọc phải biết trước khi dùng số; ghi vào cả tệp lẫn bản in. */ warnings?: string[]
+    /** Trạng thái ghi ở cuối tên tệp (nháp, đã chốt). */ status?: string
+    /** Bảng có lương, thu nhập từng người. */ sensitive?: boolean
+    /** Tên pháp nhân của bản đã chốt; bỏ trống thì lấy tên hiện nay từ máy chủ. */ company?: string }) {
+  const [printing, setPrinting] = useState<TableData | null>(null)
+  const [info, setInfo] = useState('')
   const canExport = usePermission('data.export')   // quyền xuất dữ liệu; In vẫn dùng được (bản in chính thức)
   const { busy, error, run } = useAction()
-  // Máy chủ kiểm quyền data.export và ghi nhật ký trước; bị từ chối hoặc mất kết nối thì không tạo tệp.
+  const n = count ?? rows.length, name = title ?? sheet, period = subtitle ?? fileName.replace(/_/g, ' '), what = chosen ? ` ${n} dòng đã chọn` : ''
+  // Tải đủ dòng trước, rồi máy chủ kiểm quyền và ghi nhật ký ngay trước khi tạo tệp; bị từ chối, đổi công ty hoặc mất kết nối thì không có tệp.
   const exportXlsx = () => run(async () => {
-    await post('/exports', { fileName, sheet, rows: rows.length })
-    downloadXlsx(fileName, sheet, columns, fetchRows ? await fetchRows() : rows)
-  })
+    setInfo('')
+    const d = load ? await load() : { rows: fetchRows ? await fetchRows() : rows, totals }
+    const head = await post<{ companyCode: string; companyName: string; taxCode: string | null }>('/exports', { fileName, sheet, rows: d.rows.length, sensitive })
+    const file = exportFileName(head.companyCode, fileName, status)
+    downloadReport(file, sheet, columns, d.rows, { company: company ?? head.companyName, taxCode: head.taxCode, title: name, subtitle: period, warnings, totals: d.totals, signers: ['Người lập biểu', 'Kế toán trưởng', 'Giám đốc'], at: new Date().toLocaleString('vi-VN') })
+    setInfo(`Đã tạo ${file}.xlsx, ${d.rows.length} dòng.`)
+  }, { exclusive: true })
+  const print = () => run(async () => { setInfo(''); setPrinting(load ? await load() : { rows, totals }) }, { exclusive: true })
   return <>
-    {canExport && <button disabled={disabled || busy || rows.length === 0} onClick={exportXlsx}>Xuất Excel</button>}
-    <button disabled={disabled || rows.length === 0} onClick={() => setPrinting(true)} title="In bản chính thức: tên công ty, tiêu đề, chữ ký">In</button>
-    {printing && <TablePrint title={title ?? sheet} subtitle={subtitle ?? fileName.replace(/_/g, ' ')} columns={columns} rows={rows} onDone={() => setPrinting(false)} />}
+    {canExport && <button disabled={disabled || busy || n === 0} onClick={exportXlsx}>Xuất Excel{what}</button>}
+    <button disabled={disabled || busy || n === 0} onClick={print} title="In bản có tên công ty, tiêu đề, chỗ ký">In{what}</button>
+    {!chosen && count !== undefined && count > 0 && <span className="muted">{count} dòng</span>}
+    {printing && <TablePrint company={company} title={name} subtitle={period} warnings={warnings} columns={columns} data={printing} onDone={() => setPrinting(null)} />}
+    {info && !error && <span className="muted" role="status">{info}</span>}
     <ErrorBox error={error} />
   </>
 }
@@ -68,21 +91,23 @@ export function DoneMsg({ done: info }: { done: Info }) {
 }
 
 /** Any report table on paper: company, title, period line, table with repeating header, signatures. Numeric columns use Vietnamese grouping from the exact string. */
-function TablePrint({ title, subtitle, columns, rows, onDone }: { title: string; subtitle: string; columns: Column[]; rows: Cell[][]; onDone: () => void }) {
+function TablePrint({ company, title, subtitle, warnings, columns, data, onDone }: { company?: string; title: string; subtitle: string; warnings?: string[]; columns: Column[]; data: TableData; onDone: () => void }) {
+  const line = (r: Cell[], i: number, total = false) => <tr key={i} className={total ? 'total' : undefined}>{columns.map((c, j) => {
+    const v = r[j]
+    return <td key={j} className={c.numeric ? 'num' : undefined} style={{ whiteSpace: 'pre-wrap' }}>{v == null ? '' : c.numeric ? formatMoney(v) : exportText(v)}</td>
+  })}</tr>
   return (
     <PrintJob onDone={onDone}>
-      <div><b><PrintCompany /></b></div>
+      <div><b>{company ?? <PrintCompany />}</b></div>
       <h1>{title.toUpperCase()}</h1>
       <div className="center">{subtitle}</div>
+      {warnings?.map(w => <div key={w} className="center"><b>Lưu ý: {w}</b></div>)}
       <table>
         <thead><tr>{columns.map((c, i) => <th key={i}>{c.header}</th>)}</tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={i}>{columns.map((c, j) => {
-          const v = r[j]
-          return <td key={j} className={c.numeric ? 'num' : undefined} style={{ whiteSpace: 'pre-wrap' }}>{v == null ? '' : c.numeric ? formatMoney(v) : v}</td>
-        })}</tr>)}</tbody>
+        <tbody>{data.rows.map((r, i) => line(r, i))}{data.totals?.map((r, i) => line(r, data.rows.length + i, true))}</tbody>
       </table>
       <div className="signs"><div><b>Người lập biểu</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-      <div className="foot">{PRODUCT_NAME} · in lúc <PrintedAt />. Mẫu in nội bộ, chưa đối chiếu mẫu sổ/báo cáo theo chế độ kế toán [CẦN XÁC MINH].</div>
+      <div className="foot">{PRODUCT_NAME} · {data.rows.length} dòng · in lúc <PrintedAt />. Mẫu in nội bộ, không phải mẫu sổ hay báo cáo pháp định.</div>
     </PrintJob>
   )
 }

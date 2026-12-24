@@ -18,6 +18,7 @@ import { useFresh } from './fresh'
 import { usePermission } from './perms'
 import { mergeById } from './mergeById'
 import { addDeliverables, changeItem, dropOrderLinks, holdQuantity, orderKindOf, orderLineKey, orderProblem, pickOrderLine, setQuantity, type Deliverable, type StockLineDraft } from './stockLines'
+import { loadEveryPage } from './exportfile'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today } from './money'
 import { Who, who } from './approval'
 import { QtyInput } from './QtyInput'
@@ -116,7 +117,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   const [pinned, setPinned] = useState<StockDoc | null>(null)
   useEffect(() => { if (openId) get<StockDoc>(`/stock-documents/${openId}`).then(setPinned).catch(() => { /* không còn / không có quyền */ }) }, [openId])
   const [paging, setPaging] = useState({ total: 0, hasMore: false })
-  const pageUrl = useCallback((skip: number) => `/stock-documents/page?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}), ...(statusFilter ? { status: statusFilter } : {}), skip: String(skip), take: '200' })}`, [from, to, statusFilter])
+  const pageUrl = useCallback((skip: number, take = 200) => `/stock-documents/page?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}), ...(statusFilter ? { status: statusFilter } : {}), skip: String(skip), take: String(take) })}`, [from, to, statusFilter])
   const load = useCallback(() => run(async () => {
     const page = await get<{ items: StockDoc[]; total: number; hasMore: boolean }>(pageUrl(0))
     setList(page.items); setPaging({ total: page.total, hasMore: page.hasMore })
@@ -178,6 +179,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   // Phiếu xuất bán hàng đã ghi sổ, hoặc phiếu nhập từ nhà cung cấp: đi thẳng sang lập hóa đơn. Màn Hóa đơn tự kiểm tra phần còn lập được.
   const invoiceKind = (d: StockDoc): 'Sales' | 'Purchase' | null => { const p = partners.find(x => x.id === d.partnerId); return d.status !== 'Posted' || !p ? null : d.type === 'Issue' && p.isCustomer ? 'Sales' : d.type === 'Receipt' && p.isSupplier ? 'Purchase' : null }
   const wh = (id: string | null) => warehouses.find(w => w.id === id)?.code ?? ''
+  const exportRows = (docs: StockDoc[]) => docs.map(d => [d.postingDate, d.number, TYPE_VI[d.type], wh(d.warehouseId) + (d.toWarehouseId ? ' → ' + wh(d.toWarehouseId) : ''), d.description, STATUS_VI[d.status] ?? d.status])
   const shown = (pinned && !list.some(d => d.id === pinned.id) ? [pinned, ...list] : list).filter(d => d.id === openId || !statusFilter || d.status === statusFilter)
   const sel = (pinned && pinned.id === selId ? pinned : null) ?? list.find(d => d.id === selId) ?? null
   const setQty = (i: number, q: string) => setLines(ls => ls.map((l, j) => (j === i ? setQuantity(l, q, byKey(l.orderLine), type) : l)))
@@ -264,9 +266,11 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
         <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
         <label>Trạng thái<select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="">Tất cả</option>{Object.entries(STATUS_VI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        <ExportButton fileName={`Phieu_kho_${from}_${to}`} sheet="Phiếu kho" disabled={shown.length === 0}
+        <ExportButton fileName={`Phieu_kho_${from}_${to}`} sheet="Phiếu kho" title="Danh sách phiếu kho" disabled={busy || list.length === 0} count={paging.total}
+          subtitle={`Ngày ghi sổ từ ${from ? formatDate(from) : 'đầu'} đến ${to ? formatDate(to) : 'nay'}${statusFilter ? `; trạng thái ${STATUS_VI[statusFilter] ?? statusFilter}` : ''}`}
+          load={async () => ({ rows: exportRows(await loadEveryPage((skip, take) => get<{ items: StockDoc[]; total: number }>(pageUrl(skip, take)), d => d.id, { expected: paging.total })) })}
           columns={[{ header: 'Ngày' }, { header: 'Số' }, { header: 'Loại' }, { header: 'Kho' }, { header: 'Diễn giải', width: 40 }, { header: 'Trạng thái' }]}
-          rows={shown.map(d => [d.postingDate, d.number, TYPE_VI[d.type], wh(d.warehouseId) + (d.toWarehouseId ? ' → ' + wh(d.toWarehouseId) : ''), d.description, STATUS_VI[d.status] ?? d.status])} />
+          rows={exportRows(list)} />
       </div>
       {sel && <StockDocDetail doc={sel} warehouses={warehouses} items={items} partners={partners} accounts={accounts} />}
       <div className="scroll">
@@ -465,7 +469,7 @@ function Summary() {
         <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
         <button className="primary" onClick={load} disabled={busy}>Xem</button>
-        <ExportButton fileName={'NXT_' + from + '_' + to} sheet="Nhập xuất tồn" disabled={!rows}
+        <ExportButton fileName={'NXT_' + from + '_' + to} sheet="Nhập xuất tồn" title="Bảng tổng hợp nhập xuất tồn" subtitle={`Từ ngày ${formatDate(from)} đến ngày ${formatDate(to)}`} disabled={!rows}
           columns={[{ header: 'Kho' }, { header: 'Mã vật tư' }, { header: 'Tên vật tư', width: 30 }, { header: 'ĐVT' }, ...['Tồn đầu SL', 'Tồn đầu GT', 'Nhập SL', 'Nhập GT', 'Xuất SL', 'Xuất GT', 'Tồn cuối SL', 'Tồn cuối GT', 'Chờ tính giá'].map(h => ({ header: h, numeric: true }))]}
           rows={(rows ?? []).map(r => [r.warehouseCode, r.itemCode, r.itemName, r.unit, r.openingQty, r.openingValue, r.inQty, r.inValue, r.outQty, r.outValue, r.closingQty, r.closingValue, r.pendingOutQty])} />
       </div>

@@ -3,7 +3,7 @@ import { api, get, post, put } from './api'
 import { askConfirm } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, Modal } from './common'
 import { useAction, useCatalog } from './hooks'
-import { formatMoney, optionalRate, parseMoney, today } from './money'
+import { formatDate, formatMoney, optionalRate, parseMoney, today } from './money'
 import { QtyInput } from './QtyInput'
 import { useFresh } from './fresh'
 import { DOMAIN_VI, METHOD_CODE, METHOD_NUM, useGroups, type GroupDomain, type GroupRow } from './groupdata'
@@ -74,7 +74,7 @@ function Tree({ domain }: { domain: GroupDomain }) {
           {current && <>
             <strong>{current.code} – {current.name}</strong> <span className="muted">{current.isActive ? '' : '(ngừng dùng) '}· {current.allMembers} thành viên (trực tiếp {current.directMembers})</span>
             <div className="toolbar"><button className="primary" disabled={!current.isActive} onClick={() => { setAdd([]); setQ('') }}>Thêm thành viên</button>
-              <ExportButton fileName={`Nhom_${current.code}`} sheet={current.code} disabled={members.length === 0} columns={[{ header: 'Mã', width: 16 }, { header: 'Tên', width: 36 }, { header: 'Thuộc thêm nhóm', width: 30 }]}
+              <ExportButton fileName={`Nhom_${current.code}`} sheet={current.code} title={`Thành viên nhóm ${current.code} – ${current.name}`} subtitle={`${members.length} thành viên`} disabled={members.length === 0} columns={[{ header: 'Mã', width: 16 }, { header: 'Tên', width: 36 }, { header: 'Thuộc thêm nhóm', width: 30 }]}
                 rows={members.map(m => [m.code, m.name, m.otherGroupIds.map(i => g.byId[i]?.code).filter(Boolean).join(', ')])} /></div>
             <div className="scroll"><table className="grid">
               <thead><tr><th>Mã</th><th>Tên</th><th>Thuộc thêm nhóm</th><th /></tr></thead>
@@ -150,7 +150,7 @@ function Report({ domain }: { domain: GroupDomain }) {
   return (
     <>
       <div className="toolbar"><label>Tính đến ngày<input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label><button onClick={() => load()} disabled={busy}>Xem</button>
-        <ExportButton fileName={`Theo_nhom_${domain}_${asOf}`} sheet="Theo nhóm" disabled={!ready || rows.length === 0} columns={[{ header: 'Mã nhóm', width: 16 }, { header: 'Tên nhóm', width: 34 }, { header: 'Số mục', numeric: true, width: 10 }, ...cols.map(c => ({ header: c.label, numeric: true, width: 18 }))]}
+        <ExportButton fileName={`Theo_nhom_${domain}_${asOf}`} sheet="Theo nhóm" title="Số liệu theo nhóm danh mục" subtitle={`Tính đến ngày ${formatDate(asOf)}`} warnings={['Một mục có thể thuộc nhiều nhóm nên không cộng các nhóm với nhau.']} disabled={!ready || rows.length === 0} columns={[{ header: 'Mã nhóm', width: 16 }, { header: 'Tên nhóm', width: 34 }, { header: 'Số mục', numeric: true, width: 10 }, ...cols.map(c => ({ header: c.label, numeric: true, width: 18 }))]}
           rows={[...rows.map(r => [r.code, `${'  '.repeat(r.level)}${r.name}`, String(r.count), ...cols.map(c => String(r.values[c.key] ?? 0))]), ['—', 'Chưa thuộc nhóm nào', String(data?.ungroupedCount ?? 0), ...cols.map(c => String(data?.ungroupedValues[c.key] ?? 0))]]} /></div>
       <ErrorBox error={error} />
       <div className="scroll"><table className="grid">

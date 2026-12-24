@@ -101,7 +101,7 @@ export function PayrollView() {
       <section className="panel">
         <div className="toolbar"><h3>Tổng hợp theo nhân viên (chỉ bảng lương đã ghi sổ)</h3>
           {summaryDenied && <span className="muted">Bạn không có quyền xem lương từng người (cần quyền thông tin nhạy cảm); vẫn xem được tổng hợp theo bảng lương ở trên.</span>}
-          <ExportButton disabled={!ready} fileName={'Tong_hop_luong_' + from + '_' + to} sheet="Tổng hợp lương" columns={[{ header: 'Mã' }, { header: 'Họ tên', width: 28 },
+          <ExportButton disabled={!ready} fileName={'Tong_hop_luong_' + from + '_' + to} sheet="Tổng hợp lương" sensitive title="Tổng hợp lương theo nhân viên" subtitle={`Từ ngày ${formatDate(from)} đến ngày ${formatDate(to)}`} columns={[{ header: 'Mã' }, { header: 'Họ tên', width: 28 },
             ...['Lương gộp', 'BHXH', 'BHYT', 'BHTN', 'Thuế TNCN', 'Khấu trừ khác', 'Thực lĩnh', 'DN đóng'].map(h => ({ header: h, numeric: true }))]}
             rows={summary.map(r => [r.employeeCode, r.employeeName, r.gross, r.socialInsurance, r.healthInsurance, r.unemploymentInsurance, r.personalIncomeTax, r.otherDeduction, r.net, r.employerContributions])} /></div>
         <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Họ tên</th><th className="num">Lương gộp</th><th className="num">BHXH</th><th className="num">BHYT</th><th className="num">BHTN</th>

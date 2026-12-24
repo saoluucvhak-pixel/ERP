@@ -202,4 +202,21 @@ public class SecurityHardeningTests
         Assert.Equal(ErrorCodes.ValidationFailed, (await Assert.ThrowsAsync<DomainException>(() => svc.AuthorizeAsync(h.Approver, "So_cai", "Sổ cái", 0))).Code);
         Assert.Null(await s.Audit.VerifyChainAsync(h.CompanyId));
     }
+
+    /// <summary>IN10: bảng lương từng người chỉ được tạo tệp khi lúc đó còn cả quyền xuất lẫn quyền xem lương; máy chủ trả tên pháp nhân để ghi vào tệp.</summary>
+    [Fact]
+    public async Task DataExport_OfSensitiveTables_NeedsSensitiveViewAtTheMomentOfExport()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var svc = new Hak.Application.Audit.DataExportService(s.Db, s.Audit);
+        Hak.Application.Security.SessionContext With(params string[] p) => new(h.PreparerId, h.CompanyId, p.ToHashSet());
+        var company = await s.Db.Companies.AsNoTracking().FirstAsync(c => c.Id == h.CompanyId);
+        var head = await svc.AuthorizeAsync(With(Hak.Domain.Security.Permissions.DataExport, Hak.Domain.Security.Permissions.SensitiveView), "Tong_hop_luong", "Lương", 3, sensitive: true);
+        Assert.Equal((company.Code, company.Name, company.TaxCode), (head.CompanyCode, head.CompanyName, head.TaxCode));
+        // Quyền bị thu hồi giữa chừng: lần xin phép ngay trước khi tạo tệp bị từ chối, không để lại dấu xuất.
+        var before = await s.Db.AuditLogs.CountAsync(a => a.Action == "data.export");
+        Assert.Equal(ErrorCodes.Forbidden, (await Assert.ThrowsAsync<DomainException>(() => svc.AuthorizeAsync(With(Hak.Domain.Security.Permissions.DataExport), "Tong_hop_luong", "Lương", 3, sensitive: true))).Code);
+        Assert.Equal(before, await s.Db.AuditLogs.CountAsync(a => a.Action == "data.export"));
+    }
 }

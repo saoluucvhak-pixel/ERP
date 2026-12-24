@@ -10,6 +10,7 @@ import { useFresh } from './fresh'
 import { RebateAmendments } from './RebateAmendments'
 import { VoidRunDialog } from './VoidRunDialog'
 
+const figures = (r: ReportRow) => [r.gross, r.onInvoiceTradeDiscount, r.afterSaleTradeDiscount, r.allowance, r.returns, r.increase, r.net, r.paymentDiscount]
 interface Tier { threshold: string; percent: string }
 interface Agreement { id: string; kind: string; partnerId: string; partnerCode: string; partnerName: string; code: string; name: string; fromDate: string; toDate: string; isActive: boolean; rowVersion: number
   tiers: Tier[]; runId: string | null; runAmount: string | null; progressive?: boolean }
@@ -132,10 +133,10 @@ export function DiscountsView() {
 
       {tab === 'report' && <>
         <div className="toolbar"><label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label><label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
-          <ExportButton fileName={`Bao_cao_chiet_khau_${kind}_${from}_${to}`} sheet="Chiết khấu" disabled={!reportReady}
+          <ExportButton fileName={`Bao_cao_chiet_khau_${kind}_${from}_${to}`} sheet="Chiết khấu" title={sales ? 'Báo cáo chiết khấu, giảm giá, hàng bán trả lại' : 'Báo cáo chiết khấu, giảm giá, hàng mua trả lại'} subtitle={`Từ ngày ${formatDate(from)} đến ngày ${formatDate(to)}`} disabled={!reportReady}
             columns={[{ header: 'Đối tượng', width: 32 }, { header: sales ? 'Doanh số gộp' : 'Giá trị mua gộp', numeric: true, width: 16 }, { header: 'CK thương mại trên HĐ', numeric: true, width: 16 }, { header: 'CK thương mại sau bán', numeric: true, width: 16 },
               { header: 'Giảm giá', numeric: true, width: 14 }, { header: 'Trả lại', numeric: true, width: 14 }, { header: 'Điều chỉnh tăng', numeric: true, width: 14 }, { header: sales ? 'Doanh số thuần' : 'Giá trị mua thuần', numeric: true, width: 16 }, { header: 'CK thanh toán', numeric: true, width: 14 }]}
-            rows={(report ? [...report.rows, report.total] : []).map(r => [r.partnerCode ? `${r.partnerCode} – ${r.partnerName}` : 'Cộng', r.gross, r.onInvoiceTradeDiscount, r.afterSaleTradeDiscount, r.allowance, r.returns, r.increase, r.net, r.paymentDiscount])} /></div>
+            rows={(report?.rows ?? []).map(r => [`${r.partnerCode} – ${r.partnerName}`, ...figures(r)])} totals={report ? [['Cộng', ...figures(report.total)]] : undefined} /></div>
         <div className="scroll"><table className="grid">
           <thead><tr><th>{sales ? 'Khách hàng' : 'Nhà cung cấp'}</th><th className="num">{sales ? 'Doanh số gộp' : 'Giá trị mua gộp'}</th><th className="num">CK thương mại trên HĐ</th><th className="num">CK thương mại sau bán</th><th className="num">Giảm giá</th><th className="num">Trả lại</th><th className="num">Điều chỉnh tăng</th><th className="num">{sales ? 'Doanh số thuần' : 'Giá trị mua thuần'}</th><th className="num">CK thanh toán {sales ? '(chi phí TC)' : '(thu nhập TC)'}</th></tr></thead>
           <tbody>{(report?.rows ?? []).map(r => <tr key={r.partnerId}><td>{r.partnerCode} – {r.partnerName}</td>

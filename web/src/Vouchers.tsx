@@ -17,6 +17,7 @@ import type { PasteColumn, PasteRow } from './pastetable'
 import { CashDocsView } from './CashDocs'
 import { canCopyVoucher, canEditAsCashDoc, canEditJournalVoucher, CASH_TYPES, isModuleGenerated } from './voucherguards'
 import { SmartFilter } from './SmartFilter'
+import { loadEveryPage } from './exportfile'
 import { useFilterState } from './filterstate'
 import { addMoney, amountInWords, formatDate, formatMoney, parseMoney, today } from './money'
 
@@ -65,13 +66,11 @@ export function VouchersView() {
     setChecked(c => { const n = new Map(c); for (const v of data.items) if (n.has(v.id)) n.set(v.id, v); return n })   // phiên bản mới nhất của chứng từ đã chọn
   }), [pageQuery, page, run, openId])
   const tick = (docs: Voucher[], on: boolean) => setChecked(c => { const n = new Map(c); for (const x of docs) if (on) n.set(x.id, x); else n.delete(x.id); return n })
+  /** Mọi chứng từ khớp bộ lọc, đủ các trang; danh sách đổi giữa chừng hoặc khác số đang hiện thì dừng. */
+  const everyMatch = (expected?: number) => loadEveryPage((skip, take) => get<{ items: Voucher[]; total: number }>(`/vouchers?${pageQuery(skip, take)}`), v => v.id, { expected })
   /** Chọn mọi chứng từ khớp bộ lọc, kể cả ở trang khác; sau đó bỏ dấu từng chứng từ muốn loại. */
   const chooseAll = () => run(async () => {
-    const all = new Map<string, Voucher>()
-    for (let skip = 0, left = 1; left > 0; skip += 1000) {
-      const d = await get<{ items: Voucher[]; total: number }>(`/vouchers?${pageQuery(skip, 1000)}`)
-      d.items.forEach(v => all.set(v.id, v)); left = d.items.length === 0 ? 0 : d.total - skip - d.items.length
-    }
+    const all = new Map((await everyMatch()).map(v => [v.id, v]))
     if (chosenFor.current === pageQuery) setChecked(all)
   }, { exclusive: true })
   useEffect(() => { load() }, [load])
@@ -117,6 +116,9 @@ export function VouchersView() {
     }).join('\n') })
     if (ok) await runDocs(batch.label, docs, steps)
   }, { exclusive: true })
+  const listExport = { fileName: `Chung_tu_${from}_${to}`, sheet: 'Chứng từ', title: 'Danh sách chứng từ kế toán', columns: EXPORT_COLUMNS }
+  const account = allAccounts.find(a => a.id === accountId)
+  const filterText = [from || to ? `Ngày hạch toán từ ${from ? formatDate(from) : 'đầu'} đến ${to ? formatDate(to) : 'nay'}` : 'Mọi ngày hạch toán', status && `trạng thái ${status.split(',').map(s => STATUS_VI[s] ?? s).join(', ')}`, type && `loại ${TYPE_VI[type] ?? type}`, account && `tài khoản ${account.code}`, search && `tìm "${search}"`].filter(Boolean).join('; ')
   const count = (...s: string[]) => [...checked.values()].filter(x => s.includes(x.status)).length
 
   if (editing && editing !== 'new' && !('copyOf' in editing) && canEditAsCashDoc(editing))
@@ -129,9 +131,7 @@ export function VouchersView() {
       <div className="toolbar">
         <h2>Chứng từ kế toán</h2>
         <button onClick={() => load()} disabled={busy}>Tải lại</button>
-        <ExportButton fileName={`Chung_tu_${from}_${to}`} sheet="Chứng từ" disabled={list.length === 0}
-          columns={[{ header: 'Ngày HT', width: 12 }, { header: 'Số', width: 16 }, { header: 'Loại', width: 22 }, { header: 'Diễn giải', width: 50 }, { header: 'Số tiền', numeric: true, width: 18 }, { header: 'Trạng thái', width: 14 }]}
-          rows={list.map(x => [x.postingDate, x.number, TYPE_VI[x.voucherType] ?? x.voucherType, x.description ?? '', x.totalDebit, STATUS_VI[x.status] ?? x.status])} />
+        <ExportButton {...listExport} subtitle={filterText} disabled={busy || list.length === 0} rows={exportRows(list)} count={total} load={async () => exportData(await everyMatch(total))} />
         <button className="primary" onClick={() => setEditing('new')}>Thêm chứng từ</button>
       </div>
       <SmartFilter label="Chứng từ" state={fs} patch={p => { patchFs(p); setPage(0) }} clear={() => { clearFs(); setPage(0) }} dateLabel="ngày hạch toán"
@@ -144,6 +144,7 @@ export function VouchersView() {
       {info && !error && <div className={infoBad ? 'msg error' : 'msg ok'}>{info}</div>}
       {checked.size > 0 && <div className="toolbar panel">
         <strong>Đã chọn {checked.size} chứng từ</strong>
+        <ExportButton {...listExport} chosen subtitle={`${filterText}. Chỉ gồm ${checked.size} chứng từ đã chọn`} disabled={busy} {...exportData([...checked.values()].sort(byDate))} />
         <button disabled={busy || !count('Draft')} onClick={() => bulk('Đã gửi duyệt', ['submit'])}>Gửi duyệt ({count('Draft')})</button>
         <button disabled={busy || !count('Submitted')} onClick={() => bulk('Đã duyệt', ['approve'])}>Duyệt ({count('Submitted')})</button>
         <button disabled={busy || !count('Approved')} onClick={() => bulk('Đã ghi sổ', ['post'])}>Ghi sổ ({count('Approved')})</button>
@@ -225,6 +226,9 @@ export function VouchersView() {
 }
 
 const PAGE = 200
+const EXPORT_COLUMNS = [{ header: 'Ngày HT', width: 12 }, { header: 'Số', width: 16 }, { header: 'Loại', width: 22 }, { header: 'Diễn giải', width: 50 }, { header: 'Số tiền', numeric: true, width: 18 }, { header: 'Trạng thái', width: 14 }]
+const exportRows = (docs: Voucher[]) => docs.map(x => [x.postingDate, x.number, TYPE_VI[x.voucherType] ?? x.voucherType, x.description ?? '', x.totalDebit, STATUS_VI[x.status] ?? x.status])
+const exportData = (docs: Voucher[]) => ({ rows: exportRows(docs), totals: [['Cộng', '', '', `${docs.length} chứng từ`, addMoney(docs.map(d => d.totalDebit)), '']] })
 const STEP_VI: Record<BatchStep, string> = { submit: 'gửi duyệt', approve: 'duyệt', post: 'ghi sổ' }
 const BATCH_VI: Record<BatchRow['state'], string> = { done: 'Xong', failed: 'Không làm được', unknown: 'Chưa rõ kết quả', waiting: 'Chưa chạy', skipped: 'Bỏ qua' }
 

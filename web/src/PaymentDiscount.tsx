@@ -54,7 +54,7 @@ export function PaymentDiscountView() {
           setMulti({ ids: valid.map(r => r.invoiceId), partner: valid[0].partnerId, cash: '', date: asOf })
         }}>Thanh toán gộp ({valid.length})…</button>
         <button onClick={() => setSolo({ partner: '', item: '', cash: '', date: asOf, discount: '', evidence: '' })}>Chiết khấu không theo hóa đơn…</button>
-        <ExportButton fileName={`Chiet_khau_thanh_toan_${kind}_${asOf}`} sheet="Chiết khấu thanh toán" disabled={!ready || shown.length === 0}
+        <ExportButton fileName={`Chiet_khau_thanh_toan_${kind}_${asOf}`} sheet="Chiết khấu thanh toán" title={purchase ? 'Chiết khấu thanh toán được hưởng' : 'Chiết khấu thanh toán cho khách'} subtitle={`Tính đến ngày ${formatDate(asOf)}`} disabled={!ready || shown.length === 0}
           columns={[{ header: 'Hóa đơn', width: 18 }, { header: 'Ngày HĐ', width: 12 }, { header: 'Đối tượng', width: 30 }, { header: 'Hạn hưởng', width: 12 }, { header: 'Còn mở', numeric: true, width: 16 }, { header: 'Chiết khấu', numeric: true, width: 14 }, { header: purchase ? 'Thực trả' : 'Thực thu', numeric: true, width: 16 }]}
           rows={shown.map(r => [`${r.invoiceSeries}/${r.invoiceNo}`, r.invoiceDate, `${r.partnerCode} – ${r.partnerName}`, r.deadline, r.open, r.discount, r.cashToPay])} /></div>
       <FlowStrip steps={[

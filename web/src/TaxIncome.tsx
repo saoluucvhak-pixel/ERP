@@ -107,7 +107,7 @@ function PeriodTable({ from, to, label }: { from: string; to: string; label: str
   const rows = value?.people ?? []
   return <><ErrorBox error={error} /><p className="muted">Tính theo ngày trả tiền. Bảng lương trả nhiều đợt được chia theo số đã trả; lương chưa trả chưa vào kỳ.</p>
     {value?.issues.map(i => <div key={i} className="msg error">{i}</div>)}
-    <div className="toolbar"><ExportButton fileName={`TNCN_${from}_${to}`} sheet="TNCN theo kỳ" title="Thuế thu nhập cá nhân theo kỳ trả" subtitle={`${label}. Bảng tính đối chiếu, chưa dùng để nộp`} disabled={!ready}
+    <div className="toolbar"><ExportButton fileName={`TNCN_${from}_${to}`} sheet="TNCN theo kỳ" sensitive title="Thuế thu nhập cá nhân theo kỳ trả" subtitle={`${label}. Bảng tính đối chiếu, chưa dùng để nộp`} disabled={!ready}
       columns={[{ header: 'Mã' }, { header: 'Họ tên', width: 28 }, { header: 'Cư trú' }, ...['Thu nhập chịu thuế', 'Miễn thuế', 'Bảo hiểm', 'Thu nhập tính thuế', 'Thuế đã khấu trừ', 'Chưa trả'].map(header => ({ header, numeric: true }))]}
       rows={rows.map(p => [p.code, p.name, p.resident === null ? 'Chưa khai' : p.resident ? 'Có' : 'Không', p.income, p.exempt, p.insurance, p.base, p.taxWithheld, p.unpaidIncome])} /></div>
     {value && (rows.length === 0 ? <p className="muted">Kỳ này chưa trả khoản thu nhập nào.</p> : <div className="scroll"><table className="grid"><thead><tr><th>Người lao động</th><th>Hồ sơ thuế</th><th className="num">Thu nhập chịu thuế</th><th className="num">Miễn thuế</th><th className="num">Bảo hiểm</th><th className="num">Thu nhập tính thuế</th><th className="num">Thuế đã khấu trừ</th><th className="num">Chưa trả</th></tr></thead>
@@ -122,7 +122,7 @@ function YearTable({ year }: { year: number }) {
   const rows = value?.people ?? []
   return <><ErrorBox error={error} /><p className="muted">Chỉ gồm người cư trú đã ủy quyền quyết toán và còn làm việc đến cuối năm. Biểu thuế và mức giảm trừ ở Danh mục mẫu, đang chờ xác minh.</p>
     {value?.issues.map(i => <div key={i} className="msg error">{i}</div>)}
-    <div className="toolbar"><ExportButton fileName={`TNCN_quyet_toan_${year}`} sheet="Quyết toán TNCN" title="Bảng tính quyết toán thuế thu nhập cá nhân" subtitle={`Năm ${year}. Bảng tính đối chiếu, chưa dùng để nộp`} disabled={!ready}
+    <div className="toolbar"><ExportButton fileName={`TNCN_quyet_toan_${year}`} sheet="Quyết toán TNCN" sensitive title="Bảng tính quyết toán thuế thu nhập cá nhân" subtitle={`Năm ${year}. Bảng tính đối chiếu, chưa dùng để nộp`} disabled={!ready}
       columns={[{ header: 'Mã' }, { header: 'Họ tên', width: 28 }, ...['Thu nhập', 'Thu nhập nơi cũ', 'Bảo hiểm', 'Giảm trừ gia cảnh', 'Thu nhập tính thuế', 'Thuế phải nộp', 'Đã khấu trừ', 'Nơi cũ đã khấu trừ', 'Còn nộp (+), nộp thừa (−)'].map(header => ({ header, numeric: true }))]}
       rows={rows.map(p => [p.code, p.name, p.income, p.priorIncome, p.insurance, p.deduction, p.taxableIncome, p.taxDue, p.withheld, p.priorWithheld, p.difference])} /></div>
     {value && (rows.length === 0 ? <p className="muted">Chưa có ai đủ điều kiện quyết toán tại đây.</p> : <div className="scroll"><table className="grid"><thead><tr><th>Người lao động</th><th className="num">Thu nhập</th><th className="num">Bảo hiểm</th><th className="num">Giảm trừ</th><th className="num">Thu nhập tính thuế</th><th className="num">Thuế phải nộp</th><th className="num">Đã khấu trừ</th><th className="num">Còn nộp (+), nộp thừa (−)</th></tr></thead>
