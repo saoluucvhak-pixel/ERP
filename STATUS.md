@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Chặn đảo phiếu nhập còn hóa đơn mua — 24/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — phiếu nhập, phiếu trả nhà cung cấp chỉ đảo được sau khi đã đảo các hóa đơn mua đã ghi sổ của phiếu. Không migration. Chi tiết: `docs/audit/2026-12-24-v13-2-fixes.md` mục 6.
+
 ## Năm lỗi rà theo prompt V13.2 — 24/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — chốt trọn bộ báo cáo phải khớp số đã xem; đảo số dư đầu kỳ không sinh phát sinh hay dòng tiền giả; hóa đơn mua từng phần của phiếu nhập đã ghi sổ; phiếu nhập nháp còn dòng chưa có hóa đơn phải xác nhận; chặn đảo chứng từ là nguồn nguyên giá của thẻ đã ghi tăng. Migration `Phase38InvoiceReceiptValue` (cả hai provider). 744/744 SQLite, 147/147 frontend, 77/77 E2E. Chi tiết và phần chưa sửa: `docs/audit/2026-12-24-v13-2-fixes.md`.

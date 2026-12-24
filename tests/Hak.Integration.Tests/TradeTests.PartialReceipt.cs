@@ -175,4 +175,57 @@ public partial class TradeTests
         await fx.Inv.PostAsync(fx.H.Approver, inv.Id);
         Assert.Equal((-600_000m, 1_000_000m), (await fx.Bal("GRNI"), await fx.Bal("INV")));
     }
+
+    /// <summary>Phiếu nhập còn hóa đơn mua đã ghi sổ thì không đảo được (GRNI sẽ treo dư Nợ); đảo hết hóa đơn rồi thì đảo được. Hóa đơn nháp không chặn nhưng cũng không ghi sổ được trên phiếu đã đảo.</summary>
+    [Fact]
+    public async Task ReceiptWithAPostedPurchaseInvoice_IsReversedOnlyAfterItsInvoices()
+    {
+        using var fx = await SetupAsync();
+        var r = await ReceiptOfAsync(fx, D(3, 1), true, (10, 1_000_000));
+        var a = await PostPartAsync(fx, "P1", false, (r.Id, 1, 4, 100_000));
+        var b = await PostPartAsync(fx, "P2", false, (r.Id, 1, 6, 100_000));
+
+        var e = await Assert.ThrowsAsync<DomainException>(() => fx.S.Stock.ReverseDocumentAsync(fx.H.Approver, r.Id, D(3, 5), "Nhập nhầm"));
+        Assert.Equal(ErrorCodes.InvalidStateTransition, e.Code);
+        Assert.Contains(a.Number, e.Message);
+        Assert.Contains(b.Number, e.Message);
+        fx.S.Db.ChangeTracker.Clear();
+        Assert.Equal((0m, 1_000_000m), (await fx.Bal("GRNI"), await fx.Bal("INV")));
+
+        await fx.Inv.ReverseAsync(fx.H.Approver, a.Id, D(3, 5), "Sai");
+        e = await Assert.ThrowsAsync<DomainException>(() => fx.S.Stock.ReverseDocumentAsync(fx.H.Approver, r.Id, D(3, 5), "Nhập nhầm"));
+        Assert.DoesNotContain(a.Number, e.Message);
+        fx.S.Db.ChangeTracker.Clear();
+        await fx.Inv.ReverseAsync(fx.H.Approver, b.Id, D(3, 5), "Sai");
+
+        var draft = await fx.Inv.CreateAsync(fx.H.Preparer, Purchase(fx, "P3", new InvoiceLineInput(100_000, r.Id, 1, 10)));
+        await fx.S.Stock.ReverseDocumentAsync(fx.H.Approver, r.Id, D(3, 5), "Nhập nhầm");
+        Assert.Equal((0m, 0m, 0m), (await fx.Bal("GRNI"), await fx.Bal("INV"), await fx.Bal("AP")));
+        await Assert.ThrowsAsync<DomainException>(() => fx.Inv.PostAsync(fx.H.Approver, draft.Id, true));
+        fx.S.Db.ChangeTracker.Clear();
+        await LedgerInvariants.AssertAsync(fx.S.Db);
+    }
+
+    /// <summary>Phiếu xuất trả nhà cung cấp cũng đi qua GRNI: còn hóa đơn điều chỉnh giảm đã ghi sổ thì không đảo phiếu.</summary>
+    [Fact]
+    public async Task PurchaseReturnIssue_WithAPostedCreditNote_IsNotReversed()
+    {
+        using var fx = await SetupAsync();
+        var r = await ReceiptOfAsync(fx, D(3, 1), true, (10, 1_000_000));
+        var inv = await PostPartAsync(fx, "T1", false, (r.Id, 1, 10, 100_000));
+        var issue = await fx.Inv.CreatePurchaseReturnIssueAsync(fx.H.Preparer, inv.Id, 1, 4, D(3, 7));
+        var credit = await fx.Inv.CreateAdjustmentAsync(fx.H.Preparer, new AdjustmentInput(inv.Id, InvoicePurpose.Return, "1C26TAA", "T2", D(3, 7), D(3, 7),
+            "Trả hàng", [new AdjustmentLineInput(1, issue.Id, 1)]));
+        await fx.Inv.PostAsync(fx.H.Approver, credit.Id);
+        var before = (await fx.Bal("GRNI"), await fx.Bal("INV"), await fx.Bal("AP"));
+        var e = await Assert.ThrowsAsync<DomainException>(() => fx.S.Stock.ReverseDocumentAsync(fx.H.Approver, issue.Id, D(3, 8), "Trả nhầm"));
+        Assert.Contains(credit.Number, e.Message);
+        fx.S.Db.ChangeTracker.Clear();
+        Assert.Equal(before, (await fx.Bal("GRNI"), await fx.Bal("INV"), await fx.Bal("AP")));
+
+        await fx.Inv.ReverseAsync(fx.H.Approver, credit.Id, D(3, 8), "Trả nhầm");
+        await fx.S.Stock.ReverseDocumentAsync(fx.H.Approver, issue.Id, D(3, 8), "Trả nhầm");
+        Assert.Equal((0m, 1_000_000m, -1_100_000m), (await fx.Bal("GRNI"), await fx.Bal("INV"), await fx.Bal("AP")));
+        await LedgerInvariants.AssertAsync(fx.S.Db);
+    }
 }

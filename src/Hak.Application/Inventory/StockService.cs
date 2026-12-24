@@ -429,7 +429,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
     /// <summary>
     /// Reverses a posted stock document with mirror movements and the reversal of its GL voucher. Refused when the
     /// item has later movements in the warehouse (their FIFO/average cost depended on this document) or when the
-    /// month has been costed.
+    /// month has been costed, or while a posted purchase invoice still references the document.
     /// </summary>
     public async Task<StockDocument> ReverseDocumentAsync(SessionContext ctx, Guid documentId, DateOnly reversalDate, string reason, long? expectedRowVersion = null)
     {
@@ -462,6 +462,13 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                 await GuardCostedAsync(ctx.CompanyId, m.WarehouseId, m.MovementDate);
                 await GuardCostedAsync(ctx.CompanyId, m.WarehouseId, reversalDate);
             }
+            // Chị duyệt 24/12/2026: hóa đơn mua (kể cả hóa đơn trả hàng) đã ghi sổ đã đối trừ "hàng về chưa có hóa đơn" của phiếu này; đảo riêng phiếu thì tài khoản đó treo số dư.
+            var invoices = await db.CommercialInvoices.AsNoTracking()
+                .Where(i => i.CompanyId == ctx.CompanyId && i.Kind == Domain.Trade.InvoiceKind.Purchase && i.Status == Domain.Trade.InvoiceStatus.Posted && i.Lines.Any(l => l.StockDocumentId == doc.Id))
+                .OrderBy(i => i.Number).Select(i => new { i.Number, i.InvoiceSeries, i.InvoiceNo }).ToListAsync();
+            if (invoices.Count > 0)
+                throw new DomainException(ErrorCodes.InvalidStateTransition,
+                    $"Phiếu {doc.Number} còn hóa đơn mua đã ghi sổ ({string.Join(", ", invoices.Select(i => $"{i.Number}, số {i.InvoiceSeries}/{i.InvoiceNo}"))}). Đảo các hóa đơn này trước rồi mới đảo phiếu.");
             var values = await ActiveValuesAsync(movements.Select(m => m.Id).ToList());
             // BIZ-03 (chị duyệt 22/12/2026): phiếu xuất kho bình quân cuối tháng chưa tính giá thì dòng đảo cũng không có giá trị. Hai dòng chỉ tự triệt tiêu khi cùng kỳ tính giá;
             // đảo sang kỳ khác thì kỳ gốc vẫn tính giá vốn, hàng về kho kỳ sau có số lượng mà không có giá trị và các kỳ sau nữa không tính giá được.
