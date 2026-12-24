@@ -144,11 +144,11 @@ public sealed class ServiceAcceptanceService(HakDbContext db, AuditService audit
     }
 
     /// <summary>Kiểm soát khi lập hóa đơn dòng dịch vụ gắn đơn: số lượng không vượt phần nghiệm thu đã xác nhận còn lại (không tính hóa đơn <paramref name="exceptInvoiceId"/> đang sửa / ghi sổ).</summary>
-    public static async Task CheckInvoiceAgainstAcceptanceAsync(HakDbContext db, Guid orderId, int orderLineNo, string orderNumber, decimal quantity, Guid? exceptInvoiceId)
+    public static async Task CheckInvoiceAgainstAcceptanceAsync(HakDbContext db, Guid orderId, int orderLineNo, string orderNumber, decimal quantity, Guid? exceptInvoiceId, Guid? alsoExcept = null)
     {
         var svc = new ServiceAcceptanceService(db, null!, null!);
         var accepted = (await svc.CountedAsync(orderId, [ApprovalStatus.Approved])).GetValueOrDefault(orderLineNo);
-        var invoiced = (await svc.InvoicedAsync(orderId, exceptInvoiceId)).GetValueOrDefault(orderLineNo);
+        var invoiced = (await svc.InvoicedAsync(orderId, exceptInvoiceId, alsoExcept)).GetValueOrDefault(orderLineNo);
         if (invoiced + quantity > accepted)
             throw new DomainException(ErrorCodes.OverInvoiced, $"Dòng {orderLineNo} của đơn {orderNumber}: hóa đơn dịch vụ đạt {invoiced + quantity} vượt phần đã nghiệm thu xác nhận ({accepted}); lập và xác nhận biên bản nghiệm thu trước.");
     }
@@ -157,9 +157,9 @@ public sealed class ServiceAcceptanceService(HakDbContext db, AuditService audit
         => (await (from l in db.ServiceAcceptanceLines join a in db.ServiceAcceptances on l.AcceptanceId equals a.Id where a.OrderId == orderId && statuses.Contains(a.Status) select new { l.OrderLineNo, l.Quantity }).ToListAsync())
             .GroupBy(x => x.OrderLineNo).ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
 
-    private async Task<Dictionary<int, decimal>> InvoicedAsync(Guid orderId, Guid? exceptInvoiceId)
+    private async Task<Dictionary<int, decimal>> InvoicedAsync(Guid orderId, Guid? exceptInvoiceId, Guid? alsoExcept = null)
         => (await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
-                   where l.OrderId == orderId && l.StockDocumentId == null && i.Purpose == InvoicePurpose.Normal && i.Status != InvoiceStatus.Cancelled && i.Status != InvoiceStatus.Reversed && (exceptInvoiceId == null || i.Id != exceptInvoiceId)
-                   select new { l.OrderLineNo, l.BasisQuantity, i.Purpose }).ToListAsync())
-            .GroupBy(x => x.OrderLineNo ?? 0).ToDictionary(g => g.Key, g => g.Sum(x => x.BasisQuantity));
+                   where l.OrderId == orderId && l.StockDocumentId == null && i.Purpose == InvoicePurpose.Normal && i.Status != InvoiceStatus.Cancelled && i.Status != InvoiceStatus.Reversed && (exceptInvoiceId == null || i.Id != exceptInvoiceId) && (alsoExcept == null || i.Id != alsoExcept)
+                   select new { l.OrderLineNo, l.BasisQuantity, i.Id, Root = i.Status == InvoiceStatus.Draft && i.ReplacesInvoiceId != null ? i.ReplacesInvoiceId.Value : i.Id }).ToListAsync())
+            .GroupBy(x => x.OrderLineNo ?? 0).ToDictionary(g => g.Key, g => SourceHolds.Held(g.Select(x => new SourceHold(x.Id, x.Root, x.BasisQuantity))));
 }

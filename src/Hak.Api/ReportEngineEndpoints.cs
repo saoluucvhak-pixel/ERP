@@ -34,8 +34,8 @@ public static class ReportEngineEndpoints
         api.MapPost("/{id:guid}/discard", async (HttpContext http, Guid id, ReportService s) =>
         { await s.DiscardDraftAsync(await http.SessionAsync(), id); return Results.NoContent(); });
 
-        app.MapGet("/api/dashboard/overview", async (HttpContext http, DateOnly asOf, DashboardOverviewService s) => Results.Ok(await s.OverviewAsync(await http.SessionAsync(), asOf)));
-        app.MapGet("/api/analysis/ratios", async (HttpContext http, DateOnly from, DateOnly to, FinancialAnalysisService s) => Results.Ok(await s.AnalyseAsync(await http.SessionAsync(), from, to)));
+        app.MapGet("/api/dashboard/overview", async (HttpContext http, DateOnly asOf, OverviewBasis? basis, DashboardOverviewService s) => Results.Ok(await s.OverviewAsync(await http.SessionAsync(), asOf, basis ?? OverviewBasis.Fiscal)));
+        app.MapGet("/api/analysis/ratios", async (HttpContext http, DateOnly from, DateOnly to, AnalysisCompare? compare, FinancialAnalysisService s) => Results.Ok(await s.AnalyseAsync(await http.SessionAsync(), from, to, compare ?? AnalysisCompare.PreviousPeriod)));
 
         var reports = app.MapGroup("/api/report-runs");
         reports.MapPost("", async (HttpContext http, ReportRunRequest r, ReportService s) =>

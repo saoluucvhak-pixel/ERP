@@ -270,7 +270,7 @@ public class RegimeChangeTests
         var o = await overview.OverviewAsync(h.Auditor, new(2026, 12, 31));
         Assert.Empty(o.IncomeMissingLines);
         Assert.Equal((1_200m, 966m, 234m), (o.Income.Sum(i => i.Revenue), o.Income.Sum(i => i.Cost), o.Income.Sum(i => i.Profit)));
-        Assert.Contains(o.CostBreakdown, c => c is { Name: "Chi phí quản lý kinh doanh", Amount: 200 });
+        Assert.Contains(o.CostBreakdown, c => c is { Name: "Chi phí quản lý kinh doanh", Amount.Total: 200 });
 
         // B01a không phân loại ngắn hạn: hệ số thanh toán để trống, không lấy nhầm mã số.
         var a = await new FinancialAnalysisService(s.Reports).AnalyseAsync(h.Auditor, new(2026, 1, 1), new(2026, 12, 31));

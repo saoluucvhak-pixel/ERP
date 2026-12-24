@@ -514,6 +514,13 @@ public sealed class ReportService(HakDbContext db, AuditService audit, IClock cl
         return (set, best?.Code ?? string.Join(" hoặc ", forms), best, regime.Code);
     }
 
+    /// <summary>Ngày bắt đầu niên độ chứa <paramref name="date"/>; null khi chưa mở niên độ đó.</summary>
+    public async Task<DateOnly?> FiscalYearStartAsync(SessionContext ctx, DateOnly date)
+    {
+        ctx.Require(Permissions.ReportView);
+        return (await Regime.RegimeResolver.AtAsync(db, ctx.CompanyId, date)).YearStart;
+    }
+
     private async Task<ReportDefinition> LoadAsync(SessionContext ctx, Guid id) =>
         await db.ReportDefinitions.AsNoTracking().Include(d => d.Lines).Include(d => d.Checks).FirstOrDefaultAsync(d => d.Id == id && d.CompanyId == ctx.CompanyId)
         ?? throw new DomainException(ErrorCodes.NotFound, "Mẫu báo cáo không tồn tại.");

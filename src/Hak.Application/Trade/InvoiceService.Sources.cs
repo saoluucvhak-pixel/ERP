@@ -16,30 +16,58 @@ public sealed record InvoiceSource(Guid StockDocumentId, string StockDocumentNum
 public sealed partial class InvoiceService
 {
     private sealed record OpenStockLine(Guid DocumentId, string Number, DateOnly PostingDate, StockDocumentStatus Status, Guid? PartnerId, int LineNo, Guid ItemId, string ItemCode, string ItemName, string Unit,
-        bool TracksDryness, decimal? DefaultVatRate, decimal Quantity, decimal Invoiced, decimal? Bdmt, Guid? OrderId, int? OrderLineNo)
+        bool TracksDryness, decimal? DefaultVatRate, decimal Quantity, decimal? Amount, decimal Invoiced, decimal? Bdmt, Guid? OrderId, int? OrderLineNo)
     {
         public decimal Remaining => Quantity - Invoiced;
     }
 
     /// <summary>
-    /// Stock lines not yet (fully) invoiced: for purchases, receipts carried on GRNI (hàng về chưa có hóa đơn);
-    /// for sales, deliveries not yet invoiced (đối chiếu xuất bán ↔ hóa đơn).
+    /// RS04: dòng phiếu kho chưa lập đủ hóa đơn TẠI NGÀY <paramref name="asOf"/>. Mua: phiếu nhập treo ở hàng về chưa có hóa đơn (GRNI); bán: phiếu xuất bán chưa có hóa đơn.
+    /// Trục thời gian là ngày hạch toán: chứng từ ghi sổ sau ngày này chưa có, chứng từ đảo sau ngày này vẫn còn hiệu lực. Hóa đơn nháp không vào số lịch sử.
+    /// Lượng còn lập được hôm nay nằm riêng ở <see cref="UninvoicedLine.AvailableNow"/>.
     /// </summary>
     public async Task<IReadOnlyList<UninvoicedLine>> UninvoicedAsync(SessionContext ctx, InvoiceKind kind, DateOnly asOf)
     {
         ctx.Require(Permissions.ReportView);
-        return (await OpenStockLinesAsync(ctx.CompanyId, kind, asOf, includeDrafts: false))
-            .Select(l => new UninvoicedLine(l.DocumentId, l.Number, l.PostingDate, l.LineNo, l.ItemId, l.ItemCode, l.Quantity, l.Invoiced, l.Bdmt, l.PartnerId, l.Remaining)).ToList();
+        var docs = SourceDocuments(ctx.CompanyId, kind).Where(d => d.PostingDate <= asOf
+            && (d.Status == StockDocumentStatus.Posted
+                || d.Status == StockDocumentStatus.Reversed && !db.StockDocuments.Any(r => r.ReversesDocumentId == d.Id && r.PostingDate <= asOf)));
+        var lines = await SourceLinesAsync(ctx.CompanyId, kind, docs);
+        if (lines.Count == 0) return [];
+        // Mọi hóa đơn từng ghi sổ đến ngày báo cáo, kèm ngày bút toán đảo (nếu đã đảo).
+        var booked = (await (from l in db.CommercialInvoiceLines
+                             join i in db.CommercialInvoices on l.InvoiceId equals i.Id
+                             where i.CompanyId == ctx.CompanyId && i.PostingDate <= asOf && (i.Status == InvoiceStatus.Posted || i.Status == InvoiceStatus.Reversed)
+                                   && l.StockDocumentId != null && docs.Any(d => d.Id == l.StockDocumentId)
+                             select new { Doc = l.StockDocumentId!.Value, LineNo = l.StockLineNo ?? 0, l.StockQuantity, l.ReceiptValue, Reversed = i.Status == InvoiceStatus.Reversed,
+                                 ReversedOn = db.Vouchers.Where(v => v.CompanyId == ctx.CompanyId && v.ReversesVoucherId != null && v.ReversesVoucherId == i.VoucherId).Min(v => (DateOnly?)v.PostingDate) })
+                .AsNoTracking().ToListAsync()).ToLookup(x => (x.Doc, x.LineNo));
+        var now = await HeldNowAsync(ctx.CompanyId, docs);
+        var result = new List<UninvoicedLine>();
+        foreach (var l in lines)
+        {
+            var key = (l.DocumentId, l.LineNo);
+            var active = booked[key].Where(x => !x.Reversed || x.ReversedOn > asOf).ToList();
+            var unknown = booked[key].Any(x => x.Reversed && x.ReversedOn is null);
+            var quantity = active.Sum(x => x.StockQuantity ?? 0);
+            if (l.Quantity - quantity <= 0 && !unknown) continue;
+            decimal? value = kind == InvoiceKind.Purchase && l.Amount is { } amount ? amount - active.Sum(x => x.ReceiptValue ?? amount) : null;
+            var held = now[key].ToList();
+            result.Add(new UninvoicedLine(l.DocumentId, l.Number, l.PostingDate, l.LineNo, l.ItemId, l.ItemCode, l.Quantity, quantity, l.Bdmt, l.PartnerId, l.Quantity - quantity,
+                l.ItemName, l.Unit, value, held.Where(x => x.Draft).Sum(x => x.Quantity ?? 0), l.Status == StockDocumentStatus.Posted ? l.Quantity - Held(held) : 0, unknown));
+        }
+        return result;
     }
 
     /// <summary>
-    /// Nguồn để lập hóa đơn: các dòng của <see cref="UninvoicedAsync"/> và (chiều mua) phiếu nhập còn nháp, kèm đối tượng, đơn vị, phép đo đang hiệu lực và điều khoản của dòng đơn.
+    /// Nguồn để lập hóa đơn: các dòng phiếu đã ghi sổ còn lập được hóa đơn HÔM NAY (trừ cả hóa đơn nháp) và (chiều mua) phiếu nhập còn nháp, kèm đối tượng, đơn vị, phép đo đang hiệu lực và điều khoản của dòng đơn.
     /// Chỉ gợi ý để điền sẵn; khi lập và khi ghi sổ máy chủ vẫn kiểm tra lại số còn lại, đối tượng và phép đo.
     /// </summary>
+    /// <param name="asOf">Chỉ lọc theo ngày ghi sổ của phiếu; lượng còn lại luôn là lượng hiện tại, không phải số tại ngày này.</param>
     public async Task<IReadOnlyList<InvoiceSource>> SourcesAsync(SessionContext ctx, InvoiceKind kind, DateOnly asOf)
     {
         ctx.Require(Permissions.ReportView);
-        var lines = await OpenStockLinesAsync(ctx.CompanyId, kind, asOf, includeDrafts: kind == InvoiceKind.Purchase);
+        var lines = await OpenStockLinesAsync(ctx.CompanyId, kind, asOf);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).Select(p => new { p.Id, p.Code, p.Name }).ToDictionaryAsync(p => p.Id);
         var orderLines = lines.All(l => l.OrderId is null) ? [] : (await (from ol in db.TradeOrderLines.AsNoTracking()
                 join o in db.TradeOrders on ol.OrderId equals o.Id
@@ -58,31 +86,46 @@ public sealed partial class InvoiceService
         }).ToList();
     }
 
-    /// <summary>Gom số đã lập và phép đo hiệu lực trong một lần đọc cho mỗi loại, thay vì hai truy vấn cho mỗi dòng.</summary>
-    private async Task<List<OpenStockLine>> OpenStockLinesAsync(Guid companyId, InvoiceKind kind, DateOnly asOf, bool includeDrafts)
+    /// <summary>Phiếu nhập mua / xuất bán có thể gắn hóa đơn, chưa xét trạng thái và ngày.</summary>
+    private IQueryable<StockDocument> SourceDocuments(Guid companyId, InvoiceKind kind)
     {
         var type = kind == InvoiceKind.Purchase ? StockDocumentType.Receipt : StockDocumentType.Issue;
-        var docs = db.StockDocuments.Where(d => d.CompanyId == companyId && d.Type == type && d.ReversesDocumentId == null
-                                                && (d.Status == StockDocumentStatus.Posted && d.PostingDate <= asOf || includeDrafts && d.Status == StockDocumentStatus.Draft)
-                                                && !db.ProductionOrderIssues.Any(p => p.StockDocumentId == d.Id)      // nguyên liệu xuất cho lệnh sản xuất không phải hàng bán
-                                                && !db.AssetRepairMaterials.Any(m => m.StockDocumentId == d.Id));     // phụ tùng sửa chữa tài sản cũng vậy
+        return db.StockDocuments.Where(d => d.CompanyId == companyId && d.Type == type && d.ReversesDocumentId == null
+                                            && !db.ProductionOrderIssues.Any(p => p.StockDocumentId == d.Id)      // nguyên liệu xuất cho lệnh sản xuất không phải hàng bán
+                                            && !db.AssetRepairMaterials.Any(m => m.StockDocumentId == d.Id));     // phụ tùng sửa chữa tài sản cũng vậy
+    }
+
+    /// <summary>Các dòng của phiếu nguồn kèm phép đo đang hiệu lực; chưa tính số đã lập hóa đơn.</summary>
+    private async Task<List<OpenStockLine>> SourceLinesAsync(Guid companyId, InvoiceKind kind, IQueryable<StockDocument> docs)
+    {
         var grni = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == "GRNI").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
         // Phiếu trả hàng (SourceInvoiceId) thuộc hóa đơn điều chỉnh, không lập hóa đơn thường.
         var rows = await (from d in docs
                           join l in db.StockDocumentLines on d.Id equals l.DocumentId
                           join i in db.Items on l.ItemId equals i.Id
                           where l.SourceInvoiceId == null
-                          select new { d.Id, d.Number, d.PostingDate, d.Status, d.PartnerId, l.LineNo, l.Quantity, l.CounterAccountId, l.OrderId, l.OrderLineNo,
+                          select new { d.Id, d.Number, d.PostingDate, d.Status, d.PartnerId, l.LineNo, l.Quantity, l.Amount, l.CounterAccountId, l.OrderId, l.OrderLineNo,
                               ItemId = i.Id, i.Code, i.Name, i.Unit, i.TracksDryness, i.DefaultVatRate }).AsNoTracking().ToListAsync();
         var lines = rows.Where(l => kind == InvoiceKind.Purchase ? l.Status == StockDocumentStatus.Draft || l.CounterAccountId == grni : grni is null || l.CounterAccountId != grni).ToList();
         if (lines.Count == 0) return [];
-        var invoiced = (await LiveInvoiceLines(companyId).Where(l => l.StockDocumentId != null && docs.Any(d => d.Id == l.StockDocumentId))
-                .Select(l => new { Doc = l.StockDocumentId!.Value, LineNo = l.StockLineNo ?? 0, l.StockQuantity }).ToListAsync())
-            .GroupBy(x => (x.Doc, x.LineNo)).ToDictionary(g => g.Key, g => g.Sum(x => x.StockQuantity ?? 0));
         var bdmt = (await db.StockMeasurements.AsNoTracking().Where(m => m.CompanyId == companyId && m.SupersededAt == null && docs.Any(d => d.Id == m.DocumentId))
             .Select(m => new { m.DocumentId, m.LineNo, m.Bdmt }).ToListAsync()).GroupBy(m => (m.DocumentId, m.LineNo)).ToDictionary(g => g.Key, g => g.First().Bdmt);
-        return lines.Select(l => new OpenStockLine(l.Id, l.Number, l.PostingDate, l.Status, l.PartnerId, l.LineNo, l.ItemId, l.Code, l.Name, l.Unit, l.TracksDryness, l.DefaultVatRate, l.Quantity,
-                invoiced.GetValueOrDefault((l.Id, l.LineNo)), bdmt.TryGetValue((l.Id, l.LineNo), out var b) ? b : null, l.OrderId, l.OrderLineNo))
-            .Where(l => l.Remaining > 0).OrderBy(l => l.PostingDate).ThenBy(l => l.Number, StringComparer.Ordinal).ThenBy(l => l.LineNo).ToList();
+        return lines.Select(l => new OpenStockLine(l.Id, l.Number, l.PostingDate, l.Status, l.PartnerId, l.LineNo, l.ItemId, l.Code, l.Name, l.Unit, l.TracksDryness, l.DefaultVatRate, l.Quantity, l.Amount,
+                0, bdmt.TryGetValue((l.Id, l.LineNo), out var b) ? b : null, l.OrderId, l.OrderLineNo))
+            .OrderBy(l => l.PostingDate).ThenBy(l => l.Number, StringComparer.Ordinal).ThenBy(l => l.LineNo).ToList();
+    }
+
+    private async Task<ILookup<(Guid, int), HoldRow>> HeldNowAsync(Guid companyId, IQueryable<StockDocument> docs)
+        => (await LiveInvoiceLines(companyId).Where(l => docs.Any(d => d.Id == l.Doc)).ToListAsync()).ToLookup(x => (x.Doc, x.LineNo));
+
+    /// <summary>Dòng còn lập được hóa đơn hôm nay. Gom số đã lập và phép đo trong một lần đọc cho mỗi loại, thay vì hai truy vấn cho mỗi dòng.</summary>
+    private async Task<List<OpenStockLine>> OpenStockLinesAsync(Guid companyId, InvoiceKind kind, DateOnly asOf)
+    {
+        var drafts = kind == InvoiceKind.Purchase;
+        var docs = SourceDocuments(companyId, kind).Where(d => d.Status == StockDocumentStatus.Posted && d.PostingDate <= asOf || drafts && d.Status == StockDocumentStatus.Draft);
+        var lines = await SourceLinesAsync(companyId, kind, docs);
+        if (lines.Count == 0) return [];
+        var held = await HeldNowAsync(companyId, docs);
+        return lines.Select(l => l with { Invoiced = Held(held[(l.DocumentId, l.LineNo)]) }).Where(l => l.Remaining > 0).ToList();
     }
 }
