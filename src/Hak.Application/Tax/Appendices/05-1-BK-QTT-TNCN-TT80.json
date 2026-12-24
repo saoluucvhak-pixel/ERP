@@ -1,0 +1,199 @@
+{
+ "key": "05-1/BK-QTT-TNCN@TT80",
+ "parent": "05/QTT-TNCN@TT80",
+ "code": "05-1/BK-QTT-TNCN",
+ "title": "Bảng kê chi tiết cá nhân thuộc diện tính thuế theo biểu lũy tiến từng phần",
+ "circular": "Thông tư 80/2021/TT-BTC",
+ "people": true,
+ "sources": [
+  "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/6/15-vbhn-btc.pdf#page=509"
+ ],
+ "note": "Mã và công thức in trên mẫu đã so ngày 24/12/2026 với bản hợp nhất 15/VBHN-BTC của Thông tư 80/2021. Chờ kế toán trưởng xác nhận.",
+ "sections": [
+  {
+   "title": "Cá nhân thuộc diện tính thuế theo biểu lũy tiến từng phần",
+   "source": "PROGRESSIVE",
+   "columns": [
+    {
+     "code": "06",
+     "label": "STT",
+     "kind": "count",
+     "source": "NO"
+    },
+    {
+     "code": "07",
+     "label": "Họ và tên",
+     "kind": "text",
+     "source": "NAME"
+    },
+    {
+     "code": "08",
+     "label": "Mã số thuế",
+     "kind": "text",
+     "source": "TAX_CODE"
+    },
+    {
+     "code": "09",
+     "label": "Số CMND/CCCD/SĐDCN/Hộ chiếu (trường hợp chưa có MST)",
+     "kind": "text",
+     "note": "Phần mềm chưa lưu số giấy tờ; điền tay cho người chưa có mã số thuế."
+    },
+    {
+     "code": "10",
+     "label": "Cá nhân ủy quyền quyết toán thay",
+     "kind": "flag",
+     "source": "AUTHORIZES"
+    },
+    {
+     "code": "11",
+     "label": "Cá nhân nước ngoài ủy quyền quyết toán dưới 12 tháng",
+     "kind": "flag",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "12",
+     "label": "Tổng thu nhập chịu thuế",
+     "kind": "money",
+     "source": "INCOME",
+     "total": "28"
+    },
+    {
+     "code": "13",
+     "label": "Trong đó: thu nhập chịu thuế tại tổ chức trước khi điều chuyển",
+     "kind": "money",
+     "source": "PRIOR_INCOME",
+     "total": "29"
+    },
+    {
+     "code": "14",
+     "label": "Trong đó: thu nhập chịu thuế được miễn theo Hiệp định",
+     "kind": "money",
+     "total": "30",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "15",
+     "label": "Trong đó: thu nhập chịu thuế được miễn theo quy định của Hợp đồng dầu khí",
+     "kind": "money",
+     "total": "31",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "16",
+     "label": "Số lượng người phụ thuộc tính giảm trừ",
+     "kind": "count",
+     "source": "DEPENDANTS",
+     "total": "32"
+    },
+    {
+     "code": "17",
+     "label": "Tổng số tiền giảm trừ gia cảnh",
+     "kind": "money",
+     "source": "DEDUCTION",
+     "total": "33"
+    },
+    {
+     "code": "18",
+     "label": "Từ thiện, nhân đạo, khuyến học",
+     "kind": "money",
+     "total": "34",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "19",
+     "label": "Bảo hiểm được trừ",
+     "kind": "money",
+     "source": "INSURANCE",
+     "total": "35"
+    },
+    {
+     "code": "20",
+     "label": "Quỹ hưu trí tự nguyện được trừ",
+     "kind": "money",
+     "total": "36",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "21",
+     "label": "Thu nhập tính thuế",
+     "kind": "money",
+     "source": "TAXABLE",
+     "total": "37",
+     "note": "In trên mẫu: [21]=[12]-[14]-[15]-[17]. Phần mềm trừ thêm bảo hiểm ở [19]."
+    },
+    {
+     "code": "22",
+     "label": "Tổng số thuế TNCN đã khấu trừ",
+     "kind": "money",
+     "source": "WITHHELD",
+     "total": "38"
+    },
+    {
+     "code": "23",
+     "label": "Trong đó: số thuế đã khấu trừ tại tổ chức trước khi điều chuyển",
+     "kind": "money",
+     "source": "PRIOR_TAX",
+     "total": "39"
+    },
+    {
+     "code": "24",
+     "label": "Tổng số thuế phải nộp",
+     "kind": "money",
+     "source": "DUE",
+     "total": "40",
+     "note": "Chỉ có số khi cá nhân ủy quyền quyết toán thay."
+    },
+    {
+     "code": "25",
+     "label": "Số thuế đã nộp thừa",
+     "kind": "money",
+     "source": "OVER",
+     "total": "41",
+     "note": "Chỉ có số khi cá nhân ủy quyền quyết toán thay."
+    },
+    {
+     "code": "26",
+     "label": "Số thuế còn phải nộp",
+     "kind": "money",
+     "source": "UNDER",
+     "total": "42",
+     "note": "Chỉ có số khi cá nhân ủy quyền quyết toán thay."
+    },
+    {
+     "code": "27",
+     "label": "Cá nhân có số thuế được miễn do có số thuế còn phải nộp từ 50.000 đồng trở xuống",
+     "kind": "flag",
+     "source": "SMALL",
+     "note": "Ô đánh dấu; mẫu có ô tổng [43] nhưng không nói là đếm người hay cộng tiền nên phần mềm để trống ô đó."
+    }
+   ]
+  }
+ ],
+ "reconcile": [
+  {
+   "form": "35",
+   "label": "Số người ủy quyền quyết toán thay",
+   "measure": "AUTH.PEOPLE"
+  },
+  {
+   "form": "36",
+   "label": "Thuế đã khấu trừ của người ủy quyền",
+   "measure": "AUTH.WITHHELD"
+  },
+  {
+   "form": "37",
+   "label": "Trong đó khấu trừ tại tổ chức trước khi điều chuyển",
+   "measure": "AUTH.PRIOR"
+  },
+  {
+   "form": "38",
+   "label": "Thuế phải nộp của người ủy quyền",
+   "measure": "AUTH.DUE"
+  },
+  {
+   "form": "39",
+   "label": "Thuế được miễn từ 50.000 đồng trở xuống",
+   "measure": "AUTH.SMALL"
+  }
+ ]
+}

@@ -1,0 +1,139 @@
+{
+ "key": "05-2/BK-QTT-TNCN@TT89",
+ "parent": "05/QTT-TNCN@TT89",
+ "code": "05-2/BK-QTT-TNCN",
+ "title": "Bảng kê chi tiết cá nhân thuộc diện tính thuế theo thuế suất toàn phần",
+ "circular": "Thông tư 89/2026/TT-BTC",
+ "people": true,
+ "sources": [
+  "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/7/89-btc.signed.pdf#page=318"
+ ],
+ "note": "Mã và công thức in trên mẫu đã so ngày 24/12/2026 với bản gốc Thông tư 89/2026 (bản quét có chữ ký số). Chờ kế toán trưởng xác nhận.",
+ "sections": [
+  {
+   "title": "Cá nhân không cư trú hoặc không có hợp đồng lao động từ 03 tháng",
+   "source": "FLAT",
+   "columns": [
+    {
+     "code": "06",
+     "label": "STT",
+     "kind": "count",
+     "source": "NO"
+    },
+    {
+     "code": "07",
+     "label": "Họ và tên",
+     "kind": "text",
+     "source": "NAME"
+    },
+    {
+     "code": "08",
+     "label": "Mã số thuế",
+     "kind": "text",
+     "source": "TAX_CODE"
+    },
+    {
+     "code": "09",
+     "label": "Số ĐDCN/Hộ chiếu",
+     "kind": "text",
+     "note": "Phần mềm chưa lưu số giấy tờ; điền tay."
+    },
+    {
+     "code": "10",
+     "label": "Cá nhân không cư trú",
+     "kind": "flag",
+     "source": "NON_RESIDENT"
+    },
+    {
+     "code": "11",
+     "label": "Thu nhập chịu thuế: tổng số",
+     "kind": "money",
+     "source": "INCOME",
+     "total": "22"
+    },
+    {
+     "code": "12",
+     "label": "Trong đó: TNCT từ phí mua bảo hiểm nhân thọ, bảo hiểm không bắt buộc khác của DN bảo hiểm không thành lập tại Việt Nam",
+     "kind": "money",
+     "total": "23",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "13",
+     "label": "Thuế được miễn: nhân lực công nghiệp công nghệ số chất lượng cao",
+     "kind": "money",
+     "total": "24",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "14",
+     "label": "Thuế được miễn: nhân lực công nghệ cao",
+     "kind": "money",
+     "total": "25",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "15",
+     "label": "Các khoản bảo hiểm được trừ",
+     "kind": "money",
+     "source": "INSURANCE",
+     "total": "26"
+    },
+    {
+     "code": "16",
+     "label": "Thu nhập miễn thuế theo Hiệp định",
+     "kind": "money",
+     "total": "27",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "17",
+     "label": "Thu nhập miễn thuế theo Hợp đồng dầu khí",
+     "kind": "money",
+     "total": "28",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "18",
+     "label": "Thu nhập miễn thuế từ nhiệm vụ khoa học, công nghệ và đổi mới sáng tạo",
+     "kind": "money",
+     "total": "29",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "19",
+     "label": "Thu nhập miễn thuế của chuyên gia hỗ trợ khởi nghiệp sáng tạo",
+     "kind": "money",
+     "total": "30",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "20",
+     "label": "Tổng số thuế TNCN đã khấu trừ",
+     "kind": "money",
+     "source": "WITHHELD",
+     "total": "31"
+    },
+    {
+     "code": "21",
+     "label": "Trong đó: số thuế từ phí mua bảo hiểm",
+     "kind": "money",
+     "total": "32",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    }
+   ]
+  }
+ ],
+ "reconcile": [
+  {
+   "form": "22",
+   "label": "Thu nhập chịu thuế đơn vị trả: 05-1 (không gồm tổ chức cũ) cộng 05-2",
+   "measure": "ALL.INCOME"
+  },
+  {
+   "form": "33",
+   "label": "Thuế đơn vị đã khấu trừ: 05-1 (không gồm tổ chức cũ) cộng 05-2",
+   "measure": "ALL.WITHHELD"
+  }
+ ]
+}

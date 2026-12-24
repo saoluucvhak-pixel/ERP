@@ -19,6 +19,11 @@ public sealed record PitPersonRow(Guid EmployeeId, string Code, string Name, boo
 public sealed record PitYearRow(Guid EmployeeId, string Code, string Name, decimal Income, decimal PriorIncome, decimal Insurance, int SelfMonths, int DependantMonths, decimal Deduction, decimal TaxableIncome, decimal TaxDue,
     decimal Withheld, decimal PriorWithheld, decimal Difference, bool SmallExempt);
 public sealed record PitPeriod(DateOnly From, DateOnly To, IReadOnlyList<PitPersonRow> People, IReadOnlyList<string> Issues);
+/// <summary>Một người trên bảng kê quyết toán năm. <see cref="Income"/>, <see cref="Insurance"/>, <see cref="Withheld"/> gồm cả số ở tổ chức cũ; ba số quyết toán null khi người đó tự quyết toán.</summary>
+public sealed record PitListPerson(string Code, string Name, string? TaxCode, bool Resident, bool Progressive, bool Authorizes, decimal Income, decimal PriorIncome, decimal Exempt, int Dependants, decimal Deduction,
+    decimal Insurance, decimal PriorInsurance, decimal Taxable, decimal Withheld, decimal PriorTax, decimal? Due, decimal? Difference, bool Small);
+public sealed record PitListDependant(string Name, string? TaxCode, string Dependant, string? DependantTaxCode, string Relationship, DateOnly From, DateOnly To);
+public sealed record PitLists(IReadOnlyList<PitListPerson> People, IReadOnlyList<PitListDependant> Dependants, IReadOnlyList<string> WithoutProfile, bool HasParameters, IReadOnlyList<string> Issues);
 public sealed record PitYear(int Year, string? ParametersKey, IReadOnlyList<PitYearRow> People, IReadOnlyList<string> Issues);
 
 /// <summary>
@@ -45,6 +50,36 @@ public sealed class PitService(HakDbContext db, AuditService audit, IClock clock
         var p = TaxFormCatalog.PitFor(year);
         if (p is null) raw.Issues.Add($"Chưa có biểu thuế và mức giảm trừ của năm {year}.");
         return new PitYear(year, p?.Key, p is null ? [] : Settle(raw, p, year), raw.Issues);
+    }
+
+    /// <summary>Số của từng người cho các bảng kê 05-1, 05-2, 05-3. Người cư trú có hợp đồng (hoặc đã ủy quyền) theo biểu lũy tiến, còn lại theo thuế suất toàn phần.</summary>
+    public async Task<PitLists> ListsAsync(SessionContext ctx, int year)
+    {
+        ctx.Require(Permissions.SensitiveView);
+        TaxText.Year(year);
+        var (first, end) = (new DateOnly(year, 1, 1), new DateOnly(year, 12, 31));
+        var raw = await LoadAsync(ctx, first, end);
+        var p = TaxFormCatalog.PitFor(year);
+        var settled = p is null ? [] : Settle(raw, p, year).ToDictionary(r => r.EmployeeId);
+        var (people, dependants, missing) = (new List<PitListPerson>(), new List<PitListDependant>(), new List<string>());
+        foreach (var r in People(raw, end))
+        {
+            if (ProfileAt(raw, r.EmployeeId, end) is not { } profile) { missing.Add(r.Code); continue; }
+            var s = settled.GetValueOrDefault(r.EmployeeId);
+            var progressive = profile.Resident && (profile.HasContract || s is not null);
+            var own = raw.Dependants.Where(d => d.EmployeeId == r.EmployeeId).ToList();
+            if (!progressive || p is null) { people.Add(new(r.Code, r.Name, profile.TaxCode, profile.Resident, progressive, s is not null, r.Income, 0, r.Exempt, 0, 0, r.Insurance, 0, 0, r.TaxWithheld, 0, null, null, false)); continue; }
+            var prior = s is null ? [] : raw.Prior.Where(i => i.EmployeeId == r.EmployeeId).ToList();
+            // Tự quyết toán: đơn vị chỉ biết phần giảm trừ đã tính ở các tháng có trả thu nhập.
+            var months = raw.Chunks.Where(c => c.EmployeeId == r.EmployeeId && c.Income != 0).Select(c => c.Month).Distinct().ToList();
+            var deduction = s?.Deduction ?? months.Sum(m => p.SelfDeduction + own.Count(d => d.EffectiveFrom <= m.AddMonths(1).AddDays(-1) && (d.EffectiveTo is null || d.EffectiveTo >= m)) * p.DependantDeduction);
+            var (income, insurance) = (r.Income + prior.Sum(i => i.Amount), r.Insurance + prior.Sum(i => i.Insurance));
+            people.Add(new(r.Code, r.Name, profile.TaxCode, true, true, s is not null, income, prior.Sum(i => i.Amount), r.Exempt, own.Select(d => d.TaxCode ?? d.FullName).Distinct().Count(), deduction, insurance, prior.Sum(i => i.Insurance),
+                Math.Max(0m, income - insurance - deduction), r.TaxWithheld + prior.Sum(i => i.TaxWithheld), prior.Sum(i => i.TaxWithheld), s?.TaxDue, s?.Difference, s?.SmallExempt ?? false));
+            dependants.AddRange(own.OrderBy(d => d.EffectiveFrom).ThenBy(d => d.FullName, StringComparer.Ordinal)
+                .Select(d => new PitListDependant(r.Name, profile.TaxCode, d.FullName, d.TaxCode, d.Relationship, d.EffectiveFrom < first ? first : d.EffectiveFrom, d.EffectiveTo is { } to && to < end ? to : end)));
+        }
+        return new(people, dependants, missing, p is not null, raw.Issues);
     }
 
     /// <summary>Số tổng cho tờ khai (không có tên người). Thiếu hồ sơ cư trú của ai đó thì các chỉ tiêu tách cư trú để trống.</summary>

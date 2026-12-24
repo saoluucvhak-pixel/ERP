@@ -1,0 +1,131 @@
+{
+ "key": "03-1A/TNDN@TT80",
+ "parent": "03/TNDN@TT80",
+ "code": "03-1A/TNDN",
+ "title": "Phụ lục kết quả hoạt động sản xuất kinh doanh (ngành sản xuất, thương mại, dịch vụ)",
+ "circular": "Thông tư 80/2021/TT-BTC",
+ "people": false,
+ "sources": [
+  "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/6/15-vbhn-btc.pdf#page=441"
+ ],
+ "note": "Mã và công thức in trên mẫu đã so ngày 24/12/2026 với bản hợp nhất 15/VBHN-BTC của Thông tư 80/2021. Chờ kế toán trưởng xác nhận. Thông tư 89/2026 không còn phụ lục này trong danh mục hồ sơ quyết toán, nên hồ sơ theo mẫu mới không có.",
+ "sections": [
+  {
+   "title": "Kết quả kinh doanh ghi nhận theo báo cáo tài chính",
+   "indicators": [
+    {
+     "code": "04",
+     "label": "Doanh thu bán hàng và cung cấp dịch vụ",
+     "source": "B02.SALES"
+    },
+    {
+     "code": "05",
+     "label": "Trong đó: doanh thu bán hàng hóa, dịch vụ xuất khẩu",
+     "note": "Phần mềm chưa tách doanh thu xuất khẩu; điền tay."
+    },
+    {
+     "code": "06",
+     "label": "Các khoản giảm trừ doanh thu",
+     "source": "B02.DEDUCTIONS",
+     "note": "In trên mẫu: [06]=[07]+[08]+[09]. Phần mềm lấy số tổng từ báo cáo kết quả kinh doanh rồi so với ba dòng chi tiết."
+    },
+    {
+     "code": "07",
+     "label": "Chiết khấu thương mại",
+     "source": "ROLE.SALES_TRADE_DISCOUNT"
+    },
+    {
+     "code": "08",
+     "label": "Giảm giá hàng bán",
+     "source": "ROLE.SALES_DISCOUNT"
+    },
+    {
+     "code": "09",
+     "label": "Giá trị hàng bán bị trả lại",
+     "source": "ROLE.SALES_RETURNS"
+    },
+    {
+     "code": "10",
+     "label": "Doanh thu hoạt động tài chính",
+     "source": "B02.FINANCIAL_INCOME"
+    },
+    {
+     "code": "11",
+     "label": "Trong đó: doanh thu từ lãi tiền gửi",
+     "note": "Phần mềm chưa tách lãi tiền gửi; điền tay."
+    },
+    {
+     "code": "12",
+     "label": "Chi phí sản xuất, kinh doanh hàng hóa, dịch vụ",
+     "formula": "[13]+[14]+[15]",
+     "negative": true
+    },
+    {
+     "code": "13",
+     "label": "Giá vốn hàng bán",
+     "source": "B02.COST_OF_SALES",
+     "negative": true
+    },
+    {
+     "code": "14",
+     "label": "Chi phí bán hàng",
+     "source": "B02.SELLING",
+     "negative": true
+    },
+    {
+     "code": "15",
+     "label": "Chi phí quản lý doanh nghiệp",
+     "source": "B02.ADMIN",
+     "negative": true
+    },
+    {
+     "code": "16",
+     "label": "Chi phí tài chính",
+     "source": "B02.FINANCIAL_COST",
+     "negative": true
+    },
+    {
+     "code": "17",
+     "label": "Trong đó: chi phí lãi tiền vay",
+     "source": "B02.INTEREST",
+     "negative": true
+    },
+    {
+     "code": "18",
+     "label": "Lợi nhuận thuần từ hoạt động kinh doanh",
+     "formula": "[04]-[06]+[10]-[12]-[16]",
+     "negative": true
+    },
+    {
+     "code": "19",
+     "label": "Thu nhập khác",
+     "source": "B02.OTHER_INCOME"
+    },
+    {
+     "code": "20",
+     "label": "Chi phí khác",
+     "source": "B02.OTHER_COST"
+    },
+    {
+     "code": "21",
+     "label": "Lợi nhuận khác",
+     "formula": "[19]-[20]",
+     "negative": true
+    },
+    {
+     "code": "22",
+     "label": "Tổng lợi nhuận kế toán trước thuế thu nhập doanh nghiệp",
+     "formula": "[18]+[21]",
+     "negative": true
+    }
+   ]
+  }
+ ],
+ "reconcile": [
+  {
+   "form": "A1",
+   "label": "[22] tổng hợp vào [A1] của 03/TNDN",
+   "measure": "22"
+  }
+ ]
+}

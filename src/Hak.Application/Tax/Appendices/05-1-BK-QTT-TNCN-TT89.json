@@ -1,0 +1,328 @@
+{
+ "key": "05-1/BK-QTT-TNCN@TT89",
+ "parent": "05/QTT-TNCN@TT89",
+ "code": "05-1/BK-QTT-TNCN",
+ "title": "Bảng kê chi tiết cá nhân thuộc diện tính thuế theo biểu lũy tiến từng phần",
+ "circular": "Thông tư 89/2026/TT-BTC",
+ "people": true,
+ "sources": [
+  "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/7/89-btc.signed.pdf#page=315"
+ ],
+ "note": "Mã và công thức in trên mẫu đã so ngày 24/12/2026 với bản gốc Thông tư 89/2026 (bản quét có chữ ký số). Chờ kế toán trưởng xác nhận.",
+ "sections": [
+  {
+   "title": "Cá nhân có thu nhập từ tiền lương, tiền công thuộc diện tính thuế theo biểu thuế lũy tiến từng phần",
+   "source": "PROGRESSIVE",
+   "columns": [
+    {
+     "code": "06",
+     "label": "STT",
+     "kind": "count",
+     "source": "NO"
+    },
+    {
+     "code": "07",
+     "label": "Họ và tên",
+     "kind": "text",
+     "source": "NAME"
+    },
+    {
+     "code": "08",
+     "label": "Mã số thuế",
+     "kind": "text",
+     "source": "TAX_CODE"
+    },
+    {
+     "code": "09",
+     "label": "Số ĐDCN/Hộ chiếu (trường hợp chưa có MST)",
+     "kind": "text",
+     "note": "Phần mềm chưa lưu số giấy tờ; điền tay cho người chưa có mã số thuế."
+    },
+    {
+     "code": "10",
+     "label": "Cá nhân ủy quyền quyết toán thay",
+     "kind": "flag",
+     "source": "AUTHORIZES"
+    },
+    {
+     "code": "11",
+     "label": "Cá nhân nước ngoài ủy quyền quyết toán dưới 12 tháng",
+     "kind": "flag",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "12",
+     "label": "Tổng thu nhập chịu thuế phát sinh trong kỳ",
+     "kind": "money",
+     "source": "INCOME",
+     "total": "26",
+     "note": "Gồm cả thu nhập tại tổ chức trước khi điều chuyển, để khớp với số thuế quyết toán thay."
+    },
+    {
+     "code": "13",
+     "label": "Trong đó: thu nhập chịu thuế được miễn theo Hiệp định",
+     "kind": "money",
+     "total": "27",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "14",
+     "label": "Trong đó: thu nhập chịu thuế được miễn theo quy định của Hợp đồng dầu khí",
+     "kind": "money",
+     "total": "28",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "15",
+     "label": "Số lượng người phụ thuộc tính giảm trừ",
+     "kind": "count",
+     "source": "DEPENDANTS",
+     "total": "29"
+    },
+    {
+     "code": "16",
+     "label": "Tổng số tiền giảm trừ gia cảnh",
+     "kind": "money",
+     "source": "DEDUCTION",
+     "total": "30"
+    },
+    {
+     "code": "17",
+     "label": "Từ thiện, nhân đạo, khuyến học",
+     "kind": "money",
+     "total": "31",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "18",
+     "label": "Bảo hiểm được trừ",
+     "kind": "money",
+     "source": "INSURANCE",
+     "total": "32"
+    },
+    {
+     "code": "19",
+     "label": "Quỹ hưu trí tự nguyện được trừ",
+     "kind": "money",
+     "total": "33",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "20",
+     "label": "Thu nhập tính thuế",
+     "kind": "money",
+     "source": "TAXABLE",
+     "total": "34"
+    },
+    {
+     "code": "21",
+     "label": "Tổng số thuế TNCN đã khấu trừ",
+     "kind": "money",
+     "source": "WITHHELD",
+     "total": "35"
+    },
+    {
+     "code": "22",
+     "label": "Tổng số thuế phải nộp",
+     "kind": "money",
+     "source": "DUE",
+     "total": "36",
+     "note": "Chỉ có số khi cá nhân ủy quyền quyết toán thay."
+    },
+    {
+     "code": "23",
+     "label": "Số thuế đã nộp thừa",
+     "kind": "money",
+     "source": "OVER",
+     "total": "37",
+     "note": "Chỉ có số khi cá nhân ủy quyền quyết toán thay."
+    },
+    {
+     "code": "24",
+     "label": "Số thuế còn phải nộp",
+     "kind": "money",
+     "source": "UNDER",
+     "total": "38",
+     "note": "Chỉ có số khi cá nhân ủy quyền quyết toán thay."
+    },
+    {
+     "code": "25",
+     "label": "Cá nhân có số thuế được miễn do có số thuế còn phải nộp từ 50.000 đồng trở xuống",
+     "kind": "flag",
+     "source": "SMALL",
+     "note": "Ô đánh dấu; mẫu có ô tổng [39] nhưng không nói là đếm người hay cộng tiền nên phần mềm để trống ô đó."
+    }
+   ]
+  },
+  {
+   "title": "Cá nhân thuộc diện điều chuyển",
+   "source": "TRANSFERRED",
+   "columns": [
+    {
+     "code": "40",
+     "label": "STT",
+     "kind": "count",
+     "source": "NO"
+    },
+    {
+     "code": "41",
+     "label": "Họ và tên",
+     "kind": "text",
+     "source": "NAME"
+    },
+    {
+     "code": "42",
+     "label": "Mã số thuế",
+     "kind": "text",
+     "source": "TAX_CODE"
+    },
+    {
+     "code": "43",
+     "label": "Số ĐDCN/Hộ chiếu (trường hợp chưa có MST)",
+     "kind": "text"
+    },
+    {
+     "code": "44",
+     "label": "Tổng thu nhập chịu thuế tại tổ chức trước khi điều chuyển",
+     "kind": "money",
+     "source": "PRIOR_INCOME"
+    },
+    {
+     "code": "45",
+     "label": "Trong đó: được miễn theo Hiệp định",
+     "kind": "money",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "46",
+     "label": "Trong đó: được miễn theo Hợp đồng dầu khí",
+     "kind": "money",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "47",
+     "label": "Từ thiện, nhân đạo, khuyến học",
+     "kind": "money",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "48",
+     "label": "Bảo hiểm được trừ",
+     "kind": "money",
+     "source": "PRIOR_INSURANCE"
+    },
+    {
+     "code": "49",
+     "label": "Quỹ hưu trí tự nguyện được trừ",
+     "kind": "money",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "50",
+     "label": "Số thuế TNCN đã khấu trừ tại tổ chức trước khi điều chuyển",
+     "kind": "money",
+     "source": "PRIOR_TAX"
+    }
+   ]
+  },
+  {
+   "title": "Cá nhân có khoản thu nhập được miễn thuế hoặc có số thuế được miễn",
+   "source": "EXEMPTED",
+   "columns": [
+    {
+     "code": "51",
+     "label": "STT",
+     "kind": "count",
+     "source": "NO"
+    },
+    {
+     "code": "52",
+     "label": "Họ và tên",
+     "kind": "text",
+     "source": "NAME"
+    },
+    {
+     "code": "53",
+     "label": "Mã số thuế",
+     "kind": "text",
+     "source": "TAX_CODE"
+    },
+    {
+     "code": "54",
+     "label": "Số ĐDCN/Hộ chiếu (trường hợp chưa có MST)",
+     "kind": "text"
+    },
+    {
+     "code": "55",
+     "label": "Thu nhập được miễn từ nhiệm vụ khoa học, công nghệ và đổi mới sáng tạo",
+     "kind": "money",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "56",
+     "label": "Thu nhập được miễn của chuyên gia hỗ trợ khởi nghiệp sáng tạo",
+     "kind": "money",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "57",
+     "label": "Thu nhập được miễn khác",
+     "kind": "money",
+     "source": "EXEMPT",
+     "note": "Phần miễn thuế đã khai cho từng bảng lương. Thuộc [55], [56] thì chuyển tay."
+    },
+    {
+     "code": "58",
+     "label": "Thu nhập của nhân lực công nghiệp công nghệ số chất lượng cao",
+     "kind": "money",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "59",
+     "label": "Thu nhập của nhân lực công nghệ cao",
+     "kind": "money",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "60",
+     "label": "Số thuế được miễn của nhân lực công nghiệp công nghệ số chất lượng cao",
+     "kind": "money",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    },
+    {
+     "code": "61",
+     "label": "Số thuế được miễn của nhân lực công nghệ cao",
+     "kind": "money",
+     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+    }
+   ]
+  }
+ ],
+ "reconcile": [
+  {
+   "form": "37",
+   "label": "Số người ủy quyền quyết toán thay",
+   "measure": "AUTH.PEOPLE"
+  },
+  {
+   "form": "38",
+   "label": "Thuế đã khấu trừ của người ủy quyền",
+   "measure": "AUTH.WITHHELD"
+  },
+  {
+   "form": "39",
+   "label": "Trong đó khấu trừ tại tổ chức trước khi điều chuyển",
+   "measure": "AUTH.PRIOR"
+  },
+  {
+   "form": "40",
+   "label": "Thuế phải nộp của người ủy quyền",
+   "measure": "AUTH.DUE"
+  },
+  {
+   "form": "41",
+   "label": "Thuế được miễn từ 50.000 đồng trở xuống",
+   "measure": "AUTH.SMALL"
+  }
+ ]
+}

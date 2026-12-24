@@ -16,7 +16,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Integration.Tests;
 
 /// <summary>TH03 – TH05, 14.2 và CK05 – CK07: hồ sơ thuế GTGT, TNDN, TNCN và sổ nghĩa vụ. Mọi mã tài khoản, số tiền, số tham chiếu là số thử.</summary>
-public class TaxDossierTests
+public sealed partial class TaxDossierTests
 {
     private const string Old = "01/GTGT@TT80", New = "01/GTGT@TT89", Pit80 = "05/KK-TNCN@TT80", Cit80 = "03/TNDN@TT80";
     private static async Task<string> CodeOf(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
@@ -32,6 +32,7 @@ public class TaxDossierTests
         public TaxObligationService Obl { get; } = new(s.Db, s.Audit, h.Clock);
         public PitService Pit { get; } = new(s.Db, s.Audit, h.Clock);
         public CitService Cit => new(s.Db, s.Audit, h.Clock, s.Reports, Obl);
+        public TaxAppendixService Apx => new(s.Db, h.Clock, Tax, Pit, Cit);
         public TaxDossierService Tax => new(s.Db, s.Audit, h.Clock, new VatService(s.Db, s.Audit, h.Clock), Pit, Cit);
         /// <summary>Người có đúng những quyền đã nêu ở công ty hiện tại.</summary>
         public SessionContext With(Guid user, params string[] permissions) => new(user, h.CompanyId, permissions.ToHashSet());
