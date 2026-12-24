@@ -17,13 +17,16 @@ public sealed record CostingRunRequest(Guid WarehouseId, Guid PeriodId);
 
 public sealed record RequiresQcRequest(bool Requires);
 
+/// <summary>Sửa tên / đơn vị / trạng thái dùng: gửi kèm giá trị đang xem để không ghi đè thay đổi của người khác.</summary>
+public sealed record CatalogBasicsRequest(CatalogBasics Seen, CatalogBasics Next);
+
 public static class InventoryEndpoints
 {
     private static object Dto(StockDocument d) => new
     {
         d.Id, d.Number, type = d.Type.ToString(), d.WarehouseId, d.ToWarehouseId, d.DocumentDate, d.PostingDate, d.Description, d.PartnerId,
         status = d.Status.ToString(), d.VoucherId, d.ReversesDocumentId, d.CreatedBy, d.RowVersion,
-        lines = d.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, l.Amount, l.CounterAccountId, l.Description, l.OrderId, l.OrderLineNo }),
+        lines = d.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, l.Amount, l.CounterAccountId, l.Description, l.OrderId, l.OrderLineNo, l.SourceInvoiceId }),
     };
 
     public static void MapInventoryEndpoints(this WebApplication app)
@@ -54,6 +57,8 @@ public static class InventoryEndpoints
             return Results.Ok(await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).OrderBy(i => i.Code)
                 .Select(i => new { i.Id, i.Code, i.Name, i.Unit, i.InventoryAccountId, i.IsService, i.RevenueAccountId, i.ExpenseAccountId, i.IsActive, i.TracksDryness, i.RequiresQc, i.IssueDrynessBasis, i.AltUnit, i.AltFactor, i.SalePrice, i.DefaultVatRate, i.MinStock, i.ReorderQty }).ToListAsync());
         });
+        api.MapPut("/items/{id:guid}", async (HttpContext http, Guid id, CatalogBasicsRequest r, StockService s) => { await s.UpdateItemAsync(await http.SessionAsync(), id, r.Seen, r.Next); return Results.NoContent(); });
+        api.MapPut("/warehouses/{id:guid}", async (HttpContext http, Guid id, CatalogBasicsRequest r, StockService s) => { await s.UpdateWarehouseAsync(await http.SessionAsync(), id, r.Seen, r.Next); return Results.NoContent(); });
         api.MapPut("/items/{id:guid}/commercial", async (HttpContext http, Guid id, ItemCommercialRequest r, StockService s) =>
         { await s.UpdateItemCommercialAsync(await http.SessionAsync(), id, r.SalePrice, r.DefaultVatRate, r.MinStock, r.ReorderQty); return Results.NoContent(); });
         api.MapPut("/items/{id:guid}/alt-unit", async (HttpContext http, Guid id, ItemAltUnitRequest r, StockService s) =>
@@ -108,6 +113,7 @@ public static class InventoryEndpoints
         // Giá trị từng dòng theo sổ kho (phiếu xuất không mang giá trị nhập tay): null = chưa tính giá.
         api.MapGet("/stock-documents/{id:guid}/values", async (HttpContext http, Guid id, StockService s) => Results.Ok(await s.DocumentValuesAsync(await http.SessionAsync(), id)));
         api.MapPost("/stock-documents", async (HttpContext http, StockDocumentInput r, StockService s) => Results.Ok(Dto(await s.CreateDocumentAsync(await http.SessionAsync(), r))));
+        api.MapPut("/stock-documents/{id:guid}", async (HttpContext http, Guid id, long rowVersion, StockDocumentInput r, StockService s) => Results.Ok(Dto(await s.UpdateDraftAsync(await http.SessionAsync(), id, rowVersion, r))));
         // Kiểm kê: phiếu hàng thừa và phiếu hàng thiếu lập trong một giao dịch.
         api.MapPost("/stock-documents/count-adjustment", async (HttpContext http, StockCountAdjustmentInput r, StockService s) =>
             Results.Ok((await s.CreateCountAdjustmentAsync(await http.SessionAsync(), r)).Select(Dto)));

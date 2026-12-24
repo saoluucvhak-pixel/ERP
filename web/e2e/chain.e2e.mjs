@@ -36,7 +36,7 @@ test('Mục 3: hợp đồng 100 → đơn 80 → giao 30, còn 50 → hóa đơ
   assert.deepEqual([body.contractId, body.partnerId, body.lines[0].quantity, body.lines[0].unitPrice, body.lines[0].vatRate], [hd.id, kh.id, '80', '900000', '8'])
   await visible(page, 'text=Đã lập đơn')
   const order = (await api(`/orders/page?kind=Sales&page=1&pageSize=20`).catch(async () => ({ items: await api('/orders?kind=Sales') }))).items.find(o => o.partnerId === kh.id)
-  await call('POST', `/orders/${order.id}/confirm`, {}, await ctx.login('ktt'), ctx.company)
+  await call('POST', `/orders/${order.id}/confirm?rowVersion=1`, {}, await ctx.login('ktt'), ctx.company)
 
   page = await open('ketoan')
   await goScreen(page, 'orders', 'Sales', { open: { type: 'order', id: order.id } })

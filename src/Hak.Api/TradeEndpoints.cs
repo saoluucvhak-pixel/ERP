@@ -19,13 +19,20 @@ public static class TradeEndpoints
     private static object Dto(CommercialInvoice i) => new
     {
         i.Id, i.Number, kind = i.Kind.ToString(), purpose = i.Purpose.ToString(), discountKind = i.DiscountKind?.ToString(), i.AdjustsInvoiceId, adjustmentReason = i.AdjustmentReason.ToString(), i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PostingDate, i.DueDate, i.PartnerId, i.Currency, i.ExchangeRate,
-        i.Description, status = i.Status.ToString(), i.VoucherId, i.CreatedBy, i.RowVersion, i.ReplacesInvoiceId,
+        i.Description, status = i.Status.ToString(), i.VoucherId, i.CreatedBy, i.RowVersion, i.ReplacesInvoiceId, i.PaymentDiscountPercent, i.PaymentDiscountDays, i.PartnerOverrideReason,
         total = i.Lines.Sum(l => l.FunctionalAmount), vat = i.Lines.Sum(l => l.VatAmount), tradeDiscount = i.Lines.Sum(l => l.FunctionalDiscountAmount),
         lines = i.Lines.OrderBy(l => l.LineNo).Select(l => new
         {
             l.LineNo, l.AdjustsLineNo, l.ItemId, l.StockDocumentId, l.StockLineNo, l.StockQuantity, l.AccountId, basis = l.Basis.ToString(), l.BasisQuantity, l.UnitPrice,
-            l.Amount, l.FunctionalAmount, l.DiscountPercent, l.DiscountAmount, l.FunctionalDiscountAmount, l.VatRate, l.VatAmount, l.Description,
+            l.OrderId, l.OrderLineNo, l.Amount, l.FunctionalAmount, l.DiscountPercent, l.DiscountAmount, l.FunctionalDiscountAmount, l.VatRate, l.VatAmount, l.Description,
         }),
+    };
+
+    private static object OrderDto(TradeOrder o) => new
+    {
+        o.Id, o.Number, kind = o.Kind.ToString(), o.PartnerId, o.ContractNo, o.ContractId, o.OrderDate, o.ExpectedDate, o.Currency, o.Description,
+        o.OverDeliveryTolerancePercent, status = o.Status.ToString(), o.StatusReason, o.CreatedBy, o.RowVersion,
+        lines = o.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, basis = l.Basis.ToString(), l.UnitPrice, l.VatRate, l.DiscountPercent, l.Description }),
     };
 
     private const int DefaultCap = 500, MaxPageSize = 200;
@@ -80,6 +87,7 @@ public static class TradeEndpoints
             return Results.Ok(result);
         });
         api.MapPost("/invoices", async (HttpContext http, InvoiceInput r, InvoiceService s) => Results.Ok(Dto(await s.CreateAsync(await http.SessionAsync(), r))));
+        api.MapPut("/invoices/{id:guid}", async (HttpContext http, Guid id, long rowVersion, InvoiceInput r, InvoiceService s) => Results.Ok(Dto(await s.UpdateDraftAsync(await http.SessionAsync(), id, rowVersion, r))));
         api.MapGet("/invoices/{id:guid}", async (HttpContext http, Guid id, HakDbContext db) =>
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
@@ -120,13 +128,16 @@ public static class TradeEndpoints
             if (dateTo is not null) q = q.Where(o => o.OrderDate <= dateTo);
             if (!string.IsNullOrWhiteSpace(search)) { var t = search.Trim(); q = q.Where(o => o.Number.Contains(t) || (o.ContractNo != null && o.ContractNo.Contains(t))); }
             var ordered = q.OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.Number);
-            return await PagedAsync(http, ordered.Include(o => o.Lines), q.CountAsync(), page, pageSize, o => new
-            {
-                o.Id, o.Number, kind = o.Kind.ToString(), o.PartnerId, o.ContractNo, o.OrderDate, o.ExpectedDate, o.Currency, o.Description,
-                o.OverDeliveryTolerancePercent, status = o.Status.ToString(), o.StatusReason, o.CreatedBy,
-                lines = o.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, basis = l.Basis.ToString(), l.UnitPrice, l.VatRate, l.Description }),
-            });
+            return await PagedAsync(http, ordered.Include(o => o.Lines), q.CountAsync(), page, pageSize, OrderDto);
         });
+        api.MapGet("/orders/{id:guid}", async (HttpContext http, Guid id, HakDbContext db) =>
+        {
+            var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
+            return Results.Ok(OrderDto(await db.TradeOrders.AsNoTracking().Include(o => o.Lines).FirstOrDefaultAsync(o => o.Id == id && o.CompanyId == ctx.CompanyId)
+                                       ?? throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.NotFound, "Đơn hàng không tồn tại.")));
+        });
+        api.MapPut("/orders/{id:guid}", async (HttpContext http, Guid id, long rowVersion, OrderInput r, OrderService s) => Results.Ok(OrderDto(await s.UpdateDraftAsync(await http.SessionAsync(), id, rowVersion, r))));
+        api.MapPost("/orders/{id:guid}/recall", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, OrderService s) => Results.Ok(OrderDto(await s.RecallAsync(await http.SessionAsync(), id, r.Reason, rowVersion))));
         api.MapPost("/orders", async (HttpContext http, OrderInput r, OrderService s) =>
         {
             var o = await s.CreateAsync(await http.SessionAsync(), r);
@@ -143,9 +154,9 @@ public static class TradeEndpoints
             if (kind == InvoiceKind.Sales && !ctx.Permissions.Contains(Permissions.ReportView)) lines = lines.Select(l => l with { UnitPrice = 0, DiscountPercent = 0 }).ToList();
             return Results.Ok(new { counterAccountId = counter, lines });
         });
-        api.MapPost("/orders/{id:guid}/confirm", async (HttpContext http, Guid id, ConfirmOrderRequest? r, OrderService s) => { await s.ConfirmAsync(await http.SessionAsync(), id, r?.CreditOverrideReason); return Results.NoContent(); });
-        api.MapPost("/orders/{id:guid}/close", async (HttpContext http, Guid id, ReasonRequest r, OrderService s) => { await s.CloseAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
-        api.MapPost("/orders/{id:guid}/cancel", async (HttpContext http, Guid id, ReasonRequest r, OrderService s) => { await s.CancelAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
+        api.MapPost("/orders/{id:guid}/confirm", async (HttpContext http, Guid id, long rowVersion, ConfirmOrderRequest? r, OrderService s) => { await s.ConfirmAsync(await http.SessionAsync(), id, r?.CreditOverrideReason, rowVersion); return Results.NoContent(); });
+        api.MapPost("/orders/{id:guid}/close", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, OrderService s) => { await s.CloseAsync(await http.SessionAsync(), id, r.Reason, rowVersion); return Results.NoContent(); });
+        api.MapPost("/orders/{id:guid}/cancel", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, OrderService s) => { await s.CancelAsync(await http.SessionAsync(), id, r.Reason, rowVersion); return Results.NoContent(); });
         api.MapGet("/orders/{id:guid}/fulfilment", async (HttpContext http, Guid id, OrderService s) => Results.Ok(await s.FulfilmentAsync(await http.SessionAsync(), id)));
         api.MapPost("/stock-documents/{id:guid}/cancel", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, Hak.Application.Inventory.StockService s) =>
         { await s.CancelDocumentAsync(await http.SessionAsync(), id, r.Reason, rowVersion); return Results.NoContent(); });

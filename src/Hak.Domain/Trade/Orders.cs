@@ -59,6 +59,17 @@ public sealed class TradeOrder
         StatusReason = reason;
     }
 
+    /// <summary>Thu hồi xác nhận (hoặc mở lại đơn đã đóng) để sửa phần chưa thực hiện: về nháp, phê duyệt cũ hết hiệu lực và phải xác nhận lại.</summary>
+    public void Recall(string reason)
+    {
+        if (Status is not (OrderStatus.Confirmed or OrderStatus.Closed)) throw Invalid("thu hồi");
+        Require(reason);
+        Status = OrderStatus.Draft;
+        StatusReason = reason;
+        ConfirmedBy = null;
+        ConfirmedAt = null;
+    }
+
     private static void Require(string reason)
     {
         if (string.IsNullOrWhiteSpace(reason)) throw new DomainException(ErrorCodes.ReasonRequired, "Phải ghi lý do.");
