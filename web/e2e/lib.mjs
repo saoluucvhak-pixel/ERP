@@ -110,7 +110,7 @@ export async function stockDoc(body, post = true) {
 export const stockIn = async (itemId, quantity, amount) => stockDoc({ type: 'Receipt', warehouseId: await warehouse('K-AVG'), lines: [{ itemId, quantity, amount, counterAccountId: ctx.A('RETAINED') }] })
 export async function confirmedOrder(body) {
   const o = await call('POST', '/orders', { orderDate: isoToday(), description: 'Đơn thử', ...body }, ctx.preparerToken, ctx.company)
-  await call('POST', `/orders/${o.id}/confirm`, {}, await ctx.login('ktt'), ctx.company)
+  await call('POST', `/orders/${o.id}/confirm?rowVersion=1`, {}, await ctx.login('ktt'), ctx.company)
   return o
 }
 export const labelled = (page, text) => page.locator(`label:has-text("${text}")`).first()

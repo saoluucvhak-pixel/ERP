@@ -42,3 +42,11 @@ export async function runBatch(docs: BatchDoc[], steps: BatchStep[], api: BatchA
 }
 
 export const unfinished = (rows: BatchRow[]) => rows.filter(r => r.state === 'failed' || r.state === 'unknown' || r.state === 'waiting')
+
+export interface BatchPreviewDoc extends BatchDoc { postingDate: string; totalDebit: string }
+/** Tách tập đã chọn trước khi chạy: chứng từ đi được theo lệnh này và chứng từ bị loại, đếm theo trạng thái. */
+export function splitBatch<T extends BatchPreviewDoc>(docs: T[], steps: BatchStep[]): { go: T[]; out: { status: string; count: number }[] } {
+  const go = docs.filter(d => (remainingSteps(d.status, steps)?.length ?? 0) > 0), rest = new Map<string, number>()
+  for (const d of docs) if (!go.includes(d)) rest.set(d.status, (rest.get(d.status) ?? 0) + 1)
+  return { go, out: [...rest].map(([status, count]) => ({ status, count })) }
+}

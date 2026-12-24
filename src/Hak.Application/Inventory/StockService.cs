@@ -20,6 +20,9 @@ public sealed record StockLineInput(Guid ItemId, decimal Quantity, decimal? Amou
 public sealed record StockDocumentInput(StockDocumentType Type, Guid WarehouseId, DateOnly DocumentDate, DateOnly PostingDate, string Description,
     IReadOnlyList<StockLineInput> Lines, Guid? ToWarehouseId = null, Guid? PartnerId = null);
 
+/// <summary>Phần sửa được của vật tư / kho (mã là khóa ổn định, không sửa). Đơn vị tính chỉ áp cho vật tư.</summary>
+public sealed record CatalogBasics(string Name, string? Unit, bool IsActive);
+
 /// <summary>Chênh lệch kiểm kê của một kho: hàng thừa thành phiếu nhập, hàng thiếu thành phiếu xuất, cùng ngày kiểm kê.</summary>
 public sealed record StockCountAdjustmentInput(Guid WarehouseId, DateOnly CountDate, IReadOnlyList<StockLineInput>? Surplus, IReadOnlyList<StockLineInput>? Shortage);
 
@@ -71,6 +74,71 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             await db.SaveChangesAsync();
             return w;
         });
+    }
+
+    /// <summary>Đổi tên, ngừng dùng hoặc dùng lại kho. <paramref name="seen"/> là giá trị người dùng đang xem: đã bị người khác đổi thì từ chối, không ghi đè.</summary>
+    public async Task<Warehouse> UpdateWarehouseAsync(SessionContext ctx, Guid id, CatalogBasics seen, CatalogBasics next)
+    {
+        ctx.Require(Permissions.CatalogManage);
+        if (string.IsNullOrWhiteSpace(next.Name)) throw new DomainException(ErrorCodes.ValidationFailed, "Tên kho bắt buộc.");
+        return await db.InTransactionAsync(async () =>
+        {
+            var w = await db.Warehouses.FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Kho không tồn tại.");
+            RequireUnchanged(seen, new(w.Name, null, w.IsActive), $"Kho {w.Code}");
+            if (w.IsActive && !next.IsActive)
+            {
+                var left = (await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.WarehouseId == id).Select(m => new { m.ItemId, m.Quantity }).ToListAsync())
+                    .GroupBy(m => m.ItemId).Count(g => g.Sum(m => m.Quantity) != 0);
+                if (left > 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Kho {w.Code} còn tồn {left} mặt hàng; điều chuyển hoặc xuất hết trước khi ngừng dùng.");
+                if (await db.StockDocuments.AnyAsync(d => d.CompanyId == ctx.CompanyId && d.Status == StockDocumentStatus.Draft && (d.WarehouseId == id || d.ToWarehouseId == id)))
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Kho {w.Code} còn phiếu kho nháp; ghi sổ hoặc hủy trước khi ngừng dùng.");
+            }
+            w.Name = next.Name.Trim(); w.IsActive = next.IsActive;
+            await audit.AppendAsync(ctx.CompanyId, ctx, "warehouse.update", "warehouse", w.Id.ToString(), new { w.Code, before = seen, after = new { w.Name, w.IsActive } });
+            await db.SaveChangesAsync();
+            return w;
+        });
+    }
+
+    /// <summary>
+    /// Đổi tên, đơn vị tính, ngừng dùng hoặc dùng lại vật tư; ID và mã giữ nguyên nên lịch sử không đứt. Đơn vị tính không đổi được khi đã có chứng từ (số lượng cũ sẽ sai nghĩa);
+    /// không ngừng dùng khi còn tồn hoặc còn chứng từ mở, vì sau đó không lập được phiếu để xử lý phần còn lại.
+    /// </summary>
+    public async Task<Item> UpdateItemAsync(SessionContext ctx, Guid id, CatalogBasics seen, CatalogBasics next)
+    {
+        ctx.Require(Permissions.CatalogManage);
+        if (string.IsNullOrWhiteSpace(next.Name) || string.IsNullOrWhiteSpace(next.Unit)) throw new DomainException(ErrorCodes.ValidationFailed, "Tên và đơn vị tính bắt buộc.");
+        return await db.InTransactionAsync(async () =>
+        {
+            var i = await db.Items.FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Vật tư không tồn tại.");
+            RequireUnchanged(seen, new(i.Name, i.Unit, i.IsActive), $"Vật tư {i.Code}");
+            var unit = next.Unit.Trim();
+            if (unit != i.Unit)
+            {
+                if (await db.StockDocumentLines.AnyAsync(l => l.ItemId == id) || await db.TradeOrderLines.AnyAsync(l => l.ItemId == id) || await db.CommercialInvoiceLines.AnyAsync(l => l.ItemId == id)
+                    || await db.ContractLines.AnyAsync(l => l.ItemId == id))
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Vật tư {i.Code} đã có chứng từ theo đơn vị {i.Unit}, không đổi được đơn vị tính. Khai đơn vị quy đổi, hoặc lập mã mới.");
+                if (string.Equals(unit, i.AltUnit, StringComparison.OrdinalIgnoreCase)) throw new DomainException(ErrorCodes.ValidationFailed, "Đơn vị chính phải khác đơn vị quy đổi.");
+            }
+            if (i.IsActive && !next.IsActive)
+            {
+                var onHand = (await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.ItemId == id).Select(m => m.Quantity).ToListAsync()).Sum();
+                if (onHand != 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Vật tư {i.Code} còn tồn {onHand.Vn()} {i.Unit}; xuất hết trước khi ngừng dùng.");
+                if (await (from l in db.StockDocumentLines join d in db.StockDocuments on l.DocumentId equals d.Id where l.ItemId == id && d.Status == StockDocumentStatus.Draft select l.Id).AnyAsync()
+                    || await (from l in db.TradeOrderLines join o in db.TradeOrders on l.OrderId equals o.Id
+                              where l.ItemId == id && (o.Status == Domain.Trade.OrderStatus.Draft || o.Status == Domain.Trade.OrderStatus.Confirmed) select l.Id).AnyAsync())
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Vật tư {i.Code} còn phiếu kho nháp hoặc đơn hàng chưa đóng; xử lý xong mới ngừng dùng.");
+            }
+            i.Name = next.Name.Trim(); i.Unit = unit; i.IsActive = next.IsActive;
+            await audit.AppendAsync(ctx.CompanyId, ctx, "item.update", "item", i.Id.ToString(), new { i.Code, before = seen, after = new { i.Name, i.Unit, i.IsActive } });
+            await db.SaveChangesAsync();
+            return i;
+        });
+    }
+
+    private static void RequireUnchanged(CatalogBasics seen, CatalogBasics current, string what)
+    {
+        if (seen != current) throw new DomainException(ErrorCodes.ConcurrencyConflict, $"{what} đã được người khác thay đổi. Vui lòng tải lại rồi sửa.");
     }
 
     public async Task<Item> CreateItemAsync(SessionContext ctx, string code, string name, string unit, string inventoryAccountCode, bool tracksDryness = false)
@@ -202,81 +270,151 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
     public async Task<StockDocument> CreateDocumentAsync(SessionContext ctx, StockDocumentInput input)
     {
         ctx.Require(Permissions.StockDocument);
-        if (input.Lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Phiếu kho chưa có dòng.");
-        if (string.IsNullOrWhiteSpace(input.Description)) throw new DomainException(ErrorCodes.ValidationFailed, "Diễn giải bắt buộc.");
         return await db.InTransactionAsync(async () =>
         {
-            await LoadWarehouseAsync(ctx, input.WarehouseId);
-            if (input.Type == StockDocumentType.Transfer)
-            {
-                if (input.ToWarehouseId is not { } to || to == input.WarehouseId)
-                    throw new DomainException(ErrorCodes.ValidationFailed, "Phiếu điều chuyển phải có kho nhận khác kho xuất.");
-                await LoadWarehouseAsync(ctx, to);
-            }
-            var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
-            var dp = await db.Currencies.Where(c => c.Code == company.FunctionalCurrency).Select(c => c.DecimalPlaces).FirstAsync();
-            var itemIds = input.Lines.Select(l => l.ItemId).Distinct().ToList();
-            var items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id) && i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
-            foreach (var (l, n) in input.Lines.Select((l, i) => (l, i + 1)))
-            {
-                if (!items.TryGetValue(l.ItemId, out var item) || !item.IsActive)
-                    throw new DomainException(ErrorCodes.NotFound, $"Dòng {n}: vật tư không tồn tại hoặc ngừng sử dụng.");
-                if (item.IsService)
-                    throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: {item.Code} là dịch vụ, không đi qua kho; dịch vụ nghiệm thu rồi lập hóa đơn.");
-                if (l.Quantity <= 0 || !MoneyMath.HasAtMostDecimals(l.Quantity, MoneyMath.StorageScale))
-                    throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: số lượng phải lớn hơn 0, tối đa 4 chữ số thập phân.");
-                if (input.Type == StockDocumentType.Receipt && (l.Amount is not { } a || a < 0 || !MoneyMath.HasAtMostDecimals(a, dp)))
-                    throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: phiếu nhập phải có giá trị ≥ 0, tối đa {dp} chữ số thập phân.");
-                if (input.Type != StockDocumentType.Receipt && l.Amount is not null)
-                    throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: giá trị xuất kho do hệ thống tính theo phương pháp của kho, không nhập tay.");
-                if (input.Type != StockDocumentType.Transfer)
-                {
-                    var counter = l.CounterAccountId is { } cid ? await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == cid && a.CompanyId == ctx.CompanyId) : null;
-                    if (counter is null || !counter.IsPostable || !counter.IsActive)
-                        throw new DomainException(ErrorCodes.AccountNotFound, $"Dòng {n}: thiếu tài khoản đối ứng hợp lệ.");
-                    if (counter.RequiresPartner && input.PartnerId is null)
-                        throw new DomainException(ErrorCodes.PartnerRequired, $"Dòng {n}: tài khoản đối ứng {counter.Code} yêu cầu đối tượng.");
-                }
-                if ((l.SourceInvoiceId is null) != (l.SourceInvoiceLineNo is null))
-                    throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: liên kết hóa đơn gốc phải có cả hóa đơn và dòng hóa đơn.");
-                if (l.SourceInvoiceId is { } sid)
-                {
-                    // Hàng trả lại: nguồn hợp lệ và không vượt số lượng đã bán / đã mua, tính cả các dòng cùng nguồn đang tạo trong phiếu này (nháp cũng giữ chỗ).
-                    await Hak.Application.Trade.SalesApprovalService.ValidateReturnSourceAsync(db, ctx.CompanyId, input.Type, input.PartnerId, l.ItemId, sid, l.SourceInvoiceLineNo!.Value, $"Dòng {n}");
-                    var earlierReturn = input.Lines.Take(n - 1).Where(x => x.SourceInvoiceId == sid && x.SourceInvoiceLineNo == l.SourceInvoiceLineNo).Sum(x => x.Quantity);
-                    await Hak.Application.Trade.SalesApprovalService.EnsureReturnWithinSoldAsync(db, ctx.CompanyId, sid, l.SourceInvoiceLineNo!.Value, l.Quantity + earlierReturn, null, $"Dòng {n}");
-                }
-                if ((l.OrderId is null) != (l.OrderLineNo is null))
-                    throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: liên kết đơn hàng phải có cả đơn và dòng đơn.");
-                if (l.OrderId is { } oid)
-                {
-                    var earlier = input.Lines.Take(n - 1).Where(x => x.OrderId == oid && x.OrderLineNo == l.OrderLineNo).Sum(x => x.Quantity);
-                    await Trade.OrderService.CheckStockAgainstOrderAsync(db, ctx.CompanyId, input.Type, input.PartnerId, oid, l.OrderLineNo!.Value, l.ItemId, l.Quantity, null, earlier);
-                }
-            }
-
-            if (input.Type == StockDocumentType.Issue) await EnsureReservedWarehouseAsync(ctx.CompanyId, input.WarehouseId, input.Lines.Select(l => (l.OrderId, l.OrderLineNo, l.Quantity)), "Phiếu xuất");
-
-            var fy = await db.FiscalYears.AsNoTracking().FirstOrDefaultAsync(f => f.CompanyId == ctx.CompanyId && f.StartDate <= input.PostingDate && f.EndDate >= input.PostingDate)
-                     ?? throw new DomainException(ErrorCodes.FiscalYearNotFound, $"Không có năm tài chính chứa ngày {input.PostingDate.Vn()}.");
+            var fy = await ValidateInputAsync(ctx, input, null);
             var prefix = input.Type switch { StockDocumentType.Receipt => "PN", StockDocumentType.Issue => "PX", _ => "DC" };
             var doc = new StockDocument
             {
                 Id = Ids.New(), CompanyId = ctx.CompanyId, Number = await NextNumberAsync(ctx.CompanyId, fy, prefix), Type = input.Type,
-                WarehouseId = input.WarehouseId, ToWarehouseId = input.ToWarehouseId, DocumentDate = input.DocumentDate, PostingDate = input.PostingDate,
-                Description = input.Description.Trim(), PartnerId = input.PartnerId, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1,
+                CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1,
             };
-            doc.Lines = input.Lines.Select((l, i) => new StockDocumentLine
-            {
-                Id = Ids.New(), DocumentId = doc.Id, CompanyId = ctx.CompanyId, LineNo = i + 1, ItemId = l.ItemId, Quantity = l.Quantity,
-                Amount = l.Amount, CounterAccountId = l.CounterAccountId, Description = l.Description, OrderId = l.OrderId, OrderLineNo = l.OrderLineNo,
-                SourceInvoiceId = l.SourceInvoiceId, SourceInvoiceLineNo = l.SourceInvoiceLineNo,
-            }).ToList();
+            ApplyInput(doc, input);
             db.StockDocuments.Add(doc);
             await audit.AppendAsync(ctx.CompanyId, ctx, "stock.create", "stock_document", doc.Id.ToString(), new { doc.Number, doc.Type, lines = doc.Lines.Count });
             await db.SaveChangesAsync();
             return doc;
         });
+    }
+
+    /// <summary>
+    /// Sửa phiếu kho nháp đúng ID và số phiếu; hạn mức đơn hàng tính theo chênh lệch vì loại chính phiếu này ra. Phiếu do phân hệ khác lập, hoặc đang làm nguồn cho hóa đơn nháp,
+    /// phải sửa ở nơi lập. Người sửa thành người lập để kiểm soát hai người không bị lách.
+    /// </summary>
+    public async Task<StockDocument> UpdateDraftAsync(SessionContext ctx, Guid documentId, long expectedRowVersion, StockDocumentInput input)
+    {
+        ctx.Require(Permissions.StockDocument);
+        return await db.InTransactionAsync(async () =>
+        {
+            var doc = await db.StockDocuments.Include(d => d.Lines).FirstOrDefaultAsync(d => d.Id == documentId && d.CompanyId == ctx.CompanyId)
+                      ?? throw new DomainException(ErrorCodes.NotFound, "Phiếu kho không tồn tại.");
+            RowVersionCheck.Require(expectedRowVersion, doc.RowVersion, $"Phiếu {doc.Number}");
+            if (doc.Status != StockDocumentStatus.Draft) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {doc.Number} không còn là nháp; phiếu đã ghi sổ thì đảo rồi lập lại.");
+            if (input.Type != doc.Type) throw new DomainException(ErrorCodes.ValidationFailed, "Không đổi được loại phiếu kho; hãy hủy và lập phiếu mới.");
+            await EnsureEditableAsync(doc, input);
+            var fy = await ValidateInputAsync(ctx, input, doc.Id);
+            if (doc.PostingDate < fy.StartDate || doc.PostingDate > fy.EndDate)
+                throw new DomainException(ErrorCodes.ValidationFailed, "Không chuyển phiếu sang năm tài chính khác (số phiếu theo năm).");
+            var before = Snapshot(doc);
+            doc.CreatedBy = ctx.UserId;
+            db.StockDocumentLines.RemoveRange(doc.Lines);
+            ApplyInput(doc, input);
+            db.StockDocumentLines.AddRange(doc.Lines);
+            doc.RowVersion++;
+            await audit.AppendAsync(ctx.CompanyId, ctx, "stock.update", "stock_document", doc.Id.ToString(), new { doc.Number, before, after = Snapshot(doc) }, doc.RowVersion);
+            await db.SaveChangesAsync();
+            return doc;
+        });
+    }
+
+    private static object Snapshot(StockDocument d) => new
+    {
+        d.WarehouseId, d.ToWarehouseId, d.DocumentDate, d.PostingDate, d.PartnerId, d.Description,
+        lines = d.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, l.Amount, l.CounterAccountId, l.OrderId, l.OrderLineNo }).ToList(),
+    };
+
+    /// <summary>Phụ thuộc của phiếu nháp: chứng từ khác đang dựa vào phiếu thì chỉ sửa được phần không làm lệch chứng từ đó.</summary>
+    private async Task EnsureEditableAsync(StockDocument doc, StockDocumentInput input)
+    {
+        DomainException Blocked(string why) => new(ErrorCodes.InvalidStateTransition, $"Phiếu {doc.Number} {why}");
+        if (await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
+                   where l.StockDocumentId == doc.Id && i.Status == Domain.Trade.InvoiceStatus.Draft select l.Id).AnyAsync())
+            throw Blocked("đang gắn với hóa đơn nháp; hủy hóa đơn nháp trước khi sửa phiếu.");
+        if (await db.SalesDeliveries.AnyAsync(d => d.StockDocumentId == doc.Id && !d.IsCancelled)) throw Blocked("lập từ phiếu giao hàng; hủy phiếu giao hàng rồi lập lại ở màn Giao hàng.");
+        if (await db.ProductionOrderIssues.AnyAsync(i => i.StockDocumentId == doc.Id) || await db.ProductionOrders.AnyAsync(o => o.ReceiptDocumentId == doc.Id)) throw Blocked("lập từ lệnh sản xuất; hủy phiếu rồi lập lại ở lệnh sản xuất.");
+        if (await db.AssetRepairMaterials.AnyAsync(m => m.StockDocumentId == doc.Id)) throw Blocked("lập từ phiếu sửa chữa tài sản; hủy phiếu rồi lập lại ở phiếu sửa chữa.");
+        if (doc.Lines.Any(l => l.SourceInvoiceId is not null)) throw Blocked("là phiếu trả hàng theo hóa đơn gốc; hủy phiếu rồi lập lại từ hóa đơn đó.");
+        StockLineInput? Now(int lineNo) => lineNo <= input.Lines.Count ? input.Lines[lineNo - 1] : null;
+        var measured = await db.StockMeasurements.AsNoTracking().Where(m => m.DocumentId == doc.Id && m.SupersededAt == null).Select(m => m.LineNo).ToListAsync();
+        foreach (var l in doc.Lines.Where(l => measured.Contains(l.LineNo)))
+            if (Now(l.LineNo) is not { } n || n.ItemId != l.ItemId || n.Quantity != l.Quantity)
+                throw Blocked($"đã có kết quả đo độ khô ở dòng {l.LineNo} (BDMT tính trên {l.Quantity.Vn()}); giữ nguyên vật tư và số lượng dòng này, hoặc hủy phiếu và lập lại.");
+        var inspected = await (from l in db.GoodsInspectionLines join i in db.GoodsInspections on l.InspectionId equals i.Id where i.StockDocumentId == doc.Id && !i.IsCancelled select l.StockLineNo).ToListAsync();
+        foreach (var l in doc.Lines.Where(l => inspected.Contains(l.LineNo)))
+            if (Now(l.LineNo) is not { } n || n.ItemId != l.ItemId || n.Quantity > l.Quantity)
+                throw Blocked($"đã kiểm nghiệm dòng {l.LineNo}; chỉ được giảm số lượng về phần đạt. Muốn đổi khác thì hủy biên bản kiểm nghiệm trước.");
+    }
+
+    private static void ApplyInput(StockDocument doc, StockDocumentInput input)
+    {
+        doc.WarehouseId = input.WarehouseId; doc.ToWarehouseId = input.ToWarehouseId; doc.DocumentDate = input.DocumentDate; doc.PostingDate = input.PostingDate;
+        doc.Description = input.Description.Trim(); doc.PartnerId = input.PartnerId;
+        doc.Lines = input.Lines.Select((l, i) => new StockDocumentLine
+        {
+            Id = Ids.New(), DocumentId = doc.Id, CompanyId = doc.CompanyId, LineNo = i + 1, ItemId = l.ItemId, Quantity = l.Quantity,
+            Amount = l.Amount, CounterAccountId = l.CounterAccountId, Description = l.Description, OrderId = l.OrderId, OrderLineNo = l.OrderLineNo,
+            SourceInvoiceId = l.SourceInvoiceId, SourceInvoiceLineNo = l.SourceInvoiceLineNo,
+        }).ToList();
+    }
+
+    /// <summary>Kiểm tra nội dung phiếu trước khi lưu (lập mới hoặc sửa phiếu <paramref name="self"/>); trả năm tài chính chứa ngày hạch toán.</summary>
+    private async Task<Domain.Organization.FiscalYear> ValidateInputAsync(SessionContext ctx, StockDocumentInput input, Guid? self)
+    {
+        if (input.Lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Phiếu kho chưa có dòng.");
+        if (string.IsNullOrWhiteSpace(input.Description)) throw new DomainException(ErrorCodes.ValidationFailed, "Diễn giải bắt buộc.");
+        await LoadWarehouseAsync(ctx, input.WarehouseId);
+        if (input.Type == StockDocumentType.Transfer)
+        {
+            if (input.ToWarehouseId is not { } to || to == input.WarehouseId)
+                throw new DomainException(ErrorCodes.ValidationFailed, "Phiếu điều chuyển phải có kho nhận khác kho xuất.");
+            await LoadWarehouseAsync(ctx, to);
+        }
+        var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
+        var dp = await db.Currencies.Where(c => c.Code == company.FunctionalCurrency).Select(c => c.DecimalPlaces).FirstAsync();
+        var itemIds = input.Lines.Select(l => l.ItemId).Distinct().ToList();
+        var items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id) && i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
+        foreach (var (l, n) in input.Lines.Select((l, i) => (l, i + 1)))
+        {
+            if (!items.TryGetValue(l.ItemId, out var item) || !item.IsActive)
+                throw new DomainException(ErrorCodes.NotFound, $"Dòng {n}: vật tư không tồn tại hoặc ngừng sử dụng.");
+            if (item.IsService)
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: {item.Code} là dịch vụ, không đi qua kho; dịch vụ nghiệm thu rồi lập hóa đơn.");
+            if (l.Quantity <= 0 || !MoneyMath.HasAtMostDecimals(l.Quantity, MoneyMath.StorageScale))
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: số lượng phải lớn hơn 0, tối đa 4 chữ số thập phân.");
+            if (input.Type == StockDocumentType.Receipt && (l.Amount is not { } a || a < 0 || !MoneyMath.HasAtMostDecimals(a, dp)))
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: phiếu nhập phải có giá trị ≥ 0, tối đa {dp} chữ số thập phân.");
+            if (input.Type != StockDocumentType.Receipt && l.Amount is not null)
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: giá trị xuất kho do hệ thống tính theo phương pháp của kho, không nhập tay.");
+            if (input.Type != StockDocumentType.Transfer)
+            {
+                var counter = l.CounterAccountId is { } cid ? await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == cid && a.CompanyId == ctx.CompanyId) : null;
+                if (counter is null || !counter.IsPostable || !counter.IsActive)
+                    throw new DomainException(ErrorCodes.AccountNotFound, $"Dòng {n}: thiếu tài khoản đối ứng hợp lệ.");
+                if (counter.RequiresPartner && input.PartnerId is null)
+                    throw new DomainException(ErrorCodes.PartnerRequired, $"Dòng {n}: tài khoản đối ứng {counter.Code} yêu cầu đối tượng.");
+            }
+            if ((l.SourceInvoiceId is null) != (l.SourceInvoiceLineNo is null))
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: liên kết hóa đơn gốc phải có cả hóa đơn và dòng hóa đơn.");
+            if (l.SourceInvoiceId is { } sid)
+            {
+                // Hàng trả lại: nguồn hợp lệ và không vượt số lượng đã bán / đã mua, tính cả các dòng cùng nguồn đang tạo trong phiếu này (nháp cũng giữ chỗ).
+                await Hak.Application.Trade.SalesApprovalService.ValidateReturnSourceAsync(db, ctx.CompanyId, input.Type, input.PartnerId, l.ItemId, sid, l.SourceInvoiceLineNo!.Value, $"Dòng {n}");
+                var earlierReturn = input.Lines.Take(n - 1).Where(x => x.SourceInvoiceId == sid && x.SourceInvoiceLineNo == l.SourceInvoiceLineNo).Sum(x => x.Quantity);
+                await Hak.Application.Trade.SalesApprovalService.EnsureReturnWithinSoldAsync(db, ctx.CompanyId, sid, l.SourceInvoiceLineNo!.Value, l.Quantity + earlierReturn, null, $"Dòng {n}");
+            }
+            if ((l.OrderId is null) != (l.OrderLineNo is null))
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: liên kết đơn hàng phải có cả đơn và dòng đơn.");
+            if (l.OrderId is { } oid)
+            {
+                var earlier = input.Lines.Take(n - 1).Where(x => x.OrderId == oid && x.OrderLineNo == l.OrderLineNo).Sum(x => x.Quantity);
+                await Trade.OrderService.CheckStockAgainstOrderAsync(db, ctx.CompanyId, input.Type, input.PartnerId, oid, l.OrderLineNo!.Value, l.ItemId, l.Quantity, self, earlier);
+            }
+        }
+
+        if (input.Type == StockDocumentType.Issue) await EnsureReservedWarehouseAsync(ctx.CompanyId, input.WarehouseId, input.Lines.Select(l => (l.OrderId, l.OrderLineNo, l.Quantity)), "Phiếu xuất");
+
+        return await db.FiscalYears.AsNoTracking().FirstOrDefaultAsync(f => f.CompanyId == ctx.CompanyId && f.StartDate <= input.PostingDate && f.EndDate >= input.PostingDate)
+                 ?? throw new DomainException(ErrorCodes.FiscalYearNotFound, $"Không có năm tài chính chứa ngày {input.PostingDate.Vn()}.");
     }
 
     /// <summary>

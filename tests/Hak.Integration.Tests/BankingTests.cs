@@ -242,6 +242,12 @@ public class BankingTests
         Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => s.BankRecon.UnmatchAsync(h.Approver, m.Id, "lần 2")));
         Assert.Equal(StatementLineStatus.Unmatched, (await s.Db.BankStatementLines.AsNoTracking().SingleAsync()).Status);
 
+        // UX08: ghép lại với đúng phiếu cũ, không sinh thêm phiếu tiền hay bút toán.
+        var (vouchers, entries) = (await s.Db.Vouchers.CountAsync(), await s.Db.JournalEntries.CountAsync());
+        await s.BankRecon.ConfirmAsync(h.Approver, line.Id, jl.JournalLineId);
+        Assert.Equal((vouchers, entries), (await s.Db.Vouchers.CountAsync(), await s.Db.JournalEntries.CountAsync()));
+        Assert.Empty((await s.BankRecon.ReportAsync(h.Auditor, h.Acc["BANK"], new(2026, 3, 31))).BookOnly);
+
         foreach (var sql in new[] { "DELETE FROM reconciliation_matches", "DELETE FROM bank_statement_lines", "UPDATE bank_statement_lines SET amount = 1", "UPDATE bank_statements SET closing_balance = 0" })
             Assert.Contains("LEDGER_IMMUTABLE", (await Assert.ThrowsAnyAsync<Exception>(() => s.Db.Database.ExecuteSqlRawAsync(sql))).Message);
         _ = st;

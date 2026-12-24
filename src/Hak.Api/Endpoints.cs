@@ -204,15 +204,23 @@ public static class Endpoints
             if (statuses.Count > 0) q = q.Where(v => statuses.Contains(v.Status));
             if (!string.IsNullOrWhiteSpace(type)) q = q.Where(v => v.VoucherType == type);
             if (accountId is not null) q = q.Where(v => v.Lines.Any(l => l.AccountId == accountId));
-            if (!string.IsNullOrWhiteSpace(text))
-            {
-                var t = text.Trim().ToLower();
-                q = q.Where(v => v.Number.ToLower().Contains(t) || v.Description.ToLower().Contains(t));
-            }
             var size = Math.Clamp(take ?? 200, 1, 1000);
             var offset = Math.Max(skip ?? 0, 0);
-            var total = await q.CountAsync();
-            var page = await q.Include(v => v.Lines).OrderBy(v => v.PostingDate).ThenBy(v => v.Number).Skip(offset).Take(size).ToListAsync();
+            int total; List<Voucher> page;
+            var words = VoucherSearch.Words(text);
+            if (words.Length > 0)
+            {
+                var hits = await VoucherSearch.FindIdsAsync(q, words);   // tìm không phân biệt dấu; chỉ đọc đủ dòng của trang cần xem
+                total = hits.Count;
+                var ids = hits.Skip(offset).Take(size).ToList();
+                var rows = await db.Vouchers.AsNoTracking().Include(v => v.Lines).Where(v => ids.Contains(v.Id)).ToDictionaryAsync(v => v.Id);
+                page = ids.Where(rows.ContainsKey).Select(id => rows[id]).ToList();
+            }
+            else
+            {
+                total = await q.CountAsync();
+                page = await q.Include(v => v.Lines).OrderBy(v => v.PostingDate).ThenBy(v => v.Number).Skip(offset).Take(size).ToListAsync();
+            }
             return Results.Ok(new { items = page.Select(VoucherDto.From), total, skip = offset, take = size });
         });
         api.MapGet("/vouchers/{id:guid}", async (HttpContext http, Guid id, HakDbContext db) =>
@@ -230,6 +238,9 @@ public static class Endpoints
         });
         api.MapPost("/vouchers", async (HttpContext http, VoucherRequest r, AccountingEngine e) =>
             Results.Ok(VoucherDto.From(await e.CreateDraftAsync(await http.SessionAsync(), ToInput(r)))));
+        // Hỏi trước khi lưu: có chứng từ nào cùng nội dung chưa (POST vì mang theo nội dung chứng từ; không ghi gì).
+        api.MapPost("/vouchers/suspects", async (HttpContext http, VoucherRequest r, HakDbContext db, Guid? excludeId) =>
+            Results.Ok(await VoucherSuspects.FindAsync(db, await http.SessionAsync(), ToInput(r), excludeId)));
         api.MapPut("/vouchers/{id:guid}", async (HttpContext http, Guid id, long rowVersion, VoucherRequest r, AccountingEngine e) =>
             Results.Ok(VoucherDto.From(await e.UpdateDraftAsync(await http.SessionAsync(), id, rowVersion, ToInput(r)))));
         api.MapPost("/vouchers/{id:guid}/adjust", async (HttpContext http, Guid id, VoucherRequest r, AccountingEngine e) =>
@@ -243,6 +254,8 @@ public static class Endpoints
             Results.Ok(VoucherDto.From(await e.ApproveAsync(await http.SessionAsync(), id, rowVersion))));
         api.MapPost("/vouchers/{id:guid}/reject", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, AccountingEngine e) =>
             Results.Ok(VoucherDto.From(await e.RejectAsync(await http.SessionAsync(), id, r.Reason, rowVersion))));
+        api.MapPost("/vouchers/{id:guid}/recall", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, AccountingEngine e) =>
+            Results.Ok(VoucherDto.From(await e.RecallAsync(await http.SessionAsync(), id, r.Reason, rowVersion))));
         api.MapPost("/vouchers/{id:guid}/cancel", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, AccountingEngine e) =>
             Results.Ok(VoucherDto.From(await e.CancelAsync(await http.SessionAsync(), id, r.Reason, rowVersion))));
         api.MapPost("/vouchers/{id:guid}/post", async (HttpContext http, Guid id, long rowVersion, AccountingEngine e) =>

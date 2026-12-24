@@ -36,7 +36,7 @@ public static class ServiceAcceptanceEndpoints
         var a = app.MapGroup("/api/service-acceptances");
         a.MapGet("", async (HttpContext http, InvoiceKind? kind, Guid? orderId, ServiceAcceptanceService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), kind, orderId)));
         a.MapGet("/report", async (HttpContext http, InvoiceKind kind, DateOnly fromDate, DateOnly toDate, ServiceReportService s) => Results.Ok(await s.ReportAsync(await http.SessionAsync(), kind, fromDate, toDate)));
-        a.MapGet("/invoice-candidates", async (HttpContext http, InvoiceKind kind, Guid? partnerId, ServiceAcceptanceService s) => Results.Ok(await s.InvoiceCandidatesAsync(await http.SessionAsync(), kind, partnerId)));
+        a.MapGet("/invoice-candidates", async (HttpContext http, InvoiceKind kind, Guid? partnerId, Guid? editing, ServiceAcceptanceService s) => Results.Ok(await s.InvoiceCandidatesAsync(await http.SessionAsync(), kind, partnerId, editing)));
         a.MapPost("", async (HttpContext http, ServiceAcceptanceInput i, ServiceAcceptanceService s) => Results.Ok(new { (await s.CreateAsync(await http.SessionAsync(), i)).Id }));
         a.MapPost("/{id:guid}/decide", async (HttpContext http, Guid id, ContractDecisionRequest r, ServiceAcceptanceService s) => Results.Ok(new { (await s.DecideAsync(await http.SessionAsync(), id, r.Approve, r.Note)).Id }));
         a.MapPost("/{id:guid}/cancel", async (HttpContext http, Guid id, ReasonRequest r, ServiceAcceptanceService s) => { await s.CancelAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });

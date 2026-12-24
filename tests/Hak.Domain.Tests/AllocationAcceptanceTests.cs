@@ -26,4 +26,21 @@ public class AllocationAcceptanceTests
         Assert.Equal(5_934_066m, Through(2028, 2));
         Assert.Equal(9_000_000m, Through(2028, 3));
     }
+
+    /// <summary>V13.5 SO01–SO03. Chính sách phần dư của phần mềm: chia nhiều nơi cùng tỷ lệ thì dòng có tỷ lệ lớn nhất nhận phần lệch; chia theo kỳ thì làm tròn số lũy kế nên phần lệch nằm ở kỳ mà số lũy kế làm tròn lên (333, 334, 333), hết hạn vẫn đủ tổng.</summary>
+    [Fact]
+    public void SmallFigures_KeepTheTotal_AndTheRemainderHasAFixedOwner()
+    {
+        Assert.Equal([34m, 33m, 33m], ExpenseSplitter.Split(100, [33.3333m, 33.3333m, 33.3334m], 0).Select(x => x.Amount).OrderDescending());
+        Assert.Equal(100m, ExpenseSplitter.Split(100, [33.3333m, 33.3333m, 33.3334m], 0).Sum(x => x.Amount));
+        Assert.Equal(34m, ExpenseSplitter.Split(100, [33.3333m, 33.3333m, 33.3334m], 0)[2].Amount);   // dòng tỷ lệ lớn nhất, ở đây là dòng cuối
+
+        decimal Prepaid(int month) => DepreciationCalculator.CumulativeTarget(1_000, 3, new(2026, 1, 1), new(2026, month, DateTime.DaysInMonth(2026, month)), ProrationPolicy.FullMonth, 0);
+        Assert.Equal((333m, 1_000m), (Prepaid(1), Prepaid(3)));
+        Assert.Equal(1_000m, Prepaid(1) + (Prepaid(2) - Prepaid(1)) + (Prepaid(3) - Prepaid(2)));
+        Assert.Equal((667m, 333m), (Prepaid(2), Prepaid(3) - Prepaid(2)));
+
+        decimal Asset(int month) => DepreciationCalculator.CumulativeTarget(120_000, 12, new(2026, 1, 1), new(2026, month, DateTime.DaysInMonth(2026, month)), ProrationPolicy.FullMonth, 0);
+        Assert.Equal((10_000m, 30_000m, 120_000m), (Asset(1), Asset(3), Asset(12)));
+    }
 }

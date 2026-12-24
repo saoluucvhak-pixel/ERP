@@ -17,7 +17,7 @@ public static class ContractEndpoints
         api.MapGet("", async (HttpContext http, InvoiceKind? kind, ContractService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), kind)));
         api.MapGet("/page", async (HttpContext http, InvoiceKind? kind, int? skip, int? take, ContractService s) => Results.Ok(await s.ListPageAsync(await http.SessionAsync(), kind, skip ?? 0, take ?? 100)));
         api.MapPost("", async (HttpContext http, ContractInput i, ContractService s) => Results.Ok(new { (await s.CreateAsync(await http.SessionAsync(), i)).Id }));
-        api.MapGet("/{id:guid}", async (HttpContext http, Guid id, ContractService s) => Results.Ok(await s.GetAsync(await http.SessionAsync(), id)));
+        api.MapGet("/{id:guid}", async (HttpContext http, Guid id, Guid? editingOrder, ContractService s) => Results.Ok(await s.GetAsync(await http.SessionAsync(), id, editingOrder)));
         api.MapPut("/{id:guid}", async (HttpContext http, Guid id, ContractInput i, ContractService s) => Results.Ok(new { (await s.UpdateAsync(await http.SessionAsync(), id, i)).Id }));
         api.MapPost("/{id:guid}/submit", async (HttpContext http, Guid id, int version, ContractService s) => Results.Ok(new { (await s.SubmitAsync(await http.SessionAsync(), id, version)).Id }));   // version = phiên bản nội dung đã xem, bắt buộc
         api.MapPost("/{id:guid}/decide", async (HttpContext http, Guid id, int version, ContractDecisionRequest r, ContractService s) => Results.Ok(new { (await s.DecideAsync(await http.SessionAsync(), id, r.Approve, r.Note, version)).Id }));

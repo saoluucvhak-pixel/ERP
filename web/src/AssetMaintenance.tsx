@@ -1,3 +1,4 @@
+import { choices } from './active'
 import { PhotosToggle } from './Photos'
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Account } from './api'
@@ -129,7 +130,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
           </div>
           <table className="grid"><thead><tr><th>Vật tư, phụ tùng thay thế</th><th className="num">Số lượng</th><th className="num">Đơn giá</th><th /></tr></thead>
             <tbody>{plan.mats.map((m, i) => <tr key={i}>
-              <td><select aria-label={`Vật tư ${i + 1}`} value={m.itemId} onChange={e => setMat(i, { itemId: e.target.value })}><option value="">—</option>{items.map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
+              <td><select aria-label={`Vật tư ${i + 1}`} value={m.itemId} onChange={e => setMat(i, { itemId: e.target.value })}><option value="">—</option>{choices(items, m.itemId).map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
               <td><QtyInput className="num" aria-label={`Số lượng vật tư ${i + 1}`} value={m.qty} onChange={e => setMat(i, { qty: e.target.value })} size={8} /></td>
               <td><input className="num" aria-label={`Đơn giá vật tư ${i + 1}`} value={m.price} onChange={e => setMat(i, { price: e.target.value })} size={10} /></td>
               <td><button onClick={() => setPlan({ ...plan, mats: plan.mats.filter((_, k) => k !== i) })}>Bỏ</button></td></tr>)}</tbody></table>
@@ -169,7 +170,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
             </td></tr>}</Fragment>)}
             {shownWos.length === 0 && <tr><td colSpan={8} className="muted">{wos.length === 0 ? 'Chưa có phiếu thi công.' : 'Không có phiếu khớp bộ lọc.'}</td></tr>}</tbody></table>
         {issue && <div className="form-row"><strong>{issue.number}</strong>
-          <label>Kho xuất<select aria-label="Kho xuất vật tư" value={issue.warehouseId} onChange={e => setIssue({ ...issue, warehouseId: e.target.value })}>{whs.map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
+          <label>Kho xuất<select aria-label="Kho xuất vật tư" value={issue.warehouseId} onChange={e => setIssue({ ...issue, warehouseId: e.target.value })}>{choices(whs, issue.warehouseId).map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
           <label>TK chi phí sửa chữa <AccountSelect accounts={accounts} value={issue.accountId} onChange={v => setIssue({ ...issue, accountId: v })} filter={a => a.cashKind === 'None' && a.openItemNature === 'None' && !a.requiresPartner} ariaLabel="TK chi phí sửa chữa" /></label>
           <button className="primary" disabled={busy || !issue.warehouseId || !issue.accountId} onClick={() => act(`Đã lập phiếu xuất kho Nháp cho ${issue.number}; ghi sổ ở màn Kho.`, async () => { await post(`/assets/repairs/${issue.id}/issue`, { warehouseId: issue.warehouseId, counterAccountId: issue.accountId, date: today() }); setIssue(null) })}>Lập phiếu xuất kho</button>
           <button onClick={() => setIssue(null)}>Đóng</button></div>}

@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { get, post } from './api'
+import { choices } from './active'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { get, post, put } from './api'
 import { askText } from './ask'
 import { DoneMsg, ErrorBox, PartnerSelect, useAction, useCatalog, FlowStrip, navStore } from './common'
 import type { Done } from './done'
-import { useUnsavedWhenChanged } from './unsaved'
+import { confirmDiscard, useDraftGuard } from './unsaved'
+import { keptOf, orderEditLines, type Editing, type OrderEditLine, type SavedOrderLine } from './draftedit'
 import { useOpenTarget, useSourceRef } from './opentarget'
 import { useFresh } from './fresh'
 import { mergeById } from './mergeById'
@@ -14,8 +16,11 @@ import { matchesQuery } from './filter'
 import { OrderFlowPanel, OrderWorklist } from './OrderFlow'
 import { Who } from './approval'
 import { QtyInput } from './QtyInput'
+import { enterMoves } from './enternav'
+import { PasteLines } from './PasteLines'
+import type { PasteColumn } from './pastetable'
 
-export interface Order { id: string; number: string; kind: string; partnerId: string; contractNo: string | null; orderDate: string; description: string; overDeliveryTolerancePercent: string; status: string; statusReason: string | null; lines: { lineNo: number; itemId: string; quantity: string; basis: string; unitPrice: string; vatRate: string | null }[] }
+export interface Order { id: string; rowVersion: number; number: string; kind: string; partnerId: string; contractId?: string | null; contractNo: string | null; currency?: string | null; expectedDate?: string | null; orderDate: string; description: string; overDeliveryTolerancePercent: string; status: string; statusReason: string | null; lines: SavedOrderLine[] }
 interface Item { id: string; code: string; name: string; unit: string; tracksDryness: boolean }
 interface FulfilLine { lineNo: number; itemCode: string; ordered: string; basis: string; unitPrice: string; stockPosted: string; stockDraft: string; bdmt: string; invoiced: string; invoicedAmount: string; returnedQty: string; returnedAmount: string; outstanding: string }
 interface Fulfil { number: string; status: string; lines: FulfilLine[]; invoices: { invoiceId: string; number: string; invoiceSeries: string; invoiceNo: string; purpose: string; total: string; settled: string; open: string }[] }
@@ -23,6 +28,9 @@ interface SalesCheck { orderId: string; number: string; partnerName: string; cre
   orderValue: string; balanceAfter: string; exceedsCredit: boolean; anyShortage: boolean; lines: { lineNo: number; itemCode: string; itemName: string; unit: string; ordered: string; onHand: string; shortfall: string }[] }
 interface ContractRef { id: string; code: string; name: string; kind: string; category: 'Quantity' | 'Value' | 'Standard'; partnerId: string; expirationDate: string; status: string; expired: boolean }
 const emptyLine = (): OrderLineDraft => ({ itemId: '', qty: '', basis: 'Bdmt', price: '', vat: '' })
+
+/** Loại tiền và ngày giao dự kiến không có ô trên màn này; giữ lại khi sửa đơn đã có. */
+const blankHead = () => ({ partnerId: '', contractNo: '', orderDate: today(), description: '', tolerance: '0', currency: null as string | null, expectedDate: null as string | null })
 
 const STATUS_VI: Record<string, string> = { Draft: 'Nháp', Confirmed: 'Đã xác nhận', Closed: 'Đã đóng', Cancelled: 'Đã hủy' }
 
@@ -34,9 +42,11 @@ export function OrdersView() {
   const [kind] = useState<'Sales' | 'Purchase'>(() => navStore.kind ?? 'Sales')
   const [list, setList] = useState<Order[]>([])
   const [total, setTotal] = useState(0)
-  const [head, setHead] = useState({ partnerId: '', contractNo: '', orderDate: today(), description: '', tolerance: '0' })
-  const [lines, setLines] = useState<OrderLineDraft[]>([emptyLine()])
-  useUnsavedWhenChanged([head, lines])
+  const [head, setHead] = useState(blankHead)
+  const [lines, setLines] = useState<OrderEditLine[]>([emptyLine()])
+  const [dirty, markSaved] = useDraftGuard([head, lines])
+  const [editing, setEditing] = useState<Editing | null>(null)
+  const form = useRef<HTMLDivElement>(null)
   const [detail, setDetail] = useState<Fulfil | null>(null)
   const openId = useOpenTarget('order')
   const [flowId, setFlowId] = useState<string | null>(openId ?? null)
@@ -46,7 +56,7 @@ export function OrdersView() {
   const [f, pf, cf] = useFilterState('orders')
   const [contractId, setContractId] = useState('')
   // Điều khoản của đúng hợp đồng đang chọn: đổi sang hợp đồng khác khi mạng chậm thì phản hồi của hợp đồng trước bị bỏ.
-  const { value: termsView, ready: termsReady, load: loadTerms } = useFresh<{ lines: ContractTerm[] }>(contractId)
+  const { value: termsView, ready: termsReady, load: loadTerms } = useFresh<{ lines: ContractTerm[] }>(`${contractId}|${editing?.id ?? ''}`)
   const contractLines = contractId ? termsView?.lines ?? [] : []
   const contract = contracts.find(c => c.id === contractId)
   const fromContract = useSourceRef('contract')
@@ -80,29 +90,57 @@ export function OrdersView() {
     else setError(new Error('Hợp đồng vừa chọn không còn hiệu lực nên không lập đơn kế thừa được.'))
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- áp nguồn đúng một lần khi danh sách hợp đồng về
   }, [contracts, fromContract])
-  useEffect(() => { if (contractId) loadTerms(() => get<{ lines: ContractTerm[] }>(`/contracts/${contractId}`)).catch(setError) }, [contractId, loadTerms, setError])
+  const refreshTerms = useCallback(() => { if (contractId) loadTerms(() => get<{ lines: ContractTerm[] }>(`/contracts/${contractId}${editing ? `?editingOrder=${editing.id}` : ''}`)).catch(setError) }, [contractId, editing, loadTerms, setError])
+  useEffect(() => { refreshTerms() }, [refreshTerms])
+  const undo = useRef<OrderEditLine[]>([])
+  const pasteColumns = useMemo<PasteColumn[]>(() => [
+    { key: 'item', label: 'Mã vật tư', aliases: ['ma hang', 'vat tu', 'ma'], kind: 'code', codes: items }, { key: 'qty', label: 'Số lượng', aliases: ['sl'], kind: 'money' },
+    { key: 'price', label: 'Đơn giá', aliases: ['gia'], kind: 'money' }, { key: 'vat', label: 'Thuế %', aliases: ['thue suat', 'thue', 'vat'], kind: 'rate' }], [items])
   const problem = !contractId ? null : !termsReady ? 'Đang tải điều khoản hợp đồng, vui lòng đợi rồi lưu.' : contract?.category === 'Value' && contractLines.length === 0 ? null
     : contract?.category === 'Quantity' ? contractProblem(lines, contractLines) : null
-  const upd = (i: number, p: Partial<OrderLineDraft>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
+  const upd = (i: number, p: Partial<OrderEditLine>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
   const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); await load() })
-  const [check, setCheck] = useState<SalesCheck | null>(null)
+  const [check, setCheck] = useState<(SalesCheck & { rowVersion: number }) | null>(null)
   /** Đơn bán: kiểm tra tín dụng và tồn kho trước khi xác nhận (tệp phân tích ERP, mục V.1.2.1); đơn mua xác nhận ngay. */
   const confirm = (o: Order) => o.kind === 'Sales'
-    ? run(async () => setCheck(await get<SalesCheck>(`/cycles/revenue/orders/${o.id}/check`)))
-    : act(() => post(`/orders/${o.id}/confirm`), `Đã xác nhận ${o.number}.`)
+    ? run(async () => setCheck({ ...await get<SalesCheck>(`/cycles/revenue/orders/${o.id}/check`), rowVersion: o.rowVersion }))
+    : act(() => post(`/orders/${o.id}/confirm?rowVersion=${o.rowVersion}`), `Đã xác nhận ${o.number}.`)
+
+  /** Biểu mẫu về trạng thái lập mới. */
+  const reset = () => { const h = blankHead(), ls = [emptyLine()]; setEditing(null); setContractId(''); setHead(h); setLines(ls); markSaved([h, ls]) }
+  /** Nạp đơn vào biểu mẫu: sửa đúng đơn nháp (giữ ID, số đơn), hoặc chép thành đơn mới ghi ngày hôm nay. Luôn đọc lại từ máy chủ để lấy phiên bản mới nhất. */
+  const openDraft = (id: string, copy: boolean) => {
+    if (!confirmDiscard(dirty)) return
+    run(async () => {
+      const o = await get<Order>(`/orders/${id}`)
+      if (!copy && o.status !== 'Draft') throw new Error(`Đơn ${o.number} không còn là nháp. Tải lại danh sách rồi thử lại.`)
+      const h = { partnerId: o.partnerId, contractNo: o.contractNo ?? '', orderDate: copy ? today() : o.orderDate, description: o.description, tolerance: o.overDeliveryTolerancePercent.replace('.', ','), currency: o.currency ?? null, expectedDate: copy ? null : o.expectedDate ?? null }
+      const ls = orderEditLines(o.lines)
+      setEditing(copy ? null : { id: o.id, rowVersion: o.rowVersion, number: o.number }); setContractId(o.contractId ?? ''); setHead(h); setLines(ls); markSaved(copy ? null : [h, ls])
+      setInfo(copy ? `Đang lập đơn mới theo ${o.number}. Kiểm tra lại số lượng, giá rồi lưu.` : `Đang sửa đơn ${o.number}.`)
+      form.current?.scrollIntoView({ block: 'start' })
+    })
+  }
+  const recall = async (o: Order) => {
+    const reason = await askText(o.status === 'Closed' ? 'Lý do mở lại đơn để sửa:' : 'Lý do thu hồi xác nhận để sửa đơn:', '', { note: 'Đơn về lại nháp và phải được xác nhận lại. Phiếu kho, hóa đơn đã lập giữ nguyên; không sửa đơn xuống dưới phần đã thực hiện.' })
+    if (reason) act(() => post(`/orders/${o.id}/recall?rowVersion=${o.rowVersion}`, { reason }), `Đã thu hồi ${o.number} về nháp. Bấm Sửa để sửa đơn.`)
+  }
 
   const save = () => run(async () => {
     if (problem) { setError(new Error(problem)); return }
     const parsed = lines.map(l => ({ ...l, q: parseMoney(l.qty), p: parseMoney(l.price), v: optionalRate(l.vat) }))
     if (parsed.some(l => !l.itemId || !l.q || l.p == null)) { setError(new Error('Dòng đơn hàng thiếu vật tư, số lượng hoặc đơn giá.')); return }
     const item = (id: string) => items.find(i => i.id === id)
-    const made = await post<{ id: string; number: string }>('/orders', {
+    const body = {
       kind, partnerId: head.partnerId, orderDate: head.orderDate, description: head.description, contractNo: head.contractNo || null, contractId: contractId || null,
-      overDeliveryTolerancePercent: optionalRate(head.tolerance, 'Dung sai giao vượt') ?? '0', currency: null, expectedDate: null,
-      lines: parsed.map(l => ({ itemId: l.itemId, quantity: l.q, unitPrice: l.p, basis: item(l.itemId)?.tracksDryness ? l.basis : 'Quantity', vatRate: l.v, description: null })),
-    })
-    setDone({ text: `Đã lập đơn ${made.number} (nháp). ${Who()} có quyền duyệt sẽ xác nhận đơn.` }); setFlowId(made.id)
-    setLines([emptyLine()]); if (contractId) loadTerms(() => get<{ lines: ContractTerm[] }>(`/contracts/${contractId}`)).catch(setError)
+      overDeliveryTolerancePercent: optionalRate(head.tolerance, 'Dung sai giao vượt') ?? '0', currency: head.currency, expectedDate: head.expectedDate,
+      lines: parsed.map(l => ({ itemId: l.itemId, quantity: l.q, unitPrice: l.p, basis: item(l.itemId)?.tracksDryness ? l.basis : 'Quantity', vatRate: l.v, ...keptOf(l) })),
+    }
+    const was = editing
+    const made = was ? await put<{ id: string; number: string }>(`/orders/${was.id}?rowVersion=${was.rowVersion}`, body) : await post<{ id: string; number: string }>('/orders', body)
+    setDone({ text: `${was ? 'Đã lưu sửa đổi' : 'Đã lập'} đơn ${made.number} (nháp). ${Who()} có quyền duyệt sẽ xác nhận đơn.` }); setFlowId(made.id)
+    if (was) reset()
+    else { const ls = [emptyLine()]; setLines(ls); markSaved([head, ls]); refreshTerms() }
     await load()
   })
 
@@ -123,21 +161,22 @@ export function OrdersView() {
       ]} />
       <ErrorBox error={error} />
       {!error && <DoneMsg done={done} />}
-      <div className="panel">
+      <div className="panel" ref={form} onKeyDown={enterMoves}>
+        {editing && <div className="toolbar"><strong>Đang sửa đơn nháp {editing.number}</strong><button disabled={busy} onClick={() => { if (confirmDiscard(dirty)) { reset(); setDone(null) } }}>Thôi sửa</button></div>}
         <div className="form-row">
           <label>{kind === 'Sales' ? 'Khách hàng' : 'Nhà cung cấp'}{contractId ? <input readOnly aria-label="Đối tác theo hợp đồng" value={(p => (p ? `${p.code} – ${p.name}` : ''))(partners.find(p => p.id === head.partnerId))} /> : <PartnerSelect partners={partners} value={head.partnerId} onChange={v => setHead(h => ({ ...h, partnerId: v }))} />}</label>
           <label>Số hợp đồng<input value={head.contractNo} readOnly={!!contractId} title={contractId ? 'Lấy theo hợp đồng đã chọn' : undefined} onChange={e => setHead(h => ({ ...h, contractNo: e.target.value }))} /></label>
-          <label title="Đơn kế thừa hợp đồng: lấy giá cam kết, trừ lùi số lượng còn lại; bị chặn khi hết hạn hoặc vượt cam kết">Theo hợp đồng<select aria-label="Theo hợp đồng" value={contractId} onChange={e => pickContract(e.target.value)}><option value="">— không —</option>{contracts.map(c => <option key={c.id} value={c.id}>{c.code} – {c.name}</option>)}</select></label>
+          <label title="Đơn kế thừa hợp đồng: lấy giá cam kết, trừ lùi số lượng còn lại; bị chặn khi hết hạn hoặc vượt cam kết">Theo hợp đồng<select aria-label="Theo hợp đồng" value={contractId} onChange={e => pickContract(e.target.value)}><option value="">— không —</option>{contractId && !contract && <option value={contractId}>{head.contractNo || 'Hợp đồng của đơn'} (không còn hiệu lực)</option>}{contracts.map(c => <option key={c.id} value={c.id}>{c.code} – {c.name}</option>)}</select></label>
           <label>Ngày đơn<input type="date" value={head.orderDate} onChange={e => setHead(h => ({ ...h, orderDate: e.target.value }))} /></label>
           <label>Dung sai giao vượt %<input className="num" size={4} value={head.tolerance} onChange={e => setHead(h => ({ ...h, tolerance: e.target.value }))} /></label>
           <label style={{ flex: 1, minWidth: 200 }}>Diễn giải<input value={head.description} onChange={e => setHead(h => ({ ...h, description: e.target.value }))} /></label>
-          <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy} onClick={save}>Lưu đơn nháp</button>
+          <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy} onClick={save}>{editing ? 'Lưu sửa đổi' : 'Lưu đơn nháp'}</button>
         </div>
         <table className="grid">
           <thead><tr><th>#</th><th>Vật tư</th><th className="num">Số lượng (ĐVT chính)</th><th>Giá theo</th><th className="num">Đơn giá</th><th className="num">Thuế %</th><th /></tr></thead>
           <tbody>{lines.map((l, i) => (
             <tr key={i}><td>{i + 1}</td>
-              <td><select aria-label="Vật tư" value={l.itemId} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? (contractId ? applyTerm(x, e.target.value, contractLines) : { ...x, itemId: e.target.value }) : x)))}><option value="">— chọn —</option>{(contractId ? items.filter(it => contractLines.length === 0 || contractLines.some(c => c.itemId === it.id)) : items).map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
+              <td><select aria-label="Vật tư" value={l.itemId} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? (contractId ? applyTerm(x, e.target.value, contractLines) : { ...x, itemId: e.target.value }) : x)))}><option value="">— chọn —</option>{(contractId ? items.filter(it => contractLines.length === 0 || contractLines.some(c => c.itemId === it.id)) : choices(items, l.itemId)).map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
               <td><QtyInput className="num" aria-label="Số lượng" value={l.qty} onChange={e => upd(i, { qty: e.target.value })} />
                 {(t => t && <div className="muted">hợp đồng còn {formatMoney(t.remainingQty)} {t.unit}</div>)(contractLines.find(c => c.itemId === l.itemId))}</td>
               <td><select aria-label="Giá theo" value={items.find(it => it.id === l.itemId)?.tracksDryness ? l.basis : 'Quantity'} disabled={!items.find(it => it.id === l.itemId)?.tracksDryness} onChange={e => upd(i, { basis: e.target.value as OrderLineDraft['basis'] })}><option value="Bdmt">BDMT</option><option value="Quantity">Số lượng</option></select></td>
@@ -147,6 +186,7 @@ export function OrdersView() {
           </tbody>
         </table>
         <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, emptyLine()])}>+ Thêm dòng</button>
+        {!contractId && <PasteLines columns={pasteColumns} disabled={busy} onUndo={() => setLines(undo.current)} onAdd={rows => { undo.current = lines; setLines(ls => [...ls.filter(l => l.itemId || l.qty.trim() || l.price.trim()), ...rows.map(r => ({ ...emptyLine(), itemId: r.cells.item.value, qty: r.cells.qty.value, price: r.cells.price.value, vat: r.cells.vat.value }))]) }} />}
         {contractId && termsReady && contractLines.length > 0 && <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => setLines(ls => addTerms(ls, contractLines, emptyLine))}>+ Lấy các dòng cam kết còn lại</button>}
         {problem && <div className="msg error">{problem}</div>}
       </div>
@@ -182,10 +222,10 @@ export function OrdersView() {
           </table>
           {check.anyShortage && <p className="muted">Thiếu hàng không chặn xác nhận: thỏa thuận ngày giao với khách và giao trễ phần thiếu.</p>}
           <div className="toolbar">
-            {!check.exceedsCredit && <button className="primary" disabled={busy} onClick={() => act(() => post(`/orders/${check.orderId}/confirm`), `Đã xác nhận ${check.number}.`).then(() => setCheck(null))}>Xác nhận đơn</button>}
+            {!check.exceedsCredit && <button className="primary" disabled={busy} onClick={() => act(() => post(`/orders/${check.orderId}/confirm?rowVersion=${check.rowVersion}`), `Đã xác nhận ${check.number}.`).then(() => setCheck(null))}>Xác nhận đơn</button>}
             {check.exceedsCredit && <button className="danger" disabled={busy} title="Chỉ người có quyền chấp thuận vượt hạn mức; lý do được ghi nhật ký" onClick={async () => {
               const reason = await askText('Lý do chấp thuận bán vượt hạn mức tín dụng (người có thẩm quyền):')
-              if (reason && reason.trim()) act(() => post(`/orders/${check.orderId}/confirm`, { creditOverrideReason: reason.trim() }), `Đã xác nhận ${check.number} vượt hạn mức (ghi nhật ký).`).then(() => setCheck(null))
+              if (reason && reason.trim()) act(() => post(`/orders/${check.orderId}/confirm?rowVersion=${check.rowVersion}`, { creditOverrideReason: reason.trim() }), `Đã xác nhận ${check.number} vượt hạn mức (ghi nhật ký).`).then(() => setCheck(null))
             }}>Xác nhận vượt hạn mức…</button>}
           </div>
         </div>
@@ -202,10 +242,13 @@ export function OrdersView() {
               <td style={{ display: 'flex', gap: 4 }}>
                 <button onClick={() => setFlowId(o.id)}>Hồ sơ</button>
                 <button onClick={() => run(async () => setDetail(await get<Fulfil>(`/orders/${o.id}/fulfilment`)))}>Tiến độ</button>
+                {o.status === 'Draft' && <button disabled={busy} onClick={() => openDraft(o.id, false)}>Sửa</button>}
                 {o.status === 'Draft' && <button className="primary" onClick={() => confirm(o)}>{o.kind === 'Sales' ? 'Kiểm tra & xác nhận' : 'Xác nhận'}</button>}
                 {o.status === 'Confirmed' && <button onClick={() => navStore.go?.('stock', undefined, { stockTab: 'docs', stockType: o.kind === 'Sales' ? 'Issue' : 'Receipt', from: { type: 'order', id: o.id } })}>{o.kind === 'Sales' ? 'Lập phiếu xuất' : 'Lập phiếu nhập'}</button>}
-                {o.status === 'Confirmed' && <button onClick={async () => { const r = await askText('Lý do đóng đơn:'); if (r) act(() => post(`/orders/${o.id}/close`, { reason: r }), `Đã đóng ${o.number}.`) }}>Đóng đơn</button>}
-                {(o.status === 'Draft' || o.status === 'Confirmed') && <button className="danger" onClick={async () => { const r = await askText('Lý do hủy đơn:'); if (r) act(() => post(`/orders/${o.id}/cancel`, { reason: r }), `Đã hủy ${o.number}.`) }}>Hủy</button>}
+                {o.status === 'Confirmed' && <button onClick={async () => { const r = await askText('Lý do đóng đơn:'); if (r) act(() => post(`/orders/${o.id}/close?rowVersion=${o.rowVersion}`, { reason: r }), `Đã đóng ${o.number}.`) }}>Đóng đơn</button>}
+                {(o.status === 'Confirmed' || o.status === 'Closed') && <button disabled={busy} title="Đưa đơn về nháp để sửa phần chưa thực hiện" onClick={() => recall(o)}>{o.status === 'Closed' ? 'Mở lại để sửa' : 'Thu hồi để sửa'}</button>}
+                <button disabled={busy} onClick={() => openDraft(o.id, true)}>Nhân bản</button>
+                {(o.status === 'Draft' || o.status === 'Confirmed') && <button className="danger" onClick={async () => { const r = await askText('Lý do hủy đơn:'); if (r) act(() => post(`/orders/${o.id}/cancel?rowVersion=${o.rowVersion}`, { reason: r }), `Đã hủy ${o.number}.`) }}>Hủy</button>}
               </td></tr>))}
             {shownList.length === 0 && <tr><td colSpan={7} className="muted">{list.length === 0 ? 'Chưa có đơn hàng.' : 'Không có đơn khớp bộ lọc.'}</td></tr>}
             {list.length < total && <tr><td colSpan={7} className="muted">Đang hiển thị {list.length}/{total}. <button onClick={() => run(loadMore)}>Tải thêm</button></td></tr>}

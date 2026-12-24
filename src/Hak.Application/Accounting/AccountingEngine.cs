@@ -176,6 +176,21 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
         return TransitionAsync(ctx, id, expectedRowVersion, Permissions.VoucherApprove, "reject", (v, _) => { v.Reject(); return Task.CompletedTask; }, reason);
     }
 
+    /// <summary>Người lập (hoặc người đã gửi) rút chứng từ đang chờ duyệt về nháp để sửa. Chứng từ đã được duyệt thì chỉ người duyệt trả lại được (<see cref="RejectAsync"/>).</summary>
+    public Task<Voucher> RecallAsync(SessionContext ctx, Guid id, string reason, long? expectedRowVersion = null)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) throw new DomainException(ErrorCodes.ReasonRequired, "Phải ghi lý do thu hồi.");
+        return TransitionAsync(ctx, id, expectedRowVersion, Permissions.VoucherSubmit, "recall", (v, _) =>
+        {
+            if (v.Status != VoucherStatus.Submitted)
+                throw new DomainException(ErrorCodes.InvalidStateTransition, "Chỉ thu hồi được chứng từ đang chờ duyệt; chứng từ đã duyệt thì nhờ người duyệt trả lại.");
+            if (v.CreatedBy != ctx.UserId && v.SubmittedBy != ctx.UserId)
+                throw new DomainException(ErrorCodes.Forbidden, "Chỉ người lập hoặc người đã gửi duyệt được thu hồi; người duyệt dùng Trả lại.");
+            v.Reject();
+            return Task.CompletedTask;
+        }, reason);
+    }
+
     public Task<Voucher> CancelAsync(SessionContext ctx, Guid id, string reason, long? expectedRowVersion = null)
     {
         if (string.IsNullOrWhiteSpace(reason)) throw new DomainException(ErrorCodes.ReasonRequired, "Phải ghi lý do hủy.");

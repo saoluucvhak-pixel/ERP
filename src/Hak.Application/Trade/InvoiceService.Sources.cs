@@ -64,10 +64,11 @@ public sealed partial class InvoiceService
     /// Chỉ gợi ý để điền sẵn; khi lập và khi ghi sổ máy chủ vẫn kiểm tra lại số còn lại, đối tượng và phép đo.
     /// </summary>
     /// <param name="asOf">Chỉ lọc theo ngày ghi sổ của phiếu; lượng còn lại luôn là lượng hiện tại, không phải số tại ngày này.</param>
-    public async Task<IReadOnlyList<InvoiceSource>> SourcesAsync(SessionContext ctx, InvoiceKind kind, DateOnly asOf)
+    /// <param name="editing">Hóa đơn nháp đang sửa: phần chính nó đang giữ được coi là còn lập được.</param>
+    public async Task<IReadOnlyList<InvoiceSource>> SourcesAsync(SessionContext ctx, InvoiceKind kind, DateOnly asOf, Guid? editing = null)
     {
         ctx.Require(Permissions.ReportView);
-        var lines = await OpenStockLinesAsync(ctx.CompanyId, kind, asOf);
+        var lines = await OpenStockLinesAsync(ctx.CompanyId, kind, asOf, editing);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).Select(p => new { p.Id, p.Code, p.Name }).ToDictionaryAsync(p => p.Id);
         var orderLines = lines.All(l => l.OrderId is null) ? [] : (await (from ol in db.TradeOrderLines.AsNoTracking()
                 join o in db.TradeOrders on ol.OrderId equals o.Id
@@ -115,17 +116,17 @@ public sealed partial class InvoiceService
             .OrderBy(l => l.PostingDate).ThenBy(l => l.Number, StringComparer.Ordinal).ThenBy(l => l.LineNo).ToList();
     }
 
-    private async Task<ILookup<(Guid, int), HoldRow>> HeldNowAsync(Guid companyId, IQueryable<StockDocument> docs)
-        => (await LiveInvoiceLines(companyId).Where(l => docs.Any(d => d.Id == l.Doc)).ToListAsync()).ToLookup(x => (x.Doc, x.LineNo));
+    private async Task<ILookup<(Guid, int), HoldRow>> HeldNowAsync(Guid companyId, IQueryable<StockDocument> docs, Guid? except = null)
+        => (await LiveInvoiceLines(companyId, except).Where(l => docs.Any(d => d.Id == l.Doc)).ToListAsync()).ToLookup(x => (x.Doc, x.LineNo));
 
     /// <summary>Dòng còn lập được hóa đơn hôm nay. Gom số đã lập và phép đo trong một lần đọc cho mỗi loại, thay vì hai truy vấn cho mỗi dòng.</summary>
-    private async Task<List<OpenStockLine>> OpenStockLinesAsync(Guid companyId, InvoiceKind kind, DateOnly asOf)
+    private async Task<List<OpenStockLine>> OpenStockLinesAsync(Guid companyId, InvoiceKind kind, DateOnly asOf, Guid? editing)
     {
         var drafts = kind == InvoiceKind.Purchase;
         var docs = SourceDocuments(companyId, kind).Where(d => d.Status == StockDocumentStatus.Posted && d.PostingDate <= asOf || drafts && d.Status == StockDocumentStatus.Draft);
         var lines = await SourceLinesAsync(companyId, kind, docs);
         if (lines.Count == 0) return [];
-        var held = await HeldNowAsync(companyId, docs);
+        var held = await HeldNowAsync(companyId, docs, editing);
         return lines.Select(l => l with { Invoiced = Held(held[(l.DocumentId, l.LineNo)]) }).Where(l => l.Remaining > 0).ToList();
     }
 }

@@ -119,7 +119,7 @@ public sealed class ServiceAcceptanceService(HakDbContext db, AuditService audit
     }
 
     /// <summary>Dòng dịch vụ còn có thể lập hóa đơn (đã nghiệm thu xác nhận trừ đã lập hóa đơn), để điền vào hóa đơn mua / bán.</summary>
-    public async Task<IReadOnlyList<ServiceInvoiceCandidate>> InvoiceCandidatesAsync(SessionContext ctx, InvoiceKind kind, Guid? partnerId)
+    public async Task<IReadOnlyList<ServiceInvoiceCandidate>> InvoiceCandidatesAsync(SessionContext ctx, InvoiceKind kind, Guid? partnerId, Guid? editing = null)
     {
         ctx.Require(Permissions.VoucherView);
         var orders = await db.TradeOrders.AsNoTracking().Include(o => o.Lines)
@@ -130,7 +130,7 @@ public sealed class ServiceAcceptanceService(HakDbContext db, AuditService audit
         foreach (var o in orders)
         {
             var accepted = await CountedAsync(o.Id, [ApprovalStatus.Approved]);
-            var invoiced = await InvoicedAsync(o.Id, null);
+            var invoiced = await InvoicedAsync(o.Id, editing);
             foreach (var l in o.Lines.Where(l => items.ContainsKey(l.ItemId)).OrderBy(l => l.LineNo))
             {
                 var rem = accepted.GetValueOrDefault(l.LineNo) - invoiced.GetValueOrDefault(l.LineNo);

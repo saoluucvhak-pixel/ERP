@@ -68,11 +68,6 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
     public async Task<CommercialInvoice> CreateAsync(SessionContext ctx, InvoiceInput input)
     {
         ctx.Require(Permissions.InvoiceDocument);
-        if (input.Lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Hóa đơn chưa có dòng.");
-        if (!input.AwaitIssue && (string.IsNullOrWhiteSpace(input.InvoiceNo) || string.IsNullOrWhiteSpace(input.InvoiceSeries)))
-            throw new DomainException(ErrorCodes.ValidationFailed, "Phải nhập ký hiệu và số hóa đơn.");
-        if (string.IsNullOrWhiteSpace(input.Description)) throw new DomainException(ErrorCodes.ValidationFailed, "Diễn giải bắt buộc.");
-        if (input.AwaitIssue && input.Kind != InvoiceKind.Sales) throw new DomainException(ErrorCodes.ValidationFailed, "Chỉ hóa đơn bán do công ty phát hành; hóa đơn mua nhận từ nhà cung cấp.");
         return await db.InTransactionAsync(async () =>
         {
             if (input.ReplacesInvoiceId is { } replaced)
@@ -84,46 +79,107 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                 if (await db.CommercialInvoices.AnyAsync(i => i.ReplacesInvoiceId == replaced && i.Status == InvoiceStatus.Draft))
                     throw new DomainException(ErrorCodes.DuplicateSource, $"Hóa đơn {orig.Number} đã có hóa đơn thay thế đang chờ; hủy bản đó trước.");
             }
-            if (!await db.BusinessPartners.AnyAsync(p => p.Id == input.PartnerId && p.CompanyId == ctx.CompanyId))
-                throw new DomainException(ErrorCodes.PartnerWrongCompany, "Đối tượng không thuộc công ty.");
-            var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
-            var (currency, rate, curDp, funcDp) = await CurrencyAsync(company, input.Currency, input.ExchangeRate);
-            if (!input.AwaitIssue) await CheckDuplicateAsync(ctx.CompanyId, input.Kind, input.PartnerId, input.InvoiceSeries.Trim(), input.InvoiceNo.Trim(), null);
-
-            var fy = await db.FiscalYears.AsNoTracking().FirstOrDefaultAsync(f => f.CompanyId == ctx.CompanyId && f.StartDate <= input.PostingDate && f.EndDate >= input.PostingDate)
-                     ?? throw new DomainException(ErrorCodes.FiscalYearNotFound, $"Không có năm tài chính chứa ngày {input.PostingDate.Vn()}.");
-            // Chiết khấu thanh toán: lấy điều khoản nhập tay, nếu để trống thì điền sẵn theo đối tượng.
-            var partnerTerms = await db.BusinessPartners.AsNoTracking().Where(p => p.Id == input.PartnerId).Select(p => new { p.PaymentDiscountPercent, p.PaymentDiscountDays, p.PaymentDiscountOptions }).FirstAsync();
-            var inheritsTerms = input.PaymentDiscountPercent is null && input.PaymentDiscountDays is null;
-            var discOptions = string.IsNullOrWhiteSpace(input.PaymentDiscountOptions) ? (inheritsTerms ? partnerTerms.PaymentDiscountOptions : null) : input.PaymentDiscountOptions.Trim();
-            var discPct = input.PaymentDiscountPercent ?? (input.PaymentDiscountDays is null ? partnerTerms.PaymentDiscountPercent : null);
-            var discDays = input.PaymentDiscountDays ?? (input.PaymentDiscountPercent is null ? partnerTerms.PaymentDiscountDays : null);
-            if ((discPct is null) != (discDays is null)) throw new DomainException(ErrorCodes.ValidationFailed, "Chiết khấu thanh toán phải nhập đủ cả tỷ lệ % và số ngày.");
-            if (discPct is { } dp0 && (dp0 <= 0 || dp0 > 100 || discDays is < 1 or > 365)) throw new DomainException(ErrorCodes.ValidationFailed, "Chiết khấu thanh toán: tỷ lệ lớn hơn 0 đến 100%, số ngày từ 1 đến 365.");
-            _ = PaymentTerms.From(discPct, discDays, discOptions);   // kiểm tra hợp lệ (bậc, cơ sở, dung sai)
-            var inv = new CommercialInvoice
-            {
-                PaymentDiscountPercent = discPct, PaymentDiscountDays = discDays, PaymentDiscountOptions = discOptions, ReplacesInvoiceId = input.ReplacesInvoiceId,
-                Id = Ids.New(), CompanyId = ctx.CompanyId, Kind = input.Kind,
-                InvoiceSeries = input.AwaitIssue ? AwaitingSeries : input.InvoiceSeries.Trim(), InvoiceNo = input.AwaitIssue ? "CHO-" + Ids.New().ToString("N")[..12] : input.InvoiceNo.Trim(),
-                InvoiceDate = input.InvoiceDate, PostingDate = input.PostingDate, DueDate = input.DueDate, PartnerId = input.PartnerId,
-                Currency = currency, ExchangeRate = rate, Description = input.Description.Trim(), CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1,
-            };
+            var (inv, fy, overrides) = await BuildAsync(ctx, input, null);
             inv.Number = await NextNumberAsync(ctx.CompanyId, fy, input.Kind == InvoiceKind.Purchase ? "HDM" : "HDB");
-            var n = 0;
-            var partnerOverrides = new List<string>();
-            foreach (var l in input.Lines)
-                inv.Lines.Add(await BuildLineAsync(ctx, inv, l, ++n, curDp, funcDp, input.PartnerOverrideReason, partnerOverrides));
-            await CheckTotalsAgainstSourcesAsync(ctx.CompanyId, inv);
-            if (partnerOverrides.Count > 0) inv.PartnerOverrideReason = input.PartnerOverrideReason!.Trim();
             db.CommercialInvoices.Add(inv);
             await audit.AppendAsync(ctx.CompanyId, ctx, "invoice.create", "invoice", inv.Id.ToString(),
                 new { inv.Number, inv.Kind, inv.InvoiceSeries, inv.InvoiceNo, total = inv.Lines.Sum(x => x.FunctionalAmount + x.VatAmount) });
-            if (partnerOverrides.Count > 0)
-                await audit.AppendAsync(ctx.CompanyId, ctx, "invoice.partner_override", "invoice", inv.Id.ToString(), new { inv.Number, reason = input.PartnerOverrideReason!.Trim(), documents = partnerOverrides });
+            await AuditOverridesAsync(ctx, inv, overrides);
             await db.SaveChangesAsync();
             return inv;
         });
+    }
+
+    /// <summary>
+    /// Sửa hóa đơn nháp đúng ID và số nội bộ: tính lại toàn bộ tiền, thuế; phần còn lập được của nguồn loại chính hóa đơn này ra. Hóa đơn đang phát hành điện tử, điều chỉnh, thay thế không sửa ở đây.
+    /// Người sửa thành người lập để kiểm soát hai người không bị lách.
+    /// </summary>
+    public async Task<CommercialInvoice> UpdateDraftAsync(SessionContext ctx, Guid invoiceId, long expectedRowVersion, InvoiceInput input)
+    {
+        ctx.Require(Permissions.InvoiceDocument);
+        return await db.InTransactionAsync(async () =>
+        {
+            var inv = await db.CommercialInvoices.Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == ctx.CompanyId)
+                      ?? throw new DomainException(ErrorCodes.NotFound, "Hóa đơn không tồn tại.");
+            RowVersionCheck.Require(expectedRowVersion, inv.RowVersion, $"Hóa đơn {inv.Number}");
+            if (inv.Status != InvoiceStatus.Draft) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} không còn là nháp; hóa đơn đã ghi sổ thì điều chỉnh, thay thế hoặc đảo.");
+            if (inv.Purpose != InvoicePurpose.Normal || inv.ReplacesInvoiceId is not null)
+                throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} là hóa đơn điều chỉnh hoặc thay thế, tính từ hóa đơn gốc; hủy nháp rồi lập lại từ hóa đơn gốc.");
+            if (input.Kind != inv.Kind || input.ReplacesInvoiceId is not null) throw new DomainException(ErrorCodes.ValidationFailed, "Không đổi được chiều mua / bán hay loại của hóa đơn; hãy hủy và lập hóa đơn mới.");
+            var issued = await db.EInvoiceDocuments.Where(d => d.InvoiceId == inv.Id && d.CompanyId == ctx.CompanyId).ToListAsync();
+            if (issued.Any(d => d.Status != Hak.Domain.Tax.EInvoiceDocStatus.Rejected))
+                throw new DomainException(ErrorCodes.InvalidStateTransition, "Hóa đơn đang phát hành hoặc đã phát hành điện tử; đối soát kết quả trước, nội dung đã gửi không được sửa.");
+            var (next, fy, overrides) = await BuildAsync(ctx, input, inv);
+            if (inv.PostingDate < fy.StartDate || inv.PostingDate > fy.EndDate)
+                throw new DomainException(ErrorCodes.ValidationFailed, "Không chuyển hóa đơn sang năm tài chính khác (số chứng từ theo năm).");
+            var before = Snapshot(inv);
+            db.CommercialInvoiceLines.RemoveRange(inv.Lines);
+            db.Entry(inv).CurrentValues.SetValues(next);
+            inv.Lines = next.Lines;
+            db.CommercialInvoiceLines.AddRange(inv.Lines);
+            foreach (var d in issued) d.IssueDate = inv.InvoiceDate;   // lần phát hành bị từ chối sẽ gửi lại theo nội dung đã sửa
+            await audit.AppendAsync(ctx.CompanyId, ctx, "invoice.update", "invoice", inv.Id.ToString(), new { inv.Number, before, after = Snapshot(inv) }, inv.RowVersion);
+            await AuditOverridesAsync(ctx, inv, overrides);
+            await db.SaveChangesAsync();
+            return inv;
+        });
+    }
+
+    private static object Snapshot(CommercialInvoice i) => new
+    {
+        i.PartnerId, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PostingDate, i.DueDate, i.Currency, i.ExchangeRate, i.Description, i.PaymentDiscountPercent, i.PaymentDiscountDays,
+        lines = i.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.StockDocumentId, l.StockLineNo, l.StockQuantity, l.BasisQuantity, l.UnitPrice, l.Amount, l.VatRate, l.VatAmount, l.AccountId }).ToList(),
+    };
+
+    private async Task AuditOverridesAsync(SessionContext ctx, CommercialInvoice inv, List<string> documents)
+    {
+        if (documents.Count > 0)
+            await audit.AppendAsync(ctx.CompanyId, ctx, "invoice.partner_override", "invoice", inv.Id.ToString(), new { inv.Number, reason = inv.PartnerOverrideReason, documents });
+    }
+
+    /// <summary>Kiểm tra đầu vào và dựng hóa đơn (chưa gắn vào DbContext). <paramref name="existing"/>: hóa đơn nháp đang sửa, giữ ID, số nội bộ và số tạm chờ phát hành.</summary>
+    private async Task<(CommercialInvoice Invoice, FiscalYear Year, List<string> Overrides)> BuildAsync(SessionContext ctx, InvoiceInput input, CommercialInvoice? existing)
+    {
+        if (input.Lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Hóa đơn chưa có dòng.");
+        if (!input.AwaitIssue && (string.IsNullOrWhiteSpace(input.InvoiceNo) || string.IsNullOrWhiteSpace(input.InvoiceSeries)))
+            throw new DomainException(ErrorCodes.ValidationFailed, "Phải nhập ký hiệu và số hóa đơn.");
+        if (string.IsNullOrWhiteSpace(input.Description)) throw new DomainException(ErrorCodes.ValidationFailed, "Diễn giải bắt buộc.");
+        if (input.AwaitIssue && input.Kind != InvoiceKind.Sales) throw new DomainException(ErrorCodes.ValidationFailed, "Chỉ hóa đơn bán do công ty phát hành; hóa đơn mua nhận từ nhà cung cấp.");
+        if (!await db.BusinessPartners.AnyAsync(p => p.Id == input.PartnerId && p.CompanyId == ctx.CompanyId))
+            throw new DomainException(ErrorCodes.PartnerWrongCompany, "Đối tượng không thuộc công ty.");
+        var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
+        var (currency, rate, curDp, funcDp) = await CurrencyAsync(company, input.Currency, input.ExchangeRate);
+        if (!input.AwaitIssue) await CheckDuplicateAsync(ctx.CompanyId, input.Kind, input.PartnerId, input.InvoiceSeries.Trim(), input.InvoiceNo.Trim(), existing?.Id);
+
+        var fy = await db.FiscalYears.AsNoTracking().FirstOrDefaultAsync(f => f.CompanyId == ctx.CompanyId && f.StartDate <= input.PostingDate && f.EndDate >= input.PostingDate)
+                 ?? throw new DomainException(ErrorCodes.FiscalYearNotFound, $"Không có năm tài chính chứa ngày {input.PostingDate.Vn()}.");
+        // Chiết khấu thanh toán: lấy điều khoản nhập tay, nếu để trống thì điền sẵn theo đối tượng.
+        var partnerTerms = await db.BusinessPartners.AsNoTracking().Where(p => p.Id == input.PartnerId).Select(p => new { p.PaymentDiscountPercent, p.PaymentDiscountDays, p.PaymentDiscountOptions }).FirstAsync();
+        var inheritsTerms = input.PaymentDiscountPercent is null && input.PaymentDiscountDays is null;
+        var discPct = input.PaymentDiscountPercent ?? (input.PaymentDiscountDays is null ? partnerTerms.PaymentDiscountPercent : null);
+        var discDays = input.PaymentDiscountDays ?? (input.PaymentDiscountPercent is null ? partnerTerms.PaymentDiscountDays : null);
+        // Sửa nháp mà không đổi tỷ lệ, số ngày thì giữ phần mở rộng (bậc, cơ sở, dung sai) đã chụp khi lập.
+        var sameTerms = existing is not null && !inheritsTerms && (discPct, discDays) == (existing.PaymentDiscountPercent, existing.PaymentDiscountDays);
+        var discOptions = !string.IsNullOrWhiteSpace(input.PaymentDiscountOptions) ? input.PaymentDiscountOptions.Trim() : inheritsTerms ? partnerTerms.PaymentDiscountOptions : sameTerms ? existing!.PaymentDiscountOptions : null;
+        if ((discPct is null) != (discDays is null)) throw new DomainException(ErrorCodes.ValidationFailed, "Chiết khấu thanh toán phải nhập đủ cả tỷ lệ % và số ngày.");
+        if (discPct is { } dp0 && (dp0 <= 0 || dp0 > 100 || discDays is < 1 or > 365)) throw new DomainException(ErrorCodes.ValidationFailed, "Chiết khấu thanh toán: tỷ lệ lớn hơn 0 đến 100%, số ngày từ 1 đến 365.");
+        _ = PaymentTerms.From(discPct, discDays, discOptions);   // kiểm tra hợp lệ (bậc, cơ sở, dung sai)
+        var keepsTemp = existing?.InvoiceSeries == AwaitingSeries;
+        var inv = new CommercialInvoice
+        {
+            PaymentDiscountPercent = discPct, PaymentDiscountDays = discDays, PaymentDiscountOptions = discOptions, ReplacesInvoiceId = input.ReplacesInvoiceId,
+            Id = existing?.Id ?? Ids.New(), CompanyId = ctx.CompanyId, Kind = input.Kind, Number = existing?.Number ?? "",
+            InvoiceSeries = input.AwaitIssue ? AwaitingSeries : input.InvoiceSeries.Trim(),
+            InvoiceNo = !input.AwaitIssue ? input.InvoiceNo.Trim() : keepsTemp ? existing!.InvoiceNo : "CHO-" + Ids.New().ToString("N")[..12],
+            InvoiceDate = input.InvoiceDate, PostingDate = input.PostingDate, DueDate = input.DueDate, PartnerId = input.PartnerId,
+            Currency = currency, ExchangeRate = rate, Description = input.Description.Trim(), CreatedAt = existing?.CreatedAt ?? clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = (existing?.RowVersion ?? 0) + 1,
+        };
+        var overrides = new List<string>();
+        foreach (var l in input.Lines)
+            inv.Lines.Add(await BuildLineAsync(ctx, inv, l, inv.Lines.Count + 1, curDp, funcDp, input.PartnerOverrideReason, overrides));
+        await CheckTotalsAgainstSourcesAsync(ctx.CompanyId, inv);
+        if (overrides.Count > 0) inv.PartnerOverrideReason = input.PartnerOverrideReason!.Trim();
+        return (inv, fy, overrides);
     }
 
     /// <summary>
@@ -509,15 +565,15 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             // Phiếu kho (kể cả phiếu không có đơn) phải cùng đối tượng với hóa đơn; phiếu không ghi đối tượng thì không có gì để so.
             if (doc.PartnerId is { } docPartner && docPartner != inv.PartnerId)
             {
-                // Ngoại lệ: người có quyền invoice.partner_override ghi lý do thì được lập; mọi trường hợp khác bị chặn. Ngoại lệ được ghi nhật ký ở CreateAsync.
+                // Ngoại lệ: người có quyền invoice.partner_override ghi lý do thì được lập; mọi trường hợp khác bị chặn. Ngoại lệ được ghi nhật ký khi lưu.
                 if (string.IsNullOrWhiteSpace(partnerOverrideReason) || partnerOverrides is null)
                     throw new DomainException(ErrorCodes.PartnerMismatch, $"Dòng {lineNo}: phiếu {doc.Number} thuộc đối tượng khác với đối tượng của hóa đơn.");
                 ctx.Require(Permissions.InvoicePartnerOverride);
                 partnerOverrides.Add(doc.Number);
             }
-            line.StockQuantity = l.StockQuantity ?? sl.Quantity - await InvoicedQuantityAsync(ctx.CompanyId, doc.Id, sl.LineNo, null, inv.ReplacesInvoiceId);
+            line.StockQuantity = l.StockQuantity ?? sl.Quantity - await InvoicedQuantityAsync(ctx.CompanyId, doc.Id, sl.LineNo, inv.Id, inv.ReplacesInvoiceId);
             if (line.StockQuantity <= 0) throw new DomainException(ErrorCodes.OverInvoiced, $"Dòng {lineNo}: phiếu {doc.Number} dòng {sl.LineNo} đã lập hóa đơn đủ.");
-            await CheckRemainingAsync(ctx.CompanyId, doc.Id, doc.Number, sl.LineNo, sl.Quantity, line.StockQuantity.Value, null, inv.ReplacesInvoiceId);
+            await CheckRemainingAsync(ctx.CompanyId, doc.Id, doc.Number, sl.LineNo, sl.Quantity, line.StockQuantity.Value, inv.Id, inv.ReplacesInvoiceId);
 
             if (l.Basis == PricingBasis.Bdmt)
             {
@@ -551,7 +607,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             if (service is not null)
             {
                 line.ItemId = service.Id;
-                await ServiceAcceptanceService.CheckInvoiceAgainstAcceptanceAsync(db, svcOrder!.Id, l.OrderLineNo!.Value, svcOrder.Number, q, inv.ReplacesInvoiceId);
+                await ServiceAcceptanceService.CheckInvoiceAgainstAcceptanceAsync(db, svcOrder!.Id, l.OrderLineNo!.Value, svcOrder.Number, q, inv.Id, inv.ReplacesInvoiceId);
             }
             if (l.OrderId is { } oid)
             {

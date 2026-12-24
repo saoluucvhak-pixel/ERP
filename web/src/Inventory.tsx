@@ -1,14 +1,16 @@
+import { choices } from './active'
 import { PRODUCT_NAME } from './brand'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ReservationsPanel, type Reservation } from './Reservations'
 import { toAlt, toMain } from './units'
-import { api, get, post, type Period } from './api'
+import { api, get, post, put, type Period } from './api'
 import { askForm, askReversal, askText } from './ask'
 import { countStockDocs } from './stockdocs'
 import { AccountSelect, DoneMsg, ErrorBox, ExportButton, Modal, navStore, PartnerSelect, useAction, useCatalog, FlowStrip } from './common'
 import { PrintCompany, PrintJob } from './print'
 import { voucherLink, type Done } from './done'
-import { useUnsavedWhenChanged } from './unsaved'
+import { confirmDiscard, useDraftGuard } from './unsaved'
+import { stockEditLines, type Editing, type SavedStockLine, type StockEditLine } from './draftedit'
 import { useListIntent, useOpenTarget, useSourceRef } from './opentarget'
 import { useFresh } from './fresh'
 import { usePermission } from './perms'
@@ -17,10 +19,13 @@ import { addDeliverables, changeItem, dropOrderLinks, holdQuantity, orderKindOf,
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today } from './money'
 import { Who, who } from './approval'
 import { QtyInput } from './QtyInput'
+import { enterMoves } from './enternav'
+import { PasteLines } from './PasteLines'
+import type { PasteColumn } from './pastetable'
 
 interface Warehouse { id: string; code: string; name: string; policies: { method: string; effectiveFrom: string }[] }
 interface Item { id: string; code: string; name: string; unit: string; tracksDryness?: boolean; altUnit?: string | null; altFactor?: string | null }
-interface StockDoc { id: string; rowVersion: number; number: string; type: string; warehouseId: string; toWarehouseId: string | null; documentDate?: string; postingDate: string; description: string; partnerId?: string | null; status: string; voucherId: string | null; lines: { lineNo: number; itemId: string; quantity: string; amount: string | null; counterAccountId?: string | null; description?: string | null }[] }
+interface StockDoc { id: string; rowVersion: number; number: string; type: string; warehouseId: string; toWarehouseId: string | null; documentDate?: string; postingDate: string; description: string; partnerId?: string | null; status: string; voucherId: string | null; lines: SavedStockLine[] }
 
 const METHOD_VI: Record<string, string> = { Fifo: 'Nhập trước xuất trước', MovingAverage: 'Bình quân tức thời', MonthlyAverage: 'Bình quân cuối tháng' }
 const TYPE_VI: Record<string, string> = { Receipt: 'Phiếu nhập', Issue: 'Phiếu xuất', Transfer: 'Điều chuyển' }
@@ -93,8 +98,10 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   const [date, setDate] = useState(today())
   const [partnerId, setPartnerId] = useState('')
   const [description, setDescription] = useState('')
-  const [lines, setLines] = useState<StockLineDraft[]>([emptyLine()])
-  useUnsavedWhenChanged([date, partnerId, description, lines])
+  const [lines, setLines] = useState<StockEditLine[]>([emptyLine()])
+  const [dirty, markSaved] = useDraftGuard([date, partnerId, description, lines])
+  const [editing, setEditing] = useState<(Editing & { documentDate: string; postingDate: string }) | null>(null)
+  const form = useRef<HTMLDivElement>(null)
   const [done, setDone] = useState<Done | null>(null)
   const setInfo = (text: string) => setDone({ text })
   const { busy, error, setError, run } = useAction()
@@ -119,12 +126,12 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   useEffect(() => { load() }, [load])
   // Dòng đơn còn nhận / giao được của đúng loại phiếu và đối tượng; đổi điều kiện thì danh sách và liên kết cũ hết hiệu lực ngay.
   const orderKind = orderKindOf(type), fromOrder = useSourceRef('order'), fromHold = useSourceRef('reservation')
-  const { value: deliver, ready: orderReady, load: loadOrders } = useFresh<{ counterAccountId: string | null; lines: Deliverable[] }>(`${type}|${partnerId}`)
+  const { value: deliver, ready: orderReady, load: loadOrders } = useFresh<{ counterAccountId: string | null; lines: Deliverable[] }>(`${type}|${partnerId}|${editing?.id ?? ''}`)
   const orderLines = deliver?.lines ?? [], counter = deliver?.counterAccountId ?? ''
   const byKey = (key: string) => orderLines.find(d => orderLineKey(d) === key)
   const refreshOrders = useCallback(() => {
-    if (orderKind && partnerId) loadOrders(() => get<{ counterAccountId: string | null; lines: Deliverable[] }>(`/orders/deliverable?kind=${orderKind}&partnerId=${partnerId}`)).catch(setError)
-  }, [orderKind, partnerId, loadOrders, setError])
+    if (orderKind && partnerId) loadOrders(() => get<{ counterAccountId: string | null; lines: Deliverable[] }>(`/orders/deliverable?kind=${orderKind}&partnerId=${partnerId}${editing ? `&editing=${editing.id}` : ''}`)).catch(setError)
+  }, [orderKind, partnerId, editing, loadOrders, setError])
   useEffect(() => { refreshOrders() }, [refreshOrders])
   const applied = useRef(false)
   useEffect(() => {
@@ -160,6 +167,11 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   }, [])
   const pickPartner = (id: string) => { if (id !== partnerId) setLines(dropOrderLinks); setPartnerId(id) }
   const pickType = (t: typeof type) => { if (t !== type) setLines(dropOrderLinks); setType(t) }
+  const undo = useRef<StockEditLine[]>([])
+  const pasteColumns = useMemo<PasteColumn[]>(() => [
+    { key: 'item', label: 'Mã vật tư', aliases: ['ma hang', 'vat tu', 'ma'], kind: 'code', codes: items }, { key: 'qty', label: 'Số lượng', aliases: ['sl'], kind: 'money' },
+    ...(type === 'Receipt' ? [{ key: 'amount', label: 'Giá trị', aliases: ['thanh tien', 'so tien'], kind: 'money' as const }] : []),
+    ...(type === 'Transfer' ? [] : [{ key: 'account', label: 'TK đối ứng', aliases: ['tai khoan doi ung', 'tk'], kind: 'code' as const, codes: accounts.map(a => ({ id: a.id, code: a.code, name: a.name, isActive: a.isActive && a.isPostable })) }])], [items, accounts, type])
   const problem = type === 'Transfer' ? null : orderProblem(lines, orderLines, orderReady)
   // Phiếu xuất bán hàng đã ghi sổ, hoặc phiếu nhập từ nhà cung cấp: đi thẳng sang lập hóa đơn. Màn Hóa đơn tự kiểm tra phần còn lập được.
   const invoiceKind = (d: StockDoc): 'Sales' | 'Purchase' | null => { const p = partners.find(x => x.id === d.partnerId); return d.status !== 'Posted' || !p ? null : d.type === 'Issue' && p.isCustomer ? 'Sales' : d.type === 'Receipt' && p.isSupplier ? 'Purchase' : null }
@@ -167,20 +179,41 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   const shown = (pinned && !list.some(d => d.id === pinned.id) ? [pinned, ...list] : list).filter(d => d.id === openId || !statusFilter || d.status === statusFilter)
   const sel = (pinned && pinned.id === selId ? pinned : null) ?? list.find(d => d.id === selId) ?? null
   const setQty = (i: number, q: string) => setLines(ls => ls.map((l, j) => (j === i ? setQuantity(l, q, byKey(l.orderLine), type) : l)))
-  const upd = (i: number, p: Partial<StockLineDraft>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
+  const upd = (i: number, p: Partial<StockEditLine>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
+
+  const reset = () => { const ls = [emptyLine()]; setEditing(null); setDescription(''); setLines(ls); markSaved([date, partnerId, '', ls]) }
+  /** Sửa đúng phiếu nháp (giữ số phiếu) hoặc chép thành phiếu mới ghi ngày hôm nay, không mang theo liên kết đơn hàng. Đọc lại từ máy chủ để lấy phiên bản mới nhất. */
+  const openDraft = (id: string, copy: boolean) => {
+    if (!confirmDiscard(dirty)) return
+    run(async () => {
+      const d = await get<StockDoc>(`/stock-documents/${id}`)
+      if (!copy && d.status !== 'Draft') throw new Error(`Phiếu ${d.number} không còn là nháp. Tải lại danh sách rồi thử lại.`)
+      if (copy && d.lines.some(l => l.sourceInvoiceId)) throw new Error('Phiếu trả hàng gắn với hóa đơn gốc, không nhân bản được. Lập phiếu trả hàng mới từ hóa đơn gốc.')
+      const day = copy ? today() : d.postingDate, ls = stockEditLines(d.lines, copy)
+      setType(d.type as typeof type); setWarehouseId(d.warehouseId); setToWarehouseId(d.toWarehouseId ?? ''); setDate(day); setPartnerId(d.partnerId ?? ''); setDescription(d.description); setLines(ls)
+      setEditing(copy ? null : { id: d.id, rowVersion: d.rowVersion, number: d.number, documentDate: d.documentDate ?? d.postingDate, postingDate: d.postingDate })
+      markSaved(copy ? null : [day, d.partnerId ?? '', d.description, ls])
+      setInfo(copy ? `Đang lập phiếu mới theo ${d.number}. Liên kết đơn hàng không được chép; kiểm tra lại số lượng rồi lưu.` : `Đang sửa phiếu ${d.number}.`)
+      form.current?.scrollIntoView({ block: 'start' })
+    })
+  }
 
   const save = () => run(async () => {
     if (problem) { setError(new Error(problem)); return }
     const parsed = lines.map(l => ({ q: parseMoney(l.quantity), a: type === 'Receipt' ? parseMoney(l.amount || '0') : null }))
     if (parsed.some(p => !p.q || (type === 'Receipt' && p.a == null))) { setError(new Error('Số lượng/giá trị không hợp lệ.')); return }
-    const d = await post<StockDoc>('/stock-documents', {
-      type, warehouseId, toWarehouseId: type === 'Transfer' ? toWarehouseId : null, documentDate: date, postingDate: date, description,
+    const was = editing
+    const body = {
+      type, warehouseId, toWarehouseId: type === 'Transfer' ? toWarehouseId : null, documentDate: was && date === was.postingDate ? was.documentDate : date, postingDate: date, description,
       partnerId: type === 'Transfer' ? null : partnerId || null,
-      lines: lines.map((l, i) => ({ itemId: l.itemId, quantity: parsed[i].q, amount: parsed[i].a, counterAccountId: type === 'Transfer' ? null : l.counterAccountId || null, description: null,
+      lines: lines.map((l, i) => ({ itemId: l.itemId, quantity: parsed[i].q, amount: parsed[i].a, counterAccountId: type === 'Transfer' ? null : l.counterAccountId || null, description: l.note ?? null,
         orderId: type !== 'Transfer' && l.orderLine ? l.orderLine.split(':')[0] : null, orderLineNo: type !== 'Transfer' && l.orderLine ? Number.parseInt(l.orderLine.split(':')[1], 10) : null })),
-    })
-    setInfo(`Đã lập ${TYPE_VI[d.type]} ${d.number} (Nháp). ${Who()} có quyền ghi sổ sẽ ghi sổ phiếu.`)
-    setLines([emptyLine()]); setPinned(d); setSelId(d.id)
+    }
+    const d = was ? await put<StockDoc>(`/stock-documents/${was.id}?rowVersion=${was.rowVersion}`, body) : await post<StockDoc>('/stock-documents', body)
+    setInfo(`${was ? 'Đã lưu sửa đổi' : 'Đã lập'} ${TYPE_VI[d.type]} ${d.number} (Nháp). ${Who()} có quyền ghi sổ sẽ ghi sổ phiếu.`)
+    if (was) reset()
+    else { const ls = [emptyLine()]; setLines(ls); markSaved([date, partnerId, description, ls]) }
+    setPinned(d); setSelId(d.id)
     refreshOrders()
     await load()
   })
@@ -190,21 +223,22 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
     <>
       <ErrorBox error={error} />
       {!error && <DoneMsg done={done} />}
-      <div className="panel">
+      <div className="panel" ref={form} onKeyDown={enterMoves}>
+        {editing && <div className="toolbar"><strong>Đang sửa phiếu nháp {editing.number}</strong><button disabled={busy} onClick={() => { if (confirmDiscard(dirty)) { reset(); setDone(null) } }}>Thôi sửa</button></div>}
         <div className="form-row">
-          <label>Loại phiếu<select value={type} onChange={e => pickType(e.target.value as typeof type)}>{Object.entries(TYPE_VI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-          <label>{type === 'Transfer' ? 'Kho xuất' : 'Kho'}<select value={warehouseId} onChange={e => setWarehouseId(e.target.value)}><option value="">— chọn —</option>{warehouses.map(w => <option key={w.id} value={w.id}>{whLabel(w)}</option>)}</select></label>
-          {type === 'Transfer' && <label>Kho nhận<select value={toWarehouseId} onChange={e => setToWarehouseId(e.target.value)}><option value="">— chọn —</option>{warehouses.map(w => <option key={w.id} value={w.id}>{whLabel(w)}</option>)}</select></label>}
+          <label>Loại phiếu<select value={type} disabled={!!editing} onChange={e => pickType(e.target.value as typeof type)}>{Object.entries(TYPE_VI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label>{type === 'Transfer' ? 'Kho xuất' : 'Kho'}<select value={warehouseId} onChange={e => setWarehouseId(e.target.value)}><option value="">— chọn —</option>{choices(warehouses, warehouseId).map(w => <option key={w.id} value={w.id}>{whLabel(w)}</option>)}</select></label>
+          {type === 'Transfer' && <label>Kho nhận<select value={toWarehouseId} onChange={e => setToWarehouseId(e.target.value)}><option value="">— chọn —</option>{choices(warehouses, toWarehouseId).map(w => <option key={w.id} value={w.id}>{whLabel(w)}</option>)}</select></label>}
           <label>Ngày<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
           {type !== 'Transfer' && <label>Đối tượng<PartnerSelect partners={partners} value={partnerId} onChange={pickPartner} /></label>}
           <label style={{ flex: 1, minWidth: 200 }}>Diễn giải<input value={description} onChange={e => setDescription(e.target.value)} /></label>
-          <button className="primary" onClick={save} disabled={busy} style={{ alignSelf: 'flex-end' }}>Lưu nháp</button>
+          <button className="primary" onClick={save} disabled={busy} style={{ alignSelf: 'flex-end' }}>{editing ? 'Lưu sửa đổi' : 'Lưu nháp'}</button>
         </div>
         <table className="grid">
           <thead><tr><th>#</th><th>Vật tư</th><th className="num">Số lượng</th>{type === 'Receipt' && <th className="num">Giá trị</th>}{type !== 'Transfer' && <th>TK đối ứng</th>}{type !== 'Transfer' && <th>Theo đơn hàng</th>}<th /></tr></thead>
           <tbody>{lines.map((l, i) => (
             <tr key={i}><td>{i + 1}</td>
-              <td><select aria-label="Vật tư" value={l.itemId} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? changeItem(x, e.target.value, orderLines) : x)))}><option value="">— chọn —</option>{items.map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
+              <td><select aria-label="Vật tư" value={l.itemId} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? changeItem(x, e.target.value, orderLines) : x)))}><option value="">— chọn —</option>{choices(items, l.itemId).map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
               <td><QtyInput className="num" aria-label="Số lượng" value={l.quantity} onChange={e => setQty(i, e.target.value)} />
                 {l.orderLine && (d => d && <div className="muted">đặt {formatMoney(d.ordered)}, đã ghi sổ {formatMoney(d.posted)}{d.draft !== '0' ? `, phiếu nháp ${formatMoney(d.draft)}` : ''}, còn {formatMoney(d.outstanding)} {d.unit}</div>)(byKey(l.orderLine))}
                 {(() => { const it = items.find(x => x.id === l.itemId); if (!it?.altUnit || !it.altFactor) return null
@@ -218,6 +252,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
           </tbody>
         </table>
         <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, emptyLine()])}>+ Thêm dòng</button>
+        <PasteLines key={type} columns={pasteColumns} disabled={busy} onUndo={() => setLines(undo.current)} onAdd={rows => { undo.current = lines; setLines(ls => [...ls.filter(l => l.itemId || l.quantity.trim()), ...rows.map(r => ({ ...emptyLine(), itemId: r.cells.item.value, quantity: r.cells.qty.value, amount: r.cells.amount?.value ?? '', counterAccountId: r.cells.account?.value ?? '' }))]) }} />
         {orderKind && partnerId && orderReady && orderLines.some(d => d.outstanding !== '0' && !lines.some(l => l.orderLine === orderLineKey(d))) && <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => setLines(ls => addDeliverables(ls, orderLines, type, counter, emptyLine))}>+ Lấy các dòng đơn còn {type === 'Receipt' ? 'nhận' : 'giao'}</button>}
         {problem && <div className="msg error">{problem}</div>}
         {type === 'Receipt' && lines.some(l => l.orderLine && l.amount && l.amount === l.auto?.amount) && <p className="muted">Giá trị đang tạm tính theo đơn giá mua chưa thuế của đơn, sửa được; chênh lệch với hóa đơn được xử lý khi ghi sổ hóa đơn.</p>}
@@ -239,8 +274,10 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
             <tr key={d.id} className={d.id === selId ? 'selected' : ''} style={{ cursor: 'pointer' }} onClick={() => setSelId(d.id)}><td>{formatDate(d.postingDate)}</td><td>{d.number}</td><td>{TYPE_VI[d.type]}</td><td>{wh(d.warehouseId)}{d.toWarehouseId ? ' → ' + wh(d.toWarehouseId) : ''}</td><td>{d.description}</td>
               <td><span className="badge">{STATUS_VI[d.status] ?? d.status}</span></td>
               <td style={{ display: 'flex', gap: 4 }} onClick={e => e.stopPropagation()}>
+                {d.status === 'Draft' && <button disabled={busy} onClick={() => openDraft(d.id, false)}>Sửa</button>}
                 {d.status === 'Draft' && <button className="primary" disabled={busy} onClick={() => act(() => post(`/stock-documents/${d.id}/post?rowVersion=${d.rowVersion}`), `Đã ghi sổ ${d.number}.`)}>Ghi sổ</button>}
                 {invoiceKind(d) && <button onClick={() => navStore.go?.('trade', invoiceKind(d)!, { from: { type: 'stockDocument', id: d.id } })}>Lập hóa đơn</button>}
+                {!d.number.startsWith('DP') && <button disabled={busy} onClick={() => openDraft(d.id, true)}>Nhân bản</button>}
                 {d.status === 'Draft' && <button className="danger" onClick={async () => { const r = await askText('Lý do hủy phiếu nháp:'); if (r) act(() => post(`/stock-documents/${d.id}/cancel?rowVersion=${d.rowVersion}`, { reason: r }), `Đã hủy ${d.number}.`) }}>Hủy</button>}
                 {d.status === 'Posted' && !d.number.startsWith('DP') && <button className="danger" onClick={async () => {
                   const a = await askReversal(`phiếu ${d.number}`, d.postingDate)

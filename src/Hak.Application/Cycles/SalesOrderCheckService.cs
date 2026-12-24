@@ -57,7 +57,12 @@ public sealed class SalesOrderCheckService(HakDbContext db, SettlementService se
             }
             return Math.Round(basisQty * l.UnitPrice * (100 - (l.DiscountPercent ?? 0)) / 100m * (1 + (l.VatRate ?? 0) / 100m), 0, MidpointRounding.AwayFromZero);   // giá trị đơn sau chiết khấu thương mại
         }
-        var value = order.Lines.Sum(l => Money(l, l.Quantity));
+        // Đơn thu hồi rồi xác nhận lại: phần đã lập hóa đơn ghi sổ nằm trong phải thu, không cộng lần nữa vào giá trị đơn.
+        var invoiced = (await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
+                               where l.OrderId == order.Id && l.OrderLineNo != null && i.Status == InvoiceStatus.Posted && i.Purpose == InvoicePurpose.Normal
+                               select new { Line = l.OrderLineNo!.Value, Quantity = l.StockQuantity ?? l.BasisQuantity }).ToListAsync())
+            .GroupBy(x => x.Line).ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
+        var value = order.Lines.Sum(l => Money(l, Math.Max(0, l.Quantity - invoiced.GetValueOrDefault(l.LineNo))));
         decimal balance = 0, overdue = 0, deliveredNotInvoiced = 0, commitments = 0;
         string? note = null;
         var applied = creditLimit is not null && order.Currency is null;

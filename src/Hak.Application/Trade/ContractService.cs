@@ -219,13 +219,13 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
         return await RowsAsync(rows);
     }
 
-    public async Task<ContractView> GetAsync(SessionContext ctx, Guid id)
+    public async Task<ContractView> GetAsync(SessionContext ctx, Guid id, Guid? editingOrder = null)
     {
         ctx.Require(Permissions.ReportView);
         var c = await db.Contracts.AsNoTracking().Include(x => x.Lines).Include(x => x.Milestones).FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId)
                 ?? throw new DomainException(ErrorCodes.NotFound, "Hợp đồng không tồn tại.");
         var header = (await RowsAsync([c]))[0];
-        var ordered = await OrderedByItemAsync(c.Id);
+        var ordered = await OrderedByItemAsync(c.Id, editingOrder);
         var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
         var lines = c.Lines.OrderBy(l => l.LineNo).Select(l =>
         {
@@ -361,10 +361,10 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
         => await db.Contracts.Include(c => c.Lines).Include(c => c.Milestones).FirstOrDefaultAsync(c => c.Id == id && c.CompanyId == ctx.CompanyId)
            ?? throw new DomainException(ErrorCodes.NotFound, "Hợp đồng không tồn tại.");
 
-    private async Task<Dictionary<Guid, (decimal Qty, decimal Amount)>> OrderedByItemAsync(Guid contractId)
+    private async Task<Dictionary<Guid, (decimal Qty, decimal Amount)>> OrderedByItemAsync(Guid contractId, Guid? exceptOrder = null)
     {
         var lines = await (from l in db.TradeOrderLines join o in db.TradeOrders on l.OrderId equals o.Id
-                           where o.ContractId == contractId && o.Status != OrderStatus.Cancelled select new { l.ItemId, l.Quantity, l.UnitPrice }).AsNoTracking().ToListAsync();
+                           where o.ContractId == contractId && o.Status != OrderStatus.Cancelled && (exceptOrder == null || o.Id != exceptOrder) select new { l.ItemId, l.Quantity, l.UnitPrice }).AsNoTracking().ToListAsync();
         return lines.GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => (g.Sum(x => x.Quantity), g.Sum(x => x.Quantity * x.UnitPrice)));
     }
 

@@ -311,6 +311,27 @@ public class SettlementTests
         Assert.Equal(700m, r.OpenObligations);
     }
 
+    /// <summary>UX17: 0, 1, 30, 31, 60, 61, 90, 91 ngày và chưa có hạn, mỗi khoản đúng một nhóm, tổng khớp khoản mở.</summary>
+    [Fact]
+    public async Task Aging_BoundaryDays_AndMissingDueDate_EachFallInExactlyOneGroup()
+    {
+        var (h, s) = await SetupAsync();
+        using var _h = h; using var _s = s;
+        var amount = 1m;
+        foreach (var days in new[] { -1, 0, 1, 30, 31, 60, 61, 90 })
+        {
+            await h.PostedAsync(s, Invoice(h, amount, new(2026, 1, 1), due: Mar31.AddDays(-days)));
+            amount *= 2;
+        }
+        await h.PostedAsync(s, Invoice(h, 256, new(2026, 1, 2), due: Mar31.AddDays(-91)));
+        await h.PostedAsync(s, Invoice(h, 512, new(2026, 1, 2)));
+        var r = Assert.Single((await s.Settlement.AgingAsync(h.Auditor, h.Acc["AR"], Mar31)).Rows);
+        Assert.Equal((1m, 2m, 512m), (r.NotDue, r.DueToday, r.NoDueDate));
+        Assert.Equal([4m + 8, 16m + 32, 64m + 128, 256m], r.Buckets.ToArray());
+        Assert.Equal(1023m, r.NotDue + r.DueToday + r.NoDueDate + r.Buckets.Sum());
+        Assert.Equal(1023m, r.OpenObligations);
+    }
+
     [Fact]
     public async Task AllocateMany_SplitsOneReceiptAcrossInvoices_Atomically_WithoutNewMoneyOrJournal()
     {

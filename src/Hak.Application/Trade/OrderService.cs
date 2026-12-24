@@ -40,47 +40,15 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
     public async Task<TradeOrder> CreateAsync(SessionContext ctx, OrderInput input)
     {
         ctx.Require(Permissions.InvoiceDocument);
-        if (input.Lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Đơn hàng chưa có dòng.");
-        if (string.IsNullOrWhiteSpace(input.Description)) throw new DomainException(ErrorCodes.ValidationFailed, "Diễn giải bắt buộc.");
-        if (input.OverDeliveryTolerancePercent is < 0 or > 100) throw new DomainException(ErrorCodes.ValidationFailed, "Dung sai giao vượt từ 0 đến 100%.");
         return await db.InTransactionAsync(async () =>
         {
-            var partner = await db.BusinessPartners.AsNoTracking().FirstOrDefaultAsync(p => p.Id == input.PartnerId && p.CompanyId == ctx.CompanyId)
-                          ?? throw new DomainException(ErrorCodes.PartnerWrongCompany, "Đối tượng không thuộc công ty.");
-            if (input.Kind == InvoiceKind.Purchase) RequireApprovedSupplier(partner);
-            if (input.Currency is { } cur && !await db.Currencies.AnyAsync(c => c.Code == cur))
-                throw new DomainException(ErrorCodes.ValidationFailed, $"Đồng tiền {cur} chưa khai báo.");
-            string? contractNo = input.ContractNo;
-            if (input.ContractId is { } cid)
-            {
-                await ContractControl.ValidateCallOffAsync(db, ctx.CompanyId, cid, input.Kind, input.PartnerId, input.OrderDate, input.Lines);
-                contractNo = await db.Contracts.AsNoTracking().Where(c => c.Id == cid).Select(c => c.Code).FirstAsync();
-            }
-            var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
-            var fy = await db.FiscalYears.AsNoTracking().FirstOrDefaultAsync(f => f.CompanyId == ctx.CompanyId && f.StartDate <= input.OrderDate && f.EndDate >= input.OrderDate)
-                     ?? throw new DomainException(ErrorCodes.FiscalYearNotFound, $"Không có năm tài chính chứa ngày {input.OrderDate.Vn()}.");
+            var (contractNo, fy, lines) = await BuildAsync(ctx, input, null);
             var order = new TradeOrder
             {
-                Id = Ids.New(), CompanyId = ctx.CompanyId, Kind = input.Kind, PartnerId = input.PartnerId, ContractNo = contractNo, ContractId = input.ContractId, OrderDate = input.OrderDate,
-                ExpectedDate = input.ExpectedDate, Currency = input.Currency, Description = input.Description.Trim(),
-                OverDeliveryTolerancePercent = input.OverDeliveryTolerancePercent, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1,
+                Id = Ids.New(), CompanyId = ctx.CompanyId, Kind = input.Kind, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1,
                 Number = await NextNumberAsync(ctx.CompanyId, fy, input.Kind == InvoiceKind.Purchase ? "DMH" : "DBH"),
             };
-            var n = 0;
-            foreach (var l in input.Lines)
-            {
-                n++;
-                if (!items.TryGetValue(l.ItemId, out var item) || !item.IsActive) throw new DomainException(ErrorCodes.NotFound, $"Dòng {n}: vật tư không tồn tại.");
-                if (l.Quantity <= 0 || !MoneyMath.HasAtMostDecimals(l.Quantity, MoneyMath.StorageScale)) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: số lượng không hợp lệ.");
-                if (l.UnitPrice < 0 || !MoneyMath.HasAtMostDecimals(l.UnitPrice, MoneyMath.StorageScale)) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: đơn giá không hợp lệ.");
-                if (l.Basis == PricingBasis.Bdmt && !item.TracksDryness) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: vật tư {item.Code} không theo dõi BDMT.");
-                if (l.DiscountPercent is { } dp && (dp < 0 || dp > 100 || !MoneyMath.HasAtMostDecimals(dp, 4))) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: tỷ lệ chiết khấu từ 0 đến 100%, tối đa 4 chữ số thập phân.");
-                order.Lines.Add(new TradeOrderLine
-                {
-                    Id = Ids.New(), OrderId = order.Id, CompanyId = ctx.CompanyId, LineNo = n, ItemId = l.ItemId, Quantity = l.Quantity, Basis = l.Basis,
-                    UnitPrice = l.UnitPrice, VatRate = l.VatRate, Description = l.Description, DiscountPercent = l.DiscountPercent is > 0 ? l.DiscountPercent : null,
-                });
-            }
+            Apply(order, input, contractNo, lines);
             db.TradeOrders.Add(order);
             await audit.AppendAsync(ctx.CompanyId, ctx, "order.create", "order", order.Id.ToString(), new { order.Number, order.Kind, lines = order.Lines.Count });
             await db.SaveChangesAsync();
@@ -89,10 +57,139 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
     }
 
     /// <summary>
+    /// Sửa đơn nháp đúng ID và số đơn. Đơn thu hồi sau khi đã nhận / giao một phần chỉ sửa được phần chưa thực hiện: dòng đã có chứng từ giữ vật tư và không giảm dưới lượng đã dùng.
+    /// Người sửa thành người lập (như chứng từ kế toán) để kiểm soát hai người không bị lách.
+    /// </summary>
+    public async Task<TradeOrder> UpdateDraftAsync(SessionContext ctx, Guid id, long expectedRowVersion, OrderInput input)
+    {
+        ctx.Require(Permissions.InvoiceDocument);
+        return await db.InTransactionAsync(async () =>
+        {
+            var order = await LoadAsync(ctx, id);
+            RowVersionCheck.Require(expectedRowVersion, order.RowVersion, $"Đơn {order.Number}");
+            if (order.Status != OrderStatus.Draft)
+                throw new DomainException(ErrorCodes.InvalidStateTransition, $"Đơn {order.Number} đang ở trạng thái {order.Status}; thu hồi xác nhận trước khi sửa.");
+            if (input.Kind != order.Kind) throw new DomainException(ErrorCodes.ValidationFailed, "Không đổi được chiều mua / bán của đơn; hãy hủy và lập đơn mới.");
+            var (contractNo, fy, lines) = await BuildAsync(ctx, input, order.Id);
+            if (order.OrderDate < fy.StartDate || order.OrderDate > fy.EndDate)
+                throw new DomainException(ErrorCodes.ValidationFailed, "Không chuyển đơn sang năm tài chính khác (số đơn theo năm).");
+            CheckAgainstUsed(order, input, lines, await UsedLinesAsync(order.Id));
+            var before = Snapshot(order);
+            order.CreatedBy = ctx.UserId;
+            db.TradeOrderLines.RemoveRange(order.Lines);
+            Apply(order, input, contractNo, lines);
+            db.TradeOrderLines.AddRange(order.Lines);
+            order.RowVersion++;
+            await audit.AppendAsync(ctx.CompanyId, ctx, "order.update", "order", order.Id.ToString(), new { order.Number, before, after = Snapshot(order) }, order.RowVersion);
+            await db.SaveChangesAsync();
+            return order;
+        });
+    }
+
+    /// <summary>Kiểm tra đầu vào và dựng các dòng đơn; không đụng tới bản ghi nào để lỗi giữa chừng không để lại gì.</summary>
+    private async Task<(string? ContractNo, FiscalYear Year, List<TradeOrderLine> Lines)> BuildAsync(SessionContext ctx, OrderInput input, Guid? self)
+    {
+        if (input.Lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Đơn hàng chưa có dòng.");
+        if (string.IsNullOrWhiteSpace(input.Description)) throw new DomainException(ErrorCodes.ValidationFailed, "Diễn giải bắt buộc.");
+        if (input.OverDeliveryTolerancePercent is < 0 or > 100) throw new DomainException(ErrorCodes.ValidationFailed, "Dung sai giao vượt từ 0 đến 100%.");
+        var partner = await db.BusinessPartners.AsNoTracking().FirstOrDefaultAsync(p => p.Id == input.PartnerId && p.CompanyId == ctx.CompanyId)
+                      ?? throw new DomainException(ErrorCodes.PartnerWrongCompany, "Đối tượng không thuộc công ty.");
+        if (input.Kind == InvoiceKind.Purchase) RequireApprovedSupplier(partner);
+        if (input.Currency is { } cur && !await db.Currencies.AnyAsync(c => c.Code == cur))
+            throw new DomainException(ErrorCodes.ValidationFailed, $"Đồng tiền {cur} chưa khai báo.");
+        string? contractNo = input.ContractNo;
+        if (input.ContractId is { } cid)
+        {
+            await ContractControl.ValidateCallOffAsync(db, ctx.CompanyId, cid, input.Kind, input.PartnerId, input.OrderDate, input.Lines, self);
+            contractNo = await db.Contracts.AsNoTracking().Where(c => c.Id == cid).Select(c => c.Code).FirstAsync();
+        }
+        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
+        var fy = await db.FiscalYears.AsNoTracking().FirstOrDefaultAsync(f => f.CompanyId == ctx.CompanyId && f.StartDate <= input.OrderDate && f.EndDate >= input.OrderDate)
+                 ?? throw new DomainException(ErrorCodes.FiscalYearNotFound, $"Không có năm tài chính chứa ngày {input.OrderDate.Vn()}.");
+        var lines = new List<TradeOrderLine>();
+        foreach (var l in input.Lines)
+        {
+            var n = lines.Count + 1;
+            if (!items.TryGetValue(l.ItemId, out var item) || !item.IsActive) throw new DomainException(ErrorCodes.NotFound, $"Dòng {n}: vật tư không tồn tại.");
+            if (l.Quantity <= 0 || !MoneyMath.HasAtMostDecimals(l.Quantity, MoneyMath.StorageScale)) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: số lượng không hợp lệ.");
+            if (l.UnitPrice < 0 || !MoneyMath.HasAtMostDecimals(l.UnitPrice, MoneyMath.StorageScale)) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: đơn giá không hợp lệ.");
+            if (l.Basis == PricingBasis.Bdmt && !item.TracksDryness) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: vật tư {item.Code} không theo dõi BDMT.");
+            if (l.DiscountPercent is { } dp && (dp < 0 || dp > 100 || !MoneyMath.HasAtMostDecimals(dp, 4))) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: tỷ lệ chiết khấu từ 0 đến 100%, tối đa 4 chữ số thập phân.");
+            lines.Add(new TradeOrderLine
+            {
+                Id = Ids.New(), CompanyId = ctx.CompanyId, LineNo = n, ItemId = l.ItemId, Quantity = l.Quantity, Basis = l.Basis,
+                UnitPrice = l.UnitPrice, VatRate = l.VatRate, Description = l.Description, DiscountPercent = l.DiscountPercent is > 0 ? l.DiscountPercent : null,
+            });
+        }
+        return (contractNo, fy, lines);
+    }
+
+    private static void Apply(TradeOrder o, OrderInput input, string? contractNo, List<TradeOrderLine> lines)
+    {
+        o.PartnerId = input.PartnerId; o.ContractNo = contractNo; o.ContractId = input.ContractId; o.OrderDate = input.OrderDate; o.ExpectedDate = input.ExpectedDate;
+        o.Currency = input.Currency; o.Description = input.Description.Trim(); o.OverDeliveryTolerancePercent = input.OverDeliveryTolerancePercent;
+        foreach (var l in lines) l.OrderId = o.Id;
+        o.Lines = lines;
+    }
+
+    private static object Snapshot(TradeOrder o) => new
+    {
+        o.PartnerId, o.OrderDate, o.ExpectedDate, o.Currency, o.ContractId, o.Description, o.OverDeliveryTolerancePercent,
+        lines = o.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, l.UnitPrice, l.Basis, l.VatRate, l.DiscountPercent }).ToList(),
+    };
+
+    /// <summary>Lượng của từng dòng đơn đã nằm trên chứng từ còn hiệu lực (kể cả nháp). Hai bước nối tiếp (lệnh bán → phiếu xuất) cùng một lượng nên lấy số lớn nhất, không cộng.</summary>
+    private async Task<Dictionary<int, (decimal Quantity, bool Invoiced)>> UsedLinesAsync(Guid orderId)
+    {
+        var stock = await (from l in db.StockDocumentLines join d in db.StockDocuments on l.DocumentId equals d.Id
+                           where l.OrderId == orderId && l.OrderLineNo != null && (d.Status == StockDocumentStatus.Draft || d.Status == StockDocumentStatus.Posted)
+                           select new { Line = l.OrderLineNo!.Value, l.Quantity }).ToListAsync();
+        var dispatched = await (from l in db.SalesDispatchLines join d in db.SalesDispatchOrders on l.DispatchOrderId equals d.Id
+                                where d.OrderId == orderId && d.Status != Hak.Domain.Cycles.DispatchOrderStatus.Cancelled select new { Line = l.OrderLineNo, l.Quantity }).ToListAsync();
+        var accepted = await (from l in db.ServiceAcceptanceLines join a in db.ServiceAcceptances on l.AcceptanceId equals a.Id
+                              where a.OrderId == orderId && a.Status != ApprovalStatus.Rejected select new { Line = l.OrderLineNo, l.Quantity }).ToListAsync();
+        var invoiced = await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
+                              where l.OrderId == orderId && l.OrderLineNo != null && i.Purpose == InvoicePurpose.Normal && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted)
+                              select new { Line = l.OrderLineNo!.Value, Quantity = l.StockQuantity ?? l.BasisQuantity }).ToListAsync();
+        var used = new Dictionary<int, (decimal Quantity, bool Invoiced)>();
+        foreach (var step in new[] { stock, dispatched, accepted, invoiced })
+            foreach (var g in step.GroupBy(x => x.Line))
+                used[g.Key] = (Math.Max(used.GetValueOrDefault(g.Key).Quantity, g.Sum(x => x.Quantity)), used.GetValueOrDefault(g.Key).Invoiced || step == invoiced);
+        return used;
+    }
+
+    private static void CheckAgainstUsed(TradeOrder order, OrderInput input, List<TradeOrderLine> lines, Dictionary<int, (decimal Quantity, bool Invoiced)> used)
+    {
+        if (used.Count == 0) return;
+        if (input.PartnerId != order.PartnerId || input.Currency != order.Currency)
+            throw new DomainException(ErrorCodes.OrderMismatch, $"Đơn {order.Number} đã có phiếu kho, nghiệm thu hoặc hóa đơn nên không đổi được đối tượng và loại tiền.");
+        var tolerance = 1 + input.OverDeliveryTolerancePercent / 100m;
+        foreach (var (no, u) in used.OrderBy(x => x.Key))
+        {
+            var old = order.Lines.Single(l => l.LineNo == no);
+            var now = lines.SingleOrDefault(l => l.LineNo == no);
+            if (now is null || now.ItemId != old.ItemId)
+                throw new DomainException(ErrorCodes.OrderMismatch, $"Dòng {no} của đơn {order.Number} đã thực hiện {u.Quantity.Vn()}: giữ nguyên vị trí và vật tư của dòng này, vật tư khác thêm ở dòng mới.");
+            if (now.Quantity < old.Quantity && now.Quantity * tolerance < u.Quantity)
+                throw new DomainException(ErrorCodes.OrderMismatch, $"Dòng {no} của đơn {order.Number} đã thực hiện {u.Quantity.Vn()}, không giảm xuống {now.Quantity.Vn()}. Trả lại hoặc hủy chứng từ thực hiện trước.");
+            if (u.Invoiced && (now.UnitPrice, now.Basis, now.VatRate, now.DiscountPercent) != (old.UnitPrice, old.Basis, old.VatRate, old.DiscountPercent))
+                throw new DomainException(ErrorCodes.OrderMismatch, $"Dòng {no} của đơn {order.Number} đã lập hóa đơn nên giữ nguyên đơn giá, thuế và chiết khấu; phần mua bán theo giá mới thêm ở dòng mới.");
+        }
+    }
+
+    /// <summary>Thu hồi xác nhận hoặc mở lại đơn đã đóng để sửa: nhả hàng đang giữ, đơn về nháp và phải xác nhận lại. Chứng từ đã thực hiện giữ nguyên.</summary>
+    public Task<TradeOrder> RecallAsync(SessionContext ctx, Guid id, string reason, long? expectedRowVersion = null)
+        => TransitionAsync(ctx, id, Permissions.InvoiceDocument, "recall", expectedRowVersion, async (o, _) =>
+        {
+            o.Recall(reason);
+            await Hak.Application.Inventory.ReservationService.ReleaseOrderAsync(db, ctx.CompanyId, o.Id, ctx.UserId, clock.UtcNow, "Thu hồi đơn: " + reason);
+        });
+
+    /// <summary>
     /// Xác nhận đơn. Đơn bán VND của khách có hạn mức tín dụng: nếu số dư công nợ + giá trị đơn vượt hạn mức thì bị từ chối (CREDIT_LIMIT_EXCEEDED),
     /// trừ khi người có quyền credit.override xác nhận kèm lý do (được ghi nhật ký). Thiếu tồn kho không chặn.
     /// </summary>
-    public Task<TradeOrder> ConfirmAsync(SessionContext ctx, Guid id, string? creditOverrideReason = null) => TransitionAsync(ctx, id, Permissions.VoucherApprove, "confirm", async (o, company) =>
+    public Task<TradeOrder> ConfirmAsync(SessionContext ctx, Guid id, string? creditOverrideReason = null, long? expectedRowVersion = null) => TransitionAsync(ctx, id, Permissions.VoucherApprove, "confirm", expectedRowVersion, async (o, company) =>
     {
         o.Confirm(ctx.UserId, clock.UtcNow, company.RequireDistinctApprover);
         if (o.ContractId is { } cid)
@@ -124,16 +221,16 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
             $"Nhà cung cấp {p.Code} – {p.Name} {(p.SupplierStatus == SupplierStatus.Pending ? "đang chờ duyệt" : "đã bị chặn")}; chưa được đặt hàng.");
     }
 
-    public Task<TradeOrder> CloseAsync(SessionContext ctx, Guid id, string reason)
-        => TransitionAsync(ctx, id, Permissions.InvoiceDocument, "close", async (o, _) =>
+    public Task<TradeOrder> CloseAsync(SessionContext ctx, Guid id, string reason, long? expectedRowVersion = null)
+        => TransitionAsync(ctx, id, Permissions.InvoiceDocument, "close", expectedRowVersion, async (o, _) =>
         {
             o.Close(reason);
             await Hak.Application.Inventory.ReservationService.ReleaseOrderAsync(db, ctx.CompanyId, o.Id, ctx.UserId, clock.UtcNow, "Đóng đơn: " + reason);
         });
 
     /// <summary>Cancelling is refused once goods moved or an invoice exists; close the order instead.</summary>
-    public Task<TradeOrder> CancelAsync(SessionContext ctx, Guid id, string reason)
-        => TransitionAsync(ctx, id, Permissions.InvoiceDocument, "cancel", async (o, _) =>
+    public Task<TradeOrder> CancelAsync(SessionContext ctx, Guid id, string reason, long? expectedRowVersion = null)
+        => TransitionAsync(ctx, id, Permissions.InvoiceDocument, "cancel", expectedRowVersion, async (o, _) =>
         {
             var used = await (from l in db.StockDocumentLines join d in db.StockDocuments on l.DocumentId equals d.Id
                               where l.OrderId == o.Id && d.Status != StockDocumentStatus.Cancelled select l.Id).AnyAsync()
@@ -218,7 +315,7 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
     /// Các dòng hàng hóa của đơn đã xác nhận còn nhận (đơn mua) / giao (đơn bán) được, để lập phiếu kho từ đơn. Phiếu nháp cũng giữ chỗ, đúng như giới hạn mà
     /// <see cref="CheckStockAgainstOrderAsync"/> áp khi lập phiếu; dịch vụ không qua kho nên không có mặt. Hàng trả lại không mở lại lượng còn giao.
     /// </summary>
-    public async Task<IReadOnlyList<DeliverableLine>> DeliverableAsync(SessionContext ctx, InvoiceKind kind, Guid? partnerId, Guid? orderId)
+    public async Task<IReadOnlyList<DeliverableLine>> DeliverableAsync(SessionContext ctx, InvoiceKind kind, Guid? partnerId, Guid? orderId, Guid? editing = null)
     {
         ctx.RequireAny(Permissions.ReportView, Permissions.StockDocument);
         var rows = await (from l in db.TradeOrderLines join o in db.TradeOrders on l.OrderId equals o.Id join i in db.Items on l.ItemId equals i.Id
@@ -228,7 +325,7 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
             .AsNoTracking().ToListAsync();
         var moved = await (from sl in db.StockDocumentLines join d in db.StockDocuments on sl.DocumentId equals d.Id join o in db.TradeOrders on sl.OrderId equals o.Id
                            where d.CompanyId == ctx.CompanyId && (d.Status == StockDocumentStatus.Draft || d.Status == StockDocumentStatus.Posted) && o.Kind == kind && o.Status == OrderStatus.Confirmed
-                                 && (partnerId == null || o.PartnerId == partnerId) && (orderId == null || o.Id == orderId)
+                                 && (partnerId == null || o.PartnerId == partnerId) && (orderId == null || o.Id == orderId) && (editing == null || d.Id != editing)
                            select new { sl.OrderId, sl.OrderLineNo, sl.Quantity, d.Status }).AsNoTracking().ToListAsync();
         var byLine = moved.GroupBy(m => (m.OrderId!.Value, m.OrderLineNo!.Value)).ToDictionary(g => g.Key,
             g => (Posted: g.Where(x => x.Status == StockDocumentStatus.Posted).Sum(x => x.Quantity), Draft: g.Where(x => x.Status == StockDocumentStatus.Draft).Sum(x => x.Quantity)));
@@ -243,13 +340,17 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
         }).Where(l => l.Limit > 0).OrderBy(l => l.OrderDate).ThenBy(l => l.OrderNumber, StringComparer.Ordinal).ThenBy(l => l.OrderLineNo).ToList();
     }
 
-    private async Task<TradeOrder> TransitionAsync(SessionContext ctx, Guid id, string permission, string action, Func<TradeOrder, Company, Task> apply)
+    private async Task<TradeOrder> LoadAsync(SessionContext ctx, Guid id)
+        => await db.TradeOrders.Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId)
+           ?? throw new DomainException(ErrorCodes.NotFound, "Đơn hàng không tồn tại.");
+
+    private async Task<TradeOrder> TransitionAsync(SessionContext ctx, Guid id, string permission, string action, long? expectedRowVersion, Func<TradeOrder, Company, Task> apply)
     {
         ctx.Require(permission);
         return await db.InTransactionAsync(async () =>
         {
-            var o = await db.TradeOrders.Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId)
-                    ?? throw new DomainException(ErrorCodes.NotFound, "Đơn hàng không tồn tại.");
+            var o = await LoadAsync(ctx, id);
+            RowVersionCheck.Require(expectedRowVersion, o.RowVersion, $"Đơn {o.Number}");
             var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
             var from = o.Status;
             await apply(o, company);

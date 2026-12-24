@@ -1,3 +1,4 @@
+import { choices } from './active'
 import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { get, post } from './api'
@@ -171,7 +172,7 @@ export function RevenueView() {
         <div className="form-row">
           <label>Đơn bán<select value={orderId} onChange={e => { setOrderId(e.target.value); setQty({}) }}><option value="">— chọn —</option>
             {salesOrders.map(o => <option key={o.id} value={o.id}>{o.number} · {o.description}</option>)}</select></label>
-          <label>Kho xuất<select value={warehouseId} onChange={e => setWarehouseId(e.target.value)}><option value="">— chọn —</option>{whs.map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
+          <label>Kho xuất<select value={warehouseId} onChange={e => setWarehouseId(e.target.value)}><option value="">— chọn —</option>{choices(whs, warehouseId).map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
           <label style={{ flex: 1, minWidth: 200 }}>Nơi giao<input value={shipTo} onChange={e => setShipTo(e.target.value)} /></label>
           <label style={{ flex: 1, minWidth: 160 }}>Ghi chú<input value={note} onChange={e => setNote(e.target.value)} /></label>
           <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy || !order || !warehouseId} onClick={createDispatch}>Lập lệnh</button>

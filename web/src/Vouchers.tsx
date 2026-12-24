@@ -2,12 +2,16 @@ import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, put, type Voucher, session } from './api'
 import { askForm, askReversal, askText } from './ask'
-import { remainingSteps, runBatch, unfinished, type BatchDoc, type BatchRow, type BatchStep } from './batch'
+import { remainingSteps, runBatch, splitBatch, unfinished, type BatchDoc, type BatchRow, type BatchStep } from './batch'
 import { withRowVersion } from './actions'
 import { AccountSelect, CASHFLOW_VI, ErrorBox, ExportButton, PartnerSelect, PrintedAt, StatusBar, STATUS_VI, TYPE_VI, useAction, useCatalog } from './common'
 import { PrintCompany, PrintJob } from './print'
-import { confirmDiscard, useUnsavedWhenChanged } from './unsaved'
+import { confirmDiscard, useDraftGuard } from './unsaved'
 import { useListIntent, useOpenTarget } from './opentarget'
+import { enterMoves } from './enternav'
+import { confirmNotDuplicate } from './suspects'
+import { PasteLines } from './PasteLines'
+import type { PasteColumn, PasteRow } from './pastetable'
 import { CashDocsView } from './CashDocs'
 import { canCopyVoucher, canEditAsCashDoc, canEditJournalVoucher, CASH_TYPES, isModuleGenerated } from './voucherguards'
 import { SmartFilter, useFilterState } from './SmartFilter'
@@ -34,16 +38,20 @@ export function VouchersView() {
   const openId = useOpenTarget('voucher')
   useEffect(() => { if (openId) get<Voucher>(`/vouchers/${openId}`).then(setSelected).catch(() => { /* chứng từ không còn / không có quyền: giữ danh sách */ }) }, [openId])
   const [editing, setEditing] = useState<Voucher | 'new' | { copyOf: Voucher } | null>(null)
-  const [checked, setChecked] = useState<Set<string>>(new Set())
+  const [checked, setChecked] = useState<Map<string, Voucher>>(new Map())   // giữ cả chứng từ ngoài trang đang xem khi chọn hết kết quả lọc
   const { busy, error, run } = useAction()
   const loadSeq = useRef(0)
   const [info, setInfo] = useState('')
   const [infoBad, setInfoBad] = useState(false)   // kết quả Kiểm tra có lỗi: hiện màu lỗi, không bị thông báo chung ghi đè
-  const [accountId, setAccountId] = useState('')
+  const accountId = fs.sel.account ?? ''
   const { accounts: allAccounts } = useCatalog()
 
+  const pageQuery = useCallback((skip: number, take: number) => new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}), skip: String(skip), take: String(take), ...(status ? { status } : {}), ...(type ? { type } : {}), ...(search ? { text: search } : {}), ...(accountId ? { accountId } : {}) }), [from, to, status, type, search, accountId])
+  // Đổi điều kiện lọc thì lựa chọn cũ không còn đúng tập đang xem.
+  const chosenFor = useRef(pageQuery)
   const load = useCallback(() => run(async () => {
-    const q = new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}), skip: String(page * PAGE), take: String(PAGE), ...(status ? { status } : {}), ...(type ? { type } : {}), ...(search ? { text: search } : {}), ...(accountId ? { accountId } : {}) })
+    const q = pageQuery(page * PAGE, PAGE)
+    if (chosenFor.current !== pageQuery) { chosenFor.current = pageQuery; setChecked(new Map()) }
     const mine = ++loadSeq.current
     const data = await get<{ items: Voucher[]; total: number }>(`/vouchers?${q}`)
     if (mine !== loadSeq.current) return   // bộ lọc / trang đã đổi: bỏ phản hồi cũ
@@ -51,8 +59,18 @@ export function VouchersView() {
     setTotal(data.total)
     // Chứng từ được worklist chỉ định giữ nguyên dù nằm ngoài bộ lọc / trang hiện tại.
     setSelected(s => (s ? data.items.find(v => v.id === s.id) ?? (s.id === openId ? s : null) : null))
-    setChecked(c => new Set([...c].filter(id => data.items.some(v => v.id === id))))
-  }), [from, to, status, type, search, accountId, page, run, openId])
+    setChecked(c => { const n = new Map(c); for (const v of data.items) if (n.has(v.id)) n.set(v.id, v); return n })   // phiên bản mới nhất của chứng từ đã chọn
+  }), [pageQuery, page, run, openId])
+  const tick = (docs: Voucher[], on: boolean) => setChecked(c => { const n = new Map(c); for (const x of docs) if (on) n.set(x.id, x); else n.delete(x.id); return n })
+  /** Chọn mọi chứng từ khớp bộ lọc, kể cả ở trang khác; sau đó bỏ dấu từng chứng từ muốn loại. */
+  const chooseAll = () => run(async () => {
+    const all = new Map<string, Voucher>()
+    for (let skip = 0, left = 1; left > 0; skip += 1000) {
+      const d = await get<{ items: Voucher[]; total: number }>(`/vouchers?${pageQuery(skip, 1000)}`)
+      d.items.forEach(v => all.set(v.id, v)); left = d.items.length === 0 ? 0 : d.total - skip - d.items.length
+    }
+    if (chosenFor.current === pageQuery) setChecked(all)
+  }, { exclusive: true })
   useEffect(() => { load() }, [load])
 
   // label có thể là hàm của kết quả fn, để thông báo cuối cùng (kể cả lỗi kiểm tra chi tiết) được đặt MỘT lần, sau khi action kết thúc.
@@ -73,11 +91,18 @@ export function VouchersView() {
     const left = unfinished(rows), skipped = rows.filter(r => r.state === 'skipped').length
     setInfoBad(left.length > 0)
     setInfo(`${label}: ${rows.filter(r => r.state === 'done').length}/${rows.length} chứng từ.${skipped ? ` Bỏ qua ${skipped}.` : ''}${left.length ? ` Còn ${left.length} chứng từ cần xử lý, xem bảng kết quả.` : ''}`)
-    setChecked(new Set())
+    setChecked(new Map())
     await load()
   }
   const byDate = (a: Voucher, b: Voucher) => (a.postingDate === b.postingDate ? (a.number < b.number ? -1 : 1) : a.postingDate < b.postingDate ? -1 : 1)
-  const bulk = (label: string, steps: BatchStep[]) => run(() => runDocs(label, list.filter(x => checked.has(x.id)).sort(byDate), steps), { exclusive: true })
+  const bulk = (label: string, steps: BatchStep[]) => run(async () => {
+    const docs = [...checked.values()].sort(byDate), { go, out } = splitBatch(docs, steps)
+    const ok = await askForm({ title: `${steps.map(s => STEP_VI[s]).join(' và ').replace(/^./, c => c.toUpperCase())} ${go.length} chứng từ`, ok: 'Làm', note: [
+      `Đã chọn ${docs.length}, thực hiện ${go.length}, tổng ${formatMoney(addMoney(go.map(d => d.totalDebit)))} đồng, ngày hạch toán từ ${formatDate(go[0]?.postingDate)} đến ${formatDate(go.at(-1)?.postingDate)}.`,
+      ...(out.length ? [`Loại ra: ${out.map(x => `${x.count} ${(STATUS_VI[x.status] ?? x.status).toLowerCase()}`).join(', ')} (trạng thái không hợp với lệnh này).`] : []),
+      'Từng chứng từ được xử lý riêng: chứng từ không qua kiểm tra được liệt kê, các chứng từ khác vẫn tiếp tục.'].join('\n') })
+    if (ok) await runDocs(label, docs, steps)
+  }, { exclusive: true })
   /** Làm tiếp phần còn lại: đọc lại trạng thái thật, cho xem trước rồi mới gửi đúng bước còn thiếu. */
   const resume = () => run(async () => {
     if (!batch) return
@@ -89,7 +114,7 @@ export function VouchersView() {
     }).join('\n') })
     if (ok) await runDocs(batch.label, docs, steps)
   }, { exclusive: true })
-  const count = (...s: string[]) => list.filter(x => checked.has(x.id) && s.includes(x.status)).length
+  const count = (...s: string[]) => [...checked.values()].filter(x => s.includes(x.status)).length
 
   if (editing && editing !== 'new' && !('copyOf' in editing) && canEditAsCashDoc(editing))
     return <CashDocsView voucher={editing} onDone={() => { setEditing(null); load() }} />
@@ -106,12 +131,12 @@ export function VouchersView() {
           rows={list.map(x => [x.postingDate, x.number, TYPE_VI[x.voucherType] ?? x.voucherType, x.description ?? '', x.totalDebit, STATUS_VI[x.status] ?? x.status])} />
         <button className="primary" onClick={() => setEditing('new')}>Thêm chứng từ</button>
       </div>
-      <SmartFilter label="Chứng từ" state={fs} patch={p => { patchFs(p); setPage(0) }} clear={() => { clearFs(); setAccountId(''); setPage(0) }} dateLabel="ngày hạch toán"
+      <SmartFilter label="Chứng từ" state={fs} patch={p => { patchFs(p); setPage(0) }} clear={() => { clearFs(); setPage(0) }} dateLabel="ngày hạch toán"
         placeholder="Tìm số chứng từ, diễn giải" hint="Tìm theo số chứng từ hoặc diễn giải (máy chủ tìm trên toàn bộ kỳ đã chọn)."
         selects={[{ key: 'status', label: 'Trạng thái', options: [...Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })), { value: 'Submitted,Approved', label: 'Chờ duyệt hoặc chờ ghi sổ' }] },
           { key: 'type', label: 'Loại', options: Object.entries(TYPE_VI).map(([value, label]) => ({ value, label })) }]}
         shown={list.length} total={total} />
-      <div className="toolbar"><label>Tài khoản<AccountSelect accounts={allAccounts} value={accountId} onChange={id => { setAccountId(id); setPage(0) }} ariaLabel="Lọc theo tài khoản" /></label></div>
+      <div className="toolbar"><label>Tài khoản<AccountSelect accounts={allAccounts} value={accountId} onChange={id => { patchFs({ sel: { ...fs.sel, account: id } }); setPage(0) }} ariaLabel="Lọc theo tài khoản" /></label></div>
       <ErrorBox error={error} />
       {info && !error && <div className={infoBad ? 'msg error' : 'msg ok'}>{info}</div>}
       {checked.size > 0 && <div className="toolbar panel">
@@ -120,7 +145,8 @@ export function VouchersView() {
         <button disabled={busy || !count('Submitted')} onClick={() => bulk('Đã duyệt', ['approve'])}>Duyệt ({count('Submitted')})</button>
         <button disabled={busy || !count('Approved')} onClick={() => bulk('Đã ghi sổ', ['post'])}>Ghi sổ ({count('Approved')})</button>
         <button className="primary" disabled={busy || !count('Submitted')} onClick={() => bulk('Đã duyệt và ghi sổ', ['approve', 'post'])}>Duyệt và ghi sổ ({count('Submitted')})</button>
-        <button disabled={busy} onClick={() => setChecked(new Set())}>Bỏ chọn</button>
+        <button disabled={busy} onClick={() => setChecked(new Map())}>Bỏ chọn</button>
+        {total > list.length && checked.size < total && <button disabled={busy} onClick={chooseAll}>Chọn cả {total} kết quả lọc</button>}
         <span className="muted">Làm lần lượt theo ngày; chứng từ nào không qua kiểm tra được liệt kê, các chứng từ khác vẫn tiếp tục.</span>
       </div>}
       {batch && <section className="panel" aria-label="Kết quả làm theo lô">
@@ -147,6 +173,9 @@ export function VouchersView() {
               const a = await askReversal(v.number, v.postingDate)
               if (a) act('Đã đảo bút toán', () => post(`/vouchers/${v.id}/reverse`, { reversalDate: a.date, reason: a.reason }), 'voucher.reverse')
             }}>Đảo</button>}
+            {v.status === 'Submitted' && <button disabled={busy} title="Người lập rút chứng từ đang chờ duyệt về nháp để sửa" onClick={async () => {
+              const reason = await askText('Lý do thu hồi:'); if (reason) act('Đã thu hồi về nháp', () => post(withRowVersion(`/vouchers/${v.id}/recall`, v.rowVersion), { reason }), 'voucher.submit')
+            }}>Thu hồi</button>}
             {(v.status === 'Draft' || v.status === 'Submitted') && <button className="danger" onClick={async () => {
               const reason = await askText('Lý do hủy:'); if (reason) act('Đã hủy', () => post(withRowVersion(`/vouchers/${v.id}/cancel`, v.rowVersion), { reason }))
             }}>Hủy</button>}
@@ -168,13 +197,13 @@ export function VouchersView() {
       <div className="scroll">
         <table className="grid">
           <thead><tr><th><input type="checkbox" aria-label="Chọn tất cả chứng từ trên trang" checked={list.length > 0 && list.every(x => checked.has(x.id))}
-            onChange={e => setChecked(e.target.checked ? new Set(list.map(x => x.id)) : new Set())} /></th>
+            onChange={e => tick(list, e.target.checked)} /></th>
             <th>Ngày HT</th><th>Số</th><th>Loại</th><th>Diễn giải</th><th className="num">Số tiền</th><th>Trạng thái</th></tr></thead>
           <tbody>
             {list.map(x => (
               <tr key={x.id} className={x.id === v?.id ? 'selected' : ''} onClick={() => setSelected(x)} style={{ cursor: 'pointer' }}>
                 <td onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Chọn ${x.number}`} checked={checked.has(x.id)}
-                  onChange={e => setChecked(c => { const n = new Set(c); if (e.target.checked) n.add(x.id); else n.delete(x.id); return n })} /></td>
+                  onChange={e => tick([x], e.target.checked)} /></td>
                 <td>{formatDate(x.postingDate)}</td><td>{x.number}</td><td>{TYPE_VI[x.voucherType] ?? x.voucherType}</td><td>{x.description}</td>
                 <td className="num">{formatMoney(x.totalDebit)}</td><td><span className={`badge ${x.status}`}>{STATUS_VI[x.status]}</span></td>
               </tr>
@@ -284,7 +313,9 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
   const [lines, setLines] = useState<LineDraft[]>(src
     ? src.lines.map(l => ({ accountId: l.accountId, side: l.side, amount: formatMoney(l.amount), partnerId: l.partnerId ?? '', description: l.description ?? '', cashFlowCode: l.cashFlowCode ?? '' }))
     : [emptyLine('D'), emptyLine('C')])
-  const dirty = useUnsavedWhenChanged([type, voucherDate, postingDate, description, lines])
+  const [dirty, markSaved] = useDraftGuard([type, voucherDate, postingDate, description, lines])
+  const [savedNote, setSavedNote] = useState('')
+  const undo = useRef<LineDraft[]>([])
   const { busy, error, setError, run } = useAction()
   const saving = useRef(false)   // khóa ngay khi bấm (không đợi vẽ lại): Ctrl+S liền hai lần chỉ gửi một lần
   const close = () => { if (!busy && confirmDiscard(dirty)) onDone() }
@@ -294,15 +325,23 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
   const totalC = useMemo(() => addMoney(lines.map((l, i) => (l.side === 'C' ? parsed[i] ?? '0' : '0'))), [lines, parsed])
   const diff = addMoney([totalD, '-' + totalC])
 
+  const pasteColumns = useMemo<PasteColumn[]>(() => [
+    { key: 'side', label: 'Nợ/Có', aliases: ['no co', 'ben'], kind: 'code', codes: [{ id: 'D', code: 'Nợ' }, { id: 'D', code: 'N' }, { id: 'D', code: 'D' }, { id: 'C', code: 'Có' }, { id: 'C', code: 'C' }] },
+    { key: 'account', label: 'Tài khoản', aliases: ['tk', 'so hieu tk', 'ma tk'], kind: 'code', codes: accounts.map(a => ({ id: a.id, code: a.code, name: a.name, isActive: a.isActive && a.isPostable })) },
+    { key: 'amount', label: 'Số tiền', aliases: ['thanh tien'], kind: 'money' },
+    { key: 'partner', label: 'Mã đối tượng', aliases: ['doi tuong'], kind: 'code', optional: true, codes: partners },
+    { key: 'note', label: 'Diễn giải', aliases: ['dien giai dong'], kind: 'text', optional: true }], [accounts, partners])
+  const pastedLine = ({ cells: c }: PasteRow): LineDraft => ({ ...emptyLine(c.side.value as 'D' | 'C'), accountId: c.account.value, amount: c.amount.value, partnerId: c.partner.value, description: c.note.value })
+
   const update = (i: number, patch: Partial<LineDraft>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)))
   const isCash = (id: string) => { const a = accounts.find(x => x.id === id); return !!a && (a.cashKind !== 'None' || (a.reportTags ?? '').split(',').includes('TDT')) }
 
-  const save = async () => {
+  const save = async (another = false) => {
     if (saving.current) return
     saving.current = true
-    try { await send() } finally { saving.current = false }
+    try { await send(another) } finally { saving.current = false }
   }
-  const send = () => run(async () => {
+  const send = (another: boolean) => run(async () => {
     const bad = parsed.findIndex(p => p == null)
     if (bad >= 0) { setError(new Error(`Dòng ${bad + 1}: số tiền không hợp lệ.`)); return }
     const body = {
@@ -310,8 +349,17 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
       lines: lines.map((l, i) => ({ accountId: l.accountId, side: l.side, amount: parsed[i], partnerId: l.partnerId || null, description: l.description || null,
         cashFlowCode: isCash(l.accountId) ? l.cashFlowCode || null : null })),
     }
+    if (!await confirmNotDuplicate(body, voucher?.id)) return
     if (voucher) await put(`/vouchers/${voucher.id}?rowVersion=${voucher.rowVersion}`, body)
-    else await post('/vouchers', body)
+    else {
+      const made = await post<Voucher>('/vouchers', body)
+      if (another) {
+        // Giữ loại và ngày cho chứng từ kế tiếp; phần nội dung bắt đầu lại từ trống.
+        const ls = [emptyLine('D'), emptyLine('C')]
+        setDescription(''); setLines(ls); markSaved([type, voucherDate, postingDate, '', ls]); setSavedNote(`Đã lưu ${made.number} (nháp). Nhập tiếp chứng từ mới.`)
+        return
+      }
+    }
     onDone()
   })
 
@@ -332,12 +380,14 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
     <>
       <div className="toolbar">
         <h2>{voucher ? `Sửa chứng từ ${voucher.number}` : template ? `Sao chép từ ${template.number}` : 'Chứng từ mới'}</h2>
-        <span className="muted"><kbd>Ctrl+S</kbd> lưu · <kbd>Insert</kbd> thêm dòng · <kbd>Esc</kbd> đóng</span>
+        <span className="muted"><kbd>Ctrl+S</kbd> lưu · <kbd>Enter</kbd> ô kế tiếp · <kbd>Shift+Enter</kbd> ô trước · <kbd>Insert</kbd> thêm dòng · <kbd>Esc</kbd> đóng</span>
         <button onClick={close} disabled={busy}>Đóng</button>
-        <button className="primary" onClick={save} disabled={busy}>Lưu nháp</button>
+        {!voucher && !template && <button onClick={() => save(true)} disabled={busy}>Lưu và thêm mới</button>}
+        <button className="primary" onClick={() => save()} disabled={busy}>Lưu nháp</button>
       </div>
       <ErrorBox error={error} />
-      <div className="panel">
+      {savedNote && !error && <div className="msg ok" role="status">{savedNote}</div>}
+      <div className="panel" onKeyDown={enterMoves}>
         <div className="form-row">
           <label>Loại
             <select value={type} onChange={e => setType(e.target.value)} disabled={!!voucher}>
@@ -374,6 +424,7 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
           </tfoot>
         </table>
         <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, emptyLine('D')])}>+ Thêm dòng</button>
+        <PasteLines columns={pasteColumns} disabled={busy} onUndo={() => setLines(undo.current)} onAdd={rows => { undo.current = lines; setLines(ls => [...ls.filter(l => l.accountId || l.amount), ...rows.map(pastedLine)]) }} />
         {diff !== '0' && <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => {
           // Add a line on the lighter side for exactly the difference (decimal strings only).
           const side: 'D' | 'C' = diff.startsWith('-') ? 'D' : 'C'

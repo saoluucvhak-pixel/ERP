@@ -16,7 +16,7 @@ namespace Hak.Application.Settlement;
 public sealed record OpenItem(Guid JournalLineId, Guid VoucherId, string VoucherNumber, string VoucherType, DateOnly PostingDate, DateOnly DueDate,
     Guid AccountId, Guid PartnerId, Side Side, decimal Amount, decimal Allocated, decimal Open, string? Description,
     string? ForeignCurrency = null, decimal? ForeignAmount = null, decimal? OpenForeign = null, int LineNo = 0,
-    Guid? OriginLineId = null, string? OriginVoucherNumber = null)
+    Guid? OriginLineId = null, string? OriginVoucherNumber = null, bool NoDueDate = false)
 {
     /// <summary>Dòng còn phải theo dõi: còn tiền hạch toán, hoặc còn nguyên tệ dù phần quy đổi đã làm tròn về 0.</summary>
     public bool HasOpen => Open != 0 || (OpenForeign ?? 0) != 0;
@@ -36,7 +36,7 @@ public sealed record AllocationRow(Guid Id, DateOnly AllocationDate, decimal Amo
     string DebitVoucherNumber, string CreditVoucherNumber, DateTime CreatedAt, string? OwnedBy = null);
 
 public sealed record AgingRow(Guid PartnerId, string PartnerCode, string PartnerName, decimal NotDue, IReadOnlyList<decimal> Buckets,
-    decimal OpenObligations, decimal UnappliedCredits, decimal Net);
+    decimal OpenObligations, decimal UnappliedCredits, decimal Net, decimal DueToday = 0, decimal NoDueDate = 0);
 
 public sealed record AgingAccountReport(Guid AccountId, string Code, string Name, string Nature, AgingReport Report);
 
@@ -303,19 +303,22 @@ public sealed class SettlementService(HakDbContext db, AuditService audit, ICloc
         var rows = new List<AgingRow>();
         foreach (var g in items.Where(i => i.Open != 0).GroupBy(i => i.PartnerId))
         {
-            decimal notDue = 0;
+            decimal notDue = 0, today = 0, undated = 0;
             var buckets = new decimal[labels.Count];
             foreach (var o in g.Where(i => i.Side == obligationSide))
             {
                 var overdue = asOf.DayNumber - o.DueDate.DayNumber;
-                if (overdue <= 0) { notDue += o.Open; continue; }
+                // Mỗi khoản đúng một nhóm: chưa có hạn, chưa đến hạn, đến hạn hôm nay, hoặc một khung quá hạn.
+                if (o.NoDueDate) { undated += o.Open; continue; }
+                if (overdue == 0) { today += o.Open; continue; }
+                if (overdue < 0) { notDue += o.Open; continue; }
                 var idx = Array.FindIndex(bounds, b => overdue <= b);
                 buckets[idx < 0 ? bounds.Length : idx] += o.Open;
             }
             var obligations = g.Where(i => i.Side == obligationSide).Sum(i => i.Open);
             var unapplied = g.Where(i => i.Side != obligationSide).Sum(i => i.Open);
             var p = partners[g.Key];
-            rows.Add(new AgingRow(p.Id, p.Code, p.Name, notDue, buckets, obligations, unapplied, obligations - unapplied));
+            rows.Add(new AgingRow(p.Id, p.Code, p.Name, notDue, buckets, obligations, unapplied, obligations - unapplied, today, undated));
         }
         return new AgingReport(account.Id, account.Code, asOf, labels, rows.OrderBy(r => r.PartnerCode, StringComparer.Ordinal).ToList());
     }
@@ -515,7 +518,7 @@ public sealed class SettlementService(HakDbContext db, AuditService audit, ICloc
             return new OpenItem(x.l.Id, x.VoucherId, x.VoucherNumber, x.VoucherType, x.l.PostingDate, x.l.DueDate ?? x.l.PostingDate,
                 x.l.AccountId, x.l.PartnerId!.Value, x.l.Side, x.l.Amount, alloc, x.l.Amount - alloc, x.l.Description,
                 x.l.ForeignCurrency, x.l.ForeignAmount, x.l.ForeignCurrency is null ? null : (x.l.ForeignAmount ?? 0) - allocatedForeign.GetValueOrDefault(x.l.Id), x.l.LineNo,
-                hasOrigin ? origin.LineId : null, hasOrigin ? origin.VoucherNumber : null);
+                hasOrigin ? origin.LineId : null, hasOrigin ? origin.VoucherNumber : null, x.l.DueDate is null);
         }).OrderBy(i => i.PostingDate).ThenBy(i => i.VoucherNumber).ThenBy(i => i.LineNo).ToList();
     }
 
