@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Phần còn thiếu của prompt V13: ngoại tệ trong kế hoạch tiền, đổi mật khẩu lần đầu, BC01, BC05, BC06, hạn chuyển lỗ — 24/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — hàng chờ thu và kế hoạch tiền tính cả hóa đơn, khế ước ngoại tệ (sửa ba lỗi có từ trước); người dùng mới và người vừa được đặt lại mật khẩu phải tự đổi; mẫu B01a-DN cho báo cáo quý; nhãn báo cáo của tài khoản có ngày áp dụng; in trọn bộ báo cáo tài chính; hạn chuyển lỗ 5 năm đã so với văn bản gốc. Migration `Phase40FirstPassword` (cả hai provider). 156/156 domain; 644/644 tích hợp trên SQLite và 644/644 trên PostgreSQL 16; 155/155 frontend; 85/85 E2E. **Chưa làm:** mẫu B02a, B03a, B09a. Chi tiết: `docs/audit/2026-12-24-v13-remaining.md`.
+
 ## Prompt V13.3: số lịch sử hóa đơn, Tổng quan theo niên độ, loại bộ báo cáo, sản xuất nhiều đợt, thanh toán từng phần — 24/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — RS01–RS05 và điểm 6–12 của lần rà V13.2. Nháp thay thế không còn giải phóng lượng của hóa đơn gốc; bộ báo cáo có loại bộ, phần lời và kỳ so sánh riêng, mọi bộ chốt là bản nội bộ. Migration `Phase39ReportPackages` (cả hai provider). 774/774 SQLite, 152/152 frontend, 82/82 E2E. **Chưa làm:** quy trình phát hành báo cáo tài chính. Chi tiết: `docs/audit/2026-12-24-v13-3-fixes.md`.

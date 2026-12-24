@@ -7,7 +7,7 @@ import { HomeLauncher } from './Home'
 import { FlowTab, MODULES, moduleOfScreen } from './Modules'
 import { QuickAdd } from './QuickAdd'
 import { PendingBanner, navStore } from './common'
-import { Login } from './Login'
+import { FirstPassword, Login } from './Login'
 import { PRODUCT_NAME } from './brand'
 import { confirmLeave } from './unsaved'
 import { hasPermission, setPermissions, usePermissions } from './perms'
@@ -170,15 +170,17 @@ export default function App() {
   const [work, setWork] = useState<Record<string, number>>({})
   const [mobile, setMobile] = useState(isMobileRoute())
   const [expired, setExpired] = useState(false)
+  const [mustChange, setMustChange] = useState(false)   // đang giữ mật khẩu do quản trị đặt hộ
   // A request refused as unauthenticated (session expired / revoked / server restarted) returns to the login screen instead of leaving empty lists.
   useEffect(() => { setSessionExpiredHandler(() => { setExpired(true); setToken(null); setLoaded(null); setSystemAdmin(false) }); return () => setSessionExpiredHandler(null) }, [])
   useEffect(() => { const h = () => setMobile(isMobileRoute()); window.addEventListener('hashchange', h); return () => window.removeEventListener('hashchange', h) }, [])
 
   useEffect(() => {
     if (!token) return
-    get<Company[]>('/me/companies').then(list => setLoaded({ token, list })).catch(() => { session.setToken(null); setToken(null) })
+    get<Company[]>('/me/companies').then(list => setLoaded({ token, list }))
+      .catch((e: { code?: string }) => { if (e?.code === 'PASSWORD_CHANGE_REQUIRED') { setMustChange(true); return } session.setToken(null); setToken(null) })
     get<{ isSystemAdmin: boolean }>('/me').then(m => setIsSystemAdmin(m.isSystemAdmin)).catch(() => setIsSystemAdmin(false))
-  }, [token])
+  }, [token, mustChange])
 
   // Màn dùng chung giữa Mua hàng và Bán hàng (hợp đồng, đơn hàng, hóa đơn…): ở lại phân hệ đang mở nếu phân hệ đó có màn này,
   // không nhảy sang phân hệ đầu tiên chứa nó (trước đây "Hợp đồng bán" luôn nhảy vào Mua hàng).
@@ -257,9 +259,10 @@ export default function App() {
   const logout = async () => {
     if (!confirmLeave()) return
     try { await post('/auth/logout') } catch { /* already expired */ }
-    session.setToken(null); session.setCompany(null); setCompanyId(null); setLoaded(null); setSystemAdmin(false); setToken(null)
+    session.setToken(null); session.setCompany(null); setCompanyId(null); setLoaded(null); setSystemAdmin(false); setToken(null); setMustChange(false)
   }
-  if (!token) return <Login expired={expired} onLogin={t => { session.setToken(t); setToken(t); setExpired(false) }} />
+  if (!token) return <Login expired={expired} onLogin={t => { session.setToken(t); setToken(t); setExpired(false); setMustChange(false) }} />
+  if (mustChange) return <FirstPassword onDone={() => setMustChange(false)} onLogout={logout} />
   if (companies === null) return <div className="login"><div className="panel"><span className="muted">Đang tải…</span></div></div>
   if (systemAdmin) {
     // System administration needs no company: users, grants, backups (a fresh installation has no company role yet).

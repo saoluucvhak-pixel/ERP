@@ -51,7 +51,7 @@ public class RegimeEndpointTests
         var company = (string)(await Json(await admin.PostAsJsonAsync("/api/admin/companies", new { code = "NHO", name = "Công ty nhỏ", functionalCurrency = "VND", regimeVersionId = tt133 })))["id"]!;
         foreach (var user in new[] { "lap", "duyet", "xem" })
         {
-            var id = (string)(await Json(await admin.PostAsJsonAsync("/api/admin/users", new { userName = user, fullName = user, password = Pw })))["id"]!;
+            var id = await FirstLogin.CreateUserAsync(admin, anon, user, user, Pw);
             foreach (var role in user switch { "lap" => new[] { "ADMIN", "CHIEF_ACCOUNTANT" }, "duyet" => ["ADMIN", "CHIEF_ACCOUNTANT"], _ => ["INTERNAL_AUDITOR"] })
                 Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync("/api/admin/grants", new { userId = id, companyId = company, roleCode = role })).StatusCode);
         }
@@ -118,7 +118,10 @@ public class RegimeEndpointTests
         Assert.True((bool)(await Json(await xem.GetAsync($"/api/regime-changes/{id2}")))["hashValid"]!);
 
         // Năm mới lấy mẫu DN, năm cũ vẫn lấy mẫu DNN.
-        Assert.Equal("TT99", (string)(await Json(await xem.GetAsync("/api/report-library?date=2026-06-30")))["family"]!);
+        var lib99 = await Json(await xem.GetAsync("/api/report-library?date=2026-06-30"));
+        Assert.Equal("TT99", (string)lib99["family"]!);
+        var interim = lib99["forms"]!.AsArray().Single(f => (string)f!["code"]! == "B01A-DN")!;
+        Assert.Equal(("Required", false), ((string)interim["duty"]!, (bool)interim["notGoingConcern"]!));
         Assert.Equal("TT133", (string)(await Json(await xem.GetAsync("/api/report-library?date=2025-06-30")))["family"]!);
     }
 }

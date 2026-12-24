@@ -520,6 +520,16 @@ public sealed class SettlementService(HakDbContext db, AuditService audit, ICloc
     }
 
     /// <summary>
+    /// Khoản mở tra theo dòng công nợ GỐC của hóa đơn: đánh giá lại ngoại tệ tất toán dòng gốc và mở lại đúng số nguyên tệ ở dòng mới, nên nợ của hóa đơn nằm ở dòng mới đó.
+    /// </summary>
+    public static Dictionary<Guid, OpenItem> ByOriginalLine(IReadOnlyCollection<OpenItem> items)
+    {
+        var result = items.ToDictionary(i => i.JournalLineId);
+        foreach (var item in items.Where(i => i.HasOpen && i.OriginLineId is not null)) result[item.OriginLineId!.Value] = item;
+        return result;
+    }
+
+    /// <summary>
     /// Dòng công nợ gốc (hóa đơn) của các dòng do đánh giá lại ngoại tệ mở ra. Bút toán đánh giá lại luôn ghi cặp liền nhau: dòng tất toán trỏ về khoản cũ, dòng kế tiếp mở lại
     /// đúng số nguyên tệ đó; nên đi ngược qua dòng liền trước, lặp lại khi đã đánh giá nhiều kỳ.
     /// </summary>

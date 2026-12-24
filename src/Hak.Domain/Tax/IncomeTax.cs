@@ -54,7 +54,7 @@ public sealed class CitLossUse
 
 public static class CitRules
 {
-    /// <summary>Lỗ được chuyển liên tục không quá 5 năm kể từ năm tiếp theo năm phát sinh lỗ.</summary>
+    /// <summary>Lỗ được chuyển toàn bộ và liên tục không quá 5 năm kể từ năm tiếp theo năm phát sinh lỗ (Điều 16 Luật 67/2025/QH15, Điều 7 Nghị định 320/2025/NĐ-CP).</summary>
     public const int LossCarryYears = 5;
     /// <summary>Hạn nộp hồ sơ quyết toán của năm dương lịch: 31/3 năm sau. Thuế nộp sau ngày này không tính là đã tạm nộp trên 03/TNDN.</summary>
     public static DateOnly FinalizationDue(int year) => new(year + 1, 3, 31);

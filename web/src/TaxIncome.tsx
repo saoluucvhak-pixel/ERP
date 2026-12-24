@@ -3,7 +3,7 @@ import { get, post, type Partner } from './api'
 import { askForm, askText } from './ask'
 import { ErrorBox, ExportButton, Modal, PartnerSelect, useAction, useCatalog } from './common'
 import { useFresh } from './fresh'
-import { formatDate, formatMoney, parseMoney, today } from './money'
+import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
 import { hasPermission, usePermissions } from './perms'
 import { INCOME_KIND, mayTax, TAX_FORMS, taxPeriods } from './taxlib'
 
@@ -47,6 +47,7 @@ export function CitView() {
         <tbody>{w.adjustments.map(a => <tr key={a.id}><td>[{a.indicator}]</td><td style={{ whiteSpace: 'normal' }}>{a.description}</td><td className="num">{formatMoney(a.amount)}</td><td style={{ whiteSpace: 'normal' }}>{a.legalBasis}{a.evidence && <div className="muted">{a.evidence}</div>}</td>
           <td>{may && <button disabled={busy} onClick={() => cancel('adjustment', a.id)}>Hủy dòng…</button>}</td></tr>)}</tbody></table></div>}</section>
       <section className="panel"><h3>Lỗ được chuyển</h3><p className="muted">Lỗ chuyển liên tục không quá 5 năm kể từ năm sau năm phát sinh lỗ. Phần mềm đề xuất năm cũ trước; người lập quyết định số chuyển.</p>
+        {w.losses.some(l => l.suggested !== null && l.suggested !== '0') && <div className="msg">Còn {formatMoney(addMoney(w.losses.map(l => l.suggested ?? '0')))} lỗ chưa chuyển trong khi năm {w.year} vẫn còn thu nhập. Quy định yêu cầu chuyển toàn bộ và liên tục; phần quá 5 năm không được chuyển nữa.</div>}
         {w.losses.length > 0 && <div className="scroll"><table className="grid"><thead><tr><th>Năm lỗ</th><th className="num">Số lỗ</th><th className="num">Đã chuyển</th><th className="num">Còn lại</th><th>Hạn dùng</th><th>Chứng cứ</th><th className="num">Đề xuất cho {w.year}</th><th /></tr></thead>
           <tbody>{w.losses.map(l => <tr key={l.id}><td>{l.lossYear}</td><td className="num">{formatMoney(l.amount)}</td><td className="num">{formatMoney(l.used)}{l.uses.map(u => <div key={u.id} className="muted">{u.year}: {formatMoney(u.amount)} {may && <button className="link" disabled={busy} onClick={() => cancel('use', u.id)}>hủy</button>}</div>)}</td>
             <td className="num">{formatMoney(l.remaining)}</td><td>hết năm {l.lastUseYear}</td><td style={{ whiteSpace: 'normal' }}>{l.reference}</td><td className="num">{money(l.suggested)}</td>

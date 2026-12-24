@@ -33,8 +33,15 @@ const regime = (await call('POST', '/admin/regime-versions', {
   effectiveFrom: '2020-01-01', effectiveTo: null, sources: [{ ruleGroup: 'DEV', documentNo: 'DEV-ONLY' }],
 }, admin)).id
 const company = (await call('POST', '/admin/companies', { code: 'DEV01', name: 'Công ty dữ liệu thử', taxCode: '0101234567', functionalCurrency: 'VND', regimeVersionId: regime }, admin)).id
-const ketoan = (await call('POST', '/admin/users', { userName: 'ketoan', fullName: 'Kế toán (dev)', password: creds.ketoan }, admin)).id
-const ktt = (await call('POST', '/admin/users', { userName: 'ktt', fullName: 'Kế toán trưởng (dev)', password: creds.ktt }, admin)).id
+// Quản trị giao mật khẩu tạm, người dùng tự đổi ở lần đăng nhập đầu.
+const addUser = async (userName, fullName, password) => {
+  const temporary = pw()
+  const { id } = await call('POST', '/admin/users', { userName, fullName, password: temporary }, admin)
+  await call('POST', '/me/password', { currentPassword: temporary, newPassword: password }, (await call('POST', '/auth/login', { userName, password: temporary })).token)
+  return id
+}
+const ketoan = await addUser('ketoan', 'Kế toán (dev)', creds.ketoan)
+const ktt = await addUser('ktt', 'Kế toán trưởng (dev)', creds.ktt)
 for (const [userId, roleCode] of [[ketoan, 'GL_ACCOUNTANT'], [ktt, 'CHIEF_ACCOUNTANT'], [ktt, 'ADMIN']])
   await call('POST', '/admin/grants', { userId, companyId: company, roleCode }, admin)
 

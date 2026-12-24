@@ -91,6 +91,7 @@ public static class ErrorCodes
     public const string FiscalYearOverlap = "FISCAL_YEAR_OVERLAP";
     public const string CurrencyMismatch = "CURRENCY_MISMATCH";
     public const string Unauthenticated = "UNAUTHENTICATED";
+    public const string PasswordChangeRequired = "PASSWORD_CHANGE_REQUIRED";
     public const string PackageSchemaInvalid = "PACKAGE_SCHEMA_INVALID";
     public const string PackageChecksumMismatch = "PACKAGE_CHECKSUM_MISMATCH";
     public const string PackageSignatureInvalid = "PACKAGE_SIGNATURE_INVALID";

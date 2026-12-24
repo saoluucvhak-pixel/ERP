@@ -48,7 +48,7 @@ public sealed class DomainExceptionMiddleware(RequestDelegate next, ILogger<Doma
             ctx.Response.StatusCode = ex.Code switch
             {
                 ErrorCodes.Unauthenticated => StatusCodes.Status401Unauthorized,
-                ErrorCodes.Forbidden => StatusCodes.Status403Forbidden,
+                ErrorCodes.Forbidden or ErrorCodes.PasswordChangeRequired => StatusCodes.Status403Forbidden,
                 ErrorCodes.NotFound => StatusCodes.Status404NotFound,
                 ErrorCodes.ConcurrencyConflict or ErrorCodes.AlreadyPosted or ErrorCodes.DuplicateSource
                     or ErrorCodes.PackageReplayed or ErrorCodes.DuplicateCode or IdempotencyMiddleware.LegacyCode => StatusCodes.Status409Conflict,
@@ -125,11 +125,18 @@ public sealed class RequireSessionMiddleware(RequestDelegate next)
     public static readonly IReadOnlySet<string> Anonymous = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         { "/api/health", "/api/auth/login", "/api/setup/bootstrap", "/api/setup/status", "/api/setup/direct", "/api/auth/direct" };
 
+    /// <summary>Đang giữ mật khẩu do quản trị đặt hộ thì chỉ được xem mình là ai, đổi mật khẩu và đăng xuất.</summary>
+    private static readonly HashSet<string> WithTemporaryPassword = new(StringComparer.OrdinalIgnoreCase) { "/api/me", "/api/me/password", "/api/auth/logout" };
+
     public async Task InvokeAsync(HttpContext http)
     {
         var path = http.Request.Path;
         if (path.StartsWithSegments("/api") && !Anonymous.Contains(path.Value!.TrimEnd('/')))
-            await http.AuthAsync();   // không hợp lệ → DomainException(UNAUTHENTICATED) → 401 qua DomainExceptionMiddleware
+        {
+            var (user, _) = await http.AuthAsync();   // không hợp lệ → DomainException(UNAUTHENTICATED) → 401 qua DomainExceptionMiddleware
+            if (user.MustChangePassword && !WithTemporaryPassword.Contains(path.Value!.TrimEnd('/')))
+                throw new DomainException(ErrorCodes.PasswordChangeRequired, "Mật khẩu này do quản trị đặt. Hãy đổi sang mật khẩu của riêng bạn trước khi làm việc.");
+        }
         await next(http);
     }
 }

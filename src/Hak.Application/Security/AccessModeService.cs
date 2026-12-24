@@ -93,6 +93,7 @@ public sealed class AccessModeService(HakDbContext db, AuditService audit, ICloc
                 var norm = name.ToLowerInvariant();
                 if (await db.Users.AnyAsync(u => u.NormalizedUserName == norm && u.Id != owner.Id)) throw new DomainException(ErrorCodes.DuplicateCode, $"Tên đăng nhập '{name}' đã tồn tại.");
                 (owner.UserName, owner.NormalizedUserName, owner.PasswordHash) = (name, norm, PasswordHasher.Hash(password!, options.PasswordIterations));
+                owner.MustChangePassword = false;
                 owner.RowVersion++;
                 state.OwnerHasPassword = true;
             }

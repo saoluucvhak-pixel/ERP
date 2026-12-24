@@ -20,7 +20,7 @@ public class LimitedRoleTests
             await s.CreateRoleAsync(h.AdminId, "KHO", "Thủ kho", ["stock.document"]);
             await s.CreateRoleAsync(h.AdminId, "BAOTRI", "Tổ bảo trì", ["asset.manage"]);
             foreach (var (user, role) in new[] { ("khoa", "KHO"), ("tribao", "BAOTRI") })
-                await s.GrantRoleAsync(h.AdminId, (await s.CreateUserAsync(h.AdminId, user, user, TestHost.Password)).Id, h.CompanyId, role);
+                await s.GrantRoleAsync(h.AdminId, (await s.CreateUserAsync(h.AdminId, user, user, "Tam-" + TestHost.Password)).Id, h.CompanyId, role);
             await s.CreateAccountAsync(h.Admin, "INV-Q", "Hàng tồn kho thử");
             await scope.Stock.CreateItemAsync(h.Admin, "VT-QUYEN", "Vật tư thử", "kg", "INV-Q");
         }
@@ -35,6 +35,7 @@ public class LimitedRoleTests
         async Task<HttpClient> As(string user)
         {
             var anon = f.CreateClient();
+            await FirstLogin.ChangeTemporaryAsync(anon, user, "Tam-" + TestHost.Password, TestHost.Password);
             var r = await anon.PostAsJsonAsync("/api/auth/login", new { userName = user, password = TestHost.Password, device = "test" });
             r.EnsureSuccessStatusCode();
             var c = f.CreateClient();

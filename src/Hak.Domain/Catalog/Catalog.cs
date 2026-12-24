@@ -87,3 +87,18 @@ public sealed class BusinessPartner
     public Guid CreatedBy { get; set; }
     public long RowVersion { get; set; }
 }
+
+/// <summary>
+/// Nhãn báo cáo cũ của một tài khoản, còn đúng tới hết <see cref="ValidTo"/>; nhãn hiện hành nằm ở <see cref="Account.ReportTags"/>. Nhờ đó chạy lại báo cáo kỳ cũ vẫn phân loại
+/// như kỳ đó. Đây là cách trình bày, không phải sổ: đặt lại ngày áp dụng thì mốc cũ được thay, mọi lần đổi còn trong nhật ký.
+/// </summary>
+public sealed class AccountTagHistory
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public Guid AccountId { get; set; }
+    public string? Tags { get; set; }
+    public DateOnly ValidTo { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public Guid CreatedBy { get; set; }
+}

@@ -15,6 +15,8 @@ public sealed class User
     public int FailedLoginCount { get; set; }
     /// <summary>Temporary lockout after too many failed logins (brute-force protection).</summary>
     public DateTime? LockedUntil { get; set; }
+    /// <summary>Mật khẩu hiện tại do quản trị đặt hộ: người dùng phải tự đổi trước khi làm việc gì khác.</summary>
+    public bool MustChangePassword { get; set; }
     public DateTime CreatedAt { get; set; }
     public long RowVersion { get; set; }
 }

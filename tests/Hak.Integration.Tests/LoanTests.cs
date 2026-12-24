@@ -86,6 +86,53 @@ public class LoanTests
     }
 
     [Fact]
+    public async Task UsdLoanSchedule_ComparesRepaymentsInUsd_AndConvertsForTheCashPlan()
+    {
+        using var h = await HostAsync();
+        using var s = h.NewScope();
+        var schedule = new LoanScheduleService(s.Db, s.Audit, h.Clock);
+        async Task<LoanContract> UsdLoan(string code)
+        {
+            var l = await s.Loans.CreateAsync(h.Preparer, new LoanInput(code, "Vay USD", h.Partner["VCB"], h.Acc["LOAN"], h.Acc["INT_EXP"], h.Acc["INT_ACC"], 100_000, new(2026, 1, 1), new(2027, 6, 30), 6m, DayCountBasis.Actual360, "USD"));
+            await s.Loans.ActivateAsync(h.Approver, l.Id);
+            await schedule.SaveAsync(h.Preparer, l.Id, [new(new DateOnly(2026, 4, 1), 50_000, 500), new(new DateOnly(2026, 7, 1), 50_000, 250)]);
+            return l;
+        }
+        async Task Move(LoanContract l, DateOnly date, decimal usd, decimal rate, bool draw)
+        {
+            var v = await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, date, date, "USD",
+            [
+                new VoucherLineInput(h.Acc["USDBANK"], draw ? Side.Debit : Side.Credit, usd * rate, null, "USD", usd, rate),
+                new VoucherLineInput(h.Acc["LOAN"], draw ? Side.Credit : Side.Debit, usd * rate, h.Partner["VCB"], "USD", usd, rate),
+            ]));
+            await s.Loans.LinkAsync(h.Preparer, l.Id, [await LoanLineAsync(h, s, v.Id)]);
+        }
+        h.Acc["FXREVAL"] = (await s.Setup.CreateAccountAsync(h.Admin, "FXREVAL", "Chênh lệch đánh giá lại (mã thử)")).Id;
+        foreach (var (role, account) in new[] { ("FX_REVALUATION", "FXREVAL"), ("AR_TRADE", "AR"), ("AP_TRADE", "AP") }) await s.Rules.SetRoleMappingAsync(h.Admin, role, account);
+        var loan = await UsdLoan("KU-USD1");
+        await Move(loan, new(2026, 1, 1), 100_000, 25_000, draw: true);
+        await Move(loan, new(2026, 2, 1), 20_000, 25_000, draw: false);
+
+        // Trả 20.000 USD không được hiểu là 500 triệu USD: kỳ 1 còn 30.000, kỳ 2 còn nguyên.
+        var rows = await schedule.ListAsync(h.Auditor, loan.Id, new(2026, 3, 1));
+        Assert.Equal([30_000m, 50_000m], rows.Select(r => r.PrincipalOpen));
+
+        var due = await schedule.UpcomingAsync(h.Auditor, new(2026, 3, 1));
+        Assert.Equal(("USD", 30_500m, 25_000m, 762_500_000m), (due[0].Currency, due[0].Total, due[0].Rate, due[0].Functional));   // chưa đánh giá lại: tỷ giá nhận nợ
+        await s.Fx.RevalueAsync(h.Approver, new(2026, 3, 31), [new FxRate("USD", 25_800, 26_000)], "NH 31/03");
+        Assert.Equal((26_000m, 793_000_000m), ((await schedule.UpcomingAsync(h.Auditor, new(2026, 3, 31)))[0] is var x) ? (x.Rate, x.Functional) : default);
+        Assert.Equal(25_000m, (await schedule.UpcomingAsync(h.Auditor, new(2026, 3, 1)))[0].Rate);   // ngày trước lần đánh giá lại không dùng tỷ giá về sau
+
+        // Khế ước chưa giải ngân và chưa có tỷ giá nào: nêu ra, không cộng 0.
+        await UsdLoan("KU-USD2");
+        var early = (await schedule.UpcomingAsync(h.Auditor, new(2026, 3, 1))).Where(r => r.LoanCode == "KU-USD2").ToList();
+        Assert.All(early, r => Assert.Null(r.Functional));
+        var plan = await new Hak.Application.Cycles.CashPlanService(s.Db, s.Ledger, new(s.Db, s.Settlement), s.PaymentAcceptances, schedule).PlanAsync(h.Auditor, new(2026, 3, 1), 8);
+        Assert.Contains("KU-USD2", Assert.Single(plan.Notes));
+        Assert.Equal(762_500_000m + 50_250m * 25_000m, plan.TotalOutflow);
+    }
+
+    [Fact]
     public async Task VndLoan_DrawdownRateChangeRepayment_InterestPerPeriod_AndReconciliation()
     {
         using var h = await HostAsync();

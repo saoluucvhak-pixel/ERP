@@ -9,11 +9,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Application.Cycles;
 
-/// <summary>Hóa đơn bán còn phải thu trong hàng chờ thu tiền theo ngày đáo hạn.</summary>
+/// <summary>
+/// Hóa đơn bán còn phải thu trong hàng chờ thu tiền theo ngày đáo hạn. Total và Open là tiền hạch toán của cả hóa đơn. Hóa đơn ngoại tệ có hai khoản:
+/// nguyên tệ (SettleJournalLineId, còn OpenForeign, thu ở màn Ngoại tệ) và thuế GTGT bằng tiền hạch toán (FunctionalLineId, còn OpenFunctionalPart, thu bằng phiếu thu).
+/// </summary>
 public sealed record ReceivableQueueRow(Guid InvoiceId, string Number, string InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, DateOnly? DueDate, int DaysOverdue,
-    Guid PartnerId, string PartnerCode, string PartnerName, decimal Total, decimal Open, Guid SettleJournalLineId);
+    Guid PartnerId, string PartnerCode, string PartnerName, decimal Total, decimal Open, Guid SettleJournalLineId,
+    string? Currency = null, decimal? ForeignTotal = null, decimal? OpenForeign = null, decimal OpenFunctionalPart = 0, Guid? FunctionalLineId = null, Guid? ReceivableAccountId = null);
 
-public sealed record OverdueInvoice(Guid InvoiceId, string Number, string InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, DateOnly DueDate, int DaysOverdue, decimal Total, decimal Open);
+public sealed record OverdueInvoice(Guid InvoiceId, string Number, string InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, DateOnly DueDate, int DaysOverdue, decimal Total, decimal Open,
+    string? Currency = null, decimal? OpenForeign = null, decimal OpenFunctionalPart = 0);
 public sealed record OverdueNotice(Guid PartnerId, string PartnerCode, string PartnerName, string? Address, string? Phone, string? Email, decimal TotalOpen, int MaxDaysOverdue, IReadOnlyList<OverdueInvoice> Invoices);
 
 public sealed record SalesAnalysisRow(string Key, string Name, decimal Quantity, decimal Revenue, decimal Vat, int Invoices, decimal Cost = 0, int UncostedLines = 0);
@@ -36,21 +41,30 @@ public sealed class SalesReportService(HakDbContext db, SettlementService settle
                  ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, "Chưa ánh xạ vai trò tài khoản AR_TRADE.");
         var invoices = await db.CommercialInvoices.AsNoTracking()
             .Where(i => i.CompanyId == ctx.CompanyId && i.Kind == InvoiceKind.Sales && i.Purpose == InvoicePurpose.Normal && i.Status == InvoiceStatus.Posted
-                        && i.VoucherId != null && i.Currency == null && i.PostingDate <= asOf).ToListAsync();
+                        && i.VoucherId != null && i.PostingDate <= asOf).ToListAsync();
         var voucherIds = invoices.Select(i => i.VoucherId!.Value).ToList();
         var lines = await (from e in db.JournalEntries.AsNoTracking().Where(e => e.CompanyId == ctx.CompanyId && voucherIds.Contains(e.VoucherId))
                            join l in db.JournalLines.AsNoTracking().Where(l => l.AccountId == ar && l.Side == Side.Debit) on e.Id equals l.JournalEntryId
-                           select new { e.VoucherId, l.Id, l.PartnerId, l.LineNo }).ToListAsync();
-        var open = (await settlement.OpenItemsAsync(ctx, ar, null, asOf)).ToDictionary(o => o.JournalLineId);
+                           select new { e.VoucherId, l.Id, l.PartnerId, l.LineNo, l.Amount, l.ForeignCurrency, l.ForeignAmount }).ToListAsync();
+        var open = SettlementService.ByOriginalLine(await settlement.OpenItemsAsync(ctx, ar, null, asOf));
+        var byVoucher = lines.ToLookup(l => l.VoucherId);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id);
         var rows = new List<ReceivableQueueRow>();
         foreach (var inv in invoices)
         {
-            var line = lines.Where(l => l.VoucherId == inv.VoucherId && l.PartnerId == inv.PartnerId).OrderBy(l => l.LineNo).FirstOrDefault();
-            if (line is null || !open.TryGetValue(line.Id, out var item) || item.Open <= 0) continue;
+            var own = byVoucher[inv.VoucherId!.Value].Where(l => l.PartnerId == inv.PartnerId).OrderBy(l => l.LineNo).ToList();
+            var line = own.FirstOrDefault(l => l.ForeignCurrency is not null) ?? own.FirstOrDefault();
+            if (line is null) continue;
+            var tax = line.ForeignCurrency is null ? null : own.FirstOrDefault(l => l.ForeignCurrency is null);
+            var item = open.GetValueOrDefault(line.Id);
+            var taxOpen = tax is null ? 0 : open.GetValueOrDefault(tax.Id)?.Open ?? 0;
+            var foreign = line.ForeignCurrency is null ? (decimal?)null : item?.OpenForeign ?? 0;
+            var left = (item?.Open ?? 0) + taxOpen;
+            if (left <= 0 && foreign is not > 0) continue;
             var p = partners[inv.PartnerId];
             rows.Add(new ReceivableQueueRow(inv.Id, inv.Number, inv.InvoiceSeries, inv.InvoiceNo, inv.InvoiceDate, inv.DueDate,
-                inv.DueDate is { } d && d < asOf ? asOf.DayNumber - d.DayNumber : 0, inv.PartnerId, p.Code, p.Name, item.Amount, item.Open, line.Id));
+                inv.DueDate is { } d && d < asOf ? asOf.DayNumber - d.DayNumber : 0, inv.PartnerId, p.Code, p.Name, line.Amount + (tax?.Amount ?? 0), left, item?.JournalLineId ?? line.Id,
+                line.ForeignCurrency, line.ForeignAmount, foreign, taxOpen, tax?.Id, ar));
         }
         return rows.OrderBy(r => r.DueDate ?? DateOnly.MaxValue).ThenBy(r => r.InvoiceDate).ThenBy(r => r.Number, StringComparer.Ordinal).ToList();
     }
@@ -64,7 +78,7 @@ public sealed class SalesReportService(HakDbContext db, SettlementService settle
         {
             var p = partners[g.Key];
             return new OverdueNotice(p.Id, p.Code, p.Name, p.Address, p.Phone, p.Email, g.Sum(x => x.Open), g.Max(x => x.DaysOverdue),
-                g.OrderBy(x => x.DueDate).Select(x => new OverdueInvoice(x.InvoiceId, x.Number, x.InvoiceSeries, x.InvoiceNo, x.InvoiceDate, x.DueDate!.Value, x.DaysOverdue, x.Total, x.Open)).ToList());
+                g.OrderBy(x => x.DueDate).Select(x => new OverdueInvoice(x.InvoiceId, x.Number, x.InvoiceSeries, x.InvoiceNo, x.InvoiceDate, x.DueDate!.Value, x.DaysOverdue, x.Total, x.Open, x.Currency, x.OpenForeign, x.OpenFunctionalPart)).ToList());
         }).OrderByDescending(n => n.MaxDaysOverdue).ThenByDescending(n => n.TotalOpen).ToList();
     }
 

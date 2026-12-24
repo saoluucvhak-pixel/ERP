@@ -54,7 +54,7 @@ public static class AdminEndpoints
         app.MapGet("/api/me", async (HttpContext http) =>
         {
             var (user, _) = await http.AuthAsync();
-            return Results.Ok(new { user.Id, user.UserName, user.FullName, user.IsSystemAdmin });
+            return Results.Ok(new { user.Id, user.UserName, user.FullName, user.IsSystemAdmin, user.MustChangePassword });
         });
     }
 }

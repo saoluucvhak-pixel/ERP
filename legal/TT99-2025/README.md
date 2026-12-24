@@ -81,6 +81,7 @@
 | Tệp | Mẫu | Nguồn |
 |---|---|---|
 | `mau-B01-DN.json` | Báo cáo tình hình tài chính, 126 dòng (đủ mọi Mã số của mẫu) | Bảng mẫu: Công báo 1577+1578. Công thức: Phần B mục 1.4, Công báo 1579+1580 |
+| `mau-B01a-DN.json` | Báo cáo tình hình tài chính giữa niên độ, dạng đầy đủ; các chỉ tiêu như B01-DN | Mẫu và cách lấy số 420a, 420b: Công báo 1579+1580 |
 | `mau-B02-DN.json` | Báo cáo kết quả hoạt động kinh doanh, 21 dòng | Bảng mẫu: 1577+1578. Công thức: Phần C mục 3, Công báo 1579+1580 và 1581+1582 |
 | `mau-B03-DN.json` | Báo cáo lưu chuyển tiền tệ — **phương pháp trực tiếp**, 30 dòng | Bảng mẫu: 1577+1578 (bảng 16). Hướng dẫn: Phần D, Công báo 1581+1582 |
 | `mau-B03-DN-gian-tiep.json` | Báo cáo lưu chuyển tiền tệ — **phương pháp gián tiếp**, 41 dòng | Bảng mẫu: 1577+1578 (bảng 19). Hướng dẫn: Phần D mục 4.1.2, Công báo 1581+1582 |
@@ -100,7 +101,7 @@ Các tệp được sinh bằng `tools/templates.py` từ các bảng xuất ra 
 - **Quy tắc kiểm tra B01:** Mã 280 = Mã 440. Nếu lệch, thường là chưa kết chuyển kết quả, hoặc còn tài khoản có số dư mà chưa chỉ tiêu nào lấy.
 - **Chưa tự tính:**
   - Mã 70, 71 (lãi trên cổ phiếu, chỉ áp dụng cho công ty cổ phần).
-  - Chỉ tiêu 420a/420b trên **BCTC quý**: theo hướng dẫn, mẫu này chỉ đúng cho BCTC năm.
+- **420a/420b của BCTC quý:** mẫu B01-DN chỉ đúng cho BCTC năm. BCTC giữa niên độ dùng `mau-B01a-DN.json` (sinh bằng `tools/interim.py` từ `mau-B01-DN.json`): 420b là phần 4212 phát sinh trong kỳ báo cáo, 420a là dư 4211 cộng phần 4212 lũy kế từ đầu năm đến đầu kỳ (Công báo 1579+1580). Kết chuyển giữa 4212 và 4211 không tính là lợi nhuận kỳ này.
 
 ### Nhãn tài khoản (cột "Nhãn BC")
 

@@ -56,7 +56,7 @@ public class IdempotencyReplayAuthTests
             new { code = "IDM01", name = "Công ty Idem", functionalCurrency = "VND", regimeVersionId = regime })))["id"]!;
         async Task<string> NewUser(string name, params string[] roles)
         {
-            var id = (string)(await Json(await admin.PostAsJsonAsync("/api/admin/users", new { userName = name, fullName = name, password = Pw })))["id"]!;
+            var id = await FirstLogin.CreateUserAsync(admin, anon, name, name, Pw);
             foreach (var role in roles)
                 Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync("/api/admin/grants", new { userId = id, companyId = company, roleCode = role })).StatusCode);
             return id;
@@ -150,7 +150,7 @@ public class IdempotencyReplayAuthTests
             new { code = "IDL01", name = "Công ty Idem", functionalCurrency = "VND", regimeVersionId = regime })))["id"]!;
         async Task<string> NewUser(string name, params string[] roles)
         {
-            var id = (string)(await Json(await admin.PostAsJsonAsync("/api/admin/users", new { userName = name, fullName = name, password = Pw })))["id"]!;
+            var id = await FirstLogin.CreateUserAsync(admin, anon, name, name, Pw);
             foreach (var role in roles)
                 Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync("/api/admin/grants", new { userId = id, companyId = company, roleCode = role })).StatusCode);
             return id;

@@ -49,4 +49,13 @@ public static class RegimeResolver
         foreach (var (id, l) in labels.Where(x => !historic.ContainsKey(x.Key) && taken.Contains(x.Value.Code)).ToList()) labels[id] = l with { Code = "~" + l.Code };
         return labels;
     }
+
+    /// <summary>Nhãn báo cáo của từng tài khoản tại <paramref name="date"/> (chỉ tài khoản có nhãn).</summary>
+    public static async Task<Dictionary<Guid, string>> TagsAsync(HakDbContext db, Guid companyId, DateOnly date)
+    {
+        var tags = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId && a.ReportTags != null).ToDictionaryAsync(a => a.Id, a => a.ReportTags!);
+        foreach (var g in (await db.AccountTagHistories.AsNoTracking().Where(x => x.CompanyId == companyId && x.ValidTo >= date).ToListAsync()).GroupBy(x => x.AccountId))
+            if (g.MinBy(x => x.ValidTo)!.Tags is { } old) tags[g.Key] = old; else tags.Remove(g.Key);
+        return tags;
+    }
 }

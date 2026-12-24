@@ -113,6 +113,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<TaxDeclarationLine> TaxDeclarationLines => Set<TaxDeclarationLine>();
     public DbSet<RegimeChange> RegimeChanges => Set<RegimeChange>();
     public DbSet<AccountCodeHistory> AccountCodeHistories => Set<AccountCodeHistory>();
+    public DbSet<AccountTagHistory> AccountTagHistories => Set<AccountTagHistory>();
     public DbSet<TaxDossier> TaxDossiers => Set<TaxDossier>();
     public DbSet<TaxDossierLine> TaxDossierLines => Set<TaxDossierLine>();
     public DbSet<TaxDossierEvent> TaxDossierEvents => Set<TaxDossierEvent>();
@@ -627,6 +628,12 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasOne<RegimeChange>().WithMany().HasForeignKey(x => x.ChangeId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.Code).HasMaxLength(30); e.Property(x => x.Name).HasMaxLength(250);
+        });
+        b.Entity<AccountTagHistory>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.ValidTo }); e.HasIndex(x => new { x.AccountId, x.ValidTo }).IsUnique();
+            e.HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Tags).HasMaxLength(200);
         });
         b.Entity<TaxDossier>(e =>
         {
