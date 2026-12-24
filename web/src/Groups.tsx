@@ -4,6 +4,7 @@ import { AccountSelect, ErrorBox, ExportButton, Modal, useAction, useCatalog } f
 import { formatMoney, parseMoney, today } from './money'
 import { useFresh } from './fresh'
 import { DOMAIN_VI, METHOD_CODE, METHOD_NUM, useGroups, type GroupDomain, type GroupRow } from './groupLib'
+import { confirmSimilar } from './similar'
 
 interface Entity { id: string; code: string; name: string }
 interface Member { entityId: string; code: string; name: string; otherGroupIds: string[] }
@@ -86,6 +87,7 @@ function Tree({ domain }: { domain: GroupDomain }) {
         footer={<><button onClick={() => setForm(null)}>Đóng</button><button className="primary" disabled={busy || !form.name.trim() || (!form.id && !form.code.trim())} onClick={() => run(async () => {
           const limit = form.limit.trim() ? parseMoney(form.limit) : null
           if (form.limit.trim() && limit == null) throw new Error('Hạn mức tín dụng không hợp lệ.')
+          if ((!form.id || form.name.trim() !== g.byId[form.id]?.name) && !await confirmSimilar(`${domain}Group`, form.name, { excludeId: form.id || undefined })) return
           if (form.id) await put(`/groups/by-id/${form.id}`, { name: form.name, parentId: form.parentId || null, note: form.note || null, isActive: form.active, defaultCreditLimit: limit, defaultPaymentTermsDays: form.days ? Number(form.days) : null, defaultVatRate: form.vat || null, asset: domain === 'Asset' ? { assetAccountId: form.aAsset || null, accumulatedAccountId: form.aAccum || null, expenseAccountId: form.aExp || null, usefulLifeMonths: form.aLife ? Number(form.aLife) : null, method: form.aMethod ? METHOD_NUM[form.aMethod] : null } : null })
           else await post('/groups', { domain, code: form.code, name: form.name, parentId: form.parentId || null, note: form.note || null, defaultCreditLimit: limit, defaultPaymentTermsDays: form.days ? Number(form.days) : null, defaultVatRate: form.vat || null, asset: domain === 'Asset' ? { assetAccountId: form.aAsset || null, accumulatedAccountId: form.aAccum || null, expenseAccountId: form.aExp || null, usefulLifeMonths: form.aLife ? Number(form.aLife) : null, method: form.aMethod ? METHOD_NUM[form.aMethod] : null } : null })
           setForm(null); setInfo('Đã lưu nhóm.'); await g.reload()

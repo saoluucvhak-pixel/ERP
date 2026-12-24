@@ -146,6 +146,8 @@ public sealed partial class CatalogImportService(HakDbContext db, SetupService s
         var notes = new List<string>();
         var existing = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId)
             .ToDictionaryAsync(p => p.Code, p => p.Name, StringComparer.Ordinal);
+        var similar = new SimilarNotes(ignoreLegalForms: true);
+        foreach (var p in await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).Select(p => new { p.Code, p.Name, p.TaxCode }).ToListAsync()) similar.Add(p.Code, p.Name, p.TaxCode);
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);
         var valid = new List<(int Line, string Code, string Name, PartnerRoles Roles, string? Tax)>();
         var skipped = 0;
@@ -179,8 +181,11 @@ public sealed partial class CatalogImportService(HakDbContext db, SetupService s
                 if (role == PartnerRoles.None) { issues.Add(new(r.Line, "Vai trò", $"Vai trò '{part}' không nhận ra (KH, NCC, NV, KHAC).")); bad = true; }
                 roles |= role;
             }
-            if (!bad) valid.Add((r.Line, code, name, roles == PartnerRoles.None ? PartnerRoles.Other : roles, Norm(r.TaxCode)));
+            if (bad) continue;
+            valid.Add((r.Line, code, name, roles == PartnerRoles.None ? PartnerRoles.Other : roles, Norm(r.TaxCode)));
+            similar.Check(r.Line, code, name, r.TaxCode);
         }
+        similar.WriteTo(notes);
         var result = new ImportResult(false, valid.Count, skipped, Sorted(issues), notes);
         if (!commit || issues.Count > 0 || valid.Count == 0) return result;
         await db.InTransactionAsync(async () =>

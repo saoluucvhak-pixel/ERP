@@ -17,6 +17,7 @@ public sealed record CashPlan(DateOnly AsOf, decimal OpeningCash, IReadOnlyList<
 /// Kế hoạch tiền theo ngày đáo hạn (tệp phân tích ERP, mục V.2.2.3: "cung cấp thông tin để lập kế hoạch ngân sách phục vụ chuẩn bị tiền thanh toán
 /// tại từng thời điểm"). Số dư tiền đầu kỳ là số dư đã ghi sổ của các tài khoản quỹ và ngân hàng; thu và chi dự kiến lấy từ hóa đơn bán và mua VND
 /// còn nợ và lịch trả nợ vay VND, xếp theo ngày đáo hạn (quá hạn và đến hạn trong ngày vào cột "Quá hạn / đến hạn", không có hạn vào cột "Chưa có hạn").
+/// Hóa đơn ngoại tệ không tính ở cả hai phía thu và chi.
 /// Đây là dự báo từ hạn thanh toán, không phải cam kết; chi đã chấp nhận thanh toán được tách riêng.
 /// </summary>
 public sealed class CashPlanService(HakDbContext db, LedgerQueryService ledger, SalesReportService sales, PaymentAcceptanceService payables, LoanScheduleService loans)
@@ -30,7 +31,7 @@ public sealed class CashPlanService(HakDbContext db, LedgerQueryService ledger, 
         foreach (var id in cashAccounts) opening += await ledger.AccountBalanceAsync(ctx, id, asOf);
 
         var inflow = (await sales.ReceivableQueueAsync(ctx, asOf)).Select(r => (Due: r.DueDate, r.Open, Accepted: false)).ToList();
-        var outflow = (await payables.PayableQueueAsync(ctx, asOf)).Select(r => (Due: r.DueDate, r.Open, Accepted: r.Stage != PaymentAcceptanceService.Stages.NotAccepted)).ToList();
+        var outflow = (await payables.PayableQueueAsync(ctx, asOf)).Where(r => r.Currency is null).Select(r => (Due: r.DueDate, r.Open, Accepted: r.Stage != PaymentAcceptanceService.Stages.NotAccepted)).ToList();
         // Lịch trả nợ vay (gốc còn phải trả + lãi kỳ) là chi dự kiến đã có hạn cố định, coi như đã cam kết.
         outflow.AddRange((await loans.UpcomingAsync(ctx, asOf)).Select(r => (Due: (DateOnly?)r.DueDate, Open: r.Total, Accepted: true)));
 

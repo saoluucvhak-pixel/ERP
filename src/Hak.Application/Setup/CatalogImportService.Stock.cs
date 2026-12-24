@@ -29,6 +29,8 @@ public sealed partial class CatalogImportService
         var existing = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Code, i => i.Name, StringComparer.Ordinal);
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId).ToDictionaryAsync(a => a.Code, StringComparer.Ordinal);
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        var similar = new SimilarNotes(ignoreLegalForms: false);
+        foreach (var (code, name) in existing) similar.Add(code, name);
         var valid = new List<(int Line, string Code, string Name, string Unit, string Account)>();
         var skipped = 0;
         foreach (var r in rows)
@@ -54,8 +56,11 @@ public sealed partial class CatalogImportService
             else if (!accounts.TryGetValue(accCode, out var acc)) issues.Add(new(r.Line, "TK kho", $"TK {accCode} không tồn tại."));
             else if (!acc.IsPostable || acc.CashKind != CashKind.None || acc.OpenItemNature != OpenItemNature.None || acc.RequiresPartner)
                 issues.Add(new(r.Line, "TK kho", $"TK {accCode} không dùng làm TK hàng tồn kho (phải là TK chi tiết, không phải tiền/công nợ)."));
-            if (issues.Count == before) valid.Add((r.Line, code, name!, unit!, accCode!));
+            if (issues.Count != before) continue;
+            valid.Add((r.Line, code, name!, unit!, accCode!));
+            similar.Check(r.Line, code, name!);
         }
+        similar.WriteTo(notes);
         var result = new ImportResult(false, valid.Count, skipped, Sorted(issues), notes);
         if (!commit || issues.Count > 0 || valid.Count == 0) return result;
         await db.InTransactionAsync(async () =>

@@ -64,7 +64,11 @@ public sealed class PurchaseMatchService(HakDbContext db)
                             select new { l.StockDocumentId, l.StockLineNo, l.OrderId, l.OrderLineNo, l.StockQuantity, l.BasisQuantity, l.Basis }).ToListAsync();
         var otherDocs = await db.StockDocuments.AsNoTracking().Include(d => d.Lines).Where(d => scopeDocIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id);
         var policy = await PolicyForAsync(companyId, inv.PartnerId, inv.InvoiceDate);
-        var tolPricePct = policy?.PricePercent ?? 0; var tolPriceAbs = policy?.PriceAbsolute ?? 0; var tolQtyPct = policy?.QuantityPercent ?? 0;
+        var tolPricePct = policy?.PricePercent ?? 0;
+        // Dung sai tuyệt đối khai bằng tiền hạch toán; đơn giá hóa đơn ngoại tệ là nguyên tệ nên quy đổi theo tỷ giá hóa đơn trước khi so.
+        var tolPriceAbs = (policy?.PriceAbsolute ?? 0) / (inv.Currency is not null && inv.ExchangeRate is > 0 ? inv.ExchangeRate.Value : 1);
+        var priceDp = inv.Currency is null ? 0 : 4;
+        var tolQtyPct = policy?.QuantityPercent ?? 0;
 
         var lines = new List<MatchLineView>();
         foreach (var l in inv.Lines.OrderBy(x => x.LineNo))
@@ -100,8 +104,8 @@ public sealed class PurchaseMatchService(HakDbContext db)
                 {
                     var allowed = Math.Max(tolPriceAbs, ol.UnitPrice * tolPricePct / 100m);
                     flags.Add(Math.Abs(l.UnitPrice - ol.UnitPrice) <= allowed
-                        ? new MatchFlag("PRICE_WITHIN_TOLERANCE", false, $"Đơn giá hóa đơn {l.UnitPrice.Vn(0)} lệch đơn giá đơn {order.Number} ({ol.UnitPrice.Vn(0)}) nhưng trong dung sai {allowed.Vn(0)}.")
-                        : new MatchFlag("PRICE_DIFF", true, $"Đơn giá hóa đơn {l.UnitPrice.Vn(0)} khác đơn giá đơn đặt hàng {order.Number} ({ol.UnitPrice.Vn(0)}), quá dung sai {allowed.Vn(0)}."));
+                        ? new MatchFlag("PRICE_WITHIN_TOLERANCE", false, $"Đơn giá hóa đơn {l.UnitPrice.Vn(priceDp)} lệch đơn giá đơn {order.Number} ({ol.UnitPrice.Vn(priceDp)}) nhưng trong dung sai {allowed.Vn(priceDp)}.")
+                        : new MatchFlag("PRICE_DIFF", true, $"Đơn giá hóa đơn {l.UnitPrice.Vn(priceDp)} khác đơn giá đơn đặt hàng {order.Number} ({ol.UnitPrice.Vn(priceDp)}), quá dung sai {allowed.Vn(priceDp)}."));
                 }
                 // Lượng lũy kế trên dòng đơn (mọi hóa đơn còn hiệu lực): tính theo lượng phiếu kho; dòng không qua kho (dịch vụ) tính theo lượng tính giá khi cùng cơ sở lượng.
                 decimal Qty(decimal? stock, decimal basisQty, PricingBasis basis) => stock ?? (basis == PricingBasis.Quantity ? basisQty : 0);
