@@ -45,6 +45,8 @@ public sealed class ProductionCostRun
     public ProductionRunStatus Status { get; set; } = ProductionRunStatus.Active;
     public Guid? VoucherId { get; set; }
     public string Note { get; set; } = "";
+    /// <summary>Căn cứ của lần tính, chụp lúc ghi sổ: các nguồn chi phí của tài khoản dở dang và giá trị cũ, giá trị đích của từng phiếu nhập. Null ở lần tính ghi trước bản Phase43.</summary>
+    public string? ResultJson { get; set; }
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
     public DateTime? ReversedAt { get; set; }

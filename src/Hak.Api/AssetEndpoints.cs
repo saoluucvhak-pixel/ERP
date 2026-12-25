@@ -94,7 +94,7 @@ public static class AssetEndpoints
         api.MapGet("/{id:guid}/journal", async (HttpContext http, Guid id, AssetJournalService s) => Results.Ok(await s.GetAsync(await http.SessionAsync(), id)));
 
         api.MapGet("/depreciation-runs", async (HttpContext http, AssetService s) => Results.Ok(await s.RunsAsync(await http.SessionAsync())));
-        api.MapPost("/depreciation-runs", async (HttpContext http, Guid periodId, string? fingerprint, AssetService s) => Results.Ok(await s.RunAsync(await http.SessionAsync(), periodId, fingerprint)));
+        api.MapPost("/depreciation-runs", async (HttpContext http, Guid periodId, string? fingerprint, AssetService s) => Results.Ok(await s.RunAsync(await http.SessionAsync(), periodId, Seen.Require(fingerprint))));
         api.MapGet("/depreciation-preview", async (HttpContext http, Guid periodId, AssetService s) => Results.Ok(await s.PreviewRunAsync(await http.SessionAsync(), periodId)));
         api.MapPost("/depreciation-runs/{id:guid}/reverse", async (HttpContext http, Guid id, ReasonRequest r, AssetService s) =>
         { await s.ReverseRunAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });

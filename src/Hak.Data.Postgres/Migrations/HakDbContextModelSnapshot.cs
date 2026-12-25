@@ -4045,6 +4045,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("numeric(19,4)")
                         .HasColumnName("quantity");
 
+                    b.Property<bool>("RestoresLayers")
+                        .HasColumnType("boolean")
+                        .HasColumnName("restores_layers");
+
                     b.Property<Guid?>("ReversesMovementId")
                         .HasColumnType("uuid")
                         .HasColumnName("reverses_movement_id");
@@ -4239,6 +4243,11 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<Guid>("ItemId")
                         .HasColumnType("uuid")
                         .HasColumnName("item_id");
+
+                    b.Property<decimal?>("QuantityInStock")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("quantity_in_stock");
 
                     b.Property<string>("Reason")
                         .IsRequired()
@@ -5895,6 +5904,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasPrecision(19, 4)
                         .HasColumnType("numeric(19,4)")
                         .HasColumnName("provisional_value");
+
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("text")
+                        .HasColumnName("result_json");
 
                     b.Property<DateTime?>("ReversedAt")
                         .HasColumnType("timestamp with time zone")

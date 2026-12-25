@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Hak.Application.Accounting;
 using Hak.Application.Audit;
 using Hak.Application.Common;
@@ -458,6 +459,12 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
             var receipts = await ProductionCostService.ReceiptsAsync(db, o.CompanyId, obj, run.PeriodStart, run.PeriodEnd);
             if (receipts.Sum(r => r.Quantity) != run.OutputQuantity)
                 throw new DomainException(ErrorCodes.PeriodCosted, $"Phiếu nhập thành phẩm kỳ {run.PeriodStart:MM/yyyy} đã đổi sau lần tính giá thành {obj.Code}; hủy lần tính đó và tính lại trước khi hoàn thành lệnh.");
+            if (run.ResultJson is { } json)
+            {
+                var stored = JsonSerializer.Deserialize<ProductionCostBasis>(json)!.Receipts.ToDictionary(r => (r.DocumentId, r.LineNo), r => r.Adjustment);
+                foreach (var r in receipts) result[r.Id] = stored.GetValueOrDefault((r.DocumentId, r.LineNo));
+                continue;
+            }
             var shares = ProductionCostService.Spread(run.Difference, receipts.Select(r => r.Quantity).ToList(), await DecimalsAsync(o.CompanyId));
             for (var i = 0; i < receipts.Count; i++) result[receipts[i].Id] = shares[i];
         }

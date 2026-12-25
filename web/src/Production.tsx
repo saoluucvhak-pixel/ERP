@@ -11,8 +11,12 @@ interface CostObject { id: string; code: string; name: string; itemId: string; w
 interface Item { id: string; code: string; name: string; unit: string }
 interface Preview {
   wipBalanceBefore: string; provisionalValue: string; closingWip: string; outputQuantity: string; actualCost: string; unitCost: string; difference: string
-  receipts: { documentId: string; documentNumber: string; lineNo: number; date: string; quantity: string; value: string }[]
+  receipts: { documentId: string; documentNumber: string; lineNo: number; date: string; quantity: string; value: string; target: string; adjustment: string }[]
+  sources: { kind: SourceKind; voucherId: string | null; voucherNumber: string | null; date: string | null; description: string; amount: string }[]
+  warnings: string[]; fingerprint: string
 }
+type SourceKind = 'Opening' | 'Material' | 'MaterialReturn' | 'Depreciation' | 'OtherCost' | 'OtherCredit' | 'Output' | 'PriorCosting'
+const SOURCE_VI: Record<SourceKind, string> = { Opening: 'Dở dang đầu kỳ', Material: 'Xuất vật tư', MaterialReturn: 'Trả lại vật tư', Depreciation: 'Khấu hao, phân bổ', OtherCost: 'Chi phí khác (lương, chi phí chung)', OtherCredit: 'Ghi giảm chi phí, thu hồi', Output: 'Thành phẩm đã nhập kho', PriorCosting: 'Bút toán tính giá thành' }
 interface Run { id: string; costObjectId: string; periodStart: string; outputQuantity: string; actualCost: string; unitCost: string; closingWip: string; difference: string; status: 'Active' | 'Reversed' }
 
 export function PeriodCostingView() {
@@ -81,7 +85,7 @@ export function PeriodCostingView() {
           <label>Căn cứ đánh giá dở dang <input value={pick.note} onChange={e => setPick(p => ({ ...p, note: e.target.value }))} placeholder="Biên bản kiểm kê dở dang…" /></label>
           <button disabled={busy || !pick.costObjectId || !pick.periodId} onClick={() => run(async () => setPreview(await post<Preview>('/production/cost-runs/preview', body())))}>Xem trước</button>
           <button className="primary" disabled={busy || !preview} onClick={() => run(async () => {
-            await post('/production/cost-runs', body()); setPreview(null); setInfo('Đã tính giá thành và ghi sổ.'); await load()
+            await post('/production/cost-runs', { ...body(), fingerprint: preview?.fingerprint }).catch(e => { setPreview(null); throw e }); setPreview(null); setInfo('Đã tính giá thành và ghi sổ.'); await load()
           })}>Tính giá thành</button>
         </div>
         {preview && <>
@@ -91,10 +95,16 @@ export function PeriodCostingView() {
             <tr><td>Dở dang cuối kỳ</td><td className="num">{formatMoney(preview.closingWip)}</td></tr>
             <tr><td><strong>Tổng giá thành thực tế</strong> · sản lượng {formatMoney(preview.outputQuantity)}</td><td className="num"><strong>{formatMoney(preview.actualCost)}</strong></td></tr>
             <tr><td>Giá thành đơn vị</td><td className="num">{formatMoney(preview.unitCost)}</td></tr>
-            <tr><td>Chênh lệch so với giá kế hoạch (phân bổ theo số lượng từng phiếu nhập)</td><td className="num">{formatMoney(preview.difference)}</td></tr>
+            <tr><td>Chênh lệch so với giá kế hoạch (chia cho từng phiếu nhập ở bảng dưới)</td><td className="num">{formatMoney(preview.difference)}</td></tr>
           </tbody></table>
-          <table className="grid"><thead><tr><th>Phiếu nhập thành phẩm</th><th>Ngày</th><th className="num">Số lượng</th><th className="num">Giá trị đã nhập</th></tr></thead>
-            <tbody>{preview.receipts.map(r => <tr key={`${r.documentId}|${r.lineNo}`}><td>{r.documentNumber}</td><td>{formatDate(r.date)}</td><td className="num">{formatMoney(r.quantity)}</td><td className="num">{formatMoney(r.value)}</td></tr>)}</tbody></table>
+          {preview.warnings.map(w => <div key={w} className="msg">{w}</div>)}
+          <h4>Nguồn chi phí của tài khoản dở dang</h4>
+          <div className="scroll"><table className="grid"><thead><tr><th>Loại</th><th>Chứng từ</th><th>Ngày</th><th>Diễn giải</th><th className="num">Số tiền</th></tr></thead>
+            <tbody>{preview.sources.map((x, i) => <tr key={x.voucherId ?? i}><td>{SOURCE_VI[x.kind]}</td><td>{x.voucherNumber}</td><td>{x.date ? formatDate(x.date) : ''}</td><td>{x.description}</td><td className="num">{formatMoney(x.amount)}</td></tr>)}
+              <tr><td colSpan={4}><strong>Số dư trước khi tính</strong></td><td className="num"><strong>{formatMoney(preview.wipBalanceBefore)}</strong></td></tr></tbody></table></div>
+          <h4>Giá trị từng phiếu nhập</h4>
+          <div className="scroll"><table className="grid"><thead><tr><th>Phiếu nhập thành phẩm</th><th>Ngày</th><th className="num">Số lượng</th><th className="num">Đang ghi</th><th className="num">Sau khi tính</th><th className="num">Điều chỉnh</th></tr></thead>
+            <tbody>{preview.receipts.map(r => <tr key={`${r.documentId}|${r.lineNo}`}><td>{r.documentNumber}</td><td>{formatDate(r.date)}</td><td className="num">{formatMoney(r.quantity)}</td><td className="num">{formatMoney(r.value)}</td><td className="num">{formatMoney(r.target)}</td><td className="num">{formatMoney(r.adjustment)}</td></tr>)}</tbody></table></div>
         </>}
       </section>
 

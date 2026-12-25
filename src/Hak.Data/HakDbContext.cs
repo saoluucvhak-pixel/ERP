@@ -1242,6 +1242,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<StockMovement>().Property(x => x.Quantity).HasConversion(money);
         b.Entity<StockValuation>().Property(x => x.Value).HasConversion(money);
         b.Entity<StockValueAdjustment>().Property(x => x.Value).HasConversion(money);
+        b.Entity<StockValueAdjustment>().Property(x => x.QuantityInStock).HasConversion(money);
         b.Entity<DrynessDailyRate>().Property(x => x.DrynessPercent).HasConversion(money);
         b.Entity<StockReservation>().Property(x => x.Quantity).HasConversion(money);
         b.Entity<StockReservation>().Property(x => x.ConsumedQuantity).HasConversion(money);

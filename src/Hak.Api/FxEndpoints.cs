@@ -14,7 +14,7 @@ public static class FxEndpoints
         api.MapGet("/balances", async (HttpContext http, DateOnly asOf, FxService s) => Results.Ok(await s.BalancesAsync(await http.SessionAsync(), asOf)));
         api.MapGet("/revaluations", async (HttpContext http, FxService s) => Results.Ok(await s.RunsAsync(await http.SessionAsync())));
         api.MapPost("/revaluations", async (HttpContext http, FxRevalueRequest r, FxService s) =>
-            Results.Ok(await s.RevalueAsync(await http.SessionAsync(), r.Date, r.Rates, r.RateSource, r.Exclusions, r.Fingerprint)));
+            Results.Ok(await s.RevalueAsync(await http.SessionAsync(), r.Date, r.Rates, r.RateSource, r.Exclusions, Seen.Require(r.Fingerprint))));
         api.MapPost("/revaluations/preview", async (HttpContext http, FxPreviewRequest r, FxService s) =>
             Results.Ok(await s.PreviewAsync(await http.SessionAsync(), r.Date, r.Rates ?? [], r.Exclusions)));
         // Chênh lệch tỷ giá của kỳ nằm ở chỉ tiêu nào của bộ báo cáo tài chính.

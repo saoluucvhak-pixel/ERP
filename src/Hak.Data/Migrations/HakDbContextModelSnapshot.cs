@@ -3979,6 +3979,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("quantity");
 
+                    b.Property<bool>("RestoresLayers")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("restores_layers");
+
                     b.Property<Guid?>("ReversesMovementId")
                         .HasColumnType("TEXT")
                         .HasColumnName("reverses_movement_id");
@@ -4170,6 +4174,10 @@ namespace Hak.Data.Migrations
                     b.Property<Guid>("ItemId")
                         .HasColumnType("TEXT")
                         .HasColumnName("item_id");
+
+                    b.Property<long?>("QuantityInStock")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("quantity_in_stock");
 
                     b.Property<string>("Reason")
                         .IsRequired()
@@ -5791,6 +5799,10 @@ namespace Hak.Data.Migrations
                     b.Property<long>("ProvisionalValue")
                         .HasColumnType("INTEGER")
                         .HasColumnName("provisional_value");
+
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("result_json");
 
                     b.Property<DateTime?>("ReversedAt")
                         .HasColumnType("TEXT")
