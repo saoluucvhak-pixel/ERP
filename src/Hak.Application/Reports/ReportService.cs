@@ -329,6 +329,7 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
                 g.Where(r => !r.Before && r.Rev && r.Side == Domain.Vouchers.Side.Debit).Sum(r => r.Total),
                 g.Where(r => !r.Before && r.Rev && r.Side == Domain.Vouchers.Side.Credit).Sum(r => r.Total)))
             .ToList();
+        facts.AddRange(await RevaluationClosing.FactsAsync(db, entries, companyId, fromDate, toDate, CodeOf));
         if (less is not null) facts.AddRange(less.Shares.Select(x => x.Negated(CodeOf(x.AccountId))));
         if (restateAt is { } at) facts.AddRange(await SplitAdjustmentsAsync(companyId, toDate, at, CodeOf));
         var tags = (await Regime.RegimeResolver.TagsAsync(db, companyId, restateAt ?? toDate))

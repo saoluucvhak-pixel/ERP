@@ -18,7 +18,7 @@ public sealed record FxStatementForm(string Form, string Name, Guid? DefinitionI
 public sealed record FxStatementGap(decimal Amount, string Reason);
 /// <summary>Net: chênh lệch ròng của bảng giải trình; Reported: phần nằm trong lợi nhuận trước thuế; null khi chưa có mẫu hoặc mẫu lỗi. Gaps cộng lại bằng Net trừ Reported.</summary>
 public sealed record FxStatementLinks(DateOnly From, DateOnly To, string Regime, string PackageName, bool WholeYear, IReadOnlyList<FxStatementForm> Forms,
-    string? IncomeForm, decimal Net, decimal? Reported, IReadOnlyList<FxStatementGap> Gaps, IReadOnlyList<string> Unresolved);
+    string? IncomeForm, decimal Net, decimal? Reported, IReadOnlyList<FxStatementGap> Gaps, IReadOnlyList<string> Unresolved, IReadOnlyList<string> Notes);
 
 /// <summary>
 /// Nối bảng giải trình tỷ giá tới chỉ tiêu báo cáo. Không có công thức riêng: lập đúng mẫu của công ty ba lần (đủ sổ; bỏ chênh lệch đã thực hiện; bỏ cả đánh giá lại) rồi lấy hiệu.
@@ -37,7 +37,7 @@ public sealed class FxStatementLinkService(HakDbContext db, FxExplanationService
         var regime = await Regime.RegimeResolver.AtAsync(db, ctx.CompanyId, to);
         var whole = await db.FiscalYears.AnyAsync(f => f.CompanyId == ctx.CompanyId && f.StartDate == from && f.EndDate == to);
         if (regime.Statements is not { } set)
-            return new FxStatementLinks(from, to, regime.Code, "", whole, [], null, x.Net, null, [], trail.Unresolved);
+            return new FxStatementLinks(from, to, regime.Code, "", whole, [], null, x.Net, null, [], trail.Unresolved, []);
 
         var codes = await db.ReportDefinitions.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId).Select(d => d.Code).Distinct().ToListAsync();
         // Kỳ trọn năm xem bộ năm trước; kỳ khác xem bộ giữa niên độ trước. Loại bộ đầu tiên công ty đã có mẫu thì dùng.
@@ -75,14 +75,18 @@ public sealed class FxStatementLinkService(HakDbContext db, FxExplanationService
         {
             // Có trừ Nợ: lãi dương, cùng dấu với chênh lệch ròng.
             if (trail.StillOnRevaluation != 0) gaps.Add(new(trail.StillOnRevaluation, $"Còn trên tài khoản {trail.RevaluationCodes}, chưa kết chuyển sang doanh thu, chi phí tài chính"));
-            if (trail.ClosedOutsideIncome != 0) gaps.Add(new(trail.ClosedOutsideIncome, $"Đã chuyển khỏi tài khoản {trail.RevaluationCodes} bằng bút toán kết chuyển; công thức của mẫu không tính bút toán kết chuyển"));
             var rest = x.Net - r - gaps.Sum(g => g.Amount);
-            if (rest != 0) gaps.Add(new(rest, "Chưa rõ: tài khoản nhận chênh lệch không nằm trong công thức của mẫu, hoặc có bút toán không tách được phần tỷ giá"));
+            if (rest != 0) gaps.Add(new(rest, "Đã chuyển sang tài khoản mà mẫu không tính vào lợi nhuận (ví dụ thẳng sang lợi nhuận chưa phân phối), hoặc nằm trong bút toán không tách được phần tỷ giá"));
         }
-        return new FxStatementLinks(from, to, regime.Code, StatementSet.NameOf(type), whole, forms, incomeForm, x.Net, reported, gaps, trail.Unresolved);
+        // Lãi, lỗ đánh giá lại chưa phải là tiền: B03 gián tiếp chỉ loại ra được khi tài khoản nhận mang nhãn DGL.
+        var tags = await Regime.RegimeResolver.TagsAsync(db, ctx.CompanyId, to);
+        var plain = trail.Received.Where(id => tags.GetValueOrDefault(id)?.Split(',').Contains("DGL") != true).ToList();
+        var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, to);
+        string[] notes = plain.Count == 0 ? [] : [$"Tài khoản {string.Join(", ", plain.Select(id => labels[id].Code).Order(StringComparer.Ordinal))} nhận lãi, lỗ đánh giá lại nhưng chưa có nhãn DGL, nên báo cáo lưu chuyển tiền tệ gián tiếp chưa loại phần này. Mở tài khoản chi tiết riêng, gắn nhãn DGL và kết chuyển {trail.RevaluationCodes} sang đó"];
+        return new FxStatementLinks(from, to, regime.Code, StatementSet.NameOf(type), whole, forms, incomeForm, x.Net, reported, gaps, trail.Unresolved, notes);
     }
 
-    private sealed record Trail(HashSet<Guid> Revaluations, List<LedgerShare> Realized, List<LedgerShare> Unrealized, decimal StillOnRevaluation, decimal ClosedOutsideIncome, string RevaluationCodes, List<string> Unresolved);
+    private sealed record Trail(HashSet<Guid> Revaluations, List<LedgerShare> Realized, List<LedgerShare> Unrealized, decimal StillOnRevaluation, IReadOnlyCollection<Guid> Received, string RevaluationCodes, List<string> Unresolved);
 
     /// <summary>Phần tỷ giá của kỳ trên từng dòng sổ cái: lãi, lỗ đã thực hiện; cả chứng từ đánh giá lại; và phần đi theo khi các tài khoản đó được kết chuyển.</summary>
     private async Task<Trail> TrailAsync(Guid companyId, DateOnly from, DateOnly to, FxExplanation x)
@@ -111,12 +115,12 @@ public sealed class FxStatementLinkService(HakDbContext db, FxExplanationService
         List<LedgerShare> realized = [], unrealized = [];
         var moved = new Dictionary<Guid, List<(Part Part, Guid To)>>();
         var unresolved = new List<string>();
-        decimal outside = 0;
+        var received = new HashSet<Guid>();   // tài khoản còn nhận lãi, lỗ từ tài khoản đánh giá lại sau khi trừ bút toán đảo
         var realizedByVoucher = x.Rows.Where(r => r.Kind != FxExplainKind.Revaluation && r.VoucherId is not null).GroupBy(r => r.VoucherId!.Value).ToDictionary(g => g.Key, g => (Net: g.Sum(r => r.Difference), Reversal: g.Any(r => r.Reversal)));
 
         void Move(Entry e, Part p, Guid target, Line source, Line dest)
         {
-            var closing = e.Type == VoucherTypes.Closing || e.ReversedType == VoucherTypes.Closing;
+            var closing = (e.Type == VoucherTypes.Closing || e.ReversedType == VoucherTypes.Closing) && !RevaluationClosing.Lines(e.Lines.Select(l => (l.No, l.AccountId, l.Side, l.Amount)).ToList(), reval).Contains(source.No);
             // Phần này rời tài khoản nguồn và sang tài khoản đích với cùng dấu; ghi theo đúng bên của từng dòng.
             void Share(List<LedgerShare> list, decimal signed)
             {
@@ -126,8 +130,8 @@ public sealed class FxStatementLinkService(HakDbContext db, FxExplanationService
             }
             Share(realized, p.Realized); Share(unrealized, p.Unrealized);
             parts.Remove(p); parts.Add(p with { AccountId = target, Date = e.Date });
-            if (closing && reval.Contains(source.AccountId)) outside -= p.Realized + p.Unrealized;
-            if (closing && reval.Contains(target)) outside += p.Realized + p.Unrealized;
+            if (reval.Contains(source.AccountId)) received.Add(target);
+            if (reval.Contains(target)) received.Remove(source.AccountId);
         }
 
         foreach (var e in entries)
@@ -175,6 +179,6 @@ public sealed class FxStatementLinkService(HakDbContext db, FxExplanationService
             }
         }
         var still = -parts.Where(p => reval.Contains(p.AccountId)).Sum(p => p.Realized + p.Unrealized);
-        return new Trail(revaluations, realized, unrealized, still, outside, string.Join(", ", reval.Select(a => codes[a]).Order(StringComparer.Ordinal)), unresolved.Distinct().ToList());
+        return new Trail(revaluations, realized, unrealized, still, received, string.Join(", ", reval.Select(a => codes[a]).Order(StringComparer.Ordinal)), unresolved.Distinct().ToList());
     }
 }

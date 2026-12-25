@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Phần bổ sung V13.6: logo, tùy chọn in riêng, in và xuất đúng phần đã chọn, tỷ giá tới chỉ tiêu báo cáo — 25/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — logo gắn với mẫu đã duyệt; tùy chọn giấy theo từng người; chứng từ đã chọn được đọc lại trước khi in, xuất; bảng giải trình tỷ giá chỉ tới chỉ tiêu B01, B02, B03, B09. Migration `Phase42PrintLogos` (cả hai provider). @@NUM@@ Bước kết chuyển 413 sang 515, 635 nay được tính vào B02 (chị chốt 25/12/2026). Chi tiết: mục "Phần bổ sung" của `docs/audit/2026-12-24-v13-6-print-export-fx.md`.
+
 ## Mẫu in, Excel, bảng giải trình tỷ giá (prompt V13.6) — 24/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — phiếu in tiền thật và tên lúc ghi sổ; bộ báo cáo in theo hình thức mẫu Công báo của TT 99, TT 133; thư viện mẫu in có duyệt; Excel nhiều trang; bảng giải trình chênh lệch tỷ giá khớp sổ. Migration `Phase41PrintTemplates`. Chi tiết, phần chưa kiểm tra: `docs/audit/2026-12-24-v13-6-print-export-fx.md`.

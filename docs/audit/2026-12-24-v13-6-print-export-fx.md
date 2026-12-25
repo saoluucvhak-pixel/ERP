@@ -48,7 +48,7 @@ Tệp thật do test giao diện sinh: `web/e2e/output.e2e.mjs`, `web/e2e/statem
 | IN03 | Đạt | 1, 10, 11, 18 cột; 0, 1, 48, 500 dòng; đã xem ảnh từng dạng |
 | IN04 | Một phần | Bảy bộ ở trên, mở PDF và xem trang. Nhãn cột, căn cứ, phần ký đã so với Công báo. Chưa so lại từng dòng chỉ tiêu trong đợt này; phần lời B09 chỉ có một mục thử |
 | IN05 | Đạt | Test `xlsx.test.ts`; mở lại hai tệp bằng openpyxl và LibreOffice. Chưa mở bằng Microsoft Excel |
-| IN06 | Chưa kiểm tra | Chưa có ca in, xuất trong lúc có dòng mới phát sinh |
+| IN06 | Đạt | 125 chứng từ, chọn 123, lập thêm chứng từ và sửa một chứng từ đã chọn trong lúc đang mở màn: tệp, bản in và màn đều đúng 123 dòng, số đọc lại từ máy chủ |
 | IN07 | Một phần | Bản nháp, chưa duyệt, đã hủy, chưa xác minh, chưa chốt, không có dòng đều có chữ báo. Bản đã được thay thế: chưa kiểm tra |
 | IN08 | Đạt | TG01 đến TG08 và bảng in, Excel khớp sổ |
 | IN09 | Một phần | PDF dựng ngoại tuyến, máy không có Times New Roman vẫn đọc được, tên dài, ô ký sát cuối trang. Chưa in ra giấy đen trắng |
@@ -64,8 +64,33 @@ TG01 đến TG08: mỗi ca một test ở `FxTests.Explanation.cs`, số kỳ v�
 
 ## Giới hạn
 
-- Chưa có logo và tùy chọn in riêng từng người.
-- Bảng tỷ giá chưa nối tới từng chỉ tiêu B01, B02, B03, B09.
 - In qua hộp thoại của trình duyệt; phần mềm không biết người dùng đã in thật hay chưa.
 - Chứng từ ghi sổ trước bản này không có tên lưu lúc ghi sổ: bản in lấy tên hiện nay và ghi rõ điều đó.
 - Mẫu phiếu thu, chi, kho, ủy nhiệm chi là mẫu nội bộ, chưa đối chiếu mẫu chứng từ của thông tư hay của ngân hàng.
+
+## Phần bổ sung — 25/12/2026
+
+### Đã làm
+
+- **In, xuất chứng từ đã chọn:** đọc lại đúng các chứng từ đã chọn ngay trước khi in, xuất (`POST /api/vouchers/pick`). Chứng từ đã đổi hoặc không còn đọc được thì dừng, nêu số chứng từ để xem lại. Thanh lựa chọn hiện tổng tiền.
+- **Logo:** thêm ở Thiết lập → Mẫu in, tệp PNG hoặc JPG đến 300 KB. Logo gắn với bản mẫu đã duyệt và không sửa được, nên chứng từ cũ in lại vẫn mang logo của mẫu lúc đó. Không in chữ ký hay con dấu.
+- **Tùy chọn in riêng:** nút "Tùy chọn in" ở thanh bên: khổ giấy, chiều giấy, số liên, cỡ chữ, in màu hay đen trắng. Chỉ đổi giấy của người chọn, không đổi nội dung, tên mẫu, căn cứ hay phần ký; lưu ở máy chủ theo người và công ty.
+- **Bảng tỷ giá tới chỉ tiêu báo cáo:** mỗi chỉ tiêu của B01, B02, B03, B09 có số trên báo cáo, phần do tỷ giá đã thực hiện, phần do đánh giá lại; bấm tên mẫu để mở báo cáo cùng kỳ. Có trong bản in và trang riêng của Excel. Cách tính: chạy lại đúng mẫu đang dùng sau khi bỏ phần tỷ giá khỏi sổ rồi lấy hiệu, không có công thức thứ hai (`FxStatementLinkService`, `ReportService.ImpactAsync`). Có theo dõi qua kết chuyển 413, 515, 635, 911, 421.
+- Bảng nói rõ: phần chênh lệch chưa vào lợi nhuận trước thuế và lý do, mẫu chưa nạp, chỉ tiêu đang lỗi, bút toán không tách được.
+
+Migration `Phase42PrintLogos` cho SQLite và PostgreSQL. Quyền của vai trò mặc định không đổi.
+
+### Lãi, lỗ đánh giá lại kết chuyển từ 413 vào B02 (chị chốt 25/12/2026)
+
+Trước đây mẫu B02 bỏ mọi chứng từ kết chuyển (CLS), kể cả bước 413 sang 515, 635 do phần mềm lập, nên lãi, lỗ đánh giá lại có ở lợi nhuận trên B01 mà không có ở B02. Chị chọn đưa vào B02.
+
+- Các hàm `NET_` của mẫu nay tính bước chuyển từ tài khoản đánh giá lại (vai trò `FX_REVALUATION`), cả khi đảo; các bước còn lại của chứng từ kết chuyển vẫn bị loại (`RevaluationClosing`). Không đổi bút toán, công thức mẫu hay số dư.
+- Ảnh hưởng: B02 (22, 23; TT 133: 21, 22), lợi nhuận ở B03 gián tiếp và B09, và số lấy từ B02 vào phụ lục 03-1A, tỷ số phân tích, Tổng quan. Kỳ cũ có bước này, khi lập lại sẽ ra số mới; bản đã chốt giữ nguyên.
+- Để B03 gián tiếp loại đúng phần chưa phải tiền, tài khoản nhận phải là tài khoản chi tiết riêng mang nhãn `DGL`. Chưa có nhãn thì bảng tỷ giá cảnh báo. Có nhãn: thử lãi 22.000 và lỗ 38.000, lợi nhuận B02 thay đổi đúng, lưu chuyển tiền giữ nguyên và bằng phương pháp trực tiếp.
+- Chứng từ kết chuyển ghi tay gộp nhiều tài khoản hai bên thì không tách chắc chắn được: giữ cách cũ và bảng tỷ giá nêu số chứng từ.
+
+### Giới hạn của phần bổ sung
+
+- Tiền đã thu, chi và công nợ đã tất toán ghi theo số thật, nên phần đã thực hiện chỉ hiện ở doanh thu, chi phí tài chính và lợi nhuận.
+- Logo chưa thử in ra giấy.
+- Chưa mở tệp bằng Microsoft Excel.

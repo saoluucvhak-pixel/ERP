@@ -16,7 +16,7 @@ test('Lệch sổ hoặc còn khoản chưa đánh giá thì cảnh báo ở c�
   assert.equal(o.warnings.length, 2); assert.match(o.warnings[0], /lệch 5/); assert.match(o.warnings[1], /1 khoản/)
 })
 
-const links: FxStatementLinks = { from: '2026-01-01', to: '2026-01-31', regime: 'TT99', packageName: 'Bộ báo cáo năm', wholeYear: false, incomeForm: 'B02-DN', net: '30000', reported: '8000', gaps: [{ amount: '22000', reason: 'Còn trên tài khoản 413' }], unresolved: [],
+const links: FxStatementLinks = { from: '2026-01-01', to: '2026-01-31', regime: 'TT99', packageName: 'Bộ báo cáo năm', wholeYear: false, incomeForm: 'B02-DN', net: '30000', reported: '8000', gaps: [{ amount: '22000', reason: 'Còn trên tài khoản 413' }], unresolved: [], notes: [],
   forms: [{ form: 'B02-DN', name: 'KQKD', definitionId: 'd', version: 1, verified: false, errorLines: 0, lines: [{ code: '22', name: 'Doanh thu tài chính', bold: false, column: null, value: '8000', realized: '8000', unrealized: '0' }] }, { form: 'B09-DN', name: 'TM', definitionId: null, version: 0, verified: false, errorLines: 0, lines: [] }] }
 test('Nối tới chỉ tiêu: có trang riêng, nói phần chưa vào báo cáo và mẫu chưa nạp', () => {
   const o = fxExport(base, links)

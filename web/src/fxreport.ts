@@ -15,7 +15,7 @@ export interface FxExplanation { from: string; to: string; functionalCurrency: s
 export interface FxStatementLinks { from: string; to: string; regime: string; packageName: string; wholeYear: boolean
   forms: { form: string; name: string; definitionId: string | null; version: number; verified: boolean; errorLines: number
     lines: { code: string; name: string; bold: boolean; column: string | null; value: string | null; realized: string; unrealized: string }[] }[]
-  incomeForm: string | null; net: string; reported: string | null; gaps: { amount: string; reason: string }[]; unresolved: string[] }
+  incomeForm: string | null; net: string; reported: string | null; gaps: { amount: string; reason: string }[]; unresolved: string[]; notes: string[] }
 
 /** Những điều phải biết trước khi dùng phần nối tới chỉ tiêu; cùng nội dung ở màn, bản in và Excel. */
 export function linkWarnings(l: FxStatementLinks): string[] {
@@ -24,6 +24,7 @@ export function linkWarnings(l: FxStatementLinks): string[] {
     ...l.gaps.map(g => `${formatMoney(g.amount)} chênh lệch tỷ giá không nằm trong lợi nhuận trước thuế của ${l.incomeForm}: ${g.reason}.`),
     ...(l.net !== '0' && l.reported === null ? [l.incomeForm ? `Chỉ tiêu lợi nhuận trước thuế của ${l.incomeForm} đang lỗi nên chưa đối chiếu được chênh lệch tỷ giá với báo cáo kết quả.` : 'Chưa có mẫu báo cáo kết quả nên chưa đối chiếu được chênh lệch tỷ giá với lợi nhuận.'] : []),
     ...(l.unresolved.length ? [`Không tách được phần tỷ giá trong bút toán ${l.unresolved.join(', ')}; phần nối tới chỉ tiêu có thể thiếu.`] : []),
+    ...l.notes.map(n => `${n}.`),
     ...(missing.length ? [`Chưa nạp mẫu ${missing.join(', ')} nên chưa nối được tới các mẫu này.`] : []),
     ...(broken.length ? [`Mẫu ${broken.map(f => `${f.form} (${f.errorLines} chỉ tiêu)`).join(', ')} đang có chỉ tiêu lỗi, phần tỷ giá của các chỉ tiêu đó chưa kết luận được.`] : []),
   ]
