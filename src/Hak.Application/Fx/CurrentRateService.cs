@@ -22,7 +22,7 @@ public static class CurrentRates
         var runs = await db.FxRevaluationRuns.AsNoTracking().Where(r => r.CompanyId == companyId && r.Status == FxRunStatus.Active && r.RevaluationDate <= asOf)
             .OrderByDescending(r => r.RevaluationDate).Select(r => new { r.RevaluationDate, r.RatesJson }).ToListAsync();
         foreach (var run in runs)
-            foreach (var x in JsonSerializer.Deserialize<List<FxRate>>(run.RatesJson) ?? []) Offer(new(x.Currency, x.DebitBalanceRate, x.CreditBalanceRate, run.RevaluationDate, "đánh giá lại ngoại tệ"));
+            foreach (var x in (JsonSerializer.Deserialize<List<FxRate>>(run.RatesJson) ?? []).Where(x => x.AccountId is null)) Offer(new(x.Currency, x.DebitBalanceRate, x.CreditBalanceRate, run.RevaluationDate, "đánh giá lại ngoại tệ"));
         var invoices = await db.CommercialInvoices.AsNoTracking().Where(i => i.CompanyId == companyId && i.Status == InvoiceStatus.Posted && i.Purpose == InvoicePurpose.Normal && i.Currency != null && i.ExchangeRate != null && i.PostingDate <= asOf)
             .Select(i => new { Currency = i.Currency!, Rate = i.ExchangeRate!.Value, i.PostingDate, i.Number }).ToListAsync();
         foreach (var i in invoices.GroupBy(i => i.Currency).Select(g => g.OrderByDescending(i => i.PostingDate).ThenByDescending(i => i.Number, StringComparer.Ordinal).First()))

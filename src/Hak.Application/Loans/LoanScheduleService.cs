@@ -99,7 +99,7 @@ public sealed class LoanScheduleService(HakDbContext db, AuditService audit, ICl
         var runs = await db.FxRevaluationRuns.AsNoTracking().Where(r => r.CompanyId == companyId && r.Status == FxRunStatus.Active && r.RevaluationDate <= asOf)
             .OrderByDescending(r => r.RevaluationDate).Select(r => r.RatesJson).ToListAsync();
         var result = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
-        foreach (var rate in runs.SelectMany(json => JsonSerializer.Deserialize<List<FxRate>>(json) ?? [])) result.TryAdd(rate.Currency, rate.CreditBalanceRate);
+        foreach (var rate in runs.SelectMany(json => JsonSerializer.Deserialize<List<FxRate>>(json) ?? []).Where(r => r.AccountId is null)) result.TryAdd(rate.Currency, rate.CreditBalanceRate);
         return result;
     }
 

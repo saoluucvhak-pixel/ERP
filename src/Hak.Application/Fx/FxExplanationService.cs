@@ -154,6 +154,7 @@ public sealed class FxExplanationService(HakDbContext db, FxService fx)
         var numbers = await db.Vouchers.AsNoTracking().Where(v => voucherIds.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Number);
         var users = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == companyId).Select(p => new { p.Id, p.Code }).ToDictionaryAsync(p => p.Id, p => p.Code);
+        var dp = await db.Companies.Where(c => c.Id == companyId).Join(db.Currencies, c => c.FunctionalCurrency, c => c.Code, (_, c) => c.DecimalPlaces).FirstAsync();
         var excluded = new List<FxExcludedRow>(); var sources = new List<FxRateSource>();
         foreach (var run in runs)
         {
@@ -163,16 +164,17 @@ public sealed class FxExplanationService(HakDbContext db, FxService fx)
             foreach (var r in JsonSerializer.Deserialize<List<FxRunRow>>(run.ResultJson) ?? [])
             {
                 var partner = r.PartnerCode ?? (r.PartnerId is { } p ? partners.GetValueOrDefault(p) : null);
-                if (r.Excluded)
-                {
-                    excluded.Add(new FxExcludedRow(r.Account, partner, r.Origin ?? r.Item, run.RevaluationDate, r.Currency, r.ForeignBalance, r.Book, string.IsNullOrWhiteSpace(r.Reason) ? "Lần chạy cũ không lưu lý do" : r.Reason, users.GetValueOrDefault(run.CreatedBy, "")));
-                    continue;
-                }
+                // Phần không đánh giá lại: cả khoản, hoặc phần nợ đã trích lập dự phòng (giá trị ghi sổ theo tỷ lệ nguyên tệ, dấu như khoản nợ).
+                var keptForeign = r.Excluded ? r.ForeignBalance : Math.Sign(r.ForeignBalance) * r.ExcludedForeign;
+                var keptBook = r.Excluded ? r.Book : keptForeign == 0 ? 0 : Math.Sign(r.Book) * FxSettlementMath.BookValue(Math.Abs(r.ForeignBalance), Math.Abs(r.Book), r.ExcludedForeign, dp);
+                if (keptForeign != 0 || r.Excluded)
+                    excluded.Add(new FxExcludedRow(r.Account, partner, r.Origin ?? r.Item, run.RevaluationDate, r.Currency, keptForeign, keptBook, string.IsNullOrWhiteSpace(r.Reason) ? "Lần chạy cũ không lưu lý do" : r.Reason, users.GetValueOrDefault(run.CreatedBy, "")));
+                if (r.Excluded) continue;
                 if (r.Target is not { } target || r.Adjustment is not { } adjustment) continue;
-                var rate = r.Rate ?? (r.ForeignBalance == 0 ? null : rates.Where(x => x.Currency.Equals(r.Currency, StringComparison.OrdinalIgnoreCase)).Select(x => (decimal?)(r.ForeignBalance > 0 ? x.DebitBalanceRate : x.CreditBalanceRate)).FirstOrDefault());
+                var rate = r.Rate ?? (r.ForeignBalance == 0 ? null : rates.Where(x => x.AccountId is null && x.Currency.Equals(r.Currency, StringComparison.OrdinalIgnoreCase)).Select(x => (decimal?)(r.ForeignBalance > 0 ? x.DebitBalanceRate : x.CreditBalanceRate)).FirstOrDefault());
                 rows.Add(new FxExplainRow(FxExplainKind.Revaluation, r.LineId, r.Account, r.PartnerId, partner, r.Origin ?? r.Item, run.RevaluationDate, r.DueDate, r.Currency, r.ForeignBalance,
                     r.BookRate ?? Unit(r.Book, r.ForeignBalance), r.Book, rate, target, 0, adjustment, false, run.VoucherId, number, r.Note));
-                if (rate is { } used && r.ForeignBalance != 0) AddRounding(roundings, number ?? "", r.Origin ?? r.Item ?? r.Account, r.Currency, r.ForeignBalance, used, target);
+                if (rate is { } used && r.ForeignBalance != 0) AddRounding(roundings, number ?? "", r.Origin ?? r.Item ?? r.Account, r.Currency, r.ForeignBalance - keptForeign, used, target - keptBook);
             }
         }
         return (excluded, sources);

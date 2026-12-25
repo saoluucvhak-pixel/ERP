@@ -18,9 +18,13 @@ interface PlanRow {
   journalLineId: string | null; accountId: string; accountCode: string; partnerId: string | null; partnerCode: string | null; voucherNumber: string | null; originVoucherNumber: string | null
   dueDate: string | null; currency: string; side: 'Debit' | 'Credit'; foreignBalance: string; bookBalance: string; bookRate: string | null; rate: string | null; target: string | null
   adjustment: string | null; isAdvance: boolean; excluded: boolean; note: string | null
+  excludedForeign: string; ownRateAllowed: boolean; provisionAllowed: boolean; unresolved: boolean
 }
-interface Plan { neededRates: string[]; missingRates: string[]; rows: PlanRow[]; gains: string; losses: string; fingerprint: string }
+interface Plan { neededRates: string[]; missingRates: string[]; rows: PlanRow[]; gains: string; losses: string; fingerprint: string; revaluationAccount: string | null }
 interface RateInput { debit: string; credit: string; same: boolean }
+interface OwnRate { rate: string; source: string }
+/** Khoản không đánh giá lại. amount có giá trị = chỉ phần nguyên tệ đó (nợ phải thu đã trích lập dự phòng). */
+interface Kept { reason: string; amount?: string }
 const NO_RATE: RateInput = { debit: '', credit: '', same: true }
 interface Run { id: string; revaluationDate: string; status: 'Active' | 'Reversed'; voucherId: string | null; rateSource: string; ratesJson: string }
 
@@ -36,35 +40,53 @@ export function FxView() {
 
   // Loại tiền cần tỷ giá do máy chủ xét theo từng khoản còn mở: hai khoản đối ứng ròng bằng 0 vẫn phải đánh giá, danh sách số dư gộp không cho biết.
   const { value: scope, ready: scopeReady, load: fetchScope } = useFresh<Plan>(asOf)
-  const [excluded, setExcluded] = useState<Record<string, string>>({})   // khoản không đánh giá lại → lý do
-  const { value: plan, ready: planReady, load: fetchPlan, clear: clearPlan } = useFresh<Plan>(JSON.stringify([asOf, rates, Object.keys(excluded).sort()]))
+  const [excluded, setExcluded] = useState<Record<string, Kept>>({})   // theo mã khoản mở
+  const [ownRates, setOwnRates] = useState<Record<string, OwnRate>>({})   // tài khoản|loại tiền → tỷ giá của ngân hàng mở tài khoản
+  const { value: plan, ready: planReady, load: fetchPlan, clear: clearPlan } = useFresh<Plan>(JSON.stringify([asOf, rates, ownRates, Object.entries(excluded).map(([id, x]) => [id, x.amount]).sort()]))
   const load = useCallback(() => run(async () => {
     await fetchRows(() => get<BalanceRow[]>(`/fx/balances?asOf=${asOf}`))
     await fetchScope(() => post<Plan>('/fx/revaluations/preview', { date: asOf, rates: [] }))
     setRuns(await get<Run[]>('/fx/revaluations'))
   }), [run, fetchRows, fetchScope, asOf])
   useEffect(() => { load() }, [load])
-  useResetOnChange(asOf, () => { setRates({}); setExcluded({}) })   // tỷ giá đã gõ là của ngày cũ
+  useResetOnChange(asOf, () => { setRates({}); setOwnRates({}); setExcluded({}) })   // tỷ giá đã gõ là của ngày cũ
 
-  const currencies = scope?.neededRates ?? []
+  const banks = (scope?.rows ?? []).filter(r => r.ownRateAllowed && r.foreignBalance !== '0')
+  const ownKey = (r: PlanRow) => `${r.accountId}|${r.currency}`
+  const hasOwn = (r: PlanRow) => r.ownRateAllowed && !!ownRates[ownKey(r)]?.rate.trim()
+  // Loại tiền mà mọi số dư đều đã có tỷ giá riêng thì không cần tỷ giá chung.
+  const currencies = (scope?.neededRates ?? []).filter(c => (scope?.rows ?? []).some(r => r.currency === c && r.foreignBalance !== '0' && !hasOwn(r)))
+  const provisions = (scope?.rows ?? []).filter(r => r.provisionAllowed && r.journalLineId && r.foreignBalance !== '0')
   const advances = (scope?.rows ?? []).filter(r => r.isAdvance && r.journalLineId)
   const lastActive = runs.find(r => r.status === 'Active')
   const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
 
-  const ratePayload = () => currencies.map(c => {
+  const ownPayload = () => banks.filter(hasOwn).map(r => {
+    const x = ownRates[ownKey(r)], rate = parseRate(x.rate)
+    if (!rate) throw new Error(`Tỷ giá riêng của tài khoản ${r.accountCode} không hợp lệ (tối đa 6 chữ số thập phân).`)
+    return { currency: r.currency, debitBalanceRate: rate, creditBalanceRate: rate, accountId: r.accountId, source: x.source.trim() }
+  })
+  const ratePayload = () => [...currencies.map(c => {
     const r = rates[c] ?? NO_RATE
     const debit = parseRate(r.debit), credit = r.same ? debit : parseRate(r.credit)
     if (!debit) throw new Error(`Nhập tỷ giá ${c} cho số dư Nợ (tối đa 6 chữ số thập phân).`)
     if (!credit) throw new Error(`Nhập tỷ giá ${c} cho số dư Có, hoặc chọn dùng chung một tỷ giá.`)
     return { currency: c, debitBalanceRate: debit, creditBalanceRate: credit }
-  })
+  }), ...ownPayload()]
   const setRate = (c: string, patch: Partial<RateInput>) => setRates(x => ({ ...x, [c]: { ...(x[c] ?? NO_RATE), ...patch } }))
-  const exclusions = Object.entries(excluded).map(([lineId, reason]) => ({ lineId, reason: reason.trim() })), unexplained = exclusions.some(x => !x.reason)
-  const preview = () => run(async () => { const list = ratePayload(); await fetchPlan(() => post<Plan>('/fx/revaluations/preview', { date: asOf, rates: list, exclusions })) })
+  const setKept = (id: string, patch: Partial<Kept> | null) => setExcluded(x => { const n = { ...x }; if (patch) n[id] = { ...(n[id] ?? { reason: '' }), ...patch }; else delete n[id]; return n })
+  const exclusionPayload = () => Object.entries(excluded).map(([lineId, x]) => {
+    const foreignAmount = x.amount === undefined ? null : parseMoney(x.amount)
+    if (x.amount !== undefined && !foreignAmount) throw new Error('Nhập số nguyên tệ của phần nợ đã trích lập dự phòng.')
+    return { lineId, reason: x.reason.trim(), foreignAmount }
+  })
+  const unexplained = Object.values(excluded).some(x => !x.reason.trim()) || banks.some(r => hasOwn(r) && !ownRates[ownKey(r)].source.trim())
+  const unresolved = (plan?.rows ?? []).filter(r => r.unresolved && r.journalLineId)
+  const preview = () => run(async () => { const list = ratePayload(); await fetchPlan(() => post<Plan>('/fx/revaluations/preview', { date: asOf, rates: list, exclusions: exclusionPayload() })) })
   const revalue = () => act(async () => {
     if (!plan) throw new Error('Xem trước rồi mới ghi sổ.')
     // Máy chủ tính lại và so dấu số liệu: khoản mở hoặc số dư đổi ở máy khác thì từ chối, phải xem trước lại.
-    const r = await post<{ voucherId: string | null }>('/fx/revaluations', { date: asOf, rates: ratePayload(), rateSource: source, exclusions, fingerprint: plan.fingerprint }).catch(e => { clearPlan(); throw e })
+    const r = await post<{ voucherId: string | null }>('/fx/revaluations', { date: asOf, rates: ratePayload(), rateSource: source, exclusions: exclusionPayload(), fingerprint: plan.fingerprint }).catch(e => { clearPlan(); throw e })
     clearPlan()
     return r
   }, (r: { voucherId: string | null }) => ({ text: `Đã đánh giá lại số dư ngoại tệ ngày ${formatDate(asOf)}${r.voucherId ? ' và ghi sổ' : '; không có chênh lệch nên không có bút toán'}.`, links: r.voucherId ? [voucherLink(r.voucherId, 'bút toán đánh giá lại')] : [] }))
@@ -111,15 +133,32 @@ export function FxView() {
           </div> })}
           <label>Nguồn tỷ giá <input value={source} onChange={e => setSource(e.target.value)} placeholder="Ngân hàng …, ngày giờ niêm yết" /></label>
         </div>
+        {banks.length > 0 && <fieldset className="choices">
+          <legend>Tỷ giá riêng của từng tài khoản ngân hàng</legend>
+          <p className="muted">Thông tư 99 (tài khoản 413, mục 1.5.1): tiền gửi không kỳ hạn đánh giá theo tỷ giá mua bán chuyển khoản trung bình của ngân hàng nơi mở tài khoản. Để trống thì dùng tỷ giá chung ở trên.</p>
+          {banks.map(r => { const k = ownKey(r), x = ownRates[k] ?? { rate: '', source: '' }, patch = (p: Partial<OwnRate>) => setOwnRates(o => ({ ...o, [k]: { ...x, ...p } })); return <div key={k}>
+            <label>{r.accountCode} · {formatMoney(r.foreignBalance)} {r.currency}: tỷ giá <QtyInput inputMode="decimal" value={x.rate} onChange={e => patch({ rate: e.target.value })} /></label>
+            {x.rate.trim() && <label>Nguồn tỷ giá của {r.accountCode} <input maxLength={200} value={x.source} onChange={e => patch({ source: e.target.value })} placeholder="Ngân hàng …, ngày giờ niêm yết" /></label>}</div> })}
+        </fieldset>}
+        {provisions.length > 0 && <fieldset className="choices">
+          <legend>Nợ phải thu đã trích lập dự phòng khó đòi</legend>
+          <p className="muted">Thông tư 99 (tài khoản 413, mục 1.5.1): phần nợ phải thu đã trích lập dự phòng thì không đánh giá lại. Chọn khoản nợ, ghi số nguyên tệ của phần đó và căn cứ trích lập.</p>
+          <label>Thêm khoản <select value="" onChange={e => { if (e.target.value) setKept(e.target.value, { amount: '' }) }}><option value="">Chọn khoản nợ</option>
+            {provisions.filter(r => !(r.journalLineId! in excluded)).map(r => <option key={r.journalLineId} value={r.journalLineId!}>{r.accountCode} · {r.partnerCode} · {r.originVoucherNumber ?? r.voucherNumber} · {formatMoney(r.foreignBalance)} {r.currency}</option>)}</select></label>
+          {provisions.filter(r => excluded[r.journalLineId!]?.amount !== undefined).map(r => { const id = r.journalLineId!, x = excluded[id], name = r.originVoucherNumber ?? r.voucherNumber; return <div key={id}>
+            <label>{r.partnerCode} · {name}, còn {formatMoney(r.foreignBalance)} {r.currency}: phần đã dự phòng <QtyInput inputMode="decimal" value={x.amount ?? ''} onChange={e => setKept(id, { amount: e.target.value })} /></label>
+            <label>Căn cứ trích lập {name} <input maxLength={200} value={x.reason} onChange={e => setKept(id, { reason: e.target.value })} /></label>
+            <button onClick={() => setKept(id, null)}>Bỏ</button></div> })}
+        </fieldset>}
         {advances.length > 0 && <fieldset className="choices">
           <legend>Khoản ứng trước, khách trả trước bằng ngoại tệ</legend>
           <p className="muted">Khoản sẽ được cấn bằng hàng hóa, dịch vụ (không hoàn lại bằng tiền) thường không phải khoản mục tiền tệ. Bỏ chọn khoản không đánh giá lại; mặc định đánh giá tất cả như trước.</p>
           {advances.map(r => <div key={r.journalLineId}><label><input type="checkbox" checked={!(r.journalLineId! in excluded)}
-            onChange={e => setExcluded(x => ({ ...Object.fromEntries(Object.entries(x).filter(([id]) => id !== r.journalLineId)), ...(e.target.checked ? {} : { [r.journalLineId!]: '' }) }))} /> {r.accountCode} · {r.partnerCode} · {r.originVoucherNumber ?? r.voucherNumber} · {formatMoney(r.foreignBalance)} {r.currency}</label>
-            {r.journalLineId! in excluded && <label>Lý do không đánh giá lại {r.originVoucherNumber ?? r.voucherNumber} <input maxLength={200} value={excluded[r.journalLineId!]} onChange={e => setExcluded(x => ({ ...x, [r.journalLineId!]: e.target.value }))} /></label>}</div>)}
+            onChange={e => setKept(r.journalLineId!, e.target.checked ? null : {})} /> {r.accountCode} · {r.partnerCode} · {r.originVoucherNumber ?? r.voucherNumber} · {formatMoney(r.foreignBalance)} {r.currency}</label>
+            {r.journalLineId! in excluded && <label>Lý do không đánh giá lại {r.originVoucherNumber ?? r.voucherNumber} <input maxLength={200} value={excluded[r.journalLineId!].reason} onChange={e => setKept(r.journalLineId!, { reason: e.target.value })} /></label>}</div>)}
         </fieldset>}
         {plan && <div className="scroll"><table className="grid">
-          <caption>Dự kiến đánh giá lại: lãi {formatMoney(plan.gains)}, lỗ {formatMoney(plan.losses)}. Hai số ghi riêng vào tài khoản chênh lệch đánh giá lại.</caption>
+          <caption>Dự kiến đánh giá lại: lãi {formatMoney(plan.gains)}, lỗ {formatMoney(plan.losses)}. Hai số ghi riêng vào {plan.revaluationAccount ? `tài khoản ${plan.revaluationAccount}` : 'tài khoản chênh lệch đánh giá lại (chưa ánh xạ vai trò FX_REVALUATION)'}.</caption>
           <thead><tr><th>TK</th><th>Đối tượng</th><th>Chứng từ gốc</th><th>Hạn</th><th className="num">Nguyên tệ</th><th className="num">Giá trị ghi sổ</th><th className="num">Tỷ giá ghi sổ</th><th className="num">Tỷ giá đánh giá</th><th className="num">Giá trị mới</th><th className="num">Chênh lệch</th></tr></thead>
           <tbody>{plan.rows.map(r => <tr key={r.journalLineId ?? `${r.accountId}|${r.partnerId}|${r.currency}`}>
             <td>{r.accountCode}</td><td>{r.partnerCode}</td><td>{r.originVoucherNumber ?? r.voucherNumber ?? 'Số dư tài khoản'}{r.note && <span className="muted"> {r.note}</span>}</td><td>{r.dueDate ? formatDate(r.dueDate) : ''}</td>
@@ -127,9 +166,11 @@ export function FxView() {
             <td className="num">{r.rate == null ? '' : formatMoney(r.rate)}</td><td className="num">{r.target == null ? '' : formatMoney(r.target)}</td>
             <td className="num">{r.adjustment == null ? '' : formatMoney(r.adjustment)}</td></tr>)}</tbody>
         </table></div>}
+        {unresolved.length > 0 && <div className="msg error"><b>Chưa hoàn tất được: có khoản không ghi được chênh lệch.</b> Ghi lý do để lưu là ngoại lệ rồi xem trước lại, hoặc xử lý bằng chứng từ riêng.
+          <ul>{unresolved.map(r => <li key={r.journalLineId}>{r.accountCode} · {r.partnerCode} · {r.originVoucherNumber ?? r.voucherNumber} · {formatMoney(r.foreignBalance)} {r.currency}, đang ghi {formatMoney(r.bookBalance)}, giá trị mới {formatMoney(r.target ?? '0')} <button onClick={async () => { const reason = await askText('Lý do ghi nhận là ngoại lệ:'); if (reason) setKept(r.journalLineId!, { reason }) }}>Ghi lý do</button></li>)}</ul></div>}
         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
           <button disabled={busy || !scopeReady} onClick={preview}>Xem trước đánh giá lại</button>
-          <button className="primary" disabled={busy || !ready || !planReady || !source.trim() || unexplained} onClick={revalue} title={!planReady ? 'Xem trước rồi mới ghi sổ' : unexplained ? 'Ghi lý do cho từng khoản không đánh giá lại' : ''}>Đánh giá lại và ghi sổ</button>
+          <button className="primary" disabled={busy || !ready || !planReady || !source.trim() || unexplained || unresolved.length > 0} onClick={revalue} title={!planReady ? 'Xem trước rồi mới ghi sổ' : unexplained ? 'Ghi lý do cho từng khoản không đánh giá lại và nguồn của từng tỷ giá riêng' : ''}>Đánh giá lại và ghi sổ</button>
         </div>
       </section>
 
