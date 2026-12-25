@@ -111,6 +111,42 @@ public class DepreciationTests
     [InlineData(73, 2.5)]
     public void Declining_DefaultFactorByLife(int months, double expected) => Assert.Equal((decimal)expected, DepreciationCalculator.DefaultDecliningFactor(months));
 
+    /// <summary>KH-A, KH-F: với mọi phương pháp theo tháng, ngày bắt đầu (kể cả 29/02, giữa tháng) và hệ số, lũy kế không âm, không giảm, không vượt cơ sở và chỉ đủ khi hết lịch.</summary>
+    [Fact]
+    public void Cumulative_StaysWithinTheBase_NeverFalls_AndEndsOnSchedule()
+    {
+        const decimal cost = 120_000_000m;
+        foreach (var start in new[] { new DateOnly(2026, 1, 1), new(2028, 2, 29), new(2026, 3, 17), new(2026, 8, 31) })
+            foreach (var proration in new[] { ProrationPolicy.FullMonth, ProrationPolicy.Daily })
+                foreach (var months in new[] { 1, 12, 13, 18, 24, 30, 36, 60, 120 })
+                    foreach (var factor in new decimal?[] { null, 0.5m, 1m, 1.5m, 2m, 3m, 5m })
+                    {
+                        decimal T(DateOnly d) => factor is { } f ? DepreciationCalculator.CumulativeTargetDeclining(cost, months, start, d, proration, f, 0) : DepreciationCalculator.CumulativeTarget(cost, months, start, d, proration, 0);
+                        var fits = factor is null || DepreciationCalculator.DecliningFactorFits(months, factor.Value);
+                        decimal previous = 0;
+                        for (var i = 0; i <= months + 1; i++)
+                        {
+                            var end = new DateOnly(start.Year, start.Month, 1).AddMonths(i + 1).AddDays(-1);
+                            var now = T(end);
+                            Assert.InRange(now, previous, cost);
+                            if (fits && i < months - 1) Assert.True(now < cost, $"{start} {proration} {months} tháng, hệ số {factor}: đủ từ tháng {i + 1}");
+                            previous = now;
+                        }
+                        Assert.Equal(cost, previous);
+                    }
+    }
+
+    [Theory]
+    [InlineData(24, 3, false)]
+    [InlineData(24, 2, false)]
+    [InlineData(24, 1.5, true)]
+    [InlineData(60, 5, false)]
+    [InlineData(61, 5, true)]
+    [InlineData(12, 3, true)]      // một năm: chia đều, không dùng hệ số
+    [InlineData(36, 0, false)]
+    public void Declining_FactorMustLeaveSomethingForTheLastYears(int months, double factor, bool fits)
+        => Assert.Equal(fits, DepreciationCalculator.DecliningFactorFits(months, (decimal)factor));
+
     [Fact]
     public void TimeBased_AllocatesByExactDays()
     {

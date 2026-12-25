@@ -89,19 +89,20 @@ public static class CostingCalculator
         => BuildFifoLayers(history, decimals).Where(l => l.Seq == receiptSequence).Sum(l => l.Qty);
 
     /// <summary>
-    /// Kho bình quân không giữ lô riêng, nên lượng của một phiếu nhập còn trong kho lấy bằng mức tồn thấp nhất kể từ khi nhập (không quá lượng phiếu).
-    /// Đây là mức nhiều nhất có thể còn: khi kho đã xuống thấp hơn, hàng nhập sau đó thuộc lô khác. Không có phiếu nhập sau thì bằng min(lượng phiếu, tồn hiện tại).
+    /// Kho bình quân không giữ lô riêng, nên mỗi lần xuất coi như lấy đều theo tỷ lệ từ mọi lần nhập đang có trong kho (chị chốt 25/12/2026): xuất một nửa tồn thì mỗi phiếu nhập còn một nửa.
+    /// Nhờ vậy chênh giá hóa đơn của nhiều phiếu cộng lại đúng bằng giá bình quân tính từ đầu. Làm tròn 4 chữ số như số lượng lưu trữ.
     /// </summary>
     public static decimal AverageRemaining(IEnumerable<(long Sequence, decimal Quantity)> history, long receiptSequence)
     {
         decimal onHand = 0, remaining = 0;
         foreach (var (seq, qty) in history.OrderBy(m => m.Sequence))
         {
+            var before = onHand;
             onHand += qty;
             if (seq == receiptSequence) remaining = qty;
-            if (seq >= receiptSequence) remaining = Math.Min(remaining, onHand);
+            else if (seq > receiptSequence && qty < 0) remaining = onHand <= 0 ? 0 : remaining * onHand / before;
         }
-        return Math.Max(0, remaining);
+        return MoneyMath.Round(remaining, MoneyMath.StorageScale);
     }
 
     private static LinkedList<(long Seq, decimal Qty, decimal Value)> BuildFifoLayers(IEnumerable<CostedMovement> history, int decimals)

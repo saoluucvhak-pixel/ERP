@@ -28,6 +28,7 @@ public static class AssetEndpoints
             // Người bảo trì không xem báo cáo: chỉ nhận diện tài sản, không có nguyên giá và giá trị còn lại.
             return ctx.Permissions.Contains(Hak.Domain.Security.Permissions.ReportView) ? Results.Ok(rows) : Results.Ok(rows.Select(r => new { r.Id, r.Code, r.Name, r.Class, r.Status }));
         });
+        api.MapGet("/book", async (HttpContext http, DateOnly asOf, AssetService s) => Results.Ok(await s.BookAsync(await http.SessionAsync(), asOf)));
         api.MapPost("", async (HttpContext http, AssetInput input, AssetService s) => Results.Ok(await s.CreateAsync(await http.SessionAsync(), input)));
         api.MapGet("/{id:guid}", async (HttpContext http, Guid id, AssetService s) => Results.Ok(await s.DetailAsync(await http.SessionAsync(), id)));
         api.MapPost("/{id:guid}/activate", async (HttpContext http, Guid id, AssetService s) => Results.Ok(await s.ActivateAsync(await http.SessionAsync(), id)));
@@ -40,7 +41,8 @@ public static class AssetEndpoints
         api.MapGet("/cost-candidates", async (HttpContext http, Guid accountId, AssetService s) =>
             Results.Ok(await s.CostCandidatesAsync(await http.SessionAsync(), accountId)));
         api.MapGet("/{id:guid}/expense-splits", async (HttpContext http, Guid id, AssetService s) => Results.Ok(await s.ExpenseSplitsAsync(await http.SessionAsync(), id)));
-        api.MapPut("/{id:guid}/expense-splits", async (HttpContext http, Guid id, DateOnly? from, IReadOnlyList<ExpenseSplitInput> r, AssetService s) => Results.Ok(await s.SetExpenseSplitsAsync(await http.SessionAsync(), id, r, from)));
+        api.MapPut("/{id:guid}/expense-splits", async (HttpContext http, Guid id, DateOnly? from, bool? replaceLater, IReadOnlyList<ExpenseSplitInput> r, AssetService s) => Results.Ok(await s.SetExpenseSplitsAsync(await http.SessionAsync(), id, r, from, replaceLater ?? false)));
+        api.MapGet("/{id:guid}/expense-splits/plan", async (HttpContext http, Guid id, DateOnly? from, bool? replaceLater, AssetService s) => Results.Ok(await s.ExpenseSplitPlanAsync(await http.SessionAsync(), id, from, replaceLater ?? false)));
         api.MapPut("/{id:guid}/allocation-info", async (HttpContext http, Guid id, AllocationInfo r, AssetService s) => { await s.SetAllocationInfoAsync(await http.SessionAsync(), id, r); return Results.NoContent(); });
         api.MapGet("/{id:guid}/usage", async (HttpContext http, Guid id, AssetService s) => Results.Ok(await s.UsageAsync(await http.SessionAsync(), id)));
         api.MapPut("/{id:guid}/usage", async (HttpContext http, Guid id, AssetUsageRequest r, AssetService s) => Results.Ok(await s.RecordUsageAsync(await http.SessionAsync(), id, r.PeriodId, r.Quantity)));

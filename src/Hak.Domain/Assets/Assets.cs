@@ -201,6 +201,9 @@ public static class DepreciationCalculator
     /// <summary>Hệ số mặc định của số dư giảm dần theo thời gian sử dụng (tháng): ≤ 48 → 1,5; ≤ 72 → 2,0; còn lại 2,5 (Thông tư 45/2013 Điều 13 khoản 2).</summary>
     public static decimal DefaultDecliningFactor(int months) => months <= 48 ? 1.5m : months <= 72 ? 2.0m : 2.5m;
 
+    /// <summary>Hệ số dùng được với thời gian này: tỷ lệ một năm (hệ số × 12 ÷ số tháng) phải dưới 100%, nếu không tài sản hết giá trị trước lịch. Thời gian từ 12 tháng trở xuống chỉ có một năm, chia đều, không dùng đến hệ số.</summary>
+    public static bool DecliningFactorFits(int months, decimal factor) => factor > 0 && (months <= 12 || factor * 12m < months);
+
     /// <summary>
     /// Số phải khấu hao theo từng năm (12 tháng; năm cuối có thể ngắn hơn) của phương pháp số dư giảm dần có điều chỉnh: mỗi năm = giá trị còn lại đầu năm × (hệ số ÷ số năm sử dụng);
     /// khi mức đó nhỏ hơn mức đường thẳng của phần còn lại (còn lại ÷ số năm còn lại) thì các năm còn lại chia đều theo đường thẳng. Tổng các năm đúng bằng <paramref name="scheduleBase"/>.
@@ -240,7 +243,8 @@ public static class DepreciationCalculator
             cum += amount * (elapsed - covered) / m;
             break;
         }
-        return MoneyMath.Round(cum, decimals);
+        // Thẻ mới bị chặn hệ số quá lớn (DecliningFactorFits); thẻ cũ đã ghi theo hệ số đó thì dừng đúng ở cơ sở, không ghi vượt và không đổi số đã ghi.
+        return Math.Min(MoneyMath.Round(cum, decimals), scheduleBase);
     }
 
     /// <summary>Số phải khấu hao / phân bổ lũy kế đến hết <paramref name="through"/> theo phương pháp của thẻ. <paramref name="cumulativeUnits"/>: sản lượng thực tế lũy kế (chỉ phương pháp theo sản lượng).</summary>

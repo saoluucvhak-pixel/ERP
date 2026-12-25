@@ -104,15 +104,18 @@ public class CostingTests
         Assert.Equal((2_100_000m, 2_100_000m), (monthly, total - monthly));
     }
 
-    /// <summary>Kho bình quân: lượng của một lô còn trong kho không vượt mức tồn thấp nhất kể từ khi nhập; phiếu đã đảo coi như không có.</summary>
+    /// <summary>Kho bình quân: mỗi lần xuất lấy đều theo tỷ lệ từ mọi lần nhập đang có trong kho (GV-D, chị chốt 25/12/2026).</summary>
     [Fact]
-    public void AverageRemaining_IsCappedByTheLowestStockSinceTheReceipt()
+    public void AverageRemaining_FallsInProportionToTheWarehouse()
     {
         static (long, decimal) M(long s, decimal q) => (s, q);
         Assert.Equal(40m, CostingCalculator.AverageRemaining([M(1, 100), M(2, -60)], 1));
         Assert.Equal(0m, CostingCalculator.AverageRemaining([M(1, 100), M(2, -100), M(3, 100)], 1));
         Assert.Equal(50m, CostingCalculator.AverageRemaining([M(1, 100), M(2, -50), M(3, 100)], 1));
         Assert.Equal(100m, CostingCalculator.AverageRemaining([M(1, 100), M(2, -50), M(3, 100)], 3));
-        Assert.Equal(100m, CostingCalculator.AverageRemaining([M(1, 30), M(2, 100), M(3, -20)], 2));
+        Assert.Equal(84.6154m, CostingCalculator.AverageRemaining([M(1, 30), M(2, 100), M(3, -20)], 2));      // 100 × 110/130
+        Assert.Equal(5m, CostingCalculator.AverageRemaining([M(1, 10), M(2, 10), M(3, -10)], 1));
+        Assert.Equal(5m, CostingCalculator.AverageRemaining([M(1, 10), M(2, 10), M(3, -10)], 2));
+        Assert.Equal(1m, CostingCalculator.AverageRemaining([M(1, 3), M(2, -1), M(3, -1)], 1));
     }
 }

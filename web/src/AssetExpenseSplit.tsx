@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, put, type Account } from './api'
+import { askConfirm } from './ask'
 import { AccountSelect, ErrorBox } from './common'
 import { useAction } from './hooks'
 import { SmartFilter } from './SmartFilter'
@@ -8,6 +9,8 @@ import { addMoney, formatDate, formatMoney, parseMoney } from './money'
 import { QtyInput } from './QtyInput'
 
 interface SplitView { expenseAccountId: string; accountCode: string; accountName: string; label: string | null; percent: string; effectiveFrom: string }
+/** Máy chủ trả lời: đặt tỷ lệ từ ngày này thì bộ nào bị thay, bộ nào đã đặt cho ngày sau còn giữ. */
+interface Plan { from: string; until: string | null; replaced: SplitView[]; kept: SplitView[] }
 interface Row { expenseAccountId: string; accountCode: string; accountName: string; label: string | null; amount: string }
 interface Draft { accountId: string; label: string; percent: string }
 
@@ -23,17 +26,24 @@ function sumPercent(rows: Draft[]): { total: bigint; bad: boolean } {
   return { total, bad }
 }
 
+const day = (d: string) => d <= '0001-01-01' ? 'từ đầu' : `từ ${formatDate(d)}`
+const setsText = (list: SplitView[]) => [...new Set(list.map(x => x.effectiveFrom))].map(d => `${day(d)}: ${list.filter(x => x.effectiveFrom === d).map(x => `${x.accountCode}${x.label ? ` ${x.label}` : ''} ${formatMoney(x.percent)}%`).join(', ')}`).join('; ')
+
 /** Chia chi phí khấu hao / phân bổ của một thẻ (ví dụ bảo hiểm, tiền thuê nhà xưởng trả trước) cho nhiều tài khoản chi phí, bộ phận. Chỉ áp dụng từ kỳ chạy sau. */
 export function ExpenseSplitEditor({ assetId, assetLabel, accounts, onClose }: { assetId: string; assetLabel: string; accounts: Account[]; onClose: () => void }) {
   const [rows, setRows] = useState<Draft[]>([])
   const [history, setHistory] = useState<SplitView[]>([])
   const [from, setFrom] = useState('')
+  const [replaceLater, setReplaceLater] = useState(false)
   const [info, setInfo] = useState('')
   const { busy, error, run, setError } = useAction()
   const load = useCallback(() => run(async () => {
     const s = await get<SplitView[]>(`/assets/${assetId}/expense-splits`)
     setHistory(s)
-    setRows(s.filter(x => x.effectiveFrom === s[0].effectiveFrom).map(x => ({ accountId: x.expenseAccountId, label: x.label ?? '', percent: formatMoney(x.percent) })))
+    // Bộ đang có hiệu lực ở kỳ chưa chạy đầu tiên, không phải bộ đặt cho ngày xa nhất.
+    const start = (await get<Plan>(`/assets/${assetId}/expense-splits/plan`)).from
+    const current = s.find(x => x.effectiveFrom <= start)?.effectiveFrom
+    setRows(s.filter(x => x.effectiveFrom === current).map(x => ({ accountId: x.expenseAccountId, label: x.label ?? '', percent: formatMoney(x.percent) })))
   }), [run, assetId])
   useEffect(() => { load() }, [load])
   const set = (i: number, p: Partial<Draft>) => setRows(rs => rs.map((r, k) => (k === i ? { ...r, ...p } : r)))
@@ -43,7 +53,7 @@ export function ExpenseSplitEditor({ assetId, assetLabel, accounts, onClose }: {
   return (
     <section className="panel" aria-label="Chia chi phí theo bộ phận">
       <div className="toolbar"><h3>Chia chi phí khấu hao / phân bổ: {assetLabel}</h3><button onClick={onClose}>Đóng</button></div>
-      <p className="muted">Mỗi kỳ chạy, chi phí của thẻ được ghi Nợ vào các tài khoản dưới đây theo tỷ lệ (tổng đúng 100%); phần lẻ do làm tròn dồn vào dòng có tỷ lệ lớn nhất. Không khai dòng nào thì dùng tài khoản chi phí của thẻ. Tỷ lệ mới áp dụng từ kỳ chưa chạy đầu tiên (hoặc từ đầu kỳ được chọn); các kỳ trước ngày đó giữ tỷ lệ cũ, kể cả khi hủy và chạy lại.</p>
+      <p className="muted">Mỗi kỳ chạy, chi phí của thẻ được ghi Nợ vào các tài khoản dưới đây theo tỷ lệ (tổng đúng 100%); phần lẻ do làm tròn dồn vào dòng có tỷ lệ lớn nhất, bằng nhau thì dòng có mã tài khoản nhỏ hơn. Không khai dòng nào thì dùng tài khoản chi phí của thẻ. Tỷ lệ mới áp dụng từ kỳ chưa chạy đầu tiên (hoặc từ đầu kỳ được chọn); các kỳ trước ngày đó giữ tỷ lệ cũ, kể cả khi hủy và chạy lại.</p>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       <table className="grid"><thead><tr><th>Tài khoản chi phí</th><th>Bộ phận hưởng lợi</th><th className="num">Tỷ lệ %</th><th /></tr></thead>
@@ -57,11 +67,20 @@ export function ExpenseSplitEditor({ assetId, assetLabel, accounts, onClose }: {
         <button onClick={() => setRows(rs => [...rs, { accountId: '', label: '', percent: rs.length === 0 ? '100' : '' }])}>+ Thêm dòng</button>
         <span className={ok ? 'muted' : 'msg error'} style={{ padding: '2px 8px' }}>Tổng: {sumText}%{rows.length > 0 && !ok ? ' — phải đúng 100%' : ''}</span>
         <label>Áp dụng từ đầu kỳ <input type="date" aria-label="Ngày hiệu lực tỷ lệ chia" value={from} onChange={e => setFrom(e.target.value)} title="Để trống: từ kỳ chưa chạy đầu tiên" /></label>
+        {history.some(h => h.effectiveFrom > '0001-01-01') && <label title="Bỏ chọn: các bộ tỷ lệ đã đặt cho ngày sau vẫn giữ"><input type="checkbox" checked={replaceLater} onChange={e => setReplaceLater(e.target.checked)} /> Thay luôn các bộ đã đặt cho ngày sau</label>}
         <button className="primary" disabled={busy || !ok || rows.some(r => !r.accountId)} onClick={() => {
           const body = rows.map(r => ({ expenseAccountId: r.accountId, label: r.label.trim() || null, percent: parseMoney(r.percent) }))
           if (body.some(b => b.percent == null)) { setError(new Error('Tỷ lệ không hợp lệ.')); return }
-          const query = from ? '?from=' + from : ''
-          run(async () => { await put(`/assets/${assetId}/expense-splits${query}`, body); setFrom(''); setInfo(rows.length ? 'Đã lưu cách chia chi phí.' : 'Đã bỏ cách chia, dùng tài khoản chi phí của thẻ.'); await load() })
+          const query = `?replaceLater=${replaceLater}${from ? '&from=' + from : ''}`
+          run(async () => {
+            const plan = await get<Plan>(`/assets/${assetId}/expense-splits/plan${query}`)
+            const notes = [
+              `Tỷ lệ mới áp dụng ${day(plan.from)}${plan.until ? ` đến ${formatDate(plan.until)}` : ' trở đi'}.`,
+              plan.replaced.length ? `Bị thay: ${setsText(plan.replaced)}.` : '',
+              plan.kept.length ? `Giữ nguyên bộ đã đặt sau đó: ${setsText(plan.kept)}.` : '',
+            ].filter(Boolean)
+            if ((plan.replaced.length || plan.kept.length) && !await askConfirm('Đổi tỷ lệ chia?', notes.join(' '), 'Lưu tỷ lệ')) return
+            await put(`/assets/${assetId}/expense-splits${query}`, body); setFrom(''); setReplaceLater(false); setInfo(rows.length ? 'Đã lưu cách chia chi phí.' : 'Đã bỏ cách chia, dùng tài khoản chi phí của thẻ.'); await load() })
         }}>Lưu</button>
       </div>
       {new Set(history.map(h => h.effectiveFrom)).size > 1 && <table className="grid" aria-label="Lịch sử tỷ lệ chia"><thead><tr><th>Hiệu lực từ</th><th>Tài khoản</th><th>Bộ phận</th><th className="num">Tỷ lệ %</th></tr></thead>
@@ -79,8 +98,8 @@ export function ExpenseAllocationReport() {
   const total = addMoney(rows.map(r => r.amount))
   return (
     <section className="panel" aria-label="Chi phí theo bộ phận">
-      <h3>Chi phí khấu hao, phân bổ theo bộ phận <span className="muted">· số đã ghi sổ của các kỳ khấu hao giao với khoảng ngày, không tính kỳ đã hủy</span></h3>
-      <SmartFilter label="Lọc chi phí theo bộ phận" dateLabel="kỳ khấu hao giao với khoảng ngày" state={f} patch={pf} clear={cf} shown={rows.length} total={rows.length} noSearch />
+      <h3>Chi phí khấu hao, phân bổ theo bộ phận <span className="muted">· theo ngày ghi sổ (cuối kỳ chạy khấu hao hoặc ngày ghi giảm), không tính kỳ đã hủy</span></h3>
+      <SmartFilter label="Lọc chi phí theo bộ phận" dateLabel="ngày ghi sổ" state={f} patch={pf} clear={cf} shown={rows.length} total={rows.length} noSearch />
       <ErrorBox error={error} />
       <table className="grid"><thead><tr><th>Tài khoản chi phí</th><th>Bộ phận</th><th className="num">Số tiền</th></tr></thead>
         <tbody>{rows.map((r, i) => <tr key={i}><td>{r.accountCode} – {r.accountName}</td><td>{r.label ?? ''}</td><td className="num">{formatMoney(r.amount)}</td></tr>)}

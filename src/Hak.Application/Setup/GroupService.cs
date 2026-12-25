@@ -312,9 +312,9 @@ public sealed class GroupService(HakDbContext db, AuditService audit, IClock clo
         {
             case GroupDomain.Asset:
             {
-                var reg = await assets.RegisterAsync(ctx, asOf);
+                var reg = await assets.BookAsync(ctx, asOf);
                 return ([new("cost", "Nguyên giá"), new("accumulated", "Hao mòn lũy kế"), new("net", "Giá trị còn lại")],
-                    reg.Where(r => r.Status == Domain.Assets.AssetStatus.Active).ToDictionary(r => r.Id, r => new Dictionary<string, decimal> { ["cost"] = r.OriginalCost, ["accumulated"] = r.Accumulated, ["net"] = r.NetBookValue }));
+                    reg.ToDictionary(r => r.Id, r => new Dictionary<string, decimal> { ["cost"] = r.OriginalCost, ["accumulated"] = r.Accumulated, ["net"] = r.NetBookValue }));
             }
             case GroupDomain.Item or GroupDomain.Warehouse:
             {

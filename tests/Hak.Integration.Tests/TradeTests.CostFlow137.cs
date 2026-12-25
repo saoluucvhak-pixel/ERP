@@ -120,6 +120,36 @@ public partial class TradeTests
         await Reconciled137Async(fx);
     }
 
+    /// <summary>GV-D (chị chốt 25/12/2026): kho bình quân nhập 10 giá 100 và 10 giá 200, xuất 10. Mỗi lần nhập coi như còn 5; hai hóa đơn chênh 100 và 200 ra đúng giá bình quân như thể hóa đơn đúng giá từ đầu.</summary>
+    [Fact]
+    public async Task GvD_MovingAverage_EachReceiptKeepsTheShareLeftInTheWarehouse()
+    {
+        using var fx = await SetupAsync();
+        var k = await Warehouse137Async(fx, "K-BQ", CostingMethod.MovingAverage);
+        var a = await Move137Async(fx, StockDocumentType.Receipt, k, 10, 1_000, D(3, 1));
+        var b = await Move137Async(fx, StockDocumentType.Receipt, k, 10, 2_000, D(3, 2));
+        await Move137Async(fx, StockDocumentType.Issue, k, 10, null, D(3, 3), "COGS");
+        Assert.Equal((1_500m, 1_500m), (await fx.Bal("COGS"), await fx.Bal("INV")));
+        async Task<Guid> InvoiceAsync(string no, Guid receipt, decimal price)
+        {
+            var inv = await fx.Inv.CreateAsync(fx.H.Preparer, Purchase(fx, no, new InvoiceLineInput(price, receipt, 1)));
+            var warn = Assert.Single(await fx.Inv.PriceDifferencesAsync(fx.H.Approver, inv.Id));
+            Assert.Equal((5m, warn.Difference / 2, warn.Difference / 2), (warn.QuantityInStock, warn.InventoryPart, warn.CogsPart));
+            await fx.Inv.PostAsync(fx.H.Approver, inv.Id, acknowledgePriceDifferences: true);
+            return inv.Id;
+        }
+        var first = await InvoiceAsync("GVD1", a.Id, 110);
+        await InvoiceAsync("GVD2", b.Id, 220);
+        Assert.Equal((1_650m, 1_650m), (await fx.Bal("COGS"), await fx.Bal("INV")));
+        await Reconciled137Async(fx);
+
+        // Xuất tiếp nửa số còn lại rồi đảo hóa đơn đầu: phần chênh 50 trong tồn chia đôi, còn 25 gỡ khỏi kho, 25 trả lại giá vốn.
+        await Move137Async(fx, StockDocumentType.Issue, k, 5, null, D(3, 20), "COGS");
+        await fx.Inv.ReverseAsync(fx.H.Approver, first, D(3, 25), "Sai giá");
+        Assert.Equal((2_400m, 800m), (await fx.Bal("COGS"), await fx.Bal("INV")));
+        await Reconciled137Async(fx);
+    }
+
     // ------------------------------------------------------------------ giá thành
 
     private static async Task<(ProductionCostService Svc, Guid Object, Guid Wh, Guid March)> Costing137Async(Fx fx)
