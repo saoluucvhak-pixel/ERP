@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { get } from './api'
 import { ErrorBox, ExportButton } from './common'
-import { fxExport, fxRowVi, type FxExplanation } from './fxreport'
+import { formLabel, fxExport, fxRowVi, LINK_NOTE, type FxExplanation, type FxStatementLinks } from './fxreport'
 import { useAction } from './hooks'
 import { addMoney, formatDate, formatMoney, today } from './money'
 import { navStore } from './nav'
@@ -13,15 +13,19 @@ const open = (id: string | null, number: string | null) => (id ? <button classNa
 export function FxExplainPanel() {
   const [from, setFrom] = useState(`${today().slice(0, 4)}-01-01`)
   const [to, setTo] = useState(today())
-  const { value: x, ready, load } = useFresh<FxExplanation>(`${from}|${to}`)
+  const { value, ready, load } = useFresh<{ x: FxExplanation; links: FxStatementLinks }>(`${from}|${to}`)
   const { busy, error, run } = useAction()
-  const out = x && fxExport(x)
+  const x = value?.x, links = value?.links, out = value && fxExport(value.x, value.links)
+  const read = async () => {
+    const [explanation, statementLinks] = await Promise.all([get<FxExplanation>(`/fx/explanation?from=${from}&to=${to}`), get<FxStatementLinks>(`/fx/statement-links?from=${from}&to=${to}`)])
+    return { x: explanation, links: statementLinks }
+  }
   return <section className="panel">
     <h3>Bảng giải trình chênh lệch tỷ giá</h3>
     <div className="toolbar">
       <label>Từ ngày <input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
       <label>Đến ngày <input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
-      <button className="primary" disabled={busy || !from || !to} onClick={() => run(() => load(() => get<FxExplanation>(`/fx/explanation?from=${from}&to=${to}`)))}>Lập bảng</button>
+      <button className="primary" disabled={busy || !from || !to} onClick={() => run(() => load(read))}>Lập bảng</button>
       {x && out && <ExportButton disabled={!ready} fileName={`Giai_trinh_ty_gia_${from}_${to}`} sheet="Giải trình tỷ giá" title="Bảng giải trình chênh lệch tỷ giá" subtitle={out.subtitle} warnings={out.warnings}
         columns={out.columns} rows={out.rows} totals={out.totals} sections={out.sections} />}
     </div>
@@ -42,6 +46,11 @@ export function FxExplainPanel() {
         <thead><tr><th>Nhóm</th><th>Tài khoản</th><th className="num">Theo bảng này</th><th className="num">Theo sổ cái</th><th className="num">Lệch</th><th className="num">Phát sinh khác</th><th className="num">Đã kết chuyển</th></tr></thead>
         <tbody>{x.checks.map(c => <tr key={c.name}><td>{c.name}</td><td>{c.accounts.join(', ')}</td><td className="num">{formatMoney(c.explained)}</td><td className="num">{formatMoney(c.ledger)}</td><td className="num" style={c.difference === '0' ? undefined : { color: 'var(--danger)', fontWeight: 600 }}>{formatMoney(c.difference)}</td>
           <td className="num">{formatMoney(c.other)}{c.otherEntries.map(e => <div key={e.voucherId}>{open(e.voucherId, e.voucherNumber)} {formatMoney(e.amount)}</div>)}</td><td className="num">{formatMoney(c.closed)}</td></tr>)}</tbody></table></div>
+      {links && links.forms.some(f => f.lines.length > 0) && <div className="scroll"><table className="grid"><caption>Nằm ở chỉ tiêu nào của báo cáo tài chính ({links.packageName}). {LINK_NOTE}</caption>
+        <thead><tr><th>Mẫu</th><th>Mã số</th><th>Chỉ tiêu</th><th className="num">Số trên báo cáo</th><th className="num">Do tỷ giá đã thực hiện</th><th className="num">Do đánh giá lại</th></tr></thead>
+        <tbody>{links.forms.flatMap(f => f.lines.map((l, i) => <tr key={f.form + l.code + (l.column ?? '')} style={l.bold ? { fontWeight: 600 } : undefined}>
+          <td>{i === 0 && <button className="link" onClick={() => navStore.go?.('reports', undefined, { report: { definitionId: f.definitionId!, from: links.from, to: links.to } })}>{formLabel(f)}</button>}</td>
+          <td>{l.code}</td><td>{l.name}{l.column && ` [${l.column}]`}</td><td className="num">{l.value === null ? '' : formatMoney(l.value)}</td><td className="num">{l.realized === '0' ? '' : formatMoney(l.realized)}</td><td className="num">{l.unrealized === '0' ? '' : formatMoney(l.unrealized)}</td></tr>))}</tbody></table></div>}
       {x.excluded.length > 0 && <div className="scroll"><table className="grid"><caption>Khoản không đánh giá lại</caption><thead><tr><th>Ngày</th><th>TK</th><th>Đối tượng</th><th>Chứng từ gốc</th><th className="num">Nguyên tệ</th><th className="num">Giá trị ghi sổ</th><th>Lý do</th><th>Người chọn</th></tr></thead>
         <tbody>{x.excluded.map((e, i) => <tr key={i}><td>{formatDate(e.date)}</td><td>{e.accountCode}</td><td>{e.partnerCode}</td><td>{e.originNumber}</td><td className="num">{formatMoney(e.foreign)} {e.currency}</td><td className="num">{formatMoney(e.book)}</td><td>{e.reason}</td><td>{e.by}</td></tr>)}</tbody></table></div>}
       {x.missing.length > 0 && <div className="scroll"><table className="grid"><caption>Khoản chưa đánh giá lại tại ngày {formatDate(x.to)}</caption><thead><tr><th>TK</th><th>Đối tượng</th><th>Chứng từ gốc</th><th className="num">Nguyên tệ</th><th className="num">Giá trị ghi sổ</th></tr></thead>

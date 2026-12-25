@@ -62,7 +62,7 @@ test('IN01: phiếu kho in đơn giá, giá trị và người in thiếu quyề
   assert.ok(p.text.includes(Number(d.stockLines[0].value).toLocaleString('vi-VN')))
 })
 
-test('IN08: thu USD, bảng giải trình khớp sổ, in đủ cột, Excel có bảng phụ', async () => {
+test('IN08: thu USD, bảng giải trình khớp sổ, chỉ tới chỉ tiêu báo cáo, in đủ cột, Excel có bảng phụ', async () => {
   const k = await newPartner('Customer')
   await postedInvoice({ kind: 'Sales', partnerId: k.id, invoiceNo: k.code, invoiceSeries: 'E2E', invoiceDate: isoToday(), postingDate: isoToday(), dueDate: isoToday(), currency: 'USD', exchangeRate: '25000', description: 'Bán USD', lines: [{ quantity: '1', unitPrice: '100', accountId: ctx.A('REV') }] })
   const item = (await api('GET', `/settlement/open-items?accountId=${ctx.A('AR')}&partnerId=${k.id}&asOf=${isoToday()}`))[0]
@@ -72,15 +72,24 @@ test('IN08: thu USD, bảng giải trình khớp sổ, in đủ cột, Excel có
   const slip = await printVoucher(page, receipt.id, 'phieu-thu-usd')
   assert.match(slip.text, /40 USD/); assert.match(slip.text, /1\.008\.000/); assert.match(slip.text, /tỷ giá 25\.200/)
 
-  await goScreen(page, 'fx')
-  const panel = page.locator('section.panel', { hasText: 'Bảng giải trình chênh lệch tỷ giá' })
-  await panel.getByRole('button', { name: 'Lập bảng' }).click()
-  const row = panel.locator('tbody tr', { hasText: k.code }).first()
-  assert.match(await row.textContent(), /1\.000\.000.*25\.200.*1\.008\.000.*8\.000/)
-  await capture(page); await panel.getByRole('button', { name: 'In', exact: true }).click()
-  const p = await printed(page, 'giai-trinh-ty-gia')
-  assert.match(p.text, /Đối chiếu sổ cái/); assert.ok(p.sizes.some(([w, h]) => w > h), 'bảng 15 cột phải in khổ ngang')
-  await saveSheet(page, { title: 'Bảng giải trình chênh lệch tỷ giá', file: 'giai-trinh-ty-gia' })
+  // Mẫu nháp dùng tài khoản thử, chỉ để thử đường nối; xóa sau khi xem.
+  const def = await api('POST', '/report-definitions', { code: 'B02-DN', name: 'Kết quả hoạt động kinh doanh (thử)', category: 'Kiểm thử', legalReference: null, checks: [], columns: null,
+    lines: [['22', 'Doanh thu hoạt động tài chính', 'MOV_C(FXGAIN)'], ['50', 'Tổng lợi nhuận kế toán trước thuế', 'LINE(22)']].map(([code, name, formula]) => ({ code, name, formula, indent: 0, bold: false, note: null })) })
+  try {
+    await goScreen(page, 'fx')
+    const panel = page.locator('section.panel', { hasText: 'Bảng giải trình chênh lệch tỷ giá' })
+    await panel.getByRole('button', { name: 'Lập bảng' }).click()
+    const row = panel.locator('tbody tr', { hasText: k.code }).first()
+    assert.match(await row.textContent(), /1\.000\.000.*25\.200.*1\.008\.000.*8\.000/)
+    const linked = panel.locator('table', { hasText: 'Nằm ở chỉ tiêu nào của báo cáo tài chính' })
+    assert.match(await linked.locator('tbody tr').first().textContent(), /B02-DN \(chưa xác minh\)22Doanh thu hoạt động tài chính[\d.]*8\.000/)
+    await visible(panel, 'text=/Chưa nạp mẫu .*B01-DN/')
+    await capture(page); await panel.getByRole('button', { name: 'In', exact: true }).click()
+    const p = await printed(page, 'giai-trinh-ty-gia')
+    assert.match(p.text, /Đối chiếu sổ cái/); assert.match(p.text, /Chỉ tiêu báo cáo tài chính[^]*Doanh thu hoạt động tài chính/); assert.ok(p.sizes.some(([w, h]) => w > h), 'bảng 15 cột phải in khổ ngang')
+    await saveSheet(page, { title: 'Bảng giải trình chênh lệch tỷ giá', file: 'giai-trinh-ty-gia' })
+    await linked.getByRole('button', { name: /^B02-DN/ }).click(); await visible(page, 'td:has-text("Doanh thu hoạt động tài chính")')
+  } finally { await api('POST', `/report-definitions/${def.id}/discard`, {}) }
 })
 
 test('Mẫu in: nhân bản, sửa, người khác duyệt; chứng từ từ ngày áp dụng in theo mẫu mới, về bản chuẩn được', async () => {
