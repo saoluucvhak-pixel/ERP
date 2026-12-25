@@ -1,6 +1,7 @@
 import { choices } from './active'
 import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { LandedCosts } from './LandedCosts'
 import { ReservationsPanel, type Reservation } from './Reservations'
 import { toAlt, toMain } from './units'
 import { api, get, post, put, type Period } from './api'
@@ -48,15 +49,15 @@ function useStockCatalog() {
 
 export function InventoryView() {
   const [intent] = useState(() => navStore.intent)   // từ "Thêm nhanh": Nhập / Xuất / Kiểm kê
-  const [tab, setTab] = useState<'docs' | 'count' | 'summary' | 'card' | 'costing' | 'bdmt' | 'reserve'>(intent?.stockTab ?? 'docs')
+  const [tab, setTab] = useState<'docs' | 'count' | 'summary' | 'card' | 'costing' | 'landed' | 'bdmt' | 'reserve'>(intent?.stockTab ?? 'docs')
   const [counts, setCounts] = useState<{ draft: number; posted: number; pending: number }>({ draft: 0, posted: 0, pending: 0 })
   useEffect(() => {
     Promise.all([countStockDocs({ status: 'Draft' }), countStockDocs({ status: 'Posted' }), get<unknown[]>('/measurements/pending').catch(() => [])]).then(([draft, posted, p]) => setCounts({ draft, posted, pending: p.length })).catch(() => undefined)
   }, [tab])
-  const tabs = { docs: 'Phiếu kho', count: 'Kiểm kê', summary: 'Nhập – xuất – tồn', card: 'Thẻ kho', costing: 'Tính giá cuối tháng', bdmt: 'MT / BDMT', reserve: 'Giữ hàng' } as const
+  const tabs = { docs: 'Phiếu kho', count: 'Kiểm kê', summary: 'Nhập – xuất – tồn', card: 'Thẻ kho', costing: 'Tính giá cuối tháng', landed: 'Chi phí mua', bdmt: 'MT / BDMT', reserve: 'Giữ hàng' } as const
   // Báo cáo có giá trị và tính giá chỉ hiện với người xem được báo cáo; thủ kho làm phiếu, kiểm kê, đo và giữ hàng.
   const report = usePermission('report.view'), voucher = usePermission('voucher.view')
-  const shown = (Object.keys(tabs) as (keyof typeof tabs)[]).filter(k => k === 'summary' || k === 'card' ? report : k === 'costing' ? voucher : true)
+  const shown = (Object.keys(tabs) as (keyof typeof tabs)[]).filter(k => k === 'summary' || k === 'card' ? report : k === 'costing' || k === 'landed' ? voucher : true)
   return (
     <>
       <div className="toolbar">
@@ -75,6 +76,7 @@ export function InventoryView() {
       {tab === 'summary' && <Summary />}
       {tab === 'card' && <StockCard />}
       {tab === 'costing' && <Costing />}
+      {tab === 'landed' && <LandedCosts />}
       {tab === 'bdmt' && <><Bdmt /><DailyRates /></>}
       {tab === 'reserve' && <ReservationsPanel />}
     </>

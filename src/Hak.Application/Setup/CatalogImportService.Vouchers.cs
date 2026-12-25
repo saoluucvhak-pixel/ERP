@@ -111,7 +111,9 @@ public sealed partial class CatalogImportService
             if (lines.Count < 2 || d != c) { issues.Add(new(first.Line, "Tổng", $"Chứng từ {g.Key}: Nợ {d} – Có {c}, phải có ít nhất 2 dòng và cân.")); continue; }
             groups.Add((g.Key, first.Line, date, description.Length > 500 ? description[..500] : description, type, lines));
         }
-        var result = new ImportResult(false, groups.Count, 0, Sorted(issues), notes,
+        var suspects = (await VoucherSuspects.FindManyAsync(db, ctx, groups.Select(g => (g.Date, (IReadOnlyList<VoucherLineInput>)g.Lines)).ToList()))
+            .Select(x => $"Dòng {groups[x.Index].FirstLine}: chứng từ {groups[x.Index].Key} giống {(x.Existing is { } e ? $"{e.Number} ngày {e.PostingDate:dd/MM/yyyy} đã có trên sổ" : $"chứng từ {groups[x.SameFileIndex!.Value].Key} trong cùng tệp")} (cùng tài khoản, đối tượng, số tiền, ngày gần nhau).").ToList();
+        var result = new ImportResult(false, groups.Count, 0, Sorted(issues), notes, Suspects: suspects,
             TotalDebit: groups.Sum(g => g.Lines.Where(l => l.Side == Side.Debit).Sum(l => l.Amount)),
             TotalCredit: groups.Sum(g => g.Lines.Where(l => l.Side == Side.Credit).Sum(l => l.Amount)));
         if (!commit || issues.Count > 0 || groups.Count == 0) return result;

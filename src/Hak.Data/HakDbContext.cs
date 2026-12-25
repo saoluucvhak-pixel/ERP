@@ -83,6 +83,9 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<StockValuation> StockValuations => Set<StockValuation>();
     public DbSet<CostingRun> CostingRuns => Set<CostingRun>();
     public DbSet<StockValueAdjustment> StockValueAdjustments => Set<StockValueAdjustment>();
+    public DbSet<LandedCost> LandedCosts => Set<LandedCost>();
+    public DbSet<LandedCostSource> LandedCostSources => Set<LandedCostSource>();
+    public DbSet<LandedCostTarget> LandedCostTargets => Set<LandedCostTarget>();
     public DbSet<DrynessMethod> DrynessMethods => Set<DrynessMethod>();
     public DbSet<DrynessDailyRate> DrynessDailyRates => Set<DrynessDailyRate>();
     public DbSet<StockReservation> StockReservations => Set<StockReservation>();
@@ -457,6 +460,26 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasIndex(x => new { x.CompanyId, x.WarehouseId, x.ItemId, x.Sequence });
             e.HasOne<StockMovement>().WithMany().HasForeignKey(x => x.TargetMovementId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_stock_value_adjustments_value", "value <> 0"));
+        });
+        b.Entity<LandedCost>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.Number }).IsUnique();
+            e.Property(x => x.Number).HasMaxLength(40);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+            e.HasMany(x => x.Sources).WithOne().HasForeignKey(x => x.LandedCostId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Targets).WithOne().HasForeignKey(x => x.LandedCostId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Voucher>().WithMany().HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<LandedCostSource>(e =>
+        {
+            e.HasIndex(x => new { x.LandedCostId, x.LineNo }).IsUnique();
+            e.HasOne<JournalLine>().WithMany().HasForeignKey(x => x.JournalLineId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<LandedCostTarget>(e =>
+        {
+            e.HasIndex(x => new { x.LandedCostId, x.LineNo }).IsUnique();
+            e.HasOne<StockDocument>().WithMany().HasForeignKey(x => x.StockDocumentId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<CostingRun>(e =>
         {
@@ -1258,6 +1281,10 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<StockValuation>().Property(x => x.Value).HasConversion(money);
         b.Entity<StockValueAdjustment>().Property(x => x.Value).HasConversion(money);
         b.Entity<StockValueAdjustment>().Property(x => x.QuantityInStock).HasConversion(money);
+        b.Entity<LandedCostSource>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<LandedCostTarget>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<LandedCostTarget>().Property(x => x.InventoryPart).HasConversion(money);
+        b.Entity<LandedCostTarget>().Property(x => x.QuantityInStock).HasConversion(money);
         b.Entity<DrynessDailyRate>().Property(x => x.DrynessPercent).HasConversion(money);
         b.Entity<StockReservation>().Property(x => x.Quantity).HasConversion(money);
         b.Entity<StockReservation>().Property(x => x.ConsumedQuantity).HasConversion(money);

@@ -622,6 +622,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             if (reversalDate < doc.PostingDate) throw new DomainException(ErrorCodes.ValidationFailed, "Ngày đảo không được trước ngày ghi sổ phiếu.");
             await RequireOpenPeriodAsync(ctx.CompanyId, reversalDate);
 
+            await LandedCostService.CheckReceiptsAsync(db, [doc.Id], $"Phiếu {doc.Number}");
             var movements = await db.StockMovements.Where(m => m.CompanyId == ctx.CompanyId && m.DocumentId == doc.Id).OrderBy(m => m.Sequence).ToListAsync();
             foreach (var m in movements)
             {
@@ -833,6 +834,28 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
         var values = await ActiveValuesAsync(history.Select(m => m.Id).ToList());
         return CostingCalculator.FifoRemaining(await CostedHistoryAsync(companyId, mv.WarehouseId, mv.ItemId, history, values), mv.Sequence,
             await DecimalsAsync(await db.Companies.AsNoTracking().FirstAsync(c => c.Id == companyId)));
+    }
+
+    /// <summary>Các dòng xuất đã lấy hàng của một dòng nhập và lượng đã lấy, cùng cách đếm với <see cref="PriceDifferenceSplitAsync"/>.</summary>
+    internal async Task<List<(StockMovement Movement, decimal Quantity)>> ConsumedByAsync(Guid companyId, Guid receiptMovementId, DateOnly date)
+    {
+        var mv = await db.StockMovements.AsNoTracking().SingleAsync(m => m.Id == receiptMovementId && m.CompanyId == companyId);
+        var history = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == companyId && m.WarehouseId == mv.WarehouseId && m.ItemId == mv.ItemId).OrderBy(m => m.Sequence).ToListAsync();
+        IReadOnlyList<(long Sequence, decimal Quantity)> taken;
+        if (await MethodForAsync(companyId, mv.WarehouseId, mv.MovementDate) != CostingMethod.Fifo)
+        {
+            var undone = history.Where(m => m.ReversesMovementId is not null).SelectMany(m => new[] { m.Id, m.ReversesMovementId!.Value }).ToHashSet();
+            undone.UnionWith((await PendingIssuesAsync(companyId, mv, await PeriodStartAsync(companyId, date))).Select(m => m.Id));
+            taken = CostingCalculator.AverageConsumed(history.Where(m => !undone.Contains(m.Id)).Select(m => (m.Sequence, m.Quantity)), mv.Sequence);
+        }
+        else
+        {
+            var values = await ActiveValuesAsync(history.Select(m => m.Id).ToList());
+            taken = CostingCalculator.FifoConsumed(await CostedHistoryAsync(companyId, mv.WarehouseId, mv.ItemId, history, values), mv.Sequence,
+                await DecimalsAsync(await db.Companies.AsNoTracking().FirstAsync(c => c.Id == companyId)));
+        }
+        var bySequence = history.ToDictionary(m => m.Sequence);
+        return taken.Select(t => (bySequence[t.Sequence], t.Quantity)).ToList();
     }
 
     /// <summary>Phiếu xuất cùng kho, cùng mặt hàng chưa có giá, từ một ngày trở đi: chỉ có ở kho bình quân cuối tháng.</summary>

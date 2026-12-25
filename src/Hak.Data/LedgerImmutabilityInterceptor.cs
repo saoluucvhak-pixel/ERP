@@ -101,6 +101,9 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                 case Domain.Inventory.CostingRun when entry.State == EntityState.Deleted:
                     throw Immutable("Sổ kho (số lượng, giá trị, lần tính giá) không được sửa hoặc xóa.");
 
+                case Domain.Inventory.LandedCost when entry.State == EntityState.Deleted:
+                    throw Immutable("Bảng phân bổ chi phí mua không được xóa; hủy (nháp) hoặc đảo (đã ghi sổ).");
+
                 case Domain.Inventory.StockValuation when entry.State == EntityState.Modified:
                     if (entry.OriginalValues[nameof(Domain.Inventory.StockValuation.VoidedAt)] is not null
                         || entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue) && p.Metadata.Name != nameof(Domain.Inventory.StockValuation.VoidedAt)))

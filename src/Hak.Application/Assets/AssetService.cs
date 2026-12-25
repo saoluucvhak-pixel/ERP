@@ -225,6 +225,7 @@ public sealed class AssetService(HakDbContext db, AccountingEngine engine, Audit
                           join a in db.LongTermAssets on s.AssetId equals a.Id
                           where ids.Contains(s.JournalLineId) && a.Id != asset.Id && (a.Status == AssetStatus.Active || a.Status == AssetStatus.Disposed)
                           select new { s.JournalLineId, s.Amount }).AsNoTracking().ToListAsync();
+        var landed = await Hak.Application.Inventory.LandedCostService.AllocatedAsync(db, ids);   // phần đã phân bổ vào giá hàng không còn để làm nguyên giá
         foreach (var s in asset.CostSources)
         {
             var l = lines.FirstOrDefault(x => x.Id == s.JournalLineId)
@@ -233,10 +234,10 @@ public sealed class AssetService(HakDbContext db, AccountingEngine engine, Audit
                 throw new DomainException(ErrorCodes.AssetCostMismatch, $"Chứng từ {l.Number} không còn hiệu lực (đã đảo); không dùng làm nguồn nguyên giá.");
             if (l.AccountId != asset.AssetAccountId || l.Side != Side.Debit)
                 throw new DomainException(ErrorCodes.AssetCostMismatch, $"Dòng của chứng từ {l.Number} không phải phát sinh Nợ tài khoản tài sản đã chọn.");
-            var taken = used.Where(u => u.JournalLineId == l.Id).Sum(u => u.Amount);
+            var taken = used.Where(u => u.JournalLineId == l.Id).Sum(u => u.Amount) + landed.GetValueOrDefault(l.Id);
             if (taken + s.Amount > l.Amount)
                 throw new DomainException(ErrorCodes.AssetCostMismatch,
-                    $"Dòng của chứng từ {l.Number}: {l.Amount.Vn(0)}, đã gán cho tài sản khác {taken.Vn(0)}, không đủ để gán thêm {s.Amount.Vn(0)}.");
+                    $"Dòng của chứng từ {l.Number}: {l.Amount.Vn(0)}, đã gán cho tài sản khác hoặc phân bổ vào giá hàng {taken.Vn(0)}, không đủ để gán thêm {s.Amount.Vn(0)}.");
         }
     }
 
@@ -617,8 +618,9 @@ public sealed class AssetService(HakDbContext db, AccountingEngine engine, Audit
                           join a in db.LongTermAssets on s.AssetId equals a.Id
                           where ids.Contains(s.JournalLineId) && (a.Status == AssetStatus.Active || a.Status == AssetStatus.Disposed)
                           select new { s.JournalLineId, s.Amount }).AsNoTracking().ToListAsync();
+        var landed = await Hak.Application.Inventory.LandedCostService.AllocatedAsync(db, ids);
         return lines.Select(l => new AssetCostCandidate(l.Id, l.VoucherNumber, l.PostingDate, l.Code, l.Description, l.Amount,
-                used.Where(u => u.JournalLineId == l.Id).Sum(u => u.Amount)))
+                used.Where(u => u.JournalLineId == l.Id).Sum(u => u.Amount) + landed.GetValueOrDefault(l.Id)))
             .Where(c => c.Assigned < c.LineAmount).ToList();
     }
 

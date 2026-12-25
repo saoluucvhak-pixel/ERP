@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, put } from './api'
 import { askForm, askReversal, askText, askConfirm } from './ask'
 import { priceConfirmation, type PriceWarning } from './priceWarnings'
@@ -10,12 +10,15 @@ import { invoiceEditLines, type Editing, type SavedInvoiceLine } from './drafted
 import { mergeById } from './mergeById'
 import { useListIntent, useOpenTarget, useSourceRef, focusRowProps } from './opentarget'
 import { usePermission } from './perms'
-import { changeSource, dropForeignSources, emptyLine, lineInput, sourceCandidates, type Candidate, type InvoiceSource, type LineDraft, type ServiceSource } from './invoiceLines'
+import { changeSource, dropForeignSources, emptyLine, lineInput, pastedLines, sourceCandidates, sourceCode, type Candidate, type InvoiceSource, type LineDraft, type ServiceSource } from './invoiceLines'
 import { addMoney, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { Who } from './approval'
 import { QtyInput } from './QtyInput'
 import { enterMoves } from './enternav'
 import { Uninvoiced } from './Uninvoiced'
+import { AdjustDraft } from './AdjustDraft'
+import { PasteLines } from './PasteLines'
+import type { PasteColumn, PasteRow } from './pastetable'
 
 /** Dòng hóa đơn gốc và các dòng phiếu trả hàng chưa dùng, do máy chủ ghép (GET /invoices/{id}/return-options). */
 interface ReturnLine { lineNo: number; itemCode: string | null; itemName: string | null; unit: string | null; description: string | null; stockNumber: string | null; warehouseCode: string | null; unitPrice: string; amount: string
@@ -50,6 +53,7 @@ export function TradeView() {
   const [info, setInfo] = useState('')
   const [allocationPlan, setAllocationPlan] = useState<{ invoice: Invoice; rows: ReplacementAllocation[] } | null>(null)
   const [adjusting, setAdjusting] = useState<Invoice | null>(null)
+  const [fixing, setFixing] = useState<Invoice | null>(null)   // nháp điều chỉnh, trả hàng đang sửa
   const [einv, setEinv] = useState(false)        // đã cấu hình nhà cung cấp hóa đơn điện tử: hiện nút Phát hành / Thay thế
   const [awaitIssue, setAwaitIssue] = useState(false)
   const [replacing, setReplacing] = useState<{ inv: Invoice; reason: string; prices: Record<number, string> } | null>(null)
@@ -148,12 +152,30 @@ export function TradeView() {
       const h = { partnerId: i.partnerId, series: waiting ? '' : i.invoiceSeries, no: copy || waiting ? '' : i.invoiceNo, invoiceDate: copy ? today() : i.invoiceDate, postingDate: copy ? today() : i.postingDate, dueDate: copy ? '' : i.dueDate ?? '',
         currency: i.currency ?? '', rate: copy || !i.exchangeRate ? '' : i.exchangeRate.replace('.', ','), description: i.description, discPct: (i.paymentDiscountPercent ?? '').replace('.', ','), discDays: i.paymentDiscountDays == null ? '' : String(i.paymentDiscountDays) }
       const ls = invoiceEditLines(i.lines ?? [], found)
-      setEditing(copy ? null : { id: i.id, rowVersion: i.rowVersion, number: i.number }); setAwaitIssue(waiting); setHead(h); setLines(ls); markSaved(copy ? null : [h, ls]); setNotes({})
+      setEditing(copy ? null : { id: i.id, rowVersion: i.rowVersion, number: i.number, replaces: !!i.replacesInvoiceId }); setAwaitIssue(waiting); setHead(h); setLines(ls); markSaved(copy ? null : [h, ls]); setNotes({})
       setOverride(!copy && !!i.partnerOverrideReason); setOverrideReason(copy ? '' : i.partnerOverrideReason ?? '')
       setInfo(copy ? `Đang lập hóa đơn mới theo ${i.number}. Nhập số hóa đơn, kiểm tra lại rồi lưu.` : `Đang sửa hóa đơn ${i.number}.`)
       form.current?.scrollIntoView({ block: 'start' })
     })
   }
+
+  const pasteColumns = useMemo<PasteColumn[]>(() => [
+    { key: 'source', label: 'Số phiếu/dòng', aliases: ['so phieu', 'phieu kho', 'nguon', 'phieu dong'], kind: 'code', optional: true, codes: candidates.map(c => ({ id: c.key, code: sourceCode(c), name: c.label })) },
+    { key: 'qty', label: 'Số lượng', aliases: ['sl', 'khoi luong'], kind: 'quantity', optional: true },
+    { key: 'price', label: 'Đơn giá', aliases: ['gia'], kind: head.currency ? 'quantity' : 'money', optional: true },
+    { key: 'vat', label: 'Thuế suất %', aliases: ['thue suat', 'thue', 'vat'], kind: 'rate' },
+    { key: 'disc', label: 'CK %', aliases: ['chiet khau', 'ck', 'chiet khau %'], kind: 'rate' },
+    { key: 'account', label: 'TK (dịch vụ)', aliases: ['tk', 'tai khoan'], kind: 'code', optional: true, codes: accounts.map(a => ({ id: a.id, code: a.code, name: a.name, isActive: a.isActive && a.isPostable })) },
+    { key: 'note', label: 'Diễn giải', aliases: ['dien giai dong', 'ten hang'], kind: 'text', optional: true }], [candidates, accounts, head.currency])
+  const undo = useRef<{ lines: LineDraft[]; notes: Record<number, string>; partnerId: string }>({ lines: [], notes: {}, partnerId: '' })
+  const addPasted = (rows: PasteRow[]) => run(async () => {
+    const kept = lines.filter(l => l.candidate || l.price.trim() || l.qty.trim() || l.accountId)
+    undo.current = { lines, notes, partnerId: head.partnerId }
+    const made = pastedLines(rows, kept, candidates, head.currency, override ? '' : head.partnerId)
+    setLines([...kept, ...made.lines])
+    setNotes(Object.fromEntries(made.notes.map((n, i) => [kept.length + i, n ?? ''])))
+    setHead(h => ({ ...h, partnerId: h.partnerId || made.partnerId }))
+  })
 
   const save = () => run(async () => {
     const rate = head.currency ? parseRate(head.rate) : null
@@ -194,7 +216,7 @@ export function TradeView() {
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       <div className="panel" ref={form} onKeyDown={enterMoves}>
-        {editing && <div className="toolbar"><strong>Đang sửa hóa đơn nháp {editing.number}</strong><button disabled={busy} onClick={async () => { if (await confirmDiscard(dirty)) { reset(); setInfo('') } }}>Thôi sửa</button></div>}
+        {editing && <div className="toolbar"><strong>Đang sửa hóa đơn nháp {editing.number}{editing.replaces ? ' (thay thế hóa đơn đã phát hành)' : ''}</strong><button disabled={busy} onClick={async () => { if (await confirmDiscard(dirty)) { reset(); setInfo('') } }}>Thôi sửa</button></div>}
         <div className="form-row">
           <label>{kind === 'Sales' ? 'Khách hàng' : 'Nhà cung cấp'}<PartnerSelect partners={partners} value={head.partnerId} onChange={pickPartner} /></label>
           {kind === 'Sales' && einv && <label title="Ký hiệu và số hóa đơn do nhà cung cấp hóa đơn điện tử cấp khi bấm Phát hành; hóa đơn tự ghi sổ sau khi cơ quan thuế chấp nhận."><input type="checkbox" checked={awaitIssue} onChange={e => setAwaitIssue(e.target.checked)} /> Lấy số từ nhà cung cấp HĐĐT</label>}
@@ -238,6 +260,7 @@ export function TradeView() {
           {override && <label style={{ flex: 1, minWidth: 240 }}>Lý do<input value={overrideReason} onChange={e => setOverrideReason(e.target.value)} placeholder="vd khách đổi pháp nhân, công văn số…" /></label>}</div>}
         <div className="toolbar" style={{ marginTop: 8 }}>
           <button onClick={() => setLines(ls => [...ls, emptyLine()])}>+ Thêm dòng</button>
+          <PasteLines columns={pasteColumns} disabled={busy} onAdd={addPasted} onUndo={() => { const u = undo.current; setLines(u.lines); setNotes(u.notes); setHead(h => ({ ...h, partnerId: u.partnerId })) }} />
           <button onClick={() => run(async () => { await loadSources() })} disabled={busy}>Tải lại nguồn</button>
           <button className="primary" onClick={save} disabled={busy}>{editing ? 'Lưu sửa đổi' : 'Lưu hóa đơn nháp'}</button>
           <span className="muted">Thành tiền = BDMT (hoặc số lượng) × đơn giá; BDMT lấy từ kết quả đo/chứng thư hiệu lực của dòng phiếu kho.</span>
@@ -255,6 +278,7 @@ export function TradeView() {
           <tbody>{(replacing.inv.lines ?? []).map(l => <tr key={l.lineNo}><td>{l.lineNo}</td><td className="num">{formatMoney(l.unitPrice)}</td>
             <td><QtyInput className="num" aria-label={`Đơn giá mới dòng ${l.lineNo}`} ask={!!replacing.inv.currency} value={replacing.prices[l.lineNo] ?? ''} onChange={e => setReplacing({ ...replacing, prices: { ...replacing.prices, [l.lineNo]: e.target.value } })} /></td></tr>)}</tbody></table>
       </Modal>}
+      {fixing && <AdjustDraft key={fixing.id} id={fixing.id} onDone={msg => { setFixing(null); if (msg) { setInfo(msg); run(load) } }} />}
       {adjusting && <Adjust invoice={adjusting} onDone={msg => { setAdjusting(null); if (msg) setInfo(msg); load() }} />}
       {allocationPlan && <Modal title={`Phân bổ hóa đơn thay thế — ${allocationPlan.invoice.number}`} onClose={() => setAllocationPlan(null)} busy={busy} footer={<button onClick={() => setAllocationPlan(null)}>Đóng</button>}>
         <p>Chuyển phân bổ giữ nguyên khoản thu/chi và lãi/lỗ tỷ giá đã ghi nhận. Phần thừa để chưa phân bổ. VAT VND tách khỏi công nợ nguyên tệ. Kế hoạch được kiểm tra lại trước phát hành và trong giao dịch ghi sổ.</p>
@@ -273,7 +297,7 @@ export function TradeView() {
               <td><span className="badge">{STATUS_VI[i.status] ?? i.status}</span></td>
               <td style={{ display: 'flex', gap: 4 }}>
                 {i.status === 'Draft' && i.replacesInvoiceId && <button disabled={busy} onClick={() => run(async () => setAllocationPlan({ invoice: i, rows: await get<ReplacementAllocation[]>(`/invoices/${i.id}/replacement-allocations`) }))}>Phân bổ thay thế</button>}
-                {i.status === 'Draft' && i.purpose === 'Normal' && !i.replacesInvoiceId && <button disabled={busy} onClick={() => openDraft(i.id, false)}>Sửa</button>}
+                {i.status === 'Draft' && <button disabled={busy} onClick={() => (i.purpose === 'Normal' ? openDraft(i.id, false) : setFixing(i))}>Sửa</button>}
                 {i.purpose === 'Normal' && !i.replacesInvoiceId && i.lines?.every(l => !l.stockDocumentId && !l.orderId) && <button disabled={busy} title="Lập hóa đơn mới giống hóa đơn này (chỉ hóa đơn không gắn phiếu kho, đơn dịch vụ)" onClick={() => openDraft(i.id, true)}>Nhân bản</button>}
                 {i.status === 'Draft' && kind === 'Sales' && einv && <button className="primary" disabled={busy} onClick={() => run(async () => {
                   const d = await post<{ status: string; series: string | null; number: string | null; postError: string | null; lastError: string | null }>(`/einvoice/invoices/${i.id}/issue?rowVersion=${i.rowVersion}`)

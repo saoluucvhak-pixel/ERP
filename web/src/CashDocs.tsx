@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, put, type OpenItem, type Voucher } from './api'
 import { useFresh } from './fresh'
 import { useSourceRef } from './opentarget'
@@ -12,6 +12,9 @@ import { useUnsavedWhenChanged } from './unsaved'
 import { attachedCount, addMoney, daysBefore, formatDate, formatMoney, parseMoney, today } from './money'
 import { who } from './approval'
 import { enterMoves } from './enternav'
+import { PasteLines } from './PasteLines'
+import type { PasteColumn } from './pastetable'
+import { confirmDocNotDuplicate } from './suspects'
 
 const EVENTS: Record<string, { value: string; label: string; needsPartner: boolean; needsCounter: boolean }[]> = {
   CR: [{ value: 'CUSTOMER_RECEIPT', label: 'Thu tiền khách hàng', needsPartner: true, needsCounter: false }],
@@ -65,7 +68,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
   // Khoản mở theo đúng loại phiếu, nghiệp vụ, đối tượng và ngày đang chọn; đổi điều kiện thì danh sách cũ hết hiệu lực ngay, phản hồi muộn bị bỏ.
   const itemsKey = `${type}|${event}|${partnerId}|${date}`
   const { value: open, ready: openReady, load: loadOpen } = useFresh<DocOpenItems>(itemsKey)
-  const openItems = open?.items ?? []
+  const openItems = useMemo(() => open?.items ?? [], [open])
   const applied = useRef(false)
   useEffect(() => {
     if (!arapRole || !partnerId || !date) return
@@ -107,11 +110,22 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
       partnerId: partnerId || null, mainAccountId: mainAccountId || null, counterpartyName: cpName.trim() || null, counterpartyUnit: cpUnit.trim() || null, attachedCount: attachedCount(attached),
       lines: lines.map((l, i) => ({ amount: amounts[i], counterAccountId: ev.needsCounter ? l.counterAccountId || null : null, settleJournalLineId: l.settle || null, description: l.description || null, dueDate: l.dueDate ?? null })),
     }
+    if (!await confirmDocNotDuplicate(body, voucher?.id)) return
     if (voucher) { await put(`/documents/${voucher.id}?rowVersion=${voucher.rowVersion}`, body); onDone?.(); return }
     const v = await post<Voucher>('/documents', body)
     setCreated(v)
     setLines([blank()]); setAttached('')
   })
+
+  // Khoản công nợ dán theo số chứng từ: chỉ nhận khoản còn mở đúng đối tượng, số trùng nhiều khoản thì không đoán.
+  const pasteColumns = useMemo<PasteColumn[]>(() => [
+    { key: 'amount', label: 'Số tiền', aliases: ['thanh tien', 'so tien thanh toan'], kind: 'money' },
+    ...(ev.needsCounter ? [{ key: 'account', label: 'TK đối ứng', aliases: ['tk', 'tai khoan', 'tai khoan doi ung'], kind: 'code' as const,
+      codes: accounts.filter(a => (event === 'INTERNAL_TRANSFER' ? a.cashKind !== 'None' : a.cashKind === 'None')).map(a => ({ id: a.id, code: a.code, name: a.name, isActive: a.isActive && a.isPostable })) }] : []),
+    ...(ev.needsPartner ? [{ key: 'item', label: 'Thanh toán cho chứng từ', aliases: ['so chung tu', 'chung tu', 'chung tu cong no'], kind: 'code' as const, optional: true,
+      codes: openItems.filter(o => openItems.filter(x => x.voucherNumber === o.voucherNumber).length === 1).map(o => ({ id: o.journalLineId, code: o.voucherNumber, name: `còn ${formatMoney(o.open)}` })) }] : []),
+    { key: 'note', label: 'Diễn giải', aliases: ['dien giai dong', 'noi dung'], kind: 'text', optional: true }], [ev, event, accounts, openItems])
+  const undo = useRef<DocLine[]>([])
 
   const upd = (i: number, p: Partial<DocLine>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
 
@@ -177,6 +191,8 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
           </tbody>
         </table></div>
         <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, blank()])}>+ Thêm dòng</button>
+        <PasteLines key={`${type}|${event}`} columns={pasteColumns} disabled={busy || (ev.needsPartner && !!partnerId && !openReady)} onUndo={() => setLines(undo.current)} onAdd={rows => { undo.current = lines
+          setLines(ls => [...ls.filter(l => l.amount.trim() || l.counterAccountId || l.settle), ...rows.map(r => ({ ...blank(), amount: r.cells.amount.value, counterAccountId: r.cells.account?.value ?? '', settle: r.cells.item?.value ?? '', description: r.cells.note.value }))]) }} />
         {ev.needsPartner && openReady && openItems.some(o => !lines.some(l => l.settle === o.journalLineId)) && <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => setLines(ls => addOpenItems(ls, openItems, x => ({ ...blank(), ...x })))}>+ Thêm mọi khoản còn mở ({openItems.length})</button>}
         {problem && <div className="msg error">{problem}</div>}
         {!!open?.otherAccounts.length && <p className="muted">Đối tượng còn số mở ở tài khoản khác ({open.otherAccounts.map(o => `${o.accountCode}: ${formatMoney(o.open)}`).join('; ')}); nghiệp vụ này chỉ thanh toán được khoản ở {open.accountCode}.</p>}

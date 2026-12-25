@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { changeSource, dropForeignSources, emptyLine, lineInput, sourceCandidates, type Candidate, type InvoiceSource, type LineDraft } from './invoiceLines.ts'
+import { changeSource, dropForeignSources, emptyLine, lineInput, sourceCandidates, type Candidate, type InvoiceSource, type LineDraft, pastedLines, sourceCode } from './invoiceLines.ts'
+import { readPaste, type PasteColumn } from './pastetable.ts'
 
 const src = (p: Partial<InvoiceSource> = {}): InvoiceSource => ({ stockDocumentId: 'd1', stockDocumentNumber: 'PXK-1', postingDate: '2026-03-10', isDraft: false, lineNo: 1, itemCode: 'PHU', itemName: 'Phụ gia', unit: 'kg',
   quantity: '100', invoicedQuantity: '40', remainingQuantity: '60', canSplit: true, tracksDryness: false, bdmt: null, canUseBdmt: false, partnerId: 'A', partnerCode: 'KH01', partnerName: 'Khách A', defaultVatRate: null,
@@ -76,4 +77,26 @@ test('đổi đối tượng: chỉ giữ dòng không gắn nguồn hoặc ngu�
   const list = cands(src(order), src({ stockDocumentId: 'd2', partnerId: 'B' }), src({ stockDocumentId: 'd3', partnerId: null }))
   const lines = list.map(c => pick(emptyLine(), c).line)
   assert.deepEqual(dropForeignSources([...lines, { ...emptyLine(), description: 'tự nhập' }], list, 'A').map(l => l.candidate || l.description), [list[0].key, list[2].key, 'tự nhập'])
+})
+
+const pasteCols = (list: ReturnType<typeof cands>): PasteColumn[] => [
+  { key: 'source', label: 'Số phiếu/dòng', kind: 'code', optional: true, codes: list.map(c => ({ id: c.key, code: sourceCode(c) })) }, { key: 'qty', label: 'Số lượng', kind: 'quantity', optional: true },
+  { key: 'price', label: 'Đơn giá', kind: 'money', optional: true }, { key: 'vat', label: 'Thuế suất %', kind: 'rate' }, { key: 'disc', label: 'CK %', kind: 'rate' },
+  { key: 'account', label: 'TK', kind: 'code', optional: true, codes: [{ id: 'acc', code: '511' }] }, { key: 'note', label: 'Diễn giải', kind: 'text', optional: true }]
+test('dán từ Excel: ô trống lấy theo nguồn, ô đã ghi lấy theo người dùng, KCT khác ô trống', () => {
+  const list = cands(src(order), src({ stockDocumentId: 'd2', stockDocumentNumber: 'PXK-2' }))
+  const { rows } = readPaste(`${sourceCode(list[0])}\t\t\t\t\t\t\n${sourceCode(list[1])}\t2\t1.500.000\tKCT\t5\t\tGỗ\n\t1\t200.000\t8\t\t511\tVận chuyển`, pasteCols(list))
+  assert.equal(rows.some(r => r.error), false)
+  const made = pastedLines(rows, [], list, '', '')
+  const auto = pick(emptyLine(), list[0]).line
+  assert.deepEqual(made.lines[0], auto)
+  assert.deepEqual([made.lines[1].candidate, made.lines[1].qty, made.lines[1].price, made.lines[1].vat, made.lines[1].discPct], [list[1].key, '2', '1.500.000', '', '5'])
+  assert.deepEqual([made.lines[2].candidate, made.lines[2].accountId, made.lines[2].vat], ['', 'acc', '8'])
+  assert.equal(made.partnerId, list[0].partnerId)
+})
+test('dán từ Excel: nguồn trùng dòng đã có hoặc của đối tượng khác thì từ chối cả lần dán', () => {
+  const list = cands(src(order), src({ stockDocumentId: 'd2', stockDocumentNumber: 'PXK-2', partnerId: 'B' }))
+  const one = readPaste(`${sourceCode(list[0])}\t1`, pasteCols(list)).rows, two = readPaste(`${sourceCode(list[1])}\t1`, pasteCols(list)).rows
+  assert.throws(() => pastedLines(one, [pick(emptyLine(), list[0]).line], list, '', ''), /đã có ở dòng khác/)
+  assert.throws(() => pastedLines(two, [], list, '', 'A'), /đối tượng khác/)
 })

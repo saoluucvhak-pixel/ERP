@@ -445,6 +445,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
         // Chốt của chị 24/10/2026: hóa đơn gắn phiếu xuất NVL hoặc phiếu nhập thành phẩm của lệnh sản xuất đã hoàn thành (Completed/Closed) thì CHẶN đảo —
         // giá thành của lệnh đã chốt trên giá kho hiện tại, đảo (tính lại đơn giá kho) sẽ làm giá thành lệch. Muốn đảo phải mở lại lệnh sản xuất theo quy trình riêng.
         var stockDocIds = await db.CommercialInvoiceLines.AsNoTracking().Where(l => l.InvoiceId == inv.Id && l.StockDocumentId != null).Select(l => l.StockDocumentId!.Value).Distinct().ToListAsync();
+        if (inv is { Kind: InvoiceKind.Purchase, Purpose: InvoicePurpose.Normal }) await LandedCostService.CheckReceiptsAsync(db, stockDocIds, $"Hàng trên hóa đơn {inv.Number}");
         if (stockDocIds.Count > 0)
         {
             var done = new[] { ProductionOrderStatus.Completed, ProductionOrderStatus.Closed };

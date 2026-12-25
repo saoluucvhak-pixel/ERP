@@ -3714,6 +3714,175 @@ namespace Hak.Data.Postgres.Migrations
                     b.ToTable("items");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Inventory.LandedCost", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Basis")
+                        .HasColumnType("integer")
+                        .HasColumnName("basis");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("number");
+
+                    b.Property<DateTime?>("PostedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("posted_at");
+
+                    b.Property<Guid?>("PostedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("posted_by");
+
+                    b.Property<DateOnly>("PostingDate")
+                        .HasColumnType("date")
+                        .HasColumnName("posting_date");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("row_version");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("VoucherId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("voucher_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_landed_costs");
+
+                    b.HasIndex("VoucherId")
+                        .HasDatabaseName("ix_landed_costs_voucher_id");
+
+                    b.HasIndex("CompanyId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_landed_costs_company_id_number");
+
+                    b.ToTable("landed_costs");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Inventory.LandedCostSource", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<Guid>("JournalLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("journal_line_id");
+
+                    b.Property<Guid>("LandedCostId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("landed_cost_id");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_no");
+
+                    b.HasKey("Id")
+                        .HasName("pk_landed_cost_sources");
+
+                    b.HasIndex("JournalLineId")
+                        .HasDatabaseName("ix_landed_cost_sources_journal_line_id");
+
+                    b.HasIndex("LandedCostId", "LineNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_landed_cost_sources_landed_cost_id_line_no");
+
+                    b.ToTable("landed_cost_sources");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Inventory.LandedCostTarget", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal?>("Amount")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<decimal?>("InventoryPart")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("inventory_part");
+
+                    b.Property<Guid>("LandedCostId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("landed_cost_id");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_no");
+
+                    b.Property<decimal?>("QuantityInStock")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("quantity_in_stock");
+
+                    b.Property<Guid>("StockDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("stock_document_id");
+
+                    b.Property<int>("StockLineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("stock_line_no");
+
+                    b.HasKey("Id")
+                        .HasName("pk_landed_cost_targets");
+
+                    b.HasIndex("StockDocumentId")
+                        .HasDatabaseName("ix_landed_cost_targets_stock_document_id");
+
+                    b.HasIndex("LandedCostId", "LineNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_landed_cost_targets_landed_cost_id_line_no");
+
+                    b.ToTable("landed_cost_targets");
+                });
+
             modelBuilder.Entity("Hak.Domain.Inventory.StockDocument", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12018,6 +12187,49 @@ namespace Hak.Data.Postgres.Migrations
                         .HasConstraintName("fk_items_accounts_revenue_account_id");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Inventory.LandedCost", b =>
+                {
+                    b.HasOne("Hak.Domain.Vouchers.Voucher", null)
+                        .WithMany()
+                        .HasForeignKey("VoucherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_landed_costs_vouchers_voucher_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Inventory.LandedCostSource", b =>
+                {
+                    b.HasOne("Hak.Domain.Ledger.JournalLine", null)
+                        .WithMany()
+                        .HasForeignKey("JournalLineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_landed_cost_sources_journal_lines_journal_line_id");
+
+                    b.HasOne("Hak.Domain.Inventory.LandedCost", null)
+                        .WithMany("Sources")
+                        .HasForeignKey("LandedCostId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_landed_cost_sources_landed_costs_landed_cost_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Inventory.LandedCostTarget", b =>
+                {
+                    b.HasOne("Hak.Domain.Inventory.LandedCost", null)
+                        .WithMany("Targets")
+                        .HasForeignKey("LandedCostId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_landed_cost_targets_landed_costs_landed_cost_id");
+
+                    b.HasOne("Hak.Domain.Inventory.StockDocument", null)
+                        .WithMany()
+                        .HasForeignKey("StockDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_landed_cost_targets_stock_documents_stock_document_id");
+                });
+
             modelBuilder.Entity("Hak.Domain.Inventory.StockDocument", b =>
                 {
                     b.HasOne("Hak.Domain.Inventory.Warehouse", null)
@@ -13253,6 +13465,13 @@ namespace Hak.Data.Postgres.Migrations
             modelBuilder.Entity("Hak.Domain.Equity.DividendResolution", b =>
                 {
                     b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Inventory.LandedCost", b =>
+                {
+                    b.Navigation("Sources");
+
+                    b.Navigation("Targets");
                 });
 
             modelBuilder.Entity("Hak.Domain.Inventory.StockDocument", b =>

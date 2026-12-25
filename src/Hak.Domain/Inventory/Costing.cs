@@ -105,10 +105,39 @@ public static class CostingCalculator
         return MoneyMath.Round(remaining, MoneyMath.StorageScale);
     }
 
-    private static LinkedList<(long Seq, decimal Qty, decimal Value)> BuildFifoLayers(IEnumerable<CostedMovement> history, int decimals)
+    /// <summary>Kho bình quân: mỗi lần xuất đã lấy bao nhiêu của một phiếu nhập, theo cùng tỷ lệ với <see cref="AverageRemaining"/>.</summary>
+    public static IReadOnlyList<(long Sequence, decimal Quantity)> AverageConsumed(IEnumerable<(long Sequence, decimal Quantity)> history, long receiptSequence)
+    {
+        decimal onHand = 0, remaining = 0;
+        var taken = new List<(long, decimal)>();
+        foreach (var (seq, qty) in history.OrderBy(m => m.Sequence))
+        {
+            var before = onHand;
+            onHand += qty;
+            if (seq == receiptSequence) remaining = qty;
+            else if (seq > receiptSequence && qty < 0)
+            {
+                var left = onHand <= 0 ? 0 : remaining * onHand / before;
+                if (remaining - left > 0) taken.Add((seq, remaining - left));
+                remaining = left;
+            }
+        }
+        return taken;
+    }
+
+    /// <summary>Kho FIFO: mỗi lần xuất đã lấy bao nhiêu của lô nhập này. Lần xuất đã đảo và trả đúng lớp cũ thì không tính.</summary>
+    public static IReadOnlyList<(long Sequence, decimal Quantity)> FifoConsumed(IEnumerable<CostedMovement> history, long receiptSequence, int decimals)
+    {
+        BuildFifoLayers(history, decimals, out var consumed);
+        return consumed.Select(x => (x.Key, x.Value.Where(p => p.Seq == receiptSequence).Sum(p => p.Qty))).Where(x => x.Item2 > 0).OrderBy(x => x.Key).ToList();
+    }
+
+    private static LinkedList<(long Seq, decimal Qty, decimal Value)> BuildFifoLayers(IEnumerable<CostedMovement> history, int decimals) => BuildFifoLayers(history, decimals, out _);
+
+    private static LinkedList<(long Seq, decimal Qty, decimal Value)> BuildFifoLayers(IEnumerable<CostedMovement> history, int decimals, out Dictionary<long, List<(long Seq, decimal Qty, decimal Value)>> consumed)
     {
         var layers = new LinkedList<(long Seq, decimal Qty, decimal Value)>();
-        var consumed = new Dictionary<long, List<(long Seq, decimal Qty, decimal Value)>>();   // lớp mỗi dòng xuất đã lấy, để trả lại khi đảo
+        consumed = [];   // lớp mỗi dòng xuất đã lấy, để trả lại khi đảo
         foreach (var m in history)
         {
             RequireValued(m);

@@ -276,6 +276,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
                 throw new DomainException(ErrorCodes.ValidationFailed,
                     $"Số dư đầu kỳ {original.Number} chỉ đảo được đúng ngày {original.PostingDate.Vn()} (kỳ đã khóa thì mở lại kỳ trước). Muốn sửa số ở ngày khác thì lập chứng từ điều chỉnh.");
             await CheckNotAnAssetCostSourceAsync(original);
+            await Hak.Application.Inventory.LandedCostService.CheckNotAllocatedAsync(db, original);
             var matched = await (from m in db.ReconciliationMatches
                                  join l in db.JournalLines on m.JournalLineId equals l.Id
                                  join e in db.JournalEntries on l.JournalEntryId equals e.Id
