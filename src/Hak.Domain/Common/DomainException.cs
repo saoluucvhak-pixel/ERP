@@ -96,5 +96,7 @@ public static class ErrorCodes
     public const string PackageChecksumMismatch = "PACKAGE_CHECKSUM_MISMATCH";
     public const string PackageSignatureInvalid = "PACKAGE_SIGNATURE_INVALID";
     public const string PackageReplayed = "PACKAGE_REPLAYED";
+    /// <summary>Kỳ đang mở lại nằm trong báo cáo tài chính đã phát hành; phải xác nhận rõ.</summary>
+    public const string StatementsIssued = "STATEMENTS_ISSUED";
     public const string UnknownSource = "UNKNOWN_SOURCE_SYSTEM";
 }

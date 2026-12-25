@@ -30,7 +30,9 @@ public sealed record ImportIssue(int Line, string Field, string Message);
 /// one transaction; any issue means nothing was written.
 /// </summary>
 public sealed record ImportResult(bool Committed, int Valid, int Skipped, IReadOnlyList<ImportIssue> Issues, IReadOnlyList<string> Notes,
-    Guid? VoucherId = null, string? VoucherNumber = null, decimal TotalDebit = 0, decimal TotalCredit = 0, IReadOnlyList<string>? Documents = null);
+    Guid? VoucherId = null, string? VoucherNumber = null, decimal TotalDebit = 0, decimal TotalCredit = 0, IReadOnlyList<string>? Documents = null,
+    /// <summary>Chứng từ trong tệp giống chứng từ đã có hoặc giống nhau. Không chặn: người nhập xem và quyết định.</summary>
+    IReadOnlyList<string>? Suspects = null);
 
 /// <summary>
 /// Bulk import of the chart of accounts, partners and opening balances (migration from another system). The client reads the

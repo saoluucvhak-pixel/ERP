@@ -239,7 +239,7 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
         if (receipts.Count > 0 && lines.Any(l => l.Adjustment != 0))
         {
             var after = 0m;
-            foreach (var r in receipts) after = Math.Max(after, await stock.IssuedAfterAsync(companyId, r.Id, period.EndDate));
+            foreach (var r in receipts) after += await stock.IssuedAfterAsync(companyId, r.Id, period.EndDate);
             if (after > 0) warnings.Add($"{after.Vn()} thành phẩm xuất sau ngày {period.EndDate.Vn()}: phần chênh lệch của số này vào giá vốn kỳ {period.StartDate:MM/yyyy}, không phải kỳ xuất.");
         }
         var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { obj.Id, Period = period.Id, closingWip, Sources = sources, Receipts = lines })))[..32];

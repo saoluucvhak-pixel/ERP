@@ -1,3 +1,4 @@
+using Hak.Application.Rules;
 using Hak.Application.Accounting;
 using Hak.Domain.Common;
 using Hak.Domain.Vouchers;
@@ -61,5 +62,22 @@ public class VoucherDeskTests
         Assert.Equal(2, (await Find(h.Sale(100, D(3, 10)))).Count);
         await s.Engine.ReverseAsync(h.Approver, first.Id, D(3, 11), "Ghi nhầm");
         Assert.Single(await Find(h.Sale(100, D(3, 10))));                           // bản đã đảo và bút toán đảo không tính
+    }
+
+    [Fact]
+    public async Task CashDocuments_AreComparedByTheEntryTheirRuleWillMake()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        await Phase2Fixture.ConfigureAsync(h, s);
+        var doc = new BusinessDocument(VoucherTypes.CashReceipt, "CUSTOMER_RECEIPT", D(3, 10), D(3, 10), "Khách trả tiền", h.Partner["KH01"], h.Acc["CASH"], [new BusinessDocumentLine(500_000)]);
+        Assert.Empty(await s.Documents.SuspectsAsync(h.Preparer, doc));
+        var saved = await s.Documents.CreateAsync(h.Preparer, doc);
+
+        Assert.Equal(saved.Id, Assert.Single(await s.Documents.SuspectsAsync(h.Preparer, doc with { PostingDate = D(3, 12), Description = "Diễn giải khác" })).Id);
+        Assert.Empty(await s.Documents.SuspectsAsync(h.Preparer, doc, saved.Id));                                    // đang sửa chính phiếu đó
+        Assert.Empty(await s.Documents.SuspectsAsync(h.Preparer, doc with { PartnerId = h.Partner["KH02"] }));
+        Assert.Empty(await s.Documents.SuspectsAsync(h.Preparer, doc with { Lines = [new BusinessDocumentLine(500_001)] }));
+        Assert.Equal(1, await s.Db.Vouchers.CountAsync(v => v.VoucherType == VoucherTypes.CashReceipt));             // chỉ hỏi, không ghi gì
     }
 }

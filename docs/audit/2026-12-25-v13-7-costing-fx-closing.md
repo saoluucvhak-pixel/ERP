@@ -11,7 +11,7 @@ Loại: **Lỗi** = tái hiện được bằng ca thử trên mã cũ hoặc th
 | Ca | Loại | Trước | Nay | Mã chính | Ca thử |
 |---|---|---|---|---|---|
 | GV-A | Lỗi | Đảo phiếu xuất FIFO đưa hàng về cuối hàng đợi, lần xuất sau lấy sai giá | Hàng về đúng lớp cũ, đúng thứ tự; phiếu đảo ghi trước bản này giữ cách đọc cũ | `Costing.cs`, `StockService` | `GvA_*` |
-| GV-B | Chính sách | Hàng đã chuyển sang kho khác mà chưa bán: phần chênh giá hóa đơn vào giá vốn | **Giữ nguyên, chờ chị chọn** | `InvoiceService`, `StockService` | chưa có |
+| GV-B | Chính sách | Hàng đã chuyển sang kho khác mà chưa bán: phần chênh giá hóa đơn vào giá vốn | **Chị chọn 25/12/2026:** đi theo hàng sang kho nhận, chỉ phần đã xuất hẳn vào giá vốn (làm trong PR 136) | `StockService.TraceAsync` | `GvB_*` |
 | GV-C | Lỗi | Kho bình quân tháng: phần chênh giá bị tính hai lần khi tính giá cuối tháng | Chia đúng một lần, kể cả hóa đơn sang tháng sau | `StockService` | `GvC_*` |
 | GV-D | Chính sách | Kho bình quân coi phần còn lại như FIFO | **Chị chọn 25/12/2026:** chia theo tỷ lệ còn lại của kho | `Costing.AverageRemaining` | `GvD_*`, `AverageRemaining_*` |
 | GT-A | Lỗi | Phần lẻ dưới một đồng làm vòng chia không dừng | Từ chối trước khi chia; phép chia luôn dừng | `ProductionCostService.Spread` | `GtA_*` |
@@ -20,7 +20,7 @@ Loại: **Lỗi** = tái hiện được bằng ca thử trên mã cũ hoặc th
 | GT-D | Lỗi | Hủy lần tính sau khi đã bán làm lệch tồn kho và giá vốn | Tồn kho và giá vốn hoàn lại cùng nhau | `ProductionCostService.ReverseAsync` | `GtD_*` |
 | GT-E | Một phần | Bản xem trước không cho biết giá thành gồm nguồn nào | Bảng nguồn (dở dang đầu, vật liệu, khấu hao, khác) cộng đúng số dư 154. **Chưa tự tách** chi phí chung cố định do chạy dưới công suất (ví dụ 100.000 thành 60.000 vào giá thành và 40.000 vào giá vốn) | `ProductionCostPreview.Sources` | `GtC_*`, `FullChain_*` |
 | KH-A | Lỗi | Hệ số giảm dần quá lớn khấu hao vượt nguyên giá | Không cho lập thẻ có hệ số sai; thẻ cũ dừng ở cơ sở khấu hao | `Assets.cs`, `AssetService` | `KhA_*`, `DepreciationTests` |
-| KH-B | Chính sách | Thẻ ghi theo quý, đổi bộ phận giữa quý: cả quý theo bộ phận cuối | **Giữ nguyên, chờ chị chọn** | `AssetService` | chưa có |
+| KH-B | Chính sách | Thẻ ghi theo quý, đổi bộ phận giữa quý: cả quý theo bộ phận cuối | **Chị chọn 25/12/2026:** chia theo từng tháng sử dụng (làm trong PR 136) | `AssetService.ExpenseSharesAsync` | `KhB_*` |
 | KH-C | Lỗi | Sửa tỷ lệ từ tháng 4 xóa luôn lịch tháng 7 | Lịch sau giữ nguyên, có xem trước; muốn thay thì chọn rõ | `SetExpenseSplitsAsync` | `KhC_*` |
 | KH-D | Lỗi | Báo cáo nửa tháng cộng khấu hao hai lần | Theo ngày ghi sổ, mỗi khoản một lần | `ExpenseAllocationAsync` | `KhD_*` |
 | KH-E | Lỗi | Sổ tài sản tại ngày cũ hiện theo trạng thái hôm nay | Có "Sổ tài sản tại ngày", khớp đối chiếu; danh mục thẻ tách riêng | `BookAsync`, `Assets.tsx` | `KhE_*`, E2E `v137` |

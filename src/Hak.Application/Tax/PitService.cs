@@ -56,6 +56,12 @@ public sealed class PitService(HakDbContext db, AuditService audit, IClock clock
     public async Task<PitLists> ListsAsync(SessionContext ctx, int year)
     {
         ctx.Require(Permissions.SensitiveView);
+        return await ListsForAppendixAsync(ctx, year);
+    }
+
+    /// <summary>Không kiểm quyền xem từng người: dùng khi chụp phụ lục lúc duyệt hồ sơ (người duyệt không thấy nội dung) hoặc sau khi nơi gọi đã kiểm.</summary>
+    internal async Task<PitLists> ListsForAppendixAsync(SessionContext ctx, int year)
+    {
         TaxText.Year(year);
         var (first, end) = (new DateOnly(year, 1, 1), new DateOnly(year, 12, 31));
         var raw = await LoadAsync(ctx, first, end);

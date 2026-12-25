@@ -100,6 +100,31 @@ public partial class AssetTests
         Assert.Equal((0m, 10_000_000m, 10_000_000m), (await Of(1, 15), await Of(16, 31), await Of(1, 31)));
     }
 
+    /// <summary>KH-B (chị chốt 25/12/2026): thẻ ghi theo quý chia chi phí theo tỷ lệ của từng tháng. Đều 1 triệu một tháng: tháng 1, 2 ở A, tháng 3 ở B thì A 2 triệu, B 1 triệu.
+    /// Phân bổ theo ngày thì theo số ngày từng tháng (100 nghìn một ngày). Ghi giảm giữa quý cũng chia như vậy.</summary>
+    [Fact]
+    public async Task KhB_QuarterlyCard_SharesEachMonthByTheRatesOfThatMonth()
+    {
+        using var h = await HostAsync();
+        using var s = h.NewScope();
+        await ExpenseAccountsAsync(h, s, "EXP_A", "EXP_B", "EXP_U", "EXP_V");
+        var l1 = await BuyAsync(h, s, "PREPAID", 12_000_000, new(2026, 1, 2));
+        var l2 = await BuyAsync(h, s, "FA", 36_500_000, new(2026, 1, 2));
+        var t = await ActiveAsync(h, s, new AssetInput("Q004", "Ghi theo quý", AssetClass.Tool, h.Acc["PREPAID"], null, h.Acc["EXP_A"], ProrationPolicy.FullMonth, 0, 12, new(2026, 1, 1), [new(l1, 12_000_000)], Frequency: AllocationFrequency.Quarterly));
+        var u = await ActiveAsync(h, s, FixedAsset(h, "TG004", l2, 36_500_000, new(2026, 1, 1), 12) with { ExpenseAccountId = h.Acc["EXP_U"], Method = DepreciationMethod.TimeBased, ScheduleEndDate = new(2026, 12, 31), Frequency = AllocationFrequency.Quarterly });
+        await s.Assets.SetExpenseSplitsAsync(h.Preparer, t.Id, [new(h.Acc["EXP_B"], null, 100)], new(2026, 3, 1));
+        await s.Assets.SetExpenseSplitsAsync(h.Preparer, u.Id, [new(h.Acc["EXP_V"], null, 100)], new(2026, 3, 1));
+        await s.Assets.SetExpenseSplitsAsync(h.Preparer, t.Id, [new(h.Acc["EXP_A"], null, 50), new(h.Acc["EXP_B"], null, 50)], new(2026, 5, 1));
+        await RunMonthsAsync(h, s, 1, 3);
+        async Task<Dictionary<string, decimal>> Of(DateOnly from, DateOnly to) => (await s.Assets.ExpenseAllocationAsync(h.Auditor, from, to)).ToDictionary(r => r.AccountCode, r => r.Amount);
+        Assert.Equal(new Dictionary<string, decimal> { ["EXP_A"] = 2_000_000, ["EXP_B"] = 1_000_000, ["EXP_U"] = 5_900_000, ["EXP_V"] = 3_100_000 }, await Of(new(2026, 1, 1), new(2026, 3, 31)));
+
+        await RunMonthsAsync(h, s, 4, 5);
+        await s.Assets.DisposeAsync(h.Approver, t.Id, new(2026, 6, 20), h.Acc["LOSS"], "Chấm dứt");   // tháng 4: B 1 triệu; tháng 5: A, B mỗi bên nửa triệu
+        Assert.Equal(new Dictionary<string, decimal> { ["EXP_A"] = 500_000, ["EXP_B"] = 1_500_000 }, await Of(new(2026, 4, 1), new(2026, 6, 30)));
+        await LedgerInvariants.AssertAsync(s.Db);
+    }
+
     /// <summary>KH-D, KH-E: khấu hao ghi nốt lúc ghi giảm mang ngày ghi giảm, dù phần đó tính đến cuối tháng trước.</summary>
     [Fact]
     public async Task KhD_FinalDepreciationOnDisposal_BelongsToTheDisposalDate()

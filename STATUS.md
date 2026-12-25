@@ -1,8 +1,12 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Chuẩn bị vận hành chính thức (Go-Live) — 25/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — phát hành bộ báo cáo chính thức; phân bổ chi phí mua vào giá hàng; sửa nháp hóa đơn thay thế, điều chỉnh, trả hàng; dán Excel và nhắc nghi trùng; khóa phụ lục thuế khi duyệt; phụ lục 03-3A, 03-8; diễn tập trọn một năm; đo tải tới 40 người trên PostgreSQL; chênh giá hóa đơn mua đi theo hàng sang kho nhận, thẻ ghi theo quý chia chi phí theo từng tháng (GV-B, KH-B, chị chọn 25/12/2026). Chi tiết: `docs/audit/2026-12-25-go-live.md`.
+
 ## Prompt V13.7: giá vốn, giá thành, khấu hao, đánh giá lại ngoại tệ, kết chuyển — 25/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — đảo phiếu FIFO về đúng lớp; giá thành về từng phiếu; khấu hao không vượt cơ sở, sổ tài sản tại ngày; tỷ giá riêng từng ngân hàng và phần nợ đã dự phòng (TT99); 413 lãi về 515, lỗ về 635. Migration `Phase43CostEvidence`, `Phase44ClosingLossTarget` (cả hai provider). 759/759 SQLite, 759/759 PostgreSQL 16, 233/233 frontend, 117/117 E2E. **Chưa làm:** GV-B, KH-B (chờ chị chọn), tự tách chi phí chung cố định dưới công suất. Chi tiết: `docs/audit/2026-12-25-v13-7-costing-fx-closing.md`.
+`AWAITING_REAL_DATA_VALIDATION` — đảo phiếu FIFO về đúng lớp; giá thành về từng phiếu; khấu hao không vượt cơ sở, sổ tài sản tại ngày; tỷ giá riêng từng ngân hàng và phần nợ đã dự phòng (TT99); 413 lãi về 515, lỗ về 635. Migration `Phase43CostEvidence`, `Phase44ClosingLossTarget` (cả hai provider). 759/759 SQLite, 759/759 PostgreSQL 16, 233/233 frontend, 117/117 E2E. GV-B, KH-B làm ở đợt Go-Live. **Chưa làm:** tự tách chi phí chung cố định dưới công suất. Chi tiết: `docs/audit/2026-12-25-v13-7-costing-fx-closing.md`.
 
 ## Phần bổ sung V13.6: logo, tùy chọn in riêng, in và xuất đúng phần đã chọn, tỷ giá tới chỉ tiêu báo cáo — 25/12/2026
 

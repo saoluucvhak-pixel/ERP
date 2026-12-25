@@ -35,7 +35,8 @@ public sealed record InvoiceInput(InvoiceKind Kind, Guid PartnerId, string Invoi
 
 public sealed record PriceDifferenceWarning(int LineNo, string ReceiptNumber, decimal ReceiptValue, decimal InvoiceValue, decimal Difference,
     decimal ReceiptQuantity, decimal QuantityInStock, decimal InventoryPart, decimal CogsPart, string Method, decimal IssuedAfterDate = 0,
-    IReadOnlyList<IssueDestination>? Destinations = null, string Kind = PriceDifferenceWarning.Price, string? ItemCode = null)
+    IReadOnlyList<IssueDestination>? Destinations = null, string Kind = PriceDifferenceWarning.Price, string? ItemCode = null,
+    IReadOnlyList<PriceDifferenceStock>? Warehouses = null)
 {
     /// <summary>Hóa đơn lệch với phần giá trị phiếu nhập đã ghi sổ mà nó đối trừ.</summary>
     public const string Price = "Price";
@@ -103,12 +104,18 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                       ?? throw new DomainException(ErrorCodes.NotFound, "Hóa đơn không tồn tại.");
             RowVersionCheck.Require(expectedRowVersion, inv.RowVersion, $"Hóa đơn {inv.Number}");
             if (inv.Status != InvoiceStatus.Draft) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} không còn là nháp; hóa đơn đã ghi sổ thì điều chỉnh, thay thế hoặc đảo.");
-            if (inv.Purpose != InvoicePurpose.Normal || inv.ReplacesInvoiceId is not null)
-                throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} là hóa đơn điều chỉnh hoặc thay thế, tính từ hóa đơn gốc; hủy nháp rồi lập lại từ hóa đơn gốc.");
-            if (input.Kind != inv.Kind || input.ReplacesInvoiceId is not null) throw new DomainException(ErrorCodes.ValidationFailed, "Không đổi được chiều mua / bán hay loại của hóa đơn; hãy hủy và lập hóa đơn mới.");
-            var issued = await db.EInvoiceDocuments.Where(d => d.InvoiceId == inv.Id && d.CompanyId == ctx.CompanyId).ToListAsync();
-            if (issued.Any(d => d.Status != Hak.Domain.Tax.EInvoiceDocStatus.Rejected))
-                throw new DomainException(ErrorCodes.InvalidStateTransition, "Hóa đơn đang phát hành hoặc đã phát hành điện tử; đối soát kết quả trước, nội dung đã gửi không được sửa.");
+            if (inv.Purpose != InvoicePurpose.Normal)
+                throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} là hóa đơn điều chỉnh hoặc trả hàng; sửa ở form điều chỉnh của hóa đơn gốc.");
+            if (input.Kind != inv.Kind || input.ReplacesInvoiceId is { } other && other != inv.ReplacesInvoiceId) throw new DomainException(ErrorCodes.ValidationFailed, "Không đổi được chiều mua / bán hay loại của hóa đơn; hãy hủy và lập hóa đơn mới.");
+            if (inv.ReplacesInvoiceId is { } originalId)
+            {
+                // Hóa đơn thay thế giữ liên kết với hóa đơn gốc; lượng nguồn tính chung một lần với hóa đơn gốc (SourceHolds) nên sửa nháp không giải phóng cũng không giữ thêm.
+                input = input with { ReplacesInvoiceId = originalId };
+                var original = await db.CommercialInvoices.AsNoTracking().FirstAsync(i => i.Id == originalId);
+                if (original.Status != InvoiceStatus.Posted) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn gốc {original.Number} không còn ở trạng thái đã ghi sổ; hủy bản nháp thay thế này.");
+                if (input.PostingDate < original.PostingDate || input.InvoiceDate < original.InvoiceDate) throw new DomainException(ErrorCodes.ValidationFailed, "Ngày lập và ngày hạch toán hóa đơn thay thế không được trước hóa đơn gốc.");
+            }
+            var issued = await EditableEInvoicesAsync(inv);
             var (next, fy, overrides) = await BuildAsync(ctx, input, inv);
             if (inv.PostingDate < fy.StartDate || inv.PostingDate > fy.EndDate)
                 throw new DomainException(ErrorCodes.ValidationFailed, "Không chuyển hóa đơn sang năm tài chính khác (số chứng từ theo năm).");
@@ -125,10 +132,18 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
         });
     }
 
+    /// <summary>Các lần phát hành điện tử của hóa đơn nháp; chỉ sửa được khi mọi lần đều bị từ chối.</summary>
+    private async Task<List<Hak.Domain.Tax.EInvoiceDocument>> EditableEInvoicesAsync(CommercialInvoice inv)
+    {
+        var issued = await db.EInvoiceDocuments.Where(d => d.InvoiceId == inv.Id && d.CompanyId == inv.CompanyId).ToListAsync();
+        return issued.All(d => d.Status == Hak.Domain.Tax.EInvoiceDocStatus.Rejected) ? issued
+            : throw new DomainException(ErrorCodes.InvalidStateTransition, "Hóa đơn đang phát hành hoặc đã phát hành điện tử; đối soát kết quả trước, nội dung đã gửi không được sửa.");
+    }
+
     private static object Snapshot(CommercialInvoice i) => new
     {
-        i.PartnerId, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PostingDate, i.DueDate, i.Currency, i.ExchangeRate, i.Description, i.PaymentDiscountPercent, i.PaymentDiscountDays,
-        lines = i.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.StockDocumentId, l.StockLineNo, l.StockQuantity, l.BasisQuantity, l.UnitPrice, l.Amount, l.VatRate, l.VatAmount, l.AccountId }).ToList(),
+        i.PartnerId, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PostingDate, i.DueDate, i.Currency, i.ExchangeRate, i.Description, i.PaymentDiscountPercent, i.PaymentDiscountDays, i.DiscountKind, i.AdjustmentReason,
+        lines = i.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.AdjustsLineNo, l.StockDocumentId, l.StockLineNo, l.StockQuantity, l.BasisQuantity, l.UnitPrice, l.Amount, l.VatRate, l.VatAmount, l.AccountId }).ToList(),
     };
 
     private async Task AuditOverridesAsync(SessionContext ctx, CommercialInvoice inv, List<string> documents)
@@ -209,7 +224,8 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             result.Add(new PriceDifferenceWarning(l.LineNo, receipt.Number, value, l.FunctionalAmount, diff, split.ReceiptQuantity, split.QuantityInStock,
                 split.InStockPart, split.IssuedPart, split.Method.ToString(),
                 split.IssuedPart == 0 ? 0 : await stock.IssuedAfterAsync(ctx.CompanyId, split.ReceiptMovementId, inv.PostingDate),
-                split.IssuedPart == 0 ? [] : await stock.IssueDestinationsAsync(ctx.CompanyId, split.ReceiptMovementId, inv.PostingDate)));
+                split.IssuedPart == 0 ? [] : await stock.IssueDestinationsAsync(ctx.CompanyId, split.ReceiptMovementId, inv.PostingDate),
+                Warehouses: split.Stock));
         }
         // Phiếu nhập nháp được ghi sổ CẢ PHIẾU cùng hóa đơn: dòng nào không có trong hóa đơn sẽ vào kho theo giá tạm (có thể là 0), người ghi sổ phải thấy trước.
         var docIds = inv.Lines.Select(l => l.StockDocumentId).OfType<Guid>().Distinct().ToList();
@@ -294,7 +310,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                     (outside == 0 ? "" : $"Phiếu nhập nháp còn {outside} dòng không có trong hóa đơn, sẽ vào sổ kho theo giá tạm. ") + "Xác nhận để ghi sổ.",
                     warnings.Select(w => new ValidationError(ErrorCodes.PriceDifference, w.Kind == PriceDifferenceWarning.UninvoicedLine
                         ? $"Phiếu {w.ReceiptNumber} dòng {w.LineNo} ({w.ItemCode}): {w.ReceiptQuantity} chưa có hóa đơn, vào kho theo giá tạm {w.ReceiptValue}"
-                        : $"Phiếu {w.ReceiptNumber}: nhập kho {w.ReceiptValue}, hóa đơn {w.InvoiceValue}, chênh {w.Difference} → tồn kho {w.InventoryPart} (còn {w.QuantityInStock}/{w.ReceiptQuantity}), giá vốn {w.CogsPart}", w.LineNo)).ToList());
+                        : $"Phiếu {w.ReceiptNumber}: nhập kho {w.ReceiptValue}, hóa đơn {w.InvoiceValue}, chênh {w.Difference} → tồn kho {w.InventoryPart} (còn {w.QuantityInStock}/{w.ReceiptQuantity}{string.Concat((w.Warehouses ?? []).Where(x => x.Moved).Select(x => $", kho {x.WarehouseCode} nhận {x.Amount}"))}), giá vốn {w.CogsPart}", w.LineNo)).ToList());
             }
             var itemAccounts = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).Where(i => i.InventoryAccountId != null).ToDictionaryAsync(i => i.Id, i => i.InventoryAccountId!.Value);
 
@@ -431,6 +447,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
         // Chốt của chị 24/10/2026: hóa đơn gắn phiếu xuất NVL hoặc phiếu nhập thành phẩm của lệnh sản xuất đã hoàn thành (Completed/Closed) thì CHẶN đảo —
         // giá thành của lệnh đã chốt trên giá kho hiện tại, đảo (tính lại đơn giá kho) sẽ làm giá thành lệch. Muốn đảo phải mở lại lệnh sản xuất theo quy trình riêng.
         var stockDocIds = await db.CommercialInvoiceLines.AsNoTracking().Where(l => l.InvoiceId == inv.Id && l.StockDocumentId != null).Select(l => l.StockDocumentId!.Value).Distinct().ToListAsync();
+        if (inv is { Kind: InvoiceKind.Purchase, Purpose: InvoicePurpose.Normal }) await LandedCostService.CheckReceiptsAsync(db, stockDocIds, $"Hàng trên hóa đơn {inv.Number}");
         if (stockDocIds.Count > 0)
         {
             var done = new[] { ProductionOrderStatus.Completed, ProductionOrderStatus.Closed };

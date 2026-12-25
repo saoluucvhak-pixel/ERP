@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { get, post, type Account } from './api'
+import { askConfirm } from './ask'
 import { ErrorBox } from './common'
 import { useAction } from './hooks'
 import { useFresh } from './fresh'
@@ -151,7 +152,7 @@ function ImportedVoucherActions() {
 }
 
 interface Issue { line: number; field: string; message: string }
-interface Result { committed: boolean; valid: number; skipped: number; issues: Issue[]; notes: string[]; voucherNumber?: string | null; totalDebit?: string; totalCredit?: string; documents?: string[] | null }
+interface Result { committed: boolean; valid: number; skipped: number; issues: Issue[]; notes: string[]; voucherNumber?: string | null; totalDebit?: string; totalCredit?: string; documents?: string[] | null; suspects?: string[] | null }
 
 /** Maps the sheet's header row to fields: the first row (of the first 10) where at least two headers are recognised. */
 function mapSheet(grid: string[][], fields: Field[]) {
@@ -208,6 +209,7 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
 
   const send = (commit: boolean) => run(async () => {
     if (!payload) return
+    if (commit && result?.suspects?.length && !await askConfirm('Có chứng từ nghi nhập trùng', `${result.suspects.length} điểm cần xem ở danh sách bên dưới. Nếu là cùng một nghiệp vụ thì bỏ khỏi tệp rồi nhập lại. Hai khoản khác nhau thì vẫn nhập được.`, 'Vẫn nhập')) return
     await load(() => post<Result>(k.path, { ...payload, commit }))
   })
 
@@ -292,6 +294,8 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
             : <div className="msg error">{result.issues.length} lỗi — chưa ghi gì. Sửa tệp rồi chọn lại.</div>}
         {(kind === 'opening' || kind === 'vouchers') && result.totalDebit !== undefined &&
           <p>Tổng Nợ <b>{formatMoney(result.totalDebit)}</b> · Tổng Có <b>{formatMoney(result.totalCredit)}</b></p>}
+        {!!result.suspects?.length && <div className="msg error" role="status"><b>{result.suspects.length} điểm nghi nhập trùng</b> (chỉ nhắc, không chặn):
+          <ul>{result.suspects.slice(0, 50).map(s => <li key={s}>{s}</li>)}</ul>{result.suspects.length > 50 && <p>Còn {result.suspects.length - 50} điểm nữa, xem lại tệp.</p>}</div>}
         {result.notes.length > 0 && <ul>{result.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
         {result.issues.length > 0 && <div className="scroll" style={{ maxHeight: 320 }}><table className="grid">
           <thead><tr><th>Dòng</th><th>Cột</th><th>Lỗi</th></tr></thead>

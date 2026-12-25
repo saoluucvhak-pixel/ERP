@@ -212,6 +212,7 @@ app.MapPhase2Endpoints();
 app.MapBankingEndpoints();
 app.MapCycleEndpoints();
 app.MapInventoryEndpoints();
+app.MapLandedCostEndpoints();
 app.MapDrynessEndpoints();
 app.MapTradeEndpoints();
 app.MapVatEndpoints();

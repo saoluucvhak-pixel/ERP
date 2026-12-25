@@ -6,7 +6,7 @@ export interface AppendixSection { title: string; blank: string | null; columns:
   lines: { code: string; label: string; amount: string | null; note: string | null }[] }
 
 /** Ô để xem: chưa có số thì để trống, không hiện 0; ô đánh dấu hiện "x". */
-export const appendixCell = (c: AppendixColumn, v: AppendixValue) => v === null || v === undefined ? '' : typeof v === 'boolean' ? (v ? 'x' : '') : c.kind === 'money' ? formatMoney(String(v)) : String(v)
+export const appendixCell = (c: AppendixColumn, v: AppendixValue) => v === null || v === undefined ? '' : typeof v === 'boolean' ? (v ? 'x' : '') : c.kind === 'money' || c.kind === 'rate' ? formatMoney(String(v)) : String(v)
 
 /** Dòng để xuất Excel, in: số giữ nguyên dạng máy, dòng tổng ở cuối; ô chưa có số là null. */
 export function appendixRows(s: AppendixSection): (string | null)[][] {

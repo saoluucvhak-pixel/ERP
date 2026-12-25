@@ -66,6 +66,7 @@ public static class ServiceRegistration
         services.AddScoped<DrynessService>();
         services.AddScoped<ReservationService>();
         services.AddScoped<InvoiceService>();
+        services.AddScoped<LandedCostService>();
         services.AddScoped<OrderService>();
         services.AddScoped<ContractService>();
         services.AddScoped<Hak.Application.Advances.AdvanceService>();

@@ -49,6 +49,7 @@ public static class DocumentKinds
         new("NTDV", "NTDV", "Biên bản nghiệm thu dịch vụ", "Bán hàng"), new("NTDM", "NTDM", "Biên bản nghiệm thu dịch vụ mua", "Mua hàng"),
         // Kho
         new("STK-PN", "PN", "Phiếu nhập kho", "Kho"), new("STK-PX", "PX", "Phiếu xuất kho", "Kho"), new("STK-DC", "DC", "Phiếu điều chuyển kho", "Kho"), new("STK-DP", "DP", "Phiếu đảo (kho)", "Kho"),
+        new("PBCP", "PBCP", "Bảng phân bổ chi phí mua hàng", "Kho"),
         V(VoucherTypes.InventoryReceipt, "Chứng từ ghi sổ nhập kho", "Kho"), V(VoucherTypes.InventoryIssue, "Chứng từ ghi sổ xuất kho", "Kho"), V(VoucherTypes.InventoryCosting, "Chứng từ tính giá xuất kho", "Kho"),
         // Sản xuất
         new("PROD-LSX", "LSX", "Lệnh sản xuất", "Sản xuất"),

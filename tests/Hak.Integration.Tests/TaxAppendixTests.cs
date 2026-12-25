@@ -18,9 +18,9 @@ public sealed partial class TaxDossierTests
     [Fact]
     public async Task Appendices_AreWellFormed_FollowTheirForm_AndNeedTheirOwnVerification()
     {
-        Assert.Equal(9, TaxAppendixCatalog.All.Count);
-        Assert.Equal(["03-1A/TNDN", "03-2/TNDN"], TaxAppendixCatalog.Of("03/TNDN@TT80").Select(a => a.Code));
-        Assert.Equal(["03-2/TNDN"], TaxAppendixCatalog.Of(Cit89).Select(a => a.Code));               // Thông tư 89 bỏ 03-1A
+        Assert.Equal(13, TaxAppendixCatalog.All.Count);
+        Assert.Equal(["03-1A/TNDN", "03-2/TNDN", "03-3A/TNDN", "03-8/TNDN"], TaxAppendixCatalog.Of("03/TNDN@TT80").Select(a => a.Code));
+        Assert.Equal(["03-2/TNDN", "03-3A/TNDN", "03-8/TNDN"], TaxAppendixCatalog.Of(Cit89).Select(a => a.Code));               // Thông tư 89 bỏ 03-1A
         Assert.Equal(["05-1/BK-QTT-TNCN", "05-2/BK-QTT-TNCN", "05-3/BK-QTT-TNCN"], TaxAppendixCatalog.Of(Qtt89).Select(a => a.Code));
         using var k = await SetupAsync();
         var forms = await k.Tax.FormsAsync(k.Maker);

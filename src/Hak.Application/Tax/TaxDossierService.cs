@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Hak.Application.Audit;
 using Hak.Application.Common;
 using Hak.Application.Security;
@@ -380,6 +381,7 @@ public sealed class TaxDossierService(HakDbContext db, AuditService audit, ICloc
         Expect(d, rowVersion, TaxDossierStatus.Reviewed);
         if (distinct && d.PreparedBy == ctx.UserId) throw new DomainException(ErrorCodes.SodViolation, "Người lập không được tự duyệt hồ sơ thuế của mình.");
         await ReadyAsync(ctx, d);
+        await LockAppendicesAsync(ctx, d);
         (d.Status, d.ApprovedBy, d.ApprovedAt) = (TaxDossierStatus.Approved, ctx.UserId, clock.UtcNow);
     });
 
@@ -405,6 +407,7 @@ public sealed class TaxDossierService(HakDbContext db, AuditService audit, ICloc
         if (DateOnly.FromDateTime(at.UtcDateTime.AddHours(7)) <= d.PeriodFrom) throw new DomainException(ErrorCodes.ValidationFailed, "Ngày nộp phải sau khi kỳ tính thuế bắt đầu.");
         Past(at);
         await ReadyAsync(ctx, d, checkBooks: false);
+        if ((await LockedAsync(ctx.CompanyId, await GetAsync(ctx, id))).Count == 0) await LockAppendicesAsync(ctx, d);   // hồ sơ duyệt trước khi có chức năng khóa
         (d.Status, d.SubmissionReference, d.SubmittedAt, d.SubmittedBy) = (TaxDossierStatus.Submitted, reference.Trim(), at.UtcDateTime, ctx.UserId);
     });
 
@@ -459,6 +462,57 @@ public sealed class TaxDossierService(HakDbContext db, AuditService audit, ICloc
         });
         return await GetAsync(ctx, id);
     }
+
+    // ---------------- Khóa phụ lục ----------------
+
+    private static readonly JsonSerializerOptions LockJson = new(JsonSerializerDefaults.Web);
+    private static string PackageOf(string dossierHash, IEnumerable<(string Key, string Hash)> parts) => TaxFormCatalog.Sha(dossierHash + "|" + string.Join(";", parts.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Hash}")));
+
+    /// <summary>Chụp mọi phụ lục của hồ sơ và ghép vân tay với tờ khai chính. Chạy trong giao dịch duyệt, trước khi đổi trạng thái.</summary>
+    private async Task LockAppendicesAsync(SessionContext ctx, TaxDossier d)
+    {
+        if (d.UnitScope != "") return;   // đơn vị khai riêng không có phụ lục tính từ sổ
+        var builder = new TaxAppendixBuilder(db, pit, cit);
+        var forms = await builder.ApplicableAsync(ctx.CompanyId, d.FormKey, d.PeriodFrom.Year);
+        if (forms.Count == 0) return;
+        var view = await GetAsync(ctx, d.Id);
+        var verified = await VerifiedAsync(ctx.CompanyId, forms.Select(f => f.Key).ToList());
+        var parts = new List<(TaxAppendixDefinition Form, string Content, string Hash)>();
+        foreach (var f in forms)
+        {
+            var content = JsonSerializer.Serialize(await builder.BuildAsync(ctx, view, f.Key, verified), LockJson);
+            parts.Add((f, content, TaxFormCatalog.Sha(content)));
+        }
+        var package = PackageOf(d.DataHash, parts.Select(p => (p.Form.Key, p.Hash)));
+        var round = (await db.TaxDossierAppendices.Where(x => x.DossierId == d.Id).MaxAsync(x => (int?)x.Round) ?? 0) + 1;
+        db.TaxDossierAppendices.AddRange(parts.Select(p => new TaxDossierAppendix { Id = Ids.New(), CompanyId = ctx.CompanyId, DossierId = d.Id, Round = round, AppendixKey = p.Form.Key, Code = p.Form.Code, Content = p.Content, ContentHash = p.Hash,
+            DossierHash = d.DataHash, PackageHash = package, TakenAt = clock.UtcNow, TakenBy = ctx.UserId }));
+        Log(ctx, d, "AppendixLocked", string.Join(", ", parts.Select(p => p.Form.Code)), package);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Phụ lục đã khóa của hồ sơ đang ở bước duyệt trở đi; rỗng khi hồ sơ còn lập, soát hoặc chưa có bản chụp. Vân tay không khớp thì dừng, không trả số.</summary>
+    internal async Task<IReadOnlyDictionary<string, (TaxDossierAppendix Row, TaxAppendixView View)>> LockedAsync(Guid companyId, TaxDossierView d)
+    {
+        var none = new Dictionary<string, (TaxDossierAppendix, TaxAppendixView)>();
+        if (Enum.Parse<TaxDossierStatus>(d.Head.Status) is < TaxDossierStatus.Approved or TaxDossierStatus.Cancelled) return none;
+        var rows = await db.TaxDossierAppendices.AsNoTracking().Where(x => x.CompanyId == companyId && x.DossierId == d.Head.Id).ToListAsync();
+        if (rows.Count == 0) return none;
+        rows = rows.Where(x => x.Round == rows.Max(r => r.Round)).ToList();
+        if (rows.Any(r => r.DossierHash != d.DataHash || TaxFormCatalog.Sha(r.Content) != r.ContentHash || r.PackageHash != PackageOf(r.DossierHash, rows.Select(x => (x.AppendixKey, x.ContentHash)))))
+            throw new DomainException(ErrorCodes.LedgerImmutable, "Phụ lục đã khóa không khớp dấu vân tay: dữ liệu bị đổi ngoài phần mềm. Dừng xuất, nộp và khôi phục từ bản sao lưu.");
+        return rows.ToDictionary(r => r.AppendixKey, r => (r, Plain(JsonSerializer.Deserialize<TaxAppendixView>(r.Content, LockJson)!)), StringComparer.Ordinal);
+    }
+
+    /// <summary>Ô bảng kê đọc lại từ JSON về đúng kiểu số, chữ, đánh dấu như lúc mới tính.</summary>
+    private static TaxAppendixView Plain(TaxAppendixView v) => v with
+    {
+        Sections = v.Sections.Select(s => s with
+        {
+            Rows = s.Rows.Select(r => (IReadOnlyDictionary<string, object?>)r.ToDictionary(c => c.Key, c => c.Value is not JsonElement e ? c.Value : e.ValueKind switch
+            { JsonValueKind.Number => e.GetDecimal(), JsonValueKind.True => true, JsonValueKind.False => false, JsonValueKind.String => e.GetString(), _ => (object?)null })).ToList(),
+        }).ToList(),
+    };
 
     /// <summary>Đủ số, qua mọi kiểm tra chặn, đúng định nghĩa mẫu, và sổ chưa đổi từ lúc lập.</summary>
     private async Task ReadyAsync(SessionContext ctx, TaxDossier d, bool checkBooks = true)

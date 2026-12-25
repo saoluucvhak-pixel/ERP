@@ -52,6 +52,83 @@ public sealed class CitLossUse
     public string? VoidReason { get; set; }
 }
 
+/// <summary>
+/// Một hoạt động, dự án được hưởng ưu đãi thuế TNDN trong một năm (dòng của phụ lục 03-3A). Mức thuế suất, thời gian và điều kiện do người lập khai theo căn cứ pháp lý; phần mềm chỉ tính các ô có công thức.
+/// Sửa bằng cách hủy có lý do rồi khai lại.
+/// </summary>
+public sealed class CitIncentive
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public int Year { get; set; }
+    public string Kind { get; set; } = "";
+    public string UnitName { get; set; } = "";
+    public string? UnitTaxCode { get; set; }
+    public string? TaxAuthority { get; set; }
+    /// <summary>Đơn vị phụ thuộc, địa điểm kinh doanh khác tỉnh: phải khai thêm mục B của phụ lục.</summary>
+    public bool OtherProvince { get; set; }
+    /// <summary>Điều kiện hưởng ưu đãi và căn cứ pháp lý.</summary>
+    public string Condition { get; set; } = "";
+    public string? ProjectName { get; set; }
+    public string? ProjectCode { get; set; }
+    public string? Field { get; set; }
+    public string? ExpansionCriteria { get; set; }
+    public int? RateYears { get; set; }
+    public int? RateFrom { get; set; }
+    public int? ReliefYears { get; set; }
+    public int? ReliefFrom { get; set; }
+    public decimal Revenue { get; set; }
+    public decimal Cost { get; set; }
+    public decimal ExemptIncome { get; set; }
+    public decimal LossOffset { get; set; }
+    public decimal StandardRate { get; set; }
+    public decimal IncentiveRate { get; set; }
+    /// <summary>Phần trăm thuế được miễn, giảm trên số thuế tính theo thuế suất ưu đãi: 0 = không, 100 = miễn, còn lại là giảm.</summary>
+    public decimal ReliefPercent { get; set; }
+    public decimal PriorOverpaid { get; set; }
+    public decimal PaidInYear { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public Guid CreatedBy { get; set; }
+    public DateTime? VoidedAt { get; set; }
+    public Guid? VoidedBy { get; set; }
+    public string? VoidReason { get; set; }
+
+    /// <summary>Doanh thu trừ chi phí, thu nhập miễn thuế và lỗ được chuyển, bù trừ.</summary>
+    public decimal TaxableIncome => Math.Max(0m, Revenue - Cost - ExemptIncome - LossOffset);
+    public decimal StandardTax => Round(TaxableIncome * StandardRate / 100m);
+    public decimal IncentiveTax => Round(TaxableIncome * IncentiveRate / 100m);
+    public decimal RateSaving => StandardTax - IncentiveTax;
+    public decimal Exempted => ReliefPercent == 100m ? IncentiveTax : 0m;
+    public decimal Reduced => ReliefPercent is > 0 and < 100 ? Round(IncentiveTax * ReliefPercent / 100m) : 0m;
+    public decimal TotalSaving => RateSaving + Exempted + Reduced;
+    public decimal Payable => StandardTax - TotalSaving;
+    private static decimal Round(decimal v) => Math.Round(v, 0, MidpointRounding.AwayFromZero);
+}
+
+public enum CitUnitKind { HeadOffice = 1, Dependent = 2, Hydropower = 3 }
+
+/// <summary>Trụ sở hoặc đơn vị phụ thuộc, địa điểm kinh doanh khác tỉnh được phân bổ thuế TNDN trong một năm (dòng của phụ lục 03-8). Chi phí không gồm chi phí của hoạt động được ưu đãi.</summary>
+public sealed class CitAllocationUnit
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public int Year { get; set; }
+    public CitUnitKind Kind { get; set; }
+    public string Name { get; set; } = "";
+    public string? TaxCode { get; set; }
+    public string? Ward { get; set; }
+    public string? Province { get; set; }
+    public string? TaxAuthority { get; set; }
+    public decimal Cost { get; set; }
+    public decimal PriorOverpaid { get; set; }
+    public decimal PaidInYear { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public Guid CreatedBy { get; set; }
+    public DateTime? VoidedAt { get; set; }
+    public Guid? VoidedBy { get; set; }
+    public string? VoidReason { get; set; }
+}
+
 public static class CitRules
 {
     /// <summary>Lỗ được chuyển toàn bộ và liên tục không quá 5 năm kể từ năm tiếp theo năm phát sinh lỗ (Điều 16 Luật 67/2025/QH15, Điều 7 Nghị định 320/2025/NĐ-CP).</summary>

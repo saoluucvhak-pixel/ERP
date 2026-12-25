@@ -1,5 +1,6 @@
 /** Quy tắc dòng hóa đơn lập từ nguồn (phiếu kho, dịch vụ đã nghiệm thu). Hàm thuần để kiểm thử; máy chủ vẫn kiểm tra lại khi lập và khi ghi sổ. */
 import { addMoney, formatDate, formatMoney, optionalRate, parseMoney, parseRate } from './money.ts'
+import type { PasteRow } from './pastetable.ts'
 
 export interface InvoiceSource {
   stockDocumentId: string; stockDocumentNumber: string; postingDate: string; isDraft: boolean; lineNo: number; itemCode: string; itemName: string; unit: string
@@ -73,6 +74,33 @@ export function changeSource(line: LineDraft, c: Candidate | undefined, currency
 /** Đổi đối tượng của hóa đơn: bỏ các dòng lấy từ nguồn của đối tượng khác. */
 export const dropForeignSources = (lines: LineDraft[], candidates: Candidate[], partnerId: string): LineDraft[] =>
   lines.filter(l => { const p = candidates.find(c => c.key === l.candidate)?.partnerId; return !l.candidate || !p || p === partnerId })
+
+/** Mã để dán từ Excel: số phiếu/dòng, hoặc số đơn/dòng với dịch vụ đã nghiệm thu. */
+export const sourceCode = (c: Candidate) => (c.stock ? `${c.stock.stockDocumentNumber}/${c.stock.lineNo}` : `${c.service!.orderNumber}/${c.service!.orderLineNo}`)
+
+/** Dòng dán từ Excel: có nguồn thì điền theo nguồn trước, ô nào người dùng đã ghi thì lấy ô đó. Ném lỗi khi nguồn trùng hoặc thuộc nhiều đối tượng. */
+export function pastedLines(rows: PasteRow[], existing: LineDraft[], candidates: Candidate[], currency: string, partnerId: string): { lines: LineDraft[]; partnerId: string; notes: (string | undefined)[] } {
+  const used = new Set(existing.map(l => l.candidate).filter(Boolean)), notes: (string | undefined)[] = []
+  let partner = partnerId
+  const lines = rows.map(({ no, cells }) => {
+    const c = cells.source.value ? candidates.find(x => x.key === cells.source.value) : undefined
+    if (cells.source.value && !c) throw new Error(`Dòng dán ${no}: nguồn không còn lập được hóa đơn. Tải lại nguồn rồi dán lại.`)
+    if (c && used.has(c.key)) throw new Error(`Dòng dán ${no}: nguồn ${sourceCode(c)} đã có ở dòng khác. Gộp số lượng vào một dòng.`)
+    if (c?.partnerId && partner && c.partnerId !== partner) throw new Error(`Dòng dán ${no}: nguồn ${sourceCode(c)} thuộc đối tượng khác. Mỗi hóa đơn chỉ có một đối tượng.`)
+    if (c) { used.add(c.key); partner = partner || c.partnerId || '' }
+    const made = changeSource(emptyLine(), c, currency)
+    notes.push(made.note)
+    const typed: Partial<LineDraft> = {}
+    if (cells.qty.value) typed.qty = cells.qty.value
+    if (cells.price.value) typed.price = cells.price.value
+    if (cells.vat.text.trim()) typed.vat = cells.vat.value   // "KCT" là đã ghi rõ không chịu thuế; ô trống thì giữ theo nguồn
+    if (cells.disc.value) typed.discPct = cells.disc.value
+    if (cells.note.value) typed.description = cells.note.value
+    if (!c && cells.account.value) typed.accountId = cells.account.value
+    return { ...made.line, ...typed }
+  })
+  return { lines, partnerId: partner, notes }
+}
 
 /** Dòng gửi lên máy chủ; ném lỗi tiếng Việt khi dòng chưa hợp lệ. */
 export function lineInput(l: LineDraft, index: number, all: LineDraft[], candidates: Candidate[]) {

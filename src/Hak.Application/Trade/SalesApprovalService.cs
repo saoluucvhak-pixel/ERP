@@ -159,13 +159,13 @@ public sealed class SalesApprovalService(HakDbContext db, AccountingEngine engin
     /// Số lượng đã trả lại (nhập lại / xuất trả) của một dòng hóa đơn gốc: hợp của các dòng phiếu kho còn hiệu lực gắn với dòng đó (SourceInvoiceId) và các dòng hóa đơn trả hàng
     /// nháp / đã ghi sổ, gộp theo (phiếu, dòng phiếu) để một nghiệp vụ có hai đại diện không bị cộng hai lần. <paramref name="exclude"/> loại các dòng phiếu đang được xét.
     /// </summary>
-    internal static async Task<decimal> ReturnUsedAsync(HakDbContext db, Guid invoiceId, int lineNo, IReadOnlyCollection<(Guid Document, int Line)>? exclude = null)
+    internal static async Task<decimal> ReturnUsedAsync(HakDbContext db, Guid invoiceId, int lineNo, IReadOnlyCollection<(Guid Document, int Line)>? exclude = null, Guid? editing = null)
     {
         var receipts = await (from l in db.StockDocumentLines join d in db.StockDocuments on l.DocumentId equals d.Id
                               where l.SourceInvoiceId == invoiceId && l.SourceInvoiceLineNo == lineNo && (d.Status == StockDocumentStatus.Draft || d.Status == StockDocumentStatus.Posted)
                               select new { Doc = l.DocumentId, l.LineNo, l.Quantity }).ToListAsync();
         var invoiced = await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
-                              where i.AdjustsInvoiceId == invoiceId && i.Purpose == InvoicePurpose.Return && l.AdjustsLineNo == lineNo && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted)
+                              where i.AdjustsInvoiceId == invoiceId && i.Purpose == InvoicePurpose.Return && l.AdjustsLineNo == lineNo && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted) && i.Id != editing
                               select new { Doc = l.StockDocumentId, Line = l.StockLineNo, l.StockQuantity }).ToListAsync();
         var byKey = new Dictionary<(Guid, int), decimal>();
         foreach (var r in receipts) byKey[(r.Doc, r.LineNo)] = r.Quantity;
@@ -199,11 +199,11 @@ public sealed class SalesApprovalService(HakDbContext db, AccountingEngine engin
 
     /// <summary>Giới hạn vật lý: lượng trả thêm không được làm tổng trả vượt số lượng đã bán / đã mua trên dòng hóa đơn gốc, bất kể có bật phê duyệt hay không.</summary>
     internal static async Task EnsureReturnWithinSoldAsync(HakDbContext db, Guid companyId, Guid invoiceId, int lineNo, decimal addQuantity,
-        IReadOnlyCollection<(Guid Document, int Line)>? exclude, string who)
+        IReadOnlyCollection<(Guid Document, int Line)>? exclude, string who, Guid? editing = null)
     {
         var sold = await db.CommercialInvoiceLines.AsNoTracking().Where(l => l.CompanyId == companyId && l.InvoiceId == invoiceId && l.LineNo == lineNo)
             .Select(l => l.StockQuantity).FirstOrDefaultAsync() ?? 0;
-        var used = await ReturnUsedAsync(db, invoiceId, lineNo, exclude);
+        var used = await ReturnUsedAsync(db, invoiceId, lineNo, exclude, editing);
         if (used + addQuantity > sold)
             throw new DomainException(ErrorCodes.OverInvoiced, $"{who}: đã trả {used}, thêm {addQuantity} vượt số lượng trên dòng hóa đơn gốc {sold}.");
     }

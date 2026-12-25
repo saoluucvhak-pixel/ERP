@@ -5,7 +5,7 @@ import type { OrderLineDraft } from './orderLines.ts'
 import type { StockLineDraft } from './stockLines.ts'
 
 /** Bản nháp đang sửa: lưu đúng ID và phiên bản đã mở. */
-export interface Editing { id: string; rowVersion: number; number: string }
+export interface Editing { id: string; rowVersion: number; number: string; replaces?: boolean }
 const rate = (v: string | null | undefined) => (v == null ? '' : v.replace('.', ','))
 
 export interface SavedOrderLine { lineNo: number; itemId: string; quantity: string; basis: string; unitPrice: string; vatRate: string | null; discountPercent?: string | null; description?: string | null }

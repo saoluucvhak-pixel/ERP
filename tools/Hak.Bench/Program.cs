@@ -1,6 +1,7 @@
 // HAK performance benchmark (docs/09). Builds a synthetic company in a THROWAWAY database and times posting and reports.
 // SQLite: a new file under %TEMP%\hak-bench (deleted afterwards unless --keep).
 // PostgreSQL: --postgres uses the server in HAK_TEST_PG and a new hak_bench_<guid> database, dropped afterwards.
+// --lan 5,10,20 [--seconds 15] [--think 1000] [--lan-only]: starts Hak.Api on that scratch PostgreSQL database and drives it over HTTP with N users at once (LanLoad.cs).
 // Never point this at a real accounting database. Account codes are test codes, not a legal chart of accounts.
 using System.Diagnostics;
 using Hak.Application.Accounting;
@@ -24,7 +25,10 @@ var stockMovements = IntArg("--stock", 0);   // số lần nhập (mỗi lần n
 var users = IntArg("--users", 0);                 // số người dùng ghi sổ ĐỒNG THỜI (0 = bỏ qua); mỗi người --user-vouchers chứng từ
 var userVouchers = IntArg("--user-vouchers", 100);
 var postgres = args.Contains("--postgres");
+var lan = StrArg("--lan");                        // đo qua HTTP như mạng LAN: các mức số người, ví dụ "5,10,20" (cần --postgres và đã build Hak.Api)
+if (lan is not null && !postgres) { Console.Error.WriteLine("--lan chỉ đo máy chủ PostgreSQL: thêm --postgres."); return 2; }
 var keep = args.Contains("--keep");
+string? StrArg(string name) { var i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
 int IntArg(string name, int fallback) { var i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? int.Parse(args[i + 1]) : fallback; }
 
 var options = new HakRuntimeOptions { Environment = "Test", PasswordIterations = 1_000 };
@@ -161,6 +165,42 @@ try
         var lat = perUser.OrderBy(x => x).ToList();
         results.Add(($"Ghi sổ đồng thời {users} người × {userVouchers} chứng từ", $"{okCount}/{users * userVouchers} thành công trong {swUsers.Elapsed.TotalSeconds:N1} s = {okCount / swUsers.Elapsed.TotalSeconds:N0} chứng từ/giây; "
             + (lat.Count > 0 ? $"trung vị {lat[lat.Count / 2]:N0} ms, p95 {lat[(int)(lat.Count * 0.95)]:N0} ms; " : "") + (errors.IsEmpty ? "không lỗi" : "lỗi: " + string.Join(" | ", errors.Select(e => $"{e.Value}× {e.Key}")))));
+    }
+
+    // ---- mạng LAN: máy chủ API thật + nhiều máy trạm HTTP ----
+    var lanFailed = false;
+    if (lan is not null)
+    {
+        var levels = lan.Split(',').Select(int.Parse).ToList();
+        var dataRoot = Path.Combine(Path.GetTempPath(), $"hak-bench-lan-{Guid.NewGuid():N}");
+        var dll = Path.GetFullPath(StrArg("--api") ?? Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Hak.Api", "bin", AppContext.BaseDirectory.Contains("Release") ? "Release" : "Debug", "net10.0", "Hak.Api.dll"));
+        var (server, url) = await LanLoad.StartServerAsync(dll, pgConn, dataRoot);
+        try
+        {
+            var load = new LanLoad(url, companyId, "Bench-Password-1", acc, partners, IntArg("--think", 1_000));
+            await load.PrepareAsync();
+            foreach (var level in levels)
+            {
+                var (rows, ok) = await load.RunAsync(level, IntArg("--seconds", 15));
+                results.AddRange(rows); lanFailed |= !ok;
+                Console.WriteLine($"  {rows[^1].Name}: {rows[^1].Value}");
+            }
+            using var db = NewDb();
+            var ids = await db.Vouchers.Where(v => v.CompanyId == companyId && v.Description == "Đo tải LAN" && v.Status == VoucherStatus.Posted).Select(v => new { v.Id, v.Number }).ToListAsync();
+            var entries = await db.JournalEntries.CountAsync(e => e.CompanyId == companyId && db.Vouchers.Any(v => v.Id == e.VoucherId && v.Description == "Đo tải LAN"));
+            var sides = await db.JournalLines.Where(l => l.CompanyId == companyId).GroupBy(l => l.Side).Select(g => new { g.Key, Sum = g.Sum(l => l.Amount) }).ToListAsync();
+            var chain = await new AuditService(db, clock, new MasterKey(SecretProtector.LoadOrCreateKey(null, Path.Combine(dataRoot, "Development", "secret.key")))).VerifyChainAsync(companyId);
+            var sound = ids.Count == load.Posted && entries == load.Posted && ids.Select(v => v.Number).Distinct().Count() == ids.Count && sides.Select(x => x.Sum).Distinct().Count() == 1 && load.DoubleApprovalMistakes == 0;
+            results.Add(("Sổ sau khi đo tải", $"{ids.Count} chứng từ, {entries} bút toán cho {load.Posted} lượt ghi sổ báo thành công; Nợ = Có: {(sides.Select(x => x.Sum).Distinct().Count() == 1 ? "đúng" : "SAI")}; hai người cùng duyệt {load.DoubleApprovals} lần, sai {load.DoubleApprovalMistakes}; chuỗi nhật ký {(chain is null ? "nguyên vẹn" : $"HỎNG tại {chain}")}"));
+            lanFailed |= !sound || chain is not null;
+        }
+        finally { if (!server.HasExited) server.Kill(true); await server.WaitForExitAsync(); if (Directory.Exists(dataRoot)) Directory.Delete(dataRoot, true); }
+        if (args.Contains("--lan-only"))
+        {
+            Console.WriteLine("\n| Phép đo | Kết quả |\n|---|---|");
+            foreach (var (name, value) in results) Console.WriteLine($"| {name} | {value} |");
+            return lanFailed ? 1 : 0;
+        }
     }
 
     // One DbContext per step, as the API does per HTTP request.
@@ -304,7 +344,7 @@ try
     Console.WriteLine("| Phép đo | Kết quả |");
     Console.WriteLine("|---|---|");
     foreach (var (name, value) in results) Console.WriteLine($"| {name} | {value} |");
-    return 0;
+    return lanFailed ? 1 : 0;
 }
 finally
 {

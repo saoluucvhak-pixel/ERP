@@ -4,6 +4,7 @@ import { ErrorBox, ExportButton, Modal } from './common'
 import { navStore } from './nav'
 import { useAction } from './hooks'
 import { sourceAccounts } from './drill'
+import { IssueInfo, IssuePanel, type PackageIssue } from './ReportIssue'
 import { PackagePrint, type PrintedPackage } from './PackagePrint'
 import { lineCode, noteRef } from './legalform'
 import { cells, hasValue, valueHeaders, type Run, type RunLine } from './reportrun'
@@ -22,7 +23,7 @@ interface Library { regime: string; regimeName: string; regimeVerified: boolean;
 interface PlannedForm { definitionId: string; code: string; compareFrom: string | null; compareTo: string | null; reason: string }
 interface PackageNarrative { id: string; section: string; title: string; content: string; responsiblePerson: string | null; sourceReference: string | null; relatedLines: string | null; version: number; status: string }
 interface PackagePlan { regime: string; type: string; official: boolean; types: { type: string; name: string; forms: string[] }[]; items: PlannedForm[]; blocking: string[]; gaps: string[]; hints: string[]; narratives: PackageNarrative[]; narrativesHash: string }
-interface PackageInfo { id: string; typeName: string; toTaxOffice: boolean; regime: string; fromDate: string; toDate: string; gaps: string[]; narratives: PackageNarrative[]; narrativesIntact: boolean; narrativesChanged: boolean; note: string; createdAt: string; createdBy: string }
+interface PackageInfo { id: string; typeName: string; toTaxOffice: boolean; regime: string; fromDate: string; toDate: string; gaps: string[]; narratives: PackageNarrative[]; narrativesIntact: boolean; narrativesChanged: boolean; note: string; createdAt: string; createdBy: string; issue: PackageIssue | null }
 interface ReportAccount { id: string; code: string; name: string }
 type PackCompare = 'own' | 'shared' | 'none'
 interface SnapshotInfo { id: string; definitionCode: string; definitionVersion: number; definitionVerified: boolean; fromDate: string; toDate: string
@@ -410,23 +411,30 @@ function Snapshots() {
   const { busy, error, run } = useAction()
   const [packs, setPacks] = useState<PackageInfo[]>([])
   const [printing, setPrinting] = useState<PrintedPackage | null>(null)
+  const [issuing, setIssuing] = useState<string | null>(null)
+  const [info, setInfo] = useState('')
   /** In đúng số đã chốt, không chạy lại báo cáo. Một mẫu hoặc phần lời không khớp mã băm thì không in. */
   const printPack = (k: PackageInfo) => run(async () => {
     const parts = await Promise.all(list.filter(s => s.packageId === k.id).map(s => get<{ run: Run; hashValid: boolean }>(`/report-runs/snapshots/${s.id}`)))
     if (!k.narrativesIntact || parts.some(x => !x.hashValid)) throw new Error('Mã băm của bộ không khớp nên không in. Kiểm tra lại dữ liệu của bộ này.')
     const verified = parts.every(x => x.run.verified)
     setPrinting({ typeName: k.typeName, fromDate: k.fromDate, toDate: k.toDate, runs: parts.map(x => x.run), narratives: k.narratives,
-      status: k.gaps.length > 0 || !verified ? `Bản nội bộ, chốt lúc ${formatDateTime(k.createdAt)}` : `Chốt lúc ${formatDateTime(k.createdAt)}` })
+      status: k.issue ? `Bản phát hành lần ${k.issue.issueNo}, lúc ${formatDateTime(k.issue.issuedAt)}${k.issue.inForce ? '' : ', đã có bản thay thế'}` : k.gaps.length > 0 || !verified ? `Bản nội bộ, chốt lúc ${formatDateTime(k.createdAt)}` : `Chốt lúc ${formatDateTime(k.createdAt)}` })
   })
-  useEffect(() => { run(async () => { const [l, k] = await Promise.all([get<SnapshotInfo[]>('/report-runs/snapshots'), get<PackageInfo[]>('/report-runs/packages')]); setList(l); setPacks(k) }) }, [run])
+  const load = useCallback(async () => { const [l, k] = await Promise.all([get<SnapshotInfo[]>('/report-runs/snapshots'), get<PackageInfo[]>('/report-runs/packages')]); setList(l); setPacks(k) }, [])
+  useEffect(() => { void run(load) }, [run, load])
   return (
     <>
       <ErrorBox error={error} />
       {printing && <PackagePrint data={printing} onDone={() => setPrinting(null)} />}
+      {info && <div className="msg ok">{info}</div>}
       {packs.length > 0 && <section className="panel"><h3>Bộ báo cáo đã chốt</h3>
-        {packs.map(k => <details key={k.id}><summary>Bộ {k.id.slice(-6)}: {k.typeName}{k.toTaxOffice ? ', gửi cơ quan thuế' : ''}, kỳ {formatDate(k.fromDate)} → {formatDate(k.toDate)}{k.gaps.length > 0 ? `, bản nội bộ còn ${k.gaps.length} điểm thiếu` : ''}{k.narrativesChanged ? ', phần lời đã sửa sau khi chốt' : ''}</summary>
+        {packs.map(k => <details key={k.id}><summary>Bộ {k.id.slice(-6)}: {k.typeName}{k.toTaxOffice ? ', gửi cơ quan thuế' : ''}, kỳ {formatDate(k.fromDate)} → {formatDate(k.toDate)}{k.issue ? `, ĐÃ PHÁT HÀNH lần ${k.issue.issueNo}${k.issue.inForce ? '' : ' (đã thay thế)'}` : k.gaps.length > 0 ? `, bản nội bộ còn ${k.gaps.length} điểm thiếu` : ', bản nội bộ'}{k.narrativesChanged ? ', phần lời đã sửa sau khi chốt' : ''}</summary>
           <p className="muted">{k.regime} · chốt bởi {k.createdBy} lúc {formatDateTime(k.createdAt)}{k.note ? ` · ${k.note}` : ''} · mẫu: {list.filter(s => s.packageId === k.id).map(s => s.definitionCode).join(', ')}</p>
-          <div className="toolbar"><button disabled={busy} onClick={() => printPack(k)}>In trọn bộ</button></div>
+          <div className="toolbar"><button disabled={busy} onClick={() => printPack(k)}>In trọn bộ</button>
+            {!k.issue && issuing !== k.id && <button disabled={busy} title="Chỉ người có quyền khóa kỳ" onClick={() => { setInfo(''); setIssuing(k.id) }}>Phát hành chính thức…</button>}</div>
+          {k.issue && <IssueInfo issue={k.issue} />}
+          {issuing === k.id && <IssuePanel packageId={k.id} onClose={() => setIssuing(null)} onDone={text => { setIssuing(null); setInfo(text); void run(load) }} />}
           {!k.narrativesIntact && <div className="msg error">Mã băm phần lời không khớp: dữ liệu đã bị thay đổi sau khi chốt.</div>}
           {k.narrativesChanged && <div className="msg">Phần lời của kỳ này đã được sửa hoặc duyệt lại sau khi chốt. Bản trong bộ vẫn giữ nguyên; muốn dùng bản mới thì chốt bộ mới.</div>}
           {k.gaps.length > 0 && <ul>{k.gaps.map((g, i) => <li key={i}>{g}</li>)}</ul>}

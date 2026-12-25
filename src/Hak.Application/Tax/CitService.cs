@@ -13,6 +13,10 @@ namespace Hak.Application.Tax;
 public sealed record CitAdjustmentInput(int Year, string Indicator, decimal Amount, string Description, string LegalBasis, string? Evidence = null, Guid? VoucherId = null);
 public sealed record CitLossInput(int LossYear, decimal Amount, string Reference);
 public sealed record CitLossUseInput(Guid LossId, int Year, decimal Amount);
+public sealed record CitIncentiveInput(int Year, string Kind, string UnitName, string Condition, decimal Revenue, decimal Cost, decimal StandardRate, decimal IncentiveRate, string? UnitTaxCode = null, string? TaxAuthority = null, bool OtherProvince = false, string? ProjectName = null,
+    string? ProjectCode = null, string? Field = null, string? ExpansionCriteria = null, int? RateYears = null, int? RateFrom = null, int? ReliefYears = null, int? ReliefFrom = null, decimal ExemptIncome = 0, decimal LossOffset = 0, decimal ReliefPercent = 0, decimal PriorOverpaid = 0, decimal PaidInYear = 0);
+public sealed record CitUnitInput(int Year, CitUnitKind Kind, string Name, decimal Cost, string? TaxCode = null, string? Ward = null, string? Province = null, string? TaxAuthority = null, decimal PriorOverpaid = 0, decimal PaidInYear = 0);
+public sealed record CitExtras(IReadOnlyList<CitIncentive> Incentives, IReadOnlyList<CitAllocationUnit> Units);
 public sealed record CitLossView(Guid Id, int LossYear, decimal Amount, decimal Used, decimal Remaining, int LastUseYear, string Reference, IReadOnlyList<CitLossUse> Uses, decimal? Suggested);
 public sealed record CitProvisional(decimal? FinalTax, decimal PaidInTime, decimal PaidTotal, decimal PaidByFinalization, DateOnly CountedThrough, decimal? Required, decimal? Shortfall, string Note);
 public sealed record CitWorksheet(int Year, decimal? AccountingProfit, string ProfitNote, IReadOnlyList<CitAdjustment> Adjustments, IReadOnlyDictionary<string, decimal> ByIndicator,
@@ -114,7 +118,56 @@ public sealed class CitService(HakDbContext db, AuditService audit, IClock clock
         });
     }
 
-    /// <summary>Hủy một dòng điều chỉnh, số lỗ hoặc lần chuyển lỗ; dòng cũ giữ lại cùng lý do.</summary>
+    /// <summary>Dữ liệu của phụ lục ưu đãi (03-3A) và phân bổ (03-8).</summary>
+    public async Task<CitExtras> ExtrasAsync(SessionContext ctx, int year)
+    {
+        ctx.Require(Permissions.ReportView);
+        return new(await db.CitIncentives.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && x.Year == year && x.VoidedAt == null).OrderBy(x => x.CreatedAt).ToListAsync(),
+            await db.CitAllocationUnits.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && x.Year == year && x.VoidedAt == null).OrderBy(x => x.Kind).ThenBy(x => x.CreatedAt).ToListAsync());
+    }
+
+    public async Task<Guid> AddIncentiveAsync(SessionContext ctx, CitIncentiveInput r)
+    {
+        ctx.RequireAny(Permissions.TaxPrepare, Permissions.ConfigManage);
+        TaxText.Year(r.Year);
+        foreach (var (v, what) in new[] { (r.Revenue, "Doanh thu"), (r.Cost, "Chi phí"), (r.ExemptIncome, "Thu nhập miễn thuế"), (r.LossOffset, "Lỗ chuyển, bù trừ"), (r.PriorOverpaid, "Số nộp thừa kỳ trước"), (r.PaidInYear, "Số đã tạm nộp") }) TaxText.Money(v, what, allowZero: true);
+        if (r.StandardRate is <= 0 or > 100 || r.IncentiveRate is < 0 or > 100 || r.IncentiveRate > r.StandardRate) throw new DomainException(ErrorCodes.ValidationFailed, "Thuế suất phổ thông phải lớn hơn 0, thuế suất ưu đãi từ 0 đến bằng thuế suất phổ thông.");
+        if (r.ReliefPercent is < 0 or > 100) throw new DomainException(ErrorCodes.ValidationFailed, "Tỷ lệ miễn, giảm thuế từ 0 đến 100 (100 là miễn).");
+        foreach (var y in new[] { r.RateFrom, r.ReliefFrom }.OfType<int>()) if (y is < 1990 or > 2100) throw new DomainException(ErrorCodes.ValidationFailed, "Năm bắt đầu ưu đãi không hợp lệ.");
+        foreach (var n in new[] { r.RateYears, r.ReliefYears }.OfType<int>()) if (n is < 1 or > 100) throw new DomainException(ErrorCodes.ValidationFailed, "Số năm ưu đãi không hợp lệ.");
+        var x = new CitIncentive { Id = Ids.New(), CompanyId = ctx.CompanyId, Year = r.Year, Kind = TaxText.Required(r.Kind, "loại ưu đãi", 200), UnitName = TaxText.Required(r.UnitName, "tên đơn vị có ưu đãi", 300), Condition = TaxText.Required(r.Condition, "điều kiện hưởng ưu đãi và căn cứ pháp lý", 500),
+            UnitTaxCode = TaxText.Optional(r.UnitTaxCode, 20), TaxAuthority = TaxText.Optional(r.TaxAuthority, 200), OtherProvince = r.OtherProvince, ProjectName = TaxText.Optional(r.ProjectName, 300), ProjectCode = TaxText.Optional(r.ProjectCode, 100), Field = TaxText.Optional(r.Field, 300),
+            ExpansionCriteria = TaxText.Optional(r.ExpansionCriteria, 300), RateYears = r.RateYears, RateFrom = r.RateFrom, ReliefYears = r.ReliefYears, ReliefFrom = r.ReliefFrom, Revenue = r.Revenue, Cost = r.Cost, ExemptIncome = r.ExemptIncome, LossOffset = r.LossOffset, StandardRate = r.StandardRate,
+            IncentiveRate = r.IncentiveRate, ReliefPercent = r.ReliefPercent, PriorOverpaid = r.PriorOverpaid, PaidInYear = r.PaidInYear, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
+        return await db.InTransactionAsync(async () =>
+        {
+            db.CitIncentives.Add(x);
+            await audit.AppendAsync(ctx.CompanyId, ctx, "tax.cit.incentive", "cit_incentive", x.Id.ToString(), new { x.Year, x.UnitName, x.TotalSaving });
+            await db.SaveChangesAsync();
+            return x.Id;
+        });
+    }
+
+    public async Task<Guid> AddUnitAsync(SessionContext ctx, CitUnitInput r)
+    {
+        ctx.RequireAny(Permissions.TaxPrepare, Permissions.ConfigManage);
+        TaxText.Year(r.Year);
+        if (!Enum.IsDefined(r.Kind)) throw new DomainException(ErrorCodes.ValidationFailed, "Chọn loại đơn vị phân bổ.");
+        foreach (var (v, what) in new[] { (r.Cost, "Chi phí"), (r.PriorOverpaid, "Số nộp thừa kỳ trước"), (r.PaidInYear, "Số đã tạm nộp") }) TaxText.Money(v, what, allowZero: true);
+        var x = new CitAllocationUnit { Id = Ids.New(), CompanyId = ctx.CompanyId, Year = r.Year, Kind = r.Kind, Name = TaxText.Required(r.Name, "tên đơn vị", 300), TaxCode = TaxText.Optional(r.TaxCode, 20), Ward = TaxText.Optional(r.Ward, 200), Province = TaxText.Optional(r.Province, 200),
+            TaxAuthority = TaxText.Optional(r.TaxAuthority, 200), Cost = r.Cost, PriorOverpaid = r.PriorOverpaid, PaidInYear = r.PaidInYear, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
+        return await db.InTransactionAsync(async () =>
+        {
+            if (r.Kind == CitUnitKind.HeadOffice && await db.CitAllocationUnits.AnyAsync(u => u.CompanyId == ctx.CompanyId && u.Year == r.Year && u.Kind == CitUnitKind.HeadOffice && u.VoidedAt == null))
+                throw new DomainException(ErrorCodes.DuplicateSource, $"Năm {r.Year} đã có dòng của tỉnh nơi đóng trụ sở chính.");
+            db.CitAllocationUnits.Add(x);
+            await audit.AppendAsync(ctx.CompanyId, ctx, "tax.cit.allocation", "cit_allocation_unit", x.Id.ToString(), new { x.Year, x.Name, x.Cost });
+            await db.SaveChangesAsync();
+            return x.Id;
+        });
+    }
+
+    /// <summary>Hủy một dòng điều chỉnh, số lỗ, lần chuyển lỗ, dòng ưu đãi hoặc đơn vị phân bổ; dòng cũ giữ lại cùng lý do.</summary>
     public async Task VoidAsync(SessionContext ctx, string kind, Guid id, string reason)
     {
         ctx.RequireAny(Permissions.TaxPrepare, Permissions.ConfigManage);
@@ -136,6 +189,14 @@ public sealed class CitService(HakDbContext db, AuditService audit, IClock clock
                 case "use":
                     var u = await db.CitLossUses.FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId && x.VoidedAt == null) ?? throw Missing();
                     (u.VoidedAt, u.VoidedBy, u.VoidReason) = (now, ctx.UserId, reason);
+                    break;
+                case "incentive":
+                    var n = await db.CitIncentives.FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId && x.VoidedAt == null) ?? throw Missing();
+                    (n.VoidedAt, n.VoidedBy, n.VoidReason) = (now, ctx.UserId, reason);
+                    break;
+                case "unit":
+                    var t = await db.CitAllocationUnits.FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId && x.VoidedAt == null) ?? throw Missing();
+                    (t.VoidedAt, t.VoidedBy, t.VoidReason) = (now, ctx.UserId, reason);
                     break;
                 default: throw new DomainException(ErrorCodes.ValidationFailed, "Loại dòng không hợp lệ.");
             }

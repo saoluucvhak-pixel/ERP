@@ -83,6 +83,9 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<StockValuation> StockValuations => Set<StockValuation>();
     public DbSet<CostingRun> CostingRuns => Set<CostingRun>();
     public DbSet<StockValueAdjustment> StockValueAdjustments => Set<StockValueAdjustment>();
+    public DbSet<LandedCost> LandedCosts => Set<LandedCost>();
+    public DbSet<LandedCostSource> LandedCostSources => Set<LandedCostSource>();
+    public DbSet<LandedCostTarget> LandedCostTargets => Set<LandedCostTarget>();
     public DbSet<DrynessMethod> DrynessMethods => Set<DrynessMethod>();
     public DbSet<DrynessDailyRate> DrynessDailyRates => Set<DrynessDailyRate>();
     public DbSet<StockReservation> StockReservations => Set<StockReservation>();
@@ -116,6 +119,9 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<AccountTagHistory> AccountTagHistories => Set<AccountTagHistory>();
     public DbSet<TaxDossier> TaxDossiers => Set<TaxDossier>();
     public DbSet<TaxDossierLine> TaxDossierLines => Set<TaxDossierLine>();
+    public DbSet<TaxDossierAppendix> TaxDossierAppendices => Set<TaxDossierAppendix>();
+    public DbSet<CitIncentive> CitIncentives => Set<CitIncentive>();
+    public DbSet<CitAllocationUnit> CitAllocationUnits => Set<CitAllocationUnit>();
     public DbSet<TaxDossierEvent> TaxDossierEvents => Set<TaxDossierEvent>();
     public DbSet<TaxFormVerification> TaxFormVerifications => Set<TaxFormVerification>();
     public DbSet<TaxObligation> TaxObligations => Set<TaxObligation>();
@@ -193,6 +199,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Hak.Domain.Printing.PrintLogo> PrintLogos => Set<Hak.Domain.Printing.PrintLogo>();
     public DbSet<Hak.Domain.Printing.PrintPreference> PrintPreferences => Set<Hak.Domain.Printing.PrintPreference>();
     public DbSet<Hak.Domain.Reports.ReportPackage> ReportPackages => Set<Hak.Domain.Reports.ReportPackage>();
+    public DbSet<Hak.Domain.Reports.ReportIssue> ReportIssues => Set<Hak.Domain.Reports.ReportIssue>();
     public DbSet<Hak.Domain.Reports.ReportSnapshot> ReportSnapshots => Set<Hak.Domain.Reports.ReportSnapshot>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -457,6 +464,26 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasOne<StockMovement>().WithMany().HasForeignKey(x => x.TargetMovementId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_stock_value_adjustments_value", "value <> 0"));
         });
+        b.Entity<LandedCost>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.Number }).IsUnique();
+            e.Property(x => x.Number).HasMaxLength(40);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+            e.HasMany(x => x.Sources).WithOne().HasForeignKey(x => x.LandedCostId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Targets).WithOne().HasForeignKey(x => x.LandedCostId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Voucher>().WithMany().HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<LandedCostSource>(e =>
+        {
+            e.HasIndex(x => new { x.LandedCostId, x.LineNo }).IsUnique();
+            e.HasOne<JournalLine>().WithMany().HasForeignKey(x => x.JournalLineId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<LandedCostTarget>(e =>
+        {
+            e.HasIndex(x => new { x.LandedCostId, x.LineNo }).IsUnique();
+            e.HasOne<StockDocument>().WithMany().HasForeignKey(x => x.StockDocumentId).OnDelete(DeleteBehavior.Restrict);
+        });
         b.Entity<CostingRun>(e =>
         {
             e.HasIndex(x => new { x.CompanyId, x.WarehouseId, x.PeriodId }).IsUnique().HasFilter("status = 1");
@@ -656,6 +683,15 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.Ignore(x => x.IsFiled);
         });
         b.Entity<TaxDossierLine>(e => { e.HasIndex(x => new { x.DossierId, x.Code }).IsUnique(); e.Property(x => x.Code).HasMaxLength(20); });
+        b.Entity<TaxDossierAppendix>(e =>
+        {
+            e.HasIndex(x => new { x.DossierId, x.Round, x.AppendixKey }).IsUnique();
+            e.HasOne<TaxDossier>().WithMany().HasForeignKey(x => x.DossierId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.AppendixKey).HasMaxLength(50); e.Property(x => x.Code).HasMaxLength(50);
+            foreach (var hash in new[] { nameof(TaxDossierAppendix.ContentHash), nameof(TaxDossierAppendix.DossierHash), nameof(TaxDossierAppendix.PackageHash) }) e.Property(hash).HasMaxLength(64);
+        });
+        b.Entity<CitIncentive>(e => { e.HasIndex(x => new { x.CompanyId, x.Year }); foreach (var p in new[] { "TaxableIncome", "StandardTax", "IncentiveTax", "RateSaving", "Exempted", "Reduced", "TotalSaving", "Payable" }) e.Ignore(p); });
+        b.Entity<CitAllocationUnit>(e => e.HasIndex(x => new { x.CompanyId, x.Year }));
         b.Entity<TaxDossierEvent>(e => { e.HasIndex(x => new { x.DossierId, x.At }); e.HasOne<TaxDossier>().WithMany().HasForeignKey(x => x.DossierId).OnDelete(DeleteBehavior.Restrict); e.Property(x => x.Action).HasMaxLength(30); });
         b.Entity<TaxFormVerification>(e => { e.HasIndex(x => new { x.CompanyId, x.FormKey, x.FormHash }); e.Property(x => x.FormKey).HasMaxLength(40); e.Property(x => x.FormHash).HasMaxLength(64); });
         b.Entity<TaxObligation>(e =>
@@ -1150,6 +1186,16 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.Property(x => x.PackageType).HasMaxLength(30);
             e.Property(x => x.Regime).HasMaxLength(50);
         });
+        b.Entity<Hak.Domain.Reports.ReportIssue>(e =>
+        {
+            e.HasIndex(x => x.PackageId).IsUnique();
+            e.HasIndex(x => x.ReplacesIssueId).IsUnique();   // một bản chỉ bị thay thế một lần
+            e.HasIndex(x => new { x.CompanyId, x.PackageType, x.FromDate, x.ToDate, x.IssueNo }).IsUnique();
+            e.HasOne<Hak.Domain.Reports.ReportPackage>().WithMany().HasForeignKey(x => x.PackageId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Hak.Domain.Reports.ReportIssue>().WithMany().HasForeignKey(x => x.ReplacesIssueId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.PackageType).HasMaxLength(30);
+            e.Property(x => x.ContentSha256).HasMaxLength(64);
+        });
         b.Entity<Hak.Domain.Reports.ReportSnapshot>(e =>
         {
             e.HasIndex(x => new { x.CompanyId, x.DefinitionCode, x.ToDate });
@@ -1247,6 +1293,10 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<StockValuation>().Property(x => x.Value).HasConversion(money);
         b.Entity<StockValueAdjustment>().Property(x => x.Value).HasConversion(money);
         b.Entity<StockValueAdjustment>().Property(x => x.QuantityInStock).HasConversion(money);
+        b.Entity<LandedCostSource>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<LandedCostTarget>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<LandedCostTarget>().Property(x => x.InventoryPart).HasConversion(money);
+        b.Entity<LandedCostTarget>().Property(x => x.QuantityInStock).HasConversion(money);
         b.Entity<DrynessDailyRate>().Property(x => x.DrynessPercent).HasConversion(money);
         b.Entity<StockReservation>().Property(x => x.Quantity).HasConversion(money);
         b.Entity<StockReservation>().Property(x => x.ConsumedQuantity).HasConversion(money);
@@ -1286,6 +1336,18 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<TaxDossierLine>().Property(x => x.Computed).HasConversion(moneyNullable);
         b.Entity<TaxDossierLine>().Property(x => x.Amount).HasConversion(moneyNullable);
         b.Entity<TaxObligationEntry>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.Revenue).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.Cost).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.ExemptIncome).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.LossOffset).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.StandardRate).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.IncentiveRate).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.ReliefPercent).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.PriorOverpaid).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.PaidInYear).HasConversion(money);
+        b.Entity<CitAllocationUnit>().Property(x => x.Cost).HasConversion(money);
+        b.Entity<CitAllocationUnit>().Property(x => x.PriorOverpaid).HasConversion(money);
+        b.Entity<CitAllocationUnit>().Property(x => x.PaidInYear).HasConversion(money);
         b.Entity<CitAdjustment>().Property(x => x.Amount).HasConversion(money);
         b.Entity<CitLoss>().Property(x => x.Amount).HasConversion(money);
         b.Entity<CitLossUse>().Property(x => x.Amount).HasConversion(money);

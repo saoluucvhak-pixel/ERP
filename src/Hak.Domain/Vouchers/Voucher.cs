@@ -45,7 +45,7 @@ public static class VoucherTypes
     public const string RegimeConversion = "RCV";
 
     /// <summary>Source systems whose vouchers may only be reversed through their own module.</summary>
-    public static readonly IReadOnlySet<string> ModuleOwnedSources = new HashSet<string> { "HAK.STOCK", "HAK.COSTING", "HAK.INVOICE", "HAK.ASSET", "HAK.FX", "HAK.LOAN", "HAK.PRODUCTION", "HAK.REGIME" };
+    public static readonly IReadOnlySet<string> ModuleOwnedSources = new HashSet<string> { "HAK.STOCK", "HAK.COSTING", "HAK.INVOICE", "HAK.ASSET", "HAK.FX", "HAK.LOAN", "HAK.PRODUCTION", "HAK.REGIME", "HAK.LANDED" };
 
     public static readonly IReadOnlySet<string> All =
         new HashSet<string> { General, Closing, Allocation, Adjustment, Reversal, Revaluation, OpeningBalance, CashReceipt, CashPayment, BankReceipt, BankPayment, InventoryReceipt, InventoryIssue, InventoryCosting, PurchaseInvoice, SalesInvoice, Depreciation, AssetDisposal, LoanInterest, RegimeConversion };

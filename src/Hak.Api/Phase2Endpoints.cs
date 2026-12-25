@@ -68,6 +68,8 @@ public static class Phase2Endpoints
         // ---- cash & bank documents ----
         api.MapPost("/documents", async (HttpContext http, DocumentRequest r, BusinessDocumentService s) =>
             Results.Ok(VoucherDto.From(await s.CreateAsync(await http.SessionAsync(), ToDoc(r)))));
+        api.MapPost("/documents/suspects", async (HttpContext http, DocumentRequest r, BusinessDocumentService s, Guid? excludeId) =>
+            Results.Ok(await s.SuspectsAsync(await http.SessionAsync(), ToDoc(r), excludeId)));
         api.MapPut("/documents/{id:guid}", async (HttpContext http, Guid id, long rowVersion, DocumentRequest r, BusinessDocumentService s) =>
             Results.Ok(VoucherDto.From(await s.UpdateAsync(await http.SessionAsync(), id, rowVersion, ToDoc(r)))));
 

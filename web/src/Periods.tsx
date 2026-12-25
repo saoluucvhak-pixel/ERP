@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { formatDate, formatMoney } from './money'
-import { get, post, type Period, type Voucher } from './api'
-import { askText } from './ask'
+import { ApiError, get, post, type Period, type Voucher } from './api'
+import { askConfirm, askText } from './ask'
 import { DoneMsg, ErrorBox, Modal } from './common'
 import { navStore } from './nav'
 import { useAction } from './hooks'
@@ -74,7 +74,17 @@ export function PeriodsView() {
               </>}
               {p.status === 'Locked' && <button disabled={busy} onClick={async () => {
                 const reason = await askText('Lý do mở lại kỳ (bắt buộc, được ghi nhật ký):')
-                if (reason) act(() => post(`/periods/${p.id}/reopen`, { reason }), `Đã mở lại kỳ ${p.periodNo}.`)
+                if (!reason) return
+                const done = `Đã mở lại kỳ ${p.periodNo}.`
+                act(async () => {
+                  try { await post(`/periods/${p.id}/reopen`, { reason }) }
+                  catch (e) {
+                    // Kỳ thuộc báo cáo đã phát hành: chỉ mở khi người dùng xác nhận đã biết phải phát hành bản thay thế.
+                    if (!(e instanceof ApiError) || e.code !== 'STATEMENTS_ISSUED') throw e
+                    if (!await askConfirm(`Mở lại kỳ ${p.periodNo} đã có báo cáo phát hành?`, e.message, 'Vẫn mở lại', true)) throw new Error('Chưa mở lại kỳ.')
+                    await post(`/periods/${p.id}/reopen`, { reason, acknowledgeIssued: true })
+                  }
+                }, done)
               }}>Mở lại</button>}
             </td>
           </tr>))}

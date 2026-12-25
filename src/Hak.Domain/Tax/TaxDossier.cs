@@ -78,6 +78,29 @@ public sealed class TaxDossierLine
     public string? SourceNote { get; set; }
 }
 
+/// <summary>
+/// Bản chụp một phụ lục lúc duyệt hồ sơ (hoặc lúc ghi nhận đã nộp, với hồ sơ duyệt trước khi có chức năng này). Chỉ thêm, không sửa, không xóa; trả hồ sơ về nháp rồi duyệt lại thì chụp lần mới.
+/// </summary>
+public sealed class TaxDossierAppendix
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public Guid DossierId { get; set; }
+    /// <summary>Lần chụp thứ mấy của hồ sơ.</summary>
+    public int Round { get; set; }
+    public string AppendixKey { get; set; } = "";
+    public string Code { get; set; } = "";
+    /// <summary>Toàn bộ nội dung phụ lục dạng JSON, đúng như lúc chụp.</summary>
+    public string Content { get; set; } = "";
+    public string ContentHash { get; set; } = "";
+    /// <summary>Vân tay số liệu của tờ khai chính lúc chụp.</summary>
+    public string DossierHash { get; set; } = "";
+    /// <summary>Vân tay chung của tờ khai chính và mọi phụ lục trong lần chụp.</summary>
+    public string PackageHash { get; set; } = "";
+    public DateTime TakenAt { get; set; }
+    public Guid TakenBy { get; set; }
+}
+
 /// <summary>Nhật ký chỉ thêm của hồ sơ: mỗi bước, mỗi lần xuất, kèm vân tay số liệu lúc đó.</summary>
 public sealed class TaxDossierEvent
 {

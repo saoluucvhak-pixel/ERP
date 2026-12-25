@@ -36,6 +36,9 @@ public sealed class BusinessDocumentService(HakDbContext db, AccountingEngine en
         return await engine.UpdateDraftCoreAsync(ctx, voucherId, expectedRowVersion, input, meta);
     }
 
+    /// <summary>Phiếu đã có giống phiếu sắp lưu, xét trên bút toán mà quy tắc định khoản sẽ sinh ra. Chỉ để nhắc, không ghi gì.</summary>
+    public async Task<List<VoucherSuspect>> SuspectsAsync(SessionContext ctx, BusinessDocument doc, Guid? excludeId = null) => await VoucherSuspects.FindAsync(db, ctx, (await PrepareAsync(ctx, doc)).Item1, excludeId);
+
     /// <summary>
     /// Khoản mở để chọn khi lập phiếu. Số còn lại là số nhỏ hơn giữa số mở tại ngày phiếu và số mở hiện tại: phiếu lập lùi ngày không được dùng phần đã thu/chi sau đó
     /// (cùng cách tính với bước kiểm tra khi ghi sổ). Khoản ngoại tệ đi theo màn Ngoại tệ nên không có ở đây.

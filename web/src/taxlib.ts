@@ -1,7 +1,7 @@
 /** Phần không phụ thuộc giao diện của màn Hồ sơ và nghĩa vụ thuế: kỳ khai, nhãn, bước được phép. */
 export const TAX_STATUS: Record<string, string> = { Draft: 'Đang lập', Reviewed: 'Đã soát', Approved: 'Đã duyệt', Submitted: 'Đã ghi nhận nộp', Received: 'Đã tiếp nhận', Accepted: 'Được chấp nhận', Rejected: 'Không chấp nhận', Cancelled: 'Đã hủy' }
 export const TAX_ACTION: Record<string, string> = { Created: 'Lập', Saved: 'Lưu, tính lại', Reviewed: 'Soát', Approved: 'Duyệt', Returned: 'Trả lại', Cancelled: 'Hủy', Submitted: 'Ghi nhận đã nộp', Received: 'Ghi nhận tiếp nhận',
-  Accepted: 'Ghi nhận được chấp nhận', Rejected: 'Ghi nhận không chấp nhận', Exported: 'Xuất', XmlCompared: 'So với tệp XML' }
+  Accepted: 'Ghi nhận được chấp nhận', Rejected: 'Ghi nhận không chấp nhận', Exported: 'Xuất', XmlCompared: 'So với tệp XML', AppendixLocked: 'Khóa phụ lục' }
 export const ENTRY_KIND: Record<string, string> = { Declared: 'Phải nộp', Adjustment: 'Điều chỉnh', Payment: 'Đã nộp', Offset: 'Bù trừ', Refund: 'Hoàn' }
 export const INCOME_KIND: Record<string, string> = { Other: 'Trả ngoài bảng lương', ExemptInSheet: 'Phần miễn thuế trong bảng lương', PriorOrganisation: 'Thu nhập ở tổ chức cũ' }
 /** Mẫu có trong phần mềm và loại kỳ của từng mẫu. */

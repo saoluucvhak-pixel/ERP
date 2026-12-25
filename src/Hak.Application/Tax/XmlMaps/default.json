@@ -1,0 +1,29 @@
+{
+ "key": "default",
+ "source": "Quy ước chung: ô mang tên thẻ ct + mã chỉ tiêu, phụ lục nằm trong thẻ PLuc. Chưa đối chiếu với tệp HTKK thật.",
+ "formIds": [],
+ "tags": {
+  "form": [
+   "maTKhai"
+  ],
+  "version": [
+   "pbanTKhaiXML",
+   "pbanDVu"
+  ],
+  "period": [
+   "kyKKhai"
+  ],
+  "taxCode": [
+   "mst"
+  ],
+  "supplement": [
+   "soLan"
+  ]
+ },
+ "attachments": [
+  "PLuc"
+ ],
+ "codePrefix": "ct",
+ "cells": {},
+ "appendices": []
+}
