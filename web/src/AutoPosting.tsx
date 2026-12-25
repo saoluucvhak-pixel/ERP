@@ -139,14 +139,14 @@ function ClosingSets({ sets, accounts, reload }: { sets: RuleSet[]; accounts: Ac
           {TEMPLATES.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}</select></label>
       </div>
       <p className="muted">Mẫu chỉ điền sẵn biểu mẫu để bạn sửa. Hãy đối chiếu mã tài khoản với chế độ kế toán công ty đang áp dụng (TT99, TT133 hay TT200) trước khi lưu.</p>
-      <table className="grid"><thead><tr><th>Diễn giải</th><th>TK nguồn (đầu số)</th><th>TK đích</th><th>TK đích khi dư Nợ (không bắt buộc)</th><th /></tr></thead><tbody>
+      <div className="scroll"><table className="grid"><thead><tr><th>Diễn giải</th><th>TK nguồn (đầu số)</th><th>TK đích</th><th>TK đích khi dư Nợ (không bắt buộc)</th><th /></tr></thead><tbody>
         {steps.map((s, i) => <tr key={i}>
-          <td><input aria-label="Diễn giải" value={s.description} onChange={e => setStep(i, { description: e.target.value })} style={{ width: '100%' }} /></td>
+          <td><input aria-label="Diễn giải" value={s.description} onChange={e => setStep(i, { description: e.target.value })} style={{ width: '100%', minWidth: 200 }} /></td>
           <td><input aria-label="TK nguồn" value={s.sourcePrefixes} placeholder="VD: 511,515,711" onChange={e => setStep(i, { sourcePrefixes: e.target.value })} /></td>
           <td><AccountSelect accounts={accounts} value={s.targetId} onChange={v => setStep(i, { targetId: v })} ariaLabel="TK đích" /></td>
           <td><AccountSelect accounts={accounts} value={s.debitTargetId} onChange={v => setStep(i, { debitTargetId: v })} ariaLabel="TK đích khi dư Nợ" /></td>
           <td><button disabled={steps.length === 1} onClick={() => setSteps(x => x.filter((_, j) => j !== i))}>Xóa</button></td></tr>)}
-      </tbody></table>
+      </tbody></table></div>
       <div className="form-row" style={{ marginTop: 8 }}>
         <button onClick={() => setSteps(s => [...s, EMPTY_STEP])}>Thêm bước</button>
         <button className="primary" disabled={busy || !valid} onClick={save}>Lưu bộ quy tắc (Nháp)</button>
