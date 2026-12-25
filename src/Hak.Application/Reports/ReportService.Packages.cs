@@ -22,7 +22,7 @@ public sealed record PackageNarrative(Guid Id, string Section, string Title, str
 public sealed record PackagePlan(string Regime, StatementPackageType Type, bool Official, IReadOnlyList<PackageTypeOption> Types, IReadOnlyList<PlannedForm> Items,
     IReadOnlyList<string> Blocking, IReadOnlyList<string> Gaps, IReadOnlyList<string> Hints, IReadOnlyList<PackageNarrative> Narratives, string NarrativesHash);
 public sealed record ReportPackageInfo(Guid Id, string PackageType, string TypeName, bool ToTaxOffice, string Regime, DateOnly FromDate, DateOnly ToDate, IReadOnlyList<string> Gaps,
-    IReadOnlyList<PackageNarrative> Narratives, bool NarrativesIntact, bool NarrativesChanged, string Note, DateTime CreatedAt, string CreatedBy);
+    IReadOnlyList<PackageNarrative> Narratives, bool NarrativesIntact, bool NarrativesChanged, string Note, DateTime CreatedAt, string CreatedBy, PackageIssue? Issue = null);
 
 public sealed record ReportAccount(Guid Id, string Code, string Name);
 
@@ -110,11 +110,12 @@ public sealed partial class ReportService
         var rows = await (from p in db.ReportPackages.AsNoTracking() join u in db.Users on p.CreatedBy equals u.Id where p.CompanyId == ctx.CompanyId orderby p.CreatedAt descending select new { p, u.FullName }).ToListAsync();
         var now = new Dictionary<(DateOnly, DateOnly), string>();
         foreach (var key in rows.Select(r => (r.p.FromDate, r.p.ToDate)).Distinct()) now[key] = HashOf(await NarrativesAsync(ctx.CompanyId, key.FromDate, key.ToDate));
+        var issues = await IssuesAsync(ctx.CompanyId);
         return rows.Select(r =>
         {
             var narratives = JsonSerializer.Deserialize<List<PackageNarrative>>(r.p.NarrativesJson, Json)!;
             return new ReportPackageInfo(r.p.Id, r.p.PackageType, Enum.TryParse<StatementPackageType>(r.p.PackageType, out var t) ? StatementSet.NameOf(t) : "Bộ báo cáo quản trị", r.p.ToTaxOffice, r.p.Regime, r.p.FromDate, r.p.ToDate,
-                JsonSerializer.Deserialize<List<string>>(r.p.GapsJson, Json)!, narratives, Hash(r.p.NarrativesJson) == r.p.NarrativesSha256, now[(r.p.FromDate, r.p.ToDate)] != r.p.NarrativesSha256, r.p.Note, r.p.CreatedAt, r.FullName);
+                JsonSerializer.Deserialize<List<string>>(r.p.GapsJson, Json)!, narratives, Hash(r.p.NarrativesJson) == r.p.NarrativesSha256, now[(r.p.FromDate, r.p.ToDate)] != r.p.NarrativesSha256, r.p.Note, r.p.CreatedAt, r.FullName, issues.GetValueOrDefault(r.p.Id));
         }).ToList();
     }
 
@@ -159,24 +160,26 @@ public sealed partial class ReportService
             ? (last, "So với cùng kỳ năm trước.") : (null, "Cùng kỳ năm trước chưa có trong phần mềm nên chưa có số để so.");
     }
 
-    private async Task<(IReadOnlyList<string> Blocking, IReadOnlyList<string> Gaps, IReadOnlyList<string> Hints)> ReviewPackageAsync(Guid companyId, Regime.RegimeInfo regime, IReadOnlyList<PackageForm> defs, DateOnly from, DateOnly to,
+    /// <summary><c>Points</c> là phần của <c>Gaps</c> chỉ cần giải trình khi phát hành (bảng thuyết minh không áp dụng, chưa có số năm trước); các điểm thiếu còn lại chặn phát hành.</summary>
+    private async Task<(IReadOnlyList<string> Blocking, IReadOnlyList<string> Gaps, IReadOnlyList<string> Hints, IReadOnlyList<string> Points)> ReviewPackageAsync(Guid companyId, Regime.RegimeInfo regime, IReadOnlyList<PackageForm> defs, DateOnly from, DateOnly to,
         StatementPackageType type, bool toTaxOffice, IReadOnlyList<string> withoutComparison, IReadOnlyList<PackageNarrative> narratives)
     {
         var codes = defs.Select(d => d.Code).ToList();
-        if (codes.All(c => StatementSet.SuffixOf(c) is null)) return ([], [], []);   // chỉ mẫu quản trị do công ty tự soạn: không có bộ pháp định để đối chiếu
-        if (regime.Statements is not { } set) return ([$"Phần mềm chưa có bộ mẫu báo cáo tài chính của chế độ {regime.Code}."], [], []);
+        if (codes.All(c => StatementSet.SuffixOf(c) is null)) return ([], [], [], []);   // chỉ mẫu quản trị do công ty tự soạn: không có bộ pháp định để đối chiếu
+        if (regime.Statements is not { } set) return ([$"Phần mềm chưa có bộ mẫu báo cáo tài chính của chế độ {regime.Code}."], [], [], []);
         var (blocking, missing, hints) = set.CheckPackage(codes, type, toTaxOffice);
-        var stop = blocking.ToList(); var gaps = missing.Select(m => $"Thiếu mẫu {m}.").ToList();
+        var stop = blocking.ToList(); var gaps = missing.Select(m => $"Thiếu mẫu {m}.").ToList(); var points = new List<string>();
+        void Point(string text) { gaps.Add(text); points.Add(text); }
         if (await RegimeCrossingAsync(companyId, from, to) is { } crossing) stop.Add(crossing);
 
         // Một bảng con của B09 chưa phải bản thuyết minh: liệt kê bảng còn lại của bộ mẫu đi kèm để người lập chọn hoặc giải thích không áp dụng.
         foreach (var notes in set.FormsOf(type).Where(f => f.Kind == StatementKind.Notes && codes.Any(c => StatementSet.Belongs(c, f))))
             if (ReportLibraryService.CodesFor(regime.Code).Where(c => StatementSet.Belongs(c, notes) && !codes.Contains(c, StringComparer.OrdinalIgnoreCase)).ToList() is { Count: > 0 } tables)
-                gaps.Add($"Thuyết minh chưa chọn bảng {string.Join(", ", tables)}. Không áp dụng thì ghi rõ trong phần lời.");
+                Point($"Thuyết minh chưa chọn bảng {string.Join(", ", tables)}. Không áp dụng thì ghi rõ trong phần lời.");
         if (narratives.Count == 0) gaps.Add("Chưa có phần lời thuyết minh cho đúng kỳ này.");
         else if (narratives.Where(n => n.Status != nameof(ReportNarrativeStatus.Approved)).Select(n => n.Section).ToList() is { Count: > 0 } drafts) gaps.Add($"Phần lời chưa duyệt: {string.Join(", ", drafts)}.");
         if (defs.Where(d => !d.Verified).Select(d => d.Code).ToList() is { Count: > 0 } unverified) gaps.Add($"Mẫu chưa xác minh: {string.Join(", ", unverified)}.");
-        if (withoutComparison.Count > 0) gaps.Add($"Chưa có số so sánh: {string.Join(", ", withoutComparison)}.");
+        if (withoutComparison.Count > 0) Point($"Chưa có số so sánh: {string.Join(", ", withoutComparison)}.");
         var year = await db.FiscalYears.AsNoTracking().Where(f => f.CompanyId == companyId && f.StartDate <= to && f.EndDate >= to).Select(f => new { f.StartDate, f.EndDate }).FirstOrDefaultAsync();
         if (year is null) gaps.Add($"Chưa mở niên độ chứa ngày {to.Vn()}.");
         else if (type is StatementPackageType.InterimFull or StatementPackageType.InterimCondensed)
@@ -186,7 +189,7 @@ public sealed partial class ReportService
         }
         else if (type == StatementPackageType.Annual && (from != year.StartDate || to != year.EndDate)) gaps.Add($"Kỳ không phải trọn niên độ {year.StartDate.Vn()} – {year.EndDate.Vn()}" + (set.InterimFull.Count > 0 ? "; lập giữa niên độ thì chọn bộ giữa niên độ." : "."));
         if (!await PeriodsLockedAsync(companyId, from, to)) gaps.Add("Kỳ kế toán chưa khóa hết.");
-        return (stop, gaps, hints);
+        return (stop, gaps, hints, points);
     }
 
     /// <summary>Kỳ vắt qua ngày chuyển chế độ: xem phân tích thì được, chốt mẫu báo cáo tài chính thì không.</summary>

@@ -12,6 +12,7 @@ public sealed record ReportRunResponse : ReportRun
     public ReportRunResponse(ReportRun run) : base(run) => ResultHash = ReportService.ResultHash(run);
     public string ResultHash { get; }
 }
+public sealed record ReportIssueRequest(string? Fingerprint, string? Reason = null, string? Explanation = null);
 public sealed record NarrativeSaveRequest(NarrativeInput Input, long? RowVersion);
 public sealed record NarrativeOutlineRequest(DateOnly FromDate, DateOnly ToDate, List<NarrativeOutlineItem> Items);
 public sealed record NarrativeCarryRequest(DateOnly SourceFrom, DateOnly SourceTo, DateOnly FromDate, DateOnly ToDate);
@@ -66,6 +67,12 @@ public static class ReportEngineEndpoints
             Results.Ok(await s.PlanPackageAsync(await http.SessionAsync(), r.DefinitionIds ?? [], r.FromDate, r.ToDate, r.Type, r.ToTaxOffice)));
         reports.MapGet("/accounts", async (HttpContext http, DateOnly asOf, ReportService s) => Results.Ok(await s.AccountsAsync(await http.SessionAsync(), asOf)));
         reports.MapGet("/packages", async (HttpContext http, ReportService s) => Results.Ok(await s.PackagesAsync(await http.SessionAsync())));
+        reports.MapGet("/packages/{id:guid}/issue-review", async (HttpContext http, Guid id, ReportService s) => Results.Ok(await s.ReviewIssueAsync(await http.SessionAsync(), id)));
+        reports.MapPost("/packages/{id:guid}/issue", async (HttpContext http, Guid id, ReportIssueRequest r, ReportService s) =>
+        {
+            var i = await s.IssuePackageAsync(await http.SessionAsync(), id, Seen.Require(r.Fingerprint), r.Reason, r.Explanation);
+            return Results.Ok(new { i.Id, i.IssueNo, i.ContentSha256 });
+        });
         reports.MapPost("/snapshots/package", async (HttpContext http, ReportPackageRequest r, ReportService s) =>
         {
             if (string.IsNullOrWhiteSpace(r.ExpectedNarrativesHash))

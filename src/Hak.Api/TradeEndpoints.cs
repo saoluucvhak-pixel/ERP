@@ -116,6 +116,8 @@ public static class TradeEndpoints
             return Results.Ok(new { d.Id, d.Number, value = d.Lines[0].Amount });
         });
         api.MapGet("/invoices/{id:guid}/return-options", async (HttpContext http, Guid id, InvoiceService s) => Results.Ok(await s.ReturnOptionsAsync(await http.SessionAsync(), id)));
+        api.MapPut("/invoices/adjustments/{id:guid}", async (HttpContext http, Guid id, long rowVersion, AdjustmentRequest r, InvoiceService s) => Results.Ok(Dto(await s.UpdateAdjustmentDraftAsync(await http.SessionAsync(), id, rowVersion,
+            new AdjustmentInput(r.OriginalInvoiceId, r.Purpose, r.InvoiceSeries, r.InvoiceNo, r.InvoiceDate, r.PostingDate, r.Description, r.Lines, r.DiscountKind, AdjustmentReason: r.AdjustmentReason)))));
         api.MapPost("/invoices/adjustments", async (HttpContext http, AdjustmentRequest r, InvoiceService s) => Results.Ok(Dto(await s.CreateAdjustmentAsync(await http.SessionAsync(),
             new AdjustmentInput(r.OriginalInvoiceId, r.Purpose, r.InvoiceSeries, r.InvoiceNo, r.InvoiceDate, r.PostingDate, r.Description, r.Lines, r.DiscountKind, AdjustmentReason: r.AdjustmentReason)))));
         api.MapGet("/orders", async (HttpContext http, HakDbContext db, InvoiceKind? kind, OrderStatus? status, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "from")] DateOnly? dateFrom, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "to")] DateOnly? dateTo, string? search, int? page, int? pageSize) =>

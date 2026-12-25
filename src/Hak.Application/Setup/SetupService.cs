@@ -271,13 +271,14 @@ public sealed partial class SetupService(HakDbContext db, AuditService audit, IC
 
     public Task LockPeriodAsync(SessionContext ctx, Guid periodId) => SetPeriodStatusAsync(ctx, periodId, PeriodStatus.Locked, null);
 
-    public Task ReopenPeriodAsync(SessionContext ctx, Guid periodId, string reason)
+    /// <param name="acknowledgeIssued">Người mở đã biết kỳ này nằm trong báo cáo tài chính đã phát hành và sẽ phải phát hành bản thay thế.</param>
+    public Task ReopenPeriodAsync(SessionContext ctx, Guid periodId, string reason, bool acknowledgeIssued = false)
     {
         if (string.IsNullOrWhiteSpace(reason)) throw new DomainException(ErrorCodes.ReasonRequired, "Mở lại kỳ phải ghi rõ lý do.");
-        return SetPeriodStatusAsync(ctx, periodId, PeriodStatus.Open, reason);
+        return SetPeriodStatusAsync(ctx, periodId, PeriodStatus.Open, reason, acknowledgeIssued);
     }
 
-    private async Task SetPeriodStatusAsync(SessionContext ctx, Guid periodId, PeriodStatus target, string? reason)
+    private async Task SetPeriodStatusAsync(SessionContext ctx, Guid periodId, PeriodStatus target, string? reason, bool acknowledgeIssued = false)
     {
         ctx.Require(target == PeriodStatus.Locked ? Permissions.PeriodLock : Permissions.PeriodReopen);
         await db.InTransactionAsync(async () =>
@@ -294,12 +295,17 @@ public sealed partial class SetupService(HakDbContext db, AuditService audit, IC
             }
             if (target == PeriodStatus.Open && await db.RegimeChanges.AnyAsync(c => c.CompanyId == ctx.CompanyId && c.Kind == RegimeChangeKind.Conversion && c.Status == RegimeChangeStatus.Applied && c.EffectiveDate > p.StartDate))
                 throw new DomainException(ErrorCodes.PeriodLocked, "Kỳ này thuộc năm trước ngày chuyển chế độ kế toán; số dư đã là căn cứ chuyển nên không mở lại. Sai sót năm trước điều chỉnh ở năm hiện hành.");
+            // Báo cáo đã phát hành lấy số dư đến ngày cuối kỳ báo cáo, nên mở lại bất kỳ kỳ nào trước đó cũng có thể làm số khác đi.
+            var issued = target != PeriodStatus.Open ? [] : await db.ReportIssues.AsNoTracking()
+                .Where(i => i.CompanyId == ctx.CompanyId && i.ToDate >= p.StartDate && !db.ReportIssues.Any(o => o.ReplacesIssueId == i.Id)).OrderBy(i => i.ToDate).Select(i => new { i.Id, i.IssueNo, i.FromDate, i.ToDate }).ToListAsync();
+            if (issued.Count > 0 && !acknowledgeIssued)
+                throw new DomainException(ErrorCodes.StatementsIssued, $"Kỳ này nằm trong báo cáo tài chính đã phát hành ({string.Join("; ", issued.Select(i => $"lần {i.IssueNo}, kỳ {i.FromDate.Vn()} – {i.ToDate.Vn()}"))}). Mở lại để sửa sổ thì sau đó phải chốt bộ mới và phát hành bản thay thế có lý do.");
             p.Status = target;
             p.LockedAt = target == PeriodStatus.Locked ? clock.UtcNow : null;
             p.LockedBy = target == PeriodStatus.Locked ? ctx.UserId : null;
             p.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, target == PeriodStatus.Locked ? "period.lock" : "period.reopen",
-                "accounting_period", p.Id.ToString(), new { p.StartDate, p.EndDate, reason }, p.RowVersion);
+                "accounting_period", p.Id.ToString(), new { p.StartDate, p.EndDate, reason, issuedStatements = issued.Count == 0 ? null : issued }, p.RowVersion);
             await db.SaveChangesAsync();
         });
     }

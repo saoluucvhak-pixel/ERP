@@ -115,7 +115,7 @@ public sealed class ReportSnapshot
 
 /// <summary>
 /// Một lần chốt trọn bộ báo cáo, bất biến như từng kết quả đã chốt: loại bộ, nơi nhận, phần lời thuyết minh đúng phiên bản lúc chốt và những điểm còn thiếu để phát hành.
-/// Phần mềm chưa có quy trình phát hành hay nộp, nên mọi bộ ở đây đều là bản chốt nội bộ.
+/// Bản thân bộ chốt luôn là bản nội bộ; muốn dùng chính thức phải có một <see cref="ReportIssue"/> phát hành đúng bộ này.
 /// </summary>
 public sealed class ReportPackage
 {
@@ -135,4 +135,29 @@ public sealed class ReportPackage
     public string Note { get; set; } = "";
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
+}
+
+/// <summary>
+/// Một lần phát hành chính thức một bộ đã chốt, chỉ ghi thêm. Đánh số theo công ty, loại bộ và kỳ. Muốn sửa thì phát hành bản sau (<see cref="ReplacesIssueId"/>) kèm lý do;
+/// bản trước giữ nguyên. Bản đang hiệu lực là bản chưa bị bản nào thay thế. Phát hành không có nghĩa là đã ký số hay đã nộp cơ quan nhà nước.
+/// </summary>
+public sealed class ReportIssue
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public Guid PackageId { get; set; }
+    public int IssueNo { get; set; }
+    public string PackageType { get; set; } = "";
+    public DateOnly FromDate { get; set; }
+    public DateOnly ToDate { get; set; }
+    /// <summary>Mã băm chung của mọi báo cáo và phần lời trong bộ (<c>ReportService.ContentHash</c>).</summary>
+    public string ContentSha256 { get; set; } = "";
+    public Guid? ReplacesIssueId { get; set; }
+    /// <summary>Lý do thay thế; bắt buộc khi có <see cref="ReplacesIssueId"/>.</summary>
+    public string? Reason { get; set; }
+    /// <summary>Các điểm phải giải trình lúc phát hành (JSON) và lời giải trình.</summary>
+    public string PointsJson { get; set; } = "[]";
+    public string Explanation { get; set; } = "";
+    public DateTime IssuedAt { get; set; }
+    public Guid IssuedBy { get; set; }
 }

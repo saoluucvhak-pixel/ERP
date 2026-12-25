@@ -103,12 +103,18 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                       ?? throw new DomainException(ErrorCodes.NotFound, "Hóa đơn không tồn tại.");
             RowVersionCheck.Require(expectedRowVersion, inv.RowVersion, $"Hóa đơn {inv.Number}");
             if (inv.Status != InvoiceStatus.Draft) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} không còn là nháp; hóa đơn đã ghi sổ thì điều chỉnh, thay thế hoặc đảo.");
-            if (inv.Purpose != InvoicePurpose.Normal || inv.ReplacesInvoiceId is not null)
-                throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} là hóa đơn điều chỉnh hoặc thay thế, tính từ hóa đơn gốc; hủy nháp rồi lập lại từ hóa đơn gốc.");
-            if (input.Kind != inv.Kind || input.ReplacesInvoiceId is not null) throw new DomainException(ErrorCodes.ValidationFailed, "Không đổi được chiều mua / bán hay loại của hóa đơn; hãy hủy và lập hóa đơn mới.");
-            var issued = await db.EInvoiceDocuments.Where(d => d.InvoiceId == inv.Id && d.CompanyId == ctx.CompanyId).ToListAsync();
-            if (issued.Any(d => d.Status != Hak.Domain.Tax.EInvoiceDocStatus.Rejected))
-                throw new DomainException(ErrorCodes.InvalidStateTransition, "Hóa đơn đang phát hành hoặc đã phát hành điện tử; đối soát kết quả trước, nội dung đã gửi không được sửa.");
+            if (inv.Purpose != InvoicePurpose.Normal)
+                throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} là hóa đơn điều chỉnh hoặc trả hàng; sửa ở form điều chỉnh của hóa đơn gốc.");
+            if (input.Kind != inv.Kind || input.ReplacesInvoiceId is { } other && other != inv.ReplacesInvoiceId) throw new DomainException(ErrorCodes.ValidationFailed, "Không đổi được chiều mua / bán hay loại của hóa đơn; hãy hủy và lập hóa đơn mới.");
+            if (inv.ReplacesInvoiceId is { } originalId)
+            {
+                // Hóa đơn thay thế giữ liên kết với hóa đơn gốc; lượng nguồn tính chung một lần với hóa đơn gốc (SourceHolds) nên sửa nháp không giải phóng cũng không giữ thêm.
+                input = input with { ReplacesInvoiceId = originalId };
+                var original = await db.CommercialInvoices.AsNoTracking().FirstAsync(i => i.Id == originalId);
+                if (original.Status != InvoiceStatus.Posted) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn gốc {original.Number} không còn ở trạng thái đã ghi sổ; hủy bản nháp thay thế này.");
+                if (input.PostingDate < original.PostingDate || input.InvoiceDate < original.InvoiceDate) throw new DomainException(ErrorCodes.ValidationFailed, "Ngày lập và ngày hạch toán hóa đơn thay thế không được trước hóa đơn gốc.");
+            }
+            var issued = await EditableEInvoicesAsync(inv);
             var (next, fy, overrides) = await BuildAsync(ctx, input, inv);
             if (inv.PostingDate < fy.StartDate || inv.PostingDate > fy.EndDate)
                 throw new DomainException(ErrorCodes.ValidationFailed, "Không chuyển hóa đơn sang năm tài chính khác (số chứng từ theo năm).");
@@ -125,10 +131,18 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
         });
     }
 
+    /// <summary>Các lần phát hành điện tử của hóa đơn nháp; chỉ sửa được khi mọi lần đều bị từ chối.</summary>
+    private async Task<List<Hak.Domain.Tax.EInvoiceDocument>> EditableEInvoicesAsync(CommercialInvoice inv)
+    {
+        var issued = await db.EInvoiceDocuments.Where(d => d.InvoiceId == inv.Id && d.CompanyId == inv.CompanyId).ToListAsync();
+        return issued.All(d => d.Status == Hak.Domain.Tax.EInvoiceDocStatus.Rejected) ? issued
+            : throw new DomainException(ErrorCodes.InvalidStateTransition, "Hóa đơn đang phát hành hoặc đã phát hành điện tử; đối soát kết quả trước, nội dung đã gửi không được sửa.");
+    }
+
     private static object Snapshot(CommercialInvoice i) => new
     {
-        i.PartnerId, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PostingDate, i.DueDate, i.Currency, i.ExchangeRate, i.Description, i.PaymentDiscountPercent, i.PaymentDiscountDays,
-        lines = i.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.StockDocumentId, l.StockLineNo, l.StockQuantity, l.BasisQuantity, l.UnitPrice, l.Amount, l.VatRate, l.VatAmount, l.AccountId }).ToList(),
+        i.PartnerId, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PostingDate, i.DueDate, i.Currency, i.ExchangeRate, i.Description, i.PaymentDiscountPercent, i.PaymentDiscountDays, i.DiscountKind, i.AdjustmentReason,
+        lines = i.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.AdjustsLineNo, l.StockDocumentId, l.StockLineNo, l.StockQuantity, l.BasisQuantity, l.UnitPrice, l.Amount, l.VatRate, l.VatAmount, l.AccountId }).ToList(),
     };
 
     private async Task AuditOverridesAsync(SessionContext ctx, CommercialInvoice inv, List<string> documents)

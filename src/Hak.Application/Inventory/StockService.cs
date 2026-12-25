@@ -317,6 +317,28 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
         });
     }
 
+    /// <summary>
+    /// Đổi số lượng một dòng của phiếu trả hàng còn nháp, do hóa đơn trả hàng nháp gắn với phiếu gọi (người dùng sửa hóa đơn, phiếu đổi theo). Dòng đã đo độ khô hoặc đã kiểm nghiệm thì không đổi được.
+    /// Giới hạn "không trả quá số đã bán, đã mua" do bên gọi kiểm tra trong cùng giao dịch.
+    /// </summary>
+    internal async Task ChangeReturnQuantityAsync(SessionContext ctx, Guid documentId, int lineNo, decimal quantity, decimal? amount)
+    {
+        var doc = await db.StockDocuments.Include(d => d.Lines).FirstOrDefaultAsync(d => d.Id == documentId && d.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Phiếu kho trả hàng không tồn tại.");
+        var line = doc.Lines.FirstOrDefault(l => l.LineNo == lineNo && l.SourceInvoiceId is not null) ?? throw new DomainException(ErrorCodes.ValidationFailed, $"Phiếu {doc.Number} không lập từ hóa đơn gốc; đổi số lượng trên phiếu.");
+        if (doc.Status != StockDocumentStatus.Draft) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {doc.Number} không còn là nháp; số lượng trả phải bằng số trên phiếu.");
+        if (quantity <= 0 || !MoneyMath.HasAtMostDecimals(quantity, MoneyMath.StorageScale)) throw new DomainException(ErrorCodes.ValidationFailed, "Số lượng trả lại phải lớn hơn 0, tối đa 4 chữ số thập phân.");
+        if (await db.StockMeasurements.AnyAsync(m => m.DocumentId == doc.Id && m.LineNo == lineNo && m.SupersededAt == null)
+            || await (from l in db.GoodsInspectionLines join i in db.GoodsInspections on l.InspectionId equals i.Id where i.StockDocumentId == doc.Id && l.StockLineNo == lineNo && !i.IsCancelled select l.Id).AnyAsync())
+            throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {doc.Number} dòng {lineNo} đã đo độ khô hoặc đã kiểm nghiệm theo số lượng cũ; hủy hóa đơn và phiếu rồi lập lại.");
+        var before = Snapshot(doc);
+        line.Quantity = quantity;
+        if (amount is not null) line.Amount = amount;
+        doc.CreatedBy = ctx.UserId;
+        doc.RowVersion++;
+        await audit.AppendAsync(ctx.CompanyId, ctx, "stock.update", "stock_document", doc.Id.ToString(), new { doc.Number, before, after = Snapshot(doc), by = "invoice.adjustment.update" }, doc.RowVersion);
+        await db.SaveChangesAsync();
+    }
+
     private static object Snapshot(StockDocument d) => new
     {
         d.WarehouseId, d.ToWarehouseId, d.DocumentDate, d.PostingDate, d.PartnerId, d.Description,

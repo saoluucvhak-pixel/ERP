@@ -193,6 +193,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Hak.Domain.Printing.PrintLogo> PrintLogos => Set<Hak.Domain.Printing.PrintLogo>();
     public DbSet<Hak.Domain.Printing.PrintPreference> PrintPreferences => Set<Hak.Domain.Printing.PrintPreference>();
     public DbSet<Hak.Domain.Reports.ReportPackage> ReportPackages => Set<Hak.Domain.Reports.ReportPackage>();
+    public DbSet<Hak.Domain.Reports.ReportIssue> ReportIssues => Set<Hak.Domain.Reports.ReportIssue>();
     public DbSet<Hak.Domain.Reports.ReportSnapshot> ReportSnapshots => Set<Hak.Domain.Reports.ReportSnapshot>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -1149,6 +1150,16 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasIndex(x => new { x.CompanyId, x.ToDate });
             e.Property(x => x.PackageType).HasMaxLength(30);
             e.Property(x => x.Regime).HasMaxLength(50);
+        });
+        b.Entity<Hak.Domain.Reports.ReportIssue>(e =>
+        {
+            e.HasIndex(x => x.PackageId).IsUnique();
+            e.HasIndex(x => x.ReplacesIssueId).IsUnique();   // một bản chỉ bị thay thế một lần
+            e.HasIndex(x => new { x.CompanyId, x.PackageType, x.FromDate, x.ToDate, x.IssueNo }).IsUnique();
+            e.HasOne<Hak.Domain.Reports.ReportPackage>().WithMany().HasForeignKey(x => x.PackageId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Hak.Domain.Reports.ReportIssue>().WithMany().HasForeignKey(x => x.ReplacesIssueId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.PackageType).HasMaxLength(30);
+            e.Property(x => x.ContentSha256).HasMaxLength(64);
         });
         b.Entity<Hak.Domain.Reports.ReportSnapshot>(e =>
         {

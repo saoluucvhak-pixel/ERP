@@ -44,6 +44,7 @@ internal static class Seen
     public static string Require(string? fingerprint) => string.IsNullOrWhiteSpace(fingerprint)
         ? throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.ValidationFailed, "Phải xem trước số liệu rồi mới ghi sổ.") : fingerprint;
 }
+public sealed record ReopenPeriodRequest(string Reason, bool AcknowledgeIssued = false);
 public sealed record VoucherPickRequest(List<Guid>? Ids);
 public sealed record ReverseRequest(DateOnly ReversalDate, string Reason);
 
@@ -166,7 +167,7 @@ public static class Endpoints
         api.MapPost("/periods/{id:guid}/lock-checked", async (HttpContext http, Guid id, [Microsoft.AspNetCore.Mvc.FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] LockPeriodRequest? r, Hak.Application.Setup.PeriodCloseChecklistService s) => { await s.LockCheckedAsync(await http.SessionAsync(), id, r?.Confirmations, r?.Fingerprint); return Results.NoContent(); });
         // Khóa kỳ luôn đi qua bảng kiểm đóng kỳ (không còn đường khóa thẳng bỏ qua lỗi chặn).
         api.MapPost("/periods/{id:guid}/lock", async (HttpContext http, Guid id, [Microsoft.AspNetCore.Mvc.FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] LockPeriodRequest? r, Hak.Application.Setup.PeriodCloseChecklistService s) => { await s.LockCheckedAsync(await http.SessionAsync(), id, r?.Confirmations, r?.Fingerprint); return Results.NoContent(); });
-        api.MapPost("/periods/{id:guid}/reopen", async (HttpContext http, Guid id, ReasonRequest r, SetupService s) => { await s.ReopenPeriodAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
+        api.MapPost("/periods/{id:guid}/reopen", async (HttpContext http, Guid id, ReopenPeriodRequest r, SetupService s) => { await s.ReopenPeriodAsync(await http.SessionAsync(), id, r.Reason, r.AcknowledgeIssued); return Results.NoContent(); });
 
         api.MapGet("/accounts", async (HttpContext http, HakDbContext db) =>
         {

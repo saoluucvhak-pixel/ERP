@@ -6586,6 +6586,89 @@ namespace Hak.Data.Postgres.Migrations
                     b.ToTable("report_definitions");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Reports.ReportIssue", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<string>("ContentSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("content_sha256");
+
+                    b.Property<string>("Explanation")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("explanation");
+
+                    b.Property<DateOnly>("FromDate")
+                        .HasColumnType("date")
+                        .HasColumnName("from_date");
+
+                    b.Property<int>("IssueNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("issue_no");
+
+                    b.Property<DateTime>("IssuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("issued_at");
+
+                    b.Property<Guid>("IssuedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("issued_by");
+
+                    b.Property<Guid>("PackageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("package_id");
+
+                    b.Property<string>("PackageType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("package_type");
+
+                    b.Property<string>("PointsJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("points_json");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid?>("ReplacesIssueId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("replaces_issue_id");
+
+                    b.Property<DateOnly>("ToDate")
+                        .HasColumnType("date")
+                        .HasColumnName("to_date");
+
+                    b.HasKey("Id")
+                        .HasName("pk_report_issues");
+
+                    b.HasIndex("PackageId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_report_issues_package_id");
+
+                    b.HasIndex("ReplacesIssueId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_report_issues_replaces_issue_id");
+
+                    b.HasIndex("CompanyId", "PackageType", "FromDate", "ToDate", "IssueNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_report_issues_company_id_package_type_from_date_to_date_iss~");
+
+                    b.ToTable("report_issues");
+                });
+
             modelBuilder.Entity("Hak.Domain.Reports.ReportLine", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12462,6 +12545,22 @@ namespace Hak.Data.Postgres.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_report_checks_report_definitions_definition_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Reports.ReportIssue", b =>
+                {
+                    b.HasOne("Hak.Domain.Reports.ReportPackage", null)
+                        .WithMany()
+                        .HasForeignKey("PackageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_report_issues_report_packages_package_id");
+
+                    b.HasOne("Hak.Domain.Reports.ReportIssue", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacesIssueId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_report_issues_report_issues_replaces_issue_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Reports.ReportLine", b =>

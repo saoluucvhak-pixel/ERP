@@ -12,7 +12,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Application.Trade;
 
 /// <summary>One line of a sales adjustment invoice. Return lines point at a return receipt; Discount/Increase lines carry an amount.</summary>
-public sealed record AdjustmentLineInput(int OriginalLineNo, Guid? ReturnReceiptId = null, int? ReturnReceiptLineNo = null, decimal? Amount = null, string? Description = null);
+public sealed record AdjustmentLineInput(int OriginalLineNo, Guid? ReturnReceiptId = null, int? ReturnReceiptLineNo = null, decimal? Amount = null, string? Description = null,
+    /// <summary>Chỉ khi sửa hóa đơn trả hàng nháp: số lượng trả mới. Phiếu kho trả hàng nháp gắn với dòng được sửa theo trong cùng giao dịch. Để trống thì giữ số lượng của phiếu.</summary>
+    decimal? ReturnQuantity = null);
 
 /// <param name="DiscountKind">Chỉ với Purpose = Discount: chiết khấu thương mại hay giảm giá hàng bán (mặc định giảm giá hàng bán). Hai loại hạch toán vào TK khác nhau và báo cáo riêng.</param>
 public sealed record AdjustmentInput(Guid OriginalInvoiceId, InvoicePurpose Purpose, string InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, DateOnly PostingDate,
@@ -51,23 +53,27 @@ public sealed partial class InvoiceService
     {
         ctx.Require(Permissions.InvoiceDocument);
         var (orig, line) = await OriginalLineAsync(ctx, originalInvoiceId, originalLineNo);
-        if (line.StockDocumentId is not { } issueId) throw new DomainException(ErrorCodes.ValidationFailed, "Dòng hóa đơn gốc không gắn phiếu xuất; dùng điều chỉnh giảm giá thay vì trả hàng.");
+        if (line.StockDocumentId is null) throw new DomainException(ErrorCodes.ValidationFailed, "Dòng hóa đơn gốc không gắn phiếu xuất; dùng điều chỉnh giảm giá thay vì trả hàng.");
         if (quantity <= 0) throw new DomainException(ErrorCodes.ValidationFailed, "Số lượng trả lại phải lớn hơn 0.");
         await SalesApprovalService.EnsureReturnWithinSoldAsync(db, ctx.CompanyId, orig.Id, originalLineNo, quantity, null, $"Dòng {originalLineNo}");
         await RequireAdjustmentApprovalAsync(ctx, orig.Id, originalLineNo, AdjustmentKind.Return, await SalesApprovalService.ReturnUsedAsync(db, orig.Id, originalLineNo) + quantity);
 
-        var issue = await db.StockDocuments.AsNoTracking().Include(d => d.Lines).FirstAsync(d => d.Id == issueId);
-        var issueLine = issue.Lines.Single(l => l.LineNo == line.StockLineNo);
-        var movement = await db.StockMovements.AsNoTracking().SingleAsync(m => m.DocumentId == issueId && m.LineNo == issueLine.LineNo && m.Quantity < 0);
-        var valuation = await db.StockValuations.AsNoTracking().Where(v => v.MovementId == movement.Id && v.VoidedAt == null).Select(v => (decimal?)v.Value).FirstOrDefaultAsync()
-                        ?? throw new DomainException(ErrorCodes.CostingPending, $"Phiếu xuất {issue.Number} chưa được tính giá (bình quân cuối tháng); tính giá trước khi nhận hàng trả lại.");
-        var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
-        var dp = await db.Currencies.Where(c => c.Code == company.FunctionalCurrency).Select(c => c.DecimalPlaces).FirstAsync();
-        var value = quantity == issueLine.Quantity ? -valuation : MoneyMath.Round(-valuation * quantity / issueLine.Quantity, dp);
-
+        var (issue, issueLine, value) = await ReturnCostAsync(ctx.CompanyId, line, quantity);
         return await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Receipt, warehouseId ?? issue.WarehouseId, date, date,
             description ?? $"Hàng bán bị trả lại theo HĐ {orig.InvoiceSeries}/{orig.InvoiceNo}",
             [new StockLineInput(issueLine.ItemId, quantity, value, issueLine.CounterAccountId, $"Trả lại từ {issue.Number}", SourceInvoiceId: orig.Id, SourceInvoiceLineNo: originalLineNo)], PartnerId: orig.PartnerId));
+    }
+
+    /// <summary>Giá vốn của <paramref name="quantity"/> hàng bán trả lại, theo đúng giá trị phiếu xuất gốc đã ghi.</summary>
+    private async Task<(StockDocument Issue, StockDocumentLine Line, decimal Value)> ReturnCostAsync(Guid companyId, CommercialInvoiceLine line, decimal quantity)
+    {
+        var issue = await db.StockDocuments.AsNoTracking().Include(d => d.Lines).FirstAsync(d => d.Id == line.StockDocumentId);
+        var issueLine = issue.Lines.Single(l => l.LineNo == line.StockLineNo);
+        var movement = await db.StockMovements.AsNoTracking().SingleAsync(m => m.DocumentId == issue.Id && m.LineNo == issueLine.LineNo && m.Quantity < 0);
+        var valuation = await db.StockValuations.AsNoTracking().Where(v => v.MovementId == movement.Id && v.VoidedAt == null).Select(v => (decimal?)v.Value).FirstOrDefaultAsync()
+                        ?? throw new DomainException(ErrorCodes.CostingPending, $"Phiếu xuất {issue.Number} chưa được tính giá (bình quân cuối tháng); tính giá trước khi nhận hàng trả lại.");
+        var dp = await (from c in db.Companies join x in db.Currencies on c.FunctionalCurrency equals x.Code where c.Id == companyId select x.DecimalPlaces).FirstAsync();
+        return (issue, issueLine, quantity == issueLine.Quantity ? -valuation : MoneyMath.Round(-valuation * quantity / issueLine.Quantity, dp));
     }
 
     /// <summary>
@@ -100,117 +106,177 @@ public sealed partial class InvoiceService
     public async Task<CommercialInvoice> CreateAdjustmentAsync(SessionContext ctx, AdjustmentInput input)
     {
         ctx.Require(Permissions.InvoiceDocument);
-        if (input.Purpose == InvoicePurpose.Normal) throw new DomainException(ErrorCodes.ValidationFailed, "Dùng chức năng lập hóa đơn thường.");
-        if (input.Lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Hóa đơn điều chỉnh chưa có dòng.");
-        if (string.IsNullOrWhiteSpace(input.InvoiceNo) || string.IsNullOrWhiteSpace(input.InvoiceSeries))
-            throw new DomainException(ErrorCodes.ValidationFailed, "Phải nhập ký hiệu và số hóa đơn điều chỉnh.");
         return await db.InTransactionAsync(async () =>
         {
-            var orig = await db.CommercialInvoices.AsNoTracking().Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == input.OriginalInvoiceId && i.CompanyId == ctx.CompanyId)
-                       ?? throw new DomainException(ErrorCodes.NotFound, "Hóa đơn gốc không tồn tại.");
-            if (orig.Purpose != InvoicePurpose.Normal || orig.Status != InvoiceStatus.Posted)
-                throw new DomainException(ErrorCodes.ValidationFailed, "Chỉ điều chỉnh hóa đơn thường đã ghi sổ.");
-            var purchase = orig.Kind == InvoiceKind.Purchase;
-            await CheckDuplicateAsync(ctx.CompanyId, orig.Kind, orig.PartnerId, input.InvoiceSeries.Trim(), input.InvoiceNo.Trim(), null);
-            var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
-            var (_, rate, curDp, funcDp) = await CurrencyAsync(company, orig.Currency, orig.ExchangeRate);
-            var fy = await db.FiscalYears.AsNoTracking().FirstOrDefaultAsync(f => f.CompanyId == ctx.CompanyId && f.StartDate <= input.PostingDate && f.EndDate >= input.PostingDate)
-                     ?? throw new DomainException(ErrorCodes.FiscalYearNotFound, $"Không có năm tài chính chứa ngày {input.PostingDate.Vn()}.");
-
-            var inv = new CommercialInvoice
+            var (inv, orig, fy) = await BuildAdjustmentAsync(ctx, input, null);
+            inv.Number = await NextNumberAsync(ctx.CompanyId, fy, (orig.Kind == InvoiceKind.Purchase, input.Purpose) switch
             {
-                Id = Ids.New(), CompanyId = ctx.CompanyId, Kind = orig.Kind, Purpose = input.Purpose, AdjustsInvoiceId = orig.Id,
-                InvoiceSeries = input.InvoiceSeries.Trim(), InvoiceNo = input.InvoiceNo.Trim(), InvoiceDate = input.InvoiceDate, PostingDate = input.PostingDate,
-                PartnerId = orig.PartnerId, Currency = orig.Currency, ExchangeRate = orig.ExchangeRate, Description = input.Description.Trim(),
-                AdjustmentReason = ResolveAdjustmentReason(input),
-                DiscountKind = input.Purpose == InvoicePurpose.Discount ? input.DiscountKind ?? Hak.Domain.Trade.DiscountKind.Allowance : null,
-                CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1,
-                Number = await NextNumberAsync(ctx.CompanyId, fy, (purchase, input.Purpose) switch
-                {
-                    (false, InvoicePurpose.Return) => "HDTL", (false, InvoicePurpose.Discount) => "HDGG", (false, _) => "HDDT",
-                    (true, InvoicePurpose.Return) => "HMTL", (true, InvoicePurpose.Discount) => "HMGG", (true, _) => "HMDT",
-                }),
-            };
-            var n = 0;
-            foreach (var l in input.Lines)
-            {
-                var ol = orig.Lines.FirstOrDefault(x => x.LineNo == l.OriginalLineNo)
-                         ?? throw new DomainException(ErrorCodes.NotFound, $"Hóa đơn gốc không có dòng {l.OriginalLineNo}.");
-                var line = new CommercialInvoiceLine
-                {
-                    Id = Ids.New(), InvoiceId = inv.Id, CompanyId = ctx.CompanyId, LineNo = ++n, AdjustsLineNo = ol.LineNo, ItemId = ol.ItemId,
-                    AccountId = ol.AccountId, VatRate = ol.VatRate, Description = l.Description,
-                };
-                if (input.Purpose == InvoicePurpose.Return)
-                {
-                    if (l.ReturnReceiptId is not { } rid || l.ReturnReceiptLineNo is not { } rln)
-                        throw new DomainException(ErrorCodes.ValidationFailed, purchase ? $"Dòng {n}: trả hàng mua phải gắn phiếu xuất trả nhà cung cấp." : $"Dòng {n}: trả hàng phải gắn phiếu nhập hàng trả lại.");
-                    var receipt = await db.StockDocuments.AsNoTracking().Include(d => d.Lines).FirstOrDefaultAsync(d => d.Id == rid && d.CompanyId == ctx.CompanyId)
-                                  ?? throw new DomainException(ErrorCodes.NotFound, $"Dòng {n}: phiếu kho trả lại không tồn tại.");
-                    var expectedType = purchase ? StockDocumentType.Issue : StockDocumentType.Receipt;
-                    var statusOk = purchase ? receipt.Status is StockDocumentStatus.Draft or StockDocumentStatus.Posted : receipt.Status == StockDocumentStatus.Draft;
-                    if (receipt.Type != expectedType || !statusOk || receipt.PartnerId != orig.PartnerId)
-                        throw new DomainException(ErrorCodes.ValidationFailed, purchase
-                            ? $"Dòng {n}: phải là phiếu xuất trả hàng (nháp hoặc đã ghi sổ) của cùng nhà cung cấp."
-                            : $"Dòng {n}: phải là phiếu nhập hàng trả lại (nháp) của cùng khách hàng.");
-                    var rl = receipt.Lines.FirstOrDefault(x => x.LineNo == rln)
-                             ?? throw new DomainException(ErrorCodes.NotFound, $"Dòng {n}: phiếu {receipt.Number} không có dòng {rln}. Tải lại danh sách và chọn lại dòng phiếu.");
-                    if (rl.SourceInvoiceId is { } si && (si != orig.Id || rl.SourceInvoiceLineNo != ol.LineNo))
-                        throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: phiếu {receipt.Number} dòng {rln} được lập cho dòng hóa đơn khác{(si == orig.Id ? $" (dòng {rl.SourceInvoiceLineNo})" : "")}, không gắn với dòng {ol.LineNo}.");
-                    if (rl.ItemId != ol.ItemId) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: vật tư trả lại khác vật tư trên hóa đơn gốc.");
-                    if (await db.CommercialInvoiceLines.AnyAsync(x => x.CompanyId == ctx.CompanyId && x.StockDocumentId == receipt.Id && x.StockLineNo == rl.LineNo
-                            && db.CommercialInvoices.Any(i => i.Id == x.InvoiceId && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted))))
-                        throw new DomainException(ErrorCodes.OverInvoiced, $"Dòng {n}: phiếu {receipt.Number} đã gắn với hóa đơn khác.");
-                    if (inv.Lines.Any(x => x.StockDocumentId == receipt.Id && x.StockLineNo == rl.LineNo))
-                        throw new DomainException(ErrorCodes.OverInvoiced, $"Dòng {n}: phiếu {receipt.Number} dòng {rl.LineNo} đã có ở dòng khác của hóa đơn này.");
-                    // Phiếu của chính hóa đơn này (đã có hoặc đang dựng) được tính một lần bằng số lượng trong bộ nhớ, không cộng lại từ cơ sở dữ liệu.
-                    var own = inv.Lines.Where(x => x.AdjustsLineNo == ol.LineNo).ToList();
-                    var skip = own.Where(x => x.StockDocumentId is not null && x.StockLineNo is not null).Select(x => (x.StockDocumentId!.Value, x.StockLineNo!.Value)).Append((receipt.Id, rl.LineNo)).ToList();
-                    await SalesApprovalService.EnsureReturnWithinSoldAsync(db, ctx.CompanyId, orig.Id, ol.LineNo, own.Sum(x => x.StockQuantity ?? 0) + rl.Quantity, skip, $"Dòng {n}");
-                    line.StockDocumentId = receipt.Id;
-                    line.StockLineNo = rl.LineNo;
-                    line.StockQuantity = rl.Quantity;
-                    line.Basis = ol.Basis;
-                    line.UnitPrice = ol.UnitPrice;
-                    // Hàng trả lại giảm doanh thu đúng bằng số đã ghi (sau chiết khấu trên hóa đơn): mang theo tỷ lệ chiết khấu của dòng gốc;
-                    // chiết khấu nhập bằng số tiền thì chia theo tỷ lệ số lượng (BDMT) trả lại.
-                    line.DiscountPercent = ol.DiscountPercent;
-                    // Goods returned to a supplier are not re-measured: their BDMT is the original line's BDMT pro rata (company decision 16/10/2026).
-                    line.BasisQuantity = ol.Basis != PricingBasis.Bdmt ? rl.Quantity
-                        : purchase ? DrynessCalculator.ProRata(ol.BasisQuantity, ol.StockQuantity!.Value, rl.Quantity)
-                        : await ActiveBdmtAsync(ctx.CompanyId, receipt.Id, receipt.Number, rl.LineNo);
-                    if (ol.DiscountPercent is null && ol.DiscountAmount > 0 && ol.BasisQuantity > 0)
-                        line.DiscountAmount = line.BasisQuantity == ol.BasisQuantity ? ol.DiscountAmount : MoneyMath.Round(ol.DiscountAmount * line.BasisQuantity / ol.BasisQuantity, curDp);
-                    Price(line, rate, curDp, funcDp);
-                }
-                else
-                {
-                    if (l.Amount is not { } amt || amt <= 0 || !MoneyMath.HasAtMostDecimals(amt, curDp))
-                        throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: số tiền điều chỉnh phải lớn hơn 0, tối đa {curDp} chữ số thập phân.");
-                    line.Basis = PricingBasis.Quantity;
-                    line.BasisQuantity = 1;
-                    line.UnitPrice = amt;
-                    Price(line, rate, curDp, funcDp);
-                    if (input.Purpose == InvoicePurpose.Discount)
-                    {
-                        // Các dòng cùng dòng gốc đang dựng trong hóa đơn này chưa nằm trong cơ sở dữ liệu nên phải cộng thêm.
-                        var pending = inv.Lines.Where(x => x.AdjustsLineNo == ol.LineNo).Sum(x => x.FunctionalAmount);
-                        var discounted = await AdjustedAmountAsync(orig.Id, ol.LineNo, InvoicePurpose.Discount);
-                        var already = discounted + await AdjustedAmountAsync(orig.Id, ol.LineNo, InvoicePurpose.Return) + pending;
-                        var ceiling = ol.FunctionalAmount + await PostedIncreaseAsync(db, orig.Id, ol.LineNo);   // giá trị dòng gốc đã điều chỉnh tăng giá / sửa sai doanh thu
-                        if (already + line.FunctionalAmount > ceiling)
-                            throw new DomainException(ErrorCodes.OverInvoiced, $"Dòng {n}: tổng giảm trừ {already + line.FunctionalAmount} vượt giá trị dòng hóa đơn gốc đã điều chỉnh {ceiling}.");
-                        if (!purchase && !input.UnderAgreement) await RequireAdjustmentApprovalAsync(ctx, orig.Id, ol.LineNo, AdjustmentKind.Discount, discounted + pending + line.FunctionalAmount);
-                    }
-                }
-                inv.Lines.Add(line);
-            }
+                (false, InvoicePurpose.Return) => "HDTL", (false, InvoicePurpose.Discount) => "HDGG", (false, _) => "HDDT",
+                (true, InvoicePurpose.Return) => "HMTL", (true, InvoicePurpose.Discount) => "HMGG", (true, _) => "HMDT",
+            });
             db.CommercialInvoices.Add(inv);
             await audit.AppendAsync(ctx.CompanyId, ctx, "invoice.adjustment.create", "invoice", inv.Id.ToString(),
                 new { inv.Number, inv.Purpose, original = orig.Number, total = inv.Lines.Sum(x => x.FunctionalAmount + x.VatAmount) });
             await db.SaveChangesAsync();
             return inv;
         });
+    }
+
+    /// <summary>
+    /// Sửa hóa đơn điều chỉnh hoặc trả hàng còn nháp: giữ ID, số nội bộ, hóa đơn gốc và loại điều chỉnh; tính lại mọi giới hạn (đã trả, đã giảm, phạm vi duyệt) sau khi loại chính bản nháp này ra.
+    /// Bản sinh từ quyết toán chiết khấu thương mại không sửa ở đây vì số tiền đã chốt theo bảng kê nguồn. Người sửa thành người lập.
+    /// </summary>
+    public async Task<CommercialInvoice> UpdateAdjustmentDraftAsync(SessionContext ctx, Guid invoiceId, long expectedRowVersion, AdjustmentInput input)
+    {
+        ctx.Require(Permissions.InvoiceDocument);
+        return await db.InTransactionAsync(async () =>
+        {
+            var inv = await db.CommercialInvoices.Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == ctx.CompanyId)
+                      ?? throw new DomainException(ErrorCodes.NotFound, "Hóa đơn không tồn tại.");
+            RowVersionCheck.Require(expectedRowVersion, inv.RowVersion, $"Hóa đơn {inv.Number}");
+            if (inv.Status != InvoiceStatus.Draft) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} không còn là nháp.");
+            if (inv.Purpose == InvoicePurpose.Normal) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} là hóa đơn thường; dùng chức năng sửa hóa đơn.");
+            if (input.OriginalInvoiceId != inv.AdjustsInvoiceId || input.Purpose != inv.Purpose) throw new DomainException(ErrorCodes.ValidationFailed, "Không đổi được hóa đơn gốc hay loại điều chỉnh; hãy hủy và lập hóa đơn mới.");
+            if (await db.DiscountAgreementRunInvoices.AnyAsync(l => l.AdjustmentInvoiceId == inv.Id) || await db.DiscountSettlementInvoiceLinks.AnyAsync(l => l.AdjustmentInvoiceId == inv.Id))
+                throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} thuộc quyết toán chiết khấu thương mại; số tiền lấy theo bảng kê đã chốt. Hủy và lập lại ở màn Chiết khấu thương mại.");
+            var issued = await EditableEInvoicesAsync(inv);
+            if (inv.Purpose == InvoicePurpose.Return) await ApplyReturnQuantitiesAsync(ctx, inv, input);
+            var (next, _, fy) = await BuildAdjustmentAsync(ctx, input, inv);
+            if (inv.PostingDate < fy.StartDate || inv.PostingDate > fy.EndDate) throw new DomainException(ErrorCodes.ValidationFailed, "Không chuyển hóa đơn sang năm tài chính khác (số chứng từ theo năm).");
+            var before = Snapshot(inv);
+            db.CommercialInvoiceLines.RemoveRange(inv.Lines);
+            db.Entry(inv).CurrentValues.SetValues(next);
+            inv.Lines = next.Lines;
+            db.CommercialInvoiceLines.AddRange(inv.Lines);
+            foreach (var d in issued) d.IssueDate = inv.InvoiceDate;
+            await audit.AppendAsync(ctx.CompanyId, ctx, "invoice.adjustment.update", "invoice", inv.Id.ToString(), new { inv.Number, before, after = Snapshot(inv) }, inv.RowVersion);
+            await db.SaveChangesAsync();
+            return inv;
+        });
+    }
+
+    /// <summary>Đổi số lượng trên phiếu kho trả hàng nháp đang gắn với đúng hóa đơn này, trước khi dựng lại hóa đơn từ phiếu.</summary>
+    private async Task ApplyReturnQuantitiesAsync(SessionContext ctx, CommercialInvoice inv, AdjustmentInput input)
+    {
+        foreach (var l in input.Lines.Where(x => x.ReturnQuantity is not null))
+        {
+            var quantity = l.ReturnQuantity!.Value;
+            if (l.ReturnReceiptId is not { } docId || l.ReturnReceiptLineNo is not { } lineNo || !inv.Lines.Any(x => x.StockDocumentId == docId && x.StockLineNo == lineNo && x.AdjustsLineNo == l.OriginalLineNo))
+                throw new DomainException(ErrorCodes.ValidationFailed, "Chỉ đổi được số lượng của phiếu trả hàng đang gắn với hóa đơn nháp này.");
+            if (inv.Lines.Single(x => x.StockDocumentId == docId && x.StockLineNo == lineNo).StockQuantity == quantity) continue;
+            decimal? value = null;
+            if (inv.Kind == InvoiceKind.Sales)
+            {
+                var (_, line) = await OriginalLineAsync(ctx, inv.AdjustsInvoiceId!.Value, l.OriginalLineNo);
+                value = (await ReturnCostAsync(ctx.CompanyId, line, quantity)).Value;
+            }
+            await stock.ChangeReturnQuantityAsync(ctx, docId, lineNo, quantity, value);
+        }
+    }
+
+    /// <summary>Kiểm tra và dựng hóa đơn điều chỉnh (chưa gắn vào DbContext). <paramref name="existing"/>: bản nháp đang sửa, không tự tính vào phần đã trả, đã giảm.</summary>
+    private async Task<(CommercialInvoice Invoice, CommercialInvoice Original, Hak.Domain.Organization.FiscalYear Year)> BuildAdjustmentAsync(SessionContext ctx, AdjustmentInput input, CommercialInvoice? existing)
+    {
+        if (input.Purpose == InvoicePurpose.Normal) throw new DomainException(ErrorCodes.ValidationFailed, "Dùng chức năng lập hóa đơn thường.");
+        if (input.Lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Hóa đơn điều chỉnh chưa có dòng.");
+        if (string.IsNullOrWhiteSpace(input.InvoiceNo) || string.IsNullOrWhiteSpace(input.InvoiceSeries))
+            throw new DomainException(ErrorCodes.ValidationFailed, "Phải nhập ký hiệu và số hóa đơn điều chỉnh.");
+        var orig = await db.CommercialInvoices.AsNoTracking().Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == input.OriginalInvoiceId && i.CompanyId == ctx.CompanyId)
+                   ?? throw new DomainException(ErrorCodes.NotFound, "Hóa đơn gốc không tồn tại.");
+        if (orig.Purpose != InvoicePurpose.Normal || orig.Status != InvoiceStatus.Posted)
+            throw new DomainException(ErrorCodes.ValidationFailed, "Chỉ điều chỉnh hóa đơn thường đã ghi sổ.");
+        var purchase = orig.Kind == InvoiceKind.Purchase;
+        var self = existing?.Id;
+        await CheckDuplicateAsync(ctx.CompanyId, orig.Kind, orig.PartnerId, input.InvoiceSeries.Trim(), input.InvoiceNo.Trim(), existing?.Id);
+        var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
+        var (_, rate, curDp, funcDp) = await CurrencyAsync(company, orig.Currency, orig.ExchangeRate);
+        var fy = await db.FiscalYears.AsNoTracking().FirstOrDefaultAsync(f => f.CompanyId == ctx.CompanyId && f.StartDate <= input.PostingDate && f.EndDate >= input.PostingDate)
+                 ?? throw new DomainException(ErrorCodes.FiscalYearNotFound, $"Không có năm tài chính chứa ngày {input.PostingDate.Vn()}.");
+
+        var inv = new CommercialInvoice
+        {
+            Id = existing?.Id ?? Ids.New(), CompanyId = ctx.CompanyId, Number = existing?.Number ?? "", Kind = orig.Kind, Purpose = input.Purpose, AdjustsInvoiceId = orig.Id,
+            InvoiceSeries = input.InvoiceSeries.Trim(), InvoiceNo = input.InvoiceNo.Trim(), InvoiceDate = input.InvoiceDate, PostingDate = input.PostingDate,
+            PartnerId = orig.PartnerId, Currency = orig.Currency, ExchangeRate = orig.ExchangeRate, Description = input.Description.Trim(),
+            AdjustmentReason = ResolveAdjustmentReason(input),
+            DiscountKind = input.Purpose == InvoicePurpose.Discount ? input.DiscountKind ?? Hak.Domain.Trade.DiscountKind.Allowance : null,
+            CreatedAt = existing?.CreatedAt ?? clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = (existing?.RowVersion ?? 0) + 1,
+        };
+        var n = 0;
+        foreach (var l in input.Lines)
+        {
+            var ol = orig.Lines.FirstOrDefault(x => x.LineNo == l.OriginalLineNo)
+                     ?? throw new DomainException(ErrorCodes.NotFound, $"Hóa đơn gốc không có dòng {l.OriginalLineNo}.");
+            var line = new CommercialInvoiceLine
+            {
+                Id = Ids.New(), InvoiceId = inv.Id, CompanyId = ctx.CompanyId, LineNo = ++n, AdjustsLineNo = ol.LineNo, ItemId = ol.ItemId,
+                AccountId = ol.AccountId, VatRate = ol.VatRate, Description = l.Description,
+            };
+            if (input.Purpose == InvoicePurpose.Return)
+            {
+                if (l.ReturnReceiptId is not { } rid || l.ReturnReceiptLineNo is not { } rln)
+                    throw new DomainException(ErrorCodes.ValidationFailed, purchase ? $"Dòng {n}: trả hàng mua phải gắn phiếu xuất trả nhà cung cấp." : $"Dòng {n}: trả hàng phải gắn phiếu nhập hàng trả lại.");
+                var receipt = await db.StockDocuments.AsNoTracking().Include(d => d.Lines).FirstOrDefaultAsync(d => d.Id == rid && d.CompanyId == ctx.CompanyId)
+                              ?? throw new DomainException(ErrorCodes.NotFound, $"Dòng {n}: phiếu kho trả lại không tồn tại.");
+                var expectedType = purchase ? StockDocumentType.Issue : StockDocumentType.Receipt;
+                var statusOk = purchase ? receipt.Status is StockDocumentStatus.Draft or StockDocumentStatus.Posted : receipt.Status == StockDocumentStatus.Draft;
+                if (receipt.Type != expectedType || !statusOk || receipt.PartnerId != orig.PartnerId)
+                    throw new DomainException(ErrorCodes.ValidationFailed, purchase
+                        ? $"Dòng {n}: phải là phiếu xuất trả hàng (nháp hoặc đã ghi sổ) của cùng nhà cung cấp."
+                        : $"Dòng {n}: phải là phiếu nhập hàng trả lại (nháp) của cùng khách hàng.");
+                var rl = receipt.Lines.FirstOrDefault(x => x.LineNo == rln)
+                         ?? throw new DomainException(ErrorCodes.NotFound, $"Dòng {n}: phiếu {receipt.Number} không có dòng {rln}. Tải lại danh sách và chọn lại dòng phiếu.");
+                if (rl.SourceInvoiceId is { } si && (si != orig.Id || rl.SourceInvoiceLineNo != ol.LineNo))
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: phiếu {receipt.Number} dòng {rln} được lập cho dòng hóa đơn khác{(si == orig.Id ? $" (dòng {rl.SourceInvoiceLineNo})" : "")}, không gắn với dòng {ol.LineNo}.");
+                if (rl.ItemId != ol.ItemId) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: vật tư trả lại khác vật tư trên hóa đơn gốc.");
+                if (await db.CommercialInvoiceLines.AnyAsync(x => x.CompanyId == ctx.CompanyId && x.StockDocumentId == receipt.Id && x.StockLineNo == rl.LineNo
+                        && db.CommercialInvoices.Any(i => i.Id == x.InvoiceId && i.Id != self && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted))))
+                    throw new DomainException(ErrorCodes.OverInvoiced, $"Dòng {n}: phiếu {receipt.Number} đã gắn với hóa đơn khác.");
+                if (inv.Lines.Any(x => x.StockDocumentId == receipt.Id && x.StockLineNo == rl.LineNo))
+                    throw new DomainException(ErrorCodes.OverInvoiced, $"Dòng {n}: phiếu {receipt.Number} dòng {rl.LineNo} đã có ở dòng khác của hóa đơn này.");
+                // Phiếu của chính hóa đơn này (đã có hoặc đang dựng) được tính một lần bằng số lượng trong bộ nhớ, không cộng lại từ cơ sở dữ liệu.
+                var own = inv.Lines.Where(x => x.AdjustsLineNo == ol.LineNo).ToList();
+                var skip = own.Where(x => x.StockDocumentId is not null && x.StockLineNo is not null).Select(x => (x.StockDocumentId!.Value, x.StockLineNo!.Value)).Append((receipt.Id, rl.LineNo)).ToList();
+                await SalesApprovalService.EnsureReturnWithinSoldAsync(db, ctx.CompanyId, orig.Id, ol.LineNo, own.Sum(x => x.StockQuantity ?? 0) + rl.Quantity, skip, $"Dòng {n}", self);
+                line.StockDocumentId = receipt.Id;
+                line.StockLineNo = rl.LineNo;
+                line.StockQuantity = rl.Quantity;
+                line.Basis = ol.Basis;
+                line.UnitPrice = ol.UnitPrice;
+                // Hàng trả lại giảm doanh thu đúng bằng số đã ghi (sau chiết khấu trên hóa đơn): mang theo tỷ lệ chiết khấu của dòng gốc;
+                // chiết khấu nhập bằng số tiền thì chia theo tỷ lệ số lượng (BDMT) trả lại.
+                line.DiscountPercent = ol.DiscountPercent;
+                // Goods returned to a supplier are not re-measured: their BDMT is the original line's BDMT pro rata (company decision 16/10/2026).
+                line.BasisQuantity = ol.Basis != PricingBasis.Bdmt ? rl.Quantity
+                    : purchase ? DrynessCalculator.ProRata(ol.BasisQuantity, ol.StockQuantity!.Value, rl.Quantity)
+                    : await ActiveBdmtAsync(ctx.CompanyId, receipt.Id, receipt.Number, rl.LineNo);
+                if (ol.DiscountPercent is null && ol.DiscountAmount > 0 && ol.BasisQuantity > 0)
+                    line.DiscountAmount = line.BasisQuantity == ol.BasisQuantity ? ol.DiscountAmount : MoneyMath.Round(ol.DiscountAmount * line.BasisQuantity / ol.BasisQuantity, curDp);
+                Price(line, rate, curDp, funcDp);
+            }
+            else
+            {
+                if (l.Amount is not { } amt || amt <= 0 || !MoneyMath.HasAtMostDecimals(amt, curDp))
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: số tiền điều chỉnh phải lớn hơn 0, tối đa {curDp} chữ số thập phân.");
+                line.Basis = PricingBasis.Quantity;
+                line.BasisQuantity = 1;
+                line.UnitPrice = amt;
+                Price(line, rate, curDp, funcDp);
+                if (input.Purpose == InvoicePurpose.Discount)
+                {
+                    // Các dòng cùng dòng gốc đang dựng trong hóa đơn này chưa nằm trong cơ sở dữ liệu nên phải cộng thêm.
+                    var pending = inv.Lines.Where(x => x.AdjustsLineNo == ol.LineNo).Sum(x => x.FunctionalAmount);
+                    var discounted = await AdjustedAmountAsync(orig.Id, ol.LineNo, InvoicePurpose.Discount, self);
+                    var already = discounted + await AdjustedAmountAsync(orig.Id, ol.LineNo, InvoicePurpose.Return, self) + pending;
+                    var ceiling = ol.FunctionalAmount + await PostedIncreaseAsync(db, orig.Id, ol.LineNo);   // giá trị dòng gốc đã điều chỉnh tăng giá / sửa sai doanh thu
+                    if (already + line.FunctionalAmount > ceiling)
+                        throw new DomainException(ErrorCodes.OverInvoiced, $"Dòng {n}: tổng giảm trừ {already + line.FunctionalAmount} vượt giá trị dòng hóa đơn gốc đã điều chỉnh {ceiling}.");
+                    if (!purchase && !input.UnderAgreement) await RequireAdjustmentApprovalAsync(ctx, orig.Id, ol.LineNo, AdjustmentKind.Discount, discounted + pending + line.FunctionalAmount);
+                }
+            }
+            inv.Lines.Add(line);
+        }
+        return (inv, orig, fy);
     }
 
     /// <summary>

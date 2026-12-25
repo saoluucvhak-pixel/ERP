@@ -116,8 +116,8 @@ public sealed partial class InvoiceService
             .OrderBy(l => l.PostingDate).ThenBy(l => l.Number, StringComparer.Ordinal).ThenBy(l => l.LineNo).ToList();
     }
 
-    private async Task<ILookup<(Guid, int), HoldRow>> HeldNowAsync(Guid companyId, IQueryable<StockDocument> docs, Guid? except = null)
-        => (await LiveInvoiceLines(companyId, except).Where(l => docs.Any(d => d.Id == l.Doc)).ToListAsync()).ToLookup(x => (x.Doc, x.LineNo));
+    private async Task<ILookup<(Guid, int), HoldRow>> HeldNowAsync(Guid companyId, IQueryable<StockDocument> docs, Guid? except = null, Guid? alsoExcept = null)
+        => (await LiveInvoiceLines(companyId, except, alsoExcept).Where(l => docs.Any(d => d.Id == l.Doc)).ToListAsync()).ToLookup(x => (x.Doc, x.LineNo));
 
     /// <summary>Dòng còn lập được hóa đơn hôm nay. Gom số đã lập và phép đo trong một lần đọc cho mỗi loại, thay vì hai truy vấn cho mỗi dòng.</summary>
     private async Task<List<OpenStockLine>> OpenStockLinesAsync(Guid companyId, InvoiceKind kind, DateOnly asOf, Guid? editing)
@@ -126,7 +126,9 @@ public sealed partial class InvoiceService
         var docs = SourceDocuments(companyId, kind).Where(d => d.Status == StockDocumentStatus.Posted && d.PostingDate <= asOf || drafts && d.Status == StockDocumentStatus.Draft);
         var lines = await SourceLinesAsync(companyId, kind, docs);
         if (lines.Count == 0) return [];
-        var held = await HeldNowAsync(companyId, docs, editing);
+        // Đang sửa nháp thay thế thì phần hóa đơn gốc giữ cũng dùng được, vì gốc bị đảo ngay khi bản thay thế ghi sổ.
+        var original = editing is null ? null : await db.CommercialInvoices.Where(i => i.Id == editing && i.CompanyId == companyId).Select(i => i.ReplacesInvoiceId).FirstOrDefaultAsync();
+        var held = await HeldNowAsync(companyId, docs, editing, original);
         return lines.Select(l => l with { Invoiced = Held(held[(l.DocumentId, l.LineNo)]) }).Where(l => l.Remaining > 0).ToList();
     }
 }

@@ -437,6 +437,12 @@ internal static class ImmutabilityTriggers
         yield return "CREATE TRIGGER trg_report_packages_append_only BEFORE UPDATE OR DELETE ON report_packages FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
     }
 
+    /// <summary>Bản phát hành báo cáo tài chính (Phase45): không sửa, không xóa; đính chính bằng bản thay thế.</summary>
+    public static IEnumerable<string> ReportIssueStatements()
+    {
+        yield return "CREATE TRIGGER trg_report_issues_append_only BEFORE UPDATE OR DELETE ON report_issues FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+    }
+
     public static IEnumerable<string> PrintStatements()
     {
         yield return "CREATE TRIGGER trg_document_print_facts_append_only BEFORE UPDATE OR DELETE ON document_print_facts FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
