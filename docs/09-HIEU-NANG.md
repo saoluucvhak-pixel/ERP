@@ -119,3 +119,21 @@ Công cụ: `dotnet run -c Release --project tools/Hak.Bench -- --postgres --vou
 
 Nhận định: không mất chứng từ, không lỗi xung đột khi nhiều người ghi cùng lúc; tổng thông lượng PostgreSQL không tăng theo số người (ghi sổ tuần tự theo công ty bằng khóa tư vấn — đúng thiết kế để sổ cái luôn nhất quán), nên độ trễ mỗi chứng từ tăng theo số người đang chờ (16 người ≈ 0,6 giây). Với 5–10 kế toán ghi sổ cùng lúc thì độ trễ dưới ~0,4 giây. Chưa đo 50k–100k chứng từ trên PostgreSQL.
 
+
+## Đo nhiều người dùng qua mạng nội bộ — 25/12/2026
+Công cụ: `dotnet build -c Release src/Hak.Api tools/Hak.Bench`, rồi `dotnet run --no-build -c Release --project tools/Hak.Bench -- --postgres --vouchers 5000 --partners 300 --lan 5,10,20,40 --seconds 20 --lan-only`. Công cụ bật đúng `Hak.Api` trên một CSDL PostgreSQL tạm và gọi qua HTTP: mỗi người là một phiên đăng nhập riêng, nghỉ 1 giây giữa hai thao tác (`--think`), vừa lập, gửi, duyệt, ghi sổ, vừa mở danh sách, tìm, xem sổ chi tiết, bảng cân đối phát sinh, tuổi nợ. Mã thoát là 1 khi có lỗi, vượt ngưỡng hoặc sổ không khớp sau khi đo.
+
+Ngưỡng đang đặt (đề xuất, chưa phải cam kết): 95% thao tác nhập liệu xong trong 1 giây, 95% báo cáo xong trong 3 giây.
+
+| Phép đo (p95, nền 5.000 chứng từ) | 5 người | 10 người | 20 người | 40 người |
+|---|---:|---:|---:|---:|
+| Lập chứng từ | 124 ms | 33 ms | 29 ms | 66 ms |
+| Duyệt | 24 ms | 25 ms | 29 ms | 75 ms |
+| Ghi sổ | 47 ms | 35 ms | 39 ms | 78 ms |
+| Danh sách chứng từ | 38 ms | 20 ms | 18 ms | 20 ms |
+| Bảng cân đối phát sinh | 97 ms | 51 ms | 47 ms | 81 ms |
+| Chứng từ ghi sổ trong khoảng 21 giây | 39 | 84 | 171 | 339 |
+
+Không có lỗi ở mức nào. Sau khi đo: 633 lượt báo ghi sổ thành công khớp 633 chứng từ và 633 bút toán, tổng Nợ bằng tổng Có, 68 lần hai người cùng duyệt một chứng từ đều chỉ một người được, chuỗi nhật ký nguyên vẹn. Mức 5 người chậm hơn ở vài thao tác vì là lượt đầu sau khi máy chủ khởi động.
+
+Giới hạn của phép đo: máy chủ, CSDL và máy khách cùng nằm trên một máy cloud 4 nhân, nên chưa gồm độ trễ của dây mạng, Wi-Fi và máy trạm; nền mới 5.000 chứng từ, chưa gồm phiếu kho, hóa đơn. Trước khi dùng chính thức cần chạy lại lệnh trên tại máy chủ của công ty.

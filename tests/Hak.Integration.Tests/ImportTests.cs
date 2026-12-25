@@ -146,6 +146,26 @@ public class ImportTests
     }
 
     [Fact]
+    public async Task Vouchers_LikeOnesAlreadyInTheBooksOrTheSameFile_AreNamed_ButStillImport()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var old = await h.PostedAsync(s, h.Sale(250_000, new(2026, 1, 9)));
+        VoucherImportRow[] Rows(string key, int line, string amount) =>
+            [new(line, key, "2026-01-10", null, "Bán hàng", "AR", "KH01", Debit: amount), new(line + 1, key, "2026-01-10", null, null, "REV", Credit: amount)];
+        VoucherImportRow[] rows = [.. Rows("A1", 2, "250000"), .. Rows("A2", 4, "70000"), .. Rows("A3", 6, "70000"), .. Rows("A4", 8, "80000")];
+
+        var dry = await s.CatalogImport.ImportVouchersAsync(h.Preparer, rows, commit: false);
+        Assert.Empty(dry.Issues);
+        Assert.Equal(2, dry.Suspects!.Count);
+        Assert.Contains(dry.Suspects, x => x.Contains("A1") && x.Contains(old.Number!));
+        Assert.Contains(dry.Suspects, x => x.Contains("A3") && x.Contains("A2") && x.Contains("cùng tệp"));
+
+        Assert.True((await s.CatalogImport.ImportVouchersAsync(h.Preparer, rows, commit: true)).Committed);
+        Assert.Equal(4, await s.Db.Vouchers.CountAsync(v => v.SourceSystem == CatalogImportService.ImportSource));
+    }
+
+    [Fact]
     public async Task Items_ThenOpeningStock_OneDraftReceiptPerWarehouse_PostedAgainstTheClearingAccount()
     {
         using var h = await TestHost.CreateAsync();

@@ -112,6 +112,7 @@ Quy ước chung: chữ hoa không dấu, chữ số và dấu `-`, tối đa 20
 | `IR` | Chứng từ ghi sổ nhập kho | `IR` |
 | `II` | Chứng từ ghi sổ xuất kho | `II` |
 | `IC` | Chứng từ tính giá xuất kho | `IC` |
+| `PBCP` | Bảng phân bổ chi phí mua hàng | `PBCP` |
 
 **Sản xuất**
 
