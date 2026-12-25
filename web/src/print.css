@@ -17,6 +17,9 @@
 .print-sheet h1 { text-align: center; font-size: 16pt; margin: 6px 0 2px; }
 .print-sheet h2, .print-sheet h3, .print-sheet h4 { break-after: avoid; }
 .print-sheet h2 { font-size: 12pt; margin: 12px 0 2px; }
+/* Logo đứng bên trái tên pháp nhân, không đẩy nội dung xuống quá một dòng địa chỉ. */
+.print-sheet .with-logo { display: flex; align-items: center; gap: 4mm; }
+.print-sheet .with-logo img { max-height: 16mm; max-width: 45mm; object-fit: contain; }
 .print-sheet .center { text-align: center; }
 .print-sheet .unit { text-align: right; font-style: italic; }
 .print-sheet .legal { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

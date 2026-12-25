@@ -6,10 +6,11 @@ import type { PrintLayout, PrintSigner } from './printlayout'
 
 export const Signs = ({ signers }: { signers: PrintSigner[] }) => <div className="signs">{signers.map((s, i) => <div key={i}><b>{s.title}</b><br /><i>{s.note ? `(${s.note})` : ''}</i></div>)}</div>
 
-export function LegalHead({ company, layout }: { company: PrintData['facts']['company']; layout: PrintLayout }) {
-  return <div><b>{company.name}</b>
+export function LegalHead({ company, layout, logo }: { company: PrintData['facts']['company']; layout: PrintLayout; logo: string | null }) {
+  const text = <div><b>{company.name}</b>
     {layout.showAddress && company.address && <div>Địa chỉ: {company.address}</div>}
     {layout.showTaxCode && company.taxCode && <div>Mã số thuế: {company.taxCode}</div>}</div>
+  return logo ? <div className="with-logo"><img src={logo} alt="" />{text}</div> : text
 }
 
 /**
@@ -19,7 +20,7 @@ export function LegalHead({ company, layout }: { company: PrintData['facts']['co
 export function PrintDoc({ data, title, sub, stamp, signers, note, children }: { data: PrintData; title: string; sub?: ReactNode; stamp?: string; signers: PrintSigner[]; note: string; children: ReactNode }) {
   const { layout } = data
   return <>{Array.from({ length: layout.copies }, (_, i) => <div key={i} className={`copy ${layout.color}`} style={sheetStyle(layout, layout.orientation === 'landscape' ? 'landscape' : 'portrait')}>
-    <LegalHead company={data.facts.company} layout={layout} />
+    <LegalHead company={data.facts.company} layout={layout} logo={data.logo} />
     <h1>{title}</h1>
     {sub}
     {layout.copies > 1 && <div className="center">Liên {i + 1}</div>}

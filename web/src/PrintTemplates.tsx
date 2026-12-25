@@ -6,8 +6,8 @@ import { useAction } from './hooks'
 import { formatDate, parseMoney, today } from './money'
 import { usePermission } from './perms'
 import { PrintJob } from './print'
-import { loadTablePrint, type PrintData } from './printdata'
-import { PrintDoc } from './printdoc'
+import { loadSample } from './printdata'
+import { Sample } from './PrintSample'
 import { STANDARD, type PrintLayout, type PrintSigner } from './printlayout'
 
 interface Entry { kind: string; name: string; where: string; nature: 'Internal' | 'Statutory' | 'Partner'; customizable: boolean; note: string }
@@ -16,6 +16,9 @@ interface Row { id: string; kind: string; name: string; version: number; status:
 const NATURE = { Internal: 'Mẫu nội bộ', Statutory: 'Mẫu pháp định', Partner: 'Mẫu đối tác' }
 const STATUS = { Draft: 'Nháp', Approved: 'Đã duyệt', Retired: 'Ngừng dùng' }
 const PAGE = { auto: 'tự chọn chiều giấy', portrait: 'khổ dọc', landscape: 'khổ ngang' }
+interface Logo { id: string; name: string; size: number; createdAt: string }
+const LOGO_MAX = 300 * 1024
+const base64 = (file: File) => new Promise<string>((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] ?? ''); r.onerror = () => bad(new Error('Không đọc được tệp logo.')); r.readAsDataURL(file) })
 interface Draft { id?: string; rowVersion?: number; kind: string; name: string; layout: PrintLayout }
 
 /** Danh mục mẫu in và cách trình bày riêng của công ty cho mẫu nội bộ. Nhãn, số liệu và mẫu pháp định không đổi được ở đây. */
@@ -52,7 +55,7 @@ export function PrintTemplates() {
     {info && !error && <div className="msg ok" role="status">{info}</div>}
     <section className="panel">
       <h3>Danh mục bản in</h3>
-      <p className="muted">Mẫu nội bộ được đổi khổ giấy, cỡ chữ, ô ký, chân trang và số liên. Số liệu, nhãn cột và câu ghi rõ mẫu nội bộ luôn giữ nguyên. Mẫu pháp định theo bộ TT99, TT133 đã nạp ở Báo cáo theo mẫu.</p>
+      <p className="muted">Mẫu nội bộ được đổi khổ giấy, cỡ chữ, logo, ô ký, chân trang và số liên. Số liệu, nhãn cột và câu ghi rõ mẫu nội bộ luôn giữ nguyên. Mẫu pháp định theo bộ TT99, TT133 đã nạp ở Báo cáo theo mẫu.</p>
       <div className="scroll"><table className="grid"><thead><tr><th>Bản in</th><th>Loại mẫu</th><th>Mở từ</th><th>Đang dùng</th><th>Ghi chú</th><th /></tr></thead>
         <tbody>{catalog.map(c => { const used = rows.find(r => r.kind === c.kind && r.inUse); return <tr key={c.kind}><td>{c.name}</td><td>{NATURE[c.nature]}</td><td>{c.where}</td>
           <td>{used ? `${used.name}, phiên bản ${used.version}` : c.nature === 'Statutory' ? 'Theo bộ mẫu đã nạp' : 'Bản chuẩn của phần mềm'}</td><td>{c.note}</td>
@@ -64,7 +67,7 @@ export function PrintTemplates() {
       <div className="scroll"><table className="grid"><thead><tr><th>Bản in</th><th>Tên mẫu</th><th>Phiên bản</th><th>Trạng thái</th><th>Áp dụng</th><th>Trình bày</th><th>Người lập</th><th>Người duyệt</th><th /></tr></thead>
         <tbody>{rows.map(r => <tr key={r.id}><td>{nameOf(r.kind)}</td><td>{r.name}</td><td>{r.version}</td><td>{STATUS[r.status]}{r.inUse ? ', đang dùng' : ''}</td>
           <td>{r.effectiveFrom ? `từ ${formatDate(r.effectiveFrom)}${r.retiredFrom ? ` đến trước ${formatDate(r.retiredFrom)}` : ''}` : ''}</td>
-          <td>{r.layout.paper}, {PAGE[r.layout.orientation]}, chữ {r.layout.fontSize.replace('.', ',')} pt, {r.layout.copies} liên</td><td>{r.createdBy}</td><td>{r.approvedBy}</td>
+          <td>{r.layout.paper}, {PAGE[r.layout.orientation]}, chữ {r.layout.fontSize.replace('.', ',')} pt, {r.layout.copies} liên{r.layout.logoId ? ', có logo' : ''}</td><td>{r.createdBy}</td><td>{r.approvedBy}</td>
           <td><button disabled={busy} onClick={() => setPreview(r.layout)}>In thử</button>{' '}
             {canEdit && r.status === 'Draft' && <><button disabled={busy} onClick={() => setEdit({ id: r.id, rowVersion: r.rowVersion, kind: r.kind, name: r.name, layout: r.layout })}>Sửa</button>{' '}</>}
             {canEdit && r.status !== 'Draft' && <><button disabled={busy} onClick={() => copy(r.kind, r)}>Nhân bản</button>{' '}</>}
@@ -73,18 +76,8 @@ export function PrintTemplates() {
           {rows.length === 0 && <tr><td colSpan={9} className="muted">Chưa có mẫu riêng, mọi bản in dùng bản chuẩn.</td></tr>}</tbody></table></div>
     </section>
     {edit && <Editor draft={edit} title={nameOf(edit.kind)} onPreview={setPreview} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); act('Đã lưu mẫu nháp. Mẫu chỉ được áp dụng sau khi duyệt.', async () => { /* chỉ tải lại */ }) }} />}
-    {preview && <PrintJob onDone={() => setPreview(null)} load={loadTablePrint} label="Bản in thử">{d => <Sample data={{ ...d, layout: preview }} />}</PrintJob>}
+    {preview && <PrintJob onDone={() => setPreview(null)} load={() => loadSample(preview)} label="Bản in thử">{d => <Sample data={d} />}</PrintJob>}
   </>
-}
-
-/** Bản in thử: chữ giả định, đóng dấu rõ để không nhầm với chứng từ. */
-function Sample({ data }: { data: PrintData }) {
-  return <PrintDoc data={data} title="BẢN IN THỬ" stamp="MẪU XEM THỬ, KHÔNG PHẢI CHỨNG TỪ" note="dùng để xem cách trình bày" signers={[{ title: 'Người lập', note: 'Ký, họ tên' }, { title: 'Kế toán trưởng', note: 'Ký, họ tên' }, { title: 'Giám đốc', note: 'Ký, họ tên, đóng dấu' }]}>
-    <p>Nội dung: ví dụ về độ dài dòng chữ, dấu tiếng Việt và cách xuống dòng khi diễn giải dài hơn một dòng trên khổ giấy đã chọn.</p>
-    <table><thead><tr><th>STT</th><th>Diễn giải</th><th>Số lượng</th><th>Số tiền</th></tr></thead>
-      <tbody><tr><td className="center">1</td><td>Dòng ví dụ thứ nhất</td><td className="num">1.234,5</td><td className="num">12.345.678</td></tr><tr><td className="center">2</td><td>Dòng ví dụ số âm</td><td className="num">-10</td><td className="num">-1.000.000</td></tr></tbody>
-      <tfoot><tr className="total"><td colSpan={3}>Cộng</td><td className="num">11.345.678</td></tr></tfoot></table>
-  </PrintDoc>
 }
 
 function Editor({ draft, title, onPreview, onClose, onSaved }: { draft: Draft; title: string; onPreview: (l: PrintLayout) => void; onClose: () => void; onSaved: () => void }) {
@@ -93,7 +86,14 @@ function Editor({ draft, title, onPreview, onClose, onSaved }: { draft: Draft; t
   const [font, setFont] = useState(draft.layout.fontSize.replace('.', ','))
   const [own, setOwn] = useState(!!draft.layout.signers)
   const [signers, setSigners] = useState<PrintSigner[]>(draft.layout.signers ?? [{ title: 'Người lập', note: 'Ký, họ tên' }, { title: 'Kế toán trưởng', note: 'Ký, họ tên' }])
+  const [logos, setLogos] = useState<Logo[]>([])
   const { busy, error, setError, run } = useAction()
+  useEffect(() => { run(async () => setLogos(await get<Logo[]>('/print-logos'))) }, [run])
+  const addLogo = (file: File | undefined) => file && run(async () => {
+    if (file.size > LOGO_MAX) throw new Error(`Tệp logo ${Math.ceil(file.size / 1024)} KB, tối đa ${LOGO_MAX / 1024} KB. Thu nhỏ ảnh rồi chọn lại.`)
+    const added = await post<Logo>('/print-logos', { name: file.name.slice(0, 100), content: await base64(file) })
+    setLogos(await get<Logo[]>('/print-logos')); set({ logoId: added.id })
+  })
   const set = (p: Partial<PrintLayout>) => setL(x => ({ ...x, ...p }))
   const signer = (i: number, p: Partial<PrintSigner>) => setSigners(s => s.map((x, j) => (j === i ? { ...x, ...p } : x)))
   const result = (): PrintLayout => {
@@ -116,6 +116,11 @@ function Editor({ draft, title, onPreview, onClose, onSaved }: { draft: Draft; t
       <label>Màu <select value={l.color} onChange={e => set({ color: e.target.value as PrintLayout['color'] })}><option value="mono">Đen trắng</option><option value="brand">Tiêu đề xanh đậm</option></select></label>
       <label>Số liên <select value={l.copies} onChange={e => set({ copies: Number(e.target.value) })}>{[1, 2, 3, 4, 5].map(n => <option key={n}>{n}</option>)}</select></label>
     </div>
+    <div className="form-row">
+      <label>Logo <select value={l.logoId ?? ''} onChange={e => set({ logoId: e.target.value || null })}><option value="">Không in logo</option>{logos.map(x => <option key={x.id} value={x.id}>{x.name}, thêm {formatDate(x.createdAt.slice(0, 10))}</option>)}</select></label>
+      <label>Thêm tệp logo (PNG, JPEG, tối đa {LOGO_MAX / 1024} KB) <input type="file" accept="image/png,image/jpeg" disabled={busy} onChange={e => { addLogo(e.target.files?.[0]); e.target.value = '' }} /></label>
+    </div>
+    <p className="muted">Logo chỉ in trên mẫu nội bộ, không in trên báo cáo tài chính. Tệp đã thêm được giữ nguyên để chứng từ cũ in lại vẫn mang logo cũ.</p>
     <label className="check"><input type="checkbox" checked={l.showAddress} onChange={e => set({ showAddress: e.target.checked })} /> In địa chỉ công ty</label>
     <label className="check"><input type="checkbox" checked={l.showTaxCode} onChange={e => set({ showTaxCode: e.target.checked })} /> In mã số thuế</label>
     <label className="check"><input type="checkbox" checked={own} onChange={e => setOwn(e.target.checked)} /> Tự đặt các ô ký (bỏ chọn thì dùng ô ký chuẩn của từng bản in)</label>

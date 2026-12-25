@@ -459,6 +459,12 @@ internal static class ImmutabilityTriggers
             """;
     }
 
+    /// <summary>Tệp logo trên bản in (Phase42): không sửa, không xóa.</summary>
+    public static IEnumerable<string> PrintLogoStatements()
+    {
+        yield return "CREATE TRIGGER trg_print_logos_append_only BEFORE UPDATE OR DELETE ON print_logos FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+    }
+
     public static IEnumerable<string> PrintDownStatements()
     {
         yield return "DROP TRIGGER IF EXISTS trg_vouchers_print_frozen ON vouchers;";

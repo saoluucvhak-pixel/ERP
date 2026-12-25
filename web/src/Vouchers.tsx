@@ -16,7 +16,7 @@ import type { PasteColumn, PasteRow } from './pastetable'
 import { CashDocsView } from './CashDocs'
 import { canCopyVoucher, canEditAsCashDoc, canEditJournalVoucher, CASH_TYPES, isModuleGenerated } from './voucherguards'
 import { SmartFilter } from './SmartFilter'
-import { loadEveryPage } from './exportfile'
+import { chosenNow, loadEveryPage } from './exportfile'
 import { useFilterState } from './filterstate'
 import { attachedCount, addMoney, formatDate, formatMoney, parseMoney, today } from './money'
 
@@ -72,6 +72,12 @@ export function VouchersView() {
     const all = new Map((await everyMatch()).map(v => [v.id, v]))
     if (chosenFor.current === pageQuery) setChecked(all)
   }, { exclusive: true })
+  /** In, xuất các dòng đã chọn: đọc lại đúng các chứng từ đó, không dùng số đã giữ trên màn. */
+  const readChosen = async () => {
+    const was = [...checked.values()].sort(byDate), now = chosenNow(was, await post<Voucher[]>('/vouchers/pick', { ids: was.map(v => v.id) }))
+    if (now.problem) { setChecked(new Map(now.docs.map(v => [v.id, v]))); throw new Error(now.problem) }
+    return exportData(now.docs)
+  }
   useEffect(() => { load() }, [load])
 
   // label có thể là hàm của kết quả fn, để thông báo cuối cùng (kể cả lỗi kiểm tra chi tiết) được đặt MỘT lần, sau khi action kết thúc.
@@ -142,8 +148,8 @@ export function VouchersView() {
       <ErrorBox error={error} />
       {info && !error && <div className={infoBad ? 'msg error' : 'msg ok'}>{info}</div>}
       {checked.size > 0 && <div className="toolbar panel">
-        <strong>Đã chọn {checked.size} chứng từ</strong>
-        <ExportButton {...listExport} chosen subtitle={`${filterText}. Chỉ gồm ${checked.size} chứng từ đã chọn`} disabled={busy} {...exportData([...checked.values()].sort(byDate))} />
+        <strong>Đã chọn {checked.size} chứng từ</strong><span>tổng {formatMoney(addMoney([...checked.values()].map(x => x.totalDebit)))} đồng</span>
+        <ExportButton {...listExport} chosen subtitle={`${filterText}. Chỉ gồm ${checked.size} chứng từ đã chọn`} disabled={busy} rows={[]} count={checked.size} load={readChosen} />
         <button disabled={busy || !count('Draft')} onClick={() => bulk('Đã gửi duyệt', ['submit'])}>Gửi duyệt ({count('Draft')})</button>
         <button disabled={busy || !count('Submitted')} onClick={() => bulk('Đã duyệt', ['approve'])}>Duyệt ({count('Submitted')})</button>
         <button disabled={busy || !count('Approved')} onClick={() => bulk('Đã ghi sổ', ['post'])}>Ghi sổ ({count('Approved')})</button>

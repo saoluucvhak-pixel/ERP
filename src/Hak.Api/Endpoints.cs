@@ -37,6 +37,7 @@ public sealed record PartnerRequest(string Code, string Name, PartnerRoles Roles
 public sealed record LineRequest(Guid AccountId, string Side, decimal Amount, Guid? PartnerId, string? ForeignCurrency, decimal? ForeignAmount, decimal? ExchangeRate, string? Description, string? CashFlowCode = null);
 public sealed record VoucherRequest(string VoucherType, DateOnly VoucherDate, DateOnly PostingDate, string Description, List<LineRequest> Lines, Guid? BranchId = null, int? AttachedCount = null);
 public sealed record ReasonRequest(string Reason);
+public sealed record VoucherPickRequest(List<Guid>? Ids);
 public sealed record ReverseRequest(DateOnly ReversalDate, string Reason);
 
 public sealed record LineDto(int LineNo, Guid AccountId, string Side, decimal Amount, Guid? PartnerId, string? ForeignCurrency, decimal? ForeignAmount, decimal? ExchangeRate, string? Description, string? CashFlowCode = null,
@@ -222,6 +223,17 @@ public static class Endpoints
                 page = await q.Include(v => v.Lines).OrderBy(v => v.PostingDate).ThenBy(v => v.Number).Skip(offset).Take(size).ToListAsync();
             }
             return Results.Ok(new { items = page.Select(VoucherDto.From), total, skip = offset, take = size });
+        });
+        // Đọc lại đúng các chứng từ đã chọn để in, xuất (POST vì danh sách khóa dài; không ghi gì). Khóa của công ty khác coi như không có.
+        api.MapPost("/vouchers/pick", async (HttpContext http, VoucherPickRequest r, HakDbContext db) =>
+        {
+            var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
+            var ids = (r.Ids ?? []).Distinct().ToList();
+            if (ids.Count > 20_000) throw new DomainException(ErrorCodes.ValidationFailed, "Chọn tối đa 20.000 chứng từ một lần.");
+            var found = new List<Voucher>(ids.Count);
+            foreach (var part in ids.Chunk(500))
+                found.AddRange(await db.Vouchers.AsNoTracking().Include(v => v.Lines).Where(v => v.CompanyId == ctx.CompanyId && part.Contains(v.Id)).ToListAsync());
+            return Results.Ok(found.Select(VoucherDto.From));
         });
         api.MapGet("/vouchers/{id:guid}", async (HttpContext http, Guid id, HakDbContext db) =>
         {
