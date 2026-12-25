@@ -1,6 +1,7 @@
 using Hak.Application.Accounting;
 using Hak.Application.Banking;
 using Hak.Application.Inventory;
+using Hak.Application.Printing;
 using Hak.Application.Rules;
 using Hak.Domain.Catalog;
 using Hak.Domain.Common;
@@ -144,5 +145,72 @@ public class PrintingTests
         Assert.Equal(("Retired", false, 2), (row.Status, row.InUse, row.Layout.Signers!.Count));
 
         async Task<(string Paper, string Name)> ActiveAsync(DateOnly d) { var (l, n) = await s.PrintTemplates.ActiveAsync(h.CompanyId, "cash", d); return (l.Paper, n); }
+    }
+
+    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+    private static readonly byte[] Png2 = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 9];
+
+    [Fact]
+    public async Task Logo_FollowsTheApprovedTemplateOfTheDocumentDate_AndNeverChanges()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        h.Clock.UtcNow = new DateTime(2026, 3, 9, 18, 0, 0, DateTimeKind.Utc);      // 10/03/2026 giờ Việt Nam
+        Assert.Equal(ErrorCodes.Forbidden, await CodeOf(() => s.PrintTemplates.AddLogoAsync(h.Auditor, "Logo", Png)));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.PrintTemplates.AddLogoAsync(h.Admin, "Logo", "<svg onload='x'/>"u8.ToArray())));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.PrintTemplates.AddLogoAsync(h.Admin, "Logo", [.. Png, .. new byte[PrintLogo.MaxBytes]])));
+        var first = await s.PrintTemplates.AddLogoAsync(h.Admin, "Logo cũ", Png);
+        Assert.Equal(first.Id, (await s.PrintTemplates.AddLogoAsync(h.Admin, "Trùng nội dung", Png)).Id);
+        Assert.Equal(ErrorCodes.NotFound, await CodeOf(() => s.PrintTemplates.CreateAsync(h.Admin, "voucher", "Logo lạ", new PrintLayout(LogoId: Guid.NewGuid()))));
+
+        var before = await h.PostedAsync(s, h.Sale(1_000, Mar10.AddDays(-1)));   // ngày trước khi có mẫu
+        async Task UseAsync(PrintLogoRow logo, DateOnly from)
+        {
+            var t = await s.PrintTemplates.CreateAsync(h.Admin, "voucher", logo.Name, new PrintLayout(LogoId: logo.Id));
+            await s.PrintTemplates.ApproveAsync(h.Approver, t.Id, 1, from);
+        }
+        async Task<Voucher> SaleAsync(DateOnly d) => await h.PostedAsync(s, h.Sale(1_000, d));
+        await UseAsync(first, Mar10);
+        var old = await SaleAsync(Mar10);
+        h.Clock.UtcNow = h.Clock.UtcNow.AddDays(1);
+        await UseAsync(await s.PrintTemplates.AddLogoAsync(h.Admin, "Logo mới", Png2), Mar10.AddDays(1));
+        var later = await SaleAsync(Mar10.AddDays(1));
+
+        async Task<string?> LogoOf(Voucher v) => (await s.PrintData.GetAsync(h.Auditor, "voucher", v.Id)).Logo;
+        Assert.True(before.VoucherDate < Mar10);
+        Assert.Null(await LogoOf(before));
+        Assert.Equal($"data:image/png;base64,{Convert.ToBase64String(Png)}", await LogoOf(old));
+        Assert.Equal($"data:image/png;base64,{Convert.ToBase64String(Png2)}", await LogoOf(later));
+        Assert.Null((await s.PrintData.TableAsync(h.Auditor)).Logo);
+        async Task Blocked(FormattableString sql) => Assert.Contains("LEDGER_IMMUTABLE", (await Assert.ThrowsAnyAsync<Exception>(() => s.Db.Database.ExecuteSqlAsync(sql))).ToString());
+        await Blocked($"UPDATE print_logos SET name = 'x' WHERE id = {first.Id}");
+        await Blocked($"DELETE FROM print_logos WHERE id = {first.Id}");
+    }
+
+    [Fact]
+    public async Task PersonalChoice_ChangesOnlyTheOwnersPaper_NotTheCompanyTemplateOrOtherPeople()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        h.Clock.UtcNow = new DateTime(2026, 3, 9, 18, 0, 0, DateTimeKind.Utc);
+        var t = await s.PrintTemplates.CreateAsync(h.Admin, "voucher", "Mẫu công ty", new PrintLayout(Footer: "Lưu kế toán", Signers: [new("Giám đốc", "")], Copies: 2));
+        await s.PrintTemplates.ApproveAsync(h.Approver, t.Id, 1, Mar10);
+        var v = await h.PostedAsync(s, h.Sale(1_000, Mar10));
+
+        await s.PrintTemplates.SetPreferenceAsync(h.Preparer, "voucher", new PrintPersonal(Paper: "A5", FontSize: 12, Copies: 1));
+        var mine = await s.PrintData.GetAsync(h.Preparer, "voucher", v.Id);
+        Assert.Equal(("A5", 12m, 1, "Lưu kế toán", "Giám đốc", true), (mine.Layout.Paper, mine.Layout.FontSize, mine.Layout.Copies, mine.Layout.Footer, mine.Layout.Signers!.Single().Title, mine.Personal));
+        var other = await s.PrintData.GetAsync(h.Approver, "voucher", v.Id);
+        Assert.Equal(("A4", 10.5m, 2, false), (other.Layout.Paper, other.Layout.FontSize, other.Layout.Copies, other.Personal));
+        Assert.Equal("A4", (await s.PrintData.TableAsync(h.Preparer)).Layout.Paper);      // chỉ loại bản in đã chọn
+        Assert.Equal(2, (await s.PrintTemplates.ListAsync(h.Admin)).Single().Layout.Copies);
+
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.PrintTemplates.SetPreferenceAsync(h.Preparer, "voucher", new PrintPersonal(FontSize: 6))));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.PrintTemplates.SetPreferenceAsync(h.Preparer, "statements", new PrintPersonal(Paper: "A5"))));
+        var row = (await s.PrintTemplates.PreferencesAsync(h.Preparer)).Single(r => r.Kind == "voucher");
+        Assert.Equal(("A5", 2), (row.Mine.Paper, row.Company.Copies));
+        await s.PrintTemplates.SetPreferenceAsync(h.Preparer, "voucher", new PrintPersonal());
+        Assert.Equal(("A4", false), ((await s.PrintData.GetAsync(h.Preparer, "voucher", v.Id)).Layout.Paper, (await s.PrintData.GetAsync(h.Preparer, "voucher", v.Id)).Personal));
+        Assert.Equal(0, await s.Db.PrintPreferences.CountAsync());
     }
 }

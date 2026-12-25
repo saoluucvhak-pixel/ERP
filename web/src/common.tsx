@@ -107,7 +107,7 @@ function TablePrint({ company, title, subtitle, warnings, columns, data, section
       return plan.parts.map((part, k) => ({ t, all, plan, part, k }))
     })
     return sheets.map(({ t, all, plan, part, k }, at) => <div key={at} className={`${t.name && k === 0 ? 'part' : 'copy'} ${d.layout.color}`} style={sheetStyle(d.layout, plan.orientation, plan.fontSize)}>
-      {!t.name && <LegalHead company={head} layout={d.layout} />}
+      {!t.name && <LegalHead company={head} layout={d.layout} logo={d.logo} />}
       {t.name ? <h2>{t.name}</h2> : <><h1>{title.toUpperCase()}</h1><div className="center">{subtitle}</div></>}
       {at === 0 && warnings?.map(w => <div key={w} className="center"><b>Lưu ý: {w}</b></div>)}
       {plan.parts.length > 1 && <div className="center"><i>Phần cột {k + 1}/{plan.parts.length}. Bảng rộng nên tách cột, ghép các phần theo {part.filter(i => plan.parts.every(p => p.includes(i))).map(i => `"${t.columns[i].header}"`).join(' và ')}.</i></div>}

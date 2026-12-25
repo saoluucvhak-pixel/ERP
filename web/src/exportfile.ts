@@ -26,3 +26,14 @@ export async function loadEveryPage<T>(page: (skip: number, take: number) => Pro
   if (pages > 1 && (await page(0, 1)).total !== total) throw new Error(CHANGED)
   return all
 }
+
+/**
+ * Các dòng người dùng đã đánh dấu, theo bản máy chủ vừa trả. Dòng mới phát sinh không thuộc lựa chọn nên không ảnh hưởng;
+ * dòng đã đổi phiên bản hoặc không còn đọc được thì `problem` nêu số để người dùng xem lại trước khi in, xuất.
+ */
+export function chosenNow<T extends { id: string; number: string; rowVersion: number }>(chosen: T[], read: T[]): { docs: T[]; problem: string | null } {
+  const now = new Map(read.map(d => [d.id, d])), names = (l: T[]) => l.slice(0, 5).map(d => d.number).join(', ') + (l.length > 5 ? ` và ${l.length - 5} chứng từ khác (${l.length} tất cả)` : '')
+  const gone = chosen.filter(d => !now.has(d.id)), changed = chosen.filter(d => now.has(d.id) && now.get(d.id)!.rowVersion !== d.rowVersion)
+  const said = [changed.length ? `Đã thay đổi từ lúc chọn: ${names(changed)}.` : '', gone.length ? `Không còn đọc được: ${names(gone)}.` : ''].filter(Boolean)
+  return { docs: chosen.flatMap(d => now.get(d.id) ?? []), problem: said.length ? `${said.join(' ')} Lựa chọn đã cập nhật theo số mới, xem lại rồi bấm lần nữa.` : null }
+}

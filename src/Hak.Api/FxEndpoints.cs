@@ -17,6 +17,8 @@ public static class FxEndpoints
             Results.Ok(await s.RevalueAsync(await http.SessionAsync(), r.Date, r.Rates, r.RateSource, r.Exclusions, r.Fingerprint)));
         api.MapPost("/revaluations/preview", async (HttpContext http, FxPreviewRequest r, FxService s) =>
             Results.Ok(await s.PreviewAsync(await http.SessionAsync(), r.Date, r.Rates ?? [], r.Exclusions)));
+        // Chênh lệch tỷ giá của kỳ nằm ở chỉ tiêu nào của bộ báo cáo tài chính.
+        api.MapGet("/statement-links", async (HttpContext http, DateOnly from, DateOnly to, FxStatementLinkService s) => Results.Ok(await s.GetAsync(await http.SessionAsync(), from, to)));
         api.MapGet("/explanation", async (HttpContext http, DateOnly from, DateOnly to, FxExplanationService s) => Results.Ok(await s.GetAsync(await http.SessionAsync(), from, to)));
         // Thu/chi ngoại tệ theo hóa đơn: preview the voucher (book values, realised difference), then create it as a Draft.
         api.MapPost("/payments/preview", async (HttpContext http, FxPaymentInput input, FxPaymentService s) =>

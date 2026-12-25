@@ -275,10 +275,10 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
 
     /// <summary>Số liệu của kỳ và, khi mẫu có YTD(…), số liệu từ đầu năm tài chính đến cuối kỳ (null khi không biết năm tài chính).</summary>
     /// <param name="currentTo">Ngày cuối kỳ báo cáo khi <paramref name="to"/> thuộc kỳ so sánh: năm trước chưa mở trong phần mềm thì lùi ngày đầu niên độ hiện tại từng năm một.</param>
-    private async Task<(ReportFacts Period, ReportFacts? Year)> FactsWithYearAsync(Guid companyId, ReportDefinition d, DateOnly from, DateOnly to, DateOnly? restateAt = null, DateOnly? currentTo = null)
+    private async Task<(ReportFacts Period, ReportFacts? Year)> FactsWithYearAsync(Guid companyId, ReportDefinition d, DateOnly from, DateOnly to, DateOnly? restateAt = null, DateOnly? currentTo = null, LedgerExclusion? less = null)
     {
-        var period = await FactsAsync(companyId, from, to, restateAt);
-        if (!d.Lines.Any(l => ReportFormula.UsesYearToDate(l.Formula)) && !d.Checks.Any(c => ReportFormula.UsesYearToDate(c.Rule))) return (period, null);
+        var period = await FactsAsync(companyId, from, to, restateAt, less);
+        if (!UsesYearToDate(d)) return (period, null);
         async Task<DateOnly?> StartAsync(DateOnly day) => await db.FiscalYears.AsNoTracking().Where(f => f.CompanyId == companyId && f.StartDate <= day && f.EndDate >= day).Select(f => (DateOnly?)f.StartDate).FirstOrDefaultAsync();
         var start = await StartAsync(to);
         if (start is null && currentTo is { } now && await StartAsync(now) is { } own && own > to)
@@ -287,8 +287,10 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
             while (own.AddYears(-back) > to) back++;
             start = own.AddYears(-back);
         }
-        return (period, start is null ? null : start == from ? period : await FactsAsync(companyId, start.Value, to, restateAt));
+        return (period, start is null ? null : start == from ? period : await FactsAsync(companyId, start.Value, to, restateAt, less));
     }
+
+    private static bool UsesYearToDate(ReportDefinition d) => d.Lines.Any(l => ReportFormula.UsesYearToDate(l.Formula)) || d.Checks.Any(c => ReportFormula.UsesYearToDate(c.Rule));
 
     /// <summary>
     /// Per account and partner: opening (before <paramref name="fromDate"/>, plus opening-balance vouchers OPB), debit and credit within the period, and the same
@@ -296,15 +298,17 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
     /// plus each account's report tags.
     /// </summary>
     /// <param name="restateAt">Đọc số liệu theo số hiệu tài khoản tại ngày này (trình bày lại số so sánh của năm trước khi chuyển chế độ); null = số hiệu của chính kỳ đó.</param>
-    private async Task<ReportFacts> FactsAsync(Guid companyId, DateOnly fromDate, DateOnly toDate, DateOnly? restateAt = null)
+    /// <param name="less">Bỏ một phần sổ cái ra khỏi số liệu, để đo phần đó đóng góp bao nhiêu vào từng chỉ tiêu (<see cref="ImpactAsync"/>); null = lập báo cáo bình thường.</param>
+    private async Task<ReportFacts> FactsAsync(Guid companyId, DateOnly fromDate, DateOnly toDate, DateOnly? restateAt = null, LedgerExclusion? less = null)
     {
+        var entries = less is null ? db.JournalEntries : db.JournalEntries.Where(e => !less.Vouchers.Contains(e.VoucherId));
         var labels = await Regime.RegimeResolver.LabelsAsync(db, companyId, restateAt ?? toDate);
         string CodeOf(Guid id) => labels[id].Code;
         // Đảo số dư đầu kỳ cũng là đầu kỳ: không vào phát sinh, đối ứng hay dòng tiền (V13.2 LT15, LT19).
         var openingReversals = await Accounting.OpeningEntries.ReversalIdsAsync(db, companyId);
         // Bút toán đảo mang bản chất của bút toán gốc (BC03, KC06): đảo kết chuyển vẫn là kết chuyển, đảo đánh giá lại vẫn là đánh giá lại; chỉ đảo nghiệp vụ thường mới là REV.
         var rows = await (from l in db.JournalLines
-                          join e in db.JournalEntries on l.JournalEntryId equals e.Id
+                          join e in entries on l.JournalEntryId equals e.Id
                           join v in db.Vouchers on e.VoucherId equals v.Id
                           join o in db.Vouchers on v.ReversesVoucherId equals (Guid?)o.Id into os
                           from o in os.DefaultIfEmpty()
@@ -325,6 +329,8 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
                 g.Where(r => !r.Before && r.Rev && r.Side == Domain.Vouchers.Side.Debit).Sum(r => r.Total),
                 g.Where(r => !r.Before && r.Rev && r.Side == Domain.Vouchers.Side.Credit).Sum(r => r.Total)))
             .ToList();
+        facts.AddRange(await RevaluationClosing.FactsAsync(db, entries, companyId, fromDate, toDate, CodeOf));
+        if (less is not null) facts.AddRange(less.Shares.Select(x => x.Negated(CodeOf(x.AccountId))));
         if (restateAt is { } at) facts.AddRange(await SplitAdjustmentsAsync(companyId, toDate, at, CodeOf));
         var tags = (await Regime.RegimeResolver.TagsAsync(db, companyId, restateAt ?? toDate))
             .ToDictionary(a => CodeOf(a.Key), a => (IReadOnlySet<string>)a.Value.Split(',').ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
@@ -333,7 +339,7 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
         return new ReportFacts(facts, () =>
         {
             var lines = (from l in db.JournalLines
-                         join e in db.JournalEntries on l.JournalEntryId equals e.Id
+                         join e in entries on l.JournalEntryId equals e.Id
                          where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance && e.VoucherType != Domain.Vouchers.VoucherTypes.RegimeConversion && !openingReversals.Contains(e.Id)
                          select new { l.JournalEntryId, e.VoucherNumber, l.AccountId, l.Side, l.Amount }).AsNoTracking().ToList();
             var moves = new List<CounterMove>();
@@ -348,7 +354,7 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
             IReadOnlySet<string> TagsOf(string code) => tags.GetValueOrDefault(code) ?? new HashSet<string>();
             bool IsCash(string code) => !TagsOf(code).Contains("HCSD") && (kinds.GetValueOrDefault(code) != Domain.Catalog.CashKind.None || TagsOf(code).Contains("TDT"));
             var lines = (from l in db.JournalLines
-                         join e in db.JournalEntries on l.JournalEntryId equals e.Id
+                         join e in entries on l.JournalEntryId equals e.Id
                          where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance && e.VoucherType != Domain.Vouchers.VoucherTypes.RegimeConversion && !openingReversals.Contains(e.Id)
                          join v in db.Vouchers on e.VoucherId equals v.Id
                          let revaluation = e.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation || db.Vouchers.Any(o => o.Id == v.ReversesVoucherId && o.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation)
@@ -364,11 +370,11 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
         }, () =>
         {
             var rows = (from l in db.JournalLines
-                        join e in db.JournalEntries on l.JournalEntryId equals e.Id
+                        join e in entries on l.JournalEntryId equals e.Id
                         where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance && e.VoucherType != Domain.Vouchers.VoucherTypes.RegimeConversion && !openingReversals.Contains(e.Id)
                         group l by new { l.AccountId, e.VoucherType, l.Side } into g
                         select new { g.Key.AccountId, g.Key.VoucherType, g.Key.Side, Total = g.Sum(x => x.Amount) }).AsNoTracking().ToList();
-            return rows.GroupBy(r => (Code: CodeOf(r.AccountId), r.VoucherType))
+            return rows.Concat((less?.Shares ?? []).Select(x => new { x.AccountId, x.VoucherType, x.Side, Total = -x.Amount })).GroupBy(r => (Code: CodeOf(r.AccountId), r.VoucherType))
                 .Select(g => new TypeMove(g.Key.Code, g.Key.VoucherType,
                     g.Where(r => r.Side == Domain.Vouchers.Side.Debit).Sum(r => r.Total), g.Where(r => r.Side == Domain.Vouchers.Side.Credit).Sum(r => r.Total)))
                 .ToList();

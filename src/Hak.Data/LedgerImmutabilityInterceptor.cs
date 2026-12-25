@@ -42,6 +42,9 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                 case Domain.Printing.DocumentPrintFacts when entry.State is EntityState.Modified or EntityState.Deleted:
                     throw Immutable("Bản chụp thông tin in lúc ghi sổ không được sửa hoặc xóa.");
 
+                case Domain.Printing.PrintLogo when entry.State is EntityState.Modified or EntityState.Deleted:
+                    throw Immutable("Tệp logo không được sửa hoặc xóa; thêm tệp mới rồi chọn trong phiên bản mẫu mới.");
+
                 case Domain.Printing.PrintTemplate when entry.State == EntityState.Deleted:
                     throw Immutable("Mẫu in không được xóa; dùng chức năng ngừng dùng.");
 

@@ -1,8 +1,8 @@
 /** Cách trình bày bản in: chọn chiều giấy, cỡ chữ và tách nhóm cột. Hàm thuần, không đụng trình duyệt. */
 export interface PrintSigner { title: string; note: string }
 export interface PrintLayout { paper: 'A4' | 'A5' | 'A3'; orientation: 'auto' | 'portrait' | 'landscape'; /** pt, chuỗi thập phân như mọi số khác của máy chủ. */ fontSize: string; color: 'mono' | 'brand'; showAddress: boolean; showTaxCode: boolean
-  signers: PrintSigner[] | null; footer: string; copies: number }
-export const STANDARD: PrintLayout = { paper: 'A4', orientation: 'auto', fontSize: '10.5', color: 'mono', showAddress: true, showTaxCode: true, signers: null, footer: '', copies: 1 }
+  signers: PrintSigner[] | null; footer: string; copies: number; /** Tệp logo trong thư viện của công ty. */ logoId: string | null }
+export const STANDARD: PrintLayout = { paper: 'A4', orientation: 'auto', fontSize: '10.5', color: 'mono', showAddress: true, showTaxCode: true, signers: null, footer: '', copies: 1, logoId: null }
 
 export interface SheetColumn { header: string; numeric?: boolean }
 export interface TablePlan { orientation: 'portrait' | 'landscape'; fontSize: number; /** Chỉ số cột của từng phần; các cột khóa được lặp ở mọi phần. */ parts: number[][] }

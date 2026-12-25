@@ -34,7 +34,7 @@ public sealed record PrintSigner(string Title, string Note);
 
 /// <summary>Phần trình bày công ty được đổi trên mẫu nội bộ. Không chứa số liệu, công thức hay nhãn của mẫu pháp định.</summary>
 public sealed record PrintLayout(string Paper = "A4", string Orientation = "auto", decimal FontSize = 10.5m, string Color = "mono", bool ShowAddress = true, bool ShowTaxCode = true,
-    IReadOnlyList<PrintSigner>? Signers = null, string Footer = "", int Copies = 1)
+    IReadOnlyList<PrintSigner>? Signers = null, string Footer = "", int Copies = 1, Guid? LogoId = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 
@@ -82,4 +82,44 @@ public sealed class PrintTemplate
     public DateTime? RetiredAt { get; set; }
     public Guid? RetiredBy { get; set; }
     public long RowVersion { get; set; }
+}
+
+/// <summary>Tệp logo của công ty. Bất biến: đổi logo là thêm tệp mới rồi chọn trong phiên bản mẫu mới, nên chứng từ cũ in lại vẫn mang logo cũ.</summary>
+public sealed class PrintLogo
+{
+    public const int MaxBytes = 300 * 1024;
+
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public string Name { get; set; } = "";
+    public string ContentType { get; set; } = "";
+    public byte[] Data { get; set; } = [];
+    public string Sha256 { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public Guid CreatedBy { get; set; }
+}
+
+/// <summary>Phần từng người được tự chọn khi in: máy in và mắt đọc của mình. Null là theo mẫu công ty. Ô ký, địa chỉ, chân trang, logo thuộc mẫu công ty đã duyệt nên không có ở đây.</summary>
+public sealed record PrintPersonal(string? Paper = null, string? Orientation = null, decimal? FontSize = null, string? Color = null, int? Copies = null)
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
+
+    [JsonIgnore] public bool IsEmpty => this == new PrintPersonal();
+    public PrintLayout Over(PrintLayout company) => company with
+    {
+        Paper = Paper ?? company.Paper, Orientation = Orientation ?? company.Orientation, FontSize = FontSize ?? company.FontSize, Color = Color ?? company.Color, Copies = Copies ?? company.Copies,
+    };
+    public string ToJson() => JsonSerializer.Serialize(this, Json);
+    public static PrintPersonal Parse(string json) => JsonSerializer.Deserialize<PrintPersonal>(json, Json)!;
+}
+
+/// <summary>Tùy chọn in riêng của một người tại một công ty cho một loại bản in. Không phải chứng cứ: sửa, bỏ tự do, không đổi mẫu công ty hay bản in của người khác.</summary>
+public sealed class PrintPreference
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public Guid UserId { get; set; }
+    public string Kind { get; set; } = "";
+    public string ChoiceJson { get; set; } = "";
+    public DateTime UpdatedAt { get; set; }
 }

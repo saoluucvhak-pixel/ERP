@@ -1,9 +1,11 @@
 using Hak.Application.Printing;
+using Hak.Domain.Common;
 using Hak.Domain.Printing;
 
 namespace Hak.Api;
 
 public sealed record PrintTemplateRequest(string? Kind, string Name, PrintLayout Layout);
+public sealed record PrintLogoRequest(string? Name, string? Content);
 public sealed record PrintTemplateDateRequest(DateOnly? Date);
 
 public static class PrintEndpoints
@@ -26,6 +28,21 @@ public static class PrintEndpoints
         api.MapPost("/print-templates/{id:guid}/retire", async (HttpContext http, Guid id, long rowVersion, PrintTemplateDateRequest r, PrintTemplateService s) =>
             Results.Ok(Dto(await s.RetireAsync(await http.SessionAsync(), id, rowVersion, r.Date))));
         api.MapPost("/print-templates/standard/{kind}", async (HttpContext http, string kind, PrintTemplateService s) => Results.Ok(new { retired = await s.UseStandardAsync(await http.SessionAsync(), kind) }));
+
+        api.MapGet("/print-logos", async (HttpContext http, PrintTemplateService s) => Results.Ok(await s.LogosAsync(await http.SessionAsync())));
+        api.MapGet("/print-logos/{id:guid}", async (HttpContext http, Guid id, PrintTemplateService s) => Results.Ok(new { data = await s.LogoAsync(await http.SessionAsync(), id) }));
+        api.MapPost("/print-logos", async (HttpContext http, PrintLogoRequest r, PrintTemplateService s) =>
+        {
+            var ctx = await http.SessionAsync();
+            var data = new byte[(r.Content?.Length ?? 0) * 3 / 4 + 3];
+            if (!Convert.TryFromBase64String(r.Content ?? "", data, out var n)) throw new DomainException(ErrorCodes.ValidationFailed, "Nội dung tệp logo không đọc được.");
+            return Results.Ok(await s.AddLogoAsync(ctx, r.Name ?? "", data[..n]));
+        });
+
+        // Tùy chọn của chính người đang đăng nhập; không nhận mã người dùng từ bên ngoài.
+        api.MapGet("/print-preferences", async (HttpContext http, PrintTemplateService s) => Results.Ok(await s.PreferencesAsync(await http.SessionAsync())));
+        api.MapPut("/print-preferences/{kind}", async (HttpContext http, string kind, PrintPersonal r, PrintTemplateService s) =>
+        { await s.SetPreferenceAsync(await http.SessionAsync(), kind, r); return Results.NoContent(); });
     }
 
     private static object Dto(PrintTemplate t) => new { t.Id, t.Version, status = t.Status.ToString(), t.RowVersion };

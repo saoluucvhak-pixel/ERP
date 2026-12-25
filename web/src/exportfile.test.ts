@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { exportFileName, loadEveryPage } from './exportfile.ts'
+import { chosenNow, exportFileName, loadEveryPage } from './exportfile.ts'
 
 test('tên tệp có mã đơn vị, mã mẫu, kỳ, trạng thái; ký tự cấm được thay', () => {
   assert.equal(exportFileName('HAK', 'BCDPS_2026-01-01_2026-01-31'), 'HAK_BCDPS_2026-01-01_2026-01-31')
@@ -33,4 +33,20 @@ test('IN06: dòng phát sinh giữa chừng thì bắt làm lại, không trộn
 
 test('IN06: số dòng khác số đang hiện trên màn thì bắt xem lại', async () => {
   await assert.rejects(loadEveryPage(pager(source(many(126))), id, { size: 200, expected: 125 }), /126.*125/)
+})
+
+test('IN06: các dòng đã chọn được đọc lại; dòng mới phát sinh không chen vào, dòng đã đổi hoặc không còn thì nêu tên', () => {
+  const was = [{ id: 'a', number: 'PKT01', rowVersion: 1 }, { id: 'b', number: 'PKT02', rowVersion: 3 }, { id: 'c', number: 'PKT03', rowVersion: 1 }]
+  const same = chosenNow(was, [was[2], was[0], was[1]])
+  assert.deepEqual([same.docs.map(d => d.id), same.problem], [['a', 'b', 'c'], null])
+  const now = [{ ...was[0] }, { ...was[1], rowVersion: 4 }]
+  const r = chosenNow(was, now)
+  assert.deepEqual(r.docs.map(d => [d.id, d.rowVersion]), [['a', 1], ['b', 4]])
+  assert.match(r.problem!, /PKT02/); assert.match(r.problem!, /PKT03/); assert.doesNotMatch(r.problem!, /PKT01/)
+})
+
+test('IN06: nhiều dòng đổi thì chỉ nêu vài số đầu và tổng số', () => {
+  const was = Array.from({ length: 12 }, (_, i) => ({ id: `${i}`, number: `S${i}.`, rowVersion: 1 }))
+  const p = chosenNow(was, was.map(d => ({ ...d, rowVersion: 2 }))).problem!
+  assert.match(p, /S0\./); assert.doesNotMatch(p, /S11\./); assert.match(p, /12/)
 })

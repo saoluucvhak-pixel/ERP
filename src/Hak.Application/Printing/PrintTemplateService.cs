@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Hak.Application.Audit;
 using Hak.Application.Common;
 using Hak.Application.Security;
@@ -45,6 +46,9 @@ public static class PrintCatalog
 public sealed record PrintTemplateRow(Guid Id, string Kind, string Name, int Version, string Status, PrintLayout Layout, DateOnly? EffectiveFrom, DateOnly? RetiredFrom,
     string CreatedBy, DateTime CreatedAt, string? ApprovedBy, DateTime? ApprovedAt, bool InUse, long RowVersion);
 
+public sealed record PrintLogoRow(Guid Id, string Name, int Size, DateTime CreatedAt);
+public sealed record PrintPreferenceRow(string Kind, string Name, PrintLayout Company, string CompanyName, PrintPersonal Mine);
+
 /// <summary>
 /// Thư viện mẫu in nội bộ: nhân bản, sửa nháp, duyệt có ngày áp dụng, ngừng dùng. Mẫu đã duyệt không sửa; chứng từ in theo mẫu có hiệu lực vào ngày chứng từ, nên đổi mẫu không
 /// làm đổi bản in của chứng từ cũ. Ngày áp dụng và ngày ngừng không được lùi về trước hôm nay vì lý do đó.
@@ -82,6 +86,7 @@ public sealed class PrintTemplateService(HakDbContext db, AuditService audit, IC
         ctx.Require(Permissions.CatalogManage);
         PrintCatalog.Customizable(kind);
         var (n, json) = (Name(name), layout.Checked().ToJson());
+        await RequireLogoAsync(ctx, layout);
         return await db.InTransactionAsync(async () =>
         {
             var last = await db.PrintTemplates.Where(t => t.CompanyId == ctx.CompanyId && t.Kind == kind).MaxAsync(t => (int?)t.Version) ?? 0;
@@ -92,10 +97,11 @@ public sealed class PrintTemplateService(HakDbContext db, AuditService audit, IC
         });
     }
 
-    public Task<PrintTemplate> UpdateAsync(SessionContext ctx, Guid id, long rowVersion, string name, PrintLayout layout)
+    public async Task<PrintTemplate> UpdateAsync(SessionContext ctx, Guid id, long rowVersion, string name, PrintLayout layout)
     {
         ctx.Require(Permissions.CatalogManage);
-        return ChangeAsync(ctx, id, rowVersion, "update", t =>
+        await RequireLogoAsync(ctx, layout);
+        return await ChangeAsync(ctx, id, rowVersion, "update", t =>
         {
             if (t.Status != PrintTemplateStatus.Draft) throw new DomainException(ErrorCodes.InvalidStateTransition, "Chỉ sửa được mẫu nháp. Mẫu đã duyệt thì nhân bản thành phiên bản mới.");
             (t.Name, t.LayoutJson, t.CreatedBy) = (Name(name), layout.Checked().ToJson(), ctx.UserId);   // người sửa là người lập của bản này
@@ -144,6 +150,94 @@ public sealed class PrintTemplateService(HakDbContext db, AuditService audit, IC
         }
         (t.Status, t.RetiredAt, t.RetiredBy) = (PrintTemplateStatus.Retired, clock.UtcNow, ctx.UserId);
     }
+
+    // ---- Logo ----
+
+    /// <summary>Thêm tệp logo. Cùng nội dung thì dùng lại tệp đã có. Thêm xong chưa in ra đâu: phải chọn trong mẫu nháp rồi được duyệt.</summary>
+    public async Task<PrintLogoRow> AddLogoAsync(SessionContext ctx, string name, byte[] data)
+    {
+        ctx.Require(Permissions.CatalogManage);
+        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100) throw new DomainException(ErrorCodes.ValidationFailed, "Tên logo bắt buộc, tối đa 100 ký tự.");
+        if (data.Length is 0 or > PrintLogo.MaxBytes) throw new DomainException(ErrorCodes.ValidationFailed, $"Tệp logo phải có nội dung và không quá {PrintLogo.MaxBytes / 1024} KB.");
+        // Xét theo chữ ký đầu tệp, không tin tên tệp. SVG bị từ chối vì chứa được mã và liên kết ra ngoài.
+        var type = Attachments.AttachmentService.Sniff(data)?.ContentType;
+        if (type is not ("image/png" or "image/jpeg")) throw new DomainException(ErrorCodes.ValidationFailed, "Logo chỉ nhận ảnh PNG hoặc JPEG.");
+        var sha = Convert.ToHexString(SHA256.HashData(data));
+        return await db.InTransactionAsync(async () =>
+        {
+            var logo = await db.PrintLogos.AsNoTracking().FirstOrDefaultAsync(l => l.CompanyId == ctx.CompanyId && l.Sha256 == sha);
+            if (logo is null)
+            {
+                logo = new PrintLogo { Id = Ids.New(), CompanyId = ctx.CompanyId, Name = name.Trim(), ContentType = type, Data = data, Sha256 = sha, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
+                db.PrintLogos.Add(logo);
+                await audit.AppendAsync(ctx.CompanyId, ctx, "print_logo.add", "print_logo", logo.Id.ToString(), new { logo.Name, logo.ContentType, size = data.Length, logo.Sha256 });
+                await db.SaveChangesAsync();
+            }
+            return new PrintLogoRow(logo.Id, logo.Name, logo.Data.Length, logo.CreatedAt);
+        });
+    }
+
+    public async Task<IReadOnlyList<PrintLogoRow>> LogosAsync(SessionContext ctx)
+    {
+        ctx.RequireAny(Permissions.CatalogManage, Permissions.PeriodLock, Permissions.VoucherView);
+        return await db.PrintLogos.AsNoTracking().Where(l => l.CompanyId == ctx.CompanyId).OrderByDescending(l => l.CreatedAt).Select(l => new PrintLogoRow(l.Id, l.Name, l.Data.Length, l.CreatedAt)).ToListAsync();
+    }
+
+    public async Task<string> LogoAsync(SessionContext ctx, Guid id)
+    {
+        ctx.RequireAny(Permissions.CatalogManage, Permissions.PeriodLock, Permissions.VoucherView);
+        return await LogoDataAsync(ctx.CompanyId, id) ?? throw new DomainException(ErrorCodes.NotFound, "Tệp logo không tồn tại.");
+    }
+
+    /// <summary>Ảnh dạng data URI để trang in không phải tải thêm gì.</summary>
+    internal async Task<string?> LogoDataAsync(Guid companyId, Guid? id)
+    {
+        if (id is null) return null;
+        var l = await db.PrintLogos.AsNoTracking().Where(x => x.Id == id && x.CompanyId == companyId).Select(x => new { x.ContentType, x.Data }).FirstOrDefaultAsync();
+        return l is null ? null : $"data:{l.ContentType};base64,{Convert.ToBase64String(l.Data)}";
+    }
+
+    private async Task RequireLogoAsync(SessionContext ctx, PrintLayout layout)
+    {
+        if (layout.LogoId is { } id && !await db.PrintLogos.AnyAsync(l => l.Id == id && l.CompanyId == ctx.CompanyId)) throw new DomainException(ErrorCodes.NotFound, "Tệp logo không tồn tại.");
+    }
+
+    // ---- Tùy chọn in riêng của từng người ----
+
+    /// <summary>Mỗi loại bản in công ty cho đổi: cách in của công ty hôm nay và phần người đang đăng nhập tự chọn.</summary>
+    public async Task<IReadOnlyList<PrintPreferenceRow>> PreferencesAsync(SessionContext ctx)
+    {
+        var mine = await db.PrintPreferences.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && p.UserId == ctx.UserId).ToDictionaryAsync(p => p.Kind, p => p.ChoiceJson);
+        var rows = new List<PrintPreferenceRow>();
+        foreach (var k in PrintCatalog.All.Where(k => k.Customizable))
+        {
+            var (layout, name) = await ActiveAsync(ctx.CompanyId, k.Kind, Today);
+            rows.Add(new PrintPreferenceRow(k.Kind, k.Name, layout, name, mine.TryGetValue(k.Kind, out var json) ? PrintPersonal.Parse(json) : new PrintPersonal()));
+        }
+        return rows;
+    }
+
+    /// <summary>Lưu lựa chọn của chính người đang đăng nhập; mọi ô để trống thì quay về mẫu công ty.</summary>
+    public async Task SetPreferenceAsync(SessionContext ctx, string kind, PrintPersonal choice)
+    {
+        PrintCatalog.Customizable(kind);
+        choice.Over(new PrintLayout()).Checked();   // cùng giới hạn khổ, cỡ chữ, số liên với mẫu công ty
+        await db.InTransactionAsync(async () =>
+        {
+            var row = await db.PrintPreferences.FirstOrDefaultAsync(p => p.CompanyId == ctx.CompanyId && p.UserId == ctx.UserId && p.Kind == kind);
+            if (choice.IsEmpty) { if (row is not null) db.PrintPreferences.Remove(row); }
+            else
+            {
+                if (row is null) db.PrintPreferences.Add(row = new PrintPreference { Id = Ids.New(), CompanyId = ctx.CompanyId, UserId = ctx.UserId, Kind = kind });
+                (row.ChoiceJson, row.UpdatedAt) = (choice.ToJson(), clock.UtcNow);
+            }
+            await db.SaveChangesAsync();
+        });
+    }
+
+    internal async Task<PrintPersonal> PersonalAsync(SessionContext ctx, string kind)
+        => await db.PrintPreferences.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && p.UserId == ctx.UserId && p.Kind == kind).Select(p => p.ChoiceJson).FirstOrDefaultAsync() is { } json
+            ? PrintPersonal.Parse(json) : new PrintPersonal();
 
     private static string Name(string name) => string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100
         ? throw new DomainException(ErrorCodes.ValidationFailed, "Tên mẫu bắt buộc, tối đa 100 ký tự.") : name.Trim();

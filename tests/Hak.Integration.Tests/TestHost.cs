@@ -57,6 +57,7 @@ public sealed class Scope : IDisposable
         Payroll = new Hak.Application.Payroll.PayrollService(Db, Engine, Audit, clock);
         CatalogImport = new CatalogImportService(Db, Setup, Engine, Audit, Stock, Assets);
         Reports = new Hak.Application.Reports.ReportService(Db, Audit, clock);
+        FxStatementLinks = new Hak.Application.Fx.FxStatementLinkService(Db, FxExplanation, Reports);
         Regimes = new Hak.Application.Regime.RegimeChangeService(Db, Engine, CatalogImport, Audit, clock);
         StatementVouchers = new StatementVoucherService(Db, Engine, Audit);
     }
@@ -74,6 +75,7 @@ public sealed class Scope : IDisposable
     public Hak.Application.Fx.FxPaymentService FxPayments { get; }
     public Hak.Application.Settlement.DebtOffsetService DebtOffset { get; }
     public Hak.Application.Fx.FxExplanationService FxExplanation { get; }
+    public Hak.Application.Fx.FxStatementLinkService FxStatementLinks { get; }
     public Hak.Application.Printing.PrintTemplateService PrintTemplates { get; }
     public Hak.Application.Printing.PrintDataService PrintData { get; }
 

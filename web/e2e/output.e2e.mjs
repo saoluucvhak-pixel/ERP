@@ -1,6 +1,7 @@
 // V13.6: bản in và Excel mở được thật. PDF dựng bằng chính Chromium từ trang in của ứng dụng; đặt E2E_OUT=<thư mục> để giữ tệp lại xem.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { addUser, call, capture, ctx, goScreen, isoToday, labelled, newPartner, open, postVoucher, postedInvoice, postedJournal, printed, saveDownload, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
 
 /** Ngày hôm nay theo giờ Việt Nam, đúng cách máy chủ xét ngày áp dụng mẫu in. */
@@ -10,6 +11,15 @@ const printVoucher = async (page, id, name) => {
   await goScreen(page, 'vouchers', undefined, { open: { type: 'voucher', id } })
   await capture(page); await page.getByRole('button', { name: 'In chứng từ' }).click()
   return printed(page, name)
+}
+/** Chữ trong tệp Excel vừa tải (tệp của ứng dụng không nén nên đọc thẳng được). */
+const sheetText = async file => readFileSync(await file.path(), 'utf8')
+/** Người thứ hai có quyền khóa kỳ, để duyệt mẫu do ktt lập. */
+const secondChief = async () => {
+  const admin = await ctx.login('admin'), name = `duyet${Date.now().toString(36)}`
+  const id = await addUser(admin, name, 'Người duyệt mẫu', 'Duyet-mau-123456')
+  await call('POST', '/admin/grants', { userId: id, companyId: ctx.company, roleCode: 'CHIEF_ACCOUNTANT' }, admin)
+  return (await call('POST', '/auth/login', { userName: name, password: 'Duyet-mau-123456' })).token
 }
 const saveSheet = (page, name) => saveDownload(page, page.locator('section', { hasText: name.title }).getByRole('button', { name: 'Xuất Excel' }), name.file)
 
@@ -52,7 +62,7 @@ test('IN01: phiếu kho in đơn giá, giá trị và người in thiếu quyề
   assert.ok(p.text.includes(Number(d.stockLines[0].value).toLocaleString('vi-VN')))
 })
 
-test('IN08: thu USD, bảng giải trình khớp sổ, in đủ cột, Excel có bảng phụ', async () => {
+test('IN08: thu USD, bảng giải trình khớp sổ, chỉ tới chỉ tiêu báo cáo, in đủ cột, Excel có bảng phụ', async () => {
   const k = await newPartner('Customer')
   await postedInvoice({ kind: 'Sales', partnerId: k.id, invoiceNo: k.code, invoiceSeries: 'E2E', invoiceDate: isoToday(), postingDate: isoToday(), dueDate: isoToday(), currency: 'USD', exchangeRate: '25000', description: 'Bán USD', lines: [{ quantity: '1', unitPrice: '100', accountId: ctx.A('REV') }] })
   const item = (await api('GET', `/settlement/open-items?accountId=${ctx.A('AR')}&partnerId=${k.id}&asOf=${isoToday()}`))[0]
@@ -62,15 +72,24 @@ test('IN08: thu USD, bảng giải trình khớp sổ, in đủ cột, Excel có
   const slip = await printVoucher(page, receipt.id, 'phieu-thu-usd')
   assert.match(slip.text, /40 USD/); assert.match(slip.text, /1\.008\.000/); assert.match(slip.text, /tỷ giá 25\.200/)
 
-  await goScreen(page, 'fx')
-  const panel = page.locator('section.panel', { hasText: 'Bảng giải trình chênh lệch tỷ giá' })
-  await panel.getByRole('button', { name: 'Lập bảng' }).click()
-  const row = panel.locator('tbody tr', { hasText: k.code }).first()
-  assert.match(await row.textContent(), /1\.000\.000.*25\.200.*1\.008\.000.*8\.000/)
-  await capture(page); await panel.getByRole('button', { name: 'In', exact: true }).click()
-  const p = await printed(page, 'giai-trinh-ty-gia')
-  assert.match(p.text, /Đối chiếu sổ cái/); assert.ok(p.sizes.some(([w, h]) => w > h), 'bảng 15 cột phải in khổ ngang')
-  await saveSheet(page, { title: 'Bảng giải trình chênh lệch tỷ giá', file: 'giai-trinh-ty-gia' })
+  // Mẫu nháp dùng tài khoản thử, chỉ để thử đường nối; xóa sau khi xem.
+  const def = await api('POST', '/report-definitions', { code: 'B02-DN', name: 'Kết quả hoạt động kinh doanh (thử)', category: 'Kiểm thử', legalReference: null, checks: [], columns: null,
+    lines: [['22', 'Doanh thu hoạt động tài chính', 'MOV_C(FXGAIN)'], ['50', 'Tổng lợi nhuận kế toán trước thuế', 'LINE(22)']].map(([code, name, formula]) => ({ code, name, formula, indent: 0, bold: false, note: null })) })
+  try {
+    await goScreen(page, 'fx')
+    const panel = page.locator('section.panel', { hasText: 'Bảng giải trình chênh lệch tỷ giá' })
+    await panel.getByRole('button', { name: 'Lập bảng' }).click()
+    const row = panel.locator('tbody tr', { hasText: k.code }).first()
+    assert.match(await row.textContent(), /1\.000\.000.*25\.200.*1\.008\.000.*8\.000/)
+    const linked = panel.locator('table', { hasText: 'Nằm ở chỉ tiêu nào của báo cáo tài chính' })
+    assert.match(await linked.locator('tbody tr').first().textContent(), /B02-DN \(chưa xác minh\)22Doanh thu hoạt động tài chính[\d.]*8\.000/)
+    await visible(panel, 'text=/Chưa nạp mẫu .*B01-DN/')
+    await capture(page); await panel.getByRole('button', { name: 'In', exact: true }).click()
+    const p = await printed(page, 'giai-trinh-ty-gia')
+    assert.match(p.text, /Đối chiếu sổ cái/); assert.match(p.text, /Chỉ tiêu báo cáo tài chính[^]*Doanh thu hoạt động tài chính/); assert.ok(p.sizes.some(([w, h]) => w > h), 'bảng 15 cột phải in khổ ngang')
+    await saveSheet(page, { title: 'Bảng giải trình chênh lệch tỷ giá', file: 'giai-trinh-ty-gia' })
+    await linked.getByRole('button', { name: /^B02-DN/ }).click(); await visible(page, 'td:has-text("Doanh thu hoạt động tài chính")')
+  } finally { await api('POST', `/report-definitions/${def.id}/discard`, {}) }
 })
 
 test('Mẫu in: nhân bản, sửa, người khác duyệt; chứng từ từ ngày áp dụng in theo mẫu mới, về bản chuẩn được', async () => {
@@ -89,10 +108,7 @@ test('Mẫu in: nhân bản, sửa, người khác duyệt; chứng từ từ ng
   const row = (await api('GET', '/print-templates')).find(r => r.name === 'Phiếu hai liên')
   await assert.rejects(api('POST', `/print-templates/${row.id}/approve?rowVersion=${row.rowVersion}`, { date: vnToday() }), /SOD_VIOLATION/)
   // Người thứ hai có quyền khóa kỳ.
-  const admin = await ctx.login('admin'), name = `duyet${Date.now().toString(36)}`
-  const id = await addUser(admin, name, 'Người duyệt mẫu', 'Duyet-mau-123456')
-  await call('POST', '/admin/grants', { userId: id, companyId: ctx.company, roleCode: 'CHIEF_ACCOUNTANT' }, admin)
-  const other = (await call('POST', '/auth/login', { userName: name, password: 'Duyet-mau-123456' })).token
+  const other = await secondChief()
   await call('POST', `/print-templates/${row.id}/approve?rowVersion=${row.rowVersion}`, { date: vnToday() }, other, ctx.company)
   try {
     const v = await api('POST', '/vouchers', { voucherType: 'GJ', voucherDate: vnToday(), postingDate: vnToday(), description: 'Thử mẫu in', lines: [{ accountId: ctx.A('CASH'), side: 'D', amount: '5000' }, { accountId: ctx.A('REV'), side: 'C', amount: '5000' }] }, 'ketoan')
@@ -150,4 +166,77 @@ test('IN02: đổi công ty khi bản in đang tải thì không in, không lẫ
   release()
   await page.waitForFunction(() => !document.querySelector('.print-wait') || /Chưa in được/.test(document.querySelector('.print-wait').textContent))
   assert.equal(await page.evaluate(() => window.sheet), null)
+})
+
+test('IN06: 125 chứng từ, chọn 123; có chứng từ mới phát sinh thì tệp, bản in và màn vẫn đúng 123 dòng', async () => {
+  const mark = `INSAU${Date.now()}`, lines = amount => [{ accountId: ctx.A('CASH'), side: 'D', amount }, { accountId: ctx.A('REV'), side: 'C', amount }]
+  const draft = (i, amount = String(1000 + i)) => api('POST', '/vouchers', { voucherType: 'GJ', voucherDate: isoToday(), postingDate: isoToday(), description: `${mark} ${i}`, lines: lines(amount) }, 'ketoan')
+  const docs = []; for (let i = 1; i <= 125; i++) docs.push(await draft(i))
+  const page = await open('ktt')
+  await goScreen(page, 'vouchers'); await page.getByPlaceholder(/Tìm/).first().fill(mark)
+  await visible(page, 'text=125 dòng')
+  await page.getByLabel('Chọn tất cả chứng từ trên trang').check()
+  for (const d of docs.slice(0, 2)) await page.getByLabel(`Chọn ${d.number}`, { exact: true }).uncheck()
+  const total = docs.slice(2).reduce((n, d) => n + Number(d.totalDebit), 0).toLocaleString('vi-VN')
+  await visible(page, `text=Đã chọn 123 chứng từ`); await visible(page, `text=tổng ${total} đồng`)
+  const extra = await draft(126, '999999')   // người khác lập thêm sau khi đã chọn
+
+  const file = await saveDownload(page, page.getByRole('button', { name: 'Xuất Excel 123 dòng đã chọn' }), 'chung-tu-123-da-chon')
+  const xml = await sheetText(file); assert.equal((xml.match(new RegExp(`${mark} \\d`, 'g')) ?? []).length, 123 * 2, 'bản trình bày và trang dữ liệu đều đủ 123 dòng')
+  assert.ok(!xml.includes(extra.number) && !xml.includes(docs[0].number))
+  await capture(page); await page.getByRole('button', { name: 'In 123 dòng đã chọn' }).click()
+  const p = await printed(page, 'chung-tu-123-da-chon')
+  assert.equal((p.text.match(new RegExp(`${mark} \\d`, 'g')) ?? []).length, 123); assert.ok(p.text.includes(total)); assert.ok(!p.text.includes(extra.number))
+
+  // Cả danh sách: màn đang hiện 125 mà máy chủ có 126 nên từ chối; tải lại thì đủ 126.
+  await page.getByRole('button', { name: 'In', exact: true }).first().click(); await visible(page, 'text=nay có 126 dòng')
+  assert.equal(await page.evaluate(() => window.sheet), null)
+  await page.getByRole('button', { name: 'Tải lại', exact: true }).click(); await visible(page, 'text=126 dòng')
+
+  // Một chứng từ đã chọn bị sửa: không in số cũ, nêu số chứng từ, lựa chọn cập nhật rồi in được.
+  await api('PUT', `/vouchers/${docs[5].id}?rowVersion=${docs[5].rowVersion}`, { voucherType: 'GJ', voucherDate: isoToday(), postingDate: isoToday(), description: `${mark} 6`, lines: lines('5000') }, 'ketoan')
+  await page.getByRole('button', { name: 'In 123 dòng đã chọn' }).click()
+  await page.locator('.msg', { hasText: docs[5].number }).first().waitFor()
+  assert.equal(await page.evaluate(() => window.sheet), null)
+  await page.getByRole('button', { name: 'In 123 dòng đã chọn' }).click()
+  assert.match((await printed(page, 'chung-tu-123-sau-sua')).text, new RegExp((docs.slice(2).reduce((n, d) => n + Number(d.totalDebit), 0) - 1006 + 5000).toLocaleString('vi-VN').replace(/\./g, '\\.')))
+
+  // Trả lại danh sách việc như trước: nháp thử không được đẩy việc của test khác ra sau.
+  for (const { id } of [...docs, extra]) await api('POST', `/vouchers/${id}/cancel?rowVersion=${(await api('GET', `/vouchers/${id}`)).rowVersion}`, { reason: 'Dữ liệu thử' })
+})
+
+test('Logo theo mẫu đã duyệt; tùy chọn in riêng chỉ đổi giấy của người chọn', async () => {
+  const v = await postedJournal('Chứng từ có logo', [{ accountId: ctx.A('CASH'), side: 'D', amount: '1000' }, { accountId: ctx.A('REV'), side: 'C', amount: '1000' }], vnToday())
+  const maker = await open('ktt')
+  await goScreen(maker, 'setup'); await maker.getByRole('button', { name: 'Mẫu in' }).click(); await visible(maker, 'text=Danh mục bản in')
+  await maker.locator('tr', { hasText: 'Phiếu kế toán' }).first().getByRole('button', { name: 'Nhân bản để sửa' }).click()
+  const png = await maker.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 120; const g = c.getContext('2d'); g.fillStyle = '#16624a'; g.fillRect(0, 0, 300, 120); g.fillStyle = '#fff'; g.font = '60px serif'; g.fillText('LOGO', 60, 80); return c.toDataURL('image/png').split(',')[1] })
+  const pick = maker.locator('.modal input[type=file]')
+  await pick.setInputFiles({ name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') }); await visible(maker, 'text=Logo chỉ nhận ảnh PNG hoặc JPEG')
+  await pick.setInputFiles({ name: 'logo-thu.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await maker.waitForFunction(() => [...document.querySelectorAll('.modal select')].some(s => s.selectedOptions[0]?.textContent.startsWith('logo-thu.png')))
+  await capture(maker); await maker.locator('.modal').getByRole('button', { name: 'In thử' }).click()
+  assert.match((await printed(maker, 'mau-thu-logo')).html, /data:image\/png;base64/)
+  await maker.locator('.modal').getByLabel('Tên mẫu').fill('Phiếu có logo'); await maker.locator('.modal').getByRole('button', { name: 'Lưu nháp' }).click(); await visible(maker, 'text=Đã lưu mẫu nháp')
+  const t = (await api('GET', '/print-templates')).find(x => x.name === 'Phiếu có logo')
+  await call('POST', `/print-templates/${t.id}/approve?rowVersion=${t.rowVersion}`, { date: vnToday() }, await secondChief(), ctx.company)
+  const page = await open('ketoan')
+  try {
+    const a = await printVoucher(page, v.id, 'phieu-co-logo')
+    assert.equal((a.html.match(/<img/g) ?? []).length, 1); assert.deepEqual(a.sizes, [[595, 842]])
+
+    await page.getByRole('button', { name: 'Tùy chọn in', exact: true }).click()
+    const box = page.locator('.modal'); await box.getByLabel(/^Bản in/).selectOption('voucher')
+    await box.getByLabel(/Khổ giấy/).selectOption('A5'); await box.getByLabel(/Số liên/).selectOption('2'); await box.getByRole('button', { name: 'Lưu', exact: true }).click()
+    await visible(page, 'text=Đã lưu tùy chọn in của riêng bạn'); await page.keyboard.press('Escape'); await box.waitFor({ state: 'detached' })
+    const b = await printVoucher(page, v.id, 'phieu-tuy-chon-rieng')
+    assert.deepEqual(b.sizes, [[420, 595], [420, 595]]); assert.match(b.text, /Liên 2/); assert.equal((b.html.match(/<img/g) ?? []).length, 2)
+    const other = await printVoucher(await open('ktt'), v.id, 'phieu-nguoi-khac'); assert.deepEqual(other.sizes, [[595, 842]])
+    // Bộ báo cáo tài chính không nhận logo hay khổ giấy riêng: dữ liệu in của bảng khác không bị kéo theo.
+    const table = await api('GET', '/print-data/table', null, 'ketoan'); assert.deepEqual([table.layout.paper, table.logo, table.personal], ['A4', null, false])
+
+    await page.getByRole('button', { name: 'Tùy chọn in', exact: true }).click(); await box.getByLabel(/^Bản in/).selectOption('voucher')
+    await box.getByRole('button', { name: 'Về mẫu công ty' }).click(); await visible(page, 'text=Đã về mẫu công ty'); await page.keyboard.press('Escape')
+    assert.deepEqual((await printVoucher(page, v.id, 'phieu-ve-mau-cong-ty')).sizes, [[595, 842]])
+  } finally { await api('POST', '/print-templates/standard/voucher', {}); await api('PUT', '/print-preferences/voucher', {}, 'ketoan') }
 })

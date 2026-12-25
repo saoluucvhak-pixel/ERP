@@ -190,6 +190,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Hak.Domain.Reports.ReportNarrative> ReportNarratives => Set<Hak.Domain.Reports.ReportNarrative>();
     public DbSet<Hak.Domain.Printing.DocumentPrintFacts> DocumentPrintFacts => Set<Hak.Domain.Printing.DocumentPrintFacts>();
     public DbSet<Hak.Domain.Printing.PrintTemplate> PrintTemplates => Set<Hak.Domain.Printing.PrintTemplate>();
+    public DbSet<Hak.Domain.Printing.PrintLogo> PrintLogos => Set<Hak.Domain.Printing.PrintLogo>();
+    public DbSet<Hak.Domain.Printing.PrintPreference> PrintPreferences => Set<Hak.Domain.Printing.PrintPreference>();
     public DbSet<Hak.Domain.Reports.ReportPackage> ReportPackages => Set<Hak.Domain.Reports.ReportPackage>();
     public DbSet<Hak.Domain.Reports.ReportSnapshot> ReportSnapshots => Set<Hak.Domain.Reports.ReportSnapshot>();
 
@@ -1123,6 +1125,20 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.Property(x => x.Kind).HasMaxLength(20);
             e.Property(x => x.Name).HasMaxLength(100);
             e.Property(x => x.RowVersion).IsConcurrencyToken();
+        });
+        b.Entity<Hak.Domain.Printing.PrintLogo>(e =>
+        {
+            e.ToTable("print_logos");
+            e.HasIndex(x => new { x.CompanyId, x.Sha256 }).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.ContentType).HasMaxLength(20);
+            e.Property(x => x.Sha256).HasMaxLength(64);
+        });
+        b.Entity<Hak.Domain.Printing.PrintPreference>(e =>
+        {
+            e.ToTable("print_preferences");
+            e.HasIndex(x => new { x.CompanyId, x.UserId, x.Kind }).IsUnique();
+            e.Property(x => x.Kind).HasMaxLength(20);
         });
         b.Entity<Hak.Domain.Reports.ReportPackage>(e =>
         {

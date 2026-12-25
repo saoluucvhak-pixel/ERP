@@ -79,7 +79,7 @@ public partial class ImmutabilityParityTests
         foreach (var t in new[] { "tax_dossiers", "tax_dossier_lines", "tax_dossier_events", "tax_form_verifications", "tax_obligation_entries" })
         { Assert.Contains($"{t}:UPDATE", sqlite); Assert.Contains($"{t}:DELETE", sqlite); }
         // Hồ sơ chuyển chế độ kế toán và số hiệu tài khoản cũ (Phase37).
-        foreach (var t in new[] { "regime_changes", "account_code_histories" })
+        foreach (var t in new[] { "regime_changes", "account_code_histories", "print_logos" })
         { Assert.Contains($"{t}:UPDATE", sqlite); Assert.Contains($"{t}:DELETE", sqlite); }
         Assert.Contains("e_invoice_outbox:UPDATE", sqlite);
         Assert.Contains("e_invoice_documents:UPDATE", sqlite);
