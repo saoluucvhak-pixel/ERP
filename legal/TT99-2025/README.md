@@ -112,7 +112,7 @@ Các tệp được sinh bằng `tools/templates.py` từ các bảng xuất ra 
 - **Mã số có chữ** được lưu dạng 411A, 411B, 420A, 420B.
 - **Chỉ tiêu số dư (B01):** dùng số dư cuối kỳ của tài khoản chi tiết.
   - Tài khoản có theo dõi đối tượng (131, 331, 333, 334, 338…) lấy số dư **theo từng đối tượng**, đúng yêu cầu "số dư Nợ / Có chi tiết": dư Nợ 131 → Mã 131, dư Có 131 → Mã 312.
-- **Chỉ tiêu phát sinh (B02):** dùng phát sinh thuần trong kỳ, **không tính chứng từ kết chuyển (CLS)**. Kết quả này tương đương "phát sinh Có 632 đối ứng Nợ 911"… như hướng dẫn mô tả.
+- **Chỉ tiêu phát sinh (B02):** dùng phát sinh thuần trong kỳ, **không tính chứng từ kết chuyển (CLS)**. Ngoại lệ (chị chốt 25/12/2026): bước chuyển 413 sang 515, 635 vẫn được tính vì đó là lúc ghi nhận lãi, lỗ của kỳ. Kết quả này tương đương "phát sinh Có 632 đối ứng Nợ 911"… như hướng dẫn mô tả.
   - Vì vậy kết chuyển cuối kỳ phải lập bằng chức năng **Kết chuyển**, tức chứng từ loại CLS. Nếu kết chuyển bằng chứng từ thường thì B02 sẽ bị bù trừ về 0.
 - **Cột "Số đầu năm" (B01) / "Năm trước" (B02):** chạy báo cáo với kỳ so sánh.
 - **Quy tắc kiểm tra B01:** Mã 280 = Mã 440. Nếu lệch, thường là chưa kết chuyển kết quả, hoặc còn tài khoản có số dư mà chưa chỉ tiêu nào lấy.

@@ -200,6 +200,9 @@ test('IN06: 125 chứng từ, chọn 123; có chứng từ mới phát sinh thì
   assert.equal(await page.evaluate(() => window.sheet), null)
   await page.getByRole('button', { name: 'In 123 dòng đã chọn' }).click()
   assert.match((await printed(page, 'chung-tu-123-sau-sua')).text, new RegExp((docs.slice(2).reduce((n, d) => n + Number(d.totalDebit), 0) - 1006 + 5000).toLocaleString('vi-VN').replace(/\./g, '\\.')))
+
+  // Trả lại danh sách việc như trước: nháp thử không được đẩy việc của test khác ra sau.
+  for (const { id } of [...docs, extra]) await api('POST', `/vouchers/${id}/cancel?rowVersion=${(await api('GET', `/vouchers/${id}`)).rowVersion}`, { reason: 'Dữ liệu thử' })
 })
 
 test('Logo theo mẫu đã duyệt; tùy chọn in riêng chỉ đổi giấy của người chọn', async () => {

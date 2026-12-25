@@ -94,3 +94,8 @@ Trước đây mẫu B02 bỏ mọi chứng từ kết chuyển (CLS), kể cả
 - Tiền đã thu, chi và công nợ đã tất toán ghi theo số thật, nên phần đã thực hiện chỉ hiện ở doanh thu, chi phí tài chính và lợi nhuận.
 - Logo chưa thử in ra giấy.
 - Chưa mở tệp bằng Microsoft Excel.
+
+### Kiểm thử phần bổ sung
+
+- Nghiệp vụ (Domain) 162/162. Tích hợp SQLite 719/719, PostgreSQL 16 719/719. Giao diện 233/233, build đạt, lint 0.
+- E2E đủ: 113/114. Ca đỏ (danh sách việc cần làm) do 126 chứng từ nháp của ca IN06 để lại đẩy việc khác khỏi 20 dòng đầu. Ca IN06 nay tự hủy nháp thử; chạy lại hai tệp liên quan đạt 29/29.
