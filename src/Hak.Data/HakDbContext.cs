@@ -392,7 +392,11 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasIndex(x => new { x.CompanyId, x.Code, x.Version }).IsUnique();
             e.HasMany(x => x.Steps).WithOne().HasForeignKey(x => x.RuleSetId).OnDelete(DeleteBehavior.Restrict);
         });
-        b.Entity<ClosingStep>(e => e.HasOne<Account>().WithMany().HasForeignKey(x => x.TargetAccountId).OnDelete(DeleteBehavior.Restrict));
+        b.Entity<ClosingStep>(e =>
+        {
+            e.HasOne<Account>().WithMany().HasForeignKey(x => x.TargetAccountId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Account>().WithMany().HasForeignKey(x => x.DebitTargetAccountId).OnDelete(DeleteBehavior.Restrict);
+        });
         b.Entity<Warehouse>(e =>
         {
             e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique();
@@ -1242,6 +1246,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<StockMovement>().Property(x => x.Quantity).HasConversion(money);
         b.Entity<StockValuation>().Property(x => x.Value).HasConversion(money);
         b.Entity<StockValueAdjustment>().Property(x => x.Value).HasConversion(money);
+        b.Entity<StockValueAdjustment>().Property(x => x.QuantityInStock).HasConversion(money);
         b.Entity<DrynessDailyRate>().Property(x => x.DrynessPercent).HasConversion(money);
         b.Entity<StockReservation>().Property(x => x.Quantity).HasConversion(money);
         b.Entity<StockReservation>().Property(x => x.ConsumedQuantity).HasConversion(money);

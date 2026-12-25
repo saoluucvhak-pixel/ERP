@@ -4045,6 +4045,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("numeric(19,4)")
                         .HasColumnName("quantity");
 
+                    b.Property<bool>("RestoresLayers")
+                        .HasColumnType("boolean")
+                        .HasColumnName("restores_layers");
+
                     b.Property<Guid?>("ReversesMovementId")
                         .HasColumnType("uuid")
                         .HasColumnName("reverses_movement_id");
@@ -4239,6 +4243,11 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<Guid>("ItemId")
                         .HasColumnType("uuid")
                         .HasColumnName("item_id");
+
+                    b.Property<decimal?>("QuantityInStock")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("quantity_in_stock");
 
                     b.Property<string>("Reason")
                         .IsRequired()
@@ -5896,6 +5905,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("numeric(19,4)")
                         .HasColumnName("provisional_value");
 
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("text")
+                        .HasColumnName("result_json");
+
                     b.Property<DateTime?>("ReversedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("reversed_at");
@@ -7010,6 +7023,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("DebitTargetAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("debit_target_account_id");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("text")
@@ -7034,6 +7051,9 @@ namespace Hak.Data.Postgres.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_closing_steps");
+
+                    b.HasIndex("DebitTargetAccountId")
+                        .HasDatabaseName("ix_closing_steps_debit_target_account_id");
 
                     b.HasIndex("RuleSetId")
                         .HasDatabaseName("ix_closing_steps_rule_set_id");
@@ -12476,6 +12496,12 @@ namespace Hak.Data.Postgres.Migrations
 
             modelBuilder.Entity("Hak.Domain.Rules.ClosingStep", b =>
                 {
+                    b.HasOne("Hak.Domain.Catalog.Account", null)
+                        .WithMany()
+                        .HasForeignKey("DebitTargetAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_closing_steps_accounts_debit_target_account_id");
+
                     b.HasOne("Hak.Domain.Rules.ClosingRuleSet", null)
                         .WithMany("Steps")
                         .HasForeignKey("RuleSetId")

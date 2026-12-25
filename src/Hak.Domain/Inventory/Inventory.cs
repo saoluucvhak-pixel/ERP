@@ -141,6 +141,8 @@ public sealed class StockMovement
     public Guid? PartnerId { get; set; }
     /// <summary>Set on the mirror movement created when a stock document is reversed.</summary>
     public Guid? ReversesMovementId { get; set; }
+    /// <summary>Dòng đảo phiếu xuất trả hàng về đúng các lớp FIFO đã lấy. Dòng đảo ghi trước bản Phase43 là false: hàng đã xếp cuối hàng đợi và các phiếu xuất sau đó đã tính giá theo thứ tự ấy.</summary>
+    public bool RestoresLayers { get; set; }
 }
 
 /// <summary>
@@ -174,6 +176,8 @@ public sealed class StockValueAdjustment
     public DateOnly AdjustmentDate { get; set; }
     public decimal Value { get; set; }
     public Guid? SourceInvoiceId { get; set; }
+    /// <summary>Lượng của phiếu nhập còn trong kho lúc ghi điều chỉnh, dùng khi gỡ điều chỉnh. Null ở dòng ghi trước bản Phase43 và ở dòng gỡ.</summary>
+    public decimal? QuantityInStock { get; set; }
     public string Reason { get; set; } = "";
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }

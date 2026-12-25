@@ -5,8 +5,9 @@ namespace Hak.Domain.Inventory;
 /// <summary>
 /// A movement already on the ledger, in processing order. Value is null while not yet costed (monthly average).
 /// A value-only adjustment has Quantity 0 and AdjustsSequence = the receipt it revalues (purchase price difference).
+/// ReversesSequence: dòng đảo của một dòng trước. Đảo phiếu xuất trả hàng về đúng các lớp FIFO đã lấy, đúng thứ tự cũ; đảo phiếu nhập gỡ đúng lớp của phiếu nhập đó, không lấy từ lớp đầu hàng đợi.
 /// </summary>
-public sealed record CostedMovement(long Sequence, decimal Quantity, decimal? Value, long? AdjustsSequence = null);
+public sealed record CostedMovement(long Sequence, decimal Quantity, decimal? Value, long? AdjustsSequence = null, long? ReversesSequence = null);
 
 /// <summary>
 /// Pure issue-costing calculators (no I/O). They replay the warehouse/item history in processing order,
@@ -88,29 +89,34 @@ public static class CostingCalculator
         => BuildFifoLayers(history, decimals).Where(l => l.Seq == receiptSequence).Sum(l => l.Qty);
 
     /// <summary>
-    /// Kho bình quân không giữ lô riêng, nên lượng của một phiếu nhập còn trong kho lấy bằng mức tồn thấp nhất kể từ khi nhập (không quá lượng phiếu).
-    /// Đây là mức nhiều nhất có thể còn: khi kho đã xuống thấp hơn, hàng nhập sau đó thuộc lô khác. Không có phiếu nhập sau thì bằng min(lượng phiếu, tồn hiện tại).
+    /// Kho bình quân không giữ lô riêng, nên mỗi lần xuất coi như lấy đều theo tỷ lệ từ mọi lần nhập đang có trong kho (chị chốt 25/12/2026): xuất một nửa tồn thì mỗi phiếu nhập còn một nửa.
+    /// Nhờ vậy chênh giá hóa đơn của nhiều phiếu cộng lại đúng bằng giá bình quân tính từ đầu. Làm tròn 4 chữ số như số lượng lưu trữ.
     /// </summary>
     public static decimal AverageRemaining(IEnumerable<(long Sequence, decimal Quantity)> history, long receiptSequence)
     {
         decimal onHand = 0, remaining = 0;
         foreach (var (seq, qty) in history.OrderBy(m => m.Sequence))
         {
+            var before = onHand;
             onHand += qty;
             if (seq == receiptSequence) remaining = qty;
-            if (seq >= receiptSequence) remaining = Math.Min(remaining, onHand);
+            else if (seq > receiptSequence && qty < 0) remaining = onHand <= 0 ? 0 : remaining * onHand / before;
         }
-        return Math.Max(0, remaining);
+        return MoneyMath.Round(remaining, MoneyMath.StorageScale);
     }
 
     private static LinkedList<(long Seq, decimal Qty, decimal Value)> BuildFifoLayers(IEnumerable<CostedMovement> history, int decimals)
     {
         var layers = new LinkedList<(long Seq, decimal Qty, decimal Value)>();
+        var consumed = new Dictionary<long, List<(long Seq, decimal Qty, decimal Value)>>();   // lớp mỗi dòng xuất đã lấy, để trả lại khi đảo
         foreach (var m in history)
         {
             RequireValued(m);
-            if (m.Quantity > 0) layers.AddLast((m.Sequence, m.Quantity, m.Value!.Value));
-            else if (m.Quantity < 0) ConsumeFifo(layers, -m.Quantity, decimals);
+            if (m.Quantity > 0 && m.ReversesSequence is { } issue && consumed.Remove(issue, out var parts) && parts.Sum(p => p.Qty) == m.Quantity)
+                RestoreLayers(layers, parts);
+            else if (m.Quantity > 0) layers.AddLast((m.Sequence, m.Quantity, m.Value!.Value));
+            else if (m.Quantity < 0 && m.ReversesSequence is { } receipt && RemoveLayer(layers, receipt, -m.Quantity)) { }
+            else if (m.Quantity < 0) ConsumeFifo(layers, -m.Quantity, decimals, consumed[m.Sequence] = []);
             else
             {
                 // Value-only adjustment: lands on the remaining part of its receipt layer.
@@ -124,7 +130,25 @@ public static class CostingCalculator
         return layers;
     }
 
-    private static decimal ConsumeFifo(LinkedList<(long Seq, decimal Qty, decimal Value)> layers, decimal qty, int decimals)
+    /// <summary>Trả các phần một lần xuất đã lấy về đầu hàng đợi, giữ thứ tự cũ; phần của lớp còn dở thì gộp lại vào lớp đó.</summary>
+    private static void RestoreLayers(LinkedList<(long Seq, decimal Qty, decimal Value)> layers, IReadOnlyList<(long Seq, decimal Qty, decimal Value)> parts)
+    {
+        foreach (var p in parts.Reverse())
+        {
+            if (layers.First is { } first && first.Value.Seq == p.Seq) first.Value = (p.Seq, first.Value.Qty + p.Qty, first.Value.Value + p.Value);
+            else layers.AddFirst(p);
+        }
+    }
+
+    /// <summary>Gỡ lớp của phiếu nhập bị đảo. Chỉ gỡ khi lớp còn nguyên lượng; nếu không thì trả false để xử lý như một lần xuất.</summary>
+    private static bool RemoveLayer(LinkedList<(long Seq, decimal Qty, decimal Value)> layers, long sequence, decimal quantity)
+    {
+        for (var node = layers.First; node is not null; node = node.Next)
+            if (node.Value.Seq == sequence && node.Value.Qty == quantity) { layers.Remove(node); return true; }
+        return false;
+    }
+
+    private static decimal ConsumeFifo(LinkedList<(long Seq, decimal Qty, decimal Value)> layers, decimal qty, int decimals, List<(long Seq, decimal Qty, decimal Value)>? taken = null)
     {
         decimal cost = 0;
         while (qty > 0)
@@ -134,6 +158,7 @@ public static class CostingCalculator
             if (lq <= qty)
             {
                 cost += lv;
+                taken?.Add((seq, lq, lv));
                 qty -= lq;
                 layers.RemoveFirst();
             }
@@ -141,6 +166,7 @@ public static class CostingCalculator
             {
                 var part = MoneyMath.Round(lv * qty / lq, decimals);
                 cost += part;
+                taken?.Add((seq, qty, part));
                 first.Value = (seq, lq - qty, lv - part);
                 qty = 0;
             }

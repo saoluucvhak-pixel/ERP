@@ -29,8 +29,9 @@ public sealed class FxRevaluationRun
 /// <summary>
 /// Closing rates for one currency. Which rate applies to a debit (asset-like) or credit (liability-like) balance follows
 /// the company's policy — [CẦN XÁC MINH căn cứ TT99]; the user enters both, they may be equal.
+/// AccountId: tỷ giá riêng của một tài khoản tiền gửi không kỳ hạn, theo ngân hàng nơi mở tài khoản (TT99, TK 413 mục 1.5.1); Source là nguồn của riêng tỷ giá đó. Để trống là tỷ giá chung của loại tiền.
 /// </summary>
-public sealed record FxRate(string Currency, decimal DebitBalanceRate, decimal CreditBalanceRate);
+public sealed record FxRate(string Currency, decimal DebitBalanceRate, decimal CreditBalanceRate, Guid? AccountId = null, string? Source = null);
 
 /// <summary>Foreign and functional balance of one (account, partner, currency) bucket. Signed: debit positive.</summary>
 public sealed record FxBucket(Guid AccountId, Guid? PartnerId, string Currency, decimal ForeignBalance, decimal BookBalance)

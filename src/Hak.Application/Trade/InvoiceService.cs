@@ -205,11 +205,11 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             var (receipt, rl, value) = share;
             var diff = l.FunctionalAmount - value;
             if (diff == 0) continue;
-            var split = await stock.PriceDifferenceSplitAsync(ctx.CompanyId, receipt.Id, rl.LineNo, diff);
+            var split = await stock.PriceDifferenceSplitAsync(ctx.CompanyId, receipt.Id, rl.LineNo, diff, inv.PostingDate);
             result.Add(new PriceDifferenceWarning(l.LineNo, receipt.Number, value, l.FunctionalAmount, diff, split.ReceiptQuantity, split.QuantityInStock,
                 split.InStockPart, split.IssuedPart, split.Method.ToString(),
                 split.IssuedPart == 0 ? 0 : await stock.IssuedAfterAsync(ctx.CompanyId, split.ReceiptMovementId, inv.PostingDate),
-                split.IssuedPart == 0 ? [] : await stock.IssueDestinationsAsync(ctx.CompanyId, split.ReceiptMovementId)));
+                split.IssuedPart == 0 ? [] : await stock.IssueDestinationsAsync(ctx.CompanyId, split.ReceiptMovementId, inv.PostingDate)));
         }
         // Phiếu nhập nháp được ghi sổ CẢ PHIẾU cùng hóa đơn: dòng nào không có trong hóa đơn sẽ vào kho theo giá tạm (có thể là 0), người ghi sổ phải thấy trước.
         var docIds = inv.Lines.Select(l => l.StockDocumentId).OfType<Guid>().Distinct().ToList();
@@ -408,7 +408,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             await EnsureReversalDependenciesAsync(ctx, inv);
             // Tính lại đơn giá khi đảo: phần giá trị hóa đơn đã nằm trong hàng xuất được chuyển từ tồn kho sang giá vốn TRƯỚC khi ghi bút toán đảo,
             // để tài khoản tồn kho (có thể chặn số dư âm) không âm giữa chừng. Sổ kho: chỉ gỡ phần còn thuộc hàng tồn (adjustments bất biến, không xóa).
-            var shifts = await stock.ReverseValueAdjustmentsAsync(ctx, inv.Id, reversalDate, $"Đảo hóa đơn {inv.InvoiceSeries}/{inv.InvoiceNo}", reprice: true);
+            var shifts = await stock.ReverseValueAdjustmentsAsync(ctx, inv.Id, reversalDate, $"Đảo hóa đơn {inv.InvoiceSeries}/{inv.InvoiceNo}");
             if (shifts.Count > 0) await PostRepriceShiftAsync(ctx, inv, shifts, reversalDate);
             await engine.ReverseCoreAsync(ctx, inv.VoucherId!.Value, reversalDate, $"Đảo hóa đơn {inv.InvoiceSeries}/{inv.InvoiceNo}: {reason}", allowModuleOwned: true);
             inv.Status = InvoiceStatus.Reversed;

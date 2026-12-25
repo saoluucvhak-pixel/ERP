@@ -50,8 +50,14 @@ export function AssetsView() {
   const { accounts } = useCatalog()
   const [intent] = useState(() => navStore.intent)   // từ bảng kiểm đóng kỳ: đúng kỳ, đúng ngày đối chiếu
   const [asOf, setAsOf] = useState(intent?.list?.to ?? today())
+  // Danh mục thẻ theo trạng thái hôm nay (có thao tác) hoặc sổ đúng như ngày đã chọn (chỉ xem).
+  const [view, setView] = useState<'cards' | 'book'>('cards')
+  const book = view === 'book'
   const { value: register, ready, load: fetchRows } = useFresh<RegisterRow[]>(asOf)
   const rows = register ?? NO_ROWS
+  const { value: bookRows, ready: bookReady, load: fetchBook } = useFresh<RegisterRow[]>(asOf)
+  const list = book ? bookRows ?? NO_ROWS : rows   // bảng đang xem; các phần thao tác bên dưới luôn dùng danh mục hiện hành
+  const [exportAll, setExportAll] = useState(false)
   const [runs, setRuns] = useState<Run[]>([])
   const [periods, setPeriods] = useState<Period[]>([])
   const { value: recon, load: fetchRecon } = useFresh<ReconRow[]>(asOf)
@@ -69,15 +75,17 @@ export function AssetsView() {
 
   const load = useCallback(() => run(async () => {
     await fetchRows(() => get<RegisterRow[]>(`/assets?asOf=${asOf}`))
+    if (book) await fetchBook(() => get<RegisterRow[]>(`/assets/book?asOf=${asOf}`))
     setRuns(await get<Run[]>('/assets/depreciation-runs'))
     setPeriods(await get<Period[]>('/periods'))
-  }), [run, fetchRows, asOf])
+  }), [run, fetchRows, fetchBook, asOf, book])
   useEffect(() => { load() }, [load])
 
   const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); setDetail(null); clearPreview(); await load() })
   const assetChips = { active: (r: RegisterRow) => r.status === 'Active', fullyDepreciated: (r: RegisterRow) => r.status === 'Active' && toNumber(r.netBookValue) === 0, disposed: (r: RegisterRow) => r.status === 'Disposed', draft: (r: RegisterRow) => r.status === 'Draft' }
-  const shown = rows.filter(r => (!f.sel.group || groups.inGroup(r.id, f.sel.group)) && (!f.sel.class || classKey(r) === f.sel.class) && (!f.sel.status || r.status === f.sel.status) && (!f.chip || assetChips[f.chip as keyof typeof assetChips]?.(r))
+  const shown = list.filter(r => (!f.sel.group || groups.inGroup(r.id, f.sel.group)) && (!f.sel.class || classKey(r) === f.sel.class) && (!f.sel.status || r.status === f.sel.status) && (!f.chip || assetChips[f.chip as keyof typeof assetChips]?.(r))
     && matchesQuery(`${r.code} ${r.name} ${r.assetAccountCode} ${r.inServiceDate}`, toNumber(r.originalCost), f.q))
+  const out = exportAll ? list : shown   // tập sẽ xuất và in
   const lastActive = runs.find(r => r.status === 'Active')
   // Next period after the last run; before the first run, the period of the earliest depreciation start (runs go in period order from there).
   const earliest = rows.filter(r => r.status === 'Active').map(r => r.scheduleStartDate).sort()[0]
@@ -92,19 +100,23 @@ export function AssetsView() {
     <>
       <div className="toolbar">
         <h2>Tài sản cố định & công cụ dụng cụ</h2>
+        <label>Xem <select value={view} onChange={e => { setView(e.target.value as 'cards' | 'book'); setDetail(null); setDisposing(null) }}><option value="cards">Danh mục thẻ hiện hành</option><option value="book">Sổ tài sản tại ngày</option></select></label>
         <label>Tại ngày <input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
         <button onClick={() => load()}>Tải lại</button>
         <button className="primary" onClick={() => { setCreating({}); setDetail(null) }}>Thêm thẻ tài sản</button>
         <QrLabelsButton items={shown.filter(r => r.status === 'Active').map(r => ({ code: r.code, name: r.name }))} />
-        <ExportButton disabled={!ready} fileName={'So_TSCD_' + asOf} sheet="Sổ tài sản" title="Sổ theo dõi tài sản cố định, công cụ dụng cụ" subtitle={`Tính đến ngày ${formatDate(asOf)}`} columns={[{ header: 'Mã' }, { header: 'Tên', width: 30 }, { header: 'Loại' }, { header: 'Trạng thái' }, { header: 'TK' }, { header: 'Ngày sử dụng' },
+        {shown.length < list.length && <label>Xuất, in <select value={exportAll ? 'all' : 'shown'} onChange={e => setExportAll(e.target.value === 'all')}><option value="shown">{shown.length} thẻ đang lọc</option><option value="all">toàn bộ {list.length} thẻ</option></select></label>}
+        <ExportButton disabled={book ? !bookReady : !ready} fileName={(book ? 'So_TSCD_' : 'Danh_muc_TSCD_') + asOf} sheet={book ? 'Sổ tài sản' : 'Danh mục thẻ'} title={book ? 'Sổ tài sản cố định, công cụ dụng cụ' : 'Danh mục thẻ tài sản cố định, công cụ dụng cụ'}
+          subtitle={`${book ? 'Tại ngày' : 'Trạng thái hiện hành, hao mòn đã ghi đến ngày'} ${formatDate(asOf)}${out.length < list.length ? `, ${out.length} trong ${list.length} thẻ theo bộ lọc` : ''}`} columns={[{ header: 'Mã' }, { header: 'Tên', width: 30 }, { header: 'Loại' }, { header: 'Trạng thái' }, { header: 'TK' }, { header: 'Ngày sử dụng' },
           { header: 'Số tháng', numeric: true }, { header: 'Nguyên giá', numeric: true }, { header: 'Hao mòn / đã phân bổ', numeric: true }, { header: 'Còn lại', numeric: true }, { header: 'Ngày ghi giảm' }]}
-          rows={shown.map(r => [r.code, r.name, kindText(r), STATUS_VI[r.status], r.assetAccountCode, r.inServiceDate, String(r.usefulLifeMonths), r.originalCost, r.accumulated, r.netBookValue, r.disposalDate])} />
+          rows={out.map(r => [r.code, r.name, kindText(r), STATUS_VI[r.status], r.assetAccountCode, r.inServiceDate, String(r.usefulLifeMonths), r.originalCost, r.accumulated, r.netBookValue, r.disposalDate])}
+          totals={book ? [['Cộng', null, null, null, null, null, null, addMoney(out.map(r => r.originalCost)), addMoney(out.map(r => r.accumulated)), addMoney(out.map(r => r.netBookValue)), null]] : undefined} />
       </div>
-      <p className="muted">Nguyên giá lấy từ bút toán đã ghi sổ (hóa đơn mua, chứng từ, số dư đầu) nên sổ tài sản luôn khớp sổ cái. Phương pháp, kỳ ghi sổ và cách tính tháng đầu / cuối chọn theo từng thẻ (căn cứ: Thông tư 45/2013/TT-BTC, xem legal/KHAU-HAO).</p>
-      <SmartFilter label="Sổ tài sản" state={f} patch={pf} clear={cf} shown={shown.length} total={rows.length} placeholder="Tìm mã, tên, TK, ngày; ví dụ: may nghien >100tr"
+      <p className="muted">Nguyên giá lấy từ bút toán đã ghi sổ (hóa đơn mua, chứng từ, số dư đầu) nên sổ tài sản luôn khớp sổ cái. {book ? ' Đang xem sổ đúng như ngày đã chọn: thẻ ghi tăng sau ngày này không có, thẻ ghi giảm sau ngày này vẫn còn.' : ' Đang xem danh mục thẻ theo trạng thái hôm nay; muốn số của một ngày cũ thì chọn Sổ tài sản tại ngày.'} Phương pháp, kỳ ghi sổ và cách tính tháng đầu / cuối chọn theo từng thẻ (căn cứ: Thông tư 45/2013/TT-BTC, xem legal/KHAU-HAO).</p>
+      <SmartFilter label="Sổ tài sản" state={f} patch={pf} clear={cf} shown={shown.length} total={list.length} placeholder="Tìm mã, tên, TK, ngày; ví dụ: may nghien >100tr"
         selects={[...(groups.options.length ? [{ key: 'group', label: 'Nhóm', options: groups.options }] : []), { key: 'class', label: 'Loại', options: [{ value: 'FixedAsset', label: 'TSCĐ' }, { value: 'Tool', label: 'CCDC' }, { value: 'Prepaid', label: 'Chi phí trả trước' }, { value: 'Unset', label: 'Cần xác nhận loại' }] }, { key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]}
-        chips={[{ key: 'active', label: 'Đang dùng', count: rows.filter(assetChips.active).length }, { key: 'fullyDepreciated', label: 'Đã khấu hao hết', count: rows.filter(assetChips.fullyDepreciated).length },
-          { key: 'draft', label: 'Chưa ghi tăng', count: rows.filter(assetChips.draft).length }, { key: 'disposed', label: 'Đã ghi giảm', count: rows.filter(assetChips.disposed).length }]} />
+        chips={[{ key: 'active', label: 'Đang dùng', count: list.filter(assetChips.active).length }, { key: 'fullyDepreciated', label: 'Đã khấu hao hết', count: list.filter(assetChips.fullyDepreciated).length },
+          { key: 'draft', label: 'Chưa ghi tăng', count: list.filter(assetChips.draft).length }, { key: 'disposed', label: 'Đã ghi giảm', count: list.filter(assetChips.disposed).length }]} />
       <div className="scroll"><table className="grid">
         <thead><tr><th>Mã</th><th>Tên</th><th>Nhóm</th><th>Loại</th><th>Trạng thái</th><th>TK</th><th>Ngày sử dụng</th><th>Phương pháp, kỳ ghi sổ</th><th>Tháng</th>
           <th className="num">Nguyên giá</th><th className="num">Hao mòn / đã phân bổ</th><th className="num">Còn lại</th><th>Thao tác</th></tr></thead>
@@ -115,6 +127,7 @@ export function AssetsView() {
             <td>{r.assetAccountCode}</td><td>{formatDate(r.inServiceDate)}</td><td title={r.method === 'UnitsOfProduction' && r.totalUnits ? `Tổng sản lượng dự kiến ${formatMoney(r.totalUnits)} ${r.unitName ?? ''}` : r.method === 'TimeBased' && r.scheduleEndDate ? `Phân bổ đến ${formatDate(r.scheduleEndDate)}` : undefined}>{METHOD_VI[r.method ?? 'StraightLine']} · {FREQ_VI[r.frequency ?? 'Monthly']}</td><td>{r.method === 'UnitsOfProduction' ? '—' : r.usefulLifeMonths}</td>
             <td className="num">{formatMoney(r.originalCost)}</td><td className="num">{formatMoney(r.accumulated)}</td><td className="num">{formatMoney(r.netBookValue)}</td>
             <td style={{ display: 'flex', gap: 6 }}>
+              {!book && <>
               <button onClick={() => run(async () => setDetail(await get<Detail>(`/assets/${r.id}`)))}>Chi tiết</button>
               <button onClick={() => { setJournalId(r.id); setDetail(null) }}>Nhật ký</button>
               {r.status === 'Draft' && <>
@@ -128,8 +141,10 @@ export function AssetsView() {
                 const reason = await askText('Lý do hủy ghi giảm:')
                 if (reason) act(() => post(`/assets/${r.id}/dispose/reverse`, { reason }), `Đã hủy ghi giảm ${r.code}.`)
               }}>Hủy ghi giảm</button>}
+              </>}
             </td>
           </tr>))}
+          {book && shown.length > 0 && <tr><td colSpan={9}><b>Cộng</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.originalCost)))}</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.accumulated)))}</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.netBookValue)))}</b></td><td /></tr>}
         </tbody>
       </table></div>
 

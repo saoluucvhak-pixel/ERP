@@ -11,7 +11,7 @@ import { checkLinks, confirmationsOf } from './closecheck'
 interface CheckItem { code: string; severity: string; title: string; count: number; amount: string | null; detail: string; screen: string }
 interface Checklist { periodId: string; from: string; to: string; periodNo: number; canLock: boolean; items: CheckItem[]; fingerprint: string }
 interface PreviewLine { accountCode: string; accountName: string; side: string; amount: string; partnerName: string | null; description: string }
-interface ClosingPreview { ruleSet: string; effectiveFrom: string; effectiveTo: string | null; lines: PreviewLine[]; total: string; voucherId: string | null; voucherNumber: string | null; voucherStatus: string | null }
+interface ClosingPreview { ruleSet: string; effectiveFrom: string; effectiveTo: string | null; lines: PreviewLine[]; total: string; voucherId: string | null; voucherNumber: string | null; voucherStatus: string | null; warning: string | null }
 const VOUCHER_VI: Record<string, string> = { Draft: 'nháp', Submitted: 'đã gửi duyệt', Approved: 'đã duyệt, chưa ghi sổ', Posted: 'đã ghi sổ' }
 const SEV_VI: Record<string, string> = { Blocking: 'Lỗi chặn', Confirm: 'Cần xác nhận', CarryOver: 'Chuyển kỳ hợp lệ', Ok: 'Đạt' }
 const SEV_COLOR: Record<string, string> = { Blocking: 'var(--danger)', Confirm: 'var(--warn, #b7791f)', CarryOver: 'var(--muted, #666)', Ok: 'var(--ok, #2f855a)' }
@@ -88,6 +88,7 @@ export function PeriodsView() {
         {preview.data.voucherId && <p>Kỳ này đã có chứng từ kết chuyển {preview.data.voucherNumber} ({VOUCHER_VI[preview.data.voucherStatus ?? ''] ?? preview.data.voucherStatus}).{' '}
           <button onClick={() => navStore.go?.('vouchers', undefined, { open: { type: 'voucher', id: preview.data.voucherId! } })}>Mở {preview.data.voucherNumber}</button>
           {preview.data.lines.length > 0 && preview.data.voucherStatus === 'Posted' ? ' Các dòng dưới đây là số dư phát sinh thêm sau khi kết chuyển: đảo chứng từ cũ rồi kết chuyển lại.' : ''}</p>}
+        {preview.data.warning && <p className="msg error">{preview.data.warning}</p>}
         {preview.data.lines.length === 0 ? <p className="muted">Không còn số dư cần kết chuyển.</p> :
           <table className="grid"><thead><tr><th>Tài khoản</th><th>Nội dung</th><th className="num">Nợ</th><th className="num">Có</th></tr></thead>
             <tbody>{preview.data.lines.map((l, n) => <tr key={n}><td>{l.accountCode} {l.accountName}{l.partnerName ? ` (${l.partnerName})` : ''}</td><td>{l.description}</td>

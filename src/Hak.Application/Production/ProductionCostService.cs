@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Hak.Application.Accounting;
 using Hak.Application.Audit;
 using Hak.Application.Common;
@@ -17,18 +18,30 @@ namespace Hak.Application.Production;
 
 public sealed record CostObjectInput(string Code, string Name, Guid ItemId, Guid WipAccountId, decimal PlannedUnitCost);
 
-public sealed record ProductionReceiptLine(Guid DocumentId, string DocumentNumber, int LineNo, DateOnly Date, decimal Quantity, decimal Value);
+/// <summary>Một phiếu nhập thành phẩm trong kỳ. Value = giá trị đang ghi ở sổ kho, Target = giá trị sau lần tính này, Adjustment = phần phải điều chỉnh (Target − Value khi phiếu chưa điều chỉnh lần nào).</summary>
+public sealed record ProductionReceiptLine(Guid DocumentId, string DocumentNumber, int LineNo, DateOnly Date, decimal Quantity, decimal Value, decimal Target = 0, decimal Adjustment = 0);
 
-/// <summary>What a run would book, shown before posting.</summary>
+/// <summary>Loại chi phí của một nguồn vào, ra tài khoản dở dang.</summary>
+public enum CostSourceKind { Opening = 0, Material = 1, MaterialReturn = 2, Depreciation = 3, OtherCost = 4, OtherCredit = 5, Output = 6, PriorCosting = 7 }
+
+/// <summary>Một chứng từ đã ghi vào tài khoản dở dang của đối tượng trong kỳ (Nợ dương, Có âm). VoucherId null = số dư đầu kỳ.</summary>
+public sealed record CostSourceRow(CostSourceKind Kind, Guid? VoucherId, string? VoucherNumber, DateOnly? Date, string Description, decimal Amount);
+
+/// <summary>Căn cứ lưu cùng lần tính giá thành.</summary>
+public sealed record ProductionCostBasis(IReadOnlyList<CostSourceRow> Sources, IReadOnlyList<ProductionReceiptLine> Receipts);
+
+/// <summary>What a run would book, shown before posting. Sources: cầu nối từ dở dang đầu kỳ qua từng chứng từ chi phí đến số dư trước khi tính; tổng đúng bằng WipBalanceBefore.
+/// Fingerprint gửi kèm khi ghi sổ để phát hiện nguồn đã đổi, kể cả khi tổng không đổi.</summary>
 public sealed record ProductionCostPreview(Guid CostObjectId, DateOnly PeriodStart, DateOnly PeriodEnd, decimal WipBalanceBefore, decimal ProvisionalValue,
-    decimal ClosingWip, decimal OutputQuantity, decimal ActualCost, decimal UnitCost, decimal Difference, IReadOnlyList<ProductionReceiptLine> Receipts);
+    decimal ClosingWip, decimal OutputQuantity, decimal ActualCost, decimal UnitCost, decimal Difference, IReadOnlyList<ProductionReceiptLine> Receipts,
+    IReadOnlyList<CostSourceRow> Sources, IReadOnlyList<string> Warnings, string Fingerprint);
 
 /// <summary>
 /// Giá thành sản xuất (master prompt: COST). Costs reach the cost object's WIP account through the existing flows (material
 /// issues against WIP, payroll / overhead moved by closing rules). Finished goods are received at the planned unit cost. The
 /// period-end run computes actual cost = WIP balance at period end + provisional value of the period's receipts − closing WIP
-/// (entered by the user: dở dang cuối kỳ, valuation method [CẦN XÁC MINH]) and spreads the difference to the provisional value
-/// over the receipts by quantity; each receipt's share follows the confirmed price-difference policy (still in stock →
+/// (entered by the user: dở dang cuối kỳ, valuation method [CẦN XÁC MINH]) and brings every receipt to the same actual unit cost
+/// (receipts of production orders, which are costed per order, only take their share of the total difference by quantity); each receipt's share follows the confirmed price-difference policy (still in stock →
 /// inventory value, already issued → COGS). WIP then equals the closing WIP. Runs reverse latest first.
 /// </summary>
 public sealed class ProductionCostService(HakDbContext db, AccountingEngine engine, StockService stock, AuditService audit, IClock clock)
@@ -78,10 +91,10 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
         return await ComputeAsync(ctx.CompanyId, obj, period, closingWip);
     }
 
-    public async Task<ProductionCostRun> RunAsync(SessionContext ctx, Guid costObjectId, Guid periodId, decimal closingWip, string note)
+    /// <param name="expectedFingerprint">Dấu của bảng đã xem trước; nguồn chi phí, phiếu nhập hoặc giá trị đã đổi thì từ chối để xem lại.</param>
+    public async Task<ProductionCostRun> RunAsync(SessionContext ctx, Guid costObjectId, Guid periodId, decimal closingWip, string note, string? expectedFingerprint = null)
     {
         ctx.Require(Permissions.VoucherPost);
-        if (closingWip < 0) throw new DomainException(ErrorCodes.AmountNotPositive, "Chi phí dở dang cuối kỳ không được âm.");
         return await db.InTransactionAsync(async () =>
         {
             var (obj, period) = await LoadAsync(ctx, costObjectId, periodId);
@@ -89,6 +102,8 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
             if (await db.ProductionCostRuns.AnyAsync(r => r.CostObjectId == obj.Id && r.Status == ProductionRunStatus.Active && r.PeriodEnd >= period.StartDate))
                 throw new DomainException(ErrorCodes.PeriodCosted, "Đối tượng đã tính giá thành kỳ này hoặc kỳ sau; hủy từ kỳ gần nhất nếu cần tính lại.");
             var p = await ComputeAsync(ctx.CompanyId, obj, period, closingWip);
+            if (expectedFingerprint is not null && expectedFingerprint != p.Fingerprint)
+                throw new DomainException(ErrorCodes.ConcurrencyConflict, $"Chi phí hoặc phiếu nhập thành phẩm đã đổi sau khi xem trước (nay tổng giá thành {p.ActualCost.Vn()}, đơn giá {p.UnitCost.Vn()}); xem trước lại rồi mới ghi sổ.");
             if (p.OutputQuantity == 0 && p.Difference != 0)
                 throw new DomainException(ErrorCodes.ValidationFailed,
                     $"Kỳ không có thành phẩm nhập kho; toàn bộ chi phí {p.WipBalanceBefore} là dở dang cuối kỳ (nhập đúng số này) hoặc kiểm tra phiếu nhập thành phẩm.");
@@ -99,17 +114,15 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
                 WipBalanceBefore = p.WipBalanceBefore, ProvisionalValue = p.ProvisionalValue, ClosingWip = closingWip, OutputQuantity = p.OutputQuantity,
                 ActualCost = p.ActualCost, UnitCost = p.UnitCost, Difference = p.Difference, Note = note?.Trim() ?? "", CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
             };
+            run.ResultJson = JsonSerializer.Serialize(new ProductionCostBasis(p.Sources, p.Receipts));
             db.ProductionCostRuns.Add(run);
-            if (p.Difference != 0)
+            if (p.Receipts.Any(r => r.Adjustment != 0))
             {
-                var roles = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "COGS").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
                 var item = await db.Items.AsNoTracking().FirstAsync(i => i.Id == obj.ItemId);
-                var shares = Spread(p.Difference, p.Receipts.Select(r => r.Quantity).ToList(), await DecimalsAsync(ctx.CompanyId));
                 decimal inStock = 0, issued = 0;
-                for (var i = 0; i < p.Receipts.Count; i++)
+                foreach (var r in p.Receipts.Where(r => r.Adjustment != 0))
                 {
-                    if (shares[i] == 0) continue;
-                    var split = await stock.AdjustReceiptValueAsync(ctx, p.Receipts[i].DocumentId, p.Receipts[i].LineNo, shares[i], period.EndDate, run.Id,
+                    var split = await stock.AdjustReceiptValueAsync(ctx, r.DocumentId, r.LineNo, r.Adjustment, period.EndDate, run.Id,
                         $"Giá thành thực tế {obj.Code} {period.StartDate:MM/yyyy}");
                     inStock += split.InStockPart;
                     issued += split.IssuedPart;
@@ -118,12 +131,12 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
                 var gl = new List<VoucherLineInput>();
                 if (inStock != 0) gl.Add(new VoucherLineInput(item.InventoryAccountId!.Value, inStock > 0 ? Side.Debit : Side.Credit, Math.Abs(inStock), Description: $"{label} – thành phẩm còn tồn"));
                 if (issued != 0)
-                    gl.Add(new VoucherLineInput(roles ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, "Chưa ánh xạ vai trò tài khoản COGS."),
-                        issued > 0 ? Side.Debit : Side.Credit, Math.Abs(issued), Description: $"{label} – thành phẩm đã xuất"));
-                gl.Add(new VoucherLineInput(obj.WipAccountId, p.Difference > 0 ? Side.Credit : Side.Debit, Math.Abs(p.Difference), Description: $"{label} – kết chuyển chênh lệch so với giá kế hoạch"));
-                var v = await engine.PostSystemVoucherAsync(ctx, new VoucherInput(VoucherTypes.InventoryCosting, period.EndDate, period.EndDate,
-                    $"Tính giá thành {obj.Code} kỳ {period.StartDate:MM/yyyy}: {p.OutputQuantity} × {p.UnitCost}", gl, SourceSystem: ProductionSource, SourceId: run.Id.ToString()));
-                run.VoucherId = v.Id;
+                    gl.Add(new VoucherLineInput(await CogsAsync(ctx.CompanyId), issued > 0 ? Side.Debit : Side.Credit, Math.Abs(issued), Description: $"{label} – thành phẩm đã xuất"));
+                if (p.Difference != 0) gl.Add(new VoucherLineInput(obj.WipAccountId, p.Difference > 0 ? Side.Credit : Side.Debit, Math.Abs(p.Difference), Description: $"{label} – kết chuyển chênh lệch so với giá kế hoạch"));
+                // Các phiếu bù trừ nhau trong cùng tài khoản tồn kho thì chỉ sổ kho đổi, sổ cái không có gì để ghi.
+                if (gl.Count > 0)
+                    run.VoucherId = (await engine.PostSystemVoucherAsync(ctx, new VoucherInput(VoucherTypes.InventoryCosting, period.EndDate, period.EndDate,
+                        $"Tính giá thành {obj.Code} kỳ {period.StartDate:MM/yyyy}: {p.OutputQuantity} × {p.UnitCost}", gl, SourceSystem: ProductionSource, SourceId: run.Id.ToString()))).Id;
             }
             await audit.AppendAsync(ctx.CompanyId, ctx, "production.cost", "production_cost_run", run.Id.ToString(),
                 new { obj.Code, period = period.StartDate, p.WipBalanceBefore, p.ProvisionalValue, closingWip, p.OutputQuantity, p.ActualCost, p.UnitCost, p.Difference });
@@ -144,7 +157,18 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
             if (await db.ProductionCostRuns.AnyAsync(r => r.CostObjectId == run.CostObjectId && r.Status == ProductionRunStatus.Active && r.PeriodStart > run.PeriodStart))
                 throw new DomainException(ErrorCodes.PeriodCosted, "Kỳ sau đã tính giá thành; hủy từ kỳ gần nhất trở về trước.");
             if (run.VoucherId is { } vid) await engine.ReverseCoreAsync(ctx, vid, run.PeriodEnd, $"Hủy tính giá thành: {reason}", allowModuleOwned: true);
-            await stock.ReverseValueAdjustmentsAsync(ctx, run.Id, run.PeriodEnd, $"Hủy tính giá thành: {reason}");
+            // Phần chênh lệch đã đi theo hàng xuất sau lần tính nằm trong giá vốn: chuyển phần đó từ tồn kho sang giá vốn để hai sổ cùng về giá trước khi tính.
+            var shift = (await stock.ReverseValueAdjustmentsAsync(ctx, run.Id, run.PeriodEnd, $"Hủy tính giá thành: {reason}")).Sum(x => x.Amount);
+            if (shift != 0)
+            {
+                var obj = await db.CostObjects.AsNoTracking().FirstAsync(o => o.Id == run.CostObjectId);
+                var item = await db.Items.AsNoTracking().FirstAsync(i => i.Id == obj.ItemId);
+                var cogs = await CogsAsync(ctx.CompanyId);
+                var text = $"Hủy giá thành {obj.Code} {run.PeriodStart:MM/yyyy}: phần thành phẩm đã xuất chuyển từ tồn kho sang giá vốn";
+                await engine.PostSystemVoucherAsync(ctx, new VoucherInput(VoucherTypes.InventoryCosting, run.PeriodEnd, run.PeriodEnd, text,
+                    [new VoucherLineInput(item.InventoryAccountId!.Value, shift > 0 ? Side.Debit : Side.Credit, Math.Abs(shift), Description: text),
+                     new VoucherLineInput(cogs, shift > 0 ? Side.Credit : Side.Debit, Math.Abs(shift), Description: text)], SourceSystem: ProductionSource, SourceId: run.Id + ":reprice"));
+            }
             run.Status = ProductionRunStatus.Reversed;
             run.ReversedAt = clock.UtcNow;
             run.ReversedBy = ctx.UserId;
@@ -162,6 +186,10 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
 
     // ------------------------------------------------------------------ helpers
 
+    private async Task<Guid> CogsAsync(Guid companyId)
+        => await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == "COGS").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync()
+           ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, "Chưa ánh xạ vai trò tài khoản COGS.");
+
     internal sealed record OutputMovement(Guid Id, Guid DocumentId, string Number, int LineNo, DateOnly MovementDate, decimal Quantity);
 
     /// <summary>Phiếu nhập thành phẩm đã ghi sổ của đối tượng trong khoảng ngày, theo thứ tự sổ kho.</summary>
@@ -176,6 +204,9 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
 
     private async Task<ProductionCostPreview> ComputeAsync(Guid companyId, CostObject obj, AccountingPeriod period, decimal closingWip)
     {
+        var dp = await DecimalsAsync(companyId);
+        if (closingWip < 0) throw new DomainException(ErrorCodes.AmountNotPositive, "Chi phí dở dang cuối kỳ không được âm.");
+        if (!MoneyMath.HasAtMostDecimals(closingWip, dp)) throw new DomainException(ErrorCodes.ValidationFailed, $"Chi phí dở dang cuối kỳ {closingWip.Vn()} có quá {dp} chữ số lẻ của tiền hạch toán.");
         var receipts = await ReceiptsAsync(db, companyId, obj, period.StartDate, period.EndDate);
         // Vật tư đã xuất vào dở dang mà chưa có giá (kho bình quân cuối tháng) thì dở dang đang thiếu: dừng lại, không coi giá là 0. Cặp xuất – đảo chưa tính giá tự triệt tiêu.
         var pending = await (from m in db.StockMovements join d in db.StockDocuments on m.DocumentId equals d.Id join w in db.Warehouses on m.WarehouseId equals w.Id
@@ -198,21 +229,81 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
         var quantity = lines.Sum(l => l.Quantity);
         var actual = balance + provisional - closingWip;
         if (actual < 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Dở dang cuối kỳ {closingWip} lớn hơn tổng chi phí sản xuất {balance + provisional}.");
-        var dp = await DecimalsAsync(companyId);
+        if (quantity != 0)
+        {
+            var adjust = await AdjustmentsAsync(companyId, lines, actual - provisional, dp);
+            lines = lines.Select((l, i) => l with { Target = l.Value + adjust[i], Adjustment = adjust[i] }).ToList();
+        }
+        var sources = await SourcesAsync(companyId, obj, period);
+        var warnings = new List<string>();
+        if (receipts.Count > 0 && lines.Any(l => l.Adjustment != 0))
+        {
+            var after = 0m;
+            foreach (var r in receipts) after = Math.Max(after, await stock.IssuedAfterAsync(companyId, r.Id, period.EndDate));
+            if (after > 0) warnings.Add($"{after.Vn()} thành phẩm xuất sau ngày {period.EndDate.Vn()}: phần chênh lệch của số này vào giá vốn kỳ {period.StartDate:MM/yyyy}, không phải kỳ xuất.");
+        }
+        var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { obj.Id, Period = period.Id, closingWip, Sources = sources, Receipts = lines })))[..32];
         return new ProductionCostPreview(obj.Id, period.StartDate, period.EndDate, balance, provisional, closingWip, quantity, actual,
-            quantity == 0 ? 0 : MoneyMath.Round(actual / quantity, dp + 2), actual - provisional, lines);
+            quantity == 0 ? 0 : MoneyMath.Round(actual / quantity, dp + 2), actual - provisional, lines, sources, warnings, fingerprint);
     }
 
-    /// <summary>Spreads <paramref name="total"/> by quantity with the largest-remainder method, so the shares add up exactly.</summary>
+    /// <summary>
+    /// Số điều chỉnh của từng phiếu nhập, tổng đúng bằng chênh lệch cả kỳ. Phiếu nhập trực tiếp là sản phẩm đồng nhất nên cùng về một đơn giá, kể cả khi các chênh lệch bù nhau bằng 0.
+    /// Phiếu của lệnh sản xuất có giá thành theo lệnh: chỉ nhận phần chênh lệch theo lượng, không san bằng giá giữa các lệnh.
+    /// </summary>
+    private async Task<decimal[]> AdjustmentsAsync(Guid companyId, IReadOnlyList<ProductionReceiptLine> lines, decimal difference, int dp)
+    {
+        var shares = Spread(difference, lines.Select(l => l.Quantity).ToList(), dp);
+        var ids = lines.Select(l => l.DocumentId).Distinct().ToList();
+        var ofOrders = (await db.ProductionOrderIssues.AsNoTracking().Where(i => i.CompanyId == companyId && ids.Contains(i.StockDocumentId)).Select(i => i.StockDocumentId).ToListAsync())
+            .Concat(await db.ProductionOrders.AsNoTracking().Where(o => o.CompanyId == companyId && o.ReceiptDocumentId != null && ids.Contains(o.ReceiptDocumentId.Value)).Select(o => o.ReceiptDocumentId!.Value).ToListAsync()).ToHashSet();
+        var direct = Enumerable.Range(0, lines.Count).Where(i => !ofOrders.Contains(lines[i].DocumentId)).ToList();
+        if (direct.Count < 2) return shares;
+        var targets = Spread(direct.Sum(i => lines[i].Value + shares[i]), direct.Select(i => lines[i].Quantity).ToList(), dp);
+        for (var k = 0; k < direct.Count; k++) shares[direct[k]] = targets[k] - lines[direct[k]].Value;
+        return shares;
+    }
+
+    /// <summary>Cầu nối chi phí của tài khoản dở dang: số dư đầu kỳ rồi từng chứng từ đã ghi trong kỳ. Không nhập lại chi phí: mọi số lấy từ sổ cái.</summary>
+    private async Task<List<CostSourceRow>> SourcesAsync(Guid companyId, CostObject obj, AccountingPeriod period)
+    {
+        var lines = await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id
+                           where l.CompanyId == companyId && l.AccountId == obj.WipAccountId && l.PostingDate <= period.EndDate
+                           select new { v.Id, v.Number, v.VoucherType, v.Description, v.SourceSystem, l.PostingDate, l.Side, l.Amount }).AsNoTracking().ToListAsync();
+        decimal Signed(Side side, decimal amount) => side == Side.Debit ? amount : -amount;
+        var rows = new List<CostSourceRow> { new(CostSourceKind.Opening, null, null, null, "Dở dang đầu kỳ", lines.Where(l => l.PostingDate < period.StartDate).Sum(l => Signed(l.Side, l.Amount))) };
+        foreach (var g in lines.Where(l => l.PostingDate >= period.StartDate).GroupBy(l => l.Id).OrderBy(g => g.First().PostingDate).ThenBy(g => g.First().Number, StringComparer.Ordinal))
+        {
+            var (v, amount) = (g.First(), g.Sum(l => Signed(l.Side, l.Amount)));
+            if (amount == 0) continue;
+            var stockDocument = v.SourceSystem == StockService.StockSource;
+            rows.Add(new CostSourceRow(v.SourceSystem == ProductionSource ? CostSourceKind.PriorCosting
+                : v.VoucherType == VoucherTypes.InventoryIssue || (v.SourceSystem == StockService.CostingSource && amount > 0) ? CostSourceKind.Material
+                : v.VoucherType == VoucherTypes.InventoryReceipt && stockDocument ? await IsOutputAsync(v.Id, obj) ? CostSourceKind.Output : CostSourceKind.MaterialReturn
+                : v.VoucherType == VoucherTypes.Depreciation ? CostSourceKind.Depreciation
+                : amount > 0 ? CostSourceKind.OtherCost : CostSourceKind.OtherCredit, v.Id, v.Number, v.PostingDate, v.Description, amount));
+        }
+        return rows;
+    }
+
+    private Task<bool> IsOutputAsync(Guid voucherId, CostObject obj)
+        => (from d in db.StockDocuments join m in db.StockMovements on d.Id equals m.DocumentId where d.VoucherId == voucherId && m.ItemId == obj.ItemId && m.CounterAccountId == obj.WipAccountId select m.Id).AnyAsync();
+
+    /// <summary>Spreads <paramref name="total"/> by quantity with the largest-remainder method, so the shares add up exactly.
+    /// Tính bằng số nguyên đơn vị tiền nhỏ nhất: số tiền có phần lẻ dưới đơn vị đó bị từ chối, và số đơn vị còn dư luôn ít hơn số phần nên phép chia chắc chắn dừng.</summary>
     public static decimal[] Spread(decimal total, IReadOnlyList<decimal> quantities, int decimals)
     {
+        var scale = Pow(decimals);
+        var units = total * scale;
+        if (units != Math.Truncate(units)) throw new DomainException(ErrorCodes.ValidationFailed, $"Số tiền {total.Vn()} có phần lẻ dưới đơn vị tiền nhỏ nhất ({decimals} chữ số lẻ), không chia được.");
         var sum = quantities.Sum();
-        var shares = quantities.Select(q => sum == 0 ? 0 : Math.Truncate(total * q / sum * Pow(decimals)) / Pow(decimals)).ToArray();
-        var rest = total - shares.Sum();
-        var unit = 1m / Pow(decimals) * Math.Sign(rest);
-        var order = quantities.Select((q, i) => (i, frac: sum == 0 ? 0 : Math.Abs(total * q / sum - shares[i]))).OrderByDescending(x => x.frac).Select(x => x.i).ToList();
-        for (var k = 0; rest != 0 && order.Count > 0; k = (k + 1) % order.Count) { shares[order[k]] += unit; rest -= unit; }
-        return shares;
+        if (units == 0) return new decimal[quantities.Count];
+        if (sum <= 0 || quantities.Any(q => q < 0)) throw new DomainException(ErrorCodes.ValidationFailed, "Không có sản lượng để chia số tiền.");
+        var exact = quantities.Select(q => units * q / sum).ToList();
+        var shares = exact.Select(Math.Truncate).ToArray();
+        var rest = (int)(units - shares.Sum());
+        foreach (var i in Enumerable.Range(0, shares.Length).Where(i => quantities[i] > 0).OrderByDescending(i => Math.Abs(exact[i] - shares[i])).Take(Math.Abs(rest))) shares[i] += Math.Sign(rest);
+        return shares.Select(x => x / scale).ToArray();
     }
 
     private static decimal Pow(int decimals) { decimal p = 1; for (var i = 0; i < decimals; i++) p *= 10; return p; }

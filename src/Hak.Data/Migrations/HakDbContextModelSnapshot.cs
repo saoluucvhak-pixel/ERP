@@ -3979,6 +3979,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("quantity");
 
+                    b.Property<bool>("RestoresLayers")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("restores_layers");
+
                     b.Property<Guid?>("ReversesMovementId")
                         .HasColumnType("TEXT")
                         .HasColumnName("reverses_movement_id");
@@ -4170,6 +4174,10 @@ namespace Hak.Data.Migrations
                     b.Property<Guid>("ItemId")
                         .HasColumnType("TEXT")
                         .HasColumnName("item_id");
+
+                    b.Property<long?>("QuantityInStock")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("quantity_in_stock");
 
                     b.Property<string>("Reason")
                         .IsRequired()
@@ -5792,6 +5800,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("provisional_value");
 
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("result_json");
+
                     b.Property<DateTime?>("ReversedAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("reversed_at");
@@ -6895,6 +6907,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("DebitTargetAccountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("debit_target_account_id");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("TEXT")
@@ -6919,6 +6935,9 @@ namespace Hak.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_closing_steps");
+
+                    b.HasIndex("DebitTargetAccountId")
+                        .HasDatabaseName("ix_closing_steps_debit_target_account_id");
 
                     b.HasIndex("RuleSetId")
                         .HasDatabaseName("ix_closing_steps_rule_set_id");
@@ -12307,6 +12326,12 @@ namespace Hak.Data.Migrations
 
             modelBuilder.Entity("Hak.Domain.Rules.ClosingStep", b =>
                 {
+                    b.HasOne("Hak.Domain.Catalog.Account", null)
+                        .WithMany()
+                        .HasForeignKey("DebitTargetAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_closing_steps_accounts_debit_target_account_id");
+
                     b.HasOne("Hak.Domain.Rules.ClosingRuleSet", null)
                         .WithMany("Steps")
                         .HasForeignKey("RuleSetId")

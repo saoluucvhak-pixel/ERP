@@ -37,6 +37,13 @@ public sealed record PartnerRequest(string Code, string Name, PartnerRoles Roles
 public sealed record LineRequest(Guid AccountId, string Side, decimal Amount, Guid? PartnerId, string? ForeignCurrency, decimal? ForeignAmount, decimal? ExchangeRate, string? Description, string? CashFlowCode = null);
 public sealed record VoucherRequest(string VoucherType, DateOnly VoucherDate, DateOnly PostingDate, string Description, List<LineRequest> Lines, Guid? BranchId = null, int? AttachedCount = null);
 public sealed record ReasonRequest(string Reason);
+
+/// <summary>Lệnh "xem trước rồi ghi sổ" phải gửi dấu của bảng đã xem: không có dấu nghĩa là số sắp ghi chưa ai nhìn thấy.</summary>
+internal static class Seen
+{
+    public static string Require(string? fingerprint) => string.IsNullOrWhiteSpace(fingerprint)
+        ? throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.ValidationFailed, "Phải xem trước số liệu rồi mới ghi sổ.") : fingerprint;
+}
 public sealed record VoucherPickRequest(List<Guid>? Ids);
 public sealed record ReverseRequest(DateOnly ReversalDate, string Reason);
 

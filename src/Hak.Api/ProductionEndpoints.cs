@@ -2,7 +2,7 @@ using Hak.Application.Production;
 
 namespace Hak.Api;
 
-public sealed record ProductionRunRequest(Guid CostObjectId, Guid PeriodId, decimal ClosingWip, string? Note);
+public sealed record ProductionRunRequest(Guid CostObjectId, Guid PeriodId, decimal ClosingWip, string? Note, string? Fingerprint = null);
 
 public sealed record BomRequest(IReadOnlyList<BomLineInput> Lines, string? Note);
 public sealed record WorkCenterRequest(Guid? Id, string Code, string Name, decimal LaborRatePerHour, decimal OverheadRatePerHour, bool IsActive = true);
@@ -24,7 +24,7 @@ public static class ProductionEndpoints
         api.MapPost("/cost-runs/preview", async (HttpContext http, ProductionRunRequest r, ProductionCostService s) =>
             Results.Ok(await s.PreviewAsync(await http.SessionAsync(), r.CostObjectId, r.PeriodId, r.ClosingWip)));
         api.MapPost("/cost-runs", async (HttpContext http, ProductionRunRequest r, ProductionCostService s) =>
-            Results.Ok(await s.RunAsync(await http.SessionAsync(), r.CostObjectId, r.PeriodId, r.ClosingWip, r.Note ?? "")));
+            Results.Ok(await s.RunAsync(await http.SessionAsync(), r.CostObjectId, r.PeriodId, r.ClosingWip, r.Note ?? "", Seen.Require(r.Fingerprint))));
         // Chu trình sản xuất: định mức, tổ xưởng, lệnh sản xuất.
         api.MapGet("/boms", async (HttpContext http, ProductionOrderService s) => Results.Ok(await s.BomsAsync(await http.SessionAsync())));
         api.MapPut("/boms/{itemId:guid}", async (HttpContext http, Guid itemId, BomRequest r, ProductionOrderService s) => Results.Ok(await s.SaveBomAsync(await http.SessionAsync(), itemId, r.Lines, r.Note)));

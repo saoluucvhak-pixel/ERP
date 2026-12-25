@@ -3,6 +3,7 @@ using Hak.Application.Audit;
 using Hak.Application.Common;
 using Hak.Application.Security;
 using Hak.Data;
+using Hak.Domain.Catalog;
 using Hak.Domain.Common;
 using Hak.Domain.Organization;
 using Hak.Domain.Rules;
@@ -12,18 +13,20 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Application.Rules;
 
-public sealed record ClosingStepInput(string Description, string SourcePrefixes, string TargetAccountCode);
+/// <param name="DebitTargetAccountCode">Tài khoản nhận khi số dư thuần của cả bước là dư Nợ (lỗ). Dùng cho 413: lãi về 515, lỗ về 635. Trống = luôn về TargetAccountCode.</param>
+public sealed record ClosingStepInput(string Description, string SourcePrefixes, string TargetAccountCode, string? DebitTargetAccountCode = null);
 
-public sealed record ClosingStepInfo(int Sequence, string Description, string SourcePrefixes, string TargetAccountCode);
+public sealed record ClosingStepInfo(int Sequence, string Description, string SourcePrefixes, string TargetAccountCode, string? DebitTargetAccountCode = null);
 
 public sealed record ClosingRuleSetInfo(Guid Id, string Code, int Version, string Status, DateOnly EffectiveFrom, DateOnly? EffectiveTo, string? Description,
     IReadOnlyList<ClosingStepInfo> Steps);
 
 public sealed record ClosingPreviewLine(string AccountCode, string AccountName, string Side, decimal Amount, string? PartnerName, string Description);
 
-/// <summary>Bản xem trước bút toán kết chuyển: quy tắc và phiên bản sẽ dùng, từng dòng, chứng từ kết chuyển đang có của kỳ. Không ghi gì.</summary>
+/// <summary>Bản xem trước bút toán kết chuyển: quy tắc và phiên bản sẽ dùng, từng dòng, chứng từ kết chuyển đang có của kỳ. Không ghi gì.
+/// Warning: số dư nguồn đã có từ trước kỳ này (kỳ trước chưa kết chuyển, hoặc ghi thêm sau kết chuyển) sẽ vào kết quả của kỳ này.</summary>
 public sealed record ClosingPreview(string RuleSet, DateOnly EffectiveFrom, DateOnly? EffectiveTo, IReadOnlyList<ClosingPreviewLine> Lines, decimal Total,
-    Guid? VoucherId, string? VoucherNumber, string? VoucherStatus);
+    Guid? VoucherId, string? VoucherNumber, string? VoucherStatus, string? Warning = null);
 
 public sealed record ClosingState(string? VoucherNumber, VoucherStatus? VoucherStatus, int ResidualCount, decimal Residual, string? ErrorCode, string? Error);
 
@@ -54,28 +57,39 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
             var used = new List<(string Prefix, string Step)>();
             foreach (var s in steps)
             {
-                var target = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.CompanyId == ctx.CompanyId && a.Code == s.TargetAccountCode)
-                             ?? throw new DomainException(ErrorCodes.AccountNotFound, $"Tài khoản đích {s.TargetAccountCode} không tồn tại.");
-                if (!target.IsPostable) throw new DomainException(ErrorCodes.AccountNotPostable, $"Tài khoản đích {target.Code} không phải tài khoản chi tiết.");
                 var prefixes = Prefixes(s.SourcePrefixes);
                 if (prefixes.Count == 0) throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{s.Description}' thiếu tài khoản nguồn.");
-                if (prefixes.Any(p => target.Code.StartsWith(p, StringComparison.Ordinal)))
-                    throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{s.Description}': tài khoản đích nằm trong nhóm nguồn.");
-                if (!target.IsActive) throw new DomainException(ErrorCodes.AccountNotPostable, $"Tài khoản đích {target.Code} đã ngừng dùng.");
-                if (target.RequiresPartner) throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{s.Description}': tài khoản đích {target.Code} bắt buộc đối tượng nên bút toán kết chuyển không ghi sổ được.");
-                // Đích trả về nguồn của bước trước: số vừa kết chuyển lại quay về, tài khoản nguồn không tất toán.
-                if (used.FirstOrDefault(u => target.Code.StartsWith(u.Prefix, StringComparison.Ordinal)) is { Prefix: not null } loop)
-                    throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{s.Description}' chuyển ngược về {target.Code}, là nguồn của bước '{loop.Step}': các bước quay vòng.");
+                var target = await TargetAsync(s.TargetAccountCode);
+                var debitTarget = string.IsNullOrWhiteSpace(s.DebitTargetAccountCode) || s.DebitTargetAccountCode.Trim() == target.Code ? null : await TargetAsync(s.DebitTargetAccountCode.Trim());
+                foreach (var t in debitTarget is null ? [target] : new[] { target, debitTarget }) CheckTarget(s.Description, prefixes, t);
                 foreach (var prefix in prefixes)
                     if (used.FirstOrDefault(u => u.Prefix.StartsWith(prefix, StringComparison.Ordinal) || prefix.StartsWith(u.Prefix, StringComparison.Ordinal)) is { Prefix: not null } dup)
                         throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{s.Description}' lấy nguồn {prefix} trùng với bước '{dup.Step}' ({dup.Prefix}); mỗi tài khoản nguồn chỉ kết chuyển một lần.");
                 used.AddRange(prefixes.Select(x => (x, s.Description)));
-                set.Steps.Add(new ClosingStep { Id = Ids.New(), RuleSetId = set.Id, Sequence = ++seq, Description = s.Description, SourcePrefixes = string.Join(",", prefixes), TargetAccountId = target.Id });
+                set.Steps.Add(new ClosingStep { Id = Ids.New(), RuleSetId = set.Id, Sequence = ++seq, Description = s.Description, SourcePrefixes = string.Join(",", prefixes), TargetAccountId = target.Id, DebitTargetAccountId = debitTarget?.Id });
             }
             db.ClosingRuleSets.Add(set);
             await audit.AppendAsync(ctx.CompanyId, ctx, "closing.ruleset.create", "closing_rule_set", set.Id.ToString(), new { code, version, steps });
             await db.SaveChangesAsync();
             return set;
+
+            async Task<Account> TargetAsync(string accountCode)
+            {
+                var target = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.CompanyId == ctx.CompanyId && a.Code == accountCode)
+                             ?? throw new DomainException(ErrorCodes.AccountNotFound, $"Tài khoản đích {accountCode} không tồn tại.");
+                return target.IsPostable ? target : throw new DomainException(ErrorCodes.AccountNotPostable, $"Tài khoản đích {target.Code} không phải tài khoản chi tiết.");
+            }
+
+            void CheckTarget(string step, List<string> prefixes, Account target)
+            {
+                if (prefixes.Any(p => target.Code.StartsWith(p, StringComparison.Ordinal)))
+                    throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{step}': tài khoản đích nằm trong nhóm nguồn.");
+                if (!target.IsActive) throw new DomainException(ErrorCodes.AccountNotPostable, $"Tài khoản đích {target.Code} đã ngừng dùng.");
+                if (target.RequiresPartner) throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{step}': tài khoản đích {target.Code} bắt buộc đối tượng nên bút toán kết chuyển không ghi sổ được.");
+                // Đích trả về nguồn của bước trước: số vừa kết chuyển lại quay về, tài khoản nguồn không tất toán.
+                if (used.FirstOrDefault(u => target.Code.StartsWith(u.Prefix, StringComparison.Ordinal)) is { Prefix: not null } loop)
+                    throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{step}' chuyển ngược về {target.Code}, là nguồn của bước '{loop.Step}': các bước quay vòng.");
+            }
         });
     }
 
@@ -85,10 +99,10 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
         ctx.Require(Permissions.VoucherView);
         var sets = await db.ClosingRuleSets.AsNoTracking().Include(r => r.Steps).Where(r => r.CompanyId == ctx.CompanyId)
             .OrderBy(r => r.Code).ThenByDescending(r => r.Version).ToListAsync();
-        var accountIds = sets.SelectMany(r => r.Steps).Select(x => x.TargetAccountId).Distinct().ToList();
+        var accountIds = sets.SelectMany(r => r.Steps).SelectMany(x => new[] { x.TargetAccountId, x.DebitTargetAccountId ?? x.TargetAccountId }).Distinct().ToList();
         var codes = await db.Accounts.AsNoTracking().Where(a => accountIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Code);
         return sets.Select(r => new ClosingRuleSetInfo(r.Id, r.Code, r.Version, r.Status.ToString(), r.EffectiveFrom, r.EffectiveTo, r.Description,
-            r.Steps.OrderBy(x => x.Sequence).Select(x => new ClosingStepInfo(x.Sequence, x.Description, x.SourcePrefixes, codes.GetValueOrDefault(x.TargetAccountId, "?"))).ToList())).ToList();
+            r.Steps.OrderBy(x => x.Sequence).Select(x => new ClosingStepInfo(x.Sequence, x.Description, x.SourcePrefixes, codes.GetValueOrDefault(x.TargetAccountId, "?"), x.DebitTargetAccountId is { } d ? codes.GetValueOrDefault(d, "?") : null)).ToList())).ToList();
     }
 
     public async Task ActivateRuleSetAsync(SessionContext ctx, Guid ruleSetId)
@@ -131,10 +145,18 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
         var accounts = await db.Accounts.AsNoTracking().Where(a => accountIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && partnerIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name);
         var (_, live) = await SourceKeys.ResolveAsync(db, ctx.CompanyId, SourceSystem, periodId.ToString());
+        var period = await db.AccountingPeriods.AsNoTracking().SingleAsync(p => p.Id == periodId);
+        // Số dư nguồn tính lũy kế, nên phần còn lại của kỳ trước cũng vào kết quả kỳ này: nêu ra để người lập kết chuyển kỳ trước trước.
+        var prefixes = set.Steps.SelectMany(x => Prefixes(x.SourcePrefixes)).ToList();
+        var before = await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == ctx.CompanyId && l.PostingDate < period.StartDate)
+            .Join(db.Accounts, l => l.AccountId, a => a.Id, (l, a) => new { a.Code, l.Side, l.Amount }).GroupBy(l => new { l.Code, l.Side }).Select(g => new { g.Key.Code, g.Key.Side, Total = g.Sum(x => x.Amount) }).ToListAsync();
+        var prior = before.Where(x => prefixes.Any(p => x.Code.StartsWith(p, StringComparison.Ordinal))).GroupBy(x => x.Code).Select(g => (Code: g.Key, Balance: g.Sum(x => (int)x.Side * x.Total)))
+            .Where(x => x.Balance != 0).OrderBy(x => x.Code, StringComparer.Ordinal).ToList();
+        var warning = prior.Count == 0 ? null : $"Trước ngày {period.StartDate.Vn()} còn số dư chưa kết chuyển: {string.Join("; ", prior.Select(x => $"{x.Code} dư {(x.Balance > 0 ? "Nợ" : "Có")} {Math.Abs(x.Balance).Vn()}"))}. Bút toán này chuyển cả số đó vào kết quả của kỳ đang chọn. Nếu không phải ý định, hãy hoàn tất kết chuyển kỳ trước rồi xem trước lại.";
         return new ClosingPreview($"{set.Code} v{set.Version}", set.EffectiveFrom, set.EffectiveTo,
             lines.Select(l => new ClosingPreviewLine(accounts[l.AccountId].Code, accounts[l.AccountId].Name, l.Side == Side.Debit ? "D" : "C", l.Amount,
                 l.PartnerId is { } p ? partners.GetValueOrDefault(p) : null, l.Description ?? "")).ToList(),
-            lines.Where(l => l.Side == Side.Debit).Sum(l => l.Amount), live?.Id, live?.Number, live?.Status.ToString());
+            lines.Where(l => l.Side == Side.Debit).Sum(l => l.Amount), live?.Id, live?.Number, live?.Status.ToString(), warning);
     }
 
     /// <summary>
@@ -179,8 +201,11 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
         foreach (var step in set.Steps.OrderBy(s => s.Sequence))
         {
             var prefixes = Prefixes(step.SourcePrefixes);
-            var sources = accounts.Where(a => a.Id != step.TargetAccountId && prefixes.Any(p => a.Code.StartsWith(p, StringComparison.Ordinal)))
+            var sources = accounts.Where(a => a.Id != step.TargetAccountId && a.Id != step.DebitTargetAccountId && prefixes.Any(p => a.Code.StartsWith(p, StringComparison.Ordinal)))
                 .OrderBy(a => a.Code, StringComparer.Ordinal).ToList();
+            // Dấu xét trên số thuần của cả bước: lãi 30, lỗ 12 trên 413 là lãi thuần 18, cả hai cùng về một tài khoản (TT99 TK 413 mục 1.5.2, TT133 Điều 52).
+            var sourceIds = sources.Select(a => a.Id).ToHashSet();
+            var target = step.DebitTargetAccountId is { } loss && bal.Where(b => sourceIds.Contains(b.Key.AccountId)).Sum(b => b.Value) > 0 ? loss : step.TargetAccountId;
             foreach (var acc in sources)
             {
                 foreach (var key in bal.Keys.Where(k => k.AccountId == acc.Id).OrderBy(k => k.PartnerId).ToList())
@@ -189,9 +214,9 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
                     if (b == 0) continue;
                     var desc = $"{step.Description}: {acc.Code}";
                     lines.Add(new VoucherLineInput(acc.Id, b > 0 ? Side.Credit : Side.Debit, Math.Abs(b), key.PartnerId, Description: desc));
-                    lines.Add(new VoucherLineInput(step.TargetAccountId, b > 0 ? Side.Debit : Side.Credit, Math.Abs(b), Description: desc));
+                    lines.Add(new VoucherLineInput(target, b > 0 ? Side.Debit : Side.Credit, Math.Abs(b), Description: desc));
                     bal[key] = 0;
-                    var tKey = (step.TargetAccountId, (Guid?)null);
+                    var tKey = (target, (Guid?)null);
                     bal[tKey] = bal.GetValueOrDefault(tKey) + b;
                 }
             }

@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Integration.Tests;
 
 /// <summary>Fixed assets / tools: cost from posted lines, depreciation runs in period order, disposal, reversals, register ↔ ledger.</summary>
-public class AssetTests
+public partial class AssetTests
 {
     private static async Task<string> CodeOf(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
 
@@ -440,7 +440,7 @@ public class AssetTests
         await s.Assets.SetExpenseSplitsAsync(h.Preparer, t.Id, Ratio(30, 70));                              // từ tháng 2
         await s.Assets.ReverseRunAsync(h.Approver, run.Id, "Chạy lại");
         await s.Assets.RunAsync(h.Approver, jan);
-        async Task<decimal> Of(string label, int month) => (await s.Assets.ExpenseAllocationAsync(h.Auditor, new(2026, month, 1), new(2026, month, 28))).Single(r => r.Label == label).Amount;
+        async Task<decimal> Of(string label, int month) => (await s.Assets.ExpenseAllocationAsync(h.Auditor, new(2026, month, 1), new(2026, month, DateTime.DaysInMonth(2026, month)))).Single(r => r.Label == label).Amount;
         Assert.Equal((600_000m, 400_000m), (await Of("Xưởng", 1), await Of("Văn phòng", 1)));
         await s.Assets.RunAsync(h.Approver, feb);
         Assert.Equal((300_000m, 700_000m), (await Of("Xưởng", 2), await Of("Văn phòng", 2)));
