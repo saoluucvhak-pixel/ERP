@@ -125,8 +125,8 @@ public sealed class FxStatementLinkService(HakDbContext db, FxExplanationService
             void Share(List<LedgerShare> list, decimal signed)
             {
                 if (signed == 0) return;
-                list.Add(new LedgerShare(source.AccountId, source.PartnerId, source.Side, -signed * (int)source.Side, e.Type, closing, e.Type == VoucherTypes.Reversal && !closing));
-                list.Add(new LedgerShare(target, dest.PartnerId, dest.Side, signed * (int)dest.Side, e.Type, closing, e.Type == VoucherTypes.Reversal && !closing));
+                list.Add(new LedgerShare(source.AccountId, source.PartnerId, source.Side, -signed * (int)source.Side, e.Type, closing, e.ReversedType));
+                list.Add(new LedgerShare(target, dest.PartnerId, dest.Side, signed * (int)dest.Side, e.Type, closing, e.ReversedType));
             }
             Share(realized, p.Realized); Share(unrealized, p.Unrealized);
             parts.Remove(p); parts.Add(p with { AccountId = target, Date = e.Date });
@@ -147,7 +147,7 @@ public sealed class FxStatementLinkService(HakDbContext db, FxExplanationService
                 var accounts = fx.Net > 0 != fx.Reversal ? gain : loss;   // đảo một khoản lãi vẫn ghi trên tài khoản lãi
                 var line = e.Lines.Where(l => accounts.Contains(l.AccountId)).OrderByDescending(l => l.Side == (fx.Net > 0 ? Side.Credit : Side.Debit)).ThenByDescending(l => l.Amount).FirstOrDefault();
                 if (line is null) { unresolved.Add(e.Number); continue; }
-                realized.Add(new LedgerShare(line.AccountId, line.PartnerId, line.Side, -fx.Net * (int)line.Side, e.Type, false, e.Type == VoucherTypes.Reversal));
+                realized.Add(new LedgerShare(line.AccountId, line.PartnerId, line.Side, -fx.Net * (int)line.Side, e.Type, false, e.ReversedType));
                 parts.Add(new Part(line.AccountId, e.Date, -fx.Net, 0));
                 continue;
             }

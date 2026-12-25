@@ -55,7 +55,7 @@ CP01 (chi phí mua phân bổ vào giá hàng) và CP02 vẫn chờ chị quyế
 - Kho bình quân tháng tính tỷ lệ còn lại theo thứ tự ghi; nhập sau lần xuất trong cùng tháng không chia ngược.
 - Thẻ giảm dần cũ có hệ số sai dừng ở cơ sở khấu hao nhưng vẫn hết trước lịch.
 - Kết chuyển 413 theo từng tháng thì B02 năm có thể có cả lãi và lỗ của các tháng khác nhau. Muốn số thuần cả năm trên một dòng, gắn nhãn DGL cho tài khoản nhận (V13.6).
-- Các ca TT99, TT133 ghi thẳng chi phí sản xuất vào 154; chưa thử đường qua 621, 622, 627 của TT99.
+- Các ca TT99, TT133 ghi thẳng chi phí sản xuất vào 154; đường qua 621, 622, 627 của TT99 làm sau, xem `2026-12-25-four-gaps.md`, mục 3.
 
 Migration: `Phase43CostEvidence`, `Phase44ClosingLossTarget` (SQLite và PostgreSQL). Không đổi quyền của vai trò mặc định.
 
@@ -71,4 +71,4 @@ Migration: `Phase43CostEvidence`, `Phase44ClosingLossTarget` (SQLite và Postgre
 
 Tính bằng tay để so: các số kỳ vọng trong ca thử lấy từ prompt hoặc tính độc lập, không chép từ kết quả phần mềm. Các ca giá vốn, giá thành và khấu hao đã chạy đỏ trên mã cũ trước khi sửa; các ca FX và KC cần trường mới nên mã cũ không biên dịch được, kết luận "Lỗi" ở đó dựa trên đọc mã.
 
-Chưa kiểm tra: dữ liệu thật, hai người thao tác đồng thời trên các luồng mới, nâng cấp một bản dữ liệu đang dùng trên Windows.
+Chưa kiểm tra: dữ liệu thật, nâng cấp một bản dữ liệu đang dùng trên Windows.

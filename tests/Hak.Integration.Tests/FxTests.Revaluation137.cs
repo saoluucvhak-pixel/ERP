@@ -42,6 +42,27 @@ public partial class FxTests
         Assert.Equal(25_250m, (await CurrentRates.AtAsync(s.Db, h.CompanyId, new(2026, 4, 1)))["USD"].ReceivableRate);
     }
 
+    /// <summary>Hai người cùng đánh giá lại ngày 31/03 với tỷ giá riêng khác nhau của ngân hàng A: chỉ một lần được ghi và sổ theo đúng tỷ giá của lần đó.</summary>
+    [Fact]
+    public async Task FxA_TwoPeopleRevaluingWithDifferentBankRates_OnlyOneRunIsBooked()
+    {
+        var (h, s) = await TwoBanksAsync(); using var _ = h; using var __ = s;
+        using var s1 = h.NewScope(); using var s2 = h.NewScope();
+        async Task Run(Scope x, decimal own)
+        {
+            FxRate[] rates = [UsdRate(25_250, 25_250), Own(h.Acc["BANKUSD"], own)];
+            await x.Fx.RevalueAsync(h.Approver, Mar31, rates, "NH thường xuyên giao dịch", expectedFingerprint: (await x.Fx.PreviewAsync(h.Approver, Mar31, rates)).Fingerprint);
+        }
+        var (ok, failed) = await ConcurrencyTests.RaceAsync(() => Run(s1, 25_300), () => Run(s2, 25_400));
+        Assert.Equal(1, ok); Assert.All(failed, f => Assert.IsType<DomainException>(f));
+        using var check = h.NewScope();
+        Assert.Single(await check.Db.FxRevaluationRuns.AsNoTracking().ToListAsync());
+        var (a, b) = (await BalanceAsync(check, h.Acc["BANKUSD"]), await BalanceAsync(check, h.Acc["BANKUSD2"]));
+        Assert.Contains(a, new[] { 253_000_000m, 254_000_000m }); Assert.Equal(505_000_000m, b);
+        Assert.Equal(750_000_000m - a - b, await BalanceAsync(check, h.Acc["FXDIFF"]));
+        await LedgerInvariants.AssertAsync(check.Db);
+    }
+
     [Fact]
     public async Task FxA_OwnRatesAloneAreEnough_ButOnlyForBankAccountsWithABalance()
     {

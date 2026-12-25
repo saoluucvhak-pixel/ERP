@@ -263,6 +263,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
             if (original.Status != VoucherStatus.Posted)
                 throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chỉ đảo được chứng từ đã ghi sổ (hiện tại: {original.Status}).");
             await Hak.Application.Trade.DiscountAgreementService.CheckReversalAllowedAsync(db, original);
+            await Hak.Application.Rules.ClosingService.CheckReversalAllowedAsync(db, original);
             if (original.ReversesVoucherId is not null || original.VoucherType == VoucherTypes.Reversal)
                 throw new DomainException(ErrorCodes.InvalidStateTransition,
                     $"Chứng từ {original.Number} là bút toán đảo; không đảo lại một bút toán đảo (sổ cái và phân hệ sẽ lệch nhau). Muốn ghi lại nghiệp vụ thì lập chứng từ mới.");
@@ -482,7 +483,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
         if (v.SourceSystem == Hak.Application.Trade.DiscountAgreementService.VoucherSource)
             await Hak.Application.Trade.DiscountAgreementService.CheckSettlementVoucherAsync(db, v, errors);
         // Chứng từ kết chuyển cuối kỳ: phải khớp số dư tập nguồn HIỆN TẠI ở mọi bước gửi duyệt / duyệt / ghi sổ (biến động sau khi tạo nháp bị phát hiện).
-        if (v.SourceSystem == Hak.Application.Rules.ClosingService.SourceSystem)
+        if (v.SourceSystem is Hak.Application.Rules.ClosingService.SourceSystem or Hak.Application.Rules.ClosingService.ProductionSourceSystem)
             await Hak.Application.Rules.ClosingService.CheckVoucherAsync(db, v, errors);
         if (v.SourceSystem == Hak.Application.Equity.EquityService.Source)
             await Hak.Application.Equity.EquityService.CheckVoucherAsync(db, v, errors);

@@ -62,6 +62,8 @@ public sealed record UninvoicedLine(Guid StockDocumentId, string StockDocumentNu
 /// </summary>
 public sealed partial class InvoiceService(HakDbContext db, AccountingEngine engine, StockService stock, AuditService audit, IClock clock)
 {
+    internal StockService Stock => stock;
+
     public const string Source = "HAK.INVOICE";
     /// <summary>Ký hiệu tạm của hóa đơn chờ phát hành điện tử; được thay bằng ký hiệu và số thật của nhà cung cấp khi phát hành.</summary>
     public const string AwaitingSeries = "CHO-PHAT-HANH";
@@ -488,7 +490,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
         var period = await db.AccountingPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.CompanyId == ctx.CompanyId && p.StartDate <= inv.PostingDate && p.EndDate >= inv.PostingDate)
             ?? throw new DomainException(ErrorCodes.PeriodNotFound, "Không có kỳ kế toán chứa ngày ghi sổ hóa đơn.");
         if (period.Status != PeriodStatus.Open) throw new DomainException(ErrorCodes.PeriodLocked, "Kỳ ghi sổ hóa đơn đã khóa; xử lý trước khi phát hành.");
-        if (inv.Purpose != InvoicePurpose.Normal) await DiscountAgreementService.InvoiceOffsetAsync(db, inv);
+        if (inv.Purpose != InvoicePurpose.Normal) await DiscountAgreementService.InvoiceOffsetAsync(db, stock, inv);
         if (inv.ReplacesInvoiceId is not { } originalId) return;
         await CaptureReplacementAllocationsAsync(ctx, inv);
         ctx.Require(Permissions.VoucherReverse);

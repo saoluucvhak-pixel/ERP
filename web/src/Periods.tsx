@@ -11,7 +11,7 @@ import { checkLinks, confirmationsOf } from './closecheck'
 interface CheckItem { code: string; severity: string; title: string; count: number; amount: string | null; detail: string; screen: string }
 interface Checklist { periodId: string; from: string; to: string; periodNo: number; canLock: boolean; items: CheckItem[]; fingerprint: string }
 interface PreviewLine { accountCode: string; accountName: string; side: string; amount: string; partnerName: string | null; description: string }
-interface ClosingPreview { ruleSet: string; effectiveFrom: string; effectiveTo: string | null; lines: PreviewLine[]; total: string; voucherId: string | null; voucherNumber: string | null; voucherStatus: string | null; warning: string | null }
+interface ClosingPreview { ruleSet: string; effectiveFrom: string; effectiveTo: string | null; lines: PreviewLine[]; total: string; voucherId: string | null; voucherNumber: string | null; voucherStatus: string | null; warning: string | null; productionPending: boolean }
 const VOUCHER_VI: Record<string, string> = { Draft: 'nháp', Submitted: 'đã gửi duyệt', Approved: 'đã duyệt, chưa ghi sổ', Posted: 'đã ghi sổ' }
 const SEV_VI: Record<string, string> = { Blocking: 'Lỗi chặn', Confirm: 'Cần xác nhận', CarryOver: 'Chuyển kỳ hợp lệ', Ok: 'Đạt' }
 const SEV_COLOR: Record<string, string> = { Blocking: 'var(--danger)', Confirm: 'var(--warn, #b7791f)', CarryOver: 'var(--muted, #666)', Ok: 'var(--ok, #2f855a)' }
@@ -21,7 +21,7 @@ export function PeriodsView() {
   const [info, setInfo] = useState<Info>(null)
   const [check, setCheck] = useState<Checklist | null>(null)
   const [reasons, setReasons] = useState<Record<string, string>>({})
-  const [preview, setPreview] = useState<{ period: Period; data: ClosingPreview } | null>(null)
+  const [preview, setPreview] = useState<{ period: Period; data: ClosingPreview; production: boolean } | null>(null)
   const { busy, error, run } = useAction()
   const load = useCallback(() => run(async () => setPeriods(await get<Period[]>('/periods'))), [run])
   useEffect(() => { load() }, [load])
@@ -29,9 +29,9 @@ export function PeriodsView() {
   const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
 
   const openCheck = (id: string) => run(async () => { setCheck(await get<Checklist>(`/periods/${id}/close-checklist`)); setReasons({}) })
-  const openPreview = (period: Period) => run(async () => setPreview({ period, data: await get<ClosingPreview>(`/closing/preview?periodId=${period.id}`) }))
-  const generate = (p: Period) => act(async () => { const v = await post<Voucher>('/closing/generate', { periodId: p.id }); setPreview(null); return v },
-    (v: Voucher) => ({ text: `Đã tạo chứng từ kết chuyển ${v.number} (Nháp). Duyệt và ghi sổ ở màn hình Chứng từ.`, links: [voucherLink(v.id, v.number)] }))
+  const openPreview = (period: Period, production = false) => run(async () => setPreview({ period, production, data: await get<ClosingPreview>(`/closing/preview?periodId=${period.id}&production=${production}`) }))
+  const generate = (p: Period, production: boolean) => act(async () => { const v = await post<Voucher>('/closing/generate', { periodId: p.id, production }); setPreview(null); return v },
+    (v: Voucher) => ({ text: `Đã tạo chứng từ ${production ? 'chuyển chi phí sản xuất' : 'kết chuyển'} ${v.number} (Nháp). Duyệt và ghi sổ ở màn hình Chứng từ${production ? ', rồi tính giá thành trước khi kết chuyển kết quả' : ''}.`, links: [voucherLink(v.id, v.number)] }))
   const lock = (c: Checklist) => act(async () => {
     await post(`/periods/${c.periodId}/lock-checked`, { confirmations: confirmationsOf(c.items, reasons).ready, fingerprint: c.fingerprint }); setCheck(null)
   }, `Đã khóa kỳ ${c.periodNo}.`)
@@ -90,12 +90,13 @@ export function PeriodsView() {
           </tr>))}
         </tbody>
       </table>
-      {preview && <Modal quick title={`Kết chuyển kỳ ${preview.period.periodNo} (đến ${formatDate(preview.period.endDate)})`} busy={busy} onClose={() => setPreview(null)}
+      {preview && <Modal quick title={`${preview.production ? 'Chuyển chi phí sản xuất' : 'Kết chuyển'} kỳ ${preview.period.periodNo} (đến ${formatDate(preview.period.endDate)})`} busy={busy} onClose={() => setPreview(null)}
         footer={<><button onClick={() => setPreview(null)}>Đóng</button>
-          {preview.data.voucherId == null && <button className="primary" disabled={busy || preview.data.lines.length === 0} onClick={() => generate(preview.period)}>Tạo bút toán kết chuyển</button>}</>}>
+          {preview.data.productionPending && <button disabled={busy} onClick={() => openPreview(preview.period, true)}>Chuyển chi phí sản xuất</button>}
+          {preview.data.voucherId == null && <button className="primary" disabled={busy || preview.data.lines.length === 0} onClick={() => generate(preview.period, preview.production)}>{preview.production ? 'Tạo bút toán chuyển chi phí' : 'Tạo bút toán kết chuyển'}</button>}</>}>
         <ErrorBox error={error} />
         <p>Quy tắc: <b>{preview.data.ruleSet}</b>, hiệu lực từ {formatDate(preview.data.effectiveFrom)}{preview.data.effectiveTo ? ` đến ${formatDate(preview.data.effectiveTo)}` : ''}. Số dư lấy từ chứng từ đã ghi sổ đến hết kỳ.</p>
-        {preview.data.voucherId && <p>Kỳ này đã có chứng từ kết chuyển {preview.data.voucherNumber} ({VOUCHER_VI[preview.data.voucherStatus ?? ''] ?? preview.data.voucherStatus}).{' '}
+        {preview.data.voucherId && <p>Kỳ này đã có chứng từ {preview.production ? 'chuyển chi phí sản xuất' : 'kết chuyển'} {preview.data.voucherNumber} ({VOUCHER_VI[preview.data.voucherStatus ?? ''] ?? preview.data.voucherStatus}).{' '}
           <button onClick={() => navStore.go?.('vouchers', undefined, { open: { type: 'voucher', id: preview.data.voucherId! } })}>Mở {preview.data.voucherNumber}</button>
           {preview.data.lines.length > 0 && preview.data.voucherStatus === 'Posted' ? ' Các dòng dưới đây là số dư phát sinh thêm sau khi kết chuyển: đảo chứng từ cũ rồi kết chuyển lại.' : ''}</p>}
         {preview.data.warning && <p className="msg error">{preview.data.warning}</p>}

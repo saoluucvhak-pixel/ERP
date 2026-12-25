@@ -289,7 +289,7 @@ public sealed partial class InvoiceService
         var orig = await db.CommercialInvoices.AsNoTracking().Include(i => i.Lines).FirstAsync(i => i.Id == inv.AdjustsInvoiceId);
         if (orig.Status != InvoiceStatus.Posted) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn gốc {orig.Number} không còn hiệu lực.");
         await RecheckAdjustmentLimitsAsync(ctx, inv, orig);
-        var offset = await DiscountAgreementService.InvoiceOffsetAsync(db, inv);
+        var offset = await DiscountAgreementService.InvoiceOffsetAsync(db, stock, inv);
         var roles = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId).ToDictionaryAsync(m => m.RoleCode, m => m.AccountId);
         Guid Role(string code) => roles.TryGetValue(code, out var id) ? id : throw new DomainException(ErrorCodes.RuleRoleUnmapped, $"Chưa ánh xạ vai trò tài khoản {code}.");
 

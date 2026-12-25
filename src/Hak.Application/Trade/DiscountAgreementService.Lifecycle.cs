@@ -129,7 +129,7 @@ public sealed partial class DiscountAgreementService
 
     internal sealed record DiscountPostingOffset(decimal AlreadyRecognized, decimal AccruedToClear, Guid? RecognitionAccountId, Guid? AccrualAccountId);
 
-    internal static async Task<DiscountPostingOffset?> InvoiceOffsetAsync(HakDbContext database, CommercialInvoice invoice)
+    internal static async Task<DiscountPostingOffset?> InvoiceOffsetAsync(HakDbContext database, Inventory.StockService stock, CommercialInvoice invoice)
     {
         var allocation = await database.DiscountAgreementRunInvoices.AsNoTracking().FirstOrDefaultAsync(l => l.AdjustmentInvoiceId == invoice.Id);
         var link = await database.DiscountSettlementInvoiceLinks.AsNoTracking().FirstOrDefaultAsync(l => l.AdjustmentInvoiceId == invoice.Id);
@@ -179,7 +179,7 @@ public sealed partial class DiscountAgreementService
                     throw new DomainException(ErrorCodes.ValidationFailed, "Dòng hóa đơn bị đổi so với phân bổ quyết toán.");
             if (run.ParentRunId != null)
             {
-                if (invoice.Kind == InvoiceKind.Purchase) await CheckAmendmentPurchaseDestinationsAsync(database, invoice.CompanyId, [invoice.AdjustsInvoiceId!.Value]);
+                if (invoice.Kind == InvoiceKind.Purchase) await CheckAmendmentPurchaseDestinationsAsync(database, stock, invoice.CompanyId, [invoice.AdjustsInvoiceId!.Value]);
                 if (allocation.Amount > 0 && await (from ri in database.DiscountAgreementRunInvoices join i in database.CommercialInvoices on ri.AdjustmentInvoiceId equals i.Id
                     where ri.RunId == run.Id && ri.Amount < 0 && i.Status != InvoiceStatus.Posted select i.Id).AnyAsync())
                     throw new DomainException(ErrorCodes.InvalidStateTransition, "Ghi sổ hóa đơn thu hồi của lần này trước phần bổ sung để không cấp vượt quyền lợi còn lại.");

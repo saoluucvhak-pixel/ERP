@@ -6,9 +6,10 @@ using Hak.Domain.Vouchers;
 
 namespace Hak.Application.Reports;
 
-/// <summary>Một phần của một dòng sổ cái. Amount theo đúng bên Nợ, Có của dòng đó, có thể âm khi phần này ngược chiều với cả dòng. Đảo một bút toán kết chuyển vẫn là Closing, không phải OfReversal.</summary>
-public sealed record LedgerShare(Guid AccountId, Guid? PartnerId, Side Side, decimal Amount, string VoucherType, bool Closing, bool OfReversal)
+/// <summary>Một phần của một dòng sổ cái. Amount theo đúng bên Nợ, Có của dòng đó, có thể âm khi phần này ngược chiều với cả dòng. ReversedType: loại chứng từ gốc khi dòng này thuộc bút toán đảo; đảo một bút toán kết chuyển vẫn là Closing.</summary>
+public sealed record LedgerShare(Guid AccountId, Guid? PartnerId, Side Side, decimal Amount, string VoucherType, bool Closing, string? ReversedType)
 {
+    private bool OfReversal => VoucherType == VoucherTypes.Reversal;
     internal AccountFact Negated(string code)
     {
         decimal d = Side == Side.Debit ? -Amount : 0, c = Side == Side.Credit ? -Amount : 0;

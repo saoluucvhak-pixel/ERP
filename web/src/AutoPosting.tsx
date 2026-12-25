@@ -14,13 +14,19 @@ const EMPTY_STEP: StepForm = { description: '', sourcePrefixes: '', targetId: ''
 const METHOD_VI: Record<string, string> = { Fifo: 'Nhập trước xuất trước', MovingAverage: 'Bình quân tức thời', MonthlyAverage: 'Bình quân cuối tháng' }
 const STATUS_VI: Record<string, string> = { Draft: 'Nháp', Active: 'Đang hiệu lực', Retired: 'Đã thay thế' }
 
+/** Các bước xác định kết quả dùng chung cho mẫu thương mại và mẫu sản xuất. */
+const RESULT_STEPS = [
+  { description: 'Kết chuyển các khoản giảm trừ doanh thu (chiết khấu thương mại, giảm giá, hàng bán bị trả lại) sang doanh thu', sourcePrefixes: '521', target: '511' },
+  { description: 'Kết chuyển doanh thu và thu nhập', sourcePrefixes: '511,515,711', target: '911' },
+  { description: 'Kết chuyển giá vốn và chi phí', sourcePrefixes: '632,635,641,642,811,821', target: '911' },
+  { description: 'Kết chuyển lãi / lỗ', sourcePrefixes: '911', target: '4212' },
+]
+
 /** Mẫu gợi ý cho form bước kết chuyển. Chỉ điền sẵn form — người dùng chọn lại tài khoản theo chế độ đang áp dụng rồi mới lưu, không tự kích hoạt. */
 const TEMPLATES: { key: string; label: string; steps: { description: string; sourcePrefixes: string; target: string; debitTarget?: string }[] }[] = [
-  { key: 'standard', label: 'Kết chuyển xác định kết quả kinh doanh (mã TK theo hệ thống TT200 quen thuộc)', steps: [
-    { description: 'Kết chuyển các khoản giảm trừ doanh thu (chiết khấu thương mại, giảm giá, hàng bán bị trả lại) sang doanh thu', sourcePrefixes: '521', target: '511' },
-    { description: 'Kết chuyển doanh thu và thu nhập', sourcePrefixes: '511,515,711', target: '911' },
-    { description: 'Kết chuyển giá vốn và chi phí', sourcePrefixes: '632,635,641,642,811,821', target: '911' },
-    { description: 'Kết chuyển lãi / lỗ', sourcePrefixes: '911', target: '4212' } ] },
+  { key: 'standard', label: 'Kết chuyển xác định kết quả kinh doanh (mã TK theo hệ thống TT200 quen thuộc)', steps: RESULT_STEPS },
+  { key: 'production', label: 'Doanh nghiệp sản xuất: chuyển 621, 622, 627 sang 154 rồi xác định kết quả (TT99, TT200)', steps: [
+    { description: 'Chuyển chi phí sản xuất sang dở dang', sourcePrefixes: '621,622,627', target: '154' }, ...RESULT_STEPS ] },
   { key: 'tt133', label: 'Kết chuyển xác định kết quả kinh doanh (mã TK theo TT133)', steps: [
     { description: 'Kết chuyển doanh thu và thu nhập', sourcePrefixes: '511,515,711', target: '911' },
     { description: 'Kết chuyển giá vốn và chi phí', sourcePrefixes: '632,635,642,811,821', target: '911' },

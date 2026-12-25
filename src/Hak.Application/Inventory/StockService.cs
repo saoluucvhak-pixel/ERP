@@ -240,6 +240,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
     /// <summary>
     /// Sets the warehouse costing method from <paramref name="effectiveFrom"/>, which must be the first day of a fiscal
     /// year with no stock movement on or after it (consistency principle: no retroactive change of method).
+    /// Sang FIFO khi kho đã có hàng thì lớp dựng lại phải bằng sổ kho, và sổ kho bằng sổ cái (<see cref="RequireFifoMatchesBooksAsync"/>).
     /// </summary>
     public async Task<CostingPolicy> SetCostingPolicyAsync(SessionContext ctx, Guid warehouseId, CostingMethod method, DateOnly effectiveFrom, string note)
     {
@@ -254,6 +255,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                 throw new DomainException(ErrorCodes.ValidationFailed, "Kho đã có nghiệp vụ từ ngày hiệu lực; không được đổi phương pháp hồi tố.");
             if (await db.CostingPolicies.AnyAsync(p => p.CompanyId == ctx.CompanyId && p.WarehouseId == warehouseId && p.EffectiveFrom == effectiveFrom))
                 throw new DomainException(ErrorCodes.DuplicateCode, "Đã có phương pháp tính giá cho kho từ ngày này.");
+            if (method == CostingMethod.Fifo) await RequireFifoMatchesBooksAsync(ctx.CompanyId, warehouseId, effectiveFrom);
             var p = new CostingPolicy { Id = Ids.New(), CompanyId = ctx.CompanyId, WarehouseId = warehouseId, Method = method, EffectiveFrom = effectiveFrom, Note = note, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
             db.CostingPolicies.Add(p);
             await audit.AppendAsync(ctx.CompanyId, ctx, "costing_policy.set", "warehouse", warehouseId.ToString(), new { method, effectiveFrom, note });
@@ -261,6 +263,37 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             return p;
         });
     }
+
+    /// <summary>
+    /// Kho đã xuất theo bình quân thì lịch sử không chia được thành lớp FIFO đúng giá trị sổ: xuất tiếp sẽ lấy giá của lớp dựng lại và làm tồn kho dư hoặc âm giá trị.
+    /// Chặn và nêu số của từng mặt hàng; không tự gộp tồn cuối kỳ thành một lớp, vì đó là chính sách giá vốn của công ty.
+    /// </summary>
+    private async Task RequireFifoMatchesBooksAsync(Guid companyId, Guid warehouseId, DateOnly effectiveFrom)
+    {
+        var moves = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == companyId && m.WarehouseId == warehouseId).OrderBy(m => m.Sequence).ToListAsync();
+        if (moves.Count == 0) return;
+        var dp = await DecimalsAsync(await db.Companies.AsNoTracking().FirstAsync(c => c.Id == companyId));
+        var values = await ActiveValuesAsync(moves.Select(m => m.Id).ToList());
+        if (moves.Any(m => !values.ContainsKey(m.Id)))
+            throw new DomainException(ErrorCodes.CostingPending, "Kho còn phiếu xuất chưa tính giá; tính giá xuất kho hết các kỳ cũ rồi mới chuyển sang nhập trước xuất trước.");
+        var ids = moves.Select(m => m.ItemId).Distinct().ToList();
+        var items = await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
+        var wrong = new List<string>();
+        foreach (var g in moves.GroupBy(m => m.ItemId).OrderBy(g => items[g.Key].Code, StringComparer.Ordinal))
+        {
+            var costed = await CostedHistoryAsync(companyId, warehouseId, g.Key, g.ToList(), values);
+            var (layers, book) = (CostingCalculator.FifoLayerValue(costed, dp), costed.Sum(m => m.Value ?? 0));
+            if (layers != book) wrong.Add($"{items[g.Key].Code}: lớp FIFO {layers.Vn()}, sổ kho {book.Vn()}");
+        }
+        if (wrong.Count > 0) throw FifoMismatch($"{string.Join("; ", wrong.Take(10))}{(wrong.Count > 10 ? $" và {wrong.Count - 10} mặt hàng khác" : "")}");
+        var accounts = items.Values.Select(i => i.InventoryAccountId).ToHashSet();
+        var ledger = (await ReconcileCoreAsync(companyId, effectiveFrom.AddDays(-1))).Where(r => accounts.Contains(r.AccountId) && r.Difference != 0).ToList();
+        if (ledger.Count > 0)
+            throw new DomainException(ErrorCodes.ValidationFailed, $"Sổ kho và sổ cái chưa khớp đến ngày {effectiveFrom.AddDays(-1).Vn()}: {string.Join("; ", ledger.Select(r => $"TK {r.AccountCode} sổ kho {r.StockValue.Vn()}, sổ cái {r.LedgerBalance.Vn()}"))}. Xử lý chênh lệch trước khi đổi phương pháp tính giá.");
+    }
+
+    private static DomainException FifoMismatch(string detail)
+        => new(ErrorCodes.ValidationFailed, $"Lớp hàng nhập trước xuất trước dựng lại từ lịch sử không bằng giá trị đang ghi sổ, vì kho đã từng xuất theo bình quân ({detail}). Xuất tiếp sẽ làm lệch tồn kho. Lập kho mới dùng nhập trước xuất trước rồi chuyển hàng tồn sang vào ngày cuối năm cũ: giá trị sổ đi theo hàng thành lớp đầu tiên.");
 
     public async Task<CostingMethod> MethodForAsync(Guid companyId, Guid warehouseId, DateOnly date)
         => (await db.CostingPolicies.AsNoTracking().Where(p => p.CompanyId == companyId && p.WarehouseId == warehouseId && p.EffectiveFrom <= date)
@@ -913,6 +946,19 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
         return (await TraceAsync(companyId, mv, mv.Quantity, mv.Sequence, await PeriodStartAsync(companyId, date))).Issued;
     }
 
+    /// <summary>
+    /// Các phiếu đã xuất hẳn hàng của những phiếu nhập này, theo hàng qua mọi lần chuyển kho. Phiếu chờ tính giá tháng cũng tính là đã xuất:
+    /// dùng để chặn thao tác, nên hàng đã rời kho là đủ, không đợi có giá.
+    /// </summary>
+    internal async Task<HashSet<Guid>> IssuingDocumentsAsync(Guid companyId, IReadOnlyCollection<Guid> receiptDocumentIds)
+    {
+        var lots = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == companyId && receiptDocumentIds.Contains(m.DocumentId) && m.Quantity > 0 && m.ReversesMovementId == null).ToListAsync();
+        var documents = new HashSet<Guid>();
+        foreach (var lot in lots)
+            documents.UnionWith((await TraceAsync(companyId, lot, lot.Quantity, lot.Sequence, null)).Issued.Select(x => x.Movement.DocumentId));
+        return documents;
+    }
+
     /// <summary>Các dòng xuất của chính kho đó (gồm chiều xuất của phiếu chuyển kho) đã lấy hàng của một lô.</summary>
     private async Task<List<(StockMovement Movement, decimal Quantity)>> ConsumedByAsync(Guid companyId, StockMovement mv, DateOnly? pendingFrom)
     {
@@ -1251,18 +1297,23 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
     public async Task<IReadOnlyList<InventoryReconcileRow>> ReconcileAsync(SessionContext ctx, DateOnly asOf)
     {
         ctx.Require(Permissions.ReportView);
-        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
-        var movesQ = db.StockMovements.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.MovementDate <= asOf);
+        return await ReconcileCoreAsync(ctx.CompanyId, asOf);
+    }
+
+    private async Task<IReadOnlyList<InventoryReconcileRow>> ReconcileCoreAsync(Guid companyId, DateOnly asOf)
+    {
+        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == companyId).ToDictionaryAsync(i => i.Id);
+        var movesQ = db.StockMovements.AsNoTracking().Where(m => m.CompanyId == companyId && m.MovementDate <= asOf);
         var moves = await movesQ.ToListAsync();
         var values = await ActiveValuesAsync(movesQ, moves.Select(m => m.Id).ToHashSet());
-        var adjs = await db.StockValueAdjustments.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.AdjustmentDate <= asOf).ToListAsync();
+        var adjs = await db.StockValueAdjustments.AsNoTracking().Where(a => a.CompanyId == companyId && a.AdjustmentDate <= asOf).ToListAsync();
         var rows = new List<InventoryReconcileRow>();
         foreach (var accId in items.Values.Where(i => i.InventoryAccountId != null).Select(i => i.InventoryAccountId!.Value).Distinct())
         {
             var acc = await db.Accounts.AsNoTracking().FirstAsync(a => a.Id == accId);
             var accMoves = moves.Where(m => items[m.ItemId].InventoryAccountId == accId).ToList();
             var stock = accMoves.Sum(m => values.GetValueOrDefault(m.Id)) + adjs.Where(a => items[a.ItemId].InventoryAccountId == accId).Sum(a => a.Value);
-            var ledger = (await db.JournalLines.Where(l => l.CompanyId == ctx.CompanyId && l.AccountId == accId && l.PostingDate <= asOf)
+            var ledger = (await db.JournalLines.Where(l => l.CompanyId == companyId && l.AccountId == accId && l.PostingDate <= asOf)
                 .GroupBy(l => l.Side).Select(g => new { g.Key, T = g.Sum(x => x.Amount) }).ToListAsync()).Sum(x => (int)x.Key * x.T);
             rows.Add(new InventoryReconcileRow(accId, acc.Code, stock, ledger, stock - ledger, -accMoves.Where(m => m.Quantity < 0 && !values.ContainsKey(m.Id)).Sum(m => m.Quantity)));
         }
@@ -1312,9 +1363,13 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             return null; // valued by the month-end run
         }
         var costed = await CostedHistoryAsync(companyId, warehouseId, itemId, history, values);
-        return method == CostingMethod.Fifo
-            ? CostingCalculator.Fifo(costed, qty, dp).Value
-            : CostingCalculator.MovingAverage(costed, qty, dp).Value;
+        if (method != CostingMethod.Fifo) return CostingCalculator.MovingAverage(costed, qty, dp).Value;
+        var fifo = CostingCalculator.Fifo(costed, qty, dp);
+        // Kho đổi từ bình quân sang: chính sách có thể đặt trước, rồi năm cũ còn phát sinh thêm, nên kiểm lại ở mỗi lần xuất.
+        var book = costed.Sum(m => m.Value ?? 0);
+        if (fifo.ValueOnHandBefore != book && await db.CostingPolicies.AnyAsync(p => p.CompanyId == companyId && p.WarehouseId == warehouseId && p.Method != CostingMethod.Fifo))
+            throw FifoMismatch($"{await db.Items.Where(i => i.Id == itemId).Select(i => i.Code).FirstAsync()}: lớp FIFO {fifo.ValueOnHandBefore.Vn()}, sổ kho {book.Vn()}");
+        return fifo.Value;
     }
 
     private async Task AddMovementAsync(StockDocument doc, StockDocumentLine line, Guid warehouseId, decimal qty, decimal? value, long seq, Guid? counter, Guid? partner)

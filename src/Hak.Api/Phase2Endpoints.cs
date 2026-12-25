@@ -20,7 +20,7 @@ public sealed record AllocateManyItem(Guid LineId, decimal? Amount);
 public sealed record AllocateManyRequest(Guid AnchorLineId, IReadOnlyList<AllocateManyItem> Targets, DateOnly? Date);
 public sealed record AutoAllocateRequest(Guid AccountId, Guid PartnerId, DateOnly Date, IReadOnlyList<AutoAllocationExpected>? Expected = null);
 public sealed record ClosingRuleSetRequest(string Code, DateOnly EffectiveFrom, DateOnly? EffectiveTo, List<ClosingStepInput> Steps, string? Description);
-public sealed record PeriodRequest(Guid PeriodId);
+public sealed record PeriodRequest(Guid PeriodId, bool Production = false);
 
 public static class Phase2Endpoints
 {
@@ -130,9 +130,9 @@ public static class Phase2Endpoints
         });
         api.MapPost("/closing/rule-sets/{id:guid}/activate", async (HttpContext http, Guid id, ClosingService s) =>
         { await s.ActivateRuleSetAsync(await http.SessionAsync(), id); return Results.NoContent(); });
-        api.MapGet("/closing/preview", async (HttpContext http, Guid periodId, ClosingService s) =>
-            Results.Ok(await s.PreviewInfoAsync(await http.SessionAsync(), periodId)));
+        api.MapGet("/closing/preview", async (HttpContext http, Guid periodId, bool? production, ClosingService s) =>
+            Results.Ok(await s.PreviewInfoAsync(await http.SessionAsync(), periodId, production == true)));
         api.MapPost("/closing/generate", async (HttpContext http, PeriodRequest r, ClosingService s) =>
-            Results.Ok(VoucherDto.From(await s.GenerateAsync(await http.SessionAsync(), r.PeriodId))));
+            Results.Ok(VoucherDto.From(await s.GenerateAsync(await http.SessionAsync(), r.PeriodId, r.Production))));
     }
 }

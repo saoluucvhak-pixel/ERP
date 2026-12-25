@@ -15,8 +15,8 @@ interface Preview {
   sources: { kind: SourceKind; voucherId: string | null; voucherNumber: string | null; date: string | null; description: string; amount: string }[]
   warnings: string[]; fingerprint: string
 }
-type SourceKind = 'Opening' | 'Material' | 'MaterialReturn' | 'Depreciation' | 'OtherCost' | 'OtherCredit' | 'Output' | 'PriorCosting'
-const SOURCE_VI: Record<SourceKind, string> = { Opening: 'Dở dang đầu kỳ', Material: 'Xuất vật tư', MaterialReturn: 'Trả lại vật tư', Depreciation: 'Khấu hao, phân bổ', OtherCost: 'Chi phí khác (lương, chi phí chung)', OtherCredit: 'Ghi giảm chi phí, thu hồi', Output: 'Thành phẩm đã nhập kho', PriorCosting: 'Bút toán tính giá thành' }
+type SourceKind = 'Opening' | 'Material' | 'MaterialReturn' | 'Depreciation' | 'OtherCost' | 'OtherCredit' | 'Output' | 'PriorCosting' | 'Transfer'
+const SOURCE_VI: Record<SourceKind, string> = { Opening: 'Dở dang đầu kỳ', Material: 'Xuất vật tư', MaterialReturn: 'Trả lại vật tư', Depreciation: 'Khấu hao, phân bổ', OtherCost: 'Chi phí khác (lương, chi phí chung)', OtherCredit: 'Ghi giảm chi phí, thu hồi', Output: 'Thành phẩm đã nhập kho', PriorCosting: 'Bút toán tính giá thành', Transfer: 'Chuyển từ tài khoản tập hợp chi phí' }
 interface Run { id: string; costObjectId: string; periodStart: string; outputQuantity: string; actualCost: string; unitCost: string; closingWip: string; difference: string; status: 'Active' | 'Reversed' }
 
 export function PeriodCostingView() {
@@ -50,7 +50,7 @@ export function PeriodCostingView() {
   return (
     <>
       <div className="toolbar"><h2>Giá thành sản xuất</h2><button onClick={() => load()}>Tải lại</button></div>
-      <p className="muted">Chi phí tập hợp vào TK dở dang của từng đối tượng (xuất nguyên liệu đối ứng TK dở dang; lương, chi phí chung kết chuyển bằng bộ quy tắc kết chuyển). Thành phẩm nhập kho trong kỳ theo giá kế hoạch (phiếu nhập đối ứng TK dở dang). Cuối kỳ nhập dở dang cuối kỳ [cách đánh giá CẦN XÁC MINH] → giá thành thực tế; chênh lệch so với giá kế hoạch: phần còn tồn vào tồn kho, phần đã xuất vào giá vốn.</p>
+      <p className="muted">Chi phí tập hợp vào TK dở dang của từng đối tượng (xuất nguyên liệu đối ứng TK dở dang; chi phí ghi ở 621, 622, 627 thì chuyển sang TK dở dang ở Kỳ kế toán, Xem trước kết chuyển, trước khi tính giá thành). Thành phẩm nhập kho trong kỳ theo giá kế hoạch (phiếu nhập đối ứng TK dở dang). Cuối kỳ nhập dở dang cuối kỳ [cách đánh giá CẦN XÁC MINH] → giá thành thực tế; chênh lệch so với giá kế hoạch: phần còn tồn vào tồn kho, phần đã xuất vào giá vốn.</p>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
 
@@ -100,7 +100,7 @@ export function PeriodCostingView() {
           {preview.warnings.map(w => <div key={w} className="msg">{w}</div>)}
           <h4>Nguồn chi phí của tài khoản dở dang</h4>
           <div className="scroll"><table className="grid"><thead><tr><th>Loại</th><th>Chứng từ</th><th>Ngày</th><th>Diễn giải</th><th className="num">Số tiền</th></tr></thead>
-            <tbody>{preview.sources.map((x, i) => <tr key={x.voucherId ?? i}><td>{SOURCE_VI[x.kind]}</td><td>{x.voucherNumber}</td><td>{x.date ? formatDate(x.date) : ''}</td><td>{x.description}</td><td className="num">{formatMoney(x.amount)}</td></tr>)}
+            <tbody>{preview.sources.map((x, i) => <tr key={i}><td>{SOURCE_VI[x.kind]}</td><td>{x.voucherNumber}</td><td>{x.date ? formatDate(x.date) : ''}</td><td>{x.description}</td><td className="num">{formatMoney(x.amount)}</td></tr>)}
               <tr><td colSpan={4}><strong>Số dư trước khi tính</strong></td><td className="num"><strong>{formatMoney(preview.wipBalanceBefore)}</strong></td></tr></tbody></table></div>
           <h4>Giá trị từng phiếu nhập</h4>
           <div className="scroll"><table className="grid"><thead><tr><th>Phiếu nhập thành phẩm</th><th>Ngày</th><th className="num">Số lượng</th><th className="num">Đang ghi</th><th className="num">Sau khi tính</th><th className="num">Điều chỉnh</th></tr></thead>
