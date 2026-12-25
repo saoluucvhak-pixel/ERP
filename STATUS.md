@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Prompt V13.7: giá vốn, giá thành, khấu hao, đánh giá lại ngoại tệ, kết chuyển — 25/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — đảo phiếu FIFO về đúng lớp; giá thành về từng phiếu; khấu hao không vượt cơ sở, sổ tài sản tại ngày; tỷ giá riêng từng ngân hàng và phần nợ đã dự phòng (TT99); 413 lãi về 515, lỗ về 635. Migration `Phase43CostEvidence`, `Phase44ClosingLossTarget` (cả hai provider). 759/759 SQLite, 759/759 PostgreSQL 16, 233/233 frontend, 117/117 E2E. **Chưa làm:** GV-B, KH-B (chờ chị chọn), tự tách chi phí chung cố định dưới công suất. Chi tiết: `docs/audit/2026-12-25-v13-7-costing-fx-closing.md`.
+
 ## Phần bổ sung V13.6: logo, tùy chọn in riêng, in và xuất đúng phần đã chọn, tỷ giá tới chỉ tiêu báo cáo — 25/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — logo gắn với mẫu đã duyệt; tùy chọn giấy theo từng người; chứng từ đã chọn được đọc lại trước khi in, xuất; bảng giải trình tỷ giá chỉ tới chỉ tiêu B01, B02, B03, B09. Migration `Phase42PrintLogos` (cả hai provider). 719/719 tích hợp trên SQLite, 719/719 trên PostgreSQL 16, 233/233 frontend, E2E 113/114 rồi 29/29 khi chạy lại hai tệp liên quan. Bước kết chuyển 413 sang 515, 635 nay được tính vào B02 (chị chốt 25/12/2026). Chi tiết: mục "Phần bổ sung" của `docs/audit/2026-12-24-v13-6-print-export-fx.md`.

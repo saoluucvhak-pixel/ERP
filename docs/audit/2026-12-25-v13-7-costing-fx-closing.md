@@ -61,4 +61,14 @@ Migration: `Phase43CostEvidence`, `Phase44ClosingLossTarget` (SQLite và Postgre
 
 ## Kiểm thử
 
-@@KT@@
+| Bộ | Kết quả |
+|---|---|
+| Domain | 170/170 |
+| Tích hợp, SQLite | 759/759 |
+| Tích hợp, PostgreSQL 16 | 759/759 |
+| Giao diện, đơn vị | 233/233; build đạt; lint 0 |
+| Giao diện, trình duyệt thật (E2E) | 117/117, gồm ba ca mới ở `v137.e2e.mjs` |
+
+Tính bằng tay để so: các số kỳ vọng trong ca thử lấy từ prompt hoặc tính độc lập, không chép từ kết quả phần mềm. Các ca giá vốn, giá thành và khấu hao đã chạy đỏ trên mã cũ trước khi sửa; các ca FX và KC cần trường mới nên mã cũ không biên dịch được, kết luận "Lỗi" ở đó dựa trên đọc mã.
+
+Chưa kiểm tra: dữ liệu thật, hai người thao tác đồng thời trên các luồng mới, nâng cấp một bản dữ liệu đang dùng trên Windows.
