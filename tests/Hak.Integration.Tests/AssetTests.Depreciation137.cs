@@ -44,7 +44,7 @@ public partial class AssetTests
         var a = await s.Assets.CreateAsync(h.Preparer, FixedAsset(h, "GD9", line, 120_000_000, new(2026, 1, 1), 24) with { Method = DepreciationMethod.DecliningBalance, DecliningFactor = 1.5m, Frequency = AllocationFrequency.Yearly });
         s.Db.ChangeTracker.Clear();
         var card = await s.Db.LongTermAssets.SingleAsync(x => x.Id == a.Id);
-        (card.DecliningFactor, card.Status, card.ActivatedAt, card.ActivatedBy) = (3m, AssetStatus.Active, h.Clock.UtcNow, h.Approver.UserId);      // như bản trước, khi chưa kiểm hệ số
+        (card.DecliningFactor, card.Status, card.ActivatedAt, card.ActivatedBy) = (2.6m, AssetStatus.Active, h.Clock.UtcNow, h.Approver.UserId);      // như bản trước, khi chưa kiểm hệ số
         await s.Db.SaveChangesAsync();
         await RunMonthsAsync(h, s, 1, 12);
         Assert.Equal(-120_000_000m, await BalanceAsync(s, h.Acc["FA_ACC"]));

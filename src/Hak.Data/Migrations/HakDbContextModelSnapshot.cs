@@ -6907,6 +6907,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("DebitTargetAccountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("debit_target_account_id");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("TEXT")
@@ -6931,6 +6935,9 @@ namespace Hak.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_closing_steps");
+
+                    b.HasIndex("DebitTargetAccountId")
+                        .HasDatabaseName("ix_closing_steps_debit_target_account_id");
 
                     b.HasIndex("RuleSetId")
                         .HasDatabaseName("ix_closing_steps_rule_set_id");
@@ -12319,6 +12326,12 @@ namespace Hak.Data.Migrations
 
             modelBuilder.Entity("Hak.Domain.Rules.ClosingStep", b =>
                 {
+                    b.HasOne("Hak.Domain.Catalog.Account", null)
+                        .WithMany()
+                        .HasForeignKey("DebitTargetAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_closing_steps_accounts_debit_target_account_id");
+
                     b.HasOne("Hak.Domain.Rules.ClosingRuleSet", null)
                         .WithMany("Steps")
                         .HasForeignKey("RuleSetId")

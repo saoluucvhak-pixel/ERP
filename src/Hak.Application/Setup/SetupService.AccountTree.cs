@@ -149,7 +149,7 @@ public sealed partial class SetupService
         await Check("thẻ tài sản", db.LongTermAssets.AnyAsync(a => a.AssetAccountId == id || a.AccumulatedAccountId == id || a.ExpenseAccountId == id));
         await Check("khế ước vay", db.LoanContracts.AnyAsync(l => l.PrincipalAccountId == id || l.InterestExpenseAccountId == id || l.AccruedInterestAccountId == id));
         await Check("đối tượng tính giá thành", db.CostObjects.AnyAsync(c => c.WipAccountId == id));
-        await Check("bước kết chuyển", db.ClosingSteps.AnyAsync(s => s.TargetAccountId == id));
+        await Check("bước kết chuyển", db.ClosingSteps.AnyAsync(s => s.TargetAccountId == id || s.DebitTargetAccountId == id));
         await Check("ủy nhiệm chi / sao kê", db.PaymentOrders.AnyAsync(p => p.BankAccountId == id));
         await Check("sao kê ngân hàng", db.BankStatements.AnyAsync(b => b.BankAccountId == id));
         return uses;

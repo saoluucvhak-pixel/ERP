@@ -79,4 +79,6 @@ public sealed class ClosingStep
     /// <summary>Comma-separated account-code prefixes.</summary>
     public string SourcePrefixes { get; set; } = "";
     public Guid TargetAccountId { get; set; }
+    /// <summary>Tài khoản nhận khi cả bước ra số dư Nợ thuần (lỗ), ví dụ 413 sang 635. Trống = mọi trường hợp về TargetAccountId.</summary>
+    public Guid? DebitTargetAccountId { get; set; }
 }
