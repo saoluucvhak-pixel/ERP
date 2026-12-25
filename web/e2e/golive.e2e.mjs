@@ -1,7 +1,9 @@
 // Đợt chuẩn bị vận hành: phân bổ chi phí mua, sửa nháp điều chỉnh, dán Excel, nhắc nghi trùng, phát hành bộ báo cáo, khóa phụ lục thuế.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { addUser, answerConfirms, browser, call, ctx, goScreen, isoToday, labelled, newPartner, open, opened, postedInvoice, postedJournal, stockDoc, visible, warehouse, WEB } from './lib.mjs'
+import { readFileSync } from 'node:fs'
+import { readXlsx } from '../src/sheetread.ts'
+import { addUser, answerConfirms, browser, call, ctx, goScreen, isoToday, labelled, newPartner, open, opened, postedInvoice, postedJournal, saveDownload, stockDoc, visible, warehouse, WEB } from './lib.mjs'
 
 const api = path => call('GET', path, null, ctx.preparerToken, ctx.company)
 const button = (scope, name) => scope.getByRole('button', { name, exact: true })
@@ -110,7 +112,7 @@ test('Phiếu thu: dán hai dòng theo số chứng từ công nợ; lập lại
   assert.equal(await mine(), 2)
 })
 
-test('Năm đã khóa: người khác người chốt phát hành bộ báo cáo, mở lại kỳ phải xác nhận; duyệt tờ khai thì khóa phụ lục phân bổ', { timeout: 180_000 }, async () => {
+test('Năm đã khóa: người khác người chốt phát hành bộ báo cáo, Excel đúng số đã chốt, năm sau nhận đúng số dư, mở lại kỳ phải xác nhận; duyệt tờ khai thì khóa phụ lục phân bổ', { timeout: 240_000 }, async () => {
   const code = `PH${Date.now().toString(36).slice(-5)}`.toUpperCase(), PW = 'E2e-Phat-Hanh-1', chot = `chot${code}`.toLowerCase(), ky = `ky${code}`.toLowerCase()
   const admin = await ctx.login('admin')
   const regimeVersionId = (await call('POST', '/admin/regime-versions', { regimeCode: 'TT99', regimeName: 'Chế độ kế toán doanh nghiệp', versionCode: code, effectiveFrom: '2025-01-01', effectiveTo: null, sources: [{ ruleGroup: 'BCTC', documentNo: 'TT99', issuedDate: null, article: null, url: null }] }, admin)).id
@@ -123,9 +125,15 @@ test('Năm đã khóa: người khác người chốt phát hành bộ báo cáo
   const [t1, t2] = [await token(chot), await token(ky)], one = (m, p, b) => call(m, p, b, t1, company), two = (m, p, b) => call(m, p, b, t2, company)
   const year = { fromDate: '2025-01-01', toDate: '2025-12-31' }
   await one('POST', '/fiscal-years', { code: '2025', startDate: year.fromDate, endDate: year.toDate })
+  const account = async (accountCode, name, cashKind) => (await one('POST', '/accounts', { code: accountCode, name, parentCode: null, isPostable: true, requiresPartner: false, balanceDisplay: 'Net', openItemNature: 'None', cashKind, negativeBalancePolicy: 'None' })).id
+  const cash = await account('1TIEN', 'Tiền', 'Cash'), capital = await account('4VON', 'Vốn', 'None')
+  let gop = await one('POST', '/vouchers', { voucherType: 'GJ', voucherDate: '2025-06-30', postingDate: '2025-06-30', description: 'Góp vốn (thử)', lines: [{ accountId: cash, side: 'D', amount: '1234567890' }, { accountId: capital, side: 'C', amount: '1234567890' }] })
+  gop = await one('GET', `/vouchers/${gop.id}`)
+  for (const [step, by] of [['submit', one], ['approve', two], ['post', two]]) gop = await by('POST', `/vouchers/${gop.id}/${step}?rowVersion=${gop.rowVersion}`, {})
   const items = []
   for (const form of ['B01-DN', 'B02-DN', 'B03-DN', 'B09-DN']) {
-    const { id } = await one('POST', '/report-definitions', { code: form, name: `Mẫu ${form}`, category: 'Kiểm thử', legalReference: null, lines: [{ code: '10', name: 'Tiền', formula: 'BAL_D(1*)', indent: 0, bold: false, note: null }], checks: [], columns: [] })
+    const { id } = await one('POST', '/report-definitions', { code: form, name: `Mẫu ${form}`, category: 'Kiểm thử', legalReference: null, lines: [{ code: '10', name: 'Tiền', formula: form === 'B09-DN' ? 'BAL_D(1*) | OPEN_D(1*)' : 'BAL_D(1*)', indent: 0, bold: false, note: null }, { code: '20', name: 'Vốn', formula: form === 'B09-DN' ? 'BAL_C(4*) | OPEN_C(4*)' : 'BAL_C(4*)', indent: 0, bold: false, note: null }],
+      checks: [], columns: form === 'B09-DN' ? ['Số cuối năm', 'Số đầu năm'] : [] })
     await two('POST', `/report-definitions/${id}/verify`, { note: 'Đã đối chiếu (thử)' })
     items.push({ definitionId: id })
   }
@@ -159,6 +167,26 @@ test('Năm đã khóa: người khác người chốt phát hành bộ báo cáo
   await button(panel, 'Phát hành chính thức').click()
   await visible(page, 'text=Đã phát hành bộ báo cáo lần 1')
   await visible(page, 'text=Đã phát hành lần 1')
+
+  // Excel của từng mẫu trong bộ đã phát hành: đọc lại tệp vừa tải, từng ô số phải bằng số trong bản chốt.
+  const snapshots = await one('GET', '/report-runs/snapshots')
+  assert.equal(snapshots.length, 4)
+  for (const s of snapshots) {
+    const { run } = await one('GET', `/report-runs/snapshots/${s.id}`)
+    await page.locator('tbody tr', { hasText: `${s.definitionCode} v` }).getByRole('button', { name: 'Xem', exact: true }).click()
+    await page.locator('p', { hasText: `(${s.definitionCode} v` }).waitFor()
+    const sheet = await readXlsx(new Uint8Array(readFileSync(await (await saveDownload(page, button(page, 'Xuất Excel').last(), `phat-hanh-${s.definitionCode}`)).path())))
+    for (const l of run.lines) {
+      const row = sheet.find(r => r[0]?.trim() === l.name && r[1] === l.code), want = run.columns?.length ? l.values : [l.value]
+      assert.ok(row, `${s.definitionCode}: thiếu dòng ${l.code} trong tệp Excel`)
+      assert.deepEqual(row.slice(3, 3 + want.length).map(Number), want.map(Number), `${s.definitionCode}, dòng ${l.code}`)
+      assert.equal(Number(want[0]), 1234567890)
+    }
+  }
+  // Chuyển năm: số đầu năm 2026 là đúng số cuối năm đã phát hành.
+  await one('POST', '/fiscal-years', { code: '2026', startDate: '2026-01-01', endDate: '2026-12-31' })
+  const next = await one('POST', '/report-runs', { definitionId: items[3].definitionId, fromDate: '2026-01-01', toDate: '2026-01-31', compareFrom: null, compareTo: null })
+  assert.deepEqual(next.lines.map(l => l.values.map(Number)), [[1234567890, 1234567890], [1234567890, 1234567890]])
 
   await goScreen(page, 'periods')
   await page.locator('tbody tr', { hasText: '2025' }).filter({ has: button(page, 'Mở lại') }).last().getByRole('button', { name: 'Mở lại' }).click()

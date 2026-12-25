@@ -29,6 +29,9 @@ public static class CostingCalculator
         return new IssueCost(ConsumeFifo(layers, issueQty, decimals), onHandQty, onHandValue);
     }
 
+    /// <summary>Tổng giá trị các lớp FIFO dựng lại từ lịch sử. Lịch sử có lần xuất theo bình quân thì số này khác giá trị còn trên sổ, vì lần xuất đó không lấy đúng giá của lớp.</summary>
+    public static decimal FifoLayerValue(IEnumerable<CostedMovement> history, int decimals) => BuildFifoLayers(history, decimals).Sum(l => l.Value);
+
     /// <summary>Các lớp nhập mà một lần xuất FIFO lấy ra, cùng phép làm tròn với <see cref="Fifo"/> (tổng giá trị bằng đúng giá xuất).</summary>
     public static IReadOnlyList<(long Sequence, decimal Quantity, decimal Value)> FifoConsumption(IEnumerable<CostedMovement> history, decimal issueQty, int decimals)
     {

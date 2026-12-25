@@ -6,6 +6,7 @@ using Hak.Data;
 using Hak.Domain.Catalog;
 using Hak.Domain.Common;
 using Hak.Domain.Organization;
+using Hak.Domain.Production;
 using Hak.Domain.Rules;
 using Hak.Domain.Security;
 using Hak.Domain.Vouchers;
@@ -24,9 +25,10 @@ public sealed record ClosingRuleSetInfo(Guid Id, string Code, int Version, strin
 public sealed record ClosingPreviewLine(string AccountCode, string AccountName, string Side, decimal Amount, string? PartnerName, string Description);
 
 /// <summary>Bản xem trước bút toán kết chuyển: quy tắc và phiên bản sẽ dùng, từng dòng, chứng từ kết chuyển đang có của kỳ. Không ghi gì.
-/// Warning: số dư nguồn đã có từ trước kỳ này (kỳ trước chưa kết chuyển, hoặc ghi thêm sau kết chuyển) sẽ vào kết quả của kỳ này.</summary>
+/// Warning: số dư nguồn đã có từ trước kỳ này (kỳ trước chưa kết chuyển, hoặc ghi thêm sau kết chuyển) sẽ vào kết quả của kỳ này.
+/// ProductionPending: còn chi phí sản xuất chưa chuyển sang tài khoản dở dang; nên chuyển và tính giá thành trước khi kết chuyển.</summary>
 public sealed record ClosingPreview(string RuleSet, DateOnly EffectiveFrom, DateOnly? EffectiveTo, IReadOnlyList<ClosingPreviewLine> Lines, decimal Total,
-    Guid? VoucherId, string? VoucherNumber, string? VoucherStatus, string? Warning = null);
+    Guid? VoucherId, string? VoucherNumber, string? VoucherStatus, string? Warning = null, bool ProductionPending = false);
 
 public sealed record ClosingState(string? VoucherNumber, VoucherStatus? VoucherStatus, int ResidualCount, decimal Residual, string? ErrorCode, string? Error);
 
@@ -34,10 +36,14 @@ public sealed record ClosingState(string? VoucherNumber, VoucherStatus? VoucherS
 /// GenerateClosingEntries (docs/03 §3). Produces one CLS Draft voucher per period from the active,
 /// versioned closing rule set. Idempotent: the voucher carries source HAK.CLOSING/&lt;period id&gt;, so a
 /// second run is refused while one exists (cancel the draft or reverse the posted one to regenerate).
+/// Các bước có tài khoản nhận là tài khoản dở dang của một đối tượng tính giá thành (621, 622, 627 sang 154) lập được thành chứng từ riêng (<c>production</c>),
+/// vì tính giá thành phải nằm giữa bước đó và bước kết chuyển giá vốn: chuyển chi phí sản xuất, tính giá thành, rồi kết chuyển kết quả.
 /// </summary>
 public sealed class ClosingService(HakDbContext db, AccountingEngine engine, AuditService audit, IClock clock)
 {
     public const string SourceSystem = "HAK.CLOSING";
+    /// <summary>Chứng từ chỉ chuyển chi phí sản xuất sang dở dang, lập trước khi tính giá thành.</summary>
+    public const string ProductionSourceSystem = "HAK.CLOSING.COST";
 
     public async Task<ClosingRuleSet> CreateRuleSetAsync(SessionContext ctx, string code, DateOnly effectiveFrom, DateOnly? effectiveTo,
         IReadOnlyList<ClosingStepInput> steps, string? description = null)
@@ -128,35 +134,41 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
     }
 
     /// <summary>Computes the closing lines without writing anything.</summary>
-    public async Task<(ClosingRuleSet RuleSet, List<VoucherLineInput> Lines)> PreviewAsync(SessionContext ctx, Guid periodId)
+    public async Task<(ClosingRuleSet RuleSet, List<VoucherLineInput> Lines)> PreviewAsync(SessionContext ctx, Guid periodId, bool production = false)
     {
         ctx.Require(Permissions.VoucherView);
         var period = await db.AccountingPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.Id == periodId && p.CompanyId == ctx.CompanyId)
                      ?? throw new DomainException(ErrorCodes.PeriodNotFound, "Kỳ kế toán không tồn tại.");
-        return await ComputeAsync(db, ctx.CompanyId, period);
+        return await ComputeAsync(db, ctx.CompanyId, period, production);
     }
 
     /// <summary>Như <see cref="PreviewAsync"/> nhưng kèm tên tài khoản, đối tượng và chứng từ đang có để hiện trên màn hình.</summary>
-    public async Task<ClosingPreview> PreviewInfoAsync(SessionContext ctx, Guid periodId)
+    public async Task<ClosingPreview> PreviewInfoAsync(SessionContext ctx, Guid periodId, bool production = false)
     {
-        var (set, lines) = await PreviewAsync(ctx, periodId);
+        var (set, lines) = await PreviewAsync(ctx, periodId, production);
         var accountIds = lines.Select(l => l.AccountId).Distinct().ToList();
         var partnerIds = lines.Where(l => l.PartnerId != null).Select(l => l.PartnerId!.Value).Distinct().ToList();
         var accounts = await db.Accounts.AsNoTracking().Where(a => accountIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && partnerIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name);
-        var (_, live) = await SourceKeys.ResolveAsync(db, ctx.CompanyId, SourceSystem, periodId.ToString());
+        var (_, live) = await SourceKeys.ResolveAsync(db, ctx.CompanyId, production ? ProductionSourceSystem : SourceSystem, periodId.ToString());
         var period = await db.AccountingPeriods.AsNoTracking().SingleAsync(p => p.Id == periodId);
         // Số dư nguồn tính lũy kế, nên phần còn lại của kỳ trước cũng vào kết quả kỳ này: nêu ra để người lập kết chuyển kỳ trước trước.
-        var prefixes = set.Steps.SelectMany(x => Prefixes(x.SourcePrefixes)).ToList();
+        var wip = await WipAccountsAsync(db, ctx.CompanyId);
+        var costSteps = set.Steps.Where(x => wip.Contains(x.TargetAccountId)).ToList();
+        var prefixes = (production ? costSteps : set.Steps).SelectMany(x => Prefixes(x.SourcePrefixes)).ToList();
         var before = await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == ctx.CompanyId && l.PostingDate < period.StartDate)
             .Join(db.Accounts, l => l.AccountId, a => a.Id, (l, a) => new { a.Code, l.Side, l.Amount }).GroupBy(l => new { l.Code, l.Side }).Select(g => new { g.Key.Code, g.Key.Side, Total = g.Sum(x => x.Amount) }).ToListAsync();
         var prior = before.Where(x => prefixes.Any(p => x.Code.StartsWith(p, StringComparison.Ordinal))).GroupBy(x => x.Code).Select(g => (Code: g.Key, Balance: g.Sum(x => (int)x.Side * x.Total)))
             .Where(x => x.Balance != 0).OrderBy(x => x.Code, StringComparer.Ordinal).ToList();
         var warning = prior.Count == 0 ? null : $"Trước ngày {period.StartDate.Vn()} còn số dư chưa kết chuyển: {string.Join("; ", prior.Select(x => $"{x.Code} dư {(x.Balance > 0 ? "Nợ" : "Có")} {Math.Abs(x.Balance).Vn()}"))}. Bút toán này chuyển cả số đó vào kết quả của kỳ đang chọn. Nếu không phải ý định, hãy hoàn tất kết chuyển kỳ trước rồi xem trước lại.";
+        var costPrefixes = costSteps.SelectMany(x => Prefixes(x.SourcePrefixes)).ToList();
+        var productionPending = !production && lines.Any(l => costPrefixes.Any(p => accounts[l.AccountId].Code.StartsWith(p, StringComparison.Ordinal)));
+        if (productionPending)
+            warning = $"Còn chi phí sản xuất chưa chuyển sang dở dang. Hãy chuyển chi phí sản xuất và tính giá thành trước, vì giá thành làm đổi giá vốn phải kết chuyển.{(warning is null ? "" : " " + warning)}";
         return new ClosingPreview($"{set.Code} v{set.Version}", set.EffectiveFrom, set.EffectiveTo,
             lines.Select(l => new ClosingPreviewLine(accounts[l.AccountId].Code, accounts[l.AccountId].Name, l.Side == Side.Debit ? "D" : "C", l.Amount,
                 l.PartnerId is { } p ? partners.GetValueOrDefault(p) : null, l.Description ?? "")).ToList(),
-            lines.Where(l => l.Side == Side.Debit).Sum(l => l.Amount), live?.Id, live?.Number, live?.Status.ToString(), warning);
+            lines.Where(l => l.Side == Side.Debit).Sum(l => l.Amount), live?.Id, live?.Number, live?.Status.ToString(), warning, productionPending);
     }
 
     /// <summary>
@@ -165,13 +177,13 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
     /// </summary>
     public static async Task CheckVoucherAsync(HakDbContext db, Voucher v, List<ValidationError> errors)
     {
-        if (v.SourceSystem != SourceSystem || v.Status is not (VoucherStatus.Draft or VoucherStatus.Submitted or VoucherStatus.Approved)) return;
+        if (v.SourceSystem is not (SourceSystem or ProductionSourceSystem) || v.Status is not (VoucherStatus.Draft or VoucherStatus.Submitted or VoucherStatus.Approved)) return;
         var id = v.SourceId?.Split('#')[0];
         var period = Guid.TryParse(id, out var pid)
             ? await db.AccountingPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.Id == pid && p.CompanyId == v.CompanyId) : null;
         if (period is null) { errors.Add(new(ErrorCodes.PeriodNotFound, "Không tìm thấy kỳ của chứng từ kết chuyển.")); return; }
         List<VoucherLineInput> expected;
-        try { expected = (await ComputeAsync(db, v.CompanyId, period)).Lines; }
+        try { expected = (await ComputeAsync(db, v.CompanyId, period, v.SourceSystem == ProductionSourceSystem)).Lines; }
         catch (DomainException e) { errors.Add(new(e.Code, e.Message)); return; }
         static string Key(Guid account, Guid? partner, Side side, decimal amount) => $"{account}|{partner}|{(int)side}|{amount:0.0000}";
         var want = expected.Select(l => Key(l.AccountId, l.PartnerId, l.Side, l.Amount)).Order(StringComparer.Ordinal).ToList();
@@ -180,16 +192,89 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
             errors.Add(new(ErrorCodes.ClosingOutOfDate, $"Chứng từ kết chuyển {v.Number} không còn khớp số dư hiện tại của kỳ (có biến động sau khi tạo nháp hoặc bộ quy tắc đã đổi). Hủy nháp và tạo lại."));
     }
 
-    private static async Task<(ClosingRuleSet RuleSet, List<VoucherLineInput> Lines)> ComputeAsync(HakDbContext db, Guid companyId, AccountingPeriod period)
+    /// <summary>Bút toán chuyển chi phí sản xuất là nguồn của giá thành: đã tính giá thành từ nó thì phải hủy lần tính trước, nếu không tài khoản dở dang âm.</summary>
+    internal static async Task CheckReversalAllowedAsync(HakDbContext db, Voucher original)
     {
-        var sets = await db.ClosingRuleSets.AsNoTracking().Include(r => r.Steps)
+        if (original.SourceSystem != ProductionSourceSystem) return;
+        var accounts = original.Lines.Select(l => l.AccountId).ToHashSet();
+        await RequireNotCostedAsync(db, original.CompanyId, accounts, original.PostingDate, "đảo bút toán chuyển chi phí sản xuất");
+    }
+
+    /// <summary>
+    /// Chi phí sản xuất theo quy tắc kết chuyển vào một tài khoản dở dang: các tài khoản nguồn và phần còn chưa chuyển đến hết kỳ. Trống khi công ty tập hợp thẳng vào dở dang (không có bước nào về tài khoản này).
+    /// </summary>
+    internal static async Task<(IReadOnlySet<Guid> Accounts, IReadOnlyList<(string Code, decimal Balance)> Pending)> ProductionSourcesAsync(HakDbContext db, Guid companyId, Guid wipAccountId, AccountingPeriod period)
+    {
+        var sets = await ActiveSetsAsync(db, companyId, period);
+        if (sets.Count != 1) return (new HashSet<Guid>(), []);
+        var steps = sets[0].Steps.Where(x => x.TargetAccountId == wipAccountId).ToList();
+        var accounts = await SourceAccountsAsync(db, companyId, steps);
+        var pending = (await LinesAsync(db, companyId, period, steps)).Where(l => l.AccountId != wipAccountId)
+            .GroupBy(l => l.AccountId).Select(g => (accounts[g.Key], g.Sum(l => l.Side == Side.Credit ? l.Amount : -l.Amount))).OrderBy(x => x.Item1, StringComparer.Ordinal).ToList();
+        return (accounts.Keys.ToHashSet(), pending);
+    }
+
+    private static async Task<HashSet<Guid>> WipAccountsAsync(HakDbContext db, Guid companyId)
+        => (await db.CostObjects.AsNoTracking().Where(o => o.CompanyId == companyId).Select(o => o.WipAccountId).ToListAsync()).ToHashSet();
+
+    private static async Task<Dictionary<Guid, string>> SourceAccountsAsync(HakDbContext db, Guid companyId, IReadOnlyCollection<ClosingStep> steps)
+    {
+        var prefixes = steps.SelectMany(x => Prefixes(x.SourcePrefixes)).ToList();
+        return (await db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId && a.IsPostable).Select(a => new { a.Id, a.Code }).ToListAsync())
+            .Where(a => prefixes.Any(p => a.Code.StartsWith(p, StringComparison.Ordinal))).ToDictionary(a => a.Id, a => a.Code);
+    }
+
+    private static async Task RequireNotCostedAsync(HakDbContext db, Guid companyId, IReadOnlySet<Guid> wipAccounts, DateOnly date, string action)
+    {
+        var costed = await (from r in db.ProductionCostRuns join o in db.CostObjects on r.CostObjectId equals o.Id
+                            where r.CompanyId == companyId && r.Status == ProductionRunStatus.Active && r.PeriodEnd >= date && wipAccounts.Contains(o.WipAccountId)
+                            orderby r.PeriodStart select new { o.Code, r.PeriodStart }).AsNoTracking().FirstOrDefaultAsync();
+        if (costed is not null)
+            throw new DomainException(ErrorCodes.PeriodCosted, $"Đối tượng {costed.Code} đã tính giá thành kỳ {costed.PeriodStart:MM/yyyy}: hủy lần tính giá thành đó trước khi {action}, rồi tính lại.");
+    }
+
+    private static Task<List<ClosingRuleSet>> ActiveSetsAsync(HakDbContext db, Guid companyId, AccountingPeriod period)
+        => db.ClosingRuleSets.AsNoTracking().Include(r => r.Steps)
             .Where(r => r.CompanyId == companyId && r.Status == RuleStatus.Active && r.EffectiveFrom <= period.EndDate
                         && (r.EffectiveTo == null || r.EffectiveTo >= period.EndDate)).ToListAsync();
+
+    private static async Task<(ClosingRuleSet RuleSet, List<VoucherLineInput> Lines)> ComputeAsync(HakDbContext db, Guid companyId, AccountingPeriod period, bool production = false)
+    {
+        var sets = await ActiveSetsAsync(db, companyId, period);
         if (sets.Count != 1)
             throw new DomainException(sets.Count == 0 ? ErrorCodes.RuleMissing : ErrorCodes.RuleAmbiguous,
                 sets.Count == 0 ? "Chưa có bộ quy tắc kết chuyển đang hiệu lực." : "Có nhiều bộ quy tắc kết chuyển cùng hiệu lực.");
         var set = sets[0];
+        var wip = await WipAccountsAsync(db, companyId);
+        var costSteps = set.Steps.Where(x => wip.Contains(x.TargetAccountId)).ToList();
+        if (production)
+        {
+            if (costSteps.Count == 0)
+                throw new DomainException(ErrorCodes.RuleMissing, $"Bộ quy tắc {set.Code} v{set.Version} chưa có bước chuyển chi phí sản xuất (ví dụ 621, 622, 627) sang tài khoản dở dang của đối tượng tính giá thành.");
+            // Vật tư xuất vào 621 mà chưa có giá thì số chuyển đang thiếu: dừng lại, không coi giá là 0.
+            var sources = (await SourceAccountsAsync(db, companyId, costSteps)).Keys.ToList();
+            var unpriced = await UnpricedIssuesAsync(db, companyId, sources, period.EndDate);
+            if (unpriced.Count > 0)
+                throw new DomainException(ErrorCodes.CostingPending, $"Phiếu xuất vật tư chưa tính giá: {string.Join(", ", unpriced.Select(x => x.Number).Distinct().Take(5))}. Tính giá xuất kho {string.Join(", ", unpriced.Select(x => x.Warehouse).Distinct())} trước rồi mới chuyển chi phí sản xuất.");
+        }
+        var lines = await LinesAsync(db, companyId, period, production ? costSteps : set.Steps);
+        // Chi phí ghi thêm sau khi đã tính giá thành: chuyển vào dở dang lúc này sẽ không nằm trong giá thành nào.
+        var late = production ? lines : await LinesAsync(db, companyId, period, costSteps);
+        if (late.Count > 0)
+            await RequireNotCostedAsync(db, companyId, late.Select(l => l.AccountId).ToHashSet(), period.EndDate, "chuyển thêm chi phí sản xuất của kỳ");
+        return (set, lines);
+    }
 
+    /// <summary>Phiếu xuất ghi vào các tài khoản này mà chưa có giá (kho bình quân cuối tháng). Cặp xuất, đảo chưa tính giá tự triệt tiêu.</summary>
+    internal static async Task<List<(string Number, string Warehouse)>> UnpricedIssuesAsync(HakDbContext db, Guid companyId, IReadOnlyCollection<Guid> accounts, DateOnly to)
+        => (await (from m in db.StockMovements join d in db.StockDocuments on m.DocumentId equals d.Id join w in db.Warehouses on m.WarehouseId equals w.Id
+                   where m.CompanyId == companyId && m.CounterAccountId != null && accounts.Contains(m.CounterAccountId.Value) && m.Quantity < 0 && m.ReversesMovementId == null && m.MovementDate <= to
+                         && !db.StockValuations.Any(v => v.MovementId == m.Id && v.VoidedAt == null) && !db.StockMovements.Any(r => r.ReversesMovementId == m.Id)
+                   orderby m.Sequence select new { d.Number, w.Code }).AsNoTracking().ToListAsync()).Select(x => (x.Number, x.Code)).ToList();
+
+    private static async Task<List<VoucherLineInput>> LinesAsync(HakDbContext db, Guid companyId, AccountingPeriod period, IReadOnlyCollection<ClosingStep> steps)
+    {
+        if (steps.Count == 0) return [];
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId && a.IsPostable).ToListAsync();
         var sums = await db.JournalLines.Where(l => l.CompanyId == companyId && l.PostingDate <= period.EndDate)
             .GroupBy(l => new { l.AccountId, l.PartnerId, l.Side }).Select(g => new { g.Key.AccountId, g.Key.PartnerId, g.Key.Side, Total = g.Sum(x => x.Amount) })
@@ -198,7 +283,7 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
         var bal = sums.GroupBy(s => (s.AccountId, s.PartnerId)).ToDictionary(g => g.Key, g => g.Sum(s => (int)s.Side * s.Total));
 
         var lines = new List<VoucherLineInput>();
-        foreach (var step in set.Steps.OrderBy(s => s.Sequence))
+        foreach (var step in steps.OrderBy(s => s.Sequence))
         {
             var prefixes = Prefixes(step.SourcePrefixes);
             var sources = accounts.Where(a => a.Id != step.TargetAccountId && a.Id != step.DebitTargetAccountId && prefixes.Any(p => a.Code.StartsWith(p, StringComparison.Ordinal)))
@@ -221,7 +306,7 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
                 }
             }
         }
-        return (set, lines);
+        return lines;
     }
 
     /// <summary>Tình trạng kết chuyển của một kỳ, dùng cho bảng kiểm và màn xem trước. Residual = tổng số dư nguồn còn phải kết chuyển theo quy tắc hiện hành (sau khi đã ghi sổ thì là phát sinh thêm).</summary>
@@ -236,27 +321,28 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
         catch (DomainException e) { return new ClosingState(live?.Number, live?.Status, 0, 0, e.Code, e.Message); }
     }
 
-    public async Task<Voucher> GenerateAsync(SessionContext ctx, Guid periodId)
+    public async Task<Voucher> GenerateAsync(SessionContext ctx, Guid periodId, bool production = false)
     {
         ctx.Require(Permissions.VoucherCreate);
         var period = await db.AccountingPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.Id == periodId && p.CompanyId == ctx.CompanyId)
                      ?? throw new DomainException(ErrorCodes.PeriodNotFound, "Kỳ kế toán không tồn tại.");
         // Chứng từ kết chuyển đã bị đảo thì kỳ được kết chuyển lại (chị chốt 21/10/2026). Khóa nguồn của bản đã đảo bị chiếm, nên bản mới mang hậu tố #n.
         var key = periodId.ToString();
-        var (sourceId, existing) = await SourceKeys.ResolveAsync(db, ctx.CompanyId, SourceSystem, key);
+        var source = production ? ProductionSourceSystem : SourceSystem;
+        var (sourceId, existing) = await SourceKeys.ResolveAsync(db, ctx.CompanyId, source, key);
         if (existing is not null)
             throw new DomainException(existing.Status is VoucherStatus.Posted ? ErrorCodes.AlreadyClosed : ErrorCodes.DuplicateSource,
-                $"Kỳ đã có chứng từ kết chuyển {existing.Number} ({existing.Status}). Hủy nháp hoặc đảo chứng từ đó trước khi tạo lại.");
+                $"Kỳ đã có chứng từ {(production ? "chuyển chi phí sản xuất" : "kết chuyển")} {existing.Number} ({existing.Status}). Hủy nháp hoặc đảo chứng từ đó trước khi tạo lại.");
         var pending = await db.Vouchers.CountAsync(v => v.CompanyId == ctx.CompanyId && v.PostingDate >= period.StartDate && v.PostingDate <= period.EndDate
                                                        && (v.Status == VoucherStatus.Submitted || v.Status == VoucherStatus.Approved));
         if (pending > 0)
             throw new DomainException(ErrorCodes.PeriodHasPending, $"Còn {pending} chứng từ đã gửi/đã duyệt chưa ghi sổ trong kỳ; xử lý trước khi kết chuyển.");
 
-        var (set, lines) = await PreviewAsync(ctx, periodId);
-        if (lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Không có số dư cần kết chuyển.");
+        var (set, lines) = await PreviewAsync(ctx, periodId, production);
+        if (lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, production ? "Không còn chi phí sản xuất phải chuyển." : "Không có số dư cần kết chuyển.");
         return await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.Closing, period.EndDate, period.EndDate,
-            $"Kết chuyển cuối kỳ {period.StartDate:MM/yyyy} theo {set.Code} v{set.Version}", lines,
-            SourceSystem: SourceSystem, SourceId: sourceId, SourceVersion: $"{set.Code}:{set.Version}"));
+            $"{(production ? "Chuyển chi phí sản xuất sang dở dang" : "Kết chuyển cuối")} kỳ {period.StartDate:MM/yyyy} theo {set.Code} v{set.Version}", lines,
+            SourceSystem: source, SourceId: sourceId, SourceVersion: $"{set.Code}:{set.Version}"));
     }
 
     private static List<string> Prefixes(string s) => s.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct().ToList();

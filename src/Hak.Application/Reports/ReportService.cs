@@ -306,7 +306,8 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
         string CodeOf(Guid id) => labels[id].Code;
         // Đảo số dư đầu kỳ cũng là đầu kỳ: không vào phát sinh, đối ứng hay dòng tiền (V13.2 LT15, LT19).
         var openingReversals = await Accounting.OpeningEntries.ReversalIdsAsync(db, companyId);
-        // Bút toán đảo mang bản chất của bút toán gốc (BC03, KC06): đảo kết chuyển vẫn là kết chuyển, đảo đánh giá lại vẫn là đánh giá lại; chỉ đảo nghiệp vụ thường mới là REV.
+        // Bút toán đảo mang bản chất của bút toán gốc (BC03, KC06): đảo kết chuyển vẫn là kết chuyển, đảo đánh giá lại vẫn là đánh giá lại.
+        // Rev độc lập với bản chất đó: bút toán đảo nào cũng triệt tiêu bên đã ghi, để PS_ không đếm phần đảo kết chuyển như phát sinh mới.
         var rows = await (from l in db.JournalLines
                           join e in entries on l.JournalEntryId equals e.Id
                           join v in db.Vouchers on e.VoucherId equals v.Id
@@ -316,7 +317,7 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
                           where l.CompanyId == companyId && l.PostingDate <= toDate
                           group l by new { l.AccountId, l.PartnerId, Before = l.PostingDate < fromDate || e.VoucherType == Domain.Vouchers.VoucherTypes.OpeningBalance || openingReversals.Contains(e.Id)
                                                || (e.VoucherType == Domain.Vouchers.VoucherTypes.RegimeConversion && l.PostingDate == fromDate), l.Side, Closing = kind == Domain.Vouchers.VoucherTypes.Closing,
-                                           Reval = kind == Domain.Vouchers.VoucherTypes.Revaluation, Rev = kind == Domain.Vouchers.VoucherTypes.Reversal } into g
+                                           Reval = kind == Domain.Vouchers.VoucherTypes.Revaluation, Rev = e.VoucherType == Domain.Vouchers.VoucherTypes.Reversal } into g
                           select new { g.Key.AccountId, g.Key.PartnerId, g.Key.Before, g.Key.Side, g.Key.Closing, g.Key.Reval, g.Key.Rev, Total = g.Sum(x => x.Amount) }).AsNoTracking().ToListAsync();
         var facts = rows.GroupBy(r => (Code: CodeOf(r.AccountId), r.PartnerId))
             .Select(g => new AccountFact(g.Key.Code, g.Key.PartnerId,
@@ -371,10 +372,16 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
         {
             var rows = (from l in db.JournalLines
                         join e in entries on l.JournalEntryId equals e.Id
+                        join v in db.Vouchers on e.VoucherId equals v.Id
+                        join o in db.Vouchers on v.ReversesVoucherId equals (Guid?)o.Id into os
+                        from o in os.DefaultIfEmpty()
                         where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance && e.VoucherType != Domain.Vouchers.VoucherTypes.RegimeConversion && !openingReversals.Contains(e.Id)
-                        group l by new { l.AccountId, e.VoucherType, l.Side } into g
-                        select new { g.Key.AccountId, g.Key.VoucherType, g.Key.Side, Total = g.Sum(x => x.Amount) }).AsNoTracking().ToList();
-            return rows.Concat((less?.Shares ?? []).Select(x => new { x.AccountId, x.VoucherType, x.Side, Total = -x.Amount })).GroupBy(r => (Code: CodeOf(r.AccountId), r.VoucherType))
+                        group l by new { l.AccountId, e.VoucherType, ReversedType = o == null ? null : o.VoucherType, l.Side } into g
+                        select new { g.Key.AccountId, g.Key.VoucherType, g.Key.ReversedType, g.Key.Side, Total = g.Sum(x => x.Amount) }).AsNoTracking().ToList();
+            var moves = rows.Concat((less?.Shares ?? []).Select(x => new { x.AccountId, x.VoucherType, x.ReversedType, x.Side, Total = -x.Amount })).ToList();
+            // Bút toán đảo còn trừ vào bên đã ghi của loại chứng từ gốc, cùng cách với PS_: hiệu "PS_ trừ VT_" vẫn đúng sau khi đảo kết chuyển hoặc đảo ghi giảm tài sản.
+            var cancelled = moves.Where(m => m.ReversedType != null).Select(m => new { m.AccountId, VoucherType = m.ReversedType!, m.ReversedType, Side = m.Side == Domain.Vouchers.Side.Debit ? Domain.Vouchers.Side.Credit : Domain.Vouchers.Side.Debit, Total = -m.Total });
+            return moves.Concat(cancelled!).GroupBy(r => (Code: CodeOf(r.AccountId), r.VoucherType))
                 .Select(g => new TypeMove(g.Key.Code, g.Key.VoucherType,
                     g.Where(r => r.Side == Domain.Vouchers.Side.Debit).Sum(r => r.Total), g.Where(r => r.Side == Domain.Vouchers.Side.Credit).Sum(r => r.Total)))
                 .ToList();

@@ -3,6 +3,7 @@ using Hak.Application.Accounting;
 using Hak.Application.Audit;
 using Hak.Application.Common;
 using Hak.Application.Inventory;
+using Hak.Application.Rules;
 using Hak.Application.Security;
 using Hak.Data;
 using Hak.Domain.Catalog;
@@ -22,7 +23,7 @@ public sealed record CostObjectInput(string Code, string Name, Guid ItemId, Guid
 public sealed record ProductionReceiptLine(Guid DocumentId, string DocumentNumber, int LineNo, DateOnly Date, decimal Quantity, decimal Value, decimal Target = 0, decimal Adjustment = 0);
 
 /// <summary>Loại chi phí của một nguồn vào, ra tài khoản dở dang.</summary>
-public enum CostSourceKind { Opening = 0, Material = 1, MaterialReturn = 2, Depreciation = 3, OtherCost = 4, OtherCredit = 5, Output = 6, PriorCosting = 7 }
+public enum CostSourceKind { Opening = 0, Material = 1, MaterialReturn = 2, Depreciation = 3, OtherCost = 4, OtherCredit = 5, Output = 6, PriorCosting = 7, Transfer = 8 }
 
 /// <summary>Một chứng từ đã ghi vào tài khoản dở dang của đối tượng trong kỳ (Nợ dương, Có âm). VoucherId null = số dư đầu kỳ.</summary>
 public sealed record CostSourceRow(CostSourceKind Kind, Guid? VoucherId, string? VoucherNumber, DateOnly? Date, string Description, decimal Amount);
@@ -104,6 +105,9 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
             var p = await ComputeAsync(ctx.CompanyId, obj, period, closingWip);
             if (expectedFingerprint is not null && expectedFingerprint != p.Fingerprint)
                 throw new DomainException(ErrorCodes.ConcurrencyConflict, $"Chi phí hoặc phiếu nhập thành phẩm đã đổi sau khi xem trước (nay tổng giá thành {p.ActualCost.Vn()}, đơn giá {p.UnitCost.Vn()}); xem trước lại rồi mới ghi sổ.");
+            // Quy tắc nói các tài khoản này thuộc dở dang của đối tượng: tính khi chưa chuyển thì giá thành thiếu, và sau đó không chuyển thêm được nữa.
+            if ((await ClosingService.ProductionSourcesAsync(db, ctx.CompanyId, obj.WipAccountId, period)).Pending is { Count: > 0 } left)
+                throw new DomainException(ErrorCodes.CostingPending, UntransferredText(left));
             if (p.OutputQuantity == 0 && p.Difference != 0)
                 throw new DomainException(ErrorCodes.ValidationFailed,
                     $"Kỳ không có thành phẩm nhập kho; toàn bộ chi phí {p.WipBalanceBefore} là dở dang cuối kỳ (nhập đúng số này) hoặc kiểm tra phiếu nhập thành phẩm.");
@@ -209,12 +213,11 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
         if (!MoneyMath.HasAtMostDecimals(closingWip, dp)) throw new DomainException(ErrorCodes.ValidationFailed, $"Chi phí dở dang cuối kỳ {closingWip.Vn()} có quá {dp} chữ số lẻ của tiền hạch toán.");
         var receipts = await ReceiptsAsync(db, companyId, obj, period.StartDate, period.EndDate);
         // Vật tư đã xuất vào dở dang mà chưa có giá (kho bình quân cuối tháng) thì dở dang đang thiếu: dừng lại, không coi giá là 0. Cặp xuất – đảo chưa tính giá tự triệt tiêu.
-        var pending = await (from m in db.StockMovements join d in db.StockDocuments on m.DocumentId equals d.Id join w in db.Warehouses on m.WarehouseId equals w.Id
-                             where m.CompanyId == companyId && m.CounterAccountId == obj.WipAccountId && m.Quantity < 0 && m.ReversesMovementId == null && m.MovementDate <= period.EndDate
-                                   && !db.StockValuations.Any(v => v.MovementId == m.Id && v.VoidedAt == null) && !db.StockMovements.Any(r => r.ReversesMovementId == m.Id)
-                             orderby m.Sequence select new { d.Number, w.Code }).AsNoTracking().ToListAsync();
+        // Chi phí tập hợp ở 621, 622, 627 rồi mới chuyển sang thì xét cả các tài khoản đó.
+        var (costAccounts, untransferred) = await ClosingService.ProductionSourcesAsync(db, companyId, obj.WipAccountId, period);
+        var pending = await ClosingService.UnpricedIssuesAsync(db, companyId, [obj.WipAccountId, .. costAccounts], period.EndDate);
         if (pending.Count > 0)
-            throw new DomainException(ErrorCodes.CostingPending, $"Phiếu xuất vật tư chưa tính giá: {string.Join(", ", pending.Select(x => x.Number).Distinct().Take(5))}. Tính giá xuất kho {string.Join(", ", pending.Select(x => x.Code).Distinct())} kỳ {period.StartDate:MM/yyyy} trước rồi mới tính giá thành.");
+            throw new DomainException(ErrorCodes.CostingPending, $"Phiếu xuất vật tư chưa tính giá: {string.Join(", ", pending.Select(x => x.Number).Distinct().Take(5))}. Tính giá xuất kho {string.Join(", ", pending.Select(x => x.Warehouse).Distinct())} kỳ {period.StartDate:MM/yyyy} trước rồi mới tính giá thành.");
         var ids = receipts.Select(r => r.Id).ToList();
         var valuations = await db.StockValuations.AsNoTracking().Where(v => ids.Contains(v.MovementId) && v.VoidedAt == null).ToDictionaryAsync(v => v.MovementId, v => v.Value);
         var adjustments = (await db.StockValueAdjustments.AsNoTracking().Where(a => ids.Contains(a.TargetMovementId) && a.AdjustmentDate <= period.EndDate)
@@ -236,6 +239,7 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
         }
         var sources = await SourcesAsync(companyId, obj, period);
         var warnings = new List<string>();
+        if (untransferred.Count > 0) warnings.Add(UntransferredText(untransferred));
         if (receipts.Count > 0 && lines.Any(l => l.Adjustment != 0))
         {
             var after = 0m;
@@ -269,13 +273,19 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
     {
         var lines = await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id
                            where l.CompanyId == companyId && l.AccountId == obj.WipAccountId && l.PostingDate <= period.EndDate
-                           select new { v.Id, v.Number, v.VoucherType, v.Description, v.SourceSystem, l.PostingDate, l.Side, l.Amount }).AsNoTracking().ToListAsync();
+                           select new { v.Id, v.Number, v.VoucherType, v.Description, v.SourceSystem, l.PostingDate, l.Side, l.Amount, Line = l.Description }).AsNoTracking().ToListAsync();
         decimal Signed(Side side, decimal amount) => side == Side.Debit ? amount : -amount;
         var rows = new List<CostSourceRow> { new(CostSourceKind.Opening, null, null, null, "Dở dang đầu kỳ", lines.Where(l => l.PostingDate < period.StartDate).Sum(l => Signed(l.Side, l.Amount))) };
         foreach (var g in lines.Where(l => l.PostingDate >= period.StartDate).GroupBy(l => l.Id).OrderBy(g => g.First().PostingDate).ThenBy(g => g.First().Number, StringComparer.Ordinal))
         {
             var (v, amount) = (g.First(), g.Sum(l => Signed(l.Side, l.Amount)));
             if (amount == 0) continue;
+            if (v.SourceSystem == ClosingService.ProductionSourceSystem)
+            {
+                // Một dòng cho mỗi tài khoản nguồn (621, 622, 627x) để thấy giá thành gồm những khoản nào.
+                rows.AddRange(g.GroupBy(l => l.Line ?? v.Description).OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => new CostSourceRow(CostSourceKind.Transfer, v.Id, v.Number, v.PostingDate, x.Key, x.Sum(l => Signed(l.Side, l.Amount)))));
+                continue;
+            }
             var stockDocument = v.SourceSystem == StockService.StockSource;
             rows.Add(new CostSourceRow(v.SourceSystem == ProductionSource ? CostSourceKind.PriorCosting
                 : v.VoucherType == VoucherTypes.InventoryIssue || (v.SourceSystem == StockService.CostingSource && amount > 0) ? CostSourceKind.Material
@@ -285,6 +295,9 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
         }
         return rows;
     }
+
+    private static string UntransferredText(IReadOnlyList<(string Code, decimal Balance)> left)
+        => $"Còn chi phí sản xuất chưa chuyển sang dở dang: {string.Join("; ", left.Select(x => $"{x.Code} {x.Balance.Vn()}"))}. Chuyển ở Kỳ kế toán (Xem trước kết chuyển, Chuyển chi phí sản xuất) và ghi sổ trước khi tính giá thành.";
 
     private Task<bool> IsOutputAsync(Guid voucherId, CostObject obj)
         => (from d in db.StockDocuments join m in db.StockMovements on d.Id equals m.DocumentId where d.VoucherId == voucherId && m.ItemId == obj.ItemId && m.CounterAccountId == obj.WipAccountId select m.Id).AnyAsync();

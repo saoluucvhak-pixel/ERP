@@ -55,6 +55,28 @@ public class PeriodCloseTests
         Assert.Equal(0m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["REV"], MarchEnd));
     }
 
+    /// <summary>Phát sinh trong kỳ (PS_) và phát sinh theo loại chứng từ (VT_) không đếm phần đảo kết chuyển như phát sinh mới: thuyết minh giữ nguyên sau khi đảo và kết chuyển lại.</summary>
+    [Fact]
+    public async Task NotesMovements_AreTheSame_AfterReversingAndRepeatingTheClosing()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        await RulesAsync(h, s);
+        await h.PostedAsync(s, h.Sale(1_000));
+        var def = await s.Reports.SaveDraftAsync(h.Preparer, new("TM", "Thuyết minh (mẫu thử)", "Kiểm thử", null, [new("01", "Tăng doanh thu", "PS_C(REV)"), new("02", "Giảm trừ", "PS_D(REV) - VT_D(REV ; CLS)"),
+            new("03", "Đã kết chuyển", "VT_D(REV ; CLS)"), new("04", "Lãi tăng trong kỳ", "PS_C(RESULT)"), new("05", "Lãi giảm trong kỳ", "PS_D(RESULT)")], []));
+        async Task<decimal[]> Notes() => [.. (await s.Reports.RunAsync(h.Auditor, def.Id, new(2026, 3, 1), MarchEnd)).Lines.Select(l => l.Value!.Value)];
+        var march = await PeriodAsync(s, 3);
+        var cls = await s.Closing.GenerateAsync(h.Preparer, march);
+        await PostAsync(h, s, cls.Id);
+        var closed = await Notes();
+        Assert.Equal([closed[0], 0, closed[0], closed[0], 0], closed);
+        await s.Engine.ReverseAsync(h.Approver, cls.Id, MarchEnd, "Kết chuyển sớm");
+        Assert.Equal([closed[0], 0, 0, 0, 0], await Notes());
+        await PostAsync(h, s, (await s.Closing.GenerateAsync(h.Preparer, march)).Id);
+        Assert.Equal(closed, await Notes());
+    }
+
     /// <summary>KC01, KC06: nháp không phải là đã kết chuyển; phát sinh sau khi kết chuyển làm bảng kiểm báo lại; kỳ không phát sinh báo rõ.</summary>
     [Fact]
     public async Task Checklist_DistinguishesDraft_Posted_Stale_AndNothingToClose()

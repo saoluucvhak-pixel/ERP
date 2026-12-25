@@ -149,6 +149,32 @@ public class ReportIssueTests
         Assert.Contains((await s.Reports.ReviewIssueAsync(h.Approver, pack)).Blocking, b => b.Contains("tính lại"));
     }
 
+    /// <summary>Hai người cùng phát hành một bộ, rồi một người phát hành trong lúc người kia mở lại kỳ: luôn chỉ một thao tác thành công, không có báo cáo phát hành trên kỳ đang mở.</summary>
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task Issue_AgainstAnotherPerson_OnlyOneSucceeds(bool againstReopen)
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        await BareAsync(h, s);
+        await SingleApproverAsync(h, s);
+        await ApproveNotesAsync(h, s);
+        var forms = await FormsAsync(h, s);
+        await LockAsync(h, s);
+        var pack = await SnapshotAsync(h, s, forms);
+        var seen = (await s.Reports.ReviewIssueAsync(h.Approver, pack)).Fingerprint;
+        var june = await s.Db.AccountingPeriods.Where(p => p.CompanyId == h.CompanyId && p.PeriodNo == 6).Select(p => p.Id).SingleAsync();
+        using var s1 = h.NewScope(); using var s2 = h.NewScope();
+        Task Issue(Scope x) => x.Reports.IssuePackageAsync(h.Approver, pack, seen, null, "Năm đầu");
+        var (ok, failed) = await ConcurrencyTests.RaceAsync(() => Issue(s1), () => againstReopen ? s2.Setup.ReopenPeriodAsync(h.Approver, june, "Sót chứng từ") : Issue(s2));
+        Assert.Equal(1, ok); Assert.All(failed, f => Assert.IsType<DomainException>(f));
+        using var check = h.NewScope();
+        var (issues, open) = (await check.Db.ReportIssues.CountAsync(), await check.Db.AccountingPeriods.CountAsync(p => p.Id == june && p.Status == Hak.Domain.Organization.PeriodStatus.Open));
+        Assert.Equal(1, issues + open);
+        if (!againstReopen) Assert.Equal(1, issues);
+        await LedgerInvariants.AssertAsync(check.Db);
+    }
+
     /// <summary>Bộ giữa niên độ TT99, cả đầy đủ và tóm lược: nạp mẫu đi kèm là đủ thành phần, không còn báo thiếu mẫu.</summary>
     [Theory]
     [InlineData("A", StatementPackageType.InterimFull)]

@@ -100,7 +100,7 @@ public sealed partial class DiscountAgreementService
             }
         }
         var previousAmount = prior.Sum(s => s.Lines.Sum(l => MoneyMath.Convert(l.Amount, s.ExchangeRate ?? 1, dp)));
-        if (a.Kind == InvoiceKind.Purchase) await CheckAmendmentPurchaseDestinationsAsync(db, ctx.CompanyId, deltas.Select(d => d.OriginalInvoiceId).Distinct().ToList());
+        if (a.Kind == InvoiceKind.Purchase) await CheckAmendmentPurchaseDestinationsAsync(db, invoices.Stock, ctx.CompanyId, deltas.Select(d => d.OriginalInvoiceId).Distinct().ToList());
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { Runs = runs.Select(r => r.Id), target, deltas, plan.Eligible, plan.Percent }))));
         return (a, previous, plan, target, new(a.Id, a.RowVersion, previous.Id, hash, plan.Eligible, previousAmount, plan.Amount, deltas.Sum(d => d.FunctionalDifference), deltas));
     }
@@ -111,7 +111,7 @@ public sealed partial class DiscountAgreementService
         return (await AmendmentPlanAsync(ctx, id, byVoucher)).Preview;
     }
 
-    private static async Task CheckAmendmentPurchaseDestinationsAsync(Hak.Data.HakDbContext database, Guid companyId, IReadOnlyList<Guid> ids)
+    private static async Task CheckAmendmentPurchaseDestinationsAsync(Hak.Data.HakDbContext database, Inventory.StockService stock, Guid companyId, IReadOnlyList<Guid> ids)
     {
         var stockIds = await database.CommercialInvoiceLines.Where(l => ids.Contains(l.InvoiceId) && l.StockDocumentId != null).Select(l => l.StockDocumentId!.Value).Distinct().ToListAsync();
         var assetSource = await (from source in database.AssetCostSources join line in database.JournalLines on source.JournalLineId equals line.Id
@@ -123,15 +123,19 @@ public sealed partial class DiscountAgreementService
         var receipts = await database.StockDocuments.Where(d => stockIds.Contains(d.Id)).Select(d => new { d.PostingDate, d.WarehouseId }).ToListAsync();
         var first = receipts.Min(d => d.PostingDate); var warehouses = receipts.Select(d => d.WarehouseId).ToList();
         var items = await database.StockDocumentLines.Where(l => stockIds.Contains(l.DocumentId)).Select(l => l.ItemId).Distinct().ToListAsync();
-        var production = await (from issue in database.ProductionOrderIssues join order in database.ProductionOrders on issue.OrderId equals order.Id
+        var uses = await (from issue in database.ProductionOrderIssues join order in database.ProductionOrders on issue.OrderId equals order.Id
             join doc in database.StockDocuments on issue.StockDocumentId equals doc.Id join line in database.StockDocumentLines on doc.Id equals line.DocumentId
             where issue.Kind == Hak.Domain.Production.ProductionDocumentKind.MaterialIssue && order.CompanyId == companyId && order.Status != Hak.Domain.Production.ProductionOrderStatus.Cancelled
-                && doc.Status == Hak.Domain.Inventory.StockDocumentStatus.Posted && doc.PostingDate >= first && warehouses.Contains(doc.WarehouseId) && items.Contains(line.ItemId)
-            select issue.Id).AnyAsync();
-        var repair = await (from material in database.AssetRepairMaterials join doc in database.StockDocuments on material.StockDocumentId equals doc.Id
+                && doc.Status == Hak.Domain.Inventory.StockDocumentStatus.Posted && doc.PostingDate >= first && items.Contains(line.ItemId)
+            select new { doc.Id, doc.WarehouseId }).ToListAsync();
+        uses.AddRange(await (from material in database.AssetRepairMaterials join doc in database.StockDocuments on material.StockDocumentId equals doc.Id
             where material.CompanyId == companyId && doc.Status == Hak.Domain.Inventory.StockDocumentStatus.Posted && doc.PostingDate >= first
-                && warehouses.Contains(doc.WarehouseId) && items.Contains(material.ItemId) select material.Id).AnyAsync();
-        if (production || repair) throw new DomainException(ErrorCodes.InvalidStateTransition, "Vật tư nguồn đã dùng cho sản xuất/sửa chữa tài sản: cần phân bổ lại dở dang, giá thành hoặc tài sản riêng; không tự dồn chênh lệch CKTM vào giá vốn.");
+                && items.Contains(material.ItemId) select new { doc.Id, doc.WarehouseId }).ToListAsync());
+        // Xuất ở chính kho nhập: chặn như cũ. Xuất ở kho khác: chỉ chặn khi đúng hàng của phiếu nhập này đã chuyển sang rồi mới xuất (GV-B), hàng khác nguồn thì không liên quan.
+        var elsewhere = uses.Where(u => !warehouses.Contains(u.WarehouseId)).Select(u => u.Id).ToHashSet();
+        var blocked = uses.Any(u => warehouses.Contains(u.WarehouseId))
+            || (elsewhere.Count > 0 && (await stock.IssuingDocumentsAsync(companyId, stockIds)).Overlaps(elsewhere));
+        if (blocked) throw new DomainException(ErrorCodes.InvalidStateTransition, "Vật tư nguồn đã dùng cho sản xuất/sửa chữa tài sản (kể cả sau khi chuyển kho): cần phân bổ lại dở dang, giá thành hoặc tài sản riêng; không tự dồn chênh lệch CKTM vào giá vốn.");
     }
 
     public async Task<DiscountAgreementRun> AmendAsync(SessionContext ctx, Guid id, long rowVersion, Guid previousRunId, string sourceHash,

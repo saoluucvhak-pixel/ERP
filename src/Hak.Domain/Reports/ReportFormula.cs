@@ -17,7 +17,8 @@ namespace Hak.Domain.Reports;
 /// <item><c>PS_D(p…)</c> / <c>PS_C(p…)</c> — debit / credit movement in the period with reversal vouchers (đảo bút toán, type REV)
 ///   subtracted from the side they cancel: e.g. depreciation charged, whatever was later reversed.</item>
 /// <item><c>VT_D(p… ; type…)</c> / <c>VT_C</c> — debit / credit movement in the period on vouchers of these types only, e.g.
-///   <c>VT_C(211* ; FAD)</c> cost written off by asset disposals, <c>VT_C(214* ; DEP)</c> depreciation runs.</item>
+///   <c>VT_C(211* ; FAD)</c> cost written off by asset disposals, <c>VT_C(214* ; DEP)</c> depreciation runs;
+///   reversing such a voucher takes its amount back out, on the side it was booked, exactly like <c>PS_</c>.</item>
 /// <item><c>FXR(p…)</c> — debit − credit of the period's exchange-rate revaluation vouchers (FXR) on the accounts: removes the
 ///   non-cash revaluation from balance changes (B03-DN indirect method, working-capital lines).</item>
 /// <item><c>CF(01, 02…)</c> — cash flows of the period with these B03-DN codes (+ inflow, − outflow), see <see cref="CashFlowBuilder"/>.</item>
