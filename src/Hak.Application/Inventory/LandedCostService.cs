@@ -36,6 +36,14 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
 {
     public const string Source = "HAK.LANDED";
 
+    /// <summary>PostgreSQL trả numeric(19,4) là 100.0000, số vừa lập trong bộ nhớ là 100. Dấu vân tay chỉ được đổi khi giá trị đổi, nên bỏ số 0 thừa ở cuối trước khi băm.</summary>
+    private static readonly JsonSerializerOptions PrintJson = new() { Converters = { new PlainDecimal() } };
+    private sealed class PlainDecimal : System.Text.Json.Serialization.JsonConverter<decimal>
+    {
+        public override decimal Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetDecimal();
+        public override void Write(Utf8JsonWriter writer, decimal value, JsonSerializerOptions options) => writer.WriteNumberValue(value / 1.0000000000000000000000000000m);
+    }
+
     // ------------------------------------------------------------------ nguồn và phiếu nhập để chọn
 
     /// <summary>Các dòng Nợ đã ghi sổ của một tài khoản chi phí còn tiền chưa phân bổ.</summary>
@@ -272,7 +280,7 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
             var issued = split.IssuedPart == 0 ? [] : await IssuedAsync(companyId, split, doc.PostingDate, dp, cogs);
             result.Add(new(t.LineNo, t.StockDocumentId, r.Doc.Number, t.StockLineNo, r.Item.Code, r.Item.Name, r.Item.Unit, r.Warehouse.Code, r.Line.Quantity, values[r.Line.Id], shares[i], split.QuantityInStock, split.InStockPart, issued));
         }
-        var print = JsonSerializer.Serialize(new { doc.RowVersion, doc.PostingDate, doc.Basis, sources = doc.Sources.OrderBy(s => s.LineNo).Select(s => new { s.JournalLineId, s.Amount }), result });
+        var print = JsonSerializer.Serialize(new { doc.RowVersion, doc.PostingDate, doc.Basis, sources = doc.Sources.OrderBy(s => s.LineNo).Select(s => new { s.JournalLineId, s.Amount }), result }, PrintJson);
         return new LandedCostPreview(doc.Id, doc.Number, total, result.Sum(x => x.InventoryPart), result.Sum(x => x.Amount - x.InventoryPart), result, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(print))));
     }
 
