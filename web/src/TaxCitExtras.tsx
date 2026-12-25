@@ -51,8 +51,8 @@ function sent([, , kind, required]: Field, text: string): string | number | null
   if (!v) return required ? undefined : kind === 'money' || kind === 'rate' ? '0' : null
   if (kind === 'text') return v
   if (kind === 'year') return /^\d{1,4}$/.test(v) ? Number(v) : undefined
-  if (kind === 'rate') return /^\d{1,3}(\.\d{1,4})?$/.test(v) ? v : undefined
   const m = parseMoney(v)
+  if (kind === 'rate') return m && !m.startsWith('-') && Number(m) <= 100 ? m : undefined
   return m && !m.startsWith('-') && !m.includes('.') ? m : undefined
 }
 
