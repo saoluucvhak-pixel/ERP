@@ -1,0 +1,129 @@
+{
+ "key": "03-8/TNDN@TT80",
+ "parent": "03/TNDN@TT80",
+ "code": "03-8/TNDN",
+ "title": "Phụ lục bảng phân bổ số thuế thu nhập doanh nghiệp phải nộp đối với cơ sở sản xuất",
+ "circular": "Thông tư 80/2021/TT-BTC",
+ "people": false,
+ "needs": "ALLOCATION",
+ "sources": [
+  "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/6/15-vbhn-btc.pdf#page=460",
+  "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/6/15-vbhn-btc.pdf#page=25"
+ ],
+ "note": "Cột, công thức và ghi chú tổng hợp đã so ngày 25/12/2026 với bản hợp nhất 15/VBHN-BTC của Thông tư 80/2021. Chờ kế toán trưởng xác nhận. Số phân bổ không gồm thuế và chi phí của hoạt động được hưởng ưu đãi. Phần chênh do làm tròn đồng được dồn để tổng các đơn vị bằng đúng [04].",
+ "sections": [
+  {
+   "title": "Số được phân bổ",
+   "indicators": [
+    {
+     "code": "04",
+     "label": "Tổng số thuế TNDN phải nộp được phân bổ",
+     "source": "ALLOC.TAX"
+    },
+    {
+     "code": "05",
+     "label": "Tổng chi phí được phân bổ",
+     "source": "ALLOC.COST"
+    }
+   ]
+  },
+  {
+   "title": "Bảng phân bổ",
+   "source": "ALLOCATION",
+   "columns": [
+    {
+     "code": "NO",
+     "label": "(1) STT",
+     "kind": "count",
+     "source": "NO"
+    },
+    {
+     "code": "UNIT",
+     "label": "(2) Chỉ tiêu",
+     "kind": "text",
+     "source": "UNIT"
+    },
+    {
+     "code": "TAX_CODE",
+     "label": "(3) Mã số thuế, mã địa điểm kinh doanh",
+     "kind": "text",
+     "source": "TAX_CODE"
+    },
+    {
+     "code": "WARD",
+     "label": "(4) Huyện",
+     "kind": "text",
+     "source": "WARD"
+    },
+    {
+     "code": "PROVINCE",
+     "label": "(5) Tỉnh",
+     "kind": "text",
+     "source": "PROVINCE"
+    },
+    {
+     "code": "AUTHORITY",
+     "label": "(6) Cơ quan thuế quản lý địa bàn nhận phân bổ",
+     "kind": "text",
+     "source": "AUTHORITY"
+    },
+    {
+     "code": "COST",
+     "label": "(7) Chi phí của cơ sở sản xuất",
+     "kind": "money",
+     "source": "COST"
+    },
+    {
+     "code": "RATIO",
+     "label": "(8) Tỷ lệ phân bổ (%) = (7) / [05]",
+     "kind": "rate",
+     "source": "RATIO"
+    },
+    {
+     "code": "TAX",
+     "label": "(9) Số thuế TNDN phải nộp = (8) × [04]",
+     "kind": "money",
+     "source": "TAX"
+    },
+    {
+     "code": "PRIOR",
+     "label": "(10) Số thuế TNDN nộp thừa kỳ trước chuyển sang kỳ này",
+     "kind": "money",
+     "source": "PRIOR",
+     "total": "06"
+    },
+    {
+     "code": "PAID",
+     "label": "(11) Số thuế TNDN đã tạm nộp",
+     "kind": "money",
+     "source": "PAID",
+     "total": "07"
+    },
+    {
+     "code": "DIFFERENCE",
+     "label": "(12) Chênh lệch giữa số thuế phải nộp và số đã tạm nộp trong năm = (9) - (11)",
+     "kind": "money",
+     "source": "DIFFERENCE"
+    },
+    {
+     "code": "LEFT",
+     "label": "(13) Số thuế TNDN còn phải nộp = (9) - (10) - (11)",
+     "kind": "money",
+     "source": "LEFT"
+    }
+   ]
+  }
+ ],
+ "reconcile": [
+  {
+   "form": "G1",
+   "label": "[06] tổng hợp vào [G1] của 03/TNDN",
+   "measure": "06"
+  },
+  {
+   "form": "G2",
+   "label": "[07] tổng hợp vào [G2] của 03/TNDN",
+   "measure": "07"
+  }
+ ]
+}

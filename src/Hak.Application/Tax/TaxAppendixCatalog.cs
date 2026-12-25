@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Hak.Domain.Common;
 using Hak.Domain.Tax;
 
@@ -11,7 +12,9 @@ public sealed record TaxAppendixColumn(string Code, string Label, string Kind = 
 public sealed record TaxAppendixPart(string Title, string? Source = null, string? Blank = null, IReadOnlyList<TaxAppendixColumn>? Columns = null, IReadOnlyList<TaxIndicator>? Indicators = null);
 /// <summary>Số của phụ lục phải khớp chỉ tiêu nào của tờ khai chính ("C3a+D2b" = cộng hai chỉ tiêu).</summary>
 public sealed record TaxAppendixLink(string Form, string Label, string Measure);
-public sealed record TaxAppendixDefinition(string Key, string Parent, string Code, string Title, string Circular, bool People, IReadOnlyList<string> Sources, string? Note, IReadOnlyList<TaxAppendixPart> Sections, IReadOnlyList<TaxAppendixLink> Reconcile);
+/// <summary><see cref="Needs"/>: chỉ lập khi đã khai dữ liệu tương ứng (INCENTIVE, ALLOCATION). Bỏ khỏi JSON khi trống để dấu vân tay của các mẫu cũ, và xác nhận đã có, không đổi.</summary>
+public sealed record TaxAppendixDefinition(string Key, string Parent, string Code, string Title, string Circular, bool People, IReadOnlyList<string> Sources, string? Note, IReadOnlyList<TaxAppendixPart> Sections, IReadOnlyList<TaxAppendixLink> Reconcile,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Needs = null);
 
 /// <summary>Phụ lục của các tờ khai, đọc từ JSON nhúng (Tax/Appendices). Xác nhận đối chiếu riêng từng phụ lục như tờ khai chính.</summary>
 public static class TaxAppendixCatalog

@@ -7,18 +7,20 @@ using Hak.Domain.Tax;
 namespace Hak.Application.Tax;
 
 public sealed record TaxXmlContent(string? FormId, string? Version, string? Period, string? TaxCode, string? SupplementNo, IReadOnlyDictionary<string, decimal> Values, IReadOnlyList<string> Repeated, IReadOnlyList<TaxXmlAppendix> Appendices);
-/// <summary>Một phụ lục trong tệp: số theo mã (dòng tổng, mẫu dạng chỉ tiêu) và các dòng bảng kê (tên thẻ viết hoa bỏ "ct", giá trị nguyên văn).</summary>
-public sealed record TaxXmlAppendix(string Name, IReadOnlyDictionary<string, decimal> Values, IReadOnlyList<IReadOnlyDictionary<string, string>> Rows);
+/// <summary>Một dòng bảng kê: mã cột (viết chuẩn) và giá trị nguyên văn; <see cref="Section"/> có khi bảng ánh xạ chỉ rõ dòng thuộc phần nào.</summary>
+public sealed record TaxXmlRow(int? Section, IReadOnlyDictionary<string, string> Cells);
+/// <summary>Một phụ lục trong tệp: số theo mã, các dòng bảng kê và tên thẻ chưa có trong bảng ánh xạ. <see cref="Code"/> có khi bảng ánh xạ ghi rõ tên thẻ này là phụ lục nào.</summary>
+public sealed record TaxXmlAppendix(string Name, string? Code, IReadOnlyDictionary<string, decimal> Values, IReadOnlyList<TaxXmlRow> Rows, IReadOnlyList<string> Unmapped);
 
 /// <summary>
 /// Đọc tệp XML tờ khai do phần mềm kê khai kết xuất để ĐỐI CHIẾU với dự thảo. Phụ lục (thẻ PLuc) đọc riêng: mã của phụ lục trùng mã của tờ khai chính. Phần mềm không tự tạo XML để nộp: chưa có lược đồ chính thức của cơ quan thuế cho tờ khai.
-/// Chỉ tiêu được nhận theo tên thẻ dạng ct23, ct23a; tệp có cấu trúc khác thì báo không đọc được, không đoán.
+/// Tên thẻ lấy từ <see cref="TaxXmlMap"/>; tệp có cấu trúc khác thì báo không đọc được, không đoán.
 /// </summary>
 public static class TaxXmlReader
 {
     public const int MaxChars = 5_000_000;
 
-    public static TaxXmlContent Read(string xml)
+    public static TaxXmlContent Read(string xml, TaxXmlMap? map = null)
     {
         if (string.IsNullOrWhiteSpace(xml) || xml.Length > MaxChars) throw new DomainException(ErrorCodes.ValidationFailed, "Tệp XML rỗng hoặc quá lớn.");
         XDocument doc;
@@ -28,26 +30,23 @@ public static class TaxXmlReader
             doc = XDocument.Load(reader);
         }
         catch (XmlException) { throw new DomainException(ErrorCodes.ValidationFailed, "Tệp không phải XML hợp lệ."); }
+        map ??= TaxXmlMap.For(doc);
         // Thẻ PLuc chứa các phụ lục; mỗi con trực tiếp là một phụ lục.
-        var attached = doc.Descendants().Where(e => e.Name.LocalName.Equals("PLuc", StringComparison.OrdinalIgnoreCase)).SelectMany(e => e.Elements()).Where(e => e.HasElements).ToList();
+        var attached = doc.Descendants().Where(e => map.Attachments.Contains(e.Name.LocalName, StringComparer.OrdinalIgnoreCase)).SelectMany(e => e.Elements()).Where(e => e.HasElements).ToList();
         var main = doc.Descendants().Where(e => !e.HasElements && !e.Ancestors().Any(attached.Contains)).ToList();
-        string? Tag(params string[] names) => main.FirstOrDefault(e => names.Contains(e.Name.LocalName, StringComparer.OrdinalIgnoreCase))?.Value.Trim() is { Length: > 0 } v ? v : null;
-        var (values, repeated) = Numbers(main);
+        string? Tag(IReadOnlyList<string> names) => main.FirstOrDefault(e => names.Contains(e.Name.LocalName, StringComparer.OrdinalIgnoreCase))?.Value.Trim() is { Length: > 0 } v ? v : null;
+        var (values, repeated) = Numbers(main, e => map.CodeOf(e));
         if (values.Count == 0) throw new DomainException(ErrorCodes.ValidationFailed, "Không tìm thấy chỉ tiêu nào (thẻ dạng ct23) trong tệp. Tệp này có thể không phải tờ khai hoặc có cấu trúc khác.");
-        return new(Tag("maTKhai"), Tag("pbanTKhaiXML", "pbanDVu"), Tag("kyKKhai"), Tag("mst"), Tag("soLan"), values, repeated.Order(StringComparer.Ordinal).ToList(), attached.Select(Appendix).ToList());
+        return new(Tag(map.Tags.Form), Tag(map.Tags.Version), Tag(map.Tags.Period), Tag(map.Tags.TaxCode), Tag(map.Tags.Supplement), values, repeated.Order(StringComparer.Ordinal).ToList(), attached.Select(a => Appendix(a, map)).ToList());
     }
 
-    private static bool IsCode(string name) => name.StartsWith("ct", StringComparison.OrdinalIgnoreCase) && name.Length is >= 3 and <= 30 && name.AsSpan(2).ToString().All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
-
-    private static (Dictionary<string, decimal> Values, HashSet<string> Repeated) Numbers(IEnumerable<XElement> leaves)
+    private static (Dictionary<string, decimal> Values, HashSet<string> Repeated) Numbers(IEnumerable<XElement> leaves, Func<string, string?> codeOf)
     {
         var values = new Dictionary<string, decimal>(StringComparer.Ordinal);
         var repeated = new HashSet<string>(StringComparer.Ordinal);
         foreach (var e in leaves)
         {
-            var name = e.Name.LocalName;
-            if (!IsCode(name) || name.Length > 6 || !name.Any(char.IsAsciiDigit)) continue;
-            var code = TaxCodes.Normalize(name[2..]);
+            if (codeOf(e.Name.LocalName) is not { Length: <= 4 } code || !code.Any(char.IsAsciiDigit)) continue;   // mã chỉ tiêu ngắn và có số; ô chữ như ctTen không phải số liệu
             var text = e.Value.Trim();
             if (text.Length == 0) continue;
             if (!decimal.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var v))
@@ -61,16 +60,21 @@ public static class TaxXmlReader
     }
 
     /// <summary>
-    /// Dòng bảng kê là phần tử có ô ct… và nằm trong một khung con của phụ lục, hoặc có phần tử anh em cùng tên. Chưa có tệp HTKK thật để đối chiếu tên thẻ của dòng,
-    /// nên chỉ dựa vào cấu trúc lặp và mã ct; tệp đặt tên khác thì số dòng bằng 0 và nơi so sánh phải báo.
+    /// Dòng bảng kê theo đường dẫn ghi trong bảng ánh xạ. Bảng ánh xạ chưa có đường dẫn thì nhận theo cấu trúc: phần tử có từ hai ô mang mã và nằm trong một khung con của phụ lục, hoặc có phần tử anh em cùng tên.
+    /// Tệp đặt tên khác thì số dòng bằng 0 và nơi so sánh phải báo.
     /// </summary>
-    private static TaxXmlAppendix Appendix(XElement root)
+    private static TaxXmlAppendix Appendix(XElement root, TaxXmlMap all)
     {
-        var rows = root.Descendants().Where(e => e.Elements().Count(c => !c.HasElements && IsCode(c.Name.LocalName)) > 1
-            && (e.Parent != root || root.Elements(e.Name).Count() > 1)).ToList();
-        var cells = rows.Select(r => (IReadOnlyDictionary<string, string>)r.Elements().Where(c => !c.HasElements && IsCode(c.Name.LocalName) && c.Value.Trim().Length > 0)
-            .GroupBy(c => TaxCodes.Normalize(c.Name.LocalName[2..])).ToDictionary(g => g.Key, g => g.First().Value.Trim(), StringComparer.Ordinal)).ToList();
-        var (values, _) = Numbers(root.Descendants().Where(e => !e.HasElements && !e.Ancestors().Any(rows.Contains)));
-        return new(root.Name.LocalName, values, cells);
+        var map = all.Appendix(root.Name.LocalName);
+        string? Code(string tag) => all.CodeOf(tag, map);
+        var rows = map?.Rows is { Count: > 0 } paths
+            ? paths.SelectMany(p => p.Path.Split('/').Aggregate((IEnumerable<XElement>)[root], (at, name) => at.Elements().Where(e => e.Name.LocalName.Equals(name, StringComparison.OrdinalIgnoreCase))).Select(e => (Element: e, Section: (int?)p.Section))).ToList()
+            : root.Descendants().Where(e => e.Elements().Count(c => !c.HasElements && Code(c.Name.LocalName) is not null) > 1 && (e.Parent != root || root.Elements(e.Name).Count() > 1)).Select(e => (Element: e, Section: (int?)null)).ToList();
+        var cells = rows.Select(r => new TaxXmlRow(r.Section, r.Element.Elements().Where(c => !c.HasElements && Code(c.Name.LocalName) is not null && c.Value.Trim().Length > 0)
+            .GroupBy(c => Code(c.Name.LocalName)!).ToDictionary(g => g.Key, g => g.First().Value.Trim(), StringComparer.Ordinal))).ToList();
+        var inside = rows.Select(r => r.Element).ToHashSet();
+        var (values, _) = Numbers(root.Descendants().Where(e => !e.HasElements && !e.Ancestors().Any(inside.Contains)), Code);
+        var unknown = root.Descendants().Where(e => !e.HasElements && Code(e.Name.LocalName) is null).Select(e => e.Name.LocalName).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        return new(root.Name.LocalName, map?.Code, values, cells, unknown);
     }
 }

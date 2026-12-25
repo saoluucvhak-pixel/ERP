@@ -57,6 +57,9 @@ public static class TaxEndpoints
         c.MapGet("/{year:int}", async (HttpContext http, int year, CitService s) => Results.Ok(await s.WorksheetAsync(await http.SessionAsync(), year)));
         c.MapPost("/adjustments", async (HttpContext http, CitAdjustmentInput r, CitService s) => Results.Ok(new { id = await s.AddAdjustmentAsync(await http.SessionAsync(), r) }));
         c.MapPost("/losses", async (HttpContext http, CitLossInput r, CitService s) => Results.Ok(new { id = await s.AddLossAsync(await http.SessionAsync(), r) }));
+        c.MapGet("/{year:int}/extras", async (HttpContext http, int year, CitService s) => Results.Ok(await s.ExtrasAsync(await http.SessionAsync(), year)));
+        c.MapPost("/incentives", async (HttpContext http, CitIncentiveInput r, CitService s) => Results.Ok(new { id = await s.AddIncentiveAsync(await http.SessionAsync(), r) }));
+        c.MapPost("/units", async (HttpContext http, CitUnitInput r, CitService s) => Results.Ok(new { id = await s.AddUnitAsync(await http.SessionAsync(), r) }));
         c.MapPost("/loss-uses", async (HttpContext http, CitLossUseInput r, CitService s) => Results.Ok(new { id = await s.UseLossAsync(await http.SessionAsync(), r) }));
         c.MapPost("/{kind}/{id:guid}/void", async (HttpContext http, string kind, Guid id, TaxReasonRequest r, CitService s) => { await s.VoidAsync(await http.SessionAsync(), kind, id, r.Reason); return Results.NoContent(); });
 

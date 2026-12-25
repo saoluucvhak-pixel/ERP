@@ -3,16 +3,16 @@ import { get, post } from './api'
 import { ErrorBox, ExportButton } from './common'
 import { useAction } from './hooks'
 import { useFresh } from './fresh'
-import { formatMoney } from './money'
+import { formatDateTime, formatMoney } from './money'
 import { usePermission } from './perms'
 import { appendixCell, appendixRows, type AppendixColumn, type AppendixSection } from './taxappendix'
 
 interface Item { key: string; code: string; title: string; people: boolean; canOpen: boolean; verified: boolean }
-interface View { key: string; code: string; title: string; circular: string; note: string | null; useLabel: string; verified: boolean; issues: string[]; sections: AppendixSection[]
+interface View { key: string; code: string; title: string; circular: string; note: string | null; useLabel: string; verified: boolean; lock: { at: string; packageHash: string } | null; issues: string[]; sections: AppendixSection[]
   reconcile: { label: string; formCodes: string; appendix: string | null; form: string | null; difference: string | null; matched: boolean }[] }
 export interface XmlAppendix { code: string; fileName: string; draftRows: number; fileRows: number; warnings: string[]; differences: { row: string; code: string; label: string; draft: string | null; file: string | null; difference: string }[] }
 
-/** Phụ lục của hồ sơ quyết toán: luôn tính lại từ sổ lúc mở, so với số đang lưu trên tờ khai. */
+/** Phụ lục của hồ sơ quyết toán: hồ sơ còn lập, soát thì tính lại từ sổ lúc mở; từ lúc duyệt thì hiện đúng bản đã khóa. */
 export function TaxAppendices({ id, version, canExport, head }: { id: string; version: number; canExport: boolean; head: string }) {
   const [items, setItems] = useState<Item[]>([])
   const [open, setOpen] = useState('')
@@ -37,6 +37,7 @@ export function TaxAppendices({ id, version, canExport, head }: { id: string; ve
     {open && view && <>
       <div className={`msg ${view.verified ? 'ok' : 'error'}`} role="note"><b>{view.useLabel}</b></div>
       <div><b>{view.code}</b> {view.title} <span className="muted">theo {view.circular}</span></div>
+      {view.lock && <div className="msg" role="note">Đã khóa cùng tờ khai chính lúc {formatDateTime(view.lock.at)}. Sổ đổi sau đó không làm đổi số ở đây. <span className="muted">Dấu vân tay chung: {view.lock.packageHash.slice(0, 16)}</span></div>}
       {view.note && <div className="muted">{view.note}</div>}
       {view.issues.length > 0 && <div className="msg" role="status"><ul>{view.issues.map(i => <li key={i}>{i}</li>)}</ul></div>}
       {view.reconcile.length > 0 && <div className="scroll"><table className="grid"><thead><tr><th>So với tờ khai chính</th><th>Mã</th><th className="num">Phụ lục</th><th className="num">Tờ khai</th><th>Kết quả</th></tr></thead>
@@ -52,13 +53,13 @@ export function TaxAppendices({ id, version, canExport, head }: { id: string; ve
 }
 
 const exportColumns = (s: AppendixSection) => s.lines.length > 0 ? [{ header: 'Mã', width: 8 }, { header: 'Chỉ tiêu', width: 60 }, { header: 'Số tiền', numeric: true, width: 18 }, { header: 'Ghi chú', width: 50 }]
-  : s.columns.map(c => ({ header: /^\d/.test(c.code) ? `[${c.code}] ${c.label}` : c.label, numeric: c.kind === 'money' || c.kind === 'count', width: c.kind === 'text' ? 24 : c.kind === 'money' ? 18 : 10 }))
+  : s.columns.map(c => ({ header: /^\d/.test(c.code) ? `[${c.code}] ${c.label}` : c.label, numeric: c.kind !== 'text' && c.kind !== 'flag', width: c.kind === 'text' ? 24 : c.kind === 'money' ? 18 : 10 }))
 
 function Section({ s }: { s: AppendixSection }) {
   if (s.lines.length > 0) return <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Chỉ tiêu</th><th className="num">Số tiền</th><th>Nguồn, ghi chú</th></tr></thead>
     <tbody>{s.lines.map(l => <tr key={l.code}><td>[{l.code}]</td><td style={{ whiteSpace: 'normal', minWidth: 220 }}>{l.label}</td><td className="num">{l.amount === null ? '' : formatMoney(l.amount)}</td><td className="muted" style={{ whiteSpace: 'normal', minWidth: 200 }}>{l.note}</td></tr>)}</tbody></table></div>
   if (s.rows.length === 0) return <p className="muted">Không có dòng nào.</p>
-  const right = (c: AppendixColumn) => c.kind === 'money' || c.kind === 'count' ? 'num' : undefined
+  const right = (c: AppendixColumn) => c.kind !== 'text' && c.kind !== 'flag' ? 'num' : undefined
   return <div className="scroll"><table className="grid">
     <thead><tr>{s.columns.map(c => <th key={c.code} className={right(c)} title={c.note ?? undefined} style={{ whiteSpace: 'normal', minWidth: c.kind === 'count' || c.kind === 'flag' ? 60 : 110, verticalAlign: 'bottom' }}>{c.label}{/^\d/.test(c.code) && <div className="muted">[{c.code}]</div>}</th>)}</tr></thead>
     <tbody>{s.rows.map((r, i) => <tr key={i}>{s.columns.map(c => <td key={c.code} className={right(c)}>{appendixCell(c, r[c.code])}</td>)}</tr>)}</tbody>

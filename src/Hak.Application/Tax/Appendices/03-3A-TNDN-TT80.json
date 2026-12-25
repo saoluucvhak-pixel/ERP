@@ -1,0 +1,254 @@
+{
+ "key": "03-3A/TNDN@TT80",
+ "parent": "03/TNDN@TT80",
+ "code": "03-3A/TNDN",
+ "title": "Phụ lục thuế thu nhập doanh nghiệp được ưu đãi (dự án đầu tư mới, thu nhập được hưởng ưu đãi)",
+ "circular": "Thông tư 80/2021/TT-BTC",
+ "people": false,
+ "needs": "INCENTIVE",
+ "sources": [
+  "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/6/15-vbhn-btc.pdf#page=446"
+ ],
+ "note": "Thứ tự cột, mã ô tổng và ghi chú tổng hợp đã so ngày 25/12/2026 với bản hợp nhất 15/VBHN-BTC của Thông tư 80/2021. Chờ kế toán trưởng xác nhận. Mẫu nộp theo từng tỉnh: bảng này gộp mọi đơn vị, khi lên HTKK phải tách tờ theo tỉnh.",
+ "sections": [
+  {
+   "title": "A. Ưu đãi thuế của trụ sở chính, đơn vị phụ thuộc, địa điểm kinh doanh khác tỉnh",
+   "source": "INCENTIVE",
+   "columns": [
+    {
+     "code": "NO",
+     "label": "(1) TT",
+     "kind": "count",
+     "source": "NO"
+    },
+    {
+     "code": "UNIT",
+     "label": "(2) Tên người nộp thuế, đơn vị phụ thuộc, địa điểm kinh doanh",
+     "kind": "text",
+     "source": "UNIT"
+    },
+    {
+     "code": "TAX_CODE",
+     "label": "(3) Mã số thuế, mã địa điểm kinh doanh",
+     "kind": "text",
+     "source": "TAX_CODE"
+    },
+    {
+     "code": "AUTHORITY",
+     "label": "(4) Cơ quan thuế quản lý",
+     "kind": "text",
+     "source": "AUTHORITY"
+    },
+    {
+     "code": "CONDITION",
+     "label": "(5) Điều kiện được hưởng ưu đãi thuế",
+     "kind": "text",
+     "source": "CONDITION"
+    },
+    {
+     "code": "PROJECT",
+     "label": "(6) Tên dự án đầu tư",
+     "kind": "text",
+     "source": "PROJECT"
+    },
+    {
+     "code": "PROJECT_CODE",
+     "label": "(7) Mã dự án đầu tư (nếu có)",
+     "kind": "text",
+     "source": "PROJECT_CODE"
+    },
+    {
+     "code": "FIELD",
+     "label": "(8) Lĩnh vực hoạt động",
+     "kind": "text",
+     "source": "FIELD"
+    },
+    {
+     "code": "RATE_YEARS",
+     "label": "(9) Ưu đãi thuế suất: số năm",
+     "kind": "count",
+     "source": "RATE_YEARS"
+    },
+    {
+     "code": "RATE_FROM",
+     "label": "(10) Ưu đãi thuế suất: từ năm",
+     "kind": "count",
+     "source": "RATE_FROM"
+    },
+    {
+     "code": "RELIEF_YEARS",
+     "label": "(11) Miễn giảm thuế: số năm",
+     "kind": "count",
+     "source": "RELIEF_YEARS"
+    },
+    {
+     "code": "RELIEF_FROM",
+     "label": "(12) Miễn giảm thuế: từ năm",
+     "kind": "count",
+     "source": "RELIEF_FROM"
+    },
+    {
+     "code": "REVENUE",
+     "label": "(13) Doanh thu tính thuế",
+     "kind": "money",
+     "source": "REVENUE"
+    },
+    {
+     "code": "COST",
+     "label": "(14) Chi phí tính thuế",
+     "kind": "money",
+     "source": "COST"
+    },
+    {
+     "code": "EXEMPT_INCOME",
+     "label": "(15) Thu nhập miễn thuế",
+     "kind": "money",
+     "source": "EXEMPT_INCOME"
+    },
+    {
+     "code": "LOSS",
+     "label": "(16) Chuyển lỗ và bù trừ lãi, lỗ",
+     "kind": "money",
+     "source": "LOSS"
+    },
+    {
+     "code": "INCOME",
+     "label": "(17) Thu nhập tính thuế được hưởng ưu đãi",
+     "kind": "money",
+     "source": "INCOME",
+     "total": "10",
+     "note": "Mẫu không in công thức; phần mềm lấy doanh thu trừ chi phí, thu nhập miễn thuế và lỗ."
+    },
+    {
+     "code": "RATE",
+     "label": "(18) Thuế suất ưu đãi (%)",
+     "kind": "rate",
+     "source": "RATE"
+    },
+    {
+     "code": "STANDARD_TAX",
+     "label": "(19) Thuế TNDN phải nộp theo thuế suất phổ thông",
+     "kind": "money",
+     "source": "STANDARD_TAX",
+     "total": "11"
+    },
+    {
+     "code": "INCENTIVE_TAX",
+     "label": "(20) Số thuế TNDN tính theo thuế suất ưu đãi",
+     "kind": "money",
+     "source": "INCENTIVE_TAX"
+    },
+    {
+     "code": "SAVING",
+     "label": "(21) Số thuế chênh lệch do áp dụng thuế suất ưu đãi",
+     "kind": "money",
+     "source": "SAVING",
+     "total": "12"
+    },
+    {
+     "code": "RELIEF",
+     "label": "(22) Tỷ lệ giảm thuế (%)",
+     "kind": "rate",
+     "source": "RELIEF"
+    },
+    {
+     "code": "EXEMPTED",
+     "label": "(23) Số thuế được miễn",
+     "kind": "money",
+     "source": "EXEMPTED",
+     "total": "13"
+    },
+    {
+     "code": "REDUCED",
+     "label": "(24) Số thuế được giảm",
+     "kind": "money",
+     "source": "REDUCED",
+     "total": "14"
+    },
+    {
+     "code": "TOTAL",
+     "label": "(25) Tổng số thuế được ưu đãi",
+     "kind": "money",
+     "source": "TOTAL",
+     "total": "15"
+    }
+   ]
+  },
+  {
+   "title": "B. Thuế phải nộp của hoạt động được ưu đãi tại đơn vị phụ thuộc, địa điểm kinh doanh khác tỉnh",
+   "source": "INCENTIVE_UNIT",
+   "columns": [
+    {
+     "code": "NO",
+     "label": "STT",
+     "kind": "count",
+     "source": "NO"
+    },
+    {
+     "code": "UNIT",
+     "label": "Đơn vị phụ thuộc, địa điểm kinh doanh khác tỉnh",
+     "kind": "text",
+     "source": "UNIT"
+    },
+    {
+     "code": "TAX_CODE",
+     "label": "Mã số thuế, mã địa điểm",
+     "kind": "text",
+     "source": "TAX_CODE"
+    },
+    {
+     "code": "PAYABLE",
+     "label": "Thuế TNDN phải nộp của hoạt động được hưởng ưu đãi ([16] = [11] - [15])",
+     "kind": "money",
+     "source": "PAYABLE",
+     "total": "16"
+    },
+    {
+     "code": "PRIOR",
+     "label": "Thuế TNDN nộp thừa kỳ trước chuyển sang kỳ này",
+     "kind": "money",
+     "source": "PRIOR",
+     "total": "17"
+    },
+    {
+     "code": "PAID",
+     "label": "Thuế TNDN đã tạm nộp trong năm",
+     "kind": "money",
+     "source": "PAID",
+     "total": "18"
+    },
+    {
+     "code": "DIFFERENCE",
+     "label": "Chênh lệch giữa số thuế phải nộp và số thuế đã tạm nộp trong năm ([19] = [16] - [18])",
+     "kind": "money",
+     "source": "DIFFERENCE",
+     "total": "19"
+    },
+    {
+     "code": "LEFT",
+     "label": "Thuế TNDN còn phải nộp ([20] = [16] - [17] - [18])",
+     "kind": "money",
+     "source": "LEFT",
+     "total": "20"
+    }
+   ]
+  }
+ ],
+ "reconcile": [
+  {
+   "form": "C11",
+   "label": "[12] tổng hợp vào [C11] của 03/TNDN",
+   "measure": "12"
+  },
+  {
+   "form": "C12",
+   "label": "[13] tổng hợp vào [C12] của 03/TNDN",
+   "measure": "13"
+  },
+  {
+   "form": "C13",
+   "label": "[14] tổng hợp vào [C13] của 03/TNDN",
+   "measure": "14"
+  }
+ ]
+}

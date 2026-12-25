@@ -463,6 +463,21 @@ internal static class ImmutabilityTriggers
             yield return $"CREATE TRIGGER trg_{t}_frozen BEFORE INSERT OR UPDATE OR DELETE ON {t} FOR EACH ROW EXECUTE FUNCTION hak_landed_cost_line_frozen();";
     }
 
+    /// <summary>Phụ lục thuế đã khóa: chỉ thêm, và chỉ thêm được khi hồ sơ đang ở bước soát xong hoặc đã duyệt. Dữ liệu ưu đãi, phân bổ thuế TNDN không xóa.</summary>
+    public static IEnumerable<string> TaxAppendixStatements()
+    {
+        yield return "CREATE TRIGGER trg_tax_dossier_appendices_append_only BEFORE UPDATE OR DELETE ON tax_dossier_appendices FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return """
+            CREATE OR REPLACE FUNCTION hak_tax_appendix_window() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+              IF NOT EXISTS (SELECT 1 FROM tax_dossiers WHERE id = NEW.dossier_id AND status IN (2, 3)) THEN RAISE EXCEPTION 'LEDGER_IMMUTABLE'; END IF;
+              RETURN NEW;
+            END $$;
+            """;
+        yield return "CREATE TRIGGER trg_tax_dossier_appendices_window BEFORE INSERT ON tax_dossier_appendices FOR EACH ROW EXECUTE FUNCTION hak_tax_appendix_window();";
+        foreach (var t in new[] { "cit_incentives", "cit_allocation_units" }) yield return $"CREATE TRIGGER trg_{t}_no_delete BEFORE DELETE ON {t} FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+    }
+
     public static IEnumerable<string> ReportIssueStatements()
     {
         yield return "CREATE TRIGGER trg_report_issues_append_only BEFORE UPDATE OR DELETE ON report_issues FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";

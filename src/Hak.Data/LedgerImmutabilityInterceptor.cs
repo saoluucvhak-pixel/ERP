@@ -189,10 +189,10 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                                                      && (Domain.Regime.RegimeChangeStatus)entry.OriginalValues[nameof(Domain.Regime.RegimeChange.Status)]! != Domain.Regime.RegimeChangeStatus.Draft:
                     throw Immutable("Hồ sơ chuyển chế độ đã áp dụng hoặc đã hủy, không sửa tiếp.");
 
-                case Domain.Tax.TaxDossierEvent or Domain.Tax.TaxFormVerification or Domain.Tax.TaxObligationEntry when entry.State is EntityState.Modified or EntityState.Deleted:
-                    throw Immutable("Nhật ký hồ sơ thuế, xác nhận mẫu và sổ nghĩa vụ thuế chỉ được thêm; ghi sai thì thêm dòng ngược.");
+                case Domain.Tax.TaxDossierAppendix or Domain.Tax.TaxDossierEvent or Domain.Tax.TaxFormVerification or Domain.Tax.TaxObligationEntry when entry.State is EntityState.Modified or EntityState.Deleted:
+                    throw Immutable("Phụ lục đã khóa, nhật ký hồ sơ thuế, xác nhận mẫu và sổ nghĩa vụ thuế chỉ được thêm; ghi sai thì thêm dòng ngược.");
 
-                case Domain.Tax.TaxDossier or Domain.Tax.TaxObligation or Domain.Tax.CitAdjustment or Domain.Tax.CitLoss or Domain.Tax.CitLossUse
+                case Domain.Tax.TaxDossier or Domain.Tax.TaxObligation or Domain.Tax.CitAdjustment or Domain.Tax.CitLoss or Domain.Tax.CitLossUse or Domain.Tax.CitIncentive or Domain.Tax.CitAllocationUnit
                     or Domain.Tax.PitProfile or Domain.Tax.PitDependant or Domain.Tax.PitIncomeItem when entry.State == EntityState.Deleted:
                     throw Immutable("Hồ sơ và dữ liệu thuế không được xóa; dùng chức năng hủy có ghi lý do.");
 
@@ -210,7 +210,7 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                     break;
                 }
 
-                case Domain.Tax.CitAdjustment or Domain.Tax.CitLoss or Domain.Tax.CitLossUse or Domain.Tax.PitProfile or Domain.Tax.PitDependant or Domain.Tax.PitIncomeItem when entry.State == EntityState.Modified:
+                case Domain.Tax.CitAdjustment or Domain.Tax.CitLoss or Domain.Tax.CitLossUse or Domain.Tax.CitIncentive or Domain.Tax.CitAllocationUnit or Domain.Tax.PitProfile or Domain.Tax.PitDependant or Domain.Tax.PitIncomeItem when entry.State == EntityState.Modified:
                     if (entry.OriginalValues["VoidedAt"] is not null
                         || entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue) && p.Metadata.Name is not ("VoidedAt" or "VoidedBy" or "VoidReason")
                             && !(p.Metadata.Name == "EffectiveTo" && p.OriginalValue is null)))

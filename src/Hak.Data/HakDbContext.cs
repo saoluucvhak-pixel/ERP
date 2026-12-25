@@ -119,6 +119,9 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<AccountTagHistory> AccountTagHistories => Set<AccountTagHistory>();
     public DbSet<TaxDossier> TaxDossiers => Set<TaxDossier>();
     public DbSet<TaxDossierLine> TaxDossierLines => Set<TaxDossierLine>();
+    public DbSet<TaxDossierAppendix> TaxDossierAppendices => Set<TaxDossierAppendix>();
+    public DbSet<CitIncentive> CitIncentives => Set<CitIncentive>();
+    public DbSet<CitAllocationUnit> CitAllocationUnits => Set<CitAllocationUnit>();
     public DbSet<TaxDossierEvent> TaxDossierEvents => Set<TaxDossierEvent>();
     public DbSet<TaxFormVerification> TaxFormVerifications => Set<TaxFormVerification>();
     public DbSet<TaxObligation> TaxObligations => Set<TaxObligation>();
@@ -680,6 +683,15 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.Ignore(x => x.IsFiled);
         });
         b.Entity<TaxDossierLine>(e => { e.HasIndex(x => new { x.DossierId, x.Code }).IsUnique(); e.Property(x => x.Code).HasMaxLength(20); });
+        b.Entity<TaxDossierAppendix>(e =>
+        {
+            e.HasIndex(x => new { x.DossierId, x.Round, x.AppendixKey }).IsUnique();
+            e.HasOne<TaxDossier>().WithMany().HasForeignKey(x => x.DossierId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.AppendixKey).HasMaxLength(50); e.Property(x => x.Code).HasMaxLength(50);
+            foreach (var hash in new[] { nameof(TaxDossierAppendix.ContentHash), nameof(TaxDossierAppendix.DossierHash), nameof(TaxDossierAppendix.PackageHash) }) e.Property(hash).HasMaxLength(64);
+        });
+        b.Entity<CitIncentive>(e => { e.HasIndex(x => new { x.CompanyId, x.Year }); foreach (var p in new[] { "TaxableIncome", "StandardTax", "IncentiveTax", "RateSaving", "Exempted", "Reduced", "TotalSaving", "Payable" }) e.Ignore(p); });
+        b.Entity<CitAllocationUnit>(e => e.HasIndex(x => new { x.CompanyId, x.Year }));
         b.Entity<TaxDossierEvent>(e => { e.HasIndex(x => new { x.DossierId, x.At }); e.HasOne<TaxDossier>().WithMany().HasForeignKey(x => x.DossierId).OnDelete(DeleteBehavior.Restrict); e.Property(x => x.Action).HasMaxLength(30); });
         b.Entity<TaxFormVerification>(e => { e.HasIndex(x => new { x.CompanyId, x.FormKey, x.FormHash }); e.Property(x => x.FormKey).HasMaxLength(40); e.Property(x => x.FormHash).HasMaxLength(64); });
         b.Entity<TaxObligation>(e =>
@@ -1324,6 +1336,18 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<TaxDossierLine>().Property(x => x.Computed).HasConversion(moneyNullable);
         b.Entity<TaxDossierLine>().Property(x => x.Amount).HasConversion(moneyNullable);
         b.Entity<TaxObligationEntry>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.Revenue).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.Cost).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.ExemptIncome).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.LossOffset).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.StandardRate).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.IncentiveRate).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.ReliefPercent).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.PriorOverpaid).HasConversion(money);
+        b.Entity<CitIncentive>().Property(x => x.PaidInYear).HasConversion(money);
+        b.Entity<CitAllocationUnit>().Property(x => x.Cost).HasConversion(money);
+        b.Entity<CitAllocationUnit>().Property(x => x.PriorOverpaid).HasConversion(money);
+        b.Entity<CitAllocationUnit>().Property(x => x.PaidInYear).HasConversion(money);
         b.Entity<CitAdjustment>().Property(x => x.Amount).HasConversion(money);
         b.Entity<CitLoss>().Property(x => x.Amount).HasConversion(money);
         b.Entity<CitLossUse>().Property(x => x.Amount).HasConversion(money);

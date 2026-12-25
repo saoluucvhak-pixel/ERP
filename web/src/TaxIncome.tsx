@@ -6,6 +6,7 @@ import { useAction, useCatalog } from './hooks'
 import { useFresh } from './fresh'
 import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
 import { hasPermission, usePermissions } from './perms'
+import { CitExtras } from './TaxCitExtras'
 import { INCOME_KIND, mayTax, TAX_FORMS, taxPeriods } from './taxlib'
 
 const thisYear = () => Number(today().slice(0, 4))
@@ -59,6 +60,7 @@ export function CitView() {
         <div>Mức 80% của số phải nộp theo quyết toán: <b>{money(w.provisional.required)}</b>{w.provisional.shortfall !== null && w.provisional.shortfall !== '0' && <span style={{ color: 'var(--danger)' }}> · còn thiếu {formatMoney(w.provisional.shortfall)}</span>}</div>
         <div className="muted">{w.provisional.note}</div></section>
     </>}
+    <CitExtras year={year} />
     {adding && <AdjustmentModal year={year} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); reload() }} />}
   </>
 }
