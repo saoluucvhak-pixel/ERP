@@ -24,7 +24,7 @@ public enum ProductionRunStatus { Active = 1, Reversed = 2 }
 
 /// <summary>
 /// Period-end product costing of one cost object: actual cost = WIP balance at period end + value already received
-/// (provisional) − closing WIP entered by the user; the difference to the provisional value is spread over the period's
+/// (provisional) − closing WIP entered by the user − fixed overhead not allocated below normal capacity; the difference to the provisional value is spread over the period's
 /// finished-goods receipts (in stock → inventory, already issued → COGS). Figures are kept as evidence.
 /// </summary>
 public sealed class ProductionCostRun
@@ -42,6 +42,14 @@ public sealed class ProductionCostRun
     public decimal ActualCost { get; set; }
     public decimal UnitCost { get; set; }
     public decimal Difference { get; set; }
+    /// <summary>Chi phí sản xuất chung cố định của kỳ đã khai khi tính; 0 khi không khai công suất.</summary>
+    public decimal FixedOverhead { get; set; }
+    /// <summary>Tỷ lệ công suất thực tế so với bình thường (%). Null khi không khai: coi như đủ công suất.</summary>
+    public decimal? CapacityPercent { get; set; }
+    /// <summary>Sản lượng ở công suất bình thường, khi tỷ lệ được tính từ sản lượng.</summary>
+    public decimal? NormalOutput { get; set; }
+    /// <summary>Phần chi phí cố định không phân bổ vào giá thành, đã ghi thẳng giá vốn trong kỳ.</summary>
+    public decimal UnabsorbedOverhead { get; set; }
     public ProductionRunStatus Status { get; set; } = ProductionRunStatus.Active;
     public Guid? VoucherId { get; set; }
     public string Note { get; set; } = "";

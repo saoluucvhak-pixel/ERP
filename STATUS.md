@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Bốn nâng cấp trên nền Go-Live — 25/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — gói giao diện chính còn 93 kB; dán số đếm kiểm kê; nhắc nghi trùng ở hóa đơn, phiếu kho; tách chi phí sản xuất chung cố định dưới công suất vào giá vốn; CKTM mua bổ sung xét cả vật tư xuất thẳng vào chi phí sản xuất, thành tài sản, và xét lại lúc ghi chứng từ. Migration `Phase48OverheadCapacity` (SQLite và PostgreSQL). 838/838 tích hợp trên SQLite, 838/838 trên PostgreSQL 16, 170/170 domain, 243/243 frontend, 126 ca E2E đạt (2 ca chạy lại sau khi sửa cách chờ), lint 0. Chi tiết: `docs/audit/2026-12-25-four-upgrades.md`.
+
 ## Vá bốn điểm còn mở sau Go-Live — 25/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — gói giao diện lớn nhất 218 kB, bản dựng hỏng nếu vượt 500 kB; CKTM mua bổ sung xét cả hàng đã chuyển kho; chuyển 621, 622, 627 sang 154 trước khi tính giá thành; đổi sang FIFO bị chặn khi lớp dựng lại lệch sổ; kiểm thử hai người thao tác cùng lúc; FullChain nối B09, phát hành, chuyển năm. Sửa lỗi thuyết minh đếm cả phần đảo kết chuyển. Không migration. 815/815 tích hợp trên SQLite, 815/815 trên PostgreSQL 16, 170/170 domain, 236/236 frontend, 122/122 E2E, lint 0. Chi tiết: `docs/audit/2026-12-25-four-gaps.md`.

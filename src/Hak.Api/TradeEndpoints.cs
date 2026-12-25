@@ -87,6 +87,9 @@ public static class TradeEndpoints
             return Results.Ok(result);
         });
         api.MapPost("/invoices", async (HttpContext http, InvoiceInput r, InvoiceService s) => Results.Ok(Dto(await s.CreateAsync(await http.SessionAsync(), r))));
+        // Hỏi trước khi lưu: có hóa đơn nào cùng nội dung chưa (không ghi gì).
+        api.MapPost("/invoices/suspects", async (HttpContext http, InvoiceInput r, InvoiceService s, Guid? excludeId) =>
+            Results.Ok(await s.SuspectsAsync(await http.SessionAsync(), r, excludeId)));
         api.MapPut("/invoices/{id:guid}", async (HttpContext http, Guid id, long rowVersion, InvoiceInput r, InvoiceService s) => Results.Ok(Dto(await s.UpdateDraftAsync(await http.SessionAsync(), id, rowVersion, r))));
         api.MapGet("/invoices/{id:guid}", async (HttpContext http, Guid id, HakDbContext db) =>
         {

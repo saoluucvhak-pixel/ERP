@@ -111,15 +111,24 @@ public sealed partial class DiscountAgreementService
         return (await AmendmentPlanAsync(ctx, id, byVoucher)).Preview;
     }
 
-    private static async Task CheckAmendmentPurchaseDestinationsAsync(Hak.Data.HakDbContext database, Inventory.StockService stock, Guid companyId, IReadOnlyList<Guid> ids)
+    internal static async Task CheckAmendmentPurchaseDestinationsAsync(Hak.Data.HakDbContext database, Inventory.StockService stock, Guid companyId, IReadOnlyList<Guid> ids)
+    {
+        if (await PurchaseDestinationProblemAsync(database, stock, companyId, ids) is { } problem) throw new DomainException(ErrorCodes.InvalidStateTransition, problem);
+    }
+
+    /// <summary>
+    /// Hàng của các hóa đơn mua này đã thành chi phí sản xuất, sửa chữa hoặc nguyên giá tài sản chưa; null = chưa. Chênh lệch CKTM của phần đó không thuộc tồn kho hay giá vốn.
+    /// Xét theo đúng hàng của phiếu nhập qua mọi lần chuyển kho (GV-B), nên xuất ở kho nhận cũng như xuất ở kho nhập.
+    /// </summary>
+    private static async Task<string?> PurchaseDestinationProblemAsync(Hak.Data.HakDbContext database, Inventory.StockService stock, Guid companyId, IReadOnlyList<Guid> ids)
     {
         var stockIds = await database.CommercialInvoiceLines.Where(l => ids.Contains(l.InvoiceId) && l.StockDocumentId != null).Select(l => l.StockDocumentId!.Value).Distinct().ToListAsync();
         var assetSource = await (from source in database.AssetCostSources join line in database.JournalLines on source.JournalLineId equals line.Id
             join entry in database.JournalEntries on line.JournalEntryId equals entry.Id join invoice in database.CommercialInvoices on entry.VoucherId equals invoice.VoucherId
             where source.CompanyId == companyId && ids.Contains(invoice.Id) select source.Id).AnyAsync();
         if (assetSource || await database.CommercialInvoiceLines.AnyAsync(l => ids.Contains(l.InvoiceId) && l.AccountId != null && database.LongTermAssets.Any(a => a.CompanyId == companyId && a.AssetAccountId == l.AccountId)))
-            throw new DomainException(ErrorCodes.InvalidStateTransition, "Nguồn mua đã vốn hóa tài sản/CCDC: cần quy trình điều chỉnh nguyên giá riêng; không tự đưa CKTM vào giá vốn.");
-        if (stockIds.Count == 0) return;
+            return "Nguồn mua đã vốn hóa tài sản/CCDC: cần quy trình điều chỉnh nguyên giá riêng; không tự đưa CKTM vào giá vốn.";
+        if (stockIds.Count == 0) return null;
         var receipts = await database.StockDocuments.Where(d => stockIds.Contains(d.Id)).Select(d => new { d.PostingDate, d.WarehouseId }).ToListAsync();
         var first = receipts.Min(d => d.PostingDate); var warehouses = receipts.Select(d => d.WarehouseId).ToList();
         var items = await database.StockDocumentLines.Where(l => stockIds.Contains(l.DocumentId)).Select(l => l.ItemId).Distinct().ToListAsync();
@@ -131,11 +140,19 @@ public sealed partial class DiscountAgreementService
         uses.AddRange(await (from material in database.AssetRepairMaterials join doc in database.StockDocuments on material.StockDocumentId equals doc.Id
             where material.CompanyId == companyId && doc.Status == Hak.Domain.Inventory.StockDocumentStatus.Posted && doc.PostingDate >= first
                 && items.Contains(material.ItemId) select new { doc.Id, doc.WarehouseId }).ToListAsync());
-        // Xuất ở chính kho nhập: chặn như cũ. Xuất ở kho khác: chỉ chặn khi đúng hàng của phiếu nhập này đã chuyển sang rồi mới xuất (GV-B), hàng khác nguồn thì không liên quan.
-        var elsewhere = uses.Where(u => !warehouses.Contains(u.WarehouseId)).Select(u => u.Id).ToHashSet();
-        var blocked = uses.Any(u => warehouses.Contains(u.WarehouseId))
-            || (elsewhere.Count > 0 && (await stock.IssuingDocumentsAsync(companyId, stockIds)).Overlaps(elsewhere));
-        if (blocked) throw new DomainException(ErrorCodes.InvalidStateTransition, "Vật tư nguồn đã dùng cho sản xuất/sửa chữa tài sản (kể cả sau khi chuyển kho): cần phân bổ lại dở dang, giá thành hoặc tài sản riêng; không tự dồn chênh lệch CKTM vào giá vốn.");
+        const string used = "Vật tư nguồn đã dùng cho sản xuất/sửa chữa tài sản (kể cả sau khi chuyển kho): cần phân bổ lại dở dang, giá thành hoặc tài sản riêng; không tự dồn chênh lệch CKTM vào giá vốn.";
+        // Lệnh sản xuất, sửa chữa xuất ở chính kho nhập: chặn như cũ, không cần theo hàng.
+        if (uses.Any(u => warehouses.Contains(u.WarehouseId))) return used;
+        // Còn lại chỉ tính khi đúng hàng của phiếu nhập này đã vào phiếu đó: lệnh ở kho khác, phiếu ghi thẳng tài khoản chi phí sản xuất, phiếu đã lên nguyên giá thẻ tài sản.
+        var production = await Rules.ClosingService.ProductionAccountsAsync(database, companyId);
+        var posted = from line in database.StockDocumentLines join doc in database.StockDocuments on line.DocumentId equals doc.Id
+                     where doc.CompanyId == companyId && doc.Type == Hak.Domain.Inventory.StockDocumentType.Issue && doc.Status == Hak.Domain.Inventory.StockDocumentStatus.Posted && doc.PostingDate >= first && items.Contains(line.ItemId)
+                     select new { doc.Id, doc.VoucherId, line.CounterAccountId };
+        var suspects = uses.Select(u => u.Id).ToHashSet();
+        suspects.UnionWith(await posted.Where(p => p.CounterAccountId != null && production.Contains(p.CounterAccountId.Value)).Select(p => p.Id).Distinct().ToListAsync());
+        suspects.UnionWith(await (from p in posted join entry in database.JournalEntries on p.VoucherId equals entry.VoucherId join line in database.JournalLines on entry.Id equals line.JournalEntryId
+                                  join source in database.AssetCostSources on line.Id equals source.JournalLineId select p.Id).Distinct().ToListAsync());
+        return suspects.Count > 0 && (await stock.IssuingDocumentsAsync(companyId, stockIds, suspects)).Overlaps(suspects) ? used : null;
     }
 
     public async Task<DiscountAgreementRun> AmendAsync(SessionContext ctx, Guid id, long rowVersion, Guid previousRunId, string sourceHash,

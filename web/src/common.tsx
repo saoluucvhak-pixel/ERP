@@ -14,7 +14,8 @@ import { LegalHead, Signs } from './printdoc'
 import { PrintedAt } from './printedat'
 import { hasLongWord, planTable, type TablePlan } from './printlayout'
 import { exportFileName } from './exportfile'
-import { downloadReport, exportText, type Cell, type Column, type Section } from './xlsx'
+import { exportText, type Cell, type Column, type Section } from './cells'
+import { loadPart } from './loadpart'
 
 /**
  * Thanh trạng thái của chứng từ (kiểu Odoo): các bước theo thứ tự, bước hiện tại tô đậm, các bước đã qua đánh dấu; trạng thái dừng ngoài luồng
@@ -72,6 +73,7 @@ export function ExportButton({ fileName, sheet, columns, rows, disabled, title, 
   // Tải đủ dòng trước, rồi máy chủ kiểm quyền và ghi nhật ký ngay trước khi tạo tệp; bị từ chối, đổi công ty hoặc mất kết nối thì không có tệp.
   const exportXlsx = () => run(async () => {
     setInfo('')
+    const { downloadReport } = await loadPart(import('./xlsx'))   // tải trước khi xin phép, để tải hỏng thì máy chủ không ghi nhật ký một lần xuất không có tệp
     const d = load ? await load() : { rows: fetchRows ? await fetchRows() : rows, totals }
     const head = await post<{ companyCode: string; companyName: string; taxCode: string | null }>('/exports', { fileName, sheet, rows: d.rows.length + (sections ?? []).reduce((n, s) => n + s.rows.length, 0), sensitive })
     const file = exportFileName(head.companyCode, fileName, status)

@@ -226,7 +226,7 @@ public sealed partial class DiscountAgreementService
         }
     }
 
-    internal static async Task CheckSettlementVoucherAsync(HakDbContext database, Voucher voucher, List<ValidationError> errors)
+    internal static async Task CheckSettlementVoucherAsync(HakDbContext database, Inventory.StockService stock, Voucher voucher, List<ValidationError> errors)
     {
         if (!Guid.TryParse(voucher.SourceId, out var runId)) { errors.Add(new(ErrorCodes.ValidationFailed, "Nguồn chứng từ CKTM không hợp lệ.")); return; }
         var run = await database.DiscountAgreementRuns.AsNoTracking().FirstOrDefaultAsync(r => r.Id == runId && r.CompanyId == voucher.CompanyId);
@@ -238,6 +238,9 @@ public sealed partial class DiscountAgreementService
         if (voucher.PostingDate != snapshot.VoucherPostingDate || voucher.Lines.Any(l => l.ForeignCurrency is not null)
             || expected.Count != actual.Count || expected.Any(kv => !actual.TryGetValue(kv.Key, out var amount) || amount != kv.Value))
             errors.Add(new(ErrorCodes.ValidationFailed, "Chứng từ CKTM bị đổi tài khoản/số tiền/ngày so với quyết toán đã lưu."));
+        // Bổ sung / thu hồi chiều mua: hàng có thể đã vào sản xuất sau khi lập nháp, nên kiểm lại như khi ghi sổ bằng hóa đơn.
+        if (run.ParentRunId is not null && snapshot.Policy.Kind == InvoiceKind.Purchase && await PurchaseDestinationProblemAsync(database, stock, run.CompanyId, snapshot.Sources.Select(x => x.InvoiceId).Distinct().ToList()) is { } used)
+            errors.Add(new(ErrorCodes.InvalidStateTransition, used));
         // Số đã trích trước dùng để bù trừ trong chứng từ phải còn đúng khi ghi sổ (trích trước bị đảo hoặc có thêm sau khi lập nháp ⇒ sai giảm trừ doanh thu và TK phải trả chiết khấu).
         if (run.ParentRunId is null)
         {

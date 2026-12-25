@@ -7,6 +7,7 @@ export interface PasteColumn {
   /** code: đối chiếu mã trong danh mục, giữ nguyên số 0 đầu; money: số tiền, dấu chấm nhóm ba là ngăn nghìn; quantity: số lượng hoặc đơn giá ngoại tệ, "1.500" phải hỏi; rate: phần trăm, trống = không chịu thuế; text: chữ. */
   kind: 'code' | 'money' | 'quantity' | 'rate' | 'text'
   codes?: { id: string; code: string; name?: string; isActive?: boolean }[]
+  /** Mỗi giá trị chỉ được một dòng (kiểm kê: một vật tư một số đếm); dòng lặp báo lỗi, không tự cộng. */ unique?: boolean
 }
 export interface PasteCell { text: string; /** Giá trị đưa vào biểu mẫu: ID danh mục, chuỗi số đã định dạng, hoặc chữ. */ value: string; error?: string; /** "1.500": có hai cách hiểu, cần người dùng chọn cho cả bảng. */ dotted?: boolean }
 /** Cách hiểu dấu chấm trong các ô dạng "1.500" của lần dán: ngăn nghìn hay thập phân. */
@@ -44,6 +45,15 @@ export function readPaste(text: string, columns: PasteColumn[], dots?: DotMeanin
     const cells = Object.fromEntries(columns.map((c, i) => [c.key, readCell(c, pos[i] < 0 ? '' : r[pos[i]] ?? '', dots)]))
     return { no: n + 1, cells, error: Object.values(cells).some(x => x.error) }
   })
+  for (const c of columns.filter(c => c.unique)) {
+    const first = new Map<string, number>()
+    for (const r of rows) {
+      const cell = r.cells[c.key], seen = first.get(cell.value)
+      if (cell.error || !cell.value) continue
+      if (seen === undefined) first.set(cell.value, r.no)
+      else { r.cells[c.key] = { ...cell, error: `lặp lại dòng ${seen}` }; r.error = true }
+    }
+  }
   return { rows, mapped, missing }
 }
 /** Excel luôn dán bằng ký tự tab: không đoán dấu phân cách, để "1.234,5" không bị cắt ở dấu phẩy. */

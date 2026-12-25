@@ -26,6 +26,8 @@ import { Who, who } from './approval'
 import { QtyInput } from './QtyInput'
 import { enterMoves } from './enternav'
 import { PasteLines } from './PasteLines'
+import { applyCount, type CountRow } from './stockcount'
+import { confirmStockNotDuplicate } from './suspects'
 import type { PasteColumn } from './pastetable'
 
 interface Warehouse { id: string; code: string; name: string; policies: { method: string; effectiveFrom: string }[] }
@@ -216,6 +218,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
       lines: lines.map((l, i) => ({ itemId: l.itemId, quantity: parsed[i].q, amount: parsed[i].a, counterAccountId: type === 'Transfer' ? null : l.counterAccountId || null, description: l.note ?? null,
         orderId: type !== 'Transfer' && l.orderLine ? l.orderLine.split(':')[0] : null, orderLineNo: type !== 'Transfer' && l.orderLine ? Number.parseInt(l.orderLine.split(':')[1], 10) : null })),
     }
+    if (!await confirmStockNotDuplicate(body, was?.id)) return
     const d = was ? await put<StockDoc>(`/stock-documents/${was.id}?rowVersion=${was.rowVersion}`, body) : await post<StockDoc>('/stock-documents', body)
     setInfo(`${was ? 'Đã lưu sửa đổi' : 'Đã lập'} ${TYPE_VI[d.type]} ${d.number} (Nháp). ${Who()} có quyền ghi sổ sẽ ghi sổ phiếu.`)
     if (was) reset()
@@ -336,11 +339,11 @@ function StockDocDetail({ doc: d, warehouses, items, accounts }: { doc: StockDoc
  * Kiểm kê kho: tồn sổ sách theo ngày ↔ số lượng thực tế; chênh lệch sinh phiếu nhập (thừa, nhập giá trị) và phiếu xuất (thiếu, hệ thống tính giá)
  * ở trạng thái Nháp, TK đối ứng do người dùng chọn (không tự gán tài khoản xử lý chênh lệch).
  */
-interface CountRow { itemId: string; code: string; name: string; unit: string; bookQty: string; actual: string; surplusValue: string }
 
 function StockCount() {
   const { accounts } = useCatalog()
-  const { warehouses } = useStockCatalog()
+  const { warehouses, items } = useStockCatalog()
+  const [loads, setLoads] = useState(0)   // mỗi lần lấy lại tồn thì bỏ nút hoàn tác dán cũ, vì bảng trước đó mang tồn của lần trước
   const [warehouseId, setWarehouseId] = useState('')
   const [date, setDate] = useState(today())
   const [rows, setRows] = useState<CountRow[] | null>(null)
@@ -357,8 +360,13 @@ function StockCount() {
     const typed = new Map((rows ?? []).map(r => [r.itemId, r]))
     setRows(s.map(r => ({ itemId: r.itemId, code: r.itemCode, name: r.itemName, unit: r.unit, bookQty: r.closingQty, actual: typed.get(r.itemId)?.actual ?? '', surplusValue: typed.get(r.itemId)?.surplusValue ?? '' })))
     setLoadedDate(date)
+    setLoads(n => n + 1)
     setInfo('')
   })
+  const pasteColumns = useMemo<PasteColumn[]>(() => [
+    { key: 'item', label: 'Mã vật tư', aliases: ['ma hang', 'vat tu', 'ma'], kind: 'code', codes: items.map(({ id, code, name }) => ({ id, code, name })), unique: true }, { key: 'actual', label: 'Thực tế', aliases: ['so luong', 'so luong thuc te', 'sl thuc te', 'kiem ke', 'sl'], kind: 'quantity' },
+    { key: 'value', label: 'Giá trị nhập (nếu thừa)', aliases: ['gia tri', 'thanh tien'], kind: 'money', optional: true }], [items])
+  const undo = useRef<CountRow[]>([])
   const upd = (i: number, p: Partial<CountRow>) => setRows(rs => rs && rs.map((r, j) => (j === i ? { ...r, ...p } : r)))
   const diff = (r: CountRow) => { const a = parseMoney(r.actual); return a == null ? null : addMoney([a, '-' + r.bookQty]) }
   const counted = (rows ?? []).filter(r => diff(r) != null)
@@ -401,6 +409,7 @@ function StockCount() {
               <td>{d && d !== '0' && !d.startsWith('-') && <input className="num" aria-label={`Giá trị ${r.code}`} value={r.surplusValue} onChange={e => upd(i, { surplusValue: e.target.value })} />}</td></tr>) })}
             {rows.length === 0 && <tr><td colSpan={6} className="muted">Kho chưa có vật tư phát sinh đến ngày này.</td></tr>}</tbody>
         </table></div>
+        <PasteLines key={loads} columns={pasteColumns} disabled={busy || stale} onUndo={() => setRows(undo.current)} onAdd={pasted => { undo.current = rows; setRows(applyCount(rows, pasted, items)) }} />
         <div className="form-row" style={{ marginTop: 8 }}>
           <label>TK đối ứng hàng thừa<AccountSelect accounts={accounts} value={surplusAcc} onChange={setSurplusAcc} ariaLabel="TK hàng thừa" /></label>
           <label>TK đối ứng hàng thiếu<AccountSelect accounts={accounts} value={shortAcc} onChange={setShortAcc} ariaLabel="TK hàng thiếu" /></label>

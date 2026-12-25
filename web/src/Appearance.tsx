@@ -1,17 +1,8 @@
-import { useState } from 'react'
 import { Modal } from './common'
 import { MODES, PHOTOS, SKINS, lookAttributes, setLook, systemDark, useLook, type Skin } from './theme'
 
-/** Nút mở hộp chọn giao diện. Đổi là thấy ngay và được lưu ngay trên máy này. */
-export function AppearanceButton({ className }: { className?: string }) {
-  const [open, setOpen] = useState(false)
-  return <>
-    <button type="button" className={className} onClick={() => setOpen(true)}>Giao diện</button>
-    {open && <AppearanceDialog onClose={() => setOpen(false)} />}
-  </>
-}
-
-function AppearanceDialog({ onClose }: { onClose: () => void }) {
+/** Hộp chọn giao diện. Đổi là thấy ngay và được lưu ngay trên máy này. */
+export function AppearanceDialog({ onClose }: { onClose: () => void }) {
   const look = useLook()
   const current = SKINS.find(s => s.key === look.skin)!
   const option = (s: Skin) => (

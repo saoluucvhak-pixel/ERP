@@ -1,4 +1,4 @@
-import { AppearanceButton } from './Appearance'
+import { AppearanceButton } from './DialogButton'
 import { mobileCode } from './mobileroute'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, get, post } from './api'

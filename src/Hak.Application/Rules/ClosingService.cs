@@ -214,6 +214,16 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
         return (accounts.Keys.ToHashSet(), pending);
     }
 
+    /// <summary>Mọi tài khoản mà ghi vào là đã thành chi phí sản xuất: dở dang của các đối tượng giá thành và các tài khoản tập hợp (621, 622, 627) theo quy tắc chuyển đang hiệu lực.</summary>
+    internal static async Task<HashSet<Guid>> ProductionAccountsAsync(HakDbContext db, Guid companyId)
+    {
+        var wip = await WipAccountsAsync(db, companyId);
+        if (wip.Count == 0) return wip;
+        var steps = await db.ClosingRuleSets.AsNoTracking().Where(r => r.CompanyId == companyId && r.Status == RuleStatus.Active).SelectMany(r => r.Steps).Where(x => wip.Contains(x.TargetAccountId)).ToListAsync();
+        wip.UnionWith((await SourceAccountsAsync(db, companyId, steps)).Keys);
+        return wip;
+    }
+
     private static async Task<HashSet<Guid>> WipAccountsAsync(HakDbContext db, Guid companyId)
         => (await db.CostObjects.AsNoTracking().Where(o => o.CompanyId == companyId).Select(o => o.WipAccountId).ToListAsync()).ToHashSet();
 

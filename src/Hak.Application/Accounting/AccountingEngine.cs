@@ -481,7 +481,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
         if (v.SourceSystem == Hak.Application.Fx.FxPaymentService.Source || (v.SourceSystem == Hak.Application.Trade.PaymentDiscountService.Source && v.SourceId?.StartsWith("FX:", StringComparison.Ordinal) == true))
             await Hak.Application.Fx.FxPaymentService.CheckVoucherAsync(db, v, errors);
         if (v.SourceSystem == Hak.Application.Trade.DiscountAgreementService.VoucherSource)
-            await Hak.Application.Trade.DiscountAgreementService.CheckSettlementVoucherAsync(db, v, errors);
+            await Hak.Application.Trade.DiscountAgreementService.CheckSettlementVoucherAsync(db, new Hak.Application.Inventory.StockService(db, this, audit, clock), v, errors);
         // Chứng từ kết chuyển cuối kỳ: phải khớp số dư tập nguồn HIỆN TẠI ở mọi bước gửi duyệt / duyệt / ghi sổ (biến động sau khi tạo nháp bị phát hiện).
         if (v.SourceSystem is Hak.Application.Rules.ClosingService.SourceSystem or Hak.Application.Rules.ClosingService.ProductionSourceSystem)
             await Hak.Application.Rules.ClosingService.CheckVoucherAsync(db, v, errors);

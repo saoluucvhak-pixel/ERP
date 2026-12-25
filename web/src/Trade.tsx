@@ -18,6 +18,7 @@ import { enterMoves } from './enternav'
 import { Uninvoiced } from './Uninvoiced'
 import { AdjustDraft } from './AdjustDraft'
 import { PasteLines } from './PasteLines'
+import { confirmInvoiceNotDuplicate } from './suspects'
 import type { PasteColumn, PasteRow } from './pastetable'
 
 /** Dòng hóa đơn gốc và các dòng phiếu trả hàng chưa dùng, do máy chủ ghép (GET /invoices/{id}/return-options). */
@@ -191,6 +192,7 @@ export function TradeView() {
     }
     try {
       const was = editing
+      if (!await confirmInvoiceNotDuplicate(body, was?.id)) return
       const inv = was ? await put<Invoice>(`/invoices/${was.id}?rowVersion=${was.rowVersion}`, body) : await post<Invoice>('/invoices', body)
       setInfo(`${was ? 'Đã lưu sửa đổi' : 'Đã lập'} ${inv.number} (Nháp): tiền hàng ${formatMoney(inv.total)}${inv.tradeDiscount && inv.tradeDiscount !== '0' ? ` (sau chiết khấu thương mại ${formatMoney(inv.tradeDiscount)})` : ''}, thuế ${formatMoney(inv.vat)}. ${Who()} có quyền ghi sổ sẽ ghi sổ.`)
       if (was) reset()

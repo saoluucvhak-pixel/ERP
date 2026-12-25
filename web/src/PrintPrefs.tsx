@@ -11,13 +11,8 @@ import { choiceOf, FONT_SIZES, mergeChoice, type PrintChoice } from './printchoi
 interface Row { kind: string; name: string; company: PrintLayout; companyName: string; mine: PrintChoice }
 const PAGES = { auto: 'Tự chọn', portrait: 'Dọc', landscape: 'Ngang' }, COLORS = { mono: 'Đen trắng', brand: 'Tiêu đề xanh đậm' }
 
-/** Nút mở tùy chọn in của riêng người đang đăng nhập tại công ty đang mở. */
-export function PrintPrefsButton() {
-  const [open, setOpen] = useState(false)
-  return <><button type="button" onClick={() => setOpen(true)}>Tùy chọn in</button>{open && <PrintPrefs onClose={() => setOpen(false)} />}</>
-}
-
-function PrintPrefs({ onClose }: { onClose: () => void }) {
+/** Tùy chọn in của riêng người đang đăng nhập tại công ty đang mở. */
+export function PrintPrefs({ onClose }: { onClose: () => void }) {
   const [rows, setRows] = useState<Row[]>([])
   const [kind, setKind] = useState('')
   const [choice, setChoice] = useState<PrintChoice>(choiceOf({}))

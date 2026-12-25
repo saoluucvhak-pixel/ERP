@@ -113,6 +113,9 @@ public static class InventoryEndpoints
         // Giá trị từng dòng theo sổ kho (phiếu xuất không mang giá trị nhập tay): null = chưa tính giá.
         api.MapGet("/stock-documents/{id:guid}/values", async (HttpContext http, Guid id, StockService s) => Results.Ok(await s.DocumentValuesAsync(await http.SessionAsync(), id)));
         api.MapPost("/stock-documents", async (HttpContext http, StockDocumentInput r, StockService s) => Results.Ok(Dto(await s.CreateDocumentAsync(await http.SessionAsync(), r))));
+        // Hỏi trước khi lưu: có phiếu nào cùng nội dung chưa (POST vì mang theo nội dung phiếu; không ghi gì).
+        api.MapPost("/stock-documents/suspects", async (HttpContext http, StockDocumentInput r, StockService s, Guid? excludeId) =>
+            Results.Ok(await s.SuspectsAsync(await http.SessionAsync(), r, excludeId)));
         api.MapPut("/stock-documents/{id:guid}", async (HttpContext http, Guid id, long rowVersion, StockDocumentInput r, StockService s) => Results.Ok(Dto(await s.UpdateDraftAsync(await http.SessionAsync(), id, rowVersion, r))));
         // Kiểm kê: phiếu hàng thừa và phiếu hàng thiếu lập trong một giao dịch.
         api.MapPost("/stock-documents/count-adjustment", async (HttpContext http, StockCountAdjustmentInput r, StockService s) =>

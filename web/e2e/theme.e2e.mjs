@@ -11,6 +11,7 @@ test('Chọn Kính Lục và ảnh rừng thông: đổi ngay, còn nguyên sau 
   await page.emulateMedia({ colorScheme: 'light' })
   assert.deepEqual(await attributes(page), { skin: 'macdinh', theme: 'light' })
   await page.click('.sidebar button:has-text("Giao diện")')
+  await visible(page, '.skin-option')     // hộp Giao diện chỉ tải khi bấm
   assert.equal(await page.locator('.skin-option').count(), 11, 'kiểu phẳng không hiện phần chọn ảnh')
   await pick(page, 'Kính Lục')
   await pick(page, 'Rừng thông')
