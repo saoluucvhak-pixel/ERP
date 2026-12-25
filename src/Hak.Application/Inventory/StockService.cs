@@ -42,7 +42,9 @@ public sealed record StockCardRow(DateOnly Date, string DocumentNumber, string? 
 /// Rounding = giá trị ghi sổ − lượng × cơ sở giá trị ÷ cơ sở lượng.</summary>
 public sealed record IssueCostExplanation(string DocumentNumber, int LineNo, string ItemCode, string Unit, string WarehouseCode, CostingMethod Method, decimal Quantity, decimal? Value,
     decimal BaseQuantity, decimal BaseValue, decimal? UnitCost, decimal Rounding, IReadOnlyList<IssueLayer> Layers, Guid? CostingRunId, Guid? VoucherId, string? VoucherNumber);
-/// <summary>Hàng cùng kho, cùng mặt hàng xuất sau một phiếu nhập đã đi đâu: tài khoản đối ứng, hoặc điều chuyển sang kho khác (AccountCode null).</summary>
+/// <summary>Phần chênh giá vào tồn kho của một kho. <c>Moved</c>: hàng đã chuyển từ kho nhập sang.</summary>
+public sealed record PriceDifferenceStock(string WarehouseCode, decimal Quantity, decimal Amount, bool Moved);
+/// <summary>Phần hàng của một phiếu nhập đã xuất hẳn đi đâu, theo tài khoản đối ứng.</summary>
 public sealed record IssueDestination(string? AccountCode, string Name, decimal Quantity);
 public sealed record IssueLayer(string? ReceiptNumber, DateOnly? ReceiptDate, decimal Quantity, decimal Value);
 
@@ -725,44 +727,113 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
         });
     }
 
-    /// <summary>How a purchase price difference on a posted receipt line splits between stock still on hand and goods already issued.</summary>
-    public sealed record PriceDifferenceSplit(Guid ReceiptMovementId, decimal ReceiptQuantity, decimal QuantityInStock, decimal InStockPart, decimal IssuedPart, CostingMethod Method);
+    /// <summary>
+    /// How a purchase price difference on a posted receipt line splits between stock still on hand and goods already issued.
+    /// <c>Stock</c>: phần còn tồn nằm ở từng lô: kho nhập và các kho hàng đã chuyển sang (GV-B, chị chốt 25/12/2026).
+    /// </summary>
+    public sealed record PriceDifferenceSplit(Guid ReceiptMovementId, decimal ReceiptQuantity, decimal QuantityInStock, decimal InStockPart, decimal IssuedPart, CostingMethod Method,
+        IReadOnlyList<PriceDifferenceStock> Stock);
 
     /// <summary>
-    /// Splits <paramref name="difference"/> (invoice value − receipt value) by the quantity of this receipt still in stock:
+    /// Splits <paramref name="difference"/> (invoice value − receipt value) by the quantity of this receipt still in stock, theo hàng qua mọi lần chuyển kho:
     /// FIFO uses the receipt's own remaining layer; average methods use <see cref="CostingCalculator.AverageRemaining"/>. Every movement up to now counts
     /// (goods issued after the invoice date no longer carry value on the stock ledger). Phiếu xuất kho bình quân cuối tháng còn chờ giá trong kỳ của <paramref name="date"/> trở đi chưa mang giá trị nào:
     /// lần tính giá tháng sẽ chia cả phần chênh lệch này cho nó, nên ở đây nó chưa phải hàng đã xuất. Read-only: used for the warning shown before posting and by the posting itself.
     /// </summary>
     public async Task<PriceDifferenceSplit> PriceDifferenceSplitAsync(Guid companyId, Guid receiptDocumentId, int lineNo, decimal difference, DateOnly date)
+        => (await SplitAsync(companyId, receiptDocumentId, lineNo, difference, date)).Split;
+
+    private async Task<(PriceDifferenceSplit Split, List<(LotShare Share, decimal Amount)> Parts)> SplitAsync(Guid companyId, Guid receiptDocumentId, int lineNo, decimal difference, DateOnly date)
     {
         var mv = await db.StockMovements.AsNoTracking().SingleAsync(m => m.CompanyId == companyId && m.DocumentId == receiptDocumentId && m.LineNo == lineNo && m.Quantity > 0);
-        var method = await MethodForAsync(companyId, mv.WarehouseId, mv.MovementDate);
-        var inStock = await InStockQuantityAsync(companyId, mv, null, await PeriodStartAsync(companyId, date));
+        var trace = await TraceAsync(companyId, mv, mv.Quantity, mv.Sequence, await PeriodStartAsync(companyId, date));
         var dp = await DecimalsAsync(await db.Companies.AsNoTracking().FirstAsync(c => c.Id == companyId));
-        var part = inStock == mv.Quantity ? difference : MoneyMath.Round(difference * inStock / mv.Quantity, dp);
-        return new PriceDifferenceSplit(mv.Id, mv.Quantity, inStock, part, difference - part, method);
+        var parts = trace.Allocate(difference, dp);
+        var ids = trace.Held.Select(h => h.Lot.WarehouseId).ToList();
+        var codes = await db.Warehouses.AsNoTracking().Where(w => ids.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.Code);
+        var inStock = parts.Sum(p => p.Amount);
+        var split = new PriceDifferenceSplit(mv.Id, mv.Quantity, trace.QuantityInStock, inStock, difference - inStock, await MethodForAsync(companyId, mv.WarehouseId, mv.MovementDate),
+            parts.GroupBy(p => p.Share.Lot.WarehouseId).Select(g => new PriceDifferenceStock(codes[g.Key], g.Sum(p => p.Share.Quantity), g.Sum(p => p.Amount), g.Key != mv.WarehouseId)).ToList());
+        return (split, parts);
     }
 
     /// <summary>
-    /// Writes the inventory part of a purchase price difference as a value-only adjustment of the receipt layer, dated
-    /// <paramref name="date"/>. Called inside the invoice-posting transaction; the GL entry is booked by the invoice.
+    /// Writes the inventory part of a purchase price difference as value-only adjustments of the lots that hold the goods now, dated
+    /// <paramref name="date"/>. Called inside the invoice-posting transaction; the GL entry is booked by the invoice (chuyển kho không đổi tài khoản tồn kho nên tổng là đủ).
     /// </summary>
     internal async Task<PriceDifferenceSplit> AdjustReceiptValueAsync(SessionContext ctx, Guid receiptDocumentId, int lineNo, decimal difference, DateOnly date,
         Guid sourceInvoiceId, string reason)
     {
-        var split = await PriceDifferenceSplitAsync(ctx.CompanyId, receiptDocumentId, lineNo, difference, date);
+        var (split, parts) = await SplitAsync(ctx.CompanyId, receiptDocumentId, lineNo, difference, date);
         if (split.InStockPart == 0) return split;
-        var mv = await db.StockMovements.AsNoTracking().SingleAsync(m => m.Id == split.ReceiptMovementId);
-        await GuardCostedAsync(ctx.CompanyId, mv.WarehouseId, date);
         await RequireOpenPeriodAsync(ctx.CompanyId, date);
+        foreach (var (share, amount) in parts.Where(p => p.Amount != 0))
+            await AddValueAdjustmentAsync(ctx, share.Lot, amount, date, sourceInvoiceId, reason, share.LotRemaining);
+        return split;
+    }
+
+    /// <summary>Ghi một điều chỉnh giá trị vào lô. Hàng về kho sau ngày ghi (chuyển kho kỳ sau) thì điều chỉnh thuộc kỳ hàng về, nên kỳ phải còn chưa tính giá là kỳ đó.</summary>
+    private async Task AddValueAdjustmentAsync(SessionContext ctx, StockMovement lot, decimal value, DateOnly date, Guid sourceId, string reason, decimal? lotRemaining)
+    {
+        await GuardCostedAsync(ctx.CompanyId, lot.WarehouseId, CostedOn(date, lot.MovementDate));
         db.StockValueAdjustments.Add(new StockValueAdjustment
         {
-            Id = Ids.New(), CompanyId = ctx.CompanyId, WarehouseId = mv.WarehouseId, ItemId = mv.ItemId, TargetMovementId = mv.Id,
-            Sequence = await MaxSequenceAsync(ctx.CompanyId) + 1, AdjustmentDate = date, Value = split.InStockPart, SourceInvoiceId = sourceInvoiceId,
-            QuantityInStock = split.QuantityInStock, Reason = reason, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
+            Id = Ids.New(), CompanyId = ctx.CompanyId, WarehouseId = lot.WarehouseId, ItemId = lot.ItemId, TargetMovementId = lot.Id,
+            Sequence = await MaxSequenceAsync(ctx.CompanyId) + 1, AdjustmentDate = date, Value = value, SourceInvoiceId = sourceId,
+            QuantityInStock = lotRemaining, Reason = reason, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
         });
-        return split;
+    }
+
+    /// <summary>Ngày một điều chỉnh giá trị có hiệu lực khi tính giá bình quân tháng: không sớm hơn ngày lô hàng về kho.</summary>
+    private static DateOnly CostedOn(DateOnly adjusted, DateOnly arrived) => adjusted > arrived ? adjusted : arrived;
+
+    // ------------------------------------------------------------------ theo hàng của một lô qua các kho
+
+    /// <summary>Phần hàng đang theo dõi còn nằm trong một lô. <c>LotRemaining</c>: cả lô còn bao nhiêu, gồm hàng của phiếu nhập khác đã trộn vào khi chuyển kho.</summary>
+    private sealed record LotShare(StockMovement Lot, decimal Quantity, decimal LotRemaining);
+
+    private sealed record LotTrace(decimal Total, List<LotShare> Held, List<(StockMovement Movement, decimal Quantity)> Issued)
+    {
+        /// <summary>Không có hàng nào xuất hẳn thì lấy đúng số gốc, bỏ phần lẻ do làm tròn từng lô.</summary>
+        public decimal QuantityInStock { get; } = Held.Sum(h => h.Quantity) is var q && Issued.Count == 0 && Math.Abs(Total - q) <= 0.0001m * Held.Count ? Total : Math.Min(q, Total);
+
+        /// <summary>Phần của một số tiền thuộc hàng còn tồn, chia cho từng lô theo lượng; phần còn lại là của hàng đã xuất.</summary>
+        public List<(LotShare Share, decimal Amount)> Allocate(decimal amount, int decimals)
+        {
+            if (Held.Count == 0) return [];
+            var stock = QuantityInStock == Total ? amount : MoneyMath.Round(amount * QuantityInStock / Total, decimals);
+            var parts = Production.ProductionCostService.Spread(stock, Held.Select(h => h.Quantity).ToList(), decimals);
+            return Held.Select((h, i) => (h, parts[i])).ToList();
+        }
+    }
+
+    /// <summary>
+    /// Theo <paramref name="quantity"/> của một lô từ sau số thứ tự <paramref name="after"/>: hàng chuyển kho thì theo tiếp sang lô ở kho nhận (trộn với hàng khác trong lô thì chia theo tỷ lệ),
+    /// hàng xuất hẳn thì vào <c>Issued</c>. Lô ở kho nhận luôn ghi sau nên xét theo số thứ tự, mỗi lô một lần, kể cả khi hàng đi vòng về kho cũ.
+    /// </summary>
+    private async Task<LotTrace> TraceAsync(Guid companyId, StockMovement lot, decimal quantity, long after, DateOnly? pendingFrom)
+    {
+        var queue = new SortedDictionary<long, (StockMovement Lot, decimal Share, decimal Size)> { [lot.Sequence] = (lot, quantity, quantity) };
+        var held = new List<LotShare>();
+        var issued = new List<(StockMovement, decimal)>();
+        while (queue.Count > 0)
+        {
+            var (seq, (current, share, size)) = queue.First();
+            queue.Remove(seq);
+            decimal Mine(decimal q) => share == size ? q : q * share / size;
+            var remaining = Math.Min(await InStockQuantityAsync(companyId, current, null, pendingFrom), size);
+            if (MoneyMath.Round(Mine(remaining), MoneyMath.StorageScale) is > 0 and var mine) held.Add(new LotShare(current, mine, remaining));
+            var taken = (await ConsumedByAsync(companyId, current, pendingFrom)).Where(t => t.Movement.Sequence > after).ToList();
+            var docs = taken.Where(t => t.Movement.CounterAccountId is null).Select(t => t.Movement.DocumentId).Distinct().ToList();
+            var arrivals = docs.Count == 0 ? [] : (await db.StockMovements.AsNoTracking()
+                .Where(m => m.CompanyId == companyId && docs.Contains(m.DocumentId) && m.Quantity > 0 && m.ReversesMovementId == null).ToListAsync()).ToDictionary(m => (m.DocumentId, m.LineNo));
+            foreach (var (m, q) in taken)
+            {
+                if (!arrivals.TryGetValue((m.DocumentId, m.LineNo), out var arrival)) { issued.Add((m, Mine(q))); continue; }
+                queue[arrival.Sequence] = (arrival, Mine(q) + (queue.TryGetValue(arrival.Sequence, out var before) ? before.Share : 0), arrival.Quantity);
+            }
+        }
+        return new LotTrace(quantity, held, issued);
     }
 
     /// <summary>Phần giá trị của một hóa đơn bị đảo mà hàng đã xuất ra khỏi kho: kế toán chuyển từ tồn kho sang giá vốn.</summary>
@@ -781,31 +852,30 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
         var groups = originals.GroupBy(a => (a.WarehouseId, a.ItemId, a.TargetMovementId)).Where(g => g.Sum(a => a.Value) != 0).ToList();
         if (groups.Count == 0) return [];
         await RequireOpenPeriodAsync(ctx.CompanyId, date);
-        var seq = await MaxSequenceAsync(ctx.CompanyId);
         var dp = await DecimalsAsync(await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId));
         var periodStart = await PeriodStartAsync(ctx.CompanyId, date);
         var shifts = new List<RepriceShift>();
+        var back = new Dictionary<Guid, (StockMovement Lot, decimal Value)>();
         foreach (var g in groups)
         {
             var booked = g.Sum(a => a.Value);
-            await GuardCostedAsync(ctx.CompanyId, g.Key.WarehouseId, date);
-            // Mỗi điều chỉnh đã được chia theo số lượng còn trong kho LÚC ghi sổ; nay chỉ phần thuộc số lượng còn trong kho BÂY GIỜ ở lại với hàng tồn.
+            // Mỗi điều chỉnh đã được chia theo số lượng còn trong kho LÚC ghi sổ; nay chỉ phần thuộc số lượng còn trong kho BÂY GIỜ (kho cũ và các kho hàng đã chuyển sang sau đó) ở lại với hàng tồn.
             var mv = await db.StockMovements.AsNoTracking().SingleAsync(m => m.Id == g.Key.TargetMovementId);
-            var now = await InStockQuantityAsync(ctx.CompanyId, mv, null, periodStart);
             decimal keep = 0;
             foreach (var a in g)
             {
                 var then = a.QuantityInStock ?? await InStockQuantityAsync(ctx.CompanyId, mv, a.Sequence, null);
-                keep += then == 0 ? 0 : now >= then ? a.Value : MoneyMath.Round(a.Value * now / then, dp);
-            }
-            if (keep != 0)
-                db.StockValueAdjustments.Add(new StockValueAdjustment
+                if (then == 0) continue;
+                foreach (var (share, amount) in (await TraceAsync(ctx.CompanyId, mv, then, a.Sequence, periodStart)).Allocate(a.Value, dp))
                 {
-                    Id = Ids.New(), CompanyId = ctx.CompanyId, WarehouseId = g.Key.WarehouseId, ItemId = g.Key.ItemId, TargetMovementId = g.Key.TargetMovementId,
-                    Sequence = ++seq, AdjustmentDate = date, Value = -keep, SourceInvoiceId = sourceInvoiceId, Reason = reason, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
-                });
+                    keep += amount;
+                    back[share.Lot.Id] = (share.Lot, amount + (back.TryGetValue(share.Lot.Id, out var x) ? x.Value : 0));
+                }
+            }
             if (booked - keep != 0) shifts.Add(new RepriceShift(g.Key.ItemId, booked - keep));
         }
+        foreach (var (lot, value) in back.Values.Where(x => x.Value != 0).OrderBy(x => x.Lot.Sequence))
+            await AddValueAdjustmentAsync(ctx, lot, -value, date, sourceInvoiceId, reason, null);
         return shifts;
     }
 
@@ -836,16 +906,22 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             await DecimalsAsync(await db.Companies.AsNoTracking().FirstAsync(c => c.Id == companyId)));
     }
 
-    /// <summary>Các dòng xuất đã lấy hàng của một dòng nhập và lượng đã lấy, cùng cách đếm với <see cref="PriceDifferenceSplitAsync"/>.</summary>
-    internal async Task<List<(StockMovement Movement, decimal Quantity)>> ConsumedByAsync(Guid companyId, Guid receiptMovementId, DateOnly date)
+    /// <summary>Các dòng xuất hẳn đã lấy hàng của một dòng nhập và lượng đã lấy, kể cả xuất từ kho hàng đã chuyển sang; cùng cách đếm với <see cref="PriceDifferenceSplitAsync"/>.</summary>
+    internal async Task<List<(StockMovement Movement, decimal Quantity)>> IssuedFromAsync(Guid companyId, Guid receiptMovementId, DateOnly date)
     {
         var mv = await db.StockMovements.AsNoTracking().SingleAsync(m => m.Id == receiptMovementId && m.CompanyId == companyId);
+        return (await TraceAsync(companyId, mv, mv.Quantity, mv.Sequence, await PeriodStartAsync(companyId, date))).Issued;
+    }
+
+    /// <summary>Các dòng xuất của chính kho đó (gồm chiều xuất của phiếu chuyển kho) đã lấy hàng của một lô.</summary>
+    private async Task<List<(StockMovement Movement, decimal Quantity)>> ConsumedByAsync(Guid companyId, StockMovement mv, DateOnly? pendingFrom)
+    {
         var history = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == companyId && m.WarehouseId == mv.WarehouseId && m.ItemId == mv.ItemId).OrderBy(m => m.Sequence).ToListAsync();
         IReadOnlyList<(long Sequence, decimal Quantity)> taken;
         if (await MethodForAsync(companyId, mv.WarehouseId, mv.MovementDate) != CostingMethod.Fifo)
         {
             var undone = history.Where(m => m.ReversesMovementId is not null).SelectMany(m => new[] { m.Id, m.ReversesMovementId!.Value }).ToHashSet();
-            undone.UnionWith((await PendingIssuesAsync(companyId, mv, await PeriodStartAsync(companyId, date))).Select(m => m.Id));
+            if (pendingFrom is { } from) undone.UnionWith((await PendingIssuesAsync(companyId, mv, from)).Select(m => m.Id));
             taken = CostingCalculator.AverageConsumed(history.Where(m => !undone.Contains(m.Id)).Select(m => (m.Sequence, m.Quantity)), mv.Sequence);
         }
         else
@@ -863,26 +939,18 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
         => await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == companyId && m.WarehouseId == mv.WarehouseId && m.ItemId == mv.ItemId && m.Quantity < 0 && m.MovementDate >= from
                                                              && !db.StockValuations.Any(v => v.MovementId == m.Id && v.VoidedAt == null)).ToListAsync();
 
-    /// <summary>Lượng cùng mặt hàng, cùng kho đã xuất sau <paramref name="date"/> (không tính phiếu đã đảo): phần chênh lệch giá của lượng này vào giá vốn của ngày hóa đơn, không phải kỳ xuất.</summary>
+    /// <summary>Lượng của phiếu nhập này đã xuất hẳn sau <paramref name="date"/>: phần chênh lệch giá của lượng này vào giá vốn của ngày hóa đơn, không phải kỳ xuất.</summary>
     internal async Task<decimal> IssuedAfterAsync(Guid companyId, Guid receiptMovementId, DateOnly date)
-    {
-        var mv = await db.StockMovements.AsNoTracking().SingleAsync(m => m.Id == receiptMovementId);
-        var later = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == companyId && m.WarehouseId == mv.WarehouseId && m.ItemId == mv.ItemId && m.MovementDate > date && m.Quantity < 0 && m.ReversesMovementId == null
-                                                                      && !db.StockMovements.Any(r => r.ReversesMovementId == m.Id)).Select(m => m.Quantity).ToListAsync();
-        var pending = (await PendingIssuesAsync(companyId, mv, await PeriodStartAsync(companyId, date))).Where(m => m.MovementDate > date).Sum(m => -m.Quantity);
-        return -later.Sum() - pending;
-    }
+        => MoneyMath.Round((await IssuedFromAsync(companyId, receiptMovementId, date)).Where(x => x.Movement.MovementDate > date).Sum(x => x.Quantity), MoneyMath.StorageScale);
 
-    /// <summary>Nơi nhận hàng xuất sau phiếu nhập này. Chỉ để người ghi sổ thấy: phần chênh lệch giá của hàng đã xuất vẫn vào giá vốn (chị chốt 15/10/2026), kể cả khi hàng vào sản xuất, sửa chữa hay kho khác.</summary>
+    /// <summary>Nơi nhận phần hàng của phiếu nhập này đã xuất hẳn. Chỉ để người ghi sổ thấy: phần chênh lệch giá của hàng đã xuất vẫn vào giá vốn (chị chốt 15/10/2026), kể cả khi hàng vào sản xuất hay sửa chữa.</summary>
     internal async Task<IReadOnlyList<IssueDestination>> IssueDestinationsAsync(Guid companyId, Guid receiptMovementId, DateOnly date)
     {
-        var mv = await db.StockMovements.AsNoTracking().SingleAsync(m => m.Id == receiptMovementId);
-        var pending = (await PendingIssuesAsync(companyId, mv, await PeriodStartAsync(companyId, date))).Select(m => m.Id).ToList();
-        var later = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == companyId && m.WarehouseId == mv.WarehouseId && m.ItemId == mv.ItemId && m.Sequence > mv.Sequence && m.Quantity < 0 && !pending.Contains(m.Id)
-                                                                      && m.ReversesMovementId == null && !db.StockMovements.Any(r => r.ReversesMovementId == m.Id)).Select(m => new { m.CounterAccountId, m.Quantity }).ToListAsync();
-        var ids = later.Select(m => m.CounterAccountId).OfType<Guid>().Distinct().ToList();
+        var issued = await IssuedFromAsync(companyId, receiptMovementId, date);
+        var ids = issued.Select(x => x.Movement.CounterAccountId).OfType<Guid>().Distinct().ToList();
         var accounts = await db.Accounts.AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id);
-        return later.GroupBy(m => m.CounterAccountId).Select(g => g.Key is { } id ? new IssueDestination(accounts[id].Code, accounts[id].Name, -g.Sum(m => m.Quantity)) : new IssueDestination(null, "Điều chuyển kho khác", -g.Sum(m => m.Quantity)))
+        return issued.GroupBy(x => x.Movement.CounterAccountId).Select(g => (Id: g.Key, Quantity: MoneyMath.Round(g.Sum(x => x.Quantity), MoneyMath.StorageScale))).Where(g => g.Quantity > 0)
+            .Select(g => g.Id is { } id ? new IssueDestination(accounts[id].Code, accounts[id].Name, g.Quantity) : new IssueDestination(null, "Điều chuyển kho khác", g.Quantity))
             .OrderBy(d => d.AccountCode, StringComparer.Ordinal).ToList();
     }
 
@@ -937,8 +1005,9 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             if (all.Any(m => m.MovementDate < period.StartDate && !values.ContainsKey(m.Id)))
                 throw new DomainException(ErrorCodes.CostingPending, "Còn nghiệp vụ xuất kho của kỳ trước chưa tính giá; tính giá các kỳ trước theo thứ tự.");
             var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
-            var adjustments = await db.StockValueAdjustments.AsNoTracking()
-                .Where(a => a.CompanyId == ctx.CompanyId && a.WarehouseId == warehouseId && a.AdjustmentDate <= period.EndDate).ToListAsync();
+            var adjustments = (await (from a in db.StockValueAdjustments.AsNoTracking() join m in db.StockMovements on a.TargetMovementId equals m.Id
+                                      where a.CompanyId == ctx.CompanyId && a.WarehouseId == warehouseId && a.AdjustmentDate <= period.EndDate && m.MovementDate <= period.EndDate
+                                      select new { a.ItemId, a.AdjustmentDate, m.MovementDate, a.Value }).ToListAsync()).Select(a => (a.ItemId, Date: CostedOn(a.AdjustmentDate, a.MovementDate), a.Value)).ToList();
 
             // A pending issue reversed within the same month cancels out and is not valued.
             var inPeriod = all.Where(m => m.MovementDate >= period.StartDate).ToList();
@@ -961,8 +1030,8 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                     throw new DomainException(ErrorCodes.CostingPending, "Có nghiệp vụ nhập chưa có giá trị; kiểm tra dữ liệu kho.");
 
                 // Purchase price adjustments are value-only: before the period they are part of the opening value, inside it of the receipts.
-                var adjBefore = adjustments.Where(a => a.ItemId == g.Key && a.AdjustmentDate < period.StartDate).Sum(a => a.Value);
-                var adjInside = adjustments.Where(a => a.ItemId == g.Key && a.AdjustmentDate >= period.StartDate).Sum(a => a.Value);
+                var adjBefore = adjustments.Where(a => a.ItemId == g.Key && a.Date < period.StartDate).Sum(a => a.Value);
+                var adjInside = adjustments.Where(a => a.ItemId == g.Key && a.Date >= period.StartDate).Sum(a => a.Value);
                 var issueValues = CostingCalculator.MonthlyAverage(opening.Sum(m => m.Quantity), opening.Sum(m => values[m.Id]) + adjBefore,
                     valued.Sum(m => m.Quantity), valued.Sum(m => values[m.Id]) + adjInside, pending.Select(m => -m.Quantity).ToList(), dp);
                 var item = items[g.Key];

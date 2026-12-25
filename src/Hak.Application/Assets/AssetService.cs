@@ -272,7 +272,7 @@ public sealed class AssetService(HakDbContext db, AccountingEngine engine, Audit
 
         var booked = await BookedAsync(companyId, assets.Select(a => a.Id).ToList());
         var dp = await DecimalsAsync(companyId);
-        var splits = await SplitsByAssetAsync(assets.Select(a => a.Id).ToList(), period.StartDate);
+        var shares = await ExpenseSharesAsync(companyId, assets, period, dp);
         var byUnits = assets.Where(a => a.Method == DepreciationMethod.UnitsOfProduction).Select(a => a.Id).ToList();
         var units = await UnitsThroughAsync(companyId, byUnits, period.EndDate);
         var declared = await db.AssetUsages.AsNoTracking().Where(u => byUnits.Contains(u.AssetId) && u.PeriodId == period.Id).ToDictionaryAsync(u => u.AssetId, u => u.Quantity);
@@ -285,7 +285,7 @@ public sealed class AssetService(HakDbContext db, AccountingEngine engine, Audit
             decimal? unitsNow = a.Method == DepreciationMethod.UnitsOfProduction && declared.TryGetValue(a.Id, out var q) ? q : null;
             DepreciationPreviewRow Row(decimal target, decimal amount, string? reason) => new(a.Id, a.Code, a.Name, a.Class, a.AllocationKind, a.Method, a.AllocationFrequency, a.OriginalCost, a.ResidualValue,
                 a.OpeningAccumulated, a.ScheduleBase, unitsNow, target, done, amount, a.OriginalCost - a.OpeningAccumulated - done - amount, reason,
-                amount > 0 ? ExpensePartsFor(a, amount, splits, dp).Select(p => new ExpensePart(p.AccountId, p.Label, p.Amount)).ToList() : []);
+                amount > 0 ? shares(a, amount, done) : []);
             if (a.ScheduleStartDate > period.EndDate) { rows.Add(Row(0, 0, $"Bắt đầu từ {a.ScheduleStartDate.Vn()}, sau kỳ này")); continue; }
             if (done >= a.ScheduleBase) { rows.Add(Row(a.ScheduleBase, 0, "Đã phân bổ hết, tài sản vẫn dùng")); continue; }   // hết giá trị thì không hỏi sản lượng nữa
             // Theo sản lượng: chưa khai khác với đã xác nhận bằng 0.
@@ -428,7 +428,7 @@ public sealed class AssetService(HakDbContext db, AccountingEngine engine, Audit
             var remaining = asset.OriginalCost - accumulated;
 
             var disposalId = Ids.New();
-            var splits = await SplitsByAssetAsync([asset.Id], period.StartDate);
+            var shares = await ExpenseSharesAsync(ctx.CompanyId, [asset], period, dp);
             if (final > 0)
                 db.DepreciationEntries.Add(new DepreciationEntry
                 {
@@ -439,7 +439,7 @@ public sealed class AssetService(HakDbContext db, AccountingEngine engine, Audit
             var credit = asset.AccumulatedAccountId ?? asset.AssetAccountId;
             if (final > 0)
             {
-                foreach (var part in ExpensePartsFor(asset, final, splits, dp))
+                foreach (var part in shares(asset, final, booked))
                 {
                     gl.Add(new VoucherLineInput(part.AccountId, Side.Debit, part.Amount, Description: part.Label is null ? $"Khấu hao tháng ghi giảm {asset.Code}" : $"Khấu hao tháng ghi giảm {asset.Code} – {part.Label}"));
                     db.DepreciationEntrySplits.Add(new DepreciationEntrySplit { Id = Ids.New(), CompanyId = ctx.CompanyId, EntryId = disposalId, ExpenseAccountId = part.AccountId, Label = part.Label, Amount = part.Amount });
@@ -820,16 +820,40 @@ public sealed class AssetService(HakDbContext db, AccountingEngine engine, Audit
             .Select(g => new ExpenseAllocationRow(g.Key.ExpenseAccountId, g.Key.Code, g.Key.Name, g.Key.Label, g.Sum(r => r.Amount))).ToList();
     }
 
-    /// <summary>Bộ tỷ lệ có hiệu lực với kỳ bắt đầu ngày <paramref name="periodStart"/> của mỗi thẻ (thẻ ghi theo quý / năm: tỷ lệ tại kỳ ghi sổ).</summary>
-    private async Task<Dictionary<Guid, List<AssetExpenseSplit>>> SplitsByAssetAsync(IReadOnlyList<Guid> assetIds, DateOnly periodStart)
-        => (await (from x in db.AssetExpenseSplits join a in db.Accounts on x.ExpenseAccountId equals a.Id
-                   where assetIds.Contains(x.AssetId) && x.EffectiveFrom <= periodStart select new { Split = x, a.Code }).AsNoTracking().ToListAsync()).GroupBy(x => x.Split.AssetId)
-            // Thứ tự theo mã tài khoản rồi tên bộ phận, không theo khóa: khi tỷ lệ bằng nhau, phần lẻ luôn về cùng một dòng dù lưu lại bao nhiêu lần.
-            .ToDictionary(g => g.Key, g =>
+    /// <summary>
+    /// Cách chia số khấu hao, phân bổ ghi ở <paramref name="period"/> cho các bộ phận. Thẻ ghi theo quý, năm dồn nhiều tháng thì mỗi tháng chia theo tỷ lệ có hiệu lực ở tháng đó
+    /// (KH-B, chị chốt 25/12/2026); số của từng tháng là hiệu hai mốc lũy kế của kế hoạch, tháng cuối nhận phần còn lại nên tổng không đổi. Các tháng cùng bộ tỷ lệ gộp lại rồi mới chia để không sinh thêm số lẻ.
+    /// </summary>
+    private async Task<Func<LongTermAsset, decimal, decimal, List<ExpensePart>>> ExpenseSharesAsync(Guid companyId, IReadOnlyList<LongTermAsset> assets, AccountingPeriod period, int dp)
+    {
+        var ids = assets.Select(a => a.Id).ToList();
+        // Thứ tự theo mã tài khoản rồi tên bộ phận, không theo khóa: khi tỷ lệ bằng nhau, phần lẻ luôn về cùng một dòng dù lưu lại bao nhiêu lần.
+        var sets = (await (from x in db.AssetExpenseSplits join a in db.Accounts on x.ExpenseAccountId equals a.Id
+                           where ids.Contains(x.AssetId) && x.EffectiveFrom <= period.StartDate select new { Split = x, a.Code }).AsNoTracking().ToListAsync())
+            .OrderBy(x => x.Code, StringComparer.Ordinal).ThenBy(x => x.Split.Label, StringComparer.Ordinal).Select(x => x.Split).ToLookup(x => x.AssetId);
+        // Thẻ theo sản lượng luôn ghi hàng tháng nên không có tháng dồn.
+        var changing = assets.Where(a => a.Method != DepreciationMethod.UnitsOfProduction && sets[a.Id].Any(x => x.EffectiveFrom > DateOnly.MinValue)).Select(a => a.Id).ToHashSet();
+        var before = changing.Count == 0 ? [] : await db.AccountingPeriods.AsNoTracking().Where(p => p.CompanyId == companyId && p.EndDate < period.StartDate).OrderBy(p => p.StartDate).ToListAsync();
+        var bookedTo = (await db.DepreciationEntries.AsNoTracking().Where(e => changing.Contains(e.AssetId) && e.VoidedAt == null).Select(e => new { e.AssetId, e.PeriodEnd }).ToListAsync())
+            .GroupBy(e => e.AssetId).ToDictionary(g => g.Key, g => g.Max(e => e.PeriodEnd));
+
+        return (a, amount, booked) =>
+        {
+            DateOnly SetOn(DateOnly start) => sets[a.Id].Where(x => x.EffectiveFrom <= start).Select(x => (DateOnly?)x.EffectiveFrom).Max() ?? DateOnly.MinValue;
+            var months = new List<(DateOnly Set, decimal Amount)>();
+            var reached = booked;
+            foreach (var p in before.Where(p => changing.Contains(a.Id) && p.EndDate >= a.ScheduleStartDate && p.EndDate > bookedTo.GetValueOrDefault(a.Id, DateOnly.MinValue)))
             {
-                var from = g.Max(x => x.Split.EffectiveFrom);
-                return g.Where(x => x.Split.EffectiveFrom == from).OrderBy(x => x.Code, StringComparer.Ordinal).ThenBy(x => x.Split.Label, StringComparer.Ordinal).Select(x => x.Split).ToList();
-            });
+                var target = Math.Min(DepreciationCalculator.Target(a, p.EndDate, dp), booked + amount);
+                if (target <= reached) continue;
+                months.Add((SetOn(p.StartDate), target - reached));
+                reached = target;
+            }
+            months.Add((SetOn(period.StartDate), booked + amount - reached));
+            return months.GroupBy(m => m.Set).SelectMany(g => ExpensePartsFor(a, g.Sum(m => m.Amount), sets[a.Id].Where(x => x.EffectiveFrom == g.Key).ToList(), dp))
+                .GroupBy(p => (p.AccountId, p.Label)).Select(g => new ExpensePart(g.Key.AccountId, g.Key.Label, g.Sum(p => p.Amount))).Where(p => p.Amount != 0).ToList();
+        };
+    }
 
     /// <summary>Phân loại và thông tin quản lý của thẻ CCDC / chi phí trả trước. Không ảnh hưởng số phân bổ, nên bổ sung được cho thẻ đang dùng (thẻ cũ chưa phân loại).</summary>
     public async Task<LongTermAsset> SetAllocationInfoAsync(SessionContext ctx, Guid assetId, AllocationInfo info)
@@ -868,11 +892,9 @@ public sealed class AssetService(HakDbContext db, AccountingEngine engine, Audit
         asset.ContractRef = string.IsNullOrWhiteSpace(info.ContractRef) ? null : info.ContractRef.Trim();
     }
 
-    private static List<(Guid AccountId, string? Label, decimal Amount)> ExpensePartsFor(LongTermAsset a, decimal amount, Dictionary<Guid, List<AssetExpenseSplit>> splits, int dp)
-    {
-        if (!splits.TryGetValue(a.Id, out var list) || list.Count == 0) return [(a.ExpenseAccountId, null, amount)];
-        return ExpenseSplitter.Split(amount, list.Select(x => x.Percent).ToList(), dp).Where(p => p.Amount != 0).Select(p => (list[p.Index].ExpenseAccountId, list[p.Index].Label, p.Amount)).ToList();
-    }
+    private static List<ExpensePart> ExpensePartsFor(LongTermAsset a, decimal amount, List<AssetExpenseSplit> set, int dp)
+        => set.Count == 0 ? [new(a.ExpenseAccountId, null, amount)]
+            : ExpenseSplitter.Split(amount, set.Select(x => x.Percent).ToList(), dp).Select(p => new ExpensePart(set[p.Index].ExpenseAccountId, set[p.Index].Label, p.Amount)).ToList();
 
     private async Task<LongTermAsset> LoadAsync(SessionContext ctx, Guid id, bool tracking)
     {

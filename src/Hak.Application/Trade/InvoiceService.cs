@@ -35,7 +35,8 @@ public sealed record InvoiceInput(InvoiceKind Kind, Guid PartnerId, string Invoi
 
 public sealed record PriceDifferenceWarning(int LineNo, string ReceiptNumber, decimal ReceiptValue, decimal InvoiceValue, decimal Difference,
     decimal ReceiptQuantity, decimal QuantityInStock, decimal InventoryPart, decimal CogsPart, string Method, decimal IssuedAfterDate = 0,
-    IReadOnlyList<IssueDestination>? Destinations = null, string Kind = PriceDifferenceWarning.Price, string? ItemCode = null)
+    IReadOnlyList<IssueDestination>? Destinations = null, string Kind = PriceDifferenceWarning.Price, string? ItemCode = null,
+    IReadOnlyList<PriceDifferenceStock>? Warehouses = null)
 {
     /// <summary>Hóa đơn lệch với phần giá trị phiếu nhập đã ghi sổ mà nó đối trừ.</summary>
     public const string Price = "Price";
@@ -223,7 +224,8 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             result.Add(new PriceDifferenceWarning(l.LineNo, receipt.Number, value, l.FunctionalAmount, diff, split.ReceiptQuantity, split.QuantityInStock,
                 split.InStockPart, split.IssuedPart, split.Method.ToString(),
                 split.IssuedPart == 0 ? 0 : await stock.IssuedAfterAsync(ctx.CompanyId, split.ReceiptMovementId, inv.PostingDate),
-                split.IssuedPart == 0 ? [] : await stock.IssueDestinationsAsync(ctx.CompanyId, split.ReceiptMovementId, inv.PostingDate)));
+                split.IssuedPart == 0 ? [] : await stock.IssueDestinationsAsync(ctx.CompanyId, split.ReceiptMovementId, inv.PostingDate),
+                Warehouses: split.Stock));
         }
         // Phiếu nhập nháp được ghi sổ CẢ PHIẾU cùng hóa đơn: dòng nào không có trong hóa đơn sẽ vào kho theo giá tạm (có thể là 0), người ghi sổ phải thấy trước.
         var docIds = inv.Lines.Select(l => l.StockDocumentId).OfType<Guid>().Distinct().ToList();
@@ -308,7 +310,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                     (outside == 0 ? "" : $"Phiếu nhập nháp còn {outside} dòng không có trong hóa đơn, sẽ vào sổ kho theo giá tạm. ") + "Xác nhận để ghi sổ.",
                     warnings.Select(w => new ValidationError(ErrorCodes.PriceDifference, w.Kind == PriceDifferenceWarning.UninvoicedLine
                         ? $"Phiếu {w.ReceiptNumber} dòng {w.LineNo} ({w.ItemCode}): {w.ReceiptQuantity} chưa có hóa đơn, vào kho theo giá tạm {w.ReceiptValue}"
-                        : $"Phiếu {w.ReceiptNumber}: nhập kho {w.ReceiptValue}, hóa đơn {w.InvoiceValue}, chênh {w.Difference} → tồn kho {w.InventoryPart} (còn {w.QuantityInStock}/{w.ReceiptQuantity}), giá vốn {w.CogsPart}", w.LineNo)).ToList());
+                        : $"Phiếu {w.ReceiptNumber}: nhập kho {w.ReceiptValue}, hóa đơn {w.InvoiceValue}, chênh {w.Difference} → tồn kho {w.InventoryPart} (còn {w.QuantityInStock}/{w.ReceiptQuantity}{string.Concat((w.Warehouses ?? []).Where(x => x.Moved).Select(x => $", kho {x.WarehouseCode} nhận {x.Amount}"))}), giá vốn {w.CogsPart}", w.LineNo)).ToList());
             }
             var itemAccounts = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).Where(i => i.InventoryAccountId != null).ToDictionaryAsync(i => i.Id, i => i.InventoryAccountId!.Value);
 

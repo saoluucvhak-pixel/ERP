@@ -29,7 +29,7 @@ public sealed record LandedCostReceiptOption(Guid StockDocumentId, string Number
 
 public sealed record LandedCostIssuedPart(Guid AccountId, string AccountCode, Guid? PartnerId, decimal Amount, string? Note);
 public sealed record LandedCostTargetPreview(int LineNo, Guid StockDocumentId, string Number, int StockLineNo, string ItemCode, string ItemName, string Unit, string WarehouseCode, decimal Quantity, decimal Value, decimal Amount,
-    decimal QuantityInStock, decimal InventoryPart, IReadOnlyList<LandedCostIssuedPart> Issued);
+    decimal QuantityInStock, decimal InventoryPart, IReadOnlyList<LandedCostIssuedPart> Issued, IReadOnlyList<PriceDifferenceStock> Stock);
 public sealed record LandedCostPreview(Guid Id, string Number, decimal Total, decimal InventoryTotal, decimal IssuedTotal, IReadOnlyList<LandedCostTargetPreview> Targets, string Fingerprint);
 
 public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, StockService stock, AuditService audit, IClock clock)
@@ -278,22 +278,21 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
         {
             var split = await stock.PriceDifferenceSplitAsync(companyId, t.StockDocumentId, t.StockLineNo, shares[i], doc.PostingDate);
             var issued = split.IssuedPart == 0 ? [] : await IssuedAsync(companyId, split, doc.PostingDate, dp, cogs);
-            result.Add(new(t.LineNo, t.StockDocumentId, r.Doc.Number, t.StockLineNo, r.Item.Code, r.Item.Name, r.Item.Unit, r.Warehouse.Code, r.Line.Quantity, values[r.Line.Id], shares[i], split.QuantityInStock, split.InStockPart, issued));
+            result.Add(new(t.LineNo, t.StockDocumentId, r.Doc.Number, t.StockLineNo, r.Item.Code, r.Item.Name, r.Item.Unit, r.Warehouse.Code, r.Line.Quantity, values[r.Line.Id], shares[i], split.QuantityInStock, split.InStockPart, issued, split.Stock));
         }
         var print = JsonSerializer.Serialize(new { doc.RowVersion, doc.PostingDate, doc.Basis, sources = doc.Sources.OrderBy(s => s.LineNo).Select(s => new { s.JournalLineId, s.Amount }), result }, PrintJson);
         return new LandedCostPreview(doc.Id, doc.Number, total, result.Sum(x => x.InventoryPart), result.Sum(x => x.Amount - x.InventoryPart), result, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(print))));
     }
 
     /// <summary>
-    /// Phần thuộc hàng đã xuất đi theo tài khoản đã nhận hàng trên phiếu xuất (giá vốn, chi phí, dở dang). Vào giá vốn khi hàng chuyển sang kho khác, trả lại nhà cung cấp,
+    /// Phần thuộc hàng đã xuất đi theo tài khoản đã nhận hàng trên phiếu xuất (giá vốn, chi phí, dở dang). Hàng chuyển kho thì theo tiếp ở kho nhận. Vào giá vốn khi hàng trả lại nhà cung cấp
     /// hoặc đã vào lệnh sản xuất, kỳ giá thành đã chốt: các nơi đó không nhận thêm chi phí được nữa.
     /// </summary>
     private async Task<IReadOnlyList<LandedCostIssuedPart>> IssuedAsync(Guid companyId, StockService.PriceDifferenceSplit split, DateOnly date, int dp, Guid cogs)
     {
-        var used = await stock.ConsumedByAsync(companyId, split.ReceiptMovementId, date);
+        var used = await stock.IssuedFromAsync(companyId, split.ReceiptMovementId, date);
         if (used.Sum(u => u.Quantity) == 0) used = [];
         var docIds = used.Select(u => u.Movement.DocumentId).Distinct().ToList();
-        var types = await db.StockDocuments.AsNoTracking().Where(d => docIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Type);
         var returns = (await db.StockDocumentLines.AsNoTracking().Where(l => docIds.Contains(l.DocumentId) && l.SourceInvoiceId != null).Select(l => new { l.DocumentId, l.LineNo }).ToListAsync()).Select(x => (x.DocumentId, x.LineNo)).ToHashSet();
         var grni = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == "GRNI").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
         var done = (await (from i in db.ProductionOrderIssues.AsNoTracking() join o in db.ProductionOrders on i.OrderId equals o.Id
@@ -301,7 +300,6 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
         var costed = await (from r in db.ProductionCostRuns.AsNoTracking() join o in db.CostObjects on r.CostObjectId equals o.Id where r.CompanyId == companyId && r.Status == ProductionRunStatus.Active select new { o.WipAccountId, r.PeriodEnd }).ToListAsync();
         (Guid Account, Guid? Partner, string? Note) To(StockMovement m)
         {
-            if (types[m.DocumentId] == StockDocumentType.Transfer) return (cogs, null, "hàng đã chuyển kho");
             if (returns.Contains((m.DocumentId, m.LineNo)) || m.CounterAccountId == grni) return (cogs, null, "hàng đã trả nhà cung cấp");
             if (done.Contains(m.DocumentId) || costed.Any(c => c.WipAccountId == m.CounterAccountId && c.PeriodEnd >= m.MovementDate)) return (cogs, null, "giá thành đã chốt");
             return m.CounterAccountId is { } a ? (a, m.PartnerId, null) : (cogs, null, null);

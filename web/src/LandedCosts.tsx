@@ -15,6 +15,7 @@ interface Source { journalLineId: string; voucherNumber: string; postingDate: st
 interface Receipt { stockDocumentId: string; number: string; postingDate: string; stockLineNo: number; itemCode: string; itemName: string; unit: string; warehouseCode: string; partnerName: string | null; quantity: string; value: string }
 interface Preview { number: string; total: string; inventoryTotal: string; issuedTotal: string; fingerprint: string
   targets: { lineNo: number; number: string; stockLineNo: number; itemCode: string; itemName: string; unit: string; warehouseCode: string; quantity: string; value: string; amount: string; quantityInStock: string; inventoryPart: string
+    stock: { warehouseCode: string; amount: string; moved: boolean }[]
     issued: { accountCode: string; amount: string; note: string | null }[] }[] }
 
 const STATUS_VI = { Draft: 'Nháp', Posted: 'Đã ghi sổ', Reversed: 'Đã đảo', Cancelled: 'Đã hủy' }
@@ -69,7 +70,7 @@ export function LandedCosts() {
       <p>Tổng {formatMoney(viewing.preview.total)}: vào tồn kho <b>{formatMoney(viewing.preview.inventoryTotal)}</b>, theo hàng đã xuất <b>{formatMoney(viewing.preview.issuedTotal)}</b>. <Who /> ghi sổ.</p>
       <div className="scroll"><table className="grid"><thead><tr><th>Phiếu nhập</th><th>Kho</th><th>Mặt hàng</th><th className="num">Số lượng</th><th className="num">Giá trị hàng</th><th className="num">Chi phí nhận</th><th className="num">Còn tồn</th><th className="num">Vào tồn kho</th><th>Phần đã xuất</th></tr></thead>
         <tbody>{viewing.preview.targets.map(t => <tr key={t.lineNo}><td>{t.number}</td><td>{t.warehouseCode}</td><td>{t.itemCode} – {t.itemName}</td><td className="num">{formatMoney(t.quantity)} {t.unit}</td><td className="num">{formatMoney(t.value)}</td>
-          <td className="num">{formatMoney(t.amount)}</td><td className="num">{formatMoney(t.quantityInStock)}</td><td className="num">{formatMoney(t.inventoryPart)}</td>
+          <td className="num">{formatMoney(t.amount)}</td><td className="num">{formatMoney(t.quantityInStock)}</td><td className="num">{formatMoney(t.inventoryPart)}{t.stock.some(x => x.moved) && t.stock.map(x => <div key={x.warehouseCode} className="muted">{x.warehouseCode}: {formatMoney(x.amount)}</div>)}</td>
           <td>{t.issued.map(x => <div key={x.accountCode + (x.note ?? '')}>{x.accountCode}: {formatMoney(x.amount)}{x.note && <span className="muted"> ({x.note})</span>}</div>)}</td></tr>)}</tbody></table></div>
     </Modal>}
   </div>

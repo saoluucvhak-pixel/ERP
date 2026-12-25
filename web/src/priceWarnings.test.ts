@@ -15,3 +15,8 @@ test('dòng phiếu nháp ngoài hóa đơn: nói rõ giá trị 0 hoặc giá t
   assert.match(c.title, /còn dòng chưa có hóa đơn/); assert.equal(c.ok, 'Ghi sổ cả phiếu')
   assert.match(c.note, /dòng 2 \(PHU\): 4 chưa có hóa đơn, vào kho với giá trị 0/); assert.match(c.note, /dòng 3 \(KEO\).*giá tạm 7\.000/); assert.doesNotMatch(c.note, /chênh 0/)
 })
+test('hàng đã chuyển kho: nêu phần chênh vào từng kho', () => {
+  const at = (warehouseCode: string, moved: boolean) => ({ warehouseCode, quantity: '4', amount: '15000', moved })
+  assert.match(priceConfirmation([w({ warehouses: [at('KHO1', false), at('KHO2', true)] })], '2026-03-03')!.note, /kho KHO1 15\.000 \(còn 4\), kho KHO2 15\.000/)
+  assert.doesNotMatch(priceConfirmation([w({ warehouses: [at('KHO1', false)] })], '2026-03-03')!.note, /hàng đã chuyển/)
+})
