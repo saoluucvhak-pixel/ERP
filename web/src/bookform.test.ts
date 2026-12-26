@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { formLines, formParts, itemTotalsBook, ledgerBook, ledgerForms, partnerBook, stockBook, suggestForm, trialBalanceColumns, type Ledger, type StockBook } from './bookform.ts'
+import { assetCardBook, fixedAssetBook, foreignBook, formLines, formParts, itemTotalsBook, loanBook, locationBook, ledgerBook, ledgerForms, partnerBook, stockBook, suggestForm, trialBalanceColumns, type AssetCard, type FixedAssetBook, type Ledger, type LoanBook, type StockBook } from './bookform.ts'
 import { headRows } from './tablehead.ts'
 
 const row = (o: Partial<Ledger['rows'][number]>) => ({ postingDate: '2026-03-08', documentDate: '2026-03-05', discountUntil: null, voucherType: 'CR', voucherNumber: 'PT01', description: 'Thu', counterAccounts: '131', debit: '0', credit: '0', runningBalance: '0', ...o })
@@ -16,6 +16,7 @@ test('mẫu gợi ý theo loại tài khoản: quỹ, tiền gửi, người mua
   assert.equal(suggestForm({ code: '3388', cashKind: 'None' }), 'S38-DN')
   assert.equal(suggestForm(undefined), 'S38-DN')
   assert.ok(Object.keys(ledgerForms).length === 5)
+  assert.equal(suggestForm({ code: '131' }), 'S31-DN')
 })
 
 test('S07a: số phiếu thu, phiếu chi ở hai cột, có tài khoản đối ứng và số tồn sau từng phiếu', () => {
@@ -88,17 +89,94 @@ test('Tổng hợp công nợ: dòng cộng từng cột, dòng không ghi đố
   assert.deepEqual(b.totals[0].slice(3), ['10', '0', '20', '40', '0', '10'])
 })
 
-test('hàng tiêu đề hai tầng: ô nhóm gộp ngang, ô lẻ gộp dọc, tách cột thì gộp lại theo phần', () => {
+const cell = (text: string, at: number, span = 1, down = 1) => ({ text, at, span, down })
+test('hàng tiêu đề nhiều tầng: ô nhóm gộp ngang, ô lẻ gộp dọc, tách cột thì gộp lại theo phần', () => {
   const columns = [{ header: 'A', letter: 'A' }, { header: 'Nợ đầu', group: 'Đầu', label: 'Nợ', letter: '1' }, { header: 'Có đầu', group: 'Đầu', label: 'Có', letter: '2' }]
-  assert.deepEqual(headRows(columns), { top: [{ text: 'A', span: 1, tall: true }, { text: 'Đầu', span: 2, tall: false }], sub: ['Nợ', 'Có'], letters: ['A', '1', '2'] })
-  assert.deepEqual(headRows(columns, [0, 2]).top[1], { text: 'Đầu', span: 1, tall: false })
-  assert.deepEqual(headRows([{ header: 'X' }]), { top: [{ text: 'X', span: 1, tall: false }], sub: [], letters: [] })
+  assert.deepEqual(headRows(columns), { rows: [[cell('A', 0, 1, 2), cell('Đầu', 1, 2)], [cell('Nợ', 1), cell('Có', 2)]], letters: ['A', '1', '2'] })
+  assert.deepEqual(headRows(columns, [0, 2]).rows[0][1], cell('Đầu', 1))
+  assert.deepEqual(headRows([{ header: 'X' }]), { rows: [[cell('X', 0)]], letters: [] })
+  // Ba tầng như S21: "Ghi tăng" gồm nhóm "Chứng từ" và ô "Tên" gộp dọc hai hàng còn lại; hai nhóm "Chứng từ" cạnh nhau của hai phần khác nhau không nhập làm một.
+  const three = [{ header: 'STT' }, { header: 'a', group: ['Tăng', 'Chứng từ'], label: 'Số' }, { header: 'b', group: ['Tăng', 'Chứng từ'], label: 'Ngày' }, { header: 'Tên', group: 'Tăng', label: 'Tên' }, { header: 'c', group: ['Giảm', 'Chứng từ'], label: 'Số' }]
+  assert.deepEqual(headRows(three).rows, [[cell('STT', 0, 1, 3), cell('Tăng', 1, 3), cell('Giảm', 4)], [cell('Chứng từ', 1, 2), cell('Tên', 3, 1, 2), cell('Chứng từ', 4)], [cell('Số', 1), cell('Ngày', 2), cell('Số', 4)]])
+})
+
+const fa: FixedAssetBook = { from: '2026-01-01', to: '2026-12-31', yearEnd: '2026-12-31', rows: [
+  { accountId: 'a', accountCode: '2112', accountName: 'Máy móc', code: 'TS01', name: 'Máy nghiền', specs: '5 tấn/giờ', origin: 'Nhật Bản', inServiceDate: '2026-01-15', documentNumber: 'HD1', documentDate: '2026-01-10', cost: '120', yearlyRate: '20', yearlyAmount: '24', accumulatedAtDisposal: null, disposalNumber: null, disposalDate: null, disposalReason: null },
+  { accountId: 'a', accountCode: '2112', accountName: 'Máy móc', code: 'TS02', name: 'Máy cũ', specs: null, origin: null, inServiceDate: '2020-02-01', documentNumber: 'SDDK', documentDate: '2026-01-01', cost: '60', yearlyRate: null, yearlyAmount: '5', accumulatedAtDisposal: '50', disposalNumber: 'GG1', disposalDate: '2026-02-20', disposalReason: 'Thanh lý' },
+  { accountId: 'b', accountCode: '2113', accountName: 'Xe', code: 'TS03', name: 'Xe', specs: null, origin: null, inServiceDate: '2026-02-01', documentNumber: 'HD2', documentDate: '2026-02-01', cost: '9', yearlyRate: '10', yearlyAmount: '1', accumulatedAtDisposal: null, disposalNumber: null, disposalDate: null, disposalReason: null }] }
+
+test('S21: mỗi loại tài sản một sổ, tỷ lệ và mức khấu hao năm, phần ghi giảm; mức thay đổi theo năm thì nói rõ', () => {
+  const b = fixedAssetBook(fa, 'a')
+  assert.equal(heads(b), 'ABCDEGH1234IKL')
+  assert.deepEqual(b.lines, ['Năm: 2026', 'Loại tài sản: 2112 – Máy móc'])
+  assert.deepEqual(b.rows, [['1', 'HD1', '2026-01-10', 'Máy nghiền, 5 tấn/giờ', 'Nhật Bản', '01/2026', 'TS01', '120', '20', '24', null, null, null, null],
+    ['2', 'SDDK', '2026-01-01', 'Máy cũ', null, '02/2020', 'TS02', '60', null, '5', '50', 'GG1', '2026-02-20', 'Thanh lý']])
+  assert.deepEqual(b.totals, [[null, null, null, 'Cộng', 'x', 'x', 'x', '180', null, '29', '50', 'x', 'x', 'x']])
+  assert.match(b.warnings.join(), /1 tài sản có mức khấu hao thay đổi/)
+  assert.deepEqual(fixedAssetBook({ ...fa, to: '2026-06-30' }, 'b').lines[0], 'Năm: 2026 (đến ngày 30/06/2026)')
+  assert.deepEqual(fixedAssetBook({ ...fa, from: '2026-04-01', to: '2027-03-31', yearEnd: '2027-03-31' }, 'b').lines[0], 'Năm: từ ngày 01/04/2026 đến ngày 31/03/2027')
+})
+
+test('S22: tăng và giảm tại nơi sử dụng trên cùng dòng; thiếu số lượng, số biên bản, thẻ chưa bàn giao thì nhắc', () => {
+  const r = { department: 'Xưởng 1', assetId: 'x', kind: 'Tool' as const, code: 'CC01', name: 'Kìm', specs: null, unit: 'bộ', inNumber: 'BG1', inDate: '2026-01-16', quantity: '4', unitPrice: '15', amount: '60', outNumber: 'BG2', outDate: '2026-03-01', outReason: 'Điều chuyển sang Xưởng 2', note: 'Kèm máy' }
+  const b = locationBook({ from: '2026-01-01', to: '2026-12-31', yearEnd: '2026-12-31', unassigned: 2, rows: [r, { ...r, inNumber: null, quantity: null, unitPrice: null, outNumber: null, outDate: null, outReason: null, note: null }, { ...r, department: 'Xưởng 2' }] }, 'Xưởng 1')
+  assert.equal(heads(b), 'ABCD123=1x2EGH45I')
+  assert.deepEqual(b.rows, [['BG1', '2026-01-16', 'CC01 – Kìm', 'bộ', '4', '15', '60', 'BG2', '2026-03-01', 'Điều chuyển sang Xưởng 2', '4', '60', 'Kèm máy'], [null, '2026-01-16', 'CC01 – Kìm', 'bộ', null, null, '60', null, null, null, null, null, null]])
+  assert.deepEqual(b.totals, [])
+  assert.match(b.warnings.join('|'), /1 dòng chưa có số biên bản.*1 dòng chưa có số lượng.*2 tài sản, dụng cụ đang dùng chưa bàn giao/)
+})
+
+test('S23: nguyên giá và hao mòn từng năm đi song song, phụ tùng kèm theo, phần ghi giảm ở cuối; ô chưa khai để chấm', () => {
+  const card: AssetCard = { code: 'TS01', name: 'Máy nghiền', inServiceDate: '2026-01-15', department: 'Xưởng 1', costs: [{ number: 'HD1', date: '2026-01-10', description: 'Mua máy', amount: '50' }],
+    wear: [{ year: 'Đến 31/12/2025', amount: '10', cumulative: '10' }, { year: '2026', amount: '5', cumulative: '15' }], disposalNumber: 'GG1', disposalDate: '2026-05-01', disposalReason: 'Thanh lý',
+    profile: { specs: 'MX-5', origin: 'Đức', madeYear: 2024, capacity: null, handoverNo: 'BB-07', handoverDate: '2026-01-14', suspendedOn: null, suspendReason: null, accessories: [{ name: 'Mô tơ', unit: 'cái', quantity: '2', value: '3' }] } }
+  const b = assetCardBook(card)
+  assert.equal(heads(b), 'ABC1234')
+  assert.deepEqual(b.rows, [['HD1', '2026-01-10', 'Mua máy', '50', 'Đến 31/12/2025', '10', '10'], [null, null, null, null, '2026', '5', '15']])
+  assert.ok(b.lines.includes('Căn cứ vào Biên bản giao nhận TSCĐ số BB-07 ngày 14/01/2026'))
+  assert.ok(b.lines.includes('Tên, ký mã hiệu, quy cách (cấp hạng) TSCĐ: Máy nghiền, MX-5. Số hiệu TSCĐ: TS01'))
+  assert.ok(b.lines.some(x => x.startsWith('Công suất (diện tích thiết kế): ……')))
+  assert.equal(b.sections![0].name, 'Dụng cụ phụ tùng kèm theo')
+  assert.deepEqual(b.sections![0].rows, [['1', 'Mô tơ', 'cái', '2', '3']])
+  assert.deepEqual(b.after, ['Ghi giảm TSCĐ chứng từ số: GG1 ngày 01/05/2026', 'Lý do giảm: Thanh lý'])
+  assert.deepEqual(assetCardBook({ ...card, disposalDate: null, disposalNumber: null, disposalReason: null, profile: { ...card.profile, accessories: [] } }).sections![0].rows, [[null, null, null, null, null]])
+})
+
+test('S32, S33: nguyên tệ và quy đổi ở bốn cặp cột; dòng đánh giá lại chỉ có số quy đổi', () => {
+  const usd: Ledger = { ...cash, accountCode: '131', accountName: 'Phải thu', openingBalance: '2500', totalDebit: '5080', totalCredit: '1255', closingBalance: '6325', openingForeign: '100', totalForeignDebit: '200', totalForeignCredit: '50', closingForeign: '250',
+    rows: [row({ debit: '5040', runningBalance: '7540', foreignAmount: '200', exchangeRate: '25.2', runningForeign: '300', discountUntil: '2026-03-20' }), row({ credit: '1255', runningBalance: '6285', foreignAmount: '50', exchangeRate: '25.1', runningForeign: '250' }), row({ debit: '40', runningBalance: '6325', foreignAmount: null, exchangeRate: null, runningForeign: '250' })] }
+  const who = { partner: 'KH01 – A', currency: 'USD', period: at.period }
+  const b = foreignBook('S32-DN', usd, who)
+  assert.equal(heads(b), 'ABCDE12345678910')
+  assert.deepEqual(b.lines, ['(Dùng cho TK: 131, 331)', 'Tài khoản: 131 – Phải thu', 'Đối tượng: KH01 – A', 'Loại ngoại tệ: USD', at.period])
+  assert.deepEqual(b.rows[0].slice(5), [null, null, null, null, null, null, '100', '2500', null, null])
+  assert.deepEqual(b.rows[1].slice(5), ['25.2', '2026-03-20', '200', '5040', null, null, '300', '7540', null, null])
+  assert.deepEqual(b.rows[3].slice(5), [null, null, null, '40', null, null, '250', '6325', null, null])
+  assert.deepEqual(b.totals.map(r => r.slice(4)), [['x', 'x', 'x', '200', '5080', '50', '1255', 'x', 'x', 'x', 'x'], ['x', 'x', 'x', 'x', 'x', 'x', 'x', '250', '6325', null, null]])
+  assert.deepEqual(b.warnings, [])
+  const o = foreignBook('S33-DN', { ...usd, accountCode: '3388' }, { ...who, partner: '' })
+  assert.equal(heads(o), 'ABCDE123456789')
+  assert.match(o.warnings.join(), /từng đối tượng/)
+  assert.match(foreignBook('S33-DN', usd, who).warnings.join(), /S32-DN/)
+  // Mã tài khoản riêng của công ty không theo số hiệu của chế độ thì không đoán mẫu.
+  assert.deepEqual(foreignBook('S32-DN', { ...usd, accountCode: 'AR' }, who).warnings, [])
+})
+
+test('S34: mỗi khế ước một sổ, ngày đến hạn ở dòng nhận vay; khế ước ngoại tệ nói rõ là số quy đổi', () => {
+  const d: LoanBook = { code: 'KU-01', description: 'Vay vốn lưu động', accountCode: '3411', accountName: 'Các khoản đi vay', lenderCode: 'VCB', lenderName: 'Ngân hàng A', currency: null, startDate: '2026-01-05', annualRatePercent: '10.5', openingBalance: '-500', totalDebit: '100', totalCredit: '300', closingBalance: '-700',
+    rows: [{ postingDate: '2026-02-03', documentDate: '2026-02-02', voucherNumber: 'BC1', voucherId: 'v', description: 'Giải ngân', counterAccounts: '1121', dueDate: '2026-12-31', debit: '0', credit: '300' }] }
+  const b = loanBook(d, at.period)
+  assert.equal(heads(b), 'ABCDEG12')
+  assert.deepEqual(b.lines, ['(Dùng cho TK 341)', 'Tài khoản: 3411 – Các khoản đi vay', 'Đối tượng cho vay: VCB – Ngân hàng A', 'Khế ước vay: Vay vốn lưu động. Số KU-01 ngày 05/01/2026', '(Tỷ lệ lãi vay: 10,5%/năm)', at.period])
+  assert.deepEqual(b.rows, [[null, null, null, 'Số dư đầu kỳ', null, null, null, '500'], ['2026-02-03', 'BC1', '2026-02-02', 'Giải ngân', '1121', '2026-12-31', null, '300']])
+  assert.deepEqual(b.totals, [[null, null, null, 'Cộng số phát sinh', 'x', 'x', '100', '300'], [null, null, null, 'Số dư cuối kỳ', 'x', 'x', null, '700']])
+  assert.match(loanBook({ ...d, currency: 'USD' }, at.period).warnings.join(), /USD.*đánh giá lại/)
 })
 
 test('ký hiệu mẫu chỉ ghi khi năm theo Thông tư 99; S06, S11 không có số trang, S12 không có đơn vị tiền', () => {
   assert.equal(formLines('S08-DN', 'TT99')![0], 'Mẫu số S08-DN')
   assert.equal(formLines('S08-DN', 'TT133'), null)
   assert.equal(formLines(null, 'TT99'), null)
-  assert.deepEqual(['S06-DN', 'S10-DN', 'S11-DN', 'S12-DN'].map(n => formParts(formLines(n, 'TT99')!)), [{ pages: false, money: true }, { pages: true, money: true }, { pages: false, money: true }, { pages: true, money: false }])
+  assert.deepEqual(['S06-DN', 'S10-DN', 'S11-DN', 'S12-DN', 'S23-DN'].map(n => formParts(formLines(n, 'TT99')!)), [{ pages: false, money: true }, { pages: true, money: true }, { pages: false, money: true }, { pages: true, money: false }, { pages: false, money: true }])
   assert.equal(trialBalanceColumns.map(c => c.letter).join(''), 'AB123456')
 })

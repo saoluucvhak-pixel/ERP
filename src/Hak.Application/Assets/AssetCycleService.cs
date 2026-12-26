@@ -119,10 +119,11 @@ public sealed class AssetCycleService(HakDbContext db, AuditService audit, ICloc
 
     // ------------------------------------------------------------ bàn giao, sử dụng
 
-    public async Task<AssetAssignment> AssignAsync(SessionContext ctx, Guid assetId, string department, string? custodian, string? location, DateOnly date, string? note)
+    public async Task<AssetAssignment> AssignAsync(SessionContext ctx, Guid assetId, string department, string? custodian, string? location, DateOnly date, string? note, string? documentNo = null)
     {
         ctx.Require(Permissions.AssetManage);
         if (string.IsNullOrWhiteSpace(department)) throw new DomainException(ErrorCodes.ValidationFailed, "Bộ phận sử dụng bắt buộc.");
+        if (documentNo?.Trim().Length > 50) throw new DomainException(ErrorCodes.ValidationFailed, "Số biên bản tối đa 50 ký tự.");
         return await db.InTransactionAsync(async () =>
         {
             var a = await db.LongTermAssets.AsNoTracking().FirstOrDefaultAsync(x => x.Id == assetId && x.CompanyId == ctx.CompanyId)
@@ -137,10 +138,10 @@ public sealed class AssetCycleService(HakDbContext db, AuditService audit, ICloc
             var n = new AssetAssignment
             {
                 Id = Ids.New(), CompanyId = ctx.CompanyId, AssetId = assetId, Department = department.Trim(), Custodian = NullIfBlank(custodian), Location = NullIfBlank(location),
-                StartDate = date, Note = NullIfBlank(note), CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
+                StartDate = date, DocumentNo = NullIfBlank(documentNo), Note = NullIfBlank(note), CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
             };
             db.AssetAssignments.Add(n);
-            await audit.AppendAsync(ctx.CompanyId, ctx, "asset.assign", "asset", assetId.ToString(), new { a.Code, n.Department, n.Custodian, n.Location, date });
+            await audit.AppendAsync(ctx.CompanyId, ctx, "asset.assign", "asset", assetId.ToString(), new { a.Code, n.Department, n.Custodian, n.Location, date, n.DocumentNo });
             await db.SaveChangesAsync();
             return n;
         });

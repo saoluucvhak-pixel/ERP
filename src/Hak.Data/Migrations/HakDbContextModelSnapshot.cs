@@ -306,6 +306,11 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("department");
 
+                    b.Property<string>("DocumentNo")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("document_no");
+
                     b.Property<DateOnly?>("EndDate")
                         .HasColumnType("TEXT")
                         .HasColumnName("end_date");
@@ -1022,6 +1027,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("id");
 
+                    b.Property<string>("AccessoriesJson")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("accessories_json");
+
                     b.Property<Guid?>("AccumulatedAccountId")
                         .HasColumnType("TEXT")
                         .HasColumnName("accumulated_account_id");
@@ -1045,6 +1054,11 @@ namespace Hak.Data.Migrations
                     b.Property<Guid>("AssetAccountId")
                         .HasColumnType("TEXT")
                         .HasColumnName("asset_account_id");
+
+                    b.Property<string>("Capacity")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("capacity");
 
                     b.Property<int>("Class")
                         .HasColumnType("INTEGER")
@@ -1089,9 +1103,22 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("expense_account_id");
 
+                    b.Property<DateOnly?>("HandoverDate")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("handover_date");
+
+                    b.Property<string>("HandoverNo")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("handover_no");
+
                     b.Property<DateOnly>("InServiceDate")
                         .HasColumnType("TEXT")
                         .HasColumnName("in_service_date");
+
+                    b.Property<int?>("MadeYear")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("made_year");
 
                     b.Property<int>("Method")
                         .HasColumnType("INTEGER")
@@ -1110,6 +1137,11 @@ namespace Hak.Data.Migrations
                     b.Property<long>("OpeningAccumulated")
                         .HasColumnType("INTEGER")
                         .HasColumnName("opening_accumulated");
+
+                    b.Property<string>("Origin")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("origin");
 
                     b.Property<long>("OriginalCost")
                         .HasColumnType("INTEGER")
@@ -1149,6 +1181,11 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("schedule_start_date");
 
+                    b.Property<string>("Specs")
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("specs");
+
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER")
                         .HasColumnName("status");
@@ -1156,6 +1193,15 @@ namespace Hak.Data.Migrations
                     b.Property<Guid?>("SupplierId")
                         .HasColumnType("TEXT")
                         .HasColumnName("supplier_id");
+
+                    b.Property<string>("SuspendReason")
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("suspend_reason");
+
+                    b.Property<DateOnly?>("SuspendedOn")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("suspended_on");
 
                     b.Property<long?>("TotalUnits")
                         .HasColumnType("INTEGER")

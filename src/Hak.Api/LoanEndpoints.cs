@@ -27,6 +27,7 @@ public static class LoanEndpoints
         api.MapGet("/{id:guid}/schedule", async (HttpContext http, Guid id, DateOnly asOf, Hak.Application.Loans.LoanScheduleService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), id, asOf)));
         api.MapPut("/{id:guid}/schedule", async (HttpContext http, Guid id, List<Hak.Domain.Loans.ScheduleDraftItem> items, Hak.Application.Loans.LoanScheduleService s) =>
             Results.Ok(await s.SaveAsync(await http.SessionAsync(), id, items)));
+        api.MapGet("/{id:guid}/book", async (HttpContext http, Guid id, DateOnly from, DateOnly to, LoanService s) => Results.Ok(await s.BookAsync(await http.SessionAsync(), id, from, to)));
         api.MapGet("/{id:guid}/candidates", async (HttpContext http, Guid id, LoanService s) => Results.Ok(await s.CandidatesAsync(await http.SessionAsync(), id)));
         api.MapPost("/{id:guid}/links", async (HttpContext http, Guid id, LoanLinkRequest r, LoanService s) =>
         { await s.LinkAsync(await http.SessionAsync(), id, r.JournalLineIds); return Results.NoContent(); });

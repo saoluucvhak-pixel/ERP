@@ -13,7 +13,7 @@ public sealed record RepairAcceptRequest(bool Passed, string? Note);
 public sealed record PreventiveScheduleRequest(Guid? Id, Guid AssetId, string TaskName, int FrequencyDays, DateOnly NextDueDate, bool IsActive = true);
 public sealed record AssetUsageRequest(Guid PeriodId, decimal Quantity);
 public sealed record AssetFrequencyRequest(Hak.Domain.Assets.AllocationFrequency Frequency);
-public sealed record AssetAssignRequest(string Department, string? Custodian, string? Location, DateOnly Date, string? Note);
+public sealed record AssetAssignRequest(string Department, string? Custodian, string? Location, DateOnly Date, string? Note, string? DocumentNo = null);
 public sealed record AssetCountCreateRequest(DateOnly Date, string? Note);
 
 public static class AssetEndpoints
@@ -29,6 +29,11 @@ public static class AssetEndpoints
             return ctx.Permissions.Contains(Hak.Domain.Security.Permissions.ReportView) ? Results.Ok(rows) : Results.Ok(rows.Select(r => new { r.Id, r.Code, r.Name, r.Class, r.Status }));
         });
         api.MapGet("/book", async (HttpContext http, DateOnly asOf, AssetService s) => Results.Ok(await s.BookAsync(await http.SessionAsync(), asOf)));
+        // Sổ theo mẫu Phụ lục III Thông tư 99: S21, S22, S23.
+        api.MapGet("/book/fixed", async (HttpContext http, DateOnly asOf, AssetBookService s) => Results.Ok(await s.FixedAssetsAsync(await http.SessionAsync(), asOf)));
+        api.MapGet("/book/locations", async (HttpContext http, DateOnly asOf, AssetBookService s) => Results.Ok(await s.LocationsAsync(await http.SessionAsync(), asOf)));
+        api.MapGet("/{id:guid}/card", async (HttpContext http, Guid id, DateOnly asOf, AssetBookService s) => Results.Ok(await s.CardAsync(await http.SessionAsync(), id, asOf)));
+        api.MapPut("/{id:guid}/profile", async (HttpContext http, Guid id, AssetProfile r, AssetService s) => { await s.SetProfileAsync(await http.SessionAsync(), id, r); return Results.NoContent(); });
         api.MapPost("", async (HttpContext http, AssetInput input, AssetService s) => Results.Ok(await s.CreateAsync(await http.SessionAsync(), input)));
         api.MapGet("/{id:guid}", async (HttpContext http, Guid id, AssetService s) => Results.Ok(await s.DetailAsync(await http.SessionAsync(), id)));
         api.MapPost("/{id:guid}/activate", async (HttpContext http, Guid id, AssetService s) => Results.Ok(await s.ActivateAsync(await http.SessionAsync(), id)));
@@ -65,7 +70,7 @@ public static class AssetEndpoints
         api.MapGet("/assignments", async (HttpContext http, AssetCycleService s) => Results.Ok(await s.CurrentAsync(await http.SessionAsync())));
         api.MapGet("/{id:guid}/assignments", async (HttpContext http, Guid id, AssetCycleService s) => Results.Ok(await s.AssignmentHistoryAsync(await http.SessionAsync(), id)));
         api.MapPost("/{id:guid}/assign", async (HttpContext http, Guid id, AssetAssignRequest r, AssetCycleService s) =>
-            Results.Ok(await s.AssignAsync(await http.SessionAsync(), id, r.Department, r.Custodian, r.Location, r.Date, r.Note)));
+            Results.Ok(await s.AssignAsync(await http.SessionAsync(), id, r.Department, r.Custodian, r.Location, r.Date, r.Note, r.DocumentNo)));
         api.MapGet("/counts", async (HttpContext http, AssetCycleService s) => Results.Ok(await s.CountsAsync(await http.SessionAsync())));
         api.MapPost("/counts", async (HttpContext http, AssetCountCreateRequest r, AssetCycleService s) => Results.Ok(await s.CreateCountAsync(await http.SessionAsync(), r.Date, r.Note)));
         api.MapPut("/counts/{id:guid}/lines", async (HttpContext http, Guid id, IReadOnlyList<AssetCountLineInput> lines, AssetCycleService s) =>

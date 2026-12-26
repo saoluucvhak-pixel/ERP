@@ -29,6 +29,43 @@ public class BookFormTests
     }
 
     [Fact]
+    public async Task ForeignLedger_KeepsBothAmounts_ForOneCurrency_AndRevaluationMovesOnlyTheHomeAmount()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        VoucherInput Usd(DateOnly d, decimal usd, decimal rate, bool receivable, string ccy = "USD") => new(VoucherTypes.General, d, d, receivable ? "Bán hàng" : "Khách trả", [
+            new VoucherLineInput(h.Acc[receivable ? "AR" : "BANK"], Side.Debit, usd * rate, receivable ? h.Partner["KH01"] : null, ccy, usd, rate),
+            new VoucherLineInput(h.Acc[receivable ? "REV" : "AR"], Side.Credit, usd * rate, receivable ? null : h.Partner["KH01"], receivable ? null : ccy, receivable ? null : usd, receivable ? null : rate)]);
+        await h.PostedAsync(s, Usd(D(2, 1), 100, 25_000, true));                       // trước kỳ
+        await h.PostedAsync(s, Usd(D(3, 5), 200, 25_200, true));
+        await h.PostedAsync(s, Gl(h, D(3, 6), D(3, 6), "AR", "REV", 999, "KH01", true));  // tiền hạch toán: không thuộc sổ USD
+        await h.PostedAsync(s, Usd(D(3, 9), 50, 25_100, false));
+        await h.PostedAsync(s, new VoucherInput(VoucherTypes.Revaluation, D(3, 31), D(3, 31), "Đánh giá lại", [
+            new VoucherLineInput(h.Acc["AR"], Side.Debit, 40_000, h.Partner["KH01"], "USD"), new VoucherLineInput(h.Acc["REV"], Side.Credit, 40_000)]));
+        var b = await s.Ledger.AccountLedgerAsync(h.Auditor, h.Acc["AR"], D(3, 1), D(3, 31), h.Partner["KH01"], "USD");
+        Assert.Equal((2_500_000m, (decimal?)100m), (b.OpeningBalance, b.OpeningForeign));
+        Assert.Equal([(5_040_000m, 0m, (decimal?)200m, (decimal?)25_200m, 7_540_000m, (decimal?)300m), (0m, 1_255_000m, 50m, 25_100m, 6_285_000m, 250m), (40_000m, 0m, null, null, 6_325_000m, 250m)],
+            b.Rows.Select(r => (r.Debit, r.Credit, r.ForeignAmount, r.ExchangeRate, r.RunningBalance, r.RunningForeign)));
+        Assert.Equal(((decimal?)200m, (decimal?)50m, (decimal?)250m, 6_325_000m), (b.TotalForeignDebit, b.TotalForeignCredit, b.ClosingForeign, b.ClosingBalance));
+        // Không chọn loại tiền thì là sổ bằng tiền hạch toán như trước, không có số nguyên tệ.
+        var all = await s.Ledger.AccountLedgerAsync(h.Auditor, h.Acc["AR"], D(3, 1), D(3, 31), h.Partner["KH01"]);
+        Assert.Equal((4, (decimal?)null), (all.Rows.Count, all.ClosingForeign));
+        Assert.Equal(["USD"], (await s.Ledger.BookHeadAsync(h.Auditor, D(3, 31), h.Acc["AR"])).Currencies);
+    }
+
+    [Fact]
+    public async Task ForeignLedger_PutsTheOpeningVoucherInTheOpeningBalance()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        await h.PostedAsync(s, new VoucherInput(VoucherTypes.OpeningBalance, D(1, 1), D(1, 1), "Số dư đầu", [
+            new VoucherLineInput(h.Acc["AR"], Side.Debit, 2_500_000, h.Partner["KH01"], "USD", 100, 25_000), new VoucherLineInput(h.Acc["REV"], Side.Credit, 2_500_000)]));
+        var b = await s.Ledger.AccountLedgerAsync(h.Auditor, h.Acc["AR"], D(1, 1), D(1, 31), null, "USD");
+        Assert.Empty(b.Rows);
+        Assert.Equal((2_500_000m, (decimal?)100m, (decimal?)0m), (b.OpeningBalance, b.OpeningForeign, b.TotalForeignDebit));
+    }
+
+    [Fact]
     public async Task PartnerBalances_ListEveryPartner_AndAgreeWithTheAccountLedger()
     {
         using var h = await TestHost.CreateAsync();

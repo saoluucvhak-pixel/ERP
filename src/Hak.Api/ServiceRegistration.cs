@@ -57,6 +57,7 @@ public static class ServiceRegistration
         services.AddScoped<Hak.Application.Assets.AssetCycleService>();
         services.AddScoped<Hak.Application.Assets.AssetRepairService>();
         services.AddScoped<Hak.Application.Assets.AssetJournalService>();
+        services.AddScoped<Hak.Application.Assets.AssetBookService>();
         services.AddScoped<SalesDispatchService>();
         services.AddScoped<GoodsInspectionService>();
         services.AddScoped<PurchaseMatchService>();

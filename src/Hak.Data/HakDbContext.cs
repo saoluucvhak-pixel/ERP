@@ -825,6 +825,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasOne<Account>().WithMany().HasForeignKey(x => x.ExpenseAccountId).OnDelete(DeleteBehavior.Restrict);
             // SupplierId không đặt khóa ngoại: SQLite thêm khóa ngoại phải dựng lại bảng, làm mất trigger bất biến của thẻ tài sản. AssetService kiểm tra nhà cung cấp thuộc công ty.
             e.Property(x => x.QuantityUnit).HasMaxLength(30); e.Property(x => x.ContractRef).HasMaxLength(100);
+            e.Property(x => x.Specs).HasMaxLength(250); e.Property(x => x.Origin).HasMaxLength(100); e.Property(x => x.Capacity).HasMaxLength(100); e.Property(x => x.HandoverNo).HasMaxLength(50); e.Property(x => x.SuspendReason).HasMaxLength(250);
             e.HasMany(x => x.CostSources).WithOne().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.Code).HasMaxLength(30);
             e.Property(x => x.Name).HasMaxLength(250);
@@ -896,6 +897,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<AssetAssignment>(e =>
         {
             e.HasIndex(x => new { x.CompanyId, x.AssetId, x.StartDate });
+            e.Property(x => x.DocumentNo).HasMaxLength(50);
             e.HasOne<LongTermAsset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<Contract>(e =>

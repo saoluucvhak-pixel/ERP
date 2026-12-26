@@ -50,6 +50,47 @@ public class LoanTests
     private static LoanInput Vnd(TestHost h, string code = "KU-01") => new(code, "Vay vốn lưu động", h.Partner["VCB"], h.Acc["LOAN"], h.Acc["INT_EXP"], h.Acc["INT_ACC"],
         2_000_000_000, new(2026, 1, 1), new(2026, 12, 31), 10m);
 
+    /// <summary>Số liệu cho sổ chi tiết tiền vay (S34): mở theo từng khế ước, chỉ gồm bút toán đã gắn, kể cả lần đảo.</summary>
+    [Fact]
+    public async Task LoanBook_HasOneContract_WithDueDate_CounterAccounts_AndReversals()
+    {
+        using var h = await HostAsync();
+        using var s = h.NewScope();
+        var loan = await s.Loans.CreateAsync(h.Preparer, Vnd(h));
+        await s.Loans.ActivateAsync(h.Approver, loan.Id);
+        var jan = await MoveAsync(h, s, new(2026, 1, 1), 500_000_000, true);
+        var feb = await MoveAsync(h, s, new(2026, 2, 3), 300_000_000, true);
+        var back = await MoveAsync(h, s, new(2026, 2, 20), 100_000_000, false);
+        await MoveAsync(h, s, new(2026, 2, 21), 7_000_000, true);   // chưa gắn khế ước nào
+        await s.Loans.LinkAsync(h.Preparer, loan.Id, [jan, feb, back]);
+        var wrong = await (from l in s.Db.JournalLines join e in s.Db.JournalEntries on l.JournalEntryId equals e.Id where l.Id == back select e.VoucherId).SingleAsync();
+        await s.Engine.ReverseAsync(h.Approver, wrong, new(2026, 2, 25), "Trả nhầm");
+
+        var b = await s.Loans.BookAsync(h.Auditor, loan.Id, new(2026, 2, 1), new(2026, 2, 28));
+        Assert.Equal(("KU-01", "LOAN", "VCB", (decimal?)10m, -500_000_000m), (b.Code, b.AccountCode, b.LenderCode, b.AnnualRatePercent, b.OpeningBalance));
+        Assert.Equal([(new DateOnly(2026, 2, 3), 0m, 300_000_000m, (DateOnly?)new DateOnly(2026, 12, 31)), (new DateOnly(2026, 2, 20), 100_000_000m, 0m, null), (new DateOnly(2026, 2, 25), 0m, 100_000_000m, null)],
+            b.Rows.Select(r => (r.PostingDate, r.Debit, r.Credit, r.DueDate)));
+        Assert.All(b.Rows, r => Assert.Equal("BANK", r.CounterAccounts));
+        Assert.Equal((100_000_000m, 400_000_000m, -800_000_000m), (b.TotalDebit, b.TotalCredit, b.ClosingBalance));
+        Assert.Equal(b.ClosingBalance, -Assert.Single(await s.Loans.RegisterAsync(h.Auditor, new(2026, 2, 28))).Outstanding);
+        Assert.Equal(ErrorCodes.NotFound, await CodeOf(() => s.Loans.BookAsync(h.Auditor, Guid.NewGuid(), new(2026, 2, 1), new(2026, 2, 28))));
+    }
+
+    [Fact]
+    public async Task LoanBook_PutsTheOpeningVoucherInTheOpeningBalance()
+    {
+        using var h = await HostAsync();
+        using var s = h.NewScope();
+        var loan = await s.Loans.CreateAsync(h.Preparer, Vnd(h));
+        await s.Loans.ActivateAsync(h.Approver, loan.Id);
+        var v = await h.PostedAsync(s, new VoucherInput(VoucherTypes.OpeningBalance, new(2026, 1, 1), new(2026, 1, 1), "Số dư đầu",
+            [new VoucherLineInput(h.Acc["BANK"], Side.Debit, 90_000_000), new VoucherLineInput(h.Acc["LOAN"], Side.Credit, 90_000_000, h.Partner["VCB"])]));
+        await s.Loans.LinkAsync(h.Preparer, loan.Id, [await LoanLineAsync(h, s, v.Id)]);
+        var b = await s.Loans.BookAsync(h.Auditor, loan.Id, new(2026, 1, 1), new(2026, 1, 31));
+        Assert.Empty(b.Rows);
+        Assert.Equal((-90_000_000m, -90_000_000m), (b.OpeningBalance, b.ClosingBalance));
+    }
+
     [Fact]
     public async Task RepaymentSchedule_EqualPrincipal_StatusFromRepayments_AndFeedsCashPlan()
     {
