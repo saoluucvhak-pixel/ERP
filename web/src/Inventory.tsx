@@ -7,7 +7,8 @@ import { toAlt, toMain } from './units'
 import { api, get, post, put, type Period } from './api'
 import { askForm, askReversal, askText } from './ask'
 import { countStockDocs } from './stockdocs'
-import { AccountSelect, DoneMsg, ErrorBox, ExportButton, Modal, PartnerSelect, FlowStrip } from './common'
+import { AccountSelect, BookExport, BookTable, DoneMsg, ErrorBox, ExportButton, Modal, PartnerSelect, FlowStrip } from './common'
+import { itemTotalsBook, periodText, stockBook, stockForms, type BookHead, type ItemRow, type StockBook, type StockForm } from './bookform'
 import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
 import { StockPrint } from './DocPrints'
@@ -140,9 +141,8 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   const { value: deliver, ready: orderReady, load: loadOrders } = useFresh<{ counterAccountId: string | null; lines: Deliverable[] }>(`${type}|${partnerId}|${editing?.id ?? ''}`)
   const orderLines = deliver?.lines ?? [], counter = deliver?.counterAccountId ?? ''
   const byKey = (key: string) => orderLines.find(d => orderLineKey(d) === key)
-  const refreshOrders = useCallback(() => {
-    if (orderKind && partnerId) loadOrders(() => get<{ counterAccountId: string | null; lines: Deliverable[] }>(`/orders/deliverable?kind=${orderKind}&partnerId=${partnerId}${editing ? `&editing=${editing.id}` : ''}`)).catch(setError)
-  }, [orderKind, partnerId, editing, loadOrders, setError])
+  const fetchOrders = useCallback(() => loadOrders(() => get<{ counterAccountId: string | null; lines: Deliverable[] }>(`/orders/deliverable?kind=${orderKind}&partnerId=${partnerId}${editing ? `&editing=${editing.id}` : ''}`)), [orderKind, partnerId, editing, loadOrders])
+  const refreshOrders = useCallback(() => { if (orderKind && partnerId) fetchOrders().catch(setError) }, [orderKind, partnerId, fetchOrders, setError])
   useEffect(() => { refreshOrders() }, [refreshOrders])
   const applied = useRef(false)
   useEffect(() => {
@@ -213,7 +213,10 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   }
 
   const save = () => run(async () => {
-    if (problem) { setError(new Error(problem)); return }
+    // Dòng đơn còn đang tải thì đợi số mới rồi mới xét, không bắt bấm lưu lần nữa.
+    const wait = type !== 'Transfer' && partnerId && !orderReady && lines.some(l => l.orderLine), fresh = wait ? await fetchOrders() : null
+    const stop = fresh ? orderProblem(lines, fresh.lines, true) : problem
+    if (stop) { setError(new Error(stop)); return }
     const parsed = lines.map(l => ({ q: parseMoney(l.quantity), a: type === 'Receipt' ? parseMoney(l.amount || '0') : null }))
     if (parsed.some(p => !p.q || (type === 'Receipt' && p.a == null))) { setError(new Error('Số lượng/giá trị không hợp lệ.')); return }
     const was = editing
@@ -440,7 +443,7 @@ function StockCount() {
   )
 }
 
-interface SummaryRow { warehouseCode: string; itemCode: string; itemName: string; unit: string; openingQty: string; openingValue: string; inQty: string; inValue: string; outQty: string; outValue: string; closingQty: string; closingValue: string; pendingOutQty: string }
+interface SummaryRow extends ItemRow { warehouseCode: string; unit: string; openingQty: string; inQty: string; outQty: string; closingQty: string }
 
 /** Số lượng theo đơn vị quy đổi cố định của vật tư (ví dụ 2 tấn); vật tư không có đơn vị quy đổi cố định thì để trống. */
 const altText = (item: Item | undefined, mainQty: string) => {
@@ -453,13 +456,15 @@ function Summary() {
   const { items } = useStockCatalog()
   const [from, setFrom] = useState(() => navStore.intent?.list?.from ?? today().slice(0, 8) + '01')
   const [to, setTo] = useState(() => navStore.intent?.list?.to ?? today())
-  const [rows, setRows] = useState<SummaryRow[] | null>(null)
-  const [recon, setRecon] = useState<{ accountCode: string; difference: string; pendingIssueQty: string }[]>([])
+  const [account, setAccount] = useState('')   // trống: bảng nhập xuất tồn; chọn tài khoản: bảng tổng hợp chi tiết S11
+  const { value: data, ready, load: fetchData } = useFresh<{ rows: SummaryRow[]; recon: { accountCode: string; difference: string; pendingIssueQty: string }[]; head: BookHead }>(`${from}|${to}`)
+  const rows = data?.rows, recon = data?.recon ?? []
   const { busy, error, run } = useAction()
-  const load = () => run(async () => {
-    setRows(await get(`/reports/inventory-summary?from=${from}&to=${to}`))
-    setRecon(await get(`/reports/inventory-reconciliation?asOf=${to}`))
-  })
+  const load = () => run(() => fetchData(async () => {
+    const [rows, recon, head] = await Promise.all([get<SummaryRow[]>(`/reports/inventory-summary?from=${from}&to=${to}`), get<{ accountCode: string; difference: string; pendingIssueQty: string }[]>(`/reports/inventory-reconciliation?asOf=${to}`), get<BookHead>(`/reports/book-head?asOf=${to}`)])
+    return { rows, recon, head }
+  }))
+  const codes = [...new Set((rows ?? []).flatMap(r => r.accountCode ?? []))].sort(), book = rows && codes.includes(account) ? itemTotalsBook(rows, account, periodText(from, to)) : null
   const f = (v: string) => (v === '0' ? '' : formatMoney(v))
   return (
     <>
@@ -467,14 +472,17 @@ function Summary() {
         <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
         <button className="primary" onClick={load} disabled={busy}>Xem</button>
-        <ExportButton fileName={'NXT_' + from + '_' + to} sheet="Nhập xuất tồn" title="Bảng tổng hợp nhập xuất tồn" subtitle={`Từ ngày ${formatDate(from)} đến ngày ${formatDate(to)}`} disabled={!rows}
+        {rows && <label>Mẫu sổ<select value={book ? account : ''} onChange={e => setAccount(e.target.value)}><option value="">Bảng nhập xuất tồn theo kho</option>{codes.map(c => <option key={c} value={c}>S11-DN – Tổng hợp chi tiết tài khoản {c}</option>)}</select></label>}
+        {book ? <BookExport book={book} regime={data?.head.regime} fileName={`S11_${account}_${from}_${to}`} sheet="S11-DN" disabled={!ready} />
+          : <ExportButton fileName={'NXT_' + from + '_' + to} sheet="Nhập xuất tồn" title="Bảng tổng hợp nhập xuất tồn" subtitle={`Từ ngày ${formatDate(from)} đến ngày ${formatDate(to)}`} disabled={!ready}
           columns={[{ header: 'Kho' }, { header: 'Mã vật tư' }, { header: 'Tên vật tư', width: 30 }, { header: 'ĐVT' }, ...['Tồn đầu SL', 'Tồn đầu GT', 'Nhập SL', 'Nhập GT', 'Xuất SL', 'Xuất GT', 'Tồn cuối SL', 'Tồn cuối GT', 'Chờ tính giá'].map(h => ({ header: h, numeric: true }))]}
-          rows={(rows ?? []).map(r => [r.warehouseCode, r.itemCode, r.itemName, r.unit, r.openingQty, r.openingValue, r.inQty, r.inValue, r.outQty, r.outValue, r.closingQty, r.closingValue, r.pendingOutQty])} />
+          rows={(rows ?? []).map(r => [r.warehouseCode, r.itemCode, r.itemName, r.unit, r.openingQty, r.openingValue, r.inQty, r.inValue, r.outQty, r.outValue, r.closingQty, r.closingValue, r.pendingOutQty])} />}
       </div>
       <ErrorBox error={error} />
       {recon.map(r => <div key={r.accountCode} className={`msg ${r.difference === '0' ? 'ok' : 'error'}`}>
         TK {r.accountCode}: {r.difference === '0' ? 'sổ kho khớp sổ cái' : `sổ kho lệch sổ cái ${formatMoney(r.difference)}`}{r.pendingIssueQty !== '0' ? ` · ${formatMoney(r.pendingIssueQty)} đơn vị xuất chờ tính giá cuối tháng` : ''}</div>)}
-      {rows && <div className="scroll"><table className="grid">
+      {book && <BookTable book={book} />}
+      {rows && !book && <div className="scroll"><table className="grid">
         <thead><tr><th>Kho</th><th>Vật tư</th><th>ĐVT</th><th className="num">Tồn đầu SL</th><th className="num">Tồn đầu GT</th><th className="num">Nhập SL</th><th className="num">Nhập GT</th><th className="num">Xuất SL</th><th className="num">Xuất GT</th><th className="num">Tồn cuối SL</th><th className="num" title="Tồn cuối theo đơn vị quy đổi cố định của vật tư (1 đơn vị quy đổi = hệ số × đơn vị chính)">Tồn quy đổi</th><th className="num">Tồn cuối GT</th><th className="num">Chờ tính giá</th></tr></thead>
         <tbody>{rows.map(r => <tr key={r.warehouseCode + r.itemCode}><td>{r.warehouseCode}</td><td>{r.itemCode} – {r.itemName}</td><td>{r.unit}</td>
           {[r.openingQty, r.openingValue, r.inQty, r.inValue, r.outQty, r.outValue, r.closingQty].map((v, i) => <td key={i} className="num">{f(v)}</td>)}
@@ -485,7 +493,6 @@ function Summary() {
   )
 }
 
-interface CardRow { date: string; documentNumber: string; description: string | null; inQty: string; outQty: string; value: string | null; balanceQty: string; balanceValue: string | null; documentId: string | null; lineNo: number }
 interface IssueCost { documentNumber: string; lineNo: number; itemCode: string; unit: string; warehouseCode: string; method: string; quantity: string; value: string | null; baseQuantity: string; baseValue: string; unitCost: string | null; rounding: string
   layers: { receiptNumber: string | null; receiptDate: string | null; quantity: string; value: string }[]; voucherId: string | null; voucherNumber: string | null }
 
@@ -509,29 +516,30 @@ function StockCard() {
   const [itemId, setItemId] = useState('')
   const [from, setFrom] = useState(today().slice(0, 8) + '01')
   const [to, setTo] = useState(today())
-  const { value: rows, load: fetchRows } = useFresh<CardRow[]>([warehouseId, itemId, from, to].join('|'))
+  const [form, setForm] = useState<StockForm>('S10-DN')
+  const { value: data, ready, load: fetchData } = useFresh<{ stock: StockBook; head: BookHead }>([warehouseId, itemId, from, to].join('|'))
   const [cost, setCost] = useState<IssueCost | null>(null)
   const selItem = items.find(i => i.id === itemId)
   const { busy, error, run } = useAction()
-  const load = () => run(() => fetchRows(() => get<CardRow[]>(`/reports/stock-card?warehouseId=${warehouseId}&itemId=${itemId}&from=${from}&to=${to}`)))
+  const load = () => run(() => fetchData(async () => {
+    const [stock, head] = await Promise.all([get<StockBook>(`/reports/stock-book?warehouseId=${warehouseId}&itemId=${itemId}&from=${from}&to=${to}`), get<BookHead>(`/reports/book-head?asOf=${to}`)])
+    return { stock, head }
+  }))
+  const book = data && stockBook(form, data.stock, periodText(from, to)), row = (i: number) => data!.stock.rows[i]
   return (
     <>
       <div className="toolbar">
         <label>Kho<select value={warehouseId} onChange={e => setWarehouseId(e.target.value)}><option value="">— chọn —</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.code}</option>)}</select></label>
         <label>Vật tư<ItemSelect ariaLabel="Vật tư" items={items} value={itemId} onChange={setItemId} /></label>
+        <label>Mẫu sổ<select value={form} onChange={e => setForm(e.target.value as StockForm)}>{Object.entries(stockForms).map(([k, name]) => <option key={k} value={k}>{k} – {name}</option>)}</select></label>
         <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
         <button className="primary" onClick={load} disabled={busy || !warehouseId || !itemId}>Xem</button>
+        {book && <BookExport book={book} regime={data.head.regime} fileName={`${form.replace('-DN', '')}_${data.stock.warehouseCode}_${data.stock.itemCode}_${from}_${to}`} sheet={form} disabled={!ready} />}
       </div>
       <ErrorBox error={error} />
-      {rows && <div className="scroll"><table className="grid">
-        <thead><tr><th>Ngày</th><th>Số phiếu</th><th>Diễn giải</th><th className="num">Nhập</th><th className="num">Xuất</th><th className="num">Giá trị</th><th className="num">Tồn SL</th>{selItem?.altUnit && <th className="num">Tồn quy đổi ({selItem.altUnit})</th>}<th className="num">Tồn GT</th><th /></tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={i}><td>{formatDate(r.date)}</td><td>{r.documentNumber}</td><td>{r.description}</td>
-          <td className="num">{r.inQty === '0' ? '' : formatMoney(r.inQty)}</td><td className="num">{r.outQty === '0' ? '' : formatMoney(r.outQty)}</td>
-          <td className="num">{r.value == null ? <span className="muted">chờ tính giá</span> : formatMoney(r.value)}</td>
-          <td className="num">{formatMoney(r.balanceQty)}</td>{selItem?.altUnit && <td className="num">{altText(selItem, r.balanceQty)}</td>}<td className="num">{r.balanceValue == null ? '—' : formatMoney(r.balanceValue)}</td>
-          <td>{r.documentId && r.outQty !== '0' && <button disabled={busy} onClick={() => run(async () => setCost(await get<IssueCost>(`/reports/issue-cost?documentId=${r.documentId}&lineNo=${r.lineNo}`)))}>Cách tính giá</button>}</td></tr>)}</tbody>
-      </table></div>}
+      {book && <BookTable book={book} extra={[...(selItem?.altUnit ? [{ header: `Tồn quy đổi (${selItem.altUnit})`, cell: (i: number) => altText(selItem, row(i).balanceQty) }] : []),
+        { header: 'Giá xuất', cell: i => row(i).documentId && row(i).outQty !== '0' && <button disabled={busy} onClick={() => run(async () => setCost(await get<IssueCost>(`/reports/issue-cost?documentId=${row(i).documentId}&lineNo=${row(i).lineNo}`)))}>Cách tính giá</button> }]} />}
       {cost && <IssueCostModal cost={cost} onClose={() => setCost(null)} />}
     </>
   )

@@ -1289,6 +1289,7 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         await fx.S.Setup.UpdatePartnerCommercialAsync(fx.H.Admin, fx.H.Partner["KH01"], null, null, null, null, 30, 2m, 10);   // 2% nếu trả trong 10 ngày
         var (inv, _) = await PostedBdmtSaleAsync(fx);                                                                              // ngày HĐ 12/3, tiền hàng 133.200.000 + VAT = 143.856.000
         Assert.Equal((2m, 10), (inv.PaymentDiscountPercent, inv.PaymentDiscountDays));
+        Assert.Equal(D(3, 22), Assert.Single((await fx.S.Ledger.AccountLedgerAsync(fx.H.Auditor, fx.A("AR"), D(3, 1), D(3, 31), fx.H.Partner["KH01"])).Rows, r => r.VoucherId == inv.VoucherId).DiscountUntil);   // cột thời hạn chiết khấu của sổ công nợ
         var c = Assert.Single(await pd.CandidatesAsync(fx.H.Auditor, InvoiceKind.Sales, D(3, 20)));
         Assert.Equal((143_856_000m, 2_664_000m, 141_192_000m, D(3, 22), false), (c.Open, c.Discount, c.CashToPay, c.Deadline, c.Expired));
         Assert.True(Assert.Single(await pd.CandidatesAsync(fx.H.Auditor, InvoiceKind.Sales, D(3, 25))).Expired);

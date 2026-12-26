@@ -16,7 +16,7 @@ test('V13.2 điểm 10: chi tiết chỉ tiêu mở đúng Sổ chi tiết, quay
   await page.getByRole('button', { name: 'Chạy', exact: true }).click()
   await page.locator('tbody tr', { hasText: 'Tiền' }).first().click()
   await page.getByRole('button', { name: 'Sổ chi tiết CASH' }).click()
-  await visible(page, 'text=Số dư đầu kỳ')
+  await visible(page, 'text=Số tồn đầu kỳ')
   assert.equal(await labelled(page, 'Từ ngày').locator('input').inputValue(), `${isoToday().slice(0, 4)}-01-01`)
   await goScreen(page, 'reports')
   await visible(page, 'h3:has-text("Chi tiết chỉ tiêu 10")')

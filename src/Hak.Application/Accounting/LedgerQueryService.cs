@@ -1,9 +1,11 @@
 using Hak.Application.Security;
 using Hak.Data;
+using Hak.Domain.Banking;
 using Hak.Domain.Catalog;
 using Hak.Domain.Common;
 using Hak.Domain.Ledger;
 using Hak.Domain.Security;
+using Hak.Domain.Trade;
 using Hak.Domain.Vouchers;
 using Microsoft.EntityFrameworkCore;
 
@@ -35,10 +37,17 @@ public sealed record JournalBookRow(DateOnly PostingDate, string VoucherType, st
     string AccountCode, string? PartnerCode, decimal Debit, decimal Credit, string? Description);
 
 public sealed record AccountLedgerRow(DateOnly PostingDate, string VoucherType, string VoucherNumber, Guid VoucherId, string? Description,
-    string CounterAccounts, decimal Debit, decimal Credit, decimal RunningBalance);
+    string CounterAccounts, decimal Debit, decimal Credit, decimal RunningBalance, DateOnly DocumentDate, DateOnly? DiscountUntil = null);
 
 public sealed record AccountLedger(Guid AccountId, string AccountCode, string AccountName, DateOnly From, DateOnly To,
     decimal OpeningBalance, IReadOnlyList<AccountLedgerRow> Rows, decimal TotalDebit, decimal TotalCredit, decimal ClosingBalance);
+
+/// <summary>Số dư, phát sinh của một đối tượng trên một tài khoản. PartnerId null: các dòng không ghi đối tượng.</summary>
+public sealed record PartnerBalanceRow(Guid? PartnerId, string? PartnerCode, string? PartnerName, decimal OpeningDebit, decimal OpeningCredit, decimal PeriodDebit, decimal PeriodCredit, decimal ClosingDebit, decimal ClosingCredit);
+public sealed record PartnerBalances(string AccountCode, string AccountName, DateOnly From, DateOnly To, IReadOnlyList<PartnerBalanceRow> Rows);
+
+/// <summary>Phần đầu của sổ: chế độ của năm chứa ngày cuối kỳ (quyết định ký hiệu mẫu sổ) và nơi mở tài khoản tiền gửi.</summary>
+public sealed record BookHead(string? Regime, string? BankPlace, string? BankAccountNo);
 
 /// <summary>CalculateTrialBalance / CalculateAccountBalance / general journal (docs/03 §3).</summary>
 public sealed class LedgerQueryService(HakDbContext db)
@@ -88,8 +97,8 @@ public sealed class LedgerQueryService(HakDbContext db)
         // Opening-balance vouchers (OPB) are "số dư đầu kỳ chuyển sang": always in the opening columns, never a movement.
         var baseQ = db.JournalLines.Where(l => l.CompanyId == ctx.CompanyId && l.PostingDate <= to);
         var reversed = await OpeningEntries.ReversalIdsAsync(db, ctx.CompanyId);
-        var opening = await SumBySideAsync(baseQ.Where(l => l.PostingDate < from || reversed.Contains(l.JournalEntryId) || db.JournalEntries.Any(e => e.Id == l.JournalEntryId && (e.VoucherType == VoucherTypes.OpeningBalance || (e.VoucherType == VoucherTypes.RegimeConversion && l.PostingDate == from)))));
-        var period = await SumBySideAsync(baseQ.Where(l => l.PostingDate >= from && !reversed.Contains(l.JournalEntryId) && !db.JournalEntries.Any(e => e.Id == l.JournalEntryId && (e.VoucherType == VoucherTypes.OpeningBalance || (e.VoucherType == VoucherTypes.RegimeConversion && l.PostingDate == from)))));
+        var opening = await SumBySideAsync(OpeningPart(baseQ, from, reversed));
+        var period = await SumBySideAsync(PeriodPart(baseQ, from, reversed));
 
         var rows = new List<TrialBalanceRow>();
         foreach (var accId in opening.Select(s => s.AccountId).Concat(period.Select(s => s.AccountId)).Distinct())
@@ -157,7 +166,8 @@ public sealed class LedgerQueryService(HakDbContext db)
         var q = from l in db.JournalLines
                 join e in db.JournalEntries on l.JournalEntryId equals e.Id
                 where l.CompanyId == ctx.CompanyId && l.AccountId == accountId && l.PostingDate >= fromDate && l.PostingDate <= toDate
-                select new { l, e.VoucherId, e.VoucherNumber, e.VoucherType };
+                join v in db.Vouchers on e.VoucherId equals v.Id
+                select new { l, e.VoucherId, e.VoucherNumber, e.VoucherType, v.VoucherDate };
         if (partnerId is not null) q = q.Where(x => x.l.PartnerId == partnerId);
         var all = await q.AsNoTracking().ToListAsync();
         // Opening-balance vouchers inside the range are part of the opening balance, not rows of the book.
@@ -174,6 +184,11 @@ public sealed class LedgerQueryService(HakDbContext db)
         var counterCodes = siblings.GroupBy(s => (s.JournalEntryId, s.Side))
             .ToDictionary(g => g.Key, g => string.Join(", ", g.Select(s => labels[s.AccountId].Code).Distinct().OrderBy(c => c, StringComparer.Ordinal)));
 
+        // Hạn hưởng chiết khấu thanh toán ghi trên hóa đơn sinh ra khoản nợ (bậc cuối cùng, gồm ngày dung sai).
+        var discountUntil = (await db.CommercialInvoices.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId && i.VoucherId != null && i.PaymentDiscountPercent != null && i.PostingDate >= fromDate && i.PostingDate <= toDate)
+                .Select(i => new { i.VoucherId, i.InvoiceDate, i.PaymentDiscountPercent, i.PaymentDiscountDays, i.PaymentDiscountOptions }).ToListAsync()).DistinctBy(i => i.VoucherId)
+            .ToDictionary(i => i.VoucherId!.Value, i => PaymentTerms.From(i.PaymentDiscountPercent, i.PaymentDiscountDays, i.PaymentDiscountOptions).Last(i.InvoiceDate).Deadline);
+
         var running = opening;
         var rows = new List<AccountLedgerRow>();
         foreach (var x in lines.OrderBy(x => x.l.PostingDate).ThenBy(x => x.VoucherNumber).ThenBy(x => x.l.LineNo))
@@ -181,11 +196,49 @@ public sealed class LedgerQueryService(HakDbContext db)
             running += (int)x.l.Side * x.l.Amount;
             var counters = counterCodes.GetValueOrDefault((x.l.JournalEntryId, x.l.Side == Side.Debit ? Side.Credit : Side.Debit), "");
             rows.Add(new AccountLedgerRow(x.l.PostingDate, x.VoucherType, x.VoucherNumber, x.VoucherId, x.l.Description, counters,
-                x.l.Side == Side.Debit ? x.l.Amount : 0, x.l.Side == Side.Credit ? x.l.Amount : 0, running));
+                x.l.Side == Side.Debit ? x.l.Amount : 0, x.l.Side == Side.Credit ? x.l.Amount : 0, running, x.VoucherDate, x.l.PartnerId is not null && discountUntil.TryGetValue(x.VoucherId, out var until) ? until : null));
         }
         return new AccountLedger(account.Id, labels[account.Id].Code, labels[account.Id].Name, fromDate, toDate, opening, rows,
             rows.Sum(r => r.Debit), rows.Sum(r => r.Credit), running);
     }
+
+    /// <summary>Tổng hợp công nợ theo từng đối tượng: đầu kỳ, phát sinh, cuối kỳ. Không bù trừ giữa các đối tượng. Chứng từ số dư đầu kỳ nằm ở cột đầu kỳ như bảng cân đối.</summary>
+    public async Task<PartnerBalances> PartnerBalancesAsync(SessionContext ctx, Guid accountId, DateOnly from, DateOnly to)
+    {
+        ctx.Require(Permissions.ReportView);
+        if (to < from) throw new DomainException(ErrorCodes.ValidationFailed, "Khoảng ngày không hợp lệ.");
+        var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, to);
+        if (!labels.TryGetValue(accountId, out var account)) throw new DomainException(ErrorCodes.AccountNotFound, "Tài khoản không tồn tại.");
+        var reversed = await OpeningEntries.ReversalIdsAsync(db, ctx.CompanyId);
+        var lines = db.JournalLines.Where(l => l.CompanyId == ctx.CompanyId && l.AccountId == accountId && l.PostingDate <= to);
+        var opening = await SumBySideAsync(OpeningPart(lines, from, reversed));
+        var period = await SumBySideAsync(PeriodPart(lines, from, reversed));
+        var ids = opening.Concat(period).Select(s => s.PartnerId).Distinct().ToList();
+        var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).Select(p => new { p.Id, p.Code, p.Name }).ToDictionaryAsync(p => p.Id);
+        var rows = ids.Select(id =>
+        {
+            var o = Signed(opening, accountId, id); var d = Sum(period, accountId, id, Side.Debit); var c = Sum(period, accountId, id, Side.Credit);
+            var (od, oc) = BalanceMath.ToColumns(o); var (cd, cc) = BalanceMath.ToColumns(BalanceMath.Closing(o, d, c));
+            var p = id is { } pid ? partners[pid] : null;
+            return new PartnerBalanceRow(id, p?.Code, p?.Name, od, oc, d, c, cd, cc);
+        }).Where(r => r.OpeningDebit != 0 || r.OpeningCredit != 0 || r.PeriodDebit != 0 || r.PeriodCredit != 0)
+          .OrderBy(r => r.PartnerCode is null).ThenBy(r => r.PartnerCode, StringComparer.Ordinal).ToList();
+        return new PartnerBalances(account.Code, account.Name, from, to, rows);
+    }
+
+    public async Task<BookHead> BookHeadAsync(SessionContext ctx, DateOnly asOf, Guid? accountId = null)
+    {
+        ctx.Require(Permissions.ReportView);
+        var regime = await Regime.RegimeResolver.AtAsync(db, ctx.CompanyId, asOf);
+        var banks = accountId is null ? [] : await db.CompanyBankAccounts.AsNoTracking().Where(b => b.CompanyId == ctx.CompanyId && b.AccountId == accountId).OrderBy(b => b.CreatedAt).ToListAsync();
+        string? Join(Func<CompanyBankAccount, string> f) => banks.Count == 0 ? null : string.Join("; ", banks.Select(f));
+        return new BookHead(regime.Statements?.Family, Join(b => string.IsNullOrWhiteSpace(b.Branch) ? b.BankName : $"{b.BankName}, {b.Branch}"), Join(b => b.AccountNo));
+    }
+
+    private IQueryable<JournalLine> OpeningPart(IQueryable<JournalLine> lines, DateOnly from, IReadOnlyCollection<Guid> reversed)
+        => lines.Where(l => l.PostingDate < from || reversed.Contains(l.JournalEntryId) || db.JournalEntries.Any(e => e.Id == l.JournalEntryId && (e.VoucherType == VoucherTypes.OpeningBalance || (e.VoucherType == VoucherTypes.RegimeConversion && l.PostingDate == from))));
+    private IQueryable<JournalLine> PeriodPart(IQueryable<JournalLine> lines, DateOnly from, IReadOnlyCollection<Guid> reversed)
+        => lines.Where(l => l.PostingDate >= from && !reversed.Contains(l.JournalEntryId) && !db.JournalEntries.Any(e => e.Id == l.JournalEntryId && (e.VoucherType == VoucherTypes.OpeningBalance || (e.VoucherType == VoucherTypes.RegimeConversion && l.PostingDate == from))));
 
     private sealed record SideSum(Guid AccountId, Guid? PartnerId, Side Side, decimal Total);
 

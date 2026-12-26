@@ -33,10 +33,15 @@ public sealed record StockQuantityRow(Guid WarehouseId, string WarehouseCode, Gu
 
 public sealed record InventorySummaryRow(Guid WarehouseId, string WarehouseCode, Guid ItemId, string ItemCode, string ItemName, string Unit,
     decimal OpeningQty, decimal OpeningValue, decimal InQty, decimal InValue, decimal OutQty, decimal OutValue,
-    decimal ClosingQty, decimal ClosingValue, decimal PendingOutQty);
+    decimal ClosingQty, decimal ClosingValue, decimal PendingOutQty, string? AccountCode = null, string? AccountName = null);
 
 public sealed record StockCardRow(DateOnly Date, string DocumentNumber, string? Description, decimal InQty, decimal OutQty, decimal? Value,
-    decimal BalanceQty, decimal? BalanceValue, Guid? DocumentId = null, int LineNo = 0);
+    decimal BalanceQty, decimal? BalanceValue, Guid? DocumentId = null, int LineNo = 0,
+    DateOnly DocumentDate = default, string? CounterAccount = null, decimal? UnitCost = null, decimal? InValue = null, decimal? OutValue = null);
+
+/// <summary>Sổ chi tiết một vật tư ở một kho: tồn đầu, từng dòng, cộng nhập, xuất, tồn cuối. Giá trị tồn là null khi còn dòng xuất chưa tính giá (PendingRows > 0 trong kỳ hoặc trước kỳ).</summary>
+public sealed record StockBook(string WarehouseCode, string WarehouseName, string ItemCode, string ItemName, string Unit, string? AccountCode, string? AccountName, DateOnly From, DateOnly To,
+    decimal OpeningQty, decimal? OpeningValue, IReadOnlyList<StockCardRow> Rows, decimal InQty, decimal InValue, decimal OutQty, decimal OutValue, decimal ClosingQty, decimal? ClosingValue, int PendingRows);
 
 /// <summary>Vì sao một dòng xuất có giá đó. FIFO: các lớp nhập đã dùng. Bình quân: cơ sở lượng và giá trị trước khi xuất (tháng: cả kỳ). Value null = chưa tính giá.
 /// Rounding = giá trị ghi sổ − lượng × cơ sở giá trị ÷ cơ sở lượng.</summary>
@@ -1219,6 +1224,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
         var values = await ActiveValuesAsync(q, moves.Select(m => m.Id).ToHashSet());
         var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
         var whs = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == ctx.CompanyId).ToDictionaryAsync(w => w.Id);
+        var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, to);
         var adjQ = db.StockValueAdjustments.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.AdjustmentDate <= to);
         if (warehouseId is not null) adjQ = adjQ.Where(a => a.WarehouseId == warehouseId);
         var adjs = await adjQ.ToListAsync();
@@ -1235,43 +1241,59 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             var iq = ins.Sum(m => m.Quantity); var iv = ins.Sum(V) + adj.Where(a => a.AdjustmentDate >= from).Sum(a => a.Value);
             var xq = -outs.Sum(m => m.Quantity); var xv = -outs.Sum(V);
             return new InventorySummaryRow(g.Key.WarehouseId, whs[g.Key.WarehouseId].Code, it.Id, it.Code, it.Name, it.Unit, oq, ov, iq, iv, xq, xv,
-                oq + iq - xq, ov + iv - xv, -g.Where(m => !values.ContainsKey(m.Id) && m.Quantity < 0).Sum(m => m.Quantity));
+                oq + iq - xq, ov + iv - xv, -g.Where(m => !values.ContainsKey(m.Id) && m.Quantity < 0).Sum(m => m.Quantity),
+                it.InventoryAccountId is { } acc ? labels[acc].Code : null, it.InventoryAccountId is { } acn ? labels[acn].Name : null);
         }).OrderBy(r => r.WarehouseCode, StringComparer.Ordinal).ThenBy(r => r.ItemCode, StringComparer.Ordinal).ToList();
     }
 
     /// <summary>Thẻ kho: movements with running quantity; running value is shown only while every movement so far is valued.</summary>
     public async Task<IReadOnlyList<StockCardRow>> StockCardAsync(SessionContext ctx, Guid warehouseId, Guid itemId, DateOnly from, DateOnly to)
+        => (await StockBookAsync(ctx, warehouseId, itemId, from, to)).Rows;
+
+    public async Task<StockBook> StockBookAsync(SessionContext ctx, Guid warehouseId, Guid itemId, DateOnly from, DateOnly to)
     {
         ctx.Require(Permissions.ReportView);
+        if (to < from) throw new DomainException(ErrorCodes.ValidationFailed, "Khoảng ngày không hợp lệ.");
+        var item = await db.Items.AsNoTracking().FirstOrDefaultAsync(i => i.Id == itemId && i.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Vật tư không tồn tại.");
+        var wh = await db.Warehouses.AsNoTracking().FirstOrDefaultAsync(w => w.Id == warehouseId && w.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Kho không tồn tại.");
+        var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, to);
         var moves = await (from m in db.StockMovements
                            join d in db.StockDocuments on m.DocumentId equals d.Id
                            where m.CompanyId == ctx.CompanyId && m.WarehouseId == warehouseId && m.ItemId == itemId && m.MovementDate <= to
                            orderby m.Sequence
-                           select new { m, d.Number, d.Description }).AsNoTracking().ToListAsync();
+                           select new { m, d.Number, d.Description, d.DocumentDate }).AsNoTracking().ToListAsync();
         var values = await ActiveValuesAsync(moves.Select(x => x.m.Id).ToList());
-        var adjs = await db.StockValueAdjustments.AsNoTracking()
-            .Where(a => a.CompanyId == ctx.CompanyId && a.WarehouseId == warehouseId && a.ItemId == itemId && a.AdjustmentDate <= to).ToListAsync();
-        decimal qty = 0; decimal? val = 0;
+        var adjs = await (from a in db.StockValueAdjustments
+                          join i in db.CommercialInvoices on a.SourceInvoiceId equals (Guid?)i.Id into ij
+                          from i in ij.DefaultIfEmpty()
+                          where a.CompanyId == ctx.CompanyId && a.WarehouseId == warehouseId && a.ItemId == itemId && a.AdjustmentDate <= to
+                          select new { A = a, InvoiceNumber = i == null ? null : i.Number, InvoiceDate = i == null ? (DateOnly?)null : i.InvoiceDate }).AsNoTracking().ToListAsync();
+        decimal qty = 0, openQty = 0; decimal? val = 0, openVal = 0;
         var rows = new List<StockCardRow>();
-        var events = moves.Select((x, i) => (Seq: x.m.Sequence, Index: i, Adj: (StockValueAdjustment?)null))
-            .Concat(adjs.Select(a => (Seq: a.Sequence, Index: -1, Adj: (StockValueAdjustment?)a))).OrderBy(e => e.Seq).ToList();
+        var events = moves.Select((x, i) => (Seq: x.m.Sequence, Move: i, Adj: -1)).Concat(adjs.Select((x, i) => (Seq: x.A.Sequence, Move: -1, Adj: i))).OrderBy(e => e.Seq).ToList();
         foreach (var e in events)
         {
-            if (e.Adj is { } a)
+            if (e.Adj >= 0)
             {
-                val = val is null ? null : val + a.Value;
-                if (a.AdjustmentDate >= from) rows.Add(new StockCardRow(a.AdjustmentDate, "ĐCGT", a.Reason, 0, 0, a.Value, qty, val));
+                var (a, number, day) = (adjs[e.Adj].A, adjs[e.Adj].InvoiceNumber, adjs[e.Adj].InvoiceDate);
+                val += a.Value;
+                // Điều chỉnh giá trị của lô đã nhập thuộc cột nhập, giống bảng nhập xuất tồn.
+                if (a.AdjustmentDate >= from) rows.Add(new StockCardRow(a.AdjustmentDate, number ?? "ĐCGT", a.Reason, 0, 0, a.Value, qty, val, DocumentDate: day ?? a.AdjustmentDate, InValue: a.Value));
+                else openVal += a.Value;
                 continue;
             }
-            var x = moves[e.Index];
-            qty += x.m.Quantity;
+            var x = moves[e.Move];
+            var q = x.m.Quantity;
+            qty += q;
             var has = values.TryGetValue(x.m.Id, out var v);
-            val = val is null || !has ? null : val + v;
-            if (x.m.MovementDate >= from)
-                rows.Add(new StockCardRow(x.m.MovementDate, x.Number, x.Description, x.m.Quantity > 0 ? x.m.Quantity : 0, x.m.Quantity < 0 ? -x.m.Quantity : 0,
-                    has ? Math.Abs(v) : null, qty, val, x.m.DocumentId, x.m.LineNo));
+            val = has ? val + v : null;
+            if (x.m.MovementDate < from) { openQty += q; openVal = has ? openVal + v : null; continue; }
+            rows.Add(new StockCardRow(x.m.MovementDate, x.Number, x.Description, q > 0 ? q : 0, q < 0 ? -q : 0, has ? Math.Abs(v) : null, qty, val, x.m.DocumentId, x.m.LineNo, x.DocumentDate,
+                x.m.CounterAccountId is { } c ? labels[c].Code : null, has && q != 0 ? Math.Round(v / q, 4, MidpointRounding.AwayFromZero) : null, has && q > 0 ? v : null, has && q < 0 ? -v : null));
         }
-        return rows;
+        var account = item.InventoryAccountId is { } acc ? labels[acc] : null;
+        return new StockBook(wh.Code, wh.Name, item.Code, item.Name, item.Unit, account?.Code, account?.Name, from, to, openQty, openVal, rows,
+            rows.Sum(r => r.InQty), rows.Sum(r => r.InValue ?? 0), rows.Sum(r => r.OutQty), rows.Sum(r => r.OutValue ?? 0), qty, val, moves.Count(x => !values.ContainsKey(x.m.Id)));
     }
 
     /// <summary>Giải thích giá của một dòng xuất (hoặc chiều xuất của phiếu điều chuyển): dựng lại đúng lịch sử trước dòng đó bằng cùng bộ tính đã dùng khi ghi sổ.</summary>
