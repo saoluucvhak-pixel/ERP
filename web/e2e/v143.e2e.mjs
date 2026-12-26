@@ -1,7 +1,7 @@
 // Đợt 26/12/2026: công ty mới chưa khai vai trò tài khoản và định khoản thu, chi. Từ câu báo lỗi đi tới chỗ khai, khai xong lập được phiếu thu.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { WEB, addUser, answerConfirms, browser, call, ctx, goScreen, opened, visible } from './lib.mjs'
+import { WEB, addUser, answerConfirms, browser, call, confirmedOrder, ctx, goScreen, newPartner, open, opened, stockIn, visible } from './lib.mjs'
 
 const shot = async (page, name) => { if (process.env.E2E_OUT) await page.screenshot({ path: `${process.env.E2E_OUT}/${name}.png` }) }
 
@@ -79,4 +79,21 @@ test('Công ty mới bán dăm: chưa khai cách quy đổi MT sang BDMT thì đ
   const [m] = await one('GET', '/dryness-methods')
   assert.deepEqual([m.code, m.drynessDecimals, m.bdmtDecimals, m.effectiveFrom], ['DO-KHO', 2, 3, '2026-01-01'])
   await panel.getByText('Quyết định 01/2026').waitFor()
+})
+
+test('Đơn bán xác nhận lúc thiếu hàng: hàng về thì bấm giữ thêm, phần còn thiếu báo rõ', async () => {
+  const as = (m, p, b) => call(m, p, b, ctx.preparerToken, ctx.company), code = `GH${Date.now().toString(36).slice(-5)}`.toUpperCase()
+  const account = (await as('GET', '/accounts')).find(a => a.id === ctx.A('INV')).code
+  const item = await call('POST', '/items', { tracksDryness: false, code, name: `Hàng về sau ${code}`, unit: 'cái', inventoryAccountCode: account }, await ctx.login('ktt'), ctx.company)
+  const kh = await newPartner('Customer'), order = await confirmedOrder({ kind: 'Sales', partnerId: kh.id, lines: [{ itemId: item.id, quantity: '10', unitPrice: '1000' }] })
+  assert.equal((await as('GET', `/reservations?orderId=${order.id}`)).length, 0)
+  const page = await open('ketoan'); await goScreen(page, 'orders', 'Sales')
+  const press = () => page.locator('tr', { hasText: order.number }).getByRole('button', { name: 'Giữ thêm hàng' }).click()
+  await press(); await page.getByText('chưa giữ thêm được, kho chưa có hàng khả dụng').waitFor()
+  await stockIn(item.id, '6', '6000')
+  await press(); await page.getByText(`${order.number}: giữ thêm ${code} 6; còn chờ hàng ${code} 4.`).waitFor()
+  await shot(page, 'giu-them-hang')
+  assert.deepEqual((await as('GET', `/reservations?orderId=${order.id}`)).map(r => r.remaining), ['6'])
+  await press(); await page.getByText('chưa giữ thêm được').waitFor()
+  assert.equal((await as('GET', `/reservations?orderId=${order.id}`)).length, 1, 'bấm lại không giữ hai lần')
 })

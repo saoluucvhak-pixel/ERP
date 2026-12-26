@@ -7,6 +7,8 @@ import { useAction, useCatalog } from './hooks'
 import { navStore } from './nav'
 import type { Done } from './done'
 import { confirmDiscard, useDraftGuard } from './unsaved'
+import { usePermission } from './perms'
+import { reserveText, type ReserveLine } from './reserve'
 import { keptOf, orderEditLines, type Editing, type OrderEditLine, type SavedOrderLine } from './draftedit'
 import { useOpenTarget, useSourceRef } from './opentarget'
 import { useFresh, useResetOnChange } from './fresh'
@@ -120,6 +122,9 @@ export function OrdersView() {
   const upd = (i: number, p: Partial<OrderEditLine>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
   const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); await load() })
   const [check, setCheck] = useState<(SalesCheck & { rowVersion: number }) | null>(null)
+  const mayReserve = usePermission('stock.document')
+  /** Hàng về sau khi đơn đã xác nhận: giữ thêm phần còn thiếu. Không ghi sổ, không trừ tồn. */
+  const reserve = (o: Order) => run(async () => { const r = await post<{ lines: ReserveLine[] }>(`/orders/${o.id}/reserve`, {}); setInfo(reserveText(o.number, r.lines)) })
   /** Đơn bán: kiểm tra tín dụng và tồn kho trước khi xác nhận (tệp phân tích ERP, mục V.1.2.1); đơn mua xác nhận ngay. */
   const confirm = (o: Order) => o.kind === 'Sales'
     ? run(async () => setCheck({ ...await get<SalesCheck>(`/cycles/revenue/orders/${o.id}/check`), rowVersion: o.rowVersion }))
@@ -272,6 +277,7 @@ export function OrdersView() {
                 {o.status === 'Draft' && <button disabled={busy} onClick={() => openDraft(o.id, false)}>Sửa</button>}
                 {o.status === 'Draft' && <button className="primary" onClick={() => confirm(o)}>{o.kind === 'Sales' ? 'Kiểm tra & xác nhận' : 'Xác nhận'}</button>}
                 {o.status === 'Confirmed' && <button onClick={() => navStore.go?.('stock', undefined, { stockTab: 'docs', stockType: o.kind === 'Sales' ? 'Issue' : 'Receipt', from: { type: 'order', id: o.id } })}>{o.kind === 'Sales' ? 'Lập phiếu xuất' : 'Lập phiếu nhập'}</button>}
+                {o.status === 'Confirmed' && o.kind === 'Sales' && mayReserve && <button disabled={busy} title="Giữ thêm hàng vừa về cho phần đơn còn thiếu" onClick={() => reserve(o)}>Giữ thêm hàng</button>}
                 {o.status === 'Confirmed' && <button onClick={async () => { const r = await askText('Lý do đóng đơn:'); if (r) act(() => post(`/orders/${o.id}/close?rowVersion=${o.rowVersion}`, { reason: r }), `Đã đóng ${o.number}.`) }}>Đóng đơn</button>}
                 {(o.status === 'Confirmed' || o.status === 'Closed') && <button disabled={busy} title="Đưa đơn về nháp để sửa phần chưa thực hiện" onClick={() => recall(o)}>{o.status === 'Closed' ? 'Mở lại để sửa' : 'Thu hồi để sửa'}</button>}
                 <button disabled={busy} onClick={() => openDraft(o.id, true)}>Nhân bản</button>

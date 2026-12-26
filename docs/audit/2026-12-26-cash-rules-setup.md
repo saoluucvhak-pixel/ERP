@@ -33,7 +33,8 @@ So 638 đường dẫn API với giao diện, và so những gì `dev-seed.mjs` 
 Còn mở, chưa làm:
 
 - Danh mục loại tiền cố định VND, USD, EUR, CNY, JPY; chưa có màn thêm loại khác.
-- Giữ thêm hàng cho đơn bán đã xác nhận khi hàng về sau (`POST /orders/{id}/reserve`): máy chủ có, giao diện chưa có nút.
 - Ghi nhận hóa đơn đã phát hành ngoài hệ thống (`register-external`): giao diện chưa có nút. Chỉ cần khi nối nhà cung cấp hóa đơn điện tử, mà phần nối này chưa có.
+
+Giữ thêm hàng cho đơn bán khi hàng về sau: đã thêm nút ở màn Đơn bán hàng (`reserve.ts`, ca E2E trong `v143.e2e.mjs`).
 
 Trạng thái: `AWAITING_REAL_DATA_VALIDATION`.
