@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Period } from './api'
 import { askText, askConfirm } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, FlowStrip, DoneMsg } from './common'
+import { loanBook, periodText, type BookHead, type LoanBook } from './bookform'
+import { AccountSelect, BookExport, BookTable, ErrorBox, ExportButton, PartnerSelect, FlowStrip, DoneMsg } from './common'
 import { useAction, useCatalog } from './hooks'
 import { navStore } from './nav'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
@@ -35,6 +36,7 @@ export function LoansView() {
   const [creating, setCreating] = useState(false)
   const [linking, setLinking] = useState<{ loan: LoanRow; items: Candidate[]; picked: string[] } | null>(null)
   const [rateFor, setRateFor] = useState<LoanRow | null>(null)
+  const [bookFor, setBookFor] = useState<LoanRow | null>(null)
   const [scheduleFor, setScheduleFor] = useState<LoanRow | null>(null)
   const [periodId, setPeriodId] = useState(intent?.periodId ?? '')
   const [fxRates, setFxRates] = useState<Record<string, string>>({})
@@ -100,6 +102,7 @@ export function LoansView() {
             <td className="num">{formatMoney(r.outstanding)}{r.outstandingForeign != null && <div className="muted">{formatMoney(r.outstandingForeign)} {r.currency}</div>}</td>
             <td className="num">{formatMoney(r.currentRatePercent)}</td><td>{formatDate(r.maturityDate)}</td><td className="num">{formatMoney(r.interestAccrued)}</td>
             <td style={{ display: 'flex', gap: 6 }}>
+              {r.status !== 'Draft' && <button onClick={() => setBookFor(r)}>Sổ S34</button>}
               {r.status === 'Draft' && <>
                 <button disabled={busy} onClick={() => act(() => post(`/loans/${r.id}/activate`), `Đã duyệt khế ước ${r.code}.`)}>Duyệt</button>
                 <button disabled={busy} onClick={async () => { const reason = await askText('Lý do hủy khế ước:'); if (reason) act(() => post(`/loans/${r.id}/cancel`, { reason }), `Đã hủy ${r.code}.`) }}>Hủy</button>
@@ -131,6 +134,7 @@ export function LoansView() {
         </section>
       )}
 
+      {bookFor && <LoanBookPanel key={bookFor.id} loan={bookFor} onClose={() => setBookFor(null)} />}
       {scheduleFor && <SchedulePanel loan={scheduleFor} onClose={() => setScheduleFor(null)} />}
 
       {rateFor && <RateForm loan={rateFor} busy={busy} onCancel={() => setRateFor(null)}
@@ -288,4 +292,20 @@ function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }
         <button onClick={() => setDraft(null)}>Bỏ bản xem trước</button></div>}
     </section>
   )
+}
+
+/** Sổ chi tiết tiền vay của một khế ước (S34). */
+function LoanBookPanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }) {
+  const [from, setFrom] = useState(`${today().slice(0, 4)}-01-01`)
+  const [to, setTo] = useState(today())
+  const { value: data, ready, load } = useFresh<{ book: LoanBook; head: BookHead }>(`${loan.id}|${from}|${to}`)
+  const { error, run } = useAction()
+  useEffect(() => { run(() => load(async () => { const head = get<BookHead>(`/reports/book-head?asOf=${to}`); return { book: await get<LoanBook>(`/loans/${loan.id}/book?from=${from}&to=${to}`), head: await head } })) }, [run, load, loan.id, from, to])
+  const book = data ? loanBook(data.book, periodText(from, to)) : null
+  return <section className="panel" aria-label={`Sổ tiền vay ${loan.code}`}>
+    <div className="toolbar"><h3>Sổ chi tiết tiền vay {loan.code}</h3><label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label><label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
+      {book && <BookExport book={book} regime={data?.head.regime} fileName={`S34_${loan.code}_${from}_${to}`} sheet="S34-DN" disabled={!ready} />}<button onClick={onClose}>Đóng</button></div>
+    <ErrorBox error={error} />
+    {book && <BookTable book={book} />}
+  </section>
 }

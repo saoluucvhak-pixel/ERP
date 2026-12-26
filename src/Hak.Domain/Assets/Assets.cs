@@ -85,6 +85,19 @@ public sealed class LongTermAsset
     /// <summary>Số hợp đồng / đơn bảo hiểm / thỏa thuận thuê của chi phí trả trước.</summary>
     public string? ContractRef { get; set; }
     public Guid? SupplierId { get; set; }
+    /// <summary>Thông tin ghi trên sổ và thẻ TSCĐ (mẫu S21, S22, S23). Chỉ để nhận dạng, không ảnh hưởng số khấu hao nên sửa được cả khi thẻ đang dùng.</summary>
+    public string? Specs { get; set; }
+    public string? Origin { get; set; }
+    public int? MadeYear { get; set; }
+    /// <summary>Công suất hoặc diện tích thiết kế.</summary>
+    public string? Capacity { get; set; }
+    /// <summary>Biên bản giao nhận TSCĐ làm căn cứ lập thẻ.</summary>
+    public string? HandoverNo { get; set; }
+    public DateOnly? HandoverDate { get; set; }
+    public DateOnly? SuspendedOn { get; set; }
+    public string? SuspendReason { get; set; }
+    /// <summary>Dụng cụ, phụ tùng kèm theo: danh sách tên, đơn vị, số lượng, giá trị.</summary>
+    public string? AccessoriesJson { get; set; }
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
     public DateTime? ActivatedAt { get; set; }

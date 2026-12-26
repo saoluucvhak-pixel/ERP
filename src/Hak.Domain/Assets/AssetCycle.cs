@@ -50,6 +50,8 @@ public sealed class AssetAssignment
     public string? Location { get; set; }
     public DateOnly StartDate { get; set; }
     public DateOnly? EndDate { get; set; }
+    /// <summary>Số biên bản bàn giao, điều chuyển.</summary>
+    public string? DocumentNo { get; set; }
     public string? Note { get; set; }
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }

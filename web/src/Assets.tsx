@@ -10,6 +10,7 @@ import { EntityGroupsButton } from './groupLib'
 import { METHOD_CODE, useGroups } from './groupdata'
 import { AssetCyclePanels, type CardRequest } from './AssetCycle'
 import { AssetJournal } from './AssetJournal'
+import { AssetCardPanel, AssetProfileEditor, AssetYearBook } from './AssetBooks'
 import { ExpenseAllocationReport, ExpenseSplitEditor } from './AssetExpenseSplit'
 import { AssetUsagePanel } from './AssetUsage'
 import { AllocationFields, AllocationInfoEditor, DepreciationPreviewTable, type DepreciationPreview } from './AssetAllocation'
@@ -47,13 +48,14 @@ const STATUS_VI = { Draft: 'Nháp', Active: 'Đang dùng', Disposed: 'Đã ghi g
 const remaining = (c: Candidate) => addMoney([c.lineAmount, '-' + c.assigned])
 const classKey = (r: RegisterRow) => r.class === 'FixedAsset' ? 'FixedAsset' : r.kind ?? 'Unset'
 const NO_ROWS: RegisterRow[] = []
+type View = 'cards' | 'book' | 'S21-DN' | 'S22-DN'
 
 export function AssetsView() {
   const { accounts } = useCatalog()
   const [intent] = useState(() => navStore.intent)   // từ bảng kiểm đóng kỳ: đúng kỳ, đúng ngày đối chiếu
   const [asOf, setAsOf] = useState(intent?.list?.to ?? today())
   // Danh mục thẻ theo trạng thái hôm nay (có thao tác) hoặc sổ đúng như ngày đã chọn (chỉ xem).
-  const [view, setView] = useState<'cards' | 'book'>('cards')
+  const [view, setView] = useState<View>('cards')
   const book = view === 'book'
   const { value: register, ready, load: fetchRows } = useFresh<RegisterRow[]>(asOf)
   const rows = register ?? NO_ROWS
@@ -66,6 +68,8 @@ export function AssetsView() {
   const [detail, setDetail] = useState<Detail | null>(null)
   const [f, pf, cf] = useFilterState('assets')
   const groups = useGroups('Asset')
+  const [cardFor, setCardFor] = useState<RegisterRow | null>(null)
+  const [profileFor, setProfileFor] = useState<RegisterRow | null>(null)
   const [journalId, setJournalId] = useState<string | null>(null)
   const [infoFor, setInfoFor] = useState<RegisterRow | null>(null)
   const [splitFor, setSplitFor] = useState<RegisterRow | null>(null)
@@ -98,11 +102,19 @@ export function AssetsView() {
   const runPeriod = periodId || nextPeriod?.id || ''
   const { value: preview, load: fetchPreview, clear: clearPreview } = useFresh<DepreciationPreview>(runPeriod)
 
+  const viewPicker = <label>Xem <select value={view} onChange={async e => { const next = e.target.value as View; if (await confirmLeave()) { setView(next); setDetail(null); setDisposing(null); setCardFor(null) } }}><option value="cards">Danh mục thẻ hiện hành</option><option value="book">Sổ tài sản tại ngày</option><option value="S21-DN">S21-DN – Sổ tài sản cố định</option><option value="S22-DN">S22-DN – Sổ theo dõi tại nơi sử dụng</option></select></label>
+  if (view === 'S21-DN' || view === 'S22-DN') return (
+    <>
+      <div className="toolbar"><h2>Tài sản cố định & công cụ dụng cụ</h2>{viewPicker}<label>Tại ngày <input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label></div>
+      <AssetYearBook form={view} asOf={asOf} />
+    </>
+  )
+
   return (
     <>
       <div className="toolbar">
         <h2>Tài sản cố định & công cụ dụng cụ</h2>
-        <label>Xem <select value={view} onChange={async e => { const next = e.target.value as 'cards' | 'book'; if (await confirmLeave()) { setView(next); setDetail(null); setDisposing(null) } }}><option value="cards">Danh mục thẻ hiện hành</option><option value="book">Sổ tài sản tại ngày</option></select></label>
+        {viewPicker}
         <label>Tại ngày <input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
         <button onClick={() => load()}>Tải lại</button>
         <button className="primary" onClick={async () => { if (await confirmLeave()) { setDisposing(null); setCreating({}); setDetail(null) } }}>Thêm thẻ tài sản</button>
@@ -132,6 +144,8 @@ export function AssetsView() {
               {!book && <>
               <button onClick={() => run(async () => setDetail(await get<Detail>(`/assets/${r.id}`)))}>Chi tiết</button>
               <button onClick={() => { setJournalId(r.id); setDetail(null) }}>Nhật ký</button>
+              {r.class === 'FixedAsset' && r.status !== 'Cancelled' && <button onClick={() => setCardFor(r)}>Thẻ S23</button>}
+              {r.status !== 'Cancelled' && <button disabled={busy} onClick={() => setProfileFor(r)}>Thông tin ghi sổ</button>}
               {r.status === 'Draft' && <>
                 <button disabled={busy} onClick={() => act(() => post(`/assets/${r.id}/activate`), `Đã ghi tăng ${r.code}.`)}>Ghi tăng</button>
                 <button disabled={busy} onClick={async () => { const reason = await askText('Lý do hủy thẻ:'); if (reason) act(() => post(`/assets/${r.id}/cancel`, { reason }), `Đã hủy thẻ ${r.code}.`) }}>Hủy</button>
@@ -165,6 +179,8 @@ export function AssetsView() {
 
       {splitFor && <ExpenseSplitEditor key={splitFor.id} assetId={splitFor.id} assetLabel={`${splitFor.code} – ${splitFor.name}`} accounts={accounts} onClose={() => setSplitFor(null)} />}
       {infoFor && <AllocationInfoEditor key={infoFor.id} asset={infoFor} onClose={saved => { setInfoFor(null); if (saved) { setInfo(saved); load() } }} />}
+      {cardFor && <AssetCardPanel key={cardFor.id} assetId={cardFor.id} code={cardFor.code} onClose={() => setCardFor(null)} />}
+      {profileFor && <AssetProfileEditor key={profileFor.id} asset={profileFor} onClose={saved => { setProfileFor(null); if (saved) { setInfo(saved); setCardFor(null); load() } }} />}
       {journalId && <AssetJournal key={journalId} assetId={journalId} onClose={() => setJournalId(null)} />}
 
       {detail && (

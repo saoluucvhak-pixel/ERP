@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { get, post, type OpenItem, type TrialBalanceRow } from './api'
 import { askText } from './ask'
 import { AccountSelect, BookExport, BookTable, ErrorBox, ExportButton, PartnerSelect } from './common'
-import { formLines, ledgerBook, ledgerForms, partnerBook, periodText, suggestForm, trialBalanceColumns, type BookHead, type Ledger, type LedgerForm, type PartnerBalances } from './bookform'
+import { foreignBook, foreignForms, formLines, ledgerBook, ledgerForms, partnerBook, periodText, suggestForm, trialBalanceColumns, type BookHead, type ForeignForm, type Ledger, type LedgerForm, type PartnerBalances } from './bookform'
 import { PrintedAt } from './printedat'
 import { navStore } from './nav'
 import { TYPE_VI } from './labels'
@@ -68,7 +68,8 @@ export function TrialBalanceView() {
   )
 }
 
-type LedgerView = LedgerForm | 'partners'
+type LedgerView = LedgerForm | ForeignForm | 'partners'
+const isForeign = (v: LedgerView): v is ForeignForm => v === 'S32-DN' || v === 'S33-DN'
 
 export function AccountLedgerView() {
   const { accounts, partners } = useCatalog()
@@ -79,11 +80,20 @@ export function AccountLedgerView() {
   const [to, setTo] = useState(jump?.to ?? today())
   const [chosen, setChosen] = useState<LedgerView | ''>('')   // trống: theo loại tài khoản
   const account = accounts.find(a => a.id === accountId), view: LedgerView = chosen || suggestForm(account)
-  const key = `${accountId}|${partnerId}|${from}|${to}|${view === 'partners'}`
+  const foreign = isForeign(view)
+  // Các loại ngoại tệ đã ghi trên tài khoản, hỏi máy chủ khi mở sổ bằng ngoại tệ.
+  const [known, setKnown] = useState<{ accountId: string; currencies: string[] } | null>(null)
+  const [wanted, setWanted] = useState('')
+  const currencies = known?.accountId === accountId ? known.currencies : null, currency = !foreign || !currencies ? '' : currencies.includes(wanted) ? wanted : currencies[0] ?? ''
+  const key = `${accountId}|${partnerId}|${from}|${to}|${view === 'partners'}|${foreign ? currency : ''}`
   const { value: data, ready, load: fetchData } = useFresh<{ ledger: Ledger | null; balances: PartnerBalances | null; head: BookHead }>(key)
   const { busy, error, run } = useAction()
+  useEffect(() => {
+    if (!foreign || !accountId) return
+    run(async () => { const head = await get<BookHead>(`/reports/book-head?asOf=${to}&accountId=${accountId}`); setKnown({ accountId, currencies: head.currencies }) })
+  }, [run, foreign, accountId, to])
   const load = () => run(() => fetchData(async () => {
-    const q = new URLSearchParams({ accountId, from, to })
+    const q = new URLSearchParams({ accountId, from, to, ...(foreign ? { currency } : {}) })
     const head = get<BookHead>(`/reports/book-head?asOf=${to}&accountId=${accountId}`)
     if (view === 'partners') return { ledger: null, balances: await get<PartnerBalances>(`/reports/partner-balances?${q}`), head: await head }
     if (partnerId) q.set('partnerId', partnerId)
@@ -95,7 +105,8 @@ export function AccountLedgerView() {
   useEffect(() => { if (opened) load() }, [opened])
   const partner = partners.find(p => p.id === partnerId), period = periodText(from, to)
   const book = !data ? null : data.balances ? partnerBook(data.balances, period)
-    : data.ledger && view !== 'partners' ? ledgerBook(view, data.ledger, { partner: partner ? `${partner.code} – ${partner.name}` : '', bankPlace: data.head.bankPlace, bankAccountNo: data.head.bankAccountNo, period }) : null
+    : !data.ledger ? null : isForeign(view) ? foreignBook(view, data.ledger, { partner: partner ? `${partner.code} – ${partner.name}` : '', currency, period })
+    : view !== 'partners' ? ledgerBook(view, data.ledger, { partner: partner ? `${partner.code} – ${partner.name}` : '', bankPlace: data.head.bankPlace, bankAccountNo: data.head.bankAccountNo, period }) : null
   const openPartner = (i: number) => { const id = data?.balances?.rows[i].partnerId; if (id) { setPartnerId(id); setChosen(''); setOpened(n => n + 1) } }
   return (
     <>
@@ -103,15 +114,17 @@ export function AccountLedgerView() {
         <h2>Sổ chi tiết tài khoản / Sổ quỹ</h2>
         <label>Tài khoản<AccountSelect accounts={accounts} value={accountId} onChange={id => { setAccountId(id); setChosen('') }} /></label>
         <label>Mẫu sổ<select value={view} onChange={e => setChosen(e.target.value as LedgerView)}>
-          {Object.entries(ledgerForms).map(([k, name]) => <option key={k} value={k}>{k} – {name}</option>)}
+          {Object.entries({ ...ledgerForms, ...foreignForms }).sort(([a], [b]) => a.localeCompare(b)).map(([k, name]) => <option key={k} value={k}>{k} – {name}</option>)}
           <option value="partners">Tổng hợp theo đối tượng</option></select></label>
         {view !== 'partners' && <label>Đối tượng<PartnerSelect partners={partners} value={partnerId} onChange={setPartnerId} /></label>}
+        {foreign && <label>Loại ngoại tệ<select value={currency} onChange={e => setWanted(e.target.value)}>{(currencies ?? []).map(c => <option key={c}>{c}</option>)}</select></label>}
         <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
-        <button className="primary" onClick={() => load()} disabled={busy || !accountId}>Xem</button>
+        <button className="primary" onClick={() => load()} disabled={busy || !accountId || (foreign && !currency)}>Xem</button>
         {book && <BookExport book={book} regime={data?.head.regime} fileName={`${view === 'partners' ? 'Tong_hop_doi_tuong' : view.replace('-DN', '')}_${account?.code ?? ''}_${from}_${to}`} sheet={view === 'partners' ? 'Tổng hợp đối tượng' : view} disabled={!ready} />}
       </div>
       <ErrorBox error={error} />
+      {foreign && currencies?.length === 0 && <p className="muted">Đến ngày đã chọn, tài khoản này chưa có dòng nào ghi bằng ngoại tệ.</p>}
       {book && <BookTable book={book} onRow={view === 'partners' ? openPartner : undefined} />}
       {book && view === 'partners' && <p className="muted">Bấm một dòng để mở sổ chi tiết của đối tượng đó.</p>}
     </>

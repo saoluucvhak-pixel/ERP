@@ -148,3 +148,11 @@ test('sổ theo mẫu: ký hiệu mẫu, tiêu đề hai tầng gộp ô, hàng 
   assert.ok(shown.indexOf('</sheetData><mergeCells') > 0 && shown.indexOf('<mergeCells') < shown.indexOf('<pageMargins'))
   assert.match(files.get('xl/worksheets/sheet2.xml')!, /Phát sinh Nợ/)
 })
+
+test('tiêu đề ba tầng gộp đúng ô; dòng chữ cuối mẫu nằm trước chỗ ký', () => {
+  const columns = [{ header: 'STT' }, { header: 'Số chứng từ', group: ['Tăng', 'Chứng từ'], label: 'Số' }, { header: 'Ngày chứng từ', group: ['Tăng', 'Chứng từ'], label: 'Ngày' }, { header: 'Tên', group: 'Tăng', label: 'Tên' }]
+  const shown = parts(buildReport('Sổ', columns, [['1', 'A', null, 'Máy']], { company: 'Công ty A', title: 'Sổ', after: ['Lý do giảm: Thanh lý'], signers: ['Người ghi sổ', 'Kế toán trưởng'] })).get('xl/worksheets/sheet1.xml')!
+  const head = Number(/r="A(\d+)"[^>]*><is><t xml:space="preserve">STT/.exec(shown)![1])
+  for (const m of [`A${head}:A${head + 2}`, `B${head}:D${head}`, `B${head + 1}:C${head + 1}`, `D${head + 1}:D${head + 2}`]) assert.ok(shown.includes(`<mergeCell ref="${m}"/>`), m)
+  assert.ok(shown.indexOf('Lý do giảm') > shown.indexOf('Máy') && shown.indexOf('Lý do giảm') < shown.indexOf('Người ghi sổ'))
+})

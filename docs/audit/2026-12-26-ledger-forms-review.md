@@ -1,6 +1,6 @@
 # Rà biểu mẫu báo cáo và sổ kế toán, 26/12/2026
 
-Nguồn: TT 99/2025, Điều 12; Phụ lục III phần giải thích sổ, Công báo 1577+1578 (trang 7 đến 31). Hình mẫu sổ ở Công báo 1575+1576 (trang 41 đến 58), đã đọc và chép cột cho các mẫu S06, S07, S07a, S08, S10, S11, S12, S31, S38.
+Nguồn: TT 99/2025, Điều 12; Phụ lục III phần giải thích sổ, Công báo 1577+1578 (trang 7 đến 31). Hình mẫu sổ ở Công báo 1575+1576 (trang 41 đến 58), đã đọc và chép cột cho các mẫu S06, S07, S07a, S08, S10, S11, S12, S21, S22, S23, S31, S32, S33, S34, S38.
 
 Điều 12: mẫu sổ ở Phụ lục III để tham khảo. Doanh nghiệp được sửa nhưng phải ban hành quy chế nêu rõ; không sửa thì áp dụng mẫu của thông tư.
 
@@ -10,7 +10,7 @@ Bộ TT99 (B01, B02, B03, B09; năm, giữa niên độ, không hoạt động l
 
 ## Sổ kế toán so với Phụ lục III
 
-Bảng dưới là hiện trạng lúc rà. Nhóm dùng hằng ngày đã làm xong, xem mục cuối.
+Bảng dưới là hiện trạng lúc rà. Nhóm 1 và nhóm 2 đã làm xong, xem hai mục cuối.
 
 | Mẫu | Phần mềm | Còn thiếu |
 |---|---|---|
@@ -37,7 +37,7 @@ Phiếu thu, phiếu chi, phiếu kho in ra là mẫu nội bộ, chưa đối c
 ## Thứ tự đề nghị
 
 1. Sổ quỹ, sổ tiền gửi, sổ chi tiết và tổng hợp công nợ, sổ chi tiết vật tư và thẻ kho. Đã làm.
-2. Sổ TSCĐ, sổ tài sản nơi sử dụng, sổ ngoại tệ, tiền vay.
+2. Sổ TSCĐ, sổ tài sản nơi sử dụng, sổ ngoại tệ, tiền vay. Đã làm.
 3. Nhật ký chung, sổ cái (cần Công báo 1575+1576), giá thành, thuế, mẫu chứng từ.
 
 ## Đã làm: nhóm dùng hằng ngày
@@ -60,4 +60,22 @@ Phiếu thu, phiếu chi, phiếu kho in ra là mẫu nội bộ, chưa đối c
 - S07 chỉ ghi số tồn ở dòng cuối ngày. S10 còn phiếu chưa tính giá thì để trống giá trị và ghi "Chờ tính giá".
 - Sửa kèm: lập phiếu kho từ phần giữ hàng, bấm lưu khi dòng đơn đang tải thì màn đợi tải xong rồi lưu, không còn bắt bấm lại.
 
-Chưa làm: nhóm 2 và nhóm 3 ở trên. Chưa so với sổ in từ FAST; chờ kế toán trưởng xem bản in.
+## Đã làm: tài sản, công nợ ngoại tệ, tiền vay
+
+| Mẫu | Mở ở đâu |
+|---|---|
+| S21 Sổ tài sản cố định | Tài sản, ô "Xem", chọn loại tài sản (tài khoản nguyên giá) |
+| S22 Tài sản, dụng cụ tại nơi sử dụng | Tài sản, ô "Xem", chọn nơi sử dụng |
+| S23 Thẻ tài sản cố định | Tài sản, nút "Thẻ S23" ở từng dòng |
+| S32, S33 Thanh toán bằng ngoại tệ | Sổ chi tiết, chọn mẫu sổ, loại ngoại tệ và đối tượng |
+| S34 Sổ chi tiết tiền vay | Vay, nút "Sổ S34" ở từng khế ước |
+
+- Khai thêm ở nút "Thông tin ghi sổ" của thẻ: quy cách, nước và năm sản xuất, công suất, biên bản giao nhận, đình chỉ sử dụng, phụ tùng kèm theo. Sửa được sau khi ghi tăng, có ghi nhật ký, không đụng nguyên giá và khấu hao. Mục để trống thì bản in chừa chỗ ghi tay.
+- Bàn giao tài sản khai được ngày và số biên bản; hai mục này vào S22.
+- S21: tài sản khấu hao đường thẳng ghi tỷ lệ và mức của một năm. Phương pháp có mức đổi theo năm thì ghi số đã khấu hao trong năm, để trống tỷ lệ và có lời nhắc.
+- S22 chỉ có tài sản đã bàn giao. Sổ nhắc số thẻ chưa bàn giao, dòng thiếu số biên bản, dòng thiếu số lượng.
+- S32, S33 chỉ lấy dòng của loại tiền đã chọn. Bút toán đánh giá lại chỉ có số quy đổi, không có nguyên tệ.
+- S34 lấy các dòng sổ cái đã gắn vào khế ước. Khế ước ngoại tệ ghi số quy đổi khi ghi sổ, chưa gồm chênh lệch đánh giá lại; sổ có ghi lời nhắc này.
+- Migration `Phase49AssetProfile` (SQLite và PostgreSQL) thêm cột vào thẻ tài sản và lần bàn giao, không đổi dữ liệu cũ.
+
+Chưa làm: nhóm 3 ở trên, S35 đến S37. Chưa so với sổ in từ FAST; chờ kế toán trưởng xem bản in.

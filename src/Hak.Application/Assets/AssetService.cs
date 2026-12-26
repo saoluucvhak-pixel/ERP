@@ -25,6 +25,17 @@ public sealed record AssetInput(string Code, string Name, AssetClass Class, Guid
 /// <summary>Thông tin quản lý của thẻ CCDC / chi phí trả trước. CCDC: số lượng và đơn vị. Chi phí trả trước: hợp đồng và nhà cung cấp.</summary>
 public sealed record AllocationInfo(AllocationKind Kind, decimal? Quantity = null, string? QuantityUnit = null, string? ContractRef = null, Guid? SupplierId = null);
 
+/// <summary>Dụng cụ, phụ tùng kèm theo tài sản.</summary>
+public sealed record AssetPart(string Name, string? Unit, decimal? Quantity, decimal? Value);
+
+/// <summary>Thông tin nhận dạng ghi trên sổ và thẻ TSCĐ (S21, S22, S23).</summary>
+public sealed record AssetProfile(string? Specs = null, string? Origin = null, int? MadeYear = null, string? Capacity = null, string? HandoverNo = null, DateOnly? HandoverDate = null,
+    DateOnly? SuspendedOn = null, string? SuspendReason = null, IReadOnlyList<AssetPart>? Accessories = null)
+{
+    public static AssetProfile Of(LongTermAsset a) => new(a.Specs, a.Origin, a.MadeYear, a.Capacity, a.HandoverNo, a.HandoverDate, a.SuspendedOn, a.SuspendReason,
+        a.AccessoriesJson is null ? [] : System.Text.Json.JsonSerializer.Deserialize<List<AssetPart>>(a.AccessoriesJson) ?? []);
+}
+
 /// <summary>Một thẻ trong bảng xem trước khấu hao / phân bổ của kỳ. Amount = 0 thì Reason nói rõ vì sao không ghi.</summary>
 public sealed record DepreciationPreviewRow(Guid AssetId, string Code, string Name, AssetClass Class, AllocationKind? Kind, DepreciationMethod Method, AllocationFrequency Frequency,
     decimal OriginalCost, decimal ResidualValue, decimal OpeningAccumulated, decimal ScheduleBase, decimal? UnitsThisPeriod, decimal Target, decimal Booked, decimal Amount, decimal RemainingAfter,
@@ -518,7 +529,7 @@ public sealed class AssetService(HakDbContext db, AccountingEngine engine, Audit
             a.AllocationKind, a.Quantity, a.QuantityUnit, a.ContractRef, a.SupplierId);
 
     /// <summary>Ngày ghi sổ của một dòng khấu hao: cuối kỳ của lần chạy; dòng ghi nốt khi ghi giảm mang ngày ghi giảm (có thể sau ngày cuối còn tính khấu hao).</summary>
-    private static DateOnly PostedOn(DepreciationEntry e, LongTermAsset a) => e.IsDisposal && a.DisposalDate is { } d ? d : e.PeriodEnd;
+    internal static DateOnly PostedOn(DepreciationEntry e, LongTermAsset a) => e.IsDisposal && a.DisposalDate is { } d ? d : e.PeriodEnd;
 
     /// <summary>
     /// Sổ tài sản tại ngày <paramref name="asOf"/>: chỉ các thẻ còn trên sổ ngày đó, theo nguyên giá và hao mòn đã ghi sổ đến ngày đó. Thẻ ghi tăng sau ngày này không có, thẻ ghi giảm sau ngày này vẫn còn.
@@ -869,6 +880,35 @@ public sealed class AssetService(HakDbContext db, AccountingEngine engine, Audit
             await audit.AppendAsync(ctx.CompanyId, ctx, "asset.allocation_info", "asset", asset.Id.ToString(), new { asset.Code, old, info }, asset.RowVersion);
             await db.SaveChangesAsync();
             return asset;
+        });
+    }
+
+    /// <summary>Ghi thông tin nhận dạng của thẻ. Không đổi nguyên giá, tài khoản hay số khấu hao nên làm được cả khi thẻ đang dùng hoặc đã ghi giảm.</summary>
+    public async Task<LongTermAsset> SetProfileAsync(SessionContext ctx, Guid assetId, AssetProfile p)
+    {
+        ctx.Require(Permissions.AssetManage);
+        string? Text(string? v, int max, string label)
+        {
+            var x = string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+            return x?.Length > max ? throw new DomainException(ErrorCodes.ValidationFailed, $"{label} tối đa {max} ký tự.") : x;
+        }
+        if (p.MadeYear is < 1900 or > 2100) throw new DomainException(ErrorCodes.ValidationFailed, "Năm sản xuất phải ghi đủ 4 chữ số.");
+        if (p.SuspendedOn is null && !string.IsNullOrWhiteSpace(p.SuspendReason)) throw new DomainException(ErrorCodes.ValidationFailed, "Có lý do đình chỉ sử dụng thì phải có ngày đình chỉ.");
+        var parts = (p.Accessories ?? []).Select(x => new AssetPart(Text(x.Name, 250, "Tên phụ tùng") ?? throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi dòng phụ tùng phải có tên."), Text(x.Unit, 30, "Đơn vị tính"), x.Quantity, x.Value)).ToList();
+        if (parts.Any(x => x.Quantity <= 0 || x.Value < 0 || x.Quantity is { } q && !MoneyMath.HasAtMostDecimals(q, MoneyMath.StorageScale) || x.Value is { } v && !MoneyMath.HasAtMostDecimals(v, MoneyMath.StorageScale)))
+            throw new DomainException(ErrorCodes.ValidationFailed, "Số lượng phụ tùng phải lớn hơn 0, giá trị không được âm, tối đa 4 chữ số thập phân.");
+        return await db.InTransactionAsync(async () =>
+        {
+            var a = await LoadAsync(ctx, assetId, tracking: true);
+            if (a.Status == AssetStatus.Cancelled) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Thẻ {a.Code} đã hủy.");
+            var old = AssetProfile.Of(a);
+            a.Specs = Text(p.Specs, 250, "Quy cách"); a.Origin = Text(p.Origin, 100, "Nước sản xuất"); a.MadeYear = p.MadeYear; a.Capacity = Text(p.Capacity, 100, "Công suất");
+            a.HandoverNo = Text(p.HandoverNo, 50, "Số biên bản giao nhận"); a.HandoverDate = p.HandoverDate; a.SuspendedOn = p.SuspendedOn; a.SuspendReason = Text(p.SuspendReason, 250, "Lý do đình chỉ");
+            a.AccessoriesJson = parts.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(parts);
+            a.RowVersion++;
+            await audit.AppendAsync(ctx.CompanyId, ctx, "asset.profile", "asset", a.Id.ToString(), new { a.Code, old, now = AssetProfile.Of(a) }, a.RowVersion);
+            await db.SaveChangesAsync();
+            return a;
         });
     }
 
