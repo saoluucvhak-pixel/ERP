@@ -44,12 +44,14 @@ Chân thanh bên: Giao diện · Tùy chọn in · **Đổi mật khẩu của t
 
 ## Bổ sung: chi phí trả trước ở chỗ dễ thấy
 
-Chức năng phân bổ chi phí trả trước đã có sẵn trong thẻ CCDC nhưng tên không hiện ở thanh bên, sơ đồ hay Thêm nhanh. Chỉ sửa giao diện, máy chủ không đổi:
+Chức năng phân bổ chi phí trả trước đã có sẵn trong thẻ CCDC nhưng tên không hiện ở thanh bên, sơ đồ hay Thêm nhanh. Theo yêu cầu tiếp theo của chị, ba loại thẻ được tách hẳn thành ba tab:
 
-- Thêm nhanh có mục "Chi phí trả trước" (`NavIntent.assetCard`), sơ đồ Tài sản, CCDC có nút cùng tên mở danh sách đã lọc, màn Tài sản có nút "Thêm chi phí trả trước".
-- Ô Loại của thẻ chọn thẳng TSCĐ, Công cụ dụng cụ, Chi phí trả trước (`CARD_KINDS` ở `web/src/allocation.ts`). Thẻ lập từ đề nghị giữ đúng lớp của đề nghị.
 - Form chi phí trả trước dùng nhãn riêng (ngày bắt đầu, số tháng phân bổ) và không điền sẵn 60 tháng.
 - Form lập thẻ và thông báo kết quả nằm ở đầu màn, không còn ở dưới danh mục.
+- Phân hệ Tài sản, CCDC có năm tab: Tài sản cố định (`assets`), Công cụ dụng cụ (`tools`), Chi phí trả trước (`prepaid`), Khấu hao, phân bổ (`depreciation`), Mua sắm, bàn giao, kiểm kê (`assetcycle`). Danh mục, sổ tại ngày, xuất Excel, form lập thẻ của mỗi tab chỉ có thẻ loại đó.
+- Chạy khấu hao, phân bổ vẫn một lần cho cả kỳ, một bút toán, nên ở tab chung. Cách tính và định khoản không đổi.
+- Thẻ cũ chưa xác nhận loại nằm ở tab Công cụ dụng cụ; tab Chi phí trả trước nhắc số thẻ này. Đổi loại thì thẻ chuyển tab.
+- Máy chủ: số việc chờ đếm theo từng tab, bảng kiểm đóng kỳ trỏ tới tab Khấu hao, phân bổ; nhập đầu kỳ từ tệp ghi "Chi phí trả trước" thì thẻ vào đúng tab, ghi "CCDC" thì chờ xác nhận loại như trước.
 - Kiểm thử: `web/e2e/prepaid.e2e.mjs`, `web/src/cardkinds.test.ts`.
 
 - Hàng tab phải vừa một dòng cả với phông rộng: CI dùng phông rộng hơn Segoe UI nên Mua hàng, Bán hàng từng rớt dòng; từ 1500 px trở xuống chữ tab là 13 px. Kiểm bằng `v147` chạy với DejaVu Sans.

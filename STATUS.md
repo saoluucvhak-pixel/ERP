@@ -2,7 +2,7 @@
 
 ## Sắp xếp lại phân hệ, thanh điều hướng và nhóm tab — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — mười hai phân hệ; Mua hàng, Bán hàng và Tổng hợp & Tài chính có nút nhóm trên hàng tab; Thiết lập có danh mục dọc ba phần và kỳ kê khai GTGT; đổi mật khẩu ở chân thanh bên; tab đo độ khô chỉ hiện khi có hàng cần đo. Chỉ đổi giao diện: không đổi API, quyền ở máy chủ, dữ liệu, không migration. 307/307 frontend, lint 0, gói `index` 96 kB; E2E 157/158 ở lần chạy đủ bộ, ca còn lại đạt sau khi sửa lỗi nó tìm ra. Chi tiết: `docs/audit/2026-12-27-navigation-regroup.md`. Bổ sung cùng đợt: lối vào riêng cho chi phí trả trước (Thêm nhanh, sơ đồ, nút ở màn Tài sản); 309/309 frontend, `prepaid.e2e.mjs` 2/2 và sáu tệp E2E liên quan đạt.
+`AWAITING_REAL_DATA_VALIDATION` — mười hai phân hệ; Mua hàng, Bán hàng và Tổng hợp & Tài chính có nút nhóm trên hàng tab; Thiết lập có danh mục dọc ba phần và kỳ kê khai GTGT; đổi mật khẩu ở chân thanh bên; tab đo độ khô chỉ hiện khi có hàng cần đo. Chỉ đổi giao diện: không đổi API, quyền ở máy chủ, dữ liệu, không migration. 307/307 frontend, lint 0, gói `index` 96 kB; E2E 157/158 ở lần chạy đủ bộ, ca còn lại đạt sau khi sửa lỗi nó tìm ra. Chi tiết: `docs/audit/2026-12-27-navigation-regroup.md`. Bổ sung cùng đợt: TSCĐ, công cụ dụng cụ, chi phí trả trước thành ba tab riêng (số việc chờ ở máy chủ đếm theo từng tab); 309/309 frontend, 72 ca máy chủ liên quan và 49 ca E2E liên quan đạt.
 
 ## Tách phân hệ Danh mục và Hệ thống — 27/12/2026
 

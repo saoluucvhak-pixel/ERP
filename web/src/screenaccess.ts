@@ -6,7 +6,8 @@ const DEFAULT = ['voucher.view', 'report.view']
 const REPORT = ['report.view']
 const SCREEN_NEEDS: Record<string, readonly string[]> = {
   stock: ['voucher.view', 'stock.document'],
-  assets: ['report.view', 'asset.manage'],
+  assets: REPORT, tools: REPORT, prepaid: REPORT, depreciation: REPORT,
+  assetcycle: ['report.view', 'asset.manage'],   // người chỉ có quyền tài sản thấy trang bảo trì
   advances: ['report.view', 'cash.document'], cashcount: ['report.view', 'cash.document'],
   procurement: REPORT, payroll: REPORT, production: REPORT, loans: REPORT, arap: REPORT, equity: REPORT, fx: REPORT, vat: REPORT, tax: REPORT,
   journal: REPORT, specialjournals: REPORT, ledger: REPORT, tb: REPORT, reports: REPORT, analysis: REPORT,
@@ -16,7 +17,7 @@ const SCREEN_NEEDS: Record<string, readonly string[]> = {
 /** Quyền lập chứng từ của từng mục "Thêm nhanh". */
 const CREATE_NEEDS: Record<string, readonly string[]> = {
   cash: ['cash.document'], bank: ['bank.document'], orders: ['invoice.document'], trade: ['invoice.document'], revenue: ['invoice.document', 'stock.document'], procurement: ['stock.document'], stock: ['stock.document'],
-  production: ['production.manage'], assets: ['asset.manage'], vouchers: ['voucher.create'],
+  production: ['production.manage'], assets: ['asset.manage'], tools: ['asset.manage'], prepaid: ['asset.manage'], assetcycle: ['asset.manage'], vouchers: ['voucher.create'],
 }
 
 export const canOpenScreen = (screen: string, has: (p: string) => boolean) => { const need = SCREEN_NEEDS[screen] ?? DEFAULT; return need.length === 0 || need.some(has) }

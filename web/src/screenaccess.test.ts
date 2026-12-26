@@ -9,7 +9,8 @@ const having = (...p: string[]) => (x: string) => p.includes(x)
 test('thủ kho và tổ bảo trì chỉ mở được màn của mình', () => {
   const kho = having('stock.document'), tri = having('asset.manage')
   assert.ok(canOpenScreen('stock', kho) && canCreateAt('stock', kho))
-  assert.ok(canOpenScreen('assets', tri))
+  assert.ok(canOpenScreen('assetcycle', tri))
+  for (const s of ['assets', 'tools', 'prepaid', 'depreciation']) assert.ok(!canOpenScreen(s, tri), s)
   for (const s of ['vouchers', 'tb', 'payroll', 'reports', 'arap', 'orders', 'home', 'catalog']) assert.ok(!canOpenScreen(s, kho) && !canOpenScreen(s, tri), s)
 })
 test('chỉ có vai trò quản trị thì chưa có việc để làm; người xem không lập được chứng từ', () => {

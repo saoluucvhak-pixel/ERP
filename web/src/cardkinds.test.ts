@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cardKinds, isCardKind } from './allocation.ts'
+import { cardKindOf } from './allocation.ts'
 
-test('Ô Loại: đủ ba loại; thẻ lập từ đề nghị giữ đúng lớp của đề nghị', () => {
-  assert.deepEqual(cardKinds().map(k => k.value), ['FixedAsset', 'Tool', 'Prepaid'])
-  assert.deepEqual(cardKinds('FixedAsset').map(k => k.value), ['FixedAsset'])
-  assert.deepEqual(cardKinds('Tool').map(k => k.value), ['Tool', 'Prepaid'])
-  assert.equal(isCardKind(''), false)
+test('mỗi thẻ thuộc đúng một tab; thẻ cũ chưa xác nhận loại ở tab Công cụ dụng cụ', () => {
+  assert.equal(cardKindOf({ class: 'FixedAsset' }), 'FixedAsset')
+  assert.equal(cardKindOf({ class: 'Tool', kind: 'Prepaid' }), 'Prepaid')
+  assert.equal(cardKindOf({ class: 'Tool', kind: 'Tool' }), 'Tool')
+  assert.equal(cardKindOf({ class: 'Tool', kind: null }), 'Tool')
 })

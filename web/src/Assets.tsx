@@ -1,19 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { get, post, put, type Period } from './api'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { get, post, put } from './api'
 import { askText } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, DoneMsg } from './common'
 import { useAction, useCatalog } from './hooks'
 import { navStore } from './nav'
-import { type Info, doneOf, voucherLink, type DoneOf } from './done'
+import { type Info, doneOf, type DoneOf } from './done'
 import { QrLabelsButton } from './AssetQr'
 import { EntityGroupsButton } from './groupLib'
 import { METHOD_CODE, useGroups } from './groupdata'
-import { AssetCyclePanels, type CardRequest } from './AssetCycle'
+import type { CardRequest } from './AssetCycle'
+import { useSourceRef } from './opentarget'
 import { AssetJournal } from './AssetJournal'
-import { ExpenseAllocationReport, ExpenseSplitEditor } from './AssetExpenseSplit'
-import { AssetUsagePanel } from './AssetUsage'
-import { AllocationFields, AllocationInfoEditor, DepreciationPreviewTable, type DepreciationPreview } from './AssetAllocation'
-import { allocationBody, cardKinds, isCardKind, kindText, type AllocationDraft, type CardKind } from './allocation'
+import { ExpenseSplitEditor } from './AssetExpenseSplit'
+import { AllocationFields, AllocationInfoEditor } from './AssetAllocation'
+import { allocationBody, cardKindOf, kindText, type AllocationDraft, type CardKind } from './allocation'
 import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { matchesQuery, toNumber } from './filter'
@@ -31,8 +31,6 @@ interface RegisterRow {
   kind?: 'Tool' | 'Prepaid' | null; quantity?: string | null; quantityUnit?: string | null; contractRef?: string | null; supplierId?: string | null
 }
 interface Candidate { journalLineId: string; voucherNumber: string; postingDate: string; accountCode: string; description: string | null; lineAmount: string; assigned: string }
-interface Run { id: string; periodStart: string; periodEnd: string; status: 'Active' | 'Reversed'; voucherId: string | null }
-interface ReconRow { accountId: string; accountCode: string; kind: string; registerBalance: string; ledgerBalance: string; difference: string }
 interface Detail {
   asset: { id: string; code: string; name: string; status?: string; method?: string; proration: string; allocationFrequency: string; scheduleStartDate: string; openingAccumulated: string; remainingLifeMonths: number | null }
   sources: { journalLineId: string; voucherNumber: string; postingDate: string; accountCode: string; lineAmount: string; amount: string }[]
@@ -45,92 +43,95 @@ const STATUS_VI = { Draft: 'Nháp', Active: 'Đang dùng', Disposed: 'Đã ghi g
 
 /** Amount of a candidate line not yet assigned (exact string arithmetic). */
 const remaining = (c: Candidate) => addMoney([c.lineAmount, '-' + c.assigned])
-const classKey = (r: RegisterRow) => r.class === 'FixedAsset' ? 'FixedAsset' : r.kind ?? 'Unset'
 const NO_ROWS: RegisterRow[] = []
 
-export function AssetsView() {
+/** Chữ riêng của ba màn danh mục thẻ. Ba màn dùng chung một cách làm nhưng không trộn thẻ của nhau. */
+const WORDS: Record<CardKind, { title: string; add: string; form: string; noun: string; ledger: string; used: string; file: string }> = {
+  FixedAsset: { title: 'Tài sản cố định', add: 'Thêm thẻ TSCĐ', form: 'Thẻ TSCĐ mới', noun: 'TSCĐ', ledger: 'Sổ tài sản cố định', used: 'Hao mòn', file: 'TSCD' },
+  Tool: { title: 'Công cụ dụng cụ', add: 'Thêm thẻ CCDC', form: 'Thẻ công cụ dụng cụ mới', noun: 'công cụ dụng cụ', ledger: 'Sổ công cụ dụng cụ', used: 'Đã phân bổ', file: 'CCDC' },
+  Prepaid: { title: 'Chi phí trả trước', add: 'Thêm chi phí trả trước', form: 'Chi phí trả trước mới', noun: 'chi phí trả trước', ledger: 'Sổ chi phí trả trước', used: 'Đã phân bổ', file: 'Chi_phi_tra_truoc' },
+}
+
+/** Danh mục thẻ của MỘT loại: tài sản cố định, công cụ dụng cụ hoặc chi phí trả trước. Mỗi loại là một tab. */
+export function AssetsView({ kind }: { kind: CardKind }) {
+  const words = WORDS[kind], tool = kind === 'Tool'
   const { accounts } = useCatalog()
-  const [intent] = useState(() => navStore.intent)   // từ bảng kiểm đóng kỳ: đúng kỳ, đúng ngày đối chiếu
-  const [asOf, setAsOf] = useState(intent?.list?.to ?? today())
+  const [intent] = useState(() => navStore.intent)
+  const [asOf, setAsOf] = useState(today())
   // Danh mục thẻ theo trạng thái hôm nay (có thao tác) hoặc sổ đúng như ngày đã chọn (chỉ xem).
   const [view, setView] = useState<'cards' | 'book'>('cards')
   const book = view === 'book'
   const { value: register, ready, load: fetchRows } = useFresh<RegisterRow[]>(asOf)
-  const rows = register ?? NO_ROWS
+  const rows = useMemo(() => (register ?? NO_ROWS).filter(r => cardKindOf(r) === kind), [register, kind])
+  // Thẻ cũ chưa xác nhận loại nằm ở tab Công cụ dụng cụ; tab Chi phí trả trước nhắc để không tưởng là mất thẻ.
+  const unsettled = kind === 'Prepaid' ? (register ?? NO_ROWS).filter(r => r.class === 'Tool' && !r.kind && r.status !== 'Cancelled').length : 0
   const { value: bookRows, ready: bookReady, load: fetchBook } = useFresh<RegisterRow[]>(asOf)
-  const list = book ? bookRows ?? NO_ROWS : rows   // bảng đang xem; các phần thao tác bên dưới luôn dùng danh mục hiện hành
+  const list = useMemo(() => book ? (bookRows ?? NO_ROWS).filter(r => cardKindOf(r) === kind) : rows, [book, bookRows, rows, kind])   // bảng đang xem; các phần thao tác bên dưới luôn dùng danh mục hiện hành
   const [exportAll, setExportAll] = useState(false)
-  const [runs, setRuns] = useState<Run[]>([])
-  const [periods, setPeriods] = useState<Period[]>([])
-  const { value: recon, load: fetchRecon } = useFresh<ReconRow[]>(asOf)
   const [detail, setDetail] = useState<Detail | null>(null)
-  const [f, pf, cf] = useFilterState('assets', intent?.tab === 'prepaid' ? { sel: { class: 'Prepaid' } } : undefined)
+  const [f, pf, cf] = useFilterState(`cards-${kind}`)
   const groups = useGroups('Asset')
   const [journalId, setJournalId] = useState<string | null>(null)
   const [infoFor, setInfoFor] = useState<RegisterRow | null>(null)
   const [splitFor, setSplitFor] = useState<RegisterRow | null>(null)
-  const [creating, setCreating] = useState<{ request?: CardRequest; kind?: CardKind } | null>(() => intent?.assetCard ? { kind: intent.assetCard } : null)
-  const [cycleSeq, setCycleSeq] = useState(0)
+  const source = useSourceRef('assetRequest')   // lập thẻ cho đề nghị mua sắm đã duyệt: màn này tự tải lại đề nghị
+  const [creating, setCreating] = useState<{ request?: CardRequest } | null>(() => intent?.newCard && !source ? {} : null)
   const [disposing, setDisposing] = useState<RegisterRow | null>(null)
   const [info, setInfo] = useState<Info>(null)
   const { busy, error, run } = useAction()
-  // Kết quả hiện ở đầu màn; nút bấm có thể ở cuối màn (chạy khấu hao) nên đưa thông báo vào tầm nhìn.
+  // Kết quả hiện ở đầu màn; nút bấm có thể ở cuối danh sách dài nên đưa thông báo vào tầm nhìn.
   const notice = useRef<HTMLDivElement>(null)
   useEffect(() => { if (error || info) notice.current?.scrollIntoView({ block: 'nearest' }) }, [error, info])
 
   const load = useCallback(() => run(async () => {
     await fetchRows(() => get<RegisterRow[]>(`/assets?asOf=${asOf}`))
     if (book) await fetchBook(() => get<RegisterRow[]>(`/assets/book?asOf=${asOf}`))
-    setRuns(await get<Run[]>('/assets/depreciation-runs'))
-    setPeriods(await get<Period[]>('/periods'))
   }), [run, fetchRows, fetchBook, asOf, book])
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    if (source) run(async () => {
+      const request = (await get<(CardRequest & { status: string })[]>('/assets/requests')).find(r => r.id === source.id)
+      if (request?.status !== 'Approved') throw new Error('Đề nghị này không còn chờ lập thẻ.')
+      setCreating({ request })
+    })
+  }, [source, run])
 
-  const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); setDetail(null); clearPreview(); await load() })
+  const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); setDetail(null); await load() })
   const assetChips = { active: (r: RegisterRow) => r.status === 'Active', fullyDepreciated: (r: RegisterRow) => r.status === 'Active' && toNumber(r.netBookValue) === 0, disposed: (r: RegisterRow) => r.status === 'Disposed', draft: (r: RegisterRow) => r.status === 'Draft' }
-  const shown = list.filter(r => (!f.sel.group || groups.inGroup(r.id, f.sel.group)) && (!f.sel.class || classKey(r) === f.sel.class) && (!f.sel.status || r.status === f.sel.status) && (!f.chip || assetChips[f.chip as keyof typeof assetChips]?.(r))
+  const shown = list.filter(r => (!f.sel.group || groups.inGroup(r.id, f.sel.group)) && (!f.sel.class || (r.kind ?? 'Unset') === f.sel.class) && (!f.sel.status || r.status === f.sel.status) && (!f.chip || assetChips[f.chip as keyof typeof assetChips]?.(r))
     && matchesQuery(`${r.code} ${r.name} ${r.assetAccountCode} ${r.inServiceDate}`, toNumber(r.originalCost), f.q))
   const out = exportAll ? list : shown   // tập sẽ xuất và in
-  const lastActive = runs.find(r => r.status === 'Active')
-  // Next period after the last run; before the first run, the period of the earliest depreciation start (runs go in period order from there).
-  const earliest = rows.filter(r => r.status === 'Active').map(r => r.scheduleStartDate).sort()[0]
-  const nextPeriod = lastActive
-    ? periods.find(p => p.status === 'Open' && p.startDate > lastActive.periodEnd)
-    : periods.find(p => p.status === 'Open' && earliest !== undefined && p.startDate <= earliest && p.endDate >= earliest)
-  const [periodId, setPeriodId] = useState(intent?.periodId ?? '')
-  const runPeriod = periodId || nextPeriod?.id || ''
-  const { value: preview, load: fetchPreview, clear: clearPreview } = useFresh<DepreciationPreview>(runPeriod)
 
   return (
     <>
       <div className="toolbar">
-        <h2>Tài sản cố định, công cụ dụng cụ, chi phí trả trước</h2>
-        <label>Xem <select value={view} onChange={async e => { const next = e.target.value as 'cards' | 'book'; if (await confirmLeave()) { setView(next); setDetail(null); setDisposing(null) } }}><option value="cards">Danh mục thẻ hiện hành</option><option value="book">Sổ tài sản tại ngày</option></select></label>
+        <h2>{words.title}</h2>
+        <label>Xem <select value={view} onChange={async e => { const next = e.target.value as 'cards' | 'book'; if (await confirmLeave()) { setView(next); setDetail(null); setDisposing(null) } }}><option value="cards">Danh mục thẻ hiện hành</option><option value="book">Sổ tại ngày</option></select></label>
         <label>Tại ngày <input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
         <button onClick={() => load()}>Tải lại</button>
-        <button className="primary" onClick={async () => { if (await confirmLeave()) { setDisposing(null); setCreating({}); setDetail(null) } }}>Thêm thẻ tài sản</button>
-        <button className="primary" onClick={async () => { if (await confirmLeave()) { setDisposing(null); setCreating({ kind: 'Prepaid' }); setDetail(null) } }}>Thêm chi phí trả trước</button>
-        <QrLabelsButton items={shown.filter(r => r.status === 'Active').map(r => ({ code: r.code, name: r.name }))} />
+        <button className="primary" onClick={async () => { if (await confirmLeave()) { setDisposing(null); setCreating({}); setDetail(null) } }}>{words.add}</button>
+        {kind !== 'Prepaid' && <QrLabelsButton items={shown.filter(r => r.status === 'Active').map(r => ({ code: r.code, name: r.name }))} />}
         {shown.length < list.length && <label>Xuất, in <select value={exportAll ? 'all' : 'shown'} onChange={e => setExportAll(e.target.value === 'all')}><option value="shown">{shown.length} thẻ đang lọc</option><option value="all">toàn bộ {list.length} thẻ</option></select></label>}
-        <ExportButton disabled={book ? !bookReady : !ready} fileName={(book ? 'So_TSCD_' : 'Danh_muc_TSCD_') + asOf} sheet={book ? 'Sổ tài sản' : 'Danh mục thẻ'} title={book ? 'Sổ tài sản cố định, công cụ dụng cụ' : 'Danh mục thẻ tài sản cố định, công cụ dụng cụ'}
-          subtitle={`${book ? 'Tại ngày' : 'Trạng thái hiện hành, hao mòn đã ghi đến ngày'} ${formatDate(asOf)}${out.length < list.length ? `, ${out.length} trong ${list.length} thẻ theo bộ lọc` : ''}`} columns={[{ header: 'Mã' }, { header: 'Tên', width: 30 }, { header: 'Loại' }, { header: 'Trạng thái' }, { header: 'TK' }, { header: 'Ngày sử dụng' },
-          { header: 'Số tháng', numeric: true }, { header: 'Nguyên giá', numeric: true }, { header: 'Hao mòn / đã phân bổ', numeric: true }, { header: 'Còn lại', numeric: true }, { header: 'Ngày ghi giảm' }]}
+        <ExportButton disabled={book ? !bookReady : !ready} fileName={`${book ? 'So' : 'Danh_muc'}_${words.file}_${asOf}`} sheet={book ? 'Sổ tại ngày' : 'Danh mục thẻ'} title={book ? words.ledger : `Danh mục thẻ ${words.noun}`}
+          subtitle={`${book ? 'Tại ngày' : 'Trạng thái hiện hành, ${words.used.toLowerCase()} ghi đến ngày'} ${formatDate(asOf)}${out.length < list.length ? `, ${out.length} trong ${list.length} thẻ theo bộ lọc` : ''}`} columns={[{ header: 'Mã' }, { header: 'Tên', width: 30 }, { header: 'Loại' }, { header: 'Trạng thái' }, { header: 'TK' }, { header: 'Ngày sử dụng' },
+          { header: 'Số tháng', numeric: true }, { header: 'Nguyên giá', numeric: true }, { header: words.used, numeric: true }, { header: 'Còn lại', numeric: true }, { header: 'Ngày ghi giảm' }]}
           rows={out.map(r => [r.code, r.name, kindText(r), STATUS_VI[r.status], r.assetAccountCode, r.inServiceDate, String(r.usefulLifeMonths), r.originalCost, r.accumulated, r.netBookValue, r.disposalDate])}
           totals={book ? [['Cộng', null, null, null, null, null, null, addMoney(out.map(r => r.originalCost)), addMoney(out.map(r => r.accumulated)), addMoney(out.map(r => r.netBookValue)), null]] : undefined} />
       </div>
-      <p className="muted">Nguyên giá lấy từ bút toán đã ghi sổ (hóa đơn mua, chứng từ, số dư đầu) nên sổ tài sản luôn khớp sổ cái. {book ? ' Đang xem sổ đúng như ngày đã chọn: thẻ ghi tăng sau ngày này không có, thẻ ghi giảm sau ngày này vẫn còn.' : ' Đang xem danh mục thẻ theo trạng thái hôm nay; muốn số của một ngày cũ thì chọn Sổ tài sản tại ngày.'} Phương pháp, kỳ ghi sổ và cách tính tháng đầu / cuối chọn theo từng thẻ (căn cứ: Thông tư 45/2013/TT-BTC, xem legal/KHAU-HAO).</p>
+      <p className="muted">Nguyên giá lấy từ bút toán đã ghi sổ (hóa đơn mua, chứng từ, số dư đầu) nên danh mục luôn khớp sổ cái; {kind === 'FixedAsset' ? 'chạy khấu hao' : 'chạy phân bổ'} hằng tháng ở tab <button className="link" onClick={() => navStore.go?.('depreciation')}>Khấu hao, phân bổ</button>. {book ? ' Đang xem sổ đúng như ngày đã chọn: thẻ ghi tăng sau ngày này không có, thẻ ghi giảm sau ngày này vẫn còn.' : ' Đang xem danh mục thẻ theo trạng thái hôm nay; muốn số của một ngày cũ thì chọn Sổ tại ngày.'} Phương pháp, kỳ ghi sổ và cách tính tháng đầu / cuối chọn theo từng thẻ{kind === 'FixedAsset' && ' (căn cứ: Thông tư 45/2013/TT-BTC, xem legal/KHAU-HAO)'}.</p>
       <div ref={notice}><ErrorBox error={error} />{!error && <DoneMsg done={info} />}</div>
-      {creating && <NewAsset key={creating.request?.id ?? creating.kind ?? 'new'} kind={creating.kind} request={creating.request} accounts={accounts} groups={groups} onDone={msg => { setCreating(null); if (msg) { setInfo(msg); setCycleSeq(n => n + 1); load() } }} />}
-      <SmartFilter label="Sổ tài sản" state={f} patch={pf} clear={cf} shown={shown.length} total={list.length} placeholder="Tìm mã, tên, TK, ngày; ví dụ: may nghien >100tr"
-        selects={[...(groups.options.length ? [{ key: 'group', label: 'Nhóm', options: groups.options }] : []), { key: 'class', label: 'Loại', options: [{ value: 'FixedAsset', label: 'TSCĐ' }, { value: 'Tool', label: 'CCDC' }, { value: 'Prepaid', label: 'Chi phí trả trước' }, { value: 'Unset', label: 'Cần xác nhận loại' }] }, { key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]}
-        chips={[{ key: 'active', label: 'Đang dùng', count: list.filter(assetChips.active).length }, { key: 'fullyDepreciated', label: 'Đã khấu hao hết', count: list.filter(assetChips.fullyDepreciated).length },
+      {unsettled > 0 && <p className="msg">Có {unsettled} thẻ cũ chưa xác nhận là công cụ dụng cụ hay chi phí trả trước, đang nằm ở tab <button className="link" onClick={() => navStore.go?.('tools')}>Công cụ dụng cụ</button>. Bấm "Xác nhận loại" ở đó để chuyển thẻ sang đúng tab.</p>}
+      {creating && <NewAsset key={creating.request?.id ?? 'new'} kind={kind} request={creating.request} accounts={accounts} groups={groups} onDone={done => { setCreating(null); if (done) { setInfo(done); load() } }} />}
+      <SmartFilter label={words.ledger} state={f} patch={pf} clear={cf} shown={shown.length} total={list.length} placeholder="Tìm mã, tên, TK, ngày; ví dụ: may nghien >100tr"
+        selects={[...(groups.options.length ? [{ key: 'group', label: 'Nhóm', options: groups.options }] : []), ...(tool ? [{ key: 'class', label: 'Loại', options: [{ value: 'Tool', label: 'Đã xác nhận CCDC' }, { value: 'Unset', label: 'Cần xác nhận loại' }] }] : []), { key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]}
+        chips={[{ key: 'active', label: 'Đang dùng', count: list.filter(assetChips.active).length }, { key: 'fullyDepreciated', label: kind === 'FixedAsset' ? 'Đã khấu hao hết' : 'Đã phân bổ hết', count: list.filter(assetChips.fullyDepreciated).length },
           { key: 'draft', label: 'Chưa ghi tăng', count: list.filter(assetChips.draft).length }, { key: 'disposed', label: 'Đã ghi giảm', count: list.filter(assetChips.disposed).length }]} />
       <div className="scroll"><table className="grid">
-        <thead><tr><th>Mã</th><th>Tên</th><th>Nhóm</th><th>Loại</th><th>Trạng thái</th><th>TK</th><th>Ngày sử dụng</th><th>Phương pháp, kỳ ghi sổ</th><th>Tháng</th>
-          <th className="num">Nguyên giá</th><th className="num">Hao mòn / đã phân bổ</th><th className="num">Còn lại</th><th>Thao tác</th></tr></thead>
+        <thead><tr><th>Mã</th><th>Tên</th><th>Nhóm</th>{tool && <th>Loại</th>}<th>Trạng thái</th><th>TK</th><th>Ngày sử dụng</th><th>Phương pháp, kỳ ghi sổ</th><th>Tháng</th>
+          <th className="num">Nguyên giá</th><th className="num">{words.used}</th><th className="num">Còn lại</th><th>Thao tác</th></tr></thead>
         <tbody>{shown.map(r => (
           <tr key={r.id}>
-            <td>{r.code}</td><td>{r.name}</td><td><EntityGroupsButton g={groups} domain="Asset" entityId={r.id} title={r.name} onSaved={groups.reload} /></td><td>{kindText(r)}</td>
+            <td>{r.code}</td><td>{r.name}</td><td><EntityGroupsButton g={groups} domain="Asset" entityId={r.id} title={r.name} onSaved={groups.reload} /></td>{tool && <td>{kindText(r)}</td>}
             <td><span className={`badge ${r.status}`}>{STATUS_VI[r.status]}{r.disposalDate ? ` ${formatDate(r.disposalDate)}` : ''}</span></td>
             <td>{r.assetAccountCode}</td><td>{formatDate(r.inServiceDate)}</td><td title={r.method === 'UnitsOfProduction' && r.totalUnits ? `Tổng sản lượng dự kiến ${formatMoney(r.totalUnits)} ${r.unitName ?? ''}` : r.method === 'TimeBased' && r.scheduleEndDate ? `Phân bổ đến ${formatDate(r.scheduleEndDate)}` : undefined}>{METHOD_VI[r.method ?? 'StraightLine']} · {FREQ_VI[r.frequency ?? 'Monthly']}</td><td>{r.method === 'UnitsOfProduction' ? '—' : r.usefulLifeMonths}</td>
             <td className="num">{formatMoney(r.originalCost)}</td><td className="num">{formatMoney(r.accumulated)}</td><td className="num">{formatMoney(r.netBookValue)}</td>
@@ -152,11 +153,10 @@ export function AssetsView() {
               </>}
             </td>
           </tr>))}
-          {book && shown.length > 0 && <tr><td colSpan={9}><b>Cộng</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.originalCost)))}</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.accumulated)))}</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.netBookValue)))}</b></td><td /></tr>}
+          {book && shown.length > 0 && <tr><td colSpan={tool ? 9 : 8}><b>Cộng</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.originalCost)))}</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.accumulated)))}</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.netBookValue)))}</b></td><td /></tr>}
         </tbody>
       </table></div>
 
-      <AssetCyclePanels refresh={cycleSeq} onCreateCard={async request => { if (await confirmLeave()) { setDisposing(null); setCreating({ request }); setDetail(null) } }} assets={rows} depreciationNote={lastActive ? `kỳ gần nhất đến ${formatDate(lastActive.periodEnd)}` : 'chưa chạy kỳ nào'} />
       {disposing && <Dispose row={disposing} accounts={accounts} busy={busy}
         onSubmit={(date, residualAccountId, description) => act(async () => {
           await post(`/assets/${disposing.id}/dispose`, { date, residualAccountId, description }); setDisposing(null)
@@ -186,43 +186,6 @@ export function AssetsView() {
               <td className="num">{formatMoney(x.cumulative)}</td><td className="num">{x.booked == null ? '' : formatMoney(x.booked)}</td></tr>)}</tbody></table>
         </section>
       )}
-
-      <AssetUsagePanel assets={rows.filter(r => r.method === 'UnitsOfProduction' && r.status === 'Active').map(r => ({ id: r.id, code: r.code, name: r.name, unitName: r.unitName ?? null, totalUnits: r.totalUnits ?? null }))} periods={periods} />
-
-      <ExpenseAllocationReport />
-
-      <section className="panel">
-        <h3>Chạy khấu hao / phân bổ theo kỳ</h3>
-        <p className="muted">Chạy lần lượt từng kỳ; hủy từ kỳ gần nhất trở về trước. Thẻ ghi theo quý / năm chỉ phát sinh bút toán ở kỳ cuối quý / cuối năm tài chính (hoặc khi hết thời gian phân bổ). Bút toán sinh ra chỉ đảo được bằng chức năng hủy ở đây.</p>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <select value={periodId || nextPeriod?.id || ''} onChange={e => setPeriodId(e.target.value)} aria-label="Kỳ khấu hao">
-            <option value="">— chọn kỳ —</option>
-            {periods.filter(p => p.status === 'Open').map(p => <option key={p.id} value={p.id}>{formatMonth(p.startDate)}</option>)}
-          </select>
-          <button className={preview ? '' : 'primary'} disabled={busy || !runPeriod} onClick={() => run(() => fetchPreview(() => get<DepreciationPreview>(`/assets/depreciation-preview?periodId=${runPeriod}`)))}>Xem trước</button>
-          {preview && <button className="primary" disabled={busy || preview.blocking.length > 0} onClick={() => act(async () => {
-            const r = await post<{ voucherId: string | null }>(`/assets/depreciation-runs?periodId=${runPeriod}&fingerprint=${preview.fingerprint}`)
-            setPeriodId(''); clearPreview()
-            return r
-          }, (r: { voucherId: string | null }) => r.voucherId ? { text: 'Đã chạy khấu hao và ghi sổ bút toán.', links: [voucherLink(r.voucherId, 'bút toán khấu hao')] } : 'Đã chạy khấu hao: kỳ này không phát sinh nên không có bút toán.')}>Ghi sổ khấu hao</button>}
-        </div>
-        {preview && <DepreciationPreviewTable preview={preview} accounts={accounts} />}
-        <table className="grid"><thead><tr><th>Kỳ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
-          <tbody>{runs.map(r => <tr key={r.id}><td>{formatMonth(r.periodStart)}</td><td>{r.status === 'Active' ? 'Hiệu lực' : 'Đã hủy'}{r.status === 'Active' && !r.voucherId ? ' (không phát sinh)' : ''}</td>
-            <td>{r.id === lastActive?.id && <button disabled={busy} onClick={async () => {
-              const reason = await askText('Lý do hủy lần chạy khấu hao:')
-              if (reason) act(() => post(`/assets/depreciation-runs/${r.id}/reverse`, { reason }), 'Đã hủy lần chạy khấu hao.')
-            }}>Hủy</button>}</td></tr>)}</tbody></table>
-      </section>
-
-      <section className="panel">
-        <div className="toolbar"><h3>Đối chiếu sổ tài sản ↔ sổ cái tại {formatDate(asOf)}</h3>
-          <button onClick={() => run(() => fetchRecon(() => get<ReconRow[]>(`/assets/reconciliation?asOf=${asOf}`)))}>Đối chiếu</button></div>
-        {recon && <table className="grid"><thead><tr><th>TK</th><th>Nội dung</th><th className="num">Sổ tài sản</th><th className="num">Sổ cái</th><th className="num">Chênh lệch</th></tr></thead>
-          <tbody>{recon.map(r => <tr key={r.accountId} className={r.difference !== '0' ? 'warn' : ''}><td>{r.accountCode}</td><td>{r.kind}</td>
-            <td className="num">{formatMoney(r.registerBalance)}</td><td className="num">{formatMoney(r.ledgerBalance)}</td><td className="num">{formatMoney(r.difference)}</td></tr>)}</tbody></table>}
-        {recon && <p className="muted">Số dương = dư Nợ, số âm = dư Có. Chênh lệch là bút toán trên TK tài sản/hao mòn chưa gắn với thẻ tài sản nào.</p>}
-      </section>
     </>
   )
 }
@@ -250,27 +213,20 @@ function Dispose({ row, accounts, busy, onSubmit, onCancel }: {
   )
 }
 
-function NewAsset({ accounts, groups, request, kind, onDone }: { request?: CardRequest; /** Loại mở sẵn. */ kind?: CardKind; accounts: ReturnType<typeof useCatalog>['accounts']; groups: ReturnType<typeof useGroups>; onDone: (msg?: string) => void }) {
+function NewAsset({ accounts, groups, request, kind, onDone }: { request?: CardRequest; kind: CardKind; accounts: ReturnType<typeof useCatalog>['accounts']; groups: ReturnType<typeof useGroups>; onDone: (done?: Info) => void }) {
   const [groupId, setGroupId] = useState('')
   const [f, setF] = useState({
-    code: '', name: request?.name ?? '', class: request?.class ?? (kind && kind !== 'FixedAsset' ? 'Tool' : 'FixedAsset') as 'FixedAsset' | 'Tool', assetAccountId: '', accumulatedAccountId: '', expenseAccountId: '',
+    code: '', name: request?.name ?? '', class: (kind === 'FixedAsset' ? 'FixedAsset' : 'Tool') as 'FixedAsset' | 'Tool', assetAccountId: '', accumulatedAccountId: '', expenseAccountId: '',
     proration: 'FullMonth', frequency: 'Monthly', method: 'StraightLine', scheduleEndDate: '', decliningFactor: '', totalUnits: '', unitName: '', residualValue: '0', usefulLifeMonths: kind === 'Prepaid' ? '' : '60', inServiceDate: today(), note: '',
     takenOver: false, openingAccumulated: '0', remainingLifeMonths: '', scheduleStartDate: '',
   })
-  const [alloc, setAlloc] = useState<AllocationDraft>({ kind: kind && kind !== 'FixedAsset' ? kind : '', quantity: '', quantityUnit: '', contractRef: '', supplierId: '' })
+  const [alloc, setAlloc] = useState<AllocationDraft>({ kind: kind === 'FixedAsset' ? '' : kind, quantity: '', quantityUnit: '', contractRef: '', supplierId: '' })
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [picked, setPicked] = useState<Record<string, string>>({})
   const { busy, error, run } = useAction()
-  const prepaid = f.class === 'Tool' && alloc.kind === 'Prepaid'
+  const prepaid = kind === 'Prepaid'
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.scrollIntoView({ block: 'nearest' }) }, [])
-  // Đổi loại: CCDC, chi phí trả trước không dùng số dư giảm dần; số tháng còn đúng số điền sẵn của TSCĐ thì bỏ để người dùng nhập thời hạn thật.
-  const pickKind = (v: string) => {
-    if (!isCardKind(v)) return
-    setAlloc(a => ({ ...a, kind: v === 'FixedAsset' ? '' : v }))
-    setF(x => ({ ...x, class: v === 'FixedAsset' ? 'FixedAsset' : 'Tool', ...(v === 'FixedAsset' ? {} : { proration: 'FullMonth', ...(x.method === 'DecliningBalance' ? { method: 'StraightLine' } : {}) }),
-      ...(v === 'Prepaid' && x.usefulLifeMonths === '60' ? { usefulLifeMonths: '' } : v !== 'Prepaid' && !x.usefulLifeMonths ? { usefulLifeMonths: '60' } : {}) }))
-  }
   // Ba tài khoản được điền sẵn theo cấu hình sau khi mở form nên không tính là nội dung người dùng nhập.
   const dirty = useUnsavedWhenChanged([groupId, { ...f, assetAccountId: '', accumulatedAccountId: '', expenseAccountId: '' }, alloc, picked])
   const set = (k: keyof typeof f, v: string | boolean) => setF(x => ({ ...x, [k]: v }))
@@ -321,14 +277,15 @@ function NewAsset({ accounts, groups, request, kind, onDone }: { request?: CardR
       try { await put(`/groups/Asset/entity/${a.id}`, { groupIds: [groupId] }); await put(`/groups/Asset/entity/${a.id}/primary`, { groupId }) }
       catch (e) { groupNote = ` Chưa gắn được nhóm (${e instanceof Error ? e.message : 'lỗi'}); gắn lại ở cột Nhóm.` }
     }
-    onDone(`Đã lập thẻ ${a.code} (Nháp)${request ? ` cho đề nghị ${request.number}` : ''}. ${Who()} bấm "Ghi tăng" để bắt đầu ${f.class === 'Tool' ? 'phân bổ' : 'khấu hao'}.${groupNote}`)
+    const text = `Đã lập thẻ ${a.code} (Nháp)${request ? ` cho đề nghị ${request.number}` : ''}. ${Who()} bấm "Ghi tăng" để bắt đầu ${f.class === 'Tool' ? 'phân bổ' : 'khấu hao'}.${groupNote}`
+    onDone(request ? { text, links: [{ label: `Về đề nghị ${request.number}`, screen: 'assetcycle', intent: { open: { type: 'assetRequest', id: request.id } } }] } : text)
   })
 
   return (
     <section className="panel">
-      <h3 ref={heading}>{prepaid ? 'Chi phí trả trước mới' : 'Thẻ tài sản mới'}</h3>
+      <h3 ref={heading}>{WORDS[kind].form}</h3>
       <ErrorBox error={error} />
-      {request && <p className="msg ok">Lập thẻ cho đề nghị {request.number}{request.department ? ` của ${request.department}` : ''}, dự kiến {formatMoney(request.estimatedCost)}. Tên và loại lấy từ đề nghị; nguyên giá phải chọn từ bút toán mua đã ghi sổ bên dưới, chỉ gán phần thuộc tài sản này.</p>}
+      {request && <p className="msg ok">Lập thẻ cho đề nghị {request.number}{request.department ? ` của ${request.department}` : ''}, dự kiến {formatMoney(request.estimatedCost)}. Tên lấy từ đề nghị; nguyên giá phải chọn từ bút toán mua đã ghi sổ bên dưới, chỉ gán phần thuộc tài sản này.</p>}
       <div className="form-grid">
         <label>Nhóm tài sản (điền sẵn mặc định)<select aria-label="Nhóm tài sản" value={groupId} onChange={e => {
           const id = e.target.value; setGroupId(id)
@@ -339,8 +296,6 @@ function NewAsset({ accounts, groups, request, kind, onDone }: { request?: CardR
         }}><option value="">— không chọn —</option>{groups.options.filter(o => groups.byId[o.value]?.isActive).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
         <label>Mã <input value={f.code} onChange={e => set('code', e.target.value)} /></label>
         <label>Tên <input value={f.name} onChange={e => set('name', e.target.value)} /></label>
-        <label>Loại <select disabled={request?.class === 'FixedAsset'} value={f.class === 'FixedAsset' ? 'FixedAsset' : alloc.kind} onChange={e => pickKind(e.target.value)}>
-          {f.class === 'Tool' && !alloc.kind && <option value="">— chọn —</option>}{cardKinds(request?.class).map(k => <option key={k.value} value={k.value}>{k.label}</option>)}</select></label>
         {f.class === 'Tool' && <AllocationFields value={alloc} onChange={setAlloc} fixedKind />}
         <label>{prepaid ? 'TK chi phí trả trước' : 'TK tài sản'} <AccountSelect accounts={accounts} value={f.assetAccountId} onChange={v => set('assetAccountId', v)} filter={a => a.cashKind === 'None' && a.openItemNature === 'None' && !a.requiresPartner} ariaLabel={prepaid ? 'TK chi phí trả trước' : 'TK tài sản'} /></label>
         {f.class === 'FixedAsset' && <label>TK hao mòn <AccountSelect accounts={accounts} value={f.accumulatedAccountId} onChange={v => set('accumulatedAccountId', v)} ariaLabel="TK hao mòn" /></label>}

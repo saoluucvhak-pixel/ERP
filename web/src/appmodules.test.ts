@@ -40,7 +40,7 @@ test('mọi phần của màn Thiết lập có mục trên danh mục dọc và
 test('Thêm nhanh và bảng kiểm khóa sổ dẫn tới đúng phân hệ', () => {
   for (const i of QUICK_GROUPS.flatMap(g => g.items)) assert.ok(i.kind ? module(i.kind === 'Sales' ? 'sales' : 'purchase').screens.includes(i.screen) : moduleOfScreen(i.screen), i.label)
   const at = (code: string, screen: string) => checkLinks(code, screen, { id: 'P', startDate: '2026-03-01', endDate: '2026-03-31' }).map(l => moduleOfScreen(l.screen)?.key)
-  assert.deepEqual([at('BANK_UNMATCHED', 'bank'), at('LOAN_GL', 'loans'), at('VAT_OFFSET', 'vat'), at('DEPRECIATION_RUN', 'assets'), at('VOUCHERS_DRAFT', 'vouchers')], [['money'], ['ledger'], ['tax'], ['assets'], ['ledger']])
+  assert.deepEqual([at('BANK_UNMATCHED', 'bank'), at('LOAN_GL', 'loans'), at('VAT_OFFSET', 'vat'), at('DEPRECIATION_RUN', 'depreciation'), at('VOUCHERS_DRAFT', 'vouchers')], [['money'], ['ledger'], ['tax'], ['assets'], ['ledger']])
 })
 test('Mua hàng, Bán hàng: việc chính là tab trực tiếp, việc bổ sung và điều chỉnh vào nút Nghiệp vụ khác', () => {
   const all = () => true

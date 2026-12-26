@@ -1,5 +1,3 @@
-import type { CardKind } from './allocation'
-
 /** Ý định mở màn hình từ "Thêm nhanh": chiều bán/mua + loại chứng từ cụ thể, để mỗi nút mở ĐÚNG form (không phụ thuộc màn đang mở hay mặc định của màn). */
 export type NavKind = 'Sales' | 'Purchase'
 /** Chứng từ cần mở thẳng (từ danh sách việc cần làm). */
@@ -14,6 +12,7 @@ export type SourceRef =
   | { type: 'stockDocument'; id: string }                          // phiếu kho → hóa đơn
   | { type: 'openItems'; partnerId: string; lineIds: string[] }    // khoản công nợ mở → phiếu thu / chi
   | { type: 'fxItems'; accountId: string; partnerId: string; lineIds: string[] }   // khoản nguyên tệ còn mở → thu / chi ngoại tệ theo hóa đơn
+  | { type: 'assetRequest'; id: string }                           // đề nghị mua sắm đã duyệt → thẻ tài sản
 export type SourceType = SourceRef['type']
 /** Ba ý định khác nhau: `open` mở đúng một hồ sơ, `from` lập chứng từ mới từ nguồn, `list` mở danh sách đã lọc. */
 export interface NavIntent {
@@ -33,8 +32,8 @@ export interface NavIntent {
   /** Kho: loại phiếu hoặc tab kiểm kê. */
   stockType?: 'Receipt' | 'Issue' | 'Transfer'
   stockTab?: 'docs' | 'count' | 'summary' | 'card' | 'costing' | 'landed' | 'bdmt' | 'reserve'
-  /** Tài sản, CCDC: mở form lập thẻ đúng loại. */
-  assetCard?: CardKind
+  /** Tài sản cố định, công cụ dụng cụ, chi phí trả trước: mở sẵn form lập thẻ của tab đó. */
+  newCard?: boolean
   /** Màn có nhiều tab / kỳ: tab và kỳ kế toán cần mở. */
   tab?: string
   periodId?: string
@@ -59,7 +58,11 @@ export const QUICK_GROUPS: QuickGroup[] = [
     { label: 'Nhập kho', screen: 'stock', intent: { stockTab: 'docs', stockType: 'Receipt' } },
     { label: 'Xuất kho', screen: 'stock', intent: { stockTab: 'docs', stockType: 'Issue' } },
     { label: 'Kiểm kê', screen: 'stock', intent: { stockTab: 'count' } }] },
-  { title: 'Sản xuất, tài sản', items: [{ label: 'Lệnh sản xuất', screen: 'production' }, { label: 'Đề nghị mua sắm tài sản', screen: 'assets' },
-    { label: 'Chi phí trả trước', screen: 'assets', intent: { assetCard: 'Prepaid' } }] },
+  { title: 'Sản xuất', items: [{ label: 'Lệnh sản xuất', screen: 'production' }] },
+  { title: 'Tài sản, CCDC', items: [
+    { label: 'Tài sản cố định', screen: 'assets', intent: { newCard: true } },
+    { label: 'Công cụ dụng cụ', screen: 'tools', intent: { newCard: true } },
+    { label: 'Chi phí trả trước', screen: 'prepaid', intent: { newCard: true } },
+    { label: 'Đề nghị mua sắm tài sản', screen: 'assetcycle' }] },
   { title: 'Tổng hợp & Tài chính', items: [{ label: 'Chứng từ nghiệp vụ khác', screen: 'vouchers' }] },
 ]

@@ -85,12 +85,13 @@ export const MODULES: AppModule[] = [
     catalogs: [{ label: 'Định mức, tổ xưởng', screen: 'production' }, { label: 'Vật tư', screen: 'items' }, CAT_SETUP],
   },
   {
-    key: 'assets', label: 'Tài sản, CCDC', icon: '🏗️', screens: ['assets'], title: 'NGHIỆP VỤ TÀI SẢN CỐ ĐỊNH, CÔNG CỤ DỤNG CỤ, CHI PHÍ TRẢ TRƯỚC',
+    key: 'assets', label: 'Tài sản, CCDC', icon: '🏗️', screens: ['assets', 'tools', 'prepaid', 'depreciation', 'assetcycle'], title: 'TÀI SẢN CỐ ĐỊNH, CÔNG CỤ DỤNG CỤ, CHI PHÍ TRẢ TRƯỚC',
     flow: [
-      { label: 'Đề nghị mua sắm', icon: '📝', screen: 'assets' }, { label: 'Ghi tăng', icon: '➕', screen: 'assets' }, { label: 'Chi phí trả trước', icon: '🗓️', screen: 'assets', tab: 'prepaid' }, { label: 'Bàn giao, điều chuyển', icon: '🔁', screen: 'assets' },
-      { label: 'Khấu hao, phân bổ', icon: '🧮', screen: 'assets' }, { label: 'Kiểm kê', icon: '✅', screen: 'assets' }, { label: 'Ghi giảm', icon: '➖', screen: 'assets' },
+      { label: 'Đề nghị mua sắm', icon: '📝', screen: 'assetcycle' }, { label: 'Tài sản cố định', icon: '🏗️', screen: 'assets' }, { label: 'Công cụ dụng cụ', icon: '🧰', screen: 'tools' }, { label: 'Chi phí trả trước', icon: '🗓️', screen: 'prepaid' },
+      { label: 'Khấu hao, phân bổ', icon: '🧮', screen: 'depreciation' }, { label: 'Bàn giao, bảo trì, kiểm kê', icon: '✅', screen: 'assetcycle' },
     ],
-    reports: [{ label: 'Sổ tài sản cố định, công cụ dụng cụ, chi phí trả trước', screen: 'assets' }, { label: 'Bảng khấu hao, phân bổ', screen: 'assets' }, { label: 'Đối chiếu sổ tài sản và sổ cái', screen: 'assets' }],
+    reports: [{ label: 'Sổ tài sản cố định', screen: 'assets' }, { label: 'Sổ công cụ dụng cụ', screen: 'tools' }, { label: 'Sổ chi phí trả trước', screen: 'prepaid' },
+      { label: 'Chi phí khấu hao, phân bổ theo bộ phận', screen: 'depreciation' }, { label: 'Đối chiếu thẻ và sổ cái', screen: 'depreciation' }],
     catalogs: [CAT_SETUP],
   },
   {

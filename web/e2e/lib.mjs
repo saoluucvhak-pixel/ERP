@@ -98,7 +98,8 @@ export const selected = page => page.locator('select').evaluateAll(els => els.ma
 export const goScreen = (page, screen, kind, intent) => page.evaluate(async a => { const { navStore } = await import('/src/nav.ts'); await navStore.go(a.screen, a.kind, a.intent) }, { screen, kind, intent })
 /** Bấm một màn trên hàng tab như người dùng: tab trực tiếp, hoặc mục trong nút nhóm (Nghiệp vụ khác…) khi màn được gom. */
 export async function openTab(page, name) {
-  const direct = page.locator('.module-tabs > [role=tab]:not([aria-haspopup])').getByText(name, { exact: true }), item = page.locator('.tab-menu [role=menuitem]').getByText(name, { exact: true })
+  const label = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\d*\\s*$`)   // tab đang có việc chờ kèm số đếm sau tên
+  const direct = page.locator('.module-tabs > [role=tab]:not([aria-haspopup])').filter({ hasText: label }), item = page.locator('.tab-menu [role=menuitem]').filter({ hasText: label })
   await direct.or(item).first().waitFor({ state: 'attached' })
   if (await direct.count()) { await direct.click(); return }
   const id = await item.locator('xpath=ancestor-or-self::*[@popover]').getAttribute('id')

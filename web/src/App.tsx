@@ -25,6 +25,8 @@ const MaintenanceHome = lazy(() => import('./MobileMaintenance').then(m => ({ de
 const MobileMaintenance = lazy(() => import('./MobileMaintenance').then(m => ({ default: m.MobileMaintenance })))
 const AdminView = lazy(() => import('./Admin').then(m => ({ default: m.AdminView })))
 const AssetsView = lazy(() => import('./Assets').then(m => ({ default: m.AssetsView })))
+const AssetCycleView = lazy(() => import('./AssetCycle').then(m => ({ default: m.AssetCycleView })))
+const DepreciationView = lazy(() => import('./Depreciation').then(m => ({ default: m.DepreciationView })))
 const BankingView = lazy(() => import('./Banking').then(m => ({ default: m.BankingView })))
 const CashDocsView = lazy(() => import('./CashDocs').then(m => ({ default: m.CashDocsView })))
 const CatalogView = lazy(() => import('./Catalog').then(m => ({ default: m.CatalogView })))
@@ -95,7 +97,11 @@ const SCREENS = [
   { key: 'loans', label: 'Vay', el: () => <LoansView /> },
   { key: 'vat', label: 'Thuế GTGT', el: () => <VatView /> },
   { key: 'tax', label: 'Hồ sơ và nghĩa vụ thuế', el: () => <TaxView /> },
-  { key: 'assets', label: 'Tài sản / CCDC', el: () => hasPermission('report.view') ? <AssetsView /> : <MaintenanceHome /> },
+  { key: 'assets', label: 'Tài sản cố định', el: () => <AssetsView kind="FixedAsset" /> },
+  { key: 'tools', label: 'Công cụ dụng cụ', el: () => <AssetsView kind="Tool" /> },
+  { key: 'prepaid', label: 'Chi phí trả trước', el: () => <AssetsView kind="Prepaid" /> },
+  { key: 'depreciation', label: 'Khấu hao, phân bổ', el: () => <DepreciationView /> },
+  { key: 'assetcycle', label: 'Mua sắm, bàn giao, kiểm kê', el: () => hasPermission('report.view') ? <AssetCycleView /> : <MaintenanceHome /> },
   { key: 'vouchers', label: 'Chứng từ kế toán', el: () => <VouchersView /> },
   { key: 'journal', label: 'Sổ Nhật ký chung', el: () => <GeneralJournalView /> },
   { key: 'specialjournals', label: 'Sổ nhật ký đặc biệt', el: () => <SpecialJournalsView /> },
@@ -136,7 +142,11 @@ const LAUNCHER = [
   { key: 'bank', group: 'Quỹ & Ngân hàng', label: 'Ngân hàng' },
   { key: 'advances', group: 'Quỹ & Ngân hàng', label: 'Tạm ứng' },
   { key: 'cashcount', group: 'Quỹ & Ngân hàng', label: 'Kiểm kê quỹ' },
-  { key: 'assets', group: 'Tài sản, CCDC', label: 'Tài sản / CCDC' },
+  { key: 'assets', group: 'Tài sản, CCDC', label: 'Tài sản cố định' },
+  { key: 'tools', group: 'Tài sản, CCDC', label: 'Công cụ dụng cụ' },
+  { key: 'prepaid', group: 'Tài sản, CCDC', label: 'Chi phí trả trước' },
+  { key: 'depreciation', group: 'Tài sản, CCDC', label: 'Khấu hao, phân bổ' },
+  { key: 'assetcycle', group: 'Tài sản, CCDC', label: 'Mua sắm, bàn giao, bảo trì, kiểm kê' },
   { key: 'vat', group: 'Thuế', label: 'Thuế GTGT' },
   { key: 'tax', group: 'Thuế', label: 'Hồ sơ và nghĩa vụ thuế' },
   { key: 'vouchers', group: 'Tổng hợp & Tài chính', label: 'Chứng từ kế toán' },
@@ -226,7 +236,7 @@ export default function App() {
       if (sameScreen && intent) {
         // Đã đang ở đúng màn: chỉ dựng lại khi ý định khác cái đang mở, và hỏi trước vì nội dung nhập dở chưa lưu sẽ mất.
         if (intentKey === appliedIntent.current) return
-        const creates = intent.from || intent.voucherType || intent.stockType || intent.stockTab || intent.assetCard
+        const creates = intent.from || intent.voucherType || intent.stockType || intent.stockTab || intent.newCard
         if (creates ? !await askConfirm('Mở lại màn hình này?', 'Màn hình sẽ mở lại cho chức năng mới. Nội dung đang nhập chưa lưu sẽ bị bỏ.', 'Mở lại', true) : !await confirmLeave()) return
         navStore.intent = intent; navStore.intentDest = `${m.key}/${key}`; appliedIntent.current = intentKey
         setNavSeq(n => n + 1)

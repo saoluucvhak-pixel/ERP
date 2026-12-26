@@ -68,10 +68,10 @@ const KINDS: Record<string, Kind> = {
     example: [['KHO1', 'VT001', '100', '5000000', ''], ['KHO1', 'VT002', '12.5', '1250000', '']],
   },
   assets: {
-    title: 'TSCĐ / CCDC đầu kỳ', path: '/import/assets',
+    title: 'TSCĐ, CCDC, chi phí trả trước đầu kỳ', path: '/import/assets',
     help: 'Làm SAU khi chứng từ số dư đầu kỳ (OPB) đã ghi sổ: nguyên giá từng thẻ được lấy từ dòng Nợ TK tài sản trên chứng từ OPB (không gõ tay vào sổ). ' +
       'TSCĐ: nhập nguyên giá, hao mòn lũy kế, số tháng sử dụng và số tháng CÒN LẠI — khấu hao tiếp từ ngày số dư, không trích bù kỳ cũ. ' +
-      'CCDC: nhập giá trị còn lại vào cột Nguyên giá, hao mòn 0, để trống TK hao mòn. Thẻ tạo ở trạng thái nháp; ghi tăng ở màn hình Tài sản / CCDC.',
+      'CCDC, chi phí trả trước: nhập giá trị còn lại vào cột Nguyên giá, hao mòn 0, để trống TK hao mòn; cột Loại ghi "TSCĐ", "CCDC" hoặc "Chi phí trả trước". Thẻ tạo ở trạng thái nháp; ghi tăng ở đúng tab của từng loại trong phân hệ Tài sản, CCDC.',
     fields: [
       { key: 'code', label: 'Mã tài sản', aliases: ['ma tai san', 'ma ts', 'ma the', 'ma', 'code'], required: true },
       { key: 'name', label: 'Tên tài sản', aliases: ['ten tai san', 'ten ts', 'ten', 'name'], required: true },

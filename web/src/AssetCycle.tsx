@@ -4,6 +4,7 @@ import { get, post, put } from './api'
 import { askText } from './ask'
 import { ErrorBox, FlowStrip } from './common'
 import { useAction } from './hooks'
+import { navStore } from './nav'
 import { focusRowProps, useOpenTarget } from './opentarget'
 import { formatDate, formatMoney, parseMoney, today } from './money'
 import { MoneyInput } from './MoneyInput'
@@ -23,8 +24,10 @@ const RESULT_VI = { NotCounted: 'Chưa kiểm', Found: 'Có, đúng sổ', Missi
 export type CardRequest = Pick<Req, 'id' | 'number' | 'name' | 'class' | 'department' | 'estimatedCost'>
 
 /** Chu trình quản lý TSCĐ / CCDC (tệp phân tích ERP): đề nghị mua sắm → mua → ghi tăng → bàn giao → khấu hao → kiểm kê → ghi giảm. */
-export function AssetCyclePanels({ assets, depreciationNote, onCreateCard, refresh }: { assets: AssetRef[]; depreciationNote: string; onCreateCard: (r: CardRequest) => void; refresh: number }) {
+export function AssetCycleView() {
   const openId = useOpenTarget('assetRequest')
+  const [assets, setAssets] = useState<AssetRef[]>([])
+  const [lastRun, setLastRun] = useState<string | null>(null)
   const [reqs, setReqs] = useState<Req[]>([])
   const [cur, setCur] = useState<Cur[]>([])
   const [openWo, setOpenWo] = useState(0)
@@ -39,8 +42,12 @@ export function AssetCyclePanels({ assets, depreciationNote, onCreateCard, refre
 
   const load = useCallback(() => run(async () => {
     setReqs(await get<Req[]>('/assets/requests')); setCur(await get<Cur[]>('/assets/assignments')); setCounts(await get<Count[]>('/assets/counts'))
+    setAssets(await get<AssetRef[]>(`/assets?asOf=${today()}`))
+    setLastRun((await get<{ periodEnd: string; status: string }[]>('/assets/depreciation-runs')).find(r => r.status === 'Active')?.periodEnd ?? null)
   }), [run])
-  useEffect(() => { load() }, [load, refresh])   // refresh: vừa lập thẻ từ đề nghị ở form thẻ
+  useEffect(() => { load() }, [load])
+  // Thẻ lập ở tab của đúng loại; chỉ mang mã đề nghị, tab đó tự tải lại đề nghị.
+  const createCard = (r: Req) => navStore.go?.(r.class === 'FixedAsset' ? 'assets' : 'tools', undefined, { from: { type: 'assetRequest', id: r.id } })
   const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load() })
   const ask = (q: string) => askText(q)
 
@@ -53,12 +60,14 @@ export function AssetCyclePanels({ assets, depreciationNote, onCreateCard, refre
 
   return (
     <>
+      <div className="toolbar"><h2>Mua sắm, bàn giao, bảo trì, kiểm kê</h2><button onClick={() => load()}>Tải lại</button></div>
+      <p className="muted">Dùng chung cho tài sản cố định và công cụ dụng cụ. Thẻ của từng loại nằm ở tab riêng.</p>
       <FlowStrip steps={[
         { label: 'Đề nghị mua sắm / đầu tư (duyệt)', journal: false, count: `${pending} chờ duyệt` },
         { label: 'Mua qua chu trình cung ứng (hóa đơn mua)', journal: true, screen: 'trade', count: `${approved} đề nghị đã duyệt chờ lập thẻ` },
         { label: 'Lập thẻ, ghi tăng (nguyên giá từ bút toán đã ghi sổ)', journal: true, note: 'ghi Nhật ký khi hóa đơn mua ghi sổ; ghi tăng chỉ đóng băng thẻ' },
         { label: 'Bàn giao cho bộ phận / người sử dụng', journal: false, count: `${unassigned} tài sản chưa bàn giao` },
-        { label: 'Khấu hao / phân bổ hằng kỳ → chi phí', journal: true, count: depreciationNote },
+        { label: 'Khấu hao / phân bổ hằng kỳ → chi phí', journal: true, screen: 'depreciation', count: lastRun ? `kỳ gần nhất đến ${formatDate(lastRun)}` : 'chưa chạy kỳ nào' },
         { label: 'Bảo trì, sửa chữa (YCSC → duyệt → thi công → nghiệm thu)', journal: false, count: openWo ? `${openWo} phiếu đang xử lý` : 'xem mục Bảo trì, sửa chữa' },
         { label: 'Kiểm kê định kỳ', journal: false, count: draftCount ? `phiếu ${draftCount.number} đang kiểm` : 'chưa có phiếu đang kiểm' },
         { label: 'Ghi giảm / thanh lý', journal: true },
@@ -88,7 +97,7 @@ export function AssetCyclePanels({ assets, depreciationNote, onCreateCard, refre
               {r.status === 'Pending' && <>
                 <button disabled={busy} onClick={() => act(`Đã duyệt ${r.number}.`, () => post(`/assets/requests/${r.id}/decide`, { approve: true, note: null }))}>Duyệt</button>
                 <button disabled={busy} onClick={async () => { const note = await ask('Lý do từ chối:'); if (note) act(`Đã từ chối ${r.number}.`, () => post(`/assets/requests/${r.id}/decide`, { approve: false, note })) }}>Từ chối</button></>}
-              {r.status === 'Approved' && <button className="primary" disabled={busy} onClick={() => onCreateCard(r)}>Lập thẻ</button>}
+              {r.status === 'Approved' && <button className="primary" disabled={busy} onClick={() => createCard(r)}>Lập thẻ</button>}
               {r.status === 'Approved' && <select aria-label={`Gắn thẻ cho ${r.number}`} value="" disabled={busy} onChange={e => e.target.value && act(`Đã gắn thẻ vào ${r.number}.`, () => post(`/assets/requests/${r.id}/link`, { assetId: e.target.value }))}>
                 <option value="">Gắn thẻ đã lập…</option>
                 {assets.filter(a => a.class === r.class && a.status !== 'Cancelled' && !reqs.some(x => x.assetId === a.id)).map(a => <option key={a.id} value={a.id}>{a.code} – {a.name}</option>)}</select>}
