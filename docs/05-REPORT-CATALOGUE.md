@@ -33,8 +33,9 @@ Mỗi chỉ tiêu drill-down: chỉ tiêu → danh sách TK/đối tượng → 
 | A | Thuyết minh BCTC | Nhiều nguồn + nhập tay | Chưa làm |
 | B | **Sổ nhật ký chung** | journal_lines | **Đã có truy vấn** `GeneralJournalAsync` + API `/api/reports/general-journal`; chưa có mẫu in |
 | B | Sổ cái tài khoản | journal_lines | Chưa làm (dễ dựng từ truy vấn trên) |
-| B | Sổ chi tiết tài khoản | journal_lines + partner | Chưa làm |
-| B | **Bảng cân đối số phát sinh** | journal_lines | **Đã có** `TrialBalanceAsync` + API; hỗ trợ TK lưỡng tính trình bày gộp theo đối tượng; chưa cộng dồn lên TK cha; chưa có mẫu in |
+| B | Sổ chi tiết tài khoản, sổ quỹ, sổ tiền gửi, sổ thanh toán người mua, người bán; tổng hợp theo đối tượng | journal_lines + partner | **Đã có** theo mẫu S38, S07, S07a, S08, S31 (Phụ lục III TT99); cột khai ở `web/src/bookform.ts`; chờ kế toán trưởng xem bản in |
+| B | Sổ chi tiết vật tư, bảng tổng hợp chi tiết vật tư, thẻ kho | sổ kho | **Đã có** theo mẫu S10, S11, S12; chờ kế toán trưởng xem bản in |
+| B | **Bảng cân đối số phát sinh** | journal_lines | **Đã có** `TrialBalanceAsync`, cộng dồn lên tài khoản cha, in theo mẫu S06 |
 | C–H | Tiền, ngân hàng, công nợ, kho, thuế, tài sản, quản trị | Phân hệ tương ứng | Theo giai đoạn 2–6 |
 
 ## 3. Khung đặc tả mẫu (áp dụng cho từng báo cáo — mục 32)

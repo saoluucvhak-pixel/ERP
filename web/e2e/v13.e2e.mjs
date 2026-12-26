@@ -13,6 +13,8 @@ test('LT31: phần giữ hàng mở phiếu xuất đúng kho, đơn, dòng và 
   assert.ok(hold, 'xác nhận đơn phải giữ hàng')
   await stockDoc({ type: 'Issue', partnerId: kh.id, warehouseId: hold.warehouseId, lines: [{ itemId: ctx.item('DAMSX'), quantity: '4', counterAccountId: ctx.A('COGS'), orderId: order.id, orderLineNo: 1 }] })
   const page = await open('ketoan')
+  // Mạng chậm: dòng đơn của khách về sau khi biểu mẫu đã điền xong.
+  await page.route(/\/orders\/deliverable\?kind=Sales&partnerId=/, async r => { await new Promise(ok => setTimeout(ok, 2000)); await r.continue() })
   await goScreen(page, 'stock')
   await page.getByRole('button', { name: /[Gg]iữ hàng/ }).first().click()
   await page.locator('tr', { hasText: order.number }).getByRole('button', { name: 'Lập phiếu xuất' }).click()
@@ -20,7 +22,7 @@ test('LT31: phần giữ hàng mở phiếu xuất đúng kho, đơn, dòng và 
   await page.waitForFunction(() => document.querySelector('[aria-label="Số lượng"]')?.value === '6')
   assert.equal(await qty.inputValue(), '6')
   assert.equal(await labelled(page, 'Loại phiếu').locator('select').inputValue(), 'Issue')
-  const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/api/stock-documents'))
+  const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/api/stock-documents'), { timeout: 8000 })
   await page.getByRole('button', { name: 'Lưu nháp' }).click()
   const body = (await sent).postDataJSON()
   assert.deepEqual([body.type, body.warehouseId, body.partnerId, body.lines[0].orderId, body.lines[0].orderLineNo, body.lines[0].quantity], ['Issue', hold.warehouseId, kh.id, order.id, 1, '6'])

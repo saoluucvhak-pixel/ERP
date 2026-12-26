@@ -53,7 +53,9 @@ Mục tiêu: kế toán trưởng thiết lập ban đầu và rà công thức 
 
 Bảng trên chạy trên nền main `2cd4ec9`. Sau đó hòa với main `43a21de` (khai định khoản thu, chi) và chạy lại: SQLite 881/881, PostgreSQL 16 881/881, frontend 284/284, lint 0; toàn bộ E2E đạt ở kiểm tra tự động trên GitHub.
 
-Ca E2E hỏng (nay là `v144`, bộ kết chuyển) là lỗi thật của màn: lời "Đã kích hoạt" hiện trước khi bảng tải lại, nên trong chốc lát bộ đã kích hoạt vẫn còn nút Sửa, Xóa. Đã đổi thứ tự (tải lại rồi mới báo). Sau khi sửa chạy lại ca này bốn lần, `v137` và `widths` một lần, đều đạt; không chạy lại toàn bộ E2E vì chỉ đổi thứ tự hai lệnh ở màn này.
+Ca E2E hỏng (nay là `v146`, bộ kết chuyển) là lỗi thật của màn: lời "Đã kích hoạt" hiện trước khi bảng tải lại, nên trong chốc lát bộ đã kích hoạt vẫn còn nút Sửa, Xóa. Đã đổi thứ tự (tải lại rồi mới báo). Sau khi sửa chạy lại ca này bốn lần, `v137` và `widths` một lần, đều đạt; không chạy lại toàn bộ E2E vì chỉ đổi thứ tự hai lệnh ở màn này.
+
+Ca E2E của phần này là `v146.e2e.mjs`; `v144` trên `main` là bộ ca sổ kế toán.
 
 ## Bổ sung 27/12/2026: tách Danh mục và Hệ thống
 

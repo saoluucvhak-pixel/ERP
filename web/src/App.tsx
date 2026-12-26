@@ -6,6 +6,7 @@ import { get, post, session, setForbiddenHandler, setSessionExpiredHandler } fro
 import { askConfirm } from './ask'
 import { FlowTab } from './Modules'
 import { MODULES, moduleOfScreen } from './appmodules'
+import { SETUP_CATALOGS } from './setupsteps'
 import { QuickAdd } from './QuickAdd'
 import { PendingBanner } from './common'
 import { navStore } from './nav'
@@ -208,6 +209,8 @@ export default function App() {
   const sameScreenNow = (key: string) => tabRef.current === key
   useEffect(() => {
     navStore.go = async (key, kind, intent) => {
+      const list = key === 'setup' ? SETUP_CATALOGS[intent?.setupTab ?? ''] : undefined   // danh mục trước đây là tab của Thiết lập
+      if (list) { key = list; intent = undefined }
       if (!(intent && sameScreenNow(key)) && !await confirmLeave()) return   // đi sang màn khác khi còn nội dung nhập dở: hỏi trước
       if (key === 'home' || key === 'cycles') { setModuleKey(key); setTab('flow'); return }
       const current = MODULES.find(x => x.key === moduleKeyRef.current)

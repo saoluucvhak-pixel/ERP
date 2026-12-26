@@ -3,7 +3,8 @@ import { DebtOffset } from './DebtOffset'
 import { useEffect, useRef, useState } from 'react'
 import { get, post, type OpenItem, type TrialBalanceRow } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, PartnerSelect } from './common'
+import { AccountSelect, BookExport, BookTable, ErrorBox, ExportButton, PartnerSelect } from './common'
+import { formLines, ledgerBook, ledgerForms, partnerBook, periodText, suggestForm, trialBalanceColumns, type BookHead, type Ledger, type LedgerForm, type PartnerBalances } from './bookform'
 import { PrintedAt } from './printedat'
 import { navStore } from './nav'
 import { TYPE_VI } from './labels'
@@ -19,9 +20,12 @@ export function TrialBalanceView() {
   const [from, setFrom] = useState(firstOfMonth())
   const [to, setTo] = useState(today())
   const [rollup, setRollup] = useState(true)
-  const { value: data, ready, load: fetchData } = useFresh<{ isBalanced: boolean; rows: TrialBalanceRow[]; groups: TrialBalanceRow[]; totals: Record<string, string> }>(`${from}|${to}|${rollup}`)
+  const { value: data, ready, load: fetchData } = useFresh<{ isBalanced: boolean; rows: TrialBalanceRow[]; groups: TrialBalanceRow[]; totals: Record<string, string>; head: BookHead }>(`${from}|${to}|${rollup}`)
   const { busy, error, run } = useAction()
-  const load = () => run(() => fetchData(() => get(`/reports/trial-balance?from=${from}&to=${to}&rollup=${rollup}`)))
+  const load = () => run(() => fetchData(async () => {
+    const [balance, head] = await Promise.all([get<Omit<NonNullable<typeof data>, 'head'>>(`/reports/trial-balance?from=${from}&to=${to}&rollup=${rollup}`), get<BookHead>(`/reports/book-head?asOf=${to}`)])
+    return { ...balance, head }
+  }))
   const t = data?.totals
   // Parent (summary) accounts interleaved with their children by account code; they never enter the totals.
   const lines = data ? [...data.rows, ...(data.groups ?? [])].sort((a, b) => (a.accountCode < b.accountCode ? -1 : a.accountCode > b.accountCode ? 1 : (b.isGroup ? 1 : 0) - (a.isGroup ? 1 : 0))) : []
@@ -35,9 +39,9 @@ export function TrialBalanceView() {
         <label><input type="checkbox" checked={rollup} onChange={e => setRollup(e.target.checked)} /> Cộng dồn TK tổng hợp</label>
         <button className="primary" onClick={load} disabled={busy}>Xem</button>
         <ExportButton fileName={`BCDPS_${from}_${to}`} sheet="BCĐPS" title="Bảng cân đối số phát sinh" subtitle={`Từ ngày ${from.split('-').reverse().join('/')} đến ngày ${to.split('-').reverse().join('/')}`} disabled={!ready}
-          columns={[{ header: 'TK' }, { header: 'Tên tài khoản', width: 40 }, ...['Dư đầu Nợ', 'Dư đầu Có', 'PS Nợ', 'PS Có', 'Dư cuối Nợ', 'Dư cuối Có'].map(h => ({ header: h, numeric: true }))]}
+          columns={trialBalanceColumns} form={formLines('S06-DN', data?.head.regime)}
           rows={lines.map(r => [r.accountCode, '  '.repeat(r.level ?? 0) + r.accountName, ...amounts(r)])}
-          totals={t ? [['Cộng', '', t.totalOpeningDebit, t.totalOpeningCredit, t.totalPeriodDebit, t.totalPeriodCredit, t.totalClosingDebit, t.totalClosingCredit]] : undefined}
+          totals={t ? [['', 'Tổng cộng', t.totalOpeningDebit, t.totalOpeningCredit, t.totalPeriodDebit, t.totalPeriodCredit, t.totalClosingDebit, t.totalClosingCredit]] : undefined}
           warnings={[...(data && !data.isBalanced ? ['Bảng KHÔNG cân đối, cần kiểm tra trước khi dùng.'] : []), ...(rollup ? ['Có dòng tài khoản tổng hợp đã gồm số của tài khoản chi tiết; dòng Cộng không cộng trùng.'] : [])]} />
       </div>
       <ErrorBox error={error} />
@@ -64,10 +68,7 @@ export function TrialBalanceView() {
   )
 }
 
-interface LedgerRow { postingDate: string; voucherType: string; voucherNumber: string; description: string | null; counterAccounts: string; debit: string; credit: string; runningBalance: string }
-interface Ledger { accountCode: string; accountName: string; openingBalance: string; rows: LedgerRow[]; totalDebit: string; totalCredit: string; closingBalance: string }
-
-const signed = (v: string) => (v.startsWith('-') ? `${formatMoney(v.slice(1))} Có` : v === '0' ? '0' : `${formatMoney(v)} Nợ`)
+type LedgerView = LedgerForm | 'partners'
 
 export function AccountLedgerView() {
   const { accounts, partners } = useCatalog()
@@ -76,47 +77,43 @@ export function AccountLedgerView() {
   const [partnerId, setPartnerId] = useState('')
   const [from, setFrom] = useState(jump?.from ?? firstOfMonth())
   const [to, setTo] = useState(jump?.to ?? today())
-  const { value: data, ready, load: fetchData } = useFresh<Ledger>(`${accountId}|${partnerId}|${from}|${to}`)
+  const [chosen, setChosen] = useState<LedgerView | ''>('')   // trống: theo loại tài khoản
+  const account = accounts.find(a => a.id === accountId), view: LedgerView = chosen || suggestForm(account)
+  const key = `${accountId}|${partnerId}|${from}|${to}|${view === 'partners'}`
+  const { value: data, ready, load: fetchData } = useFresh<{ ledger: Ledger | null; balances: PartnerBalances | null; head: BookHead }>(key)
   const { busy, error, run } = useAction()
-  const load = () => run(async () => {
-    const q = new URLSearchParams({ accountId, from, to, ...(partnerId ? { partnerId } : {}) })
-    await fetchData(() => get<Ledger>(`/reports/account-ledger?${q}`))
-  })
-  // Arrived from a trial-balance row: show that account at once.
-  // oxlint-disable-next-line react-hooks/exhaustive-deps -- chạy một lần khi mở từ dòng bảng cân đối; load đọc state mới nhất mỗi lần gọi
-  useEffect(() => { if (jump) load() }, [])
+  const load = () => run(() => fetchData(async () => {
+    const q = new URLSearchParams({ accountId, from, to })
+    const head = get<BookHead>(`/reports/book-head?asOf=${to}&accountId=${accountId}`)
+    if (view === 'partners') return { ledger: null, balances: await get<PartnerBalances>(`/reports/partner-balances?${q}`), head: await head }
+    if (partnerId) q.set('partnerId', partnerId)
+    return { ledger: await get<Ledger>(`/reports/account-ledger?${q}`), balances: null, head: await head }
+  }))
+  // Mở từ dòng bảng cân đối, từ chỉ tiêu báo cáo, hoặc từ một đối tượng ở bảng tổng hợp: hiện sổ ngay.
+  const [opened, setOpened] = useState(jump ? 1 : 0)
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- chạy một lần cho mỗi lần mở từ dòng khác; load đọc state mới nhất
+  useEffect(() => { if (opened) load() }, [opened])
+  const partner = partners.find(p => p.id === partnerId), period = periodText(from, to)
+  const book = !data ? null : data.balances ? partnerBook(data.balances, period)
+    : data.ledger && view !== 'partners' ? ledgerBook(view, data.ledger, { partner: partner ? `${partner.code} – ${partner.name}` : '', bankPlace: data.head.bankPlace, bankAccountNo: data.head.bankAccountNo, period }) : null
+  const openPartner = (i: number) => { const id = data?.balances?.rows[i].partnerId; if (id) { setPartnerId(id); setChosen(''); setOpened(n => n + 1) } }
   return (
     <>
       <div className="toolbar">
         <h2>Sổ chi tiết tài khoản / Sổ quỹ</h2>
-        <label>Tài khoản<AccountSelect accounts={accounts} value={accountId} onChange={setAccountId} /></label>
-        <label>Đối tượng<PartnerSelect partners={partners} value={partnerId} onChange={setPartnerId} /></label>
+        <label>Tài khoản<AccountSelect accounts={accounts} value={accountId} onChange={id => { setAccountId(id); setChosen('') }} /></label>
+        <label>Mẫu sổ<select value={view} onChange={e => setChosen(e.target.value as LedgerView)}>
+          {Object.entries(ledgerForms).map(([k, name]) => <option key={k} value={k}>{k} – {name}</option>)}
+          <option value="partners">Tổng hợp theo đối tượng</option></select></label>
+        {view !== 'partners' && <label>Đối tượng<PartnerSelect partners={partners} value={partnerId} onChange={setPartnerId} /></label>}
         <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
         <button className="primary" onClick={() => load()} disabled={busy || !accountId}>Xem</button>
-        <ExportButton fileName={`So_chi_tiet_${data?.accountCode ?? ''}_${from}_${to}`} sheet={`Sổ TK ${data?.accountCode ?? ''}`} title={`Sổ chi tiết tài khoản ${data?.accountCode ?? ''}`}
-          subtitle={`${data?.accountName ?? ''} · từ ${from.split('-').reverse().join('/')} đến ${to.split('-').reverse().join('/')}`} disabled={!ready}
-          columns={[{ header: 'Ngày' }, { header: 'Số CT' }, { header: 'Loại' }, { header: 'Diễn giải', width: 40 }, { header: 'TK đối ứng' },
-            { header: 'Nợ', numeric: true }, { header: 'Có', numeric: true }, { header: 'Số dư (+Nợ / −Có)', numeric: true }]}
-          rows={data ? [['', '', '', 'Số dư đầu kỳ', '', '', '', data.openingBalance],
-            ...data.rows.map(r => [r.postingDate, r.voucherNumber, TYPE_VI[r.voucherType] ?? r.voucherType, r.description, r.counterAccounts, r.debit, r.credit, r.runningBalance])] : []}
-          totals={data ? [['', '', '', 'Cộng phát sinh / số dư cuối kỳ', '', data.totalDebit, data.totalCredit, data.closingBalance]] : undefined} />
+        {book && <BookExport book={book} regime={data?.head.regime} fileName={`${view === 'partners' ? 'Tong_hop_doi_tuong' : view.replace('-DN', '')}_${account?.code ?? ''}_${from}_${to}`} sheet={view === 'partners' ? 'Tổng hợp đối tượng' : view} disabled={!ready} />}
       </div>
       <ErrorBox error={error} />
-      {data && (
-        <div className="scroll">
-          <table className="grid">
-            <thead><tr><th>Ngày</th><th>Số CT</th><th>Loại</th><th>Diễn giải</th><th>TK đối ứng</th><th className="num">Nợ</th><th className="num">Có</th><th className="num">Số dư</th></tr></thead>
-            <tbody>
-              <tr><td colSpan={7}><strong>Số dư đầu kỳ</strong></td><td className="num">{signed(data.openingBalance)}</td></tr>
-              {data.rows.map((r, i) => (
-                <tr key={i}><td>{formatDate(r.postingDate)}</td><td>{r.voucherNumber}</td><td>{TYPE_VI[r.voucherType] ?? r.voucherType}</td><td>{r.description}</td><td>{r.counterAccounts}</td>
-                  <td className="num">{r.debit === '0' ? '' : formatMoney(r.debit)}</td><td className="num">{r.credit === '0' ? '' : formatMoney(r.credit)}</td><td className="num">{signed(r.runningBalance)}</td></tr>))}
-            </tbody>
-            <tfoot><tr><td colSpan={5}>Cộng phát sinh / Số dư cuối kỳ</td><td className="num">{formatMoney(data.totalDebit)}</td><td className="num">{formatMoney(data.totalCredit)}</td><td className="num">{signed(data.closingBalance)}</td></tr></tfoot>
-          </table>
-        </div>
-      )}
+      {book && <BookTable book={book} onRow={view === 'partners' ? openPartner : undefined} />}
+      {book && view === 'partners' && <p className="muted">Bấm một dòng để mở sổ chi tiết của đối tượng đó.</p>}
     </>
   )
 }

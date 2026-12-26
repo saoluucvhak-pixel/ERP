@@ -3,6 +3,7 @@
 // dot decimal separator whatever the Windows locale (a CSV would be misread under Vietnamese settings).
 
 import { ISO_DATE, exportText, type Cell, type Column, type Section } from './cells.ts'
+import { headRows } from './tablehead.ts'
 
 const enc = new TextEncoder()
 
@@ -121,6 +122,8 @@ export interface ReportInfo {
   /** Dòng cộng: chỉ có ở trang trình bày, không lẫn vào trang dữ liệu. */
   totals?: Cell[][]
   signers?: string[]
+  /** Ký hiệu mẫu sổ và văn bản ban hành. */
+  form?: string[]
   at?: string
   sections?: Section[]
 }
@@ -134,20 +137,32 @@ function paper(w: number[]): { landscape: boolean; across: number } {
 }
 
 /** Trang trình bày để đọc, in, ký: thông tin đơn vị, tên, kỳ, cảnh báo, bảng có dòng cộng, chỗ ký. */
-function shownSheet(st: Styles, columns: Column[], rows: Cell[][], w: number[], info: ReportInfo, notes: string[]): { xml: string; headRow: number; last: number } {
+function shownSheet(st: Styles, columns: Column[], rows: Cell[][], w: number[], info: ReportInfo, notes: string[]): { xml: string; headFrom: number; headRow: number; last: number } {
   const out: string[] = []
   let r = 0
   const line = (v: string, look: Look) => { r++; if (v) out.push(`<row r="${r}">${textCell(`A${r}`, v, st.of(look))}</row>`) }
   line(info.company, { bold: true })
   if (info.taxCode) line(`Mã số thuế: ${info.taxCode}`, {})
+  for (const x of info.form ?? []) line(x, {})
   line(info.title, { bold: true, size: 16, color: 'FF16324A' })
-  if (info.subtitle) line(info.subtitle, {})
+  for (const x of info.subtitle?.split('\n') ?? []) line(x, {})
   for (const x of info.warnings ?? []) line(`Lưu ý: ${x}`, { bold: true, color: 'FFB42318' })
   for (const x of notes) line(x, {})
   line('', {})
-  const headRow = ++r
+  const headFrom = r + 1, head = headRows(columns), merges: string[] = []
   const row = (cells: string[]) => out.push(`<row r="${r}">${cells.join('')}</row>`)
-  row(columns.map((c, i) => textCell(`${colName(i)}${r}`, c.header, st.of({ bold: true, fill: true, border: true, wrap: true, align: 'center' }))))
+  const headCells = (texts: string[]) => { r++; row(texts.map((t, i) => textCell(`${colName(i)}${r}`, t, st.of({ bold: true, fill: true, border: true, wrap: true, align: 'center' })))) }
+  headCells(head.top.flatMap(t => [t.text, ...Array<string>(t.span - 1).fill('')]))
+  if (head.sub.length) {
+    let at = 0, n = 0
+    headCells(head.top.flatMap(t => {
+      const from = colName(at), to = colName((at += t.span) - 1)
+      if (t.tall) merges.push(`${from}${headFrom}:${from}${headFrom + 1}`); else if (t.span > 1) merges.push(`${from}${headFrom}:${to}${headFrom}`)
+      return t.tall ? [''] : head.sub.slice(n, n += t.span)
+    }))
+  }
+  if (head.letters.length) headCells(head.letters)
+  const headRow = r
   const put = (cells: Cell[], bold: boolean) => { r++; row(columns.map((c, i) => dataCell(st, `${colName(i)}${r}`, cells[i], !!c.numeric, { border: true, bold, wrap: !c.numeric }, true))) }
   for (const x of rows) put(x, false)
   for (const x of info.totals ?? []) put(x, true)
@@ -165,9 +180,10 @@ function shownSheet(st: Styles, columns: Column[], rows: Cell[][], w: number[], 
   const p = paper(w)
   const xml = `${HEAD}<worksheet xmlns="${MAIN}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0" tabSelected="1" workbookViewId="0">` +
     `<pane ySplit="${headRow}" topLeftCell="A${headRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${colsXml(w)}<sheetData>${out.join('')}</sheetData>` +
+    (merges.length ? `<mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : '') +
     `<pageMargins left="0.4" right="0.4" top="0.55" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="${p.landscape ? 'landscape' : 'portrait'}" fitToWidth="${p.across}" fitToHeight="0"/>` +
     `<headerFooter><oddFooter>&amp;L${esc(info.title.replace(/&/g, '&&')).slice(0, 120)}&amp;RTrang &amp;P/&amp;N</oddFooter></headerFooter></worksheet>`
-  return { xml, headRow, last: r }
+  return { xml, headFrom, headRow, last: r }
 }
 
 /** Tên trang tính hợp lệ, không trùng nhau (không phân biệt hoa thường) sau khi cắt còn 31 ký tự. */
@@ -230,7 +246,7 @@ export function buildReport(sheetName: string, columns: Column[], rows: Cell[][]
   const defined = names.map((n, i) => `<definedName name="_xlnm._FilterDatabase" localSheetId="${i + 1}" hidden="1">${q(n)}$A$1:$${end}$${pieces[i].length + 1}</definedName>`).join('') +
     extra.map((s, i) => `<definedName name="_xlnm._FilterDatabase" localSheetId="${i + 1 + names.length}" hidden="1">${q(extraNames[i])}$A$1:$${colName(s.columns.length - 1)}$${s.rows.length + 1}</definedName>`).join('') +
     `<definedName name="_xlnm.Print_Area" localSheetId="0">${q(shown)}$A$1:$${end}$${front.last}</definedName>` +
-    `<definedName name="_xlnm.Print_Titles" localSheetId="0">${across}${q(shown)}$${front.headRow}:$${front.headRow}</definedName>`
+    `<definedName name="_xlnm.Print_Titles" localSheetId="0">${across}${q(shown)}$${front.headFrom}:$${front.headRow}</definedName>`
   return workbook([{ name: shown, xml: front.xml }, ...pieces.map((p, i) => ({ name: names[i], xml: dataSheet(st, columns, p, w) })),
     ...extra.map((s, i) => ({ name: extraNames[i], xml: dataSheet(st, s.columns, s.rows, widths(s.columns, s.rows)) }))], st, defined)
 }

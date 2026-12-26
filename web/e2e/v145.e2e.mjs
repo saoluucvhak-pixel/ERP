@@ -30,6 +30,10 @@ test('Thanh bên có Danh mục và Hệ thống riêng; từng danh mục là m
   await page.locator('tr[data-step=stock]').getByRole('button').click()
   await page.getByRole('heading', { name: 'Kho, vật tư', exact: true, level: 2 }).waitFor()
   assert.match(await page.locator('.sidebar button.active').textContent(), /Danh mục$/)
+  // Nút "Mở chỗ khai" ở câu báo lỗi vẫn gửi tên tab cũ: phải tới đúng màn danh mục.
+  await page.locator('.sidebar').getByRole('button', { name: /Tổng quan$/ }).click()
+  await goScreen(page, 'setup', undefined, { setupTab: 'stock' })
+  await page.getByRole('heading', { name: 'Kho, vật tư', exact: true, level: 2 }).waitFor()
   await goScreen(page, 'setup', undefined, { setupTab: 'roles' })
   await page.locator('main .toolbar > button.primary', { hasText: 'Vai trò tài khoản' }).waitFor()
 })
