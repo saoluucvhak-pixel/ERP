@@ -65,9 +65,9 @@ Production + PostgreSQL: chương trình **từ chối khởi động** nếu `S
    Mật khẩu quản trị đặt chỉ là mật khẩu tạm: người mới, hoặc người vừa được đặt lại mật khẩu, phải đổi ở lần đăng nhập kế tiếp rồi mới vào được ERP. Người đang dùng từ trước không bị bắt đổi.
    Công ty một người: khi tạo công ty chọn "Tôi dùng một mình" để một người vừa lập vừa duyệt. Khi thêm người thứ hai, phần mềm hỏi có bật lại việc tách người lập và người duyệt không.
    Vai trò tự tạo chỉ có quyền **Kho** hoặc **Bảo trì** nay mở được đúng màn của mình: thủ kho thấy vật tư, kho, phiếu và số lượng tồn; tổ bảo trì thấy tài sản, yêu cầu, lịch. Các vai trò này không thấy sổ, công nợ, lương, giá bán, hạn mức. Vai trò mặc định không được thêm quyền gì.
-6. Đăng nhập vào công ty → **Thiết lập**. Tab *Thiết lập ban đầu* liệt kê tám việc theo thứ tự, việc nào chưa xong thì có nút đi tới chỗ xử lý:
+6. Đăng nhập vào công ty → **Hệ thống → Thiết lập**. Tab *Thiết lập ban đầu* liệt kê tám việc theo thứ tự, việc nào chưa xong thì có nút đi tới chỗ xử lý:
    - Năm tài chính (tạo kỳ tháng);
-   - Hệ thống tài khoản — nhập hàng loạt ở tab *Nhập từ Excel/CSV* (tải tệp mẫu, *Kiểm tra*, rồi *Nhập*); sau đó **mở TK chi tiết trước khi hạch toán** ở tab *Hệ thống tài khoản* (dạng cây): nút **+ TK con** trên TK cần chi tiết (vd 331 → 3311 phải trả người bán, 3318 hàng về chưa có hóa đơn; 112 → 1121 theo từng ngân hàng). TK cha tự chuyển thành TK tổng hợp; khi TK cha đã có bút toán hoặc đã gắn vai trò thì không chuyển được — phần mềm báo lý do;
+   - Hệ thống tài khoản — nhập hàng loạt ở **Danh mục → Nhập từ Excel/CSV** (tải tệp mẫu, *Kiểm tra*, rồi *Nhập*); sau đó **mở TK chi tiết trước khi hạch toán** ở **Danh mục → Hệ thống tài khoản** (dạng cây): nút **+ TK con** trên TK cần chi tiết (vd 331 → 3311 phải trả người bán, 3318 hàng về chưa có hóa đơn; 112 → 1121 theo từng ngân hàng). TK cha tự chuyển thành TK tổng hợp; khi TK cha đã có bút toán hoặc đã gắn vai trò thì không chuyển được — phần mềm báo lý do;
    - Vai trò tài khoản (ánh xạ mọi vai trò bắt buộc; thiếu thì phân hệ từ chối ghi sổ `RULE_ROLE_UNMAPPED`);
    - Hạch toán tự động: khai định khoản phiếu thu, phiếu chi, báo nợ, báo có (chưa khai thì không lập được phiếu);
    - Đối tượng, kho, vật tư, phương pháp tính giá theo kho.
@@ -84,7 +84,7 @@ Production + PostgreSQL: chương trình **từ chối khởi động** nếu `S
 
 Mỗi năm tài chính theo một chế độ. Xem ở **Thiết lập → Chế độ kế toán**. Phần mềm không tự đổi chế độ.
 
-**Công ty mới theo TT133:** Quản trị → Chế độ kế toán → *Điền sẵn TT 133/2016* → Khai báo; tạo công ty với chế độ này; mở năm tài chính; Thiết lập → Nhập từ Excel/CSV → *Lấy danh mục đề xuất của chế độ* → Kiểm tra → Nhập; Báo cáo theo mẫu → Mẫu báo cáo → *Nạp bộ mẫu đi kèm*. Mẫu nạp vào là bản nháp, đối chiếu văn bản gốc rồi mới xác minh.
+**Công ty mới theo TT133:** Quản trị → Chế độ kế toán → *Điền sẵn TT 133/2016* → Khai báo; tạo công ty với chế độ này; mở năm tài chính; Danh mục → Nhập từ Excel/CSV → *Lấy danh mục đề xuất của chế độ* → Kiểm tra → Nhập; Báo cáo theo mẫu → Mẫu báo cáo → *Nạp bộ mẫu đi kèm*. Mẫu nạp vào là bản nháp, đối chiếu văn bản gốc rồi mới xác minh.
 
 **Chuyển chế độ (ví dụ TT133 sang TT99):**
 1. Khóa hết các kỳ của năm cũ, mở năm mới, chưa ghi sổ nghiệp vụ nào của năm mới.

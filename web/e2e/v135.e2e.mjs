@@ -97,8 +97,7 @@ test('hóa đơn nháp: sửa giá và số lượng, giữ nguồn và số hó
 test('vật tư: đổi tên, ngừng dùng thì không còn trong đơn mới, dùng lại được', async () => {
   const it = await newItem('C')
   let page = await open('ktt')
-  await goScreen(page, 'setup')
-  await page.getByRole('button', { name: 'Kho & vật tư' }).click()
+  await goScreen(page, 'items')
   await page.getByLabel(`Sửa ${it.code}`, { exact: true }).click()
   await answer(page, `Tên mới ${it.code}`)
   await visible(page, `text=Đã sửa ${it.code}`)

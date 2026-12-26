@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Tách phân hệ Danh mục và Hệ thống — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — thanh bên có hai mục riêng: **Danh mục** (hệ thống tài khoản, đối tượng, kho và vật tư, tài khoản ngân hàng, nhóm danh mục, nhập từ Excel/CSV) và **Hệ thống** (Thiết lập, Quản trị). Chỉ đổi giao diện: không đổi API, quyền, dữ liệu, không migration. Sửa kèm: thông báo "Đã cập nhật" ở hai màn danh mục hiện trước khi bảng tải lại. 286/286 frontend, lint 0, toàn bộ E2E đạt (hai ca hỏng ở lần chạy đủ bộ đã sửa và chạy lại đạt); máy chủ không đổi nên không chạy lại bộ backend. Chi tiết: phần bổ sung của `docs/audit/2026-12-26-setup-and-formula-review.md`.
+
 ## Thiết lập công ty và soạn công thức báo cáo — 26/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — kiểm tra và chạy thử công thức ngay khi soạn mẫu; nhân bản, sửa, xóa bản nháp bộ kết chuyển; tab Thiết lập ban đầu với tám việc; lọc tài khoản chưa gắn nhãn báo cáo; xem và chạy bộ test quy tắc hạch toán mẫu. Không migration, không quyền mới. 881/881 tích hợp trên SQLite, 881/881 trên PostgreSQL 16, 174/174 domain, 284/284 frontend, lint 0. E2E 139/140 ở lần chạy đủ bộ, ca còn lại đạt sau khi sửa lỗi nó tìm ra. Chi tiết: `docs/audit/2026-12-26-setup-and-formula-review.md`.

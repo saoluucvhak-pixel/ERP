@@ -51,7 +51,7 @@ export function AutoPosting({ go }: { go: (tab: 'roles' | 'stock' | 'approval') 
       detail: `Thiếu vai trò: ${missingRoles(['FX_REVALUATION', 'FX_REALIZED_GAIN', 'FX_REALIZED_LOSS']).join(', ')}`, fix: () => go('roles'), fixLabel: 'Gán vai trò TK' },
     { label: 'Kết chuyển cuối kỳ', ok: hasActiveClosing, detail: 'Chưa có bộ quy tắc kết chuyển đang hiệu lực — tạo và kích hoạt ở phần bên dưới' },
     { label: 'Phương pháp tính giá xuất kho', ok: noMethod.length === 0,
-      detail: `Kho chưa chọn phương pháp: ${noMethod.map(w => w.code).join(', ')}`, fix: () => go('stock'), fixLabel: 'Chọn ở Kho & vật tư' },
+      detail: `Kho chưa chọn phương pháp: ${noMethod.map(w => w.code).join(', ')}`, fix: () => go('stock'), fixLabel: 'Chọn ở Danh mục' },
     { label: 'Tài khoản mặc định khi lập thẻ CCDC / TSCĐ (tùy chọn)', ok: missingRoles(['TOOL_COST_DEFAULT', 'TOOL_EXPENSE_DEFAULT']).length === 0,
       detail: 'Chưa đặt tài khoản CCDC (242, 153…) và chi phí phân bổ mặc định — form thẻ mới sẽ để trống, chọn tay từng thẻ', fix: () => go('roles'), fixLabel: 'Gán vai trò TK' },
     { label: 'Chiết khấu thương mại và chiết khấu thanh toán (tùy chọn)', ok: missingRoles(['SALES_TRADE_DISCOUNT', 'PAYMENT_DISCOUNT_INCOME', 'PAYMENT_DISCOUNT_EXPENSE']).length === 0,
@@ -85,7 +85,7 @@ export function AutoPosting({ go }: { go: (tab: 'roles' | 'stock' | 'approval') 
           {activeWarehouses.map(w => { const p = w.policies[w.policies.length - 1]
             return <tr key={w.id}><td>{w.code} – {w.name}</td><td>{p ? METHOD_VI[p.method] ?? p.method : <span className="muted">chưa chọn</span>}</td><td>{p ? formatDate(p.effectiveFrom) : ''}</td></tr> })}
         </tbody></table>
-        <p className="muted">Phương pháp chỉ đổi được từ ngày đầu một năm tài chính, khi kho chưa có nghiệp vụ từ ngày đó (nguyên tắc nhất quán). <button className="link" onClick={() => go('stock')}>Chọn / đổi ở Kho & vật tư</button></p>
+        <p className="muted">Phương pháp chỉ đổi được từ ngày đầu một năm tài chính, khi kho chưa có nghiệp vụ từ ngày đó (nguyên tắc nhất quán). <button className="link" onClick={() => go('stock')}>Chọn / đổi ở Kho, vật tư</button></p>
       </section>
     </>
   )

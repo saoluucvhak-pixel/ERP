@@ -134,7 +134,7 @@ test('Soạn mẫu: báo đúng dòng sai, xem thử giá trị mà không lưu,
 
 test('Hệ thống tài khoản: lọc tài khoản chưa gắn nhãn báo cáo', { timeout: 120_000 }, async () => {
   const page = await openCompany()
-  await goScreen(page, 'setup')
+  await goScreen(page, 'accounts')
   await page.getByRole('button', { name: /Chưa gắn nhãn BC/ }).click()
   await page.getByText('Chưa gắn không có nghĩa là sai').waitFor()
   const codes = await page.locator('table.grid tbody tr td:first-child').allTextContents()

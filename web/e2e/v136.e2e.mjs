@@ -65,7 +65,7 @@ test('Phụ lục hợp đồng: bớt "-1.500" phải chọn cách hiểu rồi
 
 for (const [width, height] of [[1280, 700], [390, 800]]) test(`Bảng rộng cuộn trong khung và giữ hàng tiêu đề (${width} px)`, async () => {
   const page = await open('ktt'); await page.setViewportSize({ width, height })
-  await goScreen(page, 'setup', undefined, { setupTab: 'stock' })
+  await goScreen(page, 'items')
   const area = page.locator('.scroll', { has: page.locator('th', { hasText: 'Tồn tối thiểu' }) }).last()
   await area.locator('tbody tr').nth(1).waitFor()   // khung hiện trước khi các dòng tải xong; chưa có dòng thì không có gì để cuộn
   const r = await area.evaluate(el => {
