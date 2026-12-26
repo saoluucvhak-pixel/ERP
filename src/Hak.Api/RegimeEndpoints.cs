@@ -43,6 +43,8 @@ public static class RegimeEndpoints
         var lib = app.MapGroup("/api/report-library");
         lib.MapGet("", async (HttpContext http, DateOnly date, ReportLibraryService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), date)));
         lib.MapPost("/load", async (HttpContext http, LibraryRequest r, ReportLibraryService s) => Results.Ok(await s.LoadAsync(await http.SessionAsync(), r.Date, r.Codes)));
+        // Nhãn báo cáo mà công thức của mẫu có xét ở từng tài khoản chi tiết, để rà tài khoản chưa gắn.
+        lib.MapGet("/account-tags", async (HttpContext http, ReportTagReviewService s) => Results.Ok(await s.ReviewAsync(await http.SessionAsync())));
         // Mẫu đã nạp khác bản đi kèm hiện nay: danh sách, so sánh từng chỗ, lấy bản mới về làm nháp.
         lib.MapGet("/updates", async (HttpContext http, ReportLibraryService s) => Results.Ok(await s.UpdatesAsync(await http.SessionAsync())));
         lib.MapGet("/updates/{code}", async (HttpContext http, string code, ReportLibraryService s) => Results.Ok(await s.CompareAsync(await http.SessionAsync(), code)));

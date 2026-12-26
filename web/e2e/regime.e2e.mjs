@@ -35,7 +35,7 @@ test('Công ty TT133: danh mục đề xuất, bộ mẫu DNN, chuyển sang TT9
 
   // Danh mục tài khoản đề xuất: chỉ điền bảng, người dùng kiểm tra rồi mới nhập.
   const page = await openAs(lap, code)
-  await goScreen(page, 'setup', undefined, { setupTab: 'import' })
+  await goScreen(page, 'import')
   await page.getByRole('button', { name: 'Lấy danh mục đề xuất của chế độ' }).click()
   await visible(page, 'text=Danh mục đề xuất theo TT133')
   assert.equal((await call('GET', '/accounts', null, t1, company)).length, 0, 'chưa bấm Nhập thì chưa ghi gì')

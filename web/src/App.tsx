@@ -6,6 +6,7 @@ import { get, post, session, setForbiddenHandler, setSessionExpiredHandler } fro
 import { askConfirm } from './ask'
 import { FlowTab } from './Modules'
 import { MODULES, moduleOfScreen } from './appmodules'
+import { SETUP_CATALOGS } from './setupsteps'
 import { QuickAdd } from './QuickAdd'
 import { PendingBanner } from './common'
 import { navStore } from './nav'
@@ -47,6 +48,10 @@ const PayrollView = lazy(() => import('./Payroll').then(m => ({ default: m.Payro
 const ProcurementView = lazy(() => import('./Procurement').then(m => ({ default: m.ProcurementView })))
 const RevenueView = lazy(() => import('./Revenue').then(m => ({ default: m.RevenueView })))
 const SetupView = lazy(() => import('./Setup').then(m => ({ default: m.SetupView })))
+const AccountsView = lazy(() => import('./Masters').then(m => ({ default: m.AccountsView })))
+const ItemsView = lazy(() => import('./Masters').then(m => ({ default: m.ItemsView })))
+const CompanyBanksView = lazy(() => import('./Masters').then(m => ({ default: m.CompanyBanksView })))
+const ImportView = lazy(() => import('./Masters').then(m => ({ default: m.ImportView })))
 const ProductionView = lazy(() => import('./ProductionOrders').then(m => ({ default: m.ProductionView })))
 const ReportEngineView = lazy(() => import('./ReportEngine').then(m => ({ default: m.ReportEngineView })))
 const PeriodsView = lazy(() => import('./Periods').then(m => ({ default: m.PeriodsView })))
@@ -97,6 +102,10 @@ const SCREENS = [
   { key: 'tb', label: 'Cân đối phát sinh', el: () => <TrialBalanceView /> },
   { key: 'reports', label: 'Báo cáo theo mẫu', el: () => <ReportEngineView /> },
   { key: 'catalog', label: 'Danh mục đối tượng', el: () => <CatalogView /> },
+  { key: 'accounts', label: 'Hệ thống tài khoản', el: () => <AccountsView /> },
+  { key: 'items', label: 'Kho, vật tư', el: () => <ItemsView /> },
+  { key: 'companybanks', label: 'Tài khoản ngân hàng', el: () => <CompanyBanksView /> },
+  { key: 'import', label: 'Nhập từ Excel/CSV', el: () => <ImportView /> },
   { key: 'setup', label: 'Thiết lập', el: () => <SetupView /> },
   { key: 'periods', label: 'Kỳ kế toán', el: () => <PeriodsView /> },
   { key: 'admin', label: 'Quản trị', el: () => <AdminView /> },
@@ -126,7 +135,7 @@ const LAUNCHER = [
   { key: 'einvoice:Purchase', screen: 'einvoice', kind: 'Purchase', group: 'Chu trình cung ứng', label: 'Hóa đơn điện tử của nhà cung cấp' },
   { key: 'discounts', group: 'Chu trình doanh thu', label: 'Chiết khấu thương mại' },
   { key: 'paydiscount', group: 'Chu trình doanh thu', label: 'Chiết khấu thanh toán' },
-  { key: 'groups', group: 'Danh mục và hệ thống', label: 'Nhóm danh mục' },
+  { key: 'groups', group: 'Danh mục', label: 'Nhóm danh mục' },
   { key: 'bank', group: 'Tài chính, thanh toán', label: 'Ngân hàng' },
   { key: 'fx', group: 'Tài chính, thanh toán', label: 'Ngoại tệ' },
   { key: 'loans', group: 'Tài chính, thanh toán', label: 'Vay' },
@@ -139,10 +148,14 @@ const LAUNCHER = [
   { key: 'ledger', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ chi tiết / Sổ quỹ' },
   { key: 'tb', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Cân đối phát sinh' },
   { key: 'reports', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Báo cáo theo mẫu' },
-  { key: 'catalog', group: 'Danh mục và hệ thống', label: 'Danh mục đối tượng' },
-  { key: 'setup', group: 'Danh mục và hệ thống', label: 'Thiết lập' },
-  { key: 'periods', group: 'Danh mục và hệ thống', label: 'Kỳ kế toán' },
-  { key: 'admin', group: 'Danh mục và hệ thống', label: 'Quản trị' },
+  { key: 'catalog', group: 'Danh mục', label: 'Danh mục đối tượng' },
+  { key: 'accounts', group: 'Danh mục', label: 'Hệ thống tài khoản' },
+  { key: 'items', group: 'Danh mục', label: 'Kho, vật tư' },
+  { key: 'companybanks', group: 'Danh mục', label: 'Tài khoản ngân hàng' },
+  { key: 'import', group: 'Danh mục', label: 'Nhập từ Excel/CSV' },
+  { key: 'setup', group: 'Hệ thống', label: 'Thiết lập' },
+  { key: 'periods', group: 'Hệ thống', label: 'Kỳ kế toán' },
+  { key: 'admin', group: 'Hệ thống', label: 'Quản trị' },
 ] as const
 const SCREEN_LABELS: Record<string, string> = Object.fromEntries(SCREENS.map(s => [s.key, s.label]))
 
@@ -196,6 +209,8 @@ export default function App() {
   const sameScreenNow = (key: string) => tabRef.current === key
   useEffect(() => {
     navStore.go = async (key, kind, intent) => {
+      const list = key === 'setup' ? SETUP_CATALOGS[intent?.setupTab ?? ''] : undefined   // danh mục trước đây là tab của Thiết lập
+      if (list) { key = list; intent = undefined }
       if (!(intent && sameScreenNow(key)) && !await confirmLeave()) return   // đi sang màn khác khi còn nội dung nhập dở: hỏi trước
       if (key === 'home' || key === 'cycles') { setModuleKey(key); setTab('flow'); return }
       const current = MODULES.find(x => x.key === moduleKeyRef.current)

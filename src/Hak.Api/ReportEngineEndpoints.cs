@@ -3,6 +3,7 @@ using Hak.Application.Reports;
 namespace Hak.Api;
 
 public sealed record ReportRunRequest(Guid DefinitionId, DateOnly FromDate, DateOnly ToDate, DateOnly? CompareFrom, DateOnly? CompareTo, string? Note = null, string? ExpectedHash = null);
+public sealed record ReportTryRequest(ReportDefinitionInput Definition, DateOnly? FromDate = null, DateOnly? ToDate = null);
 public sealed record ReportPackageRequest(List<PackageItem>? Items, DateOnly FromDate, DateOnly ToDate, DateOnly? CompareFrom, DateOnly? CompareTo, string? Note = null,
     Hak.Domain.Reports.StatementPackageType? Type = null, bool ToTaxOffice = false, string? ExpectedNarrativesHash = null);
 public sealed record ReportPackagePlanRequest(List<Guid>? DefinitionIds, DateOnly FromDate, DateOnly ToDate, Hak.Domain.Reports.StatementPackageType? Type = null, bool ToTaxOffice = false);
@@ -32,6 +33,8 @@ public static class ReportEngineEndpoints
             var d = await s.SaveDraftAsync(await http.SessionAsync(), r);
             return Results.Ok(new { d.Id, d.Version });
         });
+        // Kiểm tra, chạy thử mẫu đang soạn; không lưu gì.
+        api.MapPost("/try", async (HttpContext http, ReportTryRequest r, ReportService s) => Results.Ok(await s.TryAsync(await http.SessionAsync(), r.Definition, r.FromDate, r.ToDate)));
         api.MapPost("/{id:guid}/verify", async (HttpContext http, Guid id, NoteRequest r, ReportService s) =>
         { await s.VerifyAsync(await http.SessionAsync(), id, r.Note); return Results.NoContent(); });
         api.MapPost("/{id:guid}/discard", async (HttpContext http, Guid id, ReportService s) =>

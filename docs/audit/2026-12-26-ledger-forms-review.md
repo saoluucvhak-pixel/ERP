@@ -46,7 +46,7 @@ Phiếu thu, phiếu chi, phiếu kho in ra là mẫu nội bộ, chưa đối c
 |---|---|
 | S06 Bảng cân đối số phát sinh | Tổng hợp, Cân đối phát sinh |
 | S07, S07a Sổ quỹ | Sổ chi tiết, tài khoản 111 |
-| S08 Sổ tiền gửi | Sổ chi tiết, tài khoản 112; nơi mở và số tài khoản lấy từ Thiết lập, Tài khoản ngân hàng |
+| S08 Sổ tiền gửi | Sổ chi tiết, tài khoản 112; nơi mở và số tài khoản lấy từ Danh mục, Tài khoản ngân hàng |
 | S31 Thanh toán người mua, người bán | Sổ chi tiết, tài khoản 131, 331, chọn đối tượng |
 | S38 Chi tiết các tài khoản | Sổ chi tiết, các tài khoản còn lại |
 | Tổng hợp theo đối tượng | Sổ chi tiết, chọn "Tổng hợp theo đối tượng"; bấm một dòng mở sổ của đối tượng đó |

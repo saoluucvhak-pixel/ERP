@@ -1,0 +1,88 @@
+using Hak.Application.Common;
+using Hak.Application.Regime;
+using Hak.Application.Rules;
+using Hak.Application.Security;
+using Hak.Data;
+using Hak.Domain.Common;
+using Hak.Domain.Regime;
+using Hak.Domain.Rules;
+using Hak.Domain.Security;
+using Hak.Domain.Vouchers;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hak.Application.Setup;
+
+/// <param name="Key"><c>regime</c>, <c>accounts</c>, <c>roles</c>, <c>stock</c>, <c>vat</c>, <c>closing</c>, <c>approval</c>, <c>opening</c>: màn hình dựa vào đây để mở đúng chỗ xử lý.</param>
+/// <param name="Detail">Tình trạng hiện nay; khi chưa xong thì nói còn thiếu gì.</param>
+public sealed record SetupStep(string Key, string Title, bool Done, string Detail);
+public sealed record SetupChecklist(DateOnly AsOf, bool? VatQuarterly, bool HasFiscalYear, IReadOnlyList<SetupStep> Steps);
+
+/// <summary>
+/// Tám việc thiết lập ban đầu của công ty, theo đúng thứ tự phải làm: việc sau dựa vào việc trước. Chỉ đọc; không chặn ghi sổ thay cho các kiểm tra sẵn có của từng phân hệ.
+/// </summary>
+public sealed class SetupChecklistService(HakDbContext db, IClock clock)
+{
+    public async Task<SetupChecklist> GetAsync(SessionContext ctx)
+    {
+        ctx.Require(Permissions.VoucherView);
+        var today = clock.Today();
+        var company = await db.Companies.AsNoTracking().Where(c => c.Id == ctx.CompanyId).Select(c => new { c.VatQuarterly, c.RequireDistinctApprover }).FirstAsync();
+
+        var regime = await RegimeResolver.AtAsync(db, ctx.CompanyId, today);
+        var verified = regime.Status == VerificationStatus.Verified;
+
+        var usable = await db.Accounts.CountAsync(a => a.CompanyId == ctx.CompanyId && a.IsActive && a.IsPostable);
+
+        var mapped = (await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId).Select(m => m.RoleCode).ToListAsync()).ToHashSet(StringComparer.Ordinal);
+        var needed = AccountRoles.Known.Where(r => !r.Optional).ToList();
+        var missing = needed.Where(r => !mapped.Contains(r.Code)).ToList();
+
+        var warehouses = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == ctx.CompanyId && w.IsActive).Select(w => new { w.Id, w.Code }).OrderBy(w => w.Code).ToListAsync();
+        var priced = (await db.CostingPolicies.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).Select(p => p.WarehouseId).Distinct().ToListAsync()).ToHashSet();
+        var unpriced = warehouses.Where(w => !priced.Contains(w.Id)).Select(w => w.Code).ToList();
+
+        var closing = await db.ClosingRuleSets.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId).Select(r => new { r.Code, r.Version, r.Status, r.EffectiveFrom, r.EffectiveTo }).ToListAsync();
+        var inForce = closing.Where(r => r.Status == RuleStatus.Active && r.EffectiveFrom <= today && (r.EffectiveTo is null || r.EffectiveTo >= today)).OrderBy(r => r.Code, StringComparer.Ordinal).ToList();
+        var drafts = closing.Count(r => r.Status == RuleStatus.Draft);
+
+        var (approvalDone, approval) = await ApprovalAsync(ctx.CompanyId, company.RequireDistinctApprover);
+
+        var year = await db.FiscalYears.AsNoTracking().Where(f => f.CompanyId == ctx.CompanyId && f.StartDate <= today && f.EndDate >= today).Select(f => f.Code).FirstOrDefaultAsync();
+        var openings = await db.Vouchers.AsNoTracking().Where(v => v.CompanyId == ctx.CompanyId && v.VoucherType == VoucherTypes.OpeningBalance && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed)
+            .Select(v => new { v.Number, v.Status }).ToListAsync();
+        var posted = openings.Where(v => v.Status == VoucherStatus.Posted).Select(v => v.Number).OrderBy(n => n, StringComparer.Ordinal).ToList();
+        var waiting = openings.Where(v => v.Status != VoucherStatus.Posted).Select(v => v.Number).OrderBy(n => n, StringComparer.Ordinal).ToList();
+
+        return new SetupChecklist(today, company.VatQuarterly, year is not null,
+        [
+            new("regime", "Chế độ kế toán đã xác minh", verified, verified ? $"{regime.Code}, phiên bản {regime.VersionCode}." : $"{regime.Code}, phiên bản {regime.VersionCode} chưa được xác minh nên chưa ghi sổ chính thức được."),
+            new("accounts", "Hệ thống tài khoản", usable > 0, usable > 0 ? $"{usable} tài khoản chi tiết đang dùng." : "Chưa có tài khoản chi tiết nào. Nhập danh mục từ Excel hoặc thêm từng tài khoản."),
+            new("roles", "Vai trò tài khoản bắt buộc", missing.Count == 0, missing.Count == 0 ? $"Đủ {needed.Count} vai trò."
+                : $"Còn {missing.Count}/{needed.Count} vai trò chưa ánh xạ, thuộc: {string.Join(", ", missing.Select(r => r.Module).Distinct())}. Phân hệ công ty không dùng thì có thể để sau."),
+            new("stock", "Kho và phương pháp tính giá xuất kho", warehouses.Count > 0 && unpriced.Count == 0, warehouses.Count == 0 ? "Chưa có kho nào đang dùng. Công ty không có hàng tồn kho thì không cần làm mục này."
+                : unpriced.Count > 0 ? $"Kho chưa chọn phương pháp: {string.Join(", ", unpriced)}." : $"{warehouses.Count} kho đã chọn phương pháp."),
+            new("vat", "Kỳ kê khai thuế GTGT", company.VatQuarterly is not null, company.VatQuarterly switch { true => "Theo quý.", false => "Theo tháng.", null => "Chưa chọn kê khai theo tháng hay theo quý." }),
+            new("closing", "Bộ quy tắc kết chuyển cuối kỳ", inForce.Count > 0, inForce.Count > 0 ? $"Đang hiệu lực: {string.Join(", ", inForce.Select(r => $"{r.Code} phiên bản {r.Version}"))}."
+                : drafts > 0 ? $"Có {drafts} bản nháp chưa kích hoạt." : "Chưa có bộ quy tắc nào đang hiệu lực."),
+            new("approval", "Quy trình lập và duyệt", approvalDone, approval),
+            new("opening", "Năm tài chính và số dư đầu kỳ", year is not null && posted.Count > 0 && waiting.Count == 0,
+                year is null ? $"Chưa mở năm tài chính chứa ngày {today.Vn()}." : $"Năm {year} đã mở. " + (waiting.Count > 0 ? $"Chứng từ số dư đầu kỳ chưa ghi sổ: {string.Join(", ", waiting)}."
+                    : posted.Count > 0 ? $"Số dư đầu kỳ đã ghi sổ: {string.Join(", ", posted)}." : "Chưa có số dư đầu kỳ. Công ty mới thành lập, chưa có số dư thì không cần làm phần này.")),
+        ]);
+    }
+
+    /// <summary>Bật kiểm soát hai người mà không có đủ hai người thì mọi chứng từ dừng ở bước duyệt, nên coi là chưa xong.</summary>
+    private async Task<(bool Done, string Detail)> ApprovalAsync(Guid companyId, bool distinct)
+    {
+        var grants = await (from g in db.UserCompanyRoles join u in db.Users on g.UserId equals u.Id
+                            join p in db.Set<RolePermission>() on g.RoleId equals p.RoleId
+                            where g.CompanyId == companyId && u.IsActive && (p.Permission == Permissions.VoucherCreate || p.Permission == Permissions.VoucherApprove)
+                            select new { g.UserId, p.Permission }).AsNoTracking().Distinct().ToListAsync();
+        var makers = grants.Where(g => g.Permission == Permissions.VoucherCreate).Select(g => g.UserId).ToHashSet();
+        var approvers = grants.Where(g => g.Permission == Permissions.VoucherApprove).Select(g => g.UserId).ToHashSet();
+        if (makers.Count == 0 || approvers.Count == 0) return (false, makers.Count == 0 ? "Chưa có người nào được lập chứng từ." : "Chưa có người nào được duyệt chứng từ.");
+        if (!distinct) return (true, "Một người được lập và duyệt chứng từ của mình.");
+        return approvers.Any(a => makers.Any(m => m != a)) ? (true, "Người duyệt phải khác người lập, đã có đủ người cho hai việc.")
+            : (false, "Đang yêu cầu người duyệt khác người lập, nhưng công ty chỉ có một người làm cả hai việc. Thêm người dùng hoặc đổi quy trình duyệt.");
+    }
+}

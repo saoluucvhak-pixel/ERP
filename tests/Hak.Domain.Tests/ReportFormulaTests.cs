@@ -190,6 +190,19 @@ public class ReportFormulaTests
     }
 
     [Fact]
+    public void Problems_SayWhichLineOrRule()
+    {
+        var problems = ReportEvaluator.Problems([("1", "BAL_D(111*)"), ("2", "LINE(9)"), ("3", "SAI("), ("1", null), ("5", "LINE(5)")], ["LINE(1) = 0", "x"]);
+        Assert.Equal([(3, null), (1, null), (2, null), (4, null), (null, 1)], problems.Select(p => (p.Line, p.Check)));
+    }
+
+    [Theory]
+    [InlineData("BAL_D(131*[DH], !1388*) - YTD(MAX0(MOV_C(511* ; 112)))", "131*[DH] !1388* 511* 112")]
+    [InlineData("VT_C(211* ; FAD) + CF(01) + LINE(10) * -FXR(131)", "211* 131")]
+    public void AccountsIn_ListsEveryAccountPattern_NotVoucherTypesOrCashFlowCodes(string formula, string expected) =>
+        Assert.Equal(expected, string.Join(" ", ReportFormula.AccountsIn(ReportFormula.Parse(formula))));
+
+    [Fact]
     public void Ytd_ReadsTheFactsFromTheStartOfTheFiscalYear_TheRestReadsThePeriod()
     {
         // Quý II: doanh thu 70, giảm trừ 0; từ đầu năm: doanh thu 100, giảm trừ 10, tiền đầu năm 5, tiền đầu quý 95.

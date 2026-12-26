@@ -4,6 +4,14 @@
 
 `AWAITING_REAL_DATA_VALIDATION` — sổ và thẻ tài sản cố định, sổ tại nơi sử dụng, sổ thanh toán bằng ngoại tệ, sổ chi tiết tiền vay theo mẫu S21, S22, S23, S32, S33, S34; khai thông tin ghi trên thẻ và số biên bản bàn giao. Migration `Phase49AssetProfile` (SQLite và PostgreSQL). 887/887 tích hợp trên SQLite, 887/887 trên PostgreSQL 16, 171/171 domain, 296/296 frontend, 149/149 E2E, lint 0. Chưa so với sổ in từ FAST, kế toán trưởng chưa xem bản in. Chi tiết `docs/audit/2026-12-26-ledger-forms-review.md`.
 
+## Tách phân hệ Danh mục và Hệ thống — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — thanh bên có hai mục riêng: **Danh mục** (hệ thống tài khoản, đối tượng, kho và vật tư, tài khoản ngân hàng, nhóm danh mục, nhập từ Excel/CSV) và **Hệ thống** (Thiết lập, Quản trị). Chỉ đổi giao diện: không đổi API, quyền, dữ liệu, không migration. Sửa kèm: thông báo "Đã cập nhật" ở hai màn danh mục hiện trước khi bảng tải lại. 286/286 frontend, lint 0, toàn bộ E2E đạt (hai ca hỏng ở lần chạy đủ bộ đã sửa và chạy lại đạt); máy chủ không đổi ở phần này. Sau khi hòa với `main` có PR 144: 300/300 frontend, E2E 152 ca đạt (một ca sửa bộ chọn nút rồi chạy lại), 38 ca tích hợp liên quan trên SQLite và 16 ca trên PostgreSQL 16; đủ bộ tích hợp do CI của PR 143 chạy. Chi tiết: phần bổ sung của `docs/audit/2026-12-26-setup-and-formula-review.md`.
+
+## Thiết lập công ty và soạn công thức báo cáo — 26/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — kiểm tra và chạy thử công thức ngay khi soạn mẫu; nhân bản, sửa, xóa bản nháp bộ kết chuyển; tab Thiết lập ban đầu với tám việc; lọc tài khoản chưa gắn nhãn báo cáo; xem và chạy bộ test quy tắc hạch toán mẫu. Không migration, không quyền mới. 881/881 tích hợp trên SQLite, 881/881 trên PostgreSQL 16, 174/174 domain, 284/284 frontend, lint 0. E2E 139/140 ở lần chạy đủ bộ, ca còn lại đạt sau khi sửa lỗi nó tìm ra. Chi tiết: `docs/audit/2026-12-26-setup-and-formula-review.md`.
+
 ## Sổ kế toán dùng hằng ngày theo Phụ lục III TT99 — 26/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — sổ quỹ, tiền gửi, công nợ, vật tư, thẻ kho, cân đối số phát sinh theo mẫu S06, S07, S07a, S08, S10, S11, S12, S31, S38; bảng tổng hợp theo đối tượng. Cùng đợt: khai quy đổi BDMT, nút giữ thêm hàng. Không migration. 877/877 tích hợp trên SQLite, 171/171 domain, 290/290 frontend, 146/146 E2E, lint 0; PostgreSQL 16 chỉ chạy nhóm đóng kỳ, chuyển lãi lỗ, cả năm (49/49) và ca sổ mới (6/6), không chạy đủ bộ. Chưa so với sổ in từ FAST.

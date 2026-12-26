@@ -41,7 +41,11 @@ const TILE: Record<string, { icon: string; color: string; desc: string }> = {
   tb: { icon: '⚖️', color: '#16263d', desc: 'Số dư đầu kỳ, phát sinh, số dư cuối kỳ' },
   reports: { icon: '📊', color: '#0b5cad', desc: 'Bảng cân đối, kết quả kinh doanh, lưu chuyển tiền tệ' },
   catalog: { icon: '👤', color: '#5f6b7a', desc: 'Khách hàng, nhà cung cấp, nhân viên' },
-  setup: { icon: '⚙️', color: '#5f6b7a', desc: 'Tài khoản, vật tư, kho, năm tài chính' },
+  setup: { icon: '⚙️', color: '#5f6b7a', desc: 'Hạch toán tự động, vai trò tài khoản, năm tài chính, duyệt, mẫu in' },
+  accounts: { icon: '📒', color: '#5f6b7a', desc: 'Cây tài khoản, thuộc tính, nhãn báo cáo' },
+  items: { icon: '🏬', color: '#5f6b7a', desc: 'Kho, vật tư, hàng hóa, dịch vụ, cách tính giá xuất' },
+  companybanks: { icon: '🏦', color: '#5f6b7a', desc: 'Số tài khoản ngân hàng của công ty' },
+  import: { icon: '📥', color: '#5f6b7a', desc: 'Nạp danh mục, số dư đầu kỳ từ tệp' },
   periods: { icon: '📅', color: '#5f6b7a', desc: 'Khóa kỳ, kết chuyển cuối kỳ' },
   admin: { icon: '🔐', color: '#5f6b7a', desc: 'Người dùng, quyền, sao lưu, nhật ký kiểm toán' },
 }

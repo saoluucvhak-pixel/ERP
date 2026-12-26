@@ -13,19 +13,11 @@ import { MoneyInput } from './MoneyInput'
 import { useFormShortcuts } from './shortcuts'
 import { attachedCount, addMoney, daysBefore, formatDate, formatMoney, parseMoney, today } from './money'
 import { who } from './approval'
+import { CASH_EVENTS as EVENTS } from './cashevents'
 import { enterMoves } from './enternav'
 import { PasteLines } from './PasteLines'
 import type { PasteColumn } from './pastetable'
 import { confirmDocNotDuplicate } from './suspects'
-
-const EVENTS: Record<string, { value: string; label: string; needsPartner: boolean; needsCounter: boolean }[]> = {
-  CR: [{ value: 'CUSTOMER_RECEIPT', label: 'Thu tiền khách hàng', needsPartner: true, needsCounter: false }],
-  BR: [{ value: 'CUSTOMER_RECEIPT', label: 'Khách hàng chuyển khoản', needsPartner: true, needsCounter: false }],
-  CP: [{ value: 'EXPENSE', label: 'Chi phí', needsPartner: false, needsCounter: true },
-       { value: 'SUPPLIER_PAYMENT', label: 'Trả nhà cung cấp', needsPartner: true, needsCounter: false }],
-  BP: [{ value: 'SUPPLIER_PAYMENT', label: 'Trả nhà cung cấp', needsPartner: true, needsCounter: false },
-       { value: 'INTERNAL_TRANSFER', label: 'Chuyển tiền nội bộ', needsPartner: false, needsCounter: true }],
-}
 
 interface DocLine extends SettleLine { counterAccountId: string; description: string; dueDate?: string }
 interface DocOpenItems { accountCode: string | null; items: OpenItem[]; otherAccounts: { accountId: string; accountCode: string; open: string }[]; pending: { journalLineId: string; type: 'voucher' | 'paymentOrder'; id: string; number: string; amount: string }[] }
