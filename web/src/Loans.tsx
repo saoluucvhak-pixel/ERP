@@ -5,7 +5,7 @@ import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, FlowStrip, DoneMs
 import { useAction, useCatalog } from './hooks'
 import { navStore } from './nav'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
-import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, parseRate, today } from './money'
+import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, parseRate, today, optionalDays } from './money'
 import { MoneyInput } from './MoneyInput'
 import { useFresh } from './fresh'
 import { useUnsavedGuard } from './unsaved'
@@ -264,7 +264,7 @@ function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }
           if (draft && edited && !await askConfirm('Sinh lại lịch trả nợ?', 'Lịch đang xem đã sửa tay. Sinh lại sẽ bỏ các số đã sửa.', 'Sinh lại', true)) return
           const rate = gen.rate.trim() ? parseRate(gen.rate) : null
           if (gen.rate.trim() && rate == null) throw new Error('Lãi suất không hợp lệ.')
-          const items = await post<{ dueDate: string; principalDue: string; interestDue: string }[]>(`/loans/${loan.id}/schedule/preview`, { installments: Number(gen.installments), firstDue: gen.firstDue, annualRatePercent: rate })
+          const items = await post<{ dueDate: string; principalDue: string; interestDue: string }[]>(`/loans/${loan.id}/schedule/preview`, { installments: optionalDays(gen.installments, 'Số kỳ') ?? 0, firstDue: gen.firstDue, annualRatePercent: rate })
           setDraft(items.map(x => ({ ...x, principalDue: formatMoney(x.principalDue), interestDue: formatMoney(x.interestDue) }))); setBasis(JSON.stringify(gen)); setEdited(false)
         })}>Sinh lịch xem trước</button>
       </div>

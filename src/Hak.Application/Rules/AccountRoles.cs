@@ -10,6 +10,13 @@ public sealed record AccountRoleInfo(string Code, string Module, string Descript
 /// </summary>
 public static class AccountRoles
 {
+    /// <summary>Lỗi thiếu ánh xạ chỉ nêu mã vai trò (AR_TRADE): thêm tên tiếng Việt và nơi khai để người dùng tự xử lý được.</summary>
+    public static string Explain(string message)
+    {
+        var role = Known.FirstOrDefault(k => System.Text.RegularExpressions.Regex.IsMatch(message, $@"\b{k.Code}\b"));
+        return role is null ? message : $"{message} {role.Code} là tài khoản \"{role.Description}\". Chọn tài khoản này ở Thiết lập, tab Vai trò tài khoản.";
+    }
+
     public static readonly IReadOnlyList<AccountRoleInfo> Known =
     [
         new("AR_TRADE", "Bán hàng / công nợ", "Phải thu khách hàng (hóa đơn bán, thu tiền)"),

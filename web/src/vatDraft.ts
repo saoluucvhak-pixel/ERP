@@ -1,10 +1,11 @@
 /** Dự thảo tờ khai GTGT: đưa số tính từ hóa đơn đã ghi sổ vào các dòng, không đè số người lập đã gõ. */
+import { parseMoney } from './money.ts'
+
 export interface Suggestion { measure: string; vatRate: string | null; notTaxed: boolean; amount: string }
 export interface DraftLine { code: string; label: string; amount: string; measure: string; rate: string }
 
 const LABEL: Record<string, string> = { InputAmountBeforeVat: 'Hàng hóa, dịch vụ mua vào', InputVat: 'Thuế GTGT mua vào', OutputAmountBeforeVat: 'Hàng hóa, dịch vụ bán ra', OutputVat: 'Thuế GTGT bán ra' }
-const num = (s: string) => s.trim().replace(/\./g, '').replace(',', '.')
-const same = (l: DraftLine, s: Suggestion) => l.measure === s.measure && s.vatRate != null && l.rate.trim() !== '' && Number(num(l.rate)) === Number(s.vatRate)
+const same = (l: DraftLine, s: Suggestion) => l.measure === s.measure && s.vatRate != null && parseMoney(l.rate) !== null && Number(parseMoney(l.rate)) === Number(s.vatRate)
 
 export function applySuggestions(lines: DraftLine[], found: Suggestion[], show: (v: string) => string): DraftLine[] {
   const filled = lines.map(l => {

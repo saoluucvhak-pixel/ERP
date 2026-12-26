@@ -72,8 +72,27 @@ Chị báo ô Số lượng kế hoạch hiện 1000000000 không ngăn cách. S
 - Tự gõ hoặc dán cả cụm "1.500" ở ô số lượng thì vẫn hỏi là 1,5 hay 1 500, như trước.
 - Giá trị gửi đi không đổi. Kiểm ở `grouping.test.ts` và `v142.e2e.mjs`.
 
+## Rà lại toàn bộ ô nhập (cùng ngày)
+
+Rà mọi thẻ ô nhập trong `web/src`: 505 ô thường (ngày, chữ, tích chọn…), 68 `QtyInput`, 56 `MoneyInput`, 3 `PriceInput`. Đã sửa:
+
+| Màn | Lỗi | Hậu quả trước khi sửa |
+|---|---|---|
+| Danh mục cần đặt hàng | Số đề xuất đưa vào ô ở dạng máy chủ ("1.125") | 1,125 tấn lưu thành 1125 tấn |
+| Lịch nghiệm thu dịch vụ (sửa lịch) | Như trên | Số có ba số lẻ bị nhân 1.000 khi lưu lại |
+| Thu, chi ngoại tệ theo hóa đơn | Như trên, với số nguyên tệ còn lại | Như trên, khi nguyên tệ có ba số lẻ |
+| Dung sai đối chiếu hóa đơn mua | Ô Giá lệch tuyệt đối có cách đọc số riêng | Gõ 1.500 đồng lưu thành 1,5 đồng |
+| Dự thảo tờ khai GTGT, Lấy số từ sổ | Thuế suất gõ "8.5" đọc thành 85 | Không điền được số vào dòng đó |
+| Ô tìm theo số tiền | ">1.500" hiểu là lớn hơn 1,5 | Lọc sai danh sách |
+| Thẻ tài sản, lịch trả nợ vay | Số tháng, số kỳ gõ sai không báo tên ô | Có trường hợp tự thành 1 tháng |
+| Hộp hỏi nhanh (chấp nhận chi, số lỗ, nghĩa vụ thuế, thanh toán đợt hợp đồng, độ khô) | Ô chữ thường | Không tách hàng nghìn |
+| Nhóm danh mục | Hạn mức mở ra để sửa không tách hàng nghìn | Chỉ khó đọc |
+
+`uirules.test.ts` thêm bốn quy tắc để các lỗi này không quay lại. Chưa có quy tắc tự động cho việc đưa số thô từ máy chủ vào ô; khi viết màn mới phải qua `formatMoney`.
+
+Số đã lưu trước đây không được sửa. Nên xem lại đơn mua lập từ Danh mục cần đặt hàng, lịch nghiệm thu đã sửa và dung sai giá tuyệt đối đang dùng.
+
 ## 7. Chưa kiểm tra
 
 - Chưa thử trên máy Windows của kế toán, bộ gõ tiếng Việt (Unikey) và tệp Excel thật.
-- Hộp hỏi nhanh một ô (`askText`, `askForm`) vẫn là ô chữ, chưa tách nghìn khi rời ô.
 - Chưa đối chiếu dữ liệu thật: `AWAITING_REAL_DATA_VALIDATION`.

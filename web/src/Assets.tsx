@@ -17,7 +17,7 @@ import { allocationBody, kindText, type AllocationDraft } from './allocation'
 import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { matchesQuery, toNumber } from './filter'
-import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today } from './money'
+import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today, optionalDays } from './money'
 import { QtyInput } from './QtyInput'
 import { MoneyInput } from './MoneyInput'
 import { confirmDiscard, confirmLeave, useUnsavedWhenChanged } from './unsaved'
@@ -295,14 +295,14 @@ function NewAsset({ accounts, groups, request, onDone }: { request?: CardRequest
     const a = await post<{ id: string; code: string }>(request ? `/assets/requests/${request.id}/asset` : '/assets', {
       code: f.code, name: f.name, class: f.class, assetAccountId: f.assetAccountId,
       accumulatedAccountId: f.class === 'FixedAsset' ? f.accumulatedAccountId || null : null, expenseAccountId: f.expenseAccountId,
-      proration: f.proration, frequency: f.frequency, residualValue: money(f.residualValue, 'Giá trị thu hồi'), usefulLifeMonths: f.method === 'TimeBased' || f.method === 'UnitsOfProduction' ? (Number(f.usefulLifeMonths) || 1) : Number(f.usefulLifeMonths),
+      proration: f.proration, frequency: f.frequency, residualValue: money(f.residualValue, 'Giá trị thu hồi'), usefulLifeMonths: f.method === 'TimeBased' || f.method === 'UnitsOfProduction' ? (optionalDays(f.usefulLifeMonths, 'Thời gian sử dụng') || 1) : optionalDays(f.usefulLifeMonths, 'Thời gian sử dụng') ?? 0,
       method: f.method, scheduleEndDate: f.method === 'TimeBased' ? f.scheduleEndDate || null : null,
       decliningFactor: f.method === 'DecliningBalance' && f.decliningFactor.trim() ? money(f.decliningFactor, 'Hệ số') : null,
       totalUnits: f.method === 'UnitsOfProduction' ? money(f.totalUnits, 'Tổng sản lượng dự kiến') : null, unitName: f.method === 'UnitsOfProduction' ? f.unitName || null : null,
       allocation: f.class === 'Tool' ? allocationBody(alloc) : null,
       inServiceDate: f.inServiceDate, costSources, note: f.note || null,
       openingAccumulated: f.takenOver ? money(f.openingAccumulated, 'Hao mòn lũy kế đầu') : '0',
-      remainingLifeMonths: f.takenOver ? Number(f.remainingLifeMonths) : null,
+      remainingLifeMonths: f.takenOver ? optionalDays(f.remainingLifeMonths, 'Số tháng còn lại') ?? 0 : null,
       scheduleStartDate: f.takenOver ? f.scheduleStartDate : null,
     })
     // Thẻ đã lập xong: gắn nhóm lỗi thì báo để gắn lại ở cột Nhóm, không để người dùng bấm lập thẻ lần hai.

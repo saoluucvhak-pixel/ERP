@@ -7,6 +7,7 @@ import { AccountSelect, ErrorBox, Modal } from './common'
 import { navStore } from './nav'
 import { useAction } from './hooks'
 import { AutoPosting } from './AutoPosting'
+import { roleHints } from './rolehints'
 import { ImportData } from './ImportData'
 import { RegimeChangeView } from './RegimeChange'
 import { CompanyBanks } from './BankAccounts'
@@ -245,12 +246,24 @@ function Roles() {
   const load = useCallback(() => run(async () => { setRoles(await get<RoleRow[]>('/rules/account-roles')); setAccounts(await get<Account[]>('/accounts')) }), [run])
   useEffect(() => { load() }, [load])
   const missing = roles.filter(r => !r.account && !r.optional).length
+  const chosen = Object.entries(pick).filter(([, id]) => id)
+  const suggest = () => {
+    const found = roleHints(roles.filter(r => !r.account && !pick[r.code]).map(r => r.code), accounts), n = Object.keys(found).length
+    setPick(p => ({ ...found, ...p })); setInfo(n ? `Đã điền gợi ý cho ${n} vai trò, chưa lưu. Xem lại từng tài khoản rồi bấm Lưu.` : 'Không có gợi ý nào chắc chắn. Chọn tay từng vai trò.')
+  }
+  const saveAll = () => run(async () => {
+    try { for (const [roleCode, id] of chosen) { await post('/rules/role-mappings', { roleCode, accountCode: accounts.find(a => a.id === id)?.code }); setPick(p => { const n = { ...p }; delete n[roleCode]; return n }) } }
+    finally { setRoles(await get<RoleRow[]>('/rules/account-roles')) }
+    setInfo(`Đã lưu ${chosen.length} vai trò.`)
+  })
   return (
     <>
       <p className="muted">Các phân hệ hạch toán qua <strong>vai trò</strong>, không gán cứng số hiệu tài khoản. Kế toán trưởng ánh xạ mỗi vai trò tới một TK chi tiết của công ty theo chế độ kế toán áp dụng. Thiếu ánh xạ thì phân hệ đó từ chối ghi sổ (RULE_ROLE_UNMAPPED).</p>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       {missing > 0 && <div className="msg error">{missing} vai trò bắt buộc chưa ánh xạ — chỉ cần ánh xạ vai trò của các phân hệ công ty sử dụng.</div>}
+      <div className="toolbar"><button disabled={busy || roles.length === 0} onClick={suggest}>Gợi ý theo số hiệu tài khoản</button>
+        {chosen.length > 0 && <button className="primary" disabled={busy} onClick={saveAll}>Lưu {chosen.length} vai trò đã chọn</button>}</div>
       <div className="scroll"><table className="grid"><thead><tr><th>Phân hệ</th><th>Vai trò</th><th>Ý nghĩa</th><th>Đang ánh xạ</th><th>Đổi thành</th><th /></tr></thead>
         <tbody>{roles.map(r => <tr key={r.code}><td>{r.module}</td><td>{r.code}</td><td style={{ whiteSpace: 'normal' }}>{r.description}</td>
           <td>{r.account ?? <span className="muted">{r.optional ? 'tùy chọn (dùng vai trò chung)' : 'chưa ánh xạ'}</span>}</td>

@@ -1,4 +1,4 @@
-export interface AskField { key: string; label: string; type?: 'text' | 'date' | 'password' | 'textarea'; initial?: string; optional?: boolean; /** Trả lời lỗi hiện ngay tại ô, hoặc null nếu hợp lệ. */ check?: (value: string) => string | null }
+export interface AskField { key: string; label: string; /** money: số tiền; signed-money: nhận số âm; quantity: số lượng, tỷ lệ ("1.500" phải hỏi lại). Cả ba tách nhóm nghìn khi rời ô. */ type?: 'text' | 'date' | 'password' | 'textarea' | 'money' | 'signed-money' | 'quantity'; initial?: string; optional?: boolean; /** Trả lời lỗi hiện ngay tại ô, hoặc null nếu hợp lệ. */ check?: (value: string) => string | null }
 export interface AskOptions { title: string; note?: string; fields?: AskField[]; ok?: string; cancel?: string; danger?: boolean }
 export interface AskRequest { options: AskOptions; resolve: (values: Record<string, string> | null) => void }
 

@@ -657,7 +657,7 @@ function Bdmt() {
 
   const supersede = async (m: Measurement) => {
     const a = await askForm({ title: 'Thay kết quả đo độ khô', fields: [
-      { key: 'dryness', label: 'Độ khô (%) mới', initial: m.drynessPercent.replace('.', ','), check: v => (parseMoney(v) ? null : 'Độ khô không hợp lệ.') },
+      { key: 'dryness', type: 'quantity', label: 'Độ khô (%) mới', initial: m.drynessPercent.replace('.', ','), check: v => (parseMoney(v) ? null : 'Độ khô không hợp lệ.') },
       { key: 'evidenceNo', label: 'Số chứng thư / phiếu đo mới', initial: m.evidenceNo }, { key: 'reason', label: 'Lý do thay thế' }] })
     if (!a) return
     const dryness = parseMoney(a.dryness)!, { evidenceNo, reason } = a

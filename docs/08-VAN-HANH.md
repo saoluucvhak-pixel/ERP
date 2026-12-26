@@ -69,6 +69,7 @@ Production + PostgreSQL: chương trình **từ chối khởi động** nếu `S
    - Năm tài chính (tạo kỳ tháng);
    - Hệ thống tài khoản — nhập hàng loạt ở tab *Nhập từ Excel/CSV* (tải tệp mẫu, *Kiểm tra*, rồi *Nhập*); sau đó **mở TK chi tiết trước khi hạch toán** ở tab *Hệ thống tài khoản* (dạng cây): nút **+ TK con** trên TK cần chi tiết (vd 331 → 3311 phải trả người bán, 3318 hàng về chưa có hóa đơn; 112 → 1121 theo từng ngân hàng). TK cha tự chuyển thành TK tổng hợp; khi TK cha đã có bút toán hoặc đã gắn vai trò thì không chuyển được — phần mềm báo lý do;
    - Vai trò tài khoản (ánh xạ mọi vai trò bắt buộc; thiếu thì phân hệ từ chối ghi sổ `RULE_ROLE_UNMAPPED`);
+   - Hạch toán tự động: khai định khoản phiếu thu, phiếu chi, báo nợ, báo có (chưa khai thì không lập được phiếu);
    - Đối tượng, kho, vật tư, phương pháp tính giá theo kho.
 7. Số dư đầu kỳ: tab *Nhập từ Excel/CSV* → *Số dư đầu kỳ* → tạo chứng từ OPB (Nháp) → **Chứng từ**: gửi duyệt → duyệt → ghi sổ. Công nợ nhập chi tiết từng hóa đơn còn nợ (có hạn thanh toán) để theo dõi thanh toán sau này. Nhập sai thì đảo OPB **đúng ngày của nó** rồi nhập lại: báo cáo chỉ còn số mới ở cột đầu kỳ. Khi thẻ TSCĐ/CCDC đã ghi tăng từ OPB thì không đảo được nữa, dùng chứng từ điều chỉnh.
    Tồn kho đầu kỳ: nhập danh mục vật tư, rồi chọn loại *Tồn kho đầu kỳ* với một **TK trung gian**. Mỗi kho được tạo một phiếu nhập NHÁP, ghi Nợ TK kho / Có TK trung gian. Trong chứng từ OPB, ghi **Nợ TK trung gian** thay cho các TK hàng tồn kho, để TK trung gian về 0. Kho phải đã có phương pháp tính giá trước khi ghi sổ phiếu. Sau khi ghi sổ, dùng đối chiếu kho – sổ cái để kiểm tra.
@@ -214,6 +215,7 @@ Phiên bản trước bản sửa SEC-01 lưu vào bảng `idempotency_records` 
 | `CONCURRENCY_CONFLICT` | Người khác vừa sửa cùng dữ liệu — tải lại rồi làm lại |
 | `LEDGER_IMMUTABLE` | Cố sửa dữ liệu đã ghi sổ — dùng đảo/điều chỉnh |
 | `RULE_ROLE_UNMAPPED` | Thiếu ánh xạ vai trò TK — Thiết lập → Vai trò tài khoản |
+| `RULE_MISSING` | Chưa khai định khoản phiếu thu, chi, báo nợ, báo có — Thiết lập → Hạch toán tự động → Khai định khoản |
 | Khôi phục sang máy khác mà trước đây mở trực tiếp | Vé mở trực tiếp gắn với tài khoản Windows của máy cũ nên không dùng được. Chạy `HAK.exe --reset-admin-password <tên>` trên máy mới rồi đăng nhập bằng mật khẩu, sau đó chọn lại cách mở ở Quản trị |
 | Tài khoản bị khóa | Đăng nhập từ máy khác, chờ 15 phút, hoặc quản trị đặt lại mật khẩu |
 | Quên mật khẩu quản trị duy nhất | Trên máy chạy API (cùng cấu hình CSDL), mở cửa sổ dòng lệnh: `Hak.Api.exe --reset-admin-password <tên đăng nhập>` → nhập mật khẩu mới 2 lần (không hiện ký tự). Chỉ áp dụng cho quản trị hệ thống đang hoạt động; tài khoản được mở khóa, mọi phiên bị đóng, ghi nhật ký `user.password_recover_local` (tên máy, tài khoản Windows). Vẫn nên duy trì ít nhất 2 quản trị hệ thống |

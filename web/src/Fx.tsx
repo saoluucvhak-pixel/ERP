@@ -222,7 +222,7 @@ function FxPaymentPanel({ date, onDone }: { date: string; onDone: (msg: string) 
       const want = preselect.current; preselect.current = undefined
       if (want) {
         const found = list.filter(i => want.includes(i.journalLineId))
-        const given = Object.fromEntries(found.map(i => [i.journalLineId, i.openForeign ?? '']))
+        const given = Object.fromEntries(found.map(i => [i.journalLineId, formatMoney(i.openForeign)]))
         setPicked(given); markPayment(['', '', '', given]); setMissing(want.length - found.length)
       }
       return list
@@ -264,7 +264,7 @@ function FxPaymentPanel({ date, onDone }: { date: string; onDone: (msg: string) 
       {items.length > 0 && <div className="scroll"><table className="grid"><thead><tr><th></th><th>Chứng từ</th><th>Hạn</th><th>Loại tiền</th><th className="num">Nguyên tệ còn lại</th><th className="num">Giá trị ghi sổ còn lại</th><th className="num">Thanh toán (nguyên tệ)</th></tr></thead>
         <tbody>{items.map(i => <tr key={i.journalLineId}>
           <td><input type="checkbox" aria-label={`Chọn ${i.voucherNumber}`} checked={i.journalLineId in picked} onChange={e => setPicked(p => {
-            const n = { ...p }; if (e.target.checked) n[i.journalLineId] = i.openForeign ?? ''; else delete n[i.journalLineId]; return n })} /></td>
+            const n = { ...p }; if (e.target.checked) n[i.journalLineId] = formatMoney(i.openForeign); else delete n[i.journalLineId]; return n })} /></td>
           <td>{i.voucherNumber}</td><td>{formatDate(i.dueDate)}</td><td>{i.foreignCurrency}</td>
           <td className="num">{formatMoney(i.openForeign)}</td><td className="num">{formatMoney(i.open)}</td>
           <td className="num">{i.journalLineId in picked && <QtyInput inputMode="decimal" aria-label="Nguyên tệ thanh toán" value={picked[i.journalLineId]}
