@@ -19,7 +19,8 @@ public sealed record AllocateRequest(Guid LineA, Guid LineB, decimal Amount, Dat
 public sealed record AllocateManyItem(Guid LineId, decimal? Amount);
 public sealed record AllocateManyRequest(Guid AnchorLineId, IReadOnlyList<AllocateManyItem> Targets, DateOnly? Date);
 public sealed record AutoAllocateRequest(Guid AccountId, Guid PartnerId, DateOnly Date, IReadOnlyList<AutoAllocationExpected>? Expected = null);
-public sealed record ClosingRuleSetRequest(string Code, DateOnly EffectiveFrom, DateOnly? EffectiveTo, List<ClosingStepInput> Steps, string? Description);
+public sealed record ClosingRuleSetRequest(string Code, DateOnly EffectiveFrom, DateOnly? EffectiveTo, List<ClosingStepInput> Steps, string? Description, string? Fingerprint = null);
+public sealed record FingerprintRequest(string? Fingerprint);
 public sealed record PeriodRequest(Guid PeriodId, bool Production = false);
 public sealed record YearResultRequest(Guid FiscalYearId, string? Fingerprint);
 
@@ -129,8 +130,16 @@ public static class Phase2Endpoints
             var set = await s.CreateRuleSetAsync(await http.SessionAsync(), r.Code, r.EffectiveFrom, r.EffectiveTo, r.Steps, r.Description);
             return Results.Ok(new { set.Id, set.Version });
         });
-        api.MapPost("/closing/rule-sets/{id:guid}/activate", async (HttpContext http, Guid id, ClosingService s) =>
-        { await s.ActivateRuleSetAsync(await http.SessionAsync(), id); return Results.NoContent(); });
+        // Bản nháp sửa, xóa được; bộ đã kích hoạt thì không. Dấu của bản đang xem gửi kèm để không đè lên phần người khác vừa sửa.
+        api.MapPut("/closing/rule-sets/{id:guid}", async (HttpContext http, Guid id, ClosingRuleSetRequest r, ClosingService s) =>
+        {
+            var set = await s.UpdateDraftAsync(await http.SessionAsync(), id, Seen.Require(r.Fingerprint), r.EffectiveFrom, r.EffectiveTo, r.Steps, r.Description);
+            return Results.Ok(new { set.Id, set.Version });
+        });
+        api.MapPost("/closing/rule-sets/{id:guid}/discard", async (HttpContext http, Guid id, FingerprintRequest r, ClosingService s) =>
+        { await s.DiscardDraftAsync(await http.SessionAsync(), id, Seen.Require(r.Fingerprint)); return Results.NoContent(); });
+        api.MapPost("/closing/rule-sets/{id:guid}/activate", async (HttpContext http, Guid id, [Microsoft.AspNetCore.Mvc.FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] FingerprintRequest? r, ClosingService s) =>
+        { await s.ActivateRuleSetAsync(await http.SessionAsync(), id, r?.Fingerprint); return Results.NoContent(); });
         api.MapGet("/closing/preview", async (HttpContext http, Guid periodId, bool? production, ClosingService s) =>
             Results.Ok(await s.PreviewInfoAsync(await http.SessionAsync(), periodId, production == true)));
         api.MapPost("/closing/generate", async (HttpContext http, PeriodRequest r, ClosingService s) =>

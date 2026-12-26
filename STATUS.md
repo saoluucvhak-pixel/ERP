@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Thiết lập công ty và soạn công thức báo cáo — 26/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — kiểm tra và chạy thử công thức ngay khi soạn mẫu; nhân bản, sửa, xóa bản nháp bộ kết chuyển; tab Thiết lập ban đầu với tám việc; lọc tài khoản chưa gắn nhãn báo cáo; xem và chạy bộ test quy tắc hạch toán mẫu. Không migration, không quyền mới. 875/875 tích hợp trên SQLite, 875/875 trên PostgreSQL 16, 174/174 domain, 271/271 frontend, lint 0. E2E 139/140 ở lần chạy đủ bộ, ca còn lại đạt sau khi sửa lỗi nó tìm ra. Chi tiết: `docs/audit/2026-12-26-setup-and-formula-review.md`.
+
 ## Báo mẫu báo cáo cũ, lấy bản mới làm bản nháp — 26/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — màn Báo cáo theo mẫu báo mẫu có bản mới kèm phần mềm, xem chỗ khác nhau, lấy về làm bản nháp; mẫu đã xác minh giữ nguyên cho tới khi bản nháp được xác minh. Không migration, không quyền mới. 865/865 tích hợp trên SQLite; PostgreSQL 16 mới chạy 5/5 ca của phần này; 171/171 domain, 263/263 frontend, lint 0. E2E 134/135 ở lần chạy đủ bộ; ca còn lại (`v136`, bảng rộng 1280 px) đo khi bảng chưa tải dòng, lỗi cả trên `main`, đã sửa test và chạy lại đạt 6/6 lần. Chi tiết: `docs/audit/2026-12-26-outdated-report-forms.md`.

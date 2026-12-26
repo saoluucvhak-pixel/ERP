@@ -94,6 +94,19 @@ public static class ReportFormula
         _ => [],
     };
 
+    /// <summary>Mọi mẫu tài khoản đứng trong công thức, kể cả vế đối ứng; mã của CF(…) và VT_…(; loại chứng từ) không phải tài khoản.</summary>
+    public static IEnumerable<AccountPattern> AccountsIn(FormulaNode node) => node switch
+    {
+        FunctionNode { Name: "CF" } => [],
+        FunctionNode { Name: "VT_D" or "VT_C" } f => f.Accounts,
+        FunctionNode f => f.Accounts.Concat(f.Counters),
+        NegateNode n => AccountsIn(n.Inner),
+        MaxZeroNode m => AccountsIn(m.Inner),
+        YearToDateNode y => AccountsIn(y.Inner),
+        BinaryNode b => AccountsIn(b.Left).Concat(AccountsIn(b.Right)),
+        _ => [],
+    };
+
     /// <summary>True when a formula (or check rule side) needs the figures from the start of the fiscal year.</summary>
     public static bool UsesYearToDate(string? text) => text is not null && text.Contains("YTD", StringComparison.OrdinalIgnoreCase);
 
@@ -483,23 +496,32 @@ public static class ReportEvaluator
     }
 
     /// <summary>Definition-time validation: every formula parses, LINE references exist, no reference loops. Returns problems.</summary>
-    public static IReadOnlyList<string> Validate(IReadOnlyList<(string Code, string? Formula)> lines, IReadOnlyList<string> checks)
+    public static IReadOnlyList<string> Validate(IReadOnlyList<(string Code, string? Formula)> lines, IReadOnlyList<string> checks) =>
+        Problems(lines, checks).Select(p => p.Message).ToList();
+
+    /// <summary>Như <see cref="Validate"/>, kèm vị trí dòng chỉ tiêu hoặc quy tắc kiểm tra có lỗi (đếm từ 0) để màn soạn chỉ đúng ô cần sửa.</summary>
+    public static IReadOnlyList<FormulaProblem> Problems(IReadOnlyList<(string Code, string? Formula)> lines, IReadOnlyList<string> checks)
     {
-        var problems = new List<string>();
+        var problems = new List<FormulaProblem>();
+        var at = new Dictionary<string, int>(StringComparer.Ordinal);
         var codes = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (code, _) in lines)
-            if (!codes.Add(code)) problems.Add($"Mã chỉ tiêu {code} bị trùng.");
-        var refs = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var (code, formula) in lines)
+        for (var i = 0; i < lines.Count; i++)
         {
+            at.TryAdd(lines[i].Code, i);
+            if (!codes.Add(lines[i].Code)) problems.Add(new(i, null, $"Mã chỉ tiêu {lines[i].Code} bị trùng."));
+        }
+        var refs = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var (code, formula) = lines[i];
             if (string.IsNullOrWhiteSpace(formula)) continue;
             try
             {
                 var node = ReportFormula.Parse(formula);
                 refs[code] = ReportFormula.LineRefs(node).Distinct().ToList();
-                foreach (var r in refs[code].Where(r => !codes.Contains(r))) problems.Add($"Chỉ tiêu {code}: LINE({r}) không tồn tại.");
+                foreach (var r in refs[code].Where(r => !codes.Contains(r))) problems.Add(new(i, null, $"Chỉ tiêu {code}: LINE({r}) không tồn tại."));
             }
-            catch (DomainException ex) { problems.Add($"Chỉ tiêu {code}: {ex.Message}"); }
+            catch (DomainException ex) { problems.Add(new(i, null, $"Chỉ tiêu {code}: {ex.Message}")); }
         }
         var state = new Dictionary<string, int>(StringComparer.Ordinal);
         bool Loop(string c)
@@ -511,20 +533,24 @@ public static class ReportEvaluator
             return false;
         }
         foreach (var c in refs.Keys.ToList())
-            if (!state.ContainsKey(c) && Loop(c)) problems.Add($"Vòng lặp tham chiếu LINE liên quan chỉ tiêu {c}.");
-        foreach (var rule in checks)
+            if (!state.ContainsKey(c) && Loop(c)) problems.Add(new(at[c], null, $"Vòng lặp tham chiếu LINE liên quan chỉ tiêu {c}."));
+        for (var i = 0; i < checks.Count; i++)
         {
+            var rule = checks[i];
             try
             {
                 var (l, r) = ReportFormula.ParseCheck(rule);
                 foreach (var x in ReportFormula.LineRefs(l).Concat(ReportFormula.LineRefs(r)).Where(x => !codes.Contains(x)).Distinct())
-                    problems.Add($"Quy tắc '{rule}': LINE({x}) không tồn tại.");
+                    problems.Add(new(null, i, $"Quy tắc '{rule}': LINE({x}) không tồn tại."));
             }
-            catch (DomainException ex) { problems.Add(ex.Message); }
+            catch (DomainException ex) { problems.Add(new(null, i, ex.Message)); }
         }
         return problems;
     }
 }
+
+/// <summary>Một lỗi của mẫu: ở dòng chỉ tiêu <paramref name="Line"/> hoặc quy tắc kiểm tra <paramref name="Check"/>, đếm từ 0.</summary>
+public sealed record FormulaProblem(int? Line, int? Check, string Message);
 
 /// <param name="Closing">Số dư cuối của tài khoản: dương = dư Nợ, âm = dư Có.</param>
 /// <param name="Taken">Phần đã vào các chỉ tiêu, cùng quy ước dấu.</param>

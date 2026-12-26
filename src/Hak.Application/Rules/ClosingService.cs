@@ -19,8 +19,9 @@ public sealed record ClosingStepInput(string Description, string SourcePrefixes,
 
 public sealed record ClosingStepInfo(int Sequence, string Description, string SourcePrefixes, string TargetAccountCode, string? DebitTargetAccountCode = null);
 
+/// <param name="Fingerprint">Dấu của nội dung đang xem; sửa, xóa hoặc kích hoạt bản nháp phải gửi lại dấu này để không làm trên bản người khác vừa sửa.</param>
 public sealed record ClosingRuleSetInfo(Guid Id, string Code, int Version, string Status, DateOnly EffectiveFrom, DateOnly? EffectiveTo, string? Description,
-    IReadOnlyList<ClosingStepInfo> Steps);
+    IReadOnlyList<ClosingStepInfo> Steps, string Fingerprint);
 
 public sealed record ClosingPreviewLine(string AccountCode, string AccountName, string Side, decimal Amount, string? PartnerName, string Description);
 
@@ -49,7 +50,6 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
         IReadOnlyList<ClosingStepInput> steps, string? description = null)
     {
         ctx.Require(Permissions.ConfigManage);
-        if (steps.Count == 0) throw new DomainException(ErrorCodes.RuleInvalid, "Bộ quy tắc kết chuyển phải có ít nhất một bước.");
         return await db.InTransactionAsync(async () =>
         {
             var version = (await db.ClosingRuleSets.Where(r => r.CompanyId == ctx.CompanyId && r.Code == code).MaxAsync(r => (int?)r.Version) ?? 0) + 1;
@@ -58,45 +58,108 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
                 Id = Ids.New(), CompanyId = ctx.CompanyId, Code = code, Version = version, EffectiveFrom = effectiveFrom, EffectiveTo = effectiveTo,
                 Description = description, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
             };
-            if (effectiveTo is { } last && last < effectiveFrom) throw new DomainException(ErrorCodes.RuleInvalid, "Ngày hết hiệu lực trước ngày bắt đầu.");
-            var seq = 0;
-            var used = new List<(string Prefix, string Step)>();
-            foreach (var s in steps)
-            {
-                var prefixes = Prefixes(s.SourcePrefixes);
-                if (prefixes.Count == 0) throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{s.Description}' thiếu tài khoản nguồn.");
-                var target = await TargetAsync(s.TargetAccountCode);
-                var debitTarget = string.IsNullOrWhiteSpace(s.DebitTargetAccountCode) || s.DebitTargetAccountCode.Trim() == target.Code ? null : await TargetAsync(s.DebitTargetAccountCode.Trim());
-                foreach (var t in debitTarget is null ? [target] : new[] { target, debitTarget }) CheckTarget(s.Description, prefixes, t);
-                foreach (var prefix in prefixes)
-                    if (used.FirstOrDefault(u => u.Prefix.StartsWith(prefix, StringComparison.Ordinal) || prefix.StartsWith(u.Prefix, StringComparison.Ordinal)) is { Prefix: not null } dup)
-                        throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{s.Description}' lấy nguồn {prefix} trùng với bước '{dup.Step}' ({dup.Prefix}); mỗi tài khoản nguồn chỉ kết chuyển một lần.");
-                used.AddRange(prefixes.Select(x => (x, s.Description)));
-                set.Steps.Add(new ClosingStep { Id = Ids.New(), RuleSetId = set.Id, Sequence = ++seq, Description = s.Description, SourcePrefixes = string.Join(",", prefixes), TargetAccountId = target.Id, DebitTargetAccountId = debitTarget?.Id });
-            }
+            set.Steps.AddRange(await StepsAsync(ctx.CompanyId, set.Id, effectiveFrom, effectiveTo, steps));
             db.ClosingRuleSets.Add(set);
             await audit.AppendAsync(ctx.CompanyId, ctx, "closing.ruleset.create", "closing_rule_set", set.Id.ToString(), new { code, version, steps });
             await db.SaveChangesAsync();
             return set;
-
-            async Task<Account> TargetAsync(string accountCode)
-            {
-                var target = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.CompanyId == ctx.CompanyId && a.Code == accountCode)
-                             ?? throw new DomainException(ErrorCodes.AccountNotFound, $"Tài khoản đích {accountCode} không tồn tại.");
-                return target.IsPostable ? target : throw new DomainException(ErrorCodes.AccountNotPostable, $"Tài khoản đích {target.Code} không phải tài khoản chi tiết.");
-            }
-
-            void CheckTarget(string step, List<string> prefixes, Account target)
-            {
-                if (prefixes.Any(p => target.Code.StartsWith(p, StringComparison.Ordinal)))
-                    throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{step}': tài khoản đích nằm trong nhóm nguồn.");
-                if (!target.IsActive) throw new DomainException(ErrorCodes.AccountNotPostable, $"Tài khoản đích {target.Code} đã ngừng dùng.");
-                if (target.RequiresPartner) throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{step}': tài khoản đích {target.Code} bắt buộc đối tượng nên bút toán kết chuyển không ghi sổ được.");
-                // Đích trả về nguồn của bước trước: số vừa kết chuyển lại quay về, tài khoản nguồn không tất toán.
-                if (used.FirstOrDefault(u => target.Code.StartsWith(u.Prefix, StringComparison.Ordinal)) is { Prefix: not null } loop)
-                    throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{step}' chuyển ngược về {target.Code}, là nguồn của bước '{loop.Step}': các bước quay vòng.");
-            }
         });
+    }
+
+    /// <summary>Sửa bộ quy tắc còn là bản nháp: thay ngày hiệu lực, diễn giải và toàn bộ các bước. Mã và số phiên bản giữ nguyên; bộ đã kích hoạt thì lập phiên bản mới.</summary>
+    public async Task<ClosingRuleSet> UpdateDraftAsync(SessionContext ctx, Guid ruleSetId, string fingerprint, DateOnly effectiveFrom, DateOnly? effectiveTo, IReadOnlyList<ClosingStepInput> steps, string? description = null)
+    {
+        ctx.Require(Permissions.ConfigManage);
+        return await db.InTransactionAsync(async () =>
+        {
+            var set = await DraftAsync(ctx, ruleSetId, fingerprint, "sửa");
+            var next = await StepsAsync(ctx.CompanyId, set.Id, effectiveFrom, effectiveTo, steps);
+            var old = set.Steps.OrderBy(x => x.Sequence).Select(x => new { x.Description, x.SourcePrefixes, x.TargetAccountId, x.DebitTargetAccountId }).ToList();
+            db.RemoveRange(set.Steps);
+            set.EffectiveFrom = effectiveFrom;
+            set.EffectiveTo = effectiveTo;
+            set.Description = description;
+            set.CreatedBy = ctx.UserId;      // người lập nội dung hiện tại
+            set.CreatedAt = clock.UtcNow;
+            db.AddRange(next);
+            await audit.AppendAsync(ctx.CompanyId, ctx, "closing.ruleset.update", "closing_rule_set", set.Id.ToString(), new { set.Code, set.Version, effectiveFrom, effectiveTo, steps, old });
+            await db.SaveChangesAsync();
+            return set;
+        });
+    }
+
+    /// <summary>Xóa bản nháp chưa từng kích hoạt. Nội dung đã xóa còn trong nhật ký.</summary>
+    public async Task DiscardDraftAsync(SessionContext ctx, Guid ruleSetId, string fingerprint)
+    {
+        ctx.Require(Permissions.ConfigManage);
+        await db.InTransactionAsync(async () =>
+        {
+            var set = await DraftAsync(ctx, ruleSetId, fingerprint, "xóa");
+            await audit.AppendAsync(ctx.CompanyId, ctx, "closing.ruleset.discard", "closing_rule_set", set.Id.ToString(),
+                new { set.Code, set.Version, set.EffectiveFrom, steps = set.Steps.OrderBy(x => x.Sequence).Select(x => new { x.Description, x.SourcePrefixes, x.TargetAccountId, x.DebitTargetAccountId }) });
+            db.RemoveRange(set.Steps);
+            db.ClosingRuleSets.Remove(set);
+            await db.SaveChangesAsync();
+        });
+    }
+
+    private async Task<ClosingRuleSet> DraftAsync(SessionContext ctx, Guid ruleSetId, string? fingerprint, string action)
+    {
+        var set = await db.ClosingRuleSets.Include(r => r.Steps).FirstOrDefaultAsync(r => r.Id == ruleSetId && r.CompanyId == ctx.CompanyId)
+                  ?? throw new DomainException(ErrorCodes.NotFound, "Bộ quy tắc kết chuyển không tồn tại hoặc đã bị xóa.");
+        if (set.Status != RuleStatus.Draft)
+            throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chỉ {action} được bộ quy tắc còn ở trạng thái Nháp. Bộ đã kích hoạt giữ nguyên; hãy nhân bản thành phiên bản mới.");
+        if (fingerprint is not null && Fingerprint(set) != fingerprint)
+            throw new DomainException(ErrorCodes.ConcurrencyConflict, "Bản nháp này vừa được người khác sửa. Tải lại để xem nội dung mới rồi làm tiếp.");
+        return set;
+    }
+
+    private static string Fingerprint(ClosingRuleSet set) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new
+    {
+        set.Id, set.Status, set.EffectiveFrom, set.EffectiveTo, set.Description,
+        Steps = set.Steps.OrderBy(x => x.Sequence).Select(x => new { x.Description, x.SourcePrefixes, x.TargetAccountId, x.DebitTargetAccountId }),
+    }))));
+
+    /// <summary>Kiểm tra trọn các bước và dựng thành dòng lưu; lập mới và sửa bản nháp dùng chung.</summary>
+    private async Task<List<ClosingStep>> StepsAsync(Guid companyId, Guid setId, DateOnly effectiveFrom, DateOnly? effectiveTo, IReadOnlyList<ClosingStepInput> steps)
+    {
+        if (steps.Count == 0) throw new DomainException(ErrorCodes.RuleInvalid, "Bộ quy tắc kết chuyển phải có ít nhất một bước.");
+        if (effectiveTo is { } last && last < effectiveFrom) throw new DomainException(ErrorCodes.RuleInvalid, "Ngày hết hiệu lực trước ngày bắt đầu.");
+        var result = new List<ClosingStep>();
+        var seq = 0;
+        var used = new List<(string Prefix, string Step)>();
+        foreach (var s in steps)
+        {
+            var prefixes = Prefixes(s.SourcePrefixes);
+            if (prefixes.Count == 0) throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{s.Description}' thiếu tài khoản nguồn.");
+            var target = await TargetAsync(s.TargetAccountCode);
+            var debitTarget = string.IsNullOrWhiteSpace(s.DebitTargetAccountCode) || s.DebitTargetAccountCode.Trim() == target.Code ? null : await TargetAsync(s.DebitTargetAccountCode.Trim());
+            foreach (var t in debitTarget is null ? [target] : new[] { target, debitTarget }) CheckTarget(s.Description, prefixes, t);
+            foreach (var prefix in prefixes)
+                if (used.FirstOrDefault(u => u.Prefix.StartsWith(prefix, StringComparison.Ordinal) || prefix.StartsWith(u.Prefix, StringComparison.Ordinal)) is { Prefix: not null } dup)
+                    throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{s.Description}' lấy nguồn {prefix} trùng với bước '{dup.Step}' ({dup.Prefix}); mỗi tài khoản nguồn chỉ kết chuyển một lần.");
+            used.AddRange(prefixes.Select(x => (x, s.Description)));
+            result.Add(new ClosingStep { Id = Ids.New(), RuleSetId = setId, Sequence = ++seq, Description = s.Description, SourcePrefixes = string.Join(",", prefixes), TargetAccountId = target.Id, DebitTargetAccountId = debitTarget?.Id });
+        }
+        return result;
+
+        async Task<Account> TargetAsync(string accountCode)
+        {
+            var target = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.CompanyId == companyId && a.Code == accountCode)
+                         ?? throw new DomainException(ErrorCodes.AccountNotFound, $"Tài khoản đích {accountCode} không tồn tại.");
+            return target.IsPostable ? target : throw new DomainException(ErrorCodes.AccountNotPostable, $"Tài khoản đích {target.Code} không phải tài khoản chi tiết.");
+        }
+
+        void CheckTarget(string step, List<string> prefixes, Account target)
+        {
+            if (prefixes.Any(p => target.Code.StartsWith(p, StringComparison.Ordinal)))
+                throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{step}': tài khoản đích nằm trong nhóm nguồn.");
+            if (!target.IsActive) throw new DomainException(ErrorCodes.AccountNotPostable, $"Tài khoản đích {target.Code} đã ngừng dùng.");
+            if (target.RequiresPartner) throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{step}': tài khoản đích {target.Code} bắt buộc đối tượng nên bút toán kết chuyển không ghi sổ được.");
+            // Đích trả về nguồn của bước trước: số vừa kết chuyển lại quay về, tài khoản nguồn không tất toán.
+            if (used.FirstOrDefault(u => target.Code.StartsWith(u.Prefix, StringComparison.Ordinal)) is { Prefix: not null } loop)
+                throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{step}' chuyển ngược về {target.Code}, là nguồn của bước '{loop.Step}': các bước quay vòng.");
+        }
     }
 
     /// <summary>All closing rule sets of the company (newest version first) with their steps, for the setup screen.</summary>
@@ -108,17 +171,16 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
         var accountIds = sets.SelectMany(r => r.Steps).SelectMany(x => new[] { x.TargetAccountId, x.DebitTargetAccountId ?? x.TargetAccountId }).Distinct().ToList();
         var codes = await db.Accounts.AsNoTracking().Where(a => accountIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Code);
         return sets.Select(r => new ClosingRuleSetInfo(r.Id, r.Code, r.Version, r.Status.ToString(), r.EffectiveFrom, r.EffectiveTo, r.Description,
-            r.Steps.OrderBy(x => x.Sequence).Select(x => new ClosingStepInfo(x.Sequence, x.Description, x.SourcePrefixes, codes.GetValueOrDefault(x.TargetAccountId, "?"), x.DebitTargetAccountId is { } d ? codes.GetValueOrDefault(d, "?") : null)).ToList())).ToList();
+            r.Steps.OrderBy(x => x.Sequence).Select(x => new ClosingStepInfo(x.Sequence, x.Description, x.SourcePrefixes, codes.GetValueOrDefault(x.TargetAccountId, "?"), x.DebitTargetAccountId is { } d ? codes.GetValueOrDefault(d, "?") : null)).ToList(), Fingerprint(r))).ToList();
     }
 
-    public async Task ActivateRuleSetAsync(SessionContext ctx, Guid ruleSetId)
+    /// <param name="fingerprint">Dấu của bản đang xem trên màn hình; null khi gọi nội bộ.</param>
+    public async Task ActivateRuleSetAsync(SessionContext ctx, Guid ruleSetId, string? fingerprint = null)
     {
         ctx.Require(Permissions.ConfigManage);
         await db.InTransactionAsync(async () =>
         {
-            var set = await db.ClosingRuleSets.FirstOrDefaultAsync(r => r.Id == ruleSetId && r.CompanyId == ctx.CompanyId)
-                      ?? throw new DomainException(ErrorCodes.NotFound, "Bộ quy tắc kết chuyển không tồn tại.");
-            if (set.Status != RuleStatus.Draft) throw new DomainException(ErrorCodes.InvalidStateTransition, "Chỉ kích hoạt bộ quy tắc ở trạng thái Draft.");
+            var set = await DraftAsync(ctx, ruleSetId, fingerprint, "kích hoạt");
             foreach (var old in await db.ClosingRuleSets.Where(r => r.CompanyId == ctx.CompanyId && r.Code == set.Code && r.Status == RuleStatus.Active).ToListAsync())
             {
                 // Bản mới bắt đầu sau: bản cũ vẫn áp dụng cho các kỳ trước đó (lập lại, đối chiếu năm cũ), chỉ kết thúc hiệu lực. Bản mới phủ hết thì bản cũ ngừng.
