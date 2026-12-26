@@ -31,8 +31,8 @@ Mỗi chỉ tiêu drill-down: chỉ tiêu → danh sách TK/đối tượng → 
 | A | Báo cáo kết quả hoạt động kinh doanh | REG + GL | Công cụ đã có; mẫu chờ như trên |
 | A | Báo cáo lưu chuyển tiền tệ (trực tiếp/gián tiếp) | GL + phân loại dòng tiền | Chưa làm — cần thiết kế mã dòng tiền trên dòng chứng từ |
 | A | Thuyết minh BCTC | Nhiều nguồn + nhập tay | Chưa làm |
-| B | **Sổ nhật ký chung** | journal_lines | **Đã có truy vấn** `GeneralJournalAsync` + API `/api/reports/general-journal`; chưa có mẫu in |
-| B | Sổ cái tài khoản | journal_lines | Chưa làm (dễ dựng từ truy vấn trên) |
+| B | **Sổ Nhật ký chung (S03a)** | journal_lines | **Đã có**: màn hình, bản in, Excel theo mẫu; `GeneralJournalAsync`, `/api/reports/general-journal` |
+| B | **Sổ Cái (S03b)** | journal_lines | **Đã có**: màn hình, bản in, Excel theo mẫu, gồm cả tài khoản tổng hợp; `MainLedgerAsync`, `/api/reports/main-ledger` |
 | B | Sổ chi tiết tài khoản, sổ quỹ, sổ tiền gửi, sổ thanh toán người mua, người bán; tổng hợp theo đối tượng | journal_lines + partner | **Đã có** theo mẫu S38, S07, S07a, S08, S31 (Phụ lục III TT99); cột khai ở `web/src/bookform.ts`; chờ kế toán trưởng xem bản in |
 | B | Sổ và thẻ tài sản cố định, tài sản tại nơi sử dụng; công nợ ngoại tệ; tiền vay | long_term_assets, asset_assignments, depreciation, journal_lines, loans | **Đã có** theo mẫu S21, S22, S23, S32, S33, S34 (Phụ lục III TT99); cột khai ở `web/src/bookform.ts` |
 | B | Sổ chi tiết vật tư, bảng tổng hợp chi tiết vật tư, thẻ kho | sổ kho | **Đã có** theo mẫu S10, S11, S12; chờ kế toán trưởng xem bản in |

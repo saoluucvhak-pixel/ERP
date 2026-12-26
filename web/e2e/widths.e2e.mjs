@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { goScreen, open } from './lib.mjs'
 
 const SCREENS = ['vouchers', 'cash', 'advances', 'cashcount', 'equity', 'bank', 'fx', 'loans', 'procurement', 'contracts', 'orders', 'services', 'trade', 'arap', 'einvoice', 'discounts', 'paydiscount',
-  'revenue', 'salesapproval', 'stock', 'production', 'assets', 'payroll', 'vat', 'tax', 'reports', 'journal', 'ledger', 'tb', 'periods', 'setup', 'accounts', 'items', 'companybanks', 'import', 'catalog', 'groups', 'specialjournals', 'analysis', 'opening', 'admin']
+  'revenue', 'salesapproval', 'stock', 'production', 'assets', 'payroll', 'vat', 'tax', 'reports', 'journal', 'mainledger', 'ledger', 'tb', 'periods', 'setup', 'accounts', 'items', 'companybanks', 'import', 'catalog', 'groups', 'specialjournals', 'analysis', 'opening', 'admin']
 
 const TABBED = new Set(['vat', 'tax', 'setup', 'stock', 'reports'])   // màn có các nút chuyển tab cạnh tiêu đề
 

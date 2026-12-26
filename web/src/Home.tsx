@@ -36,6 +36,7 @@ const TILE: Record<string, { icon: string; color: string; desc: string }> = {
   vat: { icon: '🧮', color: '#7a3db8', desc: 'Bảng kê, tờ khai thuế GTGT' },
   assets: { icon: '🏗️', color: '#6b4f3a', desc: 'Mua sắm, bàn giao, khấu hao, kiểm kê, ghi giảm' },
   vouchers: { icon: '🗂️', color: '#16263d', desc: 'Chứng từ kế toán, duyệt, ghi sổ, đảo' },
+  mainledger: { icon: '📘', color: '#16263d', desc: 'Số dư, phát sinh từng tài khoản' },
   journal: { icon: '📒', color: '#16263d', desc: 'Sổ ghi theo thời gian' },
   ledger: { icon: '📚', color: '#16263d', desc: 'Sổ cái, sổ chi tiết, sổ quỹ' },
   tb: { icon: '⚖️', color: '#16263d', desc: 'Số dư đầu kỳ, phát sinh, số dư cuối kỳ' },

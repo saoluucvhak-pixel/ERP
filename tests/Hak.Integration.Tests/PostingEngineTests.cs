@@ -30,7 +30,7 @@ public class PostingEngineTests
         Assert.Equal((1_500_000m, 1_000_000m, 500_000m, 0m), (ar.PeriodDebit, ar.PeriodCredit, ar.ClosingDebit, ar.ClosingCredit));
         Assert.Equal(500_000m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["AR"], new(2026, 3, 31)));
         Assert.Equal(-1_500_000m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["REV"], new(2026, 3, 31)));
-        Assert.Equal(4, (await s.Ledger.GeneralJournalAsync(h.Auditor, new(2026, 3, 1), new(2026, 3, 31))).Count);
+        Assert.Equal(4, (await s.Ledger.GeneralJournalAsync(h.Auditor, new(2026, 3, 1), new(2026, 3, 31))).Rows.Count);
     }
 
     [Fact]
