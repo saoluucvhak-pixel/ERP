@@ -8,6 +8,7 @@ import { navStore } from './nav'
 import { useAction } from './hooks'
 import { AutoPosting } from './AutoPosting'
 import { roleHints } from './rolehints'
+import { DrynessMethods } from './DrynessMethods'
 import { ImportData } from './ImportData'
 import { RegimeChangeView } from './RegimeChange'
 import { CompanyBanks } from './BankAccounts'
@@ -359,6 +360,7 @@ function Stock() {
           <button disabled={busy || !policy.warehouseId || !policy.effectiveFrom || !policy.note} onClick={() => act(() => post('/warehouses/costing-policy', policy), 'Đã đặt phương pháp tính giá.')}>Đặt phương pháp</button>
         </div>
       </section>
+      <DrynessMethods needed={items.some(i => i.tracksDryness)} />
       <section className="panel">
         <h3>Vật tư, hàng hóa</h3>
         <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>ĐVT</th><th>TK kho</th><th className="num">Giá bán</th><th className="num">Thuế GTGT %</th><th className="num" title="Tồn dưới mức này thì vật tư vào danh mục cần đặt hàng">Tồn tối thiểu</th><th className="num">SL đặt tối ưu</th><th /><th>Đơn vị quy đổi cố định</th><th>Đo độ khô (MT/BDMT)</th><th title="Cách tính BDMT tạm cho phiếu xuất chưa có chứng thư">BDMT phiếu xuất</th><th title="Phiếu nhập từ nhà cung cấp / khách trả lại chỉ ghi sổ khi có biên bản kiểm nghiệm đạt toàn bộ số lượng">Bắt buộc kiểm tra chất lượng</th><th>Nhóm</th><th /></tr></thead>

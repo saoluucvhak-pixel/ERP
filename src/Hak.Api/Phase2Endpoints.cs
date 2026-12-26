@@ -123,6 +123,10 @@ public static class Phase2Endpoints
         });
         api.MapGet("/reports/account-ledger", async (HttpContext http, Guid accountId, DateOnly from, DateOnly to, Guid? partnerId, LedgerQueryService q) =>
             Results.Ok(await q.AccountLedgerAsync(await http.SessionAsync(), accountId, from, to, partnerId)));
+        api.MapGet("/reports/partner-balances", async (HttpContext http, Guid accountId, DateOnly from, DateOnly to, LedgerQueryService q) =>
+            Results.Ok(await q.PartnerBalancesAsync(await http.SessionAsync(), accountId, from, to)));
+        api.MapGet("/reports/book-head", async (HttpContext http, DateOnly asOf, Guid? accountId, LedgerQueryService q) =>
+            Results.Ok(await q.BookHeadAsync(await http.SessionAsync(), asOf, accountId)));
 
         // ---- period-end closing ----
         api.MapGet("/closing/rule-sets", async (HttpContext http, ClosingService s) => Results.Ok(await s.ListRuleSetsAsync(await http.SessionAsync())));

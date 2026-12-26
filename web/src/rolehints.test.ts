@@ -22,5 +22,7 @@ test('tài khoản tổng hợp chỉ có một chi tiết thì gợi ý chi ti�
 test('lỗi do thiếu thiết lập dẫn đúng tab', () => {
   assert.equal(setupFix('RULE_ROLE_UNMAPPED'), 'roles')
   assert.equal(setupFix('RULE_MISSING'), 'auto')
+  assert.equal(setupFix('COSTING_POLICY_MISSING'), 'stock')
+  assert.equal(setupFix('PERIOD_NOT_FOUND'), 'years')
   assert.equal(setupFix('FORBIDDEN'), null)
 })

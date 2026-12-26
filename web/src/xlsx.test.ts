@@ -136,3 +136,15 @@ test('Bảng phụ nằm ở trang riêng, đủ dòng, được nêu ở trang 
   assert.match(f.get('xl/workbook.xml')!, /name="Tỷ giá".*name="Dữ liệu".*name="Làm tròn"/)
   assert.match(f.get('xl/worksheets/sheet3.xml')!, /PT1.*<v>0\.35<\/v>.*PT2.*<v>-0\.5<\/v>/); assert.match(f.get('xl/worksheets/sheet1.xml')!, /Làm tròn \(2 dòng\)/)
 })
+
+test('sổ theo mẫu: ký hiệu mẫu, tiêu đề hai tầng gộp ô, hàng ký hiệu cột, người ký theo mẫu', () => {
+  const columns = [{ header: 'Diễn giải', letter: 'D' }, { header: 'Phát sinh Nợ', group: 'Số phát sinh', label: 'Nợ', numeric: true, letter: '1' }, { header: 'Phát sinh Có', group: 'Số phát sinh', label: 'Có', numeric: true, letter: '2' }]
+  const files = parts(buildReport('Sổ', columns, [['Thu', '5', null]], { company: 'Công ty A', title: 'Sổ', form: ['Mẫu số S38-DN'], totals: [['Cộng', 'x', '7']], signers: ['Người ghi sổ', 'Kế toán trưởng', 'Người đại diện theo pháp luật'] }))
+  const shown = files.get('xl/worksheets/sheet1.xml')!, head = Number(/<t xml:space="preserve">Diễn giải/.exec(shown) && /r="A(\d+)"[^>]*t="inlineStr"><is><t xml:space="preserve">Diễn giải/.exec(shown)![1])
+  assert.match(shown, /Mẫu số S38-DN/)
+  assert.ok(shown.includes(`<mergeCell ref="A${head}:A${head + 1}"/>`) && shown.includes(`<mergeCell ref="B${head}:C${head}"/>`))
+  assert.match(shown, new RegExp(`ySplit="${head + 2}"`))
+  assert.ok(files.get('xl/workbook.xml')!.includes(`$${head}:$${head + 2}`))
+  assert.ok(shown.indexOf('</sheetData><mergeCells') > 0 && shown.indexOf('<mergeCells') < shown.indexOf('<pageMargins'))
+  assert.match(files.get('xl/worksheets/sheet2.xml')!, /Phát sinh Nợ/)
+})

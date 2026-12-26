@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Sổ kế toán dùng hằng ngày theo Phụ lục III TT99 — 26/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — sổ quỹ, tiền gửi, công nợ, vật tư, thẻ kho, cân đối số phát sinh theo mẫu S06, S07, S07a, S08, S10, S11, S12, S31, S38; bảng tổng hợp theo đối tượng. Cùng đợt: khai quy đổi BDMT, nút giữ thêm hàng. Không migration. 877/877 tích hợp trên SQLite, 171/171 domain, 290/290 frontend, 146/146 E2E, lint 0; PostgreSQL 16 chỉ chạy nhóm đóng kỳ, chuyển lãi lỗ, cả năm (49/49) và ca sổ mới (6/6), không chạy đủ bộ. Chưa so với sổ in từ FAST.
+
 ## Khai định khoản thu, chi cho công ty mới; rà ô nhập liệu; bảng kiểm chuyển lãi, lỗ — 26/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — Thiết lập có phần khai định khoản phiếu thu, chi, báo nợ, báo có và gợi ý tài khoản cho vai trò; lỗi thiếu thiết lập có nút mở chỗ khai; ô số lượng tách hàng nghìn, các ô đọc sai số đã sửa; bảng kiểm đóng kỳ có mục chuyển 4212 sang 4211. Không migration, không quyền mới. 871/871 tích hợp trên SQLite, 171/171 domain, 276/276 frontend, 140/140 E2E, lint 0; PostgreSQL 16 chỉ chạy nhóm đóng kỳ, giá thành, định khoản. Chi tiết: `docs/audit/2026-12-26-cash-rules-setup.md`, `docs/audit/2026-12-26-input-standards.md`, `docs/audit/2026-12-26-year-result.md`.
