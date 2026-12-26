@@ -244,6 +244,9 @@ save("B09-DN-V11", "Thuyết minh BCTC — V.11 Tăng, giảm tài sản cố đ
 EQ = [("4111*", "Vốn góp của chủ sở hữu"), ("4112*", "Thặng dư vốn"), ("4113*", "Quyền chọn chuyển đổi trái phiếu"), ("4118*", "Vốn khác của chủ sở hữu"),
       ("412*", "Chênh lệch đánh giá lại tài sản"), ("413*", "Chênh lệch tỷ giá hối đoái"), ("421*, 414*, 418*", "LNST chưa phân phối và các quỹ"),
       ("419*", "Các khoản mục khác")]
+# Bảng này coi cả TK 421 là một khoản mục (Mã số 420). Đầu năm kết chuyển 4212 sang 4211 là bút toán bắt buộc của TK 421
+# (Phụ lục II, TK 421 mục 3e, Công báo 1573+1574), chỉ chuyển trong nội bộ khoản mục nên không phải tăng hay giảm.
+WITHIN = "PS_{}(421* ; 421*)"
 PROFIT = "NET_C(511*, 515*, 711*) - NET_D(521*, 632*, 635*, 641*, 642*, 811*, 821*)"
 def row(code, name, slots, indent=2, bold=False):
     # LINE() cannot add across columns, so the "Cộng" slot repeats the formula over all equity accounts.
@@ -255,12 +258,12 @@ VCSH = [
     row("V27A.0", "Số dư đầu năm", [f"-OPEN_NET({p})" for p, _ in EQ] + [f"-OPEN_NET({ALL_EQ})"], 1, True),
     row("V27A.1", "- Tăng vốn trong năm", [f"PS_C({p})" for p, _ in EQ[:4]] + ["", "", "", ""] + [f"PS_C(411*)"]),
     row("V27A.2", "- Lãi trong năm", ["", "", "", "", "", "", f"MAX0({PROFIT})", "", f"MAX0({PROFIT})"]),
-    row("V27A.3", "- Tăng khác", ["", "", "", "", "PS_C(412*)", "PS_C(413*)", f"PS_C(421*, 414*, 418*) - MAX0({PROFIT})", "PS_C(419*)",
-                                   f"PS_C(412*, 413*, 414*, 418*, 419*, 421*) - MAX0({PROFIT})"]),
+    row("V27A.3", "- Tăng khác", ["", "", "", "", "PS_C(412*)", "PS_C(413*)", f"PS_C(421*, 414*, 418*) - {WITHIN.format('C')} - MAX0({PROFIT})", "PS_C(419*)",
+                                   f"PS_C(412*, 413*, 414*, 418*, 419*, 421*) - {WITHIN.format('C')} - MAX0({PROFIT})"]),
     row("V27A.4", "- Giảm vốn trong năm", [f"PS_D({p})" for p, _ in EQ[:4]] + ["", "", "", ""] + ["PS_D(411*)"]),
     row("V27A.5", "- Lỗ trong năm", ["", "", "", "", "", "", f"MAX0(-({PROFIT}))", "", f"MAX0(-({PROFIT}))"]),
-    row("V27A.6", "- Giảm khác", ["", "", "", "", "PS_D(412*)", "PS_D(413*)", f"PS_D(421*, 414*, 418*) - MAX0(-({PROFIT}))", "PS_D(419*)",
-                                   f"PS_D(412*, 413*, 414*, 418*, 419*, 421*) - MAX0(-({PROFIT}))"]),
+    row("V27A.6", "- Giảm khác", ["", "", "", "", "PS_D(412*)", "PS_D(413*)", f"PS_D(421*, 414*, 418*) - {WITHIN.format('D')} - MAX0(-({PROFIT}))", "PS_D(419*)",
+                                   f"PS_D(412*, 413*, 414*, 418*, 419*, 421*) - {WITHIN.format('D')} - MAX0(-({PROFIT}))"]),
     row("V27A.9", "Số dư cuối năm", [f"-BAL_NET({p})" for p, _ in EQ] + [f"-BAL_NET({ALL_EQ})"], 1, True),
 ]
 save("B09-DN-V27", "Thuyết minh BCTC — V.27a Biến động vốn chủ sở hữu", "mau-B09-DN-V27-von-chu-so-huu.json", VCSH,

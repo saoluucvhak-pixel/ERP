@@ -137,11 +137,13 @@ for kind, no, file in (("DNN", 10, "mau-B09-DNN-V10-thue.json"), ("DNNKLT", 8, "
 
 EQ = ["4111*", "4112*", "4118*", "419*", "413*", "418*, 421*"]
 row = lambda f: " | ".join([f(p) for p in EQ] + [f(", ".join(EQ))])
+# Cả TK 421 là một khoản mục của bảng: chuyển 4212 sang 4211 đầu năm là chuyển nội bộ, không phải tăng hay giảm vốn.
+move = lambda s: row(lambda p: f"PS_{s}({p})" + (f" - PS_{s}(421* ; 421*)" if "421*" in p else ""))
 for kind, no, file in (("DNN", 13, "mau-B09-DNN-V13-von-chu-so-huu.json"), ("DNNKLT", 10, "mau-B09-DNNKLT-V10-von-chu-so-huu.json")):
     v = f"V{no}"
     save(kind, v, f"Thuyết minh BCTC, mục V.{no}: đối chiếu biến động vốn chủ sở hữu", file,
-         [head(v, "a) Bảng đối chiếu biến động của vốn chủ sở hữu"), line(f"{v}.1", "Số dư đầu năm", row(lambda p: f"-OPEN_NET({p})"), bold=True), line(f"{v}.2", "Tăng vốn trong năm", row(lambda p: f"PS_C({p})")),
-          line(f"{v}.3", "Giảm vốn trong năm", row(lambda p: f"PS_D({p})")), line(f"{v}.4", "Số dư cuối năm", row(lambda p: f"-BAL_NET({p})"), bold=True)],
+         [head(v, "a) Bảng đối chiếu biến động của vốn chủ sở hữu"), line(f"{v}.1", "Số dư đầu năm", row(lambda p: f"-OPEN_NET({p})"), bold=True), line(f"{v}.2", "Tăng vốn trong năm", move("C")),
+          line(f"{v}.3", "Giảm vốn trong năm", move("D")), line(f"{v}.4", "Số dư cuối năm", row(lambda p: f"-BAL_NET({p})"), bold=True)],
          ["Vốn góp", "Thặng dư vốn cổ phần", "Vốn khác", "Cổ phiếu quỹ", "Chênh lệch tỷ giá", "LNST chưa phân phối và các quỹ", "Cộng"],
          [{"rule": f"LINE({v}.1) + LINE({v}.2) - LINE({v}.3) = LINE({v}.4)", "message": "Đầu năm + tăng - giảm = cuối năm"}])
 

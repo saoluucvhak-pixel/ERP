@@ -40,7 +40,7 @@ Chi tiết: `2026-12-26-input-standards.md`.
 
 ## Giới hạn
 
-- **Bảng biến động vốn chủ sở hữu (B09):** hàm hiện có cộng phát sinh Nợ và Có của cả nhóm 421. Bút toán chuyển nằm trong nhóm này nên làm tăng cả cột tăng lẫn cột giảm cùng một số, số cuối kỳ vẫn đúng. Bút toán lập tay trước đây cũng vậy. Chưa sửa vì đó là công thức của mẫu, cần kế toán trưởng quyết.
+- **Bảng biến động vốn chủ sở hữu (B09):** hàm hiện có cộng phát sinh Nợ và Có của cả nhóm 421. Bút toán chuyển nằm trong nhóm này nên làm tăng cả cột tăng lẫn cột giảm cùng một số, số cuối kỳ vẫn đúng. Bút toán lập tay trước đây cũng vậy. Đã sửa cùng ngày, xem `2026-12-26-b09-equity-421.md`.
 - Bảng kiểm đóng kỳ chưa có mục riêng cho việc này, chỉ có khung gợi ý.
 - Năm có chuyển chế độ kế toán: áp dụng hồ sơ chuyển chế độ trước, rồi mới chuyển lãi, lỗ.
 - Chưa đối chiếu dữ liệu thật: `AWAITING_REAL_DATA_VALIDATION`.
