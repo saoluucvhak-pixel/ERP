@@ -63,6 +63,15 @@ Một số ô tự xóa ký tự không phải chữ số trong lúc gõ, nên "
 
 Sáu tệp E2E cũ được sửa cách thao tác: chọn vật tư qua ô tìm, đọc số tiền đã tách nghìn, trả lời hộp nghi trùng khi nhân bản đơn. Không bỏ ca nào, không nới điều kiện kiểm tra số liệu.
 
+## Bổ sung: ô số lượng tách hàng nghìn (cùng ngày)
+
+Chị báo ô Số lượng kế hoạch hiện 1000000000 không ngăn cách. Sửa ở `QtyInput` nên áp cho mọi ô số lượng, tỷ lệ, tỷ giá:
+
+- Rời ô thì tách nhóm nghìn (1.000.000.000), nhận tới sáu số lẻ. Đang gõ thì giữ nguyên chữ.
+- Sửa tiếp số đã tách nhóm: phần mềm bỏ dấu chấm cũ, con trỏ ở lại chỗ đang sửa, rời ô thì tách lại. Áp cả cho ô tiền; trước đây thêm số 0 vào 1.500.000 thành 1.500.0000 và bị báo sai.
+- Tự gõ hoặc dán cả cụm "1.500" ở ô số lượng thì vẫn hỏi là 1,5 hay 1 500, như trước.
+- Giá trị gửi đi không đổi. Kiểm ở `grouping.test.ts` và `v142.e2e.mjs`.
+
 ## 7. Chưa kiểm tra
 
 - Chưa thử trên máy Windows của kế toán, bộ gõ tiếng Việt (Unikey) và tệp Excel thật.

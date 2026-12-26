@@ -126,6 +126,31 @@ export function moneyOnBlur(text: string, signed = false): string {
   return v === null ? text : formatMoney(v)
 }
 
+/** Như trên cho ô số lượng, tỷ lệ, tỷ giá: nhận tới sáu số lẻ và dấu âm. Chuỗi đang chờ chọn cách hiểu được giữ nguyên. */
+export function qtyOnBlur(text: string): string {
+  const t = cleanTyped(text).trim(), neg = t.startsWith('-'), v = parseDecimal(neg ? t.slice(1) : t, 6)
+  return v === null ? text : formatMoney((neg && !/^[0.]+$/.test(v) ? '-' : '') + v)
+}
+
+/**
+ * Sửa tiếp một số đã tách nhóm nghìn: thêm hay xóa một chữ số làm lệch nhóm ("1.5007") hoặc trông như số có hai cách hiểu, nên bỏ các dấu chấm cũ; rời ô thì tách lại.
+ * Dán cả cụm hoặc tự gõ dấu chấm là ý của người dùng nên giữ nguyên.
+ */
+export function editGrouped(before: string, after: string, inputType: string | undefined, data: string | null | undefined): string {
+  const typing = inputType?.startsWith('delete') || ((inputType === 'insertText' || inputType === 'insertCompositionText') && !data?.includes('.'))
+  return typing && /^-?[1-9]\d{0,2}(\.\d{3})+(,\d*)?$/.test(before) ? after.replace(/\./g, '') : after
+}
+
+/** Chữ mới trong ô sau một lần gõ; bỏ dấu chấm cũ thì giữ con trỏ ở đúng chỗ đang sửa. */
+export function typedText(before: string, input: HTMLInputElement, event: Event): string {
+  const { inputType, data } = event as InputEvent, text = input.value, next = editGrouped(before, text, inputType, data)
+  if (next !== text) {
+    const at = input.selectionStart ?? text.length, caret = at - (text.slice(0, at).split('.').length - 1)
+    input.value = next; input.setSelectionRange(caret, caret)
+  }
+  return next
+}
+
 /** Số ngày ở ô tùy chọn: trống là không có; gõ sai thì báo lỗi có tên ô, không lặng lẽ bỏ. */
 export function optionalDays(input: string, label: string): number | null {
   if (!input.trim()) return null
