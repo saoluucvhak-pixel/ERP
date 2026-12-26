@@ -192,12 +192,12 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
             errors.Add(new(ErrorCodes.ClosingOutOfDate, $"Chứng từ kết chuyển {v.Number} không còn khớp số dư hiện tại của kỳ (có biến động sau khi tạo nháp hoặc bộ quy tắc đã đổi). Hủy nháp và tạo lại."));
     }
 
-    /// <summary>Bút toán chuyển chi phí sản xuất là nguồn của giá thành: đã tính giá thành từ nó thì phải hủy lần tính trước, nếu không tài khoản dở dang âm.</summary>
+    /// <summary>Bút toán đưa chi phí sản xuất vào dở dang (chuyển riêng, hoặc nằm trong kết chuyển cả kỳ) là nguồn của giá thành: đã tính giá thành từ nó thì phải hủy lần tính trước, nếu không tài khoản dở dang âm.</summary>
     internal static async Task CheckReversalAllowedAsync(HakDbContext db, Voucher original)
     {
-        if (original.SourceSystem != ProductionSourceSystem) return;
+        if (original.SourceSystem is not (SourceSystem or ProductionSourceSystem)) return;
         var accounts = original.Lines.Select(l => l.AccountId).ToHashSet();
-        await RequireNotCostedAsync(db, original.CompanyId, accounts, original.PostingDate, "đảo bút toán chuyển chi phí sản xuất");
+        await RequireNotCostedAsync(db, original.CompanyId, accounts, original.PostingDate, original.SourceSystem == SourceSystem ? "đảo bút toán kết chuyển có chi phí sản xuất" : "đảo bút toán chuyển chi phí sản xuất");
     }
 
     /// <summary>

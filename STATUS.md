@@ -4,6 +4,10 @@
 
 `AWAITING_REAL_DATA_VALIDATION` — gói giao diện lớn nhất 218 kB, bản dựng hỏng nếu vượt 500 kB; CKTM mua bổ sung xét cả hàng đã chuyển kho; chuyển 621, 622, 627 sang 154 trước khi tính giá thành; đổi sang FIFO bị chặn khi lớp dựng lại lệch sổ; kiểm thử hai người thao tác cùng lúc; FullChain nối B09, phát hành, chuyển năm. Sửa lỗi thuyết minh đếm cả phần đảo kết chuyển. Không migration. 815/815 tích hợp trên SQLite, 815/815 trên PostgreSQL 16, 170/170 domain, 236/236 frontend, 122/122 E2E, lint 0. Chi tiết: `docs/audit/2026-12-25-four-gaps.md`.
 
+## Đảo kết chuyển sau giá thành, đổi kho sang FIFO — 26/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — không đảo được bút toán kết chuyển có chi phí sản xuất khi giá thành còn hiệu lực; kho bình quân từng có hóa đơn đến muộn đổi được sang FIFO khi hết hàng. Không migration. Chi tiết: `docs/audit/2026-12-26-closing-reversal-fifo.md`.
+
 ## Chuẩn bị vận hành chính thức (Go-Live) — 25/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — phát hành bộ báo cáo chính thức; phân bổ chi phí mua vào giá hàng; sửa nháp hóa đơn thay thế, điều chỉnh, trả hàng; dán Excel và nhắc nghi trùng; khóa phụ lục thuế khi duyệt; phụ lục 03-3A, 03-8; diễn tập trọn một năm; đo tải tới 40 người trên PostgreSQL; chênh giá hóa đơn mua đi theo hàng sang kho nhận, thẻ ghi theo quý chia chi phí theo từng tháng (GV-B, KH-B, chị chọn 25/12/2026). Chi tiết: `docs/audit/2026-12-25-go-live.md`.

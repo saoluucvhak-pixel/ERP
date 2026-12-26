@@ -324,6 +324,34 @@ public class ClosingChain137Tests
         await b.IssueYearAndOpenNextAsync(profit: 23 * M - 36 * M, wip: 18 * M + 54 * M, elements: collected ? 186 * M : null);
     }
 
+    /// <summary>Chuyển 621, 622, 627 bằng chính bút toán kết chuyển cả kỳ rồi tính giá thành: đảo bút toán đó khi giá thành còn hiệu lực sẽ làm 154 âm, nên phải hủy lần tính trước.</summary>
+    [Fact]
+    public async Task ReversingTheFullClosing_IsRefused_WhileItsProductionCostIsCosted()
+    {
+        using var b = await StartAsync(true); var (h, s) = (b.H, b.S);
+        var march = await b.PeriodAsync(3);
+        await b.CollectCostsAsync();
+        var finished = (await s.Stock.CreateWarehouseAsync(h.Admin, "KHO-TP", "Kho")).Id;
+        await s.Stock.SetCostingPolicyAsync(h.Admin, finished, CostingMethod.MovingAverage, new(2026, 1, 1), "QĐ thử");
+        var product = (await s.Stock.CreateItemAsync(h.Admin, "TP", "Thành phẩm", "cái", "155")).Id;
+        await b.PostAsync(new(2026, 3, 5), b.D("622", 60 * M), b.C("334", 60 * M, b.Supplier));
+        await s.Stock.PostDocumentAsync(h.Approver, (await s.Stock.CreateDocumentAsync(h.Preparer, new StockDocumentInput(StockDocumentType.Receipt, finished, new(2026, 3, 10), new(2026, 3, 10), "x", [new StockLineInput(product, 10, 50 * M, b.A["154"])]))).Id);
+        var costing = new ProductionCostService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock);
+        var obj = (await costing.CreateCostObjectAsync(h.Admin, new CostObjectInput("SX", "Sản xuất", product, b.A["154"], 5 * M))).Id;
+        var cls = await b.CloseAsync(3);
+        var run = await costing.RunAsync(h.Approver, obj, march, 0, "x");
+        Assert.Equal(0m, await b.BalanceAsync("154"));
+        Assert.Equal(ErrorCodes.PeriodCosted, await CodeOf(() => s.Engine.ReverseAsync(h.Approver, cls.Id, Mar31, "x")));
+        s.Db.ChangeTracker.Clear();
+        await costing.ReverseAsync(h.Approver, run.Id, "x");
+        await s.Engine.ReverseAsync(h.Approver, cls.Id, Mar31, "x");
+        Assert.Equal((-50 * M, 60 * M), (await b.BalanceAsync("154"), await b.BalanceAsync("622")));
+        await b.CloseAsync(3, production: true);
+        await costing.RunAsync(h.Approver, obj, march, 0, "x");
+        Assert.Equal((0m, 0m, 60 * M), (await b.BalanceAsync("154"), await b.BalanceAsync("622"), await b.BalanceAsync("155")));
+        await LedgerInvariants.AssertAsync(s.Db);
+    }
+
     /// <summary>Chi phí ghi thêm sau khi đã tính giá thành không được lặng lẽ vào dở dang; vật tư chưa có giá không được chuyển như giá 0.</summary>
     [Fact]
     public async Task ProductionTransfer_IsRefused_WhenIssuesAreUnpriced_OrThePeriodIsAlreadyCosted()

@@ -6,8 +6,9 @@ namespace Hak.Domain.Inventory;
 /// A movement already on the ledger, in processing order. Value is null while not yet costed (monthly average).
 /// A value-only adjustment has Quantity 0 and AdjustsSequence = the receipt it revalues (purchase price difference).
 /// ReversesSequence: dòng đảo của một dòng trước. Đảo phiếu xuất trả hàng về đúng các lớp FIFO đã lấy, đúng thứ tự cũ; đảo phiếu nhập gỡ đúng lớp của phiếu nhập đó, không lấy từ lớp đầu hàng đợi.
+/// Averaged: điều chỉnh giá trị ghi lúc kho còn tính bình quân, nên có thể trỏ tới lô mà cách tính FIFO coi là đã xuất hết.
 /// </summary>
-public sealed record CostedMovement(long Sequence, decimal Quantity, decimal? Value, long? AdjustsSequence = null, long? ReversesSequence = null);
+public sealed record CostedMovement(long Sequence, decimal Quantity, decimal? Value, long? AdjustsSequence = null, long? ReversesSequence = null, bool Averaged = false);
 
 /// <summary>
 /// Pure issue-costing calculators (no I/O). They replay the warehouse/item history in processing order,
@@ -154,6 +155,8 @@ public static class CostingCalculator
                 // Value-only adjustment: lands on the remaining part of its receipt layer.
                 var node = layers.First;
                 while (node is not null && node.Value.Seq != m.AdjustsSequence) node = node.Next;
+                // Ghi lúc kho còn tính bình quân: chênh giá nằm chung trong tồn, không thuộc lớp nào. Nơi gọi so tổng lớp với sổ kho; kho đã hết hàng thì cả hai cùng bằng 0.
+                if (node is null && m.Averaged) continue;
                 if (node is null || node.Value.Qty == 0)
                     throw new DomainException(ErrorCodes.ValidationFailed, "Điều chỉnh giá trị gắn với lô nhập đã xuất hết; phần này phải vào giá vốn.");
                 node.Value = (node.Value.Seq, node.Value.Qty, node.Value.Value + m.Value!.Value);
