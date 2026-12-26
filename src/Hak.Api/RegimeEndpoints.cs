@@ -10,6 +10,7 @@ public sealed record RegimeSaveRequest(RegimeChangeInput Input, Guid? Id = null,
 public sealed record RegimeApplyRequest([property: System.Text.Json.Serialization.JsonRequired] long RowVersion, string? Fingerprint = null);
 public sealed record RegimeCancelRequest([property: System.Text.Json.Serialization.JsonRequired] long RowVersion, string Reason);
 public sealed record LibraryRequest(DateOnly Date, List<string> Codes);
+public sealed record LibraryUpdateRequest(string? Fingerprint);
 
 /// <summary>Chế độ kế toán theo năm tài chính: hồ sơ lựa chọn / chuyển chế độ và thư viện mẫu báo cáo đi kèm.</summary>
 public static class RegimeEndpoints
@@ -42,6 +43,14 @@ public static class RegimeEndpoints
         var lib = app.MapGroup("/api/report-library");
         lib.MapGet("", async (HttpContext http, DateOnly date, ReportLibraryService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), date)));
         lib.MapPost("/load", async (HttpContext http, LibraryRequest r, ReportLibraryService s) => Results.Ok(await s.LoadAsync(await http.SessionAsync(), r.Date, r.Codes)));
+        // Mẫu đã nạp khác bản đi kèm hiện nay: danh sách, so sánh từng chỗ, lấy bản mới về làm nháp.
+        lib.MapGet("/updates", async (HttpContext http, ReportLibraryService s) => Results.Ok(await s.UpdatesAsync(await http.SessionAsync())));
+        lib.MapGet("/updates/{code}", async (HttpContext http, string code, ReportLibraryService s) => Results.Ok(await s.CompareAsync(await http.SessionAsync(), code)));
+        lib.MapPost("/updates/{code}", async (HttpContext http, string code, LibraryUpdateRequest r, ReportLibraryService s) =>
+        {
+            var d = await s.UpdateAsync(await http.SessionAsync(), code, Seen.Require(r.Fingerprint));
+            return Results.Ok(new { d.Id, d.Code, d.Version });
+        });
         lib.MapPost("/package-check", async (HttpContext http, LibraryRequest r, ReportLibraryService s) => Results.Ok(await s.CheckAsync(await http.SessionAsync(), r.Date, r.Codes)));
     }
 }

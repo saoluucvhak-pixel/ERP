@@ -3,6 +3,8 @@ import { get, post } from './api'
 import { ErrorBox, ExportButton, Modal } from './common'
 import { navStore } from './nav'
 import { useAction } from './hooks'
+import { FormUpdateModal } from './FormUpdate'
+import { rowUpdate, runNotice, type FormUpdate } from './formupdates'
 import { sourceAccounts } from './drill'
 import { IssueInfo, IssuePanel, type PackageIssue } from './ReportIssue'
 import { PackagePrint, type PrintedPackage } from './PackagePrint'
@@ -37,18 +39,26 @@ export function ReportEngineView() {
   const [defs, setDefs] = useState<DefInfo[]>([])
   const [editing, setEditing] = useState<DefInput | null>(null)
   const { error, run } = useAction()
-  const load = useCallback(() => run(async () => setDefs(await get<DefInfo[]>('/report-definitions'))), [run])
+  const [updates, setUpdates] = useState<FormUpdate[]>([])
+  const [comparing, setComparing] = useState<string | null>(null)   // mã mẫu đang so với bản đi kèm
+  const [taken, setTaken] = useState('')
+  const load = useCallback(() => run(async () => {
+    const [d, u] = await Promise.all([get<DefInfo[]>('/report-definitions'), get<FormUpdate[]>('/report-library/updates')])
+    setDefs(d); setUpdates(u)
+  }), [run])
   useEffect(() => { load() }, [load])
   return (
     <>
       <div className="toolbar"><h2>Báo cáo theo mẫu</h2>
-        {Object.entries(TABS).map(([k, v]) => <button key={k} className={tab === k ? 'primary' : ''} onClick={() => setTab(k as keyof typeof TABS)}>{v}</button>)}
+        {Object.entries(TABS).map(([k, v]) => <button key={k} className={tab === k ? 'primary' : ''} onClick={() => { setTab(k as keyof typeof TABS); setTaken('') }}>{v}</button>)}
       </div>
       <ErrorBox error={error} />
-      {tab === 'run' && <RunReport defs={defs} onSnapshot={load} />}
+      {taken && !error && <div className="msg ok">{taken}</div>}
+      {comparing && <FormUpdateModal code={comparing} onClose={() => setComparing(null)} onTaken={text => { setComparing(null); setTaken(text); load() }} />}
+      {tab === 'run' && <RunReport defs={defs} updates={updates} onCompare={setComparing} onSnapshot={load} />}
       {tab === 'defs' && (editing
         ? <Editor initial={editing} onDone={() => { setEditing(null); load() }} />
-        : <Definitions defs={defs} reload={load} onEdit={setEditing} />)}
+        : <Definitions defs={defs} updates={updates} onCompare={setComparing} reload={load} onEdit={setEditing} />)}
       {tab === 'notes' && <Narratives />}
       {tab === 'snaps' && <Snapshots />}
     </>
@@ -93,7 +103,7 @@ function exportRows(r: Run) {
   return r.lines.map(l => { const ref = noteRef(l.note); return ['\u00a0'.repeat(l.indent * 3) + l.name, lineCode(l), ref, ...cells(r, l), ref ? '' : l.note ?? ''] })
 }
 
-function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => void }) {
+function RunReport({ defs, updates, onCompare, onSnapshot }: { defs: DefInfo[]; updates: FormUpdate[]; onCompare: (code: string) => void; onSnapshot: () => void }) {
   // Báo cáo tài chính xem lũy kế: mặc định từ đầu năm đến hôm nay; kỳ so sánh là cùng kỳ năm trước.
   const lastYear = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); const t = new Date(y - 1, m - 1, d); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}` }
   const initial = () => ({ definitionId: '', fromDate: today().slice(0, 4) + '-01-01', toDate: today(), compare: false, compareFrom: lastYear(today().slice(0, 4) + '-01-01'), compareTo: lastYear(today()), ran: false })
@@ -106,6 +116,7 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
   const [printing, setPrinting] = useState<PrintedPackage | null>(null)
   const [pack, setPack] = useState<string[] | null>(null)   // đang chọn mẫu để chốt thành bộ
   const { busy, error, run } = useAction()
+  const chosen = defs.find(d => d.id === p.definitionId), notice = runNotice(updates, chosen)
   const body = () => ({ definitionId: p.definitionId, fromDate: p.fromDate, toDate: p.toDate,
     compareFrom: p.compare ? p.compareFrom : null, compareTo: p.compare ? p.compareTo : null })
   // Kết quả, chi tiết chỉ tiêu và nút chốt chỉ tồn tại với đúng bộ tham số đã chạy: đổi mẫu, kỳ hoặc kỳ so sánh thì phải chạy lại.
@@ -154,6 +165,7 @@ function RunReport({ defs, onSnapshot }: { defs: DefInfo[]; onSnapshot: () => vo
         <button disabled={busy || !p.definitionId} title="Tìm tài khoản còn số dư mà mẫu bỏ sót hoặc lấy trùng, và khoản có hạn trả không khớp nhãn dài hạn" onClick={() => run(async () => { setInfo(''); await review.load(() => post<Review>('/report-runs/classification-review', body())) })}>Rà phân loại</button>
         <button disabled={busy || defs.length < 2} title="Chốt nhiều báo cáo cùng một mốc sổ; chỉ kế toán trưởng" onClick={() => setPack(pack ? null : [])}>Chốt trọn bộ…</button>
       </div>
+      {notice && chosen && <div className="msg">{notice} <button onClick={() => onCompare(chosen.code)}>Xem chỗ khác nhau</button></div>}
       {pack && <div>
         <p className="muted">Chọn các báo cáo cho kỳ ở trên, bấm Xem trọn bộ, rồi chốt. Phần mềm so lại với số đang xem và lưu tất cả cùng một mốc sổ; sổ đã đổi, một báo cáo lỗi hoặc không cân thì không chốt báo cáo nào.</p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, margin: '6px 0' }}>{defs.map(d => <label key={d.id}><input type="checkbox" checked={pack.includes(d.id)}
@@ -241,7 +253,7 @@ function download(name: string, text: string) {
 
 const EMPTY: DefInput = { code: '', name: '', category: 'Quản trị', legalReference: null, lines: [{ code: '10', name: '', formula: '', indent: 0, bold: false, note: null }], checks: [] }
 
-function Definitions({ defs, reload, onEdit }: { defs: DefInfo[]; reload: () => void; onEdit: (d: DefInput) => void }) {
+function Definitions({ defs, updates, onCompare, reload, onEdit }: { defs: DefInfo[]; updates: FormUpdate[]; onCompare: (code: string) => void; reload: () => void; onEdit: (d: DefInput) => void }) {
   const [verifying, setVerifying] = useState<DefInfo | null>(null)
   const [note, setNote] = useState('')
   const [info, setInfo] = useState('')
@@ -267,8 +279,10 @@ function Definitions({ defs, reload, onEdit }: { defs: DefInfo[]; reload: () => 
         </div>
         {library && <LibraryPanel onLoaded={text => { setInfo(text); reload() }} />}
         <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Phiên bản</th><th>Tên</th><th>Nhóm</th><th>Chỉ tiêu</th><th>Đã chốt</th><th>Trạng thái</th><th /></tr></thead>
-          <tbody>{defs.map(d => <tr key={d.id}>
-            <td>{d.code}</td><td>{d.version}</td><td>{d.name}{d.legalReference && <div className="muted">{d.legalReference}</div>}</td><td>{d.category}</td>
+          <tbody>{defs.map(d => { const update = rowUpdate(updates, d); return <tr key={d.id}>
+            <td>{d.code}</td><td>{d.version}</td><td style={{ whiteSpace: 'normal' }}>{d.name}{d.legalReference && <div className="muted">{d.legalReference}</div>}
+              {update && update.state !== 'Pending' && <div className="form-row"><strong>{update.state === 'Newer' ? 'Có bản mới' : 'Khác bản đi kèm'}</strong>
+                <button aria-label={`Xem bản mới của ${d.code}`} onClick={() => { setInfo(''); onCompare(d.code) }}>Xem chỗ khác nhau</button></div>}</td><td>{d.category}</td>
             <td>{d.lineCount}</td><td>{d.snapshots}</td>
             <td>{d.status === 'Verified' ? <span title={d.verificationNote ?? ''}>Đã xác minh {d.verifiedAt?.slice(0, 10)}</span>
               : <div className="form-row"><span className="muted">Nháp</span>
@@ -278,7 +292,7 @@ function Definitions({ defs, reload, onEdit }: { defs: DefInfo[]; reload: () => 
               <button onClick={() => run(async () => download(`${d.code}-v${d.version}.json`, JSON.stringify(await get<DefInput>(`/report-definitions/${d.id}`), null, 2)))}>Xuất JSON</button>
               {d.status === 'Draft' && d.snapshots === 0 && <button disabled={busy} onClick={() => run(async () => {
                 await post(`/report-definitions/${d.id}/discard`); setInfo(`Đã xóa bản nháp ${d.code} v${d.version}.`); reload()
-              })}>Xóa nháp</button>}</div></td></tr>)}</tbody></table></div>
+              })}>Xóa nháp</button>}</div></td></tr> })}</tbody></table></div>
         <p className="muted">Bộ mẫu đi kèm (TT 99/2025, TT 133/2016) nạp vào là bản nháp; chỉ dùng chính thức sau khi có người đối chiếu văn bản gốc và xác minh.
           Người xác minh phải khác người soạn; mẫu đã xác minh không sửa được — sửa thì tạo phiên bản mới.</p>
       </section>
