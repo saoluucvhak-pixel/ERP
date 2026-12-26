@@ -342,11 +342,11 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
             var lines = (from l in db.JournalLines
                          join e in entries on l.JournalEntryId equals e.Id
                          where l.CompanyId == companyId && l.PostingDate >= fromDate && l.PostingDate <= toDate && e.VoucherType != Domain.Vouchers.VoucherTypes.OpeningBalance && e.VoucherType != Domain.Vouchers.VoucherTypes.RegimeConversion && !openingReversals.Contains(e.Id)
-                         select new { l.JournalEntryId, e.VoucherNumber, l.AccountId, l.Side, l.Amount }).AsNoTracking().ToList();
+                         select new { l.JournalEntryId, e.VoucherNumber, Reversal = e.VoucherType == Domain.Vouchers.VoucherTypes.Reversal, l.AccountId, l.Side, l.Amount }).AsNoTracking().ToList();
             var moves = new List<CounterMove>();
             var ambiguous = new List<AmbiguousEntry>();
-            foreach (var g in lines.GroupBy(x => (x.JournalEntryId, x.VoucherNumber)))
-                ReportFacts.PairEntry(g.Key.VoucherNumber, g.Select(x => (CodeOf(x.AccountId), x.Side == Domain.Vouchers.Side.Debit, x.Amount)).ToList(), moves, ambiguous);
+            foreach (var g in lines.GroupBy(x => (x.JournalEntryId, x.VoucherNumber, x.Reversal)))
+                ReportFacts.PairEntry(g.Key.VoucherNumber, g.Select(x => (CodeOf(x.AccountId), x.Side == Domain.Vouchers.Side.Debit, x.Amount)).ToList(), moves, ambiguous, g.Key.Reversal);
             return (moves, ambiguous);
         }, tags, () =>
         {

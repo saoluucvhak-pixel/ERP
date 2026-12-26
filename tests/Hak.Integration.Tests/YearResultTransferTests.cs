@@ -148,6 +148,41 @@ public class YearResultTransferTests
         Assert.Equal((-7 * M, -90 * M), (await b.BalanceAsync("4212", new(2026, 1, 31)), await b.BalanceAsync("4211", new(2026, 1, 31))));
     }
 
+    /// <summary>
+    /// B09, bảng biến động vốn chủ sở hữu: cả TK 421 nằm trong một khoản mục (TT99 mã số 420), nên bước chuyển 4212 sang 4211 theo quy định của TK 421 không phải là tăng hay giảm.
+    /// Chuyển, đảo rồi chuyển lại cũng vậy; chia lãi thì vẫn là giảm.
+    /// </summary>
+    [Theory]
+    [InlineData("TT99-2025", 120, "mau-B09-DN-V27-von-chu-so-huu.json", "V27A.3", "V27A.6", 6)]
+    [InlineData("TT99-2025", -30, "mau-B09-DN-V27-von-chu-so-huu.json", "V27A.3", "V27A.6", 6)]
+    [InlineData("TT99-2025", 120, "mau-B09-DNKLT-V27-von-chu-so-huu.json", "V27A.3", "V27A.6", 6)]
+    [InlineData("TT99-2025", 120, "mau-B09a-DN-VI3-von-chu-so-huu.json", "VI3.3", "VI3.6", 6)]
+    [InlineData("TT133-2016", 120, "mau-B09-DNN-V13-von-chu-so-huu.json", "V13.2", "V13.3", 5)]
+    [InlineData("TT133-2016", -30, "mau-B09-DNNKLT-V10-von-chu-so-huu.json", "V10.2", "V10.3", 5)]
+    public async Task EquityNote_LeavesTheTransferOutOfIncreasesAndDecreases(string regime, int millions, string form, string increase, string decrease, int column)
+    {
+        using var b = await Books.CreateAsync(millions * M, regime);
+        await b.LockAsync();
+        var first = await b.DraftAsync();
+        await b.PostAsync(first);
+        await b.X.PostAsync(new(2027, 1, 10), VoucherTypes.General, b.X.D("profitPrior", 10 * M), b.X.C("bank", 10 * M));   // chia lãi
+
+        async Task CheckAsync()
+        {
+            var run = await b.X.RunAsync(form, First, new(2027, 12, 31));
+            decimal?[] Row(string code) => [.. run.Lines.Single(l => l.Code == code).Values!];
+            Assert.All(run.Lines, l => Assert.Null(l.Error));
+            Assert.Equal((0m, 10 * M), (Row(increase)[column], Row(decrease)[column]));
+            Assert.Equal((0m, 10 * M), (Row(increase)[^1], Row(decrease)[^1]));
+            Assert.True(run.ChecksPassed);
+        }
+        await CheckAsync();
+        await b.S.Engine.ReverseAsync(b.H.Approver, first.Id, new(2027, 1, 20), "Lập lại");
+        await CheckAsync();
+        await b.PostAsync(await b.DraftAsync());
+        await CheckAsync();
+    }
+
     [Fact]
     public async Task Roles_ChooseTheAccounts_AndALockedFirstPeriodOrMissingRightIsRefused()
     {

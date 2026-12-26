@@ -128,6 +128,23 @@ public class ReportFormulaTests
     }
 
     [Fact]
+    public void MovementsLessReversals_CanBeLimitedToACounterAccount()
+    {
+        var moves = new List<CounterMove>();
+        var ambiguous = new List<AmbiguousEntry>();
+        ReportFacts.PairEntry("T1", [("4212", true, 120), ("4211", false, 120)], moves, ambiguous);
+        ReportFacts.PairEntry("T1R", [("4211", true, 120), ("4212", false, 120)], moves, ambiguous, reversal: true);
+        ReportFacts.PairEntry("T2", [("4212", true, 105), ("4211", false, 105)], moves, ambiguous);
+        ReportFacts.PairEntry("D1", [("4211", true, 10), ("112", false, 10)], moves, ambiguous);
+        ReportFacts.PairEntry("M1", [("4211", true, 5), ("4212", true, 5), ("4118", false, 6), ("414", false, 4)], moves, ambiguous);
+        var (lines, _) = ReportEvaluator.Evaluate([("A", "PS_D(421* ; 421*)"), ("B", "PS_C(421* ; 421*)"), ("C", "PS_D(4212 ; 4211)"), ("D", "PS_D(4211 ; 4212)"), ("E", "PS_D(421* ; 414)")],
+            [], new ReportFacts([], () => (moves, ambiguous)));
+        Assert.Equal([105m, 105m, 105m, 0m], lines.Take(4).Select(l => l.Value!.Value));
+        Assert.All(lines.Take(4), l => Assert.Null(l.Error));
+        Assert.Contains("M1", lines[4].Error);           // nhiều Nợ, nhiều Có: báo lỗi, không đoán
+    }
+
+    [Fact]
     public void Gross_SplitsByPartner_OnlyAccountsPresentedGross()
     {
         // 244 (net): opening without partner, settled by a line that carries a partner — one balance of 0, not Dr 100 / Cr 100.

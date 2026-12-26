@@ -15,7 +15,8 @@ namespace Hak.Domain.Reports;
 /// <item><c>NET_D(p…)</c> / <c>NET_C(p…)</c> — net movement in the period (debit − credit / credit − debit) leaving out closing
 ///   vouchers (kết chuyển, type CLS): the income-statement figure of a revenue / expense account whatever way it is closed.</item>
 /// <item><c>PS_D(p…)</c> / <c>PS_C(p…)</c> — debit / credit movement in the period with reversal vouchers (đảo bút toán, type REV)
-///   subtracted from the side they cancel: e.g. depreciation charged, whatever was later reversed.</item>
+///   subtracted from the side they cancel: e.g. depreciation charged, whatever was later reversed; <c>PS_D(p… ; q…)</c> only the part
+///   whose counter-account matches q, e.g. <c>PS_D(421* ; 421*)</c> transfers inside account 421.</item>
 /// <item><c>VT_D(p… ; type…)</c> / <c>VT_C</c> — debit / credit movement in the period on vouchers of these types only, e.g.
 ///   <c>VT_C(211* ; FAD)</c> cost written off by asset disposals, <c>VT_C(214* ; DEP)</c> depreciation runs;
 ///   reversing such a voucher takes its amount back out, on the side it was booked, exactly like <c>PS_</c>.</item>
@@ -184,8 +185,8 @@ public static class ReportFormula
             var accounts = Patterns();
             var counters = Eat(';') ? Patterns() : [];
             if (!Eat(')')) throw Error("Thiếu ')'");
-            if (counters.Count > 0 && !name.StartsWith("MOV_", StringComparison.Ordinal) && !name.StartsWith("VT_", StringComparison.Ordinal))
-                throw Error($"Chỉ MOV_D / MOV_C (TK đối ứng) và VT_D / VT_C (loại chứng từ) có phần sau dấu ';'");
+            if (counters.Count > 0 && !name.StartsWith("MOV_", StringComparison.Ordinal) && !name.StartsWith("PS_", StringComparison.Ordinal) && !name.StartsWith("VT_", StringComparison.Ordinal))
+                throw Error($"Chỉ MOV_D / MOV_C, PS_D / PS_C (TK đối ứng) và VT_D / VT_C (loại chứng từ) có phần sau dấu ';'");
             if (name.StartsWith("VT_", StringComparison.Ordinal) && counters.Count == 0) throw Error($"{name} cần loại chứng từ sau dấu ';', vd {name}(2141* ; FAD)");
             return new FunctionNode(name, accounts, counters);
         }
@@ -247,8 +248,9 @@ public sealed record AccountFact(string AccountCode, Guid? PartnerId, decimal Op
     public decimal MovementCreditWithoutClosing => NetCredit ?? Credit;
 }
 
-/// <summary>Debit/credit pairing of the period's entries, for MOV_x(p ; q). Ambiguous entries cannot be paired without guessing.</summary>
-public sealed record CounterMove(string DebitAccount, string CreditAccount, decimal Amount);
+/// <summary>Debit/credit pairing of the period's entries, for MOV_x(p ; q) and PS_x(p ; q). Ambiguous entries cannot be paired without guessing.</summary>
+/// <param name="Reversal">The entry is a reversal voucher (REV): PS_x(p ; q) takes it off the pair it cancels.</param>
+public sealed record CounterMove(string DebitAccount, string CreditAccount, decimal Amount, bool Reversal = false);
 /// <summary>Period movement of one account on vouchers of one type, for VT_D / VT_C.</summary>
 public sealed record TypeMove(string AccountCode, string VoucherType, decimal Debit, decimal Credit);
 public sealed record AmbiguousEntry(string VoucherNumber, IReadOnlyList<string> DebitAccounts, IReadOnlyList<string> CreditAccounts);
@@ -281,13 +283,13 @@ public sealed class ReportFacts(IReadOnlyList<AccountFact> facts, Func<(IReadOnl
     /// otherwise the entry is ambiguous (several debit and several credit accounts).
     /// </summary>
     public static void PairEntry(string voucherNumber, IReadOnlyList<(string Account, bool Debit, decimal Amount)> lines,
-        List<CounterMove> moves, List<AmbiguousEntry> ambiguous)
+        List<CounterMove> moves, List<AmbiguousEntry> ambiguous, bool reversal = false)
     {
         var debits = lines.Where(l => l.Debit).GroupBy(l => l.Account).Select(g => (Account: g.Key, Amount: g.Sum(x => x.Amount))).ToList();
         var credits = lines.Where(l => !l.Debit).GroupBy(l => l.Account).Select(g => (Account: g.Key, Amount: g.Sum(x => x.Amount))).ToList();
         if (debits.Count == 0 || credits.Count == 0) return;
-        if (credits.Count == 1) moves.AddRange(debits.Select(d => new CounterMove(d.Account, credits[0].Account, d.Amount)));
-        else if (debits.Count == 1) moves.AddRange(credits.Select(c => new CounterMove(debits[0].Account, c.Account, c.Amount)));
+        if (credits.Count == 1) moves.AddRange(debits.Select(d => new CounterMove(d.Account, credits[0].Account, d.Amount, reversal)));
+        else if (debits.Count == 1) moves.AddRange(credits.Select(c => new CounterMove(debits[0].Account, c.Account, c.Amount, reversal)));
         else ambiguous.Add(new AmbiguousEntry(voucherNumber, debits.Select(d => d.Account).ToList(), credits.Select(c => c.Account).ToList()));
     }
 }
@@ -390,7 +392,7 @@ public static class ReportEvaluator
                     : $"{unclassified.Count} chứng từ có dòng tiền nhưng nhiều TK Nợ và nhiều TK Có ({string.Join(", ", unclassified.Take(5))}{(unclassified.Count > 5 ? ", …" : "")}): chọn mã luồng tiền trên dòng tiền của các chứng từ này.";
                 return (parts.Sum(p => p.Amount), parts, error);
             }
-            if (name.StartsWith("PS_", StringComparison.Ordinal))
+            if (name.StartsWith("PS_", StringComparison.Ordinal) && f.Counters.Count == 0)
             {
                 var parts = facts.Facts.Where(x => In(f.Accounts, x.AccountCode)).GroupBy(x => x.AccountCode, StringComparer.Ordinal)
                     .Select(g => new Contribution(g.Key, g.Sum(x => name == "PS_D" ? x.DebitLessReversals : x.CreditLessReversals)))
@@ -420,21 +422,24 @@ public static class ReportEvaluator
                     .Where(c => c.Amount != 0).OrderBy(c => c.Source, StringComparer.Ordinal).ToList();
                 return (parts.Sum(p => p.Amount), parts, null);
             }
-            if (name.StartsWith("MOV_", StringComparison.Ordinal))
+            if (name.StartsWith("MOV_", StringComparison.Ordinal) || name.StartsWith("PS_", StringComparison.Ordinal))
             {
-                var debit = name == "MOV_D";
+                var debit = name is "MOV_D" or "PS_D";
                 if (f.Counters.Count == 0)
                 {
                     var parts = facts.Facts.Where(x => In(f.Accounts, x.AccountCode)).GroupBy(x => x.AccountCode, StringComparer.Ordinal)
                         .Select(g => new Contribution(g.Key, g.Sum(x => debit ? x.Debit : x.Credit))).Where(c => c.Amount != 0).ToList();
                     return (parts.Sum(p => p.Amount), parts, null);
                 }
-                var (moves, ambiguous) = facts.Pairs;
+                var (pairs, ambiguous) = facts.Pairs;
+                // PS_: bút toán đảo trừ vào đúng cặp Nợ – Có mà nó triệt tiêu.
+                var moves = name.StartsWith("PS_", StringComparison.Ordinal)
+                    ? pairs.Select(m => m.Reversal ? new CounterMove(m.CreditAccount, m.DebitAccount, -m.Amount) : m) : pairs;
                 var hits = moves.Where(m => debit
                         ? In(f.Accounts, m.DebitAccount) && In(f.Counters, m.CreditAccount)
                         : In(f.Accounts, m.CreditAccount) && In(f.Counters, m.DebitAccount))
                     .GroupBy(m => debit ? m.DebitAccount + " / " + m.CreditAccount : m.CreditAccount + " / " + m.DebitAccount, StringComparer.Ordinal)
-                    .Select(g => new Contribution(g.Key, g.Sum(m => m.Amount))).ToList();
+                    .Select(g => new Contribution(g.Key, g.Sum(m => m.Amount))).Where(c => c.Amount != 0).ToList();
                 var unclear = ambiguous.Where(a => (debit ? a.DebitAccounts : a.CreditAccounts).Any(x => In(f.Accounts, x))
                                                    && (debit ? a.CreditAccounts : a.DebitAccounts).Any(x => In(f.Counters, x)))
                     .Select(a => a.VoucherNumber).ToList();
