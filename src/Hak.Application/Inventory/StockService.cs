@@ -1014,11 +1014,13 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
         IReadOnlyDictionary<Guid, decimal> values)
     {
         var seqById = history.ToDictionary(m => m.Id, m => m.Sequence);
+        var policies = await db.CostingPolicies.AsNoTracking().Where(p => p.CompanyId == companyId && p.WarehouseId == warehouseId).OrderByDescending(p => p.EffectiveFrom).ToListAsync();
+        CostingMethod? MethodAt(DateOnly d) => policies.FirstOrDefault(p => p.EffectiveFrom <= d)?.Method;
         var adjs = await db.StockValueAdjustments.AsNoTracking().Where(a => a.CompanyId == companyId && a.WarehouseId == warehouseId && a.ItemId == itemId).ToListAsync();
         // Đảo phiếu nhập luôn gỡ đúng lô của phiếu đó (giá trị ghi sổ là của lô đó); đảo phiếu xuất chỉ trả về lớp cũ với dòng ghi từ bản Phase43.
         return history.Select(m => new CostedMovement(m.Sequence, m.Quantity, values.TryGetValue(m.Id, out var v) ? v : null,
                 ReversesSequence: m.ReversesMovementId is { } o && (m.Quantity < 0 || m.RestoresLayers) && seqById.TryGetValue(o, out var original) ? original : null))
-            .Concat(adjs.Select(a => new CostedMovement(a.Sequence, 0, a.Value, seqById.GetValueOrDefault(a.TargetMovementId))))
+            .Concat(adjs.Select(a => new CostedMovement(a.Sequence, 0, a.Value, seqById.GetValueOrDefault(a.TargetMovementId), Averaged: MethodAt(a.AdjustmentDate) != CostingMethod.Fifo)))
             .OrderBy(x => x.Sequence).ToList();
     }
 

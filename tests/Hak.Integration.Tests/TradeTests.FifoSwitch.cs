@@ -87,4 +87,44 @@ public partial class TradeTests
         var e = await Assert.ThrowsAsync<DomainException>(() => fx.S.Stock.SetCostingPolicyAsync(fx.H.Admin, clean, CostingMethod.Fifo, Next(1, 1), "QĐ đổi sang FIFO"));
         Assert.Contains("sổ cái", e.Message);
     }
+
+    /// <summary>Hóa đơn đến muộn chỉnh giá phiếu nhập lúc kho còn bình quân; theo FIFO thì lô đó đã hết. Kho đã xuất hết hàng thì vẫn đổi và xuất tiếp được, kể cả khi đặt chính sách từ trước.</summary>
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task SwitchingToFifo_Works_WhenALateInvoiceRepricedAveragedStock_AndTheWarehouseIsEmpty(bool policyFirst)
+    {
+        using var fx = await SetupAsync();
+        await NextYearAsync(fx);
+        var k = await Warehouse137Async(fx, "K-DOI", CostingMethod.MovingAverage);
+        if (policyFirst) await fx.S.Stock.SetCostingPolicyAsync(fx.H.Admin, k, CostingMethod.Fifo, Next(1, 1), "QĐ đổi sang FIFO");
+        var r = await Move137Async(fx, StockDocumentType.Receipt, k, 10, 1_000, D(3, 1));
+        await Move137Async(fx, StockDocumentType.Receipt, k, 10, 2_000, D(3, 1));
+        await Move137Async(fx, StockDocumentType.Issue, k, 10, null, D(3, 2), "COGS");
+        await InvoiceAsync(fx, "MUON", r.Id, 200);
+        await Move137Async(fx, StockDocumentType.Issue, k, 10, null, D(3, 25), "COGS");
+        Assert.Equal(0m, await StockValueAsync(fx, k));
+        if (!policyFirst) await fx.S.Stock.SetCostingPolicyAsync(fx.H.Admin, k, CostingMethod.Fifo, Next(1, 1), "QĐ đổi sang FIFO");
+        await Move137Async(fx, StockDocumentType.Receipt, k, 5, 500, Next(1, 5));
+        Assert.Equal(500m, await IssueValue(fx, await Move137Async(fx, StockDocumentType.Issue, k, 5, null, Next(1, 6), "COGS")));
+    }
+
+    /// <summary>Cùng tình huống nhưng còn hàng và sổ kho 2.500 khác lớp FIFO 2.000: từ chối, nêu số lệch và cách xử lý.</summary>
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task SwitchingToFifo_ExplainsTheDifference_WhenRepricedAveragedStockIsLeft(bool policyFirst)
+    {
+        using var fx = await SetupAsync();
+        await NextYearAsync(fx);
+        var k = await Warehouse137Async(fx, "K-DOI", CostingMethod.MovingAverage);
+        if (policyFirst) await fx.S.Stock.SetCostingPolicyAsync(fx.H.Admin, k, CostingMethod.Fifo, Next(1, 1), "QĐ đổi sang FIFO");
+        var r = await Move137Async(fx, StockDocumentType.Receipt, k, 10, 1_000, D(3, 1));
+        await Move137Async(fx, StockDocumentType.Receipt, k, 10, 2_000, D(3, 1));
+        await Move137Async(fx, StockDocumentType.Issue, k, 10, null, D(3, 2), "COGS");
+        await InvoiceAsync(fx, "MUON", r.Id, 300);
+        var e = await Assert.ThrowsAsync<DomainException>(() => policyFirst
+            ? Move137Async(fx, StockDocumentType.Issue, k, 1, null, Next(1, 5), "COGS")
+            : fx.S.Stock.SetCostingPolicyAsync(fx.H.Admin, k, CostingMethod.Fifo, Next(1, 1), "QĐ đổi sang FIFO"));
+        Assert.Contains("Lập kho mới", e.Message);
+        await Reconciled137Async(fx);
+    }
 }
