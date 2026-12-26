@@ -22,10 +22,10 @@ export function PostingRules({ roles }: { roles: { code: string; account: string
   const shown = (rules ?? []).filter(r => all || r.status === 'Active'), hidden = (rules ?? []).length - shown.length
   return (
     <details className="panel" onToggle={e => { if (e.currentTarget.open) load() }}>
-      <summary><b>Quy tắc hạch toán mẫu của phiếu thu, chi, báo Có, báo Nợ</b></summary>
+      <summary><b>Xem và chạy bộ test quy tắc hạch toán mẫu của phiếu thu, chi</b></summary>
       <p className="muted">Mỗi nghiệp vụ tiền có một quy tắc định sẵn bên Nợ, bên Có. Bộ tình huống mẫu dựng thử chứng từ bằng danh mục và vai trò tài khoản hiện nay của công ty rồi so với bút toán mong đợi, không ghi gì vào sổ. Nên chạy lại sau khi đổi tài khoản hoặc vai trò tài khoản.</p>
       <ErrorBox error={error} />
-      {rules?.length === 0 && <p className="muted">Công ty chưa có quy tắc nào, nên chưa lập được phiếu thu, chi theo nghiệp vụ. Người triển khai nạp quy tắc cùng bộ tình huống mẫu.</p>}
+      {rules?.length === 0 && <p className="muted">Công ty chưa có quy tắc nào. Khai ở bảng Phiếu thu, phiếu chi, báo nợ, báo có phía trên.</p>}
       {rules !== null && rules.length > 0 && <>
         <div className="form-row">
           <button disabled={busy || !allowed || shown.length === 0} onClick={() => test(shown)}>Chạy bộ test của mọi quy tắc đang hiện</button>

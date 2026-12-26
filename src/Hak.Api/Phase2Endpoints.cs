@@ -53,6 +53,8 @@ public static class Phase2Endpoints
                 .Select(r => new { r.Id, r.Code, r.Version, r.DocumentType, r.BusinessEvent, r.Priority, r.EffectiveFrom, r.EffectiveTo,
                     status = r.Status.ToString(), r.DefinitionJson, r.TestCasesJson, r.LastTestRunJson, r.Description }).ToListAsync());
         });
+        api.MapGet("/rules/cash-defaults", async (HttpContext http, PostingRuleService s) => Results.Ok(await s.CashDefaultsAsync(await http.SessionAsync())));
+        api.MapPost("/rules/cash-defaults", async (HttpContext http, PostingRuleService s) => Results.Ok(await s.EnableCashDefaultsAsync(await http.SessionAsync())));
         api.MapPost("/rules", async (HttpContext http, RuleRequest r, PostingRuleService s) =>
         {
             var rule = await s.CreateDraftAsync(await http.SessionAsync(), r.Code, r.DocumentType, r.BusinessEvent, r.Priority, r.EffectiveFrom, r.EffectiveTo,

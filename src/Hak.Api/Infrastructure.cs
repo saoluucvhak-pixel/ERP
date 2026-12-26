@@ -54,7 +54,7 @@ public sealed class DomainExceptionMiddleware(RequestDelegate next, ILogger<Doma
                     or ErrorCodes.PackageReplayed or ErrorCodes.DuplicateCode or IdempotencyMiddleware.LegacyCode => StatusCodes.Status409Conflict,
                 _ => StatusCodes.Status422UnprocessableEntity,
             };
-            await ctx.Response.WriteAsJsonAsync(new { code = ex.Code, message = ex.Message, errors = ex.Errors });
+            await ctx.Response.WriteAsJsonAsync(new { code = ex.Code, message = ex.Code == ErrorCodes.RuleRoleUnmapped ? Hak.Application.Rules.AccountRoles.Explain(ex.Message) : ex.Message, errors = ex.Errors });
         }
         catch (BadHttpRequestException ex)
         {

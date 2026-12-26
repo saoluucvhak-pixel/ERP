@@ -17,3 +17,4 @@ test('Khóa sổ: chỉ mục cần xác nhận đòi lý do, khoảng trắng k
   const items = [{ code: 'A', severity: 'Confirm' }, { code: 'B', severity: 'Confirm' }, { code: 'C', severity: 'Blocking' }, { code: 'D', severity: 'CarryOver' }]
   assert.deepEqual(confirmationsOf(items, { A: ' đã xem ', B: '  ', C: 'x' }), { ready: [{ code: 'A', reason: 'đã xem' }], missing: ['B'] })
 })
+test('Chuyển lãi, lỗ năm trước làm ngay ở khung trên cùng màn, không có nút mở lại chính màn này', () => assert.deepEqual(checkLinks('YEAR_RESULT', 'periods', p), []))

@@ -63,3 +63,43 @@ test('chọn vật tư dùng ItemSelect để tìm được theo mã và tên', 
 test('không cộng trừ tiền bằng số thực', () => {
   assert.deepEqual(files.filter(f => /String\(Number\([^)]*\) [-+] Number\(/.test(source(f))), [])
 })
+
+const text = (n: Node, code: string) => code.slice(n.start, n.end)
+const at = (f: string, code: string, n: Node) => `${f}:${code.slice(0, n.start).split('\n').length}`
+
+test('nhãn ghi số tiền, giá, số lượng thì ô bên trong là ô số chuẩn, không phải ô chữ', () => {
+  const bad = files.flatMap(f => {
+    const code = source(f), found: string[] = []
+    visit(parseSync(f, code).program, [], n => {
+      if (!isElement(n, 'label')) return
+      const label = n.children.filter((c: Node) => c.type === 'JSXText').map((c: Node) => c.value).join(' ')
+      if (!/^\s*(Giá (?!trị nào)|Đơn giá|Số tiền|Số lượng|SL |Tỷ giá|Tỷ lệ|Hạn mức|Lãi suất|Thuế suất)/.test(label)) return
+      for (const c of n.children) if (isElement(c, 'input') && !/date|checkbox|file/.test(attribute(c, 'type')) && attribute(c, 'inputMode') !== 'numeric') found.push(`${at(f, code, n)} ${label.trim()}`)
+    })
+    return found
+  })
+  assert.deepEqual(bad, [])
+})
+
+test('hộp hỏi nhanh có số tiền, số lượng thì ô khai type money hoặc quantity', () => {
+  const bad = files.flatMap(f => {
+    const code = source(f), found: string[] = []
+    visit(parseSync(f, code).program, [], n => {
+      const get = (o: Node, k: string) => o.properties?.find((p: Node) => p.key?.name === k)?.value
+      const numeric = (o: Node) => { const c = get(o, 'check'); return c && /parse(Signed)?Money|parseRate|isAmount|positive/.test(text(c, code)) }
+      const typed = (o: Node) => { const t = get(o, 'type'); return !!t && /money|quantity/.test(text(t, code)) }
+      if (n.type === 'ObjectExpression' && numeric(n) && !typed(n)) found.push(at(f, code, n))
+      if (n.type === 'CallExpression' && /^(ask|askText)$/.test(n.callee.name ?? '') && /^['`](Số tiền|Số lượng|Số lỗ|Đơn giá|Độ khô)/.test(n.arguments[0] ? text(n.arguments[0], code) : '') && !(n.arguments[2] && typed(n.arguments[2]))) found.push(at(f, code, n))
+    })
+    return found
+  })
+  assert.deepEqual([...new Set(bad)], [])
+})
+
+test('không tự viết cách đọc số trên màn: "1.500" phải hiểu giống nhau ở mọi nơi', () => {
+  assert.deepEqual(files.filter(f => /\[\.,\]\\d|\[,\.\]\\d|\.replace\((','|\/,\/g?), '\.'\)/.test(source(f))), [])
+})
+
+test('số tháng, số kỳ người dùng gõ không đọc bằng Number (gõ sai thành trống hoặc thành 1)', () => {
+  assert.deepEqual(files.filter(f => /Number\((f\.(usefulLifeMonths|remainingLifeMonths)|gen\.installments)\)/.test(source(f))), [])
+})

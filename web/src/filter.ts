@@ -1,5 +1,7 @@
 /** Bộ lọc thông minh: tìm không phân biệt hoa thường và dấu tiếng Việt, nhiều từ (và), cụm trong ngoặc kép, so sánh số tiền (>500tr, <=2ty, =100000). Chỉ dùng để lọc hiển thị, không dùng để tính sổ. */
 
+import { parseMoney } from './money.ts'
+
 export function fold(s: string): string {
   return s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'd').toLowerCase()
 }
@@ -11,9 +13,12 @@ const UNITS: Record<string, number> = { k: 1e3, nghin: 1e3, tr: 1e6, m: 1e6, tri
 
 /** ">500tr" → {op:'>', value:500000000}; trả null nếu không phải điều kiện số. */
 export function parseAmount(token: string): AmountCond | null {
-  const m = /^(>=|<=|>|<|=)(\d+(?:[.,]\d+)?)(k|nghin|tr|m|trieu|ty|b)?$/.exec(fold(token))
+  const m = /^(>=|<=|>|<|=)(\d[\d.,]*)(k|nghin|tr|m|trieu|ty|b)?$/.exec(fold(token))
   if (!m) return null
-  const n = Number(m[2].replace(',', '.'))
+  // Có đơn vị (tr, tỷ) thì "1.125tr" là số lẻ; không có đơn vị thì dấu chấm nhóm ba là ngăn nghìn như ô tiền.
+  const v = m[3] && /^\d+\.\d+$/.test(m[2]) ? m[2] : parseMoney(m[2])
+  if (v === null) return null
+  const n = Number(v)
   return { op: m[1] as AmountCond['op'], value: n * (m[3] ? UNITS[m[3]] : 1) }
 }
 

@@ -1,9 +1,10 @@
+import { MoneyInput } from './MoneyInput'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
 import { askText } from './ask'
 import { ErrorBox } from './common'
 import { useAction } from './hooks'
-import { formatDate, formatMoney, today } from './money'
+import { formatDate, formatMoney, today, parseMoney } from './money'
 import { QtyInput } from './QtyInput'
 
 interface Policy { id: string; scope: string; partnerId: string | null; partnerName: string | null; version: number; pricePercent: string; priceAbsolute: string; quantityPercent: string; effectiveFrom: string; isActive: boolean; note: string | null }
@@ -39,7 +40,6 @@ export function PurchaseControlPanel() {
   }), [run])
   useEffect(() => { load() }, [load])
 
-  const dec = (s: string) => /^\d+([.,]\d{1,4})?$/.test(s.trim()) ? s.trim().replace(',', '.') : null
   const openMatch = (invoiceId: string) => run(async () => {
     const m = await get<Match>(`/cycles/procurement/invoices/${invoiceId}/match`)
     const a = await get<Approval | null>(`/cycles/procurement/invoices/${invoiceId}/variance`).catch(() => null)
@@ -47,7 +47,7 @@ export function PurchaseControlPanel() {
   })
   const ask = (q: string) => askText(q)
   const savePolicy = () => run(async () => {
-    const price = dec(form.pricePercent), abs = dec(form.priceAbsolute), qty = dec(form.quantityPercent)
+    const price = parseMoney(form.pricePercent), abs = parseMoney(form.priceAbsolute), qty = parseMoney(form.quantityPercent)
     if (price == null || abs == null || qty == null) throw new Error('Dung sai phải là số không âm (tối đa 4 chữ số thập phân).')
     if (form.scope === 'Partner' && !form.partnerId) throw new Error('Chọn nhà cung cấp cho chính sách theo nhà cung cấp.')
     await post('/cycles/procurement/match-policies', { scope: form.scope, partnerId: form.scope === 'Partner' ? form.partnerId : null, pricePercent: price, priceAbsolute: abs, quantityPercent: qty, effectiveFrom: form.effectiveFrom, note: form.note.trim() || null })
@@ -73,7 +73,7 @@ export function PurchaseControlPanel() {
           <label>Phạm vi<select value={form.scope} onChange={e => setForm(f => ({ ...f, scope: e.target.value }))}><option value="Company">Cả công ty</option><option value="Partner">Theo nhà cung cấp</option></select></label>
           {form.scope === 'Partner' && <label>Nhà cung cấp<select value={form.partnerId} onChange={e => setForm(f => ({ ...f, partnerId: e.target.value }))}><option value="">—</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.code} – {s.name}</option>)}</select></label>}
           <label>Giá lệch %<QtyInput style={{ width: 80 }} value={form.pricePercent} onChange={e => setForm(f => ({ ...f, pricePercent: e.target.value }))} /></label>
-          <label>Giá lệch tuyệt đối<input style={{ width: 110 }} value={form.priceAbsolute} onChange={e => setForm(f => ({ ...f, priceAbsolute: e.target.value }))} /></label>
+          <label>Giá lệch tuyệt đối<MoneyInput style={{ width: 110 }} value={form.priceAbsolute} onChange={e => setForm(f => ({ ...f, priceAbsolute: e.target.value }))} /></label>
           <label>SL lệch %<QtyInput style={{ width: 80 }} value={form.quantityPercent} onChange={e => setForm(f => ({ ...f, quantityPercent: e.target.value }))} /></label>
           <label>Hiệu lực từ<input type="date" value={form.effectiveFrom} onChange={e => setForm(f => ({ ...f, effectiveFrom: e.target.value }))} /></label>
           <label style={{ flex: 1 }}>Ghi chú<input value={form.note} onChange={e => setForm(f => ({ ...f, note: e.target.value }))} /></label>
