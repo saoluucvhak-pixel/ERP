@@ -19,7 +19,7 @@ Mục tiêu: kế toán trưởng thiết lập ban đầu và rà công thức 
 - Tab **Thiết lập ban đầu**: tám việc theo thứ tự, mỗi việc ghi Đã xong hoặc Chưa xong, còn thiếu gì, và nút đi tới chỗ xử lý. Kỳ kê khai GTGT chọn ngay tại dòng. Tình trạng do máy chủ xét từ dữ liệu, không có ô tự đánh dấu.
 - Hệ thống tài khoản có hai bộ lọc **Có xét nhãn BC**, **Chưa gắn nhãn BC**. Danh sách nhãn cần xét đọc từ chính công thức của mẫu, nên mẫu đổi thì danh sách đổi theo.
 
-**Quy tắc hạch toán mẫu** (Thiết lập → Hạch toán tự động, mục thu gọn): xem bút toán của từng nghiệp vụ thu, chi và chạy bộ tình huống mẫu, thấy từng tình huống đạt hay không. Chỉ xem và thử, không có màn tạo quy tắc.
+**Quy tắc hạch toán mẫu** (Thiết lập → Hạch toán tự động, mục thu gọn ngay dưới phần khai định khoản thu, chi): xem bút toán của từng nghiệp vụ thu, chi và chạy bộ tình huống mẫu, thấy từng tình huống đạt hay không. Chỉ xem và thử, không có màn tạo quy tắc.
 
 ## API
 
@@ -51,4 +51,6 @@ Mục tiêu: kế toán trưởng thiết lập ban đầu và rà công thức 
 | `npm run build` | đạt, gói lớn nhất 218 kB, gói chính 95 kB |
 | E2E | 140 ca: 139 đạt ở lần chạy đủ bộ, 1 ca hỏng (xem dưới) |
 
-Ca E2E hỏng (`v142`, bộ kết chuyển) là lỗi thật của màn: lời "Đã kích hoạt" hiện trước khi bảng tải lại, nên trong chốc lát bộ đã kích hoạt vẫn còn nút Sửa, Xóa. Đã đổi thứ tự (tải lại rồi mới báo). Sau khi sửa chạy lại `v142` bốn lần, `v137` và `widths` một lần, đều đạt; không chạy lại toàn bộ E2E vì chỉ đổi thứ tự hai lệnh ở màn này.
+Bảng trên chạy trên nền main `2cd4ec9`. Sau đó hòa với main `43a21de` (khai định khoản thu, chi) và chạy lại: SQLite 881/881, PostgreSQL 16 881/881, frontend 284/284, lint 0; toàn bộ E2E đạt ở kiểm tra tự động trên GitHub.
+
+Ca E2E hỏng (nay là `v144`, bộ kết chuyển) là lỗi thật của màn: lời "Đã kích hoạt" hiện trước khi bảng tải lại, nên trong chốc lát bộ đã kích hoạt vẫn còn nút Sửa, Xóa. Đã đổi thứ tự (tải lại rồi mới báo). Sau khi sửa chạy lại ca này bốn lần, `v137` và `widths` một lần, đều đạt; không chạy lại toàn bộ E2E vì chỉ đổi thứ tự hai lệnh ở màn này.
