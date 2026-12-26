@@ -29,7 +29,7 @@ test('workbook keeps exact decimal text for numeric cells and escapes text', () 
 })
 
 test('exportText turns ISO dates into dd/MM/yyyy and leaves other text alone', async () => {
-  const { exportText } = await import('./xlsx.ts')
+  const { exportText } = await import('./cells.ts')
   assert.equal(exportText('2026-10-19'), '19/10/2026')
   assert.equal(exportText('2026-10-19T08:00:00Z'), '2026-10-19T08:00:00Z')
   assert.equal(exportText('HĐ 2026-10-19'), 'HĐ 2026-10-19')

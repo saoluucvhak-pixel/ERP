@@ -8,6 +8,7 @@ import type { Info } from './done'
 import { addMoney, formatDate, formatMoney, today } from './money'
 import { useFresh } from './fresh'
 import { who } from './approval'
+import { useDraftGuard, useUnsavedGuard } from './unsaved'
 
 interface Totals { employees: number; gross: string; socialInsurance: string; healthInsurance: string; unemploymentInsurance: string; personalIncomeTax: string; otherDeduction: string; net: string; employerContributions: string }
 interface ImportResult {
@@ -32,6 +33,7 @@ export function PayrollView() {
   const sheets = view?.sheets ?? [], summary = view?.summary ?? [], summaryDenied = view !== null && view.summary === null
   const [unpaid, setUnpaid] = useState(0)
   const { busy, error, run } = useAction()
+  useUnsavedGuard(!!file && result?.outcome !== 'CREATED' && result?.outcome !== 'DUPLICATE')   // đã chọn tệp nhưng chưa nhập
 
   const load = useCallback(() => run(() => fetchView(async () => ({
     sheets: await get<Sheet[]>(`/payroll/sheets?from=${from}&to=${to}`),
@@ -129,6 +131,7 @@ function PayrollPayable({ onCount }: { onCount?: (n: number) => void }) {
   useEffect(() => { load() }, [load])
   const free = rows.filter(r => !r.paymentOrderNumber)
   const chosen = free.filter(r => pick.has(r.journalLineId))   // chỉ các khoản đang hiện và còn tự do; khoản đã có lệnh ở máy khác bị loại khi tải lại
+  useUnsavedGuard(chosen.length > 0)
   // Chọn hết chỉ khi mọi ID còn tự do đều đang được chọn (không so số lượng: danh sách có thể đã đổi người).
   const allPicked = free.length > 0 && free.every(r => pick.has(r.journalLineId))
   return (
@@ -165,6 +168,7 @@ function ExchangeKeys() {
   const [keyId, setKeyId] = useState('')
   const [issued, setIssued] = useState<{ sourceSystem: string; keyId: string; secretBase64: string } | null>(null)
   const { busy, error, run } = useAction()
+  const [, markSaved] = useDraftGuard([source, keyId])
   const load = useCallback(() => get<KeyRow[]>('/exchange/keys').then(setKeys).catch(() => setKeys(null)), [])
   useEffect(() => { load() }, [load])
   if (keys === null) return null
@@ -178,7 +182,7 @@ function ExchangeKeys() {
         <label>Mã hệ thống nguồn <input value={source} onChange={e => setSource(e.target.value.toUpperCase())} placeholder="VD: HRM" /></label>
         <label>Mã khóa <input value={keyId} onChange={e => setKeyId(e.target.value)} placeholder="VD: 2026-01" /></label>
         <button disabled={busy || !source || !keyId} onClick={() => run(async () => {
-          setIssued(await post('/exchange/keys', { sourceSystem: source, keyId })); setKeyId(''); await load()
+          setIssued(await post('/exchange/keys', { sourceSystem: source, keyId })); setKeyId(''); markSaved([source, '']); await load()
         })}>Tạo khóa</button>
       </div>
       {keys.some(k => k.exposed) && <div className="msg error">Có khóa đang dùng mà bí mật đã bị lộ (lưu nhầm vào dữ liệu chống gửi trùng ở bản cũ). Bấm <strong>Cấp lại</strong> cho từng khóa,

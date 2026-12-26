@@ -323,6 +323,30 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
     }
 
     /// <summary>
+    /// Phiếu kho nghi trùng với nội dung sắp lưu: cùng loại, kho, đối tượng, cùng mặt hàng, ngày hạch toán cách nhau không quá <see cref="VoucherSuspects.Days"/> ngày.
+    /// Phiếu nhập có giá trị thì so tổng giá trị; phiếu xuất, chuyển kho, nhập chờ hóa đơn chưa có tiền nên so số lượng từng mặt hàng. Chỉ để nhắc, không chặn.
+    /// </summary>
+    public async Task<IReadOnlyList<DocumentSuspect>> SuspectsAsync(SessionContext ctx, StockDocumentInput input, Guid? excludeId = null)
+    {
+        ctx.Require(Permissions.StockDocument);
+        if (input.Lines.Count == 0) return [];
+        var (from, to) = (input.PostingDate.AddDays(-VoucherSuspects.Days), input.PostingDate.AddDays(VoucherSuspects.Days));
+        var near = await db.StockDocuments.AsNoTracking().Include(d => d.Lines)
+            .Where(d => d.CompanyId == ctx.CompanyId && d.Type == input.Type && d.WarehouseId == input.WarehouseId && d.ToWarehouseId == input.ToWarehouseId && d.PartnerId == input.PartnerId
+                && d.PostingDate >= from && d.PostingDate <= to && (d.Status == StockDocumentStatus.Draft || d.Status == StockDocumentStatus.Posted) && d.ReversesDocumentId == null && d.Id != excludeId)
+            .ToListAsync();
+        var value = input.Lines.Sum(l => l.Amount ?? 0);
+        var items = input.Lines.GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+        bool Same(StockDocument d)
+        {
+            var other = d.Lines.GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+            return other.Count == items.Count && d.Lines.Sum(l => l.Amount ?? 0) == value && items.All(i => other.TryGetValue(i.Key, out var q) && (value != 0 || q == i.Value));
+        }
+        return near.Where(Same).OrderBy(d => Math.Abs(d.PostingDate.DayNumber - input.PostingDate.DayNumber)).ThenBy(d => d.Number).Take(VoucherSuspects.Max)
+            .Select(d => new DocumentSuspect(d.Id, d.Number, d.PostingDate, d.Description, d.Status.ToString(), value == 0 ? null : value)).ToList();
+    }
+
+    /// <summary>
     /// Sửa phiếu kho nháp đúng ID và số phiếu; hạn mức đơn hàng tính theo chênh lệch vì loại chính phiếu này ra. Phiếu do phân hệ khác lập, hoặc đang làm nguồn cho hóa đơn nháp,
     /// phải sửa ở nơi lập. Người sửa thành người lập để kiểm soát hai người không bị lách.
     /// </summary>
@@ -950,12 +974,16 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
     /// Các phiếu đã xuất hẳn hàng của những phiếu nhập này, theo hàng qua mọi lần chuyển kho. Phiếu chờ tính giá tháng cũng tính là đã xuất:
     /// dùng để chặn thao tác, nên hàng đã rời kho là đủ, không đợi có giá.
     /// </summary>
-    internal async Task<HashSet<Guid>> IssuingDocumentsAsync(Guid companyId, IReadOnlyCollection<Guid> receiptDocumentIds)
+    /// <param name="until">Chỉ cần biết hàng có vào một trong các phiếu này không: gặp phiếu đầu tiên thì dừng, khỏi theo hết mọi lô.</param>
+    internal async Task<HashSet<Guid>> IssuingDocumentsAsync(Guid companyId, IReadOnlyCollection<Guid> receiptDocumentIds, IReadOnlySet<Guid>? until = null)
     {
         var lots = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == companyId && receiptDocumentIds.Contains(m.DocumentId) && m.Quantity > 0 && m.ReversesMovementId == null).ToListAsync();
         var documents = new HashSet<Guid>();
         foreach (var lot in lots)
+        {
             documents.UnionWith((await TraceAsync(companyId, lot, lot.Quantity, lot.Sequence, null)).Issued.Select(x => x.Movement.DocumentId));
+            if (until is not null && documents.Overlaps(until)) break;
+        }
         return documents;
     }
 

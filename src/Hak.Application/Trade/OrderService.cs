@@ -1,3 +1,4 @@
+using Hak.Application.Accounting;
 using Hak.Application.Audit;
 using Hak.Application.Common;
 using Hak.Application.Cycles;
@@ -54,6 +55,26 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
             await db.SaveChangesAsync();
             return order;
         });
+    }
+
+    /// <summary>Đơn còn hiệu lực (nháp, đã xác nhận) giống đơn sắp lưu: cùng chiều, đối tượng, loại tiền, mặt hàng, ngày đơn gần nhau và cùng giá trị (đơn chưa có giá thì cùng số lượng từng mặt hàng). Chỉ để nhắc.</summary>
+    public async Task<IReadOnlyList<DocumentSuspect>> SuspectsAsync(SessionContext ctx, OrderInput input, Guid? excludeId = null)
+    {
+        ctx.Require(Permissions.InvoiceDocument);
+        var lines = (await BuildAsync(ctx, input, excludeId)).Lines;   // cùng điều kiện với lúc lưu: đơn không lưu được thì báo lỗi đó, không hỏi nghi trùng
+        var value = Value(lines);
+        var quantities = Quantities(lines);
+        var (from, to) = (input.OrderDate.AddDays(-VoucherSuspects.Days), input.OrderDate.AddDays(VoucherSuspects.Days));
+        var near = await db.TradeOrders.AsNoTracking().Include(o => o.Lines)
+            .Where(o => o.CompanyId == ctx.CompanyId && o.Kind == input.Kind && o.PartnerId == input.PartnerId && o.Currency == input.Currency && o.Id != excludeId
+                && o.OrderDate >= from && o.OrderDate <= to && (o.Status == OrderStatus.Draft || o.Status == OrderStatus.Confirmed))
+            .ToListAsync();
+        return near.Where(o => Value(o.Lines) == value && Quantities(o.Lines) is var q && q.Keys.ToHashSet().SetEquals(quantities.Keys) && (value != 0 || q.All(x => quantities[x.Key] == x.Value)))
+            .OrderBy(o => Math.Abs(o.OrderDate.DayNumber - input.OrderDate.DayNumber)).ThenBy(o => o.Number).Take(VoucherSuspects.Max)
+            .Select(o => new DocumentSuspect(o.Id, o.Number, o.OrderDate, o.Description, o.Status.ToString(), value == 0 ? null : value)).ToList();
+
+        static decimal Value(IEnumerable<TradeOrderLine> ls) => ls.Sum(l => l.Quantity * l.UnitPrice * (100 - (l.DiscountPercent ?? 0)) / 100);
+        static Dictionary<Guid, decimal> Quantities(IEnumerable<TradeOrderLine> ls) => ls.GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
     }
 
     /// <summary>

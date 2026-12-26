@@ -6,6 +6,7 @@ import { useAction, useCatalog } from './hooks'
 import { navStore } from './nav'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, parseRate, today } from './money'
+import { MoneyInput } from './MoneyInput'
 import { useFresh } from './fresh'
 import { useUnsavedGuard } from './unsaved'
 import { Who, who } from './approval'
@@ -215,7 +216,7 @@ function NewLoan({ accounts, partners, onDone }: { accounts: ReturnType<typeof u
         <label>TK chi phí lãi <AccountSelect accounts={accounts} value={f.interestExpenseAccountId} onChange={v => set('interestExpenseAccountId', v)} ariaLabel="TK chi phí lãi" /></label>
         <label>TK lãi phải trả <AccountSelect accounts={accounts} value={f.accruedInterestAccountId} onChange={v => set('accruedInterestAccountId', v)} ariaLabel="TK lãi phải trả" /></label>
         <label>Loại tiền (để trống = VND) <input value={f.currency} onChange={e => set('currency', e.target.value.toUpperCase())} maxLength={3} /></label>
-        <label>Hạn mức / số tiền vay <input inputMode="decimal" value={f.contractAmount} onChange={e => set('contractAmount', e.target.value)} /></label>
+        <label>Hạn mức / số tiền vay <MoneyInput value={f.contractAmount} onChange={e => set('contractAmount', e.target.value)} /></label>
         <label>Ngày bắt đầu <input type="date" value={f.startDate} onChange={e => set('startDate', e.target.value)} /></label>
         <label>Ngày đáo hạn <input type="date" value={f.maturityDate} onChange={e => set('maturityDate', e.target.value)} /></label>
         <label>Lãi suất %/năm <QtyInput inputMode="decimal" value={f.annualRatePercent} onChange={e => set('annualRatePercent', e.target.value)} /></label>
@@ -269,8 +270,8 @@ function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }
       </div>
       <div className="scroll"><table className="grid"><thead><tr><th>Ngày đến hạn</th><th className="num">Nợ gốc</th><th className="num">Lãi</th><th className="num">Cộng</th><th className="num">Gốc còn phải trả</th><th>Trạng thái</th></tr></thead>
         <tbody>{shown.map((r, i) => <tr key={r.id ?? i}><td>{formatDate(r.dueDate)}</td>
-          <td className="num">{draft ? <input aria-label={`Gốc kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.principalDue} onChange={e => change(i, { principalDue: e.target.value })} /> : formatMoney(r.principalDue)}</td>
-          <td className="num">{draft ? <input aria-label={`Lãi kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.interestDue} onChange={e => change(i, { interestDue: e.target.value })} /> : formatMoney(r.interestDue)}</td>
+          <td className="num">{draft ? <MoneyInput aria-label={`Gốc kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.principalDue} onChange={e => change(i, { principalDue: e.target.value })} /> : formatMoney(r.principalDue)}</td>
+          <td className="num">{draft ? <MoneyInput aria-label={`Lãi kỳ ${i + 1}`} style={{ width: 130, textAlign: 'right' }} value={r.interestDue} onChange={e => change(i, { interestDue: e.target.value })} /> : formatMoney(r.interestDue)}</td>
           <td className="num">{formatMoney(addMoney([exact(r.principalDue), exact(r.interestDue)]))}</td>
           <td className="num">{r.principalOpen != null ? formatMoney(r.principalOpen) : ''}</td>
           <td style={{ color: r.status === 'Overdue' ? 'var(--danger)' : undefined }}>{draft ? edited ? 'Xem trước, đã sửa tay' : 'Bản xem trước' : r.status ? SCHEDULE_VI[r.status] : ''}</td></tr>)}

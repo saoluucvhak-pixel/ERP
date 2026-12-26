@@ -2,7 +2,7 @@ using Hak.Application.Production;
 
 namespace Hak.Api;
 
-public sealed record ProductionRunRequest(Guid CostObjectId, Guid PeriodId, decimal ClosingWip, string? Note, string? Fingerprint = null);
+public sealed record ProductionRunRequest(Guid CostObjectId, Guid PeriodId, decimal ClosingWip, string? Note, string? Fingerprint = null, OverheadCapacityInput? Capacity = null);
 
 public sealed record BomRequest(IReadOnlyList<BomLineInput> Lines, string? Note);
 public sealed record WorkCenterRequest(Guid? Id, string Code, string Name, decimal LaborRatePerHour, decimal OverheadRatePerHour, bool IsActive = true);
@@ -22,9 +22,9 @@ public static class ProductionEndpoints
             Results.Ok(await s.CreateCostObjectAsync(await http.SessionAsync(), input)));
         api.MapGet("/cost-runs", async (HttpContext http, ProductionCostService s) => Results.Ok(await s.RunsAsync(await http.SessionAsync())));
         api.MapPost("/cost-runs/preview", async (HttpContext http, ProductionRunRequest r, ProductionCostService s) =>
-            Results.Ok(await s.PreviewAsync(await http.SessionAsync(), r.CostObjectId, r.PeriodId, r.ClosingWip)));
+            Results.Ok(await s.PreviewAsync(await http.SessionAsync(), r.CostObjectId, r.PeriodId, r.ClosingWip, r.Capacity)));
         api.MapPost("/cost-runs", async (HttpContext http, ProductionRunRequest r, ProductionCostService s) =>
-            Results.Ok(await s.RunAsync(await http.SessionAsync(), r.CostObjectId, r.PeriodId, r.ClosingWip, r.Note ?? "", Seen.Require(r.Fingerprint))));
+            Results.Ok(await s.RunAsync(await http.SessionAsync(), r.CostObjectId, r.PeriodId, r.ClosingWip, r.Note ?? "", Seen.Require(r.Fingerprint), r.Capacity)));
         // Chu trình sản xuất: định mức, tổ xưởng, lệnh sản xuất.
         api.MapGet("/boms", async (HttpContext http, ProductionOrderService s) => Results.Ok(await s.BomsAsync(await http.SessionAsync())));
         api.MapPut("/boms/{itemId:guid}", async (HttpContext http, Guid itemId, BomRequest r, ProductionOrderService s) => Results.Ok(await s.SaveBomAsync(await http.SessionAsync(), itemId, r.Lines, r.Note)));

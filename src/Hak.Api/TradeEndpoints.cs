@@ -87,6 +87,9 @@ public static class TradeEndpoints
             return Results.Ok(result);
         });
         api.MapPost("/invoices", async (HttpContext http, InvoiceInput r, InvoiceService s) => Results.Ok(Dto(await s.CreateAsync(await http.SessionAsync(), r))));
+        // Hỏi trước khi lưu: có hóa đơn nào cùng nội dung chưa (không ghi gì).
+        api.MapPost("/invoices/suspects", async (HttpContext http, InvoiceInput r, InvoiceService s, Guid? excludeId) =>
+            Results.Ok(await s.SuspectsAsync(await http.SessionAsync(), r, excludeId)));
         api.MapPut("/invoices/{id:guid}", async (HttpContext http, Guid id, long rowVersion, InvoiceInput r, InvoiceService s) => Results.Ok(Dto(await s.UpdateDraftAsync(await http.SessionAsync(), id, rowVersion, r))));
         api.MapGet("/invoices/{id:guid}", async (HttpContext http, Guid id, HakDbContext db) =>
         {
@@ -118,6 +121,8 @@ public static class TradeEndpoints
         api.MapGet("/invoices/{id:guid}/return-options", async (HttpContext http, Guid id, InvoiceService s) => Results.Ok(await s.ReturnOptionsAsync(await http.SessionAsync(), id)));
         api.MapPut("/invoices/adjustments/{id:guid}", async (HttpContext http, Guid id, long rowVersion, AdjustmentRequest r, InvoiceService s) => Results.Ok(Dto(await s.UpdateAdjustmentDraftAsync(await http.SessionAsync(), id, rowVersion,
             new AdjustmentInput(r.OriginalInvoiceId, r.Purpose, r.InvoiceSeries, r.InvoiceNo, r.InvoiceDate, r.PostingDate, r.Description, r.Lines, r.DiscountKind, AdjustmentReason: r.AdjustmentReason)))));
+        api.MapPost("/invoices/adjustments/suspects", async (HttpContext http, AdjustmentRequest r, InvoiceService s) => Results.Ok(await s.AdjustmentSuspectsAsync(await http.SessionAsync(),
+            new AdjustmentInput(r.OriginalInvoiceId, r.Purpose, r.InvoiceSeries, r.InvoiceNo, r.InvoiceDate, r.PostingDate, r.Description, r.Lines, r.DiscountKind, AdjustmentReason: r.AdjustmentReason))));
         api.MapPost("/invoices/adjustments", async (HttpContext http, AdjustmentRequest r, InvoiceService s) => Results.Ok(Dto(await s.CreateAdjustmentAsync(await http.SessionAsync(),
             new AdjustmentInput(r.OriginalInvoiceId, r.Purpose, r.InvoiceSeries, r.InvoiceNo, r.InvoiceDate, r.PostingDate, r.Description, r.Lines, r.DiscountKind, AdjustmentReason: r.AdjustmentReason)))));
         api.MapGet("/orders", async (HttpContext http, HakDbContext db, InvoiceKind? kind, OrderStatus? status, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "from")] DateOnly? dateFrom, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "to")] DateOnly? dateTo, string? search, int? page, int? pageSize) =>
@@ -138,6 +143,7 @@ public static class TradeEndpoints
             return Results.Ok(OrderDto(await db.TradeOrders.AsNoTracking().Include(o => o.Lines).FirstOrDefaultAsync(o => o.Id == id && o.CompanyId == ctx.CompanyId)
                                        ?? throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.NotFound, "Đơn hàng không tồn tại.")));
         });
+        api.MapPost("/orders/suspects", async (HttpContext http, OrderInput r, OrderService s, Guid? excludeId) => Results.Ok(await s.SuspectsAsync(await http.SessionAsync(), r, excludeId)));
         api.MapPut("/orders/{id:guid}", async (HttpContext http, Guid id, long rowVersion, OrderInput r, OrderService s) => Results.Ok(OrderDto(await s.UpdateDraftAsync(await http.SessionAsync(), id, rowVersion, r))));
         api.MapPost("/orders/{id:guid}/recall", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, OrderService s) => Results.Ok(OrderDto(await s.RecallAsync(await http.SessionAsync(), id, r.Reason, rowVersion))));
         api.MapPost("/orders", async (HttpContext http, OrderInput r, OrderService s) =>

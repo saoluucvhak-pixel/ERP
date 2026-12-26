@@ -8,7 +8,9 @@ import { navStore } from './nav'
 import { STATUS_VI, TYPE_VI } from './labels'
 import { useAction, useCatalog } from './hooks'
 import { voucherLink } from './done'
-import { useUnsavedWhenChanged } from './unsaved'
+import { confirmDiscard, useDraftGuard } from './unsaved'
+import { MoneyInput } from './MoneyInput'
+import { useFormShortcuts } from './shortcuts'
 import { attachedCount, addMoney, daysBefore, formatDate, formatMoney, parseMoney, today } from './money'
 import { who } from './approval'
 import { enterMoves } from './enternav'
@@ -52,7 +54,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
   const [attached, setAttached] = useState(voucher?.attachedCount?.toString() ?? '')
   const [mainAccountId, setMainAccountId] = useState(voucher?.mainAccountId ?? '')
   const [lines, setLines] = useState<DocLine[]>(voucher ? linesOf(voucher) : [blank()])
-  useUnsavedWhenChanged([type, event, date, description, partnerId, cpName, cpUnit, attached, mainAccountId, lines], !!voucher)   // phiếu đang sửa do màn gọi quản lý
+  const [dirty, markSaved] = useDraftGuard([type, event, date, description, partnerId, cpName, cpUnit, attached, mainAccountId, lines])
   const [created, setCreated] = useState<Voucher | null>(null)
   const [balance, setBalance] = useState<string | null>(null)
   const [recent, setRecent] = useState<Voucher[]>([])
@@ -114,8 +116,19 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
     if (voucher) { await put(`/documents/${voucher.id}?rowVersion=${voucher.rowVersion}`, body); onDone?.(); return }
     const v = await post<Voucher>('/documents', body)
     setCreated(v)
-    setLines([blank()]); setAttached('')
+    const ls = [blank()]
+    setLines(ls); setAttached(''); markSaved([type, event, date, description, partnerId, cpName, cpUnit, '', mainAccountId, ls])
   })
+
+  /** Đang sửa phiếu: đóng màn sửa. Đang lập mới: bỏ nội dung vừa nhập, giữ loại chứng từ, ngày và quỹ. */
+  const close = async () => {
+    if (!onDone && !dirty || !await confirmDiscard(dirty)) return
+    if (onDone) { onDone(); return }
+    const ls = [blank()]
+    setDescription(''); setPartnerId(''); setCpName(''); setCpUnit(''); setAttached(''); setLines(ls); markSaved([type, event, date, '', '', '', '', '', mainAccountId, ls])
+  }
+  const addLine = () => setLines(ls => [...ls, blank()])
+  useFormShortcuts({ save, addLine, close, busy })
 
   // Khoản công nợ dán theo số chứng từ: chỉ nhận khoản còn mở đúng đối tượng, số trùng nhiều khoản thì không đoán.
   const pasteColumns = useMemo<PasteColumn[]>(() => [
@@ -131,7 +144,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
 
   return (
     <>
-      <div className="toolbar"><h2>{voucher ? `Sửa ${TYPE_VI[voucher.voucherType]} ${voucher.number}` : 'Thu / Chi tiền'}</h2>{onDone && <button onClick={onDone}>Đóng</button>}<button className="primary" onClick={save} disabled={busy}>Lưu nháp</button></div>
+      <div className="toolbar"><h2>{voucher ? `Sửa ${TYPE_VI[voucher.voucherType]} ${voucher.number}` : 'Thu / Chi tiền'}</h2>{onDone && <button onClick={close} disabled={busy}>Đóng</button>}<button className="primary" title="Phím tắt Ctrl+S" onClick={save} disabled={busy}>Lưu nháp</button></div>
       <FlowStrip steps={[
         { label: 'Lập phiếu thu / chi (nháp)', journal: false, count: 'theo quy tắc định khoản' },
         { label: `Gửi duyệt → duyệt (${who()})`, journal: false, screen: 'vouchers', count: 'màn Chứng từ' },
@@ -173,8 +186,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
             {lines.map((l, i) => (
               <tr key={i}>
                 <td>{i + 1}</td>
-                <td><input className="num" aria-label="Số tiền" value={l.amount} onChange={e => upd(i, { amount: e.target.value })}
-                  onBlur={() => { const p = parseMoney(l.amount); if (p) upd(i, { amount: formatMoney(p) }) }} /></td>
+                <td><MoneyInput aria-label="Số tiền" value={l.amount} onChange={e => upd(i, { amount: e.target.value })} /></td>
                 {ev.needsCounter && <td><AccountSelect accounts={accounts} value={l.counterAccountId} onChange={id => upd(i, { counterAccountId: id })}
                   filter={a => (event === 'INTERNAL_TRANSFER' ? a.cashKind !== 'None' : a.cashKind === 'None')} ariaLabel="TK đối ứng" /></td>}
                 {ev.needsPartner && <td>
@@ -190,7 +202,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
             ))}
           </tbody>
         </table></div>
-        <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, blank()])}>+ Thêm dòng</button>
+        <button style={{ marginTop: 8 }} title="Phím tắt Insert" onClick={addLine}>+ Thêm dòng</button>
         <PasteLines key={`${type}|${event}`} columns={pasteColumns} disabled={busy || (ev.needsPartner && !!partnerId && !openReady)} onUndo={() => setLines(undo.current)} onAdd={rows => { undo.current = lines
           setLines(ls => [...ls.filter(l => l.amount.trim() || l.counterAccountId || l.settle), ...rows.map(r => ({ ...blank(), amount: r.cells.amount.value, counterAccountId: r.cells.account?.value ?? '', settle: r.cells.item?.value ?? '', description: r.cells.note.value }))]) }} />
         {ev.needsPartner && openReady && openItems.some(o => !lines.some(l => l.settle === o.journalLineId)) && <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => setLines(ls => addOpenItems(ls, openItems, x => ({ ...blank(), ...x })))}>+ Thêm mọi khoản còn mở ({openItems.length})</button>}

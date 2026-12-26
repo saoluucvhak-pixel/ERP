@@ -92,6 +92,7 @@ public static class ServiceRegistration
         services.AddScoped<Hak.Application.Advances.CashCountService>();
         services.AddScoped<VatService>();
         services.AddScoped<VatOffsetService>();
+        services.AddScoped<Hak.Application.Rules.YearResultTransferService>();
         services.AddScoped<TaxObligationService>();
         services.AddScoped<CitService>();
         services.AddScoped<PitService>();

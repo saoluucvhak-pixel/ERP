@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { get, post } from './api'
 import { askText } from './ask'
-import { ErrorBox, ExportButton, FlowStrip, Modal } from './common'
+import { ErrorBox, ExportButton, FlowStrip, Modal, ModalClose } from './common'
 import { useAction } from './hooks'
 import { navStore } from './nav'
 import { focusRowProps, useOpenTarget, useSourceRef } from './opentarget'
@@ -10,6 +10,9 @@ import type { Order } from './Orders'
 import { ServiceProgress } from './ServiceProgress'
 import { who } from './approval'
 import { QtyInput } from './QtyInput'
+import { DraftTotalsLine } from './DraftTotalsLine'
+import { draftTotals } from './linetotals'
+import { useOpenGuard } from './unsaved'
 
 type AStatus = 'Requested' | 'Approved' | 'Rejected' | 'Cancelled'
 const STATUS_VI: Record<AStatus, string> = { Requested: 'Chờ xác nhận', Approved: 'Đã xác nhận', Rejected: 'Từ chối', Cancelled: 'Đã hủy' }
@@ -47,6 +50,9 @@ export function ServiceAcceptancesView() {
   const isService = (id: string) => items.find(i => i.id === id)?.isService
   const serviceOrders = useMemo(() => orders.filter(o => o.lines.some(l => isService(l.itemId))), [orders, items]) // eslint-disable-line react-hooks/exhaustive-deps
   const order = form ? orders.find(o => o.id === form.orderId) : undefined
+  const dirty = useOpenGuard(form, form ? 'new' : null)
+  // Cách tính như lúc lập hóa đơn từ đơn hàng: đơn giá, chiết khấu, thuế suất của dòng đơn, tiền đồng và yên không có số lẻ.
+  const totals = form && order ? draftTotals(order.lines.filter(l => isService(l.itemId) && form.v[l.lineNo]?.trim()).map(l => ({ quantity: parseMoney(form.v[l.lineNo]), price: l.unitPrice, discount: l.discountPercent ?? '0', tax: l.vatRate ?? '0', unit: items.find(i => i.id === l.itemId)?.unit })), order.currency && order.currency !== 'JPY' ? 2 : 0) : null
   const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load() })
   const save = () => run(async () => {
     if (!form || !order) { setError(new Error('Chọn đơn hàng.')); return }
@@ -108,8 +114,8 @@ export function ServiceAcceptancesView() {
         </>}
       </section>
       </>}
-      {form && <Modal title="Lập biên bản nghiệm thu dịch vụ" onClose={() => setForm(null)} busy={busy}
-        footer={<><button onClick={() => setForm(null)}>Đóng</button><button className="primary" disabled={busy || !form.orderId} onClick={save}>Lưu</button></>}>
+      {form && <Modal title="Lập biên bản nghiệm thu dịch vụ" onClose={() => setForm(null)} busy={busy} dirty={dirty}
+        footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy || !form.orderId} onClick={save}>Lưu</button></>}>
         <div className="form-row">
           <label>Đơn hàng (đã xác nhận, có dịch vụ)<select value={form.orderId} onChange={e => setForm({ ...form, orderId: e.target.value, v: {} })}><option value="">— chọn —</option>
             {serviceOrders.map(o => <option key={o.id} value={o.id}>{o.number} – {o.description}</option>)}</select></label>
@@ -119,6 +125,7 @@ export function ServiceAcceptancesView() {
         {order && <table className="grid"><thead><tr><th>Dòng</th><th>Dịch vụ</th><th className="num">Đặt</th><th className="num">Số lượng nghiệm thu lần này</th></tr></thead>
           <tbody>{order.lines.filter(l => isService(l.itemId)).map(l => { const it = items.find(i => i.id === l.itemId); return <tr key={l.lineNo}><td>{l.lineNo}</td><td>{it?.code} – {it?.name}</td><td className="num">{formatMoney(l.quantity)} {it?.unit}</td>
             <td className="num"><QtyInput inputMode="decimal" aria-label={`Số lượng nghiệm thu dòng ${l.lineNo}`} value={form.v[l.lineNo] ?? ''} onChange={e => setForm({ ...form, v: { ...form.v, [l.lineNo]: e.target.value } })} /></td></tr> })}</tbody></table>}
+        {order && totals && <DraftTotalsLine totals={totals} currency={order.currency} />}
         <p className="muted">Số nghiệm thu mỗi dòng cộng dồn không vượt số lượng đặt (cộng dung sai của đơn). Biên bản được {who()} xác nhận rồi mới lập được hóa đơn.</p>
       </Modal>}
     </>

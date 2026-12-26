@@ -2,8 +2,7 @@
 // Money stays a decimal string up to the file: numeric cells carry the exact decimal text in <v>, which Excel reads with a
 // dot decimal separator whatever the Windows locale (a CSV would be misread under Vietnamese settings).
 
-export type Cell = string | null | undefined
-export interface Column { header: string; numeric?: boolean; width?: number }
+import { ISO_DATE, exportText, type Cell, type Column, type Section } from './cells.ts'
 
 const enc = new TextEncoder()
 
@@ -35,13 +34,6 @@ function colName(i: number): string {
 }
 
 const NUM = /^-?\d+(\.\d+)?$/
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
-
-/** Ngày ISO (yyyy-MM-dd) xuất ra Excel theo cách đọc của người dùng: dd/MM/yyyy. */
-export function exportText(v: string): string {
-  const m = ISO_DATE.exec(v)
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : v
-}
 
 /** Số ngày của Excel (hệ 1900) cho yyyy-MM-dd hoặc dd/MM/yyyy có thật; null nếu không phải một ngày. Tính theo UTC nên không lệch vì múi giờ. */
 function dateSerial(v: string): number | null {
@@ -121,9 +113,6 @@ function dataSheet(st: Styles, columns: Column[], rows: Cell[][], w: number[], d
     `<sheetData><row r="1">${columns.map((c, i) => textCell(`${colName(i)}1`, c.header, head)).join('')}</row>${body}</sheetData>` +
     (filter ? `<autoFilter ref="A1:${colName(columns.length - 1)}${rows.length + 1}"/>` : '') + '</worksheet>'
 }
-
-/** Bảng phụ đi kèm bảng chính: một trang dữ liệu riêng trong Excel, một bảng riêng ở bản in. */
-export interface Section { name: string; columns: Column[]; rows: Cell[][]; totals?: Cell[][] }
 
 export interface ReportInfo {
   company: string; taxCode?: string | null; title: string; subtitle?: string

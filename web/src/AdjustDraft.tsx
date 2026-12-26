@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { get, put } from './api'
-import { ErrorBox, Modal } from './common'
+import { ErrorBox, Modal, ModalClose } from './common'
 import { useAction } from './hooks'
 import { formatMoney, parseMoney } from './money'
+import { MoneyInput } from './MoneyInput'
 import { QtyInput } from './QtyInput'
 import { useDraftGuard } from './unsaved'
 
@@ -17,7 +18,7 @@ export function AdjustDraft({ id, onDone }: { id: string; onDone: (msg?: string)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [values, setValues] = useState<Record<number, string>>({})
   const { busy, error, run } = useAction()
-  const [, markSaved] = useDraftGuard([draft, values])
+  const [dirty, markSaved] = useDraftGuard([draft, values])
   useEffect(() => { run(async () => {
     const d = await get<Draft>(`/invoices/${id}`)
     if (d.status !== 'Draft') throw new Error(`Hóa đơn ${d.number} không còn là nháp. Tải lại danh sách rồi thử lại.`)
@@ -38,8 +39,8 @@ export function AdjustDraft({ id, onDone }: { id: string; onDone: (msg?: string)
       invoiceDate: draft.invoiceDate, postingDate: draft.postingDate, description: draft.description, lines })
     onDone(`Đã lưu sửa đổi ${saved.number} (Nháp): ${formatMoney(saved.total)} + thuế ${formatMoney(saved.vat)}.`)
   })
-  return <Modal title={draft ? `Sửa hóa đơn ${TITLE[draft.purpose]} ${draft.number}` : 'Sửa hóa đơn điều chỉnh'} onClose={() => onDone()} busy={busy}
-    footer={<><button onClick={() => onDone()}>Đóng</button><button className="primary" disabled={busy || !draft} onClick={save}>Lưu sửa đổi</button></>}>
+  return <Modal title={draft ? `Sửa hóa đơn ${TITLE[draft.purpose]} ${draft.number}` : 'Sửa hóa đơn điều chỉnh'} onClose={() => onDone()} busy={busy} dirty={dirty}
+    footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy || !draft} onClick={save}>Lưu sửa đổi</button></>}>
     <ErrorBox error={error} />
     {draft && <>
       <div className="form-row">
@@ -57,7 +58,7 @@ export function AdjustDraft({ id, onDone }: { id: string; onDone: (msg?: string)
       <table className="grid"><thead><tr><th>Dòng gốc</th><th>Diễn giải</th><th className="num">{draft.purpose === 'Return' ? 'Số lượng trả lại' : `Số tiền điều chỉnh (${draft.currency ?? 'VND'})`}</th></tr></thead>
         <tbody>{draft.lines.map(l => <tr key={l.lineNo}><td>{l.adjustsLineNo}</td><td>{l.description}</td><td>{draft.purpose === 'Return'
           ? <QtyInput className="num" aria-label={`Số lượng trả dòng ${l.lineNo}`} value={values[l.lineNo] ?? ''} onChange={e => setValues(v => ({ ...v, [l.lineNo]: e.target.value }))} />
-          : <input className="num" aria-label={`Số tiền dòng ${l.lineNo}`} value={values[l.lineNo] ?? ''} onChange={e => setValues(v => ({ ...v, [l.lineNo]: e.target.value }))} />}</td></tr>)}</tbody></table>
+          : <MoneyInput aria-label={`Số tiền dòng ${l.lineNo}`} value={values[l.lineNo] ?? ''} onChange={e => setValues(v => ({ ...v, [l.lineNo]: e.target.value }))} />}</td></tr>)}</tbody></table>
       <p className="muted">{draft.purpose === 'Return' ? 'Đổi số lượng thì phiếu kho trả hàng (còn nháp) đổi theo. Phiếu đã ghi sổ thì không đổi được số lượng ở đây.' : 'Hóa đơn gốc và loại điều chỉnh không đổi được. Cần đổi thì hủy nháp này và lập bản khác.'}</p>
     </>}
   </Modal>

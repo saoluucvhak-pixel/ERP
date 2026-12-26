@@ -136,6 +136,13 @@ export async function confirmedOrder(body) {
 }
 export const labelled = (page, text) => page.locator(`label:has-text("${text}")`).first()
 export const enabledOption = (page, select, text) => page.waitForFunction(([s, t]) => [...document.querySelectorAll(s)].some(x => [...x.options].some(o => o.textContent.includes(t))), [select, text])
+/** Ô chọn vật tư (ItemSelect): gõ để tìm rồi bấm dòng có chữ đó. `text` rỗng: bấm dòng trống để bỏ chọn. */
+export async function chooseItem(page, box, text) {
+  await box.click()
+  if (!text) { await page.locator('.item-list [data-value=""]').click(); return }
+  await box.fill(text)
+  await page.locator('.item-list [role=option]', { hasText: text }).first().click()
+}
 export const optionValue = async (locator, text) => locator.locator('option', { hasText: text }).first().getAttribute('value')
 
 // Bản in và tệp thật: PDF dựng bằng chính Chromium từ trang in của ứng dụng; đặt E2E_OUT=<thư mục> để giữ tệp lại xem.

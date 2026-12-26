@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
-import { ErrorBox, ExportButton, FlowStrip, Modal, PartnerSelect } from './common'
+import { ErrorBox, ExportButton, FlowStrip, Modal, ModalClose, PartnerSelect } from './common'
 import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
-import { formatDate, formatMoney, parseMoney, parseRate, today } from './money'
+import { formatDate, formatMoney, parseMoney, parseRate, subMoney, today } from './money'
 import { QtyInput } from './QtyInput'
+import { MoneyInput } from './MoneyInput'
+import { useOpenGuard } from './unsaved'
 import { useFresh } from './fresh'
 import { RebateAmendments } from './RebateAmendments'
 import { VoidRunDialog } from './VoidRunDialog'
@@ -18,7 +20,7 @@ interface Share { invoiceId: string; number: string; invoiceSeries: string; invo
 interface Statement { snapshotAvailable?: boolean; warning?: string | null; agreementCode: string; agreementName: string; partnerCode: string; partnerName: string; fromDate: string; toDate: string; percent: string; totalSales: string; totalDiscount: string; mode: string
   rows: { no: number; originalSeries: string; originalNo: string; originalDate: string; sales: string; discount: string; adjustmentSeries: string | null; adjustmentNo: string | null; adjustmentDate: string | null; adjustmentVat: string }[] }
 interface Preview { agreementId: string; eligibleSales: string; percent: string; amount: string; nextThreshold: string | null; nextPercent: string | null; settled: boolean; invoices: Share[]; accrued?: string
-  overlaps?: { agreementId: string; code: string; name: string; fromDate: string; toDate: string; settled: boolean; settledAmount: string }[] | null }
+  overlaps?: { agreementId: string; code: string; name: string; fromDate: string; toDate: string; settled: boolean; settledAmount: string }[] | null; warning?: string | null }
 interface ReportRow { partnerId: string; partnerCode: string; partnerName: string; gross: string; onInvoiceTradeDiscount: string; afterSaleTradeDiscount: string; allowance: string; returns: string; increase: string; net: string; paymentDiscount: string }
 interface Report { rows: ReportRow[]; total: ReportRow }
 
@@ -55,6 +57,8 @@ export function DiscountsView() {
   const [voiding, setVoiding] = useState<Agreement | null>(null)
   const [purchasePolicy, setPurchasePolicy] = useState<'RevalueInventory' | 'ReduceCogs'>('RevalueInventory')
   const { busy, error, run } = useAction()
+  const formDirty = useOpenGuard(form, form ? form.id || 'new' : null)
+  const settleDirty = useOpenGuard(settle && [settle.series, settle.no, settle.invoiceDate, settle.postingDate, settle.byVoucher], settle?.a.id ?? null)
   const load = useCallback(() => run(async () => setRows(await get<Agreement[]>(`/discounts/agreements?kind=${kind}`))), [run, kind])
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- tải danh sách khi mở màn / đổi chiều
   useEffect(() => { load() }, [kind])
@@ -147,8 +151,8 @@ export function DiscountsView() {
         <p className="muted">Mọi số là tiền hạch toán, chưa thuế, theo ngày hạch toán hóa đơn. Doanh số thuần = gộp − chiết khấu thương mại (trên hóa đơn và sau bán) − giảm giá − trả lại + điều chỉnh tăng. Chiết khấu thanh toán là khoản tài chính, KHÔNG trừ vào doanh số thuần.</p>
       </>}
 
-      {form && <Modal title={form.id ? `Sửa thỏa thuận ${form.code}` : 'Lập thỏa thuận chiết khấu theo doanh số'} onClose={() => setForm(null)} busy={busy}
-        footer={<><button onClick={() => setForm(null)}>Đóng</button><button className="primary" disabled={busy || !form.partnerId || !form.code.trim() || !form.name.trim()} onClick={save}>Lưu</button></>}>
+      {form && <Modal title={form.id ? `Sửa thỏa thuận ${form.code}` : 'Lập thỏa thuận chiết khấu theo doanh số'} onClose={() => setForm(null)} busy={busy} dirty={formDirty}
+        footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy || !form.partnerId || !form.code.trim() || !form.name.trim()} onClick={save}>Lưu</button></>}>
         <div className="form-row">
           <label>{sales ? 'Khách hàng' : 'Nhà cung cấp'}<PartnerSelect partners={partners} value={form.partnerId} onChange={v => setForm({ ...form, partnerId: v })} /></label>
           <label>Mã<input value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} /></label>
@@ -158,7 +162,7 @@ export function DiscountsView() {
         </div>
         <table className="grid"><thead><tr><th className="num">Doanh số từ (chưa thuế)</th><th className="num">Chiết khấu %</th><th /></tr></thead>
           <tbody>{form.tiers.map((t, i) => <tr key={i}>
-            <td><input className="num" aria-label="Doanh số từ" value={t.threshold} onChange={e => updTier(i, { threshold: e.target.value })} /></td>
+            <td><MoneyInput aria-label="Doanh số từ" value={t.threshold} onChange={e => updTier(i, { threshold: e.target.value })} /></td>
             <td><QtyInput className="num" aria-label="Chiết khấu %" size={6} value={t.percent} onChange={e => updTier(i, { percent: e.target.value })} /></td>
             <td><button aria-label="Xóa bậc" disabled={form.tiers.length === 1} onClick={() => setForm({ ...form, tiers: form.tiers.filter((_, j) => j !== i) })}>✕</button></td></tr>)}</tbody></table>
         <label><input type="checkbox" checked={form.progressive} onChange={e => setForm({ ...form, progressive: e.target.checked })} /> Lũy tiến từng phần (mỗi phần doanh số nhận tỷ lệ của bậc chứa nó); bỏ chọn = hồi tố: bậc đạt áp cho toàn bộ doanh số</label>
@@ -177,9 +181,10 @@ export function DiscountsView() {
           })}>Trích trước…</button>}{!preview.p.settled && Number(preview.p.amount) > 0 &&
           <button className="primary" disabled={busy} onClick={() => setSettle({ a: preview.a, series: '', no: '', byVoucher: false, invoiceDate: preview.a.toDate > today() ? preview.a.toDate : today(), postingDate: preview.a.toDate > today() ? preview.a.toDate : today() })}>Quyết toán…</button>}</>}>
         <p>Doanh số đủ điều kiện <b>{formatMoney(preview.p.eligibleSales)}</b> → bậc <b>{formatMoney(preview.p.percent)}%</b> → chiết khấu <b>{formatMoney(preview.p.amount)}</b>.
-          {preview.p.nextThreshold && <> Còn {formatMoney(String(Number(preview.p.nextThreshold) - Number(preview.p.eligibleSales)))} nữa để lên bậc {formatMoney(preview.p.nextPercent)}%.</>}
+          {preview.p.nextThreshold && <> Còn {formatMoney(subMoney(preview.p.nextThreshold, preview.p.eligibleSales))} nữa để lên bậc {formatMoney(preview.p.nextPercent)}%.</>}
           {Number(preview.p.accrued ?? 0) > 0 && <> Đã trích trước (ghi sổ) <b>{formatMoney(preview.p.accrued!)}</b> — quyết toán sẽ bù trừ, không giảm doanh thu hai lần.</>}
           {preview.p.settled && <> <b>Đã lập quyết toán — xem Tiến độ / Hóa đơn để kiểm tra phần còn thiếu.</b></>}</p>
+        {!preview.p.settled && preview.p.warning && <div className="msg" role="alert">{preview.p.warning}</div>}
         {!preview.p.settled && (preview.p.overlaps?.length ?? 0) > 0 && <div className="msg" role="alert">
           <b>Cùng đối tượng còn thỏa thuận khác có kỳ giao nhau — cùng nguồn doanh số có thể được hưởng nhiều chương trình.</b> Hệ thống không tự cấm (có thể được phép cộng dồn); kiểm tra điều khoản trước khi quyết toán:
           <ul>{preview.p.overlaps!.map(o => <li key={o.agreementId}>{o.code} – {o.name} ({formatDate(o.fromDate)} – {formatDate(o.toDate)}) — {o.settled ? <>đã quyết toán <b>{formatMoney(o.settledAmount)}</b></> : 'chưa quyết toán'}</li>)}</ul></div>}
@@ -226,8 +231,8 @@ export function DiscountsView() {
             <tr><td colSpan={3}><b>Cộng</b></td><td className="num"><b>{formatMoney(statement.totalSales)}</b></td><td className="num"><b>{formatMoney(statement.totalDiscount)}</b></td><td colSpan={2} /></tr></tbody></table></div>
       </Modal>}
 
-      {settle && <Modal title={`Quyết toán ${settle.a.code}`} onClose={() => setSettle(null)} busy={busy}
-        footer={<><button onClick={() => setSettle(null)}>Đóng</button><button className="primary" disabled={busy || (!settle.byVoucher && (!settle.series.trim() || !settle.no.trim()))} onClick={doSettle}>{settle.byVoucher ? 'Lập chứng từ điều chỉnh giảm (nháp)' : 'Sinh hóa đơn điều chỉnh nháp'}</button></>}>
+      {settle && <Modal title={`Quyết toán ${settle.a.code}`} onClose={() => setSettle(null)} busy={busy} dirty={settleDirty}
+        footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy || (!settle.byVoucher && (!settle.series.trim() || !settle.no.trim()))} onClick={doSettle}>{settle.byVoucher ? 'Lập chứng từ điều chỉnh giảm (nháp)' : 'Sinh hóa đơn điều chỉnh nháp'}</button></>}>
         {<div className="form-row"><label><input type="radio" name="settleMode" checked={!settle.byVoucher} onChange={() => setSettle({ ...settle, byVoucher: false })} /> Hóa đơn điều chỉnh giảm (một hóa đơn cho mỗi hóa đơn gốc)</label>
           <label><input type="radio" name="settleMode" checked={settle.byVoucher} onChange={() => setSettle({ ...settle, byVoucher: true })} /> Hạch toán điều chỉnh giảm (một chứng từ kế toán, không phát hành hóa đơn; thuế GTGT không đổi)</label></div>}
         {settle.byVoucher ? <p>{sales ? 'Lập một chứng từ nháp: Nợ giảm trừ doanh thu (vai trò SALES_TRADE_DISCOUNT, chưa ánh xạ thì SALES_DISCOUNT) / Có phải thu của đối tượng.' : 'Lập một chứng từ nháp: Nợ phải trả nhà cung cấp / Có giảm giá vốn hàng mua (vai trò PURCHASE_TRADE_DISCOUNT) — không định giá lại tồn kho.'} Chỉ dùng cho hóa đơn tiền hạch toán. Chứng từ này chỉ xử lý kế toán, chưa hoàn tất hồ sơ hóa đơn/VAT. Khi nhận hóa đơn phải đối chiếu khoản đã ghi nhận để tránh giảm hai lần.</p> : <p>{sales ? 'Hóa đơn điều chỉnh do công ty phát hành: nhập ký hiệu và số đầu tiên; các hóa đơn sau đánh số liên tiếp.' : 'Hóa đơn điều chỉnh do nhà cung cấp phát hành: nhập ký hiệu và số của chứng từ đầu tiên nhận được; các hóa đơn sau đánh số liên tiếp (sửa lại bằng cách hủy quyết toán nếu số thực tế khác).'}</p>}

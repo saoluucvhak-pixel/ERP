@@ -102,6 +102,24 @@ public sealed partial class InvoiceService
             [new StockLineInput(receiptLine.ItemId, quantity, null, grni, $"Trả lại hàng nhập {receipt.Number}", SourceInvoiceId: orig.Id, SourceInvoiceLineNo: originalLineNo)], PartnerId: orig.PartnerId));
     }
 
+    /// <summary>Hóa đơn điều chỉnh tiền giống bản sắp lập: cùng hóa đơn gốc, cùng loại, cùng các dòng gốc với cùng số tiền và ngày gần nhau. Trả hàng không cần hỏi vì mỗi dòng phiếu trả chỉ lập được một lần. Chỉ để nhắc.</summary>
+    public async Task<IReadOnlyList<DocumentSuspect>> AdjustmentSuspectsAsync(SessionContext ctx, AdjustmentInput input)
+    {
+        ctx.Require(Permissions.InvoiceDocument);
+        if (input.Purpose == InvoicePurpose.Return) return [];
+        var draft = (await BuildAdjustmentAsync(ctx, input, null)).Invoice;
+        var lines = Key(draft);
+        var (from, to) = (input.PostingDate.AddDays(-VoucherSuspects.Days), input.PostingDate.AddDays(VoucherSuspects.Days));
+        var near = await db.CommercialInvoices.AsNoTracking().Include(i => i.Lines)
+            .Where(i => i.CompanyId == ctx.CompanyId && i.AdjustsInvoiceId == input.OriginalInvoiceId && i.Purpose == input.Purpose && i.PostingDate >= from && i.PostingDate <= to
+                && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted))
+            .ToListAsync();
+        return near.Where(i => Key(i).SetEquals(lines)).OrderBy(i => i.Number).Take(VoucherSuspects.Max)
+            .Select(i => new DocumentSuspect(i.Id, $"{i.Number} (HĐ {i.InvoiceSeries}/{i.InvoiceNo})", i.PostingDate, i.Description, i.Status.ToString(), i.Lines.Sum(l => l.Amount + l.VatAmount))).ToList();
+
+        static HashSet<(int?, decimal)> Key(CommercialInvoice i) => [.. i.Lines.Select(l => (l.AdjustsLineNo, l.Amount))];
+    }
+
     /// <summary>Step 2: the adjustment invoice (Return / Discount / Increase) referencing the original invoice lines.</summary>
     public async Task<CommercialInvoice> CreateAdjustmentAsync(SessionContext ctx, AdjustmentInput input)
     {

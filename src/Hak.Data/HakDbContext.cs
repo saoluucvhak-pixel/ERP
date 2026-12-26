@@ -1428,6 +1428,10 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<ProductionCostRun>().Property(x => x.OutputQuantity).HasConversion(money);
         b.Entity<ProductionCostRun>().Property(x => x.ActualCost).HasConversion(money);
         b.Entity<ProductionCostRun>().Property(x => x.Difference).HasConversion(money);
+        b.Entity<ProductionCostRun>().Property(x => x.FixedOverhead).HasConversion(money);
+        b.Entity<ProductionCostRun>().Property(x => x.CapacityPercent).HasConversion(moneyNullable);
+        b.Entity<ProductionCostRun>().Property(x => x.NormalOutput).HasConversion(moneyNullable);
+        b.Entity<ProductionCostRun>().Property(x => x.UnabsorbedOverhead).HasConversion(money);
         b.Entity<PayrollSheetLine>().Property(x => x.SocialInsurance).HasConversion(money);
         b.Entity<PayrollSheetLine>().Property(x => x.HealthInsurance).HasConversion(money);
         b.Entity<PayrollSheetLine>().Property(x => x.UnemploymentInsurance).HasConversion(money);

@@ -40,3 +40,26 @@ test('không dùng hộp confirm / prompt của trình duyệt', () => {
   const bad = files.filter(f => /window\.(confirm|prompt)\(|(?<![.\w])prompt\(/.test(source(f)))
   assert.deepEqual(bad, [])
 })
+
+const fields = (name: string, bad: (n: Node, code: string) => boolean) => files.flatMap(f => {
+  const code = source(f), found: string[] = []
+  visit(parseSync(f, code).program, [], n => { if (isElement(n, name) && bad(n, code)) found.push(`${f}:${code.slice(0, n.start).split('\n').length}`) })
+  return found
+})
+
+test('ô số tiền dùng MoneyInput, ô số lượng và tỷ lệ dùng QtyInput, ô số nguyên khai inputMode numeric', () => {
+  const own = /^(MoneyInput|QtyInput)\.tsx/, notMoney = /^PrintTemplates\.tsx/   // cỡ chữ in, không phải số liệu kế toán
+  assert.deepEqual(fields('input', n => attribute(n, 'inputMode') === 'decimal' || /\bnum\b/.test(attribute(n, 'className')) && !/numeric/.test(attribute(n, 'inputMode'))).filter(x => !own.test(x) && !notMoney.test(x)), [])
+})
+
+test('ô nhập không lặng lẽ xóa ký tự người dùng gõ', () => {
+  assert.deepEqual(files.filter(f => /e\.target\.value\.replace\(\/(\\D|\[\^0-9)/.test(source(f))), [])
+})
+
+test('chọn vật tư dùng ItemSelect để tìm được theo mã và tên', () => {
+  assert.deepEqual(fields('select', (n, code) => /\b(items|fgItems|rawItems)\b[^{}]*\.map\(|choices\(items/.test(code.slice(n.start, n.end))), [])
+})
+
+test('không cộng trừ tiền bằng số thực', () => {
+  assert.deepEqual(files.filter(f => /String\(Number\([^)]*\) [-+] Number\(/.test(source(f))), [])
+})

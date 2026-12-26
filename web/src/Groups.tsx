@@ -3,7 +3,8 @@ import { api, get, post, put } from './api'
 import { askConfirm } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, Modal } from './common'
 import { useAction, useCatalog } from './hooks'
-import { formatDate, formatMoney, optionalRate, parseMoney, today } from './money'
+import { formatDate, formatMoney, optionalDays, optionalRate, parseMoney, today } from './money'
+import { MoneyInput } from './MoneyInput'
 import { QtyInput } from './QtyInput'
 import { useFresh } from './fresh'
 import { DOMAIN_VI, METHOD_CODE, METHOD_NUM, useGroups, type GroupDomain, type GroupRow } from './groupdata'
@@ -89,11 +90,12 @@ function Tree({ domain }: { domain: GroupDomain }) {
       {form && <Modal title={form.id ? `Sửa nhóm ${form.code}` : 'Thêm nhóm'} onClose={() => setForm(null)} busy={busy}
         footer={<><button onClick={() => setForm(null)}>Đóng</button><button className="primary" disabled={busy || !form.name.trim() || (!form.id && !form.code.trim())} onClick={() => run(async () => {
           const limit = form.limit.trim() ? parseMoney(form.limit) : null
+          const days = optionalDays(form.days, 'Hạn thanh toán mặc định'), life = optionalDays(form.aLife, 'Thời gian sử dụng mặc định')
           if (form.limit.trim() && limit == null) throw new Error('Hạn mức tín dụng không hợp lệ.')
           const vat = optionalRate(form.vat, 'Thuế suất GTGT mặc định')
           if ((!form.id || form.name.trim() !== g.byId[form.id]?.name) && !await confirmSimilar(`${domain}Group`, form.name, { excludeId: form.id || undefined })) return
-          if (form.id) await put(`/groups/by-id/${form.id}`, { name: form.name, parentId: form.parentId || null, note: form.note || null, isActive: form.active, defaultCreditLimit: limit, defaultPaymentTermsDays: form.days ? Number(form.days) : null, defaultVatRate: vat, asset: domain === 'Asset' ? { assetAccountId: form.aAsset || null, accumulatedAccountId: form.aAccum || null, expenseAccountId: form.aExp || null, usefulLifeMonths: form.aLife ? Number(form.aLife) : null, method: form.aMethod ? METHOD_NUM[form.aMethod] : null } : null })
-          else await post('/groups', { domain, code: form.code, name: form.name, parentId: form.parentId || null, note: form.note || null, defaultCreditLimit: limit, defaultPaymentTermsDays: form.days ? Number(form.days) : null, defaultVatRate: vat, asset: domain === 'Asset' ? { assetAccountId: form.aAsset || null, accumulatedAccountId: form.aAccum || null, expenseAccountId: form.aExp || null, usefulLifeMonths: form.aLife ? Number(form.aLife) : null, method: form.aMethod ? METHOD_NUM[form.aMethod] : null } : null })
+          if (form.id) await put(`/groups/by-id/${form.id}`, { name: form.name, parentId: form.parentId || null, note: form.note || null, isActive: form.active, defaultCreditLimit: limit, defaultPaymentTermsDays: days, defaultVatRate: vat, asset: domain === 'Asset' ? { assetAccountId: form.aAsset || null, accumulatedAccountId: form.aAccum || null, expenseAccountId: form.aExp || null, usefulLifeMonths: life, method: form.aMethod ? METHOD_NUM[form.aMethod] : null } : null })
+          else await post('/groups', { domain, code: form.code, name: form.name, parentId: form.parentId || null, note: form.note || null, defaultCreditLimit: limit, defaultPaymentTermsDays: days, defaultVatRate: vat, asset: domain === 'Asset' ? { assetAccountId: form.aAsset || null, accumulatedAccountId: form.aAccum || null, expenseAccountId: form.aExp || null, usefulLifeMonths: life, method: form.aMethod ? METHOD_NUM[form.aMethod] : null } : null })
           setForm(null); setInfo('Đã lưu nhóm.'); await g.reload()
         })}>Lưu</button></>}>
         <div className="form-row">
@@ -104,8 +106,8 @@ function Tree({ domain }: { domain: GroupDomain }) {
         <label style={{ display: 'block' }}>Ghi chú<input style={{ width: '100%' }} value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
         {domain === 'Partner' && <>
           <div className="form-row">
-            <label>Hạn mức tín dụng mặc định (VND)<input inputMode="decimal" value={form.limit} onChange={e => setForm({ ...form, limit: e.target.value.replace(/[^0-9.,\s]/g, '') })} /></label>
-            <label>Hạn thanh toán mặc định (ngày)<input inputMode="numeric" value={form.days} onChange={e => setForm({ ...form, days: e.target.value.replace(/\D/g, '') })} /></label>
+            <label>Hạn mức tín dụng mặc định (VND)<MoneyInput value={form.limit} onChange={e => setForm({ ...form, limit: e.target.value })} /></label>
+            <label>Hạn thanh toán mặc định (ngày)<input inputMode="numeric" value={form.days} onChange={e => setForm({ ...form, days: e.target.value })} /></label>
           </div>
           <p className="muted">Chỉ dùng khi chính khách hàng chưa khai báo. Lấy từ nhóm chính của khách (chưa chọn nhóm chính thì nhóm sâu nhất, cùng cấp lấy giá trị chặt nhất); nhóm chưa khai thì kế thừa nhóm cha.</p>
         </>}
@@ -116,7 +118,7 @@ function Tree({ domain }: { domain: GroupDomain }) {
             <label>TK chi phí mặc định<AccountSelect accounts={accounts} value={form.aExp} onChange={v => setForm({ ...form, aExp: v })} ariaLabel="TK chi phí mặc định" /></label>
           </div>
           <div className="form-row">
-            <label>Thời gian sử dụng mặc định (tháng)<input inputMode="numeric" value={form.aLife} onChange={e => setForm({ ...form, aLife: e.target.value.replace(/\D/g, '') })} /></label>
+            <label>Thời gian sử dụng mặc định (tháng)<input inputMode="numeric" value={form.aLife} onChange={e => setForm({ ...form, aLife: e.target.value })} /></label>
             <label>Phương pháp mặc định<select value={form.aMethod} onChange={e => setForm({ ...form, aMethod: e.target.value })}><option value="">— không —</option><option value="StraightLine">Đường thẳng theo tháng</option><option value="TimeBased">Theo thời gian (số ngày)</option><option value="UnitsOfProduction">Theo sản lượng</option><option value="DecliningBalance">Số dư giảm dần</option></select></label>
           </div>
           <p className="muted">Điền sẵn khi lập thẻ tài sản mới có chọn nhóm này (nhóm chưa khai thì kế thừa nhóm cha). Thẻ lưu giá trị riêng và vẫn sửa được; đổi mặc định không đổi thẻ đã lập.</p>

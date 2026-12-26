@@ -41,6 +41,7 @@ Chỉ `Draft` được sửa nội dung. Mọi chuyển trạng thái khác bả
 | `AdjustVoucher` | voucher.create | Gốc Posted | Draft ADJ liên kết `adjusts_voucher_id` |
 | `ClosePeriod` / `ReopenPeriod` | period.lock / period.reopen | Không còn chứng từ Approved chưa ghi sổ trong kỳ (cấu hình); lý do bắt buộc khi mở | Trạng thái kỳ + audit |
 | `GenerateClosingEntries` | voucher.create | Bộ quy tắc kết chuyển Active có phiên bản; không còn chứng từ chờ ghi sổ | Draft CLS, nguồn `HAK.CLOSING/<kỳ>`; chạy lại bị từ chối (đã hiện thực; nội dung quy tắc pháp lý chưa seed) |
+| `GenerateYearResultTransfer` | voucher.create | Năm trước đã khóa hết kỳ, kỳ đầu năm mới còn mở, chưa có bút toán chuyển còn hiệu lực, đúng bản đã xem | Draft GJ ngày đầu năm, nguồn `HAK.CLOSING.YEAR/<năm>`; kiểm lại số dư khi gửi duyệt, duyệt, ghi sổ |
 | `CalculateTrialBalance` | report.view | | Bảng theo TK |
 | `CalculateAccountBalance` | report.view | | Dư có dấu tại ngày |
 | `ReconcileSubledger` | report.view | | Chênh lệch sổ chi tiết công nợ ↔ sổ cái theo TK/đối tượng, phát hiện phân bổ vượt (đã hiện thực) |

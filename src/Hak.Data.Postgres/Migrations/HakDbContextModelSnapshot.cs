@@ -6021,6 +6021,11 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("numeric(19,4)")
                         .HasColumnName("actual_cost");
 
+                    b.Property<decimal?>("CapacityPercent")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("capacity_percent");
+
                     b.Property<decimal>("ClosingWip")
                         .HasPrecision(19, 4)
                         .HasColumnType("numeric(19,4)")
@@ -6046,6 +6051,16 @@ namespace Hak.Data.Postgres.Migrations
                         .HasPrecision(19, 4)
                         .HasColumnType("numeric(19,4)")
                         .HasColumnName("difference");
+
+                    b.Property<decimal>("FixedOverhead")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("fixed_overhead");
+
+                    b.Property<decimal?>("NormalOutput")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("normal_output");
 
                     b.Property<string>("Note")
                         .IsRequired()
@@ -6089,6 +6104,11 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("integer")
                         .HasColumnName("status");
+
+                    b.Property<decimal>("UnabsorbedOverhead")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("unabsorbed_overhead");
 
                     b.Property<decimal>("UnitCost")
                         .HasPrecision(19, 4)

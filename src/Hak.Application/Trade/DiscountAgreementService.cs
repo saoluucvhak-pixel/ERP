@@ -27,7 +27,9 @@ public sealed record AgreementStatement(string AgreementCode, string AgreementNa
     bool Settled, string Mode, IReadOnlyList<AgreementStatementRow> Rows, bool SnapshotAvailable = true, string? Warning = null);
 
 public sealed record AgreementPreview(Guid AgreementId, decimal EligibleSales, decimal Percent, decimal Amount, decimal? NextThreshold, decimal? NextPercent, bool Settled,
-    IReadOnlyList<AgreementInvoiceShare> Invoices, decimal Accrued = 0, IReadOnlyList<AgreementOverlap>? Overlaps = null);
+    IReadOnlyList<AgreementInvoiceShare> Invoices, decimal Accrued = 0, IReadOnlyList<AgreementOverlap>? Overlaps = null,
+    /// <summary>Hàng mua đã vào sản xuất hoặc thành tài sản: quyết toán vẫn lập được, phần chiết khấu của hàng đó sẽ vào giá vốn nên người lập cần biết trước.</summary>
+    string? Warning = null);
 
 /// <summary>Thỏa thuận khác còn áp dụng cùng chiều / đối tượng có khoảng ngày giao nhau: cùng nguồn doanh số có thể được hưởng nhiều chương trình. Chỉ để cảnh báo, không cấm (nhiều chương trình có thể được cộng dồn).</summary>
 public sealed record AgreementOverlap(Guid AgreementId, string Code, string Name, DateOnly FromDate, DateOnly ToDate, bool Settled, decimal SettledAmount);
@@ -290,8 +292,12 @@ public sealed partial class DiscountAgreementService(HakDbContext db, InvoiceSer
         var overlaps = others.Select(o => new AgreementOverlap(o.Id, o.Code, o.Name, o.FromDate, o.ToDate, runs.Any(r => r.AgreementId == o.Id), runs.Where(r => r.AgreementId == o.Id).Sum(r => r.Amount))).ToList();
         return new AgreementPreview(id, plan.Eligible, plan.Percent, plan.Amount, plan.NextThreshold, plan.NextPercent, settled,
             plan.Shares.Select(s => new AgreementInvoiceShare(s.Invoice.Id, s.Invoice.Number, s.Invoice.InvoiceSeries, s.Invoice.InvoiceNo, s.Invoice.PostingDate, s.Sales, s.Discount)).ToList(),
-            await PostedAccrualAsync(id), overlaps.Count == 0 ? null : overlaps);
+            await PostedAccrualAsync(id), overlaps.Count == 0 ? null : overlaps, await SettlementWarningAsync(ctx.CompanyId, a.Kind, plan.Shares.Select(s => s.Invoice.Id).ToList()));
     }
+
+    private async Task<string?> SettlementWarningAsync(Guid companyId, InvoiceKind kind, IReadOnlyList<Guid> invoiceIds)
+        => kind == InvoiceKind.Purchase && invoiceIds.Count > 0 && await PurchaseDestinationProblemAsync(db, invoices.Stock, companyId, invoiceIds) is not null
+            ? "Một phần hàng mua đã đưa vào sản xuất, sửa chữa hoặc thành tài sản (kể cả sau khi chuyển kho). Quyết toán vẫn lập được, nhưng chiết khấu của phần đó sẽ ghi vào giá vốn, không vào dở dang, thành phẩm hay nguyên giá. Kiểm tra trước khi ghi sổ." : null;
 
     /// <summary>
     /// Bảng kê các hóa đơn gốc được chiết khấu (dùng đính kèm hóa đơn điều chỉnh / chứng từ điều chỉnh giảm — Mẫu 01/BK-ĐCTT theo cách gọi trong Thông tư 91/2026 [CẦN XÁC MINH các cột của mẫu chính thức]).

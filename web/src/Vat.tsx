@@ -7,6 +7,7 @@ import { useAction, useCatalog } from './hooks'
 import { navStore } from './nav'
 import { eInvoiceFromXml, type EInvoiceJson } from './einvoicexml'
 import { formatDate, formatMoney, parseMoney, today, optionalRate } from './money'
+import { MoneyInput } from './MoneyInput'
 import { QtyInput } from './QtyInput'
 import { useFresh } from './fresh'
 
@@ -210,7 +211,7 @@ function Declarations() {
           <tbody>{lines.map((l, i) => <tr key={i}>
             <td><input aria-label="Mã chỉ tiêu" size={8} value={l.code} onChange={e => upd(i, { code: e.target.value })} /></td>
             <td><input aria-label="Tên chỉ tiêu" value={l.label} onChange={e => upd(i, { label: e.target.value })} /></td>
-            <td><input className="num" aria-label="Số đã kê khai" value={l.amount} onChange={e => upd(i, { amount: e.target.value })} /></td>
+            <td><MoneyInput aria-label="Số đã kê khai" value={l.amount} onChange={e => upd(i, { amount: e.target.value })} /></td>
             <td><select aria-label="So với" value={l.measure} onChange={e => upd(i, { measure: e.target.value })}>{Object.entries(MEASURE_VI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></td>
             <td><QtyInput className="num" aria-label="Thuế suất" size={4} value={l.rate} placeholder="tất cả" onChange={e => upd(i, { rate: e.target.value })} /></td>
             <td><button aria-label="Xóa dòng" onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>✕</button></td></tr>)}</tbody>

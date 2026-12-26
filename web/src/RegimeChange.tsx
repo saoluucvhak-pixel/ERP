@@ -5,6 +5,7 @@ import { ErrorBox, ExportButton } from './common'
 import { useAction } from './hooks'
 import { useFresh } from './fresh'
 import { formatDate, formatDateTime, formatMoney } from './money'
+import { MoneyInput } from './MoneyInput'
 import { usePermission } from './perms'
 import { editOf, fromInput, mapErrors, needsReview, splitLeft, toMap, type MapEdit, type MapInput, type ProposalRow } from './regimeMap'
 import { useUnsavedGuard } from './unsaved'
@@ -160,7 +161,7 @@ function ChangeForm({ kind, draft, options, onClose, onSaved }: { kind: 'Electio
           <td><input list="regime-codes" aria-label={`TK mới của ${r.sourceCode}`} value={r.targetCode} onChange={e => setRow(r.sourceCode, { targetCode: e.target.value })} style={{ width: 90 }} /></td>
           <td>{r.splits.map((s, i) => { const put = (patch: Partial<typeof s>) => setRow(r.sourceCode, { splits: r.splits.map((x, j) => (j === i ? { ...x, ...patch } : x)) }); return <div className="form-row" key={i}>
             <input list="regime-codes" aria-label={`TK tách ${i + 1} của ${r.sourceCode}`} placeholder="TK" value={s.targetCode} onChange={e => put({ targetCode: e.target.value })} style={{ width: 80 }} />
-            <input className="num" aria-label={`Số tách ${i + 1} của ${r.sourceCode}`} placeholder="Số tiền (dư Có: âm)" value={s.amount} onChange={e => put({ amount: e.target.value })} style={{ width: 130 }} />
+            <MoneyInput signed aria-label={`Số tách ${i + 1} của ${r.sourceCode}`} placeholder="Số tiền (dư Có: âm)" value={s.amount} onChange={e => put({ amount: e.target.value })} style={{ width: 130 }} />
             <input aria-label={`Đối tượng tách ${i + 1} của ${r.sourceCode}`} placeholder="Mã đối tượng" value={s.partnerCode} onChange={e => put({ partnerCode: e.target.value })} style={{ width: 100 }} />
             <button onClick={() => setRow(r.sourceCode, { splits: r.splits.filter((_, j) => j !== i) })}>Bỏ</button></div> })}
             {r.splits.length > 0 && <div className="muted">Còn lại ở TK mới: {left === null ? 'chưa tính được' : formatMoney(left)}</div>}

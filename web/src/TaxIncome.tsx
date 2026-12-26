@@ -5,6 +5,7 @@ import { ErrorBox, ExportButton, Modal, PartnerSelect } from './common'
 import { useAction, useCatalog } from './hooks'
 import { useFresh } from './fresh'
 import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
+import { MoneyInput } from './MoneyInput'
 import { hasPermission, usePermissions } from './perms'
 import { CitExtras } from './TaxCitExtras'
 import { INCOME_KIND, mayTax, TAX_FORMS, taxPeriods } from './taxlib'
@@ -73,7 +74,7 @@ function AdjustmentModal({ year, onClose, onSaved }: { year: number; onClose: ()
   return <Modal title={`Khoản điều chỉnh thuế TNDN năm ${year}`} busy={busy} onClose={onClose} onSubmit={ready ? save : undefined} footer={<><button disabled={busy} onClick={onClose}>Đóng</button><button className="primary" disabled={!ready || busy} onClick={save}>Lưu</button></>}>
     <ErrorBox error={error} /><div className="form-grid">
       <label>Chỉ tiêu nhận số<select value={f.indicator} onChange={e => setF({ ...f, indicator: e.target.value })}>{ADJUSTMENTS.map(([c, t]) => <option key={c} value={c}>[{c}] {t}</option>)}</select></label>
-      <label>Số tiền<input className="num" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} /></label>
+      <label>Số tiền<MoneyInput value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} /></label>
       <label>Nội dung<input value={f.description} maxLength={500} onChange={e => setF({ ...f, description: e.target.value })} /></label>
       <label>Căn cứ pháp lý<input value={f.legalBasis} maxLength={500} onChange={e => setF({ ...f, legalBasis: e.target.value })} /></label>
       <label>Chứng cứ<input value={f.evidence} maxLength={500} onChange={e => setF({ ...f, evidence: e.target.value })} /></label></div></Modal>
@@ -167,6 +168,7 @@ function RecordModal({ kind, partners, onClose, onSaved }: { kind: 'profiles' | 
   const exempt = kind === 'income' && income === 'ExemptInSheet'
   useEffect(() => { if (exempt) run(async () => setSheets(await get(`/payroll/sheets?from=${thisYear() - 1}-01-01&to=${thisYear()}-12-31`))) }, [run, exempt])
   const Text = (key: keyof typeof t, label: string) => <label>{label}<input value={t[key]} maxLength={500} onChange={e => setT({ ...t, [key]: e.target.value })} /></label>
+  const Money = (key: 'amount' | 'insurance' | 'taxWithheld', label: string) => <label>{label}<MoneyInput value={t[key]} onChange={e => setT({ ...t, [key]: e.target.value })} /></label>
   const zero = (v: string) => parseMoney(v || '0')
   const ready = !!employeeId && !!from && (kind === 'profiles' || (kind === 'dependants' ? !!t.fullName.trim() && !!t.relationship.trim()
     : isAmount(t.amount) === null && !!t.description.trim() && (exempt ? !!sheetId && !!t.legalBasis.trim() : zero(t.insurance) !== null && zero(t.taxWithheld) !== null)))
@@ -182,7 +184,7 @@ function RecordModal({ kind, partners, onClose, onSaved }: { kind: 'profiles' | 
       {kind === 'income' ? <><label>Loại<select value={income} onChange={e => setIncome(e.target.value)}>{Object.entries(INCOME_KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label>Ngày trả<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         {exempt && <label>Bảng lương<select value={sheetId} onChange={e => setSheet(e.target.value)}><option value="">Chọn bảng lương</option>{sheets.map(s => <option key={s.id} value={s.id}>{s.sourceId}, ghi sổ {formatDate(s.postingDate)}</option>)}</select></label>}
-        {Text('amount', 'Số tiền')}{!exempt && Text('insurance', 'Bảo hiểm đã trừ')}{!exempt && Text('taxWithheld', 'Thuế đã khấu trừ')}{Text('description', 'Nội dung')}{Text('legalBasis', exempt ? 'Căn cứ miễn thuế' : 'Căn cứ (nếu có)')}</>
+        {Money('amount', 'Số tiền')}{!exempt && Money('insurance', 'Bảo hiểm đã trừ')}{!exempt && Money('taxWithheld', 'Thuế đã khấu trừ')}{Text('description', 'Nội dung')}{Text('legalBasis', exempt ? 'Căn cứ miễn thuế' : 'Căn cứ (nếu có)')}</>
         : <><label>Hiệu lực từ<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label><label>Đến (để trống nếu còn hiệu lực)<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label></>}
       {kind === 'dependants' && <>{Text('fullName', 'Họ tên người phụ thuộc')}{Text('relationship', 'Quan hệ')}{Text('evidence', 'Hồ sơ chứng minh')}</>}
       {kind !== 'income' && Text('taxCode', kind === 'profiles' ? 'Mã số thuế cá nhân' : 'Mã số thuế người phụ thuộc')}

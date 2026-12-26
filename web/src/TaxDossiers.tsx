@@ -6,6 +6,7 @@ import { useAction } from './hooks'
 import type { Done } from './done'
 import { useFresh, useResetOnChange } from './fresh'
 import { formatDate, formatDateTime, formatMoney, parseRate, parseSignedMoney, today } from './money'
+import { MoneyInput } from './MoneyInput'
 import { hasPermission, usePermissions } from './perms'
 import { canStep, isTime, mayTax, periodName, TAX_ACTION, TAX_FORMS, TAX_STATUS, taxPeriods, vnMoment } from './taxlib'
 import { TaxAppendices, XmlAppendices, type XmlAppendix } from './TaxAppendices'
@@ -166,7 +167,7 @@ function DossierView({ id, onBack, onSupplement, creating }: { id: string; onBac
         <td>[{l.code}]</td><td style={{ whiteSpace: 'normal', minWidth: 220 }}>{l.label}{l.formNote && <div className="muted">{l.formNote}</div>}</td>
         <td className="num">{show(l, l.computed)}</td>
         <td className="num">{!editable || !l.canEdit ? <b>{show(l, l.amount)}</b> : l.kind === 'flag' ? <input type="checkbox" aria-label={`Chỉ tiêu ${l.code}`} checked={(e?.amount ?? l.amount) === '1'} onChange={x => change(l, { amount: x.target.checked ? '1' : '0' })} />
-          : <input className="num" aria-label={`Chỉ tiêu ${l.code}`} aria-invalid={wrong.includes(l)} value={value(l)} onChange={x => change(l, { amount: x.target.value })} style={{ width: 150 }} />}
+          : <MoneyInput signed aria-label={`Chỉ tiêu ${l.code}`} aria-invalid={wrong.includes(l)} value={value(l)} onChange={x => change(l, { amount: x.target.value })} style={{ width: 150 }} />}
           {l.difference && l.difference !== '0' && <div className="muted">chênh {formatMoney(l.difference)}</div>}</td>
         <td style={{ whiteSpace: 'normal', minWidth: 200 }}>{editable && l.canEdit && (e || l.entered) && reasonNeeded ? <input aria-label={`Lý do ${l.code}`} placeholder="Lý do nhập khác số tính được" value={e?.reason ?? l.overrideReason ?? ''} maxLength={500} onChange={x => change(l, { reason: x.target.value })} /> : l.overrideReason}
           {l.overrideByName && <div className="muted">{l.overrideByName} nhập</div>}{l.sourceNote && <div className="muted">{l.sourceNote}</div>}{l.formula && <div className="muted">{l.canEdit ? 'Đề xuất ' : ''}{l.formula}</div>}{l.error && <div style={{ color: 'var(--danger)' }}>{l.error}</div>}</td></tr> })}</tbody></table></div>

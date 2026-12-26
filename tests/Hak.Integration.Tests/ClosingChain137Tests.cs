@@ -25,7 +25,7 @@ namespace Hak.Integration.Tests;
 /// Prompt V13.7 mục 22.3, 22.4 và FX-E: một dây chuyền từ kho, khấu hao, giá thành, tỷ giá tới kết chuyển và báo cáo, trên hệ thống tài khoản và mẫu đi kèm của TT99 và TT133.
 /// Mọi số là số minh họa. Đơn vị trong bình luận: triệu đồng.
 /// </summary>
-public class ClosingChain137Tests
+public partial class ClosingChain137Tests
 {
     private const decimal M = 1_000_000;
     private static readonly DateOnly Mar1 = new(2026, 3, 1), Mar31 = new(2026, 3, 31);

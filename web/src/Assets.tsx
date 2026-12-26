@@ -19,6 +19,8 @@ import { useFilterState } from './filterstate'
 import { matchesQuery, toNumber } from './filter'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today } from './money'
 import { QtyInput } from './QtyInput'
+import { MoneyInput } from './MoneyInput'
+import { confirmDiscard, confirmLeave, useUnsavedWhenChanged } from './unsaved'
 import { useFresh } from './fresh'
 import { Who } from './approval'
 
@@ -100,10 +102,10 @@ export function AssetsView() {
     <>
       <div className="toolbar">
         <h2>Tài sản cố định & công cụ dụng cụ</h2>
-        <label>Xem <select value={view} onChange={e => { setView(e.target.value as 'cards' | 'book'); setDetail(null); setDisposing(null) }}><option value="cards">Danh mục thẻ hiện hành</option><option value="book">Sổ tài sản tại ngày</option></select></label>
+        <label>Xem <select value={view} onChange={async e => { const next = e.target.value as 'cards' | 'book'; if (await confirmLeave()) { setView(next); setDetail(null); setDisposing(null) } }}><option value="cards">Danh mục thẻ hiện hành</option><option value="book">Sổ tài sản tại ngày</option></select></label>
         <label>Tại ngày <input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
         <button onClick={() => load()}>Tải lại</button>
-        <button className="primary" onClick={() => { setCreating({}); setDetail(null) }}>Thêm thẻ tài sản</button>
+        <button className="primary" onClick={async () => { if (await confirmLeave()) { setDisposing(null); setCreating({}); setDetail(null) } }}>Thêm thẻ tài sản</button>
         <QrLabelsButton items={shown.filter(r => r.status === 'Active').map(r => ({ code: r.code, name: r.name }))} />
         {shown.length < list.length && <label>Xuất, in <select value={exportAll ? 'all' : 'shown'} onChange={e => setExportAll(e.target.value === 'all')}><option value="shown">{shown.length} thẻ đang lọc</option><option value="all">toàn bộ {list.length} thẻ</option></select></label>}
         <ExportButton disabled={book ? !bookReady : !ready} fileName={(book ? 'So_TSCD_' : 'Danh_muc_TSCD_') + asOf} sheet={book ? 'Sổ tài sản' : 'Danh mục thẻ'} title={book ? 'Sổ tài sản cố định, công cụ dụng cụ' : 'Danh mục thẻ tài sản cố định, công cụ dụng cụ'}
@@ -136,7 +138,7 @@ export function AssetsView() {
               </>}
               {(r.status === 'Active' || r.status === 'Draft') && <button disabled={busy} onClick={() => { setSplitFor(r); setDetail(null); setJournalId(null) }}>Chia chi phí</button>}
               {r.class === 'Tool' && r.status !== 'Cancelled' && <button disabled={busy} onClick={() => { setInfoFor(r); setDetail(null); setJournalId(null) }}>{r.kind ? 'Loại, thông tin' : 'Xác nhận loại'}</button>}
-              {r.status === 'Active' && <button disabled={busy} onClick={() => setDisposing(r)}>Ghi giảm</button>}
+              {r.status === 'Active' && <button disabled={busy} onClick={async () => { if (await confirmLeave()) { setCreating(null); setDisposing(r) } }}>Ghi giảm</button>}
               {r.status === 'Disposed' && <button disabled={busy} onClick={async () => {
                 const reason = await askText('Lý do hủy ghi giảm:')
                 if (reason) act(() => post(`/assets/${r.id}/dispose/reverse`, { reason }), `Đã hủy ghi giảm ${r.code}.`)
@@ -148,7 +150,7 @@ export function AssetsView() {
         </tbody>
       </table></div>
 
-      <AssetCyclePanels refresh={cycleSeq} onCreateCard={request => { setCreating({ request }); setDetail(null) }} assets={rows} depreciationNote={lastActive ? `kỳ gần nhất đến ${formatDate(lastActive.periodEnd)}` : 'chưa chạy kỳ nào'} />
+      <AssetCyclePanels refresh={cycleSeq} onCreateCard={async request => { if (await confirmLeave()) { setDisposing(null); setCreating({ request }); setDetail(null) } }} assets={rows} depreciationNote={lastActive ? `kỳ gần nhất đến ${formatDate(lastActive.periodEnd)}` : 'chưa chạy kỳ nào'} />
       <ErrorBox error={error} />
       {!error && <DoneMsg done={info} />}
 
@@ -232,6 +234,7 @@ function Dispose({ row, accounts, busy, onSubmit, onCancel }: {
   const [date, setDate] = useState(today())
   const [accountId, setAccountId] = useState('')
   const [description, setDescription] = useState('')
+  const dirty = useUnsavedWhenChanged([date, accountId, description])
   return (
     <section className="panel">
       <h3>Ghi giảm {row.code} – {row.name}</h3>
@@ -241,7 +244,7 @@ function Dispose({ row, accounts, busy, onSubmit, onCancel }: {
       <label>Căn cứ / diễn giải <input value={description} onChange={e => setDescription(e.target.value)} placeholder="Biên bản thanh lý số…" /></label>
       <div style={{ display: 'flex', gap: 8 }}>
         <button className="primary" disabled={busy || !accountId || !description.trim()} onClick={() => onSubmit(date, accountId, description)}>Ghi giảm</button>
-        <button onClick={onCancel}>Hủy</button>
+        <button onClick={async () => { if (await confirmDiscard(dirty)) onCancel() }}>Hủy</button>
       </div>
     </section>
   )
@@ -258,6 +261,8 @@ function NewAsset({ accounts, groups, request, onDone }: { request?: CardRequest
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [picked, setPicked] = useState<Record<string, string>>({})
   const { busy, error, run } = useAction()
+  // Ba tài khoản được điền sẵn theo cấu hình sau khi mở form nên không tính là nội dung người dùng nhập.
+  const dirty = useUnsavedWhenChanged([groupId, { ...f, assetAccountId: '', accumulatedAccountId: '', expenseAccountId: '' }, alloc, picked])
   const set = (k: keyof typeof f, v: string | boolean) => setF(x => ({ ...x, [k]: v }))
   const [defaults, setDefaults] = useState<Record<string, string>>({})   // vai trò TK mặc định → mã TK (Thiết lập → Hạch toán tự động)
   useEffect(() => {
@@ -340,7 +345,7 @@ function NewAsset({ accounts, groups, request, onDone }: { request?: CardRequest
         {f.method === 'DecliningBalance' && <label title="Để trống: tự chọn theo thời gian sử dụng (đến 4 năm 1,5; trên 4 đến 6 năm 2,0; trên 6 năm 2,5 — Thông tư 45/2013 Điều 13)">Hệ số điều chỉnh <QtyInput inputMode="decimal" aria-label="Hệ số số dư giảm dần" placeholder="tự động" value={f.decliningFactor} onChange={e => set('decliningFactor', e.target.value)} /></label>}
         {f.method === 'UnitsOfProduction' && <><label>Tổng sản lượng dự kiến <QtyInput inputMode="decimal" aria-label="Tổng sản lượng dự kiến" value={f.totalUnits} onChange={e => set('totalUnits', e.target.value)} /></label>
           <label>Đơn vị sản lượng <input aria-label="Đơn vị sản lượng" placeholder="tấn, giờ máy, km…" value={f.unitName} onChange={e => set('unitName', e.target.value)} /></label></>}
-        <label>Giá trị thu hồi ước tính <input inputMode="decimal" value={f.residualValue} onChange={e => set('residualValue', e.target.value)} /></label>
+        <label>Giá trị thu hồi ước tính <MoneyInput value={f.residualValue} onChange={e => set('residualValue', e.target.value)} /></label>
         {(f.method === 'StraightLine' || f.method === 'DecliningBalance') && <label>Tính tháng đầu/cuối <select value={f.proration} onChange={e => set('proration', e.target.value)}>
           <option value="Daily">Theo số ngày sử dụng (Thông tư 45/2013 Điều 9 khoản 9)</option><option value="FullMonth">Tròn tháng (tính tháng tăng, không tính tháng giảm)</option></select>
           {f.class === 'FixedAsset' && f.proration === 'FullMonth' && <span className="muted" style={{ fontSize: 12 }}>Thông tư 45/2013 tính khấu hao TSCĐ từ ngày tăng / giảm theo số ngày của tháng; tròn tháng là chính sách nội bộ, chênh lệch phải điều chỉnh khi quyết toán thuế.</span>}</label>}
@@ -348,7 +353,7 @@ function NewAsset({ accounts, groups, request, onDone }: { request?: CardRequest
           <option value="Monthly">Hàng tháng</option><option value="Quarterly">Hàng quý (cuối quý của năm tài chính)</option><option value="Yearly">Hàng năm (cuối năm tài chính)</option></select></label>
         <label><input type="checkbox" checked={f.takenOver} onChange={e => set('takenOver', e.target.checked)} /> Chuyển từ hệ thống cũ (đã khấu hao một phần)</label>
         {f.takenOver && <>
-          <label>Hao mòn lũy kế đến ngày chuyển <input inputMode="decimal" value={f.openingAccumulated} onChange={e => set('openingAccumulated', e.target.value)} /></label>
+          <label>Hao mòn lũy kế đến ngày chuyển <MoneyInput value={f.openingAccumulated} onChange={e => set('openingAccumulated', e.target.value)} /></label>
           <label>Số tháng còn lại <input inputMode="numeric" value={f.remainingLifeMonths} onChange={e => set('remainingLifeMonths', e.target.value)} /></label>
           <label>Bắt đầu khấu hao trên hệ thống mới <input type="date" value={f.scheduleStartDate} onChange={e => set('scheduleStartDate', e.target.value)} /></label>
         </>}
@@ -360,12 +365,12 @@ function NewAsset({ accounts, groups, request, onDone }: { request?: CardRequest
           <td><input type="checkbox" aria-label={`Chọn ${c.voucherNumber}`} checked={c.journalLineId in picked} onChange={e => setPicked(p => {
             const n = { ...p }; if (e.target.checked) n[c.journalLineId] = remaining(c); else delete n[c.journalLineId]; return n })} /></td>
           <td>{c.voucherNumber}</td><td>{formatDate(c.postingDate)}</td><td>{c.description}</td><td className="num">{formatMoney(c.lineAmount)}</td><td className="num">{formatMoney(c.assigned)}</td>
-          <td className="num">{c.journalLineId in picked && <input inputMode="decimal" value={picked[c.journalLineId]} aria-label="Số tiền gán"
+          <td className="num">{c.journalLineId in picked && <MoneyInput value={picked[c.journalLineId]} aria-label="Số tiền gán"
             onChange={e => setPicked(p => ({ ...p, [c.journalLineId]: e.target.value }))} />}</td>
         </tr>)}</tbody></table></div>}
       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
         <button className="primary" disabled={busy || !f.code || !f.name || !f.assetAccountId || !f.expenseAccountId} onClick={submit}>Lưu nháp</button>
-        <button onClick={() => onDone()}>Hủy</button>
+        <button onClick={async () => { if (await confirmDiscard(dirty)) onDone() }}>Hủy</button>
       </div>
     </section>
   )

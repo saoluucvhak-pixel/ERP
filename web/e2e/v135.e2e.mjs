@@ -1,7 +1,7 @@
 // V13.5 mục 17 và UX06: sửa nháp, nhân bản, thu hồi xác nhận, ngừng dùng danh mục, đi bằng nút trên giao diện.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, confirmedOrder, ctx, goScreen, isoToday, labelled, newPartner, open, stockDoc, visible, warehouse } from './lib.mjs'
+import { call, chooseItem, confirmedOrder, ctx, goScreen, isoToday, labelled, newPartner, open, stockDoc, visible, warehouse } from './lib.mjs'
 
 const api = path => call('GET', path, null, ctx.preparerToken, ctx.company)
 const cell = (page, name, row = 0) => page.locator(`[aria-label="${name}"]`).nth(row)
@@ -53,6 +53,7 @@ test('đơn hàng: sửa đúng nháp, giữ chiết khấu; thu hồi xác nh�
   await button(rowOf(page, o.number), 'Nhân bản').click()
   await visible(page, `text=Đang lập đơn mới theo ${o.number}`)
   await button(page, 'Lưu đơn nháp').click()
+  await button(page, 'Vẫn lưu').click()   // giống hệt đơn gốc nên được nhắc nghi trùng
   await visible(page, 'text=Đã lập đơn')
   const mine = (await api('/orders?kind=Purchase&page=1&pageSize=100')).items.filter(x => x.partnerId === ncc.id)
   assert.equal(mine.length, 2)
@@ -105,8 +106,9 @@ test('vật tư: đổi tên, ngừng dùng thì không còn trong đơn mới, 
   await visible(page, `text=Đã ngừng dùng ${it.code}`)
   assert.deepEqual((x => [x.name, x.isActive])((await api('/items')).find(i => i.id === it.id)), [`Tên mới ${it.code}`, false])
   await goScreen(page, 'orders', 'Purchase')
-  await page.waitForFunction(() => document.querySelector('[aria-label="Vật tư"]')?.options.length > 2)
-  assert.equal(await cell(page, 'Vật tư').locator('option', { hasText: it.code }).count(), 0)
+  await chooseItem(page, cell(page, 'Vật tư'), 'DAMSX')   // danh mục đã tải xong
+  await cell(page, 'Vật tư').fill(it.code)
+  await visible(page, 'text=Không có mục nào khớp')
 })
 
 const journal = async (text, amount = '1234', date = isoToday()) => call('POST', '/vouchers', { voucherType: 'GJ', voucherDate: date, postingDate: date, description: text,

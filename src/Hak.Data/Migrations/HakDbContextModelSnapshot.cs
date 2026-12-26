@@ -5916,6 +5916,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("actual_cost");
 
+                    b.Property<long?>("CapacityPercent")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("capacity_percent");
+
                     b.Property<long>("ClosingWip")
                         .HasColumnType("INTEGER")
                         .HasColumnName("closing_wip");
@@ -5939,6 +5943,14 @@ namespace Hak.Data.Migrations
                     b.Property<long>("Difference")
                         .HasColumnType("INTEGER")
                         .HasColumnName("difference");
+
+                    b.Property<long>("FixedOverhead")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("fixed_overhead");
+
+                    b.Property<long?>("NormalOutput")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("normal_output");
 
                     b.Property<string>("Note")
                         .IsRequired()
@@ -5980,6 +5992,10 @@ namespace Hak.Data.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER")
                         .HasColumnName("status");
+
+                    b.Property<long>("UnabsorbedOverhead")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("unabsorbed_overhead");
 
                     b.Property<decimal>("UnitCost")
                         .HasColumnType("TEXT")

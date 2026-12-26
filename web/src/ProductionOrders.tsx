@@ -1,5 +1,5 @@
 import { choices } from './active'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
 import { ErrorBox, FlowStrip, DoneMsg } from './common'
@@ -11,6 +11,13 @@ import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
 import { PeriodCostingView } from './Production'
 import { who } from './approval'
 import { QtyInput } from './QtyInput'
+import { MoneyInput } from './MoneyInput'
+import { ItemSelect } from './ItemSelect'
+import { PasteLines } from './PasteLines'
+import type { PasteColumn } from './pastetable'
+import { enterMoves } from './enternav'
+import { useFormShortcuts } from './shortcuts'
+import { confirmDiscard, confirmLeave, useDraftGuard, useUnsavedGuard } from './unsaved'
 
 interface Item { id: string; code: string; name: string; unit: string }
 interface Warehouse { id: string; code: string; name: string }
@@ -33,7 +40,8 @@ const STEPS = [{ key: 'Draft', label: 'Lập' }, { key: 'Released', label: 'Ban 
 
 /** Chu trình sản xuất (tài liệu thiết kế chu trình sản xuất): định mức → lệnh sản xuất → xuất nguyên vật liệu → báo công → nhập thành phẩm và giá thành. */
 export function ProductionView() {
-  const [tab, setTab] = useState<'orders' | 'master' | 'period'>('orders')
+  const [tab, showTab] = useState<'orders' | 'master' | 'period'>('orders')
+  const setTab = async (t: typeof tab) => { if (t !== tab && await confirmLeave()) showTab(t) }
   return (
     <>
       <div className="toolbar">
@@ -62,14 +70,18 @@ function useMaster() {
   return { items, warehouses, objects, boms, centers, load }
 }
 
+const blankOrder = () => ({ itemId: '', costObjectId: '', warehouseId: '', qty: '', start: today(), note: '' })
+
 function Orders() {
   const m = useMaster()
   const [orders, setOrders] = useState<Order[]>([])
   const openId = useOpenTarget('productionOrder')
   const [sel, setSel] = useState<string | null>(openId ?? null)
-  const [form, setForm] = useState({ itemId: '', costObjectId: '', warehouseId: '', qty: '', start: today(), note: '' })
+  const [form, setForm] = useState(blankOrder)
   const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
+  const [dirty, markSaved] = useDraftGuard(form)
+  const detailDirty = useRef(false)   // khung chi tiết của lệnh đang chọn còn số chưa ghi
   const load = useCallback(() => run(async () => { await m.load(); setOrders(await get<Order[]>('/production/orders')) }), [run, m.load])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [load])
   const act = (msg: DoneOf, fn: () => Promise<unknown>) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
@@ -80,6 +92,19 @@ function Orders() {
   const objectsOf = (itemId: string) => m.objects.filter(o => o.itemId === itemId)
   const onlyObject = (itemId: string) => { const l = objectsOf(itemId); return l.length === 1 ? l[0].id : '' }
   const fgItems = m.boms.map(b => m.items.find(i => i.id === b.itemId)).filter((i): i is Item => !!i)
+  const pick = async (id: string) => { if (id !== sel && await confirmDiscard(detailDirty.current)) setSel(id) }
+  const save = async () => {
+    const qty = parseMoney(form.qty)
+    if (!form.itemId || !form.costObjectId || !form.warehouseId) { setError(new Error('Chọn thành phẩm, đối tượng tính giá thành và kho.')); return }
+    if (!qty) { setError(new Error('Số lượng kế hoạch không hợp lệ.')); return }
+    if (!await confirmDiscard(detailDirty.current)) return   // lập xong sẽ chuyển sang lệnh mới
+    act(`Đã lập lệnh sản xuất; ${who()} ban hành.`, async () => {
+      const o = await post<{ id: string }>('/production/orders', { itemId: form.itemId, costObjectId: form.costObjectId, warehouseId: form.warehouseId, plannedQuantity: qty, plannedStart: form.start, note: form.note || null })
+      const next = { ...form, qty: '', note: '' }
+      setSel(o.id); setForm(next); markSaved(next)
+    })
+  }
+  useFormShortcuts({ busy, save: () => { if (dirty) void save() }, close: async () => { if (dirty && await confirmDiscard(true)) { const next = blankOrder(); setForm(next); markSaved(next) } } })
 
   return (
     <>
@@ -94,11 +119,10 @@ function Orders() {
       <ErrorBox error={error} />
       {!error && <DoneMsg done={info} />}
 
-      <section className="panel">
+      <section className="panel" onKeyDown={enterMoves}>
         <h3>Lập lệnh sản xuất</h3>
         <div className="form-row">
-          <label>Thành phẩm (đã có định mức)<select value={form.itemId} onChange={e => setForm({ ...form, itemId: e.target.value, costObjectId: onlyObject(e.target.value) })}>
-            <option value="">— chọn —</option>{fgItems.map(i => <option key={i.id} value={i.id}>{i.code} – {i.name}</option>)}</select></label>
+          <label>Thành phẩm (đã có định mức)<ItemSelect ariaLabel="Thành phẩm (đã có định mức)" items={choices(fgItems, form.itemId)} value={form.itemId} onChange={id => setForm({ ...form, itemId: id, costObjectId: onlyObject(id) })} /></label>
           <label>Đối tượng tính giá thành<select value={form.costObjectId} onChange={e => setForm({ ...form, costObjectId: e.target.value })}>
             <option value="">— chọn —</option>{m.objects.filter(o => !form.itemId || o.itemId === form.itemId).map(o => <option key={o.id} value={o.id}>{o.code} – {o.name}</option>)}</select></label>
           {form.itemId && !form.costObjectId && objectsOf(form.itemId).length > 1 && <span className="muted">Thành phẩm này có {objectsOf(form.itemId).length} đối tượng tính giá thành, chọn đúng đối tượng của lệnh này.</span>}
@@ -107,28 +131,24 @@ function Orders() {
           <label>Số lượng kế hoạch<QtyInput inputMode="decimal" value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} /></label>
           <label>Ngày bắt đầu<input type="date" value={form.start} onChange={e => setForm({ ...form, start: e.target.value })} /></label>
           <label>Ghi chú<input value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
-          <button className="primary" disabled={busy || !form.itemId || !form.costObjectId || !form.warehouseId} onClick={() => {
-            const qty = parseMoney(form.qty)
-            if (!qty) { setError(new Error('Số lượng kế hoạch không hợp lệ.')); return }
-            act(`Đã lập lệnh sản xuất; ${who()} ban hành.`, async () => { const o = await post<{ id: string }>('/production/orders', { itemId: form.itemId, costObjectId: form.costObjectId, warehouseId: form.warehouseId, plannedQuantity: qty, plannedStart: form.start, note: form.note || null }); setSel(o.id); setForm({ ...form, qty: '', note: '' }) })
-          }}>Lập lệnh</button>
+          <button className="primary" title="Phím tắt Ctrl+S" disabled={busy || !form.itemId || !form.costObjectId || !form.warehouseId} onClick={save}>Lập lệnh</button>
         </div>
       </section>
 
       <div className="scroll"><table className="grid">
         <thead><tr><th>Số lệnh</th><th>Thành phẩm</th><th className="num">Kế hoạch</th><th className="num">Thực nhập</th><th>Bắt đầu</th><th>Trạng thái</th><th className="num">Giá thành</th><th className="num">Giá thành đơn vị</th></tr></thead>
-        <tbody>{orders.map(o => <tr key={o.id} {...(o.id === openId && o.id !== sel ? focusRowProps(o.id, openId) : { className: o.id === sel ? 'selected' : '' })} style={{ cursor: 'pointer' }} onClick={() => setSel(o.id)}>
+        <tbody>{orders.map(o => <tr key={o.id} {...(o.id === openId && o.id !== sel ? focusRowProps(o.id, openId) : { className: o.id === sel ? 'selected' : '' })} style={{ cursor: 'pointer' }} onClick={() => pick(o.id)}>
           <td>{o.number}</td><td>{o.itemCode} – {o.itemName}</td><td className="num">{formatMoney(o.plannedQuantity)} {o.unit}</td><td className="num">{o.actualQuantity ? `${formatMoney(o.actualQuantity)} ${o.unit}` : ''}</td>
           <td>{o.plannedStart}</td><td>{STATUS_VI[o.status]}</td><td className="num">{o.status === 'Completed' || o.status === 'Closed' ? formatMoney(o.totalCost) : ''}</td><td className="num">{o.status === 'Completed' || o.status === 'Closed' ? formatMoney(o.unitCost) : ''}</td></tr>)}
           {orders.length === 0 && <tr><td colSpan={8} className="muted">Chưa có lệnh sản xuất. Lập định mức ở tab &quot;Định mức &amp; tổ xưởng&quot; trước.</td></tr>}</tbody>
       </table></div>
 
-      {order && <OrderDetail key={order.id} order={order} centers={m.centers} busy={busy} act={act} ask={ask} onError={setError} />}
+      {order && <OrderDetail key={order.id} order={order} centers={m.centers} busy={busy} act={act} ask={ask} onError={setError} dirtyRef={detailDirty} />}
     </>
   )
 }
 
-function OrderDetail({ order: o, centers, busy, act, ask, onError }: { order: Order; centers: WorkCenter[]; busy: boolean; act: (msg: DoneOf, fn: () => Promise<unknown>) => void; ask: (q: string) => Promise<string | null>; onError: (e: unknown) => void }) {
+function OrderDetail({ order: o, centers, busy, act, ask, onError, dirtyRef }: { dirtyRef: { current: boolean }; order: Order; centers: WorkCenter[]; busy: boolean; act: (msg: DoneOf, fn: () => Promise<unknown>) => void; ask: (q: string) => Promise<string | null>; onError: (e: unknown) => void }) {
   const [reqs, setReqs] = useState<Requirement[]>([])
   const [confs, setConfs] = useState<Confirmation[]>([])
   const [issues, setIssues] = useState<Issue[]>([])
@@ -146,6 +166,9 @@ function OrderDetail({ order: o, centers, busy, act, ask, onError }: { order: Or
     return () => { stop = true }
   }, [o.id, o.status, o.totalCost, busy, onError])
   const running = o.status === 'Released' || o.status === 'InProgress'
+  const dirty = running && [conf.labor, conf.machine, conf.note, batch, actual, ...Object.values(back)].some(v => v.trim())
+  useUnsavedGuard(dirty)
+  useEffect(() => { dirtyRef.current = dirty; return () => { dirtyRef.current = false } }, [dirtyRef, dirty])
   const received = addMoney(issues.filter(i => i.kind === 'Output' && i.status === 'Posted').map(i => i.quantity ?? '0'))
   const made = (text: string) => (d: { id: string; number: string }) => ({ text: `${text} ${d.number} (nháp); ghi sổ ở màn Kho.`, links: [{ label: `Mở ${d.number}`, screen: 'stock', intent: { stockTab: 'docs' as const, open: { type: 'stockDocument' as const, id: d.id } } }] })
   return (
@@ -235,41 +258,74 @@ function OrderDetail({ order: o, centers, busy, act, ask, onError }: { order: Or
   )
 }
 
+interface BomLine { rawItemId: string; qty: string; scrap: string }
+const blankLine = (): BomLine => ({ rawItemId: '', qty: '', scrap: '0' })
+const usedLine = (l: BomLine) => !!l.rawItemId || !!l.qty.trim()
+const blankCenter = () => ({ code: '', name: '', labor: '', overhead: '' })
+
 function Master() {
   const m = useMaster()
   const [bomItem, setBomItem] = useState('')
-  const [lines, setLines] = useState<{ rawItemId: string; qty: string; scrap: string }[]>([{ rawItemId: '', qty: '', scrap: '0' }])
+  const [lines, setLines] = useState<BomLine[]>([blankLine()])
   const [bomNote, setBomNote] = useState('')
-  const [wc, setWc] = useState({ code: '', name: '', labor: '', overhead: '' })
+  const [wc, setWc] = useState(blankCenter)
   const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
   const load = useCallback(() => run(async () => { await m.load() }), [run, m.load])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [load])
   const act = (msg: DoneOf, fn: () => Promise<unknown>) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
-  const edit = (b: Bom) => { setBomItem(b.itemId); setBomNote(b.note ?? ''); setLines(b.lines.map(l => ({ rawItemId: l.rawItemId, qty: formatMoney(l.quantityPerUnit), scrap: formatMoney(l.scrapRate) }))) }
+  const [bomDirty, markBom] = useDraftGuard([bomItem, lines, bomNote])
+  const [wcDirty, markCenter] = useDraftGuard(wc)
+  const show = (item: string, ls: BomLine[], note: string) => { setBomItem(item); setLines(ls); setBomNote(note); markBom([item, ls, note]) }
+  const edit = async (b: Bom) => { if (await confirmDiscard(bomDirty)) show(b.itemId, b.lines.map(l => ({ rawItemId: l.rawItemId, qty: formatMoney(l.quantityPerUnit), scrap: formatMoney(l.scrapRate) })), b.note ?? '') }
+  const showCenter = (next: typeof wc) => { setWc(next); markCenter(next) }
+  const editCenter = async (c: WorkCenter) => { if (await confirmDiscard(wcDirty)) showCenter({ code: c.code, name: c.name, labor: formatMoney(c.laborRatePerHour), overhead: formatMoney(c.overheadRatePerHour) }) }
+  const saveBom = () => {
+    const list = lines.filter(usedLine), noItem = lines.findIndex(l => !l.rawItemId && usedLine(l))
+    const parsed = list.map(l => ({ rawItemId: l.rawItemId, quantityPerUnit: parseMoney(l.qty), scrapRate: parseMoney(l.scrap || '0') }))
+    if (!bomItem || list.length === 0) { setError(new Error('Chọn thành phẩm và nhập ít nhất một nguyên vật liệu.')); return }
+    if (noItem >= 0) { setError(new Error(`Dòng ${noItem + 1}: chưa chọn nguyên vật liệu.`)); return }
+    if (parsed.some(l => l.quantityPerUnit == null || l.scrapRate == null)) { setError(new Error('Số lượng hoặc tỷ lệ hao hụt không hợp lệ.')); return }
+    act('Đã lưu định mức.', async () => { await put(`/production/boms/${bomItem}`, { lines: parsed, note: bomNote || null }); show(bomItem, list, bomNote) })
+  }
+  const saveCenter = () => {
+    const l = parseMoney(wc.labor || '0'); const o = parseMoney(wc.overhead || '0')
+    if (!wc.code || !wc.name) { setError(new Error('Nhập mã và tên tổ xưởng.')); return }
+    if (l == null || o == null) { setError(new Error('Đơn giá không hợp lệ.')); return }
+    act('Đã lưu tổ xưởng.', async () => { await post('/production/work-centers', { id: m.centers.find(c => c.code === wc.code)?.id ?? null, code: wc.code, name: wc.name, laborRatePerHour: l, overheadRatePerHour: o, isActive: true }); showCenter(blankCenter()) })
+  }
+  const setLine = (i: number, p: Partial<BomLine>) => setLines(lines.map((x, j) => (j === i ? { ...x, ...p } : x)))
+  const addLine = () => setLines(ls => [...ls, blankLine()])
+  // Hai khung trên cùng màn: Ctrl+S và Esc tác động lên khung đang nhập dở, định mức trước.
+  useFormShortcuts({ busy, addLine, save: () => { if (bomDirty) saveBom(); else if (wcDirty) saveCenter() },
+    close: async () => { if ((bomDirty || wcDirty) && await confirmDiscard(true)) { if (bomDirty) show('', [blankLine()], ''); else showCenter(blankCenter()) } } })
+  const undo = useRef<BomLine[]>([])
+  const rawItems = useMemo(() => m.items.filter(i => i.id !== bomItem), [m.items, bomItem])
+  const pasteColumns = useMemo<PasteColumn[]>(() => [
+    { key: 'item', label: 'Mã nguyên vật liệu', aliases: ['ma vat tu', 'nguyen vat lieu', 'vat tu', 'ma hang', 'ma'], kind: 'code', codes: choices(rawItems), unique: true },
+    { key: 'qty', label: 'Số lượng / 1 đơn vị TP', aliases: ['so luong', 'sl', 'dinh muc', 'so luong / 1 dv'], kind: 'quantity' },
+    { key: 'scrap', label: 'Hao hụt %', aliases: ['hao hut', 'ty le hao hut', 'hao hut cho phep (%)'], kind: 'rate', optional: true }], [rawItems])
   return (
     <>
       <ErrorBox error={error} />
       {!error && <DoneMsg done={info} />}
-      <section className="panel">
+      <section className="panel" aria-label="Soạn định mức" onKeyDown={enterMoves}>
         <h3>Định mức nguyên vật liệu <span className="muted">· số lượng nguyên vật liệu cho 1 đơn vị thành phẩm và tỷ lệ hao hụt cho phép; mỗi thành phẩm một định mức hiện hành, sửa được và có nhật ký kiểm toán</span></h3>
         <div className="form-row">
-          <label>Thành phẩm<select value={bomItem} onChange={e => setBomItem(e.target.value)}><option value="">— chọn —</option>{m.items.map(i => <option key={i.id} value={i.id}>{i.code} – {i.name}</option>)}</select></label>
+          <label>Thành phẩm<ItemSelect ariaLabel="Thành phẩm" items={choices(m.items, bomItem)} value={bomItem} onChange={setBomItem} /></label>
           <label>Ghi chú<input value={bomNote} onChange={e => setBomNote(e.target.value)} /></label>
         </div>
         {lines.map((l, i) => <div className="form-row" key={i}>
-          <label>Nguyên vật liệu<select value={l.rawItemId} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, rawItemId: e.target.value } : x))}><option value="">— chọn —</option>{m.items.filter(it => it.id !== bomItem).map(it => <option key={it.id} value={it.id}>{it.code} – {it.name}</option>)}</select></label>
-          <label>Số lượng / 1 đơn vị TP<QtyInput inputMode="decimal" value={l.qty} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, qty: e.target.value } : x))} /></label>
-          <label>Hao hụt cho phép (%)<QtyInput inputMode="decimal" value={l.scrap} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, scrap: e.target.value } : x))} /></label>
+          <label>Nguyên vật liệu<ItemSelect ariaLabel="Nguyên vật liệu" items={choices(rawItems, l.rawItemId)} value={l.rawItemId} onChange={id => setLine(i, { rawItemId: id })} /></label>
+          <label>Số lượng / 1 đơn vị TP<QtyInput inputMode="decimal" value={l.qty} onChange={e => setLine(i, { qty: e.target.value })} /></label>
+          <label>Hao hụt cho phép (%)<QtyInput inputMode="decimal" value={l.scrap} onChange={e => setLine(i, { scrap: e.target.value })} /></label>
           {lines.length > 1 && <button onClick={() => setLines(lines.filter((_, j) => j !== i))}>Bỏ dòng</button>}
         </div>)}
         <div className="toolbar">
-          <button onClick={() => setLines([...lines, { rawItemId: '', qty: '', scrap: '0' }])}>Thêm nguyên vật liệu</button>
-          <button className="primary" disabled={busy || !bomItem || lines.some(l => !l.rawItemId || !l.qty)} onClick={() => {
-            const parsed = lines.map(l => ({ rawItemId: l.rawItemId, quantityPerUnit: parseMoney(l.qty), scrapRate: parseMoney(l.scrap || '0') }))
-            if (parsed.some(l => l.quantityPerUnit == null || l.scrapRate == null)) { setError(new Error('Số lượng hoặc tỷ lệ hao hụt không hợp lệ.')); return }
-            act('Đã lưu định mức.', () => put(`/production/boms/${bomItem}`, { lines: parsed, note: bomNote || null }))
-          }}>Lưu định mức</button></div>
+          <button title="Phím tắt Insert" onClick={addLine}>Thêm nguyên vật liệu</button>
+          <PasteLines columns={pasteColumns} disabled={busy} onUndo={() => setLines(undo.current)} onAdd={rows => { undo.current = lines
+            setLines([...lines.filter(usedLine), ...rows.map(r => ({ rawItemId: r.cells.item.value, qty: r.cells.qty.value, scrap: r.cells.scrap.value || '0' }))]) }} />
+          <button className="primary" title="Phím tắt Ctrl+S" disabled={busy || !bomItem || !lines.some(usedLine)} onClick={saveBom}>Lưu định mức</button></div>
         <table className="grid"><thead><tr><th>Thành phẩm</th><th>Nguyên vật liệu</th><th className="num">Số lượng / 1 ĐV</th><th className="num">Hao hụt %</th><th /></tr></thead>
           <tbody>{m.boms.flatMap(b => b.lines.map((l, i) => <tr key={b.id + l.rawItemId}><td>{i === 0 ? `${b.itemCode} – ${b.itemName}` : ''}</td><td>{l.rawCode} – {l.rawName}</td><td className="num">{l.quantityPerUnit} {l.unit}</td><td className="num">{l.scrapRate}</td>
             <td>{i === 0 && <button onClick={() => edit(b)}>Sửa</button>}</td></tr>))}
@@ -280,16 +336,12 @@ function Master() {
         <div className="form-row">
           <label>Mã<input value={wc.code} onChange={e => setWc({ ...wc, code: e.target.value.toUpperCase() })} /></label>
           <label>Tên<input value={wc.name} onChange={e => setWc({ ...wc, name: e.target.value })} /></label>
-          <label>Đơn giá nhân công / giờ<input inputMode="decimal" value={wc.labor} onChange={e => setWc({ ...wc, labor: e.target.value })} /></label>
-          <label>Đơn giá máy, SXC / giờ<input inputMode="decimal" value={wc.overhead} onChange={e => setWc({ ...wc, overhead: e.target.value })} /></label>
-          <button className="primary" disabled={busy || !wc.code || !wc.name} onClick={() => {
-            const l = parseMoney(wc.labor || '0'); const o = parseMoney(wc.overhead || '0')
-            if (l == null || o == null) { setError(new Error('Đơn giá không hợp lệ.')); return }
-            act('Đã lưu tổ xưởng.', async () => { await post('/production/work-centers', { id: m.centers.find(c => c.code === wc.code)?.id ?? null, code: wc.code, name: wc.name, laborRatePerHour: l, overheadRatePerHour: o, isActive: true }); setWc({ code: '', name: '', labor: '', overhead: '' }) })
-          }}>Lưu tổ xưởng</button></div>
+          <label>Đơn giá nhân công / giờ<MoneyInput value={wc.labor} onChange={e => setWc({ ...wc, labor: e.target.value })} /></label>
+          <label>Đơn giá máy, SXC / giờ<MoneyInput value={wc.overhead} onChange={e => setWc({ ...wc, overhead: e.target.value })} /></label>
+          <button className="primary" disabled={busy || !wc.code || !wc.name} onClick={saveCenter}>Lưu tổ xưởng</button></div>
         <table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th className="num">Nhân công / giờ</th><th className="num">Máy, SXC / giờ</th><th /></tr></thead>
           <tbody>{m.centers.map(c => <tr key={c.id}><td>{c.code}</td><td>{c.name}</td><td className="num">{formatMoney(c.laborRatePerHour)}</td><td className="num">{formatMoney(c.overheadRatePerHour)}</td>
-            <td><button onClick={() => setWc({ code: c.code, name: c.name, labor: c.laborRatePerHour, overhead: c.overheadRatePerHour })}>Sửa</button></td></tr>)}
+            <td><button onClick={() => editCenter(c)}>Sửa</button></td></tr>)}
             {m.centers.length === 0 && <tr><td colSpan={5} className="muted">Chưa có tổ xưởng.</td></tr>}</tbody></table>
       </section>
       <p className="muted">Vai trò tài khoản cần ánh xạ ở Thiết lập để hoàn thành lệnh có báo công: PROD_LABOR_APPLIED (nhân công phân bổ) và PROD_OVERHEAD_APPLIED (máy, sản xuất chung phân bổ). Tài khoản do kế toán trưởng chọn, chưa seed số hiệu pháp lý.</p>

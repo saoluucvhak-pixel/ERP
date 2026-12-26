@@ -5,19 +5,24 @@ import { askText } from './ask'
 import { AccountSelect, ErrorBox } from './common'
 import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
-import { formatDate, formatMoney, formatMonth, parseMoney } from './money'
+import { addMoney, formatDate, formatMoney, formatMonth, parseMoney } from './money'
+import { MoneyInput } from './MoneyInput'
+import { ItemSelect } from './ItemSelect'
+import { readCapacity } from './capacity'
+import { QtyInput } from './QtyInput'
 
 interface CostObject { id: string; code: string; name: string; itemId: string; wipAccountId: string; plannedUnitCost: string; isActive: boolean }
 interface Item { id: string; code: string; name: string; unit: string }
 interface Preview {
   wipBalanceBefore: string; provisionalValue: string; closingWip: string; outputQuantity: string; actualCost: string; unitCost: string; difference: string
   receipts: { documentId: string; documentNumber: string; lineNo: number; date: string; quantity: string; value: string; target: string; adjustment: string }[]
+  overhead: { fixedOverhead: string; capacityPercent: string; normalOutput: string | null; unabsorbed: string } | null; suggestedFixedOverhead: string
   sources: { kind: SourceKind; voucherId: string | null; voucherNumber: string | null; date: string | null; description: string; amount: string }[]
   warnings: string[]; fingerprint: string
 }
-type SourceKind = 'Opening' | 'Material' | 'MaterialReturn' | 'Depreciation' | 'OtherCost' | 'OtherCredit' | 'Output' | 'PriorCosting' | 'Transfer'
-const SOURCE_VI: Record<SourceKind, string> = { Opening: 'Dở dang đầu kỳ', Material: 'Xuất vật tư', MaterialReturn: 'Trả lại vật tư', Depreciation: 'Khấu hao, phân bổ', OtherCost: 'Chi phí khác (lương, chi phí chung)', OtherCredit: 'Ghi giảm chi phí, thu hồi', Output: 'Thành phẩm đã nhập kho', PriorCosting: 'Bút toán tính giá thành', Transfer: 'Chuyển từ tài khoản tập hợp chi phí' }
-interface Run { id: string; costObjectId: string; periodStart: string; outputQuantity: string; actualCost: string; unitCost: string; closingWip: string; difference: string; status: 'Active' | 'Reversed' }
+type SourceKind = 'Opening' | 'Material' | 'MaterialReturn' | 'Depreciation' | 'OtherCost' | 'OtherCredit' | 'Output' | 'PriorCosting' | 'Transfer' | 'IdleOverhead'
+const SOURCE_VI: Record<SourceKind, string> = { Opening: 'Dở dang đầu kỳ', Material: 'Xuất vật tư', MaterialReturn: 'Trả lại vật tư', Depreciation: 'Khấu hao, phân bổ', OtherCost: 'Chi phí khác (lương, chi phí chung)', OtherCredit: 'Ghi giảm chi phí, thu hồi', Output: 'Thành phẩm đã nhập kho', PriorCosting: 'Bút toán tính giá thành', Transfer: 'Chuyển từ tài khoản tập hợp chi phí', IdleOverhead: 'Dưới công suất, vào thẳng giá vốn' }
+interface Run { id: string; costObjectId: string; periodStart: string; outputQuantity: string; actualCost: string; unitCost: string; closingWip: string; difference: string; capacityPercent: string | null; unabsorbedOverhead: string; status: 'Active' | 'Reversed' }
 
 export function PeriodCostingView() {
   const { accounts } = useCatalog()
@@ -26,7 +31,7 @@ export function PeriodCostingView() {
   const [periods, setPeriods] = useState<Period[]>([])
   const [runs, setRuns] = useState<Run[]>([])
   const [form, setForm] = useState({ code: '', name: '', itemId: '', wipAccountId: '', plannedUnitCost: '' })
-  const [pick, setPick] = useState({ costObjectId: '', periodId: navStore.intent?.periodId ?? '', closingWip: '0', note: '' })
+  const [pick, setPick] = useState({ costObjectId: '', periodId: navStore.intent?.periodId ?? '', closingWip: '0', note: '', basis: 'percent' as 'percent' | 'output', capacity: '100', fixed: '' })
   const [preview, setPreview] = useState<Preview | null>(null)
   const [info, setInfo] = useState('')
   const { busy, error, run } = useAction()
@@ -42,8 +47,9 @@ export function PeriodCostingView() {
   const body = () => {
     const w = parseMoney(pick.closingWip)
     if (w == null) throw new Error('Chi phí dở dang cuối kỳ không hợp lệ.')
-    return { costObjectId: pick.costObjectId, periodId: pick.periodId, closingWip: w, note: pick.note }
+    return { costObjectId: pick.costObjectId, periodId: pick.periodId, closingWip: w, note: pick.note, capacity: readCapacity(pick.basis, pick.capacity, pick.fixed) }
   }
+  const idle = !!preview?.overhead && preview.overhead.unabsorbed !== '0'
   const objName = (id: string) => objects.find(o => o.id === id)?.code ?? ''
   const latest = (r: Run) => !runs.some(x => x.costObjectId === r.costObjectId && x.status === 'Active' && x.periodStart > r.periodStart)
 
@@ -62,11 +68,10 @@ export function PeriodCostingView() {
         <div className="form-row" style={{ marginTop: 8 }}>
           <label>Mã <input value={form.code} onChange={e => setForm(f => ({ ...f, code: e.target.value }))} /></label>
           <label>Tên <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} /></label>
-          <label>Thành phẩm <select value={form.itemId} onChange={e => setForm(f => ({ ...f, itemId: e.target.value }))}><option value="">— chọn —</option>
-            {choices(items).map(i => <option key={i.id} value={i.id}>{i.code} – {i.name}</option>)}</select></label>
+          <label>Thành phẩm <ItemSelect ariaLabel="Thành phẩm" items={choices(items, form.itemId)} value={form.itemId} onChange={itemId => setForm(f => ({ ...f, itemId }))} /></label>
           <label>TK dở dang <AccountSelect accounts={accounts} value={form.wipAccountId} onChange={v => setForm(f => ({ ...f, wipAccountId: v }))}
             filter={a => a.cashKind === 'None' && a.openItemNature === 'None'} ariaLabel="TK dở dang" /></label>
-          <label>Giá kế hoạch / đơn vị <input inputMode="decimal" value={form.plannedUnitCost} onChange={e => setForm(f => ({ ...f, plannedUnitCost: e.target.value }))} /></label>
+          <label>Giá kế hoạch / đơn vị <MoneyInput value={form.plannedUnitCost} onChange={e => setForm(f => ({ ...f, plannedUnitCost: e.target.value }))} /></label>
           <button disabled={busy || !form.code || !form.itemId || !form.wipAccountId} onClick={() => run(async () => {
             const planned = parseMoney(form.plannedUnitCost || '0'); if (planned == null) throw new Error('Giá kế hoạch không hợp lệ.')
             await post('/production/cost-objects', { ...form, plannedUnitCost: planned }); setForm({ code: '', name: '', itemId: '', wipAccountId: '', plannedUnitCost: '' }); await load()
@@ -81,7 +86,11 @@ export function PeriodCostingView() {
             {objects.map(o => <option key={o.id} value={o.id}>{o.code} – {o.name}</option>)}</select></label>
           <label>Kỳ <select value={pick.periodId} onChange={e => { setPreview(null); setPick(p => ({ ...p, periodId: e.target.value })) }}><option value="">— chọn —</option>
             {periods.filter(p => p.status === 'Open').map(p => <option key={p.id} value={p.id}>{formatMonth(p.startDate)}</option>)}</select></label>
-          <label>Dở dang cuối kỳ <input inputMode="decimal" value={pick.closingWip} onChange={e => { setPreview(null); setPick(p => ({ ...p, closingWip: e.target.value })) }} /></label>
+          <label>Dở dang cuối kỳ <MoneyInput value={pick.closingWip} onChange={e => { setPreview(null); setPick(p => ({ ...p, closingWip: e.target.value })) }} /></label>
+          <label>Công suất theo <select value={pick.basis} onChange={e => { setPreview(null); setPick(p => ({ ...p, basis: e.target.value as typeof p.basis, capacity: e.target.value === 'percent' ? '100' : '' })) }}>
+            <option value="percent">Tỷ lệ thực tế (%)</option><option value="output">Sản lượng bình thường</option></select></label>
+          <label title="100% là đủ công suất: phân bổ hết. Dưới 100% thì phần chi phí chung cố định không phân bổ vào thẳng giá vốn.">{pick.basis === 'percent' ? 'Công suất thực tế (%)' : 'Sản lượng ở công suất bình thường'} <QtyInput className="num" value={pick.capacity} onChange={e => { setPreview(null); setPick(p => ({ ...p, capacity: e.target.value })) }} /></label>
+          <label>Chi phí chung cố định trong kỳ <MoneyInput value={pick.fixed} onChange={e => { setPreview(null); setPick(p => ({ ...p, fixed: e.target.value })) }} placeholder="chỉ cần khi dưới công suất" /></label>
           <label>Căn cứ đánh giá dở dang <input value={pick.note} onChange={e => setPick(p => ({ ...p, note: e.target.value }))} placeholder="Biên bản kiểm kê dở dang…" /></label>
           <button disabled={busy || !pick.costObjectId || !pick.periodId} onClick={() => run(async () => setPreview(await post<Preview>('/production/cost-runs/preview', body())))}>Xem trước</button>
           <button className="primary" disabled={busy || !preview} onClick={() => run(async () => {
@@ -93,15 +102,19 @@ export function PeriodCostingView() {
             <tr><td>Số dư TK dở dang cuối kỳ (trước khi tính)</td><td className="num">{formatMoney(preview.wipBalanceBefore)}</td></tr>
             <tr><td>Giá trị thành phẩm đã nhập theo giá kế hoạch</td><td className="num">{formatMoney(preview.provisionalValue)}</td></tr>
             <tr><td>Dở dang cuối kỳ</td><td className="num">{formatMoney(preview.closingWip)}</td></tr>
+            {idle && <tr><td>Chi phí chung cố định không phân bổ (công suất {formatMoney(preview.overhead!.capacityPercent)}% của {formatMoney(preview.overhead!.fixedOverhead)}), vào thẳng giá vốn</td><td className="num">{formatMoney(preview.overhead!.unabsorbed)}</td></tr>}
             <tr><td><strong>Tổng giá thành thực tế</strong> · sản lượng {formatMoney(preview.outputQuantity)}</td><td className="num"><strong>{formatMoney(preview.actualCost)}</strong></td></tr>
             <tr><td>Giá thành đơn vị</td><td className="num">{formatMoney(preview.unitCost)}</td></tr>
             <tr><td>Chênh lệch so với giá kế hoạch (chia cho từng phiếu nhập ở bảng dưới)</td><td className="num">{formatMoney(preview.difference)}</td></tr>
           </tbody></table>
+          {preview.suggestedFixedOverhead !== '0' && !preview.overhead && <div className="msg">Chi phí chung cố định đã chuyển trong kỳ: {formatMoney(preview.suggestedFixedOverhead)}. Nếu chạy dưới công suất, <button className="link" onClick={() => { setPick(p => ({ ...p, fixed: formatMoney(preview.suggestedFixedOverhead) })); setPreview(null) }}>dùng số này</button>, nhập công suất rồi xem trước lại.</div>}
           {preview.warnings.map(w => <div key={w} className="msg">{w}</div>)}
           <h4>Nguồn chi phí của tài khoản dở dang</h4>
           <div className="scroll"><table className="grid"><thead><tr><th>Loại</th><th>Chứng từ</th><th>Ngày</th><th>Diễn giải</th><th className="num">Số tiền</th></tr></thead>
-            <tbody>{preview.sources.map((x, i) => <tr key={i}><td>{SOURCE_VI[x.kind]}</td><td>{x.voucherNumber}</td><td>{x.date ? formatDate(x.date) : ''}</td><td>{x.description}</td><td className="num">{formatMoney(x.amount)}</td></tr>)}
-              <tr><td colSpan={4}><strong>Số dư trước khi tính</strong></td><td className="num"><strong>{formatMoney(preview.wipBalanceBefore)}</strong></td></tr></tbody></table></div>
+            <tbody>{preview.sources.filter(x => x.kind !== 'IdleOverhead').map((x, i) => <tr key={i}><td>{SOURCE_VI[x.kind]}</td><td>{x.voucherNumber}</td><td>{x.date ? formatDate(x.date) : ''}</td><td style={{ whiteSpace: 'normal' }}>{x.description}</td><td className="num">{formatMoney(x.amount)}</td></tr>)}
+              <tr><td colSpan={4}><strong>Số dư trước khi tính</strong></td><td className="num"><strong>{formatMoney(preview.wipBalanceBefore)}</strong></td></tr>
+              {preview.sources.filter(x => x.kind === 'IdleOverhead').map(x => <tr key={x.kind}><td>{SOURCE_VI[x.kind]}</td><td /><td>{x.date ? formatDate(x.date) : ''}</td><td style={{ whiteSpace: 'normal' }}>{x.description}</td><td className="num">{formatMoney(x.amount)}</td></tr>)}
+              {idle && <tr><td colSpan={4}><strong>Số dư sau khi tách</strong></td><td className="num"><strong>{formatMoney(addMoney(preview.sources.map(x => x.amount)))}</strong></td></tr>}</tbody></table></div>
           <h4>Giá trị từng phiếu nhập</h4>
           <div className="scroll"><table className="grid"><thead><tr><th>Phiếu nhập thành phẩm</th><th>Ngày</th><th className="num">Số lượng</th><th className="num">Đang ghi</th><th className="num">Sau khi tính</th><th className="num">Điều chỉnh</th></tr></thead>
             <tbody>{preview.receipts.map(r => <tr key={`${r.documentId}|${r.lineNo}`}><td>{r.documentNumber}</td><td>{formatDate(r.date)}</td><td className="num">{formatMoney(r.quantity)}</td><td className="num">{formatMoney(r.value)}</td><td className="num">{formatMoney(r.target)}</td><td className="num">{formatMoney(r.adjustment)}</td></tr>)}</tbody></table></div>
@@ -110,9 +123,9 @@ export function PeriodCostingView() {
 
       <section className="panel">
         <h3>Các lần tính giá thành</h3>
-        <div className="scroll"><table className="grid"><thead><tr><th>Đối tượng</th><th>Kỳ</th><th className="num">Sản lượng</th><th className="num">Giá thành</th><th className="num">Đơn vị</th><th className="num">Dở dang cuối</th><th>Trạng thái</th><th /></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Đối tượng</th><th>Kỳ</th><th className="num">Sản lượng</th><th className="num">Giá thành</th><th className="num">Đơn vị</th><th className="num">Dở dang cuối</th><th className="num">Dưới công suất</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{runs.map(r => <tr key={r.id}><td>{objName(r.costObjectId)}</td><td>{formatMonth(r.periodStart)}</td><td className="num">{formatMoney(r.outputQuantity)}</td>
-            <td className="num">{formatMoney(r.actualCost)}</td><td className="num">{formatMoney(r.unitCost)}</td><td className="num">{formatMoney(r.closingWip)}</td>
+            <td className="num">{formatMoney(r.actualCost)}</td><td className="num">{formatMoney(r.unitCost)}</td><td className="num">{formatMoney(r.closingWip)}</td><td className="num">{r.unabsorbedOverhead !== '0' && `${formatMoney(r.unabsorbedOverhead)} (${formatMoney(r.capacityPercent ?? '')}%)`}</td>
             <td>{r.status === 'Active' ? 'Hiệu lực' : 'Đã hủy'}</td>
             <td>{r.status === 'Active' && latest(r) && <button disabled={busy} onClick={async () => {
               const reason = await askText('Lý do hủy tính giá thành:')

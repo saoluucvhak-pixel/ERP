@@ -14,6 +14,12 @@ export function formatMoney(value: string | null | undefined): string {
 }
 
 /**
+ * Ký tự lạ hay lẫn vào khi chép từ Excel hoặc trang web: dấu trừ kiểu chữ in (−) thành "-", các loại khoảng trắng không ngắt thành khoảng trắng thường,
+ * bỏ ký tự không nhìn thấy (độ rộng bằng 0, đánh dấu chiều chữ, BOM). Nhìn bằng mắt không phân biệt được nên phải đổi trước khi đọc số hoặc đối chiếu mã.
+ */
+export const cleanTyped = (s: string) => s.replace(/\u2212/g, '-').replace(/[\u00a0\u2007\u202f]/g, ' ').replace(/[\u200b-\u200f\u2060\ufeff]/g, '')
+
+/**
  * Strict Vietnamese/canonical decimal parser. Accepted shapes only:
  *  - "1.234.567,5" (dot = thousands in groups of exactly 3, comma = decimal)
  *  - "1234567,5" / "1234567.5" (plain digits with one decimal separator)
@@ -21,7 +27,7 @@ export function formatMoney(value: string | null | undefined): string {
  * Anything ambiguous or malformed ("1.2.3,45", "12.34,56", "1,234.56", "1,2,3") returns null.
  */
 function parseDecimal(input: string, maxFrac: number): string | null {
-  const t = input.trim()
+  const t = cleanTyped(input).trim()
   if (t === '') return null
   let int: string
   let frac = ''
@@ -55,7 +61,7 @@ export function parseMoney(input: string): string | null {
 
 /** Số điều chỉnh được phép âm (phụ lục hợp đồng tăng / giảm). Chỉ một dấu âm đứng đầu; "-0" là 0. Các ô khác vẫn dùng parseMoney, không nhận số âm. */
 export function parseSignedMoney(input: string): string | null {
-  const t = input.trim(), neg = /^[-\u2212]/.test(t), v = parseDecimal(neg ? t.slice(1) : t, 4)
+  const t = cleanTyped(input).trim(), neg = t.startsWith('-'), v = parseDecimal(neg ? t.slice(1) : t, 4)
   return v === null || !neg || /^[0.]+$/.test(v) ? v : '-' + v
 }
 
@@ -66,7 +72,7 @@ export const AMBIGUOUS_MARK = '?'
  * Nhận cả số có dấu âm đứng đầu (ô tăng / giảm). Không dùng cho ô tiền (ở đó dấu chấm nhóm ba luôn là ngăn nghìn), cũng không dùng cho số phần mềm tự điền.
  */
 export function ambiguousChoices(typed: string): { value: string; label: string }[] | null {
-  const m = /^\s*([-\u2212]?)\s*(\d{1,3})\.(\d{3})\s*$/.exec(typed)
+  const m = /^\s*(-?)\s*(\d{1,3})\.(\d{3})\s*$/.exec(cleanTyped(typed))
   if (!m) return null
   const sign = m[1] && '-', int = m[2].replace(/^0+(?=\d)/, ''), frac = m[3].replace(/0+$/, '')
   if (int === '0') return null   // 0.500: không ai viết không nghìn năm trăm
@@ -82,7 +88,7 @@ export function parseRate(input: string): string | null {
 
 /** Số nguyên không âm thuần chữ số ("30abc", "1e3", "-5", "3.5" → null; trống → null). parseInt sẽ lặng lẽ đọc "30abc" thành 30. */
 export function parseWholeNumber(input: string): number | null {
-  const t = input.trim()
+  const t = cleanTyped(input).trim()
   return /^\d{1,9}$/.test(t) ? Number(t) : null
 }
 
@@ -109,6 +115,23 @@ export function addMoney(values: string[]): string {
   const abs = neg ? -total : total
   const frac = (abs % SCALE).toString().padStart(4, '0').replace(/0+$/, '')
   return (neg ? '-' : '') + (abs / SCALE).toString() + (frac ? '.' + frac : '')
+}
+
+/** a − b trên chuỗi thập phân, không qua số thực. */
+export const subMoney = (a: string, b: string): string => addMoney([a, b.startsWith('-') ? b.slice(1) : '-' + b])
+
+/** Chuỗi hiện lại khi rời ô tiền: số đọc được thì tách nhóm nghìn, còn lại giữ nguyên chữ đang gõ để người dùng thấy mà sửa. */
+export function moneyOnBlur(text: string, signed = false): string {
+  const v = signed ? parseSignedMoney(text) : parseMoney(text)
+  return v === null ? text : formatMoney(v)
+}
+
+/** Số ngày ở ô tùy chọn: trống là không có; gõ sai thì báo lỗi có tên ô, không lặng lẽ bỏ. */
+export function optionalDays(input: string, label: string): number | null {
+  if (!input.trim()) return null
+  const n = parseWholeNumber(input)
+  if (n === null) throw new Error(`${label} "${input.trim()}" không hợp lệ: chỉ nhập số nguyên từ 0 trở lên, hoặc để trống.`)
+  return n
 }
 
 /** Local calendar date (yyyy-mm-dd). Not toISOString(): that is UTC and gives yesterday before 07:00 in Vietnam. */

@@ -9,11 +9,14 @@ namespace Hak.Application.Accounting;
 /// <summary>Chứng từ nghi trùng với nội dung sắp lưu. Chỉ để nhắc: hai khoản cùng tiền, cùng ngày vẫn có thể đều đúng nên không chặn, không gộp, không xóa.</summary>
 public sealed record VoucherSuspect(Guid Id, string Number, DateOnly PostingDate, string Description, VoucherStatus Status, decimal Amount);
 
+/// <summary>Hóa đơn hoặc phiếu kho nghi trùng. Amount null khi phiếu chưa có giá trị (phiếu xuất, chuyển kho).</summary>
+public sealed record DocumentSuspect(Guid Id, string Number, DateOnly PostingDate, string Description, string Status, decimal? Amount);
+
 public static class VoucherSuspects
 {
     /// <summary>Chênh lệch ngày hạch toán tối đa để coi là cùng một nghiệp vụ được nhập hai lần.</summary>
     public const int Days = 3;
-    private const int Max = 20;
+    internal const int Max = 20;
 
     /// <summary>Cùng tổng Nợ, ngày hạch toán cách nhau không quá <see cref="Days"/> ngày và dùng cùng tập tài khoản theo từng bên, cùng tập đối tượng.
     /// Bỏ qua chứng từ đã hủy, đã đảo và chính bút toán đảo.</summary>

@@ -1,5 +1,5 @@
 import { addMoney, formatDate, formatMoney } from './money.ts'
-import type { Cell, Column, Section } from './xlsx.ts'
+import type { Cell, Column, Section } from './cells.ts'
 
 export interface FxExplainRow { kind: 'Receipt' | 'Payment' | 'Offset' | 'Revaluation'; journalLineId: string | null; accountCode: string; partnerCode: string | null; originNumber: string | null; date: string; dueDate: string | null
   currency: string; foreign: string; bookRate: string | null; before: string; rate: string | null; after: string; discount: string; difference: string; reversal: boolean; voucherId: string | null; voucherNumber: string | null; note: string | null }

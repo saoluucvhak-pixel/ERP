@@ -6,6 +6,7 @@ import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
 import { useFresh } from './fresh'
 import { addMoney, formatDate, formatMoney, parseMoney, parseSignedMoney, today } from './money'
+import { MoneyInput } from './MoneyInput'
 import { hasPermission, usePermissions } from './perms'
 import { ENTRY_KIND, mayTax, periodName } from './taxlib'
 
@@ -93,7 +94,7 @@ function PayModal({ rows, onClose, onSaved }: { rows: Row[]; onClose: () => void
       <tbody>{slips.map(s => <tr key={s.journalLineId}><td><input type="radio" name="slip" aria-label={`Chọn ${s.voucherNumber}`} checked={slipId === s.journalLineId} onChange={() => setSlip(s.journalLineId)} /></td><td>{s.voucherNumber}</td><td>{formatDate(s.postingDate)}</td><td className="num">{formatMoney(s.amount)}</td><td className="num">{formatMoney(s.available)}</td>
         <td style={{ whiteSpace: 'normal' }}>{s.description}<div className="muted">{s.onBankStatement ? 'Đã khớp sao kê' : 'Chưa khớp sao kê'}</div></td></tr>)}</tbody></table></div>)}
     {slip && <><div className="scroll"><table className="grid"><thead><tr><th>Nghĩa vụ</th><th className="num">Còn phải nộp</th><th className="num">Nộp cho khoản này</th></tr></thead>
-      <tbody>{rows.filter(r => r.taxType === type || account).map(r => <tr key={r.id}><td>{name(r)}</td><td className="num">{formatMoney(r.remaining)}</td><td><input className="num" aria-label={`Nộp cho ${name(r)}`} value={amounts[r.id] ?? ''} onChange={e => setAmounts({ ...amounts, [r.id]: e.target.value })} /></td></tr>)}</tbody></table></div>
+      <tbody>{rows.filter(r => r.taxType === type || account).map(r => <tr key={r.id}><td>{name(r)}</td><td className="num">{formatMoney(r.remaining)}</td><td><MoneyInput aria-label={`Nộp cho ${name(r)}`} value={amounts[r.id] ?? ''} onChange={e => setAmounts({ ...amounts, [r.id]: e.target.value })} /></td></tr>)}</tbody></table></div>
       <p>Tổng nối {formatMoney(total)} trên {formatMoney(slip.available)}{over && <b style={{ color: 'var(--danger)' }}> · vượt số của chứng từ</b>}</p><label>Số giấy nộp tiền <input value={reference} maxLength={200} onChange={e => setReference(e.target.value)} /></label></>}
   </Modal>
 }
@@ -106,7 +107,7 @@ function OffsetModal({ from, rows, onClose, onSaved }: { from: Row; rows: Row[];
   return <Modal title={`Bù trừ số nộp thừa của ${name(from)}`} busy={busy} onClose={onClose} footer={<><button disabled={busy} onClick={onClose}>Đóng</button><button className="primary" disabled={!ready || busy} onClick={() => run(async () => { await post('/tax/obligations/offset', { fromId: from.id, toId, amount: parseMoney(amount), date, reference }); onSaved() }, { exclusive: true })}>Bù trừ</button></>}>
     <ErrorBox error={error} /><p>Đang nộp thừa {formatMoney(from.overpaid)}.</p><div className="form-grid">
       <label>Chuyển sang<select value={toId} onChange={e => setTo(e.target.value)}><option value="">Chọn nghĩa vụ còn phải nộp</option>{targets.map(r => <option key={r.id} value={r.id}>{name(r)}, còn {formatMoney(r.remaining)}</option>)}</select></label>
-      <label>Số tiền<input className="num" value={amount} onChange={e => setAmount(e.target.value)} /></label><label>Ngày<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+      <label>Số tiền<MoneyInput value={amount} onChange={e => setAmount(e.target.value)} /></label><label>Ngày<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
       <label>Số văn bản bù trừ<input value={reference} maxLength={200} onChange={e => setReference(e.target.value)} /></label></div></Modal>
 }
 

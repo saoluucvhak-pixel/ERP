@@ -6,7 +6,7 @@ import { useAction } from './hooks'
 import { useFresh } from './fresh'
 import { formatDate, formatMoney, today } from './money'
 import { excelDate, headerKey, readSheetFile } from './sheetread'
-import { downloadXlsx } from './xlsx'
+import { loadPart } from './loadpart'
 
 interface Field { key: string; label: string; aliases: string[]; required?: boolean; date?: boolean; numeric?: boolean }
 interface Kind { title: string; path: string; fields: Field[]; example: string[][]; help: string }
@@ -220,7 +220,7 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
         <div className="form-row">
           <label>Loại dữ liệu <select value={kind} onChange={e => { setKind(e.target.value as keyof typeof KINDS); reset() }}>
             {Object.entries(KINDS).map(([key, v]) => <option key={key} value={key}>{v.title}</option>)}</select></label>
-          <button onClick={() => downloadXlsx(`mau-nhap-${kind}`, k.title, k.fields.map(f => ({ header: f.label, numeric: f.numeric })), k.example)}>Tải tệp mẫu (.xlsx)</button>
+          <button onClick={() => run(async () => { const { downloadXlsx } = await loadPart(import('./xlsx')); downloadXlsx(`mau-nhap-${kind}`, k.title, k.fields.map(f => ({ header: f.label, numeric: f.numeric })), k.example) })}>Tải tệp mẫu (.xlsx)</button>
           {kind === 'accounts' && <button disabled={busy} title="Chỉ điền bảng bên dưới để kiểm tra; chưa ghi gì" onClick={() => {
             reset(); clear()
             const mine = readSeq.current

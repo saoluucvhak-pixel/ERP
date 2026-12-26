@@ -6,6 +6,8 @@ import { askText } from './ask'
 import { AccountSelect, ErrorBox } from './common'
 import { useAction } from './hooks'
 import { formatDate, formatDateTime, formatMoney, parseMoney, today } from './money'
+import { MoneyInput } from './MoneyInput'
+import { ItemSelect } from './ItemSelect'
 import { useFresh } from './fresh'
 import { SmartFilter } from './SmartFilter'
 import { inRange } from './filter'
@@ -129,13 +131,13 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
           <div className="form-row">
             <label>Nguyên nhân hư hỏng<input aria-label="Nguyên nhân hư hỏng" value={plan.cause} onChange={e => setPlan({ ...plan, cause: e.target.value })} size={34} /></label>
             <label>Phương án xử lý<input aria-label="Phương án xử lý" value={plan.solution} onChange={e => setPlan({ ...plan, solution: e.target.value })} size={34} /></label>
-            <label>Dự toán nhân công<input aria-label="Dự toán nhân công" inputMode="decimal" value={plan.labor} onChange={e => setPlan({ ...plan, labor: e.target.value })} /></label>
+            <label>Dự toán nhân công<MoneyInput aria-label="Dự toán nhân công" value={plan.labor} onChange={e => setPlan({ ...plan, labor: e.target.value })} /></label>
           </div>
           <table className="grid"><thead><tr><th>Vật tư, phụ tùng thay thế</th><th className="num">Số lượng</th><th className="num">Đơn giá</th><th /></tr></thead>
             <tbody>{plan.mats.map((m, i) => <tr key={i}>
-              <td><select aria-label={`Vật tư ${i + 1}`} value={m.itemId} onChange={e => setMat(i, { itemId: e.target.value })}><option value="">—</option>{choices(items, m.itemId).map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
+              <td><ItemSelect ariaLabel={`Vật tư ${i + 1}`} items={choices(items, m.itemId)} value={m.itemId} onChange={itemId => setMat(i, { itemId })} /></td>
               <td><QtyInput className="num" aria-label={`Số lượng vật tư ${i + 1}`} value={m.qty} onChange={e => setMat(i, { qty: e.target.value })} size={8} /></td>
-              <td><input className="num" aria-label={`Đơn giá vật tư ${i + 1}`} value={m.price} onChange={e => setMat(i, { price: e.target.value })} size={10} /></td>
+              <td><MoneyInput aria-label={`Đơn giá vật tư ${i + 1}`} value={m.price} onChange={e => setMat(i, { price: e.target.value })} size={10} /></td>
               <td><button onClick={() => setPlan({ ...plan, mats: plan.mats.filter((_, k) => k !== i) })}>Bỏ</button></td></tr>)}</tbody></table>
           <div className="toolbar">
             <button onClick={() => setPlan({ ...plan, mats: [...plan.mats, { itemId: '', qty: '', price: '' }] })}>+ Thêm vật tư</button>
@@ -178,7 +180,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
           <button className="primary" disabled={busy || !issue.warehouseId || !issue.accountId} onClick={() => act(`Đã lập phiếu xuất kho Nháp cho ${issue.number}; ghi sổ ở màn Kho.`, async () => { await post(`/assets/repairs/${issue.id}/issue`, { warehouseId: issue.warehouseId, counterAccountId: issue.accountId, date: today() }); setIssue(null) })}>Lập phiếu xuất kho</button>
           <button onClick={() => setIssue(null)}>Đóng</button></div>}
         {test && <div className="form-row"><strong>{test.number}</strong>
-          <label>Chi phí nhân công thực tế<input aria-label="Chi phí nhân công thực tế" inputMode="decimal" value={test.labor} onChange={e => setTest({ ...test, labor: e.target.value })} /></label>
+          <label>Chi phí nhân công thực tế<MoneyInput aria-label="Chi phí nhân công thực tế" value={test.labor} onChange={e => setTest({ ...test, labor: e.target.value })} /></label>
           <label>Ghi chú<input value={test.note} onChange={e => setTest({ ...test, note: e.target.value })} /></label>
           <button className="primary" disabled={busy} onClick={() => { const labor = money(test.labor); if (labor == null) { setError(new Error('Chi phí không hợp lệ.')); return }
             act(`Đã yêu cầu nghiệm thu ${test.number}.`, async () => { await post(`/assets/repairs/${test.id}/test`, { actualLaborCost: labor, note: test.note || null }); setTest(null) }) }}>Gửi nghiệm thu</button>
@@ -190,7 +192,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
         <div className="form-row">
           <label>Tài sản<select aria-label="Tài sản bảo trì" value={sf.assetId} onChange={e => setSf({ ...sf, assetId: e.target.value })}><option value="">—</option>{active.map(a => <option key={a.id} value={a.id}>{a.code} – {a.name}</option>)}</select></label>
           <label>Hạng mục bảo dưỡng<input aria-label="Hạng mục bảo dưỡng" value={sf.task} onChange={e => setSf({ ...sf, task: e.target.value })} size={30} /></label>
-          <label>Chu kỳ (ngày)<input className="num" aria-label="Chu kỳ ngày" value={sf.days} onChange={e => setSf({ ...sf, days: e.target.value })} size={5} /></label>
+          <label>Chu kỳ (ngày)<input className="num" inputMode="numeric" aria-label="Chu kỳ ngày" value={sf.days} onChange={e => setSf({ ...sf, days: e.target.value })} size={5} /></label>
           <label>Hạn đầu tiên<input type="date" value={sf.due} onChange={e => setSf({ ...sf, due: e.target.value })} /></label>
           <button className="primary" disabled={busy || !sf.assetId || !sf.task.trim() || !/^\d+$/.test(sf.days)} onClick={() => act('Đã lưu lịch bảo trì.', async () => { await post('/assets/maintenance/schedules', { id: null, assetId: sf.assetId, taskName: sf.task, frequencyDays: Number(sf.days), nextDueDate: sf.due, isActive: true }); setSf({ ...sf, task: '' }) })}>Thêm lịch</button>
         </div>

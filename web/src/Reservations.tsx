@@ -5,6 +5,7 @@ import { ErrorBox } from './common'
 import { navStore } from './nav'
 import { useAction } from './hooks'
 import { formatMoney } from './money'
+import { ItemSelect } from './ItemSelect'
 
 export interface Reservation { id: string; warehouseId: string; orderId: string; itemId: string; warehouseCode: string; itemCode: string; orderNumber: string; orderLineNo: number; quantity: string; consumed: string; remaining: string; status: string; createdAt: string; closeReason: string | null }
 interface Availability { itemCode: string; onHand: string; reserved: string; available: string; incoming: string }
@@ -38,9 +39,7 @@ export function ReservationsPanel() {
       <div className="panel">
         <strong>Tồn khả dụng theo vật tư</strong>
         <div className="form-row">
-          <select aria-label="Vật tư" value={itemId} onChange={e => { setItemId(e.target.value); setAvail(null); if (e.target.value) run(async () => setAvail(await get<Availability>(`/stock/availability?itemId=${e.target.value}`))) }}>
-            <option value="">— Chọn vật tư —</option>{items.map(i => <option key={i.id} value={i.id}>{i.code} – {i.name}</option>)}
-          </select>
+          <ItemSelect ariaLabel="Vật tư" empty="— Chọn vật tư —" items={items} value={itemId} onChange={id => { setItemId(id); setAvail(null); if (id) run(async () => setAvail(await get<Availability>(`/stock/availability?itemId=${id}`))) }} />
         </div>
         {avail && <table className="grid"><thead><tr><th className="num">Tồn vật lý</th><th className="num">Đang giữ</th><th className="num">Khả dụng</th><th className="num">Đang về</th></tr></thead>
           <tbody><tr><td className="num">{formatMoney(avail.onHand)}</td><td className="num">{formatMoney(avail.reserved)}</td><td className="num"><strong>{formatMoney(avail.available)}</strong></td><td className="num">{formatMoney(avail.incoming)}</td></tr></tbody></table>}

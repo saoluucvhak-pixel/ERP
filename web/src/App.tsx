@@ -1,11 +1,9 @@
 import { setDistinctApprover, useDistinctApprover } from './approval'
-import { AppearanceButton } from './Appearance'
-import { PrintPrefsButton } from './PrintPrefs'
+import { AppearanceButton, PrintPrefsButton } from './DialogButton'
 import { AskHost } from './AskHost'
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { get, post, session, setForbiddenHandler, setSessionExpiredHandler } from './api'
 import { askConfirm } from './ask'
-import { HomeLauncher } from './Home'
 import { FlowTab } from './Modules'
 import { MODULES, moduleOfScreen } from './appmodules'
 import { QuickAdd } from './QuickAdd'
@@ -19,6 +17,7 @@ import { canOpenScreen, hasNoWork } from './screenaccess'
 import { isMobileRoute } from './mobileroute'
 
 // Màn hình nghiệp vụ tải theo nhu cầu (mỗi màn một chunk): lần mở đầu chỉ tải khung, Tổng quan và màn đang mở.
+const HomeLauncher = lazy(() => import('./Home').then(m => ({ default: m.HomeLauncher })))
 const DashboardView = lazy(() => import('./Dashboard').then(m => ({ default: m.DashboardView })))
 const MaintenanceHome = lazy(() => import('./MobileMaintenance').then(m => ({ default: m.MaintenanceHome })))
 const MobileMaintenance = lazy(() => import('./MobileMaintenance').then(m => ({ default: m.MobileMaintenance })))

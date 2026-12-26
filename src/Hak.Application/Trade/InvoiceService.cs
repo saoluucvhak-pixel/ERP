@@ -94,6 +94,28 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
     }
 
     /// <summary>
+    /// Hóa đơn nghi trùng với nội dung sắp lưu: cùng chiều, đối tượng, loại tiền và tổng thanh toán, ngày hạch toán cách nhau không quá <see cref="VoucherSuspects.Days"/> ngày. Chỉ để nhắc, không chặn.
+    /// Bỏ qua chính hóa đơn đang sửa, hóa đơn gốc đang được thay, hóa đơn điều chỉnh, đã hủy hoặc đã đảo.
+    /// </summary>
+    public async Task<IReadOnlyList<DocumentSuspect>> SuspectsAsync(SessionContext ctx, InvoiceInput input, Guid? excludeId = null)
+    {
+        ctx.Require(Permissions.InvoiceDocument);
+        var editing = excludeId is null ? null : await db.CommercialInvoices.AsNoTracking().FirstOrDefaultAsync(i => i.Id == excludeId && i.CompanyId == ctx.CompanyId);
+        if (editing?.ReplacesInvoiceId is { } replaced) input = input with { ReplacesInvoiceId = replaced };
+        var draft = (await BuildAsync(ctx, input, editing)).Invoice;   // cùng cách tính tiền với lúc lưu, nên hai số so được với nhau
+        var total = draft.Lines.Sum(l => l.Amount + l.VatAmount);
+        if (total == 0) return [];
+        var (from, to) = (input.PostingDate.AddDays(-VoucherSuspects.Days), input.PostingDate.AddDays(VoucherSuspects.Days));
+        var near = await db.CommercialInvoices.AsNoTracking().Include(i => i.Lines)
+            .Where(i => i.CompanyId == ctx.CompanyId && i.Kind == draft.Kind && i.PartnerId == draft.PartnerId && i.Currency == draft.Currency && i.Purpose == InvoicePurpose.Normal
+                && i.PostingDate >= from && i.PostingDate <= to && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted) && i.Id != excludeId && i.Id != draft.ReplacesInvoiceId)
+            .ToListAsync();
+        return near.Where(i => i.Lines.Sum(l => l.Amount + l.VatAmount) == total)
+            .OrderBy(i => Math.Abs(i.PostingDate.DayNumber - input.PostingDate.DayNumber)).ThenBy(i => i.Number).Take(VoucherSuspects.Max)
+            .Select(i => new DocumentSuspect(i.Id, i.InvoiceSeries == AwaitingSeries ? i.Number : $"{i.Number} (HĐ {i.InvoiceSeries}/{i.InvoiceNo})", i.PostingDate, i.Description, i.Status.ToString(), total)).ToList();
+    }
+
+    /// <summary>
     /// Sửa hóa đơn nháp đúng ID và số nội bộ: tính lại toàn bộ tiền, thuế; phần còn lập được của nguồn loại chính hóa đơn này ra. Hóa đơn đang phát hành điện tử, điều chỉnh, thay thế không sửa ở đây.
     /// Người sửa thành người lập để kiểm soát hai người không bị lách.
     /// </summary>
