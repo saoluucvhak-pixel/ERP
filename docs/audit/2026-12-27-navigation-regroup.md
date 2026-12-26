@@ -41,3 +41,13 @@ Chân thanh bên: Giao diện · Tùy chọn in · **Đổi mật khẩu của t
 - Các bước bấm tab trong `ui`, `v143`, `v145`, `widths` đổi theo bố cục mới; không bỏ ca nào, không nới phép kiểm số liệu.
 - Máy chủ không đổi nên không chạy lại bộ test .NET ở máy; CI của PR chạy đủ.
 - Chưa thử trên máy và dữ liệu của công ty. Ở 1280 px khi mọi tab đều có số việc chờ, hàng tab có thể xuống dòng thứ hai (không mất tab nào).
+
+## Bổ sung: chi phí trả trước ở chỗ dễ thấy
+
+Chức năng phân bổ chi phí trả trước đã có sẵn trong thẻ CCDC nhưng tên không hiện ở thanh bên, sơ đồ hay Thêm nhanh. Chỉ sửa giao diện, máy chủ không đổi:
+
+- Thêm nhanh có mục "Chi phí trả trước" (`NavIntent.assetCard`), sơ đồ Tài sản, CCDC có nút cùng tên mở danh sách đã lọc, màn Tài sản có nút "Thêm chi phí trả trước".
+- Ô Loại của thẻ chọn thẳng TSCĐ, Công cụ dụng cụ, Chi phí trả trước (`CARD_KINDS` ở `web/src/allocation.ts`). Thẻ lập từ đề nghị giữ đúng lớp của đề nghị.
+- Form chi phí trả trước dùng nhãn riêng (ngày bắt đầu, số tháng phân bổ) và không điền sẵn 60 tháng.
+- Form lập thẻ và thông báo kết quả nằm ở đầu màn, không còn ở dưới danh mục.
+- Kiểm thử: `web/e2e/prepaid.e2e.mjs`, `web/src/cardkinds.test.ts`.

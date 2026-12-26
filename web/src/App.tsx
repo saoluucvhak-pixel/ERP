@@ -226,7 +226,7 @@ export default function App() {
       if (sameScreen && intent) {
         // Đã đang ở đúng màn: chỉ dựng lại khi ý định khác cái đang mở, và hỏi trước vì nội dung nhập dở chưa lưu sẽ mất.
         if (intentKey === appliedIntent.current) return
-        const creates = intent.from || intent.voucherType || intent.stockType || intent.stockTab
+        const creates = intent.from || intent.voucherType || intent.stockType || intent.stockTab || intent.assetCard
         if (creates ? !await askConfirm('Mở lại màn hình này?', 'Màn hình sẽ mở lại cho chức năng mới. Nội dung đang nhập chưa lưu sẽ bị bỏ.', 'Mở lại', true) : !await confirmLeave()) return
         navStore.intent = intent; navStore.intentDest = `${m.key}/${key}`; appliedIntent.current = intentKey
         setNavSeq(n => n + 1)

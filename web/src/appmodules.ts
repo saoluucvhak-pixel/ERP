@@ -85,12 +85,12 @@ export const MODULES: AppModule[] = [
     catalogs: [{ label: 'Định mức, tổ xưởng', screen: 'production' }, { label: 'Vật tư', screen: 'items' }, CAT_SETUP],
   },
   {
-    key: 'assets', label: 'Tài sản, CCDC', icon: '🏗️', screens: ['assets'], title: 'NGHIỆP VỤ TÀI SẢN CỐ ĐỊNH, CÔNG CỤ DỤNG CỤ',
+    key: 'assets', label: 'Tài sản, CCDC', icon: '🏗️', screens: ['assets'], title: 'NGHIỆP VỤ TÀI SẢN CỐ ĐỊNH, CÔNG CỤ DỤNG CỤ, CHI PHÍ TRẢ TRƯỚC',
     flow: [
-      { label: 'Đề nghị mua sắm', icon: '📝', screen: 'assets' }, { label: 'Ghi tăng', icon: '➕', screen: 'assets' }, { label: 'Bàn giao, điều chuyển', icon: '🔁', screen: 'assets' },
+      { label: 'Đề nghị mua sắm', icon: '📝', screen: 'assets' }, { label: 'Ghi tăng', icon: '➕', screen: 'assets' }, { label: 'Chi phí trả trước', icon: '🗓️', screen: 'assets', tab: 'prepaid' }, { label: 'Bàn giao, điều chuyển', icon: '🔁', screen: 'assets' },
       { label: 'Khấu hao, phân bổ', icon: '🧮', screen: 'assets' }, { label: 'Kiểm kê', icon: '✅', screen: 'assets' }, { label: 'Ghi giảm', icon: '➖', screen: 'assets' },
     ],
-    reports: [{ label: 'Sổ tài sản cố định, công cụ dụng cụ', screen: 'assets' }, { label: 'Bảng khấu hao, phân bổ', screen: 'assets' }, { label: 'Đối chiếu sổ tài sản và sổ cái', screen: 'assets' }],
+    reports: [{ label: 'Sổ tài sản cố định, công cụ dụng cụ, chi phí trả trước', screen: 'assets' }, { label: 'Bảng khấu hao, phân bổ', screen: 'assets' }, { label: 'Đối chiếu sổ tài sản và sổ cái', screen: 'assets' }],
     catalogs: [CAT_SETUP],
   },
   {

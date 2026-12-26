@@ -34,7 +34,7 @@ const TILE: Record<string, { icon: string; color: string; desc: string }> = {
   fx: { icon: '💱', color: '#0b7a8a', desc: 'Tỷ giá, đánh giá lại, thu chi ngoại tệ' },
   loans: { icon: '🏷️', color: '#9a6700', desc: 'Khoản vay, lịch trả nợ, lãi vay' },
   vat: { icon: '🧮', color: '#7a3db8', desc: 'Bảng kê, tờ khai thuế GTGT' },
-  assets: { icon: '🏗️', color: '#6b4f3a', desc: 'Mua sắm, bàn giao, khấu hao, kiểm kê, ghi giảm' },
+  assets: { icon: '🏗️', color: '#6b4f3a', desc: 'Mua sắm, khấu hao, phân bổ chi phí trả trước, kiểm kê, ghi giảm' },
   vouchers: { icon: '🗂️', color: '#16263d', desc: 'Chứng từ kế toán, duyệt, ghi sổ, đảo' },
   journal: { icon: '📒', color: '#16263d', desc: 'Sổ ghi theo thời gian' },
   ledger: { icon: '📚', color: '#16263d', desc: 'Sổ cái, sổ chi tiết, sổ quỹ' },

@@ -1,7 +1,15 @@
-import { parseMoney } from './money'
+import { parseMoney } from './money.ts'
 
 /** Lớp "Tool" ở máy chủ gồm hai loại nghiệp vụ dùng chung bộ máy phân bổ; thẻ cũ chưa có loại thì hiện "cần xác nhận", không tự đoán. */
 export type AllocationKind = 'Tool' | 'Prepaid'
+
+/** Ô Loại trên thẻ: ba loại người dùng nhìn thấy, gộp lớp và loại phân bổ của máy chủ. '' = đề nghị mua sắm lớp CCDC chưa nói rõ loại nào. */
+export type CardKind = 'FixedAsset' | AllocationKind
+export const CARD_KINDS: { value: CardKind; label: string }[] = [
+  { value: 'FixedAsset', label: 'TSCĐ' }, { value: 'Tool', label: 'Công cụ dụng cụ' }, { value: 'Prepaid', label: 'Chi phí trả trước (thuê, bảo hiểm, dịch vụ)' }]
+/** Loại chọn được: thẻ lập từ đề nghị giữ đúng lớp của đề nghị. */
+export const cardKinds = (requested?: 'FixedAsset' | 'Tool') => CARD_KINDS.filter(k => !requested || (k.value === 'FixedAsset') === (requested === 'FixedAsset'))
+export const isCardKind = (v: unknown): v is CardKind => CARD_KINDS.some(k => k.value === v)
 
 export interface AllocationDraft { kind: '' | AllocationKind; quantity: string; quantityUnit: string; contractRef: string; supplierId: string }
 

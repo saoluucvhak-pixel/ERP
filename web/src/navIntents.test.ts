@@ -25,3 +25,7 @@ test('Thêm nhanh: mọi mục cùng màn đều phân biệt được bằng ki
   const sig = (i: (typeof all)[number]) => `${i.screen}|${i.kind ?? ''}|${JSON.stringify(i.intent ?? {})}`
   assert.equal(new Set(all.map(sig)).size, all.length)
 })
+
+test('Thêm nhanh: Chi phí trả trước mở đúng form, không lẫn với đề nghị mua sắm', () => {
+  assert.deepEqual([find('Chi phí trả trước').screen, find('Chi phí trả trước').intent], ['assets', { assetCard: 'Prepaid' }])
+})
