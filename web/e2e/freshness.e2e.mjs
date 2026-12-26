@@ -31,8 +31,7 @@ test('P0-01: đổi kỳ thì kết quả và nút chốt biến mất; có bút
 
 test('P0-02: đọc tệp B lỗi thì không còn dữ liệu tệp A; đổi ngày sau khi kiểm tra thì phải kiểm tra lại', async () => {
   const page = await open('ktt')
-  await goScreen(page, 'setup')
-  await page.getByRole('button', { name: 'Nhập từ Excel' }).click()
+  await goScreen(page, 'import')
   await label(page, 'Loại dữ liệu').locator('select').selectOption('opening')
   const file = page.locator('input[type=file]'), csv = (name, text) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(text, 'utf8') })
   await file.setInputFiles(csv('A.csv', 'Mã TK;Dư Nợ;Dư Có\nCASH;500000;\nRETAINED;;500000\n'))

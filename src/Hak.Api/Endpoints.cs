@@ -151,6 +151,8 @@ public static class Endpoints
         api.MapGet("/settings/vat-frequency", async (HttpContext http, SetupService s) => Results.Ok(new { quarterly = await s.GetVatQuarterlyAsync(await http.SessionAsync()) }));
         api.MapPut("/settings/vat-frequency", async (HttpContext http, VatFrequencyRequest r, SetupService s) =>
         { await s.SetVatQuarterlyAsync(await http.SessionAsync(), r.Quarterly); return Results.NoContent(); });
+        // Việc thiết lập ban đầu theo thứ tự nghiệp vụ, trạng thái đọc từ dữ liệu hiện có.
+        api.MapGet("/settings/setup-checklist", async (HttpContext http, SetupChecklistService s) => Results.Ok(await s.GetAsync(await http.SessionAsync())));
         api.MapPost("/fiscal-years", async (HttpContext http, FiscalYearRequest r, SetupService s) =>
         {
             var fy = await s.CreateFiscalYearAsync(await http.SessionAsync(), r.Code, r.StartDate, r.EndDate);

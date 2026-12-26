@@ -60,12 +60,12 @@ test('Công ty mới: lỗi thiếu thiết lập dẫn tới chỗ khai, gợi 
   assert.equal(await page.getByText('chưa khai định khoản').count(), 0)
 })
 
-test('Công ty mới bán dăm: chưa khai cách quy đổi MT sang BDMT thì được báo và khai ngay trên màn Kho & vật tư', { timeout: 120_000 }, async () => {
+test('Công ty mới bán dăm: chưa khai cách quy đổi MT sang BDMT thì được báo và khai ngay trên màn Kho, vật tư', { timeout: 120_000 }, async () => {
   const { page, one } = await newCompany('Công ty thử dăm gỗ')
   await one('POST', '/accounts', { parentCode: null, code: '1521', name: 'Dăm gỗ' })
   await one('POST', '/items', { tracksDryness: true, code: 'DAM', name: 'Dăm keo', unit: 'MT', inventoryAccountCode: '1521' })
   await goScreen(page, 'setup')
-  await page.getByRole('button', { name: 'Hạch toán tự động' }).click()
+  await page.getByRole('button', { name: 'Hạch toán tự động', exact: true }).click()
   const row = page.locator('tr', { hasText: 'Quy đổi MT sang BDMT' })
   await row.getByText('Chưa đủ').waitFor()
   await row.getByRole('button').click()

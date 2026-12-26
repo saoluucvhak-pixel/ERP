@@ -106,7 +106,7 @@ export function DashboardView() {
             <tr key={x.a.id} style={{ cursor: 'pointer' }} onClick={() => navStore.go?.('ledger', undefined, { ledger: { accountId: x.a.id, from: periodFrom, to: asOf } })}>
               <td>{x.a.code} – {x.a.name}</td><td style={{ width: 120 }}><Bar value={x.v} max={maxCash} tone={x.v.startsWith('-') ? 'var(--danger)' : undefined} /></td>
               <td className="num" style={{ color: x.v.startsWith('-') ? 'var(--danger)' : undefined }}>{formatMoney(x.v)}</td></tr>))}
-            {cash.length === 0 && <tr><td className="muted">Chưa có tài khoản tiền (đánh dấu loại quỹ/ngân hàng ở Thiết lập).</td></tr>}</tbody></table>
+            {cash.length === 0 && <tr><td className="muted">Chưa có tài khoản tiền (đánh dấu loại quỹ/ngân hàng ở Danh mục → Hệ thống tài khoản).</td></tr>}</tbody></table>
         </div>
 
         <div className="panel" style={{ flex: '1 1 380px' }}>
