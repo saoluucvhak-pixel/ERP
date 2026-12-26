@@ -65,7 +65,7 @@ Production + PostgreSQL: chương trình **từ chối khởi động** nếu `S
    Mật khẩu quản trị đặt chỉ là mật khẩu tạm: người mới, hoặc người vừa được đặt lại mật khẩu, phải đổi ở lần đăng nhập kế tiếp rồi mới vào được ERP. Người đang dùng từ trước không bị bắt đổi.
    Công ty một người: khi tạo công ty chọn "Tôi dùng một mình" để một người vừa lập vừa duyệt. Khi thêm người thứ hai, phần mềm hỏi có bật lại việc tách người lập và người duyệt không.
    Vai trò tự tạo chỉ có quyền **Kho** hoặc **Bảo trì** nay mở được đúng màn của mình: thủ kho thấy vật tư, kho, phiếu và số lượng tồn; tổ bảo trì thấy tài sản, yêu cầu, lịch. Các vai trò này không thấy sổ, công nợ, lương, giá bán, hạn mức. Vai trò mặc định không được thêm quyền gì.
-6. Đăng nhập vào công ty → **Thiết lập**:
+6. Đăng nhập vào công ty → **Thiết lập**. Tab *Thiết lập ban đầu* liệt kê tám việc theo thứ tự, việc nào chưa xong thì có nút đi tới chỗ xử lý:
    - Năm tài chính (tạo kỳ tháng);
    - Hệ thống tài khoản — nhập hàng loạt ở tab *Nhập từ Excel/CSV* (tải tệp mẫu, *Kiểm tra*, rồi *Nhập*); sau đó **mở TK chi tiết trước khi hạch toán** ở tab *Hệ thống tài khoản* (dạng cây): nút **+ TK con** trên TK cần chi tiết (vd 331 → 3311 phải trả người bán, 3318 hàng về chưa có hóa đơn; 112 → 1121 theo từng ngân hàng). TK cha tự chuyển thành TK tổng hợp; khi TK cha đã có bút toán hoặc đã gắn vai trò thì không chuyển được — phần mềm báo lý do;
    - Vai trò tài khoản (ánh xạ mọi vai trò bắt buộc; thiếu thì phân hệ từ chối ghi sổ `RULE_ROLE_UNMAPPED`);

@@ -9,7 +9,11 @@ import { sourceAccounts } from './drill'
 import { IssueInfo, IssuePanel, type PackageIssue } from './ReportIssue'
 import { PackagePrint, type PrintedPackage } from './PackagePrint'
 import { lineCode, noteRef } from './legalform'
-import { cells, hasValue, valueHeaders, type Run, type RunLine } from './reportrun'
+import { cells, hasValue, valueHeaders, type Run } from './reportrun'
+import { EMPTY_FORM, type DefInput } from './reportdef'
+import { ReportFormEditor } from './ReportFormEditor'
+import { ResultTable } from './ReportResult'
+import { confirmLeave } from './unsaved'
 import { Narratives } from './Narratives'
 import { useFresh, useResetOnChange } from './fresh'
 import { formatDate, formatDateTime, formatMoney, today } from './money'
@@ -17,9 +21,6 @@ import { useRemembered } from './remember'
 
 interface DefInfo { id: string; code: string; version: number; name: string; category: string; legalReference: string | null; status: 'Draft' | 'Verified'
   verificationNote: string | null; verifiedAt: string | null; lineCount: number; snapshots: number; createdAt: string }
-interface LineInput { code: string; name: string; formula: string | null; indent: number; bold: boolean; note: string | null }
-interface CheckInput { rule: string; message: string }
-interface DefInput { code: string; name: string; category: string; legalReference: string | null; lines: LineInput[]; checks: CheckInput[]; columns?: string[] | null }
 interface LibraryForm { code: string; name: string; legalReference: string | null; duty: 'Required' | 'Encouraged' | 'WhenRequested'; notGoingConcern: boolean; choice: string | null; loaded: number | null; loadedStatus: string | null }
 interface Library { regime: string; regimeName: string; regimeVerified: boolean; family: string | null; message: string | null; forms: LibraryForm[] }
 interface PlannedForm { definitionId: string; code: string; compareFrom: string | null; compareTo: string | null; reason: string }
@@ -50,14 +51,14 @@ export function ReportEngineView() {
   return (
     <>
       <div className="toolbar"><h2>Báo cáo theo mẫu</h2>
-        {Object.entries(TABS).map(([k, v]) => <button key={k} className={tab === k ? 'primary' : ''} onClick={() => { setTab(k as keyof typeof TABS); setTaken('') }}>{v}</button>)}
+        {Object.entries(TABS).map(([k, v]) => <button key={k} className={tab === k ? 'primary' : ''} onClick={async () => { if (await confirmLeave()) { setEditing(null); setTab(k as keyof typeof TABS); setTaken('') } }}>{v}</button>)}
       </div>
       <ErrorBox error={error} />
       {taken && !error && <div className="msg ok">{taken}</div>}
       {comparing && <FormUpdateModal code={comparing} onClose={() => setComparing(null)} onTaken={text => { setComparing(null); setTaken(text); load() }} />}
       {tab === 'run' && <RunReport defs={defs} updates={updates} onCompare={setComparing} onSnapshot={load} />}
       {tab === 'defs' && (editing
-        ? <Editor initial={editing} onDone={() => { setEditing(null); load() }} />
+        ? <ReportFormEditor initial={editing} onDone={() => { setEditing(null); load() }} />
         : <Definitions defs={defs} updates={updates} onCompare={setComparing} reload={load} onEdit={setEditing} />)}
       {tab === 'notes' && <Narratives />}
       {tab === 'snaps' && <Snapshots />}
@@ -66,28 +67,6 @@ export function ReportEngineView() {
 }
 
 const statusVi = (d: { status: string }) => (d.status === 'Verified' ? 'đã xác minh' : 'CHƯA xác minh (nháp)')
-
-function ResultTable({ r, onPick, picked }: { r: Run; onPick?: (l: RunLine) => void; picked?: string }) {
-  const compare = r.compareFrom !== null
-  return (
-    <>
-      {!r.verified && <div className="msg error">MẪU CHƯA XÁC MINH — số liệu chỉ để kiểm tra nội bộ, không dùng nộp cơ quan nhà nước.</div>}
-      {r.regimeNotes?.map((n, i) => <div key={i} className="msg">{n}</div>)}
-      <p><b>{r.companyName}</b> · {r.name} ({r.code} v{r.version}{r.legalReference ? ` · ${r.legalReference}` : ''}) · kỳ {formatDate(r.fromDate)} → {formatDate(r.toDate)}
-        {compare && <> · so sánh {formatDate(r.compareFrom)} → {formatDate(r.compareTo)}</>}</p>
-      <div className="scroll"><table className="grid">
-        <thead><tr><th>Chỉ tiêu</th><th>Mã số</th><th>Thuyết minh, cách lấy số</th>{valueHeaders(r).map(h => <th key={h} className="num">{h}</th>)}</tr></thead>
-        <tbody>{r.lines.map(l => <tr key={l.lineNo} onClick={() => onPick?.(l)} style={{ cursor: onPick && hasValue(l) ? 'pointer' : undefined,
-          fontWeight: l.bold ? 600 : undefined, background: picked === l.code ? 'var(--hover, #eef3fb)' : undefined }}>
-          <td style={{ paddingLeft: 8 + 16 * l.indent }}>{l.name}{l.error && <div className="msg error" style={{ margin: 0 }}>{l.error}</div>}</td>
-          <td>{lineCode(l)}</td><td>{l.note}</td>
-          {cells(r, l).map((v, i) => <td key={i} className="num">{v === null ? '' : formatMoney(v)}</td>)}</tr>)}</tbody></table></div>
-      {r.checks.length > 0 && <><h4>Kiểm tra</h4><ul>{r.checks.map((c, i) => <li key={i} className={c.passed && c.comparePassed !== false ? '' : 'msg error'}>
-        {c.passed && c.comparePassed !== false ? '✓' : '✗'} {c.message} — {c.rule}: {formatMoney(c.left)} / {formatMoney(c.right)}
-        {c.compareLeft !== null && <> · kỳ so sánh {formatMoney(c.compareLeft)} / {formatMoney(c.compareRight)}</>}{c.error && ` — ${c.error}`}</li>)}</ul></>}
-    </>
-  )
-}
 
 /** Tệp Excel: cột Thuyết minh chỉ có số tham chiếu như bản in, lời giải thích cách lấy số đứng riêng ở cột cuối. */
 function exportColumns(r: Run) {
@@ -251,8 +230,6 @@ function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-const EMPTY: DefInput = { code: '', name: '', category: 'Quản trị', legalReference: null, lines: [{ code: '10', name: '', formula: '', indent: 0, bold: false, note: null }], checks: [] }
-
 function Definitions({ defs, updates, onCompare, reload, onEdit }: { defs: DefInfo[]; updates: FormUpdate[]; onCompare: (code: string) => void; reload: () => void; onEdit: (d: DefInput) => void }) {
   const [verifying, setVerifying] = useState<DefInfo | null>(null)
   const [note, setNote] = useState('')
@@ -270,11 +247,11 @@ function Definitions({ defs, updates, onCompare, reload, onEdit }: { defs: DefIn
       {info && !error && <div className="msg ok">{info}</div>}
       <section className="panel">
         <div className="toolbar">
-          <button className="primary" onClick={() => onEdit(EMPTY)}>Mẫu mới</button>
+          <button className="primary" onClick={() => onEdit(EMPTY_FORM)}>Mẫu mới</button>
           <button disabled={busy} onClick={() => setLibrary(x => !x)}>Nạp bộ mẫu đi kèm…</button>
           <label>Nhập mẫu từ tệp JSON <input type="file" accept=".json" onChange={e => {
             const f = e.target.files?.[0]; e.target.value = ''
-            if (f) run(async () => { const d = JSON.parse(await f.text()) as DefInput; onEdit({ ...EMPTY, ...d, checks: d.checks ?? [] }) })
+            if (f) run(async () => { const d = JSON.parse(await f.text()) as DefInput; onEdit({ ...EMPTY_FORM, ...d, checks: d.checks ?? [] }) })
           }} /></label>
         </div>
         {library && <LibraryPanel onLoaded={text => { setInfo(text); reload() }} />}
@@ -353,68 +330,6 @@ function PlanPanel({ plan, compare }: { plan: PackagePlan; compare: PackCompare 
 const NarrativeList = ({ items }: { items: PackageNarrative[] }) => <>{items.map(n => <div key={n.id} style={{ margin: '8px 0' }}>
   <b>{n.section}. {n.title}</b> <span className="muted">phiên bản {n.version}, {n.status === 'Approved' ? 'đã duyệt' : 'chưa duyệt'}{n.responsiblePerson ? `, ${n.responsiblePerson}` : ''}{n.sourceReference ? `, nguồn: ${n.sourceReference}` : ''}</span>
   <div style={{ whiteSpace: 'pre-wrap' }}>{n.content || '(chưa có nội dung)'}</div></div>)}</>
-
-function Editor({ initial, onDone }: { initial: DefInput; onDone: () => void }) {
-  const [d, setD] = useState<DefInput>(initial)
-  const { busy, error, run } = useAction()
-  const setLine = (i: number, k: keyof LineInput, v: string | number | boolean) => setD(x => ({ ...x, lines: x.lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)) }))
-  const move = (i: number, by: number) => setD(x => {
-    const lines = [...x.lines]; const j = i + by
-    if (j < 0 || j >= lines.length) return x
-    ;[lines[i], lines[j]] = [lines[j], lines[i]]
-    return { ...x, lines }
-  })
-  return (
-    <>
-      <ErrorBox error={error} />
-      <section className="panel">
-        <h3>{initial.code ? `Soạn mẫu ${initial.code}` : 'Mẫu mới'}</h3>
-        <div className="form-row">
-          <label>Mã mẫu <input value={d.code} onChange={e => setD(x => ({ ...x, code: e.target.value.toUpperCase() }))} /></label>
-          <label style={{ flex: 1 }}>Tên <input value={d.name} onChange={e => setD(x => ({ ...x, name: e.target.value }))} /></label>
-          <label>Nhóm <input value={d.category} onChange={e => setD(x => ({ ...x, category: e.target.value }))} /></label>
-          <label>Căn cứ (mẫu số, phụ lục) <input value={d.legalReference ?? ''} onChange={e => setD(x => ({ ...x, legalReference: e.target.value || null }))} /></label>
-        </div>
-        <div className="form-row"><label style={{ flex: 1 }}>Cột số liệu (để trống = một cột; nhiều cột ngăn bởi |, vd Đầu năm|Tăng|Giảm|Cuối năm)
-          <input value={(d.columns ?? []).join('|')} onChange={e => setD(x => ({ ...x, columns: e.target.value ? e.target.value.split('|') : null }))} /></label></div>
-        <details><summary>Cú pháp công thức</summary><ul className="muted">
-          <li><code>BAL_D(111*, 112*)</code> dư Nợ cuối kỳ (thuần theo từng TK); <code>BAL_C</code> dư Có; <code>BAL_NET</code> số dư có dấu (Nợ dương); <code>OPEN_D/OPEN_C/OPEN_NET</code> đầu kỳ.</li>
-          <li><code>GROSS_D(131*)</code> / <code>GROSS_C</code> dư theo từng đối tượng (TK lưỡng tính); <code>OPEN_GROSS_D/C</code> đầu kỳ.</li>
-          <li><code>MOV_D(632*)</code> / <code>MOV_C</code> phát sinh trong kỳ; <code>MOV_C(511* ; 131*)</code> chỉ phần đối ứng với TK 131* (chứng từ nhiều Nợ – nhiều Có bị báo lỗi, không đoán).</li>
-          <li><code>NET_D(632*)</code> / <code>NET_C</code> phát sinh thuần không tính kết chuyển (CLS); <code>PS_D</code> / <code>PS_C</code> phát sinh trừ bút toán đảo, <code>PS_D(421* ; 421*)</code> chỉ phần đối ứng; <code>FXR(131*)</code> phần đánh giá lại tỷ giá; <code>CF(01, 02)</code> luồng tiền theo mã B03; <code>MAX0(…)</code> phần dương.</li>
-          <li>Nhãn TK: <code>131*[DH]</code>, <code>131*[!DH]</code>, <code>128*[TDT,!HCSD]</code>.</li>
-          <li><code>!1388*</code> loại trừ; <code>LINE(110)</code> chỉ tiêu khác; dùng được <code>+ - *</code> và ngoặc. Để trống công thức = dòng tiêu đề.</li>
-          <li>Kiểm tra: <code>LINE(270) = LINE(440)</code>.</li>
-          <li>Mẫu nhiều cột: mỗi công thức gồm một phần cho mỗi cột, ngăn bởi <code>|</code> (bỏ trống = ô trống), vd <code>OPEN_D(211*) | PS_D(211*) | PS_C(211*) | BAL_D(211*)</code>;
-            công thức không có <code>|</code> dùng cho mọi cột; <code>LINE()</code> lấy cùng cột; quy tắc kiểm tra áp dụng cho từng cột.</li></ul></details>
-        <div className="scroll"><table className="grid">
-          <thead><tr><th>Mã số</th><th>Chỉ tiêu</th><th>Công thức</th><th>Thụt lề</th><th>Đậm</th><th>Thuyết minh</th><th /></tr></thead>
-          <tbody>{d.lines.map((l, i) => <tr key={i}>
-            <td><input value={l.code} onChange={e => setLine(i, 'code', e.target.value.toUpperCase())} style={{ width: 70 }} aria-label={`Mã số dòng ${i + 1}`} /></td>
-            <td><input value={l.name} onChange={e => setLine(i, 'name', e.target.value)} style={{ minWidth: 240 }} aria-label={`Tên dòng ${i + 1}`} /></td>
-            <td><input value={l.formula ?? ''} onChange={e => setLine(i, 'formula', e.target.value)} style={{ minWidth: 260, fontFamily: 'monospace' }} aria-label={`Công thức dòng ${i + 1}`} /></td>
-            <td><input type="number" min={0} max={6} value={l.indent} onChange={e => setLine(i, 'indent', Number(e.target.value))} style={{ width: 50 }} /></td>
-            <td><input type="checkbox" checked={l.bold} onChange={e => setLine(i, 'bold', e.target.checked)} /></td>
-            <td><input value={l.note ?? ''} onChange={e => setLine(i, 'note', e.target.value)} style={{ width: 80 }} /></td>
-            <td><button onClick={() => move(i, -1)}>↑</button><button onClick={() => move(i, 1)}>↓</button>
-              <button onClick={() => setD(x => ({ ...x, lines: x.lines.filter((_, j) => j !== i) }))}>Bỏ</button></td></tr>)}</tbody></table></div>
-        <button onClick={() => setD(x => ({ ...x, lines: [...x.lines, { code: '', name: '', formula: '', indent: 0, bold: false, note: null }] }))}>+ Chỉ tiêu</button>
-        <h4>Quy tắc kiểm tra</h4>
-        {d.checks.map((c, i) => <div className="form-row" key={i}>
-          <label style={{ flex: 1 }}>Quy tắc <input value={c.rule} onChange={e => setD(x => ({ ...x, checks: x.checks.map((y, j) => (j === i ? { ...y, rule: e.target.value } : y)) }))} style={{ fontFamily: 'monospace' }} /></label>
-          <label style={{ flex: 1 }}>Thông báo <input value={c.message} onChange={e => setD(x => ({ ...x, checks: x.checks.map((y, j) => (j === i ? { ...y, message: e.target.value } : y)) }))} /></label>
-          <button onClick={() => setD(x => ({ ...x, checks: x.checks.filter((_, j) => j !== i) }))}>Bỏ</button></div>)}
-        <button onClick={() => setD(x => ({ ...x, checks: [...x.checks, { rule: '', message: '' }] }))}>+ Quy tắc</button>
-        <div className="toolbar">
-          <button className="primary" disabled={busy || !d.code || !d.name} onClick={() => run(async () => {
-            await post('/report-definitions', { ...d, lines: d.lines.filter(l => l.code || l.name) }); onDone()
-          })}>Lưu nháp</button>
-          <button onClick={onDone}>Hủy</button>
-        </div>
-      </section>
-    </>
-  )
-}
 
 /** Bản chốt chỉ là số chính thức của công ty khi mẫu đã xác minh và kỳ đã khóa; mọi trường hợp khác là bản nội bộ. Không có nghĩa là đã nộp. */
 const snapshotKind = (s: SnapshotInfo) => (s.definitionVerified && s.periodsLocked ? 'Chốt sau khóa sổ, mẫu đã xác minh' : `Bản nội bộ (${[!s.periodsLocked && 'kỳ chưa khóa lúc chốt', !s.definitionVerified && 'mẫu chưa xác minh'].filter(Boolean).join(', ')})`)

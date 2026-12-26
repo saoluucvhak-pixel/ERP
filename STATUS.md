@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Thiết lập công ty và soạn công thức báo cáo — 26/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — kiểm tra và chạy thử công thức ngay khi soạn mẫu; nhân bản, sửa, xóa bản nháp bộ kết chuyển; tab Thiết lập ban đầu với tám việc; lọc tài khoản chưa gắn nhãn báo cáo; xem và chạy bộ test quy tắc hạch toán mẫu. Không migration, không quyền mới. 881/881 tích hợp trên SQLite, 881/881 trên PostgreSQL 16, 174/174 domain, 284/284 frontend, lint 0. E2E 139/140 ở lần chạy đủ bộ, ca còn lại đạt sau khi sửa lỗi nó tìm ra. Chi tiết: `docs/audit/2026-12-26-setup-and-formula-review.md`.
+
 ## Khai định khoản thu, chi cho công ty mới; rà ô nhập liệu; bảng kiểm chuyển lãi, lỗ — 26/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — Thiết lập có phần khai định khoản phiếu thu, chi, báo nợ, báo có và gợi ý tài khoản cho vai trò; lỗi thiếu thiết lập có nút mở chỗ khai; ô số lượng tách hàng nghìn, các ô đọc sai số đã sửa; bảng kiểm đóng kỳ có mục chuyển 4212 sang 4211. Không migration, không quyền mới. 871/871 tích hợp trên SQLite, 171/171 domain, 276/276 frontend, 140/140 E2E, lint 0; PostgreSQL 16 chỉ chạy nhóm đóng kỳ, giá thành, định khoản. Chi tiết: `docs/audit/2026-12-26-cash-rules-setup.md`, `docs/audit/2026-12-26-input-standards.md`, `docs/audit/2026-12-26-year-result.md`.

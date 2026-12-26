@@ -29,6 +29,12 @@ public sealed record ReportRunLine(int LineNo, string Code, string Name, int Ind
 public sealed record ReportRunCheck(string Rule, string Message, decimal Left, decimal Right, bool Passed, string? Error,
     decimal? CompareLeft, decimal? CompareRight, bool? ComparePassed);
 
+/// <param name="Area"><c>Header</c>, <c>Columns</c>, <c>Line</c> hoặc <c>Check</c>.</param>
+/// <param name="Index">Vị trí dòng chỉ tiêu hoặc quy tắc trong danh sách đã gửi lên, đếm từ 0.</param>
+public sealed record ReportProblem(string Area, int? Index, string? Code, string Message);
+/// <summary>Kết quả kiểm tra một mẫu chưa lưu. <see cref="Run"/> chỉ có khi mẫu không còn lỗi công thức và người dùng có chọn kỳ.</summary>
+public sealed record ReportTrial(bool Valid, IReadOnlyList<ReportProblem> Problems, ReportRun? Run);
+
 /// <summary>Result of running a template. <see cref="Verified"/> false = print "CHƯA XÁC MINH" on every page.</summary>
 public record ReportRun(Guid DefinitionId, string Code, int Version, string Name, string? LegalReference, bool Verified, string CompanyName,
     DateOnly FromDate, DateOnly ToDate, DateOnly? CompareFrom, DateOnly? CompareTo,
@@ -75,6 +81,69 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
             d.Checks.OrderBy(c => c.LineNo).Select(c => new ReportCheckInput(c.Rule, c.Message)).ToList(), ReportColumns.Parse(d.Columns) is { Count: > 0 } cols ? cols : null);
     }
 
+    private sealed record Prepared(string Code, string Name, List<ReportLineInput> Lines, List<ReportCheckInput> Checks, List<string> Columns, List<ReportProblem> Problems);
+
+    /// <summary>Chuẩn hóa và kiểm tra trọn mẫu. Lưu nháp và chạy thử dùng chung, nên mẫu đã kiểm tra đạt thì lưu được.</summary>
+    private static Prepared Prepare(ReportDefinitionInput input)
+    {
+        var problems = new List<ReportProblem>();
+        var code = (input.Code ?? "").Trim().ToUpperInvariant();
+        if (!Setup.SetupService.IsValidCode(code)) problems.Add(new("Header", null, null, $"Mã mẫu '{code}' không hợp lệ (A–Z, 0–9, _ . -; tối đa 30 ký tự)."));
+        if (string.IsNullOrWhiteSpace(input.Name)) problems.Add(new("Header", null, null, "Tên mẫu bắt buộc."));
+        if (input.Lines is not { Count: > 0 }) problems.Add(new("Header", null, null, "Mẫu phải có ít nhất một chỉ tiêu."));
+        var lines = (input.Lines ?? []).Select(l => l with
+        {
+            Code = (l.Code ?? "").Trim().ToUpperInvariant(), Name = (l.Name ?? "").Trim(), Formula = string.IsNullOrWhiteSpace(l.Formula) ? null : l.Formula.Trim(),
+            Note = string.IsNullOrWhiteSpace(l.Note) ? null : l.Note.Trim(),
+        }).ToList();
+        var kept = (input.Checks ?? []).Select((c, i) => (Check: c, Index: i)).Where(x => !string.IsNullOrWhiteSpace(x.Check.Rule)).ToList();
+        var checks = kept.Select(x => new ReportCheckInput(x.Check.Rule.Trim(), (x.Check.Message ?? "").Trim())).ToList();
+        var columns = (input.Columns ?? []).Select(c => c.Trim()).ToList();
+        var before = problems.Count;
+        if (columns.Count > ReportColumns.Max) problems.Add(new("Columns", null, null, $"Tối đa {ReportColumns.Max} cột số liệu."));
+        foreach (var c in columns.Where(c => c.Length == 0 || c.Length > ReportColumns.MaxNameLength || c.Contains('|')))
+            problems.Add(new("Columns", null, null, $"Tên cột '{c}' phải có 1–{ReportColumns.MaxNameLength} ký tự, không chứa '|'."));
+        for (var i = 0; i < lines.Count; i++)
+            if (lines[i].Code.Length is 0 or > 30) problems.Add(new("Line", i, lines[i].Code, $"Chỉ tiêu '{lines[i].Name}': mã chỉ tiêu trống hoặc dài quá 30 ký tự."));
+        for (var i = 0; i < lines.Count; i++)
+            if (lines[i].Indent is < 0 or > 6) problems.Add(new("Line", i, lines[i].Code, $"Chỉ tiêu {lines[i].Code}: mức thụt lề 0–6."));
+        if (problems.Count == before)
+        {
+            var slots = new List<IReadOnlyList<string?>>();
+            for (var i = 0; i < lines.Count; i++)
+            {
+                try { slots.Add(ReportColumns.Slots(lines[i].Formula, columns.Count)); }
+                catch (DomainException ex) { problems.Add(new("Line", i, lines[i].Code, $"Chỉ tiêu {lines[i].Code}: {ex.Message}")); slots.Add(ReportColumns.Slots(null, columns.Count)); }
+            }
+            var seen = new HashSet<FormulaProblem>();
+            for (var k = 0; k < Math.Max(columns.Count, 1); k++)
+                foreach (var p in ReportEvaluator.Problems(lines.Select((l, i) => (l.Code, slots[i][k])).ToList(), checks.Select(c => c.Rule).ToList()))
+                    if (seen.Add(p)) problems.Add(new(p.Line is null ? "Check" : "Line", p.Line ?? kept[p.Check!.Value].Index, p.Line is { } at ? lines[at].Code : null, columns.Count > 0 ? $"[{columns[k]}] {p.Message}" : p.Message));
+        }
+        return new Prepared(code, (input.Name ?? "").Trim(), lines, checks, columns, problems);
+    }
+
+    /// <summary>
+    /// Kiểm tra một mẫu đang soạn, chưa lưu: mọi lỗi kèm đúng dòng hoặc quy tắc. Có chọn kỳ và công thức không còn lỗi thì chạy luôn trên sổ đã ghi. Không ghi gì.
+    /// </summary>
+    public async Task<ReportTrial> TryAsync(SessionContext ctx, ReportDefinitionInput input, DateOnly? from = null, DateOnly? to = null)
+    {
+        ctx.Require(Permissions.CatalogManage);
+        if ((from is null) != (to is null)) throw new DomainException(ErrorCodes.ValidationFailed, "Kỳ chạy thử cần đủ từ ngày và đến ngày.");
+        if (from is not null) ctx.Require(Permissions.ReportView);
+        var p = Prepare(input);
+        ReportRun? run = null;
+        if (from is { } f && p.Lines.Count > 0 && p.Problems.All(x => x.Area == "Header"))
+            run = await RunDefinitionAsync(ctx, new ReportDefinition
+            {
+                CompanyId = ctx.CompanyId, Code = p.Code, Name = p.Name, Category = (input.Category ?? "").Trim(), LegalReference = string.IsNullOrWhiteSpace(input.LegalReference) ? null : input.LegalReference.Trim(),
+                Columns = p.Columns.Count == 0 ? null : string.Join("|", p.Columns),
+                Lines = p.Lines.Select((l, i) => new ReportLine { LineNo = i + 1, Code = l.Code, Name = l.Name, Formula = l.Formula, Indent = l.Indent, Bold = l.Bold, Note = l.Note }).ToList(),
+                Checks = p.Checks.Select((c, i) => new ReportCheck { LineNo = i + 1, Rule = c.Rule, Message = c.Message }).ToList(),
+            }, f, to!.Value, null, null);
+        return new ReportTrial(p.Problems.Count == 0, p.Problems, run);
+    }
+
     /// <summary>
     /// Saves a template as a Draft: replaces the latest version while it is a Draft without snapshots, otherwise creates the
     /// next version. Every formula is validated first; all problems are reported together.
@@ -82,37 +151,9 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
     public async Task<ReportDefinition> SaveDraftAsync(SessionContext ctx, ReportDefinitionInput input)
     {
         ctx.Require(Permissions.CatalogManage);
-        var code = input.Code.Trim().ToUpperInvariant();
-        if (!Setup.SetupService.IsValidCode(code)) throw new DomainException(ErrorCodes.ValidationFailed, $"Mã mẫu '{code}' không hợp lệ (A–Z, 0–9, _ . -; tối đa 30 ký tự).");
-        if (string.IsNullOrWhiteSpace(input.Name)) throw new DomainException(ErrorCodes.ValidationFailed, "Tên mẫu bắt buộc.");
-        if (input.Lines.Count == 0) throw new DomainException(ErrorCodes.ValidationFailed, "Mẫu phải có ít nhất một chỉ tiêu.");
-        var lines = input.Lines.Select(l => l with
-        {
-            Code = l.Code.Trim().ToUpperInvariant(), Name = l.Name.Trim(), Formula = string.IsNullOrWhiteSpace(l.Formula) ? null : l.Formula.Trim(),
-            Note = string.IsNullOrWhiteSpace(l.Note) ? null : l.Note.Trim(),
-        }).ToList();
-        var checks = (input.Checks ?? []).Where(c => !string.IsNullOrWhiteSpace(c.Rule)).Select(c => c with { Rule = c.Rule.Trim(), Message = c.Message.Trim() }).ToList();
-        var columns = (input.Columns ?? []).Select(c => c.Trim()).ToList();
-        var problems = new List<string>();
-        if (columns.Count > ReportColumns.Max) problems.Add($"Tối đa {ReportColumns.Max} cột số liệu.");
-        foreach (var c in columns.Where(c => c.Length == 0 || c.Length > ReportColumns.MaxNameLength || c.Contains('|')))
-            problems.Add($"Tên cột '{c}' phải có 1–{ReportColumns.MaxNameLength} ký tự, không chứa '|'.");
-        foreach (var l in lines.Where(l => l.Code.Length == 0 || l.Code.Length > 30)) problems.Add($"Chỉ tiêu '{l.Name}': mã chỉ tiêu trống hoặc dài quá 30 ký tự.");
-        foreach (var l in lines.Where(l => l.Indent is < 0 or > 6)) problems.Add($"Chỉ tiêu {l.Code}: mức thụt lề 0–6.");
-        if (problems.Count == 0)
-        {
-            var slots = new List<IReadOnlyList<string?>>();
-            foreach (var l in lines)
-            {
-                try { slots.Add(ReportColumns.Slots(l.Formula, columns.Count)); }
-                catch (DomainException ex) { problems.Add($"Chỉ tiêu {l.Code}: {ex.Message}"); slots.Add(ReportColumns.Slots(null, columns.Count)); }
-            }
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            for (var k = 0; k < Math.Max(columns.Count, 1); k++)
-                foreach (var p in ReportEvaluator.Validate(lines.Select((l, i) => (l.Code, slots[i][k])).ToList(), checks.Select(c => c.Rule).ToList()))
-                    if (seen.Add(p)) problems.Add(columns.Count > 0 ? $"[{columns[k]}] {p}" : p);
-        }
-        if (problems.Count > 0) throw new DomainException(ErrorCodes.ReportFormulaInvalid, string.Join(" | ", problems));
+        var (code, _, lines, checks, columns, problems) = Prepare(input);
+        if (problems.FirstOrDefault(p => p.Area == "Header") is { } header) throw new DomainException(ErrorCodes.ValidationFailed, header.Message);
+        if (problems.Count > 0) throw new DomainException(ErrorCodes.ReportFormulaInvalid, string.Join(" | ", problems.Select(p => p.Message)));
 
         return await db.InTransactionAsync(async () =>
         {
@@ -196,10 +237,15 @@ public sealed partial class ReportService(HakDbContext db, AuditService audit, I
     public async Task<ReportRun> RunAsync(SessionContext ctx, Guid id, DateOnly from, DateOnly to, DateOnly? compareFrom = null, DateOnly? compareTo = null)
     {
         ctx.Require(Permissions.ReportView);
+        return await RunDefinitionAsync(ctx, await LoadAsync(ctx, id), from, to, compareFrom, compareTo);
+    }
+
+    /// <summary>Chạy một mẫu, đã lưu hoặc mới có trong bộ nhớ (<see cref="TryAsync"/>).</summary>
+    private async Task<ReportRun> RunDefinitionAsync(SessionContext ctx, ReportDefinition d, DateOnly from, DateOnly to, DateOnly? compareFrom, DateOnly? compareTo)
+    {
         if (to < from) throw new DomainException(ErrorCodes.ValidationFailed, "Đến ngày phải sau từ ngày.");
         if ((compareFrom is null) != (compareTo is null) || compareTo < compareFrom)
             throw new DomainException(ErrorCodes.ValidationFailed, "Kỳ so sánh cần đủ từ ngày và đến ngày hợp lệ.");
-        var d = await LoadAsync(ctx, id);
         var company = await db.Companies.Where(c => c.Id == ctx.CompanyId).Select(c => c.Name).FirstAsync();
         var lines = d.Lines.OrderBy(l => l.LineNo).ToList();
         var checks = d.Checks.OrderBy(c => c.LineNo).Select(c => (c.Rule, c.Message)).ToList();

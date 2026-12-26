@@ -275,6 +275,19 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                             && p.Metadata.Name is not (nameof(PostingRule.Status) or nameof(PostingRule.RowVersion))))
                         throw Immutable("Quy tắc đã kích hoạt không được sửa; hãy tạo phiên bản mới.");
                     break;
+
+                case ClosingRuleSet when entry.State is EntityState.Modified or EntityState.Deleted
+                                         && (RuleStatus)entry.OriginalValues[nameof(ClosingRuleSet.Status)]! != RuleStatus.Draft:
+                    if (entry.State == EntityState.Deleted || entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue)
+                            && p.Metadata.Name is not (nameof(ClosingRuleSet.Status) or nameof(ClosingRuleSet.EffectiveTo))))
+                        throw Immutable("Bộ quy tắc kết chuyển đã kích hoạt không được sửa hoặc xóa; hãy tạo phiên bản mới.");
+                    break;
+
+                case ClosingStep step when entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted:
+                    var owner = ctx.ChangeTracker.Entries<ClosingRuleSet>().FirstOrDefault(e => e.Entity.Id == step.RuleSetId);
+                    if (owner is null || (owner.State != EntityState.Added && (RuleStatus)owner.OriginalValues[nameof(ClosingRuleSet.Status)]! != RuleStatus.Draft))
+                        throw Immutable("Các bước của bộ quy tắc kết chuyển chỉ đổi được khi bộ còn là bản nháp.");
+                    break;
             }
         }
     }

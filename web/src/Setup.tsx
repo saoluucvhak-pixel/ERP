@@ -21,17 +21,22 @@ import { matchesQuery } from './filter'
 import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { confirmSimilar } from './similar'
+import { SetupStart } from './SetupStart'
+import { explainTags } from './reporttags'
+import { confirmLeave } from './unsaved'
 
-const TABS = { accounts: 'Hệ thống tài khoản', auto: 'Hạch toán tự động', roles: 'Vai trò tài khoản', stock: 'Kho & vật tư', years: 'Năm tài chính', regime: 'Chế độ kế toán', approval: 'Quy trình duyệt', banks: 'Tài khoản ngân hàng', numbering: 'Bộ mã chứng từ', print: 'Mẫu in', import: 'Nhập từ Excel/CSV' } as const
+const TABS = { start: 'Thiết lập ban đầu', accounts: 'Hệ thống tài khoản', auto: 'Hạch toán tự động', roles: 'Vai trò tài khoản', stock: 'Kho & vật tư', years: 'Năm tài chính', regime: 'Chế độ kế toán', approval: 'Quy trình duyệt', banks: 'Tài khoản ngân hàng', numbering: 'Bộ mã chứng từ', print: 'Mẫu in', import: 'Nhập từ Excel/CSV' } as const
 
 /** Thiết lập công ty: catalogue the modules depend on. Codes are the company's own (legal chart [CẦN XÁC MINH TT99]). */
 export function SetupView() {
-  const [tab, setTab] = useState<keyof typeof TABS>(() => { const t = navStore.intent?.setupTab; return t && t in TABS ? t as keyof typeof TABS : 'accounts' })
+  const [tab, show] = useState<keyof typeof TABS>(() => { const t = navStore.intent?.setupTab; return t && t in TABS ? t as keyof typeof TABS : 'accounts' })
+  const setTab = async (k: string) => { if (k in TABS && k !== tab && await confirmLeave()) show(k as keyof typeof TABS) }
   return (
     <>
       <div className="toolbar"><h2>Thiết lập</h2>
-        {Object.entries(TABS).map(([k, v]) => <button key={k} className={tab === k ? 'primary' : ''} onClick={() => setTab(k as keyof typeof TABS)}>{v}</button>)}
+        {Object.entries(TABS).map(([k, v]) => <button key={k} className={tab === k ? 'primary' : ''} onClick={() => setTab(k)}>{v}</button>)}
       </div>
+      {tab === 'start' && <SetupStart go={setTab} />}
       {tab === 'accounts' && <Accounts />}
       {tab === 'roles' && <Roles />}
       {tab === 'stock' && <Stock />}
@@ -51,6 +56,7 @@ const NATURE_VI: Record<string, string> = { None: '', Receivable: 'Phải thu', 
 const CASH_VI: Record<string, string> = { None: '', Cash: 'Tiền mặt', Bank: 'Tiền gửi', InTransit: 'Tiền đang chuyển' }
 
 const NEG_VI: Record<string, string> = { None: 'Cho phép', Warn: 'Cảnh báo', Block: 'Chặn' }
+interface TagReview { regime: string; accounts: { accountId: string; options: string[]; forms: string[]; untagged: boolean }[] }
 interface Attrs { requiresPartner: boolean; openItemNature: string; cashKind: string; negativeBalancePolicy: string }
 type Dialog = { kind: 'new' } | { kind: 'child'; parent: Account } | { kind: 'edit'; account: Account } | null
 
@@ -77,14 +83,19 @@ function Accounts() {
   const [dialog, setDialog] = useState<Dialog>(null)
   const [info, setInfo] = useState('')
   const { error, run } = useAction()
-  const load = useCallback(() => run(async () => setList(await get<Account[]>('/accounts'))), [run])
+  const [review, setReview] = useState<TagReview | null>(null)
+  const load = useCallback(() => run(async () => {
+    const [accounts, tags] = await Promise.all([get<Account[]>('/accounts'), get<TagReview>('/report-library/account-tags')])
+    setList(accounts); setReview(tags)
+  }), [run])
   useEffect(() => { load() }, [load])
 
   const byId = Object.fromEntries(list.map(a => [a.id, a]))
+  const tagsOf = Object.fromEntries((review?.accounts ?? []).map(r => [r.accountId, r])), reviewing = fs.chip === 'tagged' || fs.chip === 'untagged'
   const children: Record<string, Account[]> = {}
   for (const a of [...list].sort((x, y) => (x.code < y.code ? -1 : 1))) (children[a.parentId && byId[a.parentId] ? a.parentId : ''] ??= []).push(a)
   // With a search: matching accounts plus their ancestors, all expanded.
-  const chipOf = (a: Account, k: string | null) => !k || (k === 'group' ? !a.isPostable : k === 'detail' ? a.isPostable : k === 'partner' ? a.requiresPartner : k === 'cash' ? a.cashKind !== 'None' : k === 'inactive' ? !a.isActive : true)
+  const chipOf = (a: Account, k: string | null) => !k || (k === 'group' ? !a.isPostable : k === 'detail' ? a.isPostable : k === 'partner' ? a.requiresPartner : k === 'cash' ? a.cashKind !== 'None' : k === 'inactive' ? !a.isActive : k === 'tagged' ? !!tagsOf[a.id] : k === 'untagged' ? !!tagsOf[a.id]?.untagged : true)
   const q = fs.q.trim() || fs.chip || ''
   const visible = new Set<string>()
   if (q) for (const a of list) if (chipOf(a, fs.chip) && matchesQuery(`${a.code} ${a.name}`, null, fs.q)) for (let p: Account | undefined = a; p; p = p.parentId ? byId[p.parentId] : undefined) visible.add(p.id)
@@ -113,7 +124,9 @@ function Accounts() {
       <SmartFilter label="Tài khoản" state={fs} patch={patchFs} clear={clearFs} shown={rows.length} total={list.length} placeholder="Tìm mã hoặc tên tài khoản"
         chips={[{ key: 'group', label: 'Tổng hợp', count: list.filter(a => !a.isPostable).length }, { key: 'detail', label: 'Chi tiết', count: list.filter(a => a.isPostable).length },
           { key: 'partner', label: 'Theo đối tượng', count: list.filter(a => a.requiresPartner).length }, { key: 'cash', label: 'Tiền', count: list.filter(a => a.cashKind !== 'None').length },
-          { key: 'inactive', label: 'Ngừng dùng', count: list.filter(a => !a.isActive).length }]} />
+          { key: 'inactive', label: 'Ngừng dùng', count: list.filter(a => !a.isActive).length },
+          { key: 'tagged', label: 'Có xét nhãn BC', count: list.filter(a => tagsOf[a.id]).length }, { key: 'untagged', label: 'Chưa gắn nhãn BC', count: list.filter(a => tagsOf[a.id]?.untagged).length }]} />
+      {reviewing && review && <p className="muted">Đây là các tài khoản chi tiết mà công thức mẫu báo cáo {review.regime} có phân loại theo nhãn. Chưa gắn không có nghĩa là sai: khoản ngắn hạn, khoản thuộc hoạt động kinh doanh thường để trống. Hãy xem tài khoản mới mở có thuộc nhóm nào trong cột "Nhãn BC" hay không.</p>}
       <div className="scroll"><table className="grid">
         <thead><tr><th>Mã</th><th>Tên</th><th>Loại</th><th title="Nhãn dùng trong công thức BCTC (DH, TDT, HCSD, LV, DT, KH…)">Nhãn BC</th><th>Đang dùng</th><th /></tr></thead>
         <tbody>{rows.map(({ a, depth }) => {
@@ -125,7 +138,8 @@ function Accounts() {
               {a.code}</td>
             <td>{a.name}{kids > 0 && <span className="muted"> ({kids})</span>}</td>
             <td>{[a.isPostable ? '' : 'Tổng hợp', NATURE_VI[a.openItemNature], CASH_VI[a.cashKind], a.requiresPartner ? 'Theo đối tượng' : ''].filter(Boolean).join(' · ')}</td>
-            <td>{a.reportTags}</td>
+            <td style={{ whiteSpace: 'normal' }} title={tagsOf[a.id] ? explainTags(tagsOf[a.id].options) : undefined}>{a.reportTags}
+              {reviewing && tagsOf[a.id] && <div className="muted">Mẫu xét: {tagsOf[a.id].options.join(', ')}</div>}</td>
             <td>{a.isActive ? '✓' : 'Ngừng'}</td>
             <td style={{ whiteSpace: 'nowrap' }}>
               <button onClick={() => setDialog({ kind: 'edit', account: a })} aria-label={`Sửa TK ${a.code}`}>Sửa</button>{' '}
