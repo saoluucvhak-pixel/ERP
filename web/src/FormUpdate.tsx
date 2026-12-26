@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { get, post } from './api'
 import { ErrorBox, Modal } from './common'
+import { plainSource } from './legalform'
 import { changePart, type FormComparison } from './formupdates'
 import { useFresh } from './fresh'
 import { useAction } from './hooks'
@@ -29,7 +30,7 @@ export function FormUpdateModal({ code, onClose, onTaken }: { code: string; onCl
         {seen.changes.length > 0 && <div className="scroll"><table className="grid">
           <thead><tr><th>Chỉ tiêu</th><th>Phần khác nhau</th><th>Công ty đang có (phiên bản {seen.version})</th><th>Bản mới</th></tr></thead>
           <tbody>{seen.changes.map((c, i) => <tr key={i}><td style={{ whiteSpace: 'normal' }}>{c.lineCode} {c.lineName}</td><td style={{ whiteSpace: 'normal' }}>{changePart(c)}</td>
-            <td style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{c.before}</td><td style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{c.after}</td></tr>)}</tbody></table></div>}
+            <td style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{plainSource(c.before)}</td><td style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{plainSource(c.after)}</td></tr>)}</tbody></table></div>}
         {!seen.blocked && <p className="muted">Lấy bản mới chỉ tạo bản nháp. Mẫu đã xác minh vẫn được dùng cho tới khi bản nháp này được xác minh. Báo cáo đã chốt không đổi.</p>}
       </>}
     </Modal>

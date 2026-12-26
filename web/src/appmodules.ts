@@ -105,6 +105,11 @@ export const MODULES: AppModule[] = [
     catalogs: [{ label: 'Hệ thống tài khoản', screen: 'accounts' }, CAT_SETUP],
   },
   {
+    key: 'data', label: 'Bảng dữ liệu', icon: '🔎', screens: ['dataentries', 'dataaccounts', 'datapartners', 'dataaging', 'datastock', 'datainvoices', 'dataassets', 'dataforms'], title: 'BẢNG DỮ LIỆU BÁO CÁO',
+    flow: [{ label: 'Dữ liệu bút toán', icon: '🧾', screen: 'dataentries' }, { label: 'Số dư, phát sinh tài khoản', icon: '⚖️', screen: 'dataaccounts' }, { label: 'Dữ liệu công nợ', icon: '🤝', screen: 'datapartners' }, { label: 'Dữ liệu tuổi nợ', icon: '⏳', screen: 'dataaging' }, { label: 'Dữ liệu tồn kho', icon: '📦', screen: 'datastock' }, { label: 'Dữ liệu hóa đơn GTGT', icon: '📄', screen: 'datainvoices' }, { label: 'Dữ liệu tài sản', icon: '🏗️', screen: 'dataassets' }, { label: 'Dữ liệu báo cáo tài chính', icon: '📊', screen: 'dataforms' }],
+    reports: [{ label: 'Báo cáo theo mẫu (để in, chốt, nộp)', screen: 'reports' }], catalogs: [],
+  },
+  {
     key: 'analysis', label: 'Phân tích tài chính', icon: '📈', screens: ['analysis', 'reports'], title: 'PHÂN TÍCH TÀI CHÍNH',
     flow: [{ label: 'Cơ cấu tài chính', icon: '🧱', screen: 'analysis' }, { label: 'Khả năng thanh toán', icon: '💧', screen: 'analysis' }, { label: 'Khả năng hoạt động', icon: '🔄', screen: 'analysis' }, { label: 'Khả năng sinh lời', icon: '📈', screen: 'analysis' }, { label: 'Báo cáo tài chính', icon: '📊', screen: 'reports' }],
     reports: [{ label: 'Các chỉ số phân tích tài chính cơ bản', screen: 'analysis' }, { label: 'Báo cáo theo mẫu (B01, B02, B03)', screen: 'reports' }], catalogs: [],

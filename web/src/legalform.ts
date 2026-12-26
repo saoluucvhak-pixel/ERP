@@ -76,6 +76,9 @@ export function noteViews(r: Run): { caption: string | null; run: Run }[] {
 /** Cột Thuyết minh của mẫu là số tham chiếu tới bản thuyết minh (V.1, VI.3a); lời giải thích cách lấy số ghi trên mẫu không phải tham chiếu. */
 export const noteRef = (note: string | null) => (/^[IVX]+(\.\d+[a-zđ]?)+$/.test((note ?? '').trim()) ? note!.trim() : '')
 /** Dòng tiêu đề của mẫu chỉ có mã nội bộ (H001), không in mã. */
+/** Căn cứ, lời giải thích của mẫu khi hiện ra, in và xuất: bỏ phần dẫn số Công báo. Tệp mẫu gốc và mẫu đã lưu giữ nguyên chữ để truy nguồn và để mã băm không đổi. */
+export const plainSource = (s: string | null | undefined) => (s ?? '').replace(/\s*\([^()]*công báo[^()]*\)/gi, '').replace(/,?\s*(?<!\p{L})công báo(?: số)?\s*[\d+]+(?:,\s*\d+\+\d+)*/giu, '').trim()
+
 export const lineCode = (l: RunLine) => (/^H\d+$/.test(l.code) && !hasValue(l) ? '' : l.code)
 const amount = (v: string | null) => { const s = formatMoney(v); return s.startsWith('-') ? `(${s.slice(1)})` : s }
 

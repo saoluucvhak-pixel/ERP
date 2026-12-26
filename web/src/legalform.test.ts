@@ -1,6 +1,7 @@
+import { readdirSync, readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { legalForm, legalHeads, legalRow, noteHeads, noteRef, noteViews, type FiscalYear } from './legalform.ts'
+import { legalForm, legalHeads, legalRow, noteHeads, noteRef, noteViews, type FiscalYear, plainSource } from './legalform.ts'
 import type { Run, RunLine } from './reportrun.ts'
 
 const YEARS: FiscalYear[] = [{ start: '2025-01-01', end: '2025-12-31' }, { start: '2026-01-01', end: '2026-12-31' }]
@@ -9,7 +10,7 @@ const run = (code: string, r: Partial<Run> = {}) => ({ code, name: 'Tên khai b�
 const line = (r: Partial<RunLine>) => ({ lineNo: 1, code: '122', name: 'Dự phòng (*)', indent: 0, bold: false, note: null, value: '-1000', compareValue: '20', error: null, ...r }) as unknown as RunLine
 const heads = (r: Run) => legalHeads(legalForm(r)!, r, YEARS).map(h => (h.group ? `${h.group}/${h.label}` : h.label))
 
-test('nhãn cột theo mẫu trong Công báo: B01 cuối năm, đầu năm; B02, B03 năm nay, năm trước', () => {
+test('nhãn cột theo mẫu pháp định: B01 cuối năm, đầu năm; B02, B03 năm nay, năm trước', () => {
   assert.deepEqual(heads(run('B01-DN')), ['TÀI SẢN', 'Mã số', 'Thuyết minh', 'Số cuối năm', 'Số đầu năm'])
   assert.deepEqual(heads(run('B01a-DNN')), ['CHỈ TIÊU', 'Mã số', 'Thuyết minh', 'Số cuối năm', 'Số đầu năm'])
   assert.deepEqual(heads(run('B02-DNN')).slice(3), ['Năm nay', 'Năm trước'])
@@ -69,4 +70,15 @@ test('bảng thuyết minh có cột riêng không kèm cột kỳ so sánh; bi�
   const equity = noteViews(run('B09-DN-V27', { name: 'Biến động vốn chủ sở hữu', columns: ['Vốn góp'], lines: [l] }))
   assert.deepEqual(equity.map(v => [v.caption, v.run.fromDate, v.run.lines[0].values]), [['Năm trước', '2025-01-01', ['2']], ['Năm nay', '2026-01-01', ['1']]])
   assert.equal(noteViews(run('B09-DN-VII'))[0].run.compareFrom, '2025-01-01')
+})
+
+test('căn cứ và lời giải thích của mọi mẫu đi kèm hiện ra không còn chữ Công báo', () => {
+  assert.equal(plainSource('Mẫu số B 09 - DN, Phụ lục IV TT 99/2025/TT-BTC (Công báo 1577+1578); hướng dẫn lập: Phần E (Công báo 1581+1582); mục V.11'), 'Mẫu số B 09 - DN, Phụ lục IV TT 99/2025/TT-BTC; hướng dẫn lập: Phần E; mục V.11')
+  assert.equal(plainSource('Phụ lục IV, Công báo 1579+1580, mục 3'), 'Phụ lục IV, mục 3')
+  assert.equal(plainSource('Công báo số 1575+1576'), ''); assert.equal(plainSource(null), '')
+  let seen = 0
+  for (const dir of ['TT99-2025', 'TT133-2016']) { const root = new URL(`../../legal/${dir}/`, import.meta.url)
+    for (const f of readdirSync(root).filter(x => /^mau-.*json$/.test(x))) { const d = JSON.parse(readFileSync(new URL(f, root), 'utf8')) as { legalReference: string; lines: { note: string | null }[] }
+      for (const s of [d.legalReference, ...d.lines.map(l => l.note)]) { if (/công báo/i.test(s ?? '')) seen++; assert.doesNotMatch(plainSource(s), /công báo|\(\s*\)|\s[;,.]|;\s*;/i, `${f}: ${s}`) } } }
+  assert.ok(seen > 30)
 })

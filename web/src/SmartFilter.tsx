@@ -6,7 +6,7 @@ import { datePresets, sameRangeLastYear } from './filter'
 import { applySaved, describeFilter, putSaved, readSaved, savedKey, writeSaved, type SavedFilter } from './savedfilters'
 import { today } from './money'
 
-export interface FilterSelect { key: string; label: string; options: { value: string; label: string }[] }
+export interface FilterSelect { key: string; label: string; /** Chữ của lựa chọn trống, mặc định "Tất cả". */ none?: string; options: { value: string; label: string }[] }
 export interface FilterChip { key: string; label: string; count?: number }
 
 /** Niên độ chứa ngày hôm nay và người dùng hiện tại, tải một lần cho mỗi phiên và công ty. */
@@ -72,7 +72,7 @@ export function SmartFilter({ label, state, patch, clear, selects = [], chips = 
         </label>}
         {selects.map(s => <label key={s.key} className="sf-select">{s.label}
           <select aria-label={`Lọc theo ${s.label.toLowerCase()}`} value={state.sel[s.key] ?? ''} onChange={e => patch({ sel: { ...state.sel, [s.key]: e.target.value } })}>
-            <option value="">Tất cả</option>{s.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            <option value="">{s.none ?? 'Tất cả'}</option>{s.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select></label>)}
         <span className="sf-count muted" aria-live="polite">{shown}/{total}</span>
         {isFiltering(state, !!dateLabel) && <button type="button" className="sf-clear" onClick={clear}>Xóa lọc</button>}
