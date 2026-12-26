@@ -279,7 +279,7 @@ function Offset() {
   })
   const make = () => run(async () => {
     const v = await post<{ number: string }>('/vat/offset', { periodId, quarterly, inputAccountIds: inputs.length ? ids(inputs) : null, outputAccountIds: outputs.length ? ids(outputs) : null })
-    setInfo(`Đã tạo chứng từ nháp ${v.number}. Vào Tổng hợp → Chứng từ để gửi duyệt và ghi sổ.`)
+    setInfo(`Đã tạo chứng từ nháp ${v.number}. Vào Tổng hợp & Tài chính → Chứng từ kế toán để gửi duyệt và ghi sổ.`)
   })
   const sorted = [...periods].sort((a, b) => (a.startDate < b.startDate ? 1 : -1))
   return (

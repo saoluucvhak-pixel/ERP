@@ -1,3 +1,4 @@
+import type { NavIntent } from './navIntents'
 import { choices } from './active'
 import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -55,7 +56,7 @@ function useStockCatalog() {
 
 export function InventoryView() {
   const [intent] = useState(() => navStore.intent)   // từ "Thêm nhanh": Nhập / Xuất / Kiểm kê
-  const [tab, setTab] = useState<'docs' | 'count' | 'summary' | 'card' | 'costing' | 'landed' | 'bdmt' | 'reserve'>(intent?.stockTab ?? 'docs')
+  const [tab, setTab] = useState<NonNullable<NavIntent['stockTab']>>(intent?.stockTab ?? 'docs')
   const [counts, setCounts] = useState<{ draft: number; posted: number; pending: number }>({ draft: 0, posted: 0, pending: 0 })
   useEffect(() => {
     Promise.all([countStockDocs({ status: 'Draft' }), countStockDocs({ status: 'Posted' }), get<unknown[]>('/measurements/pending').catch(() => [])]).then(([draft, posted, p]) => setCounts({ draft, posted, pending: p.length })).catch(() => undefined)
@@ -63,7 +64,11 @@ export function InventoryView() {
   const tabs = { docs: 'Phiếu kho', count: 'Kiểm kê', summary: 'Nhập – xuất – tồn', card: 'Thẻ kho', costing: 'Tính giá cuối tháng', landed: 'Chi phí mua', bdmt: 'MT / BDMT', reserve: 'Giữ hàng' } as const
   // Báo cáo có giá trị và tính giá chỉ hiện với người xem được báo cáo; thủ kho làm phiếu, kiểm kê, đo và giữ hàng.
   const report = usePermission('report.view'), voucher = usePermission('voucher.view')
-  const shown = (Object.keys(tabs) as (keyof typeof tabs)[]).filter(k => k === 'summary' || k === 'card' ? report : k === 'costing' || k === 'landed' ? voucher : true)
+  // Công ty không có hàng đo độ khô thì không cần tab đo; chưa tải được danh mục thì vẫn để tab, không giấu việc.
+  const [dry, setDry] = useState(false)
+  useEffect(() => { get<Item[]>('/items').then(list => setDry(list.some(i => i.tracksDryness))).catch(() => setDry(true)) }, [])
+  const showDry = dry || counts.pending > 0 || tab === 'bdmt'
+  const shown = (Object.keys(tabs) as (keyof typeof tabs)[]).filter(k => k === 'summary' || k === 'card' ? report : k === 'costing' || k === 'landed' ? voucher : k === 'bdmt' ? showDry : true)
   return (
     <>
       <div className="toolbar">
@@ -75,7 +80,7 @@ export function InventoryView() {
         { label: `Ghi sổ: sổ kho + Nhật ký (${who()} ghi sổ)`, journal: true, count: `${counts.posted} phiếu đã ghi sổ` },
         { label: 'Tính giá xuất cuối tháng (kho bình quân tháng)', journal: true, count: 'tab Tính giá cuối tháng' },
         { label: 'Kiểm kê định kỳ, đối chiếu sổ', journal: false, count: 'tab Kiểm kê' },
-        { label: 'MT / BDMT (hàng theo dõi độ khô)', journal: false, count: `${counts.pending} dòng chờ kết quả đo` },
+        ...(showDry ? [{ label: 'MT / BDMT (hàng theo dõi độ khô)', journal: false, count: `${counts.pending} dòng chờ kết quả đo` }] : []),
       ]} />
       {tab === 'docs' && <StockDocs initialType={intent?.stockType} />}
       {tab === 'count' && <StockCount />}

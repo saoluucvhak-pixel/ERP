@@ -30,7 +30,7 @@ export interface NavIntent {
   businessEvent?: string
   /** Kho: loại phiếu hoặc tab kiểm kê. */
   stockType?: 'Receipt' | 'Issue' | 'Transfer'
-  stockTab?: 'docs' | 'count' | 'summary' | 'costing'
+  stockTab?: 'docs' | 'count' | 'summary' | 'card' | 'costing' | 'landed' | 'bdmt' | 'reserve'
   /** Màn có nhiều tab / kỳ: tab và kỳ kế toán cần mở. */
   tab?: string
   periodId?: string
@@ -39,7 +39,7 @@ export interface QuickItem { label: string; screen: string; kind?: NavKind; inte
 export interface QuickGroup { title: string; items: QuickItem[] }
 
 export const QUICK_GROUPS: QuickGroup[] = [
-  { title: 'Tiền', items: [
+  { title: 'Quỹ & Ngân hàng', items: [
     { label: 'Thu tiền', screen: 'cash', intent: { voucherType: 'CR', businessEvent: 'CUSTOMER_RECEIPT' } },
     { label: 'Chi tiền', screen: 'cash', intent: { voucherType: 'CP', businessEvent: 'EXPENSE' } },
     { label: 'Lệnh thanh toán ngân hàng', screen: 'bank' }] },
@@ -56,5 +56,5 @@ export const QUICK_GROUPS: QuickGroup[] = [
     { label: 'Xuất kho', screen: 'stock', intent: { stockTab: 'docs', stockType: 'Issue' } },
     { label: 'Kiểm kê', screen: 'stock', intent: { stockTab: 'count' } }] },
   { title: 'Sản xuất, tài sản', items: [{ label: 'Lệnh sản xuất', screen: 'production' }, { label: 'Đề nghị mua sắm tài sản', screen: 'assets' }] },
-  { title: 'Tổng hợp', items: [{ label: 'Chứng từ nghiệp vụ khác', screen: 'vouchers' }] },
+  { title: 'Tổng hợp & Tài chính', items: [{ label: 'Chứng từ nghiệp vụ khác', screen: 'vouchers' }] },
 ]

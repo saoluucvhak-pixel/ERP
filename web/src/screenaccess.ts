@@ -11,7 +11,7 @@ const SCREEN_NEEDS: Record<string, readonly string[]> = {
   procurement: REPORT, payroll: REPORT, production: REPORT, loans: REPORT, arap: REPORT, equity: REPORT, fx: REPORT, vat: REPORT, tax: REPORT,
   journal: REPORT, specialjournals: REPORT, ledger: REPORT, tb: REPORT, reports: REPORT, analysis: REPORT,
   orders: ['voucher.view'], trade: ['voucher.view'], revenue: ['voucher.view'], services: ['voucher.view'], bank: ['voucher.view'], cash: ['voucher.view'], vouchers: ['voucher.view'],
-  admin: [],   // ai cũng đổi được mật khẩu của mình; phần quản trị bên trong tự kiểm quyền
+  admin: ['audit.view'],   // quản trị hệ thống mở được dù không có quyền này: xem canSeeScreen
 }
 /** Quyền lập chứng từ của từng mục "Thêm nhanh". */
 const CREATE_NEEDS: Record<string, readonly string[]> = {
@@ -20,6 +20,8 @@ const CREATE_NEEDS: Record<string, readonly string[]> = {
 }
 
 export const canOpenScreen = (screen: string, has: (p: string) => boolean) => { const need = SCREEN_NEEDS[screen] ?? DEFAULT; return need.length === 0 || need.some(has) }
+/** Màn hiện trên menu của người đang đăng nhập: Quản trị mở cho quản trị hệ thống và người xem nhật ký kiểm toán. Đổi mật khẩu nằm ở chân thanh bên, không cần màn này. */
+export const canSeeScreen = (screen: string, has: (p: string) => boolean, isSystemAdmin: boolean) => (screen === 'admin' && isSystemAdmin) || canOpenScreen(screen, has)
 export const canCreateAt = (screen: string, has: (p: string) => boolean) => canOpenScreen(screen, has) && (CREATE_NEEDS[screen] === undefined || CREATE_NEEDS[screen].some(has))
-/** Chưa có quyền nghiệp vụ nào ở công ty này (chỉ còn trang quản trị / đổi mật khẩu). */
+/** Chưa có quyền nghiệp vụ nào ở công ty này (chỉ còn trang quản trị). */
 export const hasNoWork = (screens: readonly string[], has: (p: string) => boolean) => !screens.some(s => s !== 'admin' && canOpenScreen(s, has))

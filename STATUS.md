@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Sắp xếp lại phân hệ, thanh điều hướng và nhóm tab — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — mười hai phân hệ; Mua hàng, Bán hàng và Tổng hợp & Tài chính có nút nhóm trên hàng tab; Thiết lập có danh mục dọc ba phần và kỳ kê khai GTGT; đổi mật khẩu ở chân thanh bên; tab đo độ khô chỉ hiện khi có hàng cần đo. Chỉ đổi giao diện: không đổi API, quyền ở máy chủ, dữ liệu, không migration. 307/307 frontend, lint 0, gói `index` 96 kB; E2E 157/158 ở lần chạy đủ bộ, ca còn lại đạt sau khi sửa lỗi nó tìm ra. Chi tiết: `docs/audit/2026-12-27-navigation-regroup.md`.
+
 ## Tách phân hệ Danh mục và Hệ thống — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — thanh bên có hai mục riêng: **Danh mục** (hệ thống tài khoản, đối tượng, kho và vật tư, tài khoản ngân hàng, nhóm danh mục, nhập từ Excel/CSV) và **Hệ thống** (Thiết lập, Quản trị). Chỉ đổi giao diện: không đổi API, quyền, dữ liệu, không migration. Sửa kèm: thông báo "Đã cập nhật" ở hai màn danh mục hiện trước khi bảng tải lại. 286/286 frontend, lint 0, toàn bộ E2E đạt (hai ca hỏng ở lần chạy đủ bộ đã sửa và chạy lại đạt); máy chủ không đổi ở phần này. Sau khi hòa với `main` có PR 144: 300/300 frontend, E2E 152 ca đạt (một ca sửa bộ chọn nút rồi chạy lại), 38 ca tích hợp liên quan trên SQLite và 16 ca trên PostgreSQL 16; đủ bộ tích hợp do CI của PR 143 chạy. Chi tiết: phần bổ sung của `docs/audit/2026-12-26-setup-and-formula-review.md`.

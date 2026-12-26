@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { answerConfirms, WEB, addUser, browser, call, creds, ctx, open, opened, selected, visible } from './lib.mjs'
+import { answerConfirms, WEB, addUser, browser, call, creds, ctx, open, opened, selected, visible, openTab } from './lib.mjs'
 
 test('Retry ownership: server commits, response is lost, new login and reload do not replay the old write', async () => {
   const page = await open('ktt')
@@ -97,7 +97,7 @@ test('CKTM: Tiến độ liên kết hóa đơn vào chứng từ đã ghi và k
     invoiceDate: date, postingDate: date, description: 'E2E rebate legal invoice', lines: [{ originalLineNo: 1, amount: '20000' }] }, ctx.preparerToken, ctx.company)
   const page = await open('ktt')
   await page.click('.sidebar button:has-text("Bán hàng")')
-  await page.getByRole('tab', { name: 'CK thương mại cho khách', exact: true }).click()
+  await openTab(page, 'CK thương mại cho khách')
   const row = page.locator('tbody tr', { hasText: 'CYCLE27UI' })
   await row.getByRole('button', { name: 'Tiến độ / Hóa đơn', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Tiến độ quyết toán — CYCLE27UI', exact: true })
@@ -137,7 +137,7 @@ test('CKTM supplementary UI creates only the difference and keeps the original r
   await sale('AMEND28-B', '200000')
   const page = await open('ktt')
   await page.click('.sidebar button:has-text("Bán hàng")')
-  await page.getByRole('tab', { name: 'CK thương mại cho khách', exact: true }).click()
+  await openTab(page, 'CK thương mại cho khách')
   await page.locator('tbody tr', { hasText: 'AMEND28UI' }).getByRole('button', { name: 'Bổ sung / Thu hồi', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Bổ sung / thu hồi CKTM — AMEND28UI', exact: true })
   await dialog.getByRole('button', { name: 'Tính lại chênh lệch', exact: true }).click()
@@ -203,12 +203,12 @@ test('Worklist: người lập thấy việc duyệt bị chặn, người duy�
   const worklistRow = page => page.locator('section[aria-label="Việc cần làm theo chứng từ"] tbody tr', { hasText: v.number })
 
   const preparer = await open('ketoan')
-  await preparer.click('.sidebar button:has-text("Quản lý chu trình")'); await worklistRow(preparer).waitFor()
+  await preparer.click('[role=tab]:has-text("Quản lý chu trình")'); await worklistRow(preparer).waitFor()
   assert.match(await worklistRow(preparer).textContent(), /Cần quyền duyệt/)
   await preparer.close()
 
   const approver = await open('ktt')
-  await approver.click('.sidebar button:has-text("Quản lý chu trình")')
+  await approver.click('[role=tab]:has-text("Quản lý chu trình")')
   const row = worklistRow(approver); await row.waitFor()
   assert.match(await row.textContent(), /Làm được ngay/)
   await row.locator('button:has-text("Mở")').click(); await visible(approver, '.panel strong', { hasText: v.number })
@@ -239,7 +239,7 @@ test('Chu trình mua / bán không lẫn: mỗi phân hệ chỉ có đơn của
 test('Worklist: đề nghị mua sắm tài sản chờ duyệt mở thẳng và tô nổi đúng dòng', async () => {
   const req = await call('POST', '/assets/requests', { class: 'FixedAsset', name: 'E2E máy xúc', department: 'Sản xuất', estimatedCost: '50000000', neededDate: '2026-12-31', reason: 'E2E' }, ctx.preparerToken, ctx.company)
   const page = await open('ktt')
-  await page.click('.sidebar button:has-text("Quản lý chu trình")')
+  await page.click('[role=tab]:has-text("Quản lý chu trình")')
   const row = page.locator('section[aria-label="Việc cần làm theo chứng từ"] tbody tr', { hasText: req.number }); await row.waitFor()
   assert.match(await row.textContent(), /Duyệt đề nghị mua sắm tài sản/)
   assert.match(await row.textContent(), /Làm được ngay/)
@@ -389,7 +389,7 @@ test('Công nợ và Chiết khấu thanh toán tách theo chiều: Bán hàng c
     const opts = (await accountOptions()).join('|')
     assert.ok(opts.includes(want + ' ') || opts.includes(want + '–') || opts.includes(want), `${module}: phải có TK ${want}`)
     assert.ok(!new RegExp(`(^|\\|)${notWant}\\b`).test(opts), `${module}: không được có TK ${notWant}, thực tế: ${opts}`)
-    await page.click(`[role=tab]:has-text("${discount}")`); await visible(page, `[role=tab][aria-selected=true]:has-text("${discount}")`)
+    await openTab(page, discount); await visible(page, `[role=tab][aria-selected=true]:has-text("${discount}")`)
     assert.equal(await page.locator('.toolbar button:has-text("Hóa đơn mua"), .toolbar button:has-text("Hóa đơn bán")').count(), 0, `${module}: chiết khấu không còn nút chuyển`)
   }
   await page.close()
@@ -402,7 +402,7 @@ test('Worklist: lệnh sản xuất nháp chờ ban hành mở thẳng và chọ
   const wh = (await call('GET', '/warehouses', null, ctx.preparerToken, ctx.company))[0].id
   const order = await call('POST', '/production/orders', { itemId: damsx, costObjectId: objects.find(o => o.code === 'SX-DAM').id, warehouseId: wh, plannedQuantity: '10', plannedStart: '2026-11-01', note: 'E2E lệnh sản xuất' }, ctx.preparerToken, ctx.company)
   const page = await open('ktt')
-  await page.click('.sidebar button:has-text("Quản lý chu trình")')
+  await page.click('[role=tab]:has-text("Quản lý chu trình")')
   const row = page.locator('section[aria-label="Việc cần làm theo chứng từ"] tbody tr', { hasText: order.number }); await row.waitFor()
   assert.match(await row.textContent(), /Ban hành lệnh sản xuất/)
   assert.match(await row.textContent(), /Làm được ngay/)
@@ -417,7 +417,7 @@ test('Chiết khấu thương mại: thỏa thuận theo doanh số lập ở B�
   const visible = (pg, selector, opts) => pg.locator(selector, opts).first().waitFor({ state: 'visible' })
   const page = await open('ktt')
   await page.click('.sidebar button:has-text("Bán hàng")')
-  await page.click('[role=tab]:has-text("CK thương mại cho khách")')
+  await openTab(page, 'CK thương mại cho khách')
   await visible(page, 'h2:has-text("Chiết khấu thương mại cho khách")')
   await page.click('button:has-text("Lập thỏa thuận")')
   const partner = page.locator('.modal label:has-text("Khách hàng") select').first()
@@ -430,7 +430,7 @@ test('Chiết khấu thương mại: thỏa thuận theo doanh số lập ở B�
   await visible(page, 'tr', { hasText: 'E2E-CK' })
   // Bên mua không thấy thỏa thuận của chiều bán.
   await page.click('.sidebar button:has-text("Mua hàng")')
-  await page.click('[role=tab]:has-text("CK thương mại được hưởng")')
+  await openTab(page, 'CK thương mại được hưởng')
   await visible(page, 'h2:has-text("Chiết khấu thương mại được hưởng")')
   await visible(page, 'td.muted:has-text("Chưa có thỏa thuận")')
   assert.equal(await page.locator('tr', { hasText: 'E2E-CK' }).count(), 0, 'thỏa thuận chiều bán không được hiện ở Mua hàng')
@@ -444,7 +444,7 @@ test('Hóa đơn điện tử: màn hình báo nhà cung cấp giả lập; form
   const visible = (pg, selector, opts) => pg.locator(selector, opts).first().waitFor({ state: 'visible' })
   const page = await open('ktt')
   await page.click('.sidebar button:has-text("Bán hàng")')
-  await page.click('[role=tab]:has-text("Hóa đơn điện tử")')
+  await openTab(page, 'Hóa đơn điện tử')
   await visible(page, 'h2:has-text("Hóa đơn điện tử")')
   await visible(page, '.msg:has-text("GIẢ LẬP")')
   await visible(page, 'td.muted:has-text("Chưa có hóa đơn phát hành từ ERP")')
@@ -456,7 +456,7 @@ test('Hóa đơn điện tử: màn hình báo nhà cung cấp giả lập; form
   await box.check()
   assert.equal(await page.locator('label:has-text("Số HĐ") input').first().isDisabled(), true, 'số hóa đơn do nhà cung cấp cấp, không gõ tay')
   await page.click('.sidebar button:has-text("Mua hàng")')
-  await page.click('[role=tab]:has-text("HĐĐT nhà cung cấp")')
+  await openTab(page, 'HĐĐT nhà cung cấp')
   await visible(page, 'h2:has-text("Hóa đơn điện tử của nhà cung cấp")')
   await visible(page, 'td.muted:has-text("Không có điều chỉnh / thay thế nào của nhà cung cấp")')
   await page.close()

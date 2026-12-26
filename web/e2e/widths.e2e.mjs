@@ -30,7 +30,7 @@ for (const width of [360, 760, 1024, 1366])
     for (const screen of SCREENS) {
       await goScreen(page, screen)
       await page.waitForLoadState('networkidle')
-      const tabs = page.locator('main .toolbar:has(> h2)').first().locator('> button')
+      const tabs = screen === 'setup' ? page.locator('.side-nav button:not(:has(.muted))') : page.locator('main .toolbar:has(> h2)').first().locator('> button')
       const count = TABBED.has(screen) ? await tabs.count() : 0
       for (let i = 0; i < Math.max(1, count); i++) {
         if (count) { await tabs.nth(i).click().catch(() => {}); await page.waitForLoadState('networkidle') }
