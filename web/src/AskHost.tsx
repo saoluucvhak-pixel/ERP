@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { askErrors, registerAskHost, type AskRequest } from './ask'
 import { Modal } from './common'
+import { MoneyInput } from './MoneyInput'
+import { QtyInput } from './QtyInput'
 
 /** Nơi hiện các hộp hỏi lý do, ngày, mật khẩu… (thay cho window.prompt). Đăng xuất hoặc hết phiên thì hộp đóng, thao tác coi như bị bỏ. */
 export function AskHost() {
@@ -35,6 +37,8 @@ function AskDialog({ req, finish }: { req: AskRequest; finish: (v: Record<string
       const set = (v: string) => setValues(s => ({ ...s, [f.key]: v }))
       return <div key={f.key} style={{ marginBottom: 8 }}><label style={{ display: 'block' }}>{f.label}
         {f.type === 'textarea' ? <textarea rows={3} style={{ width: '100%' }} {...common} onChange={e => set(e.target.value)} />
+          : f.type === 'money' || f.type === 'signed-money' ? <MoneyInput signed={f.type === 'signed-money'} {...common} onChange={e => set(e.target.value)} />
+          : f.type === 'quantity' ? <QtyInput className="num" {...common} onChange={e => set(e.target.value)} />
           : <input type={f.type ?? 'text'} autoComplete={f.type === 'password' ? 'new-password' : 'off'} style={{ width: f.type === 'date' ? undefined : '100%' }} {...common} onChange={e => set(e.target.value)} />}</label>
         {bad && <small id={`${id}-${f.key}`} style={{ color: 'var(--danger)' }}>{bad}</small>}</div>
     })}

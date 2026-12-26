@@ -39,7 +39,7 @@ export function CitView() {
   return <>
     <div className="toolbar"><YearSelect value={year} onChange={setYear} />
       {may && <><button disabled={busy || !w} onClick={() => setAdding(true)}>Thêm khoản điều chỉnh</button>
-        <button disabled={busy} onClick={async () => { const a = await askForm({ title: 'Khai số lỗ của một năm', fields: [{ key: 'y', label: 'Năm phát sinh lỗ', initial: String(year - 1), check: v => /^20\d\d$/.test(v) ? null : 'Ghi năm bốn chữ số.' }, { key: 'm', label: 'Số lỗ', check: isAmount }, { key: 'r', label: 'Chứng cứ (tờ khai quyết toán, biên bản)' }] })
+        <button disabled={busy} onClick={async () => { const a = await askForm({ title: 'Khai số lỗ của một năm', fields: [{ key: 'y', label: 'Năm phát sinh lỗ', initial: String(year - 1), check: v => /^20\d\d$/.test(v) ? null : 'Ghi năm bốn chữ số.' }, { key: 'm', label: 'Số lỗ', type: 'money', check: isAmount }, { key: 'r', label: 'Chứng cứ (tờ khai quyết toán, biên bản)' }] })
           if (a) send('/tax/cit/losses', { lossYear: Number(a.y), amount: parseMoney(a.m), reference: a.r }) }}>Khai số lỗ năm trước</button></>}
     </div>
     <ErrorBox error={error} />
@@ -54,7 +54,7 @@ export function CitView() {
         {w.losses.length > 0 && <div className="scroll"><table className="grid"><thead><tr><th>Năm lỗ</th><th className="num">Số lỗ</th><th className="num">Đã chuyển</th><th className="num">Còn lại</th><th>Hạn dùng</th><th>Chứng cứ</th><th className="num">Đề xuất cho {w.year}</th><th /></tr></thead>
           <tbody>{w.losses.map(l => <tr key={l.id}><td>{l.lossYear}</td><td className="num">{formatMoney(l.amount)}</td><td className="num">{formatMoney(l.used)}{l.uses.map(u => <div key={u.id} className="muted">{u.year}: {formatMoney(u.amount)} {may && <button className="link" disabled={busy} onClick={() => cancel('use', u.id)}>hủy</button>}</div>)}</td>
             <td className="num">{formatMoney(l.remaining)}</td><td>hết năm {l.lastUseYear}</td><td style={{ whiteSpace: 'normal' }}>{l.reference}</td><td className="num">{money(l.suggested)}</td>
-            <td>{may && <div className="form-row"><button disabled={busy || l.lastUseYear < w.year || l.lossYear >= w.year || l.remaining === '0'} onClick={async () => { const m = await askText(`Số lỗ năm ${l.lossYear} chuyển vào năm ${w.year}`, l.suggested === null || l.suggested === '0' ? '' : formatMoney(l.suggested), { check: isAmount }); if (m) send('/tax/cit/loss-uses', { lossId: l.id, year: w.year, amount: parseMoney(m) }) }}>Chuyển vào {w.year}…</button>
+            <td>{may && <div className="form-row"><button disabled={busy || l.lastUseYear < w.year || l.lossYear >= w.year || l.remaining === '0'} onClick={async () => { const m = await askText(`Số lỗ năm ${l.lossYear} chuyển vào năm ${w.year}`, l.suggested === null || l.suggested === '0' ? '' : formatMoney(l.suggested), { type: 'money', check: isAmount }); if (m) send('/tax/cit/loss-uses', { lossId: l.id, year: w.year, amount: parseMoney(m) }) }}>Chuyển vào {w.year}…</button>
               {l.uses.length === 0 && <button disabled={busy} onClick={() => cancel('loss', l.id)}>Hủy số lỗ…</button>}</div>}</td></tr>)}</tbody></table></div>}</section>
       <section className="panel"><h3>Tạm nộp trong năm</h3><p className="muted">Thuế TNDN quý chỉ tạm nộp, không lập tờ khai quý. Số đã nộp lấy từ sổ nghĩa vụ thuế.</p>
         <div>Đã nộp đến {formatDate(w.provisional.countedThrough)}: <b>{formatMoney(w.provisional.paidInTime)}</b> (tổng đã nộp cho năm: {formatMoney(w.provisional.paidTotal)})</div>

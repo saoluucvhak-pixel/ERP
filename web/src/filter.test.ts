@@ -62,3 +62,12 @@ test('overlaps: khoảng hiệu lực giao với khoảng lọc', () => {
   assert.ok(!overlaps(r, '2026-10-21', '2026-11-30'))
   assert.ok(!overlaps(r, '2026-01-01', '2026-09-30'))
 })
+
+test('ô tìm theo số tiền: dấu chấm nhóm ba là ngăn nghìn như mọi ô tiền', () => {
+  assert.deepEqual(parseAmount('>1.500'), { op: '>', value: 1500 })
+  assert.deepEqual(parseAmount('>=1.500.000'), { op: '>=', value: 1500000 })
+  assert.deepEqual(parseAmount('=1.234.567,5'), { op: '=', value: 1234567.5 })
+  assert.deepEqual(parseAmount('<1.5tr'), { op: '<', value: 1500000 })
+  assert.deepEqual(parseAmount('<1,125ty'), { op: '<', value: 1125000000 })
+  assert.equal(parseAmount('>1.2.3'), null)
+})

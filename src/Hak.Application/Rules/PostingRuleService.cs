@@ -79,7 +79,7 @@ public sealed record RuleTestCaseResult(string Name, bool Passed, string? Detail
 public sealed record RuleTestRun(Guid RuleId, int Version, bool Passed, DateTime RanAt, IReadOnlyList<RuleTestCaseResult> Cases);
 
 /// <summary>Accounting Rule Engine (master prompt §25, docs/03 §7).</summary>
-public sealed class PostingRuleService(HakDbContext db, AuditService audit, IClock clock)
+public sealed partial class PostingRuleService(HakDbContext db, AuditService audit, IClock clock)
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true, WriteIndented = false };
 
@@ -190,7 +190,7 @@ public sealed class PostingRuleService(HakDbContext db, AuditService audit, IClo
                         && r.EffectiveFrom <= date && (r.EffectiveTo == null || r.EffectiveTo >= date))
             .ToListAsync();
         if (candidates.Count == 0)
-            throw new DomainException(ErrorCodes.RuleMissing, $"Chưa có quy tắc định khoản đang hiệu lực cho {documentType}/{businessEvent} ngày {date.Vn()}.");
+            throw new DomainException(ErrorCodes.RuleMissing, CashRuleMissing(documentType, businessEvent, date));
         var top = candidates.Max(r => r.Priority);
         var best = candidates.Where(r => r.Priority == top).ToList();
         if (best.Count > 1)

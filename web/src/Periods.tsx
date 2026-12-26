@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatDate, formatMoney } from './money'
 import { ApiError, get, post, type Period, type Voucher } from './api'
 import { askConfirm, askText } from './ask'
@@ -30,6 +30,9 @@ export function PeriodsView() {
     setPeriods(await get<Period[]>('/periods')); setYearResults(await get<YearResultRow[]>('/closing/year-result'))
   }), [run])
   useEffect(() => { load() }, [load])
+  // Bảng kiểm nằm trên danh sách kỳ: mở từ một kỳ ở dưới thì cuộn tới để người dùng thấy.
+  const checkRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (check) checkRef.current?.scrollIntoView({ block: 'start' }) }, [check])
 
   const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
 
@@ -50,7 +53,7 @@ export function PeriodsView() {
       <YearResultPanel rows={yearResults} busy={busy} error={error} onCreate={r => act(() => post<Voucher>('/closing/year-result', { fiscalYearId: r.fiscalYearId, fingerprint: r.fingerprint }),
         (v: Voucher) => ({ text: `Đã tạo chứng từ chuyển lãi, lỗ năm trước ${v.number} (Nháp). Gửi duyệt và ghi sổ ở màn hình Chứng từ.`, links: [voucherLink(v.id, v.number)] }))} />
       {check && (
-        <div className="panel">
+        <div className="panel" ref={checkRef} style={{ scrollMarginTop: 100 }}>
           <div className="toolbar"><strong>Bảng kiểm đóng kỳ {check.periodNo}</strong>
             <span style={{ color: check.canLock ? 'var(--ok, #2f855a)' : 'var(--danger)' }}>{check.canLock ? (missing.length ? `Không có lỗi chặn. Còn ${missing.length} mục cần ghi lý do trước khi khóa.` : 'Đủ điều kiện khóa sổ.') : 'Còn lỗi chặn, chưa khóa được.'}</span>
             <button className="primary" disabled={busy || !check.canLock || missing.length > 0} onClick={() => lock(check)}>Khóa sổ kỳ {check.periodNo}</button>
@@ -59,8 +62,8 @@ export function PeriodsView() {
           <div className="scroll"><table className="grid">
             <thead><tr><th>Mức</th><th>Mục kiểm</th><th className="num">Số</th><th className="num">Giá trị</th><th>Chi tiết</th><th /></tr></thead>
             <tbody>{[...check.items].sort((a, b) => ['Blocking', 'Confirm', 'CarryOver', 'Ok'].indexOf(a.severity) - ['Blocking', 'Confirm', 'CarryOver', 'Ok'].indexOf(b.severity)).map(i => (
-              <tr key={i.code}><td style={{ color: SEV_COLOR[i.severity], fontWeight: 600 }}>{SEV_VI[i.severity] ?? i.severity}</td><td>{i.title}</td>
-                <td className="num">{i.count}</td><td className="num">{i.amount != null ? formatMoney(i.amount) : ''}</td><td>{i.detail}
+              <tr key={i.code}><td style={{ color: SEV_COLOR[i.severity], fontWeight: 600 }}>{SEV_VI[i.severity] ?? i.severity}</td><td style={{ whiteSpace: 'normal' }}>{i.title}</td>
+                <td className="num">{i.count}</td><td className="num">{i.amount != null ? formatMoney(i.amount) : ''}</td><td style={{ whiteSpace: 'normal', minWidth: 260 }}>{i.detail}
                   {i.severity === 'Confirm' && <input style={{ display: 'block', width: '100%', marginTop: 4 }} aria-label={`Lý do vẫn khóa: ${i.title}`} placeholder="Lý do vẫn khóa sổ khi mục này còn mở" maxLength={500}
                     value={reasons[i.code] ?? ''} onChange={e => setReasons({ ...reasons, [i.code]: e.target.value })} />}</td>
                 <td>{i.code === 'CLOSING_VOUCHER' && i.severity !== 'Ok' && <button disabled={busy} onClick={() => { const p = periods.find(x => x.id === check.periodId); if (p) openPreview(p) }}>Xem trước kết chuyển</button>}

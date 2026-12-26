@@ -34,7 +34,7 @@ export function AcceptancePlanPanel({ contractId, status, serviceLines }: { cont
         <tbody>{rows.map(r => <tr key={r.id} style={r.status === 'OVERDUE' ? { color: 'var(--danger, #b42318)' } : undefined}><td>{r.itemCode} – {r.itemName}</td><td>{r.planNo}. {r.name}</td><td>{formatDate(r.plannedDate)}</td>
           <td className="num">{formatMoney(r.plannedQty)} {r.unit}</td><td className="num">{formatMoney(r.cumulativePlanned)}</td><td className="num">{formatMoney(r.accepted)}</td><td>{STATUS_VI[r.status] ?? r.status}</td></tr>)}
           {rows.length === 0 && <tr><td colSpan={7} className="muted">Chưa khai lịch nghiệm thu.</td></tr>}</tbody></table></div>
-      {canEdit && !edit && <button onClick={() => setEdit(rows.length ? rows.map(r => ({ contractLineNo: r.contractLineNo, name: r.name, plannedDate: r.plannedDate, plannedQty: r.plannedQty })) : [{ contractLineNo: serviceLines[0].lineNo, name: '', plannedDate: today(), plannedQty: '' }])}>Sửa lịch nghiệm thu</button>}
+      {canEdit && !edit && <button onClick={() => setEdit(rows.length ? rows.map(r => ({ contractLineNo: r.contractLineNo, name: r.name, plannedDate: r.plannedDate, plannedQty: formatMoney(r.plannedQty) })) : [{ contractLineNo: serviceLines[0].lineNo, name: '', plannedDate: today(), plannedQty: '' }])}>Sửa lịch nghiệm thu</button>}
       {edit && <div className="panel">
         <table className="grid"><thead><tr><th>Dòng dịch vụ</th><th>Tên đợt</th><th>Ngày dự kiến</th><th className="num">Số lượng</th><th /></tr></thead>
           <tbody>{edit.map((d, i) => <tr key={i}>

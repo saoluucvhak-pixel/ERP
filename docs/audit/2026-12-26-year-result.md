@@ -38,10 +38,18 @@ Chi tiết: `2026-12-26-input-standards.md`.
 - Quyền: xem cần quyền xem chứng từ, lập cần quyền lập chứng từ. Không thêm quyền mới, không đổi vai trò.
 - Loại chứng từ là phiếu kế toán thường (`GJ`), không phải kết chuyển (`CLS`).
 
+## Bổ sung: mục trên bảng kiểm đóng kỳ
+
+Khóa kỳ đầu năm mà quên bút toán này thì phải mở lại kỳ mới ghi được. Bảng kiểm nay có mục **Lãi, lỗ năm trước đã chuyển sang lũy kế** (`YEAR_RESULT`):
+
+- Hỏi ở **kỳ đầu năm** và **kỳ cuối năm**. Các kỳ giữa năm không nhắc lại.
+- Mức "Cần xác nhận": chưa chuyển, chứng từ chưa ghi sổ, số đã chuyển lệch số dư đầu năm, hoặc năm trước còn kỳ chưa khóa. Vẫn khóa được khi ghi lý do.
+- Đã chuyển đủ thì đạt. Không có số phải chuyển, hoặc công ty không tách 4211 và 4212, thì không có mục này.
+- Màn Kỳ kế toán: mở bảng kiểm thì cuộn tới bảng, cột Chi tiết xuống dòng thay vì khuất bên phải.
+
 ## Giới hạn
 
 - **Bảng biến động vốn chủ sở hữu (B09):** hàm hiện có cộng phát sinh Nợ và Có của cả nhóm 421. Bút toán chuyển nằm trong nhóm này nên làm tăng cả cột tăng lẫn cột giảm cùng một số, số cuối kỳ vẫn đúng. Bút toán lập tay trước đây cũng vậy. Đã sửa cùng ngày, xem `2026-12-26-b09-equity-421.md`.
-- Bảng kiểm đóng kỳ chưa có mục riêng cho việc này, chỉ có khung gợi ý.
 - Năm có chuyển chế độ kế toán: áp dụng hồ sơ chuyển chế độ trước, rồi mới chuyển lãi, lỗ.
 - Chưa đối chiếu dữ liệu thật: `AWAITING_REAL_DATA_VALIDATION`.
 

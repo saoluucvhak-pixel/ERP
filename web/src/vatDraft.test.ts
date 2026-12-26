@@ -10,3 +10,8 @@ test('dự thảo GTGT: điền ô trống đúng chiều và thuế suất, gi�
   assert.deepEqual(once.map(l => [l.code, l.amount, l.measure]), [['A', '1600', 'OutputVat'], ['B', '49', 'OutputVat'], ['', '700', 'None']])
   assert.deepEqual(applySuggestions(once, found, v => String(Number(v))), once)
 })
+
+test('dự thảo GTGT: thuế suất gõ 8,5 hay 8.5 đều là 8,5%, không thành 85%', () => {
+  for (const rate of ['8,5', '8.5']) assert.equal(applySuggestions([{ code: 'A', label: 'x', amount: '', measure: 'OutputVat', rate }], [s('OutputVat', '8.5', '1700')], v => v)[0].amount, '1700', rate)
+  assert.equal(applySuggestions([{ code: 'A', label: 'x', amount: '', measure: 'OutputVat', rate: 'abc' }], [s('OutputVat', '8.5', '1700')], v => v)[0].amount, '')
+})

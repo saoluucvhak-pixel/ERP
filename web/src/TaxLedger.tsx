@@ -31,7 +31,7 @@ export function TaxLedger() {
   const may = mayTax('tax.result', hasPermission), rows = data?.rows ?? []
   const record = async (r: Row, kind: 'Adjustment' | 'Declared' | 'Refund') => {
     const a = await askForm({ title: `${kind === 'Adjustment' ? 'Điều chỉnh' : kind === 'Refund' ? 'Tiền hoàn đã nhận' : 'Số phải nộp'}: ${name(r)}`, note: kind === 'Adjustment' ? 'Số ấn định, tiền chậm nộp ghi số dương; miễn, giảm ghi số âm.' : undefined, fields: [
-      { key: 'm', label: 'Số tiền', check: kind === 'Adjustment' ? v => { const m = parseSignedMoney(v); return m && m !== '0' ? null : 'Nhập số tiền khác 0.' } : positive }, { key: 'd', label: 'Ngày', type: 'date', initial: today() }, { key: 'r', label: 'Số văn bản hoặc căn cứ' }, { key: 'n', label: 'Ghi chú', optional: true }] })
+      { key: 'm', label: 'Số tiền', type: kind === 'Adjustment' ? 'signed-money' : 'money', check: kind === 'Adjustment' ? v => { const m = parseSignedMoney(v); return m && m !== '0' ? null : 'Nhập số tiền khác 0.' } : positive }, { key: 'd', label: 'Ngày', type: 'date', initial: today() }, { key: 'r', label: 'Số văn bản hoặc căn cứ' }, { key: 'n', label: 'Ghi chú', optional: true }] })
     if (a) run(async () => { await post(`/tax/obligations/${r.id}/entries`, { kind, amount: parseSignedMoney(a.m), date: a.d, reference: a.r, note: a.n || null }); await reload() }, { exclusive: true })
   }
   return <>

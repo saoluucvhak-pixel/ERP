@@ -1,0 +1,55 @@
+// Đợt 26/12/2026: công ty mới chưa khai vai trò tài khoản và định khoản thu, chi. Từ câu báo lỗi đi tới chỗ khai, khai xong lập được phiếu thu.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { WEB, addUser, answerConfirms, browser, call, ctx, goScreen, opened, visible } from './lib.mjs'
+
+const shot = async (page, name) => { if (process.env.E2E_OUT) await page.screenshot({ path: `${process.env.E2E_OUT}/${name}.png` }) }
+
+test('Công ty mới: lỗi thiếu thiết lập dẫn tới chỗ khai, gợi ý tài khoản, khai định khoản rồi lập phiếu thu', { timeout: 120_000 }, async () => {
+  const code = `DK${Date.now().toString(36).slice(-5)}`.toUpperCase(), PW = 'E2e-Dinh-Khoan-1', user = `u${code}`.toLowerCase()
+  const admin = await ctx.login('admin')
+  const regimeVersionId = (await call('POST', '/admin/regime-versions', { regimeCode: 'TT99', regimeName: 'Chế độ kế toán doanh nghiệp', versionCode: code, effectiveFrom: '2025-01-01', effectiveTo: null, sources: [{ ruleGroup: 'TK', documentNo: 'TT99', issuedDate: null, article: null, url: null }] }, admin)).id
+  const company = (await call('POST', '/admin/companies', { code, name: 'Công ty thử định khoản', taxCode: null, functionalCurrency: 'VND', regimeVersionId }, admin)).id
+  const userId = await addUser(admin, user, user, PW)
+  for (const roleCode of ['ADMIN', 'CHIEF_ACCOUNTANT', 'GL_ACCOUNTANT']) await call('POST', '/admin/grants', { userId, companyId: company, roleCode }, admin)
+  const token = (await call('POST', '/auth/login', { userName: user, password: PW })).token, one = (m, p, b) => call(m, p, b, token, company)
+  await one('POST', '/fiscal-years', { code: '2026', startDate: '2026-01-01', endDate: '2026-12-31' })
+  for (const a of [{ code: '1111', name: 'Tiền Việt Nam', cashKind: 'Cash' }, { code: '1121', name: 'Tiền gửi', cashKind: 'Bank' }, { code: '131', name: 'Phải thu của khách hàng', requiresPartner: true, balanceDisplay: 'GrossByPartner', openItemNature: 'Receivable' },
+    { code: '331', name: 'Phải trả cho người bán', requiresPartner: true, balanceDisplay: 'GrossByPartner', openItemNature: 'Payable' }, { code: '6427', name: 'Chi phí dịch vụ mua ngoài' }]) await one('POST', '/accounts', { parentCode: null, ...a })
+  const partner = await one('POST', '/partners', { code: 'KH01', name: 'Khách hàng A', roles: 'Customer', taxCode: null })
+
+  const page = await browser.newPage(), log = []
+  opened.push({ page, log }); page.on('console', m => log.push(m.text())); page.on('pageerror', e => log.push(e.message)); await answerConfirms(page)
+  await page.goto(WEB + '/'); await page.getByLabel('Tên đăng nhập').fill(user); await page.getByLabel('Mật khẩu').fill(PW); await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
+  await page.locator(`button:has-text("${code}"), .quick-add-btn`).first().waitFor()
+  if (!await page.locator('.quick-add-btn').count()) await page.locator('button', { hasText: code }).first().click()
+  await visible(page, '.quick-add-btn')
+
+  await goScreen(page, 'revenue', 'Sales')
+  await page.getByText('AR_TRADE là tài khoản "Phải thu khách hàng').first().waitFor()
+  await shot(page, 'thieu-vai-tro')
+  await page.getByRole('button', { name: 'Mở chỗ khai' }).first().click()
+  await page.getByRole('button', { name: 'Gợi ý theo số hiệu tài khoản' }).click()
+  await page.getByText('chưa lưu. Xem lại từng tài khoản').waitFor()
+  assert.equal((await one('GET', '/rules/account-roles')).find(r => r.code === 'AR_TRADE').account, null, 'gợi ý không được tự lưu')
+  await shot(page, 'goi-y-vai-tro')
+  await page.getByRole('button', { name: /^Lưu \d+ vai trò đã chọn/ }).click()
+  await page.getByText(/^Đã lưu \d+ vai trò/).waitFor()
+  assert.match((await one('GET', '/rules/account-roles')).find(r => r.code === 'AR_TRADE').account, /^131 /)
+
+  await goScreen(page, 'cash')
+  await page.locator('select', { has: page.locator(`option[value="${partner.id}"]`) }).first().selectOption(partner.id)
+  await page.getByText('Công ty chưa khai định khoản cho nghiệp vụ "Phiếu thu, thu tiền khách hàng"').first().waitFor()
+  await page.getByRole('button', { name: 'Mở chỗ khai' }).first().click()
+  await page.getByRole('button', { name: /^Khai định khoản cho \d nghiệp vụ/ }).waitFor()
+  await shot(page, 'khai-dinh-khoan')
+  await page.getByRole('button', { name: /^Khai định khoản cho \d nghiệp vụ/ }).click()
+  await page.getByText('Đã khai định khoản. Lập phiếu thu, chi được ngay.').waitFor()
+  assert.ok((await one('GET', '/rules/cash-defaults')).every(r => r.state === 'Active'))
+  const accounts = await one('GET', '/accounts'), v = await one('POST', '/documents', { documentType: 'CR', businessEvent: 'CUSTOMER_RECEIPT', voucherDate: '2026-12-26', postingDate: '2026-12-26', description: 'Thu tiền', partnerId: partner.id, mainAccountId: accounts.find(a => a.code === '1111').id, lines: [{ amount: '1500000' }] })
+  assert.ok(v.number)
+  await goScreen(page, 'cash')
+  await page.locator('select', { has: page.locator(`option[value="${partner.id}"]`) }).first().selectOption(partner.id)
+  await page.waitForLoadState('networkidle')
+  assert.equal(await page.getByText('chưa khai định khoản').count(), 0)
+})

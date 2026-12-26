@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Khai định khoản thu, chi cho công ty mới; rà ô nhập liệu; bảng kiểm chuyển lãi, lỗ — 26/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — Thiết lập có phần khai định khoản phiếu thu, chi, báo nợ, báo có và gợi ý tài khoản cho vai trò; lỗi thiếu thiết lập có nút mở chỗ khai; ô số lượng tách hàng nghìn, các ô đọc sai số đã sửa; bảng kiểm đóng kỳ có mục chuyển 4212 sang 4211. Không migration, không quyền mới. 871/871 tích hợp trên SQLite, 171/171 domain, 276/276 frontend, 140/140 E2E, lint 0; PostgreSQL 16 chỉ chạy nhóm đóng kỳ, giá thành, định khoản. Chi tiết: `docs/audit/2026-12-26-cash-rules-setup.md`, `docs/audit/2026-12-26-input-standards.md`, `docs/audit/2026-12-26-year-result.md`.
+
 ## Báo mẫu báo cáo cũ, lấy bản mới làm bản nháp — 26/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — màn Báo cáo theo mẫu báo mẫu có bản mới kèm phần mềm, xem chỗ khác nhau, lấy về làm bản nháp; mẫu đã xác minh giữ nguyên cho tới khi bản nháp được xác minh. Không migration, không quyền mới. 865/865 tích hợp trên SQLite; PostgreSQL 16 mới chạy 5/5 ca của phần này; 171/171 domain, 263/263 frontend, lint 0. E2E 134/135 ở lần chạy đủ bộ; ca còn lại (`v136`, bảng rộng 1280 px) đo khi bảng chưa tải dòng, lỗi cả trên `main`, đã sửa test và chạy lại đạt 6/6 lần. Chi tiết: `docs/audit/2026-12-26-outdated-report-forms.md`.

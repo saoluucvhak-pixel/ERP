@@ -6,6 +6,7 @@ import { Component, createContext, useContext, useEffect, useRef, useState, type
 import { createPortal } from 'react-dom'
 import type { Done, Info } from './done'
 import { usePermission } from './perms'
+import { setupFix } from './rolehints'
 import { ApiError, UncertainError, UNCERTAIN_CODE, post, hasPendingWrite, pendingWrites, pendingReviewNeeded, acknowledgePendingReview, retryPendingWrite, type Account, type Partner } from './api'
 import { formatMoney } from './money'
 import { PrintJob } from './print'
@@ -174,6 +175,13 @@ export function Modal({ title, onClose, children, footer, busy, onSubmit, quick,
     </div>, document.body)
 }
 
+/** Lỗi vì công ty chưa khai thiết lập: nút mở đúng chỗ khai, hoặc nói rõ cần nhờ ai. */
+function SetupFix({ code }: { code: string }) {
+  const tab = setupFix(code), may = usePermission('config.manage')
+  if (!tab || !navStore.go) return null
+  return <div style={{ marginTop: 6 }}>{may ? <button onClick={() => navStore.go?.('setup', undefined, { setupTab: tab })}>Mở chỗ khai</button> : 'Việc này cần người có quyền Thiết lập hệ thống.'}</div>
+}
+
 export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null
   if (error instanceof ApiError && error.code === UNCERTAIN_CODE)
@@ -193,6 +201,7 @@ export function ErrorBox({ error }: { error: unknown }) {
         {error.errors.length > 1 && (
           <ul>{error.errors.map((e, i) => <li key={i}>{e.lineNo ? `Dòng ${e.lineNo}: ` : ''}{e.message}</li>)}</ul>
         )}
+        <SetupFix code={error.code} />
       </div>
     )
   return <div className="msg error" role="alert">{String(error)}</div>
