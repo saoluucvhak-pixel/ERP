@@ -233,7 +233,11 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                             or nameof(Domain.Assets.LongTermAsset.AllocationFrequency)
                             // Thông tin quản lý CCDC / chi phí trả trước, không vào phép tính phân bổ (AssetService.SetAllocationInfoAsync có ghi nhật ký).
                             or nameof(Domain.Assets.LongTermAsset.AllocationKind) or nameof(Domain.Assets.LongTermAsset.Quantity) or nameof(Domain.Assets.LongTermAsset.QuantityUnit)
-                            or nameof(Domain.Assets.LongTermAsset.ContractRef) or nameof(Domain.Assets.LongTermAsset.SupplierId))))
+                            or nameof(Domain.Assets.LongTermAsset.ContractRef) or nameof(Domain.Assets.LongTermAsset.SupplierId)
+                            // Thông tin nhận dạng ghi trên sổ, thẻ TSCĐ (AssetService.SetProfileAsync có ghi nhật ký).
+                            or nameof(Domain.Assets.LongTermAsset.Specs) or nameof(Domain.Assets.LongTermAsset.Origin) or nameof(Domain.Assets.LongTermAsset.MadeYear) or nameof(Domain.Assets.LongTermAsset.Capacity)
+                            or nameof(Domain.Assets.LongTermAsset.HandoverNo) or nameof(Domain.Assets.LongTermAsset.HandoverDate) or nameof(Domain.Assets.LongTermAsset.SuspendedOn)
+                            or nameof(Domain.Assets.LongTermAsset.SuspendReason) or nameof(Domain.Assets.LongTermAsset.AccessoriesJson))))
                         throw Immutable($"Tài sản {a.Code} đã ghi tăng, thông số khấu hao không được sửa.");
                     break;
 

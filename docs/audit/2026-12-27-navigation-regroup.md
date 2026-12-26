@@ -29,7 +29,7 @@ Chân thanh bên: Giao diện · Tùy chọn in · **Đổi mật khẩu của t
 ## Quy tắc cho lần sửa sau
 
 - Màn mới: khai ở `web/src/appmodules.ts` và `App.tsx` (`SCREENS`, `LAUNCHER`), quyền ở `screenaccess.ts`. Mỗi màn thuộc đúng một phân hệ, trừ các màn hai chiều mua, bán.
-- Hàng tab phải nằm trên một dòng ở 1366 px kể cả khi có số việc chờ (`e2e/v147`). Không đủ chỗ thì thêm vào `groups`, không thu chữ.
+- Hàng tab phải nằm trên một dòng ở 1366 px kể cả khi có số việc chờ (`e2e/regroup`). Không đủ chỗ thì thêm vào `groups`, không thu chữ.
 - Nhóm chỉ còn một màn theo quyền thì tự thành tab thường (`tabStrip`).
 - Mục mới ở Thiết lập khai ở `SETUP_MENU` (`setupsteps.ts`); test kiểm danh mục dọc khớp với phần được vẽ.
 - Trong E2E, bấm tab bằng `openTab(page, tên)` của `lib.mjs`: hàm tự mở nút nhóm khi màn đã được gom.

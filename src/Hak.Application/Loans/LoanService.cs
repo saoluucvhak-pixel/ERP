@@ -23,6 +23,11 @@ public sealed record LoanRegisterRow(Guid Id, string Code, string Description, s
     decimal ContractAmount, decimal Drawn, decimal Repaid, decimal Outstanding, decimal? OutstandingForeign, decimal? CurrentRatePercent,
     DateOnly MaturityDate, bool DueWithin12Months, decimal InterestAccrued);
 
+/// <summary>Sổ chi tiết tiền vay của một khế ước (S34). Số dư có dấu: dương là dư Nợ, âm là dư Có. DueDate chỉ có ở dòng nhận vay.</summary>
+public sealed record LoanBookRow(DateOnly PostingDate, DateOnly DocumentDate, string VoucherNumber, Guid VoucherId, string? Description, string CounterAccounts, DateOnly? DueDate, decimal Debit, decimal Credit);
+public sealed record LoanBook(string Code, string Description, string AccountCode, string AccountName, string LenderCode, string LenderName, string? Currency, DateOnly StartDate, DateOnly MaturityDate, decimal? AnnualRatePercent,
+    decimal OpeningBalance, IReadOnlyList<LoanBookRow> Rows, decimal TotalDebit, decimal TotalCredit, decimal ClosingBalance);
+
 public sealed record LoanCandidate(Guid JournalLineId, string VoucherNumber, DateOnly PostingDate, string Side, decimal Amount, decimal? ForeignAmount, string? Description);
 
 public sealed record LoanReconcileRow(Guid AccountId, string AccountCode, Guid LenderId, string LenderCode, decimal LedgerBalance, decimal RegisterBalance,
@@ -373,6 +378,47 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
                 l.Rates.Where(r => r.EffectiveFrom <= asOf).OrderBy(r => r.EffectiveFrom).LastOrDefault()?.AnnualRatePercent,
                 l.MaturityDate, l.Status == LoanStatus.Active && l.MaturityDate <= asOf.AddMonths(12), entries.Where(e => e.LoanId == l.Id).Sum(e => e.Amount));
         }).ToList();
+    }
+
+    /// <summary>
+    /// Sổ của một khế ước: các bút toán gốc đã gắn, kể cả lần đảo của chúng, theo ngày ghi sổ. Chứng từ số dư đầu kỳ nằm ở số dư đầu kỳ như sổ chi tiết tài khoản.
+    /// Số dư cuối kỳ bằng dư nợ ở <see cref="RegisterAsync"/>; chênh lệch đánh giá lại của khoản vay ngoại tệ không gắn với khế ước nên không có ở đây.
+    /// </summary>
+    public async Task<LoanBook> BookAsync(SessionContext ctx, Guid loanId, DateOnly from, DateOnly to)
+    {
+        ctx.Require(Permissions.ReportView);
+        if (to < from) throw new DomainException(ErrorCodes.ValidationFailed, "Khoảng ngày không hợp lệ.");
+        var loan = await db.LoanContracts.AsNoTracking().Include(l => l.Rates).FirstOrDefaultAsync(l => l.Id == loanId && l.CompanyId == ctx.CompanyId)
+                   ?? throw new DomainException(ErrorCodes.NotFound, "Khế ước không tồn tại.");
+        var linked = await (from k in db.LoanLinks
+                            join l in db.JournalLines on k.JournalLineId equals l.Id
+                            join e in db.JournalEntries on l.JournalEntryId equals e.Id
+                            join v in db.Vouchers on e.VoucherId equals v.Id
+                            where k.LoanId == loanId && (v.Status == VoucherStatus.Posted || v.Status == VoucherStatus.Reversed)
+                            select new { l.JournalEntryId, l.Side, l.Amount, l.Description, l.DueDate, l.PostingDate, v.Id, v.VoucherDate, v.VoucherType, e.VoucherNumber, Whole = v.Description }).AsNoTracking().ToListAsync();
+        var voucherIds = linked.Select(x => (Guid?)x.Id).ToList();
+        var reversals = await (from r in db.Vouchers join e in db.JournalEntries on r.Id equals e.VoucherId
+                               where voucherIds.Contains(r.ReversesVoucherId)
+                               select new { r.ReversesVoucherId, EntryId = e.Id, r.Id, r.VoucherDate, e.PostingDate, e.VoucherNumber, r.Description }).AsNoTracking().ToListAsync();
+        var openings = await OpeningEntries.ReversalIdsAsync(db, ctx.CompanyId);
+        var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, to);
+        var entryIds = linked.Select(x => x.JournalEntryId).Distinct().ToList();
+        var siblings = (await db.JournalLines.AsNoTracking().Where(l => entryIds.Contains(l.JournalEntryId)).Select(l => new { l.JournalEntryId, l.Side, l.AccountId }).ToListAsync()).ToLookup(l => (l.JournalEntryId, l.Side), l => labels[l.AccountId].Code);
+        string Counter(Guid entry, Side side) => string.Join(", ", siblings[(entry, side == Side.Debit ? Side.Credit : Side.Debit)].Distinct().Order(StringComparer.Ordinal));
+        LoanBookRow Row(DateOnly posted, DateOnly document, string number, Guid voucher, string? text, string counters, DateOnly? due, Side side, decimal amount)
+            => new(posted, document, number, voucher, text, counters, due, side == Side.Debit ? amount : 0, side == Side.Credit ? amount : 0);
+        var all = linked.Select(x => (Opening: x.VoucherType == VoucherTypes.OpeningBalance || (x.VoucherType == VoucherTypes.RegimeConversion && x.PostingDate == from),
+                Row: Row(x.PostingDate, x.VoucherDate, x.VoucherNumber, x.Id, string.IsNullOrWhiteSpace(x.Description) ? x.Whole : x.Description, Counter(x.JournalEntryId, x.Side), x.Side == Side.Credit ? x.DueDate ?? loan.MaturityDate : null, x.Side, x.Amount)))
+            .Concat(from r in reversals from x in linked where x.Id == r.ReversesVoucherId
+                    select (Opening: openings.Contains(r.EntryId), Row: Row(r.PostingDate, r.VoucherDate, r.VoucherNumber, r.Id, r.Description, Counter(x.JournalEntryId, x.Side), null, x.Side == Side.Debit ? Side.Credit : Side.Debit, x.Amount)))
+            .Where(x => x.Row.PostingDate <= to).ToList();
+        var opening = all.Where(x => x.Opening || x.Row.PostingDate < from).Sum(x => x.Row.Debit - x.Row.Credit);
+        var rows = all.Where(x => !x.Opening && x.Row.PostingDate >= from).Select(x => x.Row).OrderBy(x => x.PostingDate).ThenBy(x => x.VoucherNumber, StringComparer.Ordinal).ToList();
+        var lender = await db.BusinessPartners.AsNoTracking().Where(p => p.Id == loan.LenderId).Select(p => new { p.Code, p.Name }).SingleAsync();
+        var account = labels[loan.PrincipalAccountId];
+        decimal debit = rows.Sum(r => r.Debit), credit = rows.Sum(r => r.Credit);
+        return new LoanBook(loan.Code, loan.Description, account.Code, account.Name, lender.Code, lender.Name, loan.Currency, loan.StartDate, loan.MaturityDate,
+            loan.Rates.Where(r => r.EffectiveFrom <= to).OrderBy(r => r.EffectiveFrom).LastOrDefault()?.AnnualRatePercent, opening, rows, debit, credit, opening + debit - credit);
     }
 
     /// <summary>

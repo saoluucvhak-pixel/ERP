@@ -1,12 +1,14 @@
-import type { Cell, Column } from './cells.ts'
-import { addMoney, formatDate } from './money.ts'
+import type { Cell, Column, Section } from './cells.ts'
+import { addMoney, formatDate, formatMoney, formatMonth } from './money.ts'
 
 /**
  * Mẫu sổ kế toán theo Phụ lục III Thông tư 99/2025/TT-BTC, chép theo hình mẫu ở Công báo số 1575+1576 (trang 41 đến 58) và phần giải thích ở số 1577+1578.
  * Chỉ sắp số máy chủ trả về vào đúng cột; cộng ở đây chỉ là gộp dòng, không có quy tắc kế toán.
  */
-export interface LedgerRow { postingDate: string; documentDate: string; discountUntil: string | null; voucherType: string; voucherNumber: string; description: string | null; counterAccounts: string; debit: string; credit: string; runningBalance: string }
-export interface Ledger { accountCode: string; accountName: string; openingBalance: string; rows: LedgerRow[]; totalDebit: string; totalCredit: string; closingBalance: string }
+export interface LedgerRow { postingDate: string; documentDate: string; discountUntil: string | null; voucherType: string; voucherNumber: string; description: string | null; counterAccounts: string; debit: string; credit: string; runningBalance: string
+  /** Chỉ có khi sổ mở theo một loại ngoại tệ. */ foreignAmount?: string | null; exchangeRate?: string | null; runningForeign?: string | null }
+export interface Ledger { accountCode: string; accountName: string; openingBalance: string; rows: LedgerRow[]; totalDebit: string; totalCredit: string; closingBalance: string
+  openingForeign?: string | null; totalForeignDebit?: string | null; totalForeignCredit?: string | null; closingForeign?: string | null }
 export interface PartnerRow { partnerId: string | null; partnerCode: string | null; partnerName: string | null; openingDebit: string; openingCredit: string; periodDebit: string; periodCredit: string; closingDebit: string; closingCredit: string }
 export interface PartnerBalances { accountCode: string; accountName: string; rows: PartnerRow[] }
 export interface StockRow { date: string; documentDate: string; documentNumber: string; description: string | null; counterAccount: string | null; unitCost: string | null; inQty: string; outQty: string; inValue: string | null; outValue: string | null
@@ -15,16 +17,31 @@ export interface StockBook { warehouseCode: string; warehouseName: string; itemC
   inQty: string; inValue: string; outQty: string; outValue: string; closingQty: string; closingValue: string | null; pendingRows: number }
 export interface ItemRow { accountCode: string | null; accountName: string | null; itemCode: string; itemName: string; openingValue: string; inValue: string; outValue: string; closingValue: string; pendingOutQty: string }
 /** Chế độ của năm chứa ngày cuối kỳ và nơi mở tài khoản tiền gửi. */
-export interface BookHead { regime: string | null; bankPlace: string | null; bankAccountNo: string | null }
+export interface BookHead { regime: string | null; bankPlace: string | null; bankAccountNo: string | null; currencies: string[] }
+export interface FixedAssetRow { accountId: string; accountCode: string; accountName: string; code: string; name: string; specs: string | null; origin: string | null; inServiceDate: string; documentNumber: string; documentDate: string; cost: string
+  yearlyRate: string | null; yearlyAmount: string | null; accumulatedAtDisposal: string | null; disposalNumber: string | null; disposalDate: string | null; disposalReason: string | null }
+export interface FixedAssetBook { from: string; to: string; yearEnd: string; rows: FixedAssetRow[] }
+export interface LocationRow { department: string; assetId: string; kind: 'FixedAsset' | 'Tool'; code: string; name: string; specs: string | null; unit: string | null; inNumber: string | null; inDate: string; quantity: string | null; unitPrice: string | null; amount: string
+  outNumber: string | null; outDate: string | null; outReason: string | null; note: string | null }
+export interface LocationBook { from: string; to: string; yearEnd: string; rows: LocationRow[]; unassigned: number }
+export interface AssetPart { name: string; unit: string | null; quantity: string | null; value: string | null }
+export interface AssetProfile { specs: string | null; origin: string | null; madeYear: number | null; capacity: string | null; handoverNo: string | null; handoverDate: string | null; suspendedOn: string | null; suspendReason: string | null; accessories: AssetPart[] | null }
+export interface AssetCard { code: string; name: string; inServiceDate: string; department: string | null; profile: AssetProfile; costs: { number: string; date: string; description: string | null; amount: string }[]; wear: { year: string; amount: string; cumulative: string }[]
+  disposalNumber: string | null; disposalDate: string | null; disposalReason: string | null }
+export interface LoanBook { code: string; description: string; accountCode: string; accountName: string; lenderCode: string; lenderName: string; currency: string | null; startDate: string; annualRatePercent: string | null; openingBalance: string; totalDebit: string; totalCredit: string; closingBalance: string
+  rows: { postingDate: string; documentDate: string; voucherNumber: string; voucherId: string; description: string | null; counterAccounts: string; dueDate: string | null; debit: string; credit: string }[] }
 
 /** Một sổ đã sắp theo mẫu: màn hình, bản in và Excel cùng dùng. `source` là vị trí dòng gốc của từng dòng; null ở dòng số dư đầu kỳ. */
-export interface Book { no: string | null; title: string; lines: string[]; columns: Column[]; rows: Cell[][]; totals: Cell[][]; warnings: string[]; source: (number | null)[] }
+export interface Book { no: string | null; title: string; lines: string[]; columns: Column[]; rows: Cell[][]; totals: Cell[][]; warnings: string[]; source: (number | null)[]
+  /** Bảng phụ và các dòng chữ sau bảng, trước chỗ ký (thẻ tài sản cố định). */ sections?: Section[]; after?: string[] }
 
 export type LedgerForm = 'S07-DN' | 'S07a-DN' | 'S08-DN' | 'S31-DN' | 'S38-DN'
 export const ledgerForms: Record<LedgerForm, string> = {
   'S07-DN': 'Sổ quỹ tiền mặt', 'S07a-DN': 'Sổ kế toán chi tiết quỹ tiền mặt', 'S08-DN': 'Sổ tiền gửi không kỳ hạn',
   'S31-DN': 'Sổ chi tiết thanh toán với người mua (người bán)', 'S38-DN': 'Sổ chi tiết các tài khoản',
 }
+export type ForeignForm = 'S32-DN' | 'S33-DN'
+export const foreignForms: Record<ForeignForm, string> = { 'S32-DN': 'Sổ chi tiết thanh toán với người mua (người bán) bằng ngoại tệ', 'S33-DN': 'Sổ theo dõi thanh toán bằng ngoại tệ' }
 export type StockForm = 'S10-DN' | 'S12-DN'
 export const stockForms: Record<StockForm, string> = { 'S10-DN': 'Sổ chi tiết vật liệu, dụng cụ (sản phẩm, hàng hóa)', 'S12-DN': 'Thẻ kho (Sổ kho)' }
 
@@ -32,8 +49,8 @@ export const BOOK_SIGNERS = [{ title: 'Người ghi sổ', note: 'Ký, họ tên
 /** Hai dòng ở góc phải của mẫu; sổ của năm không theo Thông tư 99 thì không ghi ký hiệu mẫu. */
 export const formLines = (no: string | null, regime: string | null | undefined) => (no && regime === 'TT99' ? [`Mẫu số ${no}`, '(Kèm theo Thông tư số 99/2025/TT-BTC ngày 27 tháng 10 năm 2025 của Bộ trưởng Bộ Tài chính)'] : null)
 
-/** S06 và S11 là bảng lập cuối kỳ: hình mẫu không có dòng số trang, ngày mở sổ. S12 chỉ ghi số lượng nên không có đơn vị tiền. */
-export const formParts = (form: string[]) => ({ pages: !/S(06|11)-DN$/.test(form[0]), money: !/S12-DN$/.test(form[0]) })
+/** S06 và S11 là bảng lập cuối kỳ, S23 là thẻ: hình mẫu không có dòng số trang, ngày mở sổ. S12 chỉ ghi số lượng nên không có đơn vị tiền. */
+export const formParts = (form: string[]) => ({ pages: !/S(06|11|23)-DN$/.test(form[0]), money: !/S12-DN$/.test(form[0]) })
 
 /** Cột của Bảng cân đối số phát sinh (S06-DN). */
 export const trialBalanceColumns: Column[] = [{ header: 'Số hiệu tài khoản', letter: 'A', width: 14 }, { header: 'Tên tài khoản kế toán', letter: 'B', width: 40 },
@@ -47,7 +64,7 @@ export function suggestForm(a: { code: string; cashKind?: string | null } | unde
 }
 
 const col = (letter: string, header: string, more: Partial<Column> = {}): Column => ({ letter, header, ...more })
-const num = (letter: string, group: string, label: string, header = `${group}: ${label.toLowerCase()}`): Column => ({ letter, header, group, label, numeric: true })
+const num = (letter: string, group: string | string[], label: string, header = `${[group].flat().join(', ')}: ${label.toLowerCase()}`): Column => ({ letter, header, group, label, numeric: true })
 const DATE = { width: 13 }, TEXT = { width: 40 }
 const doc = (no: string, day: string) => [col(no, 'Số hiệu chứng từ', { group: 'Chứng từ', label: 'Số hiệu', width: 18 }), col(day, 'Ngày, tháng chứng từ', { group: 'Chứng từ', label: 'Ngày, tháng', ...DATE })]
 const some = (v: string | null) => (v === '0' ? null : v)
@@ -123,3 +140,78 @@ export function itemTotalsBook(all: ItemRow[], accountCode: string, period: stri
 }
 
 export const periodText = (from: string, to: string) => `Từ ngày ${formatDate(from)} đến ngày ${formatDate(to)}`
+
+const some0 = (v: string | null | undefined, amount: string): Cell => (amount === '0' ? null : v ?? null)
+/** Sổ công nợ bằng ngoại tệ (S32 cho người mua, người bán; S33 cho các tài khoản thanh toán khác). Dòng đánh giá lại chỉ có số quy đổi. */
+export function foreignBook(form: ForeignForm, d: Ledger, at: { partner: string; currency: string; period: string }): Book {
+  const terms = form === 'S32-DN', extra = (v: Cell) => (terms ? [v] : []), n = terms ? 1 : 0, trade = /^(131|331)/.test(d.accountCode)
+  const pair = (g: string, side: string, from: number) => ['Ngoại tệ', 'Quy ra VNĐ'].map((l, i) => num(`${from + i + n}`, [g, side], l))
+  const balance = (foreign: string | null | undefined, home: string): Cell[] => { const f = sides(foreign ?? '0'), h = sides(home); return [f[0], h[0], f[1], h[1]] }
+  const blank = [null, null, null], none = [null, null, null, null], cross = ['x', 'x', 'x', 'x']
+  return { no: form, title: foreignForms[form], source: [null, ...d.rows.map((_, i) => i)],
+    lines: [`(Dùng cho ${terms ? 'TK: 131, 331' : 'các TK: 136, 138, 141, 244, 334, 336, 338, 344'})`, `Tài khoản: ${d.accountCode} – ${d.accountName}`, `Đối tượng: ${at.partner || 'tất cả'}`, `Loại ngoại tệ: ${at.currency}`, at.period],
+    warnings: [...(at.partner ? [] : ['Mẫu sổ này mở theo từng đối tượng. Chọn một đối tượng trước khi in để lưu.']), ...(terms === trade || !/^\d/.test(d.accountCode) ? [] : [`Tài khoản ${d.accountCode} dùng mẫu ${trade ? 'S32-DN' : 'S33-DN'}.`])],
+    columns: [col('A', 'Ngày, tháng ghi sổ', DATE), ...doc('B', 'C'), col('D', 'Diễn giải', TEXT), col('E', 'TK đối ứng', { width: 14 }), col('1', 'Tỷ giá hối đoái', { numeric: true }), ...(terms ? [col('2', 'Thời hạn được chiết khấu', DATE)] : []),
+      ...pair('Số phát sinh', 'Nợ', 2), ...pair('Số phát sinh', 'Có', 4), ...pair('Số dư', 'Nợ', 6), ...pair('Số dư', 'Có', 8)],
+    rows: [[...blank, 'Số dư đầu kỳ', null, null, ...extra(null), ...none, ...balance(d.openingForeign, d.openingBalance)],
+      ...d.rows.map(r => [r.postingDate, r.voucherNumber, r.documentDate, r.description, r.counterAccounts, r.exchangeRate ?? null, ...extra(r.discountUntil), some0(r.foreignAmount, r.debit), some(r.debit), some0(r.foreignAmount, r.credit), some(r.credit), ...balance(r.runningForeign, r.runningBalance)])],
+    totals: [[...blank, 'Cộng số phát sinh', 'x', 'x', ...extra('x'), d.totalForeignDebit, d.totalDebit, d.totalForeignCredit, d.totalCredit, ...cross], [...blank, 'Số dư cuối kỳ', 'x', 'x', ...extra('x'), ...cross, ...balance(d.closingForeign, d.closingBalance)]] }
+}
+
+/** S34: sổ của một khế ước vay. */
+export function loanBook(d: LoanBook, period: string): Book {
+  const blank = [null, null, null]
+  return { no: 'S34-DN', title: 'Sổ chi tiết tiền vay', source: [null, ...d.rows.map((_, i) => i)], warnings: d.currency ? [`Khế ước bằng ${d.currency}: số tiền là số quy đổi khi ghi sổ, chưa gồm chênh lệch đánh giá lại cuối kỳ.`] : [],
+    lines: ['(Dùng cho TK 341)', `Tài khoản: ${d.accountCode} – ${d.accountName}`, `Đối tượng cho vay: ${d.lenderCode} – ${d.lenderName}`, `Khế ước vay: ${d.description}. Số ${d.code} ngày ${formatDate(d.startDate)}`, `(Tỷ lệ lãi vay: ${d.annualRatePercent ? `${formatMoney(d.annualRatePercent)}%/năm` : DOTS})`, period],
+    columns: [col('A', 'Ngày, tháng ghi sổ', DATE), ...doc('B', 'C'), col('D', 'Diễn giải', TEXT), col('E', 'TK đối ứng', { width: 14 }), col('G', 'Ngày đến hạn thanh toán', DATE), num('1', 'Số tiền', 'Nợ'), num('2', 'Số tiền', 'Có')],
+    rows: [[...blank, 'Số dư đầu kỳ', null, null, ...sides(d.openingBalance)], ...d.rows.map(r => [r.postingDate, r.voucherNumber, r.documentDate, r.description, r.counterAccounts, r.dueDate, some(r.debit), some(r.credit)])],
+    totals: [[...blank, 'Cộng số phát sinh', 'x', 'x', d.totalDebit, d.totalCredit], [...blank, 'Số dư cuối kỳ', 'x', 'x', ...sides(d.closingBalance)]] }
+}
+
+const DOTS = '………………'
+const known = (v: string | number | null | undefined) => (v == null || v === '' ? DOTS : `${v}`)
+const day = (v: string | null) => (v ? formatDate(v) : DOTS)
+const named = (r: { name: string; specs: string | null }) => (r.specs ? `${r.name}, ${r.specs}` : r.name)
+const total = (values: (string | null)[]) => addMoney(values.filter(v => v !== null))
+/** Dòng "Năm" của sổ tài sản: năm dương lịch thì ghi số năm, năm tài chính khác thì ghi hai đầu; chưa hết năm thì nói rõ đến ngày nào. */
+const yearText = (d: { from: string; to: string; yearEnd: string }) => `Năm: ${d.from.endsWith('-01-01') ? d.from.slice(0, 4) : `từ ngày ${formatDate(d.from)} đến ngày ${formatDate(d.yearEnd)}`}${d.to === d.yearEnd ? '' : ` (đến ngày ${formatDate(d.to)})`}`
+
+/** S21: các tài sản cố định của một tài khoản nguyên giá (một loại tài sản). */
+export function fixedAssetBook(d: FixedAssetBook, accountId: string): Book {
+  const rows = d.rows.filter(r => r.accountId === accountId), varies = rows.filter(r => r.yearlyRate === null).length, UP = 'Ghi tăng TSCĐ', WEAR = 'Khấu hao TSCĐ', DOWN = 'Ghi giảm TSCĐ'
+  return { no: 'S21-DN', title: 'Sổ tài sản cố định', source: rows.map((_, i) => i), lines: [yearText(d), `Loại tài sản: ${rows[0] ? `${rows[0].accountCode} – ${rows[0].accountName}` : DOTS}`],
+    warnings: varies ? [`${varies} tài sản có mức khấu hao thay đổi theo từng năm: cột 3 ghi số đã khấu hao trong năm, cột 2 để trống.`] : [],
+    columns: [col('A', 'Số TT', { width: 7 }), col('B', 'Số hiệu chứng từ tăng', { group: [UP, 'Chứng từ'], label: 'Số hiệu', width: 16 }), col('C', 'Ngày, tháng chứng từ tăng', { group: [UP, 'Chứng từ'], label: 'Ngày, tháng', ...DATE }), col('D', 'Tên, đặc điểm, ký hiệu TSCĐ', { group: UP, width: 34 }),
+      col('E', 'Nước sản xuất', { group: UP, width: 14 }), col('G', 'Tháng năm đưa vào sử dụng', { group: UP, width: 12 }), col('H', 'Số hiệu TSCĐ', { group: UP, width: 14 }), col('1', 'Nguyên giá TSCĐ', { group: UP, numeric: true }),
+      num('2', [WEAR, 'Khấu hao'], 'Tỷ lệ (%) khấu hao', 'Tỷ lệ (%) khấu hao năm'), num('3', [WEAR, 'Khấu hao'], 'Mức khấu hao', 'Mức khấu hao năm'), num('4', WEAR, 'Khấu hao đã tính đến khi ghi giảm TSCĐ', 'Khấu hao đã tính đến khi ghi giảm TSCĐ'),
+      col('I', 'Số hiệu chứng từ giảm', { group: [DOWN, 'Chứng từ'], label: 'Số hiệu', width: 16 }), col('K', 'Ngày, tháng, năm chứng từ giảm', { group: [DOWN, 'Chứng từ'], label: 'Ngày, tháng, năm', ...DATE }), col('L', 'Lý do giảm TSCĐ', { group: DOWN, width: 20 })],
+    rows: rows.map((r, i) => [`${i + 1}`, r.documentNumber, r.documentDate, named(r), r.origin, formatMonth(r.inServiceDate), r.code, r.cost, r.yearlyRate, r.yearlyAmount, r.accumulatedAtDisposal, r.disposalNumber, r.disposalDate, r.disposalReason]),
+    totals: [[null, null, null, 'Cộng', 'x', 'x', 'x', total(rows.map(r => r.cost)), null, total(rows.map(r => r.yearlyAmount)), total(rows.map(r => r.accumulatedAtDisposal)), 'x', 'x', 'x']] }
+}
+
+/** S22: tài sản cố định, công cụ dụng cụ tại một nơi sử dụng. */
+export function locationBook(d: LocationBook, department: string): Book {
+  const rows = d.rows.filter(r => r.department === department), UP = 'Ghi tăng tài sản cố định và công cụ, dụng cụ', DOWN = 'Ghi giảm tài sản cố định và công cụ, dụng cụ'
+  const noPaper = rows.filter(r => !r.inNumber || (r.outDate && !r.outNumber)).length, noQuantity = rows.filter(r => r.quantity === null).length
+  return { no: 'S22-DN', title: 'Sổ theo dõi tài sản cố định và công cụ, dụng cụ tại nơi sử dụng', source: rows.map((_, i) => i), lines: [yearText(d), `Tên đơn vị (phòng, ban hoặc người sử dụng): ${department}`],
+    warnings: [...(noPaper ? [`${noPaper} dòng chưa có số biên bản bàn giao, ghi tay khi in hoặc khai số ở lần bàn giao sau.`] : []), ...(noQuantity ? [`${noQuantity} dòng chưa có số lượng; khai ở nút Loại, thông tin của thẻ.`] : []),
+      ...(d.unassigned ? [`${d.unassigned} tài sản, dụng cụ đang dùng chưa bàn giao cho nơi nào nên không có ở sổ nào.`] : [])],
+    columns: [col('A', 'Số hiệu chứng từ tăng', { group: [UP, 'Chứng từ'], label: 'Số hiệu', width: 14 }), col('B', 'Ngày, tháng chứng từ tăng', { group: [UP, 'Chứng từ'], label: 'Ngày, tháng', ...DATE }), col('C', 'Tên, nhãn hiệu, quy cách tài sản cố định và công cụ, dụng cụ', { group: UP, width: 36 }), col('D', 'Đơn vị tính', { group: UP, width: 9 }),
+      num('1', UP, 'Số lượng', 'Số lượng tăng'), num('2', UP, 'Đơn giá', 'Đơn giá'), num('3=1x2', UP, 'Số tiền', 'Số tiền tăng'),
+      col('E', 'Số hiệu chứng từ giảm', { group: [DOWN, 'Chứng từ'], label: 'Số hiệu', width: 14 }), col('G', 'Ngày, tháng chứng từ giảm', { group: [DOWN, 'Chứng từ'], label: 'Ngày, tháng', ...DATE }), col('H', 'Lý do', { group: DOWN, width: 24 }), num('4', DOWN, 'Số lượng', 'Số lượng giảm'), num('5', DOWN, 'Số tiền', 'Số tiền giảm'), col('I', 'Ghi chú', { width: 16 })],
+    rows: rows.map(r => [r.inNumber, r.inDate, `${r.code} – ${named(r)}`, r.unit, r.quantity, r.unitPrice, r.amount, r.outNumber, r.outDate, r.outReason, r.outDate ? r.quantity : null, r.outDate ? r.amount : null, r.note]), totals: [] }
+}
+
+/** S23: thẻ của một tài sản cố định. Ô chưa khai để dấu chấm cho người lập ghi tay. */
+export function assetCardBook(d: AssetCard): Book {
+  const p = d.profile, COST = 'Nguyên giá tài sản cố định', WEAR = 'Giá trị hao mòn tài sản cố định', parts = p.accessories ?? []
+  return { no: 'S23-DN', title: 'Thẻ tài sản cố định', source: [], warnings: [], totals: [],
+    lines: [`Số: ${DOTS}`, `Ngày …… tháng …… năm ………… lập thẻ`, `Căn cứ vào Biên bản giao nhận TSCĐ số ${known(p.handoverNo)} ngày ${day(p.handoverDate)}`, `Tên, ký mã hiệu, quy cách (cấp hạng) TSCĐ: ${named({ name: d.name, specs: p.specs })}. Số hiệu TSCĐ: ${d.code}`,
+      `Nước sản xuất (xây dựng): ${known(p.origin)}. Năm sản xuất: ${known(p.madeYear)}`, `Bộ phận quản lý, sử dụng: ${known(d.department)}. Năm đưa vào sử dụng: ${d.inServiceDate.slice(0, 4)}`, `Công suất (diện tích thiết kế): ${known(p.capacity)}`,
+      `Đình chỉ sử dụng TSCĐ ngày ${day(p.suspendedOn)}. Lý do đình chỉ: ${known(p.suspendReason)}`],
+    columns: [col('A', 'Số hiệu chứng từ', { width: 16 }), col('B', 'Ngày, tháng, năm', { group: COST, ...DATE }), col('C', 'Diễn giải', { group: COST, width: 30 }), num('1', COST, 'Nguyên giá', 'Nguyên giá'), col('2', 'Năm', { group: WEAR, width: 14 }), num('3', WEAR, 'Giá trị hao mòn', 'Giá trị hao mòn'), num('4', WEAR, 'Cộng dồn', 'Cộng dồn')],
+    rows: Array.from({ length: Math.max(d.costs.length, d.wear.length) }, (_, i) => { const c = d.costs[i], w = d.wear[i]; return [c?.number ?? null, c?.date ?? null, c?.description ?? null, c?.amount ?? null, w?.year ?? null, w?.amount ?? null, w?.cumulative ?? null] }),
+    sections: [{ name: 'Dụng cụ phụ tùng kèm theo', columns: [col('A', 'Số TT', { width: 7 }), col('B', 'Tên, quy cách dụng cụ, phụ tùng', { width: 40 }), col('C', 'Đơn vị tính', { width: 12 }), col('1', 'Số lượng', { numeric: true }), col('2', 'Giá trị', { numeric: true })],
+      rows: parts.length ? parts.map((x, i) => [`${i + 1}`, x.name, x.unit, x.quantity, x.value]) : [[null, null, null, null, null]] }],
+    after: [`Ghi giảm TSCĐ chứng từ số: ${known(d.disposalNumber)} ngày ${day(d.disposalDate)}`, `Lý do giảm: ${known(d.disposalReason)}`] }
+}

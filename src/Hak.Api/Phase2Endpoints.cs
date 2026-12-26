@@ -122,8 +122,8 @@ public static class Phase2Endpoints
             var r = await s.ReconcileAsync(await http.SessionAsync(), asOf);
             return Results.Ok(new { r.AsOf, r.IsReconciled, r.Rows });
         });
-        api.MapGet("/reports/account-ledger", async (HttpContext http, Guid accountId, DateOnly from, DateOnly to, Guid? partnerId, LedgerQueryService q) =>
-            Results.Ok(await q.AccountLedgerAsync(await http.SessionAsync(), accountId, from, to, partnerId)));
+        api.MapGet("/reports/account-ledger", async (HttpContext http, Guid accountId, DateOnly from, DateOnly to, Guid? partnerId, string? currency, LedgerQueryService q) =>
+            Results.Ok(await q.AccountLedgerAsync(await http.SessionAsync(), accountId, from, to, partnerId, currency)));
         api.MapGet("/reports/partner-balances", async (HttpContext http, Guid accountId, DateOnly from, DateOnly to, LedgerQueryService q) =>
             Results.Ok(await q.PartnerBalancesAsync(await http.SessionAsync(), accountId, from, to)));
         api.MapGet("/reports/book-head", async (HttpContext http, DateOnly asOf, Guid? accountId, LedgerQueryService q) =>

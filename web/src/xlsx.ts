@@ -126,6 +126,8 @@ export interface ReportInfo {
   form?: string[]
   at?: string
   sections?: Section[]
+  /** Các dòng chữ ở cuối mẫu, trước chỗ ký. */
+  after?: string[]
 }
 
 /** Khổ A4 dọc hay ngang và số trang ngang: cỡ chữ in không nhỏ hơn khoảng 9 pt (thu tối đa còn 82%). */
@@ -152,20 +154,20 @@ function shownSheet(st: Styles, columns: Column[], rows: Cell[][], w: number[], 
   const headFrom = r + 1, head = headRows(columns), merges: string[] = []
   const row = (cells: string[]) => out.push(`<row r="${r}">${cells.join('')}</row>`)
   const headCells = (texts: string[]) => { r++; row(texts.map((t, i) => textCell(`${colName(i)}${r}`, t, st.of({ bold: true, fill: true, border: true, wrap: true, align: 'center' })))) }
-  headCells(head.top.flatMap(t => [t.text, ...Array<string>(t.span - 1).fill('')]))
-  if (head.sub.length) {
-    let at = 0, n = 0
-    headCells(head.top.flatMap(t => {
-      const from = colName(at), to = colName((at += t.span) - 1)
-      if (t.tall) merges.push(`${from}${headFrom}:${from}${headFrom + 1}`); else if (t.span > 1) merges.push(`${from}${headFrom}:${to}${headFrom}`)
-      return t.tall ? [''] : head.sub.slice(n, n += t.span)
-    }))
+  for (const [k, cells] of head.rows.entries()) {
+    const texts = Array<string>(columns.length).fill('')
+    for (const c of cells) {
+      texts[c.at] = c.text
+      if (c.span > 1 || c.down > 1) merges.push(`${colName(c.at)}${headFrom + k}:${colName(c.at + c.span - 1)}${headFrom + k + c.down - 1}`)
+    }
+    headCells(texts)
   }
   if (head.letters.length) headCells(head.letters)
   const headRow = r
   const put = (cells: Cell[], bold: boolean) => { r++; row(columns.map((c, i) => dataCell(st, `${colName(i)}${r}`, cells[i], !!c.numeric, { border: true, bold, wrap: !c.numeric }, true))) }
   for (const x of rows) put(x, false)
   for (const x of info.totals ?? []) put(x, true)
+  for (const x of info.after ?? []) line(x, {})
   const signers = info.signers ?? []
   if (signers.length) {
     r += 2

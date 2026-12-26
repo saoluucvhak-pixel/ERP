@@ -318,6 +318,11 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("text")
                         .HasColumnName("department");
 
+                    b.Property<string>("DocumentNo")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("document_no");
+
                     b.Property<DateOnly?>("EndDate")
                         .HasColumnType("date")
                         .HasColumnName("end_date");
@@ -1046,6 +1051,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AccessoriesJson")
+                        .HasColumnType("text")
+                        .HasColumnName("accessories_json");
+
                     b.Property<Guid?>("AccumulatedAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("accumulated_account_id");
@@ -1069,6 +1078,11 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<Guid>("AssetAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("asset_account_id");
+
+                    b.Property<string>("Capacity")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("capacity");
 
                     b.Property<int>("Class")
                         .HasColumnType("integer")
@@ -1114,9 +1128,22 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("expense_account_id");
 
+                    b.Property<DateOnly?>("HandoverDate")
+                        .HasColumnType("date")
+                        .HasColumnName("handover_date");
+
+                    b.Property<string>("HandoverNo")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("handover_no");
+
                     b.Property<DateOnly>("InServiceDate")
                         .HasColumnType("date")
                         .HasColumnName("in_service_date");
+
+                    b.Property<int?>("MadeYear")
+                        .HasColumnType("integer")
+                        .HasColumnName("made_year");
 
                     b.Property<int>("Method")
                         .HasColumnType("integer")
@@ -1136,6 +1163,11 @@ namespace Hak.Data.Postgres.Migrations
                         .HasPrecision(19, 4)
                         .HasColumnType("numeric(19,4)")
                         .HasColumnName("opening_accumulated");
+
+                    b.Property<string>("Origin")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("origin");
 
                     b.Property<decimal>("OriginalCost")
                         .HasPrecision(19, 4)
@@ -1178,6 +1210,11 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("date")
                         .HasColumnName("schedule_start_date");
 
+                    b.Property<string>("Specs")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("specs");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer")
                         .HasColumnName("status");
@@ -1185,6 +1222,15 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<Guid?>("SupplierId")
                         .HasColumnType("uuid")
                         .HasColumnName("supplier_id");
+
+                    b.Property<string>("SuspendReason")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("suspend_reason");
+
+                    b.Property<DateOnly?>("SuspendedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("suspended_on");
 
                     b.Property<decimal?>("TotalUnits")
                         .HasPrecision(19, 4)

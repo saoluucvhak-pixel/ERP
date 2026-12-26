@@ -1,4 +1,5 @@
 import { CountPrintButton, HandoverPrintButton } from './AssetPrint'
+import { AssignForm } from './AssetBooks'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
@@ -112,14 +113,7 @@ export function AssetCycleView() {
           <tbody>{cur.map(c => <tr key={c.assetId}><td>{c.code} – {c.name}</td><td>{CLASS_VI[c.class]}</td><td>{c.department ?? <span className="muted">chưa bàn giao</span>}</td><td>{c.custodian ?? ''}</td><td>{c.location ?? ''}</td><td>{formatDate(c.since)}</td>
             <td><button disabled={busy} onClick={() => setAssign({ assetId: c.assetId, code: c.code, department: c.department ?? '', custodian: c.custodian ?? '', location: c.location ?? '' })}>{c.department ? 'Điều chuyển' : 'Bàn giao'}</button>{c.department && <HandoverPrintButton assetId={c.assetId} code={c.code} name={c.name} />}</td></tr>)}
             {cur.length === 0 && <tr><td colSpan={7} className="muted">Chưa có tài sản đang sử dụng.</td></tr>}</tbody></table></div>
-        {assign && <div className="form-row">
-          <strong>{assign.code}</strong>
-          <label>Bộ phận<input value={assign.department} onChange={e => setAssign({ ...assign, department: e.target.value })} /></label>
-          <label>Người giữ<input value={assign.custodian} onChange={e => setAssign({ ...assign, custodian: e.target.value })} /></label>
-          <label>Vị trí<input value={assign.location} onChange={e => setAssign({ ...assign, location: e.target.value })} /></label>
-          <button className="primary" disabled={busy || !assign.department.trim()} onClick={() => act(`Đã bàn giao ${assign.code}.`, async () => {
-            await post(`/assets/${assign.assetId}/assign`, { department: assign.department, custodian: assign.custodian || null, location: assign.location || null, date: today(), note: null }); setAssign(null) })}>Lưu</button>
-          <button onClick={() => setAssign(null)}>Đóng</button></div>}
+        {assign && <AssignForm key={assign.assetId} asset={assign} busy={busy} onClose={() => setAssign(null)} onSave={body => act(`Đã bàn giao ${assign.code}.`, async () => { await post(`/assets/${assign.assetId}/assign`, body); setAssign(null) })} />}
       </section>
 
       <MaintenancePanels assets={assets} onOpenCount={setOpenWo} />

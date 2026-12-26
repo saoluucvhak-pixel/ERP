@@ -1,113 +1,107 @@
-// Cây phân hệ mới, nút nhóm trên hàng tab, danh mục dọc ở Thiết lập, đổi mật khẩu ở chân thanh bên, tab đo độ khô.
+// Đợt 26/12/2026: sổ và thẻ tài sản cố định, sổ công nợ ngoại tệ, sổ tiền vay (S21, S22, S23, S32, S33, S34). Màn hình, bản in và Excel cùng một bộ cột.
+import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync } from 'node:fs'
-import path from 'node:path'
-import { test } from 'node:test'
-import { addUser, call, ctx, goScreen, open, openTab, visible, API, WEB, browser, opened } from './lib.mjs'
+import { call, capture, ctx, goScreen, isoToday, labelled, newPartner, open, postedJournal, printed, saveDownload, visible } from './lib.mjs'
 
-const shot = async (page, name) => { if (process.env.E2E_OUT) { mkdirSync(process.env.E2E_OUT, { recursive: true }); await page.screenshot({ path: path.join(process.env.E2E_OUT, `${name}.png`) }) } }
-const side = (page, name) => page.locator('.sidebar > button').filter({ hasText: name })
-const active = page => page.locator('.sidebar > button.active').textContent()
+const today = isoToday(), vn = today.split('-').reverse().join('/')
+const D = (account, side, amount, partnerId, extra) => ({ accountId: ctx.A(account), side, amount, partnerId, ...extra })
+const write = (method, path, body) => call(method, path, body, ctx.preparerToken, ctx.company)
+const chief = async (method, path, body) => call(method, path, body, await ctx.login('ktt'), ctx.company)
+const shot = async (page, name) => { if (process.env.E2E_OUT) await page.screenshot({ path: `${process.env.E2E_OUT}/${name}.png`, fullPage: true }) }
+const print = async (page, name, texts) => {
+  await page.getByRole('button', { name: 'In', exact: true }).last().click()
+  const paper = await printed(page, name)
+  for (const t of [...texts, 'Thông tư số 99/2025/TT-BTC', 'Người ghi sổ', 'Người đại diện theo pháp luật']) assert.ok(paper.text.includes(t), `${name}: thiếu "${t}"`)
+  return paper
+}
 
-test('Laptop: mười hai phân hệ, hàng tab mọi phân hệ nằm trên một dòng', { timeout: 120_000 }, async () => {
-  const page = await open('ktt')
-  await page.setViewportSize({ width: 1366, height: 768 })
-  // Ngày bận: mọi màn có số việc chờ đều mang số hai chữ số.
-  const busy = [...['orders', 'services', 'trade'].flatMap(s => ['Sales', 'Purchase'].map(kind => ({ screen: s, kind }))), ...['revenue', 'procurement', 'stock', 'payroll', 'cash', 'bank', 'assets', 'tools', 'prepaid', 'assetcycle', 'production', 'loans', 'vouchers'].map(screen => ({ screen }))]
-  await page.route(u => u.pathname.endsWith('/cycles/home/work-queue'), r => r.fulfill({ json: busy.map(b => ({ kind: null, ...b, count: 12, hint: 'thử' })) }))
-  const labels = ['Tổng quan', 'Quỹ & Ngân hàng', 'Mua hàng', 'Bán hàng', 'Kho', 'Sản xuất', 'Tài sản, CCDC', 'Tiền lương', 'Thuế', 'Tổng hợp & Tài chính', 'Danh mục', 'Thiết lập & Quản trị']
-  const shown = await page.locator('.sidebar > button:has(.nav-icon)').evaluateAll(els => els.map(e => e.childNodes[1].textContent))
-  assert.deepEqual(shown, labels)
-  const tall = []
-  for (const [i, label] of labels.entries()) {
-    await side(page, label).click()
-    await page.locator('.sidebar > button.active', { hasText: label }).waitFor()
-    if (![0, 8, 10, 11].includes(i)) await page.locator('.module-tabs .nav-count').first().waitFor()
-    const h = await page.locator('.module-tabs').evaluate(e => e.offsetHeight); if (h > 55) tall.push(`${label}: ${h}px`)
-    if ([0, 1, 2, 9, 11].includes(i)) await shot(page, `phan-he-${i}`)
-  }
-  assert.deepEqual(tall, [])
+test('Tài sản: khai thông tin ghi sổ, bàn giao có số biên bản, thẻ S23, sổ S21 và S22', { timeout: 150_000 }, async () => {
+  const supplier = await newPartner('Supplier'), code = `TS${Date.now().toString(36).slice(-5)}`.toUpperCase()
+  const v = await postedJournal(`Mua máy nghiền ${code}`, [D('FA', 'D', '60000000'), D('AP', 'C', '60000000', supplier.id)])
+  const line = (await write('GET', `/assets/cost-candidates?accountId=${ctx.A('FA')}`)).find(x => x.voucherNumber === v.number)
+  const asset = await write('POST', '/assets', { code, name: 'Máy nghiền thử', class: 'FixedAsset', assetAccountId: ctx.A('FA'), accumulatedAccountId: ctx.A('FA_ACC'), expenseAccountId: ctx.A('DEP_EXP'), proration: 'FullMonth', residualValue: '0', usefulLifeMonths: 60, inServiceDate: today, costSources: [{ journalLineId: line.journalLineId, amount: '60000000' }] })
+  await chief('POST', `/assets/${asset.id}/activate`)
+  const page = await open('ktt'); await capture(page)
+  await goScreen(page, 'assets')
+  const row = page.locator('tr', { hasText: code }).first()
+  await row.getByRole('button', { name: 'Thông tin ghi sổ' }).click()
+  await labelled(page, 'Ký mã hiệu, quy cách').locator('input').fill('MX-5, 5 tấn/giờ')
+  await labelled(page, 'Nước sản xuất').locator('input').fill('Nhật Bản')
+  await labelled(page, 'Năm sản xuất').locator('input').fill('2024')
+  await labelled(page, 'Số biên bản giao nhận').locator('input').fill('BBGN-07')
+  await labelled(page, 'Ngày biên bản').locator('input').fill(today)
+  await page.getByRole('button', { name: 'Thêm phụ tùng' }).click()
+  await labelled(page, 'Tên, quy cách').locator('input').fill('Mô tơ dự phòng')
+  const box = page.getByRole('dialog')
+  await box.locator('label', { hasText: 'Số lượng' }).locator('input').fill('2')
+  await box.locator('label', { hasText: 'Giá trị' }).locator('input').fill('1500000')
+  await box.getByRole('button', { name: 'Lưu', exact: true }).click()
+  await visible(page, `text=Đã lưu thông tin ghi trên sổ của ${code}`)
+
+  await row.getByRole('button', { name: 'Thẻ S23' }).click()
+  const card = page.locator(`section[aria-label="Thẻ tài sản ${code}"]`)
+  await card.locator('td', { hasText: 'Mô tơ dự phòng' }).waitFor()
+  await shot(page, 's23-man-hinh')
+  const paper = await print(page, 's23', ['Mẫu số S23-DN', 'THẺ TÀI SẢN CỐ ĐỊNH', `số BBGN-07 ngày ${vn}`, 'Máy nghiền thử, MX-5, 5 tấn/giờ', 'Nhật Bản', 'Dụng cụ phụ tùng kèm theo', '1.500.000', 'Ghi giảm TSCĐ chứng từ số'])
+  assert.ok(!paper.text.includes('Ngày mở sổ'))
+  assert.equal(paper.text.split('in lúc').length, 2, 'dòng chân chỉ in một lần, ở cuối thẻ')
+  assert.ok(paper.sizes[0][0] < paper.sizes[0][1], 'thẻ in khổ dọc')
+  await saveDownload(page, card.getByRole('button', { name: /Excel/ }), 's23')
+  await card.getByRole('button', { name: 'Đóng' }).click()
+
+  await write('POST', `/assets/${asset.id}/assign`, { department: 'Xưởng thử', custodian: 'Tổ 1', location: null, date: today, note: null, documentNo: 'BG-15' })
+  await labelled(page, 'Xem').locator('select').selectOption('S21-DN')
+  await page.locator('tr', { hasText: code }).waitFor()
+  assert.deepEqual((await page.locator('tr', { hasText: code }).locator('td').allTextContents()).slice(3, 10), ['Máy nghiền thử, MX-5, 5 tấn/giờ', 'Nhật Bản', today.slice(5, 7) + '/' + today.slice(0, 4), code, '60.000.000', '20', '12.000.000'])
+  await shot(page, 's21-man-hinh')
+  await print(page, 's21', ['Mẫu số S21-DN', 'SỔ TÀI SẢN CỐ ĐỊNH', 'Ghi tăng TSCĐ', 'Khấu hao TSCĐ', 'Ghi giảm TSCĐ', 'Ngày mở sổ'])
+  await saveDownload(page, page.getByRole('button', { name: /Excel/ }), 's21')
+
+  await labelled(page, 'Xem').locator('select').selectOption('S22-DN')
+  await page.locator('label', { hasText: /^Nơi sử dụng/ }).locator('select').selectOption('Xưởng thử')
+  await page.locator('tr', { hasText: 'BG-15' }).waitFor()
+  await shot(page, 's22-man-hinh')
+  await print(page, 's22', ['Mẫu số S22-DN', 'NƠI SỬ DỤNG', 'Xưởng thử', 'BG-15', '60.000.000'])
 })
 
-test('Nút Nghiệp vụ khác: mở đúng màn con theo chiều, Esc đóng, có lối sang chi phí mua', { timeout: 120_000 }, async () => {
-  const page = await open('ktt')
-  await page.setViewportSize({ width: 1366, height: 768 })
-  await side(page, 'Bán hàng').click()
-  const group = page.locator('.module-tabs [aria-haspopup=menu]')
-  await group.click(); await page.getByRole('menuitem', { name: 'Phê duyệt bán hàng' }).waitFor()
-  await shot(page, 'nghiep-vu-khac')
-  await page.keyboard.press('Escape'); await page.getByRole('menuitem', { name: 'Phê duyệt bán hàng' }).waitFor({ state: 'hidden' })
-  await openTab(page, 'Phê duyệt bán hàng')
-  await page.locator('.module-tabs [aria-haspopup=menu][aria-selected=true]', { hasText: 'Phê duyệt bán hàng' }).waitFor()
-  await goScreen(page, 'paydiscount', 'Purchase')   // như bấm từ sơ đồ, Việc cần làm
-  await page.locator('.module-tabs [aria-haspopup=menu][aria-selected=true]', { hasText: 'CK thanh toán được hưởng' }).waitFor()
-  assert.match(await active(page), /Mua hàng/)
-  await openTab(page, 'Phân bổ chi phí mua (ở Kho)')
-  await page.locator('main .toolbar button.primary', { hasText: 'Chi phí mua' }).waitFor()
-  assert.match(await active(page), /Kho/)
+test('Công nợ ngoại tệ: S32 của một khách có nguyên tệ và quy đổi, chỉ lấy đúng loại tiền', { timeout: 120_000 }, async () => {
+  const c = await newPartner('Customer'), usd = (amount, rate) => ({ foreignCurrency: 'USD', foreignAmount: amount, exchangeRate: rate })
+  await postedJournal('Bán hàng USD cho khách sổ', [D('AR', 'D', '25200000', c.id, usd('1000', '25200')), D('REV', 'C', '25200000')])
+  await postedJournal('Bán hàng tiền đồng cho khách sổ', [D('AR', 'D', '700000', c.id), D('REV', 'C', '700000')])
+  const page = await open('ktt'); await capture(page)
+  await goScreen(page, 'ledger')
+  await labelled(page, 'Tài khoản').locator('select').selectOption(ctx.A('AR'))
+  await labelled(page, 'Mẫu sổ').locator('select').selectOption('S32-DN')
+  await page.locator('label', { hasText: /^Đối tượng/ }).locator('select').selectOption(c.id)
+  await labelled(page, 'Loại ngoại tệ').locator('option', { hasText: 'USD' }).waitFor({ state: 'attached' })
+  await page.getByRole('button', { name: 'Xem', exact: true }).click()
+  const row = page.locator('tr', { hasText: 'Bán hàng USD cho khách sổ' })
+  await row.waitFor()
+  assert.deepEqual((await row.locator('td').allTextContents()).slice(5), ['25.200', '', '1.000', '25.200.000', '', '', '1.000', '25.200.000', '', ''])
+  assert.equal(await page.locator('tr', { hasText: 'Bán hàng tiền đồng' }).count(), 0)
+  await shot(page, 's32-man-hinh')
+  await print(page, 's32', ['Mẫu số S32-DN', 'BẰNG NGOẠI TỆ', '(Dùng cho TK: 131, 331)', 'Loại ngoại tệ: USD', c.code, 'Ngày mở sổ'])
+  await saveDownload(page, page.getByRole('button', { name: /Excel/ }), 's32')
+  await labelled(page, 'Mẫu sổ').locator('select').selectOption('S33-DN')
+  await page.getByRole('button', { name: 'Xem', exact: true }).click()
+  await row.waitFor()
+  await print(page, 's33', ['Mẫu số S33-DN', 'SỔ THEO DÕI THANH TOÁN BẰNG NGOẠI TỆ'])
 })
 
-test('Màn chuyển chỗ vẫn mở đúng phân hệ: việc cần làm, vay, ngoại tệ, phân tích, số dư ban đầu', { timeout: 120_000 }, async () => {
-  const page = await open('ktt')
-  for (const [screen, module] of [['cycles', 'Tổng quan'], ['loans', 'Tổng hợp & Tài chính'], ['fx', 'Tổng hợp & Tài chính'], ['equity', 'Tổng hợp & Tài chính'], ['analysis', 'Tổng hợp & Tài chính'], ['opening', 'Thiết lập & Quản trị'], ['bank', 'Quỹ & Ngân hàng']]) {
-    await goScreen(page, screen)
-    await page.locator('.sidebar > button.active', { hasText: module }).waitFor()
-    await page.locator('.module-tabs [aria-selected=true]').waitFor()
-  }
-  await side(page, 'Quỹ & Ngân hàng').click()
-  await page.locator('.flow-node', { hasText: 'Thu, chi ngoại tệ' }).click()
-  await page.locator('.module-tabs [aria-selected=true]', { hasText: 'Ngoại tệ' }).waitFor()
-  await side(page, 'Tổng hợp & Tài chính').click()
-  assert.deepEqual(await page.locator('.flow-lane h3').allTextContents(), ['Chứng từ & Sổ sách', 'Vay, Vốn & Ngoại tệ', 'Khóa kỳ, BCTC & Phân tích'])
-})
-
-test('Kỳ kê khai GTGT ở Thiết lập và ở màn Thuế GTGT là một', { timeout: 120_000 }, async () => {
-  const chief = await ctx.login('ktt'), before = await call('GET', '/settings/vat-frequency', null, chief, ctx.company)
-  const page = await open('ktt')
-  await goScreen(page, 'setup', undefined, { setupTab: 'vat' })
-  const pick = page.getByLabel('Kỳ kê khai thuế GTGT của công ty'); await pick.waitFor()
-  assert.equal(await pick.inputValue(), before.quarterly == null ? '' : before.quarterly ? 'quarter' : 'month')
-  await shot(page, 'thiet-lap-ky-gtgt')
-  if (await pick.isDisabled()) await visible(page, 'text=cần quyền thiết lập')
-  else { await pick.selectOption('quarter'); await visible(page, 'text=Đã lưu kỳ kê khai') }
-  const now = await call('GET', '/settings/vat-frequency', null, chief, ctx.company)
-  await goScreen(page, 'vat', undefined, { tab: 'offset' })
-  await page.waitForFunction(v => [...document.querySelectorAll('main label')].find(l => l.textContent.startsWith('Kỳ kê khai'))?.querySelector('select')?.value === v, now.quarterly ? 'quarter' : 'month')
-})
-
-test('Người dùng thường tự đổi mật khẩu ở chân thanh bên, không thấy Quản trị', { timeout: 120_000 }, async () => {
-  const admin = await ctx.login('admin'), userName = `mk${Date.now()}`
-  const id = await addUser(admin, userName, 'Người thử mật khẩu', 'MatKhau#Cu2026')
-  await call('POST', '/admin/grants', { userId: id, companyId: ctx.company, roleCode: 'GL_ACCOUNTANT' }, admin)
-  const page = await browser.newPage(); opened.push({ page, log: [] })
-  await page.goto(WEB + '/')
-  await page.getByLabel('Tên đăng nhập').fill(userName); await page.getByLabel('Mật khẩu').fill('MatKhau#Cu2026')
-  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click(); await page.getByRole('button', { name: /DEV01/ }).click()
-  await side(page, 'Đổi mật khẩu của tôi').click()
-  const box = page.getByRole('dialog', { name: 'Đổi mật khẩu của tôi' }), save = box.getByRole('button', { name: 'Đổi mật khẩu', exact: true })
-  await box.getByLabel('Mật khẩu hiện tại').fill('MatKhau#Cu2026')
-  await box.getByLabel('Mật khẩu mới', { exact: true }).fill('MatKhau#Moi2026'); await box.getByLabel('Nhập lại mật khẩu mới').fill('khac')
-  assert.ok(await save.isDisabled(), 'nhập lại chưa giống thì chưa đổi được')
-  await box.getByLabel('Nhập lại mật khẩu mới').fill('MatKhau#Moi2026'); await save.click()
-  await box.getByText('Đã đổi mật khẩu').waitFor(); await shot(page, 'doi-mat-khau')
-  await box.getByRole('button', { name: 'Đóng', exact: true }).last().click()
-  assert.ok((await call('POST', '/auth/login', { userName, password: 'MatKhau#Moi2026' })).token)
-  await assert.rejects(call('POST', '/auth/login', { userName, password: 'MatKhau#Cu2026' }))
-  await side(page, 'Thiết lập & Quản trị').click()
-  assert.equal(await page.getByRole('tab', { name: 'Quản trị', exact: true }).count(), 0)
-})
-
-test('Tab MT / BDMT ẩn khi công ty chưa có vật tư đo độ khô, hiện lại khi có', { timeout: 120_000 }, async () => {
-  const page = await open('ktt'), tab = page.locator('main .toolbar button', { hasText: 'MT / BDMT' })
-  let tracked = false
-  await page.route(u => u.href.startsWith(API) || u.pathname.startsWith('/api/'), async route => {
-    const path = new URL(route.request().url()).pathname
-    if (path.endsWith('/measurements/pending')) return route.fulfill({ json: [] })
-    if (!path.endsWith('/items')) return route.continue()
-    const res = await route.fetch(); return route.fulfill({ response: res, json: (await res.json()).map((x, i) => ({ ...x, tracksDryness: tracked && i === 0 })) })
-  })
-  await goScreen(page, 'stock'); await page.waitForLoadState('networkidle')
-  await page.locator('main .toolbar button', { hasText: 'Giữ hàng' }).waitFor(); assert.equal(await tab.count(), 0)
-  tracked = true
-  await goScreen(page, 'home'); await goScreen(page, 'stock'); await tab.waitFor()
+test('Tiền vay: mỗi khế ước một sổ S34, có đáo hạn và lãi suất', { timeout: 120_000 }, async () => {
+  const bank = await newPartner('Other'), code = `KU${bank.code}`, year = Number(today.slice(0, 4))
+  const v = await postedJournal(`Giải ngân ${code}`, [D('BANK', 'D', '300000000'), D('LOAN', 'C', '300000000', bank.id)])
+  const loan = await write('POST', '/loans', { code, description: 'Vay vốn lưu động', lenderId: bank.id, principalAccountId: ctx.A('LOAN'), interestExpenseAccountId: ctx.A('INT_EXP'), accruedInterestAccountId: ctx.A('INT_ACC'), contractAmount: '300000000', startDate: today, maturityDate: `${year + 1}-12-31`, annualRatePercent: '8.5' })
+  await chief('POST', `/loans/${loan.id}/activate`)
+  const line = (await write('GET', `/loans/${loan.id}/candidates`)).find(x => x.voucherNumber === v.number)
+  await write('POST', `/loans/${loan.id}/links`, { journalLineIds: [line.journalLineId] })
+  const page = await open('ktt'); await capture(page)
+  await goScreen(page, 'loans')
+  await page.locator('tr', { hasText: code }).getByRole('button', { name: 'Sổ S34' }).click()
+  const panel = page.locator(`section[aria-label="Sổ tiền vay ${code}"]`), row = panel.locator('tr', { hasText: `Giải ngân ${code}` })
+  await row.waitFor()
+  assert.deepEqual((await row.locator('td').allTextContents()).slice(5), [`31/12/${year + 1}`, '', '300.000.000'])
+  await shot(page, 's34-man-hinh')
+  await print(page, 's34', ['Mẫu số S34-DN', 'SỔ CHI TIẾT TIỀN VAY', '(Dùng cho TK 341)', `Số ${code} ngày ${vn}`, '8,5%/năm', 'Số dư cuối kỳ'])
+  await saveDownload(page, panel.getByRole('button', { name: /Excel/ }), 's34')
 })
