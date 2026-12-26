@@ -503,6 +503,9 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                  ?? throw new DomainException(ErrorCodes.FiscalYearNotFound, $"Không có năm tài chính chứa ngày {input.PostingDate.Vn()}.");
     }
 
+    /// <summary>Đầu diễn giải của phiếu điều chỉnh kiểm kê; màn Kiểm kê nhận lại các phiếu cũ theo dấu này.</summary>
+    public const string CountDescription = "Kiểm kê kho ngày ";
+
     /// <summary>
     /// Lập phiếu điều chỉnh kiểm kê (Nháp): phiếu nhập hàng thừa và phiếu xuất hàng thiếu trong MỘT giao dịch, để lỗi ở phiếu thứ hai không để lại phiếu thứ nhất
     /// (người dùng bấm lập lại sẽ thành phiếu trùng).
@@ -517,7 +520,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
         {
             var docs = new List<StockDocument>();
             foreach (var p in parts)
-                docs.Add(await CreateDocumentAsync(ctx, new StockDocumentInput(p.Type, input.WarehouseId, input.CountDate, input.CountDate, $"Kiểm kê kho ngày {input.CountDate.Vn()}: {p.Label}", p.Lines)));
+                docs.Add(await CreateDocumentAsync(ctx, new StockDocumentInput(p.Type, input.WarehouseId, input.CountDate, input.CountDate, $"{CountDescription}{input.CountDate.Vn()}: {p.Label}", p.Lines)));
             return (IReadOnlyList<StockDocument>)docs;
         });
     }

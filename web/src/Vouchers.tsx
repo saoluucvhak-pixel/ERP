@@ -5,6 +5,7 @@ import { remainingSteps, runBatch, splitBatch, unfinished, type BatchDoc, type B
 import { withRowVersion } from './actions'
 import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, StatusBar } from './common'
 import { CASHFLOW_VI, STATUS_VI, TYPE_VI } from './labels'
+import { LinesTable } from './PastVouchers'
 import { useAction, useCatalog } from './hooks'
 import { VoucherPrint } from './DocPrints'
 import { confirmDiscard, useDraftGuard } from './unsaved'
@@ -240,24 +241,6 @@ const STEP_VI: Record<BatchStep, string> = { submit: 'gửi duyệt', approve: '
 const BATCH_VI: Record<BatchRow['state'], string> = { done: 'Xong', failed: 'Không làm được', unknown: 'Chưa rõ kết quả', waiting: 'Chưa chạy', skipped: 'Bỏ qua' }
 
 const VOUCHER_STEPS = [{ key: 'Draft', label: 'Nháp' }, { key: 'Submitted', label: 'Chờ duyệt' }, { key: 'Approved', label: 'Đã duyệt' }, { key: 'Posted', label: 'Đã ghi sổ' }]
-
-function LinesTable({ voucher }: { voucher: Voucher }) {
-  const { accounts, partners } = useCatalog()
-  const acc = (id: string) => accounts.find(a => a.id === id)?.code ?? id.slice(0, 8)
-  const par = (id: string | null) => (id ? partners.find(p => p.id === id)?.code ?? '' : '')
-  return (
-    <div className="scroll"><table className="grid">
-      <thead><tr><th>#</th><th>Tài khoản</th><th>Đối tượng</th><th>Diễn giải</th><th className="num">Nợ</th><th className="num">Có</th></tr></thead>
-      <tbody>
-        {voucher.lines.map(l => (
-          <tr key={l.lineNo}><td>{l.lineNo}</td><td>{acc(l.accountId)}</td><td>{par(l.partnerId)}</td><td>{l.description}</td>
-            <td className="num">{l.side === 'D' ? formatMoney(l.amount) : ''}</td><td className="num">{l.side === 'C' ? formatMoney(l.amount) : ''}</td></tr>
-        ))}
-      </tbody>
-      <tfoot><tr><td colSpan={4}>Cộng</td><td className="num">{formatMoney(voucher.totalDebit)}</td><td className="num">{formatMoney(voucher.totalCredit)}</td></tr></tfoot>
-    </table></div>
-  )
-}
 
 function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; template: Voucher | null; onDone: () => void }) {
   const src = voucher ?? template

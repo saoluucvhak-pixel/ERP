@@ -12,5 +12,5 @@ public static class QueryLists
         return ids.Count <= max ? ids : throw new BadHttpRequestException($"Tối đa {max} hồ sơ mỗi lần.");
     }
 
-    private static string[] Parts(string? csv) => (csv ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    public static string[] Parts(string? csv) => (csv ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }

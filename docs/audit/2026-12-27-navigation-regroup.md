@@ -55,3 +55,13 @@ Chức năng phân bổ chi phí trả trước đã có sẵn trong thẻ CCDC 
 - Kiểm thử: `web/e2e/prepaid.e2e.mjs`, `web/src/cardkinds.test.ts`.
 
 - Hàng tab phải vừa một dòng cả với phông rộng: CI dùng phông rộng hơn Segoe UI nên Mua hàng, Bán hàng từng rớt dòng; từ 1500 px trở xuống chữ tab là 13 px. Kiểm bằng `v147` chạy với DejaVu Sans.
+
+## Bảng chứng từ đã lập ở màn nhập liệu (27/12/2026)
+
+Chị hỏi mọi màn nhập liệu đã có bảng chứng từ cũ chưa. Rà lại: phần lớn đã có, còn thiếu ở thu chi (chỉ 10 phiếu, phải chọn quỹ; quá 200 chứng từ trong 60 ngày thì hiện nhầm phiếu cũ thay vì phiếu mới nhất), thu chi ngoại tệ, bù trừ công nợ, chiết khấu thanh toán, kiểm kê kho.
+
+- `PastVouchers` (`web/src/PastVouchers.tsx`): mới nhất trước, lọc và tìm ở máy chủ, xem định khoản tại chỗ nên không mất phần đang nhập.
+- `GET /vouchers` nhận thêm `newest`, nhiều loại trong `type`, và `madeBy` (`VoucherSearch.MadeBy`: `fxpay`, `offset`, `paydiscount-sales`, `paydiscount-purchase`). Quyền xem giữ nguyên `voucher.view`.
+- Phiếu kiểm kê nhận theo đầu diễn giải `StockService.CountDescription` (`GET /stock-documents/page?counted=true`); phiếu bị sửa đầu diễn giải thì không còn trong bảng này, vẫn có ở tab Phiếu kho. Không migration.
+- Kiểm thử: `web/e2e/past.e2e.mjs`, `ApiTests`, `FxTests`, `SettlementTests`, `TradeTests`, `InventoryTests`.
+- Chưa làm: danh sách hóa đơn đã có nhưng chưa có ô tìm và lọc theo ngày.

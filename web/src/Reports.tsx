@@ -1,5 +1,6 @@
 import { PRODUCT_NAME } from './brand'
 import { DebtOffset } from './DebtOffset'
+import { PastVouchers } from './PastVouchers'
 import { useEffect, useRef, useState } from 'react'
 import { get, post, type OpenItem, type TrialBalanceRow } from './api'
 import { askText } from './ask'
@@ -244,6 +245,7 @@ export function ReceivablesView() {
     clearAuto(); setInfo(`Đã ghép ${made.length} cặp, tổng ${formatMoney(autoPlan.total)}.`); await load()
   })
   const [offsetting, setOffsetting] = useState(false)
+  const [pastOffsets, setPastOffsets] = useState(false)
 
   return (
     <>
@@ -255,6 +257,7 @@ export function ReceivablesView() {
         <button className="primary" onClick={() => load()} disabled={busy || !accountId}>Xem</button>
         <button onClick={auto} disabled={busy || !accountId || !partnerId} title="Ghép khoản đến hạn trước với khoản trả trước, có xem trước">Ghép tự động</button>
         <button onClick={() => setOffsetting(true)} disabled={busy || !partnerId} title="Lập chứng từ bù trừ nợ phải thu với nợ phải trả của cùng đối tác">Bù trừ phải thu, phải trả</button>
+        <button aria-pressed={pastOffsets} onClick={() => setPastOffsets(x => !x)}>{pastOffsets ? 'Ẩn chứng từ bù trừ' : 'Chứng từ bù trừ đã lập'}</button>
         <button onClick={printConfirmation} disabled={busy || !accountId || !partnerId}>Biên bản đối chiếu</button>
         <ExportButton fileName={`Tuoi_no_${asOf}`} sheet="Tuổi nợ" title="Bảng phân tích tuổi nợ" subtitle={`Tính đến ngày ${formatDate(asOf)}`} disabled={!ready}
           columns={[{ header: 'Mã' }, { header: 'Đối tượng', width: 36 }, { header: 'Chưa có hạn', numeric: true }, { header: 'Chưa đến hạn', numeric: true }, { header: 'Đến hạn đúng ngày xem', numeric: true },
@@ -266,6 +269,7 @@ export function ReceivablesView() {
       {info && !error && <div className="msg ok">{info}</div>}
       {confirm && <DebtConfirmation ledger={confirm} partner={(() => { const p = partners.find(x => x.id === partnerId); return p ? `${p.code} – ${p.name}` : '' })()} from={`${asOf.slice(0, 4)}-01-01`} to={asOf} onDone={() => setConfirm(null)} />}
       {offsetting && partnerId && <DebtOffset partnerId={partnerId} date={asOf} onClose={() => setOffsetting(false)} />}
+      {pastOffsets && <PastVouchers id="offset" title="Chứng từ bù trừ công nợ đã lập" madeBy="offset" reload={offsetting} />}
       {autoPlan && (
         <div className="panel">
           <strong>Ghép tự động đến {formatDate(asOf)}: {autoPlan.pairs.length} cặp, tổng {formatMoney(autoPlan.total)}</strong>

@@ -349,6 +349,34 @@ function StockDocDetail({ doc: d, warehouses, items, accounts }: { doc: StockDoc
   )
 }
 
+/** Phiếu điều chỉnh của các lần kiểm kê trước: mới nhất trước, bấm một dòng thì xem chi tiết tại chỗ, số thực tế đang nhập vẫn giữ. */
+function PastCounts({ warehouseId, reload, ...refs }: { warehouseId: string; reload: unknown; warehouses: Warehouse[]; items: Item[]; accounts: { id: string; code: string }[] }) {
+  const [from, setFrom] = useState(`${today().slice(0, 4)}-01-01`), [to, setTo] = useState(today())
+  const query = new URLSearchParams({ counted: 'true', take: '100', ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()
+  type Page = { items: StockDoc[]; total: number }
+  const { value, load } = useFresh<Page>(query)
+  const { busy, error, run } = useAction()
+  const [openId, setOpenId] = useState('')
+  useEffect(() => { run(() => load(() => get<Page>(`/stock-documents/page?${query}`))) }, [run, load, query, reload])
+  const all = value?.items ?? [], shown = all.filter(d => !warehouseId || d.warehouseId === warehouseId), sel = shown.find(d => d.id === openId)
+  const more = () => run(() => load(async () => { const next = await get<Page>(`/stock-documents/page?${query}&skip=${all.length}`); return { items: mergeById(all, next.items), total: next.total } }))
+  return (
+    <section className="panel" aria-label="Phiếu kiểm kê đã lập">
+      <h3>Phiếu kiểm kê đã lập{warehouseId ? ' của kho đang chọn' : ''}</h3>
+      <div className="toolbar"><label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label><label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label></div>
+      <ErrorBox error={error} />
+      {sel && <StockDocDetail doc={sel} {...refs} />}
+      <div className="scroll"><table className="grid">
+        <thead><tr><th>Ngày</th><th>Số</th><th>Loại</th><th>Kho</th><th>Diễn giải</th><th>Trạng thái</th></tr></thead>
+        <tbody>{shown.map(d => <tr key={d.id} className={d.id === openId ? 'selected' : ''} style={{ cursor: 'pointer' }} onClick={() => setOpenId(x => (x === d.id ? '' : d.id))}>
+          <td>{formatDate(d.postingDate)}</td><td>{d.number}</td><td>{TYPE_VI[d.type]}</td><td>{refs.warehouses.find(w => w.id === d.warehouseId)?.code}</td><td>{d.description}</td><td><span className={`badge ${d.status}`}>{STATUS_VI[d.status] ?? d.status}</span></td></tr>)}
+          {value && shown.length === 0 && <tr><td colSpan={6} className="muted">Không có phiếu kiểm kê trong khoảng ngày đã chọn.</td></tr>}
+          {value && all.length < value.total && <tr><td colSpan={6} className="muted">Đã tải {all.length}/{value.total} phiếu. <button disabled={busy} onClick={more}>Tải thêm</button></td></tr>}</tbody>
+      </table></div>
+    </section>
+  )
+}
+
 /**
  * Kiểm kê kho: tồn sổ sách theo ngày ↔ số lượng thực tế; chênh lệch sinh phiếu nhập (thừa, nhập giá trị) và phiếu xuất (thiếu, hệ thống tính giá)
  * ở trạng thái Nháp, TK đối ứng do người dùng chọn (không tự gán tài khoản xử lý chênh lệch).
@@ -431,6 +459,7 @@ function StockCount() {
         </div>
         <p className="muted">Chỉ các dòng đã nhập số thực tế mới được xử lý. Phiếu ở trạng thái Nháp; hệ thống không tự chọn tài khoản xử lý chênh lệch — chị chọn theo quyết định của hội đồng kiểm kê.</p>
       </div>}
+      <PastCounts warehouseId={warehouseId} warehouses={warehouses} items={items} accounts={accounts} reload={info} />
       {rows && printing && <PrintJob onDone={() => setPrinting(false)}>
         <div><b><PrintCompany /></b></div>
         <h1>BIÊN BẢN KIỂM KÊ KHO</h1>

@@ -89,10 +89,11 @@ public static class InventoryEndpoints
         });
         // Phân trang phía máy chủ (mới nhất trước) kèm tổng số và cờ còn thêm: giao diện tải được MỌI phiếu, không bị cắt 1000 như danh sách cũ.
         api.MapGet("/stock-documents/page", async (HttpContext http, HakDbContext db, DateOnly? from, DateOnly? to, int? skip, int? take,
-            StockDocumentType? type, StockDocumentStatus? status, Guid? partnerId) =>
+            StockDocumentType? type, StockDocumentStatus? status, Guid? partnerId, bool? counted) =>
         {
             var ctx = await http.SessionAsync(); ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
             var q = db.StockDocuments.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId);
+            if (counted == true) q = q.Where(d => d.Description.StartsWith(StockService.CountDescription));   // phiếu điều chỉnh kiểm kê
             if (from is not null) q = q.Where(d => d.PostingDate >= from);
             if (to is not null) q = q.Where(d => d.PostingDate <= to);
             if (type is not null) q = q.Where(d => d.Type == type);

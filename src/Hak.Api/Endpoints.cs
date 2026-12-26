@@ -205,7 +205,7 @@ public static class Endpoints
         // ---- vouchers (Accounting Engine) ----
         // Paged list: filters by date, status, type, account and text (number / description); total is the full match count.
         api.MapGet("/vouchers", async (HttpContext http, HakDbContext db, DateOnly? from, DateOnly? to, string? status, string? type,
-            Guid? accountId, string? text, int? skip, int? take) =>
+            Guid? accountId, string? text, int? skip, int? take, string? madeBy, bool? newest) =>
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
             var q = db.Vouchers.AsNoTracking().Where(v => v.CompanyId == ctx.CompanyId);
@@ -213,7 +213,9 @@ public static class Endpoints
             if (to is not null) q = q.Where(v => v.PostingDate <= to);
             var statuses = QueryLists.Enums<VoucherStatus>(status);   // một hoặc nhiều trạng thái: "Submitted,Approved"
             if (statuses.Count > 0) q = q.Where(v => statuses.Contains(v.Status));
-            if (!string.IsNullOrWhiteSpace(type)) q = q.Where(v => v.VoucherType == type);
+            var types = QueryLists.Parts(type);   // một hoặc nhiều loại: "CR,CP"
+            if (types.Length > 0) q = q.Where(v => types.Contains(v.VoucherType));
+            if (!string.IsNullOrWhiteSpace(madeBy)) q = VoucherSearch.MadeBy(db, q, madeBy);
             if (accountId is not null) q = q.Where(v => v.Lines.Any(l => l.AccountId == accountId));
             var size = Math.Clamp(take ?? 200, 1, 1000);
             var offset = Math.Max(skip ?? 0, 0);
@@ -222,6 +224,7 @@ public static class Endpoints
             if (words.Length > 0)
             {
                 var hits = await VoucherSearch.FindIdsAsync(q, words);   // tìm không phân biệt dấu; chỉ đọc đủ dòng của trang cần xem
+                if (newest == true) hits.Reverse();
                 total = hits.Count;
                 var ids = hits.Skip(offset).Take(size).ToList();
                 var rows = await db.Vouchers.AsNoTracking().Include(v => v.Lines).Where(v => ids.Contains(v.Id)).ToDictionaryAsync(v => v.Id);
@@ -230,7 +233,8 @@ public static class Endpoints
             else
             {
                 total = await q.CountAsync();
-                page = await q.Include(v => v.Lines).OrderBy(v => v.PostingDate).ThenBy(v => v.Number).Skip(offset).Take(size).ToListAsync();
+                var sorted = newest == true ? q.OrderByDescending(v => v.PostingDate).ThenByDescending(v => v.Number) : q.OrderBy(v => v.PostingDate).ThenBy(v => v.Number);
+                page = await sorted.Include(v => v.Lines).Skip(offset).Take(size).ToListAsync();
             }
             return Results.Ok(new { items = page.Select(VoucherDto.From), total, skip = offset, take = size });
         });
