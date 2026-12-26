@@ -28,8 +28,9 @@ export function useFormShortcuts({ save, addLine, close, busy, off }: { save: ()
     const listen = (e: KeyboardEvent) => {
       const s = shortcutOf(e, e.target instanceof HTMLElement ? e.target.tagName : '', !!document.querySelector('[role=dialog]'))
       if (s === 'add' || isSaveKey(e)) e.preventDefault()   // không để trình duyệt mở hộp lưu trang, kể cả khi form chưa lưu được
-      // Ô đang gõ có thể vừa chốt giá trị trong chính lần bấm phím này: đợi form nhận xong rồi mới lưu.
-      if (s) setTimeout(() => run(s))
+      // Thêm dòng thì làm ngay. Lưu và đóng phải đợi, vì ô đang gõ có thể vừa chốt giá trị trong chính lần bấm phím này.
+      if (s === 'add') run(s)
+      else if (s) setTimeout(() => run(s))
     }
     window.addEventListener('keydown', listen)
     return () => window.removeEventListener('keydown', listen)

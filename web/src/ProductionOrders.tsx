@@ -295,7 +295,7 @@ function Master() {
     act('Đã lưu tổ xưởng.', async () => { await post('/production/work-centers', { id: m.centers.find(c => c.code === wc.code)?.id ?? null, code: wc.code, name: wc.name, laborRatePerHour: l, overheadRatePerHour: o, isActive: true }); showCenter(blankCenter()) })
   }
   const setLine = (i: number, p: Partial<BomLine>) => setLines(lines.map((x, j) => (j === i ? { ...x, ...p } : x)))
-  const addLine = () => setLines([...lines, blankLine()])
+  const addLine = () => setLines(ls => [...ls, blankLine()])
   // Hai khung trên cùng màn: Ctrl+S và Esc tác động lên khung đang nhập dở, định mức trước.
   useFormShortcuts({ busy, addLine, save: () => { if (bomDirty) saveBom(); else if (wcDirty) saveCenter() },
     close: async () => { if ((bomDirty || wcDirty) && await confirmDiscard(true)) { if (bomDirty) show('', [blankLine()], ''); else showCenter(blankCenter()) } } })
