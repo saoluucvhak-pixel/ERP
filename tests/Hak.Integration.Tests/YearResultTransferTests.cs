@@ -1,4 +1,6 @@
 using Hak.Application.Rules;
+using Hak.Application.Setup;
+using Hak.Application.Tax;
 using Hak.Domain.Common;
 using Hak.Domain.Vouchers;
 using Microsoft.EntityFrameworkCore;
@@ -43,6 +45,13 @@ public class YearResultTransferTests
         public async Task<Voucher> DraftAsync() => await Transfer.GenerateAsync(H.Preparer, Year, (await SeeAsync()).Fingerprint);
         public async Task PostAsync(Voucher v) { await S.Engine.SubmitAsync(H.Preparer, v.Id); await S.Engine.ApproveAsync(H.Approver, v.Id); await S.Engine.PostAsync(H.Approver, v.Id); }
         public Task<decimal> BalanceAsync(string code, DateOnly at) => S.Ledger.AccountBalanceAsync(H.Auditor, X.Accounts[code], at);
+        /// <summary>Mục chuyển lãi, lỗ năm trước trên bảng kiểm của tháng thứ <paramref name="month"/>; null = không có mục này.</summary>
+        public async Task<CloseCheckItem?> CheckAsync(int month, int year = 2027)
+        {
+            var id = await S.Db.AccountingPeriods.Where(p => p.CompanyId == H.CompanyId && p.StartDate == new DateOnly(year, month, 1)).Select(p => p.Id).SingleAsync();
+            return (await Checklist.ForPeriodAsync(H.Approver, id)).Items.SingleOrDefault(i => i.Code == "YEAR_RESULT");
+        }
+        public PeriodCloseChecklistService Checklist => new(S.Db, S.Stock, S.Settlement, S.Assets, S.Loans, new Hak.Application.Trade.InvoiceService(S.Db, S.Engine, S.Stock, S.Audit, H.Clock), S.Setup, new VatOffsetService(S.Db, S.Engine), S.Audit);
         public void Dispose() { S.Dispose(); H.Dispose(); }
     }
 
@@ -197,5 +206,52 @@ public class YearResultTransferTests
         await b.S.Setup.LockPeriodAsync(b.H.Approver, await b.S.Db.AccountingPeriods.Where(p => p.CompanyId == b.H.CompanyId && p.StartDate == First).Select(p => p.Id).SingleAsync());
         Assert.Equal("FirstPeriodLocked", (await b.SeeAsync()).State);
         Assert.Equal(ErrorCodes.PeriodLocked, await CodeOf(() => b.DraftAsync()));
+    }
+
+    [Fact]
+    public async Task Checklist_AsksForTheTransfer_WhenClosingTheFirstAndTheLastPeriodOfTheYear()
+    {
+        using var b = await Books.CreateAsync(120 * M);
+        Assert.Equal("Confirm", (await b.CheckAsync(1))!.Severity);                       // năm trước chưa khóa hết
+        await b.LockAsync();
+        var item = (await b.CheckAsync(1))!;
+        Assert.Equal(("Confirm", 1, (decimal?)(120 * M), "periods"), (item.Severity, item.Count, item.Amount, item.Screen));
+        Assert.Contains("Chưa lập chứng từ chuyển", item.Detail);
+        Assert.Null(await b.CheckAsync(2));                                                // giữa năm không nhắc lại
+        Assert.Equal("Confirm", (await b.CheckAsync(12))!.Severity);
+
+        var january = await b.S.Db.AccountingPeriods.Where(p => p.CompanyId == b.H.CompanyId && p.StartDate == First).Select(p => p.Id).SingleAsync();
+        var others = (await b.Checklist.ForPeriodAsync(b.H.Approver, january)).Items.Where(i => i.Severity == "Confirm" && i.Code != "YEAR_RESULT").Select(i => new CloseConfirmation(i.Code, "Thử")).ToList();
+        Assert.Equal(ErrorCodes.ReasonRequired, await CodeOf(() => b.Checklist.LockCheckedAsync(b.H.Approver, january, others)));
+
+        var draft = await b.DraftAsync();
+        Assert.Contains(draft.Number, (await b.CheckAsync(1))!.Detail);
+        Assert.Equal("Confirm", (await b.CheckAsync(1))!.Severity);
+        await b.PostAsync(draft);
+        item = (await b.CheckAsync(1))!;
+        Assert.Equal(("Ok", 0), (item.Severity, item.Count));
+        Assert.Equal("Ok", (await b.CheckAsync(12))!.Severity);
+        await b.Checklist.LockCheckedAsync(b.H.Approver, january, others);
+    }
+
+    [Fact]
+    public async Task Checklist_AfterTheFirstPeriodWasLockedWithoutTheTransfer_StillAsksAtTheYearEnd()
+    {
+        using var b = await Books.CreateAsync(-30 * M);
+        await b.LockAsync();
+        var january = await b.S.Db.AccountingPeriods.Where(p => p.CompanyId == b.H.CompanyId && p.StartDate == First).Select(p => p.Id).SingleAsync();
+        await b.S.Setup.LockPeriodAsync(b.H.Approver, january);
+        var item = (await b.CheckAsync(12))!;
+        Assert.Equal(("Confirm", (decimal?)(-30 * M)), (item.Severity, item.Amount));
+        Assert.Contains("Mở lại kỳ", item.Detail);
+    }
+
+    [Fact]
+    public async Task Checklist_WithNothingToTransfer_HasNoSuchItem()
+    {
+        using var b = await Books.CreateAsync(0);
+        Assert.Null(await b.CheckAsync(1));
+        Assert.Null(await b.CheckAsync(12));
+        Assert.Null(await b.CheckAsync(1, 2026));
     }
 }

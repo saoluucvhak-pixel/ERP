@@ -151,6 +151,8 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
             _ => (false, $"Chứng từ {cls.VoucherNumber} chưa ghi sổ."),
         };
         Add("CLOSING_VOUCHER", Sev(!closingOk, "Confirm"), "Chứng từ kết chuyển cuối kỳ đã ghi sổ", closingOk ? 0 : 1, closingOk ? null : cls.Residual, closingText, "periods");
+        if (await Hak.Application.Rules.YearResultTransferService.CheckAsync(db, p) is { } yearResult)
+            Add("YEAR_RESULT", Sev(!yearResult.Done, "Confirm"), "Lãi, lỗ năm trước đã chuyển sang lũy kế (4212 sang 4211)", yearResult.Done ? 0 : 1, yearResult.Done ? null : yearResult.Balance, yearResult.Message, "periods");
 
         var blocking = items.Count(i => i.Severity == "Blocking");
         return new PeriodCloseChecklist(p.Id, p.PeriodNo, periodStart, periodEnd, p.Status.ToString(), blocking == 0 && p.Status == PeriodStatus.Open, items, Fingerprint(items));

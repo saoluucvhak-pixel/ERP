@@ -40,6 +40,12 @@ test('Chuyển lãi năm trước 4212 sang 4211: chờ khóa hết năm trướ
     await two('POST', `/periods/${p.id}/lock`, { confirmations: list.items.filter(i => i.severity === 'Confirm').map(i => ({ code: i.code, reason: 'Dữ liệu thử' })), fingerprint: list.fingerprint })
   }
   await page.getByRole('button', { name: 'Tải lại' }).click()
+  // Khóa kỳ đầu năm mà chưa chuyển thì bảng kiểm hỏi lý do.
+  const item = page.locator('tr', { hasText: 'Lãi, lỗ năm trước đã chuyển sang lũy kế' }), checkJanuary = () => page.locator('tr', { hasText: '01/01/2026' }).getByRole('button', { name: 'Bảng kiểm và khóa sổ' }).click()
+  await start.waitFor(); await checkJanuary()
+  await item.getByText('Cần xác nhận').waitFor(); await item.getByText('Chưa lập chứng từ chuyển').waitFor()
+  assert.equal(await item.getByRole('button').count(), 0)
+  await item.scrollIntoViewIfNeeded(); await shot(page, 'chuyen-lai-bang-kiem')
   await start.click()
   const box = page.getByRole('dialog')
   await box.getByText('ghi ngày 01/01/2026').waitFor()
@@ -58,6 +64,7 @@ test('Chuyển lãi năm trước 4212 sang 4211: chờ khóa hết năm trướ
   await panel.getByText(`Đã chuyển 123.456.789 bằng ${voucher.number}`).waitFor()
   assert.equal(await start.count(), 0)
   await shot(page, 'chuyen-lai-da-xong')
+  await checkJanuary(); await item.getByText('Đạt', { exact: true }).waitFor()
   await panel.getByRole('button', { name: `Mở ${voucher.number}` }).click()
   await visible(page, `text=${voucher.number}`)
 })

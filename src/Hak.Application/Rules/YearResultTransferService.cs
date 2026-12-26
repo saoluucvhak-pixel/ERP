@@ -121,6 +121,19 @@ public sealed class YearResultTransferService(HakDbContext db, AccountingEngine 
             errors.Add(new(ErrorCodes.ClosingOutOfDate, $"Chứng từ {v.Number} không còn khớp số dư đầu năm {year.Code}. Hủy nháp và lập lại ở màn Kỳ kế toán."));
     }
 
+    /// <summary>
+    /// Tình trạng cho bảng kiểm đóng kỳ. Chỉ hỏi ở kỳ đầu năm (chứng từ ghi ngày đầu năm nên phải có trước khi khóa kỳ này) và kỳ cuối năm (trước khi lãi, lỗ năm mới vào cùng tài khoản).
+    /// null = kỳ khác, hoặc không có gì phải chuyển, hoặc công ty không tách hai tài khoản.
+    /// </summary>
+    internal static async Task<(bool Done, decimal Balance, string Message)?> CheckAsync(HakDbContext db, AccountingPeriod period)
+    {
+        var year = await db.FiscalYears.AsNoTracking().FirstAsync(y => y.Id == period.FiscalYearId);
+        if (period.StartDate > year.StartDate && period.EndDate < year.EndDate) return null;
+        var plan = await PlanAsync(db, year, null);
+        if (plan.State == YearResultState.Nothing || (plan.State == YearResultState.NotConfigured && plan.Balance == 0)) return null;
+        return (plan.State == YearResultState.Done, plan.Balance, plan.State == YearResultState.Ready ? $"{plan.Message} Chưa lập chứng từ chuyển: lập ở khung phía trên của màn Kỳ kế toán." : plan.Message);
+    }
+
     private static string Key(VoucherLineInput l) => $"{l.AccountId}|{l.PartnerId}|{(int)l.Side}|{l.Amount:0.0000}";
     private static string Description(Plan p) => $"Chuyển {(p.Balance < 0 ? "lỗ" : "lãi")} năm trước sang lũy kế đến cuối năm trước{(p.Previous is { } y ? $" ({y.Code})" : "")}";
     private static decimal Signed(Side side, decimal amount) => (int)side * amount;
