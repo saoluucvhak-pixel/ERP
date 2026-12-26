@@ -1,5 +1,5 @@
 /** Đọc bảng dán từ Excel thành dòng chứng từ, xem trước từng ô trước khi đưa vào biểu mẫu. Không tự lưu, không tự ghi sổ. */
-import { ambiguousChoices, formatMoney, optionalRate, parseMoney } from './money.ts'
+import { ambiguousChoices, cleanTyped, formatMoney, optionalRate, parseMoney } from './money.ts'
 import { headerKey, parseCsv } from './sheetread.ts'
 
 export interface PasteColumn {
@@ -15,7 +15,8 @@ export type DotMeaning = 'thousand' | 'decimal'
 export interface PasteRow { no: number; cells: Record<string, PasteCell>; error: boolean }
 
 export function readCell(c: PasteColumn, raw: string, dots?: DotMeaning): PasteCell {
-  const text = raw.trim()
+  // Cột chữ chỉ bỏ khoảng trắng lạ, giữ nguyên dấu trừ của nội dung; cột số và mã đổi cả dấu trừ.
+  const text = (c.kind === 'text' ? raw.replace(/[\u00a0\u2007\u202f]/g, ' ') : cleanTyped(raw)).trim()
   if (/^[=@]/.test(text)) return { text, value: '', error: 'là công thức, hãy dán giá trị' }
   if (!text) return c.optional || c.kind === 'rate' ? { text, value: '' } : { text, value: '', error: 'đang trống' }
   if (c.kind === 'code') {

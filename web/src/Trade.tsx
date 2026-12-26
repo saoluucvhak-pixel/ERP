@@ -11,14 +11,17 @@ import { mergeById } from './mergeById'
 import { useListIntent, useOpenTarget, useSourceRef, focusRowProps } from './opentarget'
 import { usePermission } from './perms'
 import { changeSource, dropForeignSources, emptyLine, lineInput, pastedLines, sourceCandidates, sourceCode, type Candidate, type InvoiceSource, type LineDraft, type ServiceSource } from './invoiceLines'
-import { addMoney, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
+import { addMoney, formatDate, formatMoney, optionalDays, parseMoney, parseRate, today } from './money'
 import { Who } from './approval'
 import { QtyInput } from './QtyInput'
+import { ItemSelect } from './ItemSelect'
+import { MoneyInput, PriceInput } from './MoneyInput'
+import { useFormShortcuts } from './shortcuts'
 import { enterMoves } from './enternav'
 import { Uninvoiced } from './Uninvoiced'
 import { AdjustDraft } from './AdjustDraft'
 import { PasteLines } from './PasteLines'
-import { confirmInvoiceNotDuplicate } from './suspects'
+import { confirmAdjustmentNotDuplicate, confirmInvoiceNotDuplicate } from './suspects'
 import type { PasteColumn, PasteRow } from './pastetable'
 
 /** Dòng hóa đơn gốc và các dòng phiếu trả hàng chưa dùng, do máy chủ ghép (GET /invoices/{id}/return-options). */
@@ -186,7 +189,7 @@ export function TradeView() {
     const body = {
       kind, partnerId: head.partnerId, awaitIssue: kind === 'Sales' && einv && awaitIssue, invoiceSeries: awaitIssue ? '' : head.series, invoiceNo: awaitIssue ? '' : head.no, invoiceDate: head.invoiceDate, postingDate: head.postingDate,
       dueDate: head.dueDate || null, currency: head.currency || null, exchangeRate: rate, description: head.description,
-      paymentDiscountPercent: discPct, paymentDiscountDays: head.discDays.trim() ? Number(head.discDays) : null,
+      paymentDiscountPercent: discPct, paymentDiscountDays: optionalDays(head.discDays, 'Số ngày chiết khấu thanh toán'),
       partnerOverrideReason: override ? overrideReason.trim() || null : null,
       lines: lines.map((l, i) => lineInput(l, i, lines, candidates)),
     }
@@ -200,6 +203,9 @@ export function TradeView() {
       await load()
     } catch (e) { setError(e) }
   })
+  const stop = async () => { if ((editing || dirty) && await confirmDiscard(dirty)) { reset(); setInfo('') } }
+  const addLine = () => setLines(ls => [...ls, emptyLine()])
+  useFormShortcuts({ save, addLine, close: stop, busy, off: !!adjusting })   // đang mở khung điều chỉnh thì phím tắt thuộc về khung đó
   const act = (fn: () => Promise<unknown>, msg: string, needs?: string) => run(async () => { await fn(); setInfo(msg); await load() }, { exclusive: true, needs })
 
   return (
@@ -218,7 +224,7 @@ export function TradeView() {
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       <div className="panel" ref={form} onKeyDown={enterMoves}>
-        {editing && <div className="toolbar"><strong>Đang sửa hóa đơn nháp {editing.number}{editing.replaces ? ' (thay thế hóa đơn đã phát hành)' : ''}</strong><button disabled={busy} onClick={async () => { if (await confirmDiscard(dirty)) { reset(); setInfo('') } }}>Thôi sửa</button></div>}
+        {editing && <div className="toolbar"><strong>Đang sửa hóa đơn nháp {editing.number}{editing.replaces ? ' (thay thế hóa đơn đã phát hành)' : ''}</strong><button disabled={busy} onClick={stop}>Thôi sửa</button></div>}
         <div className="form-row">
           <label>{kind === 'Sales' ? 'Khách hàng' : 'Nhà cung cấp'}<PartnerSelect partners={partners} value={head.partnerId} onChange={pickPartner} /></label>
           {kind === 'Sales' && einv && <label title="Ký hiệu và số hóa đơn do nhà cung cấp hóa đơn điện tử cấp khi bấm Phát hành; hóa đơn tự ghi sổ sau khi cơ quan thuế chấp nhận."><input type="checkbox" checked={awaitIssue} onChange={e => setAwaitIssue(e.target.checked)} /> Lấy số từ nhà cung cấp HĐĐT</label>}
@@ -228,7 +234,7 @@ export function TradeView() {
           <label>Ngày hạch toán<input type="date" value={head.postingDate} onChange={e => setHead(h => ({ ...h, postingDate: e.target.value }))} /></label>
           <label>Hạn thanh toán<input type="date" value={head.dueDate} onChange={e => setHead(h => ({ ...h, dueDate: e.target.value }))} /></label>
           <label title="Chiết khấu thanh toán: giảm P% tiền hàng nếu trả đủ trong N ngày kể từ ngày hóa đơn. Để trống thì lấy theo điều khoản của đối tượng.">CK thanh toán %<QtyInput className="num" size={5} value={head.discPct} onChange={e => setHead(h => ({ ...h, discPct: e.target.value }))} placeholder="vd 2" /></label>
-          <label>trong (ngày)<input className="num" size={4} inputMode="numeric" value={head.discDays} onChange={e => setHead(h => ({ ...h, discDays: e.target.value.replace(/\D/g, '') }))} placeholder="vd 10" /></label>
+          <label>trong (ngày)<input className="num" size={4} inputMode="numeric" value={head.discDays} onChange={e => setHead(h => ({ ...h, discDays: e.target.value }))} placeholder="vd 10" /></label>
           <label>Nguyên tệ<select value={head.currency} onChange={e => pickCurrency(e.target.value)}><option value="">VND</option><option>USD</option><option>EUR</option><option>CNY</option><option>JPY</option></select></label>
           {head.currency && <label>Tỷ giá<QtyInput className="num" value={head.rate} onChange={e => setHead(h => ({ ...h, rate: e.target.value }))} /></label>}
           <label style={{ flex: 1, minWidth: 200 }}>Diễn giải<input value={head.description} onChange={e => setHead(h => ({ ...h, description: e.target.value }))} /></label>
@@ -240,19 +246,17 @@ export function TradeView() {
             const options = candidates.filter(x => x.key === l.candidate || (!lines.some(o => o.candidate === x.key) && (override || !head.partnerId || !x.partnerId || x.partnerId === head.partnerId)))
             return (
             <tr key={i}><td>{i + 1}</td>
-              <td><select aria-label="Dòng phiếu kho" disabled={busy} title={busy ? 'Đang tải lại số còn lại của các nguồn' : undefined} value={l.candidate} onChange={e => pickSource(i, e.target.value)} style={{ maxWidth: 420 }}>
-                <option value="">— dịch vụ / không gắn phiếu kho —</option>
-                {l.candidate && !c && <option value={l.candidate}>Nguồn không còn lập được — chọn lại</option>}
-                {options.map(x => <option key={x.key} value={x.key}>{x.label}</option>)}</select>
+              <td><ItemSelect ariaLabel="Dòng phiếu kho" disabled={busy} title={busy ? 'Đang tải lại số còn lại của các nguồn' : undefined} width={300} empty="— dịch vụ / không gắn phiếu kho —" value={l.candidate} onChange={key => pickSource(i, key)}
+                items={[...(l.candidate && !c ? [{ id: l.candidate, code: '', name: '', label: 'Nguồn không còn lập được, chọn lại' }] : []), ...options.map(x => ({ id: x.key, code: sourceCode(x), name: x.label, label: x.label }))]} />
                 {l.candidate && !c && <div className="msg error">Nguồn đã chọn không còn lập được hóa đơn.</div>}
                 {notes[i] && c && <div className="muted">{notes[i]}</div>}</td>
               <td><select aria-label="Tính giá theo" value={l.basis} disabled={!stock?.canUseBdmt} title={stock?.tracksDryness && !stock.canUseBdmt ? 'BDMT chỉ dùng khi dòng có kết quả đo đang hiệu lực và chưa lập hóa đơn phần nào' : undefined} onChange={e => upd(i, { basis: e.target.value as LineDraft['basis'], ...(e.target.value === 'Bdmt' && stock ? { qty: formatMoney(stock.quantity) } : {}) })}>
                 {stock?.canUseBdmt && <option value="Bdmt">BDMT ({formatMoney(stock.bdmt)})</option>}<option value="Quantity">Số lượng (MT/ĐVT)</option></select></td>
               <td><QtyInput className="num" aria-label="Số lượng" size={6} disabled={!!stock && (!stock.canSplit || l.basis === 'Bdmt')} title={stock && !stock.canSplit ? 'Phiếu nhập còn nháp: hóa đơn phải bao trọn dòng. Ghi sổ phiếu trước thì lập từng phần được' : undefined} value={l.qty} onChange={e => upd(i, { qty: e.target.value })} /></td>
               <td>{(!l.candidate) && <AccountSelect accounts={accounts} value={l.accountId} onChange={v => upd(i, { accountId: v })} ariaLabel="TK" />}</td>
-              <td><QtyInput className="num" aria-label="Đơn giá" size={10} ask={!!head.currency} value={l.price} onChange={e => upd(i, { price: e.target.value })} /></td>
+              <td><PriceInput aria-label="Đơn giá" size={10} currency={head.currency} value={l.price} onChange={e => upd(i, { price: e.target.value })} /></td>
               <td><QtyInput className="num" aria-label="Chiết khấu %" size={4} value={l.discPct} placeholder="theo đơn" disabled={!!l.discAmt.trim()} onChange={e => upd(i, { discPct: e.target.value })} /></td>
-              <td><input className="num" aria-label="Chiết khấu số tiền" size={8} value={l.discAmt} disabled={!!l.discPct.trim()} onChange={e => upd(i, { discAmt: e.target.value })} /></td>
+              <td><MoneyInput aria-label="Chiết khấu số tiền" size={8} value={l.discAmt} disabled={!!l.discPct.trim()} onChange={e => upd(i, { discAmt: e.target.value })} /></td>
               <td><QtyInput className="num" aria-label="Thuế suất" size={4} value={l.vat} placeholder="KCT" onChange={e => upd(i, { vat: e.target.value })} /></td>
               <td><input aria-label="Diễn giải dòng" value={l.description} onChange={e => upd(i, { description: e.target.value })} /></td>
               <td><button aria-label="Xóa dòng" onClick={() => { setLines(ls => ls.filter((_, j) => j !== i)); setNotes({}) }}>✕</button></td></tr>) })}
@@ -261,10 +265,10 @@ export function TradeView() {
         {canOverride && <div className="form-row"><label title="Ngoại lệ có quyền: lập hóa đơn cho đối tượng khác với đối tượng ghi trên phiếu kho; lý do được ghi nhật ký."><input type="checkbox" checked={override} onChange={e => setOverride(e.target.checked)} /> Lấy phiếu của đối tượng khác</label>
           {override && <label style={{ flex: 1, minWidth: 240 }}>Lý do<input value={overrideReason} onChange={e => setOverrideReason(e.target.value)} placeholder="vd khách đổi pháp nhân, công văn số…" /></label>}</div>}
         <div className="toolbar" style={{ marginTop: 8 }}>
-          <button onClick={() => setLines(ls => [...ls, emptyLine()])}>+ Thêm dòng</button>
+          <button title="Phím tắt Insert" onClick={addLine}>+ Thêm dòng</button>
           <PasteLines columns={pasteColumns} disabled={busy} onAdd={addPasted} onUndo={() => { const u = undo.current; setLines(u.lines); setNotes(u.notes); setHead(h => ({ ...h, partnerId: u.partnerId })) }} />
           <button onClick={() => run(async () => { await loadSources() })} disabled={busy}>Tải lại nguồn</button>
-          <button className="primary" onClick={save} disabled={busy}>{editing ? 'Lưu sửa đổi' : 'Lưu hóa đơn nháp'}</button>
+          <button className="primary" title="Phím tắt Ctrl+S" onClick={save} disabled={busy}>{editing ? 'Lưu sửa đổi' : 'Lưu hóa đơn nháp'}</button>
           <span className="muted">Thành tiền = BDMT (hoặc số lượng) × đơn giá; BDMT lấy từ kết quả đo/chứng thư hiệu lực của dòng phiếu kho.</span>
         </div>
       </div>
@@ -278,7 +282,7 @@ export function TradeView() {
         <p className="muted">Để trống = giữ nguyên dòng của hóa đơn gốc. Nhập đơn giá mới ở dòng cần sửa. Hóa đơn gốc vẫn có hiệu lực cho tới khi hóa đơn thay thế được cơ quan thuế chấp nhận.</p>
         <table className="grid"><thead><tr><th>Dòng</th><th className="num">Đơn giá cũ</th><th className="num">Đơn giá mới</th></tr></thead>
           <tbody>{(replacing.inv.lines ?? []).map(l => <tr key={l.lineNo}><td>{l.lineNo}</td><td className="num">{formatMoney(l.unitPrice)}</td>
-            <td><QtyInput className="num" aria-label={`Đơn giá mới dòng ${l.lineNo}`} ask={!!replacing.inv.currency} value={replacing.prices[l.lineNo] ?? ''} onChange={e => setReplacing({ ...replacing, prices: { ...replacing.prices, [l.lineNo]: e.target.value } })} /></td></tr>)}</tbody></table>
+            <td><PriceInput aria-label={`Đơn giá mới dòng ${l.lineNo}`} currency={replacing.inv.currency} value={replacing.prices[l.lineNo] ?? ''} onChange={e => setReplacing({ ...replacing, prices: { ...replacing.prices, [l.lineNo]: e.target.value } })} /></td></tr>)}</tbody></table>
       </Modal>}
       {fixing && <AdjustDraft key={fixing.id} id={fixing.id} onDone={msg => { setFixing(null); if (msg) { setInfo(msg); run(load) } }} />}
       {adjusting && <Adjust invoice={adjusting} onDone={msg => { setAdjusting(null); if (msg) setInfo(msg); load() }} />}
@@ -349,7 +353,7 @@ function Adjust({ invoice, onDone }: { invoice: Invoice; onDone: (msg?: string) 
   const [stockKey, setStockKey] = useState('')   // "phiếu:dòng" — luôn là một cặp, không suy ra dòng 1
   const [msg, setMsg] = useState('')
   const { busy, error, setError, run } = useAction()
-  useUnsavedWhenChanged([purpose, qty, amount, no, stockKey])
+  const dirty = useUnsavedWhenChanged([purpose, qty, amount, no, stockKey])
   const loadOptions = useCallback(async () => { const o = await get<ReturnLine[]>(`/invoices/${invoice.id}/return-options`); setOptions(o); return o }, [invoice.id])
   useEffect(() => { run(async () => { const o = await loadOptions(); if (o.length === 1) setLineNo(o[0].lineNo) }) }, [run, loadOptions])
   const line = options?.find(o => o.lineNo === lineNo)
@@ -376,16 +380,21 @@ function Adjust({ invoice, onDone }: { invoice: Invoice; onDone: (msg?: string) 
     const payload = purpose === 'Return'
       ? { originalLineNo: line.lineNo, returnReceiptId: stock!.documentId, returnReceiptLineNo: stock!.lineNo, amount: null, description: null }
       : { originalLineNo: line.lineNo, returnReceiptId: null, returnReceiptLineNo: null, amount: amt, description: null }
-    const inv = await post<{ number: string; total: string; vat: string }>('/invoices/adjustments', {
+    const body = {
       originalInvoiceId: invoice.id, purpose, discountKind: purpose === 'Discount' ? dkind : null, adjustmentReason: purpose === 'Return' ? 'GoodsReturn' : purpose === 'Discount' && dkind === 'Trade' ? 'CommercialRebate' : reason, invoiceSeries: series, invoiceNo: no, invoiceDate: date, postingDate: date,
       description: `${purpose === 'Discount' && dkind === 'Trade' ? 'chiết khấu thương mại' : PURPOSE_VI[purpose]} theo HĐ ${invoice.invoiceSeries}/${invoice.invoiceNo}`, lines: [payload],
-    })
+    }
+    if (purpose !== 'Return' && !await confirmAdjustmentNotDuplicate(body, invoice.currency)) return
+    const inv = await post<{ number: string; total: string; vat: string }>('/invoices/adjustments', body)
     onDone(`Đã lập ${inv.number} (nháp): ${formatMoney(inv.total)} + thuế ${formatMoney(inv.vat)}. Kiểm tra rồi ghi sổ ở danh sách bên dưới.`)
   })
 
+  const blocked = !line ? 'Chọn dòng của hóa đơn gốc cần điều chỉnh.' : !no ? 'Nhập số hóa đơn điều chỉnh.' : purpose === 'Return' && !stock ? 'Lập và chọn phiếu trả hàng trước khi lập hóa đơn.' : null
+  const close = async () => { if (await confirmDiscard(dirty)) onDone() }
+  useFormShortcuts({ save: () => { if (blocked) setError(new Error(blocked)); else void makeInvoice() }, close, busy })
   return (
     <div className="panel">
-      <div className="toolbar"><strong>Điều chỉnh HĐ {invoice.invoiceSeries}/{invoice.invoiceNo}</strong><button onClick={() => onDone()}>Đóng</button></div>
+      <div className="toolbar"><strong>Điều chỉnh HĐ {invoice.invoiceSeries}/{invoice.invoiceNo}</strong><button disabled={busy} onClick={close}>Đóng</button></div>
       <ErrorBox error={error} />
       {msg && !error && <div className="msg ok">{msg}</div>}
       {options && <div className="scroll"><table className="grid" aria-label="Dòng hóa đơn gốc">
@@ -406,10 +415,10 @@ function Adjust({ invoice, onDone }: { invoice: Invoice; onDone: (msg?: string) 
           <button style={{ alignSelf: 'flex-end' }} disabled={busy || !line || !qty.trim() || line.remaining === '0'} onClick={makeReceipt}>{purchase ? '1. Lập phiếu xuất trả NCC' : '1. Lập phiếu nhập trả lại'}</button>
           <label>{purchase ? 'Dòng phiếu xuất trả' : 'Dòng phiếu nhập trả lại'}<select value={stock ? stockKey : ''} disabled={!line} onChange={e => setStockKey(e.target.value)}><option value="">— chọn —</option>
             {line?.stockLines.map(x => <option key={`${x.documentId}:${x.lineNo}`} value={`${x.documentId}:${x.lineNo}`}>{x.number} dòng {x.lineNo} · {formatDate(x.postingDate)} · {formatMoney(x.quantity)} {line.unit} · kho {x.warehouseCode}{x.forThisLine ? '' : ' · phiếu lập tay'}</option>)}</select></label>
-        </> : <label>Số tiền ({invoice.currency ?? 'VND'})<input className="num" value={amount} onChange={e => setAmount(e.target.value)} /></label>}
+        </> : <label>Số tiền ({invoice.currency ?? 'VND'})<MoneyInput value={amount} onChange={e => setAmount(e.target.value)} /></label>}
         <label>Ký hiệu HĐ<input value={series} onChange={e => setSeries(e.target.value)} /></label>
         <label>Số HĐ điều chỉnh<input value={no} onChange={e => setNo(e.target.value)} /></label>
-        <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy || !line || !no || (purpose === 'Return' && !stock)} onClick={makeInvoice}>{purpose === 'Return' ? '2. ' : ''}Lập HĐ điều chỉnh</button>
+        <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy || !!blocked} onClick={makeInvoice}>{purpose === 'Return' ? '2. ' : ''}Lập HĐ điều chỉnh</button>
       </div>
     </div>
   )

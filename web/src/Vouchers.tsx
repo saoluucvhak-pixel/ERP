@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, put, type Voucher, session } from './api'
 import { askForm, askReversal, askText } from './ask'
 import { remainingSteps, runBatch, splitBatch, unfinished, type BatchDoc, type BatchRow, type BatchStep } from './batch'
@@ -8,6 +8,8 @@ import { CASHFLOW_VI, STATUS_VI, TYPE_VI } from './labels'
 import { useAction, useCatalog } from './hooks'
 import { VoucherPrint } from './DocPrints'
 import { confirmDiscard, useDraftGuard } from './unsaved'
+import { MoneyInput } from './MoneyInput'
+import { useFormShortcuts } from './shortcuts'
 import { useListIntent, useOpenTarget } from './opentarget'
 import { enterMoves } from './enternav'
 import { confirmNotDuplicate } from './suspects'
@@ -318,20 +320,7 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
     onDone()
   })
 
-  // Luôn đọc nội dung mới nhất của form, còn việc nghe phím chỉ gắn một lần khi mở và gỡ khi đóng.
-  const onShortcut = useEffectEvent((e: KeyboardEvent) => {
-    if (e.ctrlKey && e.key.toLowerCase() === 's') e.preventDefault()
-    if (e.defaultPrevented && e.key === 'Escape' || document.querySelector('[role=dialog]')) return   // menu, bộ chọn hoặc hộp thoại đang nằm trên nhận phím trước
-    if (e.ctrlKey && e.key.toLowerCase() === 's') void save()
-    if (e.key === 'Insert') { e.preventDefault(); setLines(ls => [...ls, emptyLine(ls.at(-1)?.side === 'D' ? 'C' : 'D')]) }
-    // Esc chỉ đóng form khi không đang ở ô nhập / danh sách thả xuống (Esc ở đó dùng để đóng danh sách, không để bỏ dữ liệu).
-    if (e.key === 'Escape' && !(e.target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName))) void close()
-  })
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => onShortcut(e)
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  useFormShortcuts({ save: () => save(), addLine: () => setLines(ls => [...ls, emptyLine(ls.at(-1)?.side === 'D' ? 'C' : 'D')]), close, busy })
 
   return (
     <>
@@ -366,9 +355,7 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
                 <td><select value={l.side} onChange={e => update(i, { side: e.target.value as 'D' | 'C' })} aria-label="Nợ/Có"><option value="D">Nợ</option><option value="C">Có</option></select></td>
                 <td><AccountSelect accounts={accounts} value={l.accountId} onChange={id => update(i, { accountId: id })} ariaLabel="Tài khoản" /></td>
                 <td><PartnerSelect partners={partners} value={l.partnerId} onChange={id => update(i, { partnerId: id })} /></td>
-                <td><input className="num" value={l.amount} aria-label="Số tiền" aria-invalid={l.amount !== '' && parsed[i] == null}
-                  onChange={e => update(i, { amount: e.target.value })}
-                  onBlur={() => { const p = parseMoney(l.amount); if (p) update(i, { amount: formatMoney(p) }) }} /></td>
+                <td><MoneyInput value={l.amount} aria-label="Số tiền" aria-invalid={l.amount !== '' && parsed[i] == null} onChange={e => update(i, { amount: e.target.value })} /></td>
                 <td><input value={l.description} onChange={e => update(i, { description: e.target.value })} aria-label="Diễn giải dòng" /></td>
                 <td>{isCash(l.accountId) && <select value={l.cashFlowCode} onChange={e => update(i, { cashFlowCode: e.target.value })} aria-label="Mã luồng tiền">
                   <option value="">Tự động</option>{Object.entries(CASHFLOW_VI).map(([k, v]) => <option key={k} value={k}>{k} – {v}</option>)}</select>}</td>

@@ -14,7 +14,7 @@ export function QtyInput({ value, onChange, onBlur, ask = true, ...rest }: Props
   const pending = value.endsWith(AMBIGUOUS_MARK), shown = pending ? value.slice(0, -AMBIGUOUS_MARK.length) : value
   const choices = pending ? ambiguousChoices(shown) : null
   return <>
-    <input {...rest} value={shown} aria-invalid={pending || undefined} aria-describedby={pending && left ? id : undefined}
+    <input inputMode="decimal" {...rest} value={shown} aria-invalid={pending || undefined} aria-describedby={pending && left ? id : undefined}
       onChange={e => { setLeft(false); const t = e.target.value; onChange({ target: { value: ask && ambiguousChoices(t) ? t + AMBIGUOUS_MARK : t } }) }}
       onBlur={e => { setLeft(true); onBlur?.(e) }} />
     {choices && left && <span id={id} role="alert" className="ambiguous">“{shown}” là số nào?

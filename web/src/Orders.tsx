@@ -20,6 +20,12 @@ import { matchesQuery } from './filter'
 import { OrderFlowPanel, OrderWorklist } from './OrderFlow'
 import { Who } from './approval'
 import { QtyInput } from './QtyInput'
+import { PriceInput } from './MoneyInput'
+import { DraftTotalsLine } from './DraftTotalsLine'
+import { ItemSelect } from './ItemSelect'
+import { draftTotals } from './linetotals'
+import { useFormShortcuts } from './shortcuts'
+import { confirmOrderNotDuplicate } from './suspects'
 import { enterMoves } from './enternav'
 import { PasteLines } from './PasteLines'
 import type { PasteColumn } from './pastetable'
@@ -31,6 +37,7 @@ interface Fulfil { number: string; status: string; lines: FulfilLine[]; invoices
 interface SalesCheck { orderId: string; number: string; partnerName: string; creditLimit: string | null; creditCheckApplied: boolean; creditCheckNote: string | null; currentBalance: string; overdueAmount: string
   orderValue: string; balanceAfter: string; exceedsCredit: boolean; anyShortage: boolean; lines: { lineNo: number; itemCode: string; itemName: string; unit: string; ordered: string; onHand: string; shortfall: string }[] }
 interface ContractRef { id: string; code: string; name: string; kind: string; category: 'Quantity' | 'Value' | 'Standard'; partnerId: string; expirationDate: string; status: string; expired: boolean }
+const typed = (l: OrderLineDraft) => !!(l.itemId || l.qty.trim() || l.price.trim())
 const emptyLine = (): OrderLineDraft => ({ itemId: '', qty: '', basis: 'Bdmt', price: '', vat: '' })
 
 /** Loại tiền và ngày giao dự kiến không có ô trên màn này; giữ lại khi sửa đơn đã có. */
@@ -149,6 +156,7 @@ export function OrdersView() {
       lines: parsed.map(l => ({ itemId: l.itemId, quantity: l.q, unitPrice: l.p, basis: item(l.itemId)?.tracksDryness ? l.basis : 'Quantity', vatRate: l.v, ...keptOf(l) })),
     }
     const was = editing
+    if (!await confirmOrderNotDuplicate(body, was?.id)) return
     const made = was ? await put<{ id: string; number: string }>(`/orders/${was.id}?rowVersion=${was.rowVersion}`, body) : await post<{ id: string; number: string }>('/orders', body)
     setDone({ text: `${was ? 'Đã lưu sửa đổi' : 'Đã lập'} đơn ${made.number} (nháp). ${Who()} có quyền duyệt sẽ xác nhận đơn.` }); setFlowId(made.id)
     if (was) reset()
@@ -156,6 +164,11 @@ export function OrdersView() {
     await load()
   })
 
+  const stop = async () => { if ((editing || dirty) && await confirmDiscard(dirty)) { reset(); setDone(null) } }
+  const addLine = () => setLines(ls => [...ls, emptyLine()])
+  useFormShortcuts({ save, addLine, close: stop, busy })
+  const totals = draftTotals(lines.filter(typed).map(l => { const it = items.find(i => i.id === l.itemId)
+    return { quantity: parseMoney(l.qty), price: parseMoney(l.price), discount: keptOf(l).discountPercent, tax: l.vat.trim() ? parseMoney(l.vat) : '0', unit: it?.unit, unpriced: !!it?.tracksDryness && l.basis === 'Bdmt' } }), head.currency && head.currency !== 'JPY' ? 2 : 0)
   const orderChips: Record<string, (o: Order) => boolean> = { draft: o => o.status === 'Draft', open: o => o.status === 'Confirmed', byContract: o => !!o.contractNo }
   const shownList = list.filter(o => inRange(f, o.orderDate) && (!f.sel.status || o.status === f.sel.status) && (!f.chip || orderChips[f.chip]?.(o))
     && matchesQuery(`${o.number} ${o.orderDate} ${o.contractNo ?? ''} ${o.description} ${partners.find(p => p.id === o.partnerId)?.code ?? ''} ${partners.find(p => p.id === o.partnerId)?.name ?? ''}`, null, f.q))
@@ -174,7 +187,7 @@ export function OrdersView() {
       <ErrorBox error={error} />
       {!error && <DoneMsg done={done} />}
       <div className="panel" ref={form} onKeyDown={enterMoves}>
-        {editing && <div className="toolbar"><strong>Đang sửa đơn nháp {editing.number}</strong><button disabled={busy} onClick={async () => { if (await confirmDiscard(dirty)) { reset(); setDone(null) } }}>Thôi sửa</button></div>}
+        {editing && <div className="toolbar"><strong>Đang sửa đơn nháp {editing.number}</strong><button disabled={busy} onClick={stop}>Thôi sửa</button></div>}
         <div className="form-row">
           <label>{kind === 'Sales' ? 'Khách hàng' : 'Nhà cung cấp'}{contractId ? <input readOnly aria-label="Đối tác theo hợp đồng" value={(p => (p ? `${p.code} – ${p.name}` : ''))(partners.find(p => p.id === head.partnerId))} /> : <PartnerSelect partners={partners} value={head.partnerId} onChange={v => setHead(h => ({ ...h, partnerId: v }))} />}</label>
           <label>Số hợp đồng<input value={head.contractNo} readOnly={!!contractId} title={contractId ? 'Lấy theo hợp đồng đã chọn' : undefined} onChange={e => setHead(h => ({ ...h, contractNo: e.target.value }))} /></label>
@@ -182,24 +195,26 @@ export function OrdersView() {
           <label>Ngày đơn<input type="date" value={head.orderDate} onChange={e => setHead(h => ({ ...h, orderDate: e.target.value }))} /></label>
           <label>Dung sai giao vượt %<QtyInput className="num" size={4} value={head.tolerance} onChange={e => setHead(h => ({ ...h, tolerance: e.target.value }))} /></label>
           <label style={{ flex: 1, minWidth: 200 }}>Diễn giải<input value={head.description} onChange={e => setHead(h => ({ ...h, description: e.target.value }))} /></label>
-          <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy} onClick={save}>{editing ? 'Lưu sửa đổi' : 'Lưu đơn nháp'}</button>
+          <button className="primary" style={{ alignSelf: 'flex-end' }} title="Phím tắt Ctrl+S" disabled={busy} onClick={save}>{editing ? 'Lưu sửa đổi' : 'Lưu đơn nháp'}</button>
         </div>
         <div className="scroll"><table className="grid">
           <thead><tr><th>#</th><th>Vật tư</th><th className="num">Số lượng (ĐVT chính)</th><th>Giá theo</th><th className="num">Đơn giá</th><th className="num">Thuế %</th><th /></tr></thead>
           <tbody>{lines.map((l, i) => (
             <tr key={i}><td>{i + 1}</td>
-              <td><select aria-label="Vật tư" value={l.itemId} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? (contractId ? applyTerm(x, e.target.value, contractLines) : { ...x, itemId: e.target.value }) : x)))}><option value="">— chọn —</option>{(contractId ? items.filter(it => contractLines.length === 0 || contractLines.some(c => c.itemId === it.id)) : choices(items, l.itemId)).map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
+              <td><ItemSelect ariaLabel="Vật tư" items={contractId ? items.filter(it => contractLines.length === 0 || contractLines.some(c => c.itemId === it.id)) : choices(items, l.itemId)} value={l.itemId}
+                onChange={id => setLines(ls => ls.map((x, j) => (j === i ? (contractId ? applyTerm(x, id, contractLines) : { ...x, itemId: id }) : x)))} /></td>
               <td><QtyInput className="num" aria-label="Số lượng" value={l.qty} onChange={e => upd(i, { qty: e.target.value })} />
                 {(t => t && <div className="muted">hợp đồng còn {formatMoney(t.remainingQty)} {t.unit}</div>)(contractLines.find(c => c.itemId === l.itemId))}</td>
               <td><select aria-label="Giá theo" value={items.find(it => it.id === l.itemId)?.tracksDryness ? l.basis : 'Quantity'} disabled={!items.find(it => it.id === l.itemId)?.tracksDryness} onChange={e => upd(i, { basis: e.target.value as OrderLineDraft['basis'] })}><option value="Bdmt">BDMT</option><option value="Quantity">Số lượng</option></select></td>
-              <td><QtyInput className="num" aria-label="Đơn giá" ask={!!head.currency} value={l.price} onChange={e => upd(i, { price: e.target.value })} /></td>
+              <td><PriceInput aria-label="Đơn giá" currency={head.currency} value={l.price} onChange={e => upd(i, { price: e.target.value })} /></td>
               <td><QtyInput className="num" aria-label="Thuế suất" size={4} value={l.vat} placeholder="KCT" onChange={e => upd(i, { vat: e.target.value })} /></td>
               <td><button aria-label="Xóa dòng" onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>✕</button></td></tr>))}
           </tbody>
         </table></div>
-        <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, emptyLine()])}>+ Thêm dòng</button>
-        {!contractId && <PasteLines columns={pasteColumns} disabled={busy} onUndo={() => setLines(undo.current)} onAdd={rows => { undo.current = lines; setLines(ls => [...ls.filter(l => l.itemId || l.qty.trim() || l.price.trim()), ...rows.map(r => ({ ...emptyLine(), itemId: r.cells.item.value, qty: r.cells.qty.value, price: r.cells.price.value, vat: r.cells.vat.value }))]) }} />}
+        <button style={{ marginTop: 8 }} title="Phím tắt Insert" onClick={addLine}>+ Thêm dòng</button>
+        {!contractId && <PasteLines columns={pasteColumns} disabled={busy} onUndo={() => setLines(undo.current)} onAdd={rows => { undo.current = lines; setLines(ls => [...ls.filter(typed), ...rows.map(r => ({ ...emptyLine(), itemId: r.cells.item.value, qty: r.cells.qty.value, price: r.cells.price.value, vat: r.cells.vat.value }))]) }} />}
         {contractId && termsReady && contractLines.length > 0 && <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => setLines(ls => addTerms(ls, contractLines, emptyLine))}>+ Lấy các dòng cam kết còn lại</button>}
+        <DraftTotalsLine totals={totals} currency={head.currency} />
         {problem && <div className="msg error">{problem}</div>}
       </div>
       {flowId && <OrderFlowPanel orderId={flowId} onClose={() => setFlowId(null)} />}

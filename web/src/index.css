@@ -97,6 +97,16 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-si
   .grid tbody tr:nth-child(even) { background: none; }
   input, select { border: 0; background: none; color: #000; appearance: none; }
 }
+/* Ô chọn vật tư có tìm (ItemSelect.tsx): danh sách nằm ngoài vùng cuộn của bảng nên không bị cắt. */
+.item-select { width: 260px; max-width: 100%; text-overflow: ellipsis; }
+.item-list { position: fixed; z-index: 70; margin: 0; padding: 4px; list-style: none; overflow-y: auto; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 28px rgb(0 0 0 / 28%); }
+.item-list li { padding: 5px 8px; border-radius: 4px; cursor: pointer; }
+.item-list li.at { background: var(--hover); outline: 1px solid var(--accent); }
+.item-list li[aria-selected=true] { font-weight: 600; }
+.item-list li.note { cursor: default; color: var(--muted); }
+.item-list li.danger { color: var(--danger); }
+.draft-totals { margin: 8px 0 0; }
+
 /* Modal dialog (common.tsx Modal) */
 .modal-backdrop { position: fixed; inset: 0; background: rgba(10, 14, 20, .45); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px; z-index: 50; overflow: auto; }
 .modal { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; width: min(640px, 100%); box-shadow: 0 10px 30px rgba(0,0,0,.25); }

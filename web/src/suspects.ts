@@ -26,6 +26,14 @@ export async function confirmInvoiceNotDuplicate(body: { currency: string | null
   const q = new URLSearchParams(excludeId ? { excludeId } : {})
   return askSuspects(await post<VoucherSuspect[]>(`/invoices/suspects?${q}`, body), 'Cùng đối tượng, tổng thanh toán và ngày gần nhau:', body.currency ?? undefined)
 }
+/** Hóa đơn điều chỉnh tiền: so hóa đơn gốc, loại điều chỉnh, dòng gốc và số tiền. */
+export const confirmAdjustmentNotDuplicate = async (body: unknown, currency?: string | null) =>
+  askSuspects(await post<VoucherSuspect[]>('/invoices/adjustments/suspects', body), 'Cùng hóa đơn gốc, dòng, số tiền điều chỉnh và ngày gần nhau:', currency ?? undefined)
+/** Đơn hàng: so đối tượng, loại tiền, mặt hàng và giá trị trước thuế (đơn chưa có giá thì so số lượng). */
+export async function confirmOrderNotDuplicate(body: { currency: string | null }, excludeId?: string): Promise<boolean> {
+  const q = new URLSearchParams(excludeId ? { excludeId } : {})
+  return askSuspects(await post<VoucherSuspect[]>(`/orders/suspects?${q}`, body), 'Cùng đối tượng, mặt hàng, giá trị đơn và ngày đơn gần nhau:', body.currency ?? undefined)
+}
 /** Phiếu kho: so loại phiếu, kho, đối tượng, mặt hàng và giá trị (phiếu chưa có tiền thì so số lượng). */
 export async function confirmStockNotDuplicate(body: unknown, excludeId?: string): Promise<boolean> {
   const q = new URLSearchParams(excludeId ? { excludeId } : {})

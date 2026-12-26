@@ -1,9 +1,18 @@
 import { choices } from './active'
 import { AcceptancePlanPanel } from './ContractServicePlan'
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
 import { ErrorBox, PartnerSelect, FlowStrip } from './common'
+import { DraftTotalsLine } from './DraftTotalsLine'
+import { enterMoves } from './enternav'
+import { ItemSelect } from './ItemSelect'
+import { draftTotals } from './linetotals'
+import { MoneyInput } from './MoneyInput'
+import { PasteLines } from './PasteLines'
+import type { PasteColumn } from './pastetable'
+import { useFormShortcuts } from './shortcuts'
+import { confirmDiscard, useOpenGuard } from './unsaved'
 import { useAction, useCatalog } from './hooks'
 import { navStore } from './nav'
 import { useOpenTarget } from './opentarget'
@@ -32,6 +41,8 @@ interface Sched { contractId: string; contractCode: string; kind: Kind; partnerN
 interface Alert { contractId: string; contractCode: string; kind: string; message: string }
 interface ItemRef { id: string; code: string; name: string; unit: string; isService?: boolean }
 interface LineDraft { itemId: string; qty: string; price: string; discount: string; tax: string }
+const emptyLine = (): LineDraft => ({ itemId: '', qty: '', price: '', discount: '', tax: '' })
+const used = (l: LineDraft) => !!(l.itemId || l.qty.trim() || l.price.trim())
 interface MsDraft { name: string; amount: string; date: string }
 
 const STATUS_VI: Record<CStatus, string> = { Draft: 'Nháp', PendingApproval: 'Chờ duyệt', Active: 'Hiệu lực', Completed: 'Đã thanh lý', Cancelled: 'Đã hủy' }
@@ -51,6 +62,7 @@ export function ContractsView() {
   const [view, setView] = useState<View | null>(null)
   const [form, setForm] = useState<{ id: string | null; name: string; category: Row['category']; partnerId: string; effective: string; expiration: string; terms: string; total: string; lines: LineDraft[]; ms: MsDraft[] } | null>(null)
   const [amend, setAmend] = useState<{ summary: string; value: string; expiry: string; qty: Record<string, string> } | null>(null)
+  const formDirty = useOpenGuard(form, form ? form.id ?? 'new' : null), amendDirty = useOpenGuard(amend, amend ? view?.header.id ?? '' : null)
   const [f, pf, cf] = useFilterState('contracts')
   const [info, setInfo] = useState('')
   const { busy, error, run, setError } = useAction()
@@ -69,16 +81,25 @@ export function ContractsView() {
   }), [run, kind])
   useEffect(() => { load() }, [load])
   useEffect(() => { run(async () => setItems(await get<ItemRef[]>('/items'))) }, [run])
-  const open = (id: string) => run(async () => setView(await get<View>(`/contracts/${id}`)))
+  /** Mở hợp đồng khác thì phụ lục đang soạn của hợp đồng trước không còn đúng chỗ: hỏi rồi mới bỏ. */
+  const open = async (id: string) => {
+    if (id !== view?.header.id) { if (!await confirmDiscard(amendDirty)) return; setAmend(null) }
+    run(async () => setView(await get<View>(`/contracts/${id}`)))
+  }
   const openId = useOpenTarget('contract')
-  useEffect(() => { if (openId) open(openId) }, [openId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (openId) run(async () => setView(await get<View>(`/contracts/${openId}`))) }, [openId, run])
   const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load(); if (view) setView(await get<View>(`/contracts/${view.header.id}`)) })
   const ask = (q: string) => askText(q)
   const mine = partners.filter(p => (kind === 'Sales' ? p.isCustomer : p.isSupplier))
-  const blank = () => setForm({ id: null, name: '', category: 'Quantity', partnerId: '', effective: today(), expiration: '', terms: '', total: '', lines: [{ itemId: '', qty: '', price: '', discount: '', tax: '' }], ms: [] })
+  const blank = () => setForm({ id: null, name: '', category: 'Quantity', partnerId: '', effective: today(), expiration: '', terms: '', total: '', lines: [emptyLine()], ms: [] })
+  const closeForm = async () => { if (await confirmDiscard(formDirty)) setForm(null) }
 
   const save = () => {
     if (!form) return
+    if (!form.name.trim() || !form.partnerId || !form.expiration) { setError(new Error('Nhập đủ tên hợp đồng, đối tác và ngày hết hạn rồi lưu.')); return }
+    const noItem = form.lines.findIndex(l => !l.itemId && used(l)), noName = form.ms.findIndex(m => !m.name.trim() && m.amount.trim())
+    if (noItem >= 0) { setError(new Error(`Dòng ${noItem + 1} có số liệu nhưng chưa chọn vật tư.`)); return }
+    if (noName >= 0) { setError(new Error(`Mốc thanh toán ${noName + 1} có số tiền nhưng chưa có tên.`)); return }
     const money = (t: string) => (t.trim() ? parseMoney(t) : '0')
     const lines = form.lines.filter(l => l.itemId).map(l => ({ itemId: l.itemId, committedQty: parseMoney(l.qty), unitPrice: parseMoney(l.price), discountRate: money(l.discount), taxRate: money(l.tax) }))
     const ms = form.ms.filter(m => m.name.trim()).map(m => ({ name: m.name, percentage: null, dueAmount: parseMoney(m.amount), dueDate: m.date }))
@@ -91,6 +112,13 @@ export function ContractsView() {
     lines: v.lines.map(l => ({ itemId: l.itemId, qty: formatMoney(l.committedQty), price: formatMoney(l.unitPrice), discount: l.discountRate === '0' ? '' : formatMoney(l.discountRate), tax: l.taxRate === '0' ? '' : formatMoney(l.taxRate) })), ms: v.milestones.map(m => ({ name: m.name, amount: formatMoney(m.dueAmount), date: m.dueDate })) })
   const setLine = (i: number, p: Partial<LineDraft>) => form && setForm({ ...form, lines: form.lines.map((l, k) => k === i ? { ...l, ...p } : l) })
   const setMs = (i: number, p: Partial<MsDraft>) => form && setForm({ ...form, ms: form.ms.map((m, k) => k === i ? { ...m, ...p } : m) })
+  const addLine = () => setForm(f => f && { ...f, lines: [...f.lines, emptyLine()] })
+  useFormShortcuts({ save, addLine, close: closeForm, busy, off: !form })
+  const undo = useRef<LineDraft[]>([])
+  const pasteColumns = useMemo<PasteColumn[]>(() => [
+    { key: 'item', label: 'Mã vật tư', aliases: ['ma hang', 'vat tu', 'ma'], kind: 'code', codes: items, unique: true }, { key: 'qty', label: 'Số lượng', aliases: ['sl', 'so luong cam ket'], kind: 'quantity' }, { key: 'price', label: 'Đơn giá', aliases: ['gia'], kind: 'money' },
+    { key: 'discount', label: 'Chiết khấu %', aliases: ['chiet khau', 'ck', 'ck %'], kind: 'rate' }, { key: 'tax', label: 'Thuế %', aliases: ['thue suat', 'thue', 'vat'], kind: 'rate' }], [items])
+  const totals = form && draftTotals(form.lines.filter(used).map(l => ({ quantity: parseMoney(l.qty), price: parseMoney(l.price), discount: l.discount.trim() ? parseMoney(l.discount) : '0', tax: l.tax.trim() ? parseMoney(l.tax) : '0', unit: items.find(i => i.id === l.itemId)?.unit })), 4)
   const h = view?.header
   const chipTests: Record<string, (r: Row) => boolean> = {
     expiring: r => r.status === 'Active' && !r.expired && r.daysToExpire <= 60, expired: r => r.expired, nearLimit: r => r.status === 'Active' && Number(r.percentDone ?? 0) >= 90, pending: r => r.status === 'PendingApproval' }
@@ -101,7 +129,7 @@ export function ContractsView() {
     <>
       <div className="toolbar">
         <h2>{kind === 'Sales' ? 'Hợp đồng bán' : 'Hợp đồng mua'}</h2>
-        <button onClick={blank}>+ Lập hợp đồng</button>
+        <button onClick={async () => { if (await confirmDiscard(formDirty)) blank() }}>+ Lập hợp đồng</button>
       </div>
       <FlowStrip steps={[
         { label: 'Dự thảo hợp đồng', journal: false, count: `${rows.filter(r => r.status === 'Draft').length} hợp đồng nháp` },
@@ -114,7 +142,7 @@ export function ContractsView() {
       {info && !error && <div className="msg ok">{info}</div>}
       {alerts.length > 0 && <section className="panel" aria-label="Cảnh báo hợp đồng"><h3>Cảnh báo</h3><ul>{alerts.map((a, i) => <li key={i}><button className="link" onClick={() => open(a.contractId)}>{a.message}</button></li>)}</ul></section>}
 
-      {form && <section className="panel" aria-label="Soạn hợp đồng">
+      {form && <section className="panel" aria-label="Soạn hợp đồng" onKeyDown={enterMoves}>
         <h3>{form.id ? 'Sửa dự thảo hợp đồng' : `Dự thảo hợp đồng ${kind === 'Sales' ? 'bán' : 'mua'}`}</h3>
         <div className="form-row">
           <label>Tên hợp đồng<input aria-label="Tên hợp đồng" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} size={36} /></label>
@@ -122,26 +150,29 @@ export function ContractsView() {
           <label>Loại<select aria-label="Loại hợp đồng" value={form.category} onChange={e => setForm({ ...form, category: e.target.value as Row['category'] })}>{(Object.keys(CATEGORY_VI) as (keyof typeof CATEGORY_VI)[]).map(k => <option key={k} value={k}>{CATEGORY_VI[k]}</option>)}</select></label>
           <label>Hiệu lực từ<input type="date" value={form.effective} onChange={e => setForm({ ...form, effective: e.target.value })} /></label>
           <label>Hết hạn<input type="date" aria-label="Ngày hết hạn" value={form.expiration} onChange={e => setForm({ ...form, expiration: e.target.value })} /></label>
-          {form.category === 'Value' && <label>Tổng giá trị (hạn mức)<input className="num" aria-label="Tổng giá trị hợp đồng" value={form.total} onChange={e => setForm({ ...form, total: e.target.value })} /></label>}
+          {form.category === 'Value' && <label>Tổng giá trị (hạn mức)<MoneyInput aria-label="Tổng giá trị hợp đồng" value={form.total} onChange={e => setForm({ ...form, total: e.target.value })} /></label>}
           <label style={{ flex: 1, minWidth: 220 }}>Điều khoản thanh toán<input value={form.terms} onChange={e => setForm({ ...form, terms: e.target.value })} /></label>
         </div>
         <div className="scroll"><table className="grid"><thead><tr><th>Vật tư, hàng hóa cam kết</th><th className="num">Số lượng cam kết</th><th className="num">Đơn giá</th><th className="num">Chiết khấu %</th><th className="num">Thuế %</th><th /></tr></thead>
           <tbody>{form.lines.map((l, i) => <tr key={i}>
-            <td><select aria-label={`Vật tư HĐ ${i + 1}`} value={l.itemId} onChange={e => setLine(i, { itemId: e.target.value })}><option value="">—</option>{choices(items, l.itemId).map(it => <option key={it.id} value={it.id}>{it.code} – {it.name} ({it.unit})</option>)}</select></td>
+            <td><ItemSelect ariaLabel={`Vật tư HĐ ${i + 1}`} items={choices(items, l.itemId)} value={l.itemId} onChange={itemId => setLine(i, { itemId })} /></td>
             <td><QtyInput className="num" aria-label={`Số lượng HĐ ${i + 1}`} value={l.qty} onChange={e => setLine(i, { qty: e.target.value })} size={9} /></td>
-            <td><input className="num" aria-label={`Đơn giá HĐ ${i + 1}`} value={l.price} onChange={e => setLine(i, { price: e.target.value })} size={11} /></td>
-            <td><QtyInput className="num" value={l.discount} onChange={e => setLine(i, { discount: e.target.value })} size={4} /></td>
-            <td><QtyInput className="num" value={l.tax} onChange={e => setLine(i, { tax: e.target.value })} size={4} /></td>
+            <td><MoneyInput aria-label={`Đơn giá HĐ ${i + 1}`} value={l.price} onChange={e => setLine(i, { price: e.target.value })} size={11} /></td>
+            <td><QtyInput className="num" aria-label={`Chiết khấu HĐ ${i + 1}`} value={l.discount} onChange={e => setLine(i, { discount: e.target.value })} size={4} /></td>
+            <td><QtyInput className="num" aria-label={`Thuế suất HĐ ${i + 1}`} value={l.tax} onChange={e => setLine(i, { tax: e.target.value })} size={4} /></td>
             <td><button onClick={() => setForm({ ...form, lines: form.lines.filter((_, k) => k !== i) })}>Bỏ</button></td></tr>)}</tbody></table></div>
-        <button onClick={() => setForm({ ...form, lines: [...form.lines, { itemId: '', qty: '', price: '', discount: '', tax: '' }] })}>+ Thêm dòng</button>
+        <button style={{ marginTop: 8 }} title="Phím tắt Insert" onClick={addLine}>+ Thêm dòng</button>
+        <PasteLines key={form.id ?? 'new'} columns={pasteColumns} disabled={busy} onUndo={() => setForm({ ...form, lines: undo.current })} onAdd={rows => { undo.current = form.lines
+          setForm({ ...form, lines: [...form.lines.filter(used), ...rows.map(r => ({ itemId: r.cells.item.value, qty: r.cells.qty.value, price: r.cells.price.value, discount: r.cells.discount.value, tax: r.cells.tax.value }))] }) }} />
+        {totals && <DraftTotalsLine totals={totals} />}
         <table className="grid" style={{ marginTop: 8 }}><thead><tr><th>Mốc thanh toán / tạm ứng / nghiệm thu</th><th className="num">Số tiền</th><th>Hạn</th><th /></tr></thead>
           <tbody>{form.ms.map((m, i) => <tr key={i}><td><input aria-label={`Tên mốc ${i + 1}`} value={m.name} onChange={e => setMs(i, { name: e.target.value })} size={30} /></td>
-            <td><input className="num" aria-label={`Số tiền mốc ${i + 1}`} value={m.amount} onChange={e => setMs(i, { amount: e.target.value })} size={14} /></td>
+            <td><MoneyInput aria-label={`Số tiền mốc ${i + 1}`} value={m.amount} onChange={e => setMs(i, { amount: e.target.value })} size={14} /></td>
             <td><input type="date" value={m.date} onChange={e => setMs(i, { date: e.target.value })} /></td>
             <td><button onClick={() => setForm({ ...form, ms: form.ms.filter((_, k) => k !== i) })}>Bỏ</button></td></tr>)}</tbody></table>
         <div className="toolbar"><button onClick={() => setForm({ ...form, ms: [...form.ms, { name: '', amount: '', date: today() }] })}>+ Thêm mốc</button>
           <button className="primary" disabled={busy || !form.name.trim() || !form.partnerId || !form.expiration} onClick={save}>{form.id ? 'Lưu dự thảo' : 'Lập hợp đồng'}</button>
-          <button onClick={() => setForm(null)}>Đóng</button></div>
+          <button disabled={busy} onClick={closeForm}>Đóng</button></div>
       </section>}
 
       <section className="panel">
@@ -158,22 +189,22 @@ export function ContractsView() {
       </section>
 
       {view && h && <section className="panel" aria-label="Chi tiết hợp đồng">
-        <div className="toolbar"><h3>{h.code} – {h.name}</h3><button onClick={() => setView(null)}>Đóng</button></div>
+        <div className="toolbar"><h3>{h.code} – {h.name}</h3><button onClick={async () => { if (await confirmDiscard(amendDirty)) { setAmend(null); setView(null) } }}>Đóng</button></div>
         <p>{h.partnerCode} – {h.partnerName} · {CATEGORY_VI[h.category]} · {formatDate(h.effectiveDate)} → {formatDate(h.expirationDate)}{h.daysToExpire >= 0 && h.status === 'Active' ? ` (còn ${h.daysToExpire} ngày)` : ''} · {STATUS_VI[h.status]}{view.statusReason ? ` — ${view.statusReason}` : ''}</p>
         {view.paymentTerms && <p className="muted">Thanh toán: {view.paymentTerms}</p>}
         <div className="toolbar">
-          {h.status === 'Draft' && <><button disabled={busy} onClick={() => edit(view)}>Sửa dự thảo</button><button className="primary" disabled={busy} onClick={() => act(`Đã gửi duyệt ${h.code}.`, () => post(`/contracts/${h.id}/submit?version=${h.version}`))}>Gửi duyệt</button></>}
+          {h.status === 'Draft' && <><button disabled={busy} onClick={async () => { if (await confirmDiscard(formDirty)) edit(view) }}>Sửa dự thảo</button><button className="primary" disabled={busy} onClick={() => act(`Đã gửi duyệt ${h.code}.`, () => post(`/contracts/${h.id}/submit?version=${h.version}`))}>Gửi duyệt</button></>}
           {h.status === 'PendingApproval' && <><button className="primary" disabled={busy} onClick={() => act(`Đã duyệt ${h.code}.`, () => post(`/contracts/${h.id}/decide?version=${h.version}`, { approve: true, note: null }))}>Duyệt</button>
             <button disabled={busy} onClick={async () => { const note = await ask('Lý do từ chối:'); if (note) act(`Đã trả ${h.code} về nháp.`, () => post(`/contracts/${h.id}/decide?version=${h.version}`, { approve: false, note })) }}>Từ chối</button></>}
           {h.status === 'Active' && !h.expired && <button className="primary" disabled={busy} onClick={() => navStore.go?.('orders', kind, { from: { type: 'contract', id: h.id } })}>Lập đơn hàng</button>}
-          {h.status === 'Active' && <><button disabled={busy} onClick={() => setAmend({ summary: '', value: '', expiry: '', qty: {} })}>Lập phụ lục</button>
+          {h.status === 'Active' && <><button disabled={busy} onClick={async () => { if (await confirmDiscard(amendDirty)) setAmend({ summary: '', value: '', expiry: '', qty: {} }) }}>Lập phụ lục</button>
             <button disabled={busy} onClick={async () => { const note = await ask('Ghi chú thanh lý (đã thực hiện đủ / hết hiệu lực):'); if (note) act(`Đã thanh lý ${h.code}.`, () => post(`/contracts/${h.id}/complete?version=${h.version}`, { note })) }}>Thanh lý, đóng</button></>}
           {['Draft', 'PendingApproval', 'Active'].includes(h.status) && <button disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy hợp đồng:'); if (reason) act(`Đã hủy ${h.code}.`, () => post(`/contracts/${h.id}/cancel?version=${h.version}`, { reason })) }}>Hủy</button>}
           <button disabled={busy} onClick={async () => { const n = await ask('Tên tệp (VD: HD-da-ky.pdf):'); const pth = n && await ask('Đường dẫn lưu trữ tệp:'); if (n && pth) act('Đã đính kèm tài liệu.', () => post(`/contracts/${h.id}/documents`, { fileName: n, filePath: pth, fileType: n.split('.').pop() })) }}>Đính kèm tài liệu</button>
         </div>
         {amend && <div className="form-row"><strong>Phụ lục</strong>
           <label>Nội dung<input aria-label="Nội dung phụ lục" value={amend.summary} onChange={e => setAmend({ ...amend, summary: e.target.value })} size={34} /></label>
-          <label>Tăng / giảm giá trị (giảm: gõ dấu trừ)<input className="num" aria-label="Giá trị phụ lục" value={amend.value} onChange={e => setAmend({ ...amend, value: e.target.value })} /></label>
+          <label>Tăng / giảm giá trị (giảm: gõ dấu trừ)<MoneyInput signed aria-label="Giá trị phụ lục" value={amend.value} onChange={e => setAmend({ ...amend, value: e.target.value })} /></label>
           <label>Gia hạn đến<input type="date" value={amend.expiry} onChange={e => setAmend({ ...amend, expiry: e.target.value })} /></label>
           {view.lines.map(l => <label key={l.id}>Thêm/bớt SL {l.itemCode} (bớt: dấu trừ)<QtyInput className="num" aria-label={`Thay đổi số lượng ${l.itemCode}`} value={amend.qty[l.itemId] ?? ''} onChange={e => setAmend({ ...amend, qty: { ...amend.qty, [l.itemId]: e.target.value } })} size={8} /></label>)}
           <button className="primary" disabled={busy || !amend.summary.trim()} onClick={() => {
@@ -181,7 +212,7 @@ export function ContractsView() {
             const changes = Object.entries(amend.qty).filter(([, v]) => v.trim()).map(([itemId, v]) => ({ itemId, qtyDelta: parseSignedMoney(v) }))
             if (value == null || changes.some(c => c.qtyDelta == null)) { setError(new Error('Có ô số không hợp lệ.')); return }
             act('Đã lập phụ lục.', async () => { await post(`/contracts/${h.id}/amend`, { date: today(), summary: amend.summary, valueChange: value, newExpirationDate: amend.expiry || null, lineChanges: changes }); setAmend(null) })
-          }}>Lưu phụ lục</button><button onClick={() => setAmend(null)}>Đóng</button></div>}
+          }}>Lưu phụ lục</button><button onClick={async () => { if (await confirmDiscard(amendDirty)) setAmend(null) }}>Đóng</button></div>}
         <h4>Hàng hóa cam kết và thực hiện (trừ lùi)</h4>
         <div className="scroll"><table className="grid"><thead><tr><th>Vật tư</th><th className="num">Cam kết</th><th className="num">Đơn giá</th><th className="num">CK %</th><th className="num">Giá sau CK</th><th className="num">Đã đặt</th><th className="num">Còn lại</th><th className="num">%</th><th className="num">Giá trị cam kết</th></tr></thead>
           <tbody>{view.lines.map(l => <tr key={l.id}><td>{l.itemCode} – {l.itemName}</td><td className="num">{formatMoney(l.committedQty)} {l.unit}</td><td className="num">{formatMoney(l.unitPrice)}</td><td className="num">{formatMoney(l.discountRate)}</td><td className="num">{formatMoney(l.netPrice)}</td>

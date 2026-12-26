@@ -9,6 +9,7 @@ import { PrintCompany, PrintJob } from './print'
 import { type Info, doneOf, type DoneOf } from './done'
 import { PurchaseControlPanel } from './PurchaseControl'
 import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
+import { MoneyInput } from './MoneyInput'
 import { who } from './approval'
 import { QtyInput } from './QtyInput'
 
@@ -156,7 +157,7 @@ export function ProcurementView() {
             return <tr key={r.itemId}><td><input type="checkbox" aria-label={`Chọn ${r.code}`} checked={!!p} onChange={e => setPick(v => { const n = { ...v }; if (e.target.checked) { n[r.itemId] = { qty: r.suggestedQty, price: r.lastPrice ?? '' }; if (!orderSupplier && r.lastPartnerId) setOrderSupplier(r.lastPartnerId) } else delete n[r.itemId]; return n })} /> {r.code} – {r.name}</td><td>{r.unit}</td><td className="num" style={{ color: 'var(--danger)' }}>{formatMoney(r.onHand)}</td><td className="num">{formatMoney(r.minStock)}</td>
               <td className="num">{r.orders.length === 0 ? '0' : <>{formatMoney(r.onOrder)} {r.orders.map(o => <button key={o.orderId} className="link" title={`${o.status === 'Draft' ? 'Đơn nháp' : 'Đơn đã xác nhận'}, chưa nhận ${formatMoney(o.remaining)}`} onClick={() => navStore.go?.('orders', 'Purchase', { open: { type: 'order', id: o.orderId } })}>{o.number}</button>)}</>}</td><td className="num">{formatMoney(r.suggestedQty)}</td>
               <td className="num">{p ? <QtyInput aria-label={`Số lượng ${r.code}`} style={{ width: 90, textAlign: 'right' }} value={p.qty} onChange={e => setPick(v => ({ ...v, [r.itemId]: { ...p, qty: e.target.value } }))} /> : null}</td>
-              <td className="num">{p ? <input aria-label={`Đơn giá ${r.code}`} style={{ width: 110, textAlign: 'right' }} value={p.price} onChange={e => setPick(v => ({ ...v, [r.itemId]: { ...p, price: e.target.value } }))} /> : null}</td></tr>
+              <td className="num">{p ? <MoneyInput aria-label={`Đơn giá ${r.code}`} style={{ width: 110, textAlign: 'right' }} value={p.price} onChange={e => setPick(v => ({ ...v, [r.itemId]: { ...p, price: e.target.value } }))} /> : null}</td></tr>
           })}
             {reorder.length === 0 && <tr><td colSpan={8} className="muted">Không có vật tư nào dưới tồn tối thiểu (hoặc chưa khai báo tồn tối thiểu).</td></tr>}</tbody>
         </table></div>

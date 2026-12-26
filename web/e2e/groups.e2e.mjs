@@ -1,7 +1,7 @@
 // Mục 6 của prompt tổng thể (22/12/2026): các điểm phải sửa khi rà 14 nhóm điều hướng.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { answerConfirms, call, ctx, goScreen, isoToday, labelled, newPartner, open, postedJournal, stockDoc, stockIn, visible, warehouse, WEB } from './lib.mjs'
+import { chooseItem, answerConfirms, call, ctx, goScreen, isoToday, labelled, newPartner, open, postedJournal, stockDoc, stockIn, visible, warehouse, WEB } from './lib.mjs'
 
 const api = path => call('GET', path, null, ctx.preparerToken, ctx.company)
 const write = (method, path, body) => call(method, path, body, ctx.preparerToken, ctx.company)
@@ -45,29 +45,26 @@ test('6.3: lịch vay đã sửa tay không bị sinh lại im lặng; đổi th
   await askedTimes(page, 1)
   await page.waitForFunction(() => document.querySelector('[aria-label="Gốc kỳ 12"]'))
   assert.match((await asked())[0], /sửa tay/)
-  assert.equal(await first.inputValue(), '12345678')
+  assert.equal(await first.inputValue(), '12.345.678')
   await answerConfirms(page, true)
   await page.getByRole('button', { name: 'Sinh lịch xem trước' }).click()
   await page.locator('[aria-label="Gốc kỳ 12"]').waitFor({ state: 'detached' })
-  assert.notEqual(await first.inputValue(), '12345678')
+  assert.notEqual(await first.inputValue(), '12.345.678')
 })
 
 test('6.7: thành phẩm có nhiều đối tượng tính giá thành thì phải chọn, không tự lấy đối tượng đầu tiên', async () => {
   await write('PUT', `/production/boms/${ctx.item('DAMSX')}`, { lines: [{ rawItemId: ctx.item('GOKEO'), quantityPerUnit: '1.2', scrapRate: '0' }], note: null })
   const page = await open('ketoan')
   await goScreen(page, 'production')
-  const item = labelled(page, 'Thành phẩm (đã có định mức)').locator('select'), object = labelled(page, 'Đối tượng tính giá thành').locator('select')
-  await item.locator('option', { hasText: 'DAMSX' }).waitFor({ state: 'attached' })
-  await item.selectOption(ctx.item('DAMSX'))
+  const object = labelled(page, 'Đối tượng tính giá thành').locator('select')
+  await chooseItem(page, page.getByRole('combobox', { name: 'Thành phẩm (đã có định mức)' }), 'DAMSX')
   assert.notEqual(await object.inputValue(), '', 'chỉ có một đối tượng thì tự điền')
 
   const wip2 = await chief('POST', '/accounts', { code: tag('WIP'), name: 'Dở dang dây chuyền 2', parentCode: null, isPostable: true, requiresPartner: false, balanceDisplay: 'Net', openItemNature: 'None', cashKind: 'None', negativeBalancePolicy: 'None' })
   await chief('POST', '/production/cost-objects', { code: tag('SX'), name: 'Dây chuyền 2', itemId: ctx.item('DAMSX'), wipAccountId: wip2.id, plannedUnitCost: '700000' })
   const again = await open('ketoan')
   await goScreen(again, 'production')
-  const item2 = labelled(again, 'Thành phẩm (đã có định mức)').locator('select')
-  await item2.locator('option', { hasText: 'DAMSX' }).waitFor({ state: 'attached' })
-  await item2.selectOption(ctx.item('DAMSX'))
+  await chooseItem(again, again.getByRole('combobox', { name: 'Thành phẩm (đã có định mức)' }), 'DAMSX')
   assert.equal(await labelled(again, 'Đối tượng tính giá thành').locator('select').inputValue(), '')
   await visible(again, 'text=có 2 đối tượng tính giá thành')
 })

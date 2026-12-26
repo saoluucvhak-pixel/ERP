@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post } from './api'
 import { askText } from './ask'
 import { useSourceRef } from './opentarget'
-import { ErrorBox, Modal, PartnerSelect, FlowStrip } from './common'
+import { ErrorBox, Modal, ModalClose, PartnerSelect, FlowStrip } from './common'
 import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
 import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
 import { QtyInput } from './QtyInput'
+import { MoneyInput } from './MoneyInput'
+import { useOpenGuard } from './unsaved'
 import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { matchesQuery } from './filter'
@@ -51,6 +53,7 @@ function Adjustments({ policy }: { policy: boolean }) {
   const [form, setForm] = useState<{ invoiceId: string; kind: 'Return' | 'Discount'; reason: string; v: Record<number, string> } | null>(null)
   const [info, setInfo] = useState('')
   const { busy, error, run, setError } = useAction()
+  const dirty = useOpenGuard(form, form ? 'new' : null)
   const load = useCallback(() => run(async () => {
     setRows(await get<Req[]>('/sales-approvals/adjustments'))
     setInvs((await get<Inv[]>('/invoices?kind=Sales')).filter(i => i.purpose === 'Normal' && i.status === 'Posted'))
@@ -94,15 +97,17 @@ function Adjustments({ policy }: { policy: boolean }) {
           </td></tr>)}
           {shown.length === 0 && <tr><td colSpan={8} className="muted">Chưa có yêu cầu.</td></tr>}</tbody>
       </table></div>
-      {form && <Modal title="Yêu cầu trả hàng / giảm giá" onClose={() => setForm(null)} busy={busy}
-        footer={<><button onClick={() => setForm(null)}>Đóng</button><button className="primary" disabled={busy} onClick={save}>Lập yêu cầu</button></>}>
+      {form && <Modal title="Yêu cầu trả hàng / giảm giá" onClose={() => setForm(null)} busy={busy} dirty={dirty}
+        footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy} onClick={save}>Lập yêu cầu</button></>}>
         <div className="form-row">
           <label>Hóa đơn bán<select value={form.invoiceId} onChange={e => setForm({ ...form, invoiceId: e.target.value, v: {} })}><option value="">— chọn —</option>{invs.map(i => <option key={i.id} value={i.id}>{i.number} · {i.invoiceSeries}/{i.invoiceNo}</option>)}</select></label>
           <label>Loại<select value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value as 'Return' | 'Discount', v: {} })}><option value="Return">Trả hàng</option><option value="Discount">Giảm giá</option></select></label>
         </div>
         {inv && <table className="grid"><thead><tr><th>Dòng</th><th>Vật tư</th><th className="num">Số lượng bán</th><th className="num">Giá trị (chưa thuế)</th><th className="num">{form.kind === 'Return' ? 'Số lượng trả' : 'Số tiền giảm'}</th></tr></thead>
           <tbody>{inv.lines.filter(l => form.kind === 'Discount' || l.stockDocumentId).map(l => <tr key={l.lineNo}><td>{l.lineNo}</td><td>{code(l.itemId)}</td><td className="num">{formatMoney(l.stockQuantity)}</td><td className="num">{formatMoney(l.functionalAmount)}</td>
-            <td className="num"><QtyInput className="num" size={12} aria-label={`Dòng ${l.lineNo}`} ask={form.kind === 'Return'} value={form.v[l.lineNo] ?? ''} onChange={e => setForm({ ...form, v: { ...form.v, [l.lineNo]: e.target.value } })} /></td></tr>)}</tbody></table>}
+            <td className="num">{form.kind === 'Return'
+              ? <QtyInput className="num" size={12} aria-label={`Dòng ${l.lineNo}`} value={form.v[l.lineNo] ?? ''} onChange={e => setForm({ ...form, v: { ...form.v, [l.lineNo]: e.target.value } })} />
+              : <MoneyInput size={12} aria-label={`Dòng ${l.lineNo}`} value={form.v[l.lineNo] ?? ''} onChange={e => setForm({ ...form, v: { ...form.v, [l.lineNo]: e.target.value } })} />}</td></tr>)}</tbody></table>}
         <label style={{ display: 'block' }}>Lý do<input style={{ width: '100%' }} value={form.reason} placeholder="Ví dụ: độ khô không đạt hợp đồng, biên bản giám định số …" onChange={e => setForm({ ...form, reason: e.target.value })} /></label>
       </Modal>}
     </>
@@ -117,6 +122,7 @@ function WriteOffs() {
   const [vdlg, setVdlg] = useState<{ row: WoRow; date: string } | null>(null)
   const [info, setInfo] = useState('')
   const { busy, error, run, setError } = useAction()
+  const dirty = useOpenGuard(form && [form.partnerId, form.amt, form.prov, form.reason, form.basis], form ? 'new' : null)
   const load = useCallback(() => run(async () => setRows(await get<WoRow[]>('/sales-approvals/write-offs'))), [run])
   useEffect(() => { load() }, [load])
   const shown = rows.filter(r => (!f.chip || (f.chip === 'done' ? r.done : r.status === f.chip)) && matchesQuery(`${r.number} ${r.partnerCode} ${r.partnerName} ${r.reason} ${r.basis}`, Number(r.total), f.q))
@@ -173,14 +179,14 @@ function WriteOffs() {
           {shown.length === 0 && <tr><td colSpan={7} className="muted">Chưa có phiếu xóa nợ.</td></tr>}</tbody>
       </table></div>
 
-      {form && <Modal title="Phiếu xóa nợ phải thu khó đòi" onClose={() => setForm(null)} busy={busy}
-        footer={<><button onClick={() => setForm(null)}>Đóng</button><button className="primary" disabled={busy} onClick={save}>Lập phiếu</button></>}>
+      {form && <Modal title="Phiếu xóa nợ phải thu khó đòi" onClose={() => setForm(null)} busy={busy} dirty={dirty}
+        footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy} onClick={save}>Lập phiếu</button></>}>
         <label>Khách hàng<PartnerSelect partners={partners.filter(p => p.isCustomer)} value={form.partnerId} onChange={id => pick(id)} /></label>
         {form.partnerId && <div className="scroll"><table className="grid">
           <thead><tr><th>Chứng từ</th><th>Ngày</th><th>Hạn</th><th className="num">Còn nợ</th><th className="num">Xóa</th><th className="num">Trong đó dự phòng</th></tr></thead>
           <tbody>{form.cands.map(c => <tr key={c.journalLineId}><td>{c.voucherNumber}</td><td>{formatDate(c.postingDate)}</td><td>{formatDate(c.dueDate)}{c.overdueDays > 0 ? ` · quá ${c.overdueDays} ngày` : ''}</td><td className="num">{formatMoney(c.open)}</td>
-            <td className="num"><input className="num" size={12} aria-label={`Xóa ${c.voucherNumber}`} value={form.amt[c.journalLineId] ?? ''} onChange={e => setForm({ ...form, amt: { ...form.amt, [c.journalLineId]: e.target.value } })} /></td>
-            <td className="num"><input className="num" size={12} aria-label={`Dự phòng ${c.voucherNumber}`} value={form.prov[c.journalLineId] ?? ''} onChange={e => setForm({ ...form, prov: { ...form.prov, [c.journalLineId]: e.target.value } })} /></td></tr>)}
+            <td className="num"><MoneyInput size={12} aria-label={`Xóa ${c.voucherNumber}`} value={form.amt[c.journalLineId] ?? ''} onChange={e => setForm({ ...form, amt: { ...form.amt, [c.journalLineId]: e.target.value } })} /></td>
+            <td className="num"><MoneyInput size={12} aria-label={`Dự phòng ${c.voucherNumber}`} value={form.prov[c.journalLineId] ?? ''} onChange={e => setForm({ ...form, prov: { ...form.prov, [c.journalLineId]: e.target.value } })} /></td></tr>)}
             {form.cands.length === 0 && <tr><td colSpan={6} className="muted">Khách hàng không có khoản phải thu đang mở.</td></tr>}</tbody>
           <tfoot><tr><td colSpan={4}><b>Tổng xóa</b></td><td className="num"><b>{formatMoney(addMoney(form.cands.map(c => parseMoney(form.amt[c.journalLineId] ?? '') ?? '0')))}</b></td><td className="num"><b>{formatMoney(addMoney(form.cands.map(c => parseMoney(form.prov[c.journalLineId] ?? '') ?? '0')))}</b></td></tr></tfoot></table></div>}
         <label style={{ display: 'block' }}>Lý do xóa nợ<input style={{ width: '100%' }} value={form.reason} placeholder="Khách giải thể / phá sản / mất tích, hết thời hiệu…" onChange={e => setForm({ ...form, reason: e.target.value })} /></label>
@@ -188,7 +194,7 @@ function WriteOffs() {
         <p className="muted">Phần "dự phòng" là số đã trích dự phòng phải thu khó đòi, dùng bù khi xóa (Nợ vai trò BAD_DEBT_PROVISION); phần còn lại ghi chi phí (BAD_DEBT_EXPENSE). Chế độ kế toán có thể yêu cầu theo dõi nợ đã xóa ngoài bảng cân đối [CẦN XÁC MINH].</p>
       </Modal>}
       {vdlg && <Modal title={`Chứng từ xóa nợ ${vdlg.row.number}`} onClose={() => setVdlg(null)} busy={busy}
-        footer={<><button onClick={() => setVdlg(null)}>Đóng</button><button className="primary" disabled={busy} onClick={() => run(async () => {
+        footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy} onClick={() => run(async () => {
           const v = await post<{ number: string }>(`/sales-approvals/write-offs/${vdlg.row.id}/voucher`, { date: vdlg.date }); setVdlg(null); setInfo(`Đã lập chứng từ ${v.number} (nháp) — duyệt và ghi sổ ở màn Chứng từ.`); await load()
         })}>Lập chứng từ</button></>}>
         <label>Ngày hạch toán<input type="date" value={vdlg.date} onChange={e => setVdlg({ ...vdlg, date: e.target.value })} /></label>

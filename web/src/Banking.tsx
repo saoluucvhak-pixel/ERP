@@ -9,6 +9,7 @@ import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { useListIntent, useOpenTarget, focusRowProps } from './opentarget'
 import { mergeById } from './mergeById'
 import { addMoney, csvCell, formatDate, formatMoney, parseMoney, today } from './money'
+import { MoneyInput } from './MoneyInput'
 import type { PartnerBank } from './BankAccounts'
 import { useFresh, useResetOnChange } from './fresh'
 import { useUnsavedGuard } from './unsaved'
@@ -123,7 +124,7 @@ function PaymentOrders() {
         <div className="form-row">
           <label>Tài khoản chi<AccountSelect accounts={accounts} value={form.bankAccountId} onChange={v => setForm(f => ({ ...f, bankAccountId: v }))} filter={a => a.cashKind === 'Bank'} /></label>
           <label>Nhà cung cấp<PartnerSelect partners={partners} value={form.partnerId} onChange={pickPartner} /></label>
-          <label>Số tiền<input className="num" value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} onBlur={() => { const p = parseMoney(form.amount); if (p) setForm(f => ({ ...f, amount: formatMoney(p) })) }} /></label>
+          <label>Số tiền<MoneyInput value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} /></label>
           <label>Ngày đề nghị<input type="date" value={form.requestedDate} onChange={e => setForm(f => ({ ...f, requestedDate: e.target.value }))} /></label>
           {ownBanks.length > 1 && <label>Tài khoản đã khai<select aria-label="Tài khoản thụ hưởng đã khai" value={ownBanks.find(b => b.accountNo === form.beneficiaryAccountNo && bankOf(b).beneficiaryBank === form.beneficiaryBank)?.id ?? ''} onChange={e => setForm(f => ({ ...f, ...bankOf(ownBanks.find(b => b.id === e.target.value)) }))}>
             <option value="">— chọn tài khoản nhận tiền —</option>{ownBanks.map(b => <option key={b.id} value={b.id}>{b.accountNo} · {b.bankName} · {b.accountName}</option>)}</select></label>}
@@ -272,8 +273,8 @@ function Reconciliation() {
         <div className="form-row" style={{ marginTop: 8 }}>
           <label>Từ ngày<input type="date" value={hdr.fromDate} onChange={e => setHdr(h => ({ ...h, fromDate: e.target.value }))} /></label>
           <label>Đến ngày<input type="date" value={hdr.toDate} onChange={e => setHdr(h => ({ ...h, toDate: e.target.value }))} /></label>
-          <label>Số dư đầu<input className="num" value={hdr.opening} onChange={e => setHdr(h => ({ ...h, opening: e.target.value }))} /></label>
-          <label>Số dư cuối<input className="num" value={hdr.closing} onChange={e => setHdr(h => ({ ...h, closing: e.target.value }))} /></label>
+          <label>Số dư đầu<MoneyInput signed value={hdr.opening} onChange={e => setHdr(h => ({ ...h, opening: e.target.value }))} /></label>
+          <label>Số dư cuối<MoneyInput signed value={hdr.closing} onChange={e => setHdr(h => ({ ...h, closing: e.target.value }))} /></label>
           <label>Tên file<input value={hdr.sourceName} onChange={e => setHdr(h => ({ ...h, sourceName: e.target.value }))} /></label>
         </div>
         <textarea aria-label="Nội dung sao kê" rows={6} style={{ width: '100%' }} value={csv} onChange={e => setCsv(e.target.value)} placeholder="2026-03-06;-12.000.000;FT26065ABC123;TT hoa don" />

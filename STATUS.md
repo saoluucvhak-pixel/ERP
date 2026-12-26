@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Chuẩn nhập liệu trên các form — 26/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — ô tìm vật tư không dấu; phím tắt Ctrl+S, Insert, Esc ở bảy màn; cảnh báo chưa lưu ở mười màn; tổng tạm tính trước khi lưu; dán Excel cho hợp đồng và định mức; nhắc nghi trùng đơn hàng, hóa đơn điều chỉnh; ô tiền tách nghìn khi rời ô, không tự xóa ký tự. Không migration. 840/840 tích hợp trên SQLite, 840/840 trên PostgreSQL 16, 170/170 domain, 258/258 frontend, 133/133 E2E, lint 0. Chi tiết: `docs/audit/2026-12-26-input-standards.md`.
+
 ## Bốn nâng cấp trên nền Go-Live — 25/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — gói giao diện chính còn 93 kB; dán số đếm kiểm kê; nhắc nghi trùng ở hóa đơn, phiếu kho; tách chi phí sản xuất chung cố định dưới công suất vào giá vốn; CKTM mua bổ sung xét cả vật tư xuất thẳng vào chi phí sản xuất, thành tài sản, và xét lại lúc ghi chứng từ. Migration `Phase48OverheadCapacity` (SQLite và PostgreSQL). 838/838 tích hợp trên SQLite, 838/838 trên PostgreSQL 16, 170/170 domain, 243/243 frontend, 126 ca E2E đạt (2 ca chạy lại sau khi sửa cách chờ), lint 0. Chi tiết: `docs/audit/2026-12-25-four-upgrades.md`.

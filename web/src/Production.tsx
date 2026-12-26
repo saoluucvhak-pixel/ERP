@@ -6,6 +6,8 @@ import { AccountSelect, ErrorBox } from './common'
 import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney } from './money'
+import { MoneyInput } from './MoneyInput'
+import { ItemSelect } from './ItemSelect'
 import { readCapacity } from './capacity'
 import { QtyInput } from './QtyInput'
 
@@ -66,11 +68,10 @@ export function PeriodCostingView() {
         <div className="form-row" style={{ marginTop: 8 }}>
           <label>Mã <input value={form.code} onChange={e => setForm(f => ({ ...f, code: e.target.value }))} /></label>
           <label>Tên <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} /></label>
-          <label>Thành phẩm <select value={form.itemId} onChange={e => setForm(f => ({ ...f, itemId: e.target.value }))}><option value="">— chọn —</option>
-            {choices(items).map(i => <option key={i.id} value={i.id}>{i.code} – {i.name}</option>)}</select></label>
+          <label>Thành phẩm <ItemSelect ariaLabel="Thành phẩm" items={choices(items, form.itemId)} value={form.itemId} onChange={itemId => setForm(f => ({ ...f, itemId }))} /></label>
           <label>TK dở dang <AccountSelect accounts={accounts} value={form.wipAccountId} onChange={v => setForm(f => ({ ...f, wipAccountId: v }))}
             filter={a => a.cashKind === 'None' && a.openItemNature === 'None'} ariaLabel="TK dở dang" /></label>
-          <label>Giá kế hoạch / đơn vị <input inputMode="decimal" value={form.plannedUnitCost} onChange={e => setForm(f => ({ ...f, plannedUnitCost: e.target.value }))} /></label>
+          <label>Giá kế hoạch / đơn vị <MoneyInput value={form.plannedUnitCost} onChange={e => setForm(f => ({ ...f, plannedUnitCost: e.target.value }))} /></label>
           <button disabled={busy || !form.code || !form.itemId || !form.wipAccountId} onClick={() => run(async () => {
             const planned = parseMoney(form.plannedUnitCost || '0'); if (planned == null) throw new Error('Giá kế hoạch không hợp lệ.')
             await post('/production/cost-objects', { ...form, plannedUnitCost: planned }); setForm({ code: '', name: '', itemId: '', wipAccountId: '', plannedUnitCost: '' }); await load()
@@ -85,11 +86,11 @@ export function PeriodCostingView() {
             {objects.map(o => <option key={o.id} value={o.id}>{o.code} – {o.name}</option>)}</select></label>
           <label>Kỳ <select value={pick.periodId} onChange={e => { setPreview(null); setPick(p => ({ ...p, periodId: e.target.value })) }}><option value="">— chọn —</option>
             {periods.filter(p => p.status === 'Open').map(p => <option key={p.id} value={p.id}>{formatMonth(p.startDate)}</option>)}</select></label>
-          <label>Dở dang cuối kỳ <input inputMode="decimal" value={pick.closingWip} onChange={e => { setPreview(null); setPick(p => ({ ...p, closingWip: e.target.value })) }} /></label>
+          <label>Dở dang cuối kỳ <MoneyInput value={pick.closingWip} onChange={e => { setPreview(null); setPick(p => ({ ...p, closingWip: e.target.value })) }} /></label>
           <label>Công suất theo <select value={pick.basis} onChange={e => { setPreview(null); setPick(p => ({ ...p, basis: e.target.value as typeof p.basis, capacity: e.target.value === 'percent' ? '100' : '' })) }}>
             <option value="percent">Tỷ lệ thực tế (%)</option><option value="output">Sản lượng bình thường</option></select></label>
           <label title="100% là đủ công suất: phân bổ hết. Dưới 100% thì phần chi phí chung cố định không phân bổ vào thẳng giá vốn.">{pick.basis === 'percent' ? 'Công suất thực tế (%)' : 'Sản lượng ở công suất bình thường'} <QtyInput className="num" value={pick.capacity} onChange={e => { setPreview(null); setPick(p => ({ ...p, capacity: e.target.value })) }} /></label>
-          <label>Chi phí chung cố định trong kỳ <input inputMode="decimal" value={pick.fixed} onChange={e => { setPreview(null); setPick(p => ({ ...p, fixed: e.target.value })) }} placeholder="chỉ cần khi dưới công suất" /></label>
+          <label>Chi phí chung cố định trong kỳ <MoneyInput value={pick.fixed} onChange={e => { setPreview(null); setPick(p => ({ ...p, fixed: e.target.value })) }} placeholder="chỉ cần khi dưới công suất" /></label>
           <label>Căn cứ đánh giá dở dang <input value={pick.note} onChange={e => setPick(p => ({ ...p, note: e.target.value }))} placeholder="Biên bản kiểm kê dở dang…" /></label>
           <button disabled={busy || !pick.costObjectId || !pick.periodId} onClick={() => run(async () => setPreview(await post<Preview>('/production/cost-runs/preview', body())))}>Xem trước</button>
           <button className="primary" disabled={busy || !preview} onClick={() => run(async () => {

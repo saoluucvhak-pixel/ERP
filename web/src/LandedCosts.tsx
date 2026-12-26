@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { askConfirm, askReversal, askText } from './ask'
 import { Who } from './approval'
-import { AccountSelect, DoneMsg, ErrorBox, Modal } from './common'
+import { AccountSelect, DoneMsg, ErrorBox, Modal, ModalClose } from './common'
 import { voucherLink, type Done } from './done'
 import { useAction, useCatalog } from './hooks'
 import { addMoney, formatDate, formatMoney, monthStart, parseMoney, today } from './money'
+import { MoneyInput } from './MoneyInput'
 import { usePermission } from './perms'
-import { confirmDiscard, useDraftGuard } from './unsaved'
+import { useDraftGuard } from './unsaved'
 
 interface Doc { id: string; number: string; status: 'Draft' | 'Posted' | 'Reversed' | 'Cancelled'; postingDate: string; basis: 'Value' | 'Quantity'; description: string; voucherId: string | null; rowVersion: number; total: string; inventoryPart: string
   sources: { journalLineId: string; amount: string }[]; targets: { stockDocumentId: string; stockLineNo: number }[] }
@@ -99,15 +100,14 @@ function Editor({ doc, onDone }: { doc: Doc | null; onDone: (text?: string) => v
   const total = values.some(v => v == null) ? null : addMoney(values as string[])
   const drop = (key: string) => setAmounts(a => Object.fromEntries(Object.entries(a).filter(([k]) => k !== key)))
   const toggle = (key: string) => setPicked(p => p.includes(key) ? p.filter(k => k !== key) : [...p, key])
-  const close = async () => { if (await confirmDiscard(dirty)) onDone() }
   const save = () => run(async () => {
     if (total == null) throw new Error('Có số tiền phân bổ không hợp lệ hoặc có hai cách hiểu. Sửa ô đó rồi lưu.')
     const body = { ...head, sources: chosen.map((k, i) => ({ journalLineId: k, amount: values[i] })), targets: picked.map(k => ({ stockDocumentId: k.split('#')[0], stockLineNo: Number(k.split('#')[1]) })) }
     const saved = doc ? await put<Doc>(`/landed-costs/${doc.id}?rowVersion=${doc.rowVersion}`, body) : await post<Doc>('/landed-costs', body)
     onDone(`Đã lưu bảng phân bổ ${saved.number} (Nháp). Bấm "Xem bảng chia" để kiểm tra rồi ghi sổ.`)
   })
-  return <Modal title={doc ? `Sửa bảng phân bổ ${doc.number}` : 'Lập bảng phân bổ chi phí mua'} busy={busy} onClose={close}
-    footer={<><span className="muted">Đã chọn {chosen.length} khoản chi phí, tổng {total == null ? 'chưa đọc được' : formatMoney(total)}; {picked.length} dòng phiếu nhập.</span><button onClick={close}>Đóng</button><button className="primary" disabled={busy || !chosen.length || !picked.length} onClick={save}>Lưu nháp</button></>}>
+  return <Modal title={doc ? `Sửa bảng phân bổ ${doc.number}` : 'Lập bảng phân bổ chi phí mua'} busy={busy} dirty={dirty} onClose={() => onDone()}
+    footer={<><span className="muted">Đã chọn {chosen.length} khoản chi phí, tổng {total == null ? 'chưa đọc được' : formatMoney(total)}; {picked.length} dòng phiếu nhập.</span><ModalClose disabled={busy} /><button className="primary" disabled={busy || !chosen.length || !picked.length} onClick={save}>Lưu nháp</button></>}>
     <ErrorBox error={error} />
     <div className="form-row">
       <label>Ngày hạch toán<input type="date" value={head.postingDate} onChange={e => setHead(h => ({ ...h, postingDate: e.target.value }))} /></label>
@@ -125,9 +125,9 @@ function Editor({ doc, onDone }: { doc: Doc | null; onDone: (text?: string) => v
       <tbody>{sources.map(s => <tr key={s.journalLineId}>
         <td><input type="checkbox" aria-label={`Chọn chi phí ${s.voucherNumber}`} checked={s.journalLineId in amounts} onChange={e => e.target.checked ? setAmounts(a => ({ ...a, [s.journalLineId]: formatMoney(s.remaining) })) : drop(s.journalLineId)} /></td>
         <td>{s.voucherNumber} · {s.accountCode}</td><td>{formatDate(s.postingDate)}</td><td>{[s.partnerName, s.description].filter(Boolean).join(' · ')}</td><td className="num">{formatMoney(s.remaining)}</td>
-        <td>{s.journalLineId in amounts && <input className="num" aria-label={`Số phân bổ ${s.voucherNumber}`} value={amounts[s.journalLineId]} onChange={e => setAmounts(a => ({ ...a, [s.journalLineId]: e.target.value }))} />}</td></tr>)}
+        <td>{s.journalLineId in amounts && <MoneyInput aria-label={`Số phân bổ ${s.voucherNumber}`} value={amounts[s.journalLineId]} onChange={e => setAmounts(a => ({ ...a, [s.journalLineId]: e.target.value }))} />}</td></tr>)}
         {chosen.filter(k => !sources.some(s => s.journalLineId === k)).map(k => <tr key={k}><td><input type="checkbox" checked aria-label="Bỏ khoản đã chọn" onChange={() => drop(k)} /></td><td colSpan={4}>{names[k] ?? 'Khoản đã chọn trong nháp'} <span className="muted">(ngoài danh sách đang tìm)</span></td>
-          <td><input className="num" aria-label="Số phân bổ khoản đã chọn" value={amounts[k]} onChange={e => setAmounts(a => ({ ...a, [k]: e.target.value }))} /></td></tr>)}
+          <td><MoneyInput aria-label="Số phân bổ khoản đã chọn" value={amounts[k]} onChange={e => setAmounts(a => ({ ...a, [k]: e.target.value }))} /></td></tr>)}
         {!sources.length && !chosen.length && <tr><td colSpan={6} className="muted">Chọn tài khoản rồi bấm Tìm.</td></tr>}</tbody></table></div>
     <h4>Dòng phiếu nhập nhận chi phí</h4>
     <div className="scroll"><table className="grid"><thead><tr><th /><th>Phiếu nhập</th><th>Ngày</th><th>Nhà cung cấp</th><th>Mặt hàng</th><th>Kho</th><th className="num">Số lượng</th><th className="num">Giá trị</th></tr></thead>

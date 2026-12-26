@@ -2,12 +2,14 @@ import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, Modal, PartnerSelect, FlowStrip } from './common'
+import { AccountSelect, ErrorBox, ExportButton, Modal, ModalClose, PartnerSelect, FlowStrip } from './common'
 import { PrintedAt } from './printedat'
 import { useAction, useCatalog } from './hooks'
 import { PrintCompany, PrintJob } from './print'
 import { addMoney, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { QtyInput } from './QtyInput'
+import { MoneyInput } from './MoneyInput'
+import { confirmLeave, useDraftGuard, useOpenGuard, useUnsavedGuard, useUnsavedWhenChanged } from './unsaved'
 import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { matchesQuery } from './filter'
@@ -23,7 +25,8 @@ const DSTATUS_VI: Record<DStatus, string> = { Draft: 'Dự thảo', Approved: '�
 
 /** Vốn góp và cổ tức: danh sách chủ sở hữu (cam kết, thực góp, tỷ lệ), góp / rút vốn tạo chứng từ nháp, phương án chia cổ tức → duyệt → ghi nhận phải trả (khấu trừ TNCN) → chi từng người. */
 export function EquityView() {
-  const [tab, setTab] = useState<'holders' | 'moves' | 'dividends'>('holders')
+  const [tab, showTab] = useState<'holders' | 'moves' | 'dividends'>('holders')
+  const setTab = async (t: typeof tab) => { if (t !== tab && await confirmLeave()) showTab(t) }
   return (
     <>
       <div className="toolbar"><h2>Vốn góp và cổ tức</h2>
@@ -45,6 +48,8 @@ function Holders() {
   const [nw, setNw] = useState({ partnerId: '', committed: '', individual: true })
   const [edit, setEdit] = useState<Record<string, { committed: string; individual: boolean; active: boolean }>>({})
   const { busy, error, run, setError } = useAction()
+  useUnsavedWhenChanged(nw)
+  useUnsavedGuard(Object.keys(edit).length > 0)
   const load = useCallback(() => run(async () => setRows(await get<Holder[]>(`/equity/shareholders?asOf=${asOf}`))), [run, asOf])
   useEffect(() => { load() }, [load])
   const shown = rows.filter(r => matchesQuery(`${r.partnerCode} ${r.partnerName}`, Number(r.contributed), f.q))
@@ -58,7 +63,7 @@ function Holders() {
           rows={shown.map(r => [r.partnerCode, r.partnerName, r.committedCapital, r.contributed, r.remaining, r.ownershipPercent])} /></div>
       <div className="panel form-row">
         <label>Đối tượng<PartnerSelect partners={partners.filter(p => !rows.some(r => r.partnerId === p.id))} value={nw.partnerId} onChange={id => setNw({ ...nw, partnerId: id })} /></label>
-        <label>Vốn cam kết<input className="num" value={nw.committed} onChange={e => setNw({ ...nw, committed: e.target.value })} /></label>
+        <label>Vốn cam kết<MoneyInput value={nw.committed} onChange={e => setNw({ ...nw, committed: e.target.value })} /></label>
         <label className="check"><input type="checkbox" checked={nw.individual} onChange={e => setNw({ ...nw, individual: e.target.checked })} /> Cá nhân (khấu trừ TNCN cổ tức)</label>
         <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy || !nw.partnerId} onClick={() => run(async () => {
           const c = nw.committed.trim() ? parseMoney(nw.committed) : '0'
@@ -71,7 +76,7 @@ function Holders() {
         <thead><tr><th>Mã</th><th>Tên</th><th className="num">Vốn cam kết</th><th className="num">Thực góp</th><th className="num">Còn phải góp</th><th className="num">Tỷ lệ %</th><th>Cá nhân</th><th>Đang theo dõi</th><th /></tr></thead>
         <tbody>{shown.map(r => { const v = val(r); const dirty = !!edit[r.id]; return <tr key={r.id}>
           <td>{r.partnerCode}</td><td>{r.partnerName}</td>
-          <td className="num"><input className="num" size={14} aria-label="Vốn cam kết" value={v.committed} onChange={e => setEdit(s => ({ ...s, [r.id]: { ...v, committed: e.target.value } }))} /></td>
+          <td className="num"><MoneyInput size={14} aria-label="Vốn cam kết" value={v.committed} onChange={e => setEdit(s => ({ ...s, [r.id]: { ...v, committed: e.target.value } }))} /></td>
           <td className="num">{formatMoney(r.contributed)}{r.pending && r.pending !== '0' && <div className="muted">chờ ghi sổ {formatMoney(r.pending)}</div>}</td><td className="num">{formatMoney(r.remaining)}</td><td className="num">{r.ownershipPercent == null ? '' : formatMoney(r.ownershipPercent)}</td>
           <td><input type="checkbox" aria-label="Cá nhân" checked={v.individual} onChange={e => setEdit(s => ({ ...s, [r.id]: { ...v, individual: e.target.checked } }))} /></td>
           <td><input type="checkbox" aria-label="Đang theo dõi" checked={v.active} onChange={e => setEdit(s => ({ ...s, [r.id]: { ...v, active: e.target.checked } }))} /></td>
@@ -94,6 +99,7 @@ function Moves() {
   const [form, setForm] = useState({ holder: '', kind: 'Contribution', date: today(), amount: '', cash: '', note: '' })
   const [info, setInfo] = useState('')
   const { busy, error, run, setError } = useAction()
+  const [, markSaved] = useDraftGuard(form)
   const load = useCallback(() => run(async () => {
     setHolders(await get<Holder[]>(`/equity/shareholders?asOf=${today()}`))
     setRows(await get<Move[]>(`/equity/movements?from=${f.from}&to=${f.to}`))
@@ -108,14 +114,14 @@ function Moves() {
         <label>Chủ sở hữu<select value={form.holder} onChange={e => setForm({ ...form, holder: e.target.value })}><option value="">— chọn —</option>{holders.filter(h => h.isActive).map(h => <option key={h.id} value={h.id}>{h.partnerCode} – {h.partnerName}</option>)}</select></label>
         <label>Loại<select value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value })}><option value="Contribution">Góp vốn</option><option value="Withdrawal">Rút vốn</option></select></label>
         <label>Ngày<input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
-        <label>Số tiền<input className="num" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} /></label>
+        <label>Số tiền<MoneyInput value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} /></label>
         <label>Tài khoản tiền<AccountSelect accounts={accounts} value={form.cash} onChange={id => setForm({ ...form, cash: id })} filter={a => a.cashKind === 'Cash' || a.cashKind === 'Bank'} /></label>
         <label style={{ flex: 1, minWidth: 180 }}>Ghi chú<input value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
         <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy} onClick={() => run(async () => {
           const amount = parseMoney(form.amount)
           if (!form.holder || !form.cash || !amount) { setError(new Error('Chọn chủ sở hữu, tài khoản tiền và nhập số tiền.')); return }
           const v = await post<{ number: string }>('/equity/movements', { shareholderId: form.holder, kind: form.kind, date: form.date, amount, cashAccountId: form.cash, note: form.note || null })
-          setInfo(`Đã lập chứng từ ${v.number} (nháp) — duyệt và ghi sổ ở màn Chứng từ; số thực góp chỉ tăng khi chứng từ còn hiệu lực.`); setForm({ ...form, amount: '', note: '' }); await load()
+          setInfo(`Đã lập chứng từ ${v.number} (nháp) — duyệt và ghi sổ ở màn Chứng từ; số thực góp chỉ tăng khi chứng từ còn hiệu lực.`); const next = { ...form, amount: '', note: '' }; setForm(next); markSaved(next); await load()
         })}>Lập chứng từ</button>
       </div>
       <SmartFilter label="Góp / rút vốn" state={f} patch={pf} clear={cf} dateLabel="ngày góp / rút" shown={shown.length} total={rows.length} placeholder="Tìm chủ sở hữu, số chứng từ, số tiền"
@@ -139,6 +145,7 @@ function Dividends() {
   const [pay, setPay] = useState<{ line: DLine; cash: string; date: string } | null>(null)
   const [info, setInfo] = useState('')
   const { busy, error, run, setError } = useAction()
+  const formDirty = useOpenGuard(form, form ? 'new' : null), payDirty = useOpenGuard(pay && [pay.cash, pay.date], pay?.line.shareholderId ?? null)
   const load = useCallback(() => run(async () => setRows(await get<Div[]>('/equity/dividends'))), [run])
   useEffect(() => { load() }, [load])
   const open = (id: string) => run(async () => setView(await get<DView>(`/equity/dividends/${id}`)))
@@ -162,14 +169,14 @@ function Dividends() {
           {rows.length === 0 && <tr><td colSpan={8} className="muted">Chưa có phương án chia cổ tức.</td></tr>}</tbody>
       </table></div>
 
-      {form && <Modal title="Phương án chia cổ tức" onClose={() => setForm(null)} busy={busy}
-        footer={<><button onClick={() => setForm(null)}>Đóng</button><button className="primary" disabled={busy} onClick={() => run(async () => {
+      {form && <Modal title="Phương án chia cổ tức" onClose={() => setForm(null)} busy={busy} dirty={formDirty}
+        footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy} onClick={() => run(async () => {
           const total = parseMoney(form.total), pit = parseRate(form.pit)
           if (!total || pit == null) { setError(new Error('Tổng cổ tức và thuế suất không hợp lệ.')); return }
           await post('/equity/dividends', { resolutionDate: form.date, description: form.desc, totalAmount: total, pitRatePercent: pit }); setForm(null); setInfo('Đã lập phương án (dự thảo): chia theo vốn thực góp đến ngày nghị quyết.'); await load()
         })}>Lập phương án</button></>}>
         <div className="form-row"><label>Ngày nghị quyết<input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
-          <label>Tổng số chia<input className="num" value={form.total} onChange={e => setForm({ ...form, total: e.target.value })} /></label>
+          <label>Tổng số chia<MoneyInput value={form.total} onChange={e => setForm({ ...form, total: e.target.value })} /></label>
           <label>Thuế TNCN khấu trừ cổ đông cá nhân (%)<QtyInput className="num" size={6} value={form.pit} onChange={e => setForm({ ...form, pit: e.target.value })} /></label></div>
         <label style={{ display: 'block' }}>Căn cứ (số nghị quyết, kỳ lợi nhuận)<input style={{ width: '100%' }} value={form.desc} onChange={e => setForm({ ...form, desc: e.target.value })} /></label>
         <p className="muted">Thuế suất do kế toán khai báo theo quy định hiện hành về thuế thu nhập cá nhân [CẦN XÁC MINH]; phần dư làm tròn dồn vào người góp nhiều nhất.</p>
@@ -192,15 +199,15 @@ function Dividends() {
       </Modal>}
 
       {dec && view && <Modal title="Ghi nhận cổ tức phải trả" onClose={() => setDec(null)} busy={busy}
-        footer={<><button onClick={() => setDec(null)}>Đóng</button><button className="primary" disabled={busy} onClick={() => run(async () => {
+        footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy} onClick={() => run(async () => {
           const r = await post<{ number: string }>(`/equity/dividends/${view.row.id}/declare`, { date: dec.date }); setDec(null); setInfo(`Đã lập chứng từ ${r.number} (nháp): Nợ LNST chưa phân phối / Có cổ tức phải trả (theo người), thuế TNCN. Duyệt và ghi sổ ở màn Chứng từ.`); await load(); setView(await get<DView>(`/equity/dividends/${view.row.id}`))
         })}>Lập chứng từ</button></>}>
         <label>Ngày hạch toán<input type="date" value={dec.date} onChange={e => setDec({ date: e.target.value })} /></label>
         <p className="muted">Cần ánh xạ vai trò DIVIDEND_SOURCE, DIVIDEND_PAYABLE (và DIVIDEND_PIT_PAYABLE khi có thuế) ở Thiết lập › Vai trò tài khoản.</p>
       </Modal>}
 
-      {pay && view && <Modal title={`Chi cổ tức — ${pay.line.partnerName}`} onClose={() => setPay(null)} busy={busy}
-        footer={<><button onClick={() => setPay(null)}>Đóng</button><button className="primary" disabled={busy || !pay.cash} onClick={() => run(async () => {
+      {pay && view && <Modal title={`Chi cổ tức — ${pay.line.partnerName}`} onClose={() => setPay(null)} busy={busy} dirty={payDirty}
+        footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy || !pay.cash} onClick={() => run(async () => {
           const r = await post<{ number: string }>(`/equity/dividends/${view.row.id}/pay`, { shareholderId: pay.line.shareholderId, cashAccountId: pay.cash, date: pay.date }); setPay(null); setInfo(`Đã lập chứng từ chi ${r.number} (nháp).`); await load(); setView(await get<DView>(`/equity/dividends/${view.row.id}`))
         })}>Lập chứng từ chi</button></>}>
         <p>Chi <b>{formatMoney(pay.line.net)}</b> (đã trừ thuế TNCN {formatMoney(pay.line.pitWithheld)}).</p>

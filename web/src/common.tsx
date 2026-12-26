@@ -2,7 +2,7 @@ import { navStore } from './nav'
 import { useAction } from './hooks'
 import { PRODUCT_NAME } from './brand'
 import { confirmDiscard } from './unsaved'
-import { Component, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Component, createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Done, Info } from './done'
 import { usePermission } from './perms'
@@ -125,14 +125,22 @@ function TablePrint({ company, title, subtitle, warnings, columns, data, section
 }
 const TABLE_SIGNERS = [{ title: 'Người lập biểu', note: 'Ký, họ tên' }, { title: 'Kế toán trưởng', note: 'Ký, họ tên' }, { title: 'Giám đốc', note: 'Ký, họ tên, đóng dấu' }]
 
+const Dismiss = createContext<{ current: () => void }>({ current: () => {} })
+/** Nút Đóng ở chân hộp thoại: hỏi trước khi bỏ nội dung đang nhập, giống Esc và nút ✕. */
+export function ModalClose({ disabled }: { disabled?: boolean }) {
+  const dismiss = useContext(Dismiss)
+  return <button disabled={disabled} onClick={() => dismiss.current()}>Đóng</button>
+}
+
 /** Modal dialog: Esc or the backdrop closes it (unless busy); focus moves into it and Tab stays inside it; Enter in a field runs onSubmit (pass it only when the form is valid). */
-export function Modal({ title, onClose, children, footer, busy, onSubmit, quick }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; busy?: boolean; onSubmit?: () => void; quick?: boolean }) {
+export function Modal({ title, onClose, children, footer, busy, onSubmit, quick, dirty }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; busy?: boolean; onSubmit?: () => void; quick?: boolean
+  /** Màn gọi tự biết hộp đang nhập dở hay không (kể cả ô chọn, dòng thêm bớt); không truyền thì hộp chỉ biết là đã gõ chữ. */ dirty?: boolean }) {
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   const latest = useRef({ onClose, busy, onSubmit })
   useEffect(() => { latest.current = { onClose, busy, onSubmit } })
   const typed = useRef(false)   // đã gõ gì trong hộp: Esc, ✕ hoặc bấm ra ngoài phải hỏi trước khi bỏ
   const dismiss = useRef(() => {})
-  useEffect(() => { dismiss.current = async () => { if (!latest.current.busy && await confirmDiscard(!quick && typed.current)) latest.current.onClose() } })
+  useEffect(() => { dismiss.current = async () => { if (!latest.current.busy && await confirmDiscard(!quick && (dirty ?? typed.current))) latest.current.onClose() } })
   useEffect(() => {
     if (!box) return
     const focusable = () => [...box.querySelectorAll<HTMLElement>('input, select, textarea, button')].filter(el => !(el as HTMLButtonElement).disabled)
@@ -161,7 +169,7 @@ export function Modal({ title, onClose, children, footer, busy, onSubmit, quick 
       <div className="modal" role="dialog" aria-modal="true" aria-label={title} ref={setBox} onInput={e => { const t = e.target as HTMLInputElement; if (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' && !['checkbox', 'radio', 'search', 'file'].includes(t.type)) typed.current = true }}>
         <header><h3>{title}</h3><button className="tree-toggle" aria-label="Đóng" disabled={busy} onClick={() => dismiss.current()}>✕</button></header>
         <div className="modal-body">{children}</div>
-        {footer && <footer>{footer}</footer>}
+        {footer && <footer><Dismiss value={dismiss}>{footer}</Dismiss></footer>}
       </div>
     </div>, document.body)
 }

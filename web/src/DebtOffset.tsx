@@ -5,6 +5,7 @@ import { useAction, useCatalog } from './hooks'
 import { voucherLink, type Info } from './done'
 import { useFresh, useResetOnChange } from './fresh'
 import { addMoney, formatDate, formatMoney, parseMoney } from './money'
+import { MoneyInput } from './MoneyInput'
 
 interface Row extends OpenItem { accountId: string; accountCode: string }
 interface Preview { currency: string | null; total: string; difference: string; lines: { journalLineId: string; voucherNumber: string; side: 'Debit' | 'Credit'; offset: string; bookAmount: string; openBefore: string; openAfter: string }[] }
@@ -49,7 +50,7 @@ export function DebtOffset({ partnerId, date, onClose }: { partnerId: string; da
           <td><input type="checkbox" aria-label={`Bù ${r.voucherNumber}`} checked={r.journalLineId in picked} onChange={e => setPicked(p => {
             const n = { ...p }; if (e.target.checked) n[r.journalLineId] = openOf(r); else delete n[r.journalLineId]; return n })} /></td>
           <td>{r.accountCode}</td><td>{r.originVoucherNumber ?? r.voucherNumber}</td><td>{formatDate(r.dueDate)}</td><td className="num">{formatMoney(openOf(r))} {r.foreignCurrency}</td>
-          <td className="num">{r.journalLineId in picked && <input inputMode="decimal" className="num" aria-label={`Số bù ${r.voucherNumber}`} value={picked[r.journalLineId]}
+          <td className="num">{r.journalLineId in picked && <MoneyInput aria-label={`Số bù ${r.voucherNumber}`} value={picked[r.journalLineId]}
             onChange={e => setPicked(p => ({ ...p, [r.journalLineId]: e.target.value }))} />}</td></tr>)}</tbody></table></div>}
     </section>)
 

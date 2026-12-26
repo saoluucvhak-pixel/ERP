@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
 import { askText } from './ask'
-import { confirmDiscard } from './unsaved'
-import { ErrorBox, Modal } from './common'
+import { useUnsavedWhenChanged } from './unsaved'
+import { ErrorBox, Modal, ModalClose } from './common'
 import { useAction } from './hooks'
 import { useFresh } from './fresh'
-import { formatMoney, parseMoney } from './money'
+import { formatMoney } from './money'
+import { MoneyInput } from './MoneyInput'
+import { readCitField, type CitField } from './citfields'
 import { hasPermission } from './perms'
 import { QtyInput } from './QtyInput'
 import { mayTax } from './taxlib'
@@ -38,38 +40,27 @@ export function CitExtras({ year }: { year: number }) {
   </>
 }
 
-type Field = [key: string, label: string, kind: 'text' | 'money' | 'rate' | 'year', required?: boolean]
-const INCENTIVE: Field[] = [['kind', 'Loại ưu đãi', 'text', true], ['unitName', 'Tên đơn vị có ưu đãi', 'text', true], ['unitTaxCode', 'Mã số thuế, mã địa điểm', 'text'], ['taxAuthority', 'Cơ quan thuế quản lý', 'text'], ['condition', 'Điều kiện hưởng, căn cứ pháp lý', 'text', true],
+const INCENTIVE: CitField[] = [['kind', 'Loại ưu đãi', 'text', true], ['unitName', 'Tên đơn vị có ưu đãi', 'text', true], ['unitTaxCode', 'Mã số thuế, mã địa điểm', 'text'], ['taxAuthority', 'Cơ quan thuế quản lý', 'text'], ['condition', 'Điều kiện hưởng, căn cứ pháp lý', 'text', true],
   ['projectName', 'Tên dự án', 'text'], ['projectCode', 'Mã dự án', 'text'], ['field', 'Lĩnh vực hoạt động', 'text'], ['expansionCriteria', 'Tiêu chí dự án mở rộng', 'text'], ['rateYears', 'Ưu đãi thuế suất: số năm', 'year'], ['rateFrom', 'Ưu đãi thuế suất: từ năm', 'year'],
   ['reliefYears', 'Miễn giảm: số năm', 'year'], ['reliefFrom', 'Miễn giảm: từ năm', 'year'], ['revenue', 'Doanh thu tính thuế', 'money', true], ['cost', 'Chi phí tính thuế', 'money', true], ['exemptIncome', 'Thu nhập miễn thuế', 'money'], ['lossOffset', 'Chuyển lỗ, bù trừ lãi lỗ', 'money'],
   ['standardRate', 'Thuế suất phổ thông (%)', 'rate', true], ['incentiveRate', 'Thuế suất ưu đãi (%)', 'rate', true], ['reliefPercent', 'Tỷ lệ miễn, giảm (%); 100 là miễn', 'rate'], ['priorOverpaid', 'Nộp thừa kỳ trước (đơn vị khác tỉnh)', 'money'], ['paidInYear', 'Đã tạm nộp (đơn vị khác tỉnh)', 'money']]
-const UNIT: Field[] = [['name', 'Tên đơn vị, địa điểm', 'text', true], ['taxCode', 'Mã số thuế, mã địa điểm', 'text'], ['ward', 'Xã, phường', 'text'], ['province', 'Tỉnh, thành phố', 'text', true], ['taxAuthority', 'Cơ quan thuế nhận phân bổ', 'text'], ['cost', 'Chi phí trong năm', 'money', true], ['priorOverpaid', 'Nộp thừa kỳ trước', 'money'], ['paidInYear', 'Đã tạm nộp trong năm', 'money']]
-
-/** Giá trị gửi đi của một ô; undefined = ô gõ sai. */
-function sent([, , kind, required]: Field, text: string): string | number | null | undefined {
-  const v = text.trim()
-  if (!v) return required ? undefined : kind === 'money' || kind === 'rate' ? '0' : null
-  if (kind === 'text') return v
-  if (kind === 'year') return /^\d{1,4}$/.test(v) ? Number(v) : undefined
-  const m = parseMoney(v)
-  if (kind === 'rate') return m && !m.startsWith('-') && Number(m) <= 100 ? m : undefined
-  return m && !m.startsWith('-') && !m.includes('.') ? m : undefined
-}
+const UNIT: CitField[] = [['name', 'Tên đơn vị, địa điểm', 'text', true], ['taxCode', 'Mã số thuế, mã địa điểm', 'text'], ['ward', 'Xã, phường', 'text'], ['province', 'Tỉnh, thành phố', 'text', true], ['taxAuthority', 'Cơ quan thuế nhận phân bổ', 'text'], ['cost', 'Chi phí trong năm', 'money', true], ['priorOverpaid', 'Nộp thừa kỳ trước', 'money'], ['paidInYear', 'Đã tạm nộp trong năm', 'money']]
 
 function ExtraModal({ kind, year, hasHead, onClose, onSaved }: { kind: 'incentives' | 'units'; year: number; hasHead: boolean; onClose: () => void; onSaved: () => void }) {
   const [values, setValues] = useState<Record<string, string>>({}), [other, setOther] = useState(false), [unitKind, setUnitKind] = useState(hasHead ? 'Dependent' : 'HeadOffice')
   const { busy, error, run } = useAction()
   const fields = kind === 'incentives' ? INCENTIVE : UNIT
-  const body = Object.fromEntries(fields.map(f => [f[0], sent(f, values[f[0]] ?? '')]))
-  const wrong = fields.filter(f => body[f[0]] === undefined && (values[f[0]] ?? '').trim())
+  const cells = fields.map(f => ({ key: f[0], label: f[1], ...readCitField(f, values[f[0]] ?? '') }))
+  const body = Object.fromEntries(cells.map(c => [c.key, c.value])), wrong = cells.filter(c => c.error)
   const ready = fields.every(f => body[f[0]] !== undefined)
-  const close = async () => { if (await confirmDiscard(Object.values(values).some(v => v.trim()))) onClose() }
+  const dirty = useUnsavedWhenChanged([values, other, unitKind])
   const save = () => { if (ready) void run(async () => { await post(`/tax/cit/${kind}`, { ...body, year, ...(kind === 'incentives' ? { otherProvince: other } : { kind: unitKind }) }); onSaved() }, { exclusive: true }) }
-  return <Modal title={kind === 'incentives' ? `Ưu đãi thuế TNDN năm ${year}` : `Đơn vị được phân bổ thuế TNDN năm ${year}`} busy={busy} onClose={close} footer={<><button disabled={busy} onClick={close}>Đóng</button><button className="primary" disabled={!ready || busy} onClick={save}>Lưu</button></>}>
-    <ErrorBox error={error} />{wrong.length > 0 && <div className="msg error" role="alert">Xem lại số ở ô: {wrong.map(f => f[1]).join('; ')}.</div>}
+  return <Modal title={kind === 'incentives' ? `Ưu đãi thuế TNDN năm ${year}` : `Đơn vị được phân bổ thuế TNDN năm ${year}`} busy={busy} dirty={dirty} onClose={onClose} footer={<><ModalClose disabled={busy} /><button className="primary" disabled={!ready || busy} onClick={save}>Lưu</button></>}>
+    <ErrorBox error={error} />{wrong.length > 0 && <div className="msg error" role="alert">{wrong.map(c => <div key={c.key}>{c.label}: {c.error}.</div>)}</div>}
     <div className="form-grid">
       {kind === 'units' && <label>Loại đơn vị<select value={unitKind} onChange={e => setUnitKind(e.target.value)}>{Object.entries(UNIT_KIND).map(([k, v]) => <option key={k} value={k} disabled={k === 'HeadOffice' && hasHead}>{v}</option>)}</select></label>}
-      {fields.map(([key, label, type, required]) => <label key={key}>{label}{required ? ' *' : ''}{type === 'rate' ? <QtyInput value={values[key] ?? ''} onChange={e => setValues({ ...values, [key]: e.target.value })} /> : <input className={type === 'text' ? undefined : 'num'} value={values[key] ?? ''} maxLength={type === 'text' ? 300 : 25} onChange={e => setValues({ ...values, [key]: e.target.value })} />}</label>)}</div>
+      {fields.map(([key, label, type, required]) => <label key={key}>{label}{required ? ' *' : ''}{type === 'rate' ? <QtyInput value={values[key] ?? ''} onChange={e => setValues({ ...values, [key]: e.target.value })} /> : type === 'money' ? <MoneyInput value={values[key] ?? ''} maxLength={25} aria-invalid={!!readCitField([key, label, type, required], values[key] ?? '').error || undefined} onChange={e => setValues({ ...values, [key]: e.target.value })} />
+        : <input className={type === 'text' ? undefined : 'num'} inputMode={type === 'text' ? undefined : 'numeric'} value={values[key] ?? ''} maxLength={type === 'text' ? 300 : 25} onChange={e => setValues({ ...values, [key]: e.target.value })} />}</label>)}</div>
     {kind === 'incentives' && <label><input type="checkbox" checked={other} onChange={e => setOther(e.target.checked)} /> Đơn vị phụ thuộc, địa điểm kinh doanh khác tỉnh (lên thêm mục B của phụ lục)</label>}
   </Modal>
 }

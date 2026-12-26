@@ -2,17 +2,19 @@ import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { get, post } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, Modal, PartnerSelect, FlowStrip, DoneMsg } from './common'
+import { AccountSelect, ErrorBox, ExportButton, Modal, ModalClose, PartnerSelect, FlowStrip, DoneMsg } from './common'
 import { PrintedAt } from './printedat'
 import { useAction, useCatalog } from './hooks'
 import { PrintCompany, PrintJob } from './print'
 import { type Info, voucherLink } from './done'
 import { focusRowProps, useOpenTarget } from './opentarget'
-import { addMoney, amountInWords, formatDate, formatMoney, parseMoney, today } from './money'
+import { addMoney, amountInWords, formatDate, formatMoney, parseMoney, parseWholeNumber, today } from './money'
 import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { matchesQuery } from './filter'
 import { who } from './approval'
+import { MoneyInput } from './MoneyInput'
+import { useOpenGuard } from './unsaved'
 
 type AStatus = 'Requested' | 'Approved' | 'Paid' | 'Settled' | 'Rejected' | 'Cancelled'
 interface Row { id: string; number: string; employeeId: string; employeeCode: string; employeeName: string; purpose: string; amount: string; requestDate: string; dueDate: string; status: AStatus
@@ -40,6 +42,7 @@ export function AdvancesView() {
   const [view, setView] = useState<View | null>(null)
   const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
+  const formDirty = useOpenGuard(form, form ? 'new' : null), payDirty = useOpenGuard(pay && [pay.cash, pay.date], pay?.row.id ?? null), settleDirty = useOpenGuard(settle && [settle.date, settle.cash, settle.lines], settle?.row.id ?? null)
   const employees = partners.filter(p => p.isEmployee)
   const cashAccounts = accounts.filter(a => a.cashKind !== 'None')
 
@@ -124,11 +127,11 @@ export function AdvancesView() {
         <tfoot>{aging.length > 0 && <tr><td><b>Cộng</b></td>{(['notDue', 'over1To30', 'over31To60', 'over60', 'total'] as const).map(k => <td key={k} className="num"><b>{formatMoney(addMoney(aging.map(a => a[k])))}</b></td>)}</tr>}</tfoot>
       </table></div>}
 
-      {form && <Modal title="Đề nghị tạm ứng" onClose={() => setForm(null)} busy={busy} onSubmit={create}
-        footer={<><button onClick={() => setForm(null)}>Đóng</button><button className="primary" disabled={busy} onClick={create}>Lập đề nghị</button></>}>
+      {form && <Modal title="Đề nghị tạm ứng" onClose={() => setForm(null)} busy={busy} dirty={formDirty} onSubmit={create}
+        footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy} onClick={create}>Lập đề nghị</button></>}>
         <div className="form-row">
           <label>Người nhận (nhân viên)<PartnerSelect partners={employees} value={form.employeeId} onChange={id => setForm({ ...form, employeeId: id })} /></label>
-          <label>Số tiền<input className="num" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} /></label>
+          <label>Số tiền<MoneyInput value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} /></label>
           <label>Ngày đề nghị<input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value, due: form.due < e.target.value ? e.target.value : form.due })} /></label>
           <label>Hạn quyết toán<input type="date" value={form.due} min={form.date} onChange={e => setForm({ ...form, due: e.target.value })} /></label>
         </div>
@@ -136,8 +139,8 @@ export function AdvancesView() {
         {employees.length === 0 && <p className="muted">Chưa có đối tượng nào có vai trò Nhân viên (thêm ở Danh mục đối tượng).</p>}
       </Modal>}
 
-      {pay && <Modal title={`Chi tạm ứng ${pay.row.number}`} onClose={() => setPay(null)} busy={busy}
-        footer={<><button onClick={() => setPay(null)}>Đóng</button><button className="primary" disabled={busy || !pay.cash} onClick={() => run(async () => {
+      {pay && <Modal title={`Chi tạm ứng ${pay.row.number}`} onClose={() => setPay(null)} busy={busy} dirty={payDirty}
+        footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy || !pay.cash} onClick={() => run(async () => {
           const v = await post<{ id: string; number: string }>(`/advances/${pay.row.id}/payment-voucher`, { cashAccountId: pay.cash, date: pay.date })
           setPay(null); setInfo({ text: `Đã lập chứng từ chi ${v.number} (nháp) — gửi duyệt và ghi sổ ở màn Chứng từ; ghi sổ xong khoản tạm ứng chuyển sang Đã chi.`, links: [voucherLink(v.id, v.number)] }); await load()
         })}>Lập chứng từ chi</button></>}>
@@ -146,8 +149,8 @@ export function AdvancesView() {
           <label>Ngày chi<input type="date" value={pay.date} onChange={e => setPay({ ...pay, date: e.target.value })} /></label></div>
       </Modal>}
 
-      {settle && <Modal title={`Quyết toán ${settle.row.number} — ${settle.row.employeeName}`} onClose={() => setSettle(null)} busy={busy}
-        footer={<><button onClick={() => setSettle(null)}>Đóng</button><button className="primary" disabled={busy} onClick={doSettle}>Lập chứng từ quyết toán</button></>}>
+      {settle && <Modal title={`Quyết toán ${settle.row.number} — ${settle.row.employeeName}`} onClose={() => setSettle(null)} busy={busy} dirty={settleDirty}
+        footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy} onClick={doSettle}>Lập chứng từ quyết toán</button></>}>
         <p>Đã tạm ứng <b>{formatMoney(settle.row.amount)}</b>. Liệt kê các khoản đã chi (kèm số hóa đơn, biên lai).</p>
         <div className="scroll"><table className="grid">
           <thead><tr><th>TK chi phí</th><th className="num">Số tiền</th><th>Nội dung</th><th>Số chứng từ</th><th>Ngày</th><th /></tr></thead>
@@ -155,7 +158,7 @@ export function AdvancesView() {
             const set = (p: Partial<SettleLine>) => setSettle({ ...settle, lines: settle.lines.map((x, j) => (j === i ? { ...x, ...p } : x)) })
             return <tr key={i}>
               <td><AccountSelect accounts={accounts} filter={a => !a.requiresPartner && a.openItemNature === 'None' && a.cashKind === 'None'} value={l.accountId} onChange={id => set({ accountId: id })} ariaLabel="TK chi phí" /></td>
-              <td><input className="num" aria-label="Số tiền" size={12} value={l.amount} onChange={e => set({ amount: e.target.value })} /></td>
+              <td><MoneyInput aria-label="Số tiền" size={12} value={l.amount} onChange={e => set({ amount: e.target.value })} /></td>
               <td><input aria-label="Nội dung" value={l.description} onChange={e => set({ description: e.target.value })} /></td>
               <td><input aria-label="Số chứng từ" size={10} value={l.documentNo} onChange={e => set({ documentNo: e.target.value })} /></td>
               <td><input type="date" aria-label="Ngày chứng từ" value={l.documentDate} onChange={e => set({ documentDate: e.target.value })} /></td>
@@ -207,7 +210,7 @@ interface CRow { id: string; number: string; cashAccountId: string; cashAccountC
 interface CView { row: CRow; participants: string | null; cancelReason: string | null; lines: { denomination: string; quantity: number; amount: string }[]; createdByName: string | null; confirmedByName: string | null }
 const DENOMS = ['500000', '200000', '100000', '50000', '20000', '10000', '5000', '2000', '1000', '500']
 const CSTATUS_VI = { Draft: 'Nháp (chờ xác nhận)', Confirmed: 'Đã xác nhận', Cancelled: 'Đã hủy' } as const
-const mul = (denom: string, qty: string) => String(BigInt(denom) * BigInt(/^\d+$/.test(qty) ? qty : '0'))
+const mul = (denom: string, qty: string) => String(BigInt(denom) * BigInt(parseWholeNumber(qty) ?? 0))
 
 /** Kiểm kê quỹ tiền mặt: đếm theo mệnh giá, xác nhận (người khác) chốt số dư sổ quỹ và chênh lệch, lập chứng từ xử lý chênh lệch, in biên bản. */
 export function CashCountView() {
@@ -220,6 +223,7 @@ export function CashCountView() {
   const [adjust, setAdjust] = useState<{ row: CRow; date: string } | null>(null)
   const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
+  const dirty = useOpenGuard(form, form ? 'new' : null)
   const load = useCallback(() => run(async () => setRows(await get<CRow[]>(`/cash-counts?from=${f.from}&to=${f.to}`))), [run, f.from, f.to])
   useEffect(() => { load() }, [load])
   const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load(); setView(null) })
@@ -229,7 +233,9 @@ export function CashCountView() {
     if (!form) return
     const c = form.cash || cash[0]?.id
     if (!c) { setError(new Error('Chọn tài khoản quỹ.')); return }
-    const lines = DENOMS.filter(d => /^\d+$/.test(form.qty[d] ?? '') && Number(form.qty[d]) > 0).map(d => ({ denomination: d, quantity: Number(form.qty[d]) }))
+    const wrong = DENOMS.find(d => form.qty[d]?.trim() && parseWholeNumber(form.qty[d]) == null)
+    if (wrong) { setError(new Error(`Số tờ mệnh giá ${formatMoney(wrong)} phải là số nguyên (chỉ gồm chữ số).`)); return }
+    const lines = DENOMS.map(d => ({ denomination: d, quantity: parseWholeNumber(form.qty[d] ?? '') ?? 0 })).filter(l => l.quantity > 0)
     if (lines.length === 0) { setError(new Error('Nhập số tờ ít nhất một mệnh giá.')); return }
     await post('/cash-counts', { cashAccountId: c, countDate: form.date, lines, note: form.note || null, participants: form.people || null })
     setForm(null); setInfo(`Đã lập biên bản kiểm kê quỹ (nháp) — ${who()} xác nhận để chốt số dư sổ quỹ.`); await load()
@@ -259,13 +265,13 @@ export function CashCountView() {
           {shown.length === 0 && <tr><td colSpan={8} className="muted">Chưa có biên bản kiểm kê quỹ trong khoảng ngày.</td></tr>}</tbody>
       </table></div>
 
-      {form && <Modal title="Biên bản kiểm kê quỹ" onClose={() => setForm(null)} busy={busy}
-        footer={<><button onClick={() => setForm(null)}>Đóng</button><button className="primary" disabled={busy} onClick={save}>Lưu biên bản</button></>}>
+      {form && <Modal title="Biên bản kiểm kê quỹ" onClose={() => setForm(null)} busy={busy} dirty={dirty}
+        footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy} onClick={save}>Lưu biên bản</button></>}>
         <div className="form-row"><label>Quỹ<AccountSelect accounts={cash} value={form.cash || cash[0]?.id || ''} onChange={id => setForm({ ...form, cash: id })} /></label>
           <label>Ngày kiểm kê<input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label></div>
         <table className="grid"><thead><tr><th className="num">Mệnh giá</th><th className="num">Số tờ</th><th className="num">Thành tiền</th></tr></thead>
           <tbody>{DENOMS.map(d => <tr key={d}><td className="num">{formatMoney(d)}</td>
-            <td className="num"><input className="num" aria-label={`Số tờ ${formatMoney(d)}`} inputMode="numeric" size={6} value={form.qty[d] ?? ''} onChange={e => setForm({ ...form, qty: { ...form.qty, [d]: e.target.value.replace(/\D/g, '') } })} /></td>
+            <td className="num"><input className="num" aria-label={`Số tờ ${formatMoney(d)}`} inputMode="numeric" size={6} value={form.qty[d] ?? ''} onChange={e => setForm({ ...form, qty: { ...form.qty, [d]: e.target.value } })} /></td>
             <td className="num">{formatMoney(mul(d, form.qty[d] ?? ''))}</td></tr>)}</tbody>
           <tfoot><tr><td colSpan={2}><b>Tổng kiểm đếm</b></td><td className="num"><b>{formatMoney(total)}</b></td></tr></tfoot></table>
         <label style={{ display: 'block' }}>Thành phần kiểm kê<input style={{ width: '100%' }} value={form.people} placeholder="Thủ quỹ, kế toán trưởng, …" onChange={e => setForm({ ...form, people: e.target.value })} /></label>
@@ -273,7 +279,7 @@ export function CashCountView() {
       </Modal>}
 
       {adjust && <Modal title={`Xử lý chênh lệch ${adjust.row.number}`} onClose={() => setAdjust(null)} busy={busy}
-        footer={<><button onClick={() => setAdjust(null)}>Đóng</button><button className="primary" disabled={busy} onClick={() => run(async () => {
+        footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy} onClick={() => run(async () => {
           const v = await post<{ id: string; number: string }>(`/cash-counts/${adjust.row.id}/adjust`, { date: adjust.date })
           setAdjust(null); setInfo({ text: `Đã lập chứng từ xử lý chênh lệch ${v.number} (nháp) — duyệt và ghi sổ ở màn Chứng từ.`, links: [voucherLink(v.id, v.number)] }); await load()
         })}>Lập chứng từ</button></>}>

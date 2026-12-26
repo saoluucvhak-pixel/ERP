@@ -6,6 +6,7 @@ import { ErrorBox, FlowStrip } from './common'
 import { useAction } from './hooks'
 import { focusRowProps, useOpenTarget } from './opentarget'
 import { formatDate, formatMoney, parseMoney, today } from './money'
+import { MoneyInput } from './MoneyInput'
 import { MaintenancePanels } from './AssetMaintenance'
 
 interface Req { id: string; number: string; class: 'FixedAsset' | 'Tool'; name: string; department: string | null; estimatedCost: string; neededDate: string; reason: string; status: 'Pending' | 'Approved' | 'Rejected' | 'Fulfilled' | 'Cancelled'; decisionNote: string | null; assetId: string | null }
@@ -71,7 +72,7 @@ export function AssetCyclePanels({ assets, depreciationNote, onCreateCard, refre
           <label>Loại<select value={form.class} onChange={e => setForm({ ...form, class: e.target.value })}><option value="FixedAsset">TSCĐ</option><option value="Tool">CCDC</option></select></label>
           <label>Tên tài sản<input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
           <label>Bộ phận đề nghị<input value={form.department} onChange={e => setForm({ ...form, department: e.target.value })} /></label>
-          <label>Giá trị dự kiến<input inputMode="decimal" value={form.cost} onChange={e => setForm({ ...form, cost: e.target.value })} /></label>
+          <label>Giá trị dự kiến<MoneyInput value={form.cost} onChange={e => setForm({ ...form, cost: e.target.value })} /></label>
           <label>Cần trước ngày<input type="date" value={form.neededDate} onChange={e => setForm({ ...form, neededDate: e.target.value })} /></label>
           <label>Lý do<input value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} /></label>
           <button className="primary" disabled={busy || !form.name.trim() || !form.reason.trim()} onClick={() => {

@@ -48,3 +48,16 @@ export function useDraftGuard(snapshot: unknown): [boolean, (next: unknown) => v
   useUnsavedGuard(dirty)
   return [dirty, useCallback((next: unknown) => setBase(JSON.stringify(next)), [])]
 }
+
+/**
+ * Biểu mẫu mở và đóng bằng một biến trạng thái. `key`: null khi đang đóng, đổi khi mở bản khác; nội dung ngay lúc mở là mốc so sánh.
+ * `snapshot` chỉ gồm phần người dùng nhập, không gồm danh sách tải về sau khi mở.
+ */
+export function useOpenGuard(snapshot: unknown, key: string | null): boolean {
+  const text = JSON.stringify(snapshot) ?? ''
+  const [base, setBase] = useState({ key, text })
+  if (base.key !== key) setBase({ key, text })
+  const dirty = key !== null && base.key === key && base.text !== text
+  useUnsavedGuard(dirty)
+  return dirty
+}

@@ -1,7 +1,7 @@
 // V13.2, điểm 1, 3 và 4: chốt trọn bộ theo đúng số đã xem; hóa đơn mua từng phần; phiếu nhập nháp còn dòng chưa có hóa đơn phải xác nhận.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, ctx, goScreen, isoToday, labelled, newPartner, open, postedJournal, stockDoc, visible, warehouse } from './lib.mjs'
+import { call, chooseItem, ctx, goScreen, isoToday, labelled, newPartner, open, postedJournal, stockDoc, visible, warehouse } from './lib.mjs'
 
 test('V13.2 BC04: chốt bộ chỉ mở sau khi xem; sổ đổi giữa chừng thì cả bộ bị từ chối và phải xem lại', async () => {
   const chief = await ctx.login('ktt')
@@ -33,8 +33,7 @@ test('V13.2 7.6 và LT03: lập hóa đơn mua một phần phiếu đã ghi s�
   const page = await open('ketoan')
   await goScreen(page, 'trade', 'Purchase')
   const source = page.locator('[aria-label="Dòng phiếu kho"]').first()
-  const option = source.locator('option', { hasText: posted.number })
-  await option.waitFor({ state: 'attached' }); await source.selectOption(await option.getAttribute('value'))
+  await chooseItem(page, source, posted.number)
   const qty = page.locator('[aria-label="Số lượng"]').first()
   assert.equal(await qty.isDisabled(), false, 'phiếu đã ghi sổ thì sửa được số lượng')
   await qty.fill('5'); await page.locator('[aria-label="Đơn giá"]').first().fill('100000')

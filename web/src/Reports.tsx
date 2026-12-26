@@ -10,6 +10,7 @@ import { TYPE_VI } from './labels'
 import { useAction, useCatalog } from './hooks'
 import { PrintCompany, PrintJob } from './print'
 import { addMoney, amountInWords, formatDate, formatMoney, parseMoney, today } from './money'
+import { MoneyInput } from './MoneyInput'
 import { useFresh, useResetOnChange } from './fresh'
 
 const firstOfMonth = () => today().slice(0, 8) + '01'
@@ -301,7 +302,7 @@ export function ReceivablesView() {
           <div className="toolbar">
             <strong>Chứng từ còn mở</strong>
             <span className="muted">Chọn 1 khoản Nợ và 1 khoản Có để ghép tay</span>
-            <label>Số tiền (để trống = tối đa {formatMoney(maxMatch)})<input className="num" value={allocAmount} onChange={e => setAllocAmount(e.target.value)} disabled={!canMatch} /></label>
+            <label>Số tiền (để trống = tối đa {formatMoney(maxMatch)})<MoneyInput value={allocAmount} onChange={e => setAllocAmount(e.target.value)} disabled={!canMatch} /></label>
             <button className="primary" disabled={busy || !ready || !canMatch} onClick={match}>Ghép</button>
             {canWriteOff && <button disabled={busy || !ready} onClick={writeOff} title="Mở phiếu đề nghị xóa nợ khó đòi với đúng các khoản đã chọn">Đề nghị xóa nợ ({picked.length} khoản)</button>}
             <button disabled={busy || !ready || !payable} onClick={settleNow} title="Chọn các khoản còn nợ rồi lập phiếu; phân bổ đúng các khoản đã chọn">{nature === 'Receivable' ? 'Lập phiếu thu' : 'Lập phiếu chi'} ({picked.length} khoản)</button>

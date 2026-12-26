@@ -1,13 +1,13 @@
 // Mục 2 và P1 của prompt tổng thể (22/12/2026): số còn lại, nguồn của dòng và dữ liệu mang theo khi chuyển màn.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { answerConfirms, call, confirmedOrder, ctx, enabledOption, goScreen, isoToday, labelled, newPartner, open, optionValue, postedInvoice, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
+import { answerConfirms, call, chooseItem, confirmedOrder, ctx, enabledOption, goScreen, isoToday, labelled, newPartner, open, optionValue, postedInvoice, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
 
 const api = (path) => call('GET', path, null, ctx.preparerToken, ctx.company)
 const cell = (page, name, row = 0) => page.locator(`[aria-label="${name}"]`).nth(row)
 const invoiceBody = (partnerId, no, amount) => ({ kind: 'Sales', partnerId, invoiceSeries: 'E2E', invoiceNo: no, invoiceDate: isoToday(), postingDate: isoToday(), dueDate: null, currency: null, exchangeRate: null, description: 'Hóa đơn thử', lines: [{ quantity: '1', unitPrice: amount, accountId: ctx.A('SALESREV'), vatRate: null }] })
 const dispatch = async (partner, quantity, order) => stockDoc({ type: 'Issue', partnerId: partner.id, warehouseId: await warehouse('K-AVG'), lines: [{ itemId: ctx.item('DAMSX'), quantity, counterAccountId: ctx.A('COGS'), orderId: order?.id ?? null, orderLineNo: order ? 1 : null }] })
-const chooseSource = async (page, text, row = 0) => { await enabledOption(page, '[aria-label="Dòng phiếu kho"]', text); const s = cell(page, 'Dòng phiếu kho', row); await s.selectOption(await optionValue(s, text)) }
+const chooseSource = (page, text, row = 0) => chooseItem(page, cell(page, 'Dòng phiếu kho', row), text)
 
 test('Mục 2: phiếu 100, lập 40 rồi còn 60, 25 rồi còn 35; màn hình tự điền số còn lại và gửi đúng phần đã nhập', async () => {
   await stockIn(ctx.item('DAMSX'), '1000', '500000000')
@@ -64,7 +64,7 @@ test('Mục 2: đổi nguồn A → B → không nguồn thì số lượng, gi�
   const row = async () => [await cell(page, 'Số lượng').inputValue(), await cell(page, 'Đơn giá').inputValue(), await cell(page, 'Thuế suất').inputValue()]
   await chooseSource(page, a.number); assert.deepEqual(await row(), ['10', '900.000', '8'])
   await chooseSource(page, b.number); assert.deepEqual(await row(), ['7', '800.000', '10'])
-  await cell(page, 'Dòng phiếu kho').selectOption(''); assert.deepEqual((await row()).slice(0, 2), ['', ''])
+  await chooseSource(page, ''); assert.deepEqual((await row()).slice(0, 2), ['', ''])
 })
 
 test('P1-05: thu tiền từ hàng chờ thu điền đúng khoản và số còn lại; đổi khách thì bỏ liên kết; hủy điều hướng không để lại gì', async () => {

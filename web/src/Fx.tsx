@@ -9,6 +9,7 @@ import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { useFresh, useResetOnChange } from './fresh'
 import { QtyInput } from './QtyInput'
+import { useDraftGuard } from './unsaved'
 
 interface BalanceRow {
   accountId: string; accountCode: string; partnerId: string | null; partnerCode: string | null; currency: string
@@ -43,13 +44,14 @@ export function FxView() {
   const [excluded, setExcluded] = useState<Record<string, Kept>>({})   // theo mã khoản mở
   const [ownRates, setOwnRates] = useState<Record<string, OwnRate>>({})   // tài khoản|loại tiền → tỷ giá của ngân hàng mở tài khoản
   const { value: plan, ready: planReady, load: fetchPlan, clear: clearPlan } = useFresh<Plan>(JSON.stringify([asOf, rates, ownRates, Object.entries(excluded).map(([id, x]) => [id, x.amount]).sort()]))
+  const [, markRates] = useDraftGuard([rates, ownRates, excluded, source])
   const load = useCallback(() => run(async () => {
     await fetchRows(() => get<BalanceRow[]>(`/fx/balances?asOf=${asOf}`))
     await fetchScope(() => post<Plan>('/fx/revaluations/preview', { date: asOf, rates: [] }))
     setRuns(await get<Run[]>('/fx/revaluations'))
   }), [run, fetchRows, fetchScope, asOf])
   useEffect(() => { load() }, [load])
-  useResetOnChange(asOf, () => { setRates({}); setOwnRates({}); setExcluded({}) })   // tỷ giá đã gõ là của ngày cũ
+  useResetOnChange(asOf, () => { setRates({}); setOwnRates({}); setExcluded({}); markRates([{}, {}, {}, source]) })   // tỷ giá đã gõ là của ngày cũ
 
   const banks = (scope?.rows ?? []).filter(r => r.ownRateAllowed && r.foreignBalance !== '0')
   const ownKey = (r: PlanRow) => `${r.accountId}|${r.currency}`
@@ -87,7 +89,7 @@ export function FxView() {
     if (!plan) throw new Error('Xem trước rồi mới ghi sổ.')
     // Máy chủ tính lại và so dấu số liệu: khoản mở hoặc số dư đổi ở máy khác thì từ chối, phải xem trước lại.
     const r = await post<{ voucherId: string | null }>('/fx/revaluations', { date: asOf, rates: ratePayload(), rateSource: source, exclusions: exclusionPayload(), fingerprint: plan.fingerprint }).catch(e => { clearPlan(); throw e })
-    clearPlan()
+    clearPlan(); markRates([rates, ownRates, excluded, source])
     return r
   }, (r: { voucherId: string | null }) => ({ text: `Đã đánh giá lại số dư ngoại tệ ngày ${formatDate(asOf)}${r.voucherId ? ' và ghi sổ' : '; không có chênh lệch nên không có bút toán'}.`, links: r.voucherId ? [voucherLink(r.voucherId, 'bút toán đánh giá lại')] : [] }))
 
@@ -211,6 +213,7 @@ function FxPaymentPanel({ date, onDone }: { date: string; onDone: (msg: string) 
   // Bản xem trước chỉ đúng với toàn bộ dữ liệu ảnh hưởng tới tính toán và định khoản: đổi tỷ giá, TK tiền, số tiền, chiết khấu, diễn giải… đều phải xem lại.
   const { value: preview, ready: previewReady, load: fetchPreview, clear: clearPreview } = useFresh<FxPreview>(JSON.stringify([itemsKey, cashAccountId, rate, description, applyDiscount, picked]))
   const [missing, setMissing] = useState(0)
+  const [, markPayment] = useDraftGuard([cashAccountId, rate, description, picked])
   const preselect = useRef(source?.lineIds)
   const loadItems = useCallback(() => run(async () => {
     if (!accountId || !partnerId) return
@@ -219,11 +222,12 @@ function FxPaymentPanel({ date, onDone }: { date: string; onDone: (msg: string) 
       const want = preselect.current; preselect.current = undefined
       if (want) {
         const found = list.filter(i => want.includes(i.journalLineId))
-        setPicked(Object.fromEntries(found.map(i => [i.journalLineId, i.openForeign ?? '']))); setMissing(want.length - found.length)
+        const given = Object.fromEntries(found.map(i => [i.journalLineId, i.openForeign ?? '']))
+        setPicked(given); markPayment(['', '', '', given]); setMissing(want.length - found.length)
       }
       return list
     })
-  }), [run, fetchItems, accountId, partnerId, date])
+  }), [run, fetchItems, markPayment, accountId, partnerId, date])
   useEffect(() => { loadItems() }, [loadItems])
 
   // Chiều theo khoản đã chọn (dòng gốc), không theo tên tài khoản: khoản phải trả thì chi, tiền ra theo giá bình quân nên không hỏi tỷ giá.
@@ -263,7 +267,7 @@ function FxPaymentPanel({ date, onDone }: { date: string; onDone: (msg: string) 
             const n = { ...p }; if (e.target.checked) n[i.journalLineId] = i.openForeign ?? ''; else delete n[i.journalLineId]; return n })} /></td>
           <td>{i.voucherNumber}</td><td>{formatDate(i.dueDate)}</td><td>{i.foreignCurrency}</td>
           <td className="num">{formatMoney(i.openForeign)}</td><td className="num">{formatMoney(i.open)}</td>
-          <td className="num">{i.journalLineId in picked && <input inputMode="decimal" aria-label="Nguyên tệ thanh toán" value={picked[i.journalLineId]}
+          <td className="num">{i.journalLineId in picked && <QtyInput inputMode="decimal" aria-label="Nguyên tệ thanh toán" value={picked[i.journalLineId]}
             onChange={e => setPicked(p => ({ ...p, [i.journalLineId]: e.target.value }))} />}</td>
         </tr>)}</tbody></table></div>}
       <label style={{ display: 'block', marginTop: 8 }}><input type="checkbox" checked={applyDiscount} onChange={e => setApplyDiscount(e.target.checked)} /> Áp chiết khấu thanh toán theo điều khoản của hóa đơn (nguyên tệ, theo bậc và hạn tính từ ngày tiền về; áp cho mọi hóa đơn đã chọn)</label>
@@ -277,7 +281,7 @@ function FxPaymentPanel({ date, onDone }: { date: string; onDone: (msg: string) 
           const v = await post<{ number: string }>('/fx/payments', { ...payload(), expected: { currency: preview.currency, foreignTotal: preview.foreignTotal, cashAmount: preview.cashAmount,
             bookAmount: preview.bookAmount, difference: preview.difference, discountForeign: preview.discountForeign ?? '0', discountBook: preview.discountBook ?? '0' } })
             .catch(e => { clearPreview(); throw e })
-          setPicked({}); clearPreview(); await loadItems()
+          setPicked({}); markPayment([cashAccountId, rate, description, {}]); clearPreview(); await loadItems()
           onDone(`Đã lập chứng từ ${v.number} (Nháp) — gửi duyệt và ghi sổ ở màn hình Chứng từ.`)
         })}>Lập chứng từ nháp</button>
       </div>
