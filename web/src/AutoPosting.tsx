@@ -47,6 +47,7 @@ export function AutoPosting({ go }: { go: (tab: 'roles' | 'stock' | 'approval') 
   const [sets, setSets] = useState<RuleSet[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [cash, setCash] = useState<CashRule[]>([])
+  const [dryness, setDryness] = useState({ needed: false, ready: true })
   const [distinct, setDistinct] = useState<boolean | null>(null)
   const [info, setInfo] = useState('')
   const { error, run } = useAction()
@@ -54,6 +55,8 @@ export function AutoPosting({ go }: { go: (tab: 'roles' | 'stock' | 'approval') 
     setRoles(await get<RoleRow[]>('/rules/account-roles'))
     setCash(await get<CashRule[]>('/rules/cash-defaults'))
     setWarehouses(await get<Warehouse[]>('/warehouses'))
+    const measured = (await get<{ tracksDryness: boolean }[]>('/items')).some(i => i.tracksDryness)
+    setDryness({ needed: measured, ready: (await get<unknown[]>('/dryness-methods')).length > 0 })
     setSets(await get<RuleSet[]>('/closing/rule-sets'))
     setAccounts(await get<Account[]>('/accounts'))
     setDistinct((await get<{ requireDistinctApprover: boolean }>('/settings/approval')).requireDistinctApprover)
@@ -75,6 +78,7 @@ export function AutoPosting({ go }: { go: (tab: 'roles' | 'stock' | 'approval') 
     { label: 'Kết chuyển cuối kỳ', ok: hasActiveClosing, detail: 'Chưa có bộ quy tắc kết chuyển đang hiệu lực — tạo và kích hoạt ở phần bên dưới' },
     { label: 'Phương pháp tính giá xuất kho', ok: noMethod.length === 0,
       detail: `Kho chưa chọn phương pháp: ${noMethod.map(w => w.code).join(', ')}`, fix: () => go('stock'), fixLabel: 'Chọn ở Kho & vật tư' },
+    ...(dryness.needed ? [{ label: 'Quy đổi MT sang BDMT của hàng đo độ khô', ok: dryness.ready, detail: 'Chưa khai cách quy đổi nên chưa ghi được kết quả đo', fix: () => go('stock'), fixLabel: 'Khai ở Kho & vật tư' }] : []),
     { label: 'Tài khoản mặc định khi lập thẻ CCDC / TSCĐ (tùy chọn)', ok: missingRoles(['TOOL_COST_DEFAULT', 'TOOL_EXPENSE_DEFAULT']).length === 0,
       detail: 'Chưa đặt tài khoản CCDC (242, 153…) và chi phí phân bổ mặc định — form thẻ mới sẽ để trống, chọn tay từng thẻ', fix: () => go('roles'), fixLabel: 'Gán vai trò TK' },
     { label: 'Chiết khấu thương mại và chiết khấu thanh toán (tùy chọn)', ok: missingRoles(['SALES_TRADE_DISCOUNT', 'PAYMENT_DISCOUNT_INCOME', 'PAYMENT_DISCOUNT_EXPENSE']).length === 0,

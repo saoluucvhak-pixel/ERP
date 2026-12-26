@@ -20,4 +20,20 @@ Quyền giữ như cũ: khai cần `config.manage`. Không migration.
 
 `CashRuleDefaultsTests` (3 ca), `rolehints.test.ts` (3 ca), `v143.e2e.mjs`: công ty mới đi từ lỗi tới lúc lập được phiếu thu.
 
+## Rà các phần cần thiết lập khác (cùng ngày)
+
+So 638 đường dẫn API với giao diện, và so những gì `dev-seed.mjs` nạp sẵn với các màn khai.
+
+| Phần | Kết quả |
+|---|---|
+| Quy đổi MT sang BDMT | Không có màn khai, hàng đo độ khô không ghi được kết quả đo. Đã thêm ở Thiết lập → Kho & vật tư (`DrynessMethods.tsx`), điền sẵn 2 và 3 số lẻ |
+| Kho chưa chọn cách tính giá; ngày chưa có năm tài chính | Có màn khai nhưng câu báo không dẫn tới. Đã thêm nút "Mở chỗ khai" |
+| Các quy tắc, vai trò, kết chuyển, chế độ, khóa trao đổi | Đã có màn khai |
+
+Còn mở, chưa làm:
+
+- Danh mục loại tiền cố định VND, USD, EUR, CNY, JPY; chưa có màn thêm loại khác.
+- Giữ thêm hàng cho đơn bán đã xác nhận khi hàng về sau (`POST /orders/{id}/reserve`): máy chủ có, giao diện chưa có nút.
+- Ghi nhận hóa đơn đã phát hành ngoài hệ thống (`register-external`): giao diện chưa có nút. Chỉ cần khi nối nhà cung cấp hóa đơn điện tử, mà phần nối này chưa có.
+
 Trạng thái: `AWAITING_REAL_DATA_VALIDATION`.

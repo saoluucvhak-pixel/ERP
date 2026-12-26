@@ -5,11 +5,12 @@ import { WEB, addUser, answerConfirms, browser, call, ctx, goScreen, opened, vis
 
 const shot = async (page, name) => { if (process.env.E2E_OUT) await page.screenshot({ path: `${process.env.E2E_OUT}/${name}.png` }) }
 
-test('Công ty mới: lỗi thiếu thiết lập dẫn tới chỗ khai, gợi ý tài khoản, khai định khoản rồi lập phiếu thu', { timeout: 120_000 }, async () => {
+/** Công ty mới tinh, chỉ có năm tài chính, vài tài khoản và một khách hàng; đăng nhập bằng người có quyền thiết lập. */
+async function newCompany(name) {
   const code = `DK${Date.now().toString(36).slice(-5)}`.toUpperCase(), PW = 'E2e-Dinh-Khoan-1', user = `u${code}`.toLowerCase()
   const admin = await ctx.login('admin')
   const regimeVersionId = (await call('POST', '/admin/regime-versions', { regimeCode: 'TT99', regimeName: 'Chế độ kế toán doanh nghiệp', versionCode: code, effectiveFrom: '2025-01-01', effectiveTo: null, sources: [{ ruleGroup: 'TK', documentNo: 'TT99', issuedDate: null, article: null, url: null }] }, admin)).id
-  const company = (await call('POST', '/admin/companies', { code, name: 'Công ty thử định khoản', taxCode: null, functionalCurrency: 'VND', regimeVersionId }, admin)).id
+  const company = (await call('POST', '/admin/companies', { code, name, taxCode: null, functionalCurrency: 'VND', regimeVersionId }, admin)).id
   const userId = await addUser(admin, user, user, PW)
   for (const roleCode of ['ADMIN', 'CHIEF_ACCOUNTANT', 'GL_ACCOUNTANT']) await call('POST', '/admin/grants', { userId, companyId: company, roleCode }, admin)
   const token = (await call('POST', '/auth/login', { userName: user, password: PW })).token, one = (m, p, b) => call(m, p, b, token, company)
@@ -24,6 +25,11 @@ test('Công ty mới: lỗi thiếu thiết lập dẫn tới chỗ khai, gợi 
   await page.locator(`button:has-text("${code}"), .quick-add-btn`).first().waitFor()
   if (!await page.locator('.quick-add-btn').count()) await page.locator('button', { hasText: code }).first().click()
   await visible(page, '.quick-add-btn')
+  return { page, one, partner }
+}
+
+test('Công ty mới: lỗi thiếu thiết lập dẫn tới chỗ khai, gợi ý tài khoản, khai định khoản rồi lập phiếu thu', { timeout: 120_000 }, async () => {
+  const { page, one, partner } = await newCompany('Công ty thử định khoản')
 
   await goScreen(page, 'revenue', 'Sales')
   await page.getByText('AR_TRADE là tài khoản "Phải thu khách hàng').first().waitFor()
@@ -52,4 +58,25 @@ test('Công ty mới: lỗi thiếu thiết lập dẫn tới chỗ khai, gợi 
   await page.locator('select', { has: page.locator(`option[value="${partner.id}"]`) }).first().selectOption(partner.id)
   await page.waitForLoadState('networkidle')
   assert.equal(await page.getByText('chưa khai định khoản').count(), 0)
+})
+
+test('Công ty mới bán dăm: chưa khai cách quy đổi MT sang BDMT thì được báo và khai ngay trên màn Kho & vật tư', { timeout: 120_000 }, async () => {
+  const { page, one } = await newCompany('Công ty thử dăm gỗ')
+  await one('POST', '/accounts', { parentCode: null, code: '1521', name: 'Dăm gỗ' })
+  await one('POST', '/items', { tracksDryness: true, code: 'DAM', name: 'Dăm keo', unit: 'MT', inventoryAccountCode: '1521' })
+  await goScreen(page, 'setup')
+  await page.getByRole('button', { name: 'Hạch toán tự động' }).click()
+  const row = page.locator('tr', { hasText: 'Quy đổi MT sang BDMT' })
+  await row.getByText('Chưa đủ').waitFor()
+  await row.getByRole('button').click()
+  const panel = page.locator('section.panel', { hasText: 'Quy đổi MT sang BDMT' })
+  await panel.getByText('Chưa khai. Hàng có đo độ khô chưa ghi được kết quả đo.').waitFor()
+  await panel.getByLabel('Hiệu lực từ').fill('2026-01-01')
+  await panel.getByLabel('Căn cứ, quyết định').fill('Quyết định 01/2026')
+  await shot(page, 'quy-doi-bdmt')
+  await panel.getByRole('button', { name: 'Khai cách quy đổi' }).click()
+  await page.getByText('Đã khai cách quy đổi MT sang BDMT.').waitFor()
+  const [m] = await one('GET', '/dryness-methods')
+  assert.deepEqual([m.code, m.drynessDecimals, m.bdmtDecimals, m.effectiveFrom], ['DO-KHO', 2, 3, '2026-01-01'])
+  await panel.getByText('Quyết định 01/2026').waitFor()
 })

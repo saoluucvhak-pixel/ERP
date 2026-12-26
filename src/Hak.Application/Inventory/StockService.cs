@@ -298,7 +298,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
     public async Task<CostingMethod> MethodForAsync(Guid companyId, Guid warehouseId, DateOnly date)
         => (await db.CostingPolicies.AsNoTracking().Where(p => p.CompanyId == companyId && p.WarehouseId == warehouseId && p.EffectiveFrom <= date)
                .OrderByDescending(p => p.EffectiveFrom).FirstOrDefaultAsync())?.Method
-           ?? throw new DomainException(ErrorCodes.CostingPolicyMissing, $"Kho chưa được thiết lập phương pháp tính giá xuất kho tại ngày {date.Vn()}.");
+           ?? throw new DomainException(ErrorCodes.CostingPolicyMissing, $"Kho chưa được thiết lập phương pháp tính giá xuất kho tại ngày {date.Vn()}. Khai ở Thiết lập, tab Kho & vật tư.");
 
     // ------------------------------------------------------------------ documents
 

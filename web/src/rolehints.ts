@@ -22,4 +22,6 @@ export function roleHints(roles: string[], accounts: Acc[]): Record<string, stri
 }
 
 /** Lỗi do công ty chưa khai thiết lập: tab ở màn Thiết lập để khai. */
-export const setupFix = (code: string): 'roles' | 'auto' | null => code === 'RULE_ROLE_UNMAPPED' ? 'roles' : code === 'RULE_MISSING' ? 'auto' : null
+type SetupTab = 'roles' | 'auto' | 'stock' | 'years'
+const FIXES: Record<string, SetupTab> = { RULE_ROLE_UNMAPPED: 'roles', RULE_MISSING: 'auto', COSTING_POLICY_MISSING: 'stock', PERIOD_NOT_FOUND: 'years' }
+export const setupFix = (code: string): SetupTab | null => FIXES[code] ?? null
