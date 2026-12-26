@@ -485,6 +485,8 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
         // Chứng từ kết chuyển cuối kỳ: phải khớp số dư tập nguồn HIỆN TẠI ở mọi bước gửi duyệt / duyệt / ghi sổ (biến động sau khi tạo nháp bị phát hiện).
         if (v.SourceSystem is Hak.Application.Rules.ClosingService.SourceSystem or Hak.Application.Rules.ClosingService.ProductionSourceSystem)
             await Hak.Application.Rules.ClosingService.CheckVoucherAsync(db, v, errors);
+        if (v.SourceSystem == Hak.Application.Rules.YearResultTransferService.SourceSystem)
+            await Hak.Application.Rules.YearResultTransferService.CheckVoucherAsync(db, v, errors);
         if (v.SourceSystem == Hak.Application.Equity.EquityService.Source)
             await Hak.Application.Equity.EquityService.CheckVoucherAsync(db, v, errors);
         return errors;

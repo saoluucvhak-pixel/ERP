@@ -92,6 +92,19 @@ Mỗi năm tài chính theo một chế độ. Xem ở **Thiết lập → Chế
 4. **Sao lưu** (mục 5). Người có quyền khóa kỳ, khác người lập, mở hồ sơ, xem bảng chuyển đổi rồi *Áp dụng*. Không có nút hoàn tác; muốn quay lại phải khôi phục bản sao lưu.
 5. Sau khi chuyển: lập bộ quy tắc kết chuyển mới, xem lại vai trò tài khoản và tài khoản mặc định, nạp bộ mẫu của chế độ mới, so bảng cân đối đầu năm mới với cuối năm cũ.
 
+## 3b. Đầu năm mới: chuyển lãi, lỗ năm trước (4212 sang 4211)
+
+Màn **Kỳ kế toán** tự hiện khung *Chuyển lãi/lỗ năm trước* khi năm mới đã bắt đầu và còn số dư phải chuyển.
+1. Khóa hết các kỳ của năm trước. Còn kỳ mở thì khung chỉ nhắc, chưa có nút.
+2. Bấm *Xem trước và lập chứng từ*, kiểm số, bấm *Tạo chứng từ nháp*. Chứng từ ghi ngày đầu năm mới.
+3. Gửi duyệt, duyệt, ghi sổ ở màn Chứng từ như mọi chứng từ khác.
+
+- Năm đầu dùng phần mềm: số lấy từ chứng từ số dư đầu kỳ (OPB), vì không có năm trước để khóa.
+- Đã lập tay bút toán giữa 4212 và 4211 thì phần mềm coi là đã chuyển. Số khác số dư đầu năm thì báo lệch.
+- Mở lại năm trước và làm đổi lãi, lỗ: bản nháp không ghi sổ được nữa; bản đã ghi sổ thì khung báo lệch, đảo rồi lập lại.
+- Công ty dùng số hiệu khác 4212, 4211: khai vai trò `YEAR_RESULT_CURRENT`, `YEAR_RESULT_PRIOR` ở Thiết lập.
+- Năm có chuyển chế độ kế toán: áp dụng hồ sơ chuyển chế độ trước, rồi mới chuyển lãi, lỗ (mục 3a đòi năm mới chưa có nghiệp vụ).
+
 ## 4. Chế độ LAN với PostgreSQL
 
 Máy chủ CSDL (đã thử với PostgreSQL 18.6):

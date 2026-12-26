@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Chuyển lãi, lỗ đầu năm 4212 sang 4211 — 26/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — khung gợi ý ở màn Kỳ kế toán, lập chứng từ nháp ngày đầu năm từ số dư năm trước đã khóa, không chuyển hai lần, bản nháp lệch số thì không ghi sổ được. Không migration. 849/849 tích hợp trên SQLite, 849/849 trên PostgreSQL 16, 170/170 domain, 260/260 frontend, 134/134 E2E, lint 0. Còn mở: bảng biến động vốn ở B09 cộng cả hai chiều của bút toán chuyển. Chi tiết: `docs/audit/2026-12-26-year-result.md`.
+
 ## Chuẩn nhập liệu trên các form — 26/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — ô tìm vật tư không dấu; phím tắt Ctrl+S, Insert, Esc ở bảy màn; cảnh báo chưa lưu ở mười màn; tổng tạm tính trước khi lưu; dán Excel cho hợp đồng và định mức; nhắc nghi trùng đơn hàng, hóa đơn điều chỉnh; ô tiền tách nghìn khi rời ô, không tự xóa ký tự. Không migration. 840/840 tích hợp trên SQLite, 840/840 trên PostgreSQL 16, 170/170 domain, 258/258 frontend, 133/133 E2E, lint 0. Chi tiết: `docs/audit/2026-12-26-input-standards.md`.

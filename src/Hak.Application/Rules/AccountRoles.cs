@@ -33,6 +33,8 @@ public static class AccountRoles
         new("CASH_SURPLUS", "Tiền", "Tài sản thừa chờ xử lý — đối ứng xử lý chênh lệch thừa khi kiểm kê quỹ", Optional: true),
         new("CAPITAL_CONTRIBUTED", "Vốn chủ sở hữu", "Vốn góp của chủ sở hữu (ghi nhận góp vốn: Nợ tiền / Có vốn góp; rút vốn ngược lại)"),
         new("DIVIDEND_SOURCE", "Vốn chủ sở hữu", "Lợi nhuận sau thuế chưa phân phối — nguồn chia cổ tức, lợi nhuận (Nợ khi ghi nhận cổ tức phải trả)"),
+        new("YEAR_RESULT_CURRENT", "Vốn chủ sở hữu", "Lợi nhuận chưa phân phối năm nay: nguồn của bước chuyển lãi, lỗ đầu năm mới; để trống thì dùng tài khoản 4212", Optional: true),
+        new("YEAR_RESULT_PRIOR", "Vốn chủ sở hữu", "Lợi nhuận chưa phân phối đến cuối năm trước: nơi nhận của bước chuyển lãi, lỗ đầu năm mới; để trống thì dùng tài khoản 4211", Optional: true),
         new("DIVIDEND_PAYABLE", "Vốn chủ sở hữu", "Cổ tức, lợi nhuận phải trả cổ đông / thành viên (theo từng người, theo dõi từng khoản để bù trừ khi chi)"),
         new("DIVIDEND_PIT_PAYABLE", "Vốn chủ sở hữu", "Thuế TNCN khấu trừ trên cổ tức phải nộp (khi có cổ đông cá nhân)", Optional: true),
         new("BAD_DEBT_PROVISION", "Bán hàng", "Dự phòng phải thu khó đòi — Nợ khi xóa nợ phần đã trích dự phòng", Optional: true),

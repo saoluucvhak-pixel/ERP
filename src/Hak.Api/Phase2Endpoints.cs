@@ -21,6 +21,7 @@ public sealed record AllocateManyRequest(Guid AnchorLineId, IReadOnlyList<Alloca
 public sealed record AutoAllocateRequest(Guid AccountId, Guid PartnerId, DateOnly Date, IReadOnlyList<AutoAllocationExpected>? Expected = null);
 public sealed record ClosingRuleSetRequest(string Code, DateOnly EffectiveFrom, DateOnly? EffectiveTo, List<ClosingStepInput> Steps, string? Description);
 public sealed record PeriodRequest(Guid PeriodId, bool Production = false);
+public sealed record YearResultRequest(Guid FiscalYearId, string? Fingerprint);
 
 public static class Phase2Endpoints
 {
@@ -134,5 +135,9 @@ public static class Phase2Endpoints
             Results.Ok(await s.PreviewInfoAsync(await http.SessionAsync(), periodId, production == true)));
         api.MapPost("/closing/generate", async (HttpContext http, PeriodRequest r, ClosingService s) =>
             Results.Ok(VoucherDto.From(await s.GenerateAsync(await http.SessionAsync(), r.PeriodId, r.Production))));
+        // Đầu năm mới: chuyển lãi, lỗ năm trước (4212 sang 4211).
+        api.MapGet("/closing/year-result", async (HttpContext http, YearResultTransferService s) => Results.Ok(await s.ListAsync(await http.SessionAsync())));
+        api.MapPost("/closing/year-result", async (HttpContext http, YearResultRequest r, YearResultTransferService s) =>
+            Results.Ok(VoucherDto.From(await s.GenerateAsync(await http.SessionAsync(), r.FiscalYearId, Seen.Require(r.Fingerprint)))));
     }
 }
