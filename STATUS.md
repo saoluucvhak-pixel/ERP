@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Sổ tài sản, công nợ ngoại tệ, tiền vay theo Phụ lục III TT99 — 26/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — sổ và thẻ tài sản cố định, sổ tại nơi sử dụng, sổ thanh toán bằng ngoại tệ, sổ chi tiết tiền vay theo mẫu S21, S22, S23, S32, S33, S34; khai thông tin ghi trên thẻ và số biên bản bàn giao. Migration `Phase49AssetProfile` (SQLite và PostgreSQL). 887/887 tích hợp trên SQLite, 887/887 trên PostgreSQL 16, 171/171 domain, 296/296 frontend, 149/149 E2E, lint 0. Chưa so với sổ in từ FAST, kế toán trưởng chưa xem bản in. Chi tiết `docs/audit/2026-12-26-ledger-forms-review.md`.
+
 ## Sổ kế toán dùng hằng ngày theo Phụ lục III TT99 — 26/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — sổ quỹ, tiền gửi, công nợ, vật tư, thẻ kho, cân đối số phát sinh theo mẫu S06, S07, S07a, S08, S10, S11, S12, S31, S38; bảng tổng hợp theo đối tượng. Cùng đợt: khai quy đổi BDMT, nút giữ thêm hàng. Không migration. 877/877 tích hợp trên SQLite, 171/171 domain, 290/290 frontend, 146/146 E2E, lint 0; PostgreSQL 16 chỉ chạy nhóm đóng kỳ, chuyển lãi lỗ, cả năm (49/49) và ca sổ mới (6/6), không chạy đủ bộ. Chưa so với sổ in từ FAST.
