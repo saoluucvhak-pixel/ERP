@@ -45,6 +45,7 @@ Khóa kỳ đầu năm mà quên bút toán này thì phải mở lại kỳ m�
 - Hỏi ở **kỳ đầu năm** và **kỳ cuối năm**. Các kỳ giữa năm không nhắc lại.
 - Mức "Cần xác nhận": chưa chuyển, chứng từ chưa ghi sổ, số đã chuyển lệch số dư đầu năm, hoặc năm trước còn kỳ chưa khóa. Vẫn khóa được khi ghi lý do.
 - Đã chuyển đủ thì đạt. Không có số phải chuyển, hoặc công ty không tách 4211 và 4212, thì không có mục này.
+- Màn Kỳ kế toán: mở bảng kiểm thì cuộn tới bảng, cột Chi tiết xuống dòng thay vì khuất bên phải.
 
 ## Giới hạn
 
