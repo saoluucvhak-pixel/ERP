@@ -51,3 +51,5 @@ Chức năng phân bổ chi phí trả trước đã có sẵn trong thẻ CCDC 
 - Form chi phí trả trước dùng nhãn riêng (ngày bắt đầu, số tháng phân bổ) và không điền sẵn 60 tháng.
 - Form lập thẻ và thông báo kết quả nằm ở đầu màn, không còn ở dưới danh mục.
 - Kiểm thử: `web/e2e/prepaid.e2e.mjs`, `web/src/cardkinds.test.ts`.
+
+- Hàng tab phải vừa một dòng cả với phông rộng: CI dùng phông rộng hơn Segoe UI nên Mua hàng, Bán hàng từng rớt dòng; từ 1500 px trở xuống chữ tab là 13 px. Kiểm bằng `v147` chạy với DejaVu Sans.
