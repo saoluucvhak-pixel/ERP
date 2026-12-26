@@ -67,7 +67,7 @@ for (const [width, height] of [[1280, 700], [390, 800]]) test(`Bảng rộng cu�
   const page = await open('ktt'); await page.setViewportSize({ width, height })
   await goScreen(page, 'setup', undefined, { setupTab: 'stock' })
   const area = page.locator('.scroll', { has: page.locator('th', { hasText: 'Tồn tối thiểu' }) }).last()
-  await area.waitFor()
+  await area.locator('tbody tr').nth(1).waitFor()   // khung hiện trước khi các dòng tải xong; chưa có dòng thì không có gì để cuộn
   const r = await area.evaluate(el => {
     el.style.maxHeight = '90px'; el.scrollTop = 60
     const h = el.querySelector('th').getBoundingClientRect(), a = el.getBoundingClientRect()

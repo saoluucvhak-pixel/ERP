@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Báo mẫu báo cáo cũ, lấy bản mới làm bản nháp — 26/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — màn Báo cáo theo mẫu báo mẫu có bản mới kèm phần mềm, xem chỗ khác nhau, lấy về làm bản nháp; mẫu đã xác minh giữ nguyên cho tới khi bản nháp được xác minh. Không migration, không quyền mới. 865/865 tích hợp trên SQLite; PostgreSQL 16 mới chạy 5/5 ca của phần này; 171/171 domain, 263/263 frontend, lint 0. E2E 134/135 ở lần chạy đủ bộ; ca còn lại (`v136`, bảng rộng 1280 px) đo khi bảng chưa tải dòng, lỗi cả trên `main`, đã sửa test và chạy lại đạt 6/6 lần. Chi tiết: `docs/audit/2026-12-26-outdated-report-forms.md`.
+
 ## Chuyển lãi, lỗ đầu năm 4212 sang 4211 — 26/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — khung gợi ý ở màn Kỳ kế toán, lập chứng từ nháp ngày đầu năm từ số dư năm trước đã khóa, không chuyển hai lần, bản nháp lệch số thì không ghi sổ được. Không migration. 849/849 tích hợp trên SQLite, 849/849 trên PostgreSQL 16, 170/170 domain, 260/260 frontend, 134/134 E2E, lint 0. Bảng biến động vốn ở B09 đã loại bút toán chuyển khỏi cột tăng, giảm (`docs/audit/2026-12-26-b09-equity-421.md`; công ty đã nạp mẫu cũ phải nhập lại mẫu). Chi tiết: `docs/audit/2026-12-26-year-result.md`.
