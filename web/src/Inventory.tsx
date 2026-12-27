@@ -1,19 +1,19 @@
 import type { NavIntent } from './navIntents'
 import { choices } from './active'
-import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LandedCosts } from './LandedCosts'
 import { ReservationsPanel, type Reservation } from './Reservations'
 import { toAlt, toMain } from './units'
-import { api, get, post, put, type Period } from './api'
+import { ApiError, api, get, post, put, type Period } from './api'
 import { askForm, askReversal, askText } from './ask'
 import { countStockDocs } from './stockdocs'
 import { AccountSelect, BookExport, BookTable, DoneMsg, ErrorBox, ExportButton, Modal, PartnerSelect, FlowStrip } from './common'
 import { itemTotalsBook, periodText, stockBook, stockForms, type BookHead, type ItemRow, type StockBook, type StockForm } from './bookform'
 import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
-import { StockPrint } from './DocPrints'
-import { PrintCompany, PrintJob } from './print'
+import { FormButtons, MonthFormButtons } from './FormPrint'
+import { loadFormPrint, loadPrint } from './printdata'
+import { materialForm, STOCK_TITLE, stockCountForm, stockForm, type MaterialPrint } from './voucherform'
 import { voucherLink, type Done } from './done'
 import { confirmDiscard, useDraftGuard } from './unsaved'
 import { stockEditLines, type Editing, type SavedStockLine, type StockEditLine } from './draftedit'
@@ -323,7 +323,6 @@ function StockDocDetail({ doc: d, warehouses, items, accounts }: { doc: StockDoc
   const it = (id: string) => items.find(x => x.id === id)
   // Phiếu xuất / chuyển không có giá trị nhập tay: lấy giá trị đã tính trong sổ kho. "Chờ tính giá" chỉ khi sổ kho thật sự chưa có giá.
   const { error, run } = useAction()
-  const [printing, setPrinting] = useState(false)
   const booked = d.status !== 'Draft' && d.status !== 'Cancelled'
   const { value: costed, load: fetchValues } = useFresh<{ lineNo: number; value: string | null }[]>(`${d.id}|${d.rowVersion}`)
   useEffect(() => { if (booked) run(() => fetchValues(() => get(`/stock-documents/${d.id}/values`))) }, [run, fetchValues, booked, d.id])
@@ -333,7 +332,7 @@ function StockDocDetail({ doc: d, warehouses, items, accounts }: { doc: StockDoc
     <div className="panel">
       <div className="toolbar">
         <strong>{d.number}</strong> <span className="muted">{TYPE_VI[d.type]} · {wh(d.warehouseId)}{d.toWarehouseId ? ' → ' + wh(d.toWarehouseId) : ''} · {formatDate(d.postingDate)} · {STATUS_VI[d.status] ?? d.status}</span>
-        <span style={{ marginLeft: 'auto' }} /><button onClick={() => setPrinting(true)}>In phiếu</button>
+        <span style={{ marginLeft: 'auto' }} /><FormButtons printLabel="In phiếu" label={`${STOCK_TITLE[d.type] ?? 'PHIẾU KHO'} ${d.number}`} fileName={d.number} load={async () => { const data = await loadPrint('stock', d.id); return { data, form: stockForm(d, data, STATUS_VI[d.status]) } }} />
       </div>
       <ErrorBox error={error} />
       <div className="scroll"><table className="grid">
@@ -342,7 +341,6 @@ function StockDocDetail({ doc: d, warehouses, items, accounts }: { doc: StockDoc
           <td className="num">{formatMoney(l.quantity)}</td><td className="num">{valueOf(l) == null ? <span className="muted">{waiting}</span> : formatMoney(valueOf(l))}</td>
           <td>{accounts.find(a => a.id === l.counterAccountId)?.code ?? ''}</td></tr>)}</tbody>
       </table></div>
-      {printing && <StockPrint doc={d} statusLabel={STATUS_VI[d.status]} onDone={() => setPrinting(false)} />}
     </div>
   )
 }
@@ -389,7 +387,6 @@ function StockCount() {
   const [rows, setRows] = useState<CountRow[] | null>(null)
   const [loadedDate, setLoadedDate] = useState('')   // ngày của cột "Tồn sổ sách" đang hiện; khác ngày kiểm kê đang chọn thì phải lấy lại tồn
   const stale = rows != null && loadedDate !== date
-  const [printing, setPrinting] = useState(false)
   const [surplusAcc, setSurplusAcc] = useState('')
   const [shortAcc, setShortAcc] = useState('')
   const [info, setInfo] = useState('')
@@ -428,13 +425,21 @@ function StockCount() {
     setRows(null)   // lấy lại tồn sổ sách trước khi kiểm kê tiếp: bấm lần nữa sẽ không lập trùng phiếu
   })
   const wname = warehouses.find(w => w.id === warehouseId)
+  // Biên bản in giá trị theo sổ của đúng kho, đúng ngày; người in không xem được giá trị, hoặc còn phiếu chưa tính giá, thì cột giá trị để trống.
+  const printForm = async () => {
+    const unread = (rows ?? []).find(r => r.actual.trim() && parseMoney(r.actual) == null)
+    if (unread) throw new Error(`Số thực tế của ${unread.code} không hợp lệ hoặc có hai cách hiểu. Sửa ô đó rồi in.`)
+    const values = await get<SummaryRow[]>(`/reports/inventory-summary?from=${date}&to=${date}`).catch(e => { if (e instanceof ApiError && e.status === 403) return []; throw e })
+    const worth = new Map(values.filter(v => v.warehouseCode === wname?.code && v.pendingOutQty === '0').map(v => [v.itemCode, v.closingValue])), data = await loadFormPrint('05-VT', date)
+    return { data, form: stockCountForm({ warehouse: wname ? `${wname.code} – ${wname.name}` : '', date, rows: (rows ?? []).map(r => ({ code: r.code, name: r.name, unit: r.unit, bookQty: r.bookQty, bookValue: worth.get(r.code) ?? null, actual: r.actual.trim() ? parseMoney(r.actual) : null, surplusValue: parseMoney(r.surplusValue) })) }, data) }
+  }
   return (
     <>
       <div className="toolbar">
         <label>Kho<select value={warehouseId} disabled={busy} onChange={e => { setWarehouseId(e.target.value); setRows(null) }}><option value="">— chọn —</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
         <label>Ngày kiểm kê<input type="date" value={date} disabled={busy} onChange={e => setDate(e.target.value)} /></label>
         <button className="primary" disabled={busy || !warehouseId} onClick={load}>Lấy tồn sổ sách</button>
-        <button disabled={!rows || stale} onClick={() => setPrinting(true)}>In biên bản</button>
+        <FormButtons printLabel="In biên bản" label={`Biên bản kiểm kê kho ${wname?.code ?? ''}`} fileName={`Kiem_ke_kho_${wname?.code ?? ''}_${date}`} disabled={!rows || stale} load={printForm} />
       </div>
       <ErrorBox error={error} />
       {stale && <div className="msg error">Tồn sổ sách đang hiện là của ngày {formatDate(loadedDate)}. Bấm "Lấy tồn sổ sách" để lấy tồn ngày {formatDate(date)}; số thực tế đã nhập được giữ lại.</div>}
@@ -458,19 +463,6 @@ function StockCount() {
         <p className="muted">Chỉ các dòng đã nhập số thực tế mới được xử lý. Phiếu ở trạng thái Nháp; hệ thống không tự chọn tài khoản xử lý chênh lệch — chị chọn theo quyết định của hội đồng kiểm kê.</p>
       </div>}
       <PastCounts warehouseId={warehouseId} warehouses={warehouses} items={items} accounts={accounts} reload={info} />
-      {rows && printing && <PrintJob onDone={() => setPrinting(false)}>
-        <div><b><PrintCompany /></b></div>
-        <h1>BIÊN BẢN KIỂM KÊ KHO</h1>
-        <div className="center">Kho: {wname ? `${wname.code} – ${wname.name}` : ''} · Thời điểm kiểm kê: {date.split('-').reverse().join('/')}</div>
-        <table>
-          <thead><tr><th>STT</th><th>Vật tư</th><th>ĐVT</th><th>Sổ sách</th><th>Thực tế</th><th>Chênh lệch</th></tr></thead>
-          <tbody>{rows.map((r, i) => { const d = diff(r); return <tr key={r.code}><td className="center">{i + 1}</td><td>{r.name} ({r.code})</td><td className="center">{r.unit}</td>
-            <td className="num">{formatMoney(r.bookQty)}</td><td className="num">{r.actual ? formatMoney(parseMoney(r.actual) ?? r.actual) : ''}</td><td className="num">{d == null ? '' : formatMoney(d)}</td></tr> })}</tbody>
-        </table>
-        <p>Ý kiến xử lý chênh lệch: ……………………………………………………………………………</p>
-        <div className="signs"><div><b>Thủ kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Đại diện Ban kiểm kê</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div></div>
-        <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu theo chế độ kế toán [CẦN XÁC MINH].</div>
-      </PrintJob>}
     </>
   )
 }
@@ -509,6 +501,7 @@ function Summary() {
           : <ExportButton fileName={'NXT_' + from + '_' + to} sheet="Nhập xuất tồn" title="Bảng tổng hợp nhập xuất tồn" subtitle={`Từ ngày ${formatDate(from)} đến ngày ${formatDate(to)}`} disabled={!ready}
           columns={[{ header: 'Kho' }, { header: 'Mã vật tư' }, { header: 'Tên vật tư', width: 30 }, { header: 'ĐVT' }, ...['Tồn đầu SL', 'Tồn đầu GT', 'Nhập SL', 'Nhập GT', 'Xuất SL', 'Xuất GT', 'Tồn cuối SL', 'Tồn cuối GT', 'Chờ tính giá'].map(h => ({ header: h, numeric: true }))]}
           rows={(rows ?? []).map(r => [r.warehouseCode, r.itemCode, r.itemName, r.unit, r.openingQty, r.openingValue, r.inQty, r.inValue, r.outQty, r.outValue, r.closingQty, r.closingValue, r.pendingOutQty])} />}
+        <MonthFormButtons name="Phan_bo_vat_lieu" label="Bảng phân bổ vật liệu, dụng cụ" printLabel="In bảng phân bổ vật liệu, dụng cụ" excelLabel="Excel bảng phân bổ" load={async m => { const [t, data] = await Promise.all([get<MaterialPrint>(`/voucher-forms/materials?month=${m}`), loadFormPrint('07-VT', m)]); return { data, form: materialForm(t, data) } }} />
       </div>
       <ErrorBox error={error} />
       {recon.map(r => <div key={r.accountCode} className={`msg ${r.difference === '0' ? 'ok' : 'error'}`}>

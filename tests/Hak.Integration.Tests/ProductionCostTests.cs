@@ -138,6 +138,8 @@ public partial class ProductionCostTests
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.CompleteAsync(h.Approver, order.Id, 98, D(3, 20))));
         await s.Stock.PostDocumentAsync(h.Approver, back.Id);
         Assert.Equal(60_000_000m, await BalanceAsync(s, h.Acc["WIP"]));
+        // Mẫu 07-VT: vật tư sản xuất trả lại kho được trừ, nên bảng phân bổ vẫn khớp tài khoản dở dang.
+        Assert.Equal(60_000_000m, (await s.VoucherForms.MaterialsAsync(h.Auditor, D(3, 1))).Rows.Where(r => r.Code == "WIP").SelectMany(r => r.Amounts.Values).Sum());
         var need = Assert.Single(await svc.RequirementsAsync(h.Auditor, order.Id));
         Assert.Equal((100m, 10m), (need.Issued, need.Remaining));
         Assert.Equal(60_000_000m, (await svc.CostSheetAsync(h.Auditor, order.Id)).MaterialCost);

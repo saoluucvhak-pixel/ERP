@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Application.Printing;
 
-/// <summary>Nature: Internal = mẫu nội bộ; Statutory = nhãn, mã số, cột do quy định, chỉ in theo bộ mẫu đã xác minh. Customizable: công ty được đổi phần trình bày.</summary>
+/// <summary>Nature: Internal = mẫu nội bộ; Voucher = mẫu chứng từ Phụ lục I Thông tư 99, năm không theo TT99 thì in không có ký hiệu mẫu; Statutory = nhãn, mã số, cột do quy định, chỉ in theo bộ mẫu đã xác minh. Customizable: công ty được đổi phần trình bày.</summary>
 public sealed record PrintCatalogEntry(string Kind, string Name, string Where, string Nature, bool Customizable, string Note);
 
 /// <summary>Danh mục các bản in của phần mềm. Thêm bản in mới thì khai ở đây.</summary>
@@ -22,21 +22,53 @@ public static class PrintCatalog
     public const string Payment = "payment";
     public const string Table = "table";
 
+    /// <summary>Mẫu chứng từ Phụ lục I Thông tư 99/2025/TT-BTC, trừ 01-TT, 02-TT (loại cash) và 01-VT, 02-VT (loại stock). Where = null: chưa có số liệu để điền, chỉ in mẫu trống. Nội dung mẫu khai ở web/src/voucherform.ts, mẫu trống ở web/src/blankforms.ts.</summary>
+    public static readonly IReadOnlyList<(string No, string Name, string? Where)> Forms =
+    [
+        ("01-LĐTL", "Bảng thanh toán tiền lương", "Lương › Bảng lương đã nhận"),
+        ("02-LĐTL", "Bảng thanh toán tiền thưởng", null),
+        ("03-LĐTL", "Bảng thanh toán tiền làm thêm giờ", null),
+        ("04-LĐTL", "Bảng thanh toán tiền thuê ngoài", null),
+        ("05-LĐTL", "Hợp đồng giao khoán", null),
+        ("06-LĐTL", "Biên bản thanh lý (nghiệm thu) hợp đồng giao khoán", null),
+        ("07-LĐTL", "Bảng kê trích nộp các khoản theo lương", "Lương › Bảng lương đã nhận"),
+        ("08-LĐTL", "Bảng phân bổ tiền lương và các khoản trích theo lương", "Lương › Bảng lương đã nhận"),
+        ("03-VT", "Biên bản kiểm nghiệm vật tư, công cụ, sản phẩm, hàng hóa", "Mua hàng › Kiểm nghiệm"),
+        ("04-VT", "Bảng kê chi tiết vật tư còn lại cuối kỳ", null),
+        ("05-VT", "Biên bản tổng hợp kiểm kê vật tư, công cụ, sản phẩm, hàng hóa", "Kho › Kiểm kê"),
+        ("06-VT", "Bảng kê mua hàng", null),
+        ("07-VT", "Bảng phân bổ nguyên liệu, vật liệu, công cụ, dụng cụ", "Kho › Báo cáo"),
+        ("01-BH", "Bảng thanh toán hàng đại lý, ký gửi", null),
+        ("02-BH", "Thẻ quầy hàng", null),
+        ("03-TT", "Giấy đề nghị tạm ứng", "Tạm ứng"),
+        ("04-TT", "Giấy thanh toán tiền tạm ứng", "Tạm ứng"),
+        ("05-TT", "Giấy đề nghị thanh toán", "Ngân hàng › Lệnh chi"),
+        ("06-TT", "Biên lai thu tiền", "Chứng từ kế toán › Phiếu thu"),
+        ("07-TT", "Bảng kê vàng tiền tệ", null),
+        ("08a-TT", "Bảng kiểm kê quỹ (dùng cho VNĐ)", "Kiểm kê quỹ"),
+        ("08b-TT", "Bảng kiểm kê quỹ (dùng cho ngoại tệ, vàng tiền tệ)", null),
+        ("09-TT", "Bảng kê chi tiền", "Chứng từ kế toán › Phiếu chi"),
+        ("01-TSCĐ", "Biên bản giao nhận TSCĐ", "Tài sản › Bàn giao"),
+        ("02-TSCĐ", "Biên bản thanh lý TSCĐ", "Tài sản › Thẻ đã ghi giảm"),
+        ("03-TSCĐ", "Biên bản bàn giao TSCĐ sửa chữa, bảo dưỡng hoặc nâng cấp, cải tạo hoàn thành", "Tài sản › Bảo trì"),
+        ("04-TSCĐ", "Biên bản đánh giá lại TSCĐ", null),
+        ("05-TSCĐ", "Biên bản tổng hợp kiểm kê tài sản cố định", "Tài sản › Kiểm kê"),
+        ("06-TSCĐ", "Bảng tính và phân bổ khấu hao TSCĐ", "Khấu hao, phân bổ"),
+    ];
+
     public static readonly IReadOnlyList<PrintCatalogEntry> All =
     [
-        new(Cash, "Phiếu thu, phiếu chi, báo Có, báo Nợ", "Tổng hợp › Chứng từ kế toán", "Internal", true, "Số tiền lấy theo dòng tiền thật."),
+        new(Cash, "Phiếu thu, phiếu chi, báo Có, báo Nợ", "Tổng hợp › Chứng từ kế toán", "Voucher", true, "Mẫu 01-TT, 02-TT; báo Có, báo Nợ là mẫu nội bộ. Số tiền lấy theo dòng tiền thật."),
         new(Voucher, "Phiếu kế toán", "Tổng hợp › Chứng từ kế toán", "Internal", true, "Mọi chứng từ ghi sổ khác phiếu thu, chi."),
-        new(Stock, "Phiếu nhập, xuất, điều chuyển kho", "Kho › Phiếu kho", "Internal", true, "Đơn giá và giá trị theo quyền xem chứng từ."),
+        new(Stock, "Phiếu nhập, xuất, điều chuyển kho", "Kho › Phiếu kho", "Voucher", true, "Mẫu 01-VT, 02-VT; điều chuyển kho là mẫu nội bộ. Đơn giá và giá trị theo quyền xem chứng từ."),
         new(Payment, "Ủy nhiệm chi", "Ngân hàng › Lệnh chi", "Partner", true, "Mẫu nội bộ, chưa đối chiếu mẫu của ngân hàng."),
         new(Table, "Bảng số liệu và danh sách", "Nút In trên các bảng", "Internal", true, "Sổ, báo cáo quản trị, danh sách đang lọc."),
         new("statements", "Bộ báo cáo tài chính", "Báo cáo theo mẫu › In cả bộ", "Statutory", false, "Theo mẫu TT99, TT133 đã nạp và xác minh. Không đổi nhãn, mã số, cột."),
         new("narratives", "Thuyết minh báo cáo tài chính", "Báo cáo › Thuyết minh", "Statutory", false, "Phần lời của B09."),
         new("debt", "Đối chiếu công nợ, nhắc nợ quá hạn", "Báo cáo, Bán hàng", "Internal", false, "Bố cục cố định."),
-        new("stockcount", "Biên bản kiểm kê kho", "Kho › Kiểm kê", "Internal", false, "Bố cục cố định."),
-        new("inspection", "Biên bản kiểm nghiệm", "Mua hàng › Kiểm nghiệm", "Internal", false, "Bố cục cố định."),
-        new("asset", "Biên bản bàn giao, kiểm kê tài sản, nhãn QR", "Tài sản", "Internal", false, "Bố cục cố định."),
-        new("advance", "Đề nghị tạm ứng, kiểm kê quỹ", "Tạm ứng, Kiểm kê quỹ", "Internal", false, "Bố cục cố định."),
         new("equity", "Vốn góp, cổ tức", "Tài chính › Vốn góp", "Internal", false, "Bố cục cố định."),
+        new("assetqr", "Nhãn QR tài sản", "Tài sản", "Internal", false, "Bố cục cố định."),
+        .. Forms.Select(f => new PrintCatalogEntry(f.No, $"Mẫu {f.No} {f.Name}", f.Where ?? "In mẫu trống", "Voucher", true, f.Where is null ? "Chưa có số liệu nguồn, chỉ in mẫu trống để ghi tay." : f.No == "01-LĐTL" ? "Cần quyền xem thông tin nhạy cảm." : "")),
     ];
 
     public static PrintCatalogEntry Customizable(string kind) => All.FirstOrDefault(k => k.Kind == kind && k.Customizable)

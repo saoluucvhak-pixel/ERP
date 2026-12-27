@@ -106,6 +106,15 @@ public partial class PayrollTests
         Assert.Equal((10_000_000m, 200_000m, 8_750_000m), (summary[0].Gross, summary[0].PersonalIncomeTax, summary[0].Net));
         Assert.Equal("NV02", summary[1].EmployeeCode);
         Assert.Equal("Posted", Assert.Single(await s.Payroll.SheetsAsync(h.Auditor, new(2026, 3, 1), new(2026, 3, 31))).VoucherStatus);
+
+        // Bảng in 01-LĐTL có tên từng người: cần sensitive.view; tổng của bảng bằng số đã ghi Có tài khoản phải trả người lao động.
+        var sheet = Assert.Single(await s.Payroll.SheetsAsync(h.Auditor, new(2026, 3, 1), new(2026, 3, 31))).Id;
+        Assert.Equal(ErrorCodes.Forbidden, await CodeOf(() => s.Payroll.SheetAsync(h.Auditor, sheet)));
+        var paper = await s.Payroll.SheetAsync(h.Approver, sheet);
+        Assert.Equal(["NV01", "NV02"], paper.Lines.Select(l => l.EmployeeCode));
+        Assert.Equal((paper.Sheet.Gross, paper.Sheet.Net), (paper.Lines.Sum(l => l.Gross), paper.Lines.Sum(l => l.Net)));
+        Assert.Equal(-paper.Lines.Sum(l => l.Net), await BalanceAsync(s, h.Acc["SAL_PAY"]));
+        Assert.Equal(ErrorCodes.NotFound, await CodeOf(() => s.Payroll.SheetAsync(h.Approver, Guid.NewGuid())));
     }
 
     /// <summary>

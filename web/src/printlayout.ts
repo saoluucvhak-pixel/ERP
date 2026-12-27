@@ -32,8 +32,9 @@ function minWidth(c: SheetColumn, cells: (string | null | undefined)[]) {
 /**
  * Ưu tiên khổ dọc, rồi khổ ngang, rồi giảm cỡ chữ đến MIN_FONT; vẫn không đủ thì tách nhóm cột và lặp cột khóa. Chiều giấy đã ấn định trong mẫu thì giữ.
  * `rows` là chữ sẽ in (số đã định dạng). Cột khóa: các cột chữ liền nhau ở đầu bảng, tối đa hai.
+ * `breakAt`: cột nên mở đầu phần thứ hai khi phải tách, để nhóm số cần đọc cùng nhau không bị cắt đôi; chỉ dùng khi hai phần đều đủ chỗ.
  */
-export function planTable(columns: SheetColumn[], rows: (string | null | undefined)[][], layout: PrintLayout = STANDARD): TablePlan {
+export function planTable(columns: SheetColumn[], rows: (string | null | undefined)[][], layout: PrintLayout = STANDARD, breakAt?: number): TablePlan {
   const need = columns.map((c, i) => minWidth(c, rows.map(r => r[i])))
   const mm = (i: number, font: number) => need[i] * font * PT + CELL
   const total = (ids: number[], font: number) => ids.reduce((s, i) => s + mm(i, font), 0)
@@ -44,6 +45,10 @@ export function planTable(columns: SheetColumn[], rows: (string | null | undefin
   const orientation = ways[ways.length - 1], room = usableWidth(layout.paper, orientation)
   const lead = columns.findIndex(c => c.numeric), keys = all.slice(0, Math.max(1, Math.min(2, lead < 0 ? 1 : lead)))
   while (keys.length > 1 && total(keys, small) > room / 2) keys.pop()
+  if (breakAt && breakAt > keys.length) {
+    const halves = [all.slice(0, breakAt), [...keys, ...all.slice(breakAt)]]
+    if (halves.every(p => total(p, small) <= room)) return { orientation, fontSize: small, parts: halves }
+  }
   const parts: number[][] = []
   let part = [...keys]
   for (const i of all.slice(keys.length)) {

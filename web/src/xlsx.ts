@@ -124,10 +124,14 @@ export interface ReportInfo {
   signers?: string[]
   /** Ký hiệu mẫu sổ và văn bản ban hành. */
   form?: string[]
+  /** Dòng "Bộ phận" của mẫu chứng từ. */
+  department?: string
   at?: string
   sections?: Section[]
   /** Các dòng chữ ở cuối mẫu, trước chỗ ký. */
   after?: string[]
+  /** Các dòng chữ dưới chỗ ký. */
+  tail?: string[]
 }
 
 /** Khổ A4 dọc hay ngang và số trang ngang: cỡ chữ in không nhỏ hơn khoảng 9 pt (thu tối đa còn 82%). */
@@ -145,6 +149,7 @@ function shownSheet(st: Styles, columns: Column[], rows: Cell[][], w: number[], 
   const line = (v: string, look: Look) => { r++; if (v) out.push(`<row r="${r}">${textCell(`A${r}`, v, st.of(look))}</row>`) }
   line(info.company, { bold: true })
   if (info.taxCode) line(`Mã số thuế: ${info.taxCode}`, {})
+  if (info.department) line(info.department, {})
   for (const x of info.form ?? []) line(x, {})
   line(info.title, { bold: true, size: 16, color: 'FF16324A' })
   for (const x of info.subtitle?.split('\n') ?? []) line(x, {})
@@ -179,6 +184,7 @@ function shownSheet(st: Styles, columns: Column[], rows: Cell[][], w: number[], 
     } else for (const s of signers) { row([textCell(`A${r}`, `${s} (ký, họ tên): ………………………`, st.of({ bold: true }))]); r += 2 }
     r += 3
   }
+  for (const x of info.tail ?? []) line(x, {})
   const p = paper(w)
   const xml = `${HEAD}<worksheet xmlns="${MAIN}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0" tabSelected="1" workbookViewId="0">` +
     `<pane ySplit="${headRow}" topLeftCell="A${headRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${colsXml(w)}<sheetData>${out.join('')}</sheetData>` +

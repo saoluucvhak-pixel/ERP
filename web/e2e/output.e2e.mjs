@@ -46,7 +46,7 @@ test('IN01, IN02: phiếu chi in tiền thật chi; in lại giữ tên lúc ghi
     assert.match(a.text, new RegExp(`Đối tượng thử ${s.code}`)); assert.doesNotMatch(a.text, /Tên đã đổi|99 Địa chỉ mới/); assert.match(a.text, /01 Địa chỉ lúc ghi sổ/)
     const b = await printVoucher(page, cash.id, 'phieu-chi')
     assert.match(b.text, /PHIẾU CHI/); assert.match(b.text, /1\.234\.567 đồng/); assert.match(b.text, /Một triệu hai trăm ba mươi bốn nghìn năm trăm sáu mươi bảy đồng/); assert.match(b.text, /Kèm theo: 2 chứng từ gốc/)
-    assert.match(b.text, /Mẫu in nội bộ/); assert.equal(b.pages, 1); assert.deepEqual(b.sizes[0], [595, 842])
+    assert.match(b.text, /Mẫu số 02-TT/); assert.doesNotMatch(b.text, /Mẫu in nội bộ/); assert.match(a.text, /Mẫu in nội bộ/); assert.equal(b.pages, 1); assert.deepEqual(b.sizes[0], [595, 842])
   } finally { await profile(own.address) }
 })
 

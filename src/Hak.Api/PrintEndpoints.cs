@@ -17,6 +17,12 @@ public static class PrintEndpoints
         // Bảng số liệu không gắn với một chứng từ: lấy pháp nhân hiện nay và mẫu đang áp dụng.
         api.MapGet("/print-data/table", async (HttpContext http, PrintDataService s) => Results.Ok(await s.TableAsync(await http.SessionAsync())));
 
+        api.MapGet("/print-data/form", async (HttpContext http, string kind, DateOnly date, PrintDataService s) => Results.Ok(await s.FormAsync(await http.SessionAsync(), kind, date)));
+        // Các bảng phân bổ, bảng kê của Phụ lục I theo tháng, theo bảng lương: đọc số đã ghi ở phân hệ.
+        api.MapGet("/voucher-forms/materials", async (HttpContext http, DateOnly month, VoucherFormService s) => Results.Ok(await s.MaterialsAsync(await http.SessionAsync(), month)));
+        api.MapGet("/voucher-forms/depreciation", async (HttpContext http, DateOnly month, VoucherFormService s) => Results.Ok(await s.DepreciationAsync(await http.SessionAsync(), month)));
+        api.MapGet("/voucher-forms/payroll/{id:guid}", async (HttpContext http, Guid id, VoucherFormService s) => Results.Ok(await s.PayrollAsync(await http.SessionAsync(), id)));
+
         api.MapGet("/print-templates/catalog", async (HttpContext http) => { await http.SessionAsync(); return Results.Ok(PrintCatalog.All); });
         api.MapGet("/print-templates", async (HttpContext http, PrintTemplateService s) => Results.Ok(await s.ListAsync(await http.SessionAsync())));
         api.MapPost("/print-templates", async (HttpContext http, PrintTemplateRequest r, PrintTemplateService s) =>

@@ -134,7 +134,7 @@ function TablePrint({ form, company, title, subtitle, warnings, columns, data, s
     </div>)
   }}</PrintJob>
 }
-function HeadRows({ columns, part }: { columns: Column[]; part?: number[] }) {
+export function HeadRows({ columns, part }: { columns: Column[]; part?: number[] }) {
   const h = headRows(columns, part)
   return <thead>
     {h.rows.map((row, k) => <tr key={k}>{row.map(c => <th key={c.at} colSpan={c.span} rowSpan={c.down} className={k + c.down < h.rows.length ? 'group' : undefined}>{c.text}</th>)}</tr>)}

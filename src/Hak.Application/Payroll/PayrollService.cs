@@ -34,6 +34,9 @@ public sealed record PayrollSummaryRow(Guid EmployeeId, string EmployeeCode, str
 public sealed record PayrollSheetRow(Guid Id, string SourceId, string SourceVersion, DateOnly PeriodFrom, DateOnly PeriodTo, DateOnly PostingDate, string Description,
     string VoucherNumber, string VoucherStatus, int Employees, decimal Gross, decimal Net);
 
+/// <summary>Một bảng lương đã nhận, đủ từng người theo thứ tự trong tệp, để in bảng thanh toán tiền lương.</summary>
+public sealed record PayrollSheetDetail(PayrollSheetRow Sheet, IReadOnlyList<PayrollSummaryRow> Lines);
+
 /// <summary>
 /// Payroll import (master prompt: PAY, JSON exchange). The payroll system computes every amount; HAK checks the package
 /// (signature, checksum, schema, replay), each employee (in the catalog with the Employee role, gross − deductions = net),
@@ -141,9 +144,23 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
     public async Task<IReadOnlyList<PayrollSheetRow>> SheetsAsync(SessionContext ctx, DateOnly fromDate, DateOnly toDate)
     {
         ctx.Require(Permissions.ReportView);
-        var rows = await (from s in db.PayrollSheets.Include(x => x.Lines)
+        return await SheetRowsAsync(db.PayrollSheets.Where(s => s.CompanyId == ctx.CompanyId && s.PostingDate >= fromDate && s.PostingDate <= toDate));
+    }
+
+    public async Task<PayrollSheetDetail> SheetAsync(SessionContext ctx, Guid id)
+    {
+        ctx.Require(Permissions.ReportView);
+        ctx.Require(Permissions.SensitiveView);
+        var sheet = (await SheetRowsAsync(db.PayrollSheets.Where(s => s.CompanyId == ctx.CompanyId && s.Id == id))).FirstOrDefault() ?? throw new DomainException(ErrorCodes.NotFound, "Bảng lương không tồn tại.");
+        var lines = await (from l in db.PayrollSheetLines join p in db.BusinessPartners on l.EmployeeId equals p.Id where l.SheetId == id orderby l.LineNo select new { l, p.Code, p.Name }).AsNoTracking().ToListAsync();
+        return new PayrollSheetDetail(sheet, lines.Select(x => new PayrollSummaryRow(x.l.EmployeeId, x.Code, x.Name, x.l.Gross, x.l.SocialInsurance, x.l.HealthInsurance, x.l.UnemploymentInsurance,
+            x.l.PersonalIncomeTax, x.l.OtherDeduction, x.l.Net, x.l.EmployerContributions)).ToList());
+    }
+
+    private async Task<IReadOnlyList<PayrollSheetRow>> SheetRowsAsync(IQueryable<PayrollSheet> sheets)
+    {
+        var rows = await (from s in sheets.Include(x => x.Lines)
                           join v in db.Vouchers on s.VoucherId equals v.Id
-                          where s.CompanyId == ctx.CompanyId && s.PostingDate >= fromDate && s.PostingDate <= toDate
                           orderby s.PostingDate, s.SourceId
                           select new { s, v.Number, v.Status }).AsNoTracking().ToListAsync();
         return rows.Select(r => new PayrollSheetRow(r.s.Id, r.s.SourceId, r.s.SourceVersion, r.s.PeriodFrom, r.s.PeriodTo, r.s.PostingDate, r.s.Description,
