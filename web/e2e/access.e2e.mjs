@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -17,11 +17,15 @@ const dll = path.join(process.env.E2E_ARTIFACTS_PATH ? path.join(process.env.E2E
 async function freshApi(t) {
   assert.ok(existsSync(dll), `Chưa build API: ${dll}`)
   const dir = mkdtempSync(path.join(tmpdir(), 'hak-access-'))
-  const args = [dll, '--Hak:Environment=Development', '--Hak:LoginRateLimitPerMinute=0', `--Hak:DatabasePath=${path.join(dir, 'hak.db')}`, `--Hak:BackupPath=${path.join(dir, 'b')}`, `--Hak:DirectKeyFile=${path.join(dir, 'direct.key')}`]
-  const api = spawn('dotnet', [...args, '--urls', base], { stdio: 'ignore', cwd: path.dirname(dll) })
-  const gone = new Promise(r => api.on('exit', r))
+  const args = [dll, '--Hak:Environment=Development', '--Hak:LoginRateLimitPerMinute=0', `--Hak:DatabasePath=${path.join(dir, 'hak.db')}`, `--Hak:BackupPath=${path.join(dir, 'b')}`, `--Hak:DirectKeyFile=${path.join(dir, 'direct.key')}`,
+    `--Hak:RemoteAccess:Folder=${dir}`, `--Hak:RemoteAccess:HttpPort=${port + 1000}`]
+  let api, gone
+  const start = () => { api = spawn('dotnet', [...args, '--urls', base], { stdio: 'ignore', cwd: path.dirname(dll) }); gone = new Promise(r => api.on('exit', r)) }
+  start()
   t.after(async () => { api.kill(); await gone; rmSync(dir, { recursive: true, force: true }) })
-  for (let i = 0; i < 200; i++) { try { if ((await fetch(base + '/api/setup/status')).ok) break } catch { /* chưa lên */ } await new Promise(r => setTimeout(r, 200)) }
+  const ready = async () => { for (let i = 0; i < 200; i++) { try { if ((await fetch(base + '/api/setup/status')).ok) break } catch { /* chưa lên */ } await new Promise(r => setTimeout(r, 200)) } }
+  await ready()
+  const restart = async () => { await gone; start(); await ready() }   // đợi phần mềm tự tắt rồi mở lại như người dùng bấm biểu tượng
   const ticket = () => {
     const r = spawnSync('dotnet', [...args, '--direct-ticket'], { encoding: 'utf8', cwd: path.dirname(dll) })
     assert.equal(r.status, 0, r.stderr); return r.stdout.trim().split('\n').pop()
@@ -34,7 +38,7 @@ async function freshApi(t) {
     await page.goto(WEB + '/' + hash)
     return page
   }
-  return { ticket, openTab }
+  return { ticket, openTab, restart }
 }
 const fill = (page, label, value) => page.getByLabel(label, { exact: true }).fill(value)   // nhãn là biểu thức chính quy thì exact không áp dụng
 
@@ -204,4 +208,44 @@ test('Mã xác thực lần hai: bật, đăng nhập bằng mã, bắt buộc c
   await page.getByRole('dialog').getByRole('button', { name: 'Gỡ mã' }).click()
   await visible(page, '.msg.ok:has-text("Đã gỡ mã xác thực")')
   assert.equal((await say('/auth/login', { userName: 'kt', password: KT })).status, 200)
+})
+
+test('Truy cập từ xa: chưa đủ điều kiện thì không mở ra internet; mở cho mạng nội bộ rồi máy khác vào được', { timeout: 240000 }, async t => {
+  const { openTab, restart } = await freshApi(t)
+  const PW = 'Mat-khau-quan-tri-1', lan = port + 1001
+  await fetch(base + '/api/setup/bootstrap', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userName: 'admin', fullName: 'Quản trị', password: PW }) })
+  const enter = async () => {
+    const page = await openTab('')
+    await fill(page, 'Tên đăng nhập', 'admin'); await fill(page, 'Mật khẩu', PW)
+    await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
+    await page.getByRole('button', { name: 'Quản trị hệ thống' }).click()
+    return { page, box: page.locator('[data-section=remote]') }
+  }
+  let { page, box } = await enter()
+  await visible(page, '[data-section=remote] p:has-text("Chỉ máy này")')
+  await box.getByRole('button', { name: 'Thay đổi' }).click()
+  await box.getByRole('radio', { name: /^Internet/ }).click()
+  await visible(page, '[data-section=remote] li[data-ok=false]:has-text("mã xác thực")')
+  assert.ok(await box.getByRole('button', { name: 'Lưu', exact: true }).isDisabled())
+  await box.getByLabel('Tên miền hoặc IP tĩnh').fill('khong-co.example.invalid'); await box.getByLabel('Cổng').fill(String(lan))
+  await box.getByRole('button', { name: 'Kiểm tra' }).click()
+  await visible(page, '[data-section=remote] .msg:has-text("chưa trỏ về đâu")')
+  await box.getByRole('checkbox').check()
+  if (process.env.E2E_OUT) { await box.locator('summary').click(); await box.screenshot({ path: path.join(process.env.E2E_OUT, 'truy-cap-tu-xa.png') }) }
+  await box.getByRole('button', { name: 'Lưu', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Lưu và tắt phần mềm' }).click()
+  await visible(page, '[data-section=remote] .msg.error:has-text("Chưa bắt buộc mã xác thực")')
+
+  await box.getByRole('radio', { name: /^Mạng nội bộ/ }).click()
+  await box.getByLabel('Cổng').fill(String(lan))
+  await box.getByRole('button', { name: 'Lưu', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Lưu và tắt phần mềm' }).click()
+  await visible(page, '[data-section=remote] .msg.ok:has-text("mở lại bằng biểu tượng")')
+  await page.close()
+  await restart()
+  const ip = Object.values(networkInterfaces()).flat().find(a => a.family === 'IPv4' && !a.internal)?.address
+  if (ip) assert.equal((await fetch(`http://${ip}:${lan}/api/setup/status`)).status, 200)
+  ;({ page, box } = await enter())
+  await visible(page, '[data-section=remote] p:has-text("Mạng nội bộ")')
+  assert.equal(await box.locator('.msg.error').count(), 0)
 })

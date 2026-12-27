@@ -142,7 +142,7 @@ public static partial class RemoteAccessEndpoints
             if (!isIp && !DomainName().IsMatch(address)) throw Bad("Địa chỉ không đúng. Nhập tên miền dạng erp.congty.vn hoặc địa chỉ IP tĩnh, không kèm cổng.");
             if (internet && isIp && !IsPublic(ip!)) throw Bad($"{address} là địa chỉ trong mạng nội bộ. Nhập địa chỉ IP tĩnh nhà mạng cấp.");
         }
-        var port = r.Port ?? (certificate == "None" ? 5080 + 1000 : 443);
+        var port = r.Port ?? (certificate == "None" ? 5090 : 443);
         if (port is < 1 or > 65535) throw Bad("Cổng từ 1 đến 65535.");
         var email = string.IsNullOrWhiteSpace(r.Email) ? null : r.Email.Trim();
         if (email is not null && !System.Net.Mail.MailAddress.TryCreate(email, out _)) throw Bad("Địa chỉ thư không đúng.");

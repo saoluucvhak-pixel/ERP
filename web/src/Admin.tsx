@@ -11,6 +11,7 @@ import { useFilterState } from './filterstate'
 import { usePermission } from './perms'
 import { RolesEditor } from './Roles'
 import { LoginSettings, type AccessInfo } from './LoginSettings'
+import { RemoteAccess } from './RemoteAccess'
 import { TwoFactorPanel } from './TwoFactor'
 
 interface Me { id: string; userName: string; fullName: string; isSystemAdmin: boolean }
@@ -39,6 +40,7 @@ export function AdminView() {
       {me?.isSystemAdmin && <Users me={me} reload={rev} />}
       {me?.isSystemAdmin && <Backups />}
       {me?.isSystemAdmin && <DatabaseChoice />}
+      {me?.isSystemAdmin && <RemoteAccess />}
       {audit && <AuditLog />}
     </>
   )
