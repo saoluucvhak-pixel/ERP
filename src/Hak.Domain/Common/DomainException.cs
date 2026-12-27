@@ -12,6 +12,11 @@ public sealed record ValidationError(string Code, string Message, int? LineNo = 
 
 public static class ErrorCodes
 {
+    /// <summary>Mật khẩu đúng, còn thiếu mã xác thực lần hai.</summary>
+    public const string TotpRequired = "TOTP_REQUIRED";
+    public const string TotpInvalid = "TOTP_INVALID";
+    /// <summary>Hệ thống bắt buộc mã xác thực mà tài khoản chưa bật.</summary>
+    public const string TotpSetupRequired = "TOTP_SETUP_REQUIRED";
     public const string VoucherNoLines = "VOUCHER_NO_LINES";
     public const string VoucherUnbalanced = "VOUCHER_UNBALANCED";
     public const string AmountNotPositive = "AMOUNT_NOT_POSITIVE";

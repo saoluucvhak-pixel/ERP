@@ -6,6 +6,12 @@
 
 Chi tiết: `docs/audit/2026-12-27-release-review.md`.
 
+## Truy cập từ xa: mã xác thực lần hai, HTTPS, mở ra internet — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — Quản trị → Truy cập từ xa: chỉ máy này, mạng nội bộ hoặc internet; chứng chỉ tự mua hoặc Let's Encrypt tự gia hạn, cho tên miền và IP tĩnh; bắt buộc mã xác thực khi mở ra internet. Chưa thử với IP tĩnh và router thật.
+
+Chi tiết: `docs/audit/2026-12-27-remote-access.md`.
+
 ## Chọn và chuyển nơi lưu dữ liệu SQLite ↔ PostgreSQL — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — Quản trị → Nơi lưu dữ liệu: thử kết nối, chuyển trọn dữ liệu cả hai chiều, so khớp từng bảng trước khi dùng; sai thì hoàn tác, dữ liệu cũ giữ nguyên; máy mới cài chọn "Nối tới dữ liệu chung"; thư mục tệp đính kèm dùng chung. Không migration. Chưa đo với dữ liệu lớn.

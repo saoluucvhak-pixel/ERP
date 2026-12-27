@@ -7399,6 +7399,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("owner_user_id");
 
+                    b.Property<bool>("RequireTotp")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("require_totp");
+
                     b.Property<bool>("Solo")
                         .HasColumnType("INTEGER")
                         .HasColumnName("solo");
@@ -7691,6 +7695,22 @@ namespace Hak.Data.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("INTEGER")
                         .HasColumnName("row_version");
+
+                    b.Property<DateTime?>("TotpEnabledAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("totp_enabled_at");
+
+                    b.Property<long>("TotpLastStep")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("totp_last_step");
+
+                    b.Property<string>("TotpRecovery")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("totp_recovery");
+
+                    b.Property<string>("TotpSecret")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("totp_secret");
 
                     b.Property<string>("UserName")
                         .IsRequired()
