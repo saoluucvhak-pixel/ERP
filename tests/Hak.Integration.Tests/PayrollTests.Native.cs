@@ -197,7 +197,7 @@ public partial class PayrollTests
         var exempt = await s.Db.PitIncomeItems.OrderBy(i => i.Amount).ToListAsync();
         Assert.Equal([(700_000m, "Ăn giữa ca trong mức"), (1_500_000m, "Căn cứ miễn thuế làm thêm giờ")], exempt.Select(i => (i.Amount, i.LegalBasis!)));
         Assert.All(exempt, i => Assert.Equal((PitIncomeKind.ExemptInSheet, h.Partner["NV02"]), (i.Kind, i.EmployeeId)));
-        var open = await s.Db.JournalLines.Where(l => l.AccountId == h.Acc["SAL_PAY"] && l.PartnerId == h.Partner["NV02"]).Select(l => l.Id).SingleAsync();
+        var open = await s.Db.JournalLines.Where(l => l.AccountId == h.Acc["SAL_PAY"] && l.PartnerId == h.Partner["NV02"] && l.Side == Side.Credit).Select(l => l.Id).SingleAsync();   // bên Có là toàn bộ lương; phần khấu trừ nằm bên Nợ
         await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, M(4, 5), M(4, 5), "Trả lương", [new(h.Acc["SAL_PAY"], Side.Debit, b.Net, h.Partner["NV02"], SettleJournalLineId: open), new(h.Acc["BANK2"], Side.Credit, b.Net)]));
         var paid = Assert.Single((await pit.PeriodAsync(maker, M(4, 1), M(4, 30))).People);
         Assert.Equal((23_000_000m - 2_200_000m, 212_500m, 4_250_000m), (paid.Income, paid.TaxWithheld, paid.Base));

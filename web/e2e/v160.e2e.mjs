@@ -29,4 +29,6 @@ test('Máy chủ đổi bản: hiện thanh nhắc, bấm Tải lại thì hết
   await Promise.all([page.waitForEvent('load'), page.locator('.update-banner button').click()])
   await page.locator('.sidebar').waitFor(); await page.waitForTimeout(500)
   assert.equal(await page.locator('.update-banner').count(), 0)
+  // Yêu cầu còn dở lúc trình duyệt đóng không phải lỗi của ca này.
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
 })

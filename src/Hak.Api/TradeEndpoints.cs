@@ -56,6 +56,11 @@ public static class TradeEndpoints
         return Results.Ok(new { items = items.Select(map), total, page = no, pageSize = size, next });
     }
 
+    /// <summary>Khoản ứng trước áp cho hóa đơn trên URL: "mã dòng sổ cái:số nguyên tệ,…"; rỗng là không áp khoản nào, không gửi là chưa chọn.</summary>
+    private static List<InvoiceAdvance>? Advances(string? csv) => csv is null ? null : QueryLists.Parts(csv).Select(p =>
+        p.Split(':') is [var id, var amount] && Guid.TryParse(id, out var line) && decimal.TryParse(amount, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? new InvoiceAdvance(line, value) : throw new BadHttpRequestException($"Khoản ứng trước '{p}' không hợp lệ.")).ToList();
+
     public static void MapTradeEndpoints(this WebApplication app)
     {
         var api = app.MapGroup("/api");
@@ -117,10 +122,11 @@ public static class TradeEndpoints
         });
         // Nguồn điền sẵn cho hóa đơn: số còn lại và điều khoản đơn hàng do máy chủ tính, gồm cả phiếu nhập còn nháp ở chiều mua.
         api.MapGet("/invoices/sources", async (HttpContext http, InvoiceKind kind, DateOnly asOf, Guid? editing, InvoiceService s) => Results.Ok(await s.SourcesAsync(await http.SessionAsync(), kind, asOf, editing)));
-        api.MapGet("/invoices/{id:guid}/price-differences", async (HttpContext http, Guid id, InvoiceService s) => Results.Ok(await s.PriceDifferencesAsync(await http.SessionAsync(), id)));
+        api.MapGet("/invoices/{id:guid}/price-differences", async (HttpContext http, Guid id, string? advances, InvoiceService s) => Results.Ok(await s.PriceDifferencesAsync(await http.SessionAsync(), id, Advances(advances))));
+        api.MapGet("/invoices/{id:guid}/advances", async (HttpContext http, Guid id, InvoiceService s) => Results.Ok(await s.AdvancesAsync(await http.SessionAsync(), id)));
         api.MapGet("/invoices/{id:guid}/replacement-allocations", async (HttpContext http, Guid id, InvoiceService s) => Results.Ok(await s.ReplacementAllocationsAsync(await http.SessionAsync(), id)));
-        api.MapPost("/invoices/{id:guid}/post", async (HttpContext http, Guid id, long rowVersion, bool? acknowledgePriceDifferences, InvoiceService s) =>   // rowVersion bắt buộc: thiếu → 400, cũ → 409
-            Results.Ok(Dto(await s.PostAsync(await http.SessionAsync(), id, acknowledgePriceDifferences ?? false, rowVersion))));
+        api.MapPost("/invoices/{id:guid}/post", async (HttpContext http, Guid id, long rowVersion, bool? acknowledgePriceDifferences, string? advances, InvoiceService s) =>   // rowVersion bắt buộc: thiếu → 400, cũ → 409
+            Results.Ok(Dto(await s.PostAsync(await http.SessionAsync(), id, acknowledgePriceDifferences ?? false, rowVersion, Advances(advances)))));
         api.MapPost("/invoices/{id:guid}/cancel", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, InvoiceService s) => Results.Ok(Dto(await s.CancelAsync(await http.SessionAsync(), id, r.Reason, rowVersion))));
         api.MapPost("/invoices/{id:guid}/reverse", async (HttpContext http, Guid id, long rowVersion, ReverseRequest r, InvoiceService s) =>
             Results.Ok(Dto(await s.ReverseAsync(await http.SessionAsync(), id, r.ReversalDate, r.Reason, rowVersion))));

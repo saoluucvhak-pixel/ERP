@@ -183,7 +183,11 @@ public sealed class FxExplanationService(HakDbContext db, FxService fx)
     private async Task<List<FxLedgerCheck>> ChecksAsync(Guid companyId, DateOnly from, DateOnly to, List<FxExplainRow> rows)
     {
         var realized = await RoleAccountsAsync(companyId, FxPaymentService.GainRole, FxPaymentService.LossRole);
+        // Dòng khoản mục của chứng từ đánh giá lại luôn mang loại tiền; dòng còn lại là tài khoản nhận lãi, lỗ: 413, hoặc 515, 635 khi năm áp dụng TT99.
         var revaluation = await RoleAccountsAsync(companyId, FxService.RevaluationRole);
+        revaluation.UnionWith(await (from l in db.JournalLines.AsNoTracking() join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id
+                                     where l.CompanyId == companyId && l.PostingDate >= @from && l.PostingDate <= to && e.VoucherType == VoucherTypes.Revaluation && v.SourceSystem == FxService.FxSource && l.ForeignCurrency == null
+                                     select l.AccountId).Distinct().ToListAsync());
         var discountIncome = await RoleAccountsAsync(companyId, "PAYMENT_DISCOUNT_INCOME");
         var discountExpense = await RoleAccountsAsync(companyId, "PAYMENT_DISCOUNT_EXPENSE");
         var wanted = realized.Concat(revaluation).ToHashSet();
