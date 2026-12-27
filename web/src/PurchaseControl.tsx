@@ -2,7 +2,7 @@ import { MoneyInput } from './MoneyInput'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
 import { askText } from './ask'
-import { ErrorBox } from './common'
+import { ErrorBox, PartnerSelect } from './common'
 import { useAction } from './hooks'
 import { formatDate, formatMoney, today, parseMoney } from './money'
 import { QtyInput } from './QtyInput'
@@ -72,7 +72,7 @@ export function PurchaseControlPanel() {
         </table></div>
         <div className="form-row">
           <label>Phạm vi<select value={form.scope} onChange={e => setForm(f => ({ ...f, scope: e.target.value }))}><option value="Company">Cả công ty</option><option value="Partner">Theo nhà cung cấp</option></select></label>
-          {form.scope === 'Partner' && <label>Nhà cung cấp<select value={form.partnerId} onChange={e => setForm(f => ({ ...f, partnerId: e.target.value }))}><option value="">—</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.code} – {s.name}</option>)}</select></label>}
+          {form.scope === 'Partner' && <label>Nhà cung cấp<PartnerSelect partners={suppliers} value={form.partnerId} onChange={partnerId => setForm(f => ({ ...f, partnerId }))} /></label>}
           <label>Giá lệch %<QtyInput style={{ width: 80 }} value={form.pricePercent} onChange={e => setForm(f => ({ ...f, pricePercent: e.target.value }))} /></label>
           <label>Giá lệch tuyệt đối<MoneyInput style={{ width: 110 }} value={form.priceAbsolute} onChange={e => setForm(f => ({ ...f, priceAbsolute: e.target.value }))} /></label>
           <label>SL lệch %<QtyInput style={{ width: 80 }} value={form.quantityPercent} onChange={e => setForm(f => ({ ...f, quantityPercent: e.target.value }))} /></label>

@@ -4,6 +4,7 @@ import { SPECIAL, specialBook, type BookHead, type SpecialForm, type SpecialKey 
 import { BookExport, BookTable, ErrorBox } from './common'
 import { useFresh } from './fresh'
 import { useAction, useCatalog } from './hooks'
+import { ItemSelect } from './ItemSelect'
 import { monthStart, today } from './money'
 import { navStore } from './nav'
 import { intentTab } from './opentarget'
@@ -31,14 +32,14 @@ export function SpecialFormsView() {
       <label>Sổ<select value={w.journal} onChange={e => setW(x => ({ ...x, journal: e.target.value as SpecialKey, accountId: '', columns: [] }))}>{Object.entries(SPECIAL).map(([k, s]) => <option key={k} value={k}>{s.title.replace('Sổ Nhật ký ', 'Nhật ký ')} ({s.no})</option>)}</select></label>
       <label>Từ ngày<input type="date" value={w.from} onChange={e => setW(x => ({ ...x, from: e.target.value }))} /></label>
       <label>Đến ngày<input type="date" value={w.to} onChange={e => setW(x => ({ ...x, to: e.target.value }))} /></label>
-      {money && <label>Tài khoản tiền<select value={w.accountId} onChange={e => setW(x => ({ ...x, accountId: e.target.value, columns: [] }))}><option value="">Tất cả tiền mặt, tiền gửi</option>
-        {accounts.filter(a => a.isActive && a.isPostable && (a.cashKind === 'Cash' || a.cashKind === 'Bank')).map(a => <option key={a.id} value={a.id}>{a.code} – {a.name}</option>)}</select></label>}
+      {money && <label>Tài khoản tiền<ItemSelect items={accounts.filter(a => a.id === w.accountId || a.isActive && a.isPostable && (a.cashKind === 'Cash' || a.cashKind === 'Bank'))} value={w.accountId}
+        onChange={accountId => setW(x => ({ ...x, accountId, columns: [] }))} empty="Tất cả tiền mặt, tiền gửi" /></label>}
       {canPick && <button onClick={() => setPicking(p => !p)}>Chọn cột tài khoản</button>}
       {book && <BookExport book={book} regime={data.head.regime} fileName={`${book.title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ /g, '_')}_${w.from}_${w.to}`} sheet={book.no!} disabled={!ready} />}
     </div>
     <ErrorBox error={error} />
-    {canPick && picking && <div className="toolbar">{Array.from({ length: slots }, (_, i) => <label key={i}>Cột tài khoản {i + 1}<select value={form.columns[i]?.accountId ?? ''} disabled={i > form.columns.length} onChange={e => pick(i, e.target.value)}><option value="">— để trống —</option>
-      {form.choices.map(c => <option key={c.accountId} value={c.accountId}>{c.code} – {c.name}</option>)}</select></label>)}
+    {canPick && picking && <div className="toolbar">{Array.from({ length: slots }, (_, i) => <label key={i}>Cột tài khoản {i + 1}<ItemSelect items={form.choices.map(c => ({ ...c, id: c.accountId }))} value={form.columns[i]?.accountId ?? ''}
+      disabled={i > form.columns.length} onChange={id => pick(i, id)} empty="— để trống —" /></label>)}
       {w.columns.length > 0 && <button onClick={() => setW(x => ({ ...x, columns: [] }))}>Chọn tự động</button>}</div>}
     {!book && busy && <p className="muted">Đang tải số liệu…</p>}
     {book && form.rows.length === 0 && <p className="muted">Không có bút toán của sổ này trong khoảng ngày.</p>}

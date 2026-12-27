@@ -15,7 +15,7 @@ Trước đợt này phần mềm chạy được trên cả hai loại, nhưng 
 nơi nhận đã có dữ liệu hoặc là của phần mềm khác; đang mở trực tiếp không mật khẩu (phải bật đăng nhập trước khi sang PostgreSQL); có dữ liệu không vừa kiểu cột (báo đúng bảng, cột); người bấm không phải quản trị hệ thống.
 
 ## Kiểm chứng
-`DatabaseMoveTests`, `DatabaseSwitchTests` (đủ hai chiều với PostgreSQL 16 thật), `GoLiveYearTests` (dữ liệu trọn năm: kho, BDMT, ngoại tệ, tài sản, thuế, lương; số dư từng tài khoản và B01-DN bằng nhau sau khi chuyển đi, chuyển về), `web/e2e/v154.e2e.mjs`.
+`DatabaseMoveTests`, `DatabaseSwitchTests` (đủ hai chiều với PostgreSQL 16 thật), `GoLiveYearTests` (dữ liệu trọn năm: kho, BDMT, ngoại tệ, tài sản, thuế, lương; số dư từng tài khoản và B01-DN bằng nhau sau khi chuyển đi, chuyển về), `web/e2e/database.e2e.mjs`.
 
 ## Chưa làm
 - Chưa đo thời gian chuyển với dữ liệu lớn và chưa chạy trên dữ liệu thật.

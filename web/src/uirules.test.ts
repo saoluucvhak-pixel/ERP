@@ -60,6 +60,11 @@ test('chọn vật tư dùng ItemSelect để tìm được theo mã và tên', 
   assert.deepEqual(fields('select', (n, code) => /\b(items|fgItems|rawItems)\b[^{}]*\.map\(|choices\(items/.test(code.slice(n.start, n.end))), [])
 })
 
+test('chọn tài khoản, đối tượng dùng AccountSelect, PartnerSelect để tìm được theo mã và tên', () => {
+  const own = /^Procurement\.tsx/   // nhà cung cấp chưa duyệt vẫn hiện nhưng không chọn được, kèm lý do
+  assert.deepEqual(fields('select', (n, code) => /\b(accounts|partners|suppliers|customers|employees)\b[^{}]*\.map\(/.test(code.slice(n.start, n.end))).filter(x => !own.test(x)), [])
+})
+
 test('không cộng trừ tiền bằng số thực', () => {
   assert.deepEqual(files.filter(f => /String\(Number\([^)]*\) [-+] Number\(/.test(source(f))), [])
 })

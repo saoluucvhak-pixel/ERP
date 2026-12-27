@@ -1,7 +1,7 @@
 // Nhóm P0 của prompt tổng thể (22/12/2026): số liệu, lựa chọn và nút thao tác không được sống lâu hơn bộ điều kiện đã sinh ra chúng.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { answerConfirms, call, ctx, goScreen, isoToday, open, postedInvoice, postedJournal, visible } from './lib.mjs'
+import { answerConfirms, call, ctx, goScreen, isoToday, open, postedInvoice, postedJournal, visible, pick, picked } from './lib.mjs'
 
 const gone = (page, selector) => page.locator(selector).first().waitFor({ state: 'detached', timeout: 5000 })
 const label = (page, text) => page.locator(`label:has-text("${text}")`).first()
@@ -50,12 +50,12 @@ test('P0-02: đọc tệp B lỗi thì không còn dữ liệu tệp A; đổi n
 test('P0-03: đổi đối tượng ở màn Công nợ thì khoản mở, lựa chọn và nút ghép của đối tượng cũ biến mất', async () => {
   const page = await open('ktt')
   await goScreen(page, 'arap', 'Sales')
-  await label(page, 'Tài khoản công nợ').locator('select').selectOption(ctx.A('AR'))
-  await label(page, 'Đối tượng (chi tiết)').locator('select').selectOption(ctx.P('KH01'))
+  await pick(label(page, 'Tài khoản công nợ'), ctx.A('AR'))
+  await pick(label(page, 'Đối tượng (chi tiết)'), ctx.P('KH01'))
   await page.getByRole('button', { name: 'Xem', exact: true }).click()
   await visible(page, 'text=Chứng từ còn mở')
   await page.locator('input[aria-label^="Chọn "]').first().check()
-  await label(page, 'Đối tượng (chi tiết)').locator('select').selectOption(ctx.P('NCC01'))
+  await pick(label(page, 'Đối tượng (chi tiết)'), ctx.P('NCC01'))
   await gone(page, 'text=Chứng từ còn mở')
   assert.equal(await page.locator('text=Tuổi nợ đến').count(), 0)
 })
@@ -64,8 +64,8 @@ test('P0-04: đổi tài khoản ngân hàng thì đối chiếu cũ biến mấ
   const page = await open('ktt')
   await goScreen(page, 'bank')
   await page.getByRole('button', { name: 'Sao kê & đối chiếu' }).click()
-  const acc = label(page, 'Tài khoản ngân hàng').locator('select')
-  await acc.selectOption(ctx.A('BANK'))
+  const acc = label(page, 'Tài khoản ngân hàng')
+  await pick(acc, ctx.A('BANK'))
   await page.getByRole('button', { name: 'Xem đối chiếu' }).click()
   await visible(page, 'text=Số dư sổ:')
   await label(page, 'Đến ngày').locator('input').fill(`${isoToday().slice(0, 4)}-01-31`)
@@ -74,22 +74,22 @@ test('P0-04: đổi tài khoản ngân hàng thì đối chiếu cũ biến mấ
   const text = page.getByLabel('Nội dung sao kê')
   await text.fill('2026-01-05;1.000;X;thử')
   await answerConfirms(page, false)
-  await acc.selectOption(ctx.A('BANK2'))
+  await pick(acc, ctx.A('BANK2'))
   await page.waitForFunction(() => window.__confirms.asked.length > 0 && !document.querySelector('.modal'))
-  assert.equal(await acc.inputValue(), ctx.A('BANK')); assert.notEqual(await text.inputValue(), '')
+  assert.equal(await picked(acc), ctx.A('BANK')); assert.notEqual(await text.inputValue(), '')
   await answerConfirms(page, true)
-  await acc.selectOption(ctx.A('BANK2'))
+  await pick(acc, ctx.A('BANK2'))
   await page.waitForFunction(() => document.querySelector('textarea[aria-label="Nội dung sao kê"]')?.value === '')
-  assert.equal(await acc.inputValue(), ctx.A('BANK2'))
+  assert.equal(await picked(acc), ctx.A('BANK2'))
 })
 
 test('P0-05: đổi tỷ giá hoặc TK tiền sau khi xem trước thì không lập được chứng từ ngoại tệ', async () => {
   const page = await open('ktt')
   await goScreen(page, 'fx')
   const panel = page.locator('section.panel', { hasText: 'Thu / chi ngoại tệ theo hóa đơn' })
-  await panel.getByLabel('TK công nợ').selectOption(ctx.A('AR'))
-  await panel.getByLabel('Đối tượng').first().selectOption(ctx.P('KH01'))
-  await panel.getByLabel('TK tiền').selectOption(ctx.A('BANKUSD'))
+  await pick(panel.getByLabel('TK công nợ'), ctx.A('AR'))
+  await pick(panel.getByLabel('Đối tượng').first(), ctx.P('KH01'))
+  await pick(panel.getByLabel('TK tiền'), ctx.A('BANKUSD'))
   const rate = panel.locator('label:has-text("Tỷ giá thu tiền") input')
   await rate.fill('25100'); await panel.locator('label:has-text("Diễn giải") input').fill('Thu thử')
   await panel.locator('tbody input[type=checkbox]').first().check()

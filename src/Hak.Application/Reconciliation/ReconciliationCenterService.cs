@@ -35,9 +35,11 @@ public sealed record ReconcileTarget(string Screen, string? Kind = null, string?
 /// <param name="Unit">Đơn vị tính của số lượng; trống là tiền hạch toán.</param>
 public sealed record ReconcileLine(ReconcileStatus Status, string Check, string Reference, DateOnly? Date, decimal? Left, decimal? Right, decimal? Difference, string? Unit, string Note, ReconcileTarget Target);
 
+/// <param name="Count">Số dòng của mọi mức.</param>
+/// <param name="WrongCount">Số chứng từ hoặc đối tượng có dòng Chênh lệch; một chứng từ lệch nhiều dòng chỉ đếm một lần.</param>
 /// <param name="Amount">Tổng giá trị tuyệt đối của các dòng Chênh lệch tính bằng tiền.</param>
 /// <param name="PendingAmount">Tổng giá trị tuyệt đối của các dòng chờ xử lý, chuyển kỳ và cảnh báo tính bằng tiền.</param>
-public sealed record ReconcileItem(string Code, int Group, string Title, ReconcileStatus Status, int Count, decimal Amount, decimal PendingAmount, string Detail, IReadOnlyList<ReconcileLine> Lines);
+public sealed record ReconcileItem(string Code, int Group, string Title, ReconcileStatus Status, int Count, int WrongCount, decimal Amount, decimal PendingAmount, string Detail, IReadOnlyList<ReconcileLine> Lines);
 
 public sealed record ReconcileReport(DateOnly From, DateOnly To, Guid? PeriodId, int? PeriodNo, int OverdueDays, int Matched, int CarryOver, int Warnings, int Differences, IReadOnlyList<ReconcileItem> Items);
 
@@ -88,9 +90,9 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
         new("STATEMENTS", 2, "Báo cáo tài chính và chuyển kỳ", StatementsAsync),
     ];
 
-    public async Task<ReconcileReport> RunAsync(SessionContext ctx, Guid? periodId, DateOnly? from, DateOnly? to, int overdueDays = DefaultOverdueDays)
+    public async Task<ReconcileReport> RunAsync(SessionContext ctx, Guid? periodId, DateOnly? from, DateOnly? to, int overdueDays = DefaultOverdueDays, DateOnly? asOf = null)
     {
-        var (scope, period) = await ScopeAsync(ctx, periodId, from, to, overdueDays);
+        var (scope, period) = await ScopeAsync(ctx, periodId, from, to, overdueDays, asOf);
         var items = new List<ReconcileItem>();
         foreach (var d in Definitions)
         {
@@ -102,14 +104,14 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
     }
 
     /// <summary>Chạy lại một mục và trả đủ mọi dòng, để xem hết, xuất Excel hoặc kiểm tra lại sau khi xử lý.</summary>
-    public async Task<ReconcileItem> ItemAsync(SessionContext ctx, string code, Guid? periodId, DateOnly? from, DateOnly? to, int overdueDays = DefaultOverdueDays)
+    public async Task<ReconcileItem> ItemAsync(SessionContext ctx, string code, Guid? periodId, DateOnly? from, DateOnly? to, int overdueDays = DefaultOverdueDays, DateOnly? asOf = null)
     {
-        var (scope, _) = await ScopeAsync(ctx, periodId, from, to, overdueDays);
+        var (scope, _) = await ScopeAsync(ctx, periodId, from, to, overdueDays, asOf);
         var d = Definitions.FirstOrDefault(x => x.Code == code) ?? throw new DomainException(ErrorCodes.NotFound, $"Không có mục đối chiếu {code}.");
         return await EvaluateAsync(d, scope);
     }
 
-    private async Task<(Scope Scope, AccountingPeriod? Period)> ScopeAsync(SessionContext ctx, Guid? periodId, DateOnly? from, DateOnly? to, int overdueDays)
+    private async Task<(Scope Scope, AccountingPeriod? Period)> ScopeAsync(SessionContext ctx, Guid? periodId, DateOnly? from, DateOnly? to, int overdueDays, DateOnly? asOf)
     {
         ctx.Require(Permissions.ReportView);
         if (overdueDays is < 0 or > 3650) throw new DomainException(ErrorCodes.ValidationFailed, "Số ngày quá hạn phải từ 0 đến 3650.");
@@ -120,7 +122,14 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
                      ?? throw new DomainException(ErrorCodes.PeriodNotFound, "Kỳ kế toán không tồn tại trong công ty.");
             (from, to) = (period.StartDate, period.EndDate);
         }
-        if (from is not { } f || to is not { } t) throw new DomainException(ErrorCodes.ValidationFailed, "Chọn kỳ kế toán, hoặc chọn đủ từ ngày và đến ngày.");
+        // Tại một ngày: số dư đến hết ngày đó, chứng từ phát sinh từ đầu kỳ chứa ngày đó (chưa mở kỳ thì từ đầu tháng).
+        if (asOf is { } day)
+        {
+            if (period is not null || from is not null || to is not null) throw new DomainException(ErrorCodes.ValidationFailed, "Chọn một trong ba: kỳ kế toán, khoảng ngày, hoặc một ngày.");
+            var starts = await db.AccountingPeriods.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && p.StartDate <= day && p.EndDate >= day).Select(p => (DateOnly?)p.StartDate).FirstOrDefaultAsync();
+            (from, to) = (starts ?? new DateOnly(day.Year, day.Month, 1), day);
+        }
+        if (from is not { } f || to is not { } t) throw new DomainException(ErrorCodes.ValidationFailed, "Chọn kỳ kế toán, một ngày, hoặc chọn đủ từ ngày và đến ngày.");
         if (f > t) throw new DomainException(ErrorCodes.ValidationFailed, "Từ ngày phải trước hoặc bằng đến ngày.");
         var ended = await db.AccountingPeriods.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && p.EndDate >= f && p.EndDate <= t).OrderBy(p => p.EndDate).ToListAsync();
         var last = await db.AccountingPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.CompanyId == ctx.CompanyId && p.StartDate <= t && p.EndDate >= t);
@@ -134,7 +143,8 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
         catch (DomainException e) { sheet.Add(ReconcileStatus.Warning, "Chưa kiểm tra được", d.Title, null, null, null, $"Chưa kiểm tra hết mục này: {e.Message}", new(HomeOf(d.Code))); }
         var lines = sheet.Lines.OrderByDescending(l => l.Status).ThenBy(l => l.Difference is null).ThenBy(l => l.Check, StringComparer.Ordinal).ThenBy(l => l.Date).ThenBy(l => l.Reference, StringComparer.Ordinal).ToList();
         decimal Sum(bool difference) => lines.Where(l => l.Unit is null && (l.Status == ReconcileStatus.Difference) == difference).Sum(l => Math.Abs(l.Difference ?? 0));
-        return new(d.Code, d.Group, d.Title, lines.Count == 0 ? ReconcileStatus.Matched : lines[0].Status, lines.Count, Sum(true), Sum(false), string.Join(" ", sheet.Notes), lines);
+        return new(d.Code, d.Group, d.Title, lines.Count == 0 ? ReconcileStatus.Matched : lines[0].Status, lines.Count,
+            lines.Where(l => l.Status == ReconcileStatus.Difference).Select(l => l.Target.OpenId?.ToString() ?? l.Reference).Distinct().Count(), Sum(true), Sum(false), string.Join(" ", sheet.Notes), lines);
     }
 
     private static string HomeOf(string code) => code switch
