@@ -71,7 +71,7 @@ export function BadDebts() {
           <label>Tài khoản thu nhập<AccountSelect accounts={accounts} value={form.income} onChange={income => setForm(s => s && { ...s, income })} /></label>
         </div>
         {form.row.currency && <><label className="check"><input type="checkbox" checked={form.functional} onChange={e => setForm({ ...form, functional: e.target.checked })} /> Khách trả bằng VND</label>
-          <p className="muted">Quy đổi: {formatMoney(mulMoney([parseMoney(form.amount) ?? '0', parseRate(form.rate) ?? '0'], 0))} VND.</p></>}
+          {parseMoney(form.amount) && parseRate(form.rate) && <p className="muted">Quy đổi: {formatMoney(mulMoney([parseMoney(form.amount)!, parseRate(form.rate)!], 0))} VND.</p>}</>}
         <label style={{ display: 'block' }}>Ghi chú<input style={{ width: '100%' }} value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
         <p className="muted">Để trống tài khoản thu nhập thì lấy theo vai trò "Thu nhập từ nợ khó đòi đã xử lý" ở Thiết lập.</p>
       </Modal>}

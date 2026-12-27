@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { answerConfirms, WEB, addUser, browser, call, creds, ctx, open, opened, selected, visible, pick, openTab, labelled } from './lib.mjs'
+import { answerConfirms, WEB, addUser, browser, call, creds, ctx, open, opened, selected, visible, pick, openTab, labelled, goScreen } from './lib.mjs'
 
 test('Retry ownership: server commits, response is lost, new login and reload do not replay the old write', async () => {
   const page = await open('ktt')
@@ -336,28 +336,39 @@ test('Kiểm kê: đổi ngày thì phải lấy lại tồn (giữ số đã nh
     await as('POST', `/stock-documents/${d.id}/post?rowVersion=${d.rowVersion}`, {}, approver)
   }
   // Chỉ đếm phiếu của hai vật tư này: tệp E2E khác cũng để lại phiếu kiểm kê nháp.
-  const drafts = async () => (await as('GET', '/stock-documents/page?status=Draft&take=500')).items.filter(d => d.description.startsWith('Kiểm kê kho') && d.lines.some(l => mine.has(l.itemId)))
-  const page = await open('ketoan')
+  const drafts = async () => (await as('GET', '/stock-documents/page?status=Draft&take=500')).items.filter(d => d.inventoryCountId && d.lines.some(l => mine.has(l.itemId)))
+  let page = await open('ketoan')
   await page.click('.quick-add-btn'); await page.click('.quick-add-pop >> text="Kiểm kê"'); await visible(page, 'button.primary:has-text("Kiểm kê")')
-  await page.locator('label:has-text("Kho") select').first().selectOption(wh)
+  await page.click('button:has-text("Lập biên bản kiểm kê")')
+  await page.getByRole('group', { name: 'Nhập biên bản kiểm kê kho' }).locator('select').first().selectOption(wh)
   const date = page.locator('label:has-text("Ngày kiểm kê") input')
   await date.fill('2026-12-09'); await page.click('button:has-text("Lấy tồn sổ sách")')
-  await visible(page, 'text=Lập phiếu điều chỉnh')
+  await visible(page, 'button:has-text("Lưu biên bản")')
   await date.fill('2026-12-15')
   await visible(page, 'text=Tồn sổ sách đang hiện là của ngày 09/12/2026')
-  assert.ok(await page.locator('button:has-text("Lập phiếu điều chỉnh")').isDisabled(), 'tồn cũ thì không lập phiếu được')
+  assert.ok(await page.locator('button:has-text("Lưu biên bản")').isDisabled(), 'tồn cũ thì không lưu được')
   await page.click('button:has-text("Lấy tồn sổ sách")')
   await page.getByLabel(`Thực tế ${over}`).fill('12'); await page.getByLabel(`Thực tế ${short}`).fill('7')
   await date.fill('2026-12-16'); await page.click('button:has-text("Lấy tồn sổ sách")')
   await page.locator('text=Tồn sổ sách đang hiện là của ngày').waitFor({ state: 'detached' })
   assert.equal(await page.getByLabel(`Thực tế ${over}`).inputValue(), '12', 'giữ số thực tế đã nhập')
   await page.getByLabel(`Giá trị ${over}`).fill('200000')
+  await page.getByLabel('Thành viên 1').fill('Nguyễn Văn A'); await page.getByLabel('Thành viên 2').fill('Trần Thị B'); await page.getByLabel('Thành viên 3').fill('Lê Văn C')
+  await page.click('button:has-text("Lưu biên bản")'); await visible(page, 'text=Đã lưu biên bản')
+  const number = (await page.locator('.msg.ok').first().innerText()).match(/KKVT\S+/)[0]
+  await page.close()
+  // Người khác xác nhận, chốt số sổ rồi lập phiếu.
+  page = await open('ktt'); await goScreen(page, 'stock', undefined, { stockTab: 'count' })
+  const row = () => page.getByRole('table', { name: 'Biên bản kiểm kê kho' }).locator('tbody tr', { hasText: number })
+  await row().getByRole('button', { name: 'Xem / In' }).click(); await page.click('button:text-is("Xác nhận")'); await visible(page, `text=Đã xác nhận biên bản ${number}`)
+  await row().getByRole('button', { name: 'Xem / In' }).click()
   for (const l of ['TK hàng thừa', 'TK hàng thiếu']) await pick(page.getByLabel(l), ctx.A('EXP'))
   // Máy chủ báo lỗi lần đầu: không có phiếu nào; bấm lại thì đủ đúng hai phiếu.
-  await page.route('**/api/stock-documents/count-adjustment', r => r.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ code: 'VALIDATION_FAILED', message: 'E2E lỗi thử' }) }), { times: 1 })
+  await page.route('**/api/inventory-counts/*/adjust*', r => r.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ code: 'VALIDATION_FAILED', message: 'E2E lỗi thử' }) }), { times: 1 })
   await page.click('button:has-text("Lập phiếu điều chỉnh")'); await visible(page, 'text=E2E lỗi thử')
   assert.equal((await drafts()).length, 0)
-  await page.click('button:has-text("Lập phiếu điều chỉnh")'); await visible(page, 'text=Đã lập phiếu Nháp')
+  await page.click('button:has-text("Lập phiếu điều chỉnh")'); await visible(page, 'text=Đã lập phiếu điều chỉnh (nháp)')
+  await row().filter({ hasText: 'Đã lập phiếu điều chỉnh' }).waitFor()
   const made = await drafts()
   assert.deepEqual(made.map(d => [d.type, d.lines[0].quantity, d.postingDate]).sort(), [['Issue', '3', '2026-12-16'], ['Receipt', '2', '2026-12-16']])
   await page.close()

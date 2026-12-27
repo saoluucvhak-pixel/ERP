@@ -151,7 +151,7 @@ function Moves() {
             counterAccountId: form.counter || null, settleJournalLineId: form.settle || null, sourceVoucherId: form.source || null, evidence: form.evidence || null, note: form.note || null })
           setInfo(form.way === 'voucher' ? `Đã nối chứng từ ${v.number} với chủ sở hữu; không ghi sổ thêm.` : `Đã lập chứng từ ${v.number} (nháp) — duyệt và ghi sổ ở màn Chứng từ; số thực góp chỉ tăng khi chứng từ còn hiệu lực.`); const next = { ...form, amount: '', rate: '', settle: '', source: '', evidence: '', note: '' }; setForm(next); markSaved(next); await load()
         })}>{form.way === 'voucher' ? 'Nối chứng từ' : 'Lập chứng từ'}</button>
-        {form.currency && <span className="muted">Ghi vốn: {formatMoney(mulMoney([parseMoney(form.amount) ?? '0', parseRate(form.rate) ?? '0'], 0))} VND{form.kind === 'Withdrawal' && '; tiền xuất theo tỷ giá bình quân gia quyền của tài khoản, phần chênh ghi lãi hoặc lỗ tỷ giá'}.</span>}
+        {form.currency && parseMoney(form.amount) && parseRate(form.rate) && <span className="muted">Ghi vốn: {formatMoney(mulMoney([parseMoney(form.amount)!, parseRate(form.rate)!], 0))} VND{form.kind === 'Withdrawal' && '; tiền xuất theo tỷ giá bình quân gia quyền của tài khoản, phần chênh ghi lãi hoặc lỗ tỷ giá'}.</span>}
       </div>
       <SmartFilter label="Góp / rút vốn" state={f} patch={pf} clear={cf} dateLabel="ngày góp / rút" shown={shown.length} total={rows.length} placeholder="Tìm chủ sở hữu, số chứng từ, số tiền"
         chips={[{ key: 'in', label: 'Góp vốn', count: rows.filter(r => r.kind === 'Contribution').length }, { key: 'out', label: 'Rút vốn', count: rows.filter(r => r.kind === 'Withdrawal').length }]} />

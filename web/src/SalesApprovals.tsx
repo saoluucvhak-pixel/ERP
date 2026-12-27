@@ -199,7 +199,7 @@ function WriteOffs() {
         <label style={{ display: 'block' }}>Lý do xóa nợ<input style={{ width: '100%' }} value={form.reason} placeholder="Khách giải thể / phá sản / mất tích, hết thời hiệu…" onChange={e => setForm({ ...form, reason: e.target.value })} /></label>
         <label style={{ display: 'block' }}>Căn cứ (số quyết định, biên bản, hồ sơ đòi nợ)<input style={{ width: '100%' }} value={form.basis} onChange={e => setForm({ ...form, basis: e.target.value })} /></label>
         <label>Theo dõi sau khi xóa (năm)<input inputMode="numeric" size={6} value={form.years} placeholder="không thời hạn" onChange={e => setForm({ ...form, years: e.target.value })} /></label>
-        <p className="muted">Phần "dự phòng" là số đã trích dự phòng phải thu khó đòi, dùng bù khi xóa (Nợ vai trò BAD_DEBT_PROVISION); phần còn lại ghi chi phí (BAD_DEBT_EXPENSE). Khoản đã xóa vẫn được theo dõi ở tab Nợ khó đòi đã xử lý để ghi nhận khi thu lại được.</p>
+        <p className="muted">Phần "dự phòng" là số đã trích dự phòng phải thu khó đòi, dùng bù khi xóa (ghi Nợ tài khoản dự phòng); phần còn lại ghi vào chi phí. Khoản đã xóa vẫn được theo dõi ở tab Nợ khó đòi đã xử lý để ghi nhận khi thu lại được.</p>
       </Modal>}
       {vdlg && <Modal title={`Chứng từ xóa nợ ${vdlg.row.number}`} onClose={() => setVdlg(null)} busy={busy}
         footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy} onClick={() => run(async () => {

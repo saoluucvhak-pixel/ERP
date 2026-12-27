@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Kiểm soát tiền, kho, dự phòng, vốn — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — đối chiếu sao kê, lệnh chi, kiểm kê quỹ bằng ngoại tệ; khớp sao kê nhiều dòng; chuyển kho giữa các kho bình quân cuối tháng; chặn xuất hàng đang giữ; biên bản kiểm kê kho; xóa nợ ngoại tệ, sổ nợ khó đòi đã xử lý, trích lập và hoàn nhập dự phòng; chặn chia cổ tức vượt lợi nhuận; góp vốn bằng ngoại tệ, tài sản. Migration `Phase55StockControls` (SQLite và PostgreSQL), không quyền mới. 1066/1066 tích hợp trên SQLite, 202/202 domain, 422/422 giao diện; tích hợp trên PostgreSQL và toàn bộ E2E đang chạy, chưa có kết quả.
+
+Chi tiết: `docs/audit/2026-12-27-cash-stock-allowance-controls.md`.
+
 ## Hạch toán hàng đại lý, ký gửi từ bảng 01-BH — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — bên giao: hàng gửi 157 qua phiếu xuất kho, hóa đơn bán, giá vốn, hoa hồng 641; bên nhận: tiền phải trả 331, hoa hồng 511. Phần mềm chỉ lập nháp. Migration `Phase54Consignment` (SQLite và PostgreSQL), không quyền mới.
