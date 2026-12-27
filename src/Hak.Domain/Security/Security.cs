@@ -17,6 +17,13 @@ public sealed class User
     public DateTime? LockedUntil { get; set; }
     /// <summary>Mật khẩu hiện tại do quản trị đặt hộ: người dùng phải tự đổi trước khi làm việc gì khác.</summary>
     public bool MustChangePassword { get; set; }
+    /// <summary>Khóa sinh mã xác thực lần hai, mã hóa bằng khóa chủ. Có khóa mà <see cref="TotpEnabledAt"/> trống: đang thiết lập dở, chưa có hiệu lực.</summary>
+    public string? TotpSecret { get; set; }
+    public DateTime? TotpEnabledAt { get; set; }
+    /// <summary>Bước thời gian của mã dùng gần nhất: mỗi mã chỉ dùng một lần.</summary>
+    public long TotpLastStep { get; set; }
+    /// <summary>Mã băm SHA-256 của các mã dự phòng chưa dùng, cách nhau dấu cách.</summary>
+    public string? TotpRecovery { get; set; }
     public DateTime CreatedAt { get; set; }
     public long RowVersion { get; set; }
 }

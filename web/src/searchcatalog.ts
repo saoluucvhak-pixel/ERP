@@ -29,7 +29,7 @@ export interface SearchItem {
   /** Quyền phải có thêm ngoài quyền mở màn (tab hoặc khối chỉ hiện với quyền đó). */
   needs?: string
   /** Mở một hộp thay vì đi tới màn: hiện chỉ có đổi mật khẩu ở chân thanh bên. */
-  dialog?: 'password'
+  dialog?: 'password' | 'totp'
   /** Chỉ quản trị hệ thống thấy phần này của màn. */
   system?: boolean
 }
@@ -226,11 +226,13 @@ export const CATALOG: readonly SearchItem[] = [
   setup('nhap-xl', 'Nhập từ Excel/CSV', 'import', 'nhập excel; nhập csv; import; nhập danh mục từ tệp'),
   setup('sao-luu', 'Sao lưu, khôi phục (AES-256)', 'admin', 'sao lưu; backup; khôi phục; sao lưu aes-256; sao lưu tự động', { intent: { section: 'backup' }, system: true }),
   setup('noi-luu', 'Nơi lưu dữ liệu (SQLite, PostgreSQL)', 'admin', 'cơ sở dữ liệu; csdl; sql; sqlite; postgresql; chuyển dữ liệu; máy chủ dữ liệu', { intent: { section: 'database' }, system: true }),
+  setup('truy-cap-xa', 'Truy cập từ xa (mạng nội bộ, internet)', 'admin', 'ip tĩnh; online; làm từ xa; https; chứng chỉ ssl; tên miền; internet; lan; điện thoại', { intent: { section: 'remote' }, system: true }),
   setup('nguoi-dung', 'Người dùng, phân quyền', 'admin', 'user; tài khoản đăng nhập; vai trò người dùng; quyền; người dùng, quyền, sao lưu', { intent: { section: 'users' }, system: true }),
   setup('cong-ty', 'Công ty', 'admin', 'thêm công ty; thông tin công ty; mã số thuế công ty', { intent: { section: 'companies' }, system: true }),
   setup('cd-xm', 'Khai báo, xác minh chế độ kế toán', 'admin', 'xác minh chế độ', { intent: { section: 'regimes' }, system: true }),
   setup('nkkt', 'Nhật ký kiểm toán', 'admin', 'nkkt; audit; lịch sử thao tác; ai đã sửa', { intent: { section: 'audit' }, needs: 'audit.view' }),
   setup('mat-khau', 'Đổi mật khẩu của tôi', 'home', 'mật khẩu; đổi mật khẩu; password', { dialog: 'password' }),
+  setup('ma-xac-thuc', 'Mã xác thực lần hai của tôi', 'home', 'totp; 2fa; xác thực hai lớp; bảo mật hai lớp; mã otp; authenticator', { dialog: 'totp' }),
 ]
 
 /** Tên phân hệ của mục: màn dùng chung lấy theo chiều mua hoặc bán. */

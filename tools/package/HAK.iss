@@ -28,6 +28,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Tao bieu tuong ngoai man hinh (Desktop)"; GroupDescription: "Bieu tuong:"
+Name: "autostart"; Description: "Tu chay khi dang nhap Windows (can khi may khac truy cap vao may nay)"; GroupDescription: "Khoi dong:"; Flags: unchecked
 
 [InstallDelete]
 ; Tep giao dien co ten kem ma bam nen moi ban mot ten: xoa ban cu truoc khi chep (chi thu muc chuong trinh, khong dung du lieu).
@@ -46,6 +47,7 @@ Name: "{autoprograms}\WATER ACCOUNTING OFFLINE ERP"; Filename: "{app}\Chay HAK.c
 Name: "{autoprograms}\WATER ACCOUNTING OFFLINE ERP - thu nghiem"; Filename: "{app}\Chay HAK - thu nghiem.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\HAK.exe"
 Name: "{autoprograms}\WATER ERP - Khoi phuc mat khau quan tri"; Filename: "{app}\Khoi phuc mat khau quan tri.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\HAK.exe"
 Name: "{autodesktop}\WATER ACCOUNTING OFFLINE ERP"; Filename: "{app}\Chay HAK.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\HAK.exe"; Tasks: desktopicon
+Name: "{userstartup}\WATER ACCOUNTING OFFLINE ERP"; Filename: "{app}\Chay HAK.cmd"; Parameters: "/nen"; WorkingDir: "{app}"; IconFilename: "{app}\HAK.exe"; Flags: runminimized; Tasks: autostart
 
 [Run]
 Filename: "{app}\Chay HAK.cmd"; WorkingDir: "{app}"; Description: "Mo WATER ACCOUNTING OFFLINE ERP ngay"; Flags: postinstall nowait skipifsilent shellexec

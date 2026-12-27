@@ -193,13 +193,13 @@ public static class DatabaseEndpoints
         return folder;
     }
 
-    private static void StopAfterResponse(HttpContext http, IHostApplicationLifetime life)
+    internal static void StopAfterResponse(HttpContext http, IHostApplicationLifetime life)
         => http.Response.OnCompleted(() => { _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(2)); life.StopApplication(); }); return Task.CompletedTask; });
 
-    private static async Task<Guid> RequireAdminAsync(HttpContext http, HakDbContext db)
+    internal static async Task<Guid> RequireAdminAsync(HttpContext http, HakDbContext db)
     {
         var id = (await http.AuthAsync()).User.Id;
-        if (!await db.Users.AnyAsync(u => u.Id == id && u.IsActive && u.IsSystemAdmin)) throw new DomainException(ErrorCodes.Forbidden, "Chỉ quản trị hệ thống được xem và chuyển cơ sở dữ liệu.");
+        if (!await db.Users.AnyAsync(u => u.Id == id && u.IsActive && u.IsSystemAdmin)) throw new DomainException(ErrorCodes.Forbidden, "Chỉ quản trị hệ thống được làm việc này.");
         return id;
     }
 

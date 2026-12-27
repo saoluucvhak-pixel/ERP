@@ -29,20 +29,29 @@ export function Login({ onLogin, expired = false }: Props) {
   return <PasswordLogin onLogin={onLogin} expired={expired} />
 }
 
-const passwordLogin = async (userName: string, password: string) => (await post<{ token: string }>('/auth/login', { userName, password, device: 'web' })).token
+const passwordLogin = async (userName: string, password: string, code?: string) => (await post<{ token: string }>('/auth/login', { userName, password, device: 'web', code })).token
 
 function PasswordLogin({ onLogin, expired, bare = false }: Props & { bare?: boolean }) {
   const [userName, setUserName] = useState('')
   const [password, setPassword] = useState('')
+  const [askCode, setAskCode] = useState(false)   // máy chủ báo tài khoản có mã xác thực lần hai
+  const [code, setCode] = useState('')
   const { busy, error, run } = useAction()
   const form = <>
     {expired && <div className="msg error" role="alert">Phiên đăng nhập đã hết hạn hoặc máy chủ đã khởi động lại. Đăng nhập lại để tiếp tục.</div>}
     <ErrorBox error={error} />
     <label>Tên đăng nhập<input autoFocus={!bare} value={userName} onChange={e => setUserName(e.target.value)} autoComplete="username" /></label>
     <label>Mật khẩu<input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" /></label>
-    <button className="primary" disabled={busy || !userName || !password}>Đăng nhập</button>
+    {askCode && <label>Mã xác thực 6 số<input autoFocus value={code} onChange={e => setCode(e.target.value)} autoComplete="one-time-code" /><span className="muted">Xem trong ứng dụng xác thực trên điện thoại. Không có điện thoại thì nhập một mã dự phòng.</span></label>}
+    <button className="primary" disabled={busy || !userName || !password || askCode && !code.trim()}>Đăng nhập</button>
   </>
-  const submit = (e: React.FormEvent) => { e.preventDefault(); run(async () => onLogin(await passwordLogin(userName, password))) }
+  const submit = (e: React.FormEvent) => { e.preventDefault(); run(async () => {
+    try { onLogin(await passwordLogin(userName, password, askCode ? code : undefined)) }
+    catch (e) {
+      if (!askCode && (e as { code?: string })?.code === 'TOTP_REQUIRED') { setAskCode(true); return }
+      setCode(''); throw e
+    }
+  }) }
   if (bare) return <form onSubmit={submit} className="login-form">{form}</form>
   return <form className="login" onSubmit={submit}><div className="panel">
     <h2 style={{ margin: 0 }}>{PRODUCT_NAME}</h2>

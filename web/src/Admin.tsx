@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { effectivePermissions, grantEffect, revokeEffect, type PermissionModule } from './access'
-import { askForm, askText } from './ask'
+import { askConfirm, askForm, askText } from './ask'
 import { DatabaseChoice } from './DatabaseChoice'
 import { ErrorBox } from './common'
 import { useAction } from './hooks'
@@ -11,10 +11,12 @@ import { useFilterState } from './filterstate'
 import { usePermission } from './perms'
 import { RolesEditor } from './Roles'
 import { LoginSettings, type AccessInfo } from './LoginSettings'
+import { RemoteAccess } from './RemoteAccess'
+import { TwoFactorPanel } from './TwoFactor'
 
 interface Me { id: string; userName: string; fullName: string; isSystemAdmin: boolean }
 interface Grant { companyId: string; companyCode: string; roleCode: string; roleName: string }
-interface UserRow { id: string; userName: string; fullName: string; isActive: boolean; isSystemAdmin: boolean; lockedUntil: string | null; grants: Grant[] }
+interface UserRow { id: string; userName: string; fullName: string; isActive: boolean; isSystemAdmin: boolean; lockedUntil: string | null; grants: Grant[]; hasTotp?: boolean }
 interface RoleRow { code: string; name: string; permissions: string[] }
 interface Company { id: string; code: string; name: string; requireDistinctApprover: boolean; taxCode?: string | null; address?: string | null }
 interface BackupInfo { fileName: string; size: number; createdAt: string; databaseBytes: number; databaseSha256: string; note: string }
@@ -30,12 +32,14 @@ export function AdminView() {
   return (
     <>
       <div className="toolbar"><h2>Quản trị</h2></div>
+      {me?.isSystemAdmin && <TwoFactorPanel admin />}
       {me?.isSystemAdmin && <LoginSettings />}
       {me?.isSystemAdmin && <Regimes onChange={() => setRev(r => r + 1)} />}
       {me?.isSystemAdmin && <Companies reload={rev} onChange={() => setRev(r => r + 1)} />}
       {me?.isSystemAdmin && <Users me={me} reload={rev} />}
       {me?.isSystemAdmin && <Backups />}
       {me?.isSystemAdmin && <DatabaseChoice />}
+      {me?.isSystemAdmin && <RemoteAccess />}
       {audit && <AuditLog />}
     </>
   )
@@ -216,7 +220,7 @@ function Users({ me, reload }: { me: Me; reload: number }) {
       <div className="scroll"><table className="grid"><thead><tr><th>Tên đăng nhập</th><th>Họ tên</th><th>Trạng thái</th><th>Vai trò theo công ty</th><th>Thao tác</th></tr></thead>
         <tbody>{users.map(u => <tr key={u.id}>
           <td>{u.userName}{u.isSystemAdmin && <span className="muted"> · quản trị hệ thống</span>}</td><td>{u.fullName}</td>
-          <td>{u.isActive ? (u.lockedUntil ? `Tạm khóa đến ${new Date(u.lockedUntil).toLocaleTimeString()}` : 'Hoạt động') : 'Đã khóa'}</td>
+          <td>{u.isActive ? (u.lockedUntil ? `Tạm khóa đến ${new Date(u.lockedUntil).toLocaleTimeString()}` : 'Hoạt động') : 'Đã khóa'}{u.hasTotp && <span className="muted"> · có mã xác thực</span>}</td>
           <td>{u.grants.map(g => <div key={g.companyId + g.roleCode}>{g.companyCode}: {g.roleName}
             <button disabled={busy} style={{ marginLeft: 6 }} onClick={() => revoke(u, g)}>Thu hồi</button></div>)}</td>
           <td style={{ display: 'flex', gap: 6 }}>
@@ -225,6 +229,7 @@ function Users({ me, reload }: { me: Me; reload: number }) {
               if (reason) act(() => post(`/admin/users/${u.id}/active`, { active: !u.isActive, reason }), u.isActive ? 'Đã khóa tài khoản và đóng mọi phiên.' : 'Đã mở khóa.') }}>{u.isActive ? 'Khóa' : 'Mở khóa'}</button>}
             <button disabled={busy} onClick={async () => { const p = await askText(`Mật khẩu tạm cho ${u.userName}`, '', { type: 'password', note: 'Giao trực tiếp cho người dùng; lần đăng nhập tới người dùng phải đổi mật khẩu rồi mới làm việc được.' })
               if (p) act(() => post(`/admin/users/${u.id}/reset-password`, { newPassword: p }), 'Đã đặt lại mật khẩu và đóng các phiên.') }}>Đặt lại mật khẩu</button>
+            {u.hasTotp && u.id !== me.id && <button disabled={busy} onClick={async () => { if (await askConfirm(`Gỡ mã xác thực của ${u.userName}?`, 'Dùng khi người này mất điện thoại và mất mã dự phòng. Các phiên đang mở sẽ đóng.', 'Gỡ mã', true)) act(() => post(`/admin/users/${u.id}/totp-reset`), 'Đã gỡ mã xác thực và đóng các phiên.') }}>Đặt lại mã xác thực</button>}
           </td></tr>)}</tbody></table></div>
 
       {viewed && [...new Map(viewed.grants.map(g => [g.companyId, g.companyCode]))].map(([cid, ccode]) => <div key={cid}>
