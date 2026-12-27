@@ -66,7 +66,21 @@ E2E `web/e2e/assetlife.e2e.mjs` trên một công ty riêng: mua TSCĐ, thẻ 24
 
 Máy làm việc là Linux trên đám mây, .NET SDK 10.0.116, PostgreSQL 16.16; E2E chỉ chạy trên GitHub vì máy này không có trình duyệt.
 
-KẾT_QUẢ_CHẠY
+| Đã chạy | Ở đâu | Kết quả |
+|---|---|---|
+| `dotnet build` | máy, GitHub | 0 lỗi, 0 cảnh báo |
+| Test lõi (`Hak.Domain.Tests`) | máy, GitHub | 218/218 |
+| Test tích hợp SQLite, toàn bộ | máy | 1.095/1.098 ở lần đầu: 3 ca đếm số mục đối chiếu còn ghi 14 trong khi nay có 15 mục (thêm tạm ứng của PR 176 và phiếu sửa chữa của đợt này). Sửa số rồi chạy lại 3 ca: đạt. |
+| Test tích hợp SQLite, toàn bộ | GitHub (`fae0e5a`) | 1.098/1.098, nhưng bước bị hủy vì chạm giới hạn 40 phút ngay sau khi test xong; main cũng đã chạy 39 phút 27 giây ở `d34c47f`. Nâng giới hạn của bước này lên 60 phút. |
+| Test tích hợp PostgreSQL, toàn bộ | máy, PostgreSQL 16 | 1.098/1.098 (332 TradeTests, 766 còn lại) |
+| Test tích hợp PostgreSQL, ba phần | GitHub, PostgreSQL 18 (`fae0e5a`) | đạt cả ba |
+| `npm test` | máy, GitHub | 439/439 |
+| `npm run lint` | máy, GitHub | 0 lỗi |
+| `npm run build` | máy, GitHub | đạt, gói lớn nhất 217,57 kB |
+| E2E toàn bộ | GitHub (`fae0e5a`) | 228/228, gồm ca mới `assetlife` |
+| Bộ cài Windows (`installer-test`) | GitHub | đạt cả bốn kịch bản |
+
+Lần chạy E2E đầu trên GitHub báo 3 lỗi, đã sửa: ca mới đọc số chứng từ từ kết quả ghi sổ (API trả bản không có số), hàng tab Tài sản dài hơn 87 px ở 1366 px (gom Bảo hiểm, kiểm định và Đánh giá lại TSCĐ vào nút "Nghiệp vụ khác"), ca `v153` còn đếm 14 mục đối chiếu.
 
 ## 6. Còn lại
 

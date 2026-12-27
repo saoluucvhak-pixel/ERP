@@ -10,7 +10,8 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # 1.098 ca SQLite chạy khoảng 36 phút; main đã sát mức 40 phút (39 phút 27 giây ở d34c47f).
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
