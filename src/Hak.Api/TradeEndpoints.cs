@@ -1,5 +1,8 @@
+using Hak.Application.Setup;
 using Hak.Application.Trade;
 using Hak.Data;
+using Hak.Domain.Catalog;
+using Hak.Domain.Common;
 using Hak.Domain.Security;
 using Hak.Domain.Trade;
 using Microsoft.EntityFrameworkCore;
@@ -53,12 +56,27 @@ public static class TradeEndpoints
         return Results.Ok(new { items = items.Select(map), total, page = no, pageSize = size });
     }
 
+    /// <summary>Như PagedAsync nhưng các dòng khớp đã được chọn sẵn bằng ô tìm.</summary>
+    private static async Task<IResult> HitsAsync<T, R>(HttpContext http, IQueryable<T> source, List<Guid> hits, int? page, int? pageSize, Func<T, Guid> idOf, Func<T, R> map) where T : class
+    {
+        if (page is null)
+        {
+            http.Response.Headers["X-Total-Count"] = hits.Count.ToString();
+            if (hits.Count > DefaultCap) http.Response.Headers["X-Truncated"] = "true";
+            return Results.Ok((await ListPages.RowsAsync(source, hits.Take(DefaultCap).ToList(), idOf)).Select(map));
+        }
+        var size = Math.Clamp(pageSize ?? 50, 1, MaxPageSize);
+        var no = Math.Max(page.Value, 1);
+        return Results.Ok(new { items = (await ListPages.RowsAsync(source, hits.Skip((no - 1) * size).Take(size).ToList(), idOf)).Select(map), total = hits.Count, page = no, pageSize = size });
+    }
+
     public static void MapTradeEndpoints(this WebApplication app)
     {
         var api = app.MapGroup("/api");
         // Không có `page` → mảng như cũ (tối đa 500 dòng mới nhất; X-Total-Count / X-Truncated báo nếu bị cắt).
         // Có `page` (từ 1) → { items, total, page, pageSize } lọc và phân trang ở máy chủ.
-        api.MapGet("/invoices", async (HttpContext http, HakDbContext db, InvoiceKind? kind, InvoiceStatus? status, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "from")] DateOnly? dateFrom, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "to")] DateOnly? dateTo, string? search, int? page, int? pageSize) =>
+        api.MapGet("/invoices", async (HttpContext http, HakDbContext db, InvoiceKind? kind, InvoiceStatus? status, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "from")] DateOnly? dateFrom, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "to")] DateOnly? dateTo, string? search, int? page, int? pageSize,
+            InvoicePurpose? purpose, Guid? partnerId, Guid? partnerGroupId, Guid? itemGroupId) =>
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
             var q = db.CommercialInvoices.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId);
@@ -66,8 +84,20 @@ public static class TradeEndpoints
             if (status is not null) q = q.Where(i => i.Status == status);
             if (dateFrom is not null) q = q.Where(i => i.PostingDate >= dateFrom);
             if (dateTo is not null) q = q.Where(i => i.PostingDate <= dateTo);
-            if (!string.IsNullOrWhiteSpace(search)) { var t = search.Trim(); q = q.Where(i => i.Number.Contains(t) || i.InvoiceNo.Contains(t)); }
+            if (purpose is not null) q = q.Where(i => i.Purpose == purpose);
+            if (partnerId is not null) q = q.Where(i => i.PartnerId == partnerId);
+            if (partnerGroupId is { } pg) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Partner, pg); q = q.Where(i => of.Contains(i.PartnerId)); }
+            if (itemGroupId is { } ig) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Item, ig); q = q.Where(i => i.Lines.Any(l => l.ItemId != null && of.Contains(l.ItemId.Value))); }
             var ordered = q.OrderByDescending(i => i.PostingDate).ThenByDescending(i => i.Number);
+            var find = ListSearch.Parse(search);
+            if (!find.IsEmpty)
+            {
+                var (partners, items) = (await ListPages.PartnersAsync(db, ctx.CompanyId), await ListPages.ItemsAsync(db, ctx.CompanyId));
+                var hits = (await ordered.Select(i => new { i.Id, i.Number, i.InvoiceSeries, i.InvoiceNo, i.Description, i.PartnerId, i.Currency, Lines = i.Lines.Select(l => new { l.ItemId, l.Description, l.FunctionalAmount, l.VatAmount }).ToList() }).AsSplitQuery().ToListAsync())
+                    .Where(i => find.Matches(i.Number, [$"{i.InvoiceSeries}/{i.InvoiceNo}", i.Description, i.Currency, partners.Text(i.PartnerId), .. i.Lines.Select(l => items.Text(l.ItemId)), .. i.Lines.Select(l => l.Description)],
+                        i.Lines.Sum(l => l.FunctionalAmount), i.Lines.Sum(l => l.FunctionalAmount + l.VatAmount))).Select(i => i.Id).ToList();
+                return await HitsAsync(http, db.CommercialInvoices.AsNoTracking().Include(i => i.Lines), hits, page, pageSize, i => i.Id, i => Dto(i));
+            }
             return await PagedAsync(http, ordered.Include(i => i.Lines), q.CountAsync(), page, pageSize, i => Dto(i));
         });
         // Giá trị SAU điều chỉnh của hóa đơn gốc đã ghi sổ: hóa đơn điều chỉnh (đã ghi sổ) điều chỉnh số liệu của hóa đơn gốc — trả hàng / giảm giá / chiết khấu trừ, điều chỉnh tăng cộng. Hóa đơn gốc không bị sửa.
@@ -125,7 +155,8 @@ public static class TradeEndpoints
             new AdjustmentInput(r.OriginalInvoiceId, r.Purpose, r.InvoiceSeries, r.InvoiceNo, r.InvoiceDate, r.PostingDate, r.Description, r.Lines, r.DiscountKind, AdjustmentReason: r.AdjustmentReason))));
         api.MapPost("/invoices/adjustments", async (HttpContext http, AdjustmentRequest r, InvoiceService s) => Results.Ok(Dto(await s.CreateAdjustmentAsync(await http.SessionAsync(),
             new AdjustmentInput(r.OriginalInvoiceId, r.Purpose, r.InvoiceSeries, r.InvoiceNo, r.InvoiceDate, r.PostingDate, r.Description, r.Lines, r.DiscountKind, AdjustmentReason: r.AdjustmentReason)))));
-        api.MapGet("/orders", async (HttpContext http, HakDbContext db, InvoiceKind? kind, OrderStatus? status, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "from")] DateOnly? dateFrom, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "to")] DateOnly? dateTo, string? search, int? page, int? pageSize) =>
+        api.MapGet("/orders", async (HttpContext http, HakDbContext db, InvoiceKind? kind, OrderStatus? status, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "from")] DateOnly? dateFrom, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "to")] DateOnly? dateTo, string? search, int? page, int? pageSize,
+            Guid? partnerId, Guid? partnerGroupId, Guid? itemGroupId, bool? byContract) =>
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
             var q = db.TradeOrders.AsNoTracking().Where(o => o.CompanyId == ctx.CompanyId);
@@ -133,8 +164,19 @@ public static class TradeEndpoints
             if (status is not null) q = q.Where(o => o.Status == status);
             if (dateFrom is not null) q = q.Where(o => o.OrderDate >= dateFrom);
             if (dateTo is not null) q = q.Where(o => o.OrderDate <= dateTo);
-            if (!string.IsNullOrWhiteSpace(search)) { var t = search.Trim(); q = q.Where(o => o.Number.Contains(t) || (o.ContractNo != null && o.ContractNo.Contains(t))); }
+            if (byContract == true) q = q.Where(o => o.ContractNo != null && o.ContractNo != "");
+            if (partnerId is not null) q = q.Where(o => o.PartnerId == partnerId);
+            if (partnerGroupId is { } pg) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Partner, pg); q = q.Where(o => of.Contains(o.PartnerId)); }
+            if (itemGroupId is { } ig) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Item, ig); q = q.Where(o => o.Lines.Any(l => of.Contains(l.ItemId))); }
             var ordered = q.OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.Number);
+            var find = ListSearch.Parse(search);
+            if (!find.IsEmpty)
+            {
+                var (partners, items) = (await ListPages.PartnersAsync(db, ctx.CompanyId), await ListPages.ItemsAsync(db, ctx.CompanyId));
+                var hits = (await ordered.Select(o => new { o.Id, o.Number, o.ContractNo, o.Description, o.PartnerId, o.Currency, Items = o.Lines.Select(l => l.ItemId).ToList() }).AsSplitQuery().ToListAsync())
+                    .Where(o => find.Matches(o.Number, [o.ContractNo, o.Description, o.Currency, partners.Text(o.PartnerId), .. o.Items.Select(i => items.Text(i))])).Select(o => o.Id).ToList();
+                return await HitsAsync(http, db.TradeOrders.AsNoTracking().Include(o => o.Lines), hits, page, pageSize, o => o.Id, OrderDto);
+            }
             return await PagedAsync(http, ordered.Include(o => o.Lines), q.CountAsync(), page, pageSize, OrderDto);
         });
         api.MapGet("/orders/{id:guid}", async (HttpContext http, Guid id, HakDbContext db) =>

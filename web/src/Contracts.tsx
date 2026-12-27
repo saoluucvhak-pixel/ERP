@@ -16,7 +16,8 @@ import { confirmDiscard, useOpenGuard } from './unsaved'
 import { useAction, useCatalog } from './hooks'
 import { navStore } from './nav'
 import { useOpenTarget, wantsNew } from './opentarget'
-import { mergeById } from './mergeById'
+import { loadEveryPage } from './exportfile'
+import { useGroups } from './groupdata'
 import { formatDate, formatMoney, parseMoney, parseSignedMoney, today } from './money'
 import { SmartFilter } from './SmartFilter'
 import { overlaps } from './filter'
@@ -67,17 +68,11 @@ export function ContractsView() {
   const [amend, setAmend] = useState<{ summary: string; value: string; expiry: string; qty: Record<string, string> } | null>(null)
   const formDirty = useOpenGuard(form, form ? form.id ?? 'new' : null), amendDirty = useOpenGuard(amend, amend ? view?.header.id ?? '' : null)
   const [f, pf, cf] = useFilterState('contracts')
+  const partnerGroups = useGroups('Partner')
   const [info, setInfo] = useState('')
   const { busy, error, run, setError } = useAction()
-  const [paging, setPaging] = useState({ total: 0, hasMore: false })
-  const loadMore = () => run(async () => {
-    const next = await get<ContractPage>(`/contracts/page?kind=${kind}&skip=${rows.length}&take=${PAGE}`)
-    setRows(r => mergeById(r, next.items)); setPaging({ total: next.total, hasMore: next.hasMore })
-  })
-
   const load = useCallback(() => run(async () => {
-    const first = await get<ContractPage>(`/contracts/page?kind=${kind}&skip=0&take=${PAGE}`)
-    setRows(first.items); setPaging({ total: first.total, hasMore: first.hasMore })
+    setRows(await loadEveryPage((skip, take) => get<ContractPage>(`/contracts/page?kind=${kind}&skip=${skip}&take=${take}`), r => r.id, { size: PAGE }))   // bộ lọc và các con số tính trên mọi hợp đồng, không chỉ trang đầu
     setAlerts(await get<Alert[]>(`/contracts/alerts?kind=${kind}`))
     setVariance(await get<Variance[]>(`/contracts/reports/price-variance?kind=${kind}`))
     setSched(await get<Sched[]>(`/contracts/reports/milestones?kind=${kind}`))
@@ -125,8 +120,11 @@ export function ContractsView() {
   const h = view?.header
   const chipTests: Record<string, (r: Row) => boolean> = {
     expiring: r => r.status === 'Active' && !r.expired && r.daysToExpire <= 60, expired: r => r.expired, nearLimit: r => r.status === 'Active' && Number(r.percentDone ?? 0) >= 90, pending: r => r.status === 'PendingApproval' }
-  const shownRows = rows.filter(r => overlaps(f, r.effectiveDate, r.expirationDate) && (!f.sel.status || (f.sel.status === 'Expired' ? r.expired : r.status === f.sel.status && !r.expired)) && (!f.chip || chipTests[f.chip]?.(r))
-    && matchesQuery(`${r.code} ${r.name} ${r.partnerCode} ${r.partnerName}`, toNumber(r.totalAmount), f.q))
+  // Số trên nút lọc nhanh đếm trong các dòng đang thỏa điều kiện khác, nên bấm vào là thấy đúng bấy nhiêu dòng.
+  const others = rows.filter(r => overlaps(f, r.effectiveDate, r.expirationDate) && (!f.sel.status || (f.sel.status === 'Expired' ? r.expired : r.status === f.sel.status && !r.expired))
+    && matchesQuery(`${r.code} ${r.name} ${r.partnerCode} ${r.partnerName}`, toNumber(r.totalAmount), f.q)
+    && (!f.sel.group || partnerGroups.inGroup(r.partnerId, f.sel.group)))
+  const shownRows = others.filter(r => !f.chip || chipTests[f.chip]?.(r))
 
   return (
     <>
@@ -180,15 +178,14 @@ export function ContractsView() {
 
       <section className="panel">
         <SmartFilter label="Hợp đồng" dateLabel="thời gian hiệu lực hợp đồng giao với khoảng ngày" state={f} patch={pf} clear={cf} shown={shownRows.length} total={rows.length} placeholder="Tìm mã, tên, đối tác; ví dụ: khach hang a >1ty"
-          selects={[{ key: 'status', label: 'Trạng thái', options: [...(Object.keys(STATUS_VI) as CStatus[]).map(k => ({ value: k, label: STATUS_VI[k] })), { value: 'Expired', label: 'Hết hạn, chưa thanh lý' }] }]}
-          chips={[{ key: 'expiring', label: 'Sắp hết hạn (≤ 60 ngày)', count: rows.filter(chipTests.expiring).length }, { key: 'expired', label: 'Đã hết hạn', count: rows.filter(chipTests.expired).length },
-            { key: 'nearLimit', label: 'Dùng ≥ 90% hạn mức', count: rows.filter(chipTests.nearLimit).length }, { key: 'pending', label: 'Chờ duyệt', count: rows.filter(chipTests.pending).length }]} />
+          selects={[{ key: 'status', label: 'Trạng thái', options: [...(Object.keys(STATUS_VI) as CStatus[]).map(k => ({ value: k, label: STATUS_VI[k] })), { value: 'Expired', label: 'Hết hạn, chưa thanh lý' }] }, ...(partnerGroups.options.length ? [{ key: 'group', label: 'Nhóm đối tác', options: partnerGroups.options }] : [])]}
+          chips={[{ key: 'expiring', label: 'Sắp hết hạn (≤ 60 ngày)', count: others.filter(chipTests.expiring).length }, { key: 'expired', label: 'Đã hết hạn', count: others.filter(chipTests.expired).length },
+            { key: 'nearLimit', label: 'Dùng ≥ 90% hạn mức', count: others.filter(chipTests.nearLimit).length }, { key: 'pending', label: 'Chờ duyệt', count: others.filter(chipTests.pending).length }]} />
         <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>Đối tác</th><th>Loại</th><th>Hiệu lực</th><th className="num">Giá trị</th><th className="num">Đã đặt</th><th className="num">% thực hiện</th><th>Trạng thái</th></tr></thead>
           <tbody>{shownRows.map(r => <tr key={r.id}><td><button className="link" onClick={() => open(r.id)}>{r.code}</button></td><td>{r.name}</td><td>{r.partnerCode} – {r.partnerName}</td><td>{CATEGORY_VI[r.category]}</td>
             <td>{formatDate(r.effectiveDate)} → {formatDate(r.expirationDate)}</td><td className="num">{formatMoney(r.totalAmount)}</td><td className="num">{formatMoney(r.orderedAmount)}</td><td className="num">{formatMoney(r.percentDone)}</td>
             <td>{r.expired ? 'Hết hạn, chưa thanh lý' : STATUS_VI[r.status]}{r.version > 1 ? ` · v${r.version}` : ''}</td></tr>)}
-            {paging.hasMore && <tr><td colSpan={9}><span className="muted">Đã tải {rows.length}/{paging.total} hợp đồng (các con số và bộ lọc ở trên chỉ tính phần đã tải). </span><button disabled={busy} onClick={loadMore}>Tải thêm</button></td></tr>}
-            {shownRows.length === 0 && <tr><td colSpan={9} className="muted">{rows.length === 0 ? 'Chưa có hợp đồng.' : 'Không có hợp đồng khớp bộ lọc.'}</td></tr>}</tbody></table></div>
+            {shownRows.length === 0 && <tr><td colSpan={9} className="muted">{rows.length === 0 ? 'Chưa có hợp đồng.' : <>Không có hợp đồng khớp bộ lọc. <button type="button" onClick={() => pf({ from: '', to: '' })}>Xem tất cả ngày</button></>}</td></tr>}</tbody></table></div>
       </section>
 
       {view && h && <section className="panel" aria-label="Chi tiết hợp đồng">

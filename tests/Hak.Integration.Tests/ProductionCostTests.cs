@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Integration.Tests;
 
 /// <summary>Production costing: logs chipped into wood chips, finished goods received at planned cost, period-end actual cost.</summary>
-public class ProductionCostTests
+public partial class ProductionCostTests
 {
     private static async Task<string> CodeOf(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
     private static DateOnly D(int m, int d) => new(2026, m, d);

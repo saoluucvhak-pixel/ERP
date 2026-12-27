@@ -5,22 +5,24 @@ import { useSourceRef } from './opentarget'
 import { addOpenItems, pickItem, settleProblem, unlinkAll, type SettleLine } from './settleLines'
 import { AccountSelect, DoneMsg, ErrorBox, PartnerSelect, FlowStrip } from './common'
 import { navStore } from './nav'
-import { STATUS_VI, TYPE_VI } from './labels'
+import { TYPE_VI } from './labels'
 import { useAction, useCatalog } from './hooks'
 import { voucherLink } from './done'
 import { confirmDiscard, useDraftGuard } from './unsaved'
 import { MoneyInput } from './MoneyInput'
 import { useFormShortcuts } from './shortcuts'
-import { attachedCount, addMoney, daysBefore, formatDate, formatMoney, parseMoney, today } from './money'
+import { attachedCount, addMoney, formatDate, formatMoney, parseMoney, today } from './money'
 import { who } from './approval'
 import { CASH_EVENTS as EVENTS } from './cashevents'
 import { enterMoves } from './enternav'
 import { PasteLines } from './PasteLines'
 import type { PasteColumn } from './pastetable'
 import { confirmDocNotDuplicate } from './suspects'
+import { PastVouchers } from './PastVouchers'
 
 interface DocLine extends SettleLine { counterAccountId: string; description: string; dueDate?: string }
 interface DocOpenItems { accountCode: string | null; items: OpenItem[]; otherAccounts: { accountId: string; accountCode: string; open: string }[]; pending: { journalLineId: string; type: 'voucher' | 'paymentOrder'; id: string; number: string; amount: string }[] }
+const CASH_TYPES = ['CR', 'CP', 'BR', 'BP']
 const blank = (): DocLine => ({ amount: '', counterAccountId: '', settle: '', description: '' })
 
 /** Phiếu thu/chi, báo Nợ/Có: định khoản do Posting Rule Engine sinh ra theo nghiệp vụ được chọn. */
@@ -49,7 +51,6 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
   const [dirty, markSaved] = useDraftGuard([type, event, date, description, partnerId, cpName, cpUnit, attached, mainAccountId, lines])
   const [created, setCreated] = useState<Voucher | null>(null)
   const [balance, setBalance] = useState<string | null>(null)
-  const [recent, setRecent] = useState<Voucher[]>([])
   const { busy, error, setError, run } = useAction()
   const ev = EVENTS[type].find(e => e.value === event) ?? EVENTS[type][0]
   const cashKind = type === 'CR' || type === 'CP' ? 'Cash' : 'Bank'
@@ -79,17 +80,12 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
   const pickEvent = (v: string) => { if (v !== event) setLines(unlinkAll); setEvent(v) }
   const problem = settleProblem(lines, openItems, openReady)
 
-  // Fund balance up to the document date (posted entries only) and the latest documents touching that fund.
+  // Số dư quỹ đến ngày chứng từ (chỉ tính bút toán đã ghi sổ).
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- tải số dư quỹ khi đổi tài khoản/ngày
-    if (!mainAccountId) { setBalance(null); setRecent([]); return }
+    if (!mainAccountId) { setBalance(null); return }
     const q = new URLSearchParams({ accountId: mainAccountId, from: `${date.slice(0, 4)}-01-01`, to: date })
     get<{ closingBalance: string }>(`/reports/account-ledger?${q}`).then(l => setBalance(l.closingBalance)).catch(() => setBalance(null))
-    const sinceDate = daysBefore(date, 60)
-    if (!sinceDate) { setRecent([]); return }   // ô ngày bị xóa trống: chờ nhập lại, không để cả màn hình trắng
-    const r = new URLSearchParams({ accountId: mainAccountId, from: sinceDate, take: '200' })
-    get<{ items: Voucher[] }>(`/vouchers?${r}`)
-      .then(d => setRecent(d.items.filter(v => ['CR', 'CP', 'BR', 'BP'].includes(v.voucherType)).slice(-10).reverse())).catch(() => setRecent([]))
   }, [mainAccountId, date, created])
   const outflow = type === 'CP' || type === 'BP'
   const total = addMoney(lines.map(l => parseMoney(l.amount) ?? '0'))
@@ -200,12 +196,9 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
         {ev.needsPartner && openReady && openItems.some(o => !lines.some(l => l.settle === o.journalLineId)) && <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => setLines(ls => addOpenItems(ls, openItems, x => ({ ...blank(), ...x })))}>+ Thêm mọi khoản còn mở ({openItems.length})</button>}
         {problem && <div className="msg error">{problem}</div>}
         {!!open?.otherAccounts.length && <p className="muted">Đối tượng còn số mở ở tài khoản khác ({open.otherAccounts.map(o => `${o.accountCode}: ${formatMoney(o.open)}`).join('; ')}); nghiệp vụ này chỉ thanh toán được khoản ở {open.accountCode}.</p>}
-        {recent.length > 0 && <><h3>Phiếu gần đây của {cashKind === 'Cash' ? 'quỹ' : 'tài khoản'} này</h3>
-          <table className="grid"><thead><tr><th>Ngày</th><th>Số</th><th>Diễn giải</th><th className="num">Số tiền</th><th>Trạng thái</th></tr></thead><tbody>
-            {recent.map(v => <tr key={v.id}><td>{formatDate(v.postingDate)}</td><td>{v.number}</td><td>{v.description}</td><td className="num">{formatMoney(v.totalDebit)}</td><td>{STATUS_VI[v.status]}</td></tr>)}
-          </tbody></table></>}
         <p className="muted">Định khoản được sinh từ quy tắc đang hiệu lực cho nghiệp vụ đã chọn; số tiền thanh toán không được vượt số còn phải thu/trả của chứng từ.</p>
       </div>
+      {!voucher && <PastVouchers id="cash" title={mainAccountId ? `Phiếu đã lập của ${cashKind === 'Cash' ? 'quỹ' : 'tài khoản'} đang chọn` : 'Phiếu thu, chi đã lập'} types={CASH_TYPES} accountId={mainAccountId} reload={created} />}
     </>
   )
 }

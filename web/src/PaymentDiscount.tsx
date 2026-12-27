@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
 import { type Info, voucherLink } from './done'
 import { AccountSelect, DoneMsg, ErrorBox, ExportButton, FlowStrip, Modal, PartnerSelect } from './common'
+import { PastVouchers } from './PastVouchers'
 import { useAction, useCatalog } from './hooks'
 import { navStore } from './nav'
 import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
@@ -84,6 +85,8 @@ export function PaymentDiscountView() {
           {shown.length === 0 && <tr><td colSpan={9} className="muted">Không có hóa đơn có chiết khấu thanh toán đang mở. Điều khoản ghi ở hóa đơn (CK thanh toán % / trong N ngày) hoặc điền sẵn theo đối tượng ở Danh mục.</td></tr>}</tbody>
       </table></div>
       <p className="muted">Chiết khấu = P% × tiền hàng chưa thuế (theo phần còn mở); thuế GTGT giữ nguyên số trên hóa đơn [CẦN XÁC MINH cách xử lý theo quy định thuế]. Cần ánh xạ vai trò PAYMENT_DISCOUNT_INCOME (mua) / PAYMENT_DISCOUNT_EXPENSE (bán).</p>
+
+      <PastVouchers id={`paydiscount-${kind}`} title="Chứng từ chiết khấu thanh toán đã lập" madeBy={purchase ? 'paydiscount-purchase' : 'paydiscount-sales'} reload={info} />
 
       {multi && <Modal title={`${purchase ? 'Trả' : 'Thu'} tiền gộp ${multi.ids.length} hóa đơn`} onClose={() => setMulti(null)} busy={busy}
         footer={<><button onClick={() => setMulti(null)}>Đóng</button><button className="primary" disabled={busy || !multi.cash} onClick={() => run(async () => {

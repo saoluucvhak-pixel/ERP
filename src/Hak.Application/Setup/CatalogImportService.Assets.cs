@@ -42,6 +42,8 @@ public sealed partial class CatalogImportService
                 [.. g.GroupBy(l => l.Code).OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => new OpeningVoucherDebit(c.Key, c.Sum(l => l.Amount), c.Sum(l => l.Amount - used[l.Id].Sum())))])).ToList();
     }
 
+    private static readonly string[] PrepaidNames = ["CHI PHÍ TRẢ TRƯỚC", "CHI PHI TRA TRUOC", "TRẢ TRƯỚC", "CPTT"];
+
     /// <summary>
     /// Opening fixed assets / tools. Cost cannot be typed in: each card's original cost is allocated from the debit lines on its
     /// asset account in the POSTED opening-balance voucher <paramref name="openingVoucherNumber"/> (the register and the ledger
@@ -102,7 +104,7 @@ public sealed partial class CatalogImportService
             if (name is null) issues.Add(new(r.Line, "Tên", "Thiếu tên tài sản."));
             var cls = Choice(r.Class, AssetClass.FixedAsset, r.Line, "Loại", issues,
                 (AssetClass.FixedAsset, ["TSCĐ", "TSCD", "TAI SAN CO DINH", "TÀI SẢN CỐ ĐỊNH", "FIXEDASSET", "FA"]),
-                (AssetClass.Tool, ["CCDC", "CONG CU", "CÔNG CỤ", "CÔNG CỤ DỤNG CỤ", "CHI PHÍ TRẢ TRƯỚC", "TOOL"]));
+                (AssetClass.Tool, ["CCDC", "CONG CU", "CÔNG CỤ", "CÔNG CỤ DỤNG CỤ", .. PrepaidNames, "TOOL"]));
             var proration = Choice(r.Proration, ProrationPolicy.FullMonth, r.Line, "Cách tính tháng", issues,
                 (ProrationPolicy.FullMonth, ["FULLMONTH", "TRÒN THÁNG", "TRON THANG", "THÁNG"]),
                 (ProrationPolicy.Daily, ["DAILY", "THEO NGÀY", "THEO NGAY", "NGÀY"]));
@@ -160,7 +162,9 @@ public sealed partial class CatalogImportService
             }
             if (accumulatedAcc is { } acc) accumulatedTotals[acc] = accumulatedTotals.GetValueOrDefault(acc) + accumulated;
             valid.Add((r.Line, new AssetInput(code, name!, cls, assetAcc.Value, accumulatedAcc, expenseAcc.Value, proration, residual, (int)life, inService,
-                sources, accumulated, (int)remaining, voucher.PostingDate, "Chuyển từ hệ thống cũ")));
+                sources, accumulated, (int)remaining, voucher.PostingDate, "Chuyển từ hệ thống cũ",
+                // Tệp ghi rõ chi phí trả trước thì thẻ vào đúng danh mục đó; ghi chung "CCDC" thì chưa đủ để kết luận, người dùng xác nhận sau.
+                Allocation: Norm(r.Class) is { } typed && PrepaidNames.Contains(Key(typed)) ? new AllocationInfo(AllocationKind.Prepaid) : null)));
         }
         if (valid.Count == 0 && issues.Count == 0) issues.Add(new(0, "Tổng", "Không có tài sản nào."));
         var byId = accounts.Values.ToDictionary(a => a.Id);

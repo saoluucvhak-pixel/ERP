@@ -12,13 +12,12 @@ import { reserveText, type ReserveLine } from './reserve'
 import { keptOf, orderEditLines, type Editing, type OrderEditLine, type SavedOrderLine } from './draftedit'
 import { useOpenTarget, useSourceRef } from './opentarget'
 import { useFresh, useResetOnChange } from './fresh'
-import { mergeById } from './mergeById'
 import { addTerms, applyTerm, contractProblem, unlinkContract, type ContractTerm, type OrderLineDraft } from './orderLines'
 import { formatDate, formatMoney, optionalRate, parseMoney, today } from './money'
 import { SmartFilter } from './SmartFilter'
-import { inRange } from './filter'
-import { useFilterState } from './filterstate'
-import { matchesQuery } from './filter'
+import { ListTail } from './ListTail'
+import { useCounts, useServerList, type ListPage } from './serverlist'
+import { groupSelects, useGroups } from './groupdata'
 import { OrderFlowPanel, OrderWorklist } from './OrderFlow'
 import { Who } from './approval'
 import { QtyInput } from './QtyInput'
@@ -53,8 +52,6 @@ export function OrdersView() {
   const [items, setItems] = useState<Item[]>([])
   // Chiều bán / mua do phân hệ đang mở quyết định (Bán hàng → đơn bán, Mua hàng → đơn mua); hai chu trình không còn lẫn trong một màn.
   const [kind] = useState<'Sales' | 'Purchase'>(() => navStore.kind ?? 'Sales')
-  const [list, setList] = useState<Order[]>([])
-  const [total, setTotal] = useState(0)
   const [head, setHead] = useState(blankHead)
   const [lines, setLines] = useState<OrderEditLine[]>([emptyLine()])
   const [dirty, markSaved] = useDraftGuard([head, lines])
@@ -66,7 +63,18 @@ export function OrdersView() {
   const [done, setDone] = useState<Done | null>(null)
   const setInfo = (text: string) => setDone({ text })
   const [contracts, setContracts] = useState<ContractRef[]>([])
-  const [f, pf, cf] = useFilterState('orders')
+  const partnerGroups = useGroups('Partner'), itemGroups = useGroups('Item')
+  const fetchPage = useCallback((w: Record<string, string>, skip: number, take: number) => {
+    const { chip, status, ...rest } = w
+    return get<ListPage<Order>>(`/orders?${new URLSearchParams({ ...rest, ...(status ? { status } : {}), ...(chip === 'byContract' ? { byContract: 'true' } : chip ? { status: chip } : {}), page: String(Math.floor(skip / take) + 1), pageSize: String(take) })}`)
+  }, [])
+  const fetchOne = useCallback((id: string) => get<Order>(`/orders/${id}`), [])
+  const orders = useServerList<Order>({ id: 'orders', extra: { kind }, fetchPage, fetchOne })
+  const { where, reload } = orders
+  // Dải quy trình đếm mọi ngày; nút lọc nhanh đếm theo ngày, nhóm và ô tìm đang chọn.
+  const [counts, countAll] = useCounts('Draft,Confirmed,Closed', useCallback(async (chip: string) => (await fetchPage({ kind, chip }, 0, 1)).total, [fetchPage, kind]))
+  const [chipCounts, countChips] = useCounts('Draft,Confirmed,byContract', useCallback(async (chip: string) => (await fetchPage({ ...where, status: '', chip }, 0, 1)).total, [fetchPage, where]))
+  const load = useCallback(async () => { await Promise.all([reload(), countAll(), countChips()]) }, [reload, countAll, countChips])
   const [contractId, setContractId] = useState('')
   // Điều khoản của đúng hợp đồng đang chọn: đổi sang hợp đồng khác khi mạng chậm thì phản hồi của hợp đồng trước bị bỏ.
   const { value: termsView, ready: termsReady, load: loadTerms } = useFresh<{ lines: ContractTerm[] }>(`${contractId}|${editing?.id ?? ''}`)
@@ -99,18 +107,6 @@ export function OrdersView() {
     return () => { live = false }
   }, [kind, fromContract, attachContract, setError])
   useEffect(() => { get<Item[]>('/items').then(setItems).catch(() => setItems([])) }, [])
-  const loadSeq = useRef(0)
-  const load = useCallback(() => run(async () => {
-    const mine = ++loadSeq.current
-    const pg = await get<{ items: Order[]; total: number }>(`/orders?kind=${kind}&page=1&pageSize=100`)
-    if (mine !== loadSeq.current) return   // đã đổi sang loại đơn khác / tải lại: bỏ phản hồi cũ
-    setList(pg.items); setTotal(pg.total)
-  }), [run, kind])
-  const loadMore = async () => {
-    const pg = await get<{ items: Order[]; total: number }>(`/orders?kind=${kind}&page=${Math.floor(list.length / 100) + 1}&pageSize=100`)
-    setList(l => mergeById(l, pg.items)); setTotal(pg.total)
-  }
-  useEffect(() => { load() }, [load])
   const refreshTerms = useCallback(() => { if (contractId) loadTerms(() => get<{ lines: ContractTerm[] }>(`/contracts/${contractId}${editing ? `?editingOrder=${editing.id}` : ''}`)).catch(setError) }, [contractId, editing, loadTerms, setError])
   useEffect(() => { refreshTerms() }, [refreshTerms])
   const undo = useRef<OrderEditLine[]>([])
@@ -162,8 +158,8 @@ export function OrdersView() {
     }
     const was = editing
     if (!await confirmOrderNotDuplicate(body, was?.id)) return
-    const made = was ? await put<{ id: string; number: string }>(`/orders/${was.id}?rowVersion=${was.rowVersion}`, body) : await post<{ id: string; number: string }>('/orders', body)
-    setDone({ text: `${was ? 'Đã lưu sửa đổi' : 'Đã lập'} đơn ${made.number} (nháp). ${Who()} có quyền duyệt sẽ xác nhận đơn.` }); setFlowId(made.id)
+    const made = was ? await put<Order>(`/orders/${was.id}?rowVersion=${was.rowVersion}`, body) : await post<Order>('/orders', body)
+    setDone({ text: `${was ? 'Đã lưu sửa đổi' : 'Đã lập'} đơn ${made.number} (nháp). ${Who()} có quyền duyệt sẽ xác nhận đơn.` }); setFlowId(made.id); orders.pin(made)
     if (was) reset()
     else { const ls = [emptyLine()]; setLines(ls); markSaved([head, ls]); refreshTerms() }
     await load()
@@ -174,9 +170,6 @@ export function OrdersView() {
   useFormShortcuts({ save, addLine, close: stop, busy })
   const totals = draftTotals(lines.filter(typed).map(l => { const it = items.find(i => i.id === l.itemId)
     return { quantity: parseMoney(l.qty), price: parseMoney(l.price), discount: keptOf(l).discountPercent, tax: l.vat.trim() ? parseMoney(l.vat) : '0', unit: it?.unit, unpriced: !!it?.tracksDryness && l.basis === 'Bdmt' } }), head.currency && head.currency !== 'JPY' ? 2 : 0)
-  const orderChips: Record<string, (o: Order) => boolean> = { draft: o => o.status === 'Draft', open: o => o.status === 'Confirmed', byContract: o => !!o.contractNo }
-  const shownList = list.filter(o => inRange(f, o.orderDate) && (!f.sel.status || o.status === f.sel.status) && (!f.chip || orderChips[f.chip]?.(o))
-    && matchesQuery(`${o.number} ${o.orderDate} ${o.contractNo ?? ''} ${o.description} ${partners.find(p => p.id === o.partnerId)?.code ?? ''} ${partners.find(p => p.id === o.partnerId)?.name ?? ''}`, null, f.q))
   const n = (v: string) => (v === '0' ? '' : formatMoney(v))
   return (
     <>
@@ -184,10 +177,10 @@ export function OrdersView() {
         <h2>{kind === 'Sales' ? 'Đơn bán hàng' : 'Đơn mua hàng'}</h2>
       </div>
       <FlowStrip steps={[
-        { label: 'Đơn dự thảo (kiểm tra hợp đồng, tín dụng)', journal: false, count: `${list.filter(o => o.status === 'Draft').length} đơn nháp` },
-        { label: 'Xác nhận đơn (kiểm tra hạn mức, tồn kho, hợp đồng)', journal: false, count: `${list.filter(o => o.status === 'Confirmed').length} đơn đang thực hiện` },
+        { label: 'Đơn dự thảo (kiểm tra hợp đồng, tín dụng)', journal: false, count: `${counts.Draft ?? 0} đơn nháp` },
+        { label: 'Xác nhận đơn (kiểm tra hạn mức, tồn kho, hợp đồng)', journal: false, count: `${counts.Confirmed ?? 0} đơn đang thực hiện` },
         { label: 'Thực hiện: phiếu kho → hóa đơn', journal: true, screen: 'stock', count: 'nhập / xuất kho theo đơn, rồi hóa đơn' },
-        { label: 'Đóng đơn', journal: false, count: `${list.filter(o => o.status === 'Closed').length} đơn đã đóng` },
+        { label: 'Đóng đơn', journal: false, count: `${counts.Closed ?? 0} đơn đã đóng` },
       ]} />
       <ErrorBox error={error} />
       {!error && <DoneMsg done={done} />}
@@ -263,12 +256,13 @@ export function OrdersView() {
         </div>
       )}
       <div className="scroll">
-        <SmartFilter label="Đơn hàng" dateLabel="ngày đơn" state={f} patch={pf} clear={cf} shown={shownList.length} total={list.length} placeholder="Tìm số đơn, đối tượng, hợp đồng, diễn giải"
-          selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]}
-          chips={[{ key: 'draft', label: 'Chờ xác nhận', count: list.filter(orderChips.draft).length }, { key: 'open', label: 'Đang thực hiện', count: list.filter(orderChips.open).length }, { key: 'byContract', label: 'Theo hợp đồng', count: list.filter(orderChips.byContract).length }]} />
-                <table className="grid">
+        <SmartFilter label="Đơn hàng" dateLabel="ngày đơn" {...orders.bar} placeholder="Tìm số đơn, đối tượng, hợp đồng, vật tư, diễn giải" hint={'Tìm trong toàn bộ đơn của khoảng ngày đã chọn; gõ nhiều từ, không cần dấu; "cụm từ" để khớp nguyên cụm.'}
+          selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }, ...groupSelects(partnerGroups, itemGroups, kind)]}
+          chips={[{ key: 'Draft', label: 'Chờ xác nhận', count: chipCounts.Draft }, { key: 'Confirmed', label: 'Đang thực hiện', count: chipCounts.Confirmed }, { key: 'byContract', label: 'Theo hợp đồng', count: chipCounts.byContract }]} />
+        <ErrorBox error={orders.error} />
+        <table className="grid">
           <thead><tr><th>Số đơn</th><th>Ngày</th><th>Đối tượng</th><th>Hợp đồng</th><th>Diễn giải</th><th>Trạng thái</th><th /></tr></thead>
-          <tbody>{shownList.map(o => (
+          <tbody>{orders.rows.map(o => (
             <tr key={o.id}><td>{o.number}</td><td>{formatDate(o.orderDate)}</td><td>{partners.find(p => p.id === o.partnerId)?.code}</td><td>{o.contractNo}</td><td>{o.description}</td>
               <td><span className="badge">{STATUS_VI[o.status] ?? o.status}</span></td>
               <td style={{ display: 'flex', gap: 4 }}>
@@ -283,8 +277,7 @@ export function OrdersView() {
                 <button disabled={busy} onClick={() => openDraft(o.id, true)}>Nhân bản</button>
                 {(o.status === 'Draft' || o.status === 'Confirmed') && <button className="danger" onClick={async () => { const r = await askText('Lý do hủy đơn:'); if (r) act(() => post(`/orders/${o.id}/cancel?rowVersion=${o.rowVersion}`, { reason: r }), `Đã hủy ${o.number}.`) }}>Hủy</button>}
               </td></tr>))}
-            {shownList.length === 0 && <tr><td colSpan={7} className="muted">{list.length === 0 ? 'Chưa có đơn hàng.' : 'Không có đơn khớp bộ lọc.'}</td></tr>}
-            {list.length < total && <tr><td colSpan={7} className="muted">Đang hiển thị {list.length}/{total}. <button onClick={() => run(loadMore)}>Tải thêm</button></td></tr>}
+            <ListTail list={orders} cols={7} none="Không có đơn hàng khớp bộ lọc." />
           </tbody>
         </table>
       </div>

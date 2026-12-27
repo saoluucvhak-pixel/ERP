@@ -224,7 +224,8 @@ public class ImportTests
         [
             new(2, "TS01", "Máy xúc", "TSCĐ", "FA", "FA_ACC", "EXP", "200000000", "80000000", "60", "36", "15/03/2023"),
             new(3, "TS02", "Xe tải", "tscd", "FA", "FA_ACC", "EXP", "100000000", "20000000", "60", "48", "2025-01-01", "theo ngày"),
-            new(4, "CC01", "Dụng cụ", "CCDC", "TOOLS", null, "EXP", "30000000", "0", "12", "6", "2025-07-01"),
+            new(4, "CC01", "Dụng cụ", "CCDC", "TOOLS", null, "EXP", "20000000", "0", "12", "6", "2025-07-01"),
+            new(5, "BH01", "Bảo hiểm kho", "Chi phí trả trước", "TOOLS", null, "EXP", "10000000", "0", "12", "6", "2025-07-01"),
         ];
         var notPosted = await s.CatalogImport.ImportAssetsAsync(h.Preparer, opb.VoucherNumber!, rows, commit: false);
         Assert.Equal(0, Assert.Single(notPosted.Issues).Line);                              // the OPB voucher is still a draft
@@ -237,10 +238,10 @@ public class ImportTests
         Assert.Equal("FA=300000000/300000000 TOOLS=30000000/30000000", await Free());
 
         var bad = await s.CatalogImport.ImportAssetsAsync(h.Preparer, opb.VoucherNumber!,
-            [.. rows, new(5, "TS03", "Thừa", "TSCĐ", "FA", "FA_ACC", "EXP", "1", "0", "12", "12", "2025-01-01"),
-             new(6, "CC02", "Sai", "CCDC", "TOOLS", null, "EXP", "1", "1", "12", "6", "2025-01-01")], commit: true);
+            [.. rows, new(6, "TS03", "Thừa", "TSCĐ", "FA", "FA_ACC", "EXP", "1", "0", "12", "12", "2025-01-01"),
+             new(7, "CC02", "Sai", "CCDC", "TOOLS", null, "EXP", "1", "1", "12", "6", "2025-01-01")], commit: true);
         Assert.False(bad.Committed);
-        Assert.Equal([5, 6], bad.Issues.Select(i => i.Line));                               // FA fully allocated; tool with accumulated
+        Assert.Equal([6, 7], bad.Issues.Select(i => i.Line));                               // FA fully allocated; tool with accumulated
 
         var ok = await s.CatalogImport.ImportAssetsAsync(h.Preparer, opb.VoucherNumber!, rows, commit: true);
         Assert.True(ok.Committed);
@@ -249,6 +250,9 @@ public class ImportTests
         var ts01 = await s.Db.LongTermAssets.AsNoTracking().SingleAsync(a => a.Code == "TS01");
         Assert.Equal((200_000_000m, 80_000_000m, 36, new DateOnly(2026, 1, 1), AssetStatus.Draft),
             (ts01.OriginalCost, ts01.OpeningAccumulated, ts01.RemainingLifeMonths!.Value, ts01.ScheduleStartDate, ts01.Status));
+        // Tệp ghi rõ "Chi phí trả trước" thì thẻ vào đúng danh mục đó; ghi "CCDC" thì chờ người dùng xác nhận loại.
+        var kinds = await s.Db.LongTermAssets.AsNoTracking().Where(a => a.Class == AssetClass.Tool).ToDictionaryAsync(a => a.Code, a => a.AllocationKind);
+        Assert.Equal((AllocationKind.Prepaid, null), (kinds["BH01"], kinds["CC01"]));
         await s.Assets.ActivateAsync(h.Approver, ts01.Id);                                   // cost sources check out against the ledger
         var again = await s.CatalogImport.ImportAssetsAsync(h.Preparer, opb.VoucherNumber!, [rows[0] with { Code = "TS09" }], commit: false);
         Assert.Contains("không còn đủ", Assert.Single(again.Issues).Message);
