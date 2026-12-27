@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Đọc XML tờ khai đối chiếu với tệp HTKK thật — 27/12/2026
+
+Đã kiểm bằng bảy tệp thật: 01/GTGT (TT89), 05/KK, 05/QTT kèm 05-1, 03/TNDN kèm 03-1A và 03-2 (TT80). Sửa phiên bản tờ khai, `[C7]`, `[E]`, `[G]`, `[I]`, phụ lục chuyển lỗ, bảng kê một người. Còn `AWAITING_REAL_DATA_VALIDATION`: 05-2, 05-3, 03-3A, 03-8, 05/KK và quyết toán năm theo TT89. 909/909 tích hợp trên SQLite, 174/174 domain; không đổi giao diện, cơ sở dữ liệu. Chưa chạy lại PostgreSQL ở máy thử.
+
+Chi tiết: `docs/audit/2026-12-27-htkk-xml.md`.
+
 ## Ô tìm chức năng Ctrl+K — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — gõ tên hoặc chữ viết tắt để mở thẳng màn, tab, mẫu báo cáo, mục thiết lập; lọc theo quyền; nhớ 6 mục gần nhất theo công ty; hỏi trước khi rời form đang nhập dở. Chỉ đổi giao diện, không migration. Sau khi hòa `main` có PR 147: 332/332 frontend, lint 0, E2E 166/166; gói `index` thêm 3,4 kB. Chưa chạy lại test máy chủ vì không sửa mã máy chủ. Chi tiết `docs/audit/2026-12-27-global-search.md`.
