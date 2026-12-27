@@ -36,10 +36,11 @@ Migration `Phase51DetailBooks` (SQLite và PostgreSQL): `construction_projects`,
 
 - 958/958 ca tích hợp trên SQLite; 199/199 ca domain; 365/365 ca frontend; lint 0.
 - PostgreSQL 16: chạy 65 ca chọn lọc (sổ chi tiết, sổ bán hàng, thẻ giá thành, chuyển dữ liệu, khóa kỳ, trọn năm), đạt hết. Bộ đầy đủ chưa chạy trên máy.
-- Giao diện: đủ mọi tệp E2E, 186 ca; bốn ca mới ở `v155.e2e.mjs` xem số, in, xuất Excel và nhập liệu của tám sổ.
+- Giao diện: đủ mọi tệp E2E, 186 ca; bốn ca mới ở `detailbooks.e2e.mjs` xem số, in, xuất Excel và nhập liệu của tám sổ.
 
 ## Giới hạn
 
 - Chưa đối chiếu với sổ in từ phần mềm cũ, chưa chạy trên dữ liệu thật.
 - S36 không có tên phân xưởng trong dữ liệu, bản in chừa chỗ ghi tay.
 - Lần tính giá thành ghi trước khi phần mềm lưu nguồn chi phí thì không lập được thẻ S37, phải tính lại.
+- Sau khi hòa PR 146, 150 đến 155: ba ô chọn tài khoản (S36, S61, cột tài khoản) là ô gõ để tìm, vẫn chọn được tài khoản tổng hợp; tệp E2E đổi tên thành `detailbooks`.

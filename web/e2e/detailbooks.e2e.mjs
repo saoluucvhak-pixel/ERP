@@ -1,7 +1,7 @@
 // Đợt 27/12/2026: sổ chi tiết theo mẫu S35, S36, S37, S51, S52, S61, S62, S63.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, capture, chooseItem, ctx, goScreen, isoToday, labelled, newPartner, open, postedInvoice, postedJournal, printed, saveDownload, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
+import { call, capture, chooseItem, ctx, goScreen, isoToday, labelled, newPartner, open, pick as pickAccount, postedInvoice, postedJournal, printed, saveDownload, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
 
 const D = (accountId, side, amount) => ({ accountId, side, amount }), day = isoToday(), tag = Date.now().toString(36).slice(-5).toUpperCase()
 const cells = row => row.locator('td').allTextContents()
@@ -33,7 +33,7 @@ test('S35, S36, S51, S61: số khớp chứng từ, in đúng mẫu, xuất Exce
   await saveDownload(page, page.getByRole('button', { name: 'Xuất Excel' }), 's35')
 
   await pick(page, 'Sổ', 'S36-DN'); await visible(page, 'text=Chọn tài khoản chi phí để xem sổ.')
-  await pick(page, 'Tài khoản', ctx.A('EXP')); await page.locator('table.book tr', { hasText: cost.number }).waitFor()
+  await pickAccount(page.locator('.toolbar label').filter({ hasText: /^Tài khoản/ }), ctx.A('EXP')); await page.locator('table.book tr', { hasText: cost.number }).waitFor()
   await visible(page, 'text=Các cột chia theo tài khoản đối ứng'); await shot(page, 's36')
   const s36 = await print(page, 's36'); for (const t of ['Mẫu số S36-DN', 'Ghi Nợ Tài khoản EXP', 'Chia ra', 'Ghi Có TK EXP']) assert.ok(s36.text.includes(t), t)
 

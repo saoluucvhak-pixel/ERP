@@ -1,7 +1,7 @@
 // Prompt V13 (23/12/2026): đường đi của dữ liệu giữa các màn mới nối (LT26, LT31, LT33) và hộp nhập trong phần mềm.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, confirmedOrder, ctx, goScreen, isoToday, labelled, newPartner, open, postedInvoice, postedJournal, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
+import { call, confirmedOrder, ctx, goScreen, isoToday, labelled, newPartner, open, postedInvoice, postedJournal, stockDoc, stockIn, visible, warehouse, pick } from './lib.mjs'
 
 const api = (path) => call('GET', path, null, ctx.preparerToken, ctx.company)
 
@@ -48,8 +48,8 @@ test('LT33: từ khoản phải thu sang đề nghị xóa nợ đúng khách, �
   // Phản hồi của khách cũ về muộn không được ghép vào khách mới.
   let release; const gate = new Promise(r => { release = r })
   await page.route(`**/write-offs/candidates?partnerId=${other.id}*`, async r => { await gate; await r.continue() })
-  const select = box.locator('select').first()
-  await select.selectOption(other.id); await select.selectOption(kh.id)
+  const partner = box.getByRole('combobox', { name: 'Đối tượng' })
+  await pick(partner, other.id); await pick(partner, kh.id)
   const late = page.waitForResponse(r => r.url().includes(other.id)); release(); await late
   await box.locator('tbody tr').nth(1).waitFor()
   assert.equal(await box.locator('tbody tr').count(), 2)
@@ -82,7 +82,7 @@ test('CN04: bù trừ phải thu với phải trả của cùng đối tác lậ
   await inv('Sales', 'BT1', '1200000', 'SALESREV'); await inv('Purchase', 'BT2', '800000', 'EXP')
   const page = await open('ketoan')
   await goScreen(page, 'arap')
-  await page.locator('.toolbar label', { hasText: 'Đối tượng (chi tiết)' }).locator('select').selectOption(both.id)
+  await pick(page.locator('.toolbar label', { hasText: 'Đối tượng (chi tiết)' }), both.id)
   await page.getByRole('button', { name: 'Bù trừ phải thu, phải trả' }).click()
   const box = page.getByRole('dialog', { name: /Bù trừ phải thu, phải trả/ })
   await box.locator('tbody tr').nth(1).waitFor()

@@ -32,6 +32,7 @@ test('Chạy đối chiếu, lọc mục lệch, mở chi tiết và nhảy tớ
   const detail = main.getByRole('table', { name: 'Chi tiết Kho và sổ cái' })
   const row = detail.locator('tbody tr', { hasText: stray.number })
   assert.match(money(await row.innerText()), /1\.234\.000/)
+  assert.ok(Number(await stock.locator('td').nth(2).innerText()) >= 1, 'cột Chứng từ lệch')
   if (outDir) await page.screenshot({ path: `${outDir}/doi-chieu.png`, fullPage: false })
   await row.getByRole('button', { name: 'Đi tới xử lý' }).click()
   await page.locator('.module-tabs [aria-selected=true]', { hasText: 'Chứng từ kế toán' }).waitFor()
@@ -67,9 +68,12 @@ test('Hàng giao chưa lập hóa đơn: nằm ở nhóm chờ xử lý, mở đ
 
 test('Mở từ Tổng quan và từ bảng kiểm đóng kỳ: đúng kỳ, tự chạy', { timeout: 120_000 }, async () => {
   const page = await open('ktt'), main = page.locator('main')
+  // Danh sách kỳ về chậm: bấm ngay khi vừa mở Tổng quan vẫn phải mang đúng kỳ sang và tự chạy.
+  await page.route(/\/periods$/, async r => { await new Promise(ok => setTimeout(ok, 1500)); await r.continue() })
   await goScreen(page, 'home')
   await main.getByRole('button', { name: 'Đối chiếu dữ liệu' }).click()
   await main.locator('[aria-label="Tóm tắt đối chiếu"]').waitFor()
+  await page.unroute(/\/periods$/)
   await goScreen(page, 'periods')
   await main.getByRole('button', { name: 'Bảng kiểm và khóa sổ' }).first().click()
   const jump = main.getByRole('button', { name: /^Đối chiếu dữ liệu kỳ \d+$/ })
@@ -81,8 +85,26 @@ test('Mở từ Tổng quan và từ bảng kiểm đóng kỳ: đúng kỳ, t�
 test('Ô tìm chức năng mở màn đối chiếu và hộp đổi mật khẩu', { timeout: 90_000 }, async () => {
   const page = await open('ktt'), field = page.getByRole('combobox', { name: 'Tìm chức năng' })
   const find = async (text, id) => { await page.keyboard.press('Control+k'); await field.fill(text); await page.locator(`.search-list [role=option][aria-selected=true][data-id="${id}"]`).waitFor(); await page.keyboard.press('Enter'); await field.waitFor({ state: 'detached' }) }
-  await find('dcdl', 'dc-lien-ph'); await page.getByRole('button', { name: 'Chạy đối chiếu toàn bộ' }).waitFor()
+  for (const text of ['doi chieu', 'ra soat', 'dcdl']) { await goScreen(page, 'vouchers'); await find(text, 'dc-lien-ph'); await page.getByRole('button', { name: 'Chạy đối chiếu toàn bộ' }).waitFor() }
   await find('mat khau', 'mat-khau'); await page.getByRole('dialog', { name: /mật khẩu/i }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Chạy đối chiếu toàn bộ' }).count(), 1, 'hộp mở đè lên màn đang đứng')
+  await page.close()
+})
+
+test('Đối chiếu tại một ngày: chứng từ ghi sau ngày đó không vào kết quả', { timeout: 120_000 }, async () => {
+  const day = isoToday(), first = `${day.slice(0, 8)}01`
+  const stray = await postedJournal('Ghi thẳng tồn kho sau ngày xem', [{ accountId: ctx.A('INV'), side: 'D', amount: '777000' }, { accountId: ctx.A('RETAINED'), side: 'C', amount: '777000' }])
+  const page = await open('ktt'), main = page.locator('main')
+  await goScreen(page, 'reconciliation')
+  await main.locator('label', { hasText: /^Kỳ kế toán/ }).locator('select').selectOption('day')
+  const at = main.getByLabel('Tại ngày')
+  await at.fill(day); await runAll(page)
+  const stock = itemRow(page, 'Kho và sổ cái'); await stock.getByRole('button').click()
+  await main.locator('tr', { hasText: stray.number }).last().waitFor()
+  if (outDir) await page.screenshot({ path: `${outDir}/doi-chieu-tai-ngay.png` })
+  if (day !== first) {
+    await at.fill(first); await runAll(page)
+    assert.equal(await main.locator('tr', { hasText: stray.number }).count(), 0)
+  }
   await page.close()
 })

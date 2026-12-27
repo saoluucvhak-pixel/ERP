@@ -1,7 +1,7 @@
 // Mục 3, 4 và P1-01…P1-04 của prompt tổng thể (22/12/2026): đi hết chuỗi bằng nút trên giao diện, kiểm tra ĐÚNG ID và đúng trường gửi lên máy chủ.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, confirmedOrder, ctx, enabledOption, goScreen, isoToday, labelled, newPartner, open, postedInvoice, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
+import { call, confirmedOrder, ctx, goScreen, isoToday, labelled, newPartner, open, postedInvoice, stockDoc, stockIn, visible, warehouse, pick, picked } from './lib.mjs'
 
 const api = path => call('GET', path, null, ctx.preparerToken, ctx.company)
 const cell = (page, name, row = 0) => page.locator(`[aria-label="${name}"]`).nth(row)
@@ -44,7 +44,7 @@ test('Mục 3: hợp đồng 100 → đơn 80 → giao 30, còn 50 → hóa đơ
   await page.waitForFunction(() => document.querySelector('[aria-label="Theo đơn hàng"]')?.value)
   assert.deepEqual(await vals(page, 'Số lượng', 'Theo đơn hàng'), ['80', `${order.id}:1`])
   assert.equal(await cell(page, 'Vật tư').getAttribute('data-value'), ctx.item('DAMSX'))
-  assert.equal(await cell(page, 'TK đối ứng').inputValue(), ctx.A('COGS'), 'tài khoản giá vốn theo vai trò của công ty')
+  assert.equal(await picked(cell(page, 'TK đối ứng')), ctx.A('COGS'), 'tài khoản giá vốn theo vai trò của công ty')
   await labelled(page, 'Kho').locator('select').selectOption(await warehouse('K-AVG'))
   await cell(page, 'Số lượng').fill('30')
   body = sent(page, '/stock-documents')
@@ -61,7 +61,7 @@ test('Mục 3: hợp đồng 100 → đơn 80 → giao 30, còn 50 → hóa đơ
   await page.locator('tr', { hasText: slip.number }).first().getByRole('button', { name: 'Lập hóa đơn' }).click()
   await page.waitForFunction(() => document.querySelector('[aria-label="Dòng phiếu kho"]')?.value)
   assert.deepEqual(await vals(page, 'Số lượng', 'Đơn giá', 'Thuế suất'), ['30', '900.000', '8'])
-  assert.equal(await labelled(page, 'Khách hàng').locator('select').inputValue(), kh.id)
+  assert.equal(await picked(labelled(page, 'Khách hàng')), kh.id)
 })
 
 test('Mục 3: chọn hợp đồng A rồi B khi mạng chậm thì điều khoản của A không đè lên B', async () => {
@@ -95,8 +95,7 @@ test('Mục 3: từ Công nợ chọn khoản còn nợ rồi lập phiếu thu 
   await postedInvoice({ kind: 'Sales', partnerId: kh.id, invoiceSeries: 'E2E', invoiceNo: 'CN1', invoiceDate: isoToday(), postingDate: isoToday(), description: 'Hóa đơn thử', lines: [{ quantity: '1', unitPrice: '6000000', accountId: ctx.A('SALESREV'), basis: 'Quantity' }] })
   const page = await open('ketoan')
   await goScreen(page, 'arap', 'Sales')
-  await enabledOption(page, 'select', kh.code)
-  await labelled(page, 'Tài khoản công nợ').locator('select').selectOption(ctx.A('AR')); await labelled(page, 'Đối tượng (chi tiết)').locator('select').selectOption(kh.id)
+  await pick(labelled(page, 'Tài khoản công nợ'), ctx.A('AR')); await pick(labelled(page, 'Đối tượng (chi tiết)'), kh.id)
   await page.getByRole('button', { name: 'Xem', exact: true }).click()
   await page.locator('table.grid input[type=checkbox]').first().check()
   await page.getByRole('button', { name: 'Lập phiếu thu (1 khoản)' }).click()

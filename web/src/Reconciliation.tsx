@@ -6,7 +6,7 @@ import { formatDate, formatMoney, monthStart, optionalDays, today } from './mone
 import { navStore } from './nav'
 import { useFresh, useResetOnChange } from './fresh'
 import { useRemembered } from './remember'
-import { DETAIL_COLUMNS, FILTERS, GROUP_VI, STATUS_COLOR, STATUS_VI, SUMMARY_COLUMNS, detailRows, goTo, isCut, summaryRows, visible, visibleLines, withFull, type Filter, type ReconcileItem, type ReconcileReport } from './reconcile'
+import { DETAIL_COLUMNS, FILTERS, GROUP_VI, ONE_DAY, STATUS_COLOR, STATUS_VI, SUMMARY_COLUMNS, detailRows, goTo, isCut, scopeQuery, summaryRows, visible, visibleLines, withFull, type Filter, type ReconcileItem, type ReconcileReport } from './reconcile'
 
 interface Period { id: string; periodNo: number; startDate: string; endDate: string }
 const DEFAULT_DAYS = '30'
@@ -19,7 +19,7 @@ export function ReconciliationView() {
   const [v, setV] = useRemembered<View>('reconciliation', initial, asked ? { ...initial(), periodId: asked, ran: true } : undefined)
   const change = (next: Partial<View>) => setV(x => ({ ...x, ...next }))
   const [periods, setPeriods] = useState<Period[] | null>(null)
-  const scope = v.periodId ? `periodId=${v.periodId}` : `from=${v.from}&to=${v.to}`
+  const scope = scopeQuery(v)
   const key = `${scope}|${v.days}`
   const { value: data, ready, load: fetchData } = useFresh<ReconcileReport>(key)
   const [full, setFull] = useState<Record<string, ReconcileItem>>({})
@@ -60,18 +60,19 @@ export function ReconciliationView() {
     <>
       <div className="toolbar"><h2>Đối chiếu dữ liệu</h2>
         <label>Kỳ kế toán<select value={v.periodId} onChange={e => change({ periodId: e.target.value })}>
-          <option value="">Khoảng ngày khác</option>
-          {v.periodId && !periods?.some(p => p.id === v.periodId) && <option value={v.periodId}>Đang tải kỳ…</option>}
+          <option value="">Khoảng ngày khác</option><option value={ONE_DAY}>Tại một ngày</option>
+          {v.periodId && v.periodId !== ONE_DAY && !periods?.some(p => p.id === v.periodId) && <option value={v.periodId}>Đang tải kỳ…</option>}
           {periods?.map(p => <option key={p.id} value={p.id}>Kỳ {p.periodNo} ({formatDate(p.startDate)} – {formatDate(p.endDate)})</option>)}</select></label>
+        {v.periodId === ONE_DAY && <label title="Số dư tính đến hết ngày này, chứng từ phát sinh tính từ đầu kỳ chứa ngày này">Tại ngày<input type="date" value={v.to} onChange={e => change({ to: e.target.value })} /></label>}
         {!v.periodId && <><label>Từ ngày<input type="date" value={v.from} onChange={e => change({ from: e.target.value })} /></label>
           <label>Đến ngày<input type="date" value={v.to} onChange={e => change({ to: e.target.value })} /></label></>}
         <label title="Hàng đã nhận hoặc đã giao quá số ngày này mà chưa có hóa đơn thì chuyển từ chờ xử lý thành cảnh báo">Quá hạn hóa đơn (ngày)<input inputMode="numeric" style={{ width: 60 }} value={v.days} onChange={e => change({ days: e.target.value })} /></label>
-        <button className="primary" disabled={busy || (!v.periodId && (!v.from || !v.to))} onClick={() => { change({ ran: true }); void load() }}>Chạy đối chiếu toàn bộ</button>
+        <button className="primary" disabled={busy || (!v.periodId && !v.from) || ((!v.periodId || v.periodId === ONE_DAY) && !v.to)} onClick={() => { change({ ran: true }); void load() }}>Chạy đối chiếu toàn bộ</button>
         {data && <ExportButton disabled={!ready} fileName={`Bien_ban_doi_chieu_${data.from}_${data.to}`} sheet="Tổng hợp" title="Biên bản đối chiếu dữ liệu" subtitle={subtitle} columns={SUMMARY_COLUMNS} rows={summaryRows(shown)} load={complete}
           warnings={v.filter === 'all' ? undefined : [`Biên bản chỉ gồm: ${FILTERS.find(f => f.key === v.filter)!.label}.`]} />}
       </div>
       <ErrorBox error={error} />
-      {!data && !busy && !error && <p className="muted">Chọn kỳ kế toán hoặc khoảng ngày rồi bấm Chạy đối chiếu toàn bộ. Phần mềm chỉ so số liệu và chỉ ra chỗ lệch, không sửa sổ và không lập chứng từ.</p>}
+      {!data && !busy && !error && <p className="muted">Chọn kỳ kế toán, một ngày hoặc khoảng ngày rồi bấm Chạy đối chiếu toàn bộ. Phần mềm chỉ so số liệu và chỉ ra chỗ lệch, không sửa sổ và không lập chứng từ.</p>}
       {busy && !data && v.ran && <p className="muted" role="status">Đang đối chiếu…</p>}
       {data && range && <>
         <div className="toolbar" role="status" aria-label="Tóm tắt đối chiếu">
@@ -83,22 +84,22 @@ export function ReconciliationView() {
           {FILTERS.map(f => <button key={f.key} className={v.filter === f.key ? 'primary' : ''} aria-pressed={v.filter === f.key} onClick={() => change({ filter: f.key })}>{f.label} ({items.filter(i => visible(i, f.key)).length})</button>)}
         </div>
         <div className="scroll"><table className="grid">
-          <thead><tr><th>Kết quả</th><th>Mục đối chiếu</th><th className="num">Số dòng</th><th className="num">Tiền chênh lệch</th><th className="num">Chờ xử lý, cảnh báo</th><th>Số liệu đã so</th></tr></thead>
+          <thead><tr><th>Kết quả</th><th>Mục đối chiếu</th><th className="num" title="Mỗi chứng từ, đối tượng có chênh lệch đếm một lần">Chứng từ lệch</th><th className="num">Tổng số dòng</th><th className="num">Tiền chênh lệch</th><th className="num">Chờ xử lý, cảnh báo</th><th>Số liệu đã so</th></tr></thead>
           <tbody>
             {shown.map((i, n) => {
               const open = v.open.includes(i.code) && i.count > 0
               return <Fragment key={i.code}>
-                {i.group !== shown[n - 1]?.group && <tr><th colSpan={6} style={{ textAlign: 'left' }}>{GROUP_VI[i.group]}</th></tr>}
+                {i.group !== shown[n - 1]?.group && <tr><th colSpan={7} style={{ textAlign: 'left' }}>{GROUP_VI[i.group]}</th></tr>}
                 <tr style={{ cursor: i.count > 0 ? 'pointer' : undefined }} onClick={() => i.count > 0 && toggle(i.code)}>
                   <td style={{ color: STATUS_COLOR[i.status], fontWeight: 600 }}>{STATUS_VI[i.status]}</td>
                   <td style={{ whiteSpace: 'normal', minWidth: 200 }}>{i.count > 0 ? <button className="link" aria-expanded={open} onClick={e => { e.stopPropagation(); toggle(i.code) }}>{open ? '▾' : '▸'} {i.title}</button> : i.title}</td>
-                  <td className="num">{i.count}</td><td className="num">{formatMoney(i.amount)}</td><td className="num">{formatMoney(i.pendingAmount)}</td>
+                  <td className="num">{i.wrongCount > 0 ? <b>{i.wrongCount}</b> : 0}</td><td className="num">{i.count}</td><td className="num">{formatMoney(i.amount)}</td><td className="num">{formatMoney(i.pendingAmount)}</td>
                   <td className="muted" style={{ whiteSpace: 'normal', minWidth: 200 }}>{i.detail}</td>
                 </tr>
-                {open && <tr><td colSpan={6} style={{ whiteSpace: 'normal' }}><Lines item={i} filter={v.filter} range={range} busy={busy} onMore={() => loadItem(i.code)} /></td></tr>}
+                {open && <tr><td colSpan={7} style={{ whiteSpace: 'normal' }}><Lines item={i} filter={v.filter} range={range} busy={busy} onMore={() => loadItem(i.code)} /></td></tr>}
               </Fragment>
             })}
-            {shown.length === 0 && <tr><td colSpan={6} className="muted">Không có mục nào thuộc nhóm này.</td></tr>}
+            {shown.length === 0 && <tr><td colSpan={7} className="muted">Không có mục nào thuộc nhóm này.</td></tr>}
           </tbody>
         </table></div>
       </>}

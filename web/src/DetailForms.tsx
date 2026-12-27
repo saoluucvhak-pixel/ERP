@@ -61,8 +61,8 @@ export function DetailFormsView() {
   const keep = (work: () => Promise<string | null>) => run(async () => { const text = await work(); if (text) { setInfo(text); changed() } }, { exclusive: true })
 
   const set = (patch: Partial<typeof w>) => setW(x => ({ ...x, ...patch })), book = data?.book, cost = data?.cost
-  const accountOptions = (own: (code: string) => boolean) => { const live = accounts.filter(a => a.isActive), first = live.filter(a => own(a.code)), rest = live.filter(a => !own(a.code))
-    return <>{first.map(a => <option key={a.id} value={a.id}>{a.code} – {a.name}</option>)}{rest.length > 0 && <optgroup label="Tài khoản khác">{rest.map(a => <option key={a.id} value={a.id}>{a.code} – {a.name}</option>)}</optgroup>}</> }
+  // Tài khoản tổng hợp cũng chọn được (sổ chia cột theo tài khoản con); tài khoản hay dùng cho mẫu đứng trước.
+  const accountChoices = (own: (code: string) => boolean, keep: string) => { const live = choices(accounts, keep); return [...live.filter(a => own(a.code)), ...live.filter(a => !own(a.code))] }
   const pick = (i: number, id: string) => { const next = cost!.columns.map(c => c.accountId); if (id) next[i] = id; else next.splice(i, 1); set({ columns: [...new Set(next.filter(Boolean))] }) }
   const missing = form === 'S35-DN' ? 'Chọn vật tư, hàng hóa hoặc dịch vụ để xem sổ.' : form === 'S36-DN' ? 'Chọn tài khoản chi phí để xem sổ.' : form === 'S37-DN' ? 'Chưa có lần tính giá thành nào còn hiệu lực. Tính ở Sản xuất → Giá thành cuối kỳ.' : 'Chưa có công trình. Thêm ở phần Công trình bên dưới.'
   return <>
@@ -72,20 +72,19 @@ export function DetailFormsView() {
       {form !== 'S37-DN' && <><label>Từ ngày<input type="date" value={w.from} onChange={e => set({ from: e.target.value })} /></label>
         <label>Đến ngày<input type="date" value={w.to} onChange={e => set({ to: e.target.value })} /></label></>}
       {form === 'S35-DN' && <label>Vật tư, dịch vụ<ItemSelect items={choices(items, w.itemId)} value={w.itemId} onChange={itemId => set({ itemId })} width={280} /></label>}
-      {form === 'S36-DN' && <><label>Tài khoản<select value={w.accountId} onChange={e => set({ accountId: e.target.value, split: 'Auto', columns: [] })}><option value="">— chọn —</option>{accountOptions(c => COST_ACCOUNT.test(c))}</select></label>
+      {form === 'S36-DN' && <><label>Tài khoản<ItemSelect items={accountChoices(c => COST_ACCOUNT.test(c), w.accountId)} value={w.accountId} onChange={accountId => set({ accountId, split: 'Auto', columns: [] })} width={280} /></label>
         <label>Chia cột theo<select value={w.split} onChange={e => set({ split: e.target.value, columns: [] })}><option value="Auto">Tự chọn</option><option value="Child">Tài khoản con</option><option value="Counter">Tài khoản đối ứng</option></select></label>
         {cost?.hasOther && <button onClick={() => setPicking(p => !p)}>Chọn cột tài khoản</button>}</>}
       {form === 'S37-DN' && runs.length > 0 && <><label>Lần tính giá thành<select value={runId} onChange={e => set({ runId: e.target.value })}>{runs.map(r => <option key={r.id} value={r.id}>{objects.find(o => o.id === r.costObjectId)?.code ?? ''} · {formatDate(r.periodStart)} – {formatDate(r.periodEnd)}</option>)}</select></label>
         <label>Chia dở dang<select value={w.wip} onChange={e => set({ wip: e.target.value })}><option value="None">Chỉ ghi tổng</option><option value="Material">Tính vào nguyên liệu, vật liệu</option><option value="Ratio">Theo tỷ lệ chi phí</option></select></label></>}
       {form === 'S52-DN' && projects.length > 0 && <label>Công trình<select value={projectId} onChange={e => set({ projectId: e.target.value })}>{projects.map(p => <option key={p.id} value={p.id}>{p.code} – {p.name}</option>)}</select></label>}
-      {form === 'S61-DN' && <label>Tài khoản thuế<select value={w.vatAccountId} onChange={e => set({ vatAccountId: e.target.value })}><option value="">Theo thiết lập</option>{accountOptions(c => c.startsWith('3331'))}</select></label>}
+      {form === 'S61-DN' && <label>Tài khoản thuế<ItemSelect items={accountChoices(c => c.startsWith('3331'), w.vatAccountId)} value={w.vatAccountId} onChange={vatAccountId => set({ vatAccountId })} empty="Theo thiết lập" width={280} /></label>}
       {relief && [false, true].map(settled => <button key={`${settled}`} disabled={!canRelief || busy} title={canRelief ? undefined : 'Cần quyền lập chứng từ, ghi kết quả thuế hoặc thiết lập hệ thống.'} onClick={() => keep(() => addRelief(relief, settled))}>Ghi số {settled ? 'đã' : 'được'} {reliefWord(relief)}</button>)}
       {book && data.form === form && <BookExport book={book} regime={data.head.regime} fileName={`${form.replace('-DN', '')}_${form === 'S37-DN' ? end : `${w.from}_${w.to}`}`} sheet={form} disabled={!loaded} />}
     </div>
     <DoneMsg done={info} />
     <ErrorBox error={error ?? lists.error} />
-    {cost?.hasOther && picking && <div className="toolbar">{Array.from({ length: 6 }, (_, i) => <label key={i}>Cột tài khoản {i + 1}<select value={cost.columns[i]?.accountId ?? ''} disabled={i > cost.columns.length} onChange={e => pick(i, e.target.value)}><option value="">— để trống —</option>
-      {cost.choices.map(c => <option key={c.accountId} value={c.accountId}>{c.code} – {c.name}</option>)}</select></label>)}
+    {cost?.hasOther && picking && <div className="toolbar">{Array.from({ length: 6 }, (_, i) => <label key={i}>Cột tài khoản {i + 1}<ItemSelect items={cost.choices.map(c => ({ ...c, id: c.accountId }))} value={cost.columns[i]?.accountId ?? ''} disabled={i > cost.columns.length} onChange={id => pick(i, id)} empty="— để trống —" /></label>)}
       {w.columns.length > 0 && <button onClick={() => set({ columns: [] })}>Chọn tự động</button>}</div>}
     {!ready && !lists.busy && w.from <= w.to && <p className="muted">{missing}</p>}
     {ready && !book && busy && <p className="muted">Đang tải số liệu…</p>}

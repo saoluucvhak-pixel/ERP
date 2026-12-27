@@ -1,7 +1,7 @@
 // Đợt 26/12/2026: công ty mới chưa khai vai trò tài khoản và định khoản thu, chi. Từ câu báo lỗi đi tới chỗ khai, khai xong lập được phiếu thu.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { WEB, addUser, answerConfirms, browser, call, confirmedOrder, ctx, goScreen, newPartner, open, opened, stockIn, visible } from './lib.mjs'
+import { WEB, addUser, answerConfirms, browser, call, confirmedOrder, ctx, goScreen, newPartner, open, opened, stockIn, visible, pick } from './lib.mjs'
 
 const shot = async (page, name) => { if (process.env.E2E_OUT) await page.screenshot({ path: `${process.env.E2E_OUT}/${name}.png` }) }
 
@@ -44,7 +44,7 @@ test('Công ty mới: lỗi thiếu thiết lập dẫn tới chỗ khai, gợi 
   assert.match((await one('GET', '/rules/account-roles')).find(r => r.code === 'AR_TRADE').account, /^131 /)
 
   await goScreen(page, 'cash')
-  await page.locator('select', { has: page.locator(`option[value="${partner.id}"]`) }).first().selectOption(partner.id)
+  await pick(page.getByRole('combobox', { name: 'Đối tượng' }).first(), partner.id, 'KH01')
   await page.getByText('Công ty chưa khai định khoản cho nghiệp vụ "Phiếu thu, thu tiền khách hàng"').first().waitFor()
   await page.getByRole('button', { name: 'Mở chỗ khai' }).first().click()
   await page.getByRole('button', { name: /^Khai định khoản cho \d nghiệp vụ/ }).waitFor()
@@ -55,7 +55,7 @@ test('Công ty mới: lỗi thiếu thiết lập dẫn tới chỗ khai, gợi 
   const accounts = await one('GET', '/accounts'), v = await one('POST', '/documents', { documentType: 'CR', businessEvent: 'CUSTOMER_RECEIPT', voucherDate: '2026-12-26', postingDate: '2026-12-26', description: 'Thu tiền', partnerId: partner.id, mainAccountId: accounts.find(a => a.code === '1111').id, lines: [{ amount: '1500000' }] })
   assert.ok(v.number)
   await goScreen(page, 'cash')
-  await page.locator('select', { has: page.locator(`option[value="${partner.id}"]`) }).first().selectOption(partner.id)
+  await pick(page.getByRole('combobox', { name: 'Đối tượng' }).first(), partner.id, 'KH01')
   await page.waitForLoadState('networkidle')
   assert.equal(await page.getByText('chưa khai định khoản').count(), 0)
 })

@@ -5,12 +5,17 @@ import type { Cell, Column } from './cells.ts'
 export type ReconcileStatus = 'Matched' | 'CarryOver' | 'Warning' | 'Difference'
 export interface ReconcileTarget { screen: string; kind: NavKind | null; openType: OpenType | null; openId: string | null; tab: string | null; accountId: string | null; periodId: string | null; reportId: string | null; from: string | null }
 export interface ReconcileLine { status: ReconcileStatus; check: string; reference: string; date: string | null; left: string | null; right: string | null; difference: string | null; unit: string | null; note: string; target: ReconcileTarget }
-export interface ReconcileItem { code: string; group: number; title: string; status: ReconcileStatus; count: number; amount: string; pendingAmount: string; detail: string; lines: ReconcileLine[] }
+export interface ReconcileItem { code: string; group: number; title: string; status: ReconcileStatus; count: number; wrongCount: number; amount: string; pendingAmount: string; detail: string; lines: ReconcileLine[] }
 export interface ReconcileReport { from: string; to: string; periodId: string | null; periodNo: number | null; overdueDays: number; matched: number; carryOver: number; warnings: number; differences: number; items: ReconcileItem[] }
 
 export const STATUS_VI: Record<ReconcileStatus, string> = { Matched: 'Khớp', CarryOver: 'Chờ xử lý, chuyển kỳ', Warning: 'Cảnh báo', Difference: 'Chênh lệch' }
 export const STATUS_COLOR: Record<ReconcileStatus, string> = { Matched: 'var(--ok)', CarryOver: 'var(--muted)', Warning: 'var(--warn)', Difference: 'var(--danger)' }
 export const GROUP_VI: Record<number, string> = { 1: 'Sổ cái và các sổ chi tiết', 2: 'Giữa các màn nghiệp vụ, thuế và báo cáo' }
+
+/** Giá trị của ô Kỳ kế toán khi đối chiếu tại một ngày; ngày nằm ở `to`. */
+export const ONE_DAY = 'day'
+/** Tham số phạm vi gửi máy chủ: một kỳ, một ngày, hoặc khoảng ngày. */
+export const scopeQuery = (v: { periodId: string; from: string; to: string }) => v.periodId === ONE_DAY ? `asOf=${v.to}` : v.periodId ? `periodId=${v.periodId}` : `from=${v.from}&to=${v.to}`
 
 export type Filter = 'all' | 'wrong' | 'pending' | 'matched'
 export const FILTERS: { key: Filter; label: string }[] = [{ key: 'all', label: 'Tất cả' }, { key: 'wrong', label: 'Chỉ xem mục lệch' }, { key: 'pending', label: 'Chờ xử lý, chuyển kỳ' }, { key: 'matched', label: 'Đã khớp' }]
@@ -42,9 +47,9 @@ export function goTo(t: ReconcileTarget, range: { from: string; to: string }): {
   return { ...base, intent: Object.keys(intent).length > 0 ? intent : undefined }
 }
 
-export const SUMMARY_COLUMNS: Column[] = [{ header: 'Nhóm', width: 34 }, { header: 'Mục đối chiếu', width: 44 }, { header: 'Kết quả', width: 22 }, { header: 'Số dòng', numeric: true }, { header: 'Tiền chênh lệch', numeric: true }, { header: 'Tiền chờ xử lý, cảnh báo', numeric: true }, { header: 'Số liệu đã so', width: 70 }]
+export const SUMMARY_COLUMNS: Column[] = [{ header: 'Nhóm', width: 34 }, { header: 'Mục đối chiếu', width: 44 }, { header: 'Kết quả', width: 22 }, { header: 'Chứng từ, đối tượng lệch', numeric: true }, { header: 'Tổng số dòng', numeric: true }, { header: 'Tiền chênh lệch', numeric: true }, { header: 'Tiền chờ xử lý, cảnh báo', numeric: true }, { header: 'Số liệu đã so', width: 70 }]
 export const DETAIL_COLUMNS: Column[] = [{ header: 'Mục đối chiếu', width: 34 }, { header: 'Mức', width: 18 }, { header: 'Phép đối chiếu', width: 34 }, { header: 'Chứng từ, đối tượng', width: 34 }, { header: 'Ngày' }, { header: 'Vế thứ nhất', numeric: true }, { header: 'Vế thứ hai', numeric: true }, { header: 'Chênh lệch', numeric: true }, { header: 'Đơn vị' }, { header: 'Nguyên nhân, cách xử lý', width: 70 }]
-export const summaryRows = (items: ReconcileItem[]): Cell[][] => items.map(i => [GROUP_VI[i.group] ?? '', i.title, STATUS_VI[i.status], String(i.count), i.amount, i.pendingAmount, i.detail])
+export const summaryRows = (items: ReconcileItem[]): Cell[][] => items.map(i => [GROUP_VI[i.group] ?? '', i.title, STATUS_VI[i.status], String(i.wrongCount), String(i.count), i.amount, i.pendingAmount, i.detail])
 /** Dòng chi tiết của biên bản; đơn vị trống là tiền hạch toán. */
 export const detailRows = (items: ReconcileItem[], filter: Filter): Cell[][] =>
   items.flatMap(i => visibleLines(i.lines, filter).map(l => [i.title, STATUS_VI[l.status], l.check, l.reference, l.date, l.left, l.right, l.difference, l.unit ?? 'Tiền hạch toán', l.note]))

@@ -26,7 +26,7 @@ Chi tiết: `docs/audit/2026-12-27-htkk-xml.md`.
 
 ## Đối chiếu dữ liệu liên phân hệ — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — một màn ở Tổng hợp & Tài chính rà 13 mục giữa sổ cái, sổ chi tiết, kho, hóa đơn, thuế, lương và báo cáo; chỉ ra chứng từ gây lệch và mở thẳng tới chỗ xử lý; xuất Excel biên bản. Chỉ đọc, không migration, không quyền mới. Domain 197/197; tích hợp 922/922 trên SQLite và 922/922 trên PostgreSQL 16 (16 ca `Reconcile_*`); frontend 350/350; lint 0; E2E 186/186 sau khi gộp `main` có ô tìm Ctrl+K (lần gộp này không đổi mã máy chủ); gói tải đầu 118 kB (màn này thêm 0,6 kB, phần còn lại từ `main`), gói lớn nhất 218 kB. Chi tiết: `docs/audit/2026-12-27-reconciliation-center.md`.
+`AWAITING_REAL_DATA_VALIDATION` — một màn ở Tổng hợp & Tài chính rà 13 mục giữa sổ cái, sổ chi tiết, kho, hóa đơn, thuế, lương và báo cáo; chỉ ra chứng từ gây lệch và mở thẳng tới chỗ xử lý; xuất Excel biên bản. Chỉ đọc, không migration, không quyền mới. Domain 197/197; tích hợp 922/922 trên SQLite và 922/922 trên PostgreSQL 16 (16 ca `Reconcile_*`); frontend 350/350; lint 0; E2E 186/186 sau khi gộp `main` có ô tìm Ctrl+K (lần gộp này không đổi mã máy chủ); gói tải đầu 118 kB (màn này thêm 0,6 kB, phần còn lại từ `main`), gói lớn nhất 218 kB. Bổ sung sau khi vào `main`: đối chiếu tại một ngày (`asOf`), cột đếm chứng từ lệch, từ khóa "đối chiếu liên màn hình" ở ô tìm; 17/17 ca `Reconcile_*` trên SQLite và PostgreSQL 16, E2E của màn 5/5, frontend 354/354. Chi tiết: `docs/audit/2026-12-27-reconciliation-center.md`.
 
 ## Bộ lọc các danh sách và cấu trúc nhóm danh mục — 27/12/2026
 
@@ -42,6 +42,12 @@ Chi tiết: `docs/audit/2026-12-27-htkk-xml.md`.
 
 Chi tiết: `docs/audit/2026-12-27-special-journal-forms.md`.
 
+## Ô tìm tài khoản, đối tượng — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chọn tài khoản, khách hàng, nhà cung cấp bằng cách gõ mã hoặc tên không dấu. Chỉ đổi giao diện, không migration, không đổi API. Bố cục phân hệ và hàng tab theo đợt sắp xếp phân hệ bên dưới.
+
+Chi tiết: `docs/audit/2026-12-27-selects-and-layout.md`.
+
 ## Ô tìm chức năng Ctrl+K — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — gõ tên hoặc chữ viết tắt để mở thẳng màn, tab, mẫu báo cáo, mục thiết lập; lọc theo quyền; nhớ 6 mục gần nhất theo công ty; hỏi trước khi rời form đang nhập dở. Chỉ đổi giao diện, không migration. Sau khi hòa `main` có PR 147: 332/332 frontend, lint 0, E2E 166/166; gói `index` thêm 3,4 kB. Chưa chạy lại test máy chủ vì không sửa mã máy chủ. Chi tiết `docs/audit/2026-12-27-global-search.md`.
@@ -55,6 +61,12 @@ Chi tiết: `docs/audit/2026-12-26-ledger-forms-review.md`, `docs/audit/2026-12-
 ## Sổ tài sản, công nợ ngoại tệ, tiền vay theo Phụ lục III TT99 — 26/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — sổ và thẻ tài sản cố định, sổ tại nơi sử dụng, sổ thanh toán bằng ngoại tệ, sổ chi tiết tiền vay theo mẫu S21, S22, S23, S32, S33, S34; khai thông tin ghi trên thẻ và số biên bản bàn giao. Migration `Phase49AssetProfile` (SQLite và PostgreSQL). 887/887 tích hợp trên SQLite, 887/887 trên PostgreSQL 16, 171/171 domain, 296/296 frontend, 149/149 E2E, lint 0. Chưa so với sổ in từ FAST, kế toán trưởng chưa xem bản in. Chi tiết `docs/audit/2026-12-26-ledger-forms-review.md`.
+
+## Sửa sẵn trước đợt rà soát phát hành — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — đếm việc chờ của Phê duyệt bán hàng, Hóa đơn điện tử, Chiết khấu thương mại; mã sai trên đường dẫn trả 400 thay vì 500; nâng EF Core 10.0.16 và JsonSchema.Net 9.7.3. Không migration.
+
+Chi tiết: `docs/audit/2026-12-27-pre-release-fixes.md`.
 
 ## Tách phân hệ Danh mục và Hệ thống — 27/12/2026
 

@@ -147,7 +147,7 @@ const LAUNCHER = [
   { key: 'salesapproval', group: 'Chu trình doanh thu', label: 'Phê duyệt bán hàng' },
   { key: 'services', group: 'Chu trình doanh thu', label: 'Nghiệm thu dịch vụ' },
   { key: 'einvoice:Sales', screen: 'einvoice', kind: 'Sales', group: 'Chu trình doanh thu', label: 'Hóa đơn điện tử (phát hành)' },
-  { key: 'discounts', group: 'Chu trình doanh thu', label: 'Chiết khấu thương mại' },
+  { key: 'discounts:Sales', screen: 'discounts', kind: 'Sales', group: 'Chu trình doanh thu', label: 'Chiết khấu thương mại' },
   { key: 'paydiscount', group: 'Chu trình doanh thu', label: 'Chiết khấu thanh toán' },
   { key: 'orders:Purchase', screen: 'orders', kind: 'Purchase', group: 'Chu trình cung ứng', label: 'Đơn mua hàng' },
   { key: 'procurement', group: 'Chu trình cung ứng', label: 'Mua hàng → Thanh toán' },
@@ -206,7 +206,7 @@ const SCREEN_LABELS: Record<string, string> = Object.fromEntries(SCREENS.map(s =
  * nhãn tab nói rõ mua hay bán và số việc chờ chỉ tính chiều của phân hệ đó.
  */
 const KIND_OF_MODULE: Record<string, 'Purchase' | 'Sales'> = { purchase: 'Purchase', sales: 'Sales' }
-const KINDED_SCREENS = new Set(['orders', 'trade', 'services'])   // 'discounts' và 'paydiscount' cũng theo chiều của phân hệ nhưng không có số việc chờ riêng
+const KINDED_SCREENS = new Set(['orders', 'trade', 'services', 'einvoice', 'discounts'])   // 'paydiscount' cũng theo chiều của phân hệ nhưng không có số việc chờ riêng
 const workKey = (moduleKey: string, screen: string) => (KIND_OF_MODULE[moduleKey] && KINDED_SCREENS.has(screen) ? `${screen}:${KIND_OF_MODULE[moduleKey]}` : screen)
 const KIND_LABELS: Record<string, Record<string, string>> = {
   purchase: { orders: 'Đơn mua hàng', trade: 'Hóa đơn mua', contracts: 'Hợp đồng mua', arap: 'Công nợ phải trả', einvoice: 'HĐĐT nhà cung cấp', discounts: 'CK thương mại được hưởng', paydiscount: 'CK thanh toán được hưởng' },

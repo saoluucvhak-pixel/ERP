@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { readXlsx } from '../src/sheetread.ts'
-import { addUser, answerConfirms, browser, call, ctx, goScreen, isoToday, labelled, newPartner, open, opened, postedInvoice, postedJournal, saveDownload, stockDoc, visible, warehouse, WEB } from './lib.mjs'
+import { addUser, answerConfirms, browser, call, ctx, goScreen, isoToday, labelled, newPartner, open, opened, postedInvoice, postedJournal, saveDownload, stockDoc, visible, warehouse, WEB, pick } from './lib.mjs'
 
 const api = path => call('GET', path, null, ctx.preparerToken, ctx.company)
 const button = (scope, name) => scope.getByRole('button', { name, exact: true })
@@ -26,7 +26,7 @@ test('Phân bổ cước mua: chọn chi phí và phiếu nhập, xem bảng chi
   await goScreen(page, 'stock', undefined, { stockTab: 'landed' })
   await button(page, 'Lập bảng phân bổ').click()
   const box = page.getByRole('dialog')
-  await box.getByLabel('Tài khoản đang giữ chi phí', { exact: true }).first().selectOption(ctx.A('EXP'))
+  await pick(box.getByLabel('Tài khoản đang giữ chi phí', { exact: true }).first(), ctx.A('EXP'))
   await box.getByRole('button', { name: 'Tìm chi phí và phiếu nhập' }).click()
   await box.getByLabel(`Chọn chi phí ${number}`).check()
   await box.getByLabel(`Chọn ${receipt.number} dòng 1`).check()
@@ -90,8 +90,8 @@ test('Phiếu thu: dán hai dòng theo số chứng từ công nợ; lập lại
     await goScreen(page, 'home'); await goScreen(page, 'cash')
     await labelled(page, 'Loại chứng từ').locator('select').selectOption('CR')
     await labelled(page, 'Nghiệp vụ').locator('select').selectOption('CUSTOMER_RECEIPT')
-    await labelled(page, 'Quỹ').locator('select').selectOption(ctx.A('CASH'))
-    await labelled(page, 'Đối tượng').locator('select').selectOption(kh.id)
+    await pick(labelled(page, 'Quỹ'), ctx.A('CASH'))
+    await pick(labelled(page, 'Đối tượng'), kh.id)
     await labelled(page, 'Diễn giải').locator('input').fill(`Thu tiền ${kh.code}`)
     await page.waitForFunction(n => [...document.querySelectorAll('[aria-label="Chứng từ công nợ"] option')].some(o => o.textContent.includes(n)), numbers[1])
     await paste(page, `Số tiền\tThanh toán cho chứng từ\n100000\t${numbers[0]}\n200000\t${numbers[1]}`)
