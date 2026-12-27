@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { datePresets, fold, inRange, matchesQuery, overlaps, parseAmount, parseQuery } from './filter.ts'
+import { compareDecimal, datePresets, fold, inRange, matchesQuery, overlaps, parseAmount, parseQuery } from './filter.ts'
 
 test('fold bỏ dấu và hoa thường', () => {
   assert.equal(fold('Khách Hàng Đại Hiệp'), 'khach hang dai hiep')
@@ -17,9 +17,9 @@ test('cụm trong ngoặc kép giữ nguyên thứ tự', () => {
 })
 
 test('điều kiện số tiền với đơn vị k, tr, ty', () => {
-  assert.deepEqual(parseAmount('>500tr'), { op: '>', value: 500_000_000 })
-  assert.deepEqual(parseAmount('<=2ty'), { op: '<=', value: 2_000_000_000 })
-  assert.deepEqual(parseAmount('>=1,5tr'), { op: '>=', value: 1_500_000 })
+  assert.deepEqual(parseAmount('>500tr'), { op: '>', value: '500000000' })
+  assert.deepEqual(parseAmount('<=2ty'), { op: '<=', value: '2000000000' })
+  assert.deepEqual(parseAmount('>=1,5tr'), { op: '>=', value: '1500000' })
   assert.equal(parseAmount('500tr'), null)
   assert.ok(matchesQuery('hợp đồng', 1_800_000_000, '>1ty hop dong'))
   assert.ok(!matchesQuery('hợp đồng', 900_000_000, '>1ty'))
@@ -64,10 +64,43 @@ test('overlaps: khoảng hiệu lực giao với khoảng lọc', () => {
 })
 
 test('ô tìm theo số tiền: dấu chấm nhóm ba là ngăn nghìn như mọi ô tiền', () => {
-  assert.deepEqual(parseAmount('>1.500'), { op: '>', value: 1500 })
-  assert.deepEqual(parseAmount('>=1.500.000'), { op: '>=', value: 1500000 })
-  assert.deepEqual(parseAmount('=1.234.567,5'), { op: '=', value: 1234567.5 })
-  assert.deepEqual(parseAmount('<1.5tr'), { op: '<', value: 1500000 })
-  assert.deepEqual(parseAmount('<1,125ty'), { op: '<', value: 1125000000 })
+  assert.deepEqual(parseAmount('>1.500'), { op: '>', value: '1500' })
+  assert.deepEqual(parseAmount('>=1.500.000'), { op: '>=', value: '1500000' })
+  assert.deepEqual(parseAmount('=1.234.567,5'), { op: '=', value: '1234567.5' })
+  assert.deepEqual(parseAmount('<1.5tr'), { op: '<', value: '1500000' })
+  assert.deepEqual(parseAmount('<1,125ty'), { op: '<', value: '1125000000' })
   assert.equal(parseAmount('>1.2.3'), null)
+})
+
+test('ngưỡng tiền chính xác: 1.001.000 đồng với 1.001tr (không qua số thực)', () => {
+  for (const amount of ['1001000', 1001000]) {
+    assert.ok(matchesQuery('x', amount, '=1.001tr'))
+    assert.ok(matchesQuery('x', amount, '=1,001tr'))
+    assert.ok(matchesQuery('x', amount, '<=1.001tr'))
+    assert.ok(matchesQuery('x', amount, '>=1.001tr'))
+    assert.ok(!matchesQuery('x', amount, '>1.001tr'))
+    assert.ok(!matchesQuery('x', amount, '<1.001tr'))
+  }
+  assert.deepEqual(parseAmount('=1.001tr'), { op: '=', value: '1001000' })
+  assert.deepEqual(parseAmount('=0,0015k'), { op: '=', value: '1.5' })
+  assert.ok(matchesQuery('x', '1234567.5', '=1.234.567,5'))
+  assert.ok(matchesQuery('x', '1234567.5000', '=1.234.567,5'), 'số 0 cuối không làm lệch')
+  assert.ok(!matchesQuery('x', '1234567.4999', '>=1.234.567,5'))
+})
+
+test('ngưỡng tiền: mọi giá trị 0,001 đến 9,999 với k, tr, ty đều khớp dấu bằng', () => {
+  const missed: string[] = []
+  for (const [unit, mul] of [['k', 1_000n], ['tr', 1_000_000n], ['ty', 1_000_000_000n]] as const)
+    for (let i = 1; i <= 9999; i++) {
+      const typed = `${Math.floor(i / 1000)},${String(i % 1000).padStart(3, '0')}${unit}`, exact = (BigInt(i) * mul / 1000n).toString()
+      if (!matchesQuery('x', exact, `=${typed}`)) missed.push(typed)
+    }
+  assert.deepEqual(missed, [])
+})
+
+test('so sánh chuỗi thập phân', () => {
+  assert.equal(compareDecimal('0.1', '0.10'), 0)
+  assert.equal(compareDecimal('-5', '0'), -1)
+  assert.equal(compareDecimal('99999999999999999999.0001', '99999999999999999999'), 1)
+  assert.equal(compareDecimal('abc', '1'), null)
 })

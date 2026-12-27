@@ -106,7 +106,7 @@ export function AssetsView({ kind }: { kind: CardKind }) {
   const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); setDetail(null); await load() })
   const assetChips = { active: (r: RegisterRow) => r.status === 'Active', fullyDepreciated: (r: RegisterRow) => r.status === 'Active' && toNumber(r.netBookValue) === 0, disposed: (r: RegisterRow) => r.status === 'Disposed', draft: (r: RegisterRow) => r.status === 'Draft' }
   const shown = list.filter(r => (!f.sel.group || groups.inGroup(r.id, f.sel.group)) && (!f.sel.class || (r.kind ?? 'Unset') === f.sel.class) && (!f.sel.status || r.status === f.sel.status) && (!f.chip || assetChips[f.chip as keyof typeof assetChips]?.(r))
-    && matchesQuery(`${r.code} ${r.name} ${r.assetAccountCode} ${r.inServiceDate}`, toNumber(r.originalCost), f.q))
+    && matchesQuery(`${r.code} ${r.name} ${r.assetAccountCode} ${r.inServiceDate}`, r.originalCost, f.q))
   const out = exportAll ? list : shown   // tập sẽ xuất và in
 
   const viewPicker = <label>Xem <select value={view} onChange={async e => { const next = e.target.value as View; if (await confirmLeave()) { setView(next); setDetail(null); setDisposing(null); setCardFor(null) } }}><option value="cards">Danh mục thẻ hiện hành</option><option value="book">Sổ tại ngày</option>{kind === 'FixedAsset' && <option value="S21-DN">S21-DN – Sổ tài sản cố định</option>}{kind !== 'Prepaid' && <option value="S22-DN">S22-DN – Sổ theo dõi tại nơi sử dụng</option>}</select></label>

@@ -6,20 +6,51 @@ export function fold(s: string): string {
   return s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'd').toLowerCase()
 }
 
-export interface AmountCond { op: '>' | '<' | '>=' | '<=' | '='; value: number }
+/** Điều kiện số tiền; `value` là chuỗi thập phân chính xác ("1001000", "0.5"), không qua số thực. */
+export interface AmountCond { op: '>' | '<' | '>=' | '<=' | '='; value: string }
 export interface ParsedQuery { words: string[]; amounts: AmountCond[] }
 
-const UNITS: Record<string, number> = { k: 1e3, nghin: 1e3, tr: 1e6, m: 1e6, trieu: 1e6, ty: 1e9, b: 1e9 }
+/** Số mũ của đơn vị: 1.001tr = 1.001 × 10^6. */
+const UNITS: Record<string, number> = { k: 3, nghin: 3, tr: 6, m: 6, trieu: 6, ty: 9, b: 9 }
 
-/** ">500tr" → {op:'>', value:500000000}; trả null nếu không phải điều kiện số. */
+/** Chuỗi thập phân ↔ số nguyên lớn kèm số chữ số lẻ: so sánh và nhân đơn vị không mất độ chính xác như Number (1.001 × 10^6 = 1000999,9999999999). */
+interface Dec { n: bigint; d: number }
+function readDec(v: string | number | null | undefined): Dec | null {
+  if (v == null || v === '') return null
+  let s: string
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v)) return null
+    s = String(v)
+    if (/e/i.test(s)) s = v.toFixed(20)
+  } else s = v.trim()
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(s)
+  if (!m) return null
+  const frac = m[3] ?? ''
+  return { n: BigInt(m[2] + frac) * (m[1] ? -1n : 1n), d: frac.length }
+}
+const writeDec = ({ n, d }: Dec): string => {
+  const neg = n < 0n, t = (neg ? -n : n).toString().padStart(d + 1, '0')
+  const text = d ? `${t.slice(0, -d)}.${t.slice(-d)}`.replace(/\.?0+$/, '') : t
+  return neg && /[1-9]/.test(text) ? `-${text}` : text
+}
+/** a so với b: âm, 0, dương. */
+export function compareDecimal(a: string | number, b: string | number): number | null {
+  const x = readDec(a), y = readDec(b)
+  if (!x || !y) return null
+  const d = Math.max(x.d, y.d), l = x.n * 10n ** BigInt(d - x.d), r = y.n * 10n ** BigInt(d - y.d)
+  return l < r ? -1 : l > r ? 1 : 0
+}
+
+/** ">500tr" → {op:'>', value:'500000000'}; trả null nếu không phải điều kiện số. */
 export function parseAmount(token: string): AmountCond | null {
   const m = /^(>=|<=|>|<|=)(\d[\d.,]*)(k|nghin|tr|m|trieu|ty|b)?$/.exec(fold(token))
   if (!m) return null
   // Có đơn vị (tr, tỷ) thì "1.125tr" là số lẻ; không có đơn vị thì dấu chấm nhóm ba là ngăn nghìn như ô tiền.
   const v = m[3] && /^\d+\.\d+$/.test(m[2]) ? m[2] : parseMoney(m[2])
-  if (v === null) return null
-  const n = Number(v)
-  return { op: m[1] as AmountCond['op'], value: n * (m[3] ? UNITS[m[3]] : 1) }
+  const dec = v === null ? null : readDec(v)
+  if (!dec) return null
+  const exp = m[3] ? UNITS[m[3]] : 0, shift = Math.min(exp, dec.d)
+  return { op: m[1] as AmountCond['op'], value: writeDec({ n: dec.n * 10n ** BigInt(exp - shift), d: dec.d - shift }) }
 }
 
 export function parseQuery(q: string): ParsedQuery {
@@ -34,18 +65,23 @@ export function parseQuery(q: string): ParsedQuery {
   return { words: words.filter(Boolean), amounts }
 }
 
-function holds(c: AmountCond, v: number): boolean {
-  switch (c.op) { case '>': return v > c.value; case '<': return v < c.value; case '>=': return v >= c.value; case '<=': return v <= c.value; default: return v === c.value }
+function holds(c: AmountCond, v: string | number): boolean {
+  const k = compareDecimal(v, c.value)
+  if (k === null) return false
+  switch (c.op) { case '>': return k > 0; case '<': return k < 0; case '>=': return k >= 0; case '<=': return k <= 0; default: return k === 0 }
 }
 
-/** Khớp khi mọi từ đều có trong haystack và mọi điều kiện số đều đúng (điều kiện số cần có `amount`). */
-export function matchesQuery(haystack: string, amount: number | null, q: string): boolean {
+/**
+ * Khớp khi mọi từ đều có trong haystack và mọi điều kiện số đều đúng (điều kiện số cần có `amount`).
+ * `amount` nên là chuỗi thập phân máy chủ trả về; số (number) vẫn nhận để tương thích nhưng có thể đã lệch từ trước.
+ */
+export function matchesQuery(haystack: string, amount: string | number | null, q: string): boolean {
   const p = parseQuery(q)
   if (p.words.length === 0 && p.amounts.length === 0) return true
   const h = fold(haystack)
   if (!p.words.every(w => h.includes(w))) return false
-  if (p.amounts.length && amount == null) return false
-  return p.amounts.every(c => holds(c, amount as number))
+  if (p.amounts.length && (amount == null || amount === '')) return false
+  return p.amounts.every(c => holds(c, amount as string | number))
 }
 
 export function toNumber(s: string | null | undefined): number | null {

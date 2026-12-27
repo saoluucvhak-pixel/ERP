@@ -53,7 +53,7 @@ export function DiscountsView() {
   const [rows, setRows] = useState<Agreement[]>([])
   const partnerGroups = useGroups('Partner')
   const lf = useListFilter(`agreements-${kind}`, rows, {
-    text: a => `${a.code} ${a.name} ${a.partnerCode} ${a.partnerName}`, amount: a => a.runAmount == null ? null : Number(a.runAmount),
+    text: a => `${a.code} ${a.name} ${a.partnerCode} ${a.partnerName}`, amount: a => a.runAmount,
     selects: { group: (a, v) => partnerGroups.inGroup(a.partnerId, v) },
     chips: { live: a => a.isActive && a.fromDate <= today() && a.toDate >= today(), due: a => a.isActive && !a.runId && a.toDate < today(), settled: a => !!a.runId, off: a => !a.isActive },
   })

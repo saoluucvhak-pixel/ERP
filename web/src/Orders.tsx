@@ -169,7 +169,7 @@ export function OrdersView() {
   const addLine = () => setLines(ls => [...ls, emptyLine()])
   useFormShortcuts({ save, addLine, close: stop, busy })
   const totals = draftTotals(lines.filter(typed).map(l => { const it = items.find(i => i.id === l.itemId)
-    return { quantity: parseMoney(l.qty), price: parseMoney(l.price), discount: keptOf(l).discountPercent, tax: l.vat.trim() ? parseMoney(l.vat) : '0', unit: it?.unit, unpriced: !!it?.tracksDryness && l.basis === 'Bdmt' } }), head.currency && head.currency !== 'JPY' ? 2 : 0)
+    return { quantity: parseMoney(l.qty), price: parseMoney(l.price), discount: keptOf(l).discountPercent ?? '0', tax: l.vat.trim() ? parseMoney(l.vat) : '0', unit: it?.unit, unpriced: !!it?.tracksDryness && l.basis === 'Bdmt' } }), head.currency && head.currency !== 'JPY' ? 2 : 0)
   const n = (v: string) => (v === '0' ? '' : formatMoney(v))
   return (
     <>

@@ -82,7 +82,7 @@ export function RevenueView() {
     date: d => d.dispatchDate, selects: { status: (d, v) => d.status === v },
   })
   const due = useListFilter('receivable-queue', queue, {
-    text: r => `${r.number} ${r.invoiceSeries}/${r.invoiceNo} ${r.partnerCode} ${r.partnerName}`, amount: r => Number(r.open), date: r => r.dueDate,
+    text: r => `${r.number} ${r.invoiceSeries}/${r.invoiceNo} ${r.partnerCode} ${r.partnerName}`, amount: r => r.open, date: r => r.dueDate,
     chips: { overdue: r => r.daysOverdue > 0, foreign: r => !!r.currency },
   })
   const salesOrders = orders

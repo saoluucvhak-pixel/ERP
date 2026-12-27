@@ -263,7 +263,7 @@ function Stock() {
   const [svc, setSvc] = useState({ groupId: '', code: '', name: '', unit: '', revenueAccountId: '', expenseAccountId: '' })
   const [added, setAdded] = useState('')   // vật tư vừa thêm luôn hiện, kể cả khi đang lọc nhóm khác
   const lf = useListFilter('items', items, {
-    text: i => `${i.code} ${i.name} ${i.unit} ${accounts.find(a => a.id === i.inventoryAccountId)?.code ?? ''}`, amount: i => (i.salePrice ? Number(i.salePrice) : null),
+    text: i => `${i.code} ${i.name} ${i.unit} ${accounts.find(a => a.id === i.inventoryAccountId)?.code ?? ''}`, amount: i => i.salePrice || null,
     selects: { group: (i, v) => (v === NO_GROUP ? itemGroups.groupsOf(i.id).length === 0 : itemGroups.inGroup(i.id, v)), account: (i, v) => i.inventoryAccountId === v },
     chips: { goods: i => !i.isService, service: i => !!i.isService, dry: i => i.tracksDryness, inactive: i => !i.isActive },
   }, { keep: i => i.code === added })

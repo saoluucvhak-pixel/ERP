@@ -33,7 +33,7 @@ export function LandedCosts() {
   const [info, setInfo] = useState<Done | null>(null)
   const { busy, error, run } = useAction()
   const canEdit = usePermission('invoice.document'), canPost = usePermission('voucher.post'), canReverse = usePermission('voucher.reverse')
-  const lf = useListFilter('landed-costs', docs ?? [], { text: d => `${d.number} ${d.description}`, amount: d => Number(d.total), date: d => d.postingDate, selects: { status: (d, v) => d.status === v } })
+  const lf = useListFilter('landed-costs', docs ?? [], { text: d => `${d.number} ${d.description}`, amount: d => d.total, date: d => d.postingDate, selects: { status: (d, v) => d.status === v } })
   const load = useCallback(() => run(async () => { setDocs(await get<Doc[]>('/landed-costs')) }), [run])
   useEffect(() => { load() }, [load])
   const act = (fn: () => Promise<Done | null>) => run(async () => { const d = await fn(); if (d) { setInfo(d); setViewing(null); setDocs(await get<Doc[]>('/landed-costs')) } })

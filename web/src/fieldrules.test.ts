@@ -101,6 +101,24 @@ test('tổng tạm tính: số lượng cộng riêng từng đơn vị, tiền 
   assert.equal(lineAmount({ quantity: null, price: '5' }, 0), null)
 })
 
+test('tổng tạm tính khớp hóa đơn: làm tròn tiền hàng, tiền chiết khấu rồi mới trừ (1 × 10.005, chiết khấu 10%, VAT 10%)', () => {
+  assert.deepEqual(lineAmount({ quantity: '1', price: '10005', discount: '10', tax: '10' }, 0), { net: '9004', tax: '900' })
+  const t = draftTotals([{ quantity: '1', price: '10005', discount: '10', tax: '10' }], 0)
+  assert.deepEqual([t.net, t.tax, t.total], ['9004', '900', '9904'])
+  // Tiền hàng lẻ nửa đồng làm tròn trước: 3 × 0,5 = 1,5 → 2; chiết khấu 50% của 2 là 1.
+  assert.deepEqual(lineAmount({ quantity: '3', price: '0.5', discount: '50', tax: '0' }, 0), { net: '1', tax: '0' })
+  // Ngoại tệ hai số lẻ: 1 × 100,05 USD, chiết khấu 10% → 10,005 → 10,01; còn 90,04; VAT 10% → 9,004 → 9.
+  assert.deepEqual(lineAmount({ quantity: '1', price: '100.05', discount: '10', tax: '10' }, 2), { net: '90.04', tax: '9' })
+})
+
+test('tổng tạm tính: thuế suất hoặc chiết khấu gõ sai không bị coi là 0', () => {
+  const t = draftTotals([{ quantity: '1', price: '10005', discount: '10', tax: null }, { quantity: '1', price: '100', tax: '10' }], 0)
+  assert.deepEqual([t.net, t.tax, t.missing], ['100', '10', 1])
+  assert.equal(lineAmount({ quantity: '1', price: '100', discount: null, tax: '10' }, 0), null)
+  assert.equal(lineAmount({ quantity: '1', price: '100', discount: '120', tax: '10' }, 0), null, 'chiết khấu quá 100% không tính được')
+  assert.deepEqual(lineAmount({ quantity: '1', price: '100' }, 0), { net: '100', tax: '0' }, 'không truyền chiết khấu, thuế là 0')
+})
+
 test('ô dán từ Excel chuẩn hóa ký tự ẩn trước khi đọc số và mã', () => {
   const code: PasteColumn = { key: 'item', label: 'Mã', kind: 'code', codes: items }, money: PasteColumn = { key: 'm', label: 'Tiền', kind: 'money' }
   assert.equal(readCell(code, `${NBSP}DAM${NBSP}`).value, 'a')
