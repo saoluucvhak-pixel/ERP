@@ -47,4 +47,6 @@ public static class SettlementOrigins
     public const string Auto = "AUTO_FIFO";
     public const string Reversal = "REVERSAL";
     public const string InvoiceReplacement = "INVOICE_REPLACEMENT";
+    /// <summary>Khấu trừ vào lương khớp với lương phải trả của cùng người trong một chứng từ lương; không phải tiền đã trả.</summary>
+    public const string Payroll = "PAYROLL";
 }

@@ -127,7 +127,9 @@ public sealed partial class DiscountAgreementService
         });
     }
 
-    internal sealed record DiscountPostingOffset(decimal AlreadyRecognized, decimal AccruedToClear, Guid? RecognitionAccountId, Guid? AccrualAccountId);
+    internal sealed record DiscountPostingOffset(decimal AlreadyRecognized, decimal AccruedToClear, Guid? RecognitionAccountId, Guid? AccrualAccountId,
+        // Chứng từ quyết toán chiều mua đã chia tồn kho / giá vốn: hóa đơn nhận sau chỉ ghi thuế, không điều chỉnh giá trị hàng lần nữa.
+        bool ValueApplied = false);
 
     internal static async Task<DiscountPostingOffset?> InvoiceOffsetAsync(HakDbContext database, Inventory.StockService stock, CommercialInvoice invoice)
     {
@@ -203,7 +205,7 @@ public sealed partial class DiscountAgreementService
         var voucher = await database.Vouchers.AsNoTracking().FirstAsync(v => v.Id == run.VoucherId && v.CompanyId == run.CompanyId);
         if (voucher.Status != VoucherStatus.Posted || invoice.PostingDate < voucher.PostingDate || run.RecognitionAccountId is null)
             throw new DomainException(ErrorCodes.InvalidStateTransition, "Chứng từ CKTM nguồn chưa ghi sổ/đã đảo hoặc ngày hóa đơn không phù hợp.");
-        return new(link!.Amount, 0, run.RecognitionAccountId, null);
+        return new(link!.Amount, 0, run.RecognitionAccountId, null, snapshot.Revaluations is not null);
     }
 
     /// <summary>
@@ -238,6 +240,7 @@ public sealed partial class DiscountAgreementService
         if (voucher.PostingDate != snapshot.VoucherPostingDate || voucher.Lines.Any(l => l.ForeignCurrency is not null)
             || expected.Count != actual.Count || expected.Any(kv => !actual.TryGetValue(kv.Key, out var amount) || amount != kv.Value))
             errors.Add(new(ErrorCodes.ValidationFailed, "Chứng từ CKTM bị đổi tài khoản/số tiền/ngày so với quyết toán đã lưu."));
+        await CheckRevaluationsAsync(stock, voucher, snapshot, errors);
         // Bổ sung / thu hồi chiều mua: hàng có thể đã vào sản xuất sau khi lập nháp, nên kiểm lại như khi ghi sổ bằng hóa đơn.
         if (run.ParentRunId is not null && snapshot.Policy.Kind == InvoiceKind.Purchase && await PurchaseDestinationProblemAsync(database, stock, run.CompanyId, snapshot.Sources.Select(x => x.InvoiceId).Distinct().ToList()) is { } used)
             errors.Add(new(ErrorCodes.InvalidStateTransition, used));
@@ -285,27 +288,6 @@ public sealed partial class DiscountAgreementService
                           where runIds.Contains(l.RunId) && i.Status == InvoiceStatus.Posted select i.Id).AnyAsync())
                 throw new DomainException(ErrorCodes.InvalidStateTransition, "Trích trước đã được bù trừ trong quyết toán; đảo chứng từ/hóa đơn quyết toán trước.");
         }
-    }
-
-    /// <summary>Cách hạch toán chiết khấu thương mại chiều mua của công ty (hóa đơn điều chỉnh giảm): định giá lại tồn kho hay ghi giảm giá vốn ngay.</summary>
-    public async Task<Hak.Domain.Organization.PurchaseRebatePolicy> PurchasePolicyAsync(SessionContext ctx)
-    {
-        ctx.Require(Permissions.VoucherView);
-        return await db.Companies.AsNoTracking().Where(c => c.Id == ctx.CompanyId).Select(c => c.PurchaseRebatePolicy).FirstAsync();
-    }
-
-    public async Task SetPurchasePolicyAsync(SessionContext ctx, Hak.Domain.Organization.PurchaseRebatePolicy policy)
-    {
-        ctx.Require(Permissions.CatalogManage);
-        if (!Enum.IsDefined(policy)) throw new DomainException(ErrorCodes.ValidationFailed, "Cách hạch toán không hợp lệ.");
-        await db.InTransactionAsync(async () =>
-        {
-            var c = await db.Companies.FirstAsync(x => x.Id == ctx.CompanyId);
-            if (c.PurchaseRebatePolicy == policy) return;
-            c.PurchaseRebatePolicy = policy; c.RowVersion++;
-            await audit.AppendAsync(ctx.CompanyId, ctx, "discount.purchase_rebate_policy", "company", c.Id.ToString(), new { policy = policy.ToString() }, c.RowVersion);
-            await db.SaveChangesAsync();
-        });
     }
 
     public async Task<DiscountLifecycle> LifecycleAsync(SessionContext ctx, Guid agreementId, Guid? runId = null)
@@ -362,7 +344,7 @@ public sealed partial class DiscountAgreementService
             candidates = invoices.Where(i => i.Kind == InvoiceKind.Purchase && i.Status is InvoiceStatus.Draft or InvoiceStatus.Posted && !links.Any(l => l.AdjustmentInvoiceId == i.Id)).ToList();
         return new(a.Id, run.Id, run.VoucherId is not null, accounting, legalStatus, taxStatus, settlement, run.Amount, posted, run.AccruedAmount,
             run.VoucherId is not null && voucherStatus == VoucherStatus.Posted ? run.AccruedAmount : progress.Where(i => i.Status == nameof(InvoiceStatus.Posted)).Sum(i => i.AccruedToClear),
-            a.Kind == InvoiceKind.Purchase && run.VoucherId is not null && posted < run.Amount ? "PendingLegalInvoiceAllocation" : "AppliedOnInvoicePosting",
+            snapshot?.Revaluations is not null ? "AppliedOnVoucherPosting" : a.Kind == InvoiceKind.Purchase && run.VoucherId is not null && posted < run.Amount ? "PendingLegalInvoiceAllocation" : "AppliedOnInvoicePosting",
             progress, candidates.Select(i => new DiscountInvoiceCandidate(i.Id, i.AdjustsInvoiceId!.Value, i.Number, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.Lines.Sum(l => l.FunctionalAmount), i.Lines.Sum(l => l.VatAmount))).ToList(),
             run.AccruedAmount > 0 && run.AccrualSettlementMode == DiscountAccrualSettlementMode.LegacyReversal && run.VoucherId is null
                 ? "Quyết toán cũ dùng chứng từ hoàn nhập riêng: đối chiếu toàn bộ nhóm trước khi ghi sổ." : "Trạng thái thuế sẵn sàng kiểm tra không có nghĩa đã kê khai/nộp tờ khai.");

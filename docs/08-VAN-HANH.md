@@ -263,6 +263,12 @@ Phiên bản trước bản sửa SEC-01 lưu vào bảng `idempotency_records` 
 | Tài khoản bị khóa | Đăng nhập từ máy khác, chờ 15 phút, hoặc quản trị đặt lại mật khẩu |
 | Quên mật khẩu quản trị duy nhất | Trên máy chạy API (cùng cấu hình CSDL), mở cửa sổ dòng lệnh: `Hak.Api.exe --reset-admin-password <tên đăng nhập>` → nhập mật khẩu mới 2 lần (không hiện ký tự). Chỉ áp dụng cho quản trị hệ thống đang hoạt động; tài khoản được mở khóa, mọi phiên bị đóng, ghi nhật ký `user.password_recover_local` (tên máy, tài khoản Windows). Vẫn nên duy trì ít nhất 2 quản trị hệ thống |
 
+## Ngoại tệ: khoản ứng trước và đánh giá lại cuối kỳ
+
+- **Ghi sổ hóa đơn ngoại tệ:** đối tượng còn khoản ứng trước cùng loại tiền thì phần mềm hỏi khoản nào thuộc hóa đơn này. Phần đã ứng ghi theo tỷ giá ngày ứng, phần còn lại theo tỷ giá hóa đơn. Khoản không liên quan thì xóa số.
+- **Đánh giá lại cuối kỳ:** khoản ứng trước, khách trả trước mặc định giữ nguyên. Chỉ chọn đánh giá lại khi chắc chắn phải hoàn bằng tiền, và ghi căn cứ.
+- Năm theo Thông tư 99 cần khai vai trò `FX_UNREALIZED_GAIN` (515), `FX_UNREALIZED_LOSS` (635); lệnh sản xuất cần `PROD_MATERIAL_DIRECT` (621). Năm theo Thông tư 133 vẫn dùng 413 và 154.
+
 ## Các mẫu chứng từ chỉ ghi nhận số liệu
 
 Mười hai mẫu Phụ lục I (thưởng, làm thêm giờ, thuê ngoài, giao khoán, kiểm kê ngoại tệ, vàng tiền tệ, bảng kê mua hàng, vật tư còn lại, đánh giá lại TSCĐ, hàng đại lý, thẻ quầy hàng) có màn riêng ở phân hệ tương ứng; tìm nhanh bằng Ctrl+K rồi gõ tên hoặc số hiệu mẫu.
