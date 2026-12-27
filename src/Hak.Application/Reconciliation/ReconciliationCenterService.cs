@@ -57,7 +57,11 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
     /// <summary>Số dòng chi tiết trả về cho mỗi mục khi chạy toàn bộ; lấy đủ bằng <see cref="ItemAsync"/>.</summary>
     public const int PreviewLines = 100;
 
-    private sealed record Scope(SessionContext Ctx, DateOnly From, DateOnly To, int OverdueDays, IReadOnlyList<AccountingPeriod> EndedPeriods, AccountingPeriod? LastPeriod)
+    /// <summary>Số bút toán "không qua phân hệ" liệt kê cho mỗi tài khoản lệch khi chạy toàn bộ; <see cref="ItemAsync"/> liệt kê tới <see cref="ListLimits.Rows"/>. Vượt thì có ghi chú.</summary>
+    public const int SuspectPreviewLimit = 200;
+
+    /// <param name="Full">Chạy một mục để xem đủ (<see cref="ItemAsync"/>): các danh sách gợi ý không cắt ở mức xem nhanh.</param>
+    private sealed record Scope(SessionContext Ctx, DateOnly From, DateOnly To, int OverdueDays, IReadOnlyList<AccountingPeriod> EndedPeriods, AccountingPeriod? LastPeriod, bool Full = false)
     {
         public Guid Company => Ctx.CompanyId;
         public bool Overdue(DateOnly date) => To.DayNumber - date.DayNumber > OverdueDays;
@@ -108,7 +112,7 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
     {
         var (scope, _) = await ScopeAsync(ctx, periodId, from, to, overdueDays, asOf);
         var d = Definitions.FirstOrDefault(x => x.Code == code) ?? throw new DomainException(ErrorCodes.NotFound, $"Không có mục đối chiếu {code}.");
-        return await EvaluateAsync(d, scope);
+        return await EvaluateAsync(d, scope with { Full = true });
     }
 
     private async Task<(Scope Scope, AccountingPeriod? Period)> ScopeAsync(SessionContext ctx, Guid? periodId, DateOnly? from, DateOnly? to, int overdueDays, DateOnly? asOf)

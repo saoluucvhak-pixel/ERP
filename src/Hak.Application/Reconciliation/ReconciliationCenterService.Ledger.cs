@@ -64,9 +64,16 @@ public sealed partial class ReconciliationCenterService
                       && (v.SourceSystem == null || !v.SourceSystem.StartsWith("HAK."))
                 select new { LineId = l.Id, v.Id, v.Number, l.PostingDate, a.Code, l.Side, l.Amount };
         if (linked is not null) q = q.Where(x => !linked.Contains(x.LineId));
-        foreach (var x in await q.AsNoTracking().OrderByDescending(x => x.PostingDate).Take(200).ToListAsync())
+        // Thứ tự ổn định (ngày, Id dòng) để mốc cắt không đổi giữa các lần chạy. Lấy thêm một dòng để biết còn nữa và ghi chú, không cắt im lặng.
+        var limit = s.Full ? ListLimits.Rows : SuspectPreviewLimit;
+        var rows = await q.AsNoTracking().OrderByDescending(x => x.PostingDate).ThenBy(x => x.LineId).Take(limit + 1).ToListAsync();
+        foreach (var x in rows.Take(limit))
             sheet.Lines.Add(new(ReconcileStatus.Difference, "Bút toán không qua phân hệ", $"{x.Number}, TK {x.Code}", x.PostingDate, (int)x.Side * x.Amount, null, null, null,
                 $"Ghi thẳng vào TK {x.Code} mà {module} không có dòng tương ứng: khả năng là nguyên nhân gây lệch.", ReconcileTarget.Voucher(x.Id)));
+        if (rows.Count > limit)
+            sheet.Notes.Add(s.Full
+                ? $"Còn hơn {((decimal)limit).Vn()} bút toán ghi thẳng vào tài khoản lệch mà {module} không có: mới liệt kê {((decimal)limit).Vn()} bút toán mới nhất, chọn khoảng ngày ngắn hơn để xem tiếp."
+                : $"Còn hơn {((decimal)limit).Vn()} bút toán ghi thẳng vào tài khoản lệch mà {module} không có: mới liệt kê {((decimal)limit).Vn()} bút toán mới nhất, mở xem đủ mục này để thấy hết.");
     }
 
     private async Task InventoryAsync(Scope s, Sheet sheet)
