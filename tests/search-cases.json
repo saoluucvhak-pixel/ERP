@@ -279,6 +279,286 @@
      "0.0001"
     ]
    ]
+  },
+  {
+   "q": ">500 tr",
+   "amounts": [
+    [
+     ">",
+     "500000000"
+    ]
+   ]
+  },
+  {
+   "q": "> 500tr",
+   "amounts": [
+    [
+     ">",
+     "500000000"
+    ]
+   ]
+  },
+  {
+   "q": "> 500 tr",
+   "amounts": [
+    [
+     ">",
+     "500000000"
+    ]
+   ]
+  },
+  {
+   "q": ">500 triệu",
+   "amounts": [
+    [
+     ">",
+     "500000000"
+    ]
+   ]
+  },
+  {
+   "q": ">10 tỷ",
+   "amounts": [
+    [
+     ">",
+     "10000000000"
+    ]
+   ]
+  },
+  {
+   "q": "<=2 tỉ",
+   "amounts": [
+    [
+     "<=",
+     "2000000000"
+    ]
+   ]
+  },
+  {
+   "q": "> = 5tr",
+   "amounts": [
+    [
+     ">=",
+     "5000000"
+    ]
+   ]
+  },
+  {
+   "q": "> =5tr",
+   "amounts": [
+    [
+     ">=",
+     "5000000"
+    ]
+   ]
+  },
+  {
+   "q": "≥5tr",
+   "amounts": [
+    [
+     ">=",
+     "5000000"
+    ]
+   ]
+  },
+  {
+   "q": "≤ 5 tr",
+   "amounts": [
+    [
+     "<=",
+     "5000000"
+    ]
+   ]
+  },
+  {
+   "q": "≠0",
+   "amounts": [
+    [
+     "!=",
+     "0"
+    ]
+   ]
+  },
+  {
+   "q": "<>0",
+   "amounts": [
+    [
+     "!=",
+     "0"
+    ]
+   ]
+  },
+  {
+   "q": "!= 100k",
+   "amounts": [
+    [
+     "!=",
+     "100000"
+    ]
+   ]
+  },
+  {
+   "q": ">=-1000",
+   "amounts": [
+    [
+     ">=",
+     "-1000"
+    ]
+   ]
+  },
+  {
+   "q": "<-5tr",
+   "amounts": [
+    [
+     "<",
+     "-5000000"
+    ]
+   ]
+  },
+  {
+   "q": "< -5 tr",
+   "amounts": [
+    [
+     "<",
+     "-5000000"
+    ]
+   ]
+  },
+  {
+   "q": "=-1.234,5",
+   "amounts": [
+    [
+     "=",
+     "-1234.5"
+    ]
+   ]
+  },
+  {
+   "q": "=-0",
+   "amounts": [
+    [
+     "=",
+     "0"
+    ]
+   ]
+  },
+  {
+   "q": "10tr..50tr",
+   "amounts": [
+    [
+     ">=",
+     "10000000"
+    ],
+    [
+     "<=",
+     "50000000"
+    ]
+   ]
+  },
+  {
+   "q": "1.000..2.000",
+   "amounts": [
+    [
+     ">=",
+     "1000"
+    ],
+    [
+     "<=",
+     "2000"
+    ]
+   ]
+  },
+  {
+   "q": "-5tr..5tr",
+   "amounts": [
+    [
+     ">=",
+     "-5000000"
+    ],
+    [
+     "<=",
+     "5000000"
+    ]
+   ]
+  },
+  {
+   "q": "0..50tr",
+   "amounts": [
+    [
+     ">=",
+     "0"
+    ],
+    [
+     "<=",
+     "50000000"
+    ]
+   ]
+  },
+  {
+   "q": "10tr..50 tr",
+   "amounts": [
+    [
+     ">=",
+     "10000000"
+    ],
+    [
+     "<=",
+     "50000000"
+    ]
+   ]
+  },
+  {
+   "q": "10..50tr",
+   "amounts": null
+  },
+  {
+   "q": "10..50 tr",
+   "amounts": null
+  },
+  {
+   "q": "50tr..10tr",
+   "amounts": null
+  },
+  {
+   "q": ">1e6",
+   "amounts": null
+  },
+  {
+   "q": ">10<50tr",
+   "amounts": null
+  },
+  {
+   "q": "10...50",
+   "amounts": null
+  },
+  {
+   "q": "5xu..6xu",
+   "amounts": null
+  },
+  {
+   "q": ">=1.5.5 tr",
+   "amounts": null
+  },
+  {
+   "q": "=--5",
+   "amounts": null
+  },
+  {
+   "q": ">1e6 go",
+   "amounts": null
+  },
+  {
+   "q": ">5tr <10 tr",
+   "amounts": [
+    [
+     ">",
+     "5000000"
+    ],
+    [
+     "<",
+     "10000000"
+    ]
+   ]
   }
  ],
  "match": [
@@ -405,6 +685,144 @@
   {
    "q": "0000123",
    "text": "1C26THH/0000123",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": ">500 tr",
+   "text": "Bán gỗ dăm",
+   "amount": "600000000",
+   "expect": true
+  },
+  {
+   "q": ">500 tr",
+   "text": "Bán gỗ dăm",
+   "amount": "600",
+   "expect": false
+  },
+  {
+   "q": "go >500 tr dam",
+   "text": "Bán gỗ dăm",
+   "amount": "600000000",
+   "expect": true
+  },
+  {
+   "q": ">100 go",
+   "text": "Gỗ keo",
+   "amount": "200",
+   "expect": true
+  },
+  {
+   "q": "<-5tr",
+   "text": "x",
+   "amount": "-6000000",
+   "expect": true
+  },
+  {
+   "q": "<-5tr",
+   "text": "x",
+   "amount": "6000000",
+   "expect": false
+  },
+  {
+   "q": ">5tr",
+   "text": "x",
+   "amount": "-6000000",
+   "expect": false
+  },
+  {
+   "q": "!=0",
+   "text": "x",
+   "amount": "0",
+   "expect": false
+  },
+  {
+   "q": "!=0",
+   "text": "x",
+   "amount": "0.0000",
+   "expect": false
+  },
+  {
+   "q": "!=0",
+   "text": "x",
+   "amount": "5",
+   "expect": true
+  },
+  {
+   "q": "!=0",
+   "text": "x",
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "10tr..50tr",
+   "text": "x",
+   "amount": "10000000",
+   "expect": true
+  },
+  {
+   "q": "10tr..50tr",
+   "text": "x",
+   "amount": "50000001",
+   "expect": false
+  },
+  {
+   "q": "=constructor",
+   "text": "constructor",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": ">",
+   "text": "x",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "> go",
+   "text": "Gỗ keo",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "> \"500\"",
+   "text": "phiếu 500",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "munchen",
+   "text": "München",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "espana",
+   "text": "España",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "MÜNCHEN",
+   "text": "Munchen",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "cafe",
+   "text": "Café",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "łodz",
+   "text": "Łódź",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "ange",
+   "text": "Ånge",
    "amount": null,
    "expect": true
   }

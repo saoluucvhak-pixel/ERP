@@ -686,13 +686,13 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
     /// </summary>
     private static void Price(CommercialInvoiceLine line, decimal? rate, int curDp, int funcDp)
     {
-        var gross = MoneyMath.Round(line.BasisQuantity * line.UnitPrice, curDp);
-        var discount = line.DiscountPercent is { } p ? MoneyMath.Round(gross * p / 100m, curDp) : line.DiscountAmount;
+        var gross = LineMoney.Gross(line.BasisQuantity, line.UnitPrice, curDp);
+        var discount = line.DiscountPercent is { } p ? LineMoney.Discount(gross, p, curDp) : line.DiscountAmount;
         line.DiscountAmount = discount;
         line.Amount = gross - discount;
         line.FunctionalAmount = rate is { } r ? MoneyMath.Convert(line.Amount, r, funcDp) : line.Amount;
         line.FunctionalDiscountAmount = discount == 0 ? 0 : rate is { } r2 ? MoneyMath.Convert(discount, r2, funcDp) : discount;
-        line.VatAmount = line.VatRate is { } v ? MoneyMath.Round(line.FunctionalAmount * v / 100m, funcDp) : 0;
+        line.VatAmount = LineMoney.Tax(line.FunctionalAmount, line.VatRate, funcDp);
     }
 
     /// <summary>

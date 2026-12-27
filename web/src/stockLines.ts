@@ -1,6 +1,7 @@
 /** Dòng phiếu kho lập theo đơn hàng. Máy chủ kiểm lại đơn, đối tượng, vật tư và dung sai khi lập phiếu. */
 import { fill, unfill } from './autofill.ts'
-import { addMoney, formatMoney, mulMoney, parseMoney } from './money.ts'
+import { lineAmount } from './linetotals.ts'
+import { addMoney, formatMoney, parseMoney } from './money.ts'
 
 export type StockType = 'Receipt' | 'Issue' | 'Transfer'
 export interface StockLineDraft { itemId: string; quantity: string; amount: string; counterAccountId: string; orderLine: string; auto?: Partial<Record<'quantity' | 'amount' | 'counterAccountId', string>> }
@@ -15,8 +16,8 @@ export const orderKindOf = (t: StockType) => (t === 'Receipt' ? 'Purchase' : t =
 const estimate = (d: Deliverable, quantity: string, type: StockType) => {
   const q = parseMoney(quantity)
   if (type !== 'Receipt' || d.currency || d.basis !== 'Quantity' || !q) return ''
-  const v = mulMoney([q, d.unitPrice, addMoney(['100', '-' + d.discountPercent]), '0.01'], 0)
-  return v ? formatMoney(v) : ''
+  const v = lineAmount({ quantity: q, price: d.unitPrice, discount: d.discountPercent }, 0)   // làm tròn như hóa đơn, không sinh chênh lệch 1 đồng
+  return v ? formatMoney(v.net) : ''
 }
 export function pickOrderLine(line: StockLineDraft, d: Deliverable | undefined, type: StockType, counterAccountId: string): StockLineDraft {
   const base = { ...unfill(line), orderLine: '' }

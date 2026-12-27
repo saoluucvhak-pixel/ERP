@@ -1,7 +1,7 @@
 import type { Cell, Column } from './cells.ts'
-import { matchesQuery, toNumber } from './filter.ts'
+import { compareDecimal, matchesQuery } from './filter.ts'
 import type { FilterState } from './filterstate.ts'
-import { addMoney, formatDate, subMoney } from './money.ts'
+import { addMoney, formatDate } from './money.ts'
 
 /** Bảng dữ liệu báo cáo: lọc, sắp xếp, cộng trên các dòng máy chủ đã tính. Không có quy tắc kế toán ở đây. */
 export type Row = Record<string, string | null>
@@ -20,16 +20,14 @@ export function viewRows(rows: Row[], columns: DataColumn[], chips: DataChip[], 
     if (!picked.every(([k, v]) => r[k] === v) || (chip && !chip.test(r))) return false
     if (!f.q.trim()) return true
     const hay = texts.map(c => (c.kind === 'date' ? formatDate(r[c.key]) : r[c.key] ?? '')).join(' ')
-    return amounts.length === 0 ? matchesQuery(hay, null, f.q) : amounts.some(c => matchesQuery(hay, toNumber(r[c.key]), f.q))
+    return matchesQuery(hay, amounts.map(c => r[c.key]), f.q)   // chuỗi thập phân của máy chủ, không qua số thực
   })
 }
 
 const vi = new Intl.Collator('vi', { numeric: true })
-/** Số thực chỉ dùng để xếp thứ tự; hai số quá lớn để phân biệt thì so bằng phép trừ thập phân. */
-function compareNumbers(a: string, b: string) { const d = Number(a) - Number(b); if (d !== 0) return d; const s = subMoney(a, b); return s === '0' ? 0 : s.startsWith('-') ? -1 : 1 }
 
 export function sortRows(rows: Row[], column: DataColumn, dir: 'asc' | 'desc'): Row[] {
-  const sign = dir === 'asc' ? 1 : -1, compare = isNumber(column) ? compareNumbers : (a: string, b: string) => vi.compare(a, b)
+  const sign = dir === 'asc' ? 1 : -1, compare = isNumber(column) ? (a: string, b: string) => compareDecimal(a, b) ?? 0 : (a: string, b: string) => vi.compare(a, b)
   return [...rows].sort((x, y) => { const a = x[column.key], b = y[column.key]
     return a === b ? 0 : a === null ? 1 : b === null ? -1 : sign * compare(a, b) })
 }

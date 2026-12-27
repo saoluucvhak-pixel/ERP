@@ -1236,6 +1236,27 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             .Select(g => new StockLineValueRow(g.Key, g.All(m => values.ContainsKey(m.Id)) ? Math.Abs(g.Sum(m => values[m.Id])) : null)).ToList();
     }
 
+    /// <summary>
+    /// Giá trị cả phiếu để tìm theo số tiền: phiếu đã vào sổ kho lấy theo sổ (phiếu chưa tính giá xong thì không có trong kết quả), phiếu chưa vào sổ lấy số tiền nhập trên dòng.
+    /// Xem giá trị sổ kho cần quyền xem chứng từ như <see cref="DocumentValuesAsync"/>.
+    /// </summary>
+    public async Task<Dictionary<Guid, decimal>> DocumentAmountsAsync(SessionContext ctx, IQueryable<StockDocument> docs)
+    {
+        ctx.Require(Permissions.VoucherView);
+        var entered = await docs.Select(d => new { d.Id, d.Type, Amounts = d.Lines.Select(l => l.Amount).ToList() }).AsSplitQuery().ToListAsync();
+        var scope = db.StockMovements.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && docs.Any(d => d.Id == m.DocumentId && (d.Type != StockDocumentType.Transfer || m.Quantity < 0)));
+        var moves = await scope.Select(m => new { m.Id, m.DocumentId }).ToListAsync();
+        var values = await ActiveValuesAsync(scope, moves.Select(m => m.Id).ToHashSet());
+        var booked = moves.GroupBy(m => m.DocumentId).ToDictionary(g => g.Key, g => g.All(m => values.ContainsKey(m.Id)) ? Math.Abs(g.Sum(m => values[m.Id])) : (decimal?)null);
+        var result = new Dictionary<Guid, decimal>();
+        foreach (var d in entered)
+        {
+            var amount = booked.TryGetValue(d.Id, out var b) ? b : d.Type == StockDocumentType.Receipt ? d.Amounts.Sum(a => a) : null;
+            if (amount is { } x) result[d.Id] = x;
+        }
+        return result;
+    }
+
     /// <summary>Số lượng tồn theo sổ kho đến hết một ngày, KHÔNG kèm giá trị: dùng cho kiểm kê của người chỉ có quyền phiếu kho.</summary>
     public async Task<IReadOnlyList<StockQuantityRow>> QuantitiesAsync(SessionContext ctx, DateOnly asOf, Guid? warehouseId = null)
     {

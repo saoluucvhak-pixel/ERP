@@ -93,14 +93,13 @@ export function OrdersView() {
   const applied = useRef(false)
   useEffect(() => {
     let live = true
-    get<ContractRef[]>(`/contracts?kind=${kind}`).then(all => {
+    get<ContractRef[]>(`/contracts?kind=${kind}&usable=true`).then(all => {
       if (!live) return
-      const usable = all.filter(x => x.status === 'Active' && !x.expired)
-      setContracts(usable)
+      setContracts(all)
       // Mở từ màn Hợp đồng: áp hợp đồng nguồn đúng một lần, ngay khi danh sách về.
       if (!fromContract || applied.current) return
       applied.current = true
-      const source = usable.find(c => c.id === fromContract.id)
+      const source = all.find(c => c.id === fromContract.id)
       if (source) attachContract(source, false)
       else setError(new Error('Hợp đồng vừa chọn không còn hiệu lực nên không lập đơn kế thừa được.'))
     }).catch(() => { if (live) setContracts([]) })
