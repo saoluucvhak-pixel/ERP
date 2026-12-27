@@ -70,7 +70,6 @@ export function ServiceAcceptancesView() {
   return (
     <>
       <div className="toolbar"><h2>{kind === 'Sales' ? 'Nghiệm thu dịch vụ bán' : 'Nghiệm thu dịch vụ mua'}</h2>
-        <span className="muted">|</span>
         <button className={sub === 'acc' ? 'primary' : ''} onClick={() => setSub('acc')}>Biên bản nghiệm thu</button>
         <button className={sub === 'progress' ? 'primary' : ''} onClick={() => setSub('progress')}>Mốc, chấm giờ</button>
         {sub === 'acc' && <button onClick={() => setForm({ orderId: '', date: today(), note: '', v: {} })}>Lập biên bản nghiệm thu</button>}</div>

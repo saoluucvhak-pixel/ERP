@@ -48,7 +48,7 @@ function Accounts() {
   const [fs, patchFs, clearFs] = useFilterState('accounts')
   const [dialog, setDialog] = useState<Dialog>(null)
   const [info, setInfo] = useState('')
-  const { error, run } = useAction()
+  const { busy, error, run } = useAction()
   const [review, setReview] = useState<TagReview | null>(null)
   const load = useCallback(() => run(async () => {
     const [accounts, tags] = await Promise.all([get<Account[]>('/accounts'), get<TagReview>('/report-library/account-tags')])
@@ -112,7 +112,7 @@ function Accounts() {
               {a.isActive && <button onClick={() => setDialog({ kind: 'child', parent: a })} aria-label={`Thêm TK con của ${a.code}`} title={a.isPostable ? 'TK này sẽ chuyển thành TK tổng hợp (chỉ khi chưa phát sinh)' : ''}>+ TK con</button>}
             </td></tr>
         })}</tbody></table></div>
-      {list.length > 0 && rows.length === 0 && <p className="muted">Không có tài khoản phù hợp.</p>}
+      {rows.length === 0 && !busy && !error && <p className="muted">{list.length ? 'Không có tài khoản phù hợp.' : 'Chưa có tài khoản. Nạp danh mục của chế độ kế toán ở Danh mục → Nhập từ Excel/CSV, hoặc bấm Thêm TK cấp 1.'}</p>}
       {dialog?.kind === 'new' && <NewAccountDialog list={list} onClose={() => setDialog(null)} onDone={(c, p) => done(`Đã thêm TK ${c}.`, p)} />}
       {dialog?.kind === 'child' && <ChildAccountDialog parent={dialog.parent} onClose={() => setDialog(null)} onDone={c => done(`Đã thêm TK ${c} dưới ${dialog.parent.code}.`, dialog.parent.id)} />}
       {dialog?.kind === 'edit' && <EditAccountDialog account={dialog.account} list={list} onClose={() => setDialog(null)} onDone={() => done(`Đã cập nhật TK ${dialog.account.code}.`)} />}
@@ -294,7 +294,8 @@ function Stock() {
       <section className="panel">
         <h3>Kho</h3>
         <table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>Phương pháp tính giá xuất kho (hiệu lực từ)</th><th>Nhóm</th><th /></tr></thead>
-          <tbody>{whs.map(w => <tr key={w.id}><td>{w.code}</td><td>{w.name}{!w.isActive && <span className="badge">Ngừng dùng</span>}</td><td>{w.policies.map(p => `${METHOD_VI[p.method] ?? p.method} (từ ${formatDate(p.effectiveFrom)})`).join('; ') || <span className="muted">chưa thiết lập — chưa nhập xuất được</span>}</td><td><EntityGroupsButton g={warehouseGroups} domain="Warehouse" entityId={w.id} title={w.name} /></td><td>{basicButtons('warehouses', w)}</td></tr>)}</tbody></table>
+          <tbody>{whs.map(w => <tr key={w.id}><td>{w.code}</td><td>{w.name}{!w.isActive && <span className="badge">Ngừng dùng</span>}</td><td>{w.policies.map(p => `${METHOD_VI[p.method] ?? p.method} (từ ${formatDate(p.effectiveFrom)})`).join('; ') || <span className="muted">chưa thiết lập — chưa nhập xuất được</span>}</td><td><EntityGroupsButton g={warehouseGroups} domain="Warehouse" entityId={w.id} title={w.name} /></td><td>{basicButtons('warehouses', w)}</td></tr>)}
+            {whs.length === 0 && !busy && !error && <tr><td colSpan={5} className="muted">Chưa có kho. Nhập mã, tên ở dưới rồi bấm Thêm kho.</td></tr>}</tbody></table>
         <div className="form-row" style={{ marginTop: 8 }}>
           <label>Mã kho <input value={wh.code} onChange={e => setWh(x => ({ ...x, code: e.target.value.toUpperCase() }))} /></label>
           <label>Tên kho <input value={wh.name} onChange={e => setWh(x => ({ ...x, name: e.target.value }))} /></label>

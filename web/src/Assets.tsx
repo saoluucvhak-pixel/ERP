@@ -167,6 +167,7 @@ export function AssetsView({ kind }: { kind: CardKind }) {
               </>}
             </td>
           </tr>))}
+          {shown.length === 0 && (book ? bookReady : ready) && <tr><td colSpan={tool ? 13 : 12} className="muted">{list.length ? 'Không có thẻ khớp bộ lọc.' : `Chưa có thẻ. Bấm ${words.add} để lập thẻ đầu tiên.`}</td></tr>}
           {book && shown.length > 0 && <tr><td colSpan={tool ? 9 : 8}><b>Cộng</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.originalCost)))}</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.accumulated)))}</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.netBookValue)))}</b></td><td /></tr>}
         </tbody>
       </table></div>

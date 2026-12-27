@@ -139,6 +139,7 @@ if (loginLimit > 0)
     });
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new DecimalAsStringConverter()));
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new DateInRangeConverter()));
 
 // Chế độ mở trực tiếp không dùng cho máy chủ mạng: PostgreSQL, hoặc đang nghe trên địa chỉ ngoài máy này.
 var reverseProxy = ReverseProxy.Options(builder.Configuration);
@@ -242,6 +243,7 @@ if (File.Exists(Path.Combine(webRoot, "index.html")))
 }
 
 app.UseMiddleware<DomainExceptionMiddleware>();
+app.Use((http, next) => DateInRangeConverter.GuardQuery(http, next));
 app.Use((http, next) => { http.RequestServices.GetRequiredService<DatabaseMoveGate>().Check(http.Request); return next(http); });
 app.UseMiddleware<RequireSessionMiddleware>();   // mọi /api/* (trừ danh sách trắng) cần phiên hợp lệ, kiểm trước khi mở giao dịch
 app.UseMiddleware<IdempotencyMiddleware>();   // trong DomainExceptionMiddleware: lỗi nghiệp vụ hoàn tác giao dịch rồi mới thành mã HTTP

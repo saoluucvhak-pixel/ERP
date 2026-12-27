@@ -82,7 +82,8 @@ export function CatalogView() {
               // MỘT lệnh cập nhật hợp nhất (một giao dịch, đúng phiên bản đã xem): hoặc lưu đủ, hoặc không đổi gì.
               await put(`/partners/${p.id}/full`, { rowVersion: p.rowVersion, name: v.name, taxCode: v.taxCode || null, isActive: v.isActive, address: v.address || null, phone: v.phone || null, email: v.email || null, creditLimit: limit, paymentTermsDays: terms, paymentDiscountPercent: disc, paymentDiscountDays: discDays, paymentDiscountOptions: v.discOpts.trim() || null }); setEdit(s => { const c = { ...s }; delete c[p.id]; return c }); setInfo(`Đã cập nhật ${p.code}.`); await load()
             })}>Lưu</button>}</td></tr>
-        })}</tbody>
+        })}
+          {shown.length === 0 && !busy && !error && <tr><td colSpan={16} className="muted">{list.length ? 'Không có đối tượng khớp bộ lọc.' : 'Chưa có đối tượng. Nhập ở ô phía trên, hoặc nạp cả danh sách ở Danh mục → Nhập từ Excel/CSV.'}</td></tr>}</tbody>
       </table></div>
       {bankOf && <PartnerBankModal partner={bankOf} onClose={() => setBankOf(null)} />}
     </>

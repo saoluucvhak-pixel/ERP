@@ -101,6 +101,7 @@ export function PeriodsView() {
               }}>Mở lại</button>}
             </td>
           </tr>))}
+          {periods.length === 0 && !busy && !error && <tr><td colSpan={5} className="muted">Chưa có kỳ kế toán. Mở năm tài chính ở Thiết lập → Năm tài chính. <button onClick={() => navStore.go?.('setup', undefined, { setupTab: 'years' })}>Mở năm tài chính</button></td></tr>}
         </tbody>
       </table>
       {preview && <Modal quick title={`${preview.production ? 'Chuyển chi phí sản xuất' : 'Kết chuyển'} kỳ ${preview.period.periodNo} (đến ${formatDate(preview.period.endDate)})`} busy={busy} onClose={() => setPreview(null)}

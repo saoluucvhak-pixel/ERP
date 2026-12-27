@@ -1,7 +1,7 @@
 // Đợt 27/12/2026 (2): ô gõ để tìm tài khoản, đối tượng; rời form đang nhập dở qua nút nhóm; tab MT / BDMT theo vật tư.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { answerConfirms, call, ctx, goScreen, isoToday, open, openTab, pick, picked, visible } from './lib.mjs'
+import { answerConfirms, call, ctx, goScreen, isoToday, labelled, newPartner, open, openTab, pick, picked, postedJournal, visible } from './lib.mjs'
 
 const shot = async (page, name) => { if (process.env.E2E_OUT) await page.screenshot({ path: `${process.env.E2E_OUT}/${name}.png` }) }
 const cell = (page, name, i = 0) => page.getByRole('combobox', { name, exact: true }).nth(i)
@@ -91,4 +91,20 @@ test('Kho: không có vật tư đo độ khô thì không có tab MT / BDMT; Ct
   await page.keyboard.press('Control+k'); await page.getByRole('combobox', { name: 'Tìm chức năng' }).fill('bdmt')
   await page.locator('.search-list [role=option]').first().filter({ hasText: 'BDMT' }).waitFor(); await page.keyboard.press('Enter')
   await tab.waitFor(); await visible(page, 'text=Tồn MT / BDMT')
+})
+
+test('Thông tin ghi sổ của tài sản: lần tải đã bỏ về muộn không xóa phần vừa gõ', { timeout: 100_000 }, async () => {
+  const line = (account, side, partnerId) => ({ accountId: ctx.A(account), side, amount: '60000000', partnerId }), code = `TR${Date.now().toString(36).slice(-5)}`.toUpperCase()
+  const v = await postedJournal(`Mua ${code}`, [line('FA', 'D'), line('AP', 'C', (await newPartner('Supplier')).id)])
+  const source = (await call('GET', `/assets/cost-candidates?accountId=${ctx.A('FA')}`, null, ctx.preparerToken, ctx.company)).find(x => x.voucherNumber === v.number)
+  await call('POST', '/assets', { code, name: 'Máy thử', class: 'FixedAsset', assetAccountId: ctx.A('FA'), accumulatedAccountId: ctx.A('FA_ACC'), expenseAccountId: ctx.A('DEP_EXP'), proration: 'FullMonth', residualValue: '0', usefulLifeMonths: 60, inServiceDate: isoToday(), costSources: [{ journalLineId: source.journalLineId, amount: '60000000' }] }, ctx.preparerToken, ctx.company)
+  // Chế độ dev chạy hiệu ứng tải hai lần: lần đầu trả về ngay, lần sau về muộn 1 giây.
+  const page = await open('ktt'); let calls = 0
+  await page.route(/\/card\?/, async r => { if (++calls === 2) await new Promise(ok => setTimeout(ok, 1000)); await r.continue() })
+  let answered = 0; page.on('response', r => { if (/\/card\?/.test(r.url())) answered++ })
+  await goScreen(page, 'assets'); await page.locator('tr', { hasText: code }).first().getByRole('button', { name: 'Thông tin ghi sổ' }).click()
+  const specs = labelled(page, 'Ký mã hiệu, quy cách').locator('input'); await specs.fill('MX-5')
+  while (answered < 2) await page.waitForResponse(/\/card\?/)
+  await labelled(page, 'Nước sản xuất').locator('input').fill('Nhật Bản')
+  assert.equal(await specs.inputValue(), 'MX-5')
 })

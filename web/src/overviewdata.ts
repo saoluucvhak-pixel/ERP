@@ -20,6 +20,17 @@ export function monthLabels(list: { year: number; month: number }[]): string[] {
   return list.map(m => (many ? `${m.month}/${String(m.year).slice(2)}` : `Th ${m.month}`))
 }
 export const monthState = (m: IncomeMonth) => m.state === 'NoTemplate' ? `chưa có mẫu ${m.form || 'B02'}` : m.state === 'Incomplete' ? `thiếu chỉ tiêu ${m.missingLines.join(', ')} của ${m.form}` : ''
+const monthOf = (m: IncomeMonth) => `${String(m.month).padStart(2, '0')}/${m.year}`
+/** Các tháng chưa đủ số, gộp những tháng liền nhau cùng lý do: "01/2026 – 12/2026 chưa có mẫu B02-DN". */
+export const gapText = (months: IncomeMonth[]) => {
+  const runs: { first: IncomeMonth; last: IncomeMonth; why: string }[] = []
+  for (const m of months) {
+    const run = runs[runs.length - 1], why = monthState(m)
+    if (run && run.why === why && m.year * 12 + m.month === run.last.year * 12 + run.last.month + 1) run.last = m
+    else runs.push({ first: m, last: m, why })
+  }
+  return runs.map(r => `${monthOf(r.first)}${r.first === r.last ? '' : ` – ${monthOf(r.last)}`} ${r.why}`).join('; ')
+}
 /** Dòng ghi chú cho số chưa đủ; rỗng khi đủ. */
 export const partialNote = (f: Figure) => f.total !== null ? '' : f.excluded.length ? `chưa gồm ${f.excluded.join(', ')}` : 'chưa có số liệu'
 /** Bảng xuất Excel theo tháng: ô thiếu để trống và ghi lý do; dòng cộng chỉ ghi khi đủ, tổng tạm nằm ở dòng riêng có nhãn. */

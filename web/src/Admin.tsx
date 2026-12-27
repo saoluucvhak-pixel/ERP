@@ -22,6 +22,8 @@ interface Company { id: string; code: string; name: string; requireDistinctAppro
 interface BackupInfo { fileName: string; size: number; createdAt: string; databaseBytes: number; databaseSha256: string; note: string }
 interface Verification { fileName: string; integrity: string; systemAuditChainOk: boolean; isValid: boolean; restoredPath: string | null; restoredDatabase: string | null; restoredAttachmentsPath: string | null; attachmentCount: number; missingAttachments: number
   companies: { companyCode: string; vouchers: number; journalEntries: number; brokenAuditSeq: number | null }[] }
+/** Dữ liệu nhật ký lưu tiếng Việt dạng \u00F4…; khi hiện thì trả về chữ đọc được. Nội dung lưu và mã băm giữ nguyên. */
+const readable = (json: string | null) => (json ?? '').replace(/\\u([0-9a-fA-F]{4})/g, (raw, hex: string) => (parseInt(hex, 16) >= 0x80 ? String.fromCharCode(parseInt(hex, 16)) : raw))
 interface AuditRow { seq: number; at: string; userName: string | null; device: string | null; action: string; entityType: string; entityId: string | null; result: string; dataJson: string | null }
 
 export function AdminView() {
@@ -394,7 +396,7 @@ function AuditLog() {
       <div className="scroll"><table className="grid"><thead><tr><th>#</th><th>Thời điểm</th><th>Người dùng</th><th>Máy</th><th>Hành động</th><th>Đối tượng</th><th>Kết quả</th><th>Dữ liệu</th></tr></thead>
         <tbody>{rows.map(r => <tr key={r.seq}><td>{r.seq}</td><td>{new Date(r.at).toLocaleString('vi-VN')}</td><td>{r.userName}</td><td>{r.device}</td><td>{r.action}</td>
           <td>{r.entityType}{r.entityId ? ` ${r.entityId.slice(0, 8)}` : ''}</td><td>{r.result}</td>
-          <td title={r.dataJson ?? ''} style={{ maxWidth: 360, overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.dataJson}</td></tr>)}</tbody></table></div>
+          <td title={readable(r.dataJson)} style={{ maxWidth: 360, overflow: 'hidden', textOverflow: 'ellipsis' }}>{readable(r.dataJson)}</td></tr>)}</tbody></table></div>
       <div className="form-row" style={{ marginTop: 6 }}>
         <span className="muted">{skip + 1}–{Math.min(skip + take, total)} / {total}</span>
         <button disabled={busy || skip === 0} onClick={() => load(Math.max(0, skip - take))}>Trước</button>

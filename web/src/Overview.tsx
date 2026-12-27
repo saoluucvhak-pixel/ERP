@@ -1,7 +1,7 @@
 import { ExportButton } from './common'
 import { navStore } from './nav'
 import type { NavIntent } from './navIntents'
-import { incomeRows, monthLabels, monthState, partialNote, type Figure, type OverviewData } from './overviewdata'
+import { gapText, incomeRows, monthLabels, partialNote, type Figure, type OverviewData } from './overviewdata'
 import { BarChart, Donut, Legend, LineChart } from './charts'
 import { CHART_COLORS } from './chartcolors'
 import { addMoney, formatDate, formatMoney } from './money'
@@ -48,7 +48,7 @@ export function OverviewCards({ data, aging, vat }: { data: OverviewData | null;
   }
   return (
     <>
-      {gaps.length > 0 && <div className="msg error" role="status">Doanh thu, chi phí, lợi nhuận của kỳ {range} chưa đủ số: {gaps.map(m => `${String(m.month).padStart(2, '0')}/${m.year} ${monthState(m)}`).join('; ')}. Nạp hoặc sửa mẫu ở Tổng hợp → Báo cáo theo mẫu; không cần nhập lại số. <button className="link" style={{ color: 'var(--accent)' }} onClick={openIncome}>Mở Báo cáo theo mẫu</button></div>}
+      {gaps.length > 0 && <div className="msg error" role="status">Doanh thu, chi phí, lợi nhuận của kỳ {range} chưa đủ số: {gapText(gaps)}. Nạp hoặc sửa mẫu ở Tổng hợp → Báo cáo theo mẫu; không cần nhập lại số. <button className="link" style={{ color: 'var(--accent)' }} onClick={openIncome}>Mở Báo cáo theo mẫu</button></div>}
       {data.hasIncomeTemplate && !data.incomeTemplateVerified && <p className="muted">Doanh thu, chi phí, lợi nhuận lấy từ mẫu {data.incomeForm} chưa xác minh — chỉ để tham khảo.</p>}
       <div className="ov-grid">
         <Card title="Tình hình tài chính" grow={2} right={<span className="muted">Đvt: Triệu đồng</span>}>

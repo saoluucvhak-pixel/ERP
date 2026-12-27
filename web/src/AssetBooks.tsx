@@ -62,7 +62,11 @@ export function AssetProfileEditor({ asset, onClose }: { asset: { id: string; co
   const [start, setStart] = useState<Draft | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const { busy, error, run } = useAction()
-  useEffect(() => { run(async () => { const d = draftOf((await get<AssetCard>(`/assets/${asset.id}/card?asOf=${today()}`)).profile); setStart(d); setDraft(d) }) }, [run, asset.id])
+  useEffect(() => {
+    let live = true   // lần tải đã bỏ về muộn không được đè lên phần người dùng vừa gõ
+    void run(async () => { const d = draftOf((await get<AssetCard>(`/assets/${asset.id}/card?asOf=${today()}`)).profile); if (live) { setStart(d); setDraft(d) } })
+    return () => { live = false }
+  }, [run, asset.id])
   const dirty = JSON.stringify(start) !== JSON.stringify(draft), fixed = asset.class === 'FixedAsset'
   const set = (patch: Partial<Draft>) => setDraft(d => d && { ...d, ...patch })
   const part = (i: number, patch: Partial<PartDraft>) => setDraft(d => d && { ...d, parts: d.parts.map((x, k) => (k === i ? { ...x, ...patch } : x)) })

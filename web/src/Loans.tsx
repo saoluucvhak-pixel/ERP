@@ -126,6 +126,7 @@ export function LoansView() {
               </>}
             </td>
           </tr>))}
+          {lf.shown.length === 0 && ready && <tr><td colSpan={13} className="muted">{lf.empty ?? 'Chưa có khế ước vay.'}</td></tr>}
         </tbody>
       </table></div>
 
