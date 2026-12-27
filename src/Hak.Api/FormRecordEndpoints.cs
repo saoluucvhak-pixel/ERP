@@ -1,8 +1,13 @@
+using Hak.Application.Assets;
 using Hak.Application.Forms;
 
 namespace Hak.Api;
 
 public sealed record FormRecordVersionRequest(long? RowVersion);
+public sealed record RevaluationRequest(Hak.Domain.Assets.RevaluationReason Reason, Dictionary<Guid, decimal>? Remaining, string? Fingerprint, long? RowVersion)
+{
+    public RevaluationInput Input => new(Reason, Remaining, Fingerprint);
+}
 public sealed record FormRecordVoidRequest(string? Reason, long? RowVersion);
 
 /// <summary>Chứng từ ghi nhận số liệu theo mẫu Phụ lục I: lương, vật tư, quỹ, tài sản, đại lý. Quyền kiểm ở FormRecordService theo từng mẫu.</summary>
@@ -19,6 +24,15 @@ public static class FormRecordEndpoints
         api.MapPost("", async (HttpContext http, FormRecordInput r, FormRecordService s) => Results.Ok(await s.SaveAsync(await http.SessionAsync(), null, r))).LargeBody();   // tối đa 5.000 dòng
         api.MapPut("/{id:guid}", async (HttpContext http, Guid id, FormRecordInput r, FormRecordService s) => Results.Ok(await s.SaveAsync(await http.SessionAsync(), id, r))).LargeBody();
         api.MapPost("/{id:guid}/confirm", async (HttpContext http, Guid id, FormRecordVersionRequest r, FormRecordService s) => Results.Ok(await s.ConfirmAsync(await http.SessionAsync(), id, r.RowVersion)));
+        // Hạch toán biên bản 04-TSCĐ: xem trước, lập chứng từ nháp, hủy hạch toán.
+        api.MapPost("/{id:guid}/revaluation/preview", async (HttpContext http, Guid id, RevaluationRequest r, AssetRevaluationService s) => Results.Ok(await s.PreviewAsync(await http.SessionAsync(), id, r.Input)));
+        api.MapPost("/{id:guid}/revaluation", async (HttpContext http, Guid id, RevaluationRequest r, AssetRevaluationService s) =>
+        {
+            Seen.Require(r.Fingerprint);
+            var v = await s.GenerateAsync(await http.SessionAsync(), id, r.RowVersion, r.Input);
+            return Results.Ok(new { v.Id, v.Number });
+        });
+        api.MapPost("/{id:guid}/revaluation/undo", async (HttpContext http, Guid id, FormRecordVoidRequest r, AssetRevaluationService s) => { await s.UndoAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
         api.MapPost("/{id:guid}/void", async (HttpContext http, Guid id, FormRecordVoidRequest r, FormRecordService s) => { await s.VoidAsync(await http.SessionAsync(), id, r.RowVersion, r.Reason); return Results.NoContent(); });
     }
 }

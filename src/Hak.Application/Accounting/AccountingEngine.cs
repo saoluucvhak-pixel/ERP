@@ -489,6 +489,8 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
             await Hak.Application.Rules.YearResultTransferService.CheckVoucherAsync(db, v, errors);
         if (v.SourceSystem == Hak.Application.Equity.EquityService.Source)
             await Hak.Application.Equity.EquityService.CheckVoucherAsync(db, v, errors);
+        if (v.SourceSystem == Hak.Application.Assets.AssetRevaluationService.Source)
+            await Hak.Application.Assets.AssetRevaluationService.CheckVoucherAsync(db, new Hak.Application.Assets.AssetService(db, this, audit, clock), v, errors);
         return errors;
     }
 

@@ -99,7 +99,7 @@ export function RecordEditor({ def, setup, record, copy, sheet, onChanged, onClo
     setSaved(row); mark(content(meta, head, lines)); onChanged(`Đã lưu nháp ${row.number}.`, row, false)
     if (!confirm) return
     row = await post<RecordRow>(`/form-records/${row.id}/confirm`, { rowVersion: row.rowVersion })
-    onChanged(`Đã chốt ${row.number}. Chứng từ chỉ ghi nhận số liệu, không lập bút toán.`, row, true)
+    onChanged(`Đã chốt ${row.number}.${row.form === '04-TSCĐ' ? '' : ' Chứng từ chỉ ghi nhận số liệu, không lập bút toán.'}`, row, true)
   }, { exclusive: true })
   useFormShortcuts({ save: () => save(false), addLine: def.lines.length ? addLine : undefined, busy, off: readOnly })
 

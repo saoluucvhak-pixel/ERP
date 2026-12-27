@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { call, capture, chooseItem, ctx, goScreen, isoToday, newPartner, open, pick, postedJournal, printed, saveDownload } from './lib.mjs'
+import { addUser, call, capture, chooseItem, ctx, goScreen, isoToday, newPartner, open, pick, postedJournal, printed, saveDownload } from './lib.mjs'
 
 const today = isoToday(), month = today.slice(0, 8)
 const api = async (method, path, body, user = 'ketoan') => call(method, path, body, user === 'ketoan' ? ctx.preparerToken : await ctx.login(user), ctx.company)
@@ -100,7 +100,7 @@ test('04-VT, 06-VT: chọn vật tư thì điền tên, đơn vị; nhập tên 
   await editor(page).getByLabel(/^Bộ phận/).fill('Tổ băm dăm'); r = await confirm(page); await output(page, r.row, '04-VT', 'VẬT TƯ CÒN LẠI CUỐI KỲ', ['Tổ băm dăm', 'Gỗ keo nguyên liệu', '4,5', '1,5'], ['Gỗ keo nguyên liệu'])
 })
 
-test('04-TSCĐ: giá trị ghi sổ lấy từ thẻ, tính chênh lệch, không đổi thẻ và không lập bút toán', async () => {
+test('04-TSCĐ: giá trị ghi sổ lấy từ thẻ, tính chênh lệch; chốt rồi chọn lý do, xem trước, lập nháp; ghi sổ thì thẻ đổi, hủy hạch toán thì trở lại', async () => {
   await postedJournal('Mua máy để đánh giá lại', [{ accountId: ctx.A('FA'), side: 'D', amount: '6000000' }, { accountId: ctx.A('RETAINED'), side: 'C', amount: '6000000' }])
   const line = (await api('GET', `/assets/cost-candidates?accountId=${ctx.A('FA')}`)).find(l => Number(l.lineAmount) - Number(l.assigned) >= 6000000), code = `DGL-${Date.now()}`
   const asset = await api('POST', '/assets', { code, name: 'Máy đánh giá thử', class: 'FixedAsset', assetAccountId: ctx.A('FA'), accumulatedAccountId: ctx.A('FA_ACC'), expenseAccountId: ctx.A('DEP_EXP'), proration: 'FullMonth', residualValue: '0', usefulLifeMonths: 60, inServiceDate: today, costSources: [{ journalLineId: line.journalLineId, amount: '6000000' }] })
@@ -109,8 +109,38 @@ test('04-TSCĐ: giá trị ghi sổ lấy từ thẻ, tính chênh lệch, khôn
   await chooseItem(page, field(page, 'Tài sản dòng 1'), code); await shows(page, 'Sổ: nguyên giá dòng 1', '6.000.000')
   await fill(page, { 'Quyết định số': 'QD-01', 'Ngày quyết định': today, 'Cơ quan, người ra quyết định': 'Giám đốc', 'Đánh giá lại: nguyên giá dòng 1': '7500000', 'Đánh giá lại: hao mòn dòng 1': '0', 'Kết luận': 'Tăng theo giá thị trường' }); await editor(page).locator('[aria-label^="Chủ tịch Hội đồng"]').first().fill('Chủ tịch thử')
   await shows(page, 'Chênh lệch còn lại dòng 1', '1.500.000')
-  const r = await confirm(page); await output(page, r.row, '04-TSCĐ', 'ĐÁNH GIÁ LẠI', [code, 'Máy đánh giá thử', '6.000.000', '7.500.000', '1.500.000', 'QD-01', 'Chủ tịch thử'], ['7500000', '1500000'])
-  assert.equal(await vouchers(), before); assert.equal(Number((await api('GET', `/assets?asOf=${today}`)).find(a => a.id === asset.id).cost ?? 6000000), 6000000)
+  // Chốt xong hộp chọn lý do mở ngay; đóng lại thì chưa có chứng từ nào, vẫn in được.
+  await editor(page).getByRole('button', { name: 'Lưu và chốt' }).click()
+  const box = page.locator('.modal', { hasText: 'Hạch toán biên bản' }); await box.waitFor()
+  assert.ok(await box.getByRole('button', { name: 'Lập chứng từ nháp' }).isDisabled())
+  await box.getByRole('button', { name: 'Đóng', exact: true }).last().click(); await box.waitFor({ state: 'detached' })
+  const number = /Đã chốt (\S+)\./.exec(await page.locator('.msg', { hasText: 'Đã chốt' }).first().innerText())[1], r = { number, row: page.locator('tr', { hasText: number }) }
+  await output(page, r.row, '04-TSCĐ', 'ĐÁNH GIÁ LẠI', [code, 'Máy đánh giá thử', '6.000.000', '7.500.000', '1.500.000', 'QD-01', 'Chủ tịch thử'], ['7500000', '1500000'])
+  const cost = async () => Number((await api('GET', `/assets?asOf=${today}`, null, 'ktt')).find(a => a.id === asset.id).originalCost)
+  assert.equal(await vouchers(), before); assert.equal(await cost(), 6000000)
+
+  // Công ty chưa khai tài khoản 412 thì báo đúng vai trò còn thiếu và có nút mở chỗ khai.
+  await r.row.getByRole('button', { name: 'Lập chứng từ', exact: true }).click(); await box.getByLabel('Lý do đánh giá lại').selectOption('StateDecision')
+  await box.locator('.msg.error', { hasText: 'ASSET_REVALUATION' }).waitFor()
+  const role = `REVAL${Date.now() % 1e6}`
+  await api('POST', '/accounts', { code: role, name: 'Chênh lệch đánh giá lại thử', parentCode: null, isPostable: true }, 'ktt'); await api('POST', '/rules/role-mappings', { roleCode: 'ASSET_REVALUATION', accountCode: role }, 'ktt')
+  await box.getByRole('button', { name: 'Xem lại' }).click(); await box.locator('td', { hasText: role }).waitFor()
+  assert.match((await box.innerText()).replace(/\s+/g, ' '), /1\.500\.000/)
+  const left = box.getByLabel(`Số tháng còn lại ${code}`); await left.fill('30'); await left.press('Tab')
+  await page.waitForFunction(() => document.querySelector('.modal input')?.placeholder === '30')
+  if (process.env.E2E_OUT) await page.screenshot({ path: `${process.env.E2E_OUT}/danh-gia-lai.png` })
+  await box.getByRole('button', { name: 'Lập chứng từ nháp' }).click(); await box.waitFor({ state: 'detached' })
+  const draft = (await api('GET', '/form-records?area=asset&from=1900-01-01&to=2200-12-31', null, 'ktt')).find(x => x.number === r.number).booking
+  assert.equal(draft.status, 'Draft'); assert.equal(await cost(), 6000000); await r.row.getByRole('button', { name: draft.number }).waitFor()
+  // Người lập không tự duyệt được: một kế toán trưởng khác duyệt và ghi sổ.
+  const root = await ctx.login('admin'), other = { userName: `duyet${Date.now() % 1e6}`, password: 'Duyet-danh-gia-1' }, userId = await addUser(root, other.userName, 'Người duyệt', other.password)
+  await call('POST', '/admin/grants', { userId, companyId: ctx.company, roleCode: 'CHIEF_ACCOUNTANT' }, root)
+  const approver = (await call('POST', '/auth/login', other)).token; let v = await api('GET', `/vouchers/${draft.voucherId}`)
+  for (const [step, token] of [['submit', await ctx.login('ktt')], ['approve', approver], ['post', approver]]) v = await call('POST', `/vouchers/${v.id}/${step}?rowVersion=${v.rowVersion}`, {}, token, ctx.company)
+  assert.equal(await cost(), 7500000)
+  await page.getByRole('button', { name: 'Tải lại' }).click(); await r.row.getByText('Đã ghi sổ').waitFor()
+  await r.row.getByRole('button', { name: 'Hủy hạch toán' }).click(); await page.locator('.modal input, .modal textarea').first().fill('Thử hủy'); await page.locator('.modal footer button.primary').click()
+  await page.locator('.msg', { hasText: 'Đã hủy hạch toán' }).waitFor(); assert.equal(await cost(), 6000000)
 })
 
 test('01-BH, 02-BH: hàng đại lý theo kỳ, thẻ quầy hàng; lấy số tồn và nợ của kỳ đã chốt trước', async () => {

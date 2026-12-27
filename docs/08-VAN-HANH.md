@@ -270,6 +270,7 @@ Mười hai mẫu Phụ lục I (thưởng, làm thêm giờ, thuê ngoài, giao
 1. Chọn mẫu, bấm **Lập mới**, gõ số liệu hoặc bấm **Nhập từ Excel** (bấm **Tải tệp mẫu** để có đúng tên cột).
 2. **Lưu nháp** để làm tiếp sau, **Lưu và chốt** khi đã đúng. Chốt rồi thì không sửa được; ghi sai thì **Hủy** kèm lý do và lập bản mới.
 3. **In** hoặc **Xuất Excel** ở từng dòng. Bản nháp và bản đã hủy có dấu báo trên bản in.
+4. Riêng biên bản đánh giá lại TSCĐ: chốt xong thì chọn lý do, xem trước rồi **Lập chứng từ nháp**; thẻ tài sản đổi giá trị khi chứng từ được duyệt và ghi sổ. Lần đầu cần khai ba vai trò tài khoản ở Thiết lập (412, 711, 811). Làm sai thì bấm **Hủy hạch toán** trên dòng của biên bản.
 
 Phần chi tiết của bảng lương 01-LĐTL (hệ số, công, sản phẩm, phụ cấp, tạm ứng kỳ I) nhập ở **Tiền lương → Lương**, nút **Chi tiết 01-LĐTL** của từng bảng lương. Người lập mẫu lương cần cả quyền nhập dữ liệu và quyền xem thông tin nhạy cảm.
 

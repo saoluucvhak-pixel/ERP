@@ -268,10 +268,13 @@ public sealed class AssetCycleService(HakDbContext db, AuditService audit, ICloc
         var assets = await db.LongTermAssets.AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id);
         var accumulated = (await db.DepreciationEntries.AsNoTracking().Where(e => ids.Contains(e.AssetId) && e.VoidedAt == null && e.PeriodEnd <= c.CountDate).ToListAsync())
             .GroupBy(e => e.AssetId).ToDictionary(g => g.Key, g => g.Sum(e => e.Amount));
+        var revalued = await AssetService.RevaluationsAsync(db, ctx.CompanyId);
         var views = lines.Select(l =>
         {
             var a = assets[l.AssetId];
-            return new AssetCountLineView(a.Id, a.Code, a.Name, a.Class, l.BookDepartment, l.Result, l.ActualDepartment, l.Note, a.OriginalCost - a.OpeningAccumulated - accumulated.GetValueOrDefault(a.Id), a.OriginalCost);
+            var changes = revalued[a.Id].Where(r => r.Date <= c.CountDate).ToList();
+            var cost = a.OriginalCost + changes.Sum(r => r.CostChange);
+            return new AssetCountLineView(a.Id, a.Code, a.Name, a.Class, l.BookDepartment, l.Result, l.ActualDepartment, l.Note, cost - a.OpeningAccumulated - changes.Sum(r => r.WearChange) - accumulated.GetValueOrDefault(a.Id), cost);
         }).OrderBy(v => v.Code, StringComparer.Ordinal).ToList();
         bool Moved(AssetCountLineView v) => v.Result == AssetCountResult.Found && v.ActualDepartment != null && !string.Equals(v.ActualDepartment, v.BookDepartment, StringComparison.OrdinalIgnoreCase);
         return new AssetCountView(c.Id, c.Number, c.CountDate, c.Note, c.Status, views.Count, views.Count(v => v.Result != AssetCountResult.NotCounted),

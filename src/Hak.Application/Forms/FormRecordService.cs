@@ -19,7 +19,9 @@ namespace Hak.Application.Forms;
 public sealed record FormRecordInput(string Form, DateOnly RecordDate, DateOnly? PeriodFrom, DateOnly? PeriodTo, string? Department, Guid? PartnerId, Guid? PayrollSheetId, string? VoucherNumber,
     Dictionary<string, string?> Values, List<Dictionary<string, string?>> Lines, long? RowVersion = null);
 
-public sealed record FormRecordRow(Guid Id, string Form, string Number, DateOnly RecordDate, DateOnly? PeriodFrom, DateOnly? PeriodTo, string? Department, string? PartnerName, decimal? Total, FormRecordStatus Status, string? VoidReason, Guid? PayrollSheetId, long RowVersion);
+public sealed record FormRecordRow(Guid Id, string Form, string Number, DateOnly RecordDate, DateOnly? PeriodFrom, DateOnly? PeriodTo, string? Department, string? PartnerName, decimal? Total, FormRecordStatus Status, string? VoidReason, Guid? PayrollSheetId, long RowVersion, FormBooking? Booking = null);
+/// <summary>Chứng từ kế toán còn hiệu lực lập từ chứng từ này.</summary>
+public sealed record FormBooking(Guid VoucherId, string Number, VoucherStatus Status);
 /// <summary>Một mục danh mục để chọn trên màn nhập.</summary>
 public sealed record FormChoice(Guid Id, string Code, string Name, string? Unit = null, bool IsActive = true);
 /// <summary>Khai báo các mẫu người dùng xem được trong một nhóm, cùng các danh mục mà mẫu đó cần. Danh mục không mẫu nào cần thì để trống.</summary>
@@ -72,11 +74,24 @@ public sealed partial class FormRecordService(HakDbContext db, AssetService asse
             types.Contains("cashAccount") ? await db.Accounts.AsNoTracking().Where(a => a.CompanyId == company && a.CashKind == CashKind.Cash && a.IsPostable).OrderBy(a => a.Code).Select(a => new FormChoice(a.Id, a.Code, a.Name, null, a.IsActive)).ToListAsync() : []);
     }
 
-    private async Task<List<FormRecordRow>> RowsAsync(IQueryable<FormRecord> records) => (await (from r in records.AsNoTracking()
+    private async Task<List<FormRecordRow>> RowsAsync(IQueryable<FormRecord> records)
+    {
+        var found = await (from r in records.AsNoTracking()
             join p in db.BusinessPartners on r.PartnerId equals (Guid?)p.Id into ps from p in ps.DefaultIfEmpty()
-            select new { r, Name = p == null ? null : p.Name }).ToListAsync())
-        .OrderByDescending(x => x.r.RecordDate).ThenByDescending(x => x.r.Number, StringComparer.Ordinal)
-        .Select(x => new FormRecordRow(x.r.Id, x.r.Form, x.r.Number, x.r.RecordDate, x.r.PeriodFrom, x.r.PeriodTo, x.r.Department, x.Name, x.r.Total, x.r.Status, x.r.VoidReason, x.r.PayrollSheetId, x.r.RowVersion)).ToList();
+            select new { r, Name = p == null ? null : p.Name }).ToListAsync();
+        var booked = found.Any(x => x.r.Form == AssetRevaluationService.FormNo) ? await BookingsAsync(found[0].r.CompanyId, found.Count == 1 ? found[0].r.Id : null) : [];
+        return found.OrderByDescending(x => x.r.RecordDate).ThenByDescending(x => x.r.Number, StringComparer.Ordinal)
+        .Select(x => new FormRecordRow(x.r.Id, x.r.Form, x.r.Number, x.r.RecordDate, x.r.PeriodFrom, x.r.PeriodTo, x.r.Department, x.Name, x.r.Total, x.r.Status, x.r.VoidReason, x.r.PayrollSheetId, x.r.RowVersion, booked.GetValueOrDefault(x.r.Id))).ToList();
+    }
+
+    /// <summary>Chứng từ kế toán còn hiệu lực theo ID chứng từ ghi nhận (một chứng từ, hoặc cả công ty).</summary>
+    private async Task<Dictionary<Guid, FormBooking>> BookingsAsync(Guid companyId, Guid? recordId)
+    {
+        var key = recordId?.ToString();
+        var vouchers = await db.Vouchers.AsNoTracking().Where(v => v.CompanyId == companyId && v.SourceSystem == AssetRevaluationService.Source && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed
+            && (key == null || v.SourceId!.StartsWith(key))).Select(v => new { v.Id, v.Number, v.Status, v.SourceId }).ToListAsync();
+        return vouchers.ToDictionary(v => Guid.Parse(SourceKeys.Base(v.SourceId)!), v => new FormBooking(v.Id, v.Number, v.Status));
+    }
 
     public async Task<FormRecordView> GetAsync(SessionContext ctx, Guid id)
     {
@@ -165,6 +180,8 @@ public sealed partial class FormRecordService(HakDbContext db, AssetService asse
             var r = await LoadAsync(ctx, id, rowVersion);
             RequireWrite(ctx, FormCatalog.Get(r.Form));
             if (r.Status == FormRecordStatus.Voided) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chứng từ {r.Number} đã hủy.");
+            if ((await BookingsAsync(ctx.CompanyId, r.Id)).GetValueOrDefault(r.Id) is { } booked)
+                throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chứng từ {r.Number} đang có chứng từ kế toán {booked.Number}; hủy hạch toán trước rồi mới hủy chứng từ này.");
             (r.Status, r.VoidedAt, r.VoidedBy, r.VoidReason) = (FormRecordStatus.Voided, clock.UtcNow, ctx.UserId, reason);
             r.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "form_record.void", "form_record", id.ToString(), new { r.Form, r.Number, reason });
@@ -336,7 +353,7 @@ public sealed partial class FormRecordService(HakDbContext db, AssetService asse
         else if (lines is not null) r.Total = FormCalculator.Total(lines, total[1..]);
     }
 
-    private static (Dictionary<string, string?> Values, List<Dictionary<string, string?>> Lines) Unpack(FormDefinition form, FormRecord r)
+    internal static (Dictionary<string, string?> Values, List<Dictionary<string, string?>> Lines) Unpack(FormDefinition form, FormRecord r)
     {
         static Dictionary<string, string?> Parse(string json) => JsonSerializer.Deserialize<Dictionary<string, string?>>(json) ?? [];
         return (Parse(r.ValuesJson), r.Lines.OrderBy(l => l.LineNo).Select(l =>
@@ -370,7 +387,8 @@ public sealed partial class FormRecordService(HakDbContext db, AssetService asse
 
     private async Task<FormVoucher?> VoucherAsync(SessionContext ctx, FormRecord r)
     {
-        if (r.VoucherId is not { } id) return null;
+        // Biên bản đã hạch toán trong phần mềm thì in số và tài khoản của chính chứng từ đó.
+        if (((await BookingsAsync(ctx.CompanyId, r.Id)).GetValueOrDefault(r.Id)?.VoucherId ?? r.VoucherId) is not { } id) return null;
         var v = await db.Vouchers.AsNoTracking().Include(x => x.Lines).FirstAsync(x => x.Id == id);
         var labels = await RegimeResolver.LabelsAsync(db, ctx.CompanyId, v.PostingDate);
         IReadOnlyList<string> Codes(Side side) => v.Lines.Where(l => l.Side == side).Select(l => labels[l.AccountId].Code).Distinct().Order(StringComparer.Ordinal).ToList();

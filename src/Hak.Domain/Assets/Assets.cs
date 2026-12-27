@@ -113,6 +113,18 @@ public sealed class LongTermAsset
         ? (e.Year * 12 + e.Month) - (ScheduleStartDate.Year * 12 + ScheduleStartDate.Month) + 1
         : ScheduleMonths;
     public int ScheduleMonths => RemainingLifeMonths ?? UsefulLifeMonths;
+
+    /// <summary>Bản sao để tính khấu hao sau một lần đánh giá lại: nguyên giá, hao mòn mới và phần thời gian còn lại. Thẻ gốc không đổi; số đã ghi trước <see cref="ScheduleStartDate"/> của bản sao đã nằm trong hao mòn mới.</summary>
+    public LongTermAsset After(AssetRevaluation r)
+    {
+        var a = (LongTermAsset)MemberwiseClone();
+        (a.OriginalCost, a.OpeningAccumulated, a.ScheduleStartDate) = (r.NewCost, r.NewWear, r.ScheduleStart);
+        a.RemainingLifeMonths = r.RemainingMonths ?? a.RemainingLifeMonths;
+        a.ScheduleEndDate = r.ScheduleEnd ?? a.ScheduleEndDate;
+        a.TotalUnits = r.RemainingUnits ?? a.TotalUnits;
+        a.DecliningFactor = r.DecliningFactor ?? a.DecliningFactor;
+        return a;
+    }
 }
 
 /// <summary>Part of a posted journal line (debit on the asset account) that makes up an asset's cost.</summary>
@@ -271,6 +283,18 @@ public static class DepreciationCalculator
             a.DecliningFactor ?? DefaultDecliningFactor(a.ScheduleMonths), decimals),
         _ => CumulativeTarget(a.ScheduleBase, a.ScheduleMonths, a.ScheduleStartDate, through, a.Proration, decimals),
     };
+
+    /// <summary>Số tháng của lịch còn lại từ ngày <paramref name="from"/>, làm tròn lên tháng; hết lịch thì 0. Chỉ cho đường thẳng và số dư giảm dần.</summary>
+    public static int MonthsLeft(LongTermAsset a, DateOnly from)
+    {
+        if (from <= a.ScheduleStartDate) return a.ScheduleMonths;
+        var (num, den) = Elapsed(a.ScheduleStartDate, from.AddDays(-1), a.Proration);
+        return (int)Math.Max(0, a.ScheduleMonths - num / den);
+    }
+
+    /// <summary>Hệ số số dư giảm dần cho phần lịch còn lại: giữ hệ số đang dùng; không còn dùng được với số tháng còn lại thì lấy hệ số mặc định, cuối cùng là 1 (bằng đường thẳng).</summary>
+    public static decimal FactorFor(LongTermAsset a, int months)
+        => new[] { a.DecliningFactor ?? DefaultDecliningFactor(a.ScheduleMonths), DefaultDecliningFactor(months), 1m }.First(f => DecliningFactorFits(months, f));
 
     /// <summary>Ngày cuối cùng còn khấu hao khi ghi giảm: theo thời gian đến hết ngày trước ngày ghi giảm; theo sản lượng đến hết tháng trước (sản lượng tháng ghi giảm chưa có); còn lại theo chính sách tháng đầu / cuối.</summary>
     public static DateOnly LastDay(LongTermAsset a, DateOnly disposalDate) => a.Method switch

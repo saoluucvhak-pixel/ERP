@@ -80,8 +80,8 @@ public sealed class VoucherFormService(HakDbContext db)
         }
         return new DepreciationForm(from, to, await db.DepreciationRuns.AnyAsync(r => r.CompanyId == ctx.CompanyId && r.Status == DepreciationRunStatus.Active && r.PeriodEnd >= from && r.PeriodEnd <= to), columns,
             Row(oldCost.Values.Sum(), old),
-            Row(curCost.Where(c => !oldCost.ContainsKey(c.Key)).Sum(c => c.Value), diff.Where(d => d.Value > 0)),
-            Row(oldCost.Where(c => !curCost.ContainsKey(c.Key)).Sum(c => c.Value), diff.Where(d => d.Value < 0).Select(d => KeyValuePair.Create(d.Key, -d.Value))),
+            Row(curCost.Sum(c => Math.Max(0, c.Value - oldCost.GetValueOrDefault(c.Key))), diff.Where(d => d.Value > 0)),
+            Row(oldCost.Sum(c => Math.Max(0, c.Value - curCost.GetValueOrDefault(c.Key))), diff.Where(d => d.Value < 0).Select(d => KeyValuePair.Create(d.Key, -d.Value))),
             Row(curCost.Values.Sum(), cur));
     }
 
@@ -108,10 +108,14 @@ public sealed class VoucherFormService(HakDbContext db)
 
     /// <summary>Số khấu hao, phân bổ đã ghi trong khoảng ngày theo từng nơi chịu chi phí; phần cuối của lần ghi giảm tính theo ngày ghi giảm.</summary>
     private async Task<List<Split>> SplitsAsync(Guid companyId, DateOnly from, DateOnly to, AssetClass kind)
-        => await (from sp in db.DepreciationEntrySplits join e in db.DepreciationEntries on sp.EntryId equals e.Id join t in db.LongTermAssets on e.AssetId equals t.Id
+    {
+        var rows = await (from sp in db.DepreciationEntrySplits join e in db.DepreciationEntries on sp.EntryId equals e.Id join t in db.LongTermAssets on e.AssetId equals t.Id
                   let postedOn = e.IsDisposal && t.DisposalDate != null ? t.DisposalDate.Value : e.PeriodEnd
                   where sp.CompanyId == companyId && t.Class == kind && e.VoidedAt == null && postedOn >= @from && postedOn <= to
                   select new Split(t.Id, t.OriginalCost, t.AssetAccountId, sp.ExpenseAccountId, sp.Label, sp.Amount)).AsNoTracking().ToListAsync();
+        var revalued = await Hak.Application.Assets.AssetService.RevaluationsAsync(db, companyId);
+        return rows.Select(r => r with { Cost = r.Cost + revalued[r.AssetId].Where(x => x.Date <= to).Sum(x => x.CostChange) }).ToList();
+    }
 
     private static (DateOnly From, DateOnly To) Month(DateOnly d) { var from = new DateOnly(d.Year, d.Month, 1); return (from, from.AddMonths(1).AddDays(-1)); }
 }

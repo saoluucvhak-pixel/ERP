@@ -38,6 +38,7 @@ interface Candidate { journalLineId: string; voucherNumber: string; postingDate:
 interface Detail {
   asset: { id: string; code: string; name: string; status?: string; method?: string; proration: string; allocationFrequency: string; scheduleStartDate: string; openingAccumulated: string; remainingLifeMonths: number | null }
   sources: { journalLineId: string; voucherNumber: string; postingDate: string; accountCode: string; lineAmount: string; amount: string }[]
+  revaluations?: { date: string; voucherNumber: string; oldCost: string; oldWear: string; newCost: string; newWear: string; scheduleStart: string }[]
   schedule: { periodEnd: string; planned: string; cumulative: string; booked: string | null }[]
 }
 
@@ -200,6 +201,9 @@ export function AssetsView({ kind }: { kind: CardKind }) {
           <table className="grid"><thead><tr><th>Chứng từ</th><th>Ngày</th><th>TK</th><th className="num">Dòng bút toán</th><th className="num">Gán cho tài sản</th></tr></thead>
             <tbody>{detail.sources.map(x => <tr key={x.journalLineId}><td>{x.voucherNumber}</td><td>{formatDate(x.postingDate)}</td><td>{x.accountCode}</td>
               <td className="num">{formatMoney(x.lineAmount)}</td><td className="num">{formatMoney(x.amount)}</td></tr>)}</tbody></table>
+          {!!detail.revaluations?.length && <><h4>Đánh giá lại</h4>
+            <div className="scroll"><table className="grid"><thead><tr><th>Chứng từ</th><th>Ngày</th><th className="num">Nguyên giá cũ</th><th className="num">Nguyên giá mới</th><th className="num">Hao mòn cũ</th><th className="num">Hao mòn mới</th><th>Khấu hao theo giá mới từ</th></tr></thead>
+              <tbody>{detail.revaluations.map(x => <tr key={x.voucherNumber}><td>{x.voucherNumber}</td><td>{formatDate(x.date)}</td><td className="num">{formatMoney(x.oldCost)}</td><td className="num">{formatMoney(x.newCost)}</td><td className="num">{formatMoney(x.oldWear)}</td><td className="num">{formatMoney(x.newWear)}</td><td>{formatDate(x.scheduleStart)}</td></tr>)}</tbody></table></div></>}
           <h4>Kế hoạch khấu hao / phân bổ</h4>
           <table className="grid"><thead><tr><th>Tháng</th><th className="num">Kế hoạch</th><th className="num">Lũy kế</th><th className="num">Đã ghi sổ</th></tr></thead>
             <tbody>{detail.schedule.map(x => <tr key={x.periodEnd}><td>{formatMonth(x.periodEnd)}</td><td className="num">{formatMoney(x.planned)}</td>

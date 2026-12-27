@@ -40,7 +40,9 @@ Danh sách, xem, lập, chốt, hủy, danh mục nhân viên của các mẫu l
 
 Gói lương JSON cũ vẫn nhập được. Trường `details` của từng nhân viên là tùy chọn, chỉ để in đủ cột, không đổi bút toán lương.
 
-## Hạch toán làm ở đợt sau
+## Hạch toán
+
+04-TSCĐ đã làm, xem `2026-12-27-asset-revaluation.md`. 01-BH làm ở đợt sau.
 
 Căn cứ đọc ở bản gốc Thông tư 99, phần tài khoản 157, 412, 511.
 

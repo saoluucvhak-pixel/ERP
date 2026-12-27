@@ -234,7 +234,7 @@
   },
   {
     "no": "04-TSCĐ", "key": "DGTS", "name": "Biên bản đánh giá lại TSCĐ", "area": "asset", "read": "report.view", "write": "asset.manage", "department": true, "voucher": true, "source": true,
-    "note": "Giá trị đang ghi sổ lấy từ thẻ tài sản tại ngày biên bản. Biên bản chỉ ghi kết quả đánh giá: không đổi nguyên giá, hao mòn trên thẻ và không lập bút toán. Không đánh giá lại hao mòn thì để trống cột hao mòn.",
+    "note": "Giá trị đang ghi sổ lấy từ thẻ tài sản tại ngày biên bản. Chốt biên bản xong thì chọn lý do để lập chứng từ kế toán nháp; thẻ chỉ đổi khi chứng từ được ghi sổ. Không đánh giá lại hao mòn thì để trống cột hao mòn.",
     "header": [
       { "key": "decisionNo", "label": "Quyết định số", "type": "text", "required": true },
       { "key": "decisionDate", "label": "Ngày quyết định", "type": "date", "required": true },
