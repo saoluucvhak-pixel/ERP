@@ -117,6 +117,10 @@ function TypeInto([string]$Cmd, [string[]]$Lines, [int]$Seconds = 90) {
     $process = Start-Process cmd.exe -ArgumentList "/c `"`"$(Join-Path $app $Cmd)`"`"" -WorkingDirectory $env:TEMP -PassThru
     Start-Sleep 3
     foreach ($line in $Lines) { & pwsh -NoProfile -File $typer -ProcessId $process.Id -Text $line; if ($LASTEXITCODE) { throw "Không gõ được vào cửa sổ $Cmd" }; Start-Sleep 5; Shot "go-phim" }
+    # Máy chậm: phím cuối gõ trước khi "Press any key" hiện ra thì bị bỏ, cửa sổ đợi mãi. Gõ lại cho tới khi cửa sổ đóng hoặc hết giờ.
+    if ($Lines[-1] -eq "") {
+        for ($waited = 0; $waited -lt $Seconds - 10 -and -not $process.WaitForExit(10000); $waited += 10) { & pwsh -NoProfile -File $typer -ProcessId $process.Id -Text "" }
+    }
     if (-not $process.WaitForExit($Seconds * 1000)) { Shot "cmd-treo"; $process.Kill($true); throw "$Cmd không kết thúc" }
 }
 

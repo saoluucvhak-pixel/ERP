@@ -120,7 +120,20 @@ CREATE DATABASE hak OWNER hak_app ENCODING 'UTF8';
   `hostssl  hak  hak_app  192.168.1.0/24  scram-sha-256`
 - Tường lửa Windows: mở cổng PostgreSQL **chỉ** cho dải LAN.
 
-Mỗi máy trạm:
+### Đã nhập liệu ở SQLite, nay chuyển sang PostgreSQL
+1. Sao lưu, rồi báo mọi người ngừng nhập.
+2. Quản trị → **Nơi lưu dữ liệu**: nhập máy chủ, cổng, tên cơ sở dữ liệu trống, tài khoản, mật khẩu → **Thử kết nối** → **Chuyển sang PostgreSQL**. Đang mở trực tiếp không mật khẩu thì phải bật đăng nhập trước.
+3. Phần mềm so khớp từng bảng rồi tự tắt. Mở lại, đối chiếu bảng cân đối số phát sinh, rồi chạy thử sao lưu (PostgreSQL cần `pg_dump`, xem mục 5).
+4. Dữ liệu SQLite cũ giữ nguyên trong thư mục dữ liệu; chỉ xóa khi đã đối chiếu xong.
+
+Chuyển về SQLite làm ở cùng chỗ; các máy khác phải tắt phần mềm trước. Lựa chọn nằm ở `database.json` trong thư mục dữ liệu, đi cùng `secret.key`; mất `secret.key` thì không mở được mật khẩu PostgreSQL trong tệp này. Máy đã đặt `Hak__Provider` hoặc `Hak__DatabasePath` thì theo biến đó.
+
+### Thêm máy thứ hai trở đi
+1. Ở máy đầu, nếu cần xem ảnh trên mọi máy: tạo một thư mục chia sẻ trống, rồi Quản trị → Nơi lưu dữ liệu → Tệp đính kèm → **Đổi thư mục**.
+2. Cài cùng phiên bản trên máy mới. Lần mở đầu chọn **Nối tới dữ liệu chung**, nhập thông tin PostgreSQL, chọn tệp `secret.key` chép từ thư mục dữ liệu của máy đầu và thư mục tệp đính kèm dùng chung.
+3. Phần mềm tự tắt; mở lại và đăng nhập bằng tài khoản được cấp. Xóa bản chép `secret.key` trung gian (USB, thư mục tạm).
+
+Khai bằng biến môi trường (thay cho màn hình, dùng khi cài hàng loạt), ở mỗi máy trạm:
 
 ```
 setx ConnectionStrings__Hak "Host=<máy chủ>;Port=5432;Database=hak;Username=hak_app;Password=<...>;SslMode=VerifyFull"

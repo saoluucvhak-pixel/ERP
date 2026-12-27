@@ -225,6 +225,7 @@ export const CATALOG: readonly SearchItem[] = [
   setup('mau-bc', 'Mẫu báo cáo, soạn công thức', 'reports', 'nạp mẫu báo cáo; công thức báo cáo; cập nhật mẫu', { intent: { tab: 'defs' } }),
   setup('nhap-xl', 'Nhập từ Excel/CSV', 'import', 'nhập excel; nhập csv; import; nhập danh mục từ tệp'),
   setup('sao-luu', 'Sao lưu, khôi phục (AES-256)', 'admin', 'sao lưu; backup; khôi phục; sao lưu aes-256; sao lưu tự động', { intent: { section: 'backup' }, system: true }),
+  setup('noi-luu', 'Nơi lưu dữ liệu (SQLite, PostgreSQL)', 'admin', 'cơ sở dữ liệu; csdl; sql; sqlite; postgresql; chuyển dữ liệu; máy chủ dữ liệu', { intent: { section: 'database' }, system: true }),
   setup('nguoi-dung', 'Người dùng, phân quyền', 'admin', 'user; tài khoản đăng nhập; vai trò người dùng; quyền; người dùng, quyền, sao lưu', { intent: { section: 'users' }, system: true }),
   setup('cong-ty', 'Công ty', 'admin', 'thêm công ty; thông tin công ty; mã số thuế công ty', { intent: { section: 'companies' }, system: true }),
   setup('cd-xm', 'Khai báo, xác minh chế độ kế toán', 'admin', 'xác minh chế độ', { intent: { section: 'regimes' }, system: true }),

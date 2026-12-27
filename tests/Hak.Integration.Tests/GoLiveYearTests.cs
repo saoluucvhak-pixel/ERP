@@ -248,6 +248,18 @@ public class GoLiveYearTests
             Assert.Equal(balance["280"] + 30 * M, next.Lines.Single(l => l.Code == "280").Value);
             Assert.Equal(issue.Id, (await reports2.PackagesAsync(h.Auditor)).Single(x => x.Id == pack).Issue!.Id);   // bản phát hành đi theo bản sao lưu
             await LedgerInvariants.AssertAsync(copy.Db);
+
+            // ---- Doanh nghiệp lớn lên: chuyển trọn dữ liệu sang loại cơ sở dữ liệu còn lại rồi chuyển về, số liệu không đổi ----
+            using var pg = TestHost.PostgresServer is null ? null : ScratchPostgresDatabase.Create();
+            await using var file1 = new HakDbContext(HakDb.SqliteOptions(Path.Combine(work, "chuyen-1.db")));
+            await using var second = new HakDbContext(pg is null ? HakDb.SqliteOptions(Path.Combine(work, "chuyen-2.db")) : HakDb.PostgresOptions(pg.ConnectionString));
+            var (all, b01) = (await TotalsAsync(copy.Db), next.Lines.Select(l => (l.Code, l.Value)).ToList());
+            await using (var move = await DatabaseMove.StartAsync(copy.Db, audit2, h.AdminId)) await move.CopyToAsync(file1);
+            await using (var move = await DatabaseMove.StartAsync(file1, audit2.ForDatabase(file1), h.AdminId)) await move.CopyToAsync(second);
+            Assert.Equal(all, await TotalsAsync(second));
+            await LedgerInvariants.AssertAsync(second);
+            var reports3 = new ReportService(second, audit2.ForDatabase(second), h.Clock);
+            Assert.Equal(b01, (await reports3.RunAsync(h.Auditor, (await reports3.CurrentTemplateAsync(h.Auditor, "B01-DN"))!.Id, new(2027, 1, 1), new(2027, 12, 31))).Lines.Select(l => (l.Code, l.Value)));
         }
         finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); if (Directory.Exists(work)) Directory.Delete(work, true); }
     }

@@ -21,14 +21,37 @@ public static class SecretProtector
     {
         if (!string.IsNullOrWhiteSpace(configuredBase64)) return Parse(configuredBase64, "Hak:SecretKey");
         if (File.Exists(keyFilePath)) return Parse(File.ReadAllText(keyFilePath), keyFilePath);
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(keyFilePath))!);
         var key = RandomNumberGenerator.GetBytes(32);
+        WriteKey(keyFilePath, key);
+        return key;
+    }
+
+    /// <summary>Đọc nội dung tệp secret.key người dùng đưa vào (máy thứ hai nối tới dữ liệu chung). null = không phải khóa.</summary>
+    public static byte[]? TryParseKey(string? base64)
+    {
+        try { return Convert.FromBase64String((base64 ?? "").Trim()) is { Length: 32 } key ? key : null; }
+        catch (FormatException) { return null; }
+    }
+
+    /// <summary>Thay khóa của máy này bằng khóa dùng chung; khóa cũ đổi tên và giữ lại, không xóa.</summary>
+    public static void ReplaceKey(string keyFilePath, byte[] key)
+    {
+        if (File.Exists(keyFilePath))
+        {
+            if (TryParseKey(File.ReadAllText(keyFilePath)) is { } old && old.AsSpan().SequenceEqual(key)) return;
+            File.Move(keyFilePath, $"{keyFilePath}.cu-{DateTime.Now:yyyyMMddHHmmss}");
+        }
+        WriteKey(keyFilePath, key);
+    }
+
+    private static void WriteKey(string keyFilePath, byte[] key)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(keyFilePath))!);
         // Quyền "chỉ chủ sở hữu" đặt ngay lúc tạo tệp (không có khoảnh khắc tệp mang quyền thừa hưởng), kể cả khi Hak:SecretKeyFile trỏ vào thư mục dùng chung.
         using (var file = OperatingSystem.IsWindows() ? CreateOwnerOnlyWindows(keyFilePath)
                    : new FileStream(keyFilePath, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite }))
         using (var writer = new StreamWriter(file))
             writer.Write(Convert.ToBase64String(key));
-        return key;
     }
 
     /// <summary>Windows: ACL được bảo vệ (không thừa hưởng từ thư mục), chỉ tài khoản đang chạy chương trình có quyền.</summary>
