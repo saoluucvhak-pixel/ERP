@@ -238,11 +238,12 @@ export function ErrorBox({ error }: { error: unknown }) {
   if (error instanceof ApiError)
     return (
       <div className="msg error" role="alert">
-        <strong>{error.code}</strong>: {error.message}
+        {error.message}
         {error.errors.length > 1 && (
           <ul>{error.errors.map((e, i) => <li key={i}>{e.lineNo ? `Dòng ${e.lineNo}: ` : ''}{e.message}</li>)}</ul>
         )}
         <SetupFix code={error.code} />
+        {error.code && <div className="muted" style={{ marginTop: 4, fontSize: 12 }}>Mã lỗi: {error.code}</div>}
       </div>
     )
   return <div className="msg error" role="alert">{String(error)}</div>

@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Rà soát toàn bộ trước phát hành — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — công ty mới chưa khai tài khoản vẫn xem được việc chờ và kế hoạch tiền; ngày sai năm báo rõ lý do; ô vừa gõ không bị xóa khi dữ liệu về muộn; bảng trống và thông báo lỗi dễ đọc hơn. Không migration.
+
+Chi tiết: `docs/audit/2026-12-27-release-review.md`.
+
 ## Đọc XML tờ khai đối chiếu với tệp HTKK thật — 27/12/2026
 
 Đã kiểm bằng bảy tệp thật: 01/GTGT (TT89), 05/KK, 05/QTT kèm 05-1, 03/TNDN kèm 03-1A và 03-2 (TT80). Sửa phiên bản tờ khai, `[C7]`, `[E]`, `[G]`, `[I]`, phụ lục chuyển lỗ, bảng kê một người. Còn `AWAITING_REAL_DATA_VALIDATION`: 05-2, 05-3, 03-3A, 03-8, 05/KK và quyết toán năm theo TT89. 909/909 tích hợp trên SQLite, 174/174 domain; không đổi giao diện, cơ sở dữ liệu. Chưa chạy lại PostgreSQL ở máy thử.
