@@ -45,7 +45,7 @@ public sealed partial class ListSearch
         return s;
     }
 
-    /// <summary>Tách truy vấn thành từ và cụm, nối lại điều kiện số viết có khoảng trắng: "&gt; 500 tr" là "&gt;500tr".</summary>
+    /// <summary>Tách truy vấn thành từ và cụm, nối lại điều kiện số viết có khoảng trắng: "&gt; 500 tr" là "&gt;500tr", "&gt; = 5tr" là "&gt;=5tr".</summary>
     private static List<(string Raw, bool Phrase)> Terms(string text)
     {
         var parts = Tokens().Matches(text).Select(m => m.Groups[1].Success ? (Raw: m.Groups[1].Value, Phrase: true) : (Raw: Symbols(m.Groups[2].Value), Phrase: false)).ToList();
@@ -55,7 +55,7 @@ public sealed partial class ListSearch
             var (raw, phrase) = parts[i];
             if (!phrase)
             {
-                while (i + 1 < parts.Count && !parts[i + 1].Phrase && OnlyOperator().IsMatch(raw) && StartsNumber().IsMatch(parts[i + 1].Raw)) raw += parts[++i].Raw;
+                while (i + 1 < parts.Count && !parts[i + 1].Phrase && OnlyOperator().IsMatch(raw) && (StartsNumber().IsMatch(parts[i + 1].Raw) || OnlyOperator().IsMatch(parts[i + 1].Raw))) raw += parts[++i].Raw;
                 if (i + 1 < parts.Count && !parts[i + 1].Phrase && WithoutUnit().IsMatch(raw) && Exponent(parts[i + 1].Raw) > 0 && LettersOnly().IsMatch(parts[i + 1].Raw)) raw += parts[++i].Raw;
             }
             terms.Add((raw, phrase));

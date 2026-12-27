@@ -102,7 +102,9 @@ export function parseAmount(token: string): AmountCond | null {
   return Array.isArray(r) && r.length === 1 ? r[0] : null
 }
 
-/** Tách truy vấn thành từ và cụm, nối lại điều kiện số viết có khoảng trắng: "> 500 tr" là ">500tr". */
+const OPERATOR_ONLY = /^(?:[<>=]|!=)[<>=!]*-?$/
+
+/** Tách từ và cụm, nối lại điều kiện số viết có khoảng trắng: "> 500 tr" là ">500tr", "> = 5tr" là ">=5tr". Cùng quy tắc với ListSearch.Terms. */
 function terms(q: string): { raw: string; phrase: boolean }[] {
   const parts = [...q.normalize('NFC').matchAll(/"([^"]+)"|(\S+)/g)].map(m => (m[1] ? { raw: m[1], phrase: true }
     : { raw: m[2].replaceAll('≥', '>=').replaceAll('≤', '<=').replaceAll('≠', '!=').replaceAll('<>', '!='), phrase: false }))
@@ -111,7 +113,7 @@ function terms(q: string): { raw: string; phrase: boolean }[] {
     let { raw } = parts[i]
     if (!parts[i].phrase) {
       const next = () => (i + 1 < parts.length && !parts[i + 1].phrase ? parts[i + 1].raw : '')
-      while (/^(?:[<>=]|!=)[<>=!]*-?$/.test(raw) && /^[<>=]*[-+.,]*\d/.test(next())) raw += parts[++i].raw
+      while (OPERATOR_ONLY.test(raw) && (/^[<>=]*[-+.,]*\d/.test(next()) || OPERATOR_ONLY.test(next()))) raw += parts[++i].raw
       if (/^(?:[<>=!]+-?\d[\d.,]*|-?\d[\d.,]*\p{L}*\.\.-?\d[\d.,]*)$/u.test(raw) && /^\p{L}+$/u.test(next()) && (exponent(next()) ?? 0) > 0) raw += parts[++i].raw
     }
     out.push({ raw, phrase: parts[i].phrase })

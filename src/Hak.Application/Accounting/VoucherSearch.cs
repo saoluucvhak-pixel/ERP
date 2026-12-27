@@ -20,7 +20,7 @@ public static class VoucherSearch
     {
         if (!find.HasAmount)
             return (await ordered.Select(v => new { v.Id, v.Number, v.Description }).ToListAsync()).Where(v => find.Matches(v.Number, [v.Description])).Select(v => v.Id).ToList();
-        return (await ordered.Select(v => new { v.Id, v.Number, v.Description, Debits = v.Lines.Where(l => l.Side == EntrySide.Debit).Select(l => l.Amount).ToList() }).AsSplitQuery().ToListAsync())
+        return (await ordered.Select(v => new { v.Id, v.Number, v.Description, Debits = v.Lines.Where(l => l.Side == Hak.Domain.Vouchers.Side.Debit).Select(l => l.Amount).ToList() }).AsSplitQuery().ToListAsync())
             .Where(v => find.Matches(v.Number, [v.Description], v.Debits.Sum(a => a))).Select(v => v.Id).ToList();
     }
 
