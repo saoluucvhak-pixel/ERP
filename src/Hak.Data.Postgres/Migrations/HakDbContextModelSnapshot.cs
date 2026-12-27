@@ -17,7 +17,7 @@ namespace Hak.Data.Postgres.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -3444,6 +3444,183 @@ namespace Hak.Data.Postgres.Migrations
                         .HasDatabaseName("ix_shareholders_company_id_partner_id");
 
                     b.ToTable("shareholders");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Forms.FormRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime?>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmed_at");
+
+                    b.Property<Guid?>("ConfirmedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("confirmed_by");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Department")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("department");
+
+                    b.Property<string>("Form")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("form");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("number");
+
+                    b.Property<Guid?>("PartnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("partner_id");
+
+                    b.Property<Guid?>("PayrollSheetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payroll_sheet_id");
+
+                    b.Property<DateOnly?>("PeriodFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("period_from");
+
+                    b.Property<DateOnly?>("PeriodTo")
+                        .HasColumnType("date")
+                        .HasColumnName("period_to");
+
+                    b.Property<DateOnly>("RecordDate")
+                        .HasColumnType("date")
+                        .HasColumnName("record_date");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("row_version");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<decimal?>("Total")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("total");
+
+                    b.Property<string>("ValuesJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("values_json");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("void_reason");
+
+                    b.Property<DateTime?>("VoidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("voided_at");
+
+                    b.Property<Guid?>("VoidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("voided_by");
+
+                    b.Property<Guid?>("VoucherId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("voucher_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_form_records");
+
+                    b.HasIndex("PartnerId")
+                        .HasDatabaseName("ix_form_records_partner_id");
+
+                    b.HasIndex("PayrollSheetId")
+                        .HasDatabaseName("ix_form_records_payroll_sheet_id");
+
+                    b.HasIndex("VoucherId")
+                        .HasDatabaseName("ix_form_records_voucher_id");
+
+                    b.HasIndex("CompanyId", "RecordDate")
+                        .HasDatabaseName("ix_form_records_company_id_record_date");
+
+                    b.HasIndex("CompanyId", "Form", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_form_records_company_id_form_number");
+
+                    b.ToTable("form_records");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Forms.FormRecordLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AssetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("asset_id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<Guid?>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_no");
+
+                    b.Property<Guid?>("PartnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("partner_id");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<string>("ValuesJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("values_json");
+
+                    b.HasKey("Id")
+                        .HasName("pk_form_record_lines");
+
+                    b.HasIndex("AssetId")
+                        .HasDatabaseName("ix_form_record_lines_asset_id");
+
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_form_record_lines_item_id");
+
+                    b.HasIndex("PartnerId")
+                        .HasDatabaseName("ix_form_record_lines_partner_id");
+
+                    b.HasIndex("RecordId", "LineNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_form_record_lines_record_id_line_no");
+
+                    b.ToTable("form_record_lines");
                 });
 
             modelBuilder.Entity("Hak.Domain.Fx.FxRevaluationRun", b =>
@@ -12758,6 +12935,55 @@ namespace Hak.Data.Postgres.Migrations
                         .HasConstraintName("fk_shareholders_business_partners_partner_id");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Forms.FormRecord", b =>
+                {
+                    b.HasOne("Hak.Domain.Catalog.BusinessPartner", null)
+                        .WithMany()
+                        .HasForeignKey("PartnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_form_records_business_partners_partner_id");
+
+                    b.HasOne("Hak.Domain.Payroll.PayrollSheet", null)
+                        .WithMany()
+                        .HasForeignKey("PayrollSheetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_form_records_payroll_sheets_payroll_sheet_id");
+
+                    b.HasOne("Hak.Domain.Vouchers.Voucher", null)
+                        .WithMany()
+                        .HasForeignKey("VoucherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_form_records_vouchers_voucher_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Forms.FormRecordLine", b =>
+                {
+                    b.HasOne("Hak.Domain.Assets.LongTermAsset", null)
+                        .WithMany()
+                        .HasForeignKey("AssetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_form_record_lines_long_term_assets_asset_id");
+
+                    b.HasOne("Hak.Domain.Inventory.Item", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_form_record_lines_items_item_id");
+
+                    b.HasOne("Hak.Domain.Catalog.BusinessPartner", null)
+                        .WithMany()
+                        .HasForeignKey("PartnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_form_record_lines_business_partners_partner_id");
+
+                    b.HasOne("Hak.Domain.Forms.FormRecord", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_form_record_lines_form_records_record_id");
+                });
+
             modelBuilder.Entity("Hak.Domain.Inventory.CostingPolicy", b =>
                 {
                     b.HasOne("Hak.Domain.Inventory.Warehouse", null)
@@ -14085,6 +14311,11 @@ namespace Hak.Data.Postgres.Migrations
                 });
 
             modelBuilder.Entity("Hak.Domain.Equity.DividendResolution", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Forms.FormRecord", b =>
                 {
                     b.Navigation("Lines");
                 });

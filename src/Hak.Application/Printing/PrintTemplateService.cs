@@ -22,36 +22,36 @@ public static class PrintCatalog
     public const string Payment = "payment";
     public const string Table = "table";
 
-    /// <summary>Mẫu chứng từ Phụ lục I Thông tư 99/2025/TT-BTC, trừ 01-TT, 02-TT (loại cash) và 01-VT, 02-VT (loại stock). Where = null: chưa có số liệu để điền, chỉ in mẫu trống. Nội dung mẫu khai ở web/src/voucherform.ts, mẫu trống ở web/src/blankforms.ts.</summary>
-    public static readonly IReadOnlyList<(string No, string Name, string? Where)> Forms =
+    /// <summary>Mẫu chứng từ Phụ lục I Thông tư 99/2025/TT-BTC, trừ 01-TT, 02-TT (loại cash) và 01-VT, 02-VT (loại stock). Mẫu nào cũng in được cả bản có số liệu và bản trống. Nội dung mẫu khai ở web/src/voucherform.ts, mẫu trống ở web/src/blankforms.ts.</summary>
+    public static readonly IReadOnlyList<(string No, string Name, string Where)> Forms =
     [
         ("01-LĐTL", "Bảng thanh toán tiền lương", "Lương › Bảng lương đã nhận"),
-        ("02-LĐTL", "Bảng thanh toán tiền thưởng", null),
-        ("03-LĐTL", "Bảng thanh toán tiền làm thêm giờ", null),
-        ("04-LĐTL", "Bảng thanh toán tiền thuê ngoài", null),
-        ("05-LĐTL", "Hợp đồng giao khoán", null),
-        ("06-LĐTL", "Biên bản thanh lý (nghiệm thu) hợp đồng giao khoán", null),
+        ("02-LĐTL", "Bảng thanh toán tiền thưởng", "Tiền lương › Thưởng, làm thêm, giao khoán"),
+        ("03-LĐTL", "Bảng thanh toán tiền làm thêm giờ", "Tiền lương › Thưởng, làm thêm, giao khoán"),
+        ("04-LĐTL", "Bảng thanh toán tiền thuê ngoài", "Tiền lương › Thưởng, làm thêm, giao khoán"),
+        ("05-LĐTL", "Hợp đồng giao khoán", "Tiền lương › Thưởng, làm thêm, giao khoán"),
+        ("06-LĐTL", "Biên bản thanh lý (nghiệm thu) hợp đồng giao khoán", "Tiền lương › Thưởng, làm thêm, giao khoán"),
         ("07-LĐTL", "Bảng kê trích nộp các khoản theo lương", "Lương › Bảng lương đã nhận"),
         ("08-LĐTL", "Bảng phân bổ tiền lương và các khoản trích theo lương", "Lương › Bảng lương đã nhận"),
         ("03-VT", "Biên bản kiểm nghiệm vật tư, công cụ, sản phẩm, hàng hóa", "Mua hàng › Kiểm nghiệm"),
-        ("04-VT", "Bảng kê chi tiết vật tư còn lại cuối kỳ", null),
+        ("04-VT", "Bảng kê chi tiết vật tư còn lại cuối kỳ", "Kho › Bảng kê mua hàng, vật tư"),
         ("05-VT", "Biên bản tổng hợp kiểm kê vật tư, công cụ, sản phẩm, hàng hóa", "Kho › Kiểm kê"),
-        ("06-VT", "Bảng kê mua hàng", null),
+        ("06-VT", "Bảng kê mua hàng", "Kho › Bảng kê mua hàng, vật tư"),
         ("07-VT", "Bảng phân bổ nguyên liệu, vật liệu, công cụ, dụng cụ", "Kho › Báo cáo"),
-        ("01-BH", "Bảng thanh toán hàng đại lý, ký gửi", null),
-        ("02-BH", "Thẻ quầy hàng", null),
+        ("01-BH", "Bảng thanh toán hàng đại lý, ký gửi", "Bán hàng › Đại lý, thẻ quầy hàng"),
+        ("02-BH", "Thẻ quầy hàng", "Bán hàng › Đại lý, thẻ quầy hàng"),
         ("03-TT", "Giấy đề nghị tạm ứng", "Tạm ứng"),
         ("04-TT", "Giấy thanh toán tiền tạm ứng", "Tạm ứng"),
         ("05-TT", "Giấy đề nghị thanh toán", "Ngân hàng › Lệnh chi"),
         ("06-TT", "Biên lai thu tiền", "Chứng từ kế toán › Phiếu thu"),
-        ("07-TT", "Bảng kê vàng tiền tệ", null),
+        ("07-TT", "Bảng kê vàng tiền tệ", "Quỹ & Ngân hàng › Kiểm kê ngoại tệ, vàng"),
         ("08a-TT", "Bảng kiểm kê quỹ (dùng cho VNĐ)", "Kiểm kê quỹ"),
-        ("08b-TT", "Bảng kiểm kê quỹ (dùng cho ngoại tệ, vàng tiền tệ)", null),
+        ("08b-TT", "Bảng kiểm kê quỹ (dùng cho ngoại tệ, vàng tiền tệ)", "Quỹ & Ngân hàng › Kiểm kê ngoại tệ, vàng"),
         ("09-TT", "Bảng kê chi tiền", "Chứng từ kế toán › Phiếu chi"),
         ("01-TSCĐ", "Biên bản giao nhận TSCĐ", "Tài sản › Bàn giao"),
         ("02-TSCĐ", "Biên bản thanh lý TSCĐ", "Tài sản › Thẻ đã ghi giảm"),
         ("03-TSCĐ", "Biên bản bàn giao TSCĐ sửa chữa, bảo dưỡng hoặc nâng cấp, cải tạo hoàn thành", "Tài sản › Bảo trì"),
-        ("04-TSCĐ", "Biên bản đánh giá lại TSCĐ", null),
+        ("04-TSCĐ", "Biên bản đánh giá lại TSCĐ", "Tài sản, CCDC › Đánh giá lại TSCĐ"),
         ("05-TSCĐ", "Biên bản tổng hợp kiểm kê tài sản cố định", "Tài sản › Kiểm kê"),
         ("06-TSCĐ", "Bảng tính và phân bổ khấu hao TSCĐ", "Khấu hao, phân bổ"),
     ];
@@ -68,7 +68,7 @@ public static class PrintCatalog
         new("debt", "Đối chiếu công nợ, nhắc nợ quá hạn", "Báo cáo, Bán hàng", "Internal", false, "Bố cục cố định."),
         new("equity", "Vốn góp, cổ tức", "Tài chính › Vốn góp", "Internal", false, "Bố cục cố định."),
         new("assetqr", "Nhãn QR tài sản", "Tài sản", "Internal", false, "Bố cục cố định."),
-        .. Forms.Select(f => new PrintCatalogEntry(f.No, $"Mẫu {f.No} {f.Name}", f.Where ?? "In mẫu trống", "Voucher", true, f.Where is null ? "Chưa có số liệu nguồn, chỉ in mẫu trống để ghi tay." : f.No == "01-LĐTL" ? "Cần quyền xem thông tin nhạy cảm." : "")),
+        .. Forms.Select(f => new PrintCatalogEntry(f.No, $"Mẫu {f.No} {f.Name}", f.Where, "Voucher", true, f.No is "01-LĐTL" or "02-LĐTL" or "03-LĐTL" or "04-LĐTL" or "05-LĐTL" or "06-LĐTL" ? "Cần quyền xem thông tin nhạy cảm." : "")),
     ];
 
     public static PrintCatalogEntry Customizable(string kind) => All.FirstOrDefault(k => k.Kind == kind && k.Customizable)

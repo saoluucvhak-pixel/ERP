@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { goScreen, open } from './lib.mjs'
 
-const SCREENS = ['vouchers', 'cash', 'advances', 'cashcount', 'equity', 'bank', 'fx', 'loans', 'procurement', 'contracts', 'orders', 'services', 'trade', 'arap', 'einvoice', 'discounts', 'paydiscount',
-  'revenue', 'salesapproval', 'stock', 'production', 'assets', 'tools', 'prepaid', 'depreciation', 'assetcycle', 'payroll', 'vat', 'tax', 'reports', 'journal', 'mainledger', 'detailforms', 'dataentries', 'dataaccounts', 'datapartners', 'dataaging', 'datastock', 'datainvoices', 'dataassets', 'dataforms', 'ledger', 'tb', 'periods', 'setup', 'accounts', 'items', 'companybanks', 'import', 'catalog', 'groups', 'specialjournals', 'reconciliation', 'analysis', 'opening', 'admin']
+const SCREENS = ['vouchers', 'cash', 'advances', 'cashcount', 'moneyforms', 'equity', 'bank', 'fx', 'loans', 'procurement', 'contracts', 'orders', 'services', 'trade', 'arap', 'einvoice', 'discounts', 'paydiscount',
+  'revenue', 'salesapproval', 'salesforms', 'stock', 'stockforms', 'production', 'assets', 'tools', 'prepaid', 'depreciation', 'assetcycle', 'assetforms', 'payroll', 'payrollforms', 'vat', 'tax', 'reports', 'journal', 'mainledger', 'detailforms', 'dataentries', 'dataaccounts', 'datapartners', 'dataaging', 'datastock', 'datainvoices', 'dataassets', 'dataforms', 'ledger', 'tb', 'periods', 'setup', 'accounts', 'items', 'companybanks', 'import', 'catalog', 'groups', 'specialjournals', 'reconciliation', 'analysis', 'opening', 'admin']
 
 const TABBED = new Set(['vat', 'tax', 'setup', 'stock', 'reports'])   // màn có các nút chuyển tab cạnh tiêu đề
 

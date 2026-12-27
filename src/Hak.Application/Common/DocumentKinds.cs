@@ -31,6 +31,7 @@ public static class DocumentKinds
         V(VoucherTypes.CashReceipt, "Phiếu thu", "Tiền"), V(VoucherTypes.CashPayment, "Phiếu chi", "Tiền"),
         V(VoucherTypes.BankReceipt, "Giấy báo Có", "Tiền"), V(VoucherTypes.BankPayment, "Giấy báo Nợ", "Tiền"),
         new("UNC", "UNC", "Ủy nhiệm chi (lệnh thanh toán)", "Tiền"), new("TU", "TU", "Đề nghị tạm ứng", "Tiền"), new("KKQ", "KKQ", "Biên bản kiểm kê quỹ", "Tiền"),
+        new("KKNT", "KKNT", "Bảng kiểm kê quỹ ngoại tệ, vàng tiền tệ", "Tiền"), new("BKTT", "BKTT", "Bảng kê vàng tiền tệ", "Tiền"),
         V(VoucherTypes.LoanInterest, "Trích lãi vay", "Tiền"),
         new("CTC", "CTC", "Phương án chia cổ tức, lợi nhuận", "Tiền"),
         // Mua hàng, bán hàng
@@ -46,15 +47,20 @@ public static class DocumentKinds
         new("BBKN", "BBKN", "Biên bản kiểm nghiệm", "Mua hàng"),
         new("TBSS", "TBSS", "Thông báo sai sót hóa đơn điện tử (Mẫu 04/SS-HĐĐT)", "Bán hàng"),
         new("TBRS", "TBRS", "Thông báo của cơ quan thuế về hóa đơn có rủi ro (Mẫu 01/TB-RSĐT)", "Bán hàng"),
+        new("TTDL", "TTDL", "Bảng thanh toán hàng đại lý, ký gửi", "Bán hàng"), new("TQH", "TQH", "Thẻ quầy hàng", "Bán hàng"),
         new("NTDV", "NTDV", "Biên bản nghiệm thu dịch vụ", "Bán hàng"), new("NTDM", "NTDM", "Biên bản nghiệm thu dịch vụ mua", "Mua hàng"),
         // Kho
         new("STK-PN", "PN", "Phiếu nhập kho", "Kho"), new("STK-PX", "PX", "Phiếu xuất kho", "Kho"), new("STK-DC", "DC", "Phiếu điều chuyển kho", "Kho"), new("STK-DP", "DP", "Phiếu đảo (kho)", "Kho"),
         new("PBCP", "PBCP", "Bảng phân bổ chi phí mua hàng", "Kho"),
         V(VoucherTypes.InventoryReceipt, "Chứng từ ghi sổ nhập kho", "Kho"), V(VoucherTypes.InventoryIssue, "Chứng từ ghi sổ xuất kho", "Kho"), V(VoucherTypes.InventoryCosting, "Chứng từ tính giá xuất kho", "Kho"),
+        new("BKVT", "BKVT", "Bảng kê chi tiết vật tư còn lại cuối kỳ", "Kho"), new("BKMH", "BKMH", "Bảng kê mua hàng", "Kho"),
+        // Tiền lương
+        new("CTBL", "CTBL", "Chi tiết bảng thanh toán tiền lương", "Tiền lương"), new("BTTH", "BTTH", "Bảng thanh toán tiền thưởng", "Tiền lương"), new("BTLG", "BTLG", "Bảng thanh toán tiền làm thêm giờ", "Tiền lương"),
+        new("BTTN", "BTTN", "Bảng thanh toán tiền thuê ngoài", "Tiền lương"), new("HDGK", "HDGK", "Hợp đồng giao khoán", "Tiền lương"), new("BBTL", "BBTL", "Biên bản thanh lý hợp đồng giao khoán", "Tiền lương"),
         // Sản xuất
         new("PROD-LSX", "LSX", "Lệnh sản xuất", "Sản xuất"),
         // Tài sản
-        new("AST-DNMS", "DNMS", "Đề nghị mua sắm tài sản", "Tài sản"), new("AST-KKTS", "KKTS", "Phiếu kiểm kê tài sản", "Tài sản"),
+        new("AST-DNMS", "DNMS", "Đề nghị mua sắm tài sản", "Tài sản"), new("AST-KKTS", "KKTS", "Phiếu kiểm kê tài sản", "Tài sản"), new("DGTS", "DGTS", "Biên bản đánh giá lại TSCĐ", "Tài sản"),
         new("AST-YCSC", "YCSC", "Yêu cầu sửa chữa / báo sự cố", "Tài sản"), new("AST-SCTS", "SCTS", "Phiếu thi công sửa chữa", "Tài sản"),
         V(VoucherTypes.Depreciation, "Khấu hao, phân bổ", "Tài sản"), V(VoucherTypes.AssetDisposal, "Ghi giảm tài sản", "Tài sản"),
     ];

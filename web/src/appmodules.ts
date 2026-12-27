@@ -37,10 +37,10 @@ const LANES = { books: 'Chứng từ & Sổ sách', funding: 'Vay, Vốn & Ngo�
 export const MODULES: AppModule[] = [
   { key: 'home', label: 'Tổng quan', icon: '▦', screens: ['home', 'cycles'], title: 'Tổng quan', flow: [], reports: [], catalogs: [] },
   {
-    key: 'money', label: 'Quỹ & Ngân hàng', icon: '💵', screens: ['cash', 'bank', 'advances', 'cashcount'], title: 'NGHIỆP VỤ QUỸ, NGÂN HÀNG',
+    key: 'money', label: 'Quỹ & Ngân hàng', icon: '💵', screens: ['cash', 'bank', 'advances', 'cashcount', 'moneyforms'], title: 'NGHIỆP VỤ QUỸ, NGÂN HÀNG',
     flow: [
       { label: 'Thu tiền', icon: '🧾', screen: 'cash' }, { label: 'Đề nghị chi tiền (từ chấp nhận thanh toán, lương)', icon: '📝', screen: 'bank' }, { label: 'Chi tiền', icon: '💸', screen: 'cash' },
-      { label: 'Lệnh thanh toán ngân hàng', icon: '🏦', screen: 'bank' }, { label: 'Đối chiếu ngân hàng', icon: '✅', screen: 'bank', tab: 'recon' }, { label: 'Tạm ứng, hoàn ứng', icon: '🧳', screen: 'advances' }, { label: 'Kiểm kê quỹ', icon: '🪙', screen: 'cashcount' },
+      { label: 'Lệnh thanh toán ngân hàng', icon: '🏦', screen: 'bank' }, { label: 'Đối chiếu ngân hàng', icon: '✅', screen: 'bank', tab: 'recon' }, { label: 'Tạm ứng, hoàn ứng', icon: '🧳', screen: 'advances' }, { label: 'Kiểm kê quỹ', icon: '🪙', screen: 'cashcount' }, { label: 'Kiểm kê quỹ ngoại tệ, vàng tiền tệ', icon: '🥇', screen: 'moneyforms' },
       { label: 'Thu, chi ngoại tệ', icon: '💱', screen: 'fx' },
     ],
     reports: [{ label: 'Sổ quỹ tiền mặt, sổ tiền gửi', screen: 'ledger' }, { label: 'Tuổi nợ tạm ứng, biên bản kiểm kê quỹ', screen: 'advances' }, { label: 'Dự báo dòng tiền (Tổng quan)', screen: 'home' }, { label: 'Đối chiếu sao kê ngân hàng', screen: 'bank' }],
@@ -57,20 +57,20 @@ export const MODULES: AppModule[] = [
     catalogs: [{ label: 'Nhà cung cấp', screen: 'catalog' }, { label: 'Vật tư, hàng hóa', screen: 'items' }, CAT_SETUP],
   },
   {
-    key: 'sales', label: 'Bán hàng', icon: '🛍️', screens: ['revenue', 'orders', 'trade', 'arap', 'contracts', 'services', 'einvoice', 'discounts', 'paydiscount', 'salesapproval'],
-    groups: [{ label: 'Nghiệp vụ khác', screens: ['einvoice', 'discounts', 'paydiscount', 'salesapproval'] }], title: 'NGHIỆP VỤ BÁN HÀNG',
+    key: 'sales', label: 'Bán hàng', icon: '🛍️', screens: ['revenue', 'orders', 'trade', 'arap', 'contracts', 'services', 'einvoice', 'discounts', 'paydiscount', 'salesapproval', 'salesforms'],
+    groups: [{ label: 'Nghiệp vụ khác', screens: ['einvoice', 'discounts', 'paydiscount', 'salesapproval', 'salesforms'] }], title: 'NGHIỆP VỤ BÁN HÀNG',
     flow: [
       { label: 'Hợp đồng bán', icon: '📑', screen: 'contracts' }, { label: 'Đơn bán, kiểm tra tín dụng', icon: '📝', screen: 'orders' }, { label: 'Lệnh bán hàng', icon: '📋', screen: 'revenue' }, { label: 'Giao hàng, xuất kho', icon: '🚚', screen: 'revenue' },
-      { label: 'Nghiệm thu dịch vụ', icon: '🧾', screen: 'services' }, { label: 'Hóa đơn bán', icon: '📄', screen: 'trade' }, { label: 'Trả hàng, giảm giá (duyệt)', icon: '↩️', screen: 'salesapproval' }, { label: 'Theo dõi phải thu', icon: '🧮', screen: 'arap' }, { label: 'Thu tiền', icon: '💵', screen: 'revenue' }, { label: 'Xóa nợ khó đòi (duyệt)', icon: '🧾', screen: 'salesapproval' },
+      { label: 'Nghiệm thu dịch vụ', icon: '🧾', screen: 'services' }, { label: 'Hóa đơn bán', icon: '📄', screen: 'trade' }, { label: 'Trả hàng, giảm giá (duyệt)', icon: '↩️', screen: 'salesapproval' }, { label: 'Theo dõi phải thu', icon: '🧮', screen: 'arap' }, { label: 'Thu tiền', icon: '💵', screen: 'revenue' }, { label: 'Xóa nợ khó đòi (duyệt)', icon: '🧾', screen: 'salesapproval' }, { label: 'Hàng đại lý, thẻ quầy hàng', icon: '🏪', screen: 'salesforms' },
     ],
     reports: [{ label: 'Tiến độ, lịch thanh toán, chênh lệch giá hợp đồng', screen: 'contracts' }, { label: 'Phân tích tiêu thụ, giá vốn, lãi gộp', screen: 'revenue' }, { label: 'Thu tiền bán hàng', screen: 'revenue' }, { label: 'Thông báo nợ quá hạn', screen: 'revenue' }, { label: 'Công nợ phải thu khách hàng', screen: 'arap' }],
     catalogs: [{ label: 'Khách hàng', screen: 'catalog' }, { label: 'Vật tư, hàng hóa', screen: 'items' }, CAT_SETUP],
   },
   {
-    key: 'stock', label: 'Kho', icon: '📦', screens: ['stock'], title: 'NGHIỆP VỤ KHO',
+    key: 'stock', label: 'Kho', icon: '📦', screens: ['stock', 'stockforms'], title: 'NGHIỆP VỤ KHO',
     flow: [
       { label: 'Nhập kho', icon: '📥', screen: 'stock' }, { label: 'Xuất kho', icon: '📤', screen: 'stock' }, { label: 'Chuyển kho', icon: '🔁', screen: 'stock' },
-      { label: 'Tính giá xuất kho', icon: '🧮', screen: 'stock' }, { label: 'Kiểm kê', icon: '✅', screen: 'stock' },
+      { label: 'Tính giá xuất kho', icon: '🧮', screen: 'stock' }, { label: 'Kiểm kê', icon: '✅', screen: 'stock' }, { label: 'Bảng kê mua hàng, vật tư còn lại', icon: '📋', screen: 'stockforms' },
     ],
     reports: [{ label: 'Sổ chi tiết vật tư hàng hóa (thẻ kho)', screen: 'stock' }, { label: 'Tổng hợp tồn kho', screen: 'stock' }, { label: 'Đối chiếu kho và sổ cái', screen: 'stock' }],
     catalogs: [{ label: 'Kho, vật tư', screen: 'items' }, CAT_SETUP],
@@ -85,20 +85,20 @@ export const MODULES: AppModule[] = [
     catalogs: [{ label: 'Định mức, tổ xưởng', screen: 'production' }, { label: 'Vật tư', screen: 'items' }, CAT_SETUP],
   },
   {
-    key: 'assets', label: 'Tài sản, CCDC', icon: '🏗️', screens: ['assets', 'tools', 'prepaid', 'depreciation', 'assetcycle'], title: 'TÀI SẢN CỐ ĐỊNH, CÔNG CỤ DỤNG CỤ, CHI PHÍ TRẢ TRƯỚC',
+    key: 'assets', label: 'Tài sản, CCDC', icon: '🏗️', screens: ['assets', 'tools', 'prepaid', 'depreciation', 'assetcycle', 'assetforms'], title: 'TÀI SẢN CỐ ĐỊNH, CÔNG CỤ DỤNG CỤ, CHI PHÍ TRẢ TRƯỚC',
     flow: [
       { label: 'Đề nghị mua sắm', icon: '📝', screen: 'assetcycle' }, { label: 'Tài sản cố định', icon: '🏗️', screen: 'assets' }, { label: 'Công cụ dụng cụ', icon: '🧰', screen: 'tools' }, { label: 'Chi phí trả trước', icon: '🗓️', screen: 'prepaid' },
-      { label: 'Khấu hao, phân bổ', icon: '🧮', screen: 'depreciation' }, { label: 'Bàn giao, bảo trì, kiểm kê', icon: '✅', screen: 'assetcycle' },
+      { label: 'Khấu hao, phân bổ', icon: '🧮', screen: 'depreciation' }, { label: 'Bàn giao, bảo trì, kiểm kê', icon: '✅', screen: 'assetcycle' }, { label: 'Đánh giá lại TSCĐ', icon: '⚖️', screen: 'assetforms' },
     ],
     reports: [{ label: 'Sổ tài sản cố định', screen: 'assets' }, { label: 'Sổ công cụ dụng cụ', screen: 'tools' }, { label: 'Sổ chi phí trả trước', screen: 'prepaid' },
       { label: 'Chi phí khấu hao, phân bổ theo bộ phận', screen: 'depreciation' }, { label: 'Đối chiếu thẻ và sổ cái', screen: 'depreciation' }],
     catalogs: [CAT_SETUP],
   },
   {
-    key: 'payroll', label: 'Tiền lương', icon: '👥', screens: ['payroll'], title: 'NGHIỆP VỤ TIỀN LƯƠNG',
+    key: 'payroll', label: 'Tiền lương', icon: '👥', screens: ['payroll', 'payrollforms'], title: 'NGHIỆP VỤ TIỀN LƯƠNG',
     flow: [
       { label: 'Nhận bảng lương', icon: '📥', screen: 'payroll' }, { label: 'Kiểm tra gói dữ liệu', icon: '🔍', screen: 'payroll' }, { label: 'Chứng từ lương', icon: '🗂️', screen: 'vouchers' },
-      { label: 'Hàng chờ trả lương', icon: '⏳', screen: 'payroll' }, { label: 'Trả lương qua ngân hàng', icon: '🏦', screen: 'bank' },
+      { label: 'Hàng chờ trả lương', icon: '⏳', screen: 'payroll' }, { label: 'Trả lương qua ngân hàng', icon: '🏦', screen: 'bank' }, { label: 'Thưởng, làm thêm giờ, thuê ngoài, giao khoán', icon: '📝', screen: 'payrollforms' },
     ],
     reports: [{ label: 'Tổng hợp lương theo nhân viên', screen: 'payroll' }, { label: 'Các bảng lương đã nhập', screen: 'payroll' }],
     catalogs: [{ label: 'Nhân viên', screen: 'catalog' }, CAT_SETUP],

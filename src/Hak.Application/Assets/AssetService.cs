@@ -545,6 +545,10 @@ public sealed class AssetService(HakDbContext db, AccountingEngine engine, Audit
                 with { Status = AssetStatus.Active, DisposalDate = null }).ToList();
     }
 
+    /// <summary>Nguyên giá, hao mòn đang ghi sổ tại một ngày theo ID thẻ; chỉ gồm thẻ có trên sổ ngày đó. Người gọi tự kiểm quyền.</summary>
+    internal async Task<Dictionary<Guid, (decimal Cost, decimal Accumulated)>> ValuesAsync(Guid companyId, DateOnly asOf)
+        => (await OnBooksAsync(companyId, asOf)).Where(x => x.OnBooks).ToDictionary(x => x.Asset.Id, x => (x.Cost, x.Accumulated));
+
     /// <summary>Nguyên giá và hao mòn của từng thẻ đã ghi tăng, tại một ngày. Thẻ không còn (hoặc chưa có) trên sổ ngày đó trả OnBooks = false.</summary>
     private async Task<List<(LongTermAsset Asset, bool OnBooks, decimal Cost, decimal Accumulated)>> OnBooksAsync(Guid companyId, DateOnly asOf)
     {

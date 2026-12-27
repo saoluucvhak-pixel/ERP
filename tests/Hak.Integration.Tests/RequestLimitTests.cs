@@ -86,7 +86,7 @@ public sealed class RequestLimitTests
     {
         using var f = new WebApplicationFactory<Program>().WithWebHostBuilder(b => { b.UseSetting("Hak:Environment", "Test"); b.UseSetting("Hak:DataRoot", Path.Combine(TestHost.Root, $"routes-{Guid.NewGuid():N}")); });
         var large = f.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(e => e.Metadata.GetMetadata<IRequestSizeLimitMetadata>() is not null).Select(e => "/" + e.RoutePattern.RawText!.TrimStart('/')).Order(StringComparer.Ordinal);
-        Assert.Equal(["/api/attachments/{entityType}/{entityId:guid}", "/api/bank-statements", "/api/exchange/journal-vouchers", "/api/import/accounts", "/api/import/assets", "/api/import/group-members", "/api/import/groups",
+        Assert.Equal(["/api/attachments/{entityType}/{entityId:guid}", "/api/bank-statements", "/api/exchange/journal-vouchers", "/api/form-records/", "/api/form-records/{id:guid}", "/api/import/accounts", "/api/import/assets", "/api/import/group-members", "/api/import/groups",
             "/api/import/items", "/api/import/opening-balances", "/api/import/opening-stock", "/api/import/partners", "/api/import/vouchers", "/api/payroll/import", "/api/tax/dossiers/{id:guid}/compare-xml", "/api/vat/einvoices/import"], large);
     }
 }

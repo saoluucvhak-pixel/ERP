@@ -423,6 +423,26 @@ internal static class ImmutabilityTriggers
         yield return "CREATE TRIGGER trg_vat_relief_entries_frozen BEFORE UPDATE ON vat_relief_entries FOR EACH ROW WHEN (OLD.voided_at IS NOT NULL OR NEW.amount IS DISTINCT FROM OLD.amount OR NEW.settled IS DISTINCT FROM OLD.settled OR NEW.kind IS DISTINCT FROM OLD.kind OR NEW.entry_date IS DISTINCT FROM OLD.entry_date) EXECUTE FUNCTION hak_ledger_immutable();";
     }
 
+    /// <summary>Phase 52: chứng từ ghi nhận số liệu không xóa; đã chốt (2) chỉ được hủy, đã hủy (3) không sửa; dòng chỉ sửa khi còn nháp (1).</summary>
+    public static IEnumerable<string> FormRecordStatements()
+    {
+        yield return "CREATE TRIGGER trg_form_records_no_delete BEFORE DELETE ON form_records FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return "CREATE TRIGGER trg_form_records_frozen BEFORE UPDATE ON form_records FOR EACH ROW WHEN (OLD.status = 3 OR (OLD.status = 2 AND (NEW.status <> 3 OR "
+            + string.Join(" OR ", new[] { "form", "number", "record_date", "period_from", "period_to", "department", "partner_id", "payroll_sheet_id", "voucher_id", "values_json", "total", "confirmed_at" }.Select(c => $"NEW.{c} IS DISTINCT FROM OLD.{c}"))
+            + "))) EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return """
+            CREATE OR REPLACE FUNCTION hak_form_record_lines_draft() RETURNS trigger LANGUAGE plpgsql AS $$
+            DECLARE v_status integer;
+            BEGIN
+              SELECT status INTO v_status FROM form_records WHERE id = CASE WHEN TG_OP = 'INSERT' THEN NEW.record_id ELSE OLD.record_id END;
+              IF v_status <> 1 THEN RAISE EXCEPTION 'LEDGER_IMMUTABLE'; END IF;
+              IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+              RETURN NEW;
+            END $$;
+            CREATE TRIGGER trg_form_record_lines_draft_only BEFORE INSERT OR UPDATE OR DELETE ON form_record_lines FOR EACH ROW EXECUTE FUNCTION hak_form_record_lines_draft();
+            """;
+    }
+
     /// <summary>Phase 37 (chuyển chế độ kế toán): số hiệu cũ chỉ thêm; hồ sơ chỉ sửa khi còn là bản nháp (1).</summary>
     public static IEnumerable<string> RegimeStatements()
     {

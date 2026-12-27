@@ -47,6 +47,8 @@ Mỗi mẫu có nút In và Xuất Excel; lưu PDF bằng hộp thoại in. Logo
 | 07-LĐTL Bảng kê trích nộp | Lương | Quỹ lương trích, phần công đoàn cấp trên và để lại |
 | 08-LĐTL Phân bổ tiền lương | Lương | Các khoản khác của TK 334, TK 335 |
 
+Bổ sung cùng ngày: mười hai mẫu dưới đây đã có màn nhập số liệu, xem `2026-12-27-form-records.md`.
+
 Mười hai mẫu chỉ in trống vì phần mềm chưa có dữ liệu nguồn: 02-LĐTL, 03-LĐTL, 04-LĐTL, 05-LĐTL, 06-LĐTL, 04-VT, 06-VT, 01-BH, 02-BH, 07-TT, 08b-TT, 04-TSCĐ.
 
 - 07-VT lấy phiếu xuất đã ghi sổ trong tháng, trừ phiếu đảo và vật tư sản xuất nhập lại kho, không tính hàng trả nhà cung cấp, cộng phần phân bổ công cụ, chi phí trả trước. Dòng chưa tính giá không vào bảng và được báo số dòng. Phần chênh giá hóa đơn mua ghi vào giá vốn sau khi xuất không phải phiếu xuất nên không nằm trong bảng.

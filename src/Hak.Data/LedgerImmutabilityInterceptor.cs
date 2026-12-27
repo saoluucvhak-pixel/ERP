@@ -236,6 +236,28 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                         || entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue) && p.Metadata.Name is not ("VoidedAt" or "VoidedBy" or "VoidReason")))):
                     throw Immutable("Dòng theo dõi thuế được hoàn, miễn giảm chỉ được hủy một lần, không sửa, không xóa; ghi sai thì hủy rồi ghi lại.");
 
+                case Domain.Forms.FormRecord when entry.State == EntityState.Deleted:
+                    throw Immutable("Chứng từ ghi nhận số liệu không được xóa; ghi sai thì hủy kèm lý do.");
+
+                case Domain.Forms.FormRecord fr when entry.State == EntityState.Modified:
+                {
+                    var was = (Domain.Forms.FormRecordStatus)entry.OriginalValues[nameof(fr.Status)]!;
+                    if (was == Domain.Forms.FormRecordStatus.Voided || was == Domain.Forms.FormRecordStatus.Confirmed && (fr.Status != Domain.Forms.FormRecordStatus.Voided
+                            || entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue) && p.Metadata.Name is not ("Status" or "VoidedAt" or "VoidedBy" or "VoidReason" or "RowVersion"))))
+                        throw Immutable("Chứng từ đã chốt chỉ được hủy kèm lý do, không sửa; ghi sai thì hủy rồi lập lại.");
+                    break;
+                }
+
+                case Domain.Forms.FormRecordLine fl when entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted:
+                {
+                    var head = ctx.ChangeTracker.Entries<Domain.Forms.FormRecord>().FirstOrDefault(e => e.Entity.Id == fl.RecordId);
+                    var st = head is null
+                        ? ctx.Set<Domain.Forms.FormRecord>().AsNoTracking().Where(x => x.Id == fl.RecordId).Select(x => (Domain.Forms.FormRecordStatus?)x.Status).FirstOrDefault()
+                        : head.State == EntityState.Added ? null : (Domain.Forms.FormRecordStatus)head.OriginalValues[nameof(Domain.Forms.FormRecord.Status)]!;
+                    if (st is not null && st != Domain.Forms.FormRecordStatus.Draft) throw Immutable("Chỉ sửa được dòng của chứng từ còn là bản nháp.");
+                    break;
+                }
+
                 case Domain.Attachments.FileAttachment when entry.State is EntityState.Modified or EntityState.Deleted:
                     throw Immutable("Tệp đính kèm (ảnh sự cố, ảnh nghiệm thu) là chứng cứ: chỉ thêm, không sửa hoặc xóa.");
 

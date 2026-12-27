@@ -1,0 +1,353 @@
+[
+  {
+    "no": "01-LĐTL", "key": "CTBL", "name": "Chi tiết bảng thanh toán tiền lương", "area": "sheet", "read": "sensitive.view", "write": "data.import", "sensitive": true, "sheet": true,
+    "note": "Ghi thêm hệ số, công, sản phẩm, phụ cấp, tạm ứng kỳ I cho bảng lương đã nhận để in đủ cột mẫu 01-LĐTL. Lương gộp, khấu trừ, thực lĩnh vẫn lấy từ bảng lương đã nhận.",
+    "header": [
+      { "key": "leavePercent", "label": "Nghỉ việc, ngừng việc hưởng (% lương)", "type": "rate" },
+      { "key": "advanceMode", "label": "Tạm ứng kỳ I", "type": "choice", "required": true, "initial": "after", "options": { "after": "Chưa trừ trong thực lĩnh, kỳ II trừ tiếp", "other": "Đã nằm trong khoản khấu trừ khác của bảng lương" } }
+    ],
+    "lines": [
+      { "key": "employee", "label": "Nhân viên", "type": "employee", "required": true, "unique": true },
+      { "key": "grade", "label": "Ngạch bậc, chức vụ", "type": "text", "aliases": ["ngach bac luong hoac cap bac chuc vu", "chuc vu", "cap bac"] },
+      { "key": "coefficient", "label": "Hệ số", "type": "quantity", "aliases": ["he so luong"] },
+      { "key": "pieceQty", "label": "Số sản phẩm", "type": "quantity", "aliases": ["so sp"] },
+      { "key": "pieceAmount", "label": "Lương sản phẩm", "type": "money", "aliases": ["tien luong san pham"] },
+      { "key": "timeDays", "label": "Số công", "type": "quantity", "aliases": ["so cong thoi gian", "ngay cong"] },
+      { "key": "timeAmount", "label": "Lương thời gian", "type": "money", "aliases": ["tien luong thoi gian"] },
+      { "key": "leaveDays", "label": "Công nghỉ hưởng lương", "type": "quantity", "aliases": ["so cong nghi"] },
+      { "key": "leaveAmount", "label": "Tiền nghỉ hưởng lương", "type": "money", "aliases": ["luong nghi viec"] },
+      { "key": "allowance", "label": "Phụ cấp thuộc quỹ lương", "type": "money" },
+      { "key": "otherAllowance", "label": "Phụ cấp khác", "type": "money" },
+      { "key": "advance", "label": "Tạm ứng kỳ I", "type": "money", "aliases": ["tam ung"] },
+      { "key": "earned", "label": "Tổng số", "type": "money", "computed": true }
+    ],
+    "formulas": [{ "set": "earned", "sum": ["pieceAmount", "timeAmount", "leaveAmount", "allowance", "otherAllowance"] }],
+    "total": "#earned"
+  },
+  {
+    "no": "02-LĐTL", "key": "BTTH", "name": "Bảng thanh toán tiền thưởng", "area": "payroll", "read": "sensitive.view", "write": "data.import", "sensitive": true, "period": "Quarter", "department": true,
+    "header": [],
+    "lines": [
+      { "key": "employee", "label": "Nhân viên", "type": "employee", "required": true },
+      { "key": "grade", "label": "Ngạch bậc, chức vụ", "type": "text", "aliases": ["ngach bac luong hoac cap bac chuc vu", "chuc vu", "cap bac"] },
+      { "key": "rating", "label": "Xếp loại thưởng", "type": "text", "aliases": ["xep loai", "loai thuong"] },
+      { "key": "amount", "label": "Số tiền", "type": "money", "required": true, "aliases": ["tien thuong"] },
+      { "key": "note", "label": "Ghi chú", "type": "text" }
+    ],
+    "formulas": [], "total": "#amount"
+  },
+  {
+    "no": "03-LĐTL", "key": "BTLG", "name": "Bảng thanh toán tiền làm thêm giờ", "area": "payroll", "read": "sensitive.view", "write": "data.import", "sensitive": true, "period": "Month", "department": true,
+    "note": "Nhập đủ mức lương cơ sở, ngày công, giờ công, hệ số thì phần mềm tính tiền. Ô nào để trống thì gõ thẳng số ở cột tương ứng của từng dòng. Phần mềm không điền sẵn mức lương hay hệ số theo luật.",
+    "header": [
+      { "key": "baseWage", "label": "Mức lương nhân với hệ số", "type": "money", "hint": "Để trống nếu gõ thẳng tiền lương tháng" },
+      { "key": "standardDays", "label": "Số ngày làm việc trong tháng", "type": "quantity" },
+      { "key": "hoursPerDay", "label": "Số giờ làm việc trong ngày", "type": "quantity" },
+      { "key": "weekdayRate", "label": "Hệ số ngày làm việc (%)", "type": "rate" },
+      { "key": "weekendRate", "label": "Hệ số thứ bảy, chủ nhật (%)", "type": "rate" },
+      { "key": "holidayRate", "label": "Hệ số ngày lễ, tết (%)", "type": "rate" },
+      { "key": "nightRate", "label": "Hệ số buổi đêm (%)", "type": "rate" },
+      { "key": "timeOffRate", "label": "Hệ số nghỉ bù (%)", "type": "rate" }
+    ],
+    "lines": [
+      { "key": "employee", "label": "Nhân viên", "type": "employee", "required": true, "unique": true },
+      { "key": "grade", "label": "Ngạch bậc, chức vụ", "type": "text", "aliases": ["ngach bac luong hoac cap bac chuc vu", "chuc vu", "cap bac"] },
+      { "key": "coefficient", "label": "Hệ số lương", "type": "quantity", "aliases": ["he so"] },
+      { "key": "allowanceCoef", "label": "Hệ số phụ cấp chức vụ", "type": "quantity", "aliases": ["he so phu cap"] },
+      { "key": "totalCoef", "label": "Cộng hệ số", "type": "quantity", "computed": true },
+      { "key": "monthlyWage", "label": "Tiền lương tháng", "type": "money" },
+      { "key": "dailyWage", "label": "Mức lương ngày", "type": "money" },
+      { "key": "hourlyWage", "label": "Mức lương giờ", "type": "money" },
+      { "key": "weekdayHours", "label": "Giờ ngày làm việc", "type": "quantity" },
+      { "key": "weekdayAmount", "label": "Tiền ngày làm việc", "type": "money" },
+      { "key": "weekendHours", "label": "Giờ thứ bảy, chủ nhật", "type": "quantity" },
+      { "key": "weekendAmount", "label": "Tiền thứ bảy, chủ nhật", "type": "money" },
+      { "key": "holidayHours", "label": "Giờ ngày lễ, tết", "type": "quantity" },
+      { "key": "holidayAmount", "label": "Tiền ngày lễ, tết", "type": "money" },
+      { "key": "nightHours", "label": "Giờ buổi đêm", "type": "quantity" },
+      { "key": "nightAmount", "label": "Tiền buổi đêm", "type": "money" },
+      { "key": "total", "label": "Tổng cộng tiền", "type": "money", "computed": true },
+      { "key": "timeOffHours", "label": "Giờ nghỉ bù", "type": "quantity" },
+      { "key": "timeOffAmount", "label": "Tiền nghỉ bù", "type": "money" },
+      { "key": "net", "label": "Thực được thanh toán", "type": "money", "computed": true, "required": true, "notNegative": true }
+    ],
+    "formulas": [
+      { "set": "totalCoef", "sum": ["coefficient", "allowanceCoef"] },
+      { "set": "monthlyWage", "product": ["@baseWage", "totalCoef"] },
+      { "set": "dailyWage", "product": ["monthlyWage"], "divide": "@standardDays" },
+      { "set": "hourlyWage", "product": ["dailyWage"], "divide": "@hoursPerDay" },
+      { "set": "weekdayAmount", "product": ["weekdayHours", "hourlyWage", "@weekdayRate%"] },
+      { "set": "weekendAmount", "product": ["weekendHours", "hourlyWage", "@weekendRate%"] },
+      { "set": "holidayAmount", "product": ["holidayHours", "hourlyWage", "@holidayRate%"] },
+      { "set": "nightAmount", "product": ["nightHours", "hourlyWage", "@nightRate%"] },
+      { "set": "total", "sum": ["weekdayAmount", "weekendAmount", "holidayAmount", "nightAmount"] },
+      { "set": "timeOffAmount", "product": ["timeOffHours", "hourlyWage", "@timeOffRate%"] },
+      { "set": "net", "sum": ["total!", "-timeOffAmount"] }
+    ],
+    "total": "#net"
+  },
+  {
+    "no": "04-LĐTL", "key": "BTTN", "name": "Bảng thanh toán tiền thuê ngoài", "area": "payroll", "read": "sensitive.view", "write": "data.import", "sensitive": true, "period": "Range", "department": true,
+    "note": "Dùng cho thuê nhân công, thuê khoán việc. Thuê khoán gọn thì để trống đơn giá và gõ thẳng thành tiền. Thuế khấu trừ do người lập xác định; có tỷ lệ chung thì nhập ở đầu bảng.",
+    "header": [
+      { "key": "hirer", "label": "Họ và tên người thuê", "type": "text", "required": true },
+      { "key": "purpose", "label": "Đã thuê những công việc sau để", "type": "text" },
+      { "key": "place", "label": "Tại địa điểm", "type": "text" },
+      { "key": "taxRate", "label": "Tỷ lệ thuế khấu trừ (%)", "type": "rate", "hint": "Để trống nếu gõ thuế từng người" },
+      { "key": "attachments", "label": "Số chứng từ kế toán kèm theo", "type": "text" }
+    ],
+    "lines": [
+      { "key": "name", "label": "Họ và tên", "type": "text", "required": true, "aliases": ["ho ten", "ho va ten nguoi duoc thue"] },
+      { "key": "idNo", "label": "CCCD/MST TNCN", "type": "text", "aliases": ["cccd", "mst", "so cccd", "cccd mst tncn cua nguoi duoc thue"] },
+      { "key": "work", "label": "Công việc thuê", "type": "text", "required": true, "aliases": ["noi dung", "noi dung hoac ten cong viec thue"] },
+      { "key": "quantity", "label": "Số công, khối lượng", "type": "quantity", "aliases": ["so cong", "khoi luong", "so cong hoac khoi luong cong viec da lam"] },
+      { "key": "price", "label": "Đơn giá", "type": "price", "aliases": ["don gia thanh toan"] },
+      { "key": "amount", "label": "Thành tiền", "type": "money", "required": true },
+      { "key": "tax", "label": "Thuế khấu trừ", "type": "money", "aliases": ["tien thue khau tru"] },
+      { "key": "net", "label": "Còn được nhận", "type": "money", "computed": true, "notNegative": true, "aliases": ["so tien con lai duoc nhan"] }
+    ],
+    "formulas": [
+      { "set": "amount", "product": ["quantity", "price"] },
+      { "set": "tax", "product": ["amount", "@taxRate%"] },
+      { "set": "net", "sum": ["amount!", "-tax"] }
+    ],
+    "total": "#amount"
+  },
+  {
+    "no": "05-LĐTL", "key": "HDGK", "name": "Hợp đồng giao khoán", "area": "payroll", "read": "sensitive.view", "write": "data.import", "sensitive": true, "department": true, "partner": "Bên nhận khoán (nếu có trong danh mục)",
+    "header": [
+      { "key": "giver", "label": "Bên giao khoán", "type": "person", "required": true },
+      { "key": "taker", "label": "Bên nhận khoán", "type": "person", "required": true },
+      { "key": "method", "label": "Phương thức giao khoán", "type": "note", "required": true },
+      { "key": "conditions", "label": "Điều kiện thực hiện hợp đồng", "type": "note" },
+      { "key": "duration", "label": "Thời gian thực hiện hợp đồng", "type": "note", "required": true },
+      { "key": "others", "label": "Các điều kiện khác", "type": "note" },
+      { "key": "work", "label": "Nội dung công việc khoán", "type": "note", "required": true },
+      { "key": "value", "label": "Số tiền khoán", "type": "money" },
+      { "key": "takerDuties", "label": "Trách nhiệm, quyền lợi, nghĩa vụ của người nhận khoán", "type": "note" },
+      { "key": "giverDuties", "label": "Trách nhiệm, quyền lợi, nghĩa vụ của bên giao khoán", "type": "note" }
+    ],
+    "lines": [], "formulas": [], "total": "@value"
+  },
+  {
+    "no": "06-LĐTL", "key": "BBTL", "name": "Biên bản thanh lý (nghiệm thu) hợp đồng giao khoán", "area": "payroll", "read": "sensitive.view", "write": "data.import", "sensitive": true, "department": true, "partner": "Bên nhận khoán (nếu có trong danh mục)", "from": "05-LĐTL",
+    "header": [
+      { "key": "contractNo", "label": "Hợp đồng số", "type": "text", "required": true },
+      { "key": "contractDate", "label": "Ngày hợp đồng", "type": "date", "required": true },
+      { "key": "giver", "label": "Bên giao khoán", "type": "person", "required": true },
+      { "key": "taker", "label": "Bên nhận khoán", "type": "person", "required": true },
+      { "key": "done", "label": "Nội dung công việc đã được thực hiện", "type": "note", "required": true },
+      { "key": "value", "label": "Giá trị hợp đồng đã thực hiện", "type": "money", "required": true },
+      { "key": "paid", "label": "Bên giao khoán đã thanh toán", "type": "money" },
+      { "key": "takerFine", "label": "Tiền phạt do bên nhận khoán vi phạm", "type": "money" },
+      { "key": "giverFine", "label": "Tiền phạt do bên giao khoán vi phạm", "type": "money" },
+      { "key": "remaining", "label": "Bên giao khoán còn phải thanh toán (số âm: đã trả thừa)", "type": "money", "computed": true },
+      { "key": "conclusion", "label": "Kết luận", "type": "note" }
+    ],
+    "lines": [], "formulas": [{ "set": "@remaining", "sum": ["@value!", "-@paid", "-@takerFine", "@giverFine"] }], "total": "@value"
+  },
+  {
+    "no": "04-VT", "key": "BKVT", "name": "Bảng kê chi tiết vật tư còn lại cuối kỳ", "area": "stock", "read": "report.view|stock.document", "write": "stock.document", "department": true, "departmentLabel": "Bộ phận sử dụng", "departmentRequired": true,
+    "note": "Bảng kê chỉ ghi số lượng. Vật tư nhập lại kho vẫn phải lập phiếu nhập kho ở màn Kho.",
+    "header": [],
+    "lines": [
+      { "key": "item", "label": "Vật tư", "type": "item", "required": true, "unique": true },
+      { "key": "spec", "label": "Quy cách, phẩm chất", "type": "text", "aliases": ["nhan hieu quy cach pham chat"] },
+      { "key": "total", "label": "Tổng", "type": "quantity", "computed": true, "required": true, "aliases": ["so luong", "tong so luong"] },
+      { "key": "keep", "label": "Để lại sử dụng", "type": "quantity" },
+      { "key": "back", "label": "Nhập lại kho", "type": "quantity" }
+    ],
+    "formulas": [{ "set": "total", "sum": ["keep", "back"] }]
+  },
+  {
+    "no": "06-VT", "key": "BKMH", "name": "Bảng kê mua hàng", "area": "stock", "read": "report.view|stock.document", "write": "stock.document", "department": true, "voucher": true,
+    "note": "Dùng khi người bán không phải lập hóa đơn. Thuế GTGT của hàng trong bảng kê không được khấu trừ. Bảng kê không tự nhập kho và không tự ghi sổ.",
+    "header": [
+      { "key": "buyer", "label": "Họ và tên người mua", "type": "text", "required": true },
+      { "key": "note", "label": "Ghi chú", "type": "text" }
+    ],
+    "lines": [
+      { "key": "item", "label": "Vật tư trong danh mục", "type": "item", "aliases": ["ma vat tu", "ma hang", "ma so"] },
+      { "key": "name", "label": "Tên, quy cách, phẩm chất", "type": "text", "required": true, "aliases": ["ten hang", "ten vat tu", "ten quy cach pham chat hang hoa"] },
+      { "key": "address", "label": "Địa chỉ mua hàng", "type": "text", "aliases": ["dia chi", "nguoi ban"] },
+      { "key": "unit", "label": "Đơn vị tính", "type": "text", "aliases": ["dvt"] },
+      { "key": "quantity", "label": "Số lượng", "type": "quantity", "aliases": ["sl"] },
+      { "key": "price", "label": "Đơn giá", "type": "price" },
+      { "key": "amount", "label": "Thành tiền", "type": "money", "required": true }
+    ],
+    "formulas": [{ "set": "amount", "product": ["quantity", "price"] }], "total": "#amount"
+  },
+  {
+    "no": "07-TT", "key": "BKTT", "name": "Bảng kê vàng tiền tệ", "area": "money", "read": "report.view|cash.document", "write": "cash.document", "department": true, "voucher": true, "voucherLabel": "Đính kèm phiếu thu, chi số",
+    "header": [],
+    "lines": [
+      { "key": "name", "label": "Tên, loại, quy cách, phẩm chất", "type": "text", "required": true, "aliases": ["ten", "loai", "ten loai qui cach pham chat"] },
+      { "key": "unit", "label": "Đơn vị tính", "type": "text", "required": true, "aliases": ["dvt"] },
+      { "key": "quantity", "label": "Số lượng", "type": "quantity", "required": true, "aliases": ["sl"] },
+      { "key": "price", "label": "Đơn giá", "type": "price" },
+      { "key": "amount", "label": "Thành tiền", "type": "money", "required": true },
+      { "key": "note", "label": "Ghi chú", "type": "text" }
+    ],
+    "formulas": [{ "set": "amount", "product": ["quantity", "price"] }], "total": "#amount"
+  },
+  {
+    "no": "08b-TT", "key": "KKNT", "name": "Bảng kiểm kê quỹ ngoại tệ, vàng tiền tệ", "area": "money", "read": "report.view|cash.document", "write": "cash.document", "department": true, "source": true,
+    "note": "Mỗi loại ngoại tệ, mỗi loại vàng một bảng. Số dư theo sổ quỹ lấy từ sổ cái tại ngày kiểm kê. Phần mềm chỉ ghi nhận chênh lệch, không tự lập bút toán xử lý.",
+    "header": [
+      { "key": "account", "label": "Tài khoản quỹ", "type": "cashAccount", "required": true, "source": true },
+      { "key": "currency", "label": "Loại ngoại tệ", "type": "currency", "hint": "Để trống nếu là vàng tiền tệ", "source": true },
+      { "key": "rate", "label": "Tỷ giá tính ra VNĐ", "type": "price", "hint": "Bắt buộc khi kiểm kê ngoại tệ" },
+      { "key": "time", "label": "Giờ kiểm kê", "type": "text" },
+      { "key": "accountant", "label": "Đại diện kế toán", "type": "text" },
+      { "key": "treasurer", "label": "Đại diện thủ quỹ", "type": "text" },
+      { "key": "other", "label": "Người tham gia khác", "type": "text" },
+      { "key": "otherOf", "label": "Người tham gia khác đại diện", "type": "text" },
+      { "key": "bookQty", "label": "Sổ quỹ: số nguyên tệ", "type": "quantity", "server": true, "signed": true },
+      { "key": "bookAmount", "label": "Sổ quỹ: VNĐ", "type": "money", "server": true, "signed": true },
+      { "key": "countedQty", "label": "Kiểm kê: số nguyên tệ", "type": "quantity", "computed": true },
+      { "key": "countedAmount", "label": "Kiểm kê: VNĐ", "type": "money", "computed": true },
+      { "key": "diffQty", "label": "Chênh lệch nguyên tệ (sổ trừ kiểm kê)", "type": "quantity", "computed": true },
+      { "key": "diffAmount", "label": "Chênh lệch VNĐ (sổ trừ kiểm kê)", "type": "money", "computed": true },
+      { "key": "surplusReason", "label": "Lý do thừa", "type": "text" },
+      { "key": "shortageReason", "label": "Lý do thiếu", "type": "text" },
+      { "key": "conclusion", "label": "Kết luận sau khi kiểm kê quỹ", "type": "note" }
+    ],
+    "lines": [
+      { "key": "name", "label": "Loại", "type": "text", "required": true, "aliases": ["dien giai", "menh gia loai"] },
+      { "key": "unit", "label": "Đơn vị tính", "type": "text", "aliases": ["dvt"] },
+      { "key": "quantity", "label": "Số lượng", "type": "quantity", "required": true, "aliases": ["so to", "sl"] },
+      { "key": "price", "label": "Mệnh giá, đơn giá", "type": "price", "required": true, "aliases": ["don gia", "menh gia"] },
+      { "key": "foreign", "label": "Thành tiền nguyên tệ", "type": "quantity", "computed": true },
+      { "key": "amount", "label": "Tính ra VNĐ", "type": "money", "computed": true },
+      { "key": "note", "label": "Ghi chú", "type": "text" }
+    ],
+    "formulas": [
+      { "set": "foreign", "product": ["quantity", "price"], "when": "currency" },
+      { "set": "amount", "product": ["quantity", "price", "@rate"], "when": "currency" },
+      { "set": "amount", "product": ["quantity", "price"], "unless": "currency" },
+      { "set": "@countedQty", "sum": ["#foreign!"] },
+      { "set": "@countedAmount", "sum": ["#amount!"] },
+      { "set": "@diffQty", "sum": ["@bookQty!", "-@countedQty!"] },
+      { "set": "@diffAmount", "sum": ["@bookAmount!", "-@countedAmount!"] }
+    ],
+    "total": "@countedAmount"
+  },
+  {
+    "no": "04-TSCĐ", "key": "DGTS", "name": "Biên bản đánh giá lại TSCĐ", "area": "asset", "read": "report.view", "write": "asset.manage", "department": true, "voucher": true, "source": true,
+    "note": "Giá trị đang ghi sổ lấy từ thẻ tài sản tại ngày biên bản. Biên bản chỉ ghi kết quả đánh giá: không đổi nguyên giá, hao mòn trên thẻ và không lập bút toán. Không đánh giá lại hao mòn thì để trống cột hao mòn.",
+    "header": [
+      { "key": "decisionNo", "label": "Quyết định số", "type": "text", "required": true },
+      { "key": "decisionDate", "label": "Ngày quyết định", "type": "date", "required": true },
+      { "key": "decisionOf", "label": "Cơ quan, người ra quyết định", "type": "text", "required": true },
+      { "key": "chair", "label": "Chủ tịch Hội đồng", "type": "person", "required": true },
+      { "key": "member1", "label": "Ủy viên 1", "type": "person" },
+      { "key": "member2", "label": "Ủy viên 2", "type": "person" },
+      { "key": "conclusion", "label": "Kết luận", "type": "note" }
+    ],
+    "lines": [
+      { "key": "asset", "label": "Tài sản", "type": "asset", "required": true, "unique": true },
+      { "key": "bookCost", "label": "Sổ: nguyên giá", "type": "money", "server": true },
+      { "key": "bookWear", "label": "Sổ: hao mòn", "type": "money", "server": true },
+      { "key": "bookLeft", "label": "Sổ: còn lại", "type": "money", "computed": true },
+      { "key": "newCost", "label": "Đánh giá lại: nguyên giá", "type": "money", "required": true, "aliases": ["nguyen gia", "nguyen gia danh gia lai"] },
+      { "key": "newWear", "label": "Đánh giá lại: hao mòn", "type": "money", "aliases": ["hao mon", "hao mon danh gia lai"] },
+      { "key": "newLeft", "label": "Đánh giá lại: còn lại", "type": "money", "computed": true, "notNegative": true },
+      { "key": "diffCost", "label": "Chênh lệch nguyên giá", "type": "money", "computed": true },
+      { "key": "diffWear", "label": "Chênh lệch hao mòn", "type": "money", "computed": true },
+      { "key": "diffLeft", "label": "Chênh lệch còn lại", "type": "money", "computed": true }
+    ],
+    "formulas": [
+      { "set": "bookLeft", "sum": ["bookCost!", "-bookWear!"] },
+      { "set": "newLeft", "sum": ["newCost!", "-newWear!"] },
+      { "set": "diffCost", "sum": ["newCost!", "-bookCost!"] },
+      { "set": "diffWear", "sum": ["newWear!", "-bookWear!"] },
+      { "set": "diffLeft", "sum": ["newLeft!", "-bookLeft!"] }
+    ],
+    "total": "#diffCost"
+  },
+  {
+    "no": "01-BH", "key": "TTDL", "name": "Bảng thanh toán hàng đại lý, ký gửi", "area": "sales", "read": "report.view|invoice.document", "write": "invoice.document", "period": "Month", "voucher": true, "partner": "Bên kia (đại lý hoặc chủ hàng)", "partnerRequired": true, "source": true,
+    "note": "Bảng ghi số liệu hai bên đối chiếu, không tự ghi doanh thu, hoa hồng hay công nợ. Tồn đầu kỳ và nợ kỳ trước lấy từ bảng đã chốt gần nhất với cùng bên.",
+    "header": [
+      { "key": "side", "label": "Công ty là", "type": "choice", "required": true, "initial": "owner", "source": true, "options": { "owner": "Bên có hàng đại lý, ký gửi", "agent": "Bên nhận bán hàng đại lý, ký gửi" } },
+      { "key": "contractNo", "label": "Hợp đồng số", "type": "text", "required": true },
+      { "key": "contractDate", "label": "Ngày hợp đồng", "type": "date", "required": true },
+      { "key": "owner1", "label": "Bên có hàng 1", "type": "person" },
+      { "key": "owner2", "label": "Bên có hàng 2", "type": "person" },
+      { "key": "agent1", "label": "Bên nhận bán 1", "type": "person" },
+      { "key": "agent2", "label": "Bên nhận bán 2", "type": "person" },
+      { "key": "prior", "label": "II. Nợ các kỳ trước", "type": "money" },
+      { "key": "due", "label": "III. Phải thanh toán đến kỳ này", "type": "money", "computed": true },
+      { "key": "commissionRate", "label": "Tỷ lệ hoa hồng (%)", "type": "rate", "hint": "Để trống nếu gõ thẳng tiền hoa hồng" },
+      { "key": "commission", "label": "IV. Hoa hồng", "type": "money" },
+      { "key": "taxPaid", "label": "IV. Thuế nộp hộ", "type": "money" },
+      { "key": "costs", "label": "IV. Chi phí", "type": "money" },
+      { "key": "otherBackName", "label": "IV. Khoản được nhận lại khác: tên", "type": "text" },
+      { "key": "otherBack", "label": "IV. Khoản được nhận lại khác: số tiền", "type": "money" },
+      { "key": "back", "label": "IV. Số tiền được nhận lại", "type": "money", "computed": true },
+      { "key": "cash", "label": "V. Thanh toán tiền mặt", "type": "money" },
+      { "key": "cheque", "label": "V. Thanh toán bằng séc", "type": "money" },
+      { "key": "transfer", "label": "V. Thanh toán chuyển khoản", "type": "money" },
+      { "key": "paid", "label": "V. Số tiền thanh toán kỳ này", "type": "money", "computed": true },
+      { "key": "remaining", "label": "VI. Số tiền nợ lại", "type": "money", "computed": true },
+      { "key": "note", "label": "Ghi chú", "type": "note" }
+    ],
+    "lines": [
+      { "key": "item", "label": "Hàng trong danh mục", "type": "item", "aliases": ["ma hang", "ma vat tu", "ma so"] },
+      { "key": "name", "label": "Tên, quy cách, phẩm chất", "type": "text", "required": true, "aliases": ["ten hang", "ten quy cach pham chat san pham hang hoa"] },
+      { "key": "unit", "label": "Đơn vị tính", "type": "text", "aliases": ["dvt"] },
+      { "key": "opening", "label": "Tồn đầu kỳ", "type": "quantity" },
+      { "key": "received", "label": "Nhận trong kỳ", "type": "quantity" },
+      { "key": "total", "label": "Tổng số", "type": "quantity", "computed": true },
+      { "key": "sold", "label": "Đã bán", "type": "quantity", "aliases": ["so luong ban", "so luong"] },
+      { "key": "price", "label": "Đơn giá", "type": "price" },
+      { "key": "amount", "label": "Thành tiền", "type": "money" },
+      { "key": "closing", "label": "Tồn cuối kỳ", "type": "quantity", "computed": true, "notNegative": true }
+    ],
+    "formulas": [
+      { "set": "total", "sum": ["opening", "received"] },
+      { "set": "amount", "product": ["sold", "price"] },
+      { "set": "closing", "sum": ["total!", "-sold"] },
+      { "set": "@due", "sum": ["@prior", "#amount"] },
+      { "set": "@commission", "product": ["#amount", "@commissionRate%"] },
+      { "set": "@back", "sum": ["@commission", "@taxPaid", "@costs", "@otherBack"] },
+      { "set": "@paid", "sum": ["@cash", "@cheque", "@transfer"] },
+      { "set": "@remaining", "sum": ["@due!", "-@back", "-@paid"] }
+    ],
+    "total": "#amount"
+  },
+  {
+    "no": "02-BH", "key": "TQH", "name": "Thẻ quầy hàng", "area": "sales", "read": "report.view|invoice.document", "write": "invoice.document", "period": "Month", "source": true,
+    "note": "Mỗi thẻ một mặt hàng. Tồn đầu của dòng sau là tồn cuối của dòng trước. Thẻ không tự xuất kho và không tự ghi doanh thu. Tiền bán để trống thì tính theo đơn giá của thẻ.",
+    "header": [
+      { "key": "item", "label": "Hàng trong danh mục", "type": "item", "source": true },
+      { "key": "name", "label": "Tên hàng", "type": "text", "required": true },
+      { "key": "spec", "label": "Quy cách", "type": "text" },
+      { "key": "unit", "label": "Đơn vị tính", "type": "text" },
+      { "key": "price", "label": "Đơn giá", "type": "price" },
+      { "key": "counter", "label": "Quầy hàng", "type": "text", "source": true },
+      { "key": "sheetNo", "label": "Tờ số", "type": "text" }
+    ],
+    "lines": [
+      { "key": "date", "label": "Ngày", "type": "date", "required": true, "aliases": ["ngay thang"] },
+      { "key": "seller", "label": "Người bán hàng", "type": "text", "aliases": ["ten nguoi ban hang"] },
+      { "key": "opening", "label": "Tồn đầu ngày (ca)", "type": "quantity", "aliases": ["ton dau"] },
+      { "key": "fromStock", "label": "Nhập từ kho", "type": "quantity" },
+      { "key": "fromOther", "label": "Nhập khác", "type": "quantity" },
+      { "key": "total", "label": "Cộng tồn và nhập", "type": "quantity", "computed": true },
+      { "key": "sold", "label": "Bán: lượng", "type": "quantity", "aliases": ["luong ban", "xuat ban luong"] },
+      { "key": "soldAmount", "label": "Bán: tiền", "type": "money", "aliases": ["tien ban", "xuat ban tien"] },
+      { "key": "used", "label": "Xuất khác: lượng", "type": "quantity", "aliases": ["luong xuat khac"] },
+      { "key": "usedAmount", "label": "Xuất khác: tiền", "type": "money", "aliases": ["tien xuat khac"] },
+      { "key": "closing", "label": "Tồn cuối ngày (ca)", "type": "quantity", "computed": true, "notNegative": true, "aliases": ["ton cuoi"] }
+    ],
+    "formulas": [
+      { "set": "opening", "carry": "closing" },
+      { "set": "total", "sum": ["opening", "fromStock", "fromOther"] },
+      { "set": "soldAmount", "product": ["sold", "@price"], "keep": true },
+      { "set": "usedAmount", "product": ["used", "@price"], "keep": true },
+      { "set": "closing", "sum": ["total", "-sold", "-used"] }
+    ],
+    "total": "#soldAmount"
+  }
+]

@@ -13,7 +13,7 @@ const names = (items: TabItem[]) => items.map(t => ('group' in t ? `${t.group.la
 
 test('thanh bên theo thứ tự: vận hành hằng ngày, thuế và tổng hợp, danh mục, thiết lập', () => {
   assert.deepEqual(MODULES.map(m => m.label), ['Tổng quan', 'Quỹ & Ngân hàng', 'Mua hàng', 'Bán hàng', 'Kho', 'Sản xuất', 'Tài sản, CCDC', 'Tiền lương', 'Thuế', 'Tổng hợp & Tài chính', 'Bảng dữ liệu', 'Danh mục', 'Thiết lập & Quản trị'])
-  assert.deepEqual(module('money').screens, ['cash', 'bank', 'advances', 'cashcount'])
+  assert.deepEqual(module('money').screens, ['cash', 'bank', 'advances', 'cashcount', 'moneyforms'])
   assert.deepEqual(module('catalogs').screens, ['accounts', 'catalog', 'items', 'companybanks', 'groups', 'import'])
   assert.deepEqual(module('system').screens, ['setup', 'opening', 'admin'])
 })
@@ -45,7 +45,7 @@ test('Thêm nhanh và bảng kiểm khóa sổ dẫn tới đúng phân hệ', (
 test('Mua hàng, Bán hàng: việc chính là tab trực tiếp, việc bổ sung và điều chỉnh vào nút Nghiệp vụ khác', () => {
   const all = () => true
   assert.deepEqual(names(tabStrip(module('purchase'), all)), ['procurement', 'orders', 'trade', 'arap', 'contracts', 'services', 'Nghiệp vụ khác: einvoice, discounts, paydiscount, Phân bổ chi phí mua (ở Kho)'])
-  assert.deepEqual(names(tabStrip(module('sales'), all)), ['revenue', 'orders', 'trade', 'arap', 'contracts', 'services', 'Nghiệp vụ khác: einvoice, discounts, paydiscount, salesapproval'])
+  assert.deepEqual(names(tabStrip(module('sales'), all)), ['revenue', 'orders', 'trade', 'arap', 'contracts', 'services', 'Nghiệp vụ khác: einvoice, discounts, paydiscount, salesapproval, salesforms'])
   assert.deepEqual(names(tabStrip(module('purchase'), () => false)).at(-1), 'Nghiệp vụ khác: einvoice, discounts, paydiscount')
 })
 test('nhóm chỉ còn một màn theo quyền thì hiện thẳng thành tab; không màn nào biến mất khỏi hàng tab', () => {

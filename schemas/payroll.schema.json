@@ -25,6 +25,8 @@
         "period_to": { "$ref": "#/$defs/date" },
         "posting_date": { "$ref": "#/$defs/date" },
         "description": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "leave_percent": { "$ref": "#/$defs/amount", "description": "Tùy chọn: tỷ lệ % lương hưởng khi nghỉ việc, ngừng việc, in ở tiêu đề cột của mẫu 01-LĐTL." },
+        "advance_in_other_deduction": { "enum": ["true", "false"], "description": "Tùy chọn: \"true\" khi tạm ứng kỳ I (details.advance) đã nằm trong deductions.other; mặc định \"false\", kỳ II trừ tiếp." },
         "employees": { "type": "array", "minItems": 1, "maxItems": 20000, "items": { "$ref": "#/$defs/employee" } }
       }
     },
@@ -83,6 +85,24 @@
             "health_insurance": { "$ref": "#/$defs/amount" },
             "unemployment_insurance": { "$ref": "#/$defs/amount" },
             "union_fee": { "$ref": "#/$defs/amount" }
+          }
+        },
+        "details": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Tùy chọn: số liệu để in đủ cột mẫu 01-LĐTL, không ảnh hưởng hạch toán. Có bất kỳ khoản tiền nào ngoài advance thì tổng các khoản phải bằng gross.",
+          "properties": {
+            "grade": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "coefficient": { "$ref": "#/$defs/amount" },
+            "piece_quantity": { "$ref": "#/$defs/amount" },
+            "piece_amount": { "$ref": "#/$defs/amount" },
+            "time_days": { "$ref": "#/$defs/amount" },
+            "time_amount": { "$ref": "#/$defs/amount" },
+            "leave_days": { "$ref": "#/$defs/amount" },
+            "leave_amount": { "$ref": "#/$defs/amount" },
+            "allowance": { "$ref": "#/$defs/amount" },
+            "other_allowance": { "$ref": "#/$defs/amount" },
+            "advance": { "$ref": "#/$defs/amount" }
           }
         }
       }
