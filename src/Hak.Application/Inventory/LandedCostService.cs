@@ -46,20 +46,36 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
 
     // ------------------------------------------------------------------ nguồn và phiếu nhập để chọn
 
-    /// <summary>Các dòng Nợ đã ghi sổ của một tài khoản chi phí còn tiền chưa phân bổ.</summary>
+    /// <summary>Số dòng tối đa trả cho màn chọn nguồn chi phí và phiếu nhập. Với nguồn chi phí, đếm trên các dòng còn chọn được, không phải trên mọi dòng.</summary>
+    public const int OptionLimit = 500;
+
+    /// <summary>
+    /// Các dòng Nợ đã ghi sổ của một tài khoản chi phí còn tiền chưa phân bổ và chưa là nguyên giá tài sản. Hai điều kiện này áp trước giới hạn: đọc theo lô
+    /// có thứ tự ổn định đến khi đủ <see cref="OptionLimit"/> dòng chọn được hoặc hết dữ liệu.
+    /// </summary>
     public async Task<IReadOnlyList<LandedCostSourceOption>> SourceOptionsAsync(SessionContext ctx, Guid accountId, DateOnly first, DateOnly last)
     {
         ctx.Require(Permissions.VoucherView);
-        var rows = await (from l in db.JournalLines.AsNoTracking() join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id join a in db.Accounts on l.AccountId equals a.Id
-                          where l.CompanyId == ctx.CompanyId && l.AccountId == accountId && l.Side == Side.Debit && v.Status == VoucherStatus.Posted && v.ReversesVoucherId == null && v.SourceSystem != Source
-                                && v.PostingDate >= first && v.PostingDate <= last && a.CashKind == CashKind.None && a.OpenItemNature == OpenItemNature.None
-                          orderby v.PostingDate descending, v.Number descending, l.LineNo
-                          select new { l.Id, VoucherId = v.Id, v.Number, v.PostingDate, a.Code, l.PartnerId, Text = l.Description ?? v.Description, l.Amount }).Take(500).ToListAsync();
-        var used = await UsedAsync(ctx.CompanyId, rows.Select(r => r.Id).ToList());
-        var assets = await AssetLinesAsync(rows.Select(r => r.Id).ToList());
-        var names = await PartnerNamesAsync(rows.Select(r => r.PartnerId));
-        return rows.Where(r => !assets.Contains(r.Id)).Select(r => new LandedCostSourceOption(r.Id, r.VoucherId, r.Number, r.PostingDate, r.Code, r.PartnerId is { } p ? names.GetValueOrDefault(p) : null, r.Text, r.Amount,
-            used.GetValueOrDefault(r.Id), r.Amount - used.GetValueOrDefault(r.Id))).Where(r => r.Remaining > 0).ToList();
+        var query = from l in db.JournalLines.AsNoTracking() join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id join a in db.Accounts on l.AccountId equals a.Id
+                    where l.CompanyId == ctx.CompanyId && l.AccountId == accountId && l.Side == Side.Debit && v.Status == VoucherStatus.Posted && v.ReversesVoucherId == null && v.SourceSystem != Source
+                          && v.PostingDate >= first && v.PostingDate <= last && a.CashKind == CashKind.None && a.OpenItemNature == OpenItemNature.None
+                    orderby v.PostingDate descending, v.Number descending, l.LineNo, l.Id
+                    select new { l.Id, VoucherId = v.Id, v.Number, v.PostingDate, a.Code, l.PartnerId, Text = l.Description ?? v.Description, l.Amount };
+        var result = new List<LandedCostSourceOption>();
+        const int batch = OptionLimit;
+        for (var offset = 0; result.Count < OptionLimit; offset += batch)
+        {
+            var rows = await query.Skip(offset).Take(batch).ToListAsync();
+            if (rows.Count == 0) break;
+            var used = await UsedAsync(ctx.CompanyId, rows.Select(r => r.Id).ToList());
+            var assets = await AssetLinesAsync(rows.Select(r => r.Id).ToList());
+            var open = rows.Where(r => !assets.Contains(r.Id) && r.Amount - used.GetValueOrDefault(r.Id) > 0).ToList();
+            var names = await PartnerNamesAsync(open.Select(r => r.PartnerId));
+            result.AddRange(open.Select(r => new LandedCostSourceOption(r.Id, r.VoucherId, r.Number, r.PostingDate, r.Code, r.PartnerId is { } p ? names.GetValueOrDefault(p) : null, r.Text, r.Amount,
+                used.GetValueOrDefault(r.Id), r.Amount - used.GetValueOrDefault(r.Id))));
+            if (rows.Count < batch) break;
+        }
+        return result.Count > OptionLimit ? result.GetRange(0, OptionLimit) : result;
     }
 
     /// <summary>Dòng phiếu nhập mua đã ghi sổ. Không đưa vào: phiếu hàng bán trả lại, thành phẩm sản xuất, tồn đầu kỳ (không có nhà cung cấp).</summary>
@@ -67,7 +83,7 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
     {
         ctx.Require(Permissions.VoucherView);
         var rows = await PurchaseLines(ctx.CompanyId).Where(x => x.Doc.PostingDate >= first && x.Doc.PostingDate <= last)
-            .OrderByDescending(x => x.Doc.PostingDate).ThenByDescending(x => x.Doc.Number).ThenBy(x => x.Line.LineNo).Take(500).ToListAsync();
+            .OrderByDescending(x => x.Doc.PostingDate).ThenByDescending(x => x.Doc.Number).ThenBy(x => x.Line.LineNo).ThenBy(x => x.Line.Id).Take(OptionLimit).ToListAsync();
         var values = await ValuesAsync(ctx.CompanyId, rows);
         var names = await PartnerNamesAsync(rows.Select(r => r.Doc.PartnerId));
         return rows.Select(r => new LandedCostReceiptOption(r.Doc.Id, r.Doc.Number, r.Doc.PostingDate, r.Line.LineNo, r.Item.Code, r.Item.Name, r.Item.Unit, r.Warehouse.Code, r.Doc.PartnerId is { } p ? names.GetValueOrDefault(p) : null, r.Line.Quantity, values[r.Line.Id])).ToList();
