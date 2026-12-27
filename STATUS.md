@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Sửa sẵn trước đợt rà soát phát hành — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — đếm việc chờ của Phê duyệt bán hàng, Hóa đơn điện tử, Chiết khấu thương mại; mã sai trên đường dẫn trả 400 thay vì 500; nâng EF Core 10.0.16 và JsonSchema.Net 9.7.3. Không migration.
+
+Chi tiết: `docs/audit/2026-12-27-pre-release-fixes.md`.
+
 ## Sổ nhật ký đặc biệt theo mẫu S03a1 đến S03a4 — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — Sổ thu tiền, chi tiền, mua hàng, bán hàng trên màn hình, bản in, Excel. Trả hàng mua và đảo hóa đơn về đúng sổ của chứng từ gốc. Không migration, không quyền mới. 906/906 tích hợp trên SQLite và 160/160 E2E chạy trước khi đổi cách ghi phí ở sổ thu, chi; sau khi đổi chạy lại 176/176 domain, 321/321 frontend, lint 0, các ca của sổ trên SQLite, PostgreSQL và trình duyệt. Sau khi hòa `main` có PR 148 (ô tìm mở đúng sổ theo mẫu): 335/335 frontend, lint 0, các ca E2E liên quan đạt. Bộ đầy đủ của bản cuối do GitHub chạy.

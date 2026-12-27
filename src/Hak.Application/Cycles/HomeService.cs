@@ -10,6 +10,7 @@ using Hak.Domain.Cycles;
 using Hak.Domain.Inventory;
 using Hak.Domain.Production;
 using Hak.Domain.Security;
+using Hak.Domain.Tax;
 using Hak.Domain.Trade;
 using Hak.Domain.Vouchers;
 using Microsoft.EntityFrameworkCore;
@@ -40,6 +41,7 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
         ["payroll"] = Permissions.ReportView, ["cash"] = Permissions.VoucherView, ["bank"] = Permissions.VoucherView,
         ["assets"] = Permissions.ReportView, ["production"] = Permissions.ReportView, ["loans"] = Permissions.ReportView,
         ["vouchers"] = Permissions.VoucherView,
+        ["einvoice"] = Permissions.ReportView, ["salesapproval"] = Permissions.ReportView, ["discounts"] = Permissions.ReportView,
     };
 
     /// <summary>Xem được màn: có quyền xem của màn, hoặc có quyền phiếu kho đối với màn Kho (thủ kho không cần quyền xem chứng từ).</summary>
@@ -98,6 +100,33 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
         {
             var k = kind; var word = k == InvoiceKind.Sales ? "bán" : "mua";
             await Add("trade", async () => { var n = await db.CommercialInvoices.CountAsync(i => i.CompanyId == cid && i.Kind == k && i.Status == InvoiceStatus.Draft); return (n, $"{n} hóa đơn {word} nháp chờ ghi sổ"); }, k);
+        }
+        // Ba màn dưới đây nằm trong "Nghiệp vụ khác" nên càng cần số đếm: không mở ra thì không biết có việc đang chờ.
+        await Add("einvoice", async () =>
+        {
+            var docs = await db.EInvoiceDocuments.CountAsync(d => d.CompanyId == cid && (d.Status == EInvoiceDocStatus.Issuing || d.Status == EInvoiceDocStatus.Rejected || d.PostError != null));
+            var notices = await db.EInvoiceErrorNotices.CountAsync(x => x.CompanyId == cid && (x.Status == ErrorNoticeStatus.Draft || x.Status == ErrorNoticeStatus.Rejected));
+            var risks = await db.EInvoiceRiskNotices.CountAsync(x => x.CompanyId == cid && x.Status == RiskNoticeStatus.Received);
+            return (docs + notices + risks, Join((docs, "hóa đơn điện tử đang chờ kết quả hoặc bị lỗi"), (notices, "thông báo sai sót chưa gửi hoặc bị từ chối"), (risks, "thông báo của cơ quan thuế chưa phản hồi")));
+        }, InvoiceKind.Sales);
+        await Add("salesapproval", async () =>
+        {
+            var adjustments = await db.AdjustmentRequests.CountAsync(r => r.CompanyId == cid && r.Status == ApprovalStatus.Requested);
+            var writeOffs = await db.DebtWriteOffs.CountAsync(w => w.CompanyId == cid && w.Status == ApprovalStatus.Requested);
+            // Chứng từ xóa nợ đã hủy hoặc đảo thì phiếu xóa nợ lại chờ lập chứng từ, giống cột trạng thái trên màn.
+            var toBook = await db.DebtWriteOffs.CountAsync(w => w.CompanyId == cid && w.Status == ApprovalStatus.Approved
+                && !db.Vouchers.Any(v => v.Id == w.VoucherId && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed));
+            return (adjustments + writeOffs + toBook, Join((adjustments, "yêu cầu trả hàng, giảm giá chờ duyệt"), (writeOffs, "phiếu xóa nợ chờ duyệt"), (toBook, "phiếu xóa nợ đã duyệt chưa lập chứng từ")));
+        });
+        foreach (var kind in new[] { InvoiceKind.Sales, InvoiceKind.Purchase })
+        {
+            var k = kind;
+            await Add("discounts", async () =>
+            {
+                var n = await db.DiscountAgreements.CountAsync(a => a.CompanyId == cid && a.Kind == k && a.IsActive && a.ToDate < today
+                    && !db.DiscountAgreementRuns.Any(r => r.AgreementId == a.Id && r.VoidedAt == null && r.ParentRunId == null));
+                return (n, $"{n} thỏa thuận chiết khấu đã hết hạn, chưa quyết toán");
+            }, k);
         }
         await Add("stock", async () => { var n = await db.StockDocuments.CountAsync(d => d.CompanyId == cid && d.Status == StockDocumentStatus.Draft); return (n, $"{n} phiếu kho nháp chờ ghi sổ"); });
         await Add("payroll", async () => { var n = (await payroll.QueueAsync(ctx, today)).Count(r => r.PaymentOrderNumber == null); return (n, $"{n} khoản lương chưa có lệnh thanh toán"); });
