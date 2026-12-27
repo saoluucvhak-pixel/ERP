@@ -37,7 +37,7 @@ API: `GET /api/reconciliation` (mỗi mục tối đa 100 dòng đầu), `GET /a
 - Mục mới thêm ở `ReconciliationCenterService`, gọi lại hàm đối chiếu của phân hệ, không tính số bằng công thức thứ hai.
 - Mỗi dòng lệch phải có `ReconcileTarget` mở được; `web/src/reconcile.test.ts` kiểm màn đích có thật.
 - Thêm mục phải có ca gây lệch, đúng số tiền, và ca sạch không báo gì (`Reconcile_*`, chạy cả hai loại CSDL).
-- Gộp `main` 27/12/2026: phân hệ "Bảng dữ liệu" giữ riêng, Sổ Cái nằm trong nhóm "Nhật ký, Sổ Cái".
+- Gộp `main` 27/12/2026: phân hệ "Bảng dữ liệu" giữ riêng, Sổ Cái nằm trong nhóm "Sổ kế toán".
 
 ## Kiểm thử
 
