@@ -64,4 +64,12 @@ Sổ chi tiết theo mẫu → S52-DN: bảng chi phí chưa bàn giao theo năm
 
 ## Kiểm tra
 
-@@KQ@@
+| Bộ kiểm thử | Kết quả |
+|---|---|
+| Test lõi | 216/216 |
+| Tích hợp trên SQLite | 1.052/1.052 |
+| Tích hợp trên PostgreSQL 16 | 1.052/1.052 |
+| Giao diện (`npm test`) | 427/427, lint 0 cảnh báo, bản dựng đạt |
+| E2E trên trình duyệt | 224/224 |
+
+Test mới: `NativePayrollTests`, `PayrollTests.Native.cs`, `ConstructionHandoverTests`, `TaxAppendixTests`, `payrollrun.test.ts`, `payrollcalc.e2e.mjs`. Migration được thử nâng, hạ, nâng lại trên cả hai loại cơ sở dữ liệu.

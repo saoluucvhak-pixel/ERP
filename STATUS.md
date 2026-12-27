@@ -2,7 +2,7 @@
 
 ## Lương trên HAK, giảm trừ TNCN, bàn giao công trình XDCB — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — lập và tính bảng lương ngay trên phần mềm (tham số bảo hiểm theo ngày hiệu lực, hồ sơ lương, công, làm thêm giờ, thuế TNCN); chứng từ lương tách nhân công trực tiếp, phân xưởng, công trình và trừ tạm ứng theo từng người; giảm trừ từ thiện, hưu trí tự nguyện vào quyết toán TNCN; bàn giao công trình 241 thành thẻ tài sản. Migration `Phase55NativePayroll` (SQLite và PostgreSQL), không quyền mới. @@KQS@@
+`AWAITING_REAL_DATA_VALIDATION` — lập và tính bảng lương ngay trên phần mềm (tham số bảo hiểm theo ngày hiệu lực, hồ sơ lương, công, làm thêm giờ, thuế TNCN); chứng từ lương tách nhân công trực tiếp, phân xưởng, công trình và trừ tạm ứng theo từng người; giảm trừ từ thiện, hưu trí tự nguyện vào quyết toán TNCN; bàn giao công trình 241 thành thẻ tài sản. Migration `Phase55NativePayroll` (SQLite và PostgreSQL), không quyền mới. Test: 216/216 lõi, 1.052/1.052 trên SQLite và trên PostgreSQL (có thử nâng, hạ, nâng lại phiên bản), 427/427 giao diện, 224/224 E2E.
 
 Chi tiết: `docs/audit/2026-12-27-payroll-pit-construction.md`.
 
