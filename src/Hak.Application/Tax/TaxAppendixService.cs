@@ -126,7 +126,7 @@ public sealed partial class TaxAppendixService(HakDbContext db, IClock clock, Ta
         foreach (var (s, index) in v.Sections.Select((s, i) => (s, i)).Where(p => p.s.Columns.Count > 0))
         {
             var codes = s.Columns.Select(c => TaxCodes.Normalize(c.Code)).ToHashSet(StringComparer.Ordinal);
-            // Mỗi phần của bảng kê dùng bộ mã cột riêng; riêng 03-2 hai phần cùng cột thì tệp không cho biết dòng thuộc phần nào nên so với phần đầu.
+            // Mỗi phần của bảng kê dùng bộ mã cột riêng; hai phần cùng cột (03-2) mà bảng ánh xạ không chỉ rõ phần thì so với phần đầu.
             var mine = pending.Where(r => r.Section is { } n ? n == index : r.Cells.Keys.Count(codes.Contains) * 2 > r.Cells.Count).ToList();
             pending.RemoveAll(mine.Contains);
             var theirs = mine.GroupBy(r => RowKey(a, s, c => r.Cells.GetValueOrDefault(TaxCodes.Normalize(c)))).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
@@ -141,6 +141,9 @@ public sealed partial class TaxAppendixService(HakDbContext db, IClock clock, Ta
                     Check(g.Key, c.Code, c.Label, g.First()[c.Code] is { } own ? Convert.ToDecimal(own, CultureInfo.InvariantCulture) : null, file);
                 }
             }
+            // Mẫu chuyển lỗ in sẵn đủ năm năm: năm không có số nào trong tệp không phải dòng lệch.
+            if (s.Columns.Any(c => c.Source == "YEAR"))
+                foreach (var k in theirs.Where(t => t.Value.All(r => s.Columns.Where(c => c.Kind == "money").All(c => r.Cells.GetValueOrDefault(TaxCodes.Normalize(c.Code)) is not { } n || (decimal.TryParse(n, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) && amount == 0)))).Select(t => t.Key).ToList()) theirs.Remove(k);
             foreach (var k in theirs.Keys) warnings.Add($"Dòng {(k == "" ? "không có mã số thuế và tên" : k)} chỉ có trong tệp.");
         }
         if (pending.Count > 0) warnings.Add($"{pending.Count} dòng trong tệp dùng tên thẻ khác mã cột của mẫu nên chưa so được.");
