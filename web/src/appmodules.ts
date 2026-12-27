@@ -95,9 +95,9 @@ export const MODULES: AppModule[] = [
     catalogs: [CAT_SETUP],
   },
   {
-    key: 'payroll', label: 'Tiền lương', icon: '👥', screens: ['payroll', 'payrollforms'], title: 'NGHIỆP VỤ TIỀN LƯƠNG',
+    key: 'payroll', label: 'Tiền lương', icon: '👥', screens: ['payroll', 'payrollcalc', 'payrollforms'], title: 'NGHIỆP VỤ TIỀN LƯƠNG',
     flow: [
-      { label: 'Nhận bảng lương', icon: '📥', screen: 'payroll' }, { label: 'Kiểm tra gói dữ liệu', icon: '🔍', screen: 'payroll' }, { label: 'Chứng từ lương', icon: '🗂️', screen: 'vouchers' },
+      { label: 'Lập bảng lương', icon: '🧮', screen: 'payrollcalc' }, { label: 'Nhận bảng lương', icon: '📥', screen: 'payroll' }, { label: 'Kiểm tra gói dữ liệu', icon: '🔍', screen: 'payroll' }, { label: 'Chứng từ lương', icon: '🗂️', screen: 'vouchers' },
       { label: 'Hàng chờ trả lương', icon: '⏳', screen: 'payroll' }, { label: 'Trả lương qua ngân hàng', icon: '🏦', screen: 'bank' }, { label: 'Thưởng, làm thêm giờ, thuê ngoài, giao khoán', icon: '📝', screen: 'payrollforms' },
     ],
     reports: [{ label: 'Tổng hợp lương theo nhân viên', screen: 'payroll' }, { label: 'Các bảng lương đã nhập', screen: 'payroll' }],

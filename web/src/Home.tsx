@@ -28,6 +28,7 @@ const TILE: Record<string, { icon: string; color: string; desc: string }> = {
   cashcount: { icon: '🪙', color: '#1a7f37', desc: 'Đếm quỹ theo mệnh giá, chênh lệch, biên bản' },
   moneyforms: { icon: '🥇', color: '#1a7f37', desc: 'Kiểm kê quỹ ngoại tệ 08b-TT, bảng kê vàng tiền tệ 07-TT' },
   stockforms: { icon: '📋', color: '#b4531a', desc: 'Bảng kê mua hàng 06-VT, vật tư còn lại cuối kỳ 04-VT' },
+  payrollcalc: { icon: '🧮', color: '#c23b6b', desc: 'Tính công, làm thêm giờ, bảo hiểm, thuế TNCN ngay trên phần mềm' },
   payrollforms: { icon: '📝', color: '#c23b6b', desc: 'Mẫu 02 đến 06-LĐTL: thưởng, làm thêm giờ, thuê ngoài, giao khoán' },
   assetforms: { icon: '⚖️', color: '#6b4f3a', desc: 'Biên bản đánh giá lại 04-TSCĐ' },
   salesforms: { icon: '🏪', color: '#9a6700', desc: 'Thanh toán hàng đại lý 01-BH, thẻ quầy hàng 02-BH' },

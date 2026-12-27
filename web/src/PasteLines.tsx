@@ -3,7 +3,7 @@ import { Modal } from './common'
 import { readPaste, type DotMeaning, type PasteColumn, type PasteRow } from './pastetable'
 
 /** Nút "Dán từ Excel": xem trước theo từng ô, sửa ngay trong khung dán, chỉ thêm khi mọi dòng hợp lệ; thêm xong hoàn tác được. */
-export function PasteLines({ columns, onAdd, onUndo, disabled }: { columns: PasteColumn[]; onAdd: (rows: PasteRow[]) => void; onUndo: () => void; disabled?: boolean }) {
+export function PasteLines({ columns, onAdd, onUndo, disabled }: { columns: PasteColumn[]; onAdd: (rows: PasteRow[]) => void; onUndo?: () => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [added, setAdded] = useState(0)
@@ -15,7 +15,7 @@ export function PasteLines({ columns, onAdd, onUndo, disabled }: { columns: Past
   return (
     <>
       <button style={{ marginTop: 8, marginLeft: 8 }} disabled={disabled} onClick={() => setOpen(true)}>Dán từ Excel</button>
-      {added > 0 && <button style={{ marginTop: 8, marginLeft: 8 }} disabled={disabled} onClick={() => { onUndo(); setAdded(0) }}>Hoàn tác dán {added} dòng</button>}
+      {onUndo && added > 0 && <button style={{ marginTop: 8, marginLeft: 8 }} disabled={disabled} onClick={() => { onUndo(); setAdded(0) }}>Hoàn tác dán {added} dòng</button>}
       {open && <Modal title="Dán dòng từ Excel" onClose={() => setOpen(false)} footer={<>
         <button onClick={() => setOpen(false)}>Đóng</button>
         <button className="primary" disabled={rows.length === 0 || bad.length > 0 || missing.length > 0} onClick={add}>Thêm {rows.length} dòng</button></>}>

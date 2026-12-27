@@ -454,6 +454,39 @@ internal static class ImmutabilityTriggers
             yield return $"CREATE TRIGGER trg_{t}_append_only BEFORE UPDATE OR DELETE ON {t} FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
     }
 
+    /// <summary>
+    /// Phase 55: biên bản bàn giao công trình chỉ thêm; tham số lương, mức lương chỉ được hủy hoặc ghi ngày hết hiệu lực; bảng tính lương đã xác nhận (2) chỉ được hủy (3) hoặc mở lại bản mới (1, tăng version),
+    /// dòng chỉ sửa khi còn nháp (1).
+    /// </summary>
+    public static IEnumerable<string> NativePayrollStatements()
+    {
+        foreach (var t in new[] { "construction_handovers", "construction_handover_lines" })
+            yield return $"CREATE TRIGGER trg_{t}_append_only BEFORE UPDATE OR DELETE ON {t} FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+        foreach (var t in new[] { "payroll_insurance_policies", "employee_compensations", "internal_payroll_runs" })
+            yield return $"CREATE TRIGGER trg_{t}_no_delete BEFORE DELETE ON {t} FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+        foreach (var (t, columns) in PayrollFrozen)
+            yield return $"CREATE TRIGGER trg_{t}_frozen BEFORE UPDATE ON {t} FOR EACH ROW WHEN (OLD.voided_at IS NOT NULL OR {string.Join(" OR ", columns.Select(c => $"NEW.{c} IS DISTINCT FROM OLD.{c}"))}) EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return "CREATE TRIGGER trg_internal_payroll_runs_frozen BEFORE UPDATE ON internal_payroll_runs FOR EACH ROW WHEN (OLD.status = 3 OR (OLD.status = 2 AND NOT (NEW.status = 3 OR (NEW.status = 1 AND NEW.version = OLD.version + 1)))) EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return """
+            CREATE OR REPLACE FUNCTION hak_internal_payroll_lines_draft() RETURNS trigger LANGUAGE plpgsql AS $$
+            DECLARE v_status integer;
+            BEGIN
+              SELECT status INTO v_status FROM internal_payroll_runs WHERE id = CASE WHEN TG_OP = 'INSERT' THEN NEW.run_id ELSE OLD.run_id END;
+              IF v_status <> 1 THEN RAISE EXCEPTION 'LEDGER_IMMUTABLE'; END IF;
+              IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+              RETURN NEW;
+            END $$;
+            CREATE TRIGGER trg_internal_payroll_lines_draft_only BEFORE INSERT OR UPDATE OR DELETE ON internal_payroll_lines FOR EACH ROW EXECUTE FUNCTION hak_internal_payroll_lines_draft();
+            """;
+    }
+
+    public static readonly (string Table, string[] Columns)[] PayrollFrozen =
+    [
+        ("payroll_insurance_policies", ["effective_from", "employee_social_percent", "employee_health_percent", "employee_unemployment_percent", "employer_social_percent", "employer_health_percent", "employer_unemployment_percent",
+            "employer_union_percent", "social_health_cap", "unemployment_cap", "flat_tax_percent", "flat_tax_threshold", "non_resident_tax_percent", "overtime_exemption", "legal_basis"]),
+        ("employee_compensations", ["employee_id", "effective_from", "agreed_salary", "insurance_salary", "taxable_allowance", "exempt_allowance", "expense_group", "cost_object_id", "construction_project_id"]),
+    ];
+
     /// <summary>Phase 53: kết quả đánh giá lại TSCĐ chỉ thêm.</summary>
     public static IEnumerable<string> RevaluationStatements()
     {

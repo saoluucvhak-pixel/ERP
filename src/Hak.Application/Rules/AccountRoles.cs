@@ -74,6 +74,9 @@ public static class AccountRoles
         new("PROD_OVERHEAD_FIXED", "Sản xuất", "Chi phí sản xuất chung cố định (ví dụ khấu hao 6274, gồm tài khoản con): chỉ để GỢI Ý số cố định khi tính giá thành dưới công suất bình thường", Optional: true),
         new("PAYROLL_EXPENSE_GENERAL", "Lương", "Chi phí lương — mặc định cho mọi nhóm chưa có vai trò riêng"),
         new("PAYROLL_EXPENSE_PRODUCTION", "Lương", "Chi phí lương nhóm sản xuất (không ánh xạ thì dùng GENERAL)", Optional: true),
+        new("PAYROLL_EXPENSE_DIRECT_LABOR", "Lương", "Chi phí lương nhân công trực tiếp sản xuất (không ánh xạ thì dùng PRODUCTION, rồi GENERAL)", Optional: true),
+        new("PAYROLL_EXPENSE_FACTORY_OVERHEAD", "Lương", "Chi phí lương nhân viên quản lý phân xưởng (không ánh xạ thì dùng PRODUCTION, rồi GENERAL)", Optional: true),
+        new("PAYROLL_EXPENSE_CONSTRUCTION", "Lương", "Chi phí lương ban quản lý dự án, công trình xây dựng cơ bản (phải ánh xạ khi có người thuộc nhóm này)", Optional: true),
         new("PAYROLL_EXPENSE_SELLING", "Lương", "Chi phí lương nhóm bán hàng (không ánh xạ thì dùng GENERAL)", Optional: true),
         new("PAYROLL_EXPENSE_ADMIN", "Lương", "Chi phí lương nhóm quản lý (không ánh xạ thì dùng GENERAL)", Optional: true),
         new("PAYROLL_PAYABLE", "Lương", "Phải trả người lao động (thực lĩnh, theo từng người)"),
@@ -82,6 +85,6 @@ public static class AccountRoles
         new("PAYROLL_UI_PAYABLE", "Lương", "Bảo hiểm thất nghiệp phải nộp"),
         new("PAYROLL_PIT_PAYABLE", "Lương", "Thuế TNCN khấu trừ phải nộp"),
         new("PAYROLL_UNION_PAYABLE", "Lương", "Kinh phí công đoàn phải nộp"),
-        new("PAYROLL_OTHER_DEDUCTION", "Lương", "Các khoản khấu trừ khác từ lương"),
+        new("PAYROLL_OTHER_DEDUCTION", "Lương", "Các khoản khấu trừ khác từ lương (tài khoản theo dõi đối tượng như tạm ứng thì ghi riêng từng người)"),
     ];
 }

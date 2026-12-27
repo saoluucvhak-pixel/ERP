@@ -14,7 +14,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Application.Books;
 
 public sealed record ConstructionProjectInput(string Code, string Name, string? WorkItem = null, DateOnly? StartedOn = null, DateOnly? CompletedOn = null, decimal? Budget = null, long RowVersion = 0);
-public sealed record ConstructionProjectView(Guid Id, string Code, string Name, string? WorkItem, DateOnly? StartedOn, DateOnly? CompletedOn, decimal? Budget, long RowVersion, decimal Spent, decimal HandedOver);
+/// <summary>Remaining: chi phí đã tập hợp trừ phần đã bàn giao theo từng nội dung. HandedOverUnsplit: phần bàn giao phân loại tay, không ghi thuộc nội dung nào nên chỉ trừ được khỏi tổng.</summary>
+public sealed record ConstructionProjectView(Guid Id, string Code, string Name, string? WorkItem, DateOnly? StartedOn, DateOnly? CompletedOn, decimal? Budget, long RowVersion, decimal Spent, decimal HandedOver,
+    ConstructionSum Remaining, decimal HandedOverUnsplit);
 public sealed record ConstructionPart(Guid ProjectId, ConstructionCostKind Kind, decimal Amount);
 /// <summary>Một dòng sổ cái của tài khoản xây dựng cơ bản dở dang. Follows: chứng từ đảo tự theo phân loại của chứng từ gốc, không phân loại riêng.</summary>
 public sealed record ConstructionLine(Guid JournalLineId, Guid VoucherId, string VoucherNumber, DateOnly PostingDate, string AccountCode, string CounterAccounts, string? Description, bool Credit, decimal Amount, bool Opening, bool Follows, IReadOnlyList<ConstructionPart> Parts);
@@ -32,7 +34,7 @@ public sealed record ConstructionBook(ConstructionProjectView Project, DateOnly 
 /// <summary>Công trình và phân loại chi phí xây dựng cơ bản dở dang để lập sổ S52. Không tạo và không đổi bút toán.</summary>
 public sealed class ConstructionService(HakDbContext db, AuditService audit, IClock clock)
 {
-    private sealed record Classified(BookLine Line, string Counters, bool Opening, bool Follows, IReadOnlyList<ConstructionCost> Parts);
+    internal sealed record Classified(BookLine Line, string Counters, bool Opening, bool Follows, IReadOnlyList<ConstructionCost> Parts);
 
     private static void Require(SessionContext ctx) => ctx.RequireAny(Permissions.VoucherCreate, Permissions.ConfigManage);
 
@@ -42,13 +44,17 @@ public sealed class ConstructionService(HakDbContext db, AuditService audit, ICl
         var projects = await db.ConstructionProjects.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToListAsync();
         if (projects.Count == 0) return [];
         var lines = await LinesAsync(ctx, DateOnly.MaxValue);
-        return projects.OrderBy(p => p.Code, StringComparer.Ordinal).Select(p => View(p, lines)).ToList();
+        var handed = await ConstructionHandoverService.PostedPartsAsync(db, ctx.CompanyId, DateOnly.MaxValue);
+        return projects.OrderBy(p => p.Code, StringComparer.Ordinal).Select(p => View(p, lines, handed)).ToList();
     }
 
-    private static ConstructionProjectView View(ConstructionProject p, IEnumerable<Classified> lines)
+    private static ConstructionProjectView View(ConstructionProject p, IEnumerable<Classified> lines, ILookup<Guid, ConstructionHandoverLine> handedOver)
     {
         var (cost, handed) = Sum(lines, p.Id);
-        return new ConstructionProjectView(p.Id, p.Code, p.Name, p.WorkItem, p.StartedOn, p.CompletedOn, p.Budget, p.RowVersion, cost.Total, handed);
+        decimal Of(ConstructionCostKind k) => handedOver[p.Id].Where(l => l.Kind == k).Sum(l => l.Amount);
+        var remaining = new ConstructionSum(cost.Building - Of(ConstructionCostKind.Building), cost.ToInstall - Of(ConstructionCostKind.EquipmentToInstall), cost.Ready - Of(ConstructionCostKind.EquipmentReady),
+            cost.Tools - Of(ConstructionCostKind.Tools), cost.Other - Of(ConstructionCostKind.Other));
+        return new ConstructionProjectView(p.Id, p.Code, p.Name, p.WorkItem, p.StartedOn, p.CompletedOn, p.Budget, p.RowVersion, cost.Total, handed, remaining, remaining.Total - (cost.Total - handed));
     }
 
     public async Task<Guid> SaveProjectAsync(SessionContext ctx, Guid? id, ConstructionProjectInput input)
@@ -83,6 +89,8 @@ public sealed class ConstructionService(HakDbContext db, AuditService audit, ICl
             var p = await db.ConstructionProjects.FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Công trình không tồn tại.");
             TaxText.Version(p.RowVersion, rowVersion);
             if (await db.ConstructionCosts.AnyAsync(c => c.ProjectId == id)) throw new DomainException(ErrorCodes.ValidationFailed, "Công trình đã có chi phí được phân loại, không xóa được. Bỏ phân loại các dòng đó trước.");
+            if (await db.ConstructionHandovers.AnyAsync(h => h.ProjectId == id) || await db.PayrollSheetLines.AnyAsync(l => l.ConstructionProjectId == id) || await db.EmployeeCompensations.AnyAsync(c => c.ConstructionProjectId == id) || await db.InternalPayrollLines.AnyAsync(l => l.ConstructionProjectId == id))
+                throw new DomainException(ErrorCodes.ValidationFailed, "Công trình đã có biên bản bàn giao hoặc đang dùng ở phân hệ lương, không xóa được.");
             db.ConstructionProjects.Remove(p);
             await audit.AppendAsync(ctx.CompanyId, ctx, "construction.delete", "construction_project", id.ToString(), new { p.Code, p.Name });
             await db.SaveChangesAsync();
@@ -91,14 +99,20 @@ public sealed class ConstructionService(HakDbContext db, AuditService audit, ICl
     }
 
     /// <summary>Mọi dòng của tài khoản 241 đến ngày, kèm phân loại đang có hiệu lực.</summary>
-    private async Task<List<Classified>> LinesAsync(SessionContext ctx, DateOnly to)
+    private Task<List<Classified>> LinesAsync(SessionContext ctx, DateOnly to) => ReadLinesAsync(db, clock, ctx.CompanyId, to);
+
+    /// <summary>Các tài khoản xây dựng cơ bản dở dang (241 và tài khoản con) tại một ngày.</summary>
+    internal static async Task<HashSet<Guid>> FamilyAsync(HakDbContext db, IClock clock, Guid companyId, DateOnly at)
+        => (await RegimeResolver.LabelsAsync(db, companyId, at == DateOnly.MaxValue ? DateOnly.FromDateTime(clock.UtcNow) : at)).Where(l => l.Value.Code.StartsWith("241", StringComparison.Ordinal)).Select(l => l.Key).ToHashSet();
+
+    internal static async Task<List<Classified>> ReadLinesAsync(HakDbContext db, IClock clock, Guid companyId, DateOnly to)
     {
-        var labels = await RegimeResolver.LabelsAsync(db, ctx.CompanyId, to == DateOnly.MaxValue ? DateOnly.FromDateTime(clock.UtcNow) : to);
-        var family = labels.Where(l => l.Value.Code.StartsWith("241", StringComparison.Ordinal)).Select(l => l.Key).ToList();
+        var labels = await RegimeResolver.LabelsAsync(db, companyId, to == DateOnly.MaxValue ? DateOnly.FromDateTime(clock.UtcNow) : to);
+        var family = (await FamilyAsync(db, clock, companyId, to)).ToList();
         if (family.Count == 0) return [];
-        var entries = await BookEntries.ReadAsync(db, db.JournalLines.Where(l => l.CompanyId == ctx.CompanyId && l.PostingDate <= to && db.JournalLines.Any(x => x.JournalEntryId == l.JournalEntryId && family.Contains(x.AccountId))));
-        var parts = (await db.ConstructionCosts.AsNoTracking().Where(c => c.CompanyId == ctx.CompanyId).ToListAsync()).ToLookup(c => c.JournalLineId);
-        var openingReversals = (await OpeningEntries.ReversalIdsAsync(db, ctx.CompanyId)).ToHashSet();
+        var entries = await BookEntries.ReadAsync(db, db.JournalLines.Where(l => l.CompanyId == companyId && l.PostingDate <= to && db.JournalLines.Any(x => x.JournalEntryId == l.JournalEntryId && family.Contains(x.AccountId))));
+        var parts = (await db.ConstructionCosts.AsNoTracking().Where(c => c.CompanyId == companyId).ToListAsync()).ToLookup(c => c.JournalLineId);
+        var openingReversals = (await OpeningEntries.ReversalIdsAsync(db, companyId)).ToHashSet();
         var byVoucher = entries.SelectMany(e => e).ToLookup(l => (l.VoucherId, l.LineNo));
         var result = new List<Classified>();
         foreach (var entry in entries)
@@ -129,6 +143,7 @@ public sealed class ConstructionService(HakDbContext db, AuditService audit, ICl
         {
             var l = (await LinesAsync(ctx, DateOnly.MaxValue)).FirstOrDefault(x => x.Line.Id == journalLineId) ?? throw new DomainException(ErrorCodes.NotFound, "Không có dòng này trên tài khoản xây dựng cơ bản dở dang.");
             if (l.Follows) throw new DomainException(ErrorCodes.ValidationFailed, "Chứng từ đảo theo phân loại của chứng từ gốc; sửa ở chứng từ gốc.");
+            if (await db.Vouchers.AnyAsync(v => v.Id == l.Line.VoucherId && v.SourceSystem == ConstructionHandoverService.Source)) throw new DomainException(ErrorCodes.ValidationFailed, "Dòng này do biên bản bàn giao ghi, phân loại theo biên bản. Lập sai thì hủy bàn giao rồi lập lại.");
             if (parts.Any(p => p.Amount <= 0 || !MoneyMath.HasAtMostDecimals(p.Amount, MoneyMath.StorageScale))) throw new DomainException(ErrorCodes.AmountNotPositive, "Số tiền từng phần phải lớn hơn 0.");
             if (parts.Any(p => !Enum.IsDefined(p.Kind))) throw new DomainException(ErrorCodes.ValidationFailed, "Nội dung chi phí không hợp lệ.");
             if (parts.Any(p => p.Kind == ConstructionCostKind.Handover) && l.Line.Side == Side.Debit) throw new DomainException(ErrorCodes.ValidationFailed, "Bàn giao, quyết toán chỉ dùng cho dòng ghi Có.");
@@ -140,8 +155,24 @@ public sealed class ConstructionService(HakDbContext db, AuditService audit, ICl
             db.ConstructionCosts.AddRange(parts.Select(p => new ConstructionCost { Id = Ids.New(), CompanyId = ctx.CompanyId, JournalLineId = journalLineId, ProjectId = p.ProjectId, Kind = p.Kind, Amount = p.Amount, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId }));
             await audit.AppendAsync(ctx.CompanyId, ctx, "construction.classify", "journal_line", journalLineId.ToString(), new { l.Line.Number, l.Line.Amount, before = l.Parts.Select(p => new { p.ProjectId, p.Kind, p.Amount }), after = parts });
             await db.SaveChangesAsync();
+            foreach (var project in l.Parts.Select(p => p.ProjectId).Concat(ids).Distinct()) await ConstructionHandoverService.RequireCoveredAsync(db, clock, ctx.CompanyId, project);
             return true;
         });
+    }
+
+    /// <summary>Chứng từ lương ghi sổ: phần chi phí của ban quản lý dự án vào thẳng công trình của từng người, nội dung "chi khác". Chỉ áp dụng khi tài khoản đã khai thuộc nhóm xây dựng cơ bản dở dang.</summary>
+    internal static async Task OnPayrollPostedAsync(HakDbContext db, IClock clock, Voucher v, Domain.Ledger.JournalEntry entry, Guid userId)
+    {
+        if (v.ReversesVoucherId is not null || await db.PayrollSheets.AsNoTracking().Include(s => s.Lines).FirstOrDefaultAsync(s => s.VoucherId == v.Id) is not { } sheet) return;
+        var parts = Payroll.PayrollService.ConstructionParts(sheet.Lines);
+        if (parts.Count == 0) return;
+        var family = await FamilyAsync(db, clock, v.CompanyId, v.PostingDate);
+        foreach (var (line, part) in entry.Lines.OrderBy(l => l.LineNo).Zip(parts))
+        {
+            if (!family.Contains(line.AccountId)) continue;
+            if (line.Side != Side.Debit || line.Amount != part.Amount) throw new DomainException(ErrorCodes.ValidationFailed, $"Chứng từ lương {v.Number} khác bảng lương ở phần chi phí công trình.");
+            db.ConstructionCosts.Add(new ConstructionCost { Id = Ids.New(), CompanyId = v.CompanyId, JournalLineId = line.Id, ProjectId = part.ProjectId, Kind = ConstructionCostKind.Other, Amount = part.Amount, CreatedAt = clock.UtcNow, CreatedBy = userId });
+        }
     }
 
     private static (ConstructionSum Cost, decimal HandedOver) Sum(IEnumerable<Classified> lines, Guid projectId)
@@ -167,6 +198,6 @@ public sealed class ConstructionService(HakDbContext db, AuditService audit, ICl
         ConstructionSum Since(DateOnly day) => Sum(mine.Where(l => !l.Opening && l.Line.PostingDate >= day), projectId).Cost;
         var everything = Sum(mine, projectId);
         var rows = current.Select(l => { var (cost, handed) = Sum([l], projectId); return new ConstructionBookRow(l.Line.PostingDate, l.Line.DocumentDate, l.Line.Number, l.Line.VoucherId, l.Line.Description, l.Counters, cost, handed); }).ToList();
-        return new ConstructionBook(View(project, mine), from, to, opening.Cost, opening.HandedOver, rows, period.Cost, period.HandedOver, quarter, Since(quarter), Since(year.StartDate), everything.Cost, everything.HandedOver, all.Count(l => l.Parts.Count == 0));
+        return new ConstructionBook(View(project, mine, await ConstructionHandoverService.PostedPartsAsync(db, ctx.CompanyId, to)), from, to, opening.Cost, opening.HandedOver, rows, period.Cost, period.HandedOver, quarter, Since(quarter), Since(year.StartDate), everything.Cost, everything.HandedOver, all.Count(l => l.Parts.Count == 0));
     }
 }

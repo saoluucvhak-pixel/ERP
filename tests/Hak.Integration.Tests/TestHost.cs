@@ -58,6 +58,9 @@ public sealed class Scope : IDisposable
         Forms = new Hak.Application.Forms.FormRecordService(Db, Assets, Audit, clock);
         Revaluation = new AssetRevaluationService(Db, Engine, Assets, Audit, clock);
         Payroll = new Hak.Application.Payroll.PayrollService(Db, Engine, Audit, clock, Forms);
+        NativePayroll = new Hak.Application.Payroll.NativePayrollService(Db, Payroll, Audit, clock);
+        Construction = new Hak.Application.Books.ConstructionService(Db, Audit, clock);
+        Handovers = new Hak.Application.Books.ConstructionHandoverService(Db, Engine, Assets, Audit, clock);
         CatalogImport = new CatalogImportService(Db, Setup, Engine, Audit, Stock, Assets);
         Reports = new Hak.Application.Reports.ReportService(Db, Audit, clock);
         FxStatementLinks = new Hak.Application.Fx.FxStatementLinkService(Db, FxExplanation, Reports);
@@ -74,6 +77,9 @@ public sealed class Scope : IDisposable
     public Hak.Application.Forms.FormRecordService Forms { get; }
     public AssetRevaluationService Revaluation { get; }
     public Hak.Application.Payroll.PayrollService Payroll { get; }
+    public Hak.Application.Payroll.NativePayrollService NativePayroll { get; }
+    public Hak.Application.Books.ConstructionService Construction { get; }
+    public Hak.Application.Books.ConstructionHandoverService Handovers { get; }
 
     public Hak.Application.Loans.LoanService Loans { get; }
 

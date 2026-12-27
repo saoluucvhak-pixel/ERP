@@ -32,6 +32,7 @@ public static class ServiceRegistration
         services.AddScoped<LedgerQueryService>();
         services.AddScoped<Hak.Application.Books.DetailBookService>();
         services.AddScoped<Hak.Application.Books.ConstructionService>();
+        services.AddScoped<Hak.Application.Books.ConstructionHandoverService>();
         services.AddScoped<Hak.Application.Books.VatReliefService>();
         services.AddScoped<AuthService>();
         services.AddScoped<TwoFactorService>();
@@ -123,6 +124,7 @@ public static class ServiceRegistration
         services.AddScoped<Hak.Application.Assets.AssetRevaluationService>();
         services.AddScoped<Hak.Application.Trade.ConsignmentService>();
         services.AddScoped<Hak.Application.Payroll.PayrollService>();
+        services.AddScoped<Hak.Application.Payroll.NativePayrollService>();
         services.AddScoped<Hak.Application.Exchange.ExchangeKeyService>();
         services.AddScoped<Hak.Application.Production.ProductionCostService>();
         services.AddScoped<Hak.Application.Production.ProductionOrderService>();

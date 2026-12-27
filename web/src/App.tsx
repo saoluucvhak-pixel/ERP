@@ -28,6 +28,7 @@ const DashboardView = lazy(() => import('./Dashboard').then(m => ({ default: m.D
 const MaintenanceHome = lazy(() => import('./MobileMaintenance').then(m => ({ default: m.MaintenanceHome })))
 const MobileMaintenance = lazy(() => import('./MobileMaintenance').then(m => ({ default: m.MobileMaintenance })))
 const AdminView = lazy(() => import('./Admin').then(m => ({ default: m.AdminView })))
+const PayrollCalcView = lazy(() => import('./PayrollCalc').then(m => ({ default: m.PayrollCalcView })))
 const AssetsView = lazy(() => import('./Assets').then(m => ({ default: m.AssetsView })))
 const AssetCycleView = lazy(() => import('./AssetCycle').then(m => ({ default: m.AssetCycleView })))
 const DepreciationView = lazy(() => import('./Depreciation').then(m => ({ default: m.DepreciationView })))
@@ -97,6 +98,7 @@ const SCREENS = [
   { key: 'cashcount', label: 'Kiểm kê quỹ', el: () => <CashCountView /> },
   { key: 'moneyforms', label: 'Kiểm kê ngoại tệ, vàng', el: () => <FormRecordsView key="money" area="money" /> },
   { key: 'stockforms', label: 'Bảng kê mua hàng, vật tư', el: () => <FormRecordsView key="stock" area="stock" /> },
+  { key: 'payrollcalc', label: 'Lập bảng lương', el: () => <PayrollCalcView /> },
   { key: 'payrollforms', label: 'Thưởng, làm thêm, giao khoán', el: () => <FormRecordsView key="payroll" area="payroll" /> },
   { key: 'assetforms', label: 'Đánh giá lại TSCĐ', el: () => <FormRecordsView key="asset" area="asset" /> },
   { key: 'salesforms', label: 'Đại lý, thẻ quầy hàng', el: () => <FormRecordsView key="sales" area="sales" /> },
@@ -167,6 +169,7 @@ const LAUNCHER = [
   { key: 'einvoice:Purchase', screen: 'einvoice', kind: 'Purchase', group: 'Chu trình cung ứng', label: 'Hóa đơn điện tử của nhà cung cấp' },
   { key: 'production', group: 'Chu trình chuyển đổi', label: 'Sản xuất (lệnh, giá thành)' },
   { key: 'payroll', group: 'Nhân sự – tiền lương', label: 'Lương' },
+  { key: 'payrollcalc', group: 'Nhân sự – tiền lương', label: 'Lập bảng lương' },
   { key: 'payrollforms', group: 'Nhân sự – tiền lương', label: 'Thưởng, làm thêm giờ, giao khoán' },
   { key: 'cash', group: 'Quỹ & Ngân hàng', label: 'Thu / Chi tiền' },
   { key: 'bank', group: 'Quỹ & Ngân hàng', label: 'Ngân hàng' },

@@ -24,6 +24,8 @@ public sealed class Company
     public PurchaseRebatePolicy PurchaseRebatePolicy { get; set; }
     /// <summary>Công ty khấu trừ, kê khai GTGT theo quý. Null = chưa khai báo (bảng kiểm coi như theo tháng và nhắc khai báo).</summary>
     public bool? VatQuarterly { get; set; }
+    /// <summary>Khấu trừ khác trên bảng lương ghi Có riêng từng người, kể cả khi tài khoản không theo dõi đối tượng. Tài khoản theo dõi đối tượng thì luôn tách.</summary>
+    public bool PayrollDeductionPerEmployee { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
