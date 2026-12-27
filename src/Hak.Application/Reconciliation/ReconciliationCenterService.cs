@@ -44,7 +44,7 @@ public sealed record ReconcileItem(string Code, int Group, string Title, Reconci
 public sealed record ReconcileReport(DateOnly From, DateOnly To, Guid? PeriodId, int? PeriodNo, int OverdueDays, int Matched, int CarryOver, int Warnings, int Differences, IReadOnlyList<ReconcileItem> Items);
 
 /// <summary>
-/// Đối chiếu dữ liệu liên phân hệ: mười ba cặp giữa màn nghiệp vụ, sổ chi tiết, sổ cái, thuế và báo cáo tài chính ở một kỳ hoặc một khoảng ngày.
+/// Đối chiếu dữ liệu liên phân hệ: mười bốn cặp giữa màn nghiệp vụ, sổ chi tiết, sổ cái, thuế và báo cáo tài chính ở một kỳ hoặc một khoảng ngày.
 /// CHỈ ĐỌC: không sửa, không bù trừ, không lập chứng từ; mỗi dòng nêu nguyên nhân và nơi xử lý. Số liệu lấy từ chính các dịch vụ của từng phân hệ nên không có công thức thứ hai.
 /// Nguồn thiếu (chưa khai tài khoản, chưa có mẫu báo cáo) là Cảnh báo "chưa kiểm tra được", không coi là khớp.
 /// </summary>
@@ -83,6 +83,7 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
         new("INVENTORY", 1, "Kho và sổ cái", InventoryAsync),
         new("SUBLEDGER", 1, "Công nợ chi tiết và sổ cái", SubledgerAsync),
         new("ASSETS", 1, "Tài sản, công cụ, chi phí trả trước và sổ cái", AssetsAsync),
+        new("ASSET_REPAIRS", 1, "Phiếu sửa chữa tài sản, phiếu xuất kho và chứng từ chi phí", AssetRepairsAsync),
         new("LOANS", 1, "Khế ước vay và sổ cái", LoansAsync),
         new("CASH", 1, "Quỹ tiền mặt, tiền gửi và kiểm kê, sao kê", CashAsync),
         new("PURCHASE", 2, "Mua hàng, nhập kho và hóa đơn mua", PurchaseAsync),
@@ -153,7 +154,7 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
 
     private static string HomeOf(string code) => code switch
     {
-        "INVENTORY" => "stock", "SUBLEDGER" => "arap", "ASSETS" => "depreciation", "LOANS" => "loans", "CASH" => "bank", "PURCHASE" => "procurement", "SALES" => "revenue", "EINVOICE" => "einvoice",
+        "INVENTORY" => "stock", "SUBLEDGER" => "arap", "ASSETS" => "depreciation", "ASSET_REPAIRS" => "assetcycle", "LOANS" => "loans", "CASH" => "bank", "PURCHASE" => "procurement", "SALES" => "revenue", "EINVOICE" => "einvoice",
         "PRODUCTION" => "production", "TAX" => "vat", "PAYROLL" => "payroll", "STATEMENTS" => "reports", _ => "tb",
     };
 

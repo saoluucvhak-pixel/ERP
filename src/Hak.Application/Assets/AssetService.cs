@@ -41,7 +41,7 @@ public sealed record AssetProfile(string? Specs = null, string? Origin = null, i
 /// <summary>Một thẻ trong bảng xem trước khấu hao / phân bổ của kỳ. Amount = 0 thì Reason nói rõ vì sao không ghi.</summary>
 public sealed record DepreciationPreviewRow(Guid AssetId, string Code, string Name, AssetClass Class, AllocationKind? Kind, DepreciationMethod Method, AllocationFrequency Frequency,
     decimal OriginalCost, decimal ResidualValue, decimal OpeningAccumulated, decimal ScheduleBase, decimal? UnitsThisPeriod, decimal Target, decimal Booked, decimal Amount, decimal RemainingAfter,
-    string? Reason, IReadOnlyList<ExpensePart> Parts);
+    string? Reason, IReadOnlyList<ExpensePart> Parts, bool AwaitingUnits = false);
 public sealed record ExpensePart(Guid AccountId, string? Label, decimal Amount);
 /// <summary>Blocking: lý do chưa chạy được (thiếu sản lượng, chưa chạy kỳ trước…). Fingerprint gửi kèm khi chạy để từ chối nếu số đã đổi.</summary>
 public sealed record DepreciationPreview(Guid PeriodId, DateOnly PeriodStart, DateOnly PeriodEnd, IReadOnlyList<DepreciationPreviewRow> Rows, decimal Total, IReadOnlyList<string> Blocking, string Fingerprint);
@@ -323,7 +323,7 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
             if (a.Method == DepreciationMethod.UnitsOfProduction && unitsNow is null)
             {
                 var text = $"Thẻ {a.Code} phân bổ theo sản lượng: chưa nhập sản lượng kỳ {period.StartDate.Vn()} (nhập 0 nếu không phát sinh).";
-                errors.Add(new(ErrorCodes.ValidationFailed, text)); rows.Add(Row(done, 0, "Chưa khai sản lượng kỳ này")); continue;
+                errors.Add(new(ErrorCodes.ValidationFailed, text)); rows.Add(Row(done, 0, "Chưa khai sản lượng kỳ này") with { AwaitingUnits = true }); continue;
             }
             var target = DepreciationCalculator.Target(a, period.EndDate, dp, units.GetValueOrDefault(a.Id));
             if (!DepreciationCalculator.IsBookingPeriod(a.AllocationFrequency, fy.StartDate, fy.EndDate, period.EndDate, target >= a.ScheduleBase))

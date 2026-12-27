@@ -244,16 +244,22 @@ public sealed class AssetComplianceService(HakDbContext db, AuditService audit, 
     {
         ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
         if (days is < 0 or > 3650) throw new DomainException(ErrorCodes.ValidationFailed, "Số ngày nhắc phải từ 0 đến 3650.");
-        var today = clock.Today(); var limit = today.AddDays(days);
-        var (policies, certs) = await LatestAsync(ctx.CompanyId);
-        var codes = await db.LongTermAssets.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.Status == AssetStatus.Active).ToDictionaryAsync(a => a.Id, a => a.Code);
+        return await DueAsync(db, ctx.CompanyId, clock.Today(), days);
+    }
+
+    /// <summary>Đơn bảo hiểm, giấy kiểm định mới nhất của tài sản đang dùng đã hết hạn hoặc sẽ hết trong số ngày nhắc.</summary>
+    internal static async Task<IReadOnlyList<DueAlert>> DueAsync(HakDbContext db, Guid companyId, DateOnly today, int days)
+    {
+        var limit = today.AddDays(days);
+        var (policies, certs) = await LatestAsync(db, companyId);
+        var codes = await db.LongTermAssets.AsNoTracking().Where(a => a.CompanyId == companyId && a.Status == AssetStatus.Active).ToDictionaryAsync(a => a.Id, a => a.Code);
         return policies.Where(p => p.Policy.ToDate <= limit).GroupBy(p => p.Policy.Id).Select(g => { var p = g.First().Policy; return new DueAlert("insurance", p.Id, g.Count() == 1 ? g.First().AssetId : null, p.PolicyNo, string.Join(", ", g.Select(x => codes[x.AssetId]).Order(StringComparer.Ordinal)), p.ToDate, p.ToDate.DayNumber - today.DayNumber); })
             .Concat(certs.Where(c => c.ExpiresOn <= limit).Select(c => new DueAlert("inspection", c.Id, c.AssetId, c.CertNo, codes[c.AssetId], c.ExpiresOn, c.ExpiresOn.DayNumber - today.DayNumber)))
             .OrderBy(a => a.Until).ThenBy(a => a.Reference, StringComparer.Ordinal).ToList();
     }
 
     /// <summary>Đơn và giấy có hạn dài nhất của từng loại trên từng tài sản đang dùng.</summary>
-    private async Task<(List<(Guid AssetId, AssetInsurancePolicy Policy)> Policies, List<AssetInspectionCert> Certs)> LatestAsync(Guid companyId)
+    private static async Task<(List<(Guid AssetId, AssetInsurancePolicy Policy)> Policies, List<AssetInspectionCert> Certs)> LatestAsync(HakDbContext db, Guid companyId)
     {
         var items = await (from i in db.AssetInsuranceItems join p in db.AssetInsurancePolicies on i.PolicyId equals p.Id join a in db.LongTermAssets on i.AssetId equals a.Id
                            where p.CompanyId == companyId && p.Status == InsurancePolicyStatus.Active && a.Status == AssetStatus.Active select new { i.AssetId, p }).AsNoTracking().ToListAsync();
@@ -279,7 +285,7 @@ public sealed class AssetComplianceService(HakDbContext db, AuditService audit, 
         var spread = (await db.DepreciationEntries.AsNoTracking().Where(e => childIds.Contains(e.AssetId) && e.VoidedAt == null).Select(e => new { e.AssetId, e.Amount }).ToListAsync()).GroupBy(e => e.AssetId).ToDictionary(g => g.Key, g => g.Sum(e => e.Amount));
         var ofAsset = children.ToLookup(c => c.ParentAssetId!.Value);
         var pauses = (await db.AssetSuspensions.AsNoTracking().Where(s => s.CompanyId == ctx.CompanyId && s.CancelledAt == null && s.FromDate <= today && (s.ResumedDate == null || s.ResumedDate > today)).ToListAsync()).ToLookup(s => s.AssetId);
-        var (policies, certs) = await LatestAsync(ctx.CompanyId);
+        var (policies, certs) = await LatestAsync(db, ctx.CompanyId);
         var insured = policies.ToLookup(p => p.AssetId, p => p.Policy.ToDate); var inspected = certs.ToLookup(c => c.AssetId, c => c.ExpiresOn);
         return assets.Select(a =>
         {

@@ -346,6 +346,16 @@ public static class DepreciationCalculator
         return (n / g, d / g);
     }
 
+    /// <summary>Số tháng (phân số) khấu hao của thẻ sau ngày <paramref name="before"/> đến hết <paramref name="through"/>, tính trong lịch đang áp dụng và đã bỏ phần tạm dừng.</summary>
+    public static decimal MonthsBetween(LongTermAsset a, DateOnly before, DateOnly through)
+    {
+        if (through < a.ScheduleStartDate) return 0;
+        var (n1, d1) = Elapsed(a.ScheduleStartDate, through, a.Proration, a.Pauses);
+        if (before < a.ScheduleStartDate) return (decimal)n1 / d1;
+        var (n0, d0) = Elapsed(a.ScheduleStartDate, before, a.Proration, a.Pauses);
+        return (decimal)n1 / d1 - (decimal)n0 / d0;
+    }
+
     private static long Gcd(long a, long b) { while (b != 0) (a, b) = (b, a % b); return Math.Max(1, a); }
 
     /// <summary>Elapsed months as an exact fraction num/den.</summary>
