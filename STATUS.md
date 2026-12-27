@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Tạm ứng, hoàn ứng TK 141: quyết toán nhiều đợt, số liệu theo sổ cái tại ngày — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — sửa số liệu xem lùi ngày, đếm quá hạn, mẫu 04-TT; quyết toán nhiều đợt (nộp lại, giữ lại, trừ lương 334, chi bổ sung ngay hoặc sau), dòng có hóa đơn GTGT đầu vào (1331, lên bảng kê thuế) và dòng trả nhà cung cấp (331); chi bằng phiếu chi 02-TT, báo nợ hoặc UNC theo định khoản mặc định mới; RowVersion, đính kèm, hàng việc, bảng kiểm đóng kỳ, mục `ADVANCES` ở Trung tâm đối chiếu. Migration `Phase60AdvanceSettlements` (SQLite và PostgreSQL), không quyền mới. Công ty đang dùng cần bấm "Khai định khoản" ở Hạch toán tự động một lần. PR #176, chưa gộp.
+
+Chi tiết: `docs/audit/2026-12-27-advances-settlement-upgrade.md`.
+
 ## Hạch toán hàng đại lý, ký gửi từ bảng 01-BH — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — bên giao: hàng gửi 157 qua phiếu xuất kho, hóa đơn bán, giá vốn, hoa hồng 641; bên nhận: tiền phải trả 331, hoa hồng 511. Phần mềm chỉ lập nháp. Migration `Phase54Consignment` (SQLite và PostgreSQL), không quyền mới.
