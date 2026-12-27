@@ -423,6 +423,30 @@ internal static class ImmutabilityTriggers
         yield return "CREATE TRIGGER trg_vat_relief_entries_frozen BEFORE UPDATE ON vat_relief_entries FOR EACH ROW WHEN (OLD.voided_at IS NOT NULL OR NEW.amount IS DISTINCT FROM OLD.amount OR NEW.settled IS DISTINCT FROM OLD.settled OR NEW.kind IS DISTINCT FROM OLD.kind OR NEW.entry_date IS DISTINCT FROM OLD.entry_date) EXECUTE FUNCTION hak_ledger_immutable();";
     }
 
+    /// <summary>Phase 55: biên bản kiểm kê kho đã xác nhận (2) chỉ đổi trạng thái; bậc và lần trích dự phòng, khoản thu hồi nợ đã xóa chỉ thêm; nhóm khớp sao kê không đổi.</summary>
+    public static IEnumerable<string> StockControlStatements()
+    {
+        foreach (var t in new[] { "allowance_policies", "allowance_runs", "allowance_lines", "debt_recoveries" })
+            yield return $"CREATE TRIGGER trg_{t}_append_only BEFORE UPDATE OR DELETE ON {t} FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return "CREATE TRIGGER trg_reconciliation_matches_group_frozen BEFORE UPDATE ON reconciliation_matches FOR EACH ROW WHEN (NEW.match_group_id IS DISTINCT FROM OLD.match_group_id) EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return "CREATE TRIGGER trg_inventory_counts_no_delete BEFORE DELETE ON inventory_counts FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return "CREATE TRIGGER trg_inventory_counts_frozen BEFORE UPDATE ON inventory_counts FOR EACH ROW WHEN (OLD.status = 4 OR (OLD.status <> 1 AND (NEW.status = 1 OR "
+            + string.Join(" OR ", CountFrozen.Select(c => $"NEW.{c} IS DISTINCT FROM OLD.{c}")) + "))) EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return """
+            CREATE OR REPLACE FUNCTION hak_inventory_count_lines_draft() RETURNS trigger LANGUAGE plpgsql AS $$
+            DECLARE v_status integer;
+            BEGIN
+              SELECT status INTO v_status FROM inventory_counts WHERE id = CASE WHEN TG_OP = 'INSERT' THEN NEW.count_id ELSE OLD.count_id END;
+              IF v_status <> 1 THEN RAISE EXCEPTION 'LEDGER_IMMUTABLE'; END IF;
+              IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+              RETURN NEW;
+            END $$;
+            CREATE TRIGGER trg_inventory_count_lines_draft_only BEFORE INSERT OR UPDATE OR DELETE ON inventory_count_lines FOR EACH ROW EXECUTE FUNCTION hak_inventory_count_lines_draft();
+            """;
+    }
+
+    private static readonly string[] CountFrozen = ["number", "warehouse_id", "count_date", "members_json", "note", "created_by", "created_at", "confirmed_by", "confirmed_at"];
+
     /// <summary>Phase 54: giá vốn hàng gửi đại lý và liên kết hóa đơn của bảng 01-BH chỉ thêm.</summary>
     public static IEnumerable<string> ConsignmentStatements()
     {

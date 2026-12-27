@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Integration.Tests;
 
-public class InventoryTests
+public partial class InventoryTests
 {
     private static async Task<string> CodeOf(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
     private static DateOnly D(int month, int day) => new(2026, month, day);

@@ -88,6 +88,32 @@ public static class CostingCalculator
         return floors;
     }
 
+    /// <summary>
+    /// Đơn giá bình quân tháng của các kho chuyển hàng qua lại: giá của kho nhận phụ thuộc giá của kho xuất và ngược lại, nên giải đồng thời
+    /// <c>giá[w] × (lượng[w] + lượng nhận) − Σ lượng nhận từ u × giá[u] = giá trị[w]</c>. Kho không có hàng thì giá bằng 0.
+    /// </summary>
+    public static IReadOnlyList<decimal> SimultaneousAverage(IReadOnlyList<(decimal Quantity, decimal Value)> own, IReadOnlyList<(int From, int To, decimal Quantity)> flows)
+    {
+        var n = own.Count;
+        var a = new decimal[n, n + 1];
+        for (var i = 0; i < n; i++) { a[i, i] = own[i].Quantity; a[i, n] = own[i].Value; }
+        foreach (var (from, to, quantity) in flows) { a[to, to] += quantity; a[to, from] -= quantity; }
+        for (var c = 0; c < n; c++)
+        {
+            var pivot = c;
+            for (var r = c + 1; r < n; r++) if (Math.Abs(a[r, c]) > Math.Abs(a[pivot, c])) pivot = r;
+            if (a[pivot, c] == 0) continue;
+            if (pivot != c) for (var k = 0; k <= n; k++) (a[c, k], a[pivot, k]) = (a[pivot, k], a[c, k]);
+            for (var r = 0; r < n; r++)
+            {
+                if (r == c || a[r, c] == 0) continue;
+                var ratio = a[r, c] / a[c, c];
+                for (var k = c; k <= n; k++) a[r, k] -= ratio * a[c, k];
+            }
+        }
+        return Enumerable.Range(0, n).Select(i => a[i, i] == 0 ? 0 : a[i, n] / a[i, i]).ToList();
+    }
+
     /// <summary>Quantity of a receipt layer still in stock under FIFO (used to split a purchase price difference).</summary>
     public static decimal FifoRemaining(IEnumerable<CostedMovement> history, long receiptSequence, int decimals)
         => BuildFifoLayers(history, decimals).Where(l => l.Seq == receiptSequence).Sum(l => l.Qty);

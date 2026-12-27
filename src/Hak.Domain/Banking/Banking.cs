@@ -28,6 +28,8 @@ public sealed class PaymentOrder
     public Guid BankAccountId { get; set; }
     public Guid PartnerId { get; set; }
     public string BusinessEvent { get; set; } = "SUPPLIER_PAYMENT";
+    /// <summary>Đồng tiền của lệnh; trống là đồng tiền hạch toán. Lệnh ngoại tệ chi từ tài khoản ngân hàng có đúng loại tiền đó.</summary>
+    public string? Currency { get; set; }
     public decimal Amount { get; set; }
     public DateOnly RequestedDate { get; set; }
     public string Description { get; set; } = "";
@@ -116,6 +118,8 @@ public sealed class BankStatement
     public Guid BankAccountId { get; set; }
     public DateOnly FromDate { get; set; }
     public DateOnly ToDate { get; set; }
+    /// <summary>Đồng tiền của sao kê; trống là đồng tiền hạch toán.</summary>
+    public string? Currency { get; set; }
     public decimal OpeningBalance { get; set; }
     public decimal ClosingBalance { get; set; }
     public string SourceName { get; set; } = "";
@@ -155,6 +159,11 @@ public sealed class ReconciliationMatch
     public Guid CompanyId { get; set; }
     public Guid StatementLineId { get; set; }
     public Guid JournalLineId { get; set; }
+    /// <summary>
+    /// Nhóm khớp nhiều dòng (một dòng sao kê với nhiều bút toán hoặc ngược lại): mỗi dòng của hai phía có mặt ít nhất một lần trong các bản ghi cùng nhóm,
+    /// chỉ tổng của cả nhóm bằng nhau. Hủy thì hủy cả nhóm. Trống là khớp một – một.
+    /// </summary>
+    public Guid? MatchGroupId { get; set; }
     public MatchOrigin Origin { get; set; }
     public int Score { get; set; }
     public DateTime CreatedAt { get; set; }

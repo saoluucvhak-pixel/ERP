@@ -69,8 +69,12 @@ public sealed class CashCount
     public Guid CashAccountId { get; set; }
     public DateOnly CountDate { get; set; }
     public CashCountStatus Status { get; set; } = CashCountStatus.Draft;
+    /// <summary>Loại tiền đếm; trống là đồng tiền hạch toán. Số đếm, số sổ và chênh lệch đều theo loại tiền này.</summary>
+    public string? Currency { get; set; }
     public decimal CountedTotal { get; set; }
     public decimal? BookBalance { get; set; }
+    /// <summary>Giá trị ghi sổ theo đồng tiền hạch toán của số dư ngoại tệ, chốt cùng lúc để in biên bản.</summary>
+    public decimal? BookValue { get; set; }
     public decimal? Difference { get; set; }
     public string? Note { get; set; }
     public string? Participants { get; set; }

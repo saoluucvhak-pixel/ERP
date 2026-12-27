@@ -28,6 +28,14 @@ public sealed class CapitalMovement
     public string? Note { get; set; }
     public Guid? VoucherId { get; set; }
     public Guid? CashAccountId { get; set; }
+    /// <summary>Góp bằng ngoại tệ: loại tiền, số nguyên tệ và tỷ giá quy đổi; <see cref="Amount"/> là số vốn theo đồng tiền hạch toán.</summary>
+    public string? Currency { get; set; }
+    public decimal? ForeignAmount { get; set; }
+    public decimal? ExchangeRate { get; set; }
+    /// <summary>Góp bằng tài sản, hàng hóa hoặc chuyển nợ thành vốn: tài khoản nhận thay cho tiền.</summary>
+    public Guid? CounterAccountId { get; set; }
+    /// <summary>Biên bản định giá, hợp đồng chuyển nợ thành vốn.</summary>
+    public string? Evidence { get; set; }
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
 }
