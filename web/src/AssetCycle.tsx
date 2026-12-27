@@ -85,7 +85,7 @@ export function AssetCycleView() {
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
 
-      <section className="panel">
+      <section className="panel" data-section="requests">
         <h3>Đề nghị mua sắm / đầu tư <span className="muted">· không ghi Nhật ký; người duyệt khác người lập. Duyệt xong thì mua bằng hóa đơn mua, rồi lập thẻ và gắn vào đề nghị.</span></h3>
         <div className="form-row">
           <label>Loại<select value={form.class} onChange={e => setForm({ ...form, class: e.target.value })}><option value="FixedAsset">TSCĐ</option><option value="Tool">CCDC</option></select></label>
@@ -117,7 +117,7 @@ export function AssetCycleView() {
             {wants.shown.length === 0 && <tr><td colSpan={8} className="muted">{wants.empty ?? 'Chưa có đề nghị mua sắm.'}</td></tr>}</tbody></table></div>
       </section>
 
-      <section className="panel">
+      <section className="panel" data-section="handover">
         <h3>Bàn giao, sử dụng <span className="muted">· tài sản đang dùng và bộ phận / người đang giữ; mỗi lần bàn giao mới đóng lần trước và lưu lịch sử</span></h3>
         <SmartFilter label="Tài sản đang dùng" {...holders.bar} placeholder="Tìm mã, tên, bộ phận, người giữ, vị trí" selects={[classes, { key: 'department', label: 'Bộ phận', options: [...new Set(cur.map(c => c.department).filter((d): d is string => !!d))].sort((a, b) => a.localeCompare(b, 'vi')).map(d => ({ value: d, label: d })) }]} chips={[{ key: 'none', label: 'Chưa bàn giao', count: unassigned }]} />
         <div className="scroll"><table className="grid"><thead><tr><th>Tài sản</th><th>Loại</th><th>Bộ phận</th><th>Người giữ</th><th>Vị trí</th><th>Từ ngày</th><th /></tr></thead>
@@ -129,7 +129,7 @@ export function AssetCycleView() {
 
       <MaintenancePanels assets={assets} onOpenCount={setOpenWo} />
 
-      <section className="panel">
+      <section className="panel" data-section="count">
         <h3>Kiểm kê tài sản <span className="muted">· kiểm soát phát hiện; không ghi Nhật ký. Tài sản mất / hỏng xử lý tiếp bằng ghi giảm sau khi điều tra.</span></h3>
         <div className="toolbar">
           <label>Ngày kiểm kê<input type="date" value={countDate} onChange={e => setCountDate(e.target.value)} /></label>

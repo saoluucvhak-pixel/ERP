@@ -1,118 +1,159 @@
-// Bộ lọc thông minh ở các danh sách nhập liệu (lọc ở máy chủ, theo ngày, theo nhóm) và cấu trúc nhóm vật tư, tài sản, đối tượng.
+// Đợt 27/12/2026: ô tìm chức năng (Ctrl+K, "/"): đi thẳng tới màn, tab, mẫu báo cáo; giữ nội dung đang nhập dở.
+import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync } from 'node:fs'
-import path from 'node:path'
-import { test } from 'node:test'
-import { call, ctx, goScreen, isoToday, labelled, newPartner, open, visible } from './lib.mjs'
+import { WEB, answerConfirms, browser, call, creds, ctx, labelled, open, opened, selected, visible } from './lib.mjs'
 
-const send = (method, url, body) => call(method, url, body, ctx.preparerToken, ctx.company)
-const chief = async (method, url, body) => call(method, url, body, await ctx.login('ktt'), ctx.company)
-const shot = async (page, name) => { if (process.env.E2E_OUT) { mkdirSync(process.env.E2E_OUT, { recursive: true }); await page.screenshot({ path: path.join(process.env.E2E_OUT, `${name}.png`) }) } }
-const tag = p => `${p}${Date.now().toString(36).slice(-6)}`.toUpperCase()
-const year = isoToday().slice(0, 4), oldDay = `${year}-01-05`
-/** Người nào trong hai người thử có quyền quản lý danh mục thì dùng người đó. */
-const makeGroup = body => send('POST', '/groups', body).catch(() => chief('POST', '/groups', body))
-const addMembers = (id, entityIds) => send('POST', `/groups/by-id/${id}/members`, { entityIds }).catch(() => chief('POST', `/groups/by-id/${id}/members`, { entityIds }))
-const bar = (page, label) => page.locator(`.smart-filter[aria-label="${label}"]`)
+const field = page => page.getByRole('combobox', { name: 'Tìm chức năng' })
+const options = page => page.locator('.search-list [role=option]')
+const shot = async (page, name) => { if (process.env.E2E_OUT) await page.screenshot({ path: `${process.env.E2E_OUT}/${name}.png` }) }
+/** Mở bằng Ctrl+K, gõ, chờ dòng đầu đúng nhãn rồi Enter. */
+async function find(page, text, top) {
+  await page.keyboard.press('Control+k'); await field(page).fill(text)
+  await options(page).first().filter({ hasText: top }).waitFor()
+  assert.equal(await options(page).first().getAttribute('aria-selected'), 'true')
+  await page.keyboard.press('Enter'); await field(page).waitFor({ state: 'detached' })
+}
 
-test('Hóa đơn: tìm không dấu trên toàn bộ sổ, lọc nhóm khách hàng, hóa đơn cũ mở bằng "Mọi ngày"', { timeout: 120_000 }, async () => {
-  const near = await newPartner('Customer', { name: 'Công ty Gỗ Đà Nẵng' }), far = await newPartner('Customer', { name: 'Khách miền xa' })
-  const group = await makeGroup({ domain: 'Partner', code: tag('KV'), name: 'Khu vực miền Trung' }); await addMembers(group.id, [near.id])
-  const bill = (partnerId, day, no) => send('POST', '/invoices', { kind: 'Sales', partnerId, invoiceSeries: 'LOC', invoiceNo: no, invoiceDate: day, postingDate: day, description: 'Bán thử bộ lọc', lines: [{ quantity: '1', unitPrice: '7777000', accountId: ctx.A('REV'), description: 'Dịch vụ', vatRate: '0' }] })
-  const [now, other, old] = [await bill(near.id, isoToday(), tag('N')), await bill(far.id, isoToday(), tag('X')), await bill(near.id, oldDay, tag('C'))]
-  const page = await open('ketoan'); await goScreen(page, 'trade', 'Sales')
-  const row = i => page.locator('table.grid tbody tr', { hasText: i.number })
-  await row(now).waitFor(); await row(other).waitFor()
-  if (isoToday().slice(5, 7) !== '01') assert.equal(await row(old).count(), 0, 'mở ra là tháng này')
-  await page.getByRole('searchbox').fill('go da nang'); await row(other).waitFor({ state: 'detached' }); await row(now).waitFor()
-  await page.getByLabel('Từ ngày').first().fill(''); await page.getByLabel('Đến ngày').first().fill('')
-  await row(old).waitFor()
-  await page.getByRole('searchbox').fill(''); await row(other).waitFor()
-  await page.getByLabel('Lọc theo nhóm khách hàng').selectOption(group.id)
-  await row(other).waitFor({ state: 'detached' }); await row(old).waitFor(); await row(now).waitFor()
-  await shot(page, 'loc-hoa-don')
-  await page.getByRole('button', { name: 'Xóa lọc' }).click(); await row(other).waitFor()
-  await page.close()
+test('Ctrl+K: "so cai", "phieu chi", "4212" mở đúng màn, đúng loại chứng từ, đúng khối', { timeout: 120_000 }, async () => {
+  const page = await open('ktt')
+  await find(page, 'so cai', 'Sổ Cái')
+  await visible(page, 'h2:text-is("Sổ Cái")')
+  await shot(page, 'tim-so-cai')
+
+  await find(page, 'phieu chi', 'Phiếu chi')
+  await page.waitForFunction(() => [...document.querySelectorAll('.main select')].some(s => s.selectedOptions[0]?.textContent.includes('Phiếu chi')))
+  assert.ok((await selected(page)).some(t => t.includes('Phiếu chi')))
+
+  await find(page, '4212', 'Chuyển lãi, lỗ đầu năm')
+  const block = page.locator('[data-section="year-result"]'); await block.waitFor()
+  await page.waitForFunction(() => { const r = document.querySelector('[data-section="year-result"]').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight - 40 })
+
+  await find(page, 'don mua', 'Đơn mua hàng'); await visible(page, '.main :text("Đơn mua")')
+  await find(page, 'don ban', 'Đơn bán hàng'); await visible(page, '.main :text("Đơn bán")')
 })
 
-test('Đơn hàng, phiếu kho, lệnh thanh toán, hợp đồng và các danh sách khác đều có ô tìm', { timeout: 180_000 }, async () => {
+const YEAR = new Date().getFullYear()
+/** Công ty theo TT99 chưa nạp mẫu báo cáo; quản trị hệ thống cũng là kế toán trưởng ở đây nên thấy cả phần sao lưu. */
+async function openTt99() {
+  const root = await ctx.login('admin'), code = `TK${Date.now().toString(36).slice(-5)}`.toUpperCase()
+  const version = (await call('POST', '/admin/regime-versions', { regimeCode: 'TT99', regimeName: 'Chế độ TT99', versionCode: code, effectiveFrom: '2017-01-01', effectiveTo: null, sources: [{ ruleGroup: 'BCTC', documentNo: 'TT99' }] }, root)).id
+  const company = (await call('POST', '/admin/companies', { code, name: 'Công ty thử tìm kiếm', taxCode: '0100000001', functionalCurrency: 'VND', regimeVersionId: version }, root)).id
+  const users = await call('GET', '/admin/users', null, root), userId = users.find(u => u.userName === 'admin').id
+  for (const roleCode of ['ADMIN', 'CHIEF_ACCOUNTANT']) await call('POST', '/admin/grants', { userId, companyId: company, roleCode }, root)
+  await call('POST', '/fiscal-years', { code: String(YEAR), startDate: `${YEAR}-01-01`, endDate: `${YEAR}-12-31` }, root, company)
+  const page = await browser.newPage(), log = []
+  page.on('console', m => log.push(`[${m.type()}] ${m.text()}`)); page.on('pageerror', e => log.push(`[pageerror] ${e.message}`)); opened.push({ page, log }); await answerConfirms(page)
+  await page.goto(WEB + '/'); await page.fill('input[type=text], input:not([type])', 'admin'); await page.fill('input[type=password]', creds.users.admin); await page.click('button:has-text("Đăng nhập")')
+  await page.locator('button', { hasText: code }).first().click(); await page.waitForSelector('.quick-add-btn')
+  return { page, as: (method, path, body) => call(method, path, body, root, company) }
+}
+
+test('"b01": chưa có mẫu thì báo cách nạp; có mẫu thì mở và chạy đúng mẫu. Quản trị hệ thống tìm được sao lưu', { timeout: 120_000 }, async () => {
+  const { page, as } = await openTt99()
+  await find(page, 'b01', 'B01 – Bảng cân đối kế toán')
+  await page.locator('.main .msg', { hasText: 'B01' }).first().waitFor()
+  await shot(page, 'tim-b01-chua-co-mau')
+
+  await as('POST', '/report-library/load', { date: `${YEAR}-12-31`, codes: ['B01-DN', 'B01A-DN', 'B02-DN'] })
+  await find(page, 'b01', 'B01-DN –')
+  await page.waitForFunction(() => [...document.querySelectorAll('.main select')].some(s => s.selectedOptions[0]?.textContent.includes('B01-DN')))
+  await page.locator('.main table td', { hasText: /tổng cộng tài sản/i }).first().waitFor()
+  await shot(page, 'tim-b01')
+  // Hỏi mẫu chưa nạp: báo thiếu, không hiện lại B01 vừa xem.
+  await find(page, 'b03', 'B03 – Báo cáo lưu chuyển tiền tệ')
+  await page.locator('.main .msg', { hasText: 'chưa nạp mẫu B03' }).waitFor()
+  assert.equal(await page.locator('.main table td', { hasText: /tổng cộng tài sản/i }).count(), 0)
+
+  await find(page, 'sao luu', 'Sao lưu'); await page.locator('[data-section="backup"]').waitFor()
+})
+
+test('Mọi mục trong chỉ mục mở được: có đúng khối, không lỗi trang, không bị từ chối quyền', { timeout: 180_000 }, async () => {
+  const page = await open('ktt'), broken = [], calls = new Set()
+  let last = Date.now()
+  page.on('request', r => { calls.add(r); last = Date.now() })
+  for (const e of ['requestfinished', 'requestfailed']) page.on(e, r => { calls.delete(r); last = Date.now() })
+  // Màn tải xong: không còn yêu cầu nào đang chạy trong một nhịp và chữ "Đang tải…" của phần nạp động đã hết.
+  const settled = async () => { for (const end = Date.now() + 15000; Date.now() < end; await new Promise(r => setTimeout(r, 25))) if (!calls.size && Date.now() - last > 100 && (await page.locator('.main').innerText()).trim() !== 'Đang tải…') return true; return false }
+  page.on('pageerror', e => broken.push(`pageerror ${e.message}`))
+  const items = await page.evaluate(async () => {
+    const [{ CATALOG, allowed }, { hasPermission }] = await Promise.all([import('/src/searchcatalog.ts'), import('/src/perms.ts')])
+    return CATALOG.filter(i => !i.dialog && allowed(i, hasPermission, false))   // mục mở hộp không có màn đích: ca riêng ở v151
+  })
+  // Lời nhắc thiết lập của công ty thử: màn vẫn mở đúng, chỉ thiếu mẫu báo cáo hoặc ánh xạ vai trò. Các tệp chạy trước có thể đã nạp mẫu nháp.
+  const reminders = { ptc: /^NOT_FOUND: Chưa nhập mẫu B0[12]-DN/, 'dong-tien': /chưa có mẫu B02-DN/, 'vai-tro': /vai trò bắt buộc chưa ánh xạ/ }
+  assert.ok(items.length > 100, `chỉ ${items.length} mục`)
+  for (const i of items) {
+    await page.evaluate(async i => { const { navStore } = await import('/src/nav.ts'); await navStore.go(i.screen, i.kind, i.intent, { reopen: true }) }, i)
+    last = Date.now(); if (!await settled()) broken.push(`${i.id}: tải mãi không xong`)
+    if (i.intent?.section) await page.locator(`.main [data-section="${i.intent.section}"]`).first().waitFor({ timeout: 5000 }).catch(() => broken.push(`${i.id}: không thấy khối ${i.intent.section}`))
+    const wrong = await page.locator('.main .msg.error').allInnerTexts().then(all => all.filter(t => !reminders[i.id]?.test(t) && !/^MẪU CHƯA XÁC MINH/.test(t)))
+    if (wrong.length) broken.push(`${i.id}: ${wrong.join(' | ')}`)
+    if ((await page.locator('.main').innerText()).trim().length < 10) broken.push(`${i.id}: màn trống`)
+  }
+  assert.deepEqual(broken, [])
+})
+
+test('Đang nhập dở: bấm Hủy thì ở lại và giữ nội dung, bấm đồng ý mới chuyển màn; hộp hỏi chỉ hiện một lần', { timeout: 120_000 }, async () => {
   const page = await open('ketoan')
-  const wanted = [['orders', 'Purchase', ['Đơn hàng']], ['stock', undefined, ['Phiếu kho'], { stockTab: 'docs' }], ['bank', undefined, ['Lệnh thanh toán']], ['contracts', 'Sales', ['Hợp đồng']], ['procurement', undefined, ['Phiếu nhập chờ kiểm nghiệm', 'Nhà cung cấp', 'Chờ thanh toán']],
-    ['revenue', undefined, ['Lệnh bán hàng', 'Chờ thu tiền']], ['loans', undefined, ['Khế ước vay']], ['stock', undefined, ['Bảng phân bổ chi phí mua'], { stockTab: 'landed' }], ['discounts', 'Sales', ['Thỏa thuận chiết khấu']], ['services', 'Sales', ['Biên bản nghiệm thu']],
-    ['production', undefined, ['Lệnh sản xuất']], ['assetcycle', undefined, ['Đề nghị mua sắm', 'Tài sản đang dùng']], ['einvoice', 'Sales', ['Hóa đơn điện tử']]]
-  for (const [screen, kind, labels, intent] of wanted) {
-    await goScreen(page, screen, kind, intent)
-    for (const l of labels) await bar(page, l).waitFor({ timeout: 15_000 }).catch(() => assert.fail(`${screen}: thiếu bộ lọc ${l}`))
-  }
-  await page.close()
+  await find(page, 'pkt', 'Chứng từ kế toán')
+  const text = labelled(page, 'Diễn giải').locator('input'); await text.fill('Đang nhập dở')
+  const box = page.getByRole('dialog', { name: /^Rời màn hình/ })
+  await answerConfirms(page, null)
+
+  await page.keyboard.press('Control+k'); await field(page).fill('so cai')
+  // Esc chỉ đóng hộp tìm kiếm: form phía sau còn nguyên, không hỏi bỏ nội dung, con trỏ về ô đang nhập.
+  await page.keyboard.press('Escape'); await field(page).waitFor({ state: 'detached' })
+  assert.equal(await page.getByRole('dialog').count(), 0); assert.equal(await text.inputValue(), 'Đang nhập dở')
+  assert.ok(await text.evaluate(e => e === document.activeElement))
+
+  await find(page, 'so cai', 'Sổ Cái'); await box.waitFor()
+  await box.locator('footer button').first().click(); await box.waitFor({ state: 'detached' })
+  assert.equal(await text.inputValue(), 'Đang nhập dở'); assert.equal(await field(page).count(), 0)
+
+  // Lần bị hủy không vào danh sách gần đây.
+  await page.keyboard.press('Control+k'); await options(page).first().waitFor()
+  assert.equal(await options(page).first().getAttribute('data-id'), 'gj'); await page.keyboard.press('Escape')
+
+  const asked = await answerConfirms(page, true)
+  await find(page, 'so cai', 'Sổ Cái'); await visible(page, 'h2:text-is("Sổ Cái")')
+  assert.equal((await asked.asked()).length, 1)
 })
 
-test('Nhóm vật tư: cây thu gọn, tìm không dấu, thêm hàng loạt, mặc định kế thừa điền sẵn khi thêm vật tư', { timeout: 150_000 }, async () => {
-  const [root, kid] = [tag('NV'), tag('GO')], stock = (await send('GET', '/items')).find(i => i.inventoryAccountId).inventoryAccountId
-  const parent = await makeGroup({ domain: 'Item', code: root, name: 'Nguyên vật liệu thử', item: { unit: 'tấn', inventoryAccountId: stock } })
-  await makeGroup({ domain: 'Item', code: kid, name: 'Gỗ keo thử', parentId: parent.id, defaultVatRate: '8' })
-  const page = await open('ktt'); await goScreen(page, 'groups')
-  await page.getByRole('button', { name: 'Vật tư, hàng hóa' }).click()
-  const node = code => page.getByRole('button', { name: new RegExp(`^${code} – `) })
-  await node(kid).waitFor()
-  await page.getByRole('button', { name: `Thu gọn nhóm ${root}` }).click(); await node(kid).waitFor({ state: 'detached' })
-  await page.getByLabel('Tìm nhóm').fill('go keo thu'); await node(kid).waitFor(); await node(root).waitFor()
-  await node(kid).click()
-  await visible(page, `text=(theo ${root})`)
-  await page.getByRole('button', { name: `Sửa nhóm ${root}` }).count()
-  await page.getByRole('button', { name: 'Thêm thành viên' }).click()
-  const box = page.locator('.modal'); await box.getByRole('button', { name: /^Chọn cả \d+ mục đang lọc/ }).click()
-  await box.getByRole('button', { name: /^Thêm \d+$/ }).click(); await visible(page, 'text=/Đã thêm \\d+ thành viên/')
-  await page.locator('input[aria-label="Chọn mọi thành viên trực tiếp đang hiện"]').check()
-  await shot(page, 'nhom-vat-tu')
-  await page.getByRole('button', { name: /^Bỏ \d+ mục đã chọn khỏi nhóm$/ }).click(); await visible(page, 'text=Chưa có thành viên.')
-  // Nhóm cha không được chọn chính nhánh của nó.
-  await page.getByLabel('Tìm nhóm').fill(''); await node(root).click(); await page.getByRole('button', { name: `Sửa nhóm ${root}` }).click()
-  const parents = await box.locator('label', { hasText: 'Nhóm cha' }).locator('option').allInnerTexts()
-  assert.ok(!parents.some(t => t.includes(kid) || t.includes(root)))
-  await shot(page, 'nhom-vat-tu-mac-dinh')
-  await box.getByRole('button', { name: 'Đóng', exact: true }).last().click()
+test('Phím "/", mũi tên, bấm chuột, mở gần đây; không cướp phím khi đang gõ hoặc khi có hộp thoại khác', { timeout: 120_000 }, async () => {
+  const page = await open('ktt')
+  await page.locator('body').press('/'); await field(page).waitFor(); assert.equal(await field(page).inputValue(), '')
+  await visible(page, '.search-title:has-text("Nhập liệu, lập chứng từ")')
+  await shot(page, 'tim-o-trong')
+  await field(page).fill('nhat ky')
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowUp')
+  assert.equal(await options(page).nth(1).getAttribute('aria-selected'), 'true')
+  assert.equal(await field(page).getAttribute('aria-activedescendant'), await options(page).nth(1).getAttribute('id'))
+  await shot(page, 'tim-nhat-ky')
+  await page.keyboard.press('Control+k'); await field(page).waitFor({ state: 'detached' })   // bấm lần nữa thì đóng
 
-  await goScreen(page, 'items')
-  const pick = page.getByLabel('Nhóm vật tư mới'); await pick.locator('option', { hasText: kid }).waitFor({ state: 'attached' })
-  await pick.selectOption({ label: await pick.locator('option', { hasText: kid }).textContent() })
-  const form = page.locator('.form-row', { has: pick }), code = tag('VT')
-  assert.equal(await form.locator('label', { hasText: 'ĐVT' }).locator('input').inputValue(), 'tấn')
-  await form.locator('label', { hasText: /^Mã/ }).locator('input').fill(code); await form.locator('label', { hasText: /^Tên/ }).locator('input').fill(`Gỗ keo lô ${code}`)
-  await form.getByRole('button', { name: 'Thêm vật tư' }).click()
-  const similar = page.locator('.modal button.primary'); await Promise.race([visible(page, 'text=Đã thêm vật tư.'), similar.waitFor().then(() => similar.click())]); await visible(page, 'text=Đã thêm vật tư.')
-  await bar(page, 'Vật tư').getByLabel('Lọc theo nhóm').selectOption(parent.id)
-  await page.locator('tr', { hasText: code }).getByRole('button', { name: kid }).waitFor()
-  await shot(page, 'loc-vat-tu')
-  await page.close()
+  await page.getByRole('button', { name: /Tìm chức năng/ }).click(); await field(page).fill('cdps'); await options(page).first().click()
+  await visible(page, 'h2:has-text("ân đối")')
+  await page.keyboard.press('Control+k'); await visible(page, '.search-title:has-text("Mở gần đây")')
+  assert.equal(await options(page).first().getAttribute('data-id'), 'cdps')
+  // Mũi tên đi tới cuối danh sách dài vẫn thấy dòng đang chọn.
+  await page.keyboard.press('ArrowUp')
+  assert.ok(await options(page).last().evaluate(e => { const r = e.getBoundingClientRect(), b = e.closest('.search-list').getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1 }))
+  await page.keyboard.press('Escape')
+
+  await find(page, 'pkt', 'Chứng từ kế toán')
+  const text = labelled(page, 'Diễn giải').locator('input'); await text.click(); await page.keyboard.type('a/b'); assert.equal(await text.inputValue(), 'a/b')
+  await text.fill('')
 })
 
-test('Nhóm tài sản tách theo ba loại; nhóm CCDC không lẫn sang tab TSCĐ, không có TK hao mòn', { timeout: 120_000 }, async () => {
-  const [tool, fixed] = [tag('CC'), tag('TS')]
-  await makeGroup({ domain: 'Asset', code: tool, name: 'Dụng cụ cầm tay', assetKind: 'Tool' }); await makeGroup({ domain: 'Asset', code: fixed, name: 'Máy móc', assetKind: 'FixedAsset' })
-  const page = await open('ktt'); await goScreen(page, 'groups')
-  const node = code => page.getByRole('button', { name: new RegExp(`^${code} – `) })
-  await page.getByRole('button', { name: 'Công cụ dụng cụ', exact: true }).last().click()
-  await node(tool).waitFor(); assert.equal(await node(fixed).count(), 0)
-  await node(tool).click(); await page.getByRole('button', { name: `Sửa nhóm ${tool}` }).click()
-  assert.equal(await page.locator('.modal', { hasText: 'TK hao mòn' }).count(), 0)
-  await shot(page, 'nhom-ccdc')
-  await page.locator('.modal').getByRole('button', { name: 'Đóng', exact: true }).last().click()
-  for (const [screen, has, not] of [['assets', fixed, tool], ['tools', tool, fixed]]) {
-    await goScreen(page, screen)
-    const select = page.getByLabel('Lọc theo nhóm'); await select.locator('option', { hasText: has }).waitFor({ state: 'attached' })
-    assert.equal(await select.locator('option', { hasText: not }).count(), 0)
-  }
-  await page.close()
+test('Lọc theo quyền: kế toán viên không thấy sao lưu, Enter khi không có kết quả thì không làm gì', { timeout: 60_000 }, async () => {
+  const page = await open('ketoan')
+  await page.keyboard.press('Control+k'); await field(page).fill('sao luu')
+  await visible(page, 'text=Không có chức năng nào khớp'); await page.keyboard.press('Enter'); assert.equal(await field(page).count(), 1)
 })
 
-test('Nhập cây nhóm từ Excel/CSV: kiểm tra trước, rồi nhập', { timeout: 90_000 }, async () => {
-  const [a, b] = [tag('XK'), tag('XA')]
-  const page = await open('ktt'); await goScreen(page, 'import')
-  await labelled(page, 'Loại dữ liệu').locator('select').selectOption('groups')
-  await page.locator('input[type=file]').setInputFiles({ name: 'nhom.csv', mimeType: 'text/csv', buffer: Buffer.from(`Loại danh mục;Mã nhóm;Tên nhóm;Mã nhóm cha\nVật tư;${b};Dăm xuất khẩu A;${a}\nVật tư;${a};Dăm xuất khẩu;\n`) })
-  await page.getByRole('button', { name: 'Kiểm tra', exact: true }).click(); await visible(page, 'text=Hợp lệ: 2 dòng')
-  await page.getByRole('button', { name: 'Nhập', exact: true }).click(); await visible(page, 'text=Đã nhập 2 dòng')
-  const tree = await send('GET', '/groups/Item'); assert.equal(tree.find(x => x.code === b).parentId, tree.find(x => x.code === a).id)
-  await page.close()
+test('Điện thoại: hộp tìm vừa màn, không tràn ngang', { timeout: 60_000 }, async () => {
+  const page = await open('ktt'); await page.setViewportSize({ width: 390, height: 780 })
+  await page.getByRole('button', { name: /Tìm chức năng/ }).click(); await options(page).first().waitFor()
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+  await shot(page, 'tim-dien-thoai')
 })

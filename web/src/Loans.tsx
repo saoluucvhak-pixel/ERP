@@ -14,6 +14,7 @@ import { Who, who } from './approval'
 import { QtyInput } from './QtyInput'
 import { SmartFilter } from './SmartFilter'
 import { useListFilter } from './serverlist'
+import { wantsNew } from './opentarget'
 
 interface LoanRow {
   id: string; code: string; description: string; lenderCode: string; accountCode: string; currency: string | null
@@ -40,7 +41,7 @@ export function LoansView() {
   const [runs, setRuns] = useState<Run[]>([])
   const [periods, setPeriods] = useState<Period[]>([])
   const { value: recon, load: fetchRecon } = useFresh<ReconRow[]>(asOf)
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(wantsNew)
   const [linking, setLinking] = useState<{ loan: LoanRow; items: Candidate[]; picked: string[] } | null>(null)
   const [rateFor, setRateFor] = useState<LoanRow | null>(null)
   const [bookFor, setBookFor] = useState<LoanRow | null>(null)
@@ -151,7 +152,7 @@ export function LoansView() {
         onSubmit={(effectiveFrom, rate, note) => act(async () => { await post(`/loans/${rateFor.id}/rates`, { effectiveFrom, annualRatePercent: rate, note }); setRateFor(null) },
           `Đã thêm lãi suất mới cho ${rateFor.code}.`)} />}
 
-      <section className="panel">
+      <section className="panel" data-section="interest">
         <h3>Trích lãi vay theo kỳ</h3>
         <p className="muted">Trích lần lượt từng kỳ; hủy từ kỳ gần nhất trở về trước. Lãi vay ngoại tệ quy đổi theo tỷ giá nhập dưới đây.</p>
         <div className="form-row">
@@ -171,7 +172,7 @@ export function LoansView() {
             }}>Hủy</button>}</td></tr>)}</tbody></table>
       </section>
 
-      <section className="panel">
+      <section className="panel" data-section="recon">
         <div className="toolbar"><h3>Đối chiếu sổ vay ↔ sổ cái tại {formatDate(asOf)}</h3>
           <button onClick={() => run(() => fetchRecon(() => get<ReconRow[]>(`/loans/reconciliation?asOf=${asOf}`)))}>Đối chiếu</button></div>
         {recon && <div className="scroll"><table className="grid"><thead><tr><th>TK</th><th>Bên cho vay</th><th className="num">Sổ cái (dư Có)</th><th className="num">Theo khế ước</th><th className="num">Đánh giá lại tỷ giá</th><th className="num">Chênh lệch</th></tr></thead>

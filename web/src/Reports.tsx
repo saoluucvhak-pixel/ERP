@@ -14,6 +14,7 @@ import { PrintCompany, PrintJob } from './print'
 import { addMoney, amountInWords, formatDate, formatMoney, parseMoney, today } from './money'
 import { MoneyInput } from './MoneyInput'
 import { useFresh, useResetOnChange } from './fresh'
+import { intentTab } from './opentarget'
 
 const firstOfMonth = () => today().slice(0, 8) + '01'
 
@@ -79,7 +80,9 @@ export function AccountLedgerView() {
   const [partnerId, setPartnerId] = useState('')
   const [from, setFrom] = useState(jump?.from ?? firstOfMonth())
   const [to, setTo] = useState(jump?.to ?? today())
-  const [chosen, setChosen] = useState<LedgerView | ''>('')   // trống: theo loại tài khoản
+  // Mẫu sổ chọn từ ô tìm kiếm được giữ khi đổi tài khoản; mở theo cách khác thì mẫu theo loại tài khoản.
+  const [asked] = useState<LedgerView | ''>(() => intentTab([...Object.keys({ ...ledgerForms, ...foreignForms }) as (LedgerForm | ForeignForm)[], 'partners', ''], ''))
+  const [chosen, setChosen] = useState<LedgerView | ''>(asked)   // trống: theo loại tài khoản
   const account = accounts.find(a => a.id === accountId), view: LedgerView = chosen || suggestForm(account)
   const foreign = isForeign(view)
   // Các loại ngoại tệ đã ghi trên tài khoản, hỏi máy chủ khi mở sổ bằng ngoại tệ.
@@ -113,7 +116,7 @@ export function AccountLedgerView() {
     <>
       <div className="toolbar">
         <h2>Sổ chi tiết tài khoản / Sổ quỹ</h2>
-        <label>Tài khoản<AccountSelect accounts={accounts} value={accountId} onChange={id => { setAccountId(id); setChosen('') }} /></label>
+        <label>Tài khoản<AccountSelect accounts={accounts} value={accountId} onChange={id => { setAccountId(id); setChosen(asked) }} /></label>
         <label>Mẫu sổ<select value={view} onChange={e => setChosen(e.target.value as LedgerView)}>
           {Object.entries({ ...ledgerForms, ...foreignForms }).sort(([a], [b]) => a.localeCompare(b)).map(([k, name]) => <option key={k} value={k}>{k} – {name}</option>)}
           <option value="partners">Tổng hợp theo đối tượng</option></select></label>

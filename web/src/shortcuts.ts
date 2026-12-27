@@ -13,6 +13,16 @@ export function shortcutOf(e: { key: string; ctrlKey?: boolean; altKey?: boolean
 export const isSaveKey = (e: { key: string; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean }) => !!e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 's'
 
 /**
+ * Phím của ô tìm kiếm chức năng: Ctrl+K (Cmd+K) mở hoặc đóng, "/" mở khi không đứng trong ô nhập. `dialog`: đang có hộp thoại khác nằm trên.
+ * `take`: phím thuộc về ứng dụng, phải chặn trình duyệt (Ctrl+K nhảy lên thanh địa chỉ) kể cả khi không mở được hộp.
+ */
+export function searchKey(e: { key: string; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean; shiftKey?: boolean; defaultPrevented?: boolean; repeat?: boolean; isComposing?: boolean }, typing: boolean, dialog: boolean): { take: boolean; act: boolean } {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') return { take: true, act: !dialog && !e.isComposing && !e.repeat }
+  const slash = e.key === '/' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.defaultPrevented && !e.repeat && !e.isComposing && !typing && !dialog
+  return { take: slash, act: slash }
+}
+
+/**
  * Gắn phím tắt cho form đang hiện. Luôn đọc nội dung mới nhất của form, còn việc nghe phím chỉ gắn một lần khi mở và gỡ khi đóng.
  * `busy`: đang lưu hoặc đang tải thì Ctrl+S và Esc không làm gì. `close` tự hỏi `confirmDiscard` khi form đang nhập dở. `off`: form chưa mở.
  */

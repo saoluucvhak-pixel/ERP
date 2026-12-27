@@ -24,6 +24,7 @@ import { MoneyInput } from './MoneyInput'
 import { confirmDiscard, confirmLeave, useUnsavedWhenChanged } from './unsaved'
 import { useFresh } from './fresh'
 import { Who } from './approval'
+import { intentTab, wantsNew } from './opentarget'
 
 interface RegisterRow {
   method?: 'StraightLine' | 'TimeBased' | 'UnitsOfProduction' | 'DecliningBalance'; frequency?: 'Monthly' | 'Quarterly' | 'Yearly'; totalUnits?: string | null; unitName?: string | null; scheduleEndDate?: string | null
@@ -58,10 +59,9 @@ const WORDS: Record<CardKind, { title: string; add: string; form: string; noun: 
 export function AssetsView({ kind }: { kind: CardKind }) {
   const words = WORDS[kind], tool = kind === 'Tool'
   const { accounts } = useCatalog()
-  const [intent] = useState(() => navStore.intent)
   const [asOf, setAsOf] = useState(today())
   // Danh mục thẻ theo trạng thái hôm nay (có thao tác) hoặc sổ đúng như ngày đã chọn (chỉ xem).
-  const [view, setView] = useState<View>('cards')
+  const [view, setView] = useState<View>(() => intentTab(['cards', 'book', 'S21-DN', 'S22-DN'], 'cards'))
   const book = view === 'book'
   const { value: register, ready, load: fetchRows } = useFresh<RegisterRow[]>(asOf)
   const rows = useMemo(() => (register ?? NO_ROWS).filter(r => cardKindOf(r) === kind), [register, kind])
@@ -79,7 +79,7 @@ export function AssetsView({ kind }: { kind: CardKind }) {
   const [infoFor, setInfoFor] = useState<RegisterRow | null>(null)
   const [splitFor, setSplitFor] = useState<RegisterRow | null>(null)
   const source = useSourceRef('assetRequest')   // lập thẻ cho đề nghị mua sắm đã duyệt: màn này tự tải lại đề nghị
-  const [creating, setCreating] = useState<{ request?: CardRequest } | null>(() => intent?.newCard && !source ? {} : null)
+  const [creating, setCreating] = useState<{ request?: CardRequest } | null>(() => wantsNew() && !source ? {} : null)
   const [disposing, setDisposing] = useState<RegisterRow | null>(null)
   const [info, setInfo] = useState<Info>(null)
   const { busy, error, run } = useAction()

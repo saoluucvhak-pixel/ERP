@@ -181,7 +181,7 @@ export function RevenueView() {
           </div>))}
       </div>
 
-      <div className="panel">
+      <div className="panel" data-section="dispatch">
         <strong>Lập lệnh bán hàng</strong><span className="muted"> · từ đơn bán đã xác nhận (đơn được kiểm tra tín dụng và tồn kho ở màn Đơn hàng)</span>
         <div className="form-row">
           <label>Đơn bán<select value={orderId} onChange={e => { setOrderId(e.target.value); setQty({}) }}><option value="">— chọn —</option>
@@ -199,7 +199,7 @@ export function RevenueView() {
         </table>}
       </div>
 
-      <div className="panel">
+      <div className="panel" data-section="delivery">
         <strong>Lệnh bán hàng và phiếu giao hàng</strong>
         <SmartFilter label="Lệnh bán hàng" dateLabel="ngày lệnh" allDates {...doc.bar} placeholder="Tìm số lệnh, đơn hàng, khách hàng, mặt hàng, vận đơn" selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]} />
         {doc.empty && doc.shown.length === 0 && <p className="muted">{doc.empty}</p>}
@@ -248,7 +248,7 @@ export function RevenueView() {
           </div>)}
       </div>
 
-      <div className="panel">
+      <div className="panel" data-section="queue">
         <div className="toolbar"><strong>Hàng chờ thu tiền theo ngày đáo hạn</strong><span className="muted">hóa đơn bán đã ghi sổ còn nợ; hóa đơn ngoại tệ hiện cả nguyên tệ và giá trị ghi sổ, thu ở màn Ngoại tệ</span>
           <ExportButton fileName={`Cho_thu_tien_${asOf}`} sheet="Chờ thu tiền" title="Hóa đơn bán chờ thu tiền theo ngày đáo hạn" subtitle={`Đến ngày ${d8(asOf)}`} disabled={due.shown.length === 0}
             columns={[{ header: 'Đáo hạn' }, { header: 'Quá hạn (ngày)', numeric: true }, { header: 'Hóa đơn', width: 20 }, { header: 'Khách hàng', width: 34 }, { header: 'Còn nợ', numeric: true }, { header: 'Loại tiền' }, { header: 'Nguyên tệ còn nợ', numeric: true }]}
@@ -266,7 +266,7 @@ export function RevenueView() {
             {due.shown.length === 0 && <tr><td colSpan={5} className="muted">{due.empty ?? 'Không có hóa đơn bán nào còn nợ.'}</td></tr>}</tbody></table>
       </div>
 
-      <div className="panel">
+      <div className="panel" data-section="overdue">
         <div className="toolbar"><strong>Nợ quá hạn theo khách hàng</strong><span className="muted">in thông báo gửi khách (tệp mục V.1.1.2.9)</span></div>
         <div className="scroll"><table className="grid"><thead><tr><th>Khách hàng</th><th>Liên hệ</th><th className="num">Số hóa đơn</th><th className="num">Quá hạn lâu nhất (ngày)</th><th className="num">Tổng nợ quá hạn</th><th /></tr></thead>
           <tbody>{overdue.map(n => <tr key={n.partnerId}><td>{n.partnerCode} – {n.partnerName}</td><td>{[n.phone, n.email].filter(Boolean).join(' · ')}</td><td className="num">{n.invoices.length}</td>
@@ -274,7 +274,7 @@ export function RevenueView() {
             {overdue.length === 0 && <tr><td colSpan={6} className="muted">Không có khách hàng nào nợ quá hạn.</td></tr>}</tbody></table></div>
       </div>
 
-      <div className="panel">
+      <div className="panel" data-section="reports">
         <div className="toolbar"><strong>Báo cáo bán hàng và thu tiền</strong>
           <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label><label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
           <button className="primary" disabled={busy} onClick={loadReports}>Xem</button></div>

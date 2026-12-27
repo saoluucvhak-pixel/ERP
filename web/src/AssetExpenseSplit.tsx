@@ -97,7 +97,7 @@ export function ExpenseAllocationReport() {
   useEffect(() => { if (f.from && f.to) run(async () => setRows(await get<Row[]>(`/assets/expense-allocation?from=${f.from}&to=${f.to}`))) }, [run, f.from, f.to])
   const total = addMoney(rows.map(r => r.amount))
   return (
-    <section className="panel" aria-label="Chi phí theo bộ phận">
+    <section className="panel" data-section="expense" aria-label="Chi phí theo bộ phận">
       <h3>Chi phí khấu hao, phân bổ theo bộ phận <span className="muted">· theo ngày ghi sổ (cuối kỳ chạy khấu hao hoặc ngày ghi giảm), không tính kỳ đã hủy</span></h3>
       <SmartFilter label="Lọc chi phí theo bộ phận" dateLabel="ngày ghi sổ" state={f} patch={pf} clear={cf} shown={rows.length} total={rows.length} noSearch />
       <ErrorBox error={error} />

@@ -4,6 +4,7 @@ import { ErrorBox, ExportButton } from './common'
 import { useAction } from './hooks'
 import { formatDate, formatMoney, monthStart, today } from './money'
 import { useFresh } from './fresh'
+import { intentTab } from './opentarget'
 
 interface Line { lineNo: number; accountCode: string; partnerCode: string | null; debit: string; credit: string; description: string | null }
 interface Entry { postingDate: string; voucherType: string; voucherNumber: string; description: string; amount: string; duplicate: boolean; mainJournal: string; mainJournalName: string; alsoIn: string[]; lines: Line[] }
@@ -18,7 +19,7 @@ const J_VI: Record<string, string> = { Sales: 'Bán hàng', Purchases: 'Mua hàn
 export function SpecialJournalsView() {
   const [range, setRange] = useState({ from: monthStart(), to: today() })
   const { value: report, ready, load } = useFresh<Report>(`${range.from}|${range.to}`)
-  const [tab, setTab] = useState('CashReceipts')
+  const [tab, setTab] = useState<string>(() => intentTab(['CashReceipts', 'CashPayments', 'Sales', 'Purchases', 'General'], 'CashReceipts'))
   const { busy, error, run } = useAction()
   const book = report?.books.find(b => b.journal === tab)
   return (

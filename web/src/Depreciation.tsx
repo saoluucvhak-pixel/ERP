@@ -53,7 +53,7 @@ export function DepreciationView() {
 
       <AssetUsagePanel assets={rows.filter(r => r.method === 'UnitsOfProduction' && r.status === 'Active').map(r => ({ id: r.id, code: r.code, name: r.name, unitName: r.unitName ?? null, totalUnits: r.totalUnits ?? null }))} periods={periods} />
 
-      <section className="panel">
+      <section className="panel" data-section="depreciation">
         <h3>Chạy theo kỳ</h3>
         <p className="muted">Một lần chạy tính cho cả tài sản cố định, công cụ dụng cụ và chi phí trả trước đang dùng, ghi chung một bút toán. Chạy lần lượt từng kỳ; hủy từ kỳ gần nhất trở về trước. Thẻ ghi theo quý / năm chỉ phát sinh bút toán ở kỳ cuối quý / cuối năm tài chính (hoặc khi hết thời gian phân bổ). Bút toán sinh ra chỉ đảo được bằng chức năng hủy ở đây.</p>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -79,7 +79,7 @@ export function DepreciationView() {
 
       <ExpenseAllocationReport />
 
-      <section className="panel">
+      <section className="panel" data-section="recon">
         <div className="toolbar"><h3>Đối chiếu thẻ ↔ sổ cái</h3>
           <label>Tại ngày <input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
           <button onClick={() => run(() => fetchRecon(() => get<ReconRow[]>(`/assets/reconciliation?asOf=${asOf}`)))}>Đối chiếu</button></div>

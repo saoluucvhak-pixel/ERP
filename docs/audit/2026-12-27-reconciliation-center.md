@@ -41,7 +41,7 @@ API: `GET /api/reconciliation` (mỗi mục tối đa 100 dòng đầu), `GET /a
 
 ## Kiểm thử
 
-Domain 197/197; tích hợp 922/922 trên SQLite và 922/922 trên PostgreSQL 16 (16 ca `Reconcile_*`); frontend 336/336; lint 0; E2E 178/178; gói tải đầu 114 kB (màn này thêm 0,6 kB), gói lớn nhất 218 kB.
+Domain 197/197; tích hợp 922/922 trên SQLite và 922/922 trên PostgreSQL 16 (16 ca `Reconcile_*`); frontend 350/350; lint 0; E2E 186/186 sau khi gộp `main` có ô tìm Ctrl+K (lần gộp này không đổi mã máy chủ); gói tải đầu 118 kB (màn này thêm 0,6 kB, phần còn lại từ `main`), gói lớn nhất 218 kB.
 
 Đo trên 10.000 chứng từ (SQLite, máy cloud): một tháng 0,27 giây, cả năm 0,43 giây. Dữ liệu đo không có kho, hóa đơn, sản xuất, nên chưa phải số đo cho sổ đầy đủ.
 

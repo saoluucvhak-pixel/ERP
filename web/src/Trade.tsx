@@ -296,7 +296,7 @@ export function TradeView() {
           { key: 'purpose', label: 'Loại hóa đơn', options: [{ value: 'Normal', label: 'Hóa đơn gốc' }, ...Object.entries(PURPOSE_VI).filter(([k]) => k !== 'Normal').map(([value, label]) => ({ value, label }))] }, ...groupSelects(partnerGroups, itemGroups, kind)]}
         chips={[{ key: 'Draft', label: 'Chưa ghi sổ' }]} />
       <ErrorBox error={invoices.error} />
-      <div className="scroll">
+      <div className="scroll" data-section="invoices">
         <table className="grid">
           <thead><tr><th>Số</th><th>Ký hiệu / Số HĐ</th><th>Ngày HĐ</th><th>Ngày HT</th><th>Đối tượng</th><th className="num">Tiền hàng (VND)</th><th className="num">Thuế</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{invoices.rows.map(i => (

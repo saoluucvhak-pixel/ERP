@@ -6,7 +6,7 @@ import { ErrorBox, FlowStrip, DoneMsg } from './common'
 import { navStore } from './nav'
 import { useAction } from './hooks'
 import { doneOf, type DoneOf, type Info } from './done'
-import { focusRowProps, useOpenTarget } from './opentarget'
+import { focusRowProps, useOpenTarget, intentTab } from './opentarget'
 import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
 import { PeriodCostingView } from './Production'
 import { who } from './approval'
@@ -43,7 +43,7 @@ const STEPS = [{ key: 'Draft', label: 'Lập' }, { key: 'Released', label: 'Ban 
 
 /** Chu trình sản xuất (tài liệu thiết kế chu trình sản xuất): định mức → lệnh sản xuất → xuất nguyên vật liệu → báo công → nhập thành phẩm và giá thành. */
 export function ProductionView() {
-  const [tab, showTab] = useState<'orders' | 'master' | 'period'>('orders')
+  const [tab, showTab] = useState(() => intentTab(['orders', 'master', 'period'], 'orders'))
   const setTab = async (t: typeof tab) => { if (t !== tab && await confirmLeave()) showTab(t) }
   return (
     <>

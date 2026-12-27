@@ -32,10 +32,14 @@ export interface NavIntent {
   /** Kho: loại phiếu hoặc tab kiểm kê. */
   stockType?: 'Receipt' | 'Issue' | 'Transfer'
   stockTab?: 'docs' | 'count' | 'summary' | 'card' | 'costing' | 'landed' | 'bdmt' | 'reserve'
-  /** Tài sản cố định, công cụ dụng cụ, chi phí trả trước: mở sẵn form lập thẻ của tab đó. */
-  newCard?: boolean
   /** Màn có nhiều tab / kỳ: tab và kỳ kế toán cần mở. */
   tab?: string
+  /** Khối cần cuộn tới trong màn dài: giá trị `data-section` của khối. */
+  section?: string
+  /** Mở sẵn biểu mẫu lập mới của màn (biểu mẫu nằm sau một nút bấm). */
+  create?: boolean
+  /** Báo cáo theo mẫu: họ mẫu cần mở (B01, B02, B03, B09) khi chưa biết mẫu công ty đang dùng. */
+  reportForm?: string
   periodId?: string
 }
 export interface QuickItem { label: string; screen: string; kind?: NavKind; intent?: NavIntent }
@@ -60,9 +64,9 @@ export const QUICK_GROUPS: QuickGroup[] = [
     { label: 'Kiểm kê', screen: 'stock', intent: { stockTab: 'count' } }] },
   { title: 'Sản xuất', items: [{ label: 'Lệnh sản xuất', screen: 'production' }] },
   { title: 'Tài sản, CCDC', items: [
-    { label: 'Tài sản cố định', screen: 'assets', intent: { newCard: true } },
-    { label: 'Công cụ dụng cụ', screen: 'tools', intent: { newCard: true } },
-    { label: 'Chi phí trả trước', screen: 'prepaid', intent: { newCard: true } },
+    { label: 'Tài sản cố định', screen: 'assets', intent: { create: true } },
+    { label: 'Công cụ dụng cụ', screen: 'tools', intent: { create: true } },
+    { label: 'Chi phí trả trước', screen: 'prepaid', intent: { create: true } },
     { label: 'Đề nghị mua sắm tài sản', screen: 'assetcycle' }] },
   { title: 'Tổng hợp & Tài chính', items: [{ label: 'Chứng từ nghiệp vụ khác', screen: 'vouchers' }] },
 ]

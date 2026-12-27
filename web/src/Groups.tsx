@@ -13,6 +13,7 @@ import { CATALOGS, METHOD_CODE, METHOD_NUM, useGroups, type GroupRow } from './g
 import { branchOf, effectiveDefaults, visibleTree } from './grouptree'
 import { confirmSimilar } from './similar'
 import { useOpenGuard } from './unsaved'
+import { intentTab } from './opentarget'
 
 type Catalog = (typeof CATALOGS)[number]
 interface Entity { id: string; code: string; name: string }
@@ -30,7 +31,7 @@ async function entitiesOf(c: Catalog): Promise<Entity[]> {
 /** Nhóm danh mục nhiều cấp: cây nhóm, thành viên (một mục thuộc nhiều nhóm), báo cáo theo nhóm. */
 export function GroupsView() {
   const [key, setKey] = useState('Partner')
-  const [tab, setTab] = useState<'tree' | 'report'>('tree')
+  const [tab, setTab] = useState(() => intentTab(['tree', 'report'], 'tree'))
   const catalog = CATALOGS.find(c => c.key === key)!
   return (
     <>

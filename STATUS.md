@@ -2,7 +2,7 @@
 
 ## Đối chiếu dữ liệu liên phân hệ — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — một màn ở Tổng hợp & Tài chính rà 13 mục giữa sổ cái, sổ chi tiết, kho, hóa đơn, thuế, lương và báo cáo; chỉ ra chứng từ gây lệch và mở thẳng tới chỗ xử lý; xuất Excel biên bản. Chỉ đọc, không migration, không quyền mới. Domain 197/197; tích hợp 922/922 trên SQLite và 922/922 trên PostgreSQL 16 (16 ca `Reconcile_*`); frontend 336/336; lint 0; E2E 178/178; gói tải đầu 114 kB (màn này thêm 0,6 kB), gói lớn nhất 218 kB. Chi tiết: `docs/audit/2026-12-27-reconciliation-center.md`.
+`AWAITING_REAL_DATA_VALIDATION` — một màn ở Tổng hợp & Tài chính rà 13 mục giữa sổ cái, sổ chi tiết, kho, hóa đơn, thuế, lương và báo cáo; chỉ ra chứng từ gây lệch và mở thẳng tới chỗ xử lý; xuất Excel biên bản. Chỉ đọc, không migration, không quyền mới. Domain 197/197; tích hợp 922/922 trên SQLite và 922/922 trên PostgreSQL 16 (16 ca `Reconcile_*`); frontend 350/350; lint 0; E2E 186/186 sau khi gộp `main` có ô tìm Ctrl+K (lần gộp này không đổi mã máy chủ); gói tải đầu 118 kB (màn này thêm 0,6 kB, phần còn lại từ `main`), gói lớn nhất 218 kB. Chi tiết: `docs/audit/2026-12-27-reconciliation-center.md`.
 
 ## Bộ lọc các danh sách và cấu trúc nhóm danh mục — 27/12/2026
 
@@ -11,6 +11,10 @@
 ## Sắp xếp lại phân hệ, thanh điều hướng và nhóm tab — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — mười hai phân hệ; Mua hàng, Bán hàng và Tổng hợp & Tài chính có nút nhóm trên hàng tab; Thiết lập có danh mục dọc ba phần và kỳ kê khai GTGT; đổi mật khẩu ở chân thanh bên; tab đo độ khô chỉ hiện khi có hàng cần đo. Không đổi quyền ở máy chủ, dữ liệu, không migration; API chỉ thêm tham số lọc danh sách. 307/307 frontend, lint 0, gói `index` 96 kB; E2E 157/158 ở lần chạy đủ bộ, ca còn lại đạt sau khi sửa lỗi nó tìm ra. Chi tiết: `docs/audit/2026-12-27-navigation-regroup.md`. Bổ sung cùng đợt: TSCĐ, công cụ dụng cụ, chi phí trả trước thành ba tab riêng (số việc chờ ở máy chủ đếm theo từng tab); 309/309 frontend, 72 ca máy chủ liên quan và 49 ca E2E liên quan đạt. Bảng chứng từ đã lập ở thu chi, ngoại tệ, bù trừ, chiết khấu thanh toán, kiểm kê kho.
+
+## Ô tìm chức năng Ctrl+K — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — gõ tên hoặc chữ viết tắt để mở thẳng màn, tab, mẫu báo cáo, mục thiết lập; lọc theo quyền; nhớ 6 mục gần nhất theo công ty; hỏi trước khi rời form đang nhập dở. Chỉ đổi giao diện, không migration. Sau khi hòa `main` có PR 147: 332/332 frontend, lint 0, E2E 166/166; gói `index` thêm 3,4 kB. Chưa chạy lại test máy chủ vì không sửa mã máy chủ. Chi tiết `docs/audit/2026-12-27-global-search.md`.
 
 ## Nhật ký chung, Sổ Cái theo mẫu; bảng dữ liệu báo cáo; bỏ chữ Công báo — 26/12/2026
 

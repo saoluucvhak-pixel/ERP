@@ -27,6 +27,6 @@ test('Thêm nhanh: mọi mục cùng màn đều phân biệt được bằng ki
 })
 
 test('Thêm nhanh: TSCĐ, công cụ dụng cụ, chi phí trả trước là ba màn riêng, mở sẵn form', () => {
-  assert.deepEqual(['Tài sản cố định', 'Công cụ dụng cụ', 'Chi phí trả trước'].map(l => [find(l).screen, find(l).intent]), ['assets', 'tools', 'prepaid'].map(s => [s, { newCard: true }]))
+  assert.deepEqual(['Tài sản cố định', 'Công cụ dụng cụ', 'Chi phí trả trước'].map(l => [find(l).screen, find(l).intent]), ['assets', 'tools', 'prepaid'].map(s => [s, { create: true }]))
   assert.equal(find('Đề nghị mua sắm tài sản').screen, 'assetcycle')
 })

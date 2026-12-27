@@ -15,7 +15,7 @@ import { useFormShortcuts } from './shortcuts'
 import { confirmDiscard, useOpenGuard } from './unsaved'
 import { useAction, useCatalog } from './hooks'
 import { navStore } from './nav'
-import { useOpenTarget } from './opentarget'
+import { useOpenTarget, wantsNew } from './opentarget'
 import { loadEveryPage } from './exportfile'
 import { useGroups } from './groupdata'
 import { formatDate, formatMoney, parseMoney, parseSignedMoney, today } from './money'
@@ -51,6 +51,9 @@ const CATEGORY_VI = { Quantity: 'Khung số lượng', Value: 'Khung giá trị'
 const ORDER_VI: Record<string, string> = { Draft: 'Nháp', Confirmed: 'Đã xác nhận', Closed: 'Đã đóng', Cancelled: 'Đã hủy' }
 const PAY_VI = { PENDING: 'Chưa đến hạn', PARTIAL: 'Đã trả một phần', PAID: 'Đã thanh toán', OVERDUE: 'Quá hạn' } as const
 
+interface FormState { id: string | null; name: string; category: Row['category']; partnerId: string; effective: string; expiration: string; terms: string; total: string; lines: LineDraft[]; ms: MsDraft[] }
+const blankForm = (): FormState => ({ id: null, name: '', category: 'Quantity', partnerId: '', effective: today(), expiration: '', terms: '', total: '', lines: [emptyLine()], ms: [] })
+
 /** Quản lý hợp đồng mua bán (tệp phân tích quản lý hợp đồng): dự thảo → duyệt → hiệu lực → đơn kế thừa trừ lùi → phụ lục → thanh lý; mốc thanh toán; báo cáo, cảnh báo. */
 export function ContractsView() {
   const { partners } = useCatalog()
@@ -61,7 +64,7 @@ export function ContractsView() {
   const [sched, setSched] = useState<Sched[]>([])
   const [items, setItems] = useState<ItemRef[]>([])
   const [view, setView] = useState<View | null>(null)
-  const [form, setForm] = useState<{ id: string | null; name: string; category: Row['category']; partnerId: string; effective: string; expiration: string; terms: string; total: string; lines: LineDraft[]; ms: MsDraft[] } | null>(null)
+  const [form, setForm] = useState<FormState | null>(() => (wantsNew() ? blankForm() : null))
   const [amend, setAmend] = useState<{ summary: string; value: string; expiry: string; qty: Record<string, string> } | null>(null)
   const formDirty = useOpenGuard(form, form ? form.id ?? 'new' : null), amendDirty = useOpenGuard(amend, amend ? view?.header.id ?? '' : null)
   const [f, pf, cf] = useFilterState('contracts')
@@ -86,7 +89,7 @@ export function ContractsView() {
   const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load(); if (view) setView(await get<View>(`/contracts/${view.header.id}`)) })
   const ask = (q: string) => askText(q)
   const mine = partners.filter(p => (kind === 'Sales' ? p.isCustomer : p.isSupplier))
-  const blank = () => setForm({ id: null, name: '', category: 'Quantity', partnerId: '', effective: today(), expiration: '', terms: '', total: '', lines: [emptyLine()], ms: [] })
+  const blank = () => setForm(blankForm())
   const closeForm = async () => { if (await confirmDiscard(formDirty)) setForm(null) }
 
   const save = () => {

@@ -83,7 +83,7 @@ export function AutoPosting({ go }: { go: (tab: 'roles' | 'stock' | 'approval') 
 
       <ClosingSets sets={sets} accounts={accounts} reload={async m => { await load(); setInfo(m) }} />
 
-      <section className="panel">
+      <section className="panel" data-section="costing">
         <h3>Phương pháp tính giá xuất kho</h3>
         <table className="grid"><thead><tr><th>Kho</th><th>Phương pháp hiện hành</th><th>Từ ngày</th></tr></thead><tbody>
           {activeWarehouses.map(w => { const p = w.policies[w.policies.length - 1]
@@ -100,7 +100,7 @@ function CashRules({ rows, go, done }: { rows: CashRule[]; go: () => void; done:
   const { busy, error, run } = useAction()
   const may = usePermission('config.manage'), ready = rows.filter(r => r.state === 'Ready').length
   return (
-    <section className="panel">
+    <section className="panel" data-section="cash-rules">
       <h3>Phiếu thu, phiếu chi, báo nợ, báo có</h3>
       <p className="muted">Xem lại hai cột Nợ, Có rồi bấm khai. Hiệu lực từ ngày đầu năm tài chính đầu tiên của công ty. Nghiệp vụ đã có quy tắc đang dùng thì giữ nguyên.</p>
       <ErrorBox error={error} />

@@ -77,3 +77,12 @@ test('Mở từ Tổng quan và từ bảng kiểm đóng kỳ: đúng kỳ, t�
   await jump.click()
   assert.match(await main.locator('[aria-label="Tóm tắt đối chiếu"]').innerText(), new RegExp(`Kỳ ${no}:`))
 })
+
+test('Ô tìm chức năng mở màn đối chiếu và hộp đổi mật khẩu', { timeout: 90_000 }, async () => {
+  const page = await open('ktt'), field = page.getByRole('combobox', { name: 'Tìm chức năng' })
+  const find = async (text, id) => { await page.keyboard.press('Control+k'); await field.fill(text); await page.locator(`.search-list [role=option][aria-selected=true][data-id="${id}"]`).waitFor(); await page.keyboard.press('Enter'); await field.waitFor({ state: 'detached' }) }
+  await find('dcdl', 'dc-lien-ph'); await page.getByRole('button', { name: 'Chạy đối chiếu toàn bộ' }).waitFor()
+  await find('mat khau', 'mat-khau'); await page.getByRole('dialog', { name: /mật khẩu/i }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Chạy đối chiếu toàn bộ' }).count(), 1, 'hộp mở đè lên màn đang đứng')
+  await page.close()
+})
