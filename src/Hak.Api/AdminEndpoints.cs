@@ -3,6 +3,8 @@ namespace Hak.Api;
 
 public sealed record RevokeRequest(Guid CompanyId, string RoleCode, string Reason);
 public sealed record ActiveRequest(bool Active, string Reason);
+public sealed record TotpRequest(string? Password, string? Code);
+public sealed record TotpPolicyRequest(bool Required);
 public sealed record ResetPasswordRequest(string NewPassword);
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 
@@ -24,8 +26,8 @@ public static class AdminEndpoints
         admin.MapGet("/regime-versions", async (HttpContext http, Hak.Application.Setup.SetupService s) =>
             Results.Ok(await s.ListRegimeVersionsAsync((await http.AuthAsync()).User.Id)));
         // First run: the login screen offers to create the first administrator while no user exists.
-        app.MapGet("/api/setup/status", async (HttpContext http, Hak.Application.Setup.SetupService s, Hak.Application.Security.AccessModeService m, Hak.Application.Security.DirectAccess d, Hak.Application.Common.HakRuntimeOptions o) =>
-            Results.Ok(new { needsBootstrap = await s.NeedsBootstrapAsync(), environment = o.Environment, direct = await m.IsDirectAsync(), directAvailable = d.UnavailableReason is null && http.IsLocalRequest() }));
+        app.MapGet("/api/setup/status", async (HttpContext http, DatabaseLocation at, Hak.Application.Security.MasterKey key, Hak.Application.Setup.SetupService s, Hak.Application.Security.AccessModeService m, Hak.Application.Security.DirectAccess d, Hak.Application.Common.HakRuntimeOptions o) =>
+            Results.Ok(new { needsBootstrap = await s.NeedsBootstrapAsync(), canConnect = !at.ByConfiguration && at.Kind == "SQLite" && key.IsConfigured && http.IsLocalRequest(), environment = o.Environment, direct = await m.IsDirectAsync(), directAvailable = d.UnavailableReason is null && http.IsLocalRequest() }));
 
         admin.MapGet("/roles",async (HttpContext http, Hak.Application.Setup.SetupService s) => Results.Ok(await s.ListRolesAsync((await http.AuthAsync()).User.Id)));
         admin.MapGet("/permission-catalog", async (HttpContext http, Hak.Application.Setup.SetupService s) => Results.Ok(await s.PermissionCatalogAsync((await http.AuthAsync()).User.Id)));
@@ -51,10 +53,19 @@ public static class AdminEndpoints
             var ctx = await http.SessionAsync();
             return Results.Ok(ctx.Permissions.OrderBy(p => p, StringComparer.Ordinal).ToList());
         });
-        app.MapGet("/api/me", async (HttpContext http) =>
+        app.MapGet("/api/me/totp", async (HttpContext http, Hak.Application.Security.TwoFactorService t) => Results.Ok(await t.InfoAsync((await http.AuthAsync()).User.Id)));
+        app.MapPost("/api/me/totp/begin", async (HttpContext http, TotpRequest r, Hak.Application.Security.TwoFactorService t) => Results.Ok(await t.BeginAsync((await http.AuthAsync()).User.Id, r.Password ?? "", http.ClientSource())));
+        app.MapPost("/api/me/totp/confirm", async (HttpContext http, TotpRequest r, Hak.Application.Security.TwoFactorService t) => { var (u, s) = await http.AuthAsync(); return Results.Ok(new { recovery = await t.ConfirmAsync(u.Id, s.Id, r.Code ?? "") }); });
+        app.MapPost("/api/me/totp/disable", async (HttpContext http, TotpRequest r, Hak.Application.Security.TwoFactorService t) => { await t.DisableAsync((await http.AuthAsync()).User.Id, r.Password ?? "", r.Code ?? "", http.ClientSource()); return Results.NoContent(); });
+        admin.MapPost("/users/{id:guid}/totp-reset", async (HttpContext http, Guid id, Hak.Application.Security.TwoFactorService t) => { await t.ResetAsync((await http.AuthAsync()).User.Id, id); return Results.NoContent(); });
+        admin.MapPost("/access-mode/totp", async (HttpContext http, TotpPolicyRequest r, Hak.Application.Security.TwoFactorService t, Hak.Api.Remote.RemoteAccess remote) =>
+        {
+            if (!r.Required && remote.Settings.IsInternet) throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.InvalidStateTransition, "Phần mềm đang mở ra internet nên phải giữ mã xác thực. Tắt truy cập từ internet trước.");
+            await t.RequireForAllAsync((await http.AuthAsync()).User.Id, r.Required); return Results.NoContent(); });
+        app.MapGet("/api/me", async (HttpContext http, Hak.Data.HakDbContext db) =>
         {
             var (user, _) = await http.AuthAsync();
-            return Results.Ok(new { user.Id, user.UserName, user.FullName, user.IsSystemAdmin, user.MustChangePassword });
+            return Results.Ok(new { user.Id, user.UserName, user.FullName, user.IsSystemAdmin, user.MustChangePassword, mustSetupTotp = user.TotpEnabledAt is null && await Hak.Application.Security.TwoFactorService.RequiredAsync(db) });
         });
     }
 }

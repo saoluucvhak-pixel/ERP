@@ -52,7 +52,7 @@ test('lọc quyền: nhập liệu cần quyền lập, báo cáo cần quyền 
   const cashier = seen(can('voucher.view', 'cash.document')).map(i => i.id)
   assert.ok(cashier.includes('pt') && cashier.includes('tu') && !cashier.includes('mh') && !cashier.includes('b01') && !cashier.includes('gt-ts'))
   assert.ok(!seen(can('voucher.view', 'stock.document')).some(i => i.id === 'thekho'), 'thẻ kho cần quyền xem báo cáo')
-  assert.deepEqual(seen(() => false).map(i => i.id), ['mat-khau'], 'chưa có quyền nào thì chỉ còn đổi mật khẩu')
+  assert.deepEqual(seen(() => false).map(i => i.id), ['mat-khau', 'ma-xac-thuc'], 'chưa có quyền nào thì chỉ còn đổi mật khẩu và mã xác thực của mình')
   assert.ok(!seen(() => true).some(i => i.id === 'sao-luu') && seen(() => true, true).some(i => i.id === 'sao-luu'), 'sao lưu chỉ quản trị hệ thống thấy')
 })
 

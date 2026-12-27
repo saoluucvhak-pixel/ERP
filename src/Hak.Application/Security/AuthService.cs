@@ -10,7 +10,7 @@ namespace Hak.Application.Security;
 
 public sealed record LoginResult(string Token, Guid SessionId, Guid UserId, DateTime ExpiresAt);
 
-public sealed class AuthService(HakDbContext db, AuditService audit, IClock clock, HakRuntimeOptions options)
+public sealed class AuthService(HakDbContext db, AuditService audit, IClock clock, HakRuntimeOptions options, TwoFactorService? twoFactor = null)
 {
     /// <summary>
     /// One answer for every refused login (unknown user, wrong password, inactive, locked), so the response never tells a
@@ -26,7 +26,7 @@ public sealed class AuthService(HakDbContext db, AuditService audit, IClock cloc
     public const int MaxPasswordLength = 1024;
 
     /// <param name="source">Where the attempt comes from, as the server sees it (API host + client address); see <see cref="LoginThrottling"/>.</param>
-    public async Task<LoginResult> LoginAsync(string userName, string password, string? device, string? source = null)
+    public async Task<LoginResult> LoginAsync(string userName, string password, string? device, string? source = null, string? code = null)
     {
         // SEC-04: what the caller sent is stored in the audit log and the session, so it is bounded before it is used.
         var norm = LoginThrottling.Clip(userName.Trim().ToLowerInvariant());
@@ -55,6 +55,13 @@ public sealed class AuthService(HakDbContext db, AuditService audit, IClock cloc
                 await db.SaveChangesAsync();
             });
             throw new DomainException(ErrorCodes.Unauthenticated, LoginDeniedMessage);
+        }
+
+        if (user.TotpEnabledAt is not null)
+        {
+            // Chỉ báo thiếu mã khi mật khẩu đã đúng; bộ đếm sai chưa được xóa cho đến khi qua cả hai lớp.
+            if (string.IsNullOrWhiteSpace(code)) throw new DomainException(ErrorCodes.TotpRequired, "Nhập mã xác thực 6 số trên điện thoại, hoặc một mã dự phòng.");
+            if (twoFactor is null || !await twoFactor.AcceptAsync(user, code, source)) throw TwoFactorService.Wrong();
         }
 
         var (token, session) = NewSession(user.Id, device, clock, options);

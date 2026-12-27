@@ -26,6 +26,8 @@ echo Hay chup man hinh cua so "WATER ACCOUNTING OFFLINE ERP" (dang thu nho tren 
 pause
 exit /b 1
 :open
+rem Tu chay khi dang nhap Windows (/nen): chi bat may chu, khong mo trinh duyet.
+if /i "%~1"=="/nen" exit /b 0
 rem Ve mot lan cho che do "Mo truc tiep": chi tai khoan Windows nay doc duoc khoa. Dang dung che do dang nhap thi ve khong co tac dung.
 set TICKET=
 for /f "delims=" %%t in ('""%~dp0HAK.exe" --direct-ticket" 2^>nul') do set TICKET=%%t

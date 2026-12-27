@@ -120,7 +120,20 @@ CREATE DATABASE hak OWNER hak_app ENCODING 'UTF8';
   `hostssl  hak  hak_app  192.168.1.0/24  scram-sha-256`
 - Tường lửa Windows: mở cổng PostgreSQL **chỉ** cho dải LAN.
 
-Mỗi máy trạm:
+### Đã nhập liệu ở SQLite, nay chuyển sang PostgreSQL
+1. Sao lưu, rồi báo mọi người ngừng nhập.
+2. Quản trị → **Nơi lưu dữ liệu**: nhập máy chủ, cổng, tên cơ sở dữ liệu trống, tài khoản, mật khẩu → **Thử kết nối** → **Chuyển sang PostgreSQL**. Đang mở trực tiếp không mật khẩu thì phải bật đăng nhập trước.
+3. Phần mềm so khớp từng bảng rồi tự tắt. Mở lại, đối chiếu bảng cân đối số phát sinh, rồi chạy thử sao lưu (PostgreSQL cần `pg_dump`, xem mục 5).
+4. Dữ liệu SQLite cũ giữ nguyên trong thư mục dữ liệu; chỉ xóa khi đã đối chiếu xong.
+
+Chuyển về SQLite làm ở cùng chỗ; các máy khác phải tắt phần mềm trước. Lựa chọn nằm ở `database.json` trong thư mục dữ liệu, đi cùng `secret.key`; mất `secret.key` thì không mở được mật khẩu PostgreSQL trong tệp này. Máy đã đặt `Hak__Provider` hoặc `Hak__DatabasePath` thì theo biến đó.
+
+### Thêm máy thứ hai trở đi
+1. Ở máy đầu, nếu cần xem ảnh trên mọi máy: tạo một thư mục chia sẻ trống, rồi Quản trị → Nơi lưu dữ liệu → Tệp đính kèm → **Đổi thư mục**.
+2. Cài cùng phiên bản trên máy mới. Lần mở đầu chọn **Nối tới dữ liệu chung**, nhập thông tin PostgreSQL, chọn tệp `secret.key` chép từ thư mục dữ liệu của máy đầu và thư mục tệp đính kèm dùng chung.
+3. Phần mềm tự tắt; mở lại và đăng nhập bằng tài khoản được cấp. Xóa bản chép `secret.key` trung gian (USB, thư mục tạm).
+
+Khai bằng biến môi trường (thay cho màn hình, dùng khi cài hàng loạt), ở mỗi máy trạm:
 
 ```
 setx ConnectionStrings__Hak "Host=<máy chủ>;Port=5432;Database=hak;Username=hak_app;Password=<...>;SslMode=VerifyFull"
@@ -232,6 +245,15 @@ Nút **Giao diện** ở cuối thanh bên (và góc phải màn đăng nhập) 
 - Ảnh sự cố / nghiệm thu nằm ở thư mục `attachments` cạnh tệp cơ sở dữ liệu (đổi bằng cấu hình `Hak:AttachmentsPath`). Bản sao lưu mã hóa gồm cả thư mục này trên máy chạy sao lưu (mỗi tệp có mã SHA-256 trong cơ sở dữ liệu để kiểm tra).
 - Tệp vừa gửi nằm ở `attachments/_staging` cho tới khi dòng trong cơ sở dữ liệu ghi xong, rồi mới chuyển sang thư mục của công ty. Máy tắt giữa chừng thì phần mềm tự hoàn tất khi mở tệp hoặc ở lượt dọn. Lượt dọn chạy 5 phút sau khi khởi động và mỗi 24 giờ (`Hak:Attachments:CleanupHours`, 0 = tắt): xóa tệp gửi dở quá 24 giờ, còn tệp không có trong cơ sở dữ liệu thì chuyển sang `attachments/_orphans` chứ không xóa. Mở nhầm cơ sở dữ liệu cũ rồi mở lại bản đúng thì tệp ở `_orphans` tự về chỗ cũ khi được đọc. Bản sao lưu không gồm hai thư mục này.
 - **Bảo mật mạng LAN:** truy cập bằng HTTP thuần qua Wi-Fi/LAN thì mật khẩu và token đi dạng rõ. API ghi cảnh báo khi khởi động nếu nghe HTTP trên địa chỉ không phải loopback; đặt `Hak:RequireTlsForLan=true` (Production) để từ chối khởi động trong trường hợp đó và chạy sau proxy có chứng chỉ TLS (hoặc cấu hình Kestrel HTTPS). Chưa tự sinh chứng chỉ trong bộ cài.
+- **Cách nên dùng: Quản trị → Truy cập từ xa.** Phần mềm tự mở HTTPS, không cần proxy.
+  1. Từng người bật mã xác thực (nút **Mã xác thực của tôi** ở chân thanh bên), rồi quản trị đánh dấu "Bắt buộc với mọi người dùng".
+  2. Có tên miền thì trỏ bản ghi A về IP tĩnh; không có tên miền thì dùng thẳng IP tĩnh.
+  3. Trên router chuyển cổng 80 và 443 vào máy chạy phần mềm, đặt địa chỉ máy đó cố định trong mạng. Không chuyển cổng PostgreSQL hay Remote Desktop.
+  4. Mở tường lửa Windows cho hai cổng đó; màn hình có sẵn câu lệnh.
+  5. Chọn Internet, nhập địa chỉ, bấm Kiểm tra rồi Lưu. Phần mềm tắt; mở lại thì chứng chỉ được cấp trong khoảng một phút.
+  - Let's Encrypt luôn kiểm tra qua cổng 80, nên phải giữ cổng này mở để tự gia hạn. Nhà mạng chặn cổng 80 thì dùng chứng chỉ tự mua.
+  - Không vào lại được sau khi đổi: đóng phần mềm, xóa tệp `remote-access.json` trong thư mục dữ liệu, mở lại thì chỉ mở trên máy này.
+  - Quản trị mất cả điện thoại lẫn mã dự phòng: chạy "Khoi phuc mat khau quan tri" tại máy; mã xác thực được gỡ cùng lúc.
 - **Đặt sau reverse proxy (nginx, Caddy, IIS…) trong mạng LAN:** mặc định ERP không đọc tiêu đề `X-Forwarded-*` nào, vì máy nào cũng tự ghi được các tiêu đề này. Muốn nhật ký và giới hạn sai mật khẩu tính theo từng máy khách, và để ERP biết người dùng đang vào bằng HTTPS, phải khai đúng địa chỉ của proxy:
   - `Hak__ReverseProxy__KnownProxies` = địa chỉ IP mà ERP thấy proxy kết nối tới, nhiều địa chỉ cách nhau bằng dấu chấm phẩy. Proxy chạy cùng máy với ERP thì ghi `127.0.0.1;::1`.
   - `Hak__ReverseProxy__KnownNetworks` = dải địa chỉ (ví dụ `192.168.1.0/28`), chỉ dùng khi proxy không có địa chỉ cố định. Không khai cả dải máy trạm, vì khi đó máy trạm tự giả được địa chỉ.

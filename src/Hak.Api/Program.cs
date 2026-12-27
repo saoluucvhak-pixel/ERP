@@ -1,4 +1,5 @@
 using Hak.Api;
+using Hak.Api.Remote;
 using Hak.Application.Accounting;
 using Hak.Application.Audit;
 using Hak.Application.Banking;
@@ -24,16 +25,21 @@ if (builder.Configuration["Hak:Environment"] is { Length: > 0 } configuredEnviro
 
 // Storage (docs/02 ADR-04): Sqlite = one machine (default); PostgreSQL = LAN server mode. The PostgreSQL connection string comes
 // from ConnectionStrings:Hak (environment variable ConnectionStrings__Hak or a protected settings file), never from the repository.
-var provider = builder.Configuration["Hak:Provider"] ?? "Sqlite";
-var usePostgres = provider.Equals("PostgreSQL", StringComparison.OrdinalIgnoreCase) || provider.Equals("Postgres", StringComparison.OrdinalIgnoreCase);
-if (!usePostgres && !provider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase))
-    throw new InvalidOperationException($"Hak:Provider '{provider}' không hợp lệ (Sqlite | PostgreSQL).");
 // Thư mục dữ liệu: Hak:DataRoot (chị tự chọn, ví dụ D:\HAK-DuLieu) thì dữ liệu nằm ở <DataRoot>\<môi trường>; không đặt thì %LOCALAPPDATA%\HAK\<môi trường>.
 // CSDL, ảnh đính kèm, bản sao lưu và khóa chủ (secret.key) cùng nằm ở đây; từng đường dẫn vẫn ghi đè riêng được (DatabasePath, AttachmentsPath, BackupPath, SecretKeyFile).
 // Gỡ chương trình KHÔNG xóa thư mục này.
 var dataDir = !string.IsNullOrWhiteSpace(builder.Configuration["Hak:DataRoot"])
     ? Path.Combine(Path.GetFullPath(builder.Configuration["Hak:DataRoot"]!), runtime.Environment)
     : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HAK", runtime.Environment);
+// Loại cơ sở dữ liệu: khai bằng Hak:Provider hoặc Hak:DatabasePath thì theo đó; không khai thì theo lựa chọn ở Quản trị → Cơ sở dữ liệu (database.json cạnh dữ liệu); chưa chọn thì SQLite.
+var databaseStore = new DatabaseStore(builder.Configuration["Hak:DatabaseSettingsFile"] ?? Path.Combine(dataDir, "database.json"));
+var databaseByConfiguration = builder.Configuration["Hak:Provider"] is { Length: > 0 } || builder.Configuration["Hak:DatabasePath"] is { Length: > 0 };
+var saved = databaseStore.Read();
+var chosen = databaseByConfiguration ? null : saved;
+var provider = builder.Configuration["Hak:Provider"] is { Length: > 0 } declared ? declared : chosen?.Provider ?? "Sqlite";
+var usePostgres = provider.Equals("PostgreSQL", StringComparison.OrdinalIgnoreCase) || provider.Equals("Postgres", StringComparison.OrdinalIgnoreCase);
+if (!usePostgres && !provider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase))
+    throw new InvalidOperationException($"Hak:Provider '{provider}' không hợp lệ (Sqlite | PostgreSQL).");
 // Mở trực tiếp: tệp "Chay HAK.cmd" gọi HAK.exe --direct-ticket để lấy vé một lần. Chỉ đọc (hoặc tạo) tệp khóa của tài khoản Windows đang chạy, không mở CSDL.
 var directKeyFile = builder.Configuration["Hak:DirectKeyFile"] ?? Path.Combine(dataDir, "direct-access.key");
 if (args.Contains("--direct-ticket"))
@@ -42,10 +48,24 @@ if (args.Contains("--direct-ticket"))
     Console.WriteLine(DirectAccess.CreateTicket(new DirectAccess(directKeyFile).Key(create: true)!, DateTime.UtcNow));
     return 0;
 }
+// Khóa chủ mã hóa bí mật trong CSDL (khóa trao đổi): Hak:SecretKey (base64 32 byte, nên đặt bằng biến môi trường), hoặc tệp secret.key
+// cạnh thư mục dữ liệu. Phải sao lưu RIÊNG khỏi CSDL; mất khóa chủ thì phải cấp lại khóa trao đổi.
+var secretKeyFile = builder.Configuration["Hak:SecretKeyFile"] ?? Path.Combine(dataDir, "secret.key");
+var masterKey = runtime.Environment != "Test" || builder.Configuration["Hak:SecretKey"] is not null
+    ? new MasterKey(SecretProtector.LoadOrCreateKey(builder.Configuration["Hak:SecretKey"], secretKeyFile))
+    : MasterKey.None;
+builder.Services.AddSingleton(masterKey);
+// Mở cho mạng nội bộ hoặc internet: chọn ở Quản trị → Truy cập từ xa (remote-access.json cạnh dữ liệu). Mặc định chỉ máy này.
+var localUrls = builder.Configuration["urls"] ?? "";
+var remote = new RemoteAccess(builder.Configuration["Hak:RemoteAccess:Folder"] ?? dataDir, masterKey, builder.Configuration.GetValue("Hak:RemoteAccess:HttpPort", 80));
+remote.Listen(builder, runtime.IsProduction && builder.Configuration.GetValue("Hak:RequireTlsForLan", false));
+builder.Services.AddSingleton(remote);
+builder.Services.AddSingleton<CertificateWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<CertificateWorker>());
 string storage;
 if (usePostgres)
 {
-    var cs = builder.Configuration.GetConnectionString("Hak");
+    var cs = chosen is null ? builder.Configuration.GetConnectionString("Hak") : DatabaseStore.ConnectionString(chosen, chosen.ProtectedPassword is null ? null : masterKey.Reveal(chosen.ProtectedPassword));
     if (string.IsNullOrWhiteSpace(cs))
         throw new InvalidOperationException("Hak:Provider=PostgreSQL cần chuỗi kết nối ConnectionStrings:Hak (biến môi trường ConnectionStrings__Hak).");
     var csb = new Npgsql.NpgsqlConnectionStringBuilder(cs);
@@ -56,15 +76,21 @@ if (usePostgres)
 }
 else
 {
-    var dbPath = builder.Configuration["Hak:DatabasePath"] ?? Path.Combine(dataDir, "hak.db");
+    var dbPath = builder.Configuration["Hak:DatabasePath"] ?? Path.Combine(dataDir, chosen?.SqliteFile ?? "hak.db");
+    // Đã chuyển sang tệp này mà tệp không còn thì dừng: tự tạo tệp trống sẽ khiến người dùng tưởng mất hết số liệu.
+    if (chosen?.SqliteFile is not null && !File.Exists(dbPath)) throw new InvalidOperationException($"Không thấy tệp dữ liệu {dbPath}. Khôi phục tệp này rồi mở lại phần mềm.");
     Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dbPath))!);
     storage = $"SQLite {dbPath}";
     builder.Services.AddScoped(_ => new HakDbContext(HakDb.SqliteOptions(dbPath)));
 }
 
-var attachmentsRoot = builder.Configuration["Hak:AttachmentsPath"]
+builder.Services.AddSingleton(databaseStore);
+builder.Services.AddSingleton<DatabaseMoveGate>();
+var attachmentsRoot = builder.Configuration["Hak:AttachmentsPath"] ?? saved?.AttachmentsPath   // thư mục dùng chung chọn ở Quản trị
                       ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(builder.Configuration["Hak:DatabasePath"] ?? Path.Combine(dataDir, "hak.db"))) ?? AppContext.BaseDirectory, "attachments");
 builder.Services.AddSingleton(new Hak.Application.Attachments.AttachmentStore(attachmentsRoot));
+builder.Services.AddSingleton(new KeyLocation(secretKeyFile, builder.Configuration["Hak:SecretKey"] is { Length: > 0 }));
+builder.Services.AddSingleton(new DatabaseLocation(usePostgres ? "PostgreSQL" : "SQLite", storage[(storage.IndexOf(' ') + 1)..], databaseByConfiguration, dataDir, attachmentsRoot, builder.Configuration["Hak:AttachmentsPath"] is { Length: > 0 }));
 builder.Services.AddHakApplicationServices();   // ServiceRegistration.cs
 builder.Services.AddSingleton(runtime);
 // Hóa đơn điện tử (docs/12): mặc định KHÔNG có nhà cung cấp (không phát hành được). "Simulated" chỉ bật được ở Development / Test và giả lập toàn bộ (không ký số thật).
@@ -106,17 +132,11 @@ if (loginLimit > 0)
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new DecimalAsStringConverter()));
 
-// Khóa chủ mã hóa bí mật trong CSDL (khóa trao đổi): Hak:SecretKey (base64 32 byte, nên đặt bằng biến môi trường), hoặc tệp secret.key
-// cạnh thư mục dữ liệu. Phải sao lưu RIÊNG khỏi CSDL; mất khóa chủ thì phải cấp lại khóa trao đổi.
-var masterKey = runtime.Environment != "Test" || builder.Configuration["Hak:SecretKey"] is not null
-    ? new MasterKey(SecretProtector.LoadOrCreateKey(builder.Configuration["Hak:SecretKey"],
-        builder.Configuration["Hak:SecretKeyFile"] ?? Path.Combine(dataDir, "secret.key")))
-    : MasterKey.None;
-builder.Services.AddSingleton(masterKey);
 // Chế độ mở trực tiếp không dùng cho máy chủ mạng: PostgreSQL, hoặc đang nghe trên địa chỉ ngoài máy này.
 var reverseProxy = ReverseProxy.Options(builder.Configuration);
 builder.Services.AddSingleton(sp => new DirectAccess(directKeyFile, () =>
     reverseProxy is not null ? "Máy chủ chạy sau proxy phục vụ nhiều máy nên phải đăng nhập bằng tài khoản."
+    : remote.Settings.IsOpen ? "Phần mềm đang chọn cho máy khác vào (Quản trị → Truy cập từ xa) nên phải đăng nhập bằng tài khoản."
     : usePostgres ? "Máy chủ dùng PostgreSQL phục vụ nhiều máy nên phải đăng nhập bằng tài khoản."
     : (sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>().Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()?.Addresses ?? []).Any(LanSecurity.IsLan)
         ? "Máy chủ đang cho máy khác trong mạng truy cập nên phải đăng nhập bằng tài khoản." : null));
@@ -124,7 +144,7 @@ builder.Services.AddSingleton(sp => new DirectAccess(directKeyFile, () =>
 var app = builder.Build();
 // SEC2-03: cảnh báo (hoặc từ chối, nếu Hak:RequireTlsForLan=true ở Production) khi nghe HTTP thuần trên địa chỉ không phải loopback.
 {
-    var listening = (builder.Configuration["urls"] ?? Environment.GetEnvironmentVariable("ASPNETCORE_URLS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
+    var listening = (localUrls + (remote.Listening && !remote.Settings.UsesHttps ? $";http://*:{remote.Settings.Port}" : "")).Split(';', StringSplitOptions.RemoveEmptyEntries);
     var insecureLan = LanSecurity.InsecureLanUrls(listening);
     if (insecureLan.Count > 0)
     {
@@ -171,6 +191,8 @@ using (var scope = app.Services.CreateScope())
 // Đứng trước mọi bước dùng địa chỉ máy khách hoặc giao thức (HSTS, giới hạn đăng nhập, nhật ký).
 if (reverseProxy is not null) app.UseForwardedHeaders(reverseProxy);
 
+app.Use(async (http, next) => { if (!await remote.HandleAsync(http)) await next(); });
+
 // Header bảo mật cho mọi chế độ (API và giao diện đóng gói). HSTS chỉ gửi khi truy cập qua HTTPS (Production).
 if (runtime.IsProduction) app.UseHsts();
 app.Use(async (http, next) =>
@@ -202,6 +224,7 @@ if (File.Exists(Path.Combine(webRoot, "index.html")))
 }
 
 app.UseMiddleware<DomainExceptionMiddleware>();
+app.Use((http, next) => { http.RequestServices.GetRequiredService<DatabaseMoveGate>().Check(http.Request); return next(http); });
 app.UseMiddleware<RequireSessionMiddleware>();   // mọi /api/* (trừ danh sách trắng) cần phiên hợp lệ, kiểm trước khi mở giao dịch
 app.UseMiddleware<IdempotencyMiddleware>();   // trong DomainExceptionMiddleware: lỗi nghiệp vụ hoàn tác giao dịch rồi mới thành mã HTTP
 app.MapHakEndpoints();
@@ -235,6 +258,8 @@ app.MapLoanEndpoints();
 app.MapPayrollEndpoints();
 app.MapProductionEndpoints();
 app.MapBackupEndpoints();
+app.MapDatabaseEndpoints();
+app.MapRemoteAccessEndpoints();
 app.MapReportEngineEndpoints();
 app.MapRegimeEndpoints();
 app.MapReconciliationEndpoints();

@@ -364,6 +364,14 @@ kbd { font: inherit; font-size: 12px; border: 1px solid currentColor; border-rad
 
 /* ---------- Màn khởi tạo: hai cách mở ERP ---------- */
 .login.wide { max-width: 720px; margin: 8vh auto; }
+.panel > label.inline { display: flex; flex-direction: row; align-items: flex-start; gap: 6px; margin: 8px 0; }
+.panel > label.inline input { width: auto; margin: 2px 0 0; }
+.checks { list-style: none; padding: 0; display: grid; gap: 6px; }
+.checks li[data-ok=true] > b { color: var(--ok); }
+.checks li[data-ok=false] > b { color: var(--danger); }
+.totp-qr { width: 190px; align-self: center; background: #fff; }
+.totp-qr svg { display: block; width: 100%; height: auto; }
+.recovery { columns: 2; font-size: 14px; margin: 0; user-select: all; }
 .login-form { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
 .choice-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 .choice { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; text-align: left; padding: 14px; white-space: normal; }
