@@ -1,7 +1,7 @@
 /** Ý định mở màn hình từ "Thêm nhanh": chiều bán/mua + loại chứng từ cụ thể, để mỗi nút mở ĐÚNG form (không phụ thuộc màn đang mở hay mặc định của màn). */
 export type NavKind = 'Sales' | 'Purchase'
 /** Chứng từ cần mở thẳng (từ danh sách việc cần làm). */
-export type OpenType = 'voucher' | 'invoice' | 'stockDocument' | 'paymentOrder' | 'order' | 'contract' | 'advance' | 'serviceAcceptance' | 'productionOrder' | 'assetRequest'
+export type OpenType = 'voucher' | 'invoice' | 'stockDocument' | 'paymentOrder' | 'order' | 'contract' | 'advance' | 'serviceAcceptance' | 'productionOrder' | 'assetRequest' | 'assetRepair'
 export interface OpenTarget { type: OpenType; id: string }
 /** Nguồn để lập chứng từ mới ở màn đích. Chỉ mang khóa: màn đích tải lại nguồn theo phiên, công ty và quyền hiện tại, không tin số liệu của màn đi. */
 export type SourceRef =
@@ -13,6 +13,7 @@ export type SourceRef =
   | { type: 'openItems'; partnerId: string; lineIds: string[] }    // khoản công nợ mở → phiếu thu / chi
   | { type: 'fxItems'; accountId: string; partnerId: string; lineIds: string[] }   // khoản nguyên tệ còn mở → thu / chi ngoại tệ theo hóa đơn
   | { type: 'assetRequest'; id: string }                           // đề nghị mua sắm đã duyệt → thẻ tài sản
+  | { type: 'assetRepair'; id: string }                            // phiếu sửa chữa đã đóng → thẻ phân bổ đại tu, hoặc tăng nguyên giá
 export type SourceType = SourceRef['type']
 /** Ba ý định khác nhau: `open` mở đúng một hồ sơ, `from` lập chứng từ mới từ nguồn, `list` mở danh sách đã lọc. */
 export interface NavIntent {

@@ -30,7 +30,7 @@ public static class AssetEndpoints
             var ctx = await http.SessionAsync();
             var rows = await s.RegisterAsync(ctx, asOf);
             // Người bảo trì không xem báo cáo: chỉ nhận diện tài sản, không có nguyên giá và giá trị còn lại.
-            return ctx.Permissions.Contains(Hak.Domain.Security.Permissions.ReportView) ? Results.Ok(rows) : Results.Ok(rows.Select(r => new { r.Id, r.Code, r.Name, r.Class, r.Status }));
+            return ctx.Permissions.Contains(Hak.Domain.Security.Permissions.ReportView) ? Results.Ok(rows) : Results.Ok(rows.Select(r => new { r.Id, r.Code, r.Name, r.Class, r.Kind, r.Status }));
         });
         api.MapGet("/book", async (HttpContext http, DateOnly asOf, AssetService s) => Results.Ok(await s.BookAsync(await http.SessionAsync(), asOf)));
         // Sổ theo mẫu Phụ lục III Thông tư 99: S21, S22, S23.

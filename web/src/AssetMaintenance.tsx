@@ -1,9 +1,12 @@
 import { choices } from './active'
 import { PhotosToggle } from './Photos'
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { Fragment, Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Account } from './api'
 import { askText } from './ask'
+import type { CostRepair } from './RepairCosts'
 import { AccountSelect, ErrorBox } from './common'
+import { loadPart } from './loadpart'
+import { focusRowProps, useOpenTarget } from './opentarget'
 import { useAction } from './hooks'
 import { formatDate, formatDateTime, formatMoney, parseMoney, today } from './money'
 import { MoneyInput } from './MoneyInput'
@@ -16,9 +19,11 @@ import { matchesQuery } from './filter'
 import { RepairButtons } from './AssetPrint'
 import { QtyInput } from './QtyInput'
 
+const RepairCostsModal = lazy(() => loadPart(import('./RepairCosts')).then(m => ({ default: m.RepairCostsModal })))
+
 type Status = 'Draft' | 'PendingApproval' | 'Approved' | 'InProgress' | 'Testing' | 'Completed' | 'Closed' | 'Rejected' | 'Cancelled'
 interface Material { id: string; itemId: string; itemCode: string; itemName: string; unit: string; qtyRequested: string; qtyIssued: string; unitPrice: string; status: 'Pending' | 'Issued' | 'Cancelled'; stockDocumentNumber: string | null }
-interface Repair { id: string; rowVersion: number; number: string; assetId: string; assetCode: string; assetName: string; type: 'Emergency' | 'Preventive'; status: Status; reportedDate: string; description: string; requestNumber: string | null; vendor: string | null; assignedTech: string | null; rootCause: string | null; solutionPlan: string | null; estimatedLaborCost: string; estimatedMaterialCost: string; estimatedTotal: string; actualLaborCost: string | null; actualMaterialCost: string; actualTotal: string; startTime: string | null; endTime: string | null; note: string | null; materials: Material[] }
+interface Repair extends Omit<CostRepair, 'status' | 'materials'> { type: 'Emergency' | 'Preventive'; status: Status; description: string; requestNumber: string | null; vendor: string | null; assignedTech: string | null; rootCause: string | null; solutionPlan: string | null; estimatedLaborCost: string; estimatedMaterialCost: string; estimatedTotal: string; actualLaborCost: string | null; actualMaterialCost: string; startTime: string | null; endTime: string | null; note: string | null; materials: (Material & CostRepair['materials'][number])[] }
 interface Req { id: string; number: string; assetId: string; assetCode: string; assetName: string; priority: 'Low' | 'Medium' | 'High' | 'Urgent'; description: string; reportedAt: string; status: 'New' | 'Surveying' | 'Proposed' | 'Approved' | 'InProgress' | 'Done' | 'Rejected' | 'Cancelled'; note: string | null; workOrderNumber: string | null }
 interface Sched { id: string; assetId: string; assetCode: string; assetName: string; taskName: string; frequencyDays: number; lastPerformedAt: string | null; nextDueDate: string; isActive: boolean; daysToDue: number; overdue: boolean }
 interface Kpi { assetId: string; assetCode: string; assetName: string; department: string | null; failures: number; repairHours: string; mttr: string | null; mtbf: string | null; downtimeRate: string; laborCost: string; materialCost: string; totalCost: string; preventiveCount: number }
@@ -51,7 +56,10 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
   const [issue, setIssue] = useState<{ id: string; number: string; warehouseId: string; accountId: string } | null>(null)
   const [test, setTest] = useState<{ id: string; number: string; labor: string; note: string } | null>(null)
   const [sf, setSf] = useState({ assetId: '', task: '', days: '30', due: today() })
-  const [open, setOpen] = useState<string | null>(null)
+  const openId = useOpenTarget('assetRepair')
+  const [open, setOpen] = useState<string | null>(openId ?? null)
+  const [costFor, setCostFor] = useState<string | null>(openId ?? null)
+  const [warranty, setWarranty] = useState<{ assetId: string; warnings: string[] }>({ assetId: '', warnings: [] })
   const [fr, pfr, cfr] = useFilterState('maint-requests')
   const [fw, pfw, cfw] = useFilterState('maint-orders')
   const [info, setInfo] = useState('')
@@ -68,6 +76,15 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
   useEffect(() => { loadKpi() }, [loadKpi])
   useEffect(() => { load() }, [load])
   useEffect(() => { run(async () => { setItems(await get<ItemRef[]>('/items')); setWhs(await get<Wh[]>('/warehouses')); setAccounts(await get<Account[]>('/accounts')) }) }, [run])
+  // Báo ngay khi chọn tài sản: còn hạn bảo hành thì hỏi hãng trước khi lập dự toán. Máy chủ xét theo ngày báo hỏng.
+  const asking = plan?.assetId || rq.assetId
+  useEffect(() => {
+    if (!asking) return
+    let live = true
+    get<string[]>(`/assets/${asking}/repair-warnings?date=${today()}`).then(warnings => { if (live) setWarranty({ assetId: asking, warnings }) }).catch(() => undefined)
+    return () => { live = false }
+  }, [asking])
+  const warnFor = (id: string) => warranty.assetId === id ? warranty.warnings.map(w => <div key={w} className="msg" role="alert">{w}</div>) : null
   const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load(); await loadKpi() })
   const ask = (q: string) => askText(q)
   const active = assets.filter(a => a.status === 'Active')
@@ -75,7 +92,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
   const shownReqs = reqs.filter(r => inRange(fr, r.reportedAt) && (!fr.sel.status || r.status === fr.sel.status) && (!fr.sel.priority || r.priority === fr.sel.priority) && (!fr.chip || reqChips[fr.chip]?.(r))
     && matchesQuery(`${r.number} ${r.assetCode} ${r.assetName} ${r.description} ${r.workOrderNumber ?? ''}`, null, fr.q))
   const woChips: Record<string, (r: Repair) => boolean> = { pending: r => r.status === 'PendingApproval', doing: r => r.status === 'InProgress', testing: r => r.status === 'Testing', preventive: r => r.type === 'Preventive' }
-  const shownWos = wos.filter(r => inRange(fw, r.reportedDate) && (!fw.sel.status || r.status === fw.sel.status) && (!fw.chip || woChips[fw.chip]?.(r))
+  const shownWos = wos.filter(r => r.id === openId || inRange(fw, r.reportedDate) && (!fw.sel.status || r.status === fw.sel.status) && (!fw.chip || woChips[fw.chip]?.(r))
     && matchesQuery(`${r.number} ${r.assetCode} ${r.assetName} ${r.description} ${r.assignedTech ?? ''} ${r.vendor ?? ''}`, r.estimatedTotal, fw.q))
   const money = (t: string) => (t.trim() ? parseMoney(t) : '0')
 
@@ -106,6 +123,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
           <label>Hiện tượng hư hỏng<input aria-label="Hiện tượng hư hỏng" value={rq.description} onChange={e => setRq({ ...rq, description: e.target.value })} size={40} /></label>
           <button className="primary" disabled={busy || !rq.assetId || !rq.description.trim()} onClick={() => act('Đã lập yêu cầu sửa chữa.', async () => { await post('/assets/maintenance/requests', rq); setRq({ ...rq, description: '' }) })}>Báo sự cố</button>
         </div>
+        {rq.assetId && !plan && warnFor(rq.assetId)}
         <SmartFilter label="Yêu cầu sửa chữa" dateLabel="ngày báo sự cố" state={fr} patch={pfr} clear={cfr} shown={shownReqs.length} total={reqs.length} placeholder="Tìm số, tài sản, hiện tượng"
           selects={[{ key: 'priority', label: 'Ưu tiên', options: Object.entries(PRIORITY_VI).map(([value, label]) => ({ value, label })) }, { key: 'status', label: 'Trạng thái', options: Object.entries(REQ_VI).map(([value, label]) => ({ value, label })) }]}
           chips={[{ key: 'urgent', label: 'Ưu tiên cao / khẩn cấp đang xử lý', count: reqs.filter(reqChips.urgent).length }, { key: 'noPlan', label: 'Chưa có phương án', count: reqs.filter(reqChips.noPlan).length }]} />
@@ -118,7 +136,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
             {shownReqs.length === 0 && <tr><td colSpan={7} className="muted">{reqs.length === 0 ? 'Chưa có yêu cầu sửa chữa.' : 'Không có yêu cầu khớp bộ lọc.'}</td></tr>}</tbody></table></div>
       </section>
 
-      <section className="panel" aria-label="Phiếu thi công">
+      <section className="panel" data-section="orders" aria-label="Phiếu thi công">
         <h3>Phiếu thi công sửa chữa, bảo trì <span className="muted">· Nháp → Chờ duyệt → Đã duyệt → Đang thi công → Chờ nghiệm thu → Đã nghiệm thu → Đã đóng. Không ghi Nhật ký; vật tư xuất bằng phiếu xuất kho (ghi sổ ở màn Kho). Người duyệt khác người lập.</span></h3>
         <div className="toolbar"><button onClick={() => setPlan({ id: null, requestId: null, assetId: '', type: 'Emergency', description: '', vendor: '', tech: '', cause: '', solution: '', labor: '', mats: [] })}>Lập phiếu thi công</button></div>
         {plan && <div className="panel" style={{ background: 'var(--bg-soft, #f7f8fa)' }}>
@@ -134,6 +152,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
             <label>Phương án xử lý<input aria-label="Phương án xử lý" value={plan.solution} onChange={e => setPlan({ ...plan, solution: e.target.value })} size={34} /></label>
             <label>Dự toán nhân công<MoneyInput aria-label="Dự toán nhân công" value={plan.labor} onChange={e => setPlan({ ...plan, labor: e.target.value })} /></label>
           </div>
+          {plan.assetId && warnFor(plan.assetId)}
           <table className="grid"><thead><tr><th>Vật tư, phụ tùng thay thế</th><th className="num">Số lượng</th><th className="num">Đơn giá</th><th /></tr></thead>
             <tbody>{plan.mats.map((m, i) => <tr key={i}>
               <td><ItemSelect ariaLabel={`Vật tư ${i + 1}`} items={choices(items, m.itemId)} value={m.itemId} onChange={itemId => setMat(i, { itemId })} /></td>
@@ -151,8 +170,8 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
             { key: 'testing', label: 'Chờ nghiệm thu', count: wos.filter(woChips.testing).length }, { key: 'preventive', label: 'Bảo trì định kỳ', count: wos.filter(woChips.preventive).length }]} />
         <div className="scroll"><table className="grid"><thead><tr><th>Số</th><th>Tài sản</th><th>Loại</th><th>Nội dung</th><th className="num">Dự toán</th><th className="num">Thực tế</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{shownWos.map(r => <Fragment key={r.id}>
-            <tr><td><button className="link" onClick={() => setOpen(open === r.id ? null : r.id)}>{r.number}</button></td><td>{r.assetCode} – {r.assetName}</td><td>{r.type === 'Emergency' ? 'Sửa chữa' : 'Bảo trì'}</td>
-              <td>{r.description}<PhotosToggle entityType="asset_repair" entityId={r.id} count={photoN[r.id] ?? 0} onChange={() => load()} /></td><td className="num">{formatMoney(r.estimatedTotal)}</td><td className="num">{r.status === 'Draft' || r.status === 'PendingApproval' || r.status === 'Approved' ? '' : formatMoney(r.actualTotal)}</td>
+            <tr {...focusRowProps(r.id, openId)}><td><button className="link" onClick={() => setOpen(open === r.id ? null : r.id)}>{r.number}</button></td><td>{r.assetCode} – {r.assetName}</td><td>{r.type === 'Emergency' ? 'Sửa chữa' : 'Bảo trì'}</td>
+              <td>{r.description}<PhotosToggle entityType="asset_repair" entityId={r.id} count={photoN[r.id] ?? 0} onChange={() => load()} /></td><td className="num">{formatMoney(r.estimatedTotal)}</td><td className="num">{r.status === 'Draft' || r.status === 'PendingApproval' || r.status === 'Approved' ? '' : <>{formatMoney(r.actualTotal)}{r.provisionalCost !== '0' && <div className="muted">tạm tính, chờ tính giá xuất kho</div>}</>}</td>
               <td>{STATUS_VI[r.status]}{(r.status === 'Rejected' || r.status === 'Cancelled') && r.note ? ` — ${r.note}` : ''}</td>
               <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {r.status === 'Draft' && <><button disabled={busy} onClick={() => editPlan(r)}>Sửa phương án</button><button className="primary" disabled={busy} onClick={() => act(`Đã gửi duyệt ${r.number}.`, () => post(`/assets/repairs/${r.id}/submit?rowVersion=${r.rowVersion}`))}>Gửi duyệt</button></>}
@@ -165,15 +184,16 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
                 {r.status === 'Testing' && <><button className="primary" disabled={busy} onClick={() => act(`Đã nghiệm thu ${r.number}.`, () => post(`/assets/repairs/${r.id}/accept`, { passed: true, note: null }))}>Nghiệm thu đạt</button>
                   <button disabled={busy} onClick={async () => { const note = await ask('Lý do không đạt:'); if (note) act(`Trả ${r.number} về thi công.`, () => post(`/assets/repairs/${r.id}/accept`, { passed: false, note })) }}>Không đạt</button></>}
                 {(r.status === 'Completed' || r.status === 'Closed') && <RepairButtons repair={r} />}
-                {r.status === 'Completed' && <button className="primary" disabled={busy} onClick={() => act(`Đã đóng ${r.number}.`, () => post(`/assets/repairs/${r.id}/close`))}>Đóng phiếu</button>}
+                {['InProgress', 'Testing', 'Completed', 'Closed'].includes(r.status) && <button className={r.status === 'Completed' ? 'primary' : ''} disabled={busy} onClick={() => setCostFor(r.id)}>{r.status === 'Completed' ? 'Chi phí, đóng phiếu' : 'Chi phí, bồi thường'}</button>}
                 {['Draft', 'PendingApproval', 'Approved', 'InProgress'].includes(r.status) && <button disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy phiếu:'); if (reason) act(`Đã hủy ${r.number}.`, () => post(`/assets/repairs/${r.id}/cancel`, { reason })) }}>Hủy</button>}
               </td></tr>
             {open === r.id && <tr><td colSpan={8} className="muted">
+              {r.warrantyWarning && <div className="msg">{r.warrantyWarning}</div>}
               {r.requestNumber && <div>Yêu cầu: {r.requestNumber}</div>}
               {r.rootCause && <div>Nguyên nhân: {r.rootCause}</div>}{r.solutionPlan && <div>Phương án: {r.solutionPlan}</div>}
               {r.assignedTech && <div>Kỹ thuật viên: {r.assignedTech}</div>}{r.vendor && <div>Đơn vị sửa: {r.vendor}</div>}
-              <div>Dự toán nhân công {formatMoney(r.estimatedLaborCost)} + vật tư {formatMoney(r.estimatedMaterialCost)}{r.actualLaborCost != null ? `; thực tế nhân công ${formatMoney(r.actualLaborCost)} + vật tư ${formatMoney(r.actualMaterialCost)}` : ''}</div>
-              {r.materials.length > 0 && <ul>{r.materials.map(m => <li key={m.id}>{m.itemCode} – {m.itemName}: {formatMoney(m.qtyRequested)} {m.unit} × {formatMoney(m.unitPrice)}{m.status === 'Issued' ? ` — đã xuất${m.stockDocumentNumber ? ` (phiếu ${m.stockDocumentNumber})` : ''}` : ''}</li>)}</ul>}
+              <div>Dự toán nhân công {formatMoney(r.estimatedLaborCost)} + vật tư {formatMoney(r.estimatedMaterialCost)}{r.actualLaborCost != null ? `; thực tế nhân công, thuê ngoài ${formatMoney(r.actualLaborCost)} + vật tư ${formatMoney(r.actualMaterialCost)}` : ''}</div>
+              {r.materials.length > 0 && <ul>{r.materials.map(m => <li key={m.id}>{m.itemCode} – {m.itemName}: {formatMoney(m.qtyRequested)} {m.unit} × {formatMoney(m.unitPrice)}{m.status === 'Issued' ? ` — đã xuất${m.stockDocumentNumber ? ` (phiếu ${m.stockDocumentNumber})` : ''}` : ''}{m.costNote ? `. ${m.costNote}` : ''}</li>)}</ul>}
             </td></tr>}</Fragment>)}
             {shownWos.length === 0 && <tr><td colSpan={8} className="muted">{wos.length === 0 ? 'Chưa có phiếu thi công.' : 'Không có phiếu khớp bộ lọc.'}</td></tr>}</tbody></table></div>
         {issue && <div className="form-row"><strong>{issue.number}</strong>
@@ -188,6 +208,8 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
             act(`Đã yêu cầu nghiệm thu ${test.number}.`, async () => { await post(`/assets/repairs/${test.id}/test`, { actualLaborCost: labor, note: test.note || null }); setTest(null) }) }}>Gửi nghiệm thu</button>
           <button onClick={() => setTest(null)}>Đóng</button></div>}
       </section>
+
+      {costFor && wos.some(r => r.id === costFor) && <Suspense fallback={null}><RepairCostsModal key={costFor} repair={wos.find(r => r.id === costFor)!} onChanged={load} onClose={() => { setCostFor(null); loadKpi() }} /></Suspense>}
 
       <section className="panel" data-section="maintenance" aria-label="Lịch bảo trì">
         <h3>Lịch bảo trì phòng ngừa định kỳ <span className="muted">· đến hạn thì lập phiếu bảo trì; đóng phiếu thì dời hạn kế tiếp theo chu kỳ</span></h3>
