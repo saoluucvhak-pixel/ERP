@@ -1,7 +1,7 @@
 // Hóa đơn mua ngoại tệ trong hàng chờ thanh toán, và cảnh báo tên danh mục gần trùng.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, ctx, goScreen, isoToday, newPartner, open, postVoucher, postedInvoice } from './lib.mjs'
+import { call, ctx, goScreen, isoToday, newPartner, open, postVoucher, postedInvoice, pick } from './lib.mjs'
 
 const api = path => call('GET', path, null, ctx.preparerToken, ctx.company)
 
@@ -24,7 +24,7 @@ test('Hóa đơn mua USD: chấp nhận ở hàng chờ, sang màn Ngoại tệ 
   const panel = page.locator('section.panel', { hasText: 'Thu / chi ngoại tệ theo hóa đơn' })
   await panel.locator('tbody tr input[type=checkbox]:checked').waitFor()
   assert.equal(await panel.getByLabel('Nguyên tệ thanh toán').inputValue(), '100')
-  await panel.getByLabel('TK tiền').selectOption(ctx.A('BANKUSD'))
+  await pick(panel.getByLabel('TK tiền'), ctx.A('BANKUSD'))
   await panel.locator('label:has-text("Diễn giải") input').fill('Trả USD')
   await panel.getByRole('button', { name: 'Xem trước' }).click()
   const created = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/fx/payments'))

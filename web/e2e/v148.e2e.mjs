@@ -1,7 +1,7 @@
 // Đợt 26/12/2026: Sổ Nhật ký chung (S03a) và Sổ Cái (S03b) theo Phụ lục III Thông tư 99/2025.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, capture, ctx, goScreen, isoToday, labelled, open, postedJournal, printed, saveDownload, visible } from './lib.mjs'
+import { call, capture, ctx, goScreen, isoToday, labelled, open, postedJournal, printed, saveDownload, visible, pick } from './lib.mjs'
 
 const D = (account, side, amount) => ({ accountId: ctx.A(account), side, amount })
 const cells = async row => (await row.locator('td').allTextContents())
@@ -24,7 +24,7 @@ test('Nhật ký chung và Sổ Cái: Sổ Cái dẫn đúng số dòng của Nh
   assert.ok(!s03a.text.includes('Loại chứng từ'))
 
   await goScreen(page, 'mainledger')
-  await labelled(page, 'Tài khoản').locator('select').selectOption(ctx.A('CASH')); await show(page)
+  await pick(labelled(page, 'Tài khoản'), ctx.A('CASH')); await show(page)
   await visible(page, 'text=Cộng lũy kế từ đầu quý')
   const line = await cells(page.locator('tr', { hasText: v.number }))
   assert.deepEqual([line[5], line[6], line[7]], [debit[5], 'REV', '3.300.000'])

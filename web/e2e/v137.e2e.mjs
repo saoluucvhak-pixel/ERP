@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
-import { ctx, goScreen, isoToday, newPartner, open, postedInvoice, visible } from './lib.mjs'
+import { ctx, goScreen, isoToday, newPartner, open, postedInvoice, visible, pick } from './lib.mjs'
 
 const shot = async (target, name) => { if (process.env.E2E_OUT) { mkdirSync(process.env.E2E_OUT, { recursive: true }); await target.screenshot({ path: path.join(process.env.E2E_OUT, `${name}.png`) }) } }
 
@@ -44,8 +44,8 @@ test('KC-A: mẫu 413 điền sẵn hai tài khoản đích; lưu quy tắc thì
   assert.equal(await panel.getByLabel('TK nguồn').inputValue(), '413')
   // Hệ thống tài khoản thử không có 413, 515, 635: chọn tay.
   await panel.getByLabel('TK nguồn').fill('FXDIFF')
-  await panel.getByLabel('TK đích', { exact: true }).selectOption(ctx.A('FXGAIN'))
-  await panel.getByLabel('TK đích khi dư Nợ').selectOption(ctx.A('FXLOSS'))
+  await pick(panel.getByLabel('TK đích', { exact: true }), ctx.A('FXGAIN'))
+  await pick(panel.getByLabel('TK đích khi dư Nợ'), ctx.A('FXLOSS'))
   await panel.getByRole('button', { name: 'Lưu bộ quy tắc (Nháp)' }).click()
   await visible(page, 'text=FXDIFF → FXGAIN (dư Nợ thuần → FXLOSS)')
   await shot(panel, 'quy-tac-413')

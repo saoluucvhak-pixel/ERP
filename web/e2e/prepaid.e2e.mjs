@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { call, ctx, isoToday, open, openTab, postedJournal, visible } from './lib.mjs'
+import { call, ctx, isoToday, open, openTab, pick, postedJournal, visible } from './lib.mjs'
 
 const api = path => call('GET', path, null, ctx.preparerToken, ctx.company)
 const shot = async (page, name) => { if (process.env.E2E_OUT) { mkdirSync(process.env.E2E_OUT, { recursive: true }); await page.screenshot({ path: path.join(process.env.E2E_OUT, `${name}.png`) }) } }
@@ -19,8 +19,8 @@ test('Thêm nhanh → Chi phí trả trước: lập thẻ, ghi tăng, xem trư�
   await form.locator('label', { hasText: /^Mã/ }).locator('input').fill(code)
   await form.locator('label', { hasText: /^Tên/ }).locator('input').fill('Bảo hiểm cháy nổ nhà kho')
   await form.getByLabel('Hợp đồng trả trước').fill('BH-2026/15')
-  await form.getByLabel('TK chi phí trả trước').selectOption(ctx.A('PREPAID'))
-  await form.getByLabel('TK chi phí', { exact: true }).selectOption(ctx.A('EXP'))
+  await pick(form.getByRole('combobox', { name: 'TK chi phí trả trước' }), ctx.A('PREPAID'))
+  await pick(form.getByRole('combobox', { name: 'TK chi phí', exact: true }), ctx.A('EXP'))
   assert.equal(await form.getByLabel('Số tháng phân bổ').inputValue(), '', 'không điền sẵn thời hạn của TSCĐ')
   await form.getByLabel('Số tháng phân bổ').fill('12')
   await form.locator(`[aria-label="Chọn ${buy.number}"]`).check()

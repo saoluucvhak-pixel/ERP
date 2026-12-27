@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { answerConfirms, WEB, addUser, browser, call, ctx, goScreen, isoToday, opened, postedJournal, visible } from './lib.mjs'
+import { answerConfirms, WEB, addUser, browser, call, ctx, goScreen, isoToday, opened, postedJournal, visible, pick } from './lib.mjs'
 
 const YEAR = isoToday().slice(0, 4), MONTH = isoToday().slice(5, 7)
 let n = 0
@@ -69,7 +69,7 @@ test('Hồ sơ GTGT: lập, sửa có lý do, người khác soát và duyệt, 
   await p2.getByRole('button', { name: 'Sổ nghĩa vụ thuế' }).click()
   await p2.getByRole('button', { name: 'Nối chứng từ nộp thuế' }).click()
   const pay = p2.getByRole('dialog')
-  await pay.getByLabel('Tài khoản thuế', { exact: true }).selectOption(tax)
+  await pick(pay.getByLabel('Tài khoản thuế', { exact: true }), tax)
   await pay.getByRole('button', { name: 'Tìm chứng từ nộp' }).click()
   const number = (await call('GET', `/vouchers/${slip.id}`, null, ctx.preparerToken, ctx.company)).number
   await pay.getByLabel(`Chọn ${number}`).check()

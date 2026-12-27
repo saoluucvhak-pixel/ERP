@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { cleanTyped, moneyOnBlur, optionalDays, parseMoney, parseSignedMoney, parseWholeNumber, subMoney } from './money.ts'
 import { readCell, readPaste, type PasteColumn } from './pastetable.ts'
 import { draftTotals, lineAmount, quantitiesText, totalsNote } from './linetotals.ts'
-import { itemLabel, searchItems, settled, step, type SearchItem } from './itemsearch.ts'
+import { itemLabel, openRows, searchItems, settled, startRow, step, type SearchItem } from './itemsearch.ts'
 import { isSaveKey, shortcutOf } from './shortcuts.ts'
 import { readCitField } from './citfields.ts'
 
@@ -131,4 +131,15 @@ test('phụ lục thuế: ô tiền nói rõ vì sao từ chối', () => {
   assert.deepEqual(readCitField(['r', 'Thuế suất', 'rate'], '8,5'), { value: '8.5' })
   assert.deepEqual(readCitField(['y', 'Năm', 'year'], '2026'), { value: 2026 })
   assert.match(readCitField(['y', 'Năm', 'year'], '20,5').error!, /số nguyên/)
+})
+
+test('mở danh sách khi chưa gõ: mục đang chọn luôn có mặt, kể cả nằm ngoài 50 dòng đầu', () => {
+  const many = Array.from({ length: 120 }, (_, n) => ({ id: `t${n}`, code: `${1000 + n}`, name: `Tài khoản ${n}` }))
+  // Mục đang giữ không có trong danh sách (đang tải, bị lọc): không sáng dòng nào, Tab không được xóa lựa chọn.
+  assert.equal(startRow([{ id: '' }, { id: 't1' }], 'khac'), -1); assert.equal(startRow([{ id: '' }, { id: 't1' }], ''), 0); assert.equal(startRow([{ id: '' }, { id: 't1' }], 't1'), 1)
+  const far = openRows(many, '', 't100')
+  assert.equal(far.hits[0].id, 't100'); assert.equal(far.hits.length, 51); assert.equal(far.more, 69)
+  assert.deepEqual(openRows(many, '', 't3'), searchItems(many, ''))
+  assert.deepEqual(openRows(many, '', ''), searchItems(many, ''))
+  assert.deepEqual(openRows(many, '1005', 't100').hits.map(i => i.id), ['t5'], 'đang gõ thì chỉ hiện mục khớp')
 })

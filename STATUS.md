@@ -24,6 +24,12 @@ Chi tiết: `docs/audit/2026-12-27-htkk-xml.md`.
 
 Chi tiết: `docs/audit/2026-12-27-special-journal-forms.md`.
 
+## Ô tìm tài khoản, đối tượng — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chọn tài khoản, khách hàng, nhà cung cấp bằng cách gõ mã hoặc tên không dấu. Chỉ đổi giao diện, không migration, không đổi API. Bố cục phân hệ và hàng tab theo đợt sắp xếp phân hệ bên dưới.
+
+Chi tiết: `docs/audit/2026-12-27-selects-and-layout.md`.
+
 ## Ô tìm chức năng Ctrl+K — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — gõ tên hoặc chữ viết tắt để mở thẳng màn, tab, mẫu báo cáo, mục thiết lập; lọc theo quyền; nhớ 6 mục gần nhất theo công ty; hỏi trước khi rời form đang nhập dở. Chỉ đổi giao diện, không migration. Sau khi hòa `main` có PR 147: 332/332 frontend, lint 0, E2E 166/166; gói `index` thêm 3,4 kB. Chưa chạy lại test máy chủ vì không sửa mã máy chủ. Chi tiết `docs/audit/2026-12-27-global-search.md`.
