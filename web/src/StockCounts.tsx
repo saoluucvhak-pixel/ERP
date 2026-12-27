@@ -7,6 +7,7 @@ import { FormButtons } from './FormPrint'
 import { useAction } from './hooks'
 import { addMoney, formatDate, formatMoney, parseMoney, subMoney, today } from './money'
 import { MoneyInput } from './MoneyInput'
+import { wantsNew } from './opentarget'
 import { PasteLines } from './PasteLines'
 import type { PasteColumn } from './pastetable'
 import { loadFormPrint } from './printdata'
@@ -37,7 +38,7 @@ const blankForm = (): Form => ({ id: null, rowVersion: 0, warehouseId: '', date:
 export function StockCounts({ warehouses, items, accounts, past }: Props) {
   const [rows, setRows] = useState<Row[]>([])
   const [f, pf, cf] = useFilterState('stockcounts')
-  const [form, setForm] = useState<Form | null>(null)
+  const [form, setForm] = useState<Form | null>(() => (wantsNew() ? blankForm() : null))
   const [view, setView] = useState<View | null>(null)
   const [info, setInfo] = useState<Info>(null)
   const [reloads, setReloads] = useState(0)

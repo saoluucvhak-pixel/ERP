@@ -160,7 +160,7 @@ public static class Endpoints
         });
         api.MapGet("/periods", async (HttpContext http, HakDbContext db) =>
         {
-            var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
+            var ctx = await http.SessionAsync(); ctx.RequireAny(Permissions.VoucherView, Permissions.ReportView, Permissions.StockDocument);   // thủ kho cần niên độ để lọc theo năm
             return Results.Ok(await db.AccountingPeriods.Where(p => p.CompanyId == ctx.CompanyId).OrderBy(p => p.StartDate)
                 .Select(p => new { p.Id, p.FiscalYearId, p.PeriodNo, p.StartDate, p.EndDate, status = p.Status.ToString() }).ToListAsync());
         });

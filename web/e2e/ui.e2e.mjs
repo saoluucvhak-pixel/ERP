@@ -339,7 +339,6 @@ test('Kiểm kê: đổi ngày thì phải lấy lại tồn (giữ số đã nh
   const drafts = async () => (await as('GET', '/stock-documents/page?status=Draft&take=500')).items.filter(d => d.inventoryCountId && d.lines.some(l => mine.has(l.itemId)))
   let page = await open('ketoan')
   await page.click('.quick-add-btn'); await page.click('.quick-add-pop >> text="Kiểm kê"'); await visible(page, 'button.primary:has-text("Kiểm kê")')
-  await page.click('button:has-text("Lập biên bản kiểm kê")')
   await page.getByRole('group', { name: 'Nhập biên bản kiểm kê kho' }).locator('select').first().selectOption(wh)
   const date = page.locator('label:has-text("Ngày kiểm kê") input')
   await date.fill('2026-12-09'); await page.click('button:has-text("Lấy tồn sổ sách")')

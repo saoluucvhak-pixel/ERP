@@ -76,7 +76,7 @@ export const CATALOG: readonly SearchItem[] = [
   entry('pn', 'Phiếu nhập kho', 'stock', 'pn; pnk; nhập kho; nhập hàng', { intent: { stockTab: 'docs', stockType: 'Receipt' } }),
   entry('px', 'Phiếu xuất kho', 'stock', 'px; pxk; xuất kho; xuất vật tư', { intent: { stockTab: 'docs', stockType: 'Issue' } }),
   entry('ck', 'Phiếu chuyển kho', 'stock', 'pck; chuyển kho; điều chuyển hàng; điều chuyển nội bộ', { intent: { stockTab: 'docs', stockType: 'Transfer' } }),
-  entry('kkk', 'Kiểm kê kho', 'stock', 'kkk; kiểm kê; biên bản kiểm kê kho; kiểm kho', { intent: { stockTab: 'count' } }),
+  entry('kkk', 'Kiểm kê kho', 'stock', 'kkk; kiểm kê; biên bản kiểm kê kho; kiểm kho', { intent: { stockTab: 'count', create: true } }),
   entry('lsx', 'Lệnh sản xuất', 'production', 'lsx; lập lệnh sản xuất; xuất nguyên vật liệu cho sản xuất', { intent: { tab: 'orders' } }),
   entry('bcong', 'Báo công sản xuất', 'production', 'báo công; chấm công xưởng; giờ công; giờ máy', { intent: { tab: 'orders' }, note: 'Mở lệnh đang sản xuất rồi báo công' }),
   entry('ntp', 'Nhập thành phẩm', 'production', 'ntp; nhập kho thành phẩm; hoàn thành lệnh; giá thành lệnh sản xuất', { intent: { tab: 'orders' }, note: 'Mở lệnh đang sản xuất rồi nhập thành phẩm' }),

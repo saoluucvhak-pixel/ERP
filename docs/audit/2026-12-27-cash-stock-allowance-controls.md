@@ -49,4 +49,6 @@ Bản trước không có khớp nhóm: hạ phiên bản thì các nhóm đang 
 
 - SQLite: 1066/1066 tích hợp, 202/202 domain; giao diện 422/422, lint 0.
 - Migration nâng, hạ, nâng lại đạt trên SQLite và PostgreSQL.
-- Tích hợp trên PostgreSQL và toàn bộ E2E: đang chạy, chưa có kết quả.
+- PostgreSQL 16: 1066/1066 tích hợp.
+- E2E: 226 ca. Lượt chạy đủ có 223 ca đạt; ba ca của màn Kiểm kê sửa rồi chạy lại riêng, đạt. Có `v161.e2e.mjs` cho góp vốn, đối chiếu USD, xóa và thu lại nợ, dự phòng ở công ty mới.
+- Sau lượt đó chỉ đổi: "Thêm nhanh → Kiểm kê" mở sẵn biên bản, và người có quyền kho hoặc xem báo cáo đọc được danh sách kỳ kế toán (chỉ ngày và trạng thái) để lọc theo niên độ. Không chạy lại toàn bộ kiểm tra máy chủ sau hai thay đổi này, chỉ chạy `ApiTests`.
