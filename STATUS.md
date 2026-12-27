@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Sổ nhật ký đặc biệt theo mẫu S03a1 đến S03a4 — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — Sổ thu tiền, chi tiền, mua hàng, bán hàng trên màn hình, bản in, Excel. Trả hàng mua và đảo hóa đơn về đúng sổ của chứng từ gốc. Không migration, không quyền mới. Kiểm tra: đang chạy.
+
+Chi tiết: `docs/audit/2026-12-27-special-journal-forms.md`.
+
 ## Nhật ký chung, Sổ Cái theo mẫu; bảng dữ liệu báo cáo; bỏ chữ Công báo — 26/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — Sổ Nhật ký chung (S03a) và Sổ Cái (S03b) trên màn hình, bản in, Excel; phân hệ Bảng dữ liệu gồm tám màn có bộ lọc thông minh; mọi báo cáo không còn hiện chữ Công báo. Không migration, không quyền mới. 901/901 tích hợp trên SQLite, 174/174 domain, 318/318 frontend, lint 0. PostgreSQL chạy 49 ca chọn lọc, đạt; chưa chạy đủ bộ ở đợt này. 159/159 E2E: một ca mới sai ở lần chạy đủ bộ vì so số cố định, đã sửa ca thử và chạy lại cả nhóm chứa ca đó.

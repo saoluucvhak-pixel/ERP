@@ -22,8 +22,10 @@ public sealed record SpecialJournalContext(IReadOnlySet<Guid> Cash, IReadOnlySet
 /// </summary>
 public static class SpecialJournals
 {
-    public static IReadOnlyList<SpecialJournal> Touched(string voucherType, IReadOnlyCollection<(Guid AccountId, Side Side)> lines, SpecialJournalContext c)
+    /// <param name="reversedType">Loại chứng từ gốc nếu đây là bút toán đảo: đảo mua, bán ghi (số âm) ở đúng sổ của chứng từ gốc để sổ còn lại số thuần; đảo thu, chi vẫn theo chiều tiền thật.</param>
+    public static IReadOnlyList<SpecialJournal> Touched(string voucherType, IReadOnlyCollection<(Guid AccountId, Side Side)> lines, SpecialJournalContext c, string? reversedType = null)
     {
+        voucherType = reversedType ?? voucherType;
         // Số dư đầu kỳ và kết chuyển không phải nghiệp vụ phát sinh trong sổ đặc biệt.
         if (voucherType is VoucherTypes.OpeningBalance or VoucherTypes.RegimeConversion or VoucherTypes.Closing) return [];
         var touched = new List<SpecialJournal>();
@@ -37,8 +39,9 @@ public static class SpecialJournals
         if (MoneyIn && !cashFirst.Contains(SpecialJournal.CashReceipts)) cashFirst.Add(SpecialJournal.CashReceipts);
         if (MoneyOut && !cashFirst.Contains(SpecialJournal.CashPayments)) cashFirst.Add(SpecialJournal.CashPayments);
         touched.AddRange(cashFirst);
-        if (voucherType == VoucherTypes.SalesInvoice || Any(Side.Credit, c.Revenue)) touched.Add(SpecialJournal.Sales);
-        if (voucherType == VoucherTypes.PurchaseInvoice || (Any(Side.Debit, c.Inventory) && (Any(Side.Credit, c.PayableLike) || MoneyOut))) touched.Add(SpecialJournal.Purchases);
+        if (voucherType == VoucherTypes.SalesInvoice || Any(reversedType is null ? Side.Credit : Side.Debit, c.Revenue)) touched.Add(SpecialJournal.Sales);
+        if (voucherType == VoucherTypes.PurchaseInvoice || (Any(Side.Debit, c.Inventory) && (Any(Side.Credit, c.PayableLike) || MoneyOut))
+            || (Any(Side.Credit, c.Inventory) && Any(Side.Debit, c.PayableLike))) touched.Add(SpecialJournal.Purchases);
         return touched;
     }
 

@@ -38,6 +38,18 @@ public class SpecialJournalTests
     }
 
     [Fact]
+    public void ReturnsAndReversals_StayInTheBookOfTheOriginal()
+    {
+        Assert.Equal([SpecialJournal.Purchases], Touch(VoucherTypes.General, (Ap, Side.Debit), (Inv, Side.Credit)));   // xuất trả người bán, đảo phiếu nhập
+        IReadOnlyList<SpecialJournal> Undo(string original, params (Guid, Side)[] lines) => SpecialJournals.Touched(VoucherTypes.Reversal, lines, Ctx, original);
+        Assert.Equal([SpecialJournal.Sales], Undo(VoucherTypes.SalesInvoice, (Rev, Side.Debit), (Ar, Side.Credit)));
+        Assert.Equal([SpecialJournal.Sales], Undo(VoucherTypes.General, (Rev, Side.Debit), (Ar, Side.Credit)));
+        Assert.Equal([SpecialJournal.Purchases], Undo(VoucherTypes.PurchaseInvoice, (Ap, Side.Debit), (Exp, Side.Credit)));
+        Assert.Empty(Undo(VoucherTypes.Closing, (Exp, Side.Debit), (Rev, Side.Credit)));                                // đảo kết chuyển không phải bán hàng
+        Assert.Equal([SpecialJournal.CashPayments], Undo(VoucherTypes.General, (Ar, Side.Debit), (Cash, Side.Credit)));  // đảo phiếu thu: tiền ra, ghi ở chi tiền
+    }
+
+    [Fact]
     public void SinglePurposeEntries_AreNotDuplicates()
     {
         Assert.Equal([SpecialJournal.CashReceipts], Touch(VoucherTypes.General, (Cash, Side.Debit), (Ar, Side.Credit)));
