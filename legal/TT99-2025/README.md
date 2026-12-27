@@ -50,7 +50,9 @@
 | SALES_RETURNS, SALES_DISCOUNT | 521 | TT99 không chia TK cấp 2 cho 521; nếu cần, doanh nghiệp tự mở chi tiết |
 | COGS | 632 | |
 | GRNI (hàng về chưa có hóa đơn) | 3318 "Hàng về chưa có hóa đơn" (chi tiết của 331) | **Doanh nghiệp đã chọn 16/10/2026.** Thông tư không có TK riêng. Khi thêm TK con: bỏ "Kế thừa", chọn **Bắt buộc đối tượng = có, Công nợ theo chứng từ = Không** (phiếu nhập ghi Có 3318 theo nhà cung cấp; hóa đơn ghi Nợ 3318 cùng nhà cung cấp, Có 3311). Ghi vào quy chế hạch toán của doanh nghiệp |
-| FX_REVALUATION | 413 | Cuối kỳ kết chuyển 413 sang 515 / 635 |
+| FX_UNREALIZED_GAIN / LOSS | chi tiết của 515 / 635 | Đánh giá lại cuối kỳ ghi số thuần thẳng vào doanh thu hoặc chi phí tài chính (TK 413 mục 1.5.2, 4.2). Mở tài khoản chi tiết riêng và gắn nhãn DGL để B03 gián tiếp loại phần chưa phải tiền; để trống thì dùng chung tài khoản lãi, lỗ đã thực hiện |
+| FX_REVALUATION | 413 | Chỉ dùng cho năm áp dụng TT133 và các năm trước TT99 |
+| PROD_MATERIAL_DIRECT | 621 | Vật tư của lệnh sản xuất: Nợ 621, rồi chuyển Nợ 154 / Có 621 trong cùng chứng từ |
 | FX_REALIZED_GAIN / LOSS | 515 / 635 | |
 | PAYROLL_EXPENSE_GENERAL / ADMIN | 6421 | |
 | PAYROLL_EXPENSE_SELLING | 6411 | |

@@ -1,6 +1,6 @@
 namespace Hak.Domain.Organization;
 
-/// <summary>RevalueInventory: phần hàng còn tồn giảm giá trị tồn kho, phần đã xuất giảm giá vốn. ReduceCogs: toàn bộ ghi giảm giá vốn (vai trò PURCHASE_TRADE_DISCOUNT), không định giá lại tồn kho.</summary>
+/// <summary>Cột cũ, từ 27/12/2026 không còn tác dụng: chiết khấu thương mại mua hàng luôn chia hàng còn tồn (giảm tồn kho) và hàng đã xuất (giảm giá vốn). Giữ để đọc được dữ liệu cũ.</summary>
 public enum PurchaseRebatePolicy { RevalueInventory = 0, ReduceCogs = 1 }
 
 public sealed class Company

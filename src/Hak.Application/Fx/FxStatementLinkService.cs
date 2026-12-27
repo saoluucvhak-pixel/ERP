@@ -105,10 +105,13 @@ public sealed class FxStatementLinkService(HakDbContext db, FxExplanationService
                              && (fxVouchers.Contains(e.VoucherId) || e.VoucherType == VoucherTypes.Revaluation || e.VoucherType == VoucherTypes.Closing || (o != null && (o.VoucherType == VoucherTypes.Revaluation || o.VoucherType == VoucherTypes.Closing))
                                  || e.Lines.Any(l => reval.Contains(l.AccountId)))
                          select new { e.VoucherId, e.VoucherNumber, e.VoucherType, e.PostingDate, e.PostedAt, v.SourceSystem, v.ReversesVoucherId, ReversedType = o == null ? null : o.VoucherType,
-                             Lines = e.Lines.Select(l => new { l.LineNo, l.AccountId, l.PartnerId, l.Side, l.Amount }).ToList() }).ToListAsync();
+                             Lines = e.Lines.Select(l => new { l.LineNo, l.AccountId, l.PartnerId, l.Side, l.Amount, l.ForeignCurrency }).ToList() }).ToListAsync();
         var entries = raw.Select(e => new Entry(e.VoucherId, e.VoucherNumber, e.VoucherType, e.PostingDate, e.PostedAt, e.SourceSystem == ClosingService.SourceSystem, e.ReversesVoucherId, e.ReversedType,
             e.Lines.OrderBy(l => l.LineNo).Select(l => new Line(l.LineNo, l.AccountId, l.PartnerId, l.Side, l.Amount)).ToList())).OrderBy(e => e.PostedAt).ThenBy(e => e.Date).ToList();
         var codes = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId).ToDictionaryAsync(a => a.Id, a => a.Code);
+        // Dòng nhận lãi, lỗ của chứng từ đánh giá lại: 413, hoặc thẳng 515, 635 khi năm áp dụng TT99. Dòng khoản mục luôn mang loại tiền.
+        var counters = raw.ToDictionary(e => e.VoucherId, e => e.Lines.Where(l => l.ForeignCurrency is null).Select(l => l.LineNo).ToHashSet());
+        var direct = new Dictionary<Guid, decimal>();
 
         var parts = new List<Part>();
         var revaluations = new HashSet<Guid>();
@@ -139,7 +142,12 @@ public sealed class FxStatementLinkService(HakDbContext db, FxExplanationService
             if (e.Type == VoucherTypes.Revaluation || e.ReversedType == VoucherTypes.Revaluation)
             {
                 revaluations.Add(e.VoucherId);
-                foreach (var g in e.Lines.Where(l => reval.Contains(l.AccountId)).GroupBy(l => l.AccountId)) parts.Add(new Part(g.Key, e.Date, 0, g.Sum(l => (int)l.Side * l.Amount)));
+                foreach (var g in e.Lines.Where(l => reval.Contains(l.AccountId) || counters[e.VoucherId].Contains(l.No)).GroupBy(l => l.AccountId))
+                {
+                    var amount = g.Sum(l => (int)l.Side * l.Amount);
+                    parts.Add(new Part(g.Key, e.Date, 0, amount));
+                    if (!reval.Contains(g.Key)) direct[g.Key] = direct.GetValueOrDefault(g.Key) + amount;
+                }
                 continue;
             }
             if (realizedByVoucher.TryGetValue(e.VoucherId, out var fx) && fx.Net != 0)
@@ -178,6 +186,7 @@ public sealed class FxStatementLinkService(HakDbContext db, FxExplanationService
                 foreach (var p in parts.Where(p => p.AccountId == source.AccountId && p.Date <= e.Date).ToList()) { Move(e, p, dest.AccountId, source, dest); log.Add((p, dest.AccountId)); }
             }
         }
+        received.UnionWith(direct.Where(d => d.Value != 0).Select(d => d.Key));
         var still = -parts.Where(p => reval.Contains(p.AccountId)).Sum(p => p.Realized + p.Unrealized);
         return new Trail(revaluations, realized, unrealized, still, received, string.Join(", ", reval.Select(a => codes[a]).Order(StringComparer.Ordinal)), unresolved.Distinct().ToList());
     }

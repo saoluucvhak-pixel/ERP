@@ -25,10 +25,10 @@ public sealed class ServiceReportService(HakDbContext db, ServiceAcceptanceServi
                          join i in db.CommercialInvoices.AsNoTracking() on l.InvoiceId equals i.Id
                          join it in db.Items.AsNoTracking() on l.ItemId equals it.Id
                          where i.CompanyId == ctx.CompanyId && i.Kind == kind && i.Status == InvoiceStatus.Posted && i.PostingDate >= fromDate && i.PostingDate <= toDate && it.IsService && !l.IsPassThroughFee
-                         select new { i.Id, i.PartnerId, i.PostingDate, i.Purpose, it.Code, it.Name, l.BasisQuantity, l.FunctionalAmount, l.VatAmount }).ToListAsync();
+                         select new { i.Id, i.PartnerId, i.PostingDate, i.Purpose, it.Code, it.Name, l.BasisQuantity, l.FunctionalAmount, l.AdvanceDifference, l.VatAmount }).ToListAsync();
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id);
         static int Sign(InvoicePurpose p) => p is InvoicePurpose.Return or InvoicePurpose.Discount ? -1 : 1;
-        var lines = raw.Select(r => (r.Id, r.PartnerId, r.PostingDate, r.Code, r.Name, Qty: r.Purpose is InvoicePurpose.Discount ? 0 : Sign(r.Purpose) * r.BasisQuantity, Amt: Sign(r.Purpose) * r.FunctionalAmount, Vat: Sign(r.Purpose) * r.VatAmount)).ToList();
+        var lines = raw.Select(r => (r.Id, r.PartnerId, r.PostingDate, r.Code, r.Name, Qty: r.Purpose is InvoicePurpose.Discount ? 0 : Sign(r.Purpose) * r.BasisQuantity, Amt: Sign(r.Purpose) * (r.FunctionalAmount + (r.AdvanceDifference ?? 0)), Vat: Sign(r.Purpose) * r.VatAmount)).ToList();
         static ServiceReportRow Row(string key, string name, IEnumerable<(Guid Id, Guid PartnerId, DateOnly PostingDate, string Code, string Name, decimal Qty, decimal Amt, decimal Vat)> g)
         { var l = g.ToList(); return new ServiceReportRow(key, name, l.Sum(x => x.Qty), l.Sum(x => x.Amt), l.Sum(x => x.Vat), l.Select(x => x.Id).Distinct().Count()); }
         var byService = lines.GroupBy(l => (l.Code, l.Name)).Select(g => Row(g.Key.Code, g.Key.Name, g)).OrderByDescending(r => r.Amount).ToList();

@@ -46,7 +46,7 @@ public sealed partial class ReconciliationCenterService
             .Except(items.Values.Where(i => i.IsService && i.RevenueAccountId != null).Select(i => i.RevenueAccountId!.Value)).ToHashSet();
         var posted = db.CommercialInvoices.Where(i => i.CompanyId == s.Company && i.Kind == kind && i.Status == InvoiceStatus.Posted && i.Purpose == InvoicePurpose.Normal && i.PostingDate >= s.From && i.PostingDate <= s.To);
         var bare = await (from l in db.CommercialInvoiceLines join i in posted on l.InvoiceId equals i.Id where l.StockDocumentId == null && !l.IsPassThroughFee
-                          select new { i.Id, i.Number, i.PostingDate, l.LineNo, l.ItemId, l.AccountId, l.FunctionalAmount, l.OrderId, l.OrderLineNo }).AsNoTracking().ToListAsync();
+                          select new { i.Id, i.Number, i.PostingDate, l.LineNo, l.ItemId, l.AccountId, l.FunctionalAmount, l.AdvanceDifference, l.OrderId, l.OrderLineNo }).AsNoTracking().ToListAsync();
         var orderIds = bare.Where(l => l.OrderId != null).Select(l => l.OrderId!.Value).Distinct().ToList();
         var ordered = await db.TradeOrderLines.AsNoTracking().Where(l => orderIds.Contains(l.OrderId)).ToDictionaryAsync(l => (l.OrderId, l.LineNo), l => l.ItemId);
         foreach (var l in bare)
@@ -56,7 +56,7 @@ public sealed partial class ReconciliationCenterService
             if (known is { IsService: true }) continue;
             var sure = known is not null || (l.AccountId is { } a && goodsAccounts.Contains(a));
             if (!sure && !(l.AccountId is { } acc && revenue.Contains(acc))) continue;
-            sheet.Add(sure ? ReconcileStatus.Difference : ReconcileStatus.Warning, purchase ? "Hóa đơn mua và phiếu nhập" : "Hóa đơn bán và phiếu xuất", $"{l.Number}, dòng {l.LineNo}{(known is null ? "" : $", {known.Code}")}", l.PostingDate, l.FunctionalAmount, 0,
+            sheet.Add(sure ? ReconcileStatus.Difference : ReconcileStatus.Warning, purchase ? "Hóa đơn mua và phiếu nhập" : "Hóa đơn bán và phiếu xuất", $"{l.Number}, dòng {l.LineNo}{(known is null ? "" : $", {known.Code}")}", l.PostingDate, l.FunctionalAmount + (l.AdvanceDifference ?? 0), 0,
                 purchase ? "Hóa đơn hàng hóa đã ghi sổ nhưng không gắn phiếu nhập kho: sổ cái có hàng mà sổ kho không có."
                 : sure ? "Hóa đơn bán hàng hóa đã ghi sổ nhưng không gắn phiếu xuất kho: đã ghi doanh thu, chưa ghi giá vốn."
                 : "Dòng ghi vào tài khoản doanh thu hàng hóa nhưng không gắn phiếu xuất kho. Bỏ qua nếu là dịch vụ; nếu là hàng hóa thì chưa ghi giá vốn.", ReconcileTarget.Invoice(l.Id, !purchase));

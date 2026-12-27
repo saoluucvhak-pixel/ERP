@@ -314,7 +314,7 @@ public sealed partial class InvoiceService
         var label = $"HĐ {inv.InvoiceSeries}/{inv.InvoiceNo} điều chỉnh {orig.InvoiceSeries}/{orig.InvoiceNo}";
         var vat = inv.Lines.Sum(x => x.VatAmount);
         var total = inv.Lines.Sum(x => x.FunctionalAmount) + vat;
-        var gl = inv.Kind == InvoiceKind.Purchase ? await PurchaseAdjustmentLinesAsync(ctx, inv, orig, Role, label, offset?.AlreadyRecognized > 0 ? 0m : null) : new List<VoucherLineInput>();
+        var gl = inv.Kind == InvoiceKind.Purchase ? await PurchaseAdjustmentLinesAsync(ctx, inv, orig, Role, label, offset?.AlreadyRecognized > 0 ? 0m : null, offset?.ValueApplied == true) : new List<VoucherLineInput>();
         foreach (var l in inv.Lines.Where(_ => inv.Kind == InvoiceKind.Sales).OrderBy(x => x.LineNo))
         {
             if (inv.Purpose == InvoicePurpose.Return)
@@ -355,7 +355,7 @@ public sealed partial class InvoiceService
         if (offset is not null)
         {
             // Reclassify purchase rebates recognized by a voucher to the actual stock/expense destinations once the legal invoice arrives.
-            if (inv.Kind == InvoiceKind.Purchase && offset.AlreadyRecognized > 0)
+            if (inv.Kind == InvoiceKind.Purchase && offset.AlreadyRecognized > 0 && !offset.ValueApplied)
                 gl.Add(new VoucherLineInput(offset.RecognitionAccountId!.Value, Side.Debit, offset.AlreadyRecognized, Description: "Bù trừ CKTM đã ghi bằng chứng từ"));
             if (offset.AccruedToClear > 0)
             {
@@ -425,23 +425,15 @@ public sealed partial class InvoiceService
     /// lines without stock adjust the original expense account. AP debits settle the original invoice while it is open enough.
     /// </summary>
     private async Task<List<VoucherLineInput>> PurchaseAdjustmentLinesAsync(SessionContext ctx, CommercialInvoice inv, CommercialInvoice orig,
-        Func<string, Guid> role, string label, decimal? partnerNetOverride = null)
+        Func<string, Guid> role, string label, decimal? partnerNetOverride = null, bool valueApplied = false)
     {
         var original = await db.CommercialInvoices.AsNoTracking().Include(i => i.Lines).FirstAsync(i => i.Id == orig.Id);
         var itemAccounts = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).Where(i => i.InventoryAccountId != null).ToDictionaryAsync(i => i.Id, i => i.InventoryAccountId!.Value);
         var reduces = inv.Purpose != InvoicePurpose.Increase;
         var gl = new List<VoucherLineInput>();
-        // Chiết khấu thương mại được hưởng: công ty chọn ghi giảm giá vốn ngay (không định giá lại tồn kho) hoặc định giá lại theo hàng còn tồn / đã xuất.
-        var reduceCogs = inv.Purpose == InvoicePurpose.Discount && inv.DiscountKind == DiscountKind.Trade
-            && await db.Companies.AsNoTracking().Where(c => c.Id == ctx.CompanyId).Select(c => c.PurchaseRebatePolicy).FirstAsync() == Hak.Domain.Organization.PurchaseRebatePolicy.ReduceCogs;
-        foreach (var l in inv.Lines.OrderBy(x => x.LineNo))
+        foreach (var l in inv.Lines.Where(_ => !valueApplied).OrderBy(x => x.LineNo))
         {
             var ol = original.Lines.Single(x => x.LineNo == l.AdjustsLineNo);
-            if (reduceCogs && ol.StockDocumentId is not null)
-            {
-                gl.Add(new VoucherLineInput(role("PURCHASE_TRADE_DISCOUNT"), Side.Credit, l.FunctionalAmount, Description: $"Chiết khấu thương mại được hưởng theo {label} (giảm giá vốn)"));
-                continue;
-            }
             if (inv.Purpose == InvoicePurpose.Return)
             {
                 var issue = await db.StockDocuments.AsNoTracking().FirstAsync(d => d.Id == l.StockDocumentId);

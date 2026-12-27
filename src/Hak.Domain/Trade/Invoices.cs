@@ -116,6 +116,13 @@ public sealed class CommercialInvoiceLine
     public decimal Amount { get; set; }
     /// <summary>Amount in functional currency.</summary>
     public decimal FunctionalAmount { get; set; }
+    /// <summary>
+    /// Hóa đơn ngoại tệ có ứng trước: phần tiền hàng đã ứng ghi theo tỷ giá ngày ứng, nên giá trị ghi sổ lệch số trên hóa đơn một khoản này. Null: không có.
+    /// Thuế GTGT vẫn tính trên <see cref="FunctionalAmount"/> (tỷ giá hóa đơn).
+    /// </summary>
+    public decimal? AdvanceDifference { get; set; }
+    /// <summary>Giá trị vào doanh thu, giá trị hàng trên sổ cái.</summary>
+    public decimal BookAmount => FunctionalAmount + (AdvanceDifference ?? 0);
     /// <summary>VAT rate in percent; null = not subject to VAT. Rates are company configuration [CẦN XÁC MINH].</summary>
     public decimal? VatRate { get; set; }
     public decimal VatAmount { get; set; }

@@ -287,6 +287,8 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
                                  select m.Id).AnyAsync();
             if (matched)
                 throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chứng từ {original.Number} đã khớp với sao kê ngân hàng; hủy kết quả đối chiếu trước khi đảo.");
+            if (original.SourceSystem == Trade.DiscountAgreementService.VoucherSource)
+                await Trade.DiscountAgreementService.OnSettlementReversedAsync(db, this, new Inventory.StockService(db, this, audit, clock), ctx, original, reversalDate);
             var company = await LoadCompanyAsync(ctx.CompanyId);
             var fy = await FiscalYearForAsync(ctx.CompanyId, reversalDate);
 
@@ -422,11 +424,14 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
             await settlement.AllocateCoreAsync(v.CompanyId, debit, credit, vl.Amount, v.PostingDate, Domain.Settlement.SettlementOrigins.Voucher, v.Id, ctx.UserId,
                 newLine.ForeignCurrency is null ? null : newLine.ForeignAmount ?? 0);
         }
+        await Payroll.PayrollService.PairDeductionsAsync(db, settlement, v, entry, ctx.UserId);
         var from = v.Status;
         v.MarkPosted(ctx.UserId, now);
         v.RowVersion++;
         AddHistory(v, from, "post", ctx.UserId);
         await Banking.PaymentOrderService.OnVoucherPostedAsync(db, v);
+        if (v.SourceSystem == Trade.DiscountAgreementService.VoucherSource)
+            await Trade.DiscountAgreementService.OnSettlementPostedAsync(db, new Inventory.StockService(db, this, audit, clock), ctx, v);
         await Books.ConstructionHandoverService.OnVoucherPostedAsync(db, clock, v, entry, ctx.UserId);
         await Books.ConstructionService.OnPayrollPostedAsync(db, clock, v, entry, ctx.UserId);
         await Printing.PrintCapture.AddAsync(db, clock, v.CompanyId, ctx.UserId, Domain.Printing.PrintDocumentTypes.Voucher, v.Id, v.PostingDate, Printing.PrintDataService.KeysOf(v));

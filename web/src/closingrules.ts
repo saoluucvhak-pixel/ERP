@@ -24,7 +24,7 @@ export const TEMPLATES: { key: string; label: string; steps: { description: stri
     { description: 'Kết chuyển doanh thu và thu nhập', sourcePrefixes: '511,515,711', target: '911' },
     { description: 'Kết chuyển giá vốn và chi phí', sourcePrefixes: '632,635,642,811,821', target: '911' },
     { description: 'Kết chuyển lãi / lỗ', sourcePrefixes: '911', target: '4212' } ] },
-  { key: 'fx', label: 'Kết chuyển chênh lệch tỷ giá đánh giá lại (lãi thuần về 515, lỗ thuần về 635)', steps: [
+  { key: 'fx', label: 'Kết chuyển chênh lệch tỷ giá đánh giá lại (lãi thuần về 515, lỗ thuần về 635); năm theo TT99 không cần vì đã ghi thẳng 515, 635', steps: [
     { description: 'Kết chuyển chênh lệch tỷ giá đánh giá lại cuối kỳ', sourcePrefixes: '413', target: '515', debitTarget: '635' } ] },
 ]
 

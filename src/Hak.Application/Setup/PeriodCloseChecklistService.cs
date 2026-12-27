@@ -159,6 +159,13 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
         if (await Hak.Application.Rules.YearResultTransferService.CheckAsync(db, p) is { } yearResult)
             Add("YEAR_RESULT", Sev(!yearResult.Done, "Confirm"), "Lãi, lỗ năm trước đã chuyển sang lũy kế (4212 sang 4211)", yearResult.Done ? 0 : 1, yearResult.Done ? null : yearResult.Balance, yearResult.Message, "periods");
 
+        if (await ConsignmentService.HalfPostedAsync(db, ctx.CompanyId, periodEnd) is { Total: > 0 } agents)
+        {
+            string List(bool missingCost, string text) => agents.Half.Where(h => h.MissingCost == missingCost).Select(h => h.Number).ToList() is { Count: > 0 } n ? $"{text}: {string.Join(", ", n.Take(5))}{(n.Count > 5 ? $" và {n.Count - 5} bảng khác" : "")}. " : "";
+            Add("CONSIGNMENT_HALF", Sev(agents.Half.Count > 0, "Confirm"), "Hàng gửi đại lý đã bán ghi đủ doanh thu và giá vốn", agents.Half.Count, null,
+                agents.Half.Count == 0 ? "" : (List(true, "Đã ghi doanh thu, chưa ghi giá vốn") + List(false, "Đã ghi giá vốn, chưa ghi doanh thu") + "Doanh thu và giá vốn của cùng số hàng phải ghi trong cùng kỳ; lập nốt ở bảng 01-BH."), "salesforms");
+        }
+
         var blocking = items.Count(i => i.Severity == "Blocking");
         return new PeriodCloseChecklist(p.Id, p.PeriodNo, periodStart, periodEnd, p.Status.ToString(), blocking == 0 && p.Status == PeriodStatus.Open, items, Fingerprint(items));
     }

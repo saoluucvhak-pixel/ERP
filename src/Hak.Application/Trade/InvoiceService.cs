@@ -236,11 +236,17 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
     /// the part still in stock adjusts inventory, the part already issued goes to cost of goods sold (role COGS).
     /// Shown to the user before posting; posting requires explicit acknowledgement when this list is not empty.
     /// </summary>
-    public async Task<IReadOnlyList<PriceDifferenceWarning>> PriceDifferencesAsync(SessionContext ctx, Guid invoiceId)
+    public async Task<IReadOnlyList<PriceDifferenceWarning>> PriceDifferencesAsync(SessionContext ctx, Guid invoiceId, IReadOnlyList<InvoiceAdvance>? advances = null)
     {
         ctx.Require(Permissions.VoucherView);
         var inv = await db.CommercialInvoices.AsNoTracking().Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == ctx.CompanyId)
                   ?? throw new DomainException(ErrorCodes.NotFound, "Hóa đơn không tồn tại.");
+        if (inv.Status == InvoiceStatus.Draft) await ApplyAdvancesAsync(inv, advances ?? [], false);
+        return await PriceDifferencesAsync(ctx, inv);
+    }
+
+    private async Task<IReadOnlyList<PriceDifferenceWarning>> PriceDifferencesAsync(SessionContext ctx, CommercialInvoice inv)
+    {
         var result = new List<PriceDifferenceWarning>();
         if (inv.Kind != InvoiceKind.Purchase || inv.Purpose != InvoicePurpose.Normal) return result;
         var shares = await ReceiptSharesAsync(inv);
@@ -248,10 +254,10 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
         {
             if (!shares.TryGetValue(l.Id, out var share)) continue;                         // phiếu còn nháp: hóa đơn đặt giá, không có chênh lệch
             var (receipt, rl, value) = share;
-            var diff = l.FunctionalAmount - value;
+            var diff = l.BookAmount - value;
             if (diff == 0) continue;
             var split = await stock.PriceDifferenceSplitAsync(ctx.CompanyId, receipt.Id, rl.LineNo, diff, inv.PostingDate);
-            result.Add(new PriceDifferenceWarning(l.LineNo, receipt.Number, value, l.FunctionalAmount, diff, split.ReceiptQuantity, split.QuantityInStock,
+            result.Add(new PriceDifferenceWarning(l.LineNo, receipt.Number, value, l.BookAmount, diff, split.ReceiptQuantity, split.QuantityInStock,
                 split.InStockPart, split.IssuedPart, split.Method.ToString(),
                 split.IssuedPart == 0 ? 0 : await stock.IssuedAfterAsync(ctx.CompanyId, split.ReceiptMovementId, inv.PostingDate),
                 split.IssuedPart == 0 ? [] : await stock.IssueDestinationsAsync(ctx.CompanyId, split.ReceiptMovementId, inv.PostingDate),
@@ -305,7 +311,8 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
         return result;
     }
 
-    public async Task<CommercialInvoice> PostAsync(SessionContext ctx, Guid invoiceId, bool acknowledgePriceDifferences = false, long? expectedRowVersion = null)
+    public async Task<CommercialInvoice> PostAsync(SessionContext ctx, Guid invoiceId, bool acknowledgePriceDifferences = false, long? expectedRowVersion = null,
+        IReadOnlyList<InvoiceAdvance>? advances = null, bool oldestAdvancesFirst = false)
     {
         ctx.Require(Permissions.VoucherPost);
         return await db.InTransactionAsync(async () =>
@@ -324,12 +331,14 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             await CheckDuplicateAsync(ctx.CompanyId, inv.Kind, inv.PartnerId, inv.InvoiceSeries, inv.InvoiceNo, inv.Id);
             if (inv.Purpose != InvoicePurpose.Normal) return await PostAdjustmentCoreAsync(ctx, inv);
             var priorAllocations = await CaptureReplacementAllocationsAsync(ctx, inv);
+            if (inv.ReplacesInvoiceId is not null) advances = await AppliedAdvancesAsync(inv);   // giữ khoản ứng trước của hóa đơn bị thay
             if (inv.ReplacesInvoiceId is { } replaced)
             {
                 // Thay thế: đảo hóa đơn gốc ngay trước khi ghi sổ hóa đơn mới, cùng một giao dịch. Nếu bước nào lỗi (kỳ khóa, còn điều chỉnh…) thì cả hai đều không đổi.
                 await ReverseAsync(ctx, replaced, inv.PostingDate, $"Thay thế bằng hóa đơn {inv.InvoiceSeries}/{inv.InvoiceNo}");
             }
-            var warnings = await PriceDifferencesAsync(ctx, inv.Id);
+            var applied = await ApplyAdvancesAsync(inv, advances, oldestAdvancesFirst);
+            var warnings = await PriceDifferencesAsync(ctx, inv);
             if (warnings.Count > 0 && !acknowledgePriceDifferences)
             {
                 var prices = warnings.Where(w => w.Kind == PriceDifferenceWarning.Price).ToList();
@@ -365,7 +374,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                         if (rl.CounterAccountId != Role("GRNI"))
                             throw new DomainException(ErrorCodes.PriceDifference,
                                 $"Dòng {l.LineNo}: phiếu {receipt.Number} không ghi vào TK hàng về chưa có hóa đơn; không đối trừ tự động được.");
-                        var diff = l.FunctionalAmount - receiptValue;
+                        var diff = l.BookAmount - receiptValue;
                         if (diff != 0)
                         {
                             // Policy confirmed by the business (2026-10-15): stock still on hand → inventory value; goods already issued → COGS.
@@ -382,12 +391,12 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                         }
                     }
                     // GRNI is followed per supplier (company decision 16/10/2026: a 331 detail account), as the receipt posted it.
-                    gl.Add(new VoucherLineInput(debit, Side.Debit, l.FunctionalAmount, l.StockDocumentId is null ? null : inv.PartnerId, Description: l.Description, CostCenterId: l.StockDocumentId is null ? l.CostCenterId : null));
+                    gl.Add(new VoucherLineInput(debit, Side.Debit, l.BookAmount, l.StockDocumentId is null ? null : inv.PartnerId, Description: l.Description, CostCenterId: l.StockDocumentId is null ? l.CostCenterId : null));
                 }
                 else
                 {
                     var revenue = l.AccountId ?? Role("SALES_REVENUE");
-                    gl.Add(new VoucherLineInput(revenue, Side.Credit, l.FunctionalAmount, Description: l.Description, CostCenterId: l.CostCenterId));
+                    gl.Add(new VoucherLineInput(revenue, Side.Credit, l.BookAmount, Description: l.Description, CostCenterId: l.CostCenterId));
                 }
             }
             var vat = inv.Lines.Sum(x => x.VatAmount);
@@ -395,11 +404,11 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             if (inv.Kind == InvoiceKind.Purchase)
             {
                 if (vat > 0) gl.Add(new VoucherLineInput(Role("VAT_INPUT"), Side.Debit, vat, Description: "Thuế GTGT đầu vào"));
-                gl.AddRange(await PartnerLinesAsync(ctx.CompanyId, inv, Role("AP_TRADE"), Side.Credit, $"HĐ {inv.InvoiceSeries}/{inv.InvoiceNo}", inv.DueDate, null));
+                gl.AddRange(await PartnerLinesAsync(ctx.CompanyId, inv, Role("AP_TRADE"), Side.Credit, $"HĐ {inv.InvoiceSeries}/{inv.InvoiceNo}", inv.DueDate, null, advances: applied));
             }
             else
             {
-                gl.InsertRange(0, await PartnerLinesAsync(ctx.CompanyId, inv, Role("AR_TRADE"), Side.Debit, $"HĐ {inv.InvoiceSeries}/{inv.InvoiceNo}", inv.DueDate, null));
+                gl.InsertRange(0, await PartnerLinesAsync(ctx.CompanyId, inv, Role("AR_TRADE"), Side.Debit, $"HĐ {inv.InvoiceSeries}/{inv.InvoiceNo}", inv.DueDate, null, advances: applied));
                 if (vat > 0) gl.Add(new VoucherLineInput(Role("VAT_OUTPUT"), Side.Credit, vat, Description: "Thuế GTGT đầu ra"));
             }
             gl.RemoveAll(x => x.Amount == 0);
@@ -413,7 +422,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             inv.PostedAt = clock.UtcNow;
             inv.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "invoice.post", "invoice", inv.Id.ToString(),
-                new { inv.Number, voucher = v.Number, total, priceDifferencesAcknowledged = warnings }, inv.RowVersion);
+                new { inv.Number, voucher = v.Number, total, priceDifferencesAcknowledged = warnings, advances = applied.Select(a => new { a.Line.Id, a.Foreign, a.Book }) }, inv.RowVersion);
             await db.SaveChangesAsync();
             return inv;
         });
@@ -434,7 +443,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                 if (l.StockQuantity != receipt.Lines.Single(x => x.LineNo == l.StockLineNo).Quantity)
                     throw new DomainException(ErrorCodes.ValidationFailed,
                         $"Dòng {l.LineNo}: phiếu {receipt.Number} còn nháp nên hóa đơn phải bao trọn số lượng dòng phiếu. Muốn lập hóa đơn từng phần thì ghi sổ phiếu nhập trước.");
-                await stock.SetDraftReceiptValueAsync(ctx.CompanyId, receipt.Id, l.StockLineNo!.Value, l.FunctionalAmount, grni());
+                await stock.SetDraftReceiptValueAsync(ctx.CompanyId, receipt.Id, l.StockLineNo!.Value, l.BookAmount, grni());
             }
             await stock.PostDocumentAsync(ctx, receipt.Id);
         }

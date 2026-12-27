@@ -74,6 +74,8 @@ public static class ErrorCodes
     public const string CostingPolicyMissing = "COSTING_POLICY_MISSING";
     public const string MeasurementPending = "MEASUREMENT_PENDING";
     public const string PriceDifference = "PRICE_DIFFERENCE";
+    /// <summary>Đối tượng còn khoản ứng trước ngoại tệ: phải chọn khoản nào thuộc hóa đơn này trước khi ghi sổ.</summary>
+    public const string AdvanceChoice = "ADVANCE_CHOICE";
     public const string OverInvoiced = "OVER_INVOICED";
     public const string DuplicateInvoice = "DUPLICATE_INVOICE";
     public const string OverDelivered = "OVER_DELIVERED";

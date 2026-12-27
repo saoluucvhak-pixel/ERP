@@ -617,6 +617,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
             await RequireQualityCheckAsync(doc, items);
             var seq = await MaxSequenceAsync(ctx.CompanyId);
+            var via = (await MaterialViaAsync(db, ctx.CompanyId, doc.PostingDate, [doc.Id])).GetValueOrDefault(doc.Id);
 
             var glLines = new List<VoucherLineInput>();
             foreach (var line in doc.Lines.OrderBy(l => l.LineNo))
@@ -627,7 +628,8 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                     case StockDocumentType.Receipt:
                         await GuardOrderAsync(ctx.CompanyId, doc.WarehouseId, item.Id, doc.PostingDate);
                         await AddMovementAsync(doc, line, doc.WarehouseId, line.Quantity, line.Amount!.Value, ++seq, line.CounterAccountId, doc.PartnerId);
-                        AddGl(glLines, item.InventoryAccountId!.Value, line.CounterAccountId!.Value, doc.PartnerId, line.Amount.Value, line.Description);
+                        AddGl(glLines, item.InventoryAccountId!.Value, via ?? line.CounterAccountId!.Value, doc.PartnerId, line.Amount.Value, line.Description);
+                        if (via is { } back) AddGl(glLines, back, line.CounterAccountId!.Value, null, line.Amount.Value, line.Description);
                         break;
 
                     case StockDocumentType.Issue:
@@ -637,7 +639,11 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                             await ReservationService.ConsumeAsync(db, ctx.CompanyId, reservedOrder, reservedLine, doc.WarehouseId, line.Quantity, ctx.UserId, clock.UtcNow);
                         var value = await IssueValueAsync(ctx.CompanyId, doc.WarehouseId, item.Id, line.Quantity, method, dp);
                         await AddMovementAsync(doc, line, doc.WarehouseId, -line.Quantity, value is null ? null : -value.Value, ++seq, line.CounterAccountId, doc.PartnerId);
-                        if (value is { } v) AddGl(glLines, line.CounterAccountId!.Value, item.InventoryAccountId!.Value, doc.PartnerId, v, line.Description, debitPartner: true);
+                        if (value is { } v)
+                        {
+                            AddGl(glLines, via ?? line.CounterAccountId!.Value, item.InventoryAccountId!.Value, doc.PartnerId, v, line.Description, debitPartner: true);
+                            if (via is { } direct) AddGl(glLines, line.CounterAccountId!.Value, direct, null, v, line.Description);
+                        }
                         break;
                     }
 
@@ -1134,6 +1140,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             };
             var glLines = new List<VoucherLineInput>();
             var result = new List<object>();
+            var via = await MaterialViaAsync(db, ctx.CompanyId, period.EndDate, all.Where(m => m.MovementDate >= period.StartDate && !values.ContainsKey(m.Id)).Select(m => m.DocumentId).Distinct().ToList());
             foreach (var g in all.GroupBy(m => m.ItemId))
             {
                 var opening = g.Where(m => m.MovementDate < period.StartDate).ToList();
@@ -1152,8 +1159,10 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                 for (var i = 0; i < pending.Count; i++)
                 {
                     db.StockValuations.Add(new StockValuation { Id = Ids.New(), CompanyId = ctx.CompanyId, MovementId = pending[i].Id, Value = -issueValues[i], CostingRunId = run.Id, CreatedAt = clock.UtcNow });
-                    if (issueValues[i] > 0)
-                        AddGl(glLines, pending[i].CounterAccountId!.Value, item.InventoryAccountId!.Value, pending[i].PartnerId, issueValues[i], $"Giá vốn xuất {item.Code}", debitPartner: true);
+                    if (issueValues[i] <= 0) continue;
+                    var direct = via.GetValueOrDefault(pending[i].DocumentId);
+                    AddGl(glLines, direct ?? pending[i].CounterAccountId!.Value, item.InventoryAccountId!.Value, pending[i].PartnerId, issueValues[i], $"Giá vốn xuất {item.Code}", debitPartner: true);
+                    if (direct is { } d) AddGl(glLines, pending[i].CounterAccountId!.Value, d, null, issueValues[i], $"Chuyển chi phí nguyên vật liệu trực tiếp {item.Code}");
                 }
                 var totalQty = opening.Sum(m => m.Quantity) + valued.Sum(m => m.Quantity);
                 var totalValue = opening.Sum(m => values[m.Id]) + valued.Sum(m => values[m.Id]) + adjBefore + adjInside;
@@ -1507,6 +1516,25 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
     }
 
     /// <summary>Adds one Dr/Cr pair; the partner goes on whichever side's account requires it.</summary>
+    public const string DirectMaterialRole = "PROD_MATERIAL_DIRECT";
+
+    /// <summary>
+    /// Phiếu xuất, trả nguyên vật liệu của lệnh sản xuất trong năm áp dụng TT99 đi qua tài khoản chi phí nguyên vật liệu trực tiếp (621) rồi chuyển ngay sang tài khoản dở dang của lệnh trong cùng chứng từ:
+    /// 621 không có số dư, giá thành theo lệnh và bước kết chuyển cuối kỳ không đổi. TT133 (Điều 26) ghi thẳng tài khoản dở dang. Sổ kho vẫn giữ đối ứng là tài khoản dở dang của lệnh.
+    /// </summary>
+    internal static async Task<Dictionary<Guid, Guid?>> MaterialViaAsync(HakDbContext db, Guid companyId, DateOnly date, IReadOnlyCollection<Guid> documents)
+    {
+        var ids = await db.ProductionOrderIssues.AsNoTracking().Where(i => i.CompanyId == companyId && documents.Contains(i.StockDocumentId) && i.Kind != Domain.Production.ProductionDocumentKind.Output).Select(i => i.StockDocumentId).Distinct().ToListAsync();
+        if (ids.Count == 0 || Regime.RegimeChangeService.PackOf((await Regime.RegimeResolver.AtAsync(db, companyId, date)).Code) != "TT99") return [];
+        var account = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == DirectMaterialRole).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
+        if (account is null)   // chưa ánh xạ: dùng 621 khi chỉ có một tài khoản ghi sổ được
+        {
+            var found = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId && a.IsPostable && a.IsActive && a.Code.StartsWith("621")).Select(a => a.Id).Take(2).ToListAsync();
+            account = found.Count == 1 ? found[0] : throw new DomainException(ErrorCodes.RuleRoleUnmapped, $"Chưa ánh xạ vai trò tài khoản {DirectMaterialRole} (chi phí nguyên vật liệu trực tiếp 621, dùng khi xuất vật tư cho lệnh sản xuất theo TT99).");
+        }
+        return ids.ToDictionary(i => i, _ => account);
+    }
+
     private static void AddGl(List<VoucherLineInput> lines, Guid debitAccount, Guid creditAccount, Guid? partner, decimal amount, string? description, bool debitPartner = false)
     {
         if (amount == 0) return;
