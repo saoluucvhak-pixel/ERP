@@ -1,8 +1,14 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Hạch toán hàng đại lý, ký gửi từ bảng 01-BH — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — bên giao: hàng gửi 157 qua phiếu xuất kho, hóa đơn bán, giá vốn, hoa hồng 641; bên nhận: tiền phải trả 331, hoa hồng 511. Phần mềm chỉ lập nháp. Migration `Phase54Consignment` (SQLite và PostgreSQL), không quyền mới.
+
+Chi tiết: `docs/audit/2026-12-27-consignment.md`.
+
 ## Hạch toán đánh giá lại TSCĐ từ biên bản 04-TSCĐ — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — chốt biên bản rồi chọn lý do, xem trước, lập chứng từ nháp (412, hoặc 711, 811); ghi sổ xong thẻ và khấu hao mới đổi; hủy hạch toán thì trở lại giá trị cũ. Migration `Phase53AssetRevaluation` (SQLite và PostgreSQL), không quyền mới. 1024/1024 tích hợp trên SQLite, 199/199 domain, 408/408 giao diện, luồng trình duyệt đạt. Còn 01-BH.
+`AWAITING_REAL_DATA_VALIDATION` — chốt biên bản rồi chọn lý do, xem trước, lập chứng từ nháp (412, hoặc 711, 811); ghi sổ xong thẻ và khấu hao mới đổi; hủy hạch toán thì trở lại giá trị cũ. Migration `Phase53AssetRevaluation` (SQLite và PostgreSQL), không quyền mới. 1024/1024 tích hợp trên SQLite, 199/199 domain, 408/408 giao diện, luồng trình duyệt đạt. 
 
 Chi tiết: `docs/audit/2026-12-27-asset-revaluation.md`.
 

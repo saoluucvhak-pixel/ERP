@@ -718,6 +718,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             await RequireOpenPeriodAsync(ctx.CompanyId, reversalDate);
 
             await LandedCostService.CheckReceiptsAsync(db, [doc.Id], $"Phiếu {doc.Number}");
+            await Trade.ConsignmentService.GuardMovementsAsync(db, ctx.CompanyId, db.StockMovements.Where(m => m.CompanyId == ctx.CompanyId && m.DocumentId == doc.Id), $"Phiếu {doc.Number}");
             var movements = await db.StockMovements.Where(m => m.CompanyId == ctx.CompanyId && m.DocumentId == doc.Id).OrderBy(m => m.Sequence).ToListAsync();
             foreach (var m in movements)
             {
@@ -1188,6 +1189,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                 throw new DomainException(ErrorCodes.PeriodCosted, "Các kỳ sau đã tính giá; hủy từ kỳ gần nhất trở về trước.");
             await RequireOpenPeriodAsync(ctx.CompanyId, run.PeriodEnd);
             await GuardProductionUsesAsync(ctx.CompanyId, run);
+            await Trade.ConsignmentService.GuardMovementsAsync(db, ctx.CompanyId, from v in db.StockValuations join m in db.StockMovements on v.MovementId equals m.Id where v.CostingRunId == run.Id && v.VoidedAt == null select m, $"Lần tính giá {run.PeriodStart:MM/yyyy}");
             foreach (var v in await db.StockValuations.Where(v => v.CostingRunId == run.Id && v.VoidedAt == null).ToListAsync())
                 v.VoidedAt = clock.UtcNow;
             if (run.VoucherId is { } vid) await engine.ReverseCoreAsync(ctx, vid, run.PeriodEnd, $"Hủy tính giá: {reason}", allowModuleOwned: true);

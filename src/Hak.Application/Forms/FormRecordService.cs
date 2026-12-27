@@ -182,6 +182,8 @@ public sealed partial class FormRecordService(HakDbContext db, AssetService asse
             if (r.Status == FormRecordStatus.Voided) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chứng từ {r.Number} đã hủy.");
             if ((await BookingsAsync(ctx.CompanyId, r.Id)).GetValueOrDefault(r.Id) is { } booked)
                 throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chứng từ {r.Number} đang có chứng từ kế toán {booked.Number}; hủy hạch toán trước rồi mới hủy chứng từ này.");
+            if (r.Form == Trade.ConsignmentService.FormNo && (await Trade.ConsignmentService.LiveAsync(db, ctx.CompanyId, r.Id)).Values.FirstOrDefault() is { } made)
+                throw new DomainException(ErrorCodes.InvalidStateTransition, $"Bảng {r.Number} đang có {(made.Type == "invoice" ? "hóa đơn" : "chứng từ")} {made.Number}; hủy hoặc đảo trước rồi mới hủy bảng này.");
             (r.Status, r.VoidedAt, r.VoidedBy, r.VoidReason) = (FormRecordStatus.Voided, clock.UtcNow, ctx.UserId, reason);
             r.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "form_record.void", "form_record", id.ToString(), new { r.Form, r.Number, reason });
