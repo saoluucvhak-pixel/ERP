@@ -1,4 +1,5 @@
 using Hak.Domain.Common;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc;
 
@@ -20,10 +21,21 @@ public static class RequestLimits
 
     public static async Task Guard(HttpContext http, RequestDelegate next)
     {
-        if (http.Request.ContentLength > For(http)) { await RefuseAsync(http); return; }
+        if (http.Request.ContentLength > For(http)) { await DiscardAsync(http); await RefuseAsync(http); return; }
         await next(http);
         // Gửi không khai độ dài: Kestrel dừng giữa chừng, phần đọc JSON của ASP.NET trả 413 không kèm nội dung.
         if (http.Response is { StatusCode: StatusCodes.Status413PayloadTooLarge, HasStarted: false, ContentType: null }) await RefuseAsync(http);
+    }
+
+    /// <summary>
+    /// Đọc và bỏ nội dung trước khi trả lời. Trả lời ngay rồi đóng kết nối thì trình duyệt còn đang gửi chỉ thấy mất kết nối: người dùng không đọc được lý do và thao tác bị coi là chưa rõ đã lưu hay chưa.
+    /// Quá mức nhập lớn nhất thì không đọc.
+    /// </summary>
+    private static async Task DiscardAsync(HttpContext http)
+    {
+        if (http.Request.ContentLength > Import || http.Features.Get<IHttpMaxRequestBodySizeFeature>() is not { IsReadOnly: false } limit) return;
+        limit.MaxRequestBodySize = Import;
+        await http.Request.Body.CopyToAsync(Stream.Null, http.RequestAborted);
     }
 
     public static Task RefuseAsync(HttpContext http)

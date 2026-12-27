@@ -61,10 +61,13 @@ public sealed class RequestLimitTests
             (await c.PostAsJsonAsync("/api/setup/bootstrap", new { userName = "admin", fullName = "Quản trị", password = pw })).EnsureSuccessStatusCode();
             c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (string)JsonNode.Parse(await (await c.PostAsJsonAsync("/api/auth/login", new { userName = "admin", password = pw })).Content.ReadAsStringAsync())!["token"]!);
             var big = Encoding.UTF8.GetBytes("{\"reason\":\"" + new string('a', 3 * 1024 * 1024) + "\"}");
-            foreach (var path in new[] { "/api/auth/login", "/api/vouchers", "/api/admin/companies" })
+            foreach (var path in Enumerable.Repeat(new[] { "/api/auth/login", "/api/vouchers", "/api/admin/companies" }, 10).SelectMany(x => x))
                 foreach (var body in new HttpContent[] { new ByteArrayContent(big), new Unsized(big) })
                 {
-                    var r = await c.PostAsync(path, Typed(body)); var text = await r.Content.ReadAsStringAsync();
+                    HttpResponseMessage r;
+                    // Trình duyệt luôn khai độ dài và phải đọc được lý do. Không khai độ dài thì máy chủ dừng giữa chừng, máy gửi có thể chỉ thấy kết nối bị đóng.
+                    try { r = await c.PostAsync(path, Typed(body)); } catch (HttpRequestException) when (body is Unsized) { continue; }
+                    var text = await r.Content.ReadAsStringAsync();
                     Assert.True(r.StatusCode == HttpStatusCode.RequestEntityTooLarge, $"{path} {body.GetType().Name}: {(int)r.StatusCode} {text}");
                     Assert.Contains("quá lớn (tối đa 2 MB)", (string)JsonNode.Parse(text)!["message"]!);
                 }

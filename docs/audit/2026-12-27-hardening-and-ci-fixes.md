@@ -28,9 +28,9 @@ Trạng thái: `AWAITING_REAL_DATA_VALIDATION`. Không migration, không quyền
 ## Kết quả kiểm tra
 
 - `dotnet build -c Release`: 0 lỗi, 0 cảnh báo.
-- Domain 199/199; tích hợp 997/997 trên SQLite và 997/997 trên PostgreSQL 16.
-- Giao diện 373/373, lint 0, mọi gói dưới 500 kB (lớn nhất 218 kB).
-- E2E toàn bộ: xem kết quả mục `e2e` của CI trên PR đợt này.
+- Domain 199/199; tích hợp 997/997 trên SQLite và 997/997 trên PostgreSQL 16. Chạy trước khi hòa PR 159; bản sau khi hòa xem CI.
+- Giao diện 394/394 sau khi hòa PR 159, lint 0, mọi gói dưới 500 kB (lớn nhất 218 kB).
+- E2E tại máy trước khi hòa PR 159: 206 ca đạt; `regroup` và `v153` đỏ do kịch bản thử, sửa rồi chạy lại đạt. Bản sau khi hòa xem mục `e2e` của CI.
 
 ## Chưa kiểm chứng
 
