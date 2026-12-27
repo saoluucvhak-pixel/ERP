@@ -3,12 +3,12 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { MODULES } from './appmodules.ts'
 import { canOpenScreen } from './screenaccess.ts'
-import { DETAIL_COLUMNS, SUMMARY_COLUMNS, detailRows, goTo, isCut, summaryRows, visible, visibleLines, withFull, type ReconcileItem, type ReconcileLine, type ReconcileStatus, type ReconcileTarget } from './reconcile.ts'
+import { DETAIL_COLUMNS, ONE_DAY, SUMMARY_COLUMNS, detailRows, goTo, isCut, scopeQuery, summaryRows, visible, visibleLines, withFull, type ReconcileItem, type ReconcileLine, type ReconcileStatus, type ReconcileTarget } from './reconcile.ts'
 
 const range = { from: '2026-03-01', to: '2026-03-31' }
 const target = (t: Partial<ReconcileTarget> & { screen: string }): ReconcileTarget => ({ kind: null, openType: null, openId: null, tab: null, accountId: null, periodId: null, reportId: null, from: null, ...t })
 const line = (status: ReconcileStatus, more: Partial<ReconcileLine> = {}): ReconcileLine => ({ status, check: 'Phép', reference: 'CT1', date: '2026-03-05', left: '100', right: '40', difference: '60', unit: null, note: 'Vì sao', target: target({ screen: 'vouchers' }), ...more })
-const item = (code: string, status: ReconcileStatus, lines: ReconcileLine[], count = lines.length): ReconcileItem => ({ code, group: 1, title: `Mục ${code}`, status, count, amount: '60', pendingAmount: '0', detail: 'Đã so', lines })
+const item = (code: string, status: ReconcileStatus, lines: ReconcileLine[], count = lines.length): ReconcileItem => ({ code, group: 1, title: `Mục ${code}`, status, count, wrongCount: lines.filter(l => l.status === 'Difference').length, amount: '60', pendingAmount: '0', detail: 'Đã so', lines })
 
 test('mỗi dòng lệch mở đúng chứng từ, đúng chiều; không có chứng từ thì mở đúng tab, tài khoản, mẫu, kỳ', () => {
   assert.deepEqual(goTo(target({ screen: 'trade', kind: 'Purchase', openType: 'invoice', openId: 'i1' }), range), { screen: 'trade', kind: 'Purchase', intent: { open: { type: 'invoice', id: 'i1' } } })
@@ -49,4 +49,9 @@ test('biên bản Excel: đủ cột, số giữ nguyên từ máy chủ, đơn 
   const rows = detailRows(items, 'all')
   assert.equal(rows.length, 2); assert.ok(rows.every(r => r.length === DETAIL_COLUMNS.length))
   assert.deepEqual([rows[0][8], rows[1][8], rows[1][5]], ['Tiền hạch toán', 'kg', '1234567890123.5'])
+})
+
+test('phạm vi: kỳ kế toán, một ngày hoặc khoảng ngày, mỗi lần chỉ gửi một loại', () => {
+  const v = { from: '2026-03-01', to: '2026-03-10' }
+  assert.deepEqual([scopeQuery({ ...v, periodId: 'p1' }), scopeQuery({ ...v, periodId: ONE_DAY }), scopeQuery({ ...v, periodId: '' })], ['periodId=p1', 'asOf=2026-03-10', 'from=2026-03-01&to=2026-03-10'])
 })

@@ -92,10 +92,11 @@ public partial class TradeTests
         var item = Of(await ReconcileMarchAsync(fx), "PURCHASE");
         var qty = Assert.Single(item.Lines, l => l.Unit is not null);
         Assert.Equal((10m, 8m, 2m, 100_000m), (qty.Left, qty.Right, qty.Difference, item.Amount));
+        Assert.Equal((2, 1), (item.Count, item.WrongCount));   // một hóa đơn lệch cả giá và lượng: hai dòng, một chứng từ
 
         await new Hak.Application.Cycles.PurchaseVarianceService(s.Db, s.Audit, h.Clock).ApproveAsync(h.Approver, inv.Id, "Đã thỏa thuận với nhà cung cấp");
         item = Of(await ReconcileMarchAsync(fx), "PURCHASE");
-        Assert.Equal((ReconcileStatus.CarryOver, 2, 0m), (item.Status, item.Count, item.Amount));
+        Assert.Equal((ReconcileStatus.CarryOver, 2, 0, 0m), (item.Status, item.Count, item.WrongCount, item.Amount));
         Assert.All(item.Lines, l => Assert.Contains("đã được duyệt", l.Note));
     }
 
@@ -234,6 +235,23 @@ public partial class TradeTests
         var end = Assert.Single(Of(await ReconcileMarchAsync(fx), "INVENTORY").Lines);        // kho nhập trước xuất trước dựng lại đúng nên không có dòng nào khác
         Assert.Equal((ReconcileStatus.Warning, 12m, "costing"), (end.Status, end.Difference, end.Target.Tab));
         Assert.Equal(ReconcileStatus.CarryOver, Of(await s.Reconciliation.RunAsync(h.Auditor, null, D(3, 1), D(3, 15)), "INVENTORY").Status);
+    }
+
+    [Fact]
+    public async Task Reconcile_AsOfADay_StartsAtItsPeriod_AndIgnoresWhatComesLater()
+    {
+        using var fx = await SetupAsync(); var (h, s) = (fx.H, fx.S);
+        await PostedReceiptAsync(fx, 100, 5_000_000, D(3, 2), fx.Add);
+        await PostedReceiptAsync(fx, 40, 2_000_000, D(3, 20), fx.Add);
+        var r = await s.Reconciliation.RunAsync(h.Auditor, null, null, null, asOf: D(3, 10));
+        Assert.Equal((D(3, 1), D(3, 10), (int?)null), (r.From, r.To, r.PeriodNo));
+        var early = Of(r, "PURCHASE").Lines;
+        Assert.Contains(early, l => l.Difference == 5_000_000m); Assert.DoesNotContain(early, l => l.Date > D(3, 10));
+        Assert.Equal(early, (await s.Reconciliation.ItemAsync(h.Auditor, "PURCHASE", null, null, null, asOf: D(3, 10))).Lines);
+        Assert.Contains(Of(await s.Reconciliation.RunAsync(h.Auditor, null, null, null, asOf: D(3, 20)), "PURCHASE").Lines, l => l.Date == D(3, 20));
+        var noPeriod = await s.Reconciliation.RunAsync(h.Auditor, null, null, null, asOf: new DateOnly(1999, 5, 9));
+        Assert.Equal((new DateOnly(1999, 5, 1), new DateOnly(1999, 5, 9)), (noPeriod.From, noPeriod.To));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Reconciliation.RunAsync(h.Auditor, null, D(3, 1), D(3, 31), asOf: D(3, 10))));
     }
 
     [Fact]

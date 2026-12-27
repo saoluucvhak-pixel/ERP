@@ -2,7 +2,7 @@
 
 ## Đối chiếu dữ liệu liên phân hệ — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — một màn ở Tổng hợp & Tài chính rà 13 mục giữa sổ cái, sổ chi tiết, kho, hóa đơn, thuế, lương và báo cáo; chỉ ra chứng từ gây lệch và mở thẳng tới chỗ xử lý; xuất Excel biên bản. Chỉ đọc, không migration, không quyền mới. Domain 197/197; tích hợp 922/922 trên SQLite và 922/922 trên PostgreSQL 16 (16 ca `Reconcile_*`); frontend 350/350; lint 0; E2E 186/186 sau khi gộp `main` có ô tìm Ctrl+K (lần gộp này không đổi mã máy chủ); gói tải đầu 118 kB (màn này thêm 0,6 kB, phần còn lại từ `main`), gói lớn nhất 218 kB. Chi tiết: `docs/audit/2026-12-27-reconciliation-center.md`.
+`AWAITING_REAL_DATA_VALIDATION` — một màn ở Tổng hợp & Tài chính rà 13 mục giữa sổ cái, sổ chi tiết, kho, hóa đơn, thuế, lương và báo cáo; chỉ ra chứng từ gây lệch và mở thẳng tới chỗ xử lý; xuất Excel biên bản. Chỉ đọc, không migration, không quyền mới. Domain 197/197; tích hợp 922/922 trên SQLite và 922/922 trên PostgreSQL 16 (16 ca `Reconcile_*`); frontend 350/350; lint 0; E2E 186/186 sau khi gộp `main` có ô tìm Ctrl+K (lần gộp này không đổi mã máy chủ); gói tải đầu 118 kB (màn này thêm 0,6 kB, phần còn lại từ `main`), gói lớn nhất 218 kB. Bổ sung sau khi vào `main`: đối chiếu tại một ngày (`asOf`), cột đếm chứng từ lệch, từ khóa "đối chiếu liên màn hình" ở ô tìm; 17/17 ca `Reconcile_*` trên SQLite và PostgreSQL 16, E2E của màn 5/5, frontend 354/354. Chi tiết: `docs/audit/2026-12-27-reconciliation-center.md`.
 
 ## Bộ lọc các danh sách và cấu trúc nhóm danh mục — 27/12/2026
 

@@ -8,9 +8,9 @@ public static class ReconciliationEndpoints
     public static void MapReconciliationEndpoints(this WebApplication app)
     {
         var api = app.MapGroup("/api/reconciliation");
-        api.MapGet("", async (HttpContext http, Guid? periodId, DateOnly? from, DateOnly? to, int? overdueDays, ReconciliationCenterService s)
-            => Results.Ok(await s.RunAsync(await http.SessionAsync(), periodId, from, to, overdueDays ?? ReconciliationCenterService.DefaultOverdueDays)));
-        api.MapGet("/item", async (HttpContext http, string code, Guid? periodId, DateOnly? from, DateOnly? to, int? overdueDays, ReconciliationCenterService s)
-            => Results.Ok(await s.ItemAsync(await http.SessionAsync(), code, periodId, from, to, overdueDays ?? ReconciliationCenterService.DefaultOverdueDays)));
+        api.MapGet("", async (HttpContext http, Guid? periodId, DateOnly? from, DateOnly? to, int? overdueDays, DateOnly? asOf, ReconciliationCenterService s)
+            => Results.Ok(await s.RunAsync(await http.SessionAsync(), periodId, from, to, overdueDays ?? ReconciliationCenterService.DefaultOverdueDays, asOf)));
+        api.MapGet("/item", async (HttpContext http, string code, Guid? periodId, DateOnly? from, DateOnly? to, int? overdueDays, DateOnly? asOf, ReconciliationCenterService s)
+            => Results.Ok(await s.ItemAsync(await http.SessionAsync(), code, periodId, from, to, overdueDays ?? ReconciliationCenterService.DefaultOverdueDays, asOf)));
     }
 }
