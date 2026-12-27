@@ -145,21 +145,38 @@ public sealed class TaxObligationService(HakDbContext db, AuditService audit, IC
         });
     }
 
-    /// <summary>Dòng Nợ tài khoản thuế trên chứng từ chi tiền đã ghi sổ, còn phần chưa phân bổ.</summary>
+    /// <summary>Số dòng tối đa trả cho màn chọn chứng từ nộp thuế: tính trên các dòng còn tiền chưa nối, không phải trên mọi dòng.</summary>
+    public const int CandidateLimit = 500;
+
+    /// <summary>
+    /// Dòng Nợ tài khoản thuế trên chứng từ chi tiền đã ghi sổ, còn phần chưa phân bổ. Điều kiện "còn tiền" áp trước giới hạn: đọc theo lô có thứ tự ổn định
+    /// (ngày, số chứng từ, Id) đến khi đủ <see cref="CandidateLimit"/> dòng còn tiền hoặc hết dữ liệu, để dòng cũ còn tiền không bị 500 dòng mới đã nối hết che mất.
+    /// </summary>
     public async Task<IReadOnlyList<TaxPaymentCandidate>> CandidatesAsync(SessionContext ctx, string taxType, Guid? accountId, DateOnly from, DateOnly to)
     {
         ctx.Require(Permissions.ReportView);
         var accounts = await AccountsAsync(ctx, taxType, accountId);
         if (accounts.Count == 0) throw new DomainException(ErrorCodes.RuleRoleUnmapped, "Chưa khai tài khoản thuế cho sắc thuế này (Thiết lập → Vai trò tài khoản); chọn tài khoản thuế rồi tìm lại.");
-        var lines = await (from l in db.JournalLines.AsNoTracking() join e in db.JournalEntries.AsNoTracking() on l.JournalEntryId equals e.Id join v in db.Vouchers.AsNoTracking() on e.VoucherId equals v.Id join a in db.Accounts.AsNoTracking() on l.AccountId equals a.Id
-                           where l.CompanyId == ctx.CompanyId && accounts.Contains(l.AccountId) && l.Side == Side.Debit && l.PostingDate >= @from && l.PostingDate <= to && v.Status == VoucherStatus.Posted && v.ReversesVoucherId == null
-                                 && db.JournalLines.Any(c => c.JournalEntryId == e.Id && c.Side == Side.Credit && db.Accounts.Any(x => x.Id == c.AccountId && x.CashKind != CashKind.None))
-                           orderby l.PostingDate descending select new { l.Id, l.Amount, l.PostingDate, l.Description, e.VoucherId, e.VoucherNumber, a.Code, EntryId = e.Id }).Take(500).ToListAsync();
-        var ids = lines.Select(l => (Guid?)l.Id).ToList();
-        var used = (await db.TaxObligationEntries.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && ids.Contains(x.JournalLineId)).Select(x => new { x.JournalLineId, x.Amount }).ToListAsync()).GroupBy(x => x.JournalLineId!.Value).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
-        var entryIds = lines.Select(l => l.EntryId).ToList();
-        var matched = (await (from m in db.ReconciliationMatches.AsNoTracking() join l in db.JournalLines.AsNoTracking() on m.JournalLineId equals l.Id where m.VoidedAt == null && entryIds.Contains(l.JournalEntryId) select l.JournalEntryId).ToListAsync()).ToHashSet();
-        return lines.Select(l => new TaxPaymentCandidate(l.Id, l.VoucherId, l.VoucherNumber, l.PostingDate, l.Code, l.Description, l.Amount, l.Amount - used.GetValueOrDefault(l.Id), matched.Contains(l.EntryId))).Where(l => l.Available > 0).ToList();
+        var query = from l in db.JournalLines.AsNoTracking() join e in db.JournalEntries.AsNoTracking() on l.JournalEntryId equals e.Id join v in db.Vouchers.AsNoTracking() on e.VoucherId equals v.Id join a in db.Accounts.AsNoTracking() on l.AccountId equals a.Id
+                    where l.CompanyId == ctx.CompanyId && accounts.Contains(l.AccountId) && l.Side == Side.Debit && l.PostingDate >= @from && l.PostingDate <= to && v.Status == VoucherStatus.Posted && v.ReversesVoucherId == null
+                          && db.JournalLines.Any(c => c.JournalEntryId == e.Id && c.Side == Side.Credit && db.Accounts.Any(x => x.Id == c.AccountId && x.CashKind != CashKind.None))
+                    orderby l.PostingDate descending, e.VoucherNumber descending, l.Id
+                    select new { l.Id, l.Amount, l.PostingDate, l.Description, e.VoucherId, e.VoucherNumber, a.Code, EntryId = e.Id };
+        var result = new List<TaxPaymentCandidate>();
+        const int batch = CandidateLimit;
+        for (var offset = 0; result.Count < CandidateLimit; offset += batch)
+        {
+            var lines = await query.Skip(offset).Take(batch).ToListAsync();
+            if (lines.Count == 0) break;
+            var ids = lines.Select(l => (Guid?)l.Id).ToList();
+            var used = (await db.TaxObligationEntries.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && ids.Contains(x.JournalLineId)).Select(x => new { x.JournalLineId, x.Amount }).ToListAsync()).GroupBy(x => x.JournalLineId!.Value).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
+            var open = lines.Where(l => l.Amount - used.GetValueOrDefault(l.Id) > 0).ToList();
+            var entryIds = open.Select(l => l.EntryId).ToList();
+            var matched = (await (from m in db.ReconciliationMatches.AsNoTracking() join l in db.JournalLines.AsNoTracking() on m.JournalLineId equals l.Id where m.VoidedAt == null && entryIds.Contains(l.JournalEntryId) select l.JournalEntryId).ToListAsync()).ToHashSet();
+            result.AddRange(open.Select(l => new TaxPaymentCandidate(l.Id, l.VoucherId, l.VoucherNumber, l.PostingDate, l.Code, l.Description, l.Amount, l.Amount - used.GetValueOrDefault(l.Id), matched.Contains(l.EntryId))));
+            if (lines.Count < batch) break;
+        }
+        return result.Count > CandidateLimit ? result.GetRange(0, CandidateLimit) : result;
     }
 
     /// <summary>Nối một dòng nộp thuế đã ghi sổ với một hay nhiều nghĩa vụ. Tổng nối không vượt số tiền của dòng; không tạo bút toán.</summary>
