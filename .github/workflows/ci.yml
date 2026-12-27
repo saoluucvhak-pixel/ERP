@@ -38,9 +38,21 @@ jobs:
           path: TestResults
           retention-days: 3
   # Cùng bộ test tích hợp nhưng chạy trên PostgreSQL (chế độ LAN); mỗi test tạo/xóa DB hak_test_<guid>.
+  # Chia ba phần chạy song song vì TradeTests là một lớp (chạy tuần tự) và cả bộ đã sát 45 phút. "trade-2" và "other" là phần bù nên ca mới luôn nằm trong đúng một phần.
   backend-postgres:
+    name: backend-postgres (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: trade-1
+            filter: FullyQualifiedName~.TradeTests.P|FullyQualifiedName~.TradeTests.R|FullyQualifiedName~.TradeTests.D
+          - part: trade-2
+            filter: FullyQualifiedName~.TradeTests.&FullyQualifiedName!~.TradeTests.P&FullyQualifiedName!~.TradeTests.R&FullyQualifiedName!~.TradeTests.D
+          - part: other
+            filter: FullyQualifiedName!~.TradeTests.
     services:
       postgres:
         image: postgres:18
@@ -59,7 +71,9 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet test tests/Hak.Integration.Tests -c Release
+      - run: dotnet test tests/Hak.Integration.Tests -c Release --filter "$FILTER"
+        env:
+          FILTER: ${{ matrix.filter }}
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15

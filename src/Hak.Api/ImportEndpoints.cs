@@ -17,6 +17,10 @@ public static class ImportEndpoints
             Results.Ok(await s.ImportPartnersAsync(await http.SessionAsync(), r.Rows, r.Commit)));
         app.MapPost("/api/import/items", async (HttpContext http, ImportRequest<Hak.Application.Setup.ItemImportRow> r, Hak.Application.Setup.CatalogImportService s) =>
             Results.Ok(await s.ImportItemsAsync(await http.SessionAsync(), r.Rows, r.Commit)));
+        app.MapPost("/api/import/groups", async (HttpContext http, ImportRequest<Hak.Application.Setup.GroupImportRow> r, Hak.Application.Setup.GroupService s) =>
+            Results.Ok(await s.ImportTreeAsync(await http.SessionAsync(), r.Rows, r.Commit)));
+        app.MapPost("/api/import/group-members", async (HttpContext http, ImportRequest<Hak.Application.Setup.GroupMemberImportRow> r, Hak.Application.Setup.GroupService s) =>
+            Results.Ok(await s.ImportMembersAsync(await http.SessionAsync(), r.Rows, r.Commit)));
         app.MapPost("/api/import/opening-stock", async (HttpContext http, OpeningStockRequest r, Hak.Application.Setup.CatalogImportService s) =>
             Results.Ok(await s.ImportOpeningStockAsync(await http.SessionAsync(), r.Date, r.CounterAccountCode, r.Description, r.Rows, r.Commit)));
         app.MapPost("/api/import/assets", async (HttpContext http, AssetImportRequest r, Hak.Application.Setup.CatalogImportService s) =>

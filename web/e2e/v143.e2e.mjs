@@ -65,7 +65,7 @@ test('Công ty mới bán dăm: chưa khai cách quy đổi MT sang BDMT thì đ
   await one('POST', '/accounts', { parentCode: null, code: '1521', name: 'Dăm gỗ' })
   await one('POST', '/items', { tracksDryness: true, code: 'DAM', name: 'Dăm keo', unit: 'MT', inventoryAccountCode: '1521' })
   await goScreen(page, 'setup')
-  await page.getByRole('button', { name: 'Hạch toán tự động', exact: true }).click()
+  await page.getByRole('button', { name: 'Hạch toán tự động & Kết chuyển', exact: true }).click()
   const row = page.locator('tr', { hasText: 'Quy đổi MT sang BDMT' })
   await row.getByText('Chưa đủ').waitFor()
   await row.getByRole('button').click()

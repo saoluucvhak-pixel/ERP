@@ -2317,6 +2317,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("id");
 
+                    b.Property<int?>("AssetKind")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("asset_kind");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasColumnType("TEXT")
@@ -2354,9 +2358,21 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("default_expense_account_id");
 
+                    b.Property<Guid?>("DefaultInventoryAccountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("default_inventory_account_id");
+
                     b.Property<int?>("DefaultPaymentTermsDays")
                         .HasColumnType("INTEGER")
                         .HasColumnName("default_payment_terms_days");
+
+                    b.Property<Guid?>("DefaultRevenueAccountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("default_revenue_account_id");
+
+                    b.Property<string>("DefaultUnit")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("default_unit");
 
                     b.Property<int?>("DefaultUsefulLifeMonths")
                         .HasColumnType("INTEGER")

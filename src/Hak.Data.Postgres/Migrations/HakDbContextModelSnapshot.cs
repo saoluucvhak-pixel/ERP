@@ -2356,6 +2356,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int?>("AssetKind")
+                        .HasColumnType("integer")
+                        .HasColumnName("asset_kind");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasColumnType("text")
@@ -2394,9 +2398,21 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("default_expense_account_id");
 
+                    b.Property<Guid?>("DefaultInventoryAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("default_inventory_account_id");
+
                     b.Property<int?>("DefaultPaymentTermsDays")
                         .HasColumnType("integer")
                         .HasColumnName("default_payment_terms_days");
+
+                    b.Property<Guid?>("DefaultRevenueAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("default_revenue_account_id");
+
+                    b.Property<string>("DefaultUnit")
+                        .HasColumnType("text")
+                        .HasColumnName("default_unit");
 
                     b.Property<int?>("DefaultUsefulLifeMonths")
                         .HasColumnType("integer")

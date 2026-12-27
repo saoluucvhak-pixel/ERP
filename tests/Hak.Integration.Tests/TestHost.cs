@@ -30,7 +30,7 @@ public sealed class Scope : IDisposable
     public Scope(TestHost host, IClock clock, HakRuntimeOptions options, IInterceptor[] interceptors)
     {
         Db = new HakDbContext(host.IsPostgres ? HakDb.PostgresOptions(host.ConnectionString, interceptors) : HakDb.SqliteOptions(host.DbPath, interceptors));
-        Audit = new AuditService(Db, clock);
+        Audit = new AuditService(Db, clock); _clock = clock;
         Setup = new SetupService(Db, Audit, clock, options);
         Engine = new AccountingEngine(Db, Audit, clock, options);
         Ledger = new LedgerQueryService(Db);
@@ -97,6 +97,18 @@ public sealed class Scope : IDisposable
 
     public HakDbContext Db { get; }
     public AuditService Audit { get; }
+    private readonly IClock _clock;
+    /// <summary>Đối chiếu dữ liệu liên phân hệ, dựng như lúc chạy thật.</summary>
+    public Hak.Application.Reconciliation.ReconciliationCenterService Reconciliation
+    {
+        get
+        {
+            var vat = new Hak.Application.Tax.VatService(Db, Audit, _clock);
+            var obligations = new Hak.Application.Tax.TaxObligationService(Db, Audit, _clock);
+            return new(Db, Ledger, Stock, Settlement, Assets, Loans, BankRecon, new Hak.Application.Trade.InvoiceService(Db, Engine, Stock, Audit, _clock), new Hak.Application.Cycles.PurchaseMatchService(Db), vat,
+                new Hak.Application.Tax.TaxDossierService(Db, Audit, _clock, vat, new Hak.Application.Tax.PitService(Db, Audit, _clock), new Hak.Application.Tax.CitService(Db, Audit, _clock, Reports, obligations)), obligations, Reports);
+        }
+    }
     public SetupService Setup { get; }
     public AccountingEngine Engine { get; }
     public LedgerQueryService Ledger { get; }

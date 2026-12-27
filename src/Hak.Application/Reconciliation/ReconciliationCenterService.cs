@@ -1,0 +1,154 @@
+using Hak.Application.Accounting;
+using Hak.Application.Assets;
+using Hak.Application.Banking;
+using Hak.Application.Common;
+using Hak.Application.Cycles;
+using Hak.Application.Inventory;
+using Hak.Application.Loans;
+using Hak.Application.Reports;
+using Hak.Application.Security;
+using Hak.Application.Settlement;
+using Hak.Application.Tax;
+using Hak.Application.Trade;
+using Hak.Data;
+using Hak.Domain.Common;
+using Hak.Domain.Organization;
+using Hak.Domain.Security;
+using Hak.Domain.Vouchers;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hak.Application.Reconciliation;
+
+/// <summary>Kết luận của một mục hoặc một dòng, theo mức nặng dần: khớp, chờ xử lý hoặc chuyển kỳ hợp lệ, cảnh báo cần người xem, chênh lệch số liệu.</summary>
+public enum ReconcileStatus { Matched = 0, CarryOver = 1, Warning = 2, Difference = 3 }
+
+/// <summary>Nơi xử lý một dòng: màn hình, chiều mua hoặc bán, hồ sơ mở thẳng. Màn chưa mở được từng hồ sơ thì mang tab, tài khoản, kỳ, hoặc mẫu báo cáo với ngày bắt đầu.</summary>
+public sealed record ReconcileTarget(string Screen, string? Kind = null, string? OpenType = null, Guid? OpenId = null, string? Tab = null, Guid? AccountId = null, Guid? PeriodId = null, Guid? ReportId = null, DateOnly? From = null)
+{
+    public static ReconcileTarget Voucher(Guid id) => new("vouchers", OpenType: "voucher", OpenId: id);
+    public static ReconcileTarget Invoice(Guid id, bool sales) => new("trade", sales ? "Sales" : "Purchase", "invoice", id);
+    public static ReconcileTarget Stock(Guid id) => new("stock", OpenType: "stockDocument", OpenId: id);
+    public static ReconcileTarget Ledger(Guid account) => new("ledger", AccountId: account);
+}
+
+/// <param name="Check">Phép đối chiếu, ghi hai vế theo thứ tự <paramref name="Left"/> rồi <paramref name="Right"/>.</param>
+/// <param name="Unit">Đơn vị tính của số lượng; trống là tiền hạch toán.</param>
+public sealed record ReconcileLine(ReconcileStatus Status, string Check, string Reference, DateOnly? Date, decimal? Left, decimal? Right, decimal? Difference, string? Unit, string Note, ReconcileTarget Target);
+
+/// <param name="Amount">Tổng giá trị tuyệt đối của các dòng Chênh lệch tính bằng tiền.</param>
+/// <param name="PendingAmount">Tổng giá trị tuyệt đối của các dòng chờ xử lý, chuyển kỳ và cảnh báo tính bằng tiền.</param>
+public sealed record ReconcileItem(string Code, int Group, string Title, ReconcileStatus Status, int Count, decimal Amount, decimal PendingAmount, string Detail, IReadOnlyList<ReconcileLine> Lines);
+
+public sealed record ReconcileReport(DateOnly From, DateOnly To, Guid? PeriodId, int? PeriodNo, int OverdueDays, int Matched, int CarryOver, int Warnings, int Differences, IReadOnlyList<ReconcileItem> Items);
+
+/// <summary>
+/// Đối chiếu dữ liệu liên phân hệ: mười ba cặp giữa màn nghiệp vụ, sổ chi tiết, sổ cái, thuế và báo cáo tài chính ở một kỳ hoặc một khoảng ngày.
+/// CHỈ ĐỌC: không sửa, không bù trừ, không lập chứng từ; mỗi dòng nêu nguyên nhân và nơi xử lý. Số liệu lấy từ chính các dịch vụ của từng phân hệ nên không có công thức thứ hai.
+/// Nguồn thiếu (chưa khai tài khoản, chưa có mẫu báo cáo) là Cảnh báo "chưa kiểm tra được", không coi là khớp.
+/// </summary>
+public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQueryService ledger, StockService stock, SettlementService settlement, AssetService assets, LoanService loans,
+    BankReconciliationService bank, InvoiceService invoices, PurchaseMatchService matches, VatService vat, TaxDossierService dossiers, TaxObligationService obligations, ReportService reports)
+{
+    /// <summary>Quá số ngày này mà hàng nhận hoặc giao chưa có hóa đơn thì nâng từ chuyển kỳ hợp lệ thành cảnh báo. Người chạy đổi được.</summary>
+    public const int DefaultOverdueDays = 30;
+
+    /// <summary>Số dòng chi tiết trả về cho mỗi mục khi chạy toàn bộ; lấy đủ bằng <see cref="ItemAsync"/>.</summary>
+    public const int PreviewLines = 100;
+
+    private sealed record Scope(SessionContext Ctx, DateOnly From, DateOnly To, int OverdueDays, IReadOnlyList<AccountingPeriod> EndedPeriods, AccountingPeriod? LastPeriod)
+    {
+        public Guid Company => Ctx.CompanyId;
+        public bool Overdue(DateOnly date) => To.DayNumber - date.DayNumber > OverdueDays;
+    }
+
+    private sealed class Sheet
+    {
+        public List<ReconcileLine> Lines { get; } = [];
+        public List<string> Notes { get; } = [];
+        public void Add(ReconcileStatus status, string check, string reference, DateOnly? date, decimal? left, decimal? right, string note, ReconcileTarget target, decimal? difference = null, string? unit = null)
+            => Lines.Add(new(status, check, reference, date, left, right, difference ?? (left is { } l && right is { } r ? l - r : null), unit, note, target));
+    }
+
+    private sealed record Definition(string Code, int Group, string Title, Func<Scope, Sheet, Task> Run);
+
+    private Definition[] Definitions =>
+    [
+        new("LEDGER", 1, "Sổ cái, bảng cân đối phát sinh và chứng từ gốc", LedgerAsync),
+        new("INVENTORY", 1, "Kho và sổ cái", InventoryAsync),
+        new("SUBLEDGER", 1, "Công nợ chi tiết và sổ cái", SubledgerAsync),
+        new("ASSETS", 1, "Tài sản, công cụ, chi phí trả trước và sổ cái", AssetsAsync),
+        new("LOANS", 1, "Khế ước vay và sổ cái", LoansAsync),
+        new("CASH", 1, "Quỹ tiền mặt, tiền gửi và kiểm kê, sao kê", CashAsync),
+        new("PURCHASE", 2, "Mua hàng, nhập kho và hóa đơn mua", PurchaseAsync),
+        new("SALES", 2, "Bán hàng, xuất kho và hóa đơn bán", SalesAsync),
+        new("EINVOICE", 2, "Hóa đơn bán và hóa đơn điện tử", EInvoiceAsync),
+        new("PRODUCTION", 2, "Lệnh sản xuất, kho và giá thành", ProductionAsync),
+        new("TAX", 2, "Hóa đơn, bảng kê, tờ khai và sổ thuế", TaxAsync),
+        new("PAYROLL", 2, "Bảng lương, chứng từ và thanh toán lương", PayrollAsync),
+        new("STATEMENTS", 2, "Báo cáo tài chính và chuyển kỳ", StatementsAsync),
+    ];
+
+    public async Task<ReconcileReport> RunAsync(SessionContext ctx, Guid? periodId, DateOnly? from, DateOnly? to, int overdueDays = DefaultOverdueDays)
+    {
+        var (scope, period) = await ScopeAsync(ctx, periodId, from, to, overdueDays);
+        var items = new List<ReconcileItem>();
+        foreach (var d in Definitions)
+        {
+            var item = await EvaluateAsync(d, scope);
+            items.Add(item with { Lines = item.Lines.Take(PreviewLines).ToList() });
+        }
+        int Of(ReconcileStatus s) => items.Count(i => i.Status == s);
+        return new(scope.From, scope.To, period?.Id, period?.PeriodNo, overdueDays, Of(ReconcileStatus.Matched), Of(ReconcileStatus.CarryOver), Of(ReconcileStatus.Warning), Of(ReconcileStatus.Difference), items);
+    }
+
+    /// <summary>Chạy lại một mục và trả đủ mọi dòng, để xem hết, xuất Excel hoặc kiểm tra lại sau khi xử lý.</summary>
+    public async Task<ReconcileItem> ItemAsync(SessionContext ctx, string code, Guid? periodId, DateOnly? from, DateOnly? to, int overdueDays = DefaultOverdueDays)
+    {
+        var (scope, _) = await ScopeAsync(ctx, periodId, from, to, overdueDays);
+        var d = Definitions.FirstOrDefault(x => x.Code == code) ?? throw new DomainException(ErrorCodes.NotFound, $"Không có mục đối chiếu {code}.");
+        return await EvaluateAsync(d, scope);
+    }
+
+    private async Task<(Scope Scope, AccountingPeriod? Period)> ScopeAsync(SessionContext ctx, Guid? periodId, DateOnly? from, DateOnly? to, int overdueDays)
+    {
+        ctx.Require(Permissions.ReportView);
+        if (overdueDays is < 0 or > 3650) throw new DomainException(ErrorCodes.ValidationFailed, "Số ngày quá hạn phải từ 0 đến 3650.");
+        AccountingPeriod? period = null;
+        if (periodId is { } id)
+        {
+            period = await db.AccountingPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id && p.CompanyId == ctx.CompanyId)
+                     ?? throw new DomainException(ErrorCodes.PeriodNotFound, "Kỳ kế toán không tồn tại trong công ty.");
+            (from, to) = (period.StartDate, period.EndDate);
+        }
+        if (from is not { } f || to is not { } t) throw new DomainException(ErrorCodes.ValidationFailed, "Chọn kỳ kế toán, hoặc chọn đủ từ ngày và đến ngày.");
+        if (f > t) throw new DomainException(ErrorCodes.ValidationFailed, "Từ ngày phải trước hoặc bằng đến ngày.");
+        var ended = await db.AccountingPeriods.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && p.EndDate >= f && p.EndDate <= t).OrderBy(p => p.EndDate).ToListAsync();
+        var last = await db.AccountingPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.CompanyId == ctx.CompanyId && p.StartDate <= t && p.EndDate >= t);
+        return (new Scope(ctx, f, t, overdueDays, ended, last), period);
+    }
+
+    private static async Task<ReconcileItem> EvaluateAsync(Definition d, Scope scope)
+    {
+        var sheet = new Sheet();
+        try { await d.Run(scope, sheet); }
+        catch (DomainException e) { sheet.Add(ReconcileStatus.Warning, "Chưa kiểm tra được", d.Title, null, null, null, $"Chưa kiểm tra hết mục này: {e.Message}", new(HomeOf(d.Code))); }
+        var lines = sheet.Lines.OrderByDescending(l => l.Status).ThenBy(l => l.Difference is null).ThenBy(l => l.Check, StringComparer.Ordinal).ThenBy(l => l.Date).ThenBy(l => l.Reference, StringComparer.Ordinal).ToList();
+        decimal Sum(bool difference) => lines.Where(l => l.Unit is null && (l.Status == ReconcileStatus.Difference) == difference).Sum(l => Math.Abs(l.Difference ?? 0));
+        return new(d.Code, d.Group, d.Title, lines.Count == 0 ? ReconcileStatus.Matched : lines[0].Status, lines.Count, Sum(true), Sum(false), string.Join(" ", sheet.Notes), lines);
+    }
+
+    private static string HomeOf(string code) => code switch
+    {
+        "INVENTORY" => "stock", "SUBLEDGER" => "arap", "ASSETS" => "depreciation", "LOANS" => "loans", "CASH" => "bank", "PURCHASE" => "procurement", "SALES" => "revenue", "EINVOICE" => "einvoice",
+        "PRODUCTION" => "production", "TAX" => "vat", "PAYROLL" => "payroll", "STATEMENTS" => "reports", _ => "tb",
+    };
+
+    private async Task<Dictionary<string, Guid>> RolesAsync(Guid companyId, params string[] codes)
+        => await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && codes.Contains(m.RoleCode)).ToDictionaryAsync(m => m.RoleCode, m => m.AccountId);
+
+    /// <summary>Số dư (Nợ dương) của các tài khoản đến hết một ngày.</summary>
+    private async Task<Dictionary<Guid, decimal>> BalancesAsync(Guid companyId, IReadOnlyCollection<Guid> accounts, DateOnly to)
+        => (await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == companyId && accounts.Contains(l.AccountId) && l.PostingDate <= to)
+                .GroupBy(l => new { l.AccountId, l.Side }).Select(g => new { g.Key.AccountId, g.Key.Side, T = g.Sum(x => x.Amount) }).ToListAsync())
+            .GroupBy(x => x.AccountId).ToDictionary(g => g.Key, g => g.Sum(x => (int)x.Side * x.T));
+}

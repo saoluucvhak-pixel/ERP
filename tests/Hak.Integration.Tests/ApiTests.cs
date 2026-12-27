@@ -335,6 +335,14 @@ public class ApiTests
         Assert.Equal((3, 2), ((int)page["total"]!, page["items"]!.AsArray().Count));
         var second = await Json(await ktt.GetAsync("/api/vouchers?from=2026-03-01&to=2026-03-31&take=2&skip=2"));
         Assert.Single(second["items"]!.AsArray());
+        // Bảng chứng từ cũ dưới form nhập liệu: mới nhất trước (cả khi tìm), nhiều loại một lần, chỉ chứng từ của màn đó.
+        var newest = await Json(await ktt.GetAsync("/api/vouchers?from=2026-03-01&to=2026-03-31&take=1&newest=true&type=GJ,CR"));
+        Assert.Equal((3, page["items"]!.AsArray().Concat(second["items"]!.AsArray()).Max(v => (string)v!["postingDate"]!)), ((int)newest["total"]!, (string)newest["items"]![0]!["postingDate"]!));
+        Assert.Equal("Chi phí VĂN PHÒNG 2", (string)(await Json(await ktt.GetAsync("/api/vouchers?newest=true&text=" + Uri.EscapeDataString("văn phòng"))))["items"]![0]!["description"]!);
+        Assert.Equal(0, (int)(await Json(await ktt.GetAsync("/api/vouchers?type=CR,CP")))["total"]!);
+        Assert.Equal(0, (int)(await Json(await ktt.GetAsync("/api/vouchers?madeBy=offset")))["total"]!);
+        Assert.False((await ktt.GetAsync("/api/vouchers?madeBy=khong-co")).IsSuccessStatusCode);
+        Assert.Equal(0, (int)(await Json(await ktt.GetAsync("/api/stock-documents/page?counted=true")))["total"]!);
         var found = await Json(await ktt.GetAsync("/api/vouchers?text=" + Uri.EscapeDataString("văn phòng 2")));
         Assert.Equal(1, (int)found["total"]!);
         // Search is case-insensitive for Vietnamese capitals (non-ASCII) in the stored text too, on SQLite as on PostgreSQL.

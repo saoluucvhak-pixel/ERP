@@ -1,7 +1,13 @@
-import { parseMoney } from './money'
+import { parseMoney } from './money.ts'
 
 /** Lớp "Tool" ở máy chủ gồm hai loại nghiệp vụ dùng chung bộ máy phân bổ; thẻ cũ chưa có loại thì hiện "cần xác nhận", không tự đoán. */
 export type AllocationKind = 'Tool' | 'Prepaid'
+
+/** Ba loại thẻ người dùng nhìn thấy, mỗi loại một tab: gộp lớp và loại phân bổ của máy chủ. */
+export type CardKind = 'FixedAsset' | AllocationKind
+/** Tab của một thẻ. Thẻ cũ chưa xác nhận loại ở tab Công cụ dụng cụ, chờ người dùng xác nhận chứ không tự đoán. */
+export const cardKindOf = (a: { class: 'FixedAsset' | 'Tool'; kind?: AllocationKind | null }): CardKind => (a.class === 'FixedAsset' ? 'FixedAsset' : a.kind ?? 'Tool')
+export const CARD_TAB: Record<CardKind, string> = { FixedAsset: 'Tài sản cố định', Tool: 'Công cụ dụng cụ', Prepaid: 'Chi phí trả trước' }
 
 export interface AllocationDraft { kind: '' | AllocationKind; quantity: string; quantityUnit: string; contractRef: string; supplierId: string }
 

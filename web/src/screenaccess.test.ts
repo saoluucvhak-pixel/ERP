@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { canCreateAt, canOpenScreen, hasNoWork } from './screenaccess.ts'
+import { canCreateAt, canOpenScreen, canSeeScreen, hasNoWork } from './screenaccess.ts'
 import { getPermissionState, hasPermission, setPermissions } from './perms.ts'
 
 const having = (...p: string[]) => (x: string) => p.includes(x)
@@ -9,7 +9,8 @@ const having = (...p: string[]) => (x: string) => p.includes(x)
 test('thủ kho và tổ bảo trì chỉ mở được màn của mình', () => {
   const kho = having('stock.document'), tri = having('asset.manage')
   assert.ok(canOpenScreen('stock', kho) && canCreateAt('stock', kho))
-  assert.ok(canOpenScreen('assets', tri))
+  assert.ok(canOpenScreen('assetcycle', tri))
+  for (const s of ['assets', 'tools', 'prepaid', 'depreciation']) assert.ok(!canOpenScreen(s, tri), s)
   for (const s of ['vouchers', 'tb', 'payroll', 'reports', 'arap', 'orders', 'home', 'catalog']) assert.ok(!canOpenScreen(s, kho) && !canOpenScreen(s, tri), s)
 })
 test('chỉ có vai trò quản trị thì chưa có việc để làm; người xem không lập được chứng từ', () => {
@@ -27,4 +28,9 @@ test('chưa tải được quyền thì chưa cho thao tác; tải xong mới th
   setPermissions('error'); assert.equal(hasPermission('data.export'), false)
   setPermissions(['data.export']); assert.ok(hasPermission('data.export')); assert.equal(hasPermission('voucher.post'), false)
   setPermissions([]); assert.equal(getPermissionState(), 'ready')
+})
+test('Quản trị chỉ hiện với quản trị hệ thống hoặc người xem nhật ký kiểm toán', () => {
+  assert.ok(!canSeeScreen('admin', having('voucher.view'), false))
+  assert.ok(canSeeScreen('admin', having(), true) && canSeeScreen('admin', having('audit.view'), false))
+  assert.ok(!canSeeScreen('tb', having(), true), 'quản trị hệ thống không vì thế mà xem được sổ')
 })

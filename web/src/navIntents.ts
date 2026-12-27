@@ -12,6 +12,7 @@ export type SourceRef =
   | { type: 'stockDocument'; id: string }                          // phiếu kho → hóa đơn
   | { type: 'openItems'; partnerId: string; lineIds: string[] }    // khoản công nợ mở → phiếu thu / chi
   | { type: 'fxItems'; accountId: string; partnerId: string; lineIds: string[] }   // khoản nguyên tệ còn mở → thu / chi ngoại tệ theo hóa đơn
+  | { type: 'assetRequest'; id: string }                           // đề nghị mua sắm đã duyệt → thẻ tài sản
 export type SourceType = SourceRef['type']
 /** Ba ý định khác nhau: `open` mở đúng một hồ sơ, `from` lập chứng từ mới từ nguồn, `list` mở danh sách đã lọc. */
 export interface NavIntent {
@@ -45,7 +46,7 @@ export interface QuickItem { label: string; screen: string; kind?: NavKind; inte
 export interface QuickGroup { title: string; items: QuickItem[] }
 
 export const QUICK_GROUPS: QuickGroup[] = [
-  { title: 'Tiền', items: [
+  { title: 'Quỹ & Ngân hàng', items: [
     { label: 'Thu tiền', screen: 'cash', intent: { voucherType: 'CR', businessEvent: 'CUSTOMER_RECEIPT' } },
     { label: 'Chi tiền', screen: 'cash', intent: { voucherType: 'CP', businessEvent: 'EXPENSE' } },
     { label: 'Lệnh thanh toán ngân hàng', screen: 'bank' }] },
@@ -61,6 +62,11 @@ export const QUICK_GROUPS: QuickGroup[] = [
     { label: 'Nhập kho', screen: 'stock', intent: { stockTab: 'docs', stockType: 'Receipt' } },
     { label: 'Xuất kho', screen: 'stock', intent: { stockTab: 'docs', stockType: 'Issue' } },
     { label: 'Kiểm kê', screen: 'stock', intent: { stockTab: 'count' } }] },
-  { title: 'Sản xuất, tài sản', items: [{ label: 'Lệnh sản xuất', screen: 'production' }, { label: 'Đề nghị mua sắm tài sản', screen: 'assets' }] },
-  { title: 'Tổng hợp', items: [{ label: 'Chứng từ nghiệp vụ khác', screen: 'vouchers' }] },
+  { title: 'Sản xuất', items: [{ label: 'Lệnh sản xuất', screen: 'production' }] },
+  { title: 'Tài sản, CCDC', items: [
+    { label: 'Tài sản cố định', screen: 'assets', intent: { create: true } },
+    { label: 'Công cụ dụng cụ', screen: 'tools', intent: { create: true } },
+    { label: 'Chi phí trả trước', screen: 'prepaid', intent: { create: true } },
+    { label: 'Đề nghị mua sắm tài sản', screen: 'assetcycle' }] },
+  { title: 'Tổng hợp & Tài chính', items: [{ label: 'Chứng từ nghiệp vụ khác', screen: 'vouchers' }] },
 ]

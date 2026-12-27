@@ -26,7 +26,7 @@ Máy chủ: `src/Hak.Application/Books` (`DetailBookService`, `ConstructionServi
 - **S61**: phần trả bằng tiền ở cột đã nộp. Mọi thay đổi khác, kể cả được miễn, ở cột phải nộp có dấu.
 - **S62, S63**: số đã hoàn, đã miễn giảm không được lớn hơn số được hoàn, được miễn giảm tại bất kỳ ngày nào. Không sửa, không xóa; ghi sai thì hủy kèm lý do. S62 báo khi khác tiền hoàn trên sổ cái.
 
-Quyền: xem sổ cần `report.view`. Khai công trình, phân loại cần `voucher.create` hoặc `config.manage`; ghi S62, S63 thêm `tax.result`. Không tạo quyền mới.
+Quyền: xem sổ cần `report.view`. Khai công trình, phân loại cần `voucher.create` hoặc `config.manage`; ghi S62, S63 cần một trong hai quyền đó hoặc `tax.result`. Không tạo quyền mới.
 
 ## Dữ liệu
 
