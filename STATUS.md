@@ -2,7 +2,7 @@
 
 ## Kiểm soát tiền, kho, dự phòng, vốn — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — đối chiếu sao kê, lệnh chi, kiểm kê quỹ bằng ngoại tệ; khớp sao kê nhiều dòng; chuyển kho giữa các kho bình quân cuối tháng; chặn xuất hàng đang giữ; biên bản kiểm kê kho; xóa nợ ngoại tệ, sổ nợ khó đòi đã xử lý, trích lập và hoàn nhập dự phòng; chặn chia cổ tức vượt lợi nhuận; góp vốn bằng ngoại tệ, tài sản. Migration `Phase55StockControls` (SQLite và PostgreSQL), không quyền mới. 1066/1066 tích hợp trên SQLite, 202/202 domain, 422/422 giao diện; 1066/1066 tích hợp trên PostgreSQL 16, 226/226 E2E (chạy đủ một lượt, ba ca của màn Kiểm kê sửa rồi chạy lại riêng).
+`AWAITING_REAL_DATA_VALIDATION` — đối chiếu sao kê, lệnh chi, kiểm kê quỹ bằng ngoại tệ; khớp sao kê nhiều dòng; chuyển kho giữa các kho bình quân cuối tháng; chặn xuất hàng đang giữ; biên bản kiểm kê kho; xóa nợ ngoại tệ, sổ nợ khó đòi đã xử lý, trích lập và hoàn nhập dự phòng; chặn chia cổ tức vượt lợi nhuận; góp vốn bằng ngoại tệ, tài sản. Migration `Phase55StockControls` (SQLite và PostgreSQL), không quyền mới. 1103/1103 tích hợp trên SQLite và trên PostgreSQL 16, 218/218 domain, 434/434 giao diện, 229/229 E2E.
 
 Chi tiết: `docs/audit/2026-12-27-cash-stock-allowance-controls.md`.
 

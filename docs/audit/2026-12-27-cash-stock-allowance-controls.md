@@ -47,9 +47,15 @@ Bản trước không có khớp nhóm: hạ phiên bản thì các nhóm đang 
 
 ## Kiểm tra
 
-- SQLite: 1066/1066 tích hợp, 202/202 domain; giao diện 422/422, lint 0.
+Trên bản đã gộp PR 175, 177, 178 từ `main`:
+
+- 1103/1103 tích hợp trên SQLite, 1103/1103 trên PostgreSQL 16; 218/218 domain; giao diện 434/434, lint 0; E2E 229/229.
 - Migration nâng, hạ, nâng lại đạt trên SQLite và PostgreSQL.
-- PostgreSQL 16: 1066/1066 tích hợp.
-- E2E: 226 ca. Lượt chạy đủ có 223 ca đạt; ba ca của màn Kiểm kê sửa rồi chạy lại riêng, đạt. Có `v161.e2e.mjs` cho góp vốn, đối chiếu USD, xóa và thu lại nợ, dự phòng ở công ty mới.
-- Sau lượt đó chỉ đổi giao diện: "Thêm nhanh → Kiểm kê" mở sẵn biên bản; thanh lọc không hỏi kỳ kế toán khi người dùng không có quyền xem (thủ kho).
-- Các số trên là của nhánh trước khi gộp PR 175 từ `main`. Khi gộp: migration `Phase55StockControls` sinh lại sau `Phase58ProductionOrderBom` (nội dung không đổi); lệnh chi đang ở ngân hàng so theo đúng loại tiền của lệnh. Kiểm tra trên bản đã gộp: đang chạy, chưa có kết quả.
+- `v161.e2e.mjs`: góp vốn, đối chiếu USD, xóa và thu lại nợ, dự phòng ở công ty mới.
+
+Khi gộp:
+
+- Migration `Phase55StockControls` sinh lại sau các migration của `main`, nội dung không đổi.
+- Lệnh chi đang ở ngân hàng so theo đúng loại tiền của lệnh.
+- Tính giá nhóm kho bình quân cuối tháng ghi vật tư lệnh sản xuất qua 621 theo TT99.
+- Cổ tức: mức chặn theo lợi nhuận còn được chia giữ nguyên, thuế TNCN ghi khi chi trả.
