@@ -3,7 +3,15 @@
 
 Trạng thái: `AWAITING_REAL_DATA_VALIDATION`. Không migration, không quyền mới, không đổi hạch toán.
 
-**Nguồn hình mẫu:** cột, chỉ tiêu và phần ký lấy từ một trang đăng lại Thông tư 99/2025/TT-BTC, vì hai máy chủ văn bản của Chính phủ không tải được tệp trong ngày làm. Chưa so từng mẫu với bản gốc. Kế toán trưởng cần đối chiếu trước khi dùng chính thức.
+**Nguồn hình mẫu:** Phụ lục I của bản gốc Thông tư 99/2025/TT-BTC, Công báo 1563+1564 ngày 16/11/2025, trang 58 đến 94. Đã so từng mẫu trong 12 mẫu với bản gốc: tiêu đề, cột, ký hiệu cột, dòng cộng, phần ký. Các chỗ khác nhau đã sửa theo bản gốc:
+
+- 03-VT: chỉ hai người ký, đại diện bộ phận có nhu cầu kiểm nghiệm và đại diện bộ phận cung cấp dịch vụ kiểm nghiệm.
+- 05-VT, 05-TSCĐ: tên là "Biên bản tổng hợp kiểm kê"; 05-VT gộp Thừa, Thiếu dưới Chênh lệch, người ký cuối là Trưởng ban/Chủ tịch Hội đồng kiểm kê; dòng cộng của 05-TSCĐ không cộng số lượng.
+- 01-LĐTL: Người lập bảng; cột 1 là ngạch bậc lương hoặc cấp bậc chức vụ; Số tiền và Ký nhận nằm dưới Kỳ II được lĩnh.
+- 01-TSCĐ: thêm dòng căn cứ quyết định, tên cột theo bản gốc.
+- 03-TT ghi Địa chỉ; giám đốc ở 02-VT, 03-TT, 04-TT, 05-VT, 01-LĐTL chỉ ký, họ tên, không ghi đóng dấu; 08a-TT, 01-TT, 02-TT sửa câu chữ.
+
+Chỗ phần mềm cố ý ghi khác bản gốc: góc trái in tên, mã số thuế, địa chỉ công ty theo mẫu in đã khai, chưa có dòng Bộ phận; bảng lương gộp BHXH, BHYT, BHTN ở cột 13; 05-VT có thêm dòng Kho; phiếu thu, chi có thêm mã số thuế. Mẫu cho phép doanh nghiệp tự thiết kế biểu mẫu chứng từ (ghi chú cuối mỗi mẫu).
 
 ## Các sổ S35, S36, S37, S51, S52
 
@@ -34,7 +42,7 @@ Mỗi mẫu có nút In và Xuất Excel; lưu PDF bằng hộp thoại in. Logo
 
 ## Điểm kế toán cần đối chiếu
 
-1. So tiêu đề cột, dòng, phần ký của 12 mẫu với bản gốc Phụ lục I.
+1. Các chỗ cố ý ghi khác bản gốc nêu ở đầu tài liệu có phù hợp với công ty không.
 2. 01-VT: Nợ, Có theo đúng bút toán của phần mềm, nên hàng về trước hóa đơn hiện tài khoản hàng về chưa có hóa đơn.
 3. 01-LĐTL: phần mềm chỉ nhận tổng thu nhập và các khoản trừ từ tệp lương, nên cột 1 đến 10 để trống. Muốn đủ cột thì tệp lương phải gửi thêm chi tiết.
 4. 05-VT: giá trị theo sổ là của đúng kho, đúng ngày; phiếu còn chưa tính giá thì để trống.
@@ -50,3 +58,4 @@ Các mẫu còn lại của Phụ lục I ngoài 12 mẫu ở bảng trên (ví 
 - E2E toàn bộ 209/209, trong đó 6 ca mới ở `tt99-forms.e2e.mjs` (in đủ 12 mẫu, tải Excel 7 mẫu, quyền xem lương).
 - PostgreSQL 16: 12/12 ca liên quan trên bản đã gộp PR 157. Bộ đầy đủ 969/969 đạt trước khi gộp PR 157, chưa chạy lại đầy đủ sau khi gộp, chờ CI.
 - Thử phông chữ rộng như máy CI: hàng tab vẫn nằm trên một dòng. Ca này một lần quá giờ chờ khi máy đang chạy song song bộ PostgreSQL, chạy riêng thì đạt.
+- Sau khi sửa theo bản gốc: frontend 377/377, lint 0, build đạt, E2E `tt99-forms` 6/6, `output` 9/9. Chỉ sửa giao diện nên không chạy lại test máy chủ.

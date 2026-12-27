@@ -24,7 +24,7 @@ test('01-TT, 02-TT: tiền thật vào ra, tài khoản Nợ, Có đúng bên, n
   assert.ok(text(f.tail).includes('(Liên gửi ra ngoài phải đóng dấu)'))
   const out = voucherForm(voucher({ voucherType: 'CP', number: 'PC01', status: 'Draft' }), data({ money: { ...inward, inward: false, currency: 'USD', currencyName: 'đô la Mỹ', foreignAmount: '10', amount: '250000', rate: '25000' } }))
   assert.equal(out.no, '02-TT'); assert.match(out.stamp!, /NHÁP, CHƯA GHI SỔ/); assert.deepEqual(titles(out), ['Giám đốc', 'Kế toán trưởng', 'Thủ quỹ', 'Người lập phiếu', 'Người nhận tiền'])
-  assert.ok(text(out.lines).includes('Số tiền: 10 USD')); assert.ok(text(out.tail).includes('+ Tỷ giá ngoại tệ: 25.000')); assert.ok(text(out.tail).includes('+ Số tiền quy đổi: 250.000 đồng'))
+  assert.ok(text(out.lines).includes('Số tiền: 10 USD')); assert.ok(text(out.tail).includes('+ Tỷ giá ngoại tệ (vàng bạc, đá quý): 25.000')); assert.ok(text(out.tail).includes('+ Số tiền quy đổi: 250.000 đồng'))
   // Bút toán đảo phiếu thu là tiền đi ra: in dạng phiếu kế toán. Báo Có ngân hàng không có mẫu riêng nên không ghi ký hiệu.
   const back = voucherForm(voucher({}), data({ money: { ...inward, inward: false } })); assert.equal(back.no, null); assert.ok(wide(back)); assert.match(text(back.after).join(), /Tiền thực chi: 980 đồng/)
   assert.equal(voucherForm(voucher({ voucherType: 'BR' }), data({ money: inward })).no, null)
@@ -66,10 +66,10 @@ test('08a-TT: số dư sổ quỹ trừ số kiểm kê; thừa, thiếu ghi đ�
 
 test('03-VT, 05-VT: kiểm nghiệm và kiểm kê kho; giá trị chưa biết để trống, không cộng thiếu', () => {
   const b = inspectionForm({ number: 'BB1', inspectionDate: '2026-03-05', inspector: 'Ban KN', conclusion: null, stockNumber: 'NK01', partnerName: 'NCC', lines: [{ stockLineNo: 1, itemCode: 'GO', itemName: 'Gỗ', unit: 'tấn', receivedQty: '10', acceptedQty: '9', rejectedQty: '1', note: null }] })
-  assert.equal(letters(b), 'A B C D E 1 2 3 F'); assert.deepEqual(b.tables[0].rows[0].slice(5, 8), ['10', '9', '1'])
+  assert.deepEqual(titles(b), ['Đại diện bộ phận có nhu cầu kiểm nghiệm', 'Đại diện bộ phận cung cấp dịch vụ kiểm nghiệm']); assert.equal(letters(b), 'A B C D E 1 2 3 F'); assert.deepEqual(b.tables[0].rows[0].slice(5, 8), ['10', '9', '1'])
   const row = { code: 'GO', name: 'Gỗ', unit: 'tấn', bookQty: '10', bookValue: '1000', actual: '10' }
   const f = stockCountForm({ warehouse: 'K1', date: '2026-03-31', rows: [row, { ...row, code: 'B', actual: '12' }, { ...row, code: 'C', actual: '7' }, { ...row, code: 'D', actual: null }] }, data())
-  assert.equal(letters(f), 'A B C D 1 2 3 4 5 6 7 8 9 10 11 12'); assert.ok(wide(f)); assert.equal(f.tables[0].totals![0][6], '4000')
+  assert.equal(letters(f), 'A B C D 1 2 3 4 5 6 7 8 9 10 11 12'); assert.deepEqual(f.tables[0].columns[9].group, ['Chênh lệch', 'Thừa']); assert.ok(wide(f)); assert.equal(f.tables[0].totals![0][6], '4000')
   assert.deepEqual(f.tables[0].rows.map(r => [r[7], r[8], r[9], r[11]]), [['10', '1000', null, null], ['12', null, '2', null], ['7', null, null, '3'], [null, null, null, null]])
   assert.equal(stockCountForm({ warehouse: 'K1', date: '2026-03-31', rows: [row, { ...row, bookValue: null }] }, data()).tables[0].totals![0][6], null)
 })
@@ -86,7 +86,7 @@ test('01-TSCĐ, 05-TSCĐ: tài sản không thấy là chênh lệch âm; giao n
   const line = { code: 'TS1', name: 'Máy', bookDepartment: 'Xưởng 1', result: 'Found' as const, actualDepartment: 'Xưởng 2', note: null, netBookValue: '60', originalCost: '100' }
   const f = assetCountForm({ number: 'KK1', countDate: '2026-12-31', note: null, status: 'Completed', lines: [line, { ...line, code: 'TS2', result: 'Missing', actualDepartment: null }] }, data())
   assert.equal(letters(f), 'A B C D E 1 2 3 4 5 6 7 8 9 F'); assert.ok(wide(f)); assert.equal(f.tables[0].rows[0][14], 'Đang ở Xưởng 2'); assert.deepEqual(f.tables[0].rows[1].slice(8), [null, null, null, '-1', '-100', '-60', 'Không thấy'])
-  assert.deepEqual(f.tables[0].totals![0].slice(5, 14), ['2', '200', '120', '1', '100', '60', '-1', '-100', '-60'])
+  assert.deepEqual(f.tables[0].totals![0].slice(5, 14), ['x', '200', '120', 'x', '100', '60', 'x', '-100', '-60'])
   const profile = { specs: 'MX5', origin: 'Đức', madeYear: 2024, capacity: null, handoverNo: 'BB7', handoverDate: null, suspendedOn: null, suspendReason: null, accessories: [{ name: 'Mô tơ', unit: 'cái', quantity: '2', value: null }] }
   const h = handoverForm({ start: '2026-02-01', giver: null, receiver: 'Xưởng 1', note: null, originalCost: '100', card: { code: 'TS1', name: 'Máy', inServiceDate: '2026-01-15', department: null, profile, costs: [], wear: [], disposalNumber: null, disposalDate: null, disposalReason: null } }, data())
   assert.equal(h.no, '01-TSCĐ'); assert.ok(wide(h)); assert.deepEqual(h.tables[0].rows[0].slice(1, 6), ['Máy, MX5', 'TS1', 'Đức', '2024', '2026']); assert.equal(h.tables[0].rows[0][11], '100'); assert.equal(h.tables[1].rows[0][1], 'Mô tơ')

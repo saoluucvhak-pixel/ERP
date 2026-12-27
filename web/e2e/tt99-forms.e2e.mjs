@@ -49,7 +49,7 @@ test('01-VT, 02-VT, 05-VT: phiếu nhập, xuất và biên bản kiểm kê kho
   const book = (await api('GET', `/stock/quantities?asOf=${today}&warehouseId=${await warehouse('K-AVG')}`)).find(r => r.itemCode === 'GOKEO').closingQty
   await box.fill(String(Number(book)).replace('.', ',')); await box.blur()
   const value = (await api('GET', `/reports/inventory-summary?from=${today}&to=${today}`)).find(r => r.warehouseCode === 'K-AVG' && r.itemCode === 'GOKEO').closingValue
-  const c = await print(page, page, 'In biên bản', '05-VT', 'BIÊN BẢN KIỂM KÊ'); has(c, Number(value).toLocaleString('vi-VN'), 'Phẩm chất'); assert.ok(c.sizes.every(([w, h]) => w > h), 'bảng 16 cột in ngang')
+  const c = await print(page, page, 'In biên bản', '05-VT', 'BIÊN BẢN TỔNG HỢP KIỂM KÊ'); has(c, Number(value).toLocaleString('vi-VN'), 'Phẩm chất'); assert.ok(c.sizes.every(([w, h]) => w > h), 'bảng 16 cột in ngang')
 })
 
 test('03-VT: biên bản kiểm nghiệm lấy số đạt, không đạt của phiếu', async () => {
@@ -115,6 +115,6 @@ test('01-TSCĐ, 05-TSCĐ: giao nhận và kiểm kê tài sản', async () => {
   const count = await api('POST', '/assets/counts', { date: today, note: null }, 'ktt')
   await api('PUT', `/assets/counts/${count.id}/lines`, count.lines.map(l => ({ assetId: l.assetId, ...(l.assetId === asset.id ? { result: 'Missing', note: 'Chưa rõ nguyên nhân' } : { result: 'Found' }) })), 'ktt')
   await page.getByRole('button', { name: 'Tải lại' }).click(); await page.getByRole('button', { name: new RegExp(count.number) }).click()
-  has(await print(page, page, 'In biên bản kiểm kê', '05-TSCĐ', 'BIÊN BẢN KIỂM KÊ'), code, 'Chưa rõ nguyên nhân', '-7.000.000')
+  has(await print(page, page, 'In biên bản kiểm kê', '05-TSCĐ', 'BIÊN BẢN TỔNG HỢP KIỂM KÊ'), code, 'Chưa rõ nguyên nhân', '-7.000.000')
   await api('POST', `/assets/counts/${count.id}/cancel`, { reason: 'Dữ liệu thử' }, 'ktt')
 })
