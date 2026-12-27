@@ -42,7 +42,7 @@ Chỉ mục trỏ theo màn nên lấy đúng phân hệ mới; thêm từ khóa
 | `npm run lint` | 0 lỗi, 0 cảnh báo |
 | `npm run build` | Đạt. Gói lớn nhất 217,9 kB, dưới ngưỡng 500 kB |
 | Gói `index` | 111,8 kB lên 119,8 kB (nén 37,6 kB) |
-| E2E, chia ba phần chạy song song | 173/173 đạt (trước đợt này 166, thêm 7 ca ở `v151.e2e.mjs`) |
+| E2E, chia ba phần chạy song song | 173/173 đạt (trước đợt này 166, thêm 7 ca ở `v152.e2e.mjs`) |
 
 - Gói `index` tăng 8 kB, chủ yếu vì ô tìm nằm trong `common.tsx`, tệp được tải ngay từ đầu.
 - Các ca E2E cũ chuyển sang gõ tìm rồi chọn (`pick`, `picked`, `openTab` trong `e2e/lib.mjs`); không bỏ ca nào, không nới kiểm tra số liệu. `v145` đổi danh sách tab của Hệ thống theo bố cục mới.
@@ -50,3 +50,5 @@ Chỉ mục trỏ theo màn nên lấy đúng phân hệ mới; thêm từ khóa
 - Chưa chạy test máy chủ tại chỗ vì không sửa mã máy chủ. Chưa thử trên dữ liệu thật.
 - Bảng nhập dòng chứng từ ở màn 1280 vẫn phải cuộn ngang khi có cột Mã LCTT.
 - CI trên GitHub bắt được hàng tab Bán hàng xuống hai dòng ở màn 1280 vì máy đó dùng phông rộng hơn. Đã thu chữ tab còn 13 px ở màn 901–1400 và cho ca E2E thử thêm một phông rộng.
+
+Sau khi hòa `main` có PR 149 (sổ nhật ký đặc biệt): hai ô chọn tài khoản của màn đó cũng chuyển sang ô tìm; 340/340 test giao diện, lint 0, gói `index` 122,9 kB, các ca E2E của hai đợt (9 ca) đạt. Tệp E2E của đợt này đổi tên thành `v152.e2e.mjs`. Bộ E2E đầy đủ và test máy chủ của bản đã hòa do GitHub chạy.

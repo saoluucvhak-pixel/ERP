@@ -116,6 +116,7 @@ test('P0-06: đổi chiều bảng kê GTGT thì không xuất được số li�
   assert.equal(await page.locator('td:has-text("FRESH06")').count(), 0)
 
   await goScreen(page, 'specialjournals')
+  await page.getByRole('button', { name: 'Đối chiếu bút toán trùng' }).click()
   let release; const held = new Promise(r => { release = r })
   await page.route('**/api/reports/special-journals**', async r => { await held; await r.continue() })
   const from = label(page, 'Từ ngày').locator('input'); const original = await from.inputValue()

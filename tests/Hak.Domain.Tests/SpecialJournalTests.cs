@@ -38,6 +38,30 @@ public class SpecialJournalTests
     }
 
     [Fact]
+    public void ReturnsAndReversals_StayInTheBookOfTheOriginal()
+    {
+        Assert.Equal([SpecialJournal.Purchases], Touch(VoucherTypes.General, (Ap, Side.Debit), (Inv, Side.Credit)));   // xuất trả người bán, đảo phiếu nhập
+        IReadOnlyList<SpecialJournal> Undo(string original, params (Guid, Side)[] lines) => SpecialJournals.Touched(VoucherTypes.Reversal, lines, Ctx, original);
+        Assert.Equal([SpecialJournal.Sales], Undo(VoucherTypes.SalesInvoice, (Rev, Side.Debit), (Ar, Side.Credit)));
+        Assert.Equal([SpecialJournal.Sales], Undo(VoucherTypes.General, (Rev, Side.Debit), (Ar, Side.Credit)));
+        Assert.Equal([SpecialJournal.Purchases], Undo(VoucherTypes.PurchaseInvoice, (Ap, Side.Debit), (Exp, Side.Credit)));
+        Assert.Empty(Undo(VoucherTypes.Closing, (Exp, Side.Debit), (Rev, Side.Credit)));                                // đảo kết chuyển không phải bán hàng
+        Assert.Equal([SpecialJournal.CashPayments], Undo(VoucherTypes.General, (Ar, Side.Debit), (Cash, Side.Credit)));  // đảo phiếu thu: tiền ra, ghi ở chi tiền
+    }
+
+    [Fact]
+    public void MoneyBook_RecordsOnlyWhatWasReceived()
+    {
+        Dictionary<Guid, decimal> Net(params (Guid, decimal)[] x) => x.ToDictionary(p => p.Item1, p => p.Item2);
+        Assert.Equal(Net((Ar, 90)), SpecialJournals.AgainstMoney(90, Net((Ar, 100), (Exp, -10))));                 // khách trả 90, phí 10 hạch toán riêng
+        Assert.Equal(Net((Rev, 100), (Ap, 10)), SpecialJournals.AgainstMoney(110, Net((Rev, 100), (Ap, 10))));      // không có dòng ngược chiều: giữ nguyên
+        var many = SpecialJournals.AgainstMoney(100, Net((Rev, 100), (Ap, 50), (Ar, 50), (Exp, -100)));             // nhiều tài khoản: chia theo tỷ lệ
+        Assert.Equal(Net((Rev, 50), (Ap, 25), (Ar, 25)), many);
+        var odd = SpecialJournals.AgainstMoney(100, Net((Rev, 50), (Ap, 50), (Ar, 50), (Exp, -50)));
+        Assert.Equal(100, odd.Values.Sum()); Assert.All(odd.Values, v => Assert.Equal(v, decimal.Truncate(v)));     // tiền đồng: không sinh số lẻ
+    }
+
+    [Fact]
     public void SinglePurposeEntries_AreNotDuplicates()
     {
         Assert.Equal([SpecialJournal.CashReceipts], Touch(VoucherTypes.General, (Cash, Side.Debit), (Ar, Side.Credit)));

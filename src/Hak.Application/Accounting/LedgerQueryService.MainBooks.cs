@@ -28,7 +28,7 @@ public sealed partial class LedgerQueryService
     public async Task<JournalBook> GeneralJournalAsync(SessionContext ctx, DateOnly from, DateOnly to)
     {
         ctx.Require(Permissions.ReportView);
-        var year = await BookYearAsync(ctx, from, to);
+        var year = await BookYearAsync(db, ctx, from, to);
         var reversed = await OpeningEntries.ReversalIdsAsync(db, ctx.CompanyId);
         var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, to);
         var carried = await SumBySideAsync(Movements(ctx, year.StartDate, from.AddDays(-1), reversed));
@@ -41,7 +41,7 @@ public sealed partial class LedgerQueryService
     public async Task<MainLedger> MainLedgerAsync(SessionContext ctx, Guid accountId, DateOnly from, DateOnly to)
     {
         ctx.Require(Permissions.ReportView);
-        var year = await BookYearAsync(ctx, from, to);
+        var year = await BookYearAsync(db, ctx, from, to);
         var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, to);
         if (!labels.TryGetValue(accountId, out var account)) throw new DomainException(ErrorCodes.AccountNotFound, "Tài khoản không tồn tại.");
         bool Under(Guid id) { var p = (Guid?)id; while (p is { } x && labels.TryGetValue(x, out var a)) { if (x == accountId) return true; p = a.ParentId; } return false; }
@@ -63,7 +63,7 @@ public sealed partial class LedgerQueryService
     }
 
     /// <summary>Sổ mở theo từng năm tài chính, vì số thứ tự dòng và số cộng mang sang đếm từ đầu năm.</summary>
-    private async Task<FiscalYear> BookYearAsync(SessionContext ctx, DateOnly from, DateOnly to)
+    internal static async Task<FiscalYear> BookYearAsync(Hak.Data.HakDbContext db, SessionContext ctx, DateOnly from, DateOnly to)
     {
         if (to < from) throw new DomainException(ErrorCodes.ValidationFailed, "Khoảng ngày không hợp lệ.");
         var year = await db.FiscalYears.AsNoTracking().FirstOrDefaultAsync(y => y.CompanyId == ctx.CompanyId && y.StartDate <= from && y.EndDate >= to);
