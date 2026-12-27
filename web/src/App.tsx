@@ -149,6 +149,7 @@ const SCREENS = [
 /** Màn hình "Việc cần làm" giữ nguyên: ô theo chu trình, mỗi ô một màn hình; bấm ô mở đúng tab trong phân hệ tương ứng. */
 const LAUNCHER = [
   // Đơn và hóa đơn bán thuộc chu trình doanh thu, đơn và hóa đơn mua thuộc chu trình cung ứng: hai ô riêng, mỗi ô mở đúng phân hệ và đúng chiều.
+  { key: 'contracts:Sales', screen: 'contracts', kind: 'Sales', group: 'Chu trình doanh thu', label: 'Hợp đồng bán' },
   { key: 'orders:Sales', screen: 'orders', kind: 'Sales', group: 'Chu trình doanh thu', label: 'Đơn bán hàng' },
   { key: 'revenue', group: 'Chu trình doanh thu', label: 'Bán hàng → Thu tiền' },
   { key: 'arap', group: 'Chu trình doanh thu', label: 'Công nợ phải thu / phải trả' },
@@ -159,6 +160,7 @@ const LAUNCHER = [
   { key: 'discounts:Sales', screen: 'discounts', kind: 'Sales', group: 'Chu trình doanh thu', label: 'Chiết khấu thương mại' },
   { key: 'paydiscount', group: 'Chu trình doanh thu', label: 'Chiết khấu thanh toán' },
   { key: 'salesforms', group: 'Chu trình doanh thu', label: 'Hàng đại lý, thẻ quầy hàng' },
+  { key: 'contracts:Purchase', screen: 'contracts', kind: 'Purchase', group: 'Chu trình cung ứng', label: 'Hợp đồng mua' },
   { key: 'orders:Purchase', screen: 'orders', kind: 'Purchase', group: 'Chu trình cung ứng', label: 'Đơn mua hàng' },
   { key: 'procurement', group: 'Chu trình cung ứng', label: 'Mua hàng → Thanh toán' },
   { key: 'trade:Purchase', screen: 'trade', kind: 'Purchase', group: 'Chu trình cung ứng', label: 'Hóa đơn mua hàng' },

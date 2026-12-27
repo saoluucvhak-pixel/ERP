@@ -24,6 +24,7 @@ public static class EInvoiceEndpoints
         api.MapGet("/documents", async (HttpContext http, EInvoiceDocStatus? status, bool? attention, EInvoiceIssueService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), status, attention == true)));
         api.MapGet("/documents/{id:guid}/messages", async (HttpContext http, Guid id, EInvoiceIssueService s) => Results.Ok(await s.MessagesAsync(await http.SessionAsync(), id)));
         api.MapPost("/invoices/{invoiceId:guid}/issue", async (HttpContext http, Guid invoiceId, long rowVersion, EInvoiceIssueService s) => Results.Ok(await s.IssueAsync(await http.SessionAsync(), invoiceId, rowVersion)));
+        api.MapGet("/linked", async (HttpContext http, string? ids, EInvoiceIssueService s) => Results.Ok(await s.LinkedAsync(await http.SessionAsync(), QueryLists.Ids(ids))));
         api.MapPost("/invoices/{invoiceId:guid}/register-external", async (HttpContext http, Guid invoiceId, RegisterExternalRequest r, EInvoiceIssueService s) => Results.Ok(await s.RegisterExternalAsync(await http.SessionAsync(), invoiceId, r.Reason)));
         api.MapPost("/invoices/{invoiceId:guid}/replacement", async (HttpContext http, Guid invoiceId, ReplacementRequest r, EInvoiceIssueService s) =>
         {

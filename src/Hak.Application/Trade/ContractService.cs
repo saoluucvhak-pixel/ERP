@@ -14,9 +14,14 @@ namespace Hak.Application.Trade;
 
 public sealed record ContractLineInput(Guid ItemId, decimal CommittedQty, decimal UnitPrice, decimal DiscountRate = 0, decimal TaxRate = 0, string? Notes = null);
 public sealed record ContractMilestoneInput(string Name, decimal? Percentage, decimal DueAmount, DateOnly DueDate);
+/// <summary>
+/// Nội dung hợp đồng khi lập hoặc sửa dự thảo. Loại tiền, tỷ giá, tiền thuế, ngày ký để trống (null) nghĩa là KHÔNG ĐỔI khi sửa,
+/// và lấy mặc định (VND, 1, 0, chưa ký) khi lập mới; muốn xóa ngày ký đã có thì gửi <paramref name="ClearSignedDate"/>.
+/// Nhờ vậy bản gửi thiếu trường (màn hình cũ, tích hợp) không ghi đè số đã có về mặc định.
+/// </summary>
 public sealed record ContractInput(InvoiceKind Kind, string Name, ContractCategory Category, Guid PartnerId, DateOnly EffectiveDate, DateOnly ExpirationDate,
-    IReadOnlyList<ContractLineInput> Lines, DateOnly? SignedDate = null, string Currency = "VND", decimal ExchangeRate = 1, string? PaymentTerms = null,
-    decimal? TotalAmount = null, decimal TaxAmount = 0, IReadOnlyList<ContractMilestoneInput>? Milestones = null);
+    IReadOnlyList<ContractLineInput> Lines, DateOnly? SignedDate = null, string? Currency = null, decimal? ExchangeRate = null, string? PaymentTerms = null,
+    decimal? TotalAmount = null, decimal? TaxAmount = null, IReadOnlyList<ContractMilestoneInput>? Milestones = null, bool ClearSignedDate = false);
 public sealed record ContractLineChange(Guid ItemId, decimal QtyDelta);
 
 public sealed record ContractLineView(Guid Id, int LineNo, Guid ItemId, string ItemCode, string ItemName, string Unit, decimal CommittedQty, decimal UnitPrice, decimal DiscountRate, decimal TaxRate,
@@ -61,19 +66,23 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
         });
     }
 
-    /// <summary>Sửa nội dung khi còn Nháp; mỗi lần sửa tăng số phiên bản.</summary>
-    public async Task<Contract> UpdateAsync(SessionContext ctx, Guid id, ContractInput input)
+    /// <summary>Sửa nội dung khi còn Nháp; mỗi lần sửa tăng số phiên bản. <paramref name="expectedVersion"/>: phiên bản người sửa đã mở; người khác lưu trước thì từ chối.</summary>
+    public async Task<Contract> UpdateAsync(SessionContext ctx, Guid id, ContractInput input, int? expectedVersion = null)
     {
         ctx.Require(Permissions.InvoiceDocument);
         return await db.InTransactionAsync(async () =>
         {
             var c = await LoadAsync(ctx, id);
+            if (expectedVersion is { } ev && c.Version != ev)
+                throw new DomainException(ErrorCodes.ConcurrencyConflict, $"Hợp đồng {c.Code} vừa được người khác lưu (phiên bản {c.Version}, bạn đang sửa phiên bản {ev}). Tải lại rồi sửa tiếp.");
             if (c.Status != ContractStatus.Draft) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hợp đồng {c.Code} đã gửi duyệt; chỉnh sửa bằng phụ lục.");
             if (input.Kind != c.Kind) throw new DomainException(ErrorCodes.ValidationFailed, "Không đổi loại hợp đồng mua / bán.");
             foreach (var l in c.Lines.ToList()) db.ContractLines.Remove(l);
             foreach (var m in c.Milestones.ToList()) db.ContractMilestones.Remove(m);
             c.Lines.Clear(); c.Milestones.Clear();
             await ApplyAsync(ctx, c, input);
+            // Dòng, mốc mới có khóa Guid đặt sẵn: chỉ gắn vào danh sách thì EF coi là bản ghi cũ và cập nhật (0 dòng → báo xung đột), nên phải khai là thêm mới.
+            db.ContractLines.AddRange(c.Lines); db.ContractMilestones.AddRange(c.Milestones);
             c.Version++; c.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "contract.update", "contract", c.Id.ToString(), new { c.Code, c.Version, c.TotalAmount }, c.RowVersion);
             await db.SaveChangesAsync();
@@ -323,12 +332,20 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
     {
         if (string.IsNullOrWhiteSpace(input.Name)) throw new DomainException(ErrorCodes.ValidationFailed, "Tên hợp đồng bắt buộc.");
         if (input.ExpirationDate < input.EffectiveDate) throw new DomainException(ErrorCodes.ValidationFailed, "Ngày hết hạn không được trước ngày hiệu lực.");
-        if (input.ExchangeRate <= 0) throw new DomainException(ErrorCodes.ValidationFailed, "Tỷ giá phải lớn hơn 0.");
+        // Bỏ trống = giữ số đang có (sửa) hoặc mặc định (lập mới); xem ContractInput.
+        var currency = string.IsNullOrWhiteSpace(input.Currency) ? (c.Currency is { Length: > 0 } had ? had : "VND") : input.Currency.Trim().ToUpperInvariant();
+        if (input.ExchangeRate is null && currency != "VND" && currency != c.Currency) throw new DomainException(ErrorCodes.ValidationFailed, $"Hợp đồng bằng {currency}: nhập tỷ giá.");
+        var rate = input.ExchangeRate ?? (currency == c.Currency ? c.ExchangeRate : 1);
+        var taxAmount = input.TaxAmount ?? c.TaxAmount;
+        if (rate <= 0 || !MoneyMath.HasAtMostDecimals(rate, MoneyMath.StorageScale)) throw new DomainException(ErrorCodes.ValidationFailed, $"Tỷ giá phải lớn hơn 0, tối đa {MoneyMath.StorageScale} chữ số lẻ.");
+        if (currency == "VND" && rate != 1) throw new DomainException(ErrorCodes.ValidationFailed, "Hợp đồng bằng VND thì tỷ giá là 1.");
+        if (!MoneyMath.HasAtMostDecimals(taxAmount, MoneyMath.StorageScale)) throw new DomainException(ErrorCodes.ValidationFailed, $"Tiền thuế tối đa {MoneyMath.StorageScale} chữ số lẻ.");
+        if (input.SignedDate is { } sd && sd > input.ExpirationDate) throw new DomainException(ErrorCodes.ValidationFailed, "Ngày ký không được sau ngày hết hạn.");
         var partner = await db.BusinessPartners.AsNoTracking().FirstOrDefaultAsync(p => p.Id == input.PartnerId && p.CompanyId == ctx.CompanyId)
                       ?? throw new DomainException(ErrorCodes.PartnerWrongCompany, "Đối tượng không thuộc công ty.");
         var need = input.Kind == InvoiceKind.Sales ? PartnerRoles.Customer : PartnerRoles.Supplier;
         if (!partner.Roles.HasFlag(need)) throw new DomainException(ErrorCodes.ValidationFailed, $"Đối tượng {partner.Code} không phải {(need == PartnerRoles.Customer ? "khách hàng" : "nhà cung cấp")}.");
-        if (!await db.Currencies.AnyAsync(x => x.Code == input.Currency)) throw new DomainException(ErrorCodes.ValidationFailed, $"Đồng tiền {input.Currency} chưa khai báo.");
+        if (!await db.Currencies.AnyAsync(x => x.Code == currency)) throw new DomainException(ErrorCodes.ValidationFailed, $"Đồng tiền {currency} chưa khai báo.");
         var ids = input.Lines.Select(l => l.ItemId).ToList();
         if (ids.Distinct().Count() != ids.Count) throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi vật tư chỉ một dòng trong hợp đồng.");
         var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId && ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
@@ -343,10 +360,10 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
             c.Lines.Add(new ContractLine { Id = Ids.New(), ContractId = c.Id, CompanyId = ctx.CompanyId, LineNo = n, ItemId = l.ItemId, CommittedQty = l.CommittedQty, UnitPrice = l.UnitPrice,
                 DiscountRate = l.DiscountRate, TaxRate = l.TaxRate, Notes = string.IsNullOrWhiteSpace(l.Notes) ? null : l.Notes.Trim() });
         }
-        c.Name = input.Name.Trim(); c.Category = input.Category; c.PartnerId = input.PartnerId; c.Currency = input.Currency; c.ExchangeRate = input.ExchangeRate;
-        c.SignedDate = input.SignedDate; c.EffectiveDate = input.EffectiveDate; c.ExpirationDate = input.ExpirationDate;
+        c.Name = input.Name.Trim(); c.Category = input.Category; c.PartnerId = input.PartnerId; c.Currency = currency; c.ExchangeRate = rate;
+        c.SignedDate = input.ClearSignedDate ? null : input.SignedDate ?? c.SignedDate; c.EffectiveDate = input.EffectiveDate; c.ExpirationDate = input.ExpirationDate;
         c.PaymentTerms = string.IsNullOrWhiteSpace(input.PaymentTerms) ? null : input.PaymentTerms.Trim();
-        c.TaxAmount = input.TaxAmount;
+        c.TaxAmount = taxAmount;
         c.TotalAmount = input.Category == ContractCategory.Value ? input.TotalAmount ?? throw new DomainException(ErrorCodes.ValidationFailed, "Hợp đồng khung giá trị phải khai tổng giá trị.") : c.Lines.Sum(l => l.CommittedAmount);
         if (c.TotalAmount < 0 || c.TaxAmount < 0) throw new DomainException(ErrorCodes.ValidationFailed, "Giá trị hợp đồng không được âm.");
         var ms = input.Milestones ?? [];
@@ -394,6 +411,24 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
 /// <summary>Kiểm soát đơn kế thừa hợp đồng (giai đoạn 3–4): hợp đồng đang hiệu lực, chưa hết hạn, đúng đối tác và loại, vật tư có trong hợp đồng, không vượt số lượng / giá trị cam kết còn lại.</summary>
 public static class ContractControl
 {
+    /// <summary>
+    /// Đơn kế thừa phải cùng loại tiền với hợp đồng (VND để trống hay ghi VND đều là VND): chưa có quy tắc quy đổi giữa hai loại tiền nên chặn, không tự đổi.
+    /// Giá trên hợp đồng đã là giá sau chiết khấu (<see cref="ContractLine.NetPrice"/>), nên dòng đơn của vật tư có chiết khấu trong hợp đồng không được giảm thêm lần nữa.
+    /// </summary>
+    public static void RequireSameTerms(Contract c, string? orderCurrency, IReadOnlyList<OrderLineInput> lines)
+    {
+        static string Of(string? cur) => string.IsNullOrWhiteSpace(cur) ? "VND" : cur.Trim().ToUpperInvariant();
+        if (Of(c.Currency) != Of(orderCurrency))
+            throw new DomainException(ErrorCodes.ValidationFailed, $"Hợp đồng {c.Code} bằng {Of(c.Currency)}, đơn đang ghi {Of(orderCurrency)}. Chưa có quy tắc quy đổi giữa hai loại tiền nên chưa lưu được; chọn đúng loại tiền của hợp đồng.");
+        var n = 0;
+        foreach (var l in lines)
+        {
+            n++;
+            if (l.DiscountPercent is > 0 && c.Lines.FirstOrDefault(x => x.ItemId == l.ItemId) is { DiscountRate: > 0 } term)
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: giá trong hợp đồng {c.Code} đã trừ chiết khấu {term.DiscountRate.Vn()}%, không giảm thêm trên đơn. Bỏ chiết khấu của dòng này.");
+        }
+    }
+
     public static async Task ValidateCallOffAsync(HakDbContext db, Guid companyId, Guid contractId, InvoiceKind kind, Guid partnerId, DateOnly orderDate, IReadOnlyList<OrderLineInput> lines, Guid? excludeOrderId = null)
     {
         var c = await db.Contracts.AsNoTracking().Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == contractId && x.CompanyId == companyId)

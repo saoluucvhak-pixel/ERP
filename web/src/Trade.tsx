@@ -10,6 +10,7 @@ import { confirmDiscard, useDraftGuard, useUnsavedWhenChanged } from './unsaved'
 import { invoiceEditLines, type Editing, type SavedInvoiceLine } from './draftedit'
 import { useListIntent, useOpenTarget, useSourceRef, focusRowProps } from './opentarget'
 import { usePermission } from './perms'
+import { useCurrencies } from './currencies'
 import { changeSource, dropForeignSources, emptyLine, lineInput, pastedLines, sourceCandidates, sourceCode, type Candidate, type InvoiceSource, type LineDraft, type ServiceSource } from './invoiceLines'
 import { addMoney, formatDate, formatMoney, optionalDays, parseMoney, parseRate, today } from './money'
 import { Who } from './approval'
@@ -36,12 +37,16 @@ interface ReplacementAllocation { originalAllocationId: string; currency: string
 
 const blankHead = () => ({ partnerId: '', series: '', no: '', invoiceDate: today(), postingDate: today(), dueDate: '', currency: '', rate: '', description: '', discPct: '', discDays: '' })
 const AWAIT = 'CHO-PHAT-HANH'   // ký hiệu tạm của hóa đơn chờ nhà cung cấp cấp số
+/** Hóa đơn có thể ghi nhận "đã phát hành bên ngoài": hóa đơn bán thường đã ghi sổ, có ký hiệu và số thật. Máy chủ kiểm lại cùng điều kiện và quyền. */
+const externalCandidate = (i: { kind: string; status: string; purpose: string; invoiceSeries: string; invoiceNo: string }) =>
+  i.kind === 'Sales' && i.status === 'Posted' && i.purpose === 'Normal' && !!i.invoiceSeries.trim() && !!i.invoiceNo.trim() && !i.invoiceSeries.startsWith(AWAIT)
 
 const STATUS_VI: Record<string, string> = { Draft: 'Nháp', Posted: 'Đã ghi sổ', Reversed: 'Đã đảo', Cancelled: 'Đã hủy' }
 const PURPOSE_VI: Record<string, string> = { Return: 'trả hàng', Discount: 'giảm giá', Increase: 'điều chỉnh tăng' }
 
 /** Hóa đơn mua / bán. Dăm gỗ: đơn giá theo BDMT (lấy từ kết quả đo / chứng thư của dòng phiếu kho); giá vốn vẫn tính theo MT. */
 export function TradeView() {
+  const currencies = useCurrencies()   // danh mục loại tiền của phần mềm, không viết cứng
   const { accounts, partners } = useCatalog()
   const [kind] = useState<'Purchase' | 'Sales'>(() => navStore.kind ?? 'Sales')   // chiều do phân hệ đang mở quyết định
   const [candidates, setCandidates] = useState<Candidate[]>([])
@@ -53,6 +58,7 @@ export function TradeView() {
   const form = useRef<HTMLDivElement>(null)
   const [notes, setNotes] = useState<Record<number, string>>({})   // vì sao một trường của dòng không điền được từ nguồn
   const canOverride = usePermission('invoice.partner_override')
+  const mayIssue = usePermission('einvoice.issue'), mayPost = usePermission('voucher.post'), canRegister = mayIssue && mayPost
   const [override, setOverride] = useState(false)
   const [overrideReason, setOverrideReason] = useState('')
   const [info, setInfo] = useState('')
@@ -116,6 +122,32 @@ export function TradeView() {
     if (kept.length < lines.length && !await askConfirm('Đổi đối tượng?', `Đổi đối tượng sẽ bỏ ${lines.length - kept.length} dòng lấy từ phiếu của đối tượng khác.`, 'Đổi đối tượng', true)) return
     if (kept.length < lines.length) { setLines(kept.length ? kept : [emptyLine()]); setNotes({}) }
     setHead(h => ({ ...h, partnerId }))
+  }
+  // Hóa đơn bán đã ghi sổ nào đã có bản ghi hóa đơn điện tử: chỉ hỏi máy chủ cho các dòng đang hiện, mỗi lần tối đa 200.
+  const [linked, setLinked] = useState<Record<string, boolean>>({})
+  const askLinked = useMemo(() => (canRegister ? invoices.rows.filter(externalCandidate).map(i => i.id).filter(id => !(id in linked)) : []), [canRegister, invoices.rows, linked])
+  useEffect(() => {
+    if (askLinked.length === 0) return
+    let live = true
+    const parts = Array.from({ length: Math.ceil(askLinked.length / 200) }, (_, k) => askLinked.slice(k * 200, k * 200 + 200))
+    Promise.all(parts.map(p => get<string[]>(`/einvoice/linked?ids=${p.join(',')}`))).then(found => {
+      if (!live) return
+      const has = new Set(found.flat())
+      setLinked(m => ({ ...m, ...Object.fromEntries(askLinked.map(id => [id, has.has(id)])) }))
+    }).catch(() => { /* không biết thì không hiện nút */ })
+    return () => { live = false }
+  }, [askLinked])
+  /** Ghi nhận hóa đơn đã phát hành trên hệ thống khác: xác nhận ký hiệu, số đang ghi trên hóa đơn và chứng cứ. Không gọi phát hành, không ghi sổ lại. */
+  const registerExternal = async (i: Invoice) => {
+    const evidence = await askText(`Ghi nhận hóa đơn ${i.invoiceSeries}/${i.invoiceNo} (${i.number}) đã phát hành bên ngoài phần mềm`, '', {
+      note: 'Kiểm tra ký hiệu và số trên đây đúng với hóa đơn đã phát hành. Ghi nguồn và mã tra cứu làm chứng cứ (ít nhất 10 ký tự). Phần mềm không phát hành lại và không ghi sổ lại hóa đơn này.' })
+    if (!evidence) return
+    if (evidence.trim().length < 10) { setError(new Error('Chứng cứ cần ít nhất 10 ký tự: nguồn, mã tra cứu…')); return }
+    run(async () => {
+      await post(`/einvoice/invoices/${i.id}/register-external`, { reason: evidence.trim() })
+      setLinked(m => ({ ...m, [i.id]: true }))
+      setInfo(`Đã ghi nhận ${i.invoiceSeries}/${i.invoiceNo} đã phát hành bên ngoài. Theo dõi ở màn Hóa đơn điện tử.`)
+    })
   }
   const pickCurrency = (currency: string) => {
     // Đơn giá đã điền từ đơn hàng theo loại tiền cũ không dùng được cho loại tiền mới.
@@ -233,7 +265,7 @@ export function TradeView() {
           <label>Hạn thanh toán<input type="date" value={head.dueDate} onChange={e => setHead(h => ({ ...h, dueDate: e.target.value }))} /></label>
           <label title="Chiết khấu thanh toán: giảm P% tiền hàng nếu trả đủ trong N ngày kể từ ngày hóa đơn. Để trống thì lấy theo điều khoản của đối tượng.">CK thanh toán %<QtyInput className="num" size={5} value={head.discPct} onChange={e => setHead(h => ({ ...h, discPct: e.target.value }))} placeholder="vd 2" /></label>
           <label>trong (ngày)<input className="num" size={4} inputMode="numeric" value={head.discDays} onChange={e => setHead(h => ({ ...h, discDays: e.target.value }))} placeholder="vd 10" /></label>
-          <label>Nguyên tệ<select value={head.currency} onChange={e => pickCurrency(e.target.value)}><option value="">VND</option><option>USD</option><option>EUR</option><option>CNY</option><option>JPY</option></select></label>
+          <label>Nguyên tệ<select aria-label="Nguyên tệ" value={head.currency} onChange={e => pickCurrency(e.target.value)}><option value="">VND</option>{head.currency && !currencies.some(c => c.code === head.currency) && <option>{head.currency}</option>}{currencies.filter(c => c.code !== 'VND').map(c => <option key={c.code}>{c.code}</option>)}</select></label>
           {head.currency && <label>Tỷ giá<QtyInput className="num" value={head.rate} onChange={e => setHead(h => ({ ...h, rate: e.target.value }))} /></label>}
           <label style={{ flex: 1, minWidth: 200 }}>Diễn giải<input value={head.description} onChange={e => setHead(h => ({ ...h, description: e.target.value }))} /></label>
         </div>
@@ -325,6 +357,7 @@ export function TradeView() {
                   await post(`/invoices/${i.id}/post?rowVersion=${i.rowVersion}&acknowledgePriceDifferences=${warnings.length > 0}${advances}`)
                 }, `Đã ghi sổ ${i.number}.`, 'voucher.post')}>Ghi sổ</button>}
                 {i.status === 'Draft' && <button className="danger" onClick={async () => { const reason = await askText('Lý do hủy:'); if (reason) act(() => post(`/invoices/${i.id}/cancel?rowVersion=${i.rowVersion}`, { reason }), `Đã hủy ${i.number}.`) }}>Hủy</button>}
+                {canRegister && externalCandidate(i) && linked[i.id] === false && <button disabled={busy} title="Hóa đơn này đã phát hành trên hệ thống hóa đơn điện tử khác: ghi nhận để làm gốc cho điều chỉnh, thay thế. Không phát hành lại, không ghi sổ lại." onClick={() => registerExternal(i)}>Ghi nhận đã phát hành bên ngoài</button>}
                 {i.status === 'Posted' && i.purpose === 'Normal' && <button onClick={() => setAdjusting(i)}>Điều chỉnh</button>}
                 {i.status === 'Posted' && i.purpose === 'Normal' && kind === 'Sales' && einv && <button onClick={() => setReplacing({ inv: i, reason: '', prices: {} })}>Thay thế</button>}
                 {i.status === 'Posted' && <button className="danger" onClick={async () => {

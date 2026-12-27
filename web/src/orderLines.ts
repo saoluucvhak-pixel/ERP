@@ -2,13 +2,20 @@
 import { fill, unfill } from './autofill.ts'
 import { addMoney, formatMoney, parseMoney } from './money.ts'
 
-export interface OrderLineDraft { itemId: string; qty: string; basis: 'Quantity' | 'Bdmt'; price: string; vat: string; auto?: Partial<Record<'qty' | 'price' | 'vat', string>> }
-export interface ContractTerm { itemId: string; itemCode: string; itemName: string; unit: string; netPrice: string; taxRate: string; remainingQty: string }
+/** `disc`: chiết khấu thương mại % trên dòng đơn (trống là không giảm). */
+export interface OrderLineDraft { itemId: string; qty: string; basis: 'Quantity' | 'Bdmt'; price: string; vat: string; disc?: string; auto?: Partial<Record<'qty' | 'price' | 'vat', string>> }
+export interface ContractTerm { itemId: string; itemCode: string; itemName: string; unit: string; netPrice: string; taxRate: string; remainingQty: string; discountRate?: string }
+/** Hợp đồng đã chọn trên đơn, phần dùng để kiểm trước khi lưu. */
+export interface ContractHead { code: string; currency: string; effectiveDate: string; expirationDate: string }
+/** Giá hợp đồng của vật tư này đã trừ chiết khấu: dòng đơn không được giảm thêm. */
+export const termDiscounted = (t: ContractTerm | undefined) => !!t?.discountRate && t.discountRate !== '0'
+/** Loại tiền của đơn theo hợp đồng: đơn ghi VND là để trống. */
+export const orderCurrencyOf = (contractCurrency: string | null | undefined): string | null => (!contractCurrency || contractCurrency === 'VND' ? null : contractCurrency)
 const nonPositive = (v: string) => v === '0' || v.startsWith('-')
 
 /** Chọn vật tư theo điều khoản hợp đồng: giá sau chiết khấu, thuế suất. Hợp đồng ghi thuế 0 không phân biệt được 0% với chưa khai, nên để trống cho người lập quyết định. */
 export function applyTerm(line: OrderLineDraft, itemId: string, terms: ContractTerm[]): OrderLineDraft {
-  const t = terms.find(x => x.itemId === itemId), base = { ...unfill(line), itemId }
+  const t = terms.find(x => x.itemId === itemId), base = { ...unfill(line), itemId, ...(termDiscounted(t) ? { disc: '' } : {}) }
   return t ? fill(base, { price: formatMoney(t.netPrice), vat: t.taxRate === '0' ? '' : t.taxRate.replace('.', ',') }) : base
 }
 export const unlinkContract = (lines: OrderLineDraft[]): OrderLineDraft[] => lines.map(unfill)
@@ -26,4 +33,16 @@ export function contractProblem(lines: OrderLineDraft[], terms: ContractTerm[]):
     if (addMoney([t.remainingQty, '-' + sum]).startsWith('-')) return `${t.itemCode}: đặt ${formatMoney(sum)} ${t.unit}, hợp đồng chỉ còn ${formatMoney(t.remainingQty)}.`
   }
   return null
+}
+
+/**
+ * Lý do chưa lưu được đơn kế thừa hợp đồng (null = được): loại tiền khác hợp đồng, ngày đơn ngoài hiệu lực, giảm giá lần hai trên giá đã trừ chiết khấu.
+ * Máy chủ kiểm lại cùng các điều kiện này khi lưu.
+ */
+export function contractTermsProblem(c: ContractHead, orderCurrency: string | null, orderDate: string, lines: OrderLineDraft[], terms: ContractTerm[]): string | null {
+  const cur = (x: string | null | undefined) => x || 'VND'
+  if (cur(c.currency) !== cur(orderCurrency)) return `Hợp đồng ${c.code} bằng ${cur(c.currency)}, đơn đang ghi ${cur(orderCurrency)}. Chọn đúng loại tiền của hợp đồng.`
+  if (orderDate < c.effectiveDate || orderDate > c.expirationDate) return `Ngày đơn nằm ngoài hiệu lực hợp đồng ${c.code}. Sửa ngày đơn hoặc lập phụ lục gia hạn hợp đồng.`
+  const i = lines.findIndex(l => l.disc?.trim() && termDiscounted(terms.find(t => t.itemId === l.itemId)))
+  return i >= 0 ? `Dòng ${i + 1}: giá hợp đồng đã trừ chiết khấu, không giảm thêm trên đơn. Bỏ chiết khấu của dòng này.` : null
 }
