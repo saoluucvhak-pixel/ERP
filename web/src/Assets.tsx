@@ -23,6 +23,7 @@ import { QtyInput } from './QtyInput'
 import { MoneyInput } from './MoneyInput'
 import { confirmDiscard, confirmLeave, useUnsavedWhenChanged } from './unsaved'
 import { useFresh } from './fresh'
+import { candidateView, pickedFrom } from './costcandidates'
 import { Who } from './approval'
 import { intentTab, wantsNew } from './opentarget'
 
@@ -238,7 +239,9 @@ function NewAsset({ accounts, groups, request, kind, onDone }: { request?: CardR
     takenOver: false, openingAccumulated: '0', remainingLifeMonths: '', scheduleStartDate: '',
   })
   const [alloc, setAlloc] = useState<AllocationDraft>({ kind: kind === 'FixedAsset' ? '' : kind, quantity: '', quantityUnit: '', contractRef: '', supplierId: '' })
-  const [candidates, setCandidates] = useState<Candidate[]>([])
+  // Bút toán nguồn nguyên giá gắn với đúng tài khoản đang chọn: đổi tài khoản thì danh sách cũ mất ngay, phản hồi cũ về muộn bị bỏ (cả khi lỗi).
+  const { value: candidates, load: loadCandidates } = useFresh<Candidate[]>(f.assetAccountId)
+  const [candidateError, setCandidateError] = useState<{ accountId: string; message: string } | null>(null)
   const [picked, setPicked] = useState<Record<string, string>>({})
   const { busy, error, run } = useAction()
   const prepaid = kind === 'Prepaid'
@@ -263,16 +266,24 @@ function NewAsset({ accounts, groups, request, kind, onDone }: { request?: CardR
           expenseAccountId: idOf('ASSET_EXPENSE_DEFAULT') || x.expenseAccountId })
   }, [defaults, accounts, f.class])
 
+  const fetchCandidates = useCallback(() => {
+    const accountId = f.assetAccountId
+    setCandidateError(null)
+    if (!accountId) return
+    loadCandidates(() => get<Candidate[]>(`/assets/cost-candidates?accountId=${accountId}`))
+      .catch(e => setCandidateError({ accountId, message: e instanceof Error ? e.message : String(e) }))
+  }, [f.assetAccountId, loadCandidates])
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- đổi tài khoản thì xóa lựa chọn và tải lại khoản chi phí ứng viên
     setPicked({})
-    if (!f.assetAccountId) { setCandidates([]); return }
-    get<Candidate[]>(`/assets/cost-candidates?accountId=${f.assetAccountId}`).then(setCandidates).catch(() => setCandidates([]))
-  }, [f.assetAccountId])
+    fetchCandidates()
+  }, [fetchCandidates])
+  const failed = candidateError !== null && candidateError.accountId === f.assetAccountId
+  const view = candidateView(f.assetAccountId, candidates, failed)
 
   const submit = () => run(async () => {
     const money = (s: string, label: string) => { const m = parseMoney(s); if (m == null) throw new Error(`${label} không hợp lệ.`); return m }
-    const costSources = Object.entries(picked).map(([journalLineId, amount]) => ({ journalLineId, amount: money(amount, 'Số tiền gán') }))
+    const costSources = pickedFrom(picked, candidates).map(([journalLineId, amount]) => ({ journalLineId, amount: money(amount, 'Số tiền gán') }))
     if (costSources.length === 0) throw new Error('Chọn ít nhất một bút toán hình thành nguyên giá.')
     // Từ đề nghị: lập thẻ và gắn vào đề nghị là một lệnh ở máy chủ.
     const a = await post<{ id: string; code: string }>(request ? `/assets/requests/${request.id}/asset` : '/assets', {
@@ -342,9 +353,11 @@ function NewAsset({ accounts, groups, request, kind, onDone }: { request?: CardR
         </>}
       </div>
       <h4>{prepaid ? 'Bút toán ghi nhận chi phí trả trước (phát sinh Nợ tài khoản trên, đã ghi sổ)' : 'Bút toán hình thành nguyên giá (phát sinh Nợ TK tài sản, đã ghi sổ)'}</h4>
-      {f.assetAccountId && candidates.length === 0 && <p className="muted">Không có bút toán nào còn chưa gán trên tài khoản này.{prepaid && ' Ghi sổ hóa đơn hoặc phiếu chi vào bên Nợ tài khoản này trước, rồi lập thẻ.'}</p>}
-      {candidates.length > 0 && <div className="scroll"><table className="grid"><thead><tr><th></th><th>Chứng từ</th><th>Ngày</th><th>Diễn giải</th><th className="num">Số tiền</th><th className="num">Đã gán</th><th className="num">Gán cho thẻ này</th></tr></thead>
-        <tbody>{candidates.map(c => <tr key={c.journalLineId}>
+      {view === 'loading' && <p className="muted">Đang tải bút toán của tài khoản này…</p>}
+      {view === 'error' && <div className="msg error" role="alert">Chưa tải được bút toán của tài khoản này: {candidateError?.message} <button disabled={busy} onClick={fetchCandidates}>Thử lại</button></div>}
+      {view === 'empty' && <p className="muted">Không có bút toán nào còn chưa gán trên tài khoản này.{prepaid && ' Ghi sổ hóa đơn hoặc phiếu chi vào bên Nợ tài khoản này trước, rồi lập thẻ.'}</p>}
+      {view === 'list' && <div className="scroll"><table className="grid"><thead><tr><th></th><th>Chứng từ</th><th>Ngày</th><th>Diễn giải</th><th className="num">Số tiền</th><th className="num">Đã gán</th><th className="num">Gán cho thẻ này</th></tr></thead>
+        <tbody>{(candidates ?? []).map(c => <tr key={c.journalLineId}>
           <td><input type="checkbox" aria-label={`Chọn ${c.voucherNumber}`} checked={c.journalLineId in picked} onChange={e => setPicked(p => {
             const n = { ...p }; if (e.target.checked) n[c.journalLineId] = remaining(c); else delete n[c.journalLineId]; return n })} /></td>
           <td>{c.voucherNumber}</td><td>{formatDate(c.postingDate)}</td><td>{c.description}</td><td className="num">{formatMoney(c.lineAmount)}</td><td className="num">{formatMoney(c.assigned)}</td>
