@@ -40,16 +40,20 @@ Danh sách, xem, lập, chốt, hủy, danh mục nhân viên của các mẫu l
 
 Gói lương JSON cũ vẫn nhập được. Trường `details` của từng nhân viên là tùy chọn, chỉ để in đủ cột, không đổi bút toán lương.
 
-## Chưa làm, chờ kế toán trưởng quyết
+## Hạch toán làm ở đợt sau
 
 Căn cứ đọc ở bản gốc Thông tư 99, phần tài khoản 157, 412, 511.
 
-**Đánh giá lại tài sản (04-TSCĐ).** Tài khoản 412 chỉ dùng khi có quyết định của Nhà nước hoặc trường hợp khác theo pháp luật. Đưa tài sản đi góp vốn hay tổ chức lại doanh nghiệp thì chênh lệch vào 711 hoặc 811. Vì vậy nếu lập bút toán thì phải hỏi lý do đánh giá lại, không mặc định 412.
+Kế toán trưởng chốt 27/12/2026: phần mềm lập chứng từ nháp, người có quyền duyệt rồi mới ghi sổ.
 
-**Hàng đại lý, ký gửi (01-BH).** Bên giao: xuất kho Nợ 157 / Có 155, 156; khi đại lý báo đã bán thì ghi doanh thu và giá vốn Nợ 632 / Có 157; hoa hồng Nợ 641. Bên nhận: hàng nhận chỉ theo dõi và thuyết minh; tiền bán ghi Có 331, hoa hồng Nợ 331 / Có 511. Số trên bảng 01-BH chưa sinh các bút toán này.
+**Đánh giá lại tài sản (04-TSCĐ): hỏi lý do rồi lập nháp.** Tài khoản 412 chỉ dùng khi có quyết định của Nhà nước hoặc trường hợp khác theo pháp luật. Đưa tài sản đi góp vốn hay tổ chức lại doanh nghiệp thì chênh lệch vào 711 hoặc 811. Vì vậy phải hỏi lý do đánh giá lại, không mặc định 412.
+
+**Hàng đại lý, ký gửi (01-BH): làm đủ hai chiều giao và nhận.** Bên giao: xuất kho Nợ 157 / Có 155, 156; khi đại lý báo đã bán thì ghi doanh thu và giá vốn Nợ 632 / Có 157; hoa hồng Nợ 641. Bên nhận: hàng nhận chỉ theo dõi và thuyết minh; tiền bán ghi Có 331, hoa hồng Nợ 331 / Có 511. Số trên bảng 01-BH chưa sinh các bút toán này.
 
 ## Kiểm tra
 
-KET_QUA_TEST
+- Tích hợp SQLite 1004/1004, PostgreSQL 1004/1004 (316 ca `TradeTests` và 688 ca còn lại), domain 199/199, giao diện 400/400, lint 0 cảnh báo, build đạt.
+- Toàn bộ E2E đạt trên GitHub, gồm `web/e2e/records.e2e.mjs`: bảy luồng nhập, chốt, in, xuất của 12 mẫu và phần chi tiết 01-LĐTL, kiểm số trong bản in và tệp Excel, kiểm số chứng từ kế toán không đổi.
+- Đã xem PDF thật của 13 mẫu có số liệu thử. Bốn ca của bộ cài Windows đạt.
 
 - Chưa thử với dữ liệu thật của công ty, chưa mở tệp bằng Microsoft Excel, chưa in ra giấy.

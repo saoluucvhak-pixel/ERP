@@ -2,7 +2,7 @@
 
 ## Nhập số liệu cho 12 mẫu chứng từ còn lại — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — năm màn nhập tay và nhập từ Excel cho 02 đến 06-LĐTL, 04-VT, 06-VT, 07-TT, 08b-TT, 04-TSCĐ, 01-BH, 02-BH; phần chi tiết của 01-LĐTL nhập trên màn, từ Excel hoặc trong gói lương JSON. Cả 33 mẫu Phụ lục I nay in và xuất Excel được số thật. Chỉ ghi nhận số liệu, không lập bút toán. Migration `Phase52FormRecords` (SQLite và PostgreSQL), không quyền mới. Hạch toán đánh giá lại tài sản và hàng đại lý chờ chị quyết.
+`AWAITING_REAL_DATA_VALIDATION` — năm màn nhập tay và nhập từ Excel cho 02 đến 06-LĐTL, 04-VT, 06-VT, 07-TT, 08b-TT, 04-TSCĐ, 01-BH, 02-BH; phần chi tiết của 01-LĐTL nhập trên màn, từ Excel hoặc trong gói lương JSON. Cả 33 mẫu Phụ lục I nay in và xuất Excel được số thật. Chỉ ghi nhận số liệu, không lập bút toán. Migration `Phase52FormRecords` (SQLite và PostgreSQL), không quyền mới. 1004/1004 tích hợp trên SQLite và PostgreSQL, 400/400 giao diện, E2E đạt. Hạch toán đánh giá lại tài sản và hàng đại lý làm ở đợt sau (chị đã chốt phương án).
 
 Chi tiết: `docs/audit/2026-12-27-form-records.md`.
 
