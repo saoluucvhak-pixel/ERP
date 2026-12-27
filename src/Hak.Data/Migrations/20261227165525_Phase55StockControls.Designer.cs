@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Hak.Data.Migrations
 {
     [DbContext(typeof(HakDbContext))]
-    [Migration("20261227151629_Phase55StockControls")]
+    [Migration("20261227165525_Phase55StockControls")]
     partial class Phase55StockControls
     {
         /// <inheritdoc />
@@ -6869,6 +6869,46 @@ namespace Hak.Data.Migrations
                         .HasDatabaseName("ix_production_orders_company_id_status");
 
                     b.ToTable("production_orders");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Production.ProductionOrderBomLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("order_id");
+
+                    b.Property<long>("QuantityPerUnit")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("quantity_per_unit");
+
+                    b.Property<Guid>("RawItemId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("raw_item_id");
+
+                    b.Property<long>("ScrapRate")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("scrap_rate");
+
+                    b.HasKey("Id")
+                        .HasName("pk_production_order_bom_lines");
+
+                    b.HasIndex("RawItemId")
+                        .HasDatabaseName("ix_production_order_bom_lines_raw_item_id");
+
+                    b.HasIndex("OrderId", "RawItemId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_production_order_bom_lines_order_id_raw_item_id");
+
+                    b.ToTable("production_order_bom_lines");
                 });
 
             modelBuilder.Entity("Hak.Domain.Production.ProductionOrderIssue", b =>
@@ -14026,6 +14066,23 @@ namespace Hak.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_production_orders_warehouses_warehouse_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Production.ProductionOrderBomLine", b =>
+                {
+                    b.HasOne("Hak.Domain.Production.ProductionOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_production_order_bom_lines_production_orders_order_id");
+
+                    b.HasOne("Hak.Domain.Inventory.Item", null)
+                        .WithMany()
+                        .HasForeignKey("RawItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_production_order_bom_lines_items_raw_item_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Production.ProductionOrderIssue", b =>

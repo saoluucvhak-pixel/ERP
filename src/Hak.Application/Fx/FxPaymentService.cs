@@ -246,6 +246,42 @@ public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, A
         }
     }
 
+    /// <summary>Mã cảnh báo (không chặn ghi sổ) khi chi ngoại tệ ngoài màn Ngoại tệ không theo giá xuất bình quân.</summary>
+    public const string CarryingWarning = "FX_BOOK_VALUE_WARNING";
+
+    /// <summary>
+    /// Chứng từ khác (phiếu chi, báo Nợ, chứng từ chung, chứng từ do phân hệ khác sinh) có dòng Có tài khoản tiền ngoại tệ: chi quá số dư nguyên tệ thì chặn; số tiền khác giá
+    /// xuất bình quân gia quyền di động (chị chốt 16/10/2026) thì cảnh báo kèm số đúng, không chặn, vì chi theo tỷ giá giao dịch rồi xử lý số dư còn lại khi đánh giá lại cuối kỳ
+    /// vẫn là cách được hỗ trợ. Nhiều dòng chi cùng tài khoản, cùng loại tiền trong một chứng từ tính lần lượt theo thứ tự dòng.
+    /// </summary>
+    internal static async Task CheckCashOutAsync(HakDbContext db, Voucher v, IReadOnlyDictionary<Guid, Account> accounts, List<ValidationError> errors)
+    {
+        var outflows = v.Lines.Where(l => l.SettleJournalLineId is null && l.Side == Side.Credit && l.ForeignCurrency is not null && l.ForeignAmount is > 0
+                                          && accounts.TryGetValue(l.AccountId, out var a) && a.CashKind != CashKind.None).OrderBy(l => l.LineNo).ToList();
+        if (outflows.Count == 0) return;
+        var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == v.CompanyId);
+        var dp = await db.Currencies.Where(c => c.Code == company.FunctionalCurrency).Select(c => c.DecimalPlaces).FirstAsync();
+        foreach (var g in outflows.GroupBy(l => (l.AccountId, Currency: l.ForeignCurrency!)))
+        {
+            var (foreign, book) = await CashBalanceAsync(db, g.Key.AccountId, g.Key.Currency, v.PostingDate);
+            foreach (var cash in g)
+            {
+                var paid = cash.ForeignAmount!.Value;
+                if (foreign < paid)
+                {
+                    errors.Add(new(ErrorCodes.ValidationFailed, $"Số dư {g.Key.Currency} của TK {accounts[g.Key.AccountId].Code} ngày {v.PostingDate.Vn()} chỉ còn {Math.Max(foreign, 0).Vn(2)}, không đủ chi {paid.Vn(2)}.", cash.LineNo));
+                    foreign -= paid; book -= cash.Amount;
+                    continue;
+                }
+                var expected = FxSettlementMath.BookValue(foreign, book, paid, dp);
+                if (expected != cash.Amount && expected > 0 && FxSettlementMath.ExactRate(paid, expected, dp) is { } rate)
+                    errors.Add(new(CarryingWarning, $"Cảnh báo: chi {paid.Vn(2)} {g.Key.Currency} theo giá xuất bình quân là {expected.Vn()} (tỷ giá {rate.Vn(6)}), dòng này ghi {cash.Amount.Vn()}. " +
+                        "Ghi theo giá bình quân và đưa phần chênh vào lãi/lỗ tỷ giá, hoặc lập ở màn Ngoại tệ; giữ nguyên thì phần chênh còn lại trên số dư tiền đến lần đánh giá lại cuối kỳ.", cash.LineNo));
+                foreign -= paid; book -= cash.Amount;
+            }
+        }
+    }
+
     internal static async Task<(decimal Foreign, decimal Book)> CashBalanceAsync(HakDbContext db, Guid cashAccountId, string currency, DateOnly date)
     {
         var rows = await db.JournalLines.AsNoTracking().Where(l => l.AccountId == cashAccountId && l.ForeignCurrency == currency && l.PostingDate <= date)

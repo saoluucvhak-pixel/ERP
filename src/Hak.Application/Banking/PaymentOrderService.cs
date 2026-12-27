@@ -141,11 +141,11 @@ public sealed class PaymentOrderService(HakDbContext db, BusinessDocumentService
     }
 
     /// <summary>Phần của khoản phải trả đã nằm trong lệnh gửi ngân hàng nhưng chưa hạch toán (theo loại tiền của khoản nợ), không kể lệnh sinh ra chính chứng từ này.</summary>
-    internal static async Task<(decimal Amount, string Number)> AtBankAsync(HakDbContext db, Voucher v, Guid lineId)
+    internal static async Task<(decimal Amount, string Number)> AtBankAsync(HakDbContext db, Voucher v, Guid lineId, string? currency)
     {
         var own = OrderIdOf(v);
         if (await db.JournalLines.Where(l => l.Id == lineId).Select(l => l.ForeignCurrency).FirstOrDefaultAsync() is not null) lineId = await RootLineAsync(db, v.CompanyId, lineId);
-        var sent = await db.PaymentOrders.AsNoTracking().Where(o => o.CompanyId == v.CompanyId && o.SettleJournalLineId == lineId && o.Id != own
+        var sent = await db.PaymentOrders.AsNoTracking().Where(o => o.CompanyId == v.CompanyId && o.SettleJournalLineId == lineId && o.Id != own && o.Currency == currency
             && (o.Status == PaymentOrderStatus.SentToBank || o.Status == PaymentOrderStatus.ExecutedByBank)).Select(o => new { o.Number, o.Amount }).ToListAsync();
         return (sent.Sum(o => o.Amount), string.Join(", ", sent.Select(o => o.Number)));
     }

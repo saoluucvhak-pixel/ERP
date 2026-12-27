@@ -57,7 +57,9 @@ public static class FxSettlementMath
 
     /// <summary>
     /// A rate with at most 6 decimals such that round(foreign × rate) = amount, so a line booked at a carrying amount still
-    /// satisfies "amount = foreign × rate". Null when no such rate exists (only for very large foreign amounts).
+    /// satisfies "amount = foreign × rate". For very large foreign amounts no such rate may exist (one step of the 6th decimal moves the
+    /// functional amount by more than one unit); the carrying amount is then kept and the rate is amount ÷ foreign rounded to 6 decimals,
+    /// which <see cref="MoneyMath.ConvertsTo"/> accepts. Null only when foreign or amount is not positive.
     /// </summary>
     public static decimal? ExactRate(decimal foreign, decimal amount, int functionalDecimals)
     {
@@ -65,7 +67,7 @@ public static class FxSettlementMath
         var r = Math.Round(amount / foreign, MoneyMath.RateScale, MidpointRounding.AwayFromZero);
         foreach (var candidate in new[] { r, r - 0.000001m, r + 0.000001m })
             if (candidate > 0 && MoneyMath.Convert(foreign, candidate, functionalDecimals) == amount) return candidate;
-        return null;
+        return r > 0 ? r : null;
     }
 }
 

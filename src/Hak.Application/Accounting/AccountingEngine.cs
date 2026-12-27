@@ -480,6 +480,8 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
             await Hak.Application.Trade.PaymentDiscountService.CheckVoucherAsync(db, v, errors);
         if (v.SourceSystem is Hak.Application.Fx.FxPaymentService.Source or Banking.StatementVoucherService.Source or Advances.CashCountService.Source or Hak.Domain.Banking.PaymentOrder.SourceSystem || (v.SourceSystem == Hak.Application.Trade.PaymentDiscountService.Source && v.SourceId?.StartsWith("FX:", StringComparison.Ordinal) == true))
             await Hak.Application.Fx.FxPaymentService.CheckVoucherAsync(db, v, errors);
+        else if (v.VoucherType is not (VoucherTypes.Reversal or VoucherTypes.Revaluation))
+            await Hak.Application.Fx.FxPaymentService.CheckCashOutAsync(db, v, accounts, errors);
         if (v.SourceSystem == Hak.Application.Trade.DiscountAgreementService.VoucherSource)
             await Hak.Application.Trade.DiscountAgreementService.CheckSettlementVoucherAsync(db, new Hak.Application.Inventory.StockService(db, this, audit, clock), v, errors);
         // Chứng từ kết chuyển cuối kỳ: phải khớp số dư tập nguồn HIỆN TẠI ở mọi bước gửi duyệt / duyệt / ghi sổ (biến động sau khi tạo nháp bị phát hiện).
@@ -518,7 +520,8 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
                 errors.Add(new(ErrorCodes.SettlementExceedsOpen,
                     $"Thanh toán {requested[target.Id]} vượt số còn phải thanh toán {open}; tách phần vượt thành dòng ứng trước riêng.", l.LineNo));
             // Tiền của lệnh đã gửi ngân hàng có thể đã rời tài khoản: phiếu khác không được trả tiếp phần đó (MH07).
-            else if (target.ForeignCurrency is null && await Banking.PaymentOrderService.AtBankAsync(db, v, target.Id) is { Amount: > 0 } sent && requested[target.Id] > open - sent.Amount)
+            // Lệnh cũ của khoản ngoại tệ ghi bằng tiền hạch toán: so theo số quy đổi. Lệnh ghi bằng nguyên tệ so ở dưới, sau khi biết số nguyên tệ còn mở.
+            else if (await Banking.PaymentOrderService.AtBankAsync(db, v, target.Id, null) is { Amount: > 0 } sent && requested[target.Id] > open - sent.Amount)
                 errors.Add(new(ErrorCodes.SettlementExceedsOpen,
                     $"Khoản này còn mở {open.Vn()} nhưng {sent.Amount.Vn()} đã nằm trong lệnh chi {sent.Number} gửi ngân hàng; tra soát lệnh đó trước khi thanh toán bằng chứng từ khác.", l.LineNo));
             if (target.ForeignCurrency != l.ForeignCurrency)
@@ -537,7 +540,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
                 errors.Add(new(ErrorCodes.SettlementExceedsOpen, $"Thanh toán {requestedForeign[target.Id]} {target.ForeignCurrency} vượt số nguyên tệ còn lại {openForeign}.", l.LineNo));
                 continue;
             }
-            if (await Banking.PaymentOrderService.AtBankAsync(db, v, target.Id) is { Amount: > 0 } sentForeign && requestedForeign[target.Id] > openForeign - sentForeign.Amount)
+            if (await Banking.PaymentOrderService.AtBankAsync(db, v, target.Id, target.ForeignCurrency) is { Amount: > 0 } sentForeign && requestedForeign[target.Id] > openForeign - sentForeign.Amount)
             {
                 errors.Add(new(ErrorCodes.SettlementExceedsOpen,
                     $"Khoản này còn mở {openForeign.Vn(2)} {target.ForeignCurrency} nhưng {sentForeign.Amount.Vn(2)} {target.ForeignCurrency} đã nằm trong lệnh chi {sentForeign.Number} gửi ngân hàng; tra soát lệnh đó trước khi thanh toán bằng chứng từ khác.", l.LineNo));

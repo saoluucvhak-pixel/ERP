@@ -52,3 +52,4 @@ Bản trước không có khớp nhóm: hạ phiên bản thì các nhóm đang 
 - PostgreSQL 16: 1066/1066 tích hợp.
 - E2E: 226 ca. Lượt chạy đủ có 223 ca đạt; ba ca của màn Kiểm kê sửa rồi chạy lại riêng, đạt. Có `v161.e2e.mjs` cho góp vốn, đối chiếu USD, xóa và thu lại nợ, dự phòng ở công ty mới.
 - Sau lượt đó chỉ đổi: "Thêm nhanh → Kiểm kê" mở sẵn biên bản, và người có quyền kho hoặc xem báo cáo đọc được danh sách kỳ kế toán (chỉ ngày và trạng thái) để lọc theo niên độ. Không chạy lại toàn bộ kiểm tra máy chủ sau hai thay đổi này, chỉ chạy `ApiTests`.
+- Các số trên là của nhánh trước khi gộp PR 175 từ `main`. Khi gộp: migration `Phase55StockControls` sinh lại sau `Phase58ProductionOrderBom` (nội dung không đổi); lệnh chi đang ở ngân hàng so theo đúng loại tiền của lệnh. Kiểm tra trên bản đã gộp: đang chạy, chưa có kết quả.
