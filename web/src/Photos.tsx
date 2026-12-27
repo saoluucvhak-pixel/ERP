@@ -1,4 +1,4 @@
-import { uploadPhoto, photoItems } from './photoupload'
+import { uploadPhoto, photoItems, takesPdf, type PhotoEntity } from './photoupload'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { get, session } from './api'
 import { notSent, PHOTO_VI, sendPhotos, type PhotoItem } from './photoqueue'
@@ -24,6 +24,7 @@ function useBlobUrl(id: string) {
 
 function Thumb({ p, onOpen }: { p: PhotoMeta; onOpen: (url: string) => void }) {
   const url = useBlobUrl(p.id)
+  if (url && p.contentType === 'application/pdf') return <a className="photo-thumb" href={url} target="_blank" rel="noreferrer" title={`${p.fileName} · ${formatDateTime(p.uploadedAt)}`}>📄 {p.fileName}</a>
   return url ? <button type="button" className="photo-thumb" onClick={() => onOpen(url)} title={`${p.fileName} · ${formatDateTime(p.uploadedAt)}`}><img src={url} alt={p.caption ?? p.fileName} /></button> : <span className="photo-thumb muted">…</span>
 }
 
@@ -37,7 +38,7 @@ export function PhotoQueue({ items, busy, onRetry, onDrop }: { items: PhotoItem[
       <button type="button" disabled={busy} onClick={onDrop}>Bỏ các ảnh này</button></div></div>
 }
 /** Ảnh đính kèm của một phiếu: xem ảnh thu nhỏ, bấm để xem lớn, chụp / chọn thêm ảnh (ảnh là chứng cứ nên không xóa). */
-export function Photos({ entityType, entityId, canAdd = true, onChange }: { entityType: 'maintenance_request' | 'asset_repair'; entityId: string; canAdd?: boolean; onChange?: () => void }) {
+export function Photos({ entityType, entityId, canAdd = true, onChange }: { entityType: PhotoEntity; entityId: string; canAdd?: boolean; onChange?: () => void }) {
   const [list, setList] = useState<PhotoMeta[]>([])
   const [big, setBig] = useState<string | null>(null)
   const { busy, error, run } = useAction()
@@ -58,8 +59,8 @@ export function Photos({ entityType, entityId, canAdd = true, onChange }: { enti
         {list.map(p => <Thumb key={p.id} p={p} onOpen={setBig} />)}
         {list.length === 0 && <span className="muted">Chưa có ảnh.</span>}
         {canAdd && <>
-          <button type="button" disabled={busy} onClick={() => input.current?.click()}>📷 Thêm ảnh</button>
-          <input ref={input} type="file" accept="image/*" capture="environment" multiple hidden onChange={e => {
+          <button type="button" disabled={busy} onClick={() => input.current?.click()}>{takesPdf(entityType) ? '📎 Thêm ảnh, PDF' : '📷 Thêm ảnh'}</button>
+          <input ref={input} type="file" accept={takesPdf(entityType) ? 'image/*,application/pdf' : 'image/*'} {...(takesPdf(entityType) ? {} : { capture: 'environment' as const })} multiple hidden onChange={e => {
             const files = [...(e.target.files ?? [])]; e.target.value = ''
             if (files.length) send([...notSent(queue), ...photoItems(files)])
           }} />
@@ -72,7 +73,7 @@ export function Photos({ entityType, entityId, canAdd = true, onChange }: { enti
 }
 
 /** Nút "📷 n ảnh" trong danh sách: bấm để mở / đóng khung ảnh của phiếu (không tải ảnh của cả danh sách cùng lúc). */
-export function PhotosToggle({ entityType, entityId, count, onChange }: { entityType: 'maintenance_request' | 'asset_repair'; entityId: string; count: number; onChange?: () => void }) {
+export function PhotosToggle({ entityType, entityId, count, onChange }: { entityType: PhotoEntity; entityId: string; count: number; onChange?: () => void }) {
   const [open, setOpen] = useState(false)
   return <div>
     <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}>📷 {count > 0 ? `${count} ảnh` : 'Thêm ảnh'}</button>

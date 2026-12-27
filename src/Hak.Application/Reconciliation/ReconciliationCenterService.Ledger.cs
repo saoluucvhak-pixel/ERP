@@ -128,6 +128,48 @@ public sealed partial class ReconciliationCenterService
         sheet.Notes.Add($"Số dư sổ cái đến {s.To.Vn()}: phải thu {sums.Where(x => accounts.Any(a => a.Id == x.AccountId && a.OpenItemNature == OpenItemNature.Receivable)).Sum(x => x.Balance).Vn()}, phải trả {(-sums.Where(x => accounts.Any(a => a.Id == x.AccountId && a.OpenItemNature == OpenItemNature.Payable)).Sum(x => x.Balance)).Vn()}.");
     }
 
+    /// <summary>
+    /// Sổ theo dõi tạm ứng tại ngày cuối ↔ số dư TK vai trò ADVANCE trên sổ cái và sổ chi tiết theo nhân viên. Bút toán ghi thẳng vào TK tạm ứng không qua hồ sơ tạm ứng,
+    /// hoặc chứng từ của khoản tạm ứng ghi cho đối tượng khác, là dòng lệch đúng số tiền, mở thẳng chứng từ.
+    /// </summary>
+    private async Task AdvancesAsync(Scope s, Sheet sheet)
+    {
+        var (account, rows, stray) = await advances.BookAsync(s.Company, s.To);
+        if (account is not { } aid)
+        {
+            if (await db.AdvanceRequests.AnyAsync(a => a.CompanyId == s.Company))
+                sheet.Add(ReconcileStatus.Warning, "Sổ theo dõi tạm ứng và sổ cái", "Vai trò tài khoản", null, null, null, "Chưa khai tài khoản cho vai trò ADVANCE (tạm ứng nhân viên) nên chưa so được sổ tạm ứng với sổ cái.", new("setup", Tab: "roles"));
+            else sheet.Notes.Add("Công ty chưa khai tài khoản tạm ứng (vai trò ADVANCE) và chưa có đề nghị tạm ứng.");
+            return;
+        }
+        var code = await db.Accounts.AsNoTracking().Where(a => a.Id == aid).Select(a => a.Code).FirstAsync();
+        var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == s.Company).ToDictionaryAsync(p => p.Id, p => $"{p.Code} {p.Name}");
+        string Who(Guid? id) => id is { } p ? partners.GetValueOrDefault(p, "?") : "không có đối tượng";
+        var check = $"Sổ theo dõi tạm ứng và sổ cái TK {code}";
+        var owned = rows.ToDictionary(r => r.Id);
+        var numbers = stray.Select(x => x.VoucherId).Distinct().ToList();
+        var vouchers = await db.Vouchers.AsNoTracking().Where(v => numbers.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => (v.Number, v.SourceSystem, v.SourceId));
+        foreach (var g in stray.GroupBy(x => (x.VoucherId, x.PartnerId)))
+        {
+            var amount = g.Sum(x => x.Signed);
+            if (amount == 0) continue;
+            var (number, source, sourceId) = vouchers[g.Key.VoucherId];
+            var ofAdvance = source == Hak.Application.Advances.AdvanceService.Source && Hak.Application.Advances.AdvanceBook.AdvanceIdOf(sourceId) is { } adv && owned.ContainsKey(adv);
+            sheet.Add(ReconcileStatus.Difference, check, $"{number}, {Who(g.Key.PartnerId)}", g.Max(x => x.Date), 0, amount,
+                ofAdvance ? "Chứng từ của khoản tạm ứng ghi TK tạm ứng cho đối tượng khác người nhận tạm ứng: sửa đối tượng trên chứng từ (đảo và lập lại)."
+                          : "Bút toán ghi thẳng vào TK tạm ứng, không qua hồ sơ tạm ứng: lập đề nghị tạm ứng và chi qua màn Tạm ứng, hoặc đảo bút toán nếu ghi nhầm tài khoản.",
+                ReconcileTarget.Voucher(g.Key.VoucherId));
+        }
+        var ledgerTotal = await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == s.Company && l.AccountId == aid && l.PostingDate <= s.To)
+            .GroupBy(l => l.Side).Select(g => new { g.Key, T = g.Sum(x => x.Amount) }).ToListAsync();
+        var ledger = ledgerTotal.Sum(x => (int)x.Key * x.T);
+        var book = rows.Sum(r => r.Outstanding);
+        foreach (var r in rows.Where(r => r.Outstanding < 0 && !r.SettlementPending))
+            sheet.Add(ReconcileStatus.CarryOver, "Chi vượt tạm ứng chờ chi bổ sung", $"{r.Number}, {r.EmployeeCode} {r.EmployeeName}", s.To, r.Outstanding, r.Outstanding,
+                "Quyết toán ghi nhận phần chi vượt, công ty còn phải trả nhân viên: lập phiếu chi hoặc lệnh thanh toán chi bổ sung ở màn Tạm ứng.", new("advances", OpenType: "advance", OpenId: r.Id), 0);
+        sheet.Notes.Add($"Đến {s.To.Vn()}: sổ theo dõi tạm ứng còn {book.Vn()} ({rows.Count(r => r.Outstanding > 0)} khoản đang giữ tiền, {rows.Count(r => r.OverdueDays > 0)} khoản quá hạn quyết toán); số dư sổ cái TK {code} {ledger.Vn()}.");
+    }
+
     private async Task AssetsAsync(Scope s, Sheet sheet)
     {
         var rows = await assets.ReconcileAsync(s.Ctx, s.To);

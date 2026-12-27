@@ -306,13 +306,19 @@ try
     await Time("Nhắc chứng từ nghi trùng trước khi lưu", async db => (await VoucherSuspects.FindAsync(db, viewer, new VoucherInput(VoucherTypes.General, new(2026, 6, 15), new(2026, 6, 15), "x",
         [new(acc["AR"], Side.Debit, 1_234_567, aPartner), new(acc["REV"], Side.Credit, 1_234_567)]))).Count + " nghi trùng");
     await Time("Số dư TK tiền tại cuối năm", async db => (await new LedgerQueryService(db).AccountBalanceAsync(viewer, acc["CASH"], new(2026, 12, 31))).ToString("N0") + " đ");
+    Hak.Application.Advances.AdvanceService Advances(HakDbContext db, AccountingEngine engine, AuditService audit)
+    {
+        var settlement = new SettlementService(db, audit, clock);
+        var documents = new Hak.Application.Rules.BusinessDocumentService(db, engine, new Hak.Application.Rules.PostingRuleService(db, audit, clock), settlement);
+        return new(db, engine, documents, new Hak.Application.Banking.PaymentOrderService(db, documents, audit, clock), audit, clock);
+    }
     Hak.Application.Reconciliation.ReconciliationCenterService Center(HakDbContext db)
     {
         var audit = new AuditService(db, clock); var engine = new AccountingEngine(db, audit, clock, options); var stock = new StockService(db, engine, audit, clock);
         var reports = new Hak.Application.Reports.ReportService(db, audit, clock); var vat = new Hak.Application.Tax.VatService(db, audit, clock); var obligations = new Hak.Application.Tax.TaxObligationService(db, audit, clock);
         return new(db, new LedgerQueryService(db), stock, new SettlementService(db, audit, clock), new Hak.Application.Assets.AssetService(db, engine, audit, clock), new Hak.Application.Loans.LoanService(db, engine, audit, clock), new Hak.Application.Banking.BankReconciliationService(db, audit, clock),
             new Hak.Application.Trade.InvoiceService(db, engine, stock, audit, clock), new Hak.Application.Cycles.PurchaseMatchService(db), vat,
-            new Hak.Application.Tax.TaxDossierService(db, audit, clock, vat, new Hak.Application.Tax.PitService(db, audit, clock), new Hak.Application.Tax.CitService(db, audit, clock, reports, obligations)), obligations, reports);
+            new Hak.Application.Tax.TaxDossierService(db, audit, clock, vat, new Hak.Application.Tax.PitService(db, audit, clock), new Hak.Application.Tax.CitService(db, audit, clock, reports, obligations)), obligations, reports, Advances(db, engine, audit));
     }
     foreach (var (label, from) in new[] { ("tháng 12", new DateOnly(2026, 12, 1)), ("cả năm", new DateOnly(2026, 1, 1)) })
         await Time($"Đối chiếu dữ liệu liên phân hệ, {label}", async db => (await Center(db).RunAsync(viewer, null, from, new(2026, 12, 31))) is var r ? $"{r.Matched} khớp, {r.Differences} lệch, {r.Warnings} cảnh báo" : "");

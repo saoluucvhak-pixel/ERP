@@ -4,6 +4,7 @@ using Hak.Application.Audit;
 using Hak.Application.Common;
 using Hak.Application.Security;
 using Hak.Data;
+using Hak.Domain.Advances;
 using Hak.Domain.Common;
 using Hak.Domain.Security;
 using Hak.Domain.Tax;
@@ -25,7 +26,11 @@ public sealed record EInvoiceImportResult(Guid BatchId, int Imported, int Duplic
 /// <summary>One invoice as recorded in the books (source 2), signed: returns/discounts are negative.</summary>
 public sealed record LedgerVatInvoice(Guid InvoiceId, string Number, TaxDirection Direction, string? CounterpartyTaxCode, string CounterpartyName,
     string Series, string InvoiceNo, DateOnly InvoiceDate, DateOnly PostingDate, InvoicePurpose Purpose,
-    decimal AmountBeforeVat, decimal VatAmount, IReadOnlyDictionary<string, (decimal Amount, decimal Vat)> ByRate, DateOnly? ReceivedDate = null);
+    decimal AmountBeforeVat, decimal VatAmount, IReadOnlyDictionary<string, (decimal Amount, decimal Vat)> ByRate, DateOnly? ReceivedDate = null)
+{
+    /// <summary>Hóa đơn mua vào kê trên bảng kê hoàn ứng (không phải hóa đơn mua hàng): mã khoản tạm ứng, để mở đúng nơi xử lý.</summary>
+    public Guid? AdvanceId { get; init; }
+}
 
 public enum TaxDiffType
 {
@@ -444,7 +449,7 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
                           select new { i, p.TaxCode, p.Name, ReceivedDate = i.Kind == InvoiceKind.Purchase && receipt != null ? receipt.ReceivedDate : null }).AsNoTracking().ToListAsync();
         var ids = rows.Select(r => r.i.Id).ToList();
         var lines = (await db.CommercialInvoiceLines.AsNoTracking().Where(l => ids.Contains(l.InvoiceId)).ToListAsync()).ToLookup(l => l.InvoiceId);
-        return rows.Select(r =>
+        var result = rows.Select(r =>
         {
             var sign = r.i.Purpose is InvoicePurpose.Return or InvoicePurpose.Discount ? -1 : 1;
             var ls = lines[r.i.Id].ToList();
@@ -453,7 +458,37 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
             return new LedgerVatInvoice(r.i.Id, r.i.Number, r.i.Kind == InvoiceKind.Purchase ? TaxDirection.Input : TaxDirection.Output,
                 r.TaxCode is null ? null : Norm(r.TaxCode), r.Name, r.i.InvoiceSeries, r.i.InvoiceNo, r.i.InvoiceDate, r.i.PostingDate, r.i.Purpose,
                 sign * ls.Sum(x => x.FunctionalAmount), sign * ls.Sum(x => x.VatAmount), byRate, r.ReceivedDate);
-        }).OrderBy(x => x.PostingDate).ThenBy(x => x.Number).ToList();
+        }).ToList();
+        result.AddRange(await AdvanceInvoicesAsync(companyId, fromDate, toDate));
+        return result.OrderBy(x => x.PostingDate).ThenBy(x => x.Number).ToList();
+    }
+
+    /// <summary>
+    /// Hóa đơn GTGT mua vào kê trên bảng kê hoàn ứng, khi chứng từ quyết toán của đợt đã ghi sổ (ngày kê khai là ngày ghi sổ chứng từ quyết toán). Các dòng cùng người bán,
+    /// ký hiệu, số hóa đơn gộp thành một hóa đơn; khóa là dòng bảng kê đầu tiên.
+    /// </summary>
+    private async Task<List<LedgerVatInvoice>> AdvanceInvoicesAsync(Guid companyId, DateOnly fromDate, DateOnly toDate)
+    {
+        var rows = await (from l in db.AdvanceSettlementLines.AsNoTracking()
+                          join r in db.AdvanceSettlements.AsNoTracking() on l.SettlementId equals (Guid?)r.Id
+                          join v in db.Vouchers.AsNoTracking() on r.VoucherId equals (Guid?)v.Id
+                          join a in db.AdvanceRequests.AsNoTracking() on l.AdvanceId equals a.Id
+                          where a.CompanyId == companyId && v.CompanyId == companyId && v.Status == Domain.Vouchers.VoucherStatus.Posted && v.PostingDate >= fromDate && v.PostingDate <= toDate
+                                && l.InvoiceSeries != null && l.DocumentNo != null && l.DocumentDate != null
+                          select new { l, v.PostingDate, Advance = a.Number, a.Id }).ToListAsync();
+        if (rows.Count == 0) return [];
+        var pids = rows.Where(x => x.l.PartnerId != null).Select(x => x.l.PartnerId!.Value).Distinct().ToList();
+        var partners = await db.BusinessPartners.AsNoTracking().Where(p => pids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => (p.TaxCode, p.Name));
+        string? Tax(AdvanceSettlementLine l) => l.SellerTaxCode ?? (l.PartnerId is { } p && partners.TryGetValue(p, out var x) ? x.TaxCode : null);
+        string Name(AdvanceSettlementLine l) => l.SellerName ?? (l.PartnerId is { } p && partners.TryGetValue(p, out var x) ? x.Name : "") ;
+        return rows.GroupBy(x => (Tax: Norm(Tax(x.l)), Series: x.l.InvoiceSeries!.Trim(), No: x.l.DocumentNo!.Trim(), x.Id)).Select(g =>
+        {
+            var first = g.OrderBy(x => x.l.LineNo).First();
+            var byRate = g.GroupBy(x => x.l.VatRate is { } v ? v.ToString("0.####") : "KCT").ToDictionary(k => k.Key, k => (k.Sum(x => x.l.Amount), k.Sum(x => x.l.VatAmount)));
+            var tax = Tax(first.l);
+            return new LedgerVatInvoice(first.l.Id, first.Advance, TaxDirection.Input, string.IsNullOrWhiteSpace(tax) ? null : Norm(tax), Name(first.l), g.Key.Series, g.Key.No,
+                first.l.DocumentDate!.Value, g.Max(x => x.PostingDate), InvoicePurpose.Normal, g.Sum(x => x.l.Amount), g.Sum(x => x.l.VatAmount), byRate) { AdvanceId = first.Id };
+        }).ToList();
     }
 
     private static decimal Measure(IEnumerable<LedgerVatInvoice> books, TaxMeasure m, decimal? rate)

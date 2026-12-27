@@ -6,6 +6,12 @@
 
 Chi tiết: `docs/audit/2026-12-27-tt99-entries-fixes.md`.
 
+## Tạm ứng, hoàn ứng TK 141: quyết toán nhiều đợt, số liệu theo sổ cái tại ngày — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — sửa số liệu xem lùi ngày, đếm quá hạn, mẫu 04-TT; quyết toán nhiều đợt (nộp lại, giữ lại, trừ lương 334, chi bổ sung ngay hoặc sau), dòng có hóa đơn GTGT đầu vào (1331, lên bảng kê thuế) và dòng trả nhà cung cấp (331); chi bằng phiếu chi 02-TT, báo nợ hoặc UNC theo định khoản mặc định mới; RowVersion, đính kèm, hàng việc, bảng kiểm đóng kỳ, mục `ADVANCES` ở Trung tâm đối chiếu. Migration `Phase60AdvanceSettlements` (SQLite và PostgreSQL), không quyền mới. Công ty đang dùng cần bấm "Khai định khoản" ở Hạch toán tự động một lần. PR #176.
+
+Chi tiết: `docs/audit/2026-12-27-advances-settlement-upgrade.md`.
+
 ## Lương trên HAK, giảm trừ TNCN, bàn giao công trình XDCB — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — lập và tính bảng lương ngay trên phần mềm (tham số bảo hiểm theo ngày hiệu lực, hồ sơ lương, công, làm thêm giờ, thuế TNCN); chứng từ lương tách nhân công trực tiếp, phân xưởng, công trình và trừ tạm ứng theo từng người; giảm trừ từ thiện, hưu trí tự nguyện vào quyết toán TNCN; bàn giao công trình 241 thành thẻ tài sản. Migration `Phase55NativePayroll` (SQLite và PostgreSQL), không quyền mới. Test: 216/216 lõi, 1.052/1.052 trên SQLite và trên PostgreSQL (có thử nâng, hạ, nâng lại phiên bản), 427/427 giao diện, 224/224 E2E.

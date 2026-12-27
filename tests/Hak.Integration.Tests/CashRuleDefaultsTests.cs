@@ -1,4 +1,5 @@
 using Hak.Application.Rules;
+using Hak.Domain.Catalog;
 using Hak.Domain.Common;
 using Hak.Domain.Vouchers;
 using Microsoft.EntityFrameworkCore;
@@ -18,11 +19,13 @@ public class CashRuleDefaultsTests
         using var s = h.NewScope();
         await s.Rules.SetRoleMappingAsync(h.Admin, "AR_TRADE", "AR");
         await s.Rules.SetRoleMappingAsync(h.Admin, "AP_TRADE", "AP");
+        h.Acc["ADV"] = (await s.Setup.CreateAccountAsync(h.Admin, "ADV", "Tạm ứng (thử)", null, true, true, BalanceDisplay.GrossByPartner, OpenItemNature.Receivable)).Id;
+        await s.Rules.SetRoleMappingAsync(h.Admin, "ADVANCE", "ADV");
         Assert.All(await s.Rules.CashDefaultsAsync(h.Preparer), r => Assert.Equal("Ready", r.State));
         Assert.Contains("Thiết lập", (await Fails(() => s.Rules.ResolveAsync(h.CompanyId, VoucherTypes.CashReceipt, "CUSTOMER_RECEIPT", Mar10))).Message);
 
         var rows = await s.Rules.EnableCashDefaultsAsync(h.Admin);
-        Assert.Equal(6, rows.Count);
+        Assert.Equal(10, rows.Count);
         Assert.All(rows, r => Assert.Equal("Active", r.State));
 
         async Task<string> Book(string type, string ev, string main, string? partner, string? counter)
@@ -40,7 +43,7 @@ public class CashRuleDefaultsTests
         Assert.Equal("Debit:BANK2 Credit:BANK", await Book(VoucherTypes.BankPayment, "INTERNAL_TRANSFER", "BANK", null, "BANK2"));
 
         await s.Rules.EnableCashDefaultsAsync(h.Admin);   // bấm lần hai không tạo thêm
-        Assert.Equal(6, await s.Db.PostingRules.CountAsync(r => r.CompanyId == h.CompanyId));
+        Assert.Equal(10, await s.Db.PostingRules.CountAsync(r => r.CompanyId == h.CompanyId));
     }
 
     [Fact]
@@ -50,7 +53,8 @@ public class CashRuleDefaultsTests
         using var s = h.NewScope();
         await s.Rules.SetRoleMappingAsync(h.Admin, "AR_TRADE", "AR");
         var rows = await s.Rules.EnableCashDefaultsAsync(h.Admin);
-        Assert.Equal(["Active", "Active", "Active", "Active"], rows.Where(r => r.BusinessEvent != "SUPPLIER_PAYMENT").Select(r => r.State));
+        Assert.Equal(["Active", "Active", "Active", "Active"], rows.Where(r => r.BusinessEvent is not ("SUPPLIER_PAYMENT" or "ADVANCE_PAYMENT" or "ADVANCE_REFUND")).Select(r => r.State));
+        Assert.All(rows.Where(r => r.BusinessEvent is "ADVANCE_PAYMENT" or "ADVANCE_REFUND"), r => { Assert.Equal("Blocked", r.State); Assert.Contains("ADVANCE", r.Problem); });
         Assert.All(rows.Where(r => r.BusinessEvent == "SUPPLIER_PAYMENT"), r => { Assert.Equal("Blocked", r.State); Assert.Contains("AP_TRADE", r.Problem); });
     }
 
