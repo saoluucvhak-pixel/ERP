@@ -1,10 +1,10 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
-## Sửa sẵn trước đợt rà soát phát hành — 27/12/2026
+## Đọc XML tờ khai đối chiếu với tệp HTKK thật — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — đếm việc chờ của Phê duyệt bán hàng, Hóa đơn điện tử, Chiết khấu thương mại; mã sai trên đường dẫn trả 400 thay vì 500; nâng EF Core 10.0.16 và JsonSchema.Net 9.7.3. Không migration.
+Đã kiểm bằng bảy tệp thật: 01/GTGT (TT89), 05/KK, 05/QTT kèm 05-1, 03/TNDN kèm 03-1A và 03-2 (TT80). Sửa phiên bản tờ khai, `[C7]`, `[E]`, `[G]`, `[I]`, phụ lục chuyển lỗ, bảng kê một người. Còn `AWAITING_REAL_DATA_VALIDATION`: 05-2, 05-3, 03-3A, 03-8, 05/KK và quyết toán năm theo TT89. 909/909 tích hợp trên SQLite, 174/174 domain; không đổi giao diện, cơ sở dữ liệu. Chưa chạy lại PostgreSQL ở máy thử.
 
-Chi tiết: `docs/audit/2026-12-27-pre-release-fixes.md`.
+Chi tiết: `docs/audit/2026-12-27-htkk-xml.md`.
 
 ## Đối chiếu dữ liệu liên phân hệ — 27/12/2026
 
@@ -37,6 +37,12 @@ Chi tiết: `docs/audit/2026-12-26-ledger-forms-review.md`, `docs/audit/2026-12-
 ## Sổ tài sản, công nợ ngoại tệ, tiền vay theo Phụ lục III TT99 — 26/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — sổ và thẻ tài sản cố định, sổ tại nơi sử dụng, sổ thanh toán bằng ngoại tệ, sổ chi tiết tiền vay theo mẫu S21, S22, S23, S32, S33, S34; khai thông tin ghi trên thẻ và số biên bản bàn giao. Migration `Phase49AssetProfile` (SQLite và PostgreSQL). 887/887 tích hợp trên SQLite, 887/887 trên PostgreSQL 16, 171/171 domain, 296/296 frontend, 149/149 E2E, lint 0. Chưa so với sổ in từ FAST, kế toán trưởng chưa xem bản in. Chi tiết `docs/audit/2026-12-26-ledger-forms-review.md`.
+
+## Sửa sẵn trước đợt rà soát phát hành — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — đếm việc chờ của Phê duyệt bán hàng, Hóa đơn điện tử, Chiết khấu thương mại; mã sai trên đường dẫn trả 400 thay vì 500; nâng EF Core 10.0.16 và JsonSchema.Net 9.7.3. Không migration.
+
+Chi tiết: `docs/audit/2026-12-27-pre-release-fixes.md`.
 
 ## Tách phân hệ Danh mục và Hệ thống — 27/12/2026
 
