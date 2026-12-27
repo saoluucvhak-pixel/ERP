@@ -12,6 +12,12 @@
 
 `AWAITING_REAL_DATA_VALIDATION` — mười hai phân hệ; Mua hàng, Bán hàng và Tổng hợp & Tài chính có nút nhóm trên hàng tab; Thiết lập có danh mục dọc ba phần và kỳ kê khai GTGT; đổi mật khẩu ở chân thanh bên; tab đo độ khô chỉ hiện khi có hàng cần đo. Không đổi quyền ở máy chủ, dữ liệu, không migration; API chỉ thêm tham số lọc danh sách. 307/307 frontend, lint 0, gói `index` 96 kB; E2E 157/158 ở lần chạy đủ bộ, ca còn lại đạt sau khi sửa lỗi nó tìm ra. Chi tiết: `docs/audit/2026-12-27-navigation-regroup.md`. Bổ sung cùng đợt: TSCĐ, công cụ dụng cụ, chi phí trả trước thành ba tab riêng (số việc chờ ở máy chủ đếm theo từng tab); 309/309 frontend, 72 ca máy chủ liên quan và 49 ca E2E liên quan đạt. Bảng chứng từ đã lập ở thu chi, ngoại tệ, bù trừ, chiết khấu thanh toán, kiểm kê kho.
 
+## Sổ nhật ký đặc biệt theo mẫu S03a1 đến S03a4 — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — Sổ thu tiền, chi tiền, mua hàng, bán hàng trên màn hình, bản in, Excel. Trả hàng mua và đảo hóa đơn về đúng sổ của chứng từ gốc. Không migration, không quyền mới. 906/906 tích hợp trên SQLite và 160/160 E2E chạy trước khi đổi cách ghi phí ở sổ thu, chi; sau khi đổi chạy lại 176/176 domain, 321/321 frontend, lint 0, các ca của sổ trên SQLite, PostgreSQL và trình duyệt. Sau khi hòa `main` có PR 148 (ô tìm mở đúng sổ theo mẫu): 335/335 frontend, lint 0, các ca E2E liên quan đạt. Bộ đầy đủ của bản cuối do GitHub chạy.
+
+Chi tiết: `docs/audit/2026-12-27-special-journal-forms.md`.
+
 ## Ô tìm chức năng Ctrl+K — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — gõ tên hoặc chữ viết tắt để mở thẳng màn, tab, mẫu báo cáo, mục thiết lập; lọc theo quyền; nhớ 6 mục gần nhất theo công ty; hỏi trước khi rời form đang nhập dở. Chỉ đổi giao diện, không migration. Sau khi hòa `main` có PR 147: 332/332 frontend, lint 0, E2E 166/166; gói `index` thêm 3,4 kB. Chưa chạy lại test máy chủ vì không sửa mã máy chủ. Chi tiết `docs/audit/2026-12-27-global-search.md`.

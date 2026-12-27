@@ -311,6 +311,8 @@ public static class Endpoints
             Results.Ok(await q.MainLedgerAsync(await http.SessionAsync(), accountId, from, to)));
         api.MapGet("/reports/special-journals", async (HttpContext http, DateOnly from, DateOnly to, SpecialJournalService s) =>
             Results.Ok(await s.ReportAsync(await http.SessionAsync(), from, to)));
+        api.MapGet("/reports/special-journal-form", async (HttpContext http, Hak.Domain.Ledger.SpecialJournal journal, DateOnly from, DateOnly to, Guid? accountId, string? columns, SpecialJournalService s) =>
+            Results.Ok(await s.FormAsync(await http.SessionAsync(), journal, from, to, accountId, VatEndpoints.ParseIds(columns) ?? [])));
 
         // ---- JSON exchange ----
         api.MapPost("/exchange/journal-vouchers", async (HttpContext http, bool commit, JournalVoucherPackageService svc) =>

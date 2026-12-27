@@ -59,3 +59,5 @@ Mỗi chỉ tiêu drill-down: chỉ tiêu → danh sách TK/đối tượng → 
 | 15 | Nghiệm thu | Khớp BCĐPS của phần mềm hiện hành trên dữ liệu thực ở Cấp 3 (06 §5) |
 
 Các màn tra cứu số liệu báo cáo dạng bảng có bộ lọc (phân hệ Bảng dữ liệu): xem `docs/audit/2026-12-26-report-data-tables.md`.
+
+Sổ nhật ký thu tiền, chi tiền, mua hàng, bán hàng (S03a1 đến S03a4): xem `docs/audit/2026-12-27-special-journal-forms.md`.

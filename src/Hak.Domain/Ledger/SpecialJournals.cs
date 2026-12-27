@@ -22,8 +22,10 @@ public sealed record SpecialJournalContext(IReadOnlySet<Guid> Cash, IReadOnlySet
 /// </summary>
 public static class SpecialJournals
 {
-    public static IReadOnlyList<SpecialJournal> Touched(string voucherType, IReadOnlyCollection<(Guid AccountId, Side Side)> lines, SpecialJournalContext c)
+    /// <param name="reversedType">Loại chứng từ gốc nếu đây là bút toán đảo: đảo mua, bán ghi (số âm) ở đúng sổ của chứng từ gốc để sổ còn lại số thuần; đảo thu, chi vẫn theo chiều tiền thật.</param>
+    public static IReadOnlyList<SpecialJournal> Touched(string voucherType, IReadOnlyCollection<(Guid AccountId, Side Side)> lines, SpecialJournalContext c, string? reversedType = null)
     {
+        voucherType = reversedType ?? voucherType;
         // Số dư đầu kỳ và kết chuyển không phải nghiệp vụ phát sinh trong sổ đặc biệt.
         if (voucherType is VoucherTypes.OpeningBalance or VoucherTypes.RegimeConversion or VoucherTypes.Closing) return [];
         var touched = new List<SpecialJournal>();
@@ -37,9 +39,25 @@ public static class SpecialJournals
         if (MoneyIn && !cashFirst.Contains(SpecialJournal.CashReceipts)) cashFirst.Add(SpecialJournal.CashReceipts);
         if (MoneyOut && !cashFirst.Contains(SpecialJournal.CashPayments)) cashFirst.Add(SpecialJournal.CashPayments);
         touched.AddRange(cashFirst);
-        if (voucherType == VoucherTypes.SalesInvoice || Any(Side.Credit, c.Revenue)) touched.Add(SpecialJournal.Sales);
-        if (voucherType == VoucherTypes.PurchaseInvoice || (Any(Side.Debit, c.Inventory) && (Any(Side.Credit, c.PayableLike) || MoneyOut))) touched.Add(SpecialJournal.Purchases);
+        if (voucherType == VoucherTypes.SalesInvoice || Any(reversedType is null ? Side.Credit : Side.Debit, c.Revenue)) touched.Add(SpecialJournal.Sales);
+        if (voucherType == VoucherTypes.PurchaseInvoice || (Any(Side.Debit, c.Inventory) && (Any(Side.Credit, c.PayableLike) || MoneyOut))
+            || (Any(Side.Credit, c.Inventory) && Any(Side.Debit, c.PayableLike))) touched.Add(SpecialJournal.Purchases);
         return touched;
+    }
+
+    /// <summary>
+    /// Sổ thu, chi tiền ghi đúng số tiền thu, chi (chị chốt 27/12/2026: thu bao nhiêu ghi bấy nhiêu, phí hạch toán riêng). <paramref name="counters"/> là số thuần từng tài khoản đối ứng, dương là cùng chiều với cột đối ứng.
+    /// Tài khoản ngược chiều (phí, chiết khấu, tài khoản tiền khác) không ghi vào sổ; phần đối ứng với tiền chia theo tỷ lệ, phần lẻ dồn vào tài khoản lớn nhất.
+    /// </summary>
+    public static Dictionary<Guid, decimal> AgainstMoney(decimal money, IReadOnlyDictionary<Guid, decimal> counters)
+    {
+        var same = counters.Where(c => c.Value > 0).OrderByDescending(c => c.Value).ThenBy(c => c.Key).ToList();
+        var total = same.Sum(c => c.Value);
+        if (total == money || total == 0) return same.ToDictionary(c => c.Key, c => c.Value);
+        var decimals = money == decimal.Truncate(money) && same.All(c => c.Value == decimal.Truncate(c.Value)) ? 0 : 2;
+        var shares = same.ToDictionary(c => c.Key, c => Math.Round(money * c.Value / total, decimals, MidpointRounding.AwayFromZero));
+        shares[same[0].Key] += money - shares.Values.Sum();
+        return shares.Where(s => s.Value != 0).ToDictionary(s => s.Key, s => s.Value);
     }
 
     /// <summary>Sổ chính của bút toán: sổ đầu tiên trong danh sách <see cref="Touched"/> (đã sắp theo ưu tiên); không thuộc sổ nào thì Nhật ký chung.</summary>

@@ -77,7 +77,7 @@ test('Mọi mục trong chỉ mục mở được: có đúng khối, không l�
   page.on('pageerror', e => broken.push(`pageerror ${e.message}`))
   const items = await page.evaluate(async () => {
     const [{ CATALOG, allowed }, { hasPermission }] = await Promise.all([import('/src/searchcatalog.ts'), import('/src/perms.ts')])
-    return CATALOG.filter(i => !i.dialog && allowed(i, hasPermission, false))   // mục mở hộp không có màn đích: ca riêng ở v151
+    return CATALOG.filter(i => !i.dialog && allowed(i, hasPermission, false))   // mục mở hộp không có màn đích: ca riêng ở v153
   })
   // Lời nhắc thiết lập của công ty thử: màn vẫn mở đúng, chỉ thiếu mẫu báo cáo hoặc ánh xạ vai trò. Các tệp chạy trước có thể đã nạp mẫu nháp.
   const reminders = { ptc: /^NOT_FOUND: Chưa nhập mẫu B0[12]-DN/, 'dong-tien': /chưa có mẫu B02-DN/, 'vai-tro': /vai trò bắt buộc chưa ánh xạ/ }
