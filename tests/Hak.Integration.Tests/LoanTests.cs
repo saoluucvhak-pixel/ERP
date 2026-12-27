@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Integration.Tests;
 
 /// <summary>Loan contracts: linked drawdowns/repayments, interest accrual runs, rate changes, foreign loans, reconciliation.</summary>
-public class LoanTests
+public partial class LoanTests
 {
     private static async Task<string> CodeOf(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
 

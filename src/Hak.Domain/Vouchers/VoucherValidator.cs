@@ -75,7 +75,7 @@ public static class VoucherValidator
                 else if (currencyDecimals is not null && !MoneyMath.HasAtMostDecimals(line.ForeignAmount.Value, currencyDecimals[line.ForeignCurrency]))
                     errors.Add(new(ErrorCodes.AmountPrecision,
                         $"Số nguyên tệ {line.ForeignAmount} vượt quá {currencyDecimals[line.ForeignCurrency]} chữ số thập phân của {line.ForeignCurrency}.", line.LineNo));
-                else if (MoneyMath.Convert(line.ForeignAmount.Value, line.ExchangeRate.Value, functionalDecimals) != line.Amount)
+                else if (!MoneyMath.ConvertsTo(line.ForeignAmount.Value, line.ExchangeRate.Value, line.Amount, functionalDecimals))
                     errors.Add(new(ErrorCodes.ValidationFailed,
                         $"Số tiền quy đổi {line.Amount} khác nguyên tệ × tỷ giá đã làm tròn " +
                         $"({MoneyMath.Convert(line.ForeignAmount.Value, line.ExchangeRate.Value, functionalDecimals)}).", line.LineNo));

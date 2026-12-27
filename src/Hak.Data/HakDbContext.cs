@@ -148,6 +148,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<DepreciationRun> DepreciationRuns => Set<DepreciationRun>();
     public DbSet<Bom> Boms => Set<Bom>();
     public DbSet<BomLine> BomLines => Set<BomLine>();
+    public DbSet<ProductionOrderBomLine> ProductionOrderBomLines => Set<ProductionOrderBomLine>();
     public DbSet<WorkCenter> WorkCenters => Set<WorkCenter>();
     public DbSet<ProductionOrder> ProductionOrders => Set<ProductionOrder>();
     public DbSet<ProductionOrderIssue> ProductionOrderIssues => Set<ProductionOrderIssue>();
@@ -959,6 +960,12 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasOne<Warehouse>().WithMany().HasForeignKey(x => x.WarehouseId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.RowVersion).IsConcurrencyToken();
         });
+        b.Entity<ProductionOrderBomLine>(e =>
+        {
+            e.HasIndex(x => new { x.OrderId, x.RawItemId }).IsUnique();
+            e.HasOne<ProductionOrder>().WithMany().HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Item>().WithMany().HasForeignKey(x => x.RawItemId).OnDelete(DeleteBehavior.Restrict);
+        });
         b.Entity<ProductionOrderIssue>(e =>
         {
             e.HasIndex(x => x.StockDocumentId).IsUnique();
@@ -1493,6 +1500,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<AssetRepairMaterial>().Property(x => x.UnitPrice).HasConversion(money);
         b.Entity<BomLine>().Property(x => x.QuantityPerUnit).HasConversion(money);
         b.Entity<BomLine>().Property(x => x.ScrapRate).HasConversion(money);
+        b.Entity<ProductionOrderBomLine>().Property(x => x.QuantityPerUnit).HasConversion(money);
+        b.Entity<ProductionOrderBomLine>().Property(x => x.ScrapRate).HasConversion(money);
         b.Entity<WorkCenter>().Property(x => x.LaborRatePerHour).HasConversion(money);
         b.Entity<WorkCenter>().Property(x => x.OverheadRatePerHour).HasConversion(money);
         b.Entity<ProductionOrder>().Property(x => x.PlannedQuantity).HasConversion(money);
