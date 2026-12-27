@@ -113,7 +113,7 @@ export const CATALOG: readonly SearchItem[] = [
   report('bctc', 'Báo cáo tài chính, báo cáo theo mẫu', 'reports', 'bctc; báo cáo tài chính; báo cáo theo mẫu (Bảng cân đối, kết quả kinh doanh, lưu chuyển tiền tệ); báo cáo theo mẫu (B01, B02, B03); báo cáo theo mẫu (để in, chốt, nộp)', { intent: { tab: 'run' } }),
   report('tm-loi', 'Thuyết minh bằng lời', 'reports', 'phần lời thuyết minh', { intent: { tab: 'notes' } }),
   report('bc-chot', 'Báo cáo đã chốt, đã phát hành', 'reports', 'kết quả đã chốt; bộ báo cáo đã chốt; phát hành báo cáo', { intent: { tab: 'snaps' } }),
-  report('dc-lien-ph', 'Đối chiếu dữ liệu các phân hệ', 'reconciliation', 'đối chiếu dữ liệu; đcdl; dcdl; đối chiếu liên phân hệ; rà soát số liệu; biên bản đối chiếu dữ liệu các phân hệ; lệch sổ; kiểm tra lệch'),
+  report('dc-lien-ph', 'Đối chiếu dữ liệu các phân hệ', 'reconciliation', 'đối chiếu dữ liệu; đcdl; dcdl; đối chiếu liên phân hệ; đối chiếu liên màn hình; đối chiếu và rà soát dữ liệu liên màn hình; rà soát dữ liệu; rà soát số liệu; biên bản đối chiếu dữ liệu các phân hệ; lệch sổ; kiểm tra lệch'),
   report('ptc', 'Phân tích tài chính', 'analysis', 'pttc; chỉ số tài chính; các chỉ số phân tích tài chính cơ bản; khả năng thanh toán; khả năng sinh lời; cơ cấu tài chính'),
   report('dong-tien', 'Tổng quan, dự báo dòng tiền', 'home', 'dashboard; tổng quan; kế hoạch tiền; dự báo dòng tiền (Tổng quan)'),
   report('thekho', 'Thẻ kho, sổ chi tiết vật tư', 'stock', 'thẻ kho; s12; s12-dn; s10; s10-dn; sổ kho; sổ chi tiết vật tư hàng hóa (thẻ kho)', { intent: { stockTab: 'card' }, needs: SEE }),

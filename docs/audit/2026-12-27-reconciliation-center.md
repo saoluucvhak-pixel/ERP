@@ -23,6 +23,10 @@ Tổng hợp & Tài chính → **Đối chiếu dữ liệu**. Chọn kỳ kế 
 
 API: `GET /api/reconciliation` (mỗi mục tối đa 100 dòng đầu), `GET /api/reconciliation/item?code=` (đủ dòng).
 
+Phạm vi chọn một trong ba: kỳ (`periodId`), khoảng ngày (`from`, `to`), hoặc tại một ngày (`asOf`). Tại một ngày: số dư đến hết ngày đó, chứng từ phát sinh tính từ đầu kỳ chứa ngày đó; chưa mở kỳ thì từ đầu tháng.
+
+Cột "Chứng từ lệch" (`wrongCount`) đếm chứng từ hoặc đối tượng có dòng Chênh lệch, một hóa đơn lệch cả giá và lượng chỉ tính một. "Tổng số dòng" gồm cả dòng chờ xử lý và cảnh báo.
+
 ## Chỗ phải tự chọn
 
 - Hàng về chưa có hóa đơn: quá 30 ngày thì từ chờ xử lý thành cảnh báo; số ngày đổi được trên màn.
@@ -44,6 +48,8 @@ API: `GET /api/reconciliation` (mỗi mục tối đa 100 dòng đầu), `GET /a
 Domain 197/197; tích hợp 922/922 trên SQLite và 922/922 trên PostgreSQL 16 (16 ca `Reconcile_*`); frontend 350/350; lint 0; E2E 186/186 sau khi gộp `main` có ô tìm Ctrl+K (lần gộp này không đổi mã máy chủ); gói tải đầu 118 kB (màn này thêm 0,6 kB, phần còn lại từ `main`), gói lớn nhất 218 kB.
 
 Đo trên 10.000 chứng từ (SQLite, máy cloud): một tháng 0,27 giây, cả năm 0,43 giây. Dữ liệu đo không có kho, hóa đơn, sản xuất, nên chưa phải số đo cho sổ đầy đủ.
+
+Bổ sung cùng ngày (đối chiếu tại một ngày, cột Chứng từ lệch, từ khóa ô tìm): 17 ca `Reconcile_*` đạt trên SQLite và PostgreSQL 16, `v153.e2e.mjs` 5/5, frontend 354/354, lint 0, gói tải đầu 121 kB. Bộ đầy đủ của lần bổ sung do GitHub chạy.
 
 ## Chưa kiểm chứng
 
