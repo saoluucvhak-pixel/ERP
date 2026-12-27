@@ -152,7 +152,7 @@ public class GoLiveYearTests
             await s.Fx.RevalueAsync(h.Approver, To, [new FxRate("USD", 25_500, 25_500)], "Ngân hàng thử");
             Assert.Equal(-(5_000 * 100 + (usd - 5_000) * 500), await Balance("515") + 2 * M);   // ghi thẳng doanh thu tài chính, không qua 413
             Assert.Equal(0m, await Balance("413"));
-            await Post((await new VatOffsetService(s.Db, s.Engine).GenerateAsync(h.Preparer, periods[11], [a["1331"]], [a["33311"]])).Id);
+            await Post((await new VatOffsetService(s.Db, s.Engine, s.Audit, h.Clock).GenerateAsync(h.Preparer, periods[11], [a["1331"]], [a["33311"]])).Id);
             Assert.Equal((12 * M, 0m), (await Balance("1331"), await Balance("33311")));   // đầu ra 12, đầu vào 24: còn khấu trừ kỳ sau 12
             await Entry(D(12, 31), "Thuế TNDN tạm tính", Dr("82111", 10 * M), Cr("3334", 10 * M));
             var closing = await s.Closing.GenerateAsync(h.Preparer, periods[11]); await Post(closing.Id);
@@ -169,7 +169,7 @@ public class GoLiveYearTests
             Assert.Equal((bank.Count, 0, 0), (matched.Matched, matched.Pending, matched.Unmatched));
 
             // ---- Khóa sổ qua bảng kiểm; mục còn mở phải có lý do, không có mục nào chặn ----
-            var check = new PeriodCloseChecklistService(s.Db, s.Stock, s.Settlement, s.Assets, s.Loans, inv, s.Setup, new VatOffsetService(s.Db, s.Engine), s.Audit);
+            var check = new PeriodCloseChecklistService(s.Db, s.Stock, s.Settlement, s.Assets, s.Loans, inv, s.Setup, new VatOffsetService(s.Db, s.Engine, s.Audit, h.Clock), s.Audit);
             foreach (var id in periods)
             {
                 var list = await check.ForPeriodAsync(h.Approver, id);

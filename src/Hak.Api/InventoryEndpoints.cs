@@ -13,7 +13,7 @@ public sealed record WarehouseRequest(string Code, string Name);
 public sealed record ReserveRequest(Guid? WarehouseId);
 public sealed record ItemCommercialRequest(decimal? SalePrice, decimal? DefaultVatRate, decimal? MinStock, decimal? ReorderQty);
 public sealed record ItemAltUnitRequest(string? AltUnit, decimal? AltFactor);
-public sealed record ServiceItemRequest(string Code, string Name, string Unit, string? RevenueAccountCode, string? ExpenseAccountCode, Guid? GroupId = null);
+public sealed record ServiceItemRequest(string Code, string Name, string Unit, string? RevenueAccountCode, string? ExpenseAccountCode, Guid? GroupId = null, bool IsPassThroughFee = false, string? LiabilityAccountCode = null);
 public sealed record ItemRequest(string Code, string Name, string Unit, string InventoryAccountCode, bool TracksDryness = false, Guid? GroupId = null);
 public sealed record CostingPolicyRequest(Guid WarehouseId, CostingMethod Method, DateOnly EffectiveFrom, string Note);
 public sealed record CostingRunRequest(Guid WarehouseId, Guid PeriodId);
@@ -56,9 +56,9 @@ public static class InventoryEndpoints
             // Thủ kho không xem chứng từ: chỉ phần cần để chọn vật tư và tính đơn vị quy đổi, không có giá bán và tài khoản doanh thu / chi phí.
             if (!ctx.Permissions.Contains(Permissions.VoucherView))
                 return Results.Ok(await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).OrderBy(i => i.Code)
-                    .Select(i => new { i.Id, i.Code, i.Name, i.Unit, i.InventoryAccountId, i.IsService, i.IsActive, i.TracksDryness, i.RequiresQc, i.IssueDrynessBasis, i.AltUnit, i.AltFactor }).ToListAsync());
+                    .Select(i => new { i.Id, i.Code, i.Name, i.Unit, i.InventoryAccountId, i.IsService, i.IsPassThroughFee, i.LiabilityAccountId, i.IsActive, i.TracksDryness, i.RequiresQc, i.IssueDrynessBasis, i.AltUnit, i.AltFactor }).ToListAsync());
             return Results.Ok(await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).OrderBy(i => i.Code)
-                .Select(i => new { i.Id, i.Code, i.Name, i.Unit, i.InventoryAccountId, i.IsService, i.RevenueAccountId, i.ExpenseAccountId, i.IsActive, i.TracksDryness, i.RequiresQc, i.IssueDrynessBasis, i.AltUnit, i.AltFactor, i.SalePrice, i.DefaultVatRate, i.MinStock, i.ReorderQty }).ToListAsync());
+                .Select(i => new { i.Id, i.Code, i.Name, i.Unit, i.InventoryAccountId, i.IsService, i.IsPassThroughFee, i.LiabilityAccountId, i.RevenueAccountId, i.ExpenseAccountId, i.IsActive, i.TracksDryness, i.RequiresQc, i.IssueDrynessBasis, i.AltUnit, i.AltFactor, i.SalePrice, i.DefaultVatRate, i.MinStock, i.ReorderQty }).ToListAsync());
         });
         api.MapPut("/items/{id:guid}", async (HttpContext http, Guid id, CatalogBasicsRequest r, StockService s) => { await s.UpdateItemAsync(await http.SessionAsync(), id, r.Seen, r.Next); return Results.NoContent(); });
         api.MapPut("/warehouses/{id:guid}", async (HttpContext http, Guid id, CatalogBasicsRequest r, StockService s) => { await s.UpdateWarehouseAsync(await http.SessionAsync(), id, r.Seen, r.Next); return Results.NoContent(); });
@@ -70,7 +70,7 @@ public static class InventoryEndpoints
         api.MapPost("/items/service", async (HttpContext http, ServiceItemRequest r, StockService s, GroupService g) =>
         {
             var ctx = await http.SessionAsync();
-            return Results.Ok(new { id = await g.CreateInGroupAsync(ctx, GroupDomain.Item, r.GroupId, async () => (await s.CreateServiceItemAsync(ctx, r.Code, r.Name, r.Unit, r.RevenueAccountCode, r.ExpenseAccountCode)).Id) });
+            return Results.Ok(new { id = await g.CreateInGroupAsync(ctx, GroupDomain.Item, r.GroupId, async () => (await s.CreateServiceItemAsync(ctx, r.Code, r.Name, r.Unit, r.RevenueAccountCode, r.ExpenseAccountCode, r.IsPassThroughFee, r.LiabilityAccountCode)).Id) });
         });
         api.MapPost("/items", async (HttpContext http, ItemRequest r, StockService s, GroupService g) =>
         {

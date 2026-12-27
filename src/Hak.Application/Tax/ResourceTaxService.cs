@@ -267,7 +267,7 @@ public sealed class ResourceTaxService(HakDbContext db, AccountingEngine engine,
     /// <summary>Phí thu hộ trên hóa đơn bán đã ghi sổ (hóa đơn trả lại, giảm giá là số âm), phục vụ khai nộp phí bảo vệ môi trường.</summary>
     public async Task<PassThroughFeeListing> FeesAsync(SessionContext ctx, DateOnly from, DateOnly to)
     {
-        ctx.RequireAny(Permissions.ReportView, Permissions.TaxPrepare);
+        ctx.RequireAny(Permissions.ReportView, Permissions.TaxPrepare, Permissions.ConfigManage);
         var lines = await (from l in db.CommercialInvoiceLines.AsNoTracking() join i in db.CommercialInvoices on l.InvoiceId equals i.Id join a in db.Accounts on l.AccountId equals (Guid?)a.Id join t in db.Items on l.ItemId equals (Guid?)t.Id into ts from t in ts.DefaultIfEmpty()
                            where i.CompanyId == ctx.CompanyId && i.Kind == InvoiceKind.Sales && i.Status == InvoiceStatus.Posted && i.PostingDate >= @from && i.PostingDate <= to && l.IsPassThroughFee
                            select new { a.Id, a.Code, a.Name, Item = t == null ? l.Description : t.Code + " " + t.Name, i.Purpose, InvoiceId = i.Id, l.BasisQuantity, l.FunctionalAmount }).ToListAsync();

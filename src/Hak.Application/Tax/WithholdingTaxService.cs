@@ -253,7 +253,7 @@ public sealed class WithholdingTaxService(HakDbContext db, AccountingEngine engi
 
     public async Task<WithholdingListing> ListingAsync(SessionContext ctx, DateOnly from, DateOnly to)
     {
-        ctx.RequireAny(Permissions.ReportView, Permissions.TaxPrepare);
+        ctx.RequireAny(Permissions.ReportView, Permissions.TaxPrepare, Permissions.ConfigManage);
         if (to < from) throw new DomainException(ErrorCodes.ValidationFailed, "Khoảng ngày không hợp lệ.");
         var rows = await (from e in db.WithholdingTaxEntries.AsNoTracking() join t in db.WithholdingTaxTerms on e.TermId equals t.Id join p in db.BusinessPartners on e.PartnerId equals p.Id join v in db.Vouchers on e.VoucherId equals v.Id
                           join i in db.CommercialInvoices on e.InvoiceId equals (Guid?)i.Id into ins from i in ins.DefaultIfEmpty() where e.CompanyId == ctx.CompanyId && v.PostingDate <= to
@@ -286,7 +286,7 @@ public sealed class WithholdingTaxService(HakDbContext db, AccountingEngine engi
     /// </summary>
     public async Task<InvestmentPitListing> InvestmentPitAsync(SessionContext ctx, DateOnly from, DateOnly to)
     {
-        ctx.RequireAny(Permissions.ReportView, Permissions.TaxPrepare);
+        ctx.RequireAny(Permissions.ReportView, Permissions.TaxPrepare, Permissions.ConfigManage);
         if (to < from) throw new DomainException(ErrorCodes.ValidationFailed, "Khoảng ngày không hợp lệ.");
         var accounts = await TaxAccrual.AccountsAsync(db, ctx.CompanyId, DividendRole);
         // Chứng từ gốc của phân hệ vốn và bút toán đảo của nó, có dòng tài khoản thuế.

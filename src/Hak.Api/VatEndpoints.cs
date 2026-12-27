@@ -9,7 +9,8 @@ namespace Hak.Api;
 
 public sealed record EInvoiceImportRequest(string SourceName, List<EInvoiceInput> Invoices);
 public sealed record DeclarationRequest(DateOnly PeriodFrom, DateOnly PeriodTo, List<DeclarationLineInput> Lines, long? RowVersion = null);
-public sealed record VatOffsetRequest(Guid PeriodId, Guid[]? InputAccountIds = null, Guid[]? OutputAccountIds = null, bool Quarterly = false);
+public sealed record VatOffsetRequest(Guid PeriodId, Guid[]? InputAccountIds = null, Guid[]? OutputAccountIds = null, bool Quarterly = false, bool Annual = false, string? Fingerprint = null);
+public sealed record VatMarkRequest(Guid[] LineIds, TaxLineMarkKind? Kind, string? Note = null);
 public sealed record FiledRequest(string FilingReference, DateOnly FiledDate, long? RowVersion = null);
 public sealed record CompanyProfileRequest(string Name, string? TaxCode, string? Address = null);
 public sealed record PartnerUpdateRequest(string Name, string? TaxCode, bool IsActive = true);
@@ -84,9 +85,11 @@ public static class VatEndpoints
             Results.Ok((await s.SuggestDeclarationAsync(await http.SessionAsync(), from, to)).Select(x => new { measure = x.Measure.ToString(), x.VatRate, x.NotTaxed, x.Amount })));
         api.MapPost("/vat/declarations/{id:guid}/filed", async (HttpContext http, Guid id, FiledRequest r, VatService s) =>
         { await s.MarkFiledAsync(await http.SessionAsync(), id, r.FilingReference, r.FiledDate, r.RowVersion); return Results.NoContent(); });
-        api.MapGet("/vat/offset", async (HttpContext http, Guid periodId, string? inputAccounts, string? outputAccounts, bool? quarterly, VatOffsetService s) =>
-            Results.Ok(await s.PreviewAsync(await http.SessionAsync(), periodId, ParseIds(inputAccounts), ParseIds(outputAccounts), quarterly ?? false)));
-        api.MapPost("/vat/offset", async (HttpContext http, VatOffsetRequest r, VatOffsetService s) => Results.Ok(await s.GenerateAsync(await http.SessionAsync(), r.PeriodId, r.InputAccountIds, r.OutputAccountIds, r.Quarterly)));
+        api.MapGet("/vat/offset", async (HttpContext http, Guid periodId, string? inputAccounts, string? outputAccounts, bool? quarterly, bool? annual, VatOffsetService s) =>
+            Results.Ok(await s.PreviewAsync(await http.SessionAsync(), periodId, ParseIds(inputAccounts), ParseIds(outputAccounts), quarterly ?? false, annual ?? false)));
+        api.MapPost("/vat/offset", async (HttpContext http, VatOffsetRequest r, VatOffsetService s) => Results.Ok(await s.GenerateAsync(await http.SessionAsync(), r.PeriodId, r.InputAccountIds, r.OutputAccountIds, r.Quarterly, r.Annual, Seen.Require(r.Fingerprint))));
+        api.MapGet("/vat/input-lines", async (HttpContext http, DateOnly from, DateOnly to, VatOffsetService s) => Results.Ok(await s.InputLinesAsync(await http.SessionAsync(), from, to)));
+        api.MapPost("/vat/input-lines/mark", async (HttpContext http, VatMarkRequest r, VatOffsetService s) => Results.Ok(new { count = await s.MarkInputAsync(await http.SessionAsync(), r.LineIds ?? [], r.Kind, r.Note) }));
         api.MapGet("/vat/payable-summary", async (HttpContext http, DateOnly from, DateOnly to, VatService s) => Results.Ok(await s.PayableSummaryAsync(await http.SessionAsync(), from, to)));
     }
 

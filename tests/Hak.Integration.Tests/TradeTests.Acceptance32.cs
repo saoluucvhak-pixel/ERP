@@ -203,7 +203,7 @@ public partial class TradeTests
 
         // Thuế, kết chuyển, khóa kỳ theo thứ tự.
         async Task Post(Guid id) { await s.Engine.SubmitAsync(h.Preparer, id); await s.Engine.ApproveAsync(h.Approver, id); await s.Engine.PostAsync(h.Approver, id); }
-        await Post((await new VatOffsetService(s.Db, s.Engine).GenerateAsync(h.Preparer, periods[2])).Id);
+        await Post((await new VatOffsetService(s.Db, s.Engine, s.Audit, h.Clock).GenerateAsync(h.Preparer, periods[2])).Id);
         var rules = await s.Closing.CreateRuleSetAsync(h.Admin, "CLOSE", D(1, 1), null,
             [new ClosingStepInput("Doanh thu", "SALESREV", "RESULT"), new ClosingStepInput("Giá vốn", "COGS", "RESULT"), new ClosingStepInput("Lãi lỗ", "RESULT", "RETAINED")]);
         await s.Closing.ActivateRuleSetAsync(h.Admin, rules.Id);
