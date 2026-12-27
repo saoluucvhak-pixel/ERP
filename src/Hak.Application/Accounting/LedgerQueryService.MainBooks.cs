@@ -43,8 +43,9 @@ public sealed partial class LedgerQueryService
         ctx.Require(Permissions.ReportView);
         var year = await BookYearAsync(db, ctx, from, to);
         var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, to);
-        var family = Under(labels, accountId);
-        var account = labels[accountId];
+        if (!labels.TryGetValue(accountId, out var account)) throw new DomainException(ErrorCodes.AccountNotFound, "Tài khoản không tồn tại.");
+        bool Under(Guid id) { var p = (Guid?)id; while (p is { } x && labels.TryGetValue(x, out var a)) { if (x == accountId) return true; p = a.ParentId; } return false; }
+        var family = labels.Keys.Where(Under).ToHashSet();
         var reversed = await OpeningEntries.ReversalIdsAsync(db, ctx.CompanyId);
 
         var all = await NumberedLinesAsync(ctx, year, from, to, reversed);
@@ -70,7 +71,9 @@ public sealed partial class LedgerQueryService
     }
 
     /// <summary>Các dòng phát sinh: không gồm số dư đầu kỳ, bút toán đảo số dư đầu kỳ và bút toán tách số dư khi chuyển chế độ, giống cột phát sinh của bảng cân đối.</summary>
-    private IQueryable<Domain.Ledger.JournalLine> Movements(SessionContext ctx, DateOnly from, DateOnly to, IReadOnlyCollection<Guid> reversed)
+    private IQueryable<Domain.Ledger.JournalLine> Movements(SessionContext ctx, DateOnly from, DateOnly to, IReadOnlyCollection<Guid> reversed) => Movements(db, ctx, from, to, reversed);
+
+    internal static IQueryable<Domain.Ledger.JournalLine> Movements(Hak.Data.HakDbContext db, SessionContext ctx, DateOnly from, DateOnly to, IReadOnlyCollection<Guid> reversed)
         => db.JournalLines.AsNoTracking().Where(l => l.CompanyId == ctx.CompanyId && l.PostingDate >= from && l.PostingDate <= to && !reversed.Contains(l.JournalEntryId)
             && !db.JournalEntries.Any(e => e.Id == l.JournalEntryId && (e.VoucherType == VoucherTypes.OpeningBalance || e.VoucherType == VoucherTypes.RegimeConversion)));
 

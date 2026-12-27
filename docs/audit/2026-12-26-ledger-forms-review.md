@@ -29,8 +29,7 @@ Bảng dưới là hiện trạng lúc rà. Nhóm 1 và nhóm 2 đã làm xong, 
 | S32, S33 Thanh toán ngoại tệ | Chưa có dạng sổ | Tỷ giá, nguyên tệ và quy đổi trên cùng sổ |
 | S34 Chi tiết tiền vay | Sổ theo dõi khế ước | Chưa so từng cột |
 | S38 Chi tiết các tài khoản | Sổ chi tiết tài khoản | Dư Nợ, dư Có riêng cột |
-| S35, S36, S37, S51, S52 | Đã làm 27/12/2026 | Xem `2026-12-27-tt99-vouchers-and-books.md` |
-| S61 đến S63 | Chưa so | Cần rà tiếp |
+| S35, S36, S37, S51, S52, S61 đến S63 | Chưa so | Cần rà tiếp |
 | S41 đến S45 | Không có | Chỉ cần khi có đầu tư liên doanh, cổ phiếu, chứng khoán |
 
 Phiếu thu, phiếu chi, phiếu kho in ra là mẫu nội bộ, chưa đối chiếu Phụ lục I.
@@ -100,4 +99,4 @@ Khác với hình mẫu:
 - Cột "Trang số" của Nhật ký chung ở Sổ Cái để trống, ghi tay sau khi in Nhật ký chung.
 - Nhật ký chung gồm mọi nghiệp vụ. Thông tư quy định nghiệp vụ đã ghi ở sổ nhật ký đặc biệt thì không ghi lại ở Nhật ký chung, nên công ty in Nhật ký chung đầy đủ thì không dùng sổ nhật ký đặc biệt làm sổ chính thức. Bốn sổ S03a1 đến S03a4: xem `2026-12-27-special-journal-forms.md`.
 
-Chưa làm: S61 đến S63, thuế. S35 đến S37, S51, S52 và mẫu chứng từ đã làm ở đợt 27/12/2026. Chưa so với sổ in từ FAST; chờ kế toán trưởng xem bản in.
+S35 đến S37, S51, S52, S61 đến S63: xem `2026-12-27-detail-book-forms.md`. Chưa làm: mẫu chứng từ Phụ lục I. Chưa so với sổ in từ FAST; chờ kế toán trưởng xem bản in.

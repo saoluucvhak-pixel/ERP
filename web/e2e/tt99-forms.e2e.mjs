@@ -1,9 +1,9 @@
-// Đợt 27/12/2026: mẫu chứng từ Phụ lục I và các sổ S35, S36, S37, S51, S52. Số liệu lập qua API rồi xem, in, xuất như người dùng.
+// Đợt 27/12/2026: mẫu chứng từ Phụ lục I (năm sổ S35 đến S52 ở detailbooks.e2e.mjs). Số liệu lập qua API rồi xem, in, xuất như người dùng.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { addUser, call, capture, chooseItem, ctx, goScreen, isoToday, labelled, newPartner, open, pick, postedJournal, postVoucher, printed, saveDownload, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
+import { call, capture, ctx, goScreen, isoToday, labelled, newPartner, open, postedJournal, postVoucher, printed, saveDownload, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
 
 const today = isoToday()
 const api = async (method, path, body, user = 'ketoan') => call(method, path, body, user === 'ketoan' ? ctx.preparerToken : await ctx.login(user), ctx.company)
@@ -117,41 +117,4 @@ test('01-TSCĐ, 05-TSCĐ: giao nhận và kiểm kê tài sản', async () => {
   await page.getByRole('button', { name: 'Tải lại' }).click(); await page.getByRole('button', { name: new RegExp(count.number) }).click()
   has(await print(page, page, 'In biên bản kiểm kê', '05-TSCĐ', 'BIÊN BẢN KIỂM KÊ'), code, 'Chưa rõ nguyên nhân', '-7.000.000')
   await api('POST', `/assets/counts/${count.id}/cancel`, { reason: 'Dữ liệu thử' }, 'ktt')
-})
-
-test('S35, S36, S37, S51, S52: xem, cộng khớp bảng cân đối số phát sinh, in và xuất', { timeout: 120_000 }, async () => {
-  const von = await account('4111', 'Vốn góp (thử)'), xd = await account('2412', 'Xây dựng cơ bản (thử)'), mark = `SO${Date.now()}`, kh = await newPartner('Customer')
-  const cp = await postedJournal(`${mark} chi phí`, [D('EXP', 'D', '1230000'), D('RETAINED', 'C', '1230000')])
-  const gop = await postedJournal(`${mark} góp vốn`, [D('BANK', 'D', '90000000'), D(von, 'C', '90000000')])
-  const ct = await postedJournal(`${mark} công trình`, [D(xd, 'D', '40000000'), D('BANK', 'C', '40000000')])
-  const { id } = await api('POST', '/invoices', { kind: 'Sales', partnerId: kh.id, invoiceSeries: 'E2E', invoiceNo: kh.code, invoiceDate: today, postingDate: today, description: mark, lines: [{ quantity: '2', unitPrice: '1500000', vatRate: '10', accountId: ctx.A('SALESREV'), basis: 'Quantity' }] })
-  await api('POST', `/invoices/${id}/post?rowVersion=${(await api('GET', `/invoices/${id}`)).rowVersion}`, {}, 'ktt')
-  const page = await open('ktt'), field = page.getByRole('combobox', { name: 'Tìm chức năng' })
-  const find = async (text, title) => { await page.keyboard.press('Control+k'); await field.fill(text); await page.locator('.search-list [role=option]').first().filter({ hasText: title }).waitFor(); await page.keyboard.press('Enter'); await field.waitFor({ state: 'detached' }) }
-  const book = async (no, title, ...words) => {
-    await page.locator('table.book').first().waitFor(); const p = await print(page, page, 'In', no, title); has(p, 'Ngày mở sổ'.slice(0, 4), ...words)
-    await excel(page, page, 'Xuất Excel', no); return p
-  }
-  const tb = await api('GET', `/reports/trial-balance?from=${today.slice(0, 8)}01&to=${today}`, null, 'ktt'), row = code => (tb.rows ?? tb).find(r => r.code === code || r.accountCode === code)
-  const vn = v => Number(v).toLocaleString('vi-VN')
-
-  await find('s35', 'bán hàng'); await visible(page, `text=${kh.code}`); await book('S35-DN', 'SỔ CHI TIẾT BÁN HÀNG', '3.000.000')
-  await find('s36', 'chi phí'); await pick(labelled(page, 'Tài khoản'), ctx.A('EXP')); await visible(page, `text=${cp.number}`)
-  await book('S36-DN', 'SỔ CHI PHÍ SẢN XUẤT, KINH DOANH', cp.number, vn(row('EXP').periodDebit))
-  await find('s52', 'xây dựng'); await pick(labelled(page, 'Tài khoản'), xd, '2412'); await visible(page, `text=${ct.number}`)
-  await book('S52-DN', 'SỔ CHI PHÍ ĐẦU TƯ XÂY DỰNG', vn(row('2412').closingDebit))
-  await find('s51', 'vốn'); await visible(page, `text=${gop.number}`)
-  await book('S51-DN', 'SỔ THEO DÕI CHI TIẾT', vn(row('4111').closingCredit))
-  if (process.env.E2E_OUT) await page.screenshot({ path: `${process.env.E2E_OUT}/so-s51.png` })
-  await page.locator('tr', { hasText: gop.number }).first().click(); await visible(page, `text=${mark} góp vốn`)   // bấm dòng mở chứng từ
-  await find('s37', 'giá thành'); await chooseItem(page, labelled(page, 'Đối tượng giá thành').locator('[role=combobox]'), 'SX-DAM')
-  await book('S37-DN', 'THẺ TÍNH GIÁ THÀNH SẢN PHẨM, DỊCH VỤ')
-})
-
-test('Người không có quyền xem báo cáo không mở, không lấy được các sổ mới', async () => {
-  const admin = await ctx.login('admin'), name = `kho${Date.now().toString(36)}`, id = await addUser(admin, name, 'Thủ kho thử', 'Thu-kho-123456')
-  const roles = await call('GET', '/admin/roles', null, admin), role = roles.find(r => !(r.permissions ?? []).includes('report.view') && (r.permissions ?? []).includes('stock.document')) ?? roles.find(r => !(r.permissions ?? []).includes('report.view') && r.code !== 'ADMIN')
-  await call('POST', '/admin/grants', { userId: id, companyId: ctx.company, roleCode: role.code }, admin)
-  const token = (await call('POST', '/auth/login', { userName: name, password: 'Thu-kho-123456' })).token
-  for (const path of ['sales-book?', 'capital-book?', `expense-book?accountId=${ctx.A('EXP')}&`, `construction-book?accountId=${ctx.A('EXP')}&`, `cost-card?costObjectId=${ctx.A('EXP')}&`]) await assert.rejects(call('GET', `/reports/${path}from=${today}&to=${today}`, null, token, ctx.company), /403/)
 })

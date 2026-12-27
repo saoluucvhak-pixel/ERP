@@ -19,7 +19,6 @@ export const REPORT_TAGS: { tag: string; meaning: string; common: boolean }[] = 
   { tag: 'DV, XD, TCTG', meaning: 'doanh thu dịch vụ, xây dựng, trợ cấp trợ giá (511; DV dùng cả ở 632) trong B09', common: false },
   { tag: 'CKTM, GGHB, HBTL', meaning: 'chiết khấu thương mại, giảm giá, hàng bán bị trả lại (521) trong B09', common: false },
   { tag: 'LTG, LBDT, CTLN, TG, TTC, CKTT, DPDT, DPHTK', meaning: 'chi tiết 515, 635, 632 trong B09: lãi tiền gửi, lãi lỗ bán khoản đầu tư, cổ tức, tỷ giá đã thực hiện, trả chậm, chiết khấu thanh toán, dự phòng', common: false },
-  { tag: 'XD_XL, XD_TBL, XD_TBK, XD_CC, XD_KH', meaning: 'cột của Sổ chi phí đầu tư xây dựng (chi tiết 241): xây lắp, thiết bị cần lắp, thiết bị không cần lắp, công cụ dụng cụ, chi phí khác', common: false },
 ]
 export const tagMeaning = (tag: string) => REPORT_TAGS.find(t => t.tag.split(', ').includes(tag))?.meaning
 /** "DH: phần dài hạn…; TDT: …" cho lời nhắc khi rê chuột. */
