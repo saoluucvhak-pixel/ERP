@@ -165,6 +165,10 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
             var o = await LoadAsync(ctx, id);
             var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
             o.Release(ctx.UserId, clock.UtcNow, company.RequireDistinctApprover);
+            // Chụp định mức lúc ban hành: sửa định mức về sau không đổi nhu cầu vật tư và chênh lệch định mức của lệnh này.
+            var bom = await db.Boms.AsNoTracking().Include(b => b.Lines).FirstAsync(b => b.CompanyId == ctx.CompanyId && b.ItemId == o.ItemId);
+            foreach (var l in bom.Lines)
+                db.ProductionOrderBomLines.Add(new ProductionOrderBomLine { Id = Ids.New(), CompanyId = ctx.CompanyId, OrderId = o.Id, RawItemId = l.RawItemId, QuantityPerUnit = l.QuantityPerUnit, ScrapRate = l.ScrapRate });
             o.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "production_order.release", "production_order", o.Id.ToString(), new { o.Number }, o.RowVersion);
             await db.SaveChangesAsync();
@@ -195,14 +199,14 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
     {
         ctx.Require(Permissions.ReportView);
         var o = await LoadAsync(ctx, orderId, tracking: false);
-        var bom = await db.Boms.AsNoTracking().Include(b => b.Lines).FirstAsync(b => b.CompanyId == ctx.CompanyId && b.ItemId == o.ItemId);
-        var rawIds = bom.Lines.Select(l => l.RawItemId).ToList();
+        var norm = await NormAsync(ctx.CompanyId, o);
+        var rawIds = norm.Select(l => l.RawItemId).ToList();
         var items = await db.Items.AsNoTracking().Where(i => rawIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
         var issued = await IssuedQuantitiesAsync(o.Id);
         var moves = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.WarehouseId == o.WarehouseId && rawIds.Contains(m.ItemId)).Select(m => new { m.ItemId, m.Quantity }).ToListAsync();
         var onHand = moves.GroupBy(m => m.ItemId).ToDictionary(g => g.Key, g => g.Sum(m => m.Quantity));
         var qty = o.ActualQuantity ?? o.PlannedQuantity;
-        return bom.Lines.Select(l =>
+        return norm.Select(l =>
         {
             var required = StandardQty(l, qty);
             var done = issued.GetValueOrDefault(l.RawItemId);
@@ -228,7 +232,7 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
                 ? lines.Select(l => (l.RawItemId, Qty: l.QuantityPerUnit)).ToList()
                 : (await RequirementsAsync(ctx, orderId)).Where(r => r.Remaining > 0).Select(r => (r.RawItemId, Qty: r.Remaining)).ToList();
             if (toIssue.Count == 0) throw new DomainException(ErrorCodes.ValidationFailed, "Đã xuất đủ nguyên vật liệu theo định mức.");
-            var bomItems = await db.BomLines.AsNoTracking().Where(l => l.CompanyId == ctx.CompanyId && db.Boms.Any(b => b.Id == l.BomId && b.ItemId == o.ItemId)).Select(l => l.RawItemId).ToListAsync();
+            var bomItems = (await NormAsync(ctx.CompanyId, o)).Select(l => l.RawItemId).ToList();
             if (toIssue.Any(l => !bomItems.Contains(l.RawItemId))) throw new DomainException(ErrorCodes.ValidationFailed, "Chỉ xuất nguyên vật liệu có trong định mức của thành phẩm.");
             var doc = await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Issue, o.WarehouseId, date, date, $"Xuất nguyên vật liệu cho lệnh sản xuất {o.Number}",
                 toIssue.Select(l => new StockLineInput(l.RawItemId, l.Qty, CounterAccountId: wip)).ToList()));
@@ -549,7 +553,18 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
 
     // ------------------------------------------------------------ internals
 
-    private static decimal StandardQty(BomLine l, decimal outputQty) => Math.Round(l.QuantityPerUnit * (1 + l.ScrapRate / 100m) * outputQty, MoneyMath.StorageScale, MidpointRounding.AwayFromZero);
+    private sealed record NormLine(Guid RawItemId, decimal QuantityPerUnit, decimal ScrapRate);
+
+    private static decimal StandardQty(NormLine l, decimal outputQty) => Math.Round(l.QuantityPerUnit * (1 + l.ScrapRate / 100m) * outputQty, MoneyMath.StorageScale, MidpointRounding.AwayFromZero);
+
+    /// <summary>Định mức của lệnh: bản chụp lúc ban hành; lệnh còn lập (hoặc ban hành trước khi có bản chụp) dùng định mức hiện hành.</summary>
+    private async Task<IReadOnlyList<NormLine>> NormAsync(Guid companyId, ProductionOrder o)
+    {
+        var frozen = await db.ProductionOrderBomLines.AsNoTracking().Where(l => l.OrderId == o.Id).Select(l => new NormLine(l.RawItemId, l.QuantityPerUnit, l.ScrapRate)).ToListAsync();
+        if (frozen.Count > 0) return frozen;
+        return await db.BomLines.AsNoTracking().Where(l => l.CompanyId == companyId && db.Boms.Any(b => b.Id == l.BomId && b.ItemId == o.ItemId))
+            .Select(l => new NormLine(l.RawItemId, l.QuantityPerUnit, l.ScrapRate)).ToListAsync();
+    }
 
     private async Task<Dictionary<Guid, decimal>> IssuedQuantitiesAsync(Guid orderId)
     {
@@ -605,12 +620,12 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
         var uncosted = moves.Count(mv => !vals.ContainsKey(mv.Id));
         if (requireCosted && uncosted > 0)
             throw new DomainException(ErrorCodes.CostingPending, $"{uncosted} dòng xuất nguyên vật liệu chưa được tính giá xuất (chạy tính giá cuối tháng ở màn Kho) nên chưa tính được giá thành.");
-        var bom = await db.Boms.AsNoTracking().Include(b => b.Lines).FirstAsync(b => b.CompanyId == companyId && b.ItemId == o.ItemId);
-        var rawIds = moves.Select(mv => mv.ItemId).Concat(bom.Lines.Select(l => l.RawItemId)).Distinct().ToList();
+        var norm = await NormAsync(companyId, o);
+        var rawIds = moves.Select(mv => mv.ItemId).Concat(norm.Select(l => l.RawItemId)).Distinct().ToList();
         var items = await db.Items.AsNoTracking().Where(i => rawIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
         var rows = rawIds.Select(id =>
         {
-            var line = bom.Lines.FirstOrDefault(l => l.RawItemId == id);
+            var line = norm.FirstOrDefault(l => l.RawItemId == id);
             var mine = moves.Where(mv => mv.ItemId == id).ToList();
             var issuedQty = -mine.Sum(mv => mv.Quantity);   // phiếu trả mang dấu dương nên tự trừ
             var cost = -mine.Sum(mv => vals.GetValueOrDefault(mv.Id));
@@ -647,6 +662,36 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
     {
         var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == companyId);
         return await db.Currencies.Where(c => c.Code == company.FunctionalCurrency).Select(c => c.DecimalPlaces).FirstAsync();
+    }
+
+    /// <summary>
+    /// Đối chiếu dở dang cuối kỳ nhập tay với các lệnh của đối tượng tính giá thành còn đang làm đến <paramref name="end"/> (đã ban hành, chưa hoàn thành hoặc hoàn thành sau ngày đó):
+    /// vật tư đã xuất trừ trả lại theo giá xuất đến ngày đó, cộng nhân công và sản xuất chung theo báo công. Chỉ trả lời cảnh báo, không đổi số người dùng nhập; đối tượng
+    /// không dùng lệnh sản xuất thì không có gì để so.
+    /// </summary>
+    internal static async Task<string?> OpenWipWarningAsync(HakDbContext db, Guid companyId, Guid costObjectId, DateOnly end, decimal closingWip)
+    {
+        var orders = await db.ProductionOrders.AsNoTracking().Where(o => o.CompanyId == companyId && o.CostObjectId == costObjectId).ToListAsync();
+        if (orders.Count == 0) return null;
+        var open = orders.Where(o => o.Status is not (ProductionOrderStatus.Draft or ProductionOrderStatus.Cancelled) && (o.CompletedDate is null || o.CompletedDate > end)).ToList();
+        if (open.Count == 0)
+            return closingWip == 0 ? null : $"Dở dang cuối kỳ nhập {closingWip.Vn()} nhưng đối tượng không có lệnh sản xuất nào đang làm dở đến {end.Vn()}.";
+        var ids = open.Select(o => o.Id).ToList();
+        var moves = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id join m in db.StockMovements on d.Id equals m.DocumentId
+                           where ids.Contains(i.OrderId) && i.Kind != ProductionDocumentKind.Output && d.Status == StockDocumentStatus.Posted && m.MovementDate <= end
+                           select m.Id).ToListAsync();
+        var values = await db.StockValuations.AsNoTracking().Where(v => v.VoidedAt == null && moves.Contains(v.MovementId)).Select(v => new { v.MovementId, v.Value }).ToListAsync();
+        var unpriced = moves.Except(values.Select(v => v.MovementId)).Count();
+        var material = -values.Sum(v => v.Value);
+        var conversion = await db.ProductionConfirmations.AsNoTracking().Where(c => ids.Contains(c.OrderId) && c.VoidedAt == null && c.WorkDate <= end)
+            .Select(c => new { c.LaborCost, c.OverheadCost }).ToListAsync();
+        var applied = conversion.Sum(c => c.LaborCost + c.OverheadCost);
+        var total = material + applied;
+        if (total == closingWip && unpriced == 0) return null;
+        var names = string.Join(", ", open.OrderBy(o => o.Number, StringComparer.Ordinal).Take(5).Select(o => o.Number)) + (open.Count > 5 ? ", …" : "");
+        return $"Dở dang cuối kỳ nhập {closingWip.Vn()} khác chi phí của {open.Count} lệnh đang làm dở đến {end.Vn()} ({names}): vật tư {material.Vn()}, nhân công và sản xuất chung theo báo công {applied.Vn()}, cộng {total.Vn()}"
+               + (unpriced > 0 ? $"; {unpriced} dòng xuất vật tư của các lệnh này chưa có giá xuất." : ".")
+               + " Kiểm tra lại số dở dang hoặc tình trạng các lệnh trước khi tính giá thành.";
     }
 
     private Task<string> NextNumberAsync(Guid companyId, DateOnly date) => Numbering.NextAsync(db, companyId, date, "PROD-LSX");

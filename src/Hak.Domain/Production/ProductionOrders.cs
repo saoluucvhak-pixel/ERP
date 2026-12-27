@@ -30,6 +30,20 @@ public sealed class BomLine
     public decimal ScrapRate { get; set; }
 }
 
+/// <summary>
+/// Định mức chụp lại lúc ban hành lệnh sản xuất: nhu cầu vật tư, số định mức và chênh lệch định mức – thực tế của lệnh tính theo bản này, sửa định mức hiện hành về sau
+/// không đổi lệnh đã ban hành. Lệnh ban hành trước khi có bảng này không có dòng nào và vẫn đọc định mức hiện hành.
+/// </summary>
+public sealed class ProductionOrderBomLine
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public Guid OrderId { get; set; }
+    public Guid RawItemId { get; set; }
+    public decimal QuantityPerUnit { get; set; }
+    public decimal ScrapRate { get; set; }
+}
+
 /// <summary>Tổ xưởng / trung tâm sản xuất với đơn giá nhân công và máy + sản xuất chung theo giờ (bảng work_centers).</summary>
 public sealed class WorkCenter
 {

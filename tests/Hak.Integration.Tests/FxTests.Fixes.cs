@@ -27,7 +27,7 @@ public partial class FxTests
         var draft = await s.FxPayments.CreateDraftAsync(h.Preparer, new FxPaymentInput(new(2026, 3, 10), h.Acc["BANKUSD"], null, "Trả hết", [new FxSettleItem(ap, 3_000_000)]));
         await PostDraftAsync(h, s, draft);
         var after = (await s.Fx.BalancesAsync(h.Auditor, Mar31)).Where(b => b.AccountId == h.Acc["BANKUSD"]).ToList();
-        Assert.True(after.Count == 0 || after.Single() is { ForeignBalance: 0, BookBalance: 0 });
+        Assert.True(after.Count == 0 || after.Single() is { ForeignBalance: 0m, BookBalance: 0m });
         Assert.Equal(300_000_000 - 100_000m, -await BalanceAsync(s, h.Acc["FXGAIN"]));   // nợ 75.300.000.000 trả bằng tiền ghi sổ 75.000.100.000
     }
 

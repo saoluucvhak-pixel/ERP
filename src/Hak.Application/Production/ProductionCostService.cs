@@ -266,6 +266,7 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
         }
         var warnings = new List<string>();
         if (untransferred.Count > 0) warnings.Add(UntransferredText(untransferred));
+        if (await ProductionOrderService.OpenWipWarningAsync(db, companyId, obj.Id, period.EndDate, closingWip) is { } wip) warnings.Add(wip);
         if (receipts.Count > 0 && lines.Any(l => l.Adjustment != 0))
         {
             var after = 0m;
