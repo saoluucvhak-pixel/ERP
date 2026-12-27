@@ -45,7 +45,7 @@ test('Tạm ứng nhiều đợt: đề nghị, duyệt, chi, quyết toán có 
 
   // Đợt 1, một phần: khách sạn có hóa đơn GTGT 10%, vé xe không hóa đơn; phần còn lại giữ trên TK tạm ứng.
   row = (await api('GET', `/advances/${a.id}`)).row
-  const first = await api('POST', `/advances/${a.id}/settle?rowVersion=${row.rowVersion}`, { date: today, handling: 'KEEP', final: false, cashAccountId: null, lines: [
+  const first = await api('POST', `/advances/${a.id}/settle?rowVersion=${row.rowVersion}`, { date: today, handling: 'KEEP', cashAccountId: null, lines: [
     { expenseAccountId: ctx.A('EXP'), amount: '2000000', description: 'Khách sạn E2E', documentNo: '0000777', documentDate: today, kind: 'Expense', sellerName: 'Khách sạn thử', sellerTaxCode: '0400999888', invoiceSeries: '1C26TKS', vatRate: '10', vatAmount: '200000' },
     { expenseAccountId: ctx.A('EXP'), amount: '300000', description: 'Vé xe E2E', documentNo: null, documentDate: null, kind: 'Expense' }] })
   await postVoucher(first.voucher.id)

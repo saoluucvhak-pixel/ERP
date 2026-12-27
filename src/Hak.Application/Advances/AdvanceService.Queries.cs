@@ -141,7 +141,8 @@ public sealed partial class AdvanceService
                                                 && (r.PaymentOrderId is null || pos.TryGetValue(r.PaymentOrderId.Value, out var p) && p.Status != PaymentOrderStatus.Cancelled)
                                                 && (r.VoucherId is not null || r.CashVoucherId is not null || r.PaymentOrderId is not null);
         var payments = vouchers.Where(v => v.Role == AdvanceVoucherRole.Payment && v.Reverses is null && v.Status == VoucherStatus.Posted && !reversed.Contains(v.Id)).OrderBy(v => v.PostingDate).ToList();
-        var advanced = row.Paid;
+        // Mục I của 04-TT từng đợt không phụ thuộc ngày xem: số đã chi tạm ứng theo mọi chứng từ đã ghi sổ.
+        var advanced = asOf is null ? (await RowsAsync(ctx, [a], Ever)).Single().Paid : row.Paid;
         decimal carried = 0;
         var views = new List<AdvanceRoundView>();
         foreach (var r in rounds)

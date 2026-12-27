@@ -166,7 +166,7 @@ export function AdvancesView() {
     if ((handling === 'REFUND_NOW' || handling === 'EXTRA_NOW') && !settle.cash) { setError(new Error('Chọn tài khoản tiền nhận lại hoặc chi bổ sung.')); return }
     const cashNow = handling === 'REFUND_NOW' || handling === 'EXTRA_NOW'
     const m = await post<{ round: number; voucher: { id: string; number: string } | null; cashVoucher: { id: string; number: string } | null; paymentOrder: { number: string } | null }>(`/advances/${settle.row.id}/settle?${vr(settle.row)}`, {
-      date: settle.date, lines, cashAccountId: cashNow ? settle.cash : null, refund: handling === 'REFUND_NOW' ? diff : '0', final: handling !== 'KEEP', handling, viaPaymentOrder: handling === 'EXTRA_NOW' && settle.viaOrder && isBank(settle.cash), note: settle.note || null,
+      date: settle.date, lines, cashAccountId: cashNow ? settle.cash : null, refund: handling === 'REFUND_NOW' ? diff : '0', final: true, handling, viaPaymentOrder: handling === 'EXTRA_NOW' && settle.viaOrder && isBank(settle.cash), note: settle.note || null,
     })
     setSettle(null)
     const made = [m.voucher && `chứng từ quyết toán ${m.voucher.number}`, m.cashVoucher && `chứng từ tiền ${m.cashVoucher.number}`, m.paymentOrder && `ủy nhiệm chi ${m.paymentOrder.number}`].filter(Boolean).join(', ')
@@ -207,7 +207,7 @@ export function AdvancesView() {
           <thead><tr><th>Số</th><th>Nhân viên</th><th>Lý do</th><th className="num">Số tiền</th><th>Hạn quyết toán</th><th>Trạng thái</th><th className="num">Còn nợ</th><th /></tr></thead>
           <tbody>{rows.map(r => <tr key={r.id} {...focusRowProps(r.id, openId)}>
             <td>{r.number}<div className="muted">{formatDate(r.requestDate)}</div></td><td>{r.employeeCode} – {r.employeeName}{r.department && <div className="muted">{r.department}</div>}</td><td>{r.purpose}</td>
-            <td className="num">{formatMoney(r.amount)}</td><td>{formatDate(r.dueDate)}{r.overdueDays > 0 && <div className="msg error" style={{ padding: '0 6px', display: 'inline-block' }}>quá {r.overdueDays} ngày</div>}</td>
+            <td className="num">{formatMoney(r.amount)}</td><td>{formatDate(r.dueDate)}{r.overdueDays > 0 && <div style={{ color: 'var(--danger, #c0392b)' }}>quá {r.overdueDays} ngày</div>}</td>
             <td>{stateText(r)}{r.rounds > 0 && <div className="muted">{r.rounds} đợt quyết toán</div>}</td>
             <td className="num">{r.outstanding === '0' ? '' : owes(r) ? <span title="Công ty còn phải chi bổ sung">({formatMoney(neg(r.outstanding))})</span> : formatMoney(r.outstanding)}</td>
             <td style={{ whiteSpace: 'nowrap' }}>{!book && <>
