@@ -42,7 +42,7 @@ Gói lương JSON cũ vẫn nhập được. Trường `details` của từng nh
 
 ## Hạch toán
 
-04-TSCĐ đã làm, xem `2026-12-27-asset-revaluation.md`. 01-BH làm ở đợt sau.
+04-TSCĐ đã làm, xem `2026-12-27-asset-revaluation.md`. 01-BH: xem `2026-12-27-consignment.md`.
 
 Căn cứ đọc ở bản gốc Thông tư 99, phần tài khoản 157, 412, 511.
 

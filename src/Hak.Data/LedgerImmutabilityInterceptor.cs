@@ -262,7 +262,7 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                     throw Immutable("Tệp đính kèm (ảnh sự cố, ảnh nghiệm thu) là chứng cứ: chỉ thêm, không sửa hoặc xóa.");
 
                 case Domain.Assets.LongTermAsset when entry.State == EntityState.Deleted:
-                case Domain.Assets.AssetCostSource or Domain.Assets.DepreciationEntrySplit or Domain.Assets.AssetRevaluation when entry.State is EntityState.Modified or EntityState.Deleted:
+                case Domain.Assets.AssetCostSource or Domain.Assets.DepreciationEntrySplit or Domain.Assets.AssetRevaluation or Domain.Trade.ConsignmentCost or Domain.Trade.ConsignmentInvoice when entry.State is EntityState.Modified or EntityState.Deleted:
                 case Domain.Assets.DepreciationRun or Domain.Assets.DepreciationEntry or Domain.Fx.FxRevaluationRun when entry.State == EntityState.Deleted:
                     throw Immutable("Thẻ tài sản, nguồn nguyên giá và số khấu hao đã ghi không được sửa hoặc xóa.");
 

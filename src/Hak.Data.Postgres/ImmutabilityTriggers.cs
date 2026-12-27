@@ -423,6 +423,13 @@ internal static class ImmutabilityTriggers
         yield return "CREATE TRIGGER trg_vat_relief_entries_frozen BEFORE UPDATE ON vat_relief_entries FOR EACH ROW WHEN (OLD.voided_at IS NOT NULL OR NEW.amount IS DISTINCT FROM OLD.amount OR NEW.settled IS DISTINCT FROM OLD.settled OR NEW.kind IS DISTINCT FROM OLD.kind OR NEW.entry_date IS DISTINCT FROM OLD.entry_date) EXECUTE FUNCTION hak_ledger_immutable();";
     }
 
+    /// <summary>Phase 54: giá vốn hàng gửi đại lý và liên kết hóa đơn của bảng 01-BH chỉ thêm.</summary>
+    public static IEnumerable<string> ConsignmentStatements()
+    {
+        foreach (var t in new[] { "consignment_costs", "consignment_invoices" })
+            yield return $"CREATE TRIGGER trg_{t}_append_only BEFORE UPDATE OR DELETE ON {t} FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+    }
+
     /// <summary>Phase 53: kết quả đánh giá lại TSCĐ chỉ thêm.</summary>
     public static IEnumerable<string> RevaluationStatements()
     {

@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { addUser, call, capture, chooseItem, ctx, goScreen, isoToday, newPartner, open, pick, postedJournal, printed, saveDownload } from './lib.mjs'
+import { addUser, call, capture, chooseItem, ctx, goScreen, isoToday, newPartner, open, pick, postedJournal, printed, saveDownload, stockDoc, stockIn, warehouse } from './lib.mjs'
 
 const today = isoToday(), month = today.slice(0, 8)
 const api = async (method, path, body, user = 'ketoan') => call(method, path, body, user === 'ketoan' ? ctx.preparerToken : await ctx.login(user), ctx.company)
@@ -23,6 +23,9 @@ async function confirm(page) {
   await editor(page).getByRole('button', { name: 'Lưu và chốt' }).click()
   await editor(page).waitFor({ state: 'detached' }).catch(async e => { throw new Error(await editor(page).innerText(), { cause: e }) })
   const number = /Đã chốt (\S+)\./.exec(await page.locator('.msg', { hasText: 'Đã chốt' }).first().innerText())[1], row = page.locator('tr', { hasText: number })
+  // 01-BH: chốt xong hộp hạch toán mở ngay.
+  const booking = page.locator('.modal', { hasText: 'Hạch toán bảng' })
+  if (await booking.count()) { await booking.getByRole('button', { name: 'Đóng', exact: true }).last().click(); await booking.waitFor({ state: 'detached' }) }
   await row.getByText('Đã chốt', { exact: true }).waitFor(); return { number, row }
 }
 /** In và xuất Excel một dòng danh sách; cả hai phải có đúng các số đã nhập. */
@@ -32,6 +35,13 @@ async function output(page, row, no, title, words, cells) {
   const file = await saveDownload(page, row.getByRole('button', { name: 'Xuất Excel', exact: true }), no), xml = readFileSync(await file.path(), 'utf8')
   for (const w of [`Mẫu số ${no}`, ...cells]) assert.ok(xml.includes(w), `tệp ${no} thiếu "${w}"`)
   return p
+}
+/** Chứng từ do ktt lập: một kế toán trưởng khác duyệt và ghi sổ. */
+async function postWithSecond(id) {
+  const root = await ctx.login('admin'), other = { userName: `duyet${Date.now() % 1e8}`, password: 'Duyet-danh-gia-1' }, userId = await addUser(root, other.userName, 'Người duyệt', other.password)
+  await call('POST', '/admin/grants', { userId, companyId: ctx.company, roleCode: 'CHIEF_ACCOUNTANT' }, root)
+  const approver = (await call('POST', '/auth/login', other)).token; let v = await api('GET', `/vouchers/${id}`)
+  for (const [step, token] of [['submit', await ctx.login('ktt')], ['approve', approver], ['post', approver]]) v = await call('POST', `/vouchers/${v.id}/${step}?rowVersion=${v.rowVersion}`, {}, token, ctx.company)
 }
 const vouchers = async () => (await api('GET', '/vouchers?take=1')).total ?? (await api('GET', '/vouchers')).length
 
@@ -133,16 +143,43 @@ test('04-TSCĐ: giá trị ghi sổ lấy từ thẻ, tính chênh lệch; chố
   const draft = (await api('GET', '/form-records?area=asset&from=1900-01-01&to=2200-12-31', null, 'ktt')).find(x => x.number === r.number).booking
   assert.equal(draft.status, 'Draft'); assert.equal(await cost(), 6000000); await r.row.getByRole('button', { name: draft.number }).waitFor()
   // Người lập không tự duyệt được: một kế toán trưởng khác duyệt và ghi sổ.
-  const root = await ctx.login('admin'), other = { userName: `duyet${Date.now() % 1e6}`, password: 'Duyet-danh-gia-1' }, userId = await addUser(root, other.userName, 'Người duyệt', other.password)
-  await call('POST', '/admin/grants', { userId, companyId: ctx.company, roleCode: 'CHIEF_ACCOUNTANT' }, root)
-  const approver = (await call('POST', '/auth/login', other)).token; let v = await api('GET', `/vouchers/${draft.voucherId}`)
-  for (const [step, token] of [['submit', await ctx.login('ktt')], ['approve', approver], ['post', approver]]) v = await call('POST', `/vouchers/${v.id}/${step}?rowVersion=${v.rowVersion}`, {}, token, ctx.company)
+  await postWithSecond(draft.voucherId)
   assert.equal(await cost(), 7500000)
   await page.getByRole('button', { name: 'Tải lại' }).click(); await r.row.getByText('Đã ghi sổ').waitFor()
   await r.row.getByRole('button', { name: 'Hủy hạch toán' }).click(); await page.locator('.modal input, .modal textarea').first().fill('Thử hủy'); await page.locator('.modal footer button.primary').click()
   await page.locator('.msg', { hasText: 'Đã hủy hạch toán' }).waitFor(); assert.equal(await cost(), 6000000)
 })
 
+test('01-BH: gửi hàng qua phiếu xuất, chốt bảng rồi lập hóa đơn bán và giá vốn nháp; ghi sổ thì hàng đang gửi giảm', async () => {
+  const code = `DLG${Date.now() % 1e6}`
+  await api('POST', '/accounts', { code, name: 'Hàng gửi đi bán thử', parentCode: null, isPostable: true }, 'ktt'); await api('POST', '/rules/role-mappings', { roleCode: 'CONSIGNMENT_GOODS', accountCode: code }, 'ktt')
+  const goodsOut = (await api('GET', '/accounts')).find(a => a.code === code).id, kh = await newPartner('Customer'), item = ctx.item('DAM')
+  await stockIn(item, '10', '5000000')
+  await stockDoc({ type: 'Issue', warehouseId: await warehouse('K-AVG'), partnerId: kh.id, lines: [{ itemId: item, quantity: '4', counterAccountId: goodsOut }] })
+  const page = await open('ktt'); await start(page, 'salesforms', '01-BH')
+  await editor(page).getByLabel('Kỳ từ ngày').fill(`${month}01`); await editor(page).getByLabel('Kỳ đến ngày').fill(today); await pick(editor(page).getByLabel(/^Bên kia/), kh.id)
+  await fill(page, { 'Hợp đồng số': 'DL-02', 'Ngày hợp đồng': today }); await chooseItem(page, field(page, 'Hàng trong danh mục dòng 1'), 'DAM')
+  await fill(page, { 'Nhận trong kỳ dòng 1': '4', 'Đã bán dòng 1': '4', 'Đơn giá dòng 1': '1100000' })
+  await editor(page).getByRole('button', { name: 'Lưu và chốt' }).click()
+  const box = page.locator('.modal', { hasText: 'Hạch toán bảng' }), stepRow = label => box.locator('tr', { hasText: label }); await box.waitFor()
+
+  await stepRow('Giá vốn hàng đã bán').getByRole('button', { name: 'Lập nháp' }).click(); await box.getByRole('button', { name: 'Xem trước' }).click()
+  await box.locator('td', { hasText: code }).waitFor(); if (process.env.E2E_OUT) await page.screenshot({ path: `${process.env.E2E_OUT}/dai-ly.png` })
+  await box.getByRole('button', { name: 'Lập bản nháp' }).click(); await stepRow('Giá vốn hàng đã bán').locator('button.link').waitFor()
+  await stepRow('Doanh thu hàng đã bán').getByRole('button', { name: 'Lập nháp' }).click()
+  await box.getByLabel('Thuế suất GTGT', { exact: true }).fill('10'); await box.getByLabel('Số tiền trên bảng đã gồm thuế').check()
+  await box.getByLabel('Ký hiệu hóa đơn').fill('1C26DLY'); await box.getByLabel('Số hóa đơn').fill(String(Date.now() % 1e7)); await box.getByRole('button', { name: 'Xem trước' }).click()
+  await box.getByText('4.000.000').waitFor(); await box.getByText('400.000', { exact: true }).waitFor()
+  await box.getByRole('button', { name: 'Lập bản nháp' }).click(); await stepRow('Doanh thu hàng đã bán').locator('button.link').waitFor()
+
+  const number = /Hạch toán bảng (\S+),/.exec(await box.locator('h3').innerText())[1], id = (await api('GET', `/form-records?area=sales&from=1900-01-01&to=2200-12-31`, null, 'ktt')).find(r => r.number === number).id, steps = await api('GET', `/form-records/${id}/consignment`, null, 'ktt')
+  assert.deepEqual(steps.map(s => [s.step, s.document?.type ?? null, s.document?.status ?? null]), [['Sale', 'invoice', 'Draft'], ['CostOfSale', 'voucher', 'Draft'], ['Commission', null, null]])
+  const out = async () => { const g = (await api('GET', `/form-records/consignment/goods?asOf=${today}`, null, 'ktt')).rows.find(r => r.partnerId === kh.id); return [Number(g.quantity), Number(g.value)] }
+  const [quantity, value] = await out(); assert.equal(quantity, 4); assert.ok(value > 0)
+  await postWithSecond(steps[1].document.id); assert.deepEqual(await out(), [0, 0])
+  // Mở hóa đơn vừa lập từ hộp hạch toán.
+  await stepRow('Doanh thu hàng đã bán').getByRole('button', { name: steps[0].document.number }).click(); await page.getByText(steps[0].document.number).first().waitFor()
+})
 test('01-BH, 02-BH: hàng đại lý theo kỳ, thẻ quầy hàng; lấy số tồn và nợ của kỳ đã chốt trước', async () => {
   const kh = await newPartner('Customer'), page = await open('ktt'); await start(page, 'salesforms', '01-BH')
   const from = `${month}01`, mid = `${month}10`, next = `${month}11`

@@ -267,7 +267,7 @@
   },
   {
     "no": "01-BH", "key": "TTDL", "name": "Bảng thanh toán hàng đại lý, ký gửi", "area": "sales", "read": "report.view|invoice.document", "write": "invoice.document", "period": "Month", "voucher": true, "partner": "Bên kia (đại lý hoặc chủ hàng)", "partnerRequired": true, "source": true,
-    "note": "Bảng ghi số liệu hai bên đối chiếu, không tự ghi doanh thu, hoa hồng hay công nợ. Tồn đầu kỳ và nợ kỳ trước lấy từ bảng đã chốt gần nhất với cùng bên.",
+    "note": "Chốt bảng xong thì bấm Hạch toán để lập hóa đơn và chứng từ nháp: doanh thu, giá vốn, hoa hồng, hoặc tiền phải trả bên giao. Tồn đầu kỳ và nợ kỳ trước lấy từ bảng đã chốt gần nhất với cùng bên.",
     "header": [
       { "key": "side", "label": "Công ty là", "type": "choice", "required": true, "initial": "owner", "source": true, "options": { "owner": "Bên có hàng đại lý, ký gửi", "agent": "Bên nhận bán hàng đại lý, ký gửi" } },
       { "key": "contractNo", "label": "Hợp đồng số", "type": "text", "required": true },
