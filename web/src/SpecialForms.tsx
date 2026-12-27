@@ -6,12 +6,15 @@ import { useFresh } from './fresh'
 import { useAction, useCatalog } from './hooks'
 import { monthStart, today } from './money'
 import { navStore } from './nav'
+import { intentTab } from './opentarget'
 import { useRemembered } from './remember'
 
 /** Sổ nhật ký thu tiền, chi tiền, mua hàng, bán hàng theo mẫu S03a1 đến S03a4. */
 export function SpecialFormsView() {
   const { accounts } = useCatalog()
-  const [w, setW] = useRemembered('specialforms', () => ({ journal: 'CashReceipts' as SpecialKey, from: monthStart(), to: today(), accountId: '', columns: [] as string[] }))
+  const fresh = (journal: SpecialKey) => ({ journal, from: monthStart(), to: today(), accountId: '', columns: [] as string[] })
+  const [asked] = useState(() => intentTab<SpecialKey | ''>(['CashReceipts', 'CashPayments', 'Purchases', 'Sales', ''], ''))
+  const [w, setW] = useRemembered('specialforms', () => fresh('CashReceipts'), asked ? fresh(asked) : undefined)
   const key = `${w.journal}|${w.from}|${w.to}|${w.accountId}|${w.columns.join(',')}`
   const { value: data, ready, load } = useFresh<{ form: SpecialForm; head: BookHead }>(key)
   const [picking, setPicking] = useState(false)

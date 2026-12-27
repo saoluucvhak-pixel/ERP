@@ -25,6 +25,7 @@ export function PeriodsView() {
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [yearResults, setYearResults] = useState<YearResultRow[]>([])
   const [preview, setPreview] = useState<{ period: Period; data: ClosingPreview; production: boolean } | null>(null)
+  const [asked] = useState(() => navStore.intent?.section === 'year-result')
   const { busy, error, run } = useAction()
   const load = useCallback(() => run(async () => {
     setPeriods(await get<Period[]>('/periods')); setYearResults(await get<YearResultRow[]>('/closing/year-result'))
@@ -50,7 +51,7 @@ export function PeriodsView() {
       <div className="toolbar"><h2>Kỳ kế toán, khóa sổ và kết chuyển</h2><button onClick={() => load()}>Tải lại</button></div>
       <ErrorBox error={error} />
       {!error && <DoneMsg done={info} />}
-      <YearResultPanel rows={yearResults} busy={busy} error={error} onCreate={r => act(() => post<Voucher>('/closing/year-result', { fiscalYearId: r.fiscalYearId, fingerprint: r.fingerprint }),
+      <YearResultPanel rows={yearResults} asked={asked} busy={busy} error={error} onCreate={r => act(() => post<Voucher>('/closing/year-result', { fiscalYearId: r.fiscalYearId, fingerprint: r.fingerprint }),
         (v: Voucher) => ({ text: `Đã tạo chứng từ chuyển lãi, lỗ năm trước ${v.number} (Nháp). Gửi duyệt và ghi sổ ở màn hình Chứng từ.`, links: [voucherLink(v.id, v.number)] }))} />
       {check && (
         <div className="panel" ref={checkRef} style={{ scrollMarginTop: 100 }}>

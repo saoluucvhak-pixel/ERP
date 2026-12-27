@@ -97,7 +97,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
 
-      <section className="panel" aria-label="Yêu cầu sửa chữa">
+      <section className="panel" data-section="repair" aria-label="Yêu cầu sửa chữa">
         <h3>Yêu cầu sửa chữa / báo sự cố (YCSC) <span className="muted">· người vận hành lập; kỹ thuật viên khảo sát rồi lập phiếu thi công kèm phương án và dự toán</span></h3>
         <div className="form-row">
           <label>Tài sản<select aria-label="Tài sản báo sự cố" value={rq.assetId} onChange={e => setRq({ ...rq, assetId: e.target.value })}><option value="">—</option>{active.map(a => <option key={a.id} value={a.id}>{a.code} – {a.name}</option>)}</select></label>
@@ -187,7 +187,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
           <button onClick={() => setTest(null)}>Đóng</button></div>}
       </section>
 
-      <section className="panel" aria-label="Lịch bảo trì">
+      <section className="panel" data-section="maintenance" aria-label="Lịch bảo trì">
         <h3>Lịch bảo trì phòng ngừa định kỳ <span className="muted">· đến hạn thì lập phiếu bảo trì; đóng phiếu thì dời hạn kế tiếp theo chu kỳ</span></h3>
         <div className="form-row">
           <label>Tài sản<select aria-label="Tài sản bảo trì" value={sf.assetId} onChange={e => setSf({ ...sf, assetId: e.target.value })}><option value="">—</option>{active.map(a => <option key={a.id} value={a.id}>{a.code} – {a.name}</option>)}</select></label>
@@ -203,7 +203,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
             {scheds.length === 0 && <tr><td colSpan={7} className="muted">Chưa có lịch bảo trì.</td></tr>}</tbody></table></div>
       </section>
 
-      <section className="panel" aria-label="KPI bảo trì">
+      <section className="panel" data-section="kpi" aria-label="KPI bảo trì">
         <h3>KPI bảo trì và chi phí theo máy <span className="muted">· MTBF = (giờ kế hoạch − giờ dừng) ÷ số sự cố; MTTR = giờ sửa ÷ số sự cố; chỉ tính phiếu đã nghiệm thu trong kỳ</span></h3>
         <div className="toolbar">
           <label>Từ<input type="date" value={range.from} onChange={e => setRange({ ...range, from: e.target.value })} /></label>

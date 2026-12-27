@@ -11,6 +11,7 @@ import { useOpenGuard } from './unsaved'
 import { useFresh } from './fresh'
 import { RebateAmendments } from './RebateAmendments'
 import { VoidRunDialog } from './VoidRunDialog'
+import { intentTab } from './opentarget'
 
 const figures = (r: ReportRow) => [r.gross, r.onInvoiceTradeDiscount, r.afterSaleTradeDiscount, r.allowance, r.returns, r.increase, r.net, r.paymentDiscount]
 interface Tier { threshold: string; percent: string }
@@ -45,7 +46,7 @@ export function DiscountsView() {
   const [lifecycle, setLifecycle] = useState<{ a: Agreement; data: Lifecycle } | null>(null)
   const [linkInvoice, setLinkInvoice] = useState('')
   const [receivedDate, setReceivedDate] = useState(today())
-  const [tab, setTab] = useState<'agreements' | 'report'>('agreements')
+  const [tab, setTab] = useState(() => intentTab(['agreements', 'report'], 'agreements'))
   const [rows, setRows] = useState<Agreement[]>([])
   const [form, setForm] = useState<ReturnType<typeof blankForm> | null>(null)
   const [preview, setPreview] = useState<{ a: Agreement; p: Preview } | null>(null)

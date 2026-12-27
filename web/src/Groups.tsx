@@ -9,6 +9,7 @@ import { QtyInput } from './QtyInput'
 import { useFresh } from './fresh'
 import { DOMAIN_VI, METHOD_CODE, METHOD_NUM, useGroups, type GroupDomain, type GroupRow } from './groupdata'
 import { confirmSimilar } from './similar'
+import { intentTab } from './opentarget'
 
 interface Entity { id: string; code: string; name: string }
 interface Member { entityId: string; code: string; name: string; otherGroupIds: string[] }
@@ -24,7 +25,7 @@ async function entitiesOf(domain: GroupDomain): Promise<Entity[]> {
 /** Nhóm danh mục nhiều cấp: cây nhóm, thành viên (một mục thuộc nhiều nhóm), báo cáo theo nhóm. */
 export function GroupsView() {
   const [domain, setDomain] = useState<GroupDomain>('Partner')
-  const [tab, setTab] = useState<'tree' | 'report'>('tree')
+  const [tab, setTab] = useState(() => intentTab(['tree', 'report'], 'tree'))
   return (
     <>
       <div className="toolbar"><h2>Nhóm danh mục</h2>

@@ -46,7 +46,7 @@ function OwnPassword() {
   const [done, setDone] = useState(false)
   const { busy, error, run } = useAction()
   return (
-    <section className="panel">
+    <section className="panel" data-section="password">
       <h3>Đổi mật khẩu của tôi</h3>
       <ErrorBox error={error} />
       {done && !error && <div className="msg ok">Đã đổi mật khẩu; các phiên đăng nhập khác của bạn đã bị đóng.</div>}
@@ -81,7 +81,7 @@ function Regimes({ onChange }: { onChange: () => void }) {
   const src = (i: number, k: keyof LegalSourceRow, v: string) => setSources(s => s.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
   const validSources = sources.filter(s => s.ruleGroup.trim() && s.documentNo.trim())
   return (
-    <section className="panel">
+    <section className="panel" data-section="regimes">
       <h3>Chế độ kế toán</h3>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
@@ -154,7 +154,7 @@ function Companies({ reload, onChange }: { reload: number; onChange: () => void 
     if (v) run(async () => { await put(`/admin/companies/${c.id}`, { name: v.name, taxCode: v.taxCode || null, address: v.address || null }); await load(); onChange(); setInfo(`Đã lưu hồ sơ công ty ${c.code}.`) })
   }
   return (
-    <section className="panel">
+    <section className="panel" data-section="companies">
       <h3>Công ty</h3>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
@@ -227,7 +227,7 @@ function Users({ me, reload }: { me: Me; reload: number }) {
   const viewed = users.find(u => u.id === shown)
 
   return (
-    <section className="panel" id="user-admin">
+    <section className="panel" data-section="users" id="user-admin">
       <h3>Người dùng & phân quyền</h3>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
@@ -325,7 +325,7 @@ function Backups() {
     if (p) run(async () => { setInfo(''); setResult(await post<Verification>(`/admin/backups/${restore ? 'restore' : 'verify'}`, { fileName, passphrase: p })) })
   }
   return (
-    <section className="panel">
+    <section className="panel" data-section="backup">
       <h3>Sao lưu / khôi phục (mã hóa AES-256)</h3>
       <p className="muted">Bản sao lưu chứa toàn bộ dữ liệu mọi công ty, mã hóa bằng mật khẩu sao lưu — <strong>mất mật khẩu là mất bản sao lưu</strong>; lưu mật khẩu tách riêng. Khôi phục không ghi đè dữ liệu đang chạy: hệ thống giải mã, kiểm tra toàn vẹn và chuỗi nhật ký rồi tạo {auto?.provider === 'PostgreSQL' ? 'cơ sở dữ liệu' : 'file'} riêng để người vận hành chuyển sang.</p>
       {auto && (auto.enabled
@@ -392,7 +392,7 @@ function AuditLog() {
   useEffect(() => { if (!visible) return; const t = setTimeout(() => { load(0) }, 350); return () => clearTimeout(t) }, [visible, load])
   if (rows === null) return null
   return (
-    <section className="panel">
+    <section className="panel" data-section="audit">
       <h3>Nhật ký kiểm toán (công ty đang chọn)</h3>
       <ErrorBox error={error} />
       <SmartFilter label="Nhật ký kiểm toán" state={fs} patch={patchFs} clear={clearFs} dateLabel="thời điểm ghi" shown={rows.length} total={total}

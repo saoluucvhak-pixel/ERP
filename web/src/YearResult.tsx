@@ -6,14 +6,14 @@ import { yearResultsToShow, type YearResultRow } from './yearresults'
 
 const TITLE = 'Chuyển lãi/lỗ năm trước (4212 → 4211)'
 
-/** Gợi ý đầu năm trên màn Kỳ kế toán: xem trước hai dòng bút toán rồi mới lập chứng từ nháp. */
-export function YearResultPanel({ rows, busy, error, onCreate }: { rows: YearResultRow[]; busy: boolean; error: unknown; onCreate: (row: YearResultRow) => Promise<unknown> }) {
+/** Gợi ý đầu năm trên màn Kỳ kế toán: xem trước hai dòng bút toán rồi mới lập chứng từ nháp. `asked`: người dùng tìm đúng việc này nên luôn trả lời, kể cả khi không có gì để chuyển. */
+export function YearResultPanel({ rows, asked, busy, error, onCreate }: { rows: YearResultRow[]; asked?: boolean; busy: boolean; error: unknown; onCreate: (row: YearResultRow) => Promise<unknown> }) {
   const [openId, setOpenId] = useState<string | null>(null)
-  const shown = yearResultsToShow(rows, today()), open = shown.find(r => r.fiscalYearId === openId && r.state === 'Ready')
+  const shown = yearResultsToShow(rows, today(), asked), open = shown.find(r => r.fiscalYearId === openId && r.state === 'Ready')
   if (shown.length === 0) return null
   const side = (s: 'D' | 'C') => addMoney((open?.lines ?? []).filter(l => l.side === s).map(l => l.amount))
   return (
-    <div className="panel" aria-label={TITLE}>
+    <div className="panel" data-section="year-result" aria-label={TITLE}>
       <strong>{TITLE}</strong>
       {shown.map(r => (
         <div key={r.fiscalYearId} className="toolbar" style={{ marginTop: 6 }}>

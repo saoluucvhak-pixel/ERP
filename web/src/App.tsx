@@ -8,6 +8,8 @@ import { FlowTab } from './Modules'
 import { MODULES, moduleOfScreen } from './appmodules'
 import { SETUP_CATALOGS } from './setupsteps'
 import { QuickAdd } from './QuickAdd'
+import { GlobalSearch } from './GlobalSearch'
+import { followSection } from './sections'
 import { PendingBanner } from './common'
 import { navStore } from './nav'
 import { FirstPassword, Login } from './Login'
@@ -225,35 +227,32 @@ export default function App() {
   // không nhảy sang phân hệ đầu tiên chứa nó (trước đây "Hợp đồng bán" luôn nhảy vào Mua hàng).
   const moduleKeyRef = useRef(moduleKey)
   useEffect(() => { moduleKeyRef.current = moduleKey })
-  // Cùng màn đang mở: đường 'dựng lại màn' bên dưới có hộp xác nhận riêng, không hỏi hai lần.
-  const sameScreenNow = (key: string) => tabRef.current === key
   useEffect(() => {
-    navStore.go = async (key, kind, intent) => {
+    navStore.go = async (key, kind, intent, options) => {
       const list = key === 'setup' ? SETUP_CATALOGS[intent?.setupTab ?? ''] : undefined   // danh mục trước đây là tab của Thiết lập
       if (list) { key = list; intent = undefined }
-      if (!(intent && sameScreenNow(key)) && !await confirmLeave()) return   // đi sang màn khác khi còn nội dung nhập dở: hỏi trước
-      if (key === 'home' || key === 'cycles') { setModuleKey(key); setTab('flow'); return }
+      if (key === 'home' || key === 'cycles') { if (!await confirmLeave()) return false; setModuleKey(key); setTab('flow'); return true }
       const current = MODULES.find(x => x.key === moduleKeyRef.current)
       // Có chỉ định chiều bán / mua thì vào đúng phân hệ Bán hàng / Mua hàng (màn dùng chung đọc chiều từ phân hệ đang mở).
       const wanted = kind === 'Sales' ? 'sales' : kind === 'Purchase' ? 'purchase' : undefined
       const byKind = wanted ? MODULES.find(x => x.key === wanted && x.screens.includes(key)) : undefined
       const m = byKind ?? (current?.screens.includes(key) ? current : moduleOfScreen(key))
-      if (!m) return
+      if (!m) return false
       const intentKey = intent ? JSON.stringify(intent) : ''
       const sameScreen = m.key === moduleKeyRef.current && key === tabRef.current
-      if (sameScreen && intent) {
-        // Đã đang ở đúng màn: chỉ dựng lại khi ý định khác cái đang mở, và hỏi trước vì nội dung nhập dở chưa lưu sẽ mất.
-        if (intentKey === appliedIntent.current) return
-        const creates = intent.from || intent.voucherType || intent.stockType || intent.stockTab
-        if (creates ? !await askConfirm('Mở lại màn hình này?', 'Màn hình sẽ mở lại cho chức năng mới. Nội dung đang nhập chưa lưu sẽ bị bỏ.', 'Mở lại', true) : !await confirmLeave()) return
-        navStore.intent = intent; navStore.intentDest = `${m.key}/${key}`; appliedIntent.current = intentKey
-        setNavSeq(n => n + 1)
-        return
-      }
+      const rebuild = sameScreen && (!!intent || !!options?.reopen)
+      // Đang ở đúng màn: chỉ dựng lại khi ý định khác cái đang mở. Nội dung nhập dở chưa lưu sẽ mất nên luôn hỏi trước, mỗi lần đi chỉ hỏi một câu.
+      if (rebuild && !options?.reopen && intentKey === appliedIntent.current) return true
+      const creates = intent && (intent.from || intent.voucherType || intent.stockType || intent.stockTab)
+      if (rebuild && !options?.reopen && creates ? !await askConfirm('Mở lại màn hình này?', 'Màn hình sẽ mở lại cho chức năng mới. Nội dung đang nhập chưa lưu sẽ bị bỏ.', 'Mở lại', true) : !await confirmLeave()) return false
       navStore.intent = intent; navStore.intentDest = intent ? `${m.key}/${key}` : undefined; appliedIntent.current = intentKey
-      setModuleKey(m.key); setTab(key)
+      if (rebuild) setNavSeq(n => n + 1)
+      else { setModuleKey(m.key); setTab(key) }
+      return true
     }
   }, [])
+  // Khối cần xem trong màn dài (Sao lưu ở Quản trị, Kiểm kê ở Tài sản…).
+  useEffect(() => { const s = navStore.intent?.section; return s ? followSection(s) : undefined }, [moduleKey, tab, navSeq])
   // Ý định gắn với màn đích: màn dùng lazy-load nên có thể dựng SAU lần commit này, không được xóa khi còn ở đúng màn đích;
   // rời màn đích (kể cả bấm tab tay) thì bỏ, để lần mở sau không thừa hưởng ý định cũ.
   useEffect(() => {
@@ -362,6 +361,7 @@ export default function App() {
       <nav className="sidebar" aria-label="Phân hệ">
         <h1>{PRODUCT_NAME}</h1>
         <div className="company">{company.code} – {company.name}</div>
+        <GlobalSearch key={company.id} companyId={company.id} systemAdmin={isSystemAdmin} />
         <QuickAdd />
         {modules.map(m => <button key={m.key} className={m.key === module.key ? 'active' : ''} onClick={() => openModule(m.key)}>
           <span className="nav-icon" aria-hidden>{m.icon}</span>{m.label}{moduleCount(m) > 0 && <span className="nav-count" aria-label={`${moduleCount(m)} việc đang chờ`}>{moduleCount(m)}</span>}</button>)}

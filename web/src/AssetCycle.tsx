@@ -67,7 +67,7 @@ export function AssetCyclePanels({ assets, depreciationNote, onCreateCard, refre
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
 
-      <section className="panel">
+      <section className="panel" data-section="requests">
         <h3>Đề nghị mua sắm / đầu tư <span className="muted">· không ghi Nhật ký; người duyệt khác người lập. Duyệt xong thì mua bằng hóa đơn mua, rồi lập thẻ và gắn vào đề nghị.</span></h3>
         <div className="form-row">
           <label>Loại<select value={form.class} onChange={e => setForm({ ...form, class: e.target.value })}><option value="FixedAsset">TSCĐ</option><option value="Tool">CCDC</option></select></label>
@@ -98,7 +98,7 @@ export function AssetCyclePanels({ assets, depreciationNote, onCreateCard, refre
             {reqs.length === 0 && <tr><td colSpan={8} className="muted">Chưa có đề nghị mua sắm.</td></tr>}</tbody></table></div>
       </section>
 
-      <section className="panel">
+      <section className="panel" data-section="handover">
         <h3>Bàn giao, sử dụng <span className="muted">· tài sản đang dùng và bộ phận / người đang giữ; mỗi lần bàn giao mới đóng lần trước và lưu lịch sử</span></h3>
         <div className="scroll"><table className="grid"><thead><tr><th>Tài sản</th><th>Loại</th><th>Bộ phận</th><th>Người giữ</th><th>Vị trí</th><th>Từ ngày</th><th /></tr></thead>
           <tbody>{cur.map(c => <tr key={c.assetId}><td>{c.code} – {c.name}</td><td>{CLASS_VI[c.class]}</td><td>{c.department ?? <span className="muted">chưa bàn giao</span>}</td><td>{c.custodian ?? ''}</td><td>{c.location ?? ''}</td><td>{formatDate(c.since)}</td>
@@ -109,7 +109,7 @@ export function AssetCyclePanels({ assets, depreciationNote, onCreateCard, refre
 
       <MaintenancePanels assets={assets} onOpenCount={setOpenWo} />
 
-      <section className="panel">
+      <section className="panel" data-section="count">
         <h3>Kiểm kê tài sản <span className="muted">· kiểm soát phát hiện; không ghi Nhật ký. Tài sản mất / hỏng xử lý tiếp bằng ghi giảm sau khi điều tra.</span></h3>
         <div className="toolbar">
           <label>Ngày kiểm kê<input type="date" value={countDate} onChange={e => setCountDate(e.target.value)} /></label>

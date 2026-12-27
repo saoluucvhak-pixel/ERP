@@ -17,6 +17,7 @@ Nơi mở: Tổng hợp, Sổ nhật ký đặc biệt, "Sổ theo mẫu". Bản
 - Sổ thu, chi mở chung hoặc riêng cho từng tài khoản tiền.
 - Tài khoản có cột riêng: phần mềm chọn tài khoản dùng nhiều nhất từ đầu năm, người dùng đổi được. Một bút toán có nhiều tài khoản khác thì mỗi tài khoản một dòng.
 - Sổ thu, chi ghi đúng số tiền thu, chi (chị chốt 27/12/2026: thu bao nhiêu ghi bấy nhiêu, phí hạch toán riêng). Khách nợ 9.100.000, trả 9.000.000, phí 100.000: sổ thu ghi 9.000.000 cho tài khoản phải thu. Chứng từ gộp cả phí thì phần phí không vào sổ, cuối sổ nêu số tiền; phần này xem ở Sổ Nhật ký chung. Chứng từ gộp có nhiều tài khoản đối ứng thì số tiền chia theo tỷ lệ.
+- Ô tìm chức năng (Ctrl+K) mở thẳng đúng sổ theo mẫu qua `intentTab`.
 - Sổ mua hàng: dòng ghi ngược chiều của cột là số âm, kèm chữ (Có) ở cột số hiệu tài khoản khác. Cả bốn sổ, cột chính luôn bằng tổng các cột đối ứng.
 - Sổ bán hàng ghi theo doanh thu như lời giải thích của mẫu, không gồm thuế GTGT và giá vốn. Có từ bốn tài khoản doanh thu thì cột thứ ba gộp phần còn lại, ghi "Doanh thu khác".
 - "Số trang trước chuyển sang" là số cộng từ đầu năm tài chính đến trước ngày đầu của khoảng xem, không tính lại ở từng trang giấy.

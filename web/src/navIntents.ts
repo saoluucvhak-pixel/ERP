@@ -30,9 +30,15 @@ export interface NavIntent {
   businessEvent?: string
   /** Kho: loại phiếu hoặc tab kiểm kê. */
   stockType?: 'Receipt' | 'Issue' | 'Transfer'
-  stockTab?: 'docs' | 'count' | 'summary' | 'costing'
+  stockTab?: 'docs' | 'count' | 'summary' | 'card' | 'costing' | 'landed' | 'bdmt' | 'reserve'
   /** Màn có nhiều tab / kỳ: tab và kỳ kế toán cần mở. */
   tab?: string
+  /** Khối cần cuộn tới trong màn dài: giá trị `data-section` của khối. */
+  section?: string
+  /** Mở sẵn biểu mẫu lập mới của màn (biểu mẫu nằm sau một nút bấm). */
+  create?: boolean
+  /** Báo cáo theo mẫu: họ mẫu cần mở (B01, B02, B03, B09) khi chưa biết mẫu công ty đang dùng. */
+  reportForm?: string
   periodId?: string
 }
 export interface QuickItem { label: string; screen: string; kind?: NavKind; intent?: NavIntent }
