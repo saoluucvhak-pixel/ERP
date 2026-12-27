@@ -139,7 +139,7 @@ public sealed class RequireSessionMiddleware(RequestDelegate next)
             var (user, _) = await http.AuthAsync();   // không hợp lệ → DomainException(UNAUTHENTICATED) → 401 qua DomainExceptionMiddleware
             if (user.MustChangePassword && !WithTemporaryPassword.Contains(path.Value!.TrimEnd('/')))
                 throw new DomainException(ErrorCodes.PasswordChangeRequired, "Mật khẩu này do quản trị đặt. Hãy đổi sang mật khẩu của riêng bạn trước khi làm việc.");
-            if (user.TotpEnabledAt is null && !WithoutTotp.Contains(path.Value!.TrimEnd('/')) && await Hak.Application.Security.TwoFactorService.RequiredAsync(http.RequestServices.GetRequiredService<Hak.Data.HakDbContext>()))
+            if (user.TotpEnabledAt is null && !WithoutTotp.Contains(path.Value!.TrimEnd('/')) && (http.RequestServices.GetRequiredService<Hak.Api.Remote.RemoteAccess>().IsFromInternet(http) || await Hak.Application.Security.TwoFactorService.RequiredAsync(http.RequestServices.GetRequiredService<Hak.Data.HakDbContext>())))
                 throw new DomainException(ErrorCodes.TotpSetupRequired, "Hệ thống yêu cầu mã xác thực lần hai. Hãy bật mã cho tài khoản của bạn trước khi làm việc.");
         }
         await next(http);

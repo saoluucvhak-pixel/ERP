@@ -1,4 +1,5 @@
 using Hak.Api;
+using Hak.Api.Remote;
 using Hak.Application.Accounting;
 using Hak.Application.Audit;
 using Hak.Application.Banking;
@@ -54,6 +55,13 @@ var masterKey = runtime.Environment != "Test" || builder.Configuration["Hak:Secr
     ? new MasterKey(SecretProtector.LoadOrCreateKey(builder.Configuration["Hak:SecretKey"], secretKeyFile))
     : MasterKey.None;
 builder.Services.AddSingleton(masterKey);
+// Mở cho mạng nội bộ hoặc internet: chọn ở Quản trị → Truy cập từ xa (remote-access.json cạnh dữ liệu). Mặc định chỉ máy này.
+var localUrls = builder.Configuration["urls"] ?? "";
+var remote = new RemoteAccess(builder.Configuration["Hak:RemoteAccess:Folder"] ?? dataDir, masterKey, builder.Configuration.GetValue("Hak:RemoteAccess:HttpPort", 80));
+remote.Listen(builder, runtime.IsProduction && builder.Configuration.GetValue("Hak:RequireTlsForLan", false));
+builder.Services.AddSingleton(remote);
+builder.Services.AddSingleton<CertificateWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<CertificateWorker>());
 string storage;
 if (usePostgres)
 {
@@ -128,6 +136,7 @@ builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Ad
 var reverseProxy = ReverseProxy.Options(builder.Configuration);
 builder.Services.AddSingleton(sp => new DirectAccess(directKeyFile, () =>
     reverseProxy is not null ? "Máy chủ chạy sau proxy phục vụ nhiều máy nên phải đăng nhập bằng tài khoản."
+    : remote.Settings.IsOpen ? "Phần mềm đang chọn cho máy khác vào (Quản trị → Truy cập từ xa) nên phải đăng nhập bằng tài khoản."
     : usePostgres ? "Máy chủ dùng PostgreSQL phục vụ nhiều máy nên phải đăng nhập bằng tài khoản."
     : (sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>().Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()?.Addresses ?? []).Any(LanSecurity.IsLan)
         ? "Máy chủ đang cho máy khác trong mạng truy cập nên phải đăng nhập bằng tài khoản." : null));
@@ -135,7 +144,7 @@ builder.Services.AddSingleton(sp => new DirectAccess(directKeyFile, () =>
 var app = builder.Build();
 // SEC2-03: cảnh báo (hoặc từ chối, nếu Hak:RequireTlsForLan=true ở Production) khi nghe HTTP thuần trên địa chỉ không phải loopback.
 {
-    var listening = (builder.Configuration["urls"] ?? Environment.GetEnvironmentVariable("ASPNETCORE_URLS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
+    var listening = (localUrls + (remote.Listening && !remote.Settings.UsesHttps ? $";http://*:{remote.Settings.Port}" : "")).Split(';', StringSplitOptions.RemoveEmptyEntries);
     var insecureLan = LanSecurity.InsecureLanUrls(listening);
     if (insecureLan.Count > 0)
     {
@@ -181,6 +190,8 @@ using (var scope = app.Services.CreateScope())
 
 // Đứng trước mọi bước dùng địa chỉ máy khách hoặc giao thức (HSTS, giới hạn đăng nhập, nhật ký).
 if (reverseProxy is not null) app.UseForwardedHeaders(reverseProxy);
+
+app.Use(async (http, next) => { if (!await remote.HandleAsync(http)) await next(); });
 
 // Header bảo mật cho mọi chế độ (API và giao diện đóng gói). HSTS chỉ gửi khi truy cập qua HTTPS (Production).
 if (runtime.IsProduction) app.UseHsts();
@@ -248,6 +259,7 @@ app.MapPayrollEndpoints();
 app.MapProductionEndpoints();
 app.MapBackupEndpoints();
 app.MapDatabaseEndpoints();
+app.MapRemoteAccessEndpoints();
 app.MapReportEngineEndpoints();
 app.MapRegimeEndpoints();
 app.Logger.LogInformation("HAK API started. Environment={Env} Storage={Storage}", runtime.Environment, storage);

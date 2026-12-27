@@ -58,7 +58,10 @@ public static class AdminEndpoints
         app.MapPost("/api/me/totp/confirm", async (HttpContext http, TotpRequest r, Hak.Application.Security.TwoFactorService t) => { var (u, s) = await http.AuthAsync(); return Results.Ok(new { recovery = await t.ConfirmAsync(u.Id, s.Id, r.Code ?? "") }); });
         app.MapPost("/api/me/totp/disable", async (HttpContext http, TotpRequest r, Hak.Application.Security.TwoFactorService t) => { await t.DisableAsync((await http.AuthAsync()).User.Id, r.Password ?? "", r.Code ?? "", http.ClientSource()); return Results.NoContent(); });
         admin.MapPost("/users/{id:guid}/totp-reset", async (HttpContext http, Guid id, Hak.Application.Security.TwoFactorService t) => { await t.ResetAsync((await http.AuthAsync()).User.Id, id); return Results.NoContent(); });
-        admin.MapPost("/access-mode/totp", async (HttpContext http, TotpPolicyRequest r, Hak.Application.Security.TwoFactorService t) => { await t.RequireForAllAsync((await http.AuthAsync()).User.Id, r.Required); return Results.NoContent(); });
+        admin.MapPost("/access-mode/totp", async (HttpContext http, TotpPolicyRequest r, Hak.Application.Security.TwoFactorService t, Hak.Api.Remote.RemoteAccess remote) =>
+        {
+            if (!r.Required && remote.Settings.IsInternet) throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.InvalidStateTransition, "Phần mềm đang mở ra internet nên phải giữ mã xác thực. Tắt truy cập từ internet trước.");
+            await t.RequireForAllAsync((await http.AuthAsync()).User.Id, r.Required); return Results.NoContent(); });
         app.MapGet("/api/me", async (HttpContext http, Hak.Data.HakDbContext db) =>
         {
             var (user, _) = await http.AuthAsync();
