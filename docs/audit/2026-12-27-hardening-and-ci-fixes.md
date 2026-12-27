@@ -2,8 +2,6 @@
 
 Trạng thái: `AWAITING_REAL_DATA_VALIDATION`. Không migration, không quyền mới, không đổi cách hạch toán.
 
-Nhánh này dựng trên PR 156 (đổi kết nối PostgreSQL, dịch vụ Windows), nên cần gộp PR 156 trước.
-
 ## Đã làm
 
 1. **Số thập phân giống nhau ở SQLite và PostgreSQL.**
@@ -29,7 +27,10 @@ Nhánh này dựng trên PR 156 (đổi kết nối PostgreSQL, dịch vụ Wind
 
 ## Kết quả kiểm tra
 
-Đang chạy, điền khi có kết quả cuối.
+- `dotnet build -c Release`: 0 lỗi, 0 cảnh báo.
+- Domain 199/199; tích hợp 997/997 trên SQLite và 997/997 trên PostgreSQL 16.
+- Giao diện 373/373, lint 0, mọi gói dưới 500 kB (lớn nhất 218 kB).
+- E2E toàn bộ: xem kết quả mục `e2e` của CI trên PR đợt này.
 
 ## Chưa kiểm chứng
 
