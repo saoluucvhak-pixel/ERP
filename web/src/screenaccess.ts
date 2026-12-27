@@ -9,7 +9,7 @@ const SCREEN_NEEDS: Record<string, readonly string[]> = {
   assets: REPORT, tools: REPORT, prepaid: REPORT, depreciation: REPORT,
   assetcycle: ['report.view', 'asset.manage'],   // người chỉ có quyền tài sản thấy trang bảo trì
   advances: ['report.view', 'cash.document'], cashcount: ['report.view', 'cash.document'],
-  moneyforms: ['report.view', 'cash.document'], stockforms: ['report.view', 'stock.document'], salesforms: ['report.view', 'invoice.document'], payrollforms: ['sensitive.view'], assetforms: REPORT,
+  moneyforms: ['report.view', 'cash.document'], stockforms: ['report.view', 'stock.document'], salesforms: ['report.view', 'invoice.document'], payrollforms: ['sensitive.view'], payrollcalc: ['sensitive.view', 'config.manage'], assetforms: REPORT,
   procurement: REPORT, payroll: REPORT, production: REPORT, loans: REPORT, arap: REPORT, equity: REPORT, fx: REPORT, vat: REPORT, tax: REPORT,
   journal: REPORT, mainledger: REPORT, specialjournals: REPORT, detailforms: REPORT, ledger: REPORT, tb: REPORT, reports: REPORT, analysis: REPORT, reconciliation: REPORT,
   dataentries: REPORT, dataaccounts: REPORT, datapartners: REPORT, dataaging: REPORT, datastock: REPORT, datainvoices: REPORT, dataassets: REPORT, dataforms: REPORT,
@@ -21,7 +21,7 @@ const CREATE_NEEDS: Record<string, readonly string[]> = {
   cash: ['cash.document'], bank: ['bank.document'], orders: ['invoice.document'], trade: ['invoice.document'], revenue: ['invoice.document', 'stock.document'], procurement: ['stock.document'], stock: ['stock.document'],
   production: ['production.manage'], assets: ['asset.manage'], tools: ['asset.manage'], prepaid: ['asset.manage'], assetcycle: ['asset.manage'], vouchers: ['voucher.create'],
   advances: ['cash.document'], cashcount: ['cash.document'], equity: ['cash.document'], paydiscount: ['cash.document'], fx: ['voucher.create'], loans: ['loan.manage'],
-  moneyforms: ['cash.document'], stockforms: ['stock.document'], salesforms: ['invoice.document'], payrollforms: ['data.import'], assetforms: ['asset.manage'],
+  moneyforms: ['cash.document'], stockforms: ['stock.document'], salesforms: ['invoice.document'], payrollforms: ['data.import'], payrollcalc: ['voucher.create'], assetforms: ['asset.manage'],
   contracts: ['invoice.document'], services: ['invoice.document'], salesapproval: ['invoice.document'], payroll: ['data.import'], opening: ['catalog.manage', 'voucher.create'],
 }
 

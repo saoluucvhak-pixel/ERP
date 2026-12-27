@@ -291,6 +291,38 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                 case Domain.Production.ProductionCostRun when entry.State == EntityState.Deleted:
                     throw Immutable("Lần tính giá thành không được xóa; dùng chức năng hủy.");
 
+                case Domain.Books.ConstructionHandover or Domain.Books.ConstructionHandoverLine when entry.State is EntityState.Modified or EntityState.Deleted:
+                    throw Immutable("Biên bản bàn giao công trình không được sửa hoặc xóa; lập sai thì hủy chứng từ bàn giao rồi lập biên bản khác.");
+
+                case Domain.Payroll.PayrollInsurancePolicy or Domain.Payroll.EmployeeCompensation or Domain.Payroll.InternalPayrollRun when entry.State == EntityState.Deleted:
+                    throw Immutable("Tham số lương, mức lương và bảng tính lương không được xóa; ghi sai thì hủy kèm lý do.");
+
+                case Domain.Payroll.PayrollInsurancePolicy or Domain.Payroll.EmployeeCompensation when entry.State == EntityState.Modified:
+                    if (entry.OriginalValues["VoidedAt"] is not null
+                        || entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue) && p.Metadata.Name is not ("VoidedAt" or "VoidedBy" or "VoidReason")
+                            && !(p.Metadata.Name == "EffectiveTo" && p.OriginalValue is null)))
+                        throw Immutable("Tham số lương và mức lương đã khai chỉ được hủy hoặc ghi ngày hết hiệu lực; thay đổi thì khai mức mới.");
+                    break;
+
+                case Domain.Payroll.InternalPayrollRun run when entry.State == EntityState.Modified:
+                {
+                    var was = (Domain.Payroll.PayrollRunStatus)entry.OriginalValues[nameof(run.Status)]!;
+                    if (was == Domain.Payroll.PayrollRunStatus.Cancelled || was == Domain.Payroll.PayrollRunStatus.Confirmed && !(run.Status == Domain.Payroll.PayrollRunStatus.Cancelled
+                            || run.Status == Domain.Payroll.PayrollRunStatus.Draft && run.Version == (int)entry.OriginalValues[nameof(run.Version)]! + 1))
+                        throw Immutable("Bảng lương đã xác nhận không sửa được; hủy chứng từ lương rồi mở lại thành bản mới.");
+                    break;
+                }
+
+                case Domain.Payroll.InternalPayrollLine pl when entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted:
+                {
+                    var head = ctx.ChangeTracker.Entries<Domain.Payroll.InternalPayrollRun>().FirstOrDefault(e => e.Entity.Id == pl.RunId);
+                    var st = head is null
+                        ? ctx.Set<Domain.Payroll.InternalPayrollRun>().AsNoTracking().Where(x => x.Id == pl.RunId).Select(x => (Domain.Payroll.PayrollRunStatus?)x.Status).FirstOrDefault()
+                        : head.State == EntityState.Added ? null : (Domain.Payroll.PayrollRunStatus)head.OriginalValues[nameof(Domain.Payroll.InternalPayrollRun.Status)]!;
+                    if (st is not null && st != Domain.Payroll.PayrollRunStatus.Draft) throw Immutable("Chỉ sửa được dòng của bảng lương còn là bản nháp.");
+                    break;
+                }
+
                 case Domain.Payroll.PayrollSheet or Domain.Payroll.PayrollSheetLine when entry.State is EntityState.Modified or EntityState.Deleted:
                     throw Immutable("Bảng lương đã nhận là chứng cứ gốc, không được sửa hoặc xóa; bảng lương tính lại gửi phiên bản mới.");
 

@@ -58,11 +58,6 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("text")
                         .HasColumnName("decision_note");
 
-                    b.Property<string>("Department")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("department");
-
                     b.Property<DateOnly>("DueDate")
                         .HasColumnType("date")
                         .HasColumnName("due_date");
@@ -76,15 +71,6 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("text")
                         .HasColumnName("number");
 
-                    b.Property<string>("OverdueOverride")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("overdue_override");
-
-                    b.Property<Guid?>("PaymentOrderId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("payment_order_id");
-
                     b.Property<Guid?>("PaymentVoucherId")
                         .HasColumnType("uuid")
                         .HasColumnName("payment_voucher_id");
@@ -97,11 +83,6 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<DateOnly>("RequestDate")
                         .HasColumnType("date")
                         .HasColumnName("request_date");
-
-                    b.Property<long>("RowVersion")
-                        .IsConcurrencyToken()
-                        .HasColumnType("bigint")
-                        .HasColumnName("row_version");
 
                     b.Property<Guid?>("SettlementVoucherId")
                         .HasColumnType("uuid")
@@ -133,101 +114,6 @@ namespace Hak.Data.Postgres.Migrations
                         {
                             t.HasCheckConstraint("ck_advance_requests_amount", "amount > 0");
                         });
-                });
-
-            modelBuilder.Entity("Hak.Domain.Advances.AdvanceSettlement", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<Guid>("AdvanceId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("advance_id");
-
-                    b.Property<Guid?>("CashAccountId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("cash_account_id");
-
-                    b.Property<Guid?>("CashVoucherId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("cash_voucher_id");
-
-                    b.Property<Guid>("CompanyId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("company_id");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("created_by");
-
-                    b.Property<decimal>("Extra")
-                        .HasPrecision(19, 4)
-                        .HasColumnType("numeric(19,4)")
-                        .HasColumnName("extra");
-
-                    b.Property<string>("Handling")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("handling");
-
-                    b.Property<bool>("IsFinal")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_final");
-
-                    b.Property<string>("Note")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("note");
-
-                    b.Property<Guid?>("PaymentOrderId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("payment_order_id");
-
-                    b.Property<decimal>("Payroll")
-                        .HasPrecision(19, 4)
-                        .HasColumnType("numeric(19,4)")
-                        .HasColumnName("payroll");
-
-                    b.Property<decimal>("Refund")
-                        .HasPrecision(19, 4)
-                        .HasColumnType("numeric(19,4)")
-                        .HasColumnName("refund");
-
-                    b.Property<int>("RoundNo")
-                        .HasColumnType("integer")
-                        .HasColumnName("round_no");
-
-                    b.Property<DateOnly>("SettlementDate")
-                        .HasColumnType("date")
-                        .HasColumnName("settlement_date");
-
-                    b.Property<decimal>("Spent")
-                        .HasPrecision(19, 4)
-                        .HasColumnType("numeric(19,4)")
-                        .HasColumnName("spent");
-
-                    b.Property<Guid?>("VoucherId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("voucher_id");
-
-                    b.HasKey("Id")
-                        .HasName("pk_advance_settlements");
-
-                    b.HasIndex("AdvanceId", "RoundNo")
-                        .IsUnique()
-                        .HasDatabaseName("ix_advance_settlements_advance_id_round_no");
-
-                    b.HasIndex("CompanyId", "SettlementDate")
-                        .HasDatabaseName("ix_advance_settlements_company_id_settlement_date");
-
-                    b.ToTable("advance_settlements");
                 });
 
             modelBuilder.Entity("Hak.Domain.Advances.AdvanceSettlementLine", b =>
@@ -262,63 +148,15 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("expense_account_id");
 
-                    b.Property<string>("InvoiceSeries")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("invoice_series");
-
-                    b.Property<int>("Kind")
-                        .HasColumnType("integer")
-                        .HasColumnName("kind");
-
                     b.Property<int>("LineNo")
                         .HasColumnType("integer")
                         .HasColumnName("line_no");
-
-                    b.Property<Guid?>("PartnerId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("partner_id");
-
-                    b.Property<string>("SellerName")
-                        .HasMaxLength(400)
-                        .HasColumnType("character varying(400)")
-                        .HasColumnName("seller_name");
-
-                    b.Property<string>("SellerTaxCode")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("seller_tax_code");
-
-                    b.Property<Guid?>("SettleJournalLineId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("settle_journal_line_id");
-
-                    b.Property<Guid?>("SettlementId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("settlement_id");
-
-                    b.Property<Guid?>("VatAccountId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("vat_account_id");
-
-                    b.Property<decimal>("VatAmount")
-                        .HasPrecision(19, 4)
-                        .HasColumnType("numeric(19,4)")
-                        .HasColumnName("vat_amount");
-
-                    b.Property<decimal?>("VatRate")
-                        .HasPrecision(19, 4)
-                        .HasColumnType("numeric(19,4)")
-                        .HasColumnName("vat_rate");
 
                     b.HasKey("Id")
                         .HasName("pk_advance_settlement_lines");
 
                     b.HasIndex("ExpenseAccountId")
                         .HasDatabaseName("ix_advance_settlement_lines_expense_account_id");
-
-                    b.HasIndex("SettlementId")
-                        .HasDatabaseName("ix_advance_settlement_lines_settlement_id");
 
                     b.HasIndex("AdvanceId", "LineNo")
                         .IsUnique()
@@ -2228,6 +2066,133 @@ namespace Hak.Data.Postgres.Migrations
                         .HasDatabaseName("ix_construction_costs_company_id_project_id");
 
                     b.ToTable("construction_costs");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Books.ConstructionHandover", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("number");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<Guid>("VoucherId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("voucher_id");
+
+                    b.Property<string>("WorkItem")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("work_item");
+
+                    b.HasKey("Id")
+                        .HasName("pk_construction_handovers");
+
+                    b.HasIndex("ProjectId")
+                        .HasDatabaseName("ix_construction_handovers_project_id");
+
+                    b.HasIndex("VoucherId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_construction_handovers_voucher_id");
+
+                    b.HasIndex("CompanyId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_construction_handovers_company_id_number");
+
+                    b.ToTable("construction_handovers");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Books.ConstructionHandoverLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid>("AssetAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("asset_account_id");
+
+                    b.Property<string>("AssetName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("asset_name");
+
+                    b.Property<int>("AssetNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("asset_no");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<Guid>("CostAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_account_id");
+
+                    b.Property<Guid>("HandoverId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("handover_id");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer")
+                        .HasColumnName("kind");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_no");
+
+                    b.HasKey("Id")
+                        .HasName("pk_construction_handover_lines");
+
+                    b.HasIndex("AssetAccountId")
+                        .HasDatabaseName("ix_construction_handover_lines_asset_account_id");
+
+                    b.HasIndex("CostAccountId")
+                        .HasDatabaseName("ix_construction_handover_lines_cost_account_id");
+
+                    b.HasIndex("HandoverId", "LineNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_construction_handover_lines_handover_id_line_no");
+
+                    b.ToTable("construction_handover_lines");
                 });
 
             modelBuilder.Entity("Hak.Domain.Books.ConstructionProject", b =>
@@ -5895,6 +5860,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("character varying(250)")
                         .HasColumnName("name");
 
+                    b.Property<bool>("PayrollDeductionPerEmployee")
+                        .HasColumnType("boolean")
+                        .HasColumnName("payroll_deduction_per_employee");
+
                     b.Property<int>("PurchaseRebatePolicy")
                         .HasColumnType("integer")
                         .HasColumnName("purchase_rebate_policy");
@@ -6060,6 +6029,582 @@ namespace Hak.Data.Postgres.Migrations
                     b.ToTable("numbering_rules");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Payroll.EmployeeCompensation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AgreedSalary")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("agreed_salary");
+
+                    b.Property<bool>("AllowanceByDays")
+                        .HasColumnType("boolean")
+                        .HasColumnName("allowance_by_days");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<Guid?>("ConstructionProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("construction_project_id");
+
+                    b.Property<Guid?>("CostObjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_object_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<DateOnly?>("EffectiveTo")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_to");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<decimal>("ExemptAllowance")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("exempt_allowance");
+
+                    b.Property<string>("ExemptBasis")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("exempt_basis");
+
+                    b.Property<int>("ExpenseGroup")
+                        .HasColumnType("integer")
+                        .HasColumnName("expense_group");
+
+                    b.Property<decimal>("InsuranceSalary")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("insurance_salary");
+
+                    b.Property<bool>("JoinsSocialHealth")
+                        .HasColumnType("boolean")
+                        .HasColumnName("joins_social_health");
+
+                    b.Property<bool>("JoinsUnemployment")
+                        .HasColumnType("boolean")
+                        .HasColumnName("joins_unemployment");
+
+                    b.Property<decimal>("TaxableAllowance")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("taxable_allowance");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("void_reason");
+
+                    b.Property<DateTime?>("VoidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("voided_at");
+
+                    b.Property<Guid?>("VoidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("voided_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_employee_compensations");
+
+                    b.HasIndex("ConstructionProjectId")
+                        .HasDatabaseName("ix_employee_compensations_construction_project_id");
+
+                    b.HasIndex("CostObjectId")
+                        .HasDatabaseName("ix_employee_compensations_cost_object_id");
+
+                    b.HasIndex("EmployeeId")
+                        .HasDatabaseName("ix_employee_compensations_employee_id");
+
+                    b.HasIndex("CompanyId", "EmployeeId", "EffectiveFrom")
+                        .HasDatabaseName("ix_employee_compensations_company_id_employee_id_effective_from");
+
+                    b.ToTable("employee_compensations");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Payroll.InternalPayrollLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("ActualDays")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("actual_days");
+
+                    b.Property<string>("AdjustReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("adjust_reason");
+
+                    b.Property<decimal>("Allowance")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("allowance");
+
+                    b.Property<decimal>("Bonus")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("bonus");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<Guid?>("ConstructionProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("construction_project_id");
+
+                    b.Property<Guid?>("CostObjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_object_id");
+
+                    b.Property<decimal>("Deduction")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("deduction");
+
+                    b.Property<int>("Dependants")
+                        .HasColumnType("integer")
+                        .HasColumnName("dependants");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<decimal>("EmployerHealthInsurance")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("employer_health_insurance");
+
+                    b.Property<decimal>("EmployerSocialInsurance")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("employer_social_insurance");
+
+                    b.Property<decimal>("EmployerUnemploymentInsurance")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("employer_unemployment_insurance");
+
+                    b.Property<decimal>("EmployerUnionFee")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("employer_union_fee");
+
+                    b.Property<decimal>("ExemptAllowance")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("exempt_allowance");
+
+                    b.Property<decimal>("ExemptOther")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("exempt_other");
+
+                    b.Property<string>("ExemptOtherBasis")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("exempt_other_basis");
+
+                    b.Property<int>("ExpenseGroup")
+                        .HasColumnType("integer")
+                        .HasColumnName("expense_group");
+
+                    b.Property<decimal>("Gross")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("gross");
+
+                    b.Property<decimal>("HealthInsurance")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("health_insurance");
+
+                    b.Property<decimal>("InsuranceBase")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("insurance_base");
+
+                    b.Property<decimal?>("InsuranceBaseOverride")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("insurance_base_override");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_no");
+
+                    b.Property<decimal>("Net")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("net");
+
+                    b.Property<decimal>("NightHours")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("night_hours");
+
+                    b.Property<decimal>("OvertimeExempt")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("overtime_exempt");
+
+                    b.Property<decimal>("OvertimeHolidayHours")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("overtime_holiday_hours");
+
+                    b.Property<decimal>("OvertimePay")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("overtime_pay");
+
+                    b.Property<decimal>("OvertimeWeekdayHours")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("overtime_weekday_hours");
+
+                    b.Property<decimal>("OvertimeWeekendHours")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("overtime_weekend_hours");
+
+                    b.Property<decimal>("PersonalIncomeTax")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("personal_income_tax");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("run_id");
+
+                    b.Property<decimal>("Salary")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("salary");
+
+                    b.Property<Guid?>("SettleJournalLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("settle_journal_line_id");
+
+                    b.Property<decimal>("SocialInsurance")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("social_insurance");
+
+                    b.Property<int>("TaxMethod")
+                        .HasColumnType("integer")
+                        .HasColumnName("tax_method");
+
+                    b.Property<decimal?>("TaxOverride")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("tax_override");
+
+                    b.Property<decimal>("TaxableIncome")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("taxable_income");
+
+                    b.Property<decimal>("UnemploymentInsurance")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("unemployment_insurance");
+
+                    b.HasKey("Id")
+                        .HasName("pk_internal_payroll_lines");
+
+                    b.HasIndex("ConstructionProjectId")
+                        .HasDatabaseName("ix_internal_payroll_lines_construction_project_id");
+
+                    b.HasIndex("CostObjectId")
+                        .HasDatabaseName("ix_internal_payroll_lines_cost_object_id");
+
+                    b.HasIndex("EmployeeId")
+                        .HasDatabaseName("ix_internal_payroll_lines_employee_id");
+
+                    b.HasIndex("RunId", "EmployeeId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_internal_payroll_lines_run_id_employee_id");
+
+                    b.ToTable("internal_payroll_lines");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Payroll.InternalPayrollRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime?>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmed_at");
+
+                    b.Property<Guid?>("ConfirmedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("confirmed_by");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("number");
+
+                    b.Property<DateOnly>("PayDate")
+                        .HasColumnType("date")
+                        .HasColumnName("pay_date");
+
+                    b.Property<DateOnly>("PeriodFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("period_from");
+
+                    b.Property<DateOnly>("PeriodTo")
+                        .HasColumnType("date")
+                        .HasColumnName("period_to");
+
+                    b.Property<DateOnly>("PostingDate")
+                        .HasColumnType("date")
+                        .HasColumnName("posting_date");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("row_version");
+
+                    b.Property<Guid?>("SheetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sheet_id");
+
+                    b.Property<decimal>("StandardDays")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("standard_days");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_internal_payroll_runs");
+
+                    b.HasIndex("SheetId")
+                        .HasDatabaseName("ix_internal_payroll_runs_sheet_id");
+
+                    b.HasIndex("CompanyId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_internal_payroll_runs_company_id_number");
+
+                    b.HasIndex("CompanyId", "PeriodFrom")
+                        .HasDatabaseName("ix_internal_payroll_runs_company_id_period_from");
+
+                    b.ToTable("internal_payroll_runs");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Payroll.PayrollInsurancePolicy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<decimal>("EmployeeHealthPercent")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("employee_health_percent");
+
+                    b.Property<decimal>("EmployeeSocialPercent")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("employee_social_percent");
+
+                    b.Property<decimal>("EmployeeUnemploymentPercent")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("employee_unemployment_percent");
+
+                    b.Property<decimal>("EmployerHealthPercent")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("employer_health_percent");
+
+                    b.Property<decimal>("EmployerSocialPercent")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("employer_social_percent");
+
+                    b.Property<decimal>("EmployerUnemploymentPercent")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("employer_unemployment_percent");
+
+                    b.Property<decimal>("EmployerUnionPercent")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("employer_union_percent");
+
+                    b.Property<decimal>("FlatTaxPercent")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("flat_tax_percent");
+
+                    b.Property<decimal>("FlatTaxThreshold")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("flat_tax_threshold");
+
+                    b.Property<decimal>("HoursPerDay")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("hours_per_day");
+
+                    b.Property<string>("LegalBasis")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("legal_basis");
+
+                    b.Property<decimal>("NightExtraPercent")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("night_extra_percent");
+
+                    b.Property<decimal>("NonResidentTaxPercent")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("non_resident_tax_percent");
+
+                    b.Property<string>("OvertimeBasis")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("overtime_basis");
+
+                    b.Property<int>("OvertimeExemption")
+                        .HasColumnType("integer")
+                        .HasColumnName("overtime_exemption");
+
+                    b.Property<decimal>("OvertimeHolidayPercent")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("overtime_holiday_percent");
+
+                    b.Property<decimal>("OvertimeMonthlyLimit")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("overtime_monthly_limit");
+
+                    b.Property<decimal>("OvertimeWeekdayPercent")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("overtime_weekday_percent");
+
+                    b.Property<decimal>("OvertimeWeekendPercent")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("overtime_weekend_percent");
+
+                    b.Property<decimal>("OvertimeYearlyLimit")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("overtime_yearly_limit");
+
+                    b.Property<decimal>("SocialHealthCap")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("social_health_cap");
+
+                    b.Property<decimal>("UnemploymentCap")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("unemployment_cap");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("void_reason");
+
+                    b.Property<DateTime?>("VoidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("voided_at");
+
+                    b.Property<Guid?>("VoidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("voided_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_payroll_insurance_policies");
+
+                    b.HasIndex("CompanyId", "EffectiveFrom")
+                        .HasDatabaseName("ix_payroll_insurance_policies_company_id_effective_from");
+
+                    b.ToTable("payroll_insurance_policies");
+                });
+
             modelBuilder.Entity("Hak.Domain.Payroll.PayrollSheet", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6150,6 +6695,14 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
 
+                    b.Property<Guid?>("ConstructionProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("construction_project_id");
+
+                    b.Property<Guid?>("CostObjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_object_id");
+
                     b.Property<Guid>("EmployeeId")
                         .HasColumnType("uuid")
                         .HasColumnName("employee_id");
@@ -6206,6 +6759,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasPrecision(19, 4)
                         .HasColumnType("numeric(19,4)")
                         .HasColumnName("personal_income_tax");
+
+                    b.Property<Guid?>("SettleJournalLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("settle_journal_line_id");
 
                     b.Property<Guid>("SheetId")
                         .HasColumnType("uuid")
@@ -12797,16 +13354,6 @@ namespace Hak.Data.Postgres.Migrations
                         .HasConstraintName("fk_advance_requests_business_partners_employee_id");
                 });
 
-            modelBuilder.Entity("Hak.Domain.Advances.AdvanceSettlement", b =>
-                {
-                    b.HasOne("Hak.Domain.Advances.AdvanceRequest", null)
-                        .WithMany()
-                        .HasForeignKey("AdvanceId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_advance_settlements_advance_requests_advance_id");
-                });
-
             modelBuilder.Entity("Hak.Domain.Advances.AdvanceSettlementLine", b =>
                 {
                     b.HasOne("Hak.Domain.Advances.AdvanceRequest", null)
@@ -12822,12 +13369,6 @@ namespace Hak.Data.Postgres.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_advance_settlement_lines_accounts_expense_account_id");
-
-                    b.HasOne("Hak.Domain.Advances.AdvanceSettlement", null)
-                        .WithMany()
-                        .HasForeignKey("SettlementId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_advance_settlement_lines_advance_settlements_settlement_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Advances.CashCount", b =>
@@ -13165,6 +13706,47 @@ namespace Hak.Data.Postgres.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_construction_costs_construction_projects_project_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Books.ConstructionHandover", b =>
+                {
+                    b.HasOne("Hak.Domain.Books.ConstructionProject", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_construction_handovers_construction_projects_project_id");
+
+                    b.HasOne("Hak.Domain.Vouchers.Voucher", null)
+                        .WithMany()
+                        .HasForeignKey("VoucherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_construction_handovers_vouchers_voucher_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Books.ConstructionHandoverLine", b =>
+                {
+                    b.HasOne("Hak.Domain.Catalog.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AssetAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_construction_handover_lines_accounts_asset_account_id");
+
+                    b.HasOne("Hak.Domain.Catalog.Account", null)
+                        .WithMany()
+                        .HasForeignKey("CostAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_construction_handover_lines_accounts_cost_account_id");
+
+                    b.HasOne("Hak.Domain.Books.ConstructionHandover", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("HandoverId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_construction_handover_lines_construction_handovers_handover~");
                 });
 
             modelBuilder.Entity("Hak.Domain.Catalog.Account", b =>
@@ -13834,6 +14416,66 @@ namespace Hak.Data.Postgres.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_fiscal_years_companies_company_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Payroll.EmployeeCompensation", b =>
+                {
+                    b.HasOne("Hak.Domain.Books.ConstructionProject", null)
+                        .WithMany()
+                        .HasForeignKey("ConstructionProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_employee_compensations_construction_projects_construction_p~");
+
+                    b.HasOne("Hak.Domain.Production.CostObject", null)
+                        .WithMany()
+                        .HasForeignKey("CostObjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_employee_compensations_cost_objects_cost_object_id");
+
+                    b.HasOne("Hak.Domain.Catalog.BusinessPartner", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_employee_compensations_business_partners_employee_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Payroll.InternalPayrollLine", b =>
+                {
+                    b.HasOne("Hak.Domain.Books.ConstructionProject", null)
+                        .WithMany()
+                        .HasForeignKey("ConstructionProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_internal_payroll_lines_construction_projects_construction_p~");
+
+                    b.HasOne("Hak.Domain.Production.CostObject", null)
+                        .WithMany()
+                        .HasForeignKey("CostObjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_internal_payroll_lines_cost_objects_cost_object_id");
+
+                    b.HasOne("Hak.Domain.Catalog.BusinessPartner", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_internal_payroll_lines_business_partners_employee_id");
+
+                    b.HasOne("Hak.Domain.Payroll.InternalPayrollRun", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_internal_payroll_lines_internal_payroll_runs_run_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Payroll.InternalPayrollRun", b =>
+                {
+                    b.HasOne("Hak.Domain.Payroll.PayrollSheet", null)
+                        .WithMany()
+                        .HasForeignKey("SheetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_internal_payroll_runs_payroll_sheets_sheet_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Payroll.PayrollSheet", b =>
@@ -14822,6 +15464,11 @@ namespace Hak.Data.Postgres.Migrations
                     b.Navigation("Lines");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Books.ConstructionHandover", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
             modelBuilder.Entity("Hak.Domain.Cycles.GoodsInspection", b =>
                 {
                     b.Navigation("Lines");
@@ -14872,6 +15519,11 @@ namespace Hak.Data.Postgres.Migrations
             modelBuilder.Entity("Hak.Domain.Organization.FiscalYear", b =>
                 {
                     b.Navigation("Periods");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Payroll.InternalPayrollRun", b =>
+                {
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("Hak.Domain.Payroll.PayrollSheet", b =>

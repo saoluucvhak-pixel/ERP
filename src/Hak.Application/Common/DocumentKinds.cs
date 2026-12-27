@@ -55,12 +55,14 @@ public static class DocumentKinds
         V(VoucherTypes.InventoryReceipt, "Chứng từ ghi sổ nhập kho", "Kho"), V(VoucherTypes.InventoryIssue, "Chứng từ ghi sổ xuất kho", "Kho"), V(VoucherTypes.InventoryCosting, "Chứng từ tính giá xuất kho", "Kho"),
         new("BKVT", "BKVT", "Bảng kê chi tiết vật tư còn lại cuối kỳ", "Kho"), new("BKMH", "BKMH", "Bảng kê mua hàng", "Kho"),
         // Tiền lương
+        new("BLNB", "BLNB", "Bảng tính lương", "Tiền lương"),
         new("CTBL", "CTBL", "Chi tiết bảng thanh toán tiền lương", "Tiền lương"), new("BTTH", "BTTH", "Bảng thanh toán tiền thưởng", "Tiền lương"), new("BTLG", "BTLG", "Bảng thanh toán tiền làm thêm giờ", "Tiền lương"),
         new("BTTN", "BTTN", "Bảng thanh toán tiền thuê ngoài", "Tiền lương"), new("HDGK", "HDGK", "Hợp đồng giao khoán", "Tiền lương"), new("BBTL", "BBTL", "Biên bản thanh lý hợp đồng giao khoán", "Tiền lương"),
         // Sản xuất
         new("PROD-LSX", "LSX", "Lệnh sản xuất", "Sản xuất"),
         // Tài sản
         new("AST-DNMS", "DNMS", "Đề nghị mua sắm tài sản", "Tài sản"), new("AST-KKTS", "KKTS", "Phiếu kiểm kê tài sản", "Tài sản"), new("DGTS", "DGTS", "Biên bản đánh giá lại TSCĐ", "Tài sản"),
+        new("AST-BBNT", "BBNT", "Biên bản nghiệm thu bàn giao công trình đưa vào sử dụng", "Tài sản"),
         new("AST-YCSC", "YCSC", "Yêu cầu sửa chữa / báo sự cố", "Tài sản"), new("AST-SCTS", "SCTS", "Phiếu thi công sửa chữa", "Tài sản"),
         V(VoucherTypes.Depreciation, "Khấu hao, phân bổ", "Tài sản"), V(VoucherTypes.AssetDisposal, "Ghi giảm tài sản", "Tài sản"),
     ];

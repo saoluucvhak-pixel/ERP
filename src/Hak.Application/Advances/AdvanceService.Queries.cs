@@ -250,10 +250,10 @@ public sealed partial class AdvanceService
         var ids = list.Select(a => a.Id).ToList();
         var rounds = await db.AdvanceSettlements.AsNoTracking().Where(r => ids.Contains(r.AdvanceId)).ToListAsync();
         var vouchers = list.Count == 0 ? new List<AdvanceVoucher>() : await AdvanceBook.VouchersAsync(db, companyId, list, rounds);
-        var owner = vouchers.ToDictionary(v => v.Id, v => v.AdvanceId);
+        var owner = vouchers.ToLookup(v => v.Id);
         var employee = list.ToDictionary(a => a.Id, a => a.EmployeeId);
         var stray = (await AdvanceBook.LinesAsync(db, companyId, account.Value, day))
-            .Where(l => !owner.TryGetValue(l.VoucherId, out var aid) || employee[aid] != l.PartnerId)
+            .Where(l => !owner[l.VoucherId].Any(v => employee[v.AdvanceId] == l.PartnerId && v.Owns(l)))
             .Select(l => (l.VoucherId, l.PartnerId, (int)l.Side * l.Amount, l.PostingDate)).ToList();
         return (account, rows, stray);
     }

@@ -136,12 +136,14 @@ Quy ước chung: chữ hoa không dấu, chữ số và dấu `-`, tối đa 20
 | `SCTS` | Phiếu thi công sửa chữa | `AST-SCTS` |
 | `DEP` | Khấu hao, phân bổ | `DEP` |
 | `FAD` | Ghi giảm tài sản | `FAD` |
+| `AST-BBNT` | Biên bản nghiệm thu bàn giao công trình đưa vào sử dụng | `BBNT` |
 | `DGTS` | Biên bản đánh giá lại TSCĐ (04-TSCĐ) | `DGTS` |
 
 **Tiền lương**
 
 | Tiền tố | Chứng từ | Khóa bộ đếm |
 |---|---|---|
+| `BLNB` | Bảng tính lương lập trên HAK | `BLNB` |
 | `CTBL` | Chi tiết bảng thanh toán tiền lương (01-LĐTL) | `CTBL` |
 | `BTTH` | Bảng thanh toán tiền thưởng (02-LĐTL) | `BTTH` |
 | `BTLG` | Bảng thanh toán tiền làm thêm giờ (03-LĐTL) | `BTLG` |

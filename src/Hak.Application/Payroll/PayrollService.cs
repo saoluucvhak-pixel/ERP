@@ -3,11 +3,13 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Hak.Application.Accounting;
+using Hak.Application.Advances;
 using Hak.Application.Audit;
 using Hak.Application.Common;
 using Hak.Application.Exchange;
 using Hak.Application.Forms;
 using Hak.Application.Security;
+using Hak.Application.Settlement;
 using Hak.Data;
 using Hak.Domain.Catalog;
 using Hak.Domain.Common;
@@ -44,7 +46,8 @@ public sealed record PayrollSheetDetail(PayrollSheetRow Sheet, IReadOnlyList<Pay
 /// and books one Draft voucher through account roles — never legal account codes, never statutory rates [CẦN XÁC MINH]:
 /// Dr PAYROLL_EXPENSE_&lt;GROUP&gt; (gross + employer contributions) / Cr PAYROLL_PAYABLE per employee (net) /
 /// Cr PAYROLL_SI_PAYABLE, PAYROLL_HI_PAYABLE, PAYROLL_UI_PAYABLE (employee + employer parts), PAYROLL_PIT_PAYABLE,
-/// PAYROLL_OTHER_DEDUCTION, PAYROLL_UNION_PAYABLE. A group without its own role falls back to PAYROLL_EXPENSE_GENERAL.
+/// PAYROLL_OTHER_DEDUCTION, PAYROLL_UNION_PAYABLE. Which role an expense group uses, and its fallback: <see cref="PayrollAccounts"/>.
+/// PAYROLL_OTHER_DEDUCTION on an account that requires a partner (tạm ứng, phải thu nhân viên) is credited per employee and may settle that employee's open item.
 /// </summary>
 public sealed class PayrollService(HakDbContext db, AccountingEngine engine, AuditService audit, IClock clock, FormRecordService forms, MasterKey? masterKey = null)
 {
@@ -127,11 +130,7 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
 
         return await db.InTransactionAsync(async () =>
         {
-            var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, sheet.PostingDate, sheet.PostingDate,
-                $"{sheet.Description} ({sheet.PeriodFrom:dd/MM}–{sheet.PeriodTo:dd/MM/yyyy})", lines,
-                SourceSystem: sourceSystem, SourceId: $"{sourceId}@{sourceVersion}", SourceVersion: sourceVersion));
-            sheet.VoucherId = v.Id;
-            db.PayrollSheets.Add(sheet);
+            var v = await BookAsync(ctx, sheet, lines);
             if (detail is { } extra) await forms.AddSheetDetailAsync(ctx, sheet, extra.Values, extra.Lines);
             var result = Result("CREATED", totals, voucherId: v.Id, voucherNumber: v.Number, lines: lines);
             db.ImportBatches.Add(new ImportBatch
@@ -192,6 +191,17 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
             .OrderBy(r => r.EmployeeCode, StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>Chứng từ nháp của một bảng lương và chính bảng lương đó, dùng chung cho gói JSON và bảng lương lập trên HAK. Gọi trong giao dịch của nơi gọi.</summary>
+    internal async Task<Voucher> BookAsync(SessionContext ctx, PayrollSheet sheet, IReadOnlyList<VoucherLineInput> lines)
+    {
+        var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, sheet.PostingDate, sheet.PostingDate,
+            $"{sheet.Description} ({sheet.PeriodFrom:dd/MM}–{sheet.PeriodTo:dd/MM/yyyy})", lines,
+            SourceSystem: sheet.SourceSystem, SourceId: $"{sheet.SourceId}@{sheet.SourceVersion}", SourceVersion: sheet.SourceVersion));
+        sheet.VoucherId = v.Id;
+        db.PayrollSheets.Add(sheet);
+        return v;
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private async Task<(PayrollSheet Sheet, List<ImportError> Errors)> BuildSheetAsync(SessionContext ctx, JsonObject package, string sourceSystem,
@@ -220,6 +230,8 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
         }
 
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Code);
+        var objects = await db.CostObjects.AsNoTracking().Where(o => o.CompanyId == ctx.CompanyId).ToDictionaryAsync(o => o.Code, o => o.Id);
+        var projects = await db.ConstructionProjects.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Code, p => p.Id);
         var functional = await db.Companies.Where(x => x.Id == ctx.CompanyId).Select(x => x.FunctionalCurrency).FirstAsync();
         var dp = await db.Currencies.Where(c => c.Code == functional).Select(c => c.DecimalPlaces).FirstAsync();
         var seen = new HashSet<string>();
@@ -239,13 +251,29 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
             var line = new PayrollSheetLine
             {
                 Id = Ids.New(), SheetId = sheet.Id, CompanyId = ctx.CompanyId, LineNo = n, EmployeeId = p.Id,
-                ExpenseGroup = (string)e["expense_group"]! switch { "PRODUCTION" => PayrollExpenseGroup.Production, "SELLING" => PayrollExpenseGroup.Selling, "ADMIN" => PayrollExpenseGroup.Admin, _ => PayrollExpenseGroup.General },
+                ExpenseGroup = PayrollAccounts.Parse((string)e["expense_group"]!),
                 Gross = Amt(e, "gross"), Net = Amt(e, "net"),
                 SocialInsurance = Amt(d, "social_insurance"), HealthInsurance = Amt(d, "health_insurance"), UnemploymentInsurance = Amt(d, "unemployment_insurance"),
                 PersonalIncomeTax = Amt(d, "personal_income_tax"), OtherDeduction = Amt(d, "other"),
                 EmployerSocialInsurance = Amt(r, "social_insurance"), EmployerHealthInsurance = Amt(r, "health_insurance"),
                 EmployerUnemploymentInsurance = Amt(r, "unemployment_insurance"), EmployerUnionFee = Amt(r, "union_fee"),
             };
+            if ((string?)e["cost_object_code"] is { } objectCode)
+            {
+                if (objects.TryGetValue(objectCode, out var o)) line.CostObjectId = o;
+                else errors.Add(new(ErrorCodes.ValidationFailed, $"Nhân viên {code}: không có đối tượng tính giá thành {objectCode}.", n));
+            }
+            if ((string?)e["construction_project_code"] is { } projectCode)
+            {
+                if (projects.TryGetValue(projectCode, out var pr)) line.ConstructionProjectId = pr;
+                else errors.Add(new(ErrorCodes.ValidationFailed, $"Nhân viên {code}: không có công trình {projectCode}.", n));
+            }
+            if ((string?)d?["settle_journal_line_id"] is { } settle) line.SettleJournalLineId = Guid.Parse(settle);
+            else if ((string?)d?["advance_number"] is { } advance)
+            {
+                if (await AdvanceService.PaymentLineAsync(db, ctx.CompanyId, advance, p.Id) is { } paid) line.SettleJournalLineId = paid;
+                else errors.Add(new(ErrorCodes.ValidationFailed, $"Nhân viên {code}: phiếu tạm ứng {advance} không có, chưa chi hoặc của người khác.", n));
+            }
             var amounts = new[] { line.Gross, line.Net, line.EmployeeDeductions, line.EmployerContributions };
             if (amounts.Any(a => !MoneyMath.HasAtMostDecimals(a, dp)))
                 errors.Add(new(ErrorCodes.AmountPrecision, $"Nhân viên {code}: số tiền vượt quá {dp} chữ số thập phân.", n));
@@ -253,7 +281,31 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
                 errors.Add(new(ErrorCodes.ValidationFailed, $"Nhân viên {code}: lương gộp {line.Gross} − khấu trừ {line.EmployeeDeductions} ≠ thực lĩnh {line.Net}.", n));
             else sheet.Lines.Add(line);
         }
+        errors.AddRange((await ReferenceProblemsAsync(ctx.CompanyId, sheet)).Select(p => new ImportError(ErrorCodes.ValidationFailed, p.Message, p.LineNo)));
         return (sheet, errors);
+    }
+
+    /// <summary>Đối tượng giá thành, công trình phải còn dùng, đúng công ty và hợp với nhóm chi phí của dòng.</summary>
+    internal async Task<List<(int LineNo, string Message)>> ReferenceProblemsAsync(Guid companyId, PayrollSheet sheet)
+    {
+        var objects = sheet.Lines.Any(l => l.CostObjectId is not null) ? (await db.CostObjects.AsNoTracking().Where(o => o.CompanyId == companyId && o.IsActive).Select(o => o.Id).ToListAsync()).ToHashSet() : [];
+        var projects = sheet.Lines.Any(l => l.ConstructionProjectId is not null) ? (await db.ConstructionProjects.AsNoTracking().Where(p => p.CompanyId == companyId).Select(p => p.Id).ToListAsync()).ToHashSet() : [];
+        var result = new List<(int, string)>();
+        foreach (var l in sheet.Lines)
+        {
+            if (l.CostObjectId is { } o)
+            {
+                if (!objects.Contains(o)) result.Add((l.LineNo, "Đối tượng tính giá thành không tồn tại hoặc đã ngừng dùng."));
+                else if (!PayrollAccounts.IsProduction(l.ExpenseGroup)) result.Add((l.LineNo, "Đối tượng tính giá thành chỉ dùng cho nhóm sản xuất, nhân công trực tiếp hoặc quản lý phân xưởng."));
+            }
+            if (l.ConstructionProjectId is { } p)
+            {
+                if (!projects.Contains(p)) result.Add((l.LineNo, "Công trình không tồn tại."));
+                else if (l.ExpenseGroup != PayrollExpenseGroup.Construction) result.Add((l.LineNo, "Công trình chỉ dùng cho nhóm chi phí công trình xây dựng cơ bản."));
+            }
+            if (l.SettleJournalLineId is not null && l.OtherDeduction <= 0) result.Add((l.LineNo, "Đã chọn khoản tạm ứng để trừ nhưng số khấu trừ bằng 0."));
+        }
+        return result;
     }
 
     /// <summary>Phần chi tiết tùy chọn của gói (hệ số, công, sản phẩm, phụ cấp, tạm ứng); null khi gói không có, như các gói trước đây.</summary>
@@ -277,23 +329,38 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
         ["leave_days"] = "leaveDays", ["leave_amount"] = "leaveAmount", ["allowance"] = "allowance", ["other_allowance"] = "otherAllowance", ["advance"] = "advance",
     };
 
-    private async Task<List<VoucherLineInput>> VoucherLinesAsync(Guid companyId, PayrollSheet sheet)
+    /// <summary>
+    /// Các dòng Nợ chi phí công trình, theo đúng thứ tự đứng đầu chứng từ lương: khi ghi sổ, dòng thứ i của chứng từ được phân loại vào công trình của phần thứ i
+    /// (<see cref="Hak.Application.Books.ConstructionService.OnPayrollPostedAsync"/>).
+    /// </summary>
+    internal static List<(Guid ProjectId, decimal Amount, string Text)> ConstructionParts(IEnumerable<PayrollSheetLine> lines)
+        => lines.Where(l => l.ConstructionProjectId is not null).GroupBy(l => l.ConstructionProjectId!.Value).OrderBy(g => g.Key.ToString(), StringComparer.Ordinal)
+            .SelectMany(g => new[] { (g.Key, g.Sum(l => l.Gross), Wage), (g.Key, g.Sum(l => l.EmployerContributions), Contribution) }).Where(p => p.Item2 > 0).ToList();
+
+    private const string Wage = "tiền lương", Contribution = "doanh nghiệp đóng bảo hiểm, kinh phí công đoàn";
+
+    internal async Task<List<VoucherLineInput>> VoucherLinesAsync(Guid companyId, PayrollSheet sheet)
     {
         var roles = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode.StartsWith("PAYROLL_"))
             .ToDictionaryAsync(m => m.RoleCode, m => m.AccountId);
         Guid Role(string code) => roles.TryGetValue(code, out var id) ? id
             : throw new DomainException(ErrorCodes.RuleRoleUnmapped, $"Chưa ánh xạ vai trò tài khoản {code}.");
-        Guid ExpenseRole(PayrollExpenseGroup g)
-            => roles.TryGetValue($"PAYROLL_EXPENSE_{g.ToString().ToUpperInvariant()}", out var id) ? id : Role("PAYROLL_EXPENSE_GENERAL");
+        Guid Expense(PayrollExpenseGroup g) => PayrollAccounts.Expense(roles, g) ?? Role(PayrollAccounts.ExpenseRoles(g)[^1]);
 
         var label = $"Lương {sheet.PeriodFrom:MM/yyyy}";
         var lines = new List<VoucherLineInput>();
-        foreach (var g in sheet.Lines.GroupBy(l => ExpenseRole(l.ExpenseGroup)))
+        var projects = await db.ConstructionProjects.AsNoTracking().Where(p => p.CompanyId == companyId).Select(p => new { p.Id, p.Code }).ToDictionaryAsync(p => p.Id, p => p.Code);
+        foreach (var (project, amount, text) in ConstructionParts(sheet.Lines))
+            lines.Add(new VoucherLineInput(Expense(PayrollExpenseGroup.Construction), Side.Debit, amount, Description: $"{label} – {text}, công trình {projects[project]}"));
+
+        var accounts = await CostObjectAccountsAsync(companyId, sheet, Expense);
+        foreach (var g in sheet.Lines.Where(l => l.ConstructionProjectId is null).GroupBy(l => l.CostObjectId is { } o ? accounts[(o, l.ExpenseGroup)] : (Account: Expense(l.ExpenseGroup), Code: "")))
         {
+            var suffix = g.Key.Code == "" ? "" : $", đối tượng {g.Key.Code}";
             var gross = g.Sum(l => l.Gross);
             var employer = g.Sum(l => l.EmployerContributions);
-            if (gross > 0) lines.Add(new VoucherLineInput(g.Key, Side.Debit, gross, Description: $"{label} – tiền lương"));
-            if (employer > 0) lines.Add(new VoucherLineInput(g.Key, Side.Debit, employer, Description: $"{label} – doanh nghiệp đóng bảo hiểm, kinh phí công đoàn"));
+            if (gross > 0) lines.Add(new VoucherLineInput(g.Key.Account, Side.Debit, gross, Description: $"{label} – {Wage}{suffix}"));
+            if (employer > 0) lines.Add(new VoucherLineInput(g.Key.Account, Side.Debit, employer, Description: $"{label} – {Contribution}{suffix}"));
         }
         foreach (var l in sheet.Lines.Where(l => l.Net > 0))
             lines.Add(new VoucherLineInput(Role("PAYROLL_PAYABLE"), Side.Credit, l.Net, l.EmployeeId, Description: $"{label} – thực lĩnh"));
@@ -302,13 +369,77 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
         Credit("PAYROLL_HI_PAYABLE", sheet.Lines.Sum(l => l.HealthInsurance + l.EmployerHealthInsurance), "bảo hiểm y tế");
         Credit("PAYROLL_UI_PAYABLE", sheet.Lines.Sum(l => l.UnemploymentInsurance + l.EmployerUnemploymentInsurance), "bảo hiểm thất nghiệp");
         Credit("PAYROLL_PIT_PAYABLE", sheet.Lines.Sum(l => l.PersonalIncomeTax), "thuế TNCN khấu trừ");
-        Credit("PAYROLL_OTHER_DEDUCTION", sheet.Lines.Sum(l => l.OtherDeduction), "khấu trừ khác");
+        if (sheet.Lines.Any(l => l.OtherDeduction > 0)) lines.AddRange(await DeductionLinesAsync(companyId, sheet, Role("PAYROLL_OTHER_DEDUCTION"), label));
         Credit("PAYROLL_UNION_PAYABLE", sheet.Lines.Sum(l => l.EmployerUnionFee), "kinh phí công đoàn");
         if (lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Bảng lương không có số tiền nào để hạch toán.");
         return lines;
     }
 
-    private static PayrollTotals Totals(List<PayrollSheetLine> l) => new(l.Count, l.Sum(x => x.Gross), l.Sum(x => x.SocialInsurance), l.Sum(x => x.HealthInsurance),
+    /// <summary>
+    /// Khấu trừ khác: tài khoản theo dõi đối tượng (tạm ứng, phải thu nhân viên) phải ghi Có riêng từng người, và bù trừ khoản đang mở nếu có chỉ định; phần vượt khoản đó ghi thành dòng riêng.
+    /// Tài khoản không theo dõi đối tượng thì ghi một dòng tổng, hoặc tách theo từng người khi công ty chọn như vậy.
+    /// </summary>
+    private async Task<List<VoucherLineInput>> DeductionLinesAsync(Guid companyId, PayrollSheet sheet, Guid accountId, string label)
+    {
+        var account = await db.Accounts.AsNoTracking().FirstAsync(a => a.Id == accountId);
+        var perEmployee = account.RequiresPartner || await db.Companies.AsNoTracking().Where(c => c.Id == companyId).Select(c => c.PayrollDeductionPerEmployee).FirstAsync();
+        var deducted = sheet.Lines.Where(l => l.OtherDeduction > 0).ToList();
+        const string text = "khấu trừ khác";
+        if (account.OpenItemNature == OpenItemNature.None && deducted.FirstOrDefault(l => l.SettleJournalLineId is not null) is { } wrong)
+            throw new DomainException(ErrorCodes.SettlementMismatch, $"Dòng {wrong.LineNo}: TK {account.Code} (vai trò PAYROLL_OTHER_DEDUCTION) không theo dõi công nợ theo khoản nên không trừ được vào phiếu tạm ứng.");
+        if (!perEmployee) return [new VoucherLineInput(accountId, Side.Credit, deducted.Sum(l => l.OtherDeduction), Description: $"{label} – {text}")];
+
+        var settlement = new SettlementService(db, audit, clock);
+        var lines = new List<VoucherLineInput>();
+        foreach (var l in deducted)
+        {
+            var rest = l.OtherDeduction;
+            if (l.SettleJournalLineId is { } id)
+            {
+                var target = await db.JournalLines.AsNoTracking().FirstOrDefaultAsync(j => j.Id == id && j.CompanyId == companyId);
+                if (target is null || target.AccountId != accountId || target.PartnerId != l.EmployeeId || target.Side != Side.Debit)
+                    throw new DomainException(ErrorCodes.SettlementMismatch, $"Dòng {l.LineNo}: khoản tạm ứng được chọn phải là khoản đã chi của chính người này trên TK {account.Code}.");
+                var open = (await settlement.OpenBothAsync(target)).Amount;
+                var settled = Math.Min(rest, open);
+                if (settled <= 0) throw new DomainException(ErrorCodes.SettlementExceedsOpen, $"Dòng {l.LineNo}: khoản tạm ứng được chọn đã trừ hết.");
+                lines.Add(new VoucherLineInput(accountId, Side.Credit, settled, l.EmployeeId, Description: $"{label} – trừ tạm ứng", SettleJournalLineId: id));
+                rest -= settled;
+            }
+            if (rest > 0) lines.Add(new VoucherLineInput(accountId, Side.Credit, rest, l.EmployeeId, Description: $"{label} – {text}"));
+        }
+        return lines;
+    }
+
+    /// <summary>
+    /// Tài khoản nhận chi phí của dòng gắn đối tượng giá thành. Công ty tập hợp qua 622, 627 rồi chuyển vào dở dang: giữ tài khoản của nhóm nhưng nó phải là nguồn chuyển vào đúng đối tượng đó.
+    /// Không có bước chuyển nào: ghi thẳng vào tài khoản dở dang của đối tượng.
+    /// </summary>
+    private async Task<Dictionary<(Guid Object, PayrollExpenseGroup Group), (Guid Account, string Code)>> CostObjectAccountsAsync(Guid companyId, PayrollSheet sheet, Func<PayrollExpenseGroup, Guid> expense)
+    {
+        var result = new Dictionary<(Guid, PayrollExpenseGroup), (Guid, string)>();
+        var keys = sheet.Lines.Where(l => l.CostObjectId is not null).Select(l => (Object: l.CostObjectId!.Value, l.ExpenseGroup)).Distinct().ToList();
+        if (keys.Count == 0) return result;
+        var ids = keys.Select(k => k.Object).Distinct().ToList();
+        var objects = await db.CostObjects.AsNoTracking().Where(o => o.CompanyId == companyId && ids.Contains(o.Id)).ToDictionaryAsync(o => o.Id);
+        var period = await db.AccountingPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.CompanyId == companyId && p.StartDate <= sheet.PostingDate && p.EndDate >= sheet.PostingDate)
+                     ?? throw new DomainException(ErrorCodes.PeriodNotFound, $"Không có kỳ kế toán chứa ngày {sheet.PostingDate.Vn()}.");
+        foreach (var group in keys.GroupBy(k => k.Object))
+        {
+            var o = objects[group.Key];
+            var (sources, _) = await Rules.ClosingService.ProductionSourcesAsync(db, companyId, o.WipAccountId, period);
+            foreach (var (_, g) in group)
+            {
+                if (sources.Count == 0) { result[(o.Id, g)] = (o.WipAccountId, o.Code); continue; }
+                var mapped = expense(g);
+                if (mapped != o.WipAccountId && !sources.Contains(mapped))
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Tài khoản chi phí của nhóm {PayrollAccounts.Code(g)} không nằm trong các tài khoản được chuyển vào dở dang của đối tượng {o.Code}. Sửa vai trò tài khoản hoặc quy tắc kết chuyển chi phí sản xuất.");
+                result[(o.Id, g)] = (mapped, o.Code);
+            }
+        }
+        return result;
+    }
+
+    internal static PayrollTotals Totals(List<PayrollSheetLine> l) => new(l.Count, l.Sum(x => x.Gross), l.Sum(x => x.SocialInsurance), l.Sum(x => x.HealthInsurance),
         l.Sum(x => x.UnemploymentInsurance), l.Sum(x => x.PersonalIncomeTax), l.Sum(x => x.OtherDeduction), l.Sum(x => x.Net), l.Sum(x => x.EmployerContributions));
 
     private static void ValidateSchema(string json)

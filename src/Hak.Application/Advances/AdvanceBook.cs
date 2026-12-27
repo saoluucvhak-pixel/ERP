@@ -8,12 +8,18 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Application.Advances;
 
 /// <summary>Một chứng từ thuộc khoản tạm ứng: chi tạm ứng, quyết toán của một đợt, tiền của một đợt (thu hoàn ứng, chi bổ sung), hoặc chứng từ đảo của chúng.</summary>
-internal sealed record AdvanceVoucher(Guid Id, Guid AdvanceId, AdvanceVoucherRole Role, Guid? RoundId, string Number, string Type, VoucherStatus Status, DateOnly PostingDate, Guid? Reverses);
+/// <param name="Lines">Chỉ các dòng (theo số dòng) thuộc khoản; null là mọi dòng TK tạm ứng của nhân viên trên chứng từ. Dùng cho chứng từ của phân hệ khác bù trừ vào khoản (khấu trừ lương).</param>
+internal sealed record AdvanceVoucher(Guid Id, Guid AdvanceId, AdvanceVoucherRole Role, Guid? RoundId, string Number, string Type, VoucherStatus Status, DateOnly PostingDate, Guid? Reverses,
+    IReadOnlySet<int>? Lines = null)
+{
+    internal bool Owns(AdvanceLedgerLine l) => Lines is null || Lines.Contains(l.LineNo);
+}
 
-internal enum AdvanceVoucherRole { Payment = 1, Settlement = 2, Refund = 3, Extra = 4 }
+/// <summary>Deducted: chứng từ ngoài khoản (bảng lương, nhập lương) có dòng TK tạm ứng bù trừ vào dòng chi tạm ứng của khoản.</summary>
+internal enum AdvanceVoucherRole { Payment = 1, Settlement = 2, Refund = 3, Extra = 4, Deducted = 5 }
 
 /// <summary>Một dòng của TK tạm ứng thuộc khoản (đã ghi sổ).</summary>
-internal sealed record AdvanceLedgerLine(Guid LineId, Guid VoucherId, Guid? PartnerId, Side Side, decimal Amount, DateOnly PostingDate);
+internal sealed record AdvanceLedgerLine(Guid LineId, Guid VoucherId, Guid? PartnerId, Side Side, decimal Amount, DateOnly PostingDate, int LineNo = 0);
 
 /// <summary>Số liệu của một khoản tại một ngày, lấy từ chính các dòng sổ cái của khoản: số còn nợ luôn khớp sổ cái TK tạm ứng của nhân viên tại ngày đó.</summary>
 internal sealed record AdvanceFigures(decimal Paid, decimal Spent, decimal Refunded, decimal Payroll, decimal ExtraPaid, decimal Outstanding, bool PaymentPending, bool SettlementPending,
@@ -64,17 +70,39 @@ internal static class AdvanceBook
                 if (AdvanceIdOf(v.SourceId) is { } oid && orders.TryGetValue(oid, out var o))
                     result.Add(new(v.Id, o.Item1, o.Item2, o.Item3, v.Number, v.VoucherType, v.Status, v.PostingDate, null));
         }
+        // Khấu trừ lương (bảng lương trên phần mềm hoặc gói lương nhập): dòng Có TK tạm ứng bù trừ vào dòng chi tạm ứng của khoản. Lấy cả phân bổ đã hủy do đảo,
+        // vì dòng của chứng từ đảo (cùng số dòng) bù lại đúng dòng đó trên sổ cái.
+        var payIds = result.Where(v => v.Role == AdvanceVoucherRole.Payment).ToDictionary(v => v.Id, v => v.AdvanceId);
+        if (payIds.Count > 0)
+        {
+            var keys = payIds.Keys.ToList();
+            var known = result.Select(v => v.Id).ToHashSet();
+            var links = await (from s in db.SettlementAllocations.AsNoTracking()
+                               join dl in db.JournalLines.AsNoTracking() on s.DebitLineId equals dl.Id join de in db.JournalEntries.AsNoTracking() on dl.JournalEntryId equals de.Id
+                               join cl in db.JournalLines.AsNoTracking() on s.CreditLineId equals cl.Id join ce in db.JournalEntries.AsNoTracking() on cl.JournalEntryId equals ce.Id
+                               where s.CompanyId == companyId && keys.Contains(de.VoucherId) && (s.VoidedAt == null || s.VoidEffectiveDate != null)
+                               select new { Pay = de.VoucherId, Other = ce.VoucherId, cl.LineNo }).ToListAsync();
+            var groups = links.Where(x => !known.Contains(x.Other)).GroupBy(x => (x.Other, Advance: payIds[x.Pay])).ToList();
+            if (groups.Count > 0)
+            {
+                var others = groups.Select(g => g.Key.Other).Distinct().ToList();
+                var info = await db.Vouchers.AsNoTracking().Where(v => others.Contains(v.Id)).Select(v => new { v.Id, v.Number, v.VoucherType, v.Status, v.PostingDate }).ToDictionaryAsync(v => v.Id);
+                foreach (var g in groups)
+                {
+                    var v = info[g.Key.Other];
+                    result.Add(new(v.Id, g.Key.Advance, AdvanceVoucherRole.Deducted, null, v.Number, v.VoucherType, v.Status, v.PostingDate, null, g.Select(x => x.LineNo).ToHashSet()));
+                }
+            }
+        }
         if (result.Count > 0)
         {
-            var byId = result.ToDictionary(v => v.Id);
+            var byId = result.GroupBy(v => v.Id).ToDictionary(g => g.Key, g => g.ToList());
             var origin = byId.Keys.ToList();
             var reversals = await db.Vouchers.AsNoTracking().Where(v => v.CompanyId == companyId && v.ReversesVoucherId != null && origin.Contains(v.ReversesVoucherId.Value))
                 .Select(v => new { v.Id, v.Number, v.VoucherType, v.Status, v.PostingDate, Of = v.ReversesVoucherId!.Value }).ToListAsync();
             foreach (var v in reversals)
-            {
-                var o = byId[v.Of];
-                result.Add(new(v.Id, o.AdvanceId, o.Role, o.RoundId, v.Number, v.VoucherType, v.Status, v.PostingDate, o.Id));
-            }
+                foreach (var o in byId[v.Of])
+                    result.Add(new(v.Id, o.AdvanceId, o.Role, o.RoundId, v.Number, v.VoucherType, v.Status, v.PostingDate, o.Id, o.Lines));
         }
         return result;
     }
@@ -85,9 +113,9 @@ internal static class AdvanceBook
         var q = from l in db.JournalLines.AsNoTracking()
                 join e in db.JournalEntries.AsNoTracking() on l.JournalEntryId equals e.Id
                 where l.CompanyId == companyId && l.AccountId == accountId && l.PostingDate <= day
-                select new { l.Id, e.VoucherId, l.PartnerId, l.Side, l.Amount, l.PostingDate };
+                select new { l.Id, e.VoucherId, l.PartnerId, l.Side, l.Amount, l.PostingDate, l.LineNo };
         if (vouchers is not null) { var ids = vouchers.ToList(); q = q.Where(x => ids.Contains(x.VoucherId)); }
-        return (await q.ToListAsync()).Select(x => new AdvanceLedgerLine(x.Id, x.VoucherId, x.PartnerId, x.Side, x.Amount, x.PostingDate)).ToList();
+        return (await q.ToListAsync()).Select(x => new AdvanceLedgerLine(x.Id, x.VoucherId, x.PartnerId, x.Side, x.Amount, x.PostingDate, x.LineNo)).ToList();
     }
 
     internal static AdvanceFigures Figures(AdvanceRequest a, IReadOnlyList<AdvanceVoucher> vouchers, IReadOnlyList<AdvanceSettlement> rounds, IReadOnlyList<AdvanceLedgerLine> lines,
@@ -95,7 +123,7 @@ internal static class AdvanceBook
     {
         var mine = vouchers.Where(v => v.AdvanceId == a.Id).ToList();
         var role = mine.ToDictionary(v => v.Id);
-        var ledger = lines.Where(l => l.PartnerId == a.EmployeeId && role.ContainsKey(l.VoucherId)).ToList();
+        var ledger = lines.Where(l => l.PartnerId == a.EmployeeId && role.TryGetValue(l.VoucherId, out var rv) && rv.Owns(l)).ToList();
         decimal Net(Func<AdvanceVoucher, bool> f) => ledger.Where(l => f(role[l.VoucherId])).Sum(l => (int)l.Side * l.Amount);
         var paid = Net(v => v.Role == AdvanceVoucherRole.Payment);
         var extra = Net(v => v.Role == AdvanceVoucherRole.Extra);
@@ -107,7 +135,7 @@ internal static class AdvanceBook
                                  && !mine.Any(r => r.Reverses == v && r.Status == VoucherStatus.Posted && r.PostingDate <= day);
         var liveRounds = rounds.Where(r => r.AdvanceId == a.Id && Booked(r.VoucherId)).ToList();
         var spent = liveRounds.Sum(r => r.Spent);
-        var payroll = liveRounds.Sum(r => r.Payroll);
+        var payroll = liveRounds.Sum(r => r.Payroll) - Net(v => v.Role == AdvanceVoucherRole.Deducted);   // cả phần trừ trên bảng lương
         // Bảng kê theo cách làm cũ: một chứng từ quyết toán, số chi thực tế ghi ở khoản.
         var legacy = mine.FirstOrDefault(v => v.Role == AdvanceVoucherRole.Settlement && v.RoundId is null && v.Reverses is null && v.Id == a.SettlementVoucherId);
         if (legacy is not null && !rounds.Any(r => r.AdvanceId == a.Id) && Booked(legacy.Id)) spent += a.SpentAmount ?? 0;

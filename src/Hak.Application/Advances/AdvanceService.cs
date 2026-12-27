@@ -588,5 +588,24 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
         return acc;
     }
 
+    /// <summary>
+    /// Dòng Nợ đã ghi sổ của chứng từ chi tạm ứng (phiếu chi, báo nợ, UNC, cả cách làm cũ) theo số khoản: bảng lương bù trừ vào dòng này khi trừ tạm ứng vào lương.
+    /// Null khi khoản không có, chưa chi, đã đảo hoặc của người khác.
+    /// </summary>
+    internal static async Task<Guid?> PaymentLineAsync(HakDbContext db, Guid companyId, string number, Guid employeeId)
+    {
+        var a = await db.AdvanceRequests.AsNoTracking().FirstOrDefaultAsync(x => x.CompanyId == companyId && x.Number == number && x.EmployeeId == employeeId);
+        if (a is null) return null;
+        var rounds = await db.AdvanceSettlements.AsNoTracking().Where(r => r.AdvanceId == a.Id).ToListAsync();
+        var vouchers = await AdvanceBook.VouchersAsync(db, companyId, [a], rounds);
+        var reversed = vouchers.Where(v => v.Reverses != null && v.Status == VoucherStatus.Posted).Select(v => v.Reverses!.Value).ToHashSet();
+        var pay = vouchers.Where(v => v.Role == AdvanceVoucherRole.Payment && v.Reverses is null && v.Status == VoucherStatus.Posted && !reversed.Contains(v.Id)).Select(v => v.Id).ToList();
+        if (pay.Count == 0) return null;
+        var account = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == Role).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
+        return await (from e in db.JournalEntries join l in db.JournalLines on e.Id equals l.JournalEntryId
+                      where pay.Contains(e.VoucherId) && l.Side == Side.Debit && l.PartnerId == employeeId && (account == null || l.AccountId == account)
+                      orderby l.PostingDate, l.LineNo select (Guid?)l.Id).FirstOrDefaultAsync();
+    }
+
     private Task<string> NextNumberAsync(Guid companyId, DateOnly date) => Numbering.NextAsync(db, companyId, date, "TU");
 }
