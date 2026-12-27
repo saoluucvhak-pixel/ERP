@@ -263,6 +263,7 @@ function Offset() {
   const [periods, setPeriods] = useState<Period[]>([])
   const [periodId, setPeriodId] = useState(() => navStore.intent?.periodId ?? '')
   const [data, setData] = useState<OffsetPreview | null>(null)
+  const [range, setRange] = useState<{ from: string; to: string } | null>(null)   // khoảng của lần xem trước gần nhất: giữ khi đánh dấu xong làm cũ bản xem trước
   const [info, setInfo] = useState('')
   const [inputs, setInputs] = useState<OffsetAccount[]>([])
   const [outputs, setOutputs] = useState<OffsetAccount[]>([])
@@ -279,6 +280,7 @@ function Offset() {
     if (outputs.length) q.set('outputAccounts', ids(outputs).join(','))
     const d = await get<OffsetPreview>(`/vat/offset?${q}`)
     setData(d)
+    setRange({ from: d.apportionment.from, to: d.apportionment.to })
     if (!inputs.length) setInputs(d.inputAccounts)
     if (!outputs.length) setOutputs(d.outputAccounts)
   })
@@ -300,10 +302,10 @@ function Offset() {
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       <div className="form-row">
-        <label>Kỳ kê khai <select value={span} onChange={e => { setSpan(e.target.value as Span); setData(null) }}><option value="month">Theo tháng</option><option value="quarter">Theo quý</option><option value="year">Quyết toán phân bổ cả năm</option></select></label>
+        <label>Kỳ kê khai <select value={span} onChange={e => { setSpan(e.target.value as Span); setData(null); setRange(null) }}><option value="month">Theo tháng</option><option value="quarter">Theo quý</option><option value="year">Quyết toán phân bổ cả năm</option></select></label>
         {!annual && company !== quarterly && <button disabled={busy} title="Cần quyền thiết lập. Bảng kiểm khóa sổ dùng kỳ kê khai này." onClick={() => run(async () => { await put('/settings/vat-frequency', { quarterly }); setCompany(quarterly) })}>
           {company == null ? 'Lưu làm kỳ kê khai của công ty' : `Đổi kỳ kê khai của công ty sang theo ${quarterly ? 'quý' : 'tháng'}`}</button>}
-        <label>{quarterly ? 'Quý chứa tháng' : annual ? 'Kỳ cuối năm' : 'Kỳ kế toán'} <select value={periodId} onChange={e => { setPeriodId(e.target.value); setData(null) }}>
+        <label>{quarterly ? 'Quý chứa tháng' : annual ? 'Kỳ cuối năm' : 'Kỳ kế toán'} <select value={periodId} onChange={e => { setPeriodId(e.target.value); setData(null); setRange(null) }}>
           {sorted.map(p => <option key={p.id} value={p.id}>{formatDate(p.startDate).slice(3)}{p.status === 'Locked' ? ' (đã khóa)' : ''}</option>)}</select></label>
         <button className={data ? '' : 'primary'} disabled={busy || !periodId} onClick={view}>Xem trước</button>
         <button className="primary" disabled={busy || nothing || (data?.problems.length ?? 0) > 0} title={data?.problems.length ? 'Xử lý các vấn đề nêu ở dưới rồi xem trước lại.' : undefined} onClick={make}>Tạo chứng từ khấu trừ</button>
@@ -331,7 +333,7 @@ function Offset() {
         </>
       )}
     </section>
-    {period && <VatInputMarks key={`${period.id}|${span}|${data?.apportionment.from ?? ""}`} from={data?.apportionment.from ?? period.startDate} to={data?.apportionment.to ?? period.endDate} onChanged={() => setData(null)} />}
+    {period && <VatInputMarks key={`${period.id}|${span}|${range?.from ?? ''}`} from={range?.from ?? period.startDate} to={range?.to ?? period.endDate} onChanged={() => setData(null)} />}
     </>
   )
 }

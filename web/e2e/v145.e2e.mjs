@@ -12,7 +12,7 @@ test('Thanh bên có Danh mục và Thiết lập & Quản trị riêng; từng 
   const side = name => page.locator('.sidebar').getByRole('button', { name: new RegExp(`${name}$`) })
   const tabs = () => page.locator('.module-tabs [role=tab]').allTextContents()
   await side('Danh mục').click()
-  assert.deepEqual(await tabs(), ['Quy trình', 'Hệ thống tài khoản', 'Danh mục đối tượng', 'Kho, vật tư', 'Tài khoản ngân hàng', 'Nhóm danh mục', 'Nhập từ Excel/CSV'])
+  assert.deepEqual(await tabs(), ['Quy trình', 'Hệ thống tài khoản', 'Danh mục đối tượng', 'Kho, vật tư', 'Tài khoản ngân hàng', 'Bộ phận', 'Nhóm danh mục', 'Nhập từ Excel/CSV'])
   await shot(page, 'phan-he-danh-muc')
   for (const [tab, title] of [['Hệ thống tài khoản', 'Hệ thống tài khoản'], ['Kho, vật tư', 'Kho, vật tư'], ['Tài khoản ngân hàng', 'Tài khoản ngân hàng của công ty'], ['Nhập từ Excel/CSV', 'Nhập từ Excel/CSV']]) {
     await page.getByRole('tab', { name: tab }).click()
