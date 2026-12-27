@@ -163,7 +163,7 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
         ctx.Require(Permissions.VoucherCreate);
         return await db.InTransactionAsync(async () =>
         {
-            var (a, row) = await ReadyToPayAsync(ctx, id, expectedRowVersion);
+            var (a, row) = await ReadyToPayAsync(ctx, id, date, expectedRowVersion);
             await AdvanceAccountAsync(ctx);
             var cash = await CashAccountAsync(ctx, cashAccountId);
             var type = cash.CashKind == CashKind.Cash ? VoucherTypes.CashPayment : VoucherTypes.BankPayment;
@@ -184,7 +184,7 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
         ctx.Require(Permissions.BankDocument);
         return await db.InTransactionAsync(async () =>
         {
-            var (a, row) = await ReadyToPayAsync(ctx, id, expectedRowVersion);
+            var (a, row) = await ReadyToPayAsync(ctx, id, date, expectedRowVersion);
             await AdvanceAccountAsync(ctx);
             await RequireRuleAsync(ctx, VoucherTypes.BankPayment, PaymentEvent, date);
             var po = await orders.CreateAsync(ctx, new PaymentOrderInput(bankAccountId, a.EmployeeId, a.Amount, date, $"Tạm ứng {a.Number} – {row.EmployeeName}: {a.Purpose}", BusinessEvent: PaymentEvent));
@@ -461,10 +461,12 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
         return emp;
     }
 
-    private async Task<(AdvanceRequest A, AdvanceRow Row)> ReadyToPayAsync(SessionContext ctx, Guid id, long? expectedRowVersion)
+    private async Task<(AdvanceRequest A, AdvanceRow Row)> ReadyToPayAsync(SessionContext ctx, Guid id, DateOnly date, long? expectedRowVersion)
     {
         var a = await LoadAsync(ctx, id);
         CheckVersion(a, expectedRowVersion);
+        // Sổ theo dõi tại một ngày chỉ gồm đề nghị lập đến hết ngày đó: chi trước ngày đề nghị sẽ làm sổ lệch sổ cái ở khoảng giữa.
+        if (date < a.RequestDate) throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày chi {date.Vn()} trước ngày đề nghị tạm ứng {a.RequestDate.Vn()}: sửa lại ngày chi.");
         var row = (await RowsAsync(ctx, [a], Ever)).Single();
         if (row.PaymentPending) throw new DomainException(ErrorCodes.InvalidStateTransition, row.PaymentVoucherNumber is not null
             ? $"Đã có chứng từ chi {row.PaymentVoucherNumber} chờ ghi sổ." : $"Đã có lệnh thanh toán {row.PaymentOrderNumber} đang xử lý.");

@@ -53,9 +53,18 @@ Bảng lương trên phần mềm và gói lương nhập có thể trừ tạm 
 - Trung tâm đối chiếu có mục mới `ADVANCES` (mười bốn cặp): sổ theo dõi tạm ứng tại cuối kỳ so với sổ cái TK tạm ứng; dòng ghi tay thẳng vào TK tạm ứng, dòng sai đối tượng hiện thành dòng lệch đúng số tiền và mở thẳng chứng từ.
 - Danh sách lọc theo ngày, trạng thái, tìm chữ ở máy chủ, tải từng trang (`useServerList` + `ListTail`).
 
+## Rà lại theo yêu cầu gốc (28/12/2026)
+
+- Sửa lỗi hỏng khi xem khoản có chứng từ chi đã đảo: chứng từ đảo bị tính hai lần (một lần là chứng từ đảo, một lần là phần trừ lương), màn báo lỗi khóa trùng. Lỗi sinh ra khi nối với bảng lương, `backend-postgres` trên GitHub bắt được.
+- Không cho lập chứng từ chi, ủy nhiệm chi ghi ngày trước ngày đề nghị (sổ tại ngày ở khoảng giữa sẽ lệch sổ cái).
+- Hộp quyết toán: chọn người bán trong danh mục, chọn TK thuế (gợi ý theo vai trò `VAT_INPUT`), chọn khoản lương phải trả khi trừ lương.
+- Hộp duyệt xem được ảnh, PDF đính kèm; nút đính kèm hiện số tệp.
+- Số việc chờ của màn Tạm ứng theo quyền xem báo cáo, đúng quyền mà danh sách đòi.
+- Thêm ca thử chuyển cơ sở dữ liệu SQLite ↔ PostgreSQL giữ nguyên đề nghị, đợt và bảng kê.
+
 ## Kiểm thử
 
-Tích hợp (SQLite và PostgreSQL): `AdvanceTests` viết lại, gồm tuổi nợ tại ngày khớp sổ cái (trước, sau khi chi, một phần, hết, đảo ở kỳ sau), đếm quá hạn và nhật ký, sai `RowVersion`, nhiều đợt, nộp lại 100% không có dòng chi, trừ lương 334, trả nhà cung cấp 331, hóa đơn 1331 đối chiếu ba chiều, mục `ADVANCES` sạch và có bút toán ghi tay, chi qua UNC, nâng cấp dữ liệu cũ (hạ migration về `Phase54Consignment`, ghi dữ liệu kiểu cũ, nâng lên lại). Giao diện: 04-TT nhiều đợt (`voucherform.test.ts`), nút Mở bảng kiểm. E2E `advances.e2e.mjs`: đề nghị, duyệt trên màn, chi, in 02-TT, 03-TT, đợt 1 có hóa đơn, đợt 2 nộp lại, in 04-TT từng đợt và 01-TT, tuổi nợ, mục `ADVANCES` khớp.
+Tích hợp (SQLite và PostgreSQL): `AdvanceTests` viết lại, gồm tuổi nợ tại ngày khớp sổ cái (trước, sau khi chi, một phần, hết, đảo ở kỳ sau), đếm quá hạn và nhật ký, sai `RowVersion`, nhiều đợt, nộp lại 100% không có dòng chi, trừ lương 334, trả nhà cung cấp 331, hóa đơn 1331 đối chiếu ba chiều, mục `ADVANCES` sạch và có bút toán ghi tay, chi qua UNC, nâng cấp dữ liệu cũ (hạ migration về `Phase54Consignment`, ghi dữ liệu kiểu cũ, nâng lên lại). Giao diện: 04-TT nhiều đợt (`voucherform.test.ts`), nút Mở bảng kiểm. E2E `advances.e2e.mjs` (hai ca, một ca quyết toán hoàn toàn trên màn hình có hóa đơn và trừ lương): đề nghị, duyệt trên màn, chi, in 02-TT, 03-TT, đợt 1 có hóa đơn, đợt 2 nộp lại, in 04-TT từng đợt và 01-TT, tuổi nợ, mục `ADVANCES` khớp.
 
 Kết quả chạy CI: ghi ở PR #176.
 
@@ -63,12 +72,11 @@ Kết quả chạy CI: ghi ở PR #176.
 
 1. **Chi tạm ứng nay là phiếu chi, báo nợ theo định khoản**, không còn là chứng từ GJ như trước. Công ty đang dùng phải vào Thiết lập, Hạch toán tự động, bấm "Khai định khoản" một lần (cần đã ánh xạ vai trò `ADVANCE`). Chưa khai thì nút chi báo thiếu định khoản và chỉ chỗ khai.
 2. **Chi vượt ghi Có TK tạm ứng** (số dư âm theo nhân viên) thay vì sang TK phải trả khác, để một khoản tạm ứng luôn nằm trọn trên TK tạm ứng và đối chiếu được. Nếu chị muốn sang 3388 hoặc 334 thì cần đổi.
-3. **Trừ lương** chỉ ghi Nợ 334 / Có TK tạm ứng. Chưa nối với màn tính lương để tự trừ vào phiếu chi lương; kế toán trừ tay khi chi lương.
+3. **Trừ lương** ghi Nợ 334 / Có TK tạm ứng. Trên hộp quyết toán chọn được khoản lương phải trả để trừ: hàng chờ trả lương giảm đúng số đó. Không chọn thì khoản trừ chưa ghép, kế toán phải tự trừ khi trả lương.
 4. Số còn giữ tính theo sổ cái, không theo bảng phân bổ công nợ, để luôn khớp số dư TK tạm ứng.
 
 ## Giới hạn
 
 - Danh sách tạm ứng lọc, phân trang ở máy chủ nhưng vẫn tính số liệu cho mọi đề nghị của công ty trong khoảng lọc; công ty có hàng chục nghìn đề nghị sẽ chậm hơn.
-- Nút đính kèm chưa hiện số tệp đã có trên danh sách (chỉ hiện khi mở).
 - Đối chiếu ba chiều với HĐĐT chỉ thử ở tích hợp; E2E không nhập HĐĐT.
 - Chưa thử với dữ liệu thật của công ty.

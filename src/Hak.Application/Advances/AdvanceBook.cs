@@ -86,10 +86,11 @@ internal static class AdvanceBook
             if (groups.Count > 0)
             {
                 var others = groups.Select(g => g.Key.Other).Distinct().ToList();
-                var info = await db.Vouchers.AsNoTracking().Where(v => others.Contains(v.Id)).Select(v => new { v.Id, v.Number, v.VoucherType, v.Status, v.PostingDate }).ToDictionaryAsync(v => v.Id);
+                var info = await db.Vouchers.AsNoTracking().Where(v => others.Contains(v.Id)).Select(v => new { v.Id, v.Number, v.VoucherType, v.Status, v.PostingDate, v.ReversesVoucherId }).ToDictionaryAsync(v => v.Id);
                 foreach (var g in groups)
                 {
                     var v = info[g.Key.Other];
+                    if (v.ReversesVoucherId is { } of && known.Contains(of)) continue;   // chứng từ đảo của chính khoản (cũng ghép với dòng chi khi đảo) lấy ở bước dưới
                     result.Add(new(v.Id, g.Key.Advance, AdvanceVoucherRole.Deducted, null, v.Number, v.VoucherType, v.Status, v.PostingDate, null, g.Select(x => x.LineNo).ToHashSet()));
                 }
             }

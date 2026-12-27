@@ -35,9 +35,9 @@ interface View { row: Row; decisionNote: string | null; lines: Line[]; rounds: R
 interface Aging { employeeId: string; employeeCode: string; employeeName: string; notDue: string; over1To30: string; over31To60: string; over60: string; total: string; owed: string }
 interface Page extends ListPage<Row> { counts: Record<string, number> }
 interface SettleLine { kind: 'Expense' | 'SupplierPayment'; accountId: string; amount: string; description: string; documentNo: string; documentDate: string; partnerId: string; settleLineId: string
-  invoice: boolean; sellerName: string; sellerTaxCode: string; series: string; vatRate: string; vatAmount: string }
+  invoice: boolean; sellerName: string; sellerTaxCode: string; series: string; vatRate: string; vatAmount: string; vatAccountId: string }
 type Handling = 'NONE' | 'REFUND_NOW' | 'KEEP' | 'PAYROLL' | 'EXTRA_NOW' | 'EXTRA_LATER'
-interface Settle { row: Row; date: string; lines: SettleLine[]; handling: Handling | ''; cash: string; viaOrder: boolean; note: string }
+interface Settle { row: Row; date: string; lines: SettleLine[]; handling: Handling | ''; cash: string; viaOrder: boolean; note: string; payrollLineId: string }
 interface Request { id?: string; rowVersion?: number; employeeId: string; department: string; purpose: string; amount: string; date: string; due: string }
 
 const STATUS_VI: Record<AStatus, string> = { Requested: 'Chờ duyệt', Approved: 'Đã duyệt', Paid: 'Đã chi', PartiallySettled: 'Quyết toán một phần', Settled: 'Đã quyết toán', Rejected: 'Từ chối', Cancelled: 'Đã hủy' }
@@ -49,7 +49,9 @@ const vr = (r: { rowVersion: number }) => `rowVersion=${r.rowVersion}`
 const neg = (v: string) => (v.startsWith('-') ? v.slice(1) : `-${v}`)
 
 const blankRequest = (): Request => ({ employeeId: '', department: '', purpose: '', amount: '', date: today(), due: today() })
-const blankLine = (): SettleLine => ({ kind: 'Expense', accountId: '', amount: '', description: '', documentNo: '', documentDate: '', partnerId: '', settleLineId: '', invoice: false, sellerName: '', sellerTaxCode: '', series: '', vatRate: '', vatAmount: '' })
+const blankLine = (): SettleLine => ({ kind: 'Expense', accountId: '', amount: '', description: '', documentNo: '', documentDate: '', partnerId: '', settleLineId: '', invoice: false, sellerName: '', sellerTaxCode: '', series: '', vatRate: '', vatAmount: '', vatAccountId: '' })
+/** Số ảnh, PDF đính kèm của các khoản tạm ứng và các đợt quyết toán, theo mã. */
+const fileCounts = async () => Object.assign({}, ...await Promise.all(['advance', 'advance_settlement'].map(t => get<Record<string, number>>(`/attachments/${t}/counts`)))) as Record<string, number>
 const blankCount = () => ({ cash: '', date: today(), qty: {}, note: '', people: '' })
 const lineTotal = (l: SettleLine) => addMoney([parseMoney(l.amount) ?? '0', l.kind === 'Expense' && l.invoice ? parseMoney(l.vatAmount) ?? '0' : '0'])
 
@@ -81,7 +83,12 @@ export function AdvancesView() {
   const [open, setOpen] = useState<Record<string, OpenItem[]>>({})
   const [view, setView] = useState<View | null>(null)
   const [info, setInfo] = useState<Info>(null)
+  const [roles, setRoles] = useState<Record<string, string>>({})   // vai trò tài khoản → tài khoản: gợi ý TK thuế đầu vào, tìm khoản lương phải trả
+  useEffect(() => { get<{ roleCode: string; accountId: string }[]>('/rules/role-mappings').then(l => setRoles(Object.fromEntries(l.map(x => [x.roleCode, x.accountId])))).catch(() => undefined) }, [])
+  const [files, setFiles] = useState<Record<string, number>>({})   // số tệp đính kèm theo khoản, theo đợt
   const { busy, error, run, setError } = useAction()
+  const loadFiles = () => fileCounts().then(setFiles).catch(() => undefined)
+  useEffect(() => { fileCounts().then(setFiles).catch(() => undefined) }, [])
   const formDirty = useOpenGuard(form, form ? form.id ?? 'new' : null), payDirty = useOpenGuard(pay && [pay.cash, pay.date], pay?.row.id ?? null), settleDirty = useOpenGuard(settle && [settle.date, settle.lines, settle.handling], settle?.row.id ?? null)
   const employees = partners.filter(p => p.isEmployee), suppliers = partners.filter(p => p.isSupplier)
   const cashAccounts = accounts.filter(a => a.cashKind !== 'None'), isBank = (id: string) => accounts.find(a => a.id === id)?.cashKind === 'Bank'
@@ -153,13 +160,14 @@ export function AdvancesView() {
   const spent = settle ? addMoney(settle.lines.map(lineTotal)) : '0'
   const diff = settle ? addMoney([available, neg(spent)]) : '0'
   const choices: Handling[] = diff === '0' ? ['NONE'] : diff.startsWith('-') ? ['EXTRA_NOW', 'EXTRA_LATER'] : ['REFUND_NOW', 'KEEP', 'PAYROLL']
+  const payrollKey = settle ? `${roles.PAYROLL_PAYABLE ?? ''}|${settle.row.employeeId}` : '', wages = open[payrollKey] ?? []
   const handling = settle && choices.includes(settle.handling as Handling) ? settle.handling as Handling : choices[0]
   const doSettle = () => run(async () => {
     if (!settle) return
     const lines = settle.lines.filter(l => l.accountId || l.amount).map(l => ({
       expenseAccountId: l.accountId, amount: parseMoney(l.amount), description: l.description || null, documentNo: l.documentNo || null, documentDate: l.documentDate || null, kind: l.kind,
-      partnerId: l.kind === 'SupplierPayment' ? l.partnerId || null : null, settleJournalLineId: l.kind === 'SupplierPayment' ? l.settleLineId || null : null,
-      ...(l.kind === 'Expense' && l.invoice ? { sellerName: l.sellerName || null, sellerTaxCode: l.sellerTaxCode || null, invoiceSeries: l.series || null, vatRate: parseMoney(l.vatRate), vatAmount: parseMoney(l.vatAmount) ?? '0' } : {}),
+      partnerId: l.kind === 'SupplierPayment' || l.invoice ? l.partnerId || null : null, settleJournalLineId: l.kind === 'SupplierPayment' ? l.settleLineId || null : null,
+      ...(l.kind === 'Expense' && l.invoice ? { sellerName: l.sellerName || null, sellerTaxCode: l.sellerTaxCode || null, invoiceSeries: l.series || null, vatRate: parseMoney(l.vatRate), vatAmount: parseMoney(l.vatAmount) ?? '0', vatAccountId: l.vatAccountId || null } : {}),
     }))
     if (lines.some(l => !l.expenseAccountId || !l.amount)) { setError(new Error('Mỗi dòng cần tài khoản và số tiền hợp lệ.')); return }
     if (lines.length === 0 && handling !== 'REFUND_NOW') { setError(new Error('Đợt không có dòng chi chỉ dùng để nộp lại tiền tạm ứng.')); return }
@@ -167,6 +175,7 @@ export function AdvancesView() {
     const cashNow = handling === 'REFUND_NOW' || handling === 'EXTRA_NOW'
     const m = await post<{ round: number; voucher: { id: string; number: string } | null; cashVoucher: { id: string; number: string } | null; paymentOrder: { number: string } | null }>(`/advances/${settle.row.id}/settle?${vr(settle.row)}`, {
       date: settle.date, lines, cashAccountId: cashNow ? settle.cash : null, refund: handling === 'REFUND_NOW' ? diff : '0', final: true, handling, viaPaymentOrder: handling === 'EXTRA_NOW' && settle.viaOrder && isBank(settle.cash), note: settle.note || null,
+      payrollJournalLineId: handling === 'PAYROLL' ? settle.payrollLineId || null : null,
     })
     setSettle(null)
     const made = [m.voucher && `chứng từ quyết toán ${m.voucher.number}`, m.cashVoucher && `chứng từ tiền ${m.cashVoucher.number}`, m.paymentOrder && `ủy nhiệm chi ${m.paymentOrder.number}`].filter(Boolean).join(', ')
@@ -215,7 +224,7 @@ export function AdvancesView() {
                 <button disabled={busy} onClick={() => setForm({ id: r.id, rowVersion: r.rowVersion, employeeId: r.employeeId, department: r.department ?? '', purpose: r.purpose, amount: r.amount, date: r.requestDate, due: r.dueDate })}>Sửa</button></>}
               {r.status === 'Approved' && !r.paymentPending && <button className="primary" disabled={busy} onClick={() => setPay({ row: r, cash: '', date: today(), viaOrder: false, extra: false })}>Chi tạm ứng</button>}
               {(r.status === 'Paid' || r.status === 'PartiallySettled') && !r.settlementPending && r.outstanding !== '0' && !owes(r) &&
-                <button className="primary" disabled={busy} onClick={() => setSettle({ row: r, date: today(), lines: [blankLine()], handling: '', cash: '', viaOrder: false, note: '' })}>Quyết toán đợt {r.rounds + 1}</button>}
+                <button className="primary" disabled={busy} onClick={() => setSettle({ row: r, date: today(), lines: [blankLine()], handling: '', cash: '', viaOrder: false, note: '', payrollLineId: '' })}>Quyết toán đợt {r.rounds + 1}</button>}
               {owes(r) && !r.settlementPending && <button className="primary" disabled={busy} onClick={() => setPay({ row: r, cash: '', date: today(), viaOrder: false, extra: true })}>Chi bổ sung</button>}
               {(r.status === 'Requested' || (r.status === 'Approved' && !r.paymentPending)) && <button disabled={busy} onClick={async () => { const n = await askText('Lý do hủy:'); if (n) act('Đã hủy đề nghị.', () => post(`/advances/${r.id}/cancel?${vr(r)}`, { reason: n })) }}>Hủy</button>}
             </>}<button onClick={() => openView(r)}>Xem</button></td></tr>)}
@@ -249,6 +258,7 @@ export function AdvancesView() {
         footer={<><ModalClose disabled={busy} /><button disabled={busy} onClick={() => doDecide(false)}>Từ chối</button><button className="primary" disabled={busy} onClick={() => doDecide(true)}>Duyệt</button></>}>
         <p>{decide.row.employeeName} xin tạm ứng <b>{formatMoney(decide.row.amount)}</b>: {decide.row.purpose}. Hạn quyết toán {formatDate(decide.row.dueDate)}.</p>
         <HoldingsNote list={decide.holdings} />
+        <PhotosToggle entityType="advance" entityId={decide.row.id} count={files[decide.row.id] ?? 0} onChange={() => { void loadFiles() }} />
         <label style={{ display: 'block' }}>Ghi chú duyệt{decide.holdings.some(h => h.overdueDays > 0) ? ' (bắt buộc: lý do vẫn duyệt khi còn khoản quá hạn)' : ' (bắt buộc khi từ chối)'}<input style={{ width: '100%' }} value={decide.note} onChange={e => setDecide({ ...decide, note: e.target.value })} /></label>
       </Modal>}
 
@@ -280,11 +290,13 @@ export function AdvancesView() {
             <tr key={`${i}x`}><td /><td colSpan={6}>{l.kind === 'Expense' ? <>
               <label><input type="checkbox" checked={l.invoice} onChange={e => set({ invoice: e.target.checked })} /> Có hóa đơn GTGT đầu vào</label>
               {l.invoice && <div className="form-row">
+                <label>Người bán trong danh mục<PartnerSelect partners={suppliers} value={l.partnerId} onChange={id => { const p = suppliers.find(x => x.id === id); set({ partnerId: id, ...(p ? { sellerName: p.name, sellerTaxCode: p.taxCode ?? '' } : {}) }) }} /></label>
                 <label>Người bán<input aria-label="Người bán" value={l.sellerName} onChange={e => set({ sellerName: e.target.value })} /></label>
                 <label>MST người bán<input aria-label="MST người bán" size={14} value={l.sellerTaxCode} onChange={e => set({ sellerTaxCode: e.target.value })} /></label>
                 <label>Ký hiệu<input aria-label="Ký hiệu hóa đơn" size={9} value={l.series} onChange={e => set({ series: e.target.value })} /></label>
                 <label>Thuế suất %<QtyInput aria-label="Thuế suất" size={4} value={l.vatRate} onChange={e => set({ vatRate: e.target.value })} /></label>
                 <label>Tiền thuế<MoneyInput aria-label="Tiền thuế" size={10} value={l.vatAmount} onChange={e => set({ vatAmount: e.target.value })} /></label>
+                <label>TK thuế<AccountSelect accounts={accounts} ariaLabel="TK thuế" value={l.vatAccountId || (roles.VAT_INPUT ?? '')} onChange={id => set({ vatAccountId: id })} filter={a => a.openItemNature === 'None' && a.cashKind === 'None'} /></label>
                 {l.vatRate && parseMoney(l.amount) && !l.vatAmount && <button type="button" onClick={() => { const a = parseMoney(l.amount), r = parseMoney(l.vatRate), v = a && r ? shareOf(a, r, '100') : null; if (v) set({ vatAmount: v }) }}>Tính thuế</button>}
               </div>}</> : <div className="form-row">
                 <label>Nhà cung cấp<PartnerSelect partners={suppliers} value={l.partnerId} onChange={id => { set({ partnerId: id, settleLineId: '' }); loadOpen(l.accountId, id, settle.date) }} /></label>
@@ -295,17 +307,19 @@ export function AdvancesView() {
         </table></div>
         <button onClick={() => setSettle({ ...settle, lines: [...settle.lines, blankLine()] })}>+ Thêm dòng</button>
         <p>Đợt này chi <b>{formatMoney(spent)}</b> · {diff === '0' ? 'Khớp số đang giữ.' : diff.startsWith('-') ? <>Chi vượt <b>{formatMoney(neg(diff))}</b>.</> : <>Còn <b>{formatMoney(diff)}</b> chưa chi.</>}</p>
-        {diff !== '0' && <fieldset><legend>Phần chênh lệch</legend>{choices.map(h => <label key={h} style={{ marginRight: 12 }}><input type="radio" name="handling" checked={handling === h} onChange={() => setSettle({ ...settle, handling: h })} /> {HANDLING_VI[h]}</label>)}</fieldset>}
+        {diff !== '0' && <fieldset><legend>Phần chênh lệch</legend>{choices.map(h => <label key={h} style={{ marginRight: 12 }}><input type="radio" name="handling" checked={handling === h} onChange={() => { setSettle({ ...settle, handling: h }); if (h === 'PAYROLL') loadOpen(roles.PAYROLL_PAYABLE ?? '', settle.row.employeeId, settle.date) }} /> {HANDLING_VI[h]}</label>)}</fieldset>}
         {(handling === 'REFUND_NOW' || handling === 'EXTRA_NOW') && <div className="form-row"><label>Tài khoản tiền ({handling === 'REFUND_NOW' ? 'nhận lại' : 'chi bổ sung'})<AccountSelect accounts={cashAccounts} value={settle.cash} onChange={id => setSettle({ ...settle, cash: id })} /></label>
           {handling === 'EXTRA_NOW' && isBank(settle.cash) && <label><input type="checkbox" checked={settle.viaOrder} onChange={e => setSettle({ ...settle, viaOrder: e.target.checked })} /> Chuyển khoản bằng ủy nhiệm chi</label>}</div>}
         {handling === 'KEEP' && <p className="muted">Số còn lại vẫn trên TK tạm ứng của nhân viên, chuyển sang mục I.1 của đợt quyết toán sau.</p>}
-        {handling === 'PAYROLL' && <p className="muted">Ghi Nợ TK phải trả người lao động / Có TK tạm ứng; trừ vào kỳ lương kế tiếp.</p>}
+        {handling === 'PAYROLL' && <><label>Trừ vào khoản lương phải trả<select aria-label="Khoản lương phải trả" value={settle.payrollLineId} onChange={e => setSettle({ ...settle, payrollLineId: e.target.value })}>
+          <option value="">(chưa ghép, trừ tay khi trả lương)</option>{wages.map(it => <option key={it.journalLineId} value={it.journalLineId}>{it.voucherNumber} · {formatDate(it.postingDate)} · còn {formatMoney(it.open)}</option>)}</select></label>
+          <p className="muted">Ghi Nợ TK phải trả người lao động / Có TK tạm ứng. Chọn khoản lương thì số chờ trả của khoản đó giảm ngay khi ghi sổ; không chọn thì hàng chờ trả lương vẫn hiện đủ số, kế toán phải tự trừ.</p></>}
         {handling === 'EXTRA_LATER' && <p className="muted">Ghi Có TK tạm ứng phần vượt; sau đó bấm Chi bổ sung để lập phiếu chi hoặc ủy nhiệm chi.</p>}
         <div className="form-row"><label>Ngày quyết toán<input type="date" value={settle.date} onChange={e => setSettle({ ...settle, date: e.target.value })} /></label>
           <label>Ghi chú<input value={settle.note} onChange={e => setSettle({ ...settle, note: e.target.value })} /></label></div>
       </Modal>}
 
-      {view && <AdvanceDetail view={view} onClose={() => setView(null)} />}
+      {view && <AdvanceDetail view={view} files={files} onFiles={() => { void loadFiles() }} onClose={() => setView(null)} />}
     </>
   )
 }
@@ -314,7 +328,7 @@ export function AdvancesView() {
 const REQUEST_STAMP: Partial<Record<AStatus, string>> = { Rejected: 'BỊ TỪ CHỐI', Cancelled: 'ĐÃ HỦY' }
 const roundStamp = (r: Round) => !r.live ? 'ĐÃ ĐẢO' : (r.voucherId && r.voucherState !== 'Posted') || (r.cashVoucherId && r.cashVoucherState !== 'Posted') ? 'CHƯA GHI SỔ QUYẾT TOÁN' : undefined
 
-function AdvanceDetail({ view, onClose }: { view: View; onClose: () => void }) {
+function AdvanceDetail({ view, files, onFiles, onClose }: { view: View; files: Record<string, number>; onFiles: () => void; onClose: () => void }) {
   const r = view.row
   return (
     <Modal title={`Tạm ứng ${r.number}`} onClose={onClose} footer={<><FormButtons printLabel="In giấy đề nghị" excelLabel="Excel giấy đề nghị" label={`Giấy đề nghị tạm ứng ${r.number}`} fileName={`${r.number}_de_nghi`} load={async () => { const data = await loadFormPrint('03-TT', r.requestDate); return { data, form: advanceRequestForm(view, data, REQUEST_STAMP[r.status]) } }} /><button onClick={onClose}>Đóng</button></>}>
@@ -324,14 +338,14 @@ function AdvanceDetail({ view, onClose }: { view: View; onClose: () => void }) {
       <p>Đã chi {formatMoney(r.paid)}{r.refunded !== '0' ? ` · đã nộp lại ${formatMoney(r.refunded)}` : ''}{r.payroll !== '0' ? ` · trừ lương ${formatMoney(r.payroll)}` : ''}{r.extraPaid !== '0' ? ` · chi bổ sung ${formatMoney(r.extraPaid)}` : ''} · còn {formatMoney(r.outstanding)}</p>
       {view.payments.length > 0 && <p>Chứng từ chi: {view.payments.map(p => `${p.number} (${formatDate(p.date)}, ${formatMoney(p.amount)})`).join('; ')}{r.paymentOrderNumber ? ` · ủy nhiệm chi ${r.paymentOrderNumber}` : ''}</p>}
       <HoldingsNote list={view.holdings} />
-      <PhotosToggle entityType="advance" entityId={r.id} count={0} />
+      <PhotosToggle entityType="advance" entityId={r.id} count={files[r.id] ?? 0} onChange={onFiles} />
       {view.rounds.length > 0 && <div className="scroll"><table className="grid"><thead><tr><th>Đợt</th><th>Ngày</th><th className="num">Đã chi</th><th>Phần chênh lệch</th><th>Chứng từ</th><th /></tr></thead>
         <tbody>{view.rounds.map(x => <tr key={x.id} style={x.live ? undefined : { textDecoration: 'line-through' }}><td>{x.roundNo}{x.isFinal ? ' (cuối)' : ''}</td><td>{formatDate(x.date)}</td><td className="num">{formatMoney(x.spent)}</td>
           <td>{HANDLING_VI[x.handling] ?? x.handling}{[x.refund, x.payroll, x.extra].find(v => v !== '0') ? ` ${formatMoney([x.refund, x.payroll, x.extra].find(v => v !== '0')!)}` : ''}</td>
           <td>{[x.voucherNumber, x.cashVoucherNumber, x.paymentOrderNumber && `UNC ${x.paymentOrderNumber}`].filter(Boolean).join(', ')}</td>
           <td style={{ whiteSpace: 'nowrap' }}><FormButtons printLabel="In 04-TT" excelLabel="Excel 04-TT" label={`Giấy thanh toán tạm ứng ${r.number} đợt ${x.roundNo}`} fileName={`${r.number}_thanh_toan_dot_${x.roundNo}`}
             load={async () => { const data = await loadFormPrint('04-TT', x.date); return { data, form: advanceSettleForm(view, data, roundStamp(x), x.roundNo) } }} />
-            <PhotosToggle entityType="advance_settlement" entityId={x.id} count={0} /></td></tr>)}</tbody></table></div>}
+            <PhotosToggle entityType="advance_settlement" entityId={x.id} count={files[x.id] ?? 0} onChange={onFiles} /></td></tr>)}</tbody></table></div>}
       {view.lines.length > 0 && <div className="scroll"><table className="grid"><thead><tr><th>Đợt</th><th>TK</th><th>Nội dung</th><th>Chứng từ, hóa đơn</th><th className="num">Số tiền</th><th className="num">Thuế GTGT</th></tr></thead>
         <tbody>{view.lines.map(l => <tr key={l.lineNo}><td>{l.round ?? 1}</td><td>{l.expenseAccountCode}{l.partnerCode ? ` · ${l.partnerCode}` : ''}</td><td>{l.description}</td>
           <td>{l.invoiceSeries ? `${l.invoiceSeries} ` : ''}{l.documentNo}{l.documentDate ? ` · ${formatDate(l.documentDate)}` : ''}{l.sellerTaxCode ? ` · MST ${l.sellerTaxCode}` : ''}</td>

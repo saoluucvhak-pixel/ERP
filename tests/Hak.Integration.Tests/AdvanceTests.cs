@@ -1,5 +1,6 @@
 using Hak.Application.Accounting;
 using Hak.Application.Advances;
+using Hak.Application.Backup;
 using Hak.Application.Cycles;
 using Hak.Application.Reconciliation;
 using Hak.Application.Tax;
@@ -252,6 +253,60 @@ public class AdvanceTests
         Assert.Equal(1_500_000m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["SALPAY"], D(3, 31), emp));
     }
 
+    /// <summary>Trừ lương có chọn khoản lương phải trả: số còn chờ trả của khoản đó giảm đúng phần đã trừ, không trả thừa cho nhân viên.</summary>
+    [Fact]
+    public async Task PayrollDeduction_AgainstAChosenWageItem_ReducesWhatIsLeftToPay()
+    {
+        var (h, s, adv, emp) = await SetupAsync();
+        using var _ = h; using var __ = s;
+        var a = await PaidAsync(h, s, adv, emp, 2_000_000, D(3, 10), D(3, 31));
+        await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, D(3, 31), D(3, 31), "Lương tháng 3", [new(h.Acc["EXP"], Side.Debit, 8_000_000), new(h.Acc["SALPAY"], Side.Credit, 8_000_000, emp)]));
+        var wage = (await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["SALPAY"], emp, D(3, 31))).Single().JournalLineId;
+        await PostRoundAsync(h, s, await adv.SettleAsync(h.Preparer, a.Id, new AdvanceSettleInput(D(3, 31), [new(h.Acc["EXP"], 500_000, "Vé xe")], Handling: AdvanceHandling.Payroll, PayrollJournalLineId: wage)));
+        var left = Assert.Single(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["SALPAY"], emp, D(3, 31)));
+        Assert.Equal((wage, 6_500_000m), (left.JournalLineId, left.Open));
+        Assert.Equal((AdvanceStatus.Settled, 0m, 1_500_000m), (await adv.ListAsync(h.Auditor, D(3, 31))).Select(r => (r.Status, r.Outstanding, r.Payroll)).Single());
+    }
+
+    /// <summary>Không lập được chứng từ chi, lệnh chi ghi ngày trước ngày đề nghị: sổ theo dõi ở khoảng giữa sẽ lệch sổ cái.</summary>
+    [Fact]
+    public async Task Payment_BeforeTheRequestDate_IsRefused()
+    {
+        var (h, s, adv, emp) = await SetupAsync();
+        using var _ = h; using var __ = s;
+        var a = await adv.CreateAsync(h.Preparer, new(emp, "Công tác", 1_000_000, D(3, 10), D(3, 20)));
+        await adv.DecideAsync(h.Approver, a.Id, true, null);
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => adv.CreatePaymentVoucherAsync(h.Preparer, a.Id, h.Acc["CASH"], D(3, 9))));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => adv.CreatePaymentOrderAsync(h.Preparer, a.Id, h.Acc["BANK"], D(3, 9))));
+        await adv.CreatePaymentVoucherAsync(h.Preparer, a.Id, h.Acc["CASH"], D(3, 10));
+    }
+
+    /// <summary>Chuyển SQLite ↔ PostgreSQL (hoặc cùng loại khi không có máy chủ thử) giữ nguyên đề nghị, đợt quyết toán, bảng kê và số còn giữ.</summary>
+    [Fact]
+    public async Task DatabaseMove_KeepsRequestsRoundsAndLines()
+    {
+        var (h, s, adv, emp) = await SetupAsync();
+        using var _ = h; using var __ = s;
+        var a = await PaidAsync(h, s, adv, emp, 5_000_000, D(3, 10), D(3, 31));
+        await PostRoundAsync(h, s, await adv.SettleAsync(h.Preparer, a.Id, new AdvanceSettleInput(D(3, 12),
+            [new(h.Acc["EXP"], 1_000_000, "Khách sạn", "0000001", D(3, 11), SellerName: "Khách sạn", SellerTaxCode: "0400999888", InvoiceSeries: "1C26TKS", VatRate: 10, VatAmount: 100_000)], Handling: AdvanceHandling.Keep)));
+        await PostRoundAsync(h, s, await adv.SettleAsync(h.Preparer, a.Id, new AdvanceSettleInput(D(3, 20), [], h.Acc["CASH"], 1_000_000, Final: false)));
+        var tables = new[] { "advance_requests", "advance_settlements", "advance_settlement_lines" };
+        var before = (await DatabaseMove.FingerprintAsync(s.Db)).Where(t => tables.Contains(t.Table)).ToList();
+        Assert.Equal([1L, 1L, 2L], before.Select(t => (long)t.Rows).Order());
+
+        var file = Path.Combine(TestHost.Root, $"adv-move-{Guid.NewGuid():N}.db");
+        using var pg = TestHost.PostgresServer is null || h.IsPostgres ? null : ScratchPostgresDatabase.Create();
+        try
+        {
+            await using var target = new HakDbContext(pg is null ? HakDb.SqliteOptions(file) : HakDb.PostgresOptions(pg.ConnectionString));
+            await using (var move = await DatabaseMove.StartAsync(s.Db, s.Audit, h.AdminId)) await move.CopyToAsync(target);
+            Assert.Equal(before, (await DatabaseMove.FingerprintAsync(target)).Where(t => tables.Contains(t.Table)));
+            Assert.Equal(2_900_000m, (await target.AdvanceSettlements.AsNoTracking().Where(r => r.AdvanceId == a.Id).ToListAsync()).Aggregate(5_000_000m, (left, r) => left - r.Spent - r.Refund));
+        }
+        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); foreach (var f in new[] { file, file + "-wal", file + "-shm" }) if (File.Exists(f)) File.Delete(f); }
+    }
+
     [Fact]
     public async Task AsOf_PastDates_MatchTheLedger_AndIgnoreLaterRequests()
     {
@@ -308,7 +363,7 @@ public class AdvanceTests
         // Khoản đang giữ tiền đã quá hạn: duyệt khoản mới phải ghi lý do, lý do vào ghi chú duyệt và nhật ký.
         var held = await PaidAsync(h, s, adv, emp, 3_000_000, D(4, 2), D(4, 12));
         var next = await adv.CreateAsync(h.Preparer, new(emp, "Lần 3", 700_000, D(4, 20), D(4, 30)));
-        var holding = Assert.Single((await adv.GetAsync(h.Auditor, next.Id)).Holdings.Where(x => x.Id == held.Id));
+        var holding = Assert.Single((await adv.GetAsync(h.Auditor, next.Id)).Holdings, x => x.Id == held.Id);
         Assert.Equal((3_000_000m, 8), (holding.Outstanding, holding.OverdueDays));
         Assert.Contains("TU2026-", (await Assert.ThrowsAsync<DomainException>(() => adv.DecideAsync(h.Approver, next.Id, true, null))).Message);
         Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => adv.DecideAsync(h.Approver, next.Id, true, "Công tác gấp", next.RowVersion + 5)));

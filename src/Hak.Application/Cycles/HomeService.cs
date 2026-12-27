@@ -39,7 +39,7 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
     {
         ["orders"] = Permissions.VoucherView, ["revenue"] = Permissions.VoucherView, ["procurement"] = Permissions.ReportView,
         ["services"] = Permissions.VoucherView, ["trade"] = Permissions.VoucherView, ["stock"] = Permissions.VoucherView,
-        ["payroll"] = Permissions.ReportView, ["cash"] = Permissions.VoucherView, ["bank"] = Permissions.VoucherView, ["advances"] = Permissions.VoucherView,
+        ["payroll"] = Permissions.ReportView, ["cash"] = Permissions.VoucherView, ["bank"] = Permissions.VoucherView, ["advances"] = Permissions.ReportView,
         ["assets"] = Permissions.ReportView, ["tools"] = Permissions.ReportView, ["prepaid"] = Permissions.ReportView, ["assetcycle"] = Permissions.ReportView, ["production"] = Permissions.ReportView, ["loans"] = Permissions.ReportView,
         ["vouchers"] = Permissions.VoucherView,
         ["einvoice"] = Permissions.ReportView, ["salesapproval"] = Permissions.ReportView, ["discounts"] = Permissions.ReportView,
