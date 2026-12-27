@@ -27,8 +27,8 @@ public static class AdvanceEndpoints
         adv.MapGet("", async (HttpContext http, DateOnly? asOf, Guid? employeeId, AdvanceService s) =>
             Results.Ok(await s.ListAsync(await http.SessionAsync(), asOf ?? new SystemClock().Today(), employeeId)));
         // Danh sách làm việc lọc, tìm, phân trang ở máy chủ (asOf trống: tình hình hôm nay, mọi đề nghị).
-        adv.MapGet("/page", async (HttpContext http, DateOnly? asOf, DateOnly? from, DateOnly? to, string? status, string? chip, Guid? employeeId, string? text, int? skip, int? take, AdvanceService s) =>
-            Results.Ok(await s.PageAsync(await http.SessionAsync(), new AdvanceQuery(asOf, from, to, string.IsNullOrWhiteSpace(status) ? chip : status, employeeId, text, skip ?? 0, take ?? 100))));
+        adv.MapGet("/page", async (HttpContext http, DateOnly? asOf, DateOnly? from, DateOnly? to, string? status, string? chip, Guid? employeeId, string? text, string? search, int? skip, int? take, AdvanceService s) =>
+            Results.Ok(await s.PageAsync(await http.SessionAsync(), new AdvanceQuery(asOf, from, to, string.IsNullOrWhiteSpace(status) ? chip : status, employeeId, text ?? search, skip ?? 0, take ?? 100))));
         adv.MapGet("/aging", async (HttpContext http, DateOnly asOf, AdvanceService s) => Results.Ok(await s.AgingAsync(await http.SessionAsync(), asOf)));
         adv.MapGet("/holdings", async (HttpContext http, Guid employeeId, DateOnly date, Guid? except, AdvanceService s) => Results.Ok(await s.HoldingsAsync(await http.SessionAsync(), employeeId, date, except)));
         adv.MapPost("", async (HttpContext http, AdvanceInput i, AdvanceService s) => { var a = await s.CreateAsync(await http.SessionAsync(), i); return Results.Ok(new { a.Id, a.Number, a.RowVersion }); });

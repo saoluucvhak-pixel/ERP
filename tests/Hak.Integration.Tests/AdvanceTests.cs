@@ -314,7 +314,7 @@ public class AdvanceTests
         Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => adv.DecideAsync(h.Approver, next.Id, true, "Công tác gấp", next.RowVersion + 5)));
         var ok = await adv.DecideAsync(h.Approver, next.Id, true, "Công tác gấp, đã nhắc quyết toán", next.RowVersion);
         Assert.Equal("Công tác gấp, đã nhắc quyết toán", ok.OverdueOverride);
-        Assert.Contains(await s.Db.AuditLogs.AsNoTracking().Where(l => l.Action == "advance.approve" && l.EntityId == next.Id.ToString()).Select(l => l.DataJson).ToListAsync(), p => p!.Contains("đã nhắc quyết toán"));
+        Assert.Contains(await s.Db.AuditLogs.AsNoTracking().Where(l => l.Action == "advance.approve" && l.EntityId == next.Id.ToString()).Select(l => l.DataJson).ToListAsync(), p => System.Text.RegularExpressions.Regex.Unescape(p!).Contains("đã nhắc quyết toán"));
         Assert.Equal(1, (await adv.ListAsync(h.Auditor, D(5, 20))).Count(r => r.OverdueDays > 0));
 
         // Sửa khi còn chờ duyệt; người sửa thành người lập; sai phiên bản thì không ghi đè.

@@ -32,7 +32,7 @@ public partial class ClosingChain137Tests
         await b.CloseAsync(3);
         var clean = await Run();
         Assert.All(clean.Items, i => Assert.True(i.Status == ReconcileStatus.Matched, i.Code + "\n" + Dump(i)));
-        Assert.Equal((13, 0, 0, 0), (clean.Matched, clean.CarryOver, clean.Warnings, clean.Differences));
+        Assert.Equal((14, 0, 0, 0), (clean.Matched, clean.CarryOver, clean.Warnings, clean.Differences));
 
         // Tài khoản tiền gửi mất Loại tiền (phần mềm không cho đổi khi đã có chứng từ, nên sửa thẳng cơ sở dữ liệu thử): B03 không còn thấy dòng tiền nào, các tài khoản tiền trên sổ cũng thiếu nó.
         var account = b.A[b.Vnd];

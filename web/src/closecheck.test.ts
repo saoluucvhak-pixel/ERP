@@ -10,6 +10,7 @@ test('Mở từ bảng kiểm mang theo đúng kỳ và trạng thái đã đế
   assert.equal(checkLinks('BANK_UNMATCHED', 'bank', p)[0].intent?.list?.to, '2026-03-31')
 })
 test('Hóa đơn nháp đếm chung hai chiều nên có nút riêng cho bán và mua', () => {
+  assert.equal(checkLinks('ADVANCE_OVERDUE', 'advances', p)[0].intent?.list?.status, 'overdue')
   assert.deepEqual(checkLinks('INVOICE_DRAFT', 'trade', p).map(l => [l.kind, l.intent?.list?.status]), [['Sales', 'Draft'], ['Purchase', 'Draft']])
 })
 test('Mục lạ vẫn mở được màn mà máy chủ chỉ định', () => assert.deepEqual(checkLinks('MOI', 'einvoice', p)[0].screen, 'einvoice'))

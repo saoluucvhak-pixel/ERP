@@ -45,6 +45,8 @@ public sealed record AdvanceSettleResult(AdvanceSettlement Round, Voucher? Vouch
 /// </summary>
 public sealed partial class AdvanceService(HakDbContext db, AccountingEngine engine, BusinessDocumentService documents, PaymentOrderService orders, AuditService audit, IClock clock)
 {
+    /// <summary>Ngày xét trạng thái khi thao tác: mọi chứng từ đã ghi sổ, kể cả ghi lùi hay ghi trước ngày hôm nay (chi tạm ứng ghi ngày mai vẫn là đã chi).</summary>
+    private static readonly DateOnly Ever = new(9998, 12, 31);
     public const string Role = "ADVANCE";
     public const string Source = "HAK.ADVANCE";
     /// <summary>Nghiệp vụ thu, chi của quy tắc định khoản: chi tạm ứng hoặc chi bổ sung (Nợ TK tạm ứng / Có tiền) và nhân viên nộp lại tiền (Nợ tiền / Có TK tạm ứng).</summary>
@@ -140,7 +142,7 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
         {
             var a = await LoadAsync(ctx, id);
             CheckVersion(a, expectedRowVersion);
-            var row = (await RowsAsync(ctx, [a])).Single();
+            var row = (await RowsAsync(ctx, [a], Ever)).Single();
             if (row.Status is not (AdvanceStatus.Requested or AdvanceStatus.Approved) || row.PaymentPending || row.Paid != 0)
                 throw new DomainException(ErrorCodes.InvalidStateTransition, $"Đề nghị {a.Number} đã lập chứng từ chi hoặc đã chi; hủy chứng từ chi trước.");
             if (a.PaymentOrderId is { } po && await db.PaymentOrders.AnyAsync(o => o.Id == po && o.Status != PaymentOrderStatus.Cancelled))
@@ -214,7 +216,7 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
         {
             var a = await LoadAsync(ctx, id);
             CheckVersion(a, expectedRowVersion);
-            var row = (await RowsAsync(ctx, [a])).Single();
+            var row = (await RowsAsync(ctx, [a], Ever)).Single();
             if (row.SettlementPending) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Khoản {a.Number} còn chứng từ quyết toán, thu hoặc chi của đợt trước chưa ghi sổ; ghi sổ hoặc hủy trước khi lập đợt mới.");
             if (row.Paid <= 0 || row.PaymentPending) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Khoản tạm ứng {a.Number} chưa chi (chứng từ chi chưa ghi sổ).");
             var advance = await AdvanceAccountAsync(ctx);
@@ -350,7 +352,7 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
         {
             var a = await LoadAsync(ctx, id);
             CheckVersion(a, expectedRowVersion);
-            var row = (await RowsAsync(ctx, [a])).Single();
+            var row = (await RowsAsync(ctx, [a], Ever)).Single();
             if (row.SettlementPending) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Khoản {a.Number} còn chứng từ của đợt trước chưa ghi sổ.");
             var advance = await AdvanceAccountAsync(ctx);
             var owed = await OpenExtraLinesAsync(ctx, a, advance.Id);
@@ -463,7 +465,7 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
     {
         var a = await LoadAsync(ctx, id);
         CheckVersion(a, expectedRowVersion);
-        var row = (await RowsAsync(ctx, [a])).Single();
+        var row = (await RowsAsync(ctx, [a], Ever)).Single();
         if (row.PaymentPending) throw new DomainException(ErrorCodes.InvalidStateTransition, row.PaymentVoucherNumber is not null
             ? $"Đã có chứng từ chi {row.PaymentVoucherNumber} chờ ghi sổ." : $"Đã có lệnh thanh toán {row.PaymentOrderNumber} đang xử lý.");
         if (row.Status != AdvanceStatus.Approved || row.Paid != 0) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Đề nghị {a.Number} chưa được duyệt hoặc đã chi.");
