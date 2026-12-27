@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
-import { get } from './api'
-import { formatDate } from './money'
-import { moneyUnit, pageName, type PrintLayout } from './printlayout'
+import { get } from './api.ts'
+import { formatDate } from './money.ts'
+import { moneyUnit, pageName, type PrintLayout } from './printlayout.ts'
 
 /** Dữ liệu một bản in do máy chủ dựng: tên gọi đúng lúc ghi sổ hoặc duyệt, tiền thật vào ra, mẫu có hiệu lực vào ngày chứng từ. */
 export interface PrintData {
@@ -13,9 +13,12 @@ export interface PrintData {
   attachedCount: number | null
   stockLines: { lineNo: number; itemId: string; quantity: string; description: string | null; orderNumber: string | null; unitPrice: string | null; value: string | null }[] | null
   valuesHidden: boolean; layout: PrintLayout; layoutName: string; /** data URI của logo theo mẫu công ty. */ logo: string | null; /** Khổ, cỡ chữ, màu, số liên có phần theo tùy chọn riêng của người in. */ personal: boolean
+  /** Chế độ của năm chứa ngày chứng từ. */ regime: string | null; /** Tài khoản ghi Nợ, ghi Có của phiếu kho đã ghi sổ. */ debitAccounts: string[]; creditAccounts: string[]
 }
 
 export const loadPrint = (type: 'voucher' | 'stock' | 'payment', id: string) => get<PrintData>(`/print-data/${type}/${id}`)
+/** Đầu trang và cách trình bày của biểu mẫu mà số liệu do màn tự lấy: tạm ứng, kiểm kê, kiểm nghiệm, bảng lương, tài sản. */
+export const loadFormPrint = (kind: 'advance' | 'cashcount' | 'stockcount' | 'inspection' | 'asset' | 'payroll', date: string) => get<PrintData>(`/print-data/form?kind=${kind}&date=${date}`)
 export const loadTablePrint = () => get<PrintData>('/print-data/table')
 /** Dữ liệu cho bản in thử: pháp nhân thật, cách trình bày đang thử và đúng logo của nó. */
 export async function loadSample(layout: PrintLayout): Promise<PrintData> {

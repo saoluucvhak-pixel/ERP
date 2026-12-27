@@ -10,7 +10,7 @@ const SCREEN_NEEDS: Record<string, readonly string[]> = {
   assetcycle: ['report.view', 'asset.manage'],   // người chỉ có quyền tài sản thấy trang bảo trì
   advances: ['report.view', 'cash.document'], cashcount: ['report.view', 'cash.document'],
   procurement: REPORT, payroll: REPORT, production: REPORT, loans: REPORT, arap: REPORT, equity: REPORT, fx: REPORT, vat: REPORT, tax: REPORT,
-  journal: REPORT, mainledger: REPORT, specialjournals: REPORT, ledger: REPORT, tb: REPORT, reports: REPORT, analysis: REPORT, reconciliation: REPORT,
+  journal: REPORT, mainledger: REPORT, specialjournals: REPORT, ledger: REPORT, detailbooks: REPORT, tb: REPORT, reports: REPORT, analysis: REPORT, reconciliation: REPORT,
   dataentries: REPORT, dataaccounts: REPORT, datapartners: REPORT, dataaging: REPORT, datastock: REPORT, datainvoices: REPORT, dataassets: REPORT, dataforms: REPORT,
   orders: ['voucher.view'], trade: ['voucher.view'], revenue: ['voucher.view'], services: ['voucher.view'], bank: ['voucher.view'], cash: ['voucher.view'], vouchers: ['voucher.view'],
   admin: ['audit.view'],   // quản trị hệ thống mở được dù không có quyền này: xem canSeeScreen

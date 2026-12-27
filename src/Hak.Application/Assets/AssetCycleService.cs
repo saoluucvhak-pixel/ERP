@@ -17,7 +17,7 @@ public sealed record AssetCurrentAssignment(Guid AssetId, string Code, string Na
 
 public sealed record AssetCountLineInput(Guid AssetId, AssetCountResult Result, string? ActualDepartment = null, string? Note = null);
 
-public sealed record AssetCountLineView(Guid AssetId, string Code, string Name, AssetClass Class, string? BookDepartment, AssetCountResult Result, string? ActualDepartment, string? Note, decimal NetBookValue);
+public sealed record AssetCountLineView(Guid AssetId, string Code, string Name, AssetClass Class, string? BookDepartment, AssetCountResult Result, string? ActualDepartment, string? Note, decimal NetBookValue, decimal OriginalCost);
 
 public sealed record AssetCountView(Guid Id, string Number, DateOnly CountDate, string? Note, AssetCountStatus Status, int Total, int Counted, int Missing, int Damaged, int Moved,
     decimal MissingNetBookValue, IReadOnlyList<AssetCountLineView> Lines);
@@ -271,7 +271,7 @@ public sealed class AssetCycleService(HakDbContext db, AuditService audit, ICloc
         var views = lines.Select(l =>
         {
             var a = assets[l.AssetId];
-            return new AssetCountLineView(a.Id, a.Code, a.Name, a.Class, l.BookDepartment, l.Result, l.ActualDepartment, l.Note, a.OriginalCost - a.OpeningAccumulated - accumulated.GetValueOrDefault(a.Id));
+            return new AssetCountLineView(a.Id, a.Code, a.Name, a.Class, l.BookDepartment, l.Result, l.ActualDepartment, l.Note, a.OriginalCost - a.OpeningAccumulated - accumulated.GetValueOrDefault(a.Id), a.OriginalCost);
         }).OrderBy(v => v.Code, StringComparer.Ordinal).ToList();
         bool Moved(AssetCountLineView v) => v.Result == AssetCountResult.Found && v.ActualDepartment != null && !string.Equals(v.ActualDepartment, v.BookDepartment, StringComparison.OrdinalIgnoreCase);
         return new AssetCountView(c.Id, c.Number, c.CountDate, c.Note, c.Status, views.Count, views.Count(v => v.Result != AssetCountResult.NotCounted),

@@ -17,6 +17,8 @@ public static class PrintEndpoints
         // Bảng số liệu không gắn với một chứng từ: lấy pháp nhân hiện nay và mẫu đang áp dụng.
         api.MapGet("/print-data/table", async (HttpContext http, PrintDataService s) => Results.Ok(await s.TableAsync(await http.SessionAsync())));
 
+        api.MapGet("/print-data/form", async (HttpContext http, string kind, DateOnly date, PrintDataService s) => Results.Ok(await s.FormAsync(await http.SessionAsync(), kind, date)));
+
         api.MapGet("/print-templates/catalog", async (HttpContext http) => { await http.SessionAsync(); return Results.Ok(PrintCatalog.All); });
         api.MapGet("/print-templates", async (HttpContext http, PrintTemplateService s) => Results.Ok(await s.ListAsync(await http.SessionAsync())));
         api.MapPost("/print-templates", async (HttpContext http, PrintTemplateRequest r, PrintTemplateService s) =>

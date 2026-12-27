@@ -309,6 +309,17 @@ public static class Endpoints
             Results.Ok(await q.GeneralJournalAsync(await http.SessionAsync(), from, to)));
         api.MapGet("/reports/main-ledger", async (HttpContext http, Guid accountId, DateOnly from, DateOnly to, LedgerQueryService q) =>
             Results.Ok(await q.MainLedgerAsync(await http.SessionAsync(), accountId, from, to)));
+        // Sổ chi tiết chia cột: S35 đến S37, S51, S52.
+        api.MapGet("/reports/sales-book", async (HttpContext http, Guid? itemId, DateOnly from, DateOnly to, Hak.Application.Cycles.SalesReportService s) =>
+            Results.Ok(await s.SalesBookAsync(await http.SessionAsync(), itemId, from, to)));
+        api.MapGet("/reports/expense-book", async (HttpContext http, Guid accountId, DateOnly from, DateOnly to, bool? byCounter, LedgerQueryService q) =>
+            Results.Ok(await q.ExpenseBookAsync(await http.SessionAsync(), accountId, from, to, byCounter ?? false)));
+        api.MapGet("/reports/cost-card", async (HttpContext http, Guid costObjectId, DateOnly from, DateOnly to, Hak.Application.Production.ProductionCostService s) =>
+            Results.Ok(await s.CostCardAsync(await http.SessionAsync(), costObjectId, from, to)));
+        api.MapGet("/reports/capital-book", async (HttpContext http, DateOnly from, DateOnly to, LedgerQueryService q) =>
+            Results.Ok(await q.CapitalBookAsync(await http.SessionAsync(), from, to)));
+        api.MapGet("/reports/construction-book", async (HttpContext http, Guid accountId, DateOnly from, DateOnly to, LedgerQueryService q) =>
+            Results.Ok(await q.ConstructionBookAsync(await http.SessionAsync(), accountId, from, to)));
         api.MapGet("/reports/special-journals", async (HttpContext http, DateOnly from, DateOnly to, SpecialJournalService s) =>
             Results.Ok(await s.ReportAsync(await http.SessionAsync(), from, to)));
         api.MapGet("/reports/special-journal-form", async (HttpContext http, Hak.Domain.Ledger.SpecialJournal journal, DateOnly from, DateOnly to, Guid? accountId, string? columns, SpecialJournalService s) =>

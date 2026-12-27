@@ -21,6 +21,10 @@
 .print-sheet .with-logo { display: flex; align-items: center; gap: 4mm; }
 .print-sheet .with-logo img { max-height: 16mm; max-width: 45mm; object-fit: contain; }
 .print-sheet .center { text-align: center; }
+/* Tiêu đề chứng từ ở giữa, số và tài khoản Nợ, Có ở bên phải như hình mẫu. */
+.print-sheet .heading { display: grid; grid-template-columns: 1fr 3fr 1fr; gap: 8px; }
+.print-sheet .heading > :first-child { grid-column: 2; }
+.print-sheet .refs p { margin: 1px 0; }
 .print-sheet .unit { text-align: right; font-style: italic; }
 .print-sheet .legal { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .print-sheet .legal > :last-child { text-align: center; }

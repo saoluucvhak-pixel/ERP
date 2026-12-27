@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Application.Printing;
 
-/// <summary>Nature: Internal = mẫu nội bộ; Statutory = nhãn, mã số, cột do quy định, chỉ in theo bộ mẫu đã xác minh. Customizable: công ty được đổi phần trình bày.</summary>
+/// <summary>Nature: Internal = mẫu nội bộ; Voucher = mẫu chứng từ Phụ lục I Thông tư 99, năm không theo TT99 thì in không có ký hiệu mẫu; Statutory = nhãn, mã số, cột do quy định, chỉ in theo bộ mẫu đã xác minh. Customizable: công ty được đổi phần trình bày.</summary>
 public sealed record PrintCatalogEntry(string Kind, string Name, string Where, string Nature, bool Customizable, string Note);
 
 /// <summary>Danh mục các bản in của phần mềm. Thêm bản in mới thì khai ở đây.</summary>
@@ -21,21 +21,29 @@ public static class PrintCatalog
     public const string Stock = "stock";
     public const string Payment = "payment";
     public const string Table = "table";
+    public const string StockCount = "stockcount";
+    public const string Inspection = "inspection";
+    public const string Asset = "asset";
+    public const string Advance = "advance";
+    public const string CashCount = "cashcount";
+    public const string Payroll = "payroll";
 
     public static readonly IReadOnlyList<PrintCatalogEntry> All =
     [
-        new(Cash, "Phiếu thu, phiếu chi, báo Có, báo Nợ", "Tổng hợp › Chứng từ kế toán", "Internal", true, "Số tiền lấy theo dòng tiền thật."),
+        new(Cash, "Phiếu thu, phiếu chi, báo Có, báo Nợ", "Tổng hợp › Chứng từ kế toán", "Voucher", true, "Mẫu 01-TT, 02-TT; báo Có, báo Nợ là mẫu nội bộ. Số tiền lấy theo dòng tiền thật."),
         new(Voucher, "Phiếu kế toán", "Tổng hợp › Chứng từ kế toán", "Internal", true, "Mọi chứng từ ghi sổ khác phiếu thu, chi."),
-        new(Stock, "Phiếu nhập, xuất, điều chuyển kho", "Kho › Phiếu kho", "Internal", true, "Đơn giá và giá trị theo quyền xem chứng từ."),
+        new(Stock, "Phiếu nhập, xuất, điều chuyển kho", "Kho › Phiếu kho", "Voucher", true, "Mẫu 01-VT, 02-VT; điều chuyển kho là mẫu nội bộ. Đơn giá và giá trị theo quyền xem chứng từ."),
         new(Payment, "Ủy nhiệm chi", "Ngân hàng › Lệnh chi", "Partner", true, "Mẫu nội bộ, chưa đối chiếu mẫu của ngân hàng."),
         new(Table, "Bảng số liệu và danh sách", "Nút In trên các bảng", "Internal", true, "Sổ, báo cáo quản trị, danh sách đang lọc."),
         new("statements", "Bộ báo cáo tài chính", "Báo cáo theo mẫu › In cả bộ", "Statutory", false, "Theo mẫu TT99, TT133 đã nạp và xác minh. Không đổi nhãn, mã số, cột."),
         new("narratives", "Thuyết minh báo cáo tài chính", "Báo cáo › Thuyết minh", "Statutory", false, "Phần lời của B09."),
         new("debt", "Đối chiếu công nợ, nhắc nợ quá hạn", "Báo cáo, Bán hàng", "Internal", false, "Bố cục cố định."),
-        new("stockcount", "Biên bản kiểm kê kho", "Kho › Kiểm kê", "Internal", false, "Bố cục cố định."),
-        new("inspection", "Biên bản kiểm nghiệm", "Mua hàng › Kiểm nghiệm", "Internal", false, "Bố cục cố định."),
-        new("asset", "Biên bản bàn giao, kiểm kê tài sản, nhãn QR", "Tài sản", "Internal", false, "Bố cục cố định."),
-        new("advance", "Đề nghị tạm ứng, kiểm kê quỹ", "Tạm ứng, Kiểm kê quỹ", "Internal", false, "Bố cục cố định."),
+        new(StockCount, "Biên bản kiểm kê kho", "Kho › Kiểm kê", "Voucher", true, "Mẫu 05-VT."),
+        new(Inspection, "Biên bản kiểm nghiệm", "Mua hàng › Kiểm nghiệm", "Voucher", true, "Mẫu 03-VT."),
+        new(Asset, "Biên bản giao nhận, kiểm kê tài sản", "Tài sản", "Voucher", true, "Mẫu 01-TSCĐ, 05-TSCĐ. Nhãn QR có bố cục cố định."),
+        new(Advance, "Giấy đề nghị tạm ứng, giấy thanh toán tạm ứng", "Tiền › Tạm ứng", "Voucher", true, "Mẫu 03-TT, 04-TT."),
+        new(CashCount, "Bảng kiểm kê quỹ", "Tiền › Kiểm kê quỹ", "Voucher", true, "Mẫu 08a-TT."),
+        new(Payroll, "Bảng thanh toán tiền lương", "Lương › Bảng lương đã nhận", "Voucher", true, "Mẫu 01-LĐTL. Cần quyền xem thông tin nhạy cảm."),
         new("equity", "Vốn góp, cổ tức", "Tài chính › Vốn góp", "Internal", false, "Bố cục cố định."),
     ];
 

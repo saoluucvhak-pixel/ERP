@@ -43,9 +43,8 @@ public sealed partial class LedgerQueryService
         ctx.Require(Permissions.ReportView);
         var year = await BookYearAsync(db, ctx, from, to);
         var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, to);
-        if (!labels.TryGetValue(accountId, out var account)) throw new DomainException(ErrorCodes.AccountNotFound, "Tài khoản không tồn tại.");
-        bool Under(Guid id) { var p = (Guid?)id; while (p is { } x && labels.TryGetValue(x, out var a)) { if (x == accountId) return true; p = a.ParentId; } return false; }
-        var family = labels.Keys.Where(Under).ToHashSet();
+        var family = Under(labels, accountId);
+        var account = labels[accountId];
         var reversed = await OpeningEntries.ReversalIdsAsync(db, ctx.CompanyId);
 
         var all = await NumberedLinesAsync(ctx, year, from, to, reversed);

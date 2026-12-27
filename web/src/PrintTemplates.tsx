@@ -10,10 +10,10 @@ import { loadSample } from './printdata'
 import { Sample } from './PrintSample'
 import { STANDARD, type PrintLayout, type PrintSigner } from './printlayout'
 
-interface Entry { kind: string; name: string; where: string; nature: 'Internal' | 'Statutory' | 'Partner'; customizable: boolean; note: string }
+interface Entry { kind: string; name: string; where: string; nature: 'Internal' | 'Voucher' | 'Statutory' | 'Partner'; customizable: boolean; note: string }
 interface Row { id: string; kind: string; name: string; version: number; status: 'Draft' | 'Approved' | 'Retired'; layout: PrintLayout; effectiveFrom: string | null; retiredFrom: string | null
   createdBy: string; createdAt: string; approvedBy: string | null; approvedAt: string | null; inUse: boolean; rowVersion: number }
-const NATURE = { Internal: 'Mẫu nội bộ', Statutory: 'Mẫu pháp định', Partner: 'Mẫu đối tác' }
+const NATURE = { Internal: 'Mẫu nội bộ', Voucher: 'Mẫu chứng từ TT99', Statutory: 'Mẫu pháp định', Partner: 'Mẫu đối tác' }
 const STATUS = { Draft: 'Nháp', Approved: 'Đã duyệt', Retired: 'Ngừng dùng' }
 const PAGE = { auto: 'tự chọn chiều giấy', portrait: 'khổ dọc', landscape: 'khổ ngang' }
 interface Logo { id: string; name: string; size: number; createdAt: string }
@@ -55,7 +55,7 @@ export function PrintTemplates() {
     {info && !error && <div className="msg ok" role="status">{info}</div>}
     <section className="panel">
       <h3>Danh mục bản in</h3>
-      <p className="muted">Mẫu nội bộ được đổi khổ giấy, cỡ chữ, logo, ô ký, chân trang và số liên. Số liệu, nhãn cột và câu ghi rõ mẫu nội bộ luôn giữ nguyên. Mẫu pháp định theo bộ TT99, TT133 đã nạp ở Báo cáo theo mẫu.</p>
+      <p className="muted">Mẫu nội bộ và mẫu chứng từ được đổi khổ giấy, cỡ chữ, logo, ô ký, chân trang và số liên. Số liệu, nhãn cột, ký hiệu mẫu và câu ghi rõ mẫu nội bộ luôn giữ nguyên. Mẫu pháp định theo bộ TT99, TT133 đã nạp ở Báo cáo theo mẫu.</p>
       <div className="scroll"><table className="grid"><thead><tr><th>Bản in</th><th>Loại mẫu</th><th>Mở từ</th><th>Đang dùng</th><th>Ghi chú</th><th /></tr></thead>
         <tbody>{catalog.map(c => { const used = rows.find(r => r.kind === c.kind && r.inUse); return <tr key={c.kind}><td>{c.name}</td><td>{NATURE[c.nature]}</td><td>{c.where}</td>
           <td>{used ? `${used.name}, phiên bản ${used.version}` : c.nature === 'Statutory' ? 'Theo bộ mẫu đã nạp' : 'Bản chuẩn của phần mềm'}</td><td>{c.note}</td>

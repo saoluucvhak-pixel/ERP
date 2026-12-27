@@ -15,21 +15,24 @@ export function LegalHead({ company, layout, logo }: { company: PrintData['facts
 
 /**
  * Khung chung của chứng từ in: pháp nhân, tiêu đề, nội dung, ô ký, chân trang, số liên. Mẫu công ty chỉ đổi được phần này; số liệu nằm ở `children`.
- * `note` là câu nói rõ mẫu chưa đối chiếu với mẫu nào; luôn in, mẫu công ty không bỏ được.
+ * `legal` là ký hiệu mẫu và văn bản ban hành ở góc phải; không có thì chân trang ghi rõ là mẫu nội bộ kèm `note`, mẫu công ty không bỏ được.
  */
-export function PrintDoc({ data, title, sub, stamp, signers, note, children }: { data: PrintData; title: string; sub?: ReactNode; stamp?: string; signers: PrintSigner[]; note: string; children: ReactNode }) {
-  const { layout } = data
-  return <>{Array.from({ length: layout.copies }, (_, i) => <div key={i} className={`copy ${layout.color}`} style={sheetStyle(layout, layout.orientation === 'landscape' ? 'landscape' : 'portrait')}>
-    <LegalHead company={data.facts.company} layout={layout} logo={data.logo} />
-    <h1>{title}</h1>
-    {sub}
-    {layout.copies > 1 && <div className="center">Liên {i + 1}</div>}
-    {stamp && <div className="center" style={{ marginTop: 6 }}><span className="stamp">{stamp}</span></div>}
+export function PrintDoc({ data, title, sub, refs, legal, stamp, signers, note, tail, orientation, fontSize, children }: { data: PrintData; title: string; sub?: ReactNode; /** Số, tài khoản Nợ, Có ở bên phải tiêu đề. */ refs?: ReactNode[]; legal?: string[] | null; stamp?: string
+  signers: PrintSigner[]; note: string; /** Các dòng dưới chỗ ký. */ tail?: ReactNode; orientation?: 'portrait' | 'landscape'; fontSize?: number; children: ReactNode }) {
+  const { layout } = data, head = <LegalHead company={data.facts.company} layout={layout} logo={data.logo} />
+  return <>{Array.from({ length: layout.copies }, (_, i) => <div key={i} className={`copy ${layout.color}`} style={sheetStyle(layout, orientation ?? (layout.orientation === 'landscape' ? 'landscape' : 'portrait'), fontSize)}>
+    {legal ? <div className="legal">{head}<div><b>{legal[0]}</b>{legal.slice(1).map(x => <div key={x}><i>{x}</i></div>)}</div></div> : head}
+    <div className={refs?.length ? 'heading' : undefined}><div><h1>{title}</h1>
+      {sub}
+      {layout.copies > 1 && <div className="center">Liên {i + 1}</div>}
+      {stamp && <div className="center" style={{ marginTop: 6 }}><span className="stamp">{stamp}</span></div>}</div>
+      {!!refs?.length && <div className="refs">{refs}</div>}</div>
     {children}
     <div className="close"><Signs signers={layout.signers ?? signers} />
+    {tail}
     <div className="foot">
       {layout.footer && <div>{layout.footer}</div>}
-      Mẫu in nội bộ {PRODUCT_NAME}, {note}. In lúc <PrintedAt />.
+      {legal ? PRODUCT_NAME : `Mẫu in nội bộ ${PRODUCT_NAME}, ${note}`}. In lúc <PrintedAt />.
       {data.legacy && ' Tên đơn vị, đối tượng, tài khoản lấy theo danh mục hiện nay vì chứng từ có trước khi phần mềm lưu thông tin in.'}
     </div></div>
   </div>)}</>

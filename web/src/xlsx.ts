@@ -128,6 +128,8 @@ export interface ReportInfo {
   sections?: Section[]
   /** Các dòng chữ ở cuối mẫu, trước chỗ ký. */
   after?: string[]
+  /** Các dòng chữ dưới chỗ ký. */
+  tail?: string[]
 }
 
 /** Khổ A4 dọc hay ngang và số trang ngang: cỡ chữ in không nhỏ hơn khoảng 9 pt (thu tối đa còn 82%). */
@@ -179,6 +181,7 @@ function shownSheet(st: Styles, columns: Column[], rows: Cell[][], w: number[], 
     } else for (const s of signers) { row([textCell(`A${r}`, `${s} (ký, họ tên): ………………………`, st.of({ bold: true }))]); r += 2 }
     r += 3
   }
+  for (const x of info.tail ?? []) line(x, {})
   const p = paper(w)
   const xml = `${HEAD}<worksheet xmlns="${MAIN}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0" tabSelected="1" workbookViewId="0">` +
     `<pane ySplit="${headRow}" topLeftCell="A${headRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${colsXml(w)}<sheetData>${out.join('')}</sheetData>` +

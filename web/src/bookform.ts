@@ -49,8 +49,8 @@ export const BOOK_SIGNERS = [{ title: 'Người ghi sổ', note: 'Ký, họ tên
 /** Hai dòng ở góc phải của mẫu; sổ của năm không theo Thông tư 99 thì không ghi ký hiệu mẫu. */
 export const formLines = (no: string | null, regime: string | null | undefined) => (no && regime === 'TT99' ? [`Mẫu số ${no}`, '(Kèm theo Thông tư số 99/2025/TT-BTC ngày 27 tháng 10 năm 2025 của Bộ trưởng Bộ Tài chính)'] : null)
 
-/** S06 và S11 là bảng lập cuối kỳ, S23 là thẻ: hình mẫu không có dòng số trang, ngày mở sổ. S12 chỉ ghi số lượng nên không có đơn vị tiền. */
-export const formParts = (form: string[]) => ({ pages: !/S(06|11|23)-DN$/.test(form[0]), money: !/S12-DN$/.test(form[0]) })
+/** S06 và S11 là bảng lập cuối kỳ, S23 và S37 là thẻ: hình mẫu không có dòng số trang, ngày mở sổ. S12 chỉ ghi số lượng nên không có đơn vị tiền. */
+export const formParts = (form: string[]) => ({ pages: !/S(06|11|23|37)-DN$/.test(form[0]), money: !/S12-DN$/.test(form[0]) })
 
 /** Cột của Bảng cân đối số phát sinh (S06-DN). */
 export const trialBalanceColumns: Column[] = [{ header: 'Số hiệu tài khoản', letter: 'A', width: 14 }, { header: 'Tên tài khoản kế toán', letter: 'B', width: 40 },
@@ -281,4 +281,95 @@ export function specialBook(d: SpecialForm): Book {
     after: [...(d.leftOutCount ? [`Không gồm ${d.leftOutCount} bút toán, số tiền ${formatMoney(d.leftOutAmount)}, đã ghi ở sổ nhật ký đặc biệt khác.`] : []), ...(sales ? ['Sổ ghi theo doanh thu, không gồm thuế GTGT và giá vốn của cùng chứng từ.'] : []),
       ...(d.notMoney !== '0' ? [`Phần không phải tiền ${d.journal === 'CashReceipts' ? 'thu' : 'chi'} của các bút toán trên (phí, chiết khấu…), số tiền ${formatMoney(d.notMoney)}, không ghi ở sổ này; xem ở Sổ Nhật ký chung.`] : []),
       ...(buying && d.rows.some(r => minus(r.other) || r.amounts.some(minus)) ? [`Số âm ở các cột đối ứng là số ghi bên ${reverse} của tài khoản đó.`] : [])] }
+}
+
+export interface SplitColumn { accountId: string | null; code: string; name: string }
+export interface SplitRow { postingDate: string; documentDate: string; voucherNumber: string; voucherId: string; description: string | null; counterAccounts: string; amount: string; column: number | null }
+export interface SalesBook { itemId: string | null; from: string; to: string; items: { itemId: string; code: string; name: string }[]; revenue: string; deduction: string; netRevenue: string; cost: string; grossProfit: string
+  uncostedLines: number; outsideRevenue: string; outsideDeduction: string; revenueAccounts: string[]; deductionAccounts: string[]; unmatched: string[]
+  rows: { postingDate: string; documentDate: string; voucherNumber: string; voucherId: string; description: string; counterAccounts: string; quantity: string | null; unit: string | null; unitPrice: string | null; revenue: string | null; deduction: string | null }[] }
+export interface ExpenseBook { accountCode: string; accountName: string; from: string; to: string; bySubAccount: boolean; columns: SplitColumn[]; products: string[]; rows: SplitRow[]
+  opening: string; debit: string; credit: string; closing: string; openingParts: string[] | null; debitParts: string[]; creditParts: string[] | null; closingParts: string[] | null }
+export interface CostCard { code: string; name: string; itemCode: string; itemName: string; unit: string; accountCode: string; from: string; to: string; columns: SplitColumn[]
+  opening: string; incurred: string; incurredParts: string[]; cost: string; closing: string; idleOverhead: string; outputQuantity: string | null; costed: boolean }
+export interface CapitalBook { from: string; to: string; accounts: string[]; rows: SplitRow[]; opening: string[]; decrease: string[]; increase: string[]; closing: string[] }
+/** Mỗi mảng gồm năm cột của mẫu và phần tử cuối là phần chưa gắn nhãn cột. */
+export interface ConstructionBook { accountCode: string; accountName: string; from: string; to: string; rows: SplitRow[]; untagged: string[]; opening: string[]; period: string[]; closing: string[]; quarterStart: string; quarter: string[]; yearStart: string; year: string[] }
+
+const LEAD = () => [col('A', 'Ngày, tháng ghi sổ', DATE), ...doc('B', 'C'), col('D', 'Diễn giải', TEXT), col('E', 'TK đối ứng', { width: 14 })]
+const splitLead = (r: Omit<SplitRow, 'amount' | 'column'>): Cell[] => [r.postingDate, r.voucherNumber, r.documentDate, r.description, r.counterAccounts]
+/** Các cột "Chia ra": mẫu có sẵn số cột, cột chưa dùng để trống. */
+const splitColumns = (columns: SplitColumn[], slots: number, first: number, group: string[]) => Array.from({ length: slots }, (_, i) => {
+  const c = columns[i], label = c ? (c.accountId ? `${c.code} ${c.name}` : c.name) : '…'
+  return num(`${first + i}`, group, label, c ? label : `Cột ${first + i} để trống`) })
+const splitCells = (parts: string[] | null, slots: number): Cell[] => Array.from({ length: slots }, (_, i) => some(parts?.[i] ?? null))
+const placed = (at: number | null, amount: string, slots: number): Cell[] => Array.from({ length: slots }, (_, i) => (i === at ? amount : null))
+
+/** S35: mỗi sản phẩm, hàng hóa, dịch vụ một sổ. Cột 4 để trống vì phần mềm không ghi riêng thuế trừ vào doanh thu. */
+export function salesBook(d: SalesBook, product: string): Book {
+  const cut = 'Các khoản tính trừ', foot = (text: string, amount: Cell): Cell[] => [null, null, null, text, 'x', 'x', 'x', amount, 'x', 'x'], outside = d.itemId === null
+  return { no: 'S35-DN', title: 'Sổ chi tiết bán hàng', lines: [`Tên sản phẩm (hàng hóa, dịch vụ, bất động sản đầu tư): ${product || 'tất cả'}`, periodText(d.from, d.to)], source: d.rows.map((_, i) => i),
+    warnings: [...(outside ? ['Mẫu sổ này mở theo từng sản phẩm. Chọn một mặt hàng trước khi in để lưu.'] : []),
+      ...(d.uncostedLines ? [`${d.uncostedLines} dòng bán hàng có phiếu xuất chưa tính giá, nên giá vốn chưa đủ và lãi gộp đang cao hơn thực tế.`] : []),
+      ...(d.unmatched.length ? [`Hóa đơn hạch toán vào tài khoản khác vai trò doanh thu, giảm trừ đang khai nên không có trong sổ: ${d.unmatched.join(', ')}.`] : [])],
+    columns: [...LEAD(), num('1', 'Doanh thu', 'Số lượng'), num('2', 'Doanh thu', 'Đơn giá'), num('3', 'Doanh thu', 'Thành tiền'), num('4', cut, 'Thuế'), num('5', cut, 'Khác')],
+    rows: d.rows.map(r => [r.postingDate, r.voucherNumber, r.documentDate, r.description, r.counterAccounts, r.quantity, r.unitPrice, r.revenue, null, r.deduction]),
+    totals: [[null, null, null, 'Cộng số phát sinh', 'x', outside ? 'x' : total(d.rows.map(r => r.quantity)), 'x', d.revenue, null, d.deduction], foot('Doanh thu thuần', d.netRevenue), foot('Giá vốn hàng bán', d.cost), foot('Lãi gộp', d.grossProfit)],
+    after: outside && (d.outsideRevenue !== '0' || d.outsideDeduction !== '0') ? [`Tài khoản doanh thu, giảm trừ còn số ghi ngoài hóa đơn, không gắn được với mặt hàng: doanh thu ${formatMoney(d.outsideRevenue)}, giảm trừ ${formatMoney(d.outsideDeduction)}.`] : [] }
+}
+
+/** S36: mỗi dòng ghi Nợ một khoản chi phí, chia theo tài khoản chi tiết hoặc theo tài khoản đối ứng. */
+export function expenseBook(d: ExpenseBook, workshop: string): Book {
+  const debit = `Ghi Nợ Tài khoản ${d.accountCode}`, line = (text: string, amount: string, parts: string[] | null): Cell[] => [null, null, null, text, null, some(amount), ...splitCells(parts, 7)]
+  return { no: 'S36-DN', title: 'Sổ chi phí sản xuất, kinh doanh', source: [null, ...d.rows.map((_, i) => i)], warnings: [],
+    lines: ['(Dùng cho các TK 621, 622, 623, 627, 154, 641, 642, 242, 335, 632)', periodText(d.from, d.to), `Tài khoản: ${d.accountCode} – ${d.accountName}`, `Tên phân xưởng: ${workshop.trim() || DOTS}`, `Tên sản phẩm, dịch vụ: ${d.products.join('; ') || DOTS}`],
+    columns: [...LEAD(), num('1', debit, 'Tổng số tiền'), ...splitColumns(d.columns, 7, 2, [debit, 'Chia ra'])],
+    rows: [line('Số dư đầu kỳ', d.opening, d.openingParts), ...d.rows.map(r => [...splitLead(r), r.amount, ...placed(r.column, r.amount, 7)])],
+    totals: [line('Cộng số phát sinh trong kỳ', d.debit, d.debitParts), line(`Ghi Có TK ${d.accountCode}`, d.credit, d.creditParts), line('Số dư cuối kỳ', d.closing, d.closingParts)],
+    after: d.bySubAccount ? [] : ['Cột chia theo tài khoản đối ứng nên chỉ dòng ghi Nợ có số từng cột; số dư và phần ghi Có chỉ có tổng số.'] }
+}
+
+/** S37: bốn dòng chỉ tiêu của một đối tượng tính giá thành. */
+export function costCardBook(d: CostCard): Book {
+  const oneMonth = d.from.slice(0, 7) === d.to.slice(0, 7), idle = d.idleOverhead !== '0'
+  const columns: SplitColumn[] = [...d.columns, ...(idle ? [{ accountId: null, code: '', name: 'Trừ phần dưới công suất ghi giá vốn' }] : [])], slots = Math.max(8, columns.length), group = ['Chia ra theo khoản mục']
+  const line = (text: string, amount: string, parts: string[] | null): Cell[] => [text, amount, ...splitCells(parts, slots)]
+  const minus = (v: string) => (v.startsWith('-') ? v.slice(1) : `-${v}`)
+  return { no: 'S37-DN', title: 'Thẻ tính giá thành sản phẩm, dịch vụ', source: [null, null, null, null], totals: [],
+    warnings: d.costed ? [] : ['Kỳ này chưa có chứng từ tính giá thành: thành phẩm đang ghi theo giá tạm tính, giá thành và số dở dang cuối kỳ chưa phải số chính thức.'],
+    lines: [oneMonth ? `Tháng ${formatMonth(d.from)}` : periodText(d.from, d.to), `Tên sản phẩm, dịch vụ: ${d.itemCode} – ${d.itemName}`, `Đối tượng tính giá thành: ${d.code} – ${d.name}. Tài khoản ${d.accountCode}`,
+      `Số lượng hoàn thành: ${d.outputQuantity ? `${formatMoney(d.outputQuantity)} ${d.unit}` : DOTS}`],
+    columns: [col('A', 'Chỉ tiêu', TEXT), col('1', 'Tổng số tiền', { numeric: true }), ...splitColumns(columns, slots, 2, group)],
+    rows: [line('1. Chi phí SXKD dở dang đầu kỳ', d.opening, null), line('2. Chi phí SXKD phát sinh trong kỳ', d.incurred, [...d.incurredParts, ...(idle ? [minus(d.idleOverhead)] : [])]),
+      line('3. Giá thành sản phẩm, dịch vụ trong kỳ', d.cost, null), line('4. Chi phí SXKD dở dang cuối kỳ', d.closing, null)],
+    after: ['Sổ kế toán theo dõi dở dang và giá thành bằng một số tổng, nên chỉ chi phí phát sinh trong kỳ được chia theo khoản mục.'] }
+}
+
+const CAPITAL = ['Vốn góp của chủ sở hữu', 'Thặng dư vốn', 'Quyền chọn chuyển đổi trái phiếu', 'Vốn khác']
+/** S51: tài khoản 411, giảm bên Nợ, tăng bên Có, chia bốn cột theo tài khoản cấp 2. */
+export function capitalBook(d: CapitalBook): Book {
+  const none = placed(null, '', 4), crosses = ['x', 'x', 'x', 'x'], row = (text: string, down: Cell[], up: Cell[], left: Cell[]): Cell[] => [null, null, null, text, null, ...down, ...up, ...left]
+  const shown = (parts: string[]) => splitCells(parts, 4), group = (name: string[], first: number) => CAPITAL.map((c, i) => num(`${first + i}`, name, c)), minus = (v: string) => v.startsWith('-')
+  return { no: 'S51-DN', title: 'Sổ theo dõi chi tiết vốn đầu tư của chủ sở hữu', source: [null, ...d.rows.map((_, i) => i)], warnings: [],
+    lines: [periodText(d.from, d.to), `Tài khoản: ${d.accounts.join('; ')}`],
+    columns: [...LEAD(), ...group(['Số phát sinh', 'Nợ (giảm)'], 1), ...group(['Số phát sinh', 'Có (tăng)'], 5), ...group(['Số dư'], 9)],
+    rows: [row('Số dư đầu kỳ', none, none, shown(d.opening)), ...d.rows.map(r => [...splitLead(r), ...(minus(r.amount) ? placed(r.column, r.amount.slice(1), 4) : none), ...(minus(r.amount) ? none : placed(r.column, r.amount, 4)), ...none])],
+    totals: [row('Cộng số phát sinh', shown(d.decrease), shown(d.increase), crosses), row('Số dư cuối kỳ', crosses, crosses, shown(d.closing))],
+    after: d.closing.some(minus) ? ['Số dư âm là số dư bên Nợ.'] : [] }
+}
+
+/** S52: tài khoản 241 của một dự án, công trình. Cột 1 = cột 2 + cột 3 + cột 7. Ghi Có là số âm nên lũy kế từ khởi công bằng số dư cuối kỳ. */
+export function constructionBook(d: ConstructionBook): Book {
+  const cost = 'Nội dung chi phí', gear = [cost, 'Thiết bị'], untagged = d.untagged.length > 0
+  // Tổng số luôn đủ; phần tài khoản chưa có nhãn cột nằm ở tổng, không tự xếp vào cột nào.
+  const cells = (v: string[], rest: Cell = v[5]): Cell[] => [some(addMoney(v)), some(v[0]), some(addMoney(v.slice(1, 4))), some(v[1]), some(v[2]), some(v[3]), some(v[4]), rest !== '0' && rest ? 'Chưa xếp cột' : null]
+  const line = (text: string, v: string[]): Cell[] => [null, null, null, text, null, ...cells(v)]
+  const single = (r: SplitRow) => Array.from({ length: 6 }, (_, i) => (i === (r.column ?? 5) ? r.amount : '0'))
+  return { no: 'S52-DN', title: 'Sổ chi phí đầu tư xây dựng', source: [null, ...d.rows.map((_, i) => i)],
+    lines: ['(Dùng cho TK 241)', periodText(d.from, d.to), `Dự án, công trình, hạng mục công trình: ${d.accountCode} – ${d.accountName}`, `Khởi công ngày: ${DOTS} Ngày hoàn thành: ${DOTS}`, `Tổng dự toán: ${DOTS}`],
+    warnings: untagged ? [`Tài khoản ${d.untagged.join(', ')} chưa có nhãn xếp cột nên số tiền chỉ nằm ở Tổng số phát sinh. Mở tài khoản chi tiết cho từng loại chi phí rồi gắn nhãn XD_XL (xây lắp), XD_TBL (thiết bị cần lắp), XD_TBK (thiết bị không cần lắp), XD_CC (công cụ dụng cụ) hoặc XD_KH (khác) ở Danh mục, Tài khoản.`] : [],
+    columns: [...LEAD(), col('1', 'Tổng số phát sinh', { numeric: true }), num('2', cost, 'Xây lắp'), num('3', gear, 'Tổng số'), num('4', gear, 'Thiết bị cần lắp'), num('5', gear, 'Thiết bị không cần lắp'), num('6', gear, 'Công cụ, dụng cụ'), num('7', cost, 'Chi phí khác'), col('F', 'Ghi chú', { width: 14 })],
+    rows: [line('Số dư đầu kỳ', d.opening), ...d.rows.map(r => [...splitLead(r), ...cells(single(r))])],
+    totals: [line('Cộng số phát sinh trong kỳ', d.period), line('Số dư cuối kỳ', d.closing), line('Cộng lũy kế từ đầu quý', d.quarter), line('Cộng lũy kế từ đầu năm', d.year), line('Cộng lũy kế từ khởi công', d.closing)],
+    after: d.rows.some(r => r.amount.startsWith('-')) ? ['Số âm là số ghi Có của tài khoản (kết chuyển, giảm chi phí).'] : [] }
 }

@@ -27,6 +27,7 @@ public static class PayrollEndpoints
             Results.Ok(await s.RotateAsync(await http.SessionAsync(), id, r.KeyId, r.Reason)));
 
         api.MapGet("/sheets", async (HttpContext http, DateOnly from, DateOnly to, PayrollService s) => Results.Ok(await s.SheetsAsync(await http.SessionAsync(), from, to)));
+        api.MapGet("/sheets/{id:guid}", async (HttpContext http, Guid id, PayrollService s) => Results.Ok(await s.SheetAsync(await http.SessionAsync(), id)));
         api.MapGet("/summary", async (HttpContext http, DateOnly from, DateOnly to, PayrollService s) => Results.Ok(await s.SummaryAsync(await http.SessionAsync(), from, to)));
     }
 }

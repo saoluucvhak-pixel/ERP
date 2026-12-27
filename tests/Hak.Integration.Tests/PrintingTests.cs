@@ -3,6 +3,7 @@ using Hak.Application.Banking;
 using Hak.Application.Inventory;
 using Hak.Application.Printing;
 using Hak.Application.Rules;
+using Hak.Application.Setup;
 using Hak.Domain.Catalog;
 using Hak.Domain.Common;
 using Hak.Domain.Inventory;
@@ -98,14 +99,18 @@ public class PrintingTests
 
         var full = await s.PrintData.GetAsync(h.Auditor, "stock", d.Id);
         var line = Assert.Single(full.StockLines!);
+        Assert.Equal(("INV", "AP"), (Assert.Single(full.DebitAccounts), Assert.Single(full.CreditAccounts)));      // đúng tài khoản đã ghi trên sổ cái
         Assert.Equal(("Vật tư", 1_000_000m, 333_333.33m, false), (full.Facts.Items[item].Name, line.Value, line.UnitPrice, full.ValuesHidden));
         var keeper = await s.PrintData.GetAsync(h.Preparer with { Permissions = new HashSet<string> { Permissions.StockDocument } }, "stock", d.Id);
         Assert.True(keeper.ValuesHidden);
         Assert.Equal((null, null), (keeper.StockLines![0].Value, keeper.StockLines[0].UnitPrice));
         Assert.Empty(keeper.Facts.Accounts);
+        Assert.Empty(keeper.DebitAccounts.Concat(keeper.CreditAccounts));
         var rev = await s.Stock.ReverseDocumentAsync(h.Approver, d.Id, Mar10, "Nhập nhầm");
         var back = Assert.Single((await s.PrintData.GetAsync(h.Auditor, "stock", rev.Id)).StockLines!);
         Assert.Equal((-3m, -1_000_000m), (back.Quantity, back.Value));
+        var draft = await s.Stock.CreateDocumentAsync(h.Preparer, new StockDocumentInput(StockDocumentType.Receipt, wh, Mar10, Mar10, "Nháp", [new StockLineInput(item, 1, 5, h.Acc["AP"])], PartnerId: h.Partner["NCC01"]));
+        Assert.Empty((await s.PrintData.GetAsync(h.Auditor, "stock", draft.Id)).DebitAccounts);        // chưa ghi sổ thì chưa có định khoản để in
 
         s.Db.CompanyBankAccounts.Add(new Hak.Domain.Banking.CompanyBankAccount { Id = Ids.New(), CompanyId = h.CompanyId, AccountId = h.Acc["BANK"], BankName = "NH A", AccountNo = "111", AccountName = "CONG TY CU" });
         await s.Db.SaveChangesAsync();
@@ -145,6 +150,27 @@ public class PrintingTests
         Assert.Equal(("Retired", false, 2), (row.Status, row.InUse, row.Layout.Signers!.Count));
 
         async Task<(string Paper, string Name)> ActiveAsync(DateOnly d) { var (l, n) = await s.PrintTemplates.ActiveAsync(h.CompanyId, "cash", d); return (l.Paper, n); }
+    }
+
+    /// <summary>Biểu mẫu không có bản chụp riêng: lấy đúng mẫu công ty của loại đó và chế độ của năm chứa ngày chứng từ; loại lạ bị từ chối.</summary>
+    [Theory]
+    [InlineData("TT99", "99/2025/TT-BTC", "TT99")]
+    [InlineData("TT133", "133/2016/TT-BTC", "TT133")]
+    public async Task Forms_CarryTheRegimeOfTheirYear_AndTheirOwnTemplate(string code, string document, string family)
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var regime = (await s.Setup.CreateRegimeVersionAsync(h.AdminId, code, "Chế độ thử", "1", new(2026, 1, 1), null, [new LegalSourceInput("FINANCIAL_STATEMENTS", document, null, null, null)])).Id;
+        await h.UseBareCompanyAsync("MAUIN", regime, new(2026, 1, 1));
+        foreach (var kind in new[] { "advance", "cashcount", "stockcount", "inspection", "asset", "payroll" })
+            Assert.Equal(family, (await s.PrintData.FormAsync(h.Auditor, kind, Mar10)).Regime);
+        h.Clock.UtcNow = new DateTime(2026, 3, 9, 18, 0, 0, DateTimeKind.Utc);
+        var t = await s.PrintTemplates.CreateAsync(h.Admin, "cashcount", "Kiểm kê A5", new PrintLayout(Paper: "A5"));
+        await s.PrintTemplates.ApproveAsync(h.Approver, t.Id, 1, Mar10);
+        Assert.Equal("A5", (await s.PrintData.FormAsync(h.Auditor, "cashcount", Mar10)).Layout.Paper);
+        Assert.Equal("A4", (await s.PrintData.FormAsync(h.Auditor, "cashcount", Mar10.AddDays(-1))).Layout.Paper);
+        Assert.Equal("A4", (await s.PrintData.FormAsync(h.Auditor, "advance", Mar10)).Layout.Paper);
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.PrintData.FormAsync(h.Auditor, "statements", Mar10)));
     }
 
     private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];

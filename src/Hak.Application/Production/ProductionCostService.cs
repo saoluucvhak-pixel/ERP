@@ -55,7 +55,7 @@ public sealed record ProductionCostPreview(Guid CostObjectId, DateOnly PeriodSta
 /// (receipts of production orders, which are costed per order, only take their share of the total difference by quantity); each receipt's share follows the confirmed price-difference policy (still in stock →
 /// inventory value, already issued → COGS). WIP then equals the closing WIP. Runs reverse latest first.
 /// </summary>
-public sealed class ProductionCostService(HakDbContext db, AccountingEngine engine, StockService stock, AuditService audit, IClock clock)
+public sealed partial class ProductionCostService(HakDbContext db, AccountingEngine engine, StockService stock, AuditService audit, IClock clock)
 {
     public const string ProductionSource = "HAK.PRODUCTION";
     /// <summary>Tài khoản chi phí sản xuất chung cố định (gồm tài khoản con), để gợi ý số cố định khi chạy dưới công suất.</summary>

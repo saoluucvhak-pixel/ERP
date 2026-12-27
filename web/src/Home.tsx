@@ -48,6 +48,7 @@ const TILE: Record<string, { icon: string; color: string; desc: string }> = {
   datainvoices: { icon: '📄', color: '#16263d', desc: 'Hóa đơn mua vào, bán ra' },
   dataassets: { icon: '🏗️', color: '#16263d', desc: 'Nguyên giá, khấu hao, còn lại' },
   dataforms: { icon: '📊', color: '#16263d', desc: 'Chỉ tiêu B01, B02, B03' },
+  detailbooks: { icon: '📗', color: '#16263d', desc: 'Sổ bán hàng, chi phí, thẻ giá thành, vốn chủ sở hữu, đầu tư xây dựng (S35 đến S37, S51, S52)' },
   mainledger: { icon: '📘', color: '#16263d', desc: 'Số dư, phát sinh từng tài khoản' },
   journal: { icon: '📒', color: '#16263d', desc: 'Sổ ghi theo thời gian' },
   ledger: { icon: '📚', color: '#16263d', desc: 'Sổ cái, sổ chi tiết, sổ quỹ' },

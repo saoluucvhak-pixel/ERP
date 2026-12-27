@@ -1,4 +1,7 @@
-import { CountPrintButton, HandoverPrintButton } from './AssetPrint'
+import { FormButtons } from './FormPrint'
+import { HandoverButtons } from './AssetPrint'
+import { loadFormPrint } from './printdata'
+import { assetCountForm, type AssetCountPrint } from './voucherform'
 import { AssignForm } from './AssetBooks'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
@@ -122,7 +125,7 @@ export function AssetCycleView() {
         <SmartFilter label="Tài sản đang dùng" {...holders.bar} placeholder="Tìm mã, tên, bộ phận, người giữ, vị trí" selects={[classes, { key: 'department', label: 'Bộ phận', options: [...new Set(cur.map(c => c.department).filter((d): d is string => !!d))].sort((a, b) => a.localeCompare(b, 'vi')).map(d => ({ value: d, label: d })) }]} chips={[{ key: 'none', label: 'Chưa bàn giao', count: unassigned }]} />
         <div className="scroll"><table className="grid"><thead><tr><th>Tài sản</th><th>Loại</th><th>Bộ phận</th><th>Người giữ</th><th>Vị trí</th><th>Từ ngày</th><th /></tr></thead>
           <tbody>{holders.shown.map(c => <tr key={c.assetId}><td>{c.code} – {c.name}</td><td>{CLASS_VI[c.class]}</td><td>{c.department ?? <span className="muted">chưa bàn giao</span>}</td><td>{c.custodian ?? ''}</td><td>{c.location ?? ''}</td><td>{formatDate(c.since)}</td>
-            <td><button disabled={busy} onClick={() => setAssign({ assetId: c.assetId, code: c.code, department: c.department ?? '', custodian: c.custodian ?? '', location: c.location ?? '' })}>{c.department ? 'Điều chuyển' : 'Bàn giao'}</button>{c.department && <HandoverPrintButton assetId={c.assetId} code={c.code} name={c.name} />}</td></tr>)}
+            <td><button disabled={busy} onClick={() => setAssign({ assetId: c.assetId, code: c.code, department: c.department ?? '', custodian: c.custodian ?? '', location: c.location ?? '' })}>{c.department ? 'Điều chuyển' : 'Bàn giao'}</button>{c.department && <HandoverButtons assetId={c.assetId} code={c.code} />}</td></tr>)}
             {holders.shown.length === 0 && <tr><td colSpan={7} className="muted">{holders.empty ?? 'Chưa có tài sản đang sử dụng.'}</td></tr>}</tbody></table></div>
         {assign && <AssignForm key={assign.assetId} asset={assign} busy={busy} onClose={() => setAssign(null)} onSave={body => act(`Đã bàn giao ${assign.code}.`, async () => { await post(`/assets/${assign.assetId}/assign`, body); setAssign(null) })} />}
       </section>
@@ -137,7 +140,7 @@ export function AssetCycleView() {
           {counts.map(c => <button key={c.id} className={open?.id === c.id ? 'primary' : ''} onClick={() => { setOpenCount(c.id); setDraft({}) }}>{c.number} · {c.status === 'Draft' ? 'đang kiểm' : c.status === 'Completed' ? 'đã chốt' : 'đã hủy'}</button>)}
         </div>
         {open && <>
-          <div className="toolbar"><CountPrintButton count={open} /></div>
+          <div className="toolbar"><FormButtons printLabel="In biên bản kiểm kê" label={`Biên bản kiểm kê tài sản ${open.number}`} fileName={open.number} load={async () => { const [all, data] = await Promise.all([get<(AssetCountPrint & { id: string })[]>('/assets/counts'), loadFormPrint('asset', open.countDate)]), count = all.find(c => c.id === open.id); if (!count) throw new Error('Phiếu kiểm kê không còn trong danh sách.'); return { data, form: assetCountForm(count, data) } }} /></div>
           <p>Phiếu <b>{open.number}</b> ngày {formatDate(open.countDate)}: đã kiểm {open.counted}/{open.total}; không thấy <b>{open.missing}</b> (giá trị còn lại {formatMoney(open.missingNetBookValue)}); hỏng <b>{open.damaged}</b>; khác bộ phận theo sổ <b>{open.moved}</b>.</p>
           <div className="scroll"><table className="grid"><thead><tr><th>Tài sản</th><th>Bộ phận theo sổ</th><th>Kết quả</th><th>Bộ phận thực tế</th><th>Ghi chú</th><th className="num">Giá trị còn lại</th></tr></thead>
             <tbody>{open.lines.map(l => { const d = lineOf(l); const edit = open.status === 'Draft'; return <tr key={l.assetId}><td>{l.code} – {l.name}</td><td>{l.bookDepartment ?? ''}</td>

@@ -1,6 +1,7 @@
 import { ItemSelect } from './ItemSelect'
 import { useEffect, useState } from 'react'
-import { get, type Account } from './api'
+import { accountTree } from './accounttree'
+import { get } from './api'
 import { journalBook, mainLedgerBook, type BookHead, type JournalBook, type MainLedger } from './bookform'
 import { BookExport, BookTable, ErrorBox } from './common'
 import { useFresh } from './fresh'
@@ -31,13 +32,6 @@ export function GeneralJournalView() {
       {book && <p className="muted">Số thứ tự dòng đếm từ ngày {formatDate(data.journal.yearStart)}; Sổ Cái dẫn về số này. Ghi sổ thêm chứng từ ở ngày trước thì số thứ tự các dòng sau thay đổi, nên in sổ khi kỳ đã khóa.</p>}
     </>
   )
-}
-
-/** Tài khoản xếp theo cây, tài khoản con thụt vào dưới tài khoản cha. */
-function accountTree(accounts: Account[], keep: string) {
-  const byId = new Map(accounts.map(a => [a.id, a]))
-  const depth = (a: Account) => { let n = 0, p = a.parentId; while (p && byId.has(p)) { n++; p = byId.get(p)!.parentId } return n }
-  return accounts.filter(a => a.isActive || a.id === keep).map(a => ({ id: a.id, code: a.code, name: a.name, label: `${'\u00a0\u00a0'.repeat(depth(a))}${a.code} – ${a.name}` }))
 }
 
 /** Sổ Cái (S03b) của một tài khoản bất kỳ; tài khoản tổng hợp gồm cả các tài khoản con. */

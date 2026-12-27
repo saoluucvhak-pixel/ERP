@@ -67,6 +67,7 @@ const VatView = lazy(() => import('./Vat').then(m => ({ default: m.VatView })))
 const AccountLedgerView = lazy(() => import('./Reports').then(m => ({ default: m.AccountLedgerView })))
 const GeneralJournalView = lazy(() => import('./MainBooks').then(m => ({ default: m.GeneralJournalView })))
 const DataTableView = lazy(() => import('./DataTables').then(m => ({ default: m.DataTableView })))
+const DetailBooksView = lazy(() => import('./DetailBooks').then(m => ({ default: m.DetailBooksView })))
 const MainLedgerView = lazy(() => import('./MainBooks').then(m => ({ default: m.MainLedgerView })))
 const ReceivablesView = lazy(() => import('./Reports').then(m => ({ default: m.ReceivablesView })))
 const TrialBalanceView = lazy(() => import('./Reports').then(m => ({ default: m.TrialBalanceView })))
@@ -112,6 +113,7 @@ const SCREENS = [
   { key: 'specialjournals', label: 'Sổ nhật ký đặc biệt', el: () => <SpecialJournalsView /> },
   { key: 'mainledger', label: 'Sổ Cái', el: () => <MainLedgerView /> },
   { key: 'ledger', label: 'Sổ chi tiết / Sổ quỹ', el: () => <AccountLedgerView /> },
+  { key: 'detailbooks', label: 'Sổ chi phí, vốn, bán hàng', el: () => <DetailBooksView /> },
   { key: 'tb', label: 'Cân đối phát sinh', el: () => <TrialBalanceView /> },
   { key: 'reports', label: 'Báo cáo theo mẫu', el: () => <ReportEngineView /> },
   { key: 'catalog', label: 'Danh mục đối tượng', el: () => <CatalogView /> },
@@ -169,6 +171,7 @@ const LAUNCHER = [
   { key: 'specialjournals', group: 'Tổng hợp & Tài chính', label: 'Sổ nhật ký đặc biệt' },
   { key: 'mainledger', group: 'Tổng hợp & Tài chính', label: 'Sổ Cái' },
   { key: 'ledger', group: 'Tổng hợp & Tài chính', label: 'Sổ chi tiết / Sổ quỹ' },
+  { key: 'detailbooks', group: 'Tổng hợp & Tài chính', label: 'Sổ chi phí, vốn, bán hàng' },
   { key: 'tb', group: 'Tổng hợp & Tài chính', label: 'Cân đối phát sinh' },
   { key: 'loans', group: 'Tổng hợp & Tài chính', label: 'Vay' },
   { key: 'equity', group: 'Tổng hợp & Tài chính', label: 'Vốn góp, cổ tức' },

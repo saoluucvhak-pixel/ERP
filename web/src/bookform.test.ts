@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assetCardBook, fixedAssetBook, foreignBook, formLines, formParts, itemTotalsBook, loanBook, locationBook, journalBook, ledgerBook, ledgerForms, mainLedgerBook, partnerBook, specialBook, stockBook, suggestForm, trialBalanceColumns, type AssetCard, type FixedAssetBook, type Ledger, type LoanBook, type SpecialForm, type StockBook } from './bookform.ts'
+import { assetCardBook, capitalBook, constructionBook, costCardBook, expenseBook, salesBook, type ConstructionBook, type CostCard, type ExpenseBook, type SalesBook, type SplitRow, fixedAssetBook, foreignBook, formLines, formParts, itemTotalsBook, loanBook, locationBook, journalBook, ledgerBook, ledgerForms, mainLedgerBook, partnerBook, specialBook, stockBook, suggestForm, trialBalanceColumns, type AssetCard, type FixedAssetBook, type Ledger, type LoanBook, type SpecialForm, type StockBook } from './bookform.ts'
 import { headRows } from './tablehead.ts'
 
 const row = (o: Partial<Ledger['rows'][number]>) => ({ postingDate: '2026-03-08', documentDate: '2026-03-05', discountUntil: null, voucherType: 'CR', voucherNumber: 'PT01', description: 'Thu', counterAccounts: '131', debit: '0', credit: '0', runningBalance: '0', ...o })
@@ -248,4 +248,65 @@ test('S03a4: ba cột doanh thu; nhiều tài khoản hơn thì cột thứ ba l
   assert.deepEqual(b.rows[1].slice(4), ['30', '10', '20', null]); assert.ok(b.after!.some(x => x.includes('thuế GTGT')))
   const more = specialBook({ ...special, journal: 'Sales', account: null, notMoney: '0', carried: sums, total: { main: '37', amounts: ['10', '20'], other: '7' }, rows: [{ ...one, main: '37', other: '7', otherAccount: '5118' }] })
   assert.equal(more.columns.at(-1)!.label, 'Doanh thu khác'); assert.equal(more.rows[1].at(-1), '7'); assert.equal(more.totals[1].at(-1), '7')
+})
+
+const split = (o: Partial<SplitRow>): SplitRow => ({ postingDate: '2026-03-08', documentDate: '2026-03-05', voucherNumber: 'CT01', voucherId: 'v', description: 'Ghi', counterAccounts: '331', amount: '0', column: null, ...o })
+const days = { from: '2026-03-01', to: '2026-03-31' }
+
+test('S35: doanh thu, khoản trừ từng dòng; doanh thu thuần, giá vốn, lãi gộp ở cuối; chưa chọn mặt hàng thì nhắc và không cộng số lượng', () => {
+  const d: SalesBook = { ...days, itemId: 'i', items: [], revenue: '300', deduction: '20', netRevenue: '280', cost: '200', grossProfit: '80', uncostedLines: 1, outsideRevenue: '0', outsideDeduction: '0', revenueAccounts: ['511'], deductionAccounts: ['521'], unmatched: [],
+    rows: [{ postingDate: '2026-03-08', documentDate: '2026-03-05', voucherNumber: 'BH1', voucherId: 'v', description: 'Bán', counterAccounts: '131', quantity: '3', unit: 'tấn', unitPrice: '100', revenue: '300', deduction: null },
+      { postingDate: '2026-03-09', documentDate: '2026-03-09', voucherNumber: 'BH2', voucherId: 'w', description: 'Giảm giá', counterAccounts: '131', quantity: null, unit: null, unitPrice: null, revenue: null, deduction: '20' }] }
+  const b = salesBook(d, 'DAM – Dăm gỗ')
+  assert.equal(heads(b), 'ABCDE12345')
+  assert.equal(b.lines[0], 'Tên sản phẩm (hàng hóa, dịch vụ, bất động sản đầu tư): DAM – Dăm gỗ')
+  assert.deepEqual(b.rows[0].slice(4), ['131', '3', '100', '300', null, null]); assert.deepEqual(b.rows[1].slice(4), ['131', null, null, null, null, '20'])
+  assert.deepEqual(b.totals.map(r => [r[3], r[5], r[7], r[9]]), [['Cộng số phát sinh', '3', '300', '20'], ['Doanh thu thuần', 'x', '280', 'x'], ['Giá vốn hàng bán', 'x', '200', 'x'], ['Lãi gộp', 'x', '80', 'x']])
+  assert.match(b.warnings.join(), /1 dòng bán hàng.*chưa tính giá/)
+  const all = salesBook({ ...d, itemId: null, uncostedLines: 0, outsideRevenue: '50', unmatched: ['BH9'] }, '')
+  assert.equal(all.totals[0][5], 'x'); assert.match(all.warnings.join('|'), /từng sản phẩm.*BH9/); assert.match(all.after!.join(), /doanh thu 50, giảm trừ 0/)
+})
+
+test('S36: bảy cột chia ra, cột thừa để trống; chia theo tài khoản đối ứng thì số dư chỉ có tổng', () => {
+  const d: ExpenseBook = { ...days, accountCode: '154', accountName: 'Dở dang', bySubAccount: true, columns: [{ accountId: 'a', code: '1541', name: 'Gỗ' }, { accountId: null, code: '', name: 'Khác' }], products: ['DAM – Dăm gỗ'], rows: [split({ amount: '70', column: 1 })],
+    opening: '10', debit: '70', credit: '60', closing: '20', openingParts: ['10', '0'], debitParts: ['0', '70'], creditParts: ['0', '60'], closingParts: ['10', '10'] }
+  const b = expenseBook(d, ' ')
+  assert.equal(heads(b), 'ABCDE12345678')
+  assert.deepEqual(b.columns.slice(5, 9).map(c => c.label), ['Tổng số tiền', '1541 Gỗ', 'Khác', '…'])
+  assert.deepEqual(b.lines.slice(2), ['Tài khoản: 154 – Dở dang', 'Tên phân xưởng: ………………', 'Tên sản phẩm, dịch vụ: DAM – Dăm gỗ'])
+  assert.deepEqual(b.rows.map(r => r.slice(3, 8)), [['Số dư đầu kỳ', null, '10', '10', null], ['Ghi', '331', '70', null, '70']])
+  assert.deepEqual(b.totals.map(r => [r[3], ...r.slice(5, 8)]), [['Cộng số phát sinh trong kỳ', '70', null, '70'], ['Ghi Có TK 154', '60', null, '60'], ['Số dư cuối kỳ', '20', '10', '10']])
+  assert.ok([...b.rows, ...b.totals].every(r => r.length === b.columns.length))
+  const c = expenseBook({ ...d, bySubAccount: false, openingParts: null, creditParts: null, closingParts: null }, 'Xưởng 1')
+  assert.deepEqual(c.totals[2].slice(5, 8), ['20', null, null]); assert.match(c.after!.join(), /đối ứng/); assert.ok(c.lines.includes('Tên phân xưởng: Xưởng 1'))
+})
+
+test('S37: bốn chỉ tiêu, phần dưới công suất trừ ở cột riêng để cộng ngang vẫn khớp; chưa tính giá thành thì nhắc', () => {
+  const d: CostCard = { ...days, code: 'DT01', name: 'Dăm', itemCode: 'DAM', itemName: 'Dăm gỗ', unit: 'tấn', accountCode: '154', columns: [{ accountId: 'a', code: '621', name: 'NVL' }], opening: '10', incurred: '90', incurredParts: ['100'], cost: '80', closing: '20', idleOverhead: '10', outputQuantity: '4', costed: true }
+  const b = costCardBook(d)
+  assert.equal(heads(b), 'A123456789'); assert.equal(b.lines[0], 'Tháng 03/2026'); assert.ok(b.lines.includes('Số lượng hoàn thành: 4 tấn'))
+  assert.deepEqual(b.rows.map(r => r.slice(1, 5)), [['10', null, null, null], ['90', '100', '-10', null], ['80', null, null, null], ['20', null, null, null]])
+  assert.deepEqual(b.warnings, []); assert.match(costCardBook({ ...d, costed: false }).warnings.join(), /tạm tính/)
+  assert.deepEqual(formParts(formLines('S37-DN', 'TT99')!), { pages: false, money: true })
+  // Sổ không theo dõi khoản mục nhiều hơn số cột của mẫu thì nới cột, không gộp mất số.
+  assert.equal(costCardBook({ ...d, columns: Array.from({ length: 8 }, (_, i) => ({ accountId: `${i}`, code: `${i}`, name: '' })), incurredParts: Array(8).fill('1') }).columns.length, 11)
+})
+
+test('S51: giảm bên Nợ, tăng bên Có, số dư theo bốn loại vốn', () => {
+  const b = capitalBook({ ...days, accounts: ['411 – Vốn'], rows: [split({ amount: '50', column: 0 }), split({ amount: '-5', column: 1 })], opening: ['100', '20', '0', '0'], decrease: ['0', '5', '0', '0'], increase: ['50', '0', '0', '0'], closing: ['150', '15', '0', '0'] })
+  assert.equal(heads(b), 'ABCDE123456789101112')
+  assert.deepEqual(b.rows[0].slice(5), [null, null, null, null, null, null, null, null, '100', '20', null, null])
+  assert.deepEqual(b.rows[1].slice(5, 13), [null, null, null, null, '50', null, null, null]); assert.deepEqual(b.rows[2].slice(5, 13), [null, '5', null, null, null, null, null, null])
+  assert.deepEqual(b.totals[0].slice(5), [null, '5', null, null, '50', null, null, null, 'x', 'x', 'x', 'x']); assert.deepEqual(b.totals[1].slice(13), ['150', '15', null, null])
+})
+
+test('S52: thiết bị cộng ba cột chi tiết, ghi Có số âm; tài khoản chưa có nhãn chỉ nằm ở tổng và được nêu tên', () => {
+  const zero = ['0', '0', '0', '0', '0', '0'], six = ['100', '30', '20', '5', '7', '0']
+  const d: ConstructionBook = { ...days, accountCode: '2412', accountName: 'Nhà xưởng', untagged: [], rows: [split({ amount: '30', column: 1 }), split({ amount: '-8', column: 0 })], opening: zero, period: six, closing: six, quarterStart: '2026-01-01', quarter: six, yearStart: '2026-01-01', year: six }
+  const b = constructionBook(d)
+  assert.equal(heads(b), 'ABCDE1234567F')
+  assert.deepEqual(b.rows[1].slice(5), ['30', null, '30', '30', null, null, null, null]); assert.deepEqual(b.rows[2].slice(5), ['-8', '-8', null, null, null, null, null, null])
+  assert.deepEqual(b.totals[0].slice(5), ['162', '100', '55', '30', '20', '5', '7', null]); assert.equal(b.totals[4][3], 'Cộng lũy kế từ khởi công'); assert.deepEqual(b.warnings, [])
+  const u = constructionBook({ ...d, untagged: ['2411'], rows: [split({ amount: '9' })], period: ['0', '0', '0', '0', '0', '9'] })
+  assert.deepEqual(u.rows[1].slice(5), ['9', null, null, null, null, null, null, 'Chưa xếp cột']); assert.match(u.warnings.join(), /2411.*XD_XL/)
 })
