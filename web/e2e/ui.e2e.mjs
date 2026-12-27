@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { answerConfirms, WEB, addUser, browser, call, creds, ctx, open, opened, selected, visible } from './lib.mjs'
+import { answerConfirms, WEB, addUser, browser, call, creds, ctx, open, opened, selected, visible, pick, openTab, labelled } from './lib.mjs'
 
 test('Retry ownership: server commits, response is lost, new login and reload do not replay the old write', async () => {
   const page = await open('ktt')
@@ -97,7 +97,7 @@ test('CKTM: Tiến độ liên kết hóa đơn vào chứng từ đã ghi và k
     invoiceDate: date, postingDate: date, description: 'E2E rebate legal invoice', lines: [{ originalLineNo: 1, amount: '20000' }] }, ctx.preparerToken, ctx.company)
   const page = await open('ktt')
   await page.click('.sidebar button:has-text("Bán hàng")')
-  await page.getByRole('tab', { name: 'CK thương mại cho khách', exact: true }).click()
+  await openTab(page, 'CK thương mại cho khách')
   const row = page.locator('tbody tr', { hasText: 'CYCLE27UI' })
   await row.getByRole('button', { name: 'Tiến độ / Hóa đơn', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Tiến độ quyết toán — CYCLE27UI', exact: true })
@@ -137,7 +137,7 @@ test('CKTM supplementary UI creates only the difference and keeps the original r
   await sale('AMEND28-B', '200000')
   const page = await open('ktt')
   await page.click('.sidebar button:has-text("Bán hàng")')
-  await page.getByRole('tab', { name: 'CK thương mại cho khách', exact: true }).click()
+  await openTab(page, 'CK thương mại cho khách')
   await page.locator('tbody tr', { hasText: 'AMEND28UI' }).getByRole('button', { name: 'Bổ sung / Thu hồi', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Bổ sung / thu hồi CKTM — AMEND28UI', exact: true })
   await dialog.getByRole('button', { name: 'Tính lại chênh lệch', exact: true }).click()
@@ -350,7 +350,7 @@ test('Kiểm kê: đổi ngày thì phải lấy lại tồn (giữ số đã nh
   await page.locator('text=Tồn sổ sách đang hiện là của ngày').waitFor({ state: 'detached' })
   assert.equal(await page.getByLabel(`Thực tế ${over}`).inputValue(), '12', 'giữ số thực tế đã nhập')
   await page.getByLabel(`Giá trị ${over}`).fill('200000')
-  for (const l of ['TK hàng thừa', 'TK hàng thiếu']) await page.getByLabel(l).selectOption(ctx.A('EXP'))
+  for (const l of ['TK hàng thừa', 'TK hàng thiếu']) await pick(page.getByLabel(l), ctx.A('EXP'))
   // Máy chủ báo lỗi lần đầu: không có phiếu nào; bấm lại thì đủ đúng hai phiếu.
   await page.route('**/api/stock-documents/count-adjustment', r => r.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ code: 'VALIDATION_FAILED', message: 'E2E lỗi thử' }) }), { times: 1 })
   await page.click('button:has-text("Lập phiếu điều chỉnh")'); await visible(page, 'text=E2E lỗi thử')
@@ -381,15 +381,14 @@ test('Quá 1.000 phiếu: thay kết quả đo của phiếu không nằm trong 
 
 test('Công nợ và Chiết khấu thanh toán tách theo chiều: Bán hàng chỉ phải thu, Mua hàng chỉ phải trả, không còn nút chuyển', async () => {
   const page = await open('ktt')
-  const accountOptions = async () => page.locator('label:has-text("Tài khoản công nợ") select option').evaluateAll(os => os.map(o => o.textContent.trim()))
+  const accountOptions = async () => { await labelled(page, 'Tài khoản công nợ').getByRole('combobox').click(); await page.locator('.item-list [role=option]').nth(1).waitFor(); const all = await page.locator('.item-list [role=option]').allTextContents(); await page.keyboard.press('Escape'); return all }
   for (const [module, tabName, want, notWant, discount] of [['Mua hàng', 'Công nợ phải trả', 'AP', 'AR', 'CK thanh toán được hưởng'], ['Bán hàng', 'Công nợ phải thu', 'AR', 'AP', 'CK thanh toán cho khách']]) {
     await page.click(`.sidebar button:has-text("${module}")`)
     await page.click(`[role=tab]:has-text("${tabName}")`)
-    await page.locator('label:has-text("Tài khoản công nợ") select option').nth(1).waitFor({ state: 'attached' })   // danh mục TK đã nạp
     const opts = (await accountOptions()).join('|')
     assert.ok(opts.includes(want + ' ') || opts.includes(want + '–') || opts.includes(want), `${module}: phải có TK ${want}`)
     assert.ok(!new RegExp(`(^|\\|)${notWant}\\b`).test(opts), `${module}: không được có TK ${notWant}, thực tế: ${opts}`)
-    await page.click(`[role=tab]:has-text("${discount}")`); await visible(page, `[role=tab][aria-selected=true]:has-text("${discount}")`)
+    await openTab(page, discount); await visible(page, `.tab-menu > button.active:has-text("${discount}")`)
     assert.equal(await page.locator('.toolbar button:has-text("Hóa đơn mua"), .toolbar button:has-text("Hóa đơn bán")').count(), 0, `${module}: chiết khấu không còn nút chuyển`)
   }
   await page.close()
@@ -417,11 +416,10 @@ test('Chiết khấu thương mại: thỏa thuận theo doanh số lập ở B�
   const visible = (pg, selector, opts) => pg.locator(selector, opts).first().waitFor({ state: 'visible' })
   const page = await open('ktt')
   await page.click('.sidebar button:has-text("Bán hàng")')
-  await page.click('[role=tab]:has-text("CK thương mại cho khách")')
+  await openTab(page, 'CK thương mại cho khách')
   await visible(page, 'h2:has-text("Chiết khấu thương mại cho khách")')
   await page.click('button:has-text("Lập thỏa thuận")')
-  const partner = page.locator('.modal label:has-text("Khách hàng") select').first()
-  await partner.selectOption(await partner.locator('option', { hasText: 'KH01' }).first().getAttribute('value'))
+  await pick(page.locator('.modal label:has-text("Khách hàng")').first(), ctx.P('KH01'))
   await page.fill('.modal label:has-text("Mã") input', 'E2E-CK')
   await page.fill('.modal label:has-text("Tên") input', 'Chiết khấu E2E')
   await page.fill('[aria-label="Doanh số từ"]', '1000000')
@@ -430,7 +428,7 @@ test('Chiết khấu thương mại: thỏa thuận theo doanh số lập ở B�
   await visible(page, 'tr', { hasText: 'E2E-CK' })
   // Bên mua không thấy thỏa thuận của chiều bán.
   await page.click('.sidebar button:has-text("Mua hàng")')
-  await page.click('[role=tab]:has-text("CK thương mại được hưởng")')
+  await openTab(page, 'CK thương mại được hưởng')
   await visible(page, 'h2:has-text("Chiết khấu thương mại được hưởng")')
   await visible(page, 'td.muted:has-text("Chưa có thỏa thuận")')
   assert.equal(await page.locator('tr', { hasText: 'E2E-CK' }).count(), 0, 'thỏa thuận chiều bán không được hiện ở Mua hàng')
@@ -444,7 +442,7 @@ test('Hóa đơn điện tử: màn hình báo nhà cung cấp giả lập; form
   const visible = (pg, selector, opts) => pg.locator(selector, opts).first().waitFor({ state: 'visible' })
   const page = await open('ktt')
   await page.click('.sidebar button:has-text("Bán hàng")')
-  await page.click('[role=tab]:has-text("Hóa đơn điện tử")')
+  await openTab(page, 'Hóa đơn điện tử')
   await visible(page, 'h2:has-text("Hóa đơn điện tử")')
   await visible(page, '.msg:has-text("GIẢ LẬP")')
   await visible(page, 'td.muted:has-text("Chưa có hóa đơn phát hành từ ERP")')
@@ -456,7 +454,7 @@ test('Hóa đơn điện tử: màn hình báo nhà cung cấp giả lập; form
   await box.check()
   assert.equal(await page.locator('label:has-text("Số HĐ") input').first().isDisabled(), true, 'số hóa đơn do nhà cung cấp cấp, không gõ tay')
   await page.click('.sidebar button:has-text("Mua hàng")')
-  await page.click('[role=tab]:has-text("HĐĐT nhà cung cấp")')
+  await openTab(page, 'HĐĐT nhà cung cấp')
   await visible(page, 'h2:has-text("Hóa đơn điện tử của nhà cung cấp")')
   await visible(page, 'td.muted:has-text("Không có điều chỉnh / thay thế nào của nhà cung cấp")')
   await page.close()

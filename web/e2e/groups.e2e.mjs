@@ -1,7 +1,7 @@
 // Mục 6 của prompt tổng thể (22/12/2026): các điểm phải sửa khi rà 14 nhóm điều hướng.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chooseItem, answerConfirms, call, ctx, goScreen, isoToday, labelled, newPartner, open, postedJournal, stockDoc, stockIn, visible, warehouse, WEB } from './lib.mjs'
+import { chooseItem, answerConfirms, call, ctx, goScreen, isoToday, labelled, newPartner, open, postedJournal, stockDoc, stockIn, visible, warehouse, WEB, pick } from './lib.mjs'
 
 const api = path => call('GET', path, null, ctx.preparerToken, ctx.company)
 const write = (method, path, body) => call(method, path, body, ctx.preparerToken, ctx.company)
@@ -83,7 +83,7 @@ test('6.8: lập thẻ từ đề nghị đã duyệt: kế thừa tên, loại;
   assert.equal(await form.locator('label', { hasText: /^Loại/ }).locator('select').inputValue(), 'FixedAsset')
   assert.equal(await form.locator('input[type=checkbox][aria-label^="Chọn"]:checked').count(), 0, 'không tự coi hóa đơn là nguyên giá')
   await form.locator('label', { hasText: /^Mã/ }).locator('input').fill(tag('TS'))
-  for (const [label, code] of [['TK tài sản', 'FA'], ['TK hao mòn', 'FA_ACC'], ['TK chi phí', 'DEP_EXP']]) await form.locator(`select[aria-label="${label}"]`).selectOption(ctx.A(code))
+  for (const [label, code] of [['TK tài sản', 'FA'], ['TK hao mòn', 'FA_ACC'], ['TK chi phí', 'DEP_EXP']]) await pick(form.locator(`[role=combobox][aria-label="${label}"]`), ctx.A(code))
   await form.locator(`[aria-label="Chọn ${buy.number}"]`).check()
   await form.getByRole('button', { name: 'Lưu nháp' }).click()
   await page.locator('tr', { hasText: req.number }).filter({ hasText: 'Đã lập thẻ' }).waitFor()
@@ -138,15 +138,15 @@ test('6.3: khoản ngoại tệ ở báo cáo công nợ mở thẳng màn Ngo�
   await postedJournal('Bán USD thử', [{ accountId: ctx.A('AR'), side: 'D', amount: '5000000', partnerId: kh.id, foreignCurrency: 'USD', foreignAmount: '200', exchangeRate: '25000' }, { accountId: ctx.A('REV'), side: 'C', amount: '5000000' }])
   const page = await open('ketoan')
   await goScreen(page, 'arap', 'Sales')
-  await labelled(page, 'Tài khoản công nợ').locator('select').selectOption(ctx.A('AR'))
-  await labelled(page, 'Đối tượng (chi tiết)').locator('select').selectOption(kh.id)
+  await pick(labelled(page, 'Tài khoản công nợ'), ctx.A('AR'))
+  await pick(labelled(page, 'Đối tượng (chi tiết)'), kh.id)
   await page.getByRole('button', { name: 'Xem', exact: true }).click()
   const row = page.locator('table.grid', { hasText: 'Gốc' }).locator('tbody tr').first()
   await row.locator('input[type=checkbox]').check()
   await page.getByRole('button', { name: 'Thu / chi ngoại tệ (1 khoản)' }).click()
   await page.locator('[aria-label="Nguyên tệ thanh toán"]').waitFor()
   assert.equal(await page.locator('[aria-label="Nguyên tệ thanh toán"]').count(), 1)
-  assert.equal(await page.locator('section', { hasText: 'Thu / chi ngoại tệ theo hóa đơn' }).locator('select[aria-label="Đối tượng"]').inputValue(), kh.id)
+  assert.equal(await page.locator('section', { hasText: 'Thu / chi ngoại tệ theo hóa đơn' }).locator('[role=combobox][aria-label="Đối tượng"]').getAttribute('data-value'), kh.id)
 })
 
 test('6.14: đổi công ty, đăng xuất khi đang nhập dở phải hỏi; từ chối thì còn nguyên nội dung', async () => {

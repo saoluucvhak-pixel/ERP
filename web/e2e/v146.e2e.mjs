@@ -60,7 +60,7 @@ test('Bộ kết chuyển: lập, sửa và xóa bản nháp, nhân bản bộ �
   const page = await openCompany()
   await goScreen(page, 'setup', undefined, { setupTab: 'auto' })
   const panel = page.locator('section.panel', { hasText: 'Bút toán kết chuyển cuối kỳ' })
-  const fill = async (i, text, from, to) => { await panel.getByLabel('Diễn giải').nth(i).fill(text); await panel.getByLabel('TK nguồn').nth(i).fill(from); await panel.getByLabel('TK đích', { exact: true }).nth(i).selectOption({ label: to }) }
+  const fill = async (i, text, from, to) => { await panel.getByLabel('Diễn giải').nth(i).fill(text); await panel.getByLabel('TK nguồn').nth(i).fill(from); const box = panel.getByRole('combobox', { name: 'TK đích', exact: true }).nth(i); await box.fill(to.split(' ')[0]); await page.locator('.item-list').getByRole('option', { name: to, exact: true }).click() }
   await panel.getByLabel('Mã bộ quy tắc').fill('KC')
   await fill(0, 'Doanh thu', '511', '911 – Xác định kết quả')
   await panel.getByRole('button', { name: 'Lưu bộ quy tắc (Nháp)' }).click()

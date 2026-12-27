@@ -1,7 +1,7 @@
 // Mục 2 và P1 của prompt tổng thể (22/12/2026): số còn lại, nguồn của dòng và dữ liệu mang theo khi chuyển màn.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { answerConfirms, call, chooseItem, confirmedOrder, ctx, enabledOption, goScreen, isoToday, labelled, newPartner, open, optionValue, postedInvoice, stockDoc, stockIn, visible, warehouse } from './lib.mjs'
+import { answerConfirms, call, chooseItem, confirmedOrder, ctx, enabledOption, goScreen, isoToday, labelled, newPartner, open, optionValue, postedInvoice, stockDoc, stockIn, visible, warehouse, pick, picked } from './lib.mjs'
 
 const api = (path) => call('GET', path, null, ctx.preparerToken, ctx.company)
 const cell = (page, name, row = 0) => page.locator(`[aria-label="${name}"]`).nth(row)
@@ -21,7 +21,7 @@ test('Mục 2: phiếu 100, lập 40 rồi còn 60, 25 rồi còn 35; màn hình
     assert.equal(await cell(page, 'Số lượng').inputValue(), before)
     if (i === 0) {
       assert.deepEqual([await cell(page, 'Đơn giá').inputValue(), await cell(page, 'Thuế suất').inputValue(), await cell(page, 'Chiết khấu %').inputValue()], ['900.000', '8', ''], 'chiết khấu để trống = máy chủ kế thừa theo đơn, không tính hai lần')
-      assert.equal(await labelled(page, 'Khách hàng').locator('select').inputValue(), kh.id, 'đối tượng lấy theo phiếu')
+      assert.equal(await picked(labelled(page, 'Khách hàng')), kh.id, 'đối tượng lấy theo phiếu')
     }
     if (!take) break
     await cell(page, 'Số lượng').fill(take)
@@ -76,10 +76,10 @@ await goScreen(page, 'revenue', 'Sales')
   await visible(page, 'h2:has-text("Thu / Chi tiền")')
   await page.waitForFunction(() => document.querySelector('[aria-label="Chứng từ công nợ"]')?.value)
   assert.equal(await cell(page, 'Số tiền').inputValue(), '10.000.000')
-  assert.equal(await labelled(page, 'Đối tượng').locator('select').inputValue(), kh.id)
-  await labelled(page, 'Đối tượng').locator('select').selectOption(ctx.P('KH01'))
+  assert.equal(await picked(labelled(page, 'Đối tượng')), kh.id)
+  await pick(labelled(page, 'Đối tượng'), ctx.P('KH01'))
   assert.deepEqual([await cell(page, 'Chứng từ công nợ').inputValue(), await cell(page, 'Số tiền').inputValue()], ['', ''])
-  await labelled(page, 'Đối tượng').locator('select').selectOption(kh.id)
+  await pick(labelled(page, 'Đối tượng'), kh.id)
   await enabledOption(page, '[aria-label="Chứng từ công nợ"]', '10.000.000')
   const s = cell(page, 'Chứng từ công nợ'); await s.selectOption(await optionValue(s, '10.000.000'))
   await cell(page, 'Số tiền').fill('4000000')

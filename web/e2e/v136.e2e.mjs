@@ -1,7 +1,7 @@
 // Đợt 24/12/2026: ô số hai cách hiểu, kiểm tra nhập liệu mất hiệu lực khi đổi điều kiện, phím tắt form chứng từ, hộp hỏi của ứng dụng, tiêu đề bảng bám dính.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { answerConfirms, call, ctx, goScreen, labelled, open, visible } from './lib.mjs'
+import { answerConfirms, call, ctx, goScreen, labelled, open, visible, pick } from './lib.mjs'
 
 const box = page => page.locator('.modal').last()
 
@@ -34,7 +34,7 @@ test('Form chứng từ: phím tắt dùng nội dung mới nhất; Esc hỏi b�
   await page.locator('.modal').waitFor({ state: 'detached' })
   assert.equal(await labelled(page, 'Diễn giải').locator('input').inputValue(), text)
   for (const i of [3, 2]) await page.getByLabel('Xóa dòng').nth(i).click()
-  await page.getByLabel('Tài khoản', { exact: true }).nth(0).selectOption(ctx.A('EXP')); await page.getByLabel('Tài khoản', { exact: true }).nth(1).selectOption(ctx.A('CASH'))
+  await pick(page.getByRole('combobox', { name: 'Tài khoản', exact: true }).nth(0), ctx.A('EXP')); await pick(page.getByRole('combobox', { name: 'Tài khoản', exact: true }).nth(1), ctx.A('CASH'))
   await page.getByLabel('Số tiền').nth(0).fill('123.000'); await page.getByLabel('Số tiền').nth(1).fill('123.000')
   const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/api/vouchers'))
   await page.keyboard.press('Control+s')

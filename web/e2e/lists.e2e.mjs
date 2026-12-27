@@ -1,7 +1,7 @@
 // Mục 3, 4 và P1-01…P1-04 của prompt tổng thể (22/12/2026): đi hết chuỗi bằng nút trên giao diện, kiểm tra ĐÚNG ID và đúng trường gửi lên máy chủ.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, ctx, goScreen, isoToday, labelled, newPartner, open, postedInvoice, visible } from './lib.mjs'
+import { call, ctx, goScreen, isoToday, labelled, newPartner, open, postedInvoice, visible, pick } from './lib.mjs'
 
 const api = path => call('GET', path, null, ctx.preparerToken, ctx.company)
 const cell = (page, name, row = 0) => page.locator(`[aria-label="${name}"]`).nth(row)
@@ -54,7 +54,7 @@ test('Mục 4: nhập sao kê xong mà tự khớp lỗi thì chỉ chạy lại
   const acc = (await call('POST', '/accounts', { code: `NH${Date.now().toString(36).slice(-5)}`.toUpperCase(), name: 'Ngân hàng thử', parentCode: null, isPostable: true, requiresPartner: false, balanceDisplay: 'Net', openItemNature: 'None', cashKind: 'Bank', negativeBalancePolicy: 'None' }, await ctx.login('ktt'), ctx.company)).id
   const page = await open('ktt')
   await goScreen(page, 'bank'); await page.getByRole('button', { name: 'Sao kê & đối chiếu' }).click()
-  await labelled(page, 'Tài khoản ngân hàng').locator('select').selectOption(acc)
+  await pick(labelled(page, 'Tài khoản ngân hàng'), acc)
   await page.locator('summary', { hasText: 'Nhập sao kê' }).click()
   await labelled(page, 'Số dư cuối').locator('input').fill('200')
   await cell(page, 'Nội dung sao kê').fill(`${isoToday()};100;;Hai giao dịch giống nhau\n${isoToday()};100;;Hai giao dịch giống nhau`)   // cùng ngày, cùng tiền nhưng là hai giao dịch thật

@@ -74,6 +74,7 @@ test('chỉ mục phủ đủ Thêm nhanh, mọi màn của phân hệ, mọi b�
       assert.ok(hit, `báo cáo "${r.label}" của ${m.label}`)
     }
   }
+  assert.deepEqual(['ptc', 'sddk', 'b01'].map(id => moduleLabel(CATALOG.find(i => i.id === id)!)), ['Tổng hợp', 'Hệ thống', 'Tổng hợp'])
   for (const i of CATALOG) {
     assert.ok(moduleLabel(i), i.id)
     assert.equal(!!i.kind, TWO_WAY.has(i.screen) || ['procurement', 'revenue', 'salesapproval'].includes(i.screen), `${i.id}: màn theo chiều mua, bán phải khai kind`)

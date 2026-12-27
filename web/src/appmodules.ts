@@ -9,6 +9,8 @@ export interface AppModule {
   icon: string
   /** Các màn hình (khóa trong bảng màn hình của App) hiện thành tab sau tab "Quy trình". */
   screens: string[]
+  /** Các màn trong `screens` bổ sung, điều chỉnh, ít mở hằng ngày: gom vào nút "Nghiệp vụ khác" ở cuối hàng tab. */
+  more?: string[]
   title: string
   flow: FlowNode[]
   reports: ModuleLink[]
@@ -36,7 +38,7 @@ export const MODULES: AppModule[] = [
     catalogs: [{ label: 'Tài khoản ngân hàng (công ty, đối tượng)', screen: 'companybanks' }, CAT_PARTNERS, CAT_SETUP],
   },
   {
-    key: 'purchase', label: 'Mua hàng', icon: '🛒', screens: ['procurement', 'contracts', 'orders', 'services', 'trade', 'arap', 'einvoice', 'discounts', 'paydiscount'], title: 'NGHIỆP VỤ MUA HÀNG',
+    key: 'purchase', label: 'Mua hàng', icon: '🛒', screens: ['procurement', 'contracts', 'orders', 'services', 'trade', 'arap', 'einvoice', 'discounts', 'paydiscount'], more: ['einvoice', 'discounts', 'paydiscount'], title: 'NGHIỆP VỤ MUA HÀNG',
     flow: [
       { label: 'Cần đặt hàng', icon: '📋', screen: 'procurement' }, { label: 'Hợp đồng mua', icon: '📑', screen: 'contracts' }, { label: 'Đơn mua hàng', icon: '📝', screen: 'orders' }, { label: 'Nhận hàng, kiểm nghiệm, nhập kho', icon: '📦', screen: 'procurement' },
       { label: 'Nghiệm thu dịch vụ', icon: '🧾', screen: 'services' }, { label: 'Hóa đơn mua', icon: '📄', screen: 'trade' }, { label: 'Chấp nhận thanh toán', icon: '✔️', screen: 'procurement' }, { label: 'Thanh toán', icon: '💸', screen: 'procurement' }, { label: 'Công nợ phải trả', icon: '🧮', screen: 'arap' },
@@ -45,7 +47,7 @@ export const MODULES: AppModule[] = [
     catalogs: [{ label: 'Nhà cung cấp', screen: 'catalog' }, { label: 'Vật tư, hàng hóa', screen: 'items' }, CAT_SETUP],
   },
   {
-    key: 'sales', label: 'Bán hàng', icon: '🛍️', screens: ['revenue', 'contracts', 'orders', 'services', 'trade', 'arap', 'einvoice', 'salesapproval', 'discounts', 'paydiscount'], title: 'NGHIỆP VỤ BÁN HÀNG',
+    key: 'sales', label: 'Bán hàng', icon: '🛍️', screens: ['revenue', 'contracts', 'orders', 'services', 'trade', 'arap', 'einvoice', 'salesapproval', 'discounts', 'paydiscount'], more: ['einvoice', 'salesapproval', 'discounts', 'paydiscount'], title: 'NGHIỆP VỤ BÁN HÀNG',
     flow: [
       { label: 'Hợp đồng bán', icon: '📑', screen: 'contracts' }, { label: 'Đơn bán, kiểm tra tín dụng', icon: '📝', screen: 'orders' }, { label: 'Lệnh bán hàng', icon: '📋', screen: 'revenue' }, { label: 'Giao hàng, xuất kho', icon: '🚚', screen: 'revenue' },
       { label: 'Nghiệm thu dịch vụ', icon: '🧾', screen: 'services' }, { label: 'Hóa đơn bán', icon: '📄', screen: 'trade' }, { label: 'Trả hàng, giảm giá (duyệt)', icon: '↩️', screen: 'salesapproval' }, { label: 'Theo dõi phải thu', icon: '🧮', screen: 'arap' }, { label: 'Thu tiền', icon: '💵', screen: 'revenue' }, { label: 'Xóa nợ khó đòi (duyệt)', icon: '🧾', screen: 'salesapproval' },
@@ -96,12 +98,12 @@ export const MODULES: AppModule[] = [
     catalogs: [CAT_SETUP],
   },
   {
-    key: 'ledger', label: 'Tổng hợp', icon: '📚', screens: ['vouchers', 'journal', 'specialjournals', 'mainledger', 'ledger', 'tb', 'reports', 'periods'], title: 'NGHIỆP VỤ KẾ TOÁN TỔNG HỢP',
+    key: 'ledger', label: 'Tổng hợp', icon: '📚', screens: ['vouchers', 'journal', 'specialjournals', 'mainledger', 'ledger', 'tb', 'reports', 'analysis', 'periods'], title: 'NGHIỆP VỤ KẾ TOÁN TỔNG HỢP',
     flow: [
       { label: 'Chứng từ kế toán', icon: '🗂️', screen: 'vouchers' }, { label: 'Sổ Nhật ký chung', icon: '📒', screen: 'journal' }, { label: 'Sổ Cái', icon: '📘', screen: 'mainledger' }, { label: 'Sổ chi tiết', icon: '📚', screen: 'ledger' },
-      { label: 'Cân đối phát sinh', icon: '⚖️', screen: 'tb' }, { label: 'Khóa kỳ, kết chuyển', icon: '🔒', screen: 'periods' }, { label: 'Báo cáo tài chính', icon: '📊', screen: 'reports' },
+      { label: 'Cân đối phát sinh', icon: '⚖️', screen: 'tb' }, { label: 'Khóa kỳ, kết chuyển', icon: '🔒', screen: 'periods' }, { label: 'Báo cáo tài chính', icon: '📊', screen: 'reports' }, { label: 'Phân tích tài chính', icon: '📈', screen: 'analysis' },
     ],
-    reports: [{ label: 'Sổ Nhật ký chung', screen: 'journal' }, { label: 'Sổ Cái', screen: 'mainledger' }, { label: 'Sổ chi tiết tài khoản, sổ quỹ', screen: 'ledger' }, { label: 'Bảng cân đối phát sinh', screen: 'tb' }, { label: 'Báo cáo theo mẫu (Bảng cân đối, kết quả kinh doanh, lưu chuyển tiền tệ)', screen: 'reports' }],
+    reports: [{ label: 'Sổ Nhật ký chung', screen: 'journal' }, { label: 'Sổ Cái', screen: 'mainledger' }, { label: 'Sổ chi tiết tài khoản, sổ quỹ', screen: 'ledger' }, { label: 'Bảng cân đối phát sinh', screen: 'tb' }, { label: 'Báo cáo theo mẫu (Bảng cân đối, kết quả kinh doanh, lưu chuyển tiền tệ)', screen: 'reports' }, { label: 'Các chỉ số phân tích tài chính cơ bản', screen: 'analysis' }],
     catalogs: [{ label: 'Hệ thống tài khoản', screen: 'accounts' }, CAT_SETUP],
   },
   {
@@ -110,27 +112,19 @@ export const MODULES: AppModule[] = [
     reports: [{ label: 'Báo cáo theo mẫu (để in, chốt, nộp)', screen: 'reports' }], catalogs: [],
   },
   {
-    key: 'analysis', label: 'Phân tích tài chính', icon: '📈', screens: ['analysis', 'reports'], title: 'PHÂN TÍCH TÀI CHÍNH',
-    flow: [{ label: 'Cơ cấu tài chính', icon: '🧱', screen: 'analysis' }, { label: 'Khả năng thanh toán', icon: '💧', screen: 'analysis' }, { label: 'Khả năng hoạt động', icon: '🔄', screen: 'analysis' }, { label: 'Khả năng sinh lời', icon: '📈', screen: 'analysis' }, { label: 'Báo cáo tài chính', icon: '📊', screen: 'reports' }],
-    reports: [{ label: 'Các chỉ số phân tích tài chính cơ bản', screen: 'analysis' }, { label: 'Báo cáo theo mẫu (B01, B02, B03)', screen: 'reports' }], catalogs: [],
-  },
-  {
-    key: 'opening', label: 'Số dư ban đầu', icon: '📥', screens: ['opening'], title: 'NHẬP SỐ DƯ BAN ĐẦU',
-    flow: [{ label: 'Hệ thống tài khoản', icon: '📒', screen: 'opening' }, { label: 'Đối tượng, vật tư', icon: '👤', screen: 'opening' }, { label: 'Số dư tài khoản, công nợ', icon: '⚖️', screen: 'opening' }, { label: 'Tồn kho đầu kỳ', icon: '🏬', screen: 'opening' }, { label: 'TSCĐ, CCDC đầu kỳ', icon: '🏗️', screen: 'opening' }],
-    reports: [{ label: 'Cân đối phát sinh sau khi nhập', screen: 'tb' }], catalogs: [],
-  },
-  {
     key: 'catalogs', label: 'Danh mục', icon: '🗃️', screens: ['accounts', 'catalog', 'items', 'companybanks', 'groups', 'import'], title: 'DANH MỤC',
     flow: [{ label: 'Hệ thống tài khoản', icon: '📒', screen: 'accounts' }, { label: 'Khách hàng, nhà cung cấp, nhân viên', icon: '👤', screen: 'catalog' }, { label: 'Kho, vật tư, dịch vụ', icon: '🏬', screen: 'items' }, { label: 'Tài khoản ngân hàng', icon: '🏦', screen: 'companybanks' }, { label: 'Nhóm danh mục', icon: '🗂️', screen: 'groups' }, { label: 'Nhập từ Excel/CSV', icon: '📥', screen: 'import' }],
     reports: [{ label: 'Báo cáo theo nhóm danh mục', screen: 'groups' }],
     catalogs: [],
   },
   {
-    key: 'system', label: 'Hệ thống', icon: '⚙️', screens: ['setup', 'admin'], title: 'HỆ THỐNG',
-    flow: [{ label: 'Thiết lập công ty', icon: '⚙️', screen: 'setup' }, { label: 'Người dùng, quyền, sao lưu', icon: '🔐', screen: 'admin' }],
-    reports: [{ label: 'Nhật ký kiểm toán', screen: 'admin' }],
+    key: 'system', label: 'Hệ thống', icon: '⚙️', screens: ['setup', 'opening', 'admin'], title: 'HỆ THỐNG',
+    flow: [{ label: 'Thiết lập công ty', icon: '⚙️', screen: 'setup' }, { label: 'Số dư ban đầu', icon: '📥', screen: 'opening' }, { label: 'Người dùng, quyền, sao lưu', icon: '🔐', screen: 'admin' }],
+    reports: [{ label: 'Nhật ký kiểm toán', screen: 'admin' }, { label: 'Cân đối phát sinh sau khi nhập số dư', screen: 'tb' }],
     catalogs: [],
   },
 ]
 
+/** Hàng tab của phân hệ: màn hiện thẳng và màn nằm trong nút "Nghiệp vụ khác". */
+export const splitTabs = (m: Pick<AppModule, 'screens' | 'more'>) => ({ main: m.screens.filter(s => !m.more?.includes(s)), more: m.screens.filter(s => m.more?.includes(s)) })
 export const moduleOfScreen = (screen: string) => MODULES.find(m => m.screens.includes(screen))

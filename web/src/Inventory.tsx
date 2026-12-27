@@ -33,6 +33,7 @@ import { PasteLines } from './PasteLines'
 import { applyCount, type CountRow } from './stockcount'
 import { confirmStockNotDuplicate } from './suspects'
 import type { PasteColumn } from './pastetable'
+import { showsDryness } from './dryness'
 
 interface Warehouse { id: string; code: string; name: string; policies: { method: string; effectiveFrom: string }[] }
 interface Item { id: string; code: string; name: string; unit: string; tracksDryness?: boolean; altUnit?: string | null; altFactor?: string | null }
@@ -60,10 +61,12 @@ export function InventoryView() {
   useEffect(() => {
     Promise.all([countStockDocs({ status: 'Draft' }), countStockDocs({ status: 'Posted' }), get<unknown[]>('/measurements/pending').catch(() => [])]).then(([draft, posted, p]) => setCounts({ draft, posted, pending: p.length })).catch(() => undefined)
   }, [tab])
+  const { items } = useStockCatalog()
   const tabs = { docs: 'Phiếu kho', count: 'Kiểm kê', summary: 'Nhập – xuất – tồn', card: 'Thẻ kho', costing: 'Tính giá cuối tháng', landed: 'Chi phí mua', bdmt: 'MT / BDMT', reserve: 'Giữ hàng' } as const
   // Báo cáo có giá trị và tính giá chỉ hiện với người xem được báo cáo; thủ kho làm phiếu, kiểm kê, đo và giữ hàng.
   const report = usePermission('report.view'), voucher = usePermission('voucher.view')
-  const shown = (Object.keys(tabs) as (keyof typeof tabs)[]).filter(k => k === 'summary' || k === 'card' ? report : k === 'costing' || k === 'landed' ? voucher : true)
+  const bdmt = showsDryness(items, tab === 'bdmt', counts.pending)
+  const shown = (Object.keys(tabs) as (keyof typeof tabs)[]).filter(k => k === 'summary' || k === 'card' ? report : k === 'costing' || k === 'landed' ? voucher : k !== 'bdmt' || bdmt)
   return (
     <>
       <div className="toolbar">
@@ -75,7 +78,7 @@ export function InventoryView() {
         { label: `Ghi sổ: sổ kho + Nhật ký (${who()} ghi sổ)`, journal: true, count: `${counts.posted} phiếu đã ghi sổ` },
         { label: 'Tính giá xuất cuối tháng (kho bình quân tháng)', journal: true, count: 'tab Tính giá cuối tháng' },
         { label: 'Kiểm kê định kỳ, đối chiếu sổ', journal: false, count: 'tab Kiểm kê' },
-        { label: 'MT / BDMT (hàng theo dõi độ khô)', journal: false, count: `${counts.pending} dòng chờ kết quả đo` },
+        ...(bdmt ? [{ label: 'MT / BDMT (hàng theo dõi độ khô)', journal: false, count: `${counts.pending} dòng chờ kết quả đo` }] : []),
       ]} />
       {tab === 'docs' && <StockDocs initialType={intent?.stockType} />}
       {tab === 'count' && <StockCount />}

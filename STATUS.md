@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Ô tìm tài khoản, đối tượng; thanh bên và hàng tab gọn — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chọn tài khoản, khách hàng, nhà cung cấp bằng cách gõ mã hoặc tên không dấu; thanh bên còn 14 mục; các tab ít mở của Mua hàng, Bán hàng gom vào nút Nghiệp vụ khác; tab MT / BDMT chỉ hiện khi có hàng đo độ khô; đổi mật khẩu ngay ở thanh bên. Chỉ đổi giao diện, không migration, không đổi API. 337/337 frontend, lint 0, E2E 173/173. Chưa chạy test máy chủ vì không sửa mã máy chủ. Chi tiết `docs/audit/2026-12-27-selects-and-layout.md`.
+
 ## Ô tìm chức năng Ctrl+K — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — gõ tên hoặc chữ viết tắt để mở thẳng màn, tab, mẫu báo cáo, mục thiết lập; lọc theo quyền; nhớ 6 mục gần nhất theo công ty; hỏi trước khi rời form đang nhập dở. Chỉ đổi giao diện, không migration. Sau khi hòa `main` có PR 147: 332/332 frontend, lint 0, E2E 166/166; gói `index` thêm 3,4 kB. Chưa chạy lại test máy chủ vì không sửa mã máy chủ. Chi tiết `docs/audit/2026-12-27-global-search.md`.

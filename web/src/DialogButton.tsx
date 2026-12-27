@@ -17,5 +17,7 @@ function DialogButton({ label, className, load }: { label: string; className?: s
 
 const appearance = () => import('./Appearance').then(m => m.AppearanceDialog)
 const printPrefs = () => import('./PrintPrefs').then(m => m.PrintPrefs)
+const password = () => import('./OwnPassword').then(m => m.PasswordDialog)
 export const AppearanceButton = ({ className }: { className?: string }) => <DialogButton label="Giao diện" className={className} load={appearance} />
 export const PrintPrefsButton = () => <DialogButton label="Tùy chọn in" load={printPrefs} />
+export const PasswordButton = () => <DialogButton label="Đổi mật khẩu của tôi" load={password} />

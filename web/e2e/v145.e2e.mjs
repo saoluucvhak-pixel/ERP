@@ -21,7 +21,7 @@ test('Thanh bên có Danh mục và Hệ thống riêng; từng danh mục là m
   await page.getByRole('tab', { name: 'Hệ thống tài khoản' }).click(); await page.locator('tbody tr').first().waitFor()
   await shot(page, 'danh-muc-tai-khoan')
   await side('Hệ thống').click()
-  assert.deepEqual(await tabs(), ['Quy trình', 'Thiết lập', 'Quản trị'])
+  assert.deepEqual(await tabs(), ['Quy trình', 'Thiết lập', 'Số dư ban đầu', 'Quản trị'])
   await page.getByRole('tab', { name: 'Thiết lập' }).click()
   await page.locator('tr[data-step=stock]').waitFor()
   assert.deepEqual(await page.locator('main .toolbar:has(> h2) > button').allTextContents(), ['Thiết lập ban đầu', 'Hạch toán tự động', 'Vai trò tài khoản', 'Năm tài chính', 'Chế độ kế toán', 'Quy trình duyệt', 'Bộ mã chứng từ', 'Mẫu in'])

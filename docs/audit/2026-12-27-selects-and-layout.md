@@ -1,0 +1,51 @@
+# Ô tìm tài khoản, đối tượng và bố cục gọn — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION`. Chỉ đổi giao diện: không migration, không đổi API, định khoản, khóa kỳ, phân quyền. Nền: `main` tại `18f7dab`.
+
+## 1. Chọn tài khoản, đối tượng
+
+- `AccountSelect`, `PartnerSelect` (`web/src/common.tsx`) dựng trên `ItemSelect`: gõ mã hoặc tên không dấu, mũi tên chọn dòng, `Enter` hoặc `Tab` nhận dòng, `Esc` bỏ phần đang gõ. Rời ô khi chữ gõ chưa khớp đúng một mục thì ô về trống. Các màn gọi giữ nguyên cách gọi.
+- Tài khoản hoặc đối tượng đang giữ trên chứng từ vẫn hiện dù đã ngừng dùng. Trước đây ô hiện trống trong khi chứng từ vẫn giữ giá trị đó.
+- Bốn chỗ còn viết danh sách riêng: ba chỗ đã chuyển (Sổ Cái, dung sai đối chiếu theo nhà cung cấp, tài khoản trung gian khi nhập tồn kho). Danh sách nhà cung cấp ở Cần đặt hàng giữ nguyên vì phải hiện nhà cung cấp chưa duyệt kèm lý do không chọn được.
+
+Hai lỗi phát hiện và sửa cùng lúc, có từ trước ở ô chọn vật tư:
+
+- Danh mục trên 50 dòng, mục đang chọn nằm ngoài phần hiện được: mở ô rồi bấm `Tab` thì mất lựa chọn. Nay mục đang chọn luôn có trong danh sách và là dòng sáng.
+- Trong hộp thoại, `Enter` để nhận dòng cũng bấm luôn nút Lưu. Nay `Enter` ở ô chọn chỉ nhận dòng.
+
+## 2. Bố cục
+
+| Chỗ | Trước | Sau |
+|---|---|---|
+| Thanh bên | 16 mục | 14 mục |
+| Phân tích tài chính | Phân hệ riêng | Tab của Tổng hợp |
+| Số dư ban đầu | Phân hệ riêng | Tab của Hệ thống; Thiết lập ban đầu vẫn có nút mở |
+| Đổi mật khẩu của tôi | Trong Quản trị | Thêm nút ở chân thanh bên, có ô nhập lại mật khẩu mới |
+| Tab Mua hàng | 10 tab | 7 tab và nút Nghiệp vụ khác (3 mục) |
+| Tab Bán hàng | 11 tab | 7 tab và nút Nghiệp vụ khác (4 mục) |
+| Kho, tab MT / BDMT | Luôn hiện | Hiện khi có vật tư đo độ khô hoặc còn dòng chờ đo; `Ctrl+K` vẫn mở được |
+
+- Yêu cầu ghi "14 → 12 mục". Thanh bên thực có 16 mục (tính cả Tổng quan và Quản lý chu trình), bỏ hai mục còn 14.
+- Nút Nghiệp vụ khác hiện tên màn đang mở. Mọi cách chuyển màn đều hỏi trước khi bỏ nội dung nhập dở.
+- Số việc chờ trên nút là tổng của các mục bên trong. Máy chủ hiện chưa đếm việc chờ cho bốn màn này (`HomeService.WorkQueueAsync`), nên số chưa hiện ra khi dùng thật. Muốn có số phải bổ sung ở máy chủ; đợt này không đổi API.
+- Màn Quản trị vẫn giữ khối đổi mật khẩu, vì quản trị hệ thống dùng khi chưa vào công ty nào.
+
+## 3. Đồng bộ Ctrl+K
+
+Chỉ mục trỏ theo màn nên lấy đúng phân hệ mới; thêm từ khóa cho nhãn mới. "Việc cần làm" có thêm ô Phân tích tài chính và Số dư ban đầu. Test đối chiếu chỉ mục với phân hệ, tab, báo cáo vẫn đạt.
+
+## 4. Kiểm tra
+
+| Phép kiểm tra | Kết quả |
+|---|---|
+| `npm test` | 337/337 đạt (trước đợt này 332) |
+| `npm run lint` | 0 lỗi, 0 cảnh báo |
+| `npm run build` | Đạt. Gói lớn nhất 217,9 kB, dưới ngưỡng 500 kB |
+| Gói `index` | 111,8 kB lên 119,8 kB (nén 37,6 kB) |
+| E2E, chia ba phần chạy song song | 173/173 đạt (trước đợt này 166, thêm 7 ca ở `v151.e2e.mjs`) |
+
+- Gói `index` tăng 8 kB, chủ yếu vì ô tìm nằm trong `common.tsx`, tệp được tải ngay từ đầu.
+- Các ca E2E cũ chuyển sang gõ tìm rồi chọn (`pick`, `picked`, `openTab` trong `e2e/lib.mjs`); không bỏ ca nào, không nới kiểm tra số liệu. `v145` đổi danh sách tab của Hệ thống theo bố cục mới.
+- Lần chạy E2E đầy đủ đầu tiên có ba ca hỏng, đều do kịch bản còn theo giao diện cũ hoặc thiếu mã đối tượng; sửa xong chạy lại toàn bộ.
+- Chưa chạy test máy chủ tại chỗ vì không sửa mã máy chủ. Chưa thử trên dữ liệu thật.
+- Bảng nhập dòng chứng từ ở màn 1280 vẫn phải cuộn ngang khi có cột Mã LCTT.

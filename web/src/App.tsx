@@ -1,11 +1,12 @@
 import { setDistinctApprover, useDistinctApprover } from './approval'
-import { AppearanceButton, PrintPrefsButton } from './DialogButton'
+import { AppearanceButton, PasswordButton, PrintPrefsButton } from './DialogButton'
 import { AskHost } from './AskHost'
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { get, post, session, setForbiddenHandler, setSessionExpiredHandler } from './api'
 import { askConfirm } from './ask'
 import { FlowTab } from './Modules'
-import { MODULES, moduleOfScreen } from './appmodules'
+import { MODULES, moduleOfScreen, splitTabs } from './appmodules'
+import { TabMenu } from './TabMenu'
 import { SETUP_CATALOGS } from './setupsteps'
 import { QuickAdd } from './QuickAdd'
 import { GlobalSearch } from './GlobalSearch'
@@ -123,7 +124,7 @@ const SCREENS = [
   { key: 'datainvoices', label: 'Dữ liệu hóa đơn GTGT', el: () => <DataTableView key="datainvoices" name="datainvoices" /> },
   { key: 'dataassets', label: 'Dữ liệu tài sản', el: () => <DataTableView key="dataassets" name="dataassets" /> },
   { key: 'dataforms', label: 'Dữ liệu báo cáo tài chính', el: () => <DataTableView key="dataforms" name="dataforms" /> },
-  { key: 'analysis', label: 'Các chỉ số phân tích', el: () => <AnalysisView /> },
+  { key: 'analysis', label: 'Phân tích tài chính', el: () => <AnalysisView /> },
 ] as const
 /** Màn hình "Việc cần làm" giữ nguyên: ô theo chu trình, mỗi ô một màn hình; bấm ô mở đúng tab trong phân hệ tương ứng. */
 const LAUNCHER = [
@@ -162,6 +163,7 @@ const LAUNCHER = [
   { key: 'ledger', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ chi tiết / Sổ quỹ' },
   { key: 'tb', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Cân đối phát sinh' },
   { key: 'reports', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Báo cáo theo mẫu' },
+  { key: 'analysis', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Phân tích tài chính' },
   { key: 'dataentries', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu bút toán' },
   { key: 'dataaccounts', group: 'Bảng dữ liệu báo cáo', label: 'Số dư, phát sinh tài khoản' },
   { key: 'datapartners', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu công nợ' },
@@ -176,6 +178,7 @@ const LAUNCHER = [
   { key: 'companybanks', group: 'Danh mục', label: 'Tài khoản ngân hàng' },
   { key: 'import', group: 'Danh mục', label: 'Nhập từ Excel/CSV' },
   { key: 'setup', group: 'Hệ thống', label: 'Thiết lập' },
+  { key: 'opening', group: 'Hệ thống', label: 'Số dư ban đầu' },
   { key: 'periods', group: 'Hệ thống', label: 'Kỳ kế toán' },
   { key: 'admin', group: 'Hệ thống', label: 'Quản trị' },
 ] as const
@@ -355,6 +358,8 @@ export default function App() {
   const moduleCount = (m: (typeof MODULES)[number]) => m.screens.reduce((n, k) => n + (work[workKey(m.key, k)] ?? 0), 0)
   const screenEl = (key: string) => can(key) ? SCREENS.find(s => s.key === key)?.el()
     : <div className="msg error" role="alert">Bạn không có quyền mở màn {SCREEN_LABELS[key]} tại công ty này. Cần dùng thì báo quản trị hệ thống.</div>
+  const tabs = splitTabs(module)
+  const openTab = async (key: string) => { if (await confirmLeave()) setTab(key) }
   const openModule = async (key: string) => { if (!await confirmLeave()) return; setModuleKey(key); setTab('flow') }
   return (
     <div className="shell">
@@ -367,14 +372,17 @@ export default function App() {
           <span className="nav-icon" aria-hidden>{m.icon}</span>{m.label}{moduleCount(m) > 0 && <span className="nav-count" aria-label={`${moduleCount(m)} việc đang chờ`}>{moduleCount(m)}</span>}</button>)}
         <AppearanceButton />
         <PrintPrefsButton />
+        <PasswordButton />
         <button onClick={switchCompany}>Đổi công ty</button>
         <button onClick={logout}>Đăng xuất</button>
       </nav>
       <div className="content">
-        {module.screens.length > 0 && <div className="module-tabs" role="tablist" aria-label={module.label}>
-          <button role="tab" aria-selected={tab === 'flow'} className={tab === 'flow' ? 'active' : ''} onClick={async () => { if (await confirmLeave()) setTab('flow') }}>Quy trình</button>
-          {module.screens.map(k => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={async () => { if (await confirmLeave()) setTab(k) }}>
+        {module.screens.length > 0 && <div className="module-tabs"><div className="tab-row" role="tablist" aria-label={module.label}>
+          <button role="tab" aria-selected={tab === 'flow'} className={tab === 'flow' ? 'active' : ''} onClick={() => openTab('flow')}>Quy trình</button>
+          {tabs.main.map(k => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => openTab(k)}>
             {tabLabel(module.key, k)}{work[workKey(module.key, k)] ? <span className="nav-count">{work[workKey(module.key, k)]}</span> : null}</button>)}
+          </div>
+          {tabs.more.length > 0 && <TabMenu key={module.key} label="Nghiệp vụ khác" current={tab} onPick={openTab} items={tabs.more.map(k => ({ key: k, label: tabLabel(module.key, k), count: work[workKey(module.key, k)] ?? 0 }))} />}
         </div>}
         <main className="main" key={company.id + module.key + tab + ':' + navSeq}>
           <AskHost />

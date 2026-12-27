@@ -9,6 +9,7 @@ import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { usePermission } from './perms'
 import { RolesEditor } from './Roles'
+import { OwnPassword } from './OwnPassword'
 import { LoginSettings, type AccessInfo } from './LoginSettings'
 
 interface Me { id: string; userName: string; fullName: string; isSystemAdmin: boolean }
@@ -37,25 +38,6 @@ export function AdminView() {
       {me?.isSystemAdmin && <Backups />}
       {audit && <AuditLog />}
     </>
-  )
-}
-
-function OwnPassword() {
-  const [cur, setCur] = useState('')
-  const [next, setNext] = useState('')
-  const [done, setDone] = useState(false)
-  const { busy, error, run } = useAction()
-  return (
-    <section className="panel" data-section="password">
-      <h3>Đổi mật khẩu của tôi</h3>
-      <ErrorBox error={error} />
-      {done && !error && <div className="msg ok">Đã đổi mật khẩu; các phiên đăng nhập khác của bạn đã bị đóng.</div>}
-      <div className="form-row">
-        <label>Mật khẩu hiện tại <input type="password" autoComplete="current-password" value={cur} onChange={e => setCur(e.target.value)} /></label>
-        <label>Mật khẩu mới <input type="password" autoComplete="new-password" value={next} onChange={e => setNext(e.target.value)} /></label>
-        <button disabled={busy || !cur || !next} onClick={() => run(async () => { setDone(false); await post('/me/password', { currentPassword: cur, newPassword: next }); setCur(''); setNext(''); setDone(true) })}>Đổi mật khẩu</button>
-      </div>
-    </section>
   )
 }
 

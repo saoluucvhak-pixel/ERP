@@ -3,8 +3,9 @@ import assert from 'node:assert/strict'
 import { cleanTyped, moneyOnBlur, optionalDays, parseMoney, parseSignedMoney, parseWholeNumber, subMoney } from './money.ts'
 import { readCell, readPaste, type PasteColumn } from './pastetable.ts'
 import { draftTotals, lineAmount, quantitiesText, totalsNote } from './linetotals.ts'
-import { itemLabel, searchItems, settled, step, type SearchItem } from './itemsearch.ts'
+import { itemLabel, openRows, searchItems, settled, step, type SearchItem } from './itemsearch.ts'
 import { isSaveKey, shortcutOf } from './shortcuts.ts'
+import { showsDryness } from './dryness.ts'
 import { readCitField } from './citfields.ts'
 
 const NBSP = '\u00a0', MINUS = '\u2212'
@@ -131,4 +132,19 @@ test('phụ lục thuế: ô tiền nói rõ vì sao từ chối', () => {
   assert.deepEqual(readCitField(['r', 'Thuế suất', 'rate'], '8,5'), { value: '8.5' })
   assert.deepEqual(readCitField(['y', 'Năm', 'year'], '2026'), { value: 2026 })
   assert.match(readCitField(['y', 'Năm', 'year'], '20,5').error!, /số nguyên/)
+})
+
+test('mở danh sách khi chưa gõ: mục đang chọn luôn có mặt, kể cả nằm ngoài 50 dòng đầu', () => {
+  const many = Array.from({ length: 120 }, (_, n) => ({ id: `t${n}`, code: `${1000 + n}`, name: `Tài khoản ${n}` }))
+  const far = openRows(many, '', 't100')
+  assert.equal(far.hits[0].id, 't100'); assert.equal(far.hits.length, 51); assert.equal(far.more, 69)
+  assert.deepEqual(openRows(many, '', 't3'), searchItems(many, ''))
+  assert.deepEqual(openRows(many, '', ''), searchItems(many, ''))
+  assert.deepEqual(openRows(many, '1005', 't100').hits.map(i => i.id), ['t5'], 'đang gõ thì chỉ hiện mục khớp')
+})
+
+test('tab MT / BDMT chỉ hiện khi có vật tư đo độ khô, còn dòng chờ đo, hoặc đang mở thẳng', () => {
+  assert.equal(showsDryness([{ tracksDryness: false }, {}], false, 0), false)
+  assert.equal(showsDryness([{}, { tracksDryness: true }], false, 0), true)
+  assert.equal(showsDryness([], false, 2), true); assert.equal(showsDryness([], true, 0), true)
 })

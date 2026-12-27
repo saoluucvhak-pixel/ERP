@@ -1,5 +1,7 @@
 import { navStore } from './nav'
 import { useAction } from './hooks'
+import { choices } from './active'
+import { ItemSelect } from './ItemSelect'
 import { PRODUCT_NAME } from './brand'
 import { confirmDiscard } from './unsaved'
 import { Component, createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -190,7 +192,8 @@ export function Modal({ title, onClose, children, footer, busy, onSubmit, quick,
       if ([...document.querySelectorAll('.modal')].at(-1) !== box) return   // hộp khác đang nằm trên: chỉ hộp trên cùng nhận phím
       if (e.key === 'Escape') { e.preventDefault(); dismiss.current(); return }
       const t = e.target as HTMLInputElement
-      if (e.key === 'Enter' && t.tagName === 'INPUT' && t.type !== 'checkbox' && box.contains(t) && !latest.current.busy && latest.current.onSubmit) {
+      // Ô chọn có tìm: Enter là nhận dòng đang sáng, không phải lưu hộp.
+      if (e.key === 'Enter' && t.tagName === 'INPUT' && t.type !== 'checkbox' && t.getAttribute('role') !== 'combobox' && box.contains(t) && !latest.current.busy && latest.current.onSubmit) {
         e.preventDefault(); latest.current.onSubmit()
       }
       if (e.key !== 'Tab') return
@@ -289,23 +292,15 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
   }
 }
 
-export function AccountSelect({ accounts, value, onChange, filter, ariaLabel }:
-  { accounts: Account[]; value: string; onChange: (id: string) => void; filter?: (a: Account) => boolean; ariaLabel?: string }) {
-  return (
-    <select value={value} onChange={e => onChange(e.target.value)} aria-label={ariaLabel}>
-      <option value="">— chọn —</option>
-      {accounts.filter(a => a.isPostable && a.isActive && (!filter || filter(a))).map(a =>
-        <option key={a.id} value={a.id}>{a.code} – {a.name}</option>)}
-    </select>
-  )
+/** Chọn tài khoản ghi sổ được: gõ số hiệu hoặc tên để tìm. Tài khoản đang giữ trên chứng từ vẫn hiện dù đã ngừng dùng hoặc không còn hợp điều kiện lọc. */
+export function AccountSelect({ accounts, value, onChange, filter, ariaLabel, disabled }:
+  { accounts: Account[]; value: string; onChange: (id: string) => void; filter?: (a: Account) => boolean; ariaLabel?: string; disabled?: boolean }) {
+  return <ItemSelect items={accounts.filter(a => a.id === value || a.isPostable && a.isActive && (!filter || filter(a)))} value={value} onChange={onChange} ariaLabel={ariaLabel} disabled={disabled} />
 }
 
-export function PartnerSelect({ partners, value, onChange }: { partners: Partner[]; value: string; onChange: (id: string) => void }) {
-  return (
-    <select value={value} onChange={e => onChange(e.target.value)} aria-label="Đối tượng">
-      <option value="">—</option>
-      {partners.filter(p => p.isActive).map(p => <option key={p.id} value={p.id}>{p.code} – {p.name}</option>)}
-    </select>
-  )
+/** Chọn đối tượng: gõ mã hoặc tên để tìm; đối tượng đang giữ trên chứng từ vẫn hiện dù đã ngừng dùng. */
+export function PartnerSelect({ partners, value, onChange, ariaLabel = 'Đối tượng', disabled }:
+  { partners: (Pick<Partner, 'id' | 'code' | 'name'> & { isActive?: boolean })[]; value: string; onChange: (id: string) => void; ariaLabel?: string; disabled?: boolean }) {
+  return <ItemSelect items={choices(partners, value)} value={value} onChange={onChange} ariaLabel={ariaLabel} disabled={disabled} empty="—" />
 }
 
