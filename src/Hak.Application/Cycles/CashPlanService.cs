@@ -60,8 +60,15 @@ public sealed class CashPlanService(HakDbContext db, LedgerQueryService ledger, 
             used[currency] = r;
             return MoneyMath.Convert(foreign, receivable ? r.ReceivableRate : r.PayableRate, dp) + functionalPart;
         }
-        var inflow = (await sales.ReceivableQueueAsync(ctx, asOf)).Select(r => (Due: r.DueDate, Open: Convert(r.Currency, r.OpenForeign ?? 0, r.OpenFunctionalPart, r.Open, true), r.Currency, Foreign: r.OpenForeign ?? 0)).ToList();
-        var outflow = (await payables.PayableQueueAsync(ctx, asOf)).Select(r => (Row: r, Open: Convert(r.Currency, r.OpenForeign ?? 0, r.OpenFunctionalPart, r.Open, false)))
+        // Công ty mới chưa chọn tài khoản phải thu, phải trả thì chưa có hóa đơn nào đã ghi sổ: vẫn lập kế hoạch từ tiền hiện có và nợ vay, kèm lời nhắc.
+        var missing = new List<string>();
+        async Task<IReadOnlyList<T>> Queue<T>(Func<Task<IReadOnlyList<T>>> load, string what)
+        {
+            try { return await load(); }
+            catch (DomainException e) when (e.Code == ErrorCodes.RuleRoleUnmapped) { missing.Add($"Chưa tính {what}: chọn tài khoản ở Thiết lập, tab Vai trò tài khoản."); return []; }
+        }
+        var inflow = (await Queue(async () => await sales.ReceivableQueueAsync(ctx, asOf), "tiền phải thu của khách hàng")).Select(r => (Due: r.DueDate, Open: Convert(r.Currency, r.OpenForeign ?? 0, r.OpenFunctionalPart, r.Open, true), r.Currency, Foreign: r.OpenForeign ?? 0)).ToList();
+        var outflow = (await Queue(async () => await payables.PayableQueueAsync(ctx, asOf), "tiền phải trả nhà cung cấp")).Select(r => (Row: r, Open: Convert(r.Currency, r.OpenForeign ?? 0, r.OpenFunctionalPart, r.Open, false)))
             .Select(x => (Due: x.Row.DueDate, x.Open, x.Row.Currency, Foreign: x.Row.OpenForeign ?? 0,
                 Accepted: x.Row.Stage == PaymentAcceptanceService.Stages.NotAccepted ? 0 : x.Row.Currency is null ? Math.Min(x.Row.AcceptedAmount ?? x.Open, x.Open) : x.Open)).ToList();
         // Lịch trả nợ vay (gốc còn phải trả + lãi kỳ) là chi dự kiến đã có hạn cố định, coi như đã cam kết.
@@ -69,7 +76,7 @@ public sealed class CashPlanService(HakDbContext db, LedgerQueryService ledger, 
             .Select(r => r.Currency is not null && rates.ContainsKey(r.Currency) ? r with { Functional = Convert(r.Currency, r.Total, 0, 0, false) } : r).ToList();
         outflow.AddRange(repayments.Where(r => r.Functional is not null).Select(r => (Due: (DateOnly?)r.DueDate, Open: r.Functional!.Value, r.Currency, Foreign: r.Currency is null ? 0 : r.Total, Accepted: r.Functional!.Value)));
         var notes = repayments.Where(r => r.Functional is null).GroupBy(r => (r.LoanCode, r.Currency)).OrderBy(g => g.Key.LoanCode, StringComparer.Ordinal)
-            .Select(g => $"Khế ước {g.Key.LoanCode}: {g.Sum(r => r.Total).Vn(2)} {g.Key.Currency} chưa tính vào chi dự kiến vì chưa giải ngân và chưa có tỷ giá đánh giá lại.").ToList();
+            .Select(g => $"Khế ước {g.Key.LoanCode}: {g.Sum(r => r.Total).Vn(2)} {g.Key.Currency} chưa tính vào chi dự kiến vì chưa giải ngân và chưa có tỷ giá đánh giá lại.").Concat(missing).ToList();
 
         // Buckets: [<= asOf] then consecutive 7-day weeks, then later, then no due date.
         var defs = new List<(string Label, DateOnly? From, DateOnly? To)> { ("Quá hạn / đến hạn hôm nay", null, asOf) };

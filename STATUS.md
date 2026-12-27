@@ -6,6 +6,12 @@
 
 Chi tiết: `docs/audit/2026-12-27-tt99-voucher-forms.md`.
 
+## Rà soát toàn bộ trước phát hành — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — công ty mới chưa khai tài khoản vẫn xem được việc chờ và kế hoạch tiền; ngày sai năm báo rõ lý do; ô vừa gõ không bị xóa khi dữ liệu về muộn; bảng trống và thông báo lỗi dễ đọc hơn. Không migration.
+
+Chi tiết: `docs/audit/2026-12-27-release-review.md`.
+
 ## Tám mẫu sổ chi tiết S35, S36, S37, S51, S52, S61, S62, S63 — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — màn Sổ chi tiết theo mẫu ở Tổng hợp & Tài chính: xem, in, xuất Excel; khai công trình và phân loại chi phí xây dựng; theo dõi thuế GTGT được hoàn, miễn giảm. Phụ lục III đã đủ mẫu sổ, còn mẫu chứng từ Phụ lục I. Migration `Phase51DetailBooks` (SQLite và PostgreSQL), không quyền mới.
