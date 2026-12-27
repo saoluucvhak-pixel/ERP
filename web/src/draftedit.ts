@@ -12,7 +12,7 @@ export interface SavedOrderLine { lineNo: number; itemId: string; quantity: stri
 /** Dòng đơn trên màn hình kèm phần màn hình không có ô nhập (chiết khấu, diễn giải) để không bị mất khi lưu lại. */
 export interface OrderEditLine extends OrderLineDraft { kept?: { itemId: string; discountPercent: string | null; description: string | null } }
 export const orderEditLines = (lines: SavedOrderLine[]): OrderEditLine[] => [...lines].sort((a, b) => a.lineNo - b.lineNo).map(l => ({
-  itemId: l.itemId, qty: formatMoney(l.quantity), basis: l.basis === 'Bdmt' ? 'Bdmt' : 'Quantity', price: formatMoney(l.unitPrice), vat: rate(l.vatRate),
+  itemId: l.itemId, qty: formatMoney(l.quantity), basis: l.basis === 'Bdmt' ? 'Bdmt' : 'Quantity', price: formatMoney(l.unitPrice), vat: rate(l.vatRate), disc: rate(l.discountPercent),
   kept: { itemId: l.itemId, discountPercent: l.discountPercent ?? null, description: l.description ?? null } }))
 /** Đổi sang vật tư khác thì chiết khấu và diễn giải của vật tư cũ không còn đúng. */
 export const keptOf = (l: OrderEditLine) => (l.kept && l.kept.itemId === l.itemId ? { discountPercent: l.kept.discountPercent, description: l.kept.description } : { discountPercent: null, description: null })

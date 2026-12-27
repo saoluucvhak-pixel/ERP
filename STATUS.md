@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Rà soát nhập liệu đợt 1: chống sai số liệu — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — sửa dự thảo hợp đồng lưu được trở lại và giữ đủ loại tiền, tỷ giá, ngày ký, tiền thuế, ghi chú dòng, % mốc; chặn hai người cùng sửa; đơn hàng có ô ngày giao dự kiến, loại tiền, chiết khấu, đơn kế thừa lấy loại tiền của hợp đồng, không giảm giá lần hai; danh mục loại tiền dùng chung; nút ghi nhận hóa đơn bán đã phát hành bên ngoài; nút kiểm tra bộ báo cáo; lối tắt Hợp đồng mua, bán. Không migration, không quyền mới, không đổi hạch toán. Giai đoạn 2, 3 của prompt rà soát chưa làm.
+
+Chi tiết: `docs/audit/2026-12-28-data-entry-review.md`.
+
 ## TSCĐ: sửa chữa theo sổ cái, bảo hiểm, bảo hành, kiểm định, tạm dừng, khấu hao thuế, phân bổ 627, giá thành — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — chi phí sửa chữa theo giá xuất kho và chứng từ gắn kèm, ba hướng xử lý sau sửa chữa (chi phí, đại tu 242 gắn TSCĐ gốc, nâng cấp tăng nguyên giá); bảo hành, đơn bảo hiểm, giấy kiểm định có nhắc hạn; tạm dừng có và không ngừng trích; khấu hao tính thuế TNDN sang [B4]; chặn giá thành khi chưa khấu hao; phân bổ 627 cho nhiều đối tượng; mục đối chiếu `ASSET_REPAIRS`; danh sách TSCĐ 360 độ. Migration `Phase61AssetLifecycle` (SQLite và PostgreSQL, sau `Phase60`), không quyền mới. PR #180, chưa gộp.

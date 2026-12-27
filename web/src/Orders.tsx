@@ -12,7 +12,8 @@ import { reserveText, type ReserveLine } from './reserve'
 import { keptOf, orderEditLines, type Editing, type OrderEditLine, type SavedOrderLine } from './draftedit'
 import { useOpenTarget, useSourceRef } from './opentarget'
 import { useFresh, useResetOnChange } from './fresh'
-import { addTerms, applyTerm, contractProblem, unlinkContract, type ContractTerm, type OrderLineDraft } from './orderLines'
+import { addTerms, applyTerm, contractProblem, contractTermsProblem, orderCurrencyOf, termDiscounted, unlinkContract, type ContractTerm, type OrderLineDraft } from './orderLines'
+import { useCurrencies } from './currencies'
 import { formatDate, formatMoney, optionalRate, parseMoney, today } from './money'
 import { SmartFilter } from './SmartFilter'
 import { ListTail } from './ListTail'
@@ -37,11 +38,11 @@ interface FulfilLine { lineNo: number; itemCode: string; ordered: string; basis:
 interface Fulfil { number: string; status: string; lines: FulfilLine[]; invoices: { invoiceId: string; number: string; invoiceSeries: string; invoiceNo: string; purpose: string; total: string; settled: string; open: string }[] }
 interface SalesCheck { orderId: string; number: string; partnerName: string; creditLimit: string | null; creditCheckApplied: boolean; creditCheckNote: string | null; currentBalance: string; overdueAmount: string
   orderValue: string; balanceAfter: string; exceedsCredit: boolean; anyShortage: boolean; lines: { lineNo: number; itemCode: string; itemName: string; unit: string; ordered: string; onHand: string; shortfall: string }[] }
-interface ContractRef { id: string; code: string; name: string; kind: string; category: 'Quantity' | 'Value' | 'Standard'; partnerId: string; expirationDate: string; status: string; expired: boolean }
+interface ContractRef { id: string; code: string; name: string; kind: string; category: 'Quantity' | 'Value' | 'Standard'; partnerId: string; currency: string; effectiveDate: string; expirationDate: string; status: string; expired: boolean }
 const typed = (l: OrderLineDraft) => !!(l.itemId || l.qty.trim() || l.price.trim())
-const emptyLine = (): OrderLineDraft => ({ itemId: '', qty: '', basis: 'Bdmt', price: '', vat: '' })
+const emptyLine = (): OrderLineDraft => ({ itemId: '', qty: '', basis: 'Bdmt', price: '', vat: '', disc: '' })
 
-/** Loại tiền và ngày giao dự kiến không có ô trên màn này; giữ lại khi sửa đơn đã có. */
+/** Loại tiền để trống là VND (đồng tiền hạch toán); đơn kế thừa hợp đồng lấy loại tiền của hợp đồng. */
 const blankHead = () => ({ partnerId: '', contractNo: '', orderDate: today(), description: '', tolerance: '0', currency: null as string | null, expectedDate: null as string | null })
 
 const STATUS_VI: Record<string, string> = { Draft: 'Nháp', Confirmed: 'Đã xác nhận', Closed: 'Đã đóng', Cancelled: 'Đã hủy' }
@@ -49,6 +50,7 @@ const STATUS_VI: Record<string, string> = { Draft: 'Nháp', Confirmed: 'Đã xá
 /** Đơn mua / đơn bán: kiểm soát số lượng nhận/giao (có dung sai) và theo dõi đơn → phiếu kho → hóa đơn → thanh toán. */
 export function OrdersView() {
   const { partners } = useCatalog()
+  const currencies = useCurrencies()
   const [items, setItems] = useState<Item[]>([])
   // Chiều bán / mua do phân hệ đang mở quyết định (Bán hàng → đơn bán, Mua hàng → đơn mua); hai chu trình không còn lẫn trong một màn.
   const [kind] = useState<'Sales' | 'Purchase'>(() => navStore.kind ?? 'Sales')
@@ -85,7 +87,7 @@ export function OrdersView() {
   /** Gắn / đổi / bỏ hợp đồng: mã và đối tác lấy theo hợp đồng; giá, thuế và lượng của hợp đồng trước bị xóa, phần tự nhập được giữ. */
   const attachContract = useCallback((c: ContractRef | undefined, had: boolean) => {
     setLines(unlinkContract); setContractId(c?.id ?? '')
-    setHead(h => ({ ...h, partnerId: c ? c.partnerId : had ? '' : h.partnerId, contractNo: c ? c.code : had ? '' : h.contractNo }))
+    setHead(h => ({ ...h, partnerId: c ? c.partnerId : had ? '' : h.partnerId, contractNo: c ? c.code : had ? '' : h.contractNo, currency: c ? orderCurrencyOf(c.currency) : h.currency }))
   }, [])
   const pickContract = (id: string) => attachContract(contracts.find(x => x.id === id), !!contractId)
   // Đổi chiều mua/bán: bỏ hợp đồng đang chọn ngay trong lần dựng đó; danh sách của chiều cũ về muộn thì bỏ qua.
@@ -113,8 +115,9 @@ export function OrdersView() {
   const pasteColumns = useMemo<PasteColumn[]>(() => [
     { key: 'item', label: 'Mã vật tư', aliases: ['ma hang', 'vat tu', 'ma'], kind: 'code', codes: items }, { key: 'qty', label: 'Số lượng', aliases: ['sl'], kind: 'quantity' },
     { key: 'price', label: 'Đơn giá', aliases: ['gia'], kind: head.currency ? 'quantity' : 'money' }, { key: 'vat', label: 'Thuế %', aliases: ['thue suat', 'thue', 'vat'], kind: 'rate' }], [items, head.currency])
-  const problem = !contractId ? null : !termsReady ? 'Đang tải điều khoản hợp đồng, vui lòng đợi rồi lưu.' : contract?.category === 'Value' && contractLines.length === 0 ? null
-    : contract?.category === 'Quantity' ? contractProblem(lines, contractLines) : null
+  const problem = !contractId ? null : !termsReady ? 'Đang tải điều khoản hợp đồng, vui lòng đợi rồi lưu.'
+    : (contract && contractTermsProblem(contract, head.currency, head.orderDate, lines, contractLines))
+      ?? (contract?.category === 'Value' && contractLines.length === 0 ? null : contract?.category === 'Quantity' ? contractProblem(lines, contractLines) : null)
   const upd = (i: number, p: Partial<OrderEditLine>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
   const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); await load() })
   const [check, setCheck] = useState<(SalesCheck & { rowVersion: number }) | null>(null)
@@ -148,13 +151,14 @@ export function OrdersView() {
 
   const save = () => run(async () => {
     if (problem) { setError(new Error(problem)); return }
-    const parsed = lines.map(l => ({ ...l, q: parseMoney(l.qty), p: parseMoney(l.price), v: optionalRate(l.vat) }))
+    const parsed = lines.map(l => ({ ...l, q: parseMoney(l.qty), p: parseMoney(l.price), v: optionalRate(l.vat), d: optionalRate(l.disc ?? '', 'Chiết khấu') }))
     if (parsed.some(l => !l.itemId || !l.q || l.p == null)) { setError(new Error('Dòng đơn hàng thiếu vật tư, số lượng hoặc đơn giá.')); return }
+    if (parsed.some(l => l.d != null && Number(l.d) > 100)) { setError(new Error('Chiết khấu dòng đơn từ 0 đến 100%.')); return }
     const item = (id: string) => items.find(i => i.id === id)
     const body = {
       kind, partnerId: head.partnerId, orderDate: head.orderDate, description: head.description, contractNo: head.contractNo || null, contractId: contractId || null,
       overDeliveryTolerancePercent: optionalRate(head.tolerance, 'Dung sai giao vượt') ?? '0', currency: head.currency, expectedDate: head.expectedDate,
-      lines: parsed.map(l => ({ itemId: l.itemId, quantity: l.q, unitPrice: l.p, basis: item(l.itemId)?.tracksDryness ? l.basis : 'Quantity', vatRate: l.v, ...keptOf(l) })),
+      lines: parsed.map(l => ({ itemId: l.itemId, quantity: l.q, unitPrice: l.p, basis: item(l.itemId)?.tracksDryness ? l.basis : 'Quantity', vatRate: l.v, ...keptOf(l), discountPercent: l.d })),
     }
     const was = editing
     if (!await confirmOrderNotDuplicate(body, was?.id)) return
@@ -169,7 +173,7 @@ export function OrdersView() {
   const addLine = () => setLines(ls => [...ls, emptyLine()])
   useFormShortcuts({ save, addLine, close: stop, busy })
   const totals = draftTotals(lines.filter(typed).map(l => { const it = items.find(i => i.id === l.itemId)
-    return { quantity: parseMoney(l.qty), price: parseMoney(l.price), discount: keptOf(l).discountPercent ?? '0', tax: l.vat.trim() ? parseMoney(l.vat) : '0', unit: it?.unit, unpriced: !!it?.tracksDryness && l.basis === 'Bdmt' } }), head.currency && head.currency !== 'JPY' ? 2 : 0)
+    return { quantity: parseMoney(l.qty), price: parseMoney(l.price), discount: l.disc?.trim() ? parseMoney(l.disc) : '0', tax: l.vat.trim() ? parseMoney(l.vat) : '0', unit: it?.unit, unpriced: !!it?.tracksDryness && l.basis === 'Bdmt' } }), head.currency && head.currency !== 'JPY' ? 2 : 0)
   const n = (v: string) => (v === '0' ? '' : formatMoney(v))
   return (
     <>
@@ -191,12 +195,16 @@ export function OrdersView() {
           <label>Số hợp đồng<input value={head.contractNo} readOnly={!!contractId} title={contractId ? 'Lấy theo hợp đồng đã chọn' : undefined} onChange={e => setHead(h => ({ ...h, contractNo: e.target.value }))} /></label>
           <label title="Đơn kế thừa hợp đồng: lấy giá cam kết, trừ lùi số lượng còn lại; bị chặn khi hết hạn hoặc vượt cam kết">Theo hợp đồng<select aria-label="Theo hợp đồng" value={contractId} onChange={e => pickContract(e.target.value)}><option value="">— không —</option>{contractId && !contract && <option value={contractId}>{head.contractNo || 'Hợp đồng của đơn'} (không còn hiệu lực)</option>}{contracts.map(c => <option key={c.id} value={c.id}>{c.code} – {c.name}</option>)}</select></label>
           <label>Ngày đơn<input type="date" value={head.orderDate} onChange={e => setHead(h => ({ ...h, orderDate: e.target.value }))} /></label>
+          <label>Ngày giao dự kiến<input type="date" aria-label="Ngày giao dự kiến" value={head.expectedDate ?? ''} onChange={e => setHead(h => ({ ...h, expectedDate: e.target.value || null }))} /></label>
+          <label title={contractId ? 'Theo loại tiền của hợp đồng' : 'Để VND nếu đơn bằng đồng Việt Nam'}>Loại tiền<select aria-label="Loại tiền của đơn" value={head.currency ?? ''} disabled={!!contractId} onChange={e => setHead(h => ({ ...h, currency: e.target.value || null }))}>
+            <option value="">VND</option>{head.currency && !currencies.some(c => c.code === head.currency) && <option value={head.currency}>{head.currency}</option>}
+            {currencies.filter(c => c.code !== 'VND').map(c => <option key={c.code} value={c.code}>{c.code}</option>)}</select></label>
           <label>Dung sai giao vượt %<QtyInput className="num" size={4} value={head.tolerance} onChange={e => setHead(h => ({ ...h, tolerance: e.target.value }))} /></label>
           <label style={{ flex: 1, minWidth: 200 }}>Diễn giải<input value={head.description} onChange={e => setHead(h => ({ ...h, description: e.target.value }))} /></label>
           <button className="primary" style={{ alignSelf: 'flex-end' }} title="Phím tắt Ctrl+S" disabled={busy} onClick={save}>{editing ? 'Lưu sửa đổi' : 'Lưu đơn nháp'}</button>
         </div>
         <div className="scroll"><table className="grid">
-          <thead><tr><th>#</th><th>Vật tư</th><th className="num">Số lượng (ĐVT chính)</th><th>Giá theo</th><th className="num">Đơn giá</th><th className="num">Thuế %</th><th /></tr></thead>
+          <thead><tr><th>#</th><th>Vật tư</th><th className="num">Số lượng (ĐVT chính)</th><th>Giá theo</th><th className="num">Đơn giá</th><th className="num">Chiết khấu %</th><th className="num">Thuế %</th><th /></tr></thead>
           <tbody>{lines.map((l, i) => (
             <tr key={i}><td>{i + 1}</td>
               <td><ItemSelect ariaLabel="Vật tư" items={contractId ? items.filter(it => contractLines.length === 0 || contractLines.some(c => c.itemId === it.id)) : choices(items, l.itemId)} value={l.itemId}
@@ -205,6 +213,7 @@ export function OrdersView() {
                 {(t => t && <div className="muted">hợp đồng còn {formatMoney(t.remainingQty)} {t.unit}</div>)(contractLines.find(c => c.itemId === l.itemId))}</td>
               <td><select aria-label="Giá theo" value={items.find(it => it.id === l.itemId)?.tracksDryness ? l.basis : 'Quantity'} disabled={!items.find(it => it.id === l.itemId)?.tracksDryness} onChange={e => upd(i, { basis: e.target.value as OrderLineDraft['basis'] })}><option value="Bdmt">BDMT</option><option value="Quantity">Số lượng</option></select></td>
               <td><PriceInput aria-label="Đơn giá" currency={head.currency} value={l.price} onChange={e => upd(i, { price: e.target.value })} /></td>
+              <td>{(t => <QtyInput className="num" aria-label="Chiết khấu" size={4} value={l.disc ?? ''} disabled={termDiscounted(t) && !l.disc?.trim()} title={termDiscounted(t) ? 'Giá hợp đồng đã trừ chiết khấu' : undefined} onChange={e => upd(i, { disc: e.target.value })} />)(contractLines.find(c => c.itemId === l.itemId))}</td>
               <td><QtyInput className="num" aria-label="Thuế suất" size={4} value={l.vat} placeholder="KCT" onChange={e => upd(i, { vat: e.target.value })} /></td>
               <td><button aria-label="Xóa dòng" onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>✕</button></td></tr>))}
           </tbody>
