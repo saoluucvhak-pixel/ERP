@@ -119,6 +119,9 @@ public static class InventoryEndpoints
             if (!find.IsEmpty)
             {
                 var (partners, items) = (await ListPages.PartnersAsync(db, ctx.CompanyId), await ListPages.ItemsAsync(db, ctx.CompanyId));
+                // Giá trị phiếu cần quyền xem chứng từ như màn xem giá trị; báo rõ thay vì lỗi thiếu quyền chung (người chỉ có quyền phiếu kho vẫn tìm theo chữ được).
+                if (find.HasAmount && !ctx.Permissions.Contains(Permissions.VoucherView))
+                    throw new DomainException(ErrorCodes.ValidationFailed, "Tìm theo số tiền cần quyền xem chứng từ (xem giá trị phiếu kho). Bỏ điều kiện số tiền (như >500tr) để tìm theo số phiếu, diễn giải, đối tượng, vật tư.");
                 var amounts = find.HasAmount ? await stock.DocumentAmountsAsync(ctx, q) : [];
                 hits = (await ordered.Select(d => new { d.Id, d.Number, d.Description, d.PartnerId, Items = d.Lines.Select(l => l.ItemId).ToList() }).AsSplitQuery().ToListAsync())
                     .Where(d => find.Matches(d.Number, [d.Description, partners.Text(d.PartnerId), .. d.Items.Select(i => items.Text(i))], amounts.TryGetValue(d.Id, out var v) ? [v] : [])).Select(d => d.Id).ToList();
