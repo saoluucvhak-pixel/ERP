@@ -18,6 +18,8 @@ const MAX_RETRY_AGE = 6 * 24 * 60 * 60 * 1000
 let token: string | null = sessionStorageGet('hak.token')
 let companyId: string | null = sessionStorageGet('hak.company')
 let authOwner: string | null = token ? sessionStorageGet(OWNER_KEY) ?? newIdempotencyKey() : null
+/** Mã người dùng thật (từ /me), khác `authOwner` là mã của từng lần đăng nhập. Dùng để tách dữ liệu nhớ trên máy (bộ lọc) giữa các người dùng. */
+let userId: string | null = token ? sessionStorageGet('hak.user') : null
 if (authOwner) sessionStorageSet(OWNER_KEY, authOwner)
 let reviewRequired = sessionStorageGet(REVIEW_KEY) === '1'
 
@@ -52,11 +54,13 @@ export const session = {
   get token() { return token },
   get companyId() { return companyId },
   get ownerId() { return authOwner },
+  get userId() { return userId },
+  setUser(id: string | null) { userId = id; sessionStorageSet('hak.user', id) },
   setToken(t: string | null) {
     if (t === token) return
     if (uncertainOps.size > 0) requireReview()
-    token = t; authOwner = t ? newIdempotencyKey() : null
-    sessionStorageSet('hak.token', t); sessionStorageSet(OWNER_KEY, authOwner)
+    token = t; authOwner = t ? newIdempotencyKey() : null; userId = null
+    sessionStorageSet('hak.token', t); sessionStorageSet(OWNER_KEY, authOwner); sessionStorageSet('hak.user', null)
     uncertainOps.clear(); inFlightWrites.clear(); activeOps.clear(); sessionStorageSet(PENDING_KEY, null)
     notifyPending()
   },

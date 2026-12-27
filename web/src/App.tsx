@@ -315,7 +315,9 @@ export default function App() {
     if (!token || !companyId) return
     let live = true
     // Hết mọi vai trò ở công ty này thì máy chủ trả 403: coi là không còn quyền nào, khác với lỗi kết nối.
-    get<string[]>('/me/permissions').then(p => { if (live) setPermissions(p) }).catch((e: { status?: number }) => { if (live) setPermissions(e?.status === 403 ? [] : 'error') })
+    // Mã người dùng phải có trước khi vào màn: bộ lọc nhớ trên máy tách theo người dùng và công ty (lỗi 6, 28/12/2026).
+    Promise.all([get<string[]>('/me/permissions'), session.userId ? null : get<{ id: string }>('/me').then(m => session.setUser(m.id))])
+      .then(([p]) => { if (live) setPermissions(p) }).catch((e: { status?: number }) => { if (live) setPermissions(e?.status === 403 ? [] : 'error') })
     return () => { live = false }
   }, [token, companyId, permSeq])
   useEffect(() => {
