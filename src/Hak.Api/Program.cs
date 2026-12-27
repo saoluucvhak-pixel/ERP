@@ -16,7 +16,11 @@ using Hak.Application.Trade;
 using Hak.Data;
 using Hak.Domain.Common;
 
-var builder = WebApplication.CreateBuilder(args);
+// Dịch vụ Windows chạy ở thư mục System32: phải chỉ rõ nơi có appsettings.json và wwwroot. Chạy tay thì giữ nguyên thư mục đang đứng.
+var builder = WindowsServiceSetup.IsService ? WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory }) : WebApplication.CreateBuilder(args);
+builder.Services.AddWindowsService(o => o.ServiceName = WindowsServiceSetup.Name);   // chỉ có tác dụng khi Windows mở như dịch vụ
+builder.Services.AddSingleton<StartupWork>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<StartupWork>());   // đứng trước mọi việc nền khác
 
 // Không khai báo Hak:Environment = mặc định của HakRuntimeOptions (Production, an toàn khi quên cấu hình): chạy HAK.exe trực tiếp trên dữ liệu
 // thật vẫn chặn ghi sổ khi chế độ kế toán chưa xác minh. Development / Test phải bật tường minh (--Hak:Environment=Development, launchSettings, test host).
@@ -31,6 +35,7 @@ if (builder.Configuration["Hak:Environment"] is { Length: > 0 } configuredEnviro
 var dataDir = !string.IsNullOrWhiteSpace(builder.Configuration["Hak:DataRoot"])
     ? Path.Combine(Path.GetFullPath(builder.Configuration["Hak:DataRoot"]!), runtime.Environment)
     : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HAK", runtime.Environment);
+if (WindowsServiceSetup.Run(args, builder.Configuration, dataDir) is { } serviceExit) return serviceExit;
 // Loại cơ sở dữ liệu: khai bằng Hak:Provider hoặc Hak:DatabasePath thì theo đó; không khai thì theo lựa chọn ở Quản trị → Cơ sở dữ liệu (database.json cạnh dữ liệu); chưa chọn thì SQLite.
 var databaseStore = new DatabaseStore(builder.Configuration["Hak:DatabaseSettingsFile"] ?? Path.Combine(dataDir, "database.json"));
 var databaseByConfiguration = builder.Configuration["Hak:Provider"] is { Length: > 0 } || builder.Configuration["Hak:DatabasePath"] is { Length: > 0 };
@@ -55,6 +60,9 @@ var masterKey = runtime.Environment != "Test" || builder.Configuration["Hak:Secr
     ? new MasterKey(SecretProtector.LoadOrCreateKey(builder.Configuration["Hak:SecretKey"], secretKeyFile))
     : MasterKey.None;
 builder.Services.AddSingleton(masterKey);
+if (args.Contains("--database-connection")) return await DatabaseConnection.RunLocalAsync(databaseStore, databaseByConfiguration, masterKey, new SystemClock());
+var recovering = args.Contains("--reset-admin-password");
+if (!recovering && runtime.IsProduction && WindowsServiceSetup.WhyNotByHand(Path.GetDirectoryName(dataDir)!) is { } running) { Console.OutputEncoding = System.Text.Encoding.UTF8; Console.Error.WriteLine(running); return 4; }
 // Mở cho mạng nội bộ hoặc internet: chọn ở Quản trị → Truy cập từ xa (remote-access.json cạnh dữ liệu). Mặc định chỉ máy này.
 var localUrls = builder.Configuration["urls"] ?? "";
 var remote = new RemoteAccess(builder.Configuration["Hak:RemoteAccess:Folder"] ?? dataDir, masterKey, builder.Configuration.GetValue("Hak:RemoteAccess:HttpPort", 80));
@@ -154,10 +162,17 @@ var app = builder.Build();
     }
 }
 
-using (var scope = app.Services.CreateScope())
+async Task PrepareAsync()
 {
+    using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<HakDbContext>();
-    HakDb.Migrate(db);
+    try { HakDb.Migrate(db); }
+    catch (Exception ex) when (usePostgres && (ex as Npgsql.NpgsqlException ?? ex.GetBaseException() as Npgsql.NpgsqlException ?? ex.InnerException as Npgsql.NpgsqlException) is { } pg)
+    {
+        var why = pg is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.InvalidPassword or Npgsql.PostgresErrorCodes.InvalidAuthorizationSpecification }
+            ? "máy chủ từ chối tài khoản hoặc mật khẩu. Nếu mật khẩu PostgreSQL vừa đổi, chạy 'Doi ket noi PostgreSQL.cmd' trên máy này" : "kiểm tra máy chủ PostgreSQL đang chạy, địa chỉ, cổng và tường lửa";
+        throw new InvalidOperationException($"Không mở được {storage}: {why}.", ex);
+    }
     await scope.ServiceProvider.GetRequiredService<SetupService>().EnsureReferenceDataAsync();
     var upgraded = await SecretProtector.UpgradeStoredKeysAsync(db, masterKey);
     if (upgraded > 0) app.Logger.LogInformation("Đã mã hóa {Count} khóa trao đổi đang lưu dạng thường.", upgraded);
@@ -169,24 +184,27 @@ using (var scope = app.Services.CreateScope())
     // SEC-09: neo mọi chuỗi nhật ký tại điểm cuối hiện có (ký bằng khóa chủ); từ đây bản ghi mới đều có khóa.
     var anchors = await scope.ServiceProvider.GetRequiredService<Hak.Application.Audit.AuditService>().EnsureAnchorsAsync();
     if (anchors > 0) app.Logger.LogInformation("Đã neo {Count} chuỗi nhật ký kiểm toán vào khóa chủ.", anchors);
-
-    // Local administrator recovery (docs/08 §8): Hak.Api.exe --reset-admin-password <user>; the password is typed twice, never echoed.
-    var at = Array.IndexOf(args, "--reset-admin-password");
-    if (at >= 0)
-    {
-        Console.OutputEncoding = System.Text.Encoding.UTF8;
-        if (at + 1 >= args.Length || Console.IsInputRedirected) { Console.Error.WriteLine("Dùng: Hak.Api.exe --reset-admin-password <tên đăng nhập> (chạy trong cửa sổ dòng lệnh)."); return 2; }
-        var first = ConsoleSecret.Read("Mật khẩu mới: ");
-        if (first != ConsoleSecret.Read("Nhập lại: ")) { Console.Error.WriteLine("Hai lần nhập không khớp."); return 1; }
-        try
-        {
-            await scope.ServiceProvider.GetRequiredService<SetupService>().RecoverAdminPasswordAsync(args[at + 1], first);
-            Console.WriteLine("Đã đặt lại mật khẩu và mở khóa. Hành động đã ghi vào nhật ký kiểm toán.");
-            return 0;
-        }
-        catch (DomainException ex) { Console.Error.WriteLine($"{ex.Code}: {ex.Message}"); return 1; }
-    }
 }
+
+// Local administrator recovery (docs/08 §8): Hak.Api.exe --reset-admin-password <user>; the password is typed twice, never echoed.
+if (recovering)
+{
+    await PrepareAsync();
+    using var scope = app.Services.CreateScope();
+    var at = Array.IndexOf(args, "--reset-admin-password");
+    Console.OutputEncoding = System.Text.Encoding.UTF8;
+    if (at + 1 >= args.Length || Console.IsInputRedirected) { Console.Error.WriteLine("Dùng: Hak.Api.exe --reset-admin-password <tên đăng nhập> (chạy trong cửa sổ dòng lệnh)."); return 2; }
+    var first = ConsoleSecret.Read("Mật khẩu mới: ");
+    if (first != ConsoleSecret.Read("Nhập lại: ")) { Console.Error.WriteLine("Hai lần nhập không khớp."); return 1; }
+    try
+    {
+        await scope.ServiceProvider.GetRequiredService<SetupService>().RecoverAdminPasswordAsync(args[at + 1], first);
+        Console.WriteLine("Đã đặt lại mật khẩu và mở khóa. Hành động đã ghi vào nhật ký kiểm toán.");
+        return 0;
+    }
+    catch (DomainException ex) { Console.Error.WriteLine($"{ex.Code}: {ex.Message}"); return 1; }
+}
+app.Services.GetRequiredService<StartupWork>().Work = PrepareAsync;
 
 // Đứng trước mọi bước dùng địa chỉ máy khách hoặc giao thức (HSTS, giới hạn đăng nhập, nhật ký).
 if (reverseProxy is not null) app.UseForwardedHeaders(reverseProxy);

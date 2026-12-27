@@ -227,6 +227,8 @@ export const CATALOG: readonly SearchItem[] = [
   setup('sao-luu', 'Sao lưu, khôi phục (AES-256)', 'admin', 'sao lưu; backup; khôi phục; sao lưu aes-256; sao lưu tự động', { intent: { section: 'backup' }, system: true }),
   setup('noi-luu', 'Nơi lưu dữ liệu (SQLite, PostgreSQL)', 'admin', 'cơ sở dữ liệu; csdl; sql; sqlite; postgresql; chuyển dữ liệu; máy chủ dữ liệu', { intent: { section: 'database' }, system: true }),
   setup('truy-cap-xa', 'Truy cập từ xa (mạng nội bộ, internet)', 'admin', 'ip tĩnh; online; làm từ xa; https; chứng chỉ ssl; tên miền; internet; lan; điện thoại', { intent: { section: 'remote' }, system: true }),
+  setup('ket-noi-pg', 'Đổi mật khẩu, thông tin kết nối PostgreSQL', 'admin', 'đổi mật khẩu cơ sở dữ liệu; đổi máy chủ dữ liệu; chuỗi kết nối; connection string', { intent: { section: 'database' }, system: true }),
+  setup('dich-vu', 'Chạy như dịch vụ Windows', 'admin', 'windows service; tự khởi động; tự chạy khi bật máy; chạy nền; máy chủ', { intent: { section: 'remote' }, system: true }),
   setup('nguoi-dung', 'Người dùng, phân quyền', 'admin', 'user; tài khoản đăng nhập; vai trò người dùng; quyền; người dùng, quyền, sao lưu', { intent: { section: 'users' }, system: true }),
   setup('cong-ty', 'Công ty', 'admin', 'thêm công ty; thông tin công ty; mã số thuế công ty', { intent: { section: 'companies' }, system: true }),
   setup('cd-xm', 'Khai báo, xác minh chế độ kế toán', 'admin', 'xác minh chế độ', { intent: { section: 'regimes' }, system: true }),

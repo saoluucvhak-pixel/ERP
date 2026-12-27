@@ -39,29 +39,35 @@ public static class SecretProtector
         if (File.Exists(keyFilePath))
         {
             if (TryParseKey(File.ReadAllText(keyFilePath)) is { } old && old.AsSpan().SequenceEqual(key)) return;
-            File.Move(keyFilePath, $"{keyFilePath}.cu-{DateTime.Now:yyyyMMddHHmmss}");
+            var kept = $"{keyFilePath}.cu-{DateTime.Now:yyyyMMddHHmmss}";
+            File.Move(keyFilePath, kept);
+            WriteKey(keyFilePath, key, sameReadersAs: kept);
+            return;
         }
         WriteKey(keyFilePath, key);
     }
 
-    private static void WriteKey(string keyFilePath, byte[] key)
+    private static void WriteKey(string keyFilePath, byte[] key, string? sameReadersAs = null)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(keyFilePath))!);
         // Quyền "chỉ chủ sở hữu" đặt ngay lúc tạo tệp (không có khoảnh khắc tệp mang quyền thừa hưởng), kể cả khi Hak:SecretKeyFile trỏ vào thư mục dùng chung.
-        using (var file = OperatingSystem.IsWindows() ? CreateOwnerOnlyWindows(keyFilePath)
+        using (var file = OperatingSystem.IsWindows() ? CreateOwnerOnlyWindows(keyFilePath, sameReadersAs)
                    : new FileStream(keyFilePath, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite }))
         using (var writer = new StreamWriter(file))
             writer.Write(Convert.ToBase64String(key));
     }
 
-    /// <summary>Windows: ACL được bảo vệ (không thừa hưởng từ thư mục), chỉ tài khoản đang chạy chương trình có quyền.</summary>
+    /// <summary>
+    /// Windows: ACL được bảo vệ (không thừa hưởng từ thư mục), chỉ tài khoản đang chạy chương trình và tài khoản riêng của dịch vụ Windows đọc được. Thay khóa thì giữ những ai
+    /// đang đọc được khóa cũ: dịch vụ thay khóa mà bỏ người dùng ra thì sau khi gỡ dịch vụ không ai mở được sổ.
+    /// </summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static FileStream CreateOwnerOnlyWindows(string path)
+    private static FileStream CreateOwnerOnlyWindows(string path, string? sameReadersAs)
     {
-        var security = new System.Security.AccessControl.FileSecurity();
+        var security = sameReadersAs is null ? new System.Security.AccessControl.FileSecurity() : new System.Security.AccessControl.FileSecurity(sameReadersAs, System.Security.AccessControl.AccessControlSections.Access);
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(System.Security.Principal.WindowsIdentity.GetCurrent().User!,
-            System.Security.AccessControl.FileSystemRights.FullControl, System.Security.AccessControl.AccessControlType.Allow));
+        foreach (var who in new[] { System.Security.Principal.WindowsIdentity.GetCurrent().User!, new System.Security.Principal.SecurityIdentifier(ServiceIdentity.Sid) })
+            security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(who, System.Security.AccessControl.FileSystemRights.FullControl, System.Security.AccessControl.AccessControlType.Allow));
         return new FileInfo(path).Create(FileMode.CreateNew, System.Security.AccessControl.FileSystemRights.Write, FileShare.None, 4096, FileOptions.None, security);
     }
 

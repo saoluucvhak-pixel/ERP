@@ -31,7 +31,7 @@ public static partial class RemoteAccessEndpoints
             var c = remote.Certificate;
             return Results.Ok(new
             {
-                settings = remote.Settings, url = remote.Settings.PublicUrl, listening = remote.Listening, problem = remote.Problem, httpPort = remote.HttpPort, windows = OperatingSystem.IsWindows(),
+                settings = remote.Settings, url = remote.Settings.PublicUrl, listening = remote.Listening, problem = remote.Problem, httpPort = remote.HttpPort, windows = OperatingSystem.IsWindows(), runMode = WindowsServiceSetup.IsService ? "WindowsService" : "UserSession",
                 machine = Environment.MachineName, addresses = RemoteAccess.LanAddresses(),
                 certificate = c is null ? null : new { names = Names(c), issuer = c.GetNameInfo(X509NameType.SimpleName, forIssuer: true), until = DateOnly.FromDateTime(c.NotAfter), problem = remote.Settings.UsesHttps ? RemoteAccess.CertificateProblem(c, remote.Settings.Address, clock.UtcNow) : null },
                 certificateError = worker.LastError, requesting = worker.Working,
@@ -71,8 +71,7 @@ public static partial class RemoteAccessEndpoints
                 await db.SaveChangesAsync();
                 remote.Save(wanted);   // trong giao dịch: ghi tệp hỏng thì nhật ký cũng không ghi
             });
-            DatabaseEndpoints.StopAfterResponse(http, life);
-            return Results.Ok(new { url = wanted.PublicUrl });
+            return Results.Ok(new { url = wanted.PublicUrl, restarts = DatabaseEndpoints.StopAfterResponse(http, life) });
         });
 
         api.MapPost("/certificate", async (HttpContext http, HakDbContext db, AuditService audit, RemoteAccess remote, IClock clock, CertificateInput r) =>

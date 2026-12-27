@@ -45,3 +45,9 @@ export function base64(bytes: Uint8Array): string {
   for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192))
   return btoa(s)
 }
+
+export type RunMode = 'WindowsService' | 'UserSession'
+export const runModeText = (mode: RunMode) => mode === 'WindowsService' ? 'Dịch vụ Windows, tự chạy khi bật máy' : 'Theo phiên người dùng, chỉ chạy khi có người đăng nhập máy và mở phần mềm'
+
+/** Mở ra internet mà máy khởi động lại lúc vắng người thì từ xa không ai vào được. */
+export const needsService = (mode: RemoteMode, run: RunMode) => mode === 'Internet' && run !== 'WindowsService'
