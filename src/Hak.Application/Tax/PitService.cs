@@ -141,7 +141,7 @@ public sealed class PitService(HakDbContext db, AuditService audit, IClock clock
                               where j.CompanyId == ctx.CompanyId && vouchers.Contains(e.VoucherId) && j.PartnerId != null && j.Side == Side.Credit select new { j.Id, j.LineNo, e.VoucherId, Partner = j.PartnerId!.Value }).AsNoTracking().ToListAsync())
             .GroupBy(x => (x.VoucherId, x.Partner)).Select(g => g.MinBy(x => x.LineNo)!).ToLookup(x => (x.VoucherId, x.Partner), x => x.Id);
         var lineIds = payable.SelectMany(g => g).ToList();
-        var allocations = (await db.SettlementAllocations.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && lineIds.Contains(a.CreditLineId) && a.Origin != SettlementOrigins.Reversal && a.AllocationDate <= to)
+        var allocations = (await db.SettlementAllocations.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && lineIds.Contains(a.CreditLineId) && a.Origin != SettlementOrigins.Reversal && a.Origin != SettlementOrigins.Payroll && a.AllocationDate <= to)
             .Select(a => new { a.CreditLineId, a.Amount, a.AllocationDate, a.VoidedAt, a.VoidEffectiveDate }).ToListAsync()).ToLookup(a => a.CreditLineId);
         var items = await db.PitIncomeItems.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId && i.VoidedAt == null).ToListAsync();
         var exempt = items.Where(i => i.Kind == PitIncomeKind.ExemptInSheet && i.SheetId != null).ToLookup(i => (i.SheetId!.Value, i.EmployeeId));

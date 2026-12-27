@@ -112,13 +112,13 @@ public sealed class SalesReportService(HakDbContext db, SettlementService settle
         var raw = await (from l in db.CommercialInvoiceLines.AsNoTracking()
                          join i in db.CommercialInvoices.AsNoTracking() on l.InvoiceId equals i.Id
                          where i.CompanyId == ctx.CompanyId && i.Kind == InvoiceKind.Sales && i.Status == InvoiceStatus.Posted && i.PostingDate >= fromDate && i.PostingDate <= toDate
-                         select new { i.Id, i.PartnerId, i.PostingDate, i.Purpose, l.ItemId, l.StockQuantity, l.BasisQuantity, l.FunctionalAmount, l.VatAmount, l.StockDocumentId, l.StockLineNo }).ToListAsync();
+                         select new { i.Id, i.PartnerId, i.PostingDate, i.Purpose, l.ItemId, l.StockQuantity, l.BasisQuantity, l.FunctionalAmount, l.AdvanceDifference, l.VatAmount, l.StockDocumentId, l.StockLineNo }).ToListAsync();
         var CostOf = await CostLookupAsync(db, ctx.CompanyId, raw.Where(r => r.StockDocumentId != null).Select(r => r.StockDocumentId!.Value).Distinct().ToList());
         var items = await db.Items.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId).ToDictionaryAsync(x => x.Id);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id);
         var lines = raw.Select(r => { var (c, u) = CostOf(r.StockDocumentId, r.StockLineNo, r.StockQuantity, r.Purpose);
             return (r.Id, r.PartnerId, r.PostingDate, r.ItemId, Qty: Sign(r.Purpose) * (r.Purpose is InvoicePurpose.Normal or InvoicePurpose.Return ? r.StockQuantity ?? (r.StockDocumentId is null && r.ItemId is { } sid && items.TryGetValue(sid, out var si) && si.IsService ? r.BasisQuantity : 0) : 0),
-            Rev: Sign(r.Purpose) * r.FunctionalAmount, Vat: Sign(r.Purpose) * r.VatAmount, Cost: c, Uncosted: u); }).ToList();
+            Rev: Sign(r.Purpose) * (r.FunctionalAmount + (r.AdvanceDifference ?? 0)), Vat: Sign(r.Purpose) * r.VatAmount, Cost: c, Uncosted: u); }).ToList();
 
         static SalesAnalysisRow Row(string key, string name, IEnumerable<(Guid Id, Guid PartnerId, DateOnly PostingDate, Guid? ItemId, decimal Qty, decimal Rev, decimal Vat, decimal Cost, bool Uncosted)> g)
         {

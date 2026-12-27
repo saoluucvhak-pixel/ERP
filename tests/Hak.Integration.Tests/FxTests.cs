@@ -259,7 +259,8 @@ public partial class FxTests
         using var s = h.NewScope();
         await PostAsync(h, s, new(2026, 3, 5), "Bán USD", Usd(h.Acc["AR"], Side.Debit, 100, 24_000, h.Partner["KH01"]), new(h.Acc["REV"], Side.Credit, 2_400_000));
         await PostAsync(h, s, new(2026, 3, 6), "Khách ứng USD", new(h.Acc["EXP"], Side.Debit, 2_400_000), Usd(h.Acc["AR"], Side.Credit, 100, 24_000, h.Partner["KH01"]));
-        await s.Fx.RevalueAsync(h.Approver, new(2026, 3, 31), [UsdRate(24_500, 24_700)], "NH 31/03");
+        var advance = (await s.Fx.PreviewAsync(h.Auditor, new(2026, 3, 31), [])).Rows.Single(r => r.IsAdvance).JournalLineId!.Value;
+        await s.Fx.RevalueAsync(h.Approver, new(2026, 3, 31), [UsdRate(24_500, 24_700)], "NH 31/03", refundable: [new(advance, "Hợp đồng đã hủy, phải trả lại tiền")]);
         var open = await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["AR"], h.Partner["KH01"], new(2026, 3, 31));
         Assert.Equal(2_450_000m, open.Single(i => i.Side == Side.Debit).Open);
         Assert.Equal(2_470_000m, open.Single(i => i.Side == Side.Credit).Open);
@@ -309,13 +310,17 @@ public partial class FxTests
         var blank = await s.Fx.PreviewAsync(h.Auditor, mar, []);
         Assert.Equal(["USD"], blank.NeededRates);
         Assert.Equal(["USD"], blank.MissingRates);
-        Assert.All(blank.Rows, r => Assert.Null(r.Target));
         var advance = blank.Rows.Single(r => r.IsAdvance);
+        Assert.Null(blank.Rows.Single(r => !r.IsAdvance).Target);
+        Assert.Equal((true, -2_400_000m), (advance.Excluded, advance.Target));       // khoản ứng trước mặc định giữ nguyên
+        var normal = blank.Rows.Single(r => !r.IsAdvance).JournalLineId!.Value;
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Fx.PreviewAsync(h.Auditor, mar, [UsdRate(24_500, 24_700)], null, [new(normal, "x")])));
+        Assert.Equal(ErrorCodes.ReasonRequired, await CodeOf(() => s.Fx.RevalueAsync(h.Approver, mar, [UsdRate(24_500, 24_700)], "NH", refundable: [new(advance.JournalLineId!.Value, " ")])));
         Assert.Equal(-100m, advance.ForeignBalance);
 
         var plan = await s.Fx.PreviewAsync(h.Auditor, mar, [UsdRate(24_500, 24_700)], [new(advance.JournalLineId!.Value, null)]);
         Assert.Equal((500_000m, 0m), (plan.Gains, plan.Losses));
-        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => s.Fx.RevalueAsync(h.Approver, mar, [UsdRate(24_500, 24_700)], "NH", null, plan.Fingerprint)));   // đã xem với khoản ứng bị loại
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => s.Fx.RevalueAsync(h.Approver, mar, [UsdRate(24_500, 24_700)], "NH", null, plan.Fingerprint, [new(advance.JournalLineId!.Value, "Phải hoàn tiền")])));   // đã xem với khoản ứng không đánh giá lại
         await s.Fx.RevalueAsync(h.Approver, mar, [UsdRate(24_500, 24_700)], "NH", [new(advance.JournalLineId!.Value, "Khách ứng để lấy hàng")], plan.Fingerprint);
         var items = await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["AR"], h.Partner["KH01"], mar);
         Assert.Equal(2_400_000m, items.Single(i => i.Side == Side.Credit).Open);

@@ -37,9 +37,13 @@ public sealed class PayrollPaymentService(HakDbContext db, SettlementService set
         var active = (await db.PaymentOrders.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && p.SettleJournalLineId != null && lineIds.Contains(p.SettleJournalLineId!.Value)
                                                                       && p.Status != PaymentOrderStatus.Cancelled).ToListAsync())
             .GroupBy(p => p.SettleJournalLineId!.Value).ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.CreatedAt).First());
+        // Phải trả hiện theo thực lĩnh: phần khấu trừ vào lương đã khớp ngay trên chứng từ lương, không phải tiền đã trả.
+        var deducted = (await db.SettlementAllocations.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && lineIds.Contains(a.CreditLineId) && a.Origin == Domain.Settlement.SettlementOrigins.Payroll
+                                                                          && (a.VoidedAt == null || a.VoidEffectiveDate > asOf)).Select(a => new { a.CreditLineId, a.Amount }).ToListAsync())
+            .GroupBy(a => a.CreditLineId).ToDictionary(g => g.Key, g => g.Sum(a => a.Amount));
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id);
         return open.Where(o => o.Side == Side.Credit)
-            .Select(o => new PayrollPayableRow(o.JournalLineId, o.VoucherNumber, o.PostingDate, o.PartnerId, partners[o.PartnerId].Code, partners[o.PartnerId].Name, o.Amount, o.Open,
+            .Select(o => new PayrollPayableRow(o.JournalLineId, o.VoucherNumber, o.PostingDate, o.PartnerId, partners[o.PartnerId].Code, partners[o.PartnerId].Name, o.Amount - deducted.GetValueOrDefault(o.JournalLineId), o.Open,
                 o.Description, active.GetValueOrDefault(o.JournalLineId)?.Number, active.GetValueOrDefault(o.JournalLineId)?.Status.ToString()))
             .OrderBy(r => r.PostingDate).ThenBy(r => r.EmployeeCode, StringComparer.Ordinal).ToList();
     }

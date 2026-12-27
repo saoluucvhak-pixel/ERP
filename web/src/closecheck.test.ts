@@ -13,6 +13,7 @@ test('Hóa đơn nháp đếm chung hai chiều nên có nút riêng cho bán v�
   assert.equal(checkLinks('ADVANCE_OVERDUE', 'advances', p)[0].intent?.list?.status, 'overdue')
   assert.deepEqual(checkLinks('INVOICE_DRAFT', 'trade', p).map(l => [l.kind, l.intent?.list?.status]), [['Sales', 'Draft'], ['Purchase', 'Draft']])
 })
+test('Bảng hàng đại lý ghi một vế mở đúng tab 01-BH ở phân hệ bán', () => assert.deepEqual(checkLinks('CONSIGNMENT_HALF', 'forms', p).map(l => [l.kind, l.intent?.tab]), [['Sales', '01-BH']]))
 test('Mục lạ vẫn mở được màn mà máy chủ chỉ định', () => assert.deepEqual(checkLinks('MOI', 'einvoice', p)[0].screen, 'einvoice'))
 test('Khóa sổ: chỉ mục cần xác nhận đòi lý do, khoảng trắng không tính là lý do', () => {
   const items = [{ code: 'A', severity: 'Confirm' }, { code: 'B', severity: 'Confirm' }, { code: 'C', severity: 'Blocking' }, { code: 'D', severity: 'CarryOver' }]

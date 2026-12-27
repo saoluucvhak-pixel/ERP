@@ -192,14 +192,18 @@ public partial class TradeTests
         var a = await service.CreateAsync(fx.H.Approver, new AgreementInput(InvoiceKind.Purchase, fx.H.Partner["NCC01"], "BUY-LINK", "Purchase reclassification", D(3, 1), D(3, 31), [new(0, 2)]));
         var run = await service.SettleByVoucherAsync(fx.H.Preparer, a.Id, a.RowVersion, D(4, 1));
         await PostVoucherAsync(fx, run.VoucherId!.Value);
-        Assert.Equal("PendingLegalInvoiceAllocation", (await service.LifecycleAsync(fx.H.Auditor, a.Id)).ValuationStatus);
+        // 100.000: 60 kg còn tồn giảm tồn kho 60.000, 40 kg đã xuất giảm giá vốn 40.000, ngay khi ghi sổ chứng từ.
+        Assert.Equal("AppliedOnVoucherPosting", (await service.LifecycleAsync(fx.H.Auditor, a.Id)).ValuationStatus);
+        Assert.Equal((2_940_000m, -40_000m), (await fx.Bal("INV"), await fx.Bal("PURDISC")));
+        Assert.Equal(0, Assert.Single(await fx.S.Stock.ReconcileAsync(fx.H.Auditor, D(12, 31))).Difference);
         var invoice = await fx.Inv.CreateAdjustmentAsync(fx.H.Preparer, new AdjustmentInput(original.Id, InvoicePurpose.Discount, "1C26TAA", "SUP-LINK", D(4, 2), D(4, 2), "Supplier rebate", [new(1, Amount: 100_000)], DiscountKind.Trade));
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => service.LinkInvoiceAsync(fx.H.Preparer, a.Id, a.RowVersion, invoice.Id, D(4, 1))));
         await service.LinkInvoiceAsync(fx.H.Preparer, a.Id, a.RowVersion, invoice.Id, D(4, 2));
         await fx.Inv.PostAsync(fx.H.Approver, invoice.Id);
-        Assert.Equal(0, await fx.Bal("PURDISC"));
+        // Hóa đơn nhận sau chỉ ghi thuế, giá trị hàng không đổi lần nữa.
+        Assert.Equal(-40_000, await fx.Bal("PURDISC"));
         Assert.Equal(2_940_000, await fx.Bal("INV"));
-        Assert.Equal(1_960_000, await fx.Bal("COGS"));
+        Assert.Equal(2_000_000, await fx.Bal("COGS"));
         Assert.Equal(490_000, await fx.Bal("VATIN"));
         Assert.Equal(-5_390_000, await fx.Bal("AP", fx.H.Partner["NCC01"]));
         Assert.Equal(5_390_000, Assert.Single(await fx.S.Settlement.OpenItemsAsync(fx.H.Auditor, fx.A("AP"), fx.H.Partner["NCC01"], D(12, 31))).Open);

@@ -132,7 +132,8 @@ public partial class FxTests
         var kh = h.Partner["KH01"]; var d = new DateOnly(2026, 3, 5);
         await PostAsync(h, s, d, "Phải thu", Usd(h.Acc["AR"], Side.Debit, 100, 25_000, kh), new(h.Acc["REV"], Side.Credit, 2_500_000));
         await PostAsync(h, s, d, "Khách trả trước", new(h.Acc["EXP"], Side.Debit, 2_500_000), Usd(h.Acc["AR"], Side.Credit, 100, 25_000, kh));
-        await s.Fx.RevalueAsync(h.Approver, Mar31, [UsdRate(25_200, 25_200)], "NH thử");
+        var advance = (await s.Fx.PreviewAsync(h.Auditor, Mar31, [])).Rows.Single(r => r.IsAdvance).JournalLineId!.Value;
+        await s.Fx.RevalueAsync(h.Approver, Mar31, [UsdRate(25_200, 25_200)], "NH thử", refundable: [new(advance, "Biên bản hoàn tiền")]);
         var e = await s.FxExplanation.GetAsync(h.Auditor, Mar1, Mar31);
         Assert.Equal([-20_000m, 20_000m], e.Rows.Select(r => r.Difference).Order());
         Assert.Equal((20_000m, 20_000m, 0m), (e.UnrealizedGain, e.UnrealizedLoss, e.Net));
@@ -162,7 +163,7 @@ public partial class FxTests
         await PostAsync(h, s, d, "Khách ứng để lấy hàng", new(h.Acc["EXP"], Side.Debit, 2_500_000), Usd(h.Acc["AR"], Side.Credit, 100, 25_000, kh));
         await PostAsync(h, s, d, "Bán EUR", Fc("EUR", h.Acc["AR"], Side.Debit, 100, 27_000, kh), new(h.Acc["REV"], Side.Credit, 2_700_000));
         var pending = await s.FxExplanation.GetAsync(h.Auditor, Mar1, Mar31);
-        Assert.Equal((false, ["EUR", "USD"]), (pending.RevaluedAtEnd, pending.Missing.Select(m => m.Currency).Order().ToArray()), new MissingComparer());
+        Assert.Equal((false, ["EUR"]), (pending.RevaluedAtEnd, pending.Missing.Select(m => m.Currency).Order().ToArray()), new MissingComparer());
 
         var rows = (await s.Fx.PreviewAsync(h.Auditor, Mar31, [])).Rows;
         Guid advance = rows.Single(r => r.IsAdvance).JournalLineId!.Value, normal = rows.Single(r => !r.IsAdvance).JournalLineId!.Value;

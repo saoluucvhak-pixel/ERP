@@ -31,7 +31,7 @@ interface Report { rows: ReportRow[]; total: ReportRow }
 interface Lifecycle { runId: string; byVoucher: boolean; accountingStatus: string; legalInvoiceStatus: string; taxStatus: string; settlementStatus: string; amount: string; postedInvoiceAmount: string; accruedAmount: string; accrualCleared: string; valuationStatus: string; warning: string | null
   invoices: { id: string; number: string; series: string; invoiceNo: string; status: string; amount: string; accruedToClear: string; receivedDate: string | null; hasLegalEvidence: boolean }[]
   candidates: { id: string; number: string; series: string; invoiceNo: string; invoiceDate: string; amount: string; vat: string }[] }
-const STATUS_VI: Record<string, string> = { Draft: 'Nháp', Posted: 'Đã ghi sổ', Partial: 'Một phần', Reversed: 'Đã đảo', Cancelled: 'Đã hủy', Complete: 'Đủ hóa đơn', Missing: 'Chưa đủ hóa đơn', ReadyForReview: 'Sẵn sàng kiểm tra kê khai', PendingInvoice: 'Chờ hóa đơn / ghi sổ', PendingReceiptDate: 'Cần ghi ngày nhận hóa đơn NCC', LegacyReview: 'Cần đối chiếu dữ liệu cũ', ReadyForTaxReview: 'Chờ kiểm tra hồ sơ thuế', PartiallyInvoiced: 'Đã nhận/ghi sổ một phần hóa đơn', AccountingOnly: 'Đã hạch toán, còn thiếu hóa đơn', PendingLegalInvoiceAllocation: 'Chờ hóa đơn để phân bổ lại kho/chi phí', AppliedOnInvoicePosting: 'Phân bổ theo hóa đơn khi ghi sổ' }
+const STATUS_VI: Record<string, string> = { Draft: 'Nháp', Posted: 'Đã ghi sổ', Partial: 'Một phần', Reversed: 'Đã đảo', Cancelled: 'Đã hủy', Complete: 'Đủ hóa đơn', Missing: 'Chưa đủ hóa đơn', ReadyForReview: 'Sẵn sàng kiểm tra kê khai', PendingInvoice: 'Chờ hóa đơn / ghi sổ', PendingReceiptDate: 'Cần ghi ngày nhận hóa đơn NCC', LegacyReview: 'Cần đối chiếu dữ liệu cũ', ReadyForTaxReview: 'Chờ kiểm tra hồ sơ thuế', PartiallyInvoiced: 'Đã nhận/ghi sổ một phần hóa đơn', AccountingOnly: 'Đã hạch toán, còn thiếu hóa đơn', PendingLegalInvoiceAllocation: 'Chờ hóa đơn để phân bổ lại kho/chi phí', AppliedOnInvoicePosting: 'Phân bổ theo hóa đơn khi ghi sổ', AppliedOnVoucherPosting: 'Đã chia tồn kho và giá vốn theo chứng từ' }
 
 const yearStart = () => today().slice(0, 4) + '-01-01'
 const blankForm = () => ({ id: '', rowVersion: 0, partnerId: '', code: '', name: '', fromDate: yearStart(), toDate: today().slice(0, 4) + '-12-31', tiers: [{ threshold: '', percent: '' }] as Tier[], progressive: false })
@@ -65,15 +65,12 @@ export function DiscountsView() {
   const { value: report, ready: reportReady, load: fetchReport } = useFresh<Report>(`${kind}|${from}|${to}`)
   const [info, setInfo] = useState('')
   const [voiding, setVoiding] = useState<Agreement | null>(null)
-  const [purchasePolicy, setPurchasePolicy] = useState<'RevalueInventory' | 'ReduceCogs'>('RevalueInventory')
   const { busy, error, run } = useAction()
   const formDirty = useOpenGuard(form, form ? form.id || 'new' : null)
   const settleDirty = useOpenGuard(settle && [settle.series, settle.no, settle.invoiceDate, settle.postingDate, settle.byVoucher], settle?.a.id ?? null)
   const load = useCallback(() => run(async () => setRows(await get<Agreement[]>(`/discounts/agreements?kind=${kind}`))), [run, kind])
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- tải danh sách khi mở màn / đổi chiều
   useEffect(() => { load() }, [kind])
-  // oxlint-disable-next-line react-hooks/exhaustive-deps -- cách hạch toán chiết khấu chiều mua của công ty
-  useEffect(() => { if (!sales) run(async () => setPurchasePolicy((await get<{ policy: 'RevalueInventory' | 'ReduceCogs' }>('/discounts/purchase-policy')).policy)) }, [kind])
   const loadReport = useCallback(() => run(() => fetchReport(() => get<Report>(`/discounts/report?kind=${kind}&from=${from}&to=${to}`))), [run, fetchReport, kind, from, to])
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- tải báo cáo khi mở tab / đổi kỳ
   useEffect(() => { if (tab === 'report') loadReport() }, [tab, from, to, kind])
@@ -120,13 +117,7 @@ export function DiscountsView() {
       {info && !error && <div className="msg ok">{info}</div>}
 
       {tab === 'agreements' && <>
-        <div className="toolbar"><button className="primary" onClick={() => setForm(blankForm())}>Lập thỏa thuận</button>
-          {!sales && <label>Hạch toán chiết khấu được hưởng bằng hóa đơn điều chỉnh<select value={purchasePolicy} disabled={busy} onChange={e => run(async () => {
-            const policy = e.target.value as 'RevalueInventory' | 'ReduceCogs'
-            await put('/discounts/purchase-policy', { policy }); setPurchasePolicy(policy)
-          })}>
-            <option value="RevalueInventory">Định giá lại: hàng còn tồn giảm giá trị tồn kho, hàng đã xuất giảm giá vốn</option>
-            <option value="ReduceCogs">Ghi giảm giá vốn ngay, không định giá lại tồn kho</option></select></label>}</div>
+        <div className="toolbar"><button className="primary" onClick={() => setForm(blankForm())}>Lập thỏa thuận</button></div>
         <SmartFilter label="Thỏa thuận chiết khấu" {...lf.bar} placeholder={`Tìm mã, tên thỏa thuận, ${sales ? 'khách hàng' : 'nhà cung cấp'}`} selects={partnerGroups.options.length ? [{ key: 'group', label: sales ? 'Nhóm khách hàng' : 'Nhóm nhà cung cấp', options: partnerGroups.options }] : []}
           chips={[{ key: 'live', label: 'Đang áp dụng' }, { key: 'due', label: 'Hết kỳ, chưa quyết toán' }, { key: 'settled', label: 'Đã quyết toán' }, { key: 'off', label: 'Ngừng' }]} />
         <div className="scroll"><table className="grid">
@@ -248,7 +239,7 @@ export function DiscountsView() {
         footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy || (!settle.byVoucher && (!settle.series.trim() || !settle.no.trim()))} onClick={doSettle}>{settle.byVoucher ? 'Lập chứng từ điều chỉnh giảm (nháp)' : 'Sinh hóa đơn điều chỉnh nháp'}</button></>}>
         {<div className="form-row"><label><input type="radio" name="settleMode" checked={!settle.byVoucher} onChange={() => setSettle({ ...settle, byVoucher: false })} /> Hóa đơn điều chỉnh giảm (một hóa đơn cho mỗi hóa đơn gốc)</label>
           <label><input type="radio" name="settleMode" checked={settle.byVoucher} onChange={() => setSettle({ ...settle, byVoucher: true })} /> Hạch toán điều chỉnh giảm (một chứng từ kế toán, không phát hành hóa đơn; thuế GTGT không đổi)</label></div>}
-        {settle.byVoucher ? <p>{sales ? 'Lập một chứng từ nháp: Nợ giảm trừ doanh thu (vai trò SALES_TRADE_DISCOUNT, chưa ánh xạ thì SALES_DISCOUNT) / Có phải thu của đối tượng.' : 'Lập một chứng từ nháp: Nợ phải trả nhà cung cấp / Có giảm giá vốn hàng mua (vai trò PURCHASE_TRADE_DISCOUNT) — không định giá lại tồn kho.'} Chỉ dùng cho hóa đơn tiền hạch toán. Chứng từ này chỉ xử lý kế toán, chưa hoàn tất hồ sơ hóa đơn/VAT. Khi nhận hóa đơn phải đối chiếu khoản đã ghi nhận để tránh giảm hai lần.</p> : <p>{sales ? 'Hóa đơn điều chỉnh do công ty phát hành: nhập ký hiệu và số đầu tiên; các hóa đơn sau đánh số liên tiếp.' : 'Hóa đơn điều chỉnh do nhà cung cấp phát hành: nhập ký hiệu và số của chứng từ đầu tiên nhận được; các hóa đơn sau đánh số liên tiếp (sửa lại bằng cách hủy quyết toán nếu số thực tế khác).'}</p>}
+        {settle.byVoucher ? <p>{sales ? 'Lập một chứng từ nháp: Nợ giảm trừ doanh thu (vai trò SALES_TRADE_DISCOUNT, chưa ánh xạ thì SALES_DISCOUNT) / Có phải thu của đối tượng.' : 'Lập một chứng từ nháp: Nợ phải trả nhà cung cấp / Có hàng tồn kho phần hàng còn trong kho, Có giảm giá vốn phần hàng đã xuất (vai trò PURCHASE_TRADE_DISCOUNT).'} Chỉ dùng cho hóa đơn tiền hạch toán. Chứng từ này chỉ xử lý kế toán, chưa hoàn tất hồ sơ hóa đơn/VAT. Khi nhận hóa đơn phải đối chiếu khoản đã ghi nhận để tránh giảm hai lần.</p> : <p>{sales ? 'Hóa đơn điều chỉnh do công ty phát hành: nhập ký hiệu và số đầu tiên; các hóa đơn sau đánh số liên tiếp.' : 'Hóa đơn điều chỉnh do nhà cung cấp phát hành: nhập ký hiệu và số của chứng từ đầu tiên nhận được; các hóa đơn sau đánh số liên tiếp (sửa lại bằng cách hủy quyết toán nếu số thực tế khác).'}</p>}
         {!settle.byVoucher && <div className="form-row">
           <label>Ký hiệu HĐ<input value={settle.series} onChange={e => setSettle({ ...settle, series: e.target.value })} /></label>
           <label>Số HĐ đầu tiên<input value={settle.no} onChange={e => setSettle({ ...settle, no: e.target.value })} /></label>
