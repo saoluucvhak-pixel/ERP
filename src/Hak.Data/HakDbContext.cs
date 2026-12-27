@@ -134,6 +134,17 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Domain.Trade.ConsignmentCost> ConsignmentCosts => Set<Domain.Trade.ConsignmentCost>();
     public DbSet<Domain.Trade.ConsignmentInvoice> ConsignmentInvoices => Set<Domain.Trade.ConsignmentInvoice>();
     public DbSet<Domain.Assets.AssetRevaluation> AssetRevaluations => Set<Domain.Assets.AssetRevaluation>();
+    public DbSet<Domain.Assets.AssetImprovement> AssetImprovements => Set<Domain.Assets.AssetImprovement>();
+    public DbSet<Domain.Assets.AssetImprovementSource> AssetImprovementSources => Set<Domain.Assets.AssetImprovementSource>();
+    public DbSet<Domain.Assets.AssetSuspension> AssetSuspensions => Set<Domain.Assets.AssetSuspension>();
+    public DbSet<Domain.Assets.AssetRepairCostSource> AssetRepairCostSources => Set<Domain.Assets.AssetRepairCostSource>();
+    public DbSet<Domain.Assets.AssetInsurancePolicy> AssetInsurancePolicies => Set<Domain.Assets.AssetInsurancePolicy>();
+    public DbSet<Domain.Assets.AssetInsuranceItem> AssetInsuranceItems => Set<Domain.Assets.AssetInsuranceItem>();
+    public DbSet<Domain.Assets.AssetInsuranceClaim> AssetInsuranceClaims => Set<Domain.Assets.AssetInsuranceClaim>();
+    public DbSet<Domain.Assets.AssetInspectionCert> AssetInspectionCerts => Set<Domain.Assets.AssetInspectionCert>();
+    public DbSet<Domain.Production.OverheadAllocation> OverheadAllocations => Set<Domain.Production.OverheadAllocation>();
+    public DbSet<Domain.Production.OverheadAllocationAccount> OverheadAllocationAccounts => Set<Domain.Production.OverheadAllocationAccount>();
+    public DbSet<Domain.Production.OverheadAllocationShare> OverheadAllocationShares => Set<Domain.Production.OverheadAllocationShare>();
     public DbSet<Domain.Forms.FormRecord> FormRecords => Set<Domain.Forms.FormRecord>();
     public DbSet<Domain.Forms.FormRecordLine> FormRecordLines => Set<Domain.Forms.FormRecordLine>();
     public DbSet<Domain.Books.VatReliefEntry> VatReliefEntries => Set<Domain.Books.VatReliefEntry>();
@@ -777,6 +788,83 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasOne<Voucher>().WithMany().HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Restrict);
             e.Ignore(x => x.CostChange); e.Ignore(x => x.WearChange); e.Ignore(x => x.NetChange);
         });
+        b.Entity<Domain.Assets.AssetImprovement>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.AssetId, x.Date }); e.HasIndex(x => x.RepairId);
+            e.Property(x => x.DocumentNo).HasMaxLength(50); e.Property(x => x.Description).HasMaxLength(400); e.Property(x => x.VoidReason).HasMaxLength(500);
+            e.HasOne<Domain.Assets.LongTermAsset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Domain.Assets.AssetRepair>().WithMany().HasForeignKey(x => x.RepairId).OnDelete(DeleteBehavior.Restrict);
+            e.Ignore(x => x.CostChange); e.Ignore(x => x.WearChange); e.Ignore(x => x.NetChange);
+        });
+        b.Entity<Domain.Assets.AssetImprovementSource>(e =>
+        {
+            e.HasIndex(x => new { x.ImprovementId, x.JournalLineId }).IsUnique(); e.HasIndex(x => new { x.CompanyId, x.JournalLineId });
+            e.HasOne<Domain.Assets.AssetImprovement>().WithMany().HasForeignKey(x => x.ImprovementId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<JournalLine>().WithMany().HasForeignKey(x => x.JournalLineId).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t => t.HasCheckConstraint("ck_asset_improvement_sources_amount", "amount > 0"));
+        });
+        b.Entity<Domain.Assets.AssetSuspension>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.AssetId, x.FromDate });
+            e.Property(x => x.DocumentNo).HasMaxLength(50); e.Property(x => x.Reason).HasMaxLength(250); e.Property(x => x.CancelReason).HasMaxLength(500);
+            e.HasOne<Domain.Assets.LongTermAsset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<Domain.Assets.AssetRepairCostSource>(e =>
+        {
+            e.HasIndex(x => new { x.RepairId, x.JournalLineId }).IsUnique(); e.HasIndex(x => new { x.CompanyId, x.JournalLineId });
+            e.HasOne<Domain.Assets.AssetRepair>().WithMany().HasForeignKey(x => x.RepairId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<JournalLine>().WithMany().HasForeignKey(x => x.JournalLineId).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t => t.HasCheckConstraint("ck_asset_repair_cost_sources_amount", "amount > 0"));
+        });
+        b.Entity<Domain.Assets.AssetInsurancePolicy>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.ToDate }); e.HasIndex(x => new { x.CompanyId, x.PolicyNo });
+            e.Property(x => x.PolicyNo).HasMaxLength(100); e.Property(x => x.InsurerName).HasMaxLength(250); e.Property(x => x.Note).HasMaxLength(500);
+            e.HasOne<BusinessPartner>().WithMany().HasForeignKey(x => x.InsurerPartnerId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Domain.Assets.LongTermAsset>().WithMany().HasForeignKey(x => x.PrepaidAssetId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Voucher>().WithMany().HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Items).WithOne().HasForeignKey(x => x.PolicyId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+        });
+        b.Entity<Domain.Assets.AssetInsuranceItem>(e =>
+        {
+            e.HasIndex(x => new { x.PolicyId, x.AssetId }).IsUnique();
+            e.HasOne<Domain.Assets.LongTermAsset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<Domain.Assets.AssetInsuranceClaim>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.RepairId }); e.HasIndex(x => x.PolicyId);
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.HasOne<Domain.Assets.AssetInsurancePolicy>().WithMany().HasForeignKey(x => x.PolicyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Domain.Assets.AssetRepair>().WithMany().HasForeignKey(x => x.RepairId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<JournalLine>().WithMany().HasForeignKey(x => x.JournalLineId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+        });
+        b.Entity<Domain.Assets.AssetInspectionCert>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.AssetId, x.ExpiresOn });
+            e.Property(x => x.CertNo).HasMaxLength(100); e.Property(x => x.Issuer).HasMaxLength(250); e.Property(x => x.Note).HasMaxLength(500); e.Property(x => x.CancelReason).HasMaxLength(500);
+            e.HasOne<Domain.Assets.LongTermAsset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+        });
+        b.Entity<OverheadAllocation>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.PeriodId }).IsUnique();
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.HasOne<AccountingPeriod>().WithMany().HasForeignKey(x => x.PeriodId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Accounts).WithOne().HasForeignKey(x => x.AllocationId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Shares).WithOne().HasForeignKey(x => x.AllocationId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<OverheadAllocationAccount>(e =>
+        {
+            e.HasIndex(x => new { x.AllocationId, x.AccountId, x.IsBasis }).IsUnique();
+            e.HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<OverheadAllocationShare>(e =>
+        {
+            e.HasIndex(x => new { x.AllocationId, x.CostObjectId }).IsUnique();
+            e.HasOne<CostObject>().WithMany().HasForeignKey(x => x.CostObjectId).OnDelete(DeleteBehavior.Restrict);
+        });
         b.Entity<Domain.Forms.FormRecord>(e =>
         {
             e.HasIndex(x => new { x.CompanyId, x.Form, x.Number }).IsUnique(); e.HasIndex(x => new { x.CompanyId, x.RecordDate }); e.HasIndex(x => x.PayrollSheetId);
@@ -912,6 +1000,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             // SupplierId không đặt khóa ngoại: SQLite thêm khóa ngoại phải dựng lại bảng, làm mất trigger bất biến của thẻ tài sản. AssetService kiểm tra nhà cung cấp thuộc công ty.
             e.Property(x => x.QuantityUnit).HasMaxLength(30); e.Property(x => x.ContractRef).HasMaxLength(100);
             e.Property(x => x.Specs).HasMaxLength(250); e.Property(x => x.Origin).HasMaxLength(100); e.Property(x => x.Capacity).HasMaxLength(100); e.Property(x => x.HandoverNo).HasMaxLength(50); e.Property(x => x.SuspendReason).HasMaxLength(250);
+            // ParentAssetId, SourceRepairId không đặt khóa ngoại vì cùng lý do; AssetService kiểm tra cùng công ty.
+            e.Property(x => x.WarrantyProvider).HasMaxLength(250); e.Property(x => x.WarrantyNote).HasMaxLength(500); e.Ignore(x => x.Pauses);
             e.HasMany(x => x.CostSources).WithOne().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.Code).HasMaxLength(30);
             e.Property(x => x.Name).HasMaxLength(250);
@@ -1477,6 +1567,17 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<Domain.Trade.ConsignmentCost>().Property(x => x.Quantity).HasConversion(money); b.Entity<Domain.Trade.ConsignmentCost>().Property(x => x.Value).HasConversion(money);
         foreach (var prop in new[] { nameof(Domain.Assets.AssetRevaluation.OldCost), nameof(Domain.Assets.AssetRevaluation.OldWear), nameof(Domain.Assets.AssetRevaluation.NewCost), nameof(Domain.Assets.AssetRevaluation.NewWear) }) b.Entity<Domain.Assets.AssetRevaluation>().Property(prop).HasConversion(money);
         foreach (var prop in new[] { nameof(Domain.Assets.AssetRevaluation.RemainingUnits), nameof(Domain.Assets.AssetRevaluation.DecliningFactor) }) b.Entity<Domain.Assets.AssetRevaluation>().Property(prop).HasConversion(moneyNullable);
+        foreach (var prop in new[] { nameof(Domain.Assets.AssetImprovement.OldCost), nameof(Domain.Assets.AssetImprovement.OldWear), nameof(Domain.Assets.AssetImprovement.NewCost), nameof(Domain.Assets.AssetImprovement.NewWear) }) b.Entity<Domain.Assets.AssetImprovement>().Property(prop).HasConversion(money);
+        foreach (var prop in new[] { nameof(Domain.Assets.AssetImprovement.RemainingUnits), nameof(Domain.Assets.AssetImprovement.DecliningFactor) }) b.Entity<Domain.Assets.AssetImprovement>().Property(prop).HasConversion(moneyNullable);
+        b.Entity<Domain.Assets.AssetImprovementSource>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<Domain.Assets.AssetRepairCostSource>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<LongTermAsset>().Property(x => x.TaxOriginalCostCap).HasConversion(moneyNullable);
+        b.Entity<Domain.Assets.AssetInsurancePolicy>().Property(x => x.SumInsured).HasConversion(money);
+        b.Entity<Domain.Assets.AssetInsurancePolicy>().Property(x => x.Premium).HasConversion(money);
+        b.Entity<Domain.Assets.AssetInsuranceItem>().Property(x => x.SumInsured).HasConversion(moneyNullable);
+        b.Entity<Domain.Assets.AssetInsuranceClaim>().Property(x => x.ClaimAmount).HasConversion(money);
+        b.Entity<Domain.Assets.AssetInsuranceClaim>().Property(x => x.ApprovedAmount).HasConversion(moneyNullable);
+        b.Entity<OverheadAllocationShare>().Property(x => x.Weight).HasConversion(money);
         b.Entity<Domain.Forms.FormRecord>().Property(x => x.Total).HasConversion(moneyNullable);
         b.Entity<Domain.Books.VatReliefEntry>().Property(x => x.Amount).HasConversion(money);
         b.Entity<CitAdjustment>().Property(x => x.Amount).HasConversion(money);

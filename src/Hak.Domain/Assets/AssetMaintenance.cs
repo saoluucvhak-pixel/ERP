@@ -29,6 +29,12 @@ public enum RepairType { Emergency = 1, Preventive = 2 }
 public enum RepairStatus { Draft = 1, PendingApproval = 2, Approved = 3, InProgress = 4, Testing = 5, Completed = 6, Closed = 7, Rejected = 8, Cancelled = 9 }
 
 /// <summary>
+/// Bản chất kế toán của chi phí, chọn khi đóng phiếu. Expense: sửa chữa thường xuyên, vào thẳng chi phí. Prepaid242: sửa chữa lớn, phân bổ nhiều kỳ qua thẻ chi phí trả trước nối với phiếu.
+/// Capitalize: nâng cấp, cải tạo, tăng nguyên giá thẻ (<see cref="AssetImprovement"/>).
+/// </summary>
+public enum RepairNature { Expense = 1, Prepaid242 = 2, Capitalize = 3 }
+
+/// <summary>
 /// Phiếu thi công sửa chữa / bảo trì (work order): khảo sát → phương án và dự toán → duyệt (người duyệt khác người lập) → thi công, xuất vật tư → nghiệm thu → đóng.
 /// Không ghi Nhật ký: vật tư xuất qua phiếu xuất kho (ghi sổ ở màn Kho), chi phí khác ghi sổ bằng hóa đơn / phiếu chi. Không đổi nguyên giá và lịch khấu hao.
 /// </summary>
@@ -61,10 +67,13 @@ public sealed class AssetRepair
     public Guid CreatedBy { get; set; }
     public Guid? ClosedBy { get; set; }
     public DateTime? ClosedAt { get; set; }
+    /// <summary>Trống khi chưa đóng, hoặc phiếu đóng trước bản có mục này (coi là chi phí trong kỳ).</summary>
+    public RepairNature? Nature { get; set; }
     public long RowVersion { get; set; }
     public List<AssetRepairMaterial> Materials { get; set; } = [];
 
     public decimal EstimatedTotal => EstimatedLaborCost + EstimatedMaterialCost;
+    /// <summary>Chi phí vật tư theo đơn giá dự toán. Chi phí khớp sổ kho, sổ cái tính ở AssetRepairCosts.</summary>
     public decimal ActualMaterialCost => Materials.Where(m => m.Status != RepairMaterialStatus.Cancelled).Sum(m => m.QtyIssued * m.UnitPrice);
     public decimal ActualTotal => (ActualLaborCost ?? 0) + ActualMaterialCost;
 
@@ -102,4 +111,19 @@ public sealed class PreventiveSchedule
     public DateOnly NextDueDate { get; set; }
     public bool IsActive { get; set; } = true;
     public long RowVersion { get; set; }
+}
+
+/// <summary>
+/// Phần của một dòng Nợ đã ghi sổ là chi phí thuê ngoài, nhân công của phiếu sửa chữa. Chỉ tính khi chứng từ còn Đã ghi sổ: chứng từ bị đảo thì tự hết hiệu lực.
+/// Phiếu có dòng nào ở đây thì chi phí nhân công lấy từ sổ cái, không dùng số khai tay.
+/// </summary>
+public sealed class AssetRepairCostSource
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public Guid RepairId { get; set; }
+    public Guid JournalLineId { get; set; }
+    public decimal Amount { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public Guid CreatedBy { get; set; }
 }

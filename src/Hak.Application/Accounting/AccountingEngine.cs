@@ -353,6 +353,12 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
                            join e in db.JournalEntries on l.JournalEntryId equals e.Id
                            where e.VoucherId == original.Id && (a.Status == AssetStatus.Active || a.Status == AssetStatus.Disposed)
                            select a.Code).Distinct().OrderBy(c => c).ToListAsync();
+        var improved = await (from s in db.AssetImprovementSources join i in db.AssetImprovements on s.ImprovementId equals i.Id join a in db.LongTermAssets on i.AssetId equals a.Id
+                              join l in db.JournalLines on s.JournalLineId equals l.Id join e in db.JournalEntries on l.JournalEntryId equals e.Id
+                              where e.VoucherId == original.Id && i.VoidedAt == null select a.Code).Distinct().OrderBy(c => c).ToListAsync();
+        if (improved.Count > 0)
+            throw new DomainException(ErrorCodes.InvalidStateTransition,
+                $"Chứng từ {original.Number} là nguồn của lần nâng cấp tăng nguyên giá đang có hiệu lực ({string.Join(", ", improved)}); hủy lần nâng cấp đó ở hồ sơ tài sản trước khi đảo.");
         if (cards.Count > 0)
             throw new DomainException(ErrorCodes.InvalidStateTransition,
                 $"Chứng từ {original.Number} là nguồn nguyên giá của thẻ tài sản đã ghi tăng ({string.Join(", ", cards)}); đảo thì thẻ còn khấu hao trên nguyên giá không có trong sổ. " +

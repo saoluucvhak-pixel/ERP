@@ -58,7 +58,7 @@ public sealed class AssetRevaluationService(HakDbContext db, AccountingEngine en
                 SourceSystem: Source, SourceId: key, SourceVersion: "1"));
             foreach (var item in built.Plan.Items)
             {
-                var r = item.Row;
+                var r = (AssetRevaluation)item.Row;
                 (r.RecordId, r.VoucherId, r.Reason, r.CreatedAt, r.CreatedBy) = (record.Id, v.Id, input.Reason, clock.UtcNow, ctx.UserId);
                 db.AssetRevaluations.Add(r);
             }
@@ -87,9 +87,9 @@ public sealed class AssetRevaluationService(HakDbContext db, AccountingEngine en
                 throw new DomainException(ErrorCodes.PeriodDepreciated, $"Đã chạy khấu hao theo giá trị mới đến {ran.Vn()}; hủy các lần chạy từ kỳ {from:MM/yyyy} trước.");
             if (await db.LongTermAssets.Where(a => ids.Contains(a.Id) && a.Status == AssetStatus.Disposed).Select(a => a.Code).FirstOrDefaultAsync() is { } gone)
                 throw new DomainException(ErrorCodes.InvalidStateTransition, $"Tài sản {gone} đã ghi giảm theo giá trị mới; hủy ghi giảm trước.");
-            var now = await AssetService.RevaluationsAsync(db, ctx.CompanyId);
-            if (rows.FirstOrDefault(r => now[r.AssetId].Last().Id != r.Id) is not null)
-                throw new DomainException(ErrorCodes.InvalidStateTransition, "Có tài sản đã đánh giá lại lần sau; hủy hạch toán biên bản sau trước.");
+            var now = await AssetService.HistoryAsync(db, ctx.CompanyId);
+            if (rows.FirstOrDefault(r => now[r.AssetId].Changes[^1].Id != r.Id) is not null)
+                throw new DomainException(ErrorCodes.InvalidStateTransition, "Có tài sản đã đánh giá lại hoặc nâng cấp lần sau; hủy lần sau trước.");
             await engine.ReverseCoreAsync(ctx, live.Id, live.PostingDate, reason, allowModuleOwned: true);
             return true;
         });

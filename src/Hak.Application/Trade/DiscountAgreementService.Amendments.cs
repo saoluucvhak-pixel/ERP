@@ -125,7 +125,10 @@ public sealed partial class DiscountAgreementService
         var stockIds = await database.CommercialInvoiceLines.Where(l => ids.Contains(l.InvoiceId) && l.StockDocumentId != null).Select(l => l.StockDocumentId!.Value).Distinct().ToListAsync();
         var assetSource = await (from source in database.AssetCostSources join line in database.JournalLines on source.JournalLineId equals line.Id
             join entry in database.JournalEntries on line.JournalEntryId equals entry.Id join invoice in database.CommercialInvoices on entry.VoucherId equals invoice.VoucherId
-            where source.CompanyId == companyId && ids.Contains(invoice.Id) select source.Id).AnyAsync();
+            where source.CompanyId == companyId && ids.Contains(invoice.Id) select source.Id).AnyAsync()
+            || await (from source in database.AssetImprovementSources join improvement in database.AssetImprovements on source.ImprovementId equals improvement.Id join line in database.JournalLines on source.JournalLineId equals line.Id
+                join entry in database.JournalEntries on line.JournalEntryId equals entry.Id join invoice in database.CommercialInvoices on entry.VoucherId equals invoice.VoucherId
+                where source.CompanyId == companyId && improvement.VoidedAt == null && ids.Contains(invoice.Id) select source.Id).AnyAsync();
         if (assetSource || await database.CommercialInvoiceLines.AnyAsync(l => ids.Contains(l.InvoiceId) && l.AccountId != null && database.LongTermAssets.Any(a => a.CompanyId == companyId && a.AssetAccountId == l.AccountId)))
             return "Nguồn mua đã vốn hóa tài sản/CCDC: cần quy trình điều chỉnh nguyên giá riêng; không tự đưa CKTM vào giá vốn.";
         if (stockIds.Count == 0) return null;
@@ -152,6 +155,9 @@ public sealed partial class DiscountAgreementService
         suspects.UnionWith(await posted.Where(p => p.CounterAccountId != null && production.Contains(p.CounterAccountId.Value)).Select(p => p.Id).Distinct().ToListAsync());
         suspects.UnionWith(await (from p in posted join entry in database.JournalEntries on p.VoucherId equals entry.VoucherId join line in database.JournalLines on entry.Id equals line.JournalEntryId
                                   join source in database.AssetCostSources on line.Id equals source.JournalLineId select p.Id).Distinct().ToListAsync());
+        suspects.UnionWith(await (from p in posted join entry in database.JournalEntries on p.VoucherId equals entry.VoucherId join line in database.JournalLines on entry.Id equals line.JournalEntryId
+                                  join source in database.AssetImprovementSources on line.Id equals source.JournalLineId join improvement in database.AssetImprovements on source.ImprovementId equals improvement.Id
+                                  where improvement.VoidedAt == null select p.Id).Distinct().ToListAsync());
         return suspects.Count > 0 && (await stock.IssuingDocumentsAsync(companyId, stockIds, suspects)).Overlaps(suspects) ? used : null;
     }
 

@@ -49,10 +49,22 @@ public sealed class AssetJournalService(HakDbContext db)
         if (a.ActivatedAt is { } act)
             ev.Add(new(a.InServiceDate, act, "Hình thành", "Ghi tăng, đưa vào sử dụng", $"Bắt đầu khấu hao / phân bổ {a.ScheduleStartDate:dd/MM/yyyy}", a.OriginalCost, a.Code, Who(a.ActivatedBy)));
 
-        var revalued = (await AssetService.RevaluationsAsync(db, ctx.CompanyId))[a.Id].ToList();
+        var history = (await AssetService.HistoryAsync(db, ctx.CompanyId))[a.Id];
+        var revalued = history.Revaluations.ToList();
         var numbers = await db.Vouchers.AsNoTracking().Where(v => revalued.Select(r => r.VoucherId).Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Number);
         foreach (var r in revalued)
             ev.Add(new(r.Date, r.CreatedAt, "Giá trị", "Đánh giá lại", $"Nguyên giá {r.OldCost.Vn()} thành {r.NewCost.Vn()}, hao mòn {r.OldWear.Vn()} thành {r.NewWear.Vn()}", r.NetChange, numbers[r.VoucherId], Who(r.CreatedBy)));
+
+        foreach (var i in await db.AssetImprovements.AsNoTracking().Where(x => x.AssetId == assetId).ToListAsync())
+        {
+            ev.Add(new(i.Date, i.CreatedAt, "Giá trị", "Nâng cấp, tăng nguyên giá", $"{i.Description}; nguyên giá {i.OldCost.Vn()} thành {i.NewCost.Vn()}", i.CostChange, i.DocumentNo, Who(i.CreatedBy), i.VoidedAt is not null));
+            if (i.VoidedAt is { } vd) ev.Add(new(D(vd), vd, "Giá trị", "Hủy lần nâng cấp", i.VoidReason, null, i.DocumentNo, Who(i.VoidedBy)));
+        }
+        foreach (var x in await db.AssetSuspensions.AsNoTracking().Where(x => x.AssetId == assetId).ToListAsync())
+        {
+            ev.Add(new(x.FromDate, x.CreatedAt, "Sử dụng", x.PauseDepreciation ? "Tạm dừng, ngừng trích khấu hao" : "Tạm dừng, vẫn trích khấu hao", x.Reason, null, x.DocumentNo, Who(x.CreatedBy), x.CancelledAt is not null));
+            if (x is { ResumedDate: { } back, CancelledAt: null }) ev.Add(new(back, x.CreatedAt.AddTicks(1), "Sử dụng", "Đưa lại vào sử dụng", null, null, x.DocumentNo, null));
+        }
 
         foreach (var s in await db.AssetAssignments.AsNoTracking().Where(x => x.AssetId == assetId).ToListAsync())
             ev.Add(new(s.StartDate, s.CreatedAt, "Sử dụng", "Bàn giao / điều chuyển",
@@ -61,6 +73,7 @@ public sealed class AssetJournalService(HakDbContext db)
         foreach (var q in await db.MaintenanceRequests.AsNoTracking().Where(x => x.AssetId == assetId).ToListAsync())
             ev.Add(new(D(q.ReportedAt), q.ReportedAt, "Sửa chữa", "Yêu cầu sửa chữa / báo sự cố", $"[{q.Priority}] {q.Description}", null, q.Number, Who(q.CreatedBy), q.Status is MaintenanceRequestStatus.Rejected or MaintenanceRequestStatus.Cancelled));
         var repairs = await db.AssetRepairs.AsNoTracking().Include(r => r.Materials).Where(r => r.AssetId == assetId).ToListAsync();
+        var costs = await AssetRepairCosts.LoadAsync(db, repairs);
         foreach (var r in repairs)
         {
             var kind = r.Type == RepairType.Emergency ? "sửa chữa" : "bảo trì";
@@ -68,10 +81,10 @@ public sealed class AssetJournalService(HakDbContext db)
             if (r.ApprovedAt is { } ap) ev.Add(new(D(ap), ap, "Sửa chữa", r.Status == RepairStatus.Rejected ? "Từ chối phương án" : "Duyệt phương án và dự toán", r.RootCause, r.EstimatedTotal, r.Number, Who(r.ApprovedBy)));
             if (r.StartTime is { } st) ev.Add(new(D(st), st, "Sửa chữa", "Bắt đầu thi công", r.AssignedTech is null ? null : $"Kỹ thuật viên: {r.AssignedTech}", null, r.Number, null));
             foreach (var g in r.Materials.Where(m => m.StockDocumentId != null).GroupBy(m => m.StockDocumentId!.Value))
-                ev.Add(new(D(r.StartTime ?? r.CreatedAt), (r.StartTime ?? r.CreatedAt).AddTicks(1), "Sửa chữa", "Xuất vật tư sửa chữa", $"{g.Count()} loại vật tư", g.Sum(m => m.QtyIssued * m.UnitPrice), r.Number, null));
+                ev.Add(new(D(r.StartTime ?? r.CreatedAt), (r.StartTime ?? r.CreatedAt).AddTicks(1), "Sửa chữa", "Xuất vật tư sửa chữa", string.Join("; ", costs[r.Id].Materials.Where(c => g.Any(m => m.Id == c.MaterialId)).Select(c => c.Note).Distinct().Prepend($"{g.Count()} loại vật tư").Where(x => x != null)), costs[r.Id].Materials.Where(c => g.Any(m => m.Id == c.MaterialId)).Sum(c => c.Amount), r.Number, null));
             if (r.EndTime is { } en && r.Status is RepairStatus.Testing or RepairStatus.Completed or RepairStatus.Closed)
-                ev.Add(new(D(en), en, "Sửa chữa", r.Status == RepairStatus.Testing ? "Chờ nghiệm thu" : "Hoàn thành nghiệm thu", string.Join("; ", new[] { r.Vendor is null ? null : $"đơn vị: {r.Vendor}", r.Note }.Where(x => x != null)), r.ActualTotal, r.Number, null));
-            if (r.ClosedAt is { } cl) ev.Add(new(D(cl), cl, "Sửa chữa", "Đóng phiếu", null, null, r.Number, Who(r.ClosedBy)));
+                ev.Add(new(D(en), en, "Sửa chữa", r.Status == RepairStatus.Testing ? "Chờ nghiệm thu" : "Hoàn thành nghiệm thu", string.Join("; ", new[] { r.Vendor is null ? null : $"đơn vị: {r.Vendor}", r.Note }.Where(x => x != null)), costs[r.Id].Total, r.Number, null));
+            if (r.ClosedAt is { } cl) ev.Add(new(D(cl), cl, "Sửa chữa", "Đóng phiếu", r.Nature switch { RepairNature.Prepaid242 => "Đại tu, phân bổ nhiều kỳ", RepairNature.Capitalize => "Nâng cấp, tăng nguyên giá", _ => null }, null, r.Number, Who(r.ClosedBy)));
             if (r.Status == RepairStatus.Cancelled) ev.Add(new(r.ReportedDate, r.CreatedAt.AddTicks(2), "Sửa chữa", "Hủy phiếu", r.Note, null, r.Number, null, true));
         }
 
@@ -96,12 +109,12 @@ public sealed class AssetJournalService(HakDbContext db)
         foreach (var l in logs)
             ev.Add(new(D(l.At), l.At, "Kết thúc", l.Action == "asset.cancel" ? "Hủy thẻ tài sản" : "Hủy ghi giảm", ReasonOf(l.DataJson), null, null, Who(l.UserId)));
 
-        var cost = a.OriginalCost + revalued.Sum(r => r.CostChange);
-        var accumulated = a.OpeningAccumulated + revalued.Sum(r => r.WearChange) + dep.Where(e => e.VoidedAt == null).Sum(e => e.Amount);
+        var cost = a.OriginalCost + history.CostTo(DateOnly.MaxValue);
+        var accumulated = a.OpeningAccumulated + history.WearTo(DateOnly.MaxValue) + dep.Where(e => e.VoidedAt == null).Sum(e => e.Amount);
         var cur = await db.AssetAssignments.AsNoTracking().Where(x => x.AssetId == assetId && x.EndDate == null).FirstOrDefaultAsync();
         var done = repairs.Where(r => r.Status is RepairStatus.Completed or RepairStatus.Closed).ToList();
         return new AssetJournal(a.Id, a.Code, a.Name, a.Class, a.Status, cost, accumulated, cost - accumulated, cur?.Department, cur?.Custodian,
-            done.Sum(r => r.ActualTotal), done.Count, ev.OrderBy(e => e.Date).ThenBy(e => e.At).ToList());
+            done.Sum(r => costs[r.Id].Total), done.Count, ev.OrderBy(e => e.Date).ThenBy(e => e.At).ToList());
     }
 
     private static string? ReasonOf(string? json)
