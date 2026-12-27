@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Mẫu chứng từ Phụ lục I và sổ S35, S36, S37, S51, S52 — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — in và xuất Excel 12 mẫu chứng từ (01-TT, 02-TT, 03-TT, 04-TT, 08a-TT, 01-VT, 02-VT, 03-VT, 05-VT, 01-LĐTL, 01-TSCĐ, 05-TSCĐ); thêm năm sổ chi tiết. Không migration, không quyền mới, không đổi hạch toán. KIEMTHU Hình mẫu lấy từ nguồn đăng lại, chưa so với bản gốc Thông tư.
+
+Chi tiết: `docs/audit/2026-12-27-tt99-vouchers-and-books.md`.
+
 ## Truy cập từ xa: mã xác thực lần hai, HTTPS, mở ra internet — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — Quản trị → Truy cập từ xa: chỉ máy này, mạng nội bộ hoặc internet; chứng chỉ tự mua hoặc Let's Encrypt tự gia hạn, cho tên miền và IP tĩnh; bắt buộc mã xác thực khi mở ra internet. Chưa thử với IP tĩnh và router thật.
