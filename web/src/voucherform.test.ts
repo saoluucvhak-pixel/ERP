@@ -2,8 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Voucher } from './api.ts'
 import type { PrintData } from './printdata.ts'
+import { localDay, shareOf } from './money.ts'
 import { STANDARD } from './printlayout.ts'
-import { advanceRequestForm, advanceSettleForm, assetCountForm, cashCountForm, departmentLine, excelForm, handoverForm, inspectionForm, payrollForm, stockCountForm, stockForm, voucherForm, voucherHead, type AdvancePrint, type FormLine, type PayrollPrint } from './voucherform.ts'
+import { advanceRequestForm, advanceSettleForm, assetCountForm, cashCountForm, contributionForm, departmentLine, depreciationForm, disposalForm, excelForm, expenseListForm, handoverForm, inspectionForm, materialForm, paymentRequestForm, payrollAllocationForm, payrollForm, receiptForm, repairForm, stockCountForm, stockForm, voucherForm, voucherHead, type AdvancePrint, type FormLine, type PayrollPrint, type PayrollTotalsPrint, type StockCountPrint } from './voucherform.ts'
 
 const data = (o: Partial<PrintData> = {}): PrintData => ({ type: 'voucher', id: 'v', factsFrozen: true, legacy: false, capturedAt: null, functionalCurrency: 'VND', functionalCurrencyName: 'Đồng', money: null, attachedCount: 2, stockLines: null, valuesHidden: false, layout: STANDARD, layoutName: '', logo: null, personal: false,
   regime: 'TT99', debitAccounts: [], creditAccounts: [], facts: { company: { name: 'Công ty', taxCode: null, address: null }, partners: { p: { code: 'KH01', name: 'Khách A', taxCode: '01', address: 'Đà Nẵng' } }, payer: null, warehouses: { w: { code: 'K1', name: 'Kho gỗ' } },
@@ -68,11 +69,13 @@ test('08a-TT: số dư sổ quỹ trừ số kiểm kê; thừa, thiếu ghi đ�
 test('03-VT, 05-VT: kiểm nghiệm và kiểm kê kho; giá trị chưa biết để trống, không cộng thiếu', () => {
   const b = inspectionForm({ number: 'BB1', inspectionDate: '2026-03-05', inspector: 'Ban KN', conclusion: null, stockNumber: 'NK01', partnerName: 'NCC', lines: [{ stockLineNo: 1, itemCode: 'GO', itemName: 'Gỗ', unit: 'tấn', receivedQty: '10', acceptedQty: '9', rejectedQty: '1', note: null }] })
   assert.deepEqual(titles(b), ['Đại diện bộ phận có nhu cầu kiểm nghiệm', 'Đại diện bộ phận cung cấp dịch vụ kiểm nghiệm']); assert.equal(letters(b), 'A B C D E 1 2 3 F'); assert.deepEqual(b.tables[0].rows[0].slice(5, 8), ['10', '9', '1'])
-  const row = { code: 'GO', name: 'Gỗ', unit: 'tấn', bookQty: '10', bookValue: '1000', actual: '10' }
-  const f = stockCountForm({ warehouse: 'K1', date: '2026-03-31', rows: [row, { ...row, code: 'B', actual: '12' }, { ...row, code: 'C', actual: '7' }, { ...row, code: 'D', actual: null }] }, data())
-  assert.equal(letters(f), 'A B C D 1 2 3 4 5 6 7 8 9 10 11 12'); assert.deepEqual(f.tables[0].columns[9].group, ['Chênh lệch', 'Thừa']); assert.ok(wide(f)); assert.equal(f.tables[0].totals![0][6], '4000')
-  assert.deepEqual(f.tables[0].rows.map(r => [r[7], r[8], r[9], r[11]]), [['10', '1000', null, null], ['12', null, '2', null], ['7', null, null, '3'], [null, null, null, null]])
-  assert.equal(stockCountForm({ warehouse: 'K1', date: '2026-03-31', rows: [row, { ...row, bookValue: null }] }, data()).tables[0].totals![0][6], null)
+  const row = { code: 'GO', name: 'Gỗ', unit: 'tấn', bookQty: '3', bookValue: '1000' }, count = (...rows: StockCountPrint['rows']) => stockCountForm({ warehouse: 'K1', date: '2026-03-31', rows }, data())
+  const f = count({ ...row, actual: '2' }, { ...row, actual: '4', surplusValue: '350' }, { ...row, actual: '3' }), t = f.tables[0].totals![0]
+  assert.equal(letters(f), 'A B C D 1 2 3 4 5 6 7 8 9 10 11 12'); assert.deepEqual(f.tables[0].columns[9].group, ['Chênh lệch', 'Thừa']); assert.ok(wide(f))
+  assert.deepEqual(f.tables[0].rows.map(r => r.slice(7, 13)), [['2', '667', null, null, '1', '333'], ['4', '1350', '1', '350', null, null], ['3', '1000', null, null, null, null]])
+  assert.deepEqual([t[6], t[8], t[10], t[12]], ['3000', '3017', '350', '333']); assert.equal(3000 + 350 - 333, 3017)   // theo sổ + thừa - thiếu = kiểm kê
+  const open = count({ ...row, actual: '2' }, { ...row, actual: null }).tables[0]; assert.deepEqual(open.rows[1].slice(7, 13), Array(6).fill(null)); assert.deepEqual([open.totals![0][8], open.totals![0][12]], [null, null])
+  const waiting = count({ ...row, bookValue: null, actual: '2' }).tables[0]; assert.deepEqual([waiting.rows[0][11], waiting.rows[0][12], waiting.totals![0][6], waiting.totals![0][12]], ['1', null, null, null])
 })
 
 test('01-LĐTL: chỉ điền các cột tệp lương có, cộng ngang và cộng dọc khớp', () => {
@@ -98,4 +101,53 @@ test('Excel của phiếu không có bảng: mỗi mục một dòng, số tiề
   const x = excelForm(voucherForm(voucher({}), data({ money: inward })), 'TT99')
   assert.equal(x.sheet, '01-TT'); assert.deepEqual(x.rows[3], ['Số tiền', '980 đồng', '980']); assert.match(x.info.subtitle, /Số: PT01.*Nợ: 1111/); assert.ok(x.info.form && x.info.tail.length === 4)
   const y = excelForm(voucherForm(voucher({ voucherType: 'GJ' }), data()), 'TT133'); assert.equal(y.info.form, undefined); assert.equal(y.rows.length, 3); assert.equal(y.info.totals!.length, 1)
+})
+
+test('chia theo tỷ lệ làm tròn nửa lên, đúng cả số âm và số lẻ; mẫu số 0 thì để trống', () => {
+  assert.equal(shareOf('1000000', '1', '3'), '333333'); assert.equal(shareOf('1000000', '2', '3'), '666667'); assert.equal(shareOf('100', '2.5', '4', 2), '62.5')
+  assert.equal(shareOf('5', '1', '2'), '3'); assert.equal(shareOf('-5', '1', '2'), '-3'); assert.equal(shareOf('10', '1', '0'), null)
+})
+
+test('ngày của thời điểm lấy theo giờ máy, không cắt chuỗi giờ UTC', () => {
+  const zone = process.env.TZ; process.env.TZ = 'Asia/Ho_Chi_Minh'
+  try { assert.deepEqual([localDay('2026-03-09T20:30:00Z'), localDay('2026-03-09'), localDay(null)], ['2026-03-10', '2026-03-09', null]) } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone }
+})
+
+test('05-TT, 06-TT, 09-TT: khoản giữ lại ghi số trừ nên tổng bằng tiền thật chi; sai chiều tiền thì từ chối', () => {
+  const pay = voucher({ voucherType: 'CP', number: 'PC01', description: 'Trả nợ', lines: [{ lineNo: 1, accountId: 'ar', side: 'D', amount: '1000000' }, { lineNo: 2, accountId: 'cash', side: 'C', amount: '980000' }, { lineNo: 3, accountId: 'fee', side: 'C', amount: '20000', description: 'Chiết khấu' }] as unknown as Voucher['lines'] }), out = data({ money: { ...inward, inward: false, amount: '980000' } })
+  const f = expenseListForm(pay, out); assert.deepEqual(f.tables[0].rows.map(r => r[4]), ['1000000', '-20000']); assert.equal(f.tables[0].totals![0][4], '980000'); assert.ok(wide(f)); assert.ok(text(f.after).includes('Số tiền bằng chữ: Chín trăm tám mươi nghìn đồng'))
+  assert.throws(() => receiptForm(pay, out), /không có tiền vào/); assert.throws(() => expenseListForm(voucher({}), data({ money: inward })), /không có tiền ra/)
+  assert.ok(text(receiptForm(voucher({}), data({ money: inward })).lines).includes('- Số tiền thu: 980 đồng'))
+  const ask = paymentRequestForm({ number: 'LT1', requestedDate: '2026-03-05', amount: '500', description: 'Tiền hàng', beneficiaryName: null }, 'NCC A', data()); assert.equal(ask.no, '05-TT'); assert.ok(text(ask.lines).includes('Nội dung thanh toán: Tiền hàng (lệnh thanh toán LT1, trả cho NCC A)')); assert.match(text(ask.lines)[1], /: …+$/)
+})
+
+test('07-VT: cột giá hạch toán và ô không phát sinh để trống; còn hàng chờ giá thì báo số dòng', () => {
+  const m = { from: '2026-03-01', to: '2026-03-31', pending: 0, columns: [{ key: 's:1', code: '1521', prepaid: false }, { key: 'p:2', code: '242', prepaid: true }], rows: [{ code: '621', name: 'NVL trực tiếp', amounts: { 's:1': '700' } as Record<string, string> }, { code: '6423', name: 'Dụng cụ', amounts: { 's:1': '50', 'p:2': '120' } }] }
+  const f = materialForm(m, data()), t = f.tables[0]; assert.equal(letters(f), 'A B 1 2 3'); assert.ok(wide(f)); assert.equal(f.stamp, undefined)
+  assert.deepEqual(t.rows, [['1', 'TK 621 - NVL trực tiếp', null, '700', null], ['2', 'TK 6423 - Dụng cụ', null, '50', '120']]); assert.deepEqual(t.totals![0], [null, 'Cộng', null, '750', '120'])
+  assert.match(text(materialForm({ ...m, pending: 2 }, data()).after).join(), /Còn 2 dòng/)
+})
+
+test('02-TSCĐ, 03-TSCĐ: số theo thẻ và phiếu; chi phí thanh lý, thu hồi để người dùng ghi', () => {
+  const card = { code: 'TS1', name: 'Xe', inServiceDate: '2024-05-01', department: null, profile: { specs: null, origin: null, madeYear: 2023, capacity: null, handoverNo: null, handoverDate: null, suspendedOn: null, suspendReason: null, accessories: null },
+    costs: [{ number: 'HD1', date: '2024-05-01', description: null, amount: '900' }, { number: 'HD2', date: '2024-05-02', description: null, amount: '100' }], wear: [{ year: '2024', amount: '200', cumulative: '200' }, { year: '2025', amount: '300', cumulative: '500' }], disposalNumber: 'GG1', disposalDate: '2026-03-31', disposalReason: 'Hỏng' }
+  const f = disposalForm(card, data()), l = text(f.lines).join('|'); for (const x of ['Nguyên giá TSCĐ: 1.000 đồng', 'thanh lý: 500 đồng', 'còn lại của TSCĐ: 500 đồng', 'Kết luận của Ban thanh lý TSCĐ: Hỏng']) assert.ok(l.includes(x), x)
+  assert.match(text(f.tail)[1], /^- Chi phí thanh lý TSCĐ: …/); assert.deepEqual(f.tailSigners!.map(x => x.title), ['Giám đốc', 'Kế toán trưởng'])
+  const r = repairForm({ number: 'SC1', description: 'Hỏng', solutionPlan: 'Thay bạc', vendor: 'Cơ khí', assignedTech: null, estimatedTotal: '900', actualTotal: '0', startTime: null, endTime: '2026-03-10T05:00:00Z', note: null }, card, data())
+  assert.ok(wide(r)); assert.deepEqual(r.tables[0].rows[0], ['Xe', 'Thay bạc', '900', null, null])
+})
+
+test('06-TSCĐ: bốn dòng đúng thứ tự, mỗi nơi chịu chi phí một cột; chưa chạy khấu hao thì đóng dấu', () => {
+  const r = (amount: string) => ({ cost: '100', amount, parts: { a: amount } as Record<string, string> }), p = { from: '2026-03-01', to: '2026-03-31', hasRun: true, columns: [{ key: 'a', code: '6274', name: 'Xưởng' }, { key: 'b', code: '6424', name: 'Văn phòng' }], previous: r('10'), increase: r('5'), decrease: r('2'), current: r('13') }
+  const f = depreciationForm(p, data()), t = f.tables[0]; assert.ok(wide(f)); assert.deepEqual(t.rows.map(x => x[4]), ['10', '5', '2', '13']); assert.deepEqual(t.rows[3].slice(2), [null, '100', '13', '13', null]); assert.equal(t.totals![0][4], '13')
+  assert.match(depreciationForm({ ...p, hasRun: false }, data()).stamp!, /CHƯA CHẠY/)
+})
+
+test('07-LĐTL, 08-LĐTL: số trích nộp khớp cột Có 338 của bảng phân bổ', () => {
+  const g = (accountCode: string, gross: string, unionFee: string, socialInsurance: string, healthInsurance: string, unemploymentInsurance: string) => ({ accountCode, name: 'x', gross, unionFee, socialInsurance, healthInsurance, unemploymentInsurance })
+  const p: PayrollTotalsPrint = { number: 'BL/1', periodFrom: '2026-03-01', periodTo: '2026-03-31', voucherStatus: 'Posted', groups: [g('6271', '600', '12', '100', '18', '6'), g('6421', '400', '8', '75', '12', '4')], withheld: g('334', '0', '0', '80', '15', '10'), employeeInsurance: '105', employerInsurance: '215', unionFee: '20' }
+  const paid = contributionForm(p, data()), split = payrollAllocationForm(p, data()); assert.ok(wide(paid) && wide(split))
+  assert.deepEqual(paid.tables[0].rows[0].slice(2), [null, '320', '215', '105', '20', null, null])
+  assert.equal(split.tables[0].rows.length, 3); assert.equal(split.tables[0].rows[2][1], 'TK 334 - x'); assert.deepEqual([2, 9, 11].map(i => split.tables[0].totals![0][i]), ['1000', '340', '1340'])
+  assert.match(payrollAllocationForm({ ...p, voucherStatus: 'Draft' }, data()).stamp!, /CHƯA GHI SỔ/)
 })

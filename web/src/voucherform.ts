@@ -29,6 +29,8 @@ export const voucherHead = (no: string | null, regime: string | null | undefined
 
 /** Các mẫu của Phụ lục I ghi địa chỉ ở đầu trang thay cho bộ phận. */
 const BY_ADDRESS = ['01-TT', '02-TT', '05-TT', '06-TT', '01-BH', '02-BH']
+/** Các mẫu in ngang ở bản gốc; người dùng chọn hẳn khổ dọc trong Mẫu in thì theo người dùng. */
+export const WIDE_FORMS = ['01-LĐTL', '02-LĐTL', '03-LĐTL', '04-LĐTL', '07-LĐTL', '08-LĐTL', '05-VT', '04-TSCĐ', '05-TSCĐ', '06-TSCĐ']
 /** Dòng "Bộ phận" dưới tên đơn vị, để chấm cho người lập ghi tay; mẫu nội bộ không có dòng này. */
 export const departmentLine = (no: string | null) => (no && !BY_ADDRESS.includes(no) ? 'Bộ phận: …………………………' : undefined)
 

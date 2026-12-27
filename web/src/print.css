@@ -30,6 +30,7 @@
 .print-sheet .lead-dots { display: flex; align-items: flex-end; gap: 4px; }
 .print-sheet .lead-dots::after { content: ""; flex: 1; min-width: 12mm; border-bottom: 1px dotted #000; margin-bottom: 3px; }
 .print-sheet .by-hand tbody td { height: 6.5mm; }
+.print-sheet .by-hand tbody td:nth-child(2) { white-space: nowrap; }
 .print-sheet .unit { text-align: right; font-style: italic; }
 .print-sheet .legal { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .print-sheet .legal > :last-child { text-align: center; }

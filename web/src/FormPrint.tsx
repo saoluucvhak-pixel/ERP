@@ -12,17 +12,18 @@ import type { PrintData } from './printdata'
 import { PrintDoc, Signs } from './printdoc'
 import { hasLongWord, planTable } from './printlayout'
 import { columnLabel } from './tablehead'
-import { departmentLine, excelForm, HAND_DATE, voucherHead, type FormLine, type VoucherForm } from './voucherform'
+import { departmentLine, excelForm, HAND_DATE, voucherHead, WIDE_FORMS, type FormLine, type VoucherForm } from './voucherform'
 
 /** `lead`: chỗ trống ở cuối dòng của mẫu trống là một đường chấm kéo hết dòng. */
-const Line = ({ line, lead }: { line: FormLine; lead?: boolean }) => (typeof line === 'string' ? (lead && line.endsWith('…') ? <p className="lead-dots"><span>{line.replace(/…+$/, '')}</span></p> : <p>{line}</p>) : <p>{line.label}: {line.strong ? <b>{line.value}</b> : line.value}</p>)
+const Line = ({ line, lead }: { line: FormLine; lead?: boolean }) => (typeof line === 'string' ? (lead && /…{9,}$/.test(line) ? <p className="lead-dots"><span>{line.replace(/…+$/, '')}</span></p> : <p>{line}</p>) : <p>{line.label}: {line.strong ? <b>{line.value}</b> : line.value}</p>)
 const cellText = (v: Cell, c: Column) => (v == null ? '' : c.numeric && v !== 'x' ? formatMoney(v) : exportText(v))
 
 /** Bản in của một chứng từ theo mẫu: bảng rộng thì in ngang rồi mới tách cột, chữ không nhỏ hơn 9 pt. */
 export function FormSheet({ form, data }: { form: VoucherForm; data: PrintData }) {
   const layout = data.layout, text = form.tables.map(t => [...t.rows, ...(t.totals ?? [])].map(r => t.columns.map((c, i) => cellText(r[i], c))))
   const plan = (o: typeof layout.orientation) => form.tables.map((t, k) => planTable(t.columns.map(c => ({ header: columnLabel(c), numeric: c.numeric })), text[k], { ...layout, orientation: o }, t.breakAt))
-  const first = plan(layout.orientation), landscape = first.some(p => p.orientation === 'landscape') || layout.orientation === 'landscape', plans = landscape ? plan('landscape') : first
+  const asked = layout.orientation === 'auto' && WIDE_FORMS.includes(form.no ?? '') ? 'landscape' : layout.orientation
+  const first = plan(asked), landscape = first.some(p => p.orientation === 'landscape') || asked === 'landscape', plans = landscape ? plan('landscape') : first
   const legal = voucherHead(form.no, data.regime), date = <p className="sign-date">{HAND_DATE}</p>
   const lines = (ls: FormLine[] = []) => ls.map((l, i) => <Line key={i} line={l} lead={form.blank} />)
   return <PrintDoc data={data} title={form.title} legal={legal} department={departmentLine(form.no)} refs={form.refs.map((l, i) => <Line key={i} line={l} />)} sub={<div className="center">{form.date}</div>} stamp={form.stamp} signers={form.signers}

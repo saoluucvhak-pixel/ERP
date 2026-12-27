@@ -2,7 +2,7 @@
 
 ## Mẫu chứng từ Phụ lục I Thông tư 99 — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — in và xuất Excel 12 mẫu: 01-TT, 02-TT, 03-TT, 04-TT, 08a-TT, 01-VT, 02-VT, 03-VT, 05-VT, 01-LĐTL, 01-TSCĐ, 05-TSCĐ. Không migration, không quyền mới, không đổi hạch toán. Đã so 12 mẫu với bản gốc Phụ lục I. 974/974 tích hợp SQLite, 377/377 frontend, 209/209 E2E, lint 0; sau đó sửa giao diện theo bản gốc và ý kế toán trưởng, chạy lại 378/378 frontend, 15/15 E2E in ấn; PostgreSQL 16 chạy 12 ca liên quan sau khi gộp PR 157, bộ đầy đủ (969/969) chạy trước khi gộp.
+`AWAITING_REAL_DATA_VALIDATION` — in và xuất Excel 21 mẫu có số liệu: 01 đến 06-TT, 08a-TT, 09-TT, 01-VT, 02-VT, 03-VT, 05-VT, 07-VT, 01-LĐTL, 07-LĐTL, 08-LĐTL, 01-TSCĐ, 02-TSCĐ, 03-TSCĐ, 05-TSCĐ, 06-TSCĐ. In trống được đủ 33 mẫu, trong đó 12 mẫu chỉ in trống vì chưa có dữ liệu nguồn. Sửa nút Gửi duyệt, Duyệt của phiếu sửa chữa tài sản. Không migration, không quyền mới, không đổi hạch toán. 982/982 tích hợp SQLite, KQPG tích hợp PostgreSQL 16, 199/199 domain, 390/390 frontend, 211/211 E2E, lint 0.
 
 Chi tiết: `docs/audit/2026-12-27-tt99-voucher-forms.md`.
 
