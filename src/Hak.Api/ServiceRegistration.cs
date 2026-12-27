@@ -43,6 +43,7 @@ public static class ServiceRegistration
         services.AddScoped<PurchaseReceivingService>();
         services.AddScoped<OrderFlowService>();
         services.AddScoped<Hak.Application.Setup.PeriodCloseChecklistService>();
+        services.AddScoped<Hak.Application.Reconciliation.ReconciliationCenterService>();
         services.AddScoped<Hak.Application.Setup.SetupChecklistService>();
         services.AddScoped<Hak.Application.Reports.ReportTagReviewService>();
         services.AddScoped<SalesOrderCheckService>();

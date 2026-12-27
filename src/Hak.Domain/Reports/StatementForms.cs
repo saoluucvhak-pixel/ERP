@@ -19,6 +19,8 @@ public enum Indicator
     TotalAssets, Liabilities, Equity, NonCurrentLiabilities, CurrentAssets, CurrentLiabilities, Inventory, Cash, Receivables,
     NetSales, CostOfSales, GrossProfit, Interest, ProfitBeforeTax, ProfitAfterTax,
     Sales, SalesDeductions, InvestmentProperty, FinancialIncome, FinancialCost, SellingCost, AdminCost, OtherIncome, OtherCost,
+    /// <summary>Tiền và tương đương tiền cuối kỳ trên báo cáo lưu chuyển tiền tệ.</summary>
+    ClosingCash,
 }
 
 /// <summary>
@@ -51,6 +53,11 @@ public sealed record StatementSet(string Family, string Suffix, IReadOnlyList<St
         [Indicator.OtherIncome] = "31", [Indicator.OtherCost] = "32",
     };
 
+    private static readonly IReadOnlyDictionary<Indicator, string> CashFlowCodes = new Dictionary<Indicator, string> { [Indicator.ClosingCash] = "70" };
+
+    /// <summary>Bảng biến động vốn chủ sở hữu có dòng lãi, lỗ trong năm (cột cuối là cột cộng); null khi mẫu của chế độ không có dòng đó.</summary>
+    public (string Form, string Gain, string Loss)? EquityProfit { get; init; }
+
     private static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<Indicator, string>> Codes = new Dictionary<string, IReadOnlyDictionary<Indicator, string>>(StringComparer.Ordinal)
     {
         ["B01-DN"] = new Dictionary<Indicator, string>
@@ -59,6 +66,7 @@ public sealed record StatementSet(string Family, string Suffix, IReadOnlyList<St
             [Indicator.CurrentLiabilities] = "310", [Indicator.Inventory] = "140", [Indicator.Cash] = "110", [Indicator.Receivables] = "130",
         },
         ["B02-DN"] = DnIncome,
+        ["B03-DN"] = CashFlowCodes, ["B03-DN-GT"] = CashFlowCodes, ["B03-DNN"] = CashFlowCodes, ["B03-DNN-GT"] = CashFlowCodes,
         // Mẫu B01b phân loại ngắn hạn, dài hạn; mẫu B01a theo tính thanh khoản giảm dần nên không có tài sản ngắn hạn, nợ ngắn hạn, nợ dài hạn.
         ["B01B-DNN"] = new Dictionary<Indicator, string>
         {
@@ -86,6 +94,7 @@ public sealed record StatementSet(string Family, string Suffix, IReadOnlyList<St
         Four("DNKLT", "", "", " (không đáp ứng hoạt động liên tục)"), ["B01-DN"], "B02-DN", ["10", "21", "22", "31"],
         [("Giá vốn hàng bán", ["11"]), ("Chi phí bán hàng", ["25"]), ("Chi phí quản lý doanh nghiệp", ["26"]), ("Chi phí tài chính", ["23"]), ("Chi phí khác", ["32"]), ("Thuế thu nhập doanh nghiệp", ["51", "52"])])
     {
+        EquityProfit = ("B09-DN-V27", "V27A.2", "V27A.5"),
         InterimFull = Four("DN", "A", "A", " giữa niên độ (dạng đầy đủ)"), InterimCondensed = Four("DN", "B", "A", " giữa niên độ (dạng tóm lược)"),   // cả hai dạng dùng chung B09a-DN
     };
 

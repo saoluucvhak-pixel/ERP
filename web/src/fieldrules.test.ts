@@ -5,7 +5,6 @@ import { readCell, readPaste, type PasteColumn } from './pastetable.ts'
 import { draftTotals, lineAmount, quantitiesText, totalsNote } from './linetotals.ts'
 import { itemLabel, openRows, searchItems, settled, startRow, step, type SearchItem } from './itemsearch.ts'
 import { isSaveKey, shortcutOf } from './shortcuts.ts'
-import { showsDryness } from './dryness.ts'
 import { readCitField } from './citfields.ts'
 
 const NBSP = '\u00a0', MINUS = '\u2212'
@@ -143,10 +142,4 @@ test('mở danh sách khi chưa gõ: mục đang chọn luôn có mặt, kể c�
   assert.deepEqual(openRows(many, '', 't3'), searchItems(many, ''))
   assert.deepEqual(openRows(many, '', ''), searchItems(many, ''))
   assert.deepEqual(openRows(many, '1005', 't100').hits.map(i => i.id), ['t5'], 'đang gõ thì chỉ hiện mục khớp')
-})
-
-test('tab MT / BDMT chỉ hiện khi có vật tư đo độ khô, còn dòng chờ đo, hoặc đang mở thẳng', () => {
-  assert.equal(showsDryness([{ tracksDryness: false }, {}], false, 0), false)
-  assert.equal(showsDryness([{}, { tracksDryness: true }], false, 0), true)
-  assert.equal(showsDryness([], false, 2), true); assert.equal(showsDryness([], true, 0), true)
 })

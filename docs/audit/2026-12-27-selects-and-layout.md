@@ -2,6 +2,8 @@
 
 `AWAITING_REAL_DATA_VALIDATION`. Chỉ đổi giao diện: không migration, không đổi API, định khoản, khóa kỳ, phân quyền. Nền: `main` tại `18f7dab`.
 
+> **Sau khi hòa PR 146:** đợt sắp xếp phân hệ (`2026-12-27-navigation-regroup.md`) đã làm cùng việc ở mục 2 và 3 và đi xa hơn, nên thanh bên, nút Nghiệp vụ khác, hộp đổi mật khẩu, điều kiện hiện tab MT / BDMT và từ khóa Ctrl+K lấy theo đợt đó. Đợt này chỉ còn phần chọn tài khoản, đối tượng ở mục 1. Mục 2 đến 4 dưới đây ghi lại bản trước khi hòa.
+
 ## 1. Chọn tài khoản, đối tượng
 
 - `AccountSelect`, `PartnerSelect` (`web/src/common.tsx`) dựng trên `ItemSelect`: gõ mã hoặc tên không dấu, mũi tên chọn dòng, `Enter` hoặc `Tab` nhận dòng, `Esc` bỏ phần đang gõ. Rời ô khi chữ gõ chưa khớp đúng một mục thì ô về trống. Các màn gọi giữ nguyên cách gọi.
@@ -55,3 +57,7 @@ Chỉ mục trỏ theo màn nên lấy đúng phân hệ mới; thêm từ khóa
 Sau khi hòa `main` có PR 149 (sổ nhật ký đặc biệt): hai ô chọn tài khoản của màn đó cũng chuyển sang ô tìm; 340/340 test giao diện, lint 0, gói `index` 122,9 kB, các ca E2E của hai đợt (9 ca) đạt. Tệp E2E của đợt này đổi tên thành `v152.e2e.mjs`. Bộ E2E đầy đủ và test máy chủ của bản đã hòa do GitHub chạy.
 
 Rà lại trước khi gộp: thêm ca E2E cho ô đang giữ mục không có trong danh sách (hỏng trên mã cũ, đạt trên mã mới); Sổ Cái giữ tên tài khoản đang xem dù đã ngừng dùng.
+
+Hòa PR 146: các màn mới (Khấu hao, Nhóm danh mục, Thiết lập…) dùng chung ô tìm; ca E2E của đợt này chuyển sang `v154.e2e.mjs` (`v152`, `v153` là của PR 146), bỏ ba ca về bố cục và mật khẩu vì PR 146 đã có ca tương đương.
+
+Bản sau khi hòa: 355/355 test giao diện, lint 0, bản dựng đạt, E2E 194/194 tại máy.

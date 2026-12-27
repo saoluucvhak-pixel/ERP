@@ -194,7 +194,6 @@ Chị gửi ba tệp: *thiết kế chu trình sản xuất*, *thiết kế chu 
 Chị gửi ảnh giao diện mẫu. Đã dựng:
 - **Thanh bên theo phân hệ** (Tiền, Mua hàng, Bán hàng, Kho, Sản xuất, Tài sản – CCDC, Tiền lương, Thuế, Tổng hợp, Phân tích tài chính, Số dư ban đầu, Danh mục – hệ thống), mỗi mục có số việc đang chờ. Bên trong là **tab**: tab đầu **Quy trình** (các nghiệp vụ nối nhau trên một trục theo thứ tự các khâu của chu trình, xen kẽ trên và dưới; bấm nút mở đúng tab), bên phải danh sách **Báo cáo**, hàng **lối tắt danh mục** bên dưới; các tab sau là các màn hình hiện có. Cấu trúc khai báo ở `web/src/Modules.tsx`.
 - **Giữ nguyên** theo yêu cầu của chị: màn **Việc cần làm** (ô theo chu trình kèm số việc chờ), và mọi màn **phiếu, lệnh, nhập liệu** (chỉ đổi khung bên ngoài; riêng chứng từ kế toán có thanh trạng thái ở mục 9j).
-- **Cập nhật 27/12/2026:** Phân tích tài chính chuyển vào phân hệ Tổng hợp, Số dư ban đầu vào phân hệ Hệ thống (`docs/audit/2026-12-27-selects-and-layout.md`).
 - **Thêm nhanh** ở đầu thanh bên: bảng lối tắt tới màn lập chứng từ của từng phân hệ.
 - **Số dư ban đầu**: lưới thẻ theo loại dữ liệu (tài khoản, đối tượng, vật tư, số dư và công nợ, tồn kho, TSCĐ – CCDC, chứng từ), bấm thẻ vào đúng màn nhập Excel / CSV đã có.
 - **Tổng quan**: thêm hai thẻ **Nợ phải thu / Nợ phải trả theo hạn nợ** (tổng, quá hạn, trong hạn, thanh tỷ lệ quá hạn); tuổi nợ chi tiết thu gọn.
@@ -340,6 +339,9 @@ Chị giao em tham khảo các ERP khác để chọn thứ tự ưu tiên. SAP 
 2. nhóm chính của mục; nhóm chính chưa khai thì kế thừa nhóm cha gần nhất có khai;
 3. chưa chọn nhóm chính: mọi nhóm đang dùng (cũng kế thừa nhóm cha), nhóm sâu nhất thắng, cùng độ sâu lấy giá trị **chặt nhất** (hạn mức thấp nhất, hạn thanh toán ngắn nhất, thuế suất cao nhất).
 Nhóm ngừng dùng bị bỏ qua. Mặc định đã có: nhóm đối tượng — hạn mức tín dụng, hạn thanh toán (kiểm tra tín dụng khi xác nhận đơn bán, ngày đến hạn hóa đơn từ phiếu giao hàng); nhóm vật tư — thuế suất GTGT (hóa đơn từ phiếu giao hàng). Nhóm tài sản / CCDC (theo Asset Class của SAP, Asset Category của ERPNext, Asset Model của Odoo): khai TK tài sản, TK hao mòn, TK chi phí, thời gian sử dụng, phương pháp khấu hao mặc định (kế thừa nhóm cha từng chỉ tiêu). Mặc định chỉ **điền sẵn** khi lập thẻ mới có chọn nhóm (thẻ vẫn lưu giá trị riêng, sửa được; đổi mặc định không đổi thẻ đã lập — để sổ sách không tự đổi ngầm); lập thẻ xong, nhóm đã chọn được gán làm nhóm chính. Không seed TK nào: nhóm chỉ trỏ tới TK công ty tự chọn. Chưa làm: tiền tố mã theo nhóm. Mã đối tượng: giữ như hiện tại (chỉ khuyến nghị, docs/11).
+
+
+**Bổ sung 27/12/2026:** nhóm tài sản tách theo TSCĐ, CCDC, chi phí trả trước (nhóm cũ dùng chung); nhóm vật tư thêm mặc định đơn vị tính, TK kho, doanh thu, chi phí; nhập cây nhóm và xếp nhóm từ Excel. Xem `docs/audit/2026-12-27-filters-and-groups.md`.
 
 ## 9aa. Đợt 26 (20/10/2026): dịch vụ (vận chuyển thuê, tư vấn…) — chu trình riêng theo thông lệ ERP
 Chị hỏi dịch vụ đi vào đâu; chị giao em tham khảo các ERP khác. Thông lệ chung: **dịch vụ là mặt hàng không tồn kho** (SAP service master, Odoo product type Service, ERPNext non-stock item, Dynamics service item), có tài khoản doanh thu / chi phí ngay trên mặt hàng; **không có khâu giao / nhận hàng** — thay bằng **xác nhận đã thực hiện** (SAP Service Entry Sheet, số lượng đã giao nhập tay của Odoo) rồi **lập hóa đơn theo số đã thực hiện**.

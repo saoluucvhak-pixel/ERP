@@ -161,7 +161,7 @@ public sealed class ReservationService(HakDbContext db, AuditService audit, IClo
         var q = db.StockReservations.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId);
         if (orderId is not null) q = q.Where(r => r.OrderId == orderId);
         if (activeOnly) q = q.Where(r => r.Status == ReservationStatus.Active);
-        var rows = await q.OrderByDescending(r => r.CreatedAt).Take(500).ToListAsync();
+        var rows = await q.OrderByDescending(r => r.CreatedAt).Take(ListLimits.Rows).ToListAsync();
         var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id, i => i.Code);
         var whs = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == ctx.CompanyId).ToDictionaryAsync(w => w.Id, w => w.Code);
         var orders = await db.TradeOrders.AsNoTracking().Where(o => o.CompanyId == ctx.CompanyId).Select(o => new { o.Id, o.Number }).ToDictionaryAsync(o => o.Id, o => o.Number);

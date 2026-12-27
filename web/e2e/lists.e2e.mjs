@@ -78,6 +78,8 @@ test('P1-04: số "sau điều chỉnh" có ở cả hóa đơn nằm ngoài tra
   for (let i = 0; i < 100; i += 10) await Promise.all(Array.from({ length: 10 }, (_, j) => call('POST', '/invoices', { ...base, invoiceNo: `MOI${i + j}`, invoiceDate: isoToday(), postingDate: isoToday(), lines: line('1000') }, ctx.preparerToken, ctx.company)))
   const page = await open('ketoan')
   await goScreen(page, 'trade', 'Sales')
+  await visible(page, 'tr:has-text("E2E/MOI")')
+  await page.getByLabel('Từ ngày').first().fill(''); await page.getByLabel('Đến ngày').first().fill('')   // màn mở ra với tháng này; hóa đơn cũ nằm ngoài khoảng đó
   await visible(page, 'text=Đang hiển thị 100/')
   assert.equal(await page.locator(`tr:has-text("${old.number}")`).count(), 0)
   await page.getByRole('button', { name: 'Tải thêm' }).click()

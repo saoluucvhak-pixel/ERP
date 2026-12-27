@@ -1,3 +1,4 @@
+import type { NavIntent } from './navIntents'
 import { choices } from './active'
 import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -18,6 +19,10 @@ import { confirmDiscard, useDraftGuard } from './unsaved'
 import { stockEditLines, type Editing, type SavedStockLine, type StockEditLine } from './draftedit'
 import { useListIntent, useOpenTarget, useSourceRef } from './opentarget'
 import { useFresh } from './fresh'
+import { SmartFilter } from './SmartFilter'
+import { ListTail } from './ListTail'
+import { useServerList, type ListPage } from './serverlist'
+import { groupSelects, useGroups } from './groupdata'
 import { usePermission } from './perms'
 import { mergeById } from './mergeById'
 import { addDeliverables, changeItem, dropOrderLinks, holdQuantity, orderKindOf, orderLineKey, orderProblem, pickOrderLine, setQuantity, type Deliverable, type StockLineDraft } from './stockLines'
@@ -33,7 +38,6 @@ import { PasteLines } from './PasteLines'
 import { applyCount, type CountRow } from './stockcount'
 import { confirmStockNotDuplicate } from './suspects'
 import type { PasteColumn } from './pastetable'
-import { showsDryness } from './dryness'
 
 interface Warehouse { id: string; code: string; name: string; policies: { method: string; effectiveFrom: string }[] }
 interface Item { id: string; code: string; name: string; unit: string; tracksDryness?: boolean; altUnit?: string | null; altFactor?: string | null }
@@ -56,17 +60,19 @@ function useStockCatalog() {
 
 export function InventoryView() {
   const [intent] = useState(() => navStore.intent)   // từ "Thêm nhanh": Nhập / Xuất / Kiểm kê
-  const [tab, setTab] = useState<'docs' | 'count' | 'summary' | 'card' | 'costing' | 'landed' | 'bdmt' | 'reserve'>(intent?.stockTab ?? 'docs')
+  const [tab, setTab] = useState<NonNullable<NavIntent['stockTab']>>(intent?.stockTab ?? 'docs')
   const [counts, setCounts] = useState<{ draft: number; posted: number; pending: number }>({ draft: 0, posted: 0, pending: 0 })
   useEffect(() => {
     Promise.all([countStockDocs({ status: 'Draft' }), countStockDocs({ status: 'Posted' }), get<unknown[]>('/measurements/pending').catch(() => [])]).then(([draft, posted, p]) => setCounts({ draft, posted, pending: p.length })).catch(() => undefined)
   }, [tab])
-  const { items } = useStockCatalog()
   const tabs = { docs: 'Phiếu kho', count: 'Kiểm kê', summary: 'Nhập – xuất – tồn', card: 'Thẻ kho', costing: 'Tính giá cuối tháng', landed: 'Chi phí mua', bdmt: 'MT / BDMT', reserve: 'Giữ hàng' } as const
   // Báo cáo có giá trị và tính giá chỉ hiện với người xem được báo cáo; thủ kho làm phiếu, kiểm kê, đo và giữ hàng.
   const report = usePermission('report.view'), voucher = usePermission('voucher.view')
-  const bdmt = showsDryness(items, tab === 'bdmt', counts.pending)
-  const shown = (Object.keys(tabs) as (keyof typeof tabs)[]).filter(k => k === 'summary' || k === 'card' ? report : k === 'costing' || k === 'landed' ? voucher : k !== 'bdmt' || bdmt)
+  // Công ty không có hàng đo độ khô thì không cần tab đo; chưa tải được danh mục thì vẫn để tab, không giấu việc.
+  const [dry, setDry] = useState(false)
+  useEffect(() => { get<Item[]>('/items').then(list => setDry(list.some(i => i.tracksDryness))).catch(() => setDry(true)) }, [])
+  const showDry = dry || counts.pending > 0 || tab === 'bdmt'
+  const shown = (Object.keys(tabs) as (keyof typeof tabs)[]).filter(k => k === 'summary' || k === 'card' ? report : k === 'costing' || k === 'landed' ? voucher : k === 'bdmt' ? showDry : true)
   return (
     <>
       <div className="toolbar">
@@ -78,7 +84,7 @@ export function InventoryView() {
         { label: `Ghi sổ: sổ kho + Nhật ký (${who()} ghi sổ)`, journal: true, count: `${counts.posted} phiếu đã ghi sổ` },
         { label: 'Tính giá xuất cuối tháng (kho bình quân tháng)', journal: true, count: 'tab Tính giá cuối tháng' },
         { label: 'Kiểm kê định kỳ, đối chiếu sổ', journal: false, count: 'tab Kiểm kê' },
-        ...(bdmt ? [{ label: 'MT / BDMT (hàng theo dõi độ khô)', journal: false, count: `${counts.pending} dòng chờ kết quả đo` }] : []),
+        ...(showDry ? [{ label: 'MT / BDMT (hàng theo dõi độ khô)', journal: false, count: `${counts.pending} dòng chờ kết quả đo` }] : []),
       ]} />
       {tab === 'docs' && <StockDocs initialType={intent?.stockType} />}
       {tab === 'count' && <StockCount />}
@@ -106,7 +112,6 @@ const emptyLine = (): StockLineDraft => ({ itemId: '', quantity: '', amount: '',
 function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Transfer' }) {
   const { accounts, partners } = useCatalog()
   const { warehouses, items } = useStockCatalog()
-  const [list, setList] = useState<StockDoc[]>([])
   const [type, setType] = useState<'Receipt' | 'Issue' | 'Transfer'>(initialType ?? 'Receipt')
   const [warehouseId, setWarehouseId] = useState('')
   const [toWarehouseId, setToWarehouseId] = useState('')
@@ -121,24 +126,14 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   const setInfo = (text: string) => setDone({ text })
   const { busy, error, setError, run } = useAction()
   const list0 = useListIntent()   // từ Tổng quan / bảng kiểm đóng kỳ: đúng trạng thái và khoảng ngày đã đếm
-  const [from, setFrom] = useState(list0?.from ?? (list0 ? '' : today().slice(0, 8) + '01'))
-  const [to, setTo] = useState(list0?.to ?? (list0 ? '' : today()))
-  const [statusFilter, setStatusFilter] = useState(list0?.status ?? '')
   const openId = useOpenTarget('stockDocument')
   const [selId, setSelId] = useState(openId ?? '')
-  const [pinned, setPinned] = useState<StockDoc | null>(null)
-  useEffect(() => { if (openId) get<StockDoc>(`/stock-documents/${openId}`).then(setPinned).catch(() => { /* không còn / không có quyền */ }) }, [openId])
-  const [paging, setPaging] = useState({ total: 0, hasMore: false })
-  const pageUrl = useCallback((skip: number, take = 200) => `/stock-documents/page?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}), ...(statusFilter ? { status: statusFilter } : {}), skip: String(skip), take: String(take) })}`, [from, to, statusFilter])
-  const load = useCallback(() => run(async () => {
-    const page = await get<{ items: StockDoc[]; total: number; hasMore: boolean }>(pageUrl(0))
-    setList(page.items); setPaging({ total: page.total, hasMore: page.hasMore })
-  }), [run, pageUrl])
-  const loadMore = () => run(async () => {
-    const page = await get<{ items: StockDoc[]; total: number; hasMore: boolean }>(pageUrl(list.length))
-    setList(l => mergeById(l, page.items)); setPaging({ total: page.total, hasMore: page.hasMore })
-  })
-  useEffect(() => { load() }, [load])
+  const partnerGroups = useGroups('Partner'), itemGroups = useGroups('Item')
+  const fetchPage = useCallback(({ search, chip, status, ...rest }: Record<string, string>, skip: number, take: number) =>
+    get<ListPage<StockDoc>>(`/stock-documents/page?${new URLSearchParams({ ...rest, ...(search ? { text: search } : {}), ...(chip || status ? { status: chip || status } : {}), skip: String(skip), take: String(take) })}`), [])
+  const fetchOne = useCallback((id: string) => get<StockDoc>(`/stock-documents/${id}`), [])
+  const docs = useServerList<StockDoc>({ id: 'stock-docs', init: list0 && { sel: list0.status ? { status: list0.status } : {}, from: list0.from ?? '', to: list0.to ?? '' }, fetchPage, fetchOne, openId, size: 200 })
+  const { where, reload: load } = docs
   // Dòng đơn còn nhận / giao được của đúng loại phiếu và đối tượng; đổi điều kiện thì danh sách và liên kết cũ hết hiệu lực ngay.
   const orderKind = orderKindOf(type), fromOrder = useSourceRef('order'), fromHold = useSourceRef('reservation')
   const { value: deliver, ready: orderReady, load: loadOrders } = useFresh<{ counterAccountId: string | null; lines: Deliverable[] }>(`${type}|${partnerId}|${editing?.id ?? ''}`)
@@ -190,9 +185,14 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   // Phiếu xuất bán hàng đã ghi sổ, hoặc phiếu nhập từ nhà cung cấp: đi thẳng sang lập hóa đơn. Màn Hóa đơn tự kiểm tra phần còn lập được.
   const invoiceKind = (d: StockDoc): 'Sales' | 'Purchase' | null => { const p = partners.find(x => x.id === d.partnerId); return d.status !== 'Posted' || !p ? null : d.type === 'Issue' && p.isCustomer ? 'Sales' : d.type === 'Receipt' && p.isSupplier ? 'Purchase' : null }
   const wh = (id: string | null) => warehouses.find(w => w.id === id)?.code ?? ''
+  /** Điều kiện đang lọc, in dưới tiêu đề bảng Excel. */
+  const filterText = () => {
+    const { from, to, sel, chip, q } = docs.f, name = (list: { value: string; label: string }[], id?: string) => list.find(o => o.value === id)?.label.trim()
+    return [`Ngày ghi sổ từ ${from ? formatDate(from) : 'đầu'} đến ${to ? formatDate(to) : 'nay'}`, sel.type && TYPE_VI[sel.type], sel.warehouseId && `kho ${wh(sel.warehouseId)}`, (chip || sel.status) && `trạng thái ${STATUS_VI[chip || sel.status] ?? (chip || sel.status)}`,
+      sel.partnerGroupId && `nhóm đối tượng ${name(partnerGroups.options, sel.partnerGroupId)}`, sel.itemGroupId && `nhóm vật tư ${name(itemGroups.options, sel.itemGroupId)}`, q.trim() && `tìm "${q.trim()}"`].filter(Boolean).join('; ')
+  }
   const exportRows = (docs: StockDoc[]) => docs.map(d => [d.postingDate, d.number, TYPE_VI[d.type], wh(d.warehouseId) + (d.toWarehouseId ? ' → ' + wh(d.toWarehouseId) : ''), d.description, STATUS_VI[d.status] ?? d.status])
-  const shown = (pinned && !list.some(d => d.id === pinned.id) ? [pinned, ...list] : list).filter(d => d.id === openId || !statusFilter || d.status === statusFilter)
-  const sel = (pinned && pinned.id === selId ? pinned : null) ?? list.find(d => d.id === selId) ?? null
+  const sel = docs.rows.find(d => d.id === selId) ?? null
   const setQty = (i: number, q: string) => setLines(ls => ls.map((l, j) => (j === i ? setQuantity(l, q, byKey(l.orderLine), type) : l)))
   const upd = (i: number, p: Partial<StockEditLine>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...p } : l)))
 
@@ -234,12 +234,12 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
     setInfo(`${was ? 'Đã lưu sửa đổi' : 'Đã lập'} ${TYPE_VI[d.type]} ${d.number} (Nháp). ${Who()} có quyền ghi sổ sẽ ghi sổ phiếu.`)
     if (was) reset()
     else { const ls = [emptyLine()]; setLines(ls); markSaved([date, partnerId, description, ls]) }
-    setPinned(d); setSelId(d.id)
+    docs.pin(d); setSelId(d.id)
     refreshOrders()
     await load()
   })
   useFormShortcuts({ save, addLine, close: stop, busy })
-  const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); setPinned(p => (p ? null : p)); refreshOrders(); await load() })
+  const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); setInfo(msg); refreshOrders(); await load() })
 
   return (
     <>
@@ -280,21 +280,22 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
         {type === 'Receipt' && lines.some(l => l.orderLine && l.amount && l.amount === l.auto?.amount) && <p className="muted">Giá trị đang tạm tính theo đơn giá mua chưa thuế của đơn, sửa được; chênh lệch với hóa đơn được xử lý khi ghi sổ hóa đơn.</p>}
         <p className="muted">Giá xuất kho do hệ thống tính theo phương pháp của kho; kho bình quân cuối tháng chỉ có giá trị sau khi chạy “Tính giá cuối tháng”.</p>
       </div>
+      <SmartFilter label="Phiếu kho" dateLabel="ngày ghi sổ" {...docs.bar} placeholder="Tìm số phiếu, diễn giải, đối tượng, vật tư" hint={'Tìm trong toàn bộ phiếu của khoảng ngày đã chọn; gõ nhiều từ, không cần dấu; "cụm từ" để khớp nguyên cụm.'}
+        selects={[{ key: 'type', label: 'Loại phiếu', options: Object.entries(TYPE_VI).map(([value, label]) => ({ value, label })) }, { key: 'warehouseId', label: 'Kho', options: warehouses.map(w => ({ value: w.id, label: whLabel(w) })) },
+          { key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }, ...groupSelects(partnerGroups, itemGroups)]}
+        chips={[{ key: 'Draft', label: 'Chưa ghi sổ' }]} />
+      <ErrorBox error={docs.error} />
       <div className="toolbar">
-        <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
-        <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
-        <label>Trạng thái<select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="">Tất cả</option>{Object.entries(STATUS_VI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        <ExportButton fileName={`Phieu_kho_${from}_${to}`} sheet="Phiếu kho" title="Danh sách phiếu kho" disabled={busy || list.length === 0} count={paging.total}
-          subtitle={`Ngày ghi sổ từ ${from ? formatDate(from) : 'đầu'} đến ${to ? formatDate(to) : 'nay'}${statusFilter ? `; trạng thái ${STATUS_VI[statusFilter] ?? statusFilter}` : ''}`}
-          load={async () => ({ rows: exportRows(await loadEveryPage((skip, take) => get<{ items: StockDoc[]; total: number }>(pageUrl(skip, take)), d => d.id, { expected: paging.total })) })}
+        <ExportButton fileName={`Phieu_kho_${docs.f.from}_${docs.f.to}`} sheet="Phiếu kho" title="Danh sách phiếu kho" disabled={busy || !docs.ready || docs.list.length === 0} count={docs.total} subtitle={filterText()}
+          load={async () => ({ rows: exportRows(await loadEveryPage((skip, take) => fetchPage(where, skip, take), d => d.id, { expected: docs.total })) })}
           columns={[{ header: 'Ngày' }, { header: 'Số' }, { header: 'Loại' }, { header: 'Kho' }, { header: 'Diễn giải', width: 40 }, { header: 'Trạng thái' }]}
-          rows={exportRows(list)} />
+          rows={exportRows(docs.list)} />
       </div>
       {sel && <StockDocDetail doc={sel} warehouses={warehouses} items={items} accounts={accounts} />}
       <div className="scroll">
         <table className="grid">
           <thead><tr><th>Ngày</th><th>Số</th><th>Loại</th><th>Kho</th><th>Diễn giải</th><th>Trạng thái</th><th /></tr></thead>
-          <tbody>{shown.map(d => (
+          <tbody>{docs.rows.map(d => (
             <tr key={d.id} className={d.id === selId ? 'selected' : ''} style={{ cursor: 'pointer' }} onClick={() => setSelId(d.id)}><td>{formatDate(d.postingDate)}</td><td>{d.number}</td><td>{TYPE_VI[d.type]}</td><td>{wh(d.warehouseId)}{d.toWarehouseId ? ' → ' + wh(d.toWarehouseId) : ''}</td><td>{d.description}</td>
               <td><span className="badge">{STATUS_VI[d.status] ?? d.status}</span></td>
               <td style={{ display: 'flex', gap: 4 }} onClick={e => e.stopPropagation()}>
@@ -308,8 +309,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
                   if (a) act(() => post(`/stock-documents/${d.id}/reverse?rowVersion=${d.rowVersion}`, { reversalDate: a.date, reason: a.reason }), `Đã đảo ${d.number}.`)
                 }}>Đảo</button>}
               </td></tr>))}
-            {paging.hasMore && <tr><td colSpan={7}><span className="muted">Đã tải {list.length}/{paging.total} phiếu (mới nhất trước). </span><button disabled={busy} onClick={loadMore}>Tải thêm</button></td></tr>}
-            {shown.length === 0 && <tr><td colSpan={7} className="muted">Không có phiếu kho trong khoảng đã chọn.</td></tr>}
+            <ListTail list={docs} cols={7} none="Không có phiếu kho khớp bộ lọc." />
           </tbody>
         </table>
       </div>
@@ -344,6 +344,34 @@ function StockDocDetail({ doc: d, warehouses, items, accounts }: { doc: StockDoc
       </table></div>
       {printing && <StockPrint doc={d} statusLabel={STATUS_VI[d.status]} onDone={() => setPrinting(false)} />}
     </div>
+  )
+}
+
+/** Phiếu điều chỉnh của các lần kiểm kê trước: mới nhất trước, bấm một dòng thì xem chi tiết tại chỗ, số thực tế đang nhập vẫn giữ. */
+function PastCounts({ warehouseId, reload, ...refs }: { warehouseId: string; reload: unknown; warehouses: Warehouse[]; items: Item[]; accounts: { id: string; code: string }[] }) {
+  const [from, setFrom] = useState(`${today().slice(0, 4)}-01-01`), [to, setTo] = useState(today())
+  const query = new URLSearchParams({ counted: 'true', take: '100', ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()
+  type Page = { items: StockDoc[]; total: number }
+  const { value, load } = useFresh<Page>(query)
+  const { busy, error, run } = useAction()
+  const [openId, setOpenId] = useState('')
+  useEffect(() => { run(() => load(() => get<Page>(`/stock-documents/page?${query}`))) }, [run, load, query, reload])
+  const all = value?.items ?? [], shown = all.filter(d => !warehouseId || d.warehouseId === warehouseId), sel = shown.find(d => d.id === openId)
+  const more = () => run(() => load(async () => { const next = await get<Page>(`/stock-documents/page?${query}&skip=${all.length}`); return { items: mergeById(all, next.items), total: next.total } }))
+  return (
+    <section className="panel" aria-label="Phiếu kiểm kê đã lập">
+      <h3>Phiếu kiểm kê đã lập{warehouseId ? ' của kho đang chọn' : ''}</h3>
+      <div className="toolbar"><label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label><label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label></div>
+      <ErrorBox error={error} />
+      {sel && <StockDocDetail doc={sel} {...refs} />}
+      <div className="scroll"><table className="grid">
+        <thead><tr><th>Ngày</th><th>Số</th><th>Loại</th><th>Kho</th><th>Diễn giải</th><th>Trạng thái</th></tr></thead>
+        <tbody>{shown.map(d => <tr key={d.id} className={d.id === openId ? 'selected' : ''} style={{ cursor: 'pointer' }} onClick={() => setOpenId(x => (x === d.id ? '' : d.id))}>
+          <td>{formatDate(d.postingDate)}</td><td>{d.number}</td><td>{TYPE_VI[d.type]}</td><td>{refs.warehouses.find(w => w.id === d.warehouseId)?.code}</td><td>{d.description}</td><td><span className={`badge ${d.status}`}>{STATUS_VI[d.status] ?? d.status}</span></td></tr>)}
+          {value && shown.length === 0 && <tr><td colSpan={6} className="muted">Không có phiếu kiểm kê trong khoảng ngày đã chọn.</td></tr>}
+          {value && all.length < value.total && <tr><td colSpan={6} className="muted">Đã tải {all.length}/{value.total} phiếu. <button disabled={busy} onClick={more}>Tải thêm</button></td></tr>}</tbody>
+      </table></div>
+    </section>
   )
 }
 
@@ -429,6 +457,7 @@ function StockCount() {
         </div>
         <p className="muted">Chỉ các dòng đã nhập số thực tế mới được xử lý. Phiếu ở trạng thái Nháp; hệ thống không tự chọn tài khoản xử lý chênh lệch — chị chọn theo quyết định của hội đồng kiểm kê.</p>
       </div>}
+      <PastCounts warehouseId={warehouseId} warehouses={warehouses} items={items} accounts={accounts} reload={info} />
       {rows && printing && <PrintJob onDone={() => setPrinting(false)}>
         <div><b><PrintCompany /></b></div>
         <h1>BIÊN BẢN KIỂM KÊ KHO</h1>

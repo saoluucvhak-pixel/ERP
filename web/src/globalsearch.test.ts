@@ -18,7 +18,7 @@ const form = (code: string, version = 1, status = 'Verified'): FormRef => ({ id:
 test('chữ viết tắt kế toán đưa đúng mục lên đầu', () => {
   const want: Record<string, string> = {
     pt: 'pt', pc: 'pc', bn: 'bn', bc: 'bc', nkc: 'nkc', cdps: 'cdps', b01: 'b01', 'B01-DN': 'b01', b02: 'b02', kqkd: 'b02', b03: 'b03', lctt: 'b03', b09: 'b09', 4212: 'lai-lo', 'chuyen lai lo': 'lai-lo',
-    gtgt: 'vat', vat: 'vat', nxt: 'nxt', pnk: 'pn', pxk: 'px', lsx: 'lsx', unc: 'unc', hddt: 'hddt', sddk: 'sddk', '01/GTGT': 'tk-gtgt', '03/TNDN': 'tk-tndn', '05/TNCN': 'tk-tncn', bdmt: 'bdmt', s21: 'so-ts', s34: 'vay-bk',
+    gtgt: 'vat', vat: 'vat', nxt: 'nxt', pnk: 'pn', pxk: 'px', lsx: 'lsx', unc: 'unc', hddt: 'hddt', sddk: 'sddk', '01/GTGT': 'tk-gtgt', '03/TNDN': 'tk-tndn', '05/TNCN': 'tk-tncn', bdmt: 'bdmt', s21: 'so-ts', s34: 'vay-bk', dcdl: 'dc-lien-ph', tscd: 'ts', ccdc: 'ccdc', cptt: 'cptt', 'doi mat khau': 'mat-khau',
   }
   for (const [q, id] of Object.entries(want)) assert.equal(first(q), id, `gõ "${q}"`)
 })
@@ -74,7 +74,6 @@ test('chỉ mục phủ đủ Thêm nhanh, mọi màn của phân hệ, mọi b�
       assert.ok(hit, `báo cáo "${r.label}" của ${m.label}`)
     }
   }
-  assert.deepEqual(['ptc', 'sddk', 'b01'].map(id => moduleLabel(CATALOG.find(i => i.id === id)!)), ['Tổng hợp', 'Hệ thống', 'Tổng hợp'])
   for (const i of CATALOG) {
     assert.ok(moduleLabel(i), i.id)
     assert.equal(!!i.kind, TWO_WAY.has(i.screen) || ['procurement', 'revenue', 'salesapproval'].includes(i.screen), `${i.id}: màn theo chiều mua, bán phải khai kind`)

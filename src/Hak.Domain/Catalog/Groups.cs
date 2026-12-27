@@ -30,9 +30,18 @@ public sealed class CatalogGroup
     public Guid? DefaultExpenseAccountId { get; set; }
     public int? DefaultUsefulLifeMonths { get; set; }
     public int? DefaultDepreciationMethod { get; set; }
+    /// <summary>Nhóm tài sản chỉ nhận một loại thẻ; null = dùng chung cho cả ba loại (nhóm lập trước khi tách ba tab). Nhóm con luôn theo loại của nhóm cha.</summary>
+    public AssetGroupKind? AssetKind { get; set; }
+    /// <summary>Mặc định cho nhóm vật tư, chỉ điền sẵn khi thêm vật tư, dịch vụ mới: đơn vị tính, TK kho, TK doanh thu; TK chi phí dùng <see cref="DefaultExpenseAccountId"/>. Vật tư vẫn lưu giá trị riêng.</summary>
+    public string? DefaultUnit { get; set; }
+    public Guid? DefaultInventoryAccountId { get; set; }
+    public Guid? DefaultRevenueAccountId { get; set; }
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
 }
+
+/// <summary>Loại thẻ mà một nhóm tài sản nhận, khớp ba tab TSCĐ, CCDC, Chi phí trả trước.</summary>
+public enum AssetGroupKind { FixedAsset = 1, Tool = 2, Prepaid = 3 }
 
 /// <summary>Một mục (đối tượng, vật tư, tài sản, kho) thuộc một nhóm.</summary>
 public sealed class CatalogGroupMember

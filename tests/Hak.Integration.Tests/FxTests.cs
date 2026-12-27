@@ -131,6 +131,7 @@ public partial class FxTests
         var preview = await s.FxPayments.PreviewAsync(h.Preparer, input);
         Assert.Equal((10_080_000m, 10_000_000m, 80_000m), (preview.CashAmount, preview.BookAmount, preview.Difference));
         await PostDraftAsync(h, s, await s.FxPayments.CreateDraftAsync(h.Preparer, input));
+        Assert.Equal("Thu tiền KH01 400 USD", (await Hak.Application.Accounting.VoucherSearch.MadeBy(s.Db, s.Db.Vouchers.AsNoTracking(), "fxpay").SingleAsync()).Description);
         Assert.Equal(-80_000m, await BalanceAsync(s, h.Acc["FXGAIN"]));
         var partly = await InvoiceItemAsync(h, s, new(2026, 3, 31));
         Assert.Equal((600m, 15_000_000m), (partly.OpenForeign!.Value, partly.Open));

@@ -9,7 +9,6 @@ import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { usePermission } from './perms'
 import { RolesEditor } from './Roles'
-import { OwnPassword } from './OwnPassword'
 import { LoginSettings, type AccessInfo } from './LoginSettings'
 
 interface Me { id: string; userName: string; fullName: string; isSystemAdmin: boolean }
@@ -30,7 +29,6 @@ export function AdminView() {
   return (
     <>
       <div className="toolbar"><h2>Quản trị</h2></div>
-      <OwnPassword />
       {me?.isSystemAdmin && <LoginSettings />}
       {me?.isSystemAdmin && <Regimes onChange={() => setRev(r => r + 1)} />}
       {me?.isSystemAdmin && <Companies reload={rev} onChange={() => setRev(r => r + 1)} />}

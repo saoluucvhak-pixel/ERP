@@ -92,7 +92,7 @@ public sealed class EInvoiceNoticeService(HakDbContext db, EInvoiceIssueService 
     public async Task<IReadOnlyList<NoticeView>> ListAsync(SessionContext ctx)
     {
         ctx.Require(Permissions.ReportView);
-        var ns = await db.EInvoiceErrorNotices.AsNoTracking().Include(n => n.Lines).Where(n => n.CompanyId == ctx.CompanyId).OrderByDescending(n => n.CreatedAt).Take(200).ToListAsync();
+        var ns = await db.EInvoiceErrorNotices.AsNoTracking().Include(n => n.Lines).Where(n => n.CompanyId == ctx.CompanyId).OrderByDescending(n => n.CreatedAt).Take(ListLimits.Rows).ToListAsync();
         return await ToViewsAsync(ns);
     }
 

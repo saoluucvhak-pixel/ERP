@@ -11,6 +11,7 @@ import { photoItems, uploadPhoto } from './photoupload'
 import { notSent, sendPhotos, type PhotoItem } from './photoqueue'
 import { assetCodeFromScan } from './qr'
 import { hasPermission, usePermission } from './perms'
+import { everyOrder } from './everytrade'
 
 interface Asset { id: string; code: string; name: string; class: 'FixedAsset' | 'Tool'; status: string }
 interface Assign { assetId: string; department: string | null; custodian: string | null; location: string | null }
@@ -98,7 +99,7 @@ function MobileTimesheet() {
   const { busy, error, run, setError } = useAction()
   const load = useCallback(() => run(async () => {
     const items = await get<SvcItem[]>('/items')
-    const orders = (await get<SvcOrder[]>('/orders?kind=Sales')).filter(o => o.status === 'Confirmed')
+    const orders = await everyOrder<SvcOrder>({ kind: 'Sales', status: 'Confirmed' })
     setLines(orders.flatMap(o => o.lines.filter(l => items.find(i => i.id === l.itemId)?.isService).map(l => { const it = items.find(i => i.id === l.itemId)!; return { key: `${o.id}:${l.lineNo}`, orderId: o.id, lineNo: l.lineNo, label: `${o.number} · ${it.name} (${it.unit})` } })))
     setRows((await get<TimeRow[]>('/service-progress/time?openOnly=true')).slice(0, 15))
   }), [run])

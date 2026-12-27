@@ -53,7 +53,7 @@ export function FlowStrip({ steps }: { steps: FlowStep[] }) {
   )
 }
 
-export interface TableData { rows: Cell[][]; totals?: Cell[][] }
+export interface TableData { rows: Cell[][]; totals?: Cell[][]; /** Bảng phụ tải cùng lúc với bảng chính; không có thì dùng `sections` khai ở nút. */ sections?: Section[] }
 
 /**
  * Nút "Xuất Excel" và "In" của một bảng. Hai nút dùng cùng một tập dòng, tên công ty, kỳ và cảnh báo.
@@ -82,9 +82,9 @@ export function ExportButton({ fileName, sheet, columns, rows, disabled, title, 
     setInfo('')
     const { downloadReport } = await loadPart(import('./xlsx'))   // tải trước khi xin phép, để tải hỏng thì máy chủ không ghi nhật ký một lần xuất không có tệp
     const d = load ? await load() : { rows: fetchRows ? await fetchRows() : rows, totals }
-    const head = await post<{ companyCode: string; companyName: string; taxCode: string | null }>('/exports', { fileName, sheet, rows: d.rows.length + (sections ?? []).reduce((n, s) => n + s.rows.length, 0), sensitive })
+    const head = await post<{ companyCode: string; companyName: string; taxCode: string | null }>('/exports', { fileName, sheet, rows: d.rows.length + (d.sections ?? sections ?? []).reduce((n, s) => n + s.rows.length, 0), sensitive })
     const file = exportFileName(head.companyCode, fileName, status)
-    downloadReport(file, sheet, columns, d.rows, { company: company ?? head.companyName, taxCode: head.taxCode, title: name, subtitle: period, warnings, totals: d.totals, signers: form ? BOOK_SIGNERS.map(s => s.title) : ['Người lập biểu', 'Kế toán trưởng', 'Giám đốc'], form: form ?? undefined, at: new Date().toLocaleString('vi-VN'), sections, after })
+    downloadReport(file, sheet, columns, d.rows, { company: company ?? head.companyName, taxCode: head.taxCode, title: name, subtitle: period, warnings, totals: d.totals, signers: form ? BOOK_SIGNERS.map(s => s.title) : ['Người lập biểu', 'Kế toán trưởng', 'Giám đốc'], form: form ?? undefined, at: new Date().toLocaleString('vi-VN'), sections: d.sections ?? sections, after })
     setInfo(`Đã tạo ${file}.xlsx, ${d.rows.length} dòng.`)
   }, { exclusive: true })
   const print = () => run(async () => { setInfo(''); setPrinting(load ? await load() : { rows, totals }) }, { exclusive: true })
@@ -92,7 +92,7 @@ export function ExportButton({ fileName, sheet, columns, rows, disabled, title, 
     {canExport && <button disabled={disabled || busy || n === 0} onClick={exportXlsx}>Xuất Excel{what}</button>}
     <button disabled={disabled || busy || n === 0} onClick={print} title="In bản có tên công ty, tiêu đề, chỗ ký">In{what}</button>
     {!chosen && count !== undefined && count > 0 && <span className="muted">{count} dòng</span>}
-    {printing && <TablePrint form={form} company={company} title={name} subtitle={period} warnings={warnings} columns={columns} data={printing} sections={sections} after={after} onDone={() => setPrinting(null)} />}
+    {printing && <TablePrint form={form} company={company} title={name} subtitle={period} warnings={warnings} columns={columns} data={printing} sections={printing.sections ?? sections} after={after} onDone={() => setPrinting(null)} />}
     {info && !error && <span className="muted" role="status">{info}</span>}
     <ErrorBox error={error} />
   </>

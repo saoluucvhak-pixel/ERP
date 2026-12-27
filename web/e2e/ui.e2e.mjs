@@ -203,12 +203,12 @@ test('Worklist: người lập thấy việc duyệt bị chặn, người duy�
   const worklistRow = page => page.locator('section[aria-label="Việc cần làm theo chứng từ"] tbody tr', { hasText: v.number })
 
   const preparer = await open('ketoan')
-  await preparer.click('.sidebar button:has-text("Quản lý chu trình")'); await worklistRow(preparer).waitFor()
+  await preparer.click('[role=tab]:has-text("Quản lý chu trình")'); await worklistRow(preparer).waitFor()
   assert.match(await worklistRow(preparer).textContent(), /Cần quyền duyệt/)
   await preparer.close()
 
   const approver = await open('ktt')
-  await approver.click('.sidebar button:has-text("Quản lý chu trình")')
+  await approver.click('[role=tab]:has-text("Quản lý chu trình")')
   const row = worklistRow(approver); await row.waitFor()
   assert.match(await row.textContent(), /Làm được ngay/)
   await row.locator('button:has-text("Mở")').click(); await visible(approver, '.panel strong', { hasText: v.number })
@@ -239,7 +239,7 @@ test('Chu trình mua / bán không lẫn: mỗi phân hệ chỉ có đơn của
 test('Worklist: đề nghị mua sắm tài sản chờ duyệt mở thẳng và tô nổi đúng dòng', async () => {
   const req = await call('POST', '/assets/requests', { class: 'FixedAsset', name: 'E2E máy xúc', department: 'Sản xuất', estimatedCost: '50000000', neededDate: '2026-12-31', reason: 'E2E' }, ctx.preparerToken, ctx.company)
   const page = await open('ktt')
-  await page.click('.sidebar button:has-text("Quản lý chu trình")')
+  await page.click('[role=tab]:has-text("Quản lý chu trình")')
   const row = page.locator('section[aria-label="Việc cần làm theo chứng từ"] tbody tr', { hasText: req.number }); await row.waitFor()
   assert.match(await row.textContent(), /Duyệt đề nghị mua sắm tài sản/)
   assert.match(await row.textContent(), /Làm được ngay/)
@@ -327,14 +327,16 @@ test('Kiểm kê: đổi ngày thì phải lấy lại tồn (giữ số đã nh
   const approver = await ctx.login('ktt')
   const wh = (await as('GET', '/warehouses')).find(w => w.code === 'K-AVG').id
   // Vật tư riêng: các tệp E2E khác nhập xuất DAMSX, GOKEO ở ngày sau 10/12 nên không ghi lùi ngày được trên chúng.
-  const suffix = Date.now().toString(36).toUpperCase(), over = `KKT${suffix}`, short = `KKS${suffix}`
+  const suffix = Date.now().toString(36).toUpperCase(), over = `KKT${suffix}`, short = `KKS${suffix}`, mine = new Set()
   for (const code of [over, short]) {
     const item = await as('POST', '/items', { code, name: `Vật tư kiểm kê ${code}`, unit: 'cái', inventoryAccountCode: 'INV' }, approver)
+    mine.add(item.id)
     const d = await as('POST', '/stock-documents', { type: 'Receipt', warehouseId: wh, documentDate: '2026-12-10', postingDate: '2026-12-10', description: 'E2E kiểm kê', partnerId: ctx.P('NCC01'),
       lines: [{ itemId: item.id, quantity: '10', amount: '1000000', counterAccountId: ctx.A('GRNI') }] })
     await as('POST', `/stock-documents/${d.id}/post?rowVersion=${d.rowVersion}`, {}, approver)
   }
-  const drafts = async () => (await as('GET', '/stock-documents/page?status=Draft&take=500')).items.filter(d => d.description.startsWith('Kiểm kê kho'))
+  // Chỉ đếm phiếu của hai vật tư này: tệp E2E khác cũng để lại phiếu kiểm kê nháp.
+  const drafts = async () => (await as('GET', '/stock-documents/page?status=Draft&take=500')).items.filter(d => d.description.startsWith('Kiểm kê kho') && d.lines.some(l => mine.has(l.itemId)))
   const page = await open('ketoan')
   await page.click('.quick-add-btn'); await page.click('.quick-add-pop >> text="Kiểm kê"'); await visible(page, 'button.primary:has-text("Kiểm kê")')
   await page.locator('label:has-text("Kho") select').first().selectOption(wh)
@@ -388,7 +390,7 @@ test('Công nợ và Chiết khấu thanh toán tách theo chiều: Bán hàng c
     const opts = (await accountOptions()).join('|')
     assert.ok(opts.includes(want + ' ') || opts.includes(want + '–') || opts.includes(want), `${module}: phải có TK ${want}`)
     assert.ok(!new RegExp(`(^|\\|)${notWant}\\b`).test(opts), `${module}: không được có TK ${notWant}, thực tế: ${opts}`)
-    await openTab(page, discount); await visible(page, `.tab-menu > button.active:has-text("${discount}")`)
+    await openTab(page, discount); await visible(page, `[role=tab][aria-selected=true]:has-text("${discount}")`)
     assert.equal(await page.locator('.toolbar button:has-text("Hóa đơn mua"), .toolbar button:has-text("Hóa đơn bán")').count(), 0, `${module}: chiết khấu không còn nút chuyển`)
   }
   await page.close()
@@ -401,7 +403,7 @@ test('Worklist: lệnh sản xuất nháp chờ ban hành mở thẳng và chọ
   const wh = (await call('GET', '/warehouses', null, ctx.preparerToken, ctx.company))[0].id
   const order = await call('POST', '/production/orders', { itemId: damsx, costObjectId: objects.find(o => o.code === 'SX-DAM').id, warehouseId: wh, plannedQuantity: '10', plannedStart: '2026-11-01', note: 'E2E lệnh sản xuất' }, ctx.preparerToken, ctx.company)
   const page = await open('ktt')
-  await page.click('.sidebar button:has-text("Quản lý chu trình")')
+  await page.click('[role=tab]:has-text("Quản lý chu trình")')
   const row = page.locator('section[aria-label="Việc cần làm theo chứng từ"] tbody tr', { hasText: order.number }); await row.waitFor()
   assert.match(await row.textContent(), /Ban hành lệnh sản xuất/)
   assert.match(await row.textContent(), /Làm được ngay/)

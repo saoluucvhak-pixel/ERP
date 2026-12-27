@@ -66,7 +66,7 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
             string.Join("; ", sub.Rows.Take(5).Select(r => $"TK {r.AccountCode}: {r.Issue ?? $"lệch {r.Difference}"}")), "arap");
         var assetRows = (await assets.ReconcileAsync(ctx, periodEnd)).Where(r => r.Difference != 0).ToList();
         Add("ASSET_GL", Sev(assetRows.Count > 0, "Blocking"), "Thẻ tài sản / CCDC khớp sổ cái", assetRows.Count, assetRows.Sum(r => Math.Abs(r.Difference)),
-            string.Join("; ", assetRows.Select(r => $"TK {r.AccountCode} ({r.Kind}): thẻ {r.RegisterBalance} ≠ sổ {r.LedgerBalance}")), "assets");
+            string.Join("; ", assetRows.Select(r => $"TK {r.AccountCode} ({r.Kind}): thẻ {r.RegisterBalance} ≠ sổ {r.LedgerBalance}")), "depreciation");
         var loanRows = (await loans.ReconcileAsync(ctx, periodEnd)).Where(r => r.Difference != 0).ToList();
         Add("LOAN_GL", Sev(loanRows.Count > 0, "Blocking"), "Sổ vay khớp sổ cái", loanRows.Count, loanRows.Sum(r => Math.Abs(r.Difference)),
             string.Join("; ", loanRows.Select(r => $"TK {r.AccountCode} / {r.LenderCode}: sổ vay {r.RegisterBalance} ≠ sổ cái {r.LedgerBalance}")), "loans");
@@ -95,7 +95,7 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
         if (await db.LongTermAssets.AnyAsync(a => a.CompanyId == cid && a.Status == Hak.Domain.Assets.AssetStatus.Active))
         {
             var done = await db.DepreciationRuns.AnyAsync(r => r.CompanyId == cid && r.Status == Hak.Domain.Assets.DepreciationRunStatus.Active && r.PeriodEnd >= periodEnd);
-            Add("DEPRECIATION_RUN", Sev(!done, "Confirm"), "Khấu hao / phân bổ kỳ này đã chạy", done ? 0 : 1, null, done ? "" : "Còn thẻ tài sản / CCDC đang dùng nhưng chưa có lần chạy khấu hao / phân bổ phủ kỳ này.", "assets");
+            Add("DEPRECIATION_RUN", Sev(!done, "Confirm"), "Khấu hao / phân bổ kỳ này đã chạy", done ? 0 : 1, null, done ? "" : "Còn thẻ tài sản / CCDC đang dùng nhưng chưa có lần chạy khấu hao / phân bổ phủ kỳ này.", "depreciation");
         }
         if (await db.LoanContracts.AnyAsync(l => l.CompanyId == cid && l.Status == Hak.Domain.Loans.LoanStatus.Active))
         {

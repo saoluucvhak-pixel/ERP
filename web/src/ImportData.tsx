@@ -53,6 +53,28 @@ const KINDS: Record<string, Kind> = {
     ],
     example: [['VT001', 'Vật tư ví dụ', 'cái', 'HTK'], ['VT002', 'Hàng hóa ví dụ', 'kg', 'HTK']],
   },
+  groups: {
+    title: 'Nhóm danh mục (cây nhóm)', path: '/import/groups',
+    help: 'Loại danh mục: Đối tượng, Vật tư, TSCĐ, CCDC, Chi phí trả trước, Kho. Nhóm con ghi mã nhóm cha; thứ tự dòng tùy ý. Mã đã có thì giữ nguyên, không ghi đè.',
+    fields: [
+      { key: 'domain', label: 'Loại danh mục', aliases: ['loai danh muc', 'loai', 'danh muc'], required: true },
+      { key: 'code', label: 'Mã nhóm', aliases: ['ma nhom', 'ma', 'nhom', 'code'], required: true },
+      { key: 'name', label: 'Tên nhóm', aliases: ['ten nhom', 'ten', 'name'], required: true },
+      { key: 'parentCode', label: 'Mã nhóm cha', aliases: ['ma nhom cha', 'nhom cha', 'thuoc nhom', 'nhom cap tren', 'parent'] },
+      { key: 'note', label: 'Ghi chú', aliases: ['ghi chu', 'dien giai', 'note'] },
+    ],
+    example: [['Vật tư', 'NVL', 'Nguyên vật liệu', '', ''], ['Vật tư', 'NVL-GO', 'Gỗ nguyên liệu', 'NVL', ''], ['TSCĐ', 'MMTB', 'Máy móc, thiết bị', '', ''], ['Đối tượng', 'KH-XK', 'Khách hàng xuất khẩu', '', '']],
+  },
+  groupMembers: {
+    title: 'Xếp mục vào nhóm', path: '/import/group-members',
+    help: 'Mỗi dòng là một mục đã có trong danh mục; nhiều nhóm cách nhau dấu phẩy, nhóm phải lập trước. Chỉ thêm vào nhóm, không gỡ khỏi nhóm cũ.',
+    fields: [
+      { key: 'domain', label: 'Loại danh mục', aliases: ['loai danh muc', 'loai', 'danh muc'], required: true },
+      { key: 'code', label: 'Mã', aliases: ['ma', 'ma vat tu', 'ma doi tuong', 'ma tai san', 'ma the', 'ma kho', 'code'], required: true },
+      { key: 'groups', label: 'Mã nhóm', aliases: ['ma nhom', 'nhom', 'thuoc nhom', 'groups'], required: true },
+    ],
+    example: [['Vật tư', 'VT001', 'NVL-GO'], ['Đối tượng', 'KH001', 'KH-XK']],
+  },
   stock: {
     title: 'Tồn kho đầu kỳ', path: '/import/opening-stock',
     help: 'Mỗi kho tạo một phiếu nhập kho NHÁP: Nợ TK kho của vật tư / Có TK trung gian chọn bên dưới; ghi sổ phiếu ở màn hình Kho. ' +
@@ -68,10 +90,10 @@ const KINDS: Record<string, Kind> = {
     example: [['KHO1', 'VT001', '100', '5000000', ''], ['KHO1', 'VT002', '12.5', '1250000', '']],
   },
   assets: {
-    title: 'TSCĐ / CCDC đầu kỳ', path: '/import/assets',
+    title: 'TSCĐ, CCDC, chi phí trả trước đầu kỳ', path: '/import/assets',
     help: 'Làm SAU khi chứng từ số dư đầu kỳ (OPB) đã ghi sổ: nguyên giá từng thẻ được lấy từ dòng Nợ TK tài sản trên chứng từ OPB (không gõ tay vào sổ). ' +
       'TSCĐ: nhập nguyên giá, hao mòn lũy kế, số tháng sử dụng và số tháng CÒN LẠI — khấu hao tiếp từ ngày số dư, không trích bù kỳ cũ. ' +
-      'CCDC: nhập giá trị còn lại vào cột Nguyên giá, hao mòn 0, để trống TK hao mòn. Thẻ tạo ở trạng thái nháp; ghi tăng ở màn hình Tài sản / CCDC.',
+      'CCDC, chi phí trả trước: nhập giá trị còn lại vào cột Nguyên giá, hao mòn 0, để trống TK hao mòn; cột Loại ghi "TSCĐ", "CCDC" hoặc "Chi phí trả trước". Thẻ tạo ở trạng thái nháp; ghi tăng ở đúng tab của từng loại trong phân hệ Tài sản, CCDC.',
     fields: [
       { key: 'code', label: 'Mã tài sản', aliases: ['ma tai san', 'ma ts', 'ma the', 'ma', 'code'], required: true },
       { key: 'name', label: 'Tên tài sản', aliases: ['ten tai san', 'ten ts', 'ten', 'name'], required: true },

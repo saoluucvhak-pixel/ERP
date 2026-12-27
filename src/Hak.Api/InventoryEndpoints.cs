@@ -1,5 +1,8 @@
 using Hak.Application.Inventory;
+using Hak.Application.Setup;
 using Hak.Data;
+using Hak.Domain.Catalog;
+using Hak.Domain.Common;
 using Hak.Domain.Inventory;
 using Hak.Domain.Security;
 using Microsoft.EntityFrameworkCore;
@@ -10,8 +13,8 @@ public sealed record WarehouseRequest(string Code, string Name);
 public sealed record ReserveRequest(Guid? WarehouseId);
 public sealed record ItemCommercialRequest(decimal? SalePrice, decimal? DefaultVatRate, decimal? MinStock, decimal? ReorderQty);
 public sealed record ItemAltUnitRequest(string? AltUnit, decimal? AltFactor);
-public sealed record ServiceItemRequest(string Code, string Name, string Unit, string? RevenueAccountCode, string? ExpenseAccountCode);
-public sealed record ItemRequest(string Code, string Name, string Unit, string InventoryAccountCode, bool TracksDryness = false);
+public sealed record ServiceItemRequest(string Code, string Name, string Unit, string? RevenueAccountCode, string? ExpenseAccountCode, Guid? GroupId = null);
+public sealed record ItemRequest(string Code, string Name, string Unit, string InventoryAccountCode, bool TracksDryness = false, Guid? GroupId = null);
 public sealed record CostingPolicyRequest(Guid WarehouseId, CostingMethod Method, DateOnly EffectiveFrom, string Note);
 public sealed record CostingRunRequest(Guid WarehouseId, Guid PeriodId);
 
@@ -64,10 +67,16 @@ public static class InventoryEndpoints
         api.MapPut("/items/{id:guid}/alt-unit", async (HttpContext http, Guid id, ItemAltUnitRequest r, StockService s) =>
         { await s.SetItemAltUnitAsync(await http.SessionAsync(), id, r.AltUnit, r.AltFactor); return Results.NoContent(); });
         api.MapPost("/items/{id:guid}/requires-qc", async (HttpContext http, Guid id, RequiresQcRequest r, StockService s) => { await s.SetItemRequiresQcAsync(await http.SessionAsync(), id, r.Requires); return Results.NoContent(); });
-        api.MapPost("/items/service", async (HttpContext http, ServiceItemRequest r, StockService s) =>
-            Results.Ok(new { (await s.CreateServiceItemAsync(await http.SessionAsync(), r.Code, r.Name, r.Unit, r.RevenueAccountCode, r.ExpenseAccountCode)).Id }));
-        api.MapPost("/items", async (HttpContext http, ItemRequest r, StockService s) =>
-            Results.Ok(new { (await s.CreateItemAsync(await http.SessionAsync(), r.Code, r.Name, r.Unit, r.InventoryAccountCode, r.TracksDryness)).Id }));
+        api.MapPost("/items/service", async (HttpContext http, ServiceItemRequest r, StockService s, GroupService g) =>
+        {
+            var ctx = await http.SessionAsync();
+            return Results.Ok(new { id = await g.CreateInGroupAsync(ctx, GroupDomain.Item, r.GroupId, async () => (await s.CreateServiceItemAsync(ctx, r.Code, r.Name, r.Unit, r.RevenueAccountCode, r.ExpenseAccountCode)).Id) });
+        });
+        api.MapPost("/items", async (HttpContext http, ItemRequest r, StockService s, GroupService g) =>
+        {
+            var ctx = await http.SessionAsync();
+            return Results.Ok(new { id = await g.CreateInGroupAsync(ctx, GroupDomain.Item, r.GroupId, async () => (await s.CreateItemAsync(ctx, r.Code, r.Name, r.Unit, r.InventoryAccountCode, r.TracksDryness)).Id) });
+        });
 
         // Giữ hàng theo kho cho đơn bán (Đợt 2): giữ không sinh bút toán và không trừ tồn thực.
         api.MapGet("/reservations", async (HttpContext http, Guid? orderId, bool? activeOnly, ReservationService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), orderId, activeOnly ?? true)));
@@ -89,16 +98,29 @@ public static class InventoryEndpoints
         });
         // Phân trang phía máy chủ (mới nhất trước) kèm tổng số và cờ còn thêm: giao diện tải được MỌI phiếu, không bị cắt 1000 như danh sách cũ.
         api.MapGet("/stock-documents/page", async (HttpContext http, HakDbContext db, DateOnly? from, DateOnly? to, int? skip, int? take,
-            StockDocumentType? type, StockDocumentStatus? status, Guid? partnerId) =>
+            StockDocumentType? type, StockDocumentStatus? status, Guid? partnerId, bool? counted, string? text, Guid? warehouseId, Guid? partnerGroupId, Guid? itemGroupId) =>
         {
             var ctx = await http.SessionAsync(); ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
             var q = db.StockDocuments.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId);
+            if (counted == true) q = q.Where(d => d.Description.StartsWith(StockService.CountDescription));   // phiếu điều chỉnh kiểm kê
             if (from is not null) q = q.Where(d => d.PostingDate >= from);
             if (to is not null) q = q.Where(d => d.PostingDate <= to);
             if (type is not null) q = q.Where(d => d.Type == type);
             if (status is not null) q = q.Where(d => d.Status == status);
             if (partnerId is not null) q = q.Where(d => d.PartnerId == partnerId);
+            if (warehouseId is not null) q = q.Where(d => d.WarehouseId == warehouseId || d.ToWarehouseId == warehouseId);
+            if (partnerGroupId is { } pg) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Partner, pg); q = q.Where(d => d.PartnerId != null && of.Contains(d.PartnerId.Value)); }
+            if (itemGroupId is { } ig) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Item, ig); q = q.Where(d => d.Lines.Any(l => of.Contains(l.ItemId))); }
             var s = Math.Max(0, skip ?? 0); var t = Math.Clamp(take ?? 200, 1, 500);
+            var find = ListSearch.Parse(text);
+            if (!find.IsEmpty)
+            {
+                var (partners, items) = (await ListPages.PartnersAsync(db, ctx.CompanyId), await ListPages.ItemsAsync(db, ctx.CompanyId));
+                var hits = (await q.OrderByDescending(d => d.PostingDate).ThenByDescending(d => d.Number).Select(d => new { d.Id, d.Number, d.Description, d.PartnerId, Items = d.Lines.Select(l => l.ItemId).ToList() }).AsSplitQuery().ToListAsync())
+                    .Where(d => find.Matches(d.Number, [d.Description, partners.Text(d.PartnerId), .. d.Items.Select(i => items.Text(i))])).Select(d => d.Id).ToList();
+                var found = await ListPages.RowsAsync(db.StockDocuments.AsNoTracking().Include(d => d.Lines), hits.Skip(s).Take(t).ToList(), d => d.Id);
+                return Results.Ok(new { items = found.Select(Dto), total = hits.Count, hasMore = s + found.Count < hits.Count });
+            }
             var total = await q.CountAsync();
             var docs = await q.Include(d => d.Lines).OrderByDescending(d => d.PostingDate).ThenByDescending(d => d.Number).Skip(s).Take(t).ToListAsync();
             return Results.Ok(new { items = docs.Select(Dto), total, hasMore = s + docs.Count < total });
