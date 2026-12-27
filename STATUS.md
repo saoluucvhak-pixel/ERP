@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Đọc XML tờ khai đối chiếu với tệp HTKK thật — 27/12/2026
+
+Đã kiểm bằng bảy tệp thật: 01/GTGT (TT89), 05/KK, 05/QTT kèm 05-1, 03/TNDN kèm 03-1A và 03-2 (TT80). Sửa phiên bản tờ khai, `[C7]`, `[E]`, `[G]`, `[I]`, phụ lục chuyển lỗ, bảng kê một người. Còn `AWAITING_REAL_DATA_VALIDATION`: 05-2, 05-3, 03-3A, 03-8, 05/KK và quyết toán năm theo TT89. 909/909 tích hợp trên SQLite, 174/174 domain; không đổi giao diện, cơ sở dữ liệu. Chưa chạy lại PostgreSQL ở máy thử.
+
+Chi tiết: `docs/audit/2026-12-27-htkk-xml.md`.
+
 ## Đối chiếu dữ liệu liên phân hệ — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — một màn ở Tổng hợp & Tài chính rà 13 mục giữa sổ cái, sổ chi tiết, kho, hóa đơn, thuế, lương và báo cáo; chỉ ra chứng từ gây lệch và mở thẳng tới chỗ xử lý; xuất Excel biên bản. Chỉ đọc, không migration, không quyền mới. Domain 197/197; tích hợp 922/922 trên SQLite và 922/922 trên PostgreSQL 16 (16 ca `Reconcile_*`); frontend 350/350; lint 0; E2E 186/186 sau khi gộp `main` có ô tìm Ctrl+K (lần gộp này không đổi mã máy chủ); gói tải đầu 118 kB (màn này thêm 0,6 kB, phần còn lại từ `main`), gói lớn nhất 218 kB. Chi tiết: `docs/audit/2026-12-27-reconciliation-center.md`.

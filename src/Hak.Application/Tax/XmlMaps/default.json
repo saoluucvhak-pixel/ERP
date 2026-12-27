@@ -1,6 +1,6 @@
 {
  "key": "default",
- "source": "Quy ước chung: ô mang tên thẻ ct + mã chỉ tiêu, phụ lục nằm trong thẻ PLuc. Chưa đối chiếu với tệp HTKK thật.",
+ "source": "Đối chiếu ngày 27/12/2026 với tệp thật của HTKK và cổng thuế: 01/GTGT (Thông tư 89), 05/KK-TNCN, 03/TNDN kèm 03-1A và 03-2, 05/QTT-TNCN kèm 05-1 (Thông tư 80). Chưa có tệp thật của 05-2, 05-3, 03-3A, 03-8 và quyết toán năm theo Thông tư 89.",
  "formIds": [],
  "tags": {
   "form": [
@@ -24,6 +24,87 @@
   "PLuc"
  ],
  "codePrefix": "ct",
- "cells": {},
- "appendices": []
+ "cells": {
+  "ctC7_thuNhap": "C7",
+  "ctE": "E",
+  "ctG": "G",
+  "ctI": "I"
+ },
+ "appendices": [
+  {
+   "code": "03-1A/TNDN",
+   "names": [
+    "PLuc_03_1A_TNDN"
+   ]
+  },
+  {
+   "code": "03-2/TNDN",
+   "names": [
+    "PLuc_03_2_TNDN"
+   ],
+   "rows": [
+    {
+     "path": "Lo_HDSXKD/BangChiTietSoLo/noiDungNamThu1",
+     "section": 0
+    },
+    {
+     "path": "Lo_HDSXKD/BangChiTietSoLo/noiDungNamThu2",
+     "section": 0
+    },
+    {
+     "path": "Lo_HDSXKD/BangChiTietSoLo/noiDungNamThu3",
+     "section": 0
+    },
+    {
+     "path": "Lo_HDSXKD/BangChiTietSoLo/noiDungNamThu4",
+     "section": 0
+    },
+    {
+     "path": "Lo_HDSXKD/BangChiTietSoLo/noiDungNamThu5",
+     "section": 0
+    },
+    {
+     "path": "Lo_CNBDS/BangChiTietSoLo/noiDungNamThu1",
+     "section": 1
+    },
+    {
+     "path": "Lo_CNBDS/BangChiTietSoLo/noiDungNamThu2",
+     "section": 1
+    },
+    {
+     "path": "Lo_CNBDS/BangChiTietSoLo/noiDungNamThu3",
+     "section": 1
+    },
+    {
+     "path": "Lo_CNBDS/BangChiTietSoLo/noiDungNamThu4",
+     "section": 1
+    },
+    {
+     "path": "Lo_CNBDS/BangChiTietSoLo/noiDungNamThu5",
+     "section": 1
+    }
+   ],
+   "cells": {
+    "ct2": "YEAR",
+    "ct3": "AMOUNT",
+    "ct4": "BEFORE",
+    "ct5": "USED",
+    "ct6": "AFTER",
+    "Lo_HDSXKD/tongCong": "04",
+    "Lo_CNBDS/tongCong": "05"
+   }
+  },
+  {
+   "code": "05-1/BK-QTT-TNCN",
+   "names": [
+    "PLuc_05_1_BK_QTT"
+   ],
+   "rows": [
+    {
+     "path": "BKeCTietCNhan",
+     "section": 0
+    }
+   ]
+  }
+ ]
 }
