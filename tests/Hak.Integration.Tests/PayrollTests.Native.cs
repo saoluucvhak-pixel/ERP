@@ -37,12 +37,13 @@ public partial class PayrollTests
         h.Acc["ADV"] = (await s.Setup.CreateAccountAsync(h.Admin, "ADV", "Tạm ứng (thử)", null, true, true, BalanceDisplay.GrossByPartner, OpenItemNature.Receivable)).Id;
         await s.Rules.SetRoleMappingAsync(h.Admin, "ADVANCE", "ADV");
         await s.Rules.SetRoleMappingAsync(h.Admin, "PAYROLL_OTHER_DEDUCTION", "ADV");
+        await s.Rules.EnableCashDefaultsAsync(h.Admin);   // chi tạm ứng là phiếu chi theo định khoản mặc định
     }
 
     private static async Task<(AdvanceService Service, Guid Id, string Number)> PaidAdvanceAsync(TestHost h, Scope s, string who, decimal amount)
     {
         await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, M(3, 1), M(3, 1), "Góp vốn", [new(h.Acc["CASH"], Side.Debit, 100_000_000), new(h.Acc["EQUITY"], Side.Credit, 100_000_000)]));
-        var adv = new AdvanceService(s.Db, s.Engine, s.Audit, h.Clock);
+        var adv = s.Advances;
         var a = await adv.CreateAsync(h.Preparer, new(h.Partner[who], "Công tác", amount, M(3, 5), M(3, 20)));
         await adv.DecideAsync(h.Approver, a.Id, true, null);
         await PostAsync(h, s, (await adv.CreatePaymentVoucherAsync(h.Preparer, a.Id, h.Acc["CASH"], M(3, 6))).Id);

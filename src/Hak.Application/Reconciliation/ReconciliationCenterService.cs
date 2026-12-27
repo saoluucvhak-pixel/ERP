@@ -49,7 +49,8 @@ public sealed record ReconcileReport(DateOnly From, DateOnly To, Guid? PeriodId,
 /// Nguồn thiếu (chưa khai tài khoản, chưa có mẫu báo cáo) là Cảnh báo "chưa kiểm tra được", không coi là khớp.
 /// </summary>
 public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQueryService ledger, StockService stock, SettlementService settlement, AssetService assets, LoanService loans,
-    BankReconciliationService bank, InvoiceService invoices, PurchaseMatchService matches, VatService vat, TaxDossierService dossiers, TaxObligationService obligations, ReportService reports)
+    BankReconciliationService bank, InvoiceService invoices, PurchaseMatchService matches, VatService vat, TaxDossierService dossiers, TaxObligationService obligations, ReportService reports,
+    Hak.Application.Advances.AdvanceService advances)
 {
     /// <summary>Quá số ngày này mà hàng nhận hoặc giao chưa có hóa đơn thì nâng từ chuyển kỳ hợp lệ thành cảnh báo. Người chạy đổi được.</summary>
     public const int DefaultOverdueDays = 30;
@@ -82,6 +83,7 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
         new("LEDGER", 1, "Sổ cái, bảng cân đối phát sinh và chứng từ gốc", LedgerAsync),
         new("INVENTORY", 1, "Kho và sổ cái", InventoryAsync),
         new("SUBLEDGER", 1, "Công nợ chi tiết và sổ cái", SubledgerAsync),
+        new("ADVANCES", 1, "Sổ theo dõi tạm ứng và sổ cái TK tạm ứng", AdvancesAsync),
         new("ASSETS", 1, "Tài sản, công cụ, chi phí trả trước và sổ cái", AssetsAsync),
         new("ASSET_REPAIRS", 1, "Phiếu sửa chữa tài sản, phiếu xuất kho và chứng từ chi phí", AssetRepairsAsync),
         new("LOANS", 1, "Khế ước vay và sổ cái", LoansAsync),

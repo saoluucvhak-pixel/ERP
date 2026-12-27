@@ -58,6 +58,11 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("text")
                         .HasColumnName("decision_note");
 
+                    b.Property<string>("Department")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("department");
+
                     b.Property<DateOnly>("DueDate")
                         .HasColumnType("date")
                         .HasColumnName("due_date");
@@ -71,6 +76,15 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("text")
                         .HasColumnName("number");
 
+                    b.Property<string>("OverdueOverride")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("overdue_override");
+
+                    b.Property<Guid?>("PaymentOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_order_id");
+
                     b.Property<Guid?>("PaymentVoucherId")
                         .HasColumnType("uuid")
                         .HasColumnName("payment_voucher_id");
@@ -83,6 +97,11 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<DateOnly>("RequestDate")
                         .HasColumnType("date")
                         .HasColumnName("request_date");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("row_version");
 
                     b.Property<Guid?>("SettlementVoucherId")
                         .HasColumnType("uuid")
@@ -114,6 +133,101 @@ namespace Hak.Data.Postgres.Migrations
                         {
                             t.HasCheckConstraint("ck_advance_requests_amount", "amount > 0");
                         });
+                });
+
+            modelBuilder.Entity("Hak.Domain.Advances.AdvanceSettlement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AdvanceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("advance_id");
+
+                    b.Property<Guid?>("CashAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cash_account_id");
+
+                    b.Property<Guid?>("CashVoucherId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cash_voucher_id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<decimal>("Extra")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("extra");
+
+                    b.Property<string>("Handling")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("handling");
+
+                    b.Property<bool>("IsFinal")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_final");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid?>("PaymentOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_order_id");
+
+                    b.Property<decimal>("Payroll")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("payroll");
+
+                    b.Property<decimal>("Refund")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("refund");
+
+                    b.Property<int>("RoundNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("round_no");
+
+                    b.Property<DateOnly>("SettlementDate")
+                        .HasColumnType("date")
+                        .HasColumnName("settlement_date");
+
+                    b.Property<decimal>("Spent")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("spent");
+
+                    b.Property<Guid?>("VoucherId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("voucher_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_advance_settlements");
+
+                    b.HasIndex("AdvanceId", "RoundNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_advance_settlements_advance_id_round_no");
+
+                    b.HasIndex("CompanyId", "SettlementDate")
+                        .HasDatabaseName("ix_advance_settlements_company_id_settlement_date");
+
+                    b.ToTable("advance_settlements");
                 });
 
             modelBuilder.Entity("Hak.Domain.Advances.AdvanceSettlementLine", b =>
@@ -148,15 +262,63 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("expense_account_id");
 
+                    b.Property<string>("InvoiceSeries")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("invoice_series");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer")
+                        .HasColumnName("kind");
+
                     b.Property<int>("LineNo")
                         .HasColumnType("integer")
                         .HasColumnName("line_no");
+
+                    b.Property<Guid?>("PartnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("partner_id");
+
+                    b.Property<string>("SellerName")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("seller_name");
+
+                    b.Property<string>("SellerTaxCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("seller_tax_code");
+
+                    b.Property<Guid?>("SettleJournalLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("settle_journal_line_id");
+
+                    b.Property<Guid?>("SettlementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("settlement_id");
+
+                    b.Property<Guid?>("VatAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vat_account_id");
+
+                    b.Property<decimal>("VatAmount")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("vat_amount");
+
+                    b.Property<decimal?>("VatRate")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("vat_rate");
 
                     b.HasKey("Id")
                         .HasName("pk_advance_settlement_lines");
 
                     b.HasIndex("ExpenseAccountId")
                         .HasDatabaseName("ix_advance_settlement_lines_expense_account_id");
+
+                    b.HasIndex("SettlementId")
+                        .HasDatabaseName("ix_advance_settlement_lines_settlement_id");
 
                     b.HasIndex("AdvanceId", "LineNo")
                         .IsUnique()
@@ -14079,6 +14241,16 @@ namespace Hak.Data.Postgres.Migrations
                         .HasConstraintName("fk_advance_requests_business_partners_employee_id");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Advances.AdvanceSettlement", b =>
+                {
+                    b.HasOne("Hak.Domain.Advances.AdvanceRequest", null)
+                        .WithMany()
+                        .HasForeignKey("AdvanceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_advance_settlements_advance_requests_advance_id");
+                });
+
             modelBuilder.Entity("Hak.Domain.Advances.AdvanceSettlementLine", b =>
                 {
                     b.HasOne("Hak.Domain.Advances.AdvanceRequest", null)
@@ -14094,6 +14266,12 @@ namespace Hak.Data.Postgres.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_advance_settlement_lines_accounts_expense_account_id");
+
+                    b.HasOne("Hak.Domain.Advances.AdvanceSettlement", null)
+                        .WithMany()
+                        .HasForeignKey("SettlementId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_advance_settlement_lines_advance_settlements_settlement_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Advances.CashCount", b =>

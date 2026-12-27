@@ -31,14 +31,15 @@ public sealed record WorkTask(string Screen, string? Kind, string EntityType, Gu
 /// Việc đang chờ xử lý theo phân hệ: mỗi chu trình tự nhận việc từ khâu trước (ví dụ hóa đơn mua chờ chấp nhận thanh toán, lệnh chi chờ duyệt).
 /// Tính khi xem từ chính chứng từ nguồn, không lưu. Phân hệ nào người dùng không có quyền xem thì bỏ qua, không báo lỗi.
 /// </summary>
-public sealed class HomeService(HakDbContext db, PaymentAcceptanceService acceptances, SalesReportService sales, PayrollPaymentService payroll, ReorderService reorder, LoanScheduleService loans, IClock clock, Hak.Application.Trade.ContractServicePlanService? servicePlans = null)
+public sealed class HomeService(HakDbContext db, PaymentAcceptanceService acceptances, SalesReportService sales, PayrollPaymentService payroll, ReorderService reorder, LoanScheduleService loans, IClock clock, Hak.Application.Trade.ContractServicePlanService? servicePlans = null,
+    Hak.Application.Advances.AdvanceService? advances = null)
 {
     /// <summary>Quyền xem của từng màn hình, giống quyền mà API danh sách của màn đó yêu cầu (người không xem được danh sách thì không thấy số đếm).</summary>
     public static readonly IReadOnlyDictionary<string, string> ViewPermission = new Dictionary<string, string>
     {
         ["orders"] = Permissions.VoucherView, ["revenue"] = Permissions.VoucherView, ["procurement"] = Permissions.ReportView,
         ["services"] = Permissions.VoucherView, ["trade"] = Permissions.VoucherView, ["stock"] = Permissions.VoucherView,
-        ["payroll"] = Permissions.ReportView, ["cash"] = Permissions.VoucherView, ["bank"] = Permissions.VoucherView,
+        ["payroll"] = Permissions.ReportView, ["cash"] = Permissions.VoucherView, ["bank"] = Permissions.VoucherView, ["advances"] = Permissions.ReportView,
         ["assets"] = Permissions.ReportView, ["tools"] = Permissions.ReportView, ["prepaid"] = Permissions.ReportView, ["assetcycle"] = Permissions.ReportView, ["production"] = Permissions.ReportView, ["loans"] = Permissions.ReportView,
         ["vouchers"] = Permissions.VoucherView,
         ["einvoice"] = Permissions.ReportView, ["salesapproval"] = Permissions.ReportView, ["discounts"] = Permissions.ReportView,
@@ -140,6 +141,17 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
             var ruleTypes = VoucherTypes.RuleDriven.ToArray();
             var n = await db.Vouchers.CountAsync(v => v.CompanyId == cid && ruleTypes.Contains(v.VoucherType) && (v.Status == VoucherStatus.Draft || v.Status == VoucherStatus.Submitted));
             return (n, $"{n} phiếu thu / chi chưa ghi sổ");
+        });
+        // Tạm ứng: đề nghị chờ duyệt, đã duyệt chờ chi, khoản quá hạn quyết toán, chi vượt chờ chi bổ sung. Số đã chi, còn nợ lấy từ sổ cái như màn Tạm ứng.
+        await Add("advances", async () =>
+        {
+            if (advances is null)
+            {
+                var n = await db.AdvanceRequests.CountAsync(a => a.CompanyId == cid && a.Status == AdvanceStatus.Requested);
+                return (n, $"{n} đề nghị tạm ứng chờ duyệt");
+            }
+            var (requested, toPay, overdue, owed) = await advances.QueueAsync(cid, today);
+            return (requested + toPay + overdue + owed, Join((requested, "đề nghị tạm ứng chờ duyệt"), (toPay, "khoản tạm ứng đã duyệt chờ chi"), (overdue, "khoản tạm ứng quá hạn quyết toán"), (owed, "khoản chi vượt chờ chi bổ sung")));
         });
         await Add("bank", async () =>
         {
