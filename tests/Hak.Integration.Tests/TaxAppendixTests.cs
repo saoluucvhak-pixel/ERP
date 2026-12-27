@@ -109,6 +109,36 @@ public sealed partial class TaxDossierTests
         return k;
     }
 
+    /// <summary>Từ thiện trừ đủ, hưu trí tự nguyện trừ tối đa 3 triệu mỗi tháng: cùng một số ở quyết toán năm, tờ khai và bảng kê 05-1.</summary>
+    [Fact]
+    public async Task CharityAndPension_ReduceTheYearBase_OnTheReturnAndTheList()
+    {
+        using var k = await PeopleAsync();
+        var h = k.H;
+        var before = (await k.Pit.YearAsync(k.Maker, 2026)).People.Single(p => p.Code == "NV01");
+        PitIncomeInput Relief(PitIncomeKind kind, int month, decimal amount, string? basis) => new(h.Partner["NV01"], kind, D(month, 12), amount, 0, 0, "Khoản giảm trừ thử", LegalBasis: basis);
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => k.Pit.AddIncomeAsync(k.Maker, Relief(PitIncomeKind.Charity, 5, 1, null))));                 // thiếu chứng từ
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => k.Pit.AddIncomeAsync(k.Maker, Relief(PitIncomeKind.Charity, 5, 1, "CT") with { TaxWithheld = 1 })));
+        await k.Pit.AddIncomeAsync(k.Maker, Relief(PitIncomeKind.Charity, 5, 20_000_000, "Biên nhận số 01"));
+        await k.Pit.AddIncomeAsync(k.Maker, Relief(PitIncomeKind.VoluntaryPension, 5, 5_000_000, "Hợp đồng HT01"));
+        await k.Pit.AddIncomeAsync(k.Maker, Relief(PitIncomeKind.VoluntaryPension, 7, 2_000_000, "Hợp đồng HT01"));                                             // tháng không trả thu nhập
+        var after = (await k.Pit.YearAsync(k.Maker, 2026)).People.Single(p => p.Code == "NV01");
+        Assert.Equal((20_000_000m, 5_000_000m, before.TaxableIncome - 25_000_000m), (after.Charity, after.Pension, after.TaxableIncome));
+        Assert.Equal(PitCalculator.AnnualTax(TaxFormCatalog.PitFor(2026)!, after.TaxableIncome), after.TaxDue);
+        var may = (await k.Pit.PeriodAsync(k.Maker, D(5, 1), D(5, 31))).People.Single(p => p.Code == "NV01");
+        Assert.Equal((20_000_000m, 3_000_000m), (may.Charity, may.Pension));
+
+        var d = await k.Tax.CreateAsync(k.Maker, new(Qtt89, D(1, 1), D(12, 31)));
+        var one = await k.Apx.GetAsync(k.Maker, d.Head.Id, "05-1/BK-QTT-TNCN@TT89");
+        Assert.Equal((20_000_000m, 5_000_000m, after.TaxableIncome, after.TaxDue), (Money(one, 0, 0, "17"), Money(one, 0, 0, "19"), Money(one, 0, 0, "20"), Money(one, 0, 0, "22")));
+        Assert.All(one.Reconcile, r => Assert.True(r.Matched, r.Label));                              // so với số đang lưu trên tờ khai 05/QTT
+        await k.Tax.CancelAsync(k.Maker, d.Head.Id, d.Head.RowVersion, "Đổi mẫu");
+        var d80 = await k.Tax.CreateAsync(k.Maker, new(Qtt80, D(1, 1), D(12, 31), FormReason: "Mẫu điện tử đang dùng"));
+        var one80 = await k.Apx.GetAsync(k.Maker, d80.Head.Id, "05-1/BK-QTT-TNCN@TT80");
+        Assert.Equal((20_000_000m, 5_000_000m), (Money(one80, 0, 0, "18"), Money(one80, 0, 0, "20")));
+        Assert.All(one80.Reconcile, r => Assert.True(r.Matched, r.Label));
+    }
+
     [Fact]
     public async Task PeopleLists_SplitByTaxMethod_AddUpToTheReturn_AndNeedSensitiveView()
     {
@@ -125,7 +155,7 @@ public sealed partial class TaxDossierTests
         Assert.Equal((false, 50_000_000m, null, null), ((bool?)rows[1]["10"], Money(one, 0, 1, "12"), Money(one, 0, 1, "22"), Money(one, 0, 1, "24")));   // tự quyết toán: không tính thay
         Assert.Equal((p.SelfDeduction + p.DependantDeduction, Math.Max(0m, 48_000_000m - p.SelfDeduction - p.DependantDeduction)), (Money(one, 0, 1, "16"), Money(one, 0, 1, "20")));   // chỉ tháng có thu nhập
         Assert.Equal((740_000_000m, 65_000_000m), (one.Sections[0].Totals["26"], one.Sections[0].Totals["35"]));
-        Assert.Null(rows[0]["17"]); Assert.Null(one.Sections[0].Totals["31"]);                       // từ thiện: chưa theo dõi thì để trống
+        Assert.Equal((0m, 0m), (Money(one, 0, 0, "17"), one.Sections[0].Totals["31"]));                // chưa khai khoản từ thiện nào
         Assert.Equal((90_000_000m, 5_000_000m, 4_000_000m), (Money(one, 1, 0, "44"), Money(one, 1, 0, "48"), Money(one, 1, 0, "50")));
         Assert.Empty(one.Sections[2].Rows);
         Assert.All(one.Reconcile, r => Assert.True(r.Matched, r.Label));

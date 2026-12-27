@@ -207,6 +207,10 @@ public enum PitIncomeKind
     ExemptInSheet = 2,
     /// <summary>Thu nhập và thuế đã khấu trừ ở tổ chức cũ của người được điều chuyển; chỉ vào quyết toán năm.</summary>
     PriorOrganisation = 3,
+    /// <summary>Đóng góp từ thiện, nhân đạo, khuyến học có chứng từ: trừ vào thu nhập tính thuế của năm đóng góp, không chuyển sang năm sau.</summary>
+    Charity = 4,
+    /// <summary>Đóng quỹ hưu trí tự nguyện, bảo hiểm hưu trí: trừ vào thu nhập tính thuế, không quá mức mỗi tháng của <see cref="PitParameters.PensionMonthlyCap"/>.</summary>
+    VoluntaryPension = 5,
 }
 
 public sealed class PitIncomeItem
@@ -231,7 +235,8 @@ public sealed class PitIncomeItem
 }
 
 public sealed record PitBracket(decimal? UpTo, decimal Rate);
-public sealed record PitParameters(string Key, int FromYear, int? ToYear, decimal SelfDeduction, decimal DependantDeduction, decimal SmallExemption, IReadOnlyList<PitBracket> Brackets, string Basis, IReadOnlyList<string> Sources, string? Note = null);
+public sealed record PitParameters(string Key, int FromYear, int? ToYear, decimal SelfDeduction, decimal DependantDeduction, decimal SmallExemption, IReadOnlyList<PitBracket> Brackets, string Basis, IReadOnlyList<string> Sources, string? Note = null,
+    decimal PensionMonthlyCap = 0, string? ReliefBasis = null, IReadOnlyList<string>? ReliefSources = null);
 
 public static class PitCalculator
 {
@@ -257,6 +262,13 @@ public static class PitCalculator
         }
         return Math.Round(tax, 0, MidpointRounding.AwayFromZero);
     }
+
+    /// <summary>Thuế khấu trừ của một tháng: biểu năm chia 12.</summary>
+    public static decimal MonthlyTax(PitParameters p, decimal taxable) => AnnualTax(p with { Brackets = p.Brackets.Select(b => b with { UpTo = b.UpTo / 12m }).ToList() }, taxable);
+
+    /// <summary>Hưu trí tự nguyện được trừ: cộng theo từng tháng đóng, mỗi tháng không quá mức trần.</summary>
+    public static decimal PensionRelief(PitParameters p, IEnumerable<(DateOnly Date, decimal Amount)> contributions)
+        => contributions.GroupBy(c => (c.Date.Year, c.Date.Month)).Sum(g => Math.Min(g.Sum(c => c.Amount), p.PensionMonthlyCap));
 
     /// <summary>Số tháng trong năm có ít nhất một ngày hiệu lực.</summary>
     public static int MonthsInYear(int year, DateOnly from, DateOnly? to)

@@ -336,6 +336,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
             await audit.AppendAsync(ctx.CompanyId, ctx, "voucher.reverse", "voucher", original.Id.ToString(),
                 new { original.Number, reversal = rev.Number, reversalDate, reason, voidedAllocations = voided }, original.RowVersion);
             await db.SaveChangesAsync();
+            foreach (var project in await Books.ConstructionHandoverService.ProjectsOfAsync(db, original.Id)) await Books.ConstructionHandoverService.RequireCoveredAsync(db, clock, ctx.CompanyId, project);
             return rev;
         });
     }
@@ -424,6 +425,8 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
         v.RowVersion++;
         AddHistory(v, from, "post", ctx.UserId);
         await Banking.PaymentOrderService.OnVoucherPostedAsync(db, v);
+        await Books.ConstructionHandoverService.OnVoucherPostedAsync(db, clock, v, entry, ctx.UserId);
+        await Books.ConstructionService.OnPayrollPostedAsync(db, clock, v, entry, ctx.UserId);
         await Printing.PrintCapture.AddAsync(db, clock, v.CompanyId, ctx.UserId, Domain.Printing.PrintDocumentTypes.Voucher, v.Id, v.PostingDate, Printing.PrintDataService.KeysOf(v));
         await audit.AppendAsync(v.CompanyId, ctx, "voucher.post", "voucher", v.Id.ToString(),
             new { v.Number, journal = entry.Id, period = period.PeriodNo, amount = v.TotalDebit }, v.RowVersion);
@@ -494,6 +497,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
         if (v.SourceSystem == Hak.Application.Trade.ConsignmentService.Source) await Hak.Application.Trade.ConsignmentService.CheckVoucherAsync(db, v, errors);
         if (v.SourceSystem == Hak.Application.Assets.AssetRevaluationService.Source)
             await Hak.Application.Assets.AssetRevaluationService.CheckVoucherAsync(db, new Hak.Application.Assets.AssetService(db, this, audit, clock), v, errors);
+        if (v.SourceSystem == Hak.Application.Books.ConstructionHandoverService.Source) await Hak.Application.Books.ConstructionHandoverService.CheckVoucherAsync(db, clock, v, errors);
         return errors;
     }
 

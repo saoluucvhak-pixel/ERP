@@ -3,6 +3,7 @@ import { api, get, post, put } from './api'
 import { askConfirm } from './ask'
 import type { ConstructionProject } from './bookform'
 import { DoneMsg, ErrorBox, Modal, ModalClose } from './common'
+import { HandoverPanel } from './ConstructionHandover'
 import { useFresh } from './fresh'
 import { useAction } from './hooks'
 import { addMoney, formatDate, formatMoney, parseMoney, subMoney } from './money'
@@ -33,6 +34,7 @@ export function ConstructionSetup({ projects, from, to, onChanged }: { projects:
         <tbody>{projects.map(p => <tr key={p.id}><td>{p.code}</td><td>{p.name}</td><td>{p.workItem}</td><td>{formatDate(p.startedOn)}</td><td>{formatDate(p.completedOn)}</td><td className="num">{formatMoney(p.budget)}</td><td className="num">{formatMoney(p.spent)}</td><td className="num">{formatMoney(p.handedOver)}</td>
           <td><button disabled={!allowed} title={why} onClick={() => setEditing(p)}>Sửa</button> <button disabled={!allowed || busy} title={why} onClick={() => remove(p)}>Xóa</button></td></tr>)}</tbody></table></div>}
     </section>
+    <HandoverPanel projects={projects} onChanged={() => { reload(); onChanged() }} />
     <section className="panel" aria-label="Phân loại chi phí xây dựng">
       <div className="toolbar"><h3>Phân loại chi phí theo công trình</h3><label><input type="checkbox" checked={onlyOpen} onChange={e => setOnlyOpen(e.target.checked)} /> Chỉ dòng chưa phân loại</label></div>
       <p className="muted">Các dòng của tài khoản 241 trong khoảng ngày đang xem. Phân loại chỉ để lập sổ, không đổi bút toán.</p>

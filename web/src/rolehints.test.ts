@@ -13,6 +13,12 @@ test('gợi ý tài khoản cho vai trò theo số hiệu của chế độ đan
   assert.deepEqual(codes(['AP_TRADE', 'PAYROLL_EXPENSE_GENERAL', 'PAYROLL_UI_PAYABLE', 'SALES_REVENUE', 'SALES_RETURNS'], tt133), { AP_TRADE: '331', PAYROLL_EXPENSE_GENERAL: '6422', PAYROLL_UI_PAYABLE: '3385' })
 })
 
+test('nhóm lương sản xuất, phân xưởng, công trình gợi ý 622, 6271, 2412; TT133 không có 622 thì để trống', () => {
+  const roles = ['PAYROLL_EXPENSE_DIRECT_LABOR', 'PAYROLL_EXPENSE_FACTORY_OVERHEAD', 'PAYROLL_EXPENSE_CONSTRUCTION']
+  assert.deepEqual(codes(roles, [a('622'), a('627', '', false), a('6271'), a('6272'), a('2411'), a('2412')]), { PAYROLL_EXPENSE_DIRECT_LABOR: '622', PAYROLL_EXPENSE_FACTORY_OVERHEAD: '6271', PAYROLL_EXPENSE_CONSTRUCTION: '2412' })
+  assert.deepEqual(codes(roles, [a('154'), a('2412')]), { PAYROLL_EXPENSE_CONSTRUCTION: '2412' })
+})
+
 test('tài khoản tổng hợp chỉ có một chi tiết thì gợi ý chi tiết đó; nhiều chi tiết hoặc đã ngừng dùng thì để trống', () => {
   assert.deepEqual(codes(['AR_TRADE'], [a('131', '', false), a('1311')]), { AR_TRADE: '1311' })
   assert.deepEqual(codes(['AR_TRADE'], [a('131', '', false), a('1311'), a('1312')]), {})

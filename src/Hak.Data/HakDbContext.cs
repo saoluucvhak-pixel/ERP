@@ -128,6 +128,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<TaxObligation> TaxObligations => Set<TaxObligation>();
     public DbSet<TaxObligationEntry> TaxObligationEntries => Set<TaxObligationEntry>();
     public DbSet<Domain.Books.ConstructionProject> ConstructionProjects => Set<Domain.Books.ConstructionProject>();
+    public DbSet<Domain.Books.ConstructionHandover> ConstructionHandovers => Set<Domain.Books.ConstructionHandover>();
+    public DbSet<Domain.Books.ConstructionHandoverLine> ConstructionHandoverLines => Set<Domain.Books.ConstructionHandoverLine>();
     public DbSet<Domain.Books.ConstructionCost> ConstructionCosts => Set<Domain.Books.ConstructionCost>();
     public DbSet<Domain.Trade.ConsignmentCost> ConsignmentCosts => Set<Domain.Trade.ConsignmentCost>();
     public DbSet<Domain.Trade.ConsignmentInvoice> ConsignmentInvoices => Set<Domain.Trade.ConsignmentInvoice>();
@@ -199,6 +201,10 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<LoanInterestRun> LoanInterestRuns => Set<LoanInterestRun>();
     public DbSet<LoanInterestEntry> LoanInterestEntries => Set<LoanInterestEntry>();
     public DbSet<PayrollSheet> PayrollSheets => Set<PayrollSheet>();
+    public DbSet<PayrollInsurancePolicy> PayrollInsurancePolicies => Set<PayrollInsurancePolicy>();
+    public DbSet<EmployeeCompensation> EmployeeCompensations => Set<EmployeeCompensation>();
+    public DbSet<InternalPayrollRun> InternalPayrollRuns => Set<InternalPayrollRun>();
+    public DbSet<InternalPayrollLine> InternalPayrollLines => Set<InternalPayrollLine>();
     public DbSet<PayrollSheetLine> PayrollSheetLines => Set<PayrollSheetLine>();
     public DbSet<CostObject> CostObjects => Set<CostObject>();
     public DbSet<ProductionCostRun> ProductionCostRuns => Set<ProductionCostRun>();
@@ -729,6 +735,20 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasIndex(x => x.JournalLineId); e.HasIndex(x => new { x.CompanyId, x.ProjectId });
             e.HasOne<JournalLine>().WithMany().HasForeignKey(x => x.JournalLineId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Domain.Books.ConstructionProject>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<Domain.Books.ConstructionHandover>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.Number }).IsUnique(); e.HasIndex(x => x.VoucherId).IsUnique(); e.HasIndex(x => x.ProjectId);
+            e.Property(x => x.Number).HasMaxLength(50); e.Property(x => x.WorkItem).HasMaxLength(200); e.Property(x => x.Note).HasMaxLength(500);
+            e.HasOne<Domain.Books.ConstructionProject>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Voucher>().WithMany().HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.HandoverId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<Domain.Books.ConstructionHandoverLine>(e =>
+        {
+            e.HasIndex(x => new { x.HandoverId, x.LineNo }).IsUnique(); e.Property(x => x.AssetName).HasMaxLength(200);
+            e.HasOne<Account>().WithMany().HasForeignKey(x => x.AssetAccountId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Account>().WithMany().HasForeignKey(x => x.CostAccountId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<Domain.Books.VatReliefEntry>(e =>
         {
@@ -1296,6 +1316,36 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.ToTable(t => t.HasCheckConstraint("ck_payroll_sheet_lines_balance",
                 "gross - social_insurance - health_insurance - unemployment_insurance - personal_income_tax - other_deduction = net"));
         });
+        b.Entity<PayrollInsurancePolicy>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.EffectiveFrom });
+            e.Property(x => x.LegalBasis).HasMaxLength(500); e.Property(x => x.OvertimeBasis).HasMaxLength(500); e.Property(x => x.VoidReason).HasMaxLength(500);
+        });
+        b.Entity<EmployeeCompensation>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.EmployeeId, x.EffectiveFrom });
+            e.Property(x => x.ExemptBasis).HasMaxLength(500); e.Property(x => x.VoidReason).HasMaxLength(500);
+            e.HasOne<BusinessPartner>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<CostObject>().WithMany().HasForeignKey(x => x.CostObjectId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Domain.Books.ConstructionProject>().WithMany().HasForeignKey(x => x.ConstructionProjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<InternalPayrollRun>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.Number }).IsUnique(); e.HasIndex(x => new { x.CompanyId, x.PeriodFrom });
+            e.Property(x => x.Number).HasMaxLength(50); e.Property(x => x.Description).HasMaxLength(400); e.Property(x => x.CancelReason).HasMaxLength(500);
+            e.HasOne<PayrollSheet>().WithMany().HasForeignKey(x => x.SheetId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+        });
+        b.Entity<InternalPayrollLine>(e =>
+        {
+            e.HasIndex(x => new { x.RunId, x.EmployeeId }).IsUnique(); e.HasIndex(x => x.EmployeeId);
+            e.Property(x => x.ExemptOtherBasis).HasMaxLength(500); e.Property(x => x.AdjustReason).HasMaxLength(500);
+            e.HasOne<BusinessPartner>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<CostObject>().WithMany().HasForeignKey(x => x.CostObjectId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Domain.Books.ConstructionProject>().WithMany().HasForeignKey(x => x.ConstructionProjectId).OnDelete(DeleteBehavior.Restrict);
+            e.Ignore(x => x.Exempt);
+        });
         b.Entity<LoanInterestEntry>(e =>
         {
             e.HasIndex(x => new { x.CompanyId, x.LoanId });
@@ -1503,6 +1553,11 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<LoanRate>().Property(x => x.AnnualRatePercent).HasConversion(money);
         b.Entity<LoanInterestEntry>().Property(x => x.Amount).HasConversion(money);
         b.Entity<LoanInterestEntry>().Property(x => x.ForeignAmount).HasConversion(moneyNullable);
+        b.Entity<Domain.Books.ConstructionHandoverLine>().Property(x => x.Amount).HasConversion(money);
+        // Mọi số thập phân của bộ tính lương dùng chung cách lưu; thêm cột mới không phải khai lại ở đây.
+        foreach (var type in new[] { typeof(PayrollInsurancePolicy), typeof(EmployeeCompensation), typeof(InternalPayrollRun), typeof(InternalPayrollLine) })
+            foreach (var p in type.GetProperties().Where(p => p.CanWrite && (p.PropertyType == typeof(decimal) || p.PropertyType == typeof(decimal?))))
+                b.Entity(type).Property(p.Name).HasConversion(p.PropertyType == typeof(decimal) ? money : moneyNullable);
         b.Entity<PayrollSheetLine>().Property(x => x.Gross).HasConversion(money);
         b.Entity<CostObject>().Property(x => x.PlannedUnitCost).HasConversion(money);
         b.Entity<ProductionCostRun>().Property(x => x.WipBalanceBefore).HasConversion(money);

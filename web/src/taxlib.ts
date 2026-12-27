@@ -3,7 +3,9 @@ export const TAX_STATUS: Record<string, string> = { Draft: 'Đang lập', Review
 export const TAX_ACTION: Record<string, string> = { Created: 'Lập', Saved: 'Lưu, tính lại', Reviewed: 'Soát', Approved: 'Duyệt', Returned: 'Trả lại', Cancelled: 'Hủy', Submitted: 'Ghi nhận đã nộp', Received: 'Ghi nhận tiếp nhận',
   Accepted: 'Ghi nhận được chấp nhận', Rejected: 'Ghi nhận không chấp nhận', Exported: 'Xuất', XmlCompared: 'So với tệp XML', AppendixLocked: 'Khóa phụ lục' }
 export const ENTRY_KIND: Record<string, string> = { Declared: 'Phải nộp', Adjustment: 'Điều chỉnh', Payment: 'Đã nộp', Offset: 'Bù trừ', Refund: 'Hoàn' }
-export const INCOME_KIND: Record<string, string> = { Other: 'Trả ngoài bảng lương', ExemptInSheet: 'Phần miễn thuế trong bảng lương', PriorOrganisation: 'Thu nhập ở tổ chức cũ' }
+export const INCOME_KIND: Record<string, string> = { Other: 'Trả ngoài bảng lương', ExemptInSheet: 'Phần miễn thuế trong bảng lương', PriorOrganisation: 'Thu nhập ở tổ chức cũ', Charity: 'Giảm trừ: đóng góp từ thiện, nhân đạo, khuyến học', VoluntaryPension: 'Giảm trừ: hưu trí tự nguyện, bảo hiểm hưu trí bổ sung' }
+/** Khoản được trừ khỏi thu nhập, không phải thu nhập trả cho người lao động. */
+export const isRelief = (kind: string) => kind === 'Charity' || kind === 'VoluntaryPension'
 /** Mẫu có trong phần mềm và loại kỳ của từng mẫu. */
 export const TAX_FORMS = [
   { code: '01/GTGT', label: 'GTGT, tờ khai 01/GTGT', yearly: false }, { code: '05/KK-TNCN', label: 'TNCN, tờ khai 05/KK-TNCN', yearly: false },
