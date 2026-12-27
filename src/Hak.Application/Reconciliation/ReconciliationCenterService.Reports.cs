@@ -59,8 +59,22 @@ public sealed partial class ReconciliationCenterService
                     : "Thuế trên hóa đơn khác thuế đã ghi sổ.";
                 sheet.Add(moved ? ReconcileStatus.CarryOver : ReconcileStatus.Difference, check, $"{i.Number}, {i.InvoiceSeries}/{i.InvoiceNo}", i.PostingDate, booked, declared, why, ReconcileTarget.Invoice(i.Id, sales));
             }
+            // Hóa đơn mua vào kê trên bảng kê hoàn ứng: thuế ghi trên chứng từ quyết toán của đợt phải bằng tổng thuế các hóa đơn của đợt đó.
+            var fromAdvances = listing.Values.Where(x => x.AdvanceId != null).Select(x => x.InvoiceId).ToList();
+            var roundOf = fromAdvances.Count == 0 ? new Dictionary<Guid, Guid>()
+                : await (from l in db.AdvanceSettlementLines.AsNoTracking() join r in db.AdvanceSettlements.AsNoTracking() on l.SettlementId equals (Guid?)r.Id
+                         where fromAdvances.Contains(l.Id) && r.VoucherId != null select new { l.Id, Voucher = r.VoucherId!.Value }).ToDictionaryAsync(x => x.Id, x => x.Voucher);
+            foreach (var g in listing.Values.Where(x => roundOf.ContainsKey(x.InvoiceId)).GroupBy(x => roundOf[x.InvoiceId]))
+            {
+                var booked = vouchers.Where(v => v.Root == g.Key).Sum(v => v.Tax);
+                var declared = g.Sum(x => x.VatAmount);
+                if (booked != declared)
+                    sheet.Add(ReconcileStatus.Difference, check, $"{g.First().Number}, {string.Join("; ", g.Select(x => $"{x.Series}/{x.InvoiceNo}"))}", g.Max(x => x.PostingDate), booked, declared,
+                        "Thuế trên hóa đơn của bảng kê hoàn ứng khác thuế đã ghi trên chứng từ quyết toán.", ReconcileTarget.Voucher(g.Key));
+            }
+            var advanceRounds = roundOf.Values.ToHashSet();
             // Nợ TK thuế đầu ra đối ứng tiền là nộp thuế, không phải thuế phát sinh.
-            var loose = vouchers.Where(v => v.Tax != 0 && !byVoucher.ContainsKey(v.Root)).ToList();
+            var loose = vouchers.Where(v => v.Tax != 0 && !byVoucher.ContainsKey(v.Root) && !advanceRounds.Contains(v.Root)).ToList();
             var looseIds = loose.Select(v => v.Key).ToList();
             var paying = sales && looseIds.Count > 0 ? await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id where looseIds.Contains(e.VoucherId) && cash.Contains(l.AccountId) select e.VoucherId).Distinct().ToListAsync() : [];
             var paid = loose.Where(v => v.Tax < 0 && paying.Contains(v.Key)).ToList();

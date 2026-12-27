@@ -432,6 +432,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
         await Banking.PaymentOrderService.OnVoucherPostedAsync(db, v);
         if (v.SourceSystem == Trade.DiscountAgreementService.VoucherSource)
             await Trade.DiscountAgreementService.OnSettlementPostedAsync(db, new Inventory.StockService(db, this, audit, clock), ctx, v);
+        await Advances.AdvanceService.OnVoucherPostedAsync(db, settlement, v, entry, ctx.UserId);
         await Books.ConstructionHandoverService.OnVoucherPostedAsync(db, clock, v, entry, ctx.UserId);
         await Books.ConstructionService.OnPayrollPostedAsync(db, clock, v, entry, ctx.UserId);
         await Printing.PrintCapture.AddAsync(db, clock, v.CompanyId, ctx.UserId, Domain.Printing.PrintDocumentTypes.Voucher, v.Id, v.PostingDate, Printing.PrintDataService.KeysOf(v));

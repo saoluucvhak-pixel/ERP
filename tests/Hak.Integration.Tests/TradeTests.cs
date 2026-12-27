@@ -964,7 +964,7 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Contains("đơn mua hàng", split["Purchase"].Hint);
         // A settings-only grant (ADMIN: no voucher.view / report.view) cannot open these lists, so it sees no counts either.
         Assert.Empty(await home.WorkQueueAsync(h.Admin));
-        Assert.Equal(Hak.Application.Cycles.HomeService.ViewPermission.Keys.OrderBy(k => k), new[] { "assetcycle", "assets", "bank", "cash", "discounts", "einvoice", "loans", "orders", "payroll", "prepaid", "procurement", "production", "revenue", "salesapproval", "services", "stock", "tools", "trade", "vouchers" });
+        Assert.Equal(Hak.Application.Cycles.HomeService.ViewPermission.Keys.OrderBy(k => k), new[] { "advances", "assetcycle", "assets", "bank", "cash", "discounts", "einvoice", "loans", "orders", "payroll", "prepaid", "procurement", "production", "revenue", "salesapproval", "services", "stock", "tools", "trade", "vouchers" });
     }
 
     [Fact]

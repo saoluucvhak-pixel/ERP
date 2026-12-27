@@ -55,8 +55,26 @@ test('03-TT, 04-TT: đề nghị và thanh toán tạm ứng, chi không hết h
     lines: [{ lineNo: 1, expenseAccountCode: '642', description: 'Vé xe', documentNo: 'HD5', documentDate: '2026-03-10', amount: '420' }] }
   const ask = advanceRequestForm(a, data()); assert.equal(ask.no, '03-TT'); assert.ok(text(ask.lines).includes('Đề nghị cho tạm ứng số tiền: 500 đồng')); assert.equal(ask.tables.length, 0)
   const pay = advanceSettleForm(a, data()), rows = pay.tables[0].rows
-  assert.equal(pay.no, '04-TT'); assert.deepEqual(rows.map(r => r[1]), ['500', null, '500', '420', '420', '80', '80', null]); assert.match(`${rows[4][0]}`, /Vé xe, chứng từ số HD5 ngày 10\/03\/2026/)
-  assert.deepEqual(advanceSettleForm({ ...a, row: { ...a.row, spentAmount: '650' } }, data()).tables[0].rows.slice(5).map(r => r[1]), ['-150', null, '150'])
+  assert.equal(pay.no, '04-TT'); assert.deepEqual(rows.map(r => r[1]), ['500', null, '500', '500', '420', '420', '80', '80', null]); assert.match(`${rows[5][0]}`, /Vé xe, chứng từ số HD5 ngày 10\/03\/2026/)
+  assert.deepEqual(advanceSettleForm({ ...a, row: { ...a.row, spentAmount: '650' } }, data()).tables[0].rows.slice(6).map(r => r[1]), ['-150', null, '150'])
+})
+
+test('04-TT nhiều đợt: ngày in là ngày đợt, mục I.1 mang số còn lại của đợt trước, đợt nộp lại hết không có dòng chi', () => {
+  const round = { spent: '0', refund: '0', payroll: '0', extra: '0', handling: 'NONE', isFinal: false, live: true, voucherNumber: null, cashVoucherNumber: null, paymentOrderNumber: null }
+  const a: AdvancePrint = { row: { number: 'TU02', employeeCode: 'NV1', employeeName: 'Nhân viên thử', purpose: 'Công tác', amount: '10000000', requestDate: '2026-03-01', dueDate: '2026-03-31', status: 'Settled', paymentVoucherNumber: 'PC9', settlementVoucherNumber: null, spentAmount: '2500000', department: 'Phòng kinh doanh' },
+    lines: [{ lineNo: 1, expenseAccountCode: '642', description: 'Khách sạn', documentNo: '0000123', documentDate: '2026-03-12', amount: '2000000', round: 1, vatAmount: '200000', invoiceSeries: '1C26TKS' },
+      { lineNo: 2, expenseAccountCode: '642', description: 'Vé xe', documentNo: null, documentDate: null, amount: '300000', round: 1 }],
+    payments: [{ number: 'PC9', voucherType: 'CP', date: '2026-03-10', amount: '10000000' }],
+    rounds: [{ ...round, roundNo: 1, date: '2026-03-13', spent: '2500000', handling: 'KEEP', voucherNumber: 'HU1', carriedIn: '0', advancedNow: '10000000' },
+      { ...round, roundNo: 2, date: '2026-03-20', refund: '7500000', handling: 'REFUND_NOW', isFinal: true, cashVoucherNumber: 'PT3', carriedIn: '7500000', advancedNow: '0' }] }
+  const first = advanceSettleForm(a, data(), undefined, 1)
+  assert.equal(first.date, 'Ngày 13 tháng 03 năm 2026'); assert.ok(text(first.lines).includes('Bộ phận (hoặc địa chỉ): Phòng kinh doanh'))
+  assert.deepEqual(first.tables[0].rows.slice(0, 4).map(r => r[1]), ['10000000', null, '10000000', '10000000']); assert.match(`${first.tables[0].rows[3][0]}`, /Phiếu chi số PC9 ngày 10\/03\/2026/)
+  assert.match(`${first.tables[0].rows[5][0]}`, /hóa đơn 1C26TKS số 0000123 ngày 12\/03\/2026, trong đó thuế GTGT 200.000/)
+  const last = advanceSettleForm(a, data())
+  assert.equal(last.date, 'Ngày 20 tháng 03 năm 2026'); assert.deepEqual(last.refs[0], { label: 'Số', value: 'TU02/2', strong: true })
+  assert.deepEqual(last.tables[0].rows.map(r => r[1]), ['7500000', '7500000', null, '0', '7500000', '7500000', null, '7500000'])
+  assert.match(`${last.tables[0].rows.at(-1)?.[0]}`, /Nộp lại \(chứng từ thu số PT3\)/)
 })
 
 test('08a-TT: số dư sổ quỹ trừ số kiểm kê; thừa, thiếu ghi đúng chỗ', () => {

@@ -51,7 +51,8 @@ test('Công ty mới: lỗi thiếu thiết lập dẫn tới chỗ khai, gợi 
   await shot(page, 'khai-dinh-khoan')
   await page.getByRole('button', { name: /^Khai định khoản cho \d nghiệp vụ/ }).click()
   await page.getByText('Đã khai định khoản. Lập phiếu thu, chi được ngay.').waitFor()
-  assert.ok((await one('GET', '/rules/cash-defaults')).every(r => r.state === 'Active'))
+  // Chi, nộp lại tạm ứng còn chờ vai trò ADVANCE (công ty mới chưa khai): chỉ các nghiệp vụ đã đủ vai trò được bật.
+  assert.ok((await one('GET', '/rules/cash-defaults')).every(r => r.state === 'Active' || r.state === 'Blocked' && /^ADVANCE_/.test(r.businessEvent)))
   const accounts = await one('GET', '/accounts'), v = await one('POST', '/documents', { documentType: 'CR', businessEvent: 'CUSTOMER_RECEIPT', voucherDate: '2026-12-26', postingDate: '2026-12-26', description: 'Thu tiền', partnerId: partner.id, mainAccountId: accounts.find(a => a.code === '1111').id, lines: [{ amount: '1500000' }] })
   assert.ok(v.number)
   await goScreen(page, 'cash')

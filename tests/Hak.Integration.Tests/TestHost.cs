@@ -118,9 +118,11 @@ public sealed class Scope : IDisposable
             var vat = new Hak.Application.Tax.VatService(Db, Audit, _clock);
             var obligations = new Hak.Application.Tax.TaxObligationService(Db, Audit, _clock);
             return new(Db, Ledger, Stock, Settlement, Assets, Loans, BankRecon, new Hak.Application.Trade.InvoiceService(Db, Engine, Stock, Audit, _clock), new Hak.Application.Cycles.PurchaseMatchService(Db), vat,
-                new Hak.Application.Tax.TaxDossierService(Db, Audit, _clock, vat, new Hak.Application.Tax.PitService(Db, Audit, _clock), new Hak.Application.Tax.CitService(Db, Audit, _clock, Reports, obligations)), obligations, Reports);
+                new Hak.Application.Tax.TaxDossierService(Db, Audit, _clock, vat, new Hak.Application.Tax.PitService(Db, Audit, _clock), new Hak.Application.Tax.CitService(Db, Audit, _clock, Reports, obligations)), obligations, Reports, Advances);
         }
     }
+    /// <summary>Tạm ứng, hoàn ứng, dựng như lúc chạy thật.</summary>
+    public Hak.Application.Advances.AdvanceService Advances => new(Db, Engine, Documents, PaymentOrders, Audit, _clock);
     public SetupService Setup { get; }
     public AccountingEngine Engine { get; }
     public LedgerQueryService Ledger { get; }

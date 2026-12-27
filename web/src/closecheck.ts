@@ -21,6 +21,8 @@ export function checkLinks(code: string, screen: string, p: ClosePeriod): CheckL
     case 'PAYMENTS_IN_TRANSIT': return one({ tab: 'orders', list: { status: 'SentToBank,ExecutedByBank' } })
     case 'SUBLEDGER_GL': case 'ASSET_GL': case 'LOAN_GL': return one({ list: { to: p.endDate } })
     case 'DEPRECIATION_RUN': case 'LOAN_INTEREST_RUN': case 'VAT_OFFSET': case 'PRODUCTION_COST': return one({ periodId: p.id, tab: code === 'VAT_OFFSET' ? 'offset' : undefined })
+    case 'ADVANCE_DRAFTS': return one({ list: { status: 'pending' } })
+    case 'ADVANCE_OVERDUE': return one({ list: { status: 'overdue' } })
     case 'CLOSING_VOUCHER': case 'YEAR_RESULT': return []     // xem trước và tạo ngay ở màn đang mở
     case 'CONSIGNMENT_HALF': return one({ tab: '01-BH' }, 'Sales')
     default: return one()
