@@ -1,5 +1,6 @@
 using Hak.Application.Audit;
 using Hak.Application.Backup;
+using Hak.Application.Common;
 using Hak.Application.Security;
 using Hak.Data;
 using Hak.Domain.Common;
@@ -9,6 +10,8 @@ using Npgsql;
 namespace Hak.Api;
 
 public sealed record PostgresInput(string? Host, int? Port, string? Database, string? UserName, string? Password, string? SslMode);
+public sealed record ConnectRequest(PostgresInput? Postgres, string? SecretKey, string? AttachmentsPath);
+public sealed record AttachmentsRequest(string? Path);
 public sealed record DatabaseMoveRequest(string Target, PostgresInput? Postgres);
 
 /// <summary>Trạng thái chuyển cơ sở dữ liệu của tiến trình này. Chuyển xong thì giữ khóa ghi của dữ liệu cũ cho đến khi phần mềm tắt.</summary>
@@ -48,11 +51,13 @@ public static class DatabaseEndpoints
     public static void MapDatabaseEndpoints(this WebApplication app)
     {
         var api = app.MapGroup("/api/admin/database");
+        MapConnect(app);
+        MapAttachments(api);
 
         api.MapGet("", async (HttpContext http, HakDbContext db, DatabaseLocation at, MasterKey key, AccessModeService mode) =>
         {
             await RequireAdminAsync(http, db);
-            return Results.Ok(new { kind = at.Kind, where = at.Where, byConfiguration = at.ByConfiguration, blocker = await BlockerAsync(at, key, mode) });
+            return Results.Ok(new { kind = at.Kind, where = at.Where, attachments = at.Attachments, attachmentsByConfiguration = at.AttachmentsByConfiguration, byConfiguration = at.ByConfiguration, blocker = await BlockerAsync(at, key, mode) });
         });
 
         // Thử kết nối, chưa chép gì: máy chủ, quyền và cơ sở dữ liệu nhận có trống không.
@@ -97,7 +102,7 @@ public static class DatabaseEndpoints
                     move = await DatabaseMove.StartAsync(scope.ServiceProvider.GetRequiredService<HakDbContext>(), scope.ServiceProvider.GetRequiredService<AuditService>(), user);
                     await using var target = new HakDbContext(options);
                     var result = await move.CopyToAsync(target);
-                    store.Save(settings);
+                    store.Save(settings with { AttachmentsPath = store.Read()?.AttachmentsPath });
                     return result;
                 }
                 catch
@@ -108,10 +113,88 @@ public static class DatabaseEndpoints
                 }
             });
             log.LogWarning("Đã chuyển {Rows} dòng từ {From} sang {To} {Where}. Phần mềm sẽ tắt để mở lại trên dữ liệu mới.", moved.Rows, at.Kind, r.Target, where);
-            http.Response.OnCompleted(() => { _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(2)); life.StopApplication(); }); return Task.CompletedTask; });
+            StopAfterResponse(http, life);
             return Results.Ok(new { kind = r.Target, where, rows = moved.Rows, tables = moved.Tables.Count, old = at.Where });
         });
     }
+
+    /// <summary>Máy mới cài, chưa có người dùng: nối thẳng tới dữ liệu chung đã có. Chỉ nhận từ chính máy đó; mật khẩu PostgreSQL và khóa chủ là chứng cứ được phép dùng dữ liệu.</summary>
+    private static void MapConnect(WebApplication app) => app.MapPost("/api/setup/connect", async (HttpContext http, HakDbContext own, ConnectRequest r, DatabaseLocation at, KeyLocation keyAt, DatabaseStore store, MasterKey current,
+        IClock clock, DatabaseMoveGate gate, IHostApplicationLifetime life) =>
+    {
+        if (!http.IsLocalRequest()) throw new DomainException(ErrorCodes.Unauthenticated, "Chỉ nối được từ chính máy đang cài phần mềm.");
+        if (await own.Users.AnyAsync()) throw new DomainException(ErrorCodes.Forbidden, "Máy này đã có dữ liệu riêng. Muốn dùng PostgreSQL thì chuyển ở Quản trị → Nơi lưu dữ liệu.");
+        if (at.ByConfiguration || at.Kind != "SQLite" || !current.IsConfigured) throw new DomainException(ErrorCodes.NotSupported, "Nơi lưu dữ liệu của máy này khai bằng cấu hình, không đổi được ở đây.");
+        var settings = Settings(r.Postgres);
+        var key = SecretProtector.TryParseKey(r.SecretKey) ?? throw new DomainException(ErrorCodes.ValidationFailed, "Tệp khóa không đúng. Lấy tệp secret.key trong thư mục dữ liệu của máy đang dùng.");
+        var shared = new MasterKey(key);
+        if (keyAt.ByConfiguration && !shared.DeriveKey("so-khoa")!.AsSpan().SequenceEqual(current.DeriveKey("so-khoa"))) throw new DomainException(ErrorCodes.ValidationFailed, "Khóa khai bằng Hak:SecretKey của máy này khác tệp khóa vừa chọn.");
+        await CheckAsync(settings, r.Postgres!.Password);
+        await using var target = new HakDbContext(HakDb.PostgresOptions(DatabaseStore.ConnectionString(settings, r.Postgres.Password)));
+        if (!await target.Database.CanConnectAsync() || !(await target.Database.GetAppliedMigrationsAsync()).Any())
+            throw new DomainException(ErrorCodes.ValidationFailed, $"Cơ sở dữ liệu {settings.Database} chưa có dữ liệu của phần mềm. Chuyển dữ liệu từ máy đang dùng sang trước, ở Quản trị → Nơi lưu dữ liệu.");
+        if ((await target.Database.GetPendingMigrationsAsync()).Any() || (await target.Database.GetAppliedMigrationsAsync()).Except(target.Database.GetMigrations()).Any())
+            throw new DomainException(ErrorCodes.ValidationFailed, "Phiên bản phần mềm trên máy này khác máy đang dùng. Cài cùng phiên bản rồi nối lại.");
+        if (!await target.Users.AnyAsync()) throw new DomainException(ErrorCodes.ValidationFailed, $"Cơ sở dữ liệu {settings.Database} chưa có người dùng nào.");
+        if (await new AuditService(target, clock, shared).VerifyChainAsync(Guid.Empty) is not null)
+            throw new DomainException(ErrorCodes.ValidationFailed, "Khóa không khớp với dữ liệu này. Lấy đúng tệp secret.key của máy đang dùng dữ liệu đó.");
+        var folder = string.IsNullOrWhiteSpace(r.AttachmentsPath) ? null : SharedFolder(r.AttachmentsPath);
+        var sample = await target.FileAttachments.AsNoTracking().OrderByDescending(f => f.UploadedAt).Select(f => f.StoragePath).FirstOrDefaultAsync();
+        if (folder is not null && sample is not null && !File.Exists(Path.Combine(folder, sample)))
+            throw new DomainException(ErrorCodes.ValidationFailed, "Thư mục tệp đính kèm này không chứa tệp của dữ liệu vừa chọn. Kiểm tra lại đường dẫn dùng chung.");
+
+        await gate.RunAsync(() =>
+        {
+            if (!keyAt.ByConfiguration) SecretProtector.ReplaceKey(keyAt.File, key);
+            store.Save(settings with { ProtectedPassword = string.IsNullOrEmpty(r.Postgres.Password) ? null : shared.Protect(r.Postgres.Password), AttachmentsPath = folder });
+            return Task.FromResult(true);
+        });
+        StopAfterResponse(http, life);
+        return Results.Ok(new { where = $"{settings.Host}:{settings.Port}/{settings.Database}", missingAttachments = folder is null && sample is not null });
+    }).RequireRateLimiting("login");
+
+    /// <summary>Chuyển tệp đính kèm sang thư mục mạng để mọi máy cùng mở được. Chép và so mã băm từng tệp; thư mục cũ giữ nguyên.</summary>
+    private static void MapAttachments(RouteGroupBuilder api) => api.MapPost("/attachments", async (HttpContext http, HakDbContext db, AttachmentsRequest r, DatabaseLocation at, DatabaseStore store, AuditService audit, DatabaseMoveGate gate, IHostApplicationLifetime life) =>
+    {
+        var user = await RequireAdminAsync(http, db);
+        if (at.AttachmentsByConfiguration) throw new DomainException(ErrorCodes.NotSupported, "Thư mục tệp đính kèm đang khai bằng cấu hình Hak:AttachmentsPath, không đổi được ở đây.");
+        var (from, to) = (Path.GetFullPath(at.Attachments), SharedFolder(r.Path));
+        static string Dir(string p) => p.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (Dir(to).StartsWith(Dir(from), StringComparison.OrdinalIgnoreCase) || Dir(from).StartsWith(Dir(to), StringComparison.OrdinalIgnoreCase)) throw new DomainException(ErrorCodes.ValidationFailed, "Thư mục mới và thư mục cũ nằm trong nhau. Chọn thư mục riêng.");
+        if (Directory.EnumerateFileSystemEntries(to).Any()) throw new DomainException(ErrorCodes.ValidationFailed, "Thư mục mới phải trống.");
+        var copied = await gate.RunAsync(async () =>
+        {
+            var n = 0;
+            foreach (var file in Directory.Exists(from) ? Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories) : [])
+            {
+                var next = Path.Combine(to, Path.GetRelativePath(from, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(next)!);
+                File.Copy(file, next);
+                if (await HashAsync(file) != await HashAsync(next)) throw new DomainException(ErrorCodes.ValidationFailed, $"Chép sai tệp {Path.GetFileName(file)}. Vẫn dùng thư mục cũ.");
+                n++;
+            }
+            await db.InTransactionAsync(async () => { await audit.AppendAsync(Guid.Empty, null, "attachments.move", "attachments", null, new { files = n }, userIdOverride: user); return true; });
+            store.Save((store.Read() ?? new DatabaseSettings("SQLite")) with { AttachmentsPath = to });
+            return n;
+        });
+        StopAfterResponse(http, life);
+        return Results.Ok(new { files = copied, where = to, old = from });
+    });
+
+    private static async Task<string> HashAsync(string path) { await using var f = File.OpenRead(path); return Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(f)); }
+
+    private static string SharedFolder(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path.Trim())) throw new DomainException(ErrorCodes.ValidationFailed, @"Nhập đường dẫn đầy đủ của thư mục, ví dụ \\MAYCHU\HAK\dinh-kem.");
+        var folder = Path.GetFullPath(path.Trim());
+        if (!Directory.Exists(folder)) throw new DomainException(ErrorCodes.ValidationFailed, $"Không thấy thư mục {folder}. Tạo và chia sẻ thư mục trước.");
+        try { using var probe = new FileStream(Path.Combine(folder, $".thu-{Guid.NewGuid():N}"), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new DomainException(ErrorCodes.ValidationFailed, $"Không ghi được vào {folder}. Cấp quyền ghi cho tài khoản đang chạy phần mềm."); }
+        return folder;
+    }
+
+    private static void StopAfterResponse(HttpContext http, IHostApplicationLifetime life)
+        => http.Response.OnCompleted(() => { _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(2)); life.StopApplication(); }); return Task.CompletedTask; });
 
     private static async Task<Guid> RequireAdminAsync(HttpContext http, HakDbContext db)
     {

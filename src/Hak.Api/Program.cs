@@ -33,7 +33,8 @@ var dataDir = !string.IsNullOrWhiteSpace(builder.Configuration["Hak:DataRoot"])
 // Loại cơ sở dữ liệu: khai bằng Hak:Provider hoặc Hak:DatabasePath thì theo đó; không khai thì theo lựa chọn ở Quản trị → Cơ sở dữ liệu (database.json cạnh dữ liệu); chưa chọn thì SQLite.
 var databaseStore = new DatabaseStore(builder.Configuration["Hak:DatabaseSettingsFile"] ?? Path.Combine(dataDir, "database.json"));
 var databaseByConfiguration = builder.Configuration["Hak:Provider"] is { Length: > 0 } || builder.Configuration["Hak:DatabasePath"] is { Length: > 0 };
-var chosen = databaseByConfiguration ? null : databaseStore.Read();
+var saved = databaseStore.Read();
+var chosen = databaseByConfiguration ? null : saved;
 var provider = builder.Configuration["Hak:Provider"] is { Length: > 0 } declared ? declared : chosen?.Provider ?? "Sqlite";
 var usePostgres = provider.Equals("PostgreSQL", StringComparison.OrdinalIgnoreCase) || provider.Equals("Postgres", StringComparison.OrdinalIgnoreCase);
 if (!usePostgres && !provider.Equals("Sqlite", StringComparison.OrdinalIgnoreCase))
@@ -48,9 +49,9 @@ if (args.Contains("--direct-ticket"))
 }
 // Khóa chủ mã hóa bí mật trong CSDL (khóa trao đổi): Hak:SecretKey (base64 32 byte, nên đặt bằng biến môi trường), hoặc tệp secret.key
 // cạnh thư mục dữ liệu. Phải sao lưu RIÊNG khỏi CSDL; mất khóa chủ thì phải cấp lại khóa trao đổi.
+var secretKeyFile = builder.Configuration["Hak:SecretKeyFile"] ?? Path.Combine(dataDir, "secret.key");
 var masterKey = runtime.Environment != "Test" || builder.Configuration["Hak:SecretKey"] is not null
-    ? new MasterKey(SecretProtector.LoadOrCreateKey(builder.Configuration["Hak:SecretKey"],
-        builder.Configuration["Hak:SecretKeyFile"] ?? Path.Combine(dataDir, "secret.key")))
+    ? new MasterKey(SecretProtector.LoadOrCreateKey(builder.Configuration["Hak:SecretKey"], secretKeyFile))
     : MasterKey.None;
 builder.Services.AddSingleton(masterKey);
 string storage;
@@ -77,10 +78,11 @@ else
 
 builder.Services.AddSingleton(databaseStore);
 builder.Services.AddSingleton<DatabaseMoveGate>();
-builder.Services.AddSingleton(new DatabaseLocation(usePostgres ? "PostgreSQL" : "SQLite", storage[(storage.IndexOf(' ') + 1)..], databaseByConfiguration, dataDir));
-var attachmentsRoot = builder.Configuration["Hak:AttachmentsPath"]
+var attachmentsRoot = builder.Configuration["Hak:AttachmentsPath"] ?? saved?.AttachmentsPath   // thư mục dùng chung chọn ở Quản trị
                       ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(builder.Configuration["Hak:DatabasePath"] ?? Path.Combine(dataDir, "hak.db"))) ?? AppContext.BaseDirectory, "attachments");
 builder.Services.AddSingleton(new Hak.Application.Attachments.AttachmentStore(attachmentsRoot));
+builder.Services.AddSingleton(new KeyLocation(secretKeyFile, builder.Configuration["Hak:SecretKey"] is { Length: > 0 }));
+builder.Services.AddSingleton(new DatabaseLocation(usePostgres ? "PostgreSQL" : "SQLite", storage[(storage.IndexOf(' ') + 1)..], databaseByConfiguration, dataDir, attachmentsRoot, builder.Configuration["Hak:AttachmentsPath"] is { Length: > 0 }));
 builder.Services.AddHakApplicationServices();   // ServiceRegistration.cs
 builder.Services.AddSingleton(runtime);
 // Hóa đơn điện tử (docs/12): mặc định KHÔNG có nhà cung cấp (không phát hành được). "Simulated" chỉ bật được ở Development / Test và giả lập toàn bộ (không ký số thật).

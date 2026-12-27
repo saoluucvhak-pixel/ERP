@@ -32,10 +32,13 @@ test('Quản trị tự chọn PostgreSQL: phải thử kết nối trước; ch
   let run = await start(dir)
   t.after(async () => { run.api.kill(); await run.gone; rmSync(dir, { recursive: true, force: true }) })
   await fetch(base + '/api/setup/bootstrap', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userName: 'chu', fullName: 'Chủ', password: 'MatKhau#2026' }) })
-  const enter = async () => {
+  const tab = async () => {
     const page = await browser.newPage(); const log = []; opened.push({ page, log }); page.on('pageerror', e => log.push(e.message))
     await page.route('**/api/**', async route => { try { await route.fulfill({ response: await route.fetch({ url: route.request().url().replace(WEB, base), timeout: 0 }) }) } catch { /* tab đã đóng */ } })
-    await page.goto(WEB)
+    await page.goto(WEB); return page
+  }
+  const enter = async () => {
+    const page = await tab()
     await page.getByLabel('Tên đăng nhập').fill('chu'); await page.getByLabel('Mật khẩu', { exact: true }).fill('MatKhau#2026'); await page.keyboard.press('Enter')
     await page.getByRole('button', { name: /Quản trị hệ thống/ }).click()
     await visible(page, '[data-section=database] >> text=Đang dùng:')
@@ -61,4 +64,19 @@ test('Quản trị tự chọn PostgreSQL: phải thử kết nối trước; ch
   run = await start(dir)
   page = await enter(); await visible(page, `[data-section=database] >> text=${database}`)
   assert.equal(await page.getByRole('button', { name: 'Chuyển về SQLite trên máy này' }).count(), 1)
+  if (process.env.E2E_OUT) await page.locator('[data-section=database]').screenshot({ path: `${process.env.E2E_OUT}/csdl-pg.png` })
+  await page.close(); run.api.kill(); await run.gone
+
+  // Máy thứ hai vừa cài: nối vào cùng dữ liệu bằng khóa của máy một, mở lại thì đăng nhập được ngay.
+  const other = mkdtempSync(path.join(tmpdir(), 'hak-csdl2-')); t.after(() => rmSync(other, { recursive: true, force: true }))
+  run = await start(other)
+  page = await tab()
+  await page.getByRole('radio', { name: /Nối tới dữ liệu chung/ }).click()
+  for (const [label, value] of [['Máy chủ PostgreSQL', host], ['Cổng', port], ['Cơ sở dữ liệu', database], ['Tài khoản PostgreSQL', user], ['Mật khẩu PostgreSQL', password]]) await page.getByLabel(label).fill(value)
+  await page.getByLabel('Tệp khóa secret.key').setInputFiles(path.join(dir, 'Development', 'secret.key'))
+  if (process.env.E2E_OUT) await page.screenshot({ path: `${process.env.E2E_OUT}/noi.png`, fullPage: true })
+  await page.getByRole('button', { name: 'Nối tới dữ liệu chung', exact: true }).last().click()
+  await visible(page, 'text=Đã nối tới'); await run.gone; await page.close()
+  run = await start(other)
+  page = await enter(); await visible(page, `[data-section=database] >> text=${database}`)
 })

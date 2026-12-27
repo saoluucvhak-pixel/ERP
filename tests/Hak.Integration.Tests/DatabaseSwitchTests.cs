@@ -2,8 +2,11 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Hak.Integration.Tests;
 
@@ -67,6 +70,80 @@ public sealed class DatabaseSwitchTests : IDisposable
         var (_, info) = await Send(admin.GetAsync("/api/admin/database"));
         Assert.True((bool)info!["byConfiguration"]!); Assert.NotNull(info["blocker"]);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Send(admin.PostAsJsonAsync("/api/admin/database/move", new { target = "PostgreSQL" }))).Code);
+    }
+
+    [Fact]
+    public async Task Attachments_MoveToASharedFolder_CheckedAndKeptAtTheOldPlace()
+    {
+        var old = Path.Combine(root, "Test", "attachments"); var shared = Directory.CreateDirectory(Path.Combine(root, "chung")).FullName;
+        Directory.CreateDirectory(Path.Combine(old, "ct")); await File.WriteAllTextAsync(Path.Combine(old, "ct", "a.jpg"), "ảnh");
+        await using (var f = Host())
+        {
+            var admin = await FreshAsync(f);
+            foreach (var bad in new[] { "tuong-doi", Path.Combine(root, "khong-co"), old, Path.Combine(root, "Test") })
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Send(admin.PostAsJsonAsync("/api/admin/database/attachments", new { path = bad }))).Code);
+            var (code, done) = await Send(admin.PostAsJsonAsync("/api/admin/database/attachments", new { path = shared }));
+            Assert.True(code == HttpStatusCode.OK, done?.ToJsonString()); Assert.Equal(1, (int)done!["files"]!);
+        }
+        Assert.Equal("ảnh", await File.ReadAllTextAsync(Path.Combine(shared, "ct", "a.jpg"))); Assert.True(File.Exists(Path.Combine(old, "ct", "a.jpg")));
+        await using var again = Host();
+        var (_, info) = await Send((await LoginAsync(again, "admin", Pw)).GetAsync("/api/admin/database"));
+        Assert.Equal((shared, "SQLite"), ((string)info!["attachments"]!, (string)info["kind"]!));   // dữ liệu vẫn là tệp cũ
+    }
+
+    /// <summary>Máy một chuyển sang PostgreSQL; máy hai vừa cài nối vào bằng khóa của máy một.</summary>
+    [Fact]
+    public async Task SecondMachine_ConnectsToTheSharedData_OnlyWithTheRightKey()
+    {
+        if (TestHost.PostgresServer is null) return;
+        using var pg = ScratchPostgresDatabase.Create();
+        var cs = new Npgsql.NpgsqlConnectionStringBuilder(pg.ConnectionString);
+        var server = new { host = cs.Host, port = cs.Port, database = cs.Database, userName = cs.Username, password = cs.Password };
+        string Dir(string name) => Path.Combine(root, name);
+        WebApplicationFactory<Program> Machine(string name, string ip = "127.0.0.1") => new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseSetting("Hak:Environment", "Development"); b.UseSetting("Hak:LoginRateLimitPerMinute", "0"); b.UseSetting("Hak:DataRoot", Dir(name));   // Development: khóa chủ nằm ở tệp như bản thật
+            b.ConfigureServices(s => s.AddSingleton<IStartupFilter>(new FromIp(ip)));
+        });
+        string Key(string name) => Path.Combine(Dir(name), "Development", "secret.key");
+
+        await using (var one = Machine("mot"))
+        {
+            var admin = await FreshAsync(one);
+            Assert.Equal(HttpStatusCode.OK, (await Send(admin.PostAsJsonAsync("/api/admin/database/move", new { target = "PostgreSQL", postgres = server }))).Code);
+        }
+        var key = await File.ReadAllTextAsync(Key("mot"));
+        await using (var far = Machine("xa", "192.168.1.9"))
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Send(far.CreateClient().PostAsJsonAsync("/api/setup/connect", new { postgres = server, secretKey = key }))).Code);
+        await using (var two = Machine("hai"))
+        {
+            var anon = two.CreateClient();
+            Assert.True((bool)(await Send(anon.GetAsync("/api/setup/status"))).Body!["canConnect"]!);
+            var own = await File.ReadAllTextAsync(Key("hai"));
+            foreach (var (bad, why) in new[] { ("abc", "secret.key"), (own, "Khóa không khớp") })
+            {
+                var (code, body) = await Send(anon.PostAsJsonAsync("/api/setup/connect", new { postgres = server, secretKey = bad }));
+                Assert.Equal(HttpStatusCode.UnprocessableEntity, code); Assert.Contains(why, (string)body!["message"]!);
+            }
+            Assert.Equal(own, await File.ReadAllTextAsync(Key("hai")));
+            var (ok, done) = await Send(anon.PostAsJsonAsync("/api/setup/connect", new { postgres = server, secretKey = key }));
+            Assert.True(ok == HttpStatusCode.OK, done?.ToJsonString());
+        }
+        await using (var two = Machine("hai"))
+        {
+            var admin = await LoginAsync(two, "admin", Pw);
+            Assert.Equal("PostgreSQL", (string)(await Send(admin.GetAsync("/api/admin/database"))).Body!["kind"]!);
+        }
+        await using (var three = Machine("ba"))   // đã có dữ liệu riêng thì không nối đè
+        {
+            await FreshAsync(three);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Send(three.CreateClient().PostAsJsonAsync("/api/setup/connect", new { postgres = server, secretKey = key }))).Code);
+        }
+    }
+
+    private sealed class FromIp(string ip) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app => { app.Use((http, go) => { http.Connection.RemoteIpAddress = IPAddress.Parse(ip); return go(); }); next(app); };
     }
 
     [Fact]
