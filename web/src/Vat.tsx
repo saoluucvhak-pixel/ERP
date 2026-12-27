@@ -20,7 +20,7 @@ const firstOfMonth = () => today().slice(0, 8) + '01'
 
 /** Thuế GTGT: đối chiếu 3 nguồn HĐĐT – sổ – tờ khai, bảng kê từ sổ, nhập dữ liệu HĐĐT, ghi nhận số đã kê khai. Không lập tờ khai chính thức. */
 export function VatView() {
-  const [tab, setTab] = useState<'rec' | 'offset' | 'listing' | 'import' | 'decl'>(() => (navStore.intent?.tab === 'offset' ? 'offset' : 'rec'))
+  const [tab, setTab] = useState<'rec' | 'offset' | 'listing' | 'import' | 'decl'>(() => { const t = navStore.intent?.tab; return t === 'offset' || t === 'decl' ? t : 'rec' })
   const tabs = { rec: 'Đối chiếu 3 nguồn', offset: 'Khấu trừ thuế cuối kỳ', listing: 'Bảng kê từ sổ', import: 'Nhập dữ liệu HĐĐT', decl: 'Dự thảo tờ khai' } as const
   return (
     <>

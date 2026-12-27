@@ -49,7 +49,7 @@ test('Nút Nghiệp vụ khác: mở đúng màn con theo chiều, Esc đóng, c
 
 test('Màn chuyển chỗ vẫn mở đúng phân hệ: việc cần làm, vay, ngoại tệ, phân tích, số dư ban đầu', { timeout: 120_000 }, async () => {
   const page = await open('ktt')
-  for (const [screen, module] of [['cycles', 'Tổng quan'], ['loans', 'Tổng hợp & Tài chính'], ['fx', 'Tổng hợp & Tài chính'], ['equity', 'Tổng hợp & Tài chính'], ['analysis', 'Tổng hợp & Tài chính'], ['opening', 'Thiết lập & Quản trị'], ['bank', 'Quỹ & Ngân hàng']]) {
+  for (const [screen, module] of [['cycles', 'Tổng quan'], ['loans', 'Tổng hợp & Tài chính'], ['fx', 'Tổng hợp & Tài chính'], ['equity', 'Tổng hợp & Tài chính'], ['analysis', 'Tổng hợp & Tài chính'], ['reconciliation', 'Tổng hợp & Tài chính'], ['opening', 'Thiết lập & Quản trị'], ['bank', 'Quỹ & Ngân hàng']]) {
     await goScreen(page, screen)
     await page.locator('.sidebar > button.active', { hasText: module }).waitFor()
     await page.locator('.module-tabs [aria-selected=true]').waitFor()

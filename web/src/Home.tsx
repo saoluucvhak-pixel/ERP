@@ -44,6 +44,7 @@ const TILE: Record<string, { icon: string; color: string; desc: string }> = {
   ledger: { icon: '📚', color: '#16263d', desc: 'Sổ cái, sổ chi tiết, sổ quỹ' },
   tb: { icon: '⚖️', color: '#16263d', desc: 'Số dư đầu kỳ, phát sinh, số dư cuối kỳ' },
   reports: { icon: '📊', color: '#0b5cad', desc: 'Bảng cân đối, kết quả kinh doanh, lưu chuyển tiền tệ' },
+  reconciliation: { icon: '🔎', color: '#0f766e', desc: 'So số liệu giữa kho, công nợ, hóa đơn, thuế, sổ cái và báo cáo; mở thẳng chứng từ gây lệch' },
   analysis: { icon: '📈', color: '#0b5cad', desc: 'Cơ cấu vốn, khả năng thanh toán, hoạt động, sinh lời' },
   tax: { icon: '🧾', color: '#7a3db8', desc: 'Tờ khai GTGT, TNDN, TNCN; sổ nghĩa vụ thuế' },
   opening: { icon: '📥', color: '#5f6b7a', desc: 'Số dư tài khoản, công nợ, tồn kho, tài sản đầu kỳ' },

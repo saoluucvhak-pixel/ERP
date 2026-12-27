@@ -53,6 +53,9 @@ public sealed record PriceDifferenceStock(string WarehouseCode, decimal Quantity
 public sealed record IssueDestination(string? AccountCode, string Name, decimal Quantity);
 public sealed record IssueLayer(string? ReceiptNumber, DateOnly? ReceiptDate, decimal Quantity, decimal Value);
 
+/// <summary>Một mặt hàng ở kho nhập trước xuất trước có giá trị các lớp hàng khác giá trị sổ kho.</summary>
+public sealed record FifoLayerDifference(string WarehouseCode, string ItemCode, decimal LayerValue, decimal BookValue);
+
 public sealed record InventoryReconcileRow(Guid AccountId, string AccountCode, decimal StockValue, decimal LedgerBalance, decimal Difference, decimal PendingIssueQty);
 
 /// <summary>
@@ -295,6 +298,31 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
         var ledger = (await ReconcileCoreAsync(companyId, effectiveFrom.AddDays(-1))).Where(r => accounts.Contains(r.AccountId) && r.Difference != 0).ToList();
         if (ledger.Count > 0)
             throw new DomainException(ErrorCodes.ValidationFailed, $"Sổ kho và sổ cái chưa khớp đến ngày {effectiveFrom.AddDays(-1).Vn()}: {string.Join("; ", ledger.Select(r => $"TK {r.AccountCode} sổ kho {r.StockValue.Vn()}, sổ cái {r.LedgerBalance.Vn()}"))}. Xử lý chênh lệch trước khi đổi phương pháp tính giá.");
+    }
+
+    /// <summary>
+    /// Kho đang dùng nhập trước xuất trước tại <paramref name="asOf"/>: giá trị các lớp hàng còn lại dựng từ lịch sử so với giá trị sổ kho, chỉ trả mặt hàng lệch. Chỉ đọc.
+    /// </summary>
+    internal async Task<IReadOnlyList<FifoLayerDifference>> FifoDifferencesAsync(Guid companyId, DateOnly asOf)
+    {
+        var dp = await DecimalsAsync(await db.Companies.AsNoTracking().FirstAsync(c => c.Id == companyId));
+        var policies = await db.CostingPolicies.AsNoTracking().Where(p => p.CompanyId == companyId && p.EffectiveFrom <= asOf).ToListAsync();
+        var fifo = policies.GroupBy(p => p.WarehouseId).Where(g => g.MaxBy(p => p.EffectiveFrom)!.Method == CostingMethod.Fifo).Select(g => g.Key).ToList();
+        var result = new List<FifoLayerDifference>();
+        foreach (var wh in await db.Warehouses.AsNoTracking().Where(w => fifo.Contains(w.Id)).OrderBy(w => w.Code).ToListAsync())
+        {
+            var moves = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == companyId && m.WarehouseId == wh.Id && m.MovementDate <= asOf).OrderBy(m => m.Sequence).ToListAsync();
+            var values = await ActiveValuesAsync(moves.Select(m => m.Id).ToList());
+            var ids = moves.Select(m => m.ItemId).Distinct().ToList();
+            var codes = await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => i.Code);
+            foreach (var g in moves.GroupBy(m => m.ItemId).Where(g => g.All(m => values.ContainsKey(m.Id))).OrderBy(g => codes[g.Key], StringComparer.Ordinal))
+            {
+                var costed = await CostedHistoryAsync(companyId, wh.Id, g.Key, g.ToList(), values, asOf);
+                var (layers, book) = (CostingCalculator.FifoLayerValue(costed, dp), costed.Sum(m => m.Value ?? 0));
+                if (layers != book) result.Add(new(wh.Code, codes[g.Key], layers, book));
+            }
+        }
+        return result;
     }
 
     private static DomainException FifoMismatch(string detail)
@@ -1047,12 +1075,13 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
 
     /// <summary>Movement history merged with value-only adjustments, in processing order, for the costing calculators.</summary>
     private async Task<List<CostedMovement>> CostedHistoryAsync(Guid companyId, Guid warehouseId, Guid itemId, IReadOnlyList<StockMovement> history,
-        IReadOnlyDictionary<Guid, decimal> values)
+        IReadOnlyDictionary<Guid, decimal> values, DateOnly? asOf = null)
     {
         var seqById = history.ToDictionary(m => m.Id, m => m.Sequence);
         var policies = await db.CostingPolicies.AsNoTracking().Where(p => p.CompanyId == companyId && p.WarehouseId == warehouseId).OrderByDescending(p => p.EffectiveFrom).ToListAsync();
         CostingMethod? MethodAt(DateOnly d) => policies.FirstOrDefault(p => p.EffectiveFrom <= d)?.Method;
-        var adjs = await db.StockValueAdjustments.AsNoTracking().Where(a => a.CompanyId == companyId && a.WarehouseId == warehouseId && a.ItemId == itemId).ToListAsync();
+        var adjs = await db.StockValueAdjustments.AsNoTracking().Where(a => a.CompanyId == companyId && a.WarehouseId == warehouseId && a.ItemId == itemId
+            && (asOf == null || a.AdjustmentDate <= asOf)).ToListAsync();
         // Đảo phiếu nhập luôn gỡ đúng lô của phiếu đó (giá trị ghi sổ là của lô đó); đảo phiếu xuất chỉ trả về lớp cũ với dòng ghi từ bản Phase43.
         return history.Select(m => new CostedMovement(m.Sequence, m.Quantity, values.TryGetValue(m.Id, out var v) ? v : null,
                 ReversesSequence: m.ReversesMovementId is { } o && (m.Quantity < 0 || m.RestoresLayers) && seqById.TryGetValue(o, out var original) ? original : null))

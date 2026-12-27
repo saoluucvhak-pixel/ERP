@@ -111,15 +111,15 @@ export const MODULES: AppModule[] = [
   },
   {
     key: 'ledger', label: 'Tổng hợp & Tài chính', icon: '📚', title: 'KẾ TOÁN TỔNG HỢP, TÀI CHÍNH',
-    screens: ['vouchers', 'journal', 'specialjournals', 'ledger', 'tb', 'loans', 'equity', 'fx', 'periods', 'reports', 'analysis'],
+    screens: ['vouchers', 'journal', 'specialjournals', 'ledger', 'tb', 'loans', 'equity', 'fx', 'reconciliation', 'periods', 'reports', 'analysis'],
     groups: [{ label: 'Sổ nhật ký', screens: ['journal', 'specialjournals'] }, { label: 'Vay, vốn, ngoại tệ', screens: ['loans', 'equity', 'fx'] }, { label: 'Báo cáo, phân tích', screens: ['reports', 'analysis'] }],
     flow: [
       { label: 'Chứng từ kế toán', icon: '🗂️', screen: 'vouchers', lane: LANES.books }, { label: 'Sổ Nhật ký chung', icon: '📒', screen: 'journal', lane: LANES.books }, { label: 'Sổ nhật ký đặc biệt', icon: '📓', screen: 'specialjournals', lane: LANES.books },
       { label: 'Sổ chi tiết, sổ cái', icon: '📚', screen: 'ledger', lane: LANES.books }, { label: 'Cân đối phát sinh', icon: '⚖️', screen: 'tb', lane: LANES.books },
       { label: 'Vay, lịch trả nợ', icon: '🏷️', screen: 'loans', lane: LANES.funding }, { label: 'Vốn góp, cổ tức', icon: '🏛️', screen: 'equity', lane: LANES.funding }, { label: 'Thu, chi ngoại tệ, đánh giá lại', icon: '💱', screen: 'fx', lane: LANES.funding },
-      { label: 'Kết chuyển, khóa kỳ', icon: '🔒', screen: 'periods', lane: LANES.closing }, { label: 'Báo cáo tài chính', icon: '📊', screen: 'reports', lane: LANES.closing }, { label: 'Phân tích tài chính', icon: '📈', screen: 'analysis', lane: LANES.closing },
+      { label: 'Đối chiếu dữ liệu', icon: '🔎', screen: 'reconciliation', lane: LANES.closing }, { label: 'Kết chuyển, khóa kỳ', icon: '🔒', screen: 'periods', lane: LANES.closing }, { label: 'Báo cáo tài chính', icon: '📊', screen: 'reports', lane: LANES.closing }, { label: 'Phân tích tài chính', icon: '📈', screen: 'analysis', lane: LANES.closing },
     ],
-    reports: [{ label: 'Sổ Nhật ký chung', screen: 'journal' }, { label: 'Sổ chi tiết tài khoản, sổ quỹ', screen: 'ledger' }, { label: 'Bảng cân đối phát sinh', screen: 'tb' }, { label: 'Báo cáo theo mẫu (Bảng cân đối, kết quả kinh doanh, lưu chuyển tiền tệ)', screen: 'reports' }, { label: 'Các chỉ số phân tích tài chính cơ bản', screen: 'analysis' }, { label: 'Bảng kê khế ước vay và lịch trả nợ', screen: 'loans' }],
+    reports: [{ label: 'Biên bản đối chiếu dữ liệu các phân hệ', screen: 'reconciliation' }, { label: 'Sổ Nhật ký chung', screen: 'journal' }, { label: 'Sổ chi tiết tài khoản, sổ quỹ', screen: 'ledger' }, { label: 'Bảng cân đối phát sinh', screen: 'tb' }, { label: 'Báo cáo theo mẫu (Bảng cân đối, kết quả kinh doanh, lưu chuyển tiền tệ)', screen: 'reports' }, { label: 'Các chỉ số phân tích tài chính cơ bản', screen: 'analysis' }, { label: 'Bảng kê khế ước vay và lịch trả nợ', screen: 'loans' }],
     catalogs: [{ label: 'Hệ thống tài khoản', screen: 'accounts' }, CAT_SETUP],
   },
   {

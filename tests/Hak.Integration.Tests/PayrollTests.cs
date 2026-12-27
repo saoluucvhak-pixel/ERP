@@ -11,7 +11,7 @@ namespace Hak.Integration.Tests;
 /// Payroll import: signed package → checks → one Draft voucher through PAYROLL_* roles, immutable sheet, per-employee report.
 /// Amounts below are illustrative test values, not statutory contribution rates.
 /// </summary>
-public class PayrollTests
+public partial class PayrollTests
 {
     private static async Task<string> CodeOf(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
 

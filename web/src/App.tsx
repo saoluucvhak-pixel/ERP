@@ -31,6 +31,7 @@ const BankingView = lazy(() => import('./Banking').then(m => ({ default: m.Banki
 const CashDocsView = lazy(() => import('./CashDocs').then(m => ({ default: m.CashDocsView })))
 const CatalogView = lazy(() => import('./Catalog').then(m => ({ default: m.CatalogView })))
 const AnalysisView = lazy(() => import('./Analysis').then(m => ({ default: m.AnalysisView })))
+const ReconciliationView = lazy(() => import('./Reconciliation').then(m => ({ default: m.ReconciliationView })))
 const OpeningBalancesView = lazy(() => import('./OpeningBalances').then(m => ({ default: m.OpeningBalancesView })))
 const FxView = lazy(() => import('./Fx').then(m => ({ default: m.FxView })))
 const InventoryView = lazy(() => import('./Inventory').then(m => ({ default: m.InventoryView })))
@@ -117,6 +118,7 @@ const SCREENS = [
   { key: 'periods', label: 'Kỳ kế toán', el: () => <PeriodsView /> },
   { key: 'admin', label: 'Quản trị', el: () => <AdminView /> },
   { key: 'opening', label: 'Số dư ban đầu', el: () => <OpeningBalancesView /> },
+  { key: 'reconciliation', label: 'Đối chiếu dữ liệu', el: () => <ReconciliationView /> },
   { key: 'analysis', label: 'Phân tích tài chính', el: () => <AnalysisView /> },
 ] as const
 /** Màn hình "Việc cần làm" giữ nguyên: ô theo chu trình, mỗi ô một màn hình; bấm ô mở đúng tab trong phân hệ tương ứng. */
@@ -158,6 +160,7 @@ const LAUNCHER = [
   { key: 'equity', group: 'Tổng hợp & Tài chính', label: 'Vốn góp, cổ tức' },
   { key: 'fx', group: 'Tổng hợp & Tài chính', label: 'Ngoại tệ' },
   { key: 'periods', group: 'Tổng hợp & Tài chính', label: 'Kỳ kế toán' },
+  { key: 'reconciliation', group: 'Tổng hợp & Tài chính', label: 'Đối chiếu dữ liệu' },
   { key: 'reports', group: 'Tổng hợp & Tài chính', label: 'Báo cáo theo mẫu' },
   { key: 'analysis', group: 'Tổng hợp & Tài chính', label: 'Phân tích tài chính' },
   { key: 'groups', group: 'Danh mục', label: 'Nhóm danh mục' },
