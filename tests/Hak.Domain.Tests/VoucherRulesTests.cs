@@ -64,6 +64,18 @@ public class VoucherRulesTests
         Assert.Contains(ErrorCodes.ValidationFailed, Codes(V(bad, L(Ar, Side.Credit, 31_290_541m, Customer))));
     }
 
+    [Fact]
+    public void ForeignCurrency_LargeCarryingAmount_WithTheRoundedQuotientRate_IsValid()
+    {
+        var carrying = L(Cash, Side.Credit, 75_000_000_001m);
+        carrying.ForeignCurrency = "USD"; carrying.ForeignAmount = 3_000_000m; carrying.ExchangeRate = 25_000m;
+        Assert.Empty(Codes(V(L(Ar, Side.Debit, 75_000_000_001m, Customer), carrying)));
+
+        var off = L(Cash, Side.Credit, 75_000_000_005m);
+        off.ForeignCurrency = "USD"; off.ForeignAmount = 3_000_000m; off.ExchangeRate = 25_000m;
+        Assert.Contains(ErrorCodes.ValidationFailed, Codes(V(L(Ar, Side.Debit, 75_000_000_005m, Customer), off)));
+    }
+
     // ACC-08: số nguyên tệ theo đúng số chữ số lẻ của loại tiền; loại tiền phải có trong danh mục.
     private static readonly Dictionary<string, int> CurrencyDecimals = new() { ["VND"] = 0, ["USD"] = 2, ["JPY"] = 0 };
 
