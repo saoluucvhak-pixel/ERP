@@ -26,6 +26,9 @@ const CIRCULAR = '(Kèm theo Thông tư số 99/2025/TT-BTC ngày 27 tháng 10 n
 /** Hai dòng ở góc phải của mẫu; chứng từ của năm không theo Thông tư 99 thì không ghi ký hiệu. */
 export const voucherHead = (no: string | null, regime: string | null | undefined) => (no && regime === 'TT99' ? [`Mẫu số ${no}`, CIRCULAR] : null)
 
+/** Dòng "Bộ phận" dưới tên đơn vị, để chấm cho người lập ghi tay. Phiếu thu, chi của Phụ lục I ghi địa chỉ thay cho bộ phận; mẫu nội bộ không có dòng này. */
+export const departmentLine = (no: string | null) => (no && no !== '01-TT' && no !== '02-TT' ? 'Bộ phận: …………………………' : undefined)
+
 const SIGN = 'Ký, họ tên', STAMP = 'Ký, họ tên, đóng dấu', DOTS = '…………………………', BLANK = '………'
 const s = (title: string, note = SIGN): PrintSigner => ({ title, note })
 const kv = (label: string, value: string | null | undefined, strong = false): FormLine => ({ label, value: value?.trim() || DOTS, strong })
@@ -188,16 +191,16 @@ export function stockCountForm(c: StockCountPrint, d: PrintData): VoucherForm {
 export interface PayrollPrint { sheet: { sourceId: string; sourceVersion: string; periodFrom: string; periodTo: string; postingDate: string; voucherNumber: string; voucherStatus: string }
   lines: { employeeId: string; employeeCode: string; employeeName: string; gross: string; socialInsurance: string; healthInsurance: string; unemploymentInsurance: string; personalIncomeTax: string; otherDeduction: string; net: string }[] }
 
-/** Bảng thanh toán tiền lương 01-LĐTL. Tệp lương chỉ có tổng thu nhập từng người nên các cột chi tiết lương sản phẩm, thời gian, phụ cấp để trống, không tự suy ra. */
+/** Bảng thanh toán tiền lương 01-LĐTL. Tệp lương chỉ có tổng thu nhập từng người nên các cột chi tiết lương sản phẩm, thời gian, phụ cấp để trống, không tự suy ra. Cột 14 của mẫu để mở ("…") nên tách thành BHYT, BHTN và khoản khác. */
 export function payrollForm({ sheet: p, lines }: PayrollPrint, d: PrintData): VoucherForm {
   const cut = 'Các khoản phải khấu trừ vào lương', pay = 'Kỳ II được lĩnh', oneMonth = p.periodFrom.slice(0, 7) === p.periodTo.slice(0, 7)
-  const insurance = (l: PayrollPrint['lines'][number]) => sum([l.socialInsurance, l.healthInsurance, l.unemploymentInsurance]), all = (l: PayrollPrint['lines'][number]) => sum([insurance(l), l.otherDeduction, l.personalIncomeTax])
-  const money = (l: PayrollPrint['lines'][number]) => [l.gross, null, insurance(l), l.otherDeduction, l.personalIncomeTax, all(l), l.net], none = Array<Cell>(10).fill(null), net = sum(lines.map(l => l.net)), columns = lines.map(money)
+  const cuts = (l: PayrollPrint['lines'][number]) => [l.socialInsurance, l.healthInsurance, l.unemploymentInsurance, l.otherDeduction, l.personalIncomeTax]
+  const money = (l: PayrollPrint['lines'][number]) => [l.gross, null, ...cuts(l), sum(cuts(l)), l.net], none = Array<Cell>(10).fill(null), net = sum(lines.map(l => l.net)), columns = lines.map(money)
   return { no: '01-LĐTL', title: 'BẢNG THANH TOÁN TIỀN LƯƠNG', stamp: notPosted(p.voucherStatus, STATUS_VI[p.voucherStatus]), date: oneMonth ? `Tháng ${formatMonth(p.periodFrom)}` : `Từ ngày ${formatDate(p.periodFrom)} đến ngày ${formatDate(p.periodTo)}`,
     refs: [kv('Số', `${p.sourceId}, phiên bản ${p.sourceVersion}`, true), kv('Chứng từ ghi sổ', p.voucherNumber)], lines: [], unit: functionalUnit(d),
-    tables: [{ name: 'Tiền lương', columns: [col('A', 'STT', NO), col('B', 'Họ và tên', { width: 30 }), col('1', 'Ngạch bậc lương hoặc cấp bậc chức vụ', { width: 12 }), col('2', 'Hệ số', { numeric: true, width: 8 }), num('3', 'Lương sản phẩm', 'Số SP'), num('4', 'Lương sản phẩm', 'Số tiền'), num('5', 'Lương thời gian', 'Số công'), num('6', 'Lương thời gian', 'Số tiền'),
+    tables: [{ name: 'Tiền lương', breakAt: 12, columns: [col('A', 'STT', NO), col('B', 'Họ và tên', { width: 30 }), col('1', 'Ngạch bậc lương hoặc cấp bậc chức vụ', { width: 12 }), col('2', 'Hệ số', { numeric: true, width: 8 }), num('3', 'Lương sản phẩm', 'Số SP'), num('4', 'Lương sản phẩm', 'Số tiền'), num('5', 'Lương thời gian', 'Số công'), num('6', 'Lương thời gian', 'Số tiền'),
       num('7', 'Nghỉ việc ngừng việc hưởng …% lương', 'Số công'), num('8', 'Nghỉ việc ngừng việc hưởng …% lương', 'Số tiền'), col('9', 'Phụ cấp thuộc quỹ lương', { numeric: true, width: 12 }), col('10', 'Phụ cấp khác', { numeric: true, width: 12 }), col('11', 'Tổng số', { numeric: true }), col('12', 'Tạm ứng kỳ I', { numeric: true, width: 12 }),
-      num('13', cut, 'BHXH, BHYT, BHTN'), num('14', cut, 'Khoản khác'), num('15', cut, 'Thuế TNCN phải nộp'), num('16', cut, 'Cộng'), num('17', pay, 'Số tiền'), col('C', 'Kỳ II được lĩnh: ký nhận', { group: pay, label: 'Ký nhận', width: 14 })].map(c => (c.numeric && !c.width ? { ...c, width: 14 } : c)),
+      num('13', cut, 'BHXH'), num('14a', cut, 'BHYT'), num('14b', cut, 'BHTN'), num('14c', cut, 'Khoản khác'), num('15', cut, 'Thuế TNCN phải nộp'), num('16', cut, 'Cộng khấu trừ'), num('17', pay, 'Số tiền'), col('C', 'Kỳ II được lĩnh: ký nhận', { group: pay, label: 'Ký nhận', width: 14 })].map(c => (c.numeric && !c.width ? { ...c, width: 14 } : c)),
       rows: lines.map((l, i) => [`${i + 1}`, `${l.employeeName} (${l.employeeCode})`, ...none, ...money(l).map(v => (v === '0' ? null : v)), null]),
       totals: [[null, 'Cộng', 'x', 'x', 'x', null, 'x', null, 'x', null, null, null, ...columns[0]?.map((v, i) => (v === null && i === 1 ? null : sum(columns.map(c => c[i] ?? '0')))) ?? [], 'x']] }],
     after: [kv('Tổng số tiền (viết bằng chữ)', amountInWords(net, functionalUnit(d)))],
@@ -244,9 +247,9 @@ export function handoverForm(h: HandoverPrint, d: PrintData): VoucherForm {
 
 const lineText = (l: FormLine) => (typeof l === 'string' ? l : `${l.label}: ${l.value}`)
 /** Cùng một biểu mẫu, sắp cho trình ghi Excel. Phiếu không có bảng (thu, chi, tạm ứng) thì mỗi mục là một dòng, số tiền ở cột số. */
-export function excelForm(f: VoucherForm, regime: string | null): { sheet: string; columns: Column[]; rows: Cell[][]; info: { title: string; subtitle: string; warnings: string[]; totals?: Cell[][]; sections: Section[]; after: string[]; tail: string[]; form?: string[] } } {
+export function excelForm(f: VoucherForm, regime: string | null): { sheet: string; columns: Column[]; rows: Cell[][]; info: { title: string; subtitle: string; warnings: string[]; totals?: Cell[][]; sections: Section[]; after: string[]; tail: string[]; form?: string[]; department?: string } } {
   const [main, ...sections] = f.tables, refs = f.refs.map(lineText).join('. '), head = voucherHead(f.no, regime) ?? undefined
-  const info = { title: f.title, warnings: f.stamp ? [f.stamp] : [], sections, after: f.after.map(lineText), tail: (f.tail ?? []).map(lineText), form: head }, sheet = f.no ?? f.title
+  const info = { title: f.title, warnings: f.stamp ? [f.stamp] : [], sections, after: f.after.map(lineText), tail: (f.tail ?? []).map(lineText), form: head, department: departmentLine(f.no) }, sheet = f.no ?? f.title
   if (main) return { sheet, columns: main.columns, rows: main.rows, info: { ...info, totals: main.totals, subtitle: [f.date, refs, ...f.lines.map(lineText), f.unit && `Đơn vị tính tiền: ${f.unit}`].filter(Boolean).join('\n') } }
   return { sheet, columns: [{ header: 'Nội dung', width: 32 }, { header: 'Ghi trên phiếu', width: 60 }, { header: 'Số tiền', numeric: true }], rows: f.lines.map(l => (typeof l === 'string' ? [l, null, null] : [l.label, l.value, l.amount])), info: { ...info, subtitle: [f.date, refs].filter(Boolean).join('\n') } }
 }

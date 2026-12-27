@@ -6,10 +6,11 @@ import type { PrintLayout, PrintSigner } from './printlayout'
 
 export const Signs = ({ signers }: { signers: PrintSigner[] }) => <div className="signs">{signers.map((s, i) => <div key={i}><b>{s.title}</b><br /><i>{s.note ? `(${s.note})` : ''}</i></div>)}</div>
 
-export function LegalHead({ company, layout, logo }: { company: PrintData['facts']['company']; layout: PrintLayout; logo: string | null }) {
+export function LegalHead({ company, layout, logo, department }: { company: PrintData['facts']['company']; layout: PrintLayout; logo: string | null; /** Dòng "Bộ phận" của mẫu chứng từ. */ department?: string }) {
   const text = <div><b>{company.name}</b>
     {layout.showAddress && company.address && <div>Địa chỉ: {company.address}</div>}
-    {layout.showTaxCode && company.taxCode && <div>Mã số thuế: {company.taxCode}</div>}</div>
+    {layout.showTaxCode && company.taxCode && <div>Mã số thuế: {company.taxCode}</div>}
+    {department && <div>{department}</div>}</div>
   return logo ? <div className="with-logo"><img src={logo} alt="" />{text}</div> : text
 }
 
@@ -17,9 +18,9 @@ export function LegalHead({ company, layout, logo }: { company: PrintData['facts
  * Khung chung của chứng từ in: pháp nhân, tiêu đề, nội dung, ô ký, chân trang, số liên. Mẫu công ty chỉ đổi được phần này; số liệu nằm ở `children`.
  * `legal` là ký hiệu mẫu và văn bản ban hành ở góc phải; không có thì chân trang ghi rõ là mẫu nội bộ kèm `note`, mẫu công ty không bỏ được.
  */
-export function PrintDoc({ data, title, sub, refs, legal, stamp, signers, note, tail, orientation, fontSize, children }: { data: PrintData; title: string; sub?: ReactNode; /** Số, tài khoản Nợ, Có ở bên phải tiêu đề. */ refs?: ReactNode[]; legal?: string[] | null; stamp?: string
+export function PrintDoc({ data, title, sub, refs, legal, department, stamp, signers, note, tail, orientation, fontSize, children }: { data: PrintData; title: string; sub?: ReactNode; /** Số, tài khoản Nợ, Có ở bên phải tiêu đề. */ refs?: ReactNode[]; legal?: string[] | null; department?: string; stamp?: string
   signers: PrintSigner[]; note: string; /** Các dòng dưới chỗ ký. */ tail?: ReactNode; orientation?: 'portrait' | 'landscape'; fontSize?: number; children: ReactNode }) {
-  const { layout } = data, head = <LegalHead company={data.facts.company} layout={layout} logo={data.logo} />
+  const { layout } = data, head = <LegalHead company={data.facts.company} layout={layout} logo={data.logo} department={department} />
   return <>{Array.from({ length: layout.copies }, (_, i) => <div key={i} className={`copy ${layout.color}`} style={sheetStyle(layout, orientation ?? (layout.orientation === 'landscape' ? 'landscape' : 'portrait'), fontSize)}>
     {legal ? <div className="legal">{head}<div><b>{legal[0]}</b>{legal.slice(1).map(x => <div key={x}><i>{x}</i></div>)}</div></div> : head}
     <div className={refs?.length ? 'heading' : undefined}><div><h1>{title}</h1>

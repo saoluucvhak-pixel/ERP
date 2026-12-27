@@ -124,6 +124,8 @@ export interface ReportInfo {
   signers?: string[]
   /** Ký hiệu mẫu sổ và văn bản ban hành. */
   form?: string[]
+  /** Dòng "Bộ phận" của mẫu chứng từ. */
+  department?: string
   at?: string
   sections?: Section[]
   /** Các dòng chữ ở cuối mẫu, trước chỗ ký. */
@@ -147,6 +149,7 @@ function shownSheet(st: Styles, columns: Column[], rows: Cell[][], w: number[], 
   const line = (v: string, look: Look) => { r++; if (v) out.push(`<row r="${r}">${textCell(`A${r}`, v, st.of(look))}</row>`) }
   line(info.company, { bold: true })
   if (info.taxCode) line(`Mã số thuế: ${info.taxCode}`, {})
+  if (info.department) line(info.department, {})
   for (const x of info.form ?? []) line(x, {})
   line(info.title, { bold: true, size: 16, color: 'FF16324A' })
   for (const x of info.subtitle?.split('\n') ?? []) line(x, {})

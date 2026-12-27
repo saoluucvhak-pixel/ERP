@@ -4,7 +4,7 @@ export type Cell = string | null | undefined
 export interface Column { header: string; numeric?: boolean; width?: number; group?: string | string[]; label?: string; letter?: string }
 
 /** Bảng phụ đi kèm bảng chính: một trang dữ liệu riêng trong Excel, một bảng riêng ở bản in. */
-export interface Section { name: string; columns: Column[]; rows: Cell[][]; totals?: Cell[][] }
+export interface Section { name: string; columns: Column[]; rows: Cell[][]; totals?: Cell[][]; /** Bản in phải tách cột thì phần thứ hai bắt đầu ở cột này. */ breakAt?: number }
 
 export const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
 

@@ -21,6 +21,12 @@ test('Quá rộng thì tách nhóm cột, lặp cột khóa, đủ mọi cột �
   assert.deepEqual(p.parts.flatMap(x => x.slice(2)), Array.from({ length: n }, (_, i) => i + 2))
 })
 
+test('Có cột ngắt định sẵn thì tách đúng ở đó; một phần không đủ chỗ thì tách như thường', () => {
+  assert.deepEqual(planTable([...keys, ...money(14)], [row(14)], STANDARD, 9).parts.map(x => x.length), [9, 9])
+  const far = planTable([...keys, ...money(16)], [row(16)], STANDARD, 17); assert.deepEqual(far.parts, planTable([...keys, ...money(16)], [row(16)]).parts)
+  assert.equal(planTable([...keys, ...money(2)], [row(2)], STANDARD, 3).parts.length, 1)
+})
+
 test('Mẫu ấn định khổ dọc thì giữ khổ dọc, tách cột nếu cần', () => {
   const p = planTable([...keys, ...money(8)], [row(8)], { ...STANDARD, orientation: 'portrait' })
   assert.equal(p.orientation, 'portrait'); assert.ok(p.parts.length > 1)

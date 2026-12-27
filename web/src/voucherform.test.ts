@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { Voucher } from './api.ts'
 import type { PrintData } from './printdata.ts'
 import { STANDARD } from './printlayout.ts'
-import { advanceRequestForm, advanceSettleForm, assetCountForm, cashCountForm, excelForm, handoverForm, inspectionForm, payrollForm, stockCountForm, stockForm, voucherForm, voucherHead, type AdvancePrint, type FormLine, type PayrollPrint } from './voucherform.ts'
+import { advanceRequestForm, advanceSettleForm, assetCountForm, cashCountForm, departmentLine, excelForm, handoverForm, inspectionForm, payrollForm, stockCountForm, stockForm, voucherForm, voucherHead, type AdvancePrint, type FormLine, type PayrollPrint } from './voucherform.ts'
 
 const data = (o: Partial<PrintData> = {}): PrintData => ({ type: 'voucher', id: 'v', factsFrozen: true, legacy: false, capturedAt: null, functionalCurrency: 'VND', functionalCurrencyName: 'Đồng', money: null, attachedCount: 2, stockLines: null, valuesHidden: false, layout: STANDARD, layoutName: '', logo: null, personal: false,
   regime: 'TT99', debitAccounts: [], creditAccounts: [], facts: { company: { name: 'Công ty', taxCode: null, address: null }, partners: { p: { code: 'KH01', name: 'Khách A', taxCode: '01', address: 'Đà Nẵng' } }, payer: null, warehouses: { w: { code: 'K1', name: 'Kho gỗ' } },
@@ -32,6 +32,7 @@ test('01-TT, 02-TT: tiền thật vào ra, tài khoản Nợ, Có đúng bên, n
 
 test('Ký hiệu mẫu chỉ in ở năm theo Thông tư 99', () => {
   assert.match(voucherHead('01-TT', 'TT99')!.join(' '), /Mẫu số 01-TT.*99\/2025\/TT-BTC/)
+  assert.match(departmentLine('01-VT')!, /^Bộ phận: …/); assert.equal(departmentLine('01-TT'), undefined); assert.equal(departmentLine(null), undefined)
   assert.equal(voucherHead('01-TT', 'TT133'), null); assert.equal(voucherHead(null, 'TT99'), null)
 })
 
@@ -77,8 +78,9 @@ test('03-VT, 05-VT: kiểm nghiệm và kiểm kê kho; giá trị chưa biết 
 test('01-LĐTL: chỉ điền các cột tệp lương có, cộng ngang và cộng dọc khớp', () => {
   const l = { employeeId: 'e', employeeCode: 'NV1', employeeName: 'Nhân viên thử', gross: '100', socialInsurance: '8', healthInsurance: '1.5', unemploymentInsurance: '1', personalIncomeTax: '5', otherDeduction: '0', net: '84.5' }
   const p: PayrollPrint = { sheet: { sourceId: 'L03', sourceVersion: '1', periodFrom: '2026-03-01', periodTo: '2026-03-31', postingDate: '2026-03-31', voucherNumber: 'PKT1', voucherStatus: 'Posted' }, lines: [l, { ...l, employeeId: 'f', employeeCode: 'NV2' }] }
-  const f = payrollForm(p, data()); assert.equal(letters(f), 'A B 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 C'); assert.ok(wide(f)); assert.equal(f.date, 'Tháng 03/2026')
-  assert.deepEqual(f.tables[0].rows[0].slice(12, 19), ['100', null, '10.5', null, '5', '15.5', '84.5']); assert.deepEqual(f.tables[0].totals![0].slice(12, 19), ['200', null, '21', '0', '10', '31', '169'])
+  const f = payrollForm(p, data()); assert.equal(letters(f), 'A B 1 2 3 4 5 6 7 8 9 10 11 12 13 14a 14b 14c 15 16 17 C'); assert.ok(wide(f)); assert.equal(f.date, 'Tháng 03/2026')
+  assert.deepEqual(f.tables[0].rows[0].slice(12, 21), ['100', null, '8', '1.5', '1', null, '5', '15.5', '84.5']); assert.deepEqual(f.tables[0].totals![0].slice(12, 21), ['200', null, '16', '3', '2', '0', '10', '31', '169'])
+  assert.equal(excelForm(f, 'TT99').info.department, departmentLine('01-LĐTL'))
   assert.ok(f.tables[0].rows[0].slice(2, 12).every(v => v === null)); assert.ok(wide(payrollForm({ ...p, lines: [] }, data())) || p.lines.length)
 })
 

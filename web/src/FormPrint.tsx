@@ -12,7 +12,7 @@ import type { PrintData } from './printdata'
 import { PrintDoc } from './printdoc'
 import { hasLongWord, planTable } from './printlayout'
 import { columnLabel } from './tablehead'
-import { excelForm, voucherHead, type FormLine, type VoucherForm } from './voucherform'
+import { departmentLine, excelForm, voucherHead, type FormLine, type VoucherForm } from './voucherform'
 
 const Line = ({ line }: { line: FormLine }) => (typeof line === 'string' ? <p>{line}</p> : <p>{line.label}: {line.strong ? <b>{line.value}</b> : line.value}</p>)
 const cellText = (v: Cell, c: Column) => (v == null ? '' : c.numeric && v !== 'x' ? formatMoney(v) : exportText(v))
@@ -20,10 +20,10 @@ const cellText = (v: Cell, c: Column) => (v == null ? '' : c.numeric && v !== 'x
 /** Bản in của một chứng từ theo mẫu: bảng rộng thì in ngang rồi mới tách cột, chữ không nhỏ hơn 9 pt. */
 export function FormSheet({ form, data }: { form: VoucherForm; data: PrintData }) {
   const layout = data.layout, text = form.tables.map(t => [...t.rows, ...(t.totals ?? [])].map(r => t.columns.map((c, i) => cellText(r[i], c))))
-  const plan = (o: typeof layout.orientation) => form.tables.map((t, k) => planTable(t.columns.map(c => ({ header: columnLabel(c), numeric: c.numeric })), text[k], { ...layout, orientation: o }))
+  const plan = (o: typeof layout.orientation) => form.tables.map((t, k) => planTable(t.columns.map(c => ({ header: columnLabel(c), numeric: c.numeric })), text[k], { ...layout, orientation: o }, t.breakAt))
   const first = plan(layout.orientation), landscape = first.some(p => p.orientation === 'landscape') || layout.orientation === 'landscape', plans = landscape ? plan('landscape') : first
   const legal = voucherHead(form.no, data.regime)
-  return <PrintDoc data={data} title={form.title} legal={legal} refs={form.refs.map((l, i) => <Line key={i} line={l} />)} sub={<div className="center">{form.date}</div>} stamp={form.stamp} signers={form.signers}
+  return <PrintDoc data={data} title={form.title} legal={legal} department={departmentLine(form.no)} refs={form.refs.map((l, i) => <Line key={i} line={l} />)} sub={<div className="center">{form.date}</div>} stamp={form.stamp} signers={form.signers}
     orientation={landscape ? 'landscape' : 'portrait'} fontSize={Math.min(Number(layout.fontSize), ...plans.map(p => p.fontSize))} note={form.no ? 'dùng cho năm không theo Thông tư 99' : 'Phụ lục I Thông tư 99 không có mẫu này'}
     tail={form.tail?.map((l, i) => <Line key={i} line={l} />)}>
     {form.lines.map((l, i) => <Line key={i} line={l} />)}

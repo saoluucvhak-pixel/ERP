@@ -2,7 +2,7 @@
 
 ## Mẫu chứng từ Phụ lục I Thông tư 99 — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — in và xuất Excel 12 mẫu: 01-TT, 02-TT, 03-TT, 04-TT, 08a-TT, 01-VT, 02-VT, 03-VT, 05-VT, 01-LĐTL, 01-TSCĐ, 05-TSCĐ. Không migration, không quyền mới, không đổi hạch toán. Đã so 12 mẫu với bản gốc Phụ lục I. 974/974 tích hợp SQLite, 377/377 frontend, 209/209 E2E, lint 0; PostgreSQL 16 chạy 12 ca liên quan sau khi gộp PR 157, bộ đầy đủ (969/969) chạy trước khi gộp.
+`AWAITING_REAL_DATA_VALIDATION` — in và xuất Excel 12 mẫu: 01-TT, 02-TT, 03-TT, 04-TT, 08a-TT, 01-VT, 02-VT, 03-VT, 05-VT, 01-LĐTL, 01-TSCĐ, 05-TSCĐ. Không migration, không quyền mới, không đổi hạch toán. Đã so 12 mẫu với bản gốc Phụ lục I. 974/974 tích hợp SQLite, 377/377 frontend, 209/209 E2E, lint 0; sau đó sửa giao diện theo bản gốc và ý kế toán trưởng, chạy lại 378/378 frontend, 15/15 E2E in ấn; PostgreSQL 16 chạy 12 ca liên quan sau khi gộp PR 157, bộ đầy đủ (969/969) chạy trước khi gộp.
 
 Chi tiết: `docs/audit/2026-12-27-tt99-voucher-forms.md`.
 

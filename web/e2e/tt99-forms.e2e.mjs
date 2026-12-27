@@ -95,7 +95,7 @@ test('01-LĐTL: chỉ người có quyền xem lương mới in được bảng 
   assert.equal((await api('POST', '/payroll/import?commit=true', p)).outcome, 'CREATED')
   const chief = await open('ktt'); await goScreen(chief, 'payroll')
   const row = chief.locator('tr', { hasText: id }); await row.first().waitFor()
-  const a = await print(chief, row, 'In', '01-LĐTL', 'BẢNG THANH TOÁN TIỀN LƯƠNG'); has(a, 'Nhân viên A', '9.000.000', '720.000', '8.000.000'); assert.ok(a.sizes.every(([w, h]) => w > h))
+  const a = await print(chief, row, 'In', '01-LĐTL', 'BẢNG THANH TOÁN TIỀN LƯƠNG'); has(a, 'Nhân viên A', '9.000.000', '720.000', '8.000.000', 'BHYT', 'BHTN', 'Bộ phận: …'); assert.ok(a.sizes.every(([w, h]) => w > h))
   await excel(chief, row, 'Xuất Excel', '01-LĐTL', '9000000')
   const other = await open('ketoan'); await goScreen(other, 'payroll'); const seen = other.locator('tr', { hasText: id }); await seen.first().waitFor()
   assert.equal(await seen.getByRole('button', { name: 'In', exact: true }).count(), 0)
