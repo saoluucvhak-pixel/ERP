@@ -252,10 +252,14 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
         if (numbers.Count > 0) throw Blocked($"{what} đã nhận chi phí mua phân bổ", numbers);
     }
 
-    /// <summary>Phần tiền của từng dòng sổ cái đã đem phân bổ vào giá hàng (bản đã ghi sổ).</summary>
+    /// <summary>Phần tiền của từng dòng sổ cái đã đem phân bổ vào giá hàng (bản đã ghi sổ) hoặc vào lịch phân bổ nhiều kỳ.</summary>
     internal static async Task<Dictionary<Guid, decimal>> AllocatedAsync(HakDbContext db, IReadOnlyList<Guid> journalLineIds, Guid? except = null)
-        => (await (from s in db.LandedCostSources.AsNoTracking() join c in db.LandedCosts on s.LandedCostId equals c.Id where journalLineIds.Contains(s.JournalLineId) && c.Status == LandedCostStatus.Posted && c.Id != except
-                   select new { s.JournalLineId, s.Amount }).ToListAsync()).GroupBy(x => x.JournalLineId).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
+    {
+        var used = await Hak.Application.Management.DeferredScheduleService.UsedAsync(db, journalLineIds);
+        foreach (var g in (await (from s in db.LandedCostSources.AsNoTracking() join c in db.LandedCosts on s.LandedCostId equals c.Id where journalLineIds.Contains(s.JournalLineId) && c.Status == LandedCostStatus.Posted && c.Id != except
+                   select new { s.JournalLineId, s.Amount }).ToListAsync()).GroupBy(x => x.JournalLineId)) used[g.Key] = used.GetValueOrDefault(g.Key) + g.Sum(x => x.Amount);
+        return used;
+    }
 
     private static DomainException Blocked(string what, List<string> numbers)
         => new(ErrorCodes.InvalidStateTransition, $"{what} ở {string.Join(", ", numbers)}. Đảo bảng phân bổ này trước (Kho, mục Chi phí mua).");

@@ -19,7 +19,11 @@ public sealed record InvoiceLineInput(decimal UnitPrice, Guid? StockDocumentId =
     PricingBasis Basis = PricingBasis.Quantity, decimal? Quantity = null, Guid? AccountId = null, decimal? VatRate = null, string? Description = null,
     Guid? OrderId = null, int? OrderLineNo = null,
     /// <summary>Chiết khấu thương mại ghi trên hóa đơn: tỷ lệ % trên tiền hàng, HOẶC số tiền (không nhập cả hai). Để trống thì lấy tỷ lệ của dòng đơn hàng gắn với dòng này (nếu có).</summary>
-    decimal? DiscountPercent = null, decimal? DiscountAmount = null);
+    decimal? DiscountPercent = null, decimal? DiscountAmount = null,
+    /// <summary>Dịch vụ hoặc khoản thu hộ không gắn đơn hàng: tài khoản và loại dòng lấy theo mặt hàng.</summary>
+    Guid? ItemId = null,
+    /// <summary>Dòng thu hộ, phí nhà nước (chỉ hóa đơn bán): không chịu thuế GTGT, ghi Có tài khoản phải trả thu hộ.</summary>
+    bool IsPassThroughFee = false, Guid? CostCenterId = null);
 
 public sealed record InvoiceInput(InvoiceKind Kind, Guid PartnerId, string InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, DateOnly PostingDate,
     string Description, IReadOnlyList<InvoiceLineInput> Lines, DateOnly? DueDate = null, string? Currency = null, decimal? ExchangeRate = null,
@@ -65,6 +69,8 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
     internal StockService Stock => stock;
 
     public const string Source = "HAK.INVOICE";
+    /// <summary>Tài khoản phải trả các khoản thu hộ trên hóa đơn bán.</summary>
+    public const string PassThroughRole = "PASSTHROUGH_FEE_PAYABLE";
     /// <summary>Ký hiệu tạm của hóa đơn chờ phát hành điện tử; được thay bằng ký hiệu và số thật của nhà cung cấp khi phát hành.</summary>
     public const string AwaitingSeries = "CHO-PHAT-HANH";
 
@@ -167,7 +173,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
     private static object Snapshot(CommercialInvoice i) => new
     {
         i.PartnerId, i.InvoiceSeries, i.InvoiceNo, i.InvoiceDate, i.PostingDate, i.DueDate, i.Currency, i.ExchangeRate, i.Description, i.PaymentDiscountPercent, i.PaymentDiscountDays, i.DiscountKind, i.AdjustmentReason,
-        lines = i.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.AdjustsLineNo, l.StockDocumentId, l.StockLineNo, l.StockQuantity, l.BasisQuantity, l.UnitPrice, l.Amount, l.VatRate, l.VatAmount, l.AccountId }).ToList(),
+        lines = i.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.AdjustsLineNo, l.StockDocumentId, l.StockLineNo, l.StockQuantity, l.BasisQuantity, l.UnitPrice, l.Amount, l.VatRate, l.VatAmount, l.AccountId, l.IsPassThroughFee, l.CostCenterId }).ToList(),
     };
 
     private async Task AuditOverridesAsync(SessionContext ctx, CommercialInvoice inv, List<string> documents)
@@ -376,12 +382,12 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                         }
                     }
                     // GRNI is followed per supplier (company decision 16/10/2026: a 331 detail account), as the receipt posted it.
-                    gl.Add(new VoucherLineInput(debit, Side.Debit, l.FunctionalAmount, l.StockDocumentId is null ? null : inv.PartnerId, Description: l.Description));
+                    gl.Add(new VoucherLineInput(debit, Side.Debit, l.FunctionalAmount, l.StockDocumentId is null ? null : inv.PartnerId, Description: l.Description, CostCenterId: l.StockDocumentId is null ? l.CostCenterId : null));
                 }
                 else
                 {
                     var revenue = l.AccountId ?? Role("SALES_REVENUE");
-                    gl.Add(new VoucherLineInput(revenue, Side.Credit, l.FunctionalAmount, Description: l.Description));
+                    gl.Add(new VoucherLineInput(revenue, Side.Credit, l.FunctionalAmount, Description: l.Description, CostCenterId: l.CostCenterId));
                 }
             }
             var vat = inv.Lines.Sum(x => x.VatAmount);
@@ -583,8 +589,9 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
         var line = new CommercialInvoiceLine
         {
             Id = Ids.New(), InvoiceId = inv.Id, CompanyId = ctx.CompanyId, LineNo = lineNo, Basis = l.Basis, UnitPrice = l.UnitPrice,
-            VatRate = l.VatRate, AccountId = l.AccountId, Description = l.Description,
+            VatRate = l.VatRate, AccountId = l.AccountId, Description = l.Description, CostCenterId = l.CostCenterId,
         };
+        await Management.CostCenterService.RequireAsync(db, ctx.CompanyId, l.CostCenterId, $"Dòng {lineNo}");
 
         if (l.StockDocumentId is { } sd)
         {
@@ -638,7 +645,18 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                 var sol = svcOrder?.Lines.FirstOrDefault(x => x.LineNo == sln);
                 if (sol is not null) service = await db.Items.AsNoTracking().FirstOrDefaultAsync(i => i.Id == sol.ItemId && i.IsService);
             }
-            var accountId = l.AccountId ?? (service is null ? null : inv.Kind == InvoiceKind.Sales ? service.RevenueAccountId : service.ExpenseAccountId);
+            else if (l.ItemId is { } direct)
+                service = await db.Items.AsNoTracking().FirstOrDefaultAsync(i => i.Id == direct && i.CompanyId == ctx.CompanyId && i.IsService)
+                          ?? throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {lineNo}: chỉ dịch vụ và khoản thu hộ lập được dòng không gắn phiếu kho.");
+            line.IsPassThroughFee = l.IsPassThroughFee || service is { IsPassThroughFee: true };
+            if (line.IsPassThroughFee)
+            {
+                // Khoản thu hộ không phải doanh thu của công ty: chỉ có trên hóa đơn bán, không thuế GTGT, không chiết khấu.
+                if (inv.Kind != InvoiceKind.Sales) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {lineNo}: khoản thu hộ chỉ dùng trên hóa đơn bán.");
+                if (l.VatRate is not null) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {lineNo}: khoản thu hộ không chịu thuế GTGT; bỏ trống thuế suất.");
+                if (l.DiscountPercent is > 0 || l.DiscountAmount is > 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {lineNo}: khoản thu hộ không có chiết khấu thương mại.");
+            }
+            var accountId = l.AccountId ?? (line.IsPassThroughFee ? service?.LiabilityAccountId ?? await PassThroughAccountAsync(ctx.CompanyId, lineNo) : service is null ? null : inv.Kind == InvoiceKind.Sales ? service.RevenueAccountId : service.ExpenseAccountId);
             if (accountId is null || l.Quantity is not { } q || q <= 0)
                 throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {lineNo}: dòng không gắn phiếu kho phải có tài khoản hạch toán và số lượng > 0.");
             if (!await db.Accounts.AnyAsync(a => a.Id == accountId && a.CompanyId == ctx.CompanyId && a.IsPostable && a.IsActive))
@@ -648,7 +666,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             if (service is not null)
             {
                 line.ItemId = service.Id;
-                await ServiceAcceptanceService.CheckInvoiceAgainstAcceptanceAsync(db, svcOrder!.Id, l.OrderLineNo!.Value, svcOrder.Number, q, inv.Id, inv.ReplacesInvoiceId);
+                if (svcOrder is not null) await ServiceAcceptanceService.CheckInvoiceAgainstAcceptanceAsync(db, svcOrder.Id, l.OrderLineNo!.Value, svcOrder.Number, q, inv.Id, inv.ReplacesInvoiceId);
             }
             if (l.OrderId is { } oid)
             {
@@ -679,6 +697,10 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
         Price(line, inv.ExchangeRate, curDp, funcDp);
         return line;
     }
+
+    private async Task<Guid> PassThroughAccountAsync(Guid companyId, int lineNo)
+        => await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == PassThroughRole).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync()
+           ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, $"Dòng {lineNo}: chưa ánh xạ vai trò tài khoản {PassThroughRole}.");
 
     /// <summary>
     /// Tiền hàng = BasisQuantity × UnitPrice, trừ chiết khấu thương mại ghi trên hóa đơn (% thì tính trên tiền hàng, làm tròn theo tiền hóa đơn).

@@ -91,7 +91,7 @@ public sealed partial class SpecialJournalService
         var set = await RoleAsync(companyId, "SALES_REVENUE", "SALES_RETURNS", "SALES_DISCOUNT", "SALES_TRADE_DISCOUNT");
         set.UnionWith(await (from l in db.CommercialInvoiceLines.AsNoTracking()
                              join i in db.CommercialInvoices.AsNoTracking() on l.InvoiceId equals i.Id
-                             where i.CompanyId == companyId && i.Kind == InvoiceKind.Sales && l.AccountId != null
+                             where i.CompanyId == companyId && i.Kind == InvoiceKind.Sales && l.AccountId != null && !l.IsPassThroughFee
                              select l.AccountId!.Value).Distinct().ToListAsync());
         return set;
     }

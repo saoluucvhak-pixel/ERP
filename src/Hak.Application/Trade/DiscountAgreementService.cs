@@ -192,7 +192,7 @@ public sealed partial class DiscountAgreementService(HakDbContext db, InvoiceSer
         var perInvoice = new List<(CommercialInvoice Inv, List<(int LineNo, decimal Net, decimal Room, decimal NetFx, decimal RoomFx)> Lines)>();
         foreach (var i in invs)
         {
-            var lines = i.Lines.OrderBy(l => l.LineNo).Select(l =>
+            var lines = i.Lines.Where(l => !l.IsPassThroughFee).OrderBy(l => l.LineNo).Select(l =>   // khoản thu hộ không phải doanh số
             {
                 var mine = adjByLine[(i.Id, (int?)l.LineNo)].ToList();
                 // Tăng đã ghi sổ cộng vào doanh số và vào chỗ còn giảm được; giảm / trả hàng trừ (Net chỉ tính đã ghi sổ, Room tính cả nháp). Tăng còn nháp chưa làm tăng gì.

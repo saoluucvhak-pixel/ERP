@@ -228,7 +228,7 @@ public sealed partial class InvoiceService
             var line = new CommercialInvoiceLine
             {
                 Id = Ids.New(), InvoiceId = inv.Id, CompanyId = ctx.CompanyId, LineNo = ++n, AdjustsLineNo = ol.LineNo, ItemId = ol.ItemId,
-                AccountId = ol.AccountId, VatRate = ol.VatRate, Description = l.Description,
+                AccountId = ol.AccountId, VatRate = ol.VatRate, Description = l.Description, IsPassThroughFee = ol.IsPassThroughFee, CostCenterId = ol.CostCenterId,
             };
             if (input.Purpose == InvoicePurpose.Return)
             {
@@ -323,20 +323,22 @@ public sealed partial class InvoiceService
                 if (l.Basis == PricingBasis.Bdmt && await ActiveBdmtAsync(ctx.CompanyId, receipt.Id, receipt.Number, l.StockLineNo!.Value) != l.BasisQuantity)
                     throw new DomainException(ErrorCodes.MeasurementPending, $"Dòng {l.LineNo}: BDMT của phiếu {receipt.Number} đã thay đổi; hủy và lập lại hóa đơn điều chỉnh.");
                 if (receipt.Status == StockDocumentStatus.Draft) await stock.PostDocumentAsync(ctx, receipt.Id);
-                gl.Add(new VoucherLineInput(Role("SALES_RETURNS"), Side.Debit, l.FunctionalAmount, Description: l.Description ?? "Hàng bán bị trả lại"));
+                gl.Add(new VoucherLineInput(Role("SALES_RETURNS"), Side.Debit, l.FunctionalAmount, Description: l.Description ?? "Hàng bán bị trả lại", CostCenterId: l.CostCenterId));
             }
             else if (inv.Purpose == InvoicePurpose.Discount)
             {
+                // Giảm khoản thu hộ là giảm số phải nộp hộ, không phải giảm giá hàng bán.
+                if (l.IsPassThroughFee) { gl.Add(new VoucherLineInput(l.AccountId!.Value, Side.Debit, l.FunctionalAmount, Description: l.Description ?? "Giảm khoản thu hộ")); continue; }
                 if (offset?.AlreadyRecognized > 0) continue; // The voucher already recognized the commercial rebate; this invoice only supplies VAT/legal evidence.
                 // Chiết khấu thương mại dùng TK riêng (vai trò SALES_TRADE_DISCOUNT) nếu công ty đã ánh xạ, nếu chưa thì dùng chung TK giảm giá hàng bán.
                 var trade = inv.DiscountKind == DiscountKind.Trade;
                 var account = offset?.RecognitionAccountId ?? (trade && roles.TryGetValue("SALES_TRADE_DISCOUNT", out var tradeAccount) ? tradeAccount : Role("SALES_DISCOUNT"));
-                gl.Add(new VoucherLineInput(account, Side.Debit, l.FunctionalAmount, Description: l.Description ?? (trade ? "Chiết khấu thương mại" : "Giảm giá hàng bán")));
+                gl.Add(new VoucherLineInput(account, Side.Debit, l.FunctionalAmount, Description: l.Description ?? (trade ? "Chiết khấu thương mại" : "Giảm giá hàng bán"), CostCenterId: l.CostCenterId));
             }
             else if (inv.Purpose == InvoicePurpose.Increase && inv.AdjustmentReason == InvoiceAdjustmentReason.CommercialRebate)
                 gl.Add(new VoucherLineInput(offset?.RecognitionAccountId ?? throw new DomainException(ErrorCodes.ValidationFailed, "Thu hồi CKTM phải thuộc một lần quyết toán bổ sung đã duyệt."), Side.Credit, l.FunctionalAmount, Description: "Thu hồi chiết khấu thương mại"));
             else
-                gl.Add(new VoucherLineInput(l.AccountId ?? Role("SALES_REVENUE"), Side.Credit, l.FunctionalAmount, Description: l.Description ?? "Điều chỉnh tăng"));
+                gl.Add(new VoucherLineInput(l.AccountId ?? Role("SALES_REVENUE"), Side.Credit, l.FunctionalAmount, Description: l.Description ?? "Điều chỉnh tăng", CostCenterId: l.CostCenterId));
         }
         if (inv.Kind == InvoiceKind.Sales && inv.Purpose == InvoicePurpose.Increase)
         {

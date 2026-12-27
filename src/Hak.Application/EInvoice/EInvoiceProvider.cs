@@ -10,10 +10,13 @@ public sealed record ProviderParty(string Name, string? TaxCode, string? Address
 
 public sealed record ProviderLine(int LineNo, string Name, string? Unit, decimal Quantity, decimal UnitPrice, decimal Discount, decimal Amount, decimal? VatRate, decimal VatAmount);
 
+/// <summary>Một khoản phí, lệ phí thu hộ ghi riêng trên hóa đơn, ngoài danh sách hàng hóa, dịch vụ.</summary>
+public sealed record ProviderFee(string Name, decimal Amount);
+
 /// <summary>Yêu cầu phát hành gửi nhà cung cấp. <see cref="IdempotencyKey"/> giống nhau ⇒ cùng một hóa đơn (nhà cung cấp không được phát hành hai lần).</summary>
 public sealed record ProviderIssueRequest(string IdempotencyKey, string TemplateCode, DateOnly IssueDate, EInvoiceRelation Relation, EInvoiceAdjustNature Nature, string? Reason,
     string? RelatedTemplate, string? RelatedSeries, string? RelatedNumber, DateOnly? RelatedDate, ProviderParty Seller, ProviderParty Buyer, string Currency, decimal? ExchangeRate,
-    IReadOnlyList<ProviderLine> Lines, decimal AmountBeforeVat, decimal VatAmount, decimal Total, string XmlDraft);
+    IReadOnlyList<ProviderLine> Lines, decimal AmountBeforeVat, decimal VatAmount, decimal Total, string XmlDraft, IReadOnlyList<ProviderFee>? Fees = null);
 
 public enum ProviderOutcome { Accepted = 1, Rejected = 2 }
 

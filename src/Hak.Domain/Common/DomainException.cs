@@ -59,6 +59,9 @@ public static class ErrorCodes
     public const string NegativeBalance = "NEGATIVE_BALANCE";
     /// <summary>Warnings end in _WARNING and never block a transition.</summary>
     public const string NegativeBalanceWarning = "NEGATIVE_BALANCE_WARNING";
+    /// <summary>Chi phí vượt ngân sách đã duyệt: chặn hoặc chỉ nhắc theo cấu hình công ty.</summary>
+    public const string BudgetExceeded = "BUDGET_EXCEEDED";
+    public const string BudgetExceededWarning = "BUDGET_EXCEEDED_WARNING";
     public const string PeriodHasPending = "PERIOD_HAS_PENDING";
     public const string AlreadyClosed = "ALREADY_CLOSED";
     public const string StatementUnbalanced = "STATEMENT_UNBALANCED";

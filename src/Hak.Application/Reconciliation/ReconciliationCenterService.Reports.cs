@@ -65,6 +65,10 @@ public sealed partial class ReconciliationCenterService
             var paying = sales && looseIds.Count > 0 ? await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id where looseIds.Contains(e.VoucherId) && cash.Contains(l.AccountId) select e.VoucherId).Distinct().ToListAsync() : [];
             var paid = loose.Where(v => v.Tax < 0 && paying.Contains(v.Key)).ToList();
             var net = loose.Except(paid).GroupBy(v => v.Root).Where(g => g.Sum(v => v.Tax) != 0).SelectMany(g => g).ToList();   // chứng từ và bút toán đảo cùng kỳ tự hết
+            var withheld = net.Count == 0 ? [] : (await db.WithholdingTaxEntries.AsNoTracking().Where(x => x.CompanyId == s.Company && x.VatTax != 0).Select(x => x.VoucherId).ToListAsync()).ToHashSet();
+            foreach (var v in net.Where(v => withheld.Contains(v.Root)))
+                sheet.Add(ReconcileStatus.CarryOver, check, v.Number, v.PostingDate, v.Tax, 0, "Thuế GTGT nhà thầu nộp thay: kê ở bảng kê 01/NTNN, không nằm trong bảng kê hóa đơn.", ReconcileTarget.Voucher(v.Key));
+            net.RemoveAll(v => withheld.Contains(v.Root));
             foreach (var v in net)
                 sheet.Add(ReconcileStatus.Difference, check, v.Number, v.PostingDate, v.Tax, 0, $"Bút toán ghi thẳng vào tài khoản thuế {name}, không có hóa đơn nên không nằm trong bảng kê.", ReconcileTarget.Voucher(v.Key));
             // Hóa đơn không có thuế: vẫn phải có trên bảng kê.

@@ -97,6 +97,11 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
             var done = await db.DepreciationRuns.AnyAsync(r => r.CompanyId == cid && r.Status == Hak.Domain.Assets.DepreciationRunStatus.Active && r.PeriodEnd >= periodEnd);
             Add("DEPRECIATION_RUN", Sev(!done, "Confirm"), "Khấu hao / phân bổ kỳ này đã chạy", done ? 0 : 1, null, done ? "" : "Còn thẻ tài sản / CCDC đang dùng nhưng chưa có lần chạy khấu hao / phân bổ phủ kỳ này.", "depreciation");
         }
+        if (await db.DeferredSchedules.AnyAsync(s => s.CompanyId == cid && s.Status == Hak.Domain.Management.DeferredScheduleStatus.Active))
+        {
+            var (due, amount) = await Hak.Application.Management.DeferredScheduleService.PendingAsync(db, cid, periodEnd);
+            Add("DEFERRED_SCHEDULE", Sev(due > 0, "Confirm"), "Doanh thu nhận trước, chi phí trả trước kỳ này đã phân bổ", due, due > 0 ? amount : null, due > 0 ? $"Còn {due} khoản đang hiệu lực đến hạn phân bổ {amount.Vn()} chưa ghi sổ. Chạy phân bổ kỳ này, hoặc xác nhận nếu để kỳ sau." : "", "deferred");
+        }
         if (await db.LoanContracts.AnyAsync(l => l.CompanyId == cid && l.Status == Hak.Domain.Loans.LoanStatus.Active))
         {
             var done = await db.LoanInterestRuns.AnyAsync(r => r.CompanyId == cid && r.Status == Hak.Domain.Loans.LoanRunStatus.Active && r.PeriodEnd >= periodEnd);
