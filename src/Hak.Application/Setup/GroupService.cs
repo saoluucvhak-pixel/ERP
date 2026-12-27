@@ -18,8 +18,13 @@ public sealed record AssetGroupDefaults(Guid? AssetAccountId = null, Guid? Accum
 {
     public bool IsEmpty => AssetAccountId is null && AccumulatedAccountId is null && ExpenseAccountId is null && UsefulLifeMonths is null && Method is null;
 }
-public sealed record GroupInput(GroupDomain Domain, string Code, string Name, Guid? ParentId, string? Note = null, decimal? DefaultCreditLimit = null, int? DefaultPaymentTermsDays = null, decimal? DefaultVatRate = null, AssetGroupDefaults? Asset = null);
-public sealed record GroupRow(Guid Id, GroupDomain Domain, string Code, string Name, Guid? ParentId, int Level, bool IsActive, string? Note, int DirectMembers, int AllMembers, int Children, decimal? DefaultCreditLimit = null, int? DefaultPaymentTermsDays = null, decimal? DefaultVatRate = null, AssetGroupDefaults? Asset = null);
+/// <summary>Điền sẵn khi thêm vật tư, dịch vụ mới có chọn nhóm: đơn vị tính, TK kho, TK doanh thu, TK chi phí.</summary>
+public sealed record ItemGroupDefaults(string? Unit = null, Guid? InventoryAccountId = null, Guid? RevenueAccountId = null, Guid? ExpenseAccountId = null)
+{
+    public bool IsEmpty => string.IsNullOrWhiteSpace(Unit) && InventoryAccountId is null && RevenueAccountId is null && ExpenseAccountId is null;
+}
+public sealed record GroupInput(GroupDomain Domain, string Code, string Name, Guid? ParentId, string? Note = null, decimal? DefaultCreditLimit = null, int? DefaultPaymentTermsDays = null, decimal? DefaultVatRate = null, AssetGroupDefaults? Asset = null, AssetGroupKind? AssetKind = null, ItemGroupDefaults? Item = null);
+public sealed record GroupRow(Guid Id, GroupDomain Domain, string Code, string Name, Guid? ParentId, int Level, bool IsActive, string? Note, int DirectMembers, int AllMembers, int Children, decimal? DefaultCreditLimit = null, int? DefaultPaymentTermsDays = null, decimal? DefaultVatRate = null, AssetGroupDefaults? Asset = null, AssetGroupKind? AssetKind = null, ItemGroupDefaults? Item = null);
 public sealed record GroupMemberRow(Guid EntityId, string Code, string Name, IReadOnlyList<Guid> OtherGroupIds);
 public sealed record EntityGroupLink(Guid EntityId, Guid GroupId, bool IsPrimary = false);
 public sealed record GroupSummaryColumn(string Key, string Label);
@@ -31,7 +36,7 @@ public sealed record GroupSummary(IReadOnlyList<GroupSummaryColumn> Columns, IRe
 /// lọc và báo cáo. Một mục ở nhiều nhóm thì được tính vào từng nhóm — dòng tổng của báo cáo theo nhóm vì vậy không cộng các nhóm (có dòng "chưa thuộc nhóm nào" và tổng toàn bộ riêng).
 /// Nhóm chỉ để phân tích, không đổi số liệu đã ghi sổ; mọi thay đổi có nhật ký kiểm toán.
 /// </summary>
-public sealed class GroupService(HakDbContext db, AuditService audit, IClock clock, AssetService assets, StockService stock)
+public sealed partial class GroupService(HakDbContext db, AuditService audit, IClock clock, AssetService assets, StockService stock)
 {
     private static readonly Regex CodeRule = new("^[A-Z0-9][A-Z0-9\\-]{0,19}$", RegexOptions.Compiled);
 
@@ -50,8 +55,9 @@ public sealed class GroupService(HakDbContext db, AuditService audit, IClock clo
             if (input.ParentId is { } pid) await ParentAsync(ctx, input.Domain, pid, null);
             var g = new CatalogGroup { Id = Ids.New(), CompanyId = ctx.CompanyId, Domain = input.Domain, Code = code, Name = input.Name.Trim(), ParentId = input.ParentId, Note = input.Note, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
             (g.DefaultCreditLimit, g.DefaultPaymentTermsDays, g.DefaultVatRate) = Defaults(input.Domain, input.DefaultCreditLimit, input.DefaultPaymentTermsDays, input.DefaultVatRate);
-            await ApplyAssetDefaultsAsync(ctx, g, input.Asset);
+            await ApplyAccountDefaultsAsync(ctx, g, input.Asset, input.Item);
             db.CatalogGroups.Add(g);
+            await SetKindAsync(ctx, g, input.AssetKind);
             await audit.AppendAsync(ctx.CompanyId, ctx, "group.create", "catalog_group", g.Id.ToString(), new { input.Domain, code, g.Name, input.ParentId });
             await db.SaveChangesAsync();
             return g;
@@ -59,7 +65,7 @@ public sealed class GroupService(HakDbContext db, AuditService audit, IClock clo
     }
 
     /// <summary>Đổi tên, nhóm cha (không tạo vòng), ghi chú, ngừng dùng. Mã không đổi sau khi tạo.</summary>
-    public async Task UpdateAsync(SessionContext ctx, Guid id, string name, Guid? parentId, string? note, bool isActive, decimal? defaultCreditLimit = null, int? defaultPaymentTermsDays = null, decimal? defaultVatRate = null, AssetGroupDefaults? asset = null)
+    public async Task UpdateAsync(SessionContext ctx, Guid id, string name, Guid? parentId, string? note, bool isActive, decimal? defaultCreditLimit = null, int? defaultPaymentTermsDays = null, decimal? defaultVatRate = null, AssetGroupDefaults? asset = null, AssetGroupKind? assetKind = null, ItemGroupDefaults? item = null)
     {
         ctx.Require(Permissions.CatalogManage);
         if (string.IsNullOrWhiteSpace(name)) throw new DomainException(ErrorCodes.ValidationFailed, "Tên nhóm bắt buộc.");
@@ -69,8 +75,9 @@ public sealed class GroupService(HakDbContext db, AuditService audit, IClock clo
             if (parentId is { } pid) await ParentAsync(ctx, g.Domain, pid, g.Id);
             g.Name = name.Trim(); g.ParentId = parentId; g.Note = note; g.IsActive = isActive;
             (g.DefaultCreditLimit, g.DefaultPaymentTermsDays, g.DefaultVatRate) = Defaults(g.Domain, defaultCreditLimit, defaultPaymentTermsDays, defaultVatRate);
-            await ApplyAssetDefaultsAsync(ctx, g, asset);
-            await audit.AppendAsync(ctx.CompanyId, ctx, "group.update", "catalog_group", g.Id.ToString(), new { g.Code, g.Name, parentId, isActive, g.DefaultCreditLimit, g.DefaultPaymentTermsDays, g.DefaultVatRate, g.DefaultAssetAccountId, g.DefaultAccumulatedAccountId, g.DefaultExpenseAccountId, g.DefaultUsefulLifeMonths, g.DefaultDepreciationMethod });
+            await ApplyAccountDefaultsAsync(ctx, g, asset, item);
+            await SetKindAsync(ctx, g, assetKind);
+            await audit.AppendAsync(ctx.CompanyId, ctx, "group.update", "catalog_group", g.Id.ToString(), new { g.Code, g.Name, parentId, isActive, g.DefaultCreditLimit, g.DefaultPaymentTermsDays, g.DefaultVatRate, g.DefaultAssetAccountId, g.DefaultAccumulatedAccountId, g.DefaultExpenseAccountId, g.DefaultUsefulLifeMonths, g.DefaultDepreciationMethod, g.AssetKind, g.DefaultUnit, g.DefaultInventoryAccountId, g.DefaultRevenueAccountId });
             await db.SaveChangesAsync();
         });
     }
@@ -100,17 +107,73 @@ public sealed class GroupService(HakDbContext db, AuditService audit, IClock clo
         return (limit, days, vat);
     }
 
-    /// <summary>Mặc định tài sản chỉ cho nhóm tài sản / CCDC; tài khoản phải thuộc công ty và đang dùng; phương pháp phải là phương pháp khấu hao hợp lệ.</summary>
-    private async Task ApplyAssetDefaultsAsync(SessionContext ctx, CatalogGroup g, AssetGroupDefaults? d)
+    /// <summary>
+    /// Mặc định tài sản chỉ cho nhóm tài sản / CCDC, mặc định vật tư chỉ cho nhóm vật tư; tài khoản phải thuộc công ty và đang dùng; phương pháp phải là phương pháp khấu hao hợp lệ.
+    /// TK kho, doanh thu, chi phí của vật tư theo đúng điều kiện khi thêm vật tư (chi tiết, không phải tiền hay công nợ), để không khai được mặc định mà lúc thêm vật tư bị từ chối.
+    /// </summary>
+    private async Task ApplyAccountDefaultsAsync(SessionContext ctx, CatalogGroup g, AssetGroupDefaults? asset, ItemGroupDefaults? item)
     {
-        d ??= new AssetGroupDefaults();
+        var d = asset ?? new AssetGroupDefaults();
+        var i = item ?? new ItemGroupDefaults();
         if (!d.IsEmpty && g.Domain != GroupDomain.Asset) throw new DomainException(ErrorCodes.ValidationFailed, "Mặc định tài khoản và khấu hao chỉ khai báo cho nhóm tài sản / CCDC.");
+        if (!i.IsEmpty && g.Domain != GroupDomain.Item) throw new DomainException(ErrorCodes.ValidationFailed, "Đơn vị tính, TK kho, TK doanh thu, TK chi phí mặc định chỉ khai báo cho nhóm vật tư.");
         if (d.UsefulLifeMonths is <= 0 or > 1200) throw new DomainException(ErrorCodes.ValidationFailed, "Thời gian sử dụng mặc định phải từ 1 đến 1200 tháng.");
         if (d.Method is { } m && !Enum.IsDefined(typeof(Hak.Domain.Assets.DepreciationMethod), m)) throw new DomainException(ErrorCodes.ValidationFailed, "Phương pháp khấu hao không hợp lệ.");
-        var ids = new[] { d.AssetAccountId, d.AccumulatedAccountId, d.ExpenseAccountId }.Where(x => x is not null).Select(x => x!.Value).Distinct().ToList();
-        if (ids.Count > 0 && await db.Accounts.CountAsync(a => a.CompanyId == ctx.CompanyId && ids.Contains(a.Id) && a.IsActive) != ids.Count)
-            throw new DomainException(ErrorCodes.NotFound, "Có tài khoản mặc định không tồn tại hoặc đã ngừng dùng.");
-        (g.DefaultAssetAccountId, g.DefaultAccumulatedAccountId, g.DefaultExpenseAccountId, g.DefaultUsefulLifeMonths, g.DefaultDepreciationMethod) = (d.AssetAccountId, d.AccumulatedAccountId, d.ExpenseAccountId, d.UsefulLifeMonths, d.Method);
+        if (i.Unit?.Trim().Length > 20) throw new DomainException(ErrorCodes.ValidationFailed, "Đơn vị tính tối đa 20 ký tự.");
+        var ids = new[] { d.AssetAccountId, d.AccumulatedAccountId, d.ExpenseAccountId, i.InventoryAccountId, i.RevenueAccountId, i.ExpenseAccountId }.Where(x => x is not null).Select(x => x!.Value).Distinct().ToList();
+        var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && ids.Contains(a.Id) && a.IsActive).ToListAsync();
+        if (accounts.Count != ids.Count) throw new DomainException(ErrorCodes.NotFound, "Có tài khoản mặc định không tồn tại hoặc đã ngừng dùng.");
+        if (g.Domain == GroupDomain.Item && accounts.FirstOrDefault(a => !a.IsPostable || a.CashKind != CashKind.None || a.OpenItemNature != OpenItemNature.None || a.RequiresPartner) is { } bad)
+            throw new DomainException(ErrorCodes.ValidationFailed, $"Tài khoản {bad.Code} không dùng làm mặc định của nhóm vật tư (phải là TK chi tiết, không phải tiền / công nợ).");
+        (g.DefaultAssetAccountId, g.DefaultAccumulatedAccountId, g.DefaultUsefulLifeMonths, g.DefaultDepreciationMethod) = (d.AssetAccountId, d.AccumulatedAccountId, d.UsefulLifeMonths, d.Method);
+        (g.DefaultUnit, g.DefaultInventoryAccountId, g.DefaultRevenueAccountId) = (string.IsNullOrWhiteSpace(i.Unit) ? null : i.Unit.Trim(), i.InventoryAccountId, i.RevenueAccountId);
+        g.DefaultExpenseAccountId = g.Domain == GroupDomain.Item ? i.ExpenseAccountId : d.ExpenseAccountId;
+    }
+
+    /// <summary>
+    /// Đặt loại thẻ của nhóm tài sản. Nhóm con luôn theo loại của nhóm cha đã có loại, nên đổi loại (hoặc đổi nhóm cha) thì cả nhánh đổi theo;
+    /// nhánh đang có thẻ khác loại thì từ chối và nêu mã thẻ, không tự gỡ thẻ khỏi nhóm.
+    /// </summary>
+    private async Task SetKindAsync(SessionContext ctx, CatalogGroup g, AssetGroupKind? kind)
+    {
+        if (kind is not null && g.Domain != GroupDomain.Asset) throw new DomainException(ErrorCodes.ValidationFailed, "Loại thẻ chỉ khai báo cho nhóm tài sản / CCDC.");
+        if (g.Domain != GroupDomain.Asset) return;
+        if (kind is { } k && !Enum.IsDefined(k)) throw new DomainException(ErrorCodes.ValidationFailed, "Loại thẻ của nhóm không hợp lệ.");
+        var branch = await db.CatalogGroups.Where(x => x.CompanyId == ctx.CompanyId && x.Domain == GroupDomain.Asset).ToListAsync();
+        if (g.ParentId is { } pid && branch.First(x => x.Id == pid).AssetKind is { } own)
+        {
+            if (kind is not null && kind != own) throw new DomainException(ErrorCodes.ValidationFailed, $"Nhóm cha chỉ nhận {KindName(own)} nên nhóm con cũng phải là {KindName(own)}.");
+            kind = own;
+        }
+        var kids = branch.Where(x => x.Id != g.Id).GroupBy(x => x.ParentId ?? Guid.Empty).ToDictionary(x => x.Key, x => x.ToList());
+        var ids = DescendantIds(g.Id, kids);
+        var changed = branch.Where(x => ids.Contains(x.Id) && x.AssetKind != kind).ToList();
+        if (kind is { } want && changed.Count > 0)
+        {
+            var changedIds = changed.Select(x => x.Id).ToList();
+            var members = await (from m in db.CatalogGroupMembers join a in db.LongTermAssets on m.EntityId equals a.Id where changedIds.Contains(m.GroupId) select new { a.Code, a.Class, a.AllocationKind }).Distinct().ToListAsync();
+            var wrong = members.Where(a => !Fits(want, a.Class, a.AllocationKind)).Select(a => a.Code).OrderBy(c => c, StringComparer.Ordinal).ToList();
+            if (wrong.Count > 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Nhóm đang có thẻ không phải {KindName(want)}: {string.Join(", ", wrong.Take(10))}{(wrong.Count > 10 ? $" và {wrong.Count - 10} thẻ khác" : "")}. Chuyển các thẻ này sang nhóm khác trước.");
+        }
+        foreach (var x in changed) x.AssetKind = kind;
+        g.AssetKind = kind;
+    }
+
+    public static string KindName(AssetGroupKind k) => k switch { AssetGroupKind.FixedAsset => "tài sản cố định", AssetGroupKind.Tool => "công cụ dụng cụ", _ => "chi phí trả trước" };
+
+    /// <summary>Thẻ cũ thuộc lớp phân bổ mà chưa xác nhận là CCDC hay trả trước thì cho vào cả hai, không tự đoán loại.</summary>
+    private static bool Fits(AssetGroupKind kind, Hak.Domain.Assets.AssetClass cls, Hak.Domain.Assets.AllocationKind? alloc) => kind switch
+    {
+        AssetGroupKind.FixedAsset => cls == Hak.Domain.Assets.AssetClass.FixedAsset,
+        AssetGroupKind.Tool => cls == Hak.Domain.Assets.AssetClass.Tool && alloc != Hak.Domain.Assets.AllocationKind.Prepaid,
+        _ => cls == Hak.Domain.Assets.AssetClass.Tool && alloc != Hak.Domain.Assets.AllocationKind.Tool,
+    };
+
+    private async Task EnsureKindAsync(CatalogGroup g, Guid assetId)
+    {
+        if (g.AssetKind is not { } kind) return;
+        var a = await db.LongTermAssets.AsNoTracking().FirstAsync(x => x.Id == assetId);
+        if (!Fits(kind, a.Class, a.AllocationKind)) throw new DomainException(ErrorCodes.ValidationFailed, $"Nhóm {g.Code} chỉ nhận {KindName(kind)}; thẻ {a.Code} thuộc loại khác.");
     }
 
     private async Task ParentAsync(SessionContext ctx, GroupDomain domain, Guid parentId, Guid? self)
@@ -136,7 +199,8 @@ public sealed class GroupService(HakDbContext db, AuditService audit, IClock clo
                 var ids = DescendantIds(g.Id, kids);
                 rows.Add(new GroupRow(g.Id, g.Domain, g.Code, g.Name, g.ParentId, level, g.IsActive, g.Note, members.Count(m => m.GroupId == g.Id),
                     members.Where(m => ids.Contains(m.GroupId)).Select(m => m.EntityId).Distinct().Count(), kids.GetValueOrDefault(g.Id)?.Count ?? 0, g.DefaultCreditLimit, g.DefaultPaymentTermsDays, g.DefaultVatRate,
-                    new AssetGroupDefaults(g.DefaultAssetAccountId, g.DefaultAccumulatedAccountId, g.DefaultExpenseAccountId, g.DefaultUsefulLifeMonths, g.DefaultDepreciationMethod)));
+                    g.Domain == GroupDomain.Asset ? new AssetGroupDefaults(g.DefaultAssetAccountId, g.DefaultAccumulatedAccountId, g.DefaultExpenseAccountId, g.DefaultUsefulLifeMonths, g.DefaultDepreciationMethod) : null, g.AssetKind,
+                    g.Domain == GroupDomain.Item ? new ItemGroupDefaults(g.DefaultUnit, g.DefaultInventoryAccountId, g.DefaultRevenueAccountId, g.DefaultExpenseAccountId) : null));
                 Walk(g.Id, level + 1);
             }
         }
@@ -167,6 +231,7 @@ public sealed class GroupService(HakDbContext db, AuditService audit, IClock clo
             foreach (var gid in wanted)
                 if (!groups.TryGetValue(gid, out var g)) throw new DomainException(ErrorCodes.NotFound, "Có nhóm không tồn tại hoặc thuộc loại danh mục khác.");
                 else if (!g.IsActive && !current.Any(m => m.GroupId == gid)) throw new DomainException(ErrorCodes.ValidationFailed, $"Nhóm {g.Code} đã ngừng dùng.");
+            foreach (var gid in wanted.Where(x => !current.Any(m => m.GroupId == x))) await EnsureKindAsync(groups[gid], entityId);
             db.CatalogGroupMembers.RemoveRange(current.Where(m => !wanted.Contains(m.GroupId)));
             foreach (var gid in wanted.Where(g => !current.Any(m => m.GroupId == g)))
                 db.CatalogGroupMembers.Add(new CatalogGroupMember { Id = Ids.New(), CompanyId = ctx.CompanyId, GroupId = gid, EntityId = entityId });
@@ -203,6 +268,7 @@ public sealed class GroupService(HakDbContext db, AuditService audit, IClock clo
             foreach (var id in entityIds.Distinct().Where(i => !have.Contains(i)))
             {
                 await EnsureEntityAsync(ctx, g.Domain, id);
+                await EnsureKindAsync(g, id);
                 db.CatalogGroupMembers.Add(new CatalogGroupMember { Id = Ids.New(), CompanyId = ctx.CompanyId, GroupId = groupId, EntityId = id }); added++;
             }
             if (added > 0) await audit.AppendAsync(ctx.CompanyId, ctx, "group.add_members", "catalog_group", groupId.ToString(), new { g.Code, added });
@@ -276,13 +342,15 @@ public sealed class GroupService(HakDbContext db, AuditService audit, IClock clo
     /// Báo cáo theo nhóm (nhóm cha gồm nhóm con): đối tượng — phải thu / phải trả còn mở; vật tư — giá trị tồn; tài sản — nguyên giá, hao mòn, giá trị còn lại;
     /// kho — giá trị tồn. Mục ở nhiều nhóm được tính vào từng nhóm nên các dòng nhóm không cộng được; có dòng "chưa thuộc nhóm nào".
     /// </summary>
-    public async Task<GroupSummary> SummaryAsync(SessionContext ctx, GroupDomain domain, DateOnly asOf)
+    public async Task<GroupSummary> SummaryAsync(SessionContext ctx, GroupDomain domain, DateOnly asOf, AssetGroupKind? kind = null)
     {
         ctx.Require(Permissions.ReportView);
-        var (columns, perEntity) = await MetricsAsync(ctx, domain, asOf);
+        var (columns, perEntity) = await MetricsAsync(ctx, domain, asOf, domain == GroupDomain.Asset ? kind : null);
         var groups = await db.CatalogGroups.AsNoTracking().Where(g => g.CompanyId == ctx.CompanyId && g.Domain == domain).ToListAsync();
+        // Xem riêng một loại thẻ: bỏ nhóm của loại khác, còn nhóm dùng chung thì chỉ tính thẻ thuộc loại đang xem.
+        if (domain == GroupDomain.Asset && kind is not null) groups = groups.Where(g => g.AssetKind is null || g.AssetKind == kind).ToList();
         var kids = groups.GroupBy(g => g.ParentId ?? Guid.Empty).ToDictionary(g => g.Key, g => g.OrderBy(x => x.Code, StringComparer.Ordinal).ToList());
-        var links = (await LinksAsync(ctx, domain)).GroupBy(l => l.GroupId).ToDictionary(g => g.Key, g => g.Select(l => l.EntityId).ToHashSet());
+        var links = (await LinksAsync(ctx, domain)).Where(l => domain != GroupDomain.Asset || kind is null || perEntity.ContainsKey(l.EntityId)).GroupBy(l => l.GroupId).ToDictionary(g => g.Key, g => g.Select(l => l.EntityId).ToHashSet());
         var rows = new List<GroupSummaryRow>();
         void Walk(Guid parent, int level)
         {
@@ -306,13 +374,13 @@ public sealed class GroupService(HakDbContext db, AuditService audit, IClock clo
         return cols.ToDictionary(c => c.Key, c => list.Sum(d => d is not null && d.TryGetValue(c.Key, out var v) ? v : 0m));
     }
 
-    private async Task<(IReadOnlyList<GroupSummaryColumn>, Dictionary<Guid, Dictionary<string, decimal>>)> MetricsAsync(SessionContext ctx, GroupDomain domain, DateOnly asOf)
+    private async Task<(IReadOnlyList<GroupSummaryColumn>, Dictionary<Guid, Dictionary<string, decimal>>)> MetricsAsync(SessionContext ctx, GroupDomain domain, DateOnly asOf, AssetGroupKind? kind)
     {
         switch (domain)
         {
             case GroupDomain.Asset:
             {
-                var reg = await assets.BookAsync(ctx, asOf);
+                var reg = (await assets.BookAsync(ctx, asOf)).Where(r => kind is not { } k || Fits(k, r.Class, r.Kind)).ToList();
                 return ([new("cost", "Nguyên giá"), new("accumulated", "Hao mòn lũy kế"), new("net", "Giá trị còn lại")],
                     reg.ToDictionary(r => r.Id, r => new Dictionary<string, decimal> { ["cost"] = r.OriginalCost, ["accumulated"] = r.Accumulated, ["net"] = r.NetBookValue }));
             }

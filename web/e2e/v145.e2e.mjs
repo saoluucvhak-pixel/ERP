@@ -1,4 +1,4 @@
-// Danh mục và Hệ thống là hai phân hệ riêng trên thanh bên.
+// Danh mục và Thiết lập & Quản trị là hai phân hệ riêng trên thanh bên.
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
@@ -7,7 +7,7 @@ import { goScreen, open } from './lib.mjs'
 
 const shot = async (page, name) => { if (process.env.E2E_OUT) { mkdirSync(process.env.E2E_OUT, { recursive: true }); await page.screenshot({ path: path.join(process.env.E2E_OUT, `${name}.png`), fullPage: true }) } }
 
-test('Thanh bên có Danh mục và Hệ thống riêng; từng danh mục là một tab; Thiết lập không còn danh mục', { timeout: 120_000 }, async () => {
+test('Thanh bên có Danh mục và Thiết lập & Quản trị riêng; từng danh mục là một tab; Thiết lập không còn danh mục', { timeout: 120_000 }, async () => {
   const page = await open('ktt')
   const side = name => page.locator('.sidebar').getByRole('button', { name: new RegExp(`${name}$`) })
   const tabs = () => page.locator('.module-tabs [role=tab]').allTextContents()
@@ -20,11 +20,13 @@ test('Thanh bên có Danh mục và Hệ thống riêng; từng danh mục là m
   }
   await page.getByRole('tab', { name: 'Hệ thống tài khoản' }).click(); await page.locator('tbody tr').first().waitFor()
   await shot(page, 'danh-muc-tai-khoan')
-  await side('Hệ thống').click()
-  assert.deepEqual(await tabs(), ['Quy trình', 'Thiết lập', 'Quản trị'])
+  await side('Thiết lập & Quản trị').click()
+  assert.deepEqual(await tabs(), ['Quy trình', 'Thiết lập', 'Số dư ban đầu', 'Quản trị'])
   await page.getByRole('tab', { name: 'Thiết lập' }).click()
   await page.locator('tr[data-step=stock]').waitFor()
-  assert.deepEqual(await page.locator('main .toolbar:has(> h2) > button').allTextContents(), ['Thiết lập ban đầu', 'Hạch toán tự động', 'Vai trò tài khoản', 'Năm tài chính', 'Chế độ kế toán', 'Quy trình duyệt', 'Bộ mã chứng từ', 'Mẫu in'])
+  assert.deepEqual(await page.locator('.side-nav h3').allTextContents(), ['Khởi tạo & Chuyển tiếp', 'Hạch toán & Thuế', 'Kho, Chứng từ & In'])
+  assert.deepEqual((await page.locator('.side-nav button').allTextContents()).map(x => x.replace(' ↗', '')), ['Thiết lập ban đầu', 'Năm tài chính', 'Số dư ban đầu', 'Nhập Excel/CSV', 'Chế độ kế toán', 'Hệ thống tài khoản', 'Vai trò tài khoản', 'Hạch toán tự động & Kết chuyển', 'Kỳ kê khai GTGT',
+    'Kho & Vật tư', 'Tài khoản ngân hàng', 'Bộ mã chứng từ', 'Quy trình duyệt', 'Mẫu in'])
   await shot(page, 'phan-he-he-thong')
   // Việc thuộc danh mục mở thẳng sang phân hệ Danh mục.
   await page.locator('tr[data-step=stock]').getByRole('button').click()
@@ -35,5 +37,5 @@ test('Thanh bên có Danh mục và Hệ thống riêng; từng danh mục là m
   await goScreen(page, 'setup', undefined, { setupTab: 'stock' })
   await page.getByRole('heading', { name: 'Kho, vật tư', exact: true, level: 2 }).waitFor()
   await goScreen(page, 'setup', undefined, { setupTab: 'roles' })
-  await page.locator('main .toolbar > button.primary', { hasText: 'Vai trò tài khoản' }).waitFor()
+  await page.locator('.side-nav button[aria-current=page]', { hasText: 'Vai trò tài khoản' }).waitFor()
 })

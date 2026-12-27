@@ -62,7 +62,7 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
         ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
         var q = db.MaintenanceRequests.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId);
         if (assetId != null) q = q.Where(r => r.AssetId == assetId);
-        var rows = await q.OrderByDescending(r => r.ReportedAt).Take(300).ToListAsync();
+        var rows = await q.OrderByDescending(r => r.ReportedAt).Take(ListLimits.Rows).ToListAsync();
         var assets = await AssetsAsync(rows.Select(r => r.AssetId));
         var ids = rows.Select(r => r.Id).ToList();
         var wos = (await db.AssetRepairs.AsNoTracking().Where(w => w.RequestId != null && ids.Contains(w.RequestId.Value) && w.Status != RepairStatus.Cancelled).ToListAsync())
@@ -230,7 +230,7 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
         ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
         var q = db.AssetRepairs.AsNoTracking().Include(r => r.Materials).Where(r => r.CompanyId == ctx.CompanyId);
         if (assetId != null) q = q.Where(r => r.AssetId == assetId);
-        var rows = await q.OrderByDescending(r => r.ReportedDate).ThenByDescending(r => r.Number).Take(300).ToListAsync();
+        var rows = await q.OrderByDescending(r => r.ReportedDate).ThenByDescending(r => r.Number).Take(ListLimits.Rows).ToListAsync();
         var assets = await AssetsAsync(rows.Select(r => r.AssetId));
         var itemIds = rows.SelectMany(r => r.Materials).Select(m => m.ItemId).Distinct().ToList();
         var items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id);

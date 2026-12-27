@@ -1,11 +1,12 @@
 import { setDistinctApprover, useDistinctApprover } from './approval'
-import { AppearanceButton, PrintPrefsButton } from './DialogButton'
+import { AppearanceButton, PasswordButton, PrintPrefsButton } from './DialogButton'
 import { AskHost } from './AskHost'
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { get, post, session, setForbiddenHandler, setSessionExpiredHandler } from './api'
 import { askConfirm } from './ask'
 import { FlowTab } from './Modules'
-import { MODULES, moduleOfScreen } from './appmodules'
+import { MODULES, firstTab, moduleOfScreen, tabStrip } from './appmodules'
+import { TabMenu } from './TabMenu'
 import { SETUP_CATALOGS } from './setupsteps'
 import { QuickAdd } from './QuickAdd'
 import { GlobalSearch } from './GlobalSearch'
@@ -16,7 +17,7 @@ import { FirstPassword, Login } from './Login'
 import { PRODUCT_NAME } from './brand'
 import { confirmLeave } from './unsaved'
 import { hasPermission, setPermissions, usePermissions } from './perms'
-import { canOpenScreen, hasNoWork } from './screenaccess'
+import { canSeeScreen, hasNoWork } from './screenaccess'
 import { isMobileRoute } from './mobileroute'
 
 // Màn hình nghiệp vụ tải theo nhu cầu (mỗi màn một chunk): lần mở đầu chỉ tải khung, Tổng quan và màn đang mở.
@@ -26,10 +27,13 @@ const MaintenanceHome = lazy(() => import('./MobileMaintenance').then(m => ({ de
 const MobileMaintenance = lazy(() => import('./MobileMaintenance').then(m => ({ default: m.MobileMaintenance })))
 const AdminView = lazy(() => import('./Admin').then(m => ({ default: m.AdminView })))
 const AssetsView = lazy(() => import('./Assets').then(m => ({ default: m.AssetsView })))
+const AssetCycleView = lazy(() => import('./AssetCycle').then(m => ({ default: m.AssetCycleView })))
+const DepreciationView = lazy(() => import('./Depreciation').then(m => ({ default: m.DepreciationView })))
 const BankingView = lazy(() => import('./Banking').then(m => ({ default: m.BankingView })))
 const CashDocsView = lazy(() => import('./CashDocs').then(m => ({ default: m.CashDocsView })))
 const CatalogView = lazy(() => import('./Catalog').then(m => ({ default: m.CatalogView })))
 const AnalysisView = lazy(() => import('./Analysis').then(m => ({ default: m.AnalysisView })))
+const ReconciliationView = lazy(() => import('./Reconciliation').then(m => ({ default: m.ReconciliationView })))
 const OpeningBalancesView = lazy(() => import('./OpeningBalances').then(m => ({ default: m.OpeningBalancesView })))
 const FxView = lazy(() => import('./Fx').then(m => ({ default: m.FxView })))
 const InventoryView = lazy(() => import('./Inventory').then(m => ({ default: m.InventoryView })))
@@ -73,7 +77,7 @@ interface Company { id: string; code: string; name: string; roles?: string[]; pe
 /** Các màn hình (tab) của phần mềm; phân hệ ở thanh bên xếp chúng thành tab theo cấu trúc trong Modules.tsx. */
 const SCREENS = [
   { key: 'home', label: 'Tổng quan', el: () => <DashboardView /> },
-  { key: 'cycles', label: 'Quản lý chu trình', el: () => <HomeLauncher screens={LAUNCHER.filter(l => canOpenScreen('screen' in l ? l.screen : l.key, hasPermission))} /> },
+  { key: 'cycles', label: 'Quản lý chu trình', el: (can: (screen: string) => boolean) => <HomeLauncher screens={LAUNCHER.filter(l => can('screen' in l ? l.screen : l.key))} /> },
   { key: 'contracts', label: 'Hợp đồng', el: () => <ContractsView /> },
   { key: 'orders', label: 'Đơn hàng', el: () => <OrdersView /> },
   { key: 'revenue', label: 'Bán hàng → Thu tiền', el: () => <RevenueView /> },
@@ -98,7 +102,11 @@ const SCREENS = [
   { key: 'loans', label: 'Vay', el: () => <LoansView /> },
   { key: 'vat', label: 'Thuế GTGT', el: () => <VatView /> },
   { key: 'tax', label: 'Hồ sơ và nghĩa vụ thuế', el: () => <TaxView /> },
-  { key: 'assets', label: 'Tài sản / CCDC', el: () => hasPermission('report.view') ? <AssetsView /> : <MaintenanceHome /> },
+  { key: 'assets', label: 'Tài sản cố định', el: () => <AssetsView kind="FixedAsset" /> },
+  { key: 'tools', label: 'Công cụ dụng cụ', el: () => <AssetsView kind="Tool" /> },
+  { key: 'prepaid', label: 'Chi phí trả trước', el: () => <AssetsView kind="Prepaid" /> },
+  { key: 'depreciation', label: 'Khấu hao, phân bổ', el: () => <DepreciationView /> },
+  { key: 'assetcycle', label: 'Mua sắm, bàn giao, kiểm kê', el: () => hasPermission('report.view') ? <AssetCycleView /> : <MaintenanceHome /> },
   { key: 'vouchers', label: 'Chứng từ kế toán', el: () => <VouchersView /> },
   { key: 'journal', label: 'Sổ Nhật ký chung', el: () => <GeneralJournalView /> },
   { key: 'specialjournals', label: 'Sổ nhật ký đặc biệt', el: () => <SpecialJournalsView /> },
@@ -115,6 +123,7 @@ const SCREENS = [
   { key: 'periods', label: 'Kỳ kế toán', el: () => <PeriodsView /> },
   { key: 'admin', label: 'Quản trị', el: () => <AdminView /> },
   { key: 'opening', label: 'Số dư ban đầu', el: () => <OpeningBalancesView /> },
+  { key: 'reconciliation', label: 'Đối chiếu dữ liệu', el: () => <ReconciliationView /> },
   { key: 'dataentries', label: 'Dữ liệu bút toán', el: () => <DataTableView key="dataentries" name="dataentries" /> },
   { key: 'dataaccounts', label: 'Số dư, phát sinh tài khoản', el: () => <DataTableView key="dataaccounts" name="dataaccounts" /> },
   { key: 'datapartners', label: 'Dữ liệu công nợ', el: () => <DataTableView key="datapartners" name="datapartners" /> },
@@ -123,61 +132,68 @@ const SCREENS = [
   { key: 'datainvoices', label: 'Dữ liệu hóa đơn GTGT', el: () => <DataTableView key="datainvoices" name="datainvoices" /> },
   { key: 'dataassets', label: 'Dữ liệu tài sản', el: () => <DataTableView key="dataassets" name="dataassets" /> },
   { key: 'dataforms', label: 'Dữ liệu báo cáo tài chính', el: () => <DataTableView key="dataforms" name="dataforms" /> },
-  { key: 'analysis', label: 'Các chỉ số phân tích', el: () => <AnalysisView /> },
+  { key: 'analysis', label: 'Phân tích tài chính', el: () => <AnalysisView /> },
 ] as const
 /** Màn hình "Việc cần làm" giữ nguyên: ô theo chu trình, mỗi ô một màn hình; bấm ô mở đúng tab trong phân hệ tương ứng. */
 const LAUNCHER = [
   // Đơn và hóa đơn bán thuộc chu trình doanh thu, đơn và hóa đơn mua thuộc chu trình cung ứng: hai ô riêng, mỗi ô mở đúng phân hệ và đúng chiều.
   { key: 'orders:Sales', screen: 'orders', kind: 'Sales', group: 'Chu trình doanh thu', label: 'Đơn bán hàng' },
-  { key: 'orders:Purchase', screen: 'orders', kind: 'Purchase', group: 'Chu trình cung ứng', label: 'Đơn mua hàng' },
   { key: 'revenue', group: 'Chu trình doanh thu', label: 'Bán hàng → Thu tiền' },
   { key: 'arap', group: 'Chu trình doanh thu', label: 'Công nợ phải thu / phải trả' },
-  { key: 'procurement', group: 'Chu trình cung ứng', label: 'Mua hàng → Thanh toán' },
   { key: 'trade:Sales', screen: 'trade', kind: 'Sales', group: 'Chu trình doanh thu', label: 'Hóa đơn bán hàng' },
-  { key: 'trade:Purchase', screen: 'trade', kind: 'Purchase', group: 'Chu trình cung ứng', label: 'Hóa đơn mua hàng' },
-  { key: 'stock', group: 'Chu trình cung ứng', label: 'Kho (phiếu, kiểm kê, tồn)' },
-  { key: 'production', group: 'Chu trình chuyển đổi', label: 'Sản xuất (lệnh, giá thành)' },
-  { key: 'payroll', group: 'Nhân sự – tiền lương', label: 'Lương' },
-  { key: 'cash', group: 'Tài chính, thanh toán', label: 'Thu / Chi tiền' },
-  { key: 'advances', group: 'Tài chính, thanh toán', label: 'Tạm ứng' },
-  { key: 'cashcount', group: 'Tài chính, thanh toán', label: 'Kiểm kê quỹ' },
-  { key: 'equity', group: 'Tài chính, thanh toán', label: 'Vốn góp, cổ tức' },
   { key: 'salesapproval', group: 'Chu trình doanh thu', label: 'Phê duyệt bán hàng' },
   { key: 'services', group: 'Chu trình doanh thu', label: 'Nghiệm thu dịch vụ' },
   { key: 'einvoice:Sales', screen: 'einvoice', kind: 'Sales', group: 'Chu trình doanh thu', label: 'Hóa đơn điện tử (phát hành)' },
-  { key: 'einvoice:Purchase', screen: 'einvoice', kind: 'Purchase', group: 'Chu trình cung ứng', label: 'Hóa đơn điện tử của nhà cung cấp' },
-  { key: 'discounts', group: 'Chu trình doanh thu', label: 'Chiết khấu thương mại' },
+  { key: 'discounts:Sales', screen: 'discounts', kind: 'Sales', group: 'Chu trình doanh thu', label: 'Chiết khấu thương mại' },
   { key: 'paydiscount', group: 'Chu trình doanh thu', label: 'Chiết khấu thanh toán' },
+  { key: 'orders:Purchase', screen: 'orders', kind: 'Purchase', group: 'Chu trình cung ứng', label: 'Đơn mua hàng' },
+  { key: 'procurement', group: 'Chu trình cung ứng', label: 'Mua hàng → Thanh toán' },
+  { key: 'trade:Purchase', screen: 'trade', kind: 'Purchase', group: 'Chu trình cung ứng', label: 'Hóa đơn mua hàng' },
+  { key: 'stock', group: 'Chu trình cung ứng', label: 'Kho (phiếu, kiểm kê, tồn)' },
+  { key: 'einvoice:Purchase', screen: 'einvoice', kind: 'Purchase', group: 'Chu trình cung ứng', label: 'Hóa đơn điện tử của nhà cung cấp' },
+  { key: 'production', group: 'Chu trình chuyển đổi', label: 'Sản xuất (lệnh, giá thành)' },
+  { key: 'payroll', group: 'Nhân sự – tiền lương', label: 'Lương' },
+  { key: 'cash', group: 'Quỹ & Ngân hàng', label: 'Thu / Chi tiền' },
+  { key: 'bank', group: 'Quỹ & Ngân hàng', label: 'Ngân hàng' },
+  { key: 'advances', group: 'Quỹ & Ngân hàng', label: 'Tạm ứng' },
+  { key: 'cashcount', group: 'Quỹ & Ngân hàng', label: 'Kiểm kê quỹ' },
+  { key: 'assets', group: 'Tài sản, CCDC', label: 'Tài sản cố định' },
+  { key: 'tools', group: 'Tài sản, CCDC', label: 'Công cụ dụng cụ' },
+  { key: 'prepaid', group: 'Tài sản, CCDC', label: 'Chi phí trả trước' },
+  { key: 'depreciation', group: 'Tài sản, CCDC', label: 'Khấu hao, phân bổ' },
+  { key: 'assetcycle', group: 'Tài sản, CCDC', label: 'Mua sắm, bàn giao, bảo trì, kiểm kê' },
+  { key: 'vat', group: 'Thuế', label: 'Thuế GTGT' },
+  { key: 'tax', group: 'Thuế', label: 'Hồ sơ và nghĩa vụ thuế' },
+  { key: 'vouchers', group: 'Tổng hợp & Tài chính', label: 'Chứng từ kế toán' },
+  { key: 'journal', group: 'Tổng hợp & Tài chính', label: 'Sổ Nhật ký chung' },
+  { key: 'specialjournals', group: 'Tổng hợp & Tài chính', label: 'Sổ nhật ký đặc biệt' },
+  { key: 'mainledger', group: 'Tổng hợp & Tài chính', label: 'Sổ Cái' },
+  { key: 'ledger', group: 'Tổng hợp & Tài chính', label: 'Sổ chi tiết / Sổ quỹ' },
+  { key: 'tb', group: 'Tổng hợp & Tài chính', label: 'Cân đối phát sinh' },
+  { key: 'loans', group: 'Tổng hợp & Tài chính', label: 'Vay' },
+  { key: 'equity', group: 'Tổng hợp & Tài chính', label: 'Vốn góp, cổ tức' },
+  { key: 'fx', group: 'Tổng hợp & Tài chính', label: 'Ngoại tệ' },
+  { key: 'periods', group: 'Tổng hợp & Tài chính', label: 'Kỳ kế toán' },
+  { key: 'reconciliation', group: 'Tổng hợp & Tài chính', label: 'Đối chiếu dữ liệu' },
+  { key: 'reports', group: 'Tổng hợp & Tài chính', label: 'Báo cáo theo mẫu' },
+  { key: 'analysis', group: 'Tổng hợp & Tài chính', label: 'Phân tích tài chính' },
+  { key: 'dataentries', group: 'Bảng dữ liệu', label: 'Dữ liệu bút toán' },
+  { key: 'dataaccounts', group: 'Bảng dữ liệu', label: 'Số dư, phát sinh tài khoản' },
+  { key: 'datapartners', group: 'Bảng dữ liệu', label: 'Dữ liệu công nợ' },
+  { key: 'dataaging', group: 'Bảng dữ liệu', label: 'Dữ liệu tuổi nợ' },
+  { key: 'datastock', group: 'Bảng dữ liệu', label: 'Dữ liệu tồn kho' },
+  { key: 'datainvoices', group: 'Bảng dữ liệu', label: 'Dữ liệu hóa đơn GTGT' },
+  { key: 'dataassets', group: 'Bảng dữ liệu', label: 'Dữ liệu tài sản' },
+  { key: 'dataforms', group: 'Bảng dữ liệu', label: 'Dữ liệu báo cáo tài chính' },
   { key: 'groups', group: 'Danh mục', label: 'Nhóm danh mục' },
-  { key: 'bank', group: 'Tài chính, thanh toán', label: 'Ngân hàng' },
-  { key: 'fx', group: 'Tài chính, thanh toán', label: 'Ngoại tệ' },
-  { key: 'loans', group: 'Tài chính, thanh toán', label: 'Vay' },
-  { key: 'vat', group: 'Tài chính, thanh toán', label: 'Thuế GTGT' },
-  { key: 'tax', group: 'Tài chính, thanh toán', label: 'Hồ sơ và nghĩa vụ thuế' },
-  { key: 'assets', group: 'Tài chính, thanh toán', label: 'Tài sản / CCDC' },
-  { key: 'vouchers', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Chứng từ kế toán' },
-  { key: 'journal', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ Nhật ký chung' },
-  { key: 'specialjournals', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ nhật ký đặc biệt' },
-  { key: 'mainledger', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ Cái' },
-  { key: 'ledger', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ chi tiết / Sổ quỹ' },
-  { key: 'tb', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Cân đối phát sinh' },
-  { key: 'reports', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Báo cáo theo mẫu' },
-  { key: 'dataentries', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu bút toán' },
-  { key: 'dataaccounts', group: 'Bảng dữ liệu báo cáo', label: 'Số dư, phát sinh tài khoản' },
-  { key: 'datapartners', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu công nợ' },
-  { key: 'dataaging', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu tuổi nợ' },
-  { key: 'datastock', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu tồn kho' },
-  { key: 'datainvoices', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu hóa đơn GTGT' },
-  { key: 'dataassets', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu tài sản' },
-  { key: 'dataforms', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu báo cáo tài chính' },
   { key: 'catalog', group: 'Danh mục', label: 'Danh mục đối tượng' },
   { key: 'accounts', group: 'Danh mục', label: 'Hệ thống tài khoản' },
   { key: 'items', group: 'Danh mục', label: 'Kho, vật tư' },
   { key: 'companybanks', group: 'Danh mục', label: 'Tài khoản ngân hàng' },
   { key: 'import', group: 'Danh mục', label: 'Nhập từ Excel/CSV' },
-  { key: 'setup', group: 'Hệ thống', label: 'Thiết lập' },
-  { key: 'periods', group: 'Hệ thống', label: 'Kỳ kế toán' },
-  { key: 'admin', group: 'Hệ thống', label: 'Quản trị' },
+  { key: 'setup', group: 'Thiết lập & Quản trị', label: 'Thiết lập' },
+  { key: 'opening', group: 'Thiết lập & Quản trị', label: 'Số dư ban đầu' },
+  { key: 'admin', group: 'Thiết lập & Quản trị', label: 'Quản trị' },
 ] as const
 const SCREEN_LABELS: Record<string, string> = Object.fromEntries(SCREENS.map(s => [s.key, s.label]))
 
@@ -189,8 +205,8 @@ const KIND_OF_MODULE: Record<string, 'Purchase' | 'Sales'> = { purchase: 'Purcha
 const KINDED_SCREENS = new Set(['orders', 'trade', 'services', 'einvoice', 'discounts'])   // 'paydiscount' cũng theo chiều của phân hệ nhưng không có số việc chờ riêng
 const workKey = (moduleKey: string, screen: string) => (KIND_OF_MODULE[moduleKey] && KINDED_SCREENS.has(screen) ? `${screen}:${KIND_OF_MODULE[moduleKey]}` : screen)
 const KIND_LABELS: Record<string, Record<string, string>> = {
-  purchase: { orders: 'Đơn mua hàng', trade: 'Hóa đơn mua', contracts: 'Hợp đồng mua', services: 'Nghiệm thu dịch vụ mua', arap: 'Công nợ phải trả', einvoice: 'HĐĐT nhà cung cấp', discounts: 'CK thương mại được hưởng', paydiscount: 'CK thanh toán được hưởng' },
-  sales: { orders: 'Đơn bán hàng', trade: 'Hóa đơn bán', contracts: 'Hợp đồng bán', services: 'Nghiệm thu dịch vụ bán', arap: 'Công nợ phải thu', discounts: 'CK thương mại cho khách', paydiscount: 'CK thanh toán cho khách' },
+  purchase: { orders: 'Đơn mua hàng', trade: 'Hóa đơn mua', contracts: 'Hợp đồng mua', arap: 'Công nợ phải trả', einvoice: 'HĐĐT nhà cung cấp', discounts: 'CK thương mại được hưởng', paydiscount: 'CK thanh toán được hưởng' },
+  sales: { orders: 'Đơn bán hàng', trade: 'Hóa đơn bán', contracts: 'Hợp đồng bán', arap: 'Công nợ phải thu', discounts: 'CK thương mại cho khách', paydiscount: 'CK thanh toán cho khách' },
 }
 const tabLabel = (moduleKey: string, screen: string) => KIND_LABELS[moduleKey]?.[screen] ?? SCREEN_LABELS[screen]
 
@@ -203,7 +219,7 @@ export default function App() {
   const [isSystemAdmin, setIsSystemAdmin] = useState(false)
   const [systemAdmin, setSystemAdmin] = useState(false)
   const [moduleKey, setModuleKey] = useState('home')
-  const [tab, setTab] = useState<string>('flow')
+  const [tab, setTab] = useState<string>('home')
   const [navSeq, setNavSeq] = useState(0)   // tăng khi phải dựng lại màn đang mở cho một ý định mới (Thêm nhanh)
   const tabRef = useRef(tab)
   useEffect(() => { tabRef.current = tab })
@@ -231,7 +247,6 @@ export default function App() {
     navStore.go = async (key, kind, intent, options) => {
       const list = key === 'setup' ? SETUP_CATALOGS[intent?.setupTab ?? ''] : undefined   // danh mục trước đây là tab của Thiết lập
       if (list) { key = list; intent = undefined }
-      if (key === 'home' || key === 'cycles') { if (!await confirmLeave()) return false; setModuleKey(key); setTab('flow'); return true }
       const current = MODULES.find(x => x.key === moduleKeyRef.current)
       // Có chỉ định chiều bán / mua thì vào đúng phân hệ Bán hàng / Mua hàng (màn dùng chung đọc chiều từ phân hệ đang mở).
       const wanted = kind === 'Sales' ? 'sales' : kind === 'Purchase' ? 'purchase' : undefined
@@ -308,7 +323,7 @@ export default function App() {
     // System administration needs no company: users, grants, backups (a fresh installation has no company role yet).
     return (
       <main className="main">
-        <div className="toolbar"><button onClick={() => { setSystemAdmin(false); if (token) get<Company[]>('/me/companies').then(list => setLoaded({ token, list })).catch(() => undefined) }}>← Chọn công ty</button><button onClick={logout}>Đăng xuất</button></div>
+        <div className="toolbar"><button onClick={() => { setSystemAdmin(false); if (token) get<Company[]>('/me/companies').then(list => setLoaded({ token, list })).catch(() => undefined) }}>← Chọn công ty</button><PasswordButton /><button onClick={logout}>Đăng xuất</button></div>
         <Suspense fallback={<span className="muted">Đang tải…</span>}><AdminView /></Suspense>
         <AskHost />
       </main>
@@ -340,22 +355,27 @@ export default function App() {
         <div className="msg error">Tài khoản này chưa được cấp quyền làm việc tại công ty {company.code}{company.roles?.length ? <> (vai trò hiện có: <b>{company.roles.join(', ')}</b>)</> : ''}.</div>
         <p className="muted">Hãy báo quản trị hệ thống cấp vai trò đúng với công việc của bạn tại công ty này.{isSystemAdmin ? ' Bạn là quản trị hệ thống: mở Đổi công ty → Quản trị hệ thống → Người dùng & phân quyền.' : ''} Cấp xong bấm Tải lại quyền.</p>
         <button className="primary" onClick={() => setPermSeq(n => n + 1)}>Tải lại quyền</button>
+        <PasswordButton />
         <button onClick={switchCompany}>Đổi công ty</button>
         <button onClick={logout}>Đăng xuất</button>
       </div></div>
     )
   }
   if (mobile) return <><Suspense fallback={<span className="muted">Đang tải…</span>}><MobileMaintenance company={`${company.code} – ${company.name}`} onFull={() => { window.location.hash = '' }} onLogout={logout} /></Suspense><AskHost /></>
-  const can = (key: string) => canOpenScreen(key, hasPermission)
-  const modules = MODULES.map(m => ({ ...m, screens: m.screens.filter(can) })).filter((m, i) => (MODULES[i].screens.length === 0 ? can('home') : m.screens.length > 0))
+  const can = (key: string) => canSeeScreen(key, hasPermission, isSystemAdmin)
+  const modules = MODULES.map(m => ({ ...m, screens: m.screens.filter(can) })).filter(m => m.screens.length > 0)
   const module = modules.find(m => m.key === moduleKey) ?? modules[0]
+  // Không có quyền ở phân hệ đang nhớ: mở phân hệ đầu tiên của người dùng; được dẫn tới đúng một màn không có quyền thì nói rõ màn đó.
+  const shown = module.key === moduleKey || !(tab === 'flow' || tab === 'home' || can(tab)) ? tab : firstTab(module)
   // Cố ý ghi lúc render: màn dùng chung đọc chiều bán/mua ngay khi dựng (trước mọi effect).
   // oxlint-disable-next-line react/immutability
   navStore.kind = module.key === 'purchase' ? 'Purchase' : module.key === 'sales' ? 'Sales' : undefined   // đọc khi màn dùng chung được dựng
   const moduleCount = (m: (typeof MODULES)[number]) => m.screens.reduce((n, k) => n + (work[workKey(m.key, k)] ?? 0), 0)
-  const screenEl = (key: string) => can(key) ? SCREENS.find(s => s.key === key)?.el()
+  const screenEl = (key: string) => can(key) ? SCREENS.find(s => s.key === key)?.el(can)
     : <div className="msg error" role="alert">Bạn không có quyền mở màn {SCREEN_LABELS[key]} tại công ty này. Cần dùng thì báo quản trị hệ thống.</div>
-  const openModule = async (key: string) => { if (!await confirmLeave()) return; setModuleKey(key); setTab('flow') }
+  const openModule = async (m: (typeof MODULES)[number]) => { if (!await confirmLeave()) return; setModuleKey(m.key); setTab(firstTab(m)) }
+  const waiting = (screen: string) => work[workKey(module.key, screen)] ?? 0
+  const openTab = async (key: string) => { if (await confirmLeave()) { setModuleKey(module.key); setTab(key) } }
   return (
     <div className="shell">
       <nav className="sidebar" aria-label="Phân hệ">
@@ -363,26 +383,30 @@ export default function App() {
         <div className="company">{company.code} – {company.name}</div>
         <GlobalSearch key={company.id} companyId={company.id} systemAdmin={isSystemAdmin} />
         <QuickAdd />
-        {modules.map(m => <button key={m.key} className={m.key === module.key ? 'active' : ''} onClick={() => openModule(m.key)}>
+        {modules.map(m => <button key={m.key} className={m.key === module.key ? 'active' : ''} onClick={() => openModule(m)}>
           <span className="nav-icon" aria-hidden>{m.icon}</span>{m.label}{moduleCount(m) > 0 && <span className="nav-count" aria-label={`${moduleCount(m)} việc đang chờ`}>{moduleCount(m)}</span>}</button>)}
         <AppearanceButton />
         <PrintPrefsButton />
+        <PasswordButton />
         <button onClick={switchCompany}>Đổi công ty</button>
         <button onClick={logout}>Đăng xuất</button>
       </nav>
       <div className="content">
-        {module.screens.length > 0 && <div className="module-tabs" role="tablist" aria-label={module.label}>
-          <button role="tab" aria-selected={tab === 'flow'} className={tab === 'flow' ? 'active' : ''} onClick={async () => { if (await confirmLeave()) setTab('flow') }}>Quy trình</button>
-          {module.screens.map(k => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={async () => { if (await confirmLeave()) setTab(k) }}>
-            {tabLabel(module.key, k)}{work[workKey(module.key, k)] ? <span className="nav-count">{work[workKey(module.key, k)]}</span> : null}</button>)}
-        </div>}
-        <main className="main" key={company.id + module.key + tab + ':' + navSeq}>
+        <div className="module-tabs" role="tablist" aria-label={module.label}>
+          {module.flow.length > 0 && <button role="tab" aria-selected={shown === 'flow'} className={shown === 'flow' ? 'active' : ''} onClick={() => openTab('flow')}>Quy trình</button>}
+          {tabStrip(module, hasPermission).map(t => 'group' in t
+            ? <TabMenu key={t.group.label} label={t.group.label} current={shown} items={[
+              ...t.group.screens.map(k => ({ key: k, label: tabLabel(module.key, k), count: waiting(k), open: () => openTab(k) })),
+              ...(t.group.links ?? []).map(l => ({ key: l.label, label: l.label, count: 0, open: () => navStore.go?.(l.screen, undefined, l.intent) }))]} />
+            : <button key={t.screen} role="tab" aria-selected={shown === t.screen} className={shown === t.screen ? 'active' : ''} onClick={() => openTab(t.screen)}>
+              {tabLabel(module.key, t.screen)}{waiting(t.screen) > 0 && <span className="nav-count">{waiting(t.screen)}</span>}</button>)}
+        </div>
+        <main className="main" key={company.id + module.key + shown + ':' + navSeq}>
           <AskHost />
           <PendingBanner />
           <Suspense fallback={<span className="muted">Đang tải…</span>}>
-            {module.screens.length === 0 ? screenEl(module.key)
-              : tab === 'flow' ? <FlowTab module={module} labels={SCREEN_LABELS} counts={Object.fromEntries(module.screens.filter(k => work[workKey(module.key, k)]).map(k => [k, work[workKey(module.key, k)]]))} />
-              : screenEl(tab)}
+            {shown === 'flow' ? <FlowTab module={module} labels={SCREEN_LABELS} counts={Object.fromEntries(module.screens.filter(k => waiting(k) > 0).map(k => [k, waiting(k)]))} />
+              : screenEl(shown)}
           </Suspense>
         </main>
       </div>

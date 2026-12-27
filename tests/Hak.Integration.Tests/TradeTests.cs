@@ -964,7 +964,7 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Contains("đơn mua hàng", split["Purchase"].Hint);
         // A settings-only grant (ADMIN: no voucher.view / report.view) cannot open these lists, so it sees no counts either.
         Assert.Empty(await home.WorkQueueAsync(h.Admin));
-        Assert.Equal(Hak.Application.Cycles.HomeService.ViewPermission.Keys.OrderBy(k => k), new[] { "assets", "bank", "cash", "discounts", "einvoice", "loans", "orders", "payroll", "procurement", "production", "revenue", "salesapproval", "services", "stock", "trade", "vouchers" });
+        Assert.Equal(Hak.Application.Cycles.HomeService.ViewPermission.Keys.OrderBy(k => k), new[] { "assetcycle", "assets", "bank", "cash", "discounts", "einvoice", "loans", "orders", "payroll", "prepaid", "procurement", "production", "revenue", "salesapproval", "services", "stock", "tools", "trade", "vouchers" });
     }
 
     [Fact]
@@ -1300,6 +1300,8 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         fx.H.Acc["FINEXP"] = (await fx.S.Setup.CreateAccountAsync(fx.H.Admin, "FINEXP", "Chi phí tài chính (thử)")).Id;
         await fx.S.Rules.SetRoleMappingAsync(fx.H.Admin, "PAYMENT_DISCOUNT_EXPENSE", "FINEXP");
         var v = await pd.CreateVoucherAsync(fx.H.Preparer, inv.Id, fx.A("CASH"), D(3, 20));
+        Assert.Equal([v.Id], await MadeByAsync(fx, "paydiscount-sales"));
+        Assert.Empty(await MadeByAsync(fx, "paydiscount-purchase"));
         Assert.Equal(ErrorCodes.DuplicateSource, await CodeOf(() => pd.CreateVoucherAsync(fx.H.Preparer, inv.Id, fx.A("CASH"), D(3, 20))));
         Assert.True(Assert.Single(await pd.CandidatesAsync(fx.H.Auditor, InvoiceKind.Sales, D(3, 20))).VoucherPending);
         await PostVoucherAsync(fx, v.Id);
@@ -1451,6 +1453,8 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         var preview = await fx.S.FxPayments.PreviewAsync(fx.H.Preparer, input);
         Assert.Equal((980m, 20m, 500_000m, 196_000m), (preview.ForeignTotal, preview.DiscountForeign, preview.DiscountBook, preview.Difference));
         var v = await fx.S.FxPayments.CreateDraftAsync(fx.H.Preparer, input);
+        Assert.Equal(await MadeByAsync(fx, "fxpay"), await MadeByAsync(fx, "paydiscount-sales"));   // thu ngoại tệ có chiết khấu: hiện ở cả hai màn
+        Assert.Single(await MadeByAsync(fx, "fxpay"));
         await PostVoucherAsync(fx, v.Id);
         Assert.Equal(0m, await fx.Bal("AR", fx.H.Partner["KH01"]));
         Assert.Equal(500_000m, await fx.Bal("FINEXP"));                                                          // 20 USD × 25.000 theo giá trị ghi sổ của hóa đơn
@@ -1539,6 +1543,9 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => pd.CreateStandaloneVoucherAsync(fx.H.Preparer, InvoiceKind.Purchase, fx.H.Partner["NCC01"], item.JournalLineId, fx.A("CASH"), D(3, 10), item.Open, "GD-NH-001")));
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => pd.CreateStandaloneVoucherAsync(fx.H.Preparer, InvoiceKind.Purchase, fx.H.Partner["NCC01"], item.JournalLineId, fx.A("CASH"), D(3, 10), 100_000, " ")));   // DSC-06: thiếu chứng cứ tiền về
         var v = await pd.CreateStandaloneVoucherAsync(fx.H.Preparer, InvoiceKind.Purchase, fx.H.Partner["NCC01"], item.JournalLineId, fx.A("CASH"), D(3, 10), 100_000, "GD-NH-001");
+        // Màn Chiết khấu hiện lại chứng từ cũ theo đúng chiều mua, bán.
+        Assert.Equal([v.Id], await MadeByAsync(fx, "paydiscount-purchase"));
+        Assert.Empty(await MadeByAsync(fx, "paydiscount-sales"));
         await PostVoucherAsync(fx, v.Id);
         Assert.Equal(0m, await fx.Bal("AP"));
         Assert.Equal(-100_000m, await fx.Bal("FININC"));
@@ -1839,6 +1846,9 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     // ---- Chiết khấu thanh toán: điều kiện nguồn (hạn) được kiểm tra lại ở mọi bước, không sửa tay chứng từ nháp ----
+
+    private static Task<List<Guid>> MadeByAsync(Fx fx, string screen) =>
+        Hak.Application.Accounting.VoucherSearch.MadeBy(fx.S.Db, fx.S.Db.Vouchers.AsNoTracking().Where(v => v.CompanyId == fx.H.CompanyId), screen).Select(v => v.Id).ToListAsync();
 
     private static async Task<(PaymentDiscountService Pd, CommercialInvoice Inv)> DiscountSaleAsync(Fx fx)
     {

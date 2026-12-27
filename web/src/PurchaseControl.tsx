@@ -6,6 +6,7 @@ import { ErrorBox } from './common'
 import { useAction } from './hooks'
 import { formatDate, formatMoney, today, parseMoney } from './money'
 import { QtyInput } from './QtyInput'
+import { everyOrder } from './everytrade'
 
 interface Policy { id: string; scope: string; partnerId: string | null; partnerName: string | null; version: number; pricePercent: string; priceAbsolute: string; quantityPercent: string; effectiveFrom: string; isActive: boolean; note: string | null }
 interface Supplier { id: string; code: string; name: string; isSupplier?: boolean; isActive: boolean }
@@ -36,7 +37,7 @@ export function PurchaseControlPanel() {
     setPolicies(await get<Policy[]>('/cycles/procurement/match-policies'))
     setSuppliers((await get<Supplier[]>('/partners')).filter(p => p.isSupplier && p.isActive))
     setInvoices((await get<InvoiceRow[]>(`/cycles/procurement/payable-queue?asOf=${today()}`)).filter(r => r.mismatchCount > 0))
-    setOrders((await get<{ items: OrderRow[] }>('/orders?kind=Purchase&page=1&pageSize=100')).items.filter(o => o.status !== 'Cancelled'))
+    setOrders((await everyOrder<OrderRow>({ kind: 'Purchase' })).filter(o => o.status !== 'Cancelled'))
   }), [run])
   useEffect(() => { load() }, [load])
 

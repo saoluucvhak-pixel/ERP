@@ -248,6 +248,7 @@ public class SettlementTests
         Assert.Equal(ErrorCodes.SettlementExceedsOpen, await CodeOf(() => s.DebtOffset.CreateDraftAsync(h.Preparer, In(90_000_000, 90_000_000))));
         Assert.Equal(ErrorCodes.ReasonRequired, await CodeOf(() => s.DebtOffset.CreateDraftAsync(h.Preparer, In(70_000_000, 70_000_000, " "))));
         var draft = await s.DebtOffset.CreateDraftAsync(h.Preparer, In(70_000_000, 70_000_000));
+        Assert.Equal(draft.Id, (await Hak.Application.Accounting.VoucherSearch.MadeBy(s.Db, s.Db.Vouchers.AsNoTracking(), "offset").SingleAsync()).Id);
         Assert.Equal((120_000_000m, 80_000_000m), await OpenAsync());                        // chưa duyệt: vẫn trình bày riêng
         await s.Engine.SubmitAsync(h.Preparer, draft.Id); await s.Engine.ApproveAsync(h.Approver, draft.Id); await s.Engine.PostAsync(h.Approver, draft.Id);
         Assert.Equal((50_000_000m, 10_000_000m), await OpenAsync());

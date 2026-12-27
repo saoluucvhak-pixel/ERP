@@ -37,6 +37,7 @@ export function GlobalSearchModal({ companyId, systemAdmin, onClose }: { company
     if (done.current) return
     done.current = true
     onClose()
+    if (item.dialog) { navStore.openPassword?.(); keepRecent(localStorage, companyId, item.id); return }
     if (await navStore.go?.(item.screen, item.kind, item.intent, { reopen: true })) keepRecent(localStorage, companyId, item.id)
   }
   const move = (step: number) => {

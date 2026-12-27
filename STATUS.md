@@ -6,6 +6,18 @@
 
 Chi tiết: `docs/audit/2026-12-27-pre-release-fixes.md`.
 
+## Đối chiếu dữ liệu liên phân hệ — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — một màn ở Tổng hợp & Tài chính rà 13 mục giữa sổ cái, sổ chi tiết, kho, hóa đơn, thuế, lương và báo cáo; chỉ ra chứng từ gây lệch và mở thẳng tới chỗ xử lý; xuất Excel biên bản. Chỉ đọc, không migration, không quyền mới. Domain 197/197; tích hợp 922/922 trên SQLite và 922/922 trên PostgreSQL 16 (16 ca `Reconcile_*`); frontend 350/350; lint 0; E2E 186/186 sau khi gộp `main` có ô tìm Ctrl+K (lần gộp này không đổi mã máy chủ); gói tải đầu 118 kB (màn này thêm 0,6 kB, phần còn lại từ `main`), gói lớn nhất 218 kB. Chi tiết: `docs/audit/2026-12-27-reconciliation-center.md`.
+
+## Bộ lọc các danh sách và cấu trúc nhóm danh mục — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — đơn hàng, hóa đơn, phiếu kho, lệnh thanh toán lọc và tìm ở máy chủ; các danh sách nhập liệu khác có bộ lọc chung; nhóm tài sản tách theo TSCĐ, CCDC, chi phí trả trước; nhóm vật tư có mặc định đơn vị tính và tài khoản; nhập nhóm từ Excel. Migration `Phase50GroupStructure`. Chi tiết: `docs/audit/2026-12-27-filters-and-groups.md`.
+
+## Sắp xếp lại phân hệ, thanh điều hướng và nhóm tab — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — mười hai phân hệ; Mua hàng, Bán hàng và Tổng hợp & Tài chính có nút nhóm trên hàng tab; Thiết lập có danh mục dọc ba phần và kỳ kê khai GTGT; đổi mật khẩu ở chân thanh bên; tab đo độ khô chỉ hiện khi có hàng cần đo. Không đổi quyền ở máy chủ, dữ liệu, không migration; API chỉ thêm tham số lọc danh sách. 307/307 frontend, lint 0, gói `index` 96 kB; E2E 157/158 ở lần chạy đủ bộ, ca còn lại đạt sau khi sửa lỗi nó tìm ra. Chi tiết: `docs/audit/2026-12-27-navigation-regroup.md`. Bổ sung cùng đợt: TSCĐ, công cụ dụng cụ, chi phí trả trước thành ba tab riêng (số việc chờ ở máy chủ đếm theo từng tab); 309/309 frontend, 72 ca máy chủ liên quan và 49 ca E2E liên quan đạt. Bảng chứng từ đã lập ở thu chi, ngoại tệ, bù trừ, chiết khấu thanh toán, kiểm kê kho.
+
 ## Sổ nhật ký đặc biệt theo mẫu S03a1 đến S03a4 — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — Sổ thu tiền, chi tiền, mua hàng, bán hàng trên màn hình, bản in, Excel. Trả hàng mua và đảo hóa đơn về đúng sổ của chứng từ gốc. Không migration, không quyền mới. 906/906 tích hợp trên SQLite và 160/160 E2E chạy trước khi đổi cách ghi phí ở sổ thu, chi; sau khi đổi chạy lại 176/176 domain, 321/321 frontend, lint 0, các ca của sổ trên SQLite, PostgreSQL và trình duyệt. Sau khi hòa `main` có PR 148 (ô tìm mở đúng sổ theo mẫu): 335/335 frontend, lint 0, các ca E2E liên quan đạt. Bộ đầy đủ của bản cuối do GitHub chạy.

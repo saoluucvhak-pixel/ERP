@@ -13,6 +13,9 @@ import { QtyInput } from './QtyInput'
 import { DraftTotalsLine } from './DraftTotalsLine'
 import { draftTotals } from './linetotals'
 import { useOpenGuard } from './unsaved'
+import { SmartFilter } from './SmartFilter'
+import { useListFilter } from './serverlist'
+import { everyOrder } from './everytrade'
 
 type AStatus = 'Requested' | 'Approved' | 'Rejected' | 'Cancelled'
 const STATUS_VI: Record<AStatus, string> = { Requested: 'Chờ xác nhận', Approved: 'Đã xác nhận', Rejected: 'Từ chối', Cancelled: 'Đã hủy' }
@@ -29,6 +32,9 @@ export function ServiceAcceptancesView() {
   const openId = useOpenTarget('serviceAcceptance'), fromOrder = useSourceRef('order')
   const [kind] = useState<'Sales' | 'Purchase'>(() => navStore.kind ?? 'Sales')   // chiều do phân hệ đang mở quyết định
   const [rows, setRows] = useState<Row[]>([])
+  const lf = useListFilter(`service-acceptances-${kind}`, rows, {
+    text: r => `${r.number} ${r.orderNumber} ${r.partnerCode} ${r.partnerName} ${r.note ?? ''} ${r.lines.map(l => `${l.itemCode} ${l.itemName}`).join(' ')}`, date: r => r.acceptanceDate, selects: { status: (r, v) => r.status === v },
+  }, { keep: r => r.id === openId })
   const [orders, setOrders] = useState<Order[]>([])
   const [items, setItems] = useState<Item[]>([])
   const [cands, setCands] = useState<Cand[]>([])
@@ -41,7 +47,7 @@ export function ServiceAcceptancesView() {
   const { busy, error, run, setError } = useAction()
   const load = useCallback(() => run(async () => {
     setRows(await get<Row[]>(`/service-acceptances?kind=${kind}`))
-    setOrders((await get<Order[]>(`/orders?kind=${kind}`)).filter(o => o.status === 'Confirmed'))
+    setOrders(await everyOrder<Order>({ kind, status: 'Confirmed' }))
     setItems(await get<Item[]>('/items'))
     setCands(await get<Cand[]>(`/service-acceptances/invoice-candidates?kind=${kind}`))
     setLate(await get(`/service-acceptances/plan-overdue?kind=${kind}`))
@@ -86,14 +92,15 @@ export function ServiceAcceptancesView() {
           <tbody>{cands.map(c => <tr key={`${c.orderId}-${c.orderLineNo}`}><td>{c.orderNumber}</td><td>{c.orderLineNo}</td><td>{c.itemCode} – {c.itemName}</td><td className="num">{formatMoney(c.ordered)}</td><td className="num">{formatMoney(c.accepted)}</td><td className="num">{formatMoney(c.invoiced)}</td><td className="num"><b>{formatMoney(c.remaining)}</b></td><td><button className="primary" onClick={() => navStore.go?.('trade', kind, { from: { type: 'order', id: c.orderId } })}>Lập hóa đơn</button></td></tr>)}
             {cands.length === 0 && <tr><td colSpan={8} className="muted">Không có dịch vụ nào chờ lập hóa đơn.</td></tr>}</tbody></table></div></section>
       <section className="panel"><h3>Biên bản nghiệm thu</h3>
+        <SmartFilter label="Biên bản nghiệm thu" dateLabel="ngày nghiệm thu" allDates {...lf.bar} placeholder="Tìm số biên bản, đơn hàng, đối tượng, dịch vụ" selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]} />
         <div className="scroll"><table className="grid"><thead><tr><th>Số</th><th>Ngày</th><th>Đơn</th><th>Đối tượng</th><th>Dịch vụ nghiệm thu</th><th>Trạng thái</th><th /></tr></thead>
-          <tbody>{rows.map(r => <tr key={r.id} {...focusRowProps(r.id, openId)}><td>{r.number}</td><td>{formatDate(r.acceptanceDate)}</td><td>{r.orderNumber}</td><td>{r.partnerCode} – {r.partnerName}</td>
+          <tbody>{lf.shown.map(r => <tr key={r.id} {...focusRowProps(r.id, openId)}><td>{r.number}</td><td>{formatDate(r.acceptanceDate)}</td><td>{r.orderNumber}</td><td>{r.partnerCode} – {r.partnerName}</td>
             <td>{r.lines.map(l => `${l.itemCode} × ${formatMoney(l.quantity)} ${l.unit} (dòng ${l.orderLineNo})`).join('; ')}{r.note ? <div className="muted">{r.note}</div> : null}</td>
             <td>{STATUS_VI[r.status]}{r.decisionNote ? <div className="muted">{r.decisionNote}</div> : null}</td>
             <td>{r.status === 'Requested' && <><button className="primary" disabled={busy} title="Cần quyền duyệt chứng từ; khác người lập" onClick={() => act('Đã xác nhận nghiệm thu.', () => post(`/service-acceptances/${r.id}/decide`, { approve: true }))}>Xác nhận</button>
               <button disabled={busy} onClick={async () => { const n = await askText('Lý do từ chối:'); if (n?.trim()) act('Đã từ chối.', () => post(`/service-acceptances/${r.id}/decide`, { approve: false, note: n.trim() })) }}>Từ chối</button></>}
               {(r.status === 'Requested' || r.status === 'Approved') && <button disabled={busy} onClick={async () => { const n = await askText('Lý do hủy:'); if (n?.trim()) act('Đã hủy biên bản.', () => post(`/service-acceptances/${r.id}/cancel`, { reason: n.trim() })) }}>Hủy</button>}</td></tr>)}
-            {rows.length === 0 && <tr><td colSpan={7} className="muted">Chưa có biên bản nghiệm thu.</td></tr>}</tbody></table></div></section>
+            {lf.shown.length === 0 && <tr><td colSpan={7} className="muted">{lf.empty ?? 'Chưa có biên bản nghiệm thu.'}</td></tr>}</tbody></table></div></section>
       <section className="panel">
         <div className="toolbar"><strong>{kind === 'Sales' ? 'Báo cáo doanh thu dịch vụ' : 'Báo cáo chi phí dịch vụ mua'}</strong>
           <label>Từ ngày<input type="date" value={range.from} onChange={e => setRange(r => ({ ...r, from: e.target.value }))} /></label>

@@ -34,7 +34,7 @@ public static class BankingEndpoints
             var list = await db.PaymentOrders.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).OrderByDescending(p => p.Number).Take(500).ToListAsync();
             return Results.Ok(list.Select(Dto));
         });
-        api.MapGet("/payment-orders/page", async (HttpContext http, HakDbContext db, string? ids, string? status, int? skip, int? take) =>
+        api.MapGet("/payment-orders/page", async (HttpContext http, HakDbContext db, string? ids, string? status, int? skip, int? take, string? text, DateOnly? from, DateOnly? to, Guid? bankAccountId, Guid? partnerGroupId) =>
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
             var q = db.PaymentOrders.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId);
@@ -42,7 +42,20 @@ public static class BankingEndpoints
             var only = QueryLists.Ids(ids); var statuses = QueryLists.Enums<PaymentOrderStatus>(status);
             if (only.Count > 0) q = q.Where(p => only.Contains(p.Id));
             if (statuses.Count > 0) q = q.Where(p => statuses.Contains(p.Status));
+            if (from is not null) q = q.Where(p => p.RequestedDate >= from);
+            if (to is not null) q = q.Where(p => p.RequestedDate <= to);
+            if (bankAccountId is not null) q = q.Where(p => p.BankAccountId == bankAccountId);
+            if (partnerGroupId is { } pg) { var of = await Hak.Application.Setup.GroupScope.EntitiesAsync(db, ctx.CompanyId, Hak.Domain.Catalog.GroupDomain.Partner, pg); q = q.Where(p => of.Contains(p.PartnerId)); }
             var s = Math.Max(0, skip ?? 0); var t = Math.Clamp(take ?? 200, 1, 500);
+            var find = ListSearch.Parse(text);
+            if (!find.IsEmpty)
+            {
+                var partners = await ListPages.PartnersAsync(db, ctx.CompanyId);
+                var hits = (await q.OrderByDescending(p => p.Number).Select(p => new { p.Id, p.Number, p.PartnerId, p.Description, p.BeneficiaryName, p.BeneficiaryAccountNo, p.BeneficiaryBank, p.BankReference, p.Amount }).ToListAsync())
+                    .Where(p => find.Matches(p.Number, [p.Description, partners.Text(p.PartnerId), p.BeneficiaryName, p.BeneficiaryAccountNo, p.BeneficiaryBank, p.BankReference], p.Amount)).Select(p => p.Id).ToList();
+                var found = await ListPages.RowsAsync(db.PaymentOrders.AsNoTracking(), hits.Skip(s).Take(t).ToList(), p => p.Id);
+                return Results.Ok(new { items = found.Select(Dto), total = hits.Count, hasMore = s + found.Count < hits.Count });
+            }
             var total = await q.CountAsync();
             var rows = await q.OrderByDescending(p => p.Number).Skip(s).Take(t).ToListAsync();
             return Results.Ok(new { items = rows.Select(Dto), total, hasMore = s + rows.Count < total });

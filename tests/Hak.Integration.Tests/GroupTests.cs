@@ -1,7 +1,12 @@
 using Hak.Application.Assets;
+using Hak.Application.Security;
 using Hak.Application.Setup;
+using Hak.Application.Accounting;
+using Hak.Domain.Assets;
 using Hak.Domain.Catalog;
 using Hak.Domain.Common;
+using Hak.Domain.Vouchers;
+using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Integration.Tests;
 
@@ -137,5 +142,127 @@ public class GroupTests
         Assert.Equal(ErrorCodes.NotFound, await CodeOf(() => svc.UpdateAsync(h.Admin, g.Id, "Máy móc", null, null, true, null, null, null, new AssetGroupDefaults(Guid.NewGuid()))));
         await svc.UpdateAsync(h.Admin, g.Id, "Máy móc", null, null, true);      // bỏ mặc định
         Assert.True((await svc.TreeAsync(h.Auditor, GroupDomain.Asset)).Single().Asset!.IsEmpty);
+    }
+
+    private static GroupService Service(TestHost h, Scope s) => new(s.Db, s.Audit, h.Clock, new AssetService(s.Db, s.Engine, s.Audit, h.Clock), s.Stock);
+
+    private static async Task AccountsAsync(TestHost h, Scope s, params string[] codes)
+    {
+        foreach (var code in codes) h.Acc[code] = (await s.Setup.CreateAccountAsync(h.Admin, code, $"TK {code} (mã thử)")).Id;
+    }
+
+    private static async Task<Guid> CardAsync(TestHost h, Scope s, string code, AssetClass cls, AllocationKind? kind = null)
+    {
+        var v = await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, new(2026, 1, 5), new(2026, 1, 5), $"Mua {code}",
+            [new VoucherLineInput(h.Acc["PREPAID"], Side.Debit, 1_200_000), new VoucherLineInput(h.Acc["AP"], Side.Credit, 1_200_000, h.Partner["NCC01"])]));
+        var line = await (from l in s.Db.JournalLines join e in s.Db.JournalEntries on l.JournalEntryId equals e.Id where e.VoucherId == v.Id && l.Side == Side.Debit select l.Id).SingleAsync();
+        var a = await s.Assets.CreateAsync(h.Preparer, new AssetInput(code, $"Thẻ {code}", cls, h.Acc["PREPAID"], cls == AssetClass.FixedAsset ? h.Acc["FA_ACC"] : null, h.Acc["DEP_EXP"], ProrationPolicy.FullMonth, 0, 12, new(2026, 2, 1), [new AssetCostSourceInput(line, 1_200_000)]));
+        // Thẻ cũ có thể chưa xác nhận là CCDC hay trả trước: đặt thẳng để dựng đủ ba trường hợp.
+        await s.Db.LongTermAssets.Where(x => x.Id == a.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.AllocationKind, kind));
+        s.Db.ChangeTracker.Clear();
+        return a.Id;
+    }
+
+    [Fact]
+    public async Task AssetGroups_AreSeparatedByCardKind_AndChildrenFollowTheParent()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var svc = Service(h, s);
+        await AccountsAsync(h, s, "PREPAID", "FA_ACC", "DEP_EXP");
+        var fa = await CardAsync(h, s, "TS1", AssetClass.FixedAsset); var tool = await CardAsync(h, s, "CC1", AssetClass.Tool, AllocationKind.Tool);
+        var pre = await CardAsync(h, s, "TT1", AssetClass.Tool, AllocationKind.Prepaid); var old = await CardAsync(h, s, "CU1", AssetClass.Tool);
+
+        var may = await svc.CreateAsync(h.Admin, new(GroupDomain.Asset, "MAY", "Máy móc", null, AssetKind: AssetGroupKind.FixedAsset));
+        var con = await svc.CreateAsync(h.Admin, new(GroupDomain.Asset, "MAY-1", "Máy băm", may.Id));                 // không khai loại: theo nhóm cha
+        Assert.Equal(AssetGroupKind.FixedAsset, (await svc.TreeAsync(h.Auditor, GroupDomain.Asset)).Single(r => r.Id == con.Id).AssetKind);
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.CreateAsync(h.Admin, new(GroupDomain.Asset, "MAY-2", "Sai", may.Id, AssetKind: AssetGroupKind.Tool))));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.CreateAsync(h.Admin, new(GroupDomain.Item, "VT", "Sai loại", null, AssetKind: AssetGroupKind.Tool))));
+        var cc = await svc.CreateAsync(h.Admin, new(GroupDomain.Asset, "CC", "Công cụ", null, AssetKind: AssetGroupKind.Tool));
+        var tt = await svc.CreateAsync(h.Admin, new(GroupDomain.Asset, "TT", "Trả trước", null, AssetKind: AssetGroupKind.Prepaid));
+
+        await svc.AddMembersAsync(h.Admin, con.Id, [fa]);
+        await svc.SetGroupsOfAsync(h.Admin, GroupDomain.Asset, tool, [cc.Id]);
+        await svc.SetGroupsOfAsync(h.Admin, GroupDomain.Asset, old, [cc.Id, tt.Id]);                                    // chưa xác nhận loại: vào được cả hai
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.SetGroupsOfAsync(h.Admin, GroupDomain.Asset, tool, [tt.Id])));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.AddMembersAsync(h.Admin, cc.Id, [pre, fa])));
+        s.Db.ChangeTracker.Clear();
+
+        // Nhóm cũ không khai loại vẫn chứa mọi thẻ; đặt loại khi đang có thẻ khác loại thì từ chối, nêu mã thẻ.
+        var chung = await svc.CreateAsync(h.Admin, new(GroupDomain.Asset, "CHUNG", "Dùng chung", null));
+        await svc.AddMembersAsync(h.Admin, chung.Id, [fa, tool, pre]);
+        var ex = await Assert.ThrowsAsync<DomainException>(() => svc.UpdateAsync(h.Admin, chung.Id, "Dùng chung", null, null, true, assetKind: AssetGroupKind.Tool));
+        Assert.Contains("TS1", ex.Message); Assert.Contains("TT1", ex.Message);
+        s.Db.ChangeTracker.Clear();
+
+        await s.Assets.ActivateAsync(h.Approver, fa);        // báo cáo chỉ tính thẻ đã ghi tăng
+        // Báo cáo theo loại: chỉ nhóm và thẻ của loại đó, thẻ khác loại không bị kể là "chưa thuộc nhóm".
+        var report = await svc.SummaryAsync(h.Auditor, GroupDomain.Asset, new(2026, 3, 31), AssetGroupKind.FixedAsset);
+        Assert.DoesNotContain(report.Rows, r => r.Code is "CC" or "TT");
+        Assert.Equal(1, report.Rows.Single(r => r.Code == "MAY").Count);
+        Assert.Equal(0, report.UngroupedCount);
+    }
+
+    [Fact]
+    public async Task ItemGroupDefaults_AreStoredForNewItems_AndRefuseAccountsAnItemCannotUse()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var svc = Service(h, s);
+        await AccountsAsync(h, s, new[] { "INV", "COGS" }.Where(c => !h.Acc.ContainsKey(c)).ToArray());
+        var g = await svc.CreateAsync(h.Admin, new(GroupDomain.Item, "NVL", "Nguyên vật liệu", null, DefaultVatRate: 8, Item: new ItemGroupDefaults(" MT ", h.Acc["INV"], h.Acc["REV"], h.Acc["COGS"])));
+        var row = (await svc.TreeAsync(h.Auditor, GroupDomain.Item)).Single();
+        Assert.Equal(new ItemGroupDefaults("MT", h.Acc["INV"], h.Acc["REV"], h.Acc["COGS"]), row.Item);
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.UpdateAsync(h.Admin, g.Id, "NVL", null, null, true, item: new ItemGroupDefaults(null, h.Acc["CASH"]))));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.UpdateAsync(h.Admin, g.Id, "NVL", null, null, true, item: new ItemGroupDefaults(null, h.Acc["AR"]))));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.CreateAsync(h.Admin, new(GroupDomain.Partner, "KH", "Sai loại", null, Item: new ItemGroupDefaults("MT")))));
+    }
+
+    [Fact]
+    public async Task GroupsAndMembers_AreImportedFromAFile_AllOrNothing()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var svc = Service(h, s);
+        // Dòng con đứng trước dòng cha vẫn dựng được; loại CCDC thành nhóm tài sản chỉ nhận CCDC.
+        GroupImportRow[] tree = [new(2, "Đối tượng", "kv-dn", "Đà Nẵng", "KV"), new(3, "doi tuong", "KV", "Khu vực"), new(4, "Vật tư", "GO", "Gỗ"), new(5, "CCDC", "DUNGCU", "Dụng cụ")];
+        Assert.Equal((false, 4, 0), Shape(await svc.ImportTreeAsync(h.Admin, tree, false)));
+        Assert.Empty(await svc.TreeAsync(h.Auditor, GroupDomain.Partner));                                                // xem trước không ghi gì
+        var bad = await svc.ImportTreeAsync(h.Admin, [.. tree, new(6, "Vật tư", "X", "Thiếu cha", "KHONG-CO"), new(7, "Loại lạ", "Y", "Y"), new(8, "Vật tư", "GO", "Trùng")], true);
+        Assert.False(bad.Committed); Assert.Equal([6, 7, 8], bad.Issues.Select(i => i.Line).ToArray());
+        Assert.Empty(await svc.TreeAsync(h.Auditor, GroupDomain.Item));
+        Assert.Equal(2, (await svc.ImportTreeAsync(h.Admin, [new(2, "Vật tư", "A", "A", "B"), new(3, "Vật tư", "B", "B", "A")], true)).Issues.Count);   // vòng
+        Assert.True((await svc.ImportTreeAsync(h.Admin, tree, true)).Committed);
+        Assert.Equal((false, 0, 4), Shape(await svc.ImportTreeAsync(h.Admin, tree, true)));                              // nhập lại: đã có, bỏ qua
+        Assert.Equal(["KV", "KV-DN"], (await svc.TreeAsync(h.Auditor, GroupDomain.Partner)).Select(r => r.Code).ToArray());
+        Assert.Equal(AssetGroupKind.Tool, (await svc.TreeAsync(h.Auditor, GroupDomain.Asset)).Single().AssetKind);
+        Assert.Equal(ErrorCodes.Forbidden, await CodeOf(() => svc.ImportTreeAsync(h.Auditor, tree, false)));
+
+        var wrong = await LinesAsync(h.Admin, [new(2, "Đối tượng", "KHONGCO", "KV"), new(3, "Đối tượng", "KH02", "LA")]);
+        Assert.Equal([2, 3], wrong);
+        var done = await svc.ImportMembersAsync(h.Admin, [new(2, "Đối tượng", "kh01", "KV-DN, KV"), new(3, "Đối tượng", "KH02", "KV")], true);
+        Assert.Equal((true, 2, 0), Shape(done));
+        var links = await svc.LinksAsync(h.Auditor, GroupDomain.Partner);
+        var tr = (await svc.TreeAsync(h.Auditor, GroupDomain.Partner)).ToDictionary(r => r.Id, r => r.Code);
+        Assert.Equal("KV-DN", tr[links.Single(l => l.EntityId == h.Partner["KH01"] && l.IsPrimary).GroupId]);             // nhóm ghi đầu là nhóm chính
+        Assert.Equal((false, 0, 1), Shape(await svc.ImportMembersAsync(h.Admin, [new(2, "Đối tượng", "KH01", "KV")], true)));
+        async Task<int[]> LinesAsync(SessionContext by, GroupMemberImportRow[] rows) => (await svc.ImportMembersAsync(by, rows, true)).Issues.Select(i => i.Line).ToArray();
+        static (bool, int, int) Shape(ImportResult r) => (r.Committed, r.Valid, r.Skipped);
+    }
+
+    /// <summary>Nâng cấp CSDL đang có nhóm: nhóm cũ giữ nguyên, thành nhóm dùng chung (chưa khai loại thẻ); hạ và nâng lại không mất nhóm.</summary>
+    [Fact]
+    public async Task Upgrade_KeepsExistingGroups()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var g = await Service(h, s).CreateAsync(h.Admin, new(GroupDomain.Asset, "CU", "Nhóm cũ", null, AssetKind: AssetGroupKind.Tool));
+        var migrations = s.Db.Database.GetMigrations().ToList();
+        await Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>(s.Db)
+            .MigrateAsync(migrations[migrations.FindIndex(m => m.EndsWith("_Phase50GroupStructure", StringComparison.Ordinal)) - 1]);
+        Hak.Data.HakDb.Migrate(s.Db);
+        s.Db.ChangeTracker.Clear();
+        var row = Assert.Single(await Service(h, s).TreeAsync(h.Auditor, GroupDomain.Asset));
+        Assert.Equal((g.Id, "CU", (AssetGroupKind?)null), (row.Id, row.Code, row.AssetKind));
     }
 }

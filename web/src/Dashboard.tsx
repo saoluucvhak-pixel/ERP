@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { get, type Period } from './api'
 import { ErrorBox, ExportButton } from './common'
 import { navStore } from './nav'
+import { hasPermission } from './perms'
 import { useAction, useCatalog } from './hooks'
 import { QtyInput } from './QtyInput'
 import { OverviewCards } from './Overview'
@@ -95,7 +96,8 @@ export function DashboardView() {
       <div className="toolbar"><h2>Tổng quan</h2><label>Đến ngày<input type="date" value={asOf} onChange={e => e.target.value && setView(x => ({ ...x, asOf: e.target.value }))} /></label>
         <label>Tính từ<select value={basis} onChange={e => setView(x => ({ ...x, basis: e.target.value as Basis }))}><option value="Fiscal">Đầu niên độ kế toán</option><option value="Calendar">Đầu năm dương lịch</option></select></label>
         {overview && <span className="muted">{formatDate(overview.from)} – {formatDate(overview.asOf)}{basis === 'Fiscal' && !overview.fiscalStart ? ' (chưa mở niên độ chứa ngày này nên tính từ 01/01)' : ''}</span>}
-        <button onClick={() => { load(); loadOverview() }} disabled={busy}>Tải lại</button></div>
+        <button onClick={() => { load(); loadOverview() }} disabled={busy}>Tải lại</button>
+        {hasPermission('report.view') && <button onClick={() => navStore.go?.('reconciliation', undefined, current && { periodId: current.id })}>Đối chiếu dữ liệu</button>}</div>
       <ErrorBox error={error ?? overviewError} />
       <OverviewCards data={overview} aging={aging} vat={vat} />
 

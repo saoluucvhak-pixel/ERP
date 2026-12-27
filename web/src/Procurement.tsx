@@ -12,6 +12,9 @@ import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
 import { MoneyInput } from './MoneyInput'
 import { who } from './approval'
 import { QtyInput } from './QtyInput'
+import { SmartFilter } from './SmartFilter'
+import { useListFilter } from './serverlist'
+import { groupSelects, useGroups } from './groupdata'
 
 interface QueueRow { invoiceId: string; number: string; invoiceSeries: string; invoiceNo: string; invoiceDate: string; dueDate: string | null; partnerId: string; partnerCode: string; partnerName: string
   total: string; open: string; hasReceiptLink: boolean; fromOrder: boolean; acceptanceId: string | null; settleJournalLineId?: string | null; stage: string; mismatchCount: number; matchNotes: string[] | null
@@ -54,6 +57,16 @@ export function ProcurementView() {
   const [reorder, setReorder] = useState<ReorderRow[]>([])
   const [receipts, setReceipts] = useState<ReceiptRow[]>([])
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([])
+  const partnerGroups = useGroups('Partner')
+  const got = useListFilter('goods-receipts', receipts, {
+    text: r => `${r.stockNumber} ${r.partnerName} ${r.description} ${r.inspection?.number ?? ''} ${r.inspection?.inspector ?? ''}`, date: r => r.documentDate, chips: { none: r => !r.inspection, rejected: r => !!r.inspection?.lines.some(l => l.rejectedQty !== '0') },
+  })
+  const [allGot, setAllGot] = useState(false)
+  const rated = useListFilter('suppliers', suppliers, { text: p => `${p.code} ${p.name}`, selects: { status: (p, v) => p.supplierStatus === v, group: (p, v) => partnerGroups.inGroup(p.id, v) } })
+  const due = useListFilter('payable-queue', queue, {
+    text: r => `${r.number} ${r.invoiceSeries}/${r.invoiceNo} ${r.partnerCode} ${r.partnerName}`, amount: r => Number(r.open), date: r => r.dueDate, selects: { group: (r, v) => partnerGroups.inGroup(r.partnerId, v) },
+    chips: { overdue: r => r.dueDate != null && r.dueDate < today(), mismatch: r => r.mismatchCount > 0, foreign: r => !!r.currency, waiting: r => r.stage === 'NOT_ACCEPTED' },
+  })
   const [rating, setRating] = useState<Record<string, RatingRow>>({})
   const [policy, setPolicy] = useState(false)
   const [pick, setPick] = useState<Record<string, { qty: string; price: string }>>({})
@@ -97,9 +110,9 @@ export function ProcurementView() {
   return (
     <>
       <div className="toolbar"><h2>Chu trình mua hàng → thanh toán</h2><button onClick={() => load()} disabled={busy}>Tải lại</button>
-        <ExportButton fileName={`Cho_thanh_toan_${asOf}`} sheet="Chờ thanh toán" title="Hóa đơn mua chờ thanh toán theo ngày đáo hạn" subtitle={`Đến ngày ${asOf.split('-').reverse().join('/')}`} disabled={queue.length === 0}
+        <ExportButton fileName={`Cho_thanh_toan_${asOf}`} sheet="Chờ thanh toán" title="Hóa đơn mua chờ thanh toán theo ngày đáo hạn" subtitle={`Đến ngày ${asOf.split('-').reverse().join('/')}`} disabled={due.shown.length === 0}
           columns={[{ header: 'Đáo hạn' }, { header: 'Hóa đơn', width: 20 }, { header: 'Nhà cung cấp', width: 34 }, { header: 'Còn nợ', numeric: true }, { header: 'Loại tiền' }, { header: 'Nguyên tệ còn nợ', numeric: true }, { header: 'Giai đoạn', width: 24 }]}
-          rows={queue.map(r => [r.dueDate ?? '', `${r.invoiceSeries}/${r.invoiceNo}`, `${r.partnerCode} – ${r.partnerName}`, r.open, r.currency ?? '', r.openForeign ?? '', stageVi(r)])} />
+          rows={due.shown.map(r => [r.dueDate ?? '', `${r.invoiceSeries}/${r.invoiceNo}`, `${r.partnerCode} – ${r.partnerName}`, r.open, r.currency ?? '', r.openForeign ?? '', stageVi(r)])} />
       </div>
       <ErrorBox error={error} />
       {!error && <DoneMsg done={info} />}
@@ -117,9 +130,10 @@ export function ProcurementView() {
       <div className="panel" data-section="receipts">
         <strong>Nhận hàng và biên bản kiểm nghiệm</strong>
         <span className="muted"> · biên bản ghi số lượng thực nhận đạt của từng dòng phiếu nhập (không ghi Nhật ký); hóa đơn vượt số lượng đạt hoặc lệch đơn giá đơn đặt hàng thì bị chặn chấp nhận thanh toán</span>
+        <SmartFilter label="Phiếu nhập chờ kiểm nghiệm" dateLabel="ngày phiếu" allDates {...got.bar} placeholder="Tìm số phiếu, nhà cung cấp, người kiểm nghiệm" chips={[{ key: 'none', label: 'Chưa có biên bản', count: receipts.filter(r => !r.inspection).length }, { key: 'rejected', label: 'Có hàng không đạt', count: receipts.filter(r => r.inspection?.lines.some(l => l.rejectedQty !== '0')).length }]} />
         <div className="scroll"><table className="grid">
           <thead><tr><th>Phiếu nhập</th><th>Ngày</th><th>Nhà cung cấp</th><th className="num">Số lượng nhận</th><th>Biên bản kiểm nghiệm</th><th /></tr></thead>
-          <tbody>{receipts.slice(0, 30).map(r => (
+          <tbody>{got.shown.slice(0, allGot ? undefined : 30).map(r => (
             <tr key={r.stockDocumentId}><td>{r.stockNumber}<div className="muted">{r.status === 'Draft' ? 'Nháp' : 'Đã ghi sổ'}</div></td><td>{formatDate(r.documentDate)}</td><td>{r.partnerName}</td><td className="num">{formatMoney(r.totalQty)}</td>
               <td>{r.inspection ? <>{r.inspection.number} · {r.inspection.inspector}{r.inspection.lines.some(l => l.rejectedQty !== '0') && <div style={{ color: 'var(--danger)' }}>Không đạt: {r.inspection.lines.filter(l => l.rejectedQty !== '0').map(l => `${l.itemCode} ${formatMoney(l.rejectedQty)}`).join(', ')}</div>}</> : <span className="muted">chưa kiểm nghiệm</span>}</td>
               <td style={{ display: 'flex', gap: 4 }}>
@@ -127,7 +141,8 @@ export function ProcurementView() {
                 {r.inspection && <button onClick={() => setPrintBb({ r, bb: r.inspection! })}>In biên bản</button>}
                 {r.inspection && <button className="danger" disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy biên bản (để lập lại):'); if (reason) act('Đã hủy biên bản kiểm nghiệm.', () => post(`/cycles/procurement/inspections/${r.inspection!.id}/cancel`, { reason })) }}>Hủy</button>}
               </td></tr>))}
-            {receipts.length === 0 && <tr><td colSpan={6} className="muted">Chưa có phiếu nhập kho.</td></tr>}</tbody>
+            {got.shown.length > 30 && !allGot && <tr><td colSpan={6} className="muted">Đang hiển thị 30/{got.shown.length} phiếu mới nhất. <button type="button" onClick={() => setAllGot(true)}>Xem tất cả</button></td></tr>}
+            {got.shown.length === 0 && <tr><td colSpan={6} className="muted">{got.empty ?? 'Chưa có phiếu nhập kho.'}</td></tr>}</tbody>
         </table></div>
         {inspecting && <div className="panel" style={{ marginTop: 8 }}>
           <strong>Biên bản kiểm nghiệm cho {inspecting.r.stockNumber}</strong>
@@ -180,9 +195,10 @@ export function ProcurementView() {
         <label className="muted" style={{ display: 'block', margin: '6px 0' }}>
           <input type="checkbox" checked={policy} disabled={busy} onChange={e => act('Đã cập nhật chính sách duyệt nhà cung cấp.', () => put('/cycles/procurement/suppliers/policy', { require: e.target.checked }))} /> Nhà cung cấp mới phải được duyệt trước khi đặt hàng
         </label>
+        <SmartFilter label="Nhà cung cấp" {...rated.bar} placeholder="Tìm mã, tên nhà cung cấp" selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(SUPPLIER_VI).map(([value, label]) => ({ value, label })) }, ...groupSelects(partnerGroups, null, 'Purchase').map(s => ({ ...s, key: 'group' }))]} />
         <div className="scroll"><table className="grid">
           <thead><tr><th>Nhà cung cấp</th><th>Trạng thái</th><th className="num">Phiếu nhập</th><th className="num">Giá trị nhập</th><th className="num">Đạt kiểm nghiệm</th><th className="num">Đúng hạn</th><th className="num">Điểm</th><th>Hạng</th><th></th></tr></thead>
-          <tbody>{suppliers.map(p => { const r = rating[p.id]; return <tr key={p.id}>
+          <tbody>{rated.shown.map(p => { const r = rating[p.id]; return <tr key={p.id}>
             <td>{p.code} – {p.name}</td>
             <td title={p.supplierStatusReason ?? ''} style={{ color: p.supplierStatus === 'Approved' ? undefined : 'var(--danger)' }}>{SUPPLIER_VI[p.supplierStatus]}</td>
             <td className="num">{r?.receipts ?? 0}</td><td className="num">{formatMoney(r?.purchaseAmount ?? '0')}</td>
@@ -191,20 +207,22 @@ export function ProcurementView() {
             <td>{p.supplierStatus !== 'Approved' && <button disabled={busy} onClick={() => act(`Đã duyệt ${p.code}.`, () => put(`/cycles/procurement/suppliers/${p.id}/status`, { status: 'Approved' }))}>Duyệt</button>}
               {p.supplierStatus !== 'Blocked' && <button disabled={busy} onClick={async () => { const reason = await ask('Lý do chặn nhà cung cấp:'); if (reason) act(`Đã chặn ${p.code}.`, () => put(`/cycles/procurement/suppliers/${p.id}/status`, { status: 'Blocked', reason })) }}>Chặn</button>}
               {p.supplierStatus === 'Approved' && <button disabled={busy} onClick={async () => { const reason = await ask('Lý do đưa về chờ duyệt:'); if (reason) act(`Đã đưa ${p.code} về chờ duyệt.`, () => put(`/cycles/procurement/suppliers/${p.id}/status`, { status: 'Pending', reason })) }}>Chờ duyệt</button>}</td></tr> })}
-            {suppliers.length === 0 && <tr><td colSpan={9} className="muted">Chưa có nhà cung cấp.</td></tr>}</tbody>
+            {rated.shown.length === 0 && <tr><td colSpan={9} className="muted">{rated.empty ?? 'Chưa có nhà cung cấp.'}</td></tr>}</tbody>
         </table></div>
       </div>
 
       <div className="panel" data-section="queue">
         <strong>Hàng chờ thanh toán theo ngày đáo hạn</strong>
         <span className="muted"> · hóa đơn mua đã ghi sổ còn nợ; hóa đơn ngoại tệ hiện cả nguyên tệ và giá trị ghi sổ, chi ở màn Ngoại tệ</span>
+        <SmartFilter label="Chờ thanh toán" dateLabel="ngày đáo hạn" allDates {...due.bar} placeholder="Tìm số hóa đơn, nhà cung cấp; ví dụ >500tr" selects={groupSelects(partnerGroups, null, 'Purchase').map(s => ({ ...s, key: 'group' }))}
+          chips={[{ key: 'overdue', label: 'Quá hạn', count: queue.filter(r => r.dueDate != null && r.dueDate < asOf).length }, { key: 'mismatch', label: 'Lệch đối chiếu', count: queue.filter(r => r.mismatchCount > 0).length }, { key: 'waiting', label: 'Chưa chấp nhận', count: queue.filter(r => r.stage === 'NOT_ACCEPTED').length }, { key: 'foreign', label: 'Ngoại tệ', count: queue.filter(r => r.currency).length }]} />
         <div className="scroll"><table className="grid">
           <thead><tr><th>Đáo hạn</th><th>Hóa đơn</th><th>Nhà cung cấp</th><th className="num">Còn nợ</th><th>Đối chiếu</th><th>Giai đoạn</th><th /></tr></thead>
-          <tbody>{queue.map(r => {
+          <tbody>{due.shown.map(r => {
             const overdue = r.dueDate != null && r.dueDate < asOf
             return (
               <tr key={r.invoiceId}>
-                <td style={{ color: overdue ? 'var(--danger)' : undefined }}>{r.dueDate ?? '—'}{overdue ? ' (quá hạn)' : ''}</td>
+                <td style={{ color: overdue ? 'var(--danger)' : undefined }}>{r.dueDate ? formatDate(r.dueDate) : '—'}{overdue ? ' (quá hạn)' : ''}</td>
                 <td>{r.invoiceSeries}/{r.invoiceNo}<div className="muted">{r.number}</div></td><td>{r.partnerCode} – {r.partnerName}</td>
                 <td className="num">{formatMoney(r.open)}{r.open !== r.total && <div className="muted">/ {formatMoney(r.total)}</div>}
                   {r.currency && <div className="muted">{formatMoney(r.openForeign ?? '0')} {r.currency}{more(r.openFunctionalPart) && ` + thuế ${formatMoney(r.openFunctionalPart)}`}</div>}</td>
@@ -238,7 +256,7 @@ export function ProcurementView() {
                 </div></td>
               </tr>)
           })}
-            {queue.length === 0 && <tr><td colSpan={7} className="muted">Không có hóa đơn mua nào còn nợ.</td></tr>}</tbody>
+            {due.shown.length === 0 && <tr><td colSpan={7} className="muted">{due.empty ?? 'Không có hóa đơn mua nào còn nợ.'}</td></tr>}</tbody>
         </table></div>
       </div>
 
