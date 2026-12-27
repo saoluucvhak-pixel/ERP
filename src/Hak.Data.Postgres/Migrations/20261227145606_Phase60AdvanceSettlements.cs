@@ -164,6 +164,21 @@ namespace Hak.Data.Postgres.Migrations
                 principalTable: "advance_settlements",
                 principalColumn: "id",
                 onDelete: ReferentialAction.Restrict);
+
+            // Dữ liệu cũ: khoản đã quyết toán một lần theo cách làm cũ thành đợt 1 (mã đợt = mã khoản), dòng bảng kê gán vào đợt đó; dòng cũ là khoản chi.
+            // Tiền nộp lại hoặc chi bổ sung của cách làm cũ nằm ngay trong chứng từ quyết toán nên đợt không có chứng từ tiền riêng.
+            migrationBuilder.Sql(@"
+INSERT INTO advance_settlements (id, company_id, advance_id, round_no, settlement_date, spent, refund, payroll, extra, handling, is_final, voucher_id, cash_voucher_id, payment_order_id, cash_account_id, note, created_by, created_at)
+SELECT a.id, a.company_id, a.id, 1, v.posting_date, COALESCE(a.spent_amount, 0),
+       CASE WHEN a.amount > COALESCE(a.spent_amount, 0) THEN a.amount - COALESCE(a.spent_amount, 0) ELSE 0 END, 0,
+       CASE WHEN COALESCE(a.spent_amount, 0) > a.amount THEN COALESCE(a.spent_amount, 0) - a.amount ELSE 0 END,
+       CASE WHEN a.amount > COALESCE(a.spent_amount, 0) THEN 'REFUND_NOW' WHEN COALESCE(a.spent_amount, 0) > a.amount THEN 'EXTRA_NOW' ELSE 'NONE' END,
+       TRUE, a.settlement_voucher_id, NULL, NULL, NULL, 'Quyết toán một lần theo cách làm trước ngày 27/12/2026', a.created_by, v.created_at
+FROM advance_requests a JOIN vouchers v ON v.id = a.settlement_voucher_id
+WHERE a.settlement_voucher_id IS NOT NULL;");
+            migrationBuilder.Sql("UPDATE advance_settlement_lines SET settlement_id = advance_id WHERE advance_id IN (SELECT a.id FROM advance_requests a JOIN vouchers v ON v.id = a.settlement_voucher_id);");
+            migrationBuilder.Sql("UPDATE advance_settlement_lines SET kind = 1;");
+            migrationBuilder.Sql("UPDATE advance_requests SET row_version = 1;");
         }
 
         /// <inheritdoc />

@@ -30,7 +30,8 @@ public sealed record CloseConfirmation(string Code, string Reason);
 /// LỖI CHẶN (sai lệch số liệu) với việc cần xác nhận và khoản CHUYỂN KỲ HỢP LỆ — hàng về chưa có hóa đơn (GRNI), hàng giao chưa lập hóa đơn, tiền đang chuyển: không buộc bằng 0.
 /// Chỉ đọc. Khóa kỳ theo bảng kiểm (<see cref="LockCheckedAsync"/>) từ chối khi còn lỗi chặn hoặc còn mục cần xác nhận mà chưa ghi lý do; bảng kiểm lúc khóa được lưu vào nhật ký.
 /// </summary>
-public sealed class PeriodCloseChecklistService(HakDbContext db, StockService stock, SettlementService settlement, AssetService assets, LoanService loans, InvoiceService invoices, SetupService setup, Hak.Application.Tax.VatOffsetService vat, Hak.Application.Audit.AuditService audit)
+public sealed class PeriodCloseChecklistService(HakDbContext db, StockService stock, SettlementService settlement, AssetService assets, LoanService loans, InvoiceService invoices, SetupService setup, Hak.Application.Tax.VatOffsetService vat, Hak.Application.Audit.AuditService audit,
+    Hak.Application.Advances.AdvanceService? advances = null)
 {
     public async Task<PeriodCloseChecklist> ForPeriodAsync(SessionContext ctx, Guid periodId)
     {
@@ -51,6 +52,18 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
         Add("STOCK_DRAFT", Sev(stockDrafts > 0, "Confirm"), "Phiếu kho nháp trong kỳ", stockDrafts, null, stockDrafts > 0 ? "Phiếu nháp chưa tác động kho và sổ cái." : "", "stock");
         var invoiceDrafts = await db.CommercialInvoices.CountAsync(i => i.CompanyId == ctx.CompanyId && i.PostingDate >= periodStart && i.PostingDate <= periodEnd && i.Status == InvoiceStatus.Draft);
         Add("INVOICE_DRAFT", Sev(invoiceDrafts > 0, "Confirm"), "Hóa đơn nháp trong kỳ", invoiceDrafts, null, invoiceDrafts > 0 ? "Hóa đơn nháp chưa vào công nợ, thuế và sổ cái." : "", "trade");
+
+        // ---- tạm ứng: chứng từ chi, quyết toán, thu hoàn ứng, chi bổ sung còn nháp trong kỳ; khoản quá hạn quyết toán ở cuối kỳ
+        var advanceDrafts = await db.Vouchers.CountAsync(v => v.CompanyId == ctx.CompanyId && v.SourceSystem == Hak.Application.Advances.AdvanceService.Source && v.PostingDate >= periodStart && v.PostingDate <= periodEnd
+                                                              && (v.Status == VoucherStatus.Draft || v.Status == VoucherStatus.Submitted || v.Status == VoucherStatus.Approved));
+        Add("ADVANCE_DRAFTS", Sev(advanceDrafts > 0, "Confirm"), "Chứng từ tạm ứng, quyết toán tạm ứng chưa ghi sổ", advanceDrafts, null,
+            advanceDrafts > 0 ? "Còn phiếu chi tạm ứng, chứng từ quyết toán, phiếu thu hoàn ứng hoặc chi bổ sung chưa ghi sổ trong kỳ: số dư TK tạm ứng cuối kỳ chưa phản ánh các khoản này." : "", "advances");
+        if (advances is not null)
+        {
+            var (overdueCount, overdueAmount) = await advances.OverdueAsync(ctx.CompanyId, periodEnd);
+            Add("ADVANCE_OVERDUE", Sev(overdueCount > 0, "Confirm"), "Tạm ứng quá hạn quyết toán ở cuối kỳ", overdueCount, overdueCount > 0 ? overdueAmount : null,
+                overdueCount > 0 ? "Nhân viên còn giữ tiền tạm ứng quá hạn quyết toán: đôn đốc quyết toán, thu hồi hoặc trừ lương; xác nhận lý do nếu vẫn khóa kỳ." : "", "advances");
+        }
 
         // ---- kho – sổ cái, định giá chờ
         var inventory = await stock.ReconcileAsync(ctx, periodEnd);

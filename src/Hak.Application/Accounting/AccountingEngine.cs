@@ -424,6 +424,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
         v.RowVersion++;
         AddHistory(v, from, "post", ctx.UserId);
         await Banking.PaymentOrderService.OnVoucherPostedAsync(db, v);
+        await Advances.AdvanceService.OnVoucherPostedAsync(db, settlement, v, entry, ctx.UserId);
         await Printing.PrintCapture.AddAsync(db, clock, v.CompanyId, ctx.UserId, Domain.Printing.PrintDocumentTypes.Voucher, v.Id, v.PostingDate, Printing.PrintDataService.KeysOf(v));
         await audit.AppendAsync(v.CompanyId, ctx, "voucher.post", "voucher", v.Id.ToString(),
             new { v.Number, journal = entry.Id, period = period.PeriodNo, amount = v.TotalDebit }, v.RowVersion);
