@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { incomeRows, monthLabels, partialNote, type IncomeMonth, type OverviewData } from './overviewdata.ts'
+import { gapText, incomeRows, monthLabels, partialNote, type IncomeMonth, type OverviewData } from './overviewdata.ts'
 
 const month = (m: number, v: string | null, state: IncomeMonth['state'] = 'Complete'): IncomeMonth => ({ year: 2027, month: m, from: '', to: '', revenue: v, netSales: v, cost: v === null ? null : '0', grossProfit: v, profit: v,
   state, form: 'B02-DNN', templateVersion: 1, templateVerified: true, missingLines: [] })
@@ -19,4 +19,10 @@ test('Tổng quan: tháng thiếu mẫu vẫn có dòng, dòng cộng để tr�
   assert.deepEqual(rows[4].slice(0, 2), ['Tổng tạm (chưa đủ)', '100'])
   assert.equal(partialNote(gap), 'chưa gồm 02/2027')
   assert.equal(partialNote(fig('0', '0')), '')
+})
+test('Tổng quan: các tháng liền nhau thiếu cùng lý do gộp thành một khoảng', () => {
+  const none = (m: number) => month(m, null, 'NoTemplate')
+  assert.equal(gapText([1, 2, 3].map(none)), '01/2027 – 03/2027 chưa có mẫu B02-DNN')
+  assert.equal(gapText([none(1), none(3)]), '01/2027 chưa có mẫu B02-DNN; 03/2027 chưa có mẫu B02-DNN')
+  assert.equal(gapText([none(1), { ...month(2, null, 'Incomplete'), missingLines: ['20'] }]), '01/2027 chưa có mẫu B02-DNN; 02/2027 thiếu chỉ tiêu 20 của B02-DNN')
 })

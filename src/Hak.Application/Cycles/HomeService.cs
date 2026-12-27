@@ -60,6 +60,12 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
             try { var (n, hint) = await compute(); if (n > 0) result.Add(new WorkItem(screen, n, hint, kind?.ToString())); }
             catch (DomainException e) when (e.Code == ErrorCodes.Forbidden) { /* không có quyền xem phân hệ này */ }
         }
+        // Chưa chọn tài khoản công nợ thì chưa ghi sổ được hóa đơn nào: phần đó đếm 0, các việc khác vẫn hiện. Màn của phân hệ tự nhắc khai tài khoản.
+        static async Task<int> Count(Func<Task<int>> count)
+        {
+            try { return await count(); }
+            catch (DomainException e) when (e.Code == ErrorCodes.RuleRoleUnmapped) { return 0; }
+        }
         static string Join(params (int n, string text)[] parts) => string.Join("; ", parts.Where(p => p.n > 0).Select(p => $"{p.n} {p.text}"));
 
         // Đơn hàng, hóa đơn, nghiệm thu dịch vụ dùng chung màn hình cho hai chu trình: đếm RIÊNG từng chiều bán / mua để không lẫn việc của chu trình kia.
@@ -71,14 +77,13 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
         await Add("revenue", async () =>
         {
             var drafts = await db.SalesDispatchOrders.CountAsync(o => o.CompanyId == cid && o.Status == DispatchOrderStatus.Draft);
-            var overdue = (await sales.ReceivableQueueAsync(ctx, today)).Count(r => r.DaysOverdue > 0);
+            var overdue = await Count(async () => (await sales.ReceivableQueueAsync(ctx, today)).Count(r => r.DaysOverdue > 0));
             return (drafts + overdue, Join((drafts, "lệnh bán hàng đang lập"), (overdue, "hóa đơn bán quá hạn thu")));
         });
         await Add("procurement", async () =>
         {
-            var queue = await acceptances.PayableQueueAsync(ctx, today);
-            var notAccepted = queue.Count(r => r.Stage == "NOT_ACCEPTED");
-            var awaiting = (await acceptances.InboxAsync(ctx)).Count(r => r.Stage == "AWAITING_ORDER");
+            var notAccepted = await Count(async () => (await acceptances.PayableQueueAsync(ctx, today)).Count(r => r.Stage == "NOT_ACCEPTED"));
+            var awaiting = await Count(async () => (await acceptances.InboxAsync(ctx)).Count(r => r.Stage == "AWAITING_ORDER"));
             var low = (await reorder.ListAsync(ctx)).Count;
             return (notAccepted + awaiting + low, Join((notAccepted, "hóa đơn mua chờ chấp nhận thanh toán"), (awaiting, "bàn giao chờ lập lệnh hoặc chứng từ chi"), (low, "vật tư dưới tồn tối thiểu")));
         });
