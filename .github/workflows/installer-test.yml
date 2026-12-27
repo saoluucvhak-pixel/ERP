@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - 'tools/package/**'
+      - 'src/Hak.Api/Hak.Api.csproj'   # gói chạy dịch vụ Windows nằm ở đây
       - 'src/Hak.Api/Program.cs'
       - 'src/Hak.Api/WindowsServiceSetup.cs'
       - 'src/Hak.Application/Security/SecretProtector.cs'

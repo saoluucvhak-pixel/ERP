@@ -5,6 +5,13 @@ updates:
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
     # Các gói EF Core / ASP.NET Core / Sqlite phải cùng phiên bản (nâng lẻ một gói gây lỗi CS1705, xem PR #116).
+    # Số bản chính phải theo .NET đang dùng (net10.0): nâng lên 11 chỉ làm cùng lúc với đổi TargetFramework, xem PR #170.
+    ignore:
+      - { dependency-name: "Microsoft.EntityFrameworkCore*", update-types: ["version-update:semver-major"] }
+      - { dependency-name: "Microsoft.Data.Sqlite*", update-types: ["version-update:semver-major"] }
+      - { dependency-name: "Microsoft.AspNetCore.*", update-types: ["version-update:semver-major"] }
+      - { dependency-name: "Microsoft.Extensions.*", update-types: ["version-update:semver-major"] }
+      - { dependency-name: "Npgsql*", update-types: ["version-update:semver-major"] }
     groups:
       microsoft-dotnet:
         patterns:
