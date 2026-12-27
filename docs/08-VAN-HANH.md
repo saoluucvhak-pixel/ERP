@@ -271,6 +271,7 @@ Mười hai mẫu Phụ lục I (thưởng, làm thêm giờ, thuê ngoài, giao
 2. **Lưu nháp** để làm tiếp sau, **Lưu và chốt** khi đã đúng. Chốt rồi thì không sửa được; ghi sai thì **Hủy** kèm lý do và lập bản mới.
 3. **In** hoặc **Xuất Excel** ở từng dòng. Bản nháp và bản đã hủy có dấu báo trên bản in.
 4. Riêng biên bản đánh giá lại TSCĐ: chốt xong thì chọn lý do, xem trước rồi **Lập chứng từ nháp**; thẻ tài sản đổi giá trị khi chứng từ được duyệt và ghi sổ. Lần đầu cần khai ba vai trò tài khoản ở Thiết lập (412, 711, 811). Làm sai thì bấm **Hủy hạch toán** trên dòng của biên bản.
+5. Hàng đại lý, ký gửi: khai ba vai trò tài khoản (157, 641, 511). Gửi hàng bằng phiếu xuất kho, đối tượng là đại lý, đối ứng 157. Cuối kỳ chốt bảng 01-BH rồi bấm **Hạch toán** để lập từng bản nháp: doanh thu, giá vốn, hoa hồng (bên giao); tiền phải trả bên giao, hoa hồng được hưởng (bên nhận). Nút **Hàng đang gửi đại lý** cho biết đại lý nào còn giữ bao nhiêu hàng.
 
 Phần chi tiết của bảng lương 01-LĐTL (hệ số, công, sản phẩm, phụ cấp, tạm ứng kỳ I) nhập ở **Tiền lương → Lương**, nút **Chi tiết 01-LĐTL** của từng bảng lương. Người lập mẫu lương cần cả quyền nhập dữ liệu và quyền xem thông tin nhạy cảm.
 

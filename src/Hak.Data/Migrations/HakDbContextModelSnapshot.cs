@@ -10677,6 +10677,122 @@ namespace Hak.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Hak.Domain.Trade.ConsignmentCost", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("date");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("item_id");
+
+                    b.Property<Guid>("PartnerId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("partner_id");
+
+                    b.Property<long>("Quantity")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("record_id");
+
+                    b.Property<long>("Value")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("value");
+
+                    b.Property<Guid>("VoucherId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("voucher_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_consignment_costs");
+
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_consignment_costs_item_id");
+
+                    b.HasIndex("PartnerId")
+                        .HasDatabaseName("ix_consignment_costs_partner_id");
+
+                    b.HasIndex("RecordId")
+                        .HasDatabaseName("ix_consignment_costs_record_id");
+
+                    b.HasIndex("VoucherId", "ItemId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_consignment_costs_voucher_id_item_id");
+
+                    b.HasIndex("CompanyId", "PartnerId", "ItemId", "Date")
+                        .HasDatabaseName("ix_consignment_costs_company_id_partner_id_item_id_date");
+
+                    b.ToTable("consignment_costs");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Trade.ConsignmentInvoice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("record_id");
+
+                    b.Property<int>("Step")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("step");
+
+                    b.HasKey("Id")
+                        .HasName("pk_consignment_invoices");
+
+                    b.HasIndex("InvoiceId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_consignment_invoices_invoice_id");
+
+                    b.HasIndex("RecordId")
+                        .HasDatabaseName("ix_consignment_invoices_record_id");
+
+                    b.HasIndex("CompanyId", "RecordId")
+                        .HasDatabaseName("ix_consignment_invoices_company_id_record_id");
+
+                    b.ToTable("consignment_invoices");
+                });
+
             modelBuilder.Entity("Hak.Domain.Trade.Contract", b =>
                 {
                     b.Property<Guid>("Id")
@@ -13921,6 +14037,54 @@ namespace Hak.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_commercial_invoice_lines_commercial_invoices_invoice_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Trade.ConsignmentCost", b =>
+                {
+                    b.HasOne("Hak.Domain.Inventory.Item", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_consignment_costs_items_item_id");
+
+                    b.HasOne("Hak.Domain.Catalog.BusinessPartner", null)
+                        .WithMany()
+                        .HasForeignKey("PartnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_consignment_costs_business_partners_partner_id");
+
+                    b.HasOne("Hak.Domain.Forms.FormRecord", null)
+                        .WithMany()
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_consignment_costs_form_records_record_id");
+
+                    b.HasOne("Hak.Domain.Vouchers.Voucher", null)
+                        .WithMany()
+                        .HasForeignKey("VoucherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_consignment_costs_vouchers_voucher_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Trade.ConsignmentInvoice", b =>
+                {
+                    b.HasOne("Hak.Domain.Trade.CommercialInvoice", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_consignment_invoices_commercial_invoices_invoice_id");
+
+                    b.HasOne("Hak.Domain.Forms.FormRecord", null)
+                        .WithMany()
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_consignment_invoices_form_records_record_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Trade.Contract", b =>
