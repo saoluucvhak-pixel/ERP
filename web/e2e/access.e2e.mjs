@@ -226,8 +226,11 @@ test('Truy cập từ xa: chưa đủ điều kiện thì không mở ra interne
   }
   let { page, box } = await enter()
   await visible(page, '[data-section=remote] p:has-text("Chỉ máy này")')
+  await visible(page, '[data-section=remote] p:has-text("Theo phiên người dùng")')
+  assert.equal(await box.getByRole('note').count(), 0, 'chưa mở ra internet thì không nhắc')
   await box.getByRole('button', { name: 'Thay đổi' }).click()
   await box.getByRole('radio', { name: /^Internet/ }).click()
+  await visible(page, '[data-section=remote] [role=note]:has-text("dịch vụ Windows")')
   await visible(page, '[data-section=remote] li[data-ok=false]:has-text("mã xác thực")')
   assert.ok(await box.getByRole('button', { name: 'Lưu', exact: true }).isDisabled())
   await box.getByLabel('Tên miền hoặc IP tĩnh').fill('khong-co.example.invalid'); await box.getByLabel('Cổng').fill(String(lan))
@@ -251,4 +254,28 @@ test('Truy cập từ xa: chưa đủ điều kiện thì không mở ra interne
   ;({ page, box } = await enter())
   await visible(page, '[data-section=remote] p:has-text("Mạng nội bộ")')
   assert.equal(await box.locator('.msg.error').count(), 0)
+})
+
+test('Đang chạy như dịch vụ Windows: màn nói rõ, không nhắc cài, lưu xong báo tự khởi động lại', { timeout: 120000 }, async t => {
+  const { openTab } = await freshApi(t)
+  const PW = 'Mat-khau-quan-tri-1'
+  await fetch(base + '/api/setup/bootstrap', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userName: 'admin', fullName: 'Quản trị', password: PW }) })
+  const page = await openTab('')
+  // Máy thử không phải Windows: chỉ đổi phần trả lời cho biết cách chạy; dịch vụ thật kiểm ở workflow installer-test.
+  const now = { mode: 'Internet', address: '203.0.113.9', port: 443, certificate: 'LetsEncrypt', email: null }
+  const info = { settings: now, url: 'https://203.0.113.9', listening: true, problem: null, httpPort: 80, windows: true, runMode: 'WindowsService', machine: 'MAYCHU', addresses: ['192.168.1.5'],
+    certificate: { names: ['203.0.113.9'], issuer: 'Thử', until: '2027-02-01', problem: null }, certificateError: null, requesting: false, checks: [] }
+  await page.route('**/api/admin/remote-access', r => r.fulfill({ json: r.request().method() === 'POST' ? { url: null, restarts: true } : info }))
+  await fill(page, 'Tên đăng nhập', 'admin'); await fill(page, 'Mật khẩu', PW)
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
+  await page.getByRole('button', { name: 'Quản trị hệ thống' }).click()
+  const box = page.locator('[data-section=remote]')
+  await visible(page, '[data-section=remote] p:has-text("Dịch vụ Windows, tự chạy khi bật máy")')
+  assert.equal(await box.getByRole('note').count(), 0)
+  await box.getByRole('button', { name: 'Thay đổi' }).click()
+  await box.getByRole('radio', { name: /^Chỉ máy này/ }).click()
+  await box.getByRole('button', { name: 'Lưu', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Lưu và khởi động lại' }).click()
+  await visible(page, '[data-section=remote] .msg.ok:has-text("đang tự khởi động lại")')
+  assert.equal(await box.getByRole('button', { name: 'Tải lại trang' }).count(), 1)
 })

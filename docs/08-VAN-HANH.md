@@ -20,6 +20,8 @@ Tạo gói (máy phát triển): `.\tools\package\package.ps1` → thư mục `a
 - `Chay HAK.cmd` — môi trường Production, cổng 5080;
 - `Chay HAK - thu nghiem.cmd` — môi trường Test, cổng 5081, CSDL riêng;
 - `Khoi phuc mat khau quan tri.cmd`;
+- `Cai dich vu Windows.cmd`, `Go dich vu Windows.cmd` — chạy như dịch vụ (mục 4a);
+- `Doi ket noi PostgreSQL.cmd` — sửa kết nối khi phần mềm không mở được (mục 4);
 - `DOC-TRUOC.txt`;
 - `SHA256SUMS.txt`.
 
@@ -128,6 +130,15 @@ CREATE DATABASE hak OWNER hak_app ENCODING 'UTF8';
 
 Chuyển về SQLite làm ở cùng chỗ; các máy khác phải tắt phần mềm trước. Lựa chọn nằm ở `database.json` trong thư mục dữ liệu, đi cùng `secret.key`; mất `secret.key` thì không mở được mật khẩu PostgreSQL trong tệp này. Máy đã đặt `Hak__Provider` hoặc `Hak__DatabasePath` thì theo biến đó.
 
+### Đổi mật khẩu, địa chỉ của PostgreSQL đang dùng
+1. Đổi trên máy chủ PostgreSQL trước: `ALTER ROLE hak_app PASSWORD '<mật khẩu mới>';`
+2. Làm ngay sau đó: Quản trị → **Nơi lưu dữ liệu** → **Đổi mật khẩu, thông tin kết nối** → nhập mật khẩu mới → **Thử kết nối** → **Lưu kết nối**. Kết nối đang mở chỉ giữ được vài phút sau khi mật khẩu trên máy chủ đổi.
+3. Phần mềm khởi động lại. Các máy khác dùng chung dữ liệu cũng phải đổi ở từng máy.
+
+- **Để quá lâu, phần mềm không mở được nữa:** chạy *WATER ERP - Doi ket noi PostgreSQL* trong Start Menu (`Doi ket noi PostgreSQL.cmd`) tại máy đó.
+- Phần mềm chỉ nhận đúng dữ liệu của bản cài này; cơ sở dữ liệu trống hoặc của bản cài khác bị từ chối. Bản khôi phục từ sao lưu (`_restored_`) nhận được nhưng phải xác nhận, vì số liệu nhập sau lần sao lưu đó sẽ không còn thấy.
+- Máy khai bằng biến môi trường (`Hak__Provider`, `ConnectionStrings__Hak`) thì sửa ở biến đó, màn này chỉ hiện.
+
 ### Thêm máy thứ hai trở đi
 1. Ở máy đầu, nếu cần xem ảnh trên mọi máy: tạo một thư mục chia sẻ trống, rồi Quản trị → Nơi lưu dữ liệu → Tệp đính kèm → **Đổi thư mục**.
 2. Cài cùng phiên bản trên máy mới. Lần mở đầu chọn **Nối tới dữ liệu chung**, nhập thông tin PostgreSQL, chọn tệp `secret.key` chép từ thư mục dữ liệu của máy đầu và thư mục tệp đính kèm dùng chung.
@@ -142,6 +153,23 @@ setx Hak__Environment Production
 ```
 
 API trên máy trạm chỉ nghe `127.0.0.1`. Không mở cổng API ra mạng.
+
+## 4a. Máy chủ của công ty: chạy như dịch vụ Windows
+
+Dùng khi máy khác truy cập vào máy này, nhất là khi mở ra internet: máy khởi động lại mà chưa ai đăng nhập Windows thì phần mềm vẫn chạy.
+
+**Cài:** chọn *Dịch vụ Windows* ở trang chọn việc của bộ cài, hoặc sau này đóng phần mềm rồi mở *WATER ERP - Cai dich vu Windows* trong Start Menu. Windows hỏi quyền quản trị một lần. **Gỡ:** *WATER ERP - Go dich vu Windows*; dữ liệu giữ nguyên, trở lại mở bằng biểu tượng.
+
+- Dịch vụ tên `HakErp`, chạy bằng tài khoản riêng ít quyền `NT SERVICE\HakErp`, không phải tài khoản quản trị. Lúc cài, tài khoản này được cấp quyền trên thư mục dữ liệu và tệp khóa.
+- Dùng cùng dữ liệu với biểu tượng. Đường dẫn dữ liệu ghi sẵn trong dịch vụ, nên muốn đổi thư mục dữ liệu thì gỡ dịch vụ, chạy `Doi thu muc du lieu.cmd`, rồi cài lại dịch vụ.
+- Bấm biểu tượng khi dịch vụ đang chạy chỉ mở trình duyệt. Dịch vụ đang dừng thì biểu tượng mở lại dịch vụ, không chạy bản thứ hai.
+- Phần mềm hỏng giữa chừng, hoặc PostgreSQL chưa lên khi bật máy: Windows tự mở lại sau 5 giây, 15 giây, rồi mỗi phút. Lý do nằm ở Event Viewer → Windows Logs → Application.
+- Lưu thiết lập cần khởi động lại (truy cập từ xa, nơi lưu dữ liệu) thì dịch vụ tự khởi động lại, đợi khoảng nửa phút rồi tải lại trang.
+- **Thư mục mạng** (`\\MAYCHU\...` cho tệp đính kèm, bản sao lưu): cấp quyền đọc, ghi cho **tài khoản máy** `TENMIEN\TENMAY$` ở máy chia sẻ. Máy không vào miền (workgroup) thường không dùng được cách này; để thư mục đó ngay trên máy chủ. Ổ mạng gắn chữ cái (`Z:`) dịch vụ không thấy.
+- Thiết lập bằng `setx` của riêng một người dùng (`Hak__...`, `HAK_BACKUP_PASSPHRASE`) dịch vụ không đọc được: phần cài sẽ báo tên biến và dừng. Đặt lại trong phần mềm ở Quản trị.
+- Bộ thử nghiệm (cổng 5081) vẫn mở bằng biểu tượng riêng, không chạy như dịch vụ.
+
+Xem đang chạy cách nào: Quản trị → Truy cập từ xa, dòng *Cách chạy*.
 
 ## 5. Sao lưu và khôi phục
 
@@ -194,7 +222,7 @@ Sao lưu, kiểm tra, khôi phục và lịch tự động dùng chung màn hìn
 3. Máy chủ PostgreSQL còn trống ít nhất bằng dung lượng CSDL đang dùng, vì mỗi lần kiểm tra dựng lại toàn bộ dữ liệu vào `<tên CSDL>_verify_…` rồi xóa.
 4. **Chỉ bật lịch trên một máy**, nên là máy chủ. Ảnh đính kèm được sao lưu từ thư mục `attachments` của máy đó; ảnh nằm ở máy trạm khác thì màn hình báo số tệp thiếu. Muốn đủ, đặt `Hak:AttachmentsPath` của mọi máy vào cùng một thư mục mạng.
 
-**Khôi phục** tạo CSDL mới `<tên CSDL>_restored_<giờ>`, không ghi đè CSDL đang dùng: dừng phần mềm trên mọi máy → đổi `Database=` trong `ConnectionStrings__Hak` → khởi động → kiểm tra số liệu → giữ CSDL cũ đến khi xác nhận. Các CSDL `_restored_` không tự xóa.
+**Khôi phục** tạo CSDL mới `<tên CSDL>_restored_<giờ>`, không ghi đè CSDL đang dùng: mọi người thoát phần mềm → đổi tên cơ sở dữ liệu ở Quản trị → Nơi lưu dữ liệu → Đổi mật khẩu, thông tin kết nối (máy khai bằng biến môi trường thì đổi `Database=` trong `ConnectionStrings__Hak`), làm ở từng máy → khởi động → kiểm tra số liệu → giữ CSDL cũ đến khi xác nhận. Các CSDL `_restored_` không tự xóa.
 
 ## 6. Nâng cấp phiên bản
 
@@ -225,6 +253,8 @@ Phiên bản trước bản sửa SEC-01 lưu vào bảng `idempotency_records` 
 |---|---|
 | API không khởi động: cổng đang dùng | Phiên bản khác đang chạy — tắt `Hak.Api.exe` cũ hoặc đổi `--urls` |
 | `Hak:Provider=PostgreSQL cần chuỗi kết nối…` | Chưa đặt biến `ConnectionStrings__Hak` cho đúng tài khoản Windows |
+| Không mở được PostgreSQL: máy chủ từ chối tài khoản hoặc mật khẩu | Mật khẩu PostgreSQL đã đổi: chạy `Doi ket noi PostgreSQL.cmd` trên máy đó (mục 4) |
+| Dịch vụ HakErp không trả lời | Event Viewer → Windows Logs → Application, nguồn HakErp hoặc .NET Runtime (mục 4a) |
 | `CONCURRENCY_CONFLICT` | Người khác vừa sửa cùng dữ liệu — tải lại rồi làm lại |
 | `LEDGER_IMMUTABLE` | Cố sửa dữ liệu đã ghi sổ — dùng đảo/điều chỉnh |
 | `RULE_ROLE_UNMAPPED` | Thiếu ánh xạ vai trò TK — Thiết lập → Vai trò tài khoản |

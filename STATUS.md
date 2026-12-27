@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Đổi kết nối PostgreSQL trên giao diện, chạy như dịch vụ Windows — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — Quản trị → Nơi lưu dữ liệu đổi được mật khẩu, địa chỉ PostgreSQL, chỉ nhận đúng dữ liệu đang dùng; có tệp sửa tại máy khi phần mềm không mở được. Bộ cài thêm lựa chọn chạy như dịch vụ Windows. Không migration. Chưa thử khởi động lại máy thật và IP tĩnh thật.
+
+Chi tiết: `docs/audit/2026-12-27-connection-and-windows-service.md`.
+
 ## Rà soát toàn bộ trước phát hành — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — công ty mới chưa khai tài khoản vẫn xem được việc chờ và kế hoạch tiền; ngày sai năm báo rõ lý do; ô vừa gõ không bị xóa khi dữ liệu về muộn; bảng trống và thông báo lỗi dễ đọc hơn. Không migration.

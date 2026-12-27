@@ -4,10 +4,11 @@ import { askConfirm } from './ask'
 import { ErrorBox } from './common'
 import { useAction } from './hooks'
 import { formatDate } from './money'
-import { base64, firewallCommand, portsToOpen, remoteBody, remoteForm, remoteMissing, resolvedText, withMode, type CertificateKind, type RemoteForm, type RemoteMode, type RemoteSettings } from './remote'
+import { base64, firewallCommand, needsService, portsToOpen, remoteBody, remoteForm, remoteMissing, resolvedText, runModeText, withMode, type CertificateKind, type RemoteForm, type RemoteMode, type RemoteSettings, type RunMode } from './remote'
+import { Restarting } from './Restarting'
 
 interface Info {
-  settings: RemoteSettings; url: string | null; listening: boolean; problem: string | null; httpPort: number; windows: boolean; machine: string; addresses: string[]
+  settings: RemoteSettings; url: string | null; listening: boolean; problem: string | null; httpPort: number; windows: boolean; runMode: RunMode; machine: string; addresses: string[]
   certificate: { names: string[]; issuer: string; until: string; problem: string | null } | null; certificateError: string | null; requesting: boolean
   checks: { code: string; ok: boolean; text: string; fix: string | null }[]
 }
@@ -25,7 +26,7 @@ export function RemoteAccess() {
   const [info, setInfo] = useState<Info | null>(null)
   const [form, setForm] = useState<RemoteForm | null>(null)
   const [check, setCheck] = useState<{ resolved: string[]; busyPorts: number[] } | null>(null)
-  const [saved, setSaved] = useState<{ url: string | null } | null>(null)
+  const [saved, setSaved] = useState<{ url: string | null; restarts: boolean } | null>(null)
   const [file, setFile] = useState<{ certificate?: File; privateKey?: File; password: string }>({ password: '' })
   const [done, setDone] = useState('')
   const { busy, error, run } = useAction()
@@ -40,7 +41,7 @@ export function RemoteAccess() {
     if (!form) return
     const plain = form.mode === 'Lan' && form.certificate === 'None'
     if (!await askConfirm(form.mode === 'Machine' ? 'Chỉ mở trên máy này' : form.mode === 'Lan' ? 'Mở cho mạng nội bộ' : 'Mở ra internet',
-      `${plain ? 'Không có HTTPS: người cùng mạng có công cụ nghe lén thì đọc được mật khẩu và số liệu. Chỉ dùng trong mạng của công ty, không dùng Wi-Fi chung với khách.\n' : ''}Lưu xong phần mềm tắt; mở lại bằng biểu tượng thì lựa chọn mới có hiệu lực. Người đang làm việc phải đăng nhập lại.`, 'Lưu và tắt phần mềm')) return
+      `${plain ? 'Không có HTTPS: người cùng mạng có công cụ nghe lén thì đọc được mật khẩu và số liệu. Chỉ dùng trong mạng của công ty, không dùng Wi-Fi chung với khách.\n' : ''}${info?.runMode === 'WindowsService' ? 'Lưu xong dịch vụ tự khởi động lại để dùng lựa chọn mới.' : 'Lưu xong phần mềm tắt; mở lại bằng biểu tượng thì lựa chọn mới có hiệu lực.'} Người đang làm việc phải đăng nhập lại.`, info?.runMode === 'WindowsService' ? 'Lưu và khởi động lại' : 'Lưu và tắt phần mềm')) return
     run(async () => setSaved(await post('/admin/remote-access', remoteBody(form, plain))))
   }
   const upload = () => run(async () => {
@@ -51,7 +52,7 @@ export function RemoteAccess() {
 
   if (saved) return <section className="panel" data-section="remote">
     <h3>Truy cập từ xa</h3>
-    <div className="msg ok">Đã lưu. <strong>Phần mềm đang tắt: mở lại bằng biểu tượng để làm tiếp.</strong>{saved.url && <> Sau đó máy khác vào bằng <b>{saved.url}</b>.</>}</div>
+    <div className="msg ok">Đã lưu. <Restarting restarts={saved.restarts} />{saved.url && <> Sau đó máy khác vào bằng <b>{saved.url}</b>.</>}</div>
   </section>
 
   const missing = form && remoteMissing(form)
@@ -64,6 +65,8 @@ export function RemoteAccess() {
     {info && s && <>
       <p>Đang mở cho: <b>{MODES.find(m => m.mode === s.mode)!.title}</b>
         {s.mode !== 'Machine' && info.listening && <span className="muted"> · {info.url ?? info.addresses.map(a => `http://${a}:${s.port}`).join(' hoặc ')}</span>}</p>
+      <p>Cách chạy: <b>{runModeText(info.runMode)}</b></p>
+      {needsService(form?.mode ?? s.mode, info.runMode) && <div className="msg" role="note">Máy khởi động lại (mất điện, cập nhật Windows) mà chưa ai đăng nhập và mở phần mềm thì từ xa không vào được. Nên chạy như dịch vụ Windows: đóng phần mềm, rồi mở <b>Cai dich vu Windows</b> trong Start Menu của máy này.</div>}
       {info.problem && <div className="msg error" role="alert">{info.problem}</div>}
       {s.certificate !== 'None' && (info.certificate
         ? <p>Chứng chỉ: {info.certificate.names.join(', ')} <span className="muted">do {info.certificate.issuer} cấp, dùng đến {formatDate(info.certificate.until)}{s.certificate === 'LetsEncrypt' ? ', tự gia hạn' : ''}</span></p>

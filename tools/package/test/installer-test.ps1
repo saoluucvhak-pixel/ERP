@@ -2,7 +2,7 @@
 # gỡ và cài lại chương trình, tạo tài khoản Windows, xóa thư mục dữ liệu thử.
 #   pwsh tools/package/test/installer-test.ps1 -Scenario fresh   -New HAK-Setup.exe
 #   pwsh tools/package/test/installer-test.ps1 -Scenario upgrade -New HAK-Setup.exe -Old HAK-Setup-cu.exe
-param([Parameter(Mandatory)][ValidateSet("fresh", "upgrade")][string]$Scenario, [Parameter(Mandatory)][string]$New, [string]$Old, [string]$Out = "installer-test-out")
+param([Parameter(Mandatory)][ValidateSet("fresh", "upgrade", "service")][string]$Scenario, [Parameter(Mandatory)][string]$New, [string]$Old, [string]$Out = "installer-test-out")
 
 $ErrorActionPreference = "Stop"
 if ($env:GITHUB_ACTIONS -ne "true") { throw "Chỉ chạy trên máy dùng một lần của GitHub Actions." }
@@ -59,6 +59,12 @@ function Shot([string]$Name) {
     } catch { Write-Host "Không chụp được màn hình: $($_.Exception.Message)" }
 }
 function Assert($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+# Biểu tượng gọi "HAK.exe --direct-ticket" trong một, hai giây rồi thoát: đợi nó xong mới đếm. Bản thứ hai thật thì không tự thoát.
+function OnlyOne([int]$Seconds = 15) {
+    $end = (Get-Date).AddSeconds($Seconds)
+    do { $all = @(Get-CimInstance Win32_Process -Filter "Name='HAK.exe'"); if ($all.Count -eq 1) { return }; Start-Sleep 1 } while ((Get-Date) -lt $end)
+    throw "Có $($all.Count) tiến trình HAK: $(($all | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }) -join " || ")"
+}
 function Probe { & python $probe @args; if ($LASTEXITCODE) { throw "hak_probe $($args[0]) không đạt (xem chi tiết ở trên)" } }
 function Up([string]$Url) { try { (Invoke-RestMethod "$Url/api/setup/status" -TimeoutSec 3 -NoProxy).environment } catch { $null } }
 function WaitUp([string]$Url, [int]$Seconds = 120) {
@@ -96,8 +102,8 @@ function Drive([string]$Exe, [string]$DataDir, [string]$Name, [int]$Seconds = 30
     throw "$Name không xong sau $Seconds giây; trang cuối: $last"
 }
 # Chạy ngầm; quá giờ nghĩa là có hộp thoại chờ bấm mà không ai thấy.
-function Silent([string]$Exe, [int]$Seconds = 240) {
-    $process = Start-Process $Exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$(Join-Path $Out "$Scenario-$([IO.Path]::GetFileNameWithoutExtension($Exe))-$(Get-Random).log")`"" -PassThru
+function Silent([string]$Exe, [int]$Seconds = 240, [string[]]$More = @()) {
+    $process = Start-Process $Exe -ArgumentList (@("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$(Join-Path $Out "$Scenario-$([IO.Path]::GetFileNameWithoutExtension($Exe))-$(Get-Random).log")`"") + $More) -PassThru
     for ($i = 0; $i -lt $Seconds; $i++) {
         if ($process.HasExited -and -not (Get-Process "_unins*", "_iu*" -ErrorAction SilentlyContinue)) { Assert ($process.ExitCode -eq 0) "$Exe trả mã $($process.ExitCode)"; return }
         Start-Sleep 1
@@ -233,6 +239,99 @@ if ($Scenario -eq "fresh") {
         StopHak
     }
 }
+elseif ($Scenario -eq "service") {
+    $data = "C:\Dữ liệu HAK\Sổ sách"
+    function Service { Get-CimInstance Win32_Service -Filter "Name='HakErp'" }
+    function WaitNew([int]$OldId, [int]$Seconds = 120) {
+        $end = (Get-Date).AddSeconds($Seconds)
+        while ((Get-Date) -lt $end) { $id = (Service).ProcessId; if ($id -and $id -ne $OldId -and (Up $live)) { return $id }; Start-Sleep 1 }
+        throw "Dịch vụ không tự chạy lại sau $Seconds giây; trạng thái: $((Service).State)"
+    }
+    function Admin {
+        $pw = (Get-Content "$Out\live.json" -Raw | ConvertFrom-Json).passwords.admin
+        $token = (Invoke-RestMethod "$live/api/auth/login" -Method Post -ContentType "application/json" -Body (@{ userName = "admin"; password = $pw } | ConvertTo-Json) -NoProxy).token
+        @{ Authorization = "Bearer $token" }
+    }
+    # Ổ C: mặc định cho mọi tài khoản đọc thư mục mới: bỏ thừa hưởng để thấy đúng quyền do phần mềm cấp, như dữ liệu nằm trong hồ sơ người dùng.
+    function OnlyMe([string]$Folder) { New-Item -ItemType Directory -Force $Folder | Out-Null; icacls $Folder /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null }
+    Step "Cài mới, chọn chạy như dịch vụ Windows: dịch vụ tự lập sổ ở đúng thư mục đã chọn" {
+        OnlyMe $data
+        New-Item -ItemType Directory -Force $hakHome | Out-Null
+        [IO.File]::WriteAllText($location, "$data`r`n")
+        Silent $New 300 @("/TASKS=service")
+        $s = Service
+        Assert $s "Chưa có dịch vụ: $((Get-ChildItem $Out -Filter '*.log' | Get-Content | Select-String 'service-install' -Context 0,4) -join ' / ')"
+        Write-Host "$($s.StartName) $($s.StartMode) $($s.State) $($s.PathName)"
+        Assert ($s.StartMode -eq "Auto" -and $s.StartName -eq "NT SERVICE\HakErp") "Sai cách chạy: $($s.StartMode), $($s.StartName)"
+        Assert ((WaitUp $live) -eq "Production") "Sai môi trường"
+        Assert ((Get-Process -Id (Service).ProcessId).SessionId -eq 0) "Không chạy ở phiên dịch vụ"
+        Assert (Test-Path -LiteralPath "$data\Production\hak.db") "Dữ liệu không nằm trong $data"
+        Assert (-not (Get-ChildItem "C:\Windows\ServiceProfiles" -Recurse -Filter hak.db -ErrorAction SilentlyContinue)) "Dịch vụ lập sổ ở hồ sơ của tài khoản dịch vụ"
+    }
+    if (-not (Service)) { throw "Không có dịch vụ, các bước sau không có nghĩa." }
+    Step "Nhập liệu, ghi sổ, ảnh đính kèm, sao lưu khi chạy như dịch vụ" { Probe seed --url $live --state "$Out\live.json"; Probe check --url $live --state "$Out\live.json"; Probe backup --url $live --state "$Out\live.json" }
+    Step "Màn Quản trị báo đang chạy như dịch vụ" { $r = Invoke-RestMethod "$live/api/admin/remote-access" -Headers (Admin) -NoProxy; Assert ($r.runMode -eq "WindowsService") "runMode = $($r.runMode)" }
+    Step "Bấm biểu tượng khi dịch vụ đang chạy: không mở bản thứ hai" {
+        StartHak; Start-Sleep 5; OnlyOne
+        $env:Hak__DataRoot = $data
+        try { $text = & (Join-Path $app "HAK.exe") --urls http://127.0.0.1:5099 2>&1 | Out-String } finally { Remove-Item Env:Hak__DataRoot }
+        Assert ($LASTEXITCODE -eq 4 -and $text -match "dịch vụ Windows") "Chạy tay phải bị từ chối: mã $LASTEXITCODE, $text"
+    }
+    Step "Dịch vụ dừng, bấm biểu tượng thì dịch vụ chạy lại chứ không mở cửa sổ" {
+        sc.exe stop HakErp | Out-Null; (Get-Service HakErp).WaitForStatus("Stopped", "00:01:00")
+        StartHak; Assert ((Service).State -eq "Running") "Dịch vụ không chạy"; OnlyOne
+    }
+    Step "Phần mềm bị tắt đột ngột: Windows tự mở lại" { $old = (Service).ProcessId; Stop-Process -Id $old -Force; WaitNew $old | Out-Null; Probe check --url $live --state "$Out\live.json" --write }
+    Step "Chứng chỉ HTTPS mã hóa dùng được dưới tài khoản dịch vụ; lưu thiết lập xong dịch vụ tự khởi động lại" {
+        $c = New-SelfSignedCertificate -DnsName "erp.thu.vn" -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy Exportable
+        Export-PfxCertificate $c "$Out\thu.pfx" -Password (ConvertTo-SecureString "Thu-2026" -AsPlainText -Force) | Out-Null
+        $h = Admin
+        Invoke-RestMethod "$live/api/admin/remote-access/certificate" -Method Post -Headers $h -ContentType "application/json" -Body (@{ certificate = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$Out\thu.pfx")); password = "Thu-2026" } | ConvertTo-Json) -NoProxy | Out-Null
+        Remove-Item "$Out\thu.pfx"
+        $old = (Service).ProcessId
+        $r = Invoke-RestMethod "$live/api/admin/remote-access" -Method Post -Headers $h -ContentType "application/json" -Body (@{ mode = "Lan"; address = "erp.thu.vn"; port = 8443; certificate = "File" } | ConvertTo-Json) -NoProxy
+        Assert $r.restarts "Máy chủ không báo sẽ tự khởi động lại"
+        WaitNew $old | Out-Null
+        $status = curl.exe -s -k --noproxy "*" --resolve erp.thu.vn:8443:127.0.0.1 https://erp.thu.vn:8443/api/setup/status
+        Assert ($status -match "Production") "HTTPS không trả lời: $status"
+        $h = Admin; $old = (Service).ProcessId
+        Invoke-RestMethod "$live/api/admin/remote-access" -Method Post -Headers $h -ContentType "application/json" -Body '{"mode":"Machine"}' -NoProxy | Out-Null
+        WaitNew $old | Out-Null
+    }
+    Step "PostgreSQL chưa lên lúc bật máy: dịch vụ thử lại, không mở nhầm sổ SQLite; có lại thì tự chạy" {
+        $file = "$data\Production\database.json"
+        sc.exe stop HakErp | Out-Null; (Get-Service HakErp).WaitForStatus("Stopped", "00:01:00")
+        [IO.File]::WriteAllText($file, '{"Provider":"PostgreSQL","Host":"127.0.0.1","Port":59999,"Database":"hak","UserName":"x"}')
+        sc.exe start HakErp | Out-Null; Start-Sleep 25
+        Assert (-not (Up $live)) "Phần mềm mở ra dù không có PostgreSQL"
+        $log = Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddMinutes(-3) } | Where-Object Message -match "PostgreSQL 127.0.0.1:59999"
+        Assert $log "Event Viewer không có lý do"
+        Remove-Item $file
+        WaitNew 0 150 | Out-Null; Probe check --url $live --state "$Out\live.json"
+    }
+    Step "Đổi thư mục dữ liệu bị từ chối khi còn dịch vụ" { $was = Get-Content $location -Raw; TypeInto "Doi thu muc du lieu.cmd" @(""); Assert ((Get-Content $location -Raw) -eq $was) "Đã đổi thư mục" }
+    Step "Cài đè khi dịch vụ đang chạy: dịch vụ chạy lại bản mới, dữ liệu nguyên" { $old = (Service).ProcessId; Silent $New; WaitNew $old | Out-Null; CheckProgram; Probe check --url $live --state "$Out\live.json" --write }
+    Step "Gỡ dịch vụ: mở bằng biểu tượng đọc được đúng sổ, khóa và ảnh do dịch vụ ghi" {
+        & (Join-Path $app "HAK.exe") --service-remove | Write-Host
+        Assert ($LASTEXITCODE -eq 0 -and -not (Service)) "Dịch vụ chưa gỡ"
+        StartHak; Assert ((Get-Process HAK).SessionId -ne 0) "Vẫn chạy ở phiên dịch vụ"
+        Probe check --url $live --state "$Out\live.json" --write
+    }
+    Step "Đang mở bằng cửa sổ thì không cài dịch vụ chồng lên" {
+        $env:Hak__DataRoot = $data
+        try { $text = & (Join-Path $app "HAK.exe") --service-install 2>&1 | Out-String } finally { Remove-Item Env:Hak__DataRoot }
+        Assert ($LASTEXITCODE -ne 0 -and $text -match "Đóng cửa sổ" -and -not (Service)) "Phải từ chối: $text"
+    }
+    Step "Sổ đã dùng bằng biểu tượng, nay cài dịch vụ bằng tệp .cmd: cùng dữ liệu" {
+        StopHak; TypeInto "Cai dich vu Windows.cmd" @("", "")
+        Assert (Service) "Chưa có dịch vụ"; WaitUp $live | Out-Null; Probe check --url $live --state "$Out\live.json" --write
+    }
+    Step "Gỡ chương trình khi đang là dịch vụ: gỡ cả dịch vụ, dữ liệu còn" {
+        Silent (Join-Path $app "unins000.exe") 120
+        Assert (-not (Service)) "Dịch vụ còn sót"; Assert (-not (Test-Path (Join-Path $app "HAK.exe"))) "HAK.exe vẫn còn"
+        Assert (Test-Path -LiteralPath "$data\Production\hak.db") "Mất hak.db"
+    }
+}
 else {
     Assert $Old "Cần -Old"
     $data = $hakHome
@@ -266,6 +365,7 @@ else {
         Silent $New; StopHak; StartHak; Probe check --url $live --state "$Out\live.json"
     }
 }
+if ($Scenario -eq "service" -and (Get-Service HakErp -ErrorAction SilentlyContinue)) { sc.exe stop HakErp | Out-Null }
 StopHak
 Get-ChildItem $Out -Filter *.json | Remove-Item      # có mật khẩu thử; không đưa lên artifact
 Write-Host "$($script:passed) bước đạt, $($script:failed.Count) bước không đạt."

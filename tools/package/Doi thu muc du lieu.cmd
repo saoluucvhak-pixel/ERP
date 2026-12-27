@@ -8,6 +8,8 @@ set "LOC=%LOCALAPPDATA%\HAK\data-location.txt"
 set "OLD=%LOCALAPPDATA%\HAK"
 if exist "%LOC%" set /p OLD=<"%LOC%"
 echo Thu muc du lieu hien tai: %OLD%
+rem Dich vu ghi san duong dan du lieu luc cai: doi o day ma khong cai lai thi dich vu va bieu tuong mo hai so khac nhau.
+sc query HakErp >nul 2>nul && (echo ERP dang cai dang dich vu Windows. Chay "Go dich vu Windows.cmd", doi thu muc, roi chay "Cai dich vu Windows.cmd". Khong doi gi. & pause & exit /b 1)
 rem Chep luc HAK dang ghi co the ra ban CSDL hong.
 tasklist /fi "imagename eq HAK.exe" | find /i "HAK.exe" >nul && (echo ERP dang chay. Dong cua so "WATER ACCOUNTING OFFLINE ERP" tren thanh tac vu roi chay lai tep nay. Khong doi gi. & pause & exit /b 1)
 set "NEW="

@@ -19,4 +19,4 @@ nơi nhận đã có dữ liệu hoặc là của phần mềm khác; đang mở
 
 ## Chưa làm
 - Chưa đo thời gian chuyển với dữ liệu lớn và chưa chạy trên dữ liệu thật.
-- Đổi mật khẩu PostgreSQL sau khi đã nối: chưa có màn sửa; phải khai bằng biến môi trường (docs/08 mục 4).
+- Đổi mật khẩu PostgreSQL sau khi đã nối: đã làm, xem `2026-12-27-connection-and-windows-service.md`.

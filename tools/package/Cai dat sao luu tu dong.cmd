@@ -4,6 +4,8 @@ rem Hoi: mat khau sao luu (>= 12 ky tu), gio sao luu, thu muc chep them ra NGOAI
 rem Luu vao bien moi truong CUA TAI KHOAN WINDOWS NAY (setx). Mat khau sao luu: cat rieng, mat la mat ban sao luu.
 rem Cach nen dung: HAK > Quan tri > Sao luu > Cai dat sao luu tu dong. Neu da luu o do thi cac gia tri dat bang tep nay KHONG con tac dung.
 setlocal
+rem Bien dat bang setx chi tai khoan Windows nay doc duoc, dich vu khong thay.
+sc query HakErp >nul 2>nul && (echo ERP dang cai dang dich vu Windows. Cai sao luu trong phan mem: Quan tri, Sao luu, Cai dat sao luu tu dong. Khong doi gi. & pause & exit /b 1)
 echo.
 echo === CAI DAT SAO LUU TU DONG HAK ===
 set "PASS="

@@ -65,6 +65,21 @@ test('Quản trị tự chọn PostgreSQL: phải thử kết nối trước; ch
   page = await enter(); await visible(page, `[data-section=database] >> text=${database}`)
   assert.equal(await page.getByRole('button', { name: 'Chuyển về SQLite trên máy này' }).count(), 1)
   if (process.env.E2E_OUT) await page.locator('[data-section=database]').screenshot({ path: `${process.env.E2E_OUT}/csdl-pg.png` })
+
+  // Đổi thông tin kết nối: sai mật khẩu thì không lưu; đúng thì lưu, tự tắt, mở lại vẫn là dữ liệu đó.
+  await page.getByRole('button', { name: 'Đổi mật khẩu, thông tin kết nối' }).click()
+  const connection = page.locator('[data-section=database-connection]'), save = connection.getByRole('button', { name: 'Lưu kết nối' }), tryIt = connection.getByRole('button', { name: 'Thử kết nối' })
+  assert.equal(await connection.getByLabel('Cơ sở dữ liệu').inputValue(), database); assert.equal(await connection.getByLabel('Mật khẩu PostgreSQL').inputValue(), '')
+  assert.ok(await tryIt.isDisabled() && await save.isDisabled())
+  await connection.getByLabel('Mật khẩu PostgreSQL').fill('sai-mat-khau'); await tryIt.click()
+  await visible(page, '[data-section=database-connection] >> text=sai tài khoản hoặc mật khẩu'); assert.ok(await save.isDisabled())
+  await connection.getByLabel('Mật khẩu PostgreSQL').fill(password); await connection.getByLabel('Máy chủ PostgreSQL').fill(host === 'localhost' ? '127.0.0.1' : 'localhost'); await tryIt.click()
+  await visible(page, 'text=đúng dữ liệu đang dùng')
+  if (process.env.E2E_OUT) await page.locator('[data-section=database]').screenshot({ path: `${process.env.E2E_OUT}/doi-ket-noi.png` })
+  await save.click(); await page.getByRole('dialog').getByRole('button', { name: 'Lưu và khởi động lại' }).click()
+  await visible(page, '[data-section=database] >> text=Đã lưu kết nối tới'); await run.gone; await page.close()
+  run = await start(dir)
+  page = await enter(); await visible(page, `[data-section=database] >> text=${database}`)
   await page.close(); run.api.kill(); await run.gone
 
   // Máy thứ hai vừa cài: nối vào cùng dữ liệu bằng khóa của máy một, mở lại thì đăng nhập được ngay.
