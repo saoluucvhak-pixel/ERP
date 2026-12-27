@@ -11,7 +11,7 @@ interface Task {
 
 /** Nguồn dữ liệu của việc (màn hình sở hữu chứng từ), để người dùng biết việc đến từ đâu. */
 const SOURCE: Record<string, string> = {
-  vouchers: 'Chứng từ kế toán', trade: 'Hóa đơn', stock: 'Kho', bank: 'Ngân hàng', orders: 'Đơn hàng', contracts: 'Hợp đồng', advances: 'Tạm ứng', services: 'Nghiệm thu dịch vụ', production: 'Sản xuất', assets: 'Tài sản / CCDC',
+  vouchers: 'Chứng từ kế toán', trade: 'Hóa đơn', stock: 'Kho', bank: 'Ngân hàng', orders: 'Đơn hàng', contracts: 'Hợp đồng', advances: 'Tạm ứng', services: 'Nghiệm thu dịch vụ', production: 'Sản xuất', assetcycle: 'Tài sản, CCDC',
 }
 
 /** Việc thuộc chu trình nào: bán hàng và mua hàng tách riêng; còn lại theo phân hệ. Thứ tự hiện cố định. */
@@ -25,7 +25,7 @@ function cycleOf(t: Task): (typeof CYCLES)[number]['key'] {
   if (t.screen === 'bank' || t.screen === 'advances') return 'money'
   if (t.screen === 'stock') return 'stock'
   if (t.screen === 'production') return 'production'
-  if (t.screen === 'assets') return 'assets'
+  if (t.screen === 'assetcycle') return 'assets'
   return 'gl'
 }
 

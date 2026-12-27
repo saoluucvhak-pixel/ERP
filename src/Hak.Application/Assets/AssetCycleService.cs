@@ -114,7 +114,7 @@ public sealed class AssetCycleService(HakDbContext db, AuditService audit, ICloc
     public async Task<IReadOnlyList<AssetRequest>> RequestsAsync(SessionContext ctx)
     {
         ctx.Require(Permissions.ReportView);
-        return await db.AssetRequests.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId).OrderByDescending(r => r.CreatedAt).Take(200).ToListAsync();
+        return await db.AssetRequests.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId).OrderByDescending(r => r.CreatedAt).Take(ListLimits.Rows).ToListAsync();
     }
 
     // ------------------------------------------------------------ bàn giao, sử dụng

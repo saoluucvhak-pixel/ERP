@@ -38,7 +38,7 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
         ["orders"] = Permissions.VoucherView, ["revenue"] = Permissions.VoucherView, ["procurement"] = Permissions.ReportView,
         ["services"] = Permissions.VoucherView, ["trade"] = Permissions.VoucherView, ["stock"] = Permissions.VoucherView,
         ["payroll"] = Permissions.ReportView, ["cash"] = Permissions.VoucherView, ["bank"] = Permissions.VoucherView,
-        ["assets"] = Permissions.ReportView, ["production"] = Permissions.ReportView, ["loans"] = Permissions.ReportView,
+        ["assets"] = Permissions.ReportView, ["tools"] = Permissions.ReportView, ["prepaid"] = Permissions.ReportView, ["assetcycle"] = Permissions.ReportView, ["production"] = Permissions.ReportView, ["loans"] = Permissions.ReportView,
         ["vouchers"] = Permissions.VoucherView,
     };
 
@@ -113,12 +113,16 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
             var toPost = await db.PaymentOrders.CountAsync(p => p.CompanyId == cid && p.Status == PaymentOrderStatus.ExecutedByBank);
             return (toApprove + toPost, Join((toApprove, "lệnh thanh toán chờ duyệt"), (toPost, "lệnh ngân hàng đã chi chờ ghi sổ")));
         });
-        await Add("assets", async () =>
+        // TSCĐ, công cụ dụng cụ, chi phí trả trước là ba màn: thẻ chờ ghi tăng đếm ở đúng màn của nó; thẻ cũ chưa xác nhận loại nằm ở màn Công cụ dụng cụ.
+        var draftCards = db.LongTermAssets.Where(a => a.CompanyId == cid && a.Status == AssetStatus.Draft);
+        await Add("assets", async () => { var n = await draftCards.CountAsync(a => a.Class == AssetClass.FixedAsset); return (n, $"{n} thẻ TSCĐ chờ ghi tăng"); });
+        await Add("tools", async () => { var n = await draftCards.CountAsync(a => a.Class == AssetClass.Tool && (a.AllocationKind == null || a.AllocationKind == AllocationKind.Tool)); return (n, $"{n} thẻ công cụ dụng cụ chờ ghi tăng"); });
+        await Add("prepaid", async () => { var n = await draftCards.CountAsync(a => a.Class == AssetClass.Tool && a.AllocationKind == AllocationKind.Prepaid); return (n, $"{n} khoản chi phí trả trước chờ ghi tăng"); });
+        await Add("assetcycle", async () =>
         {
             var requests = await db.AssetRequests.CountAsync(r => r.CompanyId == cid && r.Status == AssetRequestStatus.Pending);
-            var cards = await db.LongTermAssets.CountAsync(a => a.CompanyId == cid && a.Status == AssetStatus.Draft);
             var counts = await db.AssetCounts.CountAsync(c => c.CompanyId == cid && c.Status == AssetCountStatus.Draft);
-            return (requests + cards + counts, Join((requests, "đề nghị mua sắm chờ duyệt"), (cards, "thẻ tài sản chờ ghi tăng"), (counts, "phiếu kiểm kê chưa chốt")));
+            return (requests + counts, Join((requests, "đề nghị mua sắm chờ duyệt"), (counts, "phiếu kiểm kê chưa chốt")));
         });
         await Add("production", async () =>
         {
@@ -242,13 +246,13 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
                     ? ("production", null, "productionOrder", o.Id, o.Number, o.Note ?? "", "Ban hành lệnh sản xuất", o.CreatedBy, o.PlannedStart, Need(o.Id, Permissions.VoucherApprove, "duyệt (ban hành lệnh)", o.CreatedBy, true))
                     : ("production", null, "productionOrder", o.Id, o.Number, o.Note ?? "", "Ghi sổ phiếu nhập thành phẩm và đóng lệnh", o.CreatedBy, o.PlannedStart, Need(o.Id, Permissions.ProductionManage, "quản lý sản xuất", o.CreatedBy, false)));
         }
-        if (Can("assets"))
+        if (Can("assetcycle"))
         {
             var ars = await db.AssetRequests.AsNoTracking().Where(r => r.CompanyId == cid && r.Status == AssetRequestStatus.Pending)
                 .OrderBy(r => r.NeededDate).ThenBy(r => r.Number).Take(Per).Select(r => new { r.Id, r.Number, r.Name, r.CreatedAt, r.NeededDate, r.CreatedBy }).ToListAsync();
             foreach (var r in ars)
             {
-                rows.Add(("assets", null, "assetRequest", r.Id, r.Number, r.Name, "Duyệt đề nghị mua sắm tài sản", r.CreatedBy, DateOnly.FromDateTime(r.CreatedAt), Need(r.Id, Permissions.VoucherApprove, "duyệt", r.CreatedBy, true)));
+                rows.Add(("assetcycle", null, "assetRequest", r.Id, r.Number, r.Name, "Duyệt đề nghị mua sắm tài sản", r.CreatedBy, DateOnly.FromDateTime(r.CreatedAt), Need(r.Id, Permissions.VoucherApprove, "duyệt", r.CreatedBy, true)));
                 dues[r.Id] = r.NeededDate;
             }
         }

@@ -1,4 +1,4 @@
-import { type AllocationKind, type AllocationDraft, kindText, allocationBody } from './allocation'
+import { CARD_TAB, cardKindOf, type AllocationKind, type AllocationDraft, kindText, allocationBody } from './allocation'
 import { useState } from 'react'
 import { put, type Account } from './api'
 import { ErrorBox, Modal, PartnerSelect } from './common'
@@ -7,12 +7,13 @@ import { formatDate, formatMoney, formatMonth } from './money'
 import { QtyInput } from './QtyInput'
 
 export interface AllocationAsset { id: string; code: string; name: string; class: 'FixedAsset' | 'Tool'; kind?: AllocationKind | null; quantity?: string | null; quantityUnit?: string | null; contractRef?: string | null; supplierId?: string | null }
-export function AllocationFields({ value, onChange }: { value: AllocationDraft; onChange: (v: AllocationDraft) => void }) {
+/** `fixedKind`: form lập thẻ ở tab nào thì đúng loại của tab đó nên không hỏi lại. */
+export function AllocationFields({ value, onChange, fixedKind }: { value: AllocationDraft; fixedKind?: boolean; onChange: (v: AllocationDraft) => void }) {
   const { partners } = useCatalog()
   const set = (p: Partial<AllocationDraft>) => onChange({ ...value, ...p })
   return <>
-    <label>Loại phân bổ<select aria-label="Loại phân bổ" value={value.kind} onChange={e => set({ kind: e.target.value as AllocationDraft['kind'] })}>
-      <option value="">— chọn —</option><option value="Tool">Công cụ dụng cụ</option><option value="Prepaid">Chi phí trả trước (thuê, bảo hiểm, dịch vụ)</option></select></label>
+    {!fixedKind && <label>Loại phân bổ<select aria-label="Loại phân bổ" value={value.kind} onChange={e => set({ kind: e.target.value as AllocationDraft['kind'] })}>
+      <option value="">— chọn —</option><option value="Tool">Công cụ dụng cụ</option><option value="Prepaid">Chi phí trả trước (thuê, bảo hiểm, dịch vụ)</option></select></label>}
     {value.kind === 'Tool' && <>
       <label>Số lượng<QtyInput aria-label="Số lượng CCDC" inputMode="decimal" value={value.quantity} onChange={e => set({ quantity: e.target.value })} /></label>
       <label>Đơn vị<input aria-label="Đơn vị CCDC" value={value.quantityUnit} maxLength={30} onChange={e => set({ quantityUnit: e.target.value })} /></label></>}
@@ -31,7 +32,7 @@ export function AllocationInfoEditor({ asset, onClose }: { asset: AllocationAsse
       <p className="muted">Chỉ là thông tin quản lý: không đổi nguyên giá, tài khoản, thời gian hay số đã phân bổ.</p>
       <ErrorBox error={error} />
       <div className="form-grid"><AllocationFields value={draft} onChange={setDraft} /></div>
-      <button className="primary" disabled={busy || !draft.kind} onClick={() => run(async () => { await put(`/assets/${asset.id}/allocation-info`, allocationBody(draft)); onClose(`Đã lưu loại và thông tin của ${asset.code}.`) })}>Lưu</button>
+      <button className="primary" disabled={busy || !draft.kind} onClick={() => run(async () => { await put(`/assets/${asset.id}/allocation-info`, allocationBody(draft)); onClose(`Đã lưu loại và thông tin của ${asset.code}.${draft.kind && draft.kind !== cardKindOf(asset) ? ` Thẻ đã chuyển sang tab ${CARD_TAB[draft.kind]}.` : ''}`) })}>Lưu</button>
     </Modal>
   )
 }

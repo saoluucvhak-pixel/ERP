@@ -109,7 +109,7 @@ public sealed class ServiceAcceptanceService(HakDbContext db, AuditService audit
         var q = db.ServiceAcceptances.AsNoTracking().Include(a => a.Lines).Where(a => a.CompanyId == ctx.CompanyId);
         if (kind is { } k) q = q.Where(a => a.Kind == k);
         if (orderId is { } o) q = q.Where(a => a.OrderId == o);
-        var list = await q.OrderByDescending(a => a.CreatedAt).Take(500).ToListAsync();
+        var list = await q.OrderByDescending(a => a.CreatedAt).Take(ListLimits.Rows).ToListAsync();
         var orders = await db.TradeOrders.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId).ToDictionaryAsync(x => x.Id, x => x.Number);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id);
         var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);

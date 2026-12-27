@@ -17,7 +17,7 @@ import { confirmSimilar } from './similar'
 export function CatalogView() {
   const [list, setList] = useState<Partner[]>([])
   const [edit, setEdit] = useState<Record<string, { name: string; taxCode: string; isActive: boolean; address: string; phone: string; email: string; creditLimit: string; terms: string; discPct: string; discDays: string; discOpts: string }>>({})
-  const [nw, setNw] = useState({ code: '', name: '', taxCode: '', roles: 'Customer' })
+  const [nw, setNw] = useState({ code: '', name: '', taxCode: '', roles: 'Customer', groupId: '' })
   const [fs, patchFs, clearFs] = useFilterState('catalog')
   const [info, setInfo] = useState('')
   const [bankOf, setBankOf] = useState<Partner | null>(null)
@@ -44,13 +44,14 @@ export function CatalogView() {
         <label style={{ flex: 1 }}>Tên<input value={nw.name} onChange={e => setNw(n => ({ ...n, name: e.target.value }))} /></label>
         <label>Mã số thuế<input value={nw.taxCode} onChange={e => setNw(n => ({ ...n, taxCode: e.target.value }))} /></label>
         <label>Vai trò<select value={nw.roles} onChange={e => setNw(n => ({ ...n, roles: e.target.value }))}><option value="Customer">Khách hàng</option><option value="Supplier">Nhà cung cấp</option><option value="Employee">Nhân viên</option><option value="Customer, Supplier">Khách hàng + NCC</option></select></label>
+        {groups.options.length > 0 && <label>Nhóm<select aria-label="Nhóm đối tượng mới" value={nw.groupId} onChange={e => setNw(n => ({ ...n, groupId: e.target.value }))}><option value="">— không chọn —</option>{groups.options.filter(o => groups.byId[o.value]?.isActive).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>}
         <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy || !nw.code || !nw.name} onClick={() => run(async () => {
           if (!await confirmSimilar('Partner', nw.name, { taxCode: nw.taxCode })) return
-          await post('/partners', { code: nw.code, name: nw.name, roles: nw.roles, taxCode: nw.taxCode || null }); setInfo(`Đã thêm ${nw.code}.`); setNw({ code: '', name: '', taxCode: '', roles: 'Customer' }); await load()
+          await post('/partners', { code: nw.code, name: nw.name, roles: nw.roles, taxCode: nw.taxCode || null, groupId: nw.groupId || null }); setInfo(`Đã thêm ${nw.code}.`); setNw(n => ({ ...n, code: '', name: '', taxCode: '' })); if (nw.groupId) await groups.reload(); await load()
         })}>Thêm</button>
       </div>
       <div className="scroll"><table className="grid">
-        <thead><tr><th>Mã</th><th>Tên</th><th>Mã số thuế</th><th>Địa chỉ</th><th>Điện thoại</th><th>Email</th><th className="num" title="Để trống = không kiểm tra khi xác nhận đơn bán">Hạn mức tín dụng</th><th title="Số ngày từ ngày hóa đơn đến hạn thanh toán">Hạn TT (ngày)</th><th>Nhóm</th><th>Đang dùng</th><th /></tr></thead>
+        <thead><tr><th>Mã</th><th>Tên</th><th>Mã số thuế</th><th>Địa chỉ</th><th>Điện thoại</th><th>Email</th><th className="num" title="Để trống = không kiểm tra khi xác nhận đơn bán">Hạn mức tín dụng</th><th title="Số ngày từ ngày hóa đơn đến hạn thanh toán">Hạn TT (ngày)</th><th title="Tỷ lệ % / số ngày và tùy chọn">CK thanh toán</th><th>Nhóm</th><th>Đang dùng</th><th /></tr></thead>
         <tbody>{shown.map(p => {
           const v = val(p)
           const base = { name: p.name, taxCode: p.taxCode ?? '', isActive: p.isActive, address: p.address ?? '', phone: p.phone ?? '', email: p.email ?? '',

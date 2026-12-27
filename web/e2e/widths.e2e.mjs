@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { goScreen, open } from './lib.mjs'
 
 const SCREENS = ['vouchers', 'cash', 'advances', 'cashcount', 'equity', 'bank', 'fx', 'loans', 'procurement', 'contracts', 'orders', 'services', 'trade', 'arap', 'einvoice', 'discounts', 'paydiscount',
-  'revenue', 'salesapproval', 'stock', 'production', 'assets', 'payroll', 'vat', 'tax', 'reports', 'journal', 'mainledger', 'dataentries', 'dataaccounts', 'datapartners', 'dataaging', 'datastock', 'datainvoices', 'dataassets', 'dataforms', 'ledger', 'tb', 'periods', 'setup', 'accounts', 'items', 'companybanks', 'import', 'catalog', 'groups', 'specialjournals', 'analysis', 'opening', 'admin']
+  'revenue', 'salesapproval', 'stock', 'production', 'assets', 'tools', 'prepaid', 'depreciation', 'assetcycle', 'payroll', 'vat', 'tax', 'reports', 'journal', 'mainledger', 'dataentries', 'dataaccounts', 'datapartners', 'dataaging', 'datastock', 'datainvoices', 'dataassets', 'dataforms', 'ledger', 'tb', 'periods', 'setup', 'accounts', 'items', 'companybanks', 'import', 'catalog', 'groups', 'specialjournals', 'reconciliation', 'analysis', 'opening', 'admin']
 
 const TABBED = new Set(['vat', 'tax', 'setup', 'stock', 'reports'])   // màn có các nút chuyển tab cạnh tiêu đề
 
@@ -30,7 +30,7 @@ for (const width of [360, 760, 1024, 1366])
     for (const screen of SCREENS) {
       await goScreen(page, screen)
       await page.waitForLoadState('networkidle')
-      const tabs = page.locator('main .toolbar:has(> h2)').first().locator('> button')
+      const tabs = screen === 'setup' ? page.locator('.side-nav button:not(:has(.muted))') : page.locator('main .toolbar:has(> h2)').first().locator('> button')
       const count = TABBED.has(screen) ? await tabs.count() : 0
       for (let i = 0; i < Math.max(1, count); i++) {
         if (count) { await tabs.nth(i).click().catch(() => {}); await page.waitForLoadState('networkidle') }
