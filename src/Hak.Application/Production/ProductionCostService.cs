@@ -118,11 +118,12 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
             var p = await ComputeAsync(ctx.CompanyId, obj, period, closingWip, capacity);
             if (expectedFingerprint is not null && expectedFingerprint != p.Fingerprint)
                 throw new DomainException(ErrorCodes.ConcurrencyConflict, $"Chi phí, công suất hoặc phiếu nhập thành phẩm đã đổi sau khi xem trước (nay tổng giá thành {p.ActualCost.Vn()}, đơn giá {p.UnitCost.Vn()}); xem trước lại rồi mới ghi sổ.");
+            // Khấu hao xét trước: chạy khấu hao làm đổi số phải chuyển, nên báo thiếu chuyển trước thì người dùng phải chuyển hai lần.
+            if (await UndepreciatedAsync(ctx.CompanyId, period) is { } forgotten)
+                throw new DomainException(ErrorCodes.DepreciationPending, forgotten);
             // Quy tắc nói các tài khoản này thuộc dở dang của đối tượng: tính khi chưa chuyển thì giá thành thiếu, và sau đó không chuyển thêm được nữa.
             if ((await ClosingService.ProductionSourcesAsync(db, ctx.CompanyId, obj.WipAccountId, period)).Pending is { Count: > 0 } left)
                 throw new DomainException(ErrorCodes.CostingPending, UntransferredText(left));
-            if (await UndepreciatedAsync(ctx.CompanyId, period) is { } forgotten)
-                throw new DomainException(ErrorCodes.DepreciationPending, forgotten);
             if (p.OutputQuantity == 0 && p.Difference != 0)
                 throw new DomainException(ErrorCodes.ValidationFailed,
                     $"Kỳ không có thành phẩm nhập kho; toàn bộ chi phí {p.WipBalanceBefore} là dở dang cuối kỳ (nhập đúng số này) hoặc kiểm tra phiếu nhập thành phẩm.");

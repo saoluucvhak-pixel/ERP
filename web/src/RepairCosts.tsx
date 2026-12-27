@@ -4,7 +4,7 @@ import { CLAIM_VI, NATURE_VI, mergeSources, type ClaimStatus, type RepairCosts, 
 import { ErrorBox, Modal, ModalClose } from './common'
 import { useAction } from './hooks'
 import { MoneyInput } from './MoneyInput'
-import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
+import { addMoney, formatDate, formatMoney, parseMoney, subMoney, today } from './money'
 import { navStore } from './nav'
 import { PickLines, type PickLine } from './PickLines'
 
@@ -44,6 +44,9 @@ export function RepairCostsModal({ repair, onChanged, onClose }: { repair: CostR
   // oxlint-disable-next-line react/set-state-in-effect -- nhận lại phần đã lưu sau khi máy chủ ghi
   useEffect(() => { setKept(repair.costSources ?? []); setPicked({}); setLines(null) }, [repair.costSources])
 
+  // Dòng vừa bỏ gắn trên màn (chưa lưu) thì phần phiếu này đang giữ được tính là còn trống, để gắn lại ngay được.
+  const shown = lines?.map(c => (c.held && c.held !== '0' && !kept.some(k => k.journalLineId === c.journalLineId) ? { ...c, assigned: subMoney(c.assigned, c.held) } : c))
+    .filter(c => { const left = subMoney(c.lineAmount, c.assigned); return left !== '0' && !left.startsWith('-') }) ?? null
   const sourcesDirty = Object.keys(picked).length > 0 || kept.length !== (repair.costSources ?? []).length
   const done = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await onChanged() }, { exclusive: true })
   const saveSources = () => done('Đã lưu chứng từ chi phí của phiếu.', () =>
@@ -84,7 +87,7 @@ export function RepairCostsModal({ repair, onChanged, onClose }: { repair: CostR
         <label>Đến ngày<input type="date" value={range.to} onChange={e => { setRange({ ...range, to: e.target.value }); setLines(null) }} /></label>
         <button disabled={busy} onClick={() => run(async () => setLines(await get<PickLine[]>(`/assets/repairs/${repair.id}/cost-candidates?from=${range.from}&to=${range.to}`)))}>Tìm chứng từ chi phí</button>
         <button className="primary" disabled={busy || !sourcesDirty} onClick={saveSources}>Lưu chứng từ gắn kèm</button></div>
-      {lines && <PickLines lines={lines} picked={picked} onChange={setPicked} empty="Không có dòng Nợ đã ghi sổ nào còn chưa gán trong khoảng ngày này." />}</>}
+      {shown && <PickLines lines={shown} picked={picked} onChange={setPicked} empty="Không có dòng Nợ đã ghi sổ nào còn chưa gán trong khoảng ngày này." />}</>}
 
     <h4>Hướng xử lý kế toán</h4>
     {repair.status === 'Completed' ? <div className="form-row">

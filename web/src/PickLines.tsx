@@ -1,7 +1,7 @@
 import { MoneyInput } from './MoneyInput'
 import { addMoney, formatDate, formatMoney } from './money'
 
-export interface PickLine { journalLineId: string; voucherNumber: string; postingDate: string; accountCode: string; description: string | null; lineAmount: string; assigned: string; partnerName?: string | null }
+export interface PickLine { journalLineId: string; voucherNumber: string; postingDate: string; accountCode: string; description: string | null; lineAmount: string; assigned: string; held?: string; partnerName?: string | null }
 
 /** Chọn dòng bút toán đã ghi sổ và số tiền gán. Số còn lại của dòng do máy chủ kiểm tra lại lúc lưu. */
 export function PickLines({ lines, picked, onChange, empty }: { lines: PickLine[]; picked: Record<string, string>; onChange: (p: Record<string, string>) => void; empty: string }) {

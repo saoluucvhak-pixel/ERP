@@ -33,7 +33,7 @@ export function AssetImproveModal({ assetId, repairId, onSaved, onClose }: { ass
     })
     return () => { live = false }
   }, [assetId, run])
-  const units = asset?.method === 'UnitsOfProduction', timed = asset?.method === 'TimeBased'
+  const units = asset?.method === 'UnitsOfProduction'
   const change = (patch: Partial<typeof f>) => { setF({ ...f, ...patch }); setPreview(null) }
   const body = () => {
     const sources = pickedFrom(picked, lines).map(([journalLineId, v]) => { const amount = parseMoney(v); if (amount == null) throw new Error('Có số tiền gán không hợp lệ.'); return { journalLineId, amount } })
@@ -63,8 +63,8 @@ export function AssetImproveModal({ assetId, repairId, onSaved, onClose }: { ass
       <label>Nội dung nâng cấp<input aria-label="Nội dung nâng cấp" value={f.description} maxLength={400} onChange={e => change({ description: e.target.value })} /></label>
       <label>Số biên bản<input value={f.documentNo} maxLength={50} onChange={e => change({ documentNo: e.target.value })} /></label>
       <label>Phiếu sửa chữa<select aria-label="Phiếu sửa chữa của lần nâng cấp" value={f.repairId} onChange={e => change({ repairId: e.target.value })}><option value="">— không gắn —</option>{repairs.map(r => <option key={r.id} value={r.id}>{r.number} · {r.description}</option>)}</select></label>
-      {!timed && <label>{units ? `Sản lượng còn lại${asset?.unitName ? ` (${asset.unitName})` : ''}` : 'Số tháng sử dụng còn lại'}{units ? <QtyInput aria-label="Phần còn lại sau nâng cấp" value={f.remaining} onChange={e => change({ remaining: e.target.value })} placeholder="để trống: giữ như cũ" />
-        : <input inputMode="numeric" aria-label="Phần còn lại sau nâng cấp" value={f.remaining} onChange={e => change({ remaining: e.target.value })} placeholder="để trống: giữ như cũ" />}</label>}
+      <label>{units ? `Sản lượng còn lại${asset?.unitName ? ` (${asset.unitName})` : ''}` : 'Số tháng sử dụng còn lại'}{units ? <QtyInput aria-label="Phần còn lại sau nâng cấp" value={f.remaining} onChange={e => change({ remaining: e.target.value })} placeholder="để trống: giữ như cũ" />
+        : <input inputMode="numeric" aria-label="Phần còn lại sau nâng cấp" value={f.remaining} onChange={e => change({ remaining: e.target.value })} placeholder="để trống: giữ như cũ" />}</label>
     </div>
     {lines && <PickLines lines={lines} picked={picked} onChange={p => { setPicked(p); setPreview(null) }} empty="Tài khoản nguyên giá của thẻ không còn dòng Nợ nào chưa gán. Ghi sổ chứng từ kết chuyển hoặc hóa đơn mua vào tài khoản này trước." />}
     {preview && <section aria-label="Xem trước nâng cấp">

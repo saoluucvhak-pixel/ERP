@@ -30,7 +30,8 @@ public sealed record RepairCost(decimal MaterialBooked, decimal MaterialProvisio
     public decimal Total => Material + Labour;
 }
 
-public sealed record RepairCostCandidate(Guid JournalLineId, string VoucherNumber, DateOnly PostingDate, string AccountCode, string? PartnerName, string? Description, decimal LineAmount, decimal Assigned);
+/// <param name="Assigned">Đã gán cho mọi phiếu, kể cả phiếu đang xem.</param><param name="Held">Phần trong <paramref name="Assigned"/> đang gắn vào chính phiếu này: bỏ gắn trên màn rồi gắn lại thì dòng còn trống thêm chừng đó.</param>
+public sealed record RepairCostCandidate(Guid JournalLineId, string VoucherNumber, DateOnly PostingDate, string AccountCode, string? PartnerName, string? Description, decimal LineAmount, decimal Assigned, decimal Held = 0);
 
 /// <summary>Chi phí thực tế của phiếu sửa chữa, đọc từ sổ kho và sổ cái. Nơi duy nhất tính số này; nơi nào cần chi phí sửa chữa đều gọi vào đây.</summary>
 public static class AssetRepairCosts
@@ -97,10 +98,11 @@ public sealed partial class AssetRepairService
                           orderby l.PostingDate descending, v.Number descending, l.LineNo
                           select new { l.Id, v.Number, l.PostingDate, a.Code, l.PartnerId, VoucherPartner = v.PartnerId, Text = l.Description ?? v.Description, l.Amount }).AsNoTracking().Take(CandidateLimit).ToListAsync();
         var used = await AssignedAsync(rows.Select(x => x.Id).ToList(), null);
+        var mine = (await db.AssetRepairCostSources.AsNoTracking().Where(s => s.RepairId == r.Id).Select(s => new { s.JournalLineId, s.Amount }).ToListAsync()).ToDictionary(s => s.JournalLineId, s => s.Amount);
         var partners = rows.Select(x => x.PartnerId ?? x.VoucherPartner).Where(x => x != null).Distinct().ToList();
         var names = await db.BusinessPartners.AsNoTracking().Where(p => partners.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name);
-        return rows.Select(x => new RepairCostCandidate(x.Id, x.Number, x.PostingDate, x.Code, (x.PartnerId ?? x.VoucherPartner) is { } p ? names.GetValueOrDefault(p) : null, x.Text, x.Amount, used.GetValueOrDefault(x.Id)))
-            .Where(x => x.Assigned < x.LineAmount).ToList();
+        return rows.Select(x => new RepairCostCandidate(x.Id, x.Number, x.PostingDate, x.Code, (x.PartnerId ?? x.VoucherPartner) is { } p ? names.GetValueOrDefault(p) : null, x.Text, x.Amount, used.GetValueOrDefault(x.Id), mine.GetValueOrDefault(x.Id)))
+            .Where(x => x.Assigned - x.Held < x.LineAmount).ToList();
     }
 
     /// <summary>Đặt lại danh sách dòng chứng từ của phiếu. Được làm cả sau khi đóng phiếu vì hóa đơn thường về sau; danh sách rỗng là bỏ hết, chi phí nhân công trở về số khai tay.</summary>
