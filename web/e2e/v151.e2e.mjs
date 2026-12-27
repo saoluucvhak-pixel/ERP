@@ -68,7 +68,12 @@ test('Thanh bên 14 mục; Phân tích ở Tổng hợp, Số dư ban đầu ở
 
   await page.locator('.sidebar').getByRole('button', { name: /Bán hàng/ }).click()
   assert.equal(await page.locator('.module-tabs [role=tab]').count(), 7)
-  assert.ok((await page.locator('.module-tabs').boundingBox()).height < 60, 'hàng tab nằm trên một dòng ở màn 1280')
+  // Phông rộng hẹp khác nhau tùy máy: thử cả phông của máy và một phông rộng.
+  for (const font of ['', 'DejaVu Sans']) {
+    const forced = font && await page.addStyleTag({ content: `:root, body { font-family: "${font}" !important }` })
+    assert.ok((await page.locator('.module-tabs').boundingBox()).height < 60, `hàng tab nằm trên một dòng ở màn 1280 (phông ${font || 'của máy'})`)
+    if (forced) await forced.evaluate(e => e.remove())
+  }
   await more(page).locator('.nav-count').filter({ hasText: /^5$/ }).waitFor()
   await more(page).click(); assert.deepEqual(await page.locator('.tab-menu-pop [role=menuitemradio]').allTextContents(), ['Hóa đơn điện tử2', 'Phê duyệt bán hàng3', 'CK thương mại cho khách', 'CK thanh toán cho khách'])
   await shot(page, 'nghiep-vu-khac')

@@ -157,7 +157,7 @@ label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--t
 .module-tabs button { border: 0; border-radius: 0; background: transparent; padding: 12px 14px; border-bottom: 3px solid transparent; display: flex; gap: 6px; align-items: center; }
 .module-tabs button.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
 .tab-row { display: contents; }
-@media (max-width: 1400px) { .module-tabs button { padding-inline: 7px; } }   /* đủ hàng tab Bán hàng trên một dòng ở màn 1280 */
+@media (min-width: 901px) and (max-width: 1400px) { .module-tabs button { padding-inline: 6px; font-size: 13px; } }   /* đủ hàng tab Bán hàng trên một dòng ở màn 1280 */
 .tab-menu { flex: 0 0 auto; }
 .tab-menu-pop { position: fixed; z-index: 30; width: 260px; max-height: 70vh; overflow-y: auto; padding: 4px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgb(0 0 0 / 28%); }
 .tab-menu-pop button { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 9px 12px; border: 0; border-radius: 4px; background: transparent; text-align: left; }

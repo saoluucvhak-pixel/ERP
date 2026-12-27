@@ -49,3 +49,4 @@ Chỉ mục trỏ theo màn nên lấy đúng phân hệ mới; thêm từ khóa
 - Lần chạy E2E đầy đủ đầu tiên có ba ca hỏng, đều do kịch bản còn theo giao diện cũ hoặc thiếu mã đối tượng; sửa xong chạy lại toàn bộ.
 - Chưa chạy test máy chủ tại chỗ vì không sửa mã máy chủ. Chưa thử trên dữ liệu thật.
 - Bảng nhập dòng chứng từ ở màn 1280 vẫn phải cuộn ngang khi có cột Mã LCTT.
+- CI trên GitHub bắt được hàng tab Bán hàng xuống hai dòng ở màn 1280 vì máy đó dùng phông rộng hơn. Đã thu chữ tab còn 13 px ở màn 901–1400 và cho ca E2E thử thêm một phông rộng.
