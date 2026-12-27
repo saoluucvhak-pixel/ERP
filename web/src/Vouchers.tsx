@@ -10,7 +10,7 @@ import { VoucherPrint } from './DocPrints'
 import { confirmDiscard, useDraftGuard } from './unsaved'
 import { MoneyInput } from './MoneyInput'
 import { useFormShortcuts } from './shortcuts'
-import { useListIntent, useOpenTarget } from './opentarget'
+import { useListIntent, useOpenTarget, wantsNew } from './opentarget'
 import { enterMoves } from './enternav'
 import { confirmNotDuplicate } from './suspects'
 import { PasteLines } from './PasteLines'
@@ -42,7 +42,7 @@ export function VouchersView() {
   const [selected, setSelected] = useState<Voucher | null>(null)
   const openId = useOpenTarget('voucher')
   useEffect(() => { if (openId) get<Voucher>(`/vouchers/${openId}`).then(setSelected).catch(() => { /* chứng từ không còn / không có quyền: giữ danh sách */ }) }, [openId])
-  const [editing, setEditing] = useState<Voucher | 'new' | { copyOf: Voucher } | null>(null)
+  const [editing, setEditing] = useState<Voucher | 'new' | { copyOf: Voucher } | null>(() => (wantsNew() ? 'new' : null))
   const [checked, setChecked] = useState<Map<string, Voucher>>(new Map())   // giữ cả chứng từ ngoài trang đang xem khi chọn hết kết quả lọc
   const { busy, error, run } = useAction()
   const loadSeq = useRef(0)

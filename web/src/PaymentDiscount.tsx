@@ -11,6 +11,7 @@ import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { PaymentDiscountReports } from './PaymentDiscountReports'
 import { useFresh } from './fresh'
+import { intentTab } from './opentarget'
 
 interface OpenRow { journalLineId: string; voucherNumber: string; postingDate: string; open: string; description: string | null }
 interface Cand { invoiceId: string; invoiceNumber: string; invoiceSeries: string; invoiceNo: string; invoiceDate: string; partnerCode: string; partnerName: string; percent: string; days: number; deadline: string; daysLeft: number
@@ -26,7 +27,7 @@ export function PaymentDiscountView() {
   const [f, pf, cf] = useFilterState('paydiscount')
   const [dlg, setDlg] = useState<{ c: Cand; cash: string; date: string } | null>(null)
   const [info, setInfo] = useState<Info>(null)
-  const [showReports, setShowReports] = useState(false)
+  const [showReports, setShowReports] = useState(() => intentTab(['report', ''], '') === 'report')
   const [picked, setPicked] = useState<{ id: string; label: string }[]>([])                       // hóa đơn chọn để thanh toán gộp một chứng từ
   const [multi, setMulti] = useState<{ ids: string[]; partner: string; cash: string; date: string } | null>(null)
   // Chiết khấu thanh toán độc lập: không xuất hóa đơn nên không ghép với hóa đơn — chọn khoản công nợ còn mở của đối tượng.

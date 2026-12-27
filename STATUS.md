@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Ô tìm chức năng Ctrl+K — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — gõ tên hoặc chữ viết tắt để mở thẳng màn, tab, mẫu báo cáo, mục thiết lập; lọc theo quyền; nhớ 6 mục gần nhất theo công ty; hỏi trước khi rời form đang nhập dở. Chỉ đổi giao diện, không migration. Sau khi hòa `main` có PR 147: 332/332 frontend, lint 0, E2E 166/166; gói `index` thêm 3,4 kB. Chưa chạy lại test máy chủ vì không sửa mã máy chủ. Chi tiết `docs/audit/2026-12-27-global-search.md`.
+
 ## Nhật ký chung, Sổ Cái theo mẫu; bảng dữ liệu báo cáo; bỏ chữ Công báo — 26/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — Sổ Nhật ký chung (S03a) và Sổ Cái (S03b) trên màn hình, bản in, Excel; phân hệ Bảng dữ liệu gồm tám màn có bộ lọc thông minh; mọi báo cáo không còn hiện chữ Công báo. Không migration, không quyền mới. 901/901 tích hợp trên SQLite, 174/174 domain, 318/318 frontend, lint 0. PostgreSQL chạy 49 ca chọn lọc, đạt; chưa chạy đủ bộ ở đợt này. 159/159 E2E: một ca mới sai ở lần chạy đủ bộ vì so số cố định, đã sửa ca thử và chạy lại cả nhóm chứa ca đó.

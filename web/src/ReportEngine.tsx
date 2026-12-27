@@ -18,6 +18,9 @@ import { Narratives } from './Narratives'
 import { useFresh, useResetOnChange } from './fresh'
 import { formatDate, formatDateTime, formatMoney, today } from './money'
 import { useRemembered } from './remember'
+import { intentTab } from './opentarget'
+import { formsOf, yearToDate } from './reportpick'
+import type { NavIntent } from './navIntents'
 
 interface DefInfo { id: string; code: string; version: number; name: string; category: string; legalReference: string | null; status: 'Draft' | 'Verified'
   verificationNote: string | null; verifiedAt: string | null; lineCount: number; snapshots: number; createdAt: string }
@@ -36,16 +39,22 @@ const TABS = { run: 'Chạy báo cáo', notes: 'Thuyết minh bằng lời', def
 
 /** Báo cáo theo mẫu (Report Engine). Mẫu do doanh nghiệp khai báo; mẫu BCTC pháp lý chưa xác minh không được dựng sẵn. */
 export function ReportEngineView() {
-  const [tab, setTab] = useState<keyof typeof TABS>('run')
+  const [tab, setTab] = useState(() => intentTab(Object.keys(TABS) as (keyof typeof TABS)[], 'run'))
   const [defs, setDefs] = useState<DefInfo[]>([])
+  // Mở từ ô tìm kiếm theo họ mẫu (B01, B02…): đợi danh sách mẫu của công ty rồi mới biết mẫu nào.
+  const [family] = useState(() => navStore.intent?.reportForm)
+  const [loaded, setLoaded] = useState(false)
+  const found = family && loaded ? formsOf(defs, family) : []
   const [editing, setEditing] = useState<DefInput | null>(null)
   const { error, run } = useAction()
   const [updates, setUpdates] = useState<FormUpdate[]>([])
   const [comparing, setComparing] = useState<string | null>(null)   // mã mẫu đang so với bản đi kèm
   const [taken, setTaken] = useState('')
   const load = useCallback(() => run(async () => {
-    const [d, u] = await Promise.all([get<DefInfo[]>('/report-definitions'), get<FormUpdate[]>('/report-library/updates')])
-    setDefs(d); setUpdates(u)
+    try {
+      const [d, u] = await Promise.all([get<DefInfo[]>('/report-definitions'), get<FormUpdate[]>('/report-library/updates')])
+      setDefs(d); setUpdates(u)
+    } finally { setLoaded(true) }
   }), [run])
   useEffect(() => { load() }, [load])
   return (
@@ -56,7 +65,8 @@ export function ReportEngineView() {
       <ErrorBox error={error} />
       {taken && !error && <div className="msg ok">{taken}</div>}
       {comparing && <FormUpdateModal code={comparing} onClose={() => setComparing(null)} onTaken={text => { setComparing(null); setTaken(text); load() }} />}
-      {tab === 'run' && <RunReport defs={defs} updates={updates} onCompare={setComparing} onSnapshot={load} />}
+      {tab === 'run' && family && loaded && !error && found.length !== 1 && <div className="msg" role="status">{found.length === 0 ? `Công ty chưa nạp mẫu ${family}. Nạp ở tab Mẫu báo cáo rồi chạy.` : `Công ty có ${found.length} mẫu ${family}: ${found.map(d => d.code).join(', ')}. Chọn mẫu cần chạy ở ô Mẫu.`}</div>}
+      {tab === 'run' && (!family || loaded) && <RunReport blank={!!family} first={found.length === 1 ? yearToDate(found[0].id) : navStore.intent?.report} defs={defs} updates={updates} onCompare={setComparing} onSnapshot={load} />}
       {tab === 'defs' && (editing
         ? <ReportFormEditor initial={editing} onDone={() => { setEditing(null); load() }} />
         : <Definitions defs={defs} updates={updates} onCompare={setComparing} reload={load} onEdit={setEditing} />)}
@@ -85,14 +95,14 @@ function exportRows(r: Run) {
   return r.lines.map(l => { const ref = noteRef(l.note); return ['\u00a0'.repeat(l.indent * 3) + l.name, lineCode(l), ref, ...cells(r, l), ref ? '' : plainSource(l.note)] })
 }
 
-function RunReport({ defs, updates, onCompare, onSnapshot }: { defs: DefInfo[]; updates: FormUpdate[]; onCompare: (code: string) => void; onSnapshot: () => void }) {
+function RunReport({ first, blank, defs, updates, onCompare, onSnapshot }: { first: NavIntent['report']; /** Hỏi một mẫu cụ thể mà chưa mở được: để trống, không hiện lại báo cáo xem lần trước. */ blank: boolean; defs: DefInfo[]; updates: FormUpdate[]; onCompare: (code: string) => void; onSnapshot: () => void }) {
   // Báo cáo tài chính xem lũy kế: mặc định từ đầu năm đến hôm nay; kỳ so sánh là cùng kỳ năm trước.
   const lastYear = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); const t = new Date(y - 1, m - 1, d); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}` }
   const initial = () => ({ definitionId: '', fromDate: today().slice(0, 4) + '-01-01', toDate: today(), compare: false, compareFrom: lastYear(today().slice(0, 4) + '-01-01'), compareTo: lastYear(today()), ran: false })
   // Nhớ mẫu, kỳ và chỉ tiêu đang mở: xem Sổ chi tiết rồi quay lại thì chạy lại đúng báo cáo đó (số luôn lấy mới từ máy chủ).
-  const [jump] = useState(() => navStore.intent?.report)
-  const [p, setP] = useRemembered('reports.run', initial, jump && { ...initial(), definitionId: jump.definitionId, fromDate: jump.from, toDate: jump.to, ran: true })
-  const [pickedCode, setPickedCode] = useRemembered('reports.picked', () => '', jump && '')
+  const [jump] = useState(first)
+  const [p, setP] = useRemembered('reports.run', initial, jump ? { ...initial(), definitionId: jump.definitionId, fromDate: jump.from, toDate: jump.to, ran: true } : blank ? initial() : undefined)
+  const [pickedCode, setPickedCode] = useRemembered('reports.picked', () => '', jump || blank ? '' : undefined)
   const [note, setNote] = useState('')
   const [info, setInfo] = useState('')
   const [printing, setPrinting] = useState<PrintedPackage | null>(null)

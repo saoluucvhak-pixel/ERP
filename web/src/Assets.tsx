@@ -24,6 +24,7 @@ import { MoneyInput } from './MoneyInput'
 import { confirmDiscard, confirmLeave, useUnsavedWhenChanged } from './unsaved'
 import { useFresh } from './fresh'
 import { Who } from './approval'
+import { intentTab, wantsNew } from './opentarget'
 
 interface RegisterRow {
   method?: 'StraightLine' | 'TimeBased' | 'UnitsOfProduction' | 'DecliningBalance'; frequency?: 'Monthly' | 'Quarterly' | 'Yearly'; totalUnits?: string | null; unitName?: string | null; scheduleEndDate?: string | null
@@ -55,7 +56,7 @@ export function AssetsView() {
   const [intent] = useState(() => navStore.intent)   // từ bảng kiểm đóng kỳ: đúng kỳ, đúng ngày đối chiếu
   const [asOf, setAsOf] = useState(intent?.list?.to ?? today())
   // Danh mục thẻ theo trạng thái hôm nay (có thao tác) hoặc sổ đúng như ngày đã chọn (chỉ xem).
-  const [view, setView] = useState<View>('cards')
+  const [view, setView] = useState<View>(() => intentTab(['cards', 'book', 'S21-DN', 'S22-DN'], 'cards'))
   const book = view === 'book'
   const { value: register, ready, load: fetchRows } = useFresh<RegisterRow[]>(asOf)
   const rows = register ?? NO_ROWS
@@ -73,7 +74,7 @@ export function AssetsView() {
   const [journalId, setJournalId] = useState<string | null>(null)
   const [infoFor, setInfoFor] = useState<RegisterRow | null>(null)
   const [splitFor, setSplitFor] = useState<RegisterRow | null>(null)
-  const [creating, setCreating] = useState<{ request?: CardRequest } | null>(null)
+  const [creating, setCreating] = useState<{ request?: CardRequest } | null>(() => (wantsNew() ? {} : null))
   const [cycleSeq, setCycleSeq] = useState(0)
   const [disposing, setDisposing] = useState<RegisterRow | null>(null)
   const [info, setInfo] = useState<Info>(null)
@@ -207,7 +208,7 @@ export function AssetsView() {
 
       <ExpenseAllocationReport />
 
-      <section className="panel">
+      <section className="panel" data-section="depreciation">
         <h3>Chạy khấu hao / phân bổ theo kỳ</h3>
         <p className="muted">Chạy lần lượt từng kỳ; hủy từ kỳ gần nhất trở về trước. Thẻ ghi theo quý / năm chỉ phát sinh bút toán ở kỳ cuối quý / cuối năm tài chính (hoặc khi hết thời gian phân bổ). Bút toán sinh ra chỉ đảo được bằng chức năng hủy ở đây.</p>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -231,7 +232,7 @@ export function AssetsView() {
             }}>Hủy</button>}</td></tr>)}</tbody></table>
       </section>
 
-      <section className="panel">
+      <section className="panel" data-section="recon">
         <div className="toolbar"><h3>Đối chiếu sổ tài sản ↔ sổ cái tại {formatDate(asOf)}</h3>
           <button onClick={() => run(() => fetchRecon(() => get<ReconRow[]>(`/assets/reconciliation?asOf=${asOf}`)))}>Đối chiếu</button></div>
         {recon && <table className="grid"><thead><tr><th>TK</th><th>Nội dung</th><th className="num">Sổ tài sản</th><th className="num">Sổ cái</th><th className="num">Chênh lệch</th></tr></thead>

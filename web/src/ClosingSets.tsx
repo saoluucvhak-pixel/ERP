@@ -69,7 +69,7 @@ export function ClosingSets({ sets, accounts, reload }: { sets: RuleSet[]; accou
   useFormShortcuts({ save, addLine: addStep, close: stop, busy, off: !allowed })
 
   return (
-    <section className="panel">
+    <section className="panel" data-section="closing">
       <h3>Bút toán kết chuyển cuối kỳ</h3>
       <p className="muted">Mỗi bước chuyển số dư các tài khoản nguồn (nhập đầu số, cách nhau dấu phẩy) sang một tài khoản đích. Bước có thể khai thêm tài khoản nhận khi số dư thuần là dư Nợ, ví dụ 413: lãi về 515, lỗ về 635; bước này phải đứng trước bước kết chuyển 515, 635. Bộ quy tắc có phiên bản; chỉ một bộ đang hiệu lực cho mỗi mã.
         Sau khi kích hoạt, tạo chứng từ kết chuyển từng kỳ ở Tổng hợp → Kỳ kế toán.</p>

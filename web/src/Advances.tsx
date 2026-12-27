@@ -7,7 +7,7 @@ import { PrintedAt } from './printedat'
 import { useAction, useCatalog } from './hooks'
 import { PrintCompany, PrintJob } from './print'
 import { type Info, voucherLink } from './done'
-import { focusRowProps, useOpenTarget } from './opentarget'
+import { focusRowProps, useOpenTarget, intentTab, wantsNew } from './opentarget'
 import { addMoney, amountInWords, formatDate, formatMoney, parseMoney, parseWholeNumber, today } from './money'
 import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
@@ -27,16 +27,19 @@ const STATUS_VI: Record<AStatus, string> = { Requested: 'Chờ duyệt', Approve
 const stateText = (r: Row) => r.status === 'Approved' && r.paymentPending ? `Đã duyệt · chứng từ chi ${r.paymentVoucherNumber} chờ ghi sổ`
   : r.status === 'Paid' && r.settlementPending ? `Đã chi · quyết toán ${r.settlementVoucherNumber} chờ ghi sổ` : STATUS_VI[r.status]
 
+const blankRequest = () => ({ employeeId: '', purpose: '', amount: '', date: today(), due: today() })
+const blankCount = () => ({ cash: '', date: today(), qty: {}, note: '', people: '' })
+
 /** Tạm ứng và hoàn ứng: đề nghị → duyệt (người khác) → chứng từ chi nháp → quyết toán (bảng kê chi, hoàn lại hoặc chi bổ sung) → tuổi nợ theo hạn quyết toán. */
 export function AdvancesView() {
   const openId = useOpenTarget('advance')
   const { accounts, partners } = useCatalog()
-  const [tab, setTab] = useState<'list' | 'aging'>('list')
+  const [tab, setTab] = useState(() => intentTab(['list', 'aging'], 'list'))
   const [rows, setRows] = useState<Row[]>([])
   const [aging, setAging] = useState<Aging[]>([])
   const [asOf, setAsOf] = useState(today())
   const [f, pf, cf] = useFilterState('advances')
-  const [form, setForm] = useState<{ employeeId: string; purpose: string; amount: string; date: string; due: string } | null>(null)
+  const [form, setForm] = useState<{ employeeId: string; purpose: string; amount: string; date: string; due: string } | null>(() => (tab === 'list' && wantsNew() ? blankRequest() : null))
   const [pay, setPay] = useState<{ row: Row; cash: string; date: string } | null>(null)
   const [settle, setSettle] = useState<{ row: Row; date: string; cash: string; lines: SettleLine[] } | null>(null)
   const [view, setView] = useState<View | null>(null)
@@ -86,7 +89,7 @@ export function AdvancesView() {
         <ExportButton fileName={`Tam_ung_${asOf}`} sheet="Tạm ứng" title="Sổ theo dõi tạm ứng" subtitle={`Tính đến ngày ${formatDate(asOf)}`} disabled={shown.length === 0}
           columns={[{ header: 'Số', width: 16 }, { header: 'Nhân viên', width: 24 }, { header: 'Lý do', width: 36 }, { header: 'Số tiền', numeric: true, width: 16 }, { header: 'Ngày đề nghị', width: 14 }, { header: 'Hạn quyết toán', width: 14 }, { header: 'Trạng thái', width: 26 }, { header: 'Còn nợ', numeric: true, width: 16 }, { header: 'Quá hạn (ngày)', numeric: true, width: 12 }]}
           rows={shown.map(r => [r.number, `${r.employeeCode} – ${r.employeeName}`, r.purpose, r.amount, r.requestDate, r.dueDate, stateText(r), r.outstanding, String(r.overdueDays)])} />
-        <button className="primary" onClick={() => setForm({ employeeId: '', purpose: '', amount: '', date: today(), due: today() })}>Lập đề nghị tạm ứng</button>
+        <button className="primary" onClick={() => setForm(blankRequest())}>Lập đề nghị tạm ứng</button>
       </div>
       <FlowStrip steps={[
         { label: 'Đề nghị tạm ứng (người lập)', journal: false, count: `${rows.filter(r => r.status === 'Requested').length} chờ duyệt` },
@@ -218,7 +221,7 @@ export function CashCountView() {
   const cash = accounts.filter(a => a.cashKind === 'Cash')
   const [rows, setRows] = useState<CRow[]>([])
   const [f, pf, cf] = useFilterState('cashcount')
-  const [form, setForm] = useState<{ cash: string; date: string; qty: Record<string, string>; note: string; people: string } | null>(null)
+  const [form, setForm] = useState<{ cash: string; date: string; qty: Record<string, string>; note: string; people: string } | null>(() => (wantsNew() ? blankCount() : null))
   const [view, setView] = useState<CView | null>(null)
   const [adjust, setAdjust] = useState<{ row: CRow; date: string } | null>(null)
   const [info, setInfo] = useState<Info>(null)
@@ -245,7 +248,7 @@ export function CashCountView() {
     <>
       <div className="toolbar"><h2>Kiểm kê quỹ tiền mặt</h2>
         <button onClick={() => load()} disabled={busy}>Tải lại</button>
-        <button className="primary" onClick={() => setForm({ cash: '', date: today(), qty: {}, note: '', people: '' })}>Lập biên bản kiểm kê</button></div>
+        <button className="primary" onClick={() => setForm(blankCount())}>Lập biên bản kiểm kê</button></div>
       <ErrorBox error={error} />
       {!error && <DoneMsg done={info} />}
       <SmartFilter label="Kiểm kê quỹ" state={f} patch={pf} clear={cf} dateLabel="ngày kiểm kê" shown={shown.length} total={rows.length} placeholder="Tìm số biên bản, tài khoản, ghi chú"

@@ -124,7 +124,7 @@ export function FxView() {
 
       <FxPaymentPanel date={asOf} onDone={msg => { setInfo(msg); load() }} />
 
-      <section className="panel">
+      <section className="panel" data-section="revaluation">
         <h3>Đánh giá lại ngày {formatDate(asOf)}</h3>
         {scopeReady && currencies.length === 0 && <p className="muted">Không còn số dư nguyên tệ cần tỷ giá; chạy đánh giá lại vẫn xử lý phần quy đổi còn sót trên số dư nguyên tệ bằng 0.</p>}
         <div className="form-grid">
@@ -246,7 +246,7 @@ function FxPaymentPanel({ date, onDone }: { date: string; onDone: (msg: string) 
   }
 
   return (
-    <section className="panel">
+    <section className="panel" data-section="payment">
       <h3>Thu / chi ngoại tệ theo hóa đơn</h3>
       <p className="muted">Công nợ được ghi giảm theo tỷ giá ghi sổ của từng hóa đơn; tiền theo tỷ giá thanh toán; chênh lệch ghi vào TK vai trò FX_REALIZED_GAIN / FX_REALIZED_LOSS. Chứng từ được lập ở trạng thái Nháp để gửi duyệt.</p>
       <ErrorBox error={error} />

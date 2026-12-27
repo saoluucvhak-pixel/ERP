@@ -14,10 +14,12 @@ const SCREEN_NEEDS: Record<string, readonly string[]> = {
   orders: ['voucher.view'], trade: ['voucher.view'], revenue: ['voucher.view'], services: ['voucher.view'], bank: ['voucher.view'], cash: ['voucher.view'], vouchers: ['voucher.view'],
   admin: [],   // ai cũng đổi được mật khẩu của mình; phần quản trị bên trong tự kiểm quyền
 }
-/** Quyền lập chứng từ của từng mục "Thêm nhanh". */
+/** Quyền lập chứng từ của từng mục "Thêm nhanh" và mục Nhập liệu ở ô tìm kiếm. */
 const CREATE_NEEDS: Record<string, readonly string[]> = {
   cash: ['cash.document'], bank: ['bank.document'], orders: ['invoice.document'], trade: ['invoice.document'], revenue: ['invoice.document', 'stock.document'], procurement: ['stock.document'], stock: ['stock.document'],
   production: ['production.manage'], assets: ['asset.manage'], vouchers: ['voucher.create'],
+  advances: ['cash.document'], cashcount: ['cash.document'], equity: ['cash.document'], paydiscount: ['cash.document'], fx: ['voucher.create'], loans: ['loan.manage'],
+  contracts: ['invoice.document'], services: ['invoice.document'], salesapproval: ['invoice.document'], payroll: ['data.import'], opening: ['catalog.manage', 'voucher.create'],
 }
 
 export const canOpenScreen = (screen: string, has: (p: string) => boolean) => { const need = SCREEN_NEEDS[screen] ?? DEFAULT; return need.length === 0 || need.some(has) }

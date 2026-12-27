@@ -6,6 +6,7 @@ import { navStore } from './nav'
 import { useAction } from './hooks'
 import { formatDate, formatMoney, today } from './money'
 import type { Info } from './done'
+import { intentTab } from './opentarget'
 
 interface Doc { id: string; invoiceId: string | null; invoiceNumber: string | null; status: string; relation: string; nature: string; series: string | null; number: string | null; issueDate: string
   taxAuthorityCode: string | null; reason: string | null; lastError: string | null; postError: string | null; attempts: number; outboxState: string | null; nextAttemptAt: string | null; rowVersion: number
@@ -26,7 +27,7 @@ const NOTICE_STATUS_VI: Record<string, string> = { Draft: 'Nháp', Sent: 'Đã g
  */
 export function EInvoiceView() {
   const [purchase] = useState(() => navStore.kind === 'Purchase')   // Mua hàng: chỉ phần nhận điều chỉnh / thay thế từ nhà cung cấp
-  const [tab, setTab] = useState<'docs' | 'notices' | 'inbound' | 'risk'>(() => (navStore.kind === 'Purchase' ? 'inbound' : 'docs'))
+  const [tab, setTab] = useState<'docs' | 'notices' | 'inbound' | 'risk'>(() => (navStore.kind === 'Purchase' ? 'inbound' : intentTab(['docs', 'notices', 'risk'], 'docs')))
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [draft, setDraft] = useState<{ s: Suggestion; purpose: string; kind: string; date: string } | null>(null)
   const [status, setStatus] = useState<{ provider: string; configured: boolean } | null>(null)
