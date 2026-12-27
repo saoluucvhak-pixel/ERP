@@ -33,7 +33,8 @@ export function DashboardView() {
   const [tb, setTb] = useState<{ isBalanced: boolean; rows: TbRow[] } | null>(null)
   const [aging, setAging] = useState<{ code: string; name: string; nature: string; data: Aging }[]>([])
   const [counts, setCounts] = useState<Counts | null>(null)
-  const [periods, setPeriods] = useState<Period[]>([])
+  const [loadedPeriods, setPeriods] = useState<Period[] | null>(null)   // null: chưa tải xong
+  const periods = loadedPeriods ?? []
   const [recon, setRecon] = useState<boolean | null>(null)
   const [vat, setVat] = useState<string | null>(null)
   const [plan, setPlan] = useState<Plan | null>(null)
@@ -49,10 +50,9 @@ export function DashboardView() {
 
   const load = useCallback(() => run(async () => {
     const total = async (path: string) => (await get<{ total: number }>(path)).total
-    const [t, r, p, d, s, a, st, v, pl] = await Promise.allSettled([
+    const [t, r, d, s, a, st, v, pl] = await Promise.allSettled([
       get<{ isBalanced: boolean; rows: TbRow[] }>(`/reports/trial-balance?from=${asOf.slice(0, 4)}-01-01&to=${asOf}&rollup=false`),
       get<{ isReconciled: boolean }>(`/reports/subledger-reconciliation?asOf=${asOf}`),
-      get<Period[]>('/periods'),
       total('/vouchers?status=Draft&take=1'), total('/vouchers?status=Submitted&take=1'), total('/vouchers?status=Approved&take=1'),
       countStockDocs({ status: 'Draft' }),
       get<{ netPayable: string | null }>(`/vat/payable-summary?from=${month1}&to=${asOf}`),
@@ -60,13 +60,15 @@ export function DashboardView() {
     ])
     setTb(t.status === 'fulfilled' ? t.value : null)
     setRecon(r.status === 'fulfilled' ? r.value.isReconciled : null)
-    setPeriods(p.status === 'fulfilled' ? p.value : [])
     setCounts({ draft: d.status === 'fulfilled' ? d.value : null, submitted: s.status === 'fulfilled' ? s.value : null, approved: a.status === 'fulfilled' ? a.value : null,
       stockDrafts: st.status === 'fulfilled' ? st.value : null })
     setVat(v.status === 'fulfilled' ? v.value.netPayable : null)
     setPlan(pl.status === 'fulfilled' ? pl.value : null)
   }), [run, asOf, month1])
   useEffect(() => { load() }, [load])
+  // Tải riêng, không chờ các số liệu nặng: nút Đối chiếu dữ liệu cần biết kỳ đang xem để mở đúng kỳ và tự chạy.
+  const loadPeriods = useCallback(() => { get<Period[]>('/periods').then(setPeriods, () => setPeriods([])) }, [])
+  useEffect(() => { loadPeriods() }, [loadPeriods])
   const badRate = Object.values(rates).some(r => r.trim() !== '' && !(Number(parseRate(r)) > 0))
   const planWith = (typed: Record<string, string>) => run(async () => {
     const q = Object.entries(typed).filter(([, r]) => r.trim() !== '').map(([c, r]) => `${c}:${parseRate(r)}`).join(',')
@@ -96,8 +98,8 @@ export function DashboardView() {
       <div className="toolbar"><h2>Tổng quan</h2><label>Đến ngày<input type="date" value={asOf} onChange={e => e.target.value && setView(x => ({ ...x, asOf: e.target.value }))} /></label>
         <label>Tính từ<select value={basis} onChange={e => setView(x => ({ ...x, basis: e.target.value as Basis }))}><option value="Fiscal">Đầu niên độ kế toán</option><option value="Calendar">Đầu năm dương lịch</option></select></label>
         {overview && <span className="muted">{formatDate(overview.from)} – {formatDate(overview.asOf)}{basis === 'Fiscal' && !overview.fiscalStart ? ' (chưa mở niên độ chứa ngày này nên tính từ 01/01)' : ''}</span>}
-        <button onClick={() => { load(); loadOverview() }} disabled={busy}>Tải lại</button>
-        {hasPermission('report.view') && <button onClick={() => navStore.go?.('reconciliation', undefined, current && { periodId: current.id })}>Đối chiếu dữ liệu</button>}</div>
+        <button onClick={() => { load(); loadPeriods(); loadOverview() }} disabled={busy}>Tải lại</button>
+        {hasPermission('report.view') && <button disabled={!loadedPeriods} onClick={() => navStore.go?.('reconciliation', undefined, current && { periodId: current.id })}>Đối chiếu dữ liệu</button>}</div>
       <ErrorBox error={error ?? overviewError} />
       <OverviewCards data={overview} aging={aging} vat={vat} />
 
