@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { base64, firewallCommand, portsToOpen, remoteBody, remoteForm, remoteMissing, resolvedText, withMode } from './remote.ts'
+import { base64, firewallCommand, portsToOpen, remoteBody, remoteForm, remoteMissing, resolvedText, withMode, needsService, runModeText } from './remote.ts'
 
 const machine = remoteForm({ mode: 'Machine', address: null, port: 443, certificate: 'None', email: null })
 
@@ -34,4 +34,10 @@ test('cổng cần mở: internet thêm cổng 80, mạng nội bộ chỉ một
 test('tệp chứng chỉ đổi sang base64 đúng cả khi dài hơn một khối', () => {
   const bytes = Uint8Array.from({ length: 20000 }, (_, i) => i % 256)
   assert.equal(base64(bytes), Buffer.from(bytes).toString('base64'))
+})
+
+test('chỉ nhắc chạy như dịch vụ Windows khi mở ra internet mà còn chạy theo phiên người dùng', () => {
+  assert.ok(needsService('Internet', 'UserSession'))
+  for (const [mode, run] of [['Internet', 'WindowsService'], ['Lan', 'UserSession'], ['Machine', 'UserSession']] as const) assert.ok(!needsService(mode, run))
+  assert.notEqual(runModeText('WindowsService'), runModeText('UserSession'))
 })

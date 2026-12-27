@@ -76,7 +76,8 @@ Chỗ nhập liệu cho 12 mẫu đang in trống (làm ở đợt sau). Mẫu H
 
 ## Kiểm thử
 
-- Tích hợp SQLite 982/982, PostgreSQL 16 KQPG, domain 199/199, frontend 390/390, lint 0, build đạt.
+- Tích hợp SQLite 982/982, PostgreSQL 16 982/982, domain 199/199, frontend 392/392, lint 0, build đạt.
 - E2E toàn bộ 211/211. `tt99-forms.e2e.mjs` in đủ 33 mẫu trống, in 21 mẫu có số liệu, tải Excel các mẫu, bấm Gửi duyệt và Duyệt phiếu sửa chữa trên màn, kiểm người không có quyền xem lương vẫn in được 07, 08-LĐTL mà không thấy tên.
 - 07-VT, 08-LĐTL khớp sổ cái, 06-TSCĐ khớp lần chạy khấu hao: `InventoryTests`, `ProductionCostTests`, `PayrollTests.VoucherForms.cs`, `AssetTests.VoucherForms.cs`.
+- Các bộ trên chạy trước khi đưa PR 156 vào nhánh; sau đó chạy lại frontend và các ca liên quan, bộ đầy đủ do CI của commit cuối chạy.
 - Đã xem PDF thật của 33 mẫu trống và chín mẫu mới.

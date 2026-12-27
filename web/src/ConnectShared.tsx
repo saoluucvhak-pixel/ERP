@@ -4,17 +4,18 @@ import { ErrorBox } from './common'
 import { useAction } from './hooks'
 import { emptyPostgres, postgresBody } from './postgres'
 import { PostgresFields } from './PostgresFields'
+import { Restarting } from './Restarting'
 
 /** Máy vừa cài: nối vào dữ liệu chung mà máy khác đang dùng, thay vì mở sổ mới. */
 export function ConnectShared() {
   const [pg, setPg] = useState(emptyPostgres)
   const [key, setKey] = useState('')
   const [folder, setFolder] = useState('')
-  const [done, setDone] = useState<{ where: string; missingAttachments: boolean } | null>(null)
+  const [done, setDone] = useState<{ where: string; missingAttachments: boolean; restarts: boolean } | null>(null)
   const { busy, error, run } = useAction()
   const body = postgresBody(pg)
   if (done) return <>
-    <div className="msg ok">Đã nối tới {done.where}. <strong>Phần mềm đang tắt: mở lại bằng biểu tượng rồi đăng nhập bằng tài khoản đã được cấp.</strong></div>
+    <div className="msg ok">Đã nối tới {done.where}. <Restarting restarts={done.restarts} then="và đăng nhập bằng tài khoản đã được cấp" /></div>
     {done.missingAttachments && <span className="muted">Chưa khai thư mục tệp đính kèm nên máy này không mở được ảnh gửi từ máy khác.</span>}
   </>
   return <>

@@ -2,9 +2,15 @@
 
 ## Mẫu chứng từ Phụ lục I Thông tư 99 — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — in và xuất Excel 21 mẫu có số liệu: 01 đến 06-TT, 08a-TT, 09-TT, 01-VT, 02-VT, 03-VT, 05-VT, 07-VT, 01-LĐTL, 07-LĐTL, 08-LĐTL, 01-TSCĐ, 02-TSCĐ, 03-TSCĐ, 05-TSCĐ, 06-TSCĐ. In trống được đủ 33 mẫu, trong đó 12 mẫu chỉ in trống vì chưa có dữ liệu nguồn. Sửa nút Gửi duyệt, Duyệt của phiếu sửa chữa tài sản. Không migration, không quyền mới, không đổi hạch toán. 982/982 tích hợp SQLite, KQPG tích hợp PostgreSQL 16, 199/199 domain, 390/390 frontend, 211/211 E2E, lint 0.
+`AWAITING_REAL_DATA_VALIDATION` — in và xuất Excel 21 mẫu có số liệu: 01 đến 06-TT, 08a-TT, 09-TT, 01-VT, 02-VT, 03-VT, 05-VT, 07-VT, 01-LĐTL, 07-LĐTL, 08-LĐTL, 01-TSCĐ, 02-TSCĐ, 03-TSCĐ, 05-TSCĐ, 06-TSCĐ. In trống được đủ 33 mẫu, trong đó 12 mẫu chỉ in trống vì chưa có dữ liệu nguồn. Sửa nút Gửi duyệt, Duyệt của phiếu sửa chữa tài sản. Không migration, không quyền mới, không đổi hạch toán. 982/982 tích hợp SQLite, 982/982 tích hợp PostgreSQL 16, 199/199 domain, 392/392 frontend, 211/211 E2E, lint 0.
 
 Chi tiết: `docs/audit/2026-12-27-tt99-voucher-forms.md`.
+
+## Đổi kết nối PostgreSQL trên giao diện, chạy như dịch vụ Windows — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — Quản trị → Nơi lưu dữ liệu đổi được mật khẩu, địa chỉ PostgreSQL, chỉ nhận đúng dữ liệu đang dùng; có tệp sửa tại máy khi phần mềm không mở được. Bộ cài thêm lựa chọn chạy như dịch vụ Windows. Không migration. Chưa thử khởi động lại máy thật và IP tĩnh thật.
+
+Chi tiết: `docs/audit/2026-12-27-connection-and-windows-service.md`.
 
 ## Rà soát toàn bộ trước phát hành — 27/12/2026
 

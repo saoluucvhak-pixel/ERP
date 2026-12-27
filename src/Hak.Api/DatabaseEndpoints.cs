@@ -10,6 +10,7 @@ using Npgsql;
 namespace Hak.Api;
 
 public sealed record PostgresInput(string? Host, int? Port, string? Database, string? UserName, string? Password, string? SslMode);
+public sealed record ServerCheck(bool Exists, bool Empty, string Version);
 public sealed record ConnectRequest(PostgresInput? Postgres, string? SecretKey, string? AttachmentsPath);
 public sealed record AttachmentsRequest(string? Path);
 public sealed record DatabaseMoveRequest(string Target, PostgresInput? Postgres);
@@ -46,6 +47,7 @@ public sealed class DatabaseMoveGate
 
 public static class DatabaseEndpoints
 {
+    private const string ByConfigurationText = "Loại cơ sở dữ liệu đang được khai bằng cấu hình của máy chủ (Hak:Provider hoặc Hak:DatabasePath). Bỏ khai báo đó thì mới đổi được ở đây.";
     private static readonly string[] SslModes = ["Prefer", "Require", "VerifyFull"];
 
     public static void MapDatabaseEndpoints(this WebApplication app)
@@ -53,11 +55,16 @@ public static class DatabaseEndpoints
         var api = app.MapGroup("/api/admin/database");
         MapConnect(app);
         MapAttachments(api);
+        MapConnection(api);
 
-        api.MapGet("", async (HttpContext http, HakDbContext db, DatabaseLocation at, MasterKey key, AccessModeService mode) =>
+        api.MapGet("", async (HttpContext http, HakDbContext db, DatabaseLocation at, DatabaseStore store, MasterKey key, AccessModeService mode) =>
         {
             await RequireAdminAsync(http, db);
-            return Results.Ok(new { kind = at.Kind, where = at.Where, attachments = at.Attachments, attachmentsByConfiguration = at.AttachmentsByConfiguration, byConfiguration = at.ByConfiguration, blocker = await BlockerAsync(at, key, mode) });
+            var s = at is { Kind: "PostgreSQL", ByConfiguration: false } ? store.Read() : null;
+            var folder = at.AttachmentsByConfiguration || store.Read()?.AttachmentsPath is not null ? at.Attachments : null;   // thư mục mặc định chỉ tạo khi có tệp đầu tiên
+            return Results.Ok(new { connection = s is null ? null : new { s.Host, s.Port, s.Database, s.UserName, s.SslMode, hasPassword = s.ProtectedPassword is not null },
+                attachmentsProblem = folder is not null && !Directory.Exists(folder) ? $"Phần mềm không mở được thư mục tệp đính kèm. Kiểm tra máy chia sẻ đang bật và cấp quyền cho {WindowsServiceSetup.Account(folder)}." : null,
+                kind = at.Kind, where = at.Where, attachments = at.Attachments, attachmentsByConfiguration = at.AttachmentsByConfiguration, byConfiguration = at.ByConfiguration, blocker = await BlockerAsync(at, key, mode) });
         });
 
         // Thử kết nối, chưa chép gì: máy chủ, quyền và cơ sở dữ liệu nhận có trống không.
@@ -113,8 +120,7 @@ public static class DatabaseEndpoints
                 }
             });
             log.LogWarning("Đã chuyển {Rows} dòng từ {From} sang {To} {Where}. Phần mềm sẽ tắt để mở lại trên dữ liệu mới.", moved.Rows, at.Kind, r.Target, where);
-            StopAfterResponse(http, life);
-            return Results.Ok(new { kind = r.Target, where, rows = moved.Rows, tables = moved.Tables.Count, old = at.Where });
+            return Results.Ok(new { restarts = StopAfterResponse(http, life), kind = r.Target, where, rows = moved.Rows, tables = moved.Tables.Count, old = at.Where });
         });
     }
 
@@ -129,15 +135,8 @@ public static class DatabaseEndpoints
         var key = SecretProtector.TryParseKey(r.SecretKey) ?? throw new DomainException(ErrorCodes.ValidationFailed, "Tệp khóa không đúng. Lấy tệp secret.key trong thư mục dữ liệu của máy đang dùng.");
         var shared = new MasterKey(key);
         if (keyAt.ByConfiguration && !shared.DeriveKey("so-khoa")!.AsSpan().SequenceEqual(current.DeriveKey("so-khoa"))) throw new DomainException(ErrorCodes.ValidationFailed, "Khóa khai bằng Hak:SecretKey của máy này khác tệp khóa vừa chọn.");
-        await CheckAsync(settings, r.Postgres!.Password);
-        await using var target = new HakDbContext(HakDb.PostgresOptions(DatabaseStore.ConnectionString(settings, r.Postgres.Password)));
-        if (!await target.Database.CanConnectAsync() || !(await target.Database.GetAppliedMigrationsAsync()).Any())
-            throw new DomainException(ErrorCodes.ValidationFailed, $"Cơ sở dữ liệu {settings.Database} chưa có dữ liệu của phần mềm. Chuyển dữ liệu từ máy đang dùng sang trước, ở Quản trị → Nơi lưu dữ liệu.");
-        if ((await target.Database.GetPendingMigrationsAsync()).Any() || (await target.Database.GetAppliedMigrationsAsync()).Except(target.Database.GetMigrations()).Any())
-            throw new DomainException(ErrorCodes.ValidationFailed, "Phiên bản phần mềm trên máy này khác máy đang dùng. Cài cùng phiên bản rồi nối lại.");
-        if (!await target.Users.AnyAsync()) throw new DomainException(ErrorCodes.ValidationFailed, $"Cơ sở dữ liệu {settings.Database} chưa có người dùng nào.");
-        if (await new AuditService(target, clock, shared).VerifyChainAsync(Guid.Empty) is not null)
-            throw new DomainException(ErrorCodes.ValidationFailed, "Khóa không khớp với dữ liệu này. Lấy đúng tệp secret.key của máy đang dùng dữ liệu đó.");
+        await using var target = DatabaseConnection.Open(settings, r.Postgres!.Password);
+        await DatabaseConnection.RequireHakDataAsync(settings, r.Postgres.Password, target, clock, shared, "Chuyển dữ liệu từ máy đang dùng sang trước, ở Quản trị → Nơi lưu dữ liệu.", "Khóa không khớp với dữ liệu này. Lấy đúng tệp secret.key của máy đang dùng dữ liệu đó.");
         var folder = string.IsNullOrWhiteSpace(r.AttachmentsPath) ? null : SharedFolder(r.AttachmentsPath);
         var sample = await target.FileAttachments.AsNoTracking().OrderByDescending(f => f.UploadedAt).Select(f => f.StoragePath).FirstOrDefaultAsync();
         if (folder is not null && sample is not null && !File.Exists(Path.Combine(folder, sample)))
@@ -149,9 +148,44 @@ public static class DatabaseEndpoints
             store.Save(settings with { ProtectedPassword = string.IsNullOrEmpty(r.Postgres.Password) ? null : shared.Protect(r.Postgres.Password), AttachmentsPath = folder });
             return Task.FromResult(true);
         });
-        StopAfterResponse(http, life);
-        return Results.Ok(new { where = $"{settings.Host}:{settings.Port}/{settings.Database}", missingAttachments = folder is null && sample is not null });
+        return Results.Ok(new { restarts = StopAfterResponse(http, life), where = $"{settings.Host}:{settings.Port}/{settings.Database}", missingAttachments = folder is null && sample is not null });
     }).RequireRateLimiting("login");
+
+    /// <summary>Đổi cách kết nối tới chính dữ liệu PostgreSQL đang dùng (thường là đổi mật khẩu). Có hiệu lực ở lần mở phần mềm sau.</summary>
+    private static void MapConnection(RouteGroupBuilder api)
+    {
+        static (DatabaseSettings Saved, DatabaseSettings Wanted, string? Password) Read(PostgresInput? r, DatabaseLocation at, DatabaseStore store, MasterKey key)
+        {
+            if (at.ByConfiguration) throw new DomainException(ErrorCodes.NotSupported, ByConfigurationText);
+            if (at.Kind != "PostgreSQL" || store.Read() is not { IsPostgres: true } saved) throw new DomainException(ErrorCodes.NotSupported, "Phần mềm đang dùng SQLite, không có kết nối PostgreSQL để đổi.");
+            if (!key.IsConfigured) throw new DomainException(ErrorCodes.NotSupported, "Máy chủ chưa có khóa chủ để giữ kín mật khẩu PostgreSQL.");
+            var wanted = Settings(r);
+            return (saved, wanted, DatabaseConnection.PasswordFor(wanted, r!.Password, saved, key));
+        }
+
+        api.MapPost("/connection/check", async (HttpContext http, HakDbContext db, ConnectionRequest r, DatabaseLocation at, DatabaseStore store, MasterKey key, IClock clock) =>
+        {
+            await RequireAdminAsync(http, db);
+            var (_, wanted, password) = Read(r.Postgres, at, store, key);
+            await using var target = DatabaseConnection.Open(wanted, password);
+            return Results.Ok(await DatabaseConnection.CheckAsync(wanted, password, db, target, clock, key));
+        });
+
+        api.MapPost("/connection", async (HttpContext http, HakDbContext db, ConnectionRequest r, DatabaseLocation at, DatabaseStore store, MasterKey key, IClock clock, DatabaseMoveGate gate, IHostApplicationLifetime life) =>
+        {
+            var user = await RequireAdminAsync(http, db);
+            var (saved, wanted, password) = Read(r.Postgres, at, store, key);
+            await using var target = DatabaseConnection.Open(wanted, password);
+            await gate.RunAsync(async () =>
+            {
+                var check = await DatabaseConnection.CheckAsync(wanted, password, db, target, clock, key);   // kiểm lại lúc lưu, không tin kết quả thử trước đó
+                if (check.Older && !r.AcceptOlder) throw new DomainException(ErrorCodes.ValidationFailed, $"Cơ sở dữ liệu {wanted.Database} là bản cũ hơn dữ liệu đang dùng (thao tác gần nhất {check.LastAt?.ToLocalTime():dd/MM/yyyy HH:mm}). Xác nhận nếu đúng là muốn dùng bản đó.");
+                await DatabaseConnection.SaveAsync(store, saved, wanted, password, check.Older, db, target, clock, key, user);
+                return true;
+            });
+            return Results.Ok(new { where = $"{wanted.Host}:{wanted.Port}/{wanted.Database}", restarts = StopAfterResponse(http, life) });
+        });
+    }
 
     /// <summary>Chuyển tệp đính kèm sang thư mục mạng để mọi máy cùng mở được. Chép và so mã băm từng tệp; thư mục cũ giữ nguyên.</summary>
     private static void MapAttachments(RouteGroupBuilder api) => api.MapPost("/attachments", async (HttpContext http, HakDbContext db, AttachmentsRequest r, DatabaseLocation at, DatabaseStore store, AuditService audit, DatabaseMoveGate gate, IHostApplicationLifetime life) =>
@@ -177,8 +211,7 @@ public static class DatabaseEndpoints
             store.Save((store.Read() ?? new DatabaseSettings("SQLite")) with { AttachmentsPath = to });
             return n;
         });
-        StopAfterResponse(http, life);
-        return Results.Ok(new { files = copied, where = to, old = from });
+        return Results.Ok(new { restarts = StopAfterResponse(http, life), files = copied, where = to, old = from });
     });
 
     private static async Task<string> HashAsync(string path) { await using var f = File.OpenRead(path); return Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(f)); }
@@ -189,12 +222,17 @@ public static class DatabaseEndpoints
         var folder = Path.GetFullPath(path.Trim());
         if (!Directory.Exists(folder)) throw new DomainException(ErrorCodes.ValidationFailed, $"Không thấy thư mục {folder}. Tạo và chia sẻ thư mục trước.");
         try { using var probe = new FileStream(Path.Combine(folder, $".thu-{Guid.NewGuid():N}"), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new DomainException(ErrorCodes.ValidationFailed, $"Không ghi được vào {folder}. Cấp quyền ghi cho tài khoản đang chạy phần mềm."); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new DomainException(ErrorCodes.ValidationFailed, $"Không ghi được vào {folder}. Cấp quyền ghi cho {WindowsServiceSetup.Account(folder)}."); }
         return folder;
     }
 
-    internal static void StopAfterResponse(HttpContext http, IHostApplicationLifetime life)
-        => http.Response.OnCompleted(() => { _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(2)); life.StopApplication(); }); return Task.CompletedTask; });
+    /// <summary>Tắt sau khi đã trả lời. true: đang chạy như dịch vụ Windows, Windows tự mở lại; false: người dùng mở lại bằng biểu tượng.</summary>
+    internal static bool StopAfterResponse(HttpContext http, IHostApplicationLifetime life)
+    {
+        var lifetime = http.RequestServices.GetRequiredService<IHostLifetime>();
+        http.Response.OnCompleted(() => { _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(2)); WindowsServiceSetup.AskForRestart(lifetime); life.StopApplication(); }); return Task.CompletedTask; });
+        return WindowsServiceSetup.IsService;
+    }
 
     internal static async Task<Guid> RequireAdminAsync(HttpContext http, HakDbContext db)
     {
@@ -204,11 +242,11 @@ public static class DatabaseEndpoints
     }
 
     private static async Task<string?> BlockerAsync(DatabaseLocation at, MasterKey key, AccessModeService mode)
-        => at.ByConfiguration ? "Loại cơ sở dữ liệu đang được khai bằng cấu hình của máy chủ (Hak:Provider hoặc Hak:DatabasePath). Bỏ khai báo đó thì mới đổi được ở đây."
+        => at.ByConfiguration ? ByConfigurationText
             : !key.IsConfigured ? "Máy chủ chưa có khóa chủ để giữ kín mật khẩu PostgreSQL."
             : at.Kind == "SQLite" && await mode.IsDirectAsync() ? "Đang mở trực tiếp không cần mật khẩu. PostgreSQL phục vụ nhiều máy nên phải bật đăng nhập trước, ở phần Tài khoản & đăng nhập." : null;
 
-    private static DatabaseSettings Settings(PostgresInput? r)
+    internal static DatabaseSettings Settings(PostgresInput? r)
     {
         string Need(string? v, string name) => string.IsNullOrWhiteSpace(v) ? throw new DomainException(ErrorCodes.ValidationFailed, $"Nhập {name}.") : v.Trim();
         var s = new DatabaseSettings("PostgreSQL", Host: Need(r?.Host, "địa chỉ máy chủ PostgreSQL"), Port: r!.Port ?? 5432, Database: Need(r.Database, "tên cơ sở dữ liệu"), UserName: Need(r.UserName, "tài khoản PostgreSQL"), SslMode: r.SslMode ?? "Prefer");
@@ -218,14 +256,14 @@ public static class DatabaseEndpoints
         return s;
     }
 
-    private static async Task<object> CheckAsync(DatabaseSettings s, string? password)
+    internal static async Task<ServerCheck> CheckAsync(DatabaseSettings s, string? password)
     {
         try
         {
             await using var c = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(DatabaseStore.ConnectionString(s, password)) { Pooling = false }.ConnectionString);
             await c.OpenAsync();
             await using var used = new NpgsqlCommand("SELECT count(*) FROM pg_tables WHERE schemaname = current_schema() AND tablename NOT LIKE '\\_\\_EF%'", c);
-            return new { exists = true, empty = await used.ExecuteScalarAsync() is 0L, version = c.PostgreSqlVersion.ToString() };
+            return new(true, await used.ExecuteScalarAsync() is 0L, c.PostgreSqlVersion.ToString());
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InvalidCatalogName) { return await CanCreateAsync(s, password); }
         catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.InvalidPassword or PostgresErrorCodes.InvalidAuthorizationSpecification)
@@ -233,13 +271,13 @@ public static class DatabaseEndpoints
         catch (NpgsqlException ex) { throw new DomainException(ErrorCodes.ValidationFailed, $"Không kết nối được PostgreSQL ở {s.Host}:{s.Port}. Kiểm tra địa chỉ, cổng, tường lửa. ({ex.Message})"); }
     }
 
-    private static async Task<object> CanCreateAsync(DatabaseSettings s, string? password)
+    private static async Task<ServerCheck> CanCreateAsync(DatabaseSettings s, string? password)
     {
         await using var c = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(DatabaseStore.ConnectionString(s, password)) { Database = "postgres", Pooling = false }.ConnectionString);
         try { await c.OpenAsync(); }
         catch (NpgsqlException) { throw new DomainException(ErrorCodes.ValidationFailed, $"Chưa có cơ sở dữ liệu {s.Database} trên máy chủ. Tạo một cơ sở dữ liệu trống tên đó rồi thử lại."); }
         await using var can = new NpgsqlCommand("SELECT rolcreatedb OR rolsuper FROM pg_roles WHERE rolname = current_user", c);
         if (await can.ExecuteScalarAsync() is not true) throw new DomainException(ErrorCodes.ValidationFailed, $"Chưa có cơ sở dữ liệu {s.Database} và tài khoản {s.UserName} không có quyền tạo. Tạo sẵn một cơ sở dữ liệu trống rồi thử lại.");
-        return new { exists = false, empty = true, version = c.PostgreSqlVersion.ToString() };
+        return new(false, true, c.PostgreSqlVersion.ToString());
     }
 }

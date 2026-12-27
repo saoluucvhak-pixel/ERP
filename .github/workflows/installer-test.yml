@@ -7,6 +7,8 @@ on:
     paths:
       - 'tools/package/**'
       - 'src/Hak.Api/Program.cs'
+      - 'src/Hak.Api/WindowsServiceSetup.cs'
+      - 'src/Hak.Application/Security/SecretProtector.cs'
       - 'src/Hak.Data/Migrations/**'
       - 'src/Hak.Application/Backup/**'
       - '.github/workflows/installer-test.yml'
@@ -25,6 +27,7 @@ jobs:
       matrix:
         include:
           - { name: Cài mới, scenario: fresh }
+          - { name: Dịch vụ Windows, scenario: service }
           # Bản dựng bộ cài gần nhất (20/10/2026): chưa có trang chọn thư mục dữ liệu, chưa có secret.key ký nhật ký.
           - { name: Cài đè lên bản 20-10-2026, scenario: upgrade, old: f2ab3be19ff628d957d2c3ea5068c3d07731b381 }
           # main ngày 22/12/2026: đã có trang chọn thư mục dữ liệu.
