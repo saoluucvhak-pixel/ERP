@@ -4,6 +4,9 @@ import { askForm, askReversal, askText } from './ask'
 import { remainingSteps, runBatch, splitBatch, unfinished, type BatchDoc, type BatchRow, type BatchStep } from './batch'
 import { withRowVersion } from './actions'
 import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, StatusBar } from './common'
+import { CostCenterSelect } from './CostCenterSelect'
+import { useCostCenters } from './costcenters'
+import { confirmBudget, signedLines } from './budgetcheck'
 import { CASHFLOW_VI, STATUS_VI, TYPE_VI } from './labels'
 import { LinesTable } from './PastVouchers'
 import { useAction, useCatalog } from './hooks'
@@ -25,8 +28,8 @@ import { chosenNow, loadEveryPage } from './exportfile'
 import { useFilterState } from './filterstate'
 import { attachedCount, addMoney, formatDate, formatMoney, parseMoney, today } from './money'
 
-interface LineDraft { accountId: string; side: 'D' | 'C'; amount: string; partnerId: string; description: string; cashFlowCode: string }
-const emptyLine = (side: 'D' | 'C'): LineDraft => ({ accountId: '', side, amount: '', partnerId: '', description: '', cashFlowCode: '' })
+interface LineDraft { accountId: string; side: 'D' | 'C'; amount: string; partnerId: string; description: string; cashFlowCode: string; costCenterId: string }
+const emptyLine = (side: 'D' | 'C'): LineDraft => ({ accountId: '', side, amount: '', partnerId: '', description: '', cashFlowCode: '', costCenterId: '' })
 
 export function VouchersView() {
   const list0 = useListIntent()   // từ Tổng quan / bảng kiểm đóng kỳ: đúng trạng thái và khoảng ngày đã đếm
@@ -247,13 +250,14 @@ const VOUCHER_STEPS = [{ key: 'Draft', label: 'Nháp' }, { key: 'Submitted', lab
 function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; template: Voucher | null; onDone: () => void }) {
   const src = voucher ?? template
   const { accounts, partners } = useCatalog()
+  const centers = useCostCenters()
   const [type, setType] = useState(src?.voucherType ?? 'GJ')
   const [voucherDate, setVoucherDate] = useState(voucher?.voucherDate ?? today())
   const [postingDate, setPostingDate] = useState(voucher?.postingDate ?? today())
   const [description, setDescription] = useState(src?.description ?? '')
   const [attached, setAttached] = useState(voucher?.attachedCount?.toString() ?? '')
   const [lines, setLines] = useState<LineDraft[]>(src
-    ? src.lines.map(l => ({ accountId: l.accountId, side: l.side, amount: formatMoney(l.amount), partnerId: l.partnerId ?? '', description: l.description ?? '', cashFlowCode: l.cashFlowCode ?? '' }))
+    ? src.lines.map(l => ({ accountId: l.accountId, side: l.side, amount: formatMoney(l.amount), partnerId: l.partnerId ?? '', description: l.description ?? '', cashFlowCode: l.cashFlowCode ?? '', costCenterId: l.costCenterId ?? '' }))
     : [emptyLine('D'), emptyLine('C')])
   const [dirty, markSaved] = useDraftGuard([type, voucherDate, postingDate, description, attached, lines])
   const [savedNote, setSavedNote] = useState('')
@@ -289,9 +293,10 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
     const body = {
       voucherType: type, voucherDate, postingDate, description, attachedCount: attachedCount(attached),
       lines: lines.map((l, i) => ({ accountId: l.accountId, side: l.side, amount: parsed[i], partnerId: l.partnerId || null, description: l.description || null,
-        cashFlowCode: isCash(l.accountId) ? l.cashFlowCode || null : null })),
+        cashFlowCode: isCash(l.accountId) ? l.cashFlowCode || null : null, costCenterId: l.costCenterId || null })),
     }
     if (!await confirmNotDuplicate(body, voucher?.id)) return
+    if (!await confirmBudget(postingDate, signedLines(lines.map((l, i) => ({ ...l, amount: parsed[i] }))))) return
     if (voucher) await put(`/vouchers/${voucher.id}?rowVersion=${voucher.rowVersion}`, body)
     else {
       const made = await post<Voucher>('/vouchers', body)
@@ -332,7 +337,7 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
         </div>
         <div className="scroll"><table className="grid">
           <thead><tr><th>#</th><th>Nợ/Có</th><th>Tài khoản</th><th>Đối tượng</th><th className="num">Số tiền</th><th>Diễn giải dòng</th>
-            <th title="Mã số trên Báo cáo lưu chuyển tiền tệ (B03). Để trống: phần mềm tự xác định theo TK đối ứng">Mã LCTT</th><th /></tr></thead>
+            {centers.length > 0 && <th>Bộ phận</th>}<th title="Mã số trên Báo cáo lưu chuyển tiền tệ (B03). Để trống: phần mềm tự xác định theo TK đối ứng">Mã LCTT</th><th /></tr></thead>
           <tbody>
             {lines.map((l, i) => (
               <tr key={i}>
@@ -342,6 +347,7 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
                 <td><PartnerSelect partners={partners} value={l.partnerId} onChange={id => update(i, { partnerId: id })} /></td>
                 <td><MoneyInput value={l.amount} aria-label="Số tiền" aria-invalid={l.amount !== '' && parsed[i] == null} onChange={e => update(i, { amount: e.target.value })} /></td>
                 <td><input value={l.description} onChange={e => update(i, { description: e.target.value })} aria-label="Diễn giải dòng" /></td>
+                {centers.length > 0 && <td><CostCenterSelect centers={centers} value={l.costCenterId} onChange={id => update(i, { costCenterId: id })} ariaLabel="Bộ phận dòng" /></td>}
                 <td>{isCash(l.accountId) && <select value={l.cashFlowCode} onChange={e => update(i, { cashFlowCode: e.target.value })} aria-label="Mã luồng tiền">
                   <option value="">Tự động</option>{Object.entries(CASHFLOW_VI).map(([k, v]) => <option key={k} value={k}>{k} – {v}</option>)}</select>}</td>
                 <td><button onClick={() => setLines(ls => ls.filter((_, j) => j !== i))} aria-label="Xóa dòng">✕</button></td>
@@ -350,7 +356,7 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
           </tbody>
           <tfoot>
             <tr><td colSpan={4}>Tổng Nợ / Tổng Có</td><td className="num">{formatMoney(totalD)} / {formatMoney(totalC)}</td>
-              <td colSpan={3} style={{ color: diff === '0' ? 'var(--ok)' : 'var(--danger)' }}>{diff === '0' ? 'Cân bằng' : `Chênh lệch ${formatMoney(diff)}`}</td></tr>
+              <td colSpan={centers.length > 0 ? 4 : 3} style={{ color: diff === '0' ? 'var(--ok)' : 'var(--danger)' }}>{diff === '0' ? 'Cân bằng' : `Chênh lệch ${formatMoney(diff)}`}</td></tr>
           </tfoot>
         </table></div>
         <button style={{ marginTop: 8 }} onClick={() => setLines(ls => [...ls, emptyLine('D')])}>+ Thêm dòng</button>
