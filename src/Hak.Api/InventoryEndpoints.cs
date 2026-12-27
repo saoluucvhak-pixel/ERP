@@ -112,7 +112,7 @@ public static class InventoryEndpoints
             if (partnerGroupId is { } pg) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Partner, pg); q = q.Where(d => d.PartnerId != null && of.Contains(d.PartnerId.Value)); }
             if (itemGroupId is { } ig) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Item, ig); q = q.Where(d => d.Lines.Any(l => of.Contains(l.ItemId))); }
             var s = Math.Max(0, skip ?? 0); var t = Math.Clamp(take ?? 200, 1, 500);
-            var find = ListSearch.Parse(text);
+            var find = ListSearch.Parse(text).ThrowIfInvalid();
             if (!find.IsEmpty)
             {
                 var (partners, items) = (await ListPages.PartnersAsync(db, ctx.CompanyId), await ListPages.ItemsAsync(db, ctx.CompanyId));

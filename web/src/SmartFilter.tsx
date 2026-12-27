@@ -2,7 +2,7 @@ import { type FilterState, isFiltering } from './filterstate'
 import { useEffect, useState } from 'react'
 import { get, session, type Period } from './api'
 import { askText } from './ask'
-import { datePresets, sameRangeLastYear } from './filter'
+import { datePresets, parseQuery, sameRangeLastYear } from './filter'
 import { applySaved, describeFilter, putSaved, readSaved, savedKey, writeSaved, type SavedFilter } from './savedfilters'
 import { today } from './money'
 
@@ -61,6 +61,7 @@ export function SmartFilter({ label, state, patch, clear, selects = [], chips = 
   const [ctx, setCtx] = useState<{ user: string; fiscal: { from: string; to: string } | null } | null>(null)
   useEffect(() => { let live = true; filterContext().then(c => { if (live) setCtx(c) }).catch(() => { /* không có mốc niên độ và bộ lọc đã lưu; lọc vẫn dùng được */ }); return () => { live = false } }, [])
   const presets = datePresets(undefined, ctx?.fiscal)
+  const problems = noSearch ? [] : parseQuery(state.q).errors
   return (
     <div className="smart-filter" role="search" aria-label={label}>
       <div className="sf-row">
@@ -76,6 +77,7 @@ export function SmartFilter({ label, state, patch, clear, selects = [], chips = 
           </select></label>)}
         <span className="sf-count muted" aria-live="polite">{shown}/{total}</span>
         {isFiltering(state, !!dateLabel, allDates) && <button type="button" className="sf-clear" onClick={clear}>Xóa lọc</button>}
+        {problems.length > 0 && <span className="msg error" role="alert">{problems.join(' ')}</span>}
         {ctx && <SavedFilters key={`${ctx.user}|${session.companyId}`} label={label} state={state} patch={patch} selects={selects} chips={chips} presets={presets} user={ctx.user} />}
       </div>
       {dateLabel && <div className="sf-dates" role="group" aria-label={`Khoảng ngày: ${dateLabel}`}>

@@ -133,3 +133,10 @@ test('phím mở: Ctrl+K, Cmd+K luôn chặn trình duyệt; "/" chỉ mở khi 
   assert.deepEqual(searchKey({ key: '/' }, false, false), both)
   assert.deepEqual(searchKey({ key: '/' }, true, false), none); assert.deepEqual(searchKey({ key: '/' }, false, true), none); assert.deepEqual(searchKey({ key: '/', isComposing: true }, false, false), none)
 })
+
+test('cụm trong ngoặc kép giữ thứ tự và nằm gọn trong một tên hoặc từ khóa', () => {
+  assert.equal(first('"thu phiếu"'), undefined, '"thu phiếu" không phải Phiếu thu')
+  assert.equal(first('"phiếu thu"'), 'pt')
+  assert.equal(first('"phieu thu"'), 'pt')
+  assert.equal(first('thu phieu'), 'pt', 'không có ngoặc kép thì vẫn là nhiều từ')
+})

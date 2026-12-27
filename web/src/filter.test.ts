@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { compareDecimal, datePresets, fold, inRange, matchesQuery, overlaps, parseAmount, parseQuery } from './filter.ts'
+import { readFileSync } from 'node:fs'
+import { compareDecimal, datePresets, fold, inRange, matchesQuery, overlaps, parseAmount, parseQuery, plainText } from './filter.ts'
 
 test('fold bỏ dấu và hoa thường', () => {
   assert.equal(fold('Khách Hàng Đại Hiệp'), 'khach hang dai hiep')
@@ -28,7 +29,7 @@ test('điều kiện số tiền với đơn vị k, tr, ty', () => {
 
 test('truy vấn rỗng khớp tất cả', () => {
   assert.ok(matchesQuery('bất kỳ', null, '   '))
-  assert.deepEqual(parseQuery(''), { words: [], amounts: [] })
+  assert.deepEqual(parseQuery(''), { words: [], amounts: [], errors: [] })
 })
 
 test('mốc ngày nhanh theo lịch địa phương (20/10/2026 là thứ Ba)', () => {
@@ -103,4 +104,37 @@ test('so sánh chuỗi thập phân', () => {
   assert.equal(compareDecimal('-5', '0'), -1)
   assert.equal(compareDecimal('99999999999999999999.0001', '99999999999999999999'), 1)
   assert.equal(compareDecimal('abc', '1'), null)
+})
+
+interface SearchCases { parse: { q: string; amounts: [string, string][] | null }[]; match: { q: string; text: string; amount: string | null; expect: boolean }[] }
+const shared = JSON.parse(readFileSync(new URL('../../tests/search-cases.json', import.meta.url), 'utf8')) as SearchCases
+
+test('bộ ca dùng chung với máy chủ: đọc điều kiện số tiền', () => {
+  assert.ok(shared.parse.length >= 30)
+  for (const c of shared.parse) {
+    const p = parseQuery(c.q)
+    if (c.amounts === null) assert.ok(p.errors.length > 0 && p.amounts.length === 0, `${c.q} phải báo lỗi`)
+    else assert.deepEqual([p.errors, p.amounts.map(a => [a.op, a.value])], [[], c.amounts], c.q)
+  }
+})
+
+test('bộ ca dùng chung với máy chủ: khớp dòng', () => {
+  for (const c of shared.match) assert.equal(matchesQuery(c.text, c.amount, c.q), c.expect, `${c.q} trên "${c.text}"`)
+})
+
+test('điều kiện viết sai báo lỗi, không thành từ khóa và không mở rộng kết quả', () => {
+  const p = parseQuery('kh >5abc')
+  assert.deepEqual(p.words, ['kh'])
+  assert.match(p.errors[0], /đơn vị "abc" không rõ/)
+  assert.ok(!matchesQuery('kh', '10', 'kh >5abc'))
+  assert.match(parseQuery('=1000000000000000').errors[0], /quá lớn/)
+  assert.match(parseQuery('=0.00001').errors[0], /4 chữ số lẻ/)
+  assert.deepEqual(parseQuery('=constructor').errors, [], 'không giống số tiền thì là từ')
+  assert.match(parseQuery('=5constructor').errors[0], /không rõ/)
+})
+
+test('chuẩn hóa chữ như máy chủ: dấu câu, khoảng trắng đặc biệt, dấu tổ hợp', () => {
+  assert.equal(plainText('Gỗ-Keo\u00a0Tràm'), 'go keo tram')
+  assert.equal(plainText('  ĐẠI   hiệp. '), 'dai hiep')
+  assert.equal(plainText('Go\u0302\u0303'), 'go')
 })
