@@ -371,7 +371,8 @@ public sealed class EInvoiceIssueService(HakDbContext db, InvoiceService invoice
             var inv = await db.CommercialInvoices.AsNoTracking().FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Hóa đơn không tồn tại.");
             if (inv.Kind != InvoiceKind.Sales || inv.Purpose != InvoicePurpose.Normal || inv.Status != InvoiceStatus.Posted)
                 throw new DomainException(ErrorCodes.ValidationFailed, "Chỉ ghi nhận hóa đơn bán thường đã ghi sổ.");
-            if (inv.InvoiceSeries == InvoiceService.AwaitingSeries) throw new DomainException(ErrorCodes.ValidationFailed, "Hóa đơn chưa có số thật.");
+            if (inv.InvoiceSeries == InvoiceService.AwaitingSeries || string.IsNullOrWhiteSpace(inv.InvoiceSeries) || string.IsNullOrWhiteSpace(inv.InvoiceNo))
+                throw new DomainException(ErrorCodes.ValidationFailed, "Hóa đơn chưa có ký hiệu và số thật.");
             if (await db.EInvoiceDocuments.AnyAsync(d => d.InvoiceId == inv.Id)) throw new DomainException(ErrorCodes.DuplicateSource, "Hóa đơn đã có bản ghi điện tử.");
             var doc = new EInvoiceDocument
             {
@@ -387,6 +388,15 @@ public sealed class EInvoiceIssueService(HakDbContext db, InvoiceService invoice
     }
 
     // ------------------------------------------------------------------ truy vấn
+
+    /// <summary>Trong các hóa đơn đã cho, hóa đơn nào đã có bản ghi hóa đơn điện tử (phát hành từ ERP hoặc đã ghi nhận phát hành bên ngoài). Màn hóa đơn dùng để ẩn nút ghi nhận.</summary>
+    public async Task<IReadOnlyList<Guid>> LinkedAsync(SessionContext ctx, IReadOnlyCollection<Guid> invoiceIds)
+    {
+        ctx.Require(Permissions.ReportView);
+        if (invoiceIds.Count == 0) return [];
+        return await db.EInvoiceDocuments.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId && d.InvoiceId != null && invoiceIds.Contains(d.InvoiceId.Value))
+            .Select(d => d.InvoiceId!.Value).Distinct().ToListAsync();
+    }
 
     public async Task<IReadOnlyList<EInvoiceDocumentView>> ListAsync(SessionContext ctx, EInvoiceDocStatus? status = null, bool attentionOnly = false, int take = 200)
     {

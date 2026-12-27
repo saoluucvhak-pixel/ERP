@@ -1,7 +1,7 @@
 # Tìm kiếm, bộ lọc, tính toán: đợt 1 và 2 — 28/12/2026
 
 Chị duyệt đợt 1 và 2 ngày 28/12/2026 theo các đề xuất của báo cáo khảo sát (Claude Doc "Khảo sát tìm kiếm, bộ lọc, tính toán HAK Accounting"). Các đợt 3 đến 8 chưa được duyệt.
-Nhánh `claude/tim-kiem-bo-loc-dot-1-2` (làm tiếp từ `claude/project-thread-d5iu8w`, đã hòa `main` tại `d34c47f`, có PR 176). Không có migration, không đổi định khoản, số dư, phương pháp tính thuế, dữ liệu lịch sử, phân quyền.
+Nhánh `claude/tim-kiem-bo-loc-dot-1-2` (làm tiếp từ `claude/project-thread-d5iu8w`, đã hòa `main` tại `f943566`, có PR 176 và PR 183). PR 183 chặn đơn kế thừa giảm giá lần hai khi vật tư đã có chiết khấu trong hợp đồng, nên ca chênh lệch giá dùng hợp đồng không chiết khấu: đơn 2.000.000 giảm 10% ra −10% (cách cũ ra 0%). Không có migration, không đổi định khoản, số dư, phương pháp tính thuế, dữ liệu lịch sử, phân quyền.
 
 ## Quyết định áp dụng (chị duyệt theo đề xuất)
 

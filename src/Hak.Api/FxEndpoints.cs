@@ -10,6 +10,13 @@ public static class FxEndpoints
 {
     public static void MapFxEndpoints(this WebApplication app)
     {
+        // Danh mục loại tiền dùng chung cho mọi ô chọn loại tiền (hợp đồng, đơn hàng, hóa đơn): không viết cứng danh sách ở giao diện.
+        app.MapGet("/api/currencies", async (HttpContext http, Hak.Data.HakDbContext db) =>
+        {
+            await http.SessionAsync();
+            return Results.Ok(await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+                db.Currencies.OrderBy(c => c.Code == "VND" ? 0 : 1).ThenBy(c => c.Code).Select(c => new { c.Code, c.Name, c.DecimalPlaces })));
+        });
         var api = app.MapGroup("/api/fx");
         api.MapGet("/balances", async (HttpContext http, DateOnly asOf, FxService s) => Results.Ok(await s.BalancesAsync(await http.SessionAsync(), asOf)));
         api.MapGet("/revaluations", async (HttpContext http, FxService s) => Results.Ok(await s.RunsAsync(await http.SessionAsync())));

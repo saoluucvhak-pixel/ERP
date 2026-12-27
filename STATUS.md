@@ -5,6 +5,11 @@
 `AWAITING_REAL_DATA_VALIDATION` — hợp đồng trừ giá trị đơn sau chiết khấu, trước thuế; hạn mức tín dụng và số tạm tính phiếu nhập làm tròn như hóa đơn; ô tìm hiểu đúng `> 500tr`, `> = 5tr`, số âm, `!=`, `≥`, khoảng, chữ có dấu ü, ñ; tìm theo số tiền ở đơn hàng, chứng từ, phiếu kho; "Tải thêm" theo dòng cuối không sót, lặp dòng khi danh sách đổi; bộ lọc nhớ tách theo người dùng và công ty; bộ lọc đã lưu có điều kiện không còn thì báo; báo danh sách chạm trần 5.000, khoảng ngày ngược; ngày theo giờ máy thay vì UTC. Không migration, không quyền mới, không đổi định khoản. Đợt 3 đến 8 chưa được duyệt.
 
 Chi tiết: `docs/audit/2026-12-28-search-filter-calc-1-2.md`.
+## Rà soát nhập liệu đợt 1: chống sai số liệu — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — sửa dự thảo hợp đồng lưu được trở lại và giữ đủ loại tiền, tỷ giá, ngày ký, tiền thuế, ghi chú dòng, % mốc; chặn hai người cùng sửa; đơn hàng có ô ngày giao dự kiến, loại tiền, chiết khấu, đơn kế thừa lấy loại tiền của hợp đồng, không giảm giá lần hai; danh mục loại tiền dùng chung; nút ghi nhận hóa đơn bán đã phát hành bên ngoài; nút kiểm tra bộ báo cáo; lối tắt Hợp đồng mua, bán. Không migration, không quyền mới, không đổi hạch toán. Giai đoạn 2, 3 của prompt rà soát chưa làm.
+
+Chi tiết: `docs/audit/2026-12-28-data-entry-review.md`.
 
 ## Sửa bảy nghiệp vụ ghi sổ theo Thông tư 99 và 133 — 27/12/2026
 

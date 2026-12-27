@@ -122,7 +122,9 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
         if (input.ContractId is { } cid)
         {
             await ContractControl.ValidateCallOffAsync(db, ctx.CompanyId, cid, input.Kind, input.PartnerId, input.OrderDate, input.Lines, self);
-            contractNo = await db.Contracts.AsNoTracking().Where(c => c.Id == cid).Select(c => c.Code).FirstAsync();
+            var contract = await db.Contracts.AsNoTracking().Include(c => c.Lines).FirstAsync(c => c.Id == cid);
+            contractNo = contract.Code;
+            ContractControl.RequireSameTerms(contract, input.Currency, input.Lines);
         }
         var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
         var fy = await db.FiscalYears.AsNoTracking().FirstOrDefaultAsync(f => f.CompanyId == ctx.CompanyId && f.StartDate <= input.OrderDate && f.EndDate >= input.OrderDate)
