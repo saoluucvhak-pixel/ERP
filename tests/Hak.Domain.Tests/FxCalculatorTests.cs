@@ -53,6 +53,23 @@ public class FxCalculatorTests
         Assert.Null(FxSettlementMath.ExactRate(0, 1, 0));
     }
 
+    /// <summary>
+    /// 3 triệu USD: bước 0,000001 của tỷ giá làm số quy đổi nhảy 3 đồng, nên giá trị ghi sổ 75.000.000.001 không có tỷ giá 6 chữ số nào nhân ra đúng.
+    /// Trước đây ExactRate trả null và đánh giá lại, thanh toán bị chặn (FX_BOOK_VALUE); nay giữ giá trị ghi sổ với tỷ giá làm tròn của thương số.
+    /// </summary>
+    [Fact]
+    public void ExactRate_LargeForeignBalance_KeepsTheCarryingAmount_WithTheRoundedQuotient()
+    {
+        var r = FxSettlementMath.ExactRate(3_000_000m, 75_000_000_001m, 0);
+        Assert.Equal(25_000m, r);
+        Assert.NotEqual(75_000_000_001m, MoneyMath.Convert(3_000_000m, r!.Value, 0));
+        Assert.True(MoneyMath.ConvertsTo(3_000_000m, r.Value, 75_000_000_001m, 0));
+        // Tỷ giá vẫn do số quy đổi quyết định: lệch quá nửa bước tỷ giá thì không nhận.
+        Assert.False(MoneyMath.ConvertsTo(3_000_000m, 25_000m, 75_000_000_005m, 0));
+        Assert.False(MoneyMath.ConvertsTo(1_234.56m, 25_345.5m, 31_290_541m, 0));
+        Assert.True(MoneyMath.ConvertsTo(1_234.56m, 25_345.5m, 31_290_540m, 0));
+    }
+
     [Fact]
     public void Revalue_RejectsNonPositiveOrOverPreciseRates()
     {

@@ -171,7 +171,7 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
                                join e in db.JournalEntries on l.JournalEntryId equals e.Id
                                join v in db.Vouchers on e.VoucherId equals v.Id
                                where journalLineIds.Contains(l.Id) && l.CompanyId == ctx.CompanyId
-                               select new { l.Id, l.AccountId, l.PartnerId, l.ForeignCurrency, l.ForeignAmount, l.PostingDate, v.Status, v.Number, v.ReversesVoucherId }).AsNoTracking().ToListAsync();
+                               select new { l.Id, l.AccountId, l.PartnerId, l.ForeignCurrency, l.ForeignAmount, l.Amount, l.Side, l.PostingDate, v.Status, v.Number, v.ReversesVoucherId }).AsNoTracking().ToListAsync();
             if (lines.Count != journalLineIds.Distinct().Count()) throw new DomainException(ErrorCodes.NotFound, "Có bút toán không tồn tại.");
             var accruedTo = (await LastActiveRunAsync(ctx.CompanyId))?.PeriodEnd;
             foreach (var l in lines)
@@ -191,6 +191,15 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
             }
             if (await db.LoanLinks.AnyAsync(k => journalLineIds.Contains(k.JournalLineId)))
                 throw new DomainException(ErrorCodes.DuplicateSource, "Có bút toán đã gắn vào khế ước khác.");
+            // Dư nợ gốc không được vượt số tiền khế ước ở bất kỳ ngày nào (khế ước ngoại tệ so bằng nguyên tệ). Chỉ chặn khi lần gắn này làm dư nợ cao nhất tăng lên quá
+            // hạn mức, để dữ liệu cũ đã vượt vẫn gắn được khoản trả nợ.
+            var existing = (await MovesAsync([loan.Id], DateOnly.MaxValue)).Select(m => (m.Date, Amount: loan.Currency is null ? m.Amount : m.Foreign ?? 0)).ToList();
+            var added = lines.DistinctBy(l => l.Id).Select(l => (Date: l.PostingDate, Amount: (l.Side == Side.Credit ? 1 : -1) * (loan.Currency is null ? l.Amount : l.ForeignAmount ?? 0))).ToList();
+            var (peakBefore, _) = PeakOutstanding(existing);
+            var (peakAfter, peakDate) = PeakOutstanding([.. existing, .. added]);
+            if (peakAfter > loan.ContractAmount && peakAfter > peakBefore)
+                throw new DomainException(ErrorCodes.ValidationFailed,
+                    $"Gắn các bút toán này thì dư nợ gốc ngày {peakDate:dd/MM/yyyy} là {peakAfter.Vn(loan.Currency is null ? 0 : 2)}{(loan.Currency is null ? "" : " " + loan.Currency)}, vượt số tiền khế ước {loan.ContractAmount.Vn(loan.Currency is null ? 0 : 2)}. Kiểm tra lại bút toán giải ngân, hoặc ký phụ lục tăng hạn mức rồi lập khế ước mới cho phần vượt.");
             foreach (var id in journalLineIds.Distinct())
                 db.LoanLinks.Add(new LoanLink { Id = Ids.New(), CompanyId = ctx.CompanyId, LoanId = loan.Id, JournalLineId = id, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId });
             await audit.AppendAsync(ctx.CompanyId, ctx, "loan.link", "loan", loan.Id.ToString(), new { journalLineIds });
@@ -278,9 +287,11 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
             db.LoanInterestRuns.Add(run);
             var gl = new List<VoucherLineInput>();
             var result = new List<object>();
+            var dues = await InterestDueDatesAsync(loans, period.EndDate);
             foreach (var loan in loans)
             {
                 var from = loan.InterestFrom > period.StartDate ? loan.InterestFrom : period.StartDate;
+                var due = dues.GetValueOrDefault(loan.Id, loan.MaturityDate);
                 var own = moves.Where(m => m.LoanId == loan.Id).Select(m => (m.Date, loan.Currency is null ? m.Amount : m.Foreign ?? 0)).ToList();
                 var interest = InterestCalculator.Accrue(own, loan.Rates.Select(r => (r.EffectiveFrom, r.AnnualRatePercent)).ToList(), from, period.EndDate, loan.DayCount,
                     loan.Currency is null ? funcDp : decimals[loan.Currency]);
@@ -294,12 +305,12 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
                     foreign = interest;
                     amount = MoneyMath.Convert(interest, r.CreditBalanceRate, funcDp);
                     gl.Add(new VoucherLineInput(loan.InterestExpenseAccountId, Side.Debit, amount, Description: label));
-                    gl.Add(new VoucherLineInput(loan.AccruedInterestAccountId, Side.Credit, amount, loan.LenderId, cur, interest, r.CreditBalanceRate, label, loan.MaturityDate));
+                    gl.Add(new VoucherLineInput(loan.AccruedInterestAccountId, Side.Credit, amount, loan.LenderId, cur, interest, r.CreditBalanceRate, label, due));
                 }
                 else
                 {
                     gl.Add(new VoucherLineInput(loan.InterestExpenseAccountId, Side.Debit, amount, Description: label));
-                    gl.Add(new VoucherLineInput(loan.AccruedInterestAccountId, Side.Credit, amount, loan.LenderId, Description: label, DueDate: loan.MaturityDate));
+                    gl.Add(new VoucherLineInput(loan.AccruedInterestAccountId, Side.Credit, amount, loan.LenderId, Description: label, DueDate: due));
                 }
                 db.LoanInterestEntries.Add(new LoanInterestEntry
                 {
@@ -454,7 +465,9 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
     /// offset by its reversal on the reversal date, so the balance on any past day equals the ledger of that day (LT23). <c>Drawdown</c> is the kind of
     /// the original line: the reversal of a repayment reduces "repaid", it is not a new drawdown.
     /// </summary>
-    private async Task<List<(Guid LoanId, DateOnly Date, decimal Amount, decimal? Foreign, bool Drawdown)>> MovesAsync(List<Guid> loanIds, DateOnly asOf)
+    private Task<List<(Guid LoanId, DateOnly Date, decimal Amount, decimal? Foreign, bool Drawdown)>> MovesAsync(List<Guid> loanIds, DateOnly asOf) => MovesAsync(db, loanIds, asOf);
+
+    internal static async Task<List<(Guid LoanId, DateOnly Date, decimal Amount, decimal? Foreign, bool Drawdown)>> MovesAsync(HakDbContext db, List<Guid> loanIds, DateOnly asOf)
     {
         var rows = await (from k in db.LoanLinks
                           join l in db.JournalLines on k.JournalLineId equals l.Id
@@ -473,6 +486,37 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
         return rows.Select(r => (r.LoanId, r.PostingDate, Signed(r.Side, r.Amount), r.ForeignAmount is { } f ? (decimal?)Signed(r.Side, f) : null, r.Side == Side.Credit))
             .Concat(reversals.Select(r => (r.LoanId, r.PostingDate, -Signed(r.Side, r.Amount), r.ForeignAmount is { } f ? (decimal?)-Signed(r.Side, f) : null, r.Side == Side.Credit)))
             .ToList();
+    }
+
+    /// <summary>
+    /// Hạn trả của lãi trích kỳ đến <paramref name="periodEnd"/>: kỳ trả lãi đầu tiên trong lịch trả nợ từ ngày cuối kỳ trở đi (kỳ có lãi; không có thì kỳ bất kỳ),
+    /// không quá ngày đáo hạn. Khế ước chưa lập lịch thì không có trong kết quả, nơi gọi lấy ngày đáo hạn như trước.
+    /// </summary>
+    private async Task<Dictionary<Guid, DateOnly>> InterestDueDatesAsync(IReadOnlyList<LoanContract> loans, DateOnly periodEnd)
+    {
+        var ids = loans.Select(l => l.Id).ToList();
+        var rows = await db.LoanScheduleItems.AsNoTracking().Where(s => ids.Contains(s.LoanId) && s.DueDate >= periodEnd)
+            .Select(s => new { s.LoanId, s.DueDate, s.InterestDue }).ToListAsync();
+        var result = new Dictionary<Guid, DateOnly>();
+        foreach (var loan in loans)
+        {
+            var mine = rows.Where(r => r.LoanId == loan.Id).OrderBy(r => r.DueDate).ToList();
+            if ((mine.FirstOrDefault(r => r.InterestDue > 0) ?? mine.FirstOrDefault()) is { } next)
+                result[loan.Id] = next.DueDate < loan.MaturityDate ? next.DueDate : loan.MaturityDate;
+        }
+        return result;
+    }
+
+    /// <summary>Dư nợ gốc cuối ngày cao nhất (+ giải ngân, − trả nợ) và ngày đạt mức đó.</summary>
+    internal static (decimal Peak, DateOnly Date) PeakOutstanding(IEnumerable<(DateOnly Date, decimal Amount)> moves)
+    {
+        decimal balance = 0, peak = 0; var date = DateOnly.MinValue;
+        foreach (var day in moves.GroupBy(m => m.Date).OrderBy(g => g.Key))
+        {
+            balance += day.Sum(m => m.Amount);
+            if (balance > peak) (peak, date) = (balance, day.Key);
+        }
+        return (peak, date);
     }
 
     /// <summary>Có ngày nào trước <paramref name="before"/> khế ước còn dư gốc cuối ngày hay không (giải ngân nhầm đã đảo ngay trong ngày thì không).</summary>

@@ -481,6 +481,8 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
             await Hak.Application.Trade.PaymentDiscountService.CheckVoucherAsync(db, v, errors);
         if (v.SourceSystem == Hak.Application.Fx.FxPaymentService.Source || (v.SourceSystem == Hak.Application.Trade.PaymentDiscountService.Source && v.SourceId?.StartsWith("FX:", StringComparison.Ordinal) == true))
             await Hak.Application.Fx.FxPaymentService.CheckVoucherAsync(db, v, errors);
+        else if (v.VoucherType is not (VoucherTypes.Reversal or VoucherTypes.Revaluation))
+            await Hak.Application.Fx.FxPaymentService.CheckCashOutAsync(db, v, accounts, errors);
         if (v.SourceSystem == Hak.Application.Trade.DiscountAgreementService.VoucherSource)
             await Hak.Application.Trade.DiscountAgreementService.CheckSettlementVoucherAsync(db, new Hak.Application.Inventory.StockService(db, this, audit, clock), v, errors);
         // Chứng từ kết chuyển cuối kỳ: phải khớp số dư tập nguồn HIỆN TẠI ở mọi bước gửi duyệt / duyệt / ghi sổ (biến động sau khi tạo nháp bị phát hiện).
@@ -518,7 +520,8 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
                 errors.Add(new(ErrorCodes.SettlementExceedsOpen,
                     $"Thanh toán {requested[target.Id]} vượt số còn phải thanh toán {open}; tách phần vượt thành dòng ứng trước riêng.", l.LineNo));
             // Tiền của lệnh đã gửi ngân hàng có thể đã rời tài khoản: phiếu khác không được trả tiếp phần đó (MH07).
-            else if (target.ForeignCurrency is null && await Banking.PaymentOrderService.AtBankAsync(db, v, target.Id) is { Amount: > 0 } sent && requested[target.Id] > open - sent.Amount)
+            // Khoản ngoại tệ cũng so theo số quy đổi: lệnh chi ghi bằng tiền hạch toán, dòng thanh toán ghi theo giá trị ghi sổ của khoản đó.
+            else if (await Banking.PaymentOrderService.AtBankAsync(db, v, target.Id) is { Amount: > 0 } sent && requested[target.Id] > open - sent.Amount)
                 errors.Add(new(ErrorCodes.SettlementExceedsOpen,
                     $"Khoản này còn mở {open.Vn()} nhưng {sent.Amount.Vn()} đã nằm trong lệnh chi {sent.Number} gửi ngân hàng; tra soát lệnh đó trước khi thanh toán bằng chứng từ khác.", l.LineNo));
             if (target.ForeignCurrency != l.ForeignCurrency)
