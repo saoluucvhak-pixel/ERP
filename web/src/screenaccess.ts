@@ -9,7 +9,8 @@ const SCREEN_NEEDS: Record<string, readonly string[]> = {
   assets: ['report.view', 'asset.manage'],
   advances: ['report.view', 'cash.document'], cashcount: ['report.view', 'cash.document'],
   procurement: REPORT, payroll: REPORT, production: REPORT, loans: REPORT, arap: REPORT, equity: REPORT, fx: REPORT, vat: REPORT, tax: REPORT,
-  journal: REPORT, specialjournals: REPORT, ledger: REPORT, tb: REPORT, reports: REPORT, analysis: REPORT,
+  journal: REPORT, mainledger: REPORT, specialjournals: REPORT, ledger: REPORT, tb: REPORT, reports: REPORT, analysis: REPORT,
+  dataentries: REPORT, dataaccounts: REPORT, datapartners: REPORT, dataaging: REPORT, datastock: REPORT, datainvoices: REPORT, dataassets: REPORT, dataforms: REPORT,
   orders: ['voucher.view'], trade: ['voucher.view'], revenue: ['voucher.view'], services: ['voucher.view'], bank: ['voucher.view'], cash: ['voucher.view'], vouchers: ['voucher.view'],
   admin: [],   // ai cũng đổi được mật khẩu của mình; phần quản trị bên trong tự kiểm quyền
 }

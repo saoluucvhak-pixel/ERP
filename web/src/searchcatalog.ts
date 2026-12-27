@@ -90,7 +90,8 @@ export const CATALOG: readonly SearchItem[] = [
 
   // ---- Báo cáo, sổ
   report('nkc', 'Sổ Nhật ký chung', 'journal', 'nkc; nhật ký chung; s03a; s03a-dn'),
-  report('socai', 'Sổ cái, sổ chi tiết tài khoản', 'ledger', 'sổ cái; sct; sổ chi tiết; s38; s38-dn; s03b; sổ tài khoản; sổ chi tiết tài khoản, sổ quỹ'),
+  report('socai', 'Sổ Cái', 'mainledger', 'sc; s03b; s03b-dn; sổ cái tài khoản'),
+  report('sct', 'Sổ chi tiết tài khoản', 'ledger', 'sct; sổ chi tiết; s38; s38-dn; sổ tài khoản; sổ chi tiết tài khoản, sổ quỹ'),
   report('soquy', 'Sổ quỹ tiền mặt, sổ tiền gửi', 'ledger', 'sổ quỹ; sổ tiền mặt; sổ tiền gửi; sổ ngân hàng; s07; s07a; s08; 111; 112', { note: 'Chọn tài khoản quỹ hoặc ngân hàng' }),
   report('sct-cn', 'Sổ chi tiết công nợ', 'ledger', 's31; s31-dn; sổ chi tiết thanh toán với người mua; sổ chi tiết thanh toán với người bán; 131; 331', { intent: { tab: 'S31-DN' } }),
   report('sct-nt', 'Sổ thanh toán bằng ngoại tệ', 'ledger', 's32; s33; s32-dn; sổ công nợ ngoại tệ; sổ chi tiết ngoại tệ', { intent: { tab: 'S32-DN' } }),
@@ -105,7 +106,7 @@ export const CATALOG: readonly SearchItem[] = [
   report('b02', 'B02 – Báo cáo kết quả hoạt động kinh doanh', 'reports', 'b02; b02-dn; kqkd; kết quả kinh doanh; lãi lỗ; doanh thu, chi phí', { intent: { reportForm: 'B02' } }),
   report('b03', 'B03 – Báo cáo lưu chuyển tiền tệ', 'reports', 'b03; b03-dn; lctt; lưu chuyển tiền tệ; dòng tiền', { intent: { reportForm: 'B03' } }),
   report('b09', 'B09 – Bản thuyết minh báo cáo tài chính', 'reports', 'b09; b09-dn; tmbctc; thuyết minh', { intent: { reportForm: 'B09' } }),
-  report('bctc', 'Báo cáo tài chính, báo cáo theo mẫu', 'reports', 'bctc; báo cáo tài chính; báo cáo theo mẫu (Bảng cân đối, kết quả kinh doanh, lưu chuyển tiền tệ); báo cáo theo mẫu (B01, B02, B03)', { intent: { tab: 'run' } }),
+  report('bctc', 'Báo cáo tài chính, báo cáo theo mẫu', 'reports', 'bctc; báo cáo tài chính; báo cáo theo mẫu (Bảng cân đối, kết quả kinh doanh, lưu chuyển tiền tệ); báo cáo theo mẫu (B01, B02, B03); báo cáo theo mẫu (để in, chốt, nộp)', { intent: { tab: 'run' } }),
   report('tm-loi', 'Thuyết minh bằng lời', 'reports', 'phần lời thuyết minh', { intent: { tab: 'notes' } }),
   report('bc-chot', 'Báo cáo đã chốt, đã phát hành', 'reports', 'kết quả đã chốt; bộ báo cáo đã chốt; phát hành báo cáo', { intent: { tab: 'snaps' } }),
   report('ptc', 'Phân tích tài chính', 'analysis', 'pttc; chỉ số tài chính; các chỉ số phân tích tài chính cơ bản; khả năng thanh toán; khả năng sinh lời; cơ cấu tài chính'),
@@ -148,6 +149,14 @@ export const CATALOG: readonly SearchItem[] = [
   report('luong-th', 'Tổng hợp lương theo nhân viên', 'payroll', 'bảng tổng hợp lương; lương nhân viên; 334', { intent: { section: 'summary' }, ...PAY }),
   report('luong-ds', 'Các bảng lương đã nhập', 'payroll', 'bảng lương đã nhận', { intent: { section: 'sheets' }, ...PAY }),
   report('bc-nhom', 'Báo cáo theo nhóm danh mục', 'groups', 'báo cáo nhóm', { intent: { tab: 'report' } }),
+  report('dl-bt', 'Dữ liệu bút toán', 'dataentries', 'bảng dữ liệu; lọc bút toán; tìm bút toán'),
+  report('dl-tk', 'Dữ liệu số dư, phát sinh tài khoản', 'dataaccounts', 'bảng dữ liệu; số dư, phát sinh tài khoản; lọc tài khoản'),
+  report('dl-cn', 'Dữ liệu công nợ', 'datapartners', 'bảng dữ liệu; lọc công nợ'),
+  report('dl-tn', 'Dữ liệu tuổi nợ', 'dataaging', 'bảng dữ liệu; lọc tuổi nợ'),
+  report('dl-kho', 'Dữ liệu tồn kho', 'datastock', 'bảng dữ liệu; lọc tồn kho; tồn âm; hàng không luân chuyển'),
+  report('dl-hd', 'Dữ liệu hóa đơn GTGT', 'datainvoices', 'bảng dữ liệu; lọc hóa đơn; hóa đơn thiếu mã số thuế'),
+  report('dl-ts', 'Dữ liệu tài sản', 'dataassets', 'bảng dữ liệu; lọc tài sản'),
+  report('dl-bctc', 'Dữ liệu báo cáo tài chính', 'dataforms', 'bảng dữ liệu; chỉ tiêu báo cáo; lọc chỉ tiêu'),
 
   // ---- Nghiệp vụ, danh mục
   catalog('viec', 'Việc cần làm (Quản lý chu trình)', 'cycles', 'việc cần làm; quản lý chu trình; việc đang chờ; chờ duyệt; worklist'),

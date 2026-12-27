@@ -8,7 +8,7 @@ import { rowUpdate, runNotice, type FormUpdate } from './formupdates'
 import { sourceAccounts } from './drill'
 import { IssueInfo, IssuePanel, type PackageIssue } from './ReportIssue'
 import { PackagePrint, type PrintedPackage } from './PackagePrint'
-import { lineCode, noteRef } from './legalform'
+import { lineCode, noteRef, plainSource } from './legalform'
 import { cells, hasValue, valueHeaders, type Run } from './reportrun'
 import { EMPTY_FORM, type DefInput } from './reportdef'
 import { ReportFormEditor } from './ReportFormEditor'
@@ -76,6 +76,9 @@ export function ReportEngineView() {
   )
 }
 
+/** Mẫu mở ra để sửa cũng không còn phần dẫn số Công báo. */
+const withoutGazette = (d: DefInput): DefInput => ({ ...d, legalReference: plainSource(d.legalReference) || null, lines: d.lines.map(l => ({ ...l, note: plainSource(l.note) || null })) })
+
 const statusVi = (d: { status: string }) => (d.status === 'Verified' ? 'đã xác minh' : 'CHƯA xác minh (nháp)')
 
 /** Tệp Excel: cột Thuyết minh chỉ có số tham chiếu như bản in, lời giải thích cách lấy số đứng riêng ở cột cuối. */
@@ -87,9 +90,9 @@ function runWarnings(r: Run): string[] {
   const broken = r.lines.filter(l => l.error).length, failed = r.checks.filter(c => !c.passed || c.comparePassed === false).length
   return [...(r.verified ? [] : [`Mẫu ${r.code} chưa được xác minh, chỉ dùng nội bộ.`]), ...(broken ? [`Còn ${broken} chỉ tiêu chưa lập được, để trống trong bảng.`] : []), ...(failed ? [`${failed} kiểm tra số liệu không đạt.`] : []), ...(r.regimeNotes ?? [])]
 }
-const runPeriod = (r: Run) => `${r.code} · kỳ ${formatDate(r.fromDate)} → ${formatDate(r.toDate)}${r.compareFrom ? ` · so sánh ${formatDate(r.compareFrom)} → ${formatDate(r.compareTo)}` : ''}${r.legalReference ? ` · ${r.legalReference}` : ''}`
+const runPeriod = (r: Run) => `${r.code} · kỳ ${formatDate(r.fromDate)} → ${formatDate(r.toDate)}${r.compareFrom ? ` · so sánh ${formatDate(r.compareFrom)} → ${formatDate(r.compareTo)}` : ''}${r.legalReference ? ` · ${plainSource(r.legalReference)}` : ''}`
 function exportRows(r: Run) {
-  return r.lines.map(l => { const ref = noteRef(l.note); return ['\u00a0'.repeat(l.indent * 3) + l.name, lineCode(l), ref, ...cells(r, l), ref ? '' : l.note ?? ''] })
+  return r.lines.map(l => { const ref = noteRef(l.note); return ['\u00a0'.repeat(l.indent * 3) + l.name, lineCode(l), ref, ...cells(r, l), ref ? '' : plainSource(l.note)] })
 }
 
 function RunReport({ first, blank, defs, updates, onCompare, onSnapshot }: { first: NavIntent['report']; /** Hỏi một mẫu cụ thể mà chưa mở được: để trống, không hiện lại báo cáo xem lần trước. */ blank: boolean; defs: DefInfo[]; updates: FormUpdate[]; onCompare: (code: string) => void; onSnapshot: () => void }) {
@@ -267,7 +270,7 @@ function Definitions({ defs, updates, onCompare, reload, onEdit }: { defs: DefIn
         {library && <LibraryPanel onLoaded={text => { setInfo(text); reload() }} />}
         <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Phiên bản</th><th>Tên</th><th>Nhóm</th><th>Chỉ tiêu</th><th>Đã chốt</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{defs.map(d => { const update = rowUpdate(updates, d); return <tr key={d.id}>
-            <td>{d.code}</td><td>{d.version}</td><td style={{ whiteSpace: 'normal' }}>{d.name}{d.legalReference && <div className="muted">{d.legalReference}</div>}
+            <td>{d.code}</td><td>{d.version}</td><td style={{ whiteSpace: 'normal' }}>{d.name}{d.legalReference && <div className="muted">{plainSource(d.legalReference)}</div>}
               {update && update.state !== 'Pending' && <div className="form-row"><strong>{update.state === 'Newer' ? 'Có bản mới' : 'Khác bản đi kèm'}</strong>
                 <button aria-label={`Xem bản mới của ${d.code}`} onClick={() => { setInfo(''); onCompare(d.code) }}>Xem chỗ khác nhau</button></div>}</td><td>{d.category}</td>
             <td>{d.lineCount}</td><td>{d.snapshots}</td>
@@ -275,7 +278,7 @@ function Definitions({ defs, updates, onCompare, reload, onEdit }: { defs: DefIn
               : <div className="form-row"><span className="muted">Nháp</span>
                 <button disabled={busy} aria-label={`Xác minh ${d.code} v${d.version}`} onClick={() => { setInfo(''); setNote(''); setVerifying(d) }}>Xác minh…</button></div>}</td>
             <td><div className="form-row">
-              <button onClick={() => run(async () => onEdit(await get<DefInput>(`/report-definitions/${d.id}`)))}>{d.status === 'Verified' ? 'Tạo phiên bản mới' : 'Sửa'}</button>
+              <button onClick={() => run(async () => onEdit(withoutGazette(await get<DefInput>(`/report-definitions/${d.id}`))))}>{d.status === 'Verified' ? 'Tạo phiên bản mới' : 'Sửa'}</button>
               <button onClick={() => run(async () => download(`${d.code}-v${d.version}.json`, JSON.stringify(await get<DefInput>(`/report-definitions/${d.id}`), null, 2)))}>Xuất JSON</button>
               {d.status === 'Draft' && d.snapshots === 0 && <button disabled={busy} onClick={() => run(async () => {
                 await post(`/report-definitions/${d.id}/discard`); setInfo(`Đã xóa bản nháp ${d.code} v${d.version}.`); reload()
@@ -286,7 +289,7 @@ function Definitions({ defs, updates, onCompare, reload, onEdit }: { defs: DefIn
       {verifying && <Modal title={`Xác minh mẫu ${verifying.code} phiên bản ${verifying.version}`} busy={busy} onClose={() => setVerifying(null)} onSubmit={verify}
         footer={<><button disabled={busy} onClick={() => setVerifying(null)}>Đóng</button><button className="primary" disabled={busy || !note.trim()} onClick={verify}>{busy ? 'Đang ghi…' : 'Xác minh'}</button></>}>
         <ErrorBox error={error} />
-        <p><strong>{verifying.name}</strong> · {verifying.category} · {verifying.lineCount} chỉ tiêu{verifying.legalReference && <span className="muted"> · {verifying.legalReference}</span>}</p>
+        <p><strong>{verifying.name}</strong> · {verifying.category} · {verifying.lineCount} chỉ tiêu{verifying.legalReference && <span className="muted"> · {plainSource(verifying.legalReference)}</span>}</p>
         <p className="muted">Sau khi xác minh, mẫu này không sửa được nữa; muốn sửa phải tạo phiên bản mới. Người xác minh phải khác người soạn, trừ khi công ty đã cho một người vừa lập vừa duyệt.</p>
         <label>Đã đối chiếu với văn bản hoặc số liệu nào, ai chịu trách nhiệm
           <textarea rows={3} aria-label={`Nội dung xác minh ${verifying.code}`} value={note} onChange={e => setNote(e.target.value)} /></label>
@@ -319,7 +322,7 @@ function LibraryPanel({ onLoaded }: { onLoaded: (text: string) => void }) {
     {lib?.message && <p className="muted">{lib.message}</p>}
     {lib && lib.forms.length > 0 && <div className="scroll"><table className="grid"><thead><tr><th /><th>Mã</th><th>Tên</th><th>Mức</th><th>Công ty đang có</th></tr></thead>
       <tbody>{lib.forms.map(f => <tr key={f.code}><td><input type="checkbox" aria-label={`Chọn mẫu ${f.code}`} disabled={f.loaded !== null} checked={picked.includes(f.code)} onChange={e => setPicked(x => (e.target.checked ? [...x, f.code] : x.filter(c => c !== f.code)))} /></td>
-        <td>{f.code}</td><td style={{ whiteSpace: 'normal' }}>{f.name}{f.legalReference && <div className="muted">{f.legalReference}</div>}</td>
+        <td>{f.code}</td><td style={{ whiteSpace: 'normal' }}>{f.name}{f.legalReference && <div className="muted">{plainSource(f.legalReference)}</div>}</td>
         <td>{f.notGoingConcern ? 'Khi không hoạt động liên tục' : DUTY_VI[f.duty]}{f.choice && !f.notGoingConcern && <div className="muted">chọn một mẫu {f.choice}</div>}</td>
         <td>{f.loaded === null ? '' : `v${f.loaded} (${statusVi({ status: f.loadedStatus ?? 'Draft' })})`}</td></tr>)}</tbody></table></div>}
   </section>

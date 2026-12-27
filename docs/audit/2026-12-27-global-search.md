@@ -1,6 +1,6 @@
 # Ô tìm chức năng (Ctrl+K) — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION`. Chỉ đổi giao diện: không migration, không đổi API, quyền, định khoản. Nền: `main` tại `9f7968a` (gồm `43a21de` và PR 143, 144, 145).
+`AWAITING_REAL_DATA_VALIDATION`. Chỉ đổi giao diện: không migration, không đổi API, quyền, định khoản. Nền: `main` tại `9f7968a` (gồm `43a21de` và PR 143, 144, 145), sau đó hòa PR 147.
 
 ## 1. Cách dùng
 
@@ -41,9 +41,10 @@
 | `npm run build` | Đạt. Gói lớn nhất 217,9 kB, dưới ngưỡng 500 kB |
 | Gói `index` | 102,9 kB lên 106,3 kB (nén: 32,2 kB lên 33,3 kB) |
 | Gói hộp tìm kiếm, tải riêng | 30,0 kB (nén 10,1 kB) |
+| Sau khi hòa `main` có PR 147 (Sổ Cái, Bảng dữ liệu) | 332/332 `npm test`, 166/166 E2E, `index` 111,8 kB |
 | E2E, chia ba phần chạy song song | 162/162 đạt |
 
-`globalsearch.test.ts` đối chiếu chỉ mục với `QUICK_GROUPS`, `MODULES` (màn, báo cáo), mã quyền ở máy chủ và mọi `data-section`. Thêm màn hay báo cáo mà quên khai thì test báo tên mục còn thiếu. `v148.e2e.mjs` mở từng mục mà kế toán trưởng thấy và kiểm tra có đúng khối, không lỗi trang.
+`globalsearch.test.ts` đối chiếu chỉ mục với `QUICK_GROUPS`, `MODULES` (màn, báo cáo), mã quyền ở máy chủ và mọi `data-section`. Thêm màn hay báo cáo mà quên khai thì test báo tên mục còn thiếu. `v150.e2e.mjs` mở từng mục mà kế toán trưởng thấy và kiểm tra có đúng khối, không lỗi trang.
 
 Kiểm tra trên trình duyệt phát hiện hai lỗi, đã sửa: tìm "4212" khi không có số cần chuyển thì không thấy gì; tìm B02 khi chưa nạp mẫu thì màn hiện lại báo cáo B01 xem lần trước.
 

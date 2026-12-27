@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assetCardBook, fixedAssetBook, foreignBook, formLines, formParts, itemTotalsBook, loanBook, locationBook, ledgerBook, ledgerForms, partnerBook, stockBook, suggestForm, trialBalanceColumns, type AssetCard, type FixedAssetBook, type Ledger, type LoanBook, type StockBook } from './bookform.ts'
+import { assetCardBook, fixedAssetBook, foreignBook, formLines, formParts, itemTotalsBook, loanBook, locationBook, journalBook, ledgerBook, ledgerForms, mainLedgerBook, partnerBook, stockBook, suggestForm, trialBalanceColumns, type AssetCard, type FixedAssetBook, type Ledger, type LoanBook, type StockBook } from './bookform.ts'
 import { headRows } from './tablehead.ts'
 
 const row = (o: Partial<Ledger['rows'][number]>) => ({ postingDate: '2026-03-08', documentDate: '2026-03-05', discountUntil: null, voucherType: 'CR', voucherNumber: 'PT01', description: 'Thu', counterAccounts: '131', debit: '0', credit: '0', runningBalance: '0', ...o })
@@ -179,4 +179,35 @@ test('ký hiệu mẫu chỉ ghi khi năm theo Thông tư 99; S06, S11 không c�
   assert.equal(formLines(null, 'TT99'), null)
   assert.deepEqual(['S06-DN', 'S10-DN', 'S11-DN', 'S12-DN', 'S23-DN'].map(n => formParts(formLines(n, 'TT99')!)), [{ pages: false, money: true }, { pages: true, money: true }, { pages: false, money: true }, { pages: true, money: false }, { pages: false, money: true }])
   assert.equal(trialBalanceColumns.map(c => c.letter).join(''), 'AB123456')
+})
+
+const jr = (rowNo: number, accountCode: string, debit: string, credit: string) => ({ rowNo, postingDate: '2026-03-05', documentDate: '2026-03-04', voucherType: 'GJ', voucherNumber: 'PK1', voucherId: 'v', lineNo: 1, accountCode, partnerCode: null, debit, credit, description: 'Bán hàng' })
+test('S03a: số cộng mang sang, số thứ tự dòng, mỗi tài khoản một dòng', () => {
+  const b = journalBook({ from: '2026-03-01', to: '2026-03-31', yearStart: '2026-01-01', carriedDebit: '500', carriedCredit: '500', totalDebit: '1000', totalCredit: '1000', rows: [jr(3, '131', '1000', '0'), jr(4, '511', '0', '1000')] })
+  assert.equal(b.no, 'S03a-DN'); assert.equal(heads(b), 'ABCDEGH12')
+  assert.deepEqual(b.rows[0], [null, null, null, 'Số trang trước chuyển sang', null, null, null, '500', '500'])
+  assert.deepEqual(b.rows[1], ['2026-03-05', 'PK1', '2026-03-04', 'Bán hàng', '✓', '3', '131', '1000', null])
+  assert.deepEqual(b.rows[2].slice(5), ['4', '511', null, '1000'])
+  assert.deepEqual(b.totals.map(r => r.slice(3)), [['Cộng phát sinh trong kỳ', 'x', 'x', 'x', '1000', '1000'], ['Cộng chuyển sang trang sau', 'x', 'x', 'x', '1500', '1500']])
+  assert.deepEqual(b.source, [null, 0, 1])
+})
+
+const main = { accountCode: '111', accountName: 'Tiền mặt', from: '2026-05-01', to: '2026-05-31', yearStart: '2026-01-01', openingDebit: '310', openingCredit: '0', totalDebit: '400', totalCredit: '0', closingDebit: '710', closingCredit: '0',
+  quarterStart: '2026-04-01', quarterDebit: '600', quarterCredit: '0', rows: [{ rowNo: 7, postingDate: '2026-05-06', documentDate: '2026-05-06', voucherNumber: 'PT1', voucherId: 'v', description: 'Thu nợ', counterAccounts: '131', debit: '400', credit: '0' }] }
+test('S03b: số dư, dòng Nhật ký chung dẫn về, cộng tháng và lũy kế từ đầu quý', () => {
+  const b = mainLedgerBook(main)
+  assert.equal(b.no, 'S03b-DN'); assert.equal(heads(b), 'ABCDEGH12')
+  assert.deepEqual(b.lines, ['(Dùng cho hình thức kế toán Nhật ký chung)', 'Từ ngày 01/05/2026 đến ngày 31/05/2026', 'Tên tài khoản: Tiền mặt', 'Số hiệu: 111'])
+  assert.deepEqual(b.rows.map(r => r[3]), ['Số dư đầu tháng', 'Số phát sinh trong tháng', 'Thu nợ'])
+  assert.deepEqual(b.rows[0].slice(-2), ['310', null])
+  assert.deepEqual(b.rows[2], ['2026-05-06', 'PT1', '2026-05-06', 'Thu nợ', null, '7', '131', '400', null])
+  assert.deepEqual(b.totals.map(r => [r[3], r[7], r[8]]), [['Cộng số phát sinh tháng', '400', '0'], ['Số dư cuối tháng', '710', null], ['Cộng lũy kế từ đầu quý', '600', '0']])
+})
+
+test('S03b nhiều tháng: có dòng cộng từng tháng; mở từ đầu năm thì ghi số dư đầu năm', () => {
+  const b = mainLedgerBook({ ...main, from: '2026-01-01', rows: [{ ...main.rows[0], postingDate: '2026-02-03', debit: '100' }, { ...main.rows[0], debit: '0', credit: '30' }] })
+  assert.deepEqual(b.rows.map(r => r[3]), ['Số dư đầu năm', 'Số phát sinh trong kỳ', 'Thu nợ', 'Cộng số phát sinh tháng 02/2026', 'Thu nợ', 'Cộng số phát sinh tháng 05/2026'])
+  assert.deepEqual([b.rows[3].slice(7), b.rows[5].slice(7)], [['100', '0'], ['0', '30']])
+  assert.deepEqual(b.source, [null, null, 0, null, 1, null])
+  assert.deepEqual(b.totals.map(r => r[3]), ['Cộng số phát sinh kỳ', 'Số dư cuối kỳ', 'Cộng lũy kế từ đầu quý'])
 })
