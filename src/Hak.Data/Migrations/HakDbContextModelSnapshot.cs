@@ -11675,6 +11675,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("adjusts_line_no");
 
+                    b.Property<long?>("AdvanceDifference")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("advance_difference");
+
                     b.Property<long>("Amount")
                         .HasColumnType("INTEGER")
                         .HasColumnName("amount");

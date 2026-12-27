@@ -1468,6 +1468,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<StockMeasurement>().Property(x => x.Bdmt).HasConversion(money);
         b.Entity<CommercialInvoiceLine>().Property(x => x.StockQuantity).HasConversion(moneyNullable);
         b.Entity<CommercialInvoiceLine>().Property(x => x.ReceiptValue).HasConversion(moneyNullable);
+        b.Entity<CommercialInvoiceLine>().Property(x => x.AdvanceDifference).HasConversion(moneyNullable);
         b.Entity<CommercialInvoiceLine>().Property(x => x.BasisQuantity).HasConversion(money);
         b.Entity<CommercialInvoiceLine>().Property(x => x.Amount).HasConversion(money);
         b.Entity<CommercialInvoiceLine>().Property(x => x.FunctionalAmount).HasConversion(money);

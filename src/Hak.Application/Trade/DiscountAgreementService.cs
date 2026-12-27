@@ -48,9 +48,10 @@ public sealed partial class DiscountAgreementService(HakDbContext db, InvoiceSer
     private sealed record SourceAllocation(Guid InvoiceId, string? Currency, decimal? ExchangeRate, int DecimalPlaces, IReadOnlyList<SourceLineAllocation> Lines, InvoicePurpose Purpose = InvoicePurpose.Discount);
     private sealed record FrozenAccountingLine(Guid AccountId, Side Side, decimal Amount, Guid? PartnerId, Guid? SettleJournalLineId = null);
     private sealed record SettlementSnapshot(int Version, int FunctionalDecimalPlaces, AgreementStatement Statement, AgreementPreview Preview, AgreementInput Policy, IReadOnlyList<SourceAllocation> Sources,
-        DateOnly? VoucherPostingDate = null, IReadOnlyList<FrozenAccountingLine>? AccountingLines = null, IReadOnlyList<SourceAllocation>? TargetSources = null);
+        DateOnly? VoucherPostingDate = null, IReadOnlyList<FrozenAccountingLine>? AccountingLines = null, IReadOnlyList<SourceAllocation>? TargetSources = null,
+        IReadOnlyList<ReceiptRevaluation>? Revaluations = null);
 
-    private async Task CaptureSnapshotAsync(SessionContext ctx, DiscountAgreement a, Plan plan, DiscountAgreementRun run)
+    private async Task CaptureSnapshotAsync(SessionContext ctx, DiscountAgreement a, Plan plan, DiscountAgreementRun run, IReadOnlyList<ReceiptRevaluation>? revaluations = null)
     {
         var statement = await BuildStatementAsync(a, plan, run);
         var preview = new AgreementPreview(a.Id, run.EligibleSales, run.Percent, run.Amount, null, null, true,
@@ -65,7 +66,7 @@ public sealed partial class DiscountAgreementService(HakDbContext db, InvoiceSer
                 s.Invoice.Currency is { } currency ? currencyDp[currency] : dp,
                 s.Lines.Select(l => new SourceLineAllocation(l.LineNo, l.Amount,
                     s.Invoice.Lines.Single(x => x.LineNo == l.LineNo).VatRate, s.Invoice.Lines.Single(x => x.LineNo == l.LineNo).FunctionalAmount)).ToList())).ToList(),
-            voucher?.PostingDate, voucher?.Lines.Select(l => new FrozenAccountingLine(l.AccountId, l.Side, l.Amount, l.PartnerId, l.SettleJournalLineId)).ToList()));
+            voucher?.PostingDate, voucher?.Lines.Select(l => new FrozenAccountingLine(l.AccountId, l.Side, l.Amount, l.PartnerId, l.SettleJournalLineId)).ToList(), Revaluations: revaluations));
     }
 
     private static SettlementSnapshot? ReadSnapshot(DiscountAgreementRun run)
@@ -425,8 +426,8 @@ public sealed partial class DiscountAgreementService(HakDbContext db, InvoiceSer
 
     /// <summary>
     /// Tài khoản hạch toán rebate theo chiều. Bán: giảm trừ doanh thu (Nợ, SALES_TRADE_DISCOUNT hoặc SALES_DISCOUNT) / phải trả chiết khấu (Có, REBATE_PAYABLE ~ 338) / phải thu khách (AR_TRADE).
-    /// Mua: giảm giá vốn hàng mua (Có, PURCHASE_TRADE_DISCOUNT) / phải thu chiết khấu của NCC (Nợ, REBATE_RECEIVABLE ~ 138) / phải trả NCC (AP_TRADE). Chiều mua ghi vào TK giảm giá vốn,
-    /// KHÔNG định giá lại tồn kho — nếu muốn giảm giá trị tồn kho thì quyết toán bằng hóa đơn điều chỉnh [CẦN XÁC MINH cách phân bổ vào tồn kho / giá vốn].
+    /// Mua: giảm giá vốn hàng mua (Có, PURCHASE_TRADE_DISCOUNT) / phải thu chiết khấu của NCC (Nợ, REBATE_RECEIVABLE ~ 138) / phải trả NCC (AP_TRADE). Chiều mua: TK giảm giá vốn
+    /// chỉ nhận phần của hàng đã xuất, phần của hàng còn tồn giảm giá trị tồn kho (<see cref="PurchaseValueLinesAsync"/>).
     /// </summary>
     private sealed record RebateAccounts(Guid Discount, Guid? Balance, Guid? OpenItem, Side DSide, Side BSide);
 
@@ -478,16 +479,20 @@ public sealed partial class DiscountAgreementService(HakDbContext db, InvoiceSer
                                    where prior.AgreementId == id && priorVoucher.Status != VoucherStatus.Cancelled && priorVoucher.Status != VoucherStatus.Reversed select (DateOnly?)prior.AsOf).ToListAsync()).Max();
             if (lastAsOf is { } lastDate && asOf < lastDate) throw new DomainException(ErrorCodes.ValidationFailed, $"Đã trích trước đến {lastDate.Vn()}; ngày trích trước mới không được sớm hơn (đảo lần trích gần nhất nếu cần làm lại).");
             var plan = await PlanAsync(ctx, a, asOf);
-            var adjustment = plan.Amount - accrued;
+            // Chiều mua: chiết khấu của hàng còn trong kho thuộc giá trị hàng, chưa phải kết quả kinh doanh; chỉ trích phần của hàng đã xuất đến ngày này.
+            var estimate = a.Kind == InvoiceKind.Purchase ? await IssuedRebateAsync(ctx.CompanyId, plan, asOf) : plan.Amount;
+            var adjustment = estimate - accrued;
+            if (adjustment == 0 && a.Kind == InvoiceKind.Purchase && estimate != plan.Amount)
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Số ước tính {plan.Amount.Vn(0)}, trong đó phần của hàng đã xuất {estimate.Vn(0)} đã trích đủ; phần của hàng còn tồn giảm giá trị tồn kho khi quyết toán.");
             if (adjustment == 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Số ước tính {plan.Amount.Vn(0)} bằng số đã trích trước; không có gì để điều chỉnh.");
             var ra = await RebateAccountsAsync(ctx.CompanyId, a.Kind, true, false);
-            var desc = $"{(adjustment > 0 ? "Trích trước" : "Hoàn nhập trích trước")} chiết khấu thương mại theo thỏa thuận {a.Code} đến {asOf.Vn()} (doanh số {plan.Eligible.Vn(0)}, {plan.Percent}%)";
+            var desc = $"{(adjustment > 0 ? "Trích trước" : "Hoàn nhập trích trước")} chiết khấu thương mại theo thỏa thuận {a.Code} đến {asOf.Vn()} (doanh số {plan.Eligible.Vn(0)}, {plan.Percent}%{(estimate != plan.Amount ? $"; phần của hàng đã xuất {estimate.Vn(0)} trên {plan.Amount.Vn(0)}" : "")})";
             var amt = Math.Abs(adjustment);
             // Tăng ước tính: bên giảm trừ (dSide) ghi tăng, TK số dư (phải trả / phải thu) ghi ngược lại; hoàn nhập: đảo.
             var lines = adjustment > 0
                 ? new List<VoucherLineInput> { new(ra.Discount, ra.DSide, amt, Description: desc), new(ra.Balance!.Value, ra.BSide, amt, a.PartnerId, Description: desc) }
                 : new List<VoucherLineInput> { new(ra.Balance!.Value, Opp(ra.BSide), amt, a.PartnerId, Description: desc), new(ra.Discount, Opp(ra.DSide), amt, Description: desc) };
-            var row = new DiscountAccrual { Id = Ids.New(), CompanyId = ctx.CompanyId, AgreementId = id, AsOf = asOf, Estimated = plan.Amount, Adjustment = adjustment, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
+            var row = new DiscountAccrual { Id = Ids.New(), CompanyId = ctx.CompanyId, AgreementId = id, AsOf = asOf, Estimated = estimate, Adjustment = adjustment, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
             var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, asOf, asOf, desc, lines, SourceSystem: AccrualSource, SourceId: row.Id.ToString()));
             row.VoucherId = v.Id;
             db.DiscountAccruals.Add(row);
@@ -499,7 +504,8 @@ public sealed partial class DiscountAgreementService(HakDbContext db, InvoiceSer
 
     /// <summary>
     /// Quyết toán bằng HẠCH TOÁN ĐIỀU CHỈNH GIẢM (thay cho hóa đơn điều chỉnh — người dùng chọn một trong hai): một chứng từ nháp Nợ giảm trừ doanh thu (SALES_TRADE_DISCOUNT, chưa ánh xạ thì
-    /// SALES_DISCOUNT) / Có phải thu của đối tượng, không đụng hóa đơn gốc và không đổi thuế GTGT [CẦN XÁC MINH cách xử lý thuế khi không có hóa đơn điều chỉnh]. Chỉ chiều bán, hóa đơn tiền hạch toán.
+    /// SALES_DISCOUNT) / Có phải thu của đối tượng, không đụng hóa đơn gốc và không đổi thuế GTGT [CẦN XÁC MINH cách xử lý thuế khi không có hóa đơn điều chỉnh]. Chiều mua: Nợ phải trả / Có tồn kho phần hàng còn trong kho,
+    /// Có giá vốn phần hàng đã xuất. Chỉ hóa đơn tiền hạch toán.
     /// </summary>
     public async Task<DiscountAgreementRun> SettleByVoucherAsync(SessionContext ctx, Guid id, long expectedRowVersion, DateOnly postingDate)
     {
@@ -537,11 +543,18 @@ public sealed partial class DiscountAgreementService(HakDbContext db, InvoiceSer
                 lines.Add(new(ra.Discount, ra.DSide, plan.Amount, Description: desc));
                 lines.Add(new(ra.OpenItem!.Value, ra.BSide, plan.Amount, a.PartnerId, Description: desc));
             }
+            List<ReceiptRevaluation>? revaluations = null;
+            if (a.Kind == InvoiceKind.Purchase)
+            {
+                var sources = plan.Shares.SelectMany(s => s.Lines.Select(l => (s.Invoice, l.LineNo, Change: -l.Amount))).ToList();
+                (lines, revaluations) = await PurchaseValueLinesAsync(ctx.CompanyId, sources, -plan.Amount, accrued, postingDate, ra.Discount, desc);
+                if (accrued > 0) lines.Add(new(ra.Balance!.Value, Side.Credit, accrued, a.PartnerId, Description: desc));
+            }
             lines.RemoveAll(l => l.AccountId == ra.OpenItem!.Value && l.PartnerId == a.PartnerId && l.Side == ra.BSide);
             lines.AddRange(await SettlementPartnerLinesAsync(ctx, plan, ra.OpenItem!.Value, ra.BSide, desc));
             var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, postingDate, postingDate, desc, lines, SourceSystem: VoucherSource, SourceId: run.Id.ToString()));
             run.VoucherId = v.Id;
-            await CaptureSnapshotAsync(ctx, a, plan, run);
+            await CaptureSnapshotAsync(ctx, a, plan, run, revaluations);
             db.DiscountAgreementRuns.Add(run);
             await audit.AppendAsync(ctx.CompanyId, ctx, "discount_agreement.settle", "discount_agreement", a.Id.ToString(), new { a.Code, run.EligibleSales, run.Percent, run.Amount, mode = "voucher", voucher = v.Number });
             await db.SaveChangesAsync();

@@ -6,6 +6,12 @@
 
 Chi tiết: `docs/audit/2026-12-27-cash-stock-allowance-controls.md`.
 
+## Sửa bảy nghiệp vụ ghi sổ theo Thông tư 99 và 133 — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chiết khấu thương mại mua hàng chia tồn kho và giá vốn; hóa đơn ngoại tệ có ứng trước ghi hai tỷ giá; ứng trước ngoại tệ không đánh giá lại; lương và cổ tức ghi đủ bên Có 334, 332; vật tư sản xuất qua 621 và đánh giá lại ngoại tệ thẳng 515, 635 ở năm theo TT99; cảnh báo hàng đại lý mới ghi một vế. Chỉ áp dụng cho chứng từ lập mới. Migration `Phase55InvoiceAdvanceDifference`, không quyền mới.
+
+Chi tiết: `docs/audit/2026-12-27-tt99-entries-fixes.md`.
+
 ## Lương trên HAK, giảm trừ TNCN, bàn giao công trình XDCB — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — lập và tính bảng lương ngay trên phần mềm (tham số bảo hiểm theo ngày hiệu lực, hồ sơ lương, công, làm thêm giờ, thuế TNCN); chứng từ lương tách nhân công trực tiếp, phân xưởng, công trình và trừ tạm ứng theo từng người; giảm trừ từ thiện, hưu trí tự nguyện vào quyết toán TNCN; bàn giao công trình 241 thành thẻ tài sản. Migration `Phase55NativePayroll` (SQLite và PostgreSQL), không quyền mới. Test: 216/216 lõi, 1.052/1.052 trên SQLite và trên PostgreSQL (có thử nâng, hạ, nâng lại phiên bản), 427/427 giao diện, 224/224 E2E.

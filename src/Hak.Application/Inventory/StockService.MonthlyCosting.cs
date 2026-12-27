@@ -62,6 +62,7 @@ public sealed partial class StockService
             var arrivals = transfers.ToDictionary(t => t.Out.Id, t => t.In);
             var glLines = sheets.ToDictionary(s => s.WarehouseId, _ => new List<VoucherLineInput>());
             var results = sheets.ToDictionary(s => s.WarehouseId, _ => new List<object>());
+            var via = await MaterialViaAsync(db, ctx.CompanyId, period.EndDate, sheets.SelectMany(s => s.Moves).Where(m => m.MovementDate >= period.StartDate && m.Quantity < 0 && m.CounterAccountId is not null).Select(m => m.DocumentId).Distinct().ToList());
             void Value(CostingRun run, StockMovement m, decimal value)
                 => db.StockValuations.Add(new StockValuation { Id = Ids.New(), CompanyId = ctx.CompanyId, MovementId = m.Id, Value = value, CostingRunId = run.Id, CreatedAt = clock.UtcNow });
 
@@ -83,7 +84,11 @@ public sealed partial class StockService
                         Value(runs[w], m, -value);
                         if (arrivals.TryGetValue(m.Id, out var arrival)) Value(runs[w], arrival, value);     // hàng chuyển kho: tài khoản tồn kho không đổi nên không có bút toán
                         else if (value > 0)
-                            AddGl(glLines[w], m.CounterAccountId!.Value, item.InventoryAccountId!.Value, m.PartnerId, value, $"Giá vốn xuất {item.Code}", debitPartner: true);
+                        {
+                            var direct = via.GetValueOrDefault(m.DocumentId);
+                            AddGl(glLines[w], direct ?? m.CounterAccountId!.Value, item.InventoryAccountId!.Value, m.PartnerId, value, $"Giá vốn xuất {item.Code}", debitPartner: true);
+                            if (direct is { } d) AddGl(glLines[w], m.CounterAccountId!.Value, d, null, value, $"Chuyển chi phí nguyên vật liệu trực tiếp {item.Code}");
+                        }
                     }
                     foreach (var e in cell.Exchanged) { Value(runs[w], e.Out, -e.Value); Value(runs[w], e.In, e.Value); }
                     results[w].Add(new { item = item.Code, totalQty = cell.Quantity, totalValue = cell.Value, issuedQty = -cell.Pending.Sum(m => m.Quantity) + exchangedQty, issuedValue = issueValues.Sum() + exchangedValue });

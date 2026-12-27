@@ -98,9 +98,6 @@ public partial class EquityTests
         // Duyệt: người lập không tự duyệt; chưa duyệt thì chưa ghi nhận.
         Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => eq.DeclareAsync(h.Preparer, d.Id, new(2026, 6, 30))));
         await eq.DecideDividendAsync(h.Approver, d.Id, true, null);
-        // Có thuế phải nộp mà chưa ánh xạ vai trò TNCN → từ chối, không đoán TK.
-        Assert.Equal(ErrorCodes.RuleRoleUnmapped, await CodeOf(() => eq.DeclareAsync(h.Preparer, d.Id, new(2026, 6, 30))));
-        await s.Rules.SetRoleMappingAsync(h.Admin, "DIVIDEND_PIT_PAYABLE", "PIT");
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => eq.DeclareAsync(h.Preparer, d.Id, new(2026, 6, 30))));   // chưa có lợi nhuận
         await ProfitAsync(h, s, 150_000_000, new(2026, 6, 30));
         var decl = await eq.DeclareAsync(h.Preparer, d.Id, new(2026, 6, 30));
@@ -109,12 +106,17 @@ public partial class EquityTests
         Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => eq.CreatePaymentAsync(h.Preparer, d.Id, sa.Id, h.Acc["CASH"], new(2026, 7, 1))));
         await PostAsync(h, s, decl.Id);
         Assert.Equal(-49_999_999m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["LNST"], new(2026, 6, 30)));
-        Assert.Equal(-3_500_000m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["PIT"], new(2026, 6, 30)));
-        Assert.Equal(-96_500_001m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["CT"], new(2026, 6, 30)));
+        // Khi công bố, toàn bộ cổ tức là khoản phải trả; thuế TNCN chỉ khấu trừ khi chi.
+        Assert.Equal(0m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["PIT"], new(2026, 6, 30)));
+        Assert.Equal(-100_000_001m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["CT"], new(2026, 6, 30)));
+        // Có thuế phải khấu trừ mà chưa ánh xạ vai trò TNCN → từ chối, không đoán TK.
+        Assert.Equal(ErrorCodes.RuleRoleUnmapped, await CodeOf(() => eq.CreatePaymentAsync(h.Preparer, d.Id, sa.Id, h.Acc["CASH"], new(2026, 7, 1))));
+        await s.Rules.SetRoleMappingAsync(h.Admin, "DIVIDEND_PIT_PAYABLE", "PIT");
         var pay = await eq.CreatePaymentAsync(h.Preparer, d.Id, sa.Id, h.Acc["CASH"], new(2026, 7, 1));
         Assert.Equal(ErrorCodes.DuplicateSource, await CodeOf(() => eq.CreatePaymentAsync(h.Preparer, d.Id, sa.Id, h.Acc["CASH"], new(2026, 7, 1))));
         await PostAsync(h, s, pay.Id);
         Assert.Equal(0m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["CT"], new(2026, 7, 31), a));
+        Assert.Equal(-3_000_000m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["PIT"], new(2026, 7, 31)));   // phần của cổ đông A
         var after = await eq.DividendAsync(h.Auditor, d.Id);
         Assert.True(after.Lines.Single(l => l.PartnerCode == "CD1").Paid);
         Assert.False(after.Lines.Single(l => l.PartnerCode == "CD2").Paid);
@@ -135,7 +137,7 @@ public partial class EquityTests
         await s.Engine.ReverseAsync(h.Approver, pay2.Id, new(2026, 7, 2), "Ghi nhận lại");
         await s.Engine.ReverseAsync(h.Approver, decl.Id, new(2026, 7, 2), "Ghi nhận lại");
         await PostAsync(h, s, (await eq.DeclareAsync(h.Preparer, d.Id, new(2026, 7, 3))).Id);
-        Assert.Equal(-96_500_001m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["CT"], new(2026, 7, 31)));
+        Assert.Equal(-100_000_001m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["CT"], new(2026, 7, 31)));
         // Đã ghi nhận thì không hủy phương án được.
         Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => eq.CancelDividendAsync(h.Preparer, d.Id, "x")));
     }

@@ -150,7 +150,8 @@ public class GoLiveYearTests
             // ---- Cuối năm: khấu hao, đánh giá lại, khấu trừ thuế, thuế TNDN, kết chuyển ----
             foreach (var id in periods.Skip(6)) await s.Assets.RunAsync(h.Approver, id);
             await s.Fx.RevalueAsync(h.Approver, To, [new FxRate("USD", 25_500, 25_500)], "Ngân hàng thử");
-            Assert.Equal(-(5_000 * 100 + (usd - 5_000) * 500), await Balance("413"));
+            Assert.Equal(-(5_000 * 100 + (usd - 5_000) * 500), await Balance("515") + 2 * M);   // ghi thẳng doanh thu tài chính, không qua 413
+            Assert.Equal(0m, await Balance("413"));
             await Post((await new VatOffsetService(s.Db, s.Engine).GenerateAsync(h.Preparer, periods[11], [a["1331"]], [a["33311"]])).Id);
             Assert.Equal((12 * M, 0m), (await Balance("1331"), await Balance("33311")));   // đầu ra 12, đầu vào 24: còn khấu trừ kỳ sau 12
             await Entry(D(12, 31), "Thuế TNDN tạm tính", Dr("82111", 10 * M), Cr("3334", 10 * M));

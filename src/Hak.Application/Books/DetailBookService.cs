@@ -78,12 +78,12 @@ public sealed class DetailBookService(HakDbContext db)
             var (value, missing) = costOf(l.StockDocumentId, l.StockLineNo, l.StockQuantity, i.Purpose);
             // Đơn giá ghi trên sổ là đơn giá thuần bằng tiền hạch toán, để số lượng nhân đơn giá ra thành tiền kể cả khi có chiết khấu trên hóa đơn hoặc hóa đơn ngoại tệ.
             decimal? quantity = i.Purpose == InvoicePurpose.Normal && l.BasisQuantity != 0 ? l.BasisQuantity : null;
-            decimal? price = quantity is { } q ? (i.Currency is not null || l.DiscountAmount != 0 ? MoneyMath.Round(l.FunctionalAmount / q, MoneyMath.StorageScale) : l.UnitPrice) : null;
+            decimal? price = quantity is { } q ? (i.Currency is not null || l.AdvanceDifference is not null || l.DiscountAmount != 0 ? MoneyMath.Round(l.BookAmount / q, MoneyMath.StorageScale) : l.UnitPrice) : null;
             var text = $"{l.Description ?? i.Description}{(i.Purpose == InvoicePurpose.Return && l.BasisQuantity != 0 ? $" (trả lại {l.BasisQuantity.Vn()})" : "")}";
             void Add(DateOnly day, DateOnly documentDate, string number, Guid voucher, string description, int sign)
             {
                 if (day < from || day > to) return;
-                rows.Add(new SalesBookRow(day, documentDate, number, voucher, description, counters, sign * quantity, price, reduces ? null : sign * l.FunctionalAmount, reduces ? sign * l.FunctionalAmount : null));
+                rows.Add(new SalesBookRow(day, documentDate, number, voucher, description, counters, sign * quantity, price, reduces ? null : sign * l.BookAmount, reduces ? sign * l.BookAmount : null));
                 cost += sign * value;
                 if (missing) uncosted++;
                 if (l.Basis == PricingBasis.Bdmt && quantity is not null) bdmt++;
@@ -98,8 +98,8 @@ public sealed class DetailBookService(HakDbContext db)
         var net = amount - deduction;
         var loose = await (from l in db.CommercialInvoiceLines.AsNoTracking() join i in db.CommercialInvoices.AsNoTracking() on l.InvoiceId equals i.Id
                            where i.CompanyId == ctx.CompanyId && i.Kind == InvoiceKind.Sales && i.Status == InvoiceStatus.Posted && l.ItemId == null && i.PostingDate >= @from && i.PostingDate <= to
-                           select new { i.Purpose, l.FunctionalAmount }).ToListAsync();
-        return new SalesBook(item.Code, item.Name, item.Unit, from, to, rows, rows.Sum(r => r.Quantity ?? 0), amount, deduction, net, why is null ? cost : null, why is null ? net - cost : null, why, bdmt, loose.Sum(x => SalesReportService.Sign(x.Purpose) * x.FunctionalAmount));
+                           select new { i.Purpose, l.FunctionalAmount, l.AdvanceDifference }).ToListAsync();
+        return new SalesBook(item.Code, item.Name, item.Unit, from, to, rows, rows.Sum(r => r.Quantity ?? 0), amount, deduction, net, why is null ? cost : null, why is null ? net - cost : null, why, bdmt, loose.Sum(x => SalesReportService.Sign(x.Purpose) * (x.FunctionalAmount + (x.AdvanceDifference ?? 0))));
     }
 
     // ---------------------------------------------------------------- S36

@@ -96,12 +96,17 @@ public class ConsignmentTests
         await x.PostAsync(cost);
         Assert.Equal("GOODSOUT=1000000 COGS=2000000", await x.BalancesAsync("GOODSOUT", "COGS"));
 
+        var half = await ConsignmentService.HalfPostedAsync(x.S.Db, x.H.CompanyId, D(1, 31));
+        Assert.Equal((1, (sheet.Number, false)), (half.Total, Assert.Single(half.Half)));            // mới có giá vốn, chưa có doanh thu
+
         // Doanh thu: hóa đơn bán nháp có thuế, đơn giá trên bảng đã gồm thuế 10%.
         Assert.Contains("ký hiệu và số hóa đơn", Assert.Single((await x.C.PreviewAsync(x.Clerk, sheet.Id, new(ConsignmentStep.Sale))).Problems));
         var sale = await x.DraftAsync(sheet, new(ConsignmentStep.Sale, VatRate: 10, VatIncluded: true, InvoiceSeries: "1C26THH", InvoiceNo: "11"));
         await x.PostAsync(sale);
         var ar = await x.BalancesAsync("AR", "REV", "VATOUT");
         Assert.StartsWith("AR=30000", ar);
+        half = await ConsignmentService.HalfPostedAsync(x.S.Db, x.H.CompanyId, D(1, 31));
+        Assert.Equal((1, 0), (half.Total, half.Half.Count));
         // Hoa hồng 5% của 3 triệu: hóa đơn mua nháp của đại lý, chi phí bán hàng và thuế đầu vào.
         await x.PostAsync(await x.DraftAsync(sheet, new(ConsignmentStep.Commission, VatRate: 10, InvoiceSeries: "1C26TDL", InvoiceNo: "5")));
         Assert.Equal("COMMEXP=150000 VATIN=15000", await x.BalancesAsync("COMMEXP", "VATIN"));

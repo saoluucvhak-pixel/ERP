@@ -2708,6 +2708,7 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
     {
         using var fx = await SetupAsync();
         await PostedPurchaseOfAdditiveAsync(fx);                                                          // 5.000.000 + VAT 500.000, NCC01, 3/3
+        await PostedIssueAsync(fx, 40, D(3, 5), fx.Add);                                                  // đã xuất 40 trên 100 kg
         var agreements = new DiscountAgreementService(fx.S.Db, fx.Inv, fx.S.Audit, fx.H.Clock, fx.S.Engine);
         var agr = await agreements.CreateAsync(fx.H.Approver, new AgreementInput(InvoiceKind.Purchase, fx.H.Partner["NCC01"], "CK-MUA", "Rebate mua Q1", D(3, 1), D(3, 31), [new AgreementTierInput(0, 2)]));
         Assert.Equal(ErrorCodes.RuleRoleUnmapped, await CodeOf(() => agreements.AccrueAsync(fx.H.Preparer, agr.Id, agr.RowVersion, D(3, 31))));
@@ -2717,18 +2718,19 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         await fx.S.Rules.SetRoleMappingAsync(fx.H.Admin, "PURCHASE_TRADE_DISCOUNT", "PURDISC");
 
         var a1 = await agreements.AccrueAsync(fx.H.Preparer, agr.Id, agr.RowVersion, D(3, 31));
-        Assert.Equal(100_000m, a1.Adjustment);                                                            // 2% × 5.000.000
+        Assert.Equal(40_000m, a1.Adjustment);                                                             // 2% × 5.000.000 × 40/100: chỉ phần hàng đã xuất
         await PostVoucherAsync(fx, a1.VoucherId);
-        Assert.Equal(100_000m, await fx.Bal("REBREC", fx.H.Partner["NCC01"]));                           // phải thu chiết khấu của NCC (Nợ)
-        Assert.Equal(-100_000m, await fx.Bal("PURDISC"));                                                 // giảm giá vốn (Có)
+        Assert.Equal(40_000m, await fx.Bal("REBREC", fx.H.Partner["NCC01"]));                            // phải thu chiết khấu của NCC (Nợ)
+        Assert.Equal((-40_000m, 3_000_000m), (await fx.Bal("PURDISC"), await fx.Bal("INV")));             // giảm giá vốn (Có), tồn kho chưa đổi
         Assert.Equal(-5_500_000m, await fx.Bal("AP", fx.H.Partner["NCC01"]));                            // chưa đụng công nợ
 
         var run = await agreements.SettleByVoucherAsync(fx.H.Preparer, agr.Id, agr.RowVersion, D(4, 1));
-        Assert.Equal((100_000m, 100_000m), (run.Amount, run.AccruedAmount));
+        Assert.Equal((100_000m, 40_000m), (run.Amount, run.AccruedAmount));
         await PostVoucherAsync(fx, run.VoucherId!.Value);
         Assert.Equal(0m, await fx.Bal("REBREC", fx.H.Partner["NCC01"]));
         Assert.Equal(-5_400_000m, await fx.Bal("AP", fx.H.Partner["NCC01"]));                            // phải trả giảm đúng 100.000
-        Assert.Equal(-100_000m, await fx.Bal("PURDISC"));                                                 // không ghi giảm giá vốn hai lần
+        Assert.Equal((-40_000m, 2_940_000m), (await fx.Bal("PURDISC"), await fx.Bal("INV")));             // không ghi giảm giá vốn hai lần; phần còn tồn giảm tồn kho
+        Assert.Equal(0m, Assert.Single(await fx.S.Stock.ReconcileAsync(fx.H.Auditor, D(12, 31))).Difference);
         var rep = await new DiscountReportService(fx.S.Db).ReportAsync(fx.H.Auditor, InvoiceKind.Purchase, D(1, 1), D(12, 31));
         Assert.Equal(100_000m, rep.Total.AfterSaleTradeDiscount);
         await LedgerInvariants.AssertAsync(fx.S.Db);

@@ -332,7 +332,7 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
         });
     }
 
-    /// <summary>Chứng từ ghi nhận cổ tức phải trả (nháp): Nợ lợi nhuận chưa phân phối = tổng gộp; Có phải trả cổ đông (theo người, số thực nhận); Có thuế TNCN khấu trừ.</summary>
+    /// <summary>Chứng từ ghi nhận cổ tức phải trả (nháp): Nợ lợi nhuận chưa phân phối = tổng gộp; Có phải trả cổ đông (theo người, số gộp). Thuế TNCN khấu trừ khi chi trả (<see cref="CreatePaymentAsync"/>).</summary>
     public async Task<Voucher> DeclareAsync(SessionContext ctx, Guid id, DateOnly date)
     {
         ctx.Require(Permissions.VoucherCreate); ctx.Require(Permissions.CashDocument);
@@ -346,14 +346,12 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
             var payable = await RoleAccountAsync(ctx, "DIVIDEND_PAYABLE", "cổ tức phải trả");
             if (!payable.RequiresPartner || payable.OpenItemNature == OpenItemNature.None) throw new DomainException(ErrorCodes.ValidationFailed, $"TK {payable.Code} (cổ tức phải trả) phải theo dõi theo đối tượng và theo từng khoản để bù trừ khi chi.");
             var pitTotal = d.Lines.Sum(l => l.PitWithheld);
-            var pitAcc = pitTotal > 0 ? await RoleAccountAsync(ctx, "DIVIDEND_PIT_PAYABLE", "thuế TNCN khấu trừ trên cổ tức") : null;
             if (await ProfitProblemAsync(db, ctx.CompanyId, source.Id, d.TotalAmount, date, null) is { } problem) throw new DomainException(ErrorCodes.ValidationFailed, problem);
             var partners = await (from l in db.DividendLines join s in db.Shareholders on l.ShareholderId equals s.Id join p in db.BusinessPartners on s.PartnerId equals p.Id
                                   where l.ResolutionId == d.Id select new { l.ShareholderId, PartnerId = p.Id, p.Code }).AsNoTracking().ToDictionaryAsync(x => x.ShareholderId);
             var lines = new List<VoucherLineInput> { new(source.Id, Side.Debit, d.TotalAmount, Description: $"Chia cổ tức, lợi nhuận theo {d.Number}") };
-            foreach (var l in d.Lines.Where(x => x.Net > 0).OrderBy(x => partners[x.ShareholderId].Code, StringComparer.Ordinal))
-                lines.Add(new VoucherLineInput(payable.Id, Side.Credit, l.Net, partners[l.ShareholderId].PartnerId, Description: $"Cổ tức {d.Number} – {partners[l.ShareholderId].Code}"));
-            if (pitAcc is not null) lines.Add(new VoucherLineInput(pitAcc.Id, Side.Credit, pitTotal, null, Description: $"Thuế TNCN khấu trừ trên cổ tức {d.Number}"));
+            foreach (var l in d.Lines.Where(x => x.Gross > 0).OrderBy(x => partners[x.ShareholderId].Code, StringComparer.Ordinal))
+                lines.Add(new VoucherLineInput(payable.Id, Side.Credit, l.Gross, partners[l.ShareholderId].PartnerId, Description: $"Cổ tức {d.Number} – {partners[l.ShareholderId].Code}"));
             var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, $"Ghi nhận cổ tức, lợi nhuận phải trả {d.Number}: {d.Description}", lines, SourceSystem: Source, SourceId: await SourceKeys.NextAsync(db, ctx.CompanyId, Source, $"dividend:{d.Id}:declare")));
             d.DeclarationVoucherId = v.Id; d.Status = DividendStatus.Declared;
             await audit.AppendAsync(ctx.CompanyId, ctx, "equity.dividend_declare", "dividend", d.Id.ToString(), new { d.Number, d.TotalAmount, pit = pitTotal, voucher = v.Number });
@@ -362,7 +360,7 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
         });
     }
 
-    /// <summary>Chứng từ chi cổ tức nháp cho một chủ sở hữu: Nợ phải trả cổ tức (bù trừ khoản đã ghi nhận) / Có tiền, đúng số thực nhận. Chỉ sau khi chứng từ ghi nhận đã ghi sổ.</summary>
+    /// <summary>Chứng từ chi cổ tức nháp cho một chủ sở hữu: Nợ phải trả cổ tức (bù trừ khoản đã ghi nhận) / Có tiền số thực nhận / Có thuế TNCN khấu trừ. Phương án đã ghi nhận theo cách cũ (thuế ghi ngay lúc ghi nhận, khoản phải trả bằng số thực nhận) thì chỉ chi số thực nhận. Chỉ sau khi chứng từ ghi nhận đã ghi sổ.</summary>
     public async Task<Voucher> CreatePaymentAsync(SessionContext ctx, Guid id, Guid shareholderId, Guid cashAccountId, DateOnly date)
     {
         ctx.Require(Permissions.VoucherCreate); ctx.Require(Permissions.CashDocument);
@@ -380,9 +378,11 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
             var payable = await RoleAccountAsync(ctx, "DIVIDEND_PAYABLE", "cổ tức phải trả");
             var partner = await (from s in db.Shareholders join p in db.BusinessPartners on s.PartnerId equals p.Id where s.Id == shareholderId select p).AsNoTracking().FirstAsync();
             var target = await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id
-                                where e.VoucherId == decl.Id && l.AccountId == payable.Id && l.PartnerId == partner.Id && l.Side == Side.Credit select l.Id).FirstAsync();
+                                where e.VoucherId == decl.Id && l.AccountId == payable.Id && l.PartnerId == partner.Id && l.Side == Side.Credit select new { l.Id, l.Amount }).FirstAsync();
+            var pit = target.Amount - line.Net;
             var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, $"Chi cổ tức {d.Number} – {partner.Name}",
-                [new VoucherLineInput(payable.Id, Side.Debit, line.Net, partner.Id, Description: $"Chi cổ tức {d.Number}", SettleJournalLineId: target), new VoucherLineInput(cash.Id, Side.Credit, line.Net, Description: $"Chi cổ tức {partner.Code}")],
+                [new VoucherLineInput(payable.Id, Side.Debit, target.Amount, partner.Id, Description: $"Chi cổ tức {d.Number}", SettleJournalLineId: target.Id), new VoucherLineInput(cash.Id, Side.Credit, line.Net, Description: $"Chi cổ tức {partner.Code}"),
+                 .. pit > 0 ? [new VoucherLineInput((await RoleAccountAsync(ctx, "DIVIDEND_PIT_PAYABLE", "thuế TNCN khấu trừ trên cổ tức")).Id, Side.Credit, pit, Description: $"Thuế TNCN khấu trừ trên cổ tức {d.Number} – {partner.Code}")] : Array.Empty<VoucherLineInput>()],
                 SourceSystem: Source, SourceId: await SourceKeys.NextAsync(db, ctx.CompanyId, Source, $"dividend:{d.Id}:pay:{shareholderId}")));
             line.PaymentVoucherId = v.Id;
             await audit.AppendAsync(ctx.CompanyId, ctx, "equity.dividend_pay_voucher", "dividend", d.Id.ToString(), new { d.Number, partner = partner.Code, line.Net, voucher = v.Number });

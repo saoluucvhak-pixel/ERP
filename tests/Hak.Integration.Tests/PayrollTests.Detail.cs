@@ -45,7 +45,8 @@ public partial class PayrollTests
         var detail = (await s.Forms.ForSheetAsync(ctx, sheet.Id))!;
         Assert.Equal((FormRecordStatus.Confirmed, "70", "after"), (detail.Row.Status, detail.Values["leavePercent"], detail.Values["advanceMode"]));
         Assert.Equal(("Bậc 3/7", "10000000", "3000000"), (detail.Lines.Single()["grade"], detail.Lines.Single()["earned"], detail.Lines.Single()["advance"]));
-        Assert.Equal(30_000_000m + 7_050_000m, (await s.Db.VoucherLines.Where(l => l.VoucherId == ok.VoucherId && l.Side == Domain.Vouchers.Side.Debit).Select(l => l.Amount).ToListAsync()).Sum());
+        // Nợ chi phí (lương gộp và bảo hiểm doanh nghiệp chịu) và Nợ 334 các khoản khấu trừ vào lương.
+        Assert.Equal(30_000_000m + 7_050_000m + 4_350_000m, (await s.Db.VoucherLines.Where(l => l.VoucherId == ok.VoucherId && l.Side == Domain.Vouchers.Side.Debit).Select(l => l.Amount).ToListAsync()).Sum());
     }
 
     [Fact]

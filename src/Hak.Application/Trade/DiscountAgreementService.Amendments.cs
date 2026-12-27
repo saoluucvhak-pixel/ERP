@@ -284,6 +284,17 @@ public sealed partial class DiscountAgreementService
                 lines.Add(new(recognition, Opp(ra.DSide), clawback, Description: desc));     // thu hồi ghi vào TK chiết khấu, không ghi vào doanh thu
                 lines.Add(new(ra.OpenItem!.Value, Opp(ra.BSide), clawback, p.Agreement.PartnerId, Description: desc));
             }
+            // Quyết toán gốc đã chia tồn kho / giá vốn thì phần chênh lệch cũng chia; quyết toán cũ ghi hết vào giá vốn thì giữ cách cũ, không đưa vào tồn kho khoản chưa từng ghi giảm.
+            List<ReceiptRevaluation>? revaluations = null;
+            if (ReadSnapshot(root)?.Revaluations is not null)
+            {
+                var ids = perInvoice.Select(x => x.InvoiceId).ToList();
+                var changed = await db.CommercialInvoices.AsNoTracking().Include(i => i.Lines).Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
+                lines.RemoveAll(l => l.AccountId == recognition && l.PartnerId is null);
+                (var value, revaluations) = await PurchaseValueLinesAsync(ctx.CompanyId, p.Preview.Lines.Where(l => changed.ContainsKey(l.OriginalInvoiceId)).Select(l => (changed[l.OriginalInvoiceId], l.LineNo, -l.FunctionalDifference)).ToList(),
+                    clawback - supplement, 0, postingDate, recognition, desc);
+                lines.InsertRange(0, value);
+            }
             var voucher = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, postingDate, postingDate, desc, lines, SourceSystem: VoucherSource, SourceId: run.Id.ToString()));
             run.VoucherId = voucher.Id;
             db.DiscountAgreementRuns.Add(run);
@@ -309,7 +320,7 @@ public sealed partial class DiscountAgreementService
                 old.Statement with { TotalSales = statementRows.Sum(r => r.Sales), TotalDiscount = run.Amount, Percent = p.Plan.Percent, Rows = statementRows, Mode = "Bổ sung / thu hồi CKTM bằng hạch toán điều chỉnh",
                     Warning = "Bổ sung / thu hồi bằng chứng từ hạch toán: không có hóa đơn điều chỉnh và không đổi thuế GTGT [CẦN XÁC MINH cách xử lý thuế]; dấu dương là bổ sung, âm là thu hồi." },
                 new(id, p.Plan.Eligible, p.Plan.Percent, run.Amount, null, null, true, previewRows), old.Policy, sources,
-                stored.PostingDate, stored.Lines.Select(l => new FrozenAccountingLine(l.AccountId, l.Side, l.Amount, l.PartnerId, l.SettleJournalLineId)).ToList(), p.Target));
+                stored.PostingDate, stored.Lines.Select(l => new FrozenAccountingLine(l.AccountId, l.Side, l.Amount, l.PartnerId, l.SettleJournalLineId)).ToList(), p.Target, revaluations));
             var agreement = await db.DiscountAgreements.SingleAsync(a => a.Id == id); agreement.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "discount_agreement.amend_voucher", "discount_agreement", id.ToString(), new { run.Id, previousRunId, sourceHash, reason, run.Amount, sequence, voucher = voucher.Number });
             await db.SaveChangesAsync();
