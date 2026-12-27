@@ -47,6 +47,6 @@ Các mẫu còn lại của Phụ lục I ngoài 12 mẫu ở bảng trên (ví 
 ## Kiểm thử
 
 - Tích hợp SQLite 974/974, domain 199/199, frontend 377/377, lint 0, build đạt.
-- E2E toàn bộ 209/209, trong đó 6 ca mới ở `tt99-forms.e2e.mjs` (in và xuất Excel 12 mẫu, quyền xem lương).
+- E2E toàn bộ 209/209, trong đó 6 ca mới ở `tt99-forms.e2e.mjs` (in đủ 12 mẫu, tải Excel 7 mẫu, quyền xem lương).
 - PostgreSQL 16: 12/12 ca liên quan trên bản đã gộp PR 157. Bộ đầy đủ 969/969 đạt trước khi gộp PR 157, chưa chạy lại đầy đủ sau khi gộp, chờ CI.
 - Thử phông chữ rộng như máy CI: hàng tab vẫn nằm trên một dòng. Ca này một lần quá giờ chờ khi máy đang chạy song song bộ PostgreSQL, chạy riêng thì đạt.
