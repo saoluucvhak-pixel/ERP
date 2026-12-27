@@ -152,6 +152,19 @@ export async function chooseItem(page, box, text) {
   await box.fill(text)
   await page.locator('.item-list [role=option]', { hasText: text }).first().click()
 }
+/**
+ * Ô chọn tài khoản, đối tượng (AccountSelect, PartnerSelect): gõ mã như người dùng rồi bấm đúng dòng mang khóa đó.
+ * `box` là ô hoặc nhãn bọc ô. `code` chỉ cần khi mục thuộc công ty khác DEV01.
+ */
+const comboOf = box => box.locator('[role=combobox]').or(box.and(box.page().locator('[role=combobox]'))).first()
+export async function pick(box, id, code) {
+  const input = comboOf(box)
+  code ??= (await Promise.all(['/accounts', '/partners'].map(p => call('GET', p, null, ctx.preparerToken, ctx.company)))).flat().find(x => x.id === id).code
+  await input.click(); await input.fill(code)
+  await box.page().locator(`.item-list [data-value="${id}"]`).click()
+}
+/** Khóa của mục đang chọn trong ô chọn có tìm. */
+export const picked = box => comboOf(box).getAttribute('data-value')
 export const optionValue = async (locator, text) => locator.locator('option', { hasText: text }).first().getAttribute('value')
 
 // Bản in và tệp thật: PDF dựng bằng chính Chromium từ trang in của ứng dụng; đặt E2E_OUT=<thư mục> để giữ tệp lại xem.

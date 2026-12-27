@@ -1,11 +1,11 @@
 // Đợt 27/12/2026: sổ nhật ký thu tiền, chi tiền, mua hàng, bán hàng theo mẫu S03a1 đến S03a4.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { capture, ctx, goScreen, isoToday, labelled, newPartner, open, postedInvoice, postedJournal, printed, saveDownload, visible } from './lib.mjs'
+import { capture, ctx, goScreen, isoToday, labelled, newPartner, open, pick as pickItem, postedInvoice, postedJournal, printed, saveDownload, visible } from './lib.mjs'
 
 const D = (account, side, amount, partnerId) => ({ accountId: ctx.A(account), side, amount, partnerId })
 const cells = row => row.locator('td').allTextContents()
-const pick = async (page, label, value) => labelled(page, label).locator('select').selectOption(value)
+const pick = async (page, label, value) => (label === 'Sổ' ? labelled(page, label).locator('select').selectOption(value) : pickItem(labelled(page, label), value))
 const print = async (page, name) => { await page.getByRole('button', { name: 'In', exact: true }).click(); return printed(page, name) }
 
 test('Bốn sổ nhật ký đặc biệt: đúng cột của mẫu, chọn cột tài khoản, in, xuất, bấm dòng mở chứng từ', { timeout: 120_000 }, async () => {

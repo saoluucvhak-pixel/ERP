@@ -1,7 +1,7 @@
 // Đợt 26/12/2026: sổ và thẻ tài sản cố định, sổ công nợ ngoại tệ, sổ tiền vay (S21, S22, S23, S32, S33, S34). Màn hình, bản in và Excel cùng một bộ cột.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, capture, ctx, goScreen, isoToday, labelled, newPartner, open, postedJournal, printed, saveDownload, visible } from './lib.mjs'
+import { call, capture, ctx, goScreen, isoToday, labelled, newPartner, open, postedJournal, printed, saveDownload, visible, pick } from './lib.mjs'
 
 const today = isoToday(), vn = today.split('-').reverse().join('/')
 const D = (account, side, amount, partnerId, extra) => ({ accountId: ctx.A(account), side, amount, partnerId, ...extra })
@@ -70,9 +70,9 @@ test('Công nợ ngoại tệ: S32 của một khách có nguyên tệ và quy �
   await postedJournal('Bán hàng tiền đồng cho khách sổ', [D('AR', 'D', '700000', c.id), D('REV', 'C', '700000')])
   const page = await open('ktt'); await capture(page)
   await goScreen(page, 'ledger')
-  await labelled(page, 'Tài khoản').locator('select').selectOption(ctx.A('AR'))
+  await pick(labelled(page, 'Tài khoản'), ctx.A('AR'))
   await labelled(page, 'Mẫu sổ').locator('select').selectOption('S32-DN')
-  await page.locator('label', { hasText: /^Đối tượng/ }).locator('select').selectOption(c.id)
+  await pick(page.locator('label', { hasText: /^Đối tượng/ }), c.id)
   await labelled(page, 'Loại ngoại tệ').locator('option', { hasText: 'USD' }).waitFor({ state: 'attached' })
   await page.getByRole('button', { name: 'Xem', exact: true }).click()
   const row = page.locator('tr', { hasText: 'Bán hàng USD cho khách sổ' })

@@ -1,7 +1,7 @@
 // Đợt 26/12/2026: sổ quỹ, sổ tiền gửi, sổ công nợ, sổ vật tư và thẻ kho theo Phụ lục III Thông tư 99/2025. Màn hình, bản in và Excel cùng một bộ cột.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { capture, chooseItem, ctx, enabledOption, goScreen, isoToday, labelled, newPartner, open, postedJournal, printed, saveDownload, stockIn, visible } from './lib.mjs'
+import { capture, chooseItem, ctx, enabledOption, goScreen, isoToday, labelled, newPartner, open, postedJournal, printed, saveDownload, stockIn, visible, pick } from './lib.mjs'
 
 const D = (account, side, amount, partnerId) => ({ accountId: ctx.A(account), side, amount, partnerId })
 const today = isoToday(), first = today.slice(0, 8) + '01'
@@ -12,7 +12,7 @@ test('Sổ quỹ, sổ tiền gửi: tự chọn mẫu theo tài khoản, in có
   await postedJournal('Nộp tiền vào ngân hàng', [D('BANK', 'D', '250000'), D('CASH', 'C', '250000')])
   const page = await open('ktt'); await capture(page)
   await goScreen(page, 'ledger')
-  await labelled(page, 'Tài khoản').locator('select').selectOption(ctx.A('CASH'))
+  await pick(labelled(page, 'Tài khoản'), ctx.A('CASH'))
   assert.equal(await labelled(page, 'Mẫu sổ').locator('select').inputValue(), 'S07a-DN')
   await page.getByRole('button', { name: 'Xem', exact: true }).click()
   await visible(page, 'text=Số tồn đầu kỳ')
@@ -29,7 +29,7 @@ test('Sổ quỹ, sổ tiền gửi: tự chọn mẫu theo tài khoản, in có
   await page.getByRole('button', { name: 'In', exact: true }).click()
   assert.ok((await printed(page, 's07')).text.includes('SỔ QUỸ TIỀN MẶT'))
 
-  await labelled(page, 'Tài khoản').locator('select').selectOption(ctx.A('BANK'))
+  await pick(labelled(page, 'Tài khoản'), ctx.A('BANK'))
   assert.equal(await labelled(page, 'Mẫu sổ').locator('select').inputValue(), 'S08-DN')
   await page.getByRole('button', { name: 'Xem', exact: true }).click()
   await visible(page, 'text=Thu (gửi vào)')
@@ -52,7 +52,7 @@ test('Tổng hợp công nợ theo đối tượng, bấm một dòng mở sổ 
   await postedJournal('Bán chịu', [D('AR', 'D', '7700000', kh.id), D('REV', 'C', '7700000')])
   const page = await open('ktt'); await capture(page)
   await goScreen(page, 'ledger')
-  await labelled(page, 'Tài khoản').locator('select').selectOption(ctx.A('AR'))
+  await pick(labelled(page, 'Tài khoản'), ctx.A('AR'))
   await labelled(page, 'Mẫu sổ').locator('select').selectOption('partners')
   await page.getByRole('button', { name: 'Xem', exact: true }).click()
   const row = page.locator('tr', { hasText: kh.code })

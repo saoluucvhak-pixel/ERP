@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
-import { answerConfirms, call, chooseItem, confirmedOrder, ctx, goScreen, labelled, newPartner, open, visible } from './lib.mjs'
+import { answerConfirms, call, chooseItem, confirmedOrder, ctx, goScreen, labelled, newPartner, open, visible, pick } from './lib.mjs'
 
 const shot = async (page, name) => { if (process.env.E2E_OUT) { mkdirSync(process.env.E2E_OUT, { recursive: true }); await page.screenshot({ path: path.join(process.env.E2E_OUT, `${name}.png`) }) } }
 const as = (method, url, body, token = ctx.preparerToken) => call(method, url, body, token, ctx.company)
@@ -18,7 +18,7 @@ test('Đơn hàng: tìm vật tư không dấu bằng bàn phím, Insert thêm d
   const page = await open('ketoan')
   await goScreen(page, 'orders', 'Sales')
   const fill = async () => {
-    await labelled(page, 'Khách hàng').locator('select').selectOption(kh.id)
+    await pick(labelled(page, 'Khách hàng'), kh.id)
     await labelled(page, 'Diễn giải').locator('input').fill('Đơn nhập bằng bàn phím')
     await cell(page, 'Vật tư').click()
     await page.keyboard.type(`dam go say ${a.toLowerCase()}`)

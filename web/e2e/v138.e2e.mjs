@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
-import { call, ctx, goScreen, isoToday, newPartner, open, postedJournal, stockDoc, visible, warehouse } from './lib.mjs'
+import { call, ctx, goScreen, isoToday, newPartner, open, postedJournal, stockDoc, visible, warehouse, pick } from './lib.mjs'
 
 const shot = async (target, name) => { if (process.env.E2E_OUT) { mkdirSync(process.env.E2E_OUT, { recursive: true }); await target.screenshot({ path: path.join(process.env.E2E_OUT, `${name}.png`) }) } }
 const as = (method, url, body, token = ctx.preparerToken) => call(method, url, body, token, ctx.company)
@@ -41,7 +41,7 @@ test('Phiếu kho và hóa đơn giống chứng từ đã có: hỏi lại, b�
   await page.click('.quick-add-btn'); await page.click('.quick-add-pop >> text="Nhập kho"'); await visible(page, 'button:has-text("Lưu nháp")')
   const form = page.locator('div.panel', { has: page.getByRole('button', { name: 'Lưu nháp' }) }).first()
   await form.locator('label:has-text("Kho") select').first().selectOption(wh)
-  await form.locator('label:has-text("Đối tượng") select').first().selectOption(ncc.id)
+  await pick(form.locator('label:has-text("Đối tượng")').first(), ncc.id)
   await form.locator('label:has-text("Diễn giải") input').first().fill('E2E nghi trùng')
   await page.getByRole('button', { name: 'Dán từ Excel' }).click()
   await page.getByLabel('Bảng dán từ Excel').fill(`${code}\t10\t1000000\tGRNI`)
@@ -63,7 +63,7 @@ test('Phiếu kho và hóa đơn giống chứng từ đã có: hỏi lại, b�
   assert.equal((await as('POST', '/invoices/suspects', body(other.id, tag('M')))).length, 0)
   await goScreen(page, 'trade', 'Sales')
   await page.locator('tr', { hasText: first.number }).getByRole('button', { name: 'Nhân bản' }).click()
-  await page.waitForFunction(id => [...document.querySelectorAll('select[aria-label="Đối tượng"]')].some(x => x.value === id), kh.id)     // bản nhân bản đã điền xong
+  await page.waitForFunction(id => [...document.querySelectorAll('[role=combobox][aria-label="Đối tượng"]')].some(x => x.dataset.value === id), kh.id)     // bản nhân bản đã điền xong
   await page.locator('label:has-text("Số HĐ") input').first().fill(tag('S'))
   const invoices = async () => (await as('GET', '/invoices?kind=Sales')).filter(i => i.partnerId === kh.id).length
   await page.getByRole('button', { name: 'Lưu hóa đơn nháp' }).click()
