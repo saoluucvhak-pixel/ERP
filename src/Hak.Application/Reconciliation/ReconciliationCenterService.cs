@@ -44,7 +44,7 @@ public sealed record ReconcileItem(string Code, int Group, string Title, Reconci
 public sealed record ReconcileReport(DateOnly From, DateOnly To, Guid? PeriodId, int? PeriodNo, int OverdueDays, int Matched, int CarryOver, int Warnings, int Differences, IReadOnlyList<ReconcileItem> Items);
 
 /// <summary>
-/// Đối chiếu dữ liệu liên phân hệ: mười bốn cặp giữa màn nghiệp vụ, sổ chi tiết, sổ cái, thuế và báo cáo tài chính ở một kỳ hoặc một khoảng ngày.
+/// Đối chiếu dữ liệu liên phân hệ: mười lăm cặp giữa màn nghiệp vụ, sổ chi tiết, sổ cái, thuế và báo cáo tài chính ở một kỳ hoặc một khoảng ngày.
 /// CHỈ ĐỌC: không sửa, không bù trừ, không lập chứng từ; mỗi dòng nêu nguyên nhân và nơi xử lý. Số liệu lấy từ chính các dịch vụ của từng phân hệ nên không có công thức thứ hai.
 /// Nguồn thiếu (chưa khai tài khoản, chưa có mẫu báo cáo) là Cảnh báo "chưa kiểm tra được", không coi là khớp.
 /// </summary>

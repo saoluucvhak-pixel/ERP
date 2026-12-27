@@ -30,7 +30,7 @@ test('Mua TSCĐ, bảo hiểm 242, sửa chữa gắn hóa đơn, hồ sơ 360 �
   const posted = async (description, debit, amount) => {
     let v = await one('POST', '/vouchers', { voucherType: 'GJ', voucherDate: today, postingDate: today, description, lines: [{ accountId: A[debit], side: 'D', amount: String(amount) }, { accountId: A['331'], side: 'C', amount: String(amount), partnerId: supplier }] })
     v = await one('GET', `/vouchers/${v.id}`)
-    for (const [step, by] of [['submit', one], ['approve', two], ['post', two]]) v = await by('POST', `/vouchers/${v.id}/${step}?rowVersion=${v.rowVersion}`, {})
+    for (const [step, by] of [['submit', one], ['approve', two], ['post', two]]) { await by('POST', `/vouchers/${v.id}/${step}?rowVersion=${v.rowVersion}`, {}); v = await one('GET', `/vouchers/${v.id}`) }
     return v
   }
   const lineOf = async (v, account) => (await one('GET', `/assets/cost-candidates?accountId=${A[account]}`)).find(c => c.voucherNumber === v.number).journalLineId
@@ -143,7 +143,7 @@ test('Mua TSCĐ, bảo hiểm 242, sửa chữa gắn hóa đơn, hồ sơ 360 �
   await visible(page, 'text=/Đã lập chứng từ chuyển chi phí sản xuất/')
   const options = await one('GET', `/closing/overhead?periodId=${period.id}`)
   let transfer = await one('GET', `/vouchers/${options.voucherId}`)
-  for (const [step, by] of [['submit', one], ['approve', two], ['post', two]]) transfer = await by('POST', `/vouchers/${transfer.id}/${step}?rowVersion=${transfer.rowVersion}`, {})
+  for (const [step, by] of [['submit', one], ['approve', two], ['post', two]]) { await by('POST', `/vouchers/${transfer.id}/${step}?rowVersion=${transfer.rowVersion}`, {}); transfer = await one('GET', `/vouchers/${transfer.id}`) }
   const lines = (await one('GET', `/vouchers/${transfer.id}`)).lines
   const into = account => lines.filter(l => l.accountId === A[account] && l.side === 'D').reduce((s, l) => s + Number(l.amount), 0)
   assert.deepEqual([into('1541'), into('1542'), into('1541') + into('1542')], [3_600_000, 8_400_001, 12_000_001], 'chia 3 : 7 theo phần dư lớn nhất, không lệch đồng nào')
