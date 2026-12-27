@@ -99,4 +99,4 @@ Khác với hình mẫu:
 - Cột "Trang số" của Nhật ký chung ở Sổ Cái để trống, ghi tay sau khi in Nhật ký chung.
 - Nhật ký chung gồm mọi nghiệp vụ. Thông tư quy định nghiệp vụ đã ghi ở sổ nhật ký đặc biệt thì không ghi lại ở Nhật ký chung, nên công ty in Nhật ký chung đầy đủ thì không dùng sổ nhật ký đặc biệt làm sổ chính thức. Bốn sổ S03a1 đến S03a4: xem `2026-12-27-special-journal-forms.md`.
 
-Chưa làm: S35 đến S37, S51, S52, S61 đến S63, giá thành, thuế, mẫu chứng từ Phụ lục I. Chưa so với sổ in từ FAST; chờ kế toán trưởng xem bản in.
+S35 đến S37, S51, S52, S61 đến S63: xem `2026-12-27-detail-book-forms.md`. Chưa làm: mẫu chứng từ Phụ lục I. Chưa so với sổ in từ FAST; chờ kế toán trưởng xem bản in.

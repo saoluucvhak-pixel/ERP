@@ -242,6 +242,7 @@ app.MapDrynessEndpoints();
 app.MapTradeEndpoints();
 app.MapVatEndpoints();
 app.MapTaxEndpoints();
+app.MapBookEndpoints();
 app.MapAssetEndpoints();
 app.MapContractEndpoints();
 app.MapAdvanceEndpoints();
