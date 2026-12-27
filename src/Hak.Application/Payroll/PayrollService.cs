@@ -6,6 +6,7 @@ using Hak.Application.Accounting;
 using Hak.Application.Audit;
 using Hak.Application.Common;
 using Hak.Application.Exchange;
+using Hak.Application.Forms;
 using Hak.Application.Security;
 using Hak.Data;
 using Hak.Domain.Catalog;
@@ -45,7 +46,7 @@ public sealed record PayrollSheetDetail(PayrollSheetRow Sheet, IReadOnlyList<Pay
 /// Cr PAYROLL_SI_PAYABLE, PAYROLL_HI_PAYABLE, PAYROLL_UI_PAYABLE (employee + employer parts), PAYROLL_PIT_PAYABLE,
 /// PAYROLL_OTHER_DEDUCTION, PAYROLL_UNION_PAYABLE. A group without its own role falls back to PAYROLL_EXPENSE_GENERAL.
 /// </summary>
-public sealed class PayrollService(HakDbContext db, AccountingEngine engine, AuditService audit, IClock clock, MasterKey? masterKey = null)
+public sealed class PayrollService(HakDbContext db, AccountingEngine engine, AuditService audit, IClock clock, FormRecordService forms, MasterKey? masterKey = null)
 {
     public async Task<PayrollImportResult> ProcessAsync(SessionContext ctx, string json, bool commit)
     {
@@ -107,7 +108,9 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
             catch (DomainException ex) { errors.Add(new(ex.Code, ex.Message)); }
         }
         var totals = Totals(sheet.Lines);
-        if (errors.Count > 0)
+        if (errors.Count > 0) return await RejectAsync(errors);
+
+        async Task<PayrollImportResult> RejectAsync(List<ImportError> errors)
         {
             if (commit)
                 await db.InTransactionAsync(async () =>
@@ -117,6 +120,9 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
                 });
             return Result("INVALID", totals, errors, lines: lines);
         }
+        var detail = SheetDetail(package["payload"]!.AsObject(), sheet);
+        if (detail is { } d && await forms.CheckSheetDetailAsync(sheet, d.Values, d.Lines) is { Count: > 0 } wrong)
+            return await RejectAsync(wrong.Select(e => new ImportError(ErrorCodes.ValidationFailed, e)).ToList());
         if (!commit) return Result("VALID", totals, lines: lines);
 
         return await db.InTransactionAsync(async () =>
@@ -126,6 +132,7 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
                 SourceSystem: sourceSystem, SourceId: $"{sourceId}@{sourceVersion}", SourceVersion: sourceVersion));
             sheet.VoucherId = v.Id;
             db.PayrollSheets.Add(sheet);
+            if (detail is { } extra) await forms.AddSheetDetailAsync(ctx, sheet, extra.Values, extra.Lines);
             var result = Result("CREATED", totals, voucherId: v.Id, voucherNumber: v.Number, lines: lines);
             db.ImportBatches.Add(new ImportBatch
             {
@@ -248,6 +255,27 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
         }
         return (sheet, errors);
     }
+
+    /// <summary>Phần chi tiết tùy chọn của gói (hệ số, công, sản phẩm, phụ cấp, tạm ứng); null khi gói không có, như các gói trước đây.</summary>
+    private static (Dictionary<string, string?> Values, List<Dictionary<string, string?>> Lines)? SheetDetail(JsonObject payload, PayrollSheet sheet)
+    {
+        var employees = payload["employees"]!.AsArray();
+        var lines = sheet.Lines.Where(l => employees[l.LineNo - 1]!["details"] is JsonObject { Count: > 0 }).Select(l =>
+        {
+            var row = new Dictionary<string, string?> { ["employee"] = l.EmployeeId.ToString() };
+            foreach (var (name, value) in employees[l.LineNo - 1]!["details"]!.AsObject()) row[DetailKeys[name]] = (string?)value;
+            return row;
+        }).ToList();
+        if (lines.Count == 0) return null;
+        var values = new Dictionary<string, string?> { ["leavePercent"] = (string?)payload["leave_percent"], ["advanceMode"] = (string?)payload["advance_in_other_deduction"] == "true" ? "other" : "after" };
+        return (values, lines);
+    }
+
+    private static readonly Dictionary<string, string> DetailKeys = new()
+    {
+        ["grade"] = "grade", ["coefficient"] = "coefficient", ["piece_quantity"] = "pieceQty", ["piece_amount"] = "pieceAmount", ["time_days"] = "timeDays", ["time_amount"] = "timeAmount",
+        ["leave_days"] = "leaveDays", ["leave_amount"] = "leaveAmount", ["allowance"] = "allowance", ["other_allowance"] = "otherAllowance", ["advance"] = "advance",
+    };
 
     private async Task<List<VoucherLineInput>> VoucherLinesAsync(Guid companyId, PayrollSheet sheet)
     {

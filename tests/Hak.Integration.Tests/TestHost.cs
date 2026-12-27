@@ -55,7 +55,8 @@ public sealed class Scope : IDisposable
         VoucherForms = new Hak.Application.Printing.VoucherFormService(Db);
         DebtOffset = new Hak.Application.Settlement.DebtOffsetService(Db, Engine, Audit, clock);
         Loans = new Hak.Application.Loans.LoanService(Db, Engine, Audit, clock);
-        Payroll = new Hak.Application.Payroll.PayrollService(Db, Engine, Audit, clock);
+        Forms = new Hak.Application.Forms.FormRecordService(Db, Assets, Audit, clock);
+        Payroll = new Hak.Application.Payroll.PayrollService(Db, Engine, Audit, clock, Forms);
         CatalogImport = new CatalogImportService(Db, Setup, Engine, Audit, Stock, Assets);
         Reports = new Hak.Application.Reports.ReportService(Db, Audit, clock);
         FxStatementLinks = new Hak.Application.Fx.FxStatementLinkService(Db, FxExplanation, Reports);
@@ -69,6 +70,7 @@ public sealed class Scope : IDisposable
 
     public CatalogImportService CatalogImport { get; }
 
+    public Hak.Application.Forms.FormRecordService Forms { get; }
     public Hak.Application.Payroll.PayrollService Payroll { get; }
 
     public Hak.Application.Loans.LoanService Loans { get; }

@@ -261,6 +261,7 @@ app.MapTradeEndpoints();
 app.MapVatEndpoints();
 app.MapTaxEndpoints();
 app.MapBookEndpoints();
+app.MapFormRecordEndpoints();
 app.MapAssetEndpoints();
 app.MapContractEndpoints();
 app.MapAdvanceEndpoints();
