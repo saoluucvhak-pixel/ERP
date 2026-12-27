@@ -4,6 +4,9 @@ import { askForm, askText, askConfirm } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, FlowStrip, PartnerSelect, DoneMsg } from './common'
 import { useAction, useCatalog } from './hooks'
 import { UncPrint } from './DocPrints'
+import { FormButtons } from './FormPrint'
+import { loadFormPrint } from './printdata'
+import { paymentRequestForm } from './voucherform'
 import { navStore } from './nav'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { useListIntent, useOpenTarget, focusRowProps } from './opentarget'
@@ -169,6 +172,7 @@ function PaymentOrders() {
                 {p.status === 'ExecutedByBank' && <button disabled={busy} onClick={() => act(() => post(`/payment-orders/${p.id}/recreate-voucher`), (v: { id: string; number: string }) => ({ text: `Đã lập lại chứng từ hạch toán ${v.number}.`, links: [voucherLink(v.id, v.number)] }))}>Lập lại chứng từ</button>}
                 {p.voucherId && <button className="link" onClick={() => navStore.go?.('vouchers', undefined, { open: { type: 'voucher', id: p.voucherId! } })}>Mở chứng từ</button>}
                 {p.status !== 'Cancelled' && <button onClick={() => printUnc([p])}>In UNC</button>}
+                {p.status !== 'Cancelled' && <FormButtons printLabel="In giấy đề nghị thanh toán" excelLabel="Excel giấy đề nghị" label={`Giấy đề nghị thanh toán ${p.number}`} fileName={`${p.number}_de_nghi`} load={async () => { const data = await loadFormPrint('05-TT', p.requestedDate); return { data, form: paymentRequestForm(p, partnerName(p.partnerId), data) } }} />}
                 {['Created', 'Approved', 'SentToBank'].includes(p.status) && <button className="danger" onClick={async () => {
                   const reason = await askText('Lý do hủy lệnh:'); if (reason) act(() => post(`/payment-orders/${p.id}/cancel?rowVersion=${p.rowVersion}`, { reason }), `Đã hủy ${p.number}.`)
                 }}>Hủy</button>}

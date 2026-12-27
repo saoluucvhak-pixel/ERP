@@ -8,6 +8,10 @@ import type { Info } from './done'
 import { addMoney, formatDate, formatMoney, today } from './money'
 import { useFresh } from './fresh'
 import { who } from './approval'
+import { FormButtons } from './FormPrint'
+import { usePermission } from './perms'
+import { loadFormPrint } from './printdata'
+import { contributionForm, payrollAllocationForm, payrollForm, type PayrollPrint, type PayrollTotalsPrint } from './voucherform'
 import { useDraftGuard, useUnsavedGuard } from './unsaved'
 
 interface Totals { employees: number; gross: string; socialInsurance: string; healthInsurance: string; unemploymentInsurance: string; personalIncomeTax: string; otherDeduction: string; net: string; employerContributions: string }
@@ -23,6 +27,9 @@ const OUTCOME_VI: Record<ImportResult['outcome'], string> = {
   CONFLICT: 'Xung đột: phiên bản khác đang có hiệu lực', VERSION_USED: 'Phiên bản này đã dùng — cần tăng số phiên bản', INVALID: 'Không hợp lệ — không ghi gì',
 }
 
+/** Số tổng của một bảng lương, không có tên người. */
+const totals = (id: string) => get<PayrollTotalsPrint>(`/voucher-forms/payroll/${id}`)
+
 export function PayrollView() {
   const [from, setFrom] = useState(today().slice(0, 8) + '01')
   const [to, setTo] = useState(today())
@@ -33,6 +40,7 @@ export function PayrollView() {
   const sheets = view?.sheets ?? [], summary = view?.summary ?? [], summaryDenied = view !== null && view.summary === null
   const [unpaid, setUnpaid] = useState(0)
   const { busy, error, run } = useAction()
+  const seesPay = usePermission('sensitive.view')
   useUnsavedGuard(!!file && result?.outcome !== 'CREATED' && result?.outcome !== 'DUPLICATE')   // đã chọn tệp nhưng chưa nhập
 
   const load = useCallback(() => run(() => fetchView(async () => ({
@@ -84,10 +92,13 @@ export function PayrollView() {
 
       <section className="panel" data-section="sheets">
         <h3>Bảng lương đã nhận</h3>
-        <div className="scroll"><table className="grid"><thead><tr><th>Bảng lương</th><th>Phiên bản</th><th>Kỳ</th><th>Ngày hạch toán</th><th>Chứng từ</th><th>Trạng thái</th><th className="num">Số NV</th><th className="num">Lương gộp</th><th className="num">Thực lĩnh</th></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Bảng lương</th><th>Phiên bản</th><th>Kỳ</th><th>Ngày hạch toán</th><th>Chứng từ</th><th>Trạng thái</th><th className="num">Số NV</th><th className="num">Lương gộp</th><th className="num">Thực lĩnh</th><th /></tr></thead>
           <tbody>{sheets.map(s => <tr key={s.id}><td title={s.description}>{s.sourceId}</td><td>{s.sourceVersion}</td><td>{formatDate(s.periodFrom)} – {formatDate(s.periodTo)}</td><td>{formatDate(s.postingDate)}</td>
-            <td>{s.voucherNumber}</td><td>{STATUS_VI[s.voucherStatus] ?? s.voucherStatus}</td><td className="num">{s.employees}</td><td className="num">{formatMoney(s.gross)}</td><td className="num">{formatMoney(s.net)}</td></tr>)}
-            {sheets.length === 0 && <tr><td colSpan={9} className="muted">Chưa có bảng lương trong khoảng ngày.</td></tr>}</tbody></table></div>
+            <td>{s.voucherNumber}</td><td>{STATUS_VI[s.voucherStatus] ?? s.voucherStatus}</td><td className="num">{s.employees}</td><td className="num">{formatMoney(s.gross)}</td><td className="num">{formatMoney(s.net)}</td>
+            <td>{seesPay && <FormButtons sensitive label={`Bảng thanh toán tiền lương ${s.sourceId}`} fileName={`Bang_luong_${s.sourceId}`} load={async () => { const [pay, data] = await Promise.all([get<PayrollPrint>(`/payroll/sheets/${s.id}`), loadFormPrint('01-LĐTL', s.postingDate)]); return { data, form: payrollForm(pay, data) } }} />}
+              <FormButtons printLabel="In bảng kê trích nộp" excelLabel="Excel trích nộp" label={`Bảng kê trích nộp theo lương ${s.sourceId}`} fileName={`Trich_nop_${s.sourceId}`} load={async () => { const [t, data] = await Promise.all([totals(s.id), loadFormPrint('07-LĐTL', s.postingDate)]); return { data, form: contributionForm(t, data) } }} />
+              <FormButtons printLabel="In bảng phân bổ lương" excelLabel="Excel phân bổ lương" label={`Bảng phân bổ tiền lương ${s.sourceId}`} fileName={`Phan_bo_luong_${s.sourceId}`} load={async () => { const [t, data] = await Promise.all([totals(s.id), loadFormPrint('08-LĐTL', s.postingDate)]); return { data, form: payrollAllocationForm(t, data) } }} /></td></tr>)}
+            {sheets.length === 0 && <tr><td colSpan={10} className="muted">Chưa có bảng lương trong khoảng ngày.</td></tr>}</tbody></table></div>
       </section>
 
       <FlowStrip steps={[

@@ -52,6 +52,7 @@ public sealed class Scope : IDisposable
         FxExplanation = new Hak.Application.Fx.FxExplanationService(Db, Fx);
         PrintTemplates = new Hak.Application.Printing.PrintTemplateService(Db, Audit, clock);
         PrintData = new Hak.Application.Printing.PrintDataService(Db, PrintTemplates, Stock);
+        VoucherForms = new Hak.Application.Printing.VoucherFormService(Db);
         DebtOffset = new Hak.Application.Settlement.DebtOffsetService(Db, Engine, Audit, clock);
         Loans = new Hak.Application.Loans.LoanService(Db, Engine, Audit, clock);
         Payroll = new Hak.Application.Payroll.PayrollService(Db, Engine, Audit, clock);
@@ -78,6 +79,7 @@ public sealed class Scope : IDisposable
     public Hak.Application.Fx.FxStatementLinkService FxStatementLinks { get; }
     public Hak.Application.Printing.PrintTemplateService PrintTemplates { get; }
     public Hak.Application.Printing.PrintDataService PrintData { get; }
+    public Hak.Application.Printing.VoucherFormService VoucherForms { get; }
 
     public AssetService Assets { get; }
     public Hak.Application.Fx.FxService Fx { get; }

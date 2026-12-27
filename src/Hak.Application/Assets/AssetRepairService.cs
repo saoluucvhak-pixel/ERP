@@ -22,7 +22,7 @@ public sealed record RepairMaterialView(Guid Id, Guid ItemId, string ItemCode, s
 
 public sealed record AssetRepairView(Guid Id, string Number, Guid AssetId, string AssetCode, string AssetName, RepairType Type, RepairStatus Status, DateOnly ReportedDate, string Description,
     string? RequestNumber, string? Vendor, string? AssignedTech, string? RootCause, string? SolutionPlan, decimal EstimatedLaborCost, decimal EstimatedMaterialCost, decimal EstimatedTotal,
-    decimal? ActualLaborCost, decimal ActualMaterialCost, decimal ActualTotal, DateTime? StartTime, DateTime? EndTime, string? Note, IReadOnlyList<RepairMaterialView> Materials);
+    decimal? ActualLaborCost, decimal ActualMaterialCost, decimal ActualTotal, DateTime? StartTime, DateTime? EndTime, string? Note, IReadOnlyList<RepairMaterialView> Materials, long RowVersion);
 
 public sealed record MaintenanceRequestView(Guid Id, string Number, Guid AssetId, string AssetCode, string AssetName, MaintenancePriority Priority, string Description, DateTime ReportedAt,
     MaintenanceRequestStatus Status, string? Note, string? WorkOrderNumber);
@@ -242,7 +242,7 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
             r.RequestId is { } q2 ? reqs.GetValueOrDefault(q2) : null, r.Vendor, r.AssignedTech, r.RootCause, r.SolutionPlan, r.EstimatedLaborCost, r.EstimatedMaterialCost, r.EstimatedTotal,
             r.ActualLaborCost, r.ActualMaterialCost, r.ActualTotal, r.StartTime, r.EndTime, r.Note,
             r.Materials.Select(m => new RepairMaterialView(m.Id, m.ItemId, items[m.ItemId].Code, items[m.ItemId].Name, items[m.ItemId].Unit, m.QtyRequested, m.QtyIssued, m.UnitPrice, m.Status,
-                m.StockDocumentId is { } d ? docs.GetValueOrDefault(d) : null)).ToList())).ToList();
+                m.StockDocumentId is { } d ? docs.GetValueOrDefault(d) : null)).ToList(), r.RowVersion)).ToList();
     }
 
     // ------------------------------------------------------------ lịch bảo trì phòng ngừa
