@@ -61,9 +61,11 @@
       "properties": {
         "employee_code": { "$ref": "#/$defs/code" },
         "expense_group": {
-          "description": "Nhóm chi phí: mỗi nhóm ánh xạ một vai trò TK chi phí lương (PAYROLL_EXPENSE_<GROUP>).",
-          "enum": ["GENERAL", "PRODUCTION", "SELLING", "ADMIN"]
+          "description": "Nhóm chi phí: mỗi nhóm ánh xạ một vai trò TK chi phí lương (PAYROLL_EXPENSE_<GROUP>). DIRECT_LABOR và FACTORY_OVERHEAD chưa ánh xạ thì dùng PRODUCTION rồi GENERAL; CONSTRUCTION phải ánh xạ.",
+          "enum": ["GENERAL", "PRODUCTION", "SELLING", "ADMIN", "DIRECT_LABOR", "FACTORY_OVERHEAD", "CONSTRUCTION"]
         },
+        "cost_object_code": { "type": "string", "minLength": 1, "maxLength": 50, "description": "Tùy chọn: mã đối tượng tính giá thành, chỉ dùng cho nhóm PRODUCTION, DIRECT_LABOR, FACTORY_OVERHEAD." },
+        "construction_project_code": { "type": "string", "minLength": 1, "maxLength": 50, "description": "Tùy chọn: mã công trình xây dựng cơ bản, chỉ dùng cho nhóm CONSTRUCTION." },
         "gross": { "$ref": "#/$defs/amount" },
         "deductions": {
           "type": "object",
@@ -73,7 +75,9 @@
             "health_insurance": { "$ref": "#/$defs/amount" },
             "unemployment_insurance": { "$ref": "#/$defs/amount" },
             "personal_income_tax": { "$ref": "#/$defs/amount" },
-            "other": { "$ref": "#/$defs/amount" }
+            "other": { "$ref": "#/$defs/amount" },
+            "advance_number": { "type": "string", "minLength": 1, "maxLength": 50, "description": "Tùy chọn: số phiếu tạm ứng trên HAK được trừ bằng other." },
+            "settle_journal_line_id": { "type": "string", "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", "description": "Tùy chọn: dòng sổ cái của khoản đang mở được trừ bằng other; dùng thay advance_number khi khoản đó không lập từ phiếu tạm ứng." }
           }
         },
         "net": { "$ref": "#/$defs/amount" },

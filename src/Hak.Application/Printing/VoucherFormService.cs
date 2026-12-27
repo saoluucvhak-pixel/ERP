@@ -113,7 +113,7 @@ public sealed class VoucherFormService(HakDbContext db)
         var voucher = await db.Vouchers.AsNoTracking().Where(v => v.Id == sheet.VoucherId).Select(v => v.Status).FirstAsync();
         var labels = await RegimeResolver.LabelsAsync(db, ctx.CompanyId, sheet.PostingDate);
         var roles = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && (m.RoleCode.StartsWith("PAYROLL_EXPENSE_") || m.RoleCode == "PAYROLL_PAYABLE")).ToDictionaryAsync(m => m.RoleCode, m => m.AccountId);
-        Guid? Expense(PayrollExpenseGroup g) => roles.TryGetValue($"PAYROLL_EXPENSE_{g.ToString().ToUpperInvariant()}", out var id) || roles.TryGetValue("PAYROLL_EXPENSE_GENERAL", out id) ? id : null;
+        Guid? Expense(PayrollExpenseGroup g) => PayrollAccounts.Expense(roles, g);
         var groups = sheet.Lines.GroupBy(l => Expense(l.ExpenseGroup)).Select(g => new PayrollFormGroup(g.Key is { } a ? labels[a].Code : null, g.Key is { } n ? labels[n].Name : "Chưa khai tài khoản chi phí lương",
             g.Sum(l => l.Gross), g.Sum(l => l.EmployerUnionFee), g.Sum(l => l.EmployerSocialInsurance), g.Sum(l => l.EmployerHealthInsurance), g.Sum(l => l.EmployerUnemploymentInsurance)))
             .OrderBy(g => g.AccountCode, StringComparer.Ordinal).ToList();

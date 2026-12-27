@@ -15,13 +15,13 @@ public sealed record PitProfileInput(Guid EmployeeId, DateOnly EffectiveFrom, Da
 public sealed record PitDependantInput(Guid EmployeeId, string FullName, string Relationship, DateOnly EffectiveFrom, DateOnly? EffectiveTo, string? TaxCode = null, string? Evidence = null);
 public sealed record PitIncomeInput(Guid EmployeeId, PitIncomeKind Kind, DateOnly PaidDate, decimal Amount, decimal Insurance, decimal TaxWithheld, string Description, string? LegalBasis = null, Guid? SheetId = null);
 /// <summary>Số của một người trong kỳ, theo tiền thực trả. <see cref="Base"/> null khi chưa có bảng tham số của năm.</summary>
-public sealed record PitPersonRow(Guid EmployeeId, string Code, string Name, bool? Resident, bool HasContract, decimal Income, decimal Exempt, decimal Insurance, decimal TaxWithheld, decimal? Base, decimal UnpaidIncome);
+public sealed record PitPersonRow(Guid EmployeeId, string Code, string Name, bool? Resident, bool HasContract, decimal Income, decimal Exempt, decimal Insurance, decimal TaxWithheld, decimal? Base, decimal UnpaidIncome, decimal Charity = 0, decimal Pension = 0);
 public sealed record PitYearRow(Guid EmployeeId, string Code, string Name, decimal Income, decimal PriorIncome, decimal Insurance, int SelfMonths, int DependantMonths, decimal Deduction, decimal TaxableIncome, decimal TaxDue,
-    decimal Withheld, decimal PriorWithheld, decimal Difference, bool SmallExempt);
+    decimal Withheld, decimal PriorWithheld, decimal Difference, bool SmallExempt, decimal Charity = 0, decimal Pension = 0);
 public sealed record PitPeriod(DateOnly From, DateOnly To, IReadOnlyList<PitPersonRow> People, IReadOnlyList<string> Issues);
 /// <summary>Một người trên bảng kê quyết toán năm. <see cref="Income"/>, <see cref="Insurance"/>, <see cref="Withheld"/> gồm cả số ở tổ chức cũ; ba số quyết toán null khi người đó tự quyết toán.</summary>
 public sealed record PitListPerson(string Code, string Name, string? TaxCode, bool Resident, bool Progressive, bool Authorizes, decimal Income, decimal PriorIncome, decimal Exempt, int Dependants, decimal Deduction,
-    decimal Insurance, decimal PriorInsurance, decimal Taxable, decimal Withheld, decimal PriorTax, decimal? Due, decimal? Difference, bool Small);
+    decimal Insurance, decimal PriorInsurance, decimal Taxable, decimal Withheld, decimal PriorTax, decimal? Due, decimal? Difference, bool Small, decimal Charity = 0, decimal Pension = 0);
 public sealed record PitListDependant(string Name, string? TaxCode, string Dependant, string? DependantTaxCode, string Relationship, DateOnly From, DateOnly To);
 public sealed record PitLists(IReadOnlyList<PitListPerson> People, IReadOnlyList<PitListDependant> Dependants, IReadOnlyList<string> WithoutProfile, bool HasParameters, IReadOnlyList<string> Issues);
 public sealed record PitYear(int Year, string? ParametersKey, IReadOnlyList<PitYearRow> People, IReadOnlyList<string> Issues);
@@ -33,7 +33,7 @@ public sealed record PitYear(int Year, string? ParametersKey, IReadOnlyList<PitY
 public sealed class PitService(HakDbContext db, AuditService audit, IClock clock)
 {
     private sealed record Chunk(Guid EmployeeId, DateOnly Month, decimal Income, decimal Exempt, decimal Insurance, decimal Tax);
-    private sealed record Raw(List<Chunk> Chunks, Dictionary<Guid, decimal> Unpaid, List<PitProfile> Profiles, List<PitDependant> Dependants, List<PitIncomeItem> Prior, Dictionary<Guid, (string Code, string Name)> Names, List<string> Issues);
+    private sealed record Raw(List<Chunk> Chunks, Dictionary<Guid, decimal> Unpaid, List<PitProfile> Profiles, List<PitDependant> Dependants, List<PitIncomeItem> Prior, List<PitIncomeItem> Reliefs, Dictionary<Guid, (string Code, string Name)> Names, List<string> Issues);
 
     public async Task<PitPeriod> PeriodAsync(SessionContext ctx, DateOnly from, DateOnly to)
     {
@@ -80,8 +80,9 @@ public sealed class PitService(HakDbContext db, AuditService audit, IClock clock
             var months = raw.Chunks.Where(c => c.EmployeeId == r.EmployeeId && c.Income != 0).Select(c => c.Month).Distinct().ToList();
             var deduction = s?.Deduction ?? months.Sum(m => p.SelfDeduction + own.Count(d => d.EffectiveFrom <= m.AddMonths(1).AddDays(-1) && (d.EffectiveTo is null || d.EffectiveTo >= m)) * p.DependantDeduction);
             var (income, insurance) = (r.Income + prior.Sum(i => i.Amount), r.Insurance + prior.Sum(i => i.Insurance));
+            var (charity, pension) = Relief(raw, p, r.EmployeeId, first, end);
             people.Add(new(r.Code, r.Name, profile.TaxCode, true, true, s is not null, income, prior.Sum(i => i.Amount), r.Exempt, own.Select(d => d.TaxCode ?? d.FullName).Distinct().Count(), deduction, insurance, prior.Sum(i => i.Insurance),
-                Math.Max(0m, income - insurance - deduction), r.TaxWithheld + prior.Sum(i => i.TaxWithheld), prior.Sum(i => i.TaxWithheld), s?.TaxDue, s?.Difference, s?.SmallExempt ?? false));
+                Math.Max(0m, income - insurance - deduction - charity - pension), r.TaxWithheld + prior.Sum(i => i.TaxWithheld), prior.Sum(i => i.TaxWithheld), s?.TaxDue, s?.Difference, s?.SmallExempt ?? false, charity, pension));
             dependants.AddRange(own.OrderBy(d => d.EffectiveFrom).ThenBy(d => d.FullName, StringComparer.Ordinal)
                 .Select(d => new PitListDependant(r.Name, profile.TaxCode, d.FullName, d.TaxCode, d.Relationship, d.EffectiveFrom < first ? first : d.EffectiveFrom, d.EffectiveTo is { } to && to < end ? to : end)));
         }
@@ -100,6 +101,8 @@ public sealed class PitService(HakDbContext db, AuditService audit, IClock clock
         var basis = "Theo tiền thực trả trong kỳ." + (unpaid > 0 ? $" Còn lương chưa trả của {unpaid} người, chưa vào kỳ này." : "") + (raw.Issues.Count > 0 ? " " + string.Join(" ", raw.Issues) : "");
         d["PIT.PEOPLE"] = new(people.Count, basis);
         d["PIT.EXEMPT"] = new(people.Sum(p => p.Exempt), "Phần miễn thuế đã khai cho từng bảng lương.");
+        d["PIT.CHARITY"] = new(people.Sum(p => p.Charity), "Đóng góp từ thiện, nhân đạo, khuyến học của cá nhân cư trú có hợp đồng, theo ngày đóng góp trong kỳ.");
+        d["PIT.PENSION"] = new(people.Sum(p => p.Pension), "Hưu trí tự nguyện được trừ, đã áp mức tối đa mỗi tháng.");
         void Split(string key, Func<PitPersonRow, bool> resident, Func<IEnumerable<PitPersonRow>, decimal?> value)
             => d[key] = unknown > 0 ? new(null, $"{unknown} người chưa có hồ sơ thuế (cư trú, hợp đồng) nên chưa chia được.") : new(value(people.Where(resident)), basis);
         Split("PIT.PEOPLE.CONTRACT", p => p is { Resident: true, HasContract: true }, x => x.Count());
@@ -119,6 +122,8 @@ public sealed class PitService(HakDbContext db, AuditService audit, IClock clock
         Auth("PIT.AUTH.WITHHELD", s => s.Sum(r => r.Withheld + r.PriorWithheld));
         Auth("PIT.AUTH.PRIOR", s => s.Sum(r => r.PriorWithheld));
         Auth("PIT.AUTH.DUE", s => s.Sum(r => r.TaxDue));
+        Auth("PIT.AUTH.CHARITY", s => s.Sum(r => r.Charity));
+        Auth("PIT.AUTH.PENSION", s => s.Sum(r => r.Pension));
         Auth("PIT.AUTH.SMALL", s => s.Where(r => r.SmallExempt).Sum(r => r.Difference));
         return d;
     }
@@ -131,9 +136,10 @@ public sealed class PitService(HakDbContext db, AuditService audit, IClock clock
         var lines = await (from l in db.PayrollSheetLines join s in db.PayrollSheets on l.SheetId equals s.Id join v in db.Vouchers on s.VoucherId equals v.Id
                            where s.CompanyId == ctx.CompanyId && v.Status == VoucherStatus.Posted && s.PostingDate <= to select new { Line = l, s.VoucherId, s.PostingDate }).AsNoTracking().ToListAsync();
         var vouchers = lines.Select(l => l.VoucherId).Distinct().ToList();
+        // Dòng thực lĩnh đứng trước mọi dòng Có khác của cùng người (khấu trừ tạm ứng cũng ghi theo người nhưng không phải tiền đã trả lương).
         var payable = (await (from j in db.JournalLines join e in db.JournalEntries on j.JournalEntryId equals e.Id
-                              where j.CompanyId == ctx.CompanyId && vouchers.Contains(e.VoucherId) && j.PartnerId != null && j.Side == Side.Credit select new { j.Id, e.VoucherId, Partner = j.PartnerId!.Value }).AsNoTracking().ToListAsync())
-            .ToLookup(x => (x.VoucherId, x.Partner), x => x.Id);
+                              where j.CompanyId == ctx.CompanyId && vouchers.Contains(e.VoucherId) && j.PartnerId != null && j.Side == Side.Credit select new { j.Id, j.LineNo, e.VoucherId, Partner = j.PartnerId!.Value }).AsNoTracking().ToListAsync())
+            .GroupBy(x => (x.VoucherId, x.Partner)).Select(g => g.MinBy(x => x.LineNo)!).ToLookup(x => (x.VoucherId, x.Partner), x => x.Id);
         var lineIds = payable.SelectMany(g => g).ToList();
         var allocations = (await db.SettlementAllocations.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && lineIds.Contains(a.CreditLineId) && a.Origin != SettlementOrigins.Reversal && a.Origin != SettlementOrigins.Payroll && a.AllocationDate <= to)
             .Select(a => new { a.CreditLineId, a.Amount, a.AllocationDate, a.VoidedAt, a.VoidEffectiveDate }).ToListAsync()).ToLookup(a => a.CreditLineId);
@@ -168,7 +174,19 @@ public sealed class PitService(HakDbContext db, AuditService audit, IClock clock
         var names = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => (p.Code, p.Name));
         var profiles = await db.PitProfiles.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && p.VoidedAt == null && p.EffectiveFrom <= to && (p.EffectiveTo == null || p.EffectiveTo >= from)).ToListAsync();
         var dependants = await db.PitDependants.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && p.VoidedAt == null && p.EffectiveFrom <= to && (p.EffectiveTo == null || p.EffectiveTo >= from)).ToListAsync();
-        return new Raw(chunks, unpaid, profiles, dependants, items.Where(i => i.Kind == PitIncomeKind.PriorOrganisation && i.PaidDate >= from && i.PaidDate <= to).ToList(), names, []);
+        return new Raw(chunks, unpaid, profiles, dependants, items.Where(i => i.Kind == PitIncomeKind.PriorOrganisation && i.PaidDate >= from && i.PaidDate <= to).ToList(),
+            items.Where(i => IsRelief(i.Kind) && i.PaidDate >= from && i.PaidDate <= to).ToList(), names, []);
+    }
+
+    public static bool IsRelief(PitIncomeKind kind) => kind is PitIncomeKind.Charity or PitIncomeKind.VoluntaryPension;
+
+    /// <summary>Từ thiện và hưu trí tự nguyện được trừ của một người trong khoảng ngày; hưu trí áp mức tối đa của từng tháng.</summary>
+    private static (decimal Charity, decimal Pension) Relief(Raw raw, PitParameters p, Guid employee, DateOnly from, DateOnly to) => Relief(p, raw.Reliefs.Where(i => i.EmployeeId == employee && i.PaidDate >= from && i.PaidDate <= to));
+
+    internal static (decimal Charity, decimal Pension) Relief(PitParameters p, IEnumerable<PitIncomeItem> items)
+    {
+        var list = items.ToList();
+        return (list.Where(i => i.Kind == PitIncomeKind.Charity).Sum(i => i.Amount), PitCalculator.PensionRelief(p, list.Where(i => i.Kind == PitIncomeKind.VoluntaryPension).Select(i => (i.PaidDate, i.Amount))));
     }
 
     /// <summary>Hồ sơ có hiệu lực muộn nhất trong kỳ (người nghỉ giữa kỳ vẫn lấy được hồ sơ cũ).</summary>
@@ -180,6 +198,14 @@ public sealed class PitService(HakDbContext db, AuditService audit, IClock clock
         foreach (var g in raw.Chunks.GroupBy(c => c.EmployeeId).Where(g => g.Any(c => c.Income != 0 || c.Exempt != 0 || c.Tax != 0)))
         {
             var profile = ProfileAt(raw, g.Key, to);
+            var (charity, pension) = (0m, 0m);
+            // Từng tháng: chỉ người cư trú có hợp đồng mới được giảm trừ; tháng không trả thu nhập vẫn tính vào quyết toán năm.
+            foreach (var m in raw.Reliefs.Where(i => i.EmployeeId == g.Key).Select(i => new DateOnly(i.PaidDate.Year, i.PaidDate.Month, 1)).Distinct())
+                if (ProfileAt(raw, g.Key, m.AddMonths(1).AddDays(-1)) is { Resident: true, HasContract: true } && TaxFormCatalog.PitFor(m.Year) is { } y)
+                {
+                    var (c, h) = Relief(raw, y, g.Key, m, m.AddMonths(1).AddDays(-1));
+                    charity += c; pension += h;
+                }
             decimal? Base()
             {
                 if (profile is null) return null;
@@ -191,12 +217,13 @@ public sealed class PitService(HakDbContext db, AuditService audit, IClock clock
                     if (ProfileAt(raw, g.Key, end) is not { Resident: true, HasContract: true }) { sum += income; continue; }
                     if (TaxFormCatalog.PitFor(m.Key.Year) is not { } p) return null;
                     var dependants = raw.Dependants.Count(d => d.EmployeeId == g.Key && d.EffectiveFrom <= end && (d.EffectiveTo is null || d.EffectiveTo >= m.Key));
-                    sum += Math.Max(0m, income - m.Sum(c => c.Insurance) - p.SelfDeduction - dependants * p.DependantDeduction);
+                    var (given, saved) = Relief(raw, p, g.Key, m.Key, end);
+                    sum += Math.Max(0m, income - m.Sum(c => c.Insurance) - p.SelfDeduction - dependants * p.DependantDeduction - given - saved);
                 }
                 return sum;
             }
             var (code, name) = raw.Names.GetValueOrDefault(g.Key, ("", ""));
-            rows.Add(new(g.Key, code, name, profile?.Resident, profile?.HasContract ?? false, g.Sum(c => c.Income), g.Sum(c => c.Exempt), g.Sum(c => c.Insurance), g.Sum(c => c.Tax), Base(), raw.Unpaid.GetValueOrDefault(g.Key)));
+            rows.Add(new(g.Key, code, name, profile?.Resident, profile?.HasContract ?? false, g.Sum(c => c.Income), g.Sum(c => c.Exempt), g.Sum(c => c.Insurance), g.Sum(c => c.Tax), Base(), raw.Unpaid.GetValueOrDefault(g.Key), charity, pension));
         }
         return rows.OrderBy(r => r.Code, StringComparer.Ordinal).ToList();
     }
@@ -212,10 +239,11 @@ public sealed class PitService(HakDbContext db, AuditService audit, IClock clock
             var months = raw.Dependants.Where(d => d.EmployeeId == r.EmployeeId).Sum(d => PitCalculator.MonthsInYear(year, d.EffectiveFrom, d.EffectiveTo));
             var deduction = 12 * p.SelfDeduction + months * p.DependantDeduction;
             var (income, insurance) = (r.Income + prior.Sum(i => i.Amount), r.Insurance + prior.Sum(i => i.Insurance));
-            var taxable = Math.Max(0m, income - insurance - deduction);
+            var (charity, pension) = Relief(raw, p, r.EmployeeId, new(year, 1, 1), end);
+            var taxable = Math.Max(0m, income - insurance - deduction - charity - pension);
             var due = PitCalculator.AnnualTax(p, taxable);
             var difference = due - r.TaxWithheld - prior.Sum(i => i.TaxWithheld);
-            rows.Add(new(r.EmployeeId, r.Code, r.Name, r.Income, prior.Sum(i => i.Amount), insurance, 12, months, deduction, taxable, due, r.TaxWithheld, prior.Sum(i => i.TaxWithheld), difference, difference > 0 && difference <= p.SmallExemption));
+            rows.Add(new(r.EmployeeId, r.Code, r.Name, r.Income, prior.Sum(i => i.Amount), insurance, 12, months, deduction, taxable, due, r.TaxWithheld, prior.Sum(i => i.TaxWithheld), difference, difference > 0 && difference <= p.SmallExemption, charity, pension));
         }
         return rows;
     }
@@ -274,8 +302,9 @@ public sealed class PitService(HakDbContext db, AuditService audit, IClock clock
         if (!Enum.IsDefined(i.Kind)) throw new DomainException(ErrorCodes.ValidationFailed, "Loại thu nhập không hợp lệ.");
         if (i.Insurance + i.TaxWithheld > i.Amount) throw new DomainException(ErrorCodes.ValidationFailed, "Bảo hiểm và thuế đã khấu trừ không được lớn hơn thu nhập.");
         if (i.Kind == PitIncomeKind.ExemptInSheet && (i.SheetId is null || i.Insurance != 0 || i.TaxWithheld != 0)) throw new DomainException(ErrorCodes.ValidationFailed, "Phần miễn thuế phải gắn với một bảng lương và không kèm bảo hiểm, thuế.");
+        if (IsRelief(i.Kind) && (i.Insurance != 0 || i.TaxWithheld != 0)) throw new DomainException(ErrorCodes.ValidationFailed, "Khoản giảm trừ từ thiện, hưu trí tự nguyện chỉ ghi số tiền đóng góp, không kèm bảo hiểm, thuế.");
         if (i.Kind != PitIncomeKind.ExemptInSheet && i.SheetId is not null) throw new DomainException(ErrorCodes.ValidationFailed, "Chỉ phần miễn thuế mới gắn với bảng lương.");
-        var basis = i.Kind == PitIncomeKind.ExemptInSheet ? TaxText.Required(i.LegalBasis, "căn cứ miễn thuế", 500) : TaxText.Optional(i.LegalBasis, 500);
+        var basis = i.Kind == PitIncomeKind.ExemptInSheet ? TaxText.Required(i.LegalBasis, "căn cứ miễn thuế", 500) : IsRelief(i.Kind) ? TaxText.Required(i.LegalBasis, "căn cứ, số chứng từ chứng minh", 500) : TaxText.Optional(i.LegalBasis, 500);
         var p = new PitIncomeItem { Id = Ids.New(), CompanyId = ctx.CompanyId, EmployeeId = i.EmployeeId, Kind = i.Kind, PaidDate = i.PaidDate, SheetId = i.SheetId, Amount = i.Amount, Insurance = i.Insurance, TaxWithheld = i.TaxWithheld,
             Description = TaxText.Required(i.Description, "nội dung", 500), LegalBasis = basis, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
         return AddAsync(ctx, i.EmployeeId, "pit_income", p.Id, async () =>

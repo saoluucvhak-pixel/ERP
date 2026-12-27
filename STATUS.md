@@ -6,6 +6,12 @@
 
 Chi tiết: `docs/audit/2026-12-27-tt99-entries-fixes.md`.
 
+## Lương trên HAK, giảm trừ TNCN, bàn giao công trình XDCB — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — lập và tính bảng lương ngay trên phần mềm (tham số bảo hiểm theo ngày hiệu lực, hồ sơ lương, công, làm thêm giờ, thuế TNCN); chứng từ lương tách nhân công trực tiếp, phân xưởng, công trình và trừ tạm ứng theo từng người; giảm trừ từ thiện, hưu trí tự nguyện vào quyết toán TNCN; bàn giao công trình 241 thành thẻ tài sản. Migration `Phase55NativePayroll` (SQLite và PostgreSQL), không quyền mới. Test: 216/216 lõi, 1.052/1.052 trên SQLite và trên PostgreSQL (có thử nâng, hạ, nâng lại phiên bản), 427/427 giao diện, 224/224 E2E.
+
+Chi tiết: `docs/audit/2026-12-27-payroll-pit-construction.md`.
+
 ## Hạch toán hàng đại lý, ký gửi từ bảng 01-BH — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — bên giao: hàng gửi 157 qua phiếu xuất kho, hóa đơn bán, giá vốn, hoa hồng 641; bên nhận: tiền phải trả 331, hoa hồng 511. Phần mềm chỉ lập nháp. Migration `Phase54Consignment` (SQLite và PostgreSQL), không quyền mới.

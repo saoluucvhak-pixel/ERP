@@ -1,5 +1,6 @@
 import type { Cell, Column, Section } from './cells.ts'
 import { addMoney, formatDate, formatMoney, formatMonth, subMoney } from './money.ts'
+import type { CostParts } from './handover.ts'
 
 /**
  * Mẫu sổ kế toán theo Phụ lục III Thông tư 99/2025/TT-BTC, chép theo hình mẫu ở Công báo số 1575+1576 (trang 41 đến 58) và phần giải thích ở số 1577+1578.
@@ -296,8 +297,7 @@ export interface CapitalBook { from: string; to: string; accounts: SpecialAccoun
   rows: { postingDate: string; documentDate: string; voucherNumber: string; voucherId: string; description: string | null; counterAccounts: string; decrease: string[]; increase: string[]; balance: string[] }[] }
 export interface VatPayableBook { from: string; to: string; accounts: SpecialAccount[]; opening: string; totalPaid: string; totalPayable: string; closing: string
   rows: { postingDate: string; documentDate: string; voucherNumber: string; voucherId: string; description: string | null; paid: string; payable: string }[] }
-export interface ConstructionProject { id: string; code: string; name: string; workItem: string | null; startedOn: string | null; completedOn: string | null; budget: string | null; rowVersion: number; spent: string; handedOver: string }
-interface CostParts { building: string; toInstall: string; ready: string; tools: string; other: string; total: string }
+export interface ConstructionProject { id: string; code: string; name: string; workItem: string | null; startedOn: string | null; completedOn: string | null; budget: string | null; rowVersion: number; spent: string; handedOver: string; remaining: CostParts; handedOverUnsplit: string }
 export interface ConstructionBook { project: ConstructionProject; from: string; to: string; openingCost: CostParts; openingHandedOver: string; period: CostParts; periodHandedOver: string; quarterStart: string; quarter: CostParts; year: CostParts; sinceStart: CostParts; sinceStartHandedOver: string; unassigned: number
   rows: { postingDate: string; documentDate: string; voucherNumber: string; voucherId: string; description: string | null; counterAccounts: string; cost: CostParts; handedOver: string }[] }
 export interface VatReliefBook { kind: 'Refund' | 'Exemption'; from: string; to: string; opening: string; totalGranted: string; totalSettled: string; closing: string; ledgerRefund: string | null

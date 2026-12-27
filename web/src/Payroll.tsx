@@ -86,7 +86,7 @@ export function PayrollView() {
         <label>Đến <input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
         <button onClick={() => load()}>Tải lại</button>
       </div>
-      <p className="muted">File JSON theo schema payroll 1.0, có chữ ký của phần mềm lương. ERP không tự tính bảo hiểm / thuế TNCN; chỉ kiểm tra lương gộp − khấu trừ = thực lĩnh, nhân viên có trong danh mục, rồi lập chứng từ nháp theo các vai trò TK PAYROLL_*.</p>
+      <p className="muted">File JSON theo schema payroll 1.0, có chữ ký của phần mềm lương. Màn này chỉ nhận số đã tính (muốn tính lương trên phần mềm thì dùng Lập bảng lương): kiểm tra lương gộp − khấu trừ = thực lĩnh, nhân viên có trong danh mục, rồi lập chứng từ nháp theo tài khoản đã khai cho từng vai trò lương.</p>
       <ErrorBox error={error} />
 
       <section className="panel">
