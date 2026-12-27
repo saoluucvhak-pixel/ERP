@@ -126,6 +126,9 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<TaxFormVerification> TaxFormVerifications => Set<TaxFormVerification>();
     public DbSet<TaxObligation> TaxObligations => Set<TaxObligation>();
     public DbSet<TaxObligationEntry> TaxObligationEntries => Set<TaxObligationEntry>();
+    public DbSet<Domain.Books.ConstructionProject> ConstructionProjects => Set<Domain.Books.ConstructionProject>();
+    public DbSet<Domain.Books.ConstructionCost> ConstructionCosts => Set<Domain.Books.ConstructionCost>();
+    public DbSet<Domain.Books.VatReliefEntry> VatReliefEntries => Set<Domain.Books.VatReliefEntry>();
     public DbSet<CitAdjustment> CitAdjustments => Set<CitAdjustment>();
     public DbSet<CitLoss> CitLosses => Set<CitLoss>();
     public DbSet<CitLossUse> CitLossUses => Set<CitLossUse>();
@@ -707,6 +710,23 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasOne<TaxDossier>().WithMany().HasForeignKey(x => x.DossierId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<JournalLine>().WithMany().HasForeignKey(x => x.JournalLineId).OnDelete(DeleteBehavior.Restrict);
             e.Ignore(x => x.Effect);
+        });
+        b.Entity<Domain.Books.ConstructionProject>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique();
+            e.Property(x => x.Code).HasMaxLength(50); e.Property(x => x.Name).HasMaxLength(200); e.Property(x => x.WorkItem).HasMaxLength(200);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+        });
+        b.Entity<Domain.Books.ConstructionCost>(e =>
+        {
+            e.HasIndex(x => x.JournalLineId); e.HasIndex(x => new { x.CompanyId, x.ProjectId });
+            e.HasOne<JournalLine>().WithMany().HasForeignKey(x => x.JournalLineId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Domain.Books.ConstructionProject>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<Domain.Books.VatReliefEntry>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.Kind, x.EntryDate });
+            e.Property(x => x.DocumentNo).HasMaxLength(100); e.Property(x => x.Description).HasMaxLength(500); e.Property(x => x.VoidReason).HasMaxLength(500);
         });
         b.Entity<CitAdjustment>(e => { e.HasIndex(x => new { x.CompanyId, x.Year }); e.Property(x => x.Indicator).HasMaxLength(20); e.HasOne<Voucher>().WithMany().HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Restrict); });
         b.Entity<CitLoss>(e => e.HasIndex(x => new { x.CompanyId, x.LossYear }));
@@ -1350,6 +1370,9 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<CitAllocationUnit>().Property(x => x.Cost).HasConversion(money);
         b.Entity<CitAllocationUnit>().Property(x => x.PriorOverpaid).HasConversion(money);
         b.Entity<CitAllocationUnit>().Property(x => x.PaidInYear).HasConversion(money);
+        b.Entity<Domain.Books.ConstructionProject>().Property(x => x.Budget).HasConversion(moneyNullable);
+        b.Entity<Domain.Books.ConstructionCost>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<Domain.Books.VatReliefEntry>().Property(x => x.Amount).HasConversion(money);
         b.Entity<CitAdjustment>().Property(x => x.Amount).HasConversion(money);
         b.Entity<CitLoss>().Property(x => x.Amount).HasConversion(money);
         b.Entity<CitLossUse>().Property(x => x.Amount).HasConversion(money);

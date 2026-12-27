@@ -47,6 +47,7 @@ const EquityView = lazy(() => import('./Equity').then(m => ({ default: m.EquityV
 const SalesApprovalsView = lazy(() => import('./SalesApprovals').then(m => ({ default: m.SalesApprovalsView })))
 const ServiceAcceptancesView = lazy(() => import('./ServiceAcceptances').then(m => ({ default: m.ServiceAcceptancesView })))
 const SpecialJournalsView = lazy(() => import('./SpecialJournals').then(m => ({ default: m.SpecialJournalsView })))
+const DetailFormsView = lazy(() => import('./DetailForms').then(m => ({ default: m.DetailFormsView })))
 const EInvoiceView = lazy(() => import('./Einvoice').then(m => ({ default: m.EInvoiceView })))
 const DiscountsView = lazy(() => import('./Discounts').then(m => ({ default: m.DiscountsView })))
 const PaymentDiscountView = lazy(() => import('./PaymentDiscount').then(m => ({ default: m.PaymentDiscountView })))
@@ -111,6 +112,7 @@ const SCREENS = [
   { key: 'vouchers', label: 'Chứng từ kế toán', el: () => <VouchersView /> },
   { key: 'journal', label: 'Sổ Nhật ký chung', el: () => <GeneralJournalView /> },
   { key: 'specialjournals', label: 'Sổ nhật ký đặc biệt', el: () => <SpecialJournalsView /> },
+  { key: 'detailforms', label: 'Sổ chi tiết theo mẫu', el: () => <DetailFormsView /> },
   { key: 'mainledger', label: 'Sổ Cái', el: () => <MainLedgerView /> },
   { key: 'ledger', label: 'Sổ chi tiết / Sổ quỹ', el: () => <AccountLedgerView /> },
   { key: 'tb', label: 'Cân đối phát sinh', el: () => <TrialBalanceView /> },
@@ -170,6 +172,7 @@ const LAUNCHER = [
   { key: 'specialjournals', group: 'Tổng hợp & Tài chính', label: 'Sổ nhật ký đặc biệt' },
   { key: 'mainledger', group: 'Tổng hợp & Tài chính', label: 'Sổ Cái' },
   { key: 'ledger', group: 'Tổng hợp & Tài chính', label: 'Sổ chi tiết / Sổ quỹ' },
+  { key: 'detailforms', group: 'Tổng hợp & Tài chính', label: 'Sổ chi tiết theo mẫu' },
   { key: 'tb', group: 'Tổng hợp & Tài chính', label: 'Cân đối phát sinh' },
   { key: 'loans', group: 'Tổng hợp & Tài chính', label: 'Vay' },
   { key: 'equity', group: 'Tổng hợp & Tài chính', label: 'Vốn góp, cổ tức' },

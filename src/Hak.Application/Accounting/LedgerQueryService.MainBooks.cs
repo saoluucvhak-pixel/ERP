@@ -71,7 +71,9 @@ public sealed partial class LedgerQueryService
     }
 
     /// <summary>Các dòng phát sinh: không gồm số dư đầu kỳ, bút toán đảo số dư đầu kỳ và bút toán tách số dư khi chuyển chế độ, giống cột phát sinh của bảng cân đối.</summary>
-    private IQueryable<Domain.Ledger.JournalLine> Movements(SessionContext ctx, DateOnly from, DateOnly to, IReadOnlyCollection<Guid> reversed)
+    private IQueryable<Domain.Ledger.JournalLine> Movements(SessionContext ctx, DateOnly from, DateOnly to, IReadOnlyCollection<Guid> reversed) => Movements(db, ctx, from, to, reversed);
+
+    internal static IQueryable<Domain.Ledger.JournalLine> Movements(Hak.Data.HakDbContext db, SessionContext ctx, DateOnly from, DateOnly to, IReadOnlyCollection<Guid> reversed)
         => db.JournalLines.AsNoTracking().Where(l => l.CompanyId == ctx.CompanyId && l.PostingDate >= from && l.PostingDate <= to && !reversed.Contains(l.JournalEntryId)
             && !db.JournalEntries.Any(e => e.Id == l.JournalEntryId && (e.VoucherType == VoucherTypes.OpeningBalance || e.VoucherType == VoucherTypes.RegimeConversion)));
 
