@@ -44,8 +44,9 @@ public class SpecialBookTests
         var f = await books.FormAsync(h.Auditor, SpecialJournal.CashReceipts, D(3, 1), D(3, 31), null, [h.Acc["AR"], h.Acc["S1"]]);
         Assert.Equal(["AR", "S1"], f.Columns.Select(c => c.Code));
         Assert.Equal((100m, 100m, 0m), (f.Carried.Main, f.Carried.Amounts[0], f.Carried.Other));
-        Assert.Equal([(90m, 100m, null, -10m, "FEE"), (110m, null, 100m, 10m, "VATOUT")], f.Rows.Select(r => (r.Main!.Value, r.Amounts[0], r.Amounts[1], r.Other!.Value, r.OtherAccount!)));
+        Assert.Equal([(90m, 90m, null, null, null), (110m, null, 100m, 10m, "VATOUT")], f.Rows.Select(r => (r.Main!.Value, r.Amounts[0], r.Amounts[1], r.Other, r.OtherAccount)));
         Assert.Equal((200m, 1, 40m), (f.Total.Main, f.LeftOutCount, f.LeftOutAmount));
+        Assert.Equal(10m, f.NotMoney);   // phí 10 không ghi ở sổ thu tiền
         CrossFoots(f);
 
         // Mở riêng cho tiền gửi: khoản nộp tiền vẫn chỉ ghi ở sổ chi tiền.

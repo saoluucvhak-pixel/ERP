@@ -50,6 +50,18 @@ public class SpecialJournalTests
     }
 
     [Fact]
+    public void MoneyBook_RecordsOnlyWhatWasReceived()
+    {
+        Dictionary<Guid, decimal> Net(params (Guid, decimal)[] x) => x.ToDictionary(p => p.Item1, p => p.Item2);
+        Assert.Equal(Net((Ar, 90)), SpecialJournals.AgainstMoney(90, Net((Ar, 100), (Exp, -10))));                 // khách trả 90, phí 10 hạch toán riêng
+        Assert.Equal(Net((Rev, 100), (Ap, 10)), SpecialJournals.AgainstMoney(110, Net((Rev, 100), (Ap, 10))));      // không có dòng ngược chiều: giữ nguyên
+        var many = SpecialJournals.AgainstMoney(100, Net((Rev, 100), (Ap, 50), (Ar, 50), (Exp, -100)));             // nhiều tài khoản: chia theo tỷ lệ
+        Assert.Equal(Net((Rev, 50), (Ap, 25), (Ar, 25)), many);
+        var odd = SpecialJournals.AgainstMoney(100, Net((Rev, 50), (Ap, 50), (Ar, 50), (Exp, -50)));
+        Assert.Equal(100, odd.Values.Sum()); Assert.All(odd.Values, v => Assert.Equal(v, decimal.Truncate(v)));     // tiền đồng: không sinh số lẻ
+    }
+
+    [Fact]
     public void SinglePurposeEntries_AreNotDuplicates()
     {
         Assert.Equal([SpecialJournal.CashReceipts], Touch(VoucherTypes.General, (Cash, Side.Debit), (Ar, Side.Credit)));

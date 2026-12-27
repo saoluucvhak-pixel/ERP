@@ -45,6 +45,21 @@ public static class SpecialJournals
         return touched;
     }
 
+    /// <summary>
+    /// Sổ thu, chi tiền ghi đúng số tiền thu, chi (chị chốt 27/12/2026: thu bao nhiêu ghi bấy nhiêu, phí hạch toán riêng). <paramref name="counters"/> là số thuần từng tài khoản đối ứng, dương là cùng chiều với cột đối ứng.
+    /// Tài khoản ngược chiều (phí, chiết khấu, tài khoản tiền khác) không ghi vào sổ; phần đối ứng với tiền chia theo tỷ lệ, phần lẻ dồn vào tài khoản lớn nhất.
+    /// </summary>
+    public static Dictionary<Guid, decimal> AgainstMoney(decimal money, IReadOnlyDictionary<Guid, decimal> counters)
+    {
+        var same = counters.Where(c => c.Value > 0).OrderByDescending(c => c.Value).ThenBy(c => c.Key).ToList();
+        var total = same.Sum(c => c.Value);
+        if (total == money || total == 0) return same.ToDictionary(c => c.Key, c => c.Value);
+        var decimals = money == decimal.Truncate(money) && same.All(c => c.Value == decimal.Truncate(c.Value)) ? 0 : 2;
+        var shares = same.ToDictionary(c => c.Key, c => Math.Round(money * c.Value / total, decimals, MidpointRounding.AwayFromZero));
+        shares[same[0].Key] += money - shares.Values.Sum();
+        return shares.Where(s => s.Value != 0).ToDictionary(s => s.Key, s => s.Value);
+    }
+
     /// <summary>Sổ chính của bút toán: sổ đầu tiên trong danh sách <see cref="Touched"/> (đã sắp theo ưu tiên); không thuộc sổ nào thì Nhật ký chung.</summary>
     public static SpecialJournal Main(IReadOnlyList<SpecialJournal> touched) => touched.Count == 0 ? SpecialJournal.General : touched[0];
 

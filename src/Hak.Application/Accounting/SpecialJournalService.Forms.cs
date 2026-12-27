@@ -15,15 +15,15 @@ public sealed record SpecialFormSum(decimal Main, IReadOnlyList<decimal> Amounts
 
 /// <summary>
 /// Sổ nhật ký đặc biệt theo mẫu. Main là cột chính của mẫu (thu: Nợ tài khoản tiền; chi: Có tài khoản tiền; mua: Có phải trả người bán; bán: phải thu theo doanh thu).
-/// Số ở cột đối ứng mang dấu: dòng ghi ngược chiều của cột là số âm, nên cột chính luôn bằng tổng các cột đối ứng.
+/// Cột chính luôn bằng tổng các cột đối ứng. Thu, chi: chỉ ghi phần đối ứng với tiền; NotMoney là phần phí, chiết khấu… của các bút toán đó, không ghi ở sổ này. Mua, bán: dòng ghi ngược chiều của cột là số âm.
 /// Carried là số cộng từ đầu năm tài chính. LeftOut là bút toán cũng thuộc sổ này nhưng đã ghi ở sổ nhật ký khác. Choices là các tài khoản có thể mở cột riêng.
 /// </summary>
 public sealed record SpecialJournalForm(SpecialJournal Journal, DateOnly From, DateOnly To, DateOnly YearStart, SpecialFormAccount? Account, IReadOnlyList<SpecialFormAccount> Columns, bool HasOther, SpecialFormSum Carried, IReadOnlyList<SpecialFormRow> Rows,
-    SpecialFormSum Total, int LeftOutCount, decimal LeftOutAmount, IReadOnlyList<SpecialFormAccount> Choices);
+    SpecialFormSum Total, int LeftOutCount, decimal LeftOutAmount, decimal NotMoney, IReadOnlyList<SpecialFormAccount> Choices);
 
 public sealed partial class SpecialJournalService
 {
-    private sealed record FormEntry(EntryData Entry, decimal Main, Dictionary<Guid, decimal> Others);
+    private sealed record FormEntry(EntryData Entry, decimal Main, Dictionary<Guid, decimal> Others, decimal NotMoney = 0);
 
     public async Task<SpecialJournalForm> FormAsync(SessionContext ctx, SpecialJournal journal, DateOnly from, DateOnly to, Guid? accountId, IReadOnlyList<Guid> columns)
     {
@@ -49,7 +49,9 @@ public sealed partial class SpecialJournalService
             };
             var others = e.Lines.Where(l => !IsMain(l) && (journal != SpecialJournal.Sales || revenue.Contains(l.AccountId))).GroupBy(l => l.AccountId)
                 .Select(g => (g.Key, Sum: g.Sum(Signed))).Where(x => x.Sum != 0).ToDictionary(x => x.Key, x => x.Sum);
-            return new FormEntry(e, journal == SpecialJournal.Sales ? others.Values.Sum() : -e.Lines.Where(IsMain).Sum(Signed), others);
+            if (journal == SpecialJournal.Sales) return new FormEntry(e, others.Values.Sum(), others);
+            var main = -e.Lines.Where(IsMain).Sum(Signed);
+            return isMoneyBook ? new FormEntry(e, main, SpecialJournals.AgainstMoney(main, others), -others.Where(o => o.Value < 0 && !context.IsMoney(o.Key)).Sum(o => o.Value)) : new FormEntry(e, main, others);
         }
         bool OfAccount(EntryData e) => accountId is not { } a || e.Lines.Any(l => l.AccountId == a && l.Side == (journal == SpecialJournal.CashReceipts ? Side.Debit : Side.Credit));
         var touching = entries.Where(e => e.Homes.Contains(journal) && OfAccount(e)).ToList();
@@ -80,7 +82,7 @@ public sealed partial class SpecialJournalService
             return new SpecialFormSum(all.Sum(f => f.Main), chosen.Select(id => all.Sum(f => f.Others.GetValueOrDefault(id))).ToList(), all.Sum(f => f.Others.Where(o => !chosen.Contains(o.Key)).Sum(o => o.Value)));
         }
         return new SpecialJournalForm(journal, from, to, year.StartDate, accountId is { } acc ? Account(acc) : null, chosen.Select(Account).ToList(), hasOther, Sum(mine.Where(f => f.Entry.PostingDate < from)), rows,
-            Sum(mine.Where(f => f.Entry.PostingDate >= from)), leftOut.Count, leftOut.Sum(f => f.Main), used.Keys.Select(Account).OrderBy(a => a.Code, StringComparer.Ordinal).ToList());
+            Sum(mine.Where(f => f.Entry.PostingDate >= from)), leftOut.Count, leftOut.Sum(f => f.Main), mine.Where(f => f.Entry.PostingDate >= from).Sum(f => f.NotMoney), used.Keys.Select(Account).OrderBy(a => a.Code, StringComparer.Ordinal).ToList());
     }
 
     /// <summary>Tài khoản doanh thu và giảm trừ doanh thu: theo vai trò tài khoản và theo dòng hóa đơn bán (hóa đơn được chọn tài khoản doanh thu riêng).</summary>

@@ -2,7 +2,7 @@
 
 ## Sổ nhật ký đặc biệt theo mẫu S03a1 đến S03a4 — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — Sổ thu tiền, chi tiền, mua hàng, bán hàng trên màn hình, bản in, Excel. Trả hàng mua và đảo hóa đơn về đúng sổ của chứng từ gốc. Không migration, không quyền mới. Kiểm tra: đang chạy.
+`AWAITING_REAL_DATA_VALIDATION` — Sổ thu tiền, chi tiền, mua hàng, bán hàng trên màn hình, bản in, Excel. Trả hàng mua và đảo hóa đơn về đúng sổ của chứng từ gốc. Không migration, không quyền mới. 906/906 tích hợp trên SQLite và 160/160 E2E chạy trước khi đổi cách ghi phí ở sổ thu, chi; sau khi đổi chạy lại 176/176 domain, 321/321 frontend, lint 0, các ca của sổ trên SQLite, PostgreSQL và trình duyệt. Bộ đầy đủ của bản cuối do GitHub chạy.
 
 Chi tiết: `docs/audit/2026-12-27-special-journal-forms.md`.
 

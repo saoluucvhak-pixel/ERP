@@ -251,7 +251,7 @@ export function mainLedgerBook(d: MainLedger): Book {
 export type SpecialKey = 'CashReceipts' | 'CashPayments' | 'Purchases' | 'Sales'
 export interface SpecialAccount { accountId: string; code: string; name: string }
 interface SpecialSum { main: string; amounts: string[]; other: string }
-export interface SpecialForm { journal: SpecialKey; from: string; to: string; yearStart: string; account: SpecialAccount | null; columns: SpecialAccount[]; hasOther: boolean; choices: SpecialAccount[]; carried: SpecialSum; total: SpecialSum; leftOutCount: number; leftOutAmount: string
+export interface SpecialForm { journal: SpecialKey; from: string; to: string; yearStart: string; account: SpecialAccount | null; columns: SpecialAccount[]; hasOther: boolean; choices: SpecialAccount[]; carried: SpecialSum; total: SpecialSum; leftOutCount: number; leftOutAmount: string; notMoney: string
   rows: { postingDate: string; documentDate: string; voucherNumber: string; voucherId: string; description: string; continued: boolean; main: string | null; amounts: (string | null)[]; other: string | null; otherAccount: string | null }[] }
 /** `slots`: số cột tài khoản mở riêng của mẫu; `reverse`: bên ngược chiều với các cột đối ứng. */
 export const SPECIAL: Record<SpecialKey, { no: string; title: string; slots: number; reverse: string }> = {
@@ -279,5 +279,6 @@ export function specialBook(d: SpecialForm): Book {
     rows: [line('Số trang trước chuyển sang', d.carried), ...d.rows.map(r => put(r.continued ? [null, null, null, null] : [r.postingDate, r.voucherNumber, r.documentDate, r.description], r.main, r.amounts, r.other, r.otherAccount && minus(r.other) ? `${r.otherAccount} (${reverse})` : r.otherAccount))],
     totals: [line('Cộng phát sinh trong kỳ', d.total), line('Cộng chuyển sang trang sau', { main: addMoney([d.carried.main, d.total.main]), amounts: d.total.amounts.map((a, i) => addMoney([a, d.carried.amounts[i]])), other: addMoney([d.carried.other, d.total.other]) })],
     after: [...(d.leftOutCount ? [`Không gồm ${d.leftOutCount} bút toán, số tiền ${formatMoney(d.leftOutAmount)}, đã ghi ở sổ nhật ký đặc biệt khác.`] : []), ...(sales ? ['Sổ ghi theo doanh thu, không gồm thuế GTGT và giá vốn của cùng chứng từ.'] : []),
-      ...(!sales && d.rows.some(r => minus(r.other) || r.amounts.some(minus)) ? [`Số âm ở các cột đối ứng là số ghi bên ${reverse} của tài khoản đó.`] : [])] }
+      ...(d.notMoney !== '0' ? [`Phần không phải tiền ${d.journal === 'CashReceipts' ? 'thu' : 'chi'} của các bút toán trên (phí, chiết khấu…), số tiền ${formatMoney(d.notMoney)}, không ghi ở sổ này; xem ở Sổ Nhật ký chung.`] : []),
+      ...(buying && d.rows.some(r => minus(r.other) || r.amounts.some(minus)) ? [`Số âm ở các cột đối ứng là số ghi bên ${reverse} của tài khoản đó.`] : [])] }
 }
