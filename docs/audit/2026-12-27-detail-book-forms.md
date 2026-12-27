@@ -34,7 +34,9 @@ Migration `Phase51DetailBooks` (SQLite và PostgreSQL): `construction_projects`,
 
 ## Kiểm thử
 
-KIEMTHU
+- 958/958 ca tích hợp trên SQLite; 199/199 ca domain; 365/365 ca frontend; lint 0.
+- PostgreSQL 16: chạy 65 ca chọn lọc (sổ chi tiết, sổ bán hàng, thẻ giá thành, chuyển dữ liệu, khóa kỳ, trọn năm), đạt hết. Bộ đầy đủ chưa chạy trên máy.
+- Giao diện: đủ mọi tệp E2E, 186 ca; bốn ca mới ở `v155.e2e.mjs` xem số, in, xuất Excel và nhập liệu của tám sổ.
 
 ## Giới hạn
 
