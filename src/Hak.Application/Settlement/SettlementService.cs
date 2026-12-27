@@ -170,6 +170,7 @@ public sealed class SettlementService(HakDbContext db, AuditService audit, ICloc
         if (a.Origin is SettlementOrigins.Manual or SettlementOrigins.Auto) return null;
         if (a.Origin == SettlementOrigins.Reversal) return "bút toán đảo";
         if (a.Origin == SettlementOrigins.InvoiceReplacement) return "hóa đơn thay thế";
+        if (a.Origin == SettlementOrigins.Payroll) return "bảng lương";
         if (source is not { } v) return null;
         if (v.VoucherType == Domain.Vouchers.VoucherTypes.Revaluation) return $"bút toán đánh giá lại ngoại tệ {v.Number}";
         if (v.SourceSystem?.StartsWith("HAK.", StringComparison.Ordinal) == true) return $"chứng từ {v.Number} của phân hệ nghiệp vụ";

@@ -336,8 +336,8 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
         var ids = rows.Select(r => r.Doc.Id).Distinct().ToList();
         var invoiced = (await (from l in db.CommercialInvoiceLines.AsNoTracking() join i in db.CommercialInvoices on l.InvoiceId equals i.Id
                                where i.CompanyId == companyId && i.Kind == InvoiceKind.Purchase && i.Purpose == InvoicePurpose.Normal && i.Status == InvoiceStatus.Posted && l.StockDocumentId != null && ids.Contains(l.StockDocumentId.Value)
-                               select new { l.StockDocumentId, l.StockLineNo, l.ReceiptValue, l.FunctionalAmount }).ToListAsync()).ToLookup(x => (x.StockDocumentId!.Value, x.StockLineNo!.Value));
-        return rows.ToDictionary(r => r.Line.Id, r => (r.Line.Amount ?? 0) + invoiced[(r.Doc.Id, r.Line.LineNo)].Sum(x => x.FunctionalAmount - (x.ReceiptValue ?? r.Line.Amount ?? 0)));
+                               select new { l.StockDocumentId, l.StockLineNo, l.ReceiptValue, l.FunctionalAmount, l.AdvanceDifference }).ToListAsync()).ToLookup(x => (x.StockDocumentId!.Value, x.StockLineNo!.Value));
+        return rows.ToDictionary(r => r.Line.Id, r => (r.Line.Amount ?? 0) + invoiced[(r.Doc.Id, r.Line.LineNo)].Sum(x => x.FunctionalAmount + (x.AdvanceDifference ?? 0) - (x.ReceiptValue ?? r.Line.Amount ?? 0)));
     }
 
     private async Task CheckAsync(Guid companyId, LandedCostInput input, Guid? self = null)

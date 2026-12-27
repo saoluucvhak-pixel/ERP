@@ -175,6 +175,19 @@ public sealed class ConsignmentService(HakDbContext db, AccountingEngine engine,
             throw new DomainException(ErrorCodes.InvalidStateTransition, $"{who}: giá vốn hàng gửi đại lý (chứng từ {used}) đã tính trên phiếu này; hủy hạch toán bảng 01-BH trước.");
     }
 
+    /// <summary>
+    /// Bảng 01-BH của bên có hàng mới ghi sổ một vế tính đến một ngày: đã ghi doanh thu mà chưa ghi giá vốn, hoặc ngược lại. <c>Total</c>: số bảng đã ghi ít nhất một vế.
+    /// </summary>
+    public static async Task<(int Total, IReadOnlyList<(string Number, bool MissingCost)> Half)> HalfPostedAsync(HakDbContext db, Guid companyId, DateOnly asOf)
+    {
+        var sales = await (from c in db.ConsignmentInvoices join i in db.CommercialInvoices on c.InvoiceId equals i.Id where c.CompanyId == companyId && c.Step == ConsignmentStep.Sale && i.Status == InvoiceStatus.Posted && i.PostingDate <= asOf select c.RecordId).Distinct().ToListAsync();
+        var costs = await (from c in db.ConsignmentCosts join v in db.Vouchers on c.VoucherId equals v.Id where c.CompanyId == companyId && v.Status == VoucherStatus.Posted && v.PostingDate <= asOf select c.RecordId).Distinct().ToListAsync();
+        var half = sales.Except(costs).Select(r => (Id: r, MissingCost: true)).Concat(costs.Except(sales).Select(r => (Id: r, MissingCost: false))).ToDictionary(x => x.Id, x => x.MissingCost);
+        var ids = half.Keys.ToList();
+        var numbers = await db.FormRecords.AsNoTracking().Where(r => ids.Contains(r.Id)).Select(r => new { r.Id, r.Number }).ToListAsync();
+        return (sales.Union(costs).Count(), numbers.OrderBy(r => r.Number, StringComparer.Ordinal).Select(r => (r.Number, half[r.Id])).ToList());
+    }
+
     // ------------------------------------------------------------------ dựng chứng từ
 
     private static string Key(Guid recordId, ConsignmentStep step) => $"{recordId}:{(step == ConsignmentStep.CostOfSale ? "cost" : "collection")}";
