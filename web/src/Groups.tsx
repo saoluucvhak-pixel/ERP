@@ -125,7 +125,8 @@ function Tree({ catalog }: { catalog: Catalog }) {
     <>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
-      <div className="toolbar"><button className="primary" onClick={() => setForm(blankForm(current?.id ?? '', (current ? current.assetKind : kind) ?? ''))}>{current ? `Thêm nhóm con của ${current.code}` : 'Thêm nhóm gốc'}</button>
+      <div className="toolbar"><button className="primary" onClick={() => setForm(blankForm('', kind ?? ''))}>Tạo nhóm mới</button>
+        {current && <button onClick={() => setForm(blankForm(current.id, current.assetKind ?? ''))}>Thêm nhóm con của {current.code}</button>}
         {current && <button onClick={() => setForm(formOf(current))}>Sửa nhóm {current.code}</button>}
         {current && <button disabled={busy || current.children > 0 || current.directMembers > 0} title="Chỉ xóa được nhóm không có nhóm con và thành viên" onClick={async () => { if (await askConfirm(`Xóa nhóm ${current.code}?`, `Nhóm ${current.code} – ${current.name} sẽ bị xóa khỏi danh mục.`, 'Xóa nhóm', true)) act('Đã xóa nhóm.', async () => { await api('DELETE', `/groups/by-id/${current.id}`); choose(null) }) }}>Xóa</button>}
         {current && <button onClick={() => choose(null)}>Bỏ chọn</button>}
@@ -135,7 +136,7 @@ function Tree({ catalog }: { catalog: Catalog }) {
           <div className="toolbar"><strong>Cây nhóm {catalog.label.toLowerCase()}</strong>
             {g.tree.some(x => x.parentId) && <button onClick={() => setClosed(closed.size ? new Set() : new Set(g.tree.filter(x => x.children > 0).map(x => x.id)))}>{closed.size ? 'Mở hết' : 'Thu gọn hết'}</button>}</div>
           {g.tree.length > 0 && <input type="search" aria-label="Tìm nhóm" placeholder="Tìm mã, tên nhóm (không cần dấu)" value={find} onChange={e => setFind(e.target.value)} style={{ width: '100%', marginBottom: 6 }} />}
-          {g.tree.length === 0 && <p className="muted">Chưa có nhóm. Bấm “Thêm nhóm gốc”, hoặc dựng cả cây từ Excel ở Danh mục → Nhập từ Excel/CSV.</p>}
+          {g.tree.length === 0 && <p className="muted">Chưa có nhóm. Bấm “Tạo nhóm mới”, hoặc dựng cả cây từ Excel ở Danh mục → Nhập từ Excel/CSV.</p>}
           {g.tree.length > 0 && rows.length === 0 && <p className="muted">Không có nhóm khớp.</p>}
           {rows.map(x => { const kids = x.children > 0 && !find.trim(); return <div key={x.id} style={{ display: 'flex', marginLeft: 18 * x.level, marginBottom: 2 }}>
             <button type="button" className="link" style={{ width: 22, visibility: kids ? undefined : 'hidden' }} aria-expanded={!closed.has(x.id)} aria-label={`${closed.has(x.id) ? 'Mở' : 'Thu gọn'} nhóm ${x.code}`} onClick={() => setClosed(s => { const n = new Set(s); if (!n.delete(x.id)) n.add(x.id); return n })}>{closed.has(x.id) ? '▸' : '▾'}</button>

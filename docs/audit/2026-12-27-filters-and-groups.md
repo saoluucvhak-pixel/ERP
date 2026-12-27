@@ -10,6 +10,7 @@ Trạng thái: `AWAITING_REAL_DATA_VALIDATION`. Có migration `Phase50GroupStruc
 4. **Nhóm tài sản trộn ba loại thẻ.** Nay mỗi nhóm thuộc TSCĐ, CCDC hoặc Chi phí trả trước, khớp ba tab. Nhóm lập trước đây thành "dùng chung" và vẫn hiện ở cả ba, sửa nhóm để chọn riêng. Nhóm con theo loại của nhóm cha; máy chủ chặn xếp thẻ sai loại.
 5. **Nhóm vật tư chỉ có thuế suất mặc định.** Thêm đơn vị tính, TK kho, TK doanh thu, TK chi phí; ô trống lấy của nhóm cha. Chỉ điền sẵn khi thêm vật tư, dịch vụ mới.
 6. **Màn Nhóm danh mục:** thu gọn cây, tìm không dấu, thêm và bỏ thành viên hàng loạt, xem mặc định đang có hiệu lực và lấy từ nhóm nào, đếm mục chưa thuộc nhóm, không cho chọn nhóm cha là chính nhánh của nó. Trước đây hộp thêm thành viên cắt ở 300 mục mà không báo.
+   Nút “Tạo nhóm mới” luôn hiện và tạo nhóm gốc kể cả khi đang chọn một nhóm; “Thêm nhóm con của …” là nút riêng.
 7. **Nhập từ Excel:** hai loại mới, cây nhóm và xếp mục vào nhóm.
 8. Lỗi nhỏ: bảng đối tượng thiếu tiêu đề "CK thanh toán" nên các cột sau bị lệch; dòng phụ của tệp Excel danh mục thẻ in nguyên chữ `${words…}`; ngày ở vài bảng còn dạng năm-tháng-ngày.
 

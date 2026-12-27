@@ -205,7 +205,7 @@ export const CATALOG: readonly SearchItem[] = [
   catalog('nv', 'Nhân viên', 'catalog', 'danh mục nhân viên; người lao động'),
   catalog('vt', 'Kho, vật tư, hàng hóa, dịch vụ', 'items', 'kho & vật tư; vật tư; hàng hóa; vthh; danh mục kho; danh mục vật tư; đơn vị tính; 152; 156'),
   catalog('nh-ty', 'Tài khoản ngân hàng', 'companybanks', 'số tài khoản ngân hàng; tài khoản ngân hàng (công ty, đối tượng)'),
-  catalog('nhom', 'Nhóm danh mục', 'groups', 'nhóm khách hàng; nhóm vật tư; cây nhóm', { intent: { tab: 'tree' } }),
+  catalog('nhom', 'Nhóm danh mục', 'groups', 'tạo nhóm mới; thêm nhóm; nhóm khách hàng; nhóm vật tư; nhóm tài sản; cây nhóm', { intent: { tab: 'tree' } }),
 
   // ---- Thiết lập, quản trị
   setup('tl', 'Thiết lập ban đầu', 'setup', 'thiết lập; thiết lập công ty; cấu hình; tùy chọn', { intent: { setupTab: 'start' } }),

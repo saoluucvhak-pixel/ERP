@@ -87,6 +87,28 @@ test('Nhóm vật tư: cây thu gọn, tìm không dấu, thêm hàng loạt, m�
   await page.close()
 })
 
+test('Tạo nhóm mới: nút luôn hiện, đang chọn một nhóm vẫn tạo được nhóm gốc và nhóm con', { timeout: 90_000 }, async () => {
+  const [first, root, kid] = [tag('NA'), tag('NB'), tag('NC')]
+  await makeGroup({ domain: 'Item', code: first, name: `Nhóm có sẵn ${first}` })
+  const page = await open('ktt'); await goScreen(page, 'groups')
+  await page.getByRole('button', { name: 'Vật tư, hàng hóa' }).click()
+  const node = code => page.getByRole('button', { name: new RegExp(`^${code} – `) }), box = page.locator('.modal')
+  const parentText = () => box.locator('label', { hasText: 'Nhóm cha' }).locator('option:checked').innerText()
+  const save = async (code, name) => {
+    await box.locator('label', { hasText: /^Mã nhóm/ }).locator('input').fill(code); await box.locator('label', { hasText: /^Tên nhóm/ }).locator('input').fill(name)
+    await box.getByRole('button', { name: 'Lưu', exact: true }).click(); await visible(page, `text=Đã lưu nhóm ${code}.`)
+  }
+  await node(first).click()
+  await page.getByRole('button', { name: 'Tạo nhóm mới', exact: true }).click()
+  assert.equal(await parentText(), '— nhóm gốc —'); await shot(page, 'tao-nhom-moi'); await save(root, `Vật tư đóng gói ${root}`)
+  await page.getByRole('button', { name: `Thêm nhóm con của ${root}` }).click()
+  assert.ok((await parentText()).includes(root)); await save(kid, `Bao bì ${kid}`)
+  await shot(page, 'nhom-moi-trong-cay')
+  const tree = await send('GET', '/groups/Item'), of = code => tree.find(x => x.code === code)
+  assert.equal(of(root).parentId ?? null, null); assert.equal(of(kid).parentId, of(root).id)
+  await page.close()
+})
+
 test('Nhóm tài sản tách theo ba loại; nhóm CCDC không lẫn sang tab TSCĐ, không có TK hao mòn', { timeout: 120_000 }, async () => {
   const [tool, fixed] = [tag('CC'), tag('TS')]
   await makeGroup({ domain: 'Asset', code: tool, name: 'Dụng cụ cầm tay', assetKind: 'Tool' }); await makeGroup({ domain: 'Asset', code: fixed, name: 'Máy móc', assetKind: 'FixedAsset' })
