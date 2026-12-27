@@ -247,3 +247,38 @@ export function mainLedgerBook(d: MainLedger): Book {
       col('H', 'Số hiệu TK đối ứng', { width: 14 }), num('1', 'Số tiền', 'Nợ'), num('2', 'Số tiền', 'Có')],
     totals: [line(`Cộng số phát sinh ${word}`, d.totalDebit, d.totalCredit), line(`Số dư cuối ${word}`, some(d.closingDebit), some(d.closingCredit)), line('Cộng lũy kế từ đầu quý', d.quarterDebit, d.quarterCredit)] }
 }
+
+export type SpecialKey = 'CashReceipts' | 'CashPayments' | 'Purchases' | 'Sales'
+export interface SpecialAccount { accountId: string; code: string; name: string }
+interface SpecialSum { main: string; amounts: string[]; other: string }
+export interface SpecialForm { journal: SpecialKey; from: string; to: string; yearStart: string; account: SpecialAccount | null; columns: SpecialAccount[]; hasOther: boolean; choices: SpecialAccount[]; carried: SpecialSum; total: SpecialSum; leftOutCount: number; leftOutAmount: string; notMoney: string
+  rows: { postingDate: string; documentDate: string; voucherNumber: string; voucherId: string; description: string; continued: boolean; main: string | null; amounts: (string | null)[]; other: string | null; otherAccount: string | null }[] }
+/** `slots`: số cột tài khoản mở riêng của mẫu; `reverse`: bên ngược chiều với các cột đối ứng. */
+export const SPECIAL: Record<SpecialKey, { no: string; title: string; slots: number; reverse: string }> = {
+  CashReceipts: { no: 'S03a1-DN', title: 'Sổ Nhật ký thu tiền', slots: 4, reverse: 'Nợ' }, CashPayments: { no: 'S03a2-DN', title: 'Sổ Nhật ký chi tiền', slots: 4, reverse: 'Có' },
+  Purchases: { no: 'S03a3-DN', title: 'Sổ Nhật ký mua hàng', slots: 2, reverse: 'Có' }, Sales: { no: 'S03a4-DN', title: 'Sổ Nhật ký bán hàng', slots: 3, reverse: 'Nợ' },
+}
+
+/** Sổ nhật ký đặc biệt. Máy chủ đã xếp bút toán vào sổ và chia cột; ở đây chỉ đặt vào đúng thứ tự cột của từng mẫu. */
+export function specialBook(d: SpecialForm): Book {
+  const { no, title, slots, reverse } = SPECIAL[d.journal], sales = d.journal === 'Sales', buying = d.journal === 'Purchases', own = slots - (sales && d.hasOther ? 1 : 0)
+  // Cột tài khoản mở riêng: mẫu có sẵn số cột, cột chưa dùng để trống. Hai mẫu mua, bán in kèm tên tài khoản như mẫu.
+  const opened = (group: string, first: number) => Array.from({ length: own }, (_, i) => { const a = d.columns[i], label = a ? (sales || buying ? `${a.code} ${a.name}` : a.code) : '…'; return num(`${first + i}`, group, label, a ? `${group}: ${label}` : `${group}: cột ${first + i} để trống`) })
+  const amounts = (list: (string | null)[]): Cell[] => Array.from({ length: own }, (_, i) => some(list[i] ?? null))
+  const put = (head: Cell[], main: Cell, list: (string | null)[], other: string | null, account: Cell): Cell[] =>
+    buying ? [...head, ...amounts(list), account, some(other), main] : sales ? [...head, main, ...amounts(list), ...(d.hasOther ? [some(other)] : [])] : [...head, main, ...amounts(list), some(other), account]
+  const line = (text: string, s: SpecialSum) => put([null, null, null, text], s.main, s.amounts, s.other, null), start = [col('A', 'Ngày, tháng ghi sổ', DATE), ...doc('B', 'C'), col('D', 'Diễn giải', TEXT)]
+  const money = (side: string, counter: string) => { const group = `Ghi ${counter} các TK`, rest = [group, 'Tài khoản khác'], header = `Ghi ${side} TK ${d.account?.code ?? 'tiền'}`
+    return [col('1', header, { numeric: true }), ...opened(group, 2), num('6', rest, 'Số tiền'), col('E', `${rest.join(', ')}: số hiệu`, { group: rest, label: 'Số hiệu', width: 14 })] }
+  const debit = 'Tài khoản ghi Nợ', revenue = 'Ghi Có tài khoản doanh thu'
+  const columns = [...start, ...(buying ? [...opened(debit, 1), col('E', `${debit}, tài khoản khác: số hiệu`, { group: [debit, 'Tài khoản khác'], label: 'Số hiệu', width: 14 }), num('3', [debit, 'Tài khoản khác'], 'Số tiền'), col('4', 'Phải trả người bán (ghi Có)', { numeric: true })]
+    : sales ? [col('1', 'Phải thu từ người mua (ghi Nợ)', { numeric: true }), ...opened(revenue, 2), ...(d.hasOther ? [num('4', revenue, 'Doanh thu khác')] : [])] : d.journal === 'CashReceipts' ? money('Nợ', 'Có') : money('Có', 'Nợ'))]
+  const minus = (v: string | null) => v?.startsWith('-') ?? false
+  return { no, title, warnings: [], source: [null, ...d.rows.map((_, i) => i)], columns,
+    lines: [periodText(d.from, d.to), ...(d.account ? [`Tài khoản: ${d.account.code} – ${d.account.name}`] : [])],
+    rows: [line('Số trang trước chuyển sang', d.carried), ...d.rows.map(r => put(r.continued ? [null, null, null, null] : [r.postingDate, r.voucherNumber, r.documentDate, r.description], r.main, r.amounts, r.other, r.otherAccount && minus(r.other) ? `${r.otherAccount} (${reverse})` : r.otherAccount))],
+    totals: [line('Cộng phát sinh trong kỳ', d.total), line('Cộng chuyển sang trang sau', { main: addMoney([d.carried.main, d.total.main]), amounts: d.total.amounts.map((a, i) => addMoney([a, d.carried.amounts[i]])), other: addMoney([d.carried.other, d.total.other]) })],
+    after: [...(d.leftOutCount ? [`Không gồm ${d.leftOutCount} bút toán, số tiền ${formatMoney(d.leftOutAmount)}, đã ghi ở sổ nhật ký đặc biệt khác.`] : []), ...(sales ? ['Sổ ghi theo doanh thu, không gồm thuế GTGT và giá vốn của cùng chứng từ.'] : []),
+      ...(d.notMoney !== '0' ? [`Phần không phải tiền ${d.journal === 'CashReceipts' ? 'thu' : 'chi'} của các bút toán trên (phí, chiết khấu…), số tiền ${formatMoney(d.notMoney)}, không ghi ở sổ này; xem ở Sổ Nhật ký chung.`] : []),
+      ...(buying && d.rows.some(r => minus(r.other) || r.amounts.some(minus)) ? [`Số âm ở các cột đối ứng là số ghi bên ${reverse} của tài khoản đó.`] : [])] }
+}

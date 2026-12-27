@@ -4,6 +4,8 @@ import { ErrorBox, ExportButton } from './common'
 import { useAction } from './hooks'
 import { formatDate, formatMoney, monthStart, today } from './money'
 import { useFresh } from './fresh'
+import { useRemembered } from './remember'
+import { SpecialFormsView } from './SpecialForms'
 import { intentTab } from './opentarget'
 
 interface Line { lineNo: number; accountCode: string; partnerCode: string | null; debit: string; credit: string; description: string | null }
@@ -16,7 +18,7 @@ const J_VI: Record<string, string> = { Sales: 'Bán hàng', Purchases: 'Mua hàn
  * Sổ nhật ký đặc biệt (bán hàng, mua hàng, thu tiền, chi tiền) và Nhật ký chung của nghiệp vụ còn lại, lập từ cùng một Nhật ký. Bút toán trùng (thuộc nhiều sổ, ví dụ rút tiền gửi nhập quỹ,
  * hoàn ứng mua vật tư kèm hoàn tiền) chỉ cộng một lần ở sổ chính; ở sổ khác hiện kèm dấu "trùng" và không cộng.
  */
-export function SpecialJournalsView() {
+function LookupView() {
   const [range, setRange] = useState({ from: monthStart(), to: today() })
   const { value: report, ready, load } = useFresh<Report>(`${range.from}|${range.to}`)
   const [tab, setTab] = useState<string>(() => intentTab(['CashReceipts', 'CashPayments', 'Sales', 'Purchases', 'General'], 'CashReceipts'))
@@ -24,7 +26,7 @@ export function SpecialJournalsView() {
   const book = report?.books.find(b => b.journal === tab)
   return (
     <>
-      <div className="toolbar"><h2>Sổ nhật ký đặc biệt</h2>
+      <div className="toolbar">
         <label>Từ ngày<input type="date" value={range.from} onChange={e => setRange(r => ({ ...r, from: e.target.value }))} /></label>
         <label>Đến ngày<input type="date" value={range.to} onChange={e => setRange(r => ({ ...r, to: e.target.value }))} /></label>
         <button className="primary" disabled={busy} onClick={() => run(() => load(() => get<Report>(`/reports/special-journals?from=${range.from}&to=${range.to}`)))}>Xem</button></div>
@@ -51,4 +53,16 @@ export function SpecialJournalsView() {
       </>}
     </>
   )
+}
+
+/** Hai cách xem cùng một số liệu: sổ theo mẫu để in, và bảng đối chiếu nêu bút toán trùng. */
+export function SpecialJournalsView() {
+  const [asked] = useState(() => intentTab(['CashReceipts', 'CashPayments', 'Sales', 'Purchases', 'General', ''], ''))   // ô tìm kiếm chỉ định sổ
+  const [view, setView] = useRemembered<'form' | 'lookup'>('specialjournals.view', () => 'form', asked === '' ? undefined : asked === 'General' ? 'lookup' : 'form')
+  return <>
+    <div className="toolbar"><h2>Sổ nhật ký đặc biệt</h2>
+      <button className={view === 'form' ? 'primary' : ''} onClick={() => setView('form')}>Sổ theo mẫu</button>
+      <button className={view === 'lookup' ? 'primary' : ''} onClick={() => setView('lookup')}>Đối chiếu bút toán trùng</button></div>
+    {view === 'form' ? <SpecialFormsView /> : <LookupView />}
+  </>
 }
