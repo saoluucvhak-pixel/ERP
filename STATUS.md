@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Rà soát nhập liệu đợt 1: chống sai số liệu — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — sửa dự thảo hợp đồng lưu được trở lại và giữ đủ loại tiền, tỷ giá, ngày ký, tiền thuế, ghi chú dòng, % mốc; chặn hai người cùng sửa; đơn hàng có ô ngày giao dự kiến, loại tiền, chiết khấu, đơn kế thừa lấy loại tiền của hợp đồng, không giảm giá lần hai; danh mục loại tiền dùng chung; nút ghi nhận hóa đơn bán đã phát hành bên ngoài; nút kiểm tra bộ báo cáo; lối tắt Hợp đồng mua, bán. Không migration, không quyền mới, không đổi hạch toán. Giai đoạn 2, 3 của prompt rà soát chưa làm.
+
+Chi tiết: `docs/audit/2026-12-28-data-entry-review.md`.
+
 ## Kiểm soát tiền, kho, dự phòng, vốn — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — đối chiếu sao kê, lệnh chi, kiểm kê quỹ bằng ngoại tệ; khớp sao kê nhiều dòng; chuyển kho giữa các kho bình quân cuối tháng; chặn xuất hàng đang giữ; biên bản kiểm kê kho; xóa nợ ngoại tệ, sổ nợ khó đòi đã xử lý, trích lập và hoàn nhập dự phòng; chặn chia cổ tức vượt lợi nhuận; góp vốn bằng ngoại tệ, tài sản. Migration `Phase55StockControls` (SQLite và PostgreSQL), không quyền mới. Trên bản đã gộp `main` đến PR 176: 1113/1113 tích hợp trên SQLite và trên PostgreSQL 16, 218/218 domain, 435/435 giao diện, lint 0; E2E chạy trên CI.

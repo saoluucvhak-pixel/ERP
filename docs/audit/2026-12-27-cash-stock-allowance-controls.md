@@ -57,6 +57,7 @@ Khi gộp:
 
 - Migration `Phase55StockControls` sinh lại sau các migration của `main`, nội dung không đổi.
 - PR 176 (tạm ứng nhiều đợt): `Phase55StockControls` sinh lại sau `Phase60AdvanceSettlements`, phần EF sinh ra khớp bản trước, giữ trigger và lệnh hạ viết tay; lệnh chi lập từ tạm ứng không ghi `Currency` nên số tiền là tiền hạch toán; kiểm kê quỹ giữ loại tiền, tỷ giá bên cạnh quyết toán nhiều đợt.
+- PR 183 (rà soát nhập liệu đợt 1): chỉ xung đột ở `CLAUDE.md`, `STATUS.md`, không có migration mới; bản này kiểm tra bằng CI. Job `backend` của CI nới giới hạn từ 40 lên 60 phút vì bộ test SQLite một lượt đã quá 40 phút.
 - Lệnh chi đang ở ngân hàng so theo đúng loại tiền của lệnh.
 - Tính giá nhóm kho bình quân cuối tháng ghi vật tư lệnh sản xuất qua 621 theo TT99.
 - Cổ tức: mức chặn theo lợi nhuận còn được chia giữ nguyên, thuế TNCN ghi khi chi trả.

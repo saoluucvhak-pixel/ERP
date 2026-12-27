@@ -308,8 +308,15 @@ function LibraryPanel({ onLoaded }: { onLoaded: (text: string) => void }) {
   const { value: lib, ready, load: fetchLib } = useFresh<Library>(date)
   const load = useCallback(() => run(() => fetchLib(() => get<Library>(`/report-library?date=${date}`))), [run, fetchLib, date])
   useEffect(() => { load() }, [load])
-  useResetOnChange(date, () => setPicked([]))
+  const [check, setCheck] = useState<{ regime: string; blocking: string[]; missing: string[]; hints: string[] } | null>(null)
+  useResetOnChange(date, () => { setPicked([]); setCheck(null) })
+  useResetOnChange(picked.join(','), () => setCheck(null))
   const free = lib?.forms.filter(f => f.loaded === null) ?? []
+  /** Bộ báo cáo của năm gồm các mẫu công ty đã có và các mẫu đang chọn nạp: còn thiếu mẫu bắt buộc nào, mẫu nào chọn trùng. Chỉ đọc, không nạp gì. */
+  const checkPackage = () => run(async () => {
+    const codes = [...new Set([...(lib?.forms.filter(f => f.loaded !== null).map(f => f.code) ?? []), ...picked])]
+    setCheck(await post<{ regime: string; blocking: string[]; missing: string[]; hints: string[] }>('/report-library/package-check', { date, codes }))
+  })
   return <section className="panel">
     <ErrorBox error={error} />
     <div className="form-row"><label>Bộ mẫu cho năm có ngày <input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
@@ -318,7 +325,14 @@ function LibraryPanel({ onLoaded }: { onLoaded: (text: string) => void }) {
       <button className="primary" disabled={busy || !ready || picked.length === 0} onClick={() => run(async () => {
         const r = await post<{ created: string[]; skipped: string[] }>('/report-library/load', { date, codes: picked })
         setPicked([]); onLoaded(`Đã nạp ${r.created.length} mẫu ở trạng thái nháp${r.skipped.length ? `; giữ nguyên ${r.skipped.join(', ')} đã có` : ''}. Đối chiếu văn bản gốc rồi xác minh từng mẫu.`); await load()
-      })}>Nạp {picked.length} mẫu</button></div>
+      })}>Nạp {picked.length} mẫu</button>
+      <button disabled={busy || !ready || !lib || lib.forms.length === 0} title="Xem bộ báo cáo năm (mẫu đã có cùng mẫu đang chọn) còn thiếu mẫu nào; không nạp, không sửa gì" onClick={checkPackage}>Kiểm tra bộ báo cáo</button></div>
+    {check && <div aria-label="Kết quả kiểm tra bộ báo cáo">
+      {check.blocking.map((t, i) => <div key={i} className="msg error">{t}</div>)}
+      {check.missing.length > 0 && <div className="msg"><b>Còn thiếu ({check.missing.length}):</b><ul style={{ margin: '4px 0' }}>{check.missing.map((t, i) => <li key={i}>{t}</li>)}</ul></div>}
+      {check.hints.length > 0 && <p className="muted">Có thể lập thêm: {check.hints.join('; ')}.</p>}
+      {check.blocking.length === 0 && check.missing.length === 0 && <div className="msg ok">Không thấy mẫu bắt buộc nào còn thiếu.</div>}
+    </div>}
     {lib?.message && <p className="muted">{lib.message}</p>}
     {lib && lib.forms.length > 0 && <div className="scroll"><table className="grid"><thead><tr><th /><th>Mã</th><th>Tên</th><th>Mức</th><th>Công ty đang có</th></tr></thead>
       <tbody>{lib.forms.map(f => <tr key={f.code}><td><input type="checkbox" aria-label={`Chọn mẫu ${f.code}`} disabled={f.loaded !== null} checked={picked.includes(f.code)} onChange={e => setPicked(x => (e.target.checked ? [...x, f.code] : x.filter(c => c !== f.code)))} /></td>
