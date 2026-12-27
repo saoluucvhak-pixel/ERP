@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Sửa bảy nghiệp vụ ghi sổ theo Thông tư 99 và 133 — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chiết khấu thương mại mua hàng chia tồn kho và giá vốn; hóa đơn ngoại tệ có ứng trước ghi hai tỷ giá; ứng trước ngoại tệ không đánh giá lại; lương và cổ tức ghi đủ bên Có 334, 332; vật tư sản xuất qua 621 và đánh giá lại ngoại tệ thẳng 515, 635 ở năm theo TT99; cảnh báo hàng đại lý mới ghi một vế. Chỉ áp dụng cho chứng từ lập mới. Migration `Phase55InvoiceAdvanceDifference`, không quyền mới.
+
+Chi tiết: `docs/audit/2026-12-27-tt99-entries-fixes.md`.
+
 ## Hạch toán hàng đại lý, ký gửi từ bảng 01-BH — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — bên giao: hàng gửi 157 qua phiếu xuất kho, hóa đơn bán, giá vốn, hoa hồng 641; bên nhận: tiền phải trả 331, hoa hồng 511. Phần mềm chỉ lập nháp. Migration `Phase54Consignment` (SQLite và PostgreSQL), không quyền mới.
