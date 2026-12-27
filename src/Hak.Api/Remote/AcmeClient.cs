@@ -46,9 +46,17 @@ public sealed class AcmeClient(HttpClient http, Uri directoryUrl, ECDsa account,
             await Task.Delay(pollEvery, ct);
             state = await PostAsync(orderUrl, null, ct);
         }
-        var chain = new X509Certificate2Collection();
-        chain.ImportFromPem((await PostAsync((string)state.Body["certificate"]!, null, ct)).Text);
-        return [chain[0].CopyWithPrivateKey(key), .. chain.Skip(1)];
+        return LeafFirst((await PostAsync((string)state.Body["certificate"]!, null, ct)).Text, key);
+    }
+
+    /// <summary>Chứng chỉ của khóa vừa tạo đứng đầu, kèm khóa riêng; các chứng chỉ khác theo sau. Không tin thứ tự nơi cấp trả về.</summary>
+    public static X509Certificate2Collection LeafFirst(string pem, ECDsa key)
+    {
+        var all = new X509Certificate2Collection();
+        try { all.ImportFromPem(pem); } catch (CryptographicException) { throw new AcmeException("Nơi cấp trả về chứng chỉ không đọc được."); }
+        var mine = key.ExportSubjectPublicKeyInfo();
+        var leaf = all.FirstOrDefault(c => c.PublicKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(mine)) ?? throw new AcmeException("Nơi cấp không trả về chứng chỉ của khóa vừa gửi.");
+        return [leaf.CopyWithPrivateKey(key), .. all.Where(c => c != leaf)];
     }
 
     private async Task AuthorizeAsync(string url, IDictionary<string, string> challenges, CancellationToken ct)

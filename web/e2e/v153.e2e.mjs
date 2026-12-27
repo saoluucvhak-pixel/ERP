@@ -73,7 +73,7 @@ test('Mở từ Tổng quan và từ bảng kiểm đóng kỳ: đúng kỳ, t�
   await goScreen(page, 'home')
   await main.getByRole('button', { name: 'Đối chiếu dữ liệu' }).click()
   await main.locator('[aria-label="Tóm tắt đối chiếu"]').waitFor()
-  await page.unroute(/\/periods$/)
+  await page.unrouteAll({ behavior: 'wait' })   // còn yêu cầu đang bị giữ chậm thì đợi nó đi xong, nếu không nó được trả lời hai lần
   await goScreen(page, 'periods')
   await main.getByRole('button', { name: 'Bảng kiểm và khóa sổ' }).first().click()
   const jump = main.getByRole('button', { name: /^Đối chiếu dữ liệu kỳ \d+$/ })

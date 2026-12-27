@@ -26,7 +26,7 @@ public partial class TradeTests
         await PostedReceiptAsync(fx, 500, 25_000_000, D(3, 1), fx.Add);
         var sim = new SimulatedEInvoiceProvider();
         var svc = new EInvoiceIssueService(fx.S.Db, fx.Inv, sim, fx.S.Audit, fx.H.Clock, new EInvoiceOptions("1"));
-        return (fx, sim, svc, new EInvoiceNoticeService(fx.S.Db, svc, sim, fx.S.Audit, fx.H.Clock));
+        return (fx, sim, svc, new EInvoiceNoticeService(fx.S.Db, sim, fx.S.Audit, fx.H.Clock));
     }
 
     /// <summary>Hóa đơn bán nháp chờ phát hành: 10 kg × 100,000 + VAT 10% = 1,100,000.</summary>

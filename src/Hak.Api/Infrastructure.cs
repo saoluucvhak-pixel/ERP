@@ -58,6 +58,7 @@ public sealed class DomainExceptionMiddleware(RequestDelegate next, ILogger<Doma
         }
         catch (BadHttpRequestException ex)
         {
+            if (ex.StatusCode == StatusCodes.Status413PayloadTooLarge) { await RequestLimits.RefuseAsync(ctx); return; }
             ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
             await ctx.Response.WriteAsJsonAsync(new { code = ErrorCodes.ValidationFailed, message = ex.InnerException?.Message ?? ex.Message });
         }

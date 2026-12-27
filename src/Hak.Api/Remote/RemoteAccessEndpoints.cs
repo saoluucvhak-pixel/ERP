@@ -49,7 +49,7 @@ public static partial class RemoteAccessEndpoints
                 try { resolved = [.. (await Dns.GetHostAddressesAsync(wanted.Address!)).Select(a => a.ToString())]; } catch (SocketException) { /* chưa trỏ: trả danh sách rỗng */ }
             var ports = (wanted.IsInternet ? new[] { wanted.Port, remote.HttpPort } : [wanted.Port]).Distinct();
             return Results.Ok(new { resolved, busyPorts = ports.Where(p => !Own(remote, p) && !RemoteAccess.PortFree(p)) });
-        });
+        }).RequireRateLimiting("login");
 
         api.MapPost("", async (HttpContext http, HakDbContext db, AuditService audit, RemoteAccess remote, IConfiguration config, IClock clock, IHostApplicationLifetime life, RemoteAccessInput r) =>
         {

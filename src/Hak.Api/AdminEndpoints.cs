@@ -56,7 +56,7 @@ public static class AdminEndpoints
         app.MapGet("/api/me/totp", async (HttpContext http, Hak.Application.Security.TwoFactorService t) => Results.Ok(await t.InfoAsync((await http.AuthAsync()).User.Id)));
         app.MapPost("/api/me/totp/begin", async (HttpContext http, TotpRequest r, Hak.Application.Security.TwoFactorService t) => Results.Ok(await t.BeginAsync((await http.AuthAsync()).User.Id, r.Password ?? "", http.ClientSource())));
         app.MapPost("/api/me/totp/confirm", async (HttpContext http, TotpRequest r, Hak.Application.Security.TwoFactorService t) => { var (u, s) = await http.AuthAsync(); return Results.Ok(new { recovery = await t.ConfirmAsync(u.Id, s.Id, r.Code ?? "") }); });
-        app.MapPost("/api/me/totp/disable", async (HttpContext http, TotpRequest r, Hak.Application.Security.TwoFactorService t) => { await t.DisableAsync((await http.AuthAsync()).User.Id, r.Password ?? "", r.Code ?? "", http.ClientSource()); return Results.NoContent(); });
+        app.MapPost("/api/me/totp/disable", async (HttpContext http, TotpRequest r, Hak.Application.Security.TwoFactorService t) => { var (u, s) = await http.AuthAsync(); await t.DisableAsync(u.Id, s.Id, r.Password ?? "", r.Code ?? "", http.ClientSource()); return Results.NoContent(); });
         admin.MapPost("/users/{id:guid}/totp-reset", async (HttpContext http, Guid id, Hak.Application.Security.TwoFactorService t) => { await t.ResetAsync((await http.AuthAsync()).User.Id, id); return Results.NoContent(); });
         admin.MapPost("/access-mode/totp", async (HttpContext http, TotpPolicyRequest r, Hak.Application.Security.TwoFactorService t, Hak.Api.Remote.RemoteAccess remote) =>
         {

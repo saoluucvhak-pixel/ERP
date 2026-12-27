@@ -15,6 +15,7 @@ test('Laptop: mười ba phân hệ, hàng tab mọi phân hệ nằm trên mộ
   // Ngày bận: mọi màn có số việc chờ đều mang số hai chữ số.
   const busy = [...['orders', 'services', 'trade'].flatMap(s => ['Sales', 'Purchase'].map(kind => ({ screen: s, kind }))), ...['revenue', 'procurement', 'stock', 'payroll', 'cash', 'bank', 'assets', 'tools', 'prepaid', 'assetcycle', 'production', 'loans', 'vouchers'].map(screen => ({ screen }))]
   await page.route(u => u.pathname.endsWith('/cycles/home/work-queue'), r => r.fulfill({ json: busy.map(b => ({ kind: null, ...b, count: 12, hint: 'thử' })) }))
+  await page.evaluate(() => window.dispatchEvent(new Event('hak-written')))   // chuyển phân hệ không tải lại số việc chờ; ghi xong thì có
   const labels = ['Tổng quan', 'Quỹ & Ngân hàng', 'Mua hàng', 'Bán hàng', 'Kho', 'Sản xuất', 'Tài sản, CCDC', 'Tiền lương', 'Thuế', 'Tổng hợp & Tài chính', 'Bảng dữ liệu', 'Danh mục', 'Thiết lập & Quản trị']
   const shown = await page.locator('.sidebar > button:has(.nav-icon)').evaluateAll(els => els.map(e => e.childNodes[1].textContent))
   assert.deepEqual(shown, labels)

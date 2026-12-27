@@ -1,6 +1,6 @@
 name: ci
 on:
-  push:
+  push: { branches: [main] }   # nhánh làm việc đã chạy qua pull_request; để trống thì mỗi lần đẩy chạy hai lượt
   pull_request:
 permissions:
   contents: read

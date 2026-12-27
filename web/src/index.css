@@ -87,6 +87,8 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-si
 }
 
 /* ---------- Printing ---------- */
+.update-banner { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 80; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 32px); padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); box-shadow: 0 4px 16px rgb(0 0 0 / 20%); }
+@media print { .update-banner { display: none; } }
 .print-wait { position: fixed; right: 16px; bottom: 16px; z-index: 200; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel, #fff); color: var(--text, inherit); box-shadow: 0 4px 16px rgb(0 0 0 / 20%); }
 @media print {
   :root { color-scheme: light; }
