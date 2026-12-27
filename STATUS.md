@@ -6,6 +6,12 @@
 
 Chi tiết: `docs/audit/2026-12-27-connection-and-windows-service.md`.
 
+## Tám mẫu sổ chi tiết S35, S36, S37, S51, S52, S61, S62, S63 — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — màn Sổ chi tiết theo mẫu ở Tổng hợp & Tài chính: xem, in, xuất Excel; khai công trình và phân loại chi phí xây dựng; theo dõi thuế GTGT được hoàn, miễn giảm. Phụ lục III đã đủ mẫu sổ, còn mẫu chứng từ Phụ lục I. Migration `Phase51DetailBooks` (SQLite và PostgreSQL), không quyền mới.
+
+Chi tiết: `docs/audit/2026-12-27-detail-book-forms.md`.
+
 ## Truy cập từ xa: mã xác thực lần hai, HTTPS, mở ra internet — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — Quản trị → Truy cập từ xa: chỉ máy này, mạng nội bộ hoặc internet; chứng chỉ tự mua hoặc Let's Encrypt tự gia hạn, cho tên miền và IP tĩnh; bắt buộc mã xác thực khi mở ra internet. Chưa thử với IP tĩnh và router thật.
