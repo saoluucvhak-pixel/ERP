@@ -24,6 +24,21 @@ export function searchItems<T extends SearchItem>(items: T[], query: string, sho
   return { hits: found.slice(0, shown), more: Math.max(0, found.length - shown) }
 }
 
+/**
+ * Các dòng của danh sách đang mở. Chưa gõ gì thì mục đang chọn luôn có mặt, đứng đầu khi nó nằm ngoài phần hiện được:
+ * dòng sáng phải là mục đó, nếu không thì mở ô rồi bấm Tab sẽ nhận dòng trống và xóa mất lựa chọn.
+ */
+export function openRows<T extends SearchItem>(items: T[], query: string, value: string, shown = SHOWN): { hits: T[]; more: number } {
+  const found = searchItems(items, query, shown), chosen = query.trim() ? undefined : items.find(i => i.id === value)
+  return !chosen || found.hits.includes(chosen) ? found : { hits: [chosen, ...found.hits], more: found.more - 1 }
+}
+
+/**
+ * Dòng sáng khi vừa mở danh sách: mục đang chọn. -1 khi mục đó không có trong danh sách (dữ liệu còn đang tải, hoặc đã bị lọc):
+ * không sáng dòng nào, để Tab hay Enter không nhận nhầm dòng trống và xóa mất lựa chọn.
+ */
+export const startRow = (rows: readonly { id: string }[], value: string): number => rows.findIndex(r => r.id === value)
+
 /** Mục chắc chắn là ý người gõ: đúng mã, hoặc là kết quả duy nhất. null khi còn phải chọn. */
 export function settled<T extends SearchItem>(items: T[], query: string): T | null {
   const q = fold(query).trim()
