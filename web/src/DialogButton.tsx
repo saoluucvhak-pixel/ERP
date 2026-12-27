@@ -1,6 +1,8 @@
 import { useEffect, useEffectEvent, useState, type ComponentType } from 'react'
 import { loadPart } from './loadpart'
 import { navStore } from './nav'
+// TwoFactor đã nằm trong gói chính (App.tsx và Admin.tsx nhập tĩnh cho luồng bắt buộc mã xác thực), nên nạp động ở đây không tách được gói nào.
+import { TwoFactorDialog } from './TwoFactor'
 
 type Dialog = ComponentType<{ onClose: () => void }>
 
@@ -26,7 +28,7 @@ function DialogButton({ label, className, load, fromSearch }: { label: string; c
 const appearance = () => import('./Appearance').then(m => m.AppearanceDialog)
 const printPrefs = () => import('./PrintPrefs').then(m => m.PrintPrefs)
 const password = () => import('./OwnPassword').then(m => m.OwnPassword)
-const totp = () => import('./TwoFactor').then(m => m.TwoFactorDialog)
+const totp = () => Promise.resolve(TwoFactorDialog)
 export const AppearanceButton = ({ className }: { className?: string }) => <DialogButton label="Giao diện" className={className} load={appearance} />
 export const PrintPrefsButton = () => <DialogButton label="Tùy chọn in" load={printPrefs} />
 export const PasswordButton = () => <DialogButton label="Đổi mật khẩu của tôi" fromSearch="password" load={password} />
