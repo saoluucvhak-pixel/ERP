@@ -1,10 +1,10 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
-## Ô tìm tài khoản, đối tượng — 27/12/2026
+## Đọc XML tờ khai đối chiếu với tệp HTKK thật — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — chọn tài khoản, khách hàng, nhà cung cấp bằng cách gõ mã hoặc tên không dấu. Chỉ đổi giao diện, không migration, không đổi API. Bố cục phân hệ và hàng tab theo đợt sắp xếp phân hệ bên dưới.
+Đã kiểm bằng bảy tệp thật: 01/GTGT (TT89), 05/KK, 05/QTT kèm 05-1, 03/TNDN kèm 03-1A và 03-2 (TT80). Sửa phiên bản tờ khai, `[C7]`, `[E]`, `[G]`, `[I]`, phụ lục chuyển lỗ, bảng kê một người. Còn `AWAITING_REAL_DATA_VALIDATION`: 05-2, 05-3, 03-3A, 03-8, 05/KK và quyết toán năm theo TT89. 909/909 tích hợp trên SQLite, 174/174 domain; không đổi giao diện, cơ sở dữ liệu. Chưa chạy lại PostgreSQL ở máy thử.
 
-Chi tiết: `docs/audit/2026-12-27-selects-and-layout.md`.
+Chi tiết: `docs/audit/2026-12-27-htkk-xml.md`.
 
 ## Đối chiếu dữ liệu liên phân hệ — 27/12/2026
 
@@ -23,6 +23,12 @@ Chi tiết: `docs/audit/2026-12-27-selects-and-layout.md`.
 `AWAITING_REAL_DATA_VALIDATION` — Sổ thu tiền, chi tiền, mua hàng, bán hàng trên màn hình, bản in, Excel. Trả hàng mua và đảo hóa đơn về đúng sổ của chứng từ gốc. Không migration, không quyền mới. 906/906 tích hợp trên SQLite và 160/160 E2E chạy trước khi đổi cách ghi phí ở sổ thu, chi; sau khi đổi chạy lại 176/176 domain, 321/321 frontend, lint 0, các ca của sổ trên SQLite, PostgreSQL và trình duyệt. Sau khi hòa `main` có PR 148 (ô tìm mở đúng sổ theo mẫu): 335/335 frontend, lint 0, các ca E2E liên quan đạt. Bộ đầy đủ của bản cuối do GitHub chạy.
 
 Chi tiết: `docs/audit/2026-12-27-special-journal-forms.md`.
+
+## Ô tìm tài khoản, đối tượng — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chọn tài khoản, khách hàng, nhà cung cấp bằng cách gõ mã hoặc tên không dấu. Chỉ đổi giao diện, không migration, không đổi API. Bố cục phân hệ và hàng tab theo đợt sắp xếp phân hệ bên dưới.
+
+Chi tiết: `docs/audit/2026-12-27-selects-and-layout.md`.
 
 ## Ô tìm chức năng Ctrl+K — 27/12/2026
 
