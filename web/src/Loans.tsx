@@ -35,7 +35,7 @@ export function LoansView() {
   const rows = loanRows ?? []
   const lf = useListFilter('loans', rows, {
     text: r => `${r.code} ${r.description} ${r.lenderCode} ${partners.find(p => p.code === r.lenderCode)?.name ?? ''} ${r.accountCode} ${r.currency ?? 'VND'}`,
-    amount: r => Number(r.outstanding), date: r => r.maturityDate,
+    amount: r => r.outstanding, date: r => r.maturityDate,
     selects: { status: (r, v) => r.status === v, currency: (r, v) => (r.currency ?? 'VND') === v }, chips: { near: r => r.status === 'Active' && r.dueWithin12Months },
   })
   const [runs, setRuns] = useState<Run[]>([])

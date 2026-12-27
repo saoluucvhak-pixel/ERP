@@ -61,7 +61,7 @@ function Adjustments({ policy }: { policy: boolean }) {
     setItems(await get<Item[]>('/items'))
   }), [run])
   useEffect(() => { load() }, [load])
-  const shown = useMemo(() => rows.filter(r => (!f.chip || r.status === f.chip) && matchesQuery(`${r.number} ${r.invoiceNumber} ${r.partnerCode} ${r.partnerName} ${r.reason}`, Number(r.kind === 'Return' ? r.totalQuantity : r.totalAmount), f.q)), [rows, f])
+  const shown = useMemo(() => rows.filter(r => (!f.chip || r.status === f.chip) && matchesQuery(`${r.number} ${r.invoiceNumber} ${r.partnerCode} ${r.partnerName} ${r.reason}`, r.kind === 'Return' ? r.totalQuantity : r.totalAmount, f.q)), [rows, f])
   const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load() })
   const inv = form ? invs.find(i => i.id === form.invoiceId) : undefined
   const code = (id: string) => items.find(i => i.id === id)?.code ?? ''
@@ -126,7 +126,7 @@ function WriteOffs() {
   const dirty = useOpenGuard(form && [form.partnerId, form.amt, form.prov, form.reason, form.basis], form ? 'new' : null)
   const load = useCallback(() => run(async () => setRows(await get<WoRow[]>('/sales-approvals/write-offs'))), [run])
   useEffect(() => { load() }, [load])
-  const shown = rows.filter(r => (!f.chip || (f.chip === 'done' ? r.done : r.status === f.chip)) && matchesQuery(`${r.number} ${r.partnerCode} ${r.partnerName} ${r.reason} ${r.basis}`, Number(r.total), f.q))
+  const shown = rows.filter(r => (!f.chip || (f.chip === 'done' ? r.done : r.status === f.chip)) && matchesQuery(`${r.number} ${r.partnerCode} ${r.partnerName} ${r.reason} ${r.basis}`, r.total, f.q))
   const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load() })
   // Đổi khách thì bỏ ngay danh sách của khách cũ; phản hồi về muộn của khách cũ không được ghép vào khách mới.
   const pick = useCallback((partnerId: string, lineIds: string[] = []) => {

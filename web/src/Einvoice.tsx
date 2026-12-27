@@ -36,7 +36,7 @@ export function EInvoiceView() {
   const [docs, setDocs] = useState<Doc[]>([])
   const [notices, setNotices] = useState<Notice[]>([])
   const lf = useListFilter('einvoices', docs, {
-    text: d => `${d.series ?? ''}/${d.number ?? ''} ${d.invoiceNumber ?? ''} ${d.partnerName ?? ''} ${d.taxAuthorityCode ?? ''} ${d.relatedNumber ?? ''} ${d.reason ?? ''}`, amount: d => d.total == null ? null : Number(d.total), date: d => d.issueDate,
+    text: d => `${d.series ?? ''}/${d.number ?? ''} ${d.invoiceNumber ?? ''} ${d.partnerName ?? ''} ${d.taxAuthorityCode ?? ''} ${d.relatedNumber ?? ''} ${d.reason ?? ''}`, amount: d => d.total, date: d => d.issueDate,
     selects: { status: (d, v) => d.status === v, relation: (d, v) => d.relation === v },
   })
   const nl = useListFilter('einvoice-notices', notices, {

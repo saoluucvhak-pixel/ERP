@@ -293,7 +293,11 @@ export function rank(i: SearchItem, query: string): number | null {
   const q = plain(query)
   if (!q) return null
   const label = plain(i.label), keys = i.keywords.map(plain), all = [label, ...keys, plain(moduleLabel(i))].join(' ')
-  if (!matchesQuery([i.label, ...i.keywords, moduleLabel(i), all].join(' '), null, query) && !matchesQuery(all, null, q)) return null
+  // Cụm trong ngoặc kép giữ thứ tự và phải nằm gọn trong một tên hoặc một từ khóa: "thu phiếu" không ra Phiếu thu.
+  const phrases = [...query.matchAll(/"([^"]+)"/g)].map(m => plain(m[1])).filter(Boolean)
+  if (phrases.length) {
+    if (!phrases.every(p => [label, ...keys].some(f => ` ${f} `.includes(` ${p} `)))) return null
+  } else if (!matchesQuery([i.label, ...i.keywords, moduleLabel(i), all].join(' '), null, query) && !matchesQuery(all, null, q)) return null
   const starts = (text: string) => ` ${text}`.includes(` ${q}`), words = q.split(' '), eachIn = (text: string) => words.every(w => ` ${text}`.includes(` ${w}`))
   if (label === q) return 0
   if (keys.includes(q)) return 1

@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Hak.Domain.Common;
 
 namespace Hak.Domain.Tests;
@@ -41,5 +44,53 @@ public class ListSearchTests
         Assert.True(Hit("=1.100.000", 1_000_000, 1_100_000));
         Assert.False(Hit(">1.050.000 <1.060.000", 1_000_000, 1_100_000));
         Assert.False(ListSearch.Parse(">1").Matches("PN1", ["x"]));   // danh sách không có số tiền
+    }
+
+    private sealed record ParseCase(string Q, List<List<string>>? Amounts);
+    private sealed record MatchCase(string Q, string Text, string? Amount, bool Expect);
+    private sealed record Shared(List<ParseCase> Parse, List<MatchCase> Match);
+    private static string Folder([CallerFilePath] string path = "") => Path.GetDirectoryName(Path.GetDirectoryName(path))!;
+    private static Shared Cases() => JsonSerializer.Deserialize<Shared>(File.ReadAllText(Path.Combine(Folder(), "search-cases.json")), JsonSerializerOptions.Web)!;
+
+    /// <summary>Bộ ca dùng chung với web/src/filter.test.ts: hai bên đọc một truy vấn ra cùng điều kiện số tiền, cùng báo lỗi.</summary>
+    [Fact]
+    public void SharedCases_Parse()
+    {
+        var cases = Cases().Parse;
+        Assert.True(cases.Count >= 30);
+        foreach (var c in cases)
+        {
+            var s = ListSearch.Parse(c.Q);
+            if (c.Amounts is null) { Assert.True(s.Errors.Count > 0 && s.Amounts.Count == 0, $"{c.Q} phải báo lỗi"); continue; }
+            Assert.True(s.Errors.Count == 0, $"{c.Q}: {string.Join(" ", s.Errors)}");
+            Assert.Equal(c.Amounts.Count, s.Amounts.Count);
+            for (var i = 0; i < c.Amounts.Count; i++)
+            {
+                Assert.Equal(c.Amounts[i][0], s.Amounts[i].Op);
+                Assert.True(decimal.Parse(c.Amounts[i][1], CultureInfo.InvariantCulture) == s.Amounts[i].Value, $"{c.Q}: {s.Amounts[i].Value}, cần {c.Amounts[i][1]}");
+            }
+        }
+    }
+
+    [Fact]
+    public void SharedCases_Match()
+    {
+        foreach (var c in Cases().Match)
+        {
+            var s = ListSearch.Parse(c.Q);
+            var hit = s.Errors.Count == 0 && (c.Amount is null ? s.Matches("", [c.Text]) : s.Matches("", [c.Text], decimal.Parse(c.Amount, CultureInfo.InvariantCulture)));
+            Assert.True(c.Expect == hit, $"{c.Q} trên \"{c.Text}\": {hit}, cần {c.Expect}");
+        }
+    }
+
+    [Fact]
+    public void InvalidAmount_IsReported_NotTurnedIntoAWord()
+    {
+        var s = ListSearch.Parse("kh >5abc");
+        Assert.Equal(new[] { "kh" }, s.Words);
+        Assert.Contains("không rõ", Assert.Single(s.Errors));
+        var ex = Assert.Throws<DomainException>(() => s.ThrowIfInvalid());
+        Assert.Equal(ErrorCodes.ValidationFailed, ex.Code);
+        Assert.Empty(ListSearch.Parse("=1000000000000").ThrowIfInvalid().Errors);   // 1.000 tỷ là số tiền hợp lệ
     }
 }

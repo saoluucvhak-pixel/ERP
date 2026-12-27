@@ -12,7 +12,7 @@ import { useFresh } from './fresh'
 import { SmartFilter } from './SmartFilter'
 import { inRange } from './filter'
 import { useFilterState } from './filterstate'
-import { matchesQuery, toNumber } from './filter'
+import { matchesQuery } from './filter'
 import { RepairButtons } from './AssetPrint'
 import { QtyInput } from './QtyInput'
 
@@ -76,7 +76,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
     && matchesQuery(`${r.number} ${r.assetCode} ${r.assetName} ${r.description} ${r.workOrderNumber ?? ''}`, null, fr.q))
   const woChips: Record<string, (r: Repair) => boolean> = { pending: r => r.status === 'PendingApproval', doing: r => r.status === 'InProgress', testing: r => r.status === 'Testing', preventive: r => r.type === 'Preventive' }
   const shownWos = wos.filter(r => inRange(fw, r.reportedDate) && (!fw.sel.status || r.status === fw.sel.status) && (!fw.chip || woChips[fw.chip]?.(r))
-    && matchesQuery(`${r.number} ${r.assetCode} ${r.assetName} ${r.description} ${r.assignedTech ?? ''} ${r.vendor ?? ''}`, toNumber(r.estimatedTotal), fw.q))
+    && matchesQuery(`${r.number} ${r.assetCode} ${r.assetName} ${r.description} ${r.assignedTech ?? ''} ${r.vendor ?? ''}`, r.estimatedTotal, fw.q))
   const money = (t: string) => (t.trim() ? parseMoney(t) : '0')
 
   const savePlan = () => {

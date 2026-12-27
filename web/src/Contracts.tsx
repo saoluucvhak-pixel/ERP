@@ -22,7 +22,7 @@ import { formatDate, formatMoney, parseMoney, parseSignedMoney, today } from './
 import { SmartFilter } from './SmartFilter'
 import { overlaps } from './filter'
 import { useFilterState } from './filterstate'
-import { matchesQuery, toNumber } from './filter'
+import { matchesQuery } from './filter'
 import { notPreparer } from './approval'
 import { QtyInput } from './QtyInput'
 
@@ -122,7 +122,7 @@ export function ContractsView() {
     expiring: r => r.status === 'Active' && !r.expired && r.daysToExpire <= 60, expired: r => r.expired, nearLimit: r => r.status === 'Active' && Number(r.percentDone ?? 0) >= 90, pending: r => r.status === 'PendingApproval' }
   // Số trên nút lọc nhanh đếm trong các dòng đang thỏa điều kiện khác, nên bấm vào là thấy đúng bấy nhiêu dòng.
   const others = rows.filter(r => overlaps(f, r.effectiveDate, r.expirationDate) && (!f.sel.status || (f.sel.status === 'Expired' ? r.expired : r.status === f.sel.status && !r.expired))
-    && matchesQuery(`${r.code} ${r.name} ${r.partnerCode} ${r.partnerName}`, toNumber(r.totalAmount), f.q)
+    && matchesQuery(`${r.code} ${r.name} ${r.partnerCode} ${r.partnerName}`, r.totalAmount, f.q)
     && (!f.sel.group || partnerGroups.inGroup(r.partnerId, f.sel.group)))
   const shownRows = others.filter(r => !f.chip || chipTests[f.chip]?.(r))
 

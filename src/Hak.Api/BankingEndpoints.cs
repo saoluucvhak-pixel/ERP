@@ -47,7 +47,7 @@ public static class BankingEndpoints
             if (bankAccountId is not null) q = q.Where(p => p.BankAccountId == bankAccountId);
             if (partnerGroupId is { } pg) { var of = await Hak.Application.Setup.GroupScope.EntitiesAsync(db, ctx.CompanyId, Hak.Domain.Catalog.GroupDomain.Partner, pg); q = q.Where(p => of.Contains(p.PartnerId)); }
             var s = Math.Max(0, skip ?? 0); var t = Math.Clamp(take ?? 200, 1, 500);
-            var find = ListSearch.Parse(text);
+            var find = ListSearch.Parse(text).ThrowIfInvalid();
             if (!find.IsEmpty)
             {
                 var partners = await ListPages.PartnersAsync(db, ctx.CompanyId);

@@ -4,8 +4,8 @@ import { inRange, matchesQuery } from './filter.ts'
 export interface ListRules<T> {
   /** Chữ để tìm của một dòng. */
   text: (row: T) => string
-  /** Số tiền của dòng, để gõ >500tr. */
-  amount?: (row: T) => number | null
+  /** Số tiền của dòng, để gõ >500tr: chuỗi thập phân máy chủ trả về, không đổi qua Number. */
+  amount?: (row: T) => string | number | null
   /** Ngày để lọc theo khoảng ngày. */
   date?: (row: T) => string | null | undefined
   /** Ô chọn: khóa → dòng có khớp giá trị đã chọn không. */

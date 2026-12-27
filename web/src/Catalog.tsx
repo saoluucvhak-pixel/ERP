@@ -29,7 +29,7 @@ export function CatalogView() {
     creditLimit: p.creditLimit ? formatMoney(p.creditLimit) : '', terms: p.paymentTermsDays == null ? '' : String(p.paymentTermsDays), discPct: p.paymentDiscountPercent ? formatMoney(p.paymentDiscountPercent) : '', discDays: p.paymentDiscountDays == null ? '' : String(p.paymentDiscountDays), discOpts: p.paymentDiscountOptions ?? '' }
   const set = (p: Partner, patch: Partial<ReturnType<typeof val>>) => setEdit(s => ({ ...s, [p.id]: { ...val(p), ...patch } }))
   const chipOf = (p: Partner, k: string) => k === 'customer' ? !!p.isCustomer : k === 'supplier' ? !!p.isSupplier : k === 'inactive' ? !p.isActive : k === 'nocode' ? !p.taxCode : true
-  const shown = list.filter(p => (!fs.chip || chipOf(p, fs.chip)) && (!fs.sel.group || groups.inGroup(p.id, fs.sel.group)) && matchesQuery(`${p.code} ${p.name} ${p.taxCode ?? ''} ${p.address ?? ''} ${p.phone ?? ''} ${p.email ?? ''}`, p.creditLimit ? Number(p.creditLimit) : null, fs.q))
+  const shown = list.filter(p => (!fs.chip || chipOf(p, fs.chip)) && (!fs.sel.group || groups.inGroup(p.id, fs.sel.group)) && matchesQuery(`${p.code} ${p.name} ${p.taxCode ?? ''} ${p.address ?? ''} ${p.phone ?? ''} ${p.email ?? ''}`, p.creditLimit || null, fs.q))
 
   return (
     <>

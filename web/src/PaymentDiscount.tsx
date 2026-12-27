@@ -42,7 +42,7 @@ export function PaymentDiscountView() {
   const [soloPartner, soloDate] = [solo?.partner ?? '', solo?.date ?? '']
   useEffect(() => { if (soloPartner && soloDate) run(() => fetchOpen(() => get<OpenRow[]>(`/payment-discounts/open-items?kind=${kind}&partnerId=${soloPartner}&asOf=${soloDate}`))) }, [run, fetchOpen, kind, soloPartner, soloDate])
   const soloItem = openReady ? openItems?.find(o => o.journalLineId === solo?.item) : undefined
-  const shown = rows.filter(r => (!f.chip || (f.chip === 'open' ? !r.expired : f.chip === 'soon' ? !r.expired && r.daysLeft <= 3 : r.expired)) && matchesQuery(`${r.invoiceNumber} ${r.invoiceSeries}/${r.invoiceNo} ${r.partnerCode} ${r.partnerName}`, Number(r.open), f.q))
+  const shown = rows.filter(r => (!f.chip || (f.chip === 'open' ? !r.expired : f.chip === 'soon' ? !r.expired && r.daysLeft <= 3 : r.expired)) && matchesQuery(`${r.invoiceNumber} ${r.invoiceSeries}/${r.invoiceNo} ${r.partnerCode} ${r.partnerName}`, r.open, f.q))
   const purchase = kind === 'Purchase'
   // Hóa đơn đã chọn nhưng không còn trong danh sách của ngày đang xem (hết mở, đã có chứng từ): nêu rõ và bắt chọn lại, không gửi ID ẩn.
   const valid = rows.filter(r => picked.some(p => p.id === r.invoiceId) && !r.voucherNumber)
