@@ -27,8 +27,8 @@ public sealed record UpcomingRepayment(Guid LoanId, string LoanCode, DateOnly Du
 
 /// <summary>
 /// Lịch trả nợ gốc và lãi của khế ước (tài liệu thiết kế chu trình tài chính, bảng debt_schedules): kế toán nhập hoặc sinh lịch trả gốc đều, sửa được (có nhật ký kiểm toán).
-/// Không ghi Nhật ký. Trạng thái suy ra từ số gốc đã trả (các dòng nợ đã ghi sổ gắn với khế ước) phân bổ theo thứ tự ngày đến hạn: Đã trả, Chờ trả, Quá hạn.
-/// Lãi kỳ được coi là đã trả cùng kỳ gốc; lãi thực tế vẫn do trích lãi hằng kỳ ghi sổ.
+/// Không ghi Nhật ký. Trạng thái suy ra từ số gốc đã trả đến ngày xem (các dòng nợ đã ghi sổ gắn với khế ước, trừ phần bị đảo) phân bổ theo thứ tự ngày đến hạn: Đã trả, Chờ trả, Quá hạn.
+/// Lãi kỳ có gốc được coi là đã trả cùng kỳ gốc; kỳ chỉ trả lãi xét theo tiền đã trả lãi cho bên cho vay. Lãi thực tế vẫn do trích lãi hằng kỳ ghi sổ.
 /// </summary>
 public sealed class LoanScheduleService(HakDbContext db, AuditService audit, IClock clock)
 {
@@ -115,21 +115,54 @@ public sealed class LoanScheduleService(HakDbContext db, AuditService audit, ICl
     private async Task<IReadOnlyList<ScheduleRow>> ListCoreAsync(LoanContract loan, DateOnly asOf)
     {
         var items = await db.LoanScheduleItems.AsNoTracking().Where(s => s.LoanId == loan.Id).OrderBy(s => s.DueDate).ToListAsync();
-        var repaid = await (from k in db.LoanLinks join l in db.JournalLines on k.JournalLineId equals l.Id
-                            join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id
-                            where k.LoanId == loan.Id && v.Status == VoucherStatus.Posted && l.Side == Side.Debit select new { l.Amount, l.ForeignAmount }).ToListAsync();
+        // Gốc đã trả đến ngày xem: dòng trả nợ đã gắn, trừ phần bị đảo đến ngày đó (chung cách tính với dư nợ khế ước, LoanService.MovesAsync).
         // Lịch của khế ước ngoại tệ tính bằng nguyên tệ nên so với số nguyên tệ đã trả, không so với số quy đổi.
-        var left = repaid.Sum(r => loan.Currency is null ? r.Amount : r.ForeignAmount ?? 0);   // gốc đã trả, phân bổ dần cho các kỳ theo thứ tự đến hạn
+        var moves = await LoanService.MovesAsync(db, [loan.Id], asOf);
+        var left = -moves.Where(m => !m.Drawdown).Sum(m => loan.Currency is null ? m.Amount : m.Foreign ?? 0);   // phân bổ dần cho các kỳ theo thứ tự đến hạn
+        var interestPaid = await InterestCoveredAsync(loan, asOf);
         var rows = new List<ScheduleRow>();
         foreach (var s in items)
         {
-            var paid = Math.Min(left, s.PrincipalDue); left -= paid;
+            var paid = Math.Min(Math.Max(left, 0), s.PrincipalDue); left -= paid;
             var open = s.PrincipalDue - paid;
-            // Kỳ chỉ trả lãi (gốc 0) chưa theo dõi được thanh toán lãi nên chỉ có Chờ trả / Quá hạn.
-            var status = s.PrincipalDue > 0 && open == 0 ? ScheduleStatus.Paid : s.DueDate < asOf ? ScheduleStatus.Overdue : ScheduleStatus.Pending;
+            // Kỳ có gốc: đã trả khi trả đủ gốc (lãi coi như trả cùng gốc). Kỳ chỉ trả lãi (ân hạn gốc): đã trả khi tiền trả lãi cho bên cho vay đã phủ đến kỳ đó.
+            var settled = s.PrincipalDue > 0 ? open == 0 : interestPaid.Contains(s.Id);
+            var status = settled ? ScheduleStatus.Paid : s.DueDate < asOf ? ScheduleStatus.Overdue : ScheduleStatus.Pending;
             rows.Add(new ScheduleRow(s.Id, s.DueDate, s.PrincipalDue, s.InterestDue, open, status, s.Note));
         }
         return rows;
+    }
+
+    /// <summary>
+    /// Các kỳ đã được phủ tiền lãi: số đã trả lãi (dòng Nợ TK lãi vay phải trả của bên cho vay, cùng loại tiền, đã ghi sổ đến ngày xem, trừ phần bị đảo đến ngày đó)
+    /// chia dần cho tiền lãi của các kỳ theo thứ tự đến hạn. Các khế ước cùng bên cho vay, cùng TK lãi phải trả và loại tiền dùng chung một số đã trả nên xếp chung một hàng.
+    /// </summary>
+    private async Task<HashSet<Guid>> InterestCoveredAsync(LoanContract loan, DateOnly asOf)
+    {
+        var siblings = await db.LoanContracts.AsNoTracking()
+            .Where(l => l.CompanyId == loan.CompanyId && l.LenderId == loan.LenderId && l.AccruedInterestAccountId == loan.AccruedInterestAccountId && l.Currency == loan.Currency && l.Status != LoanStatus.Cancelled)
+            .Select(l => new { l.Id, l.Code }).ToListAsync();
+        var codes = siblings.ToDictionary(l => l.Id, l => l.Code);
+        var ids = codes.Keys.ToList();
+        var schedule = (await db.LoanScheduleItems.AsNoTracking().Where(s => ids.Contains(s.LoanId) && s.InterestDue > 0).Select(s => new { s.Id, s.LoanId, s.DueDate, s.InterestDue }).ToListAsync())
+            .OrderBy(s => s.DueDate).ThenBy(s => codes[s.LoanId], StringComparer.Ordinal).ToList();
+        var covered = new HashSet<Guid>();
+        if (schedule.Count == 0) return covered;
+        var paid = await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id
+                          where l.CompanyId == loan.CompanyId && l.AccountId == loan.AccruedInterestAccountId && l.PartnerId == loan.LenderId && l.ForeignCurrency == loan.Currency
+                                && l.Side == Side.Debit && l.PostingDate <= asOf && v.ReversesVoucherId == null && (v.Status == VoucherStatus.Posted || v.Status == VoucherStatus.Reversed)
+                          select new { v.Id, l.Amount, l.ForeignAmount }).ToListAsync();
+        var vouchers = paid.Select(p => (Guid?)p.Id).Distinct().ToList();
+        var reversedBy = (await (from r in db.Vouchers join re in db.JournalEntries on r.Id equals re.VoucherId
+                                 where vouchers.Contains(r.ReversesVoucherId) && re.PostingDate <= asOf select r.ReversesVoucherId).ToListAsync()).ToHashSet();
+        var left = paid.Where(p => !reversedBy.Contains(p.Id)).Sum(p => loan.Currency is null ? p.Amount : p.ForeignAmount ?? 0);
+        foreach (var s in schedule)
+        {
+            if (left < s.InterestDue) break;
+            left -= s.InterestDue;
+            covered.Add(s.Id);
+        }
+        return covered;
     }
 
     private async Task<LoanContract> LoadAsync(SessionContext ctx, Guid loanId)

@@ -26,6 +26,15 @@ public static class MoneyMath
         return Round(foreignAmount * rate, functionalDecimals, mode);
     }
 
+    /// <summary>
+    /// Dòng ngoại tệ hợp lệ khi số quy đổi bằng nguyên tệ × tỷ giá đã làm tròn, hoặc tỷ giá chính là thương số quy đổi ÷ nguyên tệ làm tròn 6 chữ số. Trường hợp sau chỉ cần cho
+    /// số nguyên tệ rất lớn (từ khoảng 1 triệu đơn vị với tiền hạch toán không có số lẻ): bước nhỏ nhất của tỷ giá khi đó làm số quy đổi nhảy hơn 1 đồng, nên giá trị ghi sổ
+    /// bình quân của khoản đó không có tỷ giá 6 chữ số nào nhân ra đúng. Tỷ giá vẫn do số quy đổi quyết định, không chọn tùy ý được; chênh lệch tối đa nửa bước tỷ giá × nguyên tệ.
+    /// </summary>
+    public static bool ConvertsTo(decimal foreignAmount, decimal rate, decimal amount, int functionalDecimals)
+        => Convert(foreignAmount, rate, functionalDecimals) == amount
+           || (foreignAmount > 0 && amount > 0 && rate == Round(amount / foreignAmount, RateScale));
+
     /// <summary>Scaled integer used for SQLite storage. Throws rather than silently truncating.</summary>
     public static long ToStorage(decimal value)
     {
