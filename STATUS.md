@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Rà soát nhập liệu đợt 1: chống sai số liệu — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — sửa dự thảo hợp đồng lưu được trở lại và giữ đủ loại tiền, tỷ giá, ngày ký, tiền thuế, ghi chú dòng, % mốc; chặn hai người cùng sửa; đơn hàng có ô ngày giao dự kiến, loại tiền, chiết khấu, đơn kế thừa lấy loại tiền của hợp đồng, không giảm giá lần hai; danh mục loại tiền dùng chung; nút ghi nhận hóa đơn bán đã phát hành bên ngoài; nút kiểm tra bộ báo cáo; lối tắt Hợp đồng mua, bán. Không migration, không quyền mới, không đổi hạch toán. Giai đoạn 2, 3 của prompt rà soát chưa làm.
+
+Chi tiết: `docs/audit/2026-12-28-data-entry-review.md`.
+
 ## Sửa bảy nghiệp vụ ghi sổ theo Thông tư 99 và 133 — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — chiết khấu thương mại mua hàng chia tồn kho và giá vốn; hóa đơn ngoại tệ có ứng trước ghi hai tỷ giá; ứng trước ngoại tệ không đánh giá lại; lương và cổ tức ghi đủ bên Có 334, 332; vật tư sản xuất qua 621 và đánh giá lại ngoại tệ thẳng 515, 635 ở năm theo TT99; cảnh báo hàng đại lý mới ghi một vế. Chỉ áp dụng cho chứng từ lập mới. Migration `Phase55InvoiceAdvanceDifference`, không quyền mới.

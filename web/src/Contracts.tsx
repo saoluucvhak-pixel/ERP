@@ -25,6 +25,8 @@ import { useFilterState } from './filterstate'
 import { matchesQuery } from './filter'
 import { notPreparer } from './approval'
 import { QtyInput } from './QtyInput'
+import { blankContract, contractBody, contractFormOf, contractLineUsed as used, emptyContractLine as emptyLine, type ContractForm as FormState, type ContractLineDraft as LineDraft, type ContractMsDraft as MsDraft } from './contractform'
+import { useCurrencies } from './currencies'
 
 type Kind = 'Sales' | 'Purchase'
 type CStatus = 'Draft' | 'PendingApproval' | 'Active' | 'Completed' | 'Cancelled'
@@ -41,22 +43,18 @@ interface Variance { contractId: string; contractCode: string; itemCode: string;
 interface Sched { contractId: string; contractCode: string; kind: Kind; partnerName: string; milestoneId: string; name: string; dueDate: string; dueAmount: string; paidAmount: string; remaining: string; paymentStatus: string }
 interface Alert { contractId: string; contractCode: string; kind: string; message: string }
 interface ItemRef { id: string; code: string; name: string; unit: string; isService?: boolean }
-interface LineDraft { itemId: string; qty: string; price: string; discount: string; tax: string }
-const emptyLine = (): LineDraft => ({ itemId: '', qty: '', price: '', discount: '', tax: '' })
-const used = (l: LineDraft) => !!(l.itemId || l.qty.trim() || l.price.trim())
-interface MsDraft { name: string; amount: string; date: string }
 
 const STATUS_VI: Record<CStatus, string> = { Draft: 'Nháp', PendingApproval: 'Chờ duyệt', Active: 'Hiệu lực', Completed: 'Đã thanh lý', Cancelled: 'Đã hủy' }
 const CATEGORY_VI = { Quantity: 'Khung số lượng', Value: 'Khung giá trị', Standard: 'Tiêu chuẩn' } as const
 const ORDER_VI: Record<string, string> = { Draft: 'Nháp', Confirmed: 'Đã xác nhận', Closed: 'Đã đóng', Cancelled: 'Đã hủy' }
 const PAY_VI = { PENDING: 'Chưa đến hạn', PARTIAL: 'Đã trả một phần', PAID: 'Đã thanh toán', OVERDUE: 'Quá hạn' } as const
 
-interface FormState { id: string | null; name: string; category: Row['category']; partnerId: string; effective: string; expiration: string; terms: string; total: string; lines: LineDraft[]; ms: MsDraft[] }
-const blankForm = (): FormState => ({ id: null, name: '', category: 'Quantity', partnerId: '', effective: today(), expiration: '', terms: '', total: '', lines: [emptyLine()], ms: [] })
+const blankForm = (): FormState => blankContract(today())
 
 /** Quản lý hợp đồng mua bán (tệp phân tích quản lý hợp đồng): dự thảo → duyệt → hiệu lực → đơn kế thừa trừ lùi → phụ lục → thanh lý; mốc thanh toán; báo cáo, cảnh báo. */
 export function ContractsView() {
   const { partners } = useCatalog()
+  const currencies = useCurrencies()
   const [kind] = useState<Kind>(() => navStore.kind ?? 'Sales')   // chiều do phân hệ đang mở quyết định
   const [rows, setRows] = useState<Row[]>([])
   const [alerts, setAlerts] = useState<Alert[]>([])
@@ -94,20 +92,11 @@ export function ContractsView() {
 
   const save = () => {
     if (!form) return
-    if (!form.name.trim() || !form.partnerId || !form.expiration) { setError(new Error('Nhập đủ tên hợp đồng, đối tác và ngày hết hạn rồi lưu.')); return }
-    const noItem = form.lines.findIndex(l => !l.itemId && used(l)), noName = form.ms.findIndex(m => !m.name.trim() && m.amount.trim())
-    if (noItem >= 0) { setError(new Error(`Dòng ${noItem + 1} có số liệu nhưng chưa chọn vật tư.`)); return }
-    if (noName >= 0) { setError(new Error(`Mốc thanh toán ${noName + 1} có số tiền nhưng chưa có tên.`)); return }
-    const money = (t: string) => (t.trim() ? parseMoney(t) : '0')
-    const lines = form.lines.filter(l => l.itemId).map(l => ({ itemId: l.itemId, committedQty: parseMoney(l.qty), unitPrice: parseMoney(l.price), discountRate: money(l.discount), taxRate: money(l.tax) }))
-    const ms = form.ms.filter(m => m.name.trim()).map(m => ({ name: m.name, percentage: null, dueAmount: parseMoney(m.amount), dueDate: m.date }))
-    const total = form.category === 'Value' ? parseMoney(form.total) : null
-    if (lines.some(l => l.committedQty == null || l.unitPrice == null || l.discountRate == null || l.taxRate == null) || ms.some(m => m.dueAmount == null || !m.dueDate) || (form.category === 'Value' && total == null)) { setError(new Error('Có ô số hoặc ngày không hợp lệ.')); return }
-    const body = { kind, name: form.name, category: form.category, partnerId: form.partnerId, effectiveDate: form.effective, expirationDate: form.expiration, lines, paymentTerms: form.terms || null, totalAmount: total, milestones: ms }
-    act(form.id ? 'Đã lưu hợp đồng (phiên bản mới).' : 'Đã lập hợp đồng nháp.', async () => { if (form.id) await put(`/contracts/${form.id}`, body); else await post('/contracts', body); setForm(null) })
+    const r = contractBody(form, kind)
+    if ('error' in r) { setError(new Error(r.error)); return }
+    act(form.id ? 'Đã lưu hợp đồng (phiên bản mới).' : 'Đã lập hợp đồng nháp.', async () => { if (form.id) await put(`/contracts/${form.id}${form.version ? `?version=${form.version}` : ''}`, r.body); else await post('/contracts', r.body); setForm(null) })
   }
-  const edit = (v: View) => setForm({ id: v.header.id, name: v.header.name, category: v.header.category, partnerId: v.header.partnerId, effective: v.header.effectiveDate, expiration: v.header.expirationDate, terms: v.paymentTerms ?? '', total: v.header.category === 'Value' ? formatMoney(v.header.totalAmount) : '',
-    lines: v.lines.map(l => ({ itemId: l.itemId, qty: formatMoney(l.committedQty), price: formatMoney(l.unitPrice), discount: l.discountRate === '0' ? '' : formatMoney(l.discountRate), tax: l.taxRate === '0' ? '' : formatMoney(l.taxRate) })), ms: v.milestones.map(m => ({ name: m.name, amount: formatMoney(m.dueAmount), date: m.dueDate })) })
+  const edit = (v: View) => setForm(contractFormOf(v))
   const setLine = (i: number, p: Partial<LineDraft>) => form && setForm({ ...form, lines: form.lines.map((l, k) => k === i ? { ...l, ...p } : l) })
   const setMs = (i: number, p: Partial<MsDraft>) => form && setForm({ ...form, ms: form.ms.map((m, k) => k === i ? { ...m, ...p } : m) })
   const addLine = () => setForm(f => f && { ...f, lines: [...f.lines, emptyLine()] })
@@ -148,9 +137,14 @@ export function ContractsView() {
         <div className="form-row">
           <label>Tên hợp đồng<input aria-label="Tên hợp đồng" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} size={36} /></label>
           <label>{kind === 'Sales' ? 'Khách hàng' : 'Nhà cung cấp'}<PartnerSelect partners={mine} value={form.partnerId} onChange={v => setForm({ ...form, partnerId: v })} /></label>
-          <label>Loại<select aria-label="Loại hợp đồng" value={form.category} onChange={e => setForm({ ...form, category: e.target.value as Row['category'] })}>{(Object.keys(CATEGORY_VI) as (keyof typeof CATEGORY_VI)[]).map(k => <option key={k} value={k}>{CATEGORY_VI[k]}</option>)}</select></label>
+          <label>Loại<select aria-label="Loại hợp đồng" value={form.category} onChange={e => setForm({ ...form, category: e.target.value as FormState['category'] })}>{(Object.keys(CATEGORY_VI) as (keyof typeof CATEGORY_VI)[]).map(k => <option key={k} value={k}>{CATEGORY_VI[k]}</option>)}</select></label>
           <label>Hiệu lực từ<input type="date" value={form.effective} onChange={e => setForm({ ...form, effective: e.target.value })} /></label>
           <label>Hết hạn<input type="date" aria-label="Ngày hết hạn" value={form.expiration} onChange={e => setForm({ ...form, expiration: e.target.value })} /></label>
+          <label>Ngày ký<input type="date" aria-label="Ngày ký hợp đồng" value={form.signed} onChange={e => setForm({ ...form, signed: e.target.value })} /></label>
+          <label>Loại tiền<select aria-label="Loại tiền hợp đồng" value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value, rate: e.target.value === 'VND' ? '' : form.rate })}>
+            {!currencies.some(c => c.code === form.currency) && <option value={form.currency}>{form.currency}</option>}{currencies.map(c => <option key={c.code} value={c.code}>{c.code}</option>)}</select></label>
+          {form.currency !== 'VND' && <label>Tỷ giá<QtyInput className="num" aria-label="Tỷ giá hợp đồng" value={form.rate} onChange={e => setForm({ ...form, rate: e.target.value })} size={9} /></label>}
+          <label title="Tiền thuế ghi trên hợp đồng (nếu có); để trống là 0">Tiền thuế<MoneyInput aria-label="Tiền thuế hợp đồng" value={form.taxAmount} onChange={e => setForm({ ...form, taxAmount: e.target.value })} size={12} /></label>
           {form.category === 'Value' && <label>Tổng giá trị (hạn mức)<MoneyInput aria-label="Tổng giá trị hợp đồng" value={form.total} onChange={e => setForm({ ...form, total: e.target.value })} /></label>}
           <label style={{ flex: 1, minWidth: 220 }}>Điều khoản thanh toán<input value={form.terms} onChange={e => setForm({ ...form, terms: e.target.value })} /></label>
         </div>
@@ -191,6 +185,7 @@ export function ContractsView() {
       {view && h && <section className="panel" aria-label="Chi tiết hợp đồng">
         <div className="toolbar"><h3>{h.code} – {h.name}</h3><button onClick={async () => { if (await confirmDiscard(amendDirty)) { setAmend(null); setView(null) } }}>Đóng</button></div>
         <p>{h.partnerCode} – {h.partnerName} · {CATEGORY_VI[h.category]} · {formatDate(h.effectiveDate)} → {formatDate(h.expirationDate)}{h.daysToExpire >= 0 && h.status === 'Active' ? ` (còn ${h.daysToExpire} ngày)` : ''} · {STATUS_VI[h.status]}{view.statusReason ? ` — ${view.statusReason}` : ''}</p>
+        <p className="muted">Loại tiền {h.currency}{h.currency !== 'VND' ? `, tỷ giá ${formatMoney(view.exchangeRate)}` : ''} · {view.signedDate ? `ký ngày ${formatDate(view.signedDate)}` : 'chưa ghi ngày ký'} · tiền thuế {formatMoney(view.taxAmount)}</p>
         {view.paymentTerms && <p className="muted">Thanh toán: {view.paymentTerms}</p>}
         <div className="toolbar">
           {h.status === 'Draft' && <><button disabled={busy} onClick={async () => { if (await confirmDiscard(formDirty)) edit(view) }}>Sửa dự thảo</button><button className="primary" disabled={busy} onClick={() => act(`Đã gửi duyệt ${h.code}.`, () => post(`/contracts/${h.id}/submit?version=${h.version}`))}>Gửi duyệt</button></>}

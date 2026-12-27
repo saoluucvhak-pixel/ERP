@@ -12,6 +12,8 @@ const TILE: Record<string, { icon: string; color: string; desc: string }> = {
   arap: { icon: '🧾', color: '#9a6700', desc: 'Công nợ phải thu, phải trả, phân bổ, đối chiếu' },
   procurement: { icon: '🛒', color: '#7a3db8', desc: 'Cần đặt, nhận hàng, kiểm nghiệm, chấp nhận thanh toán' },
   trade: { icon: '📄', color: '#0b7a8a', desc: 'Hóa đơn mua, hóa đơn bán, hóa đơn điện tử' },
+  'contracts:Sales': { icon: '📑', color: '#0b5cad', desc: 'Hợp đồng bán: dự thảo, duyệt, đơn kế thừa, phụ lục, mốc thu tiền' },
+  'contracts:Purchase': { icon: '📑', color: '#7a4b0b', desc: 'Hợp đồng mua: dự thảo, duyệt, đơn kế thừa, phụ lục, mốc trả tiền' },
   'orders:Sales': { icon: '📝', color: '#0b5cad', desc: 'Đơn bán hàng; kiểm tra tín dụng, giữ hàng theo kho' },
   'orders:Purchase': { icon: '📝', color: '#7a4b0b', desc: 'Đơn mua hàng; theo dõi nhận hàng và kiểm nghiệm' },
   'trade:Sales': { icon: '🧾', color: '#0b5cad', desc: 'Hóa đơn bán hàng, hóa đơn điều chỉnh' },
