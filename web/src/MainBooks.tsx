@@ -34,10 +34,10 @@ export function GeneralJournalView() {
 }
 
 /** Tài khoản xếp theo cây, tài khoản con thụt vào dưới tài khoản cha. */
-function accountTree(accounts: Account[]) {
+function accountTree(accounts: Account[], keep: string) {
   const byId = new Map(accounts.map(a => [a.id, a]))
   const depth = (a: Account) => { let n = 0, p = a.parentId; while (p && byId.has(p)) { n++; p = byId.get(p)!.parentId } return n }
-  return accounts.filter(a => a.isActive).map(a => ({ id: a.id, code: a.code, name: a.name, label: `${'\u00a0\u00a0'.repeat(depth(a))}${a.code} – ${a.name}` }))
+  return accounts.filter(a => a.isActive || a.id === keep).map(a => ({ id: a.id, code: a.code, name: a.name, label: `${'\u00a0\u00a0'.repeat(depth(a))}${a.code} – ${a.name}` }))
 }
 
 /** Sổ Cái (S03b) của một tài khoản bất kỳ; tài khoản tổng hợp gồm cả các tài khoản con. */
@@ -56,7 +56,7 @@ export function MainLedgerView() {
     <>
       <div className="toolbar">
         <h2>Sổ Cái</h2>
-        <label>Tài khoản<ItemSelect items={accountTree(accounts)} value={accountId} onChange={setAccountId} /></label>
+        <label>Tài khoản<ItemSelect items={accountTree(accounts, accountId)} value={accountId} onChange={setAccountId} /></label>
         <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
         <button className="primary" disabled={busy || !accountId} onClick={show}>Xem</button>

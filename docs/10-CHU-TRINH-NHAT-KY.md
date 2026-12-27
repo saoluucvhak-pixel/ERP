@@ -194,6 +194,7 @@ Chị gửi ba tệp: *thiết kế chu trình sản xuất*, *thiết kế chu 
 Chị gửi ảnh giao diện mẫu. Đã dựng:
 - **Thanh bên theo phân hệ** (Tiền, Mua hàng, Bán hàng, Kho, Sản xuất, Tài sản – CCDC, Tiền lương, Thuế, Tổng hợp, Phân tích tài chính, Số dư ban đầu, Danh mục – hệ thống), mỗi mục có số việc đang chờ. Bên trong là **tab**: tab đầu **Quy trình** (các nghiệp vụ nối nhau trên một trục theo thứ tự các khâu của chu trình, xen kẽ trên và dưới; bấm nút mở đúng tab), bên phải danh sách **Báo cáo**, hàng **lối tắt danh mục** bên dưới; các tab sau là các màn hình hiện có. Cấu trúc khai báo ở `web/src/Modules.tsx`.
 - **Giữ nguyên** theo yêu cầu của chị: màn **Việc cần làm** (ô theo chu trình kèm số việc chờ), và mọi màn **phiếu, lệnh, nhập liệu** (chỉ đổi khung bên ngoài; riêng chứng từ kế toán có thanh trạng thái ở mục 9j).
+- **Cập nhật 27/12/2026:** Phân tích tài chính chuyển vào phân hệ Tổng hợp, Số dư ban đầu vào phân hệ Hệ thống (`docs/audit/2026-12-27-selects-and-layout.md`).
 - **Thêm nhanh** ở đầu thanh bên: bảng lối tắt tới màn lập chứng từ của từng phân hệ.
 - **Số dư ban đầu**: lưới thẻ theo loại dữ liệu (tài khoản, đối tượng, vật tư, số dư và công nợ, tồn kho, TSCĐ – CCDC, chứng từ), bấm thẻ vào đúng màn nhập Excel / CSV đã có.
 - **Tổng quan**: thêm hai thẻ **Nợ phải thu / Nợ phải trả theo hạn nợ** (tổng, quá hạn, trong hạn, thanh tỷ lệ quá hạn); tuổi nợ chi tiết thu gọn.

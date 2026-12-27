@@ -33,6 +33,12 @@ export function openRows<T extends SearchItem>(items: T[], query: string, value:
   return !chosen || found.hits.includes(chosen) ? found : { hits: [chosen, ...found.hits], more: found.more - 1 }
 }
 
+/**
+ * Dòng sáng khi vừa mở danh sách: mục đang chọn. -1 khi mục đó không có trong danh sách (dữ liệu còn đang tải, hoặc đã bị lọc):
+ * không sáng dòng nào, để Tab hay Enter không nhận nhầm dòng trống và xóa mất lựa chọn.
+ */
+export const startRow = (rows: readonly { id: string }[], value: string): number => rows.findIndex(r => r.id === value)
+
 /** Mục chắc chắn là ý người gõ: đúng mã, hoặc là kết quả duy nhất. null khi còn phải chọn. */
 export function settled<T extends SearchItem>(items: T[], query: string): T | null {
   const q = fold(query).trim()

@@ -1,7 +1,7 @@
 // Đợt 27/12/2026 (2): ô tìm tài khoản, đối tượng; thanh bên và hàng tab gọn; tab MT / BDMT theo vật tư; đổi mật khẩu ở thanh bên.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { WEB, addUser, answerConfirms, browser, call, ctx, goScreen, open, opened, openTab, pick, picked, visible } from './lib.mjs'
+import { WEB, addUser, answerConfirms, browser, call, ctx, goScreen, isoToday, open, opened, openTab, pick, picked, visible } from './lib.mjs'
 
 const shot = async (page, name) => { if (process.env.E2E_OUT) await page.screenshot({ path: `${process.env.E2E_OUT}/${name}.png` }) }
 const cell = (page, name, i = 0) => page.getByRole('combobox', { name, exact: true }).nth(i)
@@ -56,6 +56,19 @@ test('Danh mục dài: mở ô rồi Tab vẫn giữ mục đang chọn; Enter t
   assert.equal(await picked(partner), kh, 'mở ô rồi Tab không được xóa mục đang chọn')
   await partner.click(); await page.keyboard.press('Escape'); assert.ok(await box.isVisible(), 'Esc chỉ đóng danh sách, hộp còn nguyên')
   assert.equal(saved, 0)
+})
+
+test('Mục đang giữ không có trong danh sách: mở ô rồi Tab không xóa lựa chọn', { timeout: 60_000 }, async () => {
+  const page = await open('ktt'), cash = ctx.A('CASH'), box = page.locator('label', { hasText: /^Tài khoản/ }).getByRole('combobox')
+  const rest = (await call('GET', '/accounts', null, ctx.preparerToken, ctx.company)).filter(a => a.id !== cash)
+  await page.route('**/api/accounts', r => r.request().method() === 'GET' ? r.fulfill({ json: rest }) : r.continue())
+  await goScreen(page, 'mainledger', undefined, { ledger: { accountId: cash, from: isoToday(), to: isoToday() } })
+  await box.click(); await list(page).locator('[role=option]').nth(1).waitFor(); assert.equal(await list(page).locator('.at').count(), 0)
+  await page.keyboard.press('Tab'); assert.equal(await list(page).count(), 0); assert.equal(await picked(box), cash)
+  // Vẫn chọn được mục khác bằng mũi tên.
+  await box.click(); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown')
+  const second = await list(page).locator('.at').getAttribute('data-value'); await page.keyboard.press('Enter')
+  assert.ok(second); assert.equal(await picked(box), second)
 })
 
 test('Thanh bên 14 mục; Phân tích ở Tổng hợp, Số dư ban đầu ở Hệ thống; Nghiệp vụ khác có tổng việc chờ và mở đúng tab', { timeout: 120_000 }, async () => {

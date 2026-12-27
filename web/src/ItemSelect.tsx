@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { itemLabel, openRows, settled, step, type SearchItem } from './itemsearch'
+import { itemLabel, openRows, settled, startRow, step, type SearchItem } from './itemsearch'
 import { isSaveKey } from './shortcuts'
 
 const EMPTY: SearchItem = { id: '', code: '', name: '' }
@@ -30,7 +30,7 @@ export function ItemSelect<T extends SearchItem>({ items, value, onChange, ariaL
     const below = window.innerHeight - r.bottom - 8, above = r.top - 8, up = below < 220 && above > below
     setPlace({ left: Math.max(4, Math.min(r.left, window.innerWidth - Math.max(r.width, 320) - 4)), width: Math.max(r.width, 320), height: Math.min(320, up ? above : below), ...(up ? { bottom: window.innerHeight - r.top + 2 } : { top: r.bottom + 2 }) })
   }
-  const show = () => { if (disabled || place) return; setAt(Math.max(0, rows.findIndex(r => r.id === value))); locate() }
+  const show = () => { if (disabled || place) return; setAt(startRow(rows, value)); locate() }
   const shut = () => { setText(null); setPlace(null); setAsk(false) }
   const take = (next: string) => { shut(); if (next !== value) onChange(next) }
   const shown = !!place
@@ -53,6 +53,7 @@ export function ItemSelect<T extends SearchItem>({ items, value, onChange, ariaL
     } else if (e.key === 'Escape' && (place || text !== null)) { e.preventDefault(); e.stopPropagation(); shut() }
     else if ((e.key === 'Enter' || e.key === 'Tab') && place) {
       if (rows[at]) take(rows[at].id)
+      else if (text === null) shut()   // chưa gõ, chưa chọn dòng: giữ nguyên mục đang chọn
       else if (e.key === 'Enter') e.preventDefault()   // không có mục nào khớp: ở lại ô để sửa chữ gõ
     }
   }

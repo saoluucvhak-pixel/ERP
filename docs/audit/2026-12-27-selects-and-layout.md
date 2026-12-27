@@ -8,10 +8,11 @@
 - Tài khoản hoặc đối tượng đang giữ trên chứng từ vẫn hiện dù đã ngừng dùng. Trước đây ô hiện trống trong khi chứng từ vẫn giữ giá trị đó.
 - Bốn chỗ còn viết danh sách riêng: ba chỗ đã chuyển (Sổ Cái, dung sai đối chiếu theo nhà cung cấp, tài khoản trung gian khi nhập tồn kho). Danh sách nhà cung cấp ở Cần đặt hàng giữ nguyên vì phải hiện nhà cung cấp chưa duyệt kèm lý do không chọn được.
 
-Hai lỗi phát hiện và sửa cùng lúc, có từ trước ở ô chọn vật tư:
+Ba lỗi phát hiện và sửa cùng lúc, có từ trước ở ô chọn vật tư:
 
 - Danh mục trên 50 dòng, mục đang chọn nằm ngoài phần hiện được: mở ô rồi bấm `Tab` thì mất lựa chọn. Nay mục đang chọn luôn có trong danh sách và là dòng sáng.
 - Trong hộp thoại, `Enter` để nhận dòng cũng bấm luôn nút Lưu. Nay `Enter` ở ô chọn chỉ nhận dòng.
+- Ô đang giữ một mục mà danh sách chưa có (dữ liệu còn đang tải, hoặc mục đã bị lọc): mở ô rồi bấm `Tab` thì mất lựa chọn. Nay ô giữ nguyên mục đó.
 
 ## 2. Bố cục
 
@@ -52,3 +53,5 @@ Chỉ mục trỏ theo màn nên lấy đúng phân hệ mới; thêm từ khóa
 - CI trên GitHub bắt được hàng tab Bán hàng xuống hai dòng ở màn 1280 vì máy đó dùng phông rộng hơn. Đã thu chữ tab còn 13 px ở màn 901–1400 và cho ca E2E thử thêm một phông rộng.
 
 Sau khi hòa `main` có PR 149 (sổ nhật ký đặc biệt): hai ô chọn tài khoản của màn đó cũng chuyển sang ô tìm; 340/340 test giao diện, lint 0, gói `index` 122,9 kB, các ca E2E của hai đợt (9 ca) đạt. Tệp E2E của đợt này đổi tên thành `v152.e2e.mjs`. Bộ E2E đầy đủ và test máy chủ của bản đã hòa do GitHub chạy.
+
+Rà lại trước khi gộp: thêm ca E2E cho ô đang giữ mục không có trong danh sách (hỏng trên mã cũ, đạt trên mã mới); Sổ Cái giữ tên tài khoản đang xem dù đã ngừng dùng.
