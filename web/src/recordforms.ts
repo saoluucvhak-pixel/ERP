@@ -1,6 +1,6 @@
 import type { Cell, Column } from './cells.ts'
 import { totalOf, type Row } from './formcalc.ts'
-import { addMoney, amountInWords, formatDate, formatMoney, formatMonth } from './money.ts'
+import { amountInWords, formatDate, formatMoney, formatMonth } from './money.ts'
 import { functionalUnit, longDate, type PrintData } from './printdata.ts'
 import { accounts, BLANK, board, CODE, col, DECISION, DOTS, HAND_DATE, kv, NAME, NO, num, s, STAMP, UNIT, type FormLine, type VoucherForm } from './voucherform.ts'
 

@@ -138,11 +138,11 @@ export function RecordEditor({ def, setup, record, copy, sheet, onChanged, onClo
     if (f.type === 'money') return <MoneyInput aria-label={name} size={13} placeholder={hint} value={value} onChange={set} />
     if (f.type === 'price') return <PriceInput currency={foreign} aria-label={name} size={12} value={value} onChange={set} />
     if (isNumber(f)) return <QtyInput className="num" aria-label={name} size={9} value={value} onChange={set} />
-    return <input aria-label={name} value={value} onChange={set} />
+    return <input aria-label={name} size={f.key === 'unit' ? 8 : undefined} value={value} onChange={set} />
   }
 
   const pages = Math.ceil(lines.length / PAGE), at = Math.min(page, Math.max(0, pages - 1)), gross = new Map(sheet?.people.map(p => [p.employeeId, p.gross]))
-  const totals = def.lines.map(f => (f.type === 'money' || f.key.endsWith('Hours') ? totalOf(calc.lines, f.key) : null))
+  const totals = def.lines.map(f => ((f.type === 'money' && !f.key.endsWith('Wage')) || f.key.endsWith('Hours') ? totalOf(calc.lines, f.key) : null))
   const short = def.header.filter(f => f.type !== 'note'), long = def.header.filter(f => f.type === 'note')
   const people = def.lines.some(f => f.type === 'employee') && !sheet, missing = people ? setup.employees.filter(e => e.isActive !== false && !lines.some(l => l.v.employee === e.id)) : []
   return <section className="panel" data-section="record-editor">
@@ -161,7 +161,7 @@ export function RecordEditor({ def, setup, record, copy, sheet, onChanged, onClo
       {short.length > 0 && <div className="form-row">{short.map(f => <label key={f.key} title={f.hint}>{f.label}{f.required && isEditable(f) && ' *'}{cell(f, head, calc.header, calc.auto.has(`-1|@${f.key}`), patch => setHead(h => ({ ...h, ...patch })), f.label)}</label>)}</div>}
       {long.map(f => <label key={f.key} style={{ display: 'block', marginBottom: 8 }}>{f.label}{f.required && ' *'}{cell(f, head, calc.header, false, patch => setHead(h => ({ ...h, ...patch })), f.label)}</label>)}
       {def.lines.length > 0 && <>
-        <div className="scroll"><table className="grid"><thead><tr><th>#</th>{def.lines.map(f => <th key={f.key} className={isNumber(f) ? 'num' : undefined}>{f.label}{f.required && isEditable(f) && ' *'}</th>)}{sheet && <th className="num">Lương gộp của bảng lương</th>}<th /></tr></thead>
+        <div className="scroll"><table className="grid keep-first"><thead><tr><th>#</th>{def.lines.map(f => <th key={f.key} className={isNumber(f) ? 'num' : undefined}>{f.label}{f.required && isEditable(f) && ' *'}</th>)}{sheet && <th className="num">Lương gộp của bảng lương</th>}<th /></tr></thead>
           <tbody>{lines.slice(at * PAGE, (at + 1) * PAGE).map((l, k) => { const i = at * PAGE + k; return <tr key={l.key}><td>{i + 1}</td>
             {def.lines.map(f => <td key={f.key} className={isNumber(f) ? 'num' : undefined}>{cell(f, l.v, calc.lines[i], calc.auto.has(`${i}|${f.key}`), patch => changeLine(l.key, patch), `${f.label} dòng ${i + 1}`)}</td>)}
             {sheet && <td className="num">{shownNumber(gross.get(l.v.employee))}</td>}

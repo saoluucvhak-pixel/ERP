@@ -69,6 +69,8 @@ Quy ước chung: chữ hoa không dấu, chữ số và dấu `-`, tối đa 20
 | `KKQ` | Biên bản kiểm kê quỹ | `KKQ` |
 | `LIA` | Trích lãi vay | `LIA` |
 | `CTC` | Phương án chia cổ tức, lợi nhuận | `CTC` |
+| `BKTT` | Bảng kê vàng tiền tệ (07-TT) | `BKTT` |
+| `KKNT` | Bảng kiểm kê quỹ ngoại tệ, vàng tiền tệ (08b-TT) | `KKNT` |
 
 **Mua hàng**
 
@@ -100,6 +102,8 @@ Quy ước chung: chữ hoa không dấu, chữ số và dấu `-`, tối đa 20
 | `XND` | Phiếu xóa nợ khó đòi | `XND` |
 | `TBSS` | Thông báo sai sót hóa đơn điện tử (Mẫu 04/SS-HĐĐT) | `TBSS` |
 | `SI` | Chứng từ ghi sổ hóa đơn bán | `SI` |
+| `TTDL` | Bảng thanh toán hàng đại lý, ký gửi (01-BH) | `TTDL` |
+| `TQH` | Thẻ quầy hàng (02-BH) | `TQH` |
 
 **Kho**
 
@@ -113,6 +117,8 @@ Quy ước chung: chữ hoa không dấu, chữ số và dấu `-`, tối đa 20
 | `II` | Chứng từ ghi sổ xuất kho | `II` |
 | `IC` | Chứng từ tính giá xuất kho | `IC` |
 | `PBCP` | Bảng phân bổ chi phí mua hàng | `PBCP` |
+| `BKVT` | Bảng kê chi tiết vật tư còn lại cuối kỳ (04-VT) | `BKVT` |
+| `BKMH` | Bảng kê mua hàng (06-VT) | `BKMH` |
 
 **Sản xuất**
 
@@ -130,3 +136,15 @@ Quy ước chung: chữ hoa không dấu, chữ số và dấu `-`, tối đa 20
 | `SCTS` | Phiếu thi công sửa chữa | `AST-SCTS` |
 | `DEP` | Khấu hao, phân bổ | `DEP` |
 | `FAD` | Ghi giảm tài sản | `FAD` |
+| `DGTS` | Biên bản đánh giá lại TSCĐ (04-TSCĐ) | `DGTS` |
+
+**Tiền lương**
+
+| Tiền tố | Chứng từ | Khóa bộ đếm |
+|---|---|---|
+| `CTBL` | Chi tiết bảng thanh toán tiền lương (01-LĐTL) | `CTBL` |
+| `BTTH` | Bảng thanh toán tiền thưởng (02-LĐTL) | `BTTH` |
+| `BTLG` | Bảng thanh toán tiền làm thêm giờ (03-LĐTL) | `BTLG` |
+| `BTTN` | Bảng thanh toán tiền thuê ngoài (04-LĐTL) | `BTTN` |
+| `HDGK` | Hợp đồng giao khoán (05-LĐTL) | `HDGK` |
+| `BBTL` | Biên bản thanh lý (nghiệm thu) hợp đồng giao khoán (06-LĐTL) | `BBTL` |

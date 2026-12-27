@@ -263,6 +263,18 @@ Phiên bản trước bản sửa SEC-01 lưu vào bảng `idempotency_records` 
 | Tài khoản bị khóa | Đăng nhập từ máy khác, chờ 15 phút, hoặc quản trị đặt lại mật khẩu |
 | Quên mật khẩu quản trị duy nhất | Trên máy chạy API (cùng cấu hình CSDL), mở cửa sổ dòng lệnh: `Hak.Api.exe --reset-admin-password <tên đăng nhập>` → nhập mật khẩu mới 2 lần (không hiện ký tự). Chỉ áp dụng cho quản trị hệ thống đang hoạt động; tài khoản được mở khóa, mọi phiên bị đóng, ghi nhật ký `user.password_recover_local` (tên máy, tài khoản Windows). Vẫn nên duy trì ít nhất 2 quản trị hệ thống |
 
+## Các mẫu chứng từ chỉ ghi nhận số liệu
+
+Mười hai mẫu Phụ lục I (thưởng, làm thêm giờ, thuê ngoài, giao khoán, kiểm kê ngoại tệ, vàng tiền tệ, bảng kê mua hàng, vật tư còn lại, đánh giá lại TSCĐ, hàng đại lý, thẻ quầy hàng) có màn riêng ở phân hệ tương ứng; tìm nhanh bằng Ctrl+K rồi gõ tên hoặc số hiệu mẫu.
+
+1. Chọn mẫu, bấm **Lập mới**, gõ số liệu hoặc bấm **Nhập từ Excel** (bấm **Tải tệp mẫu** để có đúng tên cột).
+2. **Lưu nháp** để làm tiếp sau, **Lưu và chốt** khi đã đúng. Chốt rồi thì không sửa được; ghi sai thì **Hủy** kèm lý do và lập bản mới.
+3. **In** hoặc **Xuất Excel** ở từng dòng. Bản nháp và bản đã hủy có dấu báo trên bản in.
+
+Phần chi tiết của bảng lương 01-LĐTL (hệ số, công, sản phẩm, phụ cấp, tạm ứng kỳ I) nhập ở **Tiền lương → Lương**, nút **Chi tiết 01-LĐTL** của từng bảng lương. Người lập mẫu lương cần cả quyền nhập dữ liệu và quyền xem thông tin nhạy cảm.
+
+Các màn này không lập bút toán.
+
 ## Giao diện trên từng máy
 
 Nút **Giao diện** ở cuối thanh bên (và góc phải màn đăng nhập) mở hộp chọn: ba kiểu kính mờ (Kính Sương, Kính Lục, Kính Đêm) với ba ảnh nền, tám bảng màu phẳng, và chế độ sáng, tối hoặc theo máy.

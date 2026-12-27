@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Nhập số liệu cho 12 mẫu chứng từ còn lại — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — năm màn nhập tay và nhập từ Excel cho 02 đến 06-LĐTL, 04-VT, 06-VT, 07-TT, 08b-TT, 04-TSCĐ, 01-BH, 02-BH; phần chi tiết của 01-LĐTL nhập trên màn, từ Excel hoặc trong gói lương JSON. Cả 33 mẫu Phụ lục I nay in và xuất Excel được số thật. Chỉ ghi nhận số liệu, không lập bút toán. Migration `Phase52FormRecords` (SQLite và PostgreSQL), không quyền mới. Hạch toán đánh giá lại tài sản và hàng đại lý chờ chị quyết.
+
+Chi tiết: `docs/audit/2026-12-27-form-records.md`.
+
 ## Mẫu chứng từ Phụ lục I Thông tư 99 — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — in và xuất Excel 21 mẫu có số liệu: 01 đến 06-TT, 08a-TT, 09-TT, 01-VT, 02-VT, 03-VT, 05-VT, 07-VT, 01-LĐTL, 07-LĐTL, 08-LĐTL, 01-TSCĐ, 02-TSCĐ, 03-TSCĐ, 05-TSCĐ, 06-TSCĐ. In trống được đủ 33 mẫu, trong đó 12 mẫu chỉ in trống vì chưa có dữ liệu nguồn. Sửa nút Gửi duyệt, Duyệt của phiếu sửa chữa tài sản. Không migration, không quyền mới, không đổi hạch toán. 982/982 tích hợp SQLite, 982/982 tích hợp PostgreSQL 16, 199/199 domain, 392/392 frontend, 211/211 E2E, lint 0.
