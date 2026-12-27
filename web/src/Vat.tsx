@@ -10,6 +10,7 @@ import { formatDate, formatMoney, parseMoney, today, optionalRate } from './mone
 import { MoneyInput } from './MoneyInput'
 import { QtyInput } from './QtyInput'
 import { useFresh } from './fresh'
+import { intentTab } from './opentarget'
 
 const DIFF_VI: Record<string, string> = {
   MissingInBooks: 'Có HĐĐT, chưa ghi sổ', MissingEInvoice: 'Có trong sổ, không có HĐĐT', AmountDifference: 'Lệch tiền hàng', VatDifference: 'Lệch thuế',
@@ -20,7 +21,7 @@ const firstOfMonth = () => today().slice(0, 8) + '01'
 
 /** Thuế GTGT: đối chiếu 3 nguồn HĐĐT – sổ – tờ khai, bảng kê từ sổ, nhập dữ liệu HĐĐT, ghi nhận số đã kê khai. Không lập tờ khai chính thức. */
 export function VatView() {
-  const [tab, setTab] = useState<'rec' | 'offset' | 'listing' | 'import' | 'decl'>(() => (navStore.intent?.tab === 'offset' ? 'offset' : 'rec'))
+  const [tab, setTab] = useState(() => intentTab(['rec', 'offset', 'listing', 'import', 'decl'], 'rec'))
   const tabs = { rec: 'Đối chiếu 3 nguồn', offset: 'Khấu trừ thuế cuối kỳ', listing: 'Bảng kê từ sổ', import: 'Nhập dữ liệu HĐĐT', decl: 'Dự thảo tờ khai' } as const
   return (
     <>

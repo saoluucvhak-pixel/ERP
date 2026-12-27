@@ -82,7 +82,7 @@ export function PayrollView() {
         )}
       </section>
 
-      <section className="panel">
+      <section className="panel" data-section="sheets">
         <h3>Bảng lương đã nhận</h3>
         <div className="scroll"><table className="grid"><thead><tr><th>Bảng lương</th><th>Phiên bản</th><th>Kỳ</th><th>Ngày hạch toán</th><th>Chứng từ</th><th>Trạng thái</th><th className="num">Số NV</th><th className="num">Lương gộp</th><th className="num">Thực lĩnh</th></tr></thead>
           <tbody>{sheets.map(s => <tr key={s.id}><td title={s.description}>{s.sourceId}</td><td>{s.sourceVersion}</td><td>{formatDate(s.periodFrom)} – {formatDate(s.periodTo)}</td><td>{formatDate(s.postingDate)}</td>
@@ -100,7 +100,7 @@ export function PayrollView() {
       <PayrollPayable onCount={setUnpaid} />
       <ExchangeKeys />
 
-      <section className="panel">
+      <section className="panel" data-section="summary">
         <div className="toolbar"><h3>Tổng hợp theo nhân viên (chỉ bảng lương đã ghi sổ)</h3>
           {summaryDenied && <span className="muted">Bạn không có quyền xem lương từng người (cần quyền thông tin nhạy cảm); vẫn xem được tổng hợp theo bảng lương ở trên.</span>}
           <ExportButton disabled={!ready} fileName={'Tong_hop_luong_' + from + '_' + to} sheet="Tổng hợp lương" sensitive title="Tổng hợp lương theo nhân viên" subtitle={`Từ ngày ${formatDate(from)} đến ngày ${formatDate(to)}`} columns={[{ header: 'Mã' }, { header: 'Họ tên', width: 28 },
@@ -135,7 +135,7 @@ function PayrollPayable({ onCount }: { onCount?: (n: number) => void }) {
   // Chọn hết chỉ khi mọi ID còn tự do đều đang được chọn (không so số lượng: danh sách có thể đã đổi người).
   const allPicked = free.length > 0 && free.every(r => pick.has(r.journalLineId))
   return (
-    <section className="panel">
+    <section className="panel" data-section="queue">
       <h3>Hàng chờ trả lương <span className="muted">· phải trả người lao động còn nợ sau khi ghi sổ phiếu lương (cần ánh xạ vai trò TK PAYROLL_PAYABLE)</span></h3>
       <ErrorBox error={error} />
       <DoneMsg done={info} />

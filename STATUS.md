@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Ô tìm chức năng Ctrl+K — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — gõ tên hoặc chữ viết tắt để mở thẳng màn, tab, mẫu báo cáo, mục thiết lập; lọc theo quyền; nhớ 6 mục gần nhất theo công ty; hỏi trước khi rời form đang nhập dở. Chỉ đổi giao diện, không migration. 320/320 frontend, lint 0, E2E 162/162; gói `index` thêm 3,4 kB. Chưa chạy lại test máy chủ vì không sửa mã máy chủ. Chi tiết `docs/audit/2026-12-27-global-search.md`.
+
 ## Sổ tài sản, công nợ ngoại tệ, tiền vay theo Phụ lục III TT99 — 26/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — sổ và thẻ tài sản cố định, sổ tại nơi sử dụng, sổ thanh toán bằng ngoại tệ, sổ chi tiết tiền vay theo mẫu S21, S22, S23, S32, S33, S34; khai thông tin ghi trên thẻ và số biên bản bàn giao. Migration `Phase49AssetProfile` (SQLite và PostgreSQL). 887/887 tích hợp trên SQLite, 887/887 trên PostgreSQL 16, 171/171 domain, 296/296 frontend, 149/149 E2E, lint 0. Chưa so với sổ in từ FAST, kế toán trưởng chưa xem bản in. Chi tiết `docs/audit/2026-12-26-ledger-forms-review.md`.

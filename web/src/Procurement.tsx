@@ -114,7 +114,7 @@ export function ProcurementView() {
           </div>))}
       </div>
 
-      <div className="panel">
+      <div className="panel" data-section="receipts">
         <strong>Nhận hàng và biên bản kiểm nghiệm</strong>
         <span className="muted"> · biên bản ghi số lượng thực nhận đạt của từng dòng phiếu nhập (không ghi Nhật ký); hóa đơn vượt số lượng đạt hoặc lệch đơn giá đơn đặt hàng thì bị chặn chấp nhận thanh toán</span>
         <div className="scroll"><table className="grid">
@@ -147,7 +147,7 @@ export function ProcurementView() {
       </div>
       {printBb && <PrintBb data={printBb} onDone={() => setPrintBb(null)} />}
 
-      <div className="panel">
+      <div className="panel" data-section="reorder">
         <strong>Danh mục cần đặt hàng</strong>
         <span className="muted"> · vật tư có tồn hiện tại thấp hơn tồn tối thiểu (khai báo ở Danh mục → Kho, vật tư); số lượng đề xuất = số lượng đặt tối ưu, chưa trừ phần đã đặt chưa nhận</span>
         <div className="scroll"><table className="grid">
@@ -174,7 +174,7 @@ export function ProcurementView() {
           })}>Tạo đơn mua nháp từ các dòng đã chọn</button></div>}
       </div>
 
-      <div className="panel">
+      <div className="panel" data-section="suppliers">
         <strong>Nhà cung cấp: duyệt và xếp hạng uy tín</strong>
         <span className="muted"> · điểm = 60% tỷ lệ hàng đạt kiểm nghiệm + 40% giao đúng hạn (từ đầu năm); A ≥ 90, B ≥ 75, còn lại C</span>
         <label className="muted" style={{ display: 'block', margin: '6px 0' }}>
@@ -195,7 +195,7 @@ export function ProcurementView() {
         </table></div>
       </div>
 
-      <div className="panel">
+      <div className="panel" data-section="queue">
         <strong>Hàng chờ thanh toán theo ngày đáo hạn</strong>
         <span className="muted"> · hóa đơn mua đã ghi sổ còn nợ; hóa đơn ngoại tệ hiện cả nguyên tệ và giá trị ghi sổ, chi ở màn Ngoại tệ</span>
         <div className="scroll"><table className="grid">

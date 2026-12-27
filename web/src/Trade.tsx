@@ -294,7 +294,7 @@ export function TradeView() {
         </tbody></table>
       </Modal>}
       {only && <div className="toolbar"><span>Đang lọc: hóa đơn {(STATUS_VI[only.status ?? ''] ?? '').toLowerCase()}{only.from && only.to ? ` có ngày hạch toán từ ${formatDate(only.from)} đến ${formatDate(only.to)}` : ''}</span><button onClick={() => setOnly(undefined)}>Hiện mọi hóa đơn</button></div>}
-      <div className="scroll">
+      <div className="scroll" data-section="invoices">
         <table className="grid">
           <thead><tr><th>Số</th><th>Ký hiệu / Số HĐ</th><th>Ngày HĐ</th><th>Ngày HT</th><th>Đối tượng</th><th className="num">Tiền hàng (VND)</th><th className="num">Thuế</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{(pinned && !list.some(x => x.id === pinned.id) ? [pinned, ...list] : list).map(i => (

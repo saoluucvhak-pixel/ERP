@@ -4,7 +4,7 @@ import { askText } from './ask'
 import { ErrorBox, ExportButton, FlowStrip, Modal, ModalClose } from './common'
 import { useAction } from './hooks'
 import { navStore } from './nav'
-import { focusRowProps, useOpenTarget, useSourceRef } from './opentarget'
+import { focusRowProps, useOpenTarget, useSourceRef, intentTab, wantsNew } from './opentarget'
 import { formatDate, formatMoney, monthStart, parseMoney, today } from './money'
 import type { Order } from './Orders'
 import { ServiceProgress } from './ServiceProgress'
@@ -32,8 +32,8 @@ export function ServiceAcceptancesView() {
   const [orders, setOrders] = useState<Order[]>([])
   const [items, setItems] = useState<Item[]>([])
   const [cands, setCands] = useState<Cand[]>([])
-  const [form, setForm] = useState<{ orderId: string; date: string; note: string; v: Record<number, string> } | null>(() => (fromOrder ? { orderId: fromOrder.id, date: today(), note: '', v: {} } : null))
-  const [sub, setSub] = useState<'acc' | 'progress'>('acc')
+  const [form, setForm] = useState<{ orderId: string; date: string; note: string; v: Record<number, string> } | null>(() => (fromOrder || wantsNew() ? { orderId: fromOrder?.id ?? '', date: today(), note: '', v: {} } : null))
+  const [sub, setSub] = useState(() => intentTab(['acc', 'progress'], 'acc'))
   const [info, setInfo] = useState('')
   const [range, setRange] = useState({ from: monthStart(), to: today() })
   const [report, setReport] = useState<Report | null>(null)

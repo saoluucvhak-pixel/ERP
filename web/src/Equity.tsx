@@ -14,6 +14,7 @@ import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { matchesQuery } from './filter'
 import { notPreparer } from './approval'
+import { intentTab } from './opentarget'
 
 interface Holder { id: string; partnerId: string; partnerCode: string; partnerName: string; isIndividual: boolean; isActive: boolean; committedCapital: string; contributed: string; remaining: string; ownershipPercent: string | null; pending?: string }
 interface Move { id: string; shareholderId: string; partnerCode: string; partnerName: string; kind: 'Contribution' | 'Withdrawal'; date: string; amount: string; voucherNumber: string | null; voucherPending: boolean; note: string | null }
@@ -25,7 +26,7 @@ const DSTATUS_VI: Record<DStatus, string> = { Draft: 'Dự thảo', Approved: '�
 
 /** Vốn góp và cổ tức: danh sách chủ sở hữu (cam kết, thực góp, tỷ lệ), góp / rút vốn tạo chứng từ nháp, phương án chia cổ tức → duyệt → ghi nhận phải trả (khấu trừ TNCN) → chi từng người. */
 export function EquityView() {
-  const [tab, showTab] = useState<'holders' | 'moves' | 'dividends'>('holders')
+  const [tab, showTab] = useState(() => intentTab(['holders', 'moves', 'dividends'], 'holders'))
   const setTab = async (t: typeof tab) => { if (t !== tab && await confirmLeave()) showTab(t) }
   return (
     <>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post } from './api'
 import { askText } from './ask'
-import { useSourceRef } from './opentarget'
+import { useSourceRef, wantsNew } from './opentarget'
 import { ErrorBox, Modal, ModalClose, PartnerSelect, FlowStrip } from './common'
 import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
@@ -50,7 +50,7 @@ function Adjustments({ policy }: { policy: boolean }) {
   const [invs, setInvs] = useState<Inv[]>([])
   const [items, setItems] = useState<Item[]>([])
   const [f, pf, cf] = useFilterState('sales-adjust')
-  const [form, setForm] = useState<{ invoiceId: string; kind: 'Return' | 'Discount'; reason: string; v: Record<number, string> } | null>(null)
+  const [form, setForm] = useState<{ invoiceId: string; kind: 'Return' | 'Discount'; reason: string; v: Record<number, string> } | null>(() => (wantsNew() && navStore.intent?.tab !== 'wo' ? { invoiceId: '', kind: 'Return', reason: '', v: {} } : null))
   const [info, setInfo] = useState('')
   const { busy, error, run, setError } = useAction()
   const dirty = useOpenGuard(form, form ? 'new' : null)
@@ -118,7 +118,7 @@ function WriteOffs() {
   const { partners } = useCatalog()
   const [rows, setRows] = useState<WoRow[]>([])
   const [f, pf, cf] = useFilterState('writeoffs')
-  const [form, setForm] = useState<{ partnerId: string; reason: string; basis: string; cands: Cand[]; amt: Record<string, string>; prov: Record<string, string> } | null>(null)
+  const [form, setForm] = useState<{ partnerId: string; reason: string; basis: string; cands: Cand[]; amt: Record<string, string>; prov: Record<string, string> } | null>(() => (wantsNew() && navStore.intent?.tab === 'wo' ? { partnerId: '', reason: '', basis: '', cands: [], amt: {}, prov: {} } : null))
   const [vdlg, setVdlg] = useState<{ row: WoRow; date: string } | null>(null)
   const [info, setInfo] = useState('')
   const { busy, error, run, setError } = useAction()

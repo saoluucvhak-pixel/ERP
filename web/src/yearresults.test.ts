@@ -17,3 +17,8 @@ test('Chuyển lãi lỗ đầu năm: năm cũ đã xong hoặc đã khóa thì 
   assert.deepEqual(shown(row('2024', 'Done'), row('2026', 'Done'), row('2025', 'FirstPeriodLocked')), ['2026'])
   assert.deepEqual(shown(row('2026', 'Done'), row('2025', 'Mismatch')), ['2026', '2025'])
 })
+
+test('Chuyển lãi lỗ đầu năm: mở đúng mục này từ ô tìm kiếm thì năm gần nhất luôn hiện', () => {
+  const asked = (...rows: YearResultRow[]) => yearResultsToShow(rows, '2026-12-26', true).map(r => r.yearCode)
+  assert.deepEqual(asked(row('2025', 'Nothing', '0'), row('2026', 'Nothing', '0'), row('2027', 'Nothing', '0')), ['2026'])
+})
