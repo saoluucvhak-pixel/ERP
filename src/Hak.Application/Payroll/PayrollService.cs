@@ -42,7 +42,7 @@ public sealed record PayrollSheetDetail(PayrollSheetRow Sheet, IReadOnlyList<Pay
 /// Payroll import (master prompt: PAY, JSON exchange). The payroll system computes every amount; HAK checks the package
 /// (signature, checksum, schema, replay), each employee (in the catalog with the Employee role, gross − deductions = net),
 /// and books one Draft voucher through account roles — never legal account codes, never statutory rates [CẦN XÁC MINH]:
-/// Dr PAYROLL_EXPENSE_&lt;GROUP&gt; (gross + employer contributions) / Cr PAYROLL_PAYABLE per employee (net) /
+/// Dr PAYROLL_EXPENSE_&lt;GROUP&gt; (gross + employer contributions) / Cr PAYROLL_PAYABLE per employee (gross), Dr PAYROLL_PAYABLE per employee (deductions) /
 /// Cr PAYROLL_SI_PAYABLE, PAYROLL_HI_PAYABLE, PAYROLL_UI_PAYABLE (employee + employer parts), PAYROLL_PIT_PAYABLE,
 /// PAYROLL_OTHER_DEDUCTION, PAYROLL_UNION_PAYABLE. A group without its own role falls back to PAYROLL_EXPENSE_GENERAL.
 /// </summary>
@@ -295,8 +295,11 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
             if (gross > 0) lines.Add(new VoucherLineInput(g.Key, Side.Debit, gross, Description: $"{label} – tiền lương"));
             if (employer > 0) lines.Add(new VoucherLineInput(g.Key, Side.Debit, employer, Description: $"{label} – doanh nghiệp đóng bảo hiểm, kinh phí công đoàn"));
         }
-        foreach (var l in sheet.Lines.Where(l => l.Net > 0))
-            lines.Add(new VoucherLineInput(Role("PAYROLL_PAYABLE"), Side.Credit, l.Net, l.EmployeeId, Description: $"{label} – thực lĩnh"));
+        // Bên Có 334 là toàn bộ tiền lương phải trả, bảo hiểm và thuế khấu trừ của người lao động ghi Nợ 334 (TT99 TK 334, TK 3335; TT133 Điều 42). Lúc ghi sổ hai dòng của cùng một người tự khớp nhau.
+        foreach (var l in sheet.Lines.Where(l => l.Gross > 0))
+            lines.Add(new VoucherLineInput(Role("PAYROLL_PAYABLE"), Side.Credit, l.Gross, l.EmployeeId, Description: $"{label} – tiền lương phải trả"));
+        foreach (var l in sheet.Lines.Where(l => l.Gross - l.Net > 0))
+            lines.Add(new VoucherLineInput(Role("PAYROLL_PAYABLE"), Side.Debit, l.Gross - l.Net, l.EmployeeId, Description: $"{label} – bảo hiểm, thuế TNCN và khoản khấu trừ vào lương"));
         void Credit(string role, decimal amount, string text) { if (amount > 0) lines.Add(new VoucherLineInput(Role(role), Side.Credit, amount, Description: $"{label} – {text}")); }
         Credit("PAYROLL_SI_PAYABLE", sheet.Lines.Sum(l => l.SocialInsurance + l.EmployerSocialInsurance), "bảo hiểm xã hội");
         Credit("PAYROLL_HI_PAYABLE", sheet.Lines.Sum(l => l.HealthInsurance + l.EmployerHealthInsurance), "bảo hiểm y tế");
@@ -306,6 +309,23 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
         Credit("PAYROLL_UNION_PAYABLE", sheet.Lines.Sum(l => l.EmployerUnionFee), "kinh phí công đoàn");
         if (lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Bảng lương không có số tiền nào để hạch toán.");
         return lines;
+    }
+
+    /// <summary>
+    /// Khi chứng từ lương ghi sổ: khớp phần khấu trừ (Nợ 334) với lương phải trả (Có 334) của cùng người, để số còn chờ trả đúng bằng thực lĩnh.
+    /// Đảo chứng từ thì phân bổ này được gỡ như mọi phân bổ khác của chứng từ.
+    /// </summary>
+    internal static async Task PairDeductionsAsync(HakDbContext db, Settlement.SettlementService settlement, Voucher v, Domain.Ledger.JournalEntry entry, Guid userId)
+    {
+        if (v.ReversesVoucherId is not null || !await db.PayrollSheets.AnyAsync(s => s.VoucherId == v.Id && s.CompanyId == v.CompanyId)) return;
+        var accounts = entry.Lines.Select(l => l.AccountId).Distinct().ToList();
+        var tracked = await db.Accounts.AsNoTracking().Where(a => accounts.Contains(a.Id) && a.OpenItemNature != Domain.Catalog.OpenItemNature.None).Select(a => a.Id).ToListAsync();
+        foreach (var g in entry.Lines.Where(l => l.PartnerId is not null && l.ForeignCurrency is null && tracked.Contains(l.AccountId)).GroupBy(l => (l.AccountId, l.PartnerId)))
+        {
+            var (debit, credit) = (g.Where(l => l.Side == Side.Debit).ToList(), g.Where(l => l.Side == Side.Credit).ToList());
+            if (debit.Count == 1 && credit.Count == 1 && debit[0].Amount <= credit[0].Amount)
+                await settlement.AllocateCoreAsync(v.CompanyId, debit[0], credit[0], debit[0].Amount, v.PostingDate, Domain.Settlement.SettlementOrigins.Payroll, v.Id, userId);
+        }
     }
 
     private static PayrollTotals Totals(List<PayrollSheetLine> l) => new(l.Count, l.Sum(x => x.Gross), l.Sum(x => x.SocialInsurance), l.Sum(x => x.HealthInsurance),

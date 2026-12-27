@@ -55,6 +55,7 @@ public partial class ClosingChain137Tests
             A = await s.Db.Accounts.AsNoTracking().Where(a => a.CompanyId == h.CompanyId).ToDictionaryAsync(a => a.Code, a => a.Id);
             Supplier = (await s.Setup.CreatePartnerAsync(h.Preparer, "NCC", "Nhà cung cấp thử", PartnerRoles.Supplier)).Id;
             await s.Rules.SetRoleMappingAsync(h.Admin, FxService.RevaluationRole, "413");
+            if (tt99) foreach (var (role, code) in new[] { (FxService.UnrealizedGainRole, "515"), (FxService.UnrealizedLossRole, "635") }) await s.Rules.SetRoleMappingAsync(h.Admin, role, code);
             await s.Rules.SetRoleMappingAsync(h.Admin, "COGS", "632");
             foreach (var no in new[] { "01", "02", "03" })
                 await s.Reports.SaveDraftAsync(h.Preparer, JsonSerializer.Deserialize<ReportDefinitionInput>(File.ReadAllText(Path.Combine(Dir, $"mau-{Form(no)}.json")), ReportService.Json)!);
@@ -166,7 +167,8 @@ public partial class ClosingChain137Tests
         await b.PostAsync(new(2026, 2, 3), b.D("156", loss * 25 * M), b.Foreign("331", Side.Credit, loss * 1_000, 25_000, b.Supplier));
         await b.S.Fx.RevalueAsync(b.H.Approver, Mar31, [new FxRate("USD", 26_000, 26_000)], "NH thử");
         var net = gain - loss;
-        Assert.Equal(-net * M, await b.BalanceAsync("413"));
+        // TT99 ghi thẳng số thuần vào 515 hoặc 635; TT133 qua 413 rồi mới kết chuyển.
+        Assert.Equal(tt99 ? (0m, Math.Min(-net, 0) * M, Math.Max(-net, 0) * M) : (-net * M, 0m, 0m), (await b.BalanceAsync("413"), await b.BalanceAsync("515"), await b.BalanceAsync("635")));
 
         if (net != 0) await b.CloseAsync(3);
         else Assert.Empty((await b.S.Closing.PreviewInfoAsync(b.H.Auditor, await b.PeriodAsync(3))).Lines);

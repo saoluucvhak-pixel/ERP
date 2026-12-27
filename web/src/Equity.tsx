@@ -201,7 +201,7 @@ function Dividends() {
 
       {dec && view && <Modal title="Ghi nhận cổ tức phải trả" onClose={() => setDec(null)} busy={busy}
         footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy} onClick={() => run(async () => {
-          const r = await post<{ number: string }>(`/equity/dividends/${view.row.id}/declare`, { date: dec.date }); setDec(null); setInfo(`Đã lập chứng từ ${r.number} (nháp): Nợ LNST chưa phân phối / Có cổ tức phải trả (theo người), thuế TNCN. Duyệt và ghi sổ ở màn Chứng từ.`); await load(); setView(await get<DView>(`/equity/dividends/${view.row.id}`))
+          const r = await post<{ number: string }>(`/equity/dividends/${view.row.id}/declare`, { date: dec.date }); setDec(null); setInfo(`Đã lập chứng từ ${r.number} (nháp): Nợ LNST chưa phân phối / Có cổ tức phải trả (theo người, gồm cả thuế TNCN sẽ khấu trừ khi chi). Duyệt và ghi sổ ở màn Chứng từ.`); await load(); setView(await get<DView>(`/equity/dividends/${view.row.id}`))
         })}>Lập chứng từ</button></>}>
         <label>Ngày hạch toán<input type="date" value={dec.date} onChange={e => setDec({ date: e.target.value })} /></label>
         <p className="muted">Cần ánh xạ vai trò DIVIDEND_SOURCE, DIVIDEND_PAYABLE (và DIVIDEND_PIT_PAYABLE khi có thuế) ở Thiết lập › Vai trò tài khoản.</p>

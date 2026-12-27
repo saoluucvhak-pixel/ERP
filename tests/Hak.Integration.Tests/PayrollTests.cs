@@ -137,7 +137,8 @@ public partial class PayrollTests
             Assert.Equal([8_750_000m, 16_900_000m], (await queue.QueueAsync(As(role), to)).Select(r => r.Open));
 
         Assert.Equal(2, (await s.Settlement.AgingAsync(h.Auditor, h.Acc["SAL_PAY"], to)).Rows.Count);
-        Assert.Contains((await s.Ledger.GeneralJournalAsync(h.Auditor, new(2026, 3, 1), to)).Rows, r => r.PartnerCode == "NV01" && r.Credit == 8_750_000m);
+        Assert.Contains((await s.Ledger.GeneralJournalAsync(h.Auditor, new(2026, 3, 1), to)).Rows, r => r.PartnerCode == "NV01" && r.Credit == 10_000_000m);
+        Assert.Equal(-8_750_000m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["SAL_PAY"], to, h.Partner["NV01"]));
 
         Hak.Application.Security.SessionContext As(string role)
             => new(h.AuditorId, h.CompanyId, Hak.Application.Security.RoleCatalog.Defaults[role].Perms.ToHashSet());

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, put } from './api'
 import { askForm, askReversal, askText, askConfirm } from './ask'
 import { priceConfirmation, type PriceWarning } from './priceWarnings'
+import { advanceQuestion, advancesParam, type InvoiceAdvance } from './invoiceAdvances'
 import { AccountSelect, ErrorBox, Modal, PartnerSelect, FlowStrip } from './common'
 import { useAction, useCatalog } from './hooks'
 import { navStore } from './nav'
@@ -314,9 +315,14 @@ export function TradeView() {
                 })}>Phát hành HĐĐT</button>}
                 {i.status === 'Draft' && !i.invoiceSeries.startsWith(AWAIT) && <button className="primary" disabled={busy} onClick={() => act(async () => {
                   // Hóa đơn mua lệch giá phiếu nhập, hoặc kéo theo dòng phiếu nháp chưa có hóa đơn: hiện rõ và bắt xác nhận.
-                  const warnings = await get<PriceWarning[]>(`/invoices/${i.id}/price-differences`), confirm = priceConfirmation(warnings, i.postingDate)
+                  // Hóa đơn ngoại tệ mà đối tượng còn khoản ứng trước: hỏi khoản nào thuộc hóa đơn này trước, vì nó đổi giá trị hàng.
+                  const question = i.currency && i.purpose === 'Normal' ? advanceQuestion(await get<InvoiceAdvance[]>(`/invoices/${i.id}/advances`)) : null
+                  const picked = question && await askForm(question)
+                  if (question && !picked) throw new Error('Đã hủy ghi sổ: chưa chọn khoản ứng trước.')
+                  const advances = picked ? `&advances=${encodeURIComponent(advancesParam(picked))}` : ''
+                  const warnings = await get<PriceWarning[]>(`/invoices/${i.id}/price-differences${advances.replace('&', '?')}`), confirm = priceConfirmation(warnings, i.postingDate)
                   if (confirm && !await askForm(confirm)) throw new Error('Đã hủy ghi sổ: chưa xác nhận các điểm phần mềm nêu.')
-                  await post(`/invoices/${i.id}/post?rowVersion=${i.rowVersion}&acknowledgePriceDifferences=${warnings.length > 0}`)
+                  await post(`/invoices/${i.id}/post?rowVersion=${i.rowVersion}&acknowledgePriceDifferences=${warnings.length > 0}${advances}`)
                 }, `Đã ghi sổ ${i.number}.`, 'voucher.post')}>Ghi sổ</button>}
                 {i.status === 'Draft' && <button className="danger" onClick={async () => { const reason = await askText('Lý do hủy:'); if (reason) act(() => post(`/invoices/${i.id}/cancel?rowVersion=${i.rowVersion}`, { reason }), `Đã hủy ${i.number}.`) }}>Hủy</button>}
                 {i.status === 'Posted' && i.purpose === 'Normal' && <button onClick={() => setAdjusting(i)}>Điều chỉnh</button>}

@@ -42,11 +42,13 @@ public sealed class VoucherFormService(HakDbContext db)
                            join o in db.StockMovements on m.ReversesMovementId equals (Guid?)o.Id into origin from o in origin.DefaultIfEmpty()
                            where m.CompanyId == ctx.CompanyId && m.MovementDate >= @from && m.MovementDate <= to && m.CounterAccountId != null && !debts.Contains(m.CounterAccountId!.Value)
                                  && (issues.Contains(m.DocumentId) || (o != null && issues.Contains(o.DocumentId)))
-                           select new { m.Id, Account = m.CounterAccountId!.Value, Stock = i.InventoryAccountId }).AsNoTracking().ToListAsync();
+                           select new { m.Id, Document = o == null ? m.DocumentId : o.DocumentId, Account = m.CounterAccountId!.Value, Stock = i.InventoryAccountId }).AsNoTracking().ToListAsync();
+        // Vật tư của lệnh sản xuất theo TT99 ghi Nợ 621 rồi mới chuyển sang dở dang: bảng phân bổ in đúng tài khoản ghi Nợ của phiếu xuất.
+        var via = await DirectAsync(ctx.CompanyId, moves.Select(m => m.Document).Distinct().ToList());
         var values = await (from v in db.StockValuations join m in db.StockMovements on v.MovementId equals m.Id
                             where v.CompanyId == ctx.CompanyId && v.VoidedAt == null && m.MovementDate >= @from && m.MovementDate <= to select new { v.MovementId, v.Value }).AsNoTracking().ToListAsync();
         var valued = values.GroupBy(v => v.MovementId).ToDictionary(g => g.Key, g => g.Sum(v => v.Value));
-        var parts = moves.Where(m => m.Stock != null && valued.ContainsKey(m.Id)).Select(m => (Debit: m.Account, Credit: m.Stock!.Value, Prepaid: false, Amount: -valued[m.Id])).ToList();
+        var parts = moves.Where(m => m.Stock != null && valued.ContainsKey(m.Id)).Select(m => (Debit: via.GetValueOrDefault(m.Document, m.Account), Credit: m.Stock!.Value, Prepaid: false, Amount: -valued[m.Id])).ToList();
         parts.AddRange((await SplitsAsync(ctx.CompanyId, from, to, AssetClass.Tool)).Select(s => (s.Expense, s.AssetAccount, true, s.Amount)));
 
         static string Key(Guid id, bool prepaid) => prepaid ? $"p:{id}" : $"s:{id}";
@@ -55,6 +57,24 @@ public sealed class VoucherFormService(HakDbContext db)
         var rows = parts.GroupBy(p => p.Debit).OrderBy(g => labels[g.Key].Code, StringComparer.Ordinal)
             .Select(g => new FormAmountRow(labels[g.Key].Code, labels[g.Key].Name, g.GroupBy(p => Key(p.Credit, p.Prepaid)).ToDictionary(x => x.Key, x => x.Sum(p => p.Amount)))).Where(r => r.Amounts.Values.Any(v => v != 0)).ToList();
         return new MaterialAllocation(from, to, columns, rows, moves.Count(m => !valued.ContainsKey(m.Id)));
+    }
+
+    /// <summary>Tài khoản trung gian (621) đã ghi thật ở chứng từ của phiếu vật tư sản xuất; phiếu ghi thẳng dở dang (TT133, chứng từ cũ) không có trong kết quả.</summary>
+    private async Task<Dictionary<Guid, Guid>> DirectAsync(Guid companyId, List<Guid> documents)
+    {
+        var docs = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id
+                          where i.CompanyId == companyId && documents.Contains(d.Id) && i.Kind != ProductionDocumentKind.Output select new { d.Id, d.VoucherId }).AsNoTracking().ToListAsync();
+        if (docs.Count == 0) return [];
+        var ids = docs.Select(d => d.Id).ToList();
+        var runs = await (from m in db.StockMovements join v in db.StockValuations on m.Id equals v.MovementId join r in db.CostingRuns on v.CostingRunId equals r.Id
+                          where ids.Contains(m.DocumentId) && v.VoidedAt == null && r.VoucherId != null select new { m.DocumentId, VoucherId = r.VoucherId!.Value }).AsNoTracking().Distinct().ToListAsync();
+        var sources = docs.Where(d => d.VoucherId != null).Select(d => (Document: d.Id, Voucher: d.VoucherId!.Value)).Concat(runs.Select(r => (Document: r.DocumentId, Voucher: r.VoucherId))).ToList();
+        var vouchers = sources.Select(s => s.Voucher).Distinct().ToList();
+        // Tài khoản trung gian là tài khoản vừa ghi Nợ vừa ghi Có trong cùng chứng từ và không phải tài khoản hàng tồn kho.
+        var stock = await db.Items.Where(i => i.CompanyId == companyId && i.InventoryAccountId != null).Select(i => i.InventoryAccountId!.Value).Distinct().ToListAsync();
+        var lines = await db.VoucherLines.AsNoTracking().Where(l => vouchers.Contains(l.VoucherId) && !stock.Contains(l.AccountId)).Select(l => new { l.VoucherId, l.AccountId, l.Side }).ToListAsync();
+        var through = lines.GroupBy(l => (l.VoucherId, l.AccountId)).Where(g => g.Select(l => l.Side).Distinct().Count() == 2).GroupBy(g => g.Key.VoucherId).ToDictionary(g => g.Key, g => g.First().Key.AccountId);
+        return sources.Where(s => through.ContainsKey(s.Voucher)).GroupBy(s => s.Document).ToDictionary(g => g.Key, g => through[g.First().Voucher]);
     }
 
     public async Task<DepreciationForm> DepreciationAsync(SessionContext ctx, DateOnly month)

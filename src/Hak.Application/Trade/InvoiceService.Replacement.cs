@@ -55,6 +55,10 @@ public sealed partial class InvoiceService
             || original.PaymentDiscountDays != replacement.PaymentDiscountDays || original.PaymentDiscountOptions != replacement.PaymentDiscountOptions
             || (original.PaymentDiscountPercent != null || original.PaymentDiscountOptions != null) && original.InvoiceDate != replacement.InvoiceDate))
             throw new DomainException(ErrorCodes.ValidationFailed, "Hóa đơn ngoại tệ đã thanh toán: giữ nguyên điều khoản chiết khấu thanh toán khi chuyển phân bổ.");
+        // Khoản ứng trước đã dùng lúc ghi sổ hóa đơn gốc được áp lại bằng chính bút toán của hóa đơn mới, không phải phân bổ chuyển sang.
+        var advances = await AppliedAdvancesAsync(replacement);
+        allocations = allocations.Where(a => a.ForeignAmount is null || a.Origin != SettlementOrigins.Voucher || a.SourceVoucherId != original.VoucherId).ToList();
+        if (allocations.Count == 0) return [];
         // Một truy vấn kỳ kế toán của công ty rồi tra trong bộ nhớ (trước đây một truy vấn cho mỗi ngày phân bổ khác nhau).
         var periods = await db.AccountingPeriods.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToListAsync();
         foreach (var date in allocations.Select(a => a.AllocationDate > replacement.PostingDate ? a.AllocationDate : replacement.PostingDate).Distinct())
@@ -73,6 +77,11 @@ public sealed partial class InvoiceService
         var newForeign = replacement.Currency == null ? 0 : replacement.Lines.Sum(l => l.Amount);
         var newBook = replacement.Lines.Sum(l => l.FunctionalAmount);
         var newVat = replacement.Lines.Sum(l => l.VatAmount);
+        if (advances.Count > 0)
+        {
+            newForeign -= advances.Sum(a => a.ForeignAmount);
+            newBook = AfterAdvances(replacement, newForeign, dp);
+        }
         if (replacement.Currency == null) newBook += newVat;
         else if (newForeign > 0 && FxSettlementMath.ExactRate(newForeign, newBook, dp) is null)
             throw new DomainException(ErrorCodes.FxBookValue, "Giá trị hóa đơn thay thế không biểu diễn được bằng tỷ giá ghi sổ.");
