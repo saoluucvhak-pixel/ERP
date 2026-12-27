@@ -195,25 +195,6 @@ public partial class InventoryTests
 
     /// <summary>Kiểm kê: phiếu hàng thừa và phiếu hàng thiếu lập cùng nhau hoặc không lập phiếu nào.</summary>
     [Fact]
-    public async Task StockCount_SurplusAndShortageDrafts_AreCreatedTogetherOrNotAtAll()
-    {
-        using var x = await SetupAsync();
-        await ReceiveAsync(x, x.Avg, D(3, 1), 10, 1_000_000);
-        var before = await x.S.Db.StockDocuments.CountAsync();
-        var surplus = new StockLineInput(x.Dam, 2, 200_000, x.H.Acc["EXP"]);
-        Assert.Equal(ErrorCodes.AccountNotFound, await CodeOf(() => x.S.Stock.CreateCountAdjustmentAsync(x.H.Preparer,
-            new StockCountAdjustmentInput(x.Avg, D(3, 31), [surplus], [new StockLineInput(x.Dam, 1, CounterAccountId: Guid.NewGuid())]))));
-        Assert.Equal(before, await x.S.Db.StockDocuments.CountAsync());
-
-        var docs = await x.S.Stock.CreateCountAdjustmentAsync(x.H.Preparer,
-            new StockCountAdjustmentInput(x.Avg, D(3, 31), [surplus], [new StockLineInput(x.Dam, 1, CounterAccountId: x.H.Acc["EXP"])]));
-        Assert.Equal([StockDocumentType.Receipt, StockDocumentType.Issue], docs.Select(d => d.Type));
-        Assert.All(docs, d => Assert.Equal(StockDocumentStatus.Draft, d.Status));
-        Assert.All(docs, d => Assert.StartsWith(StockService.CountDescription, d.Description));   // màn Kiểm kê nhận lại phiếu cũ theo dấu này
-        Assert.Equal(ErrorCodes.VoucherNoLines, await CodeOf(() => x.S.Stock.CreateCountAdjustmentAsync(x.H.Preparer, new StockCountAdjustmentInput(x.Avg, D(3, 31), [], []))));
-    }
-
-    [Fact]
     public async Task Transfer_MovesCostBetweenWarehouses_WithoutGlEntry()
     {
         using var x = await SetupAsync();

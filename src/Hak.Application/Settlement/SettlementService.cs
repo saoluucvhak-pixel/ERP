@@ -488,7 +488,7 @@ public sealed class SettlementService(HakDbContext db, AuditService audit, ICloc
         return worst;
     }
 
-    private async Task<List<OpenItem>> OpenItemsCoreAsync(Guid companyId, Guid accountId, Guid? partnerId, DateOnly asOf)
+    internal async Task<List<OpenItem>> OpenItemsCoreAsync(Guid companyId, Guid accountId, Guid? partnerId, DateOnly asOf)
     {
         var q = from l in db.JournalLines
                 join e in db.JournalEntries on l.JournalEntryId equals e.Id

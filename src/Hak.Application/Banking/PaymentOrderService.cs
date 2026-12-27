@@ -7,6 +7,7 @@ using Hak.Data;
 using Hak.Domain.Banking;
 using Hak.Domain.Catalog;
 using Hak.Domain.Common;
+using Hak.Domain.Ledger;
 using Hak.Domain.Security;
 using Hak.Domain.Vouchers;
 using Microsoft.EntityFrameworkCore;
@@ -14,12 +15,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Application.Banking;
 
 public sealed record PaymentOrderInput(Guid BankAccountId, Guid PartnerId, decimal Amount, DateOnly RequestedDate, string Description,
-    string? BeneficiaryAccountNo = null, string? BeneficiaryBank = null, Guid? SettleJournalLineId = null, string BusinessEvent = "SUPPLIER_PAYMENT", string? BeneficiaryName = null);
+    string? BeneficiaryAccountNo = null, string? BeneficiaryBank = null, Guid? SettleJournalLineId = null, string BusinessEvent = "SUPPLIER_PAYMENT", string? BeneficiaryName = null, string? Currency = null);
 
 public sealed record TransferFileItem(Guid Id, long RowVersion);
 public sealed record TransferFileRow(Guid Id, string Number, string BeneficiaryName, string BeneficiaryAccountNo, string BeneficiaryBank, decimal Amount, string Description, int ExportNo);
 /// <summary>Nội dung tệp chuyển tiền do máy chủ dựng. <c>Copy</c>: có lệnh đã nằm trong một tệp xuất trước đó hoặc đã gửi ngân hàng.</summary>
-public sealed record TransferFile(IReadOnlyList<TransferFileRow> Rows, decimal Total, bool Copy, DateTime ExportedAt);
+public sealed record TransferFile(IReadOnlyList<TransferFileRow> Rows, decimal Total, bool Copy, DateTime ExportedAt, string? Currency = null);
 
 /// <summary>
 /// Payment orders (ủy nhiệm chi). Created → Approved → SentToBank → ExecutedByBank → Posted → Reconciled.
@@ -41,7 +42,10 @@ public sealed class PaymentOrderService(HakDbContext db, BusinessDocumentService
             if (!await db.BusinessPartners.AnyAsync(p => p.Id == input.PartnerId && p.CompanyId == ctx.CompanyId))
                 throw new DomainException(ErrorCodes.PartnerWrongCompany, "Đối tượng nhận tiền không thuộc công ty.");
             var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
-            var dp = await db.Currencies.Where(c => c.Code == company.FunctionalCurrency).Select(c => c.DecimalPlaces).FirstAsync();
+            var currency = await Fx.FxPaymentService.ForeignCodeAsync(db, ctx.CompanyId, input.Currency);
+            if (currency is not null && input.SettleJournalLineId is null && input.BusinessEvent != "SUPPLIER_PAYMENT")
+                throw new DomainException(ErrorCodes.ValidationFailed, "Lệnh chi ngoại tệ ngoài thanh toán nhà cung cấp phải chọn khoản phải trả.");
+            var dp = await db.Currencies.Where(c => c.Code == (currency ?? company.FunctionalCurrency)).Select(c => c.DecimalPlaces).FirstAsync();
             if (!MoneyMath.HasAtMostDecimals(input.Amount, dp))
                 throw new DomainException(ErrorCodes.AmountPrecision, $"Số tiền vượt quá {dp} chữ số thập phân.");
             var fy = await db.FiscalYears.AsNoTracking().FirstOrDefaultAsync(f => f.CompanyId == ctx.CompanyId && f.StartDate <= input.RequestedDate && f.EndDate >= input.RequestedDate)
@@ -59,17 +63,19 @@ public sealed class PaymentOrderService(HakDbContext db, BusinessDocumentService
                 if (def is not null) { beneficiaryNo = def.AccountNo; beneficiaryBank = BankLabel(def); beneficiaryName = def.AccountName; }
             }
             else if (string.IsNullOrWhiteSpace(beneficiaryName)) beneficiaryName = NameOf(known, beneficiaryNo, beneficiaryBank);
-            await EnsurePayableAsync(ctx.CompanyId, input.SettleJournalLineId, input.PartnerId, input.Amount, null, "Lệnh chi");
+            // Đánh giá lại tỷ giá mở khoản nợ ngoại tệ ở dòng mới: lệnh luôn giữ dòng gốc để các lệnh của cùng hóa đơn cộng đúng với nhau.
+            var settle = input.SettleJournalLineId is { } asked && currency is not null ? await RootLineAsync(db, ctx.CompanyId, asked) : input.SettleJournalLineId;
+            await EnsurePayableAsync(ctx.CompanyId, settle, input.PartnerId, input.Amount, currency, null, "Lệnh chi");
 
             var po = new PaymentOrder
             {
                 Id = Ids.New(), CompanyId = ctx.CompanyId, Number = uncNumber, BankAccountId = input.BankAccountId,
                 PartnerId = input.PartnerId, BusinessEvent = input.BusinessEvent, Amount = input.Amount, RequestedDate = input.RequestedDate,
                 Description = input.Description.Trim(), BeneficiaryAccountNo = beneficiaryNo, BeneficiaryBank = beneficiaryBank, BeneficiaryName = string.IsNullOrWhiteSpace(beneficiaryName) ? null : beneficiaryName.Trim(),
-                SettleJournalLineId = input.SettleJournalLineId, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1,
+                Currency = currency, SettleJournalLineId = settle, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1,
             };
             db.PaymentOrders.Add(po);
-            await audit.AppendAsync(ctx.CompanyId, ctx, "payment_order.create", "payment_order", po.Id.ToString(), new { po.Number, po.Amount, po.PartnerId }, po.RowVersion);
+            await audit.AppendAsync(ctx.CompanyId, ctx, "payment_order.create", "payment_order", po.Id.ToString(), new { po.Number, po.Amount, po.Currency, po.PartnerId }, po.RowVersion);
             await db.SaveChangesAsync();
             return po;
         });
@@ -103,25 +109,42 @@ public sealed class PaymentOrderService(HakDbContext db, BusinessDocumentService
     /// Các lệnh chưa hạch toán của cùng khoản phải trả, cộng cả lệnh này, không vượt số còn nợ hiện tại (LT04): khoản đó có thể đã được trả hoặc bù trừ ở màn khác.
     /// Không tự giảm số tiền của lệnh đã lập hay đã duyệt.
     /// </summary>
-    private async Task EnsurePayableAsync(Guid companyId, Guid? lineId, Guid partnerId, decimal amount, Guid? self, string who)
+    private async Task EnsurePayableAsync(Guid companyId, Guid? lineId, Guid partnerId, decimal amount, string? currency, Guid? self, string who)
     {
         if (lineId is not { } id) return;
         var line = await db.JournalLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id && l.CompanyId == companyId)
                    ?? throw new DomainException(ErrorCodes.SettlementMismatch, $"{who}: khoản phải trả không tồn tại.");
         if (line.PartnerId != partnerId) throw new DomainException(ErrorCodes.SettlementMismatch, $"{who}: khoản phải trả thuộc đối tượng khác.");
-        var (_, open) = await new SettlementService(db, audit, clock).OpenBothAsync(line);
+        if (line.ForeignCurrency != currency)
+            throw new DomainException(ErrorCodes.SettlementMismatch, $"{who}: khoản phải trả theo {line.ForeignCurrency ?? "đồng tiền hạch toán"} nên lệnh cũng phải lập theo loại tiền đó.");
+        var settlement = new SettlementService(db, audit, clock);
+        var (openForeign, openAmount) = await settlement.OpenBothAsync(currency is null ? line : await CurrentLineAsync(settlement, companyId, line));
+        var open = currency is null ? openAmount : openForeign;
+        string N(decimal n) => currency is null ? n.Vn() : $"{n.Vn(2)} {currency}";
         var others = await db.PaymentOrders.AsNoTracking().Where(o => o.CompanyId == companyId && o.SettleJournalLineId == id && o.Id != self && Outstanding.Contains(o.Status))
             .Select(o => new { o.Number, o.Amount }).ToListAsync();
         var left = open - others.Sum(o => o.Amount);
         if (amount > left)
-            throw new DomainException(ErrorCodes.SettlementExceedsOpen, $"{who}: số chi {amount.Vn()} vượt số còn phải trả {Math.Max(left, 0).Vn()} (còn nợ {open.Vn()}"
-                + (others.Count > 0 ? $", lệnh khác đang chờ: {string.Join(", ", others.Select(o => $"{o.Number} {o.Amount.Vn()}"))}" : "") + "). Hủy lệnh hoặc rút chấp nhận thanh toán rồi lập lại theo số còn nợ.");
+            throw new DomainException(ErrorCodes.SettlementExceedsOpen, $"{who}: số chi {N(amount)} vượt số còn phải trả {N(Math.Max(left, 0))} (còn nợ {N(open)}"
+                + (others.Count > 0 ? $", lệnh khác đang chờ: {string.Join(", ", others.Select(o => $"{o.Number} {N(o.Amount)}"))}" : "") + "). Hủy lệnh hoặc rút chấp nhận thanh toán rồi lập lại theo số còn nợ.");
     }
 
-    /// <summary>Phần của khoản phải trả đã nằm trong lệnh gửi ngân hàng nhưng chưa hạch toán, không kể lệnh sinh ra chính chứng từ này.</summary>
+    /// <summary>Dòng công nợ gốc của một khoản có thể đã được mở lại qua các lần đánh giá lại tỷ giá.</summary>
+    private static async Task<Guid> RootLineAsync(HakDbContext db, Guid companyId, Guid lineId)
+        => (await new SettlementService(db, null!, null!).OriginLinesAsync(companyId, [lineId])).TryGetValue(lineId, out var origin) ? origin.LineId : lineId;
+
+    /// <summary>Dòng đang mở của khoản nợ ngoại tệ gốc; đã trả hết thì trả lại chính dòng gốc (còn mở 0).</summary>
+    private async Task<JournalLine> CurrentLineAsync(SettlementService settlement, Guid companyId, JournalLine root)
+    {
+        var open = (await settlement.OpenItemsCoreAsync(companyId, root.AccountId, root.PartnerId, DateOnly.MaxValue)).FirstOrDefault(i => i.HasOpen && (i.OriginLineId ?? i.JournalLineId) == root.Id);
+        return open is null || open.JournalLineId == root.Id ? root : await db.JournalLines.AsNoTracking().FirstAsync(l => l.Id == open.JournalLineId);
+    }
+
+    /// <summary>Phần của khoản phải trả đã nằm trong lệnh gửi ngân hàng nhưng chưa hạch toán (theo loại tiền của khoản nợ), không kể lệnh sinh ra chính chứng từ này.</summary>
     internal static async Task<(decimal Amount, string Number)> AtBankAsync(HakDbContext db, Voucher v, Guid lineId)
     {
         var own = OrderIdOf(v);
+        if (await db.JournalLines.Where(l => l.Id == lineId).Select(l => l.ForeignCurrency).FirstOrDefaultAsync() is not null) lineId = await RootLineAsync(db, v.CompanyId, lineId);
         var sent = await db.PaymentOrders.AsNoTracking().Where(o => o.CompanyId == v.CompanyId && o.SettleJournalLineId == lineId && o.Id != own
             && (o.Status == PaymentOrderStatus.SentToBank || o.Status == PaymentOrderStatus.ExecutedByBank)).Select(o => new { o.Number, o.Amount }).ToListAsync();
         return (sent.Sum(o => o.Amount), string.Join(", ", sent.Select(o => o.Number)));
@@ -162,6 +185,7 @@ public sealed class PaymentOrderService(HakDbContext db, BusinessDocumentService
                 else if (string.IsNullOrWhiteSpace(po.BeneficiaryAccountNo) || string.IsNullOrWhiteSpace(po.BeneficiaryBank)) problems.Add($"{po.Number}: thiếu số tài khoản hoặc ngân hàng thụ hưởng");
                 else if (string.IsNullOrWhiteSpace(po.BeneficiaryName)) problems.Add($"{po.Number}: chưa xác nhận tên chủ tài khoản");
             }
+            if (orders.Values.Select(o => o.Currency).Distinct().Count() > 1) problems.Add("các lệnh khác loại tiền, xuất riêng từng loại tiền");
             if (problems.Count > 0) throw new DomainException(ErrorCodes.ConcurrencyConflict, $"Chưa xuất tệp chuyển tiền: {string.Join("; ", problems)}. Tải lại danh sách và chọn lại.");
             var keys = ids.Select(i => i.ToString()).ToList();
             var before = (await db.AuditLogs.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.Action == "payment_order.transfer_file" && keys.Contains(a.EntityId!)).Select(a => a.EntityId!).ToListAsync())
@@ -176,7 +200,7 @@ public sealed class PaymentOrderService(HakDbContext db, BusinessDocumentService
                 await audit.AppendAsync(ctx.CompanyId, ctx, "payment_order.transfer_file", "payment_order", po.Id.ToString(), new { po.Number, po.Amount, po.BeneficiaryAccountNo, exportNo = no, batch = ids.Count, total }, po.RowVersion);
                 await db.SaveChangesAsync();
             }
-            return new TransferFile(rows, total, rows.Any(r => r.ExportNo > 1) || ids.Any(i => orders[i].Status == PaymentOrderStatus.SentToBank), clock.UtcNow);
+            return new TransferFile(rows, total, rows.Any(r => r.ExportNo > 1) || ids.Any(i => orders[i].Status == PaymentOrderStatus.SentToBank), clock.UtcNow, orders[ids[0]].Currency);
         });
     }
 
@@ -224,12 +248,25 @@ public sealed class PaymentOrderService(HakDbContext db, BusinessDocumentService
         var attempt = await db.Vouchers.CountAsync(v => v.CompanyId == po.CompanyId && v.SourceSystem == PaymentOrder.SourceSystem
                                                         && v.SourceId != null && v.SourceId.StartsWith(po.Id.ToString())) + 1;
         var date = po.ExecutedDate!.Value;
-        var v = await documents.CreateAsync(ctx, new BusinessDocument(VoucherTypes.BankPayment, po.BusinessEvent, date, date,
+        var v = po.Currency is not null ? await CreateForeignVoucherAsync(ctx, po, attempt) : await documents.CreateAsync(ctx, new BusinessDocument(VoucherTypes.BankPayment, po.BusinessEvent, date, date,
             $"{po.Description} (UNC {po.Number}, GD NH {po.BankReference})", po.PartnerId, po.BankAccountId,
             [new BusinessDocumentLine(po.Amount, SettleJournalLineId: po.SettleJournalLineId, Description: $"{po.Description} - {po.BankReference}")],
             PaymentOrder.SourceSystem, $"{po.Id}:{attempt}"));
         po.VoucherId = v.Id;
         return v;
+    }
+
+    /// <summary>Chi ngoại tệ: Nợ công nợ theo giá trị ghi sổ (hoặc trả trước nhà cung cấp) / Có tiền theo tỷ giá bình quân, chênh lệch vào lãi, lỗ tỷ giá đã thực hiện.</summary>
+    private async Task<Voucher> CreateForeignVoucherAsync(SessionContext ctx, PaymentOrder po, int attempt)
+    {
+        var settlement = new SettlementService(db, audit, clock);
+        var target = po.SettleJournalLineId is { } id ? await CurrentLineAsync(settlement, po.CompanyId, await db.JournalLines.AsNoTracking().FirstAsync(l => l.Id == id && l.CompanyId == po.CompanyId)) : null;
+        var advance = target?.AccountId ?? await db.AccountRoleMappings.Where(m => m.CompanyId == po.CompanyId && m.RoleCode == "AP_TRADE").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync()
+                      ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, "Chưa ánh xạ vai trò tài khoản AP_TRADE (phải trả người bán).");
+        var date = po.ExecutedDate!.Value;
+        var lines = await Fx.FxPaymentService.PaymentLinesAsync(db, settlement, po.CompanyId, po.BankAccountId, po.Currency!, po.Amount, date, $"{po.Description} - {po.BankReference}", target, advance, po.PartnerId);
+        return await documents.CreateLinesAsync(ctx, new Accounting.VoucherInput(VoucherTypes.General, date, date, $"{po.Description} (UNC {po.Number}, GD NH {po.BankReference})", lines,
+            SourceSystem: PaymentOrder.SourceSystem, SourceId: $"{po.Id}:{attempt}"));
     }
 
     private async Task<PaymentOrder> TransitionAsync(SessionContext ctx, Guid id, string permission, string action, Action<PaymentOrder> apply, long? expectedRowVersion = null, bool checkPayable = false)
@@ -242,7 +279,7 @@ public sealed class PaymentOrderService(HakDbContext db, BusinessDocumentService
                 throw new DomainException(ErrorCodes.ConcurrencyConflict, $"Lệnh {po.Number} đã được thay đổi (phiên bản {po.RowVersion}, bạn đang xem phiên bản {rv}). Vui lòng tải lại.");
             var from = po.Status;
             apply(po);
-            if (checkPayable) await EnsurePayableAsync(ctx.CompanyId, po.SettleJournalLineId, po.PartnerId, po.Amount, po.Id, $"Lệnh {po.Number}");
+            if (checkPayable) await EnsurePayableAsync(ctx.CompanyId, po.SettleJournalLineId, po.PartnerId, po.Amount, po.Currency, po.Id, $"Lệnh {po.Number}");
             if (action == "approve")
                 await Printing.PrintCapture.AddAsync(db, clock, ctx.CompanyId, ctx.UserId, Domain.Printing.PrintDocumentTypes.Payment, po.Id, po.RequestedDate, new Printing.PrintKeys([po.PartnerId], [po.BankAccountId], PayerAccount: po.BankAccountId));
             po.RowVersion++;

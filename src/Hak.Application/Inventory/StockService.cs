@@ -23,9 +23,6 @@ public sealed record StockDocumentInput(StockDocumentType Type, Guid WarehouseId
 /// <summary>Phần sửa được của vật tư / kho (mã là khóa ổn định, không sửa). Đơn vị tính chỉ áp cho vật tư.</summary>
 public sealed record CatalogBasics(string Name, string? Unit, bool IsActive);
 
-/// <summary>Chênh lệch kiểm kê của một kho: hàng thừa thành phiếu nhập, hàng thiếu thành phiếu xuất, cùng ngày kiểm kê.</summary>
-public sealed record StockCountAdjustmentInput(Guid WarehouseId, DateOnly CountDate, IReadOnlyList<StockLineInput>? Surplus, IReadOnlyList<StockLineInput>? Shortage);
-
 /// <summary>Value of one stock document line according to the stock ledger (absolute); null while a movement of the line is not costed yet.</summary>
 public sealed record StockLineValueRow(int LineNo, decimal? Value);
 
@@ -441,6 +438,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     private async Task EnsureEditableAsync(StockDocument doc, StockDocumentInput input)
     {
         DomainException Blocked(string why) => new(ErrorCodes.InvalidStateTransition, $"Phiếu {doc.Number} {why}");
+        if (doc.InventoryCountId is not null) throw Blocked("lập từ biên bản kiểm kê nên không sửa riêng; hủy phiếu rồi lập lại phiếu điều chỉnh từ biên bản.");
         if (await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
                    where l.StockDocumentId == doc.Id && i.Status == Domain.Trade.InvoiceStatus.Draft select l.Id).AnyAsync())
             throw Blocked("đang gắn với hóa đơn nháp; hủy hóa đơn nháp trước khi sửa phiếu.");
@@ -531,27 +529,8 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
                  ?? throw new DomainException(ErrorCodes.FiscalYearNotFound, $"Không có năm tài chính chứa ngày {input.PostingDate.Vn()}.");
     }
 
-    /// <summary>Đầu diễn giải của phiếu điều chỉnh kiểm kê; màn Kiểm kê nhận lại các phiếu cũ theo dấu này.</summary>
+    /// <summary>Đầu diễn giải của phiếu điều chỉnh lập trước khi có biên bản kiểm kê; phiếu mới nối bằng <see cref="StockDocument.InventoryCountId"/>.</summary>
     public const string CountDescription = "Kiểm kê kho ngày ";
-
-    /// <summary>
-    /// Lập phiếu điều chỉnh kiểm kê (Nháp): phiếu nhập hàng thừa và phiếu xuất hàng thiếu trong MỘT giao dịch, để lỗi ở phiếu thứ hai không để lại phiếu thứ nhất
-    /// (người dùng bấm lập lại sẽ thành phiếu trùng).
-    /// </summary>
-    public async Task<IReadOnlyList<StockDocument>> CreateCountAdjustmentAsync(SessionContext ctx, StockCountAdjustmentInput input)
-    {
-        ctx.Require(Permissions.StockDocument);
-        var parts = new[] { (Type: StockDocumentType.Receipt, Lines: input.Surplus ?? [], Label: "hàng thừa"), (Type: StockDocumentType.Issue, Lines: input.Shortage ?? [], Label: "hàng thiếu") }
-            .Where(p => p.Lines.Count > 0).ToList();
-        if (parts.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Không có chênh lệch kiểm kê để lập phiếu.");
-        return await db.InTransactionAsync(async () =>
-        {
-            var docs = new List<StockDocument>();
-            foreach (var p in parts)
-                docs.Add(await CreateDocumentAsync(ctx, new StockDocumentInput(p.Type, input.WarehouseId, input.CountDate, input.CountDate, $"{CountDescription}{input.CountDate.Vn()}: {p.Label}", p.Lines)));
-            return (IReadOnlyList<StockDocument>)docs;
-        });
-    }
 
     /// <summary>
     /// Posts a stock document: quantity ledger + valuation (FIFO / moving average immediately, monthly average later)
@@ -1179,14 +1158,19 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     public async Task<IReadOnlyList<InventorySummaryRow>> SummaryAsync(SessionContext ctx, DateOnly from, DateOnly to, Guid? warehouseId = null)
     {
         ctx.Require(Permissions.ReportView);
-        var q = db.StockMovements.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.MovementDate <= to);
+        return await SummaryCoreAsync(ctx.CompanyId, from, to, warehouseId);
+    }
+
+    internal async Task<IReadOnlyList<InventorySummaryRow>> SummaryCoreAsync(Guid companyId, DateOnly from, DateOnly to, Guid? warehouseId = null)
+    {
+        var q = db.StockMovements.AsNoTracking().Where(m => m.CompanyId == companyId && m.MovementDate <= to);
         if (warehouseId is not null) q = q.Where(m => m.WarehouseId == warehouseId);
         var moves = await q.ToListAsync();
         var values = await ActiveValuesAsync(q, moves.Select(m => m.Id).ToHashSet());
-        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
-        var whs = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == ctx.CompanyId).ToDictionaryAsync(w => w.Id);
-        var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, to);
-        var adjQ = db.StockValueAdjustments.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.AdjustmentDate <= to);
+        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == companyId).ToDictionaryAsync(i => i.Id);
+        var whs = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == companyId).ToDictionaryAsync(w => w.Id);
+        var labels = await Regime.RegimeResolver.LabelsAsync(db, companyId, to);
+        var adjQ = db.StockValueAdjustments.AsNoTracking().Where(a => a.CompanyId == companyId && a.AdjustmentDate <= to);
         if (warehouseId is not null) adjQ = adjQ.Where(a => a.WarehouseId == warehouseId);
         var adjs = await adjQ.ToListAsync();
         return moves.GroupBy(m => (m.WarehouseId, m.ItemId)).Select(g =>

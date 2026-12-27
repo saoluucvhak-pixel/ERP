@@ -7,7 +7,7 @@ namespace Hak.Api;
 public sealed record AdvanceDecisionRequest(bool Approve, string? Note);
 public sealed record AdvancePayRequest(Guid CashAccountId, DateOnly Date);
 public sealed record AdvanceSettleRequest(DateOnly Date, IReadOnlyList<AdvanceLineInput> Lines, Guid? CashAccountId);
-public sealed record CashCountAdjustRequest(DateOnly Date);
+public sealed record CashCountAdjustRequest(DateOnly Date, decimal? ExchangeRate = null);
 
 public static class AdvanceEndpoints
 {
@@ -32,7 +32,7 @@ public static class AdvanceEndpoints
         cc.MapGet("/{id:guid}", async (HttpContext http, Guid id, CashCountService s) => Results.Ok(await s.GetAsync(await http.SessionAsync(), id)));
         cc.MapPost("/{id:guid}/confirm", async (HttpContext http, Guid id, CashCountService s) => Results.Ok(new { (await s.ConfirmAsync(await http.SessionAsync(), id)).Id }));
         cc.MapPost("/{id:guid}/adjust", async (HttpContext http, Guid id, CashCountAdjustRequest r, CashCountService s) =>
-        { var v = await s.CreateAdjustmentVoucherAsync(await http.SessionAsync(), id, r.Date); return Results.Ok(new { v.Id, v.Number }); });
+        { var v = await s.CreateAdjustmentVoucherAsync(await http.SessionAsync(), id, r.Date, r.ExchangeRate); return Results.Ok(new { v.Id, v.Number }); });
         cc.MapPost("/{id:guid}/cancel", async (HttpContext http, Guid id, ReasonRequest r, CashCountService s) => { await s.CancelAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
     }
 }

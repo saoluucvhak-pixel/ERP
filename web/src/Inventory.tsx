@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LandedCosts } from './LandedCosts'
 import { ReservationsPanel, type Reservation } from './Reservations'
 import { toAlt, toMain } from './units'
-import { ApiError, api, get, post, put, type Period } from './api'
+import { api, get, post, put, type Period } from './api'
 import { askForm, askReversal, askText } from './ask'
 import { countStockDocs } from './stockdocs'
 import { AccountSelect, BookExport, BookTable, DoneMsg, ErrorBox, ExportButton, Modal, PartnerSelect, FlowStrip } from './common'
@@ -13,7 +13,7 @@ import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
 import { FormButtons, MonthFormButtons } from './FormPrint'
 import { loadFormPrint, loadPrint } from './printdata'
-import { materialForm, STOCK_TITLE, stockCountForm, stockForm, type MaterialPrint } from './voucherform'
+import { materialForm, STOCK_TITLE, stockForm, type MaterialPrint } from './voucherform'
 import { voucherLink, type Done } from './done'
 import { confirmDiscard, useDraftGuard } from './unsaved'
 import { stockEditLines, type Editing, type SavedStockLine, type StockEditLine } from './draftedit'
@@ -27,7 +27,7 @@ import { usePermission } from './perms'
 import { mergeById } from './mergeById'
 import { addDeliverables, changeItem, dropOrderLinks, holdQuantity, orderKindOf, orderLineKey, orderProblem, pickOrderLine, setQuantity, type Deliverable, type StockLineDraft } from './stockLines'
 import { loadEveryPage } from './exportfile'
-import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today } from './money'
+import { formatDate, formatMoney, formatMonth, parseMoney, today } from './money'
 import { Who, who } from './approval'
 import { QtyInput } from './QtyInput'
 import { ItemSelect } from './ItemSelect'
@@ -35,7 +35,7 @@ import { MoneyInput } from './MoneyInput'
 import { useFormShortcuts } from './shortcuts'
 import { enterMoves } from './enternav'
 import { PasteLines } from './PasteLines'
-import { applyCount, type CountRow } from './stockcount'
+import { StockCounts } from './StockCounts'
 import { confirmStockNotDuplicate } from './suspects'
 import type { PasteColumn } from './pastetable'
 
@@ -373,98 +373,11 @@ function PastCounts({ warehouseId, reload, ...refs }: { warehouseId: string; rel
   )
 }
 
-/**
- * Kiểm kê kho: tồn sổ sách theo ngày ↔ số lượng thực tế; chênh lệch sinh phiếu nhập (thừa, nhập giá trị) và phiếu xuất (thiếu, hệ thống tính giá)
- * ở trạng thái Nháp, TK đối ứng do người dùng chọn (không tự gán tài khoản xử lý chênh lệch).
- */
-
+/** Màn kiểm kê kho (StockCounts.tsx) kèm bảng phiếu điều chỉnh đã lập, gồm cả phiếu lập trước khi có biên bản. */
 function StockCount() {
   const { accounts } = useCatalog()
   const { warehouses, items } = useStockCatalog()
-  const [loads, setLoads] = useState(0)   // mỗi lần lấy lại tồn thì bỏ nút hoàn tác dán cũ, vì bảng trước đó mang tồn của lần trước
-  const [warehouseId, setWarehouseId] = useState('')
-  const [date, setDate] = useState(today())
-  const [rows, setRows] = useState<CountRow[] | null>(null)
-  const [loadedDate, setLoadedDate] = useState('')   // ngày của cột "Tồn sổ sách" đang hiện; khác ngày kiểm kê đang chọn thì phải lấy lại tồn
-  const stale = rows != null && loadedDate !== date
-  const [surplusAcc, setSurplusAcc] = useState('')
-  const [shortAcc, setShortAcc] = useState('')
-  const [info, setInfo] = useState('')
-  const { busy, error, setError, run } = useAction()
-  const load = () => run(async () => {
-    const s = await get<{ itemId: string; itemCode: string; itemName: string; unit: string; closingQty: string }[]>(`/stock/quantities?asOf=${date}&warehouseId=${warehouseId}`)
-    // Đổi ngày rồi lấy lại tồn: giữ số thực tế đã nhập theo từng vật tư (đổi kho thì bảng đã xóa trước đó).
-    const typed = new Map((rows ?? []).map(r => [r.itemId, r]))
-    setRows(s.map(r => ({ itemId: r.itemId, code: r.itemCode, name: r.itemName, unit: r.unit, bookQty: r.closingQty, actual: typed.get(r.itemId)?.actual ?? '', surplusValue: typed.get(r.itemId)?.surplusValue ?? '' })))
-    setLoadedDate(date)
-    setLoads(n => n + 1)
-    setInfo('')
-  })
-  const pasteColumns = useMemo<PasteColumn[]>(() => [
-    { key: 'item', label: 'Mã vật tư', aliases: ['ma hang', 'vat tu', 'ma'], kind: 'code', codes: items.map(({ id, code, name }) => ({ id, code, name })), unique: true }, { key: 'actual', label: 'Thực tế', aliases: ['so luong', 'so luong thuc te', 'sl thuc te', 'kiem ke', 'sl'], kind: 'quantity' },
-    { key: 'value', label: 'Giá trị nhập (nếu thừa)', aliases: ['gia tri', 'thanh tien'], kind: 'money', optional: true }], [items])
-  const undo = useRef<CountRow[]>([])
-  const upd = (i: number, p: Partial<CountRow>) => setRows(rs => rs && rs.map((r, j) => (j === i ? { ...r, ...p } : r)))
-  const diff = (r: CountRow) => { const a = parseMoney(r.actual); return a == null ? null : addMoney([a, '-' + r.bookQty]) }
-  const counted = (rows ?? []).filter(r => diff(r) != null)
-  const surplus = counted.filter(r => !diff(r)!.startsWith('-') && diff(r) !== '0')
-  const shortage = counted.filter(r => diff(r)!.startsWith('-'))
-  const create = () => run(async () => {
-    if (!warehouseId || stale) return
-    const unread = (rows ?? []).find(r => r.actual.trim() && parseMoney(r.actual) == null)   // ô gõ sai không được lặng lẽ coi là chưa đếm
-    if (unread) throw new Error(`Số thực tế của ${unread.code} không hợp lệ hoặc có hai cách hiểu. Sửa ô đó rồi lập phiếu.`)
-    if (surplus.length && !surplusAcc) { setError(new Error('Chọn TK đối ứng cho hàng thừa.')); return }
-    if (shortage.length && !shortAcc) { setError(new Error('Chọn TK đối ứng cho hàng thiếu.')); return }
-    const sv = surplus.map(r => parseMoney(r.surplusValue))
-    if (sv.some(v => v == null)) { setError(new Error('Hàng thừa phải nhập giá trị nhập.')); return }
-    // Một lệnh cho cả hai phiếu: máy chủ lập đủ hoặc không lập phiếu nào, nên bấm lại sau khi lỗi không sinh phiếu trùng.
-    const made = surplus.length + shortage.length === 0 ? [] : (await post<StockDoc[]>('/stock-documents/count-adjustment', { warehouseId, countDate: date,
-      surplus: surplus.map((r, i) => ({ itemId: r.itemId, quantity: diff(r), amount: sv[i], counterAccountId: surplusAcc })),
-      shortage: shortage.map(r => ({ itemId: r.itemId, quantity: diff(r)!.slice(1), counterAccountId: shortAcc })) })).map(d => d.number)
-    setInfo(made.length ? `Đã lập phiếu Nháp: ${made.join(', ')}. Ghi sổ ở tab Phiếu kho (${who()} ghi sổ).` : 'Không có chênh lệch, không cần lập phiếu.')
-    setRows(null)   // lấy lại tồn sổ sách trước khi kiểm kê tiếp: bấm lần nữa sẽ không lập trùng phiếu
-  })
-  const wname = warehouses.find(w => w.id === warehouseId)
-  // Biên bản in giá trị theo sổ của đúng kho, đúng ngày; người in không xem được giá trị, hoặc còn phiếu chưa tính giá, thì cột giá trị để trống.
-  const printForm = async () => {
-    const unread = (rows ?? []).find(r => r.actual.trim() && parseMoney(r.actual) == null)
-    if (unread) throw new Error(`Số thực tế của ${unread.code} không hợp lệ hoặc có hai cách hiểu. Sửa ô đó rồi in.`)
-    const values = await get<SummaryRow[]>(`/reports/inventory-summary?from=${date}&to=${date}`).catch(e => { if (e instanceof ApiError && e.status === 403) return []; throw e })
-    const worth = new Map(values.filter(v => v.warehouseCode === wname?.code && v.pendingOutQty === '0').map(v => [v.itemCode, v.closingValue])), data = await loadFormPrint('05-VT', date)
-    return { data, form: stockCountForm({ warehouse: wname ? `${wname.code} – ${wname.name}` : '', date, rows: (rows ?? []).map(r => ({ code: r.code, name: r.name, unit: r.unit, bookQty: r.bookQty, bookValue: worth.get(r.code) ?? null, actual: r.actual.trim() ? parseMoney(r.actual) : null, surplusValue: parseMoney(r.surplusValue) })) }, data) }
-  }
-  return (
-    <>
-      <div className="toolbar">
-        <label>Kho<select value={warehouseId} disabled={busy} onChange={e => { setWarehouseId(e.target.value); setRows(null) }}><option value="">— chọn —</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
-        <label>Ngày kiểm kê<input type="date" value={date} disabled={busy} onChange={e => setDate(e.target.value)} /></label>
-        <button className="primary" disabled={busy || !warehouseId} onClick={load}>Lấy tồn sổ sách</button>
-        <FormButtons printLabel="In biên bản" label={`Biên bản kiểm kê kho ${wname?.code ?? ''}`} fileName={`Kiem_ke_kho_${wname?.code ?? ''}_${date}`} disabled={!rows || stale} load={printForm} />
-      </div>
-      <ErrorBox error={error} />
-      {stale && <div className="msg error">Tồn sổ sách đang hiện là của ngày {formatDate(loadedDate)}. Bấm "Lấy tồn sổ sách" để lấy tồn ngày {formatDate(date)}; số thực tế đã nhập được giữ lại.</div>}
-      {info && !error && <div className="msg ok">{info}</div>}
-      {rows && <div className="panel">
-        <div className="scroll"><table className="grid">
-          <thead><tr><th>Vật tư</th><th>ĐVT</th><th className="num">Tồn sổ sách</th><th className="num">Thực tế</th><th className="num">Chênh lệch</th><th className="num">Giá trị nhập (nếu thừa)</th></tr></thead>
-          <tbody>{rows.map((r, i) => { const d = diff(r); return (
-            <tr key={r.code}><td>{r.code} – {r.name}</td><td>{r.unit}</td><td className="num">{formatMoney(r.bookQty)}</td>
-              <td><QtyInput className="num" aria-label={`Thực tế ${r.code}`} value={r.actual} onChange={e => upd(i, { actual: e.target.value })} /></td>
-              <td className="num" style={{ color: d && d !== '0' ? 'var(--danger)' : undefined }}>{d == null ? '' : formatMoney(d)}</td>
-              <td>{d && d !== '0' && !d.startsWith('-') && <MoneyInput aria-label={`Giá trị ${r.code}`} value={r.surplusValue} onChange={e => upd(i, { surplusValue: e.target.value })} />}</td></tr>) })}
-            {rows.length === 0 && <tr><td colSpan={6} className="muted">Kho chưa có vật tư phát sinh đến ngày này.</td></tr>}</tbody>
-        </table></div>
-        <PasteLines key={loads} columns={pasteColumns} disabled={busy || stale} onUndo={() => setRows(undo.current)} onAdd={pasted => { undo.current = rows; setRows(applyCount(rows, pasted, items)) }} />
-        <div className="form-row" style={{ marginTop: 8 }}>
-          <label>TK đối ứng hàng thừa<AccountSelect accounts={accounts} value={surplusAcc} onChange={setSurplusAcc} ariaLabel="TK hàng thừa" /></label>
-          <label>TK đối ứng hàng thiếu<AccountSelect accounts={accounts} value={shortAcc} onChange={setShortAcc} ariaLabel="TK hàng thiếu" /></label>
-          <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy || stale || counted.length === 0} onClick={create}>Lập phiếu điều chỉnh ({surplus.length} thừa, {shortage.length} thiếu)</button>
-        </div>
-        <p className="muted">Chỉ các dòng đã nhập số thực tế mới được xử lý. Phiếu ở trạng thái Nháp; hệ thống không tự chọn tài khoản xử lý chênh lệch — chị chọn theo quyết định của hội đồng kiểm kê.</p>
-      </div>}
-      <PastCounts warehouseId={warehouseId} warehouses={warehouses} items={items} accounts={accounts} reload={info} />
-    </>
-  )
+  return <StockCounts warehouses={warehouses} items={items} accounts={accounts} past={reload => <PastCounts warehouseId="" warehouses={warehouses} items={items} accounts={accounts} reload={reload} />} />
 }
 
 interface SummaryRow extends ItemRow { warehouseCode: string; unit: string; openingQty: string; inQty: string; outQty: string; closingQty: string }
@@ -570,7 +483,7 @@ function StockCard() {
   )
 }
 
-interface Run { id: string; warehouseId: string; periodStart: string; status: string; resultJson: string }
+interface Run { id: string; warehouseId: string; periodStart: string; status: string; groupId: string | null; resultJson: string }
 
 function Costing() {
   const { warehouses } = useStockCatalog()
@@ -582,6 +495,8 @@ function Costing() {
   const { busy, error, run } = useAction()
   const load = useCallback(() => run(async () => { setRuns(await get('/costing-runs')); setPeriods(await get('/periods')) }), [run])
   useEffect(() => { load() }, [load])
+  // Các kho chuyển hàng qua lại nhau trong kỳ chỉ có giá khi tính cùng lúc, nên cũng hủy cùng lúc.
+  const partners = (r: Run) => (r.groupId ? runs.filter(x => x.groupId === r.groupId && x.id !== r.id && x.status === 'Active').map(x => warehouses.find(w => w.id === x.warehouseId)?.code ?? '') : [])
   const monthly = warehouses.filter(w => w.policies.some(p => p.method === 'MonthlyAverage'))
   return (
     <>
@@ -590,15 +505,15 @@ function Costing() {
       <div className="toolbar">
         <label>Kho (bình quân cuối tháng)<select value={warehouseId} onChange={e => setWarehouseId(e.target.value)}><option value="">— chọn —</option>{monthly.map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
         <label>Kỳ<select value={periodId} onChange={e => setPeriodId(e.target.value)}><option value="">— chọn —</option>{periods.map(p => <option key={p.id} value={p.id}>{formatMonth(p.startDate)}{p.status === 'Locked' ? ' (đã khóa)' : ''}</option>)}</select></label>
-        <button className="primary" disabled={busy || !warehouseId || !periodId} onClick={() => run(async () => { await post('/costing-runs', { warehouseId, periodId }); setInfo('Đã tính giá và ghi sổ giá vốn xuất kho của kỳ.'); await load() })}>Tính giá</button>
+        <button className="primary" disabled={busy || !warehouseId || !periodId} onClick={() => run(async () => { await post('/costing-runs', { warehouseId, periodId }); setInfo('Đã tính giá và ghi sổ giá vốn xuất kho của kỳ. Kho chuyển hàng qua lại với kho này trong kỳ được tính cùng lúc.'); await load() })}>Tính giá</button>
       </div>
       <table className="grid">
         <thead><tr><th>Kỳ</th><th>Kho</th><th>Trạng thái</th><th>Kết quả</th><th /></tr></thead>
         <tbody>{runs.map(r => (
-          <tr key={r.id}><td>{formatMonth(r.periodStart)}</td><td>{warehouses.find(w => w.id === r.warehouseId)?.code}</td><td>{r.status === 'Active' ? 'Hiệu lực' : 'Đã hủy'}</td>
+          <tr key={r.id}><td>{formatMonth(r.periodStart)}</td><td>{warehouses.find(w => w.id === r.warehouseId)?.code}</td><td>{r.status === 'Active' ? 'Hiệu lực' : 'Đã hủy'}{r.status === 'Active' && partners(r).length > 0 && <div className="muted">tính cùng kho {partners(r).join(', ')}</div>}</td>
             <td style={{ whiteSpace: 'normal' }}>{(JSON.parse(r.resultJson || '[]') as { item: string; issuedQty: number | string; issuedValue: number | string }[])
               .map(x => `${x.item}: xuất ${formatMoney(String(x.issuedQty))} = ${formatMoney(String(x.issuedValue))}`).join('; ')}</td>
-            <td>{r.status === 'Active' && <button className="danger" onClick={async () => { const reason = await askText('Lý do hủy lần tính giá:'); if (reason) run(async () => { await post(`/costing-runs/${r.id}/reverse`, { reason }); await load() }) }}>Hủy</button>}</td></tr>))}
+            <td>{r.status === 'Active' && <button className="danger" onClick={async () => { const reason = await askText(partners(r).length ? `Lý do hủy lần tính giá (hủy cùng lúc ở kho ${partners(r).join(', ')}):` : 'Lý do hủy lần tính giá:'); if (reason) run(async () => { await post(`/costing-runs/${r.id}/reverse`, { reason }); await load() }) }}>Hủy</button>}</td></tr>))}
           {runs.length === 0 && <tr><td colSpan={5} className="muted">Chưa có lần tính giá nào.</td></tr>}
         </tbody>
       </table>

@@ -134,13 +134,13 @@ export function expenseListForm(v: Voucher, d: PrintData): VoucherForm {
     signers: [s('Người lập bảng kê'), s('Kế toán trưởng'), s('Người duyệt')] }
 }
 
-export interface PaymentRequestPrint { number: string; requestedDate: string; amount: string; description: string; beneficiaryName: string | null }
+export interface PaymentRequestPrint { number: string; requestedDate: string; amount: string; currency?: string | null; description: string; beneficiaryName: string | null }
 /** Giấy đề nghị thanh toán 05-TT của một lệnh chi. Phần mềm không lưu người đề nghị nên để chấm. */
 export function paymentRequestForm(o: PaymentRequestPrint, partner: string | null, d: PrintData): VoucherForm {
-  const to = o.beneficiaryName ?? partner
+  const to = o.beneficiaryName ?? partner, unit = o.currency ? moneyUnit(o.currency, d.money?.currencyName) : functionalUnit(d)
   return { no: '05-TT', title: 'GIẤY ĐỀ NGHỊ THANH TOÁN', date: longDate(o.requestedDate), refs: [], tables: [], after: [],
     lines: [kv('Kính gửi', DOTS), kv('Họ và tên người đề nghị thanh toán', DOTS), kv('Bộ phận (Hoặc địa chỉ)', DOTS), kv('Nội dung thanh toán', `${o.description} (lệnh thanh toán ${o.number}${to ? `, trả cho ${to}` : ''})`),
-      { label: 'Số tiền', value: `${formatMoney(o.amount)} ${functionalUnit(d)}`, strong: true, amount: o.amount }, kv('Viết bằng chữ', amountInWords(o.amount, functionalUnit(d))), `(Kèm theo ${BLANK} chứng từ gốc)`],
+      { label: 'Số tiền', value: `${formatMoney(o.amount)} ${o.currency ?? unit}`, strong: true, amount: o.amount }, kv('Viết bằng chữ', amountInWords(o.amount, unit)), `(Kèm theo ${BLANK} chứng từ gốc)`],
     signers: [s('Người đề nghị thanh toán'), s('Phụ trách bộ phận'), s('Kế toán trưởng'), s('Người duyệt')] }
 }
 
@@ -168,18 +168,32 @@ export function advanceSettleForm({ row: r, lines }: AdvancePrint, d: PrintData,
     after: [], signers: [s('Giám đốc'), s('Kế toán trưởng'), s('Kế toán thanh toán'), s('Người đề nghị thanh toán')] }
 }
 
-export interface CashCountPrint { row: { number: string; cashAccountCode: string; countDate: string; status: string; countedTotal: string; bookBalance: string | null; difference: string | null; note: string | null }; participants: string | null
+export interface CashCountPrint { row: { number: string; cashAccountCode: string; countDate: string; status: string; countedTotal: string; bookBalance: string | null; difference: string | null; note: string | null; currency?: string | null; bookValue?: string | null }; participants: string | null
   lines: { denomination: string; quantity: number; amount: string }[] }
+
+/** Quỹ ngoại tệ in theo mẫu 08b-TT: số lượng theo nguyên tệ, cột VNĐ chỉ có giá trị ghi sổ; tỷ giá quy đổi số kiểm kê để kế toán ghi. */
+function foreignCount({ row: r, participants, lines }: CashCountPrint, code: string, stamp?: string): VoucherForm {
+  const gap = r.difference, short = gap?.startsWith('-'), qty = (v: string | null) => (v === null ? '' : ` (${formatMoney(v)} ${code})`)
+  return { no: '08b-TT', title: 'BẢNG KIỂM KÊ QUỸ', stamp, date: `(Dùng cho ngoại tệ, vàng tiền tệ). ${longDate(r.countDate)}`, refs: [kv('Số', r.number, true)],
+    lines: [kv('Quỹ', `tài khoản ${r.cashAccountCode}, loại tiền ${code}`), kv('Chúng tôi gồm', participants), 'Cùng tiến hành kiểm kê quỹ ngoại tệ, kết quả như sau:'],
+    tables: [{ name: 'Kiểm kê quỹ', columns: [col('A', 'STT', NO), col('B', 'Diễn giải', NAME), col('C', 'Đơn vị tính', UNIT), col('1', 'Số lượng', { numeric: true }), col('2', 'Đơn giá', { numeric: true }), num('3', 'Tính ra VNĐ', 'Tỷ giá'), num('4', 'Tính ra VNĐ', 'VNĐ'), col('D', 'Ghi chú')],
+      rows: [['I', `Số dư theo sổ quỹ${qty(r.bookBalance)}`, 'x', 'x', null, null, r.bookValue ?? null, null], ['II', `Số kiểm kê thực tế${qty(r.countedTotal)}`, 'x', 'x', null, null, null, null], ...lines.map((l, i): Cell[] => [`${i + 1}`, `- Loại ${formatMoney(l.denomination)} ${code}`, 'tờ', `${l.quantity}`, l.denomination, null, null, null]),
+        ['III', `Chênh lệch (III = I - II)${qty(gap === null ? null : short ? gap.slice(1) : gap === '0' ? '0' : `-${gap}`)}`, 'x', 'x', null, null, null, null]], totals: [] }],
+    after: [kv('- Lý do: + Thừa', !gap || gap === '0' || short ? BLANK : `${formatMoney(gap)} ${code}`), kv('+ Thiếu', short ? `${formatMoney(gap!.slice(1))} ${code}` : BLANK), kv('- Kết luận sau khi kiểm kê quỹ', r.note)],
+    signers: [s('Thủ quỹ'), s('Kế toán trưởng'), s('Người chịu trách nhiệm kiểm kê quỹ')] }
+}
 
 /** Bảng kiểm kê quỹ 08a-TT (dùng cho tiền Việt Nam). */
 export function cashCountForm({ row: r, participants, lines }: CashCountPrint, d: PrintData, stamp?: string): VoucherForm {
   const gap = r.difference, short = gap?.startsWith('-'), abs = gap?.replace('-', '') ?? null
-  return { no: '08a-TT', title: 'BẢNG KIỂM KÊ QUỸ', stamp, date: `(Dùng cho VNĐ). ${longDate(r.countDate)}`, refs: [kv('Số', r.number, true)], unit: functionalUnit(d),
+  if (r.currency) return foreignCount({ row: r, participants, lines }, r.currency, stamp)
+  const unit = functionalUnit(d)
+  return { no: '08a-TT', title: 'BẢNG KIỂM KÊ QUỸ', stamp, date: `(Dùng cho VNĐ). ${longDate(r.countDate)}`, refs: [kv('Số', r.number, true)], unit,
     lines: [blank(kv('Quỹ', `tài khoản ${r.cashAccountCode}`)), blank(kv('Hôm nay, vào', '…… giờ …… ' + longDate(r.countDate).toLowerCase()), `Hôm nay, vào …… giờ …… ${HAND_DATE.toLowerCase()}`), blank(kv('Chúng tôi gồm', participants), 'Chúng tôi gồm:', ...['kế toán', 'thủ quỹ', DOTS].map(x => `- Ông/Bà ${DOTS} đại diện ${x}`)), 'Cùng tiến hành kiểm kê quỹ tiền mặt kết quả như sau:'],
     tables: [{ name: 'Kiểm kê quỹ', columns: [col('A', 'STT', NO), col('B', 'Diễn giải', NAME), col('1', 'Số lượng (tờ)', { numeric: true }), col('2', 'Số tiền', { numeric: true })],
       rows: [['I', 'Số dư theo sổ quỹ', 'x', r.bookBalance], ['II', 'Số kiểm kê thực tế', 'x', r.countedTotal], ...lines.map((l, i): Cell[] => [`${i + 1}`, `${i ? '' : 'Trong đó: '}- Loại ${formatMoney(l.denomination)}`, `${l.quantity}`, l.amount]),
         ['III', 'Chênh lệch (III = I – II)', 'x', gap === null ? null : short ? abs : gap === '0' ? '0' : `-${gap}`]], totals: [] }],
-    after: [blank(kv('Số kiểm kê thực tế bằng chữ', amountInWords(r.countedTotal, functionalUnit(d)))), kv('Lý do: + Thừa', !gap || gap === '0' || short ? BLANK : `${formatMoney(gap)} ${functionalUnit(d)}`), kv('+ Thiếu', short ? `${formatMoney(abs)} ${functionalUnit(d)}` : BLANK), kv('Kết luận sau khi kiểm kê quỹ', r.note)],
+    after: [blank(kv('Số kiểm kê thực tế bằng chữ', amountInWords(r.countedTotal, unit))), kv('Lý do: + Thừa', !gap || gap === '0' || short ? BLANK : `${formatMoney(gap)} ${unit}`), kv('+ Thiếu', short ? `${formatMoney(abs)} ${unit}` : BLANK), kv('Kết luận sau khi kiểm kê quỹ', r.note)],
     signers: [s('Kế toán trưởng'), s('Thủ quỹ'), s('Người chịu trách nhiệm kiểm kê quỹ')] }
 }
 
@@ -221,7 +235,7 @@ export function inspectionForm(b: InspectionPrint): VoucherForm {
     signers: [s('Đại diện bộ phận có nhu cầu kiểm nghiệm'), s('Đại diện bộ phận cung cấp dịch vụ kiểm nghiệm')] }
 }
 
-export interface StockCountPrint { warehouse: string; date: string; /** `bookValue` null: chưa tính giá hoặc người in không có quyền xem giá trị. */ rows: { code: string; name: string; unit: string; bookQty: string; bookValue: string | null; /** null: chưa kiểm. */ actual: string | null; /** Giá trị hàng thừa đã nhập trên màn kiểm kê. */ surplusValue?: string | null }[] }
+export interface StockCountPrint { warehouse: string; date: string; number?: string; stamp?: string; members?: { name: string; title: string | null; role: string | null }[]; /** `bookValue` null: chưa tính giá hoặc người in không có quyền xem giá trị. */ rows: { code: string; name: string; unit: string; bookQty: string; bookValue: string | null; /** null: chưa kiểm. */ actual: string | null; /** Giá trị hàng thừa đã nhập trên màn kiểm kê. */ surplusValue?: string | null; /** Phần kém phẩm chất trong số đếm. */ damaged?: string }[] }
 
 /** Biên bản tổng hợp kiểm kê vật tư, công cụ, sản phẩm, hàng hóa 05-VT. Giá trị hàng thừa, thiếu tính theo đơn giá bình quân trên sổ; hàng thừa đã nhập giá trị trên màn kiểm kê thì lấy giá trị đó. Dòng chưa kiểm, hoặc còn phiếu chờ tính giá, thì để trống. */
 export function stockCountForm(c: StockCountPrint, d: PrintData): VoucherForm {
@@ -231,12 +245,12 @@ export function stockCountForm(c: StockCountPrint, d: PrintData): VoucherForm {
     const diff = r.actual === null ? null : subMoney(r.actual, r.bookQty), short = !!diff?.startsWith('-'), over = !!diff && diff !== '0' && !short
     const worth = r.actual === null || r.bookValue === null ? null : diff === '0' ? r.bookValue : over && r.surplusValue ? addMoney([r.bookValue, r.surplusValue]) : shareOf(r.bookValue, r.actual, r.bookQty)
     const change = worth === null ? null : subMoney(worth, r.bookValue!).replace('-', '')
-    return [`${i + 1}`, r.name, r.code, r.unit, r.bookValue === null ? null : shareOf(r.bookValue, '1', r.bookQty, 2), r.bookQty, r.bookValue, r.actual, worth, over ? diff : null, over ? change : null, short ? diff!.slice(1) : null, short ? change : null, null, null, null]
+    return [`${i + 1}`, r.name, r.code, r.unit, r.bookValue === null ? null : shareOf(r.bookValue, '1', r.bookQty, 2), r.bookQty, r.bookValue, r.actual, worth, over ? diff : null, over ? change : null, short ? diff!.slice(1) : null, short ? change : null, r.actual === null || r.damaged === undefined ? null : subMoney(r.actual, r.damaged), !r.damaged || r.damaged === '0' ? null : r.damaged, null]
   })
   // Cột thừa, thiếu chỉ có số ở dòng lệch: cộng khi mọi vật tư đã kiểm và dòng lệch nào cũng có giá trị.
   const gap = (qty: number) => (rows.every(r => r[7] != null && (r[qty] == null || r[qty + 1] != null)) ? sumOf(rows.map(r => r[qty + 1])) : null)
-  return { no: '05-VT', title: 'BIÊN BẢN TỔNG HỢP KIỂM KÊ VẬT TƯ, CÔNG CỤ, SẢN PHẨM, HÀNG HÓA', date: `Thời điểm kiểm kê: ${longDate(c.date).toLowerCase()}`, refs: [kv('Số', BLANK)], unit: functionalUnit(d),
-    lines: [blank(kv('Kho', c.warehouse, true)), blank(kv('Ban kiểm kê/Hội đồng kiểm kê gồm', DOTS), 'Ban kiểm kê/Hội đồng kiểm kê gồm:', ...board('Trưởng ban/Chủ tịch Hội đồng', 'Ủy viên', 'Ủy viên')), 'Đã kiểm kê kho có những mặt hàng dưới đây:'],
+  return { no: '05-VT', title: 'BIÊN BẢN TỔNG HỢP KIỂM KÊ VẬT TƯ, CÔNG CỤ, SẢN PHẨM, HÀNG HÓA', date: `Thời điểm kiểm kê: ${longDate(c.date).toLowerCase()}`, refs: [kv('Số', c.number ?? BLANK)], stamp: c.stamp, unit: functionalUnit(d),
+    lines: [blank(kv('Kho', c.warehouse, true)), ...(c.members?.length ? ['Ban kiểm kê/Hội đồng kiểm kê gồm:', ...c.members.map(m => `- Ông/Bà ${m.name}${m.title ? `. Chức vụ: ${m.title}` : ''}${m.role ? `. ${m.role}` : ''}`)] : [blank(kv('Ban kiểm kê/Hội đồng kiểm kê gồm', DOTS), 'Ban kiểm kê/Hội đồng kiểm kê gồm:', ...board('Trưởng ban/Chủ tịch Hội đồng', 'Ủy viên', 'Ủy viên'))]), 'Đã kiểm kê kho có những mặt hàng dưới đây:'],
     tables: [{ name: 'Kiểm kê', columns: [col('A', 'STT', NO), col('B', 'Tên, nhãn hiệu, quy cách vật tư, dụng cụ,...', NAME), col('C', 'Mã số', CODE), col('D', 'Đơn vị tính', UNIT), col('1', 'Đơn giá', { numeric: true }), ...pair(2, 'Theo sổ kế toán'), ...pair(4, 'Theo kiểm kê'),
       ...pair(6, ['Chênh lệch', 'Thừa']), ...pair(8, ['Chênh lệch', 'Thiếu']), num('10', quality, 'Còn tốt 100%'), num('11', quality, 'Kém phẩm chất'), num('12', quality, 'Mất phẩm chất')],
       rows, totals: [[null, valued && !full ? 'Cộng (còn vật tư chưa có giá trị)' : 'Cộng', 'x', 'x', 'x', 'x', sumAll(rows.map(r => r[6])), 'x', sumAll(rows.map(r => r[8])), 'x', gap(9), 'x', gap(11), 'x', 'x', 'x']] }],

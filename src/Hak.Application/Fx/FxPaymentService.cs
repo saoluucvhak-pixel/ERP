@@ -7,6 +7,7 @@ using Hak.Data;
 using Hak.Domain.Catalog;
 using Hak.Domain.Common;
 using Hak.Domain.Fx;
+using Hak.Domain.Ledger;
 using Hak.Domain.Security;
 using Hak.Domain.Vouchers;
 using Microsoft.EntityFrameworkCore;
@@ -157,6 +158,66 @@ public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, A
         return new FxPaymentPreview(currency, foreignTotal, cashAmount, bookTotal, signed, lines, discountForeign, discountBook, paying, cashRate, foreignBefore, bookBefore);
     }
 
+    /// <summary>Giá trị ghi sổ và tỷ giá khi xuất <paramref name="foreign"/> nguyên tệ khỏi một tài khoản tiền theo bình quân gia quyền di động; dùng chung cho mọi nghiệp vụ chi ngoại tệ.</summary>
+    internal static async Task<(decimal Book, decimal Rate)> IssueValueAsync(HakDbContext db, Guid companyId, Guid cashAccountId, string currency, decimal foreign, DateOnly date)
+    {
+        var functional = await db.Companies.Where(c => c.Id == companyId).Select(c => c.FunctionalCurrency).FirstAsync();
+        var dp = await db.Currencies.Where(c => c.Code == functional).Select(c => c.DecimalPlaces).FirstAsync();
+        var (balance, bookBalance) = await CashBalanceAsync(db, cashAccountId, currency, date);
+        if (balance < foreign)
+            throw new DomainException(ErrorCodes.ValidationFailed, $"Số dư {currency} của TK {await db.Accounts.Where(a => a.Id == cashAccountId).Select(a => a.Code).FirstAsync()} ngày {date.Vn()} là {balance.Vn(2)}, không đủ chi {foreign.Vn(2)}.");
+        var book = FxSettlementMath.BookValue(balance, bookBalance, foreign, dp);
+        return (book, FxSettlementMath.ExactRate(foreign, book, dp) ?? throw new DomainException(ErrorCodes.FxBookValue, $"Không biểu diễn được giá trị ghi sổ {book.Vn()} theo tỷ giá 6 chữ số; tách thành nhiều lần chi."));
+    }
+
+    /// <summary>Quy đổi một số nguyên tệ theo tỷ giá người dùng nhập; tỷ giá trống, không dương hoặc quá 6 chữ số lẻ thì từ chối.</summary>
+    internal static async Task<decimal> ConvertAsync(HakDbContext db, Guid companyId, string currency, decimal foreign, decimal? rate, string what)
+    {
+        if (rate is not > 0) throw new DomainException(ErrorCodes.AmountNotPositive, $"{what} bằng {currency} phải nhập tỷ giá lớn hơn 0.");
+        if (decimal.Round(rate.Value, MoneyMath.RateScale) != rate) throw new DomainException(ErrorCodes.ValidationFailed, $"Tỷ giá có quá {MoneyMath.RateScale} chữ số thập phân.");
+        var functional = await db.Companies.Where(c => c.Id == companyId).Select(c => c.FunctionalCurrency).FirstAsync();
+        return MoneyMath.Convert(foreign, rate.Value, await db.Currencies.Where(c => c.Code == functional).Select(c => c.DecimalPlaces).FirstAsync());
+    }
+
+    /// <summary>Mã ngoại tệ đã chuẩn hóa, hoặc null khi trống hay là đồng tiền hạch toán. Loại tiền chưa có trong danh mục thì từ chối.</summary>
+    internal static async Task<string?> ForeignCodeAsync(HakDbContext db, Guid companyId, string? currency)
+    {
+        var code = currency?.Trim().ToUpperInvariant();
+        if (string.IsNullOrEmpty(code) || await db.Companies.AnyAsync(c => c.Id == companyId && c.FunctionalCurrency == code)) return null;
+        return await db.Currencies.AnyAsync(c => c.Code == code) ? code : throw new DomainException(ErrorCodes.ValidationFailed, $"Loại tiền {code} không có trong danh mục loại tiền.");
+    }
+
+    /// <summary>Dòng chênh lệch tỷ giá đã thực hiện để hai vế bằng nhau; null khi không có chênh lệch.</summary>
+    internal static async Task<VoucherLineInput?> RealizedLineAsync(HakDbContext db, Guid companyId, IEnumerable<VoucherLineInput> lines)
+    {
+        var signed = lines.Sum(l => (int)l.Side * l.Amount);
+        if (signed == 0) return null;
+        var role = signed > 0 ? GainRole : LossRole;
+        var account = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == role).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync()
+                      ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, $"Chưa ánh xạ vai trò tài khoản {role} (lãi/lỗ chênh lệch tỷ giá đã thực hiện).");
+        return new VoucherLineInput(account, signed > 0 ? Side.Credit : Side.Debit, Math.Abs(signed), Description: signed > 0 ? "Lãi chênh lệch tỷ giá đã thực hiện" : "Lỗ chênh lệch tỷ giá đã thực hiện");
+    }
+
+    /// <summary>Các dòng của một lần chi ngoại tệ: công nợ theo giá trị ghi sổ (hoặc trả trước theo giá xuất), tiền theo tỷ giá bình quân, phần chênh là chênh lệch tỷ giá đã thực hiện.</summary>
+    internal static async Task<List<VoucherLineInput>> PaymentLinesAsync(HakDbContext db, SettlementService settlement, Guid companyId, Guid cashAccountId, string currency, decimal foreign, DateOnly date, string text,
+        JournalLine? target, Guid advanceAccountId, Guid partnerId)
+    {
+        var (paid, paidRate) = await IssueValueAsync(db, companyId, cashAccountId, currency, foreign, date);
+        var lines = new List<VoucherLineInput>();
+        if (target is null) lines.Add(new(advanceAccountId, Side.Debit, paid, partnerId, currency, foreign, paidRate, text));
+        else
+        {
+            var dp = await settlement.FunctionalDecimalsAsync(companyId);
+            var (openForeign, open) = await settlement.OpenBothAsync(target);
+            var book = FxSettlementMath.BookValue(openForeign, open, foreign, dp);
+            var rate = FxSettlementMath.ExactRate(foreign, book, dp) ?? throw new DomainException(ErrorCodes.FxBookValue, $"Không biểu diễn được giá trị ghi sổ {book.Vn()} theo tỷ giá 6 chữ số; tách thành nhiều lần chi.");
+            lines.Add(new(target.AccountId, Side.Debit, book, target.PartnerId, currency, foreign, rate, text, SettleJournalLineId: target.Id));
+        }
+        lines.Add(new(cashAccountId, Side.Credit, paid, null, currency, foreign, paidRate, text));
+        if (await RealizedLineAsync(db, companyId, lines) is { } difference) lines.Add(difference);
+        return lines;
+    }
+
     /// <summary>Foreign and functional-currency balance of a cash account in one currency up to and including <paramref name="date"/>.</summary>
     public Task<(decimal Foreign, decimal Book)> CashBalanceAsync(Guid cashAccountId, string currency, DateOnly date) => CashBalanceAsync(db, cashAccountId, currency, date);
 
@@ -168,7 +229,9 @@ public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, A
     {
         var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == v.CompanyId);
         var dp = await db.Currencies.Where(c => c.Code == company.FunctionalCurrency).Select(c => c.DecimalPlaces).FirstAsync();
-        foreach (var cash in v.Lines.Where(l => l.SettleJournalLineId is null && l.Side == Side.Credit && l.ForeignCurrency is not null && l.ForeignAmount is > 0))
+        var accountIds = v.Lines.Select(l => l.AccountId).Distinct().ToList();
+        var debts = (await db.Accounts.AsNoTracking().Where(a => accountIds.Contains(a.Id) && a.OpenItemNature != OpenItemNature.None).Select(a => a.Id).ToListAsync()).ToHashSet();
+        foreach (var cash in v.Lines.Where(l => l.SettleJournalLineId is null && !debts.Contains(l.AccountId) && l.Side == Side.Credit && l.ForeignCurrency is not null && l.ForeignAmount is > 0))
         {
             var paid = cash.ForeignAmount!.Value;
             var (foreign, book) = await CashBalanceAsync(db, cash.AccountId, cash.ForeignCurrency!, v.PostingDate);
@@ -179,11 +242,11 @@ public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, A
             }
             var expected = FxSettlementMath.BookValue(foreign, book, paid, dp);
             if (expected != cash.Amount)
-                errors.Add(new(ErrorCodes.FxBookValue, $"Giá xuất tiền bình quân đã đổi từ {cash.Amount.Vn()} thành {expected.Vn()} sau khi lập chứng từ; hủy chứng từ này, xem trước lại và lập chứng từ mới ở màn Ngoại tệ.", cash.LineNo));
+                errors.Add(new(ErrorCodes.FxBookValue, $"Giá xuất tiền bình quân đã đổi từ {cash.Amount.Vn()} thành {expected.Vn()} sau khi lập chứng từ; hủy chứng từ này rồi lập lại.", cash.LineNo));
         }
     }
 
-    private static async Task<(decimal Foreign, decimal Book)> CashBalanceAsync(HakDbContext db, Guid cashAccountId, string currency, DateOnly date)
+    internal static async Task<(decimal Foreign, decimal Book)> CashBalanceAsync(HakDbContext db, Guid cashAccountId, string currency, DateOnly date)
     {
         var rows = await db.JournalLines.AsNoTracking().Where(l => l.AccountId == cashAccountId && l.ForeignCurrency == currency && l.PostingDate <= date)
             .GroupBy(l => l.Side).Select(g => new { g.Key, Amount = g.Sum(x => x.Amount), Foreign = g.Sum(x => x.ForeignAmount ?? 0) }).ToListAsync();

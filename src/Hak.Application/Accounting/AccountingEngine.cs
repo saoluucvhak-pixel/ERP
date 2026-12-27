@@ -478,7 +478,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
         // Chứng từ do phân hệ chiết khấu thanh toán sinh ra: kiểm tra lại điều kiện nguồn (hạn, số tiền, hóa đơn) ở mọi bước gửi duyệt / duyệt / ghi sổ.
         if (v.SourceSystem == Hak.Application.Trade.PaymentDiscountService.Source)
             await Hak.Application.Trade.PaymentDiscountService.CheckVoucherAsync(db, v, errors);
-        if (v.SourceSystem == Hak.Application.Fx.FxPaymentService.Source || (v.SourceSystem == Hak.Application.Trade.PaymentDiscountService.Source && v.SourceId?.StartsWith("FX:", StringComparison.Ordinal) == true))
+        if (v.SourceSystem is Hak.Application.Fx.FxPaymentService.Source or Banking.StatementVoucherService.Source or Advances.CashCountService.Source or Hak.Domain.Banking.PaymentOrder.SourceSystem || (v.SourceSystem == Hak.Application.Trade.PaymentDiscountService.Source && v.SourceId?.StartsWith("FX:", StringComparison.Ordinal) == true))
             await Hak.Application.Fx.FxPaymentService.CheckVoucherAsync(db, v, errors);
         if (v.SourceSystem == Hak.Application.Trade.DiscountAgreementService.VoucherSource)
             await Hak.Application.Trade.DiscountAgreementService.CheckSettlementVoucherAsync(db, new Hak.Application.Inventory.StockService(db, this, audit, clock), v, errors);
@@ -489,6 +489,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
             await Hak.Application.Rules.YearResultTransferService.CheckVoucherAsync(db, v, errors);
         if (v.SourceSystem == Hak.Application.Equity.EquityService.Source)
             await Hak.Application.Equity.EquityService.CheckVoucherAsync(db, v, errors);
+        if (v.SourceSystem == Hak.Application.Trade.AllowanceService.Source) await Hak.Application.Trade.AllowanceService.CheckVoucherAsync(db, v, errors);
         if (v.SourceSystem == Hak.Application.Trade.ConsignmentService.Source) await Hak.Application.Trade.ConsignmentService.CheckVoucherAsync(db, v, errors);
         if (v.SourceSystem == Hak.Application.Assets.AssetRevaluationService.Source)
             await Hak.Application.Assets.AssetRevaluationService.CheckVoucherAsync(db, new Hak.Application.Assets.AssetService(db, this, audit, clock), v, errors);
@@ -534,6 +535,12 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
             if (requestedForeign[target.Id] > openForeign)
             {
                 errors.Add(new(ErrorCodes.SettlementExceedsOpen, $"Thanh toán {requestedForeign[target.Id]} {target.ForeignCurrency} vượt số nguyên tệ còn lại {openForeign}.", l.LineNo));
+                continue;
+            }
+            if (await Banking.PaymentOrderService.AtBankAsync(db, v, target.Id) is { Amount: > 0 } sentForeign && requestedForeign[target.Id] > openForeign - sentForeign.Amount)
+            {
+                errors.Add(new(ErrorCodes.SettlementExceedsOpen,
+                    $"Khoản này còn mở {openForeign.Vn(2)} {target.ForeignCurrency} nhưng {sentForeign.Amount.Vn(2)} {target.ForeignCurrency} đã nằm trong lệnh chi {sentForeign.Number} gửi ngân hàng; tra soát lệnh đó trước khi thanh toán bằng chứng từ khác.", l.LineNo));
                 continue;
             }
             var book = foreign == 0

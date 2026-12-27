@@ -20,10 +20,11 @@ public sealed record AdjustmentRequestLineView(int OriginalLineNo, string ItemCo
 public sealed record AdjustmentRequestRow(Guid Id, string Number, Guid InvoiceId, string InvoiceNumber, string PartnerCode, string PartnerName, AdjustmentKind Kind, string Reason, ApprovalStatus Status,
     string? DecisionNote, DateTime CreatedAt, decimal TotalAmount, decimal TotalQuantity, IReadOnlyList<AdjustmentRequestLineView> Lines);
 
-public sealed record WriteOffCandidate(Guid JournalLineId, string VoucherNumber, DateOnly PostingDate, DateOnly? DueDate, decimal Open, int OverdueDays, string? Description);
-public sealed record WriteOffItemInput(Guid JournalLineId, decimal Amount, decimal ProvisionUsed = 0);
-public sealed record WriteOffInput(Guid PartnerId, string Reason, string Basis, IReadOnlyList<WriteOffItemInput> Items);
-public sealed record WriteOffItemView(Guid JournalLineId, string VoucherNumber, DateOnly PostingDate, decimal Amount, decimal ProvisionUsed);
+public sealed record WriteOffCandidate(Guid JournalLineId, string VoucherNumber, DateOnly PostingDate, DateOnly? DueDate, decimal Open, int OverdueDays, string? Description, string? Currency = null, decimal? OpenForeign = null);
+/// <summary>Khoản ngoại tệ: nhập <paramref name="ForeignAmount"/>, số tiền hạch toán do phần mềm tính theo giá trị ghi sổ của khoản nợ.</summary>
+public sealed record WriteOffItemInput(Guid JournalLineId, decimal Amount, decimal ProvisionUsed = 0, decimal? ForeignAmount = null);
+public sealed record WriteOffInput(Guid PartnerId, string Reason, string Basis, IReadOnlyList<WriteOffItemInput> Items, int? TrackingYears = null);
+public sealed record WriteOffItemView(Guid JournalLineId, string VoucherNumber, DateOnly PostingDate, decimal Amount, decimal ProvisionUsed, string? Currency = null, decimal? ForeignAmount = null);
 public sealed record WriteOffRow(Guid Id, string Number, Guid PartnerId, string PartnerCode, string PartnerName, string Reason, string Basis, ApprovalStatus Status, string? DecisionNote,
     string? VoucherNumber, bool VoucherPending, bool Done, decimal Total, decimal Provision, DateTime CreatedAt, IReadOnlyList<WriteOffItemView> Items);
 
@@ -33,7 +34,7 @@ public sealed record WriteOffRow(Guid Id, string Number, Guid PartnerId, string 
 /// hóa đơn điều chỉnh — không có sổ trừ lùi riêng). (2) Xóa nợ phải thu khó đòi: chọn khoản đang mở của một khách, căn cứ, duyệt bởi người có thẩm quyền (quyền credit.override),
 /// rồi chứng từ nháp bù trừ khoản phải thu qua vai trò BAD_DEBT_PROVISION / BAD_DEBT_EXPENSE. Không theo dõi nợ đã xóa ngoài bảng cân đối [CẦN XÁC MINH theo chế độ kế toán].
 /// </summary>
-public sealed class SalesApprovalService(HakDbContext db, AccountingEngine engine, AuditService audit, IClock clock)
+public sealed partial class SalesApprovalService(HakDbContext db, AccountingEngine engine, AuditService audit, IClock clock)
 {
     public const string Source = "HAK.WRITEOFF";
 
@@ -222,18 +223,25 @@ public sealed class SalesApprovalService(HakDbContext db, AccountingEngine engin
         var ar = await ReceivableAccountAsync(ctx);
         var open = await new SettlementService(db, audit, clock).OpenItemsAsync(ctx, ar.Id, partnerId, asOf);
         var taken = await TakenAsync(ctx.CompanyId, null);
-        return open.Where(o => o.Side == Side.Debit).Select(o => new WriteOffCandidate(o.JournalLineId, o.VoucherNumber, o.PostingDate, o.DueDate, o.Open - taken.GetValueOrDefault(o.JournalLineId),
-                Math.Max(asOf.DayNumber - o.DueDate.DayNumber, 0), o.Description)).Where(c => c.Open > 0).OrderBy(c => c.PostingDate).ToList();
+        var dp = await new SettlementService(db, audit, clock).FunctionalDecimalsAsync(ctx.CompanyId);
+        return open.Where(o => o.Side == Side.Debit).Select(o =>
+        {
+            var held = taken.GetValueOrDefault(o.JournalLineId);
+            // Khoản ngoại tệ: phần còn lại tính theo nguyên tệ, giá trị ghi sổ đi theo tỷ lệ.
+            decimal? foreign = o.ForeignCurrency is null ? null : (o.OpenForeign ?? 0) - held.Foreign;
+            var left = foreign is null ? o.Open - held.Amount : foreign > 0 ? Domain.Fx.FxSettlementMath.BookValue(o.OpenForeign!.Value, o.Open, foreign.Value, dp) : 0;
+            return new WriteOffCandidate(o.JournalLineId, o.VoucherNumber, o.PostingDate, o.DueDate, left, Math.Max(asOf.DayNumber - o.DueDate.DayNumber, 0), o.Description, o.ForeignCurrency, foreign);
+        }).Where(x => x.Open > 0).OrderBy(x => x.PostingDate).ToList();
     }
 
-    private async Task<Dictionary<Guid, decimal>> TakenAsync(Guid companyId, Guid? exclude)
+    private async Task<Dictionary<Guid, (decimal Amount, decimal Foreign)>> TakenAsync(Guid companyId, Guid? exclude)
     {
         var rows = await (from i in db.DebtWriteOffItems join w in db.DebtWriteOffs on i.WriteOffId equals w.Id
                           where w.CompanyId == companyId && w.Id != exclude && w.Status != ApprovalStatus.Rejected && w.Status != ApprovalStatus.Cancelled
                                 // Chứng từ đã ghi sổ thì số mở đã giảm, trừ thêm là trừ hai lần; chứng từ bị hủy / đảo thì phiếu vẫn được duyệt và lập lại được, nên vẫn giữ chỗ.
                                 && !db.Vouchers.Any(v => v.Id == w.VoucherId && v.Status == VoucherStatus.Posted)
-                          select new { i.JournalLineId, i.Amount }).AsNoTracking().ToListAsync();
-        return rows.GroupBy(r => r.JournalLineId).ToDictionary(g => g.Key, g => g.Sum(r => r.Amount));
+                          select new { i.JournalLineId, i.Amount, i.ForeignAmount }).AsNoTracking().ToListAsync();
+        return rows.GroupBy(r => r.JournalLineId).ToDictionary(g => g.Key, g => (g.Sum(r => r.Amount), g.Sum(r => r.ForeignAmount ?? 0)));
     }
 
     /// <summary>
@@ -247,8 +255,15 @@ public sealed class SalesApprovalService(HakDbContext db, AccountingEngine engin
         var settlement = new SettlementService(db, audit, clock);
         foreach (var i in items)
         {
-            var (_, open) = await settlement.OpenBothAsync(lines.Single(l => l.Id == i.JournalLineId));
-            var left = open - others.GetValueOrDefault(i.JournalLineId);
+            var (openForeign, open) = await settlement.OpenBothAsync(lines.Single(l => l.Id == i.JournalLineId));
+            if (i.Currency is not null)
+            {
+                var foreignLeft = openForeign - others.GetValueOrDefault(i.JournalLineId).Foreign;
+                if (i.ForeignAmount > foreignLeft)
+                    throw new DomainException(ErrorCodes.SettlementExceedsOpen, $"Phiếu {w.Number}: khoản nợ chỉ còn {Math.Max(foreignLeft, 0).Vn(2)} {i.Currency}, thấp hơn số xóa {i.ForeignAmount!.Value.Vn(2)} (đã thu, bù trừ, hoặc đã đánh giá lại tỷ giá nên khoản nợ chuyển sang bút toán mới). Hủy phiếu này và lập phiếu mới theo số còn nợ.");
+                continue;
+            }
+            var left = open - others.GetValueOrDefault(i.JournalLineId).Amount;
             if (i.Amount > left)
                 throw new DomainException(ErrorCodes.SettlementExceedsOpen, $"Phiếu {w.Number}: khoản nợ chỉ còn {Math.Max(left, 0).Vn()}, thấp hơn số xóa {i.Amount.Vn()} (đã thu hoặc bù trừ sau khi lập phiếu). Hủy phiếu này và lập phiếu mới theo số còn nợ.");
         }
@@ -261,21 +276,35 @@ public sealed class SalesApprovalService(HakDbContext db, AccountingEngine engin
         if (string.IsNullOrWhiteSpace(input.Basis)) throw new DomainException(ErrorCodes.ValidationFailed, "Phải ghi căn cứ (số quyết định, biên bản, hồ sơ đòi nợ).");
         if (input.Items.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Chưa chọn khoản nợ nào.");
         if (input.Items.Select(i => i.JournalLineId).Distinct().Count() != input.Items.Count) throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi khoản chỉ chọn một lần.");
-        if (input.Items.Any(i => i.Amount <= 0 || i.ProvisionUsed < 0 || i.ProvisionUsed > i.Amount)) throw new DomainException(ErrorCodes.ValidationFailed, "Số tiền xóa phải lớn hơn 0; phần dự phòng không âm và không vượt số xóa.");
+        if (input.TrackingYears is < 1 or > 100) throw new DomainException(ErrorCodes.ValidationFailed, "Số năm theo dõi sau khi xóa nợ từ 1 đến 100.");
+        if (input.Items.Any(i => i.ProvisionUsed < 0 || (i.ForeignAmount is null && (i.Amount <= 0 || i.ProvisionUsed > i.Amount)))) throw new DomainException(ErrorCodes.ValidationFailed, "Số tiền xóa phải lớn hơn 0; phần dự phòng không âm và không vượt số xóa.");
         return await db.InTransactionAsync(async () =>
         {
             if (!await db.BusinessPartners.AnyAsync(p => p.Id == input.PartnerId && p.CompanyId == ctx.CompanyId)) throw new DomainException(ErrorCodes.PartnerWrongCompany, "Khách hàng không tồn tại.");
             var open = (await CandidatesAsync(ctx, input.PartnerId, clock.Today())).ToDictionary(c => c.JournalLineId);
+            var dp = await new SettlementService(db, audit, clock).FunctionalDecimalsAsync(ctx.CompanyId);
+            var items = new List<DebtWriteOffItem>();
             foreach (var i in input.Items)
             {
                 if (!open.TryGetValue(i.JournalLineId, out var c)) throw new DomainException(ErrorCodes.NotFound, "Có khoản không còn mở, không thuộc khách hàng này hoặc đã nằm trong phiếu xóa nợ khác.");
-                if (i.Amount > c.Open) throw new DomainException(ErrorCodes.SettlementExceedsOpen, $"Khoản {c.VoucherNumber}: xóa {i.Amount} vượt số còn mở {c.Open}.");
+                if (c.Currency is null)
+                {
+                    if (i.ForeignAmount is not null) throw new DomainException(ErrorCodes.ValidationFailed, $"Khoản {c.VoucherNumber} theo dõi bằng đồng tiền hạch toán, không nhập nguyên tệ.");
+                    if (i.Amount > c.Open) throw new DomainException(ErrorCodes.SettlementExceedsOpen, $"Khoản {c.VoucherNumber}: xóa {i.Amount.Vn()} vượt số còn mở {c.Open.Vn()}.");
+                    items.Add(new DebtWriteOffItem { JournalLineId = i.JournalLineId, Amount = i.Amount, ProvisionUsed = i.ProvisionUsed });
+                    continue;
+                }
+                if (i.ForeignAmount is not > 0) throw new DomainException(ErrorCodes.AmountNotPositive, $"Khoản {c.VoucherNumber} theo {c.Currency}: nhập số {c.Currency} cần xóa, lớn hơn 0.");
+                if (i.ForeignAmount > c.OpenForeign) throw new DomainException(ErrorCodes.SettlementExceedsOpen, $"Khoản {c.VoucherNumber}: xóa {i.ForeignAmount.Value.Vn(2)} {c.Currency} vượt số còn mở {c.OpenForeign!.Value.Vn(2)}.");
+                var book = Domain.Fx.FxSettlementMath.BookValue(c.OpenForeign!.Value, c.Open, i.ForeignAmount.Value, dp);
+                if (i.ProvisionUsed > book) throw new DomainException(ErrorCodes.ValidationFailed, $"Khoản {c.VoucherNumber}: phần dự phòng {i.ProvisionUsed.Vn()} vượt giá trị ghi sổ {book.Vn()} của số xóa.");
+                items.Add(new DebtWriteOffItem { JournalLineId = i.JournalLineId, Currency = c.Currency, ForeignAmount = i.ForeignAmount, Amount = book, ProvisionUsed = i.ProvisionUsed });
             }
-            var w = new DebtWriteOff { Id = Ids.New(), CompanyId = ctx.CompanyId, PartnerId = input.PartnerId, Reason = input.Reason.Trim(), Basis = input.Basis.Trim(), CreatedBy = ctx.UserId, CreatedAt = clock.UtcNow };
+            var w = new DebtWriteOff { Id = Ids.New(), CompanyId = ctx.CompanyId, PartnerId = input.PartnerId, Reason = input.Reason.Trim(), Basis = input.Basis.Trim(), TrackingYears = input.TrackingYears, CreatedBy = ctx.UserId, CreatedAt = clock.UtcNow };
             w.Number = await NextNumberAsync(ctx.CompanyId, clock.Today(), "XND");
-            foreach (var i in input.Items) w.Items.Add(new DebtWriteOffItem { Id = Ids.New(), WriteOffId = w.Id, JournalLineId = i.JournalLineId, Amount = i.Amount, ProvisionUsed = i.ProvisionUsed });
+            foreach (var i in items) { i.Id = Ids.New(); i.WriteOffId = w.Id; w.Items.Add(i); }
             db.DebtWriteOffs.Add(w);
-            await audit.AppendAsync(ctx.CompanyId, ctx, "debt_writeoff.request", "debt_writeoff", w.Id.ToString(), new { w.Number, partner = input.PartnerId, total = input.Items.Sum(i => i.Amount), w.Reason, w.Basis });
+            await audit.AppendAsync(ctx.CompanyId, ctx, "debt_writeoff.request", "debt_writeoff", w.Id.ToString(), new { w.Number, partner = input.PartnerId, total = items.Sum(i => i.Amount), foreign = items.Where(i => i.Currency != null).Select(i => new { i.Currency, i.ForeignAmount }), w.Reason, w.Basis });
             await db.SaveChangesAsync();
             return w;
         });
@@ -324,13 +353,25 @@ public sealed class SalesApprovalService(HakDbContext db, AccountingEngine engin
             if (w.Status != ApprovalStatus.Approved) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {w.Number} chưa được duyệt.");
             if (await LiveVoucherAsync(w.VoucherId) is { } live) throw new DomainException(ErrorCodes.DuplicateSource, $"Đã có chứng từ {live.Number}.");
             await EnsureStillOpenAsync(ctx, w, [.. w.Items]);
+            var settlement = new SettlementService(db, audit, clock);
+            var dp = await settlement.FunctionalDecimalsAsync(ctx.CompanyId);
+            var ids = w.Items.Select(i => i.JournalLineId).ToList();
+            var lineAccounts = await db.JournalLines.AsNoTracking().Where(l => ids.Contains(l.Id)).ToDictionaryAsync(l => l.Id);
+            foreach (var i in w.Items.Where(i => i.Currency is not null))
+            {
+                // Giá trị ghi sổ của phần xóa tính lại lúc lập chứng từ: có thể đã đổi vì khoản nợ thu thêm một phần.
+                var (openForeign, open) = await settlement.OpenBothAsync(lineAccounts[i.JournalLineId]);
+                i.Amount = Domain.Fx.FxSettlementMath.BookValue(openForeign, open, i.ForeignAmount!.Value, dp);
+                i.ProvisionUsed = Math.Min(i.ProvisionUsed, i.Amount);
+            }
             var provision = w.Items.Sum(i => i.ProvisionUsed); var total = w.Items.Sum(i => i.Amount); var expense = total - provision;
             var lines = new List<VoucherLineInput>();
-            var lineAccounts = await db.JournalLines.AsNoTracking().Where(l => w.Items.Select(i => i.JournalLineId).Contains(l.Id)).ToDictionaryAsync(l => l.Id);
             foreach (var i in w.Items)
             {
                 var jl = lineAccounts[i.JournalLineId];
-                lines.Add(new VoucherLineInput(jl.AccountId, Side.Credit, i.Amount, jl.PartnerId, Description: $"Xóa nợ {w.Number}", SettleJournalLineId: i.JournalLineId));
+                decimal? rate = i.Currency is null ? null : Domain.Fx.FxSettlementMath.ExactRate(i.ForeignAmount!.Value, i.Amount, dp)
+                    ?? throw new DomainException(ErrorCodes.FxBookValue, $"Không biểu diễn được giá trị ghi sổ {i.Amount.Vn()} của {i.ForeignAmount.Value.Vn(2)} {i.Currency} theo tỷ giá 6 chữ số; tách thành nhiều phiếu xóa nợ.");
+                lines.Add(new VoucherLineInput(jl.AccountId, Side.Credit, i.Amount, jl.PartnerId, i.Currency, i.ForeignAmount, rate, $"Xóa nợ {w.Number}", SettleJournalLineId: i.JournalLineId));
             }
             if (provision > 0) lines.Add(new VoucherLineInput((await RoleAsync(ctx, "BAD_DEBT_PROVISION", "dự phòng phải thu khó đòi")).Id, Side.Debit, provision, Description: $"Dùng dự phòng xóa nợ {w.Number}"));
             if (expense > 0) lines.Add(new VoucherLineInput((await RoleAsync(ctx, "BAD_DEBT_EXPENSE", "chi phí xóa nợ")).Id, Side.Debit, expense, Description: $"Chi phí xóa nợ {w.Number}"));
@@ -358,7 +399,7 @@ public sealed class SalesApprovalService(HakDbContext db, AccountingEngine engin
             var p = partners[w.PartnerId];
             return new WriteOffRow(w.Id, w.Number, p.Id, p.Code, p.Name, w.Reason, w.Basis, w.Status, w.DecisionNote, v?.Number, v is { Status: not VoucherStatus.Posted }, v is { Status: VoucherStatus.Posted },
                 w.Items.Sum(i => i.Amount), w.Items.Sum(i => i.ProvisionUsed), w.CreatedAt,
-                w.Items.Select(i => new WriteOffItemView(i.JournalLineId, entries[jls[i.JournalLineId].JournalEntryId].VoucherNumber, jls[i.JournalLineId].PostingDate, i.Amount, i.ProvisionUsed)).ToList());
+                w.Items.Select(i => new WriteOffItemView(i.JournalLineId, entries[jls[i.JournalLineId].JournalEntryId].VoucherNumber, jls[i.JournalLineId].PostingDate, i.Amount, i.ProvisionUsed, i.Currency, i.ForeignAmount)).ToList());
         }).OrderByDescending(r => r.CreatedAt).ToList();
     }
 
