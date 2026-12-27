@@ -833,6 +833,106 @@ namespace Hak.Data.Postgres.Migrations
                     b.ToTable("asset_requests");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Assets.AssetRevaluation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AssetId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("asset_id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<decimal?>("DecliningFactor")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("declining_factor");
+
+                    b.Property<decimal>("NewCost")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("new_cost");
+
+                    b.Property<decimal>("NewWear")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("new_wear");
+
+                    b.Property<decimal>("OldCost")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("old_cost");
+
+                    b.Property<decimal>("OldWear")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("old_wear");
+
+                    b.Property<int>("Reason")
+                        .HasColumnType("integer")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<int?>("RemainingMonths")
+                        .HasColumnType("integer")
+                        .HasColumnName("remaining_months");
+
+                    b.Property<decimal?>("RemainingUnits")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("remaining_units");
+
+                    b.Property<DateOnly?>("ScheduleEnd")
+                        .HasColumnType("date")
+                        .HasColumnName("schedule_end");
+
+                    b.Property<DateOnly>("ScheduleStart")
+                        .HasColumnType("date")
+                        .HasColumnName("schedule_start");
+
+                    b.Property<Guid>("VoucherId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("voucher_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_asset_revaluations");
+
+                    b.HasIndex("AssetId")
+                        .HasDatabaseName("ix_asset_revaluations_asset_id");
+
+                    b.HasIndex("RecordId")
+                        .HasDatabaseName("ix_asset_revaluations_record_id");
+
+                    b.HasIndex("VoucherId", "AssetId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_asset_revaluations_voucher_id_asset_id");
+
+                    b.HasIndex("CompanyId", "AssetId", "Date")
+                        .HasDatabaseName("ix_asset_revaluations_company_id_asset_id_date");
+
+                    b.ToTable("asset_revaluations");
+                });
+
             modelBuilder.Entity("Hak.Domain.Assets.AssetUsage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12519,6 +12619,30 @@ namespace Hak.Data.Postgres.Migrations
                         .HasForeignKey("AssetId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_asset_requests_long_term_assets_asset_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Assets.AssetRevaluation", b =>
+                {
+                    b.HasOne("Hak.Domain.Assets.LongTermAsset", null)
+                        .WithMany()
+                        .HasForeignKey("AssetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_asset_revaluations_long_term_assets_asset_id");
+
+                    b.HasOne("Hak.Domain.Forms.FormRecord", null)
+                        .WithMany()
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_asset_revaluations_form_records_record_id");
+
+                    b.HasOne("Hak.Domain.Vouchers.Voucher", null)
+                        .WithMany()
+                        .HasForeignKey("VoucherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_asset_revaluations_vouchers_voucher_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Assets.AssetUsage", b =>

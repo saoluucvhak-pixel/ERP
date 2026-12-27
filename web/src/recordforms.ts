@@ -9,7 +9,8 @@ import { accounts, BLANK, board, CODE, col, DECISION, DOTS, HAND_DATE, kv, NAME,
  * nên dòng nào khi in trống khác "nhãn: ……" thì khai `blank` ngay ở dòng đó. Ô không nhập thì để trống hoặc để chấm.
  */
 export interface RecordRow { id: string; form: string; number: string; recordDate: string; periodFrom: string | null; periodTo: string | null; department: string | null; partnerName: string | null; total: string | null
-  status: 'Draft' | 'Confirmed' | 'Voided'; voidReason: string | null; payrollSheetId: string | null; rowVersion: number }
+  status: 'Draft' | 'Confirmed' | 'Voided'; voidReason: string | null; payrollSheetId: string | null; rowVersion: number
+  /** Chứng từ kế toán còn hiệu lực lập từ bản ghi này. */ booking?: { voucherId: string; number: string; status: string } | null }
 export interface RecordView { row: RecordRow; partnerId: string | null; values: Row; lines: Row[]; refs: Record<string, { code: string; name: string; unit: string | null }>
   voucher: { id: string; number: string; date: string; type: string; debitAccounts: string[]; creditAccounts: string[] } | null; createdBy: string; confirmedBy: string | null }
 

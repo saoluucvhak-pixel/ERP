@@ -1,5 +1,6 @@
 using Hak.Application.Security;
 using Hak.Data;
+using Hak.Domain.Common;
 using Hak.Domain.Assets;
 using Hak.Domain.Security;
 using Microsoft.EntityFrameworkCore;
@@ -48,6 +49,11 @@ public sealed class AssetJournalService(HakDbContext db)
         if (a.ActivatedAt is { } act)
             ev.Add(new(a.InServiceDate, act, "Hình thành", "Ghi tăng, đưa vào sử dụng", $"Bắt đầu khấu hao / phân bổ {a.ScheduleStartDate:dd/MM/yyyy}", a.OriginalCost, a.Code, Who(a.ActivatedBy)));
 
+        var revalued = (await AssetService.RevaluationsAsync(db, ctx.CompanyId))[a.Id].ToList();
+        var numbers = await db.Vouchers.AsNoTracking().Where(v => revalued.Select(r => r.VoucherId).Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Number);
+        foreach (var r in revalued)
+            ev.Add(new(r.Date, r.CreatedAt, "Giá trị", "Đánh giá lại", $"Nguyên giá {r.OldCost.Vn()} thành {r.NewCost.Vn()}, hao mòn {r.OldWear.Vn()} thành {r.NewWear.Vn()}", r.NetChange, numbers[r.VoucherId], Who(r.CreatedBy)));
+
         foreach (var s in await db.AssetAssignments.AsNoTracking().Where(x => x.AssetId == assetId).ToListAsync())
             ev.Add(new(s.StartDate, s.CreatedAt, "Sử dụng", "Bàn giao / điều chuyển",
                 string.Join("; ", new[] { $"Bộ phận {s.Department}", s.Custodian is null ? null : $"người giữ {s.Custodian}", s.Location is null ? null : $"vị trí {s.Location}", s.Note }.Where(x => x != null)), null, null, Who(s.CreatedBy)));
@@ -90,10 +96,11 @@ public sealed class AssetJournalService(HakDbContext db)
         foreach (var l in logs)
             ev.Add(new(D(l.At), l.At, "Kết thúc", l.Action == "asset.cancel" ? "Hủy thẻ tài sản" : "Hủy ghi giảm", ReasonOf(l.DataJson), null, null, Who(l.UserId)));
 
-        var accumulated = a.OpeningAccumulated + dep.Where(e => e.VoidedAt == null).Sum(e => e.Amount);
+        var cost = a.OriginalCost + revalued.Sum(r => r.CostChange);
+        var accumulated = a.OpeningAccumulated + revalued.Sum(r => r.WearChange) + dep.Where(e => e.VoidedAt == null).Sum(e => e.Amount);
         var cur = await db.AssetAssignments.AsNoTracking().Where(x => x.AssetId == assetId && x.EndDate == null).FirstOrDefaultAsync();
         var done = repairs.Where(r => r.Status is RepairStatus.Completed or RepairStatus.Closed).ToList();
-        return new AssetJournal(a.Id, a.Code, a.Name, a.Class, a.Status, a.OriginalCost, accumulated, a.OriginalCost - accumulated, cur?.Department, cur?.Custodian,
+        return new AssetJournal(a.Id, a.Code, a.Name, a.Class, a.Status, cost, accumulated, cost - accumulated, cur?.Department, cur?.Custodian,
             done.Sum(r => r.ActualTotal), done.Count, ev.OrderBy(e => e.Date).ThenBy(e => e.At).ToList());
     }
 

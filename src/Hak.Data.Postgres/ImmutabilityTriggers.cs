@@ -423,6 +423,12 @@ internal static class ImmutabilityTriggers
         yield return "CREATE TRIGGER trg_vat_relief_entries_frozen BEFORE UPDATE ON vat_relief_entries FOR EACH ROW WHEN (OLD.voided_at IS NOT NULL OR NEW.amount IS DISTINCT FROM OLD.amount OR NEW.settled IS DISTINCT FROM OLD.settled OR NEW.kind IS DISTINCT FROM OLD.kind OR NEW.entry_date IS DISTINCT FROM OLD.entry_date) EXECUTE FUNCTION hak_ledger_immutable();";
     }
 
+    /// <summary>Phase 53: kết quả đánh giá lại TSCĐ chỉ thêm.</summary>
+    public static IEnumerable<string> RevaluationStatements()
+    {
+        yield return "CREATE TRIGGER trg_asset_revaluations_append_only BEFORE UPDATE OR DELETE ON asset_revaluations FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+    }
+
     /// <summary>Phase 52: chứng từ ghi nhận số liệu không xóa; đã chốt (2) chỉ được hủy, đã hủy (3) không sửa; dòng chỉ sửa khi còn nháp (1).</summary>
     public static IEnumerable<string> FormRecordStatements()
     {

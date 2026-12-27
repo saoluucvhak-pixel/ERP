@@ -129,6 +129,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<TaxObligationEntry> TaxObligationEntries => Set<TaxObligationEntry>();
     public DbSet<Domain.Books.ConstructionProject> ConstructionProjects => Set<Domain.Books.ConstructionProject>();
     public DbSet<Domain.Books.ConstructionCost> ConstructionCosts => Set<Domain.Books.ConstructionCost>();
+    public DbSet<Domain.Assets.AssetRevaluation> AssetRevaluations => Set<Domain.Assets.AssetRevaluation>();
     public DbSet<Domain.Forms.FormRecord> FormRecords => Set<Domain.Forms.FormRecord>();
     public DbSet<Domain.Forms.FormRecordLine> FormRecordLines => Set<Domain.Forms.FormRecordLine>();
     public DbSet<Domain.Books.VatReliefEntry> VatReliefEntries => Set<Domain.Books.VatReliefEntry>();
@@ -730,6 +731,14 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         {
             e.HasIndex(x => new { x.CompanyId, x.Kind, x.EntryDate });
             e.Property(x => x.DocumentNo).HasMaxLength(100); e.Property(x => x.Description).HasMaxLength(500); e.Property(x => x.VoidReason).HasMaxLength(500);
+        });
+        b.Entity<Domain.Assets.AssetRevaluation>(e =>
+        {
+            e.HasIndex(x => new { x.VoucherId, x.AssetId }).IsUnique(); e.HasIndex(x => new { x.CompanyId, x.AssetId, x.Date });
+            e.HasOne<Domain.Forms.FormRecord>().WithMany().HasForeignKey(x => x.RecordId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Domain.Assets.LongTermAsset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Voucher>().WithMany().HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Restrict);
+            e.Ignore(x => x.CostChange); e.Ignore(x => x.WearChange); e.Ignore(x => x.NetChange);
         });
         b.Entity<Domain.Forms.FormRecord>(e =>
         {
@@ -1392,6 +1401,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<CitAllocationUnit>().Property(x => x.PaidInYear).HasConversion(money);
         b.Entity<Domain.Books.ConstructionProject>().Property(x => x.Budget).HasConversion(moneyNullable);
         b.Entity<Domain.Books.ConstructionCost>().Property(x => x.Amount).HasConversion(money);
+        foreach (var prop in new[] { nameof(Domain.Assets.AssetRevaluation.OldCost), nameof(Domain.Assets.AssetRevaluation.OldWear), nameof(Domain.Assets.AssetRevaluation.NewCost), nameof(Domain.Assets.AssetRevaluation.NewWear) }) b.Entity<Domain.Assets.AssetRevaluation>().Property(prop).HasConversion(money);
+        foreach (var prop in new[] { nameof(Domain.Assets.AssetRevaluation.RemainingUnits), nameof(Domain.Assets.AssetRevaluation.DecliningFactor) }) b.Entity<Domain.Assets.AssetRevaluation>().Property(prop).HasConversion(moneyNullable);
         b.Entity<Domain.Forms.FormRecord>().Property(x => x.Total).HasConversion(moneyNullable);
         b.Entity<Domain.Books.VatReliefEntry>().Property(x => x.Amount).HasConversion(money);
         b.Entity<CitAdjustment>().Property(x => x.Amount).HasConversion(money);
