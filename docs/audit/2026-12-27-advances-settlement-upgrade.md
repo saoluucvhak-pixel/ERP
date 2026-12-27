@@ -33,6 +33,10 @@ Dữ liệu cũ: migration chuyển mỗi khoản đã quyết toán một lần
 - Hóa đơn đã ghi sổ lên bảng kê thuế đầu vào của `VatService` (nguồn 2, sổ sách) và đối chiếu ba chiều với HĐĐT đã nhập; không báo lệch giả. Trung tâm đối chiếu, mục Thuế, so tiền thuế của hóa đơn với dòng thuế trên chứng từ quyết toán.
 - Dòng "Trả nhà cung cấp": Nợ 331 (theo nhà cung cấp, chọn khoản phải trả để tất toán) / Có TK tạm ứng, cùng một giao dịch với cả đợt.
 
+## Nối với bảng lương (PR 177)
+
+Bảng lương trên phần mềm và gói lương nhập có thể trừ tạm ứng vào lương (Nợ 334 / Có TK tạm ứng, bù trừ vào dòng chi tạm ứng). Dòng đó nay được tính vào khoản tạm ứng như phần "trừ lương": số còn giữ, trạng thái, tuổi nợ và mục `ADVANCES` của Trung tâm đối chiếu đều thấy; đảo chứng từ lương thì khoản mở lại. Không trừ trùng được: dòng chi tạm ứng đã bù trừ hết thì bảng lương và đợt quyết toán đều không lấy thêm được.
+
 ## Chi tiền (hạng mục 4)
 
 - Tiền mặt: phiếu chi 02-TT (`CP`, lên sổ quỹ S03a2). Ngân hàng: báo nợ (`BP`) hoặc ủy nhiệm chi qua màn Ngân hàng, ghi sổ báo nợ khi ngân hàng đã chi.
