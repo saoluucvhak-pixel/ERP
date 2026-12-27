@@ -24,8 +24,8 @@ public static class AdminEndpoints
         admin.MapGet("/regime-versions", async (HttpContext http, Hak.Application.Setup.SetupService s) =>
             Results.Ok(await s.ListRegimeVersionsAsync((await http.AuthAsync()).User.Id)));
         // First run: the login screen offers to create the first administrator while no user exists.
-        app.MapGet("/api/setup/status", async (HttpContext http, Hak.Application.Setup.SetupService s, Hak.Application.Security.AccessModeService m, Hak.Application.Security.DirectAccess d, Hak.Application.Common.HakRuntimeOptions o) =>
-            Results.Ok(new { needsBootstrap = await s.NeedsBootstrapAsync(), environment = o.Environment, direct = await m.IsDirectAsync(), directAvailable = d.UnavailableReason is null && http.IsLocalRequest() }));
+        app.MapGet("/api/setup/status", async (HttpContext http, DatabaseLocation at, Hak.Application.Security.MasterKey key, Hak.Application.Setup.SetupService s, Hak.Application.Security.AccessModeService m, Hak.Application.Security.DirectAccess d, Hak.Application.Common.HakRuntimeOptions o) =>
+            Results.Ok(new { needsBootstrap = await s.NeedsBootstrapAsync(), canConnect = !at.ByConfiguration && at.Kind == "SQLite" && key.IsConfigured && http.IsLocalRequest(), environment = o.Environment, direct = await m.IsDirectAsync(), directAvailable = d.UnavailableReason is null && http.IsLocalRequest() }));
 
         admin.MapGet("/roles",async (HttpContext http, Hak.Application.Setup.SetupService s) => Results.Ok(await s.ListRolesAsync((await http.AuthAsync()).User.Id)));
         admin.MapGet("/permission-catalog", async (HttpContext http, Hak.Application.Setup.SetupService s) => Results.Ok(await s.PermissionCatalogAsync((await http.AuthAsync()).User.Id)));

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { effectivePermissions, grantEffect, revokeEffect, type PermissionModule } from './access'
 import { askForm, askText } from './ask'
+import { DatabaseChoice } from './DatabaseChoice'
 import { ErrorBox } from './common'
 import { useAction } from './hooks'
 import { formatMoney } from './money'
@@ -34,6 +35,7 @@ export function AdminView() {
       {me?.isSystemAdmin && <Companies reload={rev} onChange={() => setRev(r => r + 1)} />}
       {me?.isSystemAdmin && <Users me={me} reload={rev} />}
       {me?.isSystemAdmin && <Backups />}
+      {me?.isSystemAdmin && <DatabaseChoice />}
       {audit && <AuditLog />}
     </>
   )

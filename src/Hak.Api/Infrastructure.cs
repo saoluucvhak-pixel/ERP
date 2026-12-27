@@ -123,7 +123,7 @@ public sealed class RequireSessionMiddleware(RequestDelegate next)
 {
     /// <summary>Endpoint không cần đăng nhập: kiểm tra sống, đăng nhập, khởi tạo quản trị lần đầu và trạng thái khởi tạo; hai endpoint mở trực tiếp tự kiểm vé một lần và địa chỉ tại máy.</summary>
     public static readonly IReadOnlySet<string> Anonymous = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        { "/api/health", "/api/auth/login", "/api/setup/bootstrap", "/api/setup/status", "/api/setup/direct", "/api/auth/direct" };
+        { "/api/health", "/api/auth/login", "/api/setup/bootstrap", "/api/setup/status", "/api/setup/direct", "/api/setup/connect", "/api/auth/direct" };
 
     /// <summary>Đang giữ mật khẩu do quản trị đặt hộ thì chỉ được xem mình là ai, đổi mật khẩu và đăng xuất.</summary>
     private static readonly HashSet<string> WithTemporaryPassword = new(StringComparer.OrdinalIgnoreCase) { "/api/me", "/api/me/password", "/api/auth/logout" };

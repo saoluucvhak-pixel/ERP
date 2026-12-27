@@ -3,9 +3,10 @@ import { get, post } from './api'
 import { PRODUCT_NAME } from './brand'
 import { ErrorBox } from './common'
 import { useAction } from './hooks'
+import { ConnectShared } from './ConnectShared'
 import { consumeLaunchTicket, hasLaunchTicket } from './ticket'
 
-interface Status { needsBootstrap: boolean; direct: boolean; directAvailable: boolean }
+interface Status { needsBootstrap: boolean; direct: boolean; directAvailable: boolean; canConnect: boolean }
 type Props = { onLogin: (token: string) => void; expired?: boolean }
 
 /** Trước khi vào ERP: hỏi máy chủ đang ở trạng thái nào rồi hiện đúng màn. Đọc trạng thái lỗi thì thử lại, không tự chọn thay người dùng. */
@@ -98,7 +99,7 @@ function DirectOpen({ onLogin, expired }: Props) {
 
 /** Cài mới: chọn cách dùng rồi khởi tạo. Không có lựa chọn mặc định. */
 function FirstRun({ status, onLogin }: { status: Status; onLogin: (token: string) => void }) {
-  const [mode, setMode] = useState<'direct' | 'login' | null>(null)
+  const [mode, setMode] = useState<'direct' | 'login' | 'connect' | null>(null)
   const [team, setTeam] = useState<'solo' | 'team' | null>(null)
   const [userName, setUserName] = useState('')
   const [fullName, setFullName] = useState('')
@@ -134,6 +135,10 @@ function FirstRun({ status, onLogin }: { status: Status; onLogin: (token: string
         <b>Sử dụng tài khoản đăng nhập · Một hoặc nhiều người</b>
         <span>Mỗi lần mở ERP phải nhập tên đăng nhập và mật khẩu. Cần cách này khi nhiều máy cùng dùng qua mạng nội bộ.</span>
       </button>
+      {status.canConnect && <button type="button" role="radio" aria-checked={mode === 'connect'} className={mode === 'connect' ? 'choice selected' : 'choice'} onClick={() => pick('connect')}>
+        <b>Nối tới dữ liệu chung</b>
+        <span>Công ty đã dùng ERP trên máy khác với PostgreSQL. Máy này làm việc trên cùng sổ sách đó.</span>
+      </button>}
     </div>
     <ErrorBox error={error} />
     {mode === 'direct' && (directReady ? <>
@@ -141,6 +146,7 @@ function FirstRun({ status, onLogin }: { status: Status; onLogin: (token: string
       <span className="muted">Ai dùng được tài khoản Windows này thì mở được ERP. Máy khác và tài khoản Windows khác không vào được.</span>
       <button className="primary" disabled={busy || !fullName.trim()}>Bắt đầu dùng</button>
     </> : <div className="msg error" role="alert">Hãy đóng trang này và mở lại ERP bằng biểu tượng trên máy để chọn cách mở trực tiếp.</div>)}
+    {mode === 'connect' && <ConnectShared />}
     {mode === 'login' && <>
       <fieldset className="plain"><legend>Ai sẽ dùng?</legend>
         <label className="inline"><input type="radio" name="team" checked={team === 'solo'} onChange={() => setTeam('solo')} /> Tôi dùng một mình · Toàn quyền</label>
