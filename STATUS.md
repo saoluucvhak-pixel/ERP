@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Thuế ngành, phân bổ GTGT dùng chung, thuế nhà thầu, lịch phân bổ, bộ phận và ngân sách — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — phí thu hộ trên hóa đơn bán (không vào doanh thu, không chịu GTGT); thuế tài nguyên theo nguồn khai thác, biểu giá do đơn vị khai, tổng hợp 01/TAIN, 02/TAIN; phân bổ thuế GTGT đầu vào dùng chung theo tỷ lệ doanh thu, quyết toán cả năm; gợi ý khoản điều chỉnh B4 (chỉ gợi ý); thuế nhà thầu NET, GROSS, bảng kê 01/NTNN, 06/TNCN; lịch phân bổ doanh thu nhận trước, chi phí trả trước theo kỳ; bộ phận trên dòng chứng từ, kết quả theo bộ phận; ngân sách có luồng duyệt, so sánh thực hiện, cảnh báo hoặc chặn. Migration `Phase61TaxBudget` (SQLite và PostgreSQL) sau `Phase60AdvanceSettlements`; sáu vai trò tài khoản tùy chọn mới, không quyền mới.
+
+Chi tiết: `docs/audit/2026-12-28-tax-budget.md`.
+
 ## Sửa bảy nghiệp vụ ghi sổ theo Thông tư 99 và 133 — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — chiết khấu thương mại mua hàng chia tồn kho và giá vốn; hóa đơn ngoại tệ có ứng trước ghi hai tỷ giá; ứng trước ngoại tệ không đánh giá lại; lương và cổ tức ghi đủ bên Có 334, 332; vật tư sản xuất qua 621 và đánh giá lại ngoại tệ thẳng 515, 635 ở năm theo TT99; cảnh báo hàng đại lý mới ghi một vế. Chỉ áp dụng cho chứng từ lập mới. Migration `Phase55InvoiceAdvanceDifference`, không quyền mới.
