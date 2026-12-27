@@ -79,13 +79,15 @@ public sealed class GoodsInspectionService(HakDbContext db, AuditService audit, 
         });
     }
 
-    /// <summary>Phiếu nhập kho (không hủy, không đảo) kèm biên bản kiểm nghiệm còn hiệu lực, mới nhất trước.</summary>
+    /// <summary>Phiếu nhập kho (không hủy, không đảo) kèm biên bản kiểm nghiệm còn hiệu lực, mới nhất trước, tối đa <see cref="ListLimits.Rows"/> phiếu (sau khi lọc).</summary>
     public async Task<IReadOnlyList<ReceiptInspectionRow>> ReceiptsAsync(SessionContext ctx, bool onlyPending = false)
     {
         ctx.Require(Permissions.VoucherView);
-        var docs = await db.StockDocuments.AsNoTracking().Include(d => d.Lines)
-            .Where(d => d.CompanyId == ctx.CompanyId && d.Type == StockDocumentType.Receipt && d.Status != StockDocumentStatus.Cancelled && d.Status != StockDocumentStatus.Reversed)
-            .OrderByDescending(d => d.DocumentDate).ThenByDescending(d => d.Number).Take(ListLimits.Rows).ToListAsync();
+        var q = db.StockDocuments.AsNoTracking().Include(d => d.Lines)
+            .Where(d => d.CompanyId == ctx.CompanyId && d.Type == StockDocumentType.Receipt && d.Status != StockDocumentStatus.Cancelled && d.Status != StockDocumentStatus.Reversed);
+        // "Chờ kiểm nghiệm" lọc ở cơ sở dữ liệu trước giới hạn: phiếu cũ chưa kiểm nghiệm không bị các phiếu mới đã kiểm nghiệm che mất.
+        if (onlyPending) q = q.Where(d => !db.GoodsInspections.Any(i => i.StockDocumentId == d.Id && !i.IsCancelled));
+        var docs = await q.OrderByDescending(d => d.DocumentDate).ThenByDescending(d => d.Number).ThenBy(d => d.Id).Take(ListLimits.Rows).ToListAsync();
         var ids = docs.Select(d => d.Id).ToList();
         var bbs = await db.GoodsInspections.AsNoTracking().Include(i => i.Lines).Where(i => ids.Contains(i.StockDocumentId) && !i.IsCancelled).ToListAsync();
         var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
