@@ -262,6 +262,7 @@ app.MapDatabaseEndpoints();
 app.MapRemoteAccessEndpoints();
 app.MapReportEngineEndpoints();
 app.MapRegimeEndpoints();
+app.MapReconciliationEndpoints();
 app.Logger.LogInformation("HAK API started. Environment={Env} Storage={Storage}", runtime.Environment, storage);
 app.Run();
 return 0;

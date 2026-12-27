@@ -65,7 +65,7 @@ Production + PostgreSQL: chương trình **từ chối khởi động** nếu `S
    Mật khẩu quản trị đặt chỉ là mật khẩu tạm: người mới, hoặc người vừa được đặt lại mật khẩu, phải đổi ở lần đăng nhập kế tiếp rồi mới vào được ERP. Người đang dùng từ trước không bị bắt đổi.
    Công ty một người: khi tạo công ty chọn "Tôi dùng một mình" để một người vừa lập vừa duyệt. Khi thêm người thứ hai, phần mềm hỏi có bật lại việc tách người lập và người duyệt không.
    Vai trò tự tạo chỉ có quyền **Kho** hoặc **Bảo trì** nay mở được đúng màn của mình: thủ kho thấy vật tư, kho, phiếu và số lượng tồn; tổ bảo trì thấy tài sản, yêu cầu, lịch. Các vai trò này không thấy sổ, công nợ, lương, giá bán, hạn mức. Vai trò mặc định không được thêm quyền gì.
-6. Đăng nhập vào công ty → **Hệ thống → Thiết lập**. Tab *Thiết lập ban đầu* liệt kê tám việc theo thứ tự, việc nào chưa xong thì có nút đi tới chỗ xử lý:
+6. Đăng nhập vào công ty → **Thiết lập & Quản trị → Thiết lập**. Mục *Thiết lập ban đầu* liệt kê tám việc theo thứ tự, việc nào chưa xong thì có nút đi tới chỗ xử lý:
    - Năm tài chính (tạo kỳ tháng);
    - Hệ thống tài khoản — nhập hàng loạt ở **Danh mục → Nhập từ Excel/CSV** (tải tệp mẫu, *Kiểm tra*, rồi *Nhập*); sau đó **mở TK chi tiết trước khi hạch toán** ở **Danh mục → Hệ thống tài khoản** (dạng cây): nút **+ TK con** trên TK cần chi tiết (vd 331 → 3311 phải trả người bán, 3318 hàng về chưa có hóa đơn; 112 → 1121 theo từng ngân hàng). TK cha tự chuyển thành TK tổng hợp; khi TK cha đã có bút toán hoặc đã gắn vai trò thì không chuyển được — phần mềm báo lý do;
    - Vai trò tài khoản (ánh xạ mọi vai trò bắt buộc; thiếu thì phân hệ từ chối ghi sổ `RULE_ROLE_UNMAPPED`);
@@ -246,7 +246,7 @@ Nút **Giao diện** ở cuối thanh bên (và góc phải màn đăng nhập) 
 - Tệp vừa gửi nằm ở `attachments/_staging` cho tới khi dòng trong cơ sở dữ liệu ghi xong, rồi mới chuyển sang thư mục của công ty. Máy tắt giữa chừng thì phần mềm tự hoàn tất khi mở tệp hoặc ở lượt dọn. Lượt dọn chạy 5 phút sau khi khởi động và mỗi 24 giờ (`Hak:Attachments:CleanupHours`, 0 = tắt): xóa tệp gửi dở quá 24 giờ, còn tệp không có trong cơ sở dữ liệu thì chuyển sang `attachments/_orphans` chứ không xóa. Mở nhầm cơ sở dữ liệu cũ rồi mở lại bản đúng thì tệp ở `_orphans` tự về chỗ cũ khi được đọc. Bản sao lưu không gồm hai thư mục này.
 - **Bảo mật mạng LAN:** truy cập bằng HTTP thuần qua Wi-Fi/LAN thì mật khẩu và token đi dạng rõ. API ghi cảnh báo khi khởi động nếu nghe HTTP trên địa chỉ không phải loopback; đặt `Hak:RequireTlsForLan=true` (Production) để từ chối khởi động trong trường hợp đó và chạy sau proxy có chứng chỉ TLS (hoặc cấu hình Kestrel HTTPS). Chưa tự sinh chứng chỉ trong bộ cài.
 - **Cách nên dùng: Quản trị → Truy cập từ xa.** Phần mềm tự mở HTTPS, không cần proxy.
-  1. Từng người bật mã xác thực (Quản trị → Mã xác thực lần hai), rồi quản trị đánh dấu "Bắt buộc với mọi người dùng".
+  1. Từng người bật mã xác thực (nút **Mã xác thực của tôi** ở chân thanh bên), rồi quản trị đánh dấu "Bắt buộc với mọi người dùng".
   2. Có tên miền thì trỏ bản ghi A về IP tĩnh; không có tên miền thì dùng thẳng IP tĩnh.
   3. Trên router chuyển cổng 80 và 443 vào máy chạy phần mềm, đặt địa chỉ máy đó cố định trong mạng. Không chuyển cổng PostgreSQL hay Remote Desktop.
   4. Mở tường lửa Windows cho hai cổng đó; màn hình có sẵn câu lệnh.

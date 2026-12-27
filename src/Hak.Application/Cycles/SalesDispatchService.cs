@@ -234,7 +234,7 @@ public sealed class SalesDispatchService(HakDbContext db, StockService stock, In
         var q = db.SalesDispatchOrders.AsNoTracking().Include(x => x.Lines).Where(x => x.CompanyId == ctx.CompanyId);
         if (orderId is { } o) q = q.Where(x => x.OrderId == o);
         if (!includeCancelled) q = q.Where(x => x.Status != DispatchOrderStatus.Cancelled);
-        var list = await q.OrderByDescending(x => x.Number).Take(300).ToListAsync();
+        var list = await q.OrderByDescending(x => x.Number).Take(ListLimits.Rows).ToListAsync();
         var ids = list.Select(x => x.Id).ToList();
         var dels = await db.SalesDeliveries.AsNoTracking().Include(x => x.Lines).Where(x => ids.Contains(x.DispatchOrderId)).OrderBy(x => x.Number).ToListAsync();
         var docIds = dels.Select(x => x.StockDocumentId).ToList();

@@ -4,6 +4,7 @@ import { get, post, type OpenItem } from './api'
 import { askText } from './ask'
 import { AccountSelect, ErrorBox, PartnerSelect, FlowStrip, DoneMsg } from './common'
 import { FxExplainPanel } from './FxExplain'
+import { PastVouchers } from './PastVouchers'
 import { useAction, useCatalog } from './hooks'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { formatDate, formatMoney, parseMoney, parseRate, today } from './money'
@@ -30,6 +31,7 @@ const NO_RATE: RateInput = { debit: '', credit: '', same: true }
 interface Run { id: string; revaluationDate: string; status: 'Active' | 'Reversed'; voucherId: string | null; rateSource: string; ratesJson: string }
 
 export function FxView() {
+  const [paid, setPaid] = useState(0)   // số chứng từ thu, chi vừa lập: bảng chứng từ cũ tải lại
   const [asOf, setAsOf] = useState(today())
   const { value: balances, ready, load: fetchRows } = useFresh<BalanceRow[]>(asOf)
   const rows = balances ?? []
@@ -122,7 +124,8 @@ export function FxView() {
         </tbody>
       </table></div>
 
-      <FxPaymentPanel date={asOf} onDone={msg => { setInfo(msg); load() }} />
+      <FxPaymentPanel date={asOf} onDone={msg => { setInfo(msg); setPaid(n => n + 1); load() }} />
+      <PastVouchers id="fxpay" title="Chứng từ thu, chi ngoại tệ đã lập" madeBy="fxpay" reload={paid} />
 
       <section className="panel" data-section="revaluation">
         <h3>Đánh giá lại ngày {formatDate(asOf)}</h3>

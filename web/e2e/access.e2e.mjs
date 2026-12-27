@@ -199,6 +199,9 @@ test('Mã xác thực lần hai: bật, đăng nhập bằng mã, bắt buộc c
   await visible(clerk, 'h2:has-text("Bật mã xác thực lần hai")')
   await enrol(clerk, KT)
   await visible(clerk, 'button:has-text("Đăng xuất")')
+  await clerk.getByRole('button', { name: 'Mã xác thực của tôi' }).click()   // người dùng thường tự xem, không cần vào Quản trị
+  await visible(clerk, '.modal >> text=đã bật'); await visible(clerk, '.modal >> text=Còn 10 mã dự phòng')
+  assert.equal(await clerk.getByLabel('Bắt buộc với mọi người dùng').count(), 0)
   await clerk.close()
 
   // Mất điện thoại: quản trị gỡ mã, người dùng vào bằng mật khẩu rồi phải bật lại.

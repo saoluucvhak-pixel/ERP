@@ -3,7 +3,7 @@
 Chị chọn hướng **IP tĩnh, mở ra internet**. Trước đợt này phần mềm chỉ nghe ở máy cài; muốn mở ra ngoài phải tự dựng proxy và chứng chỉ, và mật khẩu là lớp bảo vệ duy nhất.
 
 ## Đã làm
-- **Mã xác thực lần hai** (TOTP, RFC 6238, dùng được với Google Authenticator, Microsoft Authenticator): từng người tự bật ở Quản trị; 10 mã dự phòng dùng một lần; mỗi mã 6 số cũng chỉ dùng một lần; nhập sai tính vào bộ đếm khóa như sai mật khẩu. Quản trị bắt buộc được cho mọi người và gỡ mã khi có người mất điện thoại. Khóa mã hóa bằng khóa chủ, mã dự phòng chỉ lưu mã băm.
+- **Mã xác thực lần hai** (TOTP, RFC 6238, dùng được với Google Authenticator, Microsoft Authenticator): từng người tự bật ở nút Mã xác thực của tôi, chân thanh bên; 10 mã dự phòng dùng một lần; mỗi mã 6 số cũng chỉ dùng một lần; nhập sai tính vào bộ đếm khóa như sai mật khẩu. Quản trị bắt buộc được cho mọi người và gỡ mã khi có người mất điện thoại. Khóa mã hóa bằng khóa chủ, mã dự phòng chỉ lưu mã băm.
 - **HTTPS trong phần mềm**, không cần proxy: tệp chứng chỉ công ty tự mua (.pfx hoặc .crt kèm .key), hoặc Let's Encrypt tự xin và tự gia hạn. Tên miền và địa chỉ IP tĩnh đều được. Thay chứng chỉ không phải mở lại phần mềm. Chứng chỉ và khóa cất dạng mã hóa.
 - **Quản trị → Truy cập từ xa**: chỉ máy này, mạng nội bộ, hoặc internet. Màn hiện điều kiện nào chưa đạt, kiểm tra cổng và tên miền trước khi lưu, ghi việc cần làm trên tường lửa và router. Mọi thay đổi ghi nhật ký kiểm toán.
 - Bộ cài có thêm lựa chọn tự chạy khi đăng nhập Windows (mặc định không chọn).

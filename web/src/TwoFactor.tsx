@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
 import { askForm } from './ask'
-import { ErrorBox } from './common'
+import { ErrorBox, Modal, ModalClose } from './common'
 import { useAction } from './hooks'
 import { qrSvg } from './qr'
 import { groupSecret } from './totp'
@@ -50,8 +50,13 @@ export function RequiredTwoFactor({ onDone, onLogout }: { onDone: () => void; on
   </div></div>
 }
 
+/** Chân thanh bên → Mã xác thực của tôi: người dùng nào cũng tự bật, tắt được, không cần quyền vào Quản trị. */
+export function TwoFactorDialog({ onClose }: { onClose: () => void }) {
+  return <Modal title="Mã xác thực của tôi" onClose={onClose} footer={<ModalClose />}><TwoFactorPanel /></Modal>
+}
+
 /** Quản trị → Mã xác thực lần hai: của chính mình, và yêu cầu cho mọi người (quản trị hệ thống). */
-export function TwoFactorPanel({ admin }: { admin: boolean }) {
+export function TwoFactorPanel({ admin = false }: { admin?: boolean }) {
   const [info, setInfo] = useState<Info | null>(null)
   const [steps, setSteps] = useState(false)
   const [done, setDone] = useState('')

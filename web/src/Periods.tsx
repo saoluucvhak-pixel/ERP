@@ -4,6 +4,7 @@ import { ApiError, get, post, type Period, type Voucher } from './api'
 import { askConfirm, askText } from './ask'
 import { DoneMsg, ErrorBox, Modal } from './common'
 import { navStore } from './nav'
+import { hasPermission } from './perms'
 import { useAction } from './hooks'
 import { doneOf, voucherLink, type DoneOf, type Info } from './done'
 import { checkLinks, confirmationsOf } from './closecheck'
@@ -48,7 +49,7 @@ export function PeriodsView() {
 
   return (
     <>
-      <div className="toolbar"><h2>Kỳ kế toán, khóa sổ và kết chuyển</h2><button onClick={() => load()}>Tải lại</button></div>
+      <div className="toolbar"><h2>Kỳ kế toán, khóa sổ và kết chuyển</h2><button onClick={() => load()}>Tải lại</button>{hasPermission('report.view') && <button onClick={() => navStore.go?.('reconciliation')}>Đối chiếu dữ liệu</button>}</div>
       <ErrorBox error={error} />
       {!error && <DoneMsg done={info} />}
       <YearResultPanel rows={yearResults} asked={asked} busy={busy} error={error} onCreate={r => act(() => post<Voucher>('/closing/year-result', { fiscalYearId: r.fiscalYearId, fingerprint: r.fingerprint }),
@@ -59,6 +60,7 @@ export function PeriodsView() {
             <span style={{ color: check.canLock ? 'var(--ok, #2f855a)' : 'var(--danger)' }}>{check.canLock ? (missing.length ? `Không có lỗi chặn. Còn ${missing.length} mục cần ghi lý do trước khi khóa.` : 'Đủ điều kiện khóa sổ.') : 'Còn lỗi chặn, chưa khóa được.'}</span>
             <button className="primary" disabled={busy || !check.canLock || missing.length > 0} onClick={() => lock(check)}>Khóa sổ kỳ {check.periodNo}</button>
             <button disabled={busy} onClick={() => openCheck(check.periodId)}>Kiểm tra lại</button>
+            {hasPermission('report.view') && <button onClick={() => navStore.go?.('reconciliation', undefined, { periodId: check.periodId })}>Đối chiếu dữ liệu kỳ {check.periodNo}</button>}
             <button onClick={() => setCheck(null)}>Đóng</button></div>
           <div className="scroll"><table className="grid">
             <thead><tr><th>Mức</th><th>Mục kiểm</th><th className="num">Số</th><th className="num">Giá trị</th><th>Chi tiết</th><th /></tr></thead>

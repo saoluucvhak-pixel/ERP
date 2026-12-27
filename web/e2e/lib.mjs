@@ -96,6 +96,15 @@ export const selected = page => page.locator('select').evaluateAll(els => els.ma
 
 /** Mở màn hình bằng đúng cơ chế điều hướng của ứng dụng (navStore.go), không phụ thuộc nhãn tab. */
 export const goScreen = (page, screen, kind, intent) => page.evaluate(async a => { const { navStore } = await import('/src/nav.ts'); await navStore.go(a.screen, a.kind, a.intent) }, { screen, kind, intent })
+/** Bấm một màn trên hàng tab như người dùng: tab trực tiếp, hoặc mục trong nút nhóm (Nghiệp vụ khác…) khi màn được gom. */
+export async function openTab(page, name) {
+  const label = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\d*\\s*$`)   // tab đang có việc chờ kèm số đếm sau tên
+  const direct = page.locator('.module-tabs > [role=tab]:not([aria-haspopup])').filter({ hasText: label }), item = page.locator('.tab-menu [role=menuitem]').filter({ hasText: label })
+  await direct.or(item).first().waitFor({ state: 'attached' })
+  if (await direct.count()) { await direct.click(); return }
+  const id = await item.locator('xpath=ancestor-or-self::*[@popover]').getAttribute('id')
+  await page.locator(`.module-tabs [popovertarget="${id}"]`).click(); await item.click()
+}
 export const isoToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 /** Gửi duyệt → duyệt → ghi sổ một chứng từ đã lập, đúng phiên bản dòng ở từng bước. */
 export async function postVoucher(id) {

@@ -7,7 +7,10 @@ import { UncPrint } from './DocPrints'
 import { navStore } from './nav'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { useListIntent, useOpenTarget, focusRowProps } from './opentarget'
-import { mergeById } from './mergeById'
+import { SmartFilter } from './SmartFilter'
+import { ListTail } from './ListTail'
+import { useCounts, useServerList, type ListPage } from './serverlist'
+import { groupSelects, useGroups } from './groupdata'
 import { addMoney, csvCell, formatDate, formatMoney, parseMoney, today } from './money'
 import { MoneyInput } from './MoneyInput'
 import type { PartnerBank } from './BankAccounts'
@@ -41,28 +44,22 @@ function PaymentOrders() {
   const { accounts, partners } = useCatalog()
   const openId = useOpenTarget('paymentOrder')
   const [only, setOnly] = useState(useListIntent())   // đúng các lệnh vừa lập, hoặc theo trạng thái
-  const [pinned, setPinned] = useState<PaymentOrder | null>(null)   // lệnh được mở thẳng, kể cả khi nằm ngoài trang đầu
-  const [list, setList] = useState<PaymentOrder[]>([])
   const [form, setForm] = useState({ bankAccountId: '', partnerId: '', amount: '', requestedDate: today(), description: '', beneficiaryAccountNo: '', beneficiaryBank: '', beneficiaryName: '' })
   const [info, setInfo] = useState<Info>(null)
   const [pbanks, setPbanks] = useState<PartnerBank[]>([])
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [printing, setPrinting] = useState<PaymentOrder[] | null>(null)
   const { busy, error, setError, run } = useAction()
-  const [paging, setPaging] = useState({ total: 0, hasMore: false })
-  const pageUrl = useCallback((skip: number) => `/payment-orders/page?${new URLSearchParams({ ...(only?.ids ? { ids: only.ids.join(',') } : {}), ...(only?.status ? { status: only.status } : {}), skip: String(skip), take: '200' })}`, [only])
-  const loadMore = () => run(async () => {
-    const page = await get<{ items: PaymentOrder[]; total: number; hasMore: boolean }>(pageUrl(list.length))
-    setList(l => mergeById(l, page.items)); setPaging({ total: page.total, hasMore: page.hasMore })
-  })
-  const load = useCallback(() => run(async () => {
-    const page = await get<{ items: PaymentOrder[]; total: number; hasMore: boolean }>(pageUrl(0))
-    setList(page.items); setPaging({ total: page.total, hasMore: page.hasMore })
-    if (openId) setPinned((await get<{ items: PaymentOrder[] }>(`/payment-orders/page?ids=${openId}`)).items[0] ?? null)
-    setPbanks(await get<PartnerBank[]>('/bank-accounts/partners').catch(() => []))
-  }), [run, pageUrl, openId])
-  useEffect(() => { load() }, [load])
-  const shown = pinned && !list.some(p => p.id === pinned.id) ? [pinned, ...list] : list
+  const partnerGroups = useGroups('Partner')
+  const fetchPage = useCallback(({ search, chip, status, ...rest }: Record<string, string>, skip: number, take: number) =>
+    get<ListPage<PaymentOrder>>(`/payment-orders/page?${new URLSearchParams({ ...rest, ...(search ? { text: search } : {}), ...(chip || status ? { status: chip || status } : {}), skip: String(skip), take: String(take) })}`), [])
+  const fetchOne = useCallback(async (id: string) => (await get<ListPage<PaymentOrder>>(`/payment-orders/page?ids=${id}`)).items[0] ?? null, [])
+  // Lệnh chờ duyệt, chờ gửi thường kéo sang tháng sau: mở ra với mọi ngày, người dùng tự thu hẹp.
+  const orders = useServerList<PaymentOrder>({ id: 'payment-orders', allDates: true, extra: { ...(only?.ids ? { ids: only.ids.join(',') } : {}), ...(only?.status ? { status: only.status } : {}) }, fetchPage, fetchOne, openId, size: 200 })
+  const { reload, rows: shown } = orders
+  const [counts, countAll] = useCounts('Created,Approved,SentToBank,ExecutedByBank,Posted', useCallback(async (status: string) => (await fetchPage({ status }, 0, 1)).total, [fetchPage]))
+  const load = useCallback(async () => { await Promise.all([reload(), countAll()]) }, [reload, countAll])
+  useEffect(() => { get<PartnerBank[]>('/bank-accounts/partners').then(setPbanks).catch(() => setPbanks([])) }, [])
   const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
   const partnerName = (id: string) => partners.find(p => p.id === id)?.code ?? ''
   const chosen = shown.filter(p => picked.has(p.id))
@@ -112,11 +109,11 @@ function PaymentOrders() {
   return (
     <>
       <FlowStrip steps={[
-        { label: 'Lệnh thanh toán Nháp (từ chấp nhận thanh toán, hàng chờ trả lương hoặc lập tay)', journal: false, count: `${list.filter(o => o.status === 'Created').length} lệnh chờ duyệt` },
-        { label: `Duyệt lệnh (${notPreparer()})`, journal: false, count: `${list.filter(o => o.status === 'Approved').length} lệnh chờ gửi ngân hàng` },
-        { label: 'Gửi ngân hàng', journal: false, count: `${list.filter(o => o.status === 'SentToBank').length} lệnh chờ ngân hàng chi` },
-        { label: 'Ngân hàng đã chi → lập chứng từ chi', journal: true, screen: 'vouchers', count: `${list.filter(o => o.status === 'ExecutedByBank').length} lệnh chờ ghi sổ` },
-        { label: 'Đối chiếu sao kê', journal: false, count: `${list.filter(o => o.status === 'Posted').length} lệnh chờ đối chiếu` },
+        { label: 'Lệnh thanh toán Nháp (từ chấp nhận thanh toán, hàng chờ trả lương hoặc lập tay)', journal: false, count: `${counts.Created ?? 0} lệnh chờ duyệt` },
+        { label: `Duyệt lệnh (${notPreparer()})`, journal: false, count: `${counts.Approved ?? 0} lệnh chờ gửi ngân hàng` },
+        { label: 'Gửi ngân hàng', journal: false, count: `${counts.SentToBank ?? 0} lệnh chờ ngân hàng chi` },
+        { label: 'Ngân hàng đã chi → lập chứng từ chi', journal: true, screen: 'vouchers', count: `${counts.ExecutedByBank ?? 0} lệnh chờ ghi sổ` },
+        { label: 'Đối chiếu sao kê', journal: false, count: `${counts.Posted ?? 0} lệnh chờ đối chiếu` },
       ]} />
       <ErrorBox error={error} />
       {!error && <DoneMsg done={info} />}
@@ -136,6 +133,12 @@ function PaymentOrders() {
         </div>
       </div>
       {only && <div className="toolbar"><span>Đang lọc: {only.ids ? `${only.ids.length} lệnh vừa lập` : (only.status ?? '').split(',').map(s => PO_STATUS[s] ?? s).join(', ')}</span><button onClick={() => setOnly(undefined)}>Hiện mọi lệnh</button></div>}
+      <SmartFilter label="Lệnh thanh toán" dateLabel="ngày đề nghị" allDates {...orders.bar} placeholder="Tìm số lệnh, nhà cung cấp, số tài khoản; ví dụ >500tr"
+        hint={'Tìm trong toàn bộ lệnh: số lệnh, đối tượng, người thụ hưởng, số tài khoản, nội dung, mã giao dịch; >500tr, <=2ty để lọc theo số tiền.'}
+        selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(PO_STATUS).map(([value, label]) => ({ value, label })) },
+          { key: 'bankAccountId', label: 'Tài khoản chi', options: accounts.filter(a => a.cashKind === 'Bank' && a.isPostable).map(a => ({ value: a.id, label: `${a.code} – ${a.name}` })) }, ...groupSelects(partnerGroups, null, 'Purchase')]}
+        chips={[{ key: 'Created', label: 'Chờ duyệt', count: counts.Created }, { key: 'Approved', label: 'Chờ gửi ngân hàng', count: counts.Approved }, { key: 'SentToBank', label: 'Chờ ngân hàng chi', count: counts.SentToBank }]} />
+      <ErrorBox error={orders.error} />
       <div className="toolbar">
         <span className="muted">Đã chọn {chosen.length} lệnh · {formatMoney(addMoney(chosen.map(p => p.amount)))}</span>
         {blocked.length > 0 && <span className="muted" style={{ color: 'var(--danger)' }}>Chưa đưa vào tệp chuyển tiền được: {blocked.map(p => p.number).join(', ')} (chưa duyệt, đã chi, hoặc thiếu tài khoản / tên người thụ hưởng)</span>}
@@ -171,8 +174,7 @@ function PaymentOrders() {
                 }}>Hủy</button>}
               </td>
             </tr>))}
-            {paging.hasMore && <tr><td colSpan={10}><span className="muted">Đã tải {list.length}/{paging.total} lệnh (mới nhất trước). </span><button disabled={busy} onClick={loadMore}>Tải thêm</button></td></tr>}
-            {list.length === 0 && <tr><td colSpan={10} className="muted">Chưa có lệnh thanh toán.</td></tr>}
+            <ListTail list={orders} cols={10} none="Không có lệnh thanh toán khớp bộ lọc." />
           </tbody>
         </table>
       </div>
