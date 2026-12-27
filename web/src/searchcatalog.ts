@@ -221,6 +221,7 @@ export const CATALOG: readonly SearchItem[] = [
   setup('cd-xm', 'Khai báo, xác minh chế độ kế toán', 'admin', 'xác minh chế độ', { intent: { section: 'regimes' }, system: true }),
   setup('nkkt', 'Nhật ký kiểm toán', 'admin', 'nkkt; audit; lịch sử thao tác; ai đã sửa', { intent: { section: 'audit' }, needs: 'audit.view' }),
   setup('mat-khau', 'Đổi mật khẩu', 'admin', 'mật khẩu; password', { intent: { section: 'password' } }),
+  setup('ma-xac-thuc', 'Mã xác thực lần hai', 'admin', 'totp; 2fa; xác thực hai lớp; bảo mật hai lớp; mã otp; authenticator', { intent: { section: 'totp' } }),
 ]
 
 /** Tên phân hệ của mục: màn dùng chung lấy theo chiều mua hoặc bán. */

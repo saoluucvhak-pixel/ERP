@@ -16,5 +16,7 @@ public sealed class AccessModeState
     public bool OwnerHasPassword { get; set; }
     /// <summary>Lúc khởi tạo chọn "dùng một mình": chỉ để gợi ý ở màn tạo công ty, không cấp quyền gì.</summary>
     public bool Solo { get; set; }
+    /// <summary>Mọi người dùng phải có mã xác thực lần hai mới làm việc được.</summary>
+    public bool RequireTotp { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

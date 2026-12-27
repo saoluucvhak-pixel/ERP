@@ -128,6 +128,9 @@ public sealed class RequireSessionMiddleware(RequestDelegate next)
     /// <summary>Đang giữ mật khẩu do quản trị đặt hộ thì chỉ được xem mình là ai, đổi mật khẩu và đăng xuất.</summary>
     private static readonly HashSet<string> WithTemporaryPassword = new(StringComparer.OrdinalIgnoreCase) { "/api/me", "/api/me/password", "/api/auth/logout" };
 
+    /// <summary>Hệ thống bắt buộc mã xác thực mà tài khoản chưa bật: chỉ được bật mã.</summary>
+    private static readonly HashSet<string> WithoutTotp = new(WithTemporaryPassword, StringComparer.OrdinalIgnoreCase) { "/api/me/totp", "/api/me/totp/begin", "/api/me/totp/confirm" };
+
     public async Task InvokeAsync(HttpContext http)
     {
         var path = http.Request.Path;
@@ -136,6 +139,8 @@ public sealed class RequireSessionMiddleware(RequestDelegate next)
             var (user, _) = await http.AuthAsync();   // không hợp lệ → DomainException(UNAUTHENTICATED) → 401 qua DomainExceptionMiddleware
             if (user.MustChangePassword && !WithTemporaryPassword.Contains(path.Value!.TrimEnd('/')))
                 throw new DomainException(ErrorCodes.PasswordChangeRequired, "Mật khẩu này do quản trị đặt. Hãy đổi sang mật khẩu của riêng bạn trước khi làm việc.");
+            if (user.TotpEnabledAt is null && !WithoutTotp.Contains(path.Value!.TrimEnd('/')) && await Hak.Application.Security.TwoFactorService.RequiredAsync(http.RequestServices.GetRequiredService<Hak.Data.HakDbContext>()))
+                throw new DomainException(ErrorCodes.TotpSetupRequired, "Hệ thống yêu cầu mã xác thực lần hai. Hãy bật mã cho tài khoản của bạn trước khi làm việc.");
         }
         await next(http);
     }

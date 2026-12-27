@@ -7507,6 +7507,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("owner_user_id");
 
+                    b.Property<bool>("RequireTotp")
+                        .HasColumnType("boolean")
+                        .HasColumnName("require_totp");
+
                     b.Property<bool>("Solo")
                         .HasColumnType("boolean")
                         .HasColumnName("solo");
@@ -7799,6 +7803,22 @@ namespace Hak.Data.Postgres.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("bigint")
                         .HasColumnName("row_version");
+
+                    b.Property<DateTime?>("TotpEnabledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("totp_enabled_at");
+
+                    b.Property<long>("TotpLastStep")
+                        .HasColumnType("bigint")
+                        .HasColumnName("totp_last_step");
+
+                    b.Property<string>("TotpRecovery")
+                        .HasColumnType("text")
+                        .HasColumnName("totp_recovery");
+
+                    b.Property<string>("TotpSecret")
+                        .HasColumnType("text")
+                        .HasColumnName("totp_secret");
 
                     b.Property<string>("UserName")
                         .IsRequired()

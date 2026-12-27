@@ -10,7 +10,7 @@ namespace Hak.Application.Setup;
 
 public sealed record UserGrant(Guid CompanyId, string CompanyCode, string RoleCode, string RoleName);
 
-public sealed record UserRow(Guid Id, string UserName, string FullName, bool IsActive, bool IsSystemAdmin, DateTime? LockedUntil, IReadOnlyList<UserGrant> Grants);
+public sealed record UserRow(Guid Id, string UserName, string FullName, bool IsActive, bool IsSystemAdmin, DateTime? LockedUntil, IReadOnlyList<UserGrant> Grants, bool HasTotp = false);
 
 public sealed record RoleRow(string Code, string Name, IReadOnlyList<string> Permissions);
 
@@ -34,7 +34,7 @@ public sealed partial class SetupService
         var now = clock.UtcNow;
         return users.Select(u => new UserRow(u.Id, u.UserName, u.FullName, u.IsActive, u.IsSystemAdmin, u.LockedUntil > now ? u.LockedUntil : null,
             grants.Where(g => g.UserId == u.Id).OrderBy(g => g.CompanyCode).ThenBy(g => g.RoleCode)
-                .Select(g => new UserGrant(g.CompanyId, g.CompanyCode, g.RoleCode, g.RoleName)).ToList())).ToList();
+                .Select(g => new UserGrant(g.CompanyId, g.CompanyCode, g.RoleCode, g.RoleName)).ToList(), u.TotpEnabledAt is not null)).ToList();
     }
 
     public async Task<IReadOnlyList<(Guid Id, string Code, string Name, bool RequireDistinctApprover, string? TaxCode, string? Address)>> ListCompaniesAsync(Guid adminId)
@@ -293,6 +293,7 @@ public sealed partial class SetupService
             if (!user.IsSystemAdmin || !user.IsActive)
                 throw new DomainException(ErrorCodes.Forbidden, "Chỉ khôi phục tại máy cho quản trị hệ thống đang hoạt động; người dùng khác do quản trị đặt lại.");
             user.PasswordHash = PasswordHasher.Hash(newPassword, options.PasswordIterations);
+            Security.TwoFactorService.Clear(user);   // người ngồi tại máy chủ: mất điện thoại và mã dự phòng cũng vào lại được
             user.MustChangePassword = false;
             user.FailedLoginCount = 0;
             user.LockedUntil = null;

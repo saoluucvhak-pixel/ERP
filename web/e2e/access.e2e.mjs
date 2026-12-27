@@ -1,6 +1,7 @@
 // Hai cách mở ERP trên một cơ sở dữ liệu MỚI (API riêng, SQLite tạm): chọn lần đầu, mở lại, bật / tắt đăng nhập.
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import { createHmac } from 'node:crypto'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -35,7 +36,7 @@ async function freshApi(t) {
   }
   return { ticket, openTab }
 }
-const fill = (page, label, value) => page.getByLabel(label, { exact: true }).fill(value)
+const fill = (page, label, value) => page.getByLabel(label, { exact: true }).fill(value)   // nhãn là biểu thức chính quy thì exact không áp dụng
 
 test('Mở trực tiếp: chọn lần đầu, mở lại không hỏi, không có vé thì không vào, bật rồi tắt đăng nhập', { timeout: 240000 }, async t => {
   const { ticket, openTab } = await freshApi(t)
@@ -126,4 +127,81 @@ test('Một người đăng nhập toàn quyền: xác nhận khi tạo công ty
   await page.close()
   page = await openTab('')
   await visible(page, 'text=Đăng nhập. Dữ liệu')
+})
+
+/** Mã 6 số như ứng dụng trên điện thoại tính (RFC 6238). */
+function totp(secret, ahead = 0) {
+  const bits = [...secret].map(c => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('')
+  const key = Buffer.from(bits.match(/.{8}/g).map(b => parseInt(b, 2)))
+  const counter = Buffer.alloc(8); counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + ahead))
+  const mac = createHmac('sha1', key).update(counter).digest(), at = mac[19] & 15
+  return String((mac.readUInt32BE(at) & 0x7fffffff) % 1000000).padStart(6, '0')
+}
+
+test('Mã xác thực lần hai: bật, đăng nhập bằng mã, bắt buộc cho người khác, quản trị gỡ mã', { timeout: 240000 }, async t => {
+  const { openTab } = await freshApi(t)
+  const PW = 'Mat-khau-quan-tri-1', KT = 'Mat-khau-ke-toan-1'
+  const say = (path, body, token) => fetch(base + '/api' + path, { method: 'POST', headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) })
+  await say('/setup/bootstrap', { userName: 'admin', fullName: 'Quản trị', password: PW })
+  const signIn = async (page, user, password) => { await fill(page, 'Tên đăng nhập', user); await fill(page, 'Mật khẩu', password); await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click() }
+  const enrol = async (page, password) => {
+    await fill(page, 'Nhập lại mật khẩu của bạn', password)
+    await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click()
+    await visible(page, '.totp-qr svg')
+    const secret = await page.locator('code[data-secret]').getAttribute('data-secret')
+    await fill(page, 'Mã 6 số đang hiện', '000000')
+    await page.getByRole('button', { name: 'Bật mã xác thực', exact: true }).click()
+    await visible(page, '.msg.error:has-text("Mã chưa đúng")')
+    await fill(page, 'Mã 6 số đang hiện', totp(secret))
+    await page.getByRole('button', { name: 'Bật mã xác thực', exact: true }).click()
+    const recovery = (await page.getByLabel('Mã dự phòng', { exact: true }).innerText()).trim().split('\n')
+    assert.equal(recovery.length, 10)
+    assert.ok(await page.getByRole('button', { name: 'Xong', exact: true }).isDisabled(), 'phải cất mã dự phòng trước')
+    await page.getByLabel('Tôi đã cất các mã dự phòng').check()
+    await page.getByRole('button', { name: 'Xong', exact: true }).click()
+    return { secret, recovery }
+  }
+
+  let page = await openTab('')
+  await signIn(page, 'admin', PW)
+  await page.getByRole('button', { name: 'Quản trị hệ thống' }).click()
+  assert.ok(await page.getByLabel('Bắt buộc với mọi người dùng').isDisabled(), 'chưa bật cho mình thì chưa bắt buộc được')
+  await page.locator('[data-section=totp]').getByRole('button', { name: 'Bật mã xác thực', exact: true }).click()
+  const mine = await enrol(page, PW)
+  await page.getByLabel('Bắt buộc với mọi người dùng').click()
+  await visible(page, '.msg.ok:has-text("phải bật mã")')
+  await page.close()
+
+  // Đăng nhập lại: hỏi mã, mã sai thì ở lại, mã dự phòng vào được.
+  page = await openTab('')
+  await signIn(page, 'admin', PW)
+  await fill(page, /^Mã xác thực 6 số/, '000000')
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
+  await visible(page, '.msg.error:has-text("Mã xác thực không đúng")')
+  await fill(page, /^Mã xác thực 6 số/, mine.recovery[0])
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
+  await page.getByRole('button', { name: 'Quản trị hệ thống' }).click()
+  await visible(page, 'text=Còn 9 mã dự phòng')
+
+  // Người mới: đổi mật khẩu tạm, rồi phải bật mã mới vào được.
+  const users = page.locator('[data-section=users]')
+  await users.getByLabel('Tên đăng nhập').fill('kt'); await users.getByLabel('Họ tên').fill('Kế toán'); await users.getByLabel('Mật khẩu ban đầu').fill('Mat-khau-tam-123')
+  await users.getByRole('button', { name: 'Tạo', exact: true }).click()
+  await visible(page, '.msg.ok:has-text("Đã tạo người dùng kt")')
+  const clerk = await openTab('')
+  await signIn(clerk, 'kt', 'Mat-khau-tam-123')
+  await fill(clerk, 'Mật khẩu quản trị đã giao', 'Mat-khau-tam-123'); await fill(clerk, 'Mật khẩu mới', KT); await fill(clerk, 'Nhập lại mật khẩu mới', KT)
+  await clerk.getByRole('button', { name: 'Đổi mật khẩu và vào ERP' }).click()
+  await visible(clerk, 'h2:has-text("Bật mã xác thực lần hai")')
+  await enrol(clerk, KT)
+  await visible(clerk, 'button:has-text("Đăng xuất")')
+  await clerk.close()
+
+  // Mất điện thoại: quản trị gỡ mã, người dùng vào bằng mật khẩu rồi phải bật lại.
+  await page.reload()
+  await page.getByRole('button', { name: 'Quản trị hệ thống' }).click()
+  await page.getByRole('button', { name: 'Đặt lại mã xác thực' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Gỡ mã' }).click()
+  await visible(page, '.msg.ok:has-text("Đã gỡ mã xác thực")')
+  assert.equal((await say('/auth/login', { userName: 'kt', password: KT })).status, 200)
 })

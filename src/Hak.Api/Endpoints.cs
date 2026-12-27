@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Api;
 
-public sealed record LoginRequest(string UserName, string Password, string? Device);
+public sealed record LoginRequest(string UserName, string Password, string? Device, string? Code = null);
 public sealed record BootstrapRequest(string UserName, string FullName, string Password, bool Solo = false);
 public sealed record DirectRequest(string? Ticket, string? FullName = null);
 public sealed record EnableLoginRequest(string? UserName, string? Password);
@@ -110,7 +110,7 @@ public static class Endpoints
         });
         api.MapPost("/admin/companies/{id:guid}/solo-owner", async (HttpContext http, Guid id, SoloOwnerRequest r, AccessModeService m) =>
         { await m.GrantSoloOwnerAsync((await http.AuthAsync()).User.Id, id, r.AllowSelfApproval); return Results.NoContent(); });
-        api.MapPost("/auth/login", async (HttpContext http, LoginRequest r, AuthService a) => Results.Ok(await a.LoginAsync(r.UserName, r.Password, r.Device, http.ClientSource()))).RequireRateLimiting("login");
+        api.MapPost("/auth/login", async (HttpContext http, LoginRequest r, AuthService a) => Results.Ok(await a.LoginAsync(r.UserName, r.Password, r.Device, http.ClientSource(), r.Code))).RequireRateLimiting("login");
         api.MapPost("/auth/logout", async (HttpContext http, AuthService a) => { var (_, s) = await http.AuthAsync(); await a.LogoutAsync(s.Id); return Results.NoContent(); });
         api.MapGet("/me/companies", async (HttpContext http, HakDbContext db) =>
         {
