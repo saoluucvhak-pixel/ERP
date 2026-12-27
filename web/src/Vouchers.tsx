@@ -7,7 +7,7 @@ import { AccountSelect, ErrorBox, ExportButton, PartnerSelect, StatusBar } from 
 import { CASHFLOW_VI, STATUS_VI, TYPE_VI } from './labels'
 import { LinesTable } from './PastVouchers'
 import { useAction, useCatalog } from './hooks'
-import { VoucherPrint } from './DocPrints'
+import { CashExtraPrint, VoucherPrint } from './DocPrints'
 import { confirmDiscard, useDraftGuard } from './unsaved'
 import { MoneyInput } from './MoneyInput'
 import { useFormShortcuts } from './shortcuts'
@@ -192,7 +192,7 @@ export function VouchersView() {
               const reason = await askText('Lý do hủy:'); if (reason) act('Đã hủy', () => post(withRowVersion(`/vouchers/${v.id}/cancel`, v.rowVersion), { reason }))
             }}>Hủy</button>}
             {canCopyVoucher(v) && <button onClick={() => setEditing({ copyOf: v })}>Sao chép</button>}
-            <button onClick={() => setPrinting(true)}>In chứng từ</button>
+            <button onClick={() => setPrinting(true)}>In chứng từ</button><CashExtraPrint voucher={v} />
           </div>
           <StatusBar steps={VOUCHER_STEPS} current={v.status} stopped={{ Reversed: 'Đã đảo', Cancelled: 'Đã hủy' }}>
               {v.status === 'Draft' && <button disabled={busy} onClick={() => act('Đã gửi duyệt', () => post(withRowVersion(`/vouchers/${v.id}/submit`, v.rowVersion)), 'voucher.submit')}>Gửi duyệt</button>}

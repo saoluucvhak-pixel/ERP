@@ -1,5 +1,8 @@
 import type { Voucher } from './api'
 import { TYPE_VI, STATUS_VI } from './labels'
+import { FormButton } from './FormPrint'
+import { FormDoc } from './FormDoc'
+import { cashFill, expenseFill, stockFill, paymentRequestFill, type CashFacts } from './formfill'
 import { addMoney, amountInWords, formatDate, formatMoney } from './money'
 import { PrintJob } from './print'
 import { functionalUnit, loadPrint, longDate, type PrintData } from './printdata'
@@ -8,11 +11,11 @@ import { moneyUnit, type PrintSigner } from './printlayout'
 
 const SIGN = 'Ký, họ tên', STAMP = 'Ký, họ tên, đóng dấu', DOTS = '…………………………………………'
 const s = (title: string, note = SIGN): PrintSigner => ({ title, note })
-const CASH_FORMS: Record<string, { title: string; receipt: boolean; cashier: boolean }> = {
-  CR: { title: 'PHIẾU THU', receipt: true, cashier: true }, CP: { title: 'PHIẾU CHI', receipt: false, cashier: true },
-  BR: { title: 'PHIẾU THU (BÁO CÓ NGÂN HÀNG)', receipt: true, cashier: false }, BP: { title: 'PHIẾU CHI (BÁO NỢ NGÂN HÀNG)', receipt: false, cashier: false },
+const CASH_FORMS: Record<string, { title: string; receipt: boolean; /** Mẫu Phụ lục I; phiếu báo ngân hàng không có mẫu. */ no: string | null }> = {
+  CR: { title: 'PHIẾU THU', receipt: true, no: '01-TT' }, CP: { title: 'PHIẾU CHI', receipt: false, no: '02-TT' },
+  BR: { title: 'PHIẾU THU (BÁO CÓ NGÂN HÀNG)', receipt: true, no: null }, BP: { title: 'PHIẾU CHI (BÁO NỢ NGÂN HÀNG)', receipt: false, no: null },
 }
-const NOTE = 'chưa đối chiếu với mẫu chứng từ theo chế độ kế toán [CẦN XÁC MINH]'
+const NOTE = 'Thông tư 99/2025/TT-BTC không có mẫu riêng cho chứng từ này'
 const notPosted = (status: string, label: string | undefined) => (status === 'Posted' ? undefined : status === 'Reversed' ? 'ĐÃ BỊ ĐẢO' : `${(label ?? status).toUpperCase()}, CHƯA GHI SỔ`)
 
 /** Phiếu thu, chi, báo Có, báo Nợ và phiếu kế toán. Số tiền trên phiếu thu, chi là tiền thật vào ra, không phải tổng Nợ. */
@@ -20,8 +23,33 @@ export function VoucherPrint({ voucher: v, onDone }: { voucher: Voucher; onDone:
   return <PrintJob onDone={onDone} load={() => loadPrint('voucher', v.id)} label={`${TYPE_VI[v.voucherType] ?? 'Chứng từ'} ${v.number}`}>{d => {
     const form = CASH_FORMS[v.voucherType]
     // Tiền đi ngược chiều của loại phiếu (bút toán đảo) thì in dạng phiếu kế toán, không gọi là phiếu thu hay chi.
-    return form && d.money && d.money.inward === form.receipt ? <CashForm v={v} d={d} form={form} money={d.money} /> : <JournalForm v={v} d={d} />
+    if (!form || !d.money || d.money.inward !== form.receipt) return <JournalForm v={v} d={d} />
+    if (!form.no) return <CashForm v={v} d={d} form={form} money={d.money} />
+    const fill = cashFill(v, cashFacts(v, d, d.money), form.receipt)
+    return <FormDoc no={form.no} data={d} fill={fill} stamp={notPosted(v.status, STATUS_VI[v.status])} extra={fill.warn && <p><i>{fill.warn}</i></p>} />
   }}</PrintJob>
+}
+
+function cashFacts(v: Voucher, d: PrintData, money: NonNullable<PrintData['money']>): CashFacts {
+  const isCash = (id: string) => (v.mainAccountId ? id === v.mainAccountId : !!d.facts.accounts[id]?.cash)
+  const codes = (cash: boolean) => [...new Set(v.lines.filter(l => isCash(l.accountId) === cash).map(l => d.facts.accounts[l.accountId]?.code ?? '').filter(Boolean))]
+  const partnerId = v.partnerId ?? v.lines.find(l => l.partnerId)?.partnerId, p = partnerId ? d.facts.partners[partnerId] : undefined
+  return { amount: money.amount, unit: functionalUnit(d), mainCodes: codes(true), otherCodes: codes(false), who: v.counterpartyName || p?.name || null, address: v.counterpartyUnit || p?.address || null, attached: d.attachedCount,
+    foreign: money.currency && money.foreignAmount ? { amount: money.foreignAmount, currency: money.currency, unit: moneyUnit(money.currency, money.currencyName), rate: money.rate } : null }
+}
+
+/** Biên lai thu tiền của phiếu thu; bảng kê chi tiền của phiếu chi. */
+export function CashExtraPrint({ voucher: v }: { voucher: Voucher }) {
+  const form = CASH_FORMS[v.voucherType], stamp = notPosted(v.status, STATUS_VI[v.status])
+  if (!form?.no) return null
+  const load = async () => {
+    const d = await loadPrint('voucher', v.id)
+    if (!d.money || d.money.inward !== form.receipt) throw new Error('tiền đi ngược chiều của loại phiếu, mẫu này không dùng được')
+    const f = cashFacts(v, d, d.money)
+    if (form.receipt) return { ...cashFill(v, f, true), stamp }
+    return { ...expenseFill(v, v.lines.map(l => ({ side: l.side, amount: l.amount, cash: v.mainAccountId ? l.accountId === v.mainAccountId : !!d.facts.accounts[l.accountId]?.cash, description: l.description })), f.who, f.unit, f.attached), stamp }
+  }
+  return <FormButton no={form.receipt ? '06-TT' : '09-TT'} date={v.voucherDate} label={form.receipt ? 'In biên lai thu tiền' : 'In bảng kê chi tiền'} load={load} />
 }
 
 function CashForm({ v, d, form, money }: { v: Voucher; d: PrintData; form: (typeof CASH_FORMS)[string]; money: NonNullable<PrintData['money']> }) {
@@ -32,7 +60,7 @@ function CashForm({ v, d, form, money }: { v: Voucher; d: PrintData; form: (type
   const p = partnerId ? d.facts.partners[partnerId] : undefined
   const who = form.receipt ? 'nộp' : 'nhận', foreign = money.currency && money.foreignAmount
   return <PrintDoc data={d} title={form.title} note={NOTE} stamp={notPosted(v.status, STATUS_VI[v.status])}
-    signers={[s('Giám đốc', STAMP), s('Kế toán trưởng'), s('Người lập phiếu'), s(`Người ${who} tiền`), ...(form.cashier ? [s('Thủ quỹ')] : [])]}
+    signers={[s('Giám đốc', STAMP), s('Kế toán trưởng'), s('Người lập phiếu'), s(`Người ${who} tiền`)]}
     sub={<><div className="center">{longDate(v.voucherDate)} · Số: <b>{v.number}</b>{v.postingDate !== v.voucherDate ? ` · Ghi sổ ngày ${formatDate(v.postingDate)}` : ''}</div>
       <div className="center">{form.receipt ? 'Nợ' : 'Có'}: {codes(true)} · {form.receipt ? 'Có' : 'Nợ'}: {codes(false)}</div></>}>
     <p>Họ và tên người {who} tiền: <b>{v.counterpartyName || p?.name || DOTS}</b></p>
@@ -84,16 +112,21 @@ const STOCK_TITLE: Record<string, string> = { Receipt: 'PHIẾU NHẬP KHO', Iss
 export function StockPrint({ doc: k, statusLabel, onDone }: { doc: PrintedStockDoc; statusLabel?: string; onDone: () => void }) {
   return <PrintJob onDone={onDone} load={() => loadPrint('stock', k.id)} label={`${STOCK_TITLE[k.type] ?? 'PHIẾU KHO'} ${k.number}`}>{d => {
     const lines = d.stockLines ?? [], wh = (id: string | null) => { const w = id ? d.facts.warehouses[id] : undefined; return w ? `${w.code} – ${w.name}` : '' }
-    const p = k.partnerId ? d.facts.partners[k.partnerId] : undefined, side = k.type === 'Receipt' ? 'giao' : 'nhận'
+    const p = k.partnerId ? d.facts.partners[k.partnerId] : undefined
     const orders = [...new Set(lines.map(l => l.orderNumber).filter(Boolean))].join(', '), date = k.documentDate ?? k.postingDate
+    if (k.type !== 'Transfer') {
+      const fill = stockFill({ number: k.number, date, postingDate: k.postingDate, receipt: k.type === 'Receipt', warehouse: wh(k.warehouseId), partner: p?.name ?? null, address: p?.address ?? null, reason: k.description, orders, hidden: d.valuesHidden, unit: functionalUnit(d), debit: d.debitAccounts, credit: d.creditAccounts,
+        lines: lines.map(l => ({ ...l, name: d.facts.items[l.itemId]?.name ?? '', code: d.facts.items[l.itemId]?.code ?? '', unit: d.facts.items[l.itemId]?.unit ?? '' })) })
+      return <FormDoc no={k.type === 'Receipt' ? '01-VT' : '02-VT'} data={d} fill={fill} stamp={notPosted(k.status, statusLabel)} extra={fill.warn && <p><i>{fill.warn}</i></p>} />
+    }
     // Còn dòng chưa tính giá thì không in tổng: tổng của một phần dễ bị hiểu là giá trị cả phiếu.
     const priced = lines.every(l => l.value !== null), money = !d.valuesHidden
     return <PrintDoc data={d} title={STOCK_TITLE[k.type] ?? 'PHIẾU KHO'} note={NOTE} stamp={notPosted(k.status, statusLabel)}
-      signers={[s('Người lập phiếu'), s(`Người ${side} hàng`), s('Thủ kho'), s('Kế toán trưởng')]}
+      signers={[s('Người lập phiếu'), s('Người nhận hàng'), s('Thủ kho'), s('Kế toán trưởng')]}
       sub={<div className="center">{longDate(date)} · Số: <b>{k.number}</b>{date !== k.postingDate ? ` · Ghi sổ ngày ${formatDate(k.postingDate)}` : ''}</div>}>
-      <p>Họ tên người {side} hàng: {DOTS}{p ? ` · Đơn vị: ${p.code} – ${p.name}` : ''}</p>
+      <p>Họ tên người nhận hàng: {DOTS}{p ? ` · Đơn vị: ${p.code} – ${p.name}` : ''}</p>
       <p>Lý do: {k.description}</p>
-      <p>{k.type === 'Transfer' ? `Từ kho: ${wh(k.warehouseId)} · Đến kho: ${wh(k.toWarehouseId)}` : `Kho: ${wh(k.warehouseId)}`}{orders ? ` · Theo đơn hàng: ${orders}` : ''}</p>
+      <p>Từ kho: {wh(k.warehouseId)} · Đến kho: {wh(k.toWarehouseId)}{orders ? ` · Theo đơn hàng: ${orders}` : ''}</p>
       {money && <div className="unit">Đơn vị tính tiền: {functionalUnit(d)}</div>}
       <table>
         <thead><tr><th>STT</th><th>Tên, mã vật tư</th><th>ĐVT</th><th>Số lượng</th>{money && <><th>Đơn giá</th><th>Thành tiền</th></>}</tr></thead>
@@ -128,4 +161,9 @@ export function UncPrint({ orders, onDone }: { orders: PrintedOrder[]; onDone: (
       </tbody></table>
     </PrintDoc>
   })}</>}</PrintJob>
+}
+
+/** Giấy đề nghị thanh toán của một lệnh chi. */
+export function PaymentRequestButton({ order: o, partnerName }: { order: PrintedOrder; partnerName: string }) {
+  return <FormButton no="05-TT" date={o.requestedDate} label="In giấy đề nghị thanh toán" load={async () => ({ ...paymentRequestFill(o, partnerName, functionalUnit(await loadPrint('payment', o.id))), stamp: o.status === 'Cancelled' ? 'LỆNH ĐÃ HỦY' : undefined })} />
 }

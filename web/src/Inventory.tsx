@@ -1,6 +1,5 @@
 import type { NavIntent } from './navIntents'
 import { choices } from './active'
-import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LandedCosts } from './LandedCosts'
 import { ReservationsPanel, type Reservation } from './Reservations'
@@ -13,7 +12,8 @@ import { itemTotalsBook, periodText, stockBook, stockForms, type BookHead, type 
 import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
 import { StockPrint } from './DocPrints'
-import { PrintCompany, PrintJob } from './print'
+import { FormButton, MonthForm } from './FormPrint'
+import { materialFill, stockCountFill, type MaterialAllocation } from './formfill'
 import { voucherLink, type Done } from './done'
 import { confirmDiscard, useDraftGuard } from './unsaved'
 import { stockEditLines, type Editing, type SavedStockLine, type StockEditLine } from './draftedit'
@@ -389,7 +389,6 @@ function StockCount() {
   const [rows, setRows] = useState<CountRow[] | null>(null)
   const [loadedDate, setLoadedDate] = useState('')   // ngày của cột "Tồn sổ sách" đang hiện; khác ngày kiểm kê đang chọn thì phải lấy lại tồn
   const stale = rows != null && loadedDate !== date
-  const [printing, setPrinting] = useState(false)
   const [surplusAcc, setSurplusAcc] = useState('')
   const [shortAcc, setShortAcc] = useState('')
   const [info, setInfo] = useState('')
@@ -427,14 +426,20 @@ function StockCount() {
     setInfo(made.length ? `Đã lập phiếu Nháp: ${made.join(', ')}. Ghi sổ ở tab Phiếu kho (${who()} ghi sổ).` : 'Không có chênh lệch, không cần lập phiếu.')
     setRows(null)   // lấy lại tồn sổ sách trước khi kiểm kê tiếp: bấm lần nữa sẽ không lập trùng phiếu
   })
-  const wname = warehouses.find(w => w.id === warehouseId)
+  const canSee = usePermission('report.view')
+  /** Giá trị theo sổ đọc lúc in; vật tư còn phiếu xuất chờ tính giá thì để trống, vì giá trị tồn chưa phải số cuối. */
+  const printCount = async () => {
+    const w = warehouses.find(x => x.id === warehouseId)!
+    const book = new Map(canSee ? (await get<SummaryRow[]>(`/reports/inventory-summary?from=${date}&to=${date}`)).filter(r => r.warehouseCode === w.code).map(r => [r.itemCode, r]) : [])
+    return stockCountFill(date, `Kho ${w.code} – ${w.name}`, (rows ?? []).map(r => { const b = book.get(r.code); return { name: r.name, code: r.code, unit: r.unit, bookQty: r.bookQty, bookValue: b && b.pendingOutQty === '0' ? b.closingValue : null, actualQty: parseMoney(r.actual), surplusValue: parseMoney(r.surplusValue) } }))
+  }
   return (
     <>
       <div className="toolbar">
         <label>Kho<select value={warehouseId} disabled={busy} onChange={e => { setWarehouseId(e.target.value); setRows(null) }}><option value="">— chọn —</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
         <label>Ngày kiểm kê<input type="date" value={date} disabled={busy} onChange={e => setDate(e.target.value)} /></label>
         <button className="primary" disabled={busy || !warehouseId} onClick={load}>Lấy tồn sổ sách</button>
-        <button disabled={!rows || stale} onClick={() => setPrinting(true)}>In biên bản</button>
+        <FormButton no="05-VT" date={date} label="In biên bản" disabled={!rows || stale} load={printCount} />
       </div>
       <ErrorBox error={error} />
       {stale && <div className="msg error">Tồn sổ sách đang hiện là của ngày {formatDate(loadedDate)}. Bấm "Lấy tồn sổ sách" để lấy tồn ngày {formatDate(date)}; số thực tế đã nhập được giữ lại.</div>}
@@ -458,19 +463,6 @@ function StockCount() {
         <p className="muted">Chỉ các dòng đã nhập số thực tế mới được xử lý. Phiếu ở trạng thái Nháp; hệ thống không tự chọn tài khoản xử lý chênh lệch — chị chọn theo quyết định của hội đồng kiểm kê.</p>
       </div>}
       <PastCounts warehouseId={warehouseId} warehouses={warehouses} items={items} accounts={accounts} reload={info} />
-      {rows && printing && <PrintJob onDone={() => setPrinting(false)}>
-        <div><b><PrintCompany /></b></div>
-        <h1>BIÊN BẢN KIỂM KÊ KHO</h1>
-        <div className="center">Kho: {wname ? `${wname.code} – ${wname.name}` : ''} · Thời điểm kiểm kê: {date.split('-').reverse().join('/')}</div>
-        <table>
-          <thead><tr><th>STT</th><th>Vật tư</th><th>ĐVT</th><th>Sổ sách</th><th>Thực tế</th><th>Chênh lệch</th></tr></thead>
-          <tbody>{rows.map((r, i) => { const d = diff(r); return <tr key={r.code}><td className="center">{i + 1}</td><td>{r.name} ({r.code})</td><td className="center">{r.unit}</td>
-            <td className="num">{formatMoney(r.bookQty)}</td><td className="num">{r.actual ? formatMoney(parseMoney(r.actual) ?? r.actual) : ''}</td><td className="num">{d == null ? '' : formatMoney(d)}</td></tr> })}</tbody>
-        </table>
-        <p>Ý kiến xử lý chênh lệch: ……………………………………………………………………………</p>
-        <div className="signs"><div><b>Thủ kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Đại diện Ban kiểm kê</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div></div>
-        <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu theo chế độ kế toán [CẦN XÁC MINH].</div>
-      </PrintJob>}
     </>
   )
 }
@@ -509,6 +501,7 @@ function Summary() {
           : <ExportButton fileName={'NXT_' + from + '_' + to} sheet="Nhập xuất tồn" title="Bảng tổng hợp nhập xuất tồn" subtitle={`Từ ngày ${formatDate(from)} đến ngày ${formatDate(to)}`} disabled={!ready}
           columns={[{ header: 'Kho' }, { header: 'Mã vật tư' }, { header: 'Tên vật tư', width: 30 }, { header: 'ĐVT' }, ...['Tồn đầu SL', 'Tồn đầu GT', 'Nhập SL', 'Nhập GT', 'Xuất SL', 'Xuất GT', 'Tồn cuối SL', 'Tồn cuối GT', 'Chờ tính giá'].map(h => ({ header: h, numeric: true }))]}
           rows={(rows ?? []).map(r => [r.warehouseCode, r.itemCode, r.itemName, r.unit, r.openingQty, r.openingValue, r.inQty, r.inValue, r.outQty, r.outValue, r.closingQty, r.closingValue, r.pendingOutQty])} />}
+        <MonthForm no="07-VT" label="In bảng phân bổ vật liệu, dụng cụ" load={async m => materialFill(await get<MaterialAllocation>(`/voucher-forms/materials?month=${m}`))} />
       </div>
       <ErrorBox error={error} />
       {recon.map(r => <div key={r.accountCode} className={`msg ${r.difference === '0' ? 'ok' : 'error'}`}>

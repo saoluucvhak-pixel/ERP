@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Hak.Application.Inventory;
+using Hak.Application.Regime;
 using Hak.Application.Security;
 using Hak.Data;
 using Hak.Domain.Common;
@@ -19,7 +20,8 @@ public sealed record PrintStockLine(int LineNo, Guid ItemId, decimal Quantity, s
 
 /// <summary>Logo là ảnh của mẫu công ty có hiệu lực; Personal = khổ, cỡ chữ, màu, số liên có phần theo tùy chọn riêng của người in. Dữ liệu một bản in. FactsFrozen = false: thông tin danh mục lấy theo hiện nay vì chứng từ còn nháp, hoặc có trước khi phần mềm lưu bản chụp (Legacy).</summary>
 public sealed record PrintData(string Type, Guid Id, PrintFacts Facts, bool FactsFrozen, bool Legacy, DateTime? CapturedAt, string FunctionalCurrency, string FunctionalCurrencyName,
-    PrintMoney? Money, int? AttachedCount, IReadOnlyList<PrintStockLine>? StockLines, bool ValuesHidden, PrintLayout Layout, string LayoutName, string? Logo, bool Personal);
+    PrintMoney? Money, int? AttachedCount, IReadOnlyList<PrintStockLine>? StockLines, bool ValuesHidden, PrintLayout Layout, string LayoutName, string? Logo, bool Personal,
+    string? Regime = null, IReadOnlyList<string>? DebitAccounts = null, IReadOnlyList<string>? CreditAccounts = null);
 
 public sealed class PrintDataService(HakDbContext db, PrintTemplateService templates, StockService stock)
 {
@@ -69,7 +71,15 @@ public sealed class PrintDataService(HakDbContext db, PrintTemplateService templ
         var (facts, frozen) = await FactsAsync(ctx, PrintDocumentTypes.Stock, d.Id, d.PostingDate,
             new PrintKeys([d.PartnerId], d.Lines.Select(l => l.CounterAccountId), lines.Select(l => (Guid?)l.ItemId), [d.WarehouseId, d.ToWarehouseId]));
         if (!showValues) facts = facts with { Accounts = [] };
-        return await BuildAsync(ctx, PrintDocumentTypes.Stock, d.Id, facts, frozen, posted, PrintCatalog.Stock, d.DocumentDate, null, null, lines, !showValues);
+        var data = await BuildAsync(ctx, PrintDocumentTypes.Stock, d.Id, facts, frozen, posted, PrintCatalog.Stock, d.DocumentDate, null, null, lines, !showValues);
+        // Phiếu đảo và phiếu điều chuyển không ghi Nợ, Có trên bản in: phiếu đảo dẫn về phiếu gốc, điều chuyển chỉ đổi kho.
+        if (!showValues || d.Lines.Count == 0 || d.Type is not (StockDocumentType.Receipt or StockDocumentType.Issue)) return data;
+        var labels = await RegimeResolver.LabelsAsync(db, ctx.CompanyId, d.PostingDate);
+        var itemIds = d.Lines.Select(l => l.ItemId).Distinct().ToList();
+        List<string> Codes(IEnumerable<Guid?> ids) => ids.Where(i => i is not null).Select(i => labels[i!.Value].Code).Distinct().Order(StringComparer.Ordinal).ToList();
+        var goods = Codes(await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).Select(i => i.InventoryAccountId).ToListAsync());
+        var other = Codes(d.Lines.Select(l => l.CounterAccountId));
+        return d.Type == StockDocumentType.Receipt ? data with { DebitAccounts = goods, CreditAccounts = other } : data with { DebitAccounts = other, CreditAccounts = goods };
 
         static PrintStockLine Line(int no, Guid item, decimal qty, string? text, string? order, decimal? value)
             => new(no, item, qty, text, order, value is { } v && qty != 0 ? Math.Round(v / qty, 2, MidpointRounding.AwayFromZero) : null, value);
@@ -91,6 +101,13 @@ public sealed class PrintDataService(HakDbContext db, PrintTemplateService templ
     {
         var today = templates.Today;
         return await BuildAsync(ctx, PrintCatalog.Table, Guid.Empty, await PrintCapture.ReadAsync(db, ctx.CompanyId, today, new PrintKeys([], [])), null, false, PrintCatalog.Table, today, null, null, null, false);
+    }
+
+    /// <summary>Đầu trang, chế độ và cách trình bày của một mẫu chứng từ Phụ lục I tại ngày lập. Pháp nhân lấy theo danh mục hiện nay vì các chứng từ này không có bản chụp.</summary>
+    public async Task<PrintData> FormAsync(SessionContext ctx, string kind, DateOnly date)
+    {
+        PrintCatalog.Customizable(kind);
+        return await BuildAsync(ctx, "form", Guid.Empty, await PrintCapture.ReadAsync(db, ctx.CompanyId, date, new PrintKeys([], [])), null, false, kind, date, null, null, null, false);
     }
 
     internal static PrintKeys KeysOf(Voucher v) => new(v.Lines.Select(l => l.PartnerId).Append(v.PartnerId), v.Lines.Select(l => (Guid?)l.AccountId).Append(v.MainAccountId));
@@ -123,6 +140,7 @@ public sealed class PrintDataService(HakDbContext db, PrintTemplateService templ
         var (layout, name) = await templates.ActiveAsync(ctx.CompanyId, kind, date);
         var mine = await templates.PersonalAsync(ctx, kind);
         return new PrintData(type, id, facts, frozen is not null, frozen is null && final, frozen?.CapturedAt, currency.Code, currency.Name, money, attached, lines, hidden,
-            mine.Over(layout), name, await templates.LogoDataAsync(ctx.CompanyId, layout.LogoId), !mine.IsEmpty);
+            mine.Over(layout), name, await templates.LogoDataAsync(ctx.CompanyId, layout.LogoId), !mine.IsEmpty,
+            (await RegimeResolver.AtAsync(db, ctx.CompanyId, date)).Statements?.Family);
     }
 }

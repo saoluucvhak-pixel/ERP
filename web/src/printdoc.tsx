@@ -4,7 +4,7 @@ import { PrintedAt } from './printedat'
 import { sheetStyle, type PrintData } from './printdata'
 import type { PrintLayout, PrintSigner } from './printlayout'
 
-export const Signs = ({ signers }: { signers: PrintSigner[] }) => <div className="signs">{signers.map((s, i) => <div key={i}><b>{s.title}</b><br /><i>{s.note ? `(${s.note})` : ''}</i></div>)}</div>
+export const Signs = ({ signers }: { signers: PrintSigner[] }) => <div className="signs">{signers.map((s, i) => <div key={i}><b>{s.title}</b>{s.note.split('\n').filter(Boolean).map(x => <div key={x}><i>({x})</i></div>)}</div>)}</div>
 
 export function LegalHead({ company, layout, logo }: { company: PrintData['facts']['company']; layout: PrintLayout; logo: string | null }) {
   const text = <div><b>{company.name}</b>

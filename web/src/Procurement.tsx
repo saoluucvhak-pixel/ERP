@@ -1,11 +1,11 @@
-import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, get, post, put } from './api'
 import { askForm, askText } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, DoneMsg } from './common'
 import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
-import { PrintCompany, PrintJob } from './print'
+import { FormButton } from './FormPrint'
+import { inspectionFill } from './formfill'
 import { type Info, doneOf, type DoneOf } from './done'
 import { PurchaseControlPanel } from './PurchaseControl'
 import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
@@ -72,7 +72,6 @@ export function ProcurementView() {
   const [pick, setPick] = useState<Record<string, { qty: string; price: string }>>({})
   const [orderSupplier, setOrderSupplier] = useState('')
   const [inspecting, setInspecting] = useState<{ r: ReceiptRow; inspector: string; conclusion: string; accepted: Record<number, string> } | null>(null)
-  const [printBb, setPrintBb] = useState<{ r: ReceiptRow; bb: Inspection } | null>(null)
   const [bank, setBank] = useState('')
   const [info, setInfo] = useState<Info>(null)
   const { busy, error, run } = useAction()
@@ -138,7 +137,7 @@ export function ProcurementView() {
               <td>{r.inspection ? <>{r.inspection.number} · {r.inspection.inspector}{r.inspection.lines.some(l => l.rejectedQty !== '0') && <div style={{ color: 'var(--danger)' }}>Không đạt: {r.inspection.lines.filter(l => l.rejectedQty !== '0').map(l => `${l.itemCode} ${formatMoney(l.rejectedQty)}`).join(', ')}</div>}</> : <span className="muted">chưa kiểm nghiệm</span>}</td>
               <td style={{ display: 'flex', gap: 4 }}>
                 {!r.inspection && <button className="primary" disabled={busy} onClick={async () => setInspecting({ r, inspector: '', conclusion: '', accepted: {} })}>Lập biên bản</button>}
-                {r.inspection && <button onClick={() => setPrintBb({ r, bb: r.inspection! })}>In biên bản</button>}
+                {r.inspection && <FormButton no="03-VT" date={r.inspection.inspectionDate} label="In biên bản" load={() => inspectionFill(r.inspection!, r.stockNumber, r.documentDate, r.partnerName)} />}
                 {r.inspection && <button className="danger" disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy biên bản (để lập lại):'); if (reason) act('Đã hủy biên bản kiểm nghiệm.', () => post(`/cycles/procurement/inspections/${r.inspection!.id}/cancel`, { reason })) }}>Hủy</button>}
               </td></tr>))}
             {got.shown.length > 30 && !allGot && <tr><td colSpan={6} className="muted">Đang hiển thị 30/{got.shown.length} phiếu mới nhất. <button type="button" onClick={() => setAllGot(true)}>Xem tất cả</button></td></tr>}
@@ -160,7 +159,6 @@ export function ProcurementView() {
             })}>Lưu biên bản</button><button onClick={() => setInspecting(null)}>Đóng</button></div>
         </div>}
       </div>
-      {printBb && <PrintBb data={printBb} onDone={() => setPrintBb(null)} />}
 
       <div className="panel" data-section="reorder">
         <strong>Danh mục cần đặt hàng</strong>
@@ -311,19 +309,3 @@ function InspectionLines({ receiptId, accepted, onChange }: { receiptId: string;
   )
 }
 
-function PrintBb({ data, onDone }: { data: { r: ReceiptRow; bb: Inspection }; onDone: () => void }) {
-  const { r, bb } = data
-  return (
-    <PrintJob onDone={onDone}>
-      <div><b><PrintCompany /></b></div><h1>BIÊN BẢN KIỂM NGHIỆM</h1>
-      <div className="center">Số: <b>{bb.number}</b> · Ngày {bb.inspectionDate.split('-').reverse().join('/')} · Phiếu nhập kho {r.stockNumber}</div>
-      <p>Nhà cung cấp: <b>{r.partnerName}</b> · Người / ban kiểm nghiệm: {bb.inspector}</p>
-      <table><thead><tr><th>STT</th><th>Vật tư</th><th>ĐVT</th><th>Số lượng nhận</th><th>Đạt</th><th>Không đạt</th><th>Ghi chú</th></tr></thead>
-        <tbody>{bb.lines.map(l => <tr key={l.stockLineNo}><td className="center">{l.stockLineNo}</td><td>{l.itemName} ({l.itemCode})</td><td className="center">{l.unit}</td>
-          <td className="num">{formatMoney(l.receivedQty)}</td><td className="num">{formatMoney(l.acceptedQty)}</td><td className="num">{l.rejectedQty === '0' ? '' : formatMoney(l.rejectedQty)}</td><td>{l.note}</td></tr>)}</tbody></table>
-      <p>Kết luận: {bb.conclusion ?? '……………………………………………………………'}</p>
-      <div className="signs"><div><b>Người nhận hàng</b><br /><i>(Ký, họ tên)</i></div><div><b>Thủ kho</b><br /><i>(Ký, họ tên)</i></div><div><b>Ban kiểm nghiệm</b><br /><i>(Ký, họ tên)</i></div></div>
-      <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu mẫu theo chế độ kế toán [CẦN XÁC MINH].</div>
-    </PrintJob>
-  )
-}

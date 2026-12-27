@@ -3,7 +3,7 @@ import { get, post } from './api'
 import { askForm, askText, askConfirm } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, FlowStrip, PartnerSelect, DoneMsg } from './common'
 import { useAction, useCatalog } from './hooks'
-import { UncPrint } from './DocPrints'
+import { PaymentRequestButton, UncPrint } from './DocPrints'
 import { navStore } from './nav'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { useListIntent, useOpenTarget, focusRowProps } from './opentarget'
@@ -168,7 +168,7 @@ function PaymentOrders() {
                 }}>NH đã thực hiện</button>}
                 {p.status === 'ExecutedByBank' && <button disabled={busy} onClick={() => act(() => post(`/payment-orders/${p.id}/recreate-voucher`), (v: { id: string; number: string }) => ({ text: `Đã lập lại chứng từ hạch toán ${v.number}.`, links: [voucherLink(v.id, v.number)] }))}>Lập lại chứng từ</button>}
                 {p.voucherId && <button className="link" onClick={() => navStore.go?.('vouchers', undefined, { open: { type: 'voucher', id: p.voucherId! } })}>Mở chứng từ</button>}
-                {p.status !== 'Cancelled' && <button onClick={() => printUnc([p])}>In UNC</button>}
+                {p.status !== 'Cancelled' && <><button onClick={() => printUnc([p])}>In UNC</button><PaymentRequestButton order={p} partnerName={partnerName(p.partnerId)} /></>}
                 {['Created', 'Approved', 'SentToBank'].includes(p.status) && <button className="danger" onClick={async () => {
                   const reason = await askText('Lý do hủy lệnh:'); if (reason) act(() => post(`/payment-orders/${p.id}/cancel?rowVersion=${p.rowVersion}`, { reason }), `Đã hủy ${p.number}.`)
                 }}>Hủy</button>}

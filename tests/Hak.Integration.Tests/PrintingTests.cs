@@ -213,4 +213,20 @@ public class PrintingTests
         Assert.Equal(("A4", false), ((await s.PrintData.GetAsync(h.Preparer, "voucher", v.Id)).Layout.Paper, (await s.PrintData.GetAsync(h.Preparer, "voucher", v.Id)).Personal));
         Assert.Equal(0, await s.Db.PrintPreferences.CountAsync());
     }
+
+    /// <summary>Mẫu chứng từ Phụ lục I: chế độ theo năm của ngày lập, mẫu riêng của công ty áp theo đúng số hiệu, loại lạ bị từ chối.</summary>
+    [Fact]
+    public async Task VoucherForm_KnowsTheRegimeOfItsDate_AndUsesItsOwnTemplate()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var form = await s.PrintData.FormAsync(h.Auditor, "05-TSCĐ", Mar10);
+        var regime = (await Hak.Application.Regime.RegimeResolver.AtAsync(s.Db, h.CompanyId, Mar10)).Statements?.Family;
+        Assert.Equal((regime, PrintTemplateService.StandardName), (form.Regime, form.LayoutName));
+        Assert.False(string.IsNullOrWhiteSpace(form.Facts.Company.Name));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.PrintData.FormAsync(h.Auditor, "99-XX", Mar10)));
+        Assert.Equal(29, PrintCatalog.Forms.Count);
+        Assert.Equal(PrintCatalog.All.Count, PrintCatalog.All.Select(k => k.Kind).Distinct().Count());
+        Assert.All(PrintCatalog.All, k => Assert.True(k.Kind.Length <= 20));
+    }
 }

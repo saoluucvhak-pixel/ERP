@@ -1,3 +1,4 @@
+using Hak.Domain.Security;
 using Hak.Application.Inventory;
 using Hak.Domain.Common;
 using Hak.Domain.Inventory;
@@ -318,5 +319,32 @@ public class InventoryTests
         Assert.NotNull(monthly.Why.CostingRunId);
         Assert.All(new[] { fifo.Why, avg.Why, monthly.Why }, w => Assert.NotNull(w.VoucherId));
         Assert.All(await x.S.Stock.ReconcileAsync(h.Auditor, D(12, 31)), r => Assert.Equal(0m, r.Difference));
+    }
+
+    /// <summary>07-VT: giá trị xuất dùng theo tài khoản nhận khớp sổ cái; đảo phiếu thì trừ lại, xuất trả nhà cung cấp không tính, dòng chờ tính giá chỉ được đếm.</summary>
+    [Fact]
+    public async Task MaterialAllocation_TiesToTheLedger_NetOfReversals_WithoutSupplierReturns()
+    {
+        using var x = await SetupAsync();
+        var (h, s) = (x.H, x.S);
+        await ReceiveAsync(x, x.Avg, D(1, 5), 10, 1_000);
+        await ReceiveAsync(x, x.Monthly, D(1, 5), 10, 2_000);
+        await IssueAsync(x, x.Avg, D(1, 10), 3);
+        var back = await s.Stock.CreateDocumentAsync(h.Preparer, new StockDocumentInput(StockDocumentType.Issue, x.Avg, D(1, 12), D(1, 12), "Trả nhà cung cấp", [new StockLineInput(x.Dam, 1, CounterAccountId: h.Acc["AP"])], PartnerId: h.Partner["NCC01"]));
+        await s.Stock.PostDocumentAsync(h.Approver, back.Id);
+        var wrong = await IssueAsync(x, x.Avg, D(1, 13), 2);
+
+        async Task<decimal> Total() { var m = await s.VoucherForms.MaterialsAsync(h.Auditor, D(1, 15)); return m.Rows.SelectMany(r => r.Amounts.Values).Sum(); }
+        Assert.Equal(500m, await Total());
+        await s.Stock.ReverseDocumentAsync(h.Approver, wrong.Id, D(1, 20), "Xuất nhầm");
+        Assert.Equal(300m, await Total());
+        Assert.Equal(await Balance(x, "EXP", D(1, 31)), await Total());
+
+        await IssueAsync(x, x.Monthly, D(1, 25), 4);
+        var form = await s.VoucherForms.MaterialsAsync(h.Auditor, D(1, 1));
+        Assert.Equal((1, "INV", "EXP", D(1, 31)), (form.Pending, form.Columns.Single().Code, form.Rows.Single().Code, form.To));
+        Assert.Equal(300m, form.Rows.Single().Amounts.Values.Single());
+        Assert.Empty((await s.VoucherForms.MaterialsAsync(h.Auditor, D(2, 1))).Rows);
+        Assert.Equal(ErrorCodes.Forbidden, await CodeOf(() => s.VoucherForms.MaterialsAsync(h.Auditor with { Permissions = new HashSet<string> { Permissions.VoucherView } }, D(1, 1))));
     }
 }

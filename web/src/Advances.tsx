@@ -1,14 +1,13 @@
-import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { get, post } from './api'
 import { askText } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, Modal, ModalClose, PartnerSelect, FlowStrip, DoneMsg } from './common'
-import { PrintedAt } from './printedat'
 import { useAction, useCatalog } from './hooks'
-import { PrintCompany, PrintJob } from './print'
+import { FormButton } from './FormPrint'
+import { advanceFill, advanceSettleFill, cashCountFill } from './formfill'
 import { type Info, voucherLink } from './done'
 import { focusRowProps, useOpenTarget, intentTab, wantsNew } from './opentarget'
-import { addMoney, amountInWords, formatDate, formatMoney, parseMoney, parseWholeNumber, today } from './money'
+import { addMoney, formatDate, formatMoney, parseMoney, parseWholeNumber, today } from './money'
 import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { matchesQuery } from './filter'
@@ -181,28 +180,14 @@ export function AdvancesView() {
 
 function AdvanceDetail({ view, onClose }: { view: View; onClose: () => void }) {
   const r = view.row
-  const [printing, setPrinting] = useState(false)
   return (
-    <Modal title={`Tạm ứng ${r.number}`} onClose={onClose} footer={<><button onClick={() => setPrinting(true)}>In giấy đề nghị / bảng kê</button><button onClick={onClose}>Đóng</button></>}>
+    <Modal title={`Tạm ứng ${r.number}`} onClose={onClose} footer={<><FormButton no="03-TT" date={r.requestDate} label="In giấy đề nghị" load={() => ({ ...advanceFill(r), stamp: ['Requested', 'Rejected', 'Cancelled'].includes(r.status) ? STATUS_VI[r.status].toUpperCase() : undefined })} />
+      {view.lines.length > 0 && <FormButton no="04-TT" date={r.requestDate} label="In giấy thanh toán tạm ứng" load={() => ({ ...advanceSettleFill(r, view.lines), stamp: r.settlementPending ? 'CHỨNG TỪ QUYẾT TOÁN CHƯA GHI SỔ' : undefined })} />}<button onClick={onClose}>Đóng</button></>}>
       <p><b>{r.employeeCode} – {r.employeeName}</b> · {formatMoney(r.amount)} · {stateText(r)}</p>
       <p>Lý do: {r.purpose} · Hạn quyết toán {formatDate(r.dueDate)}{view.decisionNote ? ` · Ghi chú duyệt: ${view.decisionNote}` : ''}</p>
       {r.paymentVoucherNumber && <p>Chứng từ chi: {r.paymentVoucherNumber}{r.settlementVoucherNumber ? ` · Chứng từ quyết toán: ${r.settlementVoucherNumber}` : ''}</p>}
       {view.lines.length > 0 && <table className="grid"><thead><tr><th>TK</th><th>Nội dung</th><th>Chứng từ</th><th className="num">Số tiền</th></tr></thead>
         <tbody>{view.lines.map(l => <tr key={l.lineNo}><td>{l.expenseAccountCode}</td><td>{l.description}</td><td>{l.documentNo}{l.documentDate ? ` · ${formatDate(l.documentDate)}` : ''}</td><td className="num">{formatMoney(l.amount)}</td></tr>)}</tbody></table>}
-      {printing && <PrintJob onDone={() => setPrinting(false)}>
-        <div><b><PrintCompany /></b></div>
-        <h1>{view.lines.length ? 'GIẤY THANH TOÁN TẠM ỨNG' : 'GIẤY ĐỀ NGHỊ TẠM ỨNG'}</h1>
-        <div className="center">Số: <b>{r.number}</b> · Ngày {formatDate(r.requestDate)}</div>
-        <p>Họ tên người nhận: <b>{r.employeeName}</b> ({r.employeeCode})</p>
-        <p>Lý do: {r.purpose}</p>
-        <p>Số tiền tạm ứng: <b>{formatMoney(r.amount)}</b> đồng — Bằng chữ: <i>{amountInWords(r.amount)}</i></p>
-        <p>Thời hạn thanh toán: {formatDate(r.dueDate)}</p>
-        {view.lines.length > 0 && <table><thead><tr><th>STT</th><th>Nội dung</th><th>Chứng từ</th><th>Số tiền</th></tr></thead>
-          <tbody>{view.lines.map(l => <tr key={l.lineNo}><td className="center">{l.lineNo}</td><td>{l.description}</td><td>{l.documentNo}{l.documentDate ? ` ${formatDate(l.documentDate)}` : ''}</td><td className="num">{formatMoney(l.amount)}</td></tr>)}</tbody>
-          <tfoot><tr><td colSpan={3}><b>Cộng chi thực tế</b></td><td className="num"><b>{formatMoney(r.spentAmount ?? '0')}</b></td></tr></tfoot></table>}
-        <div className="signs"><div><b>Người đề nghị</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-        <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu giấy đề nghị tạm ứng / thanh toán tạm ứng theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
-      </PrintJob>}
     </Modal>
   )
 }
@@ -297,31 +282,14 @@ export function CashCountView() {
 
 function CashCountDetail({ view, onClose }: { view: CView; onClose: () => void }) {
   const r = view.row
-  const [printing, setPrinting] = useState(false)
   const diff = r.difference
   return (
-    <Modal title={`Biên bản ${r.number}`} onClose={onClose} footer={<><button onClick={() => setPrinting(true)}>In biên bản</button><button onClick={onClose}>Đóng</button></>}>
+    <Modal title={`Biên bản ${r.number}`} onClose={onClose} footer={<><FormButton no="08a-TT" date={r.countDate} label="In biên bản" load={() => ({ ...cashCountFill(r, view.participants, view.lines), stamp: r.status === 'Confirmed' ? undefined : CSTATUS_VI[r.status].toUpperCase() })} /><button onClick={onClose}>Đóng</button></>}>
       <p>Quỹ <b>{r.cashAccountCode}</b> ngày {formatDate(r.countDate)} · {CSTATUS_VI[r.status]}{view.cancelReason ? ` · Lý do hủy: ${view.cancelReason}` : ''}</p>
       <table className="grid"><thead><tr><th className="num">Mệnh giá</th><th className="num">Số tờ</th><th className="num">Thành tiền</th></tr></thead>
         <tbody>{view.lines.map(l => <tr key={l.denomination}><td className="num">{formatMoney(l.denomination)}</td><td className="num">{l.quantity}</td><td className="num">{formatMoney(l.amount)}</td></tr>)}</tbody>
         <tfoot><tr><td colSpan={2}><b>Tổng kiểm đếm</b></td><td className="num"><b>{formatMoney(r.countedTotal)}</b></td></tr></tfoot></table>
       {r.bookBalance != null && <p>Số dư sổ quỹ: <b>{formatMoney(r.bookBalance)}</b> · Chênh lệch: <b>{diff === '0' ? 'khớp' : `${diff?.startsWith('-') ? 'thiếu' : 'thừa'} ${formatMoney((diff ?? '0').replace('-', ''))}`}</b></p>}
-      {printing && <PrintJob onDone={() => setPrinting(false)}>
-        <div><b><PrintCompany /></b></div>
-        <h1>BIÊN BẢN KIỂM KÊ QUỸ</h1>
-        <div className="center">Số: <b>{r.number}</b> · Thời điểm kiểm kê: ngày {formatDate(r.countDate)}</div>
-        {r.status !== 'Confirmed' && <div className="center"><span className="stamp">{CSTATUS_VI[r.status].toUpperCase()}</span></div>}
-        <p>Quỹ: {r.cashAccountCode}. Thành phần kiểm kê: {view.participants || '………………………………'}</p>
-        <table><thead><tr><th>STT</th><th>Loại tiền (mệnh giá)</th><th>Số tờ</th><th>Thành tiền</th></tr></thead>
-          <tbody>{view.lines.map((l, i) => <tr key={l.denomination}><td className="center">{i + 1}</td><td className="num">{formatMoney(l.denomination)}</td><td className="num">{l.quantity}</td><td className="num">{formatMoney(l.amount)}</td></tr>)}</tbody>
-          <tfoot><tr><td colSpan={3}><b>Số tiền thực tế kiểm đếm</b></td><td className="num"><b>{formatMoney(r.countedTotal)}</b></td></tr>
-            {r.bookBalance != null && <><tr><td colSpan={3}>Số dư theo sổ quỹ</td><td className="num">{formatMoney(r.bookBalance)}</td></tr>
-              <tr><td colSpan={3}><b>Chênh lệch ({diff?.startsWith('-') ? 'thiếu' : 'thừa'} nếu có)</b></td><td className="num"><b>{formatMoney((diff ?? '0').replace('-', ''))}</b></td></tr></>}</tfoot></table>
-        <p>Bằng chữ (số kiểm đếm): <i>{amountInWords(r.countedTotal)}</i></p>
-        <p>Ý kiến giải quyết chênh lệch: {r.note || '…………………………………………………………………'}</p>
-        <div className="signs"><div><b>Thủ quỹ</b><br /><i>(Ký, họ tên)</i>{view.createdByName && <div>{view.createdByName}</div>}</div><div><b>Kế toán</b><br /><i>(Ký, họ tên)</i>{view.confirmedByName && <div>{view.confirmedByName}</div>}</div><div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-        <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu với mẫu 08a-TT theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
-      </PrintJob>}
     </Modal>
   )
 }

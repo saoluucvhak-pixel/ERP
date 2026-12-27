@@ -15,7 +15,7 @@ import { useListFilter } from './serverlist'
 
 interface Req { id: string; number: string; class: 'FixedAsset' | 'Tool'; name: string; department: string | null; estimatedCost: string; neededDate: string; reason: string; status: 'Pending' | 'Approved' | 'Rejected' | 'Fulfilled' | 'Cancelled'; decisionNote: string | null; assetId: string | null }
 interface Cur { assetId: string; code: string; name: string; class: 'FixedAsset' | 'Tool'; department: string | null; custodian: string | null; location: string | null; since: string | null }
-interface CountLine { assetId: string; code: string; name: string; bookDepartment: string | null; result: 'NotCounted' | 'Found' | 'Missing' | 'Damaged'; actualDepartment: string | null; note: string | null; netBookValue: string }
+interface CountLine { assetId: string; class: 'FixedAsset' | 'Tool'; code: string; name: string; bookDepartment: string | null; result: 'NotCounted' | 'Found' | 'Missing' | 'Damaged'; actualDepartment: string | null; note: string | null; netBookValue: string }
 interface Count { id: string; number: string; countDate: string; note: string | null; status: 'Draft' | 'Completed' | 'Cancelled'; total: number; counted: number; missing: number; damaged: number; moved: number; missingNetBookValue: string; lines: CountLine[] }
 export interface AssetRef { id: string; code: string; name: string; class: 'FixedAsset' | 'Tool'; status: string }
 
@@ -122,7 +122,7 @@ export function AssetCycleView() {
         <SmartFilter label="Tài sản đang dùng" {...holders.bar} placeholder="Tìm mã, tên, bộ phận, người giữ, vị trí" selects={[classes, { key: 'department', label: 'Bộ phận', options: [...new Set(cur.map(c => c.department).filter((d): d is string => !!d))].sort((a, b) => a.localeCompare(b, 'vi')).map(d => ({ value: d, label: d })) }]} chips={[{ key: 'none', label: 'Chưa bàn giao', count: unassigned }]} />
         <div className="scroll"><table className="grid"><thead><tr><th>Tài sản</th><th>Loại</th><th>Bộ phận</th><th>Người giữ</th><th>Vị trí</th><th>Từ ngày</th><th /></tr></thead>
           <tbody>{holders.shown.map(c => <tr key={c.assetId}><td>{c.code} – {c.name}</td><td>{CLASS_VI[c.class]}</td><td>{c.department ?? <span className="muted">chưa bàn giao</span>}</td><td>{c.custodian ?? ''}</td><td>{c.location ?? ''}</td><td>{formatDate(c.since)}</td>
-            <td><button disabled={busy} onClick={() => setAssign({ assetId: c.assetId, code: c.code, department: c.department ?? '', custodian: c.custodian ?? '', location: c.location ?? '' })}>{c.department ? 'Điều chuyển' : 'Bàn giao'}</button>{c.department && <HandoverPrintButton assetId={c.assetId} code={c.code} name={c.name} />}</td></tr>)}
+            <td><button disabled={busy} onClick={() => setAssign({ assetId: c.assetId, code: c.code, department: c.department ?? '', custodian: c.custodian ?? '', location: c.location ?? '' })}>{c.department ? 'Điều chuyển' : 'Bàn giao'}</button>{c.department && <HandoverPrintButton assetId={c.assetId} since={c.since!} />}</td></tr>)}
             {holders.shown.length === 0 && <tr><td colSpan={7} className="muted">{holders.empty ?? 'Chưa có tài sản đang sử dụng.'}</td></tr>}</tbody></table></div>
         {assign && <AssignForm key={assign.assetId} asset={assign} busy={busy} onClose={() => setAssign(null)} onSave={body => act(`Đã bàn giao ${assign.code}.`, async () => { await post(`/assets/${assign.assetId}/assign`, body); setAssign(null) })} />}
       </section>

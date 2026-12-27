@@ -12,11 +12,14 @@ export interface PrintData {
   money: { inward: boolean; amount: string; currency: string | null; currencyName: string | null; foreignAmount: string | null; rate: string | null } | null
   attachedCount: number | null
   stockLines: { lineNo: number; itemId: string; quantity: string; description: string | null; orderNumber: string | null; unitPrice: string | null; value: string | null }[] | null
+  /** Chế độ kế toán của năm chứa ngày chứng từ; null khi phần mềm chưa có bộ mẫu của chế độ đó. */ regime: string | null; debitAccounts: string[] | null; creditAccounts: string[] | null
   valuesHidden: boolean; layout: PrintLayout; layoutName: string; /** data URI của logo theo mẫu công ty. */ logo: string | null; /** Khổ, cỡ chữ, màu, số liên có phần theo tùy chọn riêng của người in. */ personal: boolean
 }
 
 export const loadPrint = (type: 'voucher' | 'stock' | 'payment', id: string) => get<PrintData>(`/print-data/${type}/${id}`)
 export const loadTablePrint = () => get<PrintData>('/print-data/table')
+/** Đầu trang và cách trình bày của một mẫu chứng từ Phụ lục I tại ngày lập. */
+export const loadForm = (kind: string, date: string) => get<PrintData>(`/print-data/form/${encodeURIComponent(kind)}?date=${date}`)
 /** Dữ liệu cho bản in thử: pháp nhân thật, cách trình bày đang thử và đúng logo của nó. */
 export async function loadSample(layout: PrintLayout): Promise<PrintData> {
   const [d, logo] = await Promise.all([loadTablePrint(), layout.logoId ? get<{ data: string }>(`/print-logos/${layout.logoId}`) : null])

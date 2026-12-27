@@ -1,4 +1,5 @@
-import type { Column } from './cells.ts'
+import { exportText, type Cell, type Column } from './cells.ts'
+import { formatMoney } from './money.ts'
 
 /** Một ô tiêu đề: `at` là vị trí cột đầu, `span` số cột gộp ngang, `down` số hàng gộp dọc. */
 export interface HeadCell { text: string; at: number; span: number; down: number }
@@ -6,6 +7,9 @@ export interface HeadCell { text: string; at: number; span: number; down: number
 export interface TableHead { rows: HeadCell[][]; letters: string[] }
 
 export const columnLabel = (c: Column) => c.label ?? c.header
+
+/** Chữ in của một ô. Mẫu sổ, mẫu chứng từ đánh dấu x ở ô không ghi số. */
+export const printText = (v: Cell, c: Column) => (v == null ? '' : c.numeric && v !== 'x' ? formatMoney(v) : exportText(v))
 
 export function headRows(columns: Column[], part = columns.map((_, i) => i)): TableHead {
   const shown = part.map(i => columns[i]), groups = shown.map(c => (c.group === undefined ? [] : [c.group].flat())), depth = Math.max(0, ...groups.map(g => g.length)) + 1

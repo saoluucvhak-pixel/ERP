@@ -13,6 +13,7 @@ import { SmartFilter } from './SmartFilter'
 import { inRange } from './filter'
 import { useFilterState } from './filterstate'
 import { matchesQuery, toNumber } from './filter'
+import { RepairPrintButton } from './AssetPrint'
 import { QtyInput } from './QtyInput'
 
 type Status = 'Draft' | 'PendingApproval' | 'Approved' | 'InProgress' | 'Testing' | 'Completed' | 'Closed' | 'Rejected' | 'Cancelled'
@@ -163,6 +164,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
                   <button className="primary" disabled={busy} onClick={() => setTest({ id: r.id, number: r.number, labor: r.estimatedLaborCost === '0' ? '' : formatMoney(r.estimatedLaborCost), note: '' })}>Yêu cầu nghiệm thu</button></>}
                 {r.status === 'Testing' && <><button className="primary" disabled={busy} onClick={() => act(`Đã nghiệm thu ${r.number}.`, () => post(`/assets/repairs/${r.id}/accept`, { passed: true, note: null }))}>Nghiệm thu đạt</button>
                   <button disabled={busy} onClick={async () => { const note = await ask('Lý do không đạt:'); if (note) act(`Trả ${r.number} về thi công.`, () => post(`/assets/repairs/${r.id}/accept`, { passed: false, note })) }}>Không đạt</button></>}
+                {(r.status === 'Completed' || r.status === 'Closed') && <RepairPrintButton repair={r} />}
                 {r.status === 'Completed' && <button className="primary" disabled={busy} onClick={() => act(`Đã đóng ${r.number}.`, () => post(`/assets/repairs/${r.id}/close`))}>Đóng phiếu</button>}
                 {['Draft', 'PendingApproval', 'Approved', 'InProgress'].includes(r.status) && <button disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy phiếu:'); if (reason) act(`Đã hủy ${r.number}.`, () => post(`/assets/repairs/${r.id}/cancel`, { reason })) }}>Hủy</button>}
               </td></tr>

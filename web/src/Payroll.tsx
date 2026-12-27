@@ -7,6 +7,9 @@ import { useAction, useCatalog } from './hooks'
 import type { Info } from './done'
 import { addMoney, formatDate, formatMoney, today } from './money'
 import { useFresh } from './fresh'
+import { FormButton } from './FormPrint'
+import { contributionFill, payrollAllocationFill, payrollFill, type PayrollForm } from './formfill'
+import { usePermission } from './perms'
 import { who } from './approval'
 import { useDraftGuard, useUnsavedGuard } from './unsaved'
 
@@ -23,7 +26,10 @@ const OUTCOME_VI: Record<ImportResult['outcome'], string> = {
   CONFLICT: 'Xung đột: phiên bản khác đang có hiệu lực', VERSION_USED: 'Phiên bản này đã dùng — cần tăng số phiên bản', INVALID: 'Không hợp lệ — không ghi gì',
 }
 
+const form = (id: string) => get<PayrollForm>(`/voucher-forms/payroll/${id}`)
+
 export function PayrollView() {
+  const canSee = usePermission('sensitive.view')
   const [from, setFrom] = useState(today().slice(0, 8) + '01')
   const [to, setTo] = useState(today())
   const [file, setFile] = useState<{ name: string; text: string } | null>(null)
@@ -84,10 +90,12 @@ export function PayrollView() {
 
       <section className="panel" data-section="sheets">
         <h3>Bảng lương đã nhận</h3>
-        <div className="scroll"><table className="grid"><thead><tr><th>Bảng lương</th><th>Phiên bản</th><th>Kỳ</th><th>Ngày hạch toán</th><th>Chứng từ</th><th>Trạng thái</th><th className="num">Số NV</th><th className="num">Lương gộp</th><th className="num">Thực lĩnh</th></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Bảng lương</th><th>Phiên bản</th><th>Kỳ</th><th>Ngày hạch toán</th><th>Chứng từ</th><th>Trạng thái</th><th className="num">Số NV</th><th className="num">Lương gộp</th><th className="num">Thực lĩnh</th><th /></tr></thead>
           <tbody>{sheets.map(s => <tr key={s.id}><td title={s.description}>{s.sourceId}</td><td>{s.sourceVersion}</td><td>{formatDate(s.periodFrom)} – {formatDate(s.periodTo)}</td><td>{formatDate(s.postingDate)}</td>
-            <td>{s.voucherNumber}</td><td>{STATUS_VI[s.voucherStatus] ?? s.voucherStatus}</td><td className="num">{s.employees}</td><td className="num">{formatMoney(s.gross)}</td><td className="num">{formatMoney(s.net)}</td></tr>)}
-            {sheets.length === 0 && <tr><td colSpan={9} className="muted">Chưa có bảng lương trong khoảng ngày.</td></tr>}</tbody></table></div>
+            <td>{s.voucherNumber}</td><td>{STATUS_VI[s.voucherStatus] ?? s.voucherStatus}</td><td className="num">{s.employees}</td><td className="num">{formatMoney(s.gross)}</td><td className="num">{formatMoney(s.net)}</td>
+            <td style={{ display: 'flex', gap: 4 }}>{canSee && <FormButton no="01-LĐTL" date={s.postingDate} label="In bảng lương" load={async () => payrollFill(await form(s.id))} />}
+              <FormButton no="07-LĐTL" date={s.postingDate} label="In bảng kê trích nộp" load={async () => contributionFill(await form(s.id))} /><FormButton no="08-LĐTL" date={s.postingDate} label="In bảng phân bổ" load={async () => payrollAllocationFill(await form(s.id))} /></td></tr>)}
+            {sheets.length === 0 && <tr><td colSpan={10} className="muted">Chưa có bảng lương trong khoảng ngày.</td></tr>}</tbody></table></div>
       </section>
 
       <FlowStrip steps={[

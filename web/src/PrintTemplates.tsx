@@ -7,13 +7,15 @@ import { formatDate, parseMoney, today } from './money'
 import { usePermission } from './perms'
 import { PrintJob } from './print'
 import { loadSample } from './printdata'
+import { FormJob } from './FormPrint'
+import { templateKind, VOUCHER_FORMS } from './voucherforms'
 import { Sample } from './PrintSample'
 import { STANDARD, type PrintLayout, type PrintSigner } from './printlayout'
 
-interface Entry { kind: string; name: string; where: string; nature: 'Internal' | 'Statutory' | 'Partner'; customizable: boolean; note: string }
+interface Entry { kind: string; name: string; where: string; nature: 'Internal' | 'Voucher' | 'Statutory' | 'Partner'; customizable: boolean; note: string }
 interface Row { id: string; kind: string; name: string; version: number; status: 'Draft' | 'Approved' | 'Retired'; layout: PrintLayout; effectiveFrom: string | null; retiredFrom: string | null
   createdBy: string; createdAt: string; approvedBy: string | null; approvedAt: string | null; inUse: boolean; rowVersion: number }
-const NATURE = { Internal: 'Mẫu nội bộ', Statutory: 'Mẫu pháp định', Partner: 'Mẫu đối tác' }
+const NATURE = { Internal: 'Mẫu nội bộ', Voucher: 'Mẫu chứng từ Thông tư 99', Statutory: 'Mẫu pháp định', Partner: 'Mẫu đối tác' }
 const STATUS = { Draft: 'Nháp', Approved: 'Đã duyệt', Retired: 'Ngừng dùng' }
 const PAGE = { auto: 'tự chọn chiều giấy', portrait: 'khổ dọc', landscape: 'khổ ngang' }
 interface Logo { id: string; name: string; size: number; createdAt: string }
@@ -21,12 +23,16 @@ const LOGO_MAX = 300 * 1024
 const base64 = (file: File) => new Promise<string>((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] ?? ''); r.onerror = () => bad(new Error('Không đọc được tệp logo.')); r.readAsDataURL(file) })
 interface Draft { id?: string; rowVersion?: number; kind: string; name: string; layout: PrintLayout }
 
+/** Mẫu Phụ lục I in được bản trống của một loại bản in. */
+const blanks = (kind: string) => VOUCHER_FORMS.filter(f => templateKind(f.no) === kind)
+
 /** Danh mục mẫu in và cách trình bày riêng của công ty cho mẫu nội bộ. Nhãn, số liệu và mẫu pháp định không đổi được ở đây. */
 export function PrintTemplates() {
   const [catalog, setCatalog] = useState<Entry[]>([])
   const [rows, setRows] = useState<Row[]>([])
   const [edit, setEdit] = useState<Draft | null>(null)
   const [preview, setPreview] = useState<PrintLayout | null>(null)
+  const [blank, setBlank] = useState<string | null>(null)
   const [info, setInfo] = useState('')
   const canEdit = usePermission('catalog.manage'), canApprove = usePermission('period.lock')
   const { busy, error, run } = useAction()
@@ -55,11 +61,12 @@ export function PrintTemplates() {
     {info && !error && <div className="msg ok" role="status">{info}</div>}
     <section className="panel">
       <h3>Danh mục bản in</h3>
-      <p className="muted">Mẫu nội bộ được đổi khổ giấy, cỡ chữ, logo, ô ký, chân trang và số liên. Số liệu, nhãn cột và câu ghi rõ mẫu nội bộ luôn giữ nguyên. Mẫu pháp định theo bộ TT99, TT133 đã nạp ở Báo cáo theo mẫu.</p>
+      <p className="muted">Mẫu nội bộ và mẫu chứng từ được đổi khổ giấy, cỡ chữ, logo, ô ký, chân trang và số liên. Số liệu, nhãn cột luôn giữ nguyên. Mẫu chứng từ trình bày theo Phụ lục I Thông tư 99/2025/TT-BTC; công ty tự đặt ô ký hoặc năm không theo Thông tư 99 thì bản in không ghi ký hiệu mẫu. Mẫu pháp định theo bộ TT99, TT133 đã nạp ở Báo cáo theo mẫu.</p>
       <div className="scroll"><table className="grid"><thead><tr><th>Bản in</th><th>Loại mẫu</th><th>Mở từ</th><th>Đang dùng</th><th>Ghi chú</th><th /></tr></thead>
         <tbody>{catalog.map(c => { const used = rows.find(r => r.kind === c.kind && r.inUse); return <tr key={c.kind}><td>{c.name}</td><td>{NATURE[c.nature]}</td><td>{c.where}</td>
           <td>{used ? `${used.name}, phiên bản ${used.version}` : c.nature === 'Statutory' ? 'Theo bộ mẫu đã nạp' : 'Bản chuẩn của phần mềm'}</td><td>{c.note}</td>
-          <td>{c.customizable && canEdit && <button disabled={busy} onClick={() => copy(c.kind, used)}>Nhân bản để sửa</button>}
+          <td>{blanks(c.kind).map(f => <button key={f.no} disabled={busy} onClick={() => setBlank(f.no)}>{`In mẫu trống ${f.no}`}</button>)}
+            {c.customizable && canEdit && <button disabled={busy} onClick={() => copy(c.kind, used)}>Nhân bản để sửa</button>}
             {used && canApprove && <> <button disabled={busy} onClick={() => standard(c)}>Về bản chuẩn</button></>}</td></tr> })}</tbody></table></div>
     </section>
     <section className="panel">
@@ -76,6 +83,7 @@ export function PrintTemplates() {
           {rows.length === 0 && <tr><td colSpan={9} className="muted">Chưa có mẫu riêng, mọi bản in dùng bản chuẩn.</td></tr>}</tbody></table></div>
     </section>
     {edit && <Editor draft={edit} title={nameOf(edit.kind)} onPreview={setPreview} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); act('Đã lưu mẫu nháp. Mẫu chỉ được áp dụng sau khi duyệt.', async () => { /* chỉ tải lại */ }) }} />}
+    {blank && <FormJob no={blank} date={today()} onDone={() => setBlank(null)} />}
     {preview && <PrintJob onDone={() => setPreview(null)} load={() => loadSample(preview)} label="Bản in thử">{d => <Sample data={d} />}</PrintJob>}
   </>
 }

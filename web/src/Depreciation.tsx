@@ -7,6 +7,8 @@ import { AssetUsagePanel } from './AssetUsage'
 import { DoneMsg, ErrorBox } from './common'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { useFresh } from './fresh'
+import { MonthForm } from './FormPrint'
+import { depreciationFill, type DepreciationForm } from './formfill'
 import { useAction, useCatalog } from './hooks'
 import { formatMoney, formatMonth, today } from './money'
 import { navStore } from './nav'
@@ -75,6 +77,11 @@ export function DepreciationView() {
               const reason = await askText('Lý do hủy lần chạy khấu hao:')
               if (reason) act(() => post(`/assets/depreciation-runs/${r.id}/reverse`, { reason }), 'Đã hủy lần chạy khấu hao.')
             }}>Hủy</button>}</td></tr>)}</tbody></table>
+      </section>
+
+      <section className="panel" data-section="dep-form">
+        <h3>Bảng tính và phân bổ khấu hao <span className="muted">· số khấu hao tháng trước, tăng, giảm và tháng này theo nơi chịu chi phí</span></h3>
+        <div className="toolbar"><MonthForm no="06-TSCĐ" label="In bảng tính và phân bổ khấu hao" load={async m => depreciationFill(await get<DepreciationForm>(`/voucher-forms/depreciation?month=${m}`))} /></div>
       </section>
 
       <ExpenseAllocationReport />

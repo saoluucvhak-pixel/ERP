@@ -10,15 +10,15 @@ import type { Done, Info } from './done'
 import { usePermission } from './perms'
 import { setupFix } from './rolehints'
 import { ApiError, UncertainError, UNCERTAIN_CODE, post, hasPendingWrite, pendingWrites, pendingReviewNeeded, acknowledgePendingReview, retryPendingWrite, type Account, type Partner } from './api'
-import { formatMoney } from './money'
 import { PrintJob } from './print'
 import { loadTablePrint, sheetStyle } from './printdata'
 import { LegalHead, Signs } from './printdoc'
 import { PrintedAt } from './printedat'
 import { hasLongWord, planTable, type TablePlan } from './printlayout'
 import { exportFileName } from './exportfile'
-import { exportText, type Cell, type Column, type Section } from './cells'
-import { columnLabel, headRows } from './tablehead'
+import { type Cell, type Column, type Section } from './cells'
+import { HeadRows } from './headrows'
+import { columnLabel, printText } from './tablehead'
 import { BOOK_SIGNERS, formLines, formParts, type Book } from './bookform'
 import { loadPart } from './loadpart'
 
@@ -104,8 +104,6 @@ export function DoneMsg({ done: info }: { done: Info }) {
   return <div className="msg ok" role="status">{done.text}{done.links?.map(l => <button key={l.label} className="link" style={{ marginLeft: 8 }} onClick={() => navStore.go?.(l.screen, l.kind, l.intent)}>{l.label}</button>)}</div>
 }
 
-/** Mẫu sổ đánh dấu x ở ô không ghi số. */
-const printText = (v: Cell, c: Column) => (v == null ? '' : c.numeric && v !== 'x' ? formatMoney(v) : exportText(v))
 /** Bảng số liệu trên giấy: khổ và cỡ chữ theo bề rộng bảng, quá rộng thì tách nhóm cột và lặp cột khóa. Dòng cộng chỉ in ở cuối; bảng phụ in sau bảng chính; ô ký ở cuối cùng. */
 function TablePrint({ form, company, title, subtitle, warnings, columns, data, sections = [], after = [], onDone }: { form?: string[] | null; company?: string; title: string; subtitle: string; warnings?: string[]; columns: Column[]; data: TableData; sections?: Section[]; after?: string[]; onDone: () => void }) {
   return <PrintJob onDone={onDone} load={loadTablePrint} label={title}>{d => {
@@ -134,14 +132,6 @@ function TablePrint({ form, company, title, subtitle, warnings, columns, data, s
     </div>)
   }}</PrintJob>
 }
-function HeadRows({ columns, part }: { columns: Column[]; part?: number[] }) {
-  const h = headRows(columns, part)
-  return <thead>
-    {h.rows.map((row, k) => <tr key={k}>{row.map(c => <th key={c.at} colSpan={c.span} rowSpan={c.down} className={k + c.down < h.rows.length ? 'group' : undefined}>{c.text}</th>)}</tr>)}
-    {h.letters.length > 0 && <tr>{h.letters.map((s, i) => <th key={i} className="no">{s}</th>)}</tr>}
-  </thead>
-}
-
 /** Sổ theo mẫu trên màn hình: cùng cột, cùng dòng với bản in và tệp Excel. `extra` là các cột chỉ có trên màn hình (nút, đơn vị quy đổi). */
 export function BookTable({ book, extra = [], onRow }: { book: Book; extra?: { header: string; cell: (source: number) => ReactNode }[]; onRow?: (source: number) => void }) {
   const columns = [...book.columns, ...extra.map(e => ({ header: e.header, letter: '' }))]

@@ -1,8 +1,14 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Chứng từ theo mẫu Phụ lục I Thông tư 99 — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — 33 mẫu chứng từ in trống được ở Mẫu in; phiếu thu, chi, kho, tạm ứng, kiểm kê, tài sản, lương in kèm số liệu ngay tại màn đang dùng. Không migration, không quyền mới. Mười hai mẫu chỉ in trống vì chưa có dữ liệu nguồn.
+
+Chi tiết: `docs/audit/2026-12-27-voucher-forms.md`.
+
 ## Tám mẫu sổ chi tiết S35, S36, S37, S51, S52, S61, S62, S63 — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — màn Sổ chi tiết theo mẫu ở Tổng hợp & Tài chính: xem, in, xuất Excel; khai công trình và phân loại chi phí xây dựng; theo dõi thuế GTGT được hoàn, miễn giảm. Phụ lục III đã đủ mẫu sổ, còn mẫu chứng từ Phụ lục I. Migration `Phase51DetailBooks` (SQLite và PostgreSQL), không quyền mới.
+`AWAITING_REAL_DATA_VALIDATION` — màn Sổ chi tiết theo mẫu ở Tổng hợp & Tài chính: xem, in, xuất Excel; khai công trình và phân loại chi phí xây dựng; theo dõi thuế GTGT được hoàn, miễn giảm. Phụ lục III đã đủ mẫu sổ. Migration `Phase51DetailBooks` (SQLite và PostgreSQL), không quyền mới.
 
 Chi tiết: `docs/audit/2026-12-27-detail-book-forms.md`.
 
