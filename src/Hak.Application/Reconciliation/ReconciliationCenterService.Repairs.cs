@@ -15,7 +15,7 @@ public sealed partial class ReconciliationCenterService
     /// </summary>
     private async Task AssetRepairsAsync(Scope s, Sheet sheet)
     {
-        var until = s.To.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        var until = s.To.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);   // PostgreSQL chỉ nhận mốc UTC
         var repairs = await db.AssetRepairs.AsNoTracking().Include(r => r.Materials).Where(r => r.CompanyId == s.Company && r.Status == RepairStatus.Closed && r.ClosedAt < until).ToListAsync();
         if (repairs.Count == 0) { sheet.Notes.Add("Chưa có phiếu sửa chữa đã đóng."); return; }
         var costs = await AssetRepairCosts.LoadAsync(db, repairs);

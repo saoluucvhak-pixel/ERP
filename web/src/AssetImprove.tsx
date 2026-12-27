@@ -53,7 +53,7 @@ export function AssetImproveModal({ assetId, repairId, onSaved, onClose }: { ass
   return <Modal title={`Nâng cấp tăng nguyên giá${asset ? `: ${asset.code} – ${asset.name}` : ''}`} onClose={onClose} busy={busy} dirty={Object.keys(picked).length > 0 || !!f.description} footer={<>
     <button disabled={busy || !f.description.trim() || Object.keys(picked).length === 0} onClick={show}>Xem trước</button>
     <button className="primary" disabled={busy || !preview || preview.problems.length > 0} onClick={save}>Ghi tăng nguyên giá</button><ModalClose disabled={busy} /></>}>
-    <p className="muted">Chọn các dòng đã ghi Nợ tài khoản nguyên giá (kết chuyển từ sửa chữa lớn, xây dựng dở dang, hoặc hóa đơn mua). Phần mềm không lập thêm bút toán; khấu hao theo nguyên giá mới bắt đầu từ kỳ sau.</p>
+    <p className="muted">Chọn các dòng đã ghi Nợ tài khoản nguyên giá (kết chuyển từ sửa chữa lớn, xây dựng dở dang, hoặc hóa đơn mua). Phần mềm không lập thêm bút toán; khấu hao theo nguyên giá mới tính từ kỳ ghi ở bảng xem trước (kỳ đầu tiên chưa chạy khấu hao).</p>
     <ErrorBox error={error} />
     {history.length > 0 && <><h4>Các lần nâng cấp</h4><div className="scroll"><table className="grid"><thead><tr><th>Ngày</th><th>Nội dung</th><th>Chứng từ</th><th className="num">Tăng thêm</th><th className="num">Nguyên giá mới</th><th>Khấu hao mới từ</th><th /></tr></thead>
       <tbody>{history.map(x => <tr key={x.id} style={x.voidedAt ? { textDecoration: 'line-through', opacity: 0.6 } : undefined} title={x.voidReason ?? undefined}><td>{formatDate(x.date)}</td><td style={{ whiteSpace: 'normal' }}>{x.description}{x.repairNumber ? ` (${x.repairNumber})` : ''}</td><td>{x.sources.map(s => s.voucherNumber).join(', ')}</td>
