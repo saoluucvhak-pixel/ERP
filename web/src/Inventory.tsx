@@ -11,9 +11,9 @@ import { AccountSelect, BookExport, BookTable, DoneMsg, ErrorBox, ExportButton, 
 import { itemTotalsBook, periodText, stockBook, stockForms, type BookHead, type ItemRow, type StockBook, type StockForm } from './bookform'
 import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
-import { FormButtons } from './FormPrint'
+import { FormButtons, MonthFormButtons } from './FormPrint'
 import { loadFormPrint, loadPrint } from './printdata'
-import { STOCK_TITLE, stockCountForm, stockForm } from './voucherform'
+import { materialForm, STOCK_TITLE, stockCountForm, stockForm, type MaterialPrint } from './voucherform'
 import { voucherLink, type Done } from './done'
 import { confirmDiscard, useDraftGuard } from './unsaved'
 import { stockEditLines, type Editing, type SavedStockLine, type StockEditLine } from './draftedit'
@@ -430,8 +430,8 @@ function StockCount() {
     const unread = (rows ?? []).find(r => r.actual.trim() && parseMoney(r.actual) == null)
     if (unread) throw new Error(`Số thực tế của ${unread.code} không hợp lệ hoặc có hai cách hiểu. Sửa ô đó rồi in.`)
     const values = await get<SummaryRow[]>(`/reports/inventory-summary?from=${date}&to=${date}`).catch(e => { if (e instanceof ApiError && e.status === 403) return []; throw e })
-    const worth = new Map(values.filter(v => v.warehouseCode === wname?.code && v.pendingOutQty === '0').map(v => [v.itemCode, v.closingValue])), data = await loadFormPrint('stockcount', date)
-    return { data, form: stockCountForm({ warehouse: wname ? `${wname.code} – ${wname.name}` : '', date, rows: (rows ?? []).map(r => ({ code: r.code, name: r.name, unit: r.unit, bookQty: r.bookQty, bookValue: worth.get(r.code) ?? null, actual: r.actual.trim() ? parseMoney(r.actual) : null })) }, data) }
+    const worth = new Map(values.filter(v => v.warehouseCode === wname?.code && v.pendingOutQty === '0').map(v => [v.itemCode, v.closingValue])), data = await loadFormPrint('05-VT', date)
+    return { data, form: stockCountForm({ warehouse: wname ? `${wname.code} – ${wname.name}` : '', date, rows: (rows ?? []).map(r => ({ code: r.code, name: r.name, unit: r.unit, bookQty: r.bookQty, bookValue: worth.get(r.code) ?? null, actual: r.actual.trim() ? parseMoney(r.actual) : null, surplusValue: parseMoney(r.surplusValue) })) }, data) }
   }
   return (
     <>
@@ -501,6 +501,7 @@ function Summary() {
           : <ExportButton fileName={'NXT_' + from + '_' + to} sheet="Nhập xuất tồn" title="Bảng tổng hợp nhập xuất tồn" subtitle={`Từ ngày ${formatDate(from)} đến ngày ${formatDate(to)}`} disabled={!ready}
           columns={[{ header: 'Kho' }, { header: 'Mã vật tư' }, { header: 'Tên vật tư', width: 30 }, { header: 'ĐVT' }, ...['Tồn đầu SL', 'Tồn đầu GT', 'Nhập SL', 'Nhập GT', 'Xuất SL', 'Xuất GT', 'Tồn cuối SL', 'Tồn cuối GT', 'Chờ tính giá'].map(h => ({ header: h, numeric: true }))]}
           rows={(rows ?? []).map(r => [r.warehouseCode, r.itemCode, r.itemName, r.unit, r.openingQty, r.openingValue, r.inQty, r.inValue, r.outQty, r.outValue, r.closingQty, r.closingValue, r.pendingOutQty])} />}
+        <MonthFormButtons name="Phan_bo_vat_lieu" label="Bảng phân bổ vật liệu, dụng cụ" printLabel="In bảng phân bổ vật liệu, dụng cụ" excelLabel="Excel bảng phân bổ" load={async m => { const [t, data] = await Promise.all([get<MaterialPrint>(`/voucher-forms/materials?month=${m}`), loadFormPrint('07-VT', m)]); return { data, form: materialForm(t, data) } }} />
       </div>
       <ErrorBox error={error} />
       {recon.map(r => <div key={r.accountCode} className={`msg ${r.difference === '0' ? 'ok' : 'error'}`}>

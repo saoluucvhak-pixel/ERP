@@ -162,14 +162,14 @@ public class PrintingTests
         using var s = h.NewScope();
         var regime = (await s.Setup.CreateRegimeVersionAsync(h.AdminId, code, "Chế độ thử", "1", new(2026, 1, 1), null, [new LegalSourceInput("FINANCIAL_STATEMENTS", document, null, null, null)])).Id;
         await h.UseBareCompanyAsync("MAUIN", regime, new(2026, 1, 1));
-        foreach (var kind in new[] { "advance", "cashcount", "stockcount", "inspection", "asset", "payroll" })
+        foreach (var kind in PrintCatalog.Forms.Select(f => f.No))
             Assert.Equal(family, (await s.PrintData.FormAsync(h.Auditor, kind, Mar10)).Regime);
         h.Clock.UtcNow = new DateTime(2026, 3, 9, 18, 0, 0, DateTimeKind.Utc);
-        var t = await s.PrintTemplates.CreateAsync(h.Admin, "cashcount", "Kiểm kê A5", new PrintLayout(Paper: "A5"));
+        var t = await s.PrintTemplates.CreateAsync(h.Admin, "08a-TT", "Kiểm kê A5", new PrintLayout(Paper: "A5"));
         await s.PrintTemplates.ApproveAsync(h.Approver, t.Id, 1, Mar10);
-        Assert.Equal("A5", (await s.PrintData.FormAsync(h.Auditor, "cashcount", Mar10)).Layout.Paper);
-        Assert.Equal("A4", (await s.PrintData.FormAsync(h.Auditor, "cashcount", Mar10.AddDays(-1))).Layout.Paper);
-        Assert.Equal("A4", (await s.PrintData.FormAsync(h.Auditor, "advance", Mar10)).Layout.Paper);
+        Assert.Equal("A5", (await s.PrintData.FormAsync(h.Auditor, "08a-TT", Mar10)).Layout.Paper);
+        Assert.Equal("A4", (await s.PrintData.FormAsync(h.Auditor, "08a-TT", Mar10.AddDays(-1))).Layout.Paper);
+        Assert.Equal("A4", (await s.PrintData.FormAsync(h.Auditor, "03-TT", Mar10)).Layout.Paper);
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.PrintData.FormAsync(h.Auditor, "statements", Mar10)));
     }
 
@@ -238,5 +238,21 @@ public class PrintingTests
         await s.PrintTemplates.SetPreferenceAsync(h.Preparer, "voucher", new PrintPersonal());
         Assert.Equal(("A4", false), ((await s.PrintData.GetAsync(h.Preparer, "voucher", v.Id)).Layout.Paper, (await s.PrintData.GetAsync(h.Preparer, "voucher", v.Id)).Personal));
         Assert.Equal(0, await s.Db.PrintPreferences.CountAsync());
+    }
+
+    /// <summary>Mẫu chứng từ Phụ lục I: chế độ theo năm của ngày lập, mẫu riêng của công ty áp theo đúng số hiệu, loại lạ bị từ chối.</summary>
+    [Fact]
+    public async Task VoucherForm_KnowsTheRegimeOfItsDate_AndUsesItsOwnTemplate()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var form = await s.PrintData.FormAsync(h.Auditor, "05-TSCĐ", Mar10);
+        var regime = (await Hak.Application.Regime.RegimeResolver.AtAsync(s.Db, h.CompanyId, Mar10)).Statements?.Family;
+        Assert.Equal((regime, PrintTemplateService.StandardName), (form.Regime, form.LayoutName));
+        Assert.False(string.IsNullOrWhiteSpace(form.Facts.Company.Name));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.PrintData.FormAsync(h.Auditor, "99-XX", Mar10)));
+        Assert.Equal(29, PrintCatalog.Forms.Count);
+        Assert.Equal(PrintCatalog.All.Count, PrintCatalog.All.Select(k => k.Kind).Distinct().Count());
+        Assert.All(PrintCatalog.All, k => Assert.True(k.Kind.Length <= 20));
     }
 }

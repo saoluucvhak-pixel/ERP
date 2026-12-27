@@ -17,8 +17,8 @@ export interface PrintData {
 }
 
 export const loadPrint = (type: 'voucher' | 'stock' | 'payment', id: string) => get<PrintData>(`/print-data/${type}/${id}`)
-/** Đầu trang và cách trình bày của biểu mẫu mà số liệu do màn tự lấy: tạm ứng, kiểm kê, kiểm nghiệm, bảng lương, tài sản. */
-export const loadFormPrint = (kind: 'advance' | 'cashcount' | 'stockcount' | 'inspection' | 'asset' | 'payroll', date: string) => get<PrintData>(`/print-data/form?kind=${kind}&date=${date}`)
+/** Đầu trang và cách trình bày của một mẫu chứng từ Phụ lục I mà số liệu do màn tự lấy. `kind` là số hiệu mẫu; phiếu thu, chi và phiếu kho dùng chung loại cash, stock. */
+export const loadFormPrint = (kind: string, date: string) => get<PrintData>(`/print-data/form?kind=${encodeURIComponent(kind)}&date=${date}`)
 export const loadTablePrint = () => get<PrintData>('/print-data/table')
 /** Dữ liệu cho bản in thử: pháp nhân thật, cách trình bày đang thử và đúng logo của nó. */
 export async function loadSample(layout: PrintLayout): Promise<PrintData> {

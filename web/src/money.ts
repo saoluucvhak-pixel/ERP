@@ -165,6 +165,13 @@ export const today = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+/** Ngày (yyyy-mm-dd) theo giờ của máy. Máy chủ trả thời điểm theo giờ UTC, cắt chuỗi thì việc làm trước 7 giờ sáng bị ghi lùi một ngày. */
+export function localDay(at: string | null | undefined): string | null {
+  if (!at || at.length === 10) return at || null
+  const d = new Date(at)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 /** Ngày hiển thị kiểu Việt: 2026-10-19 → 19/10/2026 (cả thời điểm ISO có giờ, đổi sang giờ địa phương). Chuỗi không phải ngày giữ nguyên. */
 export function formatDate(value: string | null | undefined): string {
   if (!value) return ''
@@ -274,4 +281,16 @@ export function mulMoney(factors: string[], scale: number): string | null {
   const s = n.toString().padStart(scale + 1, '0')
   const out = scale === 0 ? s : `${s.slice(0, -scale)}.${s.slice(-scale)}`.replace(/\.?0+$/, '')
   return out
+}
+
+/** part / whole của `total`, làm tròn nửa lên ở `scale` chữ số lẻ, tính bằng BigInt; null khi `whole` bằng 0. */
+export function shareOf(total: string, part: string, whole: string, scale = 0): string | null {
+  const read = (v: string) => { const [i, f = ''] = v.replace('-', '').split('.'); return { n: BigInt(i + f) * (v.startsWith('-') ? -1n : 1n), d: f.length } }
+  const [t, p, w] = [read(total), read(part), read(whole)]
+  if (w.n === 0n) return null
+  let top = t.n * p.n * 10n ** BigInt(w.d + scale), low = w.n * 10n ** BigInt(t.d + p.d)
+  if (low < 0n) { top = -top; low = -low }
+  const neg = top < 0n, q = ((neg ? -top : top) * 2n + low) / (low * 2n), s = q.toString().padStart(scale + 1, '0')
+  const text = scale ? `${s.slice(0, -scale)}.${s.slice(-scale)}`.replace(/\.?0+$/, '') : s
+  return neg && q !== 0n ? `-${text}` : text
 }

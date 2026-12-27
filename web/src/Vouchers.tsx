@@ -9,7 +9,7 @@ import { LinesTable } from './PastVouchers'
 import { useAction, useCatalog } from './hooks'
 import { FormButtons } from './FormPrint'
 import { loadPrint } from './printdata'
-import { voucherForm } from './voucherform'
+import { expenseListForm, receiptForm, voucherForm } from './voucherform'
 import { confirmDiscard, useDraftGuard } from './unsaved'
 import { MoneyInput } from './MoneyInput'
 import { useFormShortcuts } from './shortcuts'
@@ -194,6 +194,8 @@ export function VouchersView() {
             }}>Hủy</button>}
             {canCopyVoucher(v) && <button onClick={() => setEditing({ copyOf: v })}>Sao chép</button>}
             <FormButtons printLabel="In chứng từ" label={`${TYPE_VI[v.voucherType] ?? 'Chứng từ'} ${v.number}`} fileName={v.number} load={async () => { const data = await loadPrint('voucher', v.id); return { data, form: voucherForm(v, data) } }} />
+            {v.voucherType === 'CR' && <FormButtons printLabel="In biên lai thu tiền" excelLabel="Excel biên lai" label={`Biên lai thu tiền ${v.number}`} fileName={`${v.number}_bien_lai`} load={async () => { const data = await loadPrint('voucher', v.id); return { data, form: receiptForm(v, data) } }} />}
+            {v.voucherType === 'CP' && <FormButtons printLabel="In bảng kê chi tiền" excelLabel="Excel bảng kê" label={`Bảng kê chi tiền ${v.number}`} fileName={`${v.number}_bang_ke`} load={async () => { const data = await loadPrint('voucher', v.id); return { data, form: expenseListForm(v, data) } }} />}
           </div>
           <StatusBar steps={VOUCHER_STEPS} current={v.status} stopped={{ Reversed: 'Đã đảo', Cancelled: 'Đã hủy' }}>
               {v.status === 'Draft' && <button disabled={busy} onClick={() => act('Đã gửi duyệt', () => post(withRowVersion(`/vouchers/${v.id}/submit`, v.rowVersion)), 'voucher.submit')}>Gửi duyệt</button>}

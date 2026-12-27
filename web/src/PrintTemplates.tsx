@@ -5,8 +5,10 @@ import { ErrorBox, Modal } from './common'
 import { useAction } from './hooks'
 import { formatDate, parseMoney, today } from './money'
 import { usePermission } from './perms'
+import { BLANK_FORMS, blanksOf, templateKind } from './blankforms'
+import { FormSheet } from './FormPrint'
 import { PrintJob } from './print'
-import { loadSample } from './printdata'
+import { loadFormPrint, loadSample } from './printdata'
 import { Sample } from './PrintSample'
 import { STANDARD, type PrintLayout, type PrintSigner } from './printlayout'
 
@@ -27,6 +29,7 @@ export function PrintTemplates() {
   const [rows, setRows] = useState<Row[]>([])
   const [edit, setEdit] = useState<Draft | null>(null)
   const [preview, setPreview] = useState<PrintLayout | null>(null)
+  const [blank, setBlank] = useState<string | null>(null)   // số hiệu mẫu trống đang in
   const [info, setInfo] = useState('')
   const canEdit = usePermission('catalog.manage'), canApprove = usePermission('period.lock')
   const { busy, error, run } = useAction()
@@ -59,7 +62,8 @@ export function PrintTemplates() {
       <div className="scroll"><table className="grid"><thead><tr><th>Bản in</th><th>Loại mẫu</th><th>Mở từ</th><th>Đang dùng</th><th>Ghi chú</th><th /></tr></thead>
         <tbody>{catalog.map(c => { const used = rows.find(r => r.kind === c.kind && r.inUse); return <tr key={c.kind}><td>{c.name}</td><td>{NATURE[c.nature]}</td><td>{c.where}</td>
           <td>{used ? `${used.name}, phiên bản ${used.version}` : c.nature === 'Statutory' ? 'Theo bộ mẫu đã nạp' : 'Bản chuẩn của phần mềm'}</td><td>{c.note}</td>
-          <td>{c.customizable && canEdit && <button disabled={busy} onClick={() => copy(c.kind, used)}>Nhân bản để sửa</button>}
+          <td>{blanksOf(c.kind).map(no => <button key={no} disabled={busy || blank !== null} onClick={() => setBlank(no)}>{`In mẫu trống ${no}`}</button>)}{' '}
+            {c.customizable && canEdit && <button disabled={busy} onClick={() => copy(c.kind, used)}>Nhân bản để sửa</button>}
             {used && canApprove && <> <button disabled={busy} onClick={() => standard(c)}>Về bản chuẩn</button></>}</td></tr> })}</tbody></table></div>
     </section>
     <section className="panel">
@@ -76,6 +80,7 @@ export function PrintTemplates() {
           {rows.length === 0 && <tr><td colSpan={9} className="muted">Chưa có mẫu riêng, mọi bản in dùng bản chuẩn.</td></tr>}</tbody></table></div>
     </section>
     {edit && <Editor draft={edit} title={nameOf(edit.kind)} onPreview={setPreview} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); act('Đã lưu mẫu nháp. Mẫu chỉ được áp dụng sau khi duyệt.', async () => { /* chỉ tải lại */ }) }} />}
+    {blank && <PrintJob onDone={() => setBlank(null)} label={`Mẫu trống ${blank}`} load={async () => { const data = await loadFormPrint(templateKind(blank), today()); return { data, form: BLANK_FORMS[blank](data) } }}>{d => <FormSheet {...d} />}</PrintJob>}
     {preview && <PrintJob onDone={() => setPreview(null)} load={() => loadSample(preview)} label="Bản in thử">{d => <Sample data={d} />}</PrintJob>}
   </>
 }

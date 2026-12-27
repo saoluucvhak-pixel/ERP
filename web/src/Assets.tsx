@@ -19,6 +19,7 @@ import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { matchesQuery, toNumber } from './filter'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today, optionalDays } from './money'
+import { DisposalButtons } from './AssetPrint'
 import { QtyInput } from './QtyInput'
 import { MoneyInput } from './MoneyInput'
 import { confirmDiscard, confirmLeave, useUnsavedWhenChanged } from './unsaved'
@@ -160,6 +161,7 @@ export function AssetsView({ kind }: { kind: CardKind }) {
               {(r.status === 'Active' || r.status === 'Draft') && <button disabled={busy} onClick={() => { setSplitFor(r); setDetail(null); setJournalId(null) }}>Chia chi phí</button>}
               {r.class === 'Tool' && r.status !== 'Cancelled' && <button disabled={busy} onClick={() => { setInfoFor(r); setDetail(null); setJournalId(null) }}>{r.kind ? 'Loại, thông tin' : 'Xác nhận loại'}</button>}
               {r.status === 'Active' && <button disabled={busy} onClick={async () => { if (await confirmLeave()) { setCreating(null); setDisposing(r) } }}>Ghi giảm</button>}
+              {r.status === 'Disposed' && r.class === 'FixedAsset' && r.disposalDate && <DisposalButtons assetId={r.id} code={r.code} date={r.disposalDate} />}
               {r.status === 'Disposed' && <button disabled={busy} onClick={async () => {
                 const reason = await askText('Lý do hủy ghi giảm:')
                 if (reason) act(() => post(`/assets/${r.id}/dispose/reverse`, { reason }), `Đã hủy ghi giảm ${r.code}.`)

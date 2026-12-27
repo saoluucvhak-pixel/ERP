@@ -311,5 +311,5 @@ function InspectionLines({ receiptId, accepted, onChange }: { receiptId: string;
 }
 
 function InspectionButtons({ r, bb }: { r: ReceiptRow; bb: Inspection }) {
-  return <FormButtons printLabel="In biên bản" label={`Biên bản kiểm nghiệm ${bb.number}`} fileName={bb.number} load={async () => ({ data: await loadFormPrint('inspection', bb.inspectionDate), form: inspectionForm({ ...bb, stockNumber: r.stockNumber, partnerName: r.partnerName }) })} />
+  return <FormButtons printLabel="In biên bản" label={`Biên bản kiểm nghiệm ${bb.number}`} fileName={bb.number} load={async () => ({ data: await loadFormPrint('03-VT', bb.inspectionDate), form: inspectionForm({ ...bb, stockNumber: r.stockNumber, partnerName: r.partnerName }) })} />
 }

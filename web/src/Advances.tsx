@@ -185,8 +185,8 @@ const REQUEST_STAMP: Partial<Record<AStatus, string>> = { Rejected: 'BỊ TỪ C
 function AdvanceDetail({ view, onClose }: { view: View; onClose: () => void }) {
   const r = view.row
   return (
-    <Modal title={`Tạm ứng ${r.number}`} onClose={onClose} footer={<><FormButtons printLabel="In giấy đề nghị" excelLabel="Excel giấy đề nghị" label={`Giấy đề nghị tạm ứng ${r.number}`} fileName={`${r.number}_de_nghi`} load={async () => { const data = await loadFormPrint('advance', r.requestDate); return { data, form: advanceRequestForm(view, data, REQUEST_STAMP[r.status]) } }} />
-      {view.lines.length > 0 && <FormButtons printLabel="In giấy thanh toán" excelLabel="Excel giấy thanh toán" label={`Giấy thanh toán tạm ứng ${r.number}`} fileName={`${r.number}_thanh_toan`} load={async () => { const data = await loadFormPrint('advance', r.requestDate); return { data, form: advanceSettleForm(view, data, r.status === 'Settled' ? undefined : 'CHƯA GHI SỔ QUYẾT TOÁN') } }} />}<button onClick={onClose}>Đóng</button></>}>
+    <Modal title={`Tạm ứng ${r.number}`} onClose={onClose} footer={<><FormButtons printLabel="In giấy đề nghị" excelLabel="Excel giấy đề nghị" label={`Giấy đề nghị tạm ứng ${r.number}`} fileName={`${r.number}_de_nghi`} load={async () => { const data = await loadFormPrint('03-TT', r.requestDate); return { data, form: advanceRequestForm(view, data, REQUEST_STAMP[r.status]) } }} />
+      {view.lines.length > 0 && <FormButtons printLabel="In giấy thanh toán" excelLabel="Excel giấy thanh toán" label={`Giấy thanh toán tạm ứng ${r.number}`} fileName={`${r.number}_thanh_toan`} load={async () => { const data = await loadFormPrint('04-TT', r.requestDate); return { data, form: advanceSettleForm(view, data, r.status === 'Settled' ? undefined : 'CHƯA GHI SỔ QUYẾT TOÁN') } }} />}<button onClick={onClose}>Đóng</button></>}>
       <p><b>{r.employeeCode} – {r.employeeName}</b> · {formatMoney(r.amount)} · {stateText(r)}</p>
       <p>Lý do: {r.purpose} · Hạn quyết toán {formatDate(r.dueDate)}{view.decisionNote ? ` · Ghi chú duyệt: ${view.decisionNote}` : ''}</p>
       {r.paymentVoucherNumber && <p>Chứng từ chi: {r.paymentVoucherNumber}{r.settlementVoucherNumber ? ` · Chứng từ quyết toán: ${r.settlementVoucherNumber}` : ''}</p>}
@@ -288,7 +288,7 @@ function CashCountDetail({ view, onClose }: { view: CView; onClose: () => void }
   const r = view.row
   const diff = r.difference
   return (
-    <Modal title={`Biên bản ${r.number}`} onClose={onClose} footer={<><FormButtons printLabel="In biên bản" label={`Bảng kiểm kê quỹ ${r.number}`} fileName={r.number} load={async () => { const data = await loadFormPrint('cashcount', r.countDate); return { data, form: cashCountForm(view, data, r.status === 'Confirmed' ? undefined : CSTATUS_VI[r.status].toUpperCase()) } }} /><button onClick={onClose}>Đóng</button></>}>
+    <Modal title={`Biên bản ${r.number}`} onClose={onClose} footer={<><FormButtons printLabel="In biên bản" label={`Bảng kiểm kê quỹ ${r.number}`} fileName={r.number} load={async () => { const data = await loadFormPrint('08a-TT', r.countDate); return { data, form: cashCountForm(view, data, r.status === 'Confirmed' ? undefined : CSTATUS_VI[r.status].toUpperCase()) } }} /><button onClick={onClose}>Đóng</button></>}>
       <p>Quỹ <b>{r.cashAccountCode}</b> ngày {formatDate(r.countDate)} · {CSTATUS_VI[r.status]}{view.cancelReason ? ` · Lý do hủy: ${view.cancelReason}` : ''}</p>
       <table className="grid"><thead><tr><th className="num">Mệnh giá</th><th className="num">Số tờ</th><th className="num">Thành tiền</th></tr></thead>
         <tbody>{view.lines.map(l => <tr key={l.denomination}><td className="num">{formatMoney(l.denomination)}</td><td className="num">{l.quantity}</td><td className="num">{formatMoney(l.amount)}</td></tr>)}</tbody>

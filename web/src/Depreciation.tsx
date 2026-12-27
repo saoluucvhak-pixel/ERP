@@ -6,10 +6,13 @@ import { ExpenseAllocationReport } from './AssetExpenseSplit'
 import { AssetUsagePanel } from './AssetUsage'
 import { DoneMsg, ErrorBox } from './common'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
+import { MonthFormButtons } from './FormPrint'
 import { useFresh } from './fresh'
 import { useAction, useCatalog } from './hooks'
 import { formatMoney, formatMonth, today } from './money'
 import { navStore } from './nav'
+import { loadFormPrint } from './printdata'
+import { depreciationForm, type DepreciationPrint } from './voucherform'
 
 interface Card { id: string; code: string; name: string; status: string; method?: string; unitName?: string | null; totalUnits?: string | null; scheduleStartDate: string }
 interface Run { id: string; periodStart: string; periodEnd: string; status: 'Active' | 'Reversed'; voucherId: string | null }
@@ -75,6 +78,11 @@ export function DepreciationView() {
               const reason = await askText('Lý do hủy lần chạy khấu hao:')
               if (reason) act(() => post(`/assets/depreciation-runs/${r.id}/reverse`, { reason }), 'Đã hủy lần chạy khấu hao.')
             }}>Hủy</button>}</td></tr>)}</tbody></table>
+      </section>
+
+      <section className="panel" data-section="dep-form">
+        <h3>Bảng tính và phân bổ khấu hao <span className="muted">số khấu hao tháng trước, tăng, giảm và tháng này theo nơi chịu chi phí</span></h3>
+        <div className="toolbar"><MonthFormButtons name="Phan_bo_khau_hao" label="Bảng tính và phân bổ khấu hao" printLabel="In bảng phân bổ khấu hao" excelLabel="Excel bảng phân bổ khấu hao" load={async m => { const [t, data] = await Promise.all([get<DepreciationPrint>(`/voucher-forms/depreciation?month=${m}`), loadFormPrint('06-TSCĐ', m)]); return { data, form: depreciationForm(t, data) } }} /></div>
       </section>
 
       <ExpenseAllocationReport />

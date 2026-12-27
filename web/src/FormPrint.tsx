@@ -5,16 +5,17 @@ import { ErrorBox, HeadRows } from './common'
 import { exportFileName } from './exportfile'
 import { useAction } from './hooks'
 import { loadPart } from './loadpart'
-import { formatMoney } from './money'
+import { formatMoney, today } from './money'
 import { usePermission } from './perms'
 import { PrintJob } from './print'
 import type { PrintData } from './printdata'
-import { PrintDoc } from './printdoc'
+import { PrintDoc, Signs } from './printdoc'
 import { hasLongWord, planTable } from './printlayout'
 import { columnLabel } from './tablehead'
-import { departmentLine, excelForm, voucherHead, type FormLine, type VoucherForm } from './voucherform'
+import { departmentLine, excelForm, HAND_DATE, voucherHead, type FormLine, type VoucherForm } from './voucherform'
 
-const Line = ({ line }: { line: FormLine }) => (typeof line === 'string' ? <p>{line}</p> : <p>{line.label}: {line.strong ? <b>{line.value}</b> : line.value}</p>)
+/** `lead`: chỗ trống ở cuối dòng của mẫu trống là một đường chấm kéo hết dòng. */
+const Line = ({ line, lead }: { line: FormLine; lead?: boolean }) => (typeof line === 'string' ? (lead && line.endsWith('…') ? <p className="lead-dots"><span>{line.replace(/…+$/, '')}</span></p> : <p>{line}</p>) : <p>{line.label}: {line.strong ? <b>{line.value}</b> : line.value}</p>)
 const cellText = (v: Cell, c: Column) => (v == null ? '' : c.numeric && v !== 'x' ? formatMoney(v) : exportText(v))
 
 /** Bản in của một chứng từ theo mẫu: bảng rộng thì in ngang rồi mới tách cột, chữ không nhỏ hơn 9 pt. */
@@ -22,18 +23,19 @@ export function FormSheet({ form, data }: { form: VoucherForm; data: PrintData }
   const layout = data.layout, text = form.tables.map(t => [...t.rows, ...(t.totals ?? [])].map(r => t.columns.map((c, i) => cellText(r[i], c))))
   const plan = (o: typeof layout.orientation) => form.tables.map((t, k) => planTable(t.columns.map(c => ({ header: columnLabel(c), numeric: c.numeric })), text[k], { ...layout, orientation: o }, t.breakAt))
   const first = plan(layout.orientation), landscape = first.some(p => p.orientation === 'landscape') || layout.orientation === 'landscape', plans = landscape ? plan('landscape') : first
-  const legal = voucherHead(form.no, data.regime)
+  const legal = voucherHead(form.no, data.regime), date = <p className="sign-date">{HAND_DATE}</p>
+  const lines = (ls: FormLine[] = []) => ls.map((l, i) => <Line key={i} line={l} lead={form.blank} />)
   return <PrintDoc data={data} title={form.title} legal={legal} department={departmentLine(form.no)} refs={form.refs.map((l, i) => <Line key={i} line={l} />)} sub={<div className="center">{form.date}</div>} stamp={form.stamp} signers={form.signers}
     orientation={landscape ? 'landscape' : 'portrait'} fontSize={Math.min(Number(layout.fontSize), ...plans.map(p => p.fontSize))} note={form.no ? 'dùng cho năm không theo Thông tư 99' : 'Phụ lục I Thông tư 99 không có mẫu này'}
-    tail={form.tail?.map((l, i) => <Line key={i} line={l} />)}>
-    {form.lines.map((l, i) => <Line key={i} line={l} />)}
+    before={form.signDate && date} tail={<>{lines(form.tail)}{form.tailSigners && <>{date}<Signs signers={form.tailSigners} /></>}</>}>
+    {lines(form.lines)}
     {form.unit && <div className="unit">Đơn vị tính tiền: {form.unit}</div>}
     {form.tables.map((t, k) => <Fragment key={k}>
       {k > 0 && <h2>{t.name}</h2>}
-      {plans[k].parts.map((part, n) => <table key={n}><HeadRows columns={t.columns} part={part} />
+      {plans[k].parts.map((part, n) => <table key={n} className={form.blank ? 'by-hand' : undefined}><HeadRows columns={t.columns} part={part} />
         <tbody>{text[k].map((r, j) => <tr key={j} className={j >= t.rows.length ? 'total' : undefined}>{part.map(i => <td key={i} className={r[i] === 'x' ? 'center' : t.columns[i].numeric ? 'num' : hasLongWord(r[i]) ? 'text' : undefined}>{r[i]}</td>)}</tr>)}</tbody></table>)}
     </Fragment>)}
-    {form.after.map((l, i) => <Line key={i} line={l} />)}
+    {lines(form.after)}
   </PrintDoc>
 }
 
@@ -59,4 +61,11 @@ export function FormButtons({ load, label, fileName, printLabel = 'In', excelLab
     <ErrorBox error={error} />
     {printing && <PrintJob onDone={() => setPrinting(false)} load={load} label={label}>{d => <FormSheet {...d} />}</PrintJob>}
   </>
+}
+
+/** In, xuất một bảng theo tháng: chọn tháng rồi bấm. `load` nhận ngày đầu tháng. */
+export function MonthFormButtons({ load, name, ...rest }: { load: (month: string) => Promise<LoadedForm>; /** Tên tệp, thêm tháng phía sau. */ name: string; label: string; printLabel: string; excelLabel: string }) {
+  const [month, setMonth] = useState(() => today().slice(0, 7)), ok = /^\d{4}-\d{2}$/.test(month)
+  return <><label>Tháng<input type="month" value={month} onChange={e => setMonth(e.target.value)} /></label>
+    <FormButtons {...rest} label={`${rest.label} ${month}`} fileName={`${name}_${month}`} disabled={!ok} load={() => load(`${month}-01`)} /></>
 }
