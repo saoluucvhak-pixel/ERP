@@ -17,6 +17,8 @@ import { useFilterState } from './filterstate'
 import { confirmSimilar } from './similar'
 import { explainTags } from './reporttags'
 import { useListFilter } from './serverlist'
+import { ItemSelect } from './ItemSelect'
+import { centerChoices, descendants, type CostCenter } from './taxbudget'
 
 const NATURE_VI: Record<string, string> = { None: '', Receivable: 'Phải thu', Payable: 'Phải trả' }
 const CASH_VI: Record<string, string> = { None: '', Cash: 'Tiền mặt', Bank: 'Tiền gửi', InTransit: 'Tiền đang chuyển' }
@@ -364,9 +366,46 @@ function Stock() {
   )
 }
 
+/** Danh mục bộ phận (trung tâm chi phí): nhà máy, trạm bơm, chi nhánh. Không xóa: ngừng dùng thì dữ liệu cũ vẫn giữ bộ phận đã gắn. */
+function CostCenters() {
+  const [list, setList] = useState<CostCenter[]>([])
+  const [f, setF] = useState({ code: '', name: '', parentId: '' })
+  const [info, setInfo] = useState('')
+  const { busy, error, run } = useAction()
+  const load = useCallback(() => run(async () => setList(await get<CostCenter[]>('/cost-centers'))), [run])
+  useEffect(() => { load() }, [load])
+  const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); await load(); setInfo(msg) }, { exclusive: true })
+  const body = (c: CostCenter, next: Partial<{ name: string; parentId: string | null; isActive: boolean }>) => ({ code: c.code, name: c.name, parentId: c.parentId, isActive: c.isActive, ...next, rowVersion: c.rowVersion })
+  const edit = async (c: CostCenter) => {
+    const r = await askForm({ title: `Sửa bộ phận ${c.code}`, ok: 'Lưu', note: 'Mã giữ nguyên. Số liệu đã gắn bộ phận không đổi.', fields: [{ key: 'name', label: 'Tên', initial: c.name }] })
+    if (r) act(() => put(`/cost-centers/${c.id}`, body(c, { name: r.name })), `Đã sửa ${c.code}.`)
+  }
+  const move = (c: CostCenter, parentId: string) => act(() => put(`/cost-centers/${c.id}`, body(c, { parentId: parentId || null })), `Đã đổi bộ phận cấp trên của ${c.code}.`)
+  return <>
+    <ErrorBox error={error} />
+    {info && !error && <div className="msg ok">{info}</div>}
+    <section className="panel">
+      <p className="muted">Bộ phận dùng để xem kết quả, lập ngân sách theo nhà máy, trạm bơm, chi nhánh. Gắn bộ phận trên dòng chứng từ, phiếu thu chi, dòng hóa đơn (không bắt buộc); báo cáo của bộ phận cấp trên gồm cả bộ phận cấp dưới.</p>
+      <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>Thuộc bộ phận</th><th /></tr></thead>
+        <tbody>{list.map(c => <tr key={c.id}><td>{'· '.repeat(c.level)}{c.code}</td><td>{c.name}{!c.isActive && <span className="badge">Ngừng dùng</span>}</td>
+          <td><ItemSelect ariaLabel={`Bộ phận cấp trên của ${c.code}`} empty="— cấp cao nhất —" disabled={busy} value={c.parentId ?? ''} onChange={v => move(c, v)} items={centerChoices(list, c.parentId).filter(x => !descendants(list, c.id).has(x.id))} /></td>
+          <td><span style={{ display: 'flex', gap: 4 }}><button disabled={busy} aria-label={`Sửa ${c.code}`} onClick={() => edit(c)}>Sửa</button>
+            <button disabled={busy} aria-label={`${c.isActive ? 'Ngừng dùng' : 'Dùng lại'} ${c.code}`} onClick={() => act(() => put(`/cost-centers/${c.id}`, body(c, { isActive: !c.isActive })), c.isActive ? `Đã ngừng dùng ${c.code}.` : `Đã dùng lại ${c.code}.`)}>{c.isActive ? 'Ngừng dùng' : 'Dùng lại'}</button></span></td></tr>)}
+          {list.length === 0 && !busy && !error && <tr><td colSpan={4} className="muted">Chưa có bộ phận. Nhập mã, tên ở dưới rồi bấm Thêm bộ phận.</td></tr>}</tbody></table></div>
+      <div className="form-row" style={{ marginTop: 8 }}>
+        <label>Mã bộ phận <input value={f.code} maxLength={30} onChange={e => setF(x => ({ ...x, code: e.target.value.toUpperCase() }))} /></label>
+        <label>Tên bộ phận <input value={f.name} maxLength={250} onChange={e => setF(x => ({ ...x, name: e.target.value }))} /></label>
+        <label>Thuộc bộ phận <ItemSelect ariaLabel="Bộ phận cấp trên" empty="— cấp cao nhất —" value={f.parentId} onChange={v => setF(x => ({ ...x, parentId: v }))} items={centerChoices(list, f.parentId)} /></label>
+        <button disabled={busy || !f.code.trim() || !f.name.trim()} onClick={() => act(async () => { await post('/cost-centers', { code: f.code.trim(), name: f.name.trim(), parentId: f.parentId || null }); setF({ code: '', name: '', parentId: f.parentId }) }, 'Đã thêm bộ phận.')}>Thêm bộ phận</button>
+      </div>
+    </section>
+  </>
+}
+
 /** Các màn danh mục dùng chung một khung: tiêu đề rồi tới nội dung. */
 const page = (title: string, body: ReactNode) => <><div className="toolbar"><h2>{title}</h2></div>{body}</>
 export const AccountsView = () => page('Hệ thống tài khoản', <Accounts />)
 export const ItemsView = () => page('Kho, vật tư', <Stock />)
 export const CompanyBanksView = () => page('Tài khoản ngân hàng của công ty', <CompanyBanks />)
 export const ImportView = () => page('Nhập từ Excel/CSV', <ImportData />)
+export const CostCentersView = () => page('Bộ phận', <CostCenters />)

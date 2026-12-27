@@ -11,6 +11,8 @@ import { MoneyInput } from './MoneyInput'
 import { QtyInput } from './QtyInput'
 import { useFresh } from './fresh'
 import { intentTab } from './opentarget'
+import { offsetBody, type Apportionment } from './taxbudget'
+import { ApportionmentTable, VatInputMarks } from './VatMarks'
 
 const DIFF_VI: Record<string, string> = {
   MissingInBooks: 'Có HĐĐT, chưa ghi sổ', MissingEInvoice: 'Có trong sổ, không có HĐĐT', AmountDifference: 'Lệch tiền hàng', VatDifference: 'Lệch thuế',
@@ -230,9 +232,10 @@ function Declarations() {
 }
 
 interface OffsetPreview { periodStart: string; periodEnd: string; inputBalance: string; outputBalance: string; offsetAmount: string; netPayable: string; carryForward: string
-  lines: { accountId: string; accountCode: string; side: string; amount: string }[]; note: string
-  inputAccounts: OffsetAccount[]; outputAccounts: OffsetAccount[] }
+  lines: { accountId: string; accountCode: string; side: string; amount: string; kind: string }[]; note: string
+  inputAccounts: OffsetAccount[]; outputAccounts: OffsetAccount[]; apportionment: Apportionment; problems: string[]; fingerprint: string }
 interface OffsetAccount { accountId: string; code: string; name: string }
+type Span = 'month' | 'quarter' | 'year'
 
 /** Danh sách tài khoản tham gia khấu trừ: bỏ bớt / thêm tài khoản; để trống thì dùng mặc định theo vai trò TK ở Thiết lập. */
 function AccountPicks({ title, picked, onChange }: { title: string; picked: OffsetAccount[]; onChange: (list: OffsetAccount[]) => void }) {
@@ -255,7 +258,7 @@ function AccountPicks({ title, picked, onChange }: { title: string; picked: Offs
   )
 }
 
-/** Khấu trừ thuế GTGT cuối kỳ: Nợ thuế đầu ra / Có thuế đầu vào, số tiền = phần nhỏ hơn của hai số dư lũy kế. Chỉ tạo chứng từ NHÁP. */
+/** Khấu trừ thuế GTGT cuối kỳ: Nợ thuế đầu ra / Có thuế đầu vào, số tiền = phần nhỏ hơn của hai số dư lũy kế; phần thuế đầu vào dùng chung không được khấu trừ kết chuyển vào chi phí. Chỉ tạo chứng từ NHÁP. */
 function Offset() {
   const [periods, setPeriods] = useState<Period[]>([])
   const [periodId, setPeriodId] = useState(() => navStore.intent?.periodId ?? '')
@@ -263,14 +266,15 @@ function Offset() {
   const [info, setInfo] = useState('')
   const [inputs, setInputs] = useState<OffsetAccount[]>([])
   const [outputs, setOutputs] = useState<OffsetAccount[]>([])
-  const [quarterly, setQuarterly] = useState(false)
+  const [span, setSpan] = useState<Span>('month')
+  const quarterly = span === 'quarter', annual = span === 'year'
   const [company, setCompany] = useState<boolean | null>(null)   // kỳ kê khai đã khai cho công ty; null = chưa khai
   const { busy, error, run } = useAction()
   const ids = (l: OffsetAccount[]) => l.map(a => a.accountId)
-  useEffect(() => { run(async () => { const f = await get<{ quarterly: boolean | null }>('/settings/vat-frequency'); setCompany(f.quarterly); setQuarterly(f.quarterly === true); const list = await get<Period[]>('/periods'); setPeriods(list); const open = list.filter(p => p.status === 'Open'); if (open.length) setPeriodId(open[0].id) }) }, [run])
+  useEffect(() => { run(async () => { const f = await get<{ quarterly: boolean | null }>('/settings/vat-frequency'); setCompany(f.quarterly); setSpan(f.quarterly === true ? 'quarter' : 'month'); const list = await get<Period[]>('/periods'); setPeriods(list); const open = list.filter(p => p.status === 'Open'); if (open.length && !navStore.intent?.periodId) setPeriodId(open[0].id) }) }, [run])
   const view = () => run(async () => {
     setInfo('')
-    const q = new URLSearchParams({ periodId, quarterly: String(quarterly) })
+    const q = new URLSearchParams({ periodId, quarterly: String(quarterly), annual: String(annual) })
     if (inputs.length) q.set('inputAccounts', ids(inputs).join(','))
     if (outputs.length) q.set('outputAccounts', ids(outputs).join(','))
     const d = await get<OffsetPreview>(`/vat/offset?${q}`)
@@ -278,31 +282,37 @@ function Offset() {
     if (!inputs.length) setInputs(d.inputAccounts)
     if (!outputs.length) setOutputs(d.outputAccounts)
   })
-  const make = () => run(async () => {
-    const v = await post<{ number: string }>('/vat/offset', { periodId, quarterly, inputAccountIds: inputs.length ? ids(inputs) : null, outputAccountIds: outputs.length ? ids(outputs) : null })
+  const make = () => { if (data) void run(async () => {
+    const v = await post<{ number: string }>('/vat/offset', offsetBody({ periodId, quarterly, annual, inputs: ids(inputs), outputs: ids(outputs), fingerprint: data.fingerprint }))
+    setData(null)
     setInfo(`Đã tạo chứng từ nháp ${v.number}. Vào Tổng hợp & Tài chính → Chứng từ kế toán để gửi duyệt và ghi sổ.`)
-  })
+  }, { exclusive: true }) }
   const sorted = [...periods].sort((a, b) => (a.startDate < b.startDate ? 1 : -1))
+  const period = periods.find(p => p.id === periodId)
+  const nothing = !data || data.offsetAmount === '0' && data.apportionment.nonDeductible === '0'
   return (
+    <>
     <section className="panel">
       <h3>Khấu trừ thuế GTGT cuối kỳ</h3>
       <p className="muted">Chọn kỳ kê khai theo tháng hoặc theo quý (quý dương lịch; chứng từ ghi ngày cuối quý). Số thuế được khấu trừ = phần nhỏ hơn giữa số dư thuế GTGT đầu vào và đầu ra (lũy kế đến hết kỳ, gồm thuế đầu vào chuyển từ kỳ trước).
-        Hạch toán: Nợ thuế GTGT đầu ra / Có thuế GTGT đầu vào. Chứng từ tạo ra là bản nháp, cần gửi duyệt và ghi sổ như mọi chứng từ; mỗi kỳ chỉ một chứng từ.</p>
+        Hạch toán: Nợ thuế GTGT đầu ra / Có thuế GTGT đầu vào. Thuế đầu vào dùng chung đã đánh dấu được phân bổ theo tỷ lệ doanh thu chịu thuế; phần không được khấu trừ ghi Nợ chi phí / Có thuế đầu vào trên cùng chứng từ.
+        Quyết toán cả năm: chọn kỳ cuối năm tài chính, phần mềm tính lại tỷ lệ theo doanh thu cả năm và chỉ kết chuyển phần chênh so với các kỳ đã phân bổ. Chứng từ tạo ra là bản nháp, cần gửi duyệt và ghi sổ như mọi chứng từ.</p>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
       <div className="form-row">
-        <label>Kỳ kê khai <select value={quarterly ? 'quarter' : 'month'} onChange={e => { setQuarterly(e.target.value === 'quarter'); setData(null) }}><option value="month">Theo tháng</option><option value="quarter">Theo quý</option></select></label>
-        {company !== quarterly && <button disabled={busy} title="Cần quyền thiết lập. Bảng kiểm khóa sổ dùng kỳ kê khai này." onClick={() => run(async () => { await put('/settings/vat-frequency', { quarterly }); setCompany(quarterly) })}>
+        <label>Kỳ kê khai <select value={span} onChange={e => { setSpan(e.target.value as Span); setData(null) }}><option value="month">Theo tháng</option><option value="quarter">Theo quý</option><option value="year">Quyết toán phân bổ cả năm</option></select></label>
+        {!annual && company !== quarterly && <button disabled={busy} title="Cần quyền thiết lập. Bảng kiểm khóa sổ dùng kỳ kê khai này." onClick={() => run(async () => { await put('/settings/vat-frequency', { quarterly }); setCompany(quarterly) })}>
           {company == null ? 'Lưu làm kỳ kê khai của công ty' : `Đổi kỳ kê khai của công ty sang theo ${quarterly ? 'quý' : 'tháng'}`}</button>}
-        <label>{quarterly ? 'Quý chứa tháng' : 'Kỳ kế toán'} <select value={periodId} onChange={e => { setPeriodId(e.target.value); setData(null) }}>
+        <label>{quarterly ? 'Quý chứa tháng' : annual ? 'Kỳ cuối năm' : 'Kỳ kế toán'} <select value={periodId} onChange={e => { setPeriodId(e.target.value); setData(null) }}>
           {sorted.map(p => <option key={p.id} value={p.id}>{formatDate(p.startDate).slice(3)}{p.status === 'Locked' ? ' (đã khóa)' : ''}</option>)}</select></label>
-        <button disabled={busy || !periodId} onClick={view}>Xem trước</button>
-        <button className="primary" disabled={busy || !data || data.offsetAmount === '0'} onClick={make}>Tạo chứng từ khấu trừ</button>
+        <button className={data ? '' : 'primary'} disabled={busy || !periodId} onClick={view}>Xem trước</button>
+        <button className="primary" disabled={busy || nothing || (data?.problems.length ?? 0) > 0} title={data?.problems.length ? 'Xử lý các vấn đề nêu ở dưới rồi xem trước lại.' : undefined} onClick={make}>Tạo chứng từ khấu trừ</button>
       </div>
       <AccountPicks title="Tài khoản thuế GTGT đầu ra khấu trừ (bên Nợ)" picked={outputs} onChange={l => { setOutputs(l); setData(null) }} />
       <AccountPicks title="Tài khoản thuế GTGT đầu vào được khấu trừ (bên Có)" picked={inputs} onChange={l => { setInputs(l); setData(null) }} />
       {data && (
         <>
+          {data.problems.length > 0 && <div className="msg error" role="alert">{data.problems.map((p, i) => <div key={i}>{p}</div>)}</div>}
           <table className="grid" style={{ maxWidth: 560 }}><tbody>
             <tr><td>Thuế GTGT đầu vào được khấu trừ (số dư)</td><td className="num">{formatMoney(data.inputBalance)}</td></tr>
             <tr><td>Thuế GTGT đầu ra (số dư)</td><td className="num">{formatMoney(data.outputBalance)}</td></tr>
@@ -310,15 +320,18 @@ function Offset() {
             <tr><td>Thuế GTGT còn phải nộp</td><td className="num">{formatMoney(data.netPayable)}</td></tr>
             <tr><td>Thuế đầu vào còn được khấu trừ chuyển kỳ sau</td><td className="num">{formatMoney(data.carryForward)}</td></tr>
           </tbody></table>
+          <ApportionmentTable a={data.apportionment} />
           {data.lines.length > 0 && (
             <table className="grid" style={{ maxWidth: 560, marginTop: 10 }}>
-              <thead><tr><th>Tài khoản</th><th>Nợ / Có</th><th className="num">Số tiền</th></tr></thead>
-              <tbody>{data.lines.map((l, i) => <tr key={i}><td>{l.accountCode}</td><td>{l.side === 'Debit' ? 'Nợ' : 'Có'}</td><td className="num">{formatMoney(l.amount)}</td></tr>)}</tbody>
+              <thead><tr><th>Tài khoản</th><th>Nợ / Có</th><th className="num">Số tiền</th><th>Phần</th></tr></thead>
+              <tbody>{data.lines.map((l, i) => <tr key={i}><td>{l.accountCode}</td><td>{l.side === 'Debit' ? 'Nợ' : 'Có'}</td><td className="num">{formatMoney(l.amount)}</td><td>{l.kind === 'NonDeductible' ? 'Không được khấu trừ' : 'Khấu trừ'}</td></tr>)}</tbody>
             </table>
           )}
           <p className="muted">{data.note}</p>
         </>
       )}
     </section>
+    {period && <VatInputMarks key={`${period.id}|${span}|${data?.apportionment.from ?? ""}`} from={data?.apportionment.from ?? period.startDate} to={data?.apportionment.to ?? period.endDate} onChanged={() => setData(null)} />}
+    </>
   )
 }
