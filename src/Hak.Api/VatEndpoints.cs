@@ -90,6 +90,6 @@ public static class VatEndpoints
         api.MapGet("/vat/payable-summary", async (HttpContext http, DateOnly from, DateOnly to, VatService s) => Results.Ok(await s.PayableSummaryAsync(await http.SessionAsync(), from, to)));
     }
 
-    private static Guid[]? ParseIds(string? csv)
+    internal static Guid[]? ParseIds(string? csv)
         => string.IsNullOrWhiteSpace(csv) ? null : csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(Guid.Parse).ToArray();
 }
