@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Chọn và chuyển nơi lưu dữ liệu SQLite ↔ PostgreSQL — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — Quản trị → Nơi lưu dữ liệu: thử kết nối, chuyển trọn dữ liệu cả hai chiều, so khớp từng bảng trước khi dùng; sai thì hoàn tác, dữ liệu cũ giữ nguyên. Không migration. Chưa đo với dữ liệu lớn.
+
+Chi tiết: `docs/audit/2026-12-27-database-move.md`.
+
 ## Ô tìm chức năng Ctrl+K — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — gõ tên hoặc chữ viết tắt để mở thẳng màn, tab, mẫu báo cáo, mục thiết lập; lọc theo quyền; nhớ 6 mục gần nhất theo công ty; hỏi trước khi rời form đang nhập dở. Chỉ đổi giao diện, không migration. Sau khi hòa `main` có PR 147: 332/332 frontend, lint 0, E2E 166/166; gói `index` thêm 3,4 kB. Chưa chạy lại test máy chủ vì không sửa mã máy chủ. Chi tiết `docs/audit/2026-12-27-global-search.md`.

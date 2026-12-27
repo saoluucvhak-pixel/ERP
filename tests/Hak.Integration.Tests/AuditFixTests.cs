@@ -23,6 +23,7 @@ public class AuditFixTests
     [InlineData("/api/exchange/keys/3f0efecc/rotate")]
     [InlineData("/api/auth/login")]
     [InlineData("/api/setup/bootstrap")]
+    [InlineData("/api/admin/database/move")]
     public void Idempotency_NeverRecordsPathsThatCarrySecrets(string path) => Assert.True(IdempotencyMiddleware.ExcludedPath(path));
 
     [Theory]
