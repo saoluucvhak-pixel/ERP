@@ -14,6 +14,8 @@ public partial class TradeTests
 {
     private static async Task<Guid> AdvanceAsync(Fx fx, bool sales, decimal usd, decimal rate, DateOnly day)
     {
+        if (!sales)   // chi quá số dư nguyên tệ bị chặn: nạp đủ tiền trước
+            await fx.H.PostedAsync(fx.S, new(VoucherTypes.General, day, day, "Nạp USD", [new(fx.A("BANKUSD"), Side.Debit, usd * rate, ForeignCurrency: "USD", ForeignAmount: usd, ExchangeRate: rate), new(fx.A("EQUITY"), Side.Credit, usd * rate)]));
         var bank = new VoucherLineInput(fx.A("BANKUSD"), sales ? Side.Debit : Side.Credit, usd * rate, ForeignCurrency: "USD", ForeignAmount: usd, ExchangeRate: rate);
         var partner = new VoucherLineInput(fx.A(sales ? "AR" : "AP"), sales ? Side.Credit : Side.Debit, usd * rate, fx.H.Partner[sales ? "KH01" : "NCC01"], "USD", usd, rate);
         var v = await fx.H.PostedAsync(fx.S, new(VoucherTypes.General, day, day, "Ứng trước", [bank, partner]));

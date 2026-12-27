@@ -58,7 +58,7 @@ export function AssetCycleView() {
   const ask = (q: string) => askText(q)
 
   const wants = useListFilter('asset-requests', reqs, {
-    text: r => `${r.number} ${r.name} ${r.department ?? ''} ${r.reason}`, amount: r => Number(r.estimatedCost), date: r => r.neededDate, selects: { class: (r, v) => r.class === v, status: (r, v) => r.status === v },
+    text: r => `${r.number} ${r.name} ${r.department ?? ''} ${r.reason}`, amount: r => r.estimatedCost, date: r => r.neededDate, selects: { class: (r, v) => r.class === v, status: (r, v) => r.status === v },
   }, { keep: r => r.id === openId })
   const holders = useListFilter('asset-holders', cur, {
     text: c => `${c.code} ${c.name} ${c.department ?? ''} ${c.custodian ?? ''} ${c.location ?? ''}`, selects: { class: (c, v) => c.class === v, department: (c, v) => c.department === v }, chips: { none: c => !c.department },

@@ -53,7 +53,7 @@ function Holders() {
   useUnsavedGuard(Object.keys(edit).length > 0)
   const load = useCallback(() => run(async () => setRows(await get<Holder[]>(`/equity/shareholders?asOf=${asOf}`))), [run, asOf])
   useEffect(() => { load() }, [load])
-  const shown = rows.filter(r => matchesQuery(`${r.partnerCode} ${r.partnerName}`, Number(r.contributed), f.q))
+  const shown = rows.filter(r => matchesQuery(`${r.partnerCode} ${r.partnerName}`, r.contributed, f.q))
   const val = (r: Holder) => edit[r.id] ?? { committed: formatMoney(r.committedCapital), individual: r.isIndividual, active: r.isActive }
   return (
     <>
@@ -106,7 +106,7 @@ function Moves() {
     setRows(await get<Move[]>(`/equity/movements?from=${f.from}&to=${f.to}`))
   }), [run, f.from, f.to])
   useEffect(() => { load() }, [load])
-  const shown = rows.filter(r => (!f.chip || (f.chip === 'in' ? r.kind === 'Contribution' : r.kind === 'Withdrawal')) && matchesQuery(`${r.partnerCode} ${r.partnerName} ${r.voucherNumber ?? ''} ${r.note ?? ''}`, Number(r.amount), f.q))
+  const shown = rows.filter(r => (!f.chip || (f.chip === 'in' ? r.kind === 'Contribution' : r.kind === 'Withdrawal')) && matchesQuery(`${r.partnerCode} ${r.partnerName} ${r.voucherNumber ?? ''} ${r.note ?? ''}`, r.amount, f.q))
   return (
     <>
       <ErrorBox error={error} />

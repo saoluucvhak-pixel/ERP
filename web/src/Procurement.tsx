@@ -65,7 +65,7 @@ export function ProcurementView() {
   const [allGot, setAllGot] = useState(false)
   const rated = useListFilter('suppliers', suppliers, { text: p => `${p.code} ${p.name}`, selects: { status: (p, v) => p.supplierStatus === v, group: (p, v) => partnerGroups.inGroup(p.id, v) } })
   const due = useListFilter('payable-queue', queue, {
-    text: r => `${r.number} ${r.invoiceSeries}/${r.invoiceNo} ${r.partnerCode} ${r.partnerName}`, amount: r => Number(r.open), date: r => r.dueDate, selects: { group: (r, v) => partnerGroups.inGroup(r.partnerId, v) },
+    text: r => `${r.number} ${r.invoiceSeries}/${r.invoiceNo} ${r.partnerCode} ${r.partnerName}`, amount: r => r.open, date: r => r.dueDate, selects: { group: (r, v) => partnerGroups.inGroup(r.partnerId, v) },
     chips: { overdue: r => r.dueDate != null && r.dueDate < today(), mismatch: r => r.mismatchCount > 0, foreign: r => !!r.currency, waiting: r => r.stage === 'NOT_ACCEPTED' },
   })
   const [rating, setRating] = useState<Record<string, RatingRow>>({})

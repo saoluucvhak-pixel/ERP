@@ -1,0 +1,412 @@
+{
+ "note": "Bộ ca dùng chung cho web/src/filter.ts (filter.test.ts) và src/Hak.Domain/Common/ListSearch.cs (ListSearchTests.cs). Sửa một bên thì sửa cả hai và thêm ca vào đây. amounts = null nghĩa là truy vấn phải báo lỗi.",
+ "parse": [
+  {
+   "q": "=1.001tr",
+   "amounts": [
+    [
+     "=",
+     "1001000"
+    ]
+   ]
+  },
+  {
+   "q": "=1,001tr",
+   "amounts": [
+    [
+     "=",
+     "1001000"
+    ]
+   ]
+  },
+  {
+   "q": "<=1.001tr",
+   "amounts": [
+    [
+     "<=",
+     "1001000"
+    ]
+   ]
+  },
+  {
+   "q": ">=1.001tr",
+   "amounts": [
+    [
+     ">=",
+     "1001000"
+    ]
+   ]
+  },
+  {
+   "q": "=0.500",
+   "amounts": [
+    [
+     "=",
+     "0.5"
+    ]
+   ]
+  },
+  {
+   "q": "=0,500",
+   "amounts": [
+    [
+     "=",
+     "0.5"
+    ]
+   ]
+  },
+  {
+   "q": "=1.000.000",
+   "amounts": [
+    [
+     "=",
+     "1000000"
+    ]
+   ]
+  },
+  {
+   "q": "=1000000000000",
+   "amounts": [
+    [
+     "=",
+     "1000000000000"
+    ]
+   ]
+  },
+  {
+   "q": "=0.00001",
+   "amounts": null
+  },
+  {
+   "q": ">500tr",
+   "amounts": [
+    [
+     ">",
+     "500000000"
+    ]
+   ]
+  },
+  {
+   "q": "<=2ty",
+   "amounts": [
+    [
+     "<=",
+     "2000000000"
+    ]
+   ]
+  },
+  {
+   "q": "<=2tỷ",
+   "amounts": [
+    [
+     "<=",
+     "2000000000"
+    ]
+   ]
+  },
+  {
+   "q": "<=2,5ty",
+   "amounts": [
+    [
+     "<=",
+     "2500000000"
+    ]
+   ]
+  },
+  {
+   "q": ">500k",
+   "amounts": [
+    [
+     ">",
+     "500000"
+    ]
+   ]
+  },
+  {
+   "q": ">5nghìn",
+   "amounts": [
+    [
+     ">",
+     "5000"
+    ]
+   ]
+  },
+  {
+   "q": ">5ngàn",
+   "amounts": [
+    [
+     ">",
+     "5000"
+    ]
+   ]
+  },
+  {
+   "q": ">1triệu",
+   "amounts": [
+    [
+     ">",
+     "1000000"
+    ]
+   ]
+  },
+  {
+   "q": "=1.125tr",
+   "amounts": [
+    [
+     "=",
+     "1125000"
+    ]
+   ]
+  },
+  {
+   "q": "=1.500",
+   "amounts": [
+    [
+     "=",
+     "1500"
+    ]
+   ]
+  },
+  {
+   "q": "=1.234.567,5",
+   "amounts": [
+    [
+     "=",
+     "1234567.5"
+    ]
+   ]
+  },
+  {
+   "q": "=1234567.5",
+   "amounts": [
+    [
+     "=",
+     "1234567.5"
+    ]
+   ]
+  },
+  {
+   "q": "=0,00001tr",
+   "amounts": [
+    [
+     "=",
+     "10"
+    ]
+   ]
+  },
+  {
+   "q": "=0.0000001tr",
+   "amounts": [
+    [
+     "=",
+     "0.1"
+    ]
+   ]
+  },
+  {
+   "q": "=0,00000001k",
+   "amounts": null
+  },
+  {
+   "q": ">10tr <50tr",
+   "amounts": [
+    [
+     ">",
+     "10000000"
+    ],
+    [
+     "<",
+     "50000000"
+    ]
+   ]
+  },
+  {
+   "q": "<0",
+   "amounts": [
+    [
+     "<",
+     "0"
+    ]
+   ]
+  },
+  {
+   "q": "=0",
+   "amounts": [
+    [
+     "=",
+     "0"
+    ]
+   ]
+  },
+  {
+   "q": "=999999999999999.9999",
+   "amounts": [
+    [
+     "=",
+     "999999999999999.9999"
+    ]
+   ]
+  },
+  {
+   "q": "=1000000000000000",
+   "amounts": null
+  },
+  {
+   "q": "=1.000.000ty",
+   "amounts": null
+  },
+  {
+   "q": ">1.2.3",
+   "amounts": null
+  },
+  {
+   "q": ">5abc",
+   "amounts": null
+  },
+  {
+   "q": "=1,2,3",
+   "amounts": null
+  },
+  {
+   "q": "=12.34,56",
+   "amounts": null
+  },
+  {
+   "q": "=0,0000001k",
+   "amounts": [
+    [
+     "=",
+     "0.0001"
+    ]
+   ]
+  }
+ ],
+ "match": [
+  {
+   "q": "=1.001tr",
+   "text": "x",
+   "amount": "1001000",
+   "expect": true
+  },
+  {
+   "q": "=1,001tr",
+   "text": "x",
+   "amount": "1001000",
+   "expect": true
+  },
+  {
+   "q": "<=1.001tr",
+   "text": "x",
+   "amount": "1001000",
+   "expect": true
+  },
+  {
+   "q": ">=1.001tr",
+   "text": "x",
+   "amount": "1001000",
+   "expect": true
+  },
+  {
+   "q": ">1.001tr",
+   "text": "x",
+   "amount": "1001000",
+   "expect": false
+  },
+  {
+   "q": "<1.001tr",
+   "text": "x",
+   "amount": "1001000",
+   "expect": false
+  },
+  {
+   "q": "=1.001tr",
+   "text": "x",
+   "amount": "1001000.0001",
+   "expect": false
+  },
+  {
+   "q": ">1.001tr",
+   "text": "x",
+   "amount": "1001000.0001",
+   "expect": true
+  },
+  {
+   "q": "\"go keo\"",
+   "text": "Gỗ-Keo",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "go-keo",
+   "text": "Gỗ Keo",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "\"gỗ keo\"",
+   "text": "Gỗ keo",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "\"gỗ keo\"",
+   "text": "Gỗ​keo",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "\"dam go\"",
+   "text": "Bán gỗ dăm",
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "\"go dam\"",
+   "text": "Bán gỗ dăm",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "ĐẠI HIỆP",
+   "text": "Công ty Đại Hiệp",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "go",
+   "text": "Gỗ keo",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "dai hiep >1tr",
+   "text": "Công ty Đại Hiệp",
+   "amount": "2000000",
+   "expect": true
+  },
+  {
+   "q": ">1tr",
+   "text": "Công ty",
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": ">5abc",
+   "text": "x",
+   "amount": "10",
+   "expect": false
+  },
+  {
+   "q": "phieu thu",
+   "text": "Phiếu thu tiền mặt",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "0000123",
+   "text": "1C26THH/0000123",
+   "amount": null,
+   "expect": true
+  }
+ ]
+}

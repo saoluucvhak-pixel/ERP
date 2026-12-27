@@ -94,7 +94,7 @@ public static class TradeEndpoints
             if (partnerGroupId is { } pg) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Partner, pg); q = q.Where(i => of.Contains(i.PartnerId)); }
             if (itemGroupId is { } ig) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Item, ig); q = q.Where(i => i.Lines.Any(l => l.ItemId != null && of.Contains(l.ItemId.Value))); }
             var ordered = q.OrderByDescending(i => i.PostingDate).ThenByDescending(i => i.Number);
-            var find = ListSearch.Parse(search);
+            var find = ListSearch.Parse(search).ThrowIfInvalid();
             if (!find.IsEmpty)
             {
                 var (partners, items) = (await ListPages.PartnersAsync(db, ctx.CompanyId), await ListPages.ItemsAsync(db, ctx.CompanyId));
@@ -175,7 +175,7 @@ public static class TradeEndpoints
             if (partnerGroupId is { } pg) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Partner, pg); q = q.Where(o => of.Contains(o.PartnerId)); }
             if (itemGroupId is { } ig) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Item, ig); q = q.Where(o => o.Lines.Any(l => of.Contains(l.ItemId))); }
             var ordered = q.OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.Number);
-            var find = ListSearch.Parse(search);
+            var find = ListSearch.Parse(search).ThrowIfInvalid();
             if (!find.IsEmpty)
             {
                 var (partners, items) = (await ListPages.PartnersAsync(db, ctx.CompanyId), await ListPages.ItemsAsync(db, ctx.CompanyId));

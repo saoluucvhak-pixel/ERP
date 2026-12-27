@@ -58,7 +58,7 @@ export function AdvancesView() {
   const ask = (q: string) => askText(q)
 
   const shown = useMemo(() => rows.filter(r => (!f.chip || (f.chip === 'overdue' ? r.overdueDays > 0 : r.status === f.chip))
-    && matchesQuery(`${r.number} ${r.employeeCode} ${r.employeeName} ${r.purpose}`, Number(r.amount), f.q)), [rows, f])
+    && matchesQuery(`${r.number} ${r.employeeCode} ${r.employeeName} ${r.purpose}`, r.amount, f.q)), [rows, f])
   const chip = (key: string, label: string, n: number) => ({ key, label, count: n })
 
   const create = () => run(async () => {
