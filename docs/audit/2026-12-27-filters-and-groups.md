@@ -28,7 +28,7 @@ Trạng thái: `AWAITING_REAL_DATA_VALIDATION`. Có migration `Phase50GroupStruc
 
 ## Kiểm thử
 
-- E2E chạy đủ mọi tệp: 171 ca, kể cả năm ca mới ở `v148.e2e.mjs`. Ca P1-04 đổi bước mở màn vì hóa đơn cũ nay nằm ngoài tháng mặc định.
+- E2E chạy đủ mọi tệp: 171 ca, kể cả năm ca mới ở `v150.e2e.mjs`. Ca P1-04 đổi bước mở màn vì hóa đơn cũ nay nằm ngoài tháng mặc định.
 - Máy chủ: 197/197 ca domain; các bộ tích hợp có liên quan đạt trên SQLite; nhóm và lọc danh sách đạt trên PostgreSQL 16. Bộ tích hợp đầy đủ của hai CSDL chạy ở kiểm tra tự động của PR.
 - Web: 320/320, oxlint 0, bản dựng đạt.
 - Chưa đo với dữ liệu thật: tìm trong hàng chục nghìn hóa đơn.

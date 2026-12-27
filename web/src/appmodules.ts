@@ -111,16 +111,21 @@ export const MODULES: AppModule[] = [
   },
   {
     key: 'ledger', label: 'Tổng hợp & Tài chính', icon: '📚', title: 'KẾ TOÁN TỔNG HỢP, TÀI CHÍNH',
-    screens: ['vouchers', 'journal', 'specialjournals', 'ledger', 'tb', 'loans', 'equity', 'fx', 'reconciliation', 'periods', 'reports', 'analysis'],
-    groups: [{ label: 'Sổ nhật ký', screens: ['journal', 'specialjournals'] }, { label: 'Vay, vốn, ngoại tệ', screens: ['loans', 'equity', 'fx'] }, { label: 'Báo cáo, phân tích', screens: ['reports', 'analysis'] }],
+    screens: ['vouchers', 'journal', 'specialjournals', 'mainledger', 'ledger', 'tb', 'loans', 'equity', 'fx', 'reconciliation', 'periods', 'reports', 'analysis'],
+    groups: [{ label: 'Nhật ký, Sổ Cái', screens: ['journal', 'specialjournals', 'mainledger'] }, { label: 'Vay, vốn, ngoại tệ', screens: ['loans', 'equity', 'fx'] }, { label: 'Báo cáo, phân tích', screens: ['reports', 'analysis'] }],
     flow: [
       { label: 'Chứng từ kế toán', icon: '🗂️', screen: 'vouchers', lane: LANES.books }, { label: 'Sổ Nhật ký chung', icon: '📒', screen: 'journal', lane: LANES.books }, { label: 'Sổ nhật ký đặc biệt', icon: '📓', screen: 'specialjournals', lane: LANES.books },
-      { label: 'Sổ chi tiết, sổ cái', icon: '📚', screen: 'ledger', lane: LANES.books }, { label: 'Cân đối phát sinh', icon: '⚖️', screen: 'tb', lane: LANES.books },
+      { label: 'Sổ Cái', icon: '📘', screen: 'mainledger', lane: LANES.books }, { label: 'Sổ chi tiết', icon: '📚', screen: 'ledger', lane: LANES.books }, { label: 'Cân đối phát sinh', icon: '⚖️', screen: 'tb', lane: LANES.books },
       { label: 'Vay, lịch trả nợ', icon: '🏷️', screen: 'loans', lane: LANES.funding }, { label: 'Vốn góp, cổ tức', icon: '🏛️', screen: 'equity', lane: LANES.funding }, { label: 'Thu, chi ngoại tệ, đánh giá lại', icon: '💱', screen: 'fx', lane: LANES.funding },
       { label: 'Đối chiếu dữ liệu', icon: '🔎', screen: 'reconciliation', lane: LANES.closing }, { label: 'Kết chuyển, khóa kỳ', icon: '🔒', screen: 'periods', lane: LANES.closing }, { label: 'Báo cáo tài chính', icon: '📊', screen: 'reports', lane: LANES.closing }, { label: 'Phân tích tài chính', icon: '📈', screen: 'analysis', lane: LANES.closing },
     ],
-    reports: [{ label: 'Biên bản đối chiếu dữ liệu các phân hệ', screen: 'reconciliation' }, { label: 'Sổ Nhật ký chung', screen: 'journal' }, { label: 'Sổ chi tiết tài khoản, sổ quỹ', screen: 'ledger' }, { label: 'Bảng cân đối phát sinh', screen: 'tb' }, { label: 'Báo cáo theo mẫu (Bảng cân đối, kết quả kinh doanh, lưu chuyển tiền tệ)', screen: 'reports' }, { label: 'Các chỉ số phân tích tài chính cơ bản', screen: 'analysis' }, { label: 'Bảng kê khế ước vay và lịch trả nợ', screen: 'loans' }],
+    reports: [{ label: 'Biên bản đối chiếu dữ liệu các phân hệ', screen: 'reconciliation' }, { label: 'Sổ Nhật ký chung', screen: 'journal' }, { label: 'Sổ Cái', screen: 'mainledger' }, { label: 'Sổ chi tiết tài khoản, sổ quỹ', screen: 'ledger' }, { label: 'Bảng cân đối phát sinh', screen: 'tb' }, { label: 'Báo cáo theo mẫu (Bảng cân đối, kết quả kinh doanh, lưu chuyển tiền tệ)', screen: 'reports' }, { label: 'Các chỉ số phân tích tài chính cơ bản', screen: 'analysis' }, { label: 'Bảng kê khế ước vay và lịch trả nợ', screen: 'loans' }],
     catalogs: [{ label: 'Hệ thống tài khoản', screen: 'accounts' }, CAT_SETUP],
+  },
+  {
+    key: 'data', label: 'Bảng dữ liệu', icon: '🔎', screens: ['dataentries', 'dataaccounts', 'datapartners', 'dataaging', 'datastock', 'datainvoices', 'dataassets', 'dataforms'], title: 'BẢNG DỮ LIỆU BÁO CÁO',
+    flow: [{ label: 'Dữ liệu bút toán', icon: '🧾', screen: 'dataentries' }, { label: 'Số dư, phát sinh tài khoản', icon: '⚖️', screen: 'dataaccounts' }, { label: 'Dữ liệu công nợ', icon: '🤝', screen: 'datapartners' }, { label: 'Dữ liệu tuổi nợ', icon: '⏳', screen: 'dataaging' }, { label: 'Dữ liệu tồn kho', icon: '📦', screen: 'datastock' }, { label: 'Dữ liệu hóa đơn GTGT', icon: '📄', screen: 'datainvoices' }, { label: 'Dữ liệu tài sản', icon: '🏗️', screen: 'dataassets' }, { label: 'Dữ liệu báo cáo tài chính', icon: '📊', screen: 'dataforms' }],
+    reports: [{ label: 'Báo cáo theo mẫu (để in, chốt, nộp)', screen: 'reports' }], catalogs: [],
   },
   {
     key: 'catalogs', label: 'Danh mục', icon: '🗃️', screens: ['accounts', 'catalog', 'items', 'companybanks', 'groups', 'import'], title: 'DANH MỤC',

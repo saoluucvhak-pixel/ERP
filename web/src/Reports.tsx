@@ -53,9 +53,9 @@ export function TrialBalanceView() {
             <table className="grid">
               <thead><tr><th>TK</th><th>Tên tài khoản</th><th className="num">Dư đầu Nợ</th><th className="num">Dư đầu Có</th><th className="num">PS Nợ</th><th className="num">PS Có</th><th className="num">Dư cuối Nợ</th><th className="num">Dư cuối Có</th></tr></thead>
               <tbody>{lines.map(r => (
-                <tr key={r.accountCode + (r.isGroup ? 'g' : '')} style={{ ...(r.isGroup ? { fontWeight: 600 } : {}), cursor: r.accountId && !r.isGroup ? 'pointer' : undefined }}
-                  title={r.accountId && !r.isGroup ? 'Bấm để xem sổ chi tiết tài khoản này' : undefined}
-                  onClick={() => { if (r.accountId && !r.isGroup) navStore.go?.('ledger', undefined, { ledger: { accountId: r.accountId, from, to } }) }}><td>{r.accountCode}</td>
+                <tr key={r.accountCode + (r.isGroup ? 'g' : '')} style={{ ...(r.isGroup ? { fontWeight: 600 } : {}), cursor: r.accountId ? 'pointer' : undefined }}
+                  title={r.accountId ? `Bấm để xem ${r.isGroup ? 'Sổ Cái' : 'sổ chi tiết'} tài khoản này` : undefined}
+                  onClick={() => { if (r.accountId) navStore.go?.(r.isGroup ? 'mainledger' : 'ledger', undefined, { ledger: { accountId: r.accountId, from, to } }) }}><td>{r.accountCode}</td>
                   <td style={{ paddingLeft: 8 + 14 * (r.level ?? 0) }}>{r.accountName}</td>
                   {amounts(r).map((v, i) => <td key={i} className="num">{v === '0' ? '' : formatMoney(v)}</td>)}</tr>))}
               </tbody>
@@ -360,39 +360,6 @@ export function ReceivablesView() {
             <button disabled={busy || allocSkip + allocs.length >= allocTotal} onClick={() => load(allocSkip + ALLOC_PAGE)}>Trang sau</button></div>}
         </div>
       )}
-    </>
-  )
-}
-
-interface JournalRow { postingDate: string; voucherType: string; voucherNumber: string; lineNo: number; accountCode: string; partnerCode: string | null; debit: string; credit: string; description: string | null }
-
-/** Sổ Nhật ký chung: every posted line in date / voucher order. */
-export function GeneralJournalView() {
-  const [from, setFrom] = useState(firstOfMonth())
-  const [to, setTo] = useState(today())
-  const { value: rows, ready, load } = useFresh<JournalRow[]>(`${from}|${to}`)
-  const { busy, error, run } = useAction()
-  return (
-    <>
-      <div className="toolbar">
-        <h2>Sổ Nhật ký chung</h2>
-        <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
-        <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
-        <button className="primary" disabled={busy} onClick={() => run(() => load(() => get<JournalRow[]>(`/reports/general-journal?from=${from}&to=${to}`)))}>Xem</button>
-        <ExportButton fileName={`So_nhat_ky_chung_${from}_${to}`} sheet="Nhật ký chung" title="Sổ Nhật ký chung" subtitle={`Từ ngày ${from.split('-').reverse().join('/')} đến ngày ${to.split('-').reverse().join('/')}`} disabled={!ready}
-          columns={[{ header: 'Ngày' }, { header: 'Số CT' }, { header: 'Loại' }, { header: 'Diễn giải', width: 40 }, { header: 'TK' }, { header: 'Đối tượng' },
-            { header: 'Nợ', numeric: true }, { header: 'Có', numeric: true }]}
-          rows={(rows ?? []).map(r => [r.postingDate, r.voucherNumber, TYPE_VI[r.voucherType] ?? r.voucherType, r.description, r.accountCode, r.partnerCode, r.debit, r.credit])} />
-      </div>
-      <ErrorBox error={error} />
-      {rows && <div className="scroll"><table className="grid">
-        <thead><tr><th>Ngày</th><th>Số CT</th><th>Loại</th><th>Diễn giải</th><th>TK</th><th>Đối tượng</th><th className="num">Nợ</th><th className="num">Có</th></tr></thead>
-        <tbody>{rows.map(r => <tr key={`${r.voucherNumber}-${r.lineNo}`}><td>{formatDate(r.postingDate)}</td><td>{r.voucherNumber}</td><td>{TYPE_VI[r.voucherType] ?? r.voucherType}</td>
-          <td>{r.description}</td><td>{r.accountCode}</td><td>{r.partnerCode}</td>
-          <td className="num">{r.debit === '0' ? '' : formatMoney(r.debit)}</td><td className="num">{r.credit === '0' ? '' : formatMoney(r.credit)}</td></tr>)}
-          {rows.length === 0 && <tr><td colSpan={8} className="muted">Không có bút toán trong khoảng ngày.</td></tr>}</tbody>
-        <tfoot><tr><td colSpan={6}>Cộng</td><td className="num">{formatMoney(addMoney(rows.map(r => r.debit)))}</td><td className="num">{formatMoney(addMoney(rows.map(r => r.credit)))}</td></tr></tfoot>
-      </table></div>}
     </>
   )
 }

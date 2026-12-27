@@ -295,7 +295,8 @@ try
     await Time("BCĐPS cả năm, cộng dồn TK cha", async db => (await new LedgerQueryService(db).TrialBalanceAsync(viewer, new(2026, 1, 1), new(2026, 12, 31), rollup: true)).Groups.Count + " nhóm");
     await Time("Sổ chi tiết TK phải thu cả năm", async db => (await new LedgerQueryService(db).AccountLedgerAsync(viewer, acc["AR"], new(2026, 1, 1), new(2026, 12, 31))).Rows.Count + " dòng");
     await Time("Sổ chi tiết phải thu 1 đối tượng", async db => (await new LedgerQueryService(db).AccountLedgerAsync(viewer, acc["AR"], new(2026, 1, 1), new(2026, 12, 31), aPartner)).Rows.Count + " dòng");
-    await Time("Sổ Nhật ký chung 1 tháng", async db => (await new LedgerQueryService(db).GeneralJournalAsync(viewer, new(2026, 6, 1), new(2026, 6, 30))).Count + " dòng");
+    await Time("Sổ Nhật ký chung 1 tháng", async db => (await new LedgerQueryService(db).GeneralJournalAsync(viewer, new(2026, 6, 1), new(2026, 6, 30))).Rows.Count + " dòng");
+    await Time("Sổ Cái TK phải thu cả năm", async db => (await new LedgerQueryService(db).MainLedgerAsync(viewer, acc["AR"], new(2026, 1, 1), new(2026, 12, 31))).Rows.Count + " dòng");
     await Time("Khoản mở phải thu 1 đối tượng", async db => (await new SettlementService(db, new AuditService(db, clock), clock).OpenItemsAsync(viewer, acc["AR"], aPartner, new(2026, 12, 31))).Count + " khoản");
     // Bàn làm việc chứng từ (V13.5 mục 24.2): trang đầu, trang sâu, tìm không dấu trên toàn bộ, nhắc nghi trùng.
     IQueryable<Voucher> Desk(HakDbContext db) => db.Vouchers.AsNoTracking().Where(v => v.CompanyId == companyId);

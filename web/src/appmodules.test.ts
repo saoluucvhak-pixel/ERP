@@ -12,7 +12,7 @@ const real = new Set([...app.matchAll(/\{ key: '([a-z]+)', label: '[^']+', el:/g
 const names = (items: TabItem[]) => items.map(t => ('group' in t ? `${t.group.label}: ${[...t.group.screens, ...(t.group.links ?? []).map(l => l.label)].join(', ')}` : t.screen))
 
 test('thanh bên theo thứ tự: vận hành hằng ngày, thuế và tổng hợp, danh mục, thiết lập', () => {
-  assert.deepEqual(MODULES.map(m => m.label), ['Tổng quan', 'Quỹ & Ngân hàng', 'Mua hàng', 'Bán hàng', 'Kho', 'Sản xuất', 'Tài sản, CCDC', 'Tiền lương', 'Thuế', 'Tổng hợp & Tài chính', 'Danh mục', 'Thiết lập & Quản trị'])
+  assert.deepEqual(MODULES.map(m => m.label), ['Tổng quan', 'Quỹ & Ngân hàng', 'Mua hàng', 'Bán hàng', 'Kho', 'Sản xuất', 'Tài sản, CCDC', 'Tiền lương', 'Thuế', 'Tổng hợp & Tài chính', 'Bảng dữ liệu', 'Danh mục', 'Thiết lập & Quản trị'])
   assert.deepEqual(module('money').screens, ['cash', 'bank', 'advances', 'cashcount'])
   assert.deepEqual(module('catalogs').screens, ['accounts', 'catalog', 'items', 'companybanks', 'groups', 'import'])
   assert.deepEqual(module('system').screens, ['setup', 'opening', 'admin'])

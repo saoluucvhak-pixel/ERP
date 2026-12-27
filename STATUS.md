@@ -8,6 +8,12 @@
 
 `AWAITING_REAL_DATA_VALIDATION` — mười hai phân hệ; Mua hàng, Bán hàng và Tổng hợp & Tài chính có nút nhóm trên hàng tab; Thiết lập có danh mục dọc ba phần và kỳ kê khai GTGT; đổi mật khẩu ở chân thanh bên; tab đo độ khô chỉ hiện khi có hàng cần đo. Không đổi quyền ở máy chủ, dữ liệu, không migration; API chỉ thêm tham số lọc danh sách. 307/307 frontend, lint 0, gói `index` 96 kB; E2E 157/158 ở lần chạy đủ bộ, ca còn lại đạt sau khi sửa lỗi nó tìm ra. Chi tiết: `docs/audit/2026-12-27-navigation-regroup.md`. Bổ sung cùng đợt: TSCĐ, công cụ dụng cụ, chi phí trả trước thành ba tab riêng (số việc chờ ở máy chủ đếm theo từng tab); 309/309 frontend, 72 ca máy chủ liên quan và 49 ca E2E liên quan đạt. Bảng chứng từ đã lập ở thu chi, ngoại tệ, bù trừ, chiết khấu thanh toán, kiểm kê kho.
 
+## Nhật ký chung, Sổ Cái theo mẫu; bảng dữ liệu báo cáo; bỏ chữ Công báo — 26/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — Sổ Nhật ký chung (S03a) và Sổ Cái (S03b) trên màn hình, bản in, Excel; phân hệ Bảng dữ liệu gồm tám màn có bộ lọc thông minh; mọi báo cáo không còn hiện chữ Công báo. Không migration, không quyền mới. 901/901 tích hợp trên SQLite, 174/174 domain, 318/318 frontend, lint 0. PostgreSQL chạy 49 ca chọn lọc, đạt; chưa chạy đủ bộ ở đợt này. 159/159 E2E: một ca mới sai ở lần chạy đủ bộ vì so số cố định, đã sửa ca thử và chạy lại cả nhóm chứa ca đó.
+
+Chi tiết: `docs/audit/2026-12-26-ledger-forms-review.md`, `docs/audit/2026-12-26-report-data-tables.md`.
+
 ## Sổ tài sản, công nợ ngoại tệ, tiền vay theo Phụ lục III TT99 — 26/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — sổ và thẻ tài sản cố định, sổ tại nơi sử dụng, sổ thanh toán bằng ngoại tệ, sổ chi tiết tiền vay theo mẫu S21, S22, S23, S32, S33, S34; khai thông tin ghi trên thẻ và số biên bản bàn giao. Migration `Phase49AssetProfile` (SQLite và PostgreSQL). 887/887 tích hợp trên SQLite, 887/887 trên PostgreSQL 16, 171/171 domain, 296/296 frontend, 149/149 E2E, lint 0. Chưa so với sổ in từ FAST, kế toán trưởng chưa xem bản in. Chi tiết `docs/audit/2026-12-26-ledger-forms-review.md`.

@@ -9,22 +9,22 @@ const shot = async (page, name) => { if (process.env.E2E_OUT) { mkdirSync(proces
 const side = (page, name) => page.locator('.sidebar > button').filter({ hasText: name })
 const active = page => page.locator('.sidebar > button.active').textContent()
 
-test('Laptop: mười hai phân hệ, hàng tab mọi phân hệ nằm trên một dòng', { timeout: 120_000 }, async () => {
+test('Laptop: mười ba phân hệ, hàng tab mọi phân hệ nằm trên một dòng', { timeout: 120_000 }, async () => {
   const page = await open('ktt')
   await page.setViewportSize({ width: 1366, height: 768 })
   // Ngày bận: mọi màn có số việc chờ đều mang số hai chữ số.
   const busy = [...['orders', 'services', 'trade'].flatMap(s => ['Sales', 'Purchase'].map(kind => ({ screen: s, kind }))), ...['revenue', 'procurement', 'stock', 'payroll', 'cash', 'bank', 'assets', 'tools', 'prepaid', 'assetcycle', 'production', 'loans', 'vouchers'].map(screen => ({ screen }))]
   await page.route(u => u.pathname.endsWith('/cycles/home/work-queue'), r => r.fulfill({ json: busy.map(b => ({ kind: null, ...b, count: 12, hint: 'thử' })) }))
-  const labels = ['Tổng quan', 'Quỹ & Ngân hàng', 'Mua hàng', 'Bán hàng', 'Kho', 'Sản xuất', 'Tài sản, CCDC', 'Tiền lương', 'Thuế', 'Tổng hợp & Tài chính', 'Danh mục', 'Thiết lập & Quản trị']
+  const labels = ['Tổng quan', 'Quỹ & Ngân hàng', 'Mua hàng', 'Bán hàng', 'Kho', 'Sản xuất', 'Tài sản, CCDC', 'Tiền lương', 'Thuế', 'Tổng hợp & Tài chính', 'Bảng dữ liệu', 'Danh mục', 'Thiết lập & Quản trị']
   const shown = await page.locator('.sidebar > button:has(.nav-icon)').evaluateAll(els => els.map(e => e.childNodes[1].textContent))
   assert.deepEqual(shown, labels)
   const tall = []
   for (const [i, label] of labels.entries()) {
     await side(page, label).click()
     await page.locator('.sidebar > button.active', { hasText: label }).waitFor()
-    if (![0, 8, 10, 11].includes(i)) await page.locator('.module-tabs .nav-count').first().waitFor()
+    if (![0, 8, 10, 11, 12].includes(i)) await page.locator('.module-tabs .nav-count').first().waitFor()
     const h = await page.locator('.module-tabs').evaluate(e => e.offsetHeight); if (h > 55) tall.push(`${label}: ${h}px`)
-    if ([0, 1, 2, 9, 11].includes(i)) await shot(page, `phan-he-${i}`)
+    if ([0, 1, 2, 9, 12].includes(i)) await shot(page, `phan-he-${i}`)
   }
   assert.deepEqual(tall, [])
 })
