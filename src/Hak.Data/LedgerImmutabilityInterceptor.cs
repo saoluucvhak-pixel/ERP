@@ -217,6 +217,10 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                         throw Immutable("Dữ liệu thuế đã ghi chỉ được hủy một lần (hoặc ghi ngày hết hiệu lực), không sửa; ghi sai thì hủy rồi nhập lại.");
                     break;
 
+                case Domain.Books.VatReliefEntry when entry.State == EntityState.Deleted || (entry.State == EntityState.Modified && (entry.OriginalValues["VoidedAt"] is not null
+                        || entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue) && p.Metadata.Name is not ("VoidedAt" or "VoidedBy" or "VoidReason")))):
+                    throw Immutable("Dòng theo dõi thuế được hoàn, miễn giảm chỉ được hủy một lần, không sửa, không xóa; ghi sai thì hủy rồi ghi lại.");
+
                 case Domain.Attachments.FileAttachment when entry.State is EntityState.Modified or EntityState.Deleted:
                     throw Immutable("Tệp đính kèm (ảnh sự cố, ảnh nghiệm thu) là chứng cứ: chỉ thêm, không sửa hoặc xóa.");
 

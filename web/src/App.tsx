@@ -43,6 +43,7 @@ const EquityView = lazy(() => import('./Equity').then(m => ({ default: m.EquityV
 const SalesApprovalsView = lazy(() => import('./SalesApprovals').then(m => ({ default: m.SalesApprovalsView })))
 const ServiceAcceptancesView = lazy(() => import('./ServiceAcceptances').then(m => ({ default: m.ServiceAcceptancesView })))
 const SpecialJournalsView = lazy(() => import('./SpecialJournals').then(m => ({ default: m.SpecialJournalsView })))
+const DetailFormsView = lazy(() => import('./DetailForms').then(m => ({ default: m.DetailFormsView })))
 const EInvoiceView = lazy(() => import('./Einvoice').then(m => ({ default: m.EInvoiceView })))
 const DiscountsView = lazy(() => import('./Discounts').then(m => ({ default: m.DiscountsView })))
 const PaymentDiscountView = lazy(() => import('./PaymentDiscount').then(m => ({ default: m.PaymentDiscountView })))
@@ -103,6 +104,7 @@ const SCREENS = [
   { key: 'vouchers', label: 'Chứng từ kế toán', el: () => <VouchersView /> },
   { key: 'journal', label: 'Sổ Nhật ký chung', el: () => <GeneralJournalView /> },
   { key: 'specialjournals', label: 'Sổ nhật ký đặc biệt', el: () => <SpecialJournalsView /> },
+  { key: 'detailforms', label: 'Sổ chi tiết theo mẫu', el: () => <DetailFormsView /> },
   { key: 'mainledger', label: 'Sổ Cái', el: () => <MainLedgerView /> },
   { key: 'ledger', label: 'Sổ chi tiết / Sổ quỹ', el: () => <AccountLedgerView /> },
   { key: 'tb', label: 'Cân đối phát sinh', el: () => <TrialBalanceView /> },
@@ -159,6 +161,7 @@ const LAUNCHER = [
   { key: 'vouchers', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Chứng từ kế toán' },
   { key: 'journal', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ Nhật ký chung' },
   { key: 'specialjournals', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ nhật ký đặc biệt' },
+  { key: 'detailforms', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ chi tiết theo mẫu' },
   { key: 'mainledger', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ Cái' },
   { key: 'ledger', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ chi tiết / Sổ quỹ' },
   { key: 'tb', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Cân đối phát sinh' },

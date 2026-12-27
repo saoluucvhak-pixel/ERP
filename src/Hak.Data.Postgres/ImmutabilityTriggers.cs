@@ -416,6 +416,13 @@ internal static class ImmutabilityTriggers
             """;
     }
 
+    /// <summary>Phase 51: dòng theo dõi thuế GTGT được hoàn, miễn giảm không xóa; đã hủy thì không sửa, chưa hủy chỉ được ghi việc hủy.</summary>
+    public static IEnumerable<string> VatReliefStatements()
+    {
+        yield return "CREATE TRIGGER trg_vat_relief_entries_no_delete BEFORE DELETE ON vat_relief_entries FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return "CREATE TRIGGER trg_vat_relief_entries_frozen BEFORE UPDATE ON vat_relief_entries FOR EACH ROW WHEN (OLD.voided_at IS NOT NULL OR NEW.amount IS DISTINCT FROM OLD.amount OR NEW.settled IS DISTINCT FROM OLD.settled OR NEW.kind IS DISTINCT FROM OLD.kind OR NEW.entry_date IS DISTINCT FROM OLD.entry_date) EXECUTE FUNCTION hak_ledger_immutable();";
+    }
+
     /// <summary>Phase 37 (chuyển chế độ kế toán): số hiệu cũ chỉ thêm; hồ sơ chỉ sửa khi còn là bản nháp (1).</summary>
     public static IEnumerable<string> RegimeStatements()
     {

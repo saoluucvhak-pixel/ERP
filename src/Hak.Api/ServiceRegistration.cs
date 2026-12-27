@@ -30,6 +30,9 @@ public static class ServiceRegistration
         services.AddScoped<CatalogImportService>();
         services.AddScoped<AccountingEngine>();
         services.AddScoped<LedgerQueryService>();
+        services.AddScoped<Hak.Application.Books.DetailBookService>();
+        services.AddScoped<Hak.Application.Books.ConstructionService>();
+        services.AddScoped<Hak.Application.Books.VatReliefService>();
         services.AddScoped<AuthService>();
         services.AddScoped<TwoFactorService>();
         services.AddScoped<AccessModeService>();

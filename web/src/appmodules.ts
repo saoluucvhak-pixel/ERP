@@ -96,12 +96,12 @@ export const MODULES: AppModule[] = [
     catalogs: [CAT_SETUP],
   },
   {
-    key: 'ledger', label: 'Tổng hợp', icon: '📚', screens: ['vouchers', 'journal', 'specialjournals', 'mainledger', 'ledger', 'tb', 'reports', 'periods'], title: 'NGHIỆP VỤ KẾ TOÁN TỔNG HỢP',
+    key: 'ledger', label: 'Tổng hợp', icon: '📚', screens: ['vouchers', 'journal', 'specialjournals', 'mainledger', 'ledger', 'detailforms', 'tb', 'reports', 'periods'], title: 'NGHIỆP VỤ KẾ TOÁN TỔNG HỢP',
     flow: [
       { label: 'Chứng từ kế toán', icon: '🗂️', screen: 'vouchers' }, { label: 'Sổ Nhật ký chung', icon: '📒', screen: 'journal' }, { label: 'Sổ Cái', icon: '📘', screen: 'mainledger' }, { label: 'Sổ chi tiết', icon: '📚', screen: 'ledger' },
       { label: 'Cân đối phát sinh', icon: '⚖️', screen: 'tb' }, { label: 'Khóa kỳ, kết chuyển', icon: '🔒', screen: 'periods' }, { label: 'Báo cáo tài chính', icon: '📊', screen: 'reports' },
     ],
-    reports: [{ label: 'Sổ Nhật ký chung', screen: 'journal' }, { label: 'Sổ Cái', screen: 'mainledger' }, { label: 'Sổ chi tiết tài khoản, sổ quỹ', screen: 'ledger' }, { label: 'Bảng cân đối phát sinh', screen: 'tb' }, { label: 'Báo cáo theo mẫu (Bảng cân đối, kết quả kinh doanh, lưu chuyển tiền tệ)', screen: 'reports' }],
+    reports: [{ label: 'Sổ Nhật ký chung', screen: 'journal' }, { label: 'Sổ Cái', screen: 'mainledger' }, { label: 'Sổ chi tiết tài khoản, sổ quỹ', screen: 'ledger' }, { label: 'Sổ chi tiết theo mẫu', screen: 'detailforms' }, { label: 'Bảng cân đối phát sinh', screen: 'tb' }, { label: 'Báo cáo theo mẫu (Bảng cân đối, kết quả kinh doanh, lưu chuyển tiền tệ)', screen: 'reports' }],
     catalogs: [{ label: 'Hệ thống tài khoản', screen: 'accounts' }, CAT_SETUP],
   },
   {

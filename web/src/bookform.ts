@@ -1,5 +1,5 @@
 import type { Cell, Column, Section } from './cells.ts'
-import { addMoney, formatDate, formatMoney, formatMonth } from './money.ts'
+import { addMoney, formatDate, formatMoney, formatMonth, subMoney } from './money.ts'
 
 /**
  * Mẫu sổ kế toán theo Phụ lục III Thông tư 99/2025/TT-BTC, chép theo hình mẫu ở Công báo số 1575+1576 (trang 41 đến 58) và phần giải thích ở số 1577+1578.
@@ -49,8 +49,8 @@ export const BOOK_SIGNERS = [{ title: 'Người ghi sổ', note: 'Ký, họ tên
 /** Hai dòng ở góc phải của mẫu; sổ của năm không theo Thông tư 99 thì không ghi ký hiệu mẫu. */
 export const formLines = (no: string | null, regime: string | null | undefined) => (no && regime === 'TT99' ? [`Mẫu số ${no}`, '(Kèm theo Thông tư số 99/2025/TT-BTC ngày 27 tháng 10 năm 2025 của Bộ trưởng Bộ Tài chính)'] : null)
 
-/** S06 và S11 là bảng lập cuối kỳ, S23 là thẻ: hình mẫu không có dòng số trang, ngày mở sổ. S12 chỉ ghi số lượng nên không có đơn vị tiền. */
-export const formParts = (form: string[]) => ({ pages: !/S(06|11|23)-DN$/.test(form[0]), money: !/S12-DN$/.test(form[0]) })
+/** S06 và S11 là bảng lập cuối kỳ, S23 và S37 là thẻ: hình mẫu không có dòng số trang, ngày mở sổ. S12 chỉ ghi số lượng nên không có đơn vị tiền. */
+export const formParts = (form: string[]) => ({ pages: !/S(06|11|23|37)-DN$/.test(form[0]), money: !/S12-DN$/.test(form[0]) })
 
 /** Cột của Bảng cân đối số phát sinh (S06-DN). */
 export const trialBalanceColumns: Column[] = [{ header: 'Số hiệu tài khoản', letter: 'A', width: 14 }, { header: 'Tên tài khoản kế toán', letter: 'B', width: 40 },
@@ -282,3 +282,100 @@ export function specialBook(d: SpecialForm): Book {
       ...(d.notMoney !== '0' ? [`Phần không phải tiền ${d.journal === 'CashReceipts' ? 'thu' : 'chi'} của các bút toán trên (phí, chiết khấu…), số tiền ${formatMoney(d.notMoney)}, không ghi ở sổ này; xem ở Sổ Nhật ký chung.`] : []),
       ...(buying && d.rows.some(r => minus(r.other) || r.amounts.some(minus)) ? [`Số âm ở các cột đối ứng là số ghi bên ${reverse} của tài khoản đó.`] : [])] }
 }
+
+// ---------------------------------------------------------------- S35, S36, S37, S51, S52, S61, S62, S63
+
+export interface SalesBook { itemCode: string; itemName: string; unit: string; from: string; to: string; totalQuantity: string; totalAmount: string; totalDeduction: string; netRevenue: string; cost: string | null; grossProfit: string | null; whyNoCost: string | null; bdmtRows: number; noItemRevenue: string
+  rows: { postingDate: string; documentDate: string; documentNumber: string; voucherId: string; description: string; counterAccounts: string; quantity: string | null; unitPrice: string | null; amount: string | null; deduction: string | null }[] }
+interface CostSum { total: string; amounts: string[] | null; other: string | null }
+export interface CostBook { account: SpecialAccount; from: string; to: string; split: 'Child' | 'Counter'; columns: SpecialAccount[]; hasOther: boolean; opening: CostSum; totalDebit: CostSum; totalCredit: CostSum; closing: CostSum; choices: SpecialAccount[]; products: string[]
+  rows: { postingDate: string; documentDate: string; voucherNumber: string; voucherId: string; description: string | null; counterAccounts: string; total: string; amounts: (string | null)[]; other: string | null }[] }
+interface CardLine { total: string; amounts: string[] | null }
+export interface CostCard { objectCode: string; objectName: string; itemCode: string; itemName: string; unit: string; periodStart: string; periodEnd: string; split: 'None' | 'Material' | 'Ratio'; columns: string[]; opening: CardLine; incurred: CardLine; output: CardLine; closing: CardLine; quantity: string; unitCost: string; notes: string[] }
+export interface CapitalBook { from: string; to: string; accounts: SpecialAccount[]; opening: string[]; totalDecrease: string[]; totalIncrease: string[]; closing: string[]
+  rows: { postingDate: string; documentDate: string; voucherNumber: string; voucherId: string; description: string | null; counterAccounts: string; decrease: string[]; increase: string[]; balance: string[] }[] }
+export interface VatPayableBook { from: string; to: string; accounts: SpecialAccount[]; opening: string; totalPaid: string; totalPayable: string; closing: string
+  rows: { postingDate: string; documentDate: string; voucherNumber: string; voucherId: string; description: string | null; paid: string; payable: string }[] }
+export interface ConstructionProject { id: string; code: string; name: string; workItem: string | null; startedOn: string | null; completedOn: string | null; budget: string | null; rowVersion: number; spent: string; handedOver: string }
+interface CostParts { building: string; toInstall: string; ready: string; tools: string; other: string; total: string }
+export interface ConstructionBook { project: ConstructionProject; from: string; to: string; openingCost: CostParts; openingHandedOver: string; period: CostParts; periodHandedOver: string; quarterStart: string; quarter: CostParts; year: CostParts; sinceStart: CostParts; sinceStartHandedOver: string; unassigned: number
+  rows: { postingDate: string; documentDate: string; voucherNumber: string; voucherId: string; description: string | null; counterAccounts: string; cost: CostParts; handedOver: string }[] }
+export interface VatReliefBook { kind: 'Refund' | 'Exemption'; from: string; to: string; opening: string; totalGranted: string; totalSettled: string; closing: string; ledgerRefund: string | null
+  rows: { id: string; entryDate: string; documentNo: string; documentDate: string; description: string; granted: string | null; settled: string | null }[] }
+
+export type DetailForm = 'S35-DN' | 'S36-DN' | 'S37-DN' | 'S51-DN' | 'S52-DN' | 'S61-DN' | 'S62-DN' | 'S63-DN'
+export const detailForms: Record<DetailForm, string> = {
+  'S35-DN': 'Sổ chi tiết bán hàng', 'S36-DN': 'Sổ chi phí sản xuất, kinh doanh', 'S37-DN': 'Thẻ tính giá thành sản phẩm, dịch vụ', 'S51-DN': 'Sổ theo dõi chi tiết vốn đầu tư của chủ sở hữu (TK 411)', 'S52-DN': 'Sổ chi phí đầu tư xây dựng',
+  'S61-DN': 'Sổ theo dõi thuế GTGT', 'S62-DN': 'Sổ chi tiết thuế GTGT được hoàn lại', 'S63-DN': 'Sổ chi tiết thuế GTGT được miễn giảm',
+}
+
+const upTo = (n: number) => Array.from({ length: n }, (_, i) => i)
+const opened = [col('A', 'Ngày, tháng ghi sổ', DATE), ...doc('B', 'C'), col('D', 'Diễn giải', TEXT), col('E', 'Tài khoản đối ứng', { width: 14 })]
+const detail = (form: DetailForm, more: Omit<Book, 'no' | 'title' | 'warnings'>): Book => ({ no: form, title: detailForms[form], warnings: [], ...more })
+
+/** S35. Cột Thuế để trống vì doanh thu ghi trên hóa đơn đã không gồm thuế GTGT. */
+export function salesDetailBook(d: SalesBook): Book {
+  const line = (text: string, ...amounts: Cell[]): Cell[] => [null, null, null, text, null, ...amounts], one = (text: string, v: string | null) => line(text, null, null, v, null, null)
+  return detail('S35-DN', { lines: [`Tên sản phẩm (hàng hóa, dịch vụ, bất động sản đầu tư): ${d.itemCode} – ${d.itemName}`, periodText(d.from, d.to)], source: d.rows.map((_, i) => i),
+    columns: [...opened, num('1', 'Doanh thu', 'Số lượng'), num('2', 'Doanh thu', 'Đơn giá'), num('3', 'Doanh thu', 'Thành tiền'), num('4', 'Các khoản tính trừ', 'Thuế'), num('5', 'Các khoản tính trừ', 'Các khoản chiết khấu thương mại, giảm giá hàng bán, hàng bán bị trả lại')],
+    rows: d.rows.map(r => [r.postingDate, r.documentNumber, r.documentDate, r.description, r.counterAccounts, r.quantity, r.unitPrice, r.amount, null, r.deduction]),
+    totals: [line('Cộng số phát sinh', some(d.totalQuantity), null, d.totalAmount, null, some(d.totalDeduction)), one('- Doanh thu thuần', d.netRevenue), one('- Giá vốn hàng bán', d.cost), one('- Lãi gộp', d.grossProfit)],
+    after: [`Doanh thu không gồm thuế GTGT.${d.bdmtRows ? ` Số lượng tính theo BDMT ở ${d.bdmtRows} dòng.` : ` Đơn vị tính: ${d.unit}.`}`] })
+}
+
+/** S36. Bảy cột "Chia ra" là tài khoản con hoặc tài khoản đối ứng; nhiều hơn thì cột cuối gộp phần còn lại. */
+export function costDetailBook(d: CostBook): Book {
+  const debit = `Ghi Nợ Tài khoản ${d.account.code}`, group = [debit, 'Chia ra'], own = d.hasOther ? 6 : 7
+  const parts = (list: (string | null)[] | null, other: string | null): Cell[] => [...upTo(own).map(i => some(list?.[i] ?? null)), ...(d.hasOther ? [some(other)] : [])]
+  const line = (text: string, s: CostSum): Cell[] => [null, null, null, text, null, s.total, ...parts(s.amounts, s.other)]
+  return detail('S36-DN', { lines: ['(Dùng cho các TK 621, 622, 623, 627, 154, 641, 642, 242, 335, 632)', `- Tài khoản: ${d.account.code} – ${d.account.name}`, `- Tên phân xưởng: ${DOTS}`, `- Tên sản phẩm, dịch vụ: ${d.products.join('; ') || DOTS}`, periodText(d.from, d.to)],
+    columns: [...opened, num('1', debit, 'Tổng số tiền'), ...upTo(own).map(i => { const a = d.columns[i], label = a ? `${a.code} ${a.name}` : '…'; return num(`${i + 2}`, group, label, a ? `Chia ra: ${label}` : `Chia ra: cột ${i + 2} để trống`) }), ...(d.hasOther ? [num('8', group, 'Khác', 'Chia ra: khác')] : [])],
+    source: [null, null, ...d.rows.map((_, i) => i)],
+    rows: [line('- Số dư đầu kỳ', d.opening), [null, null, null, '- Số phát sinh trong kỳ', null, null, ...parts(null, null)], ...d.rows.map((r): Cell[] => [r.postingDate, r.voucherNumber, r.documentDate, r.description, r.counterAccounts, r.total, ...parts(r.amounts, r.other)])],
+    totals: [line('- Cộng số phát sinh trong kỳ', d.totalDebit), line(`- Ghi Có TK ${d.account.code}`, d.totalCredit), line('- Số dư cuối kỳ', d.closing)],
+    after: d.split === 'Counter' ? ['Các cột chia theo tài khoản đối ứng; số dư và phần ghi Có chỉ có tổng.'] : [] })
+}
+
+/** S37. Mẫu là thẻ: không có số trang, ngày mở sổ. */
+export function costCardBook(d: CostCard): Book {
+  const month = d.periodStart.slice(0, 7) === d.periodEnd.slice(0, 7)
+  const line = (text: string, s: CardLine): Cell[] => [text, s.total, ...upTo(8).map(i => some(s.amounts?.[i] ?? null))]
+  return detail('S37-DN', { lines: [month ? `Tháng ${formatMonth(d.periodStart)}` : periodText(d.periodStart, d.periodEnd), `Tên sản phẩm, dịch vụ: ${d.itemCode} – ${d.itemName} (${d.objectCode})`],
+    columns: [col('A', 'Chỉ tiêu', TEXT), num('1', [], 'Tổng số tiền', 'Tổng số tiền'), ...upTo(8).map(i => num(`${i + 2}`, 'Chia ra theo khoản mục', d.columns[i] ?? '…', d.columns[i] ?? `Chia ra theo khoản mục: cột ${i + 2} để trống`))],
+    rows: [line('1. Chi phí SXKD dở dang đầu kỳ', d.opening), line('2. Chi phí SXKD phát sinh trong kỳ', d.incurred), line('3. Giá thành sản phẩm, dịch vụ trong kỳ', d.output), line('4. Chi phí SXKD dở dang cuối kỳ', d.closing)], source: [null, null, null, null], totals: [],
+    after: [`Số lượng hoàn thành: ${formatMoney(d.quantity)} ${d.unit}. Giá thành đơn vị: ${formatMoney(d.unitCost)}.`, ...(d.split === 'Material' ? ['Dở dang tính theo chi phí nguyên liệu, vật liệu.'] : d.split === 'Ratio' ? ['Dở dang chia theo tỷ lệ chi phí từng khoản mục.'] : [])] })
+}
+
+const CAPITAL = ['Vốn góp', 'Thặng dư vốn', 'Quyền chọn chuyển đổi trái phiếu', 'Vốn khác'], NO_AMOUNT: Cell[] = [null, null, null, null]
+export function capitalBook(d: CapitalBook): Book {
+  const four = (first: number, group: string | string[]) => CAPITAL.map((c, i) => num(`${first + i}`, group, c)), line = (text: string, e: Cell, amounts: Cell[]): Cell[] => [null, null, null, text, e, ...amounts]
+  return detail('S51-DN', { lines: [periodText(d.from, d.to)], columns: [...opened, ...four(1, ['Số phát sinh', 'Nợ (giảm)']), ...four(5, ['Số phát sinh', 'Có (tăng)']), ...four(9, 'Số dư')], source: [null, null, ...d.rows.map((_, i) => i)],
+    rows: [line('- Số dư đầu kỳ', null, [...NO_AMOUNT, ...NO_AMOUNT, ...d.opening]), line('- Số phát sinh trong kỳ', null, [...NO_AMOUNT, ...NO_AMOUNT, ...NO_AMOUNT]),
+      ...d.rows.map((r): Cell[] => [r.postingDate, r.voucherNumber, r.documentDate, r.description, r.counterAccounts, ...r.decrease.map(some), ...r.increase.map(some), ...r.balance])],
+    totals: [line('- Cộng số phát sinh', 'x', [...d.totalDecrease, ...d.totalIncrease, ...NO_AMOUNT]), line('- Số dư cuối kỳ', null, [...NO_AMOUNT, ...NO_AMOUNT, ...d.closing])] })
+}
+
+/** S52. Giảm chi phí là số âm; bàn giao, quyết toán không phải chi phí phát sinh nên ghi ở cột ghi chú và chỉ trừ vào số dư, vì sổ cái không cho biết nó giảm nội dung chi phí nào. */
+export function constructionBook(d: ConstructionBook): Book {
+  const p = d.project, cost = 'Nội dung chi phí', gear = [cost, 'Thiết bị']
+  const parts = (c: CostParts): Cell[] => [some(c.building), some(addMoney([c.toInstall, c.ready, c.tools])), some(c.toInstall), some(c.ready), some(c.tools), some(c.other)]
+  const line = (text: string, c: CostParts): Cell[] => [null, null, null, text, null, c.total, ...parts(c), null]
+  const balance = (text: string, c: CostParts, handed: string): Cell[] => (handed === '0' ? line(text, c) : [null, null, null, text, null, subMoney(c.total, handed), null, null, null, null, null, null, `Đã trừ bàn giao, quyết toán ${formatMoney(handed)}`])
+  const day = (v: string | null) => (v ? formatDate(v) : DOTS)
+  return detail('S52-DN', { lines: ['Tài khoản 241 - Xây dựng cơ bản dở dang', periodText(d.from, d.to), `Dự án: ${p.code} – ${p.name}`, `Công trình (HMCT): ${p.workItem ?? DOTS}`, `Khởi công: ${day(p.startedOn)}`, `Hoàn thành: ${day(p.completedOn)}`, `Tổng dự toán: ${p.budget ? formatMoney(p.budget) : DOTS}`],
+    columns: [...opened, col('1', 'Tổng số phát sinh', { numeric: true }), num('2', cost, 'Xây lắp'), num('3', gear, 'Tổng số'), num('4', gear, 'TB cần lắp'), num('5', gear, 'TB không cần lắp'), num('6', gear, 'Công cụ, dụng cụ'), num('7', cost, 'Khác'), col('F', 'Ghi chú', { width: 24 })], source: [null, null, ...d.rows.map((_, i) => i)],
+    rows: [balance('1 - Số dư đầu kỳ', d.openingCost, d.openingHandedOver), [null, null, null, '2 - Số phát sinh trong kỳ', null, null, null, null, null, null, null, null, null],
+      ...d.rows.map((r): Cell[] => [r.postingDate, r.voucherNumber, r.documentDate, r.description, r.counterAccounts, some(r.cost.total), ...parts(r.cost), r.handedOver === '0' ? null : `Bàn giao, quyết toán ${formatMoney(r.handedOver)}`])],
+    totals: [line('Cộng số phát sinh', d.period), balance('3 - Số dư cuối kỳ', d.sinceStart, d.sinceStartHandedOver), line('4 - Cộng lũy kế phát sinh quý', d.quarter), line('5 - Cộng lũy kế phát sinh từ đầu năm', d.year), line('6 - Cộng lũy kế phát sinh từ khởi công', d.sinceStart)] })
+}
+
+/** S61, S62, S63: chứng từ, diễn giải và hai cột tiền thuế. `at` là cột ghi số dư. */
+function taxBook(form: DetailForm, heads: [string, string], at: 0 | 1, period: [string, string], opening: string, rows: Cell[][], total: [string, string], closing: string, lines: string[], after: string[]): Book {
+  const line = (text: string, ...two: Cell[]): Cell[] => [null, null, text, ...two], balance = (text: string, v: string) => line(text, ...(at === 0 ? [v, null] : [null, v]))
+  return detail(form, { lines: [periodText(...period), ...lines], source: [null, null, ...rows.map((_, i) => i)], after, columns: [...doc('A', 'B'), col('C', 'Diễn giải', TEXT), ...heads.map((h, i) => col(`${i + 1}`, h, { numeric: true }))],
+    rows: [balance('Số dư đầu kỳ', opening), line('Số phát sinh trong kỳ', null, null), ...rows], totals: [line('Cộng số phát sinh', ...total), balance('Số dư cuối kỳ', closing)] })
+}
+export const vatPayableBook = (d: VatPayableBook) => taxBook('S61-DN', ['Số tiền thuế GTGT đã nộp', 'Số tiền thuế GTGT phải nộp'], 1, [d.from, d.to], d.opening, d.rows.map(r => [r.voucherNumber, r.documentDate, r.description, some(r.paid), some(r.payable)]), [d.totalPaid, d.totalPayable], d.closing,
+  [`Tài khoản: ${d.accounts.map(a => a.code).join(', ')}`], ['Ghi chú: Sổ này áp dụng cho các doanh nghiệp tính thuế GTGT phải nộp theo phương pháp trực tiếp.'])
+export const vatReliefBook = (d: VatReliefBook) => { const word = d.kind === 'Refund' ? 'hoàn lại' : 'miễn giảm'
+  return taxBook(d.kind === 'Refund' ? 'S62-DN' : 'S63-DN', [`Số thuế GTGT được ${word}`, `Số thuế GTGT đã ${word}`], 0, [d.from, d.to], d.opening, d.rows.map(r => [r.documentNo, r.documentDate, r.description, r.granted, r.settled]), [d.totalGranted, d.totalSettled], d.closing, [], []) }
