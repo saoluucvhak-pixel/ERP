@@ -8,7 +8,6 @@ import { answerConfirms, call, capture, ctx, goScreen, isoToday, labelled, newPa
 const today = isoToday()
 const api = async (method, path, body, user = 'ketoan') => call(method, path, body, user === 'ketoan' ? ctx.preparerToken : await ctx.login(user), ctx.company)
 const D = (account, side, amount, partnerId) => ({ accountId: account.length > 30 ? account : ctx.A(account), side, amount, partnerId })
-const account = async (code, name, more = {}) => (await api('GET', '/accounts')).find(a => a.code === code)?.id ?? (await api('POST', '/accounts', { parentCode: null, code, name, ...more }, 'ktt')).id
 const has = (paper, ...words) => { for (const w of words) assert.ok(paper.text.includes(w), `thiếu "${w}" trong:\n${paper.text}`) }
 /** Bấm nút in của một khối, trả về bản in; mẫu của năm theo Thông tư 99 phải có ký hiệu và không được ghi là mẫu nội bộ. */
 const print = async (page, box, button, no, title) => {
@@ -96,19 +95,19 @@ test('03-VT: biên bản kiểm nghiệm lấy số đạt, không đạt của 
 })
 
 test('03-TT, 04-TT, 08a-TT: tạm ứng và kiểm kê quỹ', async () => {
-  const nv = ctx.P('NV01'), adv = await account('TAMUNG', 'Tạm ứng (thử)', { requiresPartner: true, balanceDisplay: 'GrossByPartner', openItemNature: 'Receivable' })
-  assert.ok(adv); await api('POST', '/rules/role-mappings', { roleCode: 'ADVANCE', accountCode: 'TAMUNG' }, 'ktt')
+  const nv = ctx.P('NV01')
   await postedJournal('Quỹ để tạm ứng', [D('CASH', 'D', '5000000'), D('RETAINED', 'C', '5000000')])
   const a = await api('POST', '/advances', { employeeId: nv, purpose: 'Công tác thử', amount: '2000000', requestDate: today, dueDate: today })
-  await api('POST', `/advances/${a.id}/decide`, { approve: true, note: null }, 'ktt')
-  await postVoucher((await api('POST', `/advances/${a.id}/payment-voucher`, { cashAccountId: ctx.A('CASH'), date: today })).id)
-  await api('POST', `/advances/${a.id}/settle`, { date: today, cashAccountId: ctx.A('CASH'), lines: [{ expenseAccountId: ctx.A('EXP'), amount: '1500000', description: 'Vé xe thử', documentNo: 'HD7', documentDate: today }] })
+  const ok = await api('POST', `/advances/${a.id}/decide?rowVersion=${a.rowVersion}`, { approve: true, note: null }, 'ktt')
+  await postVoucher((await api('POST', `/advances/${a.id}/payment-voucher?rowVersion=${ok.rowVersion}`, { cashAccountId: ctx.A('CASH'), date: today })).id)
+  const paid = (await api('GET', `/advances/${a.id}`)).row
+  await api('POST', `/advances/${a.id}/settle?rowVersion=${paid.rowVersion}`, { date: today, cashAccountId: ctx.A('CASH'), lines: [{ expenseAccountId: ctx.A('EXP'), amount: '1500000', description: 'Vé xe thử', documentNo: 'HD7', documentDate: today }] })
   const page = await open('ketoan'), number = (await api('GET', `/advances/${a.id}`)).row.number
   await goScreen(page, 'advances'); await page.locator('tr', { hasText: number }).getByRole('button', { name: 'Xem', exact: true }).click()
   const box = page.getByRole('dialog')
   has(await print(page, box, 'In giấy đề nghị', '03-TT', 'GIẤY ĐỀ NGHỊ TẠM ỨNG'), 'Công tác thử', '2.000.000 đồng', 'Hai triệu đồng')
-  has(await print(page, box, 'In giấy thanh toán', '04-TT', 'GIẤY THANH TOÁN TIỀN TẠM ỨNG'), 'Vé xe thử', 'HD7', '1.500.000', '500.000')
-  await excel(page, box, 'Excel giấy thanh toán', '04-TT', '1500000')
+  has(await print(page, box, 'In 04-TT', '04-TT', 'GIẤY THANH TOÁN TIỀN TẠM ỨNG'), 'Vé xe thử', 'HD7', '1.500.000', '500.000')
+  await excel(page, box, 'Excel 04-TT', '04-TT', '1500000')
 
   const c = await api('POST', '/cash-counts', { cashAccountId: ctx.A('CASH'), countDate: today, lines: [{ denomination: '500000', quantity: 3 }], note: null, participants: 'Ban kiểm kê thử' })
   await api('POST', `/cash-counts/${c.id}/confirm`, {}, 'ktt')

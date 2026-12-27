@@ -144,27 +144,57 @@ export function paymentRequestForm(o: PaymentRequestPrint, partner: string | nul
     signers: [s('Người đề nghị thanh toán'), s('Phụ trách bộ phận'), s('Kế toán trưởng'), s('Người duyệt')] }
 }
 
-export interface AdvancePrint { row: { number: string; employeeCode: string; employeeName: string; purpose: string; amount: string; requestDate: string; dueDate: string; status: string; paymentVoucherNumber: string | null; settlementVoucherNumber: string | null; spentAmount: string | null }
-  lines: { lineNo: number; expenseAccountCode: string; description: string | null; documentNo: string | null; documentDate: string | null; amount: string }[] }
+export interface AdvanceRoundPrint { roundNo: number; date: string; spent: string; refund: string; payroll: string; extra: string; handling: string; isFinal: boolean; live: boolean
+  voucherNumber: string | null; cashVoucherNumber: string | null; paymentOrderNumber: string | null; carriedIn: string; advancedNow: string }
+export interface AdvancePaymentPrint { number: string; voucherType: string; date: string; amount: string }
+export interface AdvancePrint { row: { number: string; employeeCode: string; employeeName: string; purpose: string; amount: string; requestDate: string; dueDate: string; status: string; paymentVoucherNumber: string | null; settlementVoucherNumber: string | null; spentAmount: string | null; department?: string | null }
+  lines: { lineNo: number; expenseAccountCode: string; description: string | null; documentNo: string | null; documentDate: string | null; amount: string; round?: number | null; vatAmount?: string | null; invoiceSeries?: string | null; sellerName?: string | null }[]
+  rounds?: AdvanceRoundPrint[]; payments?: AdvancePaymentPrint[] }
 
 /** Giấy đề nghị tạm ứng 03-TT. */
 export function advanceRequestForm({ row: r }: AdvancePrint, d: PrintData, stamp?: string): VoucherForm {
   return { no: '03-TT', title: 'GIẤY ĐỀ NGHỊ TẠM ỨNG', stamp, date: longDate(r.requestDate), refs: [kv('Số', r.number, true)], tables: [], after: [],
-    lines: [kv('Kính gửi', DOTS), kv('Tên tôi là', `${r.employeeName} (${r.employeeCode})`, true), kv('Địa chỉ', DOTS), { label: 'Đề nghị cho tạm ứng số tiền', value: `${formatMoney(r.amount)} ${functionalUnit(d)}`, strong: true, amount: r.amount },
+    lines: [kv('Kính gửi', DOTS), kv('Tên tôi là', `${r.employeeName} (${r.employeeCode})`, true), kv('Địa chỉ', r.department || DOTS), { label: 'Đề nghị cho tạm ứng số tiền', value: `${formatMoney(r.amount)} ${functionalUnit(d)}`, strong: true, amount: r.amount },
       kv('Viết bằng chữ', amountInWords(r.amount, functionalUnit(d))), kv('Lý do tạm ứng', r.purpose), kv('Thời hạn thanh toán', formatDate(r.dueDate))],
     signers: [s('Giám đốc'), s('Kế toán trưởng'), s('Phụ trách bộ phận'), s('Người đề nghị tạm ứng')] }
 }
 
-/** Giấy thanh toán tiền tạm ứng 04-TT. Phần mềm quyết toán từng khoản tạm ứng nên mục I chỉ có số của chính khoản đó. */
-export function advanceSettleForm({ row: r, lines }: AdvancePrint, d: PrintData, stamp?: string): VoucherForm {
-  const spent = r.spentAmount ?? sum(lines.map(l => l.amount)), left = subMoney(r.amount, spent), over = left.startsWith('-')
-  const paper = (l: AdvancePrint['lines'][number]) => [l.description, l.documentNo && `chứng từ số ${l.documentNo}${l.documentDate ? ` ngày ${formatDate(l.documentDate)}` : ''}`].filter(Boolean).join(', ') || `Chi vào tài khoản ${l.expenseAccountCode}`
-  return { no: '04-TT', title: 'GIẤY THANH TOÁN TIỀN TẠM ỨNG', stamp, date: 'Ngày …… tháng …… năm …………', refs: [kv('Số', r.number, true), ...(r.settlementVoucherNumber ? [kv('Chứng từ quyết toán', r.settlementVoucherNumber)] : []), ...accounts(lines.map(l => l.expenseAccountCode), [])],
-    lines: [kv('Họ và tên người thanh toán', `${r.employeeName} (${r.employeeCode})`, true), kv('Bộ phận (hoặc địa chỉ)', DOTS), 'Số tiền tạm ứng được thanh toán theo bảng dưới đây:'], unit: functionalUnit(d),
+/** Đợt quyết toán mà 04-TT in: đợt được chọn, nếu không thì đợt còn hiệu lực sau cùng. */
+export function advanceRound(a: AdvancePrint, roundNo?: number): AdvanceRoundPrint | null {
+  const rounds = a.rounds ?? []
+  return (roundNo == null ? [...rounds].reverse().find(x => x.live) : rounds.find(x => x.roundNo === roundNo)) ?? null
+}
+
+const PAY_VI: Record<string, string> = { CP: 'Phiếu chi', BP: 'Giấy báo nợ', PO: 'Ủy nhiệm chi' }
+
+/**
+ * Giấy thanh toán tiền tạm ứng 04-TT của một đợt quyết toán. Mục I.1 là số tạm ứng các đợt trước còn chưa chi hết, I.2 là số chi tạm ứng
+ * kể từ đợt trước đến ngày của đợt này (từng phiếu chi, báo nợ). Ngày in là ngày quyết toán của đợt. Đợt chỉ nộp lại tiền thừa không có dòng chi: mục II bằng 0.
+ */
+export function advanceSettleForm(a: AdvancePrint, d: PrintData, stamp?: string, roundNo?: number): VoucherForm {
+  const { row: r } = a, round = advanceRound(a, roundNo)
+  const lines = round ? a.lines.filter(l => (l.round ?? 1) === round.roundNo) : a.lines
+  const carried = round?.carriedIn ?? '0', now = round?.advancedNow ?? r.amount, total = sum([carried, now])
+  const spent = round?.spent ?? r.spentAmount ?? sum(lines.map(l => l.amount)), left = subMoney(total, spent), over = left.startsWith('-')
+  const before = (p: AdvancePaymentPrint) => !round || p.date <= round.date
+  const prior = round ? (a.rounds ?? []).filter(x => x.live && x.roundNo < round.roundNo).map(x => x.date).sort().at(-1) : undefined
+  const pays = (a.payments ?? []).filter(p => before(p) && (!prior || p.date > prior))
+  const paper = (l: AdvancePrint['lines'][number]) => [l.description, l.documentNo && `${l.invoiceSeries ? `hóa đơn ${l.invoiceSeries} ` : 'chứng từ '}số ${l.documentNo}${l.documentDate ? ` ngày ${formatDate(l.documentDate)}` : ''}`,
+    l.vatAmount && l.vatAmount !== '0' ? `trong đó thuế GTGT ${formatMoney(l.vatAmount)}` : null].filter(Boolean).join(', ') || `Chi vào tài khoản ${l.expenseAccountCode}`
+  const nowRows: Cell[][] = pays.length ? pays.map(p => [`- ${PAY_VI[p.voucherType] ?? 'Chứng từ chi'} số ${p.number} ngày ${formatDate(p.date)}`, p.amount])
+    : !round && r.paymentVoucherNumber ? [[`- Chứng từ chi số ${r.paymentVoucherNumber}`, r.amount]] : []
+  const outcome: Cell[][] = !round ? [] : [
+    ...(round.refund !== '0' ? [[`  Nộp lại${round.cashVoucherNumber ? ` (chứng từ thu số ${round.cashVoucherNumber})` : ''}`, round.refund] as Cell[]] : []),
+    ...(round.payroll !== '0' ? [['  Trừ vào lương', round.payroll] as Cell[]] : []),
+    ...(round.extra !== '0' ? [[`  Chi bổ sung cho người tạm ứng${round.cashVoucherNumber ? ` (chứng từ chi số ${round.cashVoucherNumber})` : round.paymentOrderNumber ? ` (ủy nhiệm chi số ${round.paymentOrderNumber})` : ''}`, round.extra] as Cell[]] : [])]
+  const voucher = round?.voucherNumber ?? (round ? null : r.settlementVoucherNumber)
+  return { no: '04-TT', title: 'GIẤY THANH TOÁN TIỀN TẠM ỨNG', stamp, date: round ? longDate(round.date) : 'Ngày …… tháng …… năm …………',
+    refs: [kv('Số', round && (a.rounds?.length ?? 0) > 1 ? `${r.number}/${round.roundNo}` : r.number, true), ...(voucher ? [kv('Chứng từ quyết toán', voucher)] : []), ...accounts(lines.map(l => l.expenseAccountCode), [])],
+    lines: [kv('Họ và tên người thanh toán', `${r.employeeName} (${r.employeeCode})`, true), kv('Bộ phận (hoặc địa chỉ)', r.department || DOTS), 'Số tiền tạm ứng được thanh toán theo bảng dưới đây:'], unit: functionalUnit(d),
     tables: [{ name: 'Thanh toán tạm ứng', columns: [col('A', 'Diễn giải', { width: 60 }), col('1', 'Số tiền', { numeric: true })], totals: [],
-      rows: [['I. Số tiền tạm ứng', r.amount], ['1. Số tạm ứng các kỳ trước chưa chi hết', null], [`2. Số tạm ứng kỳ này${r.paymentVoucherNumber ? `: chứng từ chi số ${r.paymentVoucherNumber}` : ''}`, r.amount],
+      rows: [['I. Số tiền tạm ứng', total], ['1. Số tạm ứng các kỳ trước chưa chi hết', shown(carried)], ['2. Số tạm ứng kỳ này', shown(now)], ...nowRows,
         ['II. Số tiền đã chi', spent], ...lines.map((l, i): Cell[] => [`${i + 1}. ${paper(l)}`, l.amount]),
-        ['III. Chênh lệch', left], ['1. Số tạm ứng chi không hết (I – II)', over ? null : shown(left)], ['2. Chi quá số tạm ứng (II – I)', over ? left.slice(1) : null]] }],
+        ['III. Chênh lệch', left], ['1. Số tạm ứng chi không hết (I – II)', over ? null : shown(left)], ['2. Chi quá số tạm ứng (II – I)', over ? left.slice(1) : null], ...outcome] }],
     after: [], signers: [s('Giám đốc'), s('Kế toán trưởng'), s('Kế toán thanh toán'), s('Người đề nghị thanh toán')] }
 }
 

@@ -2,7 +2,7 @@
 
 ## Kiểm soát tiền, kho, dự phòng, vốn — 27/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — đối chiếu sao kê, lệnh chi, kiểm kê quỹ bằng ngoại tệ; khớp sao kê nhiều dòng; chuyển kho giữa các kho bình quân cuối tháng; chặn xuất hàng đang giữ; biên bản kiểm kê kho; xóa nợ ngoại tệ, sổ nợ khó đòi đã xử lý, trích lập và hoàn nhập dự phòng; chặn chia cổ tức vượt lợi nhuận; góp vốn bằng ngoại tệ, tài sản. Migration `Phase55StockControls` (SQLite và PostgreSQL), không quyền mới. 1103/1103 tích hợp trên SQLite và trên PostgreSQL 16, 218/218 domain, 434/434 giao diện, 229/229 E2E.
+`AWAITING_REAL_DATA_VALIDATION` — đối chiếu sao kê, lệnh chi, kiểm kê quỹ bằng ngoại tệ; khớp sao kê nhiều dòng; chuyển kho giữa các kho bình quân cuối tháng; chặn xuất hàng đang giữ; biên bản kiểm kê kho; xóa nợ ngoại tệ, sổ nợ khó đòi đã xử lý, trích lập và hoàn nhập dự phòng; chặn chia cổ tức vượt lợi nhuận; góp vốn bằng ngoại tệ, tài sản. Migration `Phase55StockControls` (SQLite và PostgreSQL), không quyền mới. Trên bản đã gộp `main` đến PR 176: 1113/1113 tích hợp trên SQLite và trên PostgreSQL 16, 218/218 domain, 435/435 giao diện, lint 0; E2E chạy trên CI.
 
 Chi tiết: `docs/audit/2026-12-27-cash-stock-allowance-controls.md`.
 
@@ -11,6 +11,12 @@ Chi tiết: `docs/audit/2026-12-27-cash-stock-allowance-controls.md`.
 `AWAITING_REAL_DATA_VALIDATION` — chiết khấu thương mại mua hàng chia tồn kho và giá vốn; hóa đơn ngoại tệ có ứng trước ghi hai tỷ giá; ứng trước ngoại tệ không đánh giá lại; lương và cổ tức ghi đủ bên Có 334, 332; vật tư sản xuất qua 621 và đánh giá lại ngoại tệ thẳng 515, 635 ở năm theo TT99; cảnh báo hàng đại lý mới ghi một vế. Chỉ áp dụng cho chứng từ lập mới. Migration `Phase55InvoiceAdvanceDifference`, không quyền mới.
 
 Chi tiết: `docs/audit/2026-12-27-tt99-entries-fixes.md`.
+
+## Tạm ứng, hoàn ứng TK 141: quyết toán nhiều đợt, số liệu theo sổ cái tại ngày — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — sửa số liệu xem lùi ngày, đếm quá hạn, mẫu 04-TT; quyết toán nhiều đợt (nộp lại, giữ lại, trừ lương 334, chi bổ sung ngay hoặc sau), dòng có hóa đơn GTGT đầu vào (1331, lên bảng kê thuế) và dòng trả nhà cung cấp (331); chi bằng phiếu chi 02-TT, báo nợ hoặc UNC theo định khoản mặc định mới; RowVersion, đính kèm, hàng việc, bảng kiểm đóng kỳ, mục `ADVANCES` ở Trung tâm đối chiếu. Migration `Phase60AdvanceSettlements` (SQLite và PostgreSQL), không quyền mới. Công ty đang dùng cần bấm "Khai định khoản" ở Hạch toán tự động một lần. PR #176.
+
+Chi tiết: `docs/audit/2026-12-27-advances-settlement-upgrade.md`.
 
 ## Lương trên HAK, giảm trừ TNCN, bàn giao công trình XDCB — 27/12/2026
 

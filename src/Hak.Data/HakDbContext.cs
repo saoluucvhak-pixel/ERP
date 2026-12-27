@@ -189,6 +189,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<DebtWriteOffItem> DebtWriteOffItems => Set<DebtWriteOffItem>();
     public DbSet<AdvanceRequest> AdvanceRequests => Set<AdvanceRequest>();
     public DbSet<AdvanceSettlementLine> AdvanceSettlementLines => Set<AdvanceSettlementLine>();
+    public DbSet<AdvanceSettlement> AdvanceSettlements => Set<AdvanceSettlement>();
     public DbSet<CashCount> CashCounts => Set<CashCount>();
     public DbSet<CashCountLine> CashCountLines => Set<CashCountLine>();
     public DbSet<Domain.Inventory.InventoryCount> InventoryCounts => Set<Domain.Inventory.InventoryCount>();
@@ -1140,11 +1141,27 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasOne<BusinessPartner>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.AdvanceId).OnDelete(DeleteBehavior.Cascade);
             e.ToTable(t => t.HasCheckConstraint("ck_advance_requests_amount", "amount > 0"));
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+            e.Property(x => x.Department).HasMaxLength(200);
+            e.Property(x => x.OverdueOverride).HasMaxLength(1000);
+        });
+        b.Entity<AdvanceSettlement>(e =>
+        {
+            e.HasIndex(x => new { x.AdvanceId, x.RoundNo }).IsUnique();
+            e.HasIndex(x => new { x.CompanyId, x.SettlementDate });
+            e.HasOne<AdvanceRequest>().WithMany().HasForeignKey(x => x.AdvanceId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Handling).HasMaxLength(20);
+            e.Property(x => x.Note).HasMaxLength(1000);
         });
         b.Entity<AdvanceSettlementLine>(e =>
         {
             e.HasIndex(x => new { x.AdvanceId, x.LineNo }).IsUnique();
+            e.HasIndex(x => x.SettlementId);
             e.HasOne<Account>().WithMany().HasForeignKey(x => x.ExpenseAccountId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<AdvanceSettlement>().WithMany().HasForeignKey(x => x.SettlementId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.SellerName).HasMaxLength(400);
+            e.Property(x => x.SellerTaxCode).HasMaxLength(20);
+            e.Property(x => x.InvoiceSeries).HasMaxLength(20);
         });
         b.Entity<CashCount>(e =>
         {
@@ -1579,6 +1596,9 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<AdvanceRequest>().Property(x => x.Amount).HasConversion(money);
         b.Entity<AdvanceRequest>().Property(x => x.SpentAmount).HasConversion(moneyNullable);
         b.Entity<AdvanceSettlementLine>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<AdvanceSettlementLine>().Property(x => x.VatAmount).HasConversion(money);
+        b.Entity<AdvanceSettlementLine>().Property(x => x.VatRate).HasConversion(moneyNullable);
+        foreach (var prop in new[] { nameof(AdvanceSettlement.Spent), nameof(AdvanceSettlement.Refund), nameof(AdvanceSettlement.Payroll), nameof(AdvanceSettlement.Extra) }) b.Entity<AdvanceSettlement>().Property(prop).HasConversion(money);
         b.Entity<CashCount>().Property(x => x.CountedTotal).HasConversion(money);
         b.Entity<CashCount>().Property(x => x.BookBalance).HasConversion(moneyNullable);
         b.Entity<CashCount>().Property(x => x.Difference).HasConversion(moneyNullable);

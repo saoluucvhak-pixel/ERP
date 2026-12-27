@@ -47,15 +47,16 @@ Bản trước không có khớp nhóm: hạ phiên bản thì các nhóm đang 
 
 ## Kiểm tra
 
-Trên bản đã gộp PR 175, 177, 178 từ `main`:
+Trên bản đã gộp PR 175, 176, 177, 178 từ `main`:
 
-- 1103/1103 tích hợp trên SQLite, 1103/1103 trên PostgreSQL 16; 218/218 domain; giao diện 434/434, lint 0; E2E 229/229.
+- 1113/1113 tích hợp trên SQLite, 1113/1113 trên PostgreSQL 16; 218/218 domain; giao diện 435/435, lint 0, dựng 0 cảnh báo; E2E chạy trên CI.
 - Migration nâng, hạ, nâng lại đạt trên SQLite và PostgreSQL.
 - `v161.e2e.mjs`: góp vốn, đối chiếu USD, xóa và thu lại nợ, dự phòng ở công ty mới.
 
 Khi gộp:
 
 - Migration `Phase55StockControls` sinh lại sau các migration của `main`, nội dung không đổi.
+- PR 176 (tạm ứng nhiều đợt): `Phase55StockControls` sinh lại sau `Phase60AdvanceSettlements`, phần EF sinh ra khớp bản trước, giữ trigger và lệnh hạ viết tay; lệnh chi lập từ tạm ứng không ghi `Currency` nên số tiền là tiền hạch toán; kiểm kê quỹ giữ loại tiền, tỷ giá bên cạnh quyết toán nhiều đợt.
 - Lệnh chi đang ở ngân hàng so theo đúng loại tiền của lệnh.
 - Tính giá nhóm kho bình quân cuối tháng ghi vật tư lệnh sản xuất qua 621 theo TT99.
 - Cổ tức: mức chặn theo lợi nhuận còn được chia giữ nguyên, thuế TNCN ghi khi chi trả.
