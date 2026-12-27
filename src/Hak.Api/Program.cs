@@ -105,6 +105,7 @@ if (loginLimit > 0)
     });
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new DecimalAsStringConverter()));
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new DateInRangeConverter()));
 
 // Khóa chủ mã hóa bí mật trong CSDL (khóa trao đổi): Hak:SecretKey (base64 32 byte, nên đặt bằng biến môi trường), hoặc tệp secret.key
 // cạnh thư mục dữ liệu. Phải sao lưu RIÊNG khỏi CSDL; mất khóa chủ thì phải cấp lại khóa trao đổi.
@@ -202,6 +203,7 @@ if (File.Exists(Path.Combine(webRoot, "index.html")))
 }
 
 app.UseMiddleware<DomainExceptionMiddleware>();
+app.Use((http, next) => DateInRangeConverter.GuardQuery(http, next));
 app.UseMiddleware<RequireSessionMiddleware>();   // mọi /api/* (trừ danh sách trắng) cần phiên hợp lệ, kiểm trước khi mở giao dịch
 app.UseMiddleware<IdempotencyMiddleware>();   // trong DomainExceptionMiddleware: lỗi nghiệp vụ hoàn tác giao dịch rồi mới thành mã HTTP
 app.MapHakEndpoints();
