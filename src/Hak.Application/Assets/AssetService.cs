@@ -693,6 +693,10 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
             if (a.AccumulatedAccountId is { } acc) Add(acc, -accumulated);
         }
 
+        // Tài khoản nhận bàn giao công trình cũng phải đối chiếu khi chưa lập thẻ nào trên đó, nếu không phần đã bàn giao mà quên lập thẻ sẽ không ai thấy.
+        foreach (var account in await (from l in db.ConstructionHandoverLines join h in db.ConstructionHandovers on l.HandoverId equals h.Id join v in db.Vouchers on h.VoucherId equals v.Id
+                                       where h.CompanyId == ctx.CompanyId && h.Date <= asOf && v.Status == VoucherStatus.Posted select l.AssetAccountId).Distinct().ToListAsync()) Add(account, 0);
+
         var accountIds = register.Keys.ToList();
         var sums = await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == ctx.CompanyId && accountIds.Contains(l.AccountId) && l.PostingDate <= asOf)
             .GroupBy(l => new { l.AccountId, l.Side }).Select(g => new { g.Key.AccountId, g.Key.Side, Total = g.Sum(x => x.Amount) }).ToListAsync();
@@ -702,7 +706,7 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
         {
             var ledger = sums.Where(s => s.AccountId == r.Key).Sum(s => s.Side == Side.Debit ? s.Total : -s.Total);
             var kind = accumulatedAccounts.Contains(r.Key) ? "Hao mòn lũy kế"
-                : assets.Where(a => a.AssetAccountId == r.Key).All(a => a.Class == AssetClass.Tool) ? "Giá trị CCDC còn lại" : "Nguyên giá";
+                : assets.Where(a => a.AssetAccountId == r.Key).ToList() is { Count: > 0 } on && on.All(a => a.Class == AssetClass.Tool) ? "Giá trị CCDC còn lại" : "Nguyên giá";
             return new AssetReconcileRow(r.Key, accounts[r.Key], kind, r.Value, ledger, ledger - r.Value);
         }).OrderBy(r => r.AccountCode, StringComparer.Ordinal).ToList();
     }

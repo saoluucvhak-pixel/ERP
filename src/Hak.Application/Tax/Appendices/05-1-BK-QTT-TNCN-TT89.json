@@ -90,8 +90,9 @@
      "code": "17",
      "label": "Từ thiện, nhân đạo, khuyến học",
      "kind": "money",
+     "source": "CHARITY",
      "total": "31",
-     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+     "note": "Theo các khoản đóng góp đã khai ở hồ sơ người lao động trong năm."
     },
     {
      "code": "18",
@@ -104,8 +105,9 @@
      "code": "19",
      "label": "Quỹ hưu trí tự nguyện được trừ",
      "kind": "money",
+     "source": "PENSION",
      "total": "33",
-     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+     "note": "Theo các khoản đã khai trong năm, mỗi tháng không quá mức của biểu tham số."
     },
     {
      "code": "20",
@@ -203,7 +205,7 @@
      "code": "47",
      "label": "Từ thiện, nhân đạo, khuyến học",
      "kind": "money",
-     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+     "note": "Phần mềm không tách khoản đóng ở tổ chức trước; điền tay nếu có, số đó đã nằm trong bảng trên khi được khai."
     },
     {
      "code": "48",
@@ -215,7 +217,7 @@
      "code": "49",
      "label": "Quỹ hưu trí tự nguyện được trừ",
      "kind": "money",
-     "note": "Chưa theo dõi trong phần mềm; điền tay nếu có."
+     "note": "Phần mềm không tách khoản đóng ở tổ chức trước; điền tay nếu có, số đó đã nằm trong bảng trên khi được khai."
     },
     {
      "code": "50",

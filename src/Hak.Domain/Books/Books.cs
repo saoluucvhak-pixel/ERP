@@ -33,6 +33,41 @@ public sealed class ConstructionCost
     public Guid CreatedBy { get; set; }
 }
 
+/// <summary>
+/// Biên bản nghiệm thu bàn giao đưa vào sử dụng: chuyển chi phí đã tập hợp của một công trình thành tài sản. Bất biến, chỉ có hiệu lực khi chứng từ (nguồn HAK.XDCB) đã ghi sổ; lập sai thì hủy chứng từ rồi lập biên bản khác.
+/// </summary>
+public sealed class ConstructionHandover
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public Guid ProjectId { get; set; }
+    public string Number { get; set; } = "";
+    public DateOnly Date { get; set; }
+    /// <summary>Hạng mục hoàn thành được bàn giao.</summary>
+    public string WorkItem { get; set; } = "";
+    public string? Note { get; set; }
+    public Guid VoucherId { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public Guid CreatedBy { get; set; }
+    public List<ConstructionHandoverLine> Lines { get; set; } = [];
+}
+
+/// <summary>Phần chi phí của một nội dung, lấy từ một tài khoản xây dựng cơ bản, tính vào nguyên giá của một tài sản trên biên bản.</summary>
+public sealed class ConstructionHandoverLine
+{
+    public Guid Id { get; set; }
+    public Guid HandoverId { get; set; }
+    public Guid CompanyId { get; set; }
+    public int LineNo { get; set; }
+    /// <summary>Thứ tự tài sản trên biên bản, trùng số dòng ghi Nợ trên chứng từ.</summary>
+    public int AssetNo { get; set; }
+    public string AssetName { get; set; } = "";
+    public Guid AssetAccountId { get; set; }
+    public ConstructionCostKind Kind { get; set; }
+    public Guid CostAccountId { get; set; }
+    public decimal Amount { get; set; }
+}
+
 public enum VatReliefKind { Refund = 1, Exemption = 2 }
 
 /// <summary>

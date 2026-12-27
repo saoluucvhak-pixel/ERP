@@ -133,7 +133,8 @@ public sealed class AdvanceService(HakDbContext db, AccountingEngine engine, Aud
                 throw new DomainException(ErrorCodes.InvalidStateTransition, row.SettlementPending ? $"Đã có chứng từ quyết toán {row.SettlementVoucherNumber} chờ ghi sổ." : $"Khoản tạm ứng {a.Number} chưa chi hoặc đã quyết toán.");
             var advance = await AdvanceAccountAsync(ctx);
             var spent = lines.Sum(l => l.Amount);
-            var diff = a.Amount - spent;                                    // > 0 hoàn lại, < 0 chi bổ sung
+            var remaining = row.Outstanding;                                // phần đã trừ vào lương không quyết toán lại
+            var diff = remaining - spent;                                    // > 0 hoàn lại, < 0 chi bổ sung
             if (diff != 0)
             {
                 if (cashAccountId is null) throw new DomainException(ErrorCodes.ValidationFailed, diff > 0 ? "Chi ít hơn tạm ứng: chọn TK tiền nhận hoàn lại." : "Chi nhiều hơn tạm ứng: chọn TK tiền để chi bổ sung.");
@@ -150,8 +151,8 @@ public sealed class AdvanceService(HakDbContext db, AccountingEngine engine, Aud
             var vl = new List<VoucherLineInput>();
             foreach (var l in lines)
                 vl.Add(new VoucherLineInput(l.ExpenseAccountId, Side.Debit, l.Amount, Description: string.Join(" – ", new[] { l.Description, l.DocumentNo is null ? null : $"CT {l.DocumentNo}" }.Where(x => !string.IsNullOrWhiteSpace(x)))));
-            // Có TK tạm ứng đúng số tiền đã nhận, bù trừ khoản chi tạm ứng; phần dư hoàn lại ghi Nợ tiền, phần chi vượt ghi Có tiền.
-            vl.Add(new VoucherLineInput(advance.Id, Side.Credit, a.Amount, a.EmployeeId, Description: $"Quyết toán tạm ứng {a.Number}", SettleJournalLineId: payLine));
+            // Có TK tạm ứng đúng số tiền còn phải quyết toán, bù trừ khoản chi tạm ứng; phần dư hoàn lại ghi Nợ tiền, phần chi vượt ghi Có tiền.
+            vl.Add(new VoucherLineInput(advance.Id, Side.Credit, remaining, a.EmployeeId, Description: $"Quyết toán tạm ứng {a.Number}", SettleJournalLineId: payLine));
             if (diff > 0) vl.Add(new VoucherLineInput(cashAccountId!.Value, Side.Debit, diff, Description: $"Hoàn ứng {a.Number}"));
             if (diff < 0) vl.Add(new VoucherLineInput(cashAccountId!.Value, Side.Credit, -diff, Description: $"Chi bổ sung theo quyết toán {a.Number}"));
             var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, $"Quyết toán tạm ứng {a.Number} – {row.EmployeeName}", vl,
@@ -161,7 +162,7 @@ public sealed class AdvanceService(HakDbContext db, AccountingEngine engine, Aud
             foreach (var (l, i) in lines.Select((l, i) => (l, i)))
                 db.AdvanceSettlementLines.Add(new AdvanceSettlementLine { Id = Ids.New(), AdvanceId = a.Id, LineNo = i + 1, ExpenseAccountId = l.ExpenseAccountId, Amount = l.Amount,
                     Description = l.Description, DocumentNo = l.DocumentNo, DocumentDate = l.DocumentDate });
-            await audit.AppendAsync(ctx.CompanyId, ctx, "advance.settle", "advance", a.Id.ToString(), new { a.Number, spent, advanced = a.Amount, diff, voucher = v.Number });
+            await audit.AppendAsync(ctx.CompanyId, ctx, "advance.settle", "advance", a.Id.ToString(), new { a.Number, spent, advanced = a.Amount, remaining, diff, voucher = v.Number });
             await db.SaveChangesAsync();
             return v;
         });
@@ -216,6 +217,7 @@ public sealed class AdvanceService(HakDbContext db, AccountingEngine engine, Aud
         var vouchers = await db.Vouchers.AsNoTracking().Where(v => vids.Contains(v.Id)).Select(v => new { v.Id, v.Number, v.Status }).ToDictionaryAsync(v => v.Id);
         var eids = list.Select(a => a.EmployeeId).Distinct().ToList();
         var emps = await db.BusinessPartners.AsNoTracking().Where(p => eids.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+        var elsewhere = await ClearedElsewhereAsync(list);
         static bool Live(VoucherStatus s) => s is not (VoucherStatus.Cancelled or VoucherStatus.Reversed);
         return list.Select(a =>
         {
@@ -224,7 +226,8 @@ public sealed class AdvanceService(HakDbContext db, AccountingEngine engine, Aud
             var status = a.Status;
             if (status is AdvanceStatus.Approved or AdvanceStatus.Paid or AdvanceStatus.Settled)
                 status = set is { Status: VoucherStatus.Posted } ? AdvanceStatus.Settled : pay is { Status: VoucherStatus.Posted } ? AdvanceStatus.Paid : AdvanceStatus.Approved;
-            var outstanding = status == AdvanceStatus.Paid ? a.Amount : 0m;
+            var outstanding = status == AdvanceStatus.Paid ? a.Amount - elsewhere.GetValueOrDefault(a.Id) : 0m;
+            if (status == AdvanceStatus.Paid && outstanding <= 0) status = AdvanceStatus.Settled;   // đã trừ hết vào lương
             var overdue = outstanding > 0 ? Math.Max(day.DayNumber - a.DueDate.DayNumber, 0) : 0;
             var emp = emps[a.EmployeeId];
             return new AdvanceRow(a.Id, a.Number, a.EmployeeId, emp.Code, emp.Name, a.Purpose, a.Amount, a.RequestDate, a.DueDate, status, pay?.Number, set?.Number,
@@ -259,6 +262,26 @@ public sealed class AdvanceService(HakDbContext db, AccountingEngine engine, Aud
         return await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id
                       where e.VoucherId == pid && l.CompanyId == ctx.CompanyId && l.AccountId == advanceAccountId && l.Side == Side.Debit && l.PartnerId == a.EmployeeId
                       select l.Id).FirstAsync();
+    }
+
+    /// <summary>Dòng Nợ đã ghi sổ của phiếu tạm ứng: khoản mà quyết toán hoặc khấu trừ lương bù trừ vào. Null khi phiếu không có, chưa chi, đã đảo hoặc của người khác.</summary>
+    internal static async Task<Guid?> PaymentLineAsync(HakDbContext db, Guid companyId, string number, Guid employeeId)
+        => await (from a in db.AdvanceRequests join v in db.Vouchers on a.PaymentVoucherId equals v.Id join e in db.JournalEntries on v.Id equals e.VoucherId join l in db.JournalLines on e.Id equals l.JournalEntryId
+                  where a.CompanyId == companyId && a.Number == number && a.EmployeeId == employeeId && v.Status == VoucherStatus.Posted && l.Side == Side.Debit && l.PartnerId == employeeId
+                  select (Guid?)l.Id).FirstOrDefaultAsync();
+
+    /// <summary>
+    /// Phần của từng phiếu đã chi mà nơi khác đã bù trừ (khấu trừ lương, ghép công nợ), không tính chứng từ quyết toán của chính phiếu.
+    /// </summary>
+    private async Task<Dictionary<Guid, decimal>> ClearedElsewhereAsync(IReadOnlyList<AdvanceRequest> list)
+    {
+        var paid = list.Where(a => a.PaymentVoucherId is not null).ToDictionary(a => a.PaymentVoucherId!.Value);
+        if (paid.Count == 0) return [];
+        var ids = paid.Keys.ToList();
+        var rows = await (from s in db.SettlementAllocations join l in db.JournalLines on s.DebitLineId equals l.Id join e in db.JournalEntries on l.JournalEntryId equals e.Id
+                          join c in db.JournalLines on s.CreditLineId equals c.Id join ce in db.JournalEntries on c.JournalEntryId equals ce.Id
+                          where ids.Contains(e.VoucherId) && s.VoidedAt == null select new { e.VoucherId, Other = ce.VoucherId, s.Amount }).AsNoTracking().ToListAsync();
+        return rows.Where(r => paid[r.VoucherId].SettlementVoucherId != r.Other).GroupBy(r => r.VoucherId).ToDictionary(g => paid[g.Key].Id, g => g.Sum(r => r.Amount));
     }
 
     private Task<string> NextNumberAsync(Guid companyId, DateOnly date) => Numbering.NextAsync(db, companyId, date, "TU");

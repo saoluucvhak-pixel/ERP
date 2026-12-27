@@ -40,7 +40,9 @@
   "sources": [
    "https://vanban.chinhphu.vn/?docid=51258&pageid=27160"
   ],
-  "note": "Biểu 7 bậc đã so với Điều 22 Luật 04/2007/QH12. Mức giảm trừ 11 triệu và 4,4 triệu của Nghị quyết 954/2020 chưa đọc bản gốc."
+  "note": "Biểu 7 bậc đã so với Điều 22 Luật 04/2007/QH12. Mức giảm trừ 11 triệu và 4,4 triệu của Nghị quyết 954/2020 chưa đọc bản gốc.",
+  "pensionMonthlyCap": 1000000,
+  "reliefBasis": "Từ thiện: Điều 20 Luật Thuế TNCN 04/2007/QH12. Hưu trí tự nguyện tối đa 1 triệu đồng mỗi tháng: quy định áp dụng trước Nghị định 253/2026/NĐ-CP, chưa đọc lại bản gốc."
  },
  {
   "key": "PIT-PARAM@2026",
@@ -75,6 +77,11 @@
   "sources": [
    "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/luat109-2025.pdf#page=8",
    "https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/11/nq110cuaubtvqh.pdf"
+  ],
+  "pensionMonthlyCap": 3000000,
+  "reliefBasis": "Nghị định 253/2026/NĐ-CP: điểm a khoản 2 Điều 46 (hưu trí, tối đa 3 triệu đồng mỗi tháng, gồm phần người lao động và người sử dụng lao động đóng), Điều 49 (từ thiện, nhân đạo, khuyến học).",
+  "reliefSources": [
+   "https://congbaocdn.chinhphu.vn/180507251028987904/2026/7/16/469959-1784171413_v1_1784174315_signed.pdf"
   ]
  }
 ]

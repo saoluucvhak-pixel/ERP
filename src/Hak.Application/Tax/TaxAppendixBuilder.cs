@@ -159,7 +159,7 @@ internal sealed class TaxAppendixBuilder(HakDbContext db, PitService pit, CitSer
         Dictionary<string, object?> Row(PitListPerson p) => new()
         {
             ["NAME"] = p.Name, ["TAX_CODE"] = p.TaxCode, ["AUTHORIZES"] = p.Authorizes, ["NON_RESIDENT"] = !p.Resident, ["INCOME"] = p.Income, ["PRIOR_INCOME"] = p.PriorIncome, ["EXEMPT"] = p.Exempt, ["DEPENDANTS"] = p.Dependants,
-            ["DEDUCTION"] = p.Deduction, ["INSURANCE"] = p.Insurance, ["PRIOR_INSURANCE"] = p.PriorInsurance, ["TAXABLE"] = p.Taxable, ["WITHHELD"] = p.Withheld, ["PRIOR_TAX"] = p.PriorTax, ["DUE"] = p.Due,
+            ["DEDUCTION"] = p.Deduction, ["INSURANCE"] = p.Insurance, ["PRIOR_INSURANCE"] = p.PriorInsurance, ["CHARITY"] = p.Charity, ["PENSION"] = p.Pension, ["TAXABLE"] = p.Taxable, ["WITHHELD"] = p.Withheld, ["PRIOR_TAX"] = p.PriorTax, ["DUE"] = p.Due,
             ["OVER"] = p.Difference is { } over ? Math.Max(0m, -over) : null, ["UNDER"] = p.Difference is { } under ? Math.Max(0m, under) : null, ["SMALL"] = p.Small,
         };
         List<Dictionary<string, object?>> Rows(Func<PitListPerson, bool> which) => Numbered(x.People.Where(which).Select(Row));

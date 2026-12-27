@@ -1,3 +1,4 @@
+using Hak.Application.Assets;
 using Hak.Application.Books;
 using Hak.Domain.Books;
 
@@ -25,6 +26,13 @@ public static class BookEndpoints
         c.MapPut("/projects/{id:guid}", async (HttpContext http, Guid id, ConstructionProjectInput r, ConstructionService s) => Results.Ok(new { id = await s.SaveProjectAsync(await http.SessionAsync(), id, r) }));
         c.MapDelete("/projects/{id:guid}", async (HttpContext http, Guid id, long rowVersion, ConstructionService s) => { await s.DeleteProjectAsync(await http.SessionAsync(), id, rowVersion); return Results.NoContent(); });
         c.MapGet("/projects/{id:guid}/book", async (HttpContext http, Guid id, DateOnly from, DateOnly to, ConstructionService s) => Results.Ok(await s.BookAsync(await http.SessionAsync(), id, from, to)));
+        c.MapGet("/handovers", async (HttpContext http, Guid? projectId, ConstructionHandoverService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), projectId)));
+        c.MapPost("/projects/{id:guid}/handover-preview", async (HttpContext http, Guid id, HandoverInput r, ConstructionHandoverService s) => Results.Ok(await s.PreviewAsync(await http.SessionAsync(), id, r)));
+        c.MapPost("/projects/{id:guid}/handovers", async (HttpContext http, Guid id, HandoverInput r, ConstructionHandoverService s) =>
+        { var h = await s.GenerateAsync(await http.SessionAsync(), id, r); return Results.Ok(new { id = h.Id, number = h.Number, voucherId = h.VoucherId }); });
+        c.MapPost("/handovers/{id:guid}/undo", async (HttpContext http, Guid id, ReasonRequest r, ConstructionHandoverService s) => { await s.UndoAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
+        c.MapPost("/handovers/{id:guid}/assets/{assetNo:int}/card", async (HttpContext http, Guid id, int assetNo, AssetInput r, ConstructionHandoverService s) =>
+        { var a = await s.CreateCardAsync(await http.SessionAsync(), id, assetNo, r); return Results.Ok(new { id = a.Id, code = a.Code }); });
         c.MapGet("/lines", async (HttpContext http, DateOnly from, DateOnly to, bool? onlyOpen, ConstructionService s) => Results.Ok(await s.CostLinesAsync(await http.SessionAsync(), from, to, onlyOpen ?? false)));
         c.MapPut("/lines/{id:guid}", async (HttpContext http, Guid id, ConstructionClassifyRequest r, ConstructionService s) => { await s.ClassifyAsync(await http.SessionAsync(), id, r.Parts ?? []); return Results.NoContent(); });
 
