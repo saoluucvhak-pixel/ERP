@@ -60,7 +60,8 @@ export function numberText(v: string): string {
 
 const xmlOf = (files: Map<string, Uint8Array>, name: string) => { const f = files.get(name); return f ? dec.decode(f) : undefined }
 
-export async function readXlsx(bytes: Uint8Array): Promise<string[][]> {
+/** `number`: cách ghi ô kiểu số (mặc định giữ dấu chấm thập phân), để nơi nhận phân biệt được với chữ người dùng gõ. */
+export async function readXlsx(bytes: Uint8Array, number: (v: string) => string = v => v): Promise<string[][]> {
   const files = await readZip(bytes)
   const shared = [...(xmlOf(files, 'xl/sharedStrings.xml') ?? '').matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m => textOf(m[1]))
   // First sheet in workbook order → its part via the workbook relationships.
@@ -87,7 +88,7 @@ export async function readXlsx(bytes: Uint8Array): Promise<string[][]> {
       else if (t === 'inlineStr') text = textOf(body)
       else if (t === 'str' || t === 'e') text = unescapeXml(vv ?? '')
       else if (t === 'b') text = vv === '1' ? '1' : '0'
-      else if (vv != null) text = numberText(vv)
+      else if (vv != null) text = number(numberText(vv))
       cells[col] = text
     }
     while (rows.length < rowNo - 1) rows.push([])
@@ -122,9 +123,9 @@ export function parseCsv(text: string): string[][] {
 }
 
 /** Reads a user-chosen file: .xlsx by content signature, anything else as UTF-8 CSV. */
-export async function readSheetFile(file: File): Promise<string[][]> {
+export async function readSheetFile(file: File, number?: (v: string) => string): Promise<string[][]> {
   const bytes = new Uint8Array(await file.arrayBuffer())
-  if (bytes[0] === 0x50 && bytes[1] === 0x4b) return readXlsx(bytes)
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) return readXlsx(bytes, number)
   if (/\.xls$/i.test(file.name)) throw new Error('Tệp .xls (Excel 97–2003) chưa hỗ trợ; lưu lại dưới dạng .xlsx hoặc CSV UTF-8.')
   return parseCsv(dec.decode(bytes))
 }

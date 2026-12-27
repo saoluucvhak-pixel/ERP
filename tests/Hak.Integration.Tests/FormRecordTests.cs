@@ -117,6 +117,33 @@ public class FormRecordTests
     }
 
     [Fact]
+    public async Task Catalog_GivesOnlyWhatTheFormsOfThatAreaNeed_AndOnlyToTheirReaders()
+    {
+        using var h = await HostAsync();
+        using var s = h.NewScope();
+        await s.Setup.CreateAccountAsync(h.Admin, "INV", "Hàng tồn kho");
+        await s.Stock.CreateItemAsync(h.Admin, "VT01", "Keo dán", "kg", "INV");
+
+        var stock = await s.Forms.SetupAsync(With(h.Preparer, Permissions.StockDocument), "stock");
+        Assert.Equal(["04-VT", "06-VT"], stock.Forms.Select(f => f.No).Order());
+        Assert.Equal(("VT01", "kg"), stock.Items.Select(i => (i.Code, i.Unit!)).Single());
+        Assert.Empty(stock.Employees); Assert.Empty(stock.Partners); Assert.Empty(stock.Assets); Assert.Empty(stock.CashAccounts);
+
+        var payroll = await s.Forms.SetupAsync(With(h.Preparer, Permissions.SensitiveView), "payroll");
+        Assert.Equal(5, payroll.Forms.Count);
+        Assert.Contains(payroll.Employees, e => e.Code == "NV01");
+        Assert.DoesNotContain(payroll.Employees, e => e.Id == h.Partner["KH01"]);
+        Assert.Empty(payroll.Items);
+
+        var money = await s.Forms.SetupAsync(With(h.Preparer, Permissions.CashDocument), "money");
+        Assert.DoesNotContain("VND", money.Currencies);
+        Assert.Contains(money.CashAccounts, a => a.Code == "CASH");
+
+        Assert.Equal(ErrorCodes.Forbidden, (await Fails(() => s.Forms.SetupAsync(With(h.Preparer, Permissions.ReportView), "payroll"))).Code);
+        Assert.Equal(ErrorCodes.NotFound, (await Fails(() => s.Forms.SetupAsync(All(h), "khong-co"))).Code);
+    }
+
+    [Fact]
     public async Task Input_IsChecked_UnknownKeysTypesNegativesDuplicatesAndPeriod()
     {
         using var h = await HostAsync();

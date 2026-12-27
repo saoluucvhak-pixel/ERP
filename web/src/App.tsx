@@ -43,6 +43,7 @@ const OrdersView = lazy(() => import('./Orders').then(m => ({ default: m.OrdersV
 const ContractsView = lazy(() => import('./Contracts').then(m => ({ default: m.ContractsView })))
 const AdvancesView = lazy(() => import('./Advances').then(m => ({ default: m.AdvancesView })))
 const CashCountView = lazy(() => import('./Advances').then(m => ({ default: m.CashCountView })))
+const FormRecordsView = lazy(() => import('./FormRecords').then(m => ({ default: m.FormRecordsView })))
 const EquityView = lazy(() => import('./Equity').then(m => ({ default: m.EquityView })))
 const SalesApprovalsView = lazy(() => import('./SalesApprovals').then(m => ({ default: m.SalesApprovalsView })))
 const ServiceAcceptancesView = lazy(() => import('./ServiceAcceptances').then(m => ({ default: m.ServiceAcceptancesView })))
@@ -92,6 +93,11 @@ const SCREENS = [
   { key: 'cash', label: 'Thu / Chi tiền', el: () => <CashDocsView /> },
   { key: 'advances', label: 'Tạm ứng', el: () => <AdvancesView /> },
   { key: 'cashcount', label: 'Kiểm kê quỹ', el: () => <CashCountView /> },
+  { key: 'moneyforms', label: 'Kiểm kê ngoại tệ, vàng', el: () => <FormRecordsView key="money" area="money" /> },
+  { key: 'stockforms', label: 'Bảng kê mua hàng, vật tư', el: () => <FormRecordsView key="stock" area="stock" /> },
+  { key: 'payrollforms', label: 'Thưởng, làm thêm, giao khoán', el: () => <FormRecordsView key="payroll" area="payroll" /> },
+  { key: 'assetforms', label: 'Đánh giá lại TSCĐ', el: () => <FormRecordsView key="asset" area="asset" /> },
+  { key: 'salesforms', label: 'Đại lý, thẻ quầy hàng', el: () => <FormRecordsView key="sales" area="sales" /> },
   { key: 'equity', label: 'Vốn góp, cổ tức', el: () => <EquityView /> },
   { key: 'salesapproval', label: 'Phê duyệt bán hàng', el: () => <SalesApprovalsView /> },
   { key: 'services', label: 'Nghiệm thu dịch vụ', el: () => <ServiceAcceptancesView /> },
@@ -149,22 +155,27 @@ const LAUNCHER = [
   { key: 'einvoice:Sales', screen: 'einvoice', kind: 'Sales', group: 'Chu trình doanh thu', label: 'Hóa đơn điện tử (phát hành)' },
   { key: 'discounts:Sales', screen: 'discounts', kind: 'Sales', group: 'Chu trình doanh thu', label: 'Chiết khấu thương mại' },
   { key: 'paydiscount', group: 'Chu trình doanh thu', label: 'Chiết khấu thanh toán' },
+  { key: 'salesforms', group: 'Chu trình doanh thu', label: 'Hàng đại lý, thẻ quầy hàng' },
   { key: 'orders:Purchase', screen: 'orders', kind: 'Purchase', group: 'Chu trình cung ứng', label: 'Đơn mua hàng' },
   { key: 'procurement', group: 'Chu trình cung ứng', label: 'Mua hàng → Thanh toán' },
   { key: 'trade:Purchase', screen: 'trade', kind: 'Purchase', group: 'Chu trình cung ứng', label: 'Hóa đơn mua hàng' },
   { key: 'stock', group: 'Chu trình cung ứng', label: 'Kho (phiếu, kiểm kê, tồn)' },
+  { key: 'stockforms', group: 'Chu trình cung ứng', label: 'Bảng kê mua hàng, vật tư còn lại' },
   { key: 'einvoice:Purchase', screen: 'einvoice', kind: 'Purchase', group: 'Chu trình cung ứng', label: 'Hóa đơn điện tử của nhà cung cấp' },
   { key: 'production', group: 'Chu trình chuyển đổi', label: 'Sản xuất (lệnh, giá thành)' },
   { key: 'payroll', group: 'Nhân sự – tiền lương', label: 'Lương' },
+  { key: 'payrollforms', group: 'Nhân sự – tiền lương', label: 'Thưởng, làm thêm giờ, giao khoán' },
   { key: 'cash', group: 'Quỹ & Ngân hàng', label: 'Thu / Chi tiền' },
   { key: 'bank', group: 'Quỹ & Ngân hàng', label: 'Ngân hàng' },
   { key: 'advances', group: 'Quỹ & Ngân hàng', label: 'Tạm ứng' },
   { key: 'cashcount', group: 'Quỹ & Ngân hàng', label: 'Kiểm kê quỹ' },
+  { key: 'moneyforms', group: 'Quỹ & Ngân hàng', label: 'Kiểm kê quỹ ngoại tệ, vàng tiền tệ' },
   { key: 'assets', group: 'Tài sản, CCDC', label: 'Tài sản cố định' },
   { key: 'tools', group: 'Tài sản, CCDC', label: 'Công cụ dụng cụ' },
   { key: 'prepaid', group: 'Tài sản, CCDC', label: 'Chi phí trả trước' },
   { key: 'depreciation', group: 'Tài sản, CCDC', label: 'Khấu hao, phân bổ' },
   { key: 'assetcycle', group: 'Tài sản, CCDC', label: 'Mua sắm, bàn giao, bảo trì, kiểm kê' },
+  { key: 'assetforms', group: 'Tài sản, CCDC', label: 'Đánh giá lại TSCĐ' },
   { key: 'vat', group: 'Thuế', label: 'Thuế GTGT' },
   { key: 'tax', group: 'Thuế', label: 'Hồ sơ và nghĩa vụ thuế' },
   { key: 'vouchers', group: 'Tổng hợp & Tài chính', label: 'Chứng từ kế toán' },

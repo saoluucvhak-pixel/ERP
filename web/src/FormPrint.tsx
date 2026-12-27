@@ -26,7 +26,7 @@ export function FormSheet({ form, data }: { form: VoucherForm; data: PrintData }
   const first = plan(asked), landscape = first.some(p => p.orientation === 'landscape') || asked === 'landscape', plans = landscape ? plan('landscape') : first
   const legal = voucherHead(form.no, data.regime), date = <p className="sign-date">{HAND_DATE}</p>
   const lines = (ls: FormLine[] = []) => ls.map((l, i) => <Line key={i} line={l} lead={form.blank} />)
-  return <PrintDoc data={data} title={form.title} legal={legal} department={departmentLine(form.no)} refs={form.refs.map((l, i) => <Line key={i} line={l} />)} sub={<div className="center">{form.date}</div>} stamp={form.stamp} signers={form.signers}
+  return <PrintDoc data={data} title={form.title} legal={legal} department={departmentLine(form.no, form.department)} refs={form.refs.map((l, i) => <Line key={i} line={l} />)} sub={<div className="center">{form.date}</div>} stamp={form.stamp} signers={form.signers}
     orientation={landscape ? 'landscape' : 'portrait'} fontSize={Math.min(Number(layout.fontSize), ...plans.map(p => p.fontSize))} note={form.no ? 'dùng cho năm không theo Thông tư 99' : 'Phụ lục I Thông tư 99 không có mẫu này'}
     before={form.signDate && date} tail={<>{lines(form.tail)}{form.tailSigners && <>{date}<Signs signers={form.tailSigners} /></>}</>}>
     {lines(form.lines)}

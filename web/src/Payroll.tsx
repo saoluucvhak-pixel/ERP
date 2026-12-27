@@ -11,7 +11,12 @@ import { who } from './approval'
 import { FormButtons } from './FormPrint'
 import { usePermission } from './perms'
 import { loadFormPrint } from './printdata'
-import { contributionForm, payrollAllocationForm, payrollForm, type PayrollPrint, type PayrollTotalsPrint } from './voucherform'
+import { contributionForm, payrollAllocationForm, type PayrollPrint, type PayrollTotalsPrint } from './voucherform'
+import { loadPayroll } from './recordload'
+import { RecordEditor } from './FormRecordEditor'
+import type { FormSetup } from './recordinput'
+import type { RecordView } from './recordforms'
+import { confirmLeave } from './unsaved'
 import { useDraftGuard, useUnsavedGuard } from './unsaved'
 
 interface Totals { employees: number; gross: string; socialInsurance: string; healthInsurance: string; unemploymentInsurance: string; personalIncomeTax: string; otherDeduction: string; net: string; employerContributions: string }
@@ -49,6 +54,21 @@ export function PayrollView() {
     summary: await get<SummaryRow[]>(`/payroll/summary?from=${from}&to=${to}`).catch(e => { if (e instanceof ApiError && e.status === 403) return null; throw e }),
   }))), [run, fetchView, from, to])
   useEffect(() => { load() }, [load])
+
+  // Phần chi tiết của mẫu 01-LĐTL gắn với một bảng lương đã nhận.
+  const [detail, setDetail] = useState<{ key: string; setup: FormSetup; record: RecordView | null; sheet: { id: string; date: string; people: PayrollPrint['lines'] } } | null>(null), [detailInfo, setDetailInfo] = useState<Info>(null)
+  const canImport = usePermission('data.import')
+  const openDetail = async (s: Pick<Sheet, 'id' | 'postingDate'>) => {
+    if (detail && !await confirmLeave()) return
+    await run(async () => {
+      const [setup, pay, { record }] = await Promise.all([get<FormSetup>('/form-records/catalog?area=sheet'), get<PayrollPrint>(`/payroll/sheets/${s.id}`), get<{ record: RecordView | null }>(`/form-records/by-sheet/${s.id}`)])
+      setDetailInfo(null); setDetail({ key: `${s.id}|${record?.row.rowVersion ?? 0}`, setup, record, sheet: { id: s.id, date: s.postingDate, people: pay.lines } })
+    })
+  }
+  const voidDetail = async (r: RecordView) => {
+    const reason = await askText(`Lý do hủy ${r.row.number}:`)
+    if (reason) await run(async () => { await post(`/form-records/${r.row.id}/void`, { reason, rowVersion: r.row.rowVersion }); setDetail(null); setDetailInfo(`Đã hủy phần chi tiết ${r.row.number}. Bấm Chi tiết 01-LĐTL để lập lại.`) })
+  }
 
   const send = (commit: boolean) => run(async () => {
     if (!file) throw new Error('Chọn file bảng lương (JSON).')
@@ -95,11 +115,15 @@ export function PayrollView() {
         <div className="scroll"><table className="grid"><thead><tr><th>Bảng lương</th><th>Phiên bản</th><th>Kỳ</th><th>Ngày hạch toán</th><th>Chứng từ</th><th>Trạng thái</th><th className="num">Số NV</th><th className="num">Lương gộp</th><th className="num">Thực lĩnh</th><th /></tr></thead>
           <tbody>{sheets.map(s => <tr key={s.id}><td title={s.description}>{s.sourceId}</td><td>{s.sourceVersion}</td><td>{formatDate(s.periodFrom)} – {formatDate(s.periodTo)}</td><td>{formatDate(s.postingDate)}</td>
             <td>{s.voucherNumber}</td><td>{STATUS_VI[s.voucherStatus] ?? s.voucherStatus}</td><td className="num">{s.employees}</td><td className="num">{formatMoney(s.gross)}</td><td className="num">{formatMoney(s.net)}</td>
-            <td>{seesPay && <FormButtons sensitive label={`Bảng thanh toán tiền lương ${s.sourceId}`} fileName={`Bang_luong_${s.sourceId}`} load={async () => { const [pay, data] = await Promise.all([get<PayrollPrint>(`/payroll/sheets/${s.id}`), loadFormPrint('01-LĐTL', s.postingDate)]); return { data, form: payrollForm(pay, data) } }} />}
+            <td>{seesPay && <FormButtons sensitive label={`Bảng thanh toán tiền lương ${s.sourceId}`} fileName={`Bang_luong_${s.sourceId}`} load={() => loadPayroll(s.id)} />}
+              {seesPay && <button disabled={busy} title="Hệ số, công, sản phẩm, phụ cấp, tạm ứng kỳ I của mẫu 01-LĐTL" onClick={() => openDetail(s)}>Chi tiết 01-LĐTL</button>}
               <FormButtons printLabel="In bảng kê trích nộp" excelLabel="Excel trích nộp" label={`Bảng kê trích nộp theo lương ${s.sourceId}`} fileName={`Trich_nop_${s.sourceId}`} load={async () => { const [t, data] = await Promise.all([totals(s.id), loadFormPrint('07-LĐTL', s.postingDate)]); return { data, form: contributionForm(t, data) } }} />
               <FormButtons printLabel="In bảng phân bổ lương" excelLabel="Excel phân bổ lương" label={`Bảng phân bổ tiền lương ${s.sourceId}`} fileName={`Phan_bo_luong_${s.sourceId}`} load={async () => { const [t, data] = await Promise.all([totals(s.id), loadFormPrint('08-LĐTL', s.postingDate)]); return { data, form: payrollAllocationForm(t, data) } }} /></td></tr>)}
             {sheets.length === 0 && <tr><td colSpan={10} className="muted">Chưa có bảng lương trong khoảng ngày.</td></tr>}</tbody></table></div>
+        <DoneMsg done={detailInfo} />
       </section>
+      {detail && <><RecordEditor key={detail.key} def={detail.setup.forms[0]} setup={detail.setup} record={detail.record ?? undefined} sheet={detail.sheet} onChanged={(m, _, close) => { setDetailInfo(m); if (close) setDetail(null) }} onClose={async () => { if (await confirmLeave()) setDetail(null) }} />
+        {detail.record && canImport && <p><button disabled={busy} onClick={() => voidDetail(detail.record!)}>Hủy phần chi tiết {detail.record.row.number} để lập lại</button></p>}</>}
 
       <FlowStrip steps={[
         { label: 'Nhận bảng lương từ phần mềm lương (JSON có chữ ký)', journal: false },

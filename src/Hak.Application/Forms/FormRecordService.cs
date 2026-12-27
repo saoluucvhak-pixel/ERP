@@ -20,6 +20,10 @@ public sealed record FormRecordInput(string Form, DateOnly RecordDate, DateOnly?
     Dictionary<string, string?> Values, List<Dictionary<string, string?>> Lines, long? RowVersion = null);
 
 public sealed record FormRecordRow(Guid Id, string Form, string Number, DateOnly RecordDate, DateOnly? PeriodFrom, DateOnly? PeriodTo, string? Department, string? PartnerName, decimal? Total, FormRecordStatus Status, string? VoidReason, Guid? PayrollSheetId, long RowVersion);
+/// <summary>Một mục danh mục để chọn trên màn nhập.</summary>
+public sealed record FormChoice(Guid Id, string Code, string Name, string? Unit = null, bool IsActive = true);
+/// <summary>Khai báo các mẫu người dùng xem được trong một nhóm, cùng các danh mục mà mẫu đó cần. Danh mục không mẫu nào cần thì để trống.</summary>
+public sealed record FormSetup(IReadOnlyList<FormDefinition> Forms, int Decimals, string FunctionalCurrency, IReadOnlyList<string> Currencies, IReadOnlyList<FormChoice> Partners, IReadOnlyList<FormChoice> Employees, IReadOnlyList<FormChoice> Items, IReadOnlyList<FormChoice> Assets, IReadOnlyList<FormChoice> CashAccounts);
 public sealed record FormRef(string Code, string Name, string? Unit = null);
 public sealed record FormVoucher(Guid Id, string Number, DateOnly Date, string Type, IReadOnlyList<string> DebitAccounts, IReadOnlyList<string> CreditAccounts);
 /// <summary>Một chứng từ đủ số liệu để xem, sửa, in. Refs: mã, tên của danh mục được nhắc tới trong Values và Lines.</summary>
@@ -47,6 +51,25 @@ public sealed partial class FormRecordService(HakDbContext db, AssetService asse
         var allowed = forms.Where(f => CanRead(ctx, f)).Select(f => f.No).ToList();
         if (allowed.Count == 0) RequireRead(ctx, forms[0]);
         return await RowsAsync(db.FormRecords.Where(r => r.CompanyId == ctx.CompanyId && allowed.Contains(r.Form) && r.RecordDate >= from && r.RecordDate <= to));
+    }
+
+    /// <summary>Mẫu của một nhóm và danh mục để nhập. Bản rút gọn, nên người chỉ có quyền của phân hệ vẫn nhập được.</summary>
+    public async Task<FormSetup> SetupAsync(SessionContext ctx, string area)
+    {
+        var forms = FormCatalog.All.Where(f => f.Area == area && CanRead(ctx, f)).ToList();
+        if (forms.Count == 0) RequireRead(ctx, FormCatalog.All.FirstOrDefault(f => f.Area == area) ?? throw new DomainException(ErrorCodes.NotFound, "Không có nhóm mẫu này."));
+        var types = forms.SelectMany(f => f.Header.Concat(f.Lines)).Select(f => f.Type).ToHashSet();
+        var company = ctx.CompanyId;
+        var functional = await db.Companies.Where(c => c.Id == company).Select(c => c.FunctionalCurrency).FirstAsync();
+        var partners = types.Contains("employee") || forms.Any(f => f.Partner is not null)
+            ? await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == company).OrderBy(p => p.Code).Select(p => new { p.Id, p.Code, p.Name, p.IsActive, p.Roles }).ToListAsync() : [];
+        return new FormSetup(forms, await DecimalsAsync(company), functional,
+            types.Contains("currency") ? await db.Currencies.Where(c => c.Code != functional).OrderBy(c => c.Code).Select(c => c.Code).ToListAsync() : [],
+            forms.Any(f => f.Partner is not null) ? partners.Select(p => new FormChoice(p.Id, p.Code, p.Name, null, p.IsActive)).ToList() : [],
+            types.Contains("employee") ? partners.Where(p => p.Roles.HasFlag(PartnerRoles.Employee)).Select(p => new FormChoice(p.Id, p.Code, p.Name, null, p.IsActive)).ToList() : [],
+            types.Contains("item") ? await db.Items.AsNoTracking().Where(i => i.CompanyId == company && !i.IsService).OrderBy(i => i.Code).Select(i => new FormChoice(i.Id, i.Code, i.Name, i.Unit, i.IsActive)).ToListAsync() : [],
+            types.Contains("asset") ? await db.LongTermAssets.AsNoTracking().Where(a => a.CompanyId == company && a.Class == AssetClass.FixedAsset && a.Status == AssetStatus.Active).OrderBy(a => a.Code).Select(a => new FormChoice(a.Id, a.Code, a.Name, null, true)).ToListAsync() : [],
+            types.Contains("cashAccount") ? await db.Accounts.AsNoTracking().Where(a => a.CompanyId == company && a.CashKind == CashKind.Cash && a.IsPostable).OrderBy(a => a.Code).Select(a => new FormChoice(a.Id, a.Code, a.Name, null, a.IsActive)).ToListAsync() : []);
     }
 
     private async Task<List<FormRecordRow>> RowsAsync(IQueryable<FormRecord> records) => (await (from r in records.AsNoTracking()

@@ -76,7 +76,7 @@ test('chỉ mục phủ đủ Thêm nhanh, mọi màn của phân hệ, mọi b�
   }
   for (const i of CATALOG) {
     assert.ok(moduleLabel(i), i.id)
-    assert.equal(!!i.kind, TWO_WAY.has(i.screen) || ['procurement', 'revenue', 'salesapproval'].includes(i.screen), `${i.id}: màn theo chiều mua, bán phải khai kind`)
+    assert.equal(!!i.kind, TWO_WAY.has(i.screen) || ['procurement', 'revenue', 'salesapproval', 'salesforms'].includes(i.screen), `${i.id}: màn theo chiều mua, bán phải khai kind`)
   }
 })
 

@@ -11,7 +11,7 @@ public static class FormRecordEndpoints
     public static void MapFormRecordEndpoints(this WebApplication app)
     {
         var api = app.MapGroup("/api/form-records");
-        api.MapGet("/catalog", async (HttpContext http) => { await http.SessionAsync(); return Results.Json(FormCatalog.All, FormCatalog.Json); });
+        api.MapGet("/catalog", async (HttpContext http, string area, FormRecordService s) => Results.Ok(await s.SetupAsync(await http.SessionAsync(), area)));
         api.MapGet("", async (HttpContext http, string area, DateOnly from, DateOnly to, FormRecordService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), area, from, to)));
         api.MapGet("/by-sheet/{sheetId:guid}", async (HttpContext http, Guid sheetId, FormRecordService s) => Results.Ok(new { record = await s.ForSheetAsync(await http.SessionAsync(), sheetId) }));
         api.MapPost("/source", async (HttpContext http, FormRecordInput r, FormRecordService s) => Results.Ok(await s.SourceAsync(await http.SessionAsync(), r)));
