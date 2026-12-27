@@ -40,7 +40,11 @@ public partial class TradeTests
         var manual = await PostedSaleAsync(fx, "EXT-1", 10, D(3, 3));
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.RegisterExternalAsync(fx.H.Approver, manual.Id, " ")));
         Assert.Equal(ErrorCodes.Forbidden, await CodeOf(() => svc.RegisterExternalAsync(fx.H.Auditor, manual.Id, "Phát hành trên cổng nhà cung cấp, mã tra cứu ABC123")));
+        Assert.Empty(await svc.LinkedAsync(fx.H.Auditor, [manual.Id]));
         var reg = await svc.RegisterExternalAsync(fx.H.Approver, manual.Id, "Phát hành trên cổng nhà cung cấp, mã tra cứu ABC123");
         Assert.Equal("Issued", reg.Status);
+        // Bấm hai lần: lần sau bị từ chối, không sinh bản ghi thứ hai; màn hóa đơn biết hóa đơn đã liên kết để ẩn nút.
+        Assert.Equal(ErrorCodes.DuplicateSource, await CodeOf(() => svc.RegisterExternalAsync(fx.H.Approver, manual.Id, "Phát hành trên cổng nhà cung cấp, mã tra cứu ABC123")));
+        Assert.Equal([manual.Id], await svc.LinkedAsync(fx.H.Auditor, [manual.Id, Guid.NewGuid()]));
     }
 }
