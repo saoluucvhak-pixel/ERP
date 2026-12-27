@@ -327,14 +327,16 @@ test('Kiểm kê: đổi ngày thì phải lấy lại tồn (giữ số đã nh
   const approver = await ctx.login('ktt')
   const wh = (await as('GET', '/warehouses')).find(w => w.code === 'K-AVG').id
   // Vật tư riêng: các tệp E2E khác nhập xuất DAMSX, GOKEO ở ngày sau 10/12 nên không ghi lùi ngày được trên chúng.
-  const suffix = Date.now().toString(36).toUpperCase(), over = `KKT${suffix}`, short = `KKS${suffix}`
+  const suffix = Date.now().toString(36).toUpperCase(), over = `KKT${suffix}`, short = `KKS${suffix}`, mine = new Set()
   for (const code of [over, short]) {
     const item = await as('POST', '/items', { code, name: `Vật tư kiểm kê ${code}`, unit: 'cái', inventoryAccountCode: 'INV' }, approver)
+    mine.add(item.id)
     const d = await as('POST', '/stock-documents', { type: 'Receipt', warehouseId: wh, documentDate: '2026-12-10', postingDate: '2026-12-10', description: 'E2E kiểm kê', partnerId: ctx.P('NCC01'),
       lines: [{ itemId: item.id, quantity: '10', amount: '1000000', counterAccountId: ctx.A('GRNI') }] })
     await as('POST', `/stock-documents/${d.id}/post?rowVersion=${d.rowVersion}`, {}, approver)
   }
-  const drafts = async () => (await as('GET', '/stock-documents/page?status=Draft&take=500')).items.filter(d => d.description.startsWith('Kiểm kê kho'))
+  // Chỉ đếm phiếu của hai vật tư này: tệp E2E khác cũng để lại phiếu kiểm kê nháp.
+  const drafts = async () => (await as('GET', '/stock-documents/page?status=Draft&take=500')).items.filter(d => d.description.startsWith('Kiểm kê kho') && d.lines.some(l => mine.has(l.itemId)))
   const page = await open('ketoan')
   await page.click('.quick-add-btn'); await page.click('.quick-add-pop >> text="Kiểm kê"'); await visible(page, 'button.primary:has-text("Kiểm kê")')
   await page.locator('label:has-text("Kho") select').first().selectOption(wh)
