@@ -50,6 +50,12 @@ Chi tiết: `docs/audit/2026-12-26-ledger-forms-review.md`, `docs/audit/2026-12-
 
 `AWAITING_REAL_DATA_VALIDATION` — sổ và thẻ tài sản cố định, sổ tại nơi sử dụng, sổ thanh toán bằng ngoại tệ, sổ chi tiết tiền vay theo mẫu S21, S22, S23, S32, S33, S34; khai thông tin ghi trên thẻ và số biên bản bàn giao. Migration `Phase49AssetProfile` (SQLite và PostgreSQL). 887/887 tích hợp trên SQLite, 887/887 trên PostgreSQL 16, 171/171 domain, 296/296 frontend, 149/149 E2E, lint 0. Chưa so với sổ in từ FAST, kế toán trưởng chưa xem bản in. Chi tiết `docs/audit/2026-12-26-ledger-forms-review.md`.
 
+## Sửa sẵn trước đợt rà soát phát hành — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — đếm việc chờ của Phê duyệt bán hàng, Hóa đơn điện tử, Chiết khấu thương mại; mã sai trên đường dẫn trả 400 thay vì 500; nâng EF Core 10.0.16 và JsonSchema.Net 9.7.3. Không migration.
+
+Chi tiết: `docs/audit/2026-12-27-pre-release-fixes.md`.
+
 ## Tách phân hệ Danh mục và Hệ thống — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — thanh bên có hai mục riêng: **Danh mục** (hệ thống tài khoản, đối tượng, kho và vật tư, tài khoản ngân hàng, nhóm danh mục, nhập từ Excel/CSV) và **Hệ thống** (Thiết lập, Quản trị). Chỉ đổi giao diện: không đổi API, quyền, dữ liệu, không migration. Sửa kèm: thông báo "Đã cập nhật" ở hai màn danh mục hiện trước khi bảng tải lại. 286/286 frontend, lint 0, toàn bộ E2E đạt (hai ca hỏng ở lần chạy đủ bộ đã sửa và chạy lại đạt); máy chủ không đổi ở phần này. Sau khi hòa với `main` có PR 144: 300/300 frontend, E2E 152 ca đạt (một ca sửa bộ chọn nút rồi chạy lại), 38 ca tích hợp liên quan trên SQLite và 16 ca trên PostgreSQL 16; đủ bộ tích hợp do CI của PR 143 chạy. Chi tiết: phần bổ sung của `docs/audit/2026-12-26-setup-and-formula-review.md`.

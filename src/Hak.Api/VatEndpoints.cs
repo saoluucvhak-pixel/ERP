@@ -90,6 +90,6 @@ public static class VatEndpoints
         api.MapGet("/vat/payable-summary", async (HttpContext http, DateOnly from, DateOnly to, VatService s) => Results.Ok(await s.PayableSummaryAsync(await http.SessionAsync(), from, to)));
     }
 
-    internal static Guid[]? ParseIds(string? csv)
-        => string.IsNullOrWhiteSpace(csv) ? null : csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(Guid.Parse).ToArray();
+    /// <summary>Danh sách mã trên đường dẫn; trống = null (theo vai trò tài khoản). Mã sai là lỗi của người gọi, trả 400 chứ không để thành lỗi hệ thống 500.</summary>
+    internal static Guid[]? ParseIds(string? csv) => string.IsNullOrWhiteSpace(csv) ? null : [.. QueryLists.Ids(csv)];
 }
