@@ -67,9 +67,12 @@ test('Hàng giao chưa lập hóa đơn: nằm ở nhóm chờ xử lý, mở đ
 
 test('Mở từ Tổng quan và từ bảng kiểm đóng kỳ: đúng kỳ, tự chạy', { timeout: 120_000 }, async () => {
   const page = await open('ktt'), main = page.locator('main')
+  // Danh sách kỳ về chậm: bấm ngay khi vừa mở Tổng quan vẫn phải mang đúng kỳ sang và tự chạy.
+  await page.route(/\/periods$/, async r => { await new Promise(ok => setTimeout(ok, 1500)); await r.continue() })
   await goScreen(page, 'home')
   await main.getByRole('button', { name: 'Đối chiếu dữ liệu' }).click()
   await main.locator('[aria-label="Tóm tắt đối chiếu"]').waitFor()
+  await page.unroute(/\/periods$/)
   await goScreen(page, 'periods')
   await main.getByRole('button', { name: 'Bảng kiểm và khóa sổ' }).first().click()
   const jump = main.getByRole('button', { name: /^Đối chiếu dữ liệu kỳ \d+$/ })
