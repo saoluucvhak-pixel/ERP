@@ -4,7 +4,7 @@ import { get, post } from './api'
 import { DoneMsg, ErrorBox, FlowStrip, Modal } from './common'
 import { navStore } from './nav'
 import { useAction } from './hooks'
-import { formatDate, formatMoney, today } from './money'
+import { formatDate, formatMoney, localDay, today } from './money'
 import type { Info } from './done'
 import { SmartFilter } from './SmartFilter'
 import { useListFilter } from './serverlist'
@@ -40,7 +40,7 @@ export function EInvoiceView() {
     selects: { status: (d, v) => d.status === v, relation: (d, v) => d.relation === v },
   })
   const nl = useListFilter('einvoice-notices', notices, {
-    text: n => `${n.number} ${n.reason} ${n.response ?? ''} ${n.lines.map(l => `${l.series ?? ''}/${l.number ?? ''} ${l.errorDescription}`).join(' ')}`, date: n => n.createdAt.slice(0, 10), selects: { status: (n, v) => n.status === v, kind: (n, v) => n.kind === v },
+    text: n => `${n.number} ${n.reason} ${n.response ?? ''} ${n.lines.map(l => `${l.series ?? ''}/${l.number ?? ''} ${l.errorDescription}`).join(' ')}`, date: n => localDay(n.createdAt) ?? '', selects: { status: (n, v) => n.status === v, kind: (n, v) => n.kind === v },
   })
   const [attention, setAttention] = useState(false)
   const [info, setInfo] = useState<Info>(null)
@@ -126,7 +126,7 @@ export function EInvoiceView() {
         selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(NOTICE_STATUS_VI).map(([value, label]) => ({ value, label })) }, { key: 'kind', label: 'Loại', options: Object.entries(KIND_VI).map(([value, label]) => ({ value, label })) }]} />}
       {tab === 'notices' && <div className="scroll"><table className="grid">
         <thead><tr><th>Số</th><th>Loại</th><th>Hóa đơn</th><th>Lý do</th><th>Trạng thái</th><th /></tr></thead>
-        <tbody>{nl.shown.map(n => <tr key={n.id}><td>{n.number}<div className="muted">{formatDate(n.createdAt.slice(0, 10))}</div></td><td>{KIND_VI[n.kind]}</td>
+        <tbody>{nl.shown.map(n => <tr key={n.id}><td>{n.number}<div className="muted">{formatDate(localDay(n.createdAt))}</div></td><td>{KIND_VI[n.kind]}</td>
           <td style={{ whiteSpace: 'normal' }}>{n.lines.map(l => <div key={l.documentId}>{l.series}/{l.number}: <span className="muted">{l.errorDescription}</span></div>)}</td>
           <td style={{ whiteSpace: 'normal' }}>{n.reason}</td><td>{NOTICE_STATUS_VI[n.status]}{n.response && <div className="muted">{n.response}</div>}</td>
           <td>{n.status === 'Draft' && <button className="primary" disabled={busy || !status?.configured} onClick={() => sendNotice(n)}>Gửi cơ quan thuế</button>}</td></tr>)}

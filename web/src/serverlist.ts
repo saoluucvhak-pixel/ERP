@@ -3,7 +3,7 @@ import { filterParams, useFilterState, type FilterState } from './filterstate'
 import { useFresh, useResetOnChange } from './fresh'
 import { useAction } from './hooks'
 import { filterRows, type ListRules } from './listrules'
-import { appendPage, pageState, type ListPage } from './listpages.ts'
+import { appendPage, cappedNote, pageState, type ListPage } from './listpages.ts'
 
 export type { ListPage } from './listpages.ts'
 
@@ -67,5 +67,5 @@ export function useListFilter<T>(id: string, rows: T[], rules: ListRules<T>, { a
   const [f, patch, clear] = useFilterState(id, undefined, { allDates })
   const matched = new Set(filterRows(rows, f, rules))
   const shown = rows.filter(x => matched.has(x) || keep?.(x))
-  return { f, shown, bar: { state: f, patch, clear, shown: shown.length, total: rows.length }, empty: rows.length === 0 ? null : 'Không có dòng khớp bộ lọc. Bấm Xóa lọc để xem tất cả.' }
+  return { f, shown, bar: { state: f, patch, clear, shown: shown.length, total: rows.length, note: cappedNote(rows.length) }, empty: rows.length === 0 ? null : 'Không có dòng khớp bộ lọc. Bấm Xóa lọc để xem tất cả.' }
 }

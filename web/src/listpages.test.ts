@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { afterParams, appendPage, everyPage, pageState, type ListPage } from './listpages.ts'
+import { afterParams, appendPage, cappedNote, dateRangeProblem, everyPage, pageState, type ListPage } from './listpages.ts'
 
 const r = (id: string) => ({ id })
 
@@ -31,4 +31,13 @@ test('đọc mọi trang theo vị trí dòng cuối, không lặp dòng', async
   // Máy chủ cũ: hasMore và số thứ tự, trang sau lặp một dòng vì có dòng mới chen vào.
   const old = [{ items: [r('1'), r('2')], total: 4, hasMore: true }, { items: [r('2'), r('3')], total: 4, hasMore: false }]
   assert.deepEqual((await everyPage(async (_a, skip) => old[skip / 2])).map(x => x.id), ['1', '2', '3'])
+})
+
+test('báo danh sách bị cắt ở trần 5.000 (lỗi 17) và khoảng ngày ngược (lỗi 19)', () => {
+  assert.equal(cappedNote(4999), null)
+  assert.match(cappedNote(5000)!, /5\.000 dòng mới nhất/)
+  assert.match(cappedNote(3, 3)!, /3 dòng/)
+  assert.equal(dateRangeProblem('2026-03-01', '2026-03-31'), null)
+  assert.equal(dateRangeProblem('', '2026-03-31'), null)
+  assert.match(dateRangeProblem('2026-04-01', '2026-03-31')!, /Từ ngày đang sau Đến ngày/)
 })

@@ -39,3 +39,13 @@ export async function everyPage<T extends { id: string }>(page: (after: string |
     after = p.next ?? undefined
   }
 }
+
+/** Trần chung của danh sách máy chủ trả một lần (`ListLimits.Rows` ở máy chủ). */
+export const LIST_LIMIT = 5000
+
+/** Máy chủ trả đúng trần thì có thể còn dòng cũ hơn chưa tải: báo, không để bộ lọc, ô tìm báo "không có" trong khi dòng vẫn còn (lỗi 17). */
+export const cappedNote = (rows: number, limit = LIST_LIMIT): string | null =>
+  (rows >= limit ? `Danh sách chỉ tải ${limit.toLocaleString('vi-VN')} dòng mới nhất, có thể còn dòng cũ hơn chưa hiện. Thu hẹp khoảng ngày hoặc điều kiện để xem đủ.` : null)
+
+/** Từ ngày sau đến ngày: danh sách chắc chắn trống, báo để người dùng sửa thay vì tưởng không có dữ liệu (lỗi 19). */
+export const dateRangeProblem = (from: string, to: string): string | null => (from && to && from > to ? 'Từ ngày đang sau Đến ngày nên không có dòng nào. Sửa lại khoảng ngày.' : null)
