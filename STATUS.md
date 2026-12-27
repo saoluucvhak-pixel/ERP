@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Đối chiếu dữ liệu liên phân hệ — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — một màn ở Tổng hợp & Tài chính rà 13 mục giữa sổ cái, sổ chi tiết, kho, hóa đơn, thuế, lương và báo cáo; chỉ ra chứng từ gây lệch và mở thẳng tới chỗ xử lý; xuất Excel biên bản. Chỉ đọc, không migration, không quyền mới. Domain 197/197; tích hợp 922/922 trên SQLite và 922/922 trên PostgreSQL 16 (16 ca `Reconcile_*`); frontend 336/336; lint 0; E2E 178/178; gói tải đầu 114 kB (màn này thêm 0,6 kB), gói lớn nhất 218 kB. Chi tiết: `docs/audit/2026-12-27-reconciliation-center.md`.
+
 ## Bộ lọc các danh sách và cấu trúc nhóm danh mục — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — đơn hàng, hóa đơn, phiếu kho, lệnh thanh toán lọc và tìm ở máy chủ; các danh sách nhập liệu khác có bộ lọc chung; nhóm tài sản tách theo TSCĐ, CCDC, chi phí trả trước; nhóm vật tư có mặc định đơn vị tính và tài khoản; nhập nhóm từ Excel. Migration `Phase50GroupStructure`. Chi tiết: `docs/audit/2026-12-27-filters-and-groups.md`.
