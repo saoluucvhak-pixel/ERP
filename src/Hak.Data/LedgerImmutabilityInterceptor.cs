@@ -7,6 +7,7 @@ using Hak.Domain.Vouchers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Hak.Data;
 
@@ -29,10 +30,24 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
         return ValueTask.FromResult(result);
     }
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IEntityType, IProperty[]> DecimalColumns = new();
+
+    /// <summary>Cùng một giới hạn số lẻ ở SQLite và PostgreSQL (HakDbContext.DecimalLimits): từ chối ngay lúc ghi, không để một bên nhận còn bên kia làm tròn hoặc không chuyển sang được.</summary>
+    private static void CheckDecimals(EntityEntry entry)
+    {
+        foreach (var p in DecimalColumns.GetValue(entry.Metadata, t => [.. t.GetProperties().Where(x => (Nullable.GetUnderlyingType(x.ClrType) ?? x.ClrType) == typeof(decimal))]))
+        {
+            var cell = entry.Property(p);
+            if ((entry.State == EntityState.Added || cell.IsModified) && cell.CurrentValue is decimal value && HakDbContext.DecimalProblem(p, value) is { } why)
+                throw new DomainException(ErrorCodes.AmountPrecision, $"Số {why} (ô {entry.Metadata.ClrType.Name}.{p.Name}). Nhập lại với ít chữ số lẻ hơn.");
+        }
+    }
+
     private static void Check(DbContext ctx)
     {
         foreach (var entry in ctx.ChangeTracker.Entries())
         {
+            if (entry.State is EntityState.Added or EntityState.Modified) CheckDecimals(entry);
             switch (entry.Entity)
             {
                 case JournalEntry or JournalLine or AuditLog or VoucherHistory

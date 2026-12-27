@@ -4,10 +4,32 @@ updates:
     directory: /
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    # Các gói EF Core / ASP.NET Core / Sqlite phải cùng phiên bản (nâng lẻ một gói gây lỗi CS1705, xem PR #116).
+    groups:
+      microsoft-dotnet:
+        patterns:
+          - "Microsoft.EntityFrameworkCore*"
+          - "Microsoft.Data.Sqlite*"
+          - "Microsoft.AspNetCore.*"
+          - "Microsoft.Extensions.*"
+          - "Npgsql*"
+      test-tools:
+        patterns:
+          - "xunit*"
+          - "Microsoft.NET.Test.Sdk"
+          - "coverlet*"
   - package-ecosystem: npm
     directory: /web
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    groups:
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react*"
+      dev-tools:
+        dependency-type: development
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }

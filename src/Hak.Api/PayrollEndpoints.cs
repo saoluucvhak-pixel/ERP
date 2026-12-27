@@ -15,7 +15,7 @@ public static class PayrollEndpoints
         {
             using var reader = new StreamReader(http.Request.Body);
             return Results.Ok(await s.ProcessAsync(await http.SessionAsync(), await reader.ReadToEndAsync(), commit ?? false));
-        });
+        }).LargeBody();
         var keys = app.MapGroup("/api/exchange/keys");
         keys.MapGet("", async (HttpContext http, Hak.Application.Exchange.ExchangeKeyService s) => Results.Ok(await s.ListAsync(await http.SessionAsync())));
         keys.MapPost("", async (HttpContext http, ExchangeKeyRequest r, Hak.Application.Exchange.ExchangeKeyService s) =>

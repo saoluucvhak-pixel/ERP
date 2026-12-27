@@ -107,6 +107,8 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
                 if (problem is null && x.AmountConvention == EInvoiceAmountConvention.Signed && x.Status == EInvoiceStatus.Adjustment
                     && ((x.AdjustmentNature == EInvoiceAdjustNature.Decrease && (x.AmountBeforeVat > 0 || x.VatAmount > 0))
                         || (x.AdjustmentNature == EInvoiceAdjustNature.Increase && (x.AmountBeforeVat < 0 || x.VatAmount < 0)))) problem = "dấu số tiền không khớp bản chất điều chỉnh";
+                if (problem is null && x.ExchangeRate is { } fx && !MoneyMath.HasAtMostDecimals(fx, MoneyMath.RateScale)) problem = $"tỷ giá có quá {MoneyMath.RateScale} chữ số lẻ";
+                if (problem is null && x.Rates.Any(r => r.VatRate is { } v && !MoneyMath.HasAtMostDecimals(v, MoneyMath.StorageScale))) problem = $"thuế suất có quá {MoneyMath.StorageScale} chữ số lẻ";
                 if (problem is not null) { rejected.Add($"{key}: {problem}"); continue; }
 
                 var seller = Norm(x.SellerTaxCode);

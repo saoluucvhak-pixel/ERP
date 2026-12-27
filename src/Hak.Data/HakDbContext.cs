@@ -23,6 +23,7 @@ using Hak.Domain.Trade;
 using Hak.Domain.Security;
 using Hak.Domain.Vouchers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace Hak.Data;
@@ -1498,10 +1499,30 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         foreach (var p in b.Model.GetEntityTypes().SelectMany(e => e.GetProperties())
                      .Where(p => p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?)))
         {
+            // Cột có hậu tố Rate giữ kiểu numeric(18,6) đã tạo; số chữ số lẻ được phép GHI là DecimalLimits, giống nhau ở cả hai loại cơ sở dữ liệu.
             if (p.Name.EndsWith("Rate", StringComparison.Ordinal) && p.Name != nameof(Domain.Trade.CommercialInvoiceLine.VatRate)) p.SetPrecision(18);
             else p.SetPrecision(19);
             p.SetScale(p.Name.EndsWith("Rate", StringComparison.Ordinal) && p.Name != nameof(Domain.Trade.CommercialInvoiceLine.VatRate) ? 6 : 4);
         }
+    }
+
+    /// <summary>
+    /// Số chữ số lẻ và độ lớn mà một cột số thập phân nhận, giống nhau ở SQLite và PostgreSQL. Để mỗi bên tự quyết thì có số ghi được ở SQLite mà không chuyển được sang
+    /// PostgreSQL (cột chữ của SQLite nhận bao nhiêu số lẻ cũng được), và ngược lại (cột numeric(18,6) nhận 6 số lẻ, còn SQLite lưu số nguyên × 10^4); PostgreSQL còn tự làm tròn mà không báo.
+    /// Tỷ giá: 6 chữ số lẻ. Mọi số khác, kể cả lãi suất, thuế suất, tỷ lệ, hệ số và tỷ giá tham chiếu của hợp đồng: 4.
+    /// </summary>
+    public static (int Scale, decimal Max) DecimalLimits(IReadOnlyProperty p)
+    {
+        var scale = p.Name == nameof(JournalLine.ExchangeRate) && p.DeclaringType.ClrType != typeof(Domain.Trade.Contract) ? MoneyMath.RateScale : MoneyMath.StorageScale;
+        return (scale, p.Name.EndsWith("Rate", StringComparison.Ordinal) ? 999_999_999_999m : 900_000_000_000_000m);
+    }
+
+    /// <summary>Vì sao cột không nhận số này; null = nhận.</summary>
+    public static string? DecimalProblem(IReadOnlyProperty p, decimal value)
+    {
+        var (scale, max) = DecimalLimits(p);
+        return !MoneyMath.HasAtMostDecimals(value, scale) ? $"{value.ToString(System.Globalization.CultureInfo.InvariantCulture)} có quá {scale} chữ số lẻ"
+            : Math.Abs(value) > max ? $"{value.ToString(System.Globalization.CultureInfo.InvariantCulture)} quá lớn" : null;
     }
 
     private static void ApplySnakeCaseNames(ModelBuilder b)

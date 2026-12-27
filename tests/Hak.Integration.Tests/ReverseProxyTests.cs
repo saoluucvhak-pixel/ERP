@@ -69,6 +69,39 @@ public class ReverseProxyTests
         Assert.Equal(HttpStatusCode.TooManyRequests, await LoginFrom(c, "192.168.1.66", "10.0.0.3"));
     }
 
+    [Theory]
+    [InlineData("203.0.113.7", "203.0.113.7")]
+    [InlineData("::ffff:203.0.113.7", "203.0.113.7")]
+    [InlineData("::1", "::1")]
+    [InlineData("127.0.0.1", "127.0.0.1")]
+    [InlineData("2001:db8:1:2:aaaa::1", "2001:db8:1:2::/64")]
+    [InlineData("2001:db8:1:2:bbbb:cccc:dddd:eeee", "2001:db8:1:2::/64")]
+    [InlineData("2001:db8:1:3::1", "2001:db8:1:3::/64")]
+    [InlineData("fd00:1:2:3::9", "fd00:1:2:3::9")]
+    public void ClientKey_GroupsPublicIpv6ByNetwork(string ip, string key) => Assert.Equal(key, Hak.Api.LanSecurity.ClientKey(IPAddress.Parse(ip)));
+
+    [Fact]
+    public async Task LoginLimit_FollowsTheIpv6Network_AndAlsoCoversConnectionChecks()
+    {
+        await using var f = Host();
+        var c = f.CreateClient();
+        await LoginFrom(c, "2001:db8:1:2::1", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, await LoginFrom(c, "2001:db8:1:2::2", null));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await LoginFrom(c, "2001:db8:1:2:9::3", null));   // đổi địa chỉ trong cùng dải không được thêm lượt
+        Assert.Equal(HttpStatusCode.Unauthorized, await LoginFrom(c, "2001:db8:1:3::1", null));
+        foreach (var path in new[] { "/api/admin/database/check", "/api/admin/database/connection/check", "/api/admin/remote-access/check" })
+        {
+            var peer = "192.168.7." + (path.Length % 250);
+            async Task<HttpStatusCode> Try()
+            {
+                using var r = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(new { }) };
+                r.Headers.Add("X-Test-Peer", peer);
+                return (await c.SendAsync(r)).StatusCode;
+            }
+            await Try(); Assert.NotEqual(HttpStatusCode.TooManyRequests, await Try()); Assert.Equal(HttpStatusCode.TooManyRequests, await Try());
+        }
+    }
+
     [Fact]
     public async Task Https_IsRecognisedOnlyThroughTheTrustedNetwork()
     {

@@ -40,7 +40,7 @@ public partial class PayrollTests
 
         var ok = await s.Payroll.ProcessAsync(ctx, Detailed(h, "pk-chi-tiet", p => p["leave_percent"] = "70", first), commit: true);
         Assert.Equal("CREATED", ok.Outcome);
-        Assert.Equal((await s.Payroll.ProcessAsync(ctx, Package(h, "pk-goi-cu", "1", March()), commit: false)).Outcome, "DUPLICATE");   // cùng bảng lương, gói kiểu cũ
+        Assert.Equal("DUPLICATE", (await s.Payroll.ProcessAsync(ctx, Package(h, "pk-goi-cu", "1", March()), commit: false)).Outcome);   // cùng bảng lương, gói kiểu cũ
         var sheet = await s.Db.PayrollSheets.AsNoTracking().SingleAsync();
         var detail = (await s.Forms.ForSheetAsync(ctx, sheet.Id))!;
         Assert.Equal((FormRecordStatus.Confirmed, "70", "after"), (detail.Row.Status, detail.Values["leavePercent"], detail.Values["advanceMode"]));

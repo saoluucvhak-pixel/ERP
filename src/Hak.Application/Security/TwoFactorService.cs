@@ -66,13 +66,14 @@ public sealed class TwoFactorService(HakDbContext db, AuditService audit, IClock
         return [.. recovery.Select(c => $"{c[..4]}-{c[4..8]}-{c[8..]}")];
     }
 
-    public async Task DisableAsync(Guid userId, string password, string code, string? source)
+    /// <summary>Tắt mã rồi đóng mọi phiên khác của tài khoản; chỉ phiên vừa nhập mật khẩu và mã được giữ.</summary>
+    public async Task DisableAsync(Guid userId, Guid sessionId, string password, string code, string? source)
     {
         if (await RequiredAsync(db)) throw new DomainException(ErrorCodes.Forbidden, "Hệ thống đang bắt buộc mã xác thực nên không tắt được. Đổi điện thoại thì nhờ quản trị đặt lại mã xác thực.");
         var user = await RequirePasswordAsync(userId, password, source);
         if (user.TotpEnabledAt is null) return;
         if (!await AcceptAsync(user, code, source)) throw Wrong();
-        await ClearAsync(userId, userId, "user.totp_disable", closeSessions: false);
+        await ClearAsync(userId, userId, "user.totp_disable", keep: sessionId);
     }
 
     /// <summary>Quản trị gỡ mã của người mất điện thoại và mất mã dự phòng; phiên đang mở đóng, đang bắt buộc thì lần sau phải bật lại.</summary>
@@ -80,7 +81,7 @@ public sealed class TwoFactorService(HakDbContext db, AuditService audit, IClock
     {
         if (!await db.Users.AnyAsync(u => u.Id == adminId && u.IsActive && u.IsSystemAdmin)) throw new DomainException(ErrorCodes.Forbidden, "Chỉ quản trị hệ thống được đặt lại mã xác thực.");
         if (adminId == userId) throw new DomainException(ErrorCodes.ValidationFailed, "Mã của chính mình thì tắt ở phần Mã xác thực lần hai, có nhập mật khẩu và mã.");
-        await ClearAsync(adminId, userId, "user.totp_reset", closeSessions: true);
+        await ClearAsync(adminId, userId, "user.totp_reset", keep: null);
     }
 
     public async Task RequireForAllAsync(Guid adminId, bool required)
@@ -134,12 +135,12 @@ public sealed class TwoFactorService(HakDbContext db, AuditService audit, IClock
     /// <summary>Gỡ mã khỏi tài khoản đang được theo dõi; người gọi tự ghi nhật ký và lưu.</summary>
     internal static void Clear(User u) => (u.TotpSecret, u.TotpEnabledAt, u.TotpLastStep, u.TotpRecovery) = (null, null, 0, null);
 
-    private async Task ClearAsync(Guid actor, Guid userId, string action, bool closeSessions) => await db.InTransactionAsync(async () =>
+    private async Task ClearAsync(Guid actor, Guid userId, string action, Guid? keep) => await db.InTransactionAsync(async () =>
     {
         var u = await db.Users.FirstOrDefaultAsync(x => x.Id == userId) ?? throw new DomainException(ErrorCodes.NotFound, "Người dùng không tồn tại.");
         Clear(u);
         u.RowVersion++;
-        var closed = closeSessions ? await CloseSessionsAsync(userId, null) : 0;
+        var closed = await CloseSessionsAsync(userId, keep);
         await audit.AppendAsync(Guid.Empty, null, action, "user", userId.ToString(), new { closedSessions = closed }, userIdOverride: actor);
         await db.SaveChangesAsync();
     });

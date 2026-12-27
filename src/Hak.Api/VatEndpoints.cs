@@ -49,7 +49,7 @@ public static class VatEndpoints
             if (string.IsNullOrWhiteSpace(req.SourceName)) throw new Hak.Domain.Common.DomainException(Hak.Domain.Common.ErrorCodes.PackageSchemaInvalid, "Thiếu tên nguồn dữ liệu (sourceName).");
             // rates là phần chi tiết không bắt buộc: thiếu thì coi như không có chi tiết theo thuế suất.
             return Results.Ok(await s.ImportEInvoicesAsync(ctx, req.SourceName, raw, [.. req.Invoices.Select(i => i.Rates is null ? i with { Rates = [] } : i)]));
-        });
+        }).LargeBody();
         api.MapGet("/vat/einvoices", async (HttpContext http, HakDbContext db, DateOnly from, DateOnly to) =>
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.ReportView);

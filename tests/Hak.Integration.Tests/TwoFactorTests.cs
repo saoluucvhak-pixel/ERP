@@ -98,6 +98,18 @@ public sealed class TwoFactorTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await clerk.GetAsync("/api/me")).StatusCode);
         clerk = As(f, await Ok(Login("kt", "Mat-khau-rieng-12")));
         await Refused(clerk.GetAsync("/api/me/companies"), "TOTP_SETUP_REQUIRED");
+
+        // Tắt mã: phiên vừa nhập mã được giữ, mọi phiên khác của tài khoản bị đóng.
+        mine = (string)(await Ok(clerk.PostAsJsonAsync("/api/me/totp/begin", new { password = "Mat-khau-rieng-12" })))["secret"]!;
+        var clerkRecovery = (string)(await Ok(clerk.PostAsJsonAsync("/api/me/totp/confirm", new { code = Now(mine) })))["recovery"]![0]!;
+        await Ok(admin.PostAsJsonAsync("/api/admin/access-mode/totp", new { required = false }));
+        var elsewhere = As(f, await Ok(Login("kt", "Mat-khau-rieng-12", Now(mine, 1))));
+        await Refused(clerk.PostAsJsonAsync("/api/me/totp/disable", new { password = "Mat-khau-rieng-12", code = "000000" }), "TOTP_INVALID");
+        await Ok(elsewhere.GetAsync("/api/me"));   // nhập sai mã thì không đóng phiên nào
+        await Ok(clerk.PostAsJsonAsync("/api/me/totp/disable", new { password = "Mat-khau-rieng-12", code = clerkRecovery }));
+        await Ok(clerk.GetAsync("/api/me/companies"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await elsewhere.GetAsync("/api/me")).StatusCode);
+        await Ok(admin.GetAsync("/api/me"));
     }
 
     [Fact]

@@ -92,7 +92,7 @@ public class ApiRobustnessTests
     public async Task EveryGet_WithOddParameters_IsNeverASystemError()
     {
         var (f, c) = await StartAsync(); await using var _ = f;
-        var bad = new List<string>(); var calls = 0; var last = "";
+        var bad = new List<string>(); var calls = 0;
         foreach (var (method, path, query, _) in Routes(f).Where(r => r.Method == "GET"))
         {
             var urls = new List<string> { path };

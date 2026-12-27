@@ -68,6 +68,7 @@ var localUrls = builder.Configuration["urls"] ?? "";
 var remote = new RemoteAccess(builder.Configuration["Hak:RemoteAccess:Folder"] ?? dataDir, masterKey, builder.Configuration.GetValue("Hak:RemoteAccess:HttpPort", 80));
 remote.Listen(builder, runtime.IsProduction && builder.Configuration.GetValue("Hak:RequireTlsForLan", false));
 builder.Services.AddSingleton(remote);
+builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = RequestLimits.Default);   // đường nhận tệp lớn khai riêng bằng LargeBody()
 builder.Services.AddSingleton<CertificateWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<CertificateWorker>());
 string storage;
@@ -134,7 +135,7 @@ if (loginLimit > 0)
     {
         o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         o.AddPolicy("login", http => System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
-            http.Connection.RemoteIpAddress?.ToString() ?? "local",
+            LanSecurity.ClientKey(http.Connection.RemoteIpAddress),
             _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions { PermitLimit = loginLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     });
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
@@ -206,11 +207,15 @@ if (recovering)
     catch (DomainException ex) { Console.Error.WriteLine($"{ex.Code}: {ex.Message}"); return 1; }
 }
 app.Services.GetRequiredService<StartupWork>().Work = PrepareAsync;
+app.Lifetime.ApplicationStopped.Register(remote.Dispose);
 
 // Đứng trước mọi bước dùng địa chỉ máy khách hoặc giao thức (HSTS, giới hạn đăng nhập, nhật ký).
 if (reverseProxy is not null) app.UseForwardedHeaders(reverseProxy);
 
 app.Use(async (http, next) => { if (!await remote.HandleAsync(http)) await next(); });
+
+var webRoot = builder.Configuration["Hak:WebRoot"] ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
+var appBuild = AppBuild.Read(webRoot);
 
 // Header bảo mật cho mọi chế độ (API và giao diện đóng gói). HSTS chỉ gửi khi truy cập qua HTTPS (Production).
 if (runtime.IsProduction) app.UseHsts();
@@ -221,6 +226,7 @@ app.Use(async (http, next) =>
     h["X-Frame-Options"] = "DENY";
     h["Referrer-Policy"] = "no-referrer";
     h["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
+    if (http.Request.Path.StartsWithSegments("/api")) h[AppBuild.Header] = appBuild;
     if (http.Request.Path.StartsWithSegments("/api")) h["Cache-Control"] = "no-store";   // dữ liệu kế toán / lương không để trình duyệt hay proxy lưu; tệp đính kèm tự đặt Cache-Control riêng
     await next();
 });
@@ -228,20 +234,23 @@ if (loginLimit > 0) app.UseRateLimiter();
 
 // Packaged mode (docs/08): the API also serves the built web UI from wwwroot beside the executable (or Hak:WebRoot), same origin,
 // so the browser needs no proxy. Development keeps using the Vite dev server.
-var webRoot = builder.Configuration["Hak:WebRoot"] ?? Path.Combine(AppContext.BaseDirectory, "wwwroot");
 if (File.Exists(Path.Combine(webRoot, "index.html")))
 {
     var files = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(Path.GetFullPath(webRoot));
     app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
-    app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+    // Tệp trong assets mang mã băm trong tên nên giữ mãi được; các tệp còn lại (index.html, sw.js) phải hỏi lại máy chủ, nếu không trình duyệt chạy tiếp giao diện của bản cũ.
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = files, OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = c.Context.Request.Path.StartsWithSegments("/assets") ? "public, max-age=31536000, immutable" : "no-cache" });
     app.MapFallback(async http =>
     {
-        if (http.Request.Path.StartsWithSegments("/api")) { http.Response.StatusCode = StatusCodes.Status404NotFound; return; }
+        // Gói giao diện của bản cũ không còn sau khi nâng cấp: trả 404, không trả trang chủ dưới tên một tệp mã.
+        if (http.Request.Path.StartsWithSegments("/api") || http.Request.Path.StartsWithSegments("/assets")) { http.Response.StatusCode = StatusCodes.Status404NotFound; return; }
+        http.Response.Headers.CacheControl = "no-cache";
         http.Response.ContentType = "text/html; charset=utf-8";
         await http.Response.SendFileAsync(files.GetFileInfo("index.html"));
     });
 }
 
+app.Use((http, next) => RequestLimits.Guard(http, next));
 app.UseMiddleware<DomainExceptionMiddleware>();
 app.Use((http, next) => DateInRangeConverter.GuardQuery(http, next));
 app.Use((http, next) => { http.RequestServices.GetRequiredService<DatabaseMoveGate>().Check(http.Request); return next(http); });

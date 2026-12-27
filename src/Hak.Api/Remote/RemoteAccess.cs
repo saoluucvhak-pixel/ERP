@@ -27,12 +27,14 @@ public sealed record RemoteAccessSettings(string Mode, string? Address = null, i
 /// Địa chỉ nghe ra ngoài và chứng chỉ HTTPS. Đọc tệp cạnh dữ liệu trước khi mở cổng; tệp hỏng, cổng bận hay thiếu điều kiện thì KHÔNG mở ra ngoài,
 /// phần mềm vẫn chạy trên máy này và màn Quản trị nêu lý do. Mở ra internet thì chỉ HTTPS; cổng HTTP chỉ trả lời Let's Encrypt và chuyển sang HTTPS.
 /// </summary>
-public sealed class RemoteAccess
+public sealed class RemoteAccess : IDisposable
 {
     private readonly string settingsFile, certificateFile;
     private readonly MasterKey key;
     private volatile Loaded? loaded;
-    private sealed record Loaded(X509Certificate2 Leaf, SslStreamCertificateContext Context);
+    private sealed record Loaded(X509Certificate2 Leaf, SslStreamCertificateContext Context, X509Certificate2Collection All);
+    /// <summary>Bắt tay HTTPS của Kestrel tối đa 10 giây: sau từng này thì không kết nối nào còn cần khóa của chứng chỉ cũ.</summary>
+    private static readonly TimeSpan KeepReplaced = TimeSpan.FromMinutes(2);
 
     public RemoteAccess(string dataDir, MasterKey key, int httpPort)
     {
@@ -150,6 +152,13 @@ public sealed class RemoteAccess
             await http.Response.WriteAsJsonAsync(new { code = ErrorCodes.Forbidden, message = "Chỉ thiết lập được từ máy chạy phần mềm." });
             return true;
         }
+        // Trỏ phần mềm sang máy chủ dữ liệu khác, hoặc thử kết nối tới một địa chỉ trong mạng: chỉ làm trong công ty. Người lấy được phiên quản trị từ ngoài không dò được máy và cổng nội bộ.
+        if (IsFromInternet(http) && http.Request.Path.StartsWithSegments("/api/admin/database") && !HttpMethods.IsGet(http.Request.Method))
+        {
+            http.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await http.Response.WriteAsJsonAsync(new { code = ErrorCodes.Forbidden, message = "Nơi lưu dữ liệu chỉ đổi được từ máy chủ hoặc mạng nội bộ, không đổi được khi vào từ internet." });
+            return true;
+        }
         return false;
     }
 
@@ -166,8 +175,19 @@ public sealed class RemoteAccess
     {
         var all = X509CertificateLoader.LoadPkcs12Collection(pfx, null, X509KeyStorageFlags.Exportable);
         var leaf = all.First(c => c.HasPrivateKey);
-        loaded = new(leaf, SslStreamCertificateContext.Create(leaf, [.. all.Where(c => c != leaf)], offline: true));
+        var old = loaded;
+        loaded = new(leaf, SslStreamCertificateContext.Create(leaf, [.. all.Where(c => c != leaf)], offline: true), all);
+        if (old is not null) _ = Task.Delay(KeepReplaced).ContinueWith(_ => Release(old), TaskScheduler.Default);
     }
+
+    /// <summary>
+    /// Windows ghi khóa riêng của tệp .pfx vừa nạp ra một tệp tạm và chỉ xóa khi chứng chỉ được giải phóng; không giải phóng thì mỗi lần gia hạn, mỗi lần tắt phần mềm để lại một tệp khóa.
+    /// Không dùng được EphemeralKeySet (khóa chỉ ở bộ nhớ): máy chủ HTTPS trên Windows không nhận loại khóa đó.
+    /// </summary>
+    private static void Release(Loaded old) { foreach (var c in old.All) c.Dispose(); }
+
+    /// <summary>Gọi khi phần mềm đã ngừng nhận kết nối.</summary>
+    public void Dispose() { if (Interlocked.Exchange(ref loaded, null) is { } last) Release(last); }
 
     /// <summary>Lưu chứng chỉ (mã hóa bằng khóa chủ) và dùng ngay cho kết nối mới, không phải mở lại phần mềm.</summary>
     public void StoreCertificate(X509Certificate2Collection chain)

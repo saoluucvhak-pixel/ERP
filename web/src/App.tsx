@@ -12,6 +12,7 @@ import { QuickAdd } from './QuickAdd'
 import { GlobalSearch } from './GlobalSearch'
 import { followSection } from './sections'
 import { PendingBanner } from './common'
+import { loadWorkQueue, useWorkQueue } from './workqueue'
 import { navStore } from './nav'
 import { FirstPassword, Login } from './Login'
 import { RequiredTwoFactor } from './TwoFactor'
@@ -239,7 +240,7 @@ export default function App() {
   const tabRef = useRef(tab)
   useEffect(() => { tabRef.current = tab })
   const appliedIntent = useRef('')
-  const [work, setWork] = useState<Record<string, number>>({})
+  const work = useWorkQueue()
   const [mobile, setMobile] = useState(isMobileRoute())
   const [expired, setExpired] = useState(false)
   const [mustChange, setMustChange] = useState(false)   // đang giữ mật khẩu do quản trị đặt hộ
@@ -289,11 +290,17 @@ export default function App() {
   useEffect(() => {
     if (navStore.intentDest !== `${moduleKey}/${tab}`) { navStore.intent = undefined; navStore.intentDest = undefined; appliedIntent.current = '' }
   }, [moduleKey, tab, navSeq])
-  // Số việc đang chờ theo phân hệ để hiện trên thanh bên.
+  // Số việc đang chờ: tải khi vào công ty, khi mở lại Tổng quan / Quản lý chu trình, và sau khi ghi xong (gộp nhiều lần ghi liền nhau). Đổi tab khác không gọi máy chủ.
+  const workKeyNow = token && companyId ? `${session.ownerId}|${companyId}` : ''
+  const overview = tab === 'home' || tab === 'cycles' ? tab : ''
+  const loadedFor = useRef<string | null>(null)
+  useEffect(() => { if (overview || loadedFor.current !== workKeyNow) { loadedFor.current = workKeyNow; void loadWorkQueue(workKeyNow) } }, [workKeyNow, overview])
   useEffect(() => {
-    if (!token || !companyId) return
-    get<{ screen: string; count: number; kind?: string | null }[]>('/cycles/home/work-queue').then(w => setWork(Object.fromEntries(w.map(x => [x.kind ? `${x.screen}:${x.kind}` : x.screen, x.count])))).catch(() => setWork({}))
-  }, [token, companyId, moduleKey, tab])
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const written = () => { clearTimeout(timer); timer = setTimeout(() => void loadWorkQueue(workKeyNow), 400) }
+    window.addEventListener('hak-written', written)
+    return () => { clearTimeout(timer); window.removeEventListener('hak-written', written) }
+  }, [workKeyNow])
 
   // Đổi công ty: bỏ mọi trạng thái điều hướng còn sót của công ty cũ (nguồn lập chứng từ, sổ cái nhảy tới, ý định mở chứng từ) để không dùng nhầm id của công ty khác.
   useEffect(() => { navStore.intent = undefined; navStore.intentDest = undefined; appliedIntent.current = '' }, [companyId])
@@ -388,11 +395,11 @@ export default function App() {
   // Cố ý ghi lúc render: màn dùng chung đọc chiều bán/mua ngay khi dựng (trước mọi effect).
   // oxlint-disable-next-line react/immutability
   navStore.kind = module.key === 'purchase' ? 'Purchase' : module.key === 'sales' ? 'Sales' : undefined   // đọc khi màn dùng chung được dựng
-  const moduleCount = (m: (typeof MODULES)[number]) => m.screens.reduce((n, k) => n + (work[workKey(m.key, k)] ?? 0), 0)
+  const moduleCount = (m: (typeof MODULES)[number]) => m.screens.reduce((n, k) => n + (work[workKey(m.key, k)]?.count ?? 0), 0)
   const screenEl = (key: string) => can(key) ? SCREENS.find(s => s.key === key)?.el(can)
     : <div className="msg error" role="alert">Bạn không có quyền mở màn {SCREEN_LABELS[key]} tại công ty này. Cần dùng thì báo quản trị hệ thống.</div>
   const openModule = async (m: (typeof MODULES)[number]) => { if (!await confirmLeave()) return; setModuleKey(m.key); setTab(firstTab(m)) }
-  const waiting = (screen: string) => work[workKey(module.key, screen)] ?? 0
+  const waiting = (screen: string) => work[workKey(module.key, screen)]?.count ?? 0
   const openTab = async (key: string) => { if (await confirmLeave()) { setModuleKey(module.key); setTab(key) } }
   return (
     <div className="shell">

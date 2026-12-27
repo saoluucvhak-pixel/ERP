@@ -1,3 +1,4 @@
+import { noteBuild } from './appbuild.ts'
 import { sha256 } from '@noble/hashes/sha2.js'
 
 export class ApiError extends Error {
@@ -171,7 +172,12 @@ export function api<T = unknown>(method: string, path: string, body?: unknown, i
 async function apiCore<T>(method: string, path: string, body: unknown, ctx: Ctx): Promise<T> {
   const result = await apiOnce<T>(method, path, body === undefined ? undefined : JSON.stringify(body), undefined, ctx)
   if (!sameCtx(ctx)) throw new ApiError(0, STALE_CODE, 'Phiên hoặc công ty đã đổi; bỏ phản hồi của ngữ cảnh cũ.')
+  if (method !== 'GET') notifyWritten(path)
   return result
+}
+/** Báo cho giao diện là vừa ghi xong: số việc đang chờ có thể đã đổi. Xem trước, thử kết nối, xin phép xuất tệp dùng POST nhưng không đổi dữ liệu. */
+function notifyWritten(path: string) {
+  if (typeof window !== 'undefined' && !/\/(preview|check|exports|print-data|compare(-xml)?)(\/|\?|$)/.test(path)) window.dispatchEvent(new Event('hak-written'))
 }
 function forget(op: WriteOp) { if (uncertainOps.get(op.id) === op) { uncertainOps.delete(op.id); persistPending() } }
 function detach(op: WriteOp): ApiError {
@@ -195,6 +201,7 @@ async function executeOp<T>(op: WriteOp): Promise<T> {
       const result = await apiOnce<T>(op.method, op.path, op.bodyText, op.key, op.ctx)
       op.state = 'Confirmed'; forget(op)
       if (!sameCtx(op.ctx)) { requireReview(); throw new ApiError(0, STALE_CODE, 'Thao tác đã được xác nhận ở ngữ cảnh cũ; đối chiếu tại đúng công ty, không nhập lại.') }
+      notifyWritten(op.path)
       return result
     } catch (e) {
       if (isStaleContext(e)) throw e
@@ -227,6 +234,7 @@ async function apiOnce<T>(method: string, path: string, bodyText: string | undef
   if (ctx.companyId) headers['X-Company-Id'] = ctx.companyId
   if (bodyText !== undefined) headers['Content-Type'] = 'application/json'
   const res = await send(`/api${path}`, { method, headers, body: bodyText })
+  noteBuild(res.headers?.get('X-App-Build'))
   if (res.status === 204) return undefined as T
   let text: string
   try { text = await res.text() } catch { throw new ApiError(0, 'PHAN_HOI_BI_MAT', 'Mất nội dung phản hồi; chưa xác định kết quả ghi.') }
@@ -243,6 +251,7 @@ export async function postRaw<T>(path: string, text: string): Promise<T> {
   const ctx = snapshot()
   const result = await apiOnce<T>('POST', path, text, undefined, ctx)
   if (!sameCtx(ctx)) throw new ApiError(0, STALE_CODE, 'Ngữ cảnh đã đổi; đối chiếu kết quả tại ngữ cảnh gốc.')
+  notifyWritten(path)
   return result
 }
 export const get = <T,>(p: string) => api<T>('GET', p)

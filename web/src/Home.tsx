@@ -1,9 +1,7 @@
-import { useEffect, useState } from 'react'
-import { get } from './api'
+import { useWorkQueue } from './workqueue'
 import { navStore } from './nav'
 import { Worklist } from './Worklist'
 
-interface WorkItem { screen: string; count: number; hint: string; kind?: 'Sales' | 'Purchase' | null }
 /** `screen` và `kind`: ô riêng cho một chiều của màn dùng chung (đơn / hóa đơn bán và mua); không có thì mở màn mang khóa `key`. */
 export interface HomeScreen { key: string; group: string; label: string; screen?: string; kind?: 'Sales' | 'Purchase' }
 
@@ -78,10 +76,7 @@ const TILE: Record<string, { icon: string; color: string; desc: string }> = {
 
 /** Màn hình chính dạng ô ứng dụng: mỗi chu trình một khối, mỗi phân hệ một ô kèm số việc đang chờ (không lưu, tính từ chứng từ nguồn). */
 export function HomeLauncher({ screens }: { screens: readonly HomeScreen[] }) {
-  const [work, setWork] = useState<Record<string, WorkItem>>({})
-  useEffect(() => {
-    get<WorkItem[]>('/cycles/home/work-queue').then(w => setWork(Object.fromEntries(w.map(x => [x.kind ? `${x.screen}:${x.kind}` : x.screen, x])))).catch(() => setWork({}))
-  }, [])
+  const work = useWorkQueue()
   const groups = [...new Set(screens.filter(s => s.group).map(s => s.group))]
   const total = Object.values(work).reduce((n, w) => n + w.count, 0)
   return (

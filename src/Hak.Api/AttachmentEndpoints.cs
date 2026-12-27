@@ -21,7 +21,7 @@ public static class AttachmentEndpoints
             }
             var a = await s.AddAsync(ctx, entityType, entityId, fileName, ms.ToArray(), caption, uploadId);
             return Results.Ok(new { a.Id, a.FileName, a.SizeBytes, a.ContentType });
-        });
+        }).LargeBody(AttachmentService.MaxBytes);
         api.MapGet("/{entityType}/{entityId:guid}", async (HttpContext http, string entityType, Guid entityId, AttachmentService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), entityType, entityId)));
         api.MapGet("/{entityType}/counts", async (HttpContext http, string entityType, AttachmentService s) => Results.Ok(await s.CountsAsync(await http.SessionAsync(), entityType)));
         api.MapGet("/file/{id:guid}", async (HttpContext http, Guid id, AttachmentService s) =>
