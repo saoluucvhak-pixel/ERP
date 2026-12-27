@@ -144,7 +144,7 @@ export function VouchersView() {
         <button className="primary" onClick={() => setEditing('new')}>Thêm chứng từ</button>
       </div>
       <SmartFilter label="Chứng từ" state={fs} patch={p => { patchFs(p); setPage(0) }} clear={() => { clearFs(); setPage(0) }} dateLabel="ngày hạch toán"
-        placeholder="Tìm số chứng từ, diễn giải" hint="Tìm theo số chứng từ hoặc diễn giải (máy chủ tìm trên toàn bộ kỳ đã chọn)."
+        placeholder="Tìm số chứng từ, diễn giải; ví dụ >500tr" hint="Tìm theo số chứng từ hoặc diễn giải (máy chủ tìm trên toàn bộ kỳ đã chọn); >500tr, <=2ty để lọc theo số tiền (tổng bên Nợ)."
         selects={[{ key: 'status', label: 'Trạng thái', options: [...Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })), { value: 'Submitted,Approved', label: 'Chờ duyệt hoặc chờ ghi sổ' }] },
           { key: 'type', label: 'Loại', options: Object.entries(TYPE_VI).map(([value, label]) => ({ value, label })) }]}
         shown={list.length} total={total} />

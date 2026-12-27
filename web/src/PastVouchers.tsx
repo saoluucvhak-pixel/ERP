@@ -6,7 +6,7 @@ import { useFresh } from './fresh'
 import { useAction, useCatalog } from './hooks'
 import { usePermission } from './perms'
 import { STATUS_VI, TYPE_VI } from './labels'
-import { mergeById } from './mergeById'
+import { afterParams, appendPage, pageState, type ListPage } from './listpages.ts'
 import { formatDate, formatMoney } from './money'
 import { navStore } from './nav'
 import { SmartFilter } from './SmartFilter'
@@ -30,7 +30,7 @@ export function LinesTable({ voucher }: { voucher: Voucher }) {
 }
 
 const PAGE = 50
-interface Page { items: Voucher[]; total: number }
+type Page = ListPage<Voucher>
 
 /**
  * Bảng chứng từ đã lập đặt ngay dưới form nhập liệu: mới nhất trước, lọc và tìm ở máy chủ. Bấm một dòng thì xem định khoản tại chỗ nên không mất phần đang nhập;
@@ -50,12 +50,12 @@ export function PastVouchers({ id, title, types, madeBy, accountId, reload }: { 
   const refresh = useCallback(() => run(() => load(() => get<Page>(`/vouchers?${query}`))), [run, load, query])
   useEffect(() => { if (allowed) refresh() }, [allowed, refresh, reload])
   if (!allowed) return null
-  const list = value?.items ?? [], total = value?.total ?? 0
-  const more = () => run(() => load(async () => { const next = await get<Page>(`/vouchers?${query}&skip=${list.length}`); return { items: mergeById(list, next.items), total: next.total } }))
+  const list = value?.items ?? [], total = value?.total ?? 0, state = pageState(value)
+  const more = () => run(() => load(async () => appendPage(value ?? { items: [], total: 0 }, await get<Page>(`/vouchers?${query}&${new URLSearchParams(afterParams(value?.next ?? undefined, list.length))}`))))
   return (
     <section className="panel" aria-label={title}>
       <h3>{title}</h3>
-      <SmartFilter label={title} state={f} patch={patch} clear={clear} dateLabel="ngày hạch toán" placeholder="Tìm số chứng từ, diễn giải" hint="Tìm theo số chứng từ hoặc diễn giải." shown={list.length} total={total}
+      <SmartFilter label={title} state={f} patch={patch} clear={clear} dateLabel="ngày hạch toán" placeholder="Tìm số chứng từ, diễn giải; ví dụ >500tr" hint="Tìm theo số chứng từ hoặc diễn giải; >500tr, <=2ty để lọc theo số tiền (tổng bên Nợ)." shown={list.length} total={total}
         selects={[...(types && types.length > 1 ? [{ key: 'type', label: 'Loại', options: types.map(t => ({ value: t, label: TYPE_VI[t] ?? t })) }] : []),
           { key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([k, label]) => ({ value: k, label })) }]} />
       <ErrorBox error={error} />
@@ -63,7 +63,8 @@ export function PastVouchers({ id, title, types, madeBy, accountId, reload }: { 
         <thead><tr><th>Ngày HT</th><th>Số</th><th>Loại</th><th>Diễn giải</th><th className="num">Số tiền</th><th>Trạng thái</th></tr></thead>
         <tbody>{list.map(v => <PastRow key={v.id} v={v} open={v.id === openId} toggle={() => setOpenId(x => (x === v.id ? '' : v.id))} />)}
           {value && list.length === 0 && <tr><td colSpan={6} className="muted">Không có chứng từ trong khoảng ngày đã chọn. Đổi khoảng ngày để xem chứng từ cũ hơn.</td></tr>}
-          {list.length < total && <tr><td colSpan={6} className="muted">Đang hiển thị {list.length}/{total}, mới nhất trước. <button disabled={busy} onClick={more}>Tải thêm</button></td></tr>}</tbody>
+          {state.hasMore && <tr><td colSpan={6} className="muted">Đang hiển thị {list.length}/{total}, mới nhất trước. <button disabled={busy} onClick={more}>Tải thêm</button></td></tr>}
+          {state.changed && <tr><td colSpan={6} className="muted">Danh sách vừa thay đổi trong lúc tải (đang hiển thị {list.length}, nay có {total} chứng từ khớp bộ lọc). <button disabled={busy} onClick={refresh}>Tải lại</button></td></tr>}</tbody>
       </table></div>
     </section>
   )

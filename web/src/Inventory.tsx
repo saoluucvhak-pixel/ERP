@@ -24,7 +24,7 @@ import { ListTail } from './ListTail'
 import { useServerList, type ListPage } from './serverlist'
 import { groupSelects, useGroups } from './groupdata'
 import { usePermission } from './perms'
-import { mergeById } from './mergeById'
+import { afterParams, appendPage, pageState } from './listpages.ts'
 import { addDeliverables, changeItem, dropOrderLinks, holdQuantity, orderKindOf, orderLineKey, orderProblem, pickOrderLine, setQuantity, type Deliverable, type StockLineDraft } from './stockLines'
 import { loadEveryPage } from './exportfile'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney, today } from './money'
@@ -129,8 +129,8 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   const openId = useOpenTarget('stockDocument')
   const [selId, setSelId] = useState(openId ?? '')
   const partnerGroups = useGroups('Partner'), itemGroups = useGroups('Item')
-  const fetchPage = useCallback(({ search, chip, status, ...rest }: Record<string, string>, skip: number, take: number) =>
-    get<ListPage<StockDoc>>(`/stock-documents/page?${new URLSearchParams({ ...rest, ...(search ? { text: search } : {}), ...(chip || status ? { status: chip || status } : {}), skip: String(skip), take: String(take) })}`), [])
+  const fetchPage = useCallback(({ search, chip, status, ...rest }: Record<string, string>, skip: number, take: number, after?: string) =>
+    get<ListPage<StockDoc>>(`/stock-documents/page?${new URLSearchParams({ ...rest, ...(search ? { text: search } : {}), ...(chip || status ? { status: chip || status } : {}), ...afterParams(after, skip), take: String(take) })}`), [])
   const fetchOne = useCallback((id: string) => get<StockDoc>(`/stock-documents/${id}`), [])
   const docs = useServerList<StockDoc>({ id: 'stock-docs', init: list0 && { sel: list0.status ? { status: list0.status } : {}, from: list0.from ?? '', to: list0.to ?? '' }, fetchPage, fetchOne, openId, size: 200 })
   const { where, reload: load } = docs
@@ -280,7 +280,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
         {type === 'Receipt' && lines.some(l => l.orderLine && l.amount && l.amount === l.auto?.amount) && <p className="muted">Giá trị đang tạm tính theo đơn giá mua chưa thuế của đơn, sửa được; chênh lệch với hóa đơn được xử lý khi ghi sổ hóa đơn.</p>}
         <p className="muted">Giá xuất kho do hệ thống tính theo phương pháp của kho; kho bình quân cuối tháng chỉ có giá trị sau khi chạy “Tính giá cuối tháng”.</p>
       </div>
-      <SmartFilter label="Phiếu kho" dateLabel="ngày ghi sổ" {...docs.bar} placeholder="Tìm số phiếu, diễn giải, đối tượng, vật tư" hint={'Tìm trong toàn bộ phiếu của khoảng ngày đã chọn; gõ nhiều từ, không cần dấu; "cụm từ" để khớp nguyên cụm.'}
+      <SmartFilter label="Phiếu kho" dateLabel="ngày ghi sổ" {...docs.bar} placeholder="Tìm số phiếu, diễn giải, đối tượng, vật tư; ví dụ >500tr" hint={'Tìm trong toàn bộ phiếu của khoảng ngày đã chọn; gõ nhiều từ, không cần dấu; "cụm từ" để khớp nguyên cụm; >500tr, <=2ty để lọc theo giá trị phiếu (cần quyền xem chứng từ).'}
         selects={[{ key: 'type', label: 'Loại phiếu', options: Object.entries(TYPE_VI).map(([value, label]) => ({ value, label })) }, { key: 'warehouseId', label: 'Kho', options: warehouses.map(w => ({ value: w.id, label: whLabel(w) })) },
           { key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }, ...groupSelects(partnerGroups, itemGroups)]}
         chips={[{ key: 'Draft', label: 'Chưa ghi sổ' }]} />
@@ -349,13 +349,13 @@ function StockDocDetail({ doc: d, warehouses, items, accounts }: { doc: StockDoc
 function PastCounts({ warehouseId, reload, ...refs }: { warehouseId: string; reload: unknown; warehouses: Warehouse[]; items: Item[]; accounts: { id: string; code: string }[] }) {
   const [from, setFrom] = useState(`${today().slice(0, 4)}-01-01`), [to, setTo] = useState(today())
   const query = new URLSearchParams({ counted: 'true', take: '100', ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()
-  type Page = { items: StockDoc[]; total: number }
+  type Page = ListPage<StockDoc>
   const { value, load } = useFresh<Page>(query)
   const { busy, error, run } = useAction()
   const [openId, setOpenId] = useState('')
   useEffect(() => { run(() => load(() => get<Page>(`/stock-documents/page?${query}`))) }, [run, load, query, reload])
   const all = value?.items ?? [], shown = all.filter(d => !warehouseId || d.warehouseId === warehouseId), sel = shown.find(d => d.id === openId)
-  const more = () => run(() => load(async () => { const next = await get<Page>(`/stock-documents/page?${query}&skip=${all.length}`); return { items: mergeById(all, next.items), total: next.total } }))
+  const more = () => run(() => load(async () => appendPage(value ?? { items: [], total: 0 }, await get<Page>(`/stock-documents/page?${query}&${new URLSearchParams(afterParams(value?.next ?? undefined, all.length))}`))))
   return (
     <section className="panel" aria-label="Phiếu kiểm kê đã lập">
       <h3>Phiếu kiểm kê đã lập{warehouseId ? ' của kho đang chọn' : ''}</h3>
@@ -367,7 +367,8 @@ function PastCounts({ warehouseId, reload, ...refs }: { warehouseId: string; rel
         <tbody>{shown.map(d => <tr key={d.id} className={d.id === openId ? 'selected' : ''} style={{ cursor: 'pointer' }} onClick={() => setOpenId(x => (x === d.id ? '' : d.id))}>
           <td>{formatDate(d.postingDate)}</td><td>{d.number}</td><td>{TYPE_VI[d.type]}</td><td>{refs.warehouses.find(w => w.id === d.warehouseId)?.code}</td><td>{d.description}</td><td><span className={`badge ${d.status}`}>{STATUS_VI[d.status] ?? d.status}</span></td></tr>)}
           {value && shown.length === 0 && <tr><td colSpan={6} className="muted">Không có phiếu kiểm kê trong khoảng ngày đã chọn.</td></tr>}
-          {value && all.length < value.total && <tr><td colSpan={6} className="muted">Đã tải {all.length}/{value.total} phiếu. <button disabled={busy} onClick={more}>Tải thêm</button></td></tr>}</tbody>
+          {pageState(value).hasMore && <tr><td colSpan={6} className="muted">Đã tải {all.length}/{value!.total} phiếu. <button disabled={busy} onClick={more}>Tải thêm</button></td></tr>}
+          {pageState(value).changed && <tr><td colSpan={6} className="muted">Danh sách vừa thay đổi trong lúc tải (đã tải {all.length}, nay có {value!.total} phiếu). <button disabled={busy} onClick={() => run(() => load(() => get<Page>(`/stock-documents/page?${query}`)))}>Tải lại</button></td></tr>}</tbody>
       </table></div>
     </section>
   )

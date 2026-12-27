@@ -84,9 +84,9 @@ export function TradeView() {
   }, [kind, editing?.id])
   const intent = useListIntent()   // từ bảng kiểm đóng kỳ: đúng trạng thái và khoảng ngày đã đếm
   const partnerGroups = useGroups('Partner'), itemGroups = useGroups('Item')
-  const fetchPage = useCallback(async (w: Record<string, string>, skip: number, take: number) => {
+  const fetchPage = useCallback(async (w: Record<string, string>, skip: number, take: number, after?: string) => {
     const { chip, status, ...rest } = w
-    const pg = await get<ListPage<Invoice>>(`/invoices?${new URLSearchParams({ ...rest, ...(chip || status ? { status: chip || status } : {}), page: String(Math.floor(skip / take) + 1), pageSize: String(take) })}`)
+    const pg = await get<ListPage<Invoice>>(`/invoices?${new URLSearchParams({ ...rest, ...(chip || status ? { status: chip || status } : {}), page: String(Math.floor(skip / take) + 1), pageSize: String(take), ...(after ? { after } : {}) })}`)
     await addAdjusted(pg.items)
     return pg
   }, [addAdjusted])
