@@ -64,7 +64,7 @@ export function TwoFactorPanel({ admin = false }: { admin?: boolean }) {
   const load = useCallback(() => run(async () => setInfo(await get<Info>('/me/totp'))), [run])
   useEffect(() => { load() }, [load])
   const disable = async () => {
-    const r = await askForm({ title: 'Tắt mã xác thực', ok: 'Tắt mã xác thực', danger: true, note: 'Từ lần sau chỉ cần mật khẩu là vào được tài khoản của bạn.',
+    const r = await askForm({ title: 'Tắt mã xác thực', ok: 'Tắt mã xác thực', danger: true, note: 'Từ lần sau chỉ cần mật khẩu là vào được tài khoản của bạn. Các máy khác đang đăng nhập tài khoản này sẽ bị đăng xuất.',
       fields: [{ key: 'password', label: 'Mật khẩu', type: 'password' }, { key: 'code', label: 'Mã 6 số hoặc mã dự phòng' }] })
     if (r) run(async () => { setDone(''); await post('/me/totp/disable', r); setInfo(await get<Info>('/me/totp')); setDone('Đã tắt mã xác thực.') })
   }

@@ -152,12 +152,16 @@ public sealed class DatabaseMove : IAsyncDisposable
         return mark.Result();
     }
 
-    /// <summary>SQLite không chặn độ dài chữ, ký tự rỗng và số chữ số lẻ; PostgreSQL chặn hoặc tự làm tròn. Báo đúng chỗ thay vì để số liệu bị đổi.</summary>
-    private static string? Misfit(object? value, Column c, bool postgres) => !postgres ? null : value switch
+    /// <summary>
+    /// SQLite không chặn độ dài chữ, ký tự rỗng; PostgreSQL chặn. Số lẻ thì cả hai chiều cùng một giới hạn (HakDbContext.DecimalLimits, cũng áp lúc ghi), nên chỉ dữ liệu ghi từ bản cũ mới vướng.
+    /// Báo đúng chỗ thay vì để số liệu bị đổi.
+    /// </summary>
+    private static string? Misfit(object? value, Column c, bool postgres) => value switch
     {
+        decimal d => HakDbContext.DecimalProblem(c.Property, d),
+        _ when !postgres => null,
         string s when c.Property.GetMaxLength() is { } max && s.Length > max => $"\"{s[..Math.Min(40, s.Length)]}…\" dài {s.Length} ký tự, tối đa {max}",
         string s when s.Contains('\0') => "có ký tự rỗng",
-        decimal d when c.Mapping.Scale is { } scale && decimal.Round(d, scale) != d => $"{d.ToString(CultureInfo.InvariantCulture)} có quá {scale} chữ số lẻ",
         _ => null,
     };
 

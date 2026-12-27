@@ -21,7 +21,7 @@ public sealed record NoticeView(Guid Id, string Number, string Kind, string Stat
 /// (trạng thái, số liệu) và không phát sinh bút toán. Lập (nháp) → gửi qua nhà cung cấp → cơ quan thuế tiếp nhận / không tiếp nhận; kết quả chỉ được ghi lại. Muốn đổi số liệu
 /// thì lập hóa đơn điều chỉnh hoặc thay thế.
 /// </summary>
-public sealed class EInvoiceNoticeService(HakDbContext db, EInvoiceIssueService issue, IEInvoiceProvider provider, AuditService audit, IClock clock)
+public sealed class EInvoiceNoticeService(HakDbContext db, IEInvoiceProvider provider, AuditService audit, IClock clock)
 {
     public async Task<NoticeView> CreateAsync(SessionContext ctx, ErrorNoticeKind kind, string reason, IReadOnlyList<NoticeLineInput> lines)
     {

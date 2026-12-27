@@ -148,6 +148,12 @@ public sealed class RemoteAccessTests
         outside.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (string)(await Ok(outside.PostAsJsonAsync("/api/auth/login", new { userName = "admin", password = Pw, code = recovery[0] })))["token"]!);
         var state = await Ok(outside.GetAsync("/api/admin/remote-access"));
         Assert.True((bool)state["listening"]!); Assert.Null((string?)state["problem"]);
+        // Từ internet không trỏ được phần mềm sang máy chủ dữ liệu khác, không dò được máy và cổng trong mạng; tại máy chủ thì vẫn thử được.
+        var probe = new { host = "127.0.0.1", port = 1, database = "erp", userName = "erp", password = "x" };
+        foreach (var path in new[] { "/check", "/connection/check", "/connection", "/move", "/attachments" }) Assert.Contains("mạng nội bộ", await Refused(outside.PostAsJsonAsync("/api/admin/database" + path, probe)));
+        Assert.Contains("internet", (string)(await Ok(outside.GetAsync("/api/admin/database")))["blocker"]!);
+        var local = await Refused(http.PostAsJsonAsync("/api/admin/database/check", probe));
+        Assert.Contains("Không kết nối được PostgreSQL", local); Assert.DoesNotContain("Failed to connect", local); Assert.DoesNotContain("(", local);
         Assert.Contains("giữ mã xác thực", await Refused(outside.PostAsJsonAsync("/api/admin/access-mode/totp", new { required = false })));
         // Đang mở ra ngoài: chứng chỉ thay vào phải đúng địa chỉ.
         Assert.Contains("không cấp cho địa chỉ", await Refused(outside.PostAsJsonAsync("/api/admin/remote-access/certificate", new { certificate = B64(other.Certificate), privateKey = other.Key })));
@@ -200,6 +206,21 @@ public sealed class RemoteAccessTests
         await File.WriteAllTextAsync(Path.Combine(dir, "remote-access.json"), "{ hỏng");
         var broken = new RemoteAccess(dir, Key, 80);
         Assert.False(broken.Settings.IsOpen); Assert.Contains("Chọn lại", broken.Problem);
+    }
+
+    [Fact]
+    public void LeafFirst_FindsTheCertificateOfTheKey_InAnyOrder()
+    {
+        var ca = new Authority();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256); using var leaf = ca.Sign(new PublicKey(key), Domain);
+        var (mine, middle, root) = (leaf.ExportCertificatePem(), ca.Middle.ExportCertificatePem(), ca.Root.ExportCertificatePem());
+        foreach (var order in new[] { new[] { mine, middle, root }, [middle, mine, root], [root, middle, mine] })
+        {
+            var chain = AcmeClient.LeafFirst(string.Join('\n', order), key);
+            Assert.Equal(leaf.Thumbprint, chain[0].Thumbprint); Assert.True(chain[0].HasPrivateKey);
+            Assert.Equal(3, chain.Count); Assert.All(chain.Skip(1), c => Assert.False(c.HasPrivateKey));
+        }
+        Assert.Contains("không trả về chứng chỉ của khóa", Assert.ThrowsAny<Exception>(() => AcmeClient.LeafFirst(middle, key)).Message);
     }
 
     [Theory]
@@ -267,7 +288,8 @@ public sealed class RemoteAccessTests
                     Assert.Equal("ready", status);
                     var csr = CertificateRequest.LoadSigningRequest(D((string)payload!["csr"]!), HashAlgorithmName.SHA256, CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
                     Assert.Contains(Domain, csr.CertificateExtensions.Select(x => x.Format(false)).First(x => x.Contains(Domain)));
-                    certificate = ca.Sign(csr.PublicKey, Domain).ExportCertificatePem() + "\n" + ca.Middle.ExportCertificatePem(); status = "valid";
+                    certificate = ca.Middle.ExportCertificatePem() + "\n" + ca.Sign(csr.PublicKey, Domain).ExportCertificatePem();   // chứng chỉ trung gian đứng trước: không được tin thứ tự nơi cấp trả về
+                    status = "valid";
                     await http.Response.WriteAsJsonAsync(new { status = "processing" }); return;
                 case "/cert": http.Response.ContentType = "application/pem-certificate-chain"; await http.Response.WriteAsync(certificate); return;
                 default: throw new InvalidOperationException(path);

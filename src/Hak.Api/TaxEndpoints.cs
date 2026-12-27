@@ -38,7 +38,7 @@ public static class TaxEndpoints
         d.MapPut("/{id:guid}", async (HttpContext http, Guid id, TaxSaveRequest r, TaxDossierService s) => Results.Ok(await s.SaveAsync(await http.SessionAsync(), id, r.RowVersion, r.Entries ?? [], r.Note)));
         d.MapGet("/{id:guid}/compare", async (HttpContext http, Guid id, TaxDossierService s) => Results.Ok(await s.CompareAsync(await http.SessionAsync(), id)));
         d.MapGet("/{id:guid}/books", async (HttpContext http, Guid id, TaxDossierService s) => Results.Ok(await s.BooksChangedAsync(await http.SessionAsync(), id)));
-        d.MapPost("/{id:guid}/compare-xml", async (HttpContext http, Guid id, TaxXmlRequest r, TaxAppendixService s) => Results.Ok(await s.CompareXmlAsync(await http.SessionAsync(), id, r.Xml)));
+        d.MapPost("/{id:guid}/compare-xml", async (HttpContext http, Guid id, TaxXmlRequest r, TaxAppendixService s) => Results.Ok(await s.CompareXmlAsync(await http.SessionAsync(), id, r.Xml))).LargeBody();
         d.MapGet("/{id:guid}/appendices", async (HttpContext http, Guid id, TaxAppendixService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), id)));
         d.MapGet("/{id:guid}/appendix", async (HttpContext http, Guid id, string key, TaxAppendixService s) => Results.Ok(await s.GetAsync(await http.SessionAsync(), id, key)));
         d.MapPost("/{id:guid}/export-appendix", async (HttpContext http, Guid id, string key, TaxAppendixService s) => Results.Ok(await s.ExportAsync(await http.SessionAsync(), id, key)));

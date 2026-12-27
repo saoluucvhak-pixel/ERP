@@ -321,7 +321,7 @@ public static class Endpoints
             using var reader = new StreamReader(http.Request.Body);
             var result = await svc.ProcessAsync(ctx, await reader.ReadToEndAsync(), commit);
             return Results.Text(result.ToJson(), "application/json");
-        });
+        }).LargeBody();
 
         // ---- data export ----
         // Xin phép + ghi nhật ký trước khi trình duyệt dựng tệp Excel: quyền data.export do máy chủ quyết định, không chỉ ẩn nút (SEC-02).

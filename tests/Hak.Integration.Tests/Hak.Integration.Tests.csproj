@@ -5,6 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- EF1002, EF1003: test ghép SQL từ tên bảng, tên trigger viết trong chính test để tạo dữ liệu hỏng; không có chữ nào do người dùng nhập. Mã ngoài test vẫn bị cảnh báo. -->
+    <NoWarn>$(NoWarn);EF1002;EF1003</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

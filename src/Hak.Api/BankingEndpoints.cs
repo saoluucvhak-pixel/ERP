@@ -86,7 +86,7 @@ public static class BankingEndpoints
             var st = await s.ImportAsync(await http.SessionAsync(),
                 new StatementInput(r.BankAccountId, r.FromDate, r.ToDate, r.OpeningBalance, r.ClosingBalance, r.SourceName, r.SourceContent, r.Lines));
             return Results.Ok(new { st.Id, lines = st.Lines.Count });
-        });
+        }).LargeBody();
         api.MapPost("/bank-statements/{id:guid}/auto-match", async (HttpContext http, Guid id, int? toleranceDays, BankReconciliationService s) =>
             Results.Ok(await s.AutoMatchAsync(await http.SessionAsync(), id, toleranceDays ?? 3)));
         api.MapGet("/bank-statement-lines/{id:guid}/suggestion", async (HttpContext http, Guid id, StatementVoucherService s) =>

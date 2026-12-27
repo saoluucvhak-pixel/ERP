@@ -1389,7 +1389,7 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         // Cơ sở gồm thuế: 2% × 1.100.000 = 22.000, thuế GTGT trên hóa đơn vẫn 100.000.
         await fx.S.Setup.UpdatePartnerCommercialAsync(fx.H.Admin, fx.H.Partner["KH02"], null, null, null, null, 30, 2m, 10, "base=incl");
         var inv2 = await PostedSaleAsync(fx, "0000702", 10, D(3, 3), price: 100_000, partner: fx.H.Partner["KH02"]);
-        var c = Assert.Single((await pd.CandidatesAsync(fx.H.Auditor, InvoiceKind.Sales, D(3, 5))).Where(x => x.PartnerCode == "KH02"));
+        var c = Assert.Single(await pd.CandidatesAsync(fx.H.Auditor, InvoiceKind.Sales, D(3, 5)), x => x.PartnerCode == "KH02");
         Assert.Equal(22_000m, c.Discount);
         Assert.Equal(100_000m, inv2.Lines.Sum(l => l.VatAmount));
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => fx.S.Setup.UpdatePartnerCommercialAsync(fx.H.Admin, fx.H.Partner["KH02"], null, null, null, null, 30, 2m, 10, "tier=2:15")));   // bậc xa hơn phải thấp hơn
@@ -1485,7 +1485,7 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         await fx.H.PostedAsync(fx.S, new VoucherInput(VoucherTypes.General, D(3, 12), D(3, 12), "Thu thiếu", [new(fx.A("CASH"), Side.Debit, 1_078_000), new(fx.A("AR"), Side.Credit, 1_078_000, fx.H.Partner["KH01"], SettleJournalLineId: open2.JournalLineId)]));
 
         var missed = await rep.MissedAsync(fx.H.Auditor, InvoiceKind.Sales, D(3, 20));                          // hạn hưởng 13/3 đã qua
-        var m = Assert.Single(missed.Where(x => x.InvoiceId == i3.Id));
+        var m = Assert.Single(missed, x => x.InvoiceId == i3.Id);
         Assert.Equal((20_000m, 1_100_000m, 7), (m.LostDiscount, m.Open, m.DaysOver));
         Assert.DoesNotContain(missed, x => x.InvoiceId == i1.Id);                                                // đã thanh toán, không còn nợ
         Assert.Empty(await rep.MissedAsync(fx.H.Auditor, InvoiceKind.Sales, D(3, 12)));                          // chưa qua hạn
@@ -1521,7 +1521,7 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         await fx.Inv.PostAsync(fx.H.Approver, late.Id);
         Assert.DoesNotContain((await vat.ReconcileAsync(fx.H.Auditor, D(7, 1), D(7, 31))).Differences, d => d.Type == Hak.Application.Tax.TaxDiffType.SupplementalFilingNeeded);   // kỳ gốc chưa nộp tờ khai
         await vat.MarkFiledAsync(fx.H.Admin, decl.Id, "TK-03/2026", D(4, 20));
-        var flag = Assert.Single((await vat.ReconcileAsync(fx.H.Auditor, D(7, 1), D(7, 31))).Differences.Where(d => d.Type == Hak.Application.Tax.TaxDiffType.SupplementalFilingNeeded));
+        var flag = Assert.Single((await vat.ReconcileAsync(fx.H.Auditor, D(7, 1), D(7, 31))).Differences, d => d.Type == Hak.Application.Tax.TaxDiffType.SupplementalFilingNeeded);
         Assert.Equal(late.Id, flag.InvoiceId);
         Assert.Contains("kỳ", flag.Suggestion);
         Assert.DoesNotContain((await vat.ReconcileAsync(fx.H.Auditor, D(6, 1), D(6, 30))).Differences, d => d.Type == Hak.Application.Tax.TaxDiffType.SupplementalFilingNeeded);   // trước 01/07/2026 theo luật cũ
@@ -1705,7 +1705,7 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         var nt = await prog.CloseTimesheetAsync(fx.H.Preparer, order.Id, 2, D(3, 10), 8, D(3, 11));
         Assert.Equal(1.75m, nt.Lines.Single().Quantity);                                                       // (8 + 6) giờ ÷ 8
         Assert.Equal(2, (await prog.TimeEntriesAsync(fx.H.Auditor, order.Id, false)).Count(t => t.Locked));
-        Assert.Equal(1, (await prog.TimeEntriesAsync(fx.H.Auditor, order.Id, true)).Count);
+        Assert.Single(await prog.TimeEntriesAsync(fx.H.Auditor, order.Id, true));
         Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => prog.DeleteTimeAsync(fx.H.Preparer, e1.Id)));
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => prog.CloseTimesheetAsync(fx.H.Preparer, order.Id, 2, D(3, 10), 8, D(3, 11))));   // không còn giờ chưa chốt đến 10/3
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => prog.AddTimeAsync(fx.H.Preparer, order.Id, 1, D(3, 3), "", 4, null)));   // thiếu người thực hiện

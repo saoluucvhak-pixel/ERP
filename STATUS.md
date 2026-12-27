@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Gia cố bảo mật, độ tin cậy và CI — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — số thập phân cùng một giới hạn ở SQLite và PostgreSQL; giới hạn dung lượng gửi lên; chặn đổi nơi lưu dữ liệu từ internet; tắt mã xác thực thì đóng phiên khác; nhắc tải lại khi máy chủ có bản mới; bản dựng 0 cảnh báo. Không migration. Chưa thử việc xóa tệp khóa tạm trên Windows.
+
+Chi tiết: `docs/audit/2026-12-27-hardening-and-ci-fixes.md`.
+
 ## Đổi kết nối PostgreSQL trên giao diện, chạy như dịch vụ Windows — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — Quản trị → Nơi lưu dữ liệu đổi được mật khẩu, địa chỉ PostgreSQL, chỉ nhận đúng dữ liệu đang dùng; có tệp sửa tại máy khi phần mềm không mở được. Bộ cài thêm lựa chọn chạy như dịch vụ Windows. Không migration. Chưa thử khởi động lại máy thật và IP tĩnh thật.

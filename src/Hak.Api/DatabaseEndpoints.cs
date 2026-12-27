@@ -57,14 +57,14 @@ public static class DatabaseEndpoints
         MapAttachments(api);
         MapConnection(api);
 
-        api.MapGet("", async (HttpContext http, HakDbContext db, DatabaseLocation at, DatabaseStore store, MasterKey key, AccessModeService mode) =>
+        api.MapGet("", async (HttpContext http, HakDbContext db, DatabaseLocation at, DatabaseStore store, MasterKey key, AccessModeService mode, Remote.RemoteAccess remote) =>
         {
             await RequireAdminAsync(http, db);
             var s = at is { Kind: "PostgreSQL", ByConfiguration: false } ? store.Read() : null;
             var folder = at.AttachmentsByConfiguration || store.Read()?.AttachmentsPath is not null ? at.Attachments : null;   // thư mục mặc định chỉ tạo khi có tệp đầu tiên
             return Results.Ok(new { connection = s is null ? null : new { s.Host, s.Port, s.Database, s.UserName, s.SslMode, hasPassword = s.ProtectedPassword is not null },
                 attachmentsProblem = folder is not null && !Directory.Exists(folder) ? $"Phần mềm không mở được thư mục tệp đính kèm. Kiểm tra máy chia sẻ đang bật và cấp quyền cho {WindowsServiceSetup.Account(folder)}." : null,
-                kind = at.Kind, where = at.Where, attachments = at.Attachments, attachmentsByConfiguration = at.AttachmentsByConfiguration, byConfiguration = at.ByConfiguration, blocker = await BlockerAsync(at, key, mode) });
+                kind = at.Kind, where = at.Where, attachments = at.Attachments, attachmentsByConfiguration = at.AttachmentsByConfiguration, byConfiguration = at.ByConfiguration, blocker = remote.IsFromInternet(http) ? "Đang vào từ internet. Nơi lưu dữ liệu chỉ đổi được từ máy chủ hoặc mạng nội bộ." : await BlockerAsync(at, key, mode) });
         });
 
         // Thử kết nối, chưa chép gì: máy chủ, quyền và cơ sở dữ liệu nhận có trống không.
@@ -73,7 +73,7 @@ public static class DatabaseEndpoints
             await RequireAdminAsync(http, db);
             var s = Settings(r);
             return Results.Ok(await CheckAsync(s, r.Password));
-        });
+        }).RequireRateLimiting("login");
 
         api.MapPost("/move", async (HttpContext http, HakDbContext own, DatabaseMoveRequest r, DatabaseLocation at, DatabaseStore store, MasterKey key, AccessModeService mode, DatabaseMoveGate gate,
             IServiceScopeFactory scopes, IHostApplicationLifetime life, ILogger<DatabaseMoveGate> log) =>
@@ -169,7 +169,7 @@ public static class DatabaseEndpoints
             var (_, wanted, password) = Read(r.Postgres, at, store, key);
             await using var target = DatabaseConnection.Open(wanted, password);
             return Results.Ok(await DatabaseConnection.CheckAsync(wanted, password, db, target, clock, key));
-        });
+        }).RequireRateLimiting("login");
 
         api.MapPost("/connection", async (HttpContext http, HakDbContext db, ConnectionRequest r, DatabaseLocation at, DatabaseStore store, MasterKey key, IClock clock, DatabaseMoveGate gate, IHostApplicationLifetime life) =>
         {
@@ -268,7 +268,7 @@ public static class DatabaseEndpoints
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InvalidCatalogName) { return await CanCreateAsync(s, password); }
         catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.InvalidPassword or PostgresErrorCodes.InvalidAuthorizationSpecification)
         { throw new DomainException(ErrorCodes.ValidationFailed, "Máy chủ PostgreSQL từ chối: sai tài khoản hoặc mật khẩu, hoặc máy chủ chưa cho máy này kết nối (pg_hba.conf)."); }
-        catch (NpgsqlException ex) { throw new DomainException(ErrorCodes.ValidationFailed, $"Không kết nối được PostgreSQL ở {s.Host}:{s.Port}. Kiểm tra địa chỉ, cổng, tường lửa. ({ex.Message})"); }
+        catch (NpgsqlException ex) { throw new DomainException(ErrorCodes.ValidationFailed, $"Không kết nối được PostgreSQL ở {s.Host}:{s.Port}. {(ex.GetBaseException() is System.Security.Authentication.AuthenticationException || ex.Message.Contains("SSL", StringComparison.OrdinalIgnoreCase) ? "Kiểm tra cách mã hóa đường truyền và chứng chỉ của máy chủ PostgreSQL." : "Kiểm tra địa chỉ, cổng, tường lửa.")}"); }
     }
 
     private static async Task<ServerCheck> CanCreateAsync(DatabaseSettings s, string? password)
