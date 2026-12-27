@@ -54,8 +54,8 @@ function SavedFilters({ label, state, patch, selects, chips, presets, user }: { 
  * Thanh lọc dùng chung: ô tìm thông minh (không dấu, nhiều từ, "cụm", so sánh tiền như >500tr), danh sách chọn, nút lọc nhanh có số đếm,
  * nút Xóa lọc và bộ đếm kết quả. Việc lọc dữ liệu do màn hình gọi (matchesQuery trong filter.ts).
  */
-export function SmartFilter({ label, state, patch, clear, selects = [], chips = [], shown, total, placeholder, hint, dateLabel, noSearch }: {
-  dateLabel?: string; noSearch?: boolean; label: string; state: FilterState; patch: (p: Partial<FilterState>) => void; clear: () => void
+export function SmartFilter({ label, state, patch, clear, selects = [], chips = [], shown, total, placeholder, hint, dateLabel, allDates, noSearch }: {
+  dateLabel?: string; allDates?: boolean; noSearch?: boolean; label: string; state: FilterState; patch: (p: Partial<FilterState>) => void; clear: () => void
   selects?: FilterSelect[]; chips?: FilterChip[]; shown: number; total: number; placeholder?: string; hint?: string
 }) {
   const [ctx, setCtx] = useState<{ user: string; fiscal: { from: string; to: string } | null } | null>(null)
@@ -75,7 +75,7 @@ export function SmartFilter({ label, state, patch, clear, selects = [], chips = 
             <option value="">Tất cả</option>{s.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select></label>)}
         <span className="sf-count muted" aria-live="polite">{shown}/{total}</span>
-        {isFiltering(state, !!dateLabel) && <button type="button" className="sf-clear" onClick={clear}>Xóa lọc</button>}
+        {isFiltering(state, !!dateLabel, allDates) && <button type="button" className="sf-clear" onClick={clear}>Xóa lọc</button>}
         {ctx && <SavedFilters key={`${ctx.user}|${session.companyId}`} label={label} state={state} patch={patch} selects={selects} chips={chips} presets={presets} user={ctx.user} />}
       </div>
       {dateLabel && <div className="sf-dates" role="group" aria-label={`Khoảng ngày: ${dateLabel}`}>

@@ -3,6 +3,8 @@ import { get, post } from './api'
 import { ErrorBox, Modal } from './common'
 import { useAction } from './hooks'
 import { formatDate, today } from './money'
+import { SmartFilter } from './SmartFilter'
+import { useListFilter } from './serverlist'
 
 interface Line { series: string; invoiceNo: string; issueDate: string | null; issue: string; matchedInHak: boolean }
 interface Risk { id: string; number: string; authorityNoticeNo: string; noticeDate: string; receivedDate: string; responseDeadline: string | null; reason: string; status: 'Received' | 'Responded' | 'Closed'
@@ -15,6 +17,9 @@ const STATUS_VI = { Received: 'Chờ phản hồi', Responded: 'Đã phản hồ
 export function RiskNotices({ configured }: { configured: boolean }) {
   void configured
   const [rows, setRows] = useState<Risk[]>([])
+  const lf = useListFilter('risk-notices', rows, {
+    text: r => `${r.number} ${r.authorityNoticeNo} ${r.reason} ${r.lines.map(l => `${l.series}/${l.invoiceNo} ${l.issue}`).join(' ')}`, date: r => r.receivedDate, selects: { status: (r, v) => r.status === v }, chips: { overdue: r => r.overdue },
+  })
   const [notices, setNotices] = useState<Notice[]>([])
   const [info, setInfo] = useState('')
   const [form, setForm] = useState<{ no: string; noticeDate: string; receivedDate: string; deadline: string; reason: string; lines: { series: string; invoiceNo: string; issueDate: string; issue: string }[] } | null>(null)
@@ -31,9 +36,11 @@ export function RiskNotices({ configured }: { configured: boolean }) {
         <button className="primary" onClick={() => setForm({ no: '', noticeDate: today(), receivedDate: today(), deadline: '', reason: '', lines: [{ series: '', invoiceNo: '', issueDate: '', issue: '' }] })}>Ghi nhận thông báo…</button></div>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
+      <SmartFilter label="Thông báo rủi ro" dateLabel="ngày nhận" allDates {...lf.bar} placeholder="Tìm số thông báo, số hóa đơn, nội dung" selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]}
+        chips={[{ key: 'overdue', label: 'Quá hạn phản hồi', count: rows.filter(r => r.overdue).length }]} />
       <div className="scroll"><table className="grid">
         <thead><tr><th>Số / ngày</th><th>Số của cơ quan thuế</th><th>Hóa đơn nêu trong thông báo</th><th>Hạn phản hồi</th><th>Trạng thái</th><th /></tr></thead>
-        <tbody>{rows.map(r => <tr key={r.id}>
+        <tbody>{lf.shown.map(r => <tr key={r.id}>
           <td>{r.number}<div className="muted">nhận {formatDate(r.receivedDate)}</div></td><td>{r.authorityNoticeNo}<div className="muted">ngày {formatDate(r.noticeDate)}</div></td>
           <td style={{ whiteSpace: 'normal' }}>{r.lines.map((l, i) => <div key={i}>{l.series}/{l.invoiceNo}{l.matchedInHak ? ' ✓' : ''}: <span className="muted">{l.issue}</span></div>)}<div className="muted">{r.reason}</div></td>
           <td>{r.responseDeadline ? formatDate(r.responseDeadline) : '—'}{r.overdue && <div style={{ color: 'var(--danger)' }}>quá hạn</div>}{!r.overdue && r.daysLeft != null && <div className="muted">còn {r.daysLeft} ngày</div>}</td>
@@ -41,6 +48,7 @@ export function RiskNotices({ configured }: { configured: boolean }) {
           <td style={{ display: 'flex', gap: 4 }}>
             {r.status === 'Received' && <button className="primary" disabled={busy} onClick={() => setResp({ r, note: '', noticeId: '' })}>Phản hồi…</button>}
             {r.status === 'Responded' && <button disabled={busy} onClick={() => run(async () => { await post(`/einvoice/risk-notices/${r.id}/close`, { rowVersion: r.rowVersion }); setInfo(`Đã đóng ${r.number}.`); await load() })}>Đóng</button>}</td></tr>)}
+          {rows.length > 0 && lf.shown.length === 0 && <tr><td colSpan={6} className="muted">{lf.empty}</td></tr>}
           {rows.length === 0 && <tr><td colSpan={6} className="muted">Chưa có thông báo của cơ quan thuế. Ghi nhận khi nhận được văn bản; ERP theo dõi hạn và việc phản hồi, không tự đổi hóa đơn.</td></tr>}</tbody></table></div>
       <p className="muted">✓ = hóa đơn phát hành từ ERP (tự ghép theo ký hiệu + số). Hạn phản hồi nhập theo nội dung thông báo [CẦN XÁC MINH thời hạn theo Thông tư 91/2026]. Sai sót phải sửa thì lập hóa đơn điều chỉnh / thay thế hoặc thông báo 04/SS rồi gắn vào phản hồi.</p>
 

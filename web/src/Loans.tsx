@@ -12,6 +12,8 @@ import { useFresh } from './fresh'
 import { useUnsavedGuard } from './unsaved'
 import { Who, who } from './approval'
 import { QtyInput } from './QtyInput'
+import { SmartFilter } from './SmartFilter'
+import { useListFilter } from './serverlist'
 
 interface LoanRow {
   id: string; code: string; description: string; lenderCode: string; accountCode: string; currency: string | null
@@ -30,6 +32,11 @@ export function LoansView() {
   const [asOf, setAsOf] = useState(intent?.list?.to ?? today())
   const { value: loanRows, ready, load: fetchRows } = useFresh<LoanRow[]>(asOf)
   const rows = loanRows ?? []
+  const lf = useListFilter('loans', rows, {
+    text: r => `${r.code} ${r.description} ${r.lenderCode} ${partners.find(p => p.code === r.lenderCode)?.name ?? ''} ${r.accountCode} ${r.currency ?? 'VND'}`,
+    amount: r => Number(r.outstanding), date: r => r.maturityDate,
+    selects: { status: (r, v) => r.status === v, currency: (r, v) => (r.currency ?? 'VND') === v }, chips: { near: r => r.status === 'Active' && r.dueWithin12Months },
+  })
   const [runs, setRuns] = useState<Run[]>([])
   const [periods, setPeriods] = useState<Period[]>([])
   const { value: recon, load: fetchRecon } = useFresh<ReconRow[]>(asOf)
@@ -91,10 +98,13 @@ export function LoansView() {
 
       {creating && <NewLoan accounts={accounts} partners={partners} onDone={msg => { setCreating(false); if (msg) { setInfo(msg); load() } }} />}
 
+      <SmartFilter label="Khế ước vay" dateLabel="ngày đáo hạn" allDates {...lf.bar} placeholder="Tìm số khế ước, bên cho vay, diễn giải; ví dụ >2ty"
+        selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }, ...(new Set(rows.map(r => r.currency ?? 'VND')).size > 1 ? [{ key: 'currency', label: 'Loại tiền', options: [...new Set(rows.map(r => r.currency ?? 'VND'))].sort().map(c => ({ value: c, label: c })) }] : [])]}
+        chips={[{ key: 'near', label: 'Đến hạn trong 12 tháng', count: rows.filter(r => r.status === 'Active' && r.dueWithin12Months).length }]} />
       <div className="scroll"><table className="grid">
         <thead><tr><th>Khế ước</th><th>Bên cho vay</th><th>TK</th><th>Tiền</th><th>Trạng thái</th><th className="num">Hạn mức</th><th className="num">Đã giải ngân</th>
           <th className="num">Đã trả</th><th className="num">Dư nợ</th><th className="num">Lãi suất %</th><th>Đáo hạn</th><th className="num">Lãi đã trích</th><th>Thao tác</th></tr></thead>
-        <tbody>{rows.map(r => (
+        <tbody>{lf.shown.map(r => (
           <tr key={r.id}>
             <td title={r.description}>{r.code}</td><td>{r.lenderCode}</td><td>{r.accountCode}</td><td>{r.currency ?? 'VND'}</td>
             <td><span className={`badge ${r.status}`}>{STATUS_VI[r.status]}</span>{r.dueWithin12Months && <span className="muted"> · đến hạn ≤ 12 tháng</span>}</td>

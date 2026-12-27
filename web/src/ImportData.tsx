@@ -53,6 +53,28 @@ const KINDS: Record<string, Kind> = {
     ],
     example: [['VT001', 'Vật tư ví dụ', 'cái', 'HTK'], ['VT002', 'Hàng hóa ví dụ', 'kg', 'HTK']],
   },
+  groups: {
+    title: 'Nhóm danh mục (cây nhóm)', path: '/import/groups',
+    help: 'Loại danh mục: Đối tượng, Vật tư, TSCĐ, CCDC, Chi phí trả trước, Kho. Nhóm con ghi mã nhóm cha; thứ tự dòng tùy ý. Mã đã có thì giữ nguyên, không ghi đè.',
+    fields: [
+      { key: 'domain', label: 'Loại danh mục', aliases: ['loai danh muc', 'loai', 'danh muc'], required: true },
+      { key: 'code', label: 'Mã nhóm', aliases: ['ma nhom', 'ma', 'nhom', 'code'], required: true },
+      { key: 'name', label: 'Tên nhóm', aliases: ['ten nhom', 'ten', 'name'], required: true },
+      { key: 'parentCode', label: 'Mã nhóm cha', aliases: ['ma nhom cha', 'nhom cha', 'thuoc nhom', 'nhom cap tren', 'parent'] },
+      { key: 'note', label: 'Ghi chú', aliases: ['ghi chu', 'dien giai', 'note'] },
+    ],
+    example: [['Vật tư', 'NVL', 'Nguyên vật liệu', '', ''], ['Vật tư', 'NVL-GO', 'Gỗ nguyên liệu', 'NVL', ''], ['TSCĐ', 'MMTB', 'Máy móc, thiết bị', '', ''], ['Đối tượng', 'KH-XK', 'Khách hàng xuất khẩu', '', '']],
+  },
+  groupMembers: {
+    title: 'Xếp mục vào nhóm', path: '/import/group-members',
+    help: 'Mỗi dòng là một mục đã có trong danh mục; nhiều nhóm cách nhau dấu phẩy, nhóm phải lập trước. Chỉ thêm vào nhóm, không gỡ khỏi nhóm cũ.',
+    fields: [
+      { key: 'domain', label: 'Loại danh mục', aliases: ['loai danh muc', 'loai', 'danh muc'], required: true },
+      { key: 'code', label: 'Mã', aliases: ['ma', 'ma vat tu', 'ma doi tuong', 'ma tai san', 'ma the', 'ma kho', 'code'], required: true },
+      { key: 'groups', label: 'Mã nhóm', aliases: ['ma nhom', 'nhom', 'thuoc nhom', 'groups'], required: true },
+    ],
+    example: [['Vật tư', 'VT001', 'NVL-GO'], ['Đối tượng', 'KH001', 'KH-XK']],
+  },
   stock: {
     title: 'Tồn kho đầu kỳ', path: '/import/opening-stock',
     help: 'Mỗi kho tạo một phiếu nhập kho NHÁP: Nợ TK kho của vật tư / Có TK trung gian chọn bên dưới; ghi sổ phiếu ở màn hình Kho. ' +

@@ -7,7 +7,6 @@ import { useAction, useCatalog } from './hooks'
 import { navStore } from './nav'
 import { confirmDiscard, useDraftGuard, useUnsavedWhenChanged } from './unsaved'
 import { invoiceEditLines, type Editing, type SavedInvoiceLine } from './draftedit'
-import { mergeById } from './mergeById'
 import { useListIntent, useOpenTarget, useSourceRef, focusRowProps } from './opentarget'
 import { usePermission } from './perms'
 import { changeSource, dropForeignSources, emptyLine, lineInput, pastedLines, sourceCandidates, sourceCode, type Candidate, type InvoiceSource, type LineDraft, type ServiceSource } from './invoiceLines'
@@ -19,6 +18,10 @@ import { MoneyInput, PriceInput } from './MoneyInput'
 import { useFormShortcuts } from './shortcuts'
 import { enterMoves } from './enternav'
 import { Uninvoiced } from './Uninvoiced'
+import { SmartFilter } from './SmartFilter'
+import { ListTail } from './ListTail'
+import { useCounts, useServerList, type ListPage } from './serverlist'
+import { groupSelects, useGroups } from './groupdata'
 import { AdjustDraft } from './AdjustDraft'
 import { PasteLines } from './PasteLines'
 import { confirmAdjustmentNotDuplicate, confirmInvoiceNotDuplicate } from './suspects'
@@ -41,9 +44,6 @@ export function TradeView() {
   const { accounts, partners } = useCatalog()
   const [kind] = useState<'Purchase' | 'Sales'>(() => navStore.kind ?? 'Sales')   // chiều do phân hệ đang mở quyết định
   const [candidates, setCandidates] = useState<Candidate[]>([])
-  const [list, setList] = useState<Invoice[]>([])
-  const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
   const [adjusted, setAdjusted] = useState<Record<string, { amount: string; vat: string }>>({})   // hóa đơn điều chỉnh đã ghi sổ điều chỉnh số liệu của hóa đơn gốc
   const [head, setHead] = useState(blankHead)
   const [lines, setLines] = useState<LineDraft[]>([emptyLine()])
@@ -62,7 +62,6 @@ export function TradeView() {
   const [awaitIssue, setAwaitIssue] = useState(false)
   const [replacing, setReplacing] = useState<{ inv: Invoice; reason: string; prices: Record<number, string> } | null>(null)
   const openId = useOpenTarget('invoice')
-  const [pinned, setPinned] = useState<Invoice | null>(null)
   const { busy, error, setError, run } = useAction()
 
   // Trạng thái điều chỉnh gộp theo ID cho mọi trang và cả hóa đơn được mở thẳng.
@@ -82,23 +81,20 @@ export function TradeView() {
       return c
     } catch (e) { if (seq === sourceSeq.current) setCandidates([]); throw e }   // không giữ nguồn cũ: dòng đã chọn sẽ bị chặn cho tới khi tải lại được
   }, [kind, editing?.id])
-  const [only, setOnly] = useState(useListIntent())   // từ bảng kiểm đóng kỳ: đúng trạng thái và khoảng ngày đã đếm
-  const pageUrl = useCallback((n: number) => `/invoices?${new URLSearchParams({ kind, ...(only?.status ? { status: only.status } : {}), ...(only?.from ? { from: only.from } : {}), ...(only?.to ? { to: only.to } : {}), page: String(n), pageSize: '100' })}`, [kind, only])
-  const load = useCallback(() => run(async () => {
-    const pg = await get<{ items: Invoice[]; total: number }>(pageUrl(1))
-    setList(pg.items); setTotal(pg.total); setPage(1)
+  const intent = useListIntent()   // từ bảng kiểm đóng kỳ: đúng trạng thái và khoảng ngày đã đếm
+  const partnerGroups = useGroups('Partner'), itemGroups = useGroups('Item')
+  const fetchPage = useCallback(async (w: Record<string, string>, skip: number, take: number) => {
+    const { chip, status, ...rest } = w
+    const pg = await get<ListPage<Invoice>>(`/invoices?${new URLSearchParams({ ...rest, ...(chip || status ? { status: chip || status } : {}), page: String(Math.floor(skip / take) + 1), pageSize: String(take) })}`)
     await addAdjusted(pg.items)
-    await loadSources()
-  }), [run, pageUrl, addAdjusted, loadSources])
-  const loadMore = async () => {
-    const pg = await get<{ items: Invoice[]; total: number }>(pageUrl(page + 1))
-    // Danh sách có thể đổi thứ tự giữa hai lần tải (có hóa đơn mới): gộp theo ID, không lặp dòng.
-    setList(l => mergeById(l, pg.items))
-    setTotal(pg.total); setPage(page + 1)
-    await addAdjusted(pg.items)
-  }
-  useEffect(() => { load() }, [load])
-  useEffect(() => { if (openId) get<Invoice>(`/invoices/${openId}`).then(async i => { setPinned(i); await addAdjusted([i]) }).catch(setError) }, [openId, addAdjusted, setError])
+    return pg
+  }, [addAdjusted])
+  const fetchOne = useCallback(async (id: string) => { const i = await get<Invoice>(`/invoices/${id}`); await addAdjusted([i]); return i }, [addAdjusted])
+  const invoices = useServerList<Invoice>({ id: `invoices-${kind}`, init: intent && { sel: intent.status ? { status: intent.status } : {}, from: intent.from ?? '', to: intent.to ?? '' }, extra: { kind }, fetchPage, fetchOne, openId })
+  const { reload } = invoices
+  const [counts, countAll] = useCounts('Draft,Posted', useCallback(async (status: string) => (await get<ListPage<Invoice>>(`/invoices?${new URLSearchParams({ kind, status, page: '1', pageSize: '1' })}`)).total, [kind]))
+  const load = useCallback(async () => { await Promise.all([reload(), countAll(), run(() => loadSources())]) }, [reload, countAll, run, loadSources])
+  useEffect(() => { run(() => loadSources()) }, [run, loadSources])
 
   const describe = (c: Candidate) => `${kind === 'Sales' ? 'Bán hàng' : 'Mua hàng'} theo ${c.stock?.stockDocumentNumber ?? c.service?.orderNumber ?? ''}`
   /** Đổi nguồn của dòng i: tính lại mọi trường kế thừa, hỏi trước khi bỏ phần người dùng tự sửa, tự điền đối tượng khi chưa chọn. */
@@ -198,6 +194,7 @@ export function TradeView() {
       if (!await confirmInvoiceNotDuplicate(body, was?.id)) return
       const inv = was ? await put<Invoice>(`/invoices/${was.id}?rowVersion=${was.rowVersion}`, body) : await post<Invoice>('/invoices', body)
       setInfo(`${was ? 'Đã lưu sửa đổi' : 'Đã lập'} ${inv.number} (Nháp): tiền hàng ${formatMoney(inv.total)}${inv.tradeDiscount && inv.tradeDiscount !== '0' ? ` (sau chiết khấu thương mại ${formatMoney(inv.tradeDiscount)})` : ''}, thuế ${formatMoney(inv.vat)}. ${Who()} có quyền ghi sổ sẽ ghi sổ.`)
+      invoices.pin(inv)
       if (was) reset()
       else { const ls = [emptyLine()]; setLines(ls); markSaved([head, ls]); setNotes({}); setOverride(false); setOverrideReason('') }
       await load()
@@ -214,8 +211,8 @@ export function TradeView() {
         <h2>{kind === 'Sales' ? 'Hóa đơn bán' : 'Hóa đơn mua'}</h2>
       </div>
       <FlowStrip steps={[
-        { label: 'Hóa đơn nháp (từ phiếu kho / phiếu giao hàng)', journal: false, count: `${list.filter(i => i.status === 'Draft').length} hóa đơn nháp` },
-        { label: 'Ghi sổ hóa đơn (Nhật ký: doanh thu / hàng tồn, thuế, công nợ)', journal: true, count: `${list.filter(i => i.status === 'Posted').length} đã ghi sổ` },
+        { label: 'Hóa đơn nháp (từ phiếu kho / phiếu giao hàng)', journal: false, count: `${counts.Draft ?? 0} hóa đơn nháp` },
+        { label: 'Ghi sổ hóa đơn (Nhật ký: doanh thu / hàng tồn, thuế, công nợ)', journal: true, count: `${counts.Posted ?? 0} đã ghi sổ` },
         { label: 'Theo dõi công nợ, thanh toán', journal: true, screen: 'arap', count: 'bù trừ với phiếu thu / chi' },
         { label: 'Chiết khấu thương mại theo doanh số (cuối kỳ)', journal: true, screen: 'discounts', count: 'hóa đơn điều chỉnh giảm theo thỏa thuận' },
         { label: 'Chiết khấu thanh toán (trả / thu trong hạn)', journal: true, screen: 'paydiscount', count: 'theo điều khoản trên hóa đơn' },
@@ -293,11 +290,16 @@ export function TradeView() {
           {allocationPlan.rows.length === 0 && <tr><td colSpan={5}>Không có phân bổ cần chuyển.</td></tr>}
         </tbody></table>
       </Modal>}
-      {only && <div className="toolbar"><span>Đang lọc: hóa đơn {(STATUS_VI[only.status ?? ''] ?? '').toLowerCase()}{only.from && only.to ? ` có ngày hạch toán từ ${formatDate(only.from)} đến ${formatDate(only.to)}` : ''}</span><button onClick={() => setOnly(undefined)}>Hiện mọi hóa đơn</button></div>}
+      <SmartFilter label={kind === 'Sales' ? 'Hóa đơn bán' : 'Hóa đơn mua'} dateLabel="ngày hạch toán" {...invoices.bar} placeholder="Tìm số hóa đơn, đối tượng, vật tư; ví dụ >500tr"
+        hint={'Tìm trong toàn bộ hóa đơn của khoảng ngày đã chọn: số, ký hiệu, đối tượng, mã số thuế, vật tư, diễn giải; >500tr, <=2ty để lọc theo số tiền.'}
+        selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) },
+          { key: 'purpose', label: 'Loại hóa đơn', options: [{ value: 'Normal', label: 'Hóa đơn gốc' }, ...Object.entries(PURPOSE_VI).filter(([k]) => k !== 'Normal').map(([value, label]) => ({ value, label }))] }, ...groupSelects(partnerGroups, itemGroups, kind)]}
+        chips={[{ key: 'Draft', label: 'Chưa ghi sổ' }]} />
+      <ErrorBox error={invoices.error} />
       <div className="scroll">
         <table className="grid">
           <thead><tr><th>Số</th><th>Ký hiệu / Số HĐ</th><th>Ngày HĐ</th><th>Ngày HT</th><th>Đối tượng</th><th className="num">Tiền hàng (VND)</th><th className="num">Thuế</th><th>Trạng thái</th><th /></tr></thead>
-          <tbody>{(pinned && !list.some(x => x.id === pinned.id) ? [pinned, ...list] : list).map(i => (
+          <tbody>{invoices.rows.map(i => (
             <tr key={i.id} {...focusRowProps(i.id, openId)}><td>{i.number}</td><td>{i.invoiceSeries}/{i.invoiceNo}{i.currency ? ` (${i.currency})` : ''}{i.purpose !== 'Normal' ? ` · ${i.purpose === 'Discount' && i.discountKind === 'Trade' ? 'chiết khấu thương mại' : PURPOSE_VI[i.purpose]}` : ''}</td><td>{formatDate(i.invoiceDate)}</td><td>{formatDate(i.postingDate)}</td>
               <td>{partners.find(p => p.id === i.partnerId)?.code}</td><td className="num">{formatMoney(i.total)}{adjusted[i.id] && <div className="muted" title="Sau các hóa đơn điều chỉnh đã ghi sổ; hóa đơn gốc không đổi">sau điều chỉnh {formatMoney(addMoney([i.total, adjusted[i.id].amount]))}</div>}</td><td className="num">{formatMoney(i.vat)}{adjusted[i.id] && <div className="muted">{formatMoney(addMoney([i.vat, adjusted[i.id].vat]))}</div>}</td>
               <td><span className="badge">{STATUS_VI[i.status] ?? i.status}</span></td>
@@ -324,8 +326,7 @@ export function TradeView() {
                   if (a) act(() => post(`/invoices/${i.id}/reverse?rowVersion=${i.rowVersion}`, { reversalDate: a.date, reason: a.reason }), `Đã đảo ${i.number}.`, 'voucher.reverse')
                 }}>Đảo</button>}
               </td></tr>))}
-            {list.length === 0 && <tr><td colSpan={9} className="muted">Chưa có hóa đơn.</td></tr>}
-            {page * 100 < total && <tr><td colSpan={9} className="muted">Đang hiển thị {list.length}/{total}. <button onClick={() => run(loadMore)}>Tải thêm</button></td></tr>}
+            <ListTail list={invoices} cols={9} none="Không có hóa đơn khớp bộ lọc." />
           </tbody>
         </table>
       </div>

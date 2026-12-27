@@ -6,6 +6,8 @@ import { navStore } from './nav'
 import { useAction } from './hooks'
 import { formatDate, formatMoney, today } from './money'
 import type { Info } from './done'
+import { SmartFilter } from './SmartFilter'
+import { useListFilter } from './serverlist'
 
 interface Doc { id: string; invoiceId: string | null; invoiceNumber: string | null; status: string; relation: string; nature: string; series: string | null; number: string | null; issueDate: string
   taxAuthorityCode: string | null; reason: string | null; lastError: string | null; postError: string | null; attempts: number; outboxState: string | null; nextAttemptAt: string | null; rowVersion: number
@@ -32,6 +34,13 @@ export function EInvoiceView() {
   const [status, setStatus] = useState<{ provider: string; configured: boolean } | null>(null)
   const [docs, setDocs] = useState<Doc[]>([])
   const [notices, setNotices] = useState<Notice[]>([])
+  const lf = useListFilter('einvoices', docs, {
+    text: d => `${d.series ?? ''}/${d.number ?? ''} ${d.invoiceNumber ?? ''} ${d.partnerName ?? ''} ${d.taxAuthorityCode ?? ''} ${d.relatedNumber ?? ''} ${d.reason ?? ''}`, amount: d => d.total == null ? null : Number(d.total), date: d => d.issueDate,
+    selects: { status: (d, v) => d.status === v, relation: (d, v) => d.relation === v },
+  })
+  const nl = useListFilter('einvoice-notices', notices, {
+    text: n => `${n.number} ${n.reason} ${n.response ?? ''} ${n.lines.map(l => `${l.series ?? ''}/${l.number ?? ''} ${l.errorDescription}`).join(' ')}`, date: n => n.createdAt.slice(0, 10), selects: { status: (n, v) => n.status === v, kind: (n, v) => n.kind === v },
+  })
   const [attention, setAttention] = useState(false)
   const [info, setInfo] = useState<Info>(null)
   const [adj, setAdj] = useState<{ doc: Doc; reason: string; field: string; oldV: string; newV: string } | null>(null)
@@ -90,9 +99,11 @@ export function EInvoiceView() {
       {tab === 'docs' && <>
         <div className="toolbar"><label><input type="checkbox" checked={attention} onChange={e => setAttention(e.target.checked)} /> Chỉ hiện hóa đơn cần xử lý</label>
           {issued.length > 0 && <button disabled={busy} onClick={() => setNf({ kind: 'Explain', reason: '', pick: {} })}>Lập thông báo sai sót…</button>}</div>
+        <SmartFilter label="Hóa đơn điện tử" dateLabel="ngày hóa đơn" allDates {...lf.bar} placeholder="Tìm số, ký hiệu, khách hàng, mã cơ quan thuế; ví dụ >500tr"
+          selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }, { key: 'relation', label: 'Loại', options: Object.entries(RELATION_VI).map(([value, label]) => ({ value, label })) }]} />
         <div className="scroll"><table className="grid">
           <thead><tr><th>Số / ký hiệu</th><th>Hóa đơn ERP</th><th>Loại</th><th>Trạng thái</th><th>Khách hàng</th><th className="num">Tổng</th><th>Ghi chú</th><th /></tr></thead>
-          <tbody>{docs.map(d => <tr key={d.id} style={{ opacity: d.status === 'Replaced' ? 0.55 : undefined }}>
+          <tbody>{lf.shown.map(d => <tr key={d.id} style={{ opacity: d.status === 'Replaced' ? 0.55 : undefined }}>
             <td>{d.number ? `${d.series}/${d.number}` : <span className="muted">chưa có số</span>}<div className="muted">{formatDate(d.issueDate)}{d.taxAuthorityCode ? ` · mã CQT ${d.taxAuthorityCode.slice(0, 10)}…` : ''}</div></td>
             <td>{d.invoiceNumber ?? <span className="muted">không có bút toán</span>}</td>
             <td>{RELATION_VI[d.relation]}{d.nature !== 'None' ? ` (${NATURE_VI[d.nature]})` : ''}{d.relatedNumber ? <div className="muted">cho {d.relatedNumber}</div> : null}</td>
@@ -102,6 +113,7 @@ export function EInvoiceView() {
             <td style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
               {needs(d) && <button className="primary" disabled={busy || !status?.configured} onClick={() => retry(d)}>{d.status === 'Rejected' ? 'Phát hành lại' : d.postError ? 'Ghi sổ lại' : 'Gửi lại'}</button>}
               {d.status === 'Issued' && d.relation !== 'Adjustment' && <button disabled={busy || !status?.configured} onClick={() => setAdj({ doc: d, reason: '', field: '', oldV: '', newV: '' })}>Điều chỉnh thông tin</button>}</td></tr>)}
+            {docs.length > 0 && lf.shown.length === 0 && <tr><td colSpan={8} className="muted">{lf.empty}</td></tr>}
             {docs.length === 0 && <tr><td colSpan={8} className="muted">{attention ? 'Không có hóa đơn nào cần xử lý.' : 'Chưa có hóa đơn phát hành từ ERP. Lập hóa đơn bán (chọn “lấy số từ nhà cung cấp”) rồi bấm Phát hành ở màn Hóa đơn.'}</td></tr>}</tbody>
         </table></div>
         <p className="muted">Hóa đơn đã phát hành không sửa được: sai tiền / thuế / hàng hóa thì lập hóa đơn điều chỉnh hoặc thay thế (màn Hóa đơn); sai thông tin không đổi tiền thì “Điều chỉnh thông tin” (không bút toán) hoặc thông báo sai sót. Các trường hợp được phép do kế toán trưởng xác minh theo quy định hiện hành [CẦN XÁC MINH].</p>
@@ -109,12 +121,15 @@ export function EInvoiceView() {
 
       {tab === 'risk' && <RiskNotices configured={!!status?.configured} />}
 
+      {tab === 'notices' && <SmartFilter label="Thông báo sai sót" dateLabel="ngày lập" allDates {...nl.bar} placeholder="Tìm số thông báo, số hóa đơn, lý do"
+        selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(NOTICE_STATUS_VI).map(([value, label]) => ({ value, label })) }, { key: 'kind', label: 'Loại', options: Object.entries(KIND_VI).map(([value, label]) => ({ value, label })) }]} />}
       {tab === 'notices' && <div className="scroll"><table className="grid">
         <thead><tr><th>Số</th><th>Loại</th><th>Hóa đơn</th><th>Lý do</th><th>Trạng thái</th><th /></tr></thead>
-        <tbody>{notices.map(n => <tr key={n.id}><td>{n.number}<div className="muted">{formatDate(n.createdAt.slice(0, 10))}</div></td><td>{KIND_VI[n.kind]}</td>
+        <tbody>{nl.shown.map(n => <tr key={n.id}><td>{n.number}<div className="muted">{formatDate(n.createdAt.slice(0, 10))}</div></td><td>{KIND_VI[n.kind]}</td>
           <td style={{ whiteSpace: 'normal' }}>{n.lines.map(l => <div key={l.documentId}>{l.series}/{l.number}: <span className="muted">{l.errorDescription}</span></div>)}</td>
           <td style={{ whiteSpace: 'normal' }}>{n.reason}</td><td>{NOTICE_STATUS_VI[n.status]}{n.response && <div className="muted">{n.response}</div>}</td>
           <td>{n.status === 'Draft' && <button className="primary" disabled={busy || !status?.configured} onClick={() => sendNotice(n)}>Gửi cơ quan thuế</button>}</td></tr>)}
+          {notices.length > 0 && nl.shown.length === 0 && <tr><td colSpan={6} className="muted">{nl.empty}</td></tr>}
           {notices.length === 0 && <tr><td colSpan={6} className="muted">Chưa có thông báo sai sót. Thông báo chỉ đính kèm hóa đơn cần sửa: không thay đổi hóa đơn, không phát sinh bút toán; muốn đổi số liệu thì lập hóa đơn điều chỉnh hoặc thay thế.</td></tr>}</tbody>
       </table></div>}
 

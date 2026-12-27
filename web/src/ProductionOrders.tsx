@@ -18,6 +18,9 @@ import type { PasteColumn } from './pastetable'
 import { enterMoves } from './enternav'
 import { useFormShortcuts } from './shortcuts'
 import { confirmDiscard, confirmLeave, useDraftGuard, useUnsavedGuard } from './unsaved'
+import { SmartFilter } from './SmartFilter'
+import { useListFilter } from './serverlist'
+import { useGroups } from './groupdata'
 
 interface Item { id: string; code: string; name: string; unit: string }
 interface Warehouse { id: string; code: string; name: string }
@@ -87,6 +90,11 @@ function Orders() {
   const act = (msg: DoneOf, fn: () => Promise<unknown>) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
   const ask = (q: string) => askText(q)
   const order = orders.find(o => o.id === sel) ?? null
+  const itemGroups = useGroups('Item')
+  const lf = useListFilter('production-orders', orders, {
+    text: o => `${o.number} ${o.itemCode} ${o.itemName} ${o.note ?? ''}`, date: o => o.plannedStart, selects: { status: (o, v) => o.status === v, group: (o, v) => itemGroups.inGroup(o.itemId, v) },
+    chips: { running: o => o.status === 'Released' || o.status === 'InProgress' },
+  }, { keep: o => o.id === sel })
   const count = (s: OrderStatus) => orders.filter(o => o.status === s).length
   // Một thành phẩm có thể có nhiều đối tượng tính giá thành (nhiều dây chuyền): chỉ tự điền khi có đúng một.
   const objectsOf = (itemId: string) => m.objects.filter(o => o.itemId === itemId)
@@ -135,11 +143,15 @@ function Orders() {
         </div>
       </section>
 
+      <SmartFilter label="Lệnh sản xuất" dateLabel="ngày bắt đầu" allDates {...lf.bar} placeholder="Tìm số lệnh, thành phẩm, ghi chú"
+        selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }, ...(itemGroups.options.length ? [{ key: 'group', label: 'Nhóm vật tư', options: itemGroups.options }] : [])]}
+        chips={[{ key: 'running', label: 'Đang chạy', count: count('Released') + count('InProgress') }]} />
       <div className="scroll"><table className="grid">
         <thead><tr><th>Số lệnh</th><th>Thành phẩm</th><th className="num">Kế hoạch</th><th className="num">Thực nhập</th><th>Bắt đầu</th><th>Trạng thái</th><th className="num">Giá thành</th><th className="num">Giá thành đơn vị</th></tr></thead>
-        <tbody>{orders.map(o => <tr key={o.id} {...(o.id === openId && o.id !== sel ? focusRowProps(o.id, openId) : { className: o.id === sel ? 'selected' : '' })} style={{ cursor: 'pointer' }} onClick={() => pick(o.id)}>
+        <tbody>{lf.shown.map(o => <tr key={o.id} {...(o.id === openId && o.id !== sel ? focusRowProps(o.id, openId) : { className: o.id === sel ? 'selected' : '' })} style={{ cursor: 'pointer' }} onClick={() => pick(o.id)}>
           <td>{o.number}</td><td>{o.itemCode} – {o.itemName}</td><td className="num">{formatMoney(o.plannedQuantity)} {o.unit}</td><td className="num">{o.actualQuantity ? `${formatMoney(o.actualQuantity)} ${o.unit}` : ''}</td>
-          <td>{o.plannedStart}</td><td>{STATUS_VI[o.status]}</td><td className="num">{o.status === 'Completed' || o.status === 'Closed' ? formatMoney(o.totalCost) : ''}</td><td className="num">{o.status === 'Completed' || o.status === 'Closed' ? formatMoney(o.unitCost) : ''}</td></tr>)}
+          <td>{formatDate(o.plannedStart)}</td><td>{STATUS_VI[o.status]}</td><td className="num">{o.status === 'Completed' || o.status === 'Closed' ? formatMoney(o.totalCost) : ''}</td><td className="num">{o.status === 'Completed' || o.status === 'Closed' ? formatMoney(o.unitCost) : ''}</td></tr>)}
+          {orders.length > 0 && lf.shown.length === 0 && <tr><td colSpan={8} className="muted">{lf.empty}</td></tr>}
           {orders.length === 0 && <tr><td colSpan={8} className="muted">Chưa có lệnh sản xuất. Lập định mức ở tab &quot;Định mức &amp; tổ xưởng&quot; trước.</td></tr>}</tbody>
       </table></div>
 

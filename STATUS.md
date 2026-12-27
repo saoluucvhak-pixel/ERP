@@ -1,5 +1,9 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Bộ lọc các danh sách và cấu trúc nhóm danh mục — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — đơn hàng, hóa đơn, phiếu kho, lệnh thanh toán lọc và tìm ở máy chủ; các danh sách nhập liệu khác có bộ lọc chung; nhóm tài sản tách theo TSCĐ, CCDC, chi phí trả trước; nhóm vật tư có mặc định đơn vị tính và tài khoản; nhập nhóm từ Excel. Migration `Phase50GroupStructure`. Chi tiết: `docs/audit/2026-12-27-filters-and-groups.md`.
+
 ## Sắp xếp lại phân hệ, thanh điều hướng và nhóm tab — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — mười hai phân hệ; Mua hàng, Bán hàng và Tổng hợp & Tài chính có nút nhóm trên hàng tab; Thiết lập có danh mục dọc ba phần và kỳ kê khai GTGT; đổi mật khẩu ở chân thanh bên; tab đo độ khô chỉ hiện khi có hàng cần đo. Không đổi quyền ở máy chủ, dữ liệu, không migration; API chỉ thêm tham số lọc danh sách. 307/307 frontend, lint 0, gói `index` 96 kB; E2E 157/158 ở lần chạy đủ bộ, ca còn lại đạt sau khi sửa lỗi nó tìm ra. Chi tiết: `docs/audit/2026-12-27-navigation-regroup.md`. Bổ sung cùng đợt: TSCĐ, công cụ dụng cụ, chi phí trả trước thành ba tab riêng (số việc chờ ở máy chủ đếm theo từng tab); 309/309 frontend, 72 ca máy chủ liên quan và 49 ca E2E liên quan đạt. Bảng chứng từ đã lập ở thu chi, ngoại tệ, bù trừ, chiết khấu thanh toán, kiểm kê kho.

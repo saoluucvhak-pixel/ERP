@@ -72,7 +72,7 @@ export function AssetsView({ kind }: { kind: CardKind }) {
   const [exportAll, setExportAll] = useState(false)
   const [detail, setDetail] = useState<Detail | null>(null)
   const [f, pf, cf] = useFilterState(`cards-${kind}`)
-  const groups = useGroups('Asset')
+  const groups = useGroups('Asset', kind)
   const [cardFor, setCardFor] = useState<RegisterRow | null>(null)
   const [profileFor, setProfileFor] = useState<RegisterRow | null>(null)
   const [journalId, setJournalId] = useState<string | null>(null)
@@ -125,7 +125,7 @@ export function AssetsView({ kind }: { kind: CardKind }) {
         {kind !== 'Prepaid' && <QrLabelsButton items={shown.filter(r => r.status === 'Active').map(r => ({ code: r.code, name: r.name }))} />}
         {shown.length < list.length && <label>Xuất, in <select value={exportAll ? 'all' : 'shown'} onChange={e => setExportAll(e.target.value === 'all')}><option value="shown">{shown.length} thẻ đang lọc</option><option value="all">toàn bộ {list.length} thẻ</option></select></label>}
         <ExportButton disabled={book ? !bookReady : !ready} fileName={`${book ? 'So' : 'Danh_muc'}_${words.file}_${asOf}`} sheet={book ? 'Sổ tại ngày' : 'Danh mục thẻ'} title={book ? words.ledger : `Danh mục thẻ ${words.noun}`}
-          subtitle={`${book ? 'Tại ngày' : 'Trạng thái hiện hành, ${words.used.toLowerCase()} ghi đến ngày'} ${formatDate(asOf)}${out.length < list.length ? `, ${out.length} trong ${list.length} thẻ theo bộ lọc` : ''}`} columns={[{ header: 'Mã' }, { header: 'Tên', width: 30 }, { header: 'Loại' }, { header: 'Trạng thái' }, { header: 'TK' }, { header: 'Ngày sử dụng' },
+          subtitle={`${book ? 'Tại ngày' : `Trạng thái hiện hành, ${words.used.toLowerCase()} ghi đến ngày`} ${formatDate(asOf)}${out.length < list.length ? `, ${out.length} trong ${list.length} thẻ theo bộ lọc` : ''}`} columns={[{ header: 'Mã' }, { header: 'Tên', width: 30 }, { header: 'Loại' }, { header: 'Trạng thái' }, { header: 'TK' }, { header: 'Ngày sử dụng' },
           { header: 'Số tháng', numeric: true }, { header: 'Nguyên giá', numeric: true }, { header: words.used, numeric: true }, { header: 'Còn lại', numeric: true }, { header: 'Ngày ghi giảm' }]}
           rows={out.map(r => [r.code, r.name, kindText(r), STATUS_VI[r.status], r.assetAccountCode, r.inServiceDate, String(r.usefulLifeMonths), r.originalCost, r.accumulated, r.netBookValue, r.disposalDate])}
           totals={book ? [['Cộng', null, null, null, null, null, null, addMoney(out.map(r => r.originalCost)), addMoney(out.map(r => r.accumulated)), addMoney(out.map(r => r.netBookValue)), null]] : undefined} />
@@ -306,7 +306,7 @@ function NewAsset({ accounts, groups, request, kind, onDone }: { request?: CardR
         <label>Nhóm tài sản (điền sẵn mặc định)<select aria-label="Nhóm tài sản" value={groupId} onChange={e => {
           const id = e.target.value; setGroupId(id)
           if (!id) return
-          const d = groups.assetDefaults(id)
+          const d = groups.defaultsOf(id)
           setF(x => ({ ...x, assetAccountId: d.assetAccountId ?? x.assetAccountId, accumulatedAccountId: d.accumulatedAccountId ?? x.accumulatedAccountId, expenseAccountId: d.expenseAccountId ?? x.expenseAccountId,
             usefulLifeMonths: d.usefulLifeMonths ? String(d.usefulLifeMonths) : x.usefulLifeMonths, method: d.method && (d.method !== 4 || x.class === 'FixedAsset') ? METHOD_CODE[d.method] : x.method }))
         }}><option value="">— không chọn —</option>{groups.options.filter(o => groups.byId[o.value]?.isActive).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>

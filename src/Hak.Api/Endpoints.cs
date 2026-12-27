@@ -33,7 +33,7 @@ public sealed record AccountRequest(string Code, string Name, string? ParentCode
     OpenItemNature OpenItemNature = OpenItemNature.None, CashKind CashKind = CashKind.None, NegativeBalancePolicy NegativeBalancePolicy = NegativeBalancePolicy.None);
 public sealed record PartnerFullUpdateRequest(long RowVersion, string Name, string? TaxCode, bool IsActive, string? Address, string? Phone, string? Email, decimal? CreditLimit, int? PaymentTermsDays, decimal? PaymentDiscountPercent = null, int? PaymentDiscountDays = null, string? PaymentDiscountOptions = null);
 public sealed record PartnerCommercialRequest(string? Address, string? Phone, string? Email, decimal? CreditLimit, int? PaymentTermsDays, decimal? PaymentDiscountPercent = null, int? PaymentDiscountDays = null, string? PaymentDiscountOptions = null);
-public sealed record PartnerRequest(string Code, string Name, PartnerRoles Roles, string? TaxCode);
+public sealed record PartnerRequest(string Code, string Name, PartnerRoles Roles, string? TaxCode, Guid? GroupId = null);
 public sealed record LineRequest(Guid AccountId, string Side, decimal Amount, Guid? PartnerId, string? ForeignCurrency, decimal? ForeignAmount, decimal? ExchangeRate, string? Description, string? CashFlowCode = null);
 public sealed record VoucherRequest(string VoucherType, DateOnly VoucherDate, DateOnly PostingDate, string Description, List<LineRequest> Lines, Guid? BranchId = null, int? AttachedCount = null);
 public sealed record ReasonRequest(string Reason);
@@ -199,8 +199,11 @@ public static class Endpoints
         // Cảnh báo tên gần trùng trước khi thêm danh mục; chỉ đọc, không chặn việc thêm.
         api.MapGet("/catalog/similar", async (HttpContext http, SimilarNameKind kind, string name, string? taxCode, Guid? excludeId, SimilarNameService s) =>
             Results.Ok(await s.FindAsync(await http.SessionAsync(), new(kind, name, taxCode, excludeId))));
-        api.MapPost("/partners", async (HttpContext http, PartnerRequest r, SetupService s) =>
-            Results.Ok(new { (await s.CreatePartnerAsync(await http.SessionAsync(), r.Code, r.Name, r.Roles, r.TaxCode)).Id }));
+        api.MapPost("/partners", async (HttpContext http, PartnerRequest r, SetupService s, GroupService g) =>
+        {
+            var ctx = await http.SessionAsync();
+            return Results.Ok(new { id = await g.CreateInGroupAsync(ctx, Hak.Domain.Catalog.GroupDomain.Partner, r.GroupId, async () => (await s.CreatePartnerAsync(ctx, r.Code, r.Name, r.Roles, r.TaxCode)).Id) });
+        });
 
         // ---- vouchers (Accounting Engine) ----
         // Paged list: filters by date, status, type, account and text (number / description); total is the full match count.

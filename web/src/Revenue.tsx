@@ -15,6 +15,9 @@ import { type OverdueAmount, overdueTotals } from './overdue'
 import type { Order } from './Orders'
 import { who } from './approval'
 import { QtyInput } from './QtyInput'
+import { SmartFilter } from './SmartFilter'
+import { useListFilter } from './serverlist'
+import { everyOrder } from './everytrade'
 
 interface DLine { lineNo: number; orderLineNo: number; itemId: string; itemCode: string; itemName: string; unit: string; quantity: string; delivered: string; outstanding: string }
 interface DeliveryLine { lineNo: number; dispatchLineNo: number; itemCode: string; itemName: string; unit: string; quantity: string }
@@ -58,7 +61,7 @@ export function RevenueView() {
   const asOf = today()
 
   const load = useCallback(() => run(async () => {
-    setOrders(await get<Order[]>('/orders'))
+    setOrders(await everyOrder<Order>({ kind: 'Sales', status: 'Confirmed' }))
     setDispatches(await get<Dispatch[]>('/cycles/revenue/dispatch-orders'))
     setQueue(await get<QueueRow[]>(`/cycles/revenue/receivable-queue?asOf=${asOf}`))
     setOverdue(await get<Overdue[]>(`/cycles/revenue/overdue?asOf=${asOf}`))
@@ -74,7 +77,15 @@ export function RevenueView() {
   const [shipTo, setShipTo] = useState('')
   const [note, setNote] = useState('')
   const [qty, setQty] = useState<Record<number, string>>({})
-  const salesOrders = orders.filter(o => o.kind === 'Sales' && o.status === 'Confirmed')
+  const doc = useListFilter('dispatches', dispatches, {
+    text: d => `${d.number} ${d.orderNumber} ${d.partnerName} ${d.warehouseCode} ${d.lines.map(l => `${l.itemCode} ${l.itemName}`).join(' ')} ${d.deliveries.map(x => `${x.number} ${x.carrier ?? ''} ${x.waybillNo ?? ''}`).join(' ')}`,
+    date: d => d.dispatchDate, selects: { status: (d, v) => d.status === v },
+  })
+  const due = useListFilter('receivable-queue', queue, {
+    text: r => `${r.number} ${r.invoiceSeries}/${r.invoiceNo} ${r.partnerCode} ${r.partnerName}`, amount: r => Number(r.open), date: r => r.dueDate,
+    chips: { overdue: r => r.daysOverdue > 0, foreign: r => !!r.currency },
+  })
+  const salesOrders = orders
   const order = salesOrders.find(o => o.id === orderId)
   const dispatched = (lineNo: number) => addMoney(dispatches.filter(d => d.orderId === orderId && d.status !== 'Cancelled').flatMap(d => d.lines).filter(l => l.orderLineNo === lineNo).map(l => l.quantity))
   const remaining = (lineNo: number, ordered: string) => { const r = addMoney([ordered, '-' + dispatched(lineNo)]); return r.startsWith('-') ? '0' : r }
@@ -190,7 +201,9 @@ export function RevenueView() {
 
       <div className="panel">
         <strong>Lệnh bán hàng và phiếu giao hàng</strong>
-        {dispatches.map(d => (
+        <SmartFilter label="Lệnh bán hàng" dateLabel="ngày lệnh" allDates {...doc.bar} placeholder="Tìm số lệnh, đơn hàng, khách hàng, mặt hàng, vận đơn" selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]} />
+        {doc.empty && doc.shown.length === 0 && <p className="muted">{doc.empty}</p>}
+        {doc.shown.map(d => (
           <div key={d.id} style={{ borderTop: '1px solid var(--line)', marginTop: 8, paddingTop: 6 }}>
             <div className="toolbar">
               <strong>{d.number}</strong><span className="muted">{d8(d.dispatchDate)} · đơn {d.orderNumber} · {d.partnerName} · kho {d.warehouseCode}</span><span className="badge">{STATUS_VI[d.status] ?? d.status}</span>
@@ -237,11 +250,12 @@ export function RevenueView() {
 
       <div className="panel">
         <div className="toolbar"><strong>Hàng chờ thu tiền theo ngày đáo hạn</strong><span className="muted">hóa đơn bán đã ghi sổ còn nợ; hóa đơn ngoại tệ hiện cả nguyên tệ và giá trị ghi sổ, thu ở màn Ngoại tệ</span>
-          <ExportButton fileName={`Cho_thu_tien_${asOf}`} sheet="Chờ thu tiền" title="Hóa đơn bán chờ thu tiền theo ngày đáo hạn" subtitle={`Đến ngày ${d8(asOf)}`} disabled={queue.length === 0}
+          <ExportButton fileName={`Cho_thu_tien_${asOf}`} sheet="Chờ thu tiền" title="Hóa đơn bán chờ thu tiền theo ngày đáo hạn" subtitle={`Đến ngày ${d8(asOf)}`} disabled={due.shown.length === 0}
             columns={[{ header: 'Đáo hạn' }, { header: 'Quá hạn (ngày)', numeric: true }, { header: 'Hóa đơn', width: 20 }, { header: 'Khách hàng', width: 34 }, { header: 'Còn nợ', numeric: true }, { header: 'Loại tiền' }, { header: 'Nguyên tệ còn nợ', numeric: true }]}
-            rows={queue.map(r => [r.dueDate ?? '', String(r.daysOverdue), `${r.invoiceSeries}/${r.invoiceNo}`, `${r.partnerCode} – ${r.partnerName}`, r.open, r.currency ?? '', r.openForeign ?? ''])} /></div>
+            rows={due.shown.map(r => [r.dueDate ?? '', String(r.daysOverdue), `${r.invoiceSeries}/${r.invoiceNo}`, `${r.partnerCode} – ${r.partnerName}`, r.open, r.currency ?? '', r.openForeign ?? ''])} /></div>
+        <SmartFilter label="Chờ thu tiền" dateLabel="ngày đáo hạn" allDates {...due.bar} placeholder="Tìm số hóa đơn, khách hàng; ví dụ >500tr" chips={[{ key: 'overdue', label: 'Quá hạn', count: queue.filter(r => r.daysOverdue > 0).length }, { key: 'foreign', label: 'Ngoại tệ', count: queue.filter(r => r.currency).length }]} />
         <table className="grid"><thead><tr><th>Đáo hạn</th><th>Hóa đơn</th><th>Khách hàng</th><th className="num">Còn nợ</th><th /></tr></thead>
-          <tbody>{queue.map(r => (
+          <tbody>{due.shown.map(r => (
             <tr key={r.invoiceId}><td style={{ color: r.daysOverdue > 0 ? 'var(--danger)' : undefined }}>{r.dueDate ? d8(r.dueDate) : '—'}{r.daysOverdue > 0 ? ` (quá hạn ${r.daysOverdue} ngày)` : ''}</td>
               <td>{r.invoiceSeries}/{r.invoiceNo}<div className="muted">{r.number}</div></td><td>{r.partnerCode} – {r.partnerName}</td>
               <td className="num">{formatMoney(r.open)}{r.open !== r.total && <div className="muted">/ {formatMoney(r.total)}</div>}
@@ -249,7 +263,7 @@ export function RevenueView() {
               <td><div className="form-row">{!r.currency ? <button className="primary" onClick={() => cashFor(r, r.settleJournalLineId)}>Lập phiếu thu</button> : <>
                 {more(r.openForeign) && r.receivableAccountId && <button className="primary" title="Màn Ngoại tệ tải lại khoản nợ, tính tỷ giá tiền về và chênh lệch tỷ giá" onClick={() => navStore.go?.('fx', undefined, { from: { type: 'fxItems', accountId: r.receivableAccountId!, partnerId: r.partnerId, lineIds: [r.settleJournalLineId] } })}>Thu {r.currency}</button>}
                 {more(r.openFunctionalPart) && r.functionalLineId && <button title="Phần thuế GTGT của hóa đơn ghi nợ bằng tiền hạch toán" onClick={() => cashFor(r, r.functionalLineId!)}>Thu phần thuế</button>}</>}</div></td></tr>))}
-            {queue.length === 0 && <tr><td colSpan={5} className="muted">Không có hóa đơn bán nào còn nợ.</td></tr>}</tbody></table>
+            {due.shown.length === 0 && <tr><td colSpan={5} className="muted">{due.empty ?? 'Không có hóa đơn bán nào còn nợ.'}</td></tr>}</tbody></table>
       </div>
 
       <div className="panel">

@@ -6,6 +6,8 @@ import { navStore } from './nav'
 import { useAction } from './hooks'
 import { formatMoney } from './money'
 import { ItemSelect } from './ItemSelect'
+import { SmartFilter } from './SmartFilter'
+import { useListFilter } from './serverlist'
 
 export interface Reservation { id: string; warehouseId: string; orderId: string; itemId: string; warehouseCode: string; itemCode: string; orderNumber: string; orderLineNo: number; quantity: string; consumed: string; remaining: string; status: string; createdAt: string; closeReason: string | null }
 interface Availability { itemCode: string; onHand: string; reserved: string; available: string; incoming: string }
@@ -18,6 +20,7 @@ export function ReservationsPanel() {
   const [activeOnly, setActiveOnly] = useState(true)
   const [rows, setRows] = useState<Reservation[]>([])
   const [items, setItems] = useState<Item[]>([])
+  const lf = useListFilter('reservations', rows, { text: r => `${r.orderNumber} ${r.warehouseCode} ${r.itemCode} ${items.find(i => i.id === r.itemId)?.name ?? ''}`, selects: { warehouse: (r, v) => r.warehouseCode === v } })
   const [itemId, setItemId] = useState('')
   const [avail, setAvail] = useState<Availability | null>(null)
   const [info, setInfo] = useState('')
@@ -47,15 +50,16 @@ export function ReservationsPanel() {
       <div className="panel">
         <div className="toolbar"><strong>Hàng đang giữ cho đơn bán</strong>
           <label><input type="checkbox" checked={activeOnly} onChange={e => setActiveOnly(e.target.checked)} /> Chỉ phần đang giữ</label></div>
+        <SmartFilter label="Hàng đang giữ" {...lf.bar} placeholder="Tìm số đơn, kho, vật tư" selects={[{ key: 'warehouse', label: 'Kho', options: [...new Set(rows.map(r => r.warehouseCode))].sort().map(c => ({ value: c, label: c })) }]} />
         <div className="scroll"><table className="grid">
           <thead><tr><th>Đơn</th><th>Dòng</th><th>Kho</th><th>Vật tư</th><th className="num">Giữ</th><th className="num">Đã xuất</th><th className="num">Còn giữ</th><th>Trạng thái</th><th /></tr></thead>
-          <tbody>{rows.map(r => (
+          <tbody>{lf.shown.map(r => (
             <tr key={r.id}><td><button className="link" onClick={() => navStore.go?.('orders', 'Sales', { open: { type: 'order', id: r.orderId } })}>{r.orderNumber}</button></td><td>{r.orderLineNo}</td><td>{r.warehouseCode}</td><td>{r.itemCode}</td><td className="num">{formatMoney(r.quantity)}</td><td className="num">{formatMoney(r.consumed)}</td><td className="num">{formatMoney(r.remaining)}</td>
               <td>{STATUS_VI[r.status] ?? r.status}{r.closeReason ? <div className="muted">{r.closeReason}</div> : null}</td>
               <td style={{ whiteSpace: 'nowrap' }}>{r.status === 'Active' && <>
                 <button className="primary" disabled={busy} onClick={() => navStore.go?.('stock', undefined, { stockTab: 'docs', stockType: 'Issue', from: { type: 'reservation', id: r.id, orderId: r.orderId } })}>Lập phiếu xuất</button>
                 <button disabled={busy} onClick={() => release(r)}>Nhả giữ</button></>}</td></tr>))}
-            {rows.length === 0 && <tr><td colSpan={9} className="muted">Không có phần giữ hàng nào.</td></tr>}</tbody>
+            {lf.shown.length === 0 && <tr><td colSpan={9} className="muted">{lf.empty ?? 'Không có phần giữ hàng nào.'}</td></tr>}</tbody>
         </table></div>
       </div>
     </>

@@ -12,6 +12,7 @@ import { useOpenGuard } from './unsaved'
 import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { matchesQuery } from './filter'
+import { everyInvoice } from './everytrade'
 
 type AStatus = 'Requested' | 'Approved' | 'Rejected' | 'Cancelled'
 const STATUS_VI: Record<AStatus, string> = { Requested: 'Chờ duyệt', Approved: 'Đã duyệt', Rejected: 'Từ chối', Cancelled: 'Đã hủy' }
@@ -56,7 +57,7 @@ function Adjustments({ policy }: { policy: boolean }) {
   const dirty = useOpenGuard(form, form ? 'new' : null)
   const load = useCallback(() => run(async () => {
     setRows(await get<Req[]>('/sales-approvals/adjustments'))
-    setInvs((await get<Inv[]>('/invoices?kind=Sales')).filter(i => i.purpose === 'Normal' && i.status === 'Posted'))
+    setInvs(await everyInvoice<Inv>({ kind: 'Sales', status: 'Posted', purpose: 'Normal' }))
     setItems(await get<Item[]>('/items'))
   }), [run])
   useEffect(() => { load() }, [load])

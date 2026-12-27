@@ -93,7 +93,7 @@ public sealed class EInvoiceRiskNoticeService(HakDbContext db, AuditService audi
     public async Task<IReadOnlyList<RiskNoticeView>> ListAsync(SessionContext ctx, DateOnly? today = null)
     {
         ctx.Require(Permissions.ReportView);
-        var ns = await db.EInvoiceRiskNotices.AsNoTracking().Include(n => n.Lines).Where(n => n.CompanyId == ctx.CompanyId).OrderBy(n => n.Status).ThenBy(n => n.ResponseDeadline).ThenByDescending(n => n.ReceivedDate).Take(300).ToListAsync();
+        var ns = await db.EInvoiceRiskNotices.AsNoTracking().Include(n => n.Lines).Where(n => n.CompanyId == ctx.CompanyId).OrderBy(n => n.Status).ThenBy(n => n.ResponseDeadline).ThenByDescending(n => n.ReceivedDate).Take(ListLimits.Rows).ToListAsync();
         return await ToViewsAsync(ns, today ?? clock.Today());
     }
 

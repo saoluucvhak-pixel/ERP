@@ -11,6 +11,9 @@ import { useOpenGuard } from './unsaved'
 import { useFresh } from './fresh'
 import { RebateAmendments } from './RebateAmendments'
 import { VoidRunDialog } from './VoidRunDialog'
+import { SmartFilter } from './SmartFilter'
+import { useListFilter } from './serverlist'
+import { useGroups } from './groupdata'
 
 const figures = (r: ReportRow) => [r.gross, r.onInvoiceTradeDiscount, r.afterSaleTradeDiscount, r.allowance, r.returns, r.increase, r.net, r.paymentDiscount]
 interface Tier { threshold: string; percent: string }
@@ -47,6 +50,12 @@ export function DiscountsView() {
   const [receivedDate, setReceivedDate] = useState(today())
   const [tab, setTab] = useState<'agreements' | 'report'>('agreements')
   const [rows, setRows] = useState<Agreement[]>([])
+  const partnerGroups = useGroups('Partner')
+  const lf = useListFilter(`agreements-${kind}`, rows, {
+    text: a => `${a.code} ${a.name} ${a.partnerCode} ${a.partnerName}`, amount: a => a.runAmount == null ? null : Number(a.runAmount),
+    selects: { group: (a, v) => partnerGroups.inGroup(a.partnerId, v) },
+    chips: { live: a => a.isActive && a.fromDate <= today() && a.toDate >= today(), due: a => a.isActive && !a.runId && a.toDate < today(), settled: a => !!a.runId, off: a => !a.isActive },
+  })
   const [form, setForm] = useState<ReturnType<typeof blankForm> | null>(null)
   const [preview, setPreview] = useState<{ a: Agreement; p: Preview } | null>(null)
   const [settle, setSettle] = useState<{ a: Agreement; series: string; no: string; invoiceDate: string; postingDate: string; byVoucher: boolean } | null>(null)
@@ -117,9 +126,11 @@ export function DiscountsView() {
           })}>
             <option value="RevalueInventory">Định giá lại: hàng còn tồn giảm giá trị tồn kho, hàng đã xuất giảm giá vốn</option>
             <option value="ReduceCogs">Ghi giảm giá vốn ngay, không định giá lại tồn kho</option></select></label>}</div>
+        <SmartFilter label="Thỏa thuận chiết khấu" {...lf.bar} placeholder={`Tìm mã, tên thỏa thuận, ${sales ? 'khách hàng' : 'nhà cung cấp'}`} selects={partnerGroups.options.length ? [{ key: 'group', label: sales ? 'Nhóm khách hàng' : 'Nhóm nhà cung cấp', options: partnerGroups.options }] : []}
+          chips={[{ key: 'live', label: 'Đang áp dụng' }, { key: 'due', label: 'Hết kỳ, chưa quyết toán' }, { key: 'settled', label: 'Đã quyết toán' }, { key: 'off', label: 'Ngừng' }]} />
         <div className="scroll"><table className="grid">
           <thead><tr><th>Mã</th><th>{sales ? 'Khách hàng' : 'Nhà cung cấp'}</th><th>Kỳ áp dụng</th><th>Bậc chiết khấu (doanh số chưa thuế → %)</th><th>Quyết toán</th><th /></tr></thead>
-          <tbody>{rows.map(a => <tr key={a.id} style={{ opacity: a.isActive ? undefined : 0.55 }}>
+          <tbody>{lf.shown.map(a => <tr key={a.id} style={{ opacity: a.isActive ? undefined : 0.55 }}>
             <td>{a.code}<div className="muted">{a.name}{a.isActive ? '' : ' (ngừng)'}</div></td><td>{a.partnerCode} – {a.partnerName}</td><td>{formatDate(a.fromDate)} – {formatDate(a.toDate)}</td>
             <td>{a.tiers.map(t => `từ ${formatMoney(t.threshold)} → ${formatMoney(t.percent)}%`).join('; ')}{a.progressive ? ' (lũy tiến từng phần)' : ' (hồi tố toàn bộ)'}</td>
             <td>{a.runId ? <>Quyết toán gốc <b>{formatMoney(a.runAmount)}</b><div className="muted">Các lần sau: Bổ sung / Thu hồi</div></> : <span className="muted">chưa</span>}</td>
@@ -130,6 +141,7 @@ export function DiscountsView() {
               {a.runId && <button disabled={busy} onClick={() => voidRun(a)}>Hủy lần mới nhất</button>}
               {a.runId && <button disabled={busy} onClick={() => setAmending(a)}>Bổ sung / Thu hồi</button>}
               {!a.runId && <button disabled={busy} onClick={() => toggle(a)}>{a.isActive ? 'Ngừng' : 'Áp dụng lại'}</button>}</td></tr>)}
+            {rows.length > 0 && lf.shown.length === 0 && <tr><td colSpan={6} className="muted">{lf.empty}</td></tr>}
             {rows.length === 0 && <tr><td colSpan={6} className="muted">Chưa có thỏa thuận. Lập thỏa thuận với bậc doanh số và tỷ lệ; cuối kỳ bấm “Xem tính” rồi “Quyết toán”.</td></tr>}</tbody>
         </table></div>
         <p className="muted">Doanh số = tiền hàng chưa thuế (quy ra tiền hạch toán) của hóa đơn thường đã ghi sổ trong kỳ, kể cả hóa đơn ngoại tệ (chiết khấu tính theo tiền và tỷ giá của hóa đơn), trừ hàng trả lại và giảm giá đã ghi sổ. Bậc đạt được áp cho TOÀN BỘ doanh số. Quyết toán sinh hóa đơn điều chỉnh giảm cho từng hóa đơn gốc để thuế GTGT giảm đúng thuế suất từng dòng; chiết khấu theo thỏa thuận không cần phê duyệt từng dòng (người lập thỏa thuận là người duyệt).</p>
