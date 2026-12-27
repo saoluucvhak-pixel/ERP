@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Sổ nhật ký đặc biệt theo mẫu S03a1 đến S03a4 — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — Sổ thu tiền, chi tiền, mua hàng, bán hàng trên màn hình, bản in, Excel. Trả hàng mua và đảo hóa đơn về đúng sổ của chứng từ gốc. Không migration, không quyền mới. 906/906 tích hợp trên SQLite và 160/160 E2E chạy trước khi đổi cách ghi phí ở sổ thu, chi; sau khi đổi chạy lại 176/176 domain, 321/321 frontend, lint 0, các ca của sổ trên SQLite, PostgreSQL và trình duyệt. Sau khi hòa `main` có PR 148 (ô tìm mở đúng sổ theo mẫu): 335/335 frontend, lint 0, các ca E2E liên quan đạt. Bộ đầy đủ của bản cuối do GitHub chạy.
+
+Chi tiết: `docs/audit/2026-12-27-special-journal-forms.md`.
+
 ## Ô tìm chức năng Ctrl+K — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — gõ tên hoặc chữ viết tắt để mở thẳng màn, tab, mẫu báo cáo, mục thiết lập; lọc theo quyền; nhớ 6 mục gần nhất theo công ty; hỏi trước khi rời form đang nhập dở. Chỉ đổi giao diện, không migration. Sau khi hòa `main` có PR 147: 332/332 frontend, lint 0, E2E 166/166; gói `index` thêm 3,4 kB. Chưa chạy lại test máy chủ vì không sửa mã máy chủ. Chi tiết `docs/audit/2026-12-27-global-search.md`.

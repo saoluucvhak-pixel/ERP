@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assetCardBook, fixedAssetBook, foreignBook, formLines, formParts, itemTotalsBook, loanBook, locationBook, journalBook, ledgerBook, ledgerForms, mainLedgerBook, partnerBook, stockBook, suggestForm, trialBalanceColumns, type AssetCard, type FixedAssetBook, type Ledger, type LoanBook, type StockBook } from './bookform.ts'
+import { assetCardBook, fixedAssetBook, foreignBook, formLines, formParts, itemTotalsBook, loanBook, locationBook, journalBook, ledgerBook, ledgerForms, mainLedgerBook, partnerBook, specialBook, stockBook, suggestForm, trialBalanceColumns, type AssetCard, type FixedAssetBook, type Ledger, type LoanBook, type SpecialForm, type StockBook } from './bookform.ts'
 import { headRows } from './tablehead.ts'
 
 const row = (o: Partial<Ledger['rows'][number]>) => ({ postingDate: '2026-03-08', documentDate: '2026-03-05', discountUntil: null, voucherType: 'CR', voucherNumber: 'PT01', description: 'Thu', counterAccounts: '131', debit: '0', credit: '0', runningBalance: '0', ...o })
@@ -210,4 +210,42 @@ test('S03b nhiều tháng: có dòng cộng từng tháng; mở từ đầu năm
   assert.deepEqual([b.rows[3].slice(7), b.rows[5].slice(7)], [['100', '0'], ['0', '30']])
   assert.deepEqual(b.source, [null, null, 0, null, 1, null])
   assert.deepEqual(b.totals.map(r => r[3]), ['Cộng số phát sinh kỳ', 'Số dư cuối kỳ', 'Cộng lũy kế từ đầu quý'])
+})
+
+const acc = (code: string) => ({ accountId: code, code, name: `Tên ${code}` })
+const special: SpecialForm = { journal: 'CashReceipts', from: '2026-03-01', to: '2026-03-31', yearStart: '2026-01-01', account: acc('1111'), columns: [acc('131'), acc('511')], hasOther: true, choices: [],
+  carried: { main: '100', amounts: ['100', '0'], other: '0' }, total: { main: '105', amounts: ['90', '0'], other: '15' }, leftOutCount: 1, leftOutAmount: '40', notMoney: '10',
+  rows: [{ postingDate: '2026-03-02', documentDate: '2026-03-01', voucherNumber: 'PT1', voucherId: 'v', description: 'Thu nợ', continued: false, main: '105', amounts: ['90', null], other: '10', otherAccount: '3331' },
+    { postingDate: '2026-03-02', documentDate: '2026-03-01', voucherNumber: 'PT1', voucherId: 'v', description: 'Thu nợ', continued: true, main: null, amounts: [null, null], other: '5', otherAccount: '711' }] }
+
+test('S03a1, S03a2: đủ bốn cột tài khoản, cột chưa dùng để trống, phần không phải tiền thu nêu ở cuối sổ', () => {
+  const b = specialBook(special)
+  assert.equal(b.no, 'S03a1-DN'); assert.equal(b.title, 'Sổ Nhật ký thu tiền'); assert.equal(heads(b), 'ABCD123456E')
+  assert.deepEqual(headRows(b.columns).rows[0].map(c => c.text), ['Ngày, tháng ghi sổ', 'Chứng từ', 'Diễn giải', 'Ghi Nợ TK 1111', 'Ghi Có các TK'])
+  assert.deepEqual(b.rows[0], [null, null, null, 'Số trang trước chuyển sang', '100', '100', null, null, null, null, null])
+  assert.deepEqual(b.rows[1], ['2026-03-02', 'PT1', '2026-03-01', 'Thu nợ', '105', '90', null, null, null, '10', '3331'])
+  assert.deepEqual(b.rows[2], [null, null, null, null, null, null, null, null, null, '5', '711'])
+  assert.deepEqual(b.totals.map(r => r.slice(3, 6)), [['Cộng phát sinh trong kỳ', '105', '90'], ['Cộng chuyển sang trang sau', '205', '190']])
+  assert.equal(b.totals[1][9], '15'); assert.deepEqual(b.source, [null, 0, 1])
+  assert.ok(b.after!.some(x => x.includes('1 bút toán') && x.includes('40')) && b.after!.some(x => x.startsWith('Phần không phải tiền thu') && x.includes('10')))
+  const paid = specialBook({ ...special, journal: 'CashPayments', account: null })
+  assert.equal(paid.no, 'S03a2-DN'); assert.equal(paid.columns[4].header, 'Ghi Có TK tiền')
+})
+
+test('S03a3: số hiệu đứng trước số tiền ở tài khoản khác, cột cuối là phải trả người bán', () => {
+  const b = specialBook({ ...special, journal: 'Purchases', account: null, leftOutCount: 0, notMoney: '0', columns: [acc('152')], carried: { main: '0', amounts: ['0'], other: '0' }, total: { main: '110', amounts: ['100'], other: '10' }, rows: [{ ...special.rows[0], main: '110', amounts: ['100'], other: '10', otherAccount: '1331' }] })
+  assert.equal(b.no, 'S03a3-DN'); assert.equal(heads(b), 'ABCD12E34')
+  assert.deepEqual(b.rows[1].slice(4), ['100', null, '1331', '10', '110'])
+  assert.equal(b.after!.length, 0)
+  const back = specialBook({ ...special, journal: 'Purchases', account: null, leftOutCount: 0, notMoney: '0', columns: [acc('152')], rows: [{ ...special.rows[0], main: '95', amounts: ['100'], other: '-5', otherAccount: '711' }] })
+  assert.equal(back.rows[1][6], '711 (Có)'); assert.ok(back.after![0].startsWith('Số âm'))
+})
+
+test('S03a4: ba cột doanh thu; nhiều tài khoản hơn thì cột thứ ba là doanh thu khác', () => {
+  const one = { ...special.rows[0], main: '30', amounts: ['10', '20'], other: null, otherAccount: null }, sums = { main: '30', amounts: ['10', '20'], other: '0' }
+  const b = specialBook({ ...special, journal: 'Sales', account: null, notMoney: '0', hasOther: false, carried: sums, total: sums, rows: [one] })
+  assert.equal(b.no, 'S03a4-DN'); assert.equal(heads(b), 'ABCD1234')
+  assert.deepEqual(b.rows[1].slice(4), ['30', '10', '20', null]); assert.ok(b.after!.some(x => x.includes('thuế GTGT')))
+  const more = specialBook({ ...special, journal: 'Sales', account: null, notMoney: '0', carried: sums, total: { main: '37', amounts: ['10', '20'], other: '7' }, rows: [{ ...one, main: '37', other: '7', otherAccount: '5118' }] })
+  assert.equal(more.columns.at(-1)!.label, 'Doanh thu khác'); assert.equal(more.rows[1].at(-1), '7'); assert.equal(more.totals[1].at(-1), '7')
 })
