@@ -70,6 +70,6 @@ Ca mới: `ReverseProxyTests.cs`, `AttachmentStorageTests.cs`, `TradeTests.FxCas
 
 ## Chưa làm
 
-- Kiểm chứng đọc XML bằng tệp HTKK thật.
+- Kiểm chứng đọc XML bằng tệp HTKK thật: đã làm 27/12/2026, xem `2026-12-27-htkk-xml.md`.
 - Các phụ lục khác của 03/TNDN (ưu đãi 03-3, liên kết, phân bổ 03-8…).
 - Chưa chạy bộ cài Windows; workflow `installer-test` chạy trên PR.
