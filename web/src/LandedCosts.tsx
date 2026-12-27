@@ -9,6 +9,8 @@ import { addMoney, formatDate, formatMoney, monthStart, parseMoney, today } from
 import { MoneyInput } from './MoneyInput'
 import { usePermission } from './perms'
 import { useDraftGuard } from './unsaved'
+import { SmartFilter } from './SmartFilter'
+import { useListFilter } from './serverlist'
 
 interface Doc { id: string; number: string; status: 'Draft' | 'Posted' | 'Reversed' | 'Cancelled'; postingDate: string; basis: 'Value' | 'Quantity'; description: string; voucherId: string | null; rowVersion: number; total: string; inventoryPart: string
   sources: { journalLineId: string; amount: string }[]; targets: { stockDocumentId: string; stockLineNo: number }[] }
@@ -31,6 +33,7 @@ export function LandedCosts() {
   const [info, setInfo] = useState<Done | null>(null)
   const { busy, error, run } = useAction()
   const canEdit = usePermission('invoice.document'), canPost = usePermission('voucher.post'), canReverse = usePermission('voucher.reverse')
+  const lf = useListFilter('landed-costs', docs ?? [], { text: d => `${d.number} ${d.description}`, amount: d => Number(d.total), date: d => d.postingDate, selects: { status: (d, v) => d.status === v } })
   const load = useCallback(() => run(async () => { setDocs(await get<Doc[]>('/landed-costs')) }), [run])
   useEffect(() => { load() }, [load])
   const act = (fn: () => Promise<Done | null>) => run(async () => { const d = await fn(); if (d) { setInfo(d); setViewing(null); setDocs(await get<Doc[]>('/landed-costs')) } })
@@ -57,13 +60,14 @@ export function LandedCosts() {
     <div className="toolbar"><h3>Phân bổ chi phí mua</h3>{canEdit && <button className="primary" onClick={() => setEditing('new')}>Lập bảng phân bổ</button>}<button onClick={load} disabled={busy}>Tải lại</button></div>
     <p className="muted">Lấy cước vận chuyển, bốc xếp, chi phí mua khác đã ghi sổ rồi chia vào giá các lô hàng đã nhập. Phần hàng còn trong kho tăng giá tồn, phần đã xuất vào tài khoản đã nhận hàng.</p>
     <ErrorBox error={error} />{info && <DoneMsg done={info} />}
+    <SmartFilter label="Bảng phân bổ chi phí mua" dateLabel="ngày ghi sổ" allDates {...lf.bar} placeholder="Tìm số, diễn giải; ví dụ >50tr" selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]} />
     <div className="scroll"><table className="grid"><thead><tr><th>Số</th><th>Ngày</th><th>Diễn giải</th><th>Cách chia</th><th className="num">Chi phí</th><th className="num">Vào tồn kho</th><th>Trạng thái</th><th /></tr></thead>
-      <tbody>{(docs ?? []).map(d => <tr key={d.id}><td>{d.number}</td><td>{formatDate(d.postingDate)}</td><td>{d.description}</td><td>{BASIS_VI[d.basis]}</td><td className="num">{formatMoney(d.total)}</td>
+      <tbody>{lf.shown.map(d => <tr key={d.id}><td>{d.number}</td><td>{formatDate(d.postingDate)}</td><td>{d.description}</td><td>{BASIS_VI[d.basis]}</td><td className="num">{formatMoney(d.total)}</td>
         <td className="num">{d.status === 'Draft' || d.status === 'Cancelled' ? '' : formatMoney(d.inventoryPart)}</td><td>{STATUS_VI[d.status]}</td>
         <td>{d.status === 'Draft' && <><button disabled={busy} onClick={() => run(async () => { setViewing({ doc: d, preview: await get<Preview>(`/landed-costs/${d.id}/preview`) }) })}>Xem bảng chia</button>
           {canEdit && <><button disabled={busy} onClick={() => setEditing(d)}>Sửa</button><button disabled={busy} onClick={() => cancel(d)}>Hủy nháp</button></>}</>}
           {d.status === 'Posted' && canReverse && <button disabled={busy} onClick={() => reverse(d)}>Đảo</button>}</td></tr>)}
-        {docs?.length === 0 && <tr><td colSpan={8} className="muted">Chưa có bảng phân bổ nào.</td></tr>}</tbody></table></div>
+        {docs && lf.shown.length === 0 && <tr><td colSpan={8} className="muted">{lf.empty ?? 'Chưa có bảng phân bổ nào.'}</td></tr>}</tbody></table></div>
     {editing && <Editor doc={editing === 'new' ? null : editing} onDone={text => { setEditing(null); if (text) { setInfo({ text }); load() } }} />}
     {viewing && <Modal title={`Bảng chia chi phí ${viewing.doc.number}`} busy={busy} onClose={() => setViewing(null)}
       footer={<><button onClick={() => setViewing(null)}>Đóng</button>{canPost && <button className="primary" disabled={busy} onClick={confirm}>Ghi sổ</button>}</>}>

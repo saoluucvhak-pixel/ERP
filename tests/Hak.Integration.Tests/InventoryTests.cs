@@ -208,6 +208,7 @@ public class InventoryTests
             new StockCountAdjustmentInput(x.Avg, D(3, 31), [surplus], [new StockLineInput(x.Dam, 1, CounterAccountId: x.H.Acc["EXP"])]));
         Assert.Equal([StockDocumentType.Receipt, StockDocumentType.Issue], docs.Select(d => d.Type));
         Assert.All(docs, d => Assert.Equal(StockDocumentStatus.Draft, d.Status));
+        Assert.All(docs, d => Assert.StartsWith(StockService.CountDescription, d.Description));   // màn Kiểm kê nhận lại phiếu cũ theo dấu này
         Assert.Equal(ErrorCodes.VoucherNoLines, await CodeOf(() => x.S.Stock.CreateCountAdjustmentAsync(x.H.Preparer, new StockCountAdjustmentInput(x.Avg, D(3, 31), [], []))));
     }
 

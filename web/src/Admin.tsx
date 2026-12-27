@@ -30,7 +30,6 @@ export function AdminView() {
   return (
     <>
       <div className="toolbar"><h2>Quản trị</h2></div>
-      <OwnPassword />
       {me?.isSystemAdmin && <LoginSettings />}
       {me?.isSystemAdmin && <Regimes onChange={() => setRev(r => r + 1)} />}
       {me?.isSystemAdmin && <Companies reload={rev} onChange={() => setRev(r => r + 1)} />}
@@ -39,25 +38,6 @@ export function AdminView() {
       {me?.isSystemAdmin && <DatabaseChoice />}
       {audit && <AuditLog />}
     </>
-  )
-}
-
-function OwnPassword() {
-  const [cur, setCur] = useState('')
-  const [next, setNext] = useState('')
-  const [done, setDone] = useState(false)
-  const { busy, error, run } = useAction()
-  return (
-    <section className="panel" data-section="password">
-      <h3>Đổi mật khẩu của tôi</h3>
-      <ErrorBox error={error} />
-      {done && !error && <div className="msg ok">Đã đổi mật khẩu; các phiên đăng nhập khác của bạn đã bị đóng.</div>}
-      <div className="form-row">
-        <label>Mật khẩu hiện tại <input type="password" autoComplete="current-password" value={cur} onChange={e => setCur(e.target.value)} /></label>
-        <label>Mật khẩu mới <input type="password" autoComplete="new-password" value={next} onChange={e => setNext(e.target.value)} /></label>
-        <button disabled={busy || !cur || !next} onClick={() => run(async () => { setDone(false); await post('/me/password', { currentPassword: cur, newPassword: next }); setCur(''); setNext(''); setDone(true) })}>Đổi mật khẩu</button>
-      </div>
-    </section>
   )
 }
 

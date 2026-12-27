@@ -2,7 +2,7 @@ import { MODULES, moduleOfScreen } from './appmodules.ts'
 import { fold, matchesQuery } from './filter.ts'
 import type { NavIntent, NavKind } from './navIntents.ts'
 import { familyOf, latestForms, yearToDate, type FormRef } from './reportpick.ts'
-import { canCreateAt, canOpenScreen } from './screenaccess.ts'
+import { canCreateAt, canSeeScreen } from './screenaccess.ts'
 
 /**
  * Chỉ mục của ô tìm kiếm chức năng. Tệp này chỉ được nạp cùng hộp tìm kiếm, không nằm trong gói tải lần đầu.
@@ -28,10 +28,12 @@ export interface SearchItem {
   note?: string
   /** Quyền phải có thêm ngoài quyền mở màn (tab hoặc khối chỉ hiện với quyền đó). */
   needs?: string
+  /** Mở một hộp thay vì đi tới màn: hiện chỉ có đổi mật khẩu ở chân thanh bên. */
+  dialog?: 'password'
   /** Chỉ quản trị hệ thống thấy phần này của màn. */
   system?: boolean
 }
-type Extra = Partial<Pick<SearchItem, 'kind' | 'intent' | 'note' | 'needs' | 'system'>>
+type Extra = Partial<Pick<SearchItem, 'kind' | 'intent' | 'note' | 'needs' | 'system' | 'dialog'>>
 
 const adder = (group: SearchGroup) => (id: string, label: string, screen: string, keywords: string, extra: Extra = {}): SearchItem =>
   ({ id, group, label, screen, keywords: keywords.split(';').map(k => k.trim()).filter(Boolean), ...extra })
@@ -78,12 +80,14 @@ export const CATALOG: readonly SearchItem[] = [
   entry('lsx', 'Lệnh sản xuất', 'production', 'lsx; lập lệnh sản xuất; xuất nguyên vật liệu cho sản xuất', { intent: { tab: 'orders' } }),
   entry('bcong', 'Báo công sản xuất', 'production', 'báo công; chấm công xưởng; giờ công; giờ máy', { intent: { tab: 'orders' }, note: 'Mở lệnh đang sản xuất rồi báo công' }),
   entry('ntp', 'Nhập thành phẩm', 'production', 'ntp; nhập kho thành phẩm; hoàn thành lệnh; giá thành lệnh sản xuất', { intent: { tab: 'orders' }, note: 'Mở lệnh đang sản xuất rồi nhập thành phẩm' }),
-  entry('gt-ts', 'Ghi tăng tài sản, công cụ dụng cụ', 'assets', 'ghi tăng; tăng tscđ; tăng ccdc; thẻ tài sản mới; mua tài sản cố định', { intent: { create: true }, needs: SEE }),
-  entry('dn-ts', 'Đề nghị mua sắm tài sản', 'assets', 'mua sắm; đề nghị mua', { intent: { section: 'requests' }, needs: SEE }),
-  entry('bg-ts', 'Bàn giao, điều chuyển tài sản', 'assets', 'bàn giao; biên bản bàn giao; điều chuyển tài sản', { intent: { section: 'handover' }, needs: SEE }),
-  entry('kk-ts', 'Kiểm kê tài sản', 'assets', 'kiểm kê tscđ; kiểm kê ccdc', { intent: { section: 'count' }, needs: SEE }),
+  entry('gt-ts', 'Thẻ tài sản cố định mới', 'assets', 'ghi tăng; tăng tscđ; thẻ tài sản mới; mua tài sản cố định; ghi tăng tài sản', { intent: { create: true }, needs: SEE }),
+  entry('gt-cc', 'Thẻ công cụ dụng cụ mới', 'tools', 'tăng ccdc; ghi tăng công cụ dụng cụ; mua công cụ dụng cụ', { intent: { create: true }, needs: SEE }),
+  entry('gt-tt', 'Chi phí trả trước mới', 'prepaid', 'ghi nhận chi phí trả trước; chi phí chờ phân bổ', { intent: { create: true }, needs: SEE }),
+  entry('dn-ts', 'Đề nghị mua sắm tài sản', 'assetcycle', 'mua sắm; đề nghị mua', { intent: { section: 'requests' }, needs: SEE }),
+  entry('bg-ts', 'Bàn giao, điều chuyển tài sản', 'assetcycle', 'bàn giao; biên bản bàn giao; điều chuyển tài sản', { intent: { section: 'handover' }, needs: SEE }),
+  entry('kk-ts', 'Kiểm kê tài sản', 'assetcycle', 'kiểm kê tscđ; kiểm kê ccdc', { intent: { section: 'count' }, needs: SEE }),
   entry('gg-ts', 'Ghi giảm, thanh lý tài sản', 'assets', 'ghi giảm; thanh lý; nhượng bán tài sản; giảm tscđ', { intent: { tab: 'cards' }, note: 'Bấm Ghi giảm ở dòng tài sản đang dùng', needs: SEE }),
-  entry('ycsc', 'Yêu cầu sửa chữa tài sản', 'assets', 'ycsc; báo sự cố; sửa chữa; phiếu thi công', { intent: { section: 'repair' }, needs: SEE }),
+  entry('ycsc', 'Yêu cầu sửa chữa tài sản', 'assetcycle', 'ycsc; báo sự cố; sửa chữa; phiếu thi công', { intent: { section: 'repair' }, needs: SEE }),
   entry('luong-nhap', 'Nhận bảng lương', 'payroll', 'nhập lương; bảng lương; import lương; hạch toán lương; tính lương; kiểm tra gói dữ liệu', PAY),
   entry('gj', 'Chứng từ kế toán', 'vouchers', 'pkt; phiếu kế toán; chứng từ nghiệp vụ khác; hạch toán tổng hợp; bút toán; định khoản; gj', { intent: { create: true } }),
   entry('sddk', 'Số dư ban đầu', 'opening', 'sddk; số dư đầu kỳ; tồn kho đầu kỳ; số dư tài khoản, công nợ; tscđ, ccdc đầu kỳ; đầu kỳ'),
@@ -96,7 +100,7 @@ export const CATALOG: readonly SearchItem[] = [
   report('sct-cn', 'Sổ chi tiết công nợ', 'ledger', 's31; s31-dn; sổ chi tiết thanh toán với người mua; sổ chi tiết thanh toán với người bán; 131; 331', { intent: { tab: 'S31-DN' } }),
   report('sct-nt', 'Sổ thanh toán bằng ngoại tệ', 'ledger', 's32; s33; s32-dn; sổ công nợ ngoại tệ; sổ chi tiết ngoại tệ', { intent: { tab: 'S32-DN' } }),
   report('th-dt', 'Tổng hợp công nợ theo đối tượng', 'ledger', 'tổng hợp công nợ; thcn; bảng tổng hợp theo đối tượng', { intent: { tab: 'partners' } }),
-  report('cdps', 'Bảng cân đối phát sinh', 'tb', 'cdps; cđps; cdtk; cân đối phát sinh; cân đối tài khoản; cân đối số phát sinh; s06; s06-dn; trial balance; cân đối phát sinh sau khi nhập'),
+  report('cdps', 'Bảng cân đối phát sinh', 'tb', 'cdps; cđps; cdtk; cân đối phát sinh; cân đối tài khoản; cân đối số phát sinh; s06; s06-dn; trial balance; cân đối phát sinh sau khi nhập số dư'),
   report('nkdb', 'Sổ nhật ký đặc biệt', 'specialjournals', 'nkdb; nhật ký đặc biệt'),
   report('nkbh', 'Nhật ký bán hàng', 'specialjournals', 'nkbh; s03a4', { intent: { tab: 'Sales' } }),
   report('nkmh', 'Nhật ký mua hàng', 'specialjournals', 'nkmh; s03a3', { intent: { tab: 'Purchases' } }),
@@ -109,17 +113,20 @@ export const CATALOG: readonly SearchItem[] = [
   report('bctc', 'Báo cáo tài chính, báo cáo theo mẫu', 'reports', 'bctc; báo cáo tài chính; báo cáo theo mẫu (Bảng cân đối, kết quả kinh doanh, lưu chuyển tiền tệ); báo cáo theo mẫu (B01, B02, B03); báo cáo theo mẫu (để in, chốt, nộp)', { intent: { tab: 'run' } }),
   report('tm-loi', 'Thuyết minh bằng lời', 'reports', 'phần lời thuyết minh', { intent: { tab: 'notes' } }),
   report('bc-chot', 'Báo cáo đã chốt, đã phát hành', 'reports', 'kết quả đã chốt; bộ báo cáo đã chốt; phát hành báo cáo', { intent: { tab: 'snaps' } }),
+  report('dc-lien-ph', 'Đối chiếu dữ liệu các phân hệ', 'reconciliation', 'đối chiếu dữ liệu; đcdl; dcdl; đối chiếu liên phân hệ; rà soát số liệu; biên bản đối chiếu dữ liệu các phân hệ; lệch sổ; kiểm tra lệch'),
   report('ptc', 'Phân tích tài chính', 'analysis', 'pttc; chỉ số tài chính; các chỉ số phân tích tài chính cơ bản; khả năng thanh toán; khả năng sinh lời; cơ cấu tài chính'),
   report('dong-tien', 'Tổng quan, dự báo dòng tiền', 'home', 'dashboard; tổng quan; kế hoạch tiền; dự báo dòng tiền (Tổng quan)'),
   report('thekho', 'Thẻ kho, sổ chi tiết vật tư', 'stock', 'thẻ kho; s12; s12-dn; s10; s10-dn; sổ kho; sổ chi tiết vật tư hàng hóa (thẻ kho)', { intent: { stockTab: 'card' }, needs: SEE }),
   report('nxt', 'Tổng hợp tồn kho (nhập – xuất – tồn)', 'stock', 'nxt; nhập xuất tồn; tồn kho; s11; s11-dn', { intent: { stockTab: 'summary' }, needs: SEE }),
   report('dc-kho', 'Đối chiếu kho và sổ cái', 'stock', 'đối chiếu kho; lệch kho; đối chiếu kho – sổ cái', { intent: { stockTab: 'summary' }, note: 'Bấm Xem, kết quả đối chiếu nằm trên bảng', needs: SEE }),
-  report('so-ts', 'Sổ tài sản cố định', 'assets', 's21; s21-dn; sổ tscđ; sổ tài sản cố định, công cụ dụng cụ', { intent: { tab: 'S21-DN' }, needs: SEE }),
+  report('so-ts', 'Sổ tài sản cố định', 'assets', 's21; s21-dn; sổ tscđ', { intent: { tab: 'S21-DN' }, needs: SEE }),
   report('so-ts-nsd', 'Sổ tài sản, công cụ tại nơi sử dụng', 'assets', 's22; s22-dn; sổ theo dõi tại nơi sử dụng', { intent: { tab: 'S22-DN' }, needs: SEE }),
+  report('so-cc', 'Sổ công cụ dụng cụ', 'tools', 'sổ ccdc; sổ theo dõi công cụ', { intent: { tab: 'book' }, needs: SEE }),
+  report('so-tt', 'Sổ chi phí trả trước', 'prepaid', 'sổ cptt; chi phí trả trước còn lại', { intent: { tab: 'book' }, needs: SEE }),
   report('ts-ngay', 'Danh mục tài sản tại một ngày', 'assets', 'nguyên giá, hao mòn, giá trị còn lại; thẻ tài sản', { intent: { tab: 'book' }, needs: SEE }),
-  report('kh-ts', 'Bảng khấu hao, phân bổ', 'assets', 'khấu hao; bkh; trích khấu hao; tính khấu hao; phân bổ ccdc; chạy khấu hao; 214; 242', { intent: { section: 'depreciation' }, needs: SEE }),
-  report('kh-bp', 'Chi phí khấu hao theo bộ phận', 'assets', 'khấu hao theo bộ phận; phân bổ theo bộ phận', { intent: { section: 'expense' }, needs: SEE }),
-  report('dc-ts', 'Đối chiếu sổ tài sản và sổ cái', 'assets', 'đối chiếu tài sản', { intent: { section: 'recon' }, needs: SEE }),
+  report('kh-ts', 'Bảng khấu hao, phân bổ', 'depreciation', 'khấu hao; bkh; trích khấu hao; tính khấu hao; phân bổ ccdc; chạy khấu hao; 214; 242', { intent: { section: 'depreciation' }, needs: SEE }),
+  report('kh-bp', 'Chi phí khấu hao theo bộ phận', 'depreciation', 'khấu hao theo bộ phận; phân bổ theo bộ phận', { intent: { section: 'expense' }, needs: SEE }),
+  report('dc-ts', 'Đối chiếu sổ tài sản và sổ cái', 'depreciation', 'đối chiếu tài sản; đối chiếu thẻ và sổ cái', { intent: { section: 'recon' }, needs: SEE }),
   report('gt-lsx', 'Bảng giá thành lệnh sản xuất', 'production', 'giá thành; so sánh thực xuất với định mức; giá thành đơn vị', { intent: { tab: 'orders' }, note: 'Mở một lệnh để xem bảng giá thành' }),
   report('gt-ck', 'Giá thành cuối kỳ theo đối tượng', 'production', 'bảng giá thành; tính giá thành; 154; dở dang cuối kỳ', { intent: { tab: 'period' } }),
   report('tn-thu', 'Tuổi nợ, công nợ phải thu khách hàng', 'arap', 'tuổi nợ phải thu; công nợ phải thu; cnpt; nợ khách hàng; tuổi nợ; theo dõi phải thu; đối chiếu công nợ khách hàng', SALES),
@@ -185,8 +192,10 @@ export const CATALOG: readonly SearchItem[] = [
   catalog('mau-thue', 'Danh mục mẫu tờ khai thuế', 'tax', 'mẫu tờ khai; phụ lục thuế', { intent: { tab: 'forms' } }),
   catalog('tra-luong', 'Hàng chờ trả lương', 'payroll', 'trả lương; chi lương; trả lương qua ngân hàng', { intent: { section: 'queue' }, ...PAY }),
   catalog('luong', 'Tiền lương', 'payroll', 'lương; nhân công', PAY),
-  catalog('bao-tri', 'Lịch bảo trì tài sản', 'assets', 'bảo trì; bảo dưỡng; kpi bảo trì; mtbf; mttr', { intent: { section: 'maintenance' }, needs: SEE }),
-  catalog('ts', 'Tài sản, công cụ dụng cụ', 'assets', 'tscđ; ccdc; danh mục tài sản; 211; 153'),
+  catalog('bao-tri', 'Lịch bảo trì tài sản', 'assetcycle', 'bảo trì; bảo dưỡng; kpi bảo trì; mtbf; mttr', { intent: { section: 'maintenance' }, needs: SEE }),
+  catalog('ts', 'Tài sản cố định', 'assets', 'tscđ; danh mục tài sản; 211; tài sản, công cụ dụng cụ'),
+  catalog('ccdc', 'Công cụ dụng cụ', 'tools', 'ccdc; danh mục công cụ dụng cụ; 153; 242'),
+  catalog('cptt', 'Chi phí trả trước', 'prepaid', 'cptt; danh mục chi phí trả trước; 242'),
   catalog('moc-dv', 'Mốc, chấm giờ dịch vụ bán', 'services', 'chấm giờ; tiến độ dịch vụ', { ...SALES, intent: { tab: 'progress' } }),
   catalog('moc-dv-mua', 'Mốc, chấm giờ dịch vụ mua', 'services', 'chấm giờ; tiến độ dịch vụ', { ...BUY, intent: { tab: 'progress' } }),
   catalog('ct-ds', 'Danh sách chứng từ kế toán', 'vouchers', 'tìm chứng từ; duyệt chứng từ; ghi sổ; đảo chứng từ; chứng từ lương'),
@@ -196,7 +205,7 @@ export const CATALOG: readonly SearchItem[] = [
   catalog('nv', 'Nhân viên', 'catalog', 'danh mục nhân viên; người lao động'),
   catalog('vt', 'Kho, vật tư, hàng hóa, dịch vụ', 'items', 'kho & vật tư; vật tư; hàng hóa; vthh; danh mục kho; danh mục vật tư; đơn vị tính; 152; 156'),
   catalog('nh-ty', 'Tài khoản ngân hàng', 'companybanks', 'số tài khoản ngân hàng; tài khoản ngân hàng (công ty, đối tượng)'),
-  catalog('nhom', 'Nhóm danh mục', 'groups', 'nhóm khách hàng; nhóm vật tư; cây nhóm', { intent: { tab: 'tree' } }),
+  catalog('nhom', 'Nhóm danh mục', 'groups', 'tạo nhóm mới; thêm nhóm; nhóm khách hàng; nhóm vật tư; nhóm tài sản; cây nhóm', { intent: { tab: 'tree' } }),
 
   // ---- Thiết lập, quản trị
   setup('tl', 'Thiết lập ban đầu', 'setup', 'thiết lập; thiết lập công ty; cấu hình; tùy chọn', { intent: { setupTab: 'start' } }),
@@ -210,6 +219,7 @@ export const CATALOG: readonly SearchItem[] = [
   setup('nam', 'Năm tài chính', 'setup', 'niên độ; mở năm mới; năm kế toán', { intent: { setupTab: 'years' } }),
   setup('che-do', 'Chế độ kế toán', 'setup', 'tt99; tt200; tt133; thông tư 99; chuyển chế độ', { intent: { setupTab: 'regime' } }),
   setup('duyet', 'Quy trình duyệt', 'setup', 'phê duyệt; người lập khác người duyệt', { intent: { setupTab: 'approval' } }),
+  setup('ky-gtgt', 'Kỳ kê khai GTGT', 'setup', 'kê khai tháng; kê khai quý; kỳ kê khai thuế', { intent: { setupTab: 'vat' } }),
   setup('ma-ct', 'Bộ mã chứng từ', 'setup', 'đánh số chứng từ; số chứng từ; ký hiệu chứng từ', { intent: { setupTab: 'numbering' } }),
   setup('mau-in', 'Mẫu in', 'setup', 'logo; bản in; chữ ký trên mẫu', { intent: { setupTab: 'print' } }),
   setup('mau-bc', 'Mẫu báo cáo, soạn công thức', 'reports', 'nạp mẫu báo cáo; công thức báo cáo; cập nhật mẫu', { intent: { tab: 'defs' } }),
@@ -220,18 +230,19 @@ export const CATALOG: readonly SearchItem[] = [
   setup('cong-ty', 'Công ty', 'admin', 'thêm công ty; thông tin công ty; mã số thuế công ty', { intent: { section: 'companies' }, system: true }),
   setup('cd-xm', 'Khai báo, xác minh chế độ kế toán', 'admin', 'xác minh chế độ', { intent: { section: 'regimes' }, system: true }),
   setup('nkkt', 'Nhật ký kiểm toán', 'admin', 'nkkt; audit; lịch sử thao tác; ai đã sửa', { intent: { section: 'audit' }, needs: 'audit.view' }),
-  setup('mat-khau', 'Đổi mật khẩu', 'admin', 'mật khẩu; password', { intent: { section: 'password' } }),
+  setup('mat-khau', 'Đổi mật khẩu của tôi', 'home', 'mật khẩu; đổi mật khẩu; password', { dialog: 'password' }),
 ]
 
 /** Tên phân hệ của mục: màn dùng chung lấy theo chiều mua hoặc bán. */
-export function moduleLabel(i: Pick<SearchItem, 'screen' | 'kind'>): string {
+export function moduleLabel(i: Pick<SearchItem, 'screen' | 'kind' | 'dialog'>): string {
+  if (i.dialog) return 'Thanh bên'
   const key = i.kind === 'Sales' ? 'sales' : i.kind === 'Purchase' ? 'purchase' : moduleOfScreen(i.screen)?.key ?? i.screen
   return MODULES.find(m => m.key === key)?.label ?? ''
 }
 
 /** Mục người dùng được thấy: nhập liệu cần quyền lập, còn lại cần quyền mở màn. Máy chủ vẫn là nơi quyết định. */
 export const allowed = (i: SearchItem, has: (p: string) => boolean, systemAdmin = false) =>
-  (i.group === 'entry' ? canCreateAt : canOpenScreen)(i.screen, has) && (!i.needs || has(i.needs)) && (!i.system || systemAdmin)
+  (!!i.dialog || (i.group === 'entry' ? canCreateAt(i.screen, has) : canSeeScreen(i.screen, has, systemAdmin))) && (!i.needs || has(i.needs)) && (!i.system || systemAdmin)
 
 /** Ghép các mẫu báo cáo công ty đã nạp vào chỉ mục. Mục B01, B02… chung nhường chỗ khi đã biết đúng mẫu; chưa tải được thì giữ mục chung. */
 export function withForms(defs: readonly FormRef[]): SearchItem[] {

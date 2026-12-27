@@ -76,7 +76,7 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
     public async Task<IReadOnlyList<LandedCost>> ListAsync(SessionContext ctx)
     {
         ctx.Require(Permissions.VoucherView);
-        return await db.LandedCosts.AsNoTracking().Include(x => x.Sources).Include(x => x.Targets).AsSplitQuery().Where(x => x.CompanyId == ctx.CompanyId).OrderByDescending(x => x.PostingDate).ThenByDescending(x => x.Number).Take(300).ToListAsync();
+        return await db.LandedCosts.AsNoTracking().Include(x => x.Sources).Include(x => x.Targets).AsSplitQuery().Where(x => x.CompanyId == ctx.CompanyId).OrderByDescending(x => x.PostingDate).ThenByDescending(x => x.Number).Take(ListLimits.Rows).ToListAsync();
     }
 
     // ------------------------------------------------------------------ nháp

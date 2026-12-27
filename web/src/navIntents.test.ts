@@ -25,3 +25,8 @@ test('Thêm nhanh: mọi mục cùng màn đều phân biệt được bằng ki
   const sig = (i: (typeof all)[number]) => `${i.screen}|${i.kind ?? ''}|${JSON.stringify(i.intent ?? {})}`
   assert.equal(new Set(all.map(sig)).size, all.length)
 })
+
+test('Thêm nhanh: TSCĐ, công cụ dụng cụ, chi phí trả trước là ba màn riêng, mở sẵn form', () => {
+  assert.deepEqual(['Tài sản cố định', 'Công cụ dụng cụ', 'Chi phí trả trước'].map(l => [find(l).screen, find(l).intent]), ['assets', 'tools', 'prepaid'].map(s => [s, { create: true }]))
+  assert.equal(find('Đề nghị mua sắm tài sản').screen, 'assetcycle')
+})

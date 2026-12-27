@@ -49,7 +49,7 @@ public sealed class YearResultTransferService(HakDbContext db, AccountingEngine 
 {
     public const string SourceSystem = "HAK.CLOSING.YEAR";
     public const string CurrentRole = "YEAR_RESULT_CURRENT", PriorRole = "YEAR_RESULT_PRIOR";
-    private const string CurrentCode = "4212", PriorCode = "4211";
+    internal const string CurrentCode = "4212"; private const string PriorCode = "4211";
 
     private sealed record Plan(FiscalYear Year, FiscalYear? Previous, YearResultState State, decimal Balance, List<VoucherLineInput> Lines, List<YearResultVoucher> Vouchers, string Message, string? Warning)
     {

@@ -3,7 +3,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Account } from './api'
 import { AccountSelect, ErrorBox } from './common'
 import { navStore } from './nav'
-import { SETUP_CATALOGS } from './setupsteps'
+import { SETUP_CATALOGS, SETUP_MENU, isSetupTab } from './setupsteps'
+import { hasPermission, usePermission } from './perms'
+import { canOpenScreen } from './screenaccess'
 import { useAction } from './hooks'
 import { AutoPosting } from './AutoPosting'
 import { roleHints } from './rolehints'
@@ -13,17 +15,18 @@ import { PrintTemplates } from './PrintTemplates'
 import { SetupStart } from './SetupStart'
 import { confirmLeave } from './unsaved'
 
-const TABS = { start: 'Thiết lập ban đầu', auto: 'Hạch toán tự động', roles: 'Vai trò tài khoản', years: 'Năm tài chính', regime: 'Chế độ kế toán', approval: 'Quy trình duyệt', numbering: 'Bộ mã chứng từ', print: 'Mẫu in' } as const
-
 /** Thiết lập công ty: cách phần mềm hạch toán, duyệt, đánh số và in. Danh mục (tài khoản, kho, vật tư, ngân hàng) là các màn riêng ở phân hệ Danh mục. */
 export function SetupView() {
-  const [tab, show] = useState<keyof typeof TABS>(() => { const t = navStore.intent?.setupTab; return t && t in TABS ? t as keyof typeof TABS : 'start' })
-  const setTab = async (k: string) => { if (k in SETUP_CATALOGS) { await navStore.go?.(SETUP_CATALOGS[k]); return } if (k in TABS && k !== tab && await confirmLeave()) show(k as keyof typeof TABS) }
+  const [tab, show] = useState(() => { const t = navStore.intent?.setupTab; return isSetupTab(t) ? t : 'start' })
+  const setTab = async (k: string) => { if (k in SETUP_CATALOGS) { await navStore.go?.(SETUP_CATALOGS[k]); return } if (isSetupTab(k) && k !== tab && await confirmLeave()) show(k) }
   return (
     <>
-      <div className="toolbar"><h2>Thiết lập</h2>
-        {Object.entries(TABS).map(([k, v]) => <button key={k} className={tab === k ? 'primary' : ''} onClick={() => setTab(k)}>{v}</button>)}
-      </div>
+      <div className="toolbar"><h2>Thiết lập</h2></div>
+      <div className="setup">
+      <nav className="side-nav" aria-label="Mục thiết lập">{SETUP_MENU.map(g => <section key={g.title} aria-label={g.title}><h3>{g.title}</h3>
+        {g.items.filter(i => !i.screen || canOpenScreen(i.screen, hasPermission)).map(i => <button key={i.label} className={i.tab === tab ? 'active' : ''} aria-current={i.tab === tab ? 'page' : undefined}
+          title={i.screen ? 'Mở màn riêng' : undefined} onClick={() => (i.screen ? navStore.go?.(i.screen) : setTab(i.tab!))}>{i.label}{i.screen && <span className="muted" aria-hidden> ↗</span>}</button>)}</section>)}</nav>
+      <div>
       {tab === 'start' && <SetupStart go={setTab} />}
       {tab === 'roles' && <Roles />}
       {tab === 'years' && <Years />}
@@ -32,7 +35,30 @@ export function SetupView() {
       {tab === 'print' && <PrintTemplates />}
       {tab === 'auto' && <AutoPosting go={setTab} />}
       {tab === 'approval' && <ApprovalPolicy />}
+      {tab === 'vat' && <VatFrequency />}
+      </div></div>
     </>
+  )
+}
+
+/** Kỳ kê khai thuế GTGT của công ty: cùng một thiết lập với tab Khấu trừ của màn Thuế GTGT và bảng kiểm khóa sổ. */
+function VatFrequency() {
+  const [quarterly, setQuarterly] = useState<boolean | null>()
+  const [info, setInfo] = useState('')
+  const allowed = usePermission('config.manage')
+  const { busy, error, run } = useAction()
+  useEffect(() => { run(async () => setQuarterly((await get<{ quarterly: boolean | null }>('/settings/vat-frequency')).quarterly)) }, [run])
+  const save = (v: string) => run(async () => { await put('/settings/vat-frequency', { quarterly: v === 'quarter' }); setQuarterly(v === 'quarter'); setInfo('Đã lưu kỳ kê khai của công ty.') })
+  return (
+    <section className="panel">
+      <h3>Kỳ kê khai thuế GTGT</h3>
+      <ErrorBox error={error} />
+      {info && !error && <div className="msg ok" role="status">{info}</div>}
+      {quarterly !== undefined && <div className="form-row"><label>Kỳ kê khai <select aria-label="Kỳ kê khai thuế GTGT của công ty" disabled={busy || !allowed} value={quarterly === null ? '' : quarterly ? 'quarter' : 'month'} onChange={e => save(e.target.value)}>
+        {quarterly === null && <option value="">chọn kỳ</option>}<option value="month">Theo tháng</option><option value="quarter">Theo quý</option></select></label></div>}
+      {!allowed && <p className="muted">Đổi kỳ kê khai cần quyền thiết lập (config.manage).</p>}
+      <p className="muted">Màn Thuế GTGT (khấu trừ cuối kỳ) và bảng kiểm khóa sổ dùng kỳ này.</p>
+    </section>
   )
 }
 
