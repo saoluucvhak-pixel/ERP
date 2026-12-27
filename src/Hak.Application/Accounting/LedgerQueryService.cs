@@ -33,9 +33,6 @@ public sealed record TrialBalance(DateOnly From, DateOnly To, IReadOnlyList<Tria
     public bool IsBalanced => TotalOpeningDebit == TotalOpeningCredit && TotalPeriodDebit == TotalPeriodCredit && TotalClosingDebit == TotalClosingCredit;
 }
 
-public sealed record JournalBookRow(DateOnly PostingDate, string VoucherType, string VoucherNumber, Guid VoucherId, int LineNo,
-    string AccountCode, string? PartnerCode, decimal Debit, decimal Credit, string? Description);
-
 public sealed record AccountLedgerRow(DateOnly PostingDate, string VoucherType, string VoucherNumber, Guid VoucherId, string? Description,
     string CounterAccounts, decimal Debit, decimal Credit, decimal RunningBalance, DateOnly DocumentDate, DateOnly? DiscountUntil = null,
     decimal? ForeignAmount = null, decimal? ExchangeRate = null, decimal? RunningForeign = null);
@@ -58,7 +55,7 @@ public sealed record PartnerBalances(string AccountCode, string AccountName, Dat
 public sealed record BookHead(string? Regime, string? BankPlace, string? BankAccountNo, IReadOnlyList<string> Currencies);
 
 /// <summary>CalculateTrialBalance / CalculateAccountBalance / general journal (docs/03 §3).</summary>
-public sealed class LedgerQueryService(HakDbContext db)
+public sealed partial class LedgerQueryService(HakDbContext db)
 {
     /// <summary>Signed balance (debit positive) of an account up to and including <paramref name="asOf"/>.</summary>
     public async Task<decimal> AccountBalanceAsync(SessionContext ctx, Guid accountId, DateOnly asOf, Guid? partnerId = null)
@@ -138,23 +135,6 @@ public sealed class LedgerQueryService(HakDbContext db)
             rows.Add(new TrialBalanceRow(acc.Id, labels[acc.Id].Code, labels[acc.Id].Name, od, oc, pd, pc, cd, cc));
         }
         return new TrialBalance(from, to, rows.OrderBy(r => r.AccountCode, StringComparer.Ordinal).ToList());
-    }
-
-    public async Task<IReadOnlyList<JournalBookRow>> GeneralJournalAsync(SessionContext ctx, DateOnly fromDate, DateOnly toDate)
-    {
-        ctx.Require(Permissions.ReportView);
-        var rows = await (from l in db.JournalLines
-                          join e in db.JournalEntries on l.JournalEntryId equals e.Id
-                          join a in db.Accounts on l.AccountId equals a.Id
-                          join p in db.BusinessPartners on l.PartnerId equals (Guid?)p.Id into pj
-                          from p in pj.DefaultIfEmpty()
-                          where l.CompanyId == ctx.CompanyId && l.PostingDate >= fromDate && l.PostingDate <= toDate
-                          orderby l.PostingDate, e.VoucherNumber, l.LineNo
-                          select new { l.PostingDate, e.VoucherType, e.VoucherNumber, e.VoucherId, l.LineNo, l.AccountId, PartnerCode = p == null ? null : p.Code, l.Side, l.Amount, l.Description })
-            .AsNoTracking().ToListAsync();
-        var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, toDate);
-        return rows.Select(r => new JournalBookRow(r.PostingDate, r.VoucherType, r.VoucherNumber, r.VoucherId, r.LineNo, labels[r.AccountId].Code, r.PartnerCode,
-            r.Side == Side.Debit ? r.Amount : 0, r.Side == Side.Credit ? r.Amount : 0, r.Description)).ToList();
     }
 
     /// <summary>

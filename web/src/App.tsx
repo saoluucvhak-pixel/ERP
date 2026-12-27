@@ -59,7 +59,9 @@ const TradeView = lazy(() => import('./Trade').then(m => ({ default: m.TradeView
 const TaxView = lazy(() => import('./Tax').then(m => ({ default: m.TaxView })))
 const VatView = lazy(() => import('./Vat').then(m => ({ default: m.VatView })))
 const AccountLedgerView = lazy(() => import('./Reports').then(m => ({ default: m.AccountLedgerView })))
-const GeneralJournalView = lazy(() => import('./Reports').then(m => ({ default: m.GeneralJournalView })))
+const GeneralJournalView = lazy(() => import('./MainBooks').then(m => ({ default: m.GeneralJournalView })))
+const DataTableView = lazy(() => import('./DataTables').then(m => ({ default: m.DataTableView })))
+const MainLedgerView = lazy(() => import('./MainBooks').then(m => ({ default: m.MainLedgerView })))
 const ReceivablesView = lazy(() => import('./Reports').then(m => ({ default: m.ReceivablesView })))
 const TrialBalanceView = lazy(() => import('./Reports').then(m => ({ default: m.TrialBalanceView })))
 const VouchersView = lazy(() => import('./Vouchers').then(m => ({ default: m.VouchersView })))
@@ -98,6 +100,7 @@ const SCREENS = [
   { key: 'vouchers', label: 'Chứng từ kế toán', el: () => <VouchersView /> },
   { key: 'journal', label: 'Sổ Nhật ký chung', el: () => <GeneralJournalView /> },
   { key: 'specialjournals', label: 'Sổ nhật ký đặc biệt', el: () => <SpecialJournalsView /> },
+  { key: 'mainledger', label: 'Sổ Cái', el: () => <MainLedgerView /> },
   { key: 'ledger', label: 'Sổ chi tiết / Sổ quỹ', el: () => <AccountLedgerView /> },
   { key: 'tb', label: 'Cân đối phát sinh', el: () => <TrialBalanceView /> },
   { key: 'reports', label: 'Báo cáo theo mẫu', el: () => <ReportEngineView /> },
@@ -110,6 +113,14 @@ const SCREENS = [
   { key: 'periods', label: 'Kỳ kế toán', el: () => <PeriodsView /> },
   { key: 'admin', label: 'Quản trị', el: () => <AdminView /> },
   { key: 'opening', label: 'Số dư ban đầu', el: () => <OpeningBalancesView /> },
+  { key: 'dataentries', label: 'Dữ liệu bút toán', el: () => <DataTableView key="dataentries" name="dataentries" /> },
+  { key: 'dataaccounts', label: 'Số dư, phát sinh tài khoản', el: () => <DataTableView key="dataaccounts" name="dataaccounts" /> },
+  { key: 'datapartners', label: 'Dữ liệu công nợ', el: () => <DataTableView key="datapartners" name="datapartners" /> },
+  { key: 'dataaging', label: 'Dữ liệu tuổi nợ', el: () => <DataTableView key="dataaging" name="dataaging" /> },
+  { key: 'datastock', label: 'Dữ liệu tồn kho', el: () => <DataTableView key="datastock" name="datastock" /> },
+  { key: 'datainvoices', label: 'Dữ liệu hóa đơn GTGT', el: () => <DataTableView key="datainvoices" name="datainvoices" /> },
+  { key: 'dataassets', label: 'Dữ liệu tài sản', el: () => <DataTableView key="dataassets" name="dataassets" /> },
+  { key: 'dataforms', label: 'Dữ liệu báo cáo tài chính', el: () => <DataTableView key="dataforms" name="dataforms" /> },
   { key: 'analysis', label: 'Các chỉ số phân tích', el: () => <AnalysisView /> },
 ] as const
 /** Màn hình "Việc cần làm" giữ nguyên: ô theo chu trình, mỗi ô một màn hình; bấm ô mở đúng tab trong phân hệ tương ứng. */
@@ -145,9 +156,18 @@ const LAUNCHER = [
   { key: 'vouchers', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Chứng từ kế toán' },
   { key: 'journal', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ Nhật ký chung' },
   { key: 'specialjournals', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ nhật ký đặc biệt' },
+  { key: 'mainledger', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ Cái' },
   { key: 'ledger', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Sổ chi tiết / Sổ quỹ' },
   { key: 'tb', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Cân đối phát sinh' },
   { key: 'reports', group: 'Kế toán tổng hợp (Nhật ký, sổ, báo cáo)', label: 'Báo cáo theo mẫu' },
+  { key: 'dataentries', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu bút toán' },
+  { key: 'dataaccounts', group: 'Bảng dữ liệu báo cáo', label: 'Số dư, phát sinh tài khoản' },
+  { key: 'datapartners', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu công nợ' },
+  { key: 'dataaging', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu tuổi nợ' },
+  { key: 'datastock', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu tồn kho' },
+  { key: 'datainvoices', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu hóa đơn GTGT' },
+  { key: 'dataassets', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu tài sản' },
+  { key: 'dataforms', group: 'Bảng dữ liệu báo cáo', label: 'Dữ liệu báo cáo tài chính' },
   { key: 'catalog', group: 'Danh mục', label: 'Danh mục đối tượng' },
   { key: 'accounts', group: 'Danh mục', label: 'Hệ thống tài khoản' },
   { key: 'items', group: 'Danh mục', label: 'Kho, vật tư' },

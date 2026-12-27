@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { get } from './api'
 import { PRODUCT_NAME } from './brand'
-import { legalForm, legalHeads, legalRow, lineCode, noteHeads, noteRef, noteViews, type FiscalYear, type LegalForm, type LegalHead } from './legalform'
+import { legalForm, legalHeads, legalRow, lineCode, noteHeads, noteRef, noteViews, plainSource, type FiscalYear, type LegalForm, type LegalHead } from './legalform'
 import { formatDate, formatMoney } from './money'
 import { arrangePackage } from './notesdoc'
 import { PrintJob } from './print'
@@ -81,13 +81,13 @@ export function PackagePrint({ data, onDone }: { data: PrintedPackage; onDone: (
   const regime = doc.statements.map(legalForm).find(f => f) ?? null, noteForm = noteRun?.code.replace(/^(B09)(A?)-(DNN|DN)(KLT)?.*/i, (_, b: string, a: string, k: string, z: string) => `${k === 'DN' ? 'B 09' : b}${a.toLowerCase()} - ${k}${z ?? ''}`) ?? 'B09'
   return <PrintJob onDone={onDone} load={loadSheet} label={`${data.typeName}, kỳ ${formatDate(data.fromDate)} – ${formatDate(data.toDate)}`}>{d => <>
     {doc.statements.map(r => { const f = legalForm(r), g = grid(r, f, d.years), p = g.plan; return <div className="copy" key={r.definitionId} style={sheetStyle(STANDARD, p.orientation, p.fontSize)}>
-      <Head d={d} name={r.companyName} form={f?.form ?? r.code} legal={f?.law ?? r.legalReference} /><h1>{(f?.title ?? r.name).toUpperCase()}</h1>
+      <Head d={d} name={r.companyName} form={f?.form ?? r.code} legal={f?.law ?? plainSource(r.legalReference)} /><h1>{(f?.title ?? r.name).toUpperCase()}</h1>
       {f?.subtitles.map(s => <div className="center" key={s}>{s}</div>)}<div className="center">{period(r)}</div>
       <Tables r={r} unit={functionalUnit(d)} g={g} legal={f} />
       {r.lines.some(l => l.name.includes('(*)')) && f && <p><i>{f.at ? 'Chỉ tiêu có dấu (*) ghi số âm trong ngoặc đơn.' : '(*) Chỉ áp dụng tại công ty cổ phần.'}</i></p>}
       <Close foot={foot} form={f} /></div> })}
     {doc.notes.length > 0 && <div className="copy" style={sheetStyle(STANDARD, 'portrait')}>
-      <Head d={d} name={company ?? d.facts.company.name} form={noteForm} legal={regime?.law ?? noteRun?.legalReference} />
+      <Head d={d} name={company ?? d.facts.company.name} form={noteForm} legal={regime?.law ?? plainSource(noteRun?.legalReference)} />
       <h1>BẢN THUYẾT MINH BÁO CÁO TÀI CHÍNH</h1><div className="center">Từ ngày {formatDate(data.fromDate)} đến ngày {formatDate(data.toDate)}</div>
       {doc.notes.map(part => <section key={part.part}><h3>{part.part ? `Phần ${part.part}` : 'Nội dung khác'}</h3>
         {part.items.map(i => { if (!i.run) return <div key={i.narrative.id}><h4>{i.narrative.section}. {i.narrative.title}{i.narrative.status === 'Approved' ? '' : ' (bản nháp, chưa duyệt)'}</h4><p style={{ whiteSpace: 'pre-wrap' }}>{i.narrative.content || '(chưa có nội dung)'}</p></div>

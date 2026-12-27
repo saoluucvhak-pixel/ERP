@@ -38,7 +38,7 @@ Phiếu thu, phiếu chi, phiếu kho in ra là mẫu nội bộ, chưa đối c
 
 1. Sổ quỹ, sổ tiền gửi, sổ chi tiết và tổng hợp công nợ, sổ chi tiết vật tư và thẻ kho. Đã làm.
 2. Sổ TSCĐ, sổ tài sản nơi sử dụng, sổ ngoại tệ, tiền vay. Đã làm.
-3. Nhật ký chung, sổ cái (cần Công báo 1575+1576), giá thành, thuế, mẫu chứng từ.
+3. Nhật ký chung, sổ cái (đã làm, xem cuối tài liệu), giá thành, thuế, mẫu chứng từ.
 
 ## Đã làm: nhóm dùng hằng ngày
 
@@ -78,4 +78,25 @@ Phiếu thu, phiếu chi, phiếu kho in ra là mẫu nội bộ, chưa đối c
 - S34 lấy các dòng sổ cái đã gắn vào khế ước. Khế ước ngoại tệ ghi số quy đổi khi ghi sổ, chưa gồm chênh lệch đánh giá lại; sổ có ghi lời nhắc này.
 - Migration `Phase49AssetProfile` (SQLite và PostgreSQL) thêm cột vào thẻ tài sản và lần bàn giao, không đổi dữ liệu cũ.
 
-Chưa làm: nhóm 3 ở trên, S35 đến S37. Chưa so với sổ in từ FAST; chờ kế toán trưởng xem bản in.
+## Đã làm: Nhật ký chung và Sổ Cái
+
+| Mẫu | Mở ở đâu |
+|---|---|
+| S03a Sổ Nhật ký chung | Tổng hợp, Sổ Nhật ký chung |
+| S03b Sổ Cái (hình thức Nhật ký chung) | Tổng hợp, Sổ Cái; hoặc bấm dòng tài khoản tổng hợp ở bảng cân đối phát sinh |
+
+- Hình mẫu: Công báo 1575+1576, trang 11 (S03a) và trang 16 (S03b).
+- Số thứ tự dòng đếm từ đầu năm tài chính, trong một chứng từ tài khoản ghi Nợ đứng trước. Cột "STT dòng" của Sổ Cái dẫn về số này. Ghi thêm chứng từ ở ngày trước thì các số sau thay đổi, nên in sổ khi kỳ đã khóa.
+- Hai sổ chỉ gồm phát sinh. Số dư đầu kỳ, bút toán đảo số dư đầu kỳ và bút toán tách số dư khi chuyển chế độ không phải phát sinh, giống bảng cân đối phát sinh.
+- Khoảng xem phải nằm trong một năm tài chính.
+- Sổ Cái mở được cho tài khoản tổng hợp, gồm mọi tài khoản con. Số dư đầu, số dư cuối lấy từ bảng cân đối phát sinh cùng kỳ.
+- Xem nhiều tháng thì có dòng cộng phát sinh từng tháng; số dư cuối từng tháng chỉ có khi xem từng tháng.
+- "Đã ghi Sổ Cái" đánh dấu mọi dòng, vì phần mềm ghi Nhật ký và Sổ Cái cùng một lúc.
+
+Khác với hình mẫu:
+
+- Số cộng mang sang tính theo khoảng ngày xem, không tính lại ở cuối mỗi trang giấy.
+- Cột "Trang số" của Nhật ký chung ở Sổ Cái để trống, ghi tay sau khi in Nhật ký chung.
+- Nhật ký chung gồm mọi nghiệp vụ. Thông tư quy định nghiệp vụ đã ghi ở sổ nhật ký đặc biệt thì không ghi lại ở Nhật ký chung, nên công ty in Nhật ký chung đầy đủ thì không dùng sổ nhật ký đặc biệt làm sổ chính thức. Màn Sổ nhật ký đặc biệt hiện là bảng tra cứu nội bộ, chưa theo mẫu S03a1 đến S03a4.
+
+Chưa làm: S03a1 đến S03a4, S35 đến S37, S51, S52, S61 đến S63, giá thành, thuế, mẫu chứng từ Phụ lục I. Chưa so với sổ in từ FAST; chờ kế toán trưởng xem bản in.

@@ -215,3 +215,35 @@ export function assetCardBook(d: AssetCard): Book {
       rows: parts.length ? parts.map((x, i) => [`${i + 1}`, x.name, x.unit, x.quantity, x.value]) : [[null, null, null, null, null]] }],
     after: [`Ghi giảm TSCĐ chứng từ số: ${known(d.disposalNumber)} ngày ${day(d.disposalDate)}`, `Lý do giảm: ${known(d.disposalReason)}`] }
 }
+
+export interface JournalBook { from: string; to: string; yearStart: string; carriedDebit: string; carriedCredit: string; totalDebit: string; totalCredit: string
+  rows: { rowNo: number; postingDate: string; documentDate: string; voucherType: string; voucherNumber: string; voucherId: string; lineNo: number; accountCode: string; partnerCode: string | null; debit: string; credit: string; description: string | null }[] }
+export interface MainLedger { accountCode: string; accountName: string; from: string; to: string; yearStart: string; openingDebit: string; openingCredit: string; totalDebit: string; totalCredit: string; closingDebit: string; closingCredit: string
+  quarterStart: string; quarterDebit: string; quarterCredit: string
+  rows: { rowNo: number; postingDate: string; documentDate: string; voucherNumber: string; voucherId: string; description: string | null; counterAccounts: string; debit: string; credit: string }[] }
+
+/** Sổ Nhật ký chung. Cột "Đã ghi Sổ Cái" đánh dấu mọi dòng, vì phần mềm ghi Nhật ký và Sổ Cái trong cùng một lần ghi sổ. */
+export function journalBook(d: JournalBook): Book {
+  const line = (text: string, mark: Cell, debit: Cell, credit: Cell): Cell[] => [null, null, null, text, mark, mark, mark, debit, credit]
+  return { no: 'S03a-DN', title: 'Sổ Nhật ký chung', lines: [periodText(d.from, d.to)], warnings: [], source: [null, ...d.rows.map((_, i) => i)],
+    columns: [col('A', 'Ngày, tháng ghi sổ', DATE), ...doc('B', 'C'), col('D', 'Diễn giải', TEXT), col('E', 'Đã ghi Sổ Cái', { width: 9 }), col('G', 'STT dòng', { width: 9 }), col('H', 'Số hiệu TK đối ứng', { width: 14 }), num('1', 'Số phát sinh', 'Nợ'), num('2', 'Số phát sinh', 'Có')],
+    rows: [line('Số trang trước chuyển sang', null, d.carriedDebit, d.carriedCredit), ...d.rows.map(r => [r.postingDate, r.voucherNumber, r.documentDate, r.description, '✓', `${r.rowNo}`, r.accountCode, some(r.debit), some(r.credit)])],
+    totals: [line('Cộng phát sinh trong kỳ', 'x', d.totalDebit, d.totalCredit), line('Cộng chuyển sang trang sau', 'x', addMoney([d.carriedDebit, d.totalDebit]), addMoney([d.carriedCredit, d.totalCredit]))] }
+}
+
+/** Sổ Cái, hình thức Nhật ký chung. Xem nhiều tháng thì thêm dòng cộng sau mỗi tháng; số trang Nhật ký chung để trống vì bản in chưa đánh số khi lập sổ. */
+export function mainLedgerBook(d: MainLedger): Book {
+  const oneMonth = d.from.slice(0, 7) === d.to.slice(0, 7), word = oneMonth ? 'tháng' : 'kỳ'
+  const line = (text: string, debit: Cell, credit: Cell): Cell[] => [null, null, null, text, null, null, null, debit, credit]
+  const rows: Cell[][] = [line(d.from === d.yearStart ? 'Số dư đầu năm' : `Số dư đầu ${word}`, some(d.openingDebit), some(d.openingCredit)), line(`Số phát sinh trong ${word}`, null, null)], source: Book['source'] = [null, null]
+  let month: MainLedger['rows'] = []
+  d.rows.forEach((r, i) => {
+    rows.push([r.postingDate, r.voucherNumber, r.documentDate, r.description, null, `${r.rowNo}`, r.counterAccounts, some(r.debit), some(r.credit)]); source.push(i); month.push(r)
+    if (oneMonth || d.rows[i + 1]?.postingDate.slice(0, 7) === r.postingDate.slice(0, 7)) return
+    rows.push(line(`Cộng số phát sinh tháng ${formatMonth(r.postingDate)}`, addMoney(month.map(x => x.debit)), addMoney(month.map(x => x.credit)))); source.push(null); month = []
+  })
+  return { no: 'S03b-DN', title: 'Sổ Cái', lines: ['(Dùng cho hình thức kế toán Nhật ký chung)', periodText(d.from, d.to), `Tên tài khoản: ${d.accountName}`, `Số hiệu: ${d.accountCode}`], warnings: [], source, rows,
+    columns: [col('A', 'Ngày, tháng ghi sổ', DATE), ...doc('B', 'C'), col('D', 'Diễn giải', TEXT), col('E', 'Nhật ký chung: trang số', { group: 'Nhật ký chung', label: 'Trang số', width: 9 }), col('G', 'Nhật ký chung: STT dòng', { group: 'Nhật ký chung', label: 'STT dòng', width: 9 }),
+      col('H', 'Số hiệu TK đối ứng', { width: 14 }), num('1', 'Số tiền', 'Nợ'), num('2', 'Số tiền', 'Có')],
+    totals: [line(`Cộng số phát sinh ${word}`, d.totalDebit, d.totalCredit), line(`Số dư cuối ${word}`, some(d.closingDebit), some(d.closingCredit)), line('Cộng lũy kế từ đầu quý', d.quarterDebit, d.quarterCredit)] }
+}

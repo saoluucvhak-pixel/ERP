@@ -137,7 +137,7 @@ public class RegimeChangeTests
         Assert.Equal(oldBook.Groups, again.Groups);
         var sameB01 = await s.Reports.RunAsync(h.Auditor, oldB01.DefinitionId, from25, to25);
         Assert.Equal(oldB01.Lines.Select(l => (l.Code, l.Value)), sameB01.Lines.Select(l => (l.Code, l.Value)));
-        Assert.Contains(await s.Ledger.GeneralJournalAsync(h.Auditor, from25, to25), r => r.AccountCode == "2112");
+        Assert.Contains((await s.Ledger.GeneralJournalAsync(h.Auditor, from25, to25)).Rows, r => r.AccountCode == "2112");
 
         // Số dư đầu năm mới theo số hiệu mới.
         var opening = (await s.Ledger.TrialBalanceAsync(h.Auditor, new(2026, 1, 1), new(2026, 1, 31))).Rows.ToDictionary(r => r.AccountCode, r => r.OpeningDebit - r.OpeningCredit);

@@ -156,6 +156,7 @@ label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--t
 .module-tabs button { border: 0; border-radius: 0; background: transparent; padding: 12px 14px; border-bottom: 3px solid transparent; display: flex; gap: 6px; align-items: center; }
 .module-tabs button.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
 button.link { border: 0; background: transparent; padding: 0; color: var(--text); text-align: left; cursor: pointer; }
+th .th-sort { color: inherit; font: inherit; text-align: inherit; }
 button.link:hover { color: var(--accent); text-decoration: underline; }
 .flow-main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 14px; }
 .flow-card { background: var(--panel); border-radius: 12px; padding: 18px 20px; border: 1px solid var(--line); }
