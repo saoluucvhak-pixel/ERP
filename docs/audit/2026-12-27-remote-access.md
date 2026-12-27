@@ -20,5 +20,5 @@ Chị chọn hướng **IP tĩnh, mở ra internet**. Trước đợt này phầ
 
 ## Chưa làm, chưa kiểm
 - Chưa thử với IP tĩnh, router và Let's Encrypt thật; chưa thử trên Windows ngoài CI.
-- Tự chạy theo lần đăng nhập Windows, chưa phải dịch vụ Windows: máy khởi động lại mà chưa ai đăng nhập thì chưa vào được từ xa.
+- Chạy như dịch vụ Windows: đã làm, xem `2026-12-27-connection-and-windows-service.md`.
 - Người chưa bật mã, khi vào lần đầu từ internet, tự bật mã bằng mật khẩu của mình. Nên bật mã cho mọi người trước khi mở ra internet; màn liệt kê ai chưa bật.

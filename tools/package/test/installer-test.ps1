@@ -59,6 +59,12 @@ function Shot([string]$Name) {
     } catch { Write-Host "Không chụp được màn hình: $($_.Exception.Message)" }
 }
 function Assert($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+# Biểu tượng gọi "HAK.exe --direct-ticket" trong một, hai giây rồi thoát: đợi nó xong mới đếm. Bản thứ hai thật thì không tự thoát.
+function OnlyOne([int]$Seconds = 15) {
+    $end = (Get-Date).AddSeconds($Seconds)
+    do { $all = @(Get-CimInstance Win32_Process -Filter "Name='HAK.exe'"); if ($all.Count -eq 1) { return }; Start-Sleep 1 } while ((Get-Date) -lt $end)
+    throw "Có $($all.Count) tiến trình HAK: $(($all | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }) -join " || ")"
+}
 function Probe { & python $probe @args; if ($LASTEXITCODE) { throw "hak_probe $($args[0]) không đạt (xem chi tiết ở trên)" } }
 function Up([string]$Url) { try { (Invoke-RestMethod "$Url/api/setup/status" -TimeoutSec 3 -NoProxy).environment } catch { $null } }
 function WaitUp([string]$Url, [int]$Seconds = 120) {
@@ -266,15 +272,14 @@ elseif ($Scenario -eq "service") {
     Step "Nhập liệu, ghi sổ, ảnh đính kèm, sao lưu khi chạy như dịch vụ" { Probe seed --url $live --state "$Out\live.json"; Probe check --url $live --state "$Out\live.json"; Probe backup --url $live --state "$Out\live.json" }
     Step "Màn Quản trị báo đang chạy như dịch vụ" { $r = Invoke-RestMethod "$live/api/admin/remote-access" -Headers (Admin) -NoProxy; Assert ($r.runMode -eq "WindowsService") "runMode = $($r.runMode)" }
     Step "Bấm biểu tượng khi dịch vụ đang chạy: không mở bản thứ hai" {
-        StartHak; Start-Sleep 5
-        Assert (@(Get-Process HAK).Count -eq 1) "Có $(@(Get-Process HAK).Count) tiến trình HAK"
+        StartHak; Start-Sleep 5; OnlyOne
         $env:Hak__DataRoot = $data
         try { $text = & (Join-Path $app "HAK.exe") --urls http://127.0.0.1:5099 2>&1 | Out-String } finally { Remove-Item Env:Hak__DataRoot }
         Assert ($LASTEXITCODE -eq 4 -and $text -match "dịch vụ Windows") "Chạy tay phải bị từ chối: mã $LASTEXITCODE, $text"
     }
     Step "Dịch vụ dừng, bấm biểu tượng thì dịch vụ chạy lại chứ không mở cửa sổ" {
         sc.exe stop HakErp | Out-Null; (Get-Service HakErp).WaitForStatus("Stopped", "00:01:00")
-        StartHak; Assert ((Service).State -eq "Running") "Dịch vụ không chạy"; Assert (@(Get-Process HAK).Count -eq 1) "Có hơn một tiến trình"
+        StartHak; Assert ((Service).State -eq "Running") "Dịch vụ không chạy"; OnlyOne
     }
     Step "Phần mềm bị tắt đột ngột: Windows tự mở lại" { $old = (Service).ProcessId; Stop-Process -Id $old -Force; WaitNew $old | Out-Null; Probe check --url $live --state "$Out\live.json" --write }
     Step "Chứng chỉ HTTPS mã hóa dùng được dưới tài khoản dịch vụ; lưu thiết lập xong dịch vụ tự khởi động lại" {

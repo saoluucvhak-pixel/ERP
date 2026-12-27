@@ -349,7 +349,7 @@ function Backups() {
         {result.fileName}: toàn vẹn CSDL {result.integrity}; chuỗi nhật ký hệ thống {result.systemAuditChainOk ? 'nguyên vẹn' : 'BỊ HỎNG'}.
         <ul>{result.companies.map(c => <li key={c.companyCode}>{c.companyCode}: {c.vouchers} chứng từ, {c.journalEntries} bút toán — chuỗi nhật ký {c.brokenAuditSeq == null ? 'nguyên vẹn' : `hỏng từ #${c.brokenAuditSeq}`}</li>)}</ul>
         {result.restoredPath && <div>Đã khôi phục ra <code>{result.restoredPath}</code>. Dừng phần mềm, đặt <code>Hak:DatabasePath</code> trỏ tới file này rồi khởi động lại.</div>}
-        {result.restoredDatabase && <div>Đã khôi phục ra cơ sở dữ liệu <code>{result.restoredDatabase}</code>. Dừng phần mềm trên mọi máy, đổi <code>Database=</code> trong <code>ConnectionStrings__Hak</code> sang tên này rồi khởi động lại.</div>}
+        {result.restoredDatabase && <div>Đã khôi phục ra cơ sở dữ liệu <code>{result.restoredDatabase}</code>. Muốn dùng bản này: mọi người thoát phần mềm, rồi ở mỗi máy vào Nơi lưu dữ liệu, bấm Đổi mật khẩu, thông tin kết nối và nhập tên này. Máy khai bằng biến môi trường thì đổi <code>Database=</code> trong <code>ConnectionStrings__Hak</code>.</div>}
         {result.restoredAttachmentsPath && <div>Ảnh, tệp đính kèm ({result.attachmentCount}) ở <code>{result.restoredAttachmentsPath}</code>: chép vào thư mục <code>attachments</code>.</div>}
         {result.missingAttachments > 0 && <div>{result.missingAttachments} tệp đính kèm có trong sổ nhưng không có trong bản sao lưu.</div>}
       </div>}

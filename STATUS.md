@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Đổi kết nối PostgreSQL trên giao diện, chạy như dịch vụ Windows — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — Quản trị → Nơi lưu dữ liệu đổi được mật khẩu, địa chỉ PostgreSQL, chỉ nhận đúng dữ liệu đang dùng; có tệp sửa tại máy khi phần mềm không mở được. Bộ cài thêm lựa chọn chạy như dịch vụ Windows. Không migration. Chưa thử khởi động lại máy thật và IP tĩnh thật.
+
+Chi tiết: `docs/audit/2026-12-27-connection-and-windows-service.md`.
+
 ## Truy cập từ xa: mã xác thực lần hai, HTTPS, mở ra internet — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — Quản trị → Truy cập từ xa: chỉ máy này, mạng nội bộ hoặc internet; chứng chỉ tự mua hoặc Let's Encrypt tự gia hạn, cho tên miền và IP tĩnh; bắt buộc mã xác thực khi mở ra internet. Chưa thử với IP tĩnh và router thật.
