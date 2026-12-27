@@ -102,7 +102,10 @@ public sealed class AttachmentService(HakDbContext db, AttachmentStore store, Au
 {
     public const long MaxBytes = 8 * 1024 * 1024;
     public const int MaxPerEntity = 12;
-    private static readonly string[] EntityTypes = ["maintenance_request", "asset_repair", TaxDossier];
+    private static readonly string[] EntityTypes = ["maintenance_request", "asset_repair", TaxDossier, Advance, AdvanceRound];
+    /// <summary>Ảnh, bản chụp chứng từ gốc của đề nghị tạm ứng (giấy đi đường, kế hoạch công tác) và của đợt quyết toán (hóa đơn, vé, biên lai): nhận thêm PDF, quyền theo phân hệ tiền.</summary>
+    public const string Advance = "advance", AdvanceRound = "advance_settlement";
+    private static bool Papers(string entityType) => entityType is TaxDossier or Advance or AdvanceRound;
     /// <summary>Giấy tờ của hồ sơ thuế (thông báo tiếp nhận, chấp nhận, giấy nộp tiền): nhận thêm PDF, quyền theo phân hệ thuế.</summary>
     public const string TaxDossier = "tax_dossier";
 
@@ -124,12 +127,14 @@ public sealed class AttachmentService(HakDbContext db, AttachmentStore store, Au
 
     public async Task<FileAttachment> AddAsync(SessionContext ctx, string entityType, Guid entityId, string? fileName, byte[] data, string? caption, Guid? uploadId = null)
     {
-        if (entityType == TaxDossier) ctx.RequireAny(Permissions.TaxResult, Permissions.TaxPrepare, Permissions.ConfigManage); else ctx.Require(Permissions.AssetManage);
+        if (entityType == TaxDossier) ctx.RequireAny(Permissions.TaxResult, Permissions.TaxPrepare, Permissions.ConfigManage);
+        else if (entityType is Advance or AdvanceRound) ctx.RequireAny(Permissions.CashDocument, Permissions.VoucherApprove);
+        else ctx.Require(Permissions.AssetManage);
         if (!EntityTypes.Contains(entityType)) throw new DomainException(ErrorCodes.ValidationFailed, "Loại đối tượng đính kèm không hợp lệ.");
         if (data.Length == 0) throw new DomainException(ErrorCodes.ValidationFailed, "Tệp rỗng.");
         if (data.Length > MaxBytes) throw new DomainException(ErrorCodes.ValidationFailed, $"Ảnh lớn hơn {MaxBytes / 1024 / 1024} MB; chụp lại ở độ phân giải thấp hơn.");
-        var kind = Sniff(data) ?? (entityType == TaxDossier && data.AsSpan().StartsWith("%PDF-"u8) ? ("application/pdf", ".pdf")
-            : throw new DomainException(ErrorCodes.ValidationFailed, entityType == TaxDossier ? "Chỉ nhận tệp PDF hoặc ảnh JPEG, PNG, WebP." : "Chỉ nhận ảnh JPEG, PNG hoặc WebP."));
+        var kind = Sniff(data) ?? (Papers(entityType) && data.AsSpan().StartsWith("%PDF-"u8) ? ("application/pdf", ".pdf")
+            : throw new DomainException(ErrorCodes.ValidationFailed, Papers(entityType) ? "Chỉ nhận tệp PDF hoặc ảnh JPEG, PNG, WebP." : "Chỉ nhận ảnh JPEG, PNG hoặc WebP."));
         // Nội dung ghi xong trước khi mở giao dịch (không giữ khóa ghi trong lúc chờ đĩa); vị trí chính thức chỉ có tệp sau khi dòng CSDL đã commit.
         var (id, sha) = (uploadId ?? Ids.New(), Convert.ToHexString(SHA256.HashData(data)));
         var staged = AttachmentStore.StagedName(id, sha, "x" + kind.Ext);
@@ -140,7 +145,10 @@ public sealed class AttachmentService(HakDbContext db, AttachmentStore store, Au
         {
             saved = await db.InTransactionAsync(async () =>
             {
-                var exists = entityType == TaxDossier ? await db.TaxDossiers.AnyAsync(r => r.Id == entityId && r.CompanyId == ctx.CompanyId) : entityType == "maintenance_request"
+                var exists = entityType == TaxDossier ? await db.TaxDossiers.AnyAsync(r => r.Id == entityId && r.CompanyId == ctx.CompanyId)
+                    : entityType == Advance ? await db.AdvanceRequests.AnyAsync(r => r.Id == entityId && r.CompanyId == ctx.CompanyId)
+                    : entityType == AdvanceRound ? await db.AdvanceSettlements.AnyAsync(r => r.Id == entityId && r.CompanyId == ctx.CompanyId)
+                    : entityType == "maintenance_request"
                     ? await db.MaintenanceRequests.AnyAsync(r => r.Id == entityId && r.CompanyId == ctx.CompanyId)
                     : await db.AssetRepairs.AnyAsync(r => r.Id == entityId && r.CompanyId == ctx.CompanyId);
                 if (!exists) throw new DomainException(ErrorCodes.NotFound, "Phiếu không tồn tại.");
@@ -172,7 +180,7 @@ public sealed class AttachmentService(HakDbContext db, AttachmentStore store, Au
 
     private static void RequireRead(SessionContext ctx, string entityType)
     {
-        if (entityType == TaxDossier) ctx.Require(Permissions.ReportView); else ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
+        if (entityType is TaxDossier or Advance or AdvanceRound) ctx.Require(Permissions.ReportView); else ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
     }
 
     public async Task<IReadOnlyList<AttachmentView>> ListAsync(SessionContext ctx, string entityType, Guid entityId)

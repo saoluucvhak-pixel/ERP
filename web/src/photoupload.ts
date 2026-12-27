@@ -18,7 +18,11 @@ export async function shrinkImage(file: File, maxSide = 1600, quality = 0.8): Pr
 }
 
 /** Gửi một ảnh lên phiếu (thân yêu cầu là chính ảnh; máy chủ kiểm tra chữ ký tệp, tối đa 8 MB). */
-export async function uploadPhoto(entityType: 'maintenance_request' | 'asset_repair', entityId: string, file: File, uploadId: string) {
+/** Loại phiếu nhận ảnh đính kèm; hồ sơ tạm ứng và đợt quyết toán nhận cả PDF (hóa đơn, biên lai scan). */
+export type PhotoEntity = 'maintenance_request' | 'asset_repair' | 'advance' | 'advance_settlement'
+export const takesPdf = (e: PhotoEntity) => e === 'advance' || e === 'advance_settlement'
+
+export async function uploadPhoto(entityType: PhotoEntity, entityId: string, file: File, uploadId: string) {
   const blob = await shrinkImage(file)
   const q = new URLSearchParams({ fileName: file.name || 'anh.jpg', uploadId })
   const headers: Record<string, string> = { 'Content-Type': blob.type || 'application/octet-stream', 'X-Device': 'web' }

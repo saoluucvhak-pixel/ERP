@@ -23,7 +23,7 @@ test('Chạy đối chiếu, lọc mục lệch, mở chi tiết và nhảy tớ
   await runAll(page)
   const main = page.locator('main')
   assert.match(await main.locator('[aria-label="Tóm tắt đối chiếu"]').innerText(), /mục khớp[\s\S]*mục chênh lệch[\s\S]*mục cảnh báo[\s\S]*chuyển kỳ/)
-  await main.getByRole('button', { name: /^Tất cả \(13\)/ }).waitFor()
+  await main.getByRole('button', { name: /^Tất cả \(14\)/ }).waitFor()
   await main.getByRole('button', { name: /^Chỉ xem mục lệch/ }).click()
   assert.equal(await main.locator('td', { hasText: /^Khớp$/ }).count(), 0)
   const stock = itemRow(page, 'Kho và sổ cái')

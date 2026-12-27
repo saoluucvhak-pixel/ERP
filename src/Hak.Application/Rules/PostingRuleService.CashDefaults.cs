@@ -20,7 +20,7 @@ public sealed partial class PostingRuleService
     private static RuleLineTemplate Line(string side, string account, bool settle = false, string? constraint = null)
         => new() { Side = side, Account = account, Partner = settle ? "DOC:PARTNER" : null, Settle = settle ? "LINE:SETTLE" : null, Constraint = constraint };
 
-    /// <summary>Sáu nghiệp vụ mà màn Thu, chi cho chọn. Không ghi số hiệu tài khoản: lấy theo vai trò công ty đã gán và tài khoản người lập chọn.</summary>
+    /// <summary>Các nghiệp vụ thu, chi có định khoản mẫu: sáu nghiệp vụ của màn Thu, chi và bốn nghiệp vụ của màn Tạm ứng. Không ghi số hiệu tài khoản: lấy theo vai trò công ty đã gán và tài khoản người lập chọn.</summary>
     private static readonly IReadOnlyList<CashRule> CashRules =
     [
         new("CR-CUST", VoucherTypes.CashReceipt, "CUSTOMER_RECEIPT", "Phiếu thu, thu tiền khách hàng", CashKind.Cash, Line("D", Main), Line("C", "ROLE:AR_TRADE", settle: true)),
@@ -29,7 +29,19 @@ public sealed partial class PostingRuleService
         new("CP-SUPP", VoucherTypes.CashPayment, "SUPPLIER_PAYMENT", "Phiếu chi, trả nhà cung cấp", CashKind.Cash, Line("D", "ROLE:AP_TRADE", settle: true), Line("C", Main)),
         new("BP-SUPP", VoucherTypes.BankPayment, "SUPPLIER_PAYMENT", "Báo nợ, trả nhà cung cấp", CashKind.Bank, Line("D", "ROLE:AP_TRADE", settle: true), Line("C", Main)),
         new("BP-XFER", VoucherTypes.BankPayment, "INTERNAL_TRANSFER", "Báo nợ, chuyển tiền nội bộ", CashKind.Bank, Line("D", Counter, constraint: "CASH_EQUIVALENT"), Line("C", Main)),
+        // Tạm ứng: chi tạm ứng hoặc chi bổ sung (Nợ TK tạm ứng theo nhân viên, hạn quyết toán) và nhân viên nộp lại tiền (Có TK tạm ứng, bù trừ khoản đã chi).
+        new("CP-ADV", VoucherTypes.CashPayment, "ADVANCE_PAYMENT", "Phiếu chi, chi tạm ứng", CashKind.Cash, Advance("D"), Line("C", Main)),
+        new("BP-ADV", VoucherTypes.BankPayment, "ADVANCE_PAYMENT", "Báo nợ, chi tạm ứng", CashKind.Bank, Advance("D"), Line("C", Main)),
+        new("CR-ADV", VoucherTypes.CashReceipt, "ADVANCE_REFUND", "Phiếu thu, nhân viên nộp lại tạm ứng", CashKind.Cash, Line("D", Main), Line("C", "ROLE:ADVANCE", settle: true)),
+        new("BR-ADV", VoucherTypes.BankReceipt, "ADVANCE_REFUND", "Báo có, nhân viên nộp lại tạm ứng", CashKind.Bank, Line("D", Main), Line("C", "ROLE:ADVANCE", settle: true)),
     ];
+
+    private static RuleLineTemplate Advance(string side) => new() { Side = side, Account = "ROLE:ADVANCE", Partner = "DOC:PARTNER", Settle = "LINE:SETTLE", DueDate = "LINE:DUE_DATE" };
+
+    private static readonly IReadOnlyDictionary<string, string> RoleNames = new Dictionary<string, string>
+    {
+        ["AR_TRADE"] = "phải thu khách hàng", ["AP_TRADE"] = "phải trả người bán", ["ADVANCE"] = "tạm ứng nhân viên, theo dõi theo đối tượng",
+    };
 
     private static string CashRuleMissing(string documentType, string businessEvent, DateOnly date)
     {
@@ -91,7 +103,7 @@ public sealed partial class PostingRuleService
             var problem = used is not null ? null
                 : main is null ? $"Chưa có tài khoản nào khai loại tiền là {(rule.Kind == CashKind.Cash ? "tiền mặt" : "ngân hàng")} ở Hệ thống tài khoản."
                 : other is not null ? null
-                : role is not null ? $"Chưa gán vai trò tài khoản {role} ({(role == "AR_TRADE" ? "phải thu khách hàng" : "phải trả người bán")})."
+                : role is not null ? $"Chưa gán vai trò tài khoản {role} ({RoleNames.GetValueOrDefault(role, role)})."
                 : "Chưa có tài khoản tiền thứ hai để chuyển đến.";
             var row = new CashRuleRow(rule.Type, rule.Event, rule.Label, rule.Debit.Account == Main ? mainText : otherText, rule.Credit.Account == Main ? mainText : otherText,
                 used is not null ? "Active" : problem is null ? "Ready" : "Blocked", problem, used?.EffectiveFrom);
