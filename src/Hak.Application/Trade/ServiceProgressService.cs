@@ -119,13 +119,25 @@ public sealed class ServiceProgressService(HakDbContext db, ServiceAcceptanceSer
         });
     }
 
+    /// <summary>Số dòng chấm giờ tối đa trả cho danh sách; với <c>openOnly</c> là số dòng chưa chốt, không phải mọi dòng.</summary>
+    public const int TimeEntryLimit = 1000;
+
+    /// <summary>
+    /// Dòng chấm giờ, mới nhất trước. <paramref name="openOnly"/> (chưa chốt vào biên bản đang chờ duyệt hoặc đã duyệt, cùng điều kiện với <see cref="LockedAsync"/>)
+    /// lọc ở cơ sở dữ liệu trước giới hạn, để 1.000 dòng mới đã chốt không che mất dòng cũ còn mở. Đơn hàng, mặt hàng, biên bản chỉ nạp những cái các dòng này dùng.
+    /// </summary>
     public async Task<IReadOnlyList<TimeEntryRow>> TimeEntriesAsync(SessionContext ctx, Guid? orderId, bool openOnly)
     {
         ctx.Require(Permissions.VoucherView);
-        var es = await db.ServiceTimeEntries.AsNoTracking().Where(e => e.CompanyId == ctx.CompanyId && (orderId == null || e.OrderId == orderId)).OrderByDescending(e => e.WorkDate).ThenBy(e => e.CreatedAt).Take(1000).ToListAsync();
-        var orders = await db.TradeOrders.AsNoTracking().Include(o => o.Lines).Where(o => o.CompanyId == ctx.CompanyId).ToDictionaryAsync(o => o.Id);
-        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
-        var accs = await db.ServiceAcceptances.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId).ToDictionaryAsync(a => a.Id);
+        var q = db.ServiceTimeEntries.AsNoTracking().Where(e => e.CompanyId == ctx.CompanyId && (orderId == null || e.OrderId == orderId));
+        if (openOnly) q = q.Where(e => e.AcceptanceId == null || !db.ServiceAcceptances.Any(a => a.Id == e.AcceptanceId && (a.Status == ApprovalStatus.Requested || a.Status == ApprovalStatus.Approved)));
+        var es = await q.OrderByDescending(e => e.WorkDate).ThenBy(e => e.CreatedAt).ThenBy(e => e.Id).Take(TimeEntryLimit).ToListAsync();
+        var orderIds = es.Select(e => e.OrderId).Distinct().ToList();
+        var orders = await db.TradeOrders.AsNoTracking().Include(o => o.Lines).Where(o => o.CompanyId == ctx.CompanyId && orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id);
+        var itemIds = orders.Values.SelectMany(o => o.Lines).Select(l => l.ItemId).Distinct().ToList();
+        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId && itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
+        var accIds = es.Where(e => e.AcceptanceId != null).Select(e => e.AcceptanceId!.Value).Distinct().ToList();
+        var accs = await db.ServiceAcceptances.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && accIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id);
         var rows = es.Select(e =>
         {
             accs.TryGetValue(e.AcceptanceId ?? Guid.Empty, out var a);
