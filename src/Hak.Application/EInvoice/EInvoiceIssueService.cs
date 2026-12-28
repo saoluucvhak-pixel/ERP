@@ -477,7 +477,7 @@ public sealed class EInvoiceIssueService(HakDbContext db, InvoiceService invoice
         var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
         var seller = new ProviderParty(company.Name, Norm(company.TaxCode), null);
         ProviderParty buyer; string currency = company.FunctionalCurrency; decimal? rate = null;
-        var lines = new List<ProviderLine>(); decimal before = 0, vat = 0;
+        var lines = new List<ProviderLine>(); var fees = new List<ProviderFee>(); decimal before = 0, vat = 0;
         if (doc.InvoiceId is { } invId)
         {
             var inv = await db.CommercialInvoices.AsNoTracking().Include(i => i.Lines).FirstAsync(i => i.Id == invId);
@@ -488,9 +488,10 @@ public sealed class EInvoiceIssueService(HakDbContext db, InvoiceService invoice
             foreach (var l in inv.Lines.OrderBy(x => x.LineNo))
             {
                 var item = l.ItemId is { } iid && items.TryGetValue(iid, out var it) ? it : null;
+                if (l.IsPassThroughFee) { fees.Add(new ProviderFee(l.Description ?? item?.Name ?? "Phí thu hộ", l.FunctionalAmount)); continue; }
                 lines.Add(new ProviderLine(l.LineNo, l.Description ?? item?.Name ?? "Hàng hóa, dịch vụ", item?.Unit, l.BasisQuantity, l.UnitPrice, l.DiscountAmount, l.Amount, l.VatRate, l.VatAmount));
             }
-            before = inv.Lines.Sum(l => l.FunctionalAmount); vat = inv.Lines.Sum(l => l.VatAmount);
+            before = inv.Lines.Where(l => !l.IsPassThroughFee).Sum(l => l.FunctionalAmount); vat = inv.Lines.Sum(l => l.VatAmount);
         }
         else buyer = new ProviderParty("", null, null);
         EInvoiceDocument? related = doc.RelatedDocumentId is { } rid ? await db.EInvoiceDocuments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == rid) : null;
@@ -502,7 +503,7 @@ public sealed class EInvoiceIssueService(HakDbContext db, InvoiceService invoice
         }
         var key = outbox?.IdempotencyKey ?? $"{doc.Id:N}-{doc.Attempt}";
         var draft = new ProviderIssueRequest(key, doc.TemplateCode, doc.IssueDate, doc.Relation, doc.Nature, doc.Reason, related?.TemplateCode, related?.Series, related?.Number, related?.IssueDate,
-            seller, buyer, currency, rate, lines, before, vat, before + vat, "");
+            seller, buyer, currency, rate, lines, before, vat, before + vat + fees.Sum(f => f.Amount), "", fees);
         var xml = EInvoiceXml.Build(draft);
         var request = draft with { XmlDraft = xml };
         if (outbox is not null && doc.Status == EInvoiceDocStatus.Issuing)
@@ -524,6 +525,8 @@ public sealed class EInvoiceIssueService(HakDbContext db, InvoiceService invoice
         var own = Norm(company.TaxCode);
         if (own.Length == 0) return;
         var lines = await db.CommercialInvoiceLines.AsNoTracking().Where(l => l.InvoiceId == inv.Id).ToListAsync();
+        var fee = lines.Where(l => l.IsPassThroughFee).Sum(l => l.FunctionalAmount);
+        lines.RemoveAll(l => l.IsPassThroughFee);
         var partner = await db.BusinessPartners.AsNoTracking().FirstAsync(p => p.Id == inv.PartnerId);
         var related = d.RelatedDocumentId is { } rid ? await db.EInvoiceDocuments.AsNoTracking().FirstAsync(x => x.Id == rid) : null;
         var batch = new EInvoiceImportBatch { Id = Ids.New(), CompanyId = ctx.CompanyId, SourceName = $"Phát hành từ HAK {d.Series}/{d.Number}", SourceSha256 = d.XmlSha256 ?? Ids.New().ToString("N"), Imported = 1, ImportedAt = clock.UtcNow, ImportedBy = ctx.UserId };
@@ -533,7 +536,7 @@ public sealed class EInvoiceIssueService(HakDbContext db, InvoiceService invoice
             Id = Ids.New(), CompanyId = ctx.CompanyId, Direction = TaxDirection.Output, SellerTaxCode = own, SellerName = company.Name, BuyerTaxCode = Norm(partner.TaxCode) is { Length: > 0 } b ? b : null, BuyerName = partner.Name,
             Series = d.Series!, Number = d.Number!, IssueDate = d.IssueDate, Currency = inv.Currency, ExchangeRate = inv.ExchangeRate,
             AmountConvention = d.Relation == EInvoiceRelation.Adjustment ? EInvoiceAmountConvention.MagnitudeWithNature : EInvoiceAmountConvention.Signed, AdjustmentNature = d.Nature,
-            AmountBeforeVat = lines.Sum(l => l.FunctionalAmount), VatAmount = lines.Sum(l => l.VatAmount), TotalPayment = lines.Sum(l => l.FunctionalAmount + l.VatAmount),
+            AmountBeforeVat = lines.Sum(l => l.FunctionalAmount), VatAmount = lines.Sum(l => l.VatAmount), TotalPayment = lines.Sum(l => l.FunctionalAmount + l.VatAmount) + fee, FeeAmount = fee,
             Status = d.Relation == EInvoiceRelation.Replacement ? EInvoiceStatus.Replacement : d.Relation == EInvoiceRelation.Adjustment ? EInvoiceStatus.Adjustment : EInvoiceStatus.Original, RelatedSeries = related?.Series, RelatedNumber = related?.Number,
             LookupCode = d.TaxAuthorityCode, ImportBatchId = batch.Id, ImportedAt = clock.UtcNow, ImportedBy = ctx.UserId,
         };

@@ -130,4 +130,8 @@ public sealed class CommercialInvoiceLine
     /// <summary>Order line covered (inherited from the stock line, or set directly for service lines).</summary>
     public Guid? OrderId { get; set; }
     public int? OrderLineNo { get; set; }
+    /// <summary>Dòng thu hộ, phí nhà nước trên hóa đơn bán: <see cref="AccountId"/> là tài khoản phải trả thu hộ, không tính vào doanh thu và doanh thu tính thuế GTGT.</summary>
+    public bool IsPassThroughFee { get; set; }
+    /// <summary>Trung tâm chi phí của dòng, chép sang dòng doanh thu hoặc chi phí khi ghi sổ.</summary>
+    public Guid? CostCenterId { get; set; }
 }

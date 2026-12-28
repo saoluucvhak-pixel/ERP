@@ -12,7 +12,7 @@ namespace Hak.Api;
 public sealed record RoleMappingRequest(string RoleCode, string AccountCode);
 public sealed record RuleRequest(string Code, string DocumentType, string BusinessEvent, int Priority, DateOnly EffectiveFrom, DateOnly? EffectiveTo,
     JsonElement Definition, JsonElement TestCases, string? Description);
-public sealed record DocumentLineRequest(decimal Amount, Guid? CounterAccountId, Guid? SettleJournalLineId, string? Description, DateOnly? DueDate);
+public sealed record DocumentLineRequest(decimal Amount, Guid? CounterAccountId, Guid? SettleJournalLineId, string? Description, DateOnly? DueDate, Guid? CostCenterId = null);
 public sealed record DocumentRequest(string DocumentType, string BusinessEvent, DateOnly VoucherDate, DateOnly PostingDate, string Description,
     Guid? PartnerId, Guid? MainAccountId, List<DocumentLineRequest> Lines, string? CounterpartyName = null, string? CounterpartyUnit = null, int? AttachedCount = null);
 public sealed record AllocateRequest(Guid LineA, Guid LineB, decimal Amount, DateOnly? Date, decimal? ForeignAmount = null);
@@ -22,12 +22,13 @@ public sealed record AutoAllocateRequest(Guid AccountId, Guid PartnerId, DateOnl
 public sealed record ClosingRuleSetRequest(string Code, DateOnly EffectiveFrom, DateOnly? EffectiveTo, List<ClosingStepInput> Steps, string? Description, string? Fingerprint = null);
 public sealed record FingerprintRequest(string? Fingerprint);
 public sealed record PeriodRequest(Guid PeriodId, bool Production = false);
+public sealed record OverheadRequest(Guid PeriodId, OverheadAllocationInput Input, string? Fingerprint = null);
 public sealed record YearResultRequest(Guid FiscalYearId, string? Fingerprint);
 
 public static class Phase2Endpoints
 {
     private static BusinessDocument ToDoc(DocumentRequest r) => new(r.DocumentType, r.BusinessEvent, r.VoucherDate, r.PostingDate, r.Description,
-        r.PartnerId, r.MainAccountId, r.Lines.Select(l => new BusinessDocumentLine(l.Amount, l.CounterAccountId, l.SettleJournalLineId, l.Description, l.DueDate)).ToList(),
+        r.PartnerId, r.MainAccountId, r.Lines.Select(l => new BusinessDocumentLine(l.Amount, l.CounterAccountId, l.SettleJournalLineId, l.Description, l.DueDate, l.CostCenterId)).ToList(),
         CounterpartyName: r.CounterpartyName, CounterpartyUnit: r.CounterpartyUnit, AttachedCount: r.AttachedCount);
 
     public static void MapPhase2Endpoints(this WebApplication app)
@@ -122,8 +123,8 @@ public static class Phase2Endpoints
             var r = await s.ReconcileAsync(await http.SessionAsync(), asOf);
             return Results.Ok(new { r.AsOf, r.IsReconciled, r.Rows });
         });
-        api.MapGet("/reports/account-ledger", async (HttpContext http, Guid accountId, DateOnly from, DateOnly to, Guid? partnerId, string? currency, LedgerQueryService q) =>
-            Results.Ok(await q.AccountLedgerAsync(await http.SessionAsync(), accountId, from, to, partnerId, currency)));
+        api.MapGet("/reports/account-ledger", async (HttpContext http, Guid accountId, DateOnly from, DateOnly to, Guid? partnerId, string? currency, Guid? costCenterId, LedgerQueryService q) =>
+            Results.Ok(await q.AccountLedgerAsync(await http.SessionAsync(), accountId, from, to, partnerId, currency, costCenterId)));
         api.MapGet("/reports/partner-balances", async (HttpContext http, Guid accountId, DateOnly from, DateOnly to, LedgerQueryService q) =>
             Results.Ok(await q.PartnerBalancesAsync(await http.SessionAsync(), accountId, from, to)));
         api.MapGet("/reports/book-head", async (HttpContext http, DateOnly asOf, Guid? accountId, LedgerQueryService q) =>
@@ -150,6 +151,11 @@ public static class Phase2Endpoints
             Results.Ok(await s.PreviewInfoAsync(await http.SessionAsync(), periodId, production == true)));
         api.MapPost("/closing/generate", async (HttpContext http, PeriodRequest r, ClosingService s) =>
             Results.Ok(VoucherDto.From(await s.GenerateAsync(await http.SessionAsync(), r.PeriodId, r.Production))));
+        // Chia chi phí sản xuất chung cho nhiều đối tượng tính giá thành trước khi tính giá thành.
+        api.MapGet("/closing/overhead", async (HttpContext http, Guid periodId, ClosingService s) => Results.Ok(await s.OverheadOptionsAsync(await http.SessionAsync(), periodId)));
+        api.MapPost("/closing/overhead/preview", async (HttpContext http, OverheadRequest r, ClosingService s) => Results.Ok(await s.PreviewOverheadAsync(await http.SessionAsync(), r.PeriodId, r.Input)));
+        api.MapPost("/closing/overhead", async (HttpContext http, OverheadRequest r, ClosingService s) => Results.Ok(VoucherDto.From(await s.AllocateOverheadAsync(await http.SessionAsync(), r.PeriodId, r.Input, Seen.Require(r.Fingerprint)))));
+        api.MapPost("/closing/overhead/clear", async (HttpContext http, PeriodRequest r, ClosingService s) => { await s.ClearOverheadAsync(await http.SessionAsync(), r.PeriodId); return Results.NoContent(); });
         // Đầu năm mới: chuyển lãi, lỗ năm trước (4212 sang 4211).
         api.MapGet("/closing/year-result", async (HttpContext http, YearResultTransferService s) => Results.Ok(await s.ListAsync(await http.SessionAsync())));
         api.MapPost("/closing/year-result", async (HttpContext http, YearResultRequest r, YearResultTransferService s) =>

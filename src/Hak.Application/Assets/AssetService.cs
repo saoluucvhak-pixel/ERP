@@ -22,24 +22,26 @@ public sealed record AssetInput(string Code, string Name, AssetClass Class, Guid
     DepreciationMethod Method = DepreciationMethod.StraightLine, DateOnly? ScheduleEndDate = null, decimal? DecliningFactor = null, decimal? TotalUnits = null, string? UnitName = null,
     AllocationInfo? Allocation = null);
 
-/// <summary>Thông tin quản lý của thẻ CCDC / chi phí trả trước. CCDC: số lượng và đơn vị. Chi phí trả trước: hợp đồng và nhà cung cấp.</summary>
-public sealed record AllocationInfo(AllocationKind Kind, decimal? Quantity = null, string? QuantityUnit = null, string? ContractRef = null, Guid? SupplierId = null);
+/// <summary>Thông tin quản lý của thẻ CCDC / chi phí trả trước. CCDC: số lượng và đơn vị. Chi phí trả trước: hợp đồng, nhà cung cấp, TSCĐ mà khoản này phục vụ và phiếu sửa chữa đã tập hợp chi phí.</summary>
+public sealed record AllocationInfo(AllocationKind Kind, decimal? Quantity = null, string? QuantityUnit = null, string? ContractRef = null, Guid? SupplierId = null, Guid? ParentAssetId = null, Guid? SourceRepairId = null);
 
 /// <summary>Dụng cụ, phụ tùng kèm theo tài sản.</summary>
 public sealed record AssetPart(string Name, string? Unit, decimal? Quantity, decimal? Value);
 
 /// <summary>Thông tin nhận dạng ghi trên sổ và thẻ TSCĐ (S21, S22, S23).</summary>
 public sealed record AssetProfile(string? Specs = null, string? Origin = null, int? MadeYear = null, string? Capacity = null, string? HandoverNo = null, DateOnly? HandoverDate = null,
-    DateOnly? SuspendedOn = null, string? SuspendReason = null, IReadOnlyList<AssetPart>? Accessories = null)
+    DateOnly? SuspendedOn = null, string? SuspendReason = null, IReadOnlyList<AssetPart>? Accessories = null,
+    DateOnly? WarrantyUntil = null, string? WarrantyProvider = null, string? WarrantyNote = null, decimal? TaxOriginalCostCap = null, int? TaxUsefulLifeMonths = null)
 {
     public static AssetProfile Of(LongTermAsset a) => new(a.Specs, a.Origin, a.MadeYear, a.Capacity, a.HandoverNo, a.HandoverDate, a.SuspendedOn, a.SuspendReason,
-        a.AccessoriesJson is null ? [] : System.Text.Json.JsonSerializer.Deserialize<List<AssetPart>>(a.AccessoriesJson) ?? []);
+        a.AccessoriesJson is null ? [] : System.Text.Json.JsonSerializer.Deserialize<List<AssetPart>>(a.AccessoriesJson) ?? [],
+        a.WarrantyUntil, a.WarrantyProvider, a.WarrantyNote, a.TaxOriginalCostCap, a.TaxUsefulLifeMonths);
 }
 
 /// <summary>Một thẻ trong bảng xem trước khấu hao / phân bổ của kỳ. Amount = 0 thì Reason nói rõ vì sao không ghi.</summary>
 public sealed record DepreciationPreviewRow(Guid AssetId, string Code, string Name, AssetClass Class, AllocationKind? Kind, DepreciationMethod Method, AllocationFrequency Frequency,
     decimal OriginalCost, decimal ResidualValue, decimal OpeningAccumulated, decimal ScheduleBase, decimal? UnitsThisPeriod, decimal Target, decimal Booked, decimal Amount, decimal RemainingAfter,
-    string? Reason, IReadOnlyList<ExpensePart> Parts);
+    string? Reason, IReadOnlyList<ExpensePart> Parts, bool AwaitingUnits = false);
 public sealed record ExpensePart(Guid AccountId, string? Label, decimal Amount);
 /// <summary>Blocking: lý do chưa chạy được (thiếu sản lượng, chưa chạy kỳ trước…). Fingerprint gửi kèm khi chạy để từ chối nếu số đã đổi.</summary>
 public sealed record DepreciationPreview(Guid PeriodId, DateOnly PeriodStart, DateOnly PeriodEnd, IReadOnlyList<DepreciationPreviewRow> Rows, decimal Total, IReadOnlyList<string> Blocking, string Fingerprint);
@@ -47,13 +49,17 @@ public sealed record DepreciationPreview(Guid PeriodId, DateOnly PeriodStart, Da
 public sealed record AssetRegisterRow(Guid Id, string Code, string Name, AssetClass Class, AssetStatus Status, string AssetAccountCode,
     DateOnly InServiceDate, DateOnly ScheduleStartDate, int UsefulLifeMonths, decimal OriginalCost, decimal Accumulated, decimal NetBookValue, DateOnly? DisposalDate,
     DepreciationMethod Method = DepreciationMethod.StraightLine, AllocationFrequency Frequency = AllocationFrequency.Monthly, decimal? TotalUnits = null, string? UnitName = null, DateOnly? ScheduleEndDate = null,
-    AllocationKind? Kind = null, decimal? Quantity = null, string? QuantityUnit = null, string? ContractRef = null, Guid? SupplierId = null);
+    AllocationKind? Kind = null, decimal? Quantity = null, string? QuantityUnit = null, string? ContractRef = null, Guid? SupplierId = null, Guid? ParentAssetId = null, Guid? SourceRepairId = null);
 
 public sealed record AssetScheduleRow(DateOnly PeriodEnd, decimal Planned, decimal Cumulative, decimal? Booked);
 
 public sealed record AssetSourceRow(Guid JournalLineId, string VoucherNumber, DateOnly PostingDate, string AccountCode, decimal LineAmount, decimal Amount);
 
-public sealed record AssetDetail(LongTermAsset Asset, IReadOnlyList<AssetSourceRow> Sources, IReadOnlyList<DepreciationEntry> Entries, IReadOnlyList<AssetScheduleRow> Schedule, IReadOnlyList<AssetRevaluationRow> Revaluations);
+public sealed record AssetDetail(LongTermAsset Asset, IReadOnlyList<AssetSourceRow> Sources, IReadOnlyList<DepreciationEntry> Entries, IReadOnlyList<AssetScheduleRow> Schedule, IReadOnlyList<AssetRevaluationRow> Revaluations,
+    IReadOnlyList<AssetSuspension> Suspensions, IReadOnlyList<AssetChildRow> Children);
+
+/// <summary>Thẻ chi phí trả trước gắn với tài sản này: đại tu phân bổ nhiều kỳ, phí bảo hiểm.</summary>
+public sealed record AssetChildRow(Guid Id, string Code, string Name, AssetStatus Status, decimal Cost, decimal Allocated, Guid? SourceRepairId);
 
 /// <summary>Một lần đánh giá lại đã ghi sổ của thẻ.</summary>
 public sealed record AssetRevaluationRow(DateOnly Date, string VoucherNumber, decimal OldCost, decimal OldWear, decimal NewCost, decimal NewWear, DateOnly ScheduleStart, int? RemainingMonths);
@@ -235,10 +241,7 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
                            join v in db.Vouchers on e.VoucherId equals v.Id
                            where ids.Contains(l.Id) && l.CompanyId == ctx.CompanyId
                            select new { l.Id, l.AccountId, l.Side, l.Amount, v.Status, v.Number, v.SourceSystem }).AsNoTracking().ToListAsync();
-        var used = await (from s in db.AssetCostSources
-                          join a in db.LongTermAssets on s.AssetId equals a.Id
-                          where ids.Contains(s.JournalLineId) && a.Id != asset.Id && (a.Status == AssetStatus.Active || a.Status == AssetStatus.Disposed)
-                          select new { s.JournalLineId, s.Amount }).AsNoTracking().ToListAsync();
+        var used = await CapitalizedAsync(db, ids, asset.Id);
         var landed = await Hak.Application.Inventory.LandedCostService.AllocatedAsync(db, ids);   // phần đã phân bổ vào giá hàng không còn để làm nguyên giá
         foreach (var s in asset.CostSources)
         {
@@ -250,7 +253,7 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
                 throw new DomainException(ErrorCodes.AssetCostMismatch, $"Chứng từ {l.Number} là phần tăng nguyên giá do đánh giá lại thẻ khác; không dùng làm nguồn nguyên giá.");
             if (l.AccountId != asset.AssetAccountId || l.Side != Side.Debit)
                 throw new DomainException(ErrorCodes.AssetCostMismatch, $"Dòng của chứng từ {l.Number} không phải phát sinh Nợ tài khoản tài sản đã chọn.");
-            var taken = used.Where(u => u.JournalLineId == l.Id).Sum(u => u.Amount) + landed.GetValueOrDefault(l.Id);
+            var taken = used.GetValueOrDefault(l.Id) + landed.GetValueOrDefault(l.Id);
             if (taken + s.Amount > l.Amount)
                 throw new DomainException(ErrorCodes.AssetCostMismatch,
                     $"Dòng của chứng từ {l.Number}: {l.Amount.Vn(0)}, đã gán cho tài sản khác hoặc phân bổ vào giá hàng {taken.Vn(0)}, không đủ để gán thêm {s.Amount.Vn(0)}.");
@@ -285,8 +288,8 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
         if (await PendingRevaluationAsync(companyId, null, period.EndDate) is { } waiting)
             errors.Add(new(ErrorCodes.DepreciationPending, $"Chứng từ đánh giá lại {waiting} chưa ghi sổ, số khấu hao kỳ này phụ thuộc vào nó; ghi sổ hoặc hủy chứng từ đó trước."));
         // Thẻ đã đánh giá lại thì tính theo giá trị và thời gian còn lại mới; số đã ghi trước đó nằm trong hao mòn mới.
-        var revalued = await RevaluationsAsync(db, companyId);
-        assets = assets.Select(a => Stage(a, revalued[a.Id], period.EndDate)).ToList();
+        var history = await HistoryAsync(db, companyId);
+        assets = assets.Select(a => Stage(a, history[a.Id], period.EndDate)).ToList();
         if (last is null && assets.FirstOrDefault(a => a.ScheduleStartDate < period.StartDate) is { } early)
             errors.Add(new(ErrorCodes.DepreciationPending,
                 $"Tài sản {early.Code} bắt đầu khấu hao từ {early.ScheduleStartDate:dd/MM/yyyy}; lần chạy đầu tiên phải từ kỳ chứa ngày đó."));
@@ -309,18 +312,25 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
                 amount > 0 ? shares(a, amount, done) : []);
             if (a.ScheduleStartDate > period.EndDate) { rows.Add(Row(0, 0, $"Bắt đầu từ {a.ScheduleStartDate.Vn()}, sau kỳ này")); continue; }
             if (done >= a.ScheduleBase) { rows.Add(Row(a.ScheduleBase, 0, "Đã phân bổ hết, tài sản vẫn dùng")); continue; }   // hết giá trị thì không hỏi sản lượng nữa
+            // Ngừng trích trọn phần còn phải tính của kỳ: không hỏi sản lượng, số kỳ này bằng 0; sản lượng đã khai trước khi dừng vẫn tính bình thường.
+            var from = a.ScheduleStartDate > period.StartDate ? a.ScheduleStartDate : period.StartDate;
+            var pause = a.Pauses.FirstOrDefault(x => x.From <= period.EndDate && (x.Resumed is null || x.Resumed > from));
+            var stopped = pause is not null && (a.Method is DepreciationMethod.StraightLine or DepreciationMethod.DecliningBalance && a.Proration == ProrationPolicy.FullMonth
+                ? DepreciationPause.WholeMonths(a.Pauses, from, period.EndDate) > 0 : DepreciationPause.Days(a.Pauses, from, period.EndDate) == period.EndDate.DayNumber - from.DayNumber + 1);
+            string Paused() => $"Đang tạm dừng ngừng trích khấu hao từ {pause!.From.Vn()}{(pause.Resumed is { } back ? $" đến {back.AddDays(-1).Vn()}" : "")}";
+            if (a.Method == DepreciationMethod.UnitsOfProduction && unitsNow is null && stopped) { rows.Add(Row(done, 0, Paused())); continue; }
             // Theo sản lượng: chưa khai khác với đã xác nhận bằng 0.
             if (a.Method == DepreciationMethod.UnitsOfProduction && unitsNow is null)
             {
                 var text = $"Thẻ {a.Code} phân bổ theo sản lượng: chưa nhập sản lượng kỳ {period.StartDate.Vn()} (nhập 0 nếu không phát sinh).";
-                errors.Add(new(ErrorCodes.ValidationFailed, text)); rows.Add(Row(done, 0, "Chưa khai sản lượng kỳ này")); continue;
+                errors.Add(new(ErrorCodes.ValidationFailed, text)); rows.Add(Row(done, 0, "Chưa khai sản lượng kỳ này") with { AwaitingUnits = true }); continue;
             }
             var target = DepreciationCalculator.Target(a, period.EndDate, dp, units.GetValueOrDefault(a.Id));
             if (!DepreciationCalculator.IsBookingPeriod(a.AllocationFrequency, fy.StartDate, fy.EndDate, period.EndDate, target >= a.ScheduleBase))
             { rows.Add(Row(target, 0, $"Ghi {(a.AllocationFrequency == AllocationFrequency.Quarterly ? "theo quý" : "theo năm")}, chưa đến kỳ ghi (dồn {(target - done).Vn()})")); continue; }
             var amount = target - done;
             if (amount < 0) { errors.Add(new(ErrorCodes.AssetCostMismatch, $"Số khấu hao đã ghi của {a.Code} vượt kế hoạch; kiểm tra dữ liệu.")); rows.Add(Row(target, 0, "Đã ghi vượt kế hoạch")); continue; }
-            rows.Add(Row(target, amount, amount == 0 ? unitsNow == 0 ? "Sản lượng kỳ này bằng 0" : "Không phát sinh trong kỳ" : null));
+            rows.Add(Row(target, amount, amount == 0 ? stopped ? Paused() : unitsNow == 0 ? "Sản lượng kỳ này bằng 0" : "Không phát sinh trong kỳ" : pause is not null && a.Method != DepreciationMethod.UnitsOfProduction && !stopped && (a.Method == DepreciationMethod.TimeBased || a.Proration == ProrationPolicy.Daily) ? $"{Paused()}; các ngày còn lại của kỳ vẫn trích" : null));
         }
         var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
             rows.Where(r => r.Amount != 0).Select(r => new { r.AssetId, r.Amount, r.Parts }))))[..32];
@@ -390,9 +400,10 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
                 throw new DomainException(ErrorCodes.PeriodDepreciated, "Các kỳ sau đã chạy khấu hao; hủy từ kỳ gần nhất trở về trước.");
             if (await db.LongTermAssets.AnyAsync(a => a.CompanyId == ctx.CompanyId && a.Status == AssetStatus.Disposed && a.DisposalDate > run.PeriodEnd))
                 throw new DomainException(ErrorCodes.InvalidStateTransition, "Có tài sản ghi giảm sau kỳ này (số khấu hao cuối dựa trên kỳ này); hủy ghi giảm trước.");
-            var after = (await RevaluationsAsync(db, ctx.CompanyId)).SelectMany(g => g).FirstOrDefault(r => r.ScheduleStart > run.PeriodStart);
+            var after = (await HistoryAsync(db, ctx.CompanyId)).AllChanges.FirstOrDefault(r => r.ScheduleStart > run.PeriodStart);
             if (after is not null)
-                throw new DomainException(ErrorCodes.InvalidStateTransition, $"Biên bản đánh giá lại ngày {after.Date.Vn()} đã tính trên số khấu hao kỳ này; hủy hạch toán biên bản đó trước.");
+                throw new DomainException(ErrorCodes.InvalidStateTransition, after is AssetImprovement ? $"Lần nâng cấp ngày {after.Date.Vn()} đã tính trên số khấu hao kỳ này; hủy lần nâng cấp đó trước."
+                    : $"Biên bản đánh giá lại ngày {after.Date.Vn()} đã tính trên số khấu hao kỳ này; hủy hạch toán biên bản đó trước.");
             await RequireOpenPeriodAsync(ctx.CompanyId, run.PeriodEnd);
             foreach (var e in await db.DepreciationEntries.Where(e => e.RunId == run.Id && e.VoidedAt == null).ToListAsync())
                 e.VoidedAt = clock.UtcNow;
@@ -437,11 +448,12 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
             await PostableAccountAsync(ctx, residualAccountId);
             if (await PendingRevaluationAsync(ctx.CompanyId, asset.Id, DateOnly.MaxValue) is { } waiting)
                 throw new DomainException(ErrorCodes.InvalidStateTransition, $"Tài sản {asset.Code} có chứng từ đánh giá lại {waiting} chưa ghi sổ; ghi sổ hoặc hủy chứng từ đó trước.");
-            var revaluations = (await RevaluationsAsync(db, ctx.CompanyId))[asset.Id].ToList();
-            if (revaluations.Any(r => r.Date > date)) throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày ghi giảm không được trước lần đánh giá lại ngày {revaluations[^1].Date.Vn()}.");
+            var history = (await HistoryAsync(db, ctx.CompanyId))[asset.Id];
+            if (history.Changes.LastOrDefault(r => r.Date > date) is { } later)
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày ghi giảm không được trước lần {(later is AssetImprovement ? "nâng cấp" : "đánh giá lại")} ngày {later.Date.Vn()}.");
 
             var dp = await DecimalsAsync(ctx.CompanyId);
-            var plan = Stage(asset, revaluations, date);   // giá trị đang ghi sổ, sau các lần đánh giá lại
+            var plan = Stage(asset, history, date);   // giá trị đang ghi sổ, sau các lần đánh giá lại, nâng cấp
             var booked = (await BookedAsync(ctx.CompanyId, [plan])).GetValueOrDefault(asset.Id);
             var through = DepreciationCalculator.LastDay(asset, date);
             // Theo sản lượng: sản lượng từ đầu tháng đến ngày ghi giảm là số thực tế đã khai cho kỳ này. Chưa khai thì không đoán (không bỏ sót, không tính cả tháng); đã phân bổ hết thì không cần.
@@ -537,19 +549,15 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
             .OrderBy(a => a.Code).ToListAsync();
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId).ToDictionaryAsync(a => a.Id, a => a.Code);
         var entries = (await ActiveEntriesAsync(ctx.CompanyId)).ToLookup(e => e.AssetId);
-        var revalued = await RevaluationsAsync(db, ctx.CompanyId);
-        return assets.Select(a =>
-        {
-            var changes = revalued[a.Id].Where(r => r.Date <= asOf).ToList();
-            return RegisterRow(a, accounts[a.AssetAccountId], a.OriginalCost + changes.Sum(r => r.CostChange),
-                a.Status == AssetStatus.Draft ? 0 : a.OpeningAccumulated + changes.Sum(r => r.WearChange) + entries[a.Id].Where(e => PostedOn(e, a) <= asOf).Sum(e => e.Amount));
-        }).ToList();
+        var history = await HistoryAsync(db, ctx.CompanyId);
+        return assets.Select(a => RegisterRow(a, accounts[a.AssetAccountId], a.OriginalCost + history[a.Id].CostTo(asOf),
+            a.Status == AssetStatus.Draft ? 0 : a.OpeningAccumulated + history[a.Id].WearTo(asOf) + entries[a.Id].Where(e => PostedOn(e, a) <= asOf).Sum(e => e.Amount))).ToList();
     }
 
     private static AssetRegisterRow RegisterRow(LongTermAsset a, string accountCode, decimal cost, decimal accumulated)
         => new(a.Id, a.Code, a.Name, a.Class, a.Status, accountCode, a.InServiceDate, a.ScheduleStartDate, a.UsefulLifeMonths,
             cost, accumulated, cost - accumulated, a.DisposalDate, a.Method, a.AllocationFrequency, a.TotalUnits, a.UnitName, a.ScheduleEndDate,
-            a.AllocationKind, a.Quantity, a.QuantityUnit, a.ContractRef, a.SupplierId);
+            a.AllocationKind, a.Quantity, a.QuantityUnit, a.ContractRef, a.SupplierId, a.ParentAssetId, a.SourceRepairId);
 
     /// <summary>Ngày ghi sổ của một dòng khấu hao: cuối kỳ của lần chạy; dòng ghi nốt khi ghi giảm mang ngày ghi giảm (có thể sau ngày cuối còn tính khấu hao).</summary>
     internal static DateOnly PostedOn(DepreciationEntry e, LongTermAsset a) => e.IsDisposal && a.DisposalDate is { } d ? d : e.PeriodEnd;
@@ -580,12 +588,12 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
         var sourceIds = assets.SelectMany(a => a.CostSources.Select(s => s.JournalLineId)).ToList();
         var sourceDates = await db.JournalLines.AsNoTracking().Where(l => sourceIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.PostingDate);
         var entries = (await ActiveEntriesAsync(companyId)).ToLookup(e => e.AssetId);
-        var revalued = await RevaluationsAsync(db, companyId);
+        var history = await HistoryAsync(db, companyId);
         return assets.Select(a =>
         {
             if (a.DisposalDate is { } d && d <= asOf) return (a, false, 0m, 0m);
-            var cost = a.CostSources.Where(s => sourceDates[s.JournalLineId] <= asOf).Sum(s => s.Amount) + revalued[a.Id].Where(r => r.Date <= asOf).Sum(r => r.CostChange);
-            var accumulated = revalued[a.Id].Where(r => r.Date <= asOf).Sum(r => r.WearChange) + (a.ScheduleStartDate <= asOf.AddDays(1) ? a.OpeningAccumulated : 0) + entries[a.Id].Where(e => PostedOn(e, a) <= asOf).Sum(e => e.Amount);
+            var cost = a.CostSources.Where(s => sourceDates[s.JournalLineId] <= asOf).Sum(s => s.Amount) + history[a.Id].CostTo(asOf);
+            var accumulated = history[a.Id].WearTo(asOf) + (a.ScheduleStartDate <= asOf.AddDays(1) ? a.OpeningAccumulated : 0) + entries[a.Id].Where(e => PostedOn(e, a) <= asOf).Sum(e => e.Amount);
             return (a, cost != 0 || accumulated != 0, cost, accumulated);
         }).ToList();
     }
@@ -609,16 +617,22 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
         var usage = asset.Method == DepreciationMethod.UnitsOfProduction ? await UsageAsync(ctx, asset.Id) : [];
         var active = entries.Where(e => e.VoidedAt == null).ToList();
         var dp = await DecimalsAsync(ctx.CompanyId);
-        var revalued = (await RevaluationsAsync(db, ctx.CompanyId))[asset.Id].ToList();
-        // Mỗi lần đánh giá lại mở một đoạn lịch mới; đoạn cũ dừng trước ngày bắt đầu của đoạn sau.
+        var history = (await HistoryAsync(db, ctx.CompanyId))[asset.Id];
+        // Mỗi lần đánh giá lại, nâng cấp mở một đoạn lịch mới; đoạn cũ dừng trước ngày bắt đầu của đoạn sau.
         var schedule = new List<AssetScheduleRow>();
-        for (var i = 0; i <= revalued.Count; i++)
+        for (var i = 0; i <= history.Changes.Count; i++)
         {
-            var next = i < revalued.Count ? revalued[i].ScheduleStart : (DateOnly?)null;
-            schedule.AddRange(Schedule(i == 0 ? asset : asset.After(revalued[i - 1]), active, dp, usage, next));
+            var next = i < history.Changes.Count ? history.Changes[i].ScheduleStart : (DateOnly?)null;
+            schedule.AddRange(Schedule((i == 0 ? asset : asset.After(history.Changes[i - 1])).With(history.Pauses), active, dp, usage, next));
         }
+        var revalued = history.Revaluations.ToList();
         var numbers = await db.Vouchers.AsNoTracking().Where(v => revalued.Select(r => r.VoucherId).Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Number);
-        return new AssetDetail(asset, sources, entries, schedule, revalued.Select(r => new AssetRevaluationRow(r.Date, numbers[r.VoucherId], r.OldCost, r.OldWear, r.NewCost, r.NewWear, r.ScheduleStart, r.RemainingMonths)).ToList());
+        var suspensions = await db.AssetSuspensions.AsNoTracking().Where(x => x.AssetId == asset.Id).OrderBy(x => x.FromDate).ThenBy(x => x.CreatedAt).ToListAsync();
+        var children = await db.LongTermAssets.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && x.ParentAssetId == asset.Id && x.Status != AssetStatus.Cancelled).OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name, x.Status, x.OriginalCost, x.OpeningAccumulated, x.SourceRepairId }).ToListAsync();
+        var childIds = children.Select(c => c.Id).ToList();
+        var spread = (await db.DepreciationEntries.AsNoTracking().Where(e => childIds.Contains(e.AssetId) && e.VoidedAt == null).Select(e => new { e.AssetId, e.Amount }).ToListAsync()).GroupBy(e => e.AssetId).ToDictionary(g => g.Key, g => g.Sum(e => e.Amount));
+        return new AssetDetail(asset, sources, entries, schedule, revalued.Select(r => new AssetRevaluationRow(r.Date, numbers[r.VoucherId], r.OldCost, r.OldWear, r.NewCost, r.NewWear, r.ScheduleStart, r.RemainingMonths)).ToList(),
+            suspensions, children.Select(c => new AssetChildRow(c.Id, c.Code, c.Name, c.Status, c.OriginalCost, c.OpeningAccumulated + spread.GetValueOrDefault(c.Id), c.SourceRepairId)).ToList());
     }
 
     /// <summary>Monthly plan from the schedule start to the end of life, next to what has actually been booked.</summary>
@@ -640,7 +654,10 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
         }
         var monthStart = new DateOnly(a.ScheduleStartDate.Year, a.ScheduleStartDate.Month, 1);
         decimal previous = 0;
-        for (var i = 0; i <= a.ScheduleSpanMonths && previous < a.ScheduleBase && (until is null || monthStart.AddMonths(i) < until); i++)
+        // Các tháng đã dừng kéo dài lịch; đang dừng chưa biết ngày dùng lại thì lịch dừng ở tháng bắt đầu dừng.
+        var open = a.Pauses.FirstOrDefault(p => p.Resumed is null);
+        var span = a.ScheduleSpanMonths + DepreciationPause.WholeMonths(a.Pauses.Where(p => p.Resumed is not null).ToList(), a.ScheduleStartDate, a.ScheduleStartDate.AddYears(200)) + a.Pauses.Count;
+        for (var i = 0; i <= span && (open is null || monthStart.AddMonths(i) <= open.From) && previous < a.ScheduleBase && (until is null || monthStart.AddMonths(i) < until); i++)
         {
             var start = monthStart.AddMonths(i);
             var end = start.AddMonths(1).AddDays(-1);
@@ -664,13 +681,10 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
                            orderby l.PostingDate, e.VoucherNumber, l.LineNo
                            select new { l.Id, e.VoucherNumber, l.PostingDate, acc.Code, l.Description, l.Amount }).AsNoTracking().ToListAsync();
         var ids = lines.Select(l => l.Id).ToList();
-        var used = await (from s in db.AssetCostSources
-                          join a in db.LongTermAssets on s.AssetId equals a.Id
-                          where ids.Contains(s.JournalLineId) && (a.Status == AssetStatus.Active || a.Status == AssetStatus.Disposed)
-                          select new { s.JournalLineId, s.Amount }).AsNoTracking().ToListAsync();
+        var used = await CapitalizedAsync(db, ids);
         var landed = await Hak.Application.Inventory.LandedCostService.AllocatedAsync(db, ids);
         return lines.Select(l => new AssetCostCandidate(l.Id, l.VoucherNumber, l.PostingDate, l.Code, l.Description, l.Amount,
-                used.Where(u => u.JournalLineId == l.Id).Sum(u => u.Amount) + landed.GetValueOrDefault(l.Id)))
+                used.GetValueOrDefault(l.Id) + landed.GetValueOrDefault(l.Id)))
             .Where(c => c.Assigned < c.LineAmount).ToList();
     }
 
@@ -729,7 +743,9 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
             if (period.EndDate < asset.ScheduleStartDate) throw new DomainException(ErrorCodes.ValidationFailed, "Kỳ này trước ngày bắt đầu phân bổ của thẻ.");
             if (await db.DepreciationRuns.AnyAsync(r => r.CompanyId == ctx.CompanyId && r.PeriodId == periodId && r.Status == DepreciationRunStatus.Active))
                 throw new DomainException(ErrorCodes.PeriodDepreciated, $"Kỳ {period.StartDate.Vn()} đã chạy khấu hao; hủy lần chạy đó mới sửa được sản lượng.");
-            asset = Stage(asset, (await RevaluationsAsync(db, ctx.CompanyId))[assetId], period.EndDate);
+            asset = Stage(asset, (await HistoryAsync(db, ctx.CompanyId))[assetId], period.EndDate);
+            if (quantity > 0 && DepreciationPause.Days(asset.Pauses, period.StartDate, period.EndDate) == period.EndDate.DayNumber - period.StartDate.DayNumber + 1)
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Thẻ {asset.Code} ngừng trích cả kỳ này; ghi ngày dùng lại trước khi nhập sản lượng.");
             var from = asset.ScheduleStartDate;
             var others = await db.AssetUsages.Where(u => u.AssetId == assetId && u.PeriodId != periodId).Join(db.AccountingPeriods, u => u.PeriodId, p => p.Id, (u, p) => new { u.Quantity, p.EndDate }).Where(o => o.EndDate >= from).ToListAsync();
             var cumulative = others.Where(o => o.EndDate <= period.EndDate).Sum(o => o.Quantity) + quantity;
@@ -752,12 +768,12 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
         var rows = await (from u in db.AssetUsages join p in db.AccountingPeriods on u.PeriodId equals p.Id where u.AssetId == assetId orderby p.StartDate
                           select new { u.PeriodId, p.StartDate, p.EndDate, u.Quantity }).AsNoTracking().ToListAsync();
         var runs = (await db.DepreciationRuns.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId && r.Status == DepreciationRunStatus.Active).Select(r => r.PeriodId).ToListAsync()).ToHashSet();
-        var revalued = (await RevaluationsAsync(db, ctx.CompanyId))[assetId].ToList();
+        var history = (await HistoryAsync(db, ctx.CompanyId))[assetId];
         decimal cum = 0;
         return rows.Select(r =>
         {
             cum += r.Quantity;
-            var plan = Stage(asset, revalued, r.EndDate);
+            var plan = Stage(asset, history, r.EndDate);
             var made = rows.Where(x => x.EndDate >= plan.ScheduleStartDate && x.EndDate <= r.EndDate).Sum(x => x.Quantity);
             return new AssetUsageRow(r.PeriodId, r.StartDate, r.EndDate, r.Quantity, cum, plan.TotalUnits is { } t ? t - made : null, runs.Contains(r.PeriodId));
         }).ToList();
@@ -928,7 +944,7 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
         {
             var asset = await LoadAsync(ctx, assetId, tracking: true);
             if (asset.Status == AssetStatus.Cancelled) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Thẻ {asset.Code} đã hủy.");
-            var old = new { asset.AllocationKind, asset.Quantity, asset.QuantityUnit, asset.ContractRef, asset.SupplierId };
+            var old = new { asset.AllocationKind, asset.Quantity, asset.QuantityUnit, asset.ContractRef, asset.SupplierId, asset.ParentAssetId, asset.SourceRepairId };
             await ApplyAllocationInfoAsync(ctx, asset, info);
             asset.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "asset.allocation_info", "asset", asset.Id.ToString(), new { asset.Code, old, info }, asset.RowVersion);
@@ -951,13 +967,19 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
         var parts = (p.Accessories ?? []).Select(x => new AssetPart(Text(x.Name, 250, "Tên phụ tùng") ?? throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi dòng phụ tùng phải có tên."), Text(x.Unit, 30, "Đơn vị tính"), x.Quantity, x.Value)).ToList();
         if (parts.Any(x => x.Quantity <= 0 || x.Value < 0 || x.Quantity is { } q && !MoneyMath.HasAtMostDecimals(q, MoneyMath.StorageScale) || x.Value is { } v && !MoneyMath.HasAtMostDecimals(v, MoneyMath.StorageScale)))
             throw new DomainException(ErrorCodes.ValidationFailed, "Số lượng phụ tùng phải lớn hơn 0, giá trị không được âm, tối đa 4 chữ số thập phân.");
+        if (p.WarrantyUntil is null && !(string.IsNullOrWhiteSpace(p.WarrantyProvider) && string.IsNullOrWhiteSpace(p.WarrantyNote))) throw new DomainException(ErrorCodes.ValidationFailed, "Khai bảo hành thì phải có ngày hết hạn bảo hành.");
+        if (p.TaxOriginalCostCap is { } cap && (cap <= 0 || !MoneyMath.HasAtMostDecimals(cap, MoneyMath.StorageScale))) throw new DomainException(ErrorCodes.ValidationFailed, "Nguyên giá tối đa tính thuế phải lớn hơn 0.");
+        if (p.TaxUsefulLifeMonths is <= 0 or > 1200) throw new DomainException(ErrorCodes.ValidationFailed, "Số tháng khấu hao tính thuế là số nguyên từ 1 đến 1.200.");
         return await db.InTransactionAsync(async () =>
         {
             var a = await LoadAsync(ctx, assetId, tracking: true);
             if (a.Status == AssetStatus.Cancelled) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Thẻ {a.Code} đã hủy.");
+            if (a.Class != AssetClass.FixedAsset && (p.TaxOriginalCostCap is not null || p.TaxUsefulLifeMonths is not null)) throw new DomainException(ErrorCodes.ValidationFailed, "Mức khấu hao tính thuế chỉ khai cho tài sản cố định.");
             var old = AssetProfile.Of(a);
+            (a.WarrantyUntil, a.WarrantyProvider, a.WarrantyNote) = (p.WarrantyUntil, Text(p.WarrantyProvider, 250, "Đơn vị bảo hành"), Text(p.WarrantyNote, 500, "Điều kiện bảo hành"));
+            (a.TaxOriginalCostCap, a.TaxUsefulLifeMonths) = (p.TaxOriginalCostCap, p.TaxUsefulLifeMonths);
             a.Specs = Text(p.Specs, 250, "Quy cách"); a.Origin = Text(p.Origin, 100, "Nước sản xuất"); a.MadeYear = p.MadeYear; a.Capacity = Text(p.Capacity, 100, "Công suất");
-            a.HandoverNo = Text(p.HandoverNo, 50, "Số biên bản giao nhận"); a.HandoverDate = p.HandoverDate; a.SuspendedOn = p.SuspendedOn; a.SuspendReason = Text(p.SuspendReason, 250, "Lý do đình chỉ");
+            a.HandoverNo = Text(p.HandoverNo, 50, "Số biên bản giao nhận"); a.HandoverDate = p.HandoverDate; await SyncSuspensionAsync(ctx, a, p.SuspendedOn, Text(p.SuspendReason, 250, "Lý do đình chỉ"));
             a.AccessoriesJson = parts.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(parts);
             a.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "asset.profile", "asset", a.Id.ToString(), new { a.Code, old, now = AssetProfile.Of(a) }, a.RowVersion);
@@ -975,13 +997,26 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
         {
             if (info.Quantity is { } q && (q <= 0 || !MoneyMath.HasAtMostDecimals(q, MoneyMath.StorageScale))) throw new DomainException(ErrorCodes.ValidationFailed, "Số lượng CCDC phải lớn hơn 0 và tối đa 4 chữ số thập phân.");
             if (info.ContractRef is not null || info.SupplierId is not null) throw new DomainException(ErrorCodes.ValidationFailed, "Hợp đồng và nhà cung cấp dịch vụ chỉ khai cho chi phí trả trước.");
+            if (info.ParentAssetId is not null || info.SourceRepairId is not null) throw new DomainException(ErrorCodes.ValidationFailed, "Tài sản gốc và phiếu sửa chữa chỉ khai cho chi phí trả trước.");
         }
         else
         {
             if (info.Quantity is not null || info.QuantityUnit is not null) throw new DomainException(ErrorCodes.ValidationFailed, "Số lượng và đơn vị chỉ khai cho công cụ dụng cụ.");
             if (info.SupplierId is { } sid && !await db.BusinessPartners.AnyAsync(p => p.Id == sid && p.CompanyId == ctx.CompanyId)) throw new DomainException(ErrorCodes.NotFound, "Nhà cung cấp không tồn tại.");
+            if (info.SourceRepairId is { } rid)
+            {
+                var repair = await db.AssetRepairs.AsNoTracking().FirstOrDefaultAsync(r => r.Id == rid && r.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Phiếu sửa chữa không tồn tại.");
+                if (repair.Status is RepairStatus.Cancelled or RepairStatus.Rejected) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {repair.Number} đã hủy hoặc bị từ chối.");
+                if (info.ParentAssetId is null) info = info with { ParentAssetId = repair.AssetId };
+                else if (info.ParentAssetId != repair.AssetId) throw new DomainException(ErrorCodes.ValidationFailed, $"Phiếu {repair.Number} sửa chữa tài sản khác với tài sản gốc đã chọn.");
+            }
+            if (info.ParentAssetId is { } pid)
+            {
+                var parent = await db.LongTermAssets.AsNoTracking().FirstOrDefaultAsync(x => x.Id == pid && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Tài sản gốc không tồn tại.");
+                if (parent.Class != AssetClass.FixedAsset || parent.Status == AssetStatus.Cancelled) throw new DomainException(ErrorCodes.ValidationFailed, $"Tài sản gốc {parent.Code} phải là tài sản cố định chưa hủy.");
+            }
         }
-        asset.AllocationKind = info.Kind; asset.Quantity = info.Quantity; asset.SupplierId = info.SupplierId;
+        asset.AllocationKind = info.Kind; asset.Quantity = info.Quantity; asset.SupplierId = info.SupplierId; asset.ParentAssetId = info.ParentAssetId; asset.SourceRepairId = info.SourceRepairId;
         asset.QuantityUnit = string.IsNullOrWhiteSpace(info.QuantityUnit) ? null : info.QuantityUnit.Trim();
         asset.ContractRef = string.IsNullOrWhiteSpace(info.ContractRef) ? null : info.ContractRef.Trim();
     }

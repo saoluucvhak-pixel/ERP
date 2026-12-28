@@ -30,7 +30,9 @@ public static class EInvoiceXml
             new XElement("DSHHDVu", r.Lines.Select(l => new XElement("HHDVu", new XElement("STT", l.LineNo), new XElement("THHDVu", l.Name), new XElement("DVTinh", l.Unit),
                 new XElement("SLuong", N(l.Quantity)), new XElement("DGia", N(l.UnitPrice)), new XElement("STCKhau", N(l.Discount)), new XElement("ThTien", N(l.Amount)),
                 new XElement("TSuat", l.VatRate is { } v ? N(v) + "%" : "KCT"), new XElement("TThue", N(l.VatAmount))))),
-            new XElement("TToan", new XElement("TgTCThue", N(r.AmountBeforeVat)), new XElement("TgTThue", N(r.VatAmount)), new XElement("TgTTTBSo", N(r.Total)))));
+            new XElement("TToan", new XElement("TgTCThue", N(r.AmountBeforeVat)), new XElement("TgTThue", N(r.VatAmount)),
+                r.Fees is { Count: > 0 } fees ? new XElement("DSLPhi", fees.Select(f => new XElement("LPhi", new XElement("TLPhi", f.Name), new XElement("TPhi", N(f.Amount))))) : null,
+                new XElement("TgTTTBSo", N(r.Total)))));
         return doc.ToString(SaveOptions.DisableFormatting);
     }
 

@@ -48,6 +48,7 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
         foreach (var entry in ctx.ChangeTracker.Entries())
         {
             if (entry.State is EntityState.Added or EntityState.Modified) CheckDecimals(entry);
+            if (ManagementModel.Problem(ctx, entry) is { } why) throw Immutable(why);
             switch (entry.Entity)
             {
                 case JournalEntry or JournalLine or AuditLog or VoucherHistory
@@ -282,9 +283,17 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                     throw Immutable("Tệp đính kèm (ảnh sự cố, ảnh nghiệm thu) là chứng cứ: chỉ thêm, không sửa hoặc xóa.");
 
                 case Domain.Assets.LongTermAsset when entry.State == EntityState.Deleted:
-                case Domain.Assets.AssetCostSource or Domain.Assets.DepreciationEntrySplit or Domain.Assets.AssetRevaluation or Domain.Trade.ConsignmentCost or Domain.Trade.ConsignmentInvoice when entry.State is EntityState.Modified or EntityState.Deleted:
+                case Domain.Assets.AssetCostSource or Domain.Assets.DepreciationEntrySplit or Domain.Assets.AssetRevaluation or Domain.Assets.AssetImprovementSource or Domain.Trade.ConsignmentCost or Domain.Trade.ConsignmentInvoice when entry.State is EntityState.Modified or EntityState.Deleted:
                 case Domain.Assets.DepreciationRun or Domain.Assets.DepreciationEntry or Domain.Fx.FxRevaluationRun when entry.State == EntityState.Deleted:
                     throw Immutable("Thẻ tài sản, nguồn nguyên giá và số khấu hao đã ghi không được sửa hoặc xóa.");
+
+                case Domain.Assets.AssetImprovement when entry.State == EntityState.Deleted || (entry.State == EntityState.Modified && (entry.OriginalValues["VoidedAt"] is not null
+                        || entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue) && p.Metadata.Name is not ("VoidedAt" or "VoidedBy" or "VoidReason")))):
+                    throw Immutable("Lần nâng cấp tài sản đã ghi chỉ được hủy một lần kèm lý do, không sửa, không xóa.");
+
+                case Domain.Assets.AssetSuspension when entry.State == EntityState.Deleted || (entry.State == EntityState.Modified && (entry.OriginalValues["CancelledAt"] is not null
+                        || entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue) && p.Metadata.Name is not ("ResumedDate" or "CancelledAt" or "CancelledBy" or "CancelReason")))):
+                    throw Immutable("Lần tạm dừng tài sản chỉ được ghi ngày dùng lại hoặc hủy kèm lý do, không sửa, không xóa.");
 
                 case Domain.Assets.LongTermAsset a when entry.State == EntityState.Modified
                                                        && (Domain.Assets.AssetStatus)entry.OriginalValues[nameof(Domain.Assets.LongTermAsset.Status)]! != Domain.Assets.AssetStatus.Draft:
@@ -298,7 +307,11 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                             // Thông tin nhận dạng ghi trên sổ, thẻ TSCĐ (AssetService.SetProfileAsync có ghi nhật ký).
                             or nameof(Domain.Assets.LongTermAsset.Specs) or nameof(Domain.Assets.LongTermAsset.Origin) or nameof(Domain.Assets.LongTermAsset.MadeYear) or nameof(Domain.Assets.LongTermAsset.Capacity)
                             or nameof(Domain.Assets.LongTermAsset.HandoverNo) or nameof(Domain.Assets.LongTermAsset.HandoverDate) or nameof(Domain.Assets.LongTermAsset.SuspendedOn)
-                            or nameof(Domain.Assets.LongTermAsset.SuspendReason) or nameof(Domain.Assets.LongTermAsset.AccessoriesJson))))
+                            or nameof(Domain.Assets.LongTermAsset.SuspendReason) or nameof(Domain.Assets.LongTermAsset.AccessoriesJson)
+                            // Liên kết quản lý, bảo hành và mức khấu hao tính thuế: không vào phép tính khấu hao kế toán, có ghi nhật ký.
+                            or nameof(Domain.Assets.LongTermAsset.ParentAssetId) or nameof(Domain.Assets.LongTermAsset.SourceRepairId)
+                            or nameof(Domain.Assets.LongTermAsset.WarrantyUntil) or nameof(Domain.Assets.LongTermAsset.WarrantyProvider) or nameof(Domain.Assets.LongTermAsset.WarrantyNote)
+                            or nameof(Domain.Assets.LongTermAsset.TaxOriginalCostCap) or nameof(Domain.Assets.LongTermAsset.TaxUsefulLifeMonths))))
                         throw Immutable($"Tài sản {a.Code} đã ghi tăng, thông số khấu hao không được sửa.");
                     break;
 

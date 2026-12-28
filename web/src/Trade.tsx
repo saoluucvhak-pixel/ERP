@@ -4,6 +4,9 @@ import { askForm, askReversal, askText, askConfirm } from './ask'
 import { priceConfirmation, type PriceWarning } from './priceWarnings'
 import { advanceQuestion, advancesParam, type InvoiceAdvance } from './invoiceAdvances'
 import { AccountSelect, ErrorBox, Modal, PartnerSelect, FlowStrip } from './common'
+import { CostCenterSelect } from './CostCenterSelect'
+import { useCostCenters } from './costcenters'
+import { usePassThroughItems } from './feeitems'
 import { useAction, useCatalog } from './hooks'
 import { navStore } from './nav'
 import { confirmDiscard, useDraftGuard, useUnsavedWhenChanged } from './unsaved'
@@ -48,7 +51,9 @@ const PURPOSE_VI: Record<string, string> = { Return: 'trả hàng', Discount: 'g
 export function TradeView() {
   const currencies = useCurrencies()   // danh mục loại tiền của phần mềm, không viết cứng
   const { accounts, partners } = useCatalog()
+  const centers = useCostCenters()
   const [kind] = useState<'Purchase' | 'Sales'>(() => navStore.kind ?? 'Sales')   // chiều do phân hệ đang mở quyết định
+  const feeItems = usePassThroughItems(kind === 'Sales')
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [adjusted, setAdjusted] = useState<Record<string, { amount: string; vat: string }>>({})   // hóa đơn điều chỉnh đã ghi sổ điều chỉnh số liệu của hóa đơn gốc
   const [head, setHead] = useState(blankHead)
@@ -284,7 +289,7 @@ export function TradeView() {
           <label style={{ flex: 1, minWidth: 200 }}>Diễn giải<input value={head.description} onChange={e => setHead(h => ({ ...h, description: e.target.value }))} /></label>
         </div>
         <div className="scroll"><table className="grid">
-          <thead><tr><th>#</th><th>Dòng phiếu kho ({kind === 'Sales' ? 'xuất chưa lập HĐ' : 'nhập chưa có HĐ'}) / dịch vụ</th><th>Tính giá theo</th><th className="num">Số lượng</th><th>TK (dịch vụ)</th><th className="num">Đơn giá</th><th className="num" title="Chiết khấu thương mại ghi trên hóa đơn: nhập % HOẶC số tiền. Doanh thu / thuế / công nợ tính trên tiền hàng sau chiết khấu.">CK %</th><th className="num">CK (số tiền)</th><th className="num">Thuế suất %</th><th>Diễn giải</th><th /></tr></thead>
+          <thead><tr><th>#</th><th>Dòng phiếu kho ({kind === 'Sales' ? 'xuất chưa lập HĐ' : 'nhập chưa có HĐ'}) / dịch vụ</th><th>Tính giá theo</th><th className="num">Số lượng</th><th>TK (dịch vụ)</th>{centers.length > 0 && <th>Bộ phận</th>}<th className="num">Đơn giá</th><th className="num" title="Chiết khấu thương mại ghi trên hóa đơn: nhập % HOẶC số tiền. Doanh thu / thuế / công nợ tính trên tiền hàng sau chiết khấu.">CK %</th><th className="num">CK (số tiền)</th><th className="num">Thuế suất %</th><th>Diễn giải</th><th /></tr></thead>
           <tbody>{lines.map((l, i) => {
             const c = candidates.find(x => x.key === l.candidate), stock = c?.stock
             const options = candidates.filter(x => x.key === l.candidate || (!lines.some(o => o.candidate === x.key) && (override || !head.partnerId || !x.partnerId || x.partnerId === head.partnerId)))
@@ -297,7 +302,10 @@ export function TradeView() {
               <td><select aria-label="Tính giá theo" value={l.basis} disabled={!stock?.canUseBdmt} title={stock?.tracksDryness && !stock.canUseBdmt ? 'BDMT chỉ dùng khi dòng có kết quả đo đang hiệu lực và chưa lập hóa đơn phần nào' : undefined} onChange={e => upd(i, { basis: e.target.value as LineDraft['basis'], ...(e.target.value === 'Bdmt' && stock ? { qty: formatMoney(stock.quantity) } : {}) })}>
                 {stock?.canUseBdmt && <option value="Bdmt">BDMT ({formatMoney(stock.bdmt)})</option>}<option value="Quantity">Số lượng (MT/ĐVT)</option></select></td>
               <td><QtyInput className="num" aria-label="Số lượng" size={6} disabled={!!stock && (!stock.canSplit || l.basis === 'Bdmt')} title={stock && !stock.canSplit ? 'Phiếu nhập còn nháp: hóa đơn phải bao trọn dòng. Ghi sổ phiếu trước thì lập từng phần được' : undefined} value={l.qty} onChange={e => upd(i, { qty: e.target.value })} /></td>
-              <td>{(!l.candidate) && <AccountSelect accounts={accounts} value={l.accountId} onChange={v => upd(i, { accountId: v })} ariaLabel="TK" />}</td>
+              <td>{(!l.candidate) && !l.feeItemId && <AccountSelect accounts={accounts} value={l.accountId} onChange={v => upd(i, { accountId: v })} ariaLabel="TK" />}
+                {!l.candidate && kind === 'Sales' && feeItems.length > 0 && <select aria-label="Khoản thu hộ" value={l.feeItemId ?? ''} title="Phí thu hộ không vào doanh thu, không chịu thuế GTGT" onChange={e => upd(i, { feeItemId: e.target.value || undefined, ...(e.target.value ? { accountId: '', vat: '', description: l.description || feeItems.find(f => f.id === e.target.value)?.name || '' } : {}) })}>
+                  <option value="">{l.feeItemId ? '— bỏ thu hộ —' : '— không phải khoản thu hộ —'}</option>{feeItems.map(f => <option key={f.id} value={f.id}>Thu hộ: {f.code} {f.name}</option>)}</select>}</td>
+              {centers.length > 0 && <td><CostCenterSelect centers={centers} value={l.costCenterId ?? ''} onChange={v => upd(i, { costCenterId: v || undefined })} ariaLabel="Bộ phận dòng" /></td>}
               <td><PriceInput aria-label="Đơn giá" size={10} currency={head.currency} value={l.price} onChange={e => upd(i, { price: e.target.value })} /></td>
               <td><QtyInput className="num" aria-label="Chiết khấu %" size={4} value={l.discPct} placeholder="theo đơn" disabled={!!l.discAmt.trim()} onChange={e => upd(i, { discPct: e.target.value })} /></td>
               <td><MoneyInput aria-label="Chiết khấu số tiền" size={8} value={l.discAmt} disabled={!!l.discPct.trim()} onChange={e => upd(i, { discAmt: e.target.value })} /></td>

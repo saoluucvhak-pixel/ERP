@@ -18,6 +18,8 @@ import { useFilterState } from './filterstate'
 import { confirmSimilar } from './similar'
 import { explainTags } from './reporttags'
 import { useListFilter } from './serverlist'
+import { ItemSelect } from './ItemSelect'
+import { centerChoices, descendants, type CostCenter } from './taxbudget'
 
 const NATURE_VI: Record<string, string> = { None: '', Receivable: 'Phải thu', Payable: 'Phải trả' }
 const CASH_VI: Record<string, string> = { None: '', Cash: 'Tiền mặt', Bank: 'Tiền gửi', InTransit: 'Tiền đang chuyển' }
@@ -245,7 +247,7 @@ function ItemAltUnitCell({ item, busy, onSave }: { item: Item; busy: boolean; on
     {dirty && <button className="primary" disabled={busy || (!!f.trim() && parseMoney(f) == null)} onClick={() => onSave(u.trim() || null, f.trim() ? parseMoney(f) : null)}>Lưu</button>}</td>
 }
 
-interface Item { id: string; code: string; name: string; unit: string; inventoryAccountId: string | null; isService?: boolean; revenueAccountId?: string | null; expenseAccountId?: string | null; isActive: boolean; tracksDryness: boolean; requiresQc?: boolean; issueDrynessBasis?: 'WarehouseAverage' | 'DailyRate'; altUnit?: string | null; altFactor?: string | null; salePrice?: string | null; defaultVatRate?: string | null; minStock?: string | null; reorderQty?: string | null }
+interface Item { id: string; code: string; name: string; unit: string; inventoryAccountId: string | null; isService?: boolean; isPassThroughFee?: boolean; liabilityAccountId?: string | null; revenueAccountId?: string | null; expenseAccountId?: string | null; isActive: boolean; tracksDryness: boolean; requiresQc?: boolean; issueDrynessBasis?: 'WarehouseAverage' | 'DailyRate'; altUnit?: string | null; altFactor?: string | null; salePrice?: string | null; defaultVatRate?: string | null; minStock?: string | null; reorderQty?: string | null }
 const METHOD_VI: Record<string, string> = { Fifo: 'Nhập trước xuất trước', MovingAverage: 'Bình quân tức thời', MonthlyAverage: 'Bình quân cuối tháng' }
 
 const basics = (x: { name: string; unit?: string; isActive?: boolean }) => ({ name: x.name, unit: x.unit ?? null, isActive: x.isActive !== false })
@@ -262,7 +264,7 @@ function Stock() {
   const itemGroups = useGroups('Item')
   const warehouseGroups = useGroups('Warehouse')
   const [item, setItem] = useState({ groupId: '', code: '', name: '', unit: '', inventoryAccountId: '', tracksDryness: false })
-  const [svc, setSvc] = useState({ groupId: '', code: '', name: '', unit: '', revenueAccountId: '', expenseAccountId: '' })
+  const [svc, setSvc] = useState({ groupId: '', code: '', name: '', unit: '', revenueAccountId: '', expenseAccountId: '', fee: false, liabilityAccountId: '' })
   const [added, setAdded] = useState('')   // vật tư vừa thêm luôn hiện, kể cả khi đang lọc nhóm khác
   const lf = useListFilter('items', items, {
     text: i => `${i.code} ${i.name} ${i.unit} ${accounts.find(a => a.id === i.inventoryAccountId)?.code ?? ''}`, amount: i => i.salePrice || null,
@@ -319,7 +321,7 @@ function Stock() {
           selects={[...(itemGroups.options.length ? [{ key: 'group', label: 'Nhóm', options: [{ value: NO_GROUP, label: '(chưa xếp nhóm)' }, ...itemGroups.options] }] : []), ...(stockAccounts.length > 1 ? [{ key: 'account', label: 'TK kho', options: stockAccounts.map(a => ({ value: a.id, label: `${a.code} – ${a.name}` })) }] : [])]}
           chips={[{ key: 'goods', label: 'Hàng hóa, vật tư', count: items.filter(i => !i.isService).length }, { key: 'service', label: 'Dịch vụ', count: items.filter(i => i.isService).length }, { key: 'dry', label: 'Đo độ khô', count: items.filter(i => i.tracksDryness).length }, { key: 'inactive', label: 'Ngừng dùng', count: items.filter(i => !i.isActive).length }]} />
         <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>ĐVT</th><th>TK kho</th><th className="num">Giá bán</th><th className="num">Thuế GTGT %</th><th className="num" title="Tồn dưới mức này thì vật tư vào danh mục cần đặt hàng">Tồn tối thiểu</th><th className="num">SL đặt tối ưu</th><th /><th>Đơn vị quy đổi cố định</th><th>Đo độ khô (MT/BDMT)</th><th title="Cách tính BDMT tạm cho phiếu xuất chưa có chứng thư">BDMT phiếu xuất</th><th title="Phiếu nhập từ nhà cung cấp / khách trả lại chỉ ghi sổ khi có biên bản kiểm nghiệm đạt toàn bộ số lượng">Bắt buộc kiểm tra chất lượng</th><th>Nhóm</th><th /></tr></thead>
-          <tbody>{lf.shown.map(i => <tr key={i.id}><td>{i.code}</td><td>{i.name}{!i.isActive && <span className="badge">Ngừng dùng</span>}</td><td>{i.unit}</td><td>{i.isService ? <span title={`Dịch vụ — không qua kho. TK doanh thu ${accounts.find(a => a.id === i.revenueAccountId)?.code ?? 'theo vai trò'}, TK chi phí ${accounts.find(a => a.id === i.expenseAccountId)?.code ?? '—'}`}>Dịch vụ</span> : accounts.find(a => a.id === i.inventoryAccountId)?.code}</td>
+          <tbody>{lf.shown.map(i => <tr key={i.id}><td>{i.code}</td><td>{i.name}{!i.isActive && <span className="badge">Ngừng dùng</span>}</td><td>{i.unit}</td><td>{i.isPassThroughFee ? <span title={`Phí thu hộ: không vào doanh thu, không chịu thuế GTGT, ghi Có TK ${accounts.find(a => a.id === i.liabilityAccountId)?.code ?? 'theo vai trò PASSTHROUGH_FEE_PAYABLE'}`}>Phí thu hộ</span> : i.isService ? <span title={`Dịch vụ — không qua kho. TK doanh thu ${accounts.find(a => a.id === i.revenueAccountId)?.code ?? 'theo vai trò'}, TK chi phí ${accounts.find(a => a.id === i.expenseAccountId)?.code ?? '—'}`}>Dịch vụ</span> : accounts.find(a => a.id === i.inventoryAccountId)?.code}</td>
             <ItemCommercialCells item={i} busy={busy} onSave={(body) => act(() => put(`/items/${i.id}/commercial`, body), `Đã lưu thông tin thương mại ${i.code}.`)} />
             <ItemAltUnitCell key={`${i.id}-${i.altUnit}-${i.altFactor}`} item={i} busy={busy} onSave={(altUnit, altFactor) => act(() => put(`/items/${i.id}/alt-unit`, { altUnit, altFactor }), `Đã lưu đơn vị quy đổi ${i.code}.`)} />
             <td><input type="checkbox" aria-label={`Đo độ khô ${i.code}`} checked={i.tracksDryness} disabled={busy}
@@ -356,10 +358,13 @@ function Stock() {
             filter={a => a.cashKind === 'None' && a.openItemNature === 'None' && !a.requiresPartner} ariaLabel="TK doanh thu dịch vụ" /></label>
           <label>TK chi phí <AccountSelect accounts={accounts} value={svc.expenseAccountId} onChange={v => setSvc(x => ({ ...x, expenseAccountId: v }))}
             filter={a => a.cashKind === 'None' && a.openItemNature === 'None' && !a.requiresPartner} ariaLabel="TK chi phí dịch vụ" /></label>
+          <label title="Khoản thu hộ Nhà nước trên hóa đơn bán (phí bảo vệ môi trường nước thải, tiền dịch vụ môi trường rừng): không vào doanh thu, không chịu thuế GTGT"><input type="checkbox" checked={svc.fee} onChange={e => setSvc(x => ({ ...x, fee: e.target.checked }))} /> Phí thu hộ</label>
+          {svc.fee && <label>TK phải trả thu hộ <AccountSelect accounts={accounts} value={svc.liabilityAccountId} onChange={v => setSvc(x => ({ ...x, liabilityAccountId: v }))}
+            filter={a => a.cashKind === 'None' && a.openItemNature === 'None' && !a.requiresPartner} ariaLabel="TK phải trả thu hộ" /></label>}
           <button disabled={busy || !svc.code || !svc.name || !svc.unit} onClick={() => act(async () => {
             if (!await confirmSimilar('Item', svc.name)) return false
-            await post('/items/service', { groupId: svc.groupId || null, code: svc.code, name: svc.name, unit: svc.unit, revenueAccountCode: accounts.find(a => a.id === svc.revenueAccountId)?.code ?? null, expenseAccountCode: accounts.find(a => a.id === svc.expenseAccountId)?.code ?? null })
-            setAdded(svc.code); setSvc({ groupId: svc.groupId, code: '', name: '', unit: svc.groupId ? svc.unit : '', revenueAccountId: svc.groupId ? svc.revenueAccountId : '', expenseAccountId: svc.groupId ? svc.expenseAccountId : '' })
+            await post('/items/service', { groupId: svc.groupId || null, code: svc.code, name: svc.name, unit: svc.unit, revenueAccountCode: accounts.find(a => a.id === svc.revenueAccountId)?.code ?? null, expenseAccountCode: accounts.find(a => a.id === svc.expenseAccountId)?.code ?? null, isPassThroughFee: svc.fee, liabilityAccountCode: svc.fee ? accounts.find(a => a.id === svc.liabilityAccountId)?.code ?? null : null })
+            setAdded(svc.code); setSvc({ groupId: svc.groupId, code: '', name: '', unit: svc.groupId ? svc.unit : '', revenueAccountId: svc.groupId ? svc.revenueAccountId : '', expenseAccountId: svc.groupId ? svc.expenseAccountId : '', fee: false, liabilityAccountId: '' })
             if (svc.groupId) await itemGroups.reload()
           }, 'Đã thêm dịch vụ.')}>Thêm dịch vụ</button>
         </div>
@@ -368,9 +373,46 @@ function Stock() {
   )
 }
 
+/** Danh mục bộ phận (trung tâm chi phí): nhà máy, trạm bơm, chi nhánh. Không xóa: ngừng dùng thì dữ liệu cũ vẫn giữ bộ phận đã gắn. */
+function CostCenters() {
+  const [list, setList] = useState<CostCenter[]>([])
+  const [f, setF] = useState({ code: '', name: '', parentId: '' })
+  const [info, setInfo] = useState('')
+  const { busy, error, run } = useAction()
+  const load = useCallback(() => run(async () => setList(await get<CostCenter[]>('/cost-centers'))), [run])
+  useEffect(() => { load() }, [load])
+  const act = (fn: () => Promise<unknown>, msg: string) => run(async () => { await fn(); await load(); setInfo(msg) }, { exclusive: true })
+  const body = (c: CostCenter, next: Partial<{ name: string; parentId: string | null; isActive: boolean }>) => ({ code: c.code, name: c.name, parentId: c.parentId, isActive: c.isActive, ...next, rowVersion: c.rowVersion })
+  const edit = async (c: CostCenter) => {
+    const r = await askForm({ title: `Sửa bộ phận ${c.code}`, ok: 'Lưu', note: 'Mã giữ nguyên. Số liệu đã gắn bộ phận không đổi.', fields: [{ key: 'name', label: 'Tên', initial: c.name }] })
+    if (r) act(() => put(`/cost-centers/${c.id}`, body(c, { name: r.name })), `Đã sửa ${c.code}.`)
+  }
+  const move = (c: CostCenter, parentId: string) => act(() => put(`/cost-centers/${c.id}`, body(c, { parentId: parentId || null })), `Đã đổi bộ phận cấp trên của ${c.code}.`)
+  return <>
+    <ErrorBox error={error} />
+    {info && !error && <div className="msg ok">{info}</div>}
+    <section className="panel">
+      <p className="muted">Bộ phận dùng để xem kết quả, lập ngân sách theo nhà máy, trạm bơm, chi nhánh. Gắn bộ phận trên dòng chứng từ, phiếu thu chi, dòng hóa đơn (không bắt buộc); báo cáo của bộ phận cấp trên gồm cả bộ phận cấp dưới.</p>
+      <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>Thuộc bộ phận</th><th /></tr></thead>
+        <tbody>{list.map(c => <tr key={c.id}><td>{'· '.repeat(c.level)}{c.code}</td><td>{c.name}{!c.isActive && <span className="badge">Ngừng dùng</span>}</td>
+          <td><ItemSelect ariaLabel={`Bộ phận cấp trên của ${c.code}`} empty="— cấp cao nhất —" disabled={busy} value={c.parentId ?? ''} onChange={v => move(c, v)} items={centerChoices(list, c.parentId).filter(x => !descendants(list, c.id).has(x.id))} /></td>
+          <td><span style={{ display: 'flex', gap: 4 }}><button disabled={busy} aria-label={`Sửa ${c.code}`} onClick={() => edit(c)}>Sửa</button>
+            <button disabled={busy} aria-label={`${c.isActive ? 'Ngừng dùng' : 'Dùng lại'} ${c.code}`} onClick={() => act(() => put(`/cost-centers/${c.id}`, body(c, { isActive: !c.isActive })), c.isActive ? `Đã ngừng dùng ${c.code}.` : `Đã dùng lại ${c.code}.`)}>{c.isActive ? 'Ngừng dùng' : 'Dùng lại'}</button></span></td></tr>)}
+          {list.length === 0 && !busy && !error && <tr><td colSpan={4} className="muted">Chưa có bộ phận. Nhập mã, tên ở dưới rồi bấm Thêm bộ phận.</td></tr>}</tbody></table></div>
+      <div className="form-row" style={{ marginTop: 8 }}>
+        <label>Mã bộ phận <input value={f.code} maxLength={30} onChange={e => setF(x => ({ ...x, code: e.target.value.toUpperCase() }))} /></label>
+        <label>Tên bộ phận <input value={f.name} maxLength={250} onChange={e => setF(x => ({ ...x, name: e.target.value }))} /></label>
+        <label>Thuộc bộ phận <ItemSelect ariaLabel="Bộ phận cấp trên" empty="— cấp cao nhất —" value={f.parentId} onChange={v => setF(x => ({ ...x, parentId: v }))} items={centerChoices(list, f.parentId)} /></label>
+        <button disabled={busy || !f.code.trim() || !f.name.trim()} onClick={() => act(async () => { await post('/cost-centers', { code: f.code.trim(), name: f.name.trim(), parentId: f.parentId || null }); setF({ code: '', name: '', parentId: f.parentId }) }, 'Đã thêm bộ phận.')}>Thêm bộ phận</button>
+      </div>
+    </section>
+  </>
+}
+
 /** Các màn danh mục dùng chung một khung: tiêu đề rồi tới nội dung. */
 const page = (title: string, body: ReactNode) => <><div className="toolbar"><h2>{title}</h2></div>{body}</>
 export const AccountsView = () => page('Hệ thống tài khoản', <Accounts />)
 export const ItemsView = () => page('Kho, vật tư', <Stock />)
 export const CompanyBanksView = () => page('Tài khoản ngân hàng của công ty', <CompanyBanks />)
 export const ImportView = () => page('Nhập từ Excel/CSV', <ImportData />)
+export const CostCentersView = () => page('Bộ phận', <CostCenters />)

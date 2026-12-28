@@ -105,7 +105,9 @@ public sealed class ConstructionHandoverService(HakDbContext db, AccountingEngin
         var debits = (await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id where ids.Contains(e.VoucherId) && l.Side == Side.Debit select new { e.VoucherId, l.LineNo, l.Id }).AsNoTracking().ToListAsync())
             .ToDictionary(x => (x.VoucherId, x.LineNo), x => x.Id);
         var lineIds = debits.Values.ToList();
-        var cards = (await (from s in db.AssetCostSources join a in db.LongTermAssets on s.AssetId equals a.Id where lineIds.Contains(s.JournalLineId) && a.Status != AssetStatus.Cancelled select new { s.JournalLineId, a.Id, a.Code, a.Status }).AsNoTracking().ToListAsync())
+        var cards = (await (from s in db.AssetCostSources join a in db.LongTermAssets on s.AssetId equals a.Id where lineIds.Contains(s.JournalLineId) && a.Status != AssetStatus.Cancelled select new { s.JournalLineId, a.Id, a.Code, a.Status })
+                .Concat(from s in db.AssetImprovementSources join i in db.AssetImprovements on s.ImprovementId equals i.Id join a in db.LongTermAssets on i.AssetId equals a.Id   // bàn giao để nâng cấp tài sản đang dùng
+                        where lineIds.Contains(s.JournalLineId) && i.VoidedAt == null select new { s.JournalLineId, a.Id, a.Code, a.Status }).AsNoTracking().ToListAsync())
             .ToLookup(x => x.JournalLineId);
         var labels = await RegimeResolver.LabelsAsync(db, ctx.CompanyId, clock.Today());
         return list.OrderByDescending(h => h.Date).ThenByDescending(h => h.Number, StringComparer.Ordinal).Select(h =>

@@ -108,6 +108,11 @@ public static class ServiceRegistration
         services.AddScoped<Hak.Application.Rules.YearResultTransferService>();
         services.AddScoped<TaxObligationService>();
         services.AddScoped<CitService>();
+        services.AddScoped<ResourceTaxService>();
+        services.AddScoped<WithholdingTaxService>();
+        services.AddScoped<Hak.Application.Management.CostCenterService>();
+        services.AddScoped<Hak.Application.Management.BudgetService>();
+        services.AddScoped<Hak.Application.Management.DeferredScheduleService>();
         services.AddScoped<PitService>();
         services.AddScoped<TaxDossierService>();
         services.AddScoped<TaxAppendixService>();
@@ -124,6 +129,9 @@ public static class ServiceRegistration
         services.AddScoped<Hak.Application.Loans.LoanScheduleService>();
         services.AddScoped<Hak.Application.Forms.FormRecordService>();
         services.AddScoped<Hak.Application.Assets.AssetRevaluationService>();
+        services.AddScoped<Hak.Application.Assets.AssetImprovementService>();
+        services.AddScoped<Hak.Application.Assets.AssetComplianceService>();
+        services.AddScoped<Hak.Application.Assets.AssetTaxService>();
         services.AddScoped<Hak.Application.Trade.ConsignmentService>();
         services.AddScoped<Hak.Application.Payroll.PayrollService>();
         services.AddScoped<Hak.Application.Payroll.NativePayrollService>();

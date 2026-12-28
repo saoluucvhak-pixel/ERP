@@ -26,7 +26,8 @@ public sealed record TaxLedgerCompare(string TaxType, decimal ObligationRemainin
 public sealed class TaxObligationService(HakDbContext db, AuditService audit, IClock clock)
 {
     public static readonly string[] TaxTypes = ["GTGT", "TNDN", "TNCN", "Nhà thầu", "TTĐB", "Tài nguyên", "Phí BVMT", "XNK", "Khác"];
-    private static readonly Dictionary<string, string[]> LedgerRoles = new() { ["GTGT"] = ["VAT_OUTPUT"], ["TNCN"] = ["PAYROLL_PIT_PAYABLE", "DIVIDEND_PIT_PAYABLE"], ["TNDN"] = ["CIT_PAYABLE"] };
+    private static readonly Dictionary<string, string[]> LedgerRoles = new() { ["GTGT"] = ["VAT_OUTPUT"], ["TNCN"] = ["PAYROLL_PIT_PAYABLE", "DIVIDEND_PIT_PAYABLE"], ["TNDN"] = ["CIT_PAYABLE"],
+        ["Nhà thầu"] = ["FCT_VAT_PAYABLE", "FCT_CIT_PAYABLE"], ["Tài nguyên"] = ["RESOURCE_TAX_PAYABLE"], ["Phí BVMT"] = ["PASSTHROUGH_FEE_PAYABLE"] };
 
     private sealed record Loaded(TaxObligationEntry Entry, string? VoucherNumber, Guid? VoucherId, string? WhyNot) { public bool Counts => WhyNot is null; }
 
@@ -122,6 +123,39 @@ public sealed class TaxObligationService(HakDbContext db, AuditService audit, IC
                 EntryDate = DateOnly.FromDateTime(d.SubmittedAt!.Value.AddHours(7)), DossierId = d.Id, Reference = d.SubmissionReference, Note = d.Kind == TaxDossierKind.Original ? $"Tờ khai {d.FormCode}" : $"Khai bổ sung lần {d.SupplementNo} {d.FormCode}" });
             return o.Id;
         });
+    }
+
+    /// <summary>Đầu ghi chú của dòng lấy từ bảng kê, để lần khai sau chỉ ghi phần chênh với chính các dòng này, không lẫn số ấn định hay tiền chậm nộp nhập tay.</summary>
+    private const string ListingNote = "Số từ bảng kê";
+
+    /// <summary>
+    /// Ghi số phải nộp của một bảng kê (01/TAIN, 01/NTNN, 06/TNCN, phí thu hộ) vào nghĩa vụ của kỳ. Lần đầu ghi toàn bộ; khai lại sau khi số liệu đổi thì chỉ ghi phần chênh; số không đổi thì từ chối.
+    /// </summary>
+    internal async Task<Guid> DeclareAsync(SessionContext ctx, TaxObligationInput input, decimal amount, DateOnly date, string reference)
+    {
+        Require(ctx);
+        if (amount != Math.Truncate(amount)) throw new DomainException(ErrorCodes.ValidationFailed, "Số thuế phải nộp tính bằng đồng, không có số lẻ.");
+        reference = TaxText.Required(reference, "mã giao dịch hoặc số tờ khai", 200);
+        return await db.InTransactionAsync(async () =>
+        {
+            var o = await FindOrCreateAsync(ctx, input, mustBeNew: false);
+            await db.SaveChangesAsync();
+            var own = await db.TaxObligationEntries.AsNoTracking().Where(e => e.ObligationId == o.Id).ToListAsync();
+            var undone = own.Where(e => e.ReversesEntryId is not null).Select(e => e.ReversesEntryId!.Value).ToHashSet();
+            var live = own.Where(e => e.ReversesEntryId is null && !undone.Contains(e.Id) && e.Note?.StartsWith(ListingNote, StringComparison.Ordinal) == true).ToList();
+            var delta = amount - live.Sum(e => e.Amount);
+            if (delta == 0) throw new DomainException(ErrorCodes.DuplicateSource, live.Count > 0 ? "Số của kỳ này đã nằm đủ trong sổ nghĩa vụ thuế." : "Kỳ này không có số phải nộp để đưa vào sổ nghĩa vụ.");
+            var first = live.Count == 0 && delta > 0;
+            await AddAsync(ctx, o, new TaxObligationEntry { Kind = first ? TaxObligationEntryKind.Declared : TaxObligationEntryKind.Adjustment, Amount = delta, EntryDate = date, Reference = reference, Note = $"{ListingNote} {input.Code ?? input.TaxType}{(first ? "" : ", phần chênh")}" });
+            return o.Id;
+        });
+    }
+
+    /// <summary>Số phải nộp và điều chỉnh đã ghi của các nghĩa vụ có kỳ nằm trong khoảng.</summary>
+    internal async Task<decimal> DeclaredAsync(Guid companyId, string taxType, DateOnly from, DateOnly to, string exceptCode)
+    {
+        var ids = (await db.TaxObligations.AsNoTracking().Where(o => o.CompanyId == companyId && o.TaxType == taxType && o.PeriodFrom >= from && o.PeriodTo <= to && o.Code != exceptCode).Select(o => o.Id).ToListAsync()).ToHashSet();
+        return (await EntriesAsync(companyId, DateOnly.MaxValue)).Where(e => e.Counts && ids.Contains(e.Entry.ObligationId) && (e.Entry.Kind is TaxObligationEntryKind.Declared or TaxObligationEntryKind.Adjustment)).Sum(e => e.Entry.Amount);
     }
 
     private static decimal Payable(TaxDossier d)

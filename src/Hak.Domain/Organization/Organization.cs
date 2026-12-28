@@ -26,6 +26,8 @@ public sealed class Company
     public bool? VatQuarterly { get; set; }
     /// <summary>Khấu trừ khác trên bảng lương ghi Có riêng từng người, kể cả khi tài khoản không theo dõi đối tượng. Tài khoản theo dõi đối tượng thì luôn tách.</summary>
     public bool PayrollDeductionPerEmployee { get; set; }
+    /// <summary>Chứng từ làm chi phí vượt ngân sách đã duyệt: nhắc (mặc định), chặn hoặc không kiểm tra.</summary>
+    public Hak.Domain.Management.BudgetControl BudgetControl { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }

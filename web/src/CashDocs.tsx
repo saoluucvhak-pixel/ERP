@@ -4,6 +4,9 @@ import { useFresh } from './fresh'
 import { useSourceRef } from './opentarget'
 import { addOpenItems, pickItem, settleProblem, unlinkAll, type SettleLine } from './settleLines'
 import { AccountSelect, DoneMsg, ErrorBox, PartnerSelect, FlowStrip } from './common'
+import { CostCenterSelect } from './CostCenterSelect'
+import { useCostCenters } from './costcenters'
+import { confirmBudget, signedLines } from './budgetcheck'
 import { navStore } from './nav'
 import { TYPE_VI } from './labels'
 import { useAction, useCatalog } from './hooks'
@@ -20,7 +23,7 @@ import type { PasteColumn } from './pastetable'
 import { confirmDocNotDuplicate } from './suspects'
 import { PastVouchers } from './PastVouchers'
 
-interface DocLine extends SettleLine { counterAccountId: string; description: string; dueDate?: string }
+interface DocLine extends SettleLine { counterAccountId: string; description: string; dueDate?: string; costCenterId?: string }
 interface DocOpenItems { accountCode: string | null; items: OpenItem[]; otherAccounts: { accountId: string; accountCode: string; open: string }[]; pending: { journalLineId: string; type: 'voucher' | 'paymentOrder'; id: string; number: string; amount: string }[] }
 const CASH_TYPES = ['CR', 'CP', 'BR', 'BP']
 const blank = (): DocLine => ({ amount: '', counterAccountId: '', settle: '', description: '' })
@@ -29,11 +32,12 @@ const blank = (): DocLine => ({ amount: '', counterAccountId: '', settle: '', de
 /** Sửa phiếu Nháp: dựng lại form từ chứng từ đã lưu (dòng đối ứng = dòng khác TK quỹ/ngân hàng chính); lưu bằng PUT /documents. */
 function linesOf(v: Voucher): DocLine[] {
   const rest = v.lines.filter(l => l.accountId !== v.mainAccountId)
-  return (rest.length ? rest : v.lines).map(l => ({ amount: formatMoney(l.amount), counterAccountId: l.accountId, settle: l.settleJournalLineId ?? '', description: l.description ?? '', dueDate: l.dueDate ?? undefined }))
+  return (rest.length ? rest : v.lines).map(l => ({ amount: formatMoney(l.amount), counterAccountId: l.accountId, settle: l.settleJournalLineId ?? '', description: l.description ?? '', dueDate: l.dueDate ?? undefined, costCenterId: l.costCenterId ?? '' }))
 }
 
 export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | null; onDone?: () => void }) {
   const { accounts, partners } = useCatalog()
+  const centers = useCostCenters()
   // Mở từ khoản công nợ (chờ thu tiền, công nợ, chờ thanh toán): chỉ nhận đối tượng và ID khoản; số còn lại lấy từ máy chủ.
   const source = useSourceRef('openItems'), from = voucher ? undefined : source
   // Ý định từ "Thêm nhanh" (Thu / Chi): App xóa sau khi dựng xong, nên đọc trong lúc render là an toàn kể cả khi dựng hai lần.
@@ -98,9 +102,10 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
     const body = {
       documentType: type, businessEvent: event, voucherDate: voucher?.voucherDate ?? date, postingDate: date, description,
       partnerId: partnerId || null, mainAccountId: mainAccountId || null, counterpartyName: cpName.trim() || null, counterpartyUnit: cpUnit.trim() || null, attachedCount: attachedCount(attached),
-      lines: lines.map((l, i) => ({ amount: amounts[i], counterAccountId: ev.needsCounter ? l.counterAccountId || null : null, settleJournalLineId: l.settle || null, description: l.description || null, dueDate: l.dueDate ?? null })),
+      lines: lines.map((l, i) => ({ amount: amounts[i], counterAccountId: ev.needsCounter ? l.counterAccountId || null : null, settleJournalLineId: l.settle || null, description: l.description || null, dueDate: l.dueDate ?? null, costCenterId: ev.needsCounter ? l.costCenterId || null : null })),
     }
     if (!await confirmDocNotDuplicate(body, voucher?.id)) return
+    if (ev.needsCounter && !await confirmBudget(date, signedLines(lines.map((l, i) => ({ accountId: l.counterAccountId, side: outflow ? 'D' as const : 'C' as const, amount: amounts[i], costCenterId: l.costCenterId }))))) return
     if (voucher) { await put(`/documents/${voucher.id}?rowVersion=${voucher.rowVersion}`, body); onDone?.(); return }
     const v = await post<Voucher>('/documents', body)
     setCreated(v)
@@ -169,7 +174,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
           <label style={{ flex: 1, minWidth: 220 }}>Diễn giải<input value={description} onChange={e => setDescription(e.target.value)} /></label>
         </div>
         <div className="scroll"><table className="grid">
-          <thead><tr><th>#</th><th className="num">Số tiền</th>{ev.needsCounter && <th>TK đối ứng</th>}{ev.needsPartner && <th>Thanh toán cho chứng từ</th>}<th>Diễn giải</th><th /></tr></thead>
+          <thead><tr><th>#</th><th className="num">Số tiền</th>{ev.needsCounter && <th>TK đối ứng</th>}{ev.needsCounter && centers.length > 0 && <th>Bộ phận</th>}{ev.needsPartner && <th>Thanh toán cho chứng từ</th>}<th>Diễn giải</th><th /></tr></thead>
           <tbody>
             {lines.map((l, i) => (
               <tr key={i}>
@@ -177,6 +182,7 @@ export function CashDocsView({ voucher = null, onDone }: { voucher?: Voucher | n
                 <td><MoneyInput aria-label="Số tiền" value={l.amount} onChange={e => upd(i, { amount: e.target.value })} /></td>
                 {ev.needsCounter && <td><AccountSelect accounts={accounts} value={l.counterAccountId} onChange={id => upd(i, { counterAccountId: id })}
                   filter={a => (event === 'INTERNAL_TRANSFER' ? a.cashKind !== 'None' : a.cashKind === 'None')} ariaLabel="TK đối ứng" /></td>}
+                {ev.needsCounter && centers.length > 0 && <td><CostCenterSelect centers={centers} value={l.costCenterId ?? ''} onChange={id => upd(i, { costCenterId: id })} ariaLabel="Bộ phận dòng" /></td>}
                 {ev.needsPartner && <td>
                   <select value={l.settle} aria-label="Chứng từ công nợ" onChange={e => { const item = openItems.find(o => o.journalLineId === e.target.value); setLines(ls => ls.map((x, j) => (j === i ? pickItem(x, item) : x))) }}>
                     {l.settle && !openItems.some(o => o.journalLineId === l.settle) && <option value={l.settle}>{openReady ? 'Khoản không còn mở — chọn lại' : 'Đang tải khoản công nợ…'}</option>}

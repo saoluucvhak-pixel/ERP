@@ -133,8 +133,8 @@ public sealed class VoucherFormService(HakDbContext db)
                   let postedOn = e.IsDisposal && t.DisposalDate != null ? t.DisposalDate.Value : e.PeriodEnd
                   where sp.CompanyId == companyId && t.Class == kind && e.VoidedAt == null && postedOn >= @from && postedOn <= to
                   select new Split(t.Id, t.OriginalCost, t.AssetAccountId, sp.ExpenseAccountId, sp.Label, sp.Amount)).AsNoTracking().ToListAsync();
-        var revalued = await Hak.Application.Assets.AssetService.RevaluationsAsync(db, companyId);
-        return rows.Select(r => r with { Cost = r.Cost + revalued[r.AssetId].Where(x => x.Date <= to).Sum(x => x.CostChange) }).ToList();
+        var history = await Hak.Application.Assets.AssetService.HistoryAsync(db, companyId);
+        return rows.Select(r => r with { Cost = r.Cost + history[r.AssetId].CostTo(to) }).ToList();
     }
 
     private static (DateOnly From, DateOnly To) Month(DateOnly d) { var from = new DateOnly(d.Year, d.Month, 1); return (from, from.AddMonths(1).AddDays(-1)); }

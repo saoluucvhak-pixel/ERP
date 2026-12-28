@@ -6,6 +6,12 @@
 
 Chi tiết: `docs/audit/2026-12-28-data-entry-review.md`, phần giai đoạn 2.
 
+## Thuế ngành, phân bổ GTGT dùng chung, thuế nhà thầu, lịch phân bổ, bộ phận và ngân sách — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — phí thu hộ trên hóa đơn bán (không vào doanh thu, không chịu GTGT); thuế tài nguyên theo nguồn khai thác, biểu giá do đơn vị khai, tổng hợp 01/TAIN, 02/TAIN; phân bổ thuế GTGT đầu vào dùng chung theo tỷ lệ doanh thu, quyết toán cả năm; gợi ý khoản điều chỉnh B4 (chỉ gợi ý); thuế nhà thầu NET, GROSS, bảng kê 01/NTNN, 06/TNCN; lịch phân bổ doanh thu nhận trước, chi phí trả trước theo kỳ; bộ phận trên dòng chứng từ, kết quả theo bộ phận; ngân sách có luồng duyệt, so sánh thực hiện, cảnh báo hoặc chặn. Migration `Phase61TaxBudget` (SQLite và PostgreSQL) sau `Phase60AdvanceSettlements`; sáu vai trò tài khoản tùy chọn mới, không quyền mới.
+
+Chi tiết: `docs/audit/2026-12-28-tax-budget.md`.
+
 ## Tìm kiếm, bộ lọc, tính toán: đợt 1 và 2 — 28/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — hợp đồng trừ giá trị đơn sau chiết khấu, trước thuế; hạn mức tín dụng và số tạm tính phiếu nhập làm tròn như hóa đơn; ô tìm hiểu đúng `> 500tr`, `> = 5tr`, số âm, `!=`, `≥`, khoảng, chữ có dấu ü, ñ; tìm theo số tiền ở đơn hàng, chứng từ, phiếu kho; "Tải thêm" theo dòng cuối không sót, lặp dòng khi danh sách đổi; bộ lọc nhớ tách theo người dùng và công ty; bộ lọc đã lưu có điều kiện không còn thì báo; báo danh sách chạm trần 5.000, khoảng ngày ngược; ngày theo giờ máy thay vì UTC. Không migration, không quyền mới, không đổi định khoản. Đợt 3 đến 8 chưa được duyệt.
@@ -23,6 +29,12 @@ Chi tiết: `docs/audit/2026-12-28-data-entry-review.md`.
 `AWAITING_REAL_DATA_VALIDATION` — đối chiếu sao kê, lệnh chi, kiểm kê quỹ bằng ngoại tệ; khớp sao kê nhiều dòng; chuyển kho giữa các kho bình quân cuối tháng; chặn xuất hàng đang giữ; biên bản kiểm kê kho; xóa nợ ngoại tệ, sổ nợ khó đòi đã xử lý, trích lập và hoàn nhập dự phòng; chặn chia cổ tức vượt lợi nhuận; góp vốn bằng ngoại tệ, tài sản. Migration `Phase55StockControls` (SQLite và PostgreSQL), không quyền mới. Trên bản đã gộp `main` đến PR 176: 1113/1113 tích hợp trên SQLite và trên PostgreSQL 16, 218/218 domain, 435/435 giao diện, lint 0; E2E chạy trên CI.
 
 Chi tiết: `docs/audit/2026-12-27-cash-stock-allowance-controls.md`.
+
+## TSCĐ: sửa chữa theo sổ cái, bảo hiểm, bảo hành, kiểm định, tạm dừng, khấu hao thuế, phân bổ 627, giá thành — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chi phí sửa chữa theo giá xuất kho và chứng từ gắn kèm, ba hướng xử lý sau sửa chữa (chi phí, đại tu 242 gắn TSCĐ gốc, nâng cấp tăng nguyên giá); bảo hành, đơn bảo hiểm, giấy kiểm định có nhắc hạn; tạm dừng có và không ngừng trích; khấu hao tính thuế TNDN sang [B4]; chặn giá thành khi chưa khấu hao; phân bổ 627 cho nhiều đối tượng; mục đối chiếu `ASSET_REPAIRS`; danh sách TSCĐ 360 độ. Migration `Phase62AssetLifecycle` (SQLite và PostgreSQL, sau `Phase61TaxBudget`), không quyền mới. PR #180.
+
+Chi tiết: `docs/audit/2026-12-27-asset-lifecycle-insurance-costing.md`.
 
 ## Sửa bảy nghiệp vụ ghi sổ theo Thông tư 99 và 133 — 27/12/2026
 
