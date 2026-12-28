@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Hiệu năng tìm kiếm: đợt 7 — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — đo ở 10.000 và 100.000 chứng từ trên SQLite và PostgreSQL; tìm `tk:`, `kh:` lọc bớt ở CSDL trước khi so (1,2 đến 1,6 giây còn 2 đến 237 ms với tìm cụ thể); không thêm chỉ mục, không migration; tìm theo số tiền 0,7 đến 0,8 giây ở 100.000 chứng từ, muốn nhanh hơn cần cột tổng lưu sẵn (để sau, xin duyệt riêng).
+
+Chi tiết: `docs/audit/2026-12-28-perf-7.md`.
+
 ## Tìm kiếm: đợt 4, tìm nhanh toàn hệ thống — 28/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — Ctrl+K tìm cả chứng từ, hóa đơn, đối tượng, vật tư, tài khoản theo quyền xem hiện có (không tìm dữ liệu lương), mở thẳng đúng hồ sơ; số hiệu tài khoản có từ khóa và chỉ khớp từ đầu (lỗi 12); tô đậm chữ khớp; nhóm hay dùng; gợi ý khi gõ sai. Không migration, không quyền mới.
