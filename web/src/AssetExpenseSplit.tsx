@@ -7,12 +7,14 @@ import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { addMoney, formatDate, formatMoney, parseMoney } from './money'
 import { QtyInput } from './QtyInput'
+import { CostCenterSelect } from './CostCenterSelect'
+import { useCostCenters } from './costcenters'
 
-interface SplitView { expenseAccountId: string; accountCode: string; accountName: string; label: string | null; percent: string; effectiveFrom: string }
+interface SplitView { expenseAccountId: string; accountCode: string; accountName: string; label: string | null; percent: string; effectiveFrom: string; costCenterId?: string | null; costCenterCode?: string | null }
 /** Máy chủ trả lời: đặt tỷ lệ từ ngày này thì bộ nào bị thay, bộ nào đã đặt cho ngày sau còn giữ. */
 interface Plan { from: string; until: string | null; replaced: SplitView[]; kept: SplitView[] }
 interface Row { expenseAccountId: string; accountCode: string; accountName: string; label: string | null; amount: string }
-interface Draft { accountId: string; label: string; percent: string }
+interface Draft { accountId: string; label: string; percent: string; centerId: string }
 
 /** Tổng tỷ lệ bằng chuỗi/BigInt-an toàn: tính theo đơn vị 1/10000 %, không dùng float. */
 function sumPercent(rows: Draft[]): { total: bigint; bad: boolean } {
@@ -31,6 +33,7 @@ const setsText = (list: SplitView[]) => [...new Set(list.map(x => x.effectiveFro
 
 /** Chia chi phí khấu hao / phân bổ của một thẻ (ví dụ bảo hiểm, tiền thuê nhà xưởng trả trước) cho nhiều tài khoản chi phí, bộ phận. Chỉ áp dụng từ kỳ chạy sau. */
 export function ExpenseSplitEditor({ assetId, assetLabel, accounts, onClose }: { assetId: string; assetLabel: string; accounts: Account[]; onClose: () => void }) {
+  const centers = useCostCenters()
   const [rows, setRows] = useState<Draft[]>([])
   const [history, setHistory] = useState<SplitView[]>([])
   const [from, setFrom] = useState('')
@@ -43,7 +46,7 @@ export function ExpenseSplitEditor({ assetId, assetLabel, accounts, onClose }: {
     // Bộ đang có hiệu lực ở kỳ chưa chạy đầu tiên, không phải bộ đặt cho ngày xa nhất.
     const start = (await get<Plan>(`/assets/${assetId}/expense-splits/plan`)).from
     const current = s.find(x => x.effectiveFrom <= start)?.effectiveFrom
-    setRows(s.filter(x => x.effectiveFrom === current).map(x => ({ accountId: x.expenseAccountId, label: x.label ?? '', percent: formatMoney(x.percent) })))
+    setRows(s.filter(x => x.effectiveFrom === current).map(x => ({ accountId: x.expenseAccountId, label: x.label ?? '', percent: formatMoney(x.percent), centerId: x.costCenterId ?? '' })))
   }), [run, assetId])
   useEffect(() => { load() }, [load])
   const set = (i: number, p: Partial<Draft>) => setRows(rs => rs.map((r, k) => (k === i ? { ...r, ...p } : r)))
@@ -56,20 +59,21 @@ export function ExpenseSplitEditor({ assetId, assetLabel, accounts, onClose }: {
       <p className="muted">Mỗi kỳ chạy, chi phí của thẻ được ghi Nợ vào các tài khoản dưới đây theo tỷ lệ (tổng đúng 100%); phần lẻ do làm tròn dồn vào dòng có tỷ lệ lớn nhất, bằng nhau thì dòng có mã tài khoản nhỏ hơn. Không khai dòng nào thì dùng tài khoản chi phí của thẻ. Tỷ lệ mới áp dụng từ kỳ chưa chạy đầu tiên (hoặc từ đầu kỳ được chọn); các kỳ trước ngày đó giữ tỷ lệ cũ, kể cả khi hủy và chạy lại.</p>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
-      <table className="grid"><thead><tr><th>Tài khoản chi phí</th><th>Bộ phận hưởng lợi</th><th className="num">Tỷ lệ %</th><th /></tr></thead>
+      <table className="grid"><thead><tr><th>Tài khoản chi phí</th><th>Bộ phận hưởng lợi</th><th title="Dòng khấu hao, phân bổ ghi sổ mang trung tâm này để báo cáo kết quả và ngân sách theo bộ phận">Trung tâm chi phí</th><th className="num">Tỷ lệ %</th><th /></tr></thead>
         <tbody>{rows.map((r, i) => <tr key={i}>
           <td><AccountSelect accounts={accounts} value={r.accountId} onChange={v => set(i, { accountId: v })} filter={a => a.cashKind === 'None' && a.openItemNature === 'None' && !a.requiresPartner} ariaLabel={`TK chi phí dòng ${i + 1}`} /></td>
           <td><input aria-label={`Bộ phận dòng ${i + 1}`} value={r.label} onChange={e => set(i, { label: e.target.value })} /></td>
+          <td><CostCenterSelect centers={centers} value={r.centerId} onChange={v => set(i, { centerId: v })} ariaLabel={`Trung tâm chi phí dòng ${i + 1}`} /></td>
           <td><QtyInput className="num" aria-label={`Tỷ lệ dòng ${i + 1}`} inputMode="decimal" size={8} value={r.percent} onChange={e => set(i, { percent: e.target.value })} /></td>
           <td><button onClick={() => setRows(rs => rs.filter((_, k) => k !== i))}>Bỏ</button></td></tr>)}
-          {rows.length === 0 && <tr><td colSpan={4} className="muted">Chưa chia: dùng tài khoản chi phí của thẻ.</td></tr>}</tbody></table>
+          {rows.length === 0 && <tr><td colSpan={5} className="muted">Chưa chia: dùng tài khoản chi phí của thẻ.</td></tr>}</tbody></table>
       <div className="toolbar" style={{ marginTop: 8 }}>
-        <button onClick={() => setRows(rs => [...rs, { accountId: '', label: '', percent: rs.length === 0 ? '100' : '' }])}>+ Thêm dòng</button>
+        <button onClick={() => setRows(rs => [...rs, { accountId: '', label: '', percent: rs.length === 0 ? '100' : '', centerId: '' }])}>+ Thêm dòng</button>
         <span className={ok ? 'muted' : 'msg error'} style={{ padding: '2px 8px' }}>Tổng: {sumText}%{rows.length > 0 && !ok ? ' — phải đúng 100%' : ''}</span>
         <label>Áp dụng từ đầu kỳ <input type="date" aria-label="Ngày hiệu lực tỷ lệ chia" value={from} onChange={e => setFrom(e.target.value)} title="Để trống: từ kỳ chưa chạy đầu tiên" /></label>
         {history.some(h => h.effectiveFrom > '0001-01-01') && <label title="Bỏ chọn: các bộ tỷ lệ đã đặt cho ngày sau vẫn giữ"><input type="checkbox" checked={replaceLater} onChange={e => setReplaceLater(e.target.checked)} /> Thay luôn các bộ đã đặt cho ngày sau</label>}
         <button className="primary" disabled={busy || !ok || rows.some(r => !r.accountId)} onClick={() => {
-          const body = rows.map(r => ({ expenseAccountId: r.accountId, label: r.label.trim() || null, percent: parseMoney(r.percent) }))
+          const body = rows.map(r => ({ expenseAccountId: r.accountId, label: r.label.trim() || null, percent: parseMoney(r.percent), costCenterId: r.centerId || null }))
           if (body.some(b => b.percent == null)) { setError(new Error('Tỷ lệ không hợp lệ.')); return }
           const query = `?replaceLater=${replaceLater}${from ? '&from=' + from : ''}`
           run(async () => {
@@ -83,8 +87,8 @@ export function ExpenseSplitEditor({ assetId, assetLabel, accounts, onClose }: {
             await put(`/assets/${assetId}/expense-splits${query}`, body); setFrom(''); setReplaceLater(false); setInfo(rows.length ? 'Đã lưu cách chia chi phí.' : 'Đã bỏ cách chia, dùng tài khoản chi phí của thẻ.'); await load() })
         }}>Lưu</button>
       </div>
-      {new Set(history.map(h => h.effectiveFrom)).size > 1 && <table className="grid" aria-label="Lịch sử tỷ lệ chia"><thead><tr><th>Hiệu lực từ</th><th>Tài khoản</th><th>Bộ phận</th><th className="num">Tỷ lệ %</th></tr></thead>
-        <tbody>{history.map((h, i) => <tr key={i}><td>{h.effectiveFrom <= '0001-01-01' ? 'từ đầu' : formatDate(h.effectiveFrom)}</td><td>{h.accountCode} – {h.accountName}</td><td>{h.label ?? ''}</td><td className="num">{formatMoney(h.percent)}</td></tr>)}</tbody></table>}
+      {new Set(history.map(h => h.effectiveFrom)).size > 1 && <table className="grid" aria-label="Lịch sử tỷ lệ chia"><thead><tr><th>Hiệu lực từ</th><th>Tài khoản</th><th>Bộ phận</th><th>Trung tâm</th><th className="num">Tỷ lệ %</th></tr></thead>
+        <tbody>{history.map((h, i) => <tr key={i}><td>{h.effectiveFrom <= '0001-01-01' ? 'từ đầu' : formatDate(h.effectiveFrom)}</td><td>{h.accountCode} – {h.accountName}</td><td>{h.label ?? ''}</td><td>{h.costCenterCode ?? ''}</td><td className="num">{formatMoney(h.percent)}</td></tr>)}</tbody></table>}
     </section>
   )
 }

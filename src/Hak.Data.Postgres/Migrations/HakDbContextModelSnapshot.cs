@@ -687,6 +687,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
 
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_center_id");
+
                     b.Property<DateOnly>("EffectiveFrom")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("date")
@@ -708,6 +712,9 @@ namespace Hak.Data.Postgres.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_asset_expense_splits");
+
+                    b.HasIndex("CostCenterId")
+                        .HasDatabaseName("ix_asset_expense_splits_cost_center_id");
 
                     b.HasIndex("ExpenseAccountId")
                         .HasDatabaseName("ix_asset_expense_splits_expense_account_id");
@@ -14756,6 +14763,68 @@ namespace Hak.Data.Postgres.Migrations
                     b.ToTable("contract_milestones");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Trade.ContractMilestonePayment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("CancelReason")
+                        .HasColumnType("text")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<Guid?>("CancelledBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cancelled_by");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<Guid>("ContractId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contract_id");
+
+                    b.Property<bool>("Legacy")
+                        .HasColumnType("boolean")
+                        .HasColumnName("legacy");
+
+                    b.Property<Guid>("MilestoneId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("milestone_id");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<DateOnly>("PaidDate")
+                        .HasColumnType("date")
+                        .HasColumnName("paid_date");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid>("RecordedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recorded_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_contract_milestone_payments");
+
+                    b.ToTable("contract_milestone_payments");
+                });
+
             modelBuilder.Entity("Hak.Domain.Trade.DebtRecovery", b =>
                 {
                     b.Property<Guid>("Id")
@@ -16241,6 +16310,12 @@ namespace Hak.Data.Postgres.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_asset_expense_splits_long_term_assets_asset_id");
+
+                    b.HasOne("Hak.Domain.Management.CostCenter", null)
+                        .WithMany()
+                        .HasForeignKey("CostCenterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_asset_expense_splits_cost_centers_cost_center_id");
 
                     b.HasOne("Hak.Domain.Catalog.Account", null)
                         .WithMany()

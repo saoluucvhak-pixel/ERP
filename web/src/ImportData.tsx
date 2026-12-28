@@ -135,7 +135,7 @@ const KINDS: Record<string, Kind> = {
     title: 'Chứng từ (chuyển dữ liệu)', path: '/import/vouchers',
     help: 'Các dòng cùng "Mã chứng từ" là một chứng từ (phải cân Nợ/Có, cùng ngày). Mỗi chứng từ thành một chứng từ Nháp loại GJ; ' +
       'số và diễn giải gốc ghi vào diễn giải. Mã chứng từ đã nhập sẽ bị từ chối nếu nhập lại. Sau khi nhập: người lập bấm "Gửi duyệt tất cả", ' +
-      'người duyệt (khác người lập) bấm "Duyệt và ghi sổ tất cả". Cột "Loại chứng từ": để trống (chứng từ thường) hoặc CLS cho bút toán kết chuyển xác định kết quả.',
+      'người duyệt (khác người lập) bấm "Duyệt và ghi sổ tất cả". Cột "Loại chứng từ": để trống (chứng từ thường) hoặc CLS cho bút toán kết chuyển xác định kết quả. Cột "Mã bộ phận" (nếu có) gắn dòng vào trung tâm chi phí để báo cáo theo bộ phận.',
     fields: [
       { key: 'key', label: 'Mã chứng từ', aliases: ['ma chung tu', 'stt rec', 'khoa', 'key'], required: true },
       { key: 'date', label: 'Ngày', aliases: ['ngay', 'ngay ct', 'ngay chung tu', 'ngay hach toan', 'date'], required: true, date: true },
@@ -149,6 +149,7 @@ const KINDS: Record<string, Kind> = {
       { key: 'foreignAmount', label: 'Số nguyên tệ', aliases: ['so nguyen te', 'nguyen te', 'foreign amount'], numeric: true },
       { key: 'lineDescription', label: 'Diễn giải dòng', aliases: ['dien giai dong', 'ghi chu dong'] },
       { key: 'type', label: 'Loại chứng từ', aliases: ['loai chung tu', 'loai ct', 'type'] },
+      { key: 'costCenterCode', label: 'Mã bộ phận', aliases: ['ma bo phan', 'bo phan', 'ma bp', 'trung tam chi phi', 'cost center'] },
     ],
     example: [['CT001', '2026-01-05', 'PC 12', 'Chi tạm ứng', 'TU', 'NV01', '5000000', '', '', '', ''],
       ['CT001', '2026-01-05', 'PC 12', 'Chi tạm ứng', 'TM01', '', '', '5000000', '', '', '']],

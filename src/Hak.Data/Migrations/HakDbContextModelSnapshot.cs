@@ -667,6 +667,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("company_id");
 
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cost_center_id");
+
                     b.Property<DateOnly>("EffectiveFrom")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT")
@@ -687,6 +691,9 @@ namespace Hak.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_asset_expense_splits");
+
+                    b.HasIndex("CostCenterId")
+                        .HasDatabaseName("ix_asset_expense_splits_cost_center_id");
 
                     b.HasIndex("ExpenseAccountId")
                         .HasDatabaseName("ix_asset_expense_splits_expense_account_id");
@@ -14442,6 +14449,75 @@ namespace Hak.Data.Migrations
                     b.ToTable("contract_milestones");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Trade.ContractMilestonePayment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<long>("Amount")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<Guid?>("CancelledBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cancelled_by");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<Guid>("ContractId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("contract_id");
+
+                    b.Property<bool>("Legacy")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("legacy");
+
+                    b.Property<Guid>("MilestoneId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("milestone_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("note");
+
+                    b.Property<DateOnly>("PaidDate")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("paid_date");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid>("RecordedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("recorded_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_contract_milestone_payments");
+
+                    b.HasIndex("ContractId")
+                        .HasDatabaseName("ix_contract_milestone_payments_contract_id");
+
+                    b.HasIndex("MilestoneId", "PaidDate")
+                        .HasDatabaseName("ix_contract_milestone_payments_milestone_id_paid_date");
+
+                    b.ToTable("contract_milestone_payments");
+                });
+
             modelBuilder.Entity("Hak.Domain.Trade.DebtRecovery", b =>
                 {
                     b.Property<Guid>("Id")
@@ -15913,6 +15989,12 @@ namespace Hak.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_asset_expense_splits_long_term_assets_asset_id");
+
+                    b.HasOne("Hak.Domain.Management.CostCenter", null)
+                        .WithMany()
+                        .HasForeignKey("CostCenterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_asset_expense_splits_cost_centers_cost_center_id");
 
                     b.HasOne("Hak.Domain.Catalog.Account", null)
                         .WithMany()
@@ -18296,6 +18378,23 @@ namespace Hak.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_contract_milestones_contracts_contract_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Trade.ContractMilestonePayment", b =>
+                {
+                    b.HasOne("Hak.Domain.Trade.Contract", null)
+                        .WithMany()
+                        .HasForeignKey("ContractId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_contract_milestone_payments_contracts_contract_id");
+
+                    b.HasOne("Hak.Domain.Trade.ContractMilestone", null)
+                        .WithMany()
+                        .HasForeignKey("MilestoneId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_contract_milestone_payments_contract_milestones_milestone_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Trade.DebtRecovery", b =>

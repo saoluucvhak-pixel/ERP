@@ -15,7 +15,7 @@ namespace Hak.Application.Setup;
 /// </summary>
 public sealed record VoucherImportRow(int Line, string? Key, string? Date, string? Number = null, string? Description = null, string? AccountCode = null,
     string? PartnerCode = null, string? Debit = null, string? Credit = null, string? Currency = null, string? ForeignAmount = null, string? LineDescription = null,
-    string? Type = null);
+    string? Type = null, string? CostCenterCode = null);
 
 /// <summary>Nguồn của lần nhập: tên tệp, tên trang (ghi vào lô nhập để người duyệt nhận ra).</summary>
 public sealed record ImportSourceInfo(string? FileName, string? SheetName);
@@ -57,6 +57,7 @@ public sealed partial class CatalogImportService
         var notes = new List<string>();
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId).ToDictionaryAsync(a => a.Code, StringComparer.Ordinal);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Code, StringComparer.Ordinal);
+        var centers = await db.CostCenters.AsNoTracking().Where(c => c.CompanyId == ctx.CompanyId).ToDictionaryAsync(c => c.Code.ToUpperInvariant(), StringComparer.Ordinal);
         var functional = await db.Companies.Where(c => c.Id == ctx.CompanyId).Select(c => c.FunctionalCurrency).FirstAsync();
         var currencies = await db.Currencies.AsNoTracking().ToDictionaryAsync(c => c.Code, c => c.DecimalPlaces, StringComparer.Ordinal);
         var dp = currencies[functional];
@@ -111,6 +112,10 @@ public sealed partial class CatalogImportService
                 Domain.Catalog.BusinessPartner? partner = null;
                 if (partnerCode is not null && !partners.TryGetValue(partnerCode, out partner)) issues.Add(new(r.Line, "Đối tượng", $"Đối tượng {partnerCode} không tồn tại."));
                 if (acc is { RequiresPartner: true } && partnerCode is null) issues.Add(new(r.Line, "Đối tượng", $"TK {code} bắt buộc đối tượng."));
+                var centerCode = Norm(r.CostCenterCode)?.ToUpperInvariant();
+                Domain.Management.CostCenter? center = null;
+                if (centerCode is not null && !centers.TryGetValue(centerCode, out center)) issues.Add(new(r.Line, "Mã bộ phận", $"Bộ phận {centerCode} không tồn tại."));
+                else if (center is { IsActive: false }) issues.Add(new(r.Line, "Mã bộ phận", $"Bộ phận {centerCode} đã ngừng dùng."));
                 var debit = Amount(r.Debit, r.Line, "Nợ", issues);
                 var credit = Amount(r.Credit, r.Line, "Có", issues);
                 if (debit < 0 || credit < 0) issues.Add(new(r.Line, "Số tiền", "Số tiền không được âm."));
@@ -121,7 +126,7 @@ public sealed partial class CatalogImportService
                 if (issues.Count == lineBefore && acc is not null)
                 {
                     var own = Norm(r.LineDescription) ?? (Norm(r.Description) is { } lineText && lineText != text ? lineText : null);
-                    lines.Add(new VoucherLineInput(acc.Id, debit > 0 ? Side.Debit : Side.Credit, amount, partner?.Id, currency, foreign, rate, own));
+                    lines.Add(new VoucherLineInput(acc.Id, debit > 0 ? Side.Debit : Side.Credit, amount, partner?.Id, currency, foreign, rate, own, CostCenterId: center?.Id));
                 }
             }
             if (issues.Count > before) continue;

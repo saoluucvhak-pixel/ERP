@@ -6,7 +6,8 @@ namespace Hak.Api;
 public sealed record ContractDecisionRequest(bool Approve, string? Note);
 public sealed record ContractCompleteRequest(string? Note);
 public sealed record ContractAmendRequest(DateOnly Date, string Summary, decimal ValueChange, DateOnly? NewExpirationDate, IReadOnlyList<ContractLineChange>? LineChanges);
-public sealed record ContractPaymentRequest(decimal Amount, DateOnly Date);
+public sealed record ContractPaymentRequest(decimal Amount, DateOnly Date, string? Note = null);
+public sealed record ContractPaymentCancelRequest(string? Reason);
 public sealed record ContractDocumentRequest(string FileName, string FilePath, string? FileType);
 
 public static class ContractEndpoints
@@ -27,7 +28,9 @@ public static class ContractEndpoints
         api.MapPost("/{id:guid}/amend", async (HttpContext http, Guid id, ContractAmendRequest r, ContractService s) =>
             Results.Ok(new { (await s.AmendAsync(await http.SessionAsync(), id, r.Date, r.Summary, r.ValueChange, r.NewExpirationDate, r.LineChanges)).Code }));
         api.MapPost("/{id:guid}/milestones/{milestoneId:guid}/pay", async (HttpContext http, Guid id, Guid milestoneId, ContractPaymentRequest r, ContractService s) =>
-            Results.Ok(new { (await s.RecordPaymentAsync(await http.SessionAsync(), id, milestoneId, r.Amount, r.Date)).Id }));
+            Results.Ok(new { (await s.RecordPaymentAsync(await http.SessionAsync(), id, milestoneId, r.Amount, r.Date, r.Note)).Id }));
+        api.MapPost("/{id:guid}/milestone-payments/{paymentId:guid}/cancel", async (HttpContext http, Guid id, Guid paymentId, ContractPaymentCancelRequest r, ContractService s) =>
+            Results.Ok(new { (await s.CancelPaymentAsync(await http.SessionAsync(), id, paymentId, r.Reason ?? "")).Id }));
         api.MapPost("/{id:guid}/documents", async (HttpContext http, Guid id, ContractDocumentRequest r, ContractService s) =>
             Results.Ok(new { (await s.AddDocumentAsync(await http.SessionAsync(), id, r.FileName, r.FilePath, r.FileType)).Id }));
         api.MapGet("/reports/fulfilment", async (HttpContext http, InvoiceKind? kind, ContractService s) => Results.Ok(await s.FulfilmentReportAsync(await http.SessionAsync(), kind)));

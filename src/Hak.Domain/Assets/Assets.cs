@@ -392,6 +392,8 @@ public sealed class AssetExpenseSplit
     /// <summary>Tên bộ phận / đối tượng hưởng lợi (hiển thị trên diễn giải bút toán và báo cáo).</summary>
     public string? Label { get; set; }
     public decimal Percent { get; set; }
+    /// <summary>Trung tâm chi phí nhận phần này: dòng chi phí khấu hao, phân bổ ghi sổ mang bộ phận này để báo cáo theo bộ phận. Trống là không gắn bộ phận.</summary>
+    public Guid? CostCenterId { get; set; }
     /// <summary>Bộ tỷ lệ áp dụng cho các kỳ bắt đầu từ ngày này; ngày nhỏ nhất = từ đầu (dữ liệu trước khi có ngày hiệu lực).</summary>
     public DateOnly EffectiveFrom { get; set; } = DateOnly.MinValue;
 }
