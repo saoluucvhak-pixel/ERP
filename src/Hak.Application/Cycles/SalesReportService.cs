@@ -111,7 +111,7 @@ public sealed class SalesReportService(HakDbContext db, SettlementService settle
         ctx.Require(Permissions.ReportView);
         var raw = await (from l in db.CommercialInvoiceLines.AsNoTracking()
                          join i in db.CommercialInvoices.AsNoTracking() on l.InvoiceId equals i.Id
-                         where i.CompanyId == ctx.CompanyId && i.Kind == InvoiceKind.Sales && i.Status == InvoiceStatus.Posted && i.PostingDate >= fromDate && i.PostingDate <= toDate
+                         where i.CompanyId == ctx.CompanyId && i.Kind == InvoiceKind.Sales && i.Status == InvoiceStatus.Posted && i.PostingDate >= fromDate && i.PostingDate <= toDate && !l.IsPassThroughFee
                          select new { i.Id, i.PartnerId, i.PostingDate, i.Purpose, l.ItemId, l.StockQuantity, l.BasisQuantity, l.FunctionalAmount, l.AdvanceDifference, l.VatAmount, l.StockDocumentId, l.StockLineNo }).ToListAsync();
         var CostOf = await CostLookupAsync(db, ctx.CompanyId, raw.Where(r => r.StockDocumentId != null).Select(r => r.StockDocumentId!.Value).Distinct().ToList());
         var items = await db.Items.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId).ToDictionaryAsync(x => x.Id);

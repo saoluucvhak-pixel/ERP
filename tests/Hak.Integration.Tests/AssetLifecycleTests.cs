@@ -14,7 +14,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Integration.Tests;
 
 /// <summary>
-/// Đợt TSCĐ 27/12/2026 (Phase61AssetLifecycle): chi phí sửa chữa theo sổ kho và chứng từ gắn kèm, đối chiếu phiếu sửa chữa, bảo hành, bảo hiểm, kiểm định,
+/// Đợt TSCĐ 27/12/2026 (Phase62AssetLifecycle): chi phí sửa chữa theo sổ kho và chứng từ gắn kèm, đối chiếu phiếu sửa chữa, bảo hành, bảo hiểm, kiểm định,
 /// tạm dừng có và không ngừng trích, nâng cấp tăng nguyên giá, thẻ đại tu 242 của TSCĐ gốc, khấu hao tính thuế TNDN.
 /// </summary>
 public class AssetLifecycleTests

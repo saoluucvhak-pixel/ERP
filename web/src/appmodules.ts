@@ -85,12 +85,12 @@ export const MODULES: AppModule[] = [
     catalogs: [{ label: 'Định mức, tổ xưởng', screen: 'production' }, { label: 'Vật tư', screen: 'items' }, CAT_SETUP],
   },
   {
-    key: 'assets', label: 'Tài sản, CCDC', icon: '🏗️', screens: ['assets', 'tools', 'prepaid', 'depreciation', 'assetcycle', 'assetcare', 'assetforms'],
-    // Hàng tab phải nằm trên một dòng ở 1366 px: bảo hiểm, kiểm định và đánh giá lại gom vào nút nhóm.
-    groups: [{ label: 'Nghiệp vụ khác', screens: ['assetcare', 'assetforms'] }], title: 'TÀI SẢN CỐ ĐỊNH, CÔNG CỤ DỤNG CỤ, CHI PHÍ TRẢ TRƯỚC',
+    key: 'assets', label: 'Tài sản, CCDC', icon: '🏗️', screens: ['assets', 'tools', 'prepaid', 'depreciation', 'deferred', 'assetcycle', 'assetcare', 'assetforms'],
+    // Hàng tab phải nằm trên một dòng ở 1366 px: lịch phân bổ, bảo hiểm, kiểm định và đánh giá lại gom vào nút nhóm.
+    groups: [{ label: 'Nghiệp vụ khác', screens: ['deferred', 'assetcare', 'assetforms'] }], title: 'TÀI SẢN CỐ ĐỊNH, CÔNG CỤ DỤNG CỤ, CHI PHÍ TRẢ TRƯỚC',
     flow: [
       { label: 'Đề nghị mua sắm', icon: '📝', screen: 'assetcycle' }, { label: 'Tài sản cố định', icon: '🏗️', screen: 'assets' }, { label: 'Công cụ dụng cụ', icon: '🧰', screen: 'tools' }, { label: 'Chi phí trả trước', icon: '🗓️', screen: 'prepaid' },
-      { label: 'Khấu hao, phân bổ', icon: '🧮', screen: 'depreciation' }, { label: 'Bàn giao, bảo trì, kiểm kê', icon: '✅', screen: 'assetcycle' }, { label: 'Bảo hiểm, kiểm định', icon: '🛡️', screen: 'assetcare' }, { label: 'Đánh giá lại TSCĐ', icon: '⚖️', screen: 'assetforms' },
+      { label: 'Khấu hao, phân bổ', icon: '🧮', screen: 'depreciation' }, { label: 'Lịch phân bổ doanh thu, chi phí theo kỳ', icon: '🗓️', screen: 'deferred' }, { label: 'Bàn giao, bảo trì, kiểm kê', icon: '✅', screen: 'assetcycle' }, { label: 'Bảo hiểm, kiểm định', icon: '🛡️', screen: 'assetcare' }, { label: 'Đánh giá lại TSCĐ', icon: '⚖️', screen: 'assetforms' },
     ],
     reports: [{ label: 'Sổ tài sản cố định', screen: 'assets' }, { label: 'Sổ công cụ dụng cụ', screen: 'tools' }, { label: 'Sổ chi phí trả trước', screen: 'prepaid' },
       { label: 'Chi phí khấu hao, phân bổ theo bộ phận', screen: 'depreciation' }, { label: 'Khấu hao tính thuế TNDN', screen: 'depreciation' }, { label: 'Đối chiếu thẻ và sổ cái', screen: 'depreciation' }],
@@ -106,20 +106,21 @@ export const MODULES: AppModule[] = [
     catalogs: [{ label: 'Nhân viên', screen: 'catalog' }, CAT_SETUP],
   },
   {
-    key: 'tax', label: 'Thuế', icon: '🧮', screens: ['vat', 'tax'], title: 'NGHIỆP VỤ THUẾ',
-    flow: [{ label: 'Hóa đơn đầu vào, đầu ra', icon: '📄', screen: 'vat' }, { label: 'Bảng kê', icon: '📋', screen: 'vat' }, { label: 'Hồ sơ khai thuế', icon: '🧾', screen: 'tax' }, { label: 'Sổ nghĩa vụ thuế', icon: '📒', screen: 'tax', tab: 'ledger' }],
-    reports: [{ label: 'Bảng kê hóa đơn mua vào, bán ra', screen: 'vat' }, { label: 'Đối chiếu hóa đơn, sổ và tờ khai GTGT', screen: 'vat' }, { label: 'Hồ sơ khai thuế GTGT, TNDN, TNCN', screen: 'tax' }],
+    key: 'tax', label: 'Thuế', icon: '🧮', screens: ['vat', 'tax', 'resourcetax', 'withholding'], title: 'NGHIỆP VỤ THUẾ',
+    flow: [{ label: 'Hóa đơn đầu vào, đầu ra', icon: '📄', screen: 'vat' }, { label: 'Bảng kê', icon: '📋', screen: 'vat' }, { label: 'Hồ sơ khai thuế', icon: '🧾', screen: 'tax' }, { label: 'Thuế tài nguyên, phí thu hộ', icon: '💧', screen: 'resourcetax' }, { label: 'Thuế nhà thầu, TNCN đầu tư vốn', icon: '🌐', screen: 'withholding' }, { label: 'Sổ nghĩa vụ thuế', icon: '📒', screen: 'tax', tab: 'ledger' }],
+    reports: [{ label: 'Bảng kê hóa đơn mua vào, bán ra', screen: 'vat' }, { label: 'Đối chiếu hóa đơn, sổ và tờ khai GTGT', screen: 'vat' }, { label: 'Hồ sơ khai thuế GTGT, TNDN, TNCN', screen: 'tax' }, { label: 'Tổng hợp tờ khai 01/TAIN, 02/TAIN, phí thu hộ', screen: 'resourcetax' }, { label: 'Bảng kê 01/NTNN, 06/TNCN', screen: 'withholding' }],
     catalogs: [CAT_SETUP],
   },
   {
     key: 'ledger', label: 'Tổng hợp & Tài chính', icon: '📚', title: 'KẾ TOÁN TỔNG HỢP, TÀI CHÍNH',
-    screens: ['vouchers', 'journal', 'specialjournals', 'mainledger', 'ledger', 'detailforms', 'tb', 'loans', 'equity', 'fx', 'allowances', 'reconciliation', 'periods', 'reports', 'analysis'],
-    groups: [{ label: 'Sổ kế toán', screens: ['journal', 'specialjournals', 'mainledger', 'ledger', 'detailforms'] }, { label: 'Vốn, ngoại tệ, dự phòng', screens: ['loans', 'equity', 'fx', 'allowances'] }, { label: 'Báo cáo, phân tích', screens: ['reports', 'analysis'] }],
+    screens: ['vouchers', 'journal', 'specialjournals', 'mainledger', 'ledger', 'detailforms', 'tb', 'loans', 'equity', 'fx', 'allowances', 'reconciliation', 'periods', 'reports', 'analysis', 'costpnl', 'budgets'],
+    groups: [{ label: 'Sổ kế toán', screens: ['journal', 'specialjournals', 'mainledger', 'ledger', 'detailforms'] }, { label: 'Vốn, ngoại tệ, dự phòng', screens: ['loans', 'equity', 'fx', 'allowances'] }, { label: 'Báo cáo, phân tích', screens: ['reports', 'analysis', 'costpnl', 'budgets'] }],
     flow: [
       { label: 'Chứng từ kế toán', icon: '🗂️', screen: 'vouchers', lane: LANES.books }, { label: 'Sổ Nhật ký chung', icon: '📒', screen: 'journal', lane: LANES.books }, { label: 'Sổ nhật ký đặc biệt', icon: '📓', screen: 'specialjournals', lane: LANES.books },
       { label: 'Sổ Cái', icon: '📘', screen: 'mainledger', lane: LANES.books }, { label: 'Sổ chi tiết', icon: '📚', screen: 'ledger', lane: LANES.books }, { label: 'Sổ chi tiết theo mẫu', icon: '📑', screen: 'detailforms', lane: LANES.books }, { label: 'Cân đối phát sinh', icon: '⚖️', screen: 'tb', lane: LANES.books },
       { label: 'Vay, lịch trả nợ', icon: '🏷️', screen: 'loans', lane: LANES.funding }, { label: 'Vốn góp, cổ tức', icon: '🏛️', screen: 'equity', lane: LANES.funding }, { label: 'Thu, chi ngoại tệ, đánh giá lại', icon: '💱', screen: 'fx', lane: LANES.funding },
       { label: 'Trích lập dự phòng', icon: '🛡️', screen: 'allowances', lane: LANES.closing }, { label: 'Đối chiếu dữ liệu', icon: '🔎', screen: 'reconciliation', lane: LANES.closing }, { label: 'Kết chuyển, khóa kỳ', icon: '🔒', screen: 'periods', lane: LANES.closing }, { label: 'Báo cáo tài chính', icon: '📊', screen: 'reports', lane: LANES.closing }, { label: 'Phân tích tài chính', icon: '📈', screen: 'analysis', lane: LANES.closing },
+      { label: 'Kết quả theo bộ phận', icon: '🏭', screen: 'costpnl', lane: LANES.closing }, { label: 'Ngân sách, thực hiện so với ngân sách', icon: '🎯', screen: 'budgets', lane: LANES.closing },
     ],
     reports: [{ label: 'Biên bản đối chiếu dữ liệu các phân hệ', screen: 'reconciliation' }, { label: 'Sổ Nhật ký chung', screen: 'journal' }, { label: 'Sổ Cái', screen: 'mainledger' }, { label: 'Sổ chi tiết tài khoản, sổ quỹ', screen: 'ledger' }, { label: 'Sổ chi tiết theo mẫu', screen: 'detailforms' }, { label: 'Bảng cân đối phát sinh', screen: 'tb' }, { label: 'Báo cáo theo mẫu (Bảng cân đối, kết quả kinh doanh, lưu chuyển tiền tệ)', screen: 'reports' }, { label: 'Các chỉ số phân tích tài chính cơ bản', screen: 'analysis' }, { label: 'Bảng kê khế ước vay và lịch trả nợ', screen: 'loans' }],
     catalogs: [{ label: 'Hệ thống tài khoản', screen: 'accounts' }, CAT_SETUP],
@@ -131,8 +132,8 @@ export const MODULES: AppModule[] = [
     reports: [{ label: 'Báo cáo theo mẫu (để in, chốt, nộp)', screen: 'reports' }], catalogs: [],
   },
   {
-    key: 'catalogs', label: 'Danh mục', icon: '🗃️', screens: ['accounts', 'catalog', 'items', 'companybanks', 'groups', 'import'], title: 'DANH MỤC',
-    flow: [{ label: 'Hệ thống tài khoản', icon: '📒', screen: 'accounts' }, { label: 'Khách hàng, nhà cung cấp, nhân viên', icon: '👤', screen: 'catalog' }, { label: 'Kho, vật tư, dịch vụ', icon: '🏬', screen: 'items' }, { label: 'Tài khoản ngân hàng', icon: '🏦', screen: 'companybanks' }, { label: 'Nhóm danh mục', icon: '🗂️', screen: 'groups' }, { label: 'Nhập từ Excel/CSV', icon: '📥', screen: 'import' }],
+    key: 'catalogs', label: 'Danh mục', icon: '🗃️', screens: ['accounts', 'catalog', 'items', 'companybanks', 'costcenters', 'groups', 'import'], title: 'DANH MỤC',
+    flow: [{ label: 'Hệ thống tài khoản', icon: '📒', screen: 'accounts' }, { label: 'Khách hàng, nhà cung cấp, nhân viên', icon: '👤', screen: 'catalog' }, { label: 'Kho, vật tư, dịch vụ', icon: '🏬', screen: 'items' }, { label: 'Tài khoản ngân hàng', icon: '🏦', screen: 'companybanks' }, { label: 'Bộ phận, trung tâm chi phí', icon: '🏭', screen: 'costcenters' }, { label: 'Nhóm danh mục', icon: '🗂️', screen: 'groups' }, { label: 'Nhập từ Excel/CSV', icon: '📥', screen: 'import' }],
     reports: [{ label: 'Báo cáo theo nhóm danh mục', screen: 'groups' }],
     catalogs: [],
   },

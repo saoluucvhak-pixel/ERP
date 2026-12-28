@@ -1,6 +1,6 @@
 # Nâng cấp TSCĐ: sửa chữa theo sổ cái, bảo hiểm, bảo hành, kiểm định, tạm dừng, khấu hao thuế, phân bổ 627, giá thành — 27/12/2026
 
-Trạng thái: `AWAITING_REAL_DATA_VALIDATION`. Nhánh `claude/project-thread-tzxqab`, PR #180. Migration `Phase61AssetLifecycle` cho SQLite và PostgreSQL, sinh lại sau `Phase60AdvanceSettlements` (PR 176). Không thêm quyền mới.
+Trạng thái: `AWAITING_REAL_DATA_VALIDATION`. Nhánh `claude/project-thread-tzxqab`, PR #180. Migration `Phase62AssetLifecycle` cho SQLite và PostgreSQL, sinh lại sau `Phase61TaxBudget` (PR 181), tức sau cả `Phase60AdvanceSettlements` (PR 176) và `Phase55StockControls` (PR 179). Không thêm quyền mới.
 
 Báo cáo này chỉ ghi điều đã chạy thật. Số kết quả kiểm thử ở mục 5.
 
@@ -28,6 +28,7 @@ Báo cáo này chỉ ghi điều đã chạy thật. Số kết quả kiểm th�
 4. **Chi phí sửa chữa:** bỏ gắn một dòng trên hộp thoại rồi gắn lại ngay trước khi lưu thì trước đây dòng không hiện lại (máy chủ coi phần phiếu đang giữ là đã gán). Danh sách chứng từ nay trả thêm `Held` là phần phiếu đang giữ; màn trừ phần này khi dòng vừa bỏ gắn.
 5. **Nâng cấp thẻ theo thời gian (`TimeBased`):** ô "Số tháng sử dụng còn lại" bị ẩn trong khi máy chủ nhận số này để tính ngày kết thúc mới. Nay hiện cho mọi phương pháp. Câu hướng dẫn trên hộp thoại sửa thành "tính từ kỳ ghi ở bảng xem trước (kỳ đầu tiên chưa chạy khấu hao)", đúng với cách máy chủ đang tính.
 6. **Trang báo sự cố trên điện thoại** hiện cảnh báo còn hạn bảo hành, như màn bảo trì trên máy tính.
+7. **Hòa main sau PR 183, 179, 182, 181.** PR 181 (thuế, ngân sách) vào main trước nên giữ `Phase61`; migration của nhánh này đổi thành `Phase62AssetLifecycle`, sinh lại trên nền main có `Phase55StockControls` và `Phase61TaxBudget` cho cả hai provider, chép lại phần viết tay. Xung đột chữ chỉ ở tài liệu, `ci.yml` (hai bên cùng nới 60 phút), `screenaccess.ts`, `AssetMaintenance.tsx`, `appmodules.ts` (giữ màn của cả hai bên; nhóm "Nghiệp vụ khác" của Tài sản gồm lịch phân bổ, bảo hiểm kiểm định, đánh giá lại). `AccountingEngine.cs` tự hòa; phần của nhánh này (chặn đảo nguồn nâng cấp) không đổi. Test hạ về migration ngay trước rồi nâng lại nay tìm theo hậu tố `AssetLifecycle`, không cố định số thứ tự.
 
 Đã soát lại, không phải sửa: `AssetBooks.tsx` lưu thông tin thẻ gửi đủ bảo hành và mức thuế; phiếu đóng theo hướng đại tu hoặc nâng cấp hiện nút lập thẻ 242 hoặc ghi tăng nguyên giá; dòng `ASSET_REPAIRS` mở đúng phiếu (`assetcycle`, `assetRepair`).
 

@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Hak.Data.Postgres.Migrations
 {
     /// <inheritdoc />
-    public partial class Phase61AssetLifecycle : Migration
+    public partial class Phase62AssetLifecycle : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)

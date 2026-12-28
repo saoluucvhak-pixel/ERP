@@ -19,14 +19,18 @@ public sealed record EInvoiceInput(TaxDirection Direction, string SellerTaxCode,
     decimal AmountBeforeVat, decimal VatAmount, decimal TotalPayment, EInvoiceStatus Status, IReadOnlyList<EInvoiceRateInput> Rates,
     string? BuyerTaxCode = null, string? BuyerName = null, string? Currency = null, decimal? ExchangeRate = null,
     string? RelatedSeries = null, string? RelatedNumber = null, string? LookupCode = null,
-    EInvoiceAmountConvention AmountConvention = EInvoiceAmountConvention.Signed, EInvoiceAdjustNature AdjustmentNature = EInvoiceAdjustNature.None);
+    EInvoiceAmountConvention AmountConvention = EInvoiceAmountConvention.Signed, EInvoiceAdjustNature AdjustmentNature = EInvoiceAdjustNature.None,
+    /// <summary>Phí thu hộ ghi riêng trên hóa đơn, nằm trong tổng thanh toán nhưng không nằm trong tiền hàng trước thuế.</summary>
+    decimal FeeAmount = 0);
 
 public sealed record EInvoiceImportResult(Guid BatchId, int Imported, int Duplicates, int StatusChanges, IReadOnlyList<string> Rejected);
 
 /// <summary>One invoice as recorded in the books (source 2), signed: returns/discounts are negative.</summary>
 public sealed record LedgerVatInvoice(Guid InvoiceId, string Number, TaxDirection Direction, string? CounterpartyTaxCode, string CounterpartyName,
     string Series, string InvoiceNo, DateOnly InvoiceDate, DateOnly PostingDate, InvoicePurpose Purpose,
-    decimal AmountBeforeVat, decimal VatAmount, IReadOnlyDictionary<string, (decimal Amount, decimal Vat)> ByRate, DateOnly? ReceivedDate = null)
+    decimal AmountBeforeVat, decimal VatAmount, IReadOnlyDictionary<string, (decimal Amount, decimal Vat)> ByRate, DateOnly? ReceivedDate = null,
+    /// <summary>Phí thu hộ trên hóa đơn bán: không nằm trong <see cref="AmountBeforeVat"/> và <see cref="ByRate"/>.</summary>
+    decimal PassThroughFee = 0)
 {
     /// <summary>Hóa đơn mua vào kê trên bảng kê hoàn ứng (không phải hóa đơn mua hàng): mã khoản tạm ứng, để mở đúng nơi xử lý.</summary>
     public Guid? AdvanceId { get; init; }
@@ -100,7 +104,7 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
                 var key = $"{x.Direction}/{x.SellerTaxCode}/{x.Series}/{x.Number}";
                 string? problem = null;
                 if (string.IsNullOrWhiteSpace(x.Series) || string.IsNullOrWhiteSpace(x.Number) || string.IsNullOrWhiteSpace(x.SellerTaxCode)) problem = "thiếu MST người bán, ký hiệu hoặc số";
-                else if (x.AmountBeforeVat + x.VatAmount != x.TotalPayment) problem = "tiền hàng + thuế ≠ tổng thanh toán";
+                else if (x.AmountBeforeVat + x.VatAmount + x.FeeAmount != x.TotalPayment) problem = "tiền hàng + thuế + phí thu hộ ≠ tổng thanh toán";
                 else if (x.Rates.Count > 0 && (x.Rates.Sum(r => r.AmountBeforeVat) != x.AmountBeforeVat || x.Rates.Sum(r => r.VatAmount) != x.VatAmount)) problem = "chi tiết theo thuế suất không khớp tổng";
                 else if (x.Direction == TaxDirection.Output && Norm(x.SellerTaxCode) != own) problem = "hóa đơn đầu ra nhưng người bán không phải công ty";
                 else if (x.Direction == TaxDirection.Input && x.BuyerTaxCode is { } b && Norm(b) != own) problem = "hóa đơn đầu vào nhưng người mua không phải công ty";
@@ -134,7 +138,7 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
                     Id = Ids.New(), CompanyId = ctx.CompanyId, Direction = x.Direction, SellerTaxCode = seller, SellerName = x.SellerName, BuyerTaxCode = x.BuyerTaxCode is null ? null : Norm(x.BuyerTaxCode),
                     BuyerName = x.BuyerName, Series = x.Series.Trim(), Number = x.Number.Trim(), IssueDate = x.IssueDate, Currency = x.Currency, ExchangeRate = x.ExchangeRate,
                     AmountConvention = x.AmountConvention, AdjustmentNature = x.AdjustmentNature,
-                    AmountBeforeVat = x.AmountBeforeVat, VatAmount = x.VatAmount, TotalPayment = x.TotalPayment, Status = x.Status, RelatedSeries = x.RelatedSeries,
+                    AmountBeforeVat = x.AmountBeforeVat, VatAmount = x.VatAmount, TotalPayment = x.TotalPayment, FeeAmount = x.FeeAmount, Status = x.Status, RelatedSeries = x.RelatedSeries,
                     RelatedNumber = x.RelatedNumber, LookupCode = x.LookupCode, ImportBatchId = batch.Id, ImportedAt = clock.UtcNow, ImportedBy = ctx.UserId,
                 };
                 rec.RateLines = (x.Rates.Count > 0 ? x.Rates : [new EInvoiceRateInput(null, x.AmountBeforeVat, x.VatAmount)])
@@ -452,12 +456,13 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
         var result = rows.Select(r =>
         {
             var sign = r.i.Purpose is InvoicePurpose.Return or InvoicePurpose.Discount ? -1 : 1;
-            var ls = lines[r.i.Id].ToList();
+            var fee = lines[r.i.Id].Where(l => l.IsPassThroughFee).Sum(l => l.FunctionalAmount);
+            var ls = lines[r.i.Id].Where(l => !l.IsPassThroughFee).ToList();   // phí thu hộ không phải doanh thu tính thuế GTGT
             var byRate = ls.GroupBy(l => l.VatRate is { } v ? v.ToString("0.####") : "KCT")
                 .ToDictionary(g => g.Key, g => (sign * g.Sum(x => x.FunctionalAmount), sign * g.Sum(x => x.VatAmount)));
             return new LedgerVatInvoice(r.i.Id, r.i.Number, r.i.Kind == InvoiceKind.Purchase ? TaxDirection.Input : TaxDirection.Output,
                 r.TaxCode is null ? null : Norm(r.TaxCode), r.Name, r.i.InvoiceSeries, r.i.InvoiceNo, r.i.InvoiceDate, r.i.PostingDate, r.i.Purpose,
-                sign * ls.Sum(x => x.FunctionalAmount), sign * ls.Sum(x => x.VatAmount), byRate, r.ReceivedDate);
+                sign * ls.Sum(x => x.FunctionalAmount), sign * ls.Sum(x => x.VatAmount), byRate, r.ReceivedDate, sign * fee);
         }).ToList();
         result.AddRange(await AdvanceInvoicesAsync(companyId, fromDate, toDate));
         return result.OrderBy(x => x.PostingDate).ThenBy(x => x.Number).ToList();

@@ -68,6 +68,7 @@ Quy ước chung: chữ hoa không dấu, chữ số và dấu `-`, tối đa 20
 | `TU` | Đề nghị tạm ứng | `TU` |
 | `KKQ` | Biên bản kiểm kê quỹ | `KKQ` |
 | `LIA` | Trích lãi vay | `LIA` |
+| `LPB` | Lịch phân bổ doanh thu nhận trước, chi phí trả trước | `LPB` |
 | `CTC` | Phương án chia cổ tức, lợi nhuận | `CTC` |
 | `BKTT` | Bảng kê vàng tiền tệ (07-TT) | `BKTT` |
 | `KKNT` | Bảng kiểm kê quỹ ngoại tệ, vàng tiền tệ (08b-TT) | `KKNT` |

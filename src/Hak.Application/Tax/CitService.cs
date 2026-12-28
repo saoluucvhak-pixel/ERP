@@ -26,7 +26,7 @@ public sealed record CitWorksheet(int Year, decimal? AccountingProfit, string Pr
 /// Bảng tính thuế TNDN của một năm: lợi nhuận kế toán, các khoản điều chỉnh có căn cứ, theo dõi lỗ từng năm và số đã tạm nộp. Thuế suất, ưu đãi do người lập nhập trên hồ sơ,
 /// phần mềm không tự đặt. Không có tờ khai quý: thuế TNDN quý chỉ tạm nộp.
 /// </summary>
-public sealed class CitService(HakDbContext db, AuditService audit, IClock clock, ReportService reports, TaxObligationService obligations)
+public sealed partial class CitService(HakDbContext db, AuditService audit, IClock clock, ReportService reports, TaxObligationService obligations)
 {
     public async Task<CitWorksheet> WorksheetAsync(SessionContext ctx, int year)
     {

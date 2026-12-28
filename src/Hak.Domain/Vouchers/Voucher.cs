@@ -45,7 +45,7 @@ public static class VoucherTypes
     public const string RegimeConversion = "RCV";
 
     /// <summary>Source systems whose vouchers may only be reversed through their own module.</summary>
-    public static readonly IReadOnlySet<string> ModuleOwnedSources = new HashSet<string> { "HAK.STOCK", "HAK.COSTING", "HAK.INVOICE", "HAK.ASSET", "HAK.FX", "HAK.LOAN", "HAK.PRODUCTION", "HAK.REGIME", "HAK.LANDED", "HAK.TRADEDISC.REPRICE", "HAK.REVAL", "HAK.CONSIGN", "HAK.XDCB" };
+    public static readonly IReadOnlySet<string> ModuleOwnedSources = new HashSet<string> { "HAK.STOCK", "HAK.COSTING", "HAK.INVOICE", "HAK.ASSET", "HAK.FX", "HAK.LOAN", "HAK.PRODUCTION", "HAK.REGIME", "HAK.LANDED", "HAK.TRADEDISC.REPRICE", "HAK.REVAL", "HAK.CONSIGN", "HAK.XDCB", "HAK.DEFER" };
 
     public static readonly IReadOnlySet<string> All =
         new HashSet<string> { General, Closing, Allocation, Adjustment, Reversal, Revaluation, OpeningBalance, CashReceipt, CashPayment, BankReceipt, BankPayment, InventoryReceipt, InventoryIssue, InventoryCosting, PurchaseInvoice, SalesInvoice, Depreciation, AssetDisposal, LoanInterest, RegimeConversion };
@@ -185,6 +185,8 @@ public sealed class VoucherLine
     public Guid? SettleJournalLineId { get; set; }
     /// <summary>Cash-flow statement code (Mã số B03-DN: 01–07, 21–27, 31–36, 61) chosen for a cash line; null = derived from the counter-account.</summary>
     public string? CashFlowCode { get; set; }
+    /// <summary>Trung tâm chi phí (chiều quản trị, tùy chọn).</summary>
+    public Guid? CostCenterId { get; set; }
 }
 
 public sealed class VoucherHistory

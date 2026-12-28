@@ -24,7 +24,7 @@ public sealed class ServiceReportService(HakDbContext db, ServiceAcceptanceServi
         var raw = await (from l in db.CommercialInvoiceLines.AsNoTracking()
                          join i in db.CommercialInvoices.AsNoTracking() on l.InvoiceId equals i.Id
                          join it in db.Items.AsNoTracking() on l.ItemId equals it.Id
-                         where i.CompanyId == ctx.CompanyId && i.Kind == kind && i.Status == InvoiceStatus.Posted && i.PostingDate >= fromDate && i.PostingDate <= toDate && it.IsService
+                         where i.CompanyId == ctx.CompanyId && i.Kind == kind && i.Status == InvoiceStatus.Posted && i.PostingDate >= fromDate && i.PostingDate <= toDate && it.IsService && !l.IsPassThroughFee
                          select new { i.Id, i.PartnerId, i.PostingDate, i.Purpose, it.Code, it.Name, l.BasisQuantity, l.FunctionalAmount, l.AdvanceDifference, l.VatAmount }).ToListAsync();
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id);
         static int Sign(InvoicePurpose p) => p is InvoicePurpose.Return or InvoicePurpose.Discount ? -1 : 1;

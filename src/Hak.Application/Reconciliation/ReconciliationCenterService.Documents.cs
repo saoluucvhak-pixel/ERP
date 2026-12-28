@@ -45,7 +45,7 @@ public sealed partial class ReconciliationCenterService
         var revenue = purchase ? [] : items.Values.Where(i => !i.IsService && i.RevenueAccountId != null).Select(i => i.RevenueAccountId!.Value).Concat((await RolesAsync(s.Company, "SALES_REVENUE")).Values)
             .Except(items.Values.Where(i => i.IsService && i.RevenueAccountId != null).Select(i => i.RevenueAccountId!.Value)).ToHashSet();
         var posted = db.CommercialInvoices.Where(i => i.CompanyId == s.Company && i.Kind == kind && i.Status == InvoiceStatus.Posted && i.Purpose == InvoicePurpose.Normal && i.PostingDate >= s.From && i.PostingDate <= s.To);
-        var bare = await (from l in db.CommercialInvoiceLines join i in posted on l.InvoiceId equals i.Id where l.StockDocumentId == null
+        var bare = await (from l in db.CommercialInvoiceLines join i in posted on l.InvoiceId equals i.Id where l.StockDocumentId == null && !l.IsPassThroughFee
                           select new { i.Id, i.Number, i.PostingDate, l.LineNo, l.ItemId, l.AccountId, l.FunctionalAmount, l.AdvanceDifference, l.OrderId, l.OrderLineNo }).AsNoTracking().ToListAsync();
         var orderIds = bare.Where(l => l.OrderId != null).Select(l => l.OrderId!.Value).Distinct().ToList();
         var ordered = await db.TradeOrderLines.AsNoTracking().Where(l => orderIds.Contains(l.OrderId)).ToDictionaryAsync(l => (l.OrderId, l.LineNo), l => l.ItemId);
@@ -194,7 +194,8 @@ public sealed partial class ReconciliationCenterService
             sheet.Add(ReconcileStatus.Warning, "Hóa đơn và bản XML đã ký", reference, d.IssueDate, null, null, "Không có hoặc không đọc được tổng tiền trong bản XML nên chưa so được.", new("einvoice"));
             return;
         }
-        var (own, ownTax) = (Math.Abs(inv.Lines.Sum(l => l.FunctionalAmount)), Math.Abs(inv.Lines.Sum(l => l.VatAmount)));
+        // Phí thu hộ nằm ở phần các loại phí của hóa đơn điện tử, không thuộc tổng tiền chưa thuế.
+        var (own, ownTax) = (Math.Abs(inv.Lines.Where(l => !l.IsPassThroughFee).Sum(l => l.FunctionalAmount)), Math.Abs(inv.Lines.Sum(l => l.VatAmount)));
         if (own != before) sheet.Add(ReconcileStatus.Difference, "Tiền hàng trên sổ và bản XML đã ký", reference, d.IssueDate, own, before, "Tiền hàng trên sổ khác hóa đơn điện tử đã ký.", target);
         if (ownTax != tax) sheet.Add(ReconcileStatus.Difference, "Tiền thuế trên sổ và bản XML đã ký", reference, d.IssueDate, ownTax, tax, "Thuế GTGT trên sổ khác hóa đơn điện tử đã ký.", target);
         foreach (var (tag, mine) in new[] { ("KyHieu", inv.InvoiceSeries), ("SoHoaDon", inv.InvoiceNo) })

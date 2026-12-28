@@ -71,6 +71,12 @@ const PeriodsView = lazy(() => import('./Periods').then(m => ({ default: m.Perio
 const TradeView = lazy(() => import('./Trade').then(m => ({ default: m.TradeView })))
 const TaxView = lazy(() => import('./Tax').then(m => ({ default: m.TaxView })))
 const VatView = lazy(() => import('./Vat').then(m => ({ default: m.VatView })))
+const ResourceTaxView = lazy(() => import('./ResourceTax').then(m => ({ default: m.ResourceTaxView })))
+const WithholdingTaxView = lazy(() => import('./WithholdingTax').then(m => ({ default: m.WithholdingTaxView })))
+const CostCenterPnlView = lazy(() => import('./Management').then(m => ({ default: m.CostCenterPnlView })))
+const BudgetsView = lazy(() => import('./Management').then(m => ({ default: m.BudgetsView })))
+const DeferredView = lazy(() => import('./Deferred').then(m => ({ default: m.DeferredView })))
+const CostCentersView = lazy(() => import('./Masters').then(m => ({ default: m.CostCentersView })))
 const AccountLedgerView = lazy(() => import('./Reports').then(m => ({ default: m.AccountLedgerView })))
 const GeneralJournalView = lazy(() => import('./MainBooks').then(m => ({ default: m.GeneralJournalView })))
 const DataTableView = lazy(() => import('./DataTables').then(m => ({ default: m.DataTableView })))
@@ -116,10 +122,13 @@ const SCREENS = [
   { key: 'loans', label: 'Vay', el: () => <LoansView /> },
   { key: 'vat', label: 'Thuế GTGT', el: () => <VatView /> },
   { key: 'tax', label: 'Hồ sơ và nghĩa vụ thuế', el: () => <TaxView /> },
+  { key: 'resourcetax', label: 'Thuế tài nguyên, phí thu hộ', el: () => <ResourceTaxView /> },
+  { key: 'withholding', label: 'Thuế nhà thầu, đầu tư vốn', el: () => <WithholdingTaxView /> },
   { key: 'assets', label: 'Tài sản cố định', el: () => <AssetsView kind="FixedAsset" /> },
   { key: 'tools', label: 'Công cụ dụng cụ', el: () => <AssetsView kind="Tool" /> },
   { key: 'prepaid', label: 'Chi phí trả trước', el: () => <AssetsView kind="Prepaid" /> },
   { key: 'depreciation', label: 'Khấu hao, phân bổ', el: () => <DepreciationView /> },
+  { key: 'deferred', label: 'Lịch phân bổ', el: () => <DeferredView /> },
   { key: 'assetcycle', label: 'Mua sắm, bàn giao, kiểm kê', el: () => hasPermission('report.view') ? <AssetCycleView /> : <MaintenanceHome /> },
   { key: 'assetcare', label: 'Bảo hiểm, kiểm định', el: () => <AssetCareView /> },
   { key: 'vouchers', label: 'Chứng từ kế toán', el: () => <VouchersView /> },
@@ -149,6 +158,9 @@ const SCREENS = [
   { key: 'dataassets', label: 'Dữ liệu tài sản', el: () => <DataTableView key="dataassets" name="dataassets" /> },
   { key: 'dataforms', label: 'Dữ liệu báo cáo tài chính', el: () => <DataTableView key="dataforms" name="dataforms" /> },
   { key: 'analysis', label: 'Phân tích tài chính', el: () => <AnalysisView /> },
+  { key: 'costpnl', label: 'Kết quả theo bộ phận', el: () => <CostCenterPnlView /> },
+  { key: 'budgets', label: 'Ngân sách', el: () => <BudgetsView /> },
+  { key: 'costcenters', label: 'Bộ phận', el: () => <CostCentersView /> },
 ] as const
 /** Màn hình "Việc cần làm" giữ nguyên: ô theo chu trình, mỗi ô một màn hình; bấm ô mở đúng tab trong phân hệ tương ứng. */
 const LAUNCHER = [
@@ -184,11 +196,14 @@ const LAUNCHER = [
   { key: 'tools', group: 'Tài sản, CCDC', label: 'Công cụ dụng cụ' },
   { key: 'prepaid', group: 'Tài sản, CCDC', label: 'Chi phí trả trước' },
   { key: 'depreciation', group: 'Tài sản, CCDC', label: 'Khấu hao, phân bổ' },
+  { key: 'deferred', group: 'Tài sản, CCDC', label: 'Lịch phân bổ doanh thu, chi phí' },
   { key: 'assetcycle', group: 'Tài sản, CCDC', label: 'Mua sắm, bàn giao, bảo trì, kiểm kê' },
   { key: 'assetcare', group: 'Tài sản, CCDC', label: 'Bảo hiểm, kiểm định' },
   { key: 'assetforms', group: 'Tài sản, CCDC', label: 'Đánh giá lại TSCĐ' },
   { key: 'vat', group: 'Thuế', label: 'Thuế GTGT' },
   { key: 'tax', group: 'Thuế', label: 'Hồ sơ và nghĩa vụ thuế' },
+  { key: 'resourcetax', group: 'Thuế', label: 'Thuế tài nguyên, phí thu hộ' },
+  { key: 'withholding', group: 'Thuế', label: 'Thuế nhà thầu, đầu tư vốn' },
   { key: 'vouchers', group: 'Tổng hợp & Tài chính', label: 'Chứng từ kế toán' },
   { key: 'journal', group: 'Tổng hợp & Tài chính', label: 'Sổ Nhật ký chung' },
   { key: 'specialjournals', group: 'Tổng hợp & Tài chính', label: 'Sổ nhật ký đặc biệt' },
@@ -204,6 +219,8 @@ const LAUNCHER = [
   { key: 'reconciliation', group: 'Tổng hợp & Tài chính', label: 'Đối chiếu dữ liệu' },
   { key: 'reports', group: 'Tổng hợp & Tài chính', label: 'Báo cáo theo mẫu' },
   { key: 'analysis', group: 'Tổng hợp & Tài chính', label: 'Phân tích tài chính' },
+  { key: 'costpnl', group: 'Tổng hợp & Tài chính', label: 'Kết quả theo bộ phận' },
+  { key: 'budgets', group: 'Tổng hợp & Tài chính', label: 'Ngân sách' },
   { key: 'dataentries', group: 'Bảng dữ liệu', label: 'Dữ liệu bút toán' },
   { key: 'dataaccounts', group: 'Bảng dữ liệu', label: 'Số dư, phát sinh tài khoản' },
   { key: 'datapartners', group: 'Bảng dữ liệu', label: 'Dữ liệu công nợ' },
@@ -217,6 +234,7 @@ const LAUNCHER = [
   { key: 'accounts', group: 'Danh mục', label: 'Hệ thống tài khoản' },
   { key: 'items', group: 'Danh mục', label: 'Kho, vật tư' },
   { key: 'companybanks', group: 'Danh mục', label: 'Tài khoản ngân hàng' },
+  { key: 'costcenters', group: 'Danh mục', label: 'Bộ phận' },
   { key: 'import', group: 'Danh mục', label: 'Nhập từ Excel/CSV' },
   { key: 'setup', group: 'Thiết lập & Quản trị', label: 'Thiết lập' },
   { key: 'opening', group: 'Thiết lập & Quản trị', label: 'Số dư ban đầu' },
