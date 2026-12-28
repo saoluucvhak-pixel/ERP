@@ -27,6 +27,8 @@ import { canCopyVoucher, canEditAsCashDoc, canEditJournalVoucher, CASH_TYPES, is
 import { SmartFilter } from './SmartFilter'
 import { chosenNow, loadEveryPage } from './exportfile'
 import { useFilterState } from './filterstate'
+import { sumsText, type ListSum } from './listpages'
+import { ListSums } from './ListTail'
 import { attachedCount, addMoney, formatDate, formatMoney, parseMoney, today } from './money'
 
 interface LineDraft { accountId: string; side: 'D' | 'C'; amount: string; partnerId: string; description: string; cashFlowCode: string; costCenterId: string }
@@ -45,6 +47,7 @@ export function VouchersView() {
   const [page, setPage] = useState(0)
   useEffect(() => { const t = setTimeout(() => { setSearch(fs.q.trim()); setPage(0) }, 350); return () => clearTimeout(t) }, [fs.q])
   const [total, setTotal] = useState(0)
+  const [sums, setSums] = useState<ListSum[] | null>(null)
   const [list, setList] = useState<Voucher[]>([])
   const [selected, setSelected] = useState<Voucher | null>(null)
   const openId = useOpenTarget('voucher')
@@ -65,10 +68,11 @@ export function VouchersView() {
     const q = pageQuery(page * PAGE, PAGE)
     if (chosenFor.current !== pageQuery) { chosenFor.current = pageQuery; setChecked(new Map()) }
     const mine = ++loadSeq.current
-    const data = await get<{ items: Voucher[]; total: number }>(`/vouchers?${q}`)
+    const data = await get<{ items: Voucher[]; total: number; sums?: ListSum[] }>(`/vouchers?${q}`)
     if (mine !== loadSeq.current) return   // bộ lọc / trang đã đổi: bỏ phản hồi cũ
     setList(data.items)
     setTotal(data.total)
+    setSums(data.sums ?? null)
     // Chứng từ được worklist chỉ định giữ nguyên dù nằm ngoài bộ lọc / trang hiện tại.
     setSelected(s => (s ? data.items.find(v => v.id === s.id) ?? (s.id === openId ? s : null) : null))
     setChecked(c => { const n = new Map(c); for (const v of data.items) if (n.has(v.id)) n.set(v.id, v); return n })   // phiên bản mới nhất của chứng từ đã chọn
@@ -229,6 +233,8 @@ export function VouchersView() {
             ))}
             {list.length === 0 && <tr><td colSpan={7} className="muted">Không có chứng từ trong khoảng đã chọn.</td></tr>}
           </tbody>
+          {/* Tổng Nợ của mọi chứng từ khớp bộ lọc, mọi trang; cùng số với dòng Cộng của Excel, bản in. */}
+          <ListSums cols={7} shown={list.length} text={sumsText(total, sums, { debit: 'số tiền' })} />
         </table>
       </div>
       <div className="toolbar">

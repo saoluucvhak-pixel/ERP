@@ -5,6 +5,11 @@
 `AWAITING_REAL_DATA_VALIDATION` — bản ghép main (đợt 4, 5) với đợt 6 (PR 189) và đợt 7 (PR 190): build đạt, domain 237/237, tích hợp SQLite 1154/1154 và PostgreSQL 16 1154/1154, web 490/490, lint và build web đạt; e2e đạt trên CI của từng PR.
 
 Chi tiết: `docs/audit/2026-12-28-regression-8.md`.
+## Hiệu năng tìm kiếm: đợt 7 — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — đo ở 10.000 và 100.000 chứng từ trên SQLite và PostgreSQL; tìm `tk:`, `kh:` lọc bớt ở CSDL trước khi so (1,2 đến 1,6 giây còn 2 đến 237 ms với tìm cụ thể); không thêm chỉ mục, không migration; tìm theo số tiền 0,7 đến 0,8 giây ở 100.000 chứng từ, muốn nhanh hơn cần cột tổng lưu sẵn (để sau, xin duyệt riêng).
+
+Chi tiết: `docs/audit/2026-12-28-perf-7.md`.
 
 ## Tìm kiếm: đợt 4, tìm nhanh toàn hệ thống — 28/12/2026
 
@@ -21,6 +26,12 @@ Chi tiết: `docs/audit/2026-12-28-search-4.md`.
 `AWAITING_REAL_DATA_VALIDATION` — chỉ tiêu báo cáo không tính được để trống thay vì 0, tràn số báo lỗi ở chỉ tiêu, công thức lồng tối đa 64 cấp và 1.000 phép tính; giá vốn một phiếu xuất chia nhiều hóa đơn cộng dồn rồi lấy hiệu, phần lẻ vào hóa đơn cuối (chỉ đổi báo cáo, không đổi sổ); 14 chỗ hiển thị tỷ lệ làm tròn chung qua `MoneyMath.Round`.
 
 Chi tiết: `docs/audit/2026-12-28-calc-5.md`.
+
+## Tổng của toàn bộ kết quả lọc: đợt 6 — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — hóa đơn, chứng từ, lệnh thanh toán, đề nghị tạm ứng có dòng Cộng của mọi dòng khớp bộ lọc do máy chủ cộng, không theo trang; nguyên tệ mỗi loại tiền một dòng; Excel, bản in tạm ứng lấy đủ dòng, dòng Cộng cùng số với màn hình.
+
+Chi tiết: `docs/audit/2026-12-28-totals-6.md`.
 
 ## Tìm kiếm, bộ lọc: đợt 3 — 28/12/2026
 

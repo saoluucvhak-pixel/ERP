@@ -24,11 +24,10 @@ Chị duyệt đợt 4 đến 8 ngày 28/12/2026. Đợt 8 chạy lại toàn b�
 
 - Đợt 4 (tìm nhanh Ctrl+K): đã gộp, PR 187. E2E hỏng một ca vì lời báo khi không khớp đổi; đã sửa test.
 - Đợt 5 (công thức báo cáo, phần lẻ giá vốn, làm tròn tỷ lệ): đã gộp, PR 188. Sổ 632 không đổi.
-- Đợt 6 (tổng toàn bộ kết quả lọc): PR 189, CI đạt cả 7 phần. E2E hỏng hai ca vì dòng Cộng nằm trong thân bảng; đã chuyển xuống chân bảng.
-- Đợt 7 (hiệu năng tìm): PR 190, CI đạt cả 7 phần. Không chỉ mục, không migration.
+- Đợt 6 (tổng toàn bộ kết quả lọc): đã gộp, PR 189. E2E hỏng hai ca vì dòng Cộng nằm trong thân bảng; đã chuyển xuống chân bảng.
+- Đợt 7 (hiệu năng tìm): đã gộp, PR 190. Không chỉ mục, không migration.
 
 ## Còn mở, cần chị quyết
 
-- Gộp PR 189 và PR 190.
 - Tìm theo số tiền 0,7 đến 0,8 giây ở 100.000 chứng từ: muốn nhanh hơn cần cột tổng lưu sẵn (migration), chỉ làm khi chị duyệt riêng.
 - Danh sách hóa đơn, đơn hàng, lệnh thanh toán chưa có nút Excel, In cả danh sách (ghi trong `2026-12-28-totals-6.md`).

@@ -53,6 +53,15 @@ public sealed partial class ListSearch
     /// <summary>Các trường (kh, tk, vt, so) truy vấn có dùng.</summary>
     public IReadOnlyCollection<string> Fields => _fields;
 
+    /// <summary>
+    /// Giá trị của <paramref name="field"/> mà MỌI dòng khớp đều phải có: điều kiện trường đứng ở tầng AND ngoài cùng, không nằm trong OR hay NOT (đợt 7, 28/12/2026).
+    /// Dùng để lọc bớt ở CSDL trước khi so đủ ở máy chủ; bỏ qua nó thì kết quả vẫn đúng, chỉ chậm hơn.
+    /// </summary>
+    public IReadOnlyList<string> Required(string field) => _root is null ? [] : Flat([_root]).OfType<FieldNode>().Where(f => f.Field == field).Select(f => f.Value).ToList();
+
+    /// <summary>Một giá trị trường (đã bỏ dấu, như trong truy vấn) có khớp chữ <paramref name="text"/> không, theo đúng cách so của ô tìm.</summary>
+    public static bool FieldMatches(string field, string value, string? text) => FieldHit(field, value, [text]);
+
     /// <summary>Truy vấn dùng trường của dòng chi tiết (kh, tk, vt): danh sách phải đọc dòng chi tiết để so.</summary>
     public bool UsesLines => _fields.Any(f => f != Number);
 

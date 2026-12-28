@@ -1,14 +1,23 @@
+import { formatMoney } from './money.ts'
 import { mergeById } from './mergeById.ts'
 
 /**
  * Một trang của danh sách lọc ở máy chủ. `next` là vị trí dòng cuối của trang (chuỗi mờ, gửi trả lại nguyên vẹn qua `after`): trang sau lấy các dòng đứng sau dòng đó
  * theo thứ tự danh sách, nên dòng mới chen vào hay dòng rời bộ lọc giữa hai lần tải không làm sót hay lặp dòng. `next` null là hết; không có `next` thì máy chủ chưa hỗ trợ, tải theo số thứ tự.
  */
-export interface ListPage<T> { items: T[]; total: number; next?: string | null }
+export interface ListPage<T> { items: T[]; total: number; next?: string | null; sums?: ListSum[] | null }
+
+/**
+ * Tổng một cột tiền của TOÀN BỘ kết quả lọc do máy chủ cộng (đợt 6), không phải của các dòng đang tải. `currency` null là tiền ghi sổ;
+ * nguyên tệ mỗi loại tiền một dòng, không bao giờ cộng chung.
+ */
+export interface ListSum { key: string; currency: string | null; amount: string }
 
 /** Nối trang vừa tải vào phần đã có; vị trí tải tiếp lấy theo trang mới. */
 export function appendPage<T extends { id: string }>(prev: ListPage<T>, page: ListPage<T>): ListPage<T> {
-  return { items: mergeById(prev.items, page.items), total: page.total, ...(page.next !== undefined ? { next: page.next } : {}) }
+  // Máy chủ chỉ cộng ở lần tải đầu: trang sau không mang tổng thì giữ tổng cũ (cùng bộ lọc).
+  const sums = page.sums ?? prev.sums
+  return { items: mergeById(prev.items, page.items), total: page.total, ...(page.next !== undefined ? { next: page.next } : {}), ...(sums ? { sums } : {}) }
 }
 
 /**
@@ -49,3 +58,29 @@ export const cappedNote = (rows: number, limit = LIST_LIMIT): string | null =>
 
 /** Từ ngày sau đến ngày: danh sách chắc chắn trống, báo để người dùng sửa thay vì tưởng không có dữ liệu (lỗi 19). */
 export const dateRangeProblem = (from: string, to: string): string | null => (from && to && from > to ? 'Từ ngày đang sau Đến ngày nên không có dòng nào. Sửa lại khoảng ngày.' : null)
+
+/**
+ * Dòng cộng của toàn bộ kết quả lọc: "Cộng 25 dòng khớp bộ lọc: tiền hàng 1.200.000; thuế 120.000; nguyên tệ 150 USD, 20 EUR".
+ * `labels` đặt tên và thứ tự các phần; phần không có nhãn thì bỏ. Không có tổng (máy chủ cũ) thì null, để màn không hiện số chỉ của trang đang tải.
+ */
+export function sumsText(total: number, sums: ListSum[] | null | undefined, labels: Record<string, string>): string | null {
+  if (!sums) return null
+  const parts = Object.entries(labels).flatMap(([key, label]) => {
+    const mine = sums.filter(x => x.key === key)
+    if (mine.length === 0) return []
+    return [`${label} ${mine.map(x => `${formatMoney(x.amount)}${x.currency ? ` ${x.currency}` : ''}`).join(', ')}`]
+  })
+  return `Cộng ${total.toLocaleString('vi-VN')} dòng khớp bộ lọc${parts.length ? `: ${parts.join('; ')}` : ''}`
+}
+
+/** Dòng cộng cho Excel, bản in: cùng số với chân danh sách, cột tiền đặt đúng chỗ; phần có nhiều loại tiền thì mỗi loại một dòng. */
+export function sumsRows(total: number, sums: ListSum[] | null | undefined, width: number, at: Record<string, number>): (string | null)[][] {
+  if (!sums) return []
+  const keys = Object.keys(at), currencies = [...new Set(sums.filter(x => keys.includes(x.key)).map(x => x.currency))]
+  return currencies.map((cur, i) => {
+    const row: (string | null)[] = Array.from({ length: width }, () => null)
+    row[0] = i === 0 ? `Cộng ${total} dòng${cur ? `, ${cur}` : ''}` : `Cộng ${cur ?? 'tiền ghi sổ'}`
+    for (const [key, col] of Object.entries(at)) { const x = sums.find(y => y.key === key && y.currency === cur); if (x) row[col] = x.amount }
+    return row
+  })
+}

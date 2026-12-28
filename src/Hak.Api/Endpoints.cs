@@ -228,7 +228,11 @@ public static class Endpoints
             var find = ListSearch.Parse(text, VoucherSearch.Fields).ThrowIfInvalid();
             var hits = find.IsEmpty ? null : await VoucherSearch.FindIdsAsync(db, ctx.CompanyId, sorted, find);   // tìm không phân biệt dấu; chỉ đọc đủ dòng của trang cần xem
             var (page, total, next) = await ListPages.PageAsync(sorted.Include(v => v.Lines), rest?.Include(v => v.Lines), hits, offset, size, v => new ListCursor(v.PostingDate, v.Number, v.Id));
-            return Results.Ok(new { items = page.Select(VoucherDto.From), total, skip = offset, take = size, next });
+            // Tổng Nợ của toàn bộ kết quả lọc (cột Số tiền trên màn), không chỉ trang đang xem.
+            // Màn Chứng từ lật trang theo số thứ tự nên tính ở mỗi trang; danh sách tải tiếp (after) thì giữ tổng của lần đầu.
+            var debits = rest is null ? await sorted.Select(v => new { v.Id, Debit = v.Lines.Where(l => l.Side == Side.Debit).Select(l => l.Amount).ToList() }).ToListAsync() : null;
+            var sums = debits is null ? null : ListSum.Of(ListSum.Matching(debits, hits, v => v.Id), [new("debit", v => v.Debit.Sum())]);
+            return Results.Ok(new { items = page.Select(VoucherDto.From), total, skip = offset, take = size, next, sums });
         });
         // Đọc lại đúng các chứng từ đã chọn để in, xuất (POST vì danh sách khóa dài; không ghi gì). Khóa của công ty khác coi như không có.
         api.MapPost("/vouchers/pick", async (HttpContext http, VoucherPickRequest r, HakDbContext db) =>
