@@ -37,6 +37,8 @@ public sealed class AuditService(HakDbContext db, IClock clock, MasterKey? maste
 
     /// <summary>Same key, another database (verifying a backup copy).</summary>
     public AuditService ForDatabase(HakDbContext other) => new(other, clock, masterKey);
+    /// <summary>Đồng hồ dùng chung để thời điểm ghi trên bản ghi khớp với nhật ký.</summary>
+    internal IClock Clock => clock;
 
     private string AnchorMac(Guid companyId, long legacySeq, string legacyHash)
         => Convert.ToHexStringLower(HMACSHA256.HashData(chainKey!, System.Text.Encoding.UTF8.GetBytes($"anchor|{companyId:N}|{legacySeq}|{legacyHash}")));

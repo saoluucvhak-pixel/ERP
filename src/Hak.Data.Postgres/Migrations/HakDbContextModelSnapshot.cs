@@ -15866,6 +15866,81 @@ namespace Hak.Data.Postgres.Migrations
                     b.ToTable("voucher_history");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Vouchers.VoucherImportBatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
+                        .HasColumnName("file_name");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("SheetName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("sheet_name");
+
+                    b.Property<int>("VoucherCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("voucher_count");
+
+                    b.HasKey("Id")
+                        .HasName("pk_voucher_import_batches");
+
+                    b.HasIndex("CompanyId", "CreatedAt")
+                        .HasDatabaseName("ix_voucher_import_batches_company_id_created_at");
+
+                    b.ToTable("voucher_import_batches");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Vouchers.VoucherImportBatchLink", b =>
+                {
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("batch_id");
+
+                    b.Property<Guid>("VoucherId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("voucher_id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.HasKey("BatchId", "VoucherId")
+                        .HasName("pk_voucher_import_batch_links");
+
+                    b.HasIndex("VoucherId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_voucher_import_batch_links_voucher_id");
+
+                    b.HasIndex("CompanyId", "BatchId")
+                        .HasDatabaseName("ix_voucher_import_batch_links_company_id_batch_id");
+
+                    b.ToTable("voucher_import_batch_links");
+                });
+
             modelBuilder.Entity("Hak.Domain.Vouchers.VoucherLine", b =>
                 {
                     b.Property<Guid>("Id")
@@ -18665,6 +18740,33 @@ namespace Hak.Data.Postgres.Migrations
                         .HasForeignKey("ReversesVoucherId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_vouchers_vouchers_reverses_voucher_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Vouchers.VoucherImportBatch", b =>
+                {
+                    b.HasOne("Hak.Domain.Organization.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_voucher_import_batches_companies_company_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Vouchers.VoucherImportBatchLink", b =>
+                {
+                    b.HasOne("Hak.Domain.Vouchers.VoucherImportBatch", null)
+                        .WithMany()
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_voucher_import_batch_links_voucher_import_batches_batch_id");
+
+                    b.HasOne("Hak.Domain.Vouchers.Voucher", null)
+                        .WithMany()
+                        .HasForeignKey("VoucherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_voucher_import_batch_links_vouchers_voucher_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Vouchers.VoucherLine", b =>
