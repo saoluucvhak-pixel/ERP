@@ -1,0 +1,91 @@
+using Hak.Application.Inventory;
+using Hak.Domain.Common;
+using Hak.Domain.Inventory;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hak.Integration.Tests;
+
+public partial class InventoryTests
+{
+    private static readonly CountMember[] Committee = [new("Nguyễn Văn A", "Trưởng phòng", "Trưởng ban"), new("Trần Thị B", "Thủ kho", "Ủy viên")];
+    private static InventoryCountService Counts(Inv x) => new(x.S.Db, x.S.Stock, x.S.Audit, x.H.Clock);
+
+    [Fact]
+    public async Task InventoryCount_Confirm_FreezesTheBook_AndNeedsAnotherPerson()
+    {
+        using var x = await SetupAsync(); var svc = Counts(x);
+        await ReceiveAsync(x, x.Avg, D(3, 1), 10, 1_000_000);
+        InventoryCountInput Input(decimal counted, decimal damaged = 0, IReadOnlyList<CountMember>? members = null) => new(x.Avg, D(3, 31), [new(x.Dam, counted, damaged, "Hao hụt")], members ?? Committee);
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.CreateAsync(x.H.Preparer, Input(5, 6))));
+        Assert.Equal(ErrorCodes.Forbidden, await CodeOf(() => svc.CreateAsync(x.H.Auditor, Input(5))));
+        var c = await svc.CreateAsync(x.H.Preparer, Input(9, 0, []));
+        Assert.StartsWith("KKVT", c.Number);
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.ConfirmAsync(x.H.Approver, c.Id, c.RowVersion)));   // chưa có ban kiểm kê
+        c = await svc.UpdateAsync(x.H.Preparer, c.Id, c.RowVersion, Input(8.5m, 1));
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => svc.ConfirmAsync(x.H.Approver, c.Id, 1)));
+        Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => svc.AdjustAsync(x.H.Preparer, c.Id, c.RowVersion, new())));
+        var own = await svc.CreateAsync(x.H.Approver, Input(10));
+        Assert.Equal(ErrorCodes.SodViolation, await CodeOf(() => svc.ConfirmAsync(x.H.Approver, own.Id, own.RowVersion)));
+        await svc.ConfirmAsync(x.H.Approver, c.Id, c.RowVersion);
+
+        // Phiếu ghi lùi ngày sau khi xác nhận không làm đổi số đã chốt; bản đã xác nhận không sửa được.
+        await ReceiveAsync(x, x.Avg, D(3, 20), 5, 500_000);
+        var line = Assert.Single((await svc.GetAsync(x.H.Auditor, c.Id)).Lines);
+        Assert.Equal((10m, 1_000_000m, 8.5m, -1.5m, 1m, -150_000m), (line.BookQuantity, line.BookValue, line.CountedQuantity, line.Difference, line.DamagedQuantity, line.DifferenceValue));
+        Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => svc.UpdateAsync(x.H.Preparer, c.Id, 3, Input(10))));
+        using var other = x.H.NewScope();
+        (await other.Db.InventoryCountLines.SingleAsync(l => l.CountId == c.Id)).CountedQuantity = 10;
+        await Assert.ThrowsAnyAsync<Exception>(() => other.Db.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task InventoryCount_Adjust_MakesBothDocumentsOrNone_AndCanBeRedoneAfterCancelling()
+    {
+        using var x = await SetupAsync(); var svc = Counts(x);
+        var more = (await x.S.Stock.CreateItemAsync(x.H.Admin, "VO", "Vỏ cây", "tấn", "INV")).Id;
+        var fresh = (await x.S.Stock.CreateItemAsync(x.H.Admin, "MUN", "Mùn cưa", "tấn", "INV")).Id;
+        await ReceiveAsync(x, x.Avg, D(3, 1), 10, 1_000_000);
+        var r = await x.S.Stock.CreateDocumentAsync(x.H.Preparer, new StockDocumentInput(StockDocumentType.Receipt, x.Avg, D(3, 1), D(3, 1), "Nhập", [new StockLineInput(more, 3, 100_000, x.H.Acc["EXP"])]));
+        await x.S.Stock.PostDocumentAsync(x.H.Approver, r.Id);
+        var c = await svc.CreateAsync(x.H.Preparer, new(x.Avg, D(3, 31), [new(x.Dam, 9), new(more, 4), new(fresh, 1)], Committee));
+        c = await svc.ConfirmAsync(x.H.Approver, c.Id, c.RowVersion);
+        var before = await x.S.Db.StockDocuments.CountAsync();
+        // Thiếu vai trò tài khoản, thiếu giá trị của mặt hàng chưa từng có trên sổ: không lập phiếu nào.
+        Assert.Equal(ErrorCodes.RuleRoleUnmapped, await CodeOf(() => svc.AdjustAsync(x.H.Preparer, c.Id, c.RowVersion, new())));
+        await x.S.Rules.SetRoleMappingAsync(x.H.Admin, InventoryCountService.ShortageRole, "EXP");
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => svc.AdjustAsync(x.H.Preparer, c.Id, c.RowVersion, new(SurplusAccountId: x.H.Acc["REV"]))));
+        Assert.Equal(before, await x.S.Db.StockDocuments.CountAsync());
+
+        var input = new InventoryCountAdjustInput(SurplusAccountId: x.H.Acc["REV"], Lines: [new(fresh, 50_000)]);
+        var docs = await svc.AdjustAsync(x.H.Preparer, c.Id, c.RowVersion, input);
+        Assert.Equal([StockDocumentType.Receipt, StockDocumentType.Issue], docs.Select(d => d.Type));
+        Assert.All(docs, d => Assert.Equal((StockDocumentStatus.Draft, (Guid?)c.Id), (d.Status, d.InventoryCountId)));
+        var row = Assert.Single(await svc.ListAsync(x.H.Auditor));
+        Assert.Equal((InventoryCountStatus.Adjusted, 2, 1, 2), (row.Status, row.Surplus, row.Shortage, row.Documents.Count));
+        Assert.Equal(ErrorCodes.DuplicateSource, await CodeOf(() => svc.AdjustAsync(x.H.Preparer, c.Id, row.RowVersion, input)));
+        Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => svc.CancelAsync(x.H.Preparer, c.Id, row.RowVersion, "Nhầm")));
+        // Số lượng trên phiếu là kết quả kiểm kê nên không sửa riêng trên phiếu.
+        Assert.Contains("biên bản kiểm kê", (await Assert.ThrowsAsync<DomainException>(() => x.S.Stock.UpdateDraftAsync(x.H.Preparer, docs[1].Id, docs[1].RowVersion, new StockDocumentInput(StockDocumentType.Issue, x.Avg, D(3, 31), D(3, 31), "x", [new StockLineInput(x.Dam, 2, CounterAccountId: x.H.Acc["EXP"])])))).Message);
+
+        foreach (var d in docs) await x.S.Stock.CancelDocumentAsync(x.H.Preparer, d.Id, "Đổi tài khoản");
+        docs = await svc.AdjustAsync(x.H.Preparer, c.Id, row.RowVersion, input);
+        foreach (var d in docs) await x.S.Stock.PostDocumentAsync(x.H.Approver, d.Id);
+        var stock = (await x.S.Stock.SummaryAsync(x.H.Auditor, D(3, 31), D(3, 31))).ToDictionary(s => s.ItemCode, s => (s.ClosingQty, s.ClosingValue));
+        Assert.Equal((9m, 900_000m), stock["DAM"]);
+        Assert.Equal((4m, 133_333m), stock["VO"]);      // hàng thừa theo đơn giá bình quân trên sổ: 100.000 / 3
+        Assert.Equal((1m, 50_000m), stock["MUN"]);
+        Assert.Equal(-83_333m, await Balance(x, "REV", D(3, 31)));
+    }
+
+    [Fact]
+    public async Task InventoryCount_MatchingTheBook_NeedsNoDocuments()
+    {
+        using var x = await SetupAsync(); var svc = Counts(x);
+        await ReceiveAsync(x, x.Avg, D(3, 1), 10, 1_000_000);
+        var c = await svc.CreateAsync(x.H.Preparer, new(x.Avg, D(3, 31), [new(x.Dam, 10)], Committee));
+        c = await svc.ConfirmAsync(x.H.Approver, c.Id, c.RowVersion);
+        Assert.Equal(ErrorCodes.VoucherNoLines, await CodeOf(() => svc.AdjustAsync(x.H.Preparer, c.Id, c.RowVersion, new())));
+        await svc.CancelAsync(x.H.Preparer, c.Id, c.RowVersion, "Đếm lại");
+        Assert.Equal(InventoryCountStatus.Cancelled, Assert.Single(await svc.ListAsync(x.H.Auditor)).Status);
+    }
+}

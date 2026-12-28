@@ -23,9 +23,6 @@ public sealed record StockDocumentInput(StockDocumentType Type, Guid WarehouseId
 /// <summary>Phần sửa được của vật tư / kho (mã là khóa ổn định, không sửa). Đơn vị tính chỉ áp cho vật tư.</summary>
 public sealed record CatalogBasics(string Name, string? Unit, bool IsActive);
 
-/// <summary>Chênh lệch kiểm kê của một kho: hàng thừa thành phiếu nhập, hàng thiếu thành phiếu xuất, cùng ngày kiểm kê.</summary>
-public sealed record StockCountAdjustmentInput(Guid WarehouseId, DateOnly CountDate, IReadOnlyList<StockLineInput>? Surplus, IReadOnlyList<StockLineInput>? Shortage);
-
 /// <summary>Value of one stock document line according to the stock ledger (absolute); null while a movement of the line is not costed yet.</summary>
 public sealed record StockLineValueRow(int LineNo, decimal? Value);
 
@@ -64,7 +61,7 @@ public sealed record InventoryReconcileRow(Guid AccountId, string AccountCode, d
 /// Stock documents are posted in strict date order per warehouse/item, so FIFO layers and running averages are
 /// never rewritten after the fact; a correction is a reversal or a new document.
 /// </summary>
-public sealed class StockService(HakDbContext db, AccountingEngine engine, AuditService audit, IClock clock)
+public sealed partial class StockService(HakDbContext db, AccountingEngine engine, AuditService audit, IClock clock)
 {
     public const string StockSource = "HAK.STOCK";
     public const string CostingSource = "HAK.COSTING";
@@ -446,6 +443,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
     private async Task EnsureEditableAsync(StockDocument doc, StockDocumentInput input)
     {
         DomainException Blocked(string why) => new(ErrorCodes.InvalidStateTransition, $"Phiếu {doc.Number} {why}");
+        if (doc.InventoryCountId is not null) throw Blocked("lập từ biên bản kiểm kê nên không sửa riêng; hủy phiếu rồi lập lại phiếu điều chỉnh từ biên bản.");
         if (await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
                    where l.StockDocumentId == doc.Id && i.Status == Domain.Trade.InvoiceStatus.Draft select l.Id).AnyAsync())
             throw Blocked("đang gắn với hóa đơn nháp; hủy hóa đơn nháp trước khi sửa phiếu.");
@@ -536,27 +534,8 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                  ?? throw new DomainException(ErrorCodes.FiscalYearNotFound, $"Không có năm tài chính chứa ngày {input.PostingDate.Vn()}.");
     }
 
-    /// <summary>Đầu diễn giải của phiếu điều chỉnh kiểm kê; màn Kiểm kê nhận lại các phiếu cũ theo dấu này.</summary>
+    /// <summary>Đầu diễn giải của phiếu điều chỉnh lập trước khi có biên bản kiểm kê; phiếu mới nối bằng <see cref="StockDocument.InventoryCountId"/>.</summary>
     public const string CountDescription = "Kiểm kê kho ngày ";
-
-    /// <summary>
-    /// Lập phiếu điều chỉnh kiểm kê (Nháp): phiếu nhập hàng thừa và phiếu xuất hàng thiếu trong MỘT giao dịch, để lỗi ở phiếu thứ hai không để lại phiếu thứ nhất
-    /// (người dùng bấm lập lại sẽ thành phiếu trùng).
-    /// </summary>
-    public async Task<IReadOnlyList<StockDocument>> CreateCountAdjustmentAsync(SessionContext ctx, StockCountAdjustmentInput input)
-    {
-        ctx.Require(Permissions.StockDocument);
-        var parts = new[] { (Type: StockDocumentType.Receipt, Lines: input.Surplus ?? [], Label: "hàng thừa"), (Type: StockDocumentType.Issue, Lines: input.Shortage ?? [], Label: "hàng thiếu") }
-            .Where(p => p.Lines.Count > 0).ToList();
-        if (parts.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Không có chênh lệch kiểm kê để lập phiếu.");
-        return await db.InTransactionAsync(async () =>
-        {
-            var docs = new List<StockDocument>();
-            foreach (var p in parts)
-                docs.Add(await CreateDocumentAsync(ctx, new StockDocumentInput(p.Type, input.WarehouseId, input.CountDate, input.CountDate, $"{CountDescription}{input.CountDate.Vn()}: {p.Label}", p.Lines)));
-            return (IReadOnlyList<StockDocument>)docs;
-        });
-    }
 
     /// <summary>
     /// Posts a stock document: quantity ledger + valuation (FIFO / moving average immediately, monthly average later)
@@ -621,6 +600,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             var dp = await DecimalsAsync(company);
             var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
             await RequireQualityCheckAsync(doc, items);
+            if (doc.Type != StockDocumentType.Receipt) await ReservationService.EnsureFreeAsync(db, doc, items);
             var seq = await MaxSequenceAsync(ctx.CompanyId);
             var via = (await MaterialViaAsync(db, ctx.CompanyId, doc.PostingDate, [doc.Id])).GetValueOrDefault(doc.Id);
 
@@ -655,12 +635,13 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                     case StockDocumentType.Transfer:
                     {
                         var method = await GuardOrderAsync(ctx.CompanyId, doc.WarehouseId, item.Id, doc.PostingDate);
-                        await GuardOrderAsync(ctx.CompanyId, doc.ToWarehouseId!.Value, item.Id, doc.PostingDate);
-                        if (method == CostingMethod.MonthlyAverage)
+                        var receiving = await GuardOrderAsync(ctx.CompanyId, doc.ToWarehouseId!.Value, item.Id, doc.PostingDate);
+                        // Kho nhận tính giá ngay thì phải biết giá hàng về lúc ghi sổ; kho bình quân cuối tháng chỉ có giá khi tính giá cuối kỳ.
+                        if (method == CostingMethod.MonthlyAverage && receiving != CostingMethod.MonthlyAverage)
                             throw new DomainException(ErrorCodes.ValidationFailed,
-                                "Chưa hỗ trợ điều chuyển từ kho tính giá bình quân cuối tháng (giá xuất chỉ có khi tính giá cuối kỳ).");
-                        var value = (await IssueValueAsync(ctx.CompanyId, doc.WarehouseId, item.Id, line.Quantity, method, dp))!.Value;
-                        await AddMovementAsync(doc, line, doc.WarehouseId, -line.Quantity, -value, ++seq, null, null);
+                                "Kho xuất tính giá bình quân cuối tháng nên hàng chuyển đi chưa có giá, còn kho nhận cần giá ngay khi nhập. Chỉ chuyển được sang kho cũng tính bình quân cuối tháng.");
+                        var value = await IssueValueAsync(ctx.CompanyId, doc.WarehouseId, item.Id, line.Quantity, method, dp);   // null: hai chiều cùng chờ lần tính giá của kho xuất
+                        await AddMovementAsync(doc, line, doc.WarehouseId, -line.Quantity, value is null ? null : -value.Value, ++seq, null, null);
                         await AddMovementAsync(doc, line, doc.ToWarehouseId!.Value, line.Quantity, value, ++seq, null, null);
                         // Same item ⇒ same inventory account on both sides: no GL entry needed.
                         break;
@@ -1103,93 +1084,6 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
 
     // ------------------------------------------------------------------ monthly average costing
 
-    /// <summary>
-    /// Values every pending issue of a monthly-average warehouse for one period and posts one IC voucher
-    /// (Dr counter accounts / Cr inventory). Periods must be costed in order; a costed period refuses new postings.
-    /// </summary>
-    public async Task<CostingRun> RunMonthlyCostingAsync(SessionContext ctx, Guid warehouseId, Guid periodId)
-    {
-        ctx.Require(Permissions.VoucherPost);
-        return await db.InTransactionAsync(async () =>
-        {
-            await LoadWarehouseAsync(ctx, warehouseId);
-            var period = await db.AccountingPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.Id == periodId && p.CompanyId == ctx.CompanyId)
-                         ?? throw new DomainException(ErrorCodes.PeriodNotFound, "Kỳ kế toán không tồn tại.");
-            if (period.Status == PeriodStatus.Locked) throw new DomainException(ErrorCodes.PeriodLocked, "Kỳ đã khóa sổ.");
-            if (await MethodForAsync(ctx.CompanyId, warehouseId, period.EndDate) != CostingMethod.MonthlyAverage
-                || await MethodForAsync(ctx.CompanyId, warehouseId, period.StartDate) != CostingMethod.MonthlyAverage)
-                throw new DomainException(ErrorCodes.ValidationFailed, "Kho không áp dụng bình quân cuối tháng trong kỳ này.");
-            if (await db.CostingRuns.AnyAsync(r => r.CompanyId == ctx.CompanyId && r.WarehouseId == warehouseId && r.PeriodId == periodId && r.Status == CostingRunStatus.Active))
-                throw new DomainException(ErrorCodes.PeriodCosted, "Kỳ này đã được tính giá; hủy lần tính giá trước khi tính lại.");
-
-            var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
-            var dp = await DecimalsAsync(company);
-            var all = await db.StockMovements.AsNoTracking()
-                .Where(m => m.CompanyId == ctx.CompanyId && m.WarehouseId == warehouseId && m.MovementDate <= period.EndDate).OrderBy(m => m.Sequence).ToListAsync();
-            var values = await ActiveValuesAsync(all.Select(m => m.Id).ToList());
-            if (all.Any(m => m.MovementDate < period.StartDate && !values.ContainsKey(m.Id)))
-                throw new DomainException(ErrorCodes.CostingPending, "Còn nghiệp vụ xuất kho của kỳ trước chưa tính giá; tính giá các kỳ trước theo thứ tự.");
-            var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
-            var adjustments = (await (from a in db.StockValueAdjustments.AsNoTracking() join m in db.StockMovements on a.TargetMovementId equals m.Id
-                                      where a.CompanyId == ctx.CompanyId && a.WarehouseId == warehouseId && a.AdjustmentDate <= period.EndDate && m.MovementDate <= period.EndDate
-                                      select new { a.ItemId, a.AdjustmentDate, m.MovementDate, a.Value }).ToListAsync()).Select(a => (a.ItemId, Date: CostedOn(a.AdjustmentDate, a.MovementDate), a.Value)).ToList();
-
-            // A pending issue reversed within the same month cancels out and is not valued.
-            var inPeriod = all.Where(m => m.MovementDate >= period.StartDate).ToList();
-            var cancelled = inPeriod.Where(m => m.ReversesMovementId is not null && !values.ContainsKey(m.Id)).SelectMany(m => new[] { m.Id, m.ReversesMovementId!.Value }).ToHashSet();
-
-            var run = new CostingRun
-            {
-                Id = Ids.New(), CompanyId = ctx.CompanyId, WarehouseId = warehouseId, PeriodId = periodId, PeriodStart = period.StartDate,
-                PeriodEnd = period.EndDate, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
-            };
-            var glLines = new List<VoucherLineInput>();
-            var result = new List<object>();
-            var via = await MaterialViaAsync(db, ctx.CompanyId, period.EndDate, all.Where(m => m.MovementDate >= period.StartDate && !values.ContainsKey(m.Id)).Select(m => m.DocumentId).Distinct().ToList());
-            foreach (var g in all.GroupBy(m => m.ItemId))
-            {
-                var opening = g.Where(m => m.MovementDate < period.StartDate).ToList();
-                var valued = g.Where(m => m.MovementDate >= period.StartDate && values.ContainsKey(m.Id)).ToList();
-                var pending = g.Where(m => m.MovementDate >= period.StartDate && !values.ContainsKey(m.Id) && !cancelled.Contains(m.Id)).ToList();
-                if (pending.Count == 0) continue;
-                if (pending.Any(m => m.Quantity > 0))
-                    throw new DomainException(ErrorCodes.CostingPending, "Có nghiệp vụ nhập chưa có giá trị; kiểm tra dữ liệu kho.");
-
-                // Purchase price adjustments are value-only: before the period they are part of the opening value, inside it of the receipts.
-                var adjBefore = adjustments.Where(a => a.ItemId == g.Key && a.Date < period.StartDate).Sum(a => a.Value);
-                var adjInside = adjustments.Where(a => a.ItemId == g.Key && a.Date >= period.StartDate).Sum(a => a.Value);
-                var issueValues = CostingCalculator.MonthlyAverage(opening.Sum(m => m.Quantity), opening.Sum(m => values[m.Id]) + adjBefore,
-                    valued.Sum(m => m.Quantity), valued.Sum(m => values[m.Id]) + adjInside, pending.Select(m => -m.Quantity).ToList(), dp);
-                var item = items[g.Key];
-                for (var i = 0; i < pending.Count; i++)
-                {
-                    db.StockValuations.Add(new StockValuation { Id = Ids.New(), CompanyId = ctx.CompanyId, MovementId = pending[i].Id, Value = -issueValues[i], CostingRunId = run.Id, CreatedAt = clock.UtcNow });
-                    if (issueValues[i] <= 0) continue;
-                    var direct = via.GetValueOrDefault(pending[i].DocumentId);
-                    AddGl(glLines, direct ?? pending[i].CounterAccountId!.Value, item.InventoryAccountId!.Value, pending[i].PartnerId, issueValues[i], $"Giá vốn xuất {item.Code}", debitPartner: true);
-                    if (direct is { } d) AddGl(glLines, pending[i].CounterAccountId!.Value, d, null, issueValues[i], $"Chuyển chi phí nguyên vật liệu trực tiếp {item.Code}");
-                }
-                var totalQty = opening.Sum(m => m.Quantity) + valued.Sum(m => m.Quantity);
-                var totalValue = opening.Sum(m => values[m.Id]) + valued.Sum(m => values[m.Id]) + adjBefore + adjInside;
-                result.Add(new { item = item.Code, totalQty, totalValue, issuedQty = -pending.Sum(m => m.Quantity), issuedValue = issueValues.Sum() });
-            }
-            if (result.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Không có phiếu xuất nào chờ tính giá trong kỳ.");
-
-            db.CostingRuns.Add(run);
-            run.ResultJson = JsonSerializer.Serialize(result);
-            if (glLines.Count > 0)
-            {
-                var wh = await db.Warehouses.AsNoTracking().FirstAsync(w => w.Id == warehouseId);
-                var v = await engine.PostSystemVoucherAsync(ctx, new VoucherInput(VoucherTypes.InventoryCosting, period.EndDate, period.EndDate,
-                    $"Tính giá xuất kho bình quân tháng {period.StartDate:MM/yyyy} kho {wh.Code}", glLines, SourceSystem: CostingSource, SourceId: run.Id.ToString()));
-                run.VoucherId = v.Id;
-            }
-            await audit.AppendAsync(ctx.CompanyId, ctx, "costing.run", "costing_run", run.Id.ToString(), new { warehouseId, period = period.StartDate, result });
-            await db.SaveChangesAsync();
-            return run;
-        });
-    }
-
     public async Task ReverseCostingRunAsync(SessionContext ctx, Guid runId, string reason)
     {
         ctx.Require(Permissions.VoucherReverse);
@@ -1202,15 +1096,24 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             if (await db.CostingRuns.AnyAsync(r => r.CompanyId == ctx.CompanyId && r.WarehouseId == run.WarehouseId && r.Status == CostingRunStatus.Active && r.PeriodStart > run.PeriodStart))
                 throw new DomainException(ErrorCodes.PeriodCosted, "Các kỳ sau đã tính giá; hủy từ kỳ gần nhất trở về trước.");
             await RequireOpenPeriodAsync(ctx.CompanyId, run.PeriodEnd);
-            await GuardProductionUsesAsync(ctx.CompanyId, run);
-            await Trade.ConsignmentService.GuardMovementsAsync(db, ctx.CompanyId, from v in db.StockValuations join m in db.StockMovements on v.MovementId equals m.Id where v.CostingRunId == run.Id && v.VoidedAt == null select m, $"Lần tính giá {run.PeriodStart:MM/yyyy}");
-            foreach (var v in await db.StockValuations.Where(v => v.CostingRunId == run.Id && v.VoidedAt == null).ToListAsync())
-                v.VoidedAt = clock.UtcNow;
-            if (run.VoucherId is { } vid) await engine.ReverseCoreAsync(ctx, vid, run.PeriodEnd, $"Hủy tính giá: {reason}", allowModuleOwned: true);
-            run.Status = CostingRunStatus.Reversed;
-            run.ReversedAt = clock.UtcNow;
-            run.ReversedBy = ctx.UserId;
-            await audit.AppendAsync(ctx.CompanyId, ctx, "costing.reverse", "costing_run", run.Id.ToString(), new { reason });
+            // Các kho chuyển hàng qua lại được tính giá cùng lúc nên giá của kho này nằm trong giá của kho kia: hủy cả nhóm.
+            var group = run.GroupId is { } gid ? await db.CostingRuns.Where(r => r.CompanyId == ctx.CompanyId && r.GroupId == gid && r.Status == CostingRunStatus.Active).ToListAsync() : [run];
+            foreach (var other in group.Where(o => o.Id != run.Id))
+                if (await db.CostingRuns.AnyAsync(r => r.CompanyId == ctx.CompanyId && r.WarehouseId == other.WarehouseId && r.Status == CostingRunStatus.Active && r.PeriodStart > run.PeriodStart))
+                    throw new DomainException(ErrorCodes.PeriodCosted, $"Kho {await WarehouseCodeAsync(other.WarehouseId)} được tính giá cùng lần này và đã tính giá kỳ sau; hủy từ kỳ gần nhất trở về trước.");
+            await GuardReceiversAsync(ctx.CompanyId, group);
+            foreach (var one in group)
+            {
+                await GuardProductionUsesAsync(ctx.CompanyId, one);
+                await Trade.ConsignmentService.GuardMovementsAsync(db, ctx.CompanyId, from v in db.StockValuations join m in db.StockMovements on v.MovementId equals m.Id where v.CostingRunId == one.Id && v.VoidedAt == null select m, $"Lần tính giá {run.PeriodStart:MM/yyyy}");
+                foreach (var v in await db.StockValuations.Where(v => v.CostingRunId == one.Id && v.VoidedAt == null).ToListAsync())
+                    v.VoidedAt = clock.UtcNow;
+                if (one.VoucherId is { } vid) await engine.ReverseCoreAsync(ctx, vid, one.PeriodEnd, $"Hủy tính giá: {reason}", allowModuleOwned: true);
+                one.Status = CostingRunStatus.Reversed;
+                one.ReversedAt = clock.UtcNow;
+                one.ReversedBy = ctx.UserId;
+                await audit.AppendAsync(ctx.CompanyId, ctx, "costing.reverse", "costing_run", one.Id.ToString(), new { reason, group = run.GroupId });
+            }
             await db.SaveChangesAsync();
         });
     }
@@ -1266,14 +1169,19 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
     public async Task<IReadOnlyList<InventorySummaryRow>> SummaryAsync(SessionContext ctx, DateOnly from, DateOnly to, Guid? warehouseId = null)
     {
         ctx.Require(Permissions.ReportView);
-        var q = db.StockMovements.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.MovementDate <= to);
+        return await SummaryCoreAsync(ctx.CompanyId, from, to, warehouseId);
+    }
+
+    internal async Task<IReadOnlyList<InventorySummaryRow>> SummaryCoreAsync(Guid companyId, DateOnly from, DateOnly to, Guid? warehouseId = null)
+    {
+        var q = db.StockMovements.AsNoTracking().Where(m => m.CompanyId == companyId && m.MovementDate <= to);
         if (warehouseId is not null) q = q.Where(m => m.WarehouseId == warehouseId);
         var moves = await q.ToListAsync();
         var values = await ActiveValuesAsync(q, moves.Select(m => m.Id).ToHashSet());
-        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
-        var whs = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == ctx.CompanyId).ToDictionaryAsync(w => w.Id);
-        var labels = await Regime.RegimeResolver.LabelsAsync(db, ctx.CompanyId, to);
-        var adjQ = db.StockValueAdjustments.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.AdjustmentDate <= to);
+        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == companyId).ToDictionaryAsync(i => i.Id);
+        var whs = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == companyId).ToDictionaryAsync(w => w.Id);
+        var labels = await Regime.RegimeResolver.LabelsAsync(db, companyId, to);
+        var adjQ = db.StockValueAdjustments.AsNoTracking().Where(a => a.CompanyId == companyId && a.AdjustmentDate <= to);
         if (warehouseId is not null) adjQ = adjQ.Where(a => a.WarehouseId == warehouseId);
         var adjs = await adjQ.ToListAsync();
         return moves.GroupBy(m => (m.WarehouseId, m.ItemId)).Select(g =>

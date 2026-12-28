@@ -63,6 +63,8 @@ public sealed class DebtWriteOff
     public Guid? DecidedBy { get; set; }
     public DateTime? DecidedAt { get; set; }
     public Guid? VoucherId { get; set; }
+    /// <summary>Số năm tiếp tục theo dõi khoản nợ sau khi xóa, do kế toán khai theo quy định đang áp dụng.</summary>
+    public int? TrackingYears { get; set; }
     public ICollection<DebtWriteOffItem> Items { get; set; } = [];
 }
 
@@ -71,6 +73,10 @@ public sealed class DebtWriteOffItem
     public Guid Id { get; set; }
     public Guid WriteOffId { get; set; }
     public Guid JournalLineId { get; set; }
+    /// <summary>Loại tiền của khoản nợ ngoại tệ; trống là đồng tiền hạch toán.</summary>
+    public string? Currency { get; set; }
+    /// <summary>Số nguyên tệ xóa; <see cref="Amount"/> là giá trị ghi sổ của số đó.</summary>
+    public decimal? ForeignAmount { get; set; }
     public decimal Amount { get; set; }
     /// <summary>Phần đã trích dự phòng nợ phải thu khó đòi, dùng để bù khi xóa (còn lại ghi chi phí).</summary>
     public decimal ProvisionUsed { get; set; }

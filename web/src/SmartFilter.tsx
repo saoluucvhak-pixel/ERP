@@ -5,17 +5,18 @@ import { askText } from './ask'
 import { datePresets, parseQuery, sameRangeLastYear } from './filter'
 import { applySaved, describeFilter, putSaved, readSaved, savedKey, writeSaved, type SavedFilter } from './savedfilters'
 import { today } from './money'
+import { hasPermission } from './perms'
 
 export interface FilterSelect { key: string; label: string; /** Chữ của lựa chọn trống, mặc định "Tất cả". */ none?: string; options: { value: string; label: string }[] }
 export interface FilterChip { key: string; label: string; count?: number }
 
-/** Niên độ chứa ngày hôm nay và người dùng hiện tại, tải một lần cho mỗi phiên và công ty. */
+/** Niên độ chứa ngày hôm nay và người dùng hiện tại, tải một lần cho mỗi phiên và công ty. Người không xem được kỳ kế toán (thủ kho) thì không hỏi, chỉ thiếu nút lọc theo năm tài chính. */
 const contexts = new Map<string, Promise<{ user: string; fiscal: { from: string; to: string } | null }>>()
 function filterContext() {
   const key = `${session.ownerId}|${session.companyId}`
   let c = contexts.get(key)
   if (!c) {
-    c = Promise.all([get<{ id: string }>('/me'), get<Period[]>('/periods').catch(() => [])]).then(([me, periods]) => {
+    c = Promise.all([get<{ id: string }>('/me'), hasPermission('voucher.view') ? get<Period[]>('/periods').catch(() => []) : []]).then(([me, periods]) => {
       const now = today(), year = periods.find(p => p.startDate <= now && now <= p.endDate)?.fiscalYearId, mine = periods.filter(p => p.fiscalYearId === year)
       return { user: me.id, fiscal: mine.length ? { from: mine.map(p => p.startDate).sort()[0], to: mine.map(p => p.endDate).sort().at(-1)! } : null }
     })

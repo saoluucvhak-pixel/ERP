@@ -30,7 +30,7 @@ public static class InventoryEndpoints
     private static object Dto(StockDocument d) => new
     {
         d.Id, d.Number, type = d.Type.ToString(), d.WarehouseId, d.ToWarehouseId, d.DocumentDate, d.PostingDate, d.Description, d.PartnerId,
-        status = d.Status.ToString(), d.VoucherId, d.ReversesDocumentId, d.CreatedBy, d.RowVersion,
+        status = d.Status.ToString(), d.VoucherId, d.ReversesDocumentId, d.InventoryCountId, d.CreatedBy, d.RowVersion,
         lines = d.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, l.Amount, l.CounterAccountId, l.Description, l.OrderId, l.OrderLineNo, l.SourceInvoiceId }),
     };
 
@@ -110,7 +110,7 @@ public static class InventoryEndpoints
         {
             var ctx = await http.SessionAsync(); ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
             var q = db.StockDocuments.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId);
-            if (counted == true) q = q.Where(d => d.Description.StartsWith(StockService.CountDescription));   // phiếu điều chỉnh kiểm kê
+            if (counted == true) q = q.Where(d => d.InventoryCountId != null || d.Description.StartsWith(StockService.CountDescription));   // phiếu điều chỉnh kiểm kê
             if (from is not null) q = q.Where(d => d.PostingDate >= from);
             if (to is not null) q = q.Where(d => d.PostingDate <= to);
             if (type is not null) q = q.Where(d => d.Type == type);
@@ -147,9 +147,14 @@ public static class InventoryEndpoints
         api.MapPost("/stock-documents/suspects", async (HttpContext http, StockDocumentInput r, StockService s, Guid? excludeId) =>
             Results.Ok(await s.SuspectsAsync(await http.SessionAsync(), r, excludeId)));
         api.MapPut("/stock-documents/{id:guid}", async (HttpContext http, Guid id, long rowVersion, StockDocumentInput r, StockService s) => Results.Ok(Dto(await s.UpdateDraftAsync(await http.SessionAsync(), id, rowVersion, r))));
-        // Kiểm kê: phiếu hàng thừa và phiếu hàng thiếu lập trong một giao dịch.
-        api.MapPost("/stock-documents/count-adjustment", async (HttpContext http, StockCountAdjustmentInput r, StockService s) =>
-            Results.Ok((await s.CreateCountAdjustmentAsync(await http.SessionAsync(), r)).Select(Dto)));
+        var counts = api.MapGroup("/inventory-counts");
+        counts.MapGet("", async (HttpContext http, DateOnly? from, DateOnly? to, Guid? warehouseId, InventoryCountService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), from, to, warehouseId)));
+        counts.MapGet("/{id:guid}", async (HttpContext http, Guid id, InventoryCountService s) => Results.Ok(await s.GetAsync(await http.SessionAsync(), id)));
+        counts.MapPost("", async (HttpContext http, InventoryCountInput r, InventoryCountService s) => { var c = await s.CreateAsync(await http.SessionAsync(), r); return Results.Ok(new { c.Id, c.Number, c.RowVersion }); });
+        counts.MapPut("/{id:guid}", async (HttpContext http, Guid id, long rowVersion, InventoryCountInput r, InventoryCountService s) => { var c = await s.UpdateAsync(await http.SessionAsync(), id, rowVersion, r); return Results.Ok(new { c.Id, c.Number, c.RowVersion }); });
+        counts.MapPost("/{id:guid}/confirm", async (HttpContext http, Guid id, long rowVersion, InventoryCountService s) => Results.Ok(new { (await s.ConfirmAsync(await http.SessionAsync(), id, rowVersion)).RowVersion }));
+        counts.MapPost("/{id:guid}/adjust", async (HttpContext http, Guid id, long rowVersion, InventoryCountAdjustInput r, InventoryCountService s) => Results.Ok((await s.AdjustAsync(await http.SessionAsync(), id, rowVersion, r)).Select(Dto)));
+        counts.MapPost("/{id:guid}/cancel", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, InventoryCountService s) => { await s.CancelAsync(await http.SessionAsync(), id, rowVersion, r.Reason); return Results.NoContent(); });
         api.MapPost("/stock-documents/{id:guid}/post", async (HttpContext http, Guid id, long rowVersion, StockService s) => Results.Ok(Dto(await s.PostDocumentAsync(await http.SessionAsync(), id, rowVersion))));
         api.MapPost("/stock-documents/{id:guid}/reverse", async (HttpContext http, Guid id, long rowVersion, ReverseRequest r, StockService s) =>
             Results.Ok(Dto(await s.ReverseDocumentAsync(await http.SessionAsync(), id, r.ReversalDate, r.Reason, rowVersion))));
@@ -158,7 +163,7 @@ public static class InventoryEndpoints
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
             return Results.Ok(await db.CostingRuns.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId).OrderByDescending(r => r.PeriodStart)
-                .Select(r => new { r.Id, r.WarehouseId, r.PeriodId, r.PeriodStart, r.PeriodEnd, status = r.Status.ToString(), r.VoucherId, r.ResultJson, r.CreatedAt }).ToListAsync());
+                .Select(r => new { r.Id, r.WarehouseId, r.PeriodId, r.PeriodStart, r.PeriodEnd, status = r.Status.ToString(), r.VoucherId, r.GroupId, r.ResultJson, r.CreatedAt }).ToListAsync());
         });
         api.MapPost("/costing-runs", async (HttpContext http, CostingRunRequest r, StockService s) =>
         {
