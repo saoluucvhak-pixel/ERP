@@ -1,0 +1,137 @@
+name: ci
+on:
+  push: { branches: [main] }   # nhánh làm việc đã chạy qua pull_request; để trống thì mỗi lần đẩy chạy hai lượt
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    # Bộ test SQLite chạy một lượt đã gần 40 phút (main 27/12: 39 phút 27 giây), cộng thêm ca của các nhánh là vượt: nới lên 60.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - run: dotnet restore
+      - run: dotnet build --no-restore -c Release
+      # Gói NuGet có lỗ hổng đã biết (kể cả gói gián tiếp) làm hỏng CI: `dotnet list` luôn thoát 0 nên phải đọc kết quả.
+      - run: |
+          dotnet list HakAccounting.slnx package --vulnerable --include-transitive 2>&1 | tee vulnerable.txt
+          if grep -qE '^\s+>\s' vulnerable.txt; then echo '::error::Có gói NuGet có lỗ hổng đã biết'; exit 1; fi
+      - run: dotnet test --no-build -c Release --logger trx --results-directory TestResults
+      # Kết quả test (.trx) chỉ cần để điều tra khi có test hỏng: tải lên khi bước trước thất bại, giữ 3 ngày.
+      # Hết dung lượng lưu artifact của tài khoản ("Artifact storage quota has been hit", 23/10) không được làm đỏ job khi test đã đạt.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        continue-on-error: true
+        with:
+          name: test-results
+          path: TestResults
+          retention-days: 3
+  # Cùng bộ test tích hợp nhưng chạy trên PostgreSQL (chế độ LAN); mỗi test tạo/xóa DB hak_test_<guid>.
+  # Chia ba phần chạy song song vì TradeTests là một lớp (chạy tuần tự) và cả bộ đã sát 45 phút. "trade-2" và "other" là phần bù nên ca mới luôn nằm trong đúng một phần.
+  backend-postgres:
+    name: backend-postgres (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: trade-1
+            filter: FullyQualifiedName~.TradeTests.P|FullyQualifiedName~.TradeTests.R|FullyQualifiedName~.TradeTests.D
+          - part: trade-2
+            filter: FullyQualifiedName~.TradeTests.&FullyQualifiedName!~.TradeTests.P&FullyQualifiedName!~.TradeTests.R&FullyQualifiedName!~.TradeTests.D
+          - part: other
+            filter: FullyQualifiedName!~.TradeTests.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: hak_admin
+          POSTGRES_PASSWORD: ci_only_password
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U hak_admin"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HAK_TEST_PG: Host=127.0.0.1;Port=5433;Username=hak_admin;Password=ci_only_password
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet test tests/Hak.Integration.Tests -c Release --filter "$FILTER"
+        env:
+          FILTER: ${{ matrix.filter }}
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      # Lỗ hổng mức high trở lên làm hỏng CI; máy chủ audit của npm lỗi tạm (503, hết giờ) thì thử lại tối đa 3 lần (xem script).
+      - name: npm audit (thử lại khi máy chủ npm lỗi tạm)
+        run: bash ../.github/scripts/npm-audit-retry.sh
+        timeout-minutes: 10
+      - run: npm test
+      - run: npm run build
+  # Windows phân giải tên tệp không phân biệt hoa/thường: build tại đây bắt lỗi trùng tên module (QuickAdd.tsx / quickadd.ts) mà Linux không thấy.
+  frontend-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+  # Test giao diện bằng trình duyệt thật (Playwright) trên API + dữ liệu thử: Thêm nhanh, Kiểm tra chứng từ, Worklist, tách chu trình mua / bán.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: dotnet build src/Hak.Api -c Release
+      - run: npm ci
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm run e2e
+        working-directory: web
+        env:
+          E2E_CONFIG: Release
