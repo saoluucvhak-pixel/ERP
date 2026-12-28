@@ -46,8 +46,9 @@ public class ListSearchTests
         Assert.False(ListSearch.Parse(">1").Matches("PN1", ["x"]));   // danh sách không có số tiền
     }
 
-    private sealed record ParseCase(string Q, List<List<string>>? Amounts);
-    private sealed record MatchCase(string Q, string Text, string? Amount, bool Expect);
+    private sealed record ParseCase(string Q, List<List<string>>? Amounts, string[]? Allow);
+    private sealed record MatchCase(string Q, string Text, string? Amount, List<string>? Amounts, string? Number, string[]? Allow,
+        Dictionary<string, List<string?>>? Fields, List<Dictionary<string, List<string?>>>? Lines, bool Expect);
     private sealed record Shared(List<ParseCase> Parse, List<MatchCase> Match);
     private static string Folder([CallerFilePath] string path = "") => Path.GetDirectoryName(Path.GetDirectoryName(path))!;
     private static Shared Cases() => JsonSerializer.Deserialize<Shared>(File.ReadAllText(Path.Combine(Folder(), "search-cases.json")), JsonSerializerOptions.Web)!;
@@ -60,7 +61,7 @@ public class ListSearchTests
         Assert.True(cases.Count >= 30);
         foreach (var c in cases)
         {
-            var s = ListSearch.Parse(c.Q);
+            var s = ListSearch.Parse(c.Q, c.Allow ?? []);
             if (c.Amounts is null) { Assert.True(s.Errors.Count > 0 && s.Amounts.Count == 0, $"{c.Q} phải báo lỗi"); continue; }
             Assert.True(s.Errors.Count == 0, $"{c.Q}: {string.Join(" ", s.Errors)}");
             Assert.Equal(c.Amounts.Count, s.Amounts.Count);
@@ -77,8 +78,10 @@ public class ListSearchTests
     {
         foreach (var c in Cases().Match)
         {
-            var s = ListSearch.Parse(c.Q);
-            var hit = s.Errors.Count == 0 && (c.Amount is null ? s.Matches("", [c.Text]) : s.Matches("", [c.Text], decimal.Parse(c.Amount, CultureInfo.InvariantCulture)));
+            var s = ListSearch.Parse(c.Q, c.Allow ?? []);
+            var amounts = (c.Amounts ?? (c.Amount is null ? [] : [c.Amount])).Select(a => decimal.Parse(a, CultureInfo.InvariantCulture)).ToList();
+            static IReadOnlyDictionary<string, IReadOnlyList<string?>> Of(Dictionary<string, List<string?>> f) => f.ToDictionary(x => x.Key, x => (IReadOnlyList<string?>)x.Value);
+            var hit = s.Matches(new SearchRow(c.Number ?? "", [c.Text], amounts, c.Fields is null ? null : Of(c.Fields), c.Lines?.Select(Of).ToList()));
             Assert.True(c.Expect == hit, $"{c.Q} trên \"{c.Text}\": {hit}, cần {c.Expect}");
         }
     }
@@ -102,5 +105,31 @@ public class ListSearchTests
         Assert.True(Hit("!=0", 5, 10));
         Assert.True(Hit(">1 !=5", 6, 10));
         Assert.False(Hit(">1 !=5", 5, 10));
+    }
+
+    /// <summary>Đợt 3: trường danh sách không khai thì báo lỗi rõ, không coi "kh:abc" là chữ.</summary>
+    [Fact]
+    public void Fields_NotOfferedByTheList_AreReported()
+    {
+        Assert.Contains("không lọc theo tài khoản", Assert.Single(ListSearch.Parse("tk:131").Errors));
+        var s = ListSearch.Parse("tk:131 kh:hiep so:12", ListSearch.Account, ListSearch.Partner, ListSearch.Number);
+        Assert.Empty(s.Errors);
+        Assert.True(s.UsesLines);
+        Assert.False(ListSearch.Parse("so:12", ListSearch.Number).UsesLines);
+        Assert.False(ListSearch.Parse("keo OR dam").UsesLines);
+    }
+
+    /// <summary>Tài khoản và đối tượng trên cùng một dòng của chứng từ: dòng Nợ 131 của KH02 và dòng Có 511 của KH01 không khớp "tk:131 kh:KH01".</summary>
+    [Fact]
+    public void AccountAndPartner_MustHoldOnTheSameVoucherLine()
+    {
+        var row = new SearchRow("PT-0001", ["Thu tiền"], [100m], null,
+            [SearchRow.Of((ListSearch.Account, "131 Phải thu khách hàng"), (ListSearch.Partner, "KH02 Hoàng Anh")), SearchRow.Of((ListSearch.Account, "511 Doanh thu"), (ListSearch.Partner, "KH01 Đại Hiệp"))]);
+        bool Hit(string q) => ListSearch.Parse(q, ListSearch.Account, ListSearch.Partner).ThrowIfInvalid().Matches(row);
+        Assert.False(Hit("tk:131 kh:KH01"));
+        Assert.True(Hit("tk:131 kh:KH02"));
+        Assert.True(Hit("tk:131 OR kh:KH01"));
+        Assert.True(Hit("tk:13 thu"));
+        Assert.False(Hit("tk:131 -kh:\"hoang anh\""));
     }
 }

@@ -3,7 +3,11 @@ import { session } from './api'
 import { filterKey } from './savedfilters'
 import { monthStart, today } from './money'
 
-export interface FilterState { q: string; sel: Record<string, string>; chip: string | null; from: string; to: string }
+export interface FilterState {
+  q: string; sel: Record<string, string>; chip: string | null; from: string; to: string
+  /** Mốc ngày nhanh vừa bấm ("month", "last7"…); gõ ngày tay thì bỏ. Để lưu bộ lọc đúng mốc khi hai mốc trùng khoảng. */
+  preset?: string | null
+}
 
 /** Khoảng ngày mặc định: ngày đầu tháng hiện hành đến ngày hiện hành (tính lại mỗi lần mở màn, không lưu). */
 const fresh = (allDates?: boolean): FilterState => ({ q: '', sel: {}, chip: null, from: allDates ? '' : monthStart(), to: allDates ? '' : today() })

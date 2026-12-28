@@ -264,10 +264,10 @@ export function OrdersView() {
         </div>
       )}
       <div className="scroll">
-        <SmartFilter label="Đơn hàng" dateLabel="ngày đơn" {...orders.bar} placeholder="Tìm số đơn, đối tượng, hợp đồng, vật tư; ví dụ >500tr" hint={'Tìm trong toàn bộ đơn của khoảng ngày đã chọn; gõ nhiều từ, không cần dấu; "cụm từ" để khớp nguyên cụm; >500tr, <=2ty, 10tr..50tr để lọc theo giá trị đơn (sau chiết khấu, trước hoặc sau thuế).'}
+        <SmartFilter label="Đơn hàng" dateLabel="ngày đơn" fields={['kh', 'vt', 'so']} {...orders.bar} placeholder="Tìm số đơn, đối tượng, hợp đồng, vật tư; ví dụ >500tr" hint={'Tìm trong toàn bộ đơn của khoảng ngày đã chọn; gõ nhiều từ, không cần dấu; "cụm từ" để khớp nguyên cụm; >500tr, <=2ty, 10tr..50tr để lọc theo giá trị đơn (sau chiết khấu, trước hoặc sau thuế).'}
           selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }, ...groupSelects(partnerGroups, itemGroups, kind)]}
           chips={[{ key: 'Draft', label: 'Chờ xác nhận', count: chipCounts.Draft }, { key: 'Confirmed', label: 'Đang thực hiện', count: chipCounts.Confirmed }, { key: 'byContract', label: 'Theo hợp đồng', count: chipCounts.byContract }]} />
-        <ErrorBox error={orders.error} />
+        <ErrorBox error={orders.error} retry={orders.reload} />
         <table className="grid">
           <thead><tr><th>Số đơn</th><th>Ngày</th><th>Đối tượng</th><th>Hợp đồng</th><th>Diễn giải</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{orders.rows.map(o => (

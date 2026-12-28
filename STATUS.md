@@ -4,6 +4,12 @@
 
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Tìm kiếm, bộ lọc: đợt 3 — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — ô tìm hiểu OR, NOT (-từ), ngoặc, trường `kh:`, `tk:`, `vt:`, `so:`; tài khoản và đối tượng xét trên cùng một dòng chứng từ; danh sách không nhận trường thì báo rõ; ngày nhanh hôm qua, tuần trước, 7 và 30 ngày qua, cả tháng này; dòng "Đang lọc" diễn giải từng điều kiện; bộ lọc đã lưu đổi tên, nhân bản, ghim, đặt mặc định (vẫn lưu trên máy, chị chốt); nút Thử lại khi tải danh sách lỗi. Không migration, không quyền mới, không đổi định khoản. Đợt 4 đến 8 chưa được duyệt.
+
+Chi tiết: `docs/audit/2026-12-28-search-filter-3.md`.
+
 ## Rà soát nhập liệu giai đoạn 2: đơn vị tính, bảng tỷ giá, tình trạng tích hợp — 28/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — danh mục đơn vị tính (vật tư mới phải dùng mã trong danh mục, vật tư cũ giữ chữ cũ tới khi xác nhận gộp, hệ số theo từng vật tư); bảng tỷ giá theo ngày, ngân hàng, loại, hóa đơn bán gợi ý tỷ giá mua, hóa đơn mua gợi ý tỷ giá bán; trang tình trạng tích hợp ở Quản trị. Migration `Phase63UnitsFxQuotes` (SQLite và PostgreSQL), không quyền mới, không đổi hạch toán.

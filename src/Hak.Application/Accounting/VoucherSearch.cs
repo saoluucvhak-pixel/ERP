@@ -16,12 +16,27 @@ public static class VoucherSearch
     /// ID các chứng từ khớp, giữ thứ tự của <paramref name="ordered"/>. CSDL không bỏ dấu tiếng Việt được nên so ở máy chủ, chỉ đọc số và diễn giải; có điều kiện số tiền
     /// thì đọc thêm số tiền của chứng từ (tổng bên Nợ, đúng số hiện ở danh sách).
     /// </summary>
-    public static async Task<List<Guid>> FindIdsAsync(IQueryable<Voucher> ordered, ListSearch find)
+    public static async Task<List<Guid>> FindIdsAsync(HakDbContext db, Guid companyId, IQueryable<Voucher> ordered, ListSearch find)
     {
+        if (find.UsesLines) return await ByLinesAsync(db, companyId, ordered, find);
         if (!find.HasAmount)
             return (await ordered.Select(v => new { v.Id, v.Number, v.Description }).ToListAsync()).Where(v => find.Matches(v.Number, [v.Description])).Select(v => v.Id).ToList();
         return (await ordered.Select(v => new { v.Id, v.Number, v.Description, Debits = v.Lines.Where(l => l.Side == Hak.Domain.Vouchers.Side.Debit).Select(l => l.Amount).ToList() }).AsSplitQuery().ToListAsync())
             .Where(v => find.Matches(v.Number, [v.Description], v.Debits.Sum(a => a))).Select(v => v.Id).ToList();
+    }
+
+    /// <summary>Trường ô tìm của danh sách chứng từ: tk:, kh: xét trên từng dòng chứng từ; so: theo số chứng từ.</summary>
+    public static readonly string[] Fields = [ListSearch.Account, ListSearch.Partner, ListSearch.Number];
+
+    /// <summary>Tìm theo tài khoản, đối tượng của từng dòng (tk:131 kh:KH01 phải đúng trên cùng một dòng): đọc thêm tài khoản, đối tượng của các dòng.</summary>
+    private static async Task<List<Guid>> ByLinesAsync(HakDbContext db, Guid companyId, IQueryable<Voucher> ordered, ListSearch find)
+    {
+        var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId).Select(a => new { a.Id, a.Code, a.Name }).ToDictionaryAsync(a => a.Id, a => $"{a.Code} {a.Name}");
+        var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == companyId).Select(p => new { p.Id, p.Code, p.Name, p.TaxCode }).ToDictionaryAsync(p => p.Id, p => $"{p.Code} | {p.Name} | {p.TaxCode}");
+        var rows = await ordered.Select(v => new { v.Id, v.Number, v.Description, Lines = v.Lines.Select(l => new { l.AccountId, l.PartnerId, l.Side, l.Amount }).ToList() }).AsSplitQuery().ToListAsync();
+        return rows.Where(v => find.Matches(new SearchRow(v.Number, [v.Description], [v.Lines.Where(l => l.Side == Side.Debit).Sum(l => l.Amount)], null,
+                [.. v.Lines.Select(l => SearchRow.Of((ListSearch.Account, accounts.GetValueOrDefault(l.AccountId)), (ListSearch.Partner, l.PartnerId is { } p ? partners.GetValueOrDefault(p) : null)))])))
+            .Select(v => v.Id).ToList();
     }
 
     /// <summary>

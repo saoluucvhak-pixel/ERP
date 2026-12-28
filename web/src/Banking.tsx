@@ -142,12 +142,12 @@ function PaymentOrders() {
         </div>
       </div>
       {only && <div className="toolbar"><span>Đang lọc: {only.ids ? `${only.ids.length} lệnh vừa lập` : (only.status ?? '').split(',').map(s => PO_STATUS[s] ?? s).join(', ')}</span><button onClick={() => setOnly(undefined)}>Hiện mọi lệnh</button></div>}
-      <SmartFilter label="Lệnh thanh toán" dateLabel="ngày đề nghị" allDates {...orders.bar} placeholder="Tìm số lệnh, nhà cung cấp, số tài khoản; ví dụ >500tr"
+      <SmartFilter label="Lệnh thanh toán" dateLabel="ngày đề nghị" allDates fields={['kh', 'so']} {...orders.bar} placeholder="Tìm số lệnh, nhà cung cấp, số tài khoản; ví dụ >500tr"
         hint={'Tìm trong toàn bộ lệnh: số lệnh, đối tượng, người thụ hưởng, số tài khoản, nội dung, mã giao dịch; >500tr, <=2ty để lọc theo số tiền.'}
         selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(PO_STATUS).map(([value, label]) => ({ value, label })) },
           { key: 'bankAccountId', label: 'Tài khoản chi', options: accounts.filter(a => a.cashKind === 'Bank' && a.isPostable).map(a => ({ value: a.id, label: `${a.code} – ${a.name}` })) }, ...groupSelects(partnerGroups, null, 'Purchase')]}
         chips={[{ key: 'Created', label: 'Chờ duyệt', count: counts.Created }, { key: 'Approved', label: 'Chờ gửi ngân hàng', count: counts.Approved }, { key: 'SentToBank', label: 'Chờ ngân hàng chi', count: counts.SentToBank }]} />
-      <ErrorBox error={orders.error} />
+      <ErrorBox error={orders.error} retry={orders.reload} />
       <div className="toolbar">
         <span className="muted">Đã chọn {chosen.length} lệnh · {currencies.map(c => `${formatMoney(addMoney(chosen.filter(p => (p.currency ?? 'VND') === c).map(p => p.amount)))} ${c}`).join(' · ') || '0'}</span>
         {mixed && <span className="muted" style={{ color: 'var(--danger)' }}>Mỗi tệp chuyển tiền chỉ có một loại tiền: bỏ chọn bớt lệnh.</span>}

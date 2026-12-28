@@ -50,12 +50,13 @@ public static class BankingEndpoints
             var ordered = q.OrderByDescending(p => p.Number).ThenByDescending(p => p.Id);
             var rest = ListCursor.Parse(after) is { } c ? ordered.Where(p => string.Compare(p.Number, c.Number) < 0 || (p.Number == c.Number && p.Id.CompareTo(c.Id) < 0)) : null;
             List<Guid>? hits = null;
-            var find = ListSearch.Parse(text).ThrowIfInvalid();
+            var find = ListSearch.Parse(text, ListSearch.Partner, ListSearch.Number).ThrowIfInvalid();
             if (!find.IsEmpty)
             {
                 var partners = await ListPages.PartnersAsync(db, ctx.CompanyId);
                 hits = (await ordered.Select(p => new { p.Id, p.Number, p.PartnerId, p.Description, p.BeneficiaryName, p.BeneficiaryAccountNo, p.BeneficiaryBank, p.BankReference, p.Amount }).ToListAsync())
-                    .Where(p => find.Matches(p.Number, [p.Description, partners.Text(p.PartnerId), p.BeneficiaryName, p.BeneficiaryAccountNo, p.BeneficiaryBank, p.BankReference], p.Amount)).Select(p => p.Id).ToList();
+                    .Where(p => find.Matches(new SearchRow(p.Number, [p.Description, partners.Text(p.PartnerId), p.BeneficiaryName, p.BeneficiaryAccountNo, p.BeneficiaryBank, p.BankReference], [p.Amount],
+                        SearchRow.Of((ListSearch.Partner, partners.Text(p.PartnerId)), (ListSearch.Partner, p.BeneficiaryName))))).Select(p => p.Id).ToList();
             }
             var (rows, total, next) = await ListPages.PageAsync(ordered, rest, hits, s, t, p => new ListCursor(p.RequestedDate, p.Number, p.Id));
             return Results.Ok(new { items = rows.Select(Dto), total, hasMore = next is not null, next });

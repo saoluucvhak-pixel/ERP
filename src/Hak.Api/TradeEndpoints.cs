@@ -82,13 +82,14 @@ public static class TradeEndpoints
             var ordered = q.OrderByDescending(i => i.PostingDate).ThenByDescending(i => i.Number).ThenByDescending(i => i.Id);
             var rest = ListCursor.Parse(after) is { } c ? ordered.Where(i => i.PostingDate < c.Date || (i.PostingDate == c.Date && (string.Compare(i.Number, c.Number) < 0 || (i.Number == c.Number && i.Id.CompareTo(c.Id) < 0)))) : null;
             List<Guid>? hits = null;
-            var find = ListSearch.Parse(search).ThrowIfInvalid();
+            var find = ListSearch.Parse(search, ListSearch.Partner, ListSearch.Item, ListSearch.Number).ThrowIfInvalid();
             if (!find.IsEmpty)
             {
                 var (partners, items) = (await ListPages.PartnersAsync(db, ctx.CompanyId), await ListPages.ItemsAsync(db, ctx.CompanyId));
                 hits = (await ordered.Select(i => new { i.Id, i.Number, i.InvoiceSeries, i.InvoiceNo, i.Description, i.PartnerId, i.Currency, Lines = i.Lines.Select(l => new { l.ItemId, l.Description, l.FunctionalAmount, l.VatAmount }).ToList() }).AsSplitQuery().ToListAsync())
-                    .Where(i => find.Matches(i.Number, [$"{i.InvoiceSeries}/{i.InvoiceNo}", i.Description, i.Currency, partners.Text(i.PartnerId), .. i.Lines.Select(l => items.Text(l.ItemId)), .. i.Lines.Select(l => l.Description)],
-                        i.Lines.Sum(l => l.FunctionalAmount), i.Lines.Sum(l => l.FunctionalAmount + l.VatAmount))).Select(i => i.Id).ToList();
+                    .Where(i => find.Matches(new SearchRow(i.Number, [$"{i.InvoiceSeries}/{i.InvoiceNo}", i.Description, i.Currency, partners.Text(i.PartnerId), .. i.Lines.Select(l => items.Text(l.ItemId)), .. i.Lines.Select(l => l.Description)],
+                        [i.Lines.Sum(l => l.FunctionalAmount), i.Lines.Sum(l => l.FunctionalAmount + l.VatAmount)],
+                        SearchRow.Of((ListSearch.Partner, partners.Text(i.PartnerId))), [.. i.Lines.Select(l => SearchRow.Of((ListSearch.Item, items.Text(l.ItemId))))]))).Select(i => i.Id).ToList();
             }
             return await PagedAsync(http, ordered.Include(i => i.Lines), rest?.Include(i => i.Lines), hits, page, pageSize, i => new ListCursor(i.PostingDate, i.Number, i.Id), i => Dto(i));
         });
@@ -164,7 +165,7 @@ public static class TradeEndpoints
             var ordered = q.OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.Number).ThenByDescending(o => o.Id);
             var rest = ListCursor.Parse(after) is { } c ? ordered.Where(o => o.OrderDate < c.Date || (o.OrderDate == c.Date && (string.Compare(o.Number, c.Number) < 0 || (o.Number == c.Number && o.Id.CompareTo(c.Id) < 0)))) : null;
             List<Guid>? hits = null;
-            var find = ListSearch.Parse(search).ThrowIfInvalid();
+            var find = ListSearch.Parse(search, ListSearch.Partner, ListSearch.Item, ListSearch.Number).ThrowIfInvalid();
             if (!find.IsEmpty)
             {
                 var (partners, items) = (await ListPages.PartnersAsync(db, ctx.CompanyId), await ListPages.ItemsAsync(db, ctx.CompanyId));
@@ -176,8 +177,9 @@ public static class TradeEndpoints
                     {
                         var dp = decimals.GetValueOrDefault(o.Currency ?? functional, 2);
                         var nets = o.Lines.Select(l => (Net: LineMoney.Net(l.Quantity, l.UnitPrice, l.DiscountPercent, dp), l.VatRate)).ToList();
-                        return find.Matches(o.Number, [o.ContractNo, o.Description, o.Currency, partners.Text(o.PartnerId), .. o.Lines.Select(l => items.Text(l.ItemId))],
-                            nets.Sum(n => n.Net), nets.Sum(n => n.Net + LineMoney.Tax(n.Net, n.VatRate, dp)));
+                        return find.Matches(new SearchRow(o.Number, [o.ContractNo, o.Description, o.Currency, partners.Text(o.PartnerId), .. o.Lines.Select(l => items.Text(l.ItemId))],
+                            [nets.Sum(n => n.Net), nets.Sum(n => n.Net + LineMoney.Tax(n.Net, n.VatRate, dp))],
+                            SearchRow.Of((ListSearch.Partner, partners.Text(o.PartnerId))), [.. o.Lines.Select(l => SearchRow.Of((ListSearch.Item, items.Text(l.ItemId))))]));
                     }).Select(o => o.Id).ToList();
             }
             return await PagedAsync(http, ordered.Include(o => o.Lines), rest?.Include(o => o.Lines), hits, page, pageSize, o => new ListCursor(o.OrderDate, o.Number, o.Id), OrderDto);

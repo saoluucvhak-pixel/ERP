@@ -1,5 +1,5 @@
 {
- "note": "Bộ ca dùng chung cho web/src/filter.ts (filter.test.ts) và src/Hak.Domain/Common/ListSearch.cs (ListSearchTests.cs). Sửa một bên thì sửa cả hai và thêm ca vào đây. amounts = null nghĩa là truy vấn phải báo lỗi.",
+ "note": "Bộ ca dùng chung cho web/src/filter.ts (filter.test.ts) và src/Hak.Domain/Common/ListSearch.cs (ListSearchTests.cs). Sửa một bên thì sửa cả hai và thêm ca vào đây. amounts = null nghĩa là truy vấn phải báo lỗi. allow: các trường danh sách nhận (mặc định không có). Ca khớp: amount là một số, amounts là nhiều số; number là số chứng từ; fields là trường của cả chứng từ, lines là trường từng dòng chi tiết.",
  "parse": [
   {
    "q": "=1.001tr",
@@ -559,6 +559,134 @@
      "10000000"
     ]
    ]
+  },
+  {
+   "q": "keo OR dam",
+   "amounts": []
+  },
+  {
+   "q": "keo | dam >5tr",
+   "amounts": [
+    [
+     ">",
+     "5000000"
+    ]
+   ]
+  },
+  {
+   "q": "-huy >= 5 tr",
+   "amounts": [
+    [
+     ">=",
+     "5000000"
+    ]
+   ]
+  },
+  {
+   "q": "NOT (>1tr OR <0)",
+   "amounts": [
+    [
+     ">",
+     "1000000"
+    ],
+    [
+     "<",
+     "0"
+    ]
+   ]
+  },
+  {
+   "q": "(keo",
+   "amounts": null
+  },
+  {
+   "q": "keo)",
+   "amounts": null
+  },
+  {
+   "q": "()",
+   "amounts": null
+  },
+  {
+   "q": "OR keo",
+   "amounts": null
+  },
+  {
+   "q": "keo OR",
+   "amounts": null
+  },
+  {
+   "q": "keo OR OR dam",
+   "amounts": null
+  },
+  {
+   "q": "NOT",
+   "amounts": null
+  },
+  {
+   "q": "keo -",
+   "amounts": []
+  },
+  {
+   "q": "-(",
+   "amounts": null
+  },
+  {
+   "q": "tk:131",
+   "amounts": null
+  },
+  {
+   "q": "tk:131",
+   "allow": [
+    "tk"
+   ],
+   "amounts": []
+  },
+  {
+   "q": "kh:",
+   "allow": [
+    "kh"
+   ],
+   "amounts": null
+  },
+  {
+   "q": "kh: \"Đại Hiệp\" >1tr",
+   "allow": [
+    "kh"
+   ],
+   "amounts": [
+    [
+     ">",
+     "1000000"
+    ]
+   ]
+  },
+  {
+   "q": "vt:keo",
+   "allow": [
+    "kh",
+    "tk"
+   ],
+   "amounts": null
+  },
+  {
+   "q": "abc:def",
+   "amounts": []
+  },
+  {
+   "q": "8:30",
+   "amounts": []
+  },
+  {
+   "q": "ncc:abc dt:x",
+   "allow": [
+    "kh"
+   ],
+   "amounts": []
+  },
+  {
+   "q": "-5tr",
+   "amounts": []
   }
  ],
  "match": [
@@ -867,6 +995,485 @@
    "text": "x",
    "amount": "4999999",
    "expect": false
+  },
+  {
+   "q": "keo OR dam",
+   "text": "Bán gỗ dăm tháng 2 | Công ty Đại Hiệp",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "keo OR xang",
+   "text": "Bán gỗ dăm tháng 2 | Công ty Đại Hiệp",
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "keo | dam",
+   "text": "Bán gỗ dăm tháng 2 | Công ty Đại Hiệp",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "hiep keo OR dam",
+   "text": "Bán gỗ dăm tháng 2 | Công ty Đại Hiệp",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "(keo OR xang) hiep",
+   "text": "Bán gỗ dăm tháng 2 | Công ty Đại Hiệp",
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "-hiep",
+   "text": "Bán gỗ dăm tháng 2 | Công ty Đại Hiệp",
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "-keo dam",
+   "text": "Bán gỗ dăm tháng 2 | Công ty Đại Hiệp",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "NOT keo",
+   "text": "Bán gỗ dăm tháng 2 | Công ty Đại Hiệp",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "NOT \"dai hiep\"",
+   "text": "Bán gỗ dăm tháng 2 | Công ty Đại Hiệp",
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "-\"go dam\"",
+   "text": "Bán gỗ dăm tháng 2 | Công ty Đại Hiệp",
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "-(keo OR hiep)",
+   "text": "Bán gỗ dăm tháng 2 | Công ty Đại Hiệp",
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "-(keo OR xang)",
+   "text": "Bán gỗ dăm tháng 2 | Công ty Đại Hiệp",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "not keo",
+   "text": "Bán gỗ dăm tháng 2 | Công ty Đại Hiệp",
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "Gỗ - dăm",
+   "text": "Bán gỗ dăm tháng 2 | Công ty Đại Hiệp",
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": ">5tr OR =0",
+   "text": "x",
+   "amount": "0",
+   "expect": true
+  },
+  {
+   "q": ">5tr OR =0",
+   "text": "x",
+   "amount": "10",
+   "expect": false
+  },
+  {
+   "q": "NOT >5tr",
+   "text": "x",
+   "amount": "10",
+   "expect": true
+  },
+  {
+   "q": "NOT >5tr",
+   "text": "x",
+   "amount": "6000000",
+   "expect": false
+  },
+  {
+   "q": "-hiep OR >5tr",
+   "text": "Bán gỗ dăm tháng 2 | Công ty Đại Hiệp",
+   "amount": "6000000",
+   "expect": true
+  },
+  {
+   "q": ">1.050.000 <1.060.000",
+   "text": "x",
+   "amounts": [
+    "1000000",
+    "1100000"
+   ],
+   "expect": false
+  },
+  {
+   "q": ">1tr (<1.050.000 OR >2tr)",
+   "text": "x",
+   "amounts": [
+    "900000",
+    "1100000"
+   ],
+   "expect": false
+  },
+  {
+   "q": ">1tr (<1.050.000 OR >1.090.000)",
+   "text": "x",
+   "amounts": [
+    "900000",
+    "1100000"
+   ],
+   "expect": true
+  },
+  {
+   "q": "so:0012",
+   "text": "x",
+   "number": "BH-2026-0012",
+   "allow": [
+    "so"
+   ],
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "so:0013",
+   "text": "x",
+   "number": "BH-2026-0012",
+   "allow": [
+    "so"
+   ],
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "kh:hiep",
+   "text": "x",
+   "allow": [
+    "kh"
+   ],
+   "fields": {
+    "kh": [
+     "KH01 Công ty Đại Hiệp"
+    ]
+   },
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "kh:\"dai hiep\"",
+   "text": "x",
+   "allow": [
+    "kh"
+   ],
+   "fields": {
+    "kh": [
+     "KH01 Công ty Đại Hiệp"
+    ]
+   },
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "kh:\"hiep dai\"",
+   "text": "x",
+   "allow": [
+    "kh"
+   ],
+   "fields": {
+    "kh": [
+     "KH01 Công ty Đại Hiệp"
+    ]
+   },
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "kh:hiep",
+   "text": "Công ty Đại Hiệp",
+   "allow": [
+    "kh"
+   ],
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "tk:131",
+   "text": "x",
+   "allow": [
+    "tk"
+   ],
+   "lines": [
+    {
+     "tk": [
+      "1311 Phải thu khách hàng"
+     ]
+    }
+   ],
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "tk:131",
+   "text": "x",
+   "allow": [
+    "tk"
+   ],
+   "lines": [
+    {
+     "tk": [
+      "3131 Thuế"
+     ]
+    }
+   ],
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "tk:thue",
+   "text": "x",
+   "allow": [
+    "tk"
+   ],
+   "lines": [
+    {
+     "tk": [
+      "3331 Thuế GTGT phải nộp"
+     ]
+    }
+   ],
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "tk:131 kh:hiep",
+   "text": "x",
+   "allow": [
+    "tk",
+    "kh"
+   ],
+   "lines": [
+    {
+     "tk": [
+      "131 Phải thu"
+     ],
+     "kh": [
+      "KH02 Hoàng Anh"
+     ]
+    },
+    {
+     "tk": [
+      "511 Doanh thu"
+     ],
+     "kh": [
+      "KH01 Đại Hiệp"
+     ]
+    }
+   ],
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "tk:131 kh:hiep",
+   "text": "x",
+   "allow": [
+    "tk",
+    "kh"
+   ],
+   "lines": [
+    {
+     "tk": [
+      "131 Phải thu"
+     ],
+     "kh": [
+      "KH01 Đại Hiệp"
+     ]
+    },
+    {
+     "tk": [
+      "511 Doanh thu"
+     ]
+    }
+   ],
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "tk:131 (kh:hiep OR kh:anh)",
+   "text": "x",
+   "allow": [
+    "tk",
+    "kh"
+   ],
+   "lines": [
+    {
+     "tk": [
+      "131 Phải thu"
+     ],
+     "kh": [
+      "KH02 Hoàng Anh"
+     ]
+    },
+    {
+     "tk": [
+      "511 Doanh thu"
+     ],
+     "kh": [
+      "KH01 Đại Hiệp"
+     ]
+    }
+   ],
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "tk:131 -kh:hiep",
+   "text": "x",
+   "allow": [
+    "tk",
+    "kh"
+   ],
+   "lines": [
+    {
+     "tk": [
+      "131 Phải thu"
+     ],
+     "kh": [
+      "KH02 Hoàng Anh"
+     ]
+    },
+    {
+     "tk": [
+      "511 Doanh thu"
+     ],
+     "kh": [
+      "KH01 Đại Hiệp"
+     ]
+    }
+   ],
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "-tk:131",
+   "text": "x",
+   "allow": [
+    "tk"
+   ],
+   "lines": [
+    {
+     "tk": [
+      "1111 Tiền mặt"
+     ]
+    },
+    {
+     "tk": [
+      "642 Chi phí"
+     ]
+    }
+   ],
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "kh:hiep vt:keo",
+   "text": "x",
+   "allow": [
+    "kh",
+    "vt"
+   ],
+   "fields": {
+    "kh": [
+     "KH01 Đại Hiệp"
+    ]
+   },
+   "lines": [
+    {
+     "vt": [
+      "VT01 Dăm keo"
+     ]
+    }
+   ],
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "vt:keo vt:bach",
+   "text": "x",
+   "allow": [
+    "vt"
+   ],
+   "lines": [
+    {
+     "vt": [
+      "VT01 Dăm keo"
+     ]
+    },
+    {
+     "vt": [
+      "VT02 Dăm bạch đàn"
+     ]
+    }
+   ],
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "vt:keo OR vt:bach",
+   "text": "x",
+   "allow": [
+    "vt"
+   ],
+   "lines": [
+    {
+     "vt": [
+      "VT01 Dăm keo"
+     ]
+    },
+    {
+     "vt": [
+      "VT02 Dăm bạch đàn"
+     ]
+    }
+   ],
+   "amount": null,
+   "expect": true
+  },
+  {
+   "q": "vt:keo",
+   "text": "x",
+   "allow": [
+    "vt"
+   ],
+   "amount": null,
+   "expect": false
+  },
+  {
+   "q": "tk:131 >5tr",
+   "text": "x",
+   "allow": [
+    "tk"
+   ],
+   "lines": [
+    {
+     "tk": [
+      "131 Phải thu"
+     ]
+    }
+   ],
+   "amount": "6000000",
+   "expect": true
   }
  ]
 }

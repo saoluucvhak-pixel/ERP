@@ -302,7 +302,8 @@ try
     IQueryable<Voucher> Desk(HakDbContext db) => db.Vouchers.AsNoTracking().Where(v => v.CompanyId == companyId);
     foreach (var (label, skip) in new[] { ("đầu", 0), ("cuối", Math.Max(vouchers - 50, 0)) })
         await Time($"Danh sách chứng từ, trang {label} (50 dòng)", async db => await Desk(db).CountAsync() + " chứng từ, " + (await Desk(db).Include(v => v.Lines).OrderBy(v => v.PostingDate).ThenBy(v => v.Number).Skip(skip).Take(50).ToListAsync()).Count + " dòng");
-    await Time("Tìm chứng từ không dấu trong cả năm", async db => (await VoucherSearch.FindIdsAsync(Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number), ListSearch.Parse("ban hang"))).Count + " khớp");
+    await Time("Tìm chứng từ không dấu trong cả năm", async db => (await VoucherSearch.FindIdsAsync(db, companyId, Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number), ListSearch.Parse("ban hang"))).Count + " khớp");
+    await Time("Tìm chứng từ theo tài khoản, đối tượng trên cùng dòng", async db => (await VoucherSearch.FindIdsAsync(db, companyId, Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number), ListSearch.Parse("tk:131 -kh:zzz", VoucherSearch.Fields))).Count + " khớp");
     await Time("Nhắc chứng từ nghi trùng trước khi lưu", async db => (await VoucherSuspects.FindAsync(db, viewer, new VoucherInput(VoucherTypes.General, new(2026, 6, 15), new(2026, 6, 15), "x",
         [new(acc["AR"], Side.Debit, 1_234_567, aPartner), new(acc["REV"], Side.Credit, 1_234_567)]))).Count + " nghi trùng");
     await Time("Số dư TK tiền tại cuối năm", async db => (await new LedgerQueryService(db).AccountBalanceAsync(viewer, acc["CASH"], new(2026, 12, 31))).ToString("N0") + " đ");
