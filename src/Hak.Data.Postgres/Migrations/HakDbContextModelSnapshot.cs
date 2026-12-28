@@ -3510,6 +3510,56 @@ namespace Hak.Data.Postgres.Migrations
                     b.ToTable("catalog_group_members");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Catalog.UnitOfMeasure", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("code");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("row_version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_units_of_measure");
+
+                    b.HasIndex("CompanyId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_units_of_measure_company_id_code");
+
+                    b.ToTable("units_of_measure", (string)null);
+                });
+
             modelBuilder.Entity("Hak.Domain.Common.IdempotencyRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4660,6 +4710,73 @@ namespace Hak.Data.Postgres.Migrations
                         .HasDatabaseName("ix_form_record_lines_record_id_line_no");
 
                     b.ToTable("form_record_lines");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Fx.FxQuote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<decimal>("ExchangeRate")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("exchange_rate");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("note");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("source");
+
+                    b.HasKey("Id")
+                        .HasName("pk_fx_quotes");
+
+                    b.HasIndex("Currency")
+                        .HasDatabaseName("ix_fx_quotes_currency");
+
+                    b.HasIndex("CompanyId", "Currency", "Kind", "Date", "Source")
+                        .IsUnique()
+                        .HasDatabaseName("ix_fx_quotes_company_id_currency_kind_date_source");
+
+                    b.ToTable("fx_quotes", (string)null);
                 });
 
             modelBuilder.Entity("Hak.Domain.Fx.FxRevaluationRun", b =>
@@ -16482,6 +16599,16 @@ namespace Hak.Data.Postgres.Migrations
                         .HasConstraintName("fk_catalog_group_members_catalog_groups_group_id");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Catalog.UnitOfMeasure", b =>
+                {
+                    b.HasOne("Hak.Domain.Organization.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_units_of_measure_companies_company_id");
+                });
+
             modelBuilder.Entity("Hak.Domain.Cycles.GoodsInspection", b =>
                 {
                     b.HasOne("Hak.Domain.Inventory.StockDocument", null)
@@ -16704,6 +16831,23 @@ namespace Hak.Data.Postgres.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_form_record_lines_form_records_record_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Fx.FxQuote", b =>
+                {
+                    b.HasOne("Hak.Domain.Organization.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_fx_quotes_companies_company_id");
+
+                    b.HasOne("Hak.Domain.Organization.Currency", null)
+                        .WithMany()
+                        .HasForeignKey("Currency")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_fx_quotes_currencies_currency");
                 });
 
             modelBuilder.Entity("Hak.Domain.Inventory.CostingPolicy", b =>

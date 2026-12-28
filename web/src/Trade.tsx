@@ -154,6 +154,18 @@ export function TradeView() {
       setInfo(`Đã ghi nhận ${i.invoiceSeries}/${i.invoiceNo} đã phát hành bên ngoài. Theo dõi ở màn Hóa đơn điện tử.`)
     })
   }
+  // Tỷ giá gợi ý từ bảng tỷ giá: bán dùng tỷ giá mua, mua dùng tỷ giá bán, ngày công bố gần nhất không sau ngày hóa đơn. Chỉ gợi ý, người lập bấm Dùng hoặc tự nhập.
+  const suggestKey = head.currency && head.invoiceDate ? `${head.currency}|${head.invoiceDate}|${kind}` : ''
+  const [suggestion, setSuggestion] = useState<{ key: string; kind: string; source: string; date: string; exchangeRate: string; others: number } | null>(null)
+  const suggested = suggestion && suggestion.key === suggestKey ? suggestion : null   // gợi ý của loại tiền, ngày khác thì không hiện
+  useEffect(() => {
+    if (!suggestKey) return
+    let live = true
+    const [currency, date, side] = suggestKey.split('|')
+    get<{ kind: string; quotes: { source: string; date: string; exchangeRate: string }[] }>(`/fx-quotes/suggest?currency=${currency}&date=${date}&side=${side}`)
+      .then(r => { if (live) setSuggestion(r.quotes.length ? { key: suggestKey, kind: r.kind, ...r.quotes[0], others: r.quotes.length - 1 } : null) }).catch(() => { /* không có gợi ý thì người lập tự nhập */ })
+    return () => { live = false }
+  }, [suggestKey])
   const pickCurrency = (currency: string) => {
     // Đơn giá đã điền từ đơn hàng theo loại tiền cũ không dùng được cho loại tiền mới.
     setLines(ls => ls.map(l => (l.candidate && l.price && l.price === l.auto?.price ? { ...l, price: '', auto: { ...l.auto, price: '' } } : l)))
@@ -271,7 +283,9 @@ export function TradeView() {
           <label title="Chiết khấu thanh toán: giảm P% tiền hàng nếu trả đủ trong N ngày kể từ ngày hóa đơn. Để trống thì lấy theo điều khoản của đối tượng.">CK thanh toán %<QtyInput className="num" size={5} value={head.discPct} onChange={e => setHead(h => ({ ...h, discPct: e.target.value }))} placeholder="vd 2" /></label>
           <label>trong (ngày)<input className="num" size={4} inputMode="numeric" value={head.discDays} onChange={e => setHead(h => ({ ...h, discDays: e.target.value }))} placeholder="vd 10" /></label>
           <label>Nguyên tệ<select aria-label="Nguyên tệ" value={head.currency} onChange={e => pickCurrency(e.target.value)}><option value="">VND</option>{head.currency && !currencies.some(c => c.code === head.currency) && <option>{head.currency}</option>}{currencies.filter(c => c.code !== 'VND').map(c => <option key={c.code}>{c.code}</option>)}</select></label>
-          {head.currency && <label>Tỷ giá<QtyInput className="num" value={head.rate} onChange={e => setHead(h => ({ ...h, rate: e.target.value }))} /></label>}
+          {head.currency && <label>Tỷ giá<QtyInput className="num" value={head.rate} onChange={e => setHead(h => ({ ...h, rate: e.target.value }))} />
+            {suggested && <span className="muted" style={{ fontSize: '0.85em' }}>Gợi ý tỷ giá {suggested.kind === 'Buy' ? 'mua' : 'bán'} {suggested.source} ngày {formatDate(suggested.date)}: {formatMoney(suggested.exchangeRate)}{suggested.others ? ` (còn ${suggested.others} nguồn khác)` : ''}
+              {head.rate !== formatMoney(suggested.exchangeRate) && <button type="button" style={{ marginLeft: 4 }} onClick={() => setHead(h => ({ ...h, rate: formatMoney(suggested.exchangeRate) }))}>Dùng</button>}</span>}</label>}
           <label style={{ flex: 1, minWidth: 200 }}>Diễn giải<input value={head.description} onChange={e => setHead(h => ({ ...h, description: e.target.value }))} /></label>
         </div>
         <div className="scroll"><table className="grid">

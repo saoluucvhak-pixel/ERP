@@ -33,6 +33,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Company> Companies => Set<Company>();
     public DbSet<Branch> Branches => Set<Branch>();
     public DbSet<Currency> Currencies => Set<Currency>();
+    public DbSet<Hak.Domain.Catalog.UnitOfMeasure> UnitsOfMeasure => Set<Hak.Domain.Catalog.UnitOfMeasure>();
+    public DbSet<Hak.Domain.Fx.FxQuote> FxQuotes => Set<Hak.Domain.Fx.FxQuote>();
     public DbSet<FiscalYear> FiscalYears => Set<FiscalYear>();
     public DbSet<AccountingPeriod> AccountingPeriods => Set<AccountingPeriod>();
     public DbSet<AccountingRegime> AccountingRegimes => Set<AccountingRegime>();
@@ -1175,6 +1177,26 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         {
             e.HasIndex(x => new { x.CompanyId, x.PeriodId }).IsUnique().HasFilter("status = 1");
             e.HasIndex(x => new { x.CompanyId, x.PeriodStart });
+        });
+        b.Entity<Hak.Domain.Catalog.UnitOfMeasure>(e =>
+        {
+            e.ToTable("units_of_measure");
+            e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique();
+            e.Property(x => x.Code).HasMaxLength(20);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<Hak.Domain.Fx.FxQuote>(e =>
+        {
+            e.ToTable("fx_quotes");
+            e.HasIndex(x => new { x.CompanyId, x.Currency, x.Kind, x.Date, x.Source }).IsUnique();
+            e.Property(x => x.Currency).HasMaxLength(3);
+            e.Property(x => x.Source).HasMaxLength(60);
+            e.Property(x => x.Note).HasMaxLength(200);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Currency>().WithMany().HasForeignKey(x => x.Currency).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<CatalogGroup>(e =>
         {

@@ -291,6 +291,7 @@ app.MapProductionEndpoints();
 app.MapBackupEndpoints();
 app.MapDatabaseEndpoints();
 app.MapRemoteAccessEndpoints();
+app.MapIntegrationEndpoints();
 app.MapReportEngineEndpoints();
 app.MapRegimeEndpoints();
 app.MapReconciliationEndpoints();

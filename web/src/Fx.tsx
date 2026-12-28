@@ -10,6 +10,7 @@ import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { useFresh, useResetOnChange } from './fresh'
 import { QtyInput } from './QtyInput'
+import { FxQuotesPanel } from './FxQuotes'
 import { useDraftGuard } from './unsaved'
 
 interface BalanceRow {
@@ -113,6 +114,7 @@ export function FxView() {
       ]} />
       <ErrorBox error={error} />
       {!error && <DoneMsg done={info} />}
+      <FxQuotesPanel />
 
       <div className="scroll"><table className="grid">
         <thead><tr><th>TK</th><th>Đối tượng</th><th>Loại tiền</th><th className="num">Số dư nguyên tệ</th><th className="num">Số dư quy đổi</th><th className="num">Tỷ giá ghi sổ</th><th>Đánh giá lại</th></tr></thead>
