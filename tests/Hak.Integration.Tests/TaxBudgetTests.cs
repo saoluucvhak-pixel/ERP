@@ -19,7 +19,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Integration.Tests;
 
 /// <summary>Phí thu hộ, thuế tài nguyên, phân bổ thuế đầu vào, gợi ý TNDN, thuế nhà thầu, lịch phân bổ, bộ phận và ngân sách.</summary>
-public class TaxBudgetTests
+public partial class TaxBudgetTests
 {
     private static async Task<string> CodeOf(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
     private static DateOnly D(int m, int d) => new(2026, m, d);
@@ -360,7 +360,7 @@ public class TaxBudgetTests
         using var fx = await SetupAsync(); var (h, s) = (fx.H, fx.S);
         var (parent, a, b) = await CentersAsync(fx);
         Assert.Equal(ErrorCodes.DuplicateCode, await CodeOf(() => fx.Centers.SaveAsync(h.Admin, null, new("NM1", "Trùng"))));
-        var rules = (await s.Closing.CreateRuleSetAsync(h.Admin, "KC", D(1, 1), null, [new("Doanh thu", "SALESREV", "RESULT"), new("Chi phí", "EXP", "RESULT"), new("Lãi lỗ", "RESULT", "RETAINED")])).Id;
+        var rules = (await s.Closing.CreateRuleSetAsync(h.Admin, "KC", D(1, 1), null, [new("Doanh thu", "SALESREV", "RESULT", ResultGroup: "Revenue"), new("Chi phí", "EXP", "RESULT", ResultGroup: "Expense"), new("Lãi lỗ", "RESULT", "RETAINED")])).Id;
         await s.Closing.ActivateRuleSetAsync(h.Admin, rules);
         await Sell(fx, "1", D(3, 5), new InvoiceLineInput(70_000_000, Quantity: 1, AccountId: h.Acc["SALESREV"], CostCenterId: a), new InvoiceLineInput(30_000_000, Quantity: 1, AccountId: h.Acc["SALESREV"], CostCenterId: b));
         await fx.Manual(D(3, 6), fx.L("EXP", Side.Debit, 20_000_000, a), fx.L("EXP", Side.Debit, 45_000_000, b), fx.L("EXP", Side.Debit, 5_000_000), fx.L("BANK", Side.Credit, 70_000_000));

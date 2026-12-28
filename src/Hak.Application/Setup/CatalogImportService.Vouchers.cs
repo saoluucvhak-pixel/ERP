@@ -15,10 +15,29 @@ namespace Hak.Application.Setup;
 /// </summary>
 public sealed record VoucherImportRow(int Line, string? Key, string? Date, string? Number = null, string? Description = null, string? AccountCode = null,
     string? PartnerCode = null, string? Debit = null, string? Credit = null, string? Currency = null, string? ForeignAmount = null, string? LineDescription = null,
-    string? Type = null);
+    string? Type = null, string? CostCenterCode = null);
 
-/// <summary>Result of a bulk submit / approve-and-post of imported vouchers.</summary>
-public sealed record ImportPostResult(int Done, IReadOnlyList<string> Failures);
+/// <summary>Nguồn của lần nhập: tên tệp, tên trang (ghi vào lô nhập để người duyệt nhận ra).</summary>
+public sealed record ImportSourceInfo(string? FileName, string? SheetName);
+
+/// <summary>Phạm vi của lệnh hàng loạt: một lô nhập, hoặc mọi chứng từ nhập của công ty khi chọn rõ <see cref="AllCompany"/>. Không chọn gì thì bị từ chối.</summary>
+public sealed record ImportScope(Guid? BatchId = null, bool AllCompany = false);
+public enum ImportAction { Submit, ApproveAndPost }
+
+/// <summary>
+/// Kết quả từng chứng từ: <c>submitted</c>, <c>posted</c>; <c>approved_not_posted</c> (đã duyệt nhưng ghi sổ lỗi, chạy lại sẽ chỉ ghi sổ);
+/// <c>submit_failed</c>, <c>approve_failed</c> (chưa đổi trạng thái); <c>changed</c> (chứng từ đã khác lúc xem trước, không làm gì).
+/// </summary>
+public sealed record ImportPostItem(Guid Id, string Number, DateOnly PostingDate, decimal Amount, string Outcome, string? Message);
+/// <summary>Result of a bulk submit / approve-and-post of imported vouchers. <c>Failures</c> giữ cho nơi gọi cũ; danh sách đủ ở <c>Items</c>.</summary>
+public sealed record ImportPostResult(int Done, IReadOnlyList<string> Failures, IReadOnlyList<ImportPostItem>? Items = null);
+
+public sealed record ImportScopeVoucher(Guid Id, string Number, DateOnly PostingDate, decimal Amount, string Status, long RowVersion);
+/// <summary>Xem trước phạm vi lệnh: số chứng từ, kỳ, tổng tiền, trạng thái, và dấu (fingerprint) phải gửi kèm lệnh ghi.</summary>
+public sealed record ImportScopePreview(ImportAction Action, Guid? BatchId, bool AllCompany, int Count, DateOnly? From, DateOnly? To, decimal Total,
+    IReadOnlyDictionary<string, int> Statuses, IReadOnlyList<ImportScopeVoucher> Vouchers, string Fingerprint);
+public sealed record ImportBatchView(Guid Id, DateTime CreatedAt, string CreatedBy, string? FileName, string? SheetName, int VoucherCount, DateOnly? From, DateOnly? To,
+    decimal Total, IReadOnlyDictionary<string, int> Statuses);
 
 public sealed partial class CatalogImportService
 {
@@ -29,7 +48,7 @@ public sealed partial class CatalogImportService
     /// Validates the whole file and (commit) creates one General-journal Draft per key — all or nothing. Every voucher then goes
     /// through submit → approve → post like any other (bulk actions below keep maker ≠ checker).
     /// </summary>
-    public async Task<ImportResult> ImportVouchersAsync(SessionContext ctx, IReadOnlyList<VoucherImportRow> rows, bool commit)
+    public async Task<ImportResult> ImportVouchersAsync(SessionContext ctx, IReadOnlyList<VoucherImportRow> rows, bool commit, ImportSourceInfo? source = null)
     {
         ctx.Require(Permissions.VoucherCreate);
         ctx.Require(Permissions.DataImport);
@@ -38,6 +57,7 @@ public sealed partial class CatalogImportService
         var notes = new List<string>();
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId).ToDictionaryAsync(a => a.Code, StringComparer.Ordinal);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Code, StringComparer.Ordinal);
+        var centers = await db.CostCenters.AsNoTracking().Where(c => c.CompanyId == ctx.CompanyId).ToDictionaryAsync(c => c.Code.ToUpperInvariant(), StringComparer.Ordinal);
         var functional = await db.Companies.Where(c => c.Id == ctx.CompanyId).Select(c => c.FunctionalCurrency).FirstAsync();
         var currencies = await db.Currencies.AsNoTracking().ToDictionaryAsync(c => c.Code, c => c.DecimalPlaces, StringComparer.Ordinal);
         var dp = currencies[functional];
@@ -92,6 +112,10 @@ public sealed partial class CatalogImportService
                 Domain.Catalog.BusinessPartner? partner = null;
                 if (partnerCode is not null && !partners.TryGetValue(partnerCode, out partner)) issues.Add(new(r.Line, "Đối tượng", $"Đối tượng {partnerCode} không tồn tại."));
                 if (acc is { RequiresPartner: true } && partnerCode is null) issues.Add(new(r.Line, "Đối tượng", $"TK {code} bắt buộc đối tượng."));
+                var centerCode = Norm(r.CostCenterCode)?.ToUpperInvariant();
+                Domain.Management.CostCenter? center = null;
+                if (centerCode is not null && !centers.TryGetValue(centerCode, out center)) issues.Add(new(r.Line, "Mã bộ phận", $"Bộ phận {centerCode} không tồn tại."));
+                else if (center is { IsActive: false }) issues.Add(new(r.Line, "Mã bộ phận", $"Bộ phận {centerCode} đã ngừng dùng."));
                 var debit = Amount(r.Debit, r.Line, "Nợ", issues);
                 var credit = Amount(r.Credit, r.Line, "Có", issues);
                 if (debit < 0 || credit < 0) issues.Add(new(r.Line, "Số tiền", "Số tiền không được âm."));
@@ -102,7 +126,7 @@ public sealed partial class CatalogImportService
                 if (issues.Count == lineBefore && acc is not null)
                 {
                     var own = Norm(r.LineDescription) ?? (Norm(r.Description) is { } lineText && lineText != text ? lineText : null);
-                    lines.Add(new VoucherLineInput(acc.Id, debit > 0 ? Side.Debit : Side.Credit, amount, partner?.Id, currency, foreign, rate, own));
+                    lines.Add(new VoucherLineInput(acc.Id, debit > 0 ? Side.Debit : Side.Credit, amount, partner?.Id, currency, foreign, rate, own, CostCenterId: center?.Id));
                 }
             }
             if (issues.Count > before) continue;
@@ -118,51 +142,124 @@ public sealed partial class CatalogImportService
             TotalCredit: groups.Sum(g => g.Lines.Where(l => l.Side == Side.Credit).Sum(l => l.Amount)));
         if (!commit || issues.Count > 0 || groups.Count == 0) return result;
         var numbers = new List<string>();
+        var batch = new VoucherImportBatch { Id = Ids.New(), CompanyId = ctx.CompanyId, FileName = Trim(source?.FileName, 260), SheetName = Trim(source?.SheetName, 100), VoucherCount = groups.Count, CreatedAt = audit.Clock.UtcNow, CreatedBy = ctx.UserId };
         await db.InTransactionAsync(async () =>
         {
+            db.VoucherImportBatches.Add(batch);
             foreach (var g in groups.OrderBy(g => g.Date).ThenBy(g => g.FirstLine))
             {
                 var v = await WithLine(g.FirstLine, () => engine.CreateDraftAsync(ctx,
                     new VoucherInput(g.Type, g.Date, g.Date, g.Description, g.Lines, SourceSystem: ImportSource, SourceId: g.Key)));
                 numbers.Add(v.Number);
+                db.VoucherImportBatchLinks.Add(new VoucherImportBatchLink { BatchId = batch.Id, VoucherId = v.Id, CompanyId = ctx.CompanyId });
             }
-            await audit.AppendAsync(ctx.CompanyId, ctx, "import.vouchers", "company", ctx.CompanyId.ToString(), new { vouchers = groups.Count, lines = groups.Sum(g => g.Lines.Count) });
+            await audit.AppendAsync(ctx.CompanyId, ctx, "import.vouchers", "import_batch", batch.Id.ToString(), new { vouchers = groups.Count, lines = groups.Sum(g => g.Lines.Count), batch.FileName, batch.SheetName });
             await db.SaveChangesAsync();
         });
-        return result with { Committed = true, Documents = numbers };
+        return result with { Committed = true, Documents = numbers, BatchId = batch.Id };
     }
 
-    /// <summary>Submits every imported Draft the caller created (in date order).</summary>
-    public async Task<ImportPostResult> SubmitImportedAsync(SessionContext ctx)
+    private static string? Trim(string? s, int max) => string.IsNullOrWhiteSpace(s) ? null : s.Trim() is var t && t.Length > max ? t[..max] : s.Trim();
+
+    /// <summary>Các lô nhập chứng từ của công ty, mới nhất trước, kèm kỳ, tổng tiền và số chứng từ theo trạng thái.</summary>
+    public async Task<IReadOnlyList<ImportBatchView>> ListImportBatchesAsync(SessionContext ctx)
     {
-        ctx.Require(Permissions.VoucherSubmit);
-        var ids = await db.Vouchers.AsNoTracking().Where(v => v.CompanyId == ctx.CompanyId && v.SourceSystem == ImportSource && v.Status == VoucherStatus.Draft && v.CreatedBy == ctx.UserId)
-            .OrderBy(v => v.PostingDate).ThenBy(v => v.Number).Select(v => new { v.Id, v.Number }).ToListAsync();
-        return await EachAsync(ids.Select(x => (x.Id, x.Number)), id => engine.SubmitAsync(ctx, id));
+        ctx.RequireAny(Permissions.VoucherView, Permissions.VoucherSubmit, Permissions.VoucherApprove);
+        var batches = await db.VoucherImportBatches.AsNoTracking().Where(b => b.CompanyId == ctx.CompanyId).OrderByDescending(b => b.CreatedAt).Take(200).ToListAsync();
+        var ids = batches.Select(b => b.Id).ToList();
+        var rows = await (from m in db.VoucherImportBatchLinks.AsNoTracking() join v in db.Vouchers.AsNoTracking() on m.VoucherId equals v.Id
+                          where m.CompanyId == ctx.CompanyId && ids.Contains(m.BatchId) select new { m.BatchId, v.Id, v.PostingDate, v.Status }).ToListAsync();
+        var debits = await DebitTotalsAsync(rows.Select(r => r.Id).ToList());
+        var members = rows.Select(r => new { r.BatchId, r.PostingDate, TotalDebit = debits.GetValueOrDefault(r.Id), r.Status }).ToList();
+        var people = batches.Select(b => b.CreatedBy).Distinct().ToList();
+        var names = await db.Users.AsNoTracking().Where(u => people.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName);
+        return batches.Select(b =>
+        {
+            var mine = members.Where(m => m.BatchId == b.Id).ToList();
+            return new ImportBatchView(b.Id, b.CreatedAt, names.GetValueOrDefault(b.CreatedBy, ""), b.FileName, b.SheetName, b.VoucherCount,
+                mine.Count == 0 ? null : mine.Min(m => m.PostingDate), mine.Count == 0 ? null : mine.Max(m => m.PostingDate), mine.Sum(m => m.TotalDebit),
+                mine.GroupBy(m => m.Status.ToString()).ToDictionary(g => g.Key, g => g.Count()));
+        }).ToList();
     }
 
     /// <summary>
-    /// Approves and posts every submitted imported voucher in date order — each in its own transaction, the usual checks apply
-    /// (approver ≠ preparer, open period, negative-balance policy); failures are listed and the rest continue.
+    /// Chứng từ lệnh sẽ xử lý. Gửi duyệt: nháp do chính người gọi lập. Duyệt và ghi sổ: chứng từ đã trình, và chứng từ đã duyệt mà chưa ghi sổ (lần trước lỗi ở bước ghi sổ).
+    /// Phải chọn một lô hoặc chọn rõ toàn công ty.
     /// </summary>
-    public async Task<ImportPostResult> ApproveAndPostImportedAsync(SessionContext ctx)
+    public async Task<ImportScopePreview> PreviewImportedAsync(SessionContext ctx, ImportScope scope, ImportAction action)
     {
-        ctx.Require(Permissions.VoucherApprove);
-        ctx.Require(Permissions.VoucherPost);
-        var ids = await db.Vouchers.AsNoTracking().Where(v => v.CompanyId == ctx.CompanyId && v.SourceSystem == ImportSource && v.Status == VoucherStatus.Submitted)
-            .OrderBy(v => v.PostingDate).ThenBy(v => v.Number).Select(v => new { v.Id, v.Number }).ToListAsync();
-        return await EachAsync(ids.Select(x => (x.Id, x.Number)), async id => { await engine.ApproveAsync(ctx, id); await engine.PostAsync(ctx, id); });
+        if (action == ImportAction.Submit) ctx.Require(Permissions.VoucherSubmit);
+        else { ctx.Require(Permissions.VoucherApprove); ctx.Require(Permissions.VoucherPost); }
+        if ((scope.BatchId is null) == !scope.AllCompany) throw new DomainException(ErrorCodes.ValidationFailed, "Chọn một lô nhập, hoặc chọn rõ toàn bộ chứng từ nhập của công ty.");
+        if (scope.BatchId is { } bid && !await db.VoucherImportBatches.AnyAsync(b => b.Id == bid && b.CompanyId == ctx.CompanyId)) throw new DomainException(ErrorCodes.NotFound, "Lô nhập không tồn tại ở công ty này.");
+        var q = db.Vouchers.AsNoTracking().Where(v => v.CompanyId == ctx.CompanyId && v.SourceSystem == ImportSource);
+        if (scope.BatchId is { } b2) q = q.Where(v => db.VoucherImportBatchLinks.Any(m => m.BatchId == b2 && m.VoucherId == v.Id));
+        q = action == ImportAction.Submit ? q.Where(v => v.Status == VoucherStatus.Draft && v.CreatedBy == ctx.UserId)
+            : q.Where(v => v.Status == VoucherStatus.Submitted || v.Status == VoucherStatus.Approved);
+        var found = await q.Select(v => new { v.Id, v.Number, v.PostingDate, v.Status, v.RowVersion }).ToListAsync();
+        var debits = await DebitTotalsAsync(found.Select(v => v.Id).ToList());
+        var list = found.OrderBy(v => v.PostingDate).ThenBy(v => v.Number, StringComparer.Ordinal)
+            .Select(v => new ImportScopeVoucher(v.Id, v.Number, v.PostingDate, debits.GetValueOrDefault(v.Id), v.Status.ToString(), v.RowVersion)).ToList();
+        var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            $"{action}|{scope.BatchId}|{scope.AllCompany}|" + string.Join(";", list.Select(v => $"{v.Id}:{v.RowVersion}:{v.Status}")))))[..32];
+        return new(action, scope.BatchId, scope.AllCompany, list.Count, list.Count == 0 ? null : list[0].PostingDate, list.Count == 0 ? null : list[^1].PostingDate,
+            list.Sum(v => v.Amount), list.GroupBy(v => v.Status).ToDictionary(g => g.Key, g => g.Count()), list, fingerprint);
     }
 
-    private async Task<ImportPostResult> EachAsync(IEnumerable<(Guid Id, string Number)> vouchers, Func<Guid, Task> act)
+    /// <summary>Gửi duyệt các nháp nhập của người gọi. Không truyền phạm vi thì như trước: mọi nháp nhập của người gọi.</summary>
+    public async Task<ImportPostResult> SubmitImportedAsync(SessionContext ctx, ImportScope? scope = null, string? fingerprint = null)
     {
-        var done = 0;
-        var failures = new List<string>();
-        foreach (var (id, number) in vouchers)
+        var preview = await CheckedPreviewAsync(ctx, scope ?? new(AllCompany: true), ImportAction.Submit, fingerprint);
+        var items = new List<ImportPostItem>();
+        foreach (var v in preview.Vouchers)
         {
-            try { await act(id); done++; }
-            catch (DomainException ex) { failures.Add($"{number}: {ex.Message}"); db.ChangeTracker.Clear(); }
+            try { await engine.SubmitAsync(ctx, v.Id, v.RowVersion); items.Add(Item(v, "submitted", null)); }
+            catch (DomainException ex) { items.Add(Item(v, ex.Code == ErrorCodes.ConcurrencyConflict ? "changed" : "submit_failed", ex.Message)); db.ChangeTracker.Clear(); }
         }
-        return new ImportPostResult(done, failures);
+        return Summary(items, "submitted");
     }
+
+    /// <summary>
+    /// Duyệt và ghi sổ theo thứ tự ngày, mỗi chứng từ một giao dịch, các kiểm tra thường lệ vẫn áp dụng (người duyệt khác người lập, kỳ mở, chính sách số dư âm).
+    /// Chứng từ đã duyệt từ lần trước mà chưa ghi sổ thì chỉ ghi sổ, không duyệt lại; chứng từ đã ghi sổ không nằm trong phạm vi nên không bao giờ ghi lần hai.
+    /// </summary>
+    public async Task<ImportPostResult> ApproveAndPostImportedAsync(SessionContext ctx, ImportScope? scope = null, string? fingerprint = null)
+    {
+        var preview = await CheckedPreviewAsync(ctx, scope ?? new(AllCompany: true), ImportAction.ApproveAndPost, fingerprint);
+        var items = new List<ImportPostItem>();
+        foreach (var v in preview.Vouchers)
+        {
+            var version = v.RowVersion;
+            if (v.Status == nameof(VoucherStatus.Submitted))
+            {
+                try { version = (await engine.ApproveAsync(ctx, v.Id, version)).RowVersion; }
+                catch (DomainException ex) { items.Add(Item(v, ex.Code == ErrorCodes.ConcurrencyConflict ? "changed" : "approve_failed", ex.Message)); db.ChangeTracker.Clear(); continue; }
+            }
+            try { await engine.PostAsync(ctx, v.Id, version); items.Add(Item(v, "posted", null)); }
+            catch (DomainException ex) { items.Add(Item(v, "approved_not_posted", ex.Message)); db.ChangeTracker.Clear(); }
+        }
+        return Summary(items, "posted");
+    }
+
+    private async Task<ImportScopePreview> CheckedPreviewAsync(SessionContext ctx, ImportScope scope, ImportAction action, string? fingerprint)
+    {
+        var preview = await PreviewImportedAsync(ctx, scope, action);
+        if (fingerprint is not null && fingerprint != preview.Fingerprint)
+            throw new DomainException(ErrorCodes.ConcurrencyConflict, "Phạm vi lệnh đã khác lúc xem trước (có chứng từ đổi trạng thái hoặc được sửa); xem trước lại rồi mới chạy.");
+        return preview;
+    }
+
+    /// <summary>Tổng Nợ của từng chứng từ, cộng ở máy chủ ứng dụng (tiền lưu dạng chữ trên SQLite nên không cộng trong câu truy vấn).</summary>
+    private async Task<Dictionary<Guid, decimal>> DebitTotalsAsync(List<Guid> ids)
+    {
+        var result = new Dictionary<Guid, decimal>();
+        foreach (var chunk in ids.Chunk(500))
+            foreach (var l in await db.VoucherLines.AsNoTracking().Where(l => chunk.Contains(l.VoucherId) && l.Side == Side.Debit).Select(l => new { l.VoucherId, l.Amount }).ToListAsync())
+                result[l.VoucherId] = result.GetValueOrDefault(l.VoucherId) + l.Amount;
+        return result;
+    }
+
+    private static ImportPostItem Item(ImportScopeVoucher v, string outcome, string? message) => new(v.Id, v.Number, v.PostingDate, v.Amount, outcome, message);
+    private static ImportPostResult Summary(List<ImportPostItem> items, string done)
+        => new(items.Count(i => i.Outcome == done), items.Where(i => i.Outcome != done).Select(i => $"{i.Number}: {i.Message}").ToList(), items);
 }

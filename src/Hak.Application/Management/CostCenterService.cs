@@ -11,17 +11,20 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Application.Management;
 
-public sealed record CostCenterInput(string Code, string Name, Guid? ParentId = null, bool IsActive = true);
+/// <param name="ParentFrom">Ngày cấp trên mới có hiệu lực khi đổi cấp trên; trống là hôm nay.</param>
+public sealed record CostCenterInput(string Code, string Name, Guid? ParentId = null, bool IsActive = true, DateOnly? ParentFrom = null);
 public sealed record CostCenterView(Guid Id, string Code, string Name, Guid? ParentId, bool IsActive, int Level, long RowVersion);
 
 /// <summary>Kết quả của một trung tâm: <c>Own…</c> là số ghi thẳng vào trung tâm, các cột còn lại gồm cả trung tâm con. <c>Id</c> trống là phần chưa gắn trung tâm.</summary>
-public sealed record CostCenterPnlRow(Guid? Id, string Code, string Name, int Level, decimal Revenue, decimal Expense, decimal Profit, decimal OwnRevenue, decimal OwnExpense, decimal ProductionCost);
-/// <summary>Chi tiết theo tài khoản; <c>Section</c> là Revenue (doanh thu, thu nhập, khoản giảm trừ ghi số âm), Expense hoặc Production (chi phí sản xuất đang tập hợp, chưa vào kết quả).</summary>
+public sealed record CostCenterPnlRow(Guid? Id, string Code, string Name, int Level, decimal Revenue, decimal Expense, decimal Profit, decimal OwnRevenue, decimal OwnExpense, decimal ProductionCost, decimal Unclassified = 0);
+/// <summary>Chi tiết theo tài khoản; <c>Section</c> là Revenue (doanh thu, thu nhập, khoản giảm trừ ghi số âm), Expense (khoản hoàn, giảm chi phí ghi số âm), Production (chi phí sản xuất đang tập hợp, chưa vào kết quả)
+/// hoặc Unclassified (tài khoản kết quả chưa khai nhóm, ghi Nợ trừ Có, không vào lãi lỗ).</summary>
 public sealed record CostCenterPnlDetail(Guid? CostCenterId, Guid AccountId, string AccountCode, string AccountName, string Section, decimal Amount);
-public sealed record CostCenterPnl(DateOnly From, DateOnly To, IReadOnlyList<CostCenterPnlRow> Rows, decimal Revenue, decimal Expense, decimal Profit, IReadOnlyList<CostCenterPnlDetail> Details, IReadOnlyList<string> Notes);
+public sealed record CostCenterPnl(DateOnly From, DateOnly To, IReadOnlyList<CostCenterPnlRow> Rows, decimal Revenue, decimal Expense, decimal Profit, IReadOnlyList<CostCenterPnlDetail> Details, IReadOnlyList<string> Notes,
+    decimal Unclassified = 0, string Basis = "History");
 
 /// <summary>
-/// Danh mục trung tâm chi phí và báo cáo kết quả theo trung tâm. Tài khoản doanh thu, chi phí lấy từ bộ quy tắc kết chuyển đang hiệu lực của công ty, không suy từ số hiệu.
+/// Danh mục trung tâm chi phí và báo cáo kết quả theo trung tâm. Tài khoản kết quả lấy từ bộ quy tắc kết chuyển đang hiệu lực, nhóm doanh thu, chi phí từ nhóm khai trên từng bước; không suy từ số hiệu hay dấu số dư.
 /// </summary>
 public sealed class CostCenterService(HakDbContext db, AuditService audit, IClock clock)
 {
@@ -77,6 +80,19 @@ public sealed class CostCenterService(HakDbContext db, AuditService audit, ICloc
                     throw new DomainException(ErrorCodes.ValidationFailed, "Còn khoản phân bổ nhiều kỳ ghi vào trung tâm này; hủy hoặc phân bổ xong rồi mới ngừng dùng.");
             }
             var before = new { c.Code, c.Name, c.ParentId, c.IsActive };
+            // Lịch sử cấp trên: báo cáo kỳ cũ cộng theo cấp trên lúc phát sinh, không theo cây hiện tại.
+            var history = await db.CostCenterParentChanges.Where(x => x.CostCenterId == c.Id).OrderBy(x => x.EffectiveFrom).ThenBy(x => x.RecordedAt).ToListAsync();
+            var from = input.ParentFrom ?? clock.Today();
+            if (id is null) db.CostCenterParentChanges.Add(new CostCenterParentChange { Id = Ids.New(), CompanyId = ctx.CompanyId, CostCenterId = c.Id, ParentId = input.ParentId, EffectiveFrom = DateOnly.MinValue, RecordedAt = clock.UtcNow, RecordedBy = ctx.UserId });
+            else if (c.ParentId != input.ParentId)
+            {
+                if (from == DateOnly.MinValue)
+                    throw new DomainException(ErrorCodes.ValidationFailed, "Cần ngày cấp trên mới có hiệu lực; không đổi cấp trên cho toàn bộ quá khứ.");
+                if (history.Count > 0 && from < history[^1].EffectiveFrom)
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày đổi cấp trên {from.Vn()} trước lần đổi gần nhất ({history[^1].EffectiveFrom.Vn()}); không ghi lùi lịch sử cấp trên.");
+                if (history.Count == 0) db.CostCenterParentChanges.Add(new CostCenterParentChange { Id = Ids.New(), CompanyId = ctx.CompanyId, CostCenterId = c.Id, ParentId = c.ParentId, EffectiveFrom = DateOnly.MinValue, Assumed = true, RecordedAt = clock.UtcNow, RecordedBy = ctx.UserId });
+                db.CostCenterParentChanges.Add(new CostCenterParentChange { Id = Ids.New(), CompanyId = ctx.CompanyId, CostCenterId = c.Id, ParentId = input.ParentId, EffectiveFrom = from, RecordedAt = clock.UtcNow.AddTicks(1), RecordedBy = ctx.UserId });
+            }
             (c.Code, c.Name, c.ParentId, c.IsActive) = (code, name, input.ParentId, input.IsActive);
             c.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, id is null ? "cost_center.create" : "cost_center.update", "cost_center", c.Id.ToString(), new { before, after = new { c.Code, c.Name, c.ParentId, c.IsActive } }, c.RowVersion);
@@ -117,71 +133,81 @@ public sealed class CostCenterService(HakDbContext db, AuditService audit, ICloc
         }
     }
 
-    public async Task<CostCenterPnl> PnlAsync(SessionContext ctx, DateOnly from, DateOnly to, Guid? costCenterId = null)
+    /// <summary>
+    /// Kết quả theo trung tâm chi phí. Doanh thu, chi phí theo nhóm khai trên bước kết chuyển (<see cref="ResultGroup"/>); tài khoản kết quả chưa khai nhóm hiện ở cột Chưa phân loại, không tự suy từ dấu số dư.
+    /// Mặc định cộng lên cấp trên theo cơ cấu lúc phát sinh; <paramref name="basis"/> = Current thì theo cơ cấu hiện tại, có ghi chú.
+    /// </summary>
+    public async Task<CostCenterPnl> PnlAsync(SessionContext ctx, DateOnly from, DateOnly to, Guid? costCenterId = null, CostCenterBasis basis = CostCenterBasis.History)
     {
         ctx.Require(Permissions.ReportView);
         if (to < from) throw new DomainException(ErrorCodes.ValidationFailed, "Khoảng ngày không hợp lệ.");
         var notes = new List<string>();
-        var (result, production) = await ResultAccountsAsync(ctx.CompanyId, from, to);
+        var (result, production, groups) = await ResultAccountsAsync(ctx.CompanyId, from, to, notes);
         if (result.Count == 0) notes.Add("Chưa có bộ quy tắc kết chuyển đang hiệu lực trong khoảng ngày này nên chưa biết tài khoản nào là doanh thu, chi phí. Khai ở Thiết lập → Hạch toán tự động.");
         var wanted = result.Concat(production).ToList();
-        var sums = await ManagementLedger.SumsAsync(db, ctx.CompanyId, wanted, to);
+        var sums = await ManagementLedger.SumsAsync(db, ctx.CompanyId, wanted, to, from);
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && wanted.Contains(a.Id)).ToDictionaryAsync(a => a.Id);
-        var centers = await db.CostCenters.AsNoTracking().Where(c => c.CompanyId == ctx.CompanyId).ToListAsync();
-        var deductions = (await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && (m.RoleCode == "SALES_RETURNS" || m.RoleCode == "SALES_DISCOUNT" || m.RoleCode == "SALES_TRADE_DISCOUNT")).Select(m => m.AccountId).ToListAsync()).ToHashSet();
-        // Doanh thu hay chi phí: theo chiều phát sinh lũy kế của cả công ty, nên một khoản ghi ngược trong kỳ ngắn không đổi nhóm của tài khoản.
-        var creditNature = sums.GroupBy(s => s.AccountId).Where(g => deductions.Contains(g.Key) || g.Sum(s => s.Credit - s.Debit) > 0).Select(g => g.Key).ToHashSet();
-        var details = sums.Where(s => s.PostingDate >= from).GroupBy(s => (s.CostCenterId, s.AccountId)).Select(g =>
+        var tree = await CostCenterStructure.LoadAsync(db, ctx.CompanyId, basis);
+        string Section(Guid account) => production.Contains(account) ? "Production" : groups.TryGetValue(account, out var g) ? g is ResultGroup.Revenue or ResultGroup.Deduction or ResultGroup.OtherIncome ? "Revenue" : "Expense" : "Unclassified";
+        decimal Amount(string section, decimal debit, decimal credit) => section == "Revenue" ? credit - debit : debit - credit;
+
+        if (costCenterId is { } only && !tree.Contains(only)) throw new DomainException(ErrorCodes.NotFound, "Trung tâm chi phí không tồn tại.");
+        // Từng dòng phát sinh (trung tâm, tài khoản, ngày) cộng vào chính trung tâm và mọi cấp trên của nó vào ngày đó.
+        var lines = sums.Where(s => costCenterId is not { } root || s.CostCenterId is { } c && tree.IsUnder(c, root, s.PostingDate)).ToList();
+        var details = lines.GroupBy(s => (s.CostCenterId, s.AccountId)).Select(g =>
         {
             var a = accounts[g.Key.AccountId];
-            var (debit, credit) = (g.Sum(s => s.Debit), g.Sum(s => s.Credit));
-            var section = production.Contains(a.Id) ? "Production" : creditNature.Contains(a.Id) ? "Revenue" : "Expense";
-            return new CostCenterPnlDetail(g.Key.CostCenterId, a.Id, a.Code, a.Name, section, section == "Revenue" ? credit - debit : debit - credit);
+            var section = Section(a.Id);
+            return new CostCenterPnlDetail(g.Key.CostCenterId, a.Id, a.Code, a.Name, section, Amount(section, g.Sum(x => x.Debit), g.Sum(x => x.Credit)));
         }).Where(d => d.Amount != 0).OrderBy(d => d.AccountCode, StringComparer.Ordinal).ToList();
 
-        if (costCenterId is { } only)
+        var display = tree.TreeAt(to);
+        if (costCenterId is { } top) { var family = Subtree(display, top); display = display.Where(c => family.Contains(c.Id)).ToList(); foreach (var c in display.Where(c => c.Id == top)) c.ParentId = null; }
+        decimal Sum(IEnumerable<ManagementLedger.Sum> part, string section) => part.Where(x => Section(x.AccountId) == section).Sum(x => Amount(section, x.Debit, x.Credit));
+        var rows = Tree(display).Select(c =>
         {
-            if (centers.All(c => c.Id != only)) throw new DomainException(ErrorCodes.NotFound, "Trung tâm chi phí không tồn tại.");
-            var family = Subtree(centers, only);
-            details = details.Where(d => d.CostCenterId is { } id && family.Contains(id)).ToList();
-            centers = centers.Where(c => family.Contains(c.Id)).ToList();
-            foreach (var c in centers.Where(c => c.Id == only)) c.ParentId = null;
-        }
-        decimal Total(IEnumerable<CostCenterPnlDetail> d, string section) => d.Where(x => x.Section == section).Sum(x => x.Amount);
-        var rows = Tree(centers).Select(c =>
-        {
-            var family = Subtree(centers, c.Id);
-            var (all, own) = (details.Where(d => d.CostCenterId is { } id && family.Contains(id)).ToList(), details.Where(d => d.CostCenterId == c.Id).ToList());
-            var (revenue, expense) = (Total(all, "Revenue"), Total(all, "Expense"));
-            return new CostCenterPnlRow(c.Id, c.Code, c.Name, c.Level, revenue, expense, revenue - expense, Total(own, "Revenue"), Total(own, "Expense"), Total(all, "Production"));
+            var all = lines.Where(x => x.CostCenterId is { } id && tree.IsUnder(id, c.Id, x.PostingDate)).ToList();
+            var own = lines.Where(x => x.CostCenterId == c.Id).ToList();
+            var (revenue, expense) = (Sum(all, "Revenue"), Sum(all, "Expense"));
+            return new CostCenterPnlRow(c.Id, c.Code, c.Name, c.Level, revenue, expense, revenue - expense, Sum(own, "Revenue"), Sum(own, "Expense"), Sum(all, "Production"), Sum(all, "Unclassified"));
         }).ToList();
-        var loose = details.Where(d => d.CostCenterId is null).ToList();
+        var loose = lines.Where(d => d.CostCenterId is null).ToList();
         if (loose.Count > 0)
         {
-            var (r, e) = (Total(loose, "Revenue"), Total(loose, "Expense"));
-            rows.Add(new(null, "", "Chưa gắn trung tâm chi phí", 0, r, e, r - e, r, e, Total(loose, "Production")));
+            var (r, e) = (Sum(loose, "Revenue"), Sum(loose, "Expense"));
+            rows.Add(new(null, "", "Chưa gắn trung tâm chi phí", 0, r, e, r - e, r, e, Sum(loose, "Production"), Sum(loose, "Unclassified")));
         }
-        if (Total(details, "Production") != 0) notes.Add("Chi phí sản xuất đang tập hợp (chuyển vào dở dang rồi giá thành) hiện ở cột riêng, chưa nằm trong chi phí và lãi, lỗ.");
-        var (totalRevenue, totalExpense) = (Total(details, "Revenue"), Total(details, "Expense"));
-        return new(from, to, rows, totalRevenue, totalExpense, totalRevenue - totalExpense, details, notes);
+        var unclassified = Sum(lines, "Unclassified");
+        if (details.Any(d => d.Section == "Unclassified"))
+            notes.Add($"Có {unclassified.Vn()} (Nợ trừ Có) ở tài khoản kết quả chưa khai nhóm doanh thu hay chi phí: {string.Join(", ", details.Where(d => d.Section == "Unclassified").Select(d => d.AccountCode).Distinct())}. Số này chưa vào lãi, lỗ; khai nhóm cho bước kết chuyển ở Thiết lập → Hạch toán tự động.");
+        if (details.Any(d => d.Section == "Production")) notes.Add("Chi phí sản xuất đang tập hợp (chuyển vào dở dang rồi giá thành) hiện ở cột riêng, chưa nằm trong chi phí và lãi, lỗ.");
+        notes.AddRange(tree.Notes());
+        var (totalRevenue, totalExpense) = (Sum(lines, "Revenue"), Sum(lines, "Expense"));
+        return new(from, to, rows, totalRevenue, totalExpense, totalRevenue - totalExpense, details, notes, unclassified, basis.ToString());
     }
 
     /// <summary>
     /// Tài khoản kết quả là nguồn của các bước chuyển vào tài khoản xác định kết quả; tài khoản xác định kết quả là nguồn của bước chuyển sang lợi nhuận.
     /// Bước chuyển sang tài khoản dở dang cho ra nhóm chi phí sản xuất. Bước đánh giá lại tỷ giá (có hai tài khoản nhận) không làm tài khoản nguồn thành tài khoản kết quả.
     /// </summary>
-    private async Task<(HashSet<Guid> Result, HashSet<Guid> Production)> ResultAccountsAsync(Guid companyId, DateOnly from, DateOnly to)
+    private async Task<(HashSet<Guid> Result, HashSet<Guid> Production, Dictionary<Guid, ResultGroup> Groups)> ResultAccountsAsync(Guid companyId, DateOnly from, DateOnly to, List<string> notes)
     {
-        var sets = await db.ClosingRuleSets.AsNoTracking().Include(r => r.Steps).Where(r => r.CompanyId == companyId && r.Status == RuleStatus.Active && r.EffectiveFrom <= to && (r.EffectiveTo == null || r.EffectiveTo >= from)).ToListAsync();
+        var sets = (await db.ClosingRuleSets.AsNoTracking().Include(r => r.Steps).Where(r => r.CompanyId == companyId && r.Status == RuleStatus.Active && r.EffectiveFrom <= to && (r.EffectiveTo == null || r.EffectiveTo >= from)).ToListAsync())
+            .OrderByDescending(r => r.EffectiveFrom).ThenByDescending(r => r.Version).ToList();
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId && a.IsPostable).Select(a => new { a.Id, a.Code }).ToListAsync();
         var wip = (await db.CostObjects.AsNoTracking().Where(o => o.CompanyId == companyId).Select(o => o.WipAccountId).ToListAsync()).ToHashSet();
         var revaluation = (await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == "FX_REVALUATION").Select(m => m.AccountId).ToListAsync()).ToHashSet();
         var (result, production) = (new HashSet<Guid>(), new HashSet<Guid>());
+        var groups = new Dictionary<Guid, ResultGroup>();
+        var clash = new HashSet<string>();
         foreach (var set in sets)
         {
             var steps = set.Steps.Select(s => (Step: s, Sources: accounts.Where(a => s.SourcePrefixes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Any(p => a.Code.StartsWith(p, StringComparison.Ordinal))).Select(a => a.Id).ToHashSet())).ToList();
             foreach (var s in steps.Where(s => wip.Contains(s.Step.TargetAccountId))) production.UnionWith(s.Sources);
+            foreach (var (step, src) in steps.Where(x => x.Step.ResultGroup is not null))
+                foreach (var a in src)
+                    if (!groups.TryAdd(a, step.ResultGroup!.Value) && groups[a] != step.ResultGroup) clash.Add(accounts.First(x => x.Id == a).Code);
             steps.RemoveAll(s => wip.Contains(s.Step.TargetAccountId) || s.Step.DebitTargetAccountId is not null);
             var sources = steps.SelectMany(s => s.Sources).ToHashSet();
             var targets = steps.Select(s => s.Step.TargetAccountId).ToHashSet();
@@ -196,7 +222,8 @@ public sealed class CostCenterService(HakDbContext db, AuditService audit, ICloc
             }
         }
         production.ExceptWith(result);
-        return (result, production);
+        if (clash.Count > 0) notes.Add($"Tài khoản {string.Join(", ", clash.Order())} được khai hai nhóm khác nhau ở các bộ quy tắc cùng hiệu lực; lấy nhóm của bộ quy tắc mới nhất.");
+        return (result, production, groups);
     }
 }
 

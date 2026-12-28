@@ -1,6 +1,8 @@
 namespace Hak.Domain.Rules;
 
 public enum RuleStatus { Draft = 1, Active = 2, Retired = 3 }
+/// <summary>Nhóm của các tài khoản nguồn của một bước kết chuyển trong báo cáo kết quả quản trị: doanh thu, giảm trừ doanh thu, thu nhập khác, chi phí, chi phí khác.</summary>
+public enum ResultGroup { Revenue = 1, Deduction = 2, OtherIncome = 3, Expense = 4, OtherExpense = 5 }
 
 /// <summary>
 /// Company-specific mapping from an abstract account role (e.g. AR_TRADE, CASH_DEFAULT) to a detail
@@ -81,4 +83,6 @@ public sealed class ClosingStep
     public Guid TargetAccountId { get; set; }
     /// <summary>Tài khoản nhận khi cả bước ra số dư Nợ thuần (lỗ), ví dụ 413 sang 635. Trống = mọi trường hợp về TargetAccountId.</summary>
     public Guid? DebitTargetAccountId { get; set; }
+    /// <summary>Nhóm trong báo cáo kết quả theo bộ phận; trống là chưa phân loại. Chỉ dùng cho báo cáo quản trị, không đổi bút toán kết chuyển.</summary>
+    public ResultGroup? ResultGroup { get; set; }
 }

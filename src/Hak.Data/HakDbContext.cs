@@ -43,6 +43,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Account> Accounts => Set<Account>();
     public DbSet<BusinessPartner> BusinessPartners => Set<BusinessPartner>();
     public DbSet<Voucher> Vouchers => Set<Voucher>();
+    public DbSet<VoucherImportBatch> VoucherImportBatches => Set<VoucherImportBatch>();
+    public DbSet<VoucherImportBatchLink> VoucherImportBatchLinks => Set<VoucherImportBatchLink>();
     public DbSet<VoucherLine> VoucherLines => Set<VoucherLine>();
     public DbSet<VoucherHistory> VoucherHistory => Set<VoucherHistory>();
     public DbSet<VoucherNumberSequence> VoucherNumberSequences => Set<VoucherNumberSequence>();
@@ -154,6 +156,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Domain.Management.Budget> Budgets => Set<Domain.Management.Budget>();
     public DbSet<Domain.Management.BudgetLine> BudgetLines => Set<Domain.Management.BudgetLine>();
     public DbSet<Domain.Management.DeferredSchedule> DeferredSchedules => Set<Domain.Management.DeferredSchedule>();
+    public DbSet<Domain.Management.CostCenterParentChange> CostCenterParentChanges => Set<Domain.Management.CostCenterParentChange>();
     public DbSet<Domain.Management.DeferredScheduleRun> DeferredScheduleRuns => Set<Domain.Management.DeferredScheduleRun>();
     public DbSet<Domain.Management.DeferredScheduleEntry> DeferredScheduleEntries => Set<Domain.Management.DeferredScheduleEntry>();
     public DbSet<ResourceSource> ResourceSources => Set<ResourceSource>();
@@ -185,6 +188,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Contract> Contracts => Set<Contract>();
     public DbSet<ContractLine> ContractLines => Set<ContractLine>();
     public DbSet<ContractMilestone> ContractMilestones => Set<ContractMilestone>();
+    public DbSet<ContractMilestonePayment> ContractMilestonePayments => Set<ContractMilestonePayment>();
     public DbSet<ContractAmendment> ContractAmendments => Set<ContractAmendment>();
     public DbSet<ContractDocument> ContractDocuments => Set<ContractDocument>();
     public DbSet<AssetRepair> AssetRepairs => Set<AssetRepair>();
@@ -1338,6 +1342,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<AssetExpenseSplit>(e =>
         {
             e.HasIndex(x => new { x.AssetId, x.EffectiveFrom, x.ExpenseAccountId, x.Label }).IsUnique();
+            e.HasOne<Hak.Domain.Management.CostCenter>().WithMany().HasForeignKey(x => x.CostCenterId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.EffectiveFrom).HasDefaultValue(DateOnly.MinValue);
             e.HasOne<LongTermAsset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Account>().WithMany().HasForeignKey(x => x.ExpenseAccountId).OnDelete(DeleteBehavior.Restrict);
@@ -1539,6 +1544,20 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         });
 
         ManagementModel.Configure(b);
+        b.Entity<VoucherImportBatch>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.CreatedAt });
+            e.Property(x => x.Kind).HasMaxLength(30); e.Property(x => x.FileName).HasMaxLength(260); e.Property(x => x.SheetName).HasMaxLength(100);
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<VoucherImportBatchLink>(e =>
+        {
+            e.HasKey(x => new { x.BatchId, x.VoucherId });
+            e.HasIndex(x => x.VoucherId).IsUnique();
+            e.HasIndex(x => new { x.CompanyId, x.BatchId });
+            e.HasOne<VoucherImportBatch>().WithMany().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Voucher>().WithMany().HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Restrict);
+        });
         if (Database.IsSqlite()) ApplySqliteMoneyStorage(b);
         else ApplyExactDecimalPrecision(b);
         ApplySnakeCaseNames(b);
@@ -1689,6 +1708,15 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<ContractMilestone>().Property(x => x.Percentage).HasConversion(moneyNullable);
         b.Entity<ContractMilestone>().Property(x => x.DueAmount).HasConversion(money);
         b.Entity<ContractMilestone>().Property(x => x.PaidAmount).HasConversion(money);
+        b.Entity<ContractMilestonePayment>(e =>
+        {
+            e.Property(x => x.Amount).HasConversion(money);
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.Property(x => x.CancelReason).HasMaxLength(500);
+            e.HasIndex(x => new { x.MilestoneId, x.PaidDate });
+            e.HasOne<ContractMilestone>().WithMany().HasForeignKey(x => x.MilestoneId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Contract>().WithMany().HasForeignKey(x => x.ContractId).OnDelete(DeleteBehavior.Restrict);
+        });
         b.Entity<ContractAmendment>().Property(x => x.ValueChange).HasConversion(money);
         b.Entity<AssetRepair>().Property(x => x.EstimatedLaborCost).HasConversion(money);
         b.Entity<AssetRepair>().Property(x => x.EstimatedMaterialCost).HasConversion(money);

@@ -154,11 +154,10 @@ public sealed partial class LedgerQueryService(HakDbContext db)
         if (currency is not null) lineSet = lineSet.Where(l => l.ForeignCurrency == currency);
         if (costCenterId is { } center)
         {
-            // Bộ phận cha gồm cả các bộ phận cấp dưới, như báo cáo kết quả theo bộ phận.
-            var centers = await db.CostCenters.AsNoTracking().Where(c => c.CompanyId == ctx.CompanyId).ToListAsync();
-            if (centers.All(c => c.Id != center)) throw new DomainException(ErrorCodes.NotFound, "Bộ phận không tồn tại.");
-            var within = Management.CostCenterService.Subtree(centers, center);
-            lineSet = lineSet.Where(l => l.CostCenterId != null && within.Contains(l.CostCenterId.Value));
+            // Bộ phận cha gồm cả các bộ phận cấp dưới vào ngày phát sinh của từng dòng, như báo cáo kết quả theo bộ phận.
+            var structure = await Management.CostCenterStructure.LoadAsync(db, ctx.CompanyId);
+            if (!structure.Contains(center)) throw new DomainException(ErrorCodes.NotFound, "Bộ phận không tồn tại.");
+            lineSet = lineSet.Where(structure.LinesUnder(center));
         }
         var opening = (await SumBySideAsync(lineSet.Where(l => l.PostingDate < fromDate))).Sum(x => (int)x.Side * x.Total);
         // Cộng nguyên tệ ở máy chủ ứng dụng: trường có thể trống (dòng đánh giá lại).

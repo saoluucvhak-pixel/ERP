@@ -19,16 +19,16 @@ export function descendants(all: CostCenter[], id: string): Set<string> {
   return out
 }
 
-export interface PnlRow { id: string | null; code: string; name: string; level: number; revenue: string; expense: string; profit: string; ownRevenue: string; ownExpense: string; productionCost: string }
-export interface PnlDetail { costCenterId: string | null; accountId: string; accountCode: string; accountName: string; section: 'Revenue' | 'Expense' | 'Production'; amount: string }
-export interface Pnl { from: string; to: string; rows: PnlRow[]; revenue: string; expense: string; profit: string; details: PnlDetail[]; notes: string[] }
-export const PNL_SECTION: Record<PnlDetail['section'], string> = { Revenue: 'Doanh thu, thu nhập', Expense: 'Chi phí', Production: 'Chi phí sản xuất đang tập hợp' }
+export interface PnlRow { id: string | null; code: string; name: string; level: number; revenue: string; expense: string; profit: string; ownRevenue: string; ownExpense: string; productionCost: string; unclassified?: string }
+export interface PnlDetail { costCenterId: string | null; accountId: string; accountCode: string; accountName: string; section: 'Revenue' | 'Expense' | 'Production' | 'Unclassified'; amount: string }
+export interface Pnl { from: string; to: string; rows: PnlRow[]; revenue: string; expense: string; profit: string; details: PnlDetail[]; notes: string[]; unclassified?: string; basis?: 'History' | 'Current' }
+export const PNL_SECTION: Record<PnlDetail['section'], string> = { Revenue: 'Doanh thu, thu nhập', Expense: 'Chi phí', Production: 'Chi phí sản xuất đang tập hợp', Unclassified: 'Chưa phân loại (Nợ trừ Có)' }
 
 // ---------------------------------------------------------------- ngân sách
 
 export type BudgetStatus = 'Draft' | 'Submitted' | 'Approved' | 'Superseded' | 'Cancelled'
-export interface BudgetLine { id: string; lineNo: number; accountId: string; accountCode: string; accountName: string; costCenterId: string | null; costCenterCode: string | null; costCenterName: string | null; periodNo: number | null; amount: string; note: string | null }
-export interface Budget { id: string; fiscalYearId: string; fiscalYear: string; version: number; name: string; note: string | null; status: BudgetStatus; total: string; createdBy: string; createdAt: string; approvedBy: string | null; approvedAt: string | null; closeReason: string | null; rowVersion: number; lines: BudgetLine[] }
+export interface BudgetLine { id: string; lineNo: number; accountId: string; accountCode: string; accountName: string; costCenterId: string | null; costCenterCode: string | null; costCenterName: string | null; periodNo: number | null; amount: string; note: string | null; withinLine?: number | null }
+export interface Budget { id: string; fiscalYearId: string; fiscalYear: string; version: number; name: string; note: string | null; status: BudgetStatus; total: string | null; totalNotes?: string[] | null; createdBy: string; createdAt: string; approvedBy: string | null; approvedAt: string | null; closeReason: string | null; rowVersion: number; lines: BudgetLine[] }
 export interface BudgetActualRow { accountId: string; accountCode: string; accountName: string; costCenterId: string | null; costCenterCode: string | null; costCenterName: string | null; periodNo: number | null; budget: string; actual: string; usedPercent: string | null; over: string; remaining: string }
 export interface BudgetComparison { budgetId: string; name: string; version: number; fiscalYear: string; throughPeriod: number; through: string; rows: BudgetActualRow[] }
 export interface BudgetExcess { accountCode: string; costCenterCode: string | null; periodNo: number | null; budget: string; before: string; added: string; over: string; message: string }
