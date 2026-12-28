@@ -26,6 +26,7 @@ const TILE: Record<string, { icon: string; color: string; desc: string }> = {
   payroll: { icon: '👥', color: '#c23b6b', desc: 'Nhận bảng lương, hàng chờ trả lương' },
   cash: { icon: '💵', color: '#1a7f37', desc: 'Phiếu thu, phiếu chi, báo có, báo nợ' },
   advances: { icon: '🧳', color: '#1a7f37', desc: 'Đề nghị, chi, quyết toán, hoàn ứng, tuổi nợ' },
+  allowances: { icon: '🛡️', color: '#8250df', desc: 'Trích, hoàn nhập dự phòng nợ phải thu, hàng tồn kho' },
   cashcount: { icon: '🪙', color: '#1a7f37', desc: 'Đếm quỹ theo mệnh giá, chênh lệch, biên bản' },
   moneyforms: { icon: '🥇', color: '#1a7f37', desc: 'Kiểm kê quỹ ngoại tệ 08b-TT, bảng kê vàng tiền tệ 07-TT' },
   stockforms: { icon: '📋', color: '#b4531a', desc: 'Bảng kê mua hàng 06-VT, vật tư còn lại cuối kỳ 04-VT' },

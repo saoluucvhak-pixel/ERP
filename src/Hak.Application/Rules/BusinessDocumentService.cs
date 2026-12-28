@@ -30,6 +30,9 @@ public sealed class BusinessDocumentService(HakDbContext db, AccountingEngine en
         return await engine.CreateDraftCoreAsync(ctx, input, null, meta);
     }
 
+    /// <summary>Chứng từ nháp của lệnh chi ngoại tệ: các dòng tính sẵn theo tỷ giá, không qua quy tắc định khoản (quy tắc chỉ mang một số tiền).</summary>
+    internal Task<Voucher> CreateLinesAsync(SessionContext ctx, VoucherInput input) => engine.CreateDraftCoreAsync(ctx, input, null, null);
+
     public async Task<Voucher> UpdateAsync(SessionContext ctx, Guid voucherId, long expectedRowVersion, BusinessDocument doc)
     {
         var (input, meta) = await PrepareAsync(ctx, doc);

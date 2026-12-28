@@ -72,6 +72,7 @@ public static class ServiceRegistration
         services.AddScoped<BankReconciliationService>();
         services.AddScoped<StatementVoucherService>();
         services.AddScoped<StockService>();
+        services.AddScoped<Hak.Application.Inventory.InventoryCountService>();
         services.AddScoped<DrynessService>();
         services.AddScoped<ReservationService>();
         services.AddScoped<InvoiceService>();
@@ -80,6 +81,7 @@ public static class ServiceRegistration
         services.AddScoped<ContractService>();
         services.AddScoped<Hak.Application.Advances.AdvanceService>();
         services.AddScoped<SalesApprovalService>();
+        services.AddScoped<AllowanceService>();
         services.AddScoped<ServiceAcceptanceService>();
         services.AddScoped<ServiceReportService>();
         services.AddScoped<Hak.Application.Accounting.SpecialJournalService>();

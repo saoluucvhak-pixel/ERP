@@ -11,8 +11,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Hak.Data.Migrations
 {
     [DbContext(typeof(HakDbContext))]
-    [Migration("20261227191856_Phase61AssetLifecycle")]
-    partial class Phase61AssetLifecycle
+    [Migration("20261227192430_Phase55StockControls")]
+    partial class Phase55StockControls
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -331,6 +331,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("book_balance");
 
+                    b.Property<long?>("BookValue")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("book_value");
+
                     b.Property<string>("CancelReason")
                         .HasColumnType("TEXT")
                         .HasColumnName("cancel_reason");
@@ -366,6 +370,10 @@ namespace Hak.Data.Migrations
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("TEXT")
                         .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("currency");
 
                     b.Property<long?>("Difference")
                         .HasColumnType("INTEGER")
@@ -693,439 +701,6 @@ namespace Hak.Data.Migrations
                     b.ToTable("asset_expense_splits");
                 });
 
-            modelBuilder.Entity("Hak.Domain.Assets.AssetImprovement", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("id");
-
-                    b.Property<Guid>("AssetId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("asset_id");
-
-                    b.Property<Guid>("CompanyId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("company_id");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_by");
-
-                    b.Property<DateOnly>("Date")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("date");
-
-                    b.Property<long?>("DecliningFactor")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("declining_factor");
-
-                    b.Property<string>("Description")
-                        .IsRequired()
-                        .HasMaxLength(400)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("description");
-
-                    b.Property<string>("DocumentNo")
-                        .HasMaxLength(50)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("document_no");
-
-                    b.Property<long>("NewCost")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("new_cost");
-
-                    b.Property<long>("NewWear")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("new_wear");
-
-                    b.Property<long>("OldCost")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("old_cost");
-
-                    b.Property<long>("OldWear")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("old_wear");
-
-                    b.Property<int?>("RemainingMonths")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("remaining_months");
-
-                    b.Property<long?>("RemainingUnits")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("remaining_units");
-
-                    b.Property<Guid?>("RepairId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("repair_id");
-
-                    b.Property<DateOnly?>("ScheduleEnd")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("schedule_end");
-
-                    b.Property<DateOnly>("ScheduleStart")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("schedule_start");
-
-                    b.Property<string>("VoidReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("void_reason");
-
-                    b.Property<DateTime?>("VoidedAt")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("voided_at");
-
-                    b.Property<Guid?>("VoidedBy")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("voided_by");
-
-                    b.HasKey("Id")
-                        .HasName("pk_asset_improvements");
-
-                    b.HasIndex("AssetId")
-                        .HasDatabaseName("ix_asset_improvements_asset_id");
-
-                    b.HasIndex("RepairId")
-                        .HasDatabaseName("ix_asset_improvements_repair_id");
-
-                    b.HasIndex("CompanyId", "AssetId", "Date")
-                        .HasDatabaseName("ix_asset_improvements_company_id_asset_id_date");
-
-                    b.ToTable("asset_improvements");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Assets.AssetImprovementSource", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("id");
-
-                    b.Property<long>("Amount")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("amount");
-
-                    b.Property<Guid>("CompanyId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("company_id");
-
-                    b.Property<Guid>("ImprovementId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("improvement_id");
-
-                    b.Property<Guid>("JournalLineId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("journal_line_id");
-
-                    b.HasKey("Id")
-                        .HasName("pk_asset_improvement_sources");
-
-                    b.HasIndex("JournalLineId")
-                        .HasDatabaseName("ix_asset_improvement_sources_journal_line_id");
-
-                    b.HasIndex("CompanyId", "JournalLineId")
-                        .HasDatabaseName("ix_asset_improvement_sources_company_id_journal_line_id");
-
-                    b.HasIndex("ImprovementId", "JournalLineId")
-                        .IsUnique()
-                        .HasDatabaseName("ix_asset_improvement_sources_improvement_id_journal_line_id");
-
-                    b.ToTable("asset_improvement_sources", t =>
-                        {
-                            t.HasCheckConstraint("ck_asset_improvement_sources_amount", "amount > 0");
-                        });
-                });
-
-            modelBuilder.Entity("Hak.Domain.Assets.AssetInspectionCert", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("id");
-
-                    b.Property<Guid>("AssetId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("asset_id");
-
-                    b.Property<string>("CancelReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("cancel_reason");
-
-                    b.Property<DateTime?>("CancelledAt")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("cancelled_at");
-
-                    b.Property<string>("CertNo")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("cert_no");
-
-                    b.Property<Guid>("CompanyId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("company_id");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_by");
-
-                    b.Property<DateOnly>("ExpiresOn")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("expires_on");
-
-                    b.Property<DateOnly>("IssuedOn")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("issued_on");
-
-                    b.Property<string>("Issuer")
-                        .HasMaxLength(250)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("issuer");
-
-                    b.Property<int>("Kind")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("kind");
-
-                    b.Property<string>("Note")
-                        .HasMaxLength(500)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("note");
-
-                    b.Property<long>("RowVersion")
-                        .IsConcurrencyToken()
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("row_version");
-
-                    b.HasKey("Id")
-                        .HasName("pk_asset_inspection_certs");
-
-                    b.HasIndex("AssetId")
-                        .HasDatabaseName("ix_asset_inspection_certs_asset_id");
-
-                    b.HasIndex("CompanyId", "AssetId", "ExpiresOn")
-                        .HasDatabaseName("ix_asset_inspection_certs_company_id_asset_id_expires_on");
-
-                    b.ToTable("asset_inspection_certs");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Assets.AssetInsuranceClaim", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("id");
-
-                    b.Property<long?>("ApprovedAmount")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("approved_amount");
-
-                    b.Property<long>("ClaimAmount")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("claim_amount");
-
-                    b.Property<DateOnly>("ClaimedOn")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("claimed_on");
-
-                    b.Property<Guid>("CompanyId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("company_id");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_by");
-
-                    b.Property<Guid?>("JournalLineId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("journal_line_id");
-
-                    b.Property<string>("Note")
-                        .HasMaxLength(500)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("note");
-
-                    b.Property<Guid>("PolicyId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("policy_id");
-
-                    b.Property<Guid>("RepairId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("repair_id");
-
-                    b.Property<long>("RowVersion")
-                        .IsConcurrencyToken()
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("row_version");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("status");
-
-                    b.HasKey("Id")
-                        .HasName("pk_asset_insurance_claims");
-
-                    b.HasIndex("JournalLineId")
-                        .HasDatabaseName("ix_asset_insurance_claims_journal_line_id");
-
-                    b.HasIndex("PolicyId")
-                        .HasDatabaseName("ix_asset_insurance_claims_policy_id");
-
-                    b.HasIndex("RepairId")
-                        .HasDatabaseName("ix_asset_insurance_claims_repair_id");
-
-                    b.HasIndex("CompanyId", "RepairId")
-                        .HasDatabaseName("ix_asset_insurance_claims_company_id_repair_id");
-
-                    b.ToTable("asset_insurance_claims");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Assets.AssetInsuranceItem", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("id");
-
-                    b.Property<Guid>("AssetId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("asset_id");
-
-                    b.Property<Guid>("CompanyId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("company_id");
-
-                    b.Property<Guid>("PolicyId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("policy_id");
-
-                    b.Property<long?>("SumInsured")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("sum_insured");
-
-                    b.HasKey("Id")
-                        .HasName("pk_asset_insurance_items");
-
-                    b.HasIndex("AssetId")
-                        .HasDatabaseName("ix_asset_insurance_items_asset_id");
-
-                    b.HasIndex("PolicyId", "AssetId")
-                        .IsUnique()
-                        .HasDatabaseName("ix_asset_insurance_items_policy_id_asset_id");
-
-                    b.ToTable("asset_insurance_items");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Assets.AssetInsurancePolicy", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("id");
-
-                    b.Property<Guid>("CompanyId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("company_id");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_by");
-
-                    b.Property<DateOnly>("FromDate")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("from_date");
-
-                    b.Property<string>("InsurerName")
-                        .HasMaxLength(250)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("insurer_name");
-
-                    b.Property<Guid?>("InsurerPartnerId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("insurer_partner_id");
-
-                    b.Property<int>("Kind")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("kind");
-
-                    b.Property<string>("Note")
-                        .HasMaxLength(500)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("note");
-
-                    b.Property<string>("PolicyNo")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("policy_no");
-
-                    b.Property<long>("Premium")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("premium");
-
-                    b.Property<Guid?>("PrepaidAssetId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("prepaid_asset_id");
-
-                    b.Property<long>("RowVersion")
-                        .IsConcurrencyToken()
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("row_version");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("status");
-
-                    b.Property<long>("SumInsured")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("sum_insured");
-
-                    b.Property<DateOnly>("ToDate")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("to_date");
-
-                    b.Property<Guid?>("VoucherId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("voucher_id");
-
-                    b.HasKey("Id")
-                        .HasName("pk_asset_insurance_policies");
-
-                    b.HasIndex("InsurerPartnerId")
-                        .HasDatabaseName("ix_asset_insurance_policies_insurer_partner_id");
-
-                    b.HasIndex("PrepaidAssetId")
-                        .HasDatabaseName("ix_asset_insurance_policies_prepaid_asset_id");
-
-                    b.HasIndex("VoucherId")
-                        .HasDatabaseName("ix_asset_insurance_policies_voucher_id");
-
-                    b.HasIndex("CompanyId", "PolicyNo")
-                        .HasDatabaseName("ix_asset_insurance_policies_company_id_policy_no");
-
-                    b.HasIndex("CompanyId", "ToDate")
-                        .HasDatabaseName("ix_asset_insurance_policies_company_id_to_date");
-
-                    b.ToTable("asset_insurance_policies");
-                });
-
             modelBuilder.Entity("Hak.Domain.Assets.AssetRepair", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1189,10 +764,6 @@ namespace Hak.Data.Migrations
                     b.Property<long>("EstimatedMaterialCost")
                         .HasColumnType("INTEGER")
                         .HasColumnName("estimated_material_cost");
-
-                    b.Property<int?>("Nature")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("nature");
 
                     b.Property<string>("Note")
                         .HasColumnType("TEXT")
@@ -1264,56 +835,6 @@ namespace Hak.Data.Migrations
                         .HasDatabaseName("ix_asset_repairs_company_id_number");
 
                     b.ToTable("asset_repairs");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Assets.AssetRepairCostSource", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("id");
-
-                    b.Property<long>("Amount")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("amount");
-
-                    b.Property<Guid>("CompanyId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("company_id");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_by");
-
-                    b.Property<Guid>("JournalLineId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("journal_line_id");
-
-                    b.Property<Guid>("RepairId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("repair_id");
-
-                    b.HasKey("Id")
-                        .HasName("pk_asset_repair_cost_sources");
-
-                    b.HasIndex("JournalLineId")
-                        .HasDatabaseName("ix_asset_repair_cost_sources_journal_line_id");
-
-                    b.HasIndex("CompanyId", "JournalLineId")
-                        .HasDatabaseName("ix_asset_repair_cost_sources_company_id_journal_line_id");
-
-                    b.HasIndex("RepairId", "JournalLineId")
-                        .IsUnique()
-                        .HasDatabaseName("ix_asset_repair_cost_sources_repair_id_journal_line_id");
-
-                    b.ToTable("asset_repair_cost_sources", t =>
-                        {
-                            t.HasCheckConstraint("ck_asset_repair_cost_sources_amount", "amount > 0");
-                        });
                 });
 
             modelBuilder.Entity("Hak.Domain.Assets.AssetRepairMaterial", b =>
@@ -1550,77 +1071,6 @@ namespace Hak.Data.Migrations
                         .HasDatabaseName("ix_asset_revaluations_company_id_asset_id_date");
 
                     b.ToTable("asset_revaluations");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Assets.AssetSuspension", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("id");
-
-                    b.Property<Guid>("AssetId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("asset_id");
-
-                    b.Property<string>("CancelReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("cancel_reason");
-
-                    b.Property<DateTime?>("CancelledAt")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("cancelled_at");
-
-                    b.Property<Guid?>("CancelledBy")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("cancelled_by");
-
-                    b.Property<Guid>("CompanyId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("company_id");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_by");
-
-                    b.Property<string>("DocumentNo")
-                        .HasMaxLength(50)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("document_no");
-
-                    b.Property<DateOnly>("FromDate")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("from_date");
-
-                    b.Property<bool>("PauseDepreciation")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("pause_depreciation");
-
-                    b.Property<string>("Reason")
-                        .IsRequired()
-                        .HasMaxLength(250)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("reason");
-
-                    b.Property<DateOnly?>("ResumedDate")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("resumed_date");
-
-                    b.HasKey("Id")
-                        .HasName("pk_asset_suspensions");
-
-                    b.HasIndex("AssetId")
-                        .HasDatabaseName("ix_asset_suspensions_asset_id");
-
-                    b.HasIndex("CompanyId", "AssetId", "FromDate")
-                        .HasDatabaseName("ix_asset_suspensions_company_id_asset_id_from_date");
-
-                    b.ToTable("asset_suspensions");
                 });
 
             modelBuilder.Entity("Hak.Domain.Assets.AssetUsage", b =>
@@ -1958,10 +1408,6 @@ namespace Hak.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("original_cost");
 
-                    b.Property<Guid?>("ParentAssetId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("parent_asset_id");
-
                     b.Property<int>("Proration")
                         .HasColumnType("INTEGER")
                         .HasColumnName("proration");
@@ -1996,10 +1442,6 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("schedule_start_date");
 
-                    b.Property<Guid?>("SourceRepairId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("source_repair_id");
-
                     b.Property<string>("Specs")
                         .HasMaxLength(250)
                         .HasColumnType("TEXT")
@@ -2022,14 +1464,6 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("suspended_on");
 
-                    b.Property<long?>("TaxOriginalCostCap")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("tax_original_cost_cap");
-
-                    b.Property<int?>("TaxUsefulLifeMonths")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("tax_useful_life_months");
-
                     b.Property<long?>("TotalUnits")
                         .HasColumnType("INTEGER")
                         .HasColumnName("total_units");
@@ -2041,20 +1475,6 @@ namespace Hak.Data.Migrations
                     b.Property<int>("UsefulLifeMonths")
                         .HasColumnType("INTEGER")
                         .HasColumnName("useful_life_months");
-
-                    b.Property<string>("WarrantyNote")
-                        .HasMaxLength(500)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("warranty_note");
-
-                    b.Property<string>("WarrantyProvider")
-                        .HasMaxLength(250)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("warranty_provider");
-
-                    b.Property<DateOnly?>("WarrantyUntil")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("warranty_until");
 
                     b.HasKey("Id")
                         .HasName("pk_long_term_assets");
@@ -2285,6 +1705,10 @@ namespace Hak.Data.Migrations
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("TEXT")
                         .HasColumnName("company_id");
+
+                    b.Property<string>("Currency")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("currency");
 
                     b.Property<DateOnly>("FromDate")
                         .HasColumnType("TEXT")
@@ -2583,6 +2007,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("created_by");
 
+                    b.Property<string>("Currency")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("currency");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("TEXT")
@@ -2678,6 +2106,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("journal_line_id");
 
+                    b.Property<Guid?>("MatchGroupId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("match_group_id");
+
                     b.Property<int>("Origin")
                         .HasColumnType("INTEGER")
                         .HasColumnName("origin");
@@ -2714,12 +2146,17 @@ namespace Hak.Data.Migrations
                     b.HasIndex("CompanyId", "JournalLineId")
                         .IsUnique()
                         .HasDatabaseName("ix_reconciliation_matches_company_id_journal_line_id")
-                        .HasFilter("voided_at IS NULL");
+                        .HasFilter("voided_at IS NULL AND match_group_id IS NULL");
 
                     b.HasIndex("CompanyId", "StatementLineId")
                         .IsUnique()
                         .HasDatabaseName("ix_reconciliation_matches_company_id_statement_line_id")
-                        .HasFilter("voided_at IS NULL");
+                        .HasFilter("voided_at IS NULL AND match_group_id IS NULL");
+
+                    b.HasIndex("MatchGroupId", "StatementLineId", "JournalLineId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_reconciliation_matches_match_group_id_statement_line_id_journal_line_id")
+                        .HasFilter("match_group_id IS NOT NULL");
 
                     b.ToTable("reconciliation_matches");
                 });
@@ -4142,6 +3579,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("company_id");
 
+                    b.Property<Guid?>("CounterAccountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("counter_account_id");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("created_at");
@@ -4150,9 +3591,25 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("created_by");
 
+                    b.Property<string>("Currency")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("currency");
+
                     b.Property<DateOnly>("Date")
                         .HasColumnType("TEXT")
                         .HasColumnName("date");
+
+                    b.Property<string>("Evidence")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("evidence");
+
+                    b.Property<decimal?>("ExchangeRate")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("exchange_rate");
+
+                    b.Property<long?>("ForeignAmount")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("foreign_amount");
 
                     b.Property<int>("Kind")
                         .HasColumnType("INTEGER")
@@ -4781,6 +4238,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("created_by");
 
+                    b.Property<Guid?>("GroupId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("group_id");
+
                     b.Property<DateOnly>("PeriodEnd")
                         .HasColumnType("TEXT")
                         .HasColumnName("period_end");
@@ -4934,6 +4395,152 @@ namespace Hak.Data.Migrations
                         .HasDatabaseName("ix_dryness_methods_company_id_code");
 
                     b.ToTable("dryness_methods");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Inventory.InventoryCount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CancelReason")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime?>("ConfirmedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("confirmed_at");
+
+                    b.Property<Guid?>("ConfirmedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("confirmed_by");
+
+                    b.Property<DateOnly>("CountDate")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("count_date");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("MembersJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("members_json");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("number");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("row_version");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_inventory_counts");
+
+                    b.HasIndex("WarehouseId")
+                        .HasDatabaseName("ix_inventory_counts_warehouse_id");
+
+                    b.HasIndex("CompanyId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_inventory_counts_company_id_number");
+
+                    b.HasIndex("CompanyId", "WarehouseId", "CountDate")
+                        .HasDatabaseName("ix_inventory_counts_company_id_warehouse_id_count_date");
+
+                    b.ToTable("inventory_counts");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Inventory.InventoryCountLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<long?>("BookQuantity")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("book_quantity");
+
+                    b.Property<long?>("BookValue")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("book_value");
+
+                    b.Property<string>("Cause")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cause");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<Guid>("CountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("count_id");
+
+                    b.Property<long>("CountedQuantity")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("counted_quantity");
+
+                    b.Property<Guid?>("CounterAccountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("counter_account_id");
+
+                    b.Property<long>("DamagedQuantity")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("damaged_quantity");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("item_id");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("line_no");
+
+                    b.Property<long?>("SurplusValue")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("surplus_value");
+
+                    b.HasKey("Id")
+                        .HasName("pk_inventory_count_lines");
+
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_inventory_count_lines_item_id");
+
+                    b.HasIndex("CountId", "ItemId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_inventory_count_lines_count_id_item_id");
+
+                    b.HasIndex("CountId", "LineNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_inventory_count_lines_count_id_line_no");
+
+                    b.ToTable("inventory_count_lines");
                 });
 
             modelBuilder.Entity("Hak.Domain.Inventory.Item", b =>
@@ -5238,6 +4845,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("document_date");
 
+                    b.Property<Guid?>("InventoryCountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("inventory_count_id");
+
                     b.Property<string>("Number")
                         .IsRequired()
                         .HasColumnType("TEXT")
@@ -5294,6 +4905,10 @@ namespace Hak.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_stock_documents");
+
+                    b.HasIndex("InventoryCountId")
+                        .HasDatabaseName("ix_stock_documents_inventory_count_id")
+                        .HasFilter("inventory_count_id IS NOT NULL");
 
                     b.HasIndex("ToWarehouseId")
                         .HasDatabaseName("ix_stock_documents_to_warehouse_id");
@@ -7756,123 +7371,6 @@ namespace Hak.Data.Migrations
                         .HasDatabaseName("ix_cost_objects_company_id_wip_account_id");
 
                     b.ToTable("cost_objects");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Production.OverheadAllocation", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("id");
-
-                    b.Property<int>("Basis")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("basis");
-
-                    b.Property<Guid>("CompanyId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("company_id");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("created_by");
-
-                    b.Property<string>("Note")
-                        .HasMaxLength(500)
-                        .HasColumnType("TEXT")
-                        .HasColumnName("note");
-
-                    b.Property<Guid>("PeriodId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("period_id");
-
-                    b.HasKey("Id")
-                        .HasName("pk_overhead_allocations");
-
-                    b.HasIndex("PeriodId")
-                        .HasDatabaseName("ix_overhead_allocations_period_id");
-
-                    b.HasIndex("CompanyId", "PeriodId")
-                        .IsUnique()
-                        .HasDatabaseName("ix_overhead_allocations_company_id_period_id");
-
-                    b.ToTable("overhead_allocations");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Production.OverheadAllocationAccount", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("id");
-
-                    b.Property<Guid>("AccountId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("account_id");
-
-                    b.Property<Guid>("AllocationId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("allocation_id");
-
-                    b.Property<Guid>("CompanyId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("company_id");
-
-                    b.Property<bool>("IsBasis")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("is_basis");
-
-                    b.HasKey("Id")
-                        .HasName("pk_overhead_allocation_accounts");
-
-                    b.HasIndex("AccountId")
-                        .HasDatabaseName("ix_overhead_allocation_accounts_account_id");
-
-                    b.HasIndex("AllocationId", "AccountId", "IsBasis")
-                        .IsUnique()
-                        .HasDatabaseName("ix_overhead_allocation_accounts_allocation_id_account_id_is_basis");
-
-                    b.ToTable("overhead_allocation_accounts");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Production.OverheadAllocationShare", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("id");
-
-                    b.Property<Guid>("AllocationId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("allocation_id");
-
-                    b.Property<Guid>("CompanyId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("company_id");
-
-                    b.Property<Guid>("CostObjectId")
-                        .HasColumnType("TEXT")
-                        .HasColumnName("cost_object_id");
-
-                    b.Property<long>("Weight")
-                        .HasColumnType("INTEGER")
-                        .HasColumnName("weight");
-
-                    b.HasKey("Id")
-                        .HasName("pk_overhead_allocation_shares");
-
-                    b.HasIndex("CostObjectId")
-                        .HasDatabaseName("ix_overhead_allocation_shares_cost_object_id");
-
-                    b.HasIndex("AllocationId", "CostObjectId")
-                        .IsUnique()
-                        .HasDatabaseName("ix_overhead_allocation_shares_allocation_id_cost_object_id");
-
-                    b.ToTable("overhead_allocation_shares");
                 });
 
             modelBuilder.Entity("Hak.Domain.Production.ProductionConfirmation", b =>
@@ -11987,6 +11485,194 @@ namespace Hak.Data.Migrations
                     b.ToTable("adjustment_request_lines");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Trade.AllowanceLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<long>("Amount")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<string>("Evidence")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("evidence");
+
+                    b.Property<Guid?>("ItemId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("item_id");
+
+                    b.Property<Guid?>("JournalLineId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("journal_line_id");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("line_no");
+
+                    b.Property<long?>("NetRealizable")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("net_realizable");
+
+                    b.Property<int?>("OverdueMonths")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("overdue_months");
+
+                    b.Property<Guid?>("PartnerId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("partner_id");
+
+                    b.Property<long?>("Percent")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("percent");
+
+                    b.Property<long?>("Quantity")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("quantity");
+
+                    b.Property<long>("Required")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("required");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("run_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_allowance_lines");
+
+                    b.HasIndex("RunId", "LineNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_allowance_lines_run_id_line_no");
+
+                    b.ToTable("allowance_lines");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Trade.AllowancePolicy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Basis")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("basis");
+
+                    b.Property<string>("BracketsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("brackets_json");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("effective_from");
+
+                    b.HasKey("Id")
+                        .HasName("pk_allowance_policies");
+
+                    b.HasIndex("CompanyId", "EffectiveFrom", "CreatedAt")
+                        .HasDatabaseName("ix_allowance_policies_company_id_effective_from_created_at");
+
+                    b.ToTable("allowance_policies");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Trade.AllowanceRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("AsOf")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("as_of");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_by");
+
+                    b.Property<long>("Existing")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("existing");
+
+                    b.Property<Guid>("ExpenseAccountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("expense_account_id");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("number");
+
+                    b.Property<Guid>("ProvisionAccountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("provision_account_id");
+
+                    b.Property<long>("Required")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("required");
+
+                    b.Property<Guid>("VoucherId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("voucher_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_allowance_runs");
+
+                    b.HasIndex("VoucherId")
+                        .HasDatabaseName("ix_allowance_runs_voucher_id");
+
+                    b.HasIndex("CompanyId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_allowance_runs_company_id_number");
+
+                    b.HasIndex("CompanyId", "Kind", "AsOf")
+                        .HasDatabaseName("ix_allowance_runs_company_id_kind_as_of");
+
+                    b.ToTable("allowance_runs");
+                });
+
             modelBuilder.Entity("Hak.Domain.Trade.CommercialInvoice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12750,6 +12436,65 @@ namespace Hak.Data.Migrations
                     b.ToTable("contract_milestones");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Trade.DebtRecovery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<long>("Amount")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("currency");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("date");
+
+                    b.Property<long?>("ForeignAmount")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("foreign_amount");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("VoucherId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("voucher_id");
+
+                    b.Property<Guid>("WriteOffId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("write_off_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_debt_recoveries");
+
+                    b.HasIndex("VoucherId")
+                        .HasDatabaseName("ix_debt_recoveries_voucher_id");
+
+                    b.HasIndex("WriteOffId")
+                        .HasDatabaseName("ix_debt_recoveries_write_off_id");
+
+                    b.ToTable("debt_recoveries");
+                });
+
             modelBuilder.Entity("Hak.Domain.Trade.DebtWriteOff", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12804,6 +12549,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("status");
 
+                    b.Property<int?>("TrackingYears")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("tracking_years");
+
                     b.Property<Guid?>("VoucherId")
                         .HasColumnType("TEXT")
                         .HasColumnName("voucher_id");
@@ -12831,6 +12580,14 @@ namespace Hak.Data.Migrations
                     b.Property<long>("Amount")
                         .HasColumnType("INTEGER")
                         .HasColumnName("amount");
+
+                    b.Property<string>("Currency")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("currency");
+
+                    b.Property<long?>("ForeignAmount")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("foreign_amount");
 
                     b.Property<Guid>("JournalLineId")
                         .HasColumnType("TEXT")
@@ -14080,110 +13837,6 @@ namespace Hak.Data.Migrations
                         .HasConstraintName("fk_asset_expense_splits_accounts_expense_account_id");
                 });
 
-            modelBuilder.Entity("Hak.Domain.Assets.AssetImprovement", b =>
-                {
-                    b.HasOne("Hak.Domain.Assets.LongTermAsset", null)
-                        .WithMany()
-                        .HasForeignKey("AssetId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_asset_improvements_long_term_assets_asset_id");
-
-                    b.HasOne("Hak.Domain.Assets.AssetRepair", null)
-                        .WithMany()
-                        .HasForeignKey("RepairId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_asset_improvements_asset_repairs_repair_id");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Assets.AssetImprovementSource", b =>
-                {
-                    b.HasOne("Hak.Domain.Assets.AssetImprovement", null)
-                        .WithMany()
-                        .HasForeignKey("ImprovementId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_asset_improvement_sources_asset_improvements_improvement_id");
-
-                    b.HasOne("Hak.Domain.Ledger.JournalLine", null)
-                        .WithMany()
-                        .HasForeignKey("JournalLineId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_asset_improvement_sources_journal_lines_journal_line_id");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Assets.AssetInspectionCert", b =>
-                {
-                    b.HasOne("Hak.Domain.Assets.LongTermAsset", null)
-                        .WithMany()
-                        .HasForeignKey("AssetId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_asset_inspection_certs_long_term_assets_asset_id");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Assets.AssetInsuranceClaim", b =>
-                {
-                    b.HasOne("Hak.Domain.Ledger.JournalLine", null)
-                        .WithMany()
-                        .HasForeignKey("JournalLineId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_asset_insurance_claims_journal_lines_journal_line_id");
-
-                    b.HasOne("Hak.Domain.Assets.AssetInsurancePolicy", null)
-                        .WithMany()
-                        .HasForeignKey("PolicyId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_asset_insurance_claims_asset_insurance_policies_policy_id");
-
-                    b.HasOne("Hak.Domain.Assets.AssetRepair", null)
-                        .WithMany()
-                        .HasForeignKey("RepairId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_asset_insurance_claims_asset_repairs_repair_id");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Assets.AssetInsuranceItem", b =>
-                {
-                    b.HasOne("Hak.Domain.Assets.LongTermAsset", null)
-                        .WithMany()
-                        .HasForeignKey("AssetId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_asset_insurance_items_long_term_assets_asset_id");
-
-                    b.HasOne("Hak.Domain.Assets.AssetInsurancePolicy", null)
-                        .WithMany("Items")
-                        .HasForeignKey("PolicyId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_asset_insurance_items_asset_insurance_policies_policy_id");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Assets.AssetInsurancePolicy", b =>
-                {
-                    b.HasOne("Hak.Domain.Catalog.BusinessPartner", null)
-                        .WithMany()
-                        .HasForeignKey("InsurerPartnerId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_asset_insurance_policies_business_partners_insurer_partner_id");
-
-                    b.HasOne("Hak.Domain.Assets.LongTermAsset", null)
-                        .WithMany()
-                        .HasForeignKey("PrepaidAssetId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_asset_insurance_policies_long_term_assets_prepaid_asset_id");
-
-                    b.HasOne("Hak.Domain.Vouchers.Voucher", null)
-                        .WithMany()
-                        .HasForeignKey("VoucherId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_asset_insurance_policies_vouchers_voucher_id");
-                });
-
             modelBuilder.Entity("Hak.Domain.Assets.AssetRepair", b =>
                 {
                     b.HasOne("Hak.Domain.Assets.LongTermAsset", null)
@@ -14204,23 +13857,6 @@ namespace Hak.Data.Migrations
                         .HasForeignKey("ScheduleId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_asset_repairs_preventive_schedules_schedule_id");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Assets.AssetRepairCostSource", b =>
-                {
-                    b.HasOne("Hak.Domain.Ledger.JournalLine", null)
-                        .WithMany()
-                        .HasForeignKey("JournalLineId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_asset_repair_cost_sources_journal_lines_journal_line_id");
-
-                    b.HasOne("Hak.Domain.Assets.AssetRepair", null)
-                        .WithMany()
-                        .HasForeignKey("RepairId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_asset_repair_cost_sources_asset_repairs_repair_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Assets.AssetRepairMaterial", b =>
@@ -14271,16 +13907,6 @@ namespace Hak.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_asset_revaluations_vouchers_voucher_id");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Assets.AssetSuspension", b =>
-                {
-                    b.HasOne("Hak.Domain.Assets.LongTermAsset", null)
-                        .WithMany()
-                        .HasForeignKey("AssetId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_asset_suspensions_long_term_assets_asset_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Assets.AssetUsage", b =>
@@ -14807,6 +14433,33 @@ namespace Hak.Data.Migrations
                         .HasConstraintName("fk_dryness_daily_rates_items_item_id");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Inventory.InventoryCount", b =>
+                {
+                    b.HasOne("Hak.Domain.Inventory.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_inventory_counts_warehouses_warehouse_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Inventory.InventoryCountLine", b =>
+                {
+                    b.HasOne("Hak.Domain.Inventory.InventoryCount", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("CountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_inventory_count_lines_inventory_counts_count_id");
+
+                    b.HasOne("Hak.Domain.Inventory.Item", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_inventory_count_lines_items_item_id");
+                });
+
             modelBuilder.Entity("Hak.Domain.Inventory.Item", b =>
                 {
                     b.HasOne("Hak.Domain.Catalog.Account", null)
@@ -15306,50 +14959,6 @@ namespace Hak.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_cost_objects_accounts_wip_account_id");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Production.OverheadAllocation", b =>
-                {
-                    b.HasOne("Hak.Domain.Organization.AccountingPeriod", null)
-                        .WithMany()
-                        .HasForeignKey("PeriodId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_overhead_allocations_accounting_periods_period_id");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Production.OverheadAllocationAccount", b =>
-                {
-                    b.HasOne("Hak.Domain.Catalog.Account", null)
-                        .WithMany()
-                        .HasForeignKey("AccountId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_overhead_allocation_accounts_accounts_account_id");
-
-                    b.HasOne("Hak.Domain.Production.OverheadAllocation", null)
-                        .WithMany("Accounts")
-                        .HasForeignKey("AllocationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_overhead_allocation_accounts_overhead_allocations_allocation_id");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Production.OverheadAllocationShare", b =>
-                {
-                    b.HasOne("Hak.Domain.Production.OverheadAllocation", null)
-                        .WithMany("Shares")
-                        .HasForeignKey("AllocationId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_overhead_allocation_shares_overhead_allocations_allocation_id");
-
-                    b.HasOne("Hak.Domain.Production.CostObject", null)
-                        .WithMany()
-                        .HasForeignKey("CostObjectId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_overhead_allocation_shares_cost_objects_cost_object_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Production.ProductionConfirmation", b =>
@@ -15897,6 +15506,26 @@ namespace Hak.Data.Migrations
                         .HasConstraintName("fk_adjustment_request_lines_adjustment_requests_request_id");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Trade.AllowanceLine", b =>
+                {
+                    b.HasOne("Hak.Domain.Trade.AllowanceRun", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_allowance_lines_allowance_runs_run_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Trade.AllowanceRun", b =>
+                {
+                    b.HasOne("Hak.Domain.Vouchers.Voucher", null)
+                        .WithMany()
+                        .HasForeignKey("VoucherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_allowance_runs_vouchers_voucher_id");
+                });
+
             modelBuilder.Entity("Hak.Domain.Trade.CommercialInvoice", b =>
                 {
                     b.HasOne("Hak.Domain.Trade.CommercialInvoice", null)
@@ -16036,6 +15665,23 @@ namespace Hak.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_contract_milestones_contracts_contract_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Trade.DebtRecovery", b =>
+                {
+                    b.HasOne("Hak.Domain.Vouchers.Voucher", null)
+                        .WithMany()
+                        .HasForeignKey("VoucherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_debt_recoveries_vouchers_voucher_id");
+
+                    b.HasOne("Hak.Domain.Trade.DebtWriteOff", null)
+                        .WithMany()
+                        .HasForeignKey("WriteOffId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_debt_recoveries_debt_write_offs_write_off_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Trade.DebtWriteOff", b =>
@@ -16262,11 +15908,6 @@ namespace Hak.Data.Migrations
                     b.Navigation("Lines");
                 });
 
-            modelBuilder.Entity("Hak.Domain.Assets.AssetInsurancePolicy", b =>
-                {
-                    b.Navigation("Items");
-                });
-
             modelBuilder.Entity("Hak.Domain.Assets.AssetRepair", b =>
                 {
                     b.Navigation("Materials");
@@ -16312,6 +15953,11 @@ namespace Hak.Data.Migrations
                     b.Navigation("Lines");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Inventory.InventoryCount", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
             modelBuilder.Entity("Hak.Domain.Inventory.LandedCost", b =>
                 {
                     b.Navigation("Sources");
@@ -16352,13 +15998,6 @@ namespace Hak.Data.Migrations
             modelBuilder.Entity("Hak.Domain.Production.Bom", b =>
                 {
                     b.Navigation("Lines");
-                });
-
-            modelBuilder.Entity("Hak.Domain.Production.OverheadAllocation", b =>
-                {
-                    b.Navigation("Accounts");
-
-                    b.Navigation("Shares");
                 });
 
             modelBuilder.Entity("Hak.Domain.Regime.AccountingRegime", b =>
@@ -16414,6 +16053,11 @@ namespace Hak.Data.Migrations
                 });
 
             modelBuilder.Entity("Hak.Domain.Trade.AdjustmentRequest", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Trade.AllowanceRun", b =>
                 {
                     b.Navigation("Lines");
                 });

@@ -204,21 +204,22 @@ public sealed partial class ReconciliationCenterService
         var adjusted = await db.Vouchers.AsNoTracking().Where(v => adjustIds.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => new { v.Number, v.Status });
         foreach (var c in counts)
         {
-            if (c.Status == CashCountStatus.Draft) { sheet.Add(ReconcileStatus.CarryOver, "Kiểm kê quỹ và sổ quỹ", c.Number, c.CountDate, c.CountedTotal, null, "Biên bản còn nháp: người khác người đếm phải xác nhận.", new("cashcount")); continue; }
+            if (c.Status == CashCountStatus.Draft) { sheet.Add(ReconcileStatus.CarryOver, "Kiểm kê quỹ và sổ quỹ", c.Currency is null ? c.Number : $"{c.Number} ({c.Currency})", c.CountDate, c.CountedTotal, null, "Biên bản còn nháp: người khác người đếm phải xác nhận.", new("cashcount")); continue; }
             if (c.Difference is null or 0) continue;
             var fix = c.AdjustmentVoucherId is { } id ? adjusted.GetValueOrDefault(id) : null;
             if (fix is { Status: VoucherStatus.Posted }) continue;
             var live = fix is not null && fix.Status is not (VoucherStatus.Cancelled or VoucherStatus.Reversed);
-            sheet.Add(live ? ReconcileStatus.CarryOver : ReconcileStatus.Difference, "Kiểm kê quỹ và sổ quỹ", c.Number, c.CountDate, c.CountedTotal, c.BookBalance,
+            sheet.Add(live ? ReconcileStatus.CarryOver : ReconcileStatus.Difference, "Kiểm kê quỹ và sổ quỹ", c.Currency is null ? c.Number : $"{c.Number} ({c.Currency})", c.CountDate, c.CountedTotal, c.BookBalance,
                 live ? $"Chứng từ xử lý chênh lệch {fix!.Number} chưa ghi sổ." : $"Quỹ {(c.Difference < 0 ? "thiếu" : "thừa")} so với sổ, chưa lập chứng từ xử lý.", live ? ReconcileTarget.Voucher(c.AdjustmentVoucherId!.Value) : new("cashcount"));
         }
 
-        var statements = await db.BankStatements.AsNoTracking().Where(b => b.CompanyId == s.Company && b.FromDate <= s.To).Select(b => new { b.BankAccountId, b.ToDate }).ToListAsync();
+        var statements = await db.BankStatements.AsNoTracking().Where(b => b.CompanyId == s.Company && b.FromDate <= s.To).Select(b => new { b.BankAccountId, b.ToDate, b.Currency }).ToListAsync();
+        var functional = await db.Companies.Where(c => c.Id == s.Company).Select(c => c.FunctionalCurrency).FirstAsync();
         var codes = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == s.Company && a.CashKind == CashKind.Bank).ToDictionaryAsync(a => a.Id, a => a.Code);
-        foreach (var g in statements.GroupBy(b => b.BankAccountId))
+        foreach (var g in statements.GroupBy(b => new { b.BankAccountId, b.Currency }))
         {
-            var (code, covered) = (codes.GetValueOrDefault(g.Key, "?"), g.Max(b => b.ToDate));
-            var r = await bank.ReportAsync(s.Ctx, g.Key, s.To);
+            var (code, covered) = (codes.GetValueOrDefault(g.Key.BankAccountId, "?") + (g.Key.Currency is null ? "" : $" ({g.Key.Currency})"), g.Max(b => b.ToDate));
+            var r = await bank.ReportAsync(s.Ctx, g.Key.BankAccountId, s.To, g.Key.Currency ?? functional);
             foreach (var l in r.StatementOnly)
                 sheet.Add(ReconcileStatus.CarryOver, "Sao kê và sổ tiền gửi", $"TK {code}, {(l.BankReference.Length > 0 ? l.BankReference : l.Description)}", l.TransactionDate, l.Amount, 0,
                     l.Status == StatementLineStatus.PendingConfirmation ? "Dòng sao kê đã có gợi ý khớp, chờ xác nhận." : "Ngân hàng đã ghi nhưng sổ chưa có (phí, lãi, tiền về chưa hạch toán) hoặc chưa ghép.", new("bank", Tab: "recon"));

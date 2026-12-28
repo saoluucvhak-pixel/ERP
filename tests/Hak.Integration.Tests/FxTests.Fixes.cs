@@ -63,8 +63,8 @@ public partial class FxTests
         await PostAsync(h, s, new(2026, 3, 2), "Nhận USD", Usd(h.Acc["BANKUSD"], Side.Debit, 200, 24_800), new(h.Acc["EQUITY"], Side.Credit, 4_960_000));
         await PostAsync(h, s, new(2026, 3, 3), "Mua USD", new(h.Acc["EXP"], Side.Debit, 2_500_000), Usd(h.Acc["AP"], Side.Credit, 100, 25_000, h.Partner["NCC01"]));
         var ap = Assert.Single(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["AP"], h.Partner["NCC01"], Mar31)).JournalLineId;
-        var po = await s.PaymentOrders.CreateAsync(h.Preparer, new PaymentOrderInput(h.Acc["BANKUSD"], h.Partner["NCC01"], 2_500_000, new(2026, 3, 8), "Trả NCC01",
-            "123456789", "NH A", ap, BeneficiaryName: "NCC 01"));
+        var po = await s.PaymentOrders.CreateAsync(h.Preparer, new PaymentOrderInput(h.Acc["BANKUSD"], h.Partner["NCC01"], 100, new(2026, 3, 8), "Trả NCC01",
+            "123456789", "NH A", ap, BeneficiaryName: "NCC 01", Currency: "USD"));
         await s.PaymentOrders.ApproveAsync(h.Approver, po.Id);
         await s.PaymentOrders.MarkSentAsync(h.Preparer, po.Id);
 

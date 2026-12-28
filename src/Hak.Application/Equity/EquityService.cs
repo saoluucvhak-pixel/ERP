@@ -13,11 +13,14 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Application.Equity;
 
 public sealed record ShareholderInput(Guid PartnerId, decimal CommittedCapital, bool IsIndividual = true, string? Note = null);
-public sealed record CapitalInput(Guid ShareholderId, CapitalMovementKind Kind, DateOnly Date, decimal Amount, Guid CashAccountId, string? Note = null);
+public sealed record CapitalInput(Guid ShareholderId, CapitalMovementKind Kind, DateOnly Date, decimal Amount, Guid? CashAccountId, string? Note = null,
+    string? Currency = null, decimal? ForeignAmount = null, decimal? ExchangeRate = null, Guid? CounterAccountId = null, string? Evidence = null, Guid? SettleJournalLineId = null, Guid? SourceVoucherId = null);
+public sealed record CapitalSourceRow(Guid VoucherId, string Number, DateOnly PostingDate, string Description, decimal Remaining);
 public sealed record DividendInput(DateOnly ResolutionDate, string Description, decimal TotalAmount, decimal PitRatePercent);
 
 public sealed record ShareholderRow(Guid Id, Guid PartnerId, string PartnerCode, string PartnerName, bool IsIndividual, bool IsActive, decimal CommittedCapital, decimal Contributed, decimal Remaining, decimal? OwnershipPercent, decimal Pending = 0);
-public sealed record CapitalMovementRow(Guid Id, Guid ShareholderId, string PartnerCode, string PartnerName, CapitalMovementKind Kind, DateOnly Date, decimal Amount, string? VoucherNumber, bool VoucherPending, string? Note);
+public sealed record CapitalMovementRow(Guid Id, Guid ShareholderId, string PartnerCode, string PartnerName, CapitalMovementKind Kind, DateOnly Date, decimal Amount, string? VoucherNumber, bool VoucherPending, string? Note,
+    string? Currency = null, decimal? ForeignAmount = null, decimal? ExchangeRate = null, string? CounterAccountCode = null, string? Evidence = null);
 public sealed record DividendLineView(Guid ShareholderId, string PartnerCode, string PartnerName, bool IsIndividual, decimal CapitalBasis, decimal? Percent, decimal Gross, decimal PitWithheld, decimal Net, string? PaymentVoucherNumber, bool PaymentPending, bool Paid);
 public sealed record DividendRow(Guid Id, string Number, DateOnly ResolutionDate, string Description, decimal TotalAmount, decimal PitRatePercent, DividendStatus Status, string? DeclarationVoucherNumber, bool DeclarationPending, decimal PitTotal, decimal NetTotal);
 public sealed record DividendView(DividendRow Row, string? DecisionNote, IReadOnlyList<DividendLineView> Lines);
@@ -102,10 +105,39 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
     /// <summary>Kiểm lại phiếu rút vốn khi gửi duyệt / duyệt / ghi sổ: phần góp có thể đã bị đảo hoặc rút bằng phiếu khác sau khi lập nháp.</summary>
     internal static async Task CheckVoucherAsync(HakDbContext db, Voucher v, List<ValidationError> errors)
     {
+        if (v.SourceId?.StartsWith("dividend:", StringComparison.Ordinal) == true && v.SourceId.Contains(":declare", StringComparison.Ordinal))
+        {
+            var source = v.Lines.First(l => l.Side == Side.Debit);
+            if (await ProfitProblemAsync(db, v.CompanyId, source.AccountId, source.Amount, v.PostingDate, v.Id) is { } problem) errors.Add(new(ErrorCodes.ValidationFailed, problem, source.LineNo));
+            return;
+        }
+        await Fx.FxPaymentService.CheckVoucherAsync(db, v, errors);   // rút vốn ngoại tệ: giá xuất bình quân có thể đã đổi
         var m = await db.CapitalMovements.AsNoTracking().FirstOrDefaultAsync(x => x.VoucherId == v.Id && x.CompanyId == v.CompanyId);
         if (m is not { Kind: CapitalMovementKind.Withdrawal }) return;
         var net = Math.Min((await ContributedAsync(db, v.CompanyId, v.PostingDate)).GetValueOrDefault(m.ShareholderId), (await ContributedAsync(db, v.CompanyId, DateOnly.MaxValue)).GetValueOrDefault(m.ShareholderId));
         if (m.Amount > net) errors.Add(new(ErrorCodes.ValidationFailed, $"Rút vốn {m.Amount.Vn()} vượt số thực góp đã ghi sổ {net.Vn()} đến ngày {v.PostingDate.Vn()}."));
+    }
+
+    /// <summary>
+    /// Lợi nhuận còn được chia: số dư Có của tài khoản nguồn đến ngày ghi nhận (và đến nay, vì phần đã chia ở ngày sau không chia lại được) trừ các chứng từ chia cổ tức khác
+    /// chưa ghi sổ. Trả về lời báo khi không đủ, null khi đủ.
+    /// </summary>
+    private static async Task<string?> ProfitProblemAsync(HakDbContext db, Guid companyId, Guid sourceAccountId, decimal amount, DateOnly date, Guid? exclude)
+    {
+        async Task<decimal> CreditAsync(DateOnly asOf) => -(await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == companyId && l.AccountId == sourceAccountId && l.PostingDate <= asOf)
+            .GroupBy(l => l.Side).Select(g => new { g.Key, Amount = g.Sum(l => l.Amount) }).ToListAsync()).Sum(g => (int)g.Key * g.Amount);
+        var atDate = await CreditAsync(date);
+        var now = await CreditAsync(DateOnly.MaxValue);
+        var balance = Math.Min(atDate, now);
+        var code = await db.Accounts.Where(a => a.Id == sourceAccountId).Select(a => a.Code).FirstAsync();
+        var where = now < atDate ? $"hiện nay (tính cả các bút toán sau ngày {date.Vn()})" : $"đến ngày {date.Vn()}";
+        if (balance <= 0) return $"Không ghi nhận chia cổ tức {amount.Vn()} được: số dư Có TK {code} {where} là {balance.Vn()}, không có lợi nhuận để chia.";
+        var waiting = (await (from l in db.VoucherLines.AsNoTracking() join v in db.Vouchers.AsNoTracking() on l.VoucherId equals v.Id
+                              where v.CompanyId == companyId && v.Id != exclude && v.SourceSystem == Source && v.SourceId!.StartsWith("dividend:") && v.SourceId.Contains(":declare")
+                                    && v.Status != VoucherStatus.Posted && v.Status != VoucherStatus.Reversed && v.Status != VoucherStatus.Cancelled && l.AccountId == sourceAccountId && l.Side == Side.Debit
+                              select l.Amount).ToListAsync()).Sum();
+        return amount <= balance - waiting ? null
+            : $"Chia cổ tức {amount.Vn()} vượt lợi nhuận còn được chia {(balance - waiting).Vn()}: số dư Có TK {code} {where} là {balance.Vn()}{(waiting > 0 ? $", trừ {waiting.Vn()} của các chứng từ chia cổ tức khác đang chờ ghi sổ" : "")}.";
     }
 
     // ------------------------------------------------------------------ góp / rút vốn
@@ -113,35 +145,115 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
     public async Task<Voucher> RecordMovementAsync(SessionContext ctx, CapitalInput input)
     {
         ctx.Require(Permissions.VoucherCreate); ctx.Require(Permissions.CashDocument);
-        if (input.Amount <= 0) throw new DomainException(ErrorCodes.AmountNotPositive, "Số tiền phải lớn hơn 0.");
+        if (new[] { input.CashAccountId, input.CounterAccountId, input.SourceVoucherId }.Count(x => x is not null) != 1)
+            throw new DomainException(ErrorCodes.ValidationFailed, "Chọn đúng một cách góp, rút: tài khoản tiền, tài khoản tài sản / công nợ, hoặc chứng từ đã ghi sổ.");
+        if (input.CashAccountId is null && string.IsNullOrWhiteSpace(input.Evidence))
+            throw new DomainException(ErrorCodes.ValidationFailed, "Góp, rút vốn không bằng tiền phải ghi biên bản định giá hoặc hợp đồng chuyển nợ thành vốn.");
+        if (input.SettleJournalLineId is not null && input.CounterAccountId is null) throw new DomainException(ErrorCodes.ValidationFailed, "Chỉ chọn khoản công nợ khi đối ứng là tài khoản công nợ.");
         return await db.InTransactionAsync(async () =>
         {
             var sh = await db.Shareholders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == input.ShareholderId && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Chủ sở hữu không tồn tại.");
             if (!sh.IsActive) throw new DomainException(ErrorCodes.ValidationFailed, "Chủ sở hữu đã ngừng theo dõi.");
             var partner = await db.BusinessPartners.AsNoTracking().FirstAsync(p => p.Id == sh.PartnerId);
-            var cash = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == input.CashAccountId && a.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.AccountNotFound, "Tài khoản tiền không tồn tại.");
-            if (cash.CashKind is not (CashKind.Cash or CashKind.Bank)) throw new DomainException(ErrorCodes.ValidationFailed, $"TK {cash.Code} không phải tài khoản tiền.");
             var capital = await RoleAccountAsync(ctx, "CAPITAL_CONTRIBUTED", "vốn góp của chủ sở hữu");
-            if (input.Kind == CapitalMovementKind.Withdrawal)
+            var contribution = input.Kind == CapitalMovementKind.Contribution;
+            var label = contribution ? "Góp vốn" : "Rút vốn";
+
+            var currency = await Fx.FxPaymentService.ForeignCodeAsync(db, ctx.CompanyId, input.Currency);
+            if (currency is not null && input.CashAccountId is null) throw new DomainException(ErrorCodes.ValidationFailed, "Chỉ góp, rút bằng tiền mới khai ngoại tệ; tài sản và công nợ ghi theo giá trị đã định giá bằng đồng tiền hạch toán.");
+            var amount = input.Amount;
+            if (currency is not null)
+            {
+                if (input.ForeignAmount is not > 0) throw new DomainException(ErrorCodes.AmountNotPositive, $"Số {currency} phải lớn hơn 0.");
+                amount = await Fx.FxPaymentService.ConvertAsync(db, ctx.CompanyId, currency, input.ForeignAmount.Value, input.ExchangeRate, label);
+                if (input.Amount != 0 && input.Amount != amount)
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Số vốn {input.Amount.Vn()} khác {input.ForeignAmount.Value.Vn(2)} {currency} × tỷ giá = {amount.Vn()}.");
+            }
+            if (amount <= 0) throw new DomainException(ErrorCodes.AmountNotPositive, "Số tiền phải lớn hơn 0.");
+
+            if (!contribution)
             {
                 var net = Math.Min((await ContributedAsync(ctx.CompanyId, input.Date)).GetValueOrDefault(sh.Id), (await ContributedAsync(ctx.CompanyId, DateOnly.MaxValue)).GetValueOrDefault(sh.Id));
                 var waiting = (await PendingAsync(ctx.CompanyId)).Where(m => m.ShareholderId == sh.Id && m.Kind == CapitalMovementKind.Withdrawal).Sum(m => m.Amount);
-                if (input.Amount > net - waiting)
-                    throw new DomainException(ErrorCodes.ValidationFailed, $"Rút vốn {input.Amount.Vn()} vượt số còn được rút {(net - waiting).Vn()} của {partner.Code} đến ngày {input.Date.Vn()} (thực góp đã ghi sổ {net.Vn()}, phiếu rút đang chờ {waiting.Vn()}).");
+                if (amount > net - waiting)
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Rút vốn {amount.Vn()} vượt số còn được rút {(net - waiting).Vn()} của {partner.Code} đến ngày {input.Date.Vn()} (thực góp đã ghi sổ {net.Vn()}, phiếu rút đang chờ {waiting.Vn()}).");
             }
-            var contribution = input.Kind == CapitalMovementKind.Contribution;
-            var label = contribution ? "Góp vốn" : "Rút vốn";
+
             var id = Ids.New();
-            var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, input.Date, input.Date, $"{label} – {partner.Name}{(string.IsNullOrWhiteSpace(input.Note) ? "" : $": {input.Note}")}",
-                contribution
-                    ? [new VoucherLineInput(cash.Id, Side.Debit, input.Amount, Description: $"{label} {partner.Code}"), new VoucherLineInput(capital.Id, Side.Credit, input.Amount, capital.RequiresPartner ? partner.Id : null, Description: $"{label} {partner.Code}")]
-                    : [new VoucherLineInput(capital.Id, Side.Debit, input.Amount, capital.RequiresPartner ? partner.Id : null, Description: $"{label} {partner.Code}"), new VoucherLineInput(cash.Id, Side.Credit, input.Amount, Description: $"{label} {partner.Code}")],
-                SourceSystem: Source, SourceId: $"capital:{id}"));
-            db.CapitalMovements.Add(new CapitalMovement { Id = id, CompanyId = ctx.CompanyId, ShareholderId = sh.Id, Kind = input.Kind, Date = input.Date, Amount = input.Amount, Note = input.Note, VoucherId = v.Id, CashAccountId = cash.Id, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId });
-            await audit.AppendAsync(ctx.CompanyId, ctx, "equity.capital_movement", "capital_movement", id.ToString(), new { sh.PartnerId, input.Kind, input.Date, input.Amount, voucher = v.Number });
+            Voucher v;
+            if (input.SourceVoucherId is { } sourceId) v = await LinkedVoucherAsync(ctx, sourceId, capital, contribution, amount, input.Date);
+            else
+            {
+                var text = $"{label} {partner.Code}";
+                var side = contribution ? Side.Debit : Side.Credit;
+                var other = input.CashAccountId is { } cashId ? await CashLineAsync(ctx, cashId, side, amount, currency, input, text) : await CounterLineAsync(ctx, side, amount, capital, partner, input, text);
+                var lines = new List<VoucherLineInput> { other, new(capital.Id, contribution ? Side.Credit : Side.Debit, amount, capital.RequiresPartner ? partner.Id : null, Description: text) };
+                if (!contribution) lines.Reverse();
+                if (await Fx.FxPaymentService.RealizedLineAsync(db, ctx.CompanyId, lines) is { } difference) lines.Add(difference);
+                v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, input.Date, input.Date,
+                    $"{label} – {partner.Name}{(string.IsNullOrWhiteSpace(input.Evidence) ? "" : $" theo {input.Evidence.Trim()}")}{(string.IsNullOrWhiteSpace(input.Note) ? "" : $": {input.Note}")}", lines,
+                    SourceSystem: Source, SourceId: $"capital:{id}"));
+            }
+            db.CapitalMovements.Add(new CapitalMovement
+            {
+                Id = id, CompanyId = ctx.CompanyId, ShareholderId = sh.Id, Kind = input.Kind, Date = input.Date, Amount = amount, Note = input.Note, VoucherId = v.Id, CashAccountId = input.CashAccountId,
+                Currency = currency, ForeignAmount = currency is null ? null : input.ForeignAmount, ExchangeRate = currency is null ? null : input.ExchangeRate, CounterAccountId = input.CounterAccountId,
+                Evidence = string.IsNullOrWhiteSpace(input.Evidence) ? null : input.Evidence.Trim(), CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
+            });
+            await audit.AppendAsync(ctx.CompanyId, ctx, "equity.capital_movement", "capital_movement", id.ToString(), new { sh.PartnerId, input.Kind, input.Date, amount, currency, input.ForeignAmount, input.ExchangeRate, input.CounterAccountId, input.Evidence, voucher = v.Number });
             await db.SaveChangesAsync();
             return v;
         });
+    }
+
+    /// <summary>Dòng tiền: góp ngoại tệ ghi theo tỷ giá nhập; rút ngoại tệ xuất theo bình quân gia quyền di động của tài khoản.</summary>
+    private async Task<VoucherLineInput> CashLineAsync(SessionContext ctx, Guid accountId, Side side, decimal amount, string? currency, CapitalInput input, string text)
+    {
+        var cash = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == accountId && a.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.AccountNotFound, "Tài khoản tiền không tồn tại.");
+        if (cash.CashKind is not (CashKind.Cash or CashKind.Bank)) throw new DomainException(ErrorCodes.ValidationFailed, $"TK {cash.Code} không phải tài khoản tiền.");
+        if (currency is null) return new VoucherLineInput(cash.Id, side, amount, Description: text);
+        var foreign = input.ForeignAmount!.Value;
+        var (book, rate) = side == Side.Debit ? (amount, input.ExchangeRate!.Value) : await Fx.FxPaymentService.IssueValueAsync(db, ctx.CompanyId, cash.Id, currency, foreign, input.Date);
+        return new VoucherLineInput(cash.Id, side, book, ForeignCurrency: currency, ForeignAmount: foreign, ExchangeRate: rate, Description: text);
+    }
+
+    private async Task<VoucherLineInput> CounterLineAsync(SessionContext ctx, Side side, decimal amount, Account capital, BusinessPartner partner, CapitalInput input, string text)
+    {
+        var acc = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == input.CounterAccountId && a.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.AccountNotFound, "Tài khoản đối ứng không tồn tại.");
+        if (acc.Id == capital.Id) throw new DomainException(ErrorCodes.ValidationFailed, $"TK {acc.Code} là tài khoản vốn góp, không làm đối ứng được.");
+        if (acc.CashKind is CashKind.Cash or CashKind.Bank) throw new DomainException(ErrorCodes.ValidationFailed, $"TK {acc.Code} là tài khoản tiền: chọn ở ô tài khoản tiền.");
+        // Ghi thẳng vào TK kho thì sổ cái có tiền mà sổ kho không có lượng: hàng phải vào bằng phiếu nhập.
+        if (await db.Items.AnyAsync(i => i.CompanyId == ctx.CompanyId && i.InventoryAccountId == acc.Id))
+            throw new DomainException(ErrorCodes.ValidationFailed, $"TK {acc.Code} theo dõi hàng tồn kho: lập phiếu {(side == Side.Debit ? "nhập" : "xuất")} kho với tài khoản đối ứng {capital.Code} theo biên bản định giá, ghi sổ, rồi chọn chứng từ đó ở mục \"Từ chứng từ đã ghi sổ\".");
+        return new VoucherLineInput(acc.Id, side, amount, acc.RequiresPartner ? partner.Id : null, Description: text, SettleJournalLineId: input.SettleJournalLineId);
+    }
+
+    /// <summary>Tài sản, hàng hóa đã ghi tăng bằng chứng từ của phân hệ khác: chỉ nối phần vốn của chứng từ đó với chủ sở hữu, không ghi sổ lần hai.</summary>
+    private async Task<Voucher> LinkedVoucherAsync(SessionContext ctx, Guid voucherId, Account capital, bool contribution, decimal amount, DateOnly date)
+    {
+        var v = await db.Vouchers.AsNoTracking().Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == voucherId && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Chứng từ không tồn tại.");
+        if (v.Status != VoucherStatus.Posted) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chứng từ {v.Number} chưa ghi sổ hoặc đã đảo.");
+        if (v.PostingDate != date) throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày góp, rút phải là ngày ghi sổ {v.PostingDate.Vn()} của chứng từ {v.Number}.");
+        var total = v.Lines.Where(l => l.AccountId == capital.Id && l.Side == (contribution ? Side.Credit : Side.Debit)).Sum(l => l.Amount);
+        var linked = (await db.CapitalMovements.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.VoucherId == v.Id).Select(m => m.Amount).ToListAsync()).Sum();
+        if (amount > total - linked)
+            throw new DomainException(ErrorCodes.ValidationFailed, $"Chứng từ {v.Number} ghi {(contribution ? "Có" : "Nợ")} TK {capital.Code} {total.Vn()}, đã nối {linked.Vn()}; không nối thêm {amount.Vn()} được.");
+        return v;
+    }
+
+    /// <summary>Chứng từ đã ghi sổ có phát sinh ở tài khoản vốn góp mà chưa nối hết với chủ sở hữu.</summary>
+    public async Task<IReadOnlyList<CapitalSourceRow>> SourceVouchersAsync(SessionContext ctx, CapitalMovementKind kind)
+    {
+        ctx.Require(Permissions.ReportView);
+        var capital = await RoleAccountAsync(ctx, "CAPITAL_CONTRIBUTED", "vốn góp của chủ sở hữu");
+        var side = kind == CapitalMovementKind.Contribution ? Side.Credit : Side.Debit;
+        var rows = await (from l in db.VoucherLines.AsNoTracking() join v in db.Vouchers.AsNoTracking() on l.VoucherId equals v.Id
+                          where v.CompanyId == ctx.CompanyId && v.Status == VoucherStatus.Posted && l.AccountId == capital.Id && l.Side == side && v.ReversesVoucherId == null && v.VoucherType != VoucherTypes.OpeningBalance
+                          select new { v.Id, v.Number, v.PostingDate, v.Description, l.Amount }).ToListAsync();
+        var used = (await db.CapitalMovements.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.VoucherId != null).Select(m => new { m.VoucherId, m.Amount }).ToListAsync())
+            .GroupBy(m => m.VoucherId!.Value).ToDictionary(g => g.Key, g => g.Sum(m => m.Amount));
+        return rows.GroupBy(r => (r.Id, r.Number, r.PostingDate, r.Description)).Select(g => new CapitalSourceRow(g.Key.Id, g.Key.Number, g.Key.PostingDate, g.Key.Description, g.Sum(r => r.Amount) - used.GetValueOrDefault(g.Key.Id)))
+            .Where(r => r.Remaining > 0).OrderByDescending(r => r.PostingDate).ToList();
     }
 
     public async Task<IReadOnlyList<CapitalMovementRow>> MovementsAsync(SessionContext ctx, DateOnly? fromDate, DateOnly? toDate)
@@ -150,7 +262,8 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
         var rows = await (from m in db.CapitalMovements join s in db.Shareholders on m.ShareholderId equals s.Id join p in db.BusinessPartners on s.PartnerId equals p.Id
                           join v in db.Vouchers on m.VoucherId equals v.Id
                           where m.CompanyId == ctx.CompanyId && (fromDate == null || m.Date >= fromDate) && (toDate == null || m.Date <= toDate) && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed
-                          select new CapitalMovementRow(m.Id, m.ShareholderId, p.Code, p.Name, m.Kind, m.Date, m.Amount, v.Number, v.Status != VoucherStatus.Posted, m.Note)).AsNoTracking().ToListAsync();
+                          select new CapitalMovementRow(m.Id, m.ShareholderId, p.Code, p.Name, m.Kind, m.Date, m.Amount, v.Number, v.Status != VoucherStatus.Posted, m.Note,
+                              m.Currency, m.ForeignAmount, m.ExchangeRate, db.Accounts.Where(a => a.Id == m.CounterAccountId).Select(a => a.Code).FirstOrDefault(), m.Evidence)).AsNoTracking().ToListAsync();
         return rows.OrderByDescending(r => r.Date).ThenBy(r => r.PartnerCode, StringComparer.Ordinal).ToList();
     }
 
@@ -233,6 +346,7 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
             var payable = await RoleAccountAsync(ctx, "DIVIDEND_PAYABLE", "cổ tức phải trả");
             if (!payable.RequiresPartner || payable.OpenItemNature == OpenItemNature.None) throw new DomainException(ErrorCodes.ValidationFailed, $"TK {payable.Code} (cổ tức phải trả) phải theo dõi theo đối tượng và theo từng khoản để bù trừ khi chi.");
             var pitTotal = d.Lines.Sum(l => l.PitWithheld);
+            if (await ProfitProblemAsync(db, ctx.CompanyId, source.Id, d.TotalAmount, date, null) is { } problem) throw new DomainException(ErrorCodes.ValidationFailed, problem);
             var partners = await (from l in db.DividendLines join s in db.Shareholders on l.ShareholderId equals s.Id join p in db.BusinessPartners on s.PartnerId equals p.Id
                                   where l.ResolutionId == d.Id select new { l.ShareholderId, PartnerId = p.Id, p.Code }).AsNoTracking().ToDictionaryAsync(x => x.ShareholderId);
             var lines = new List<VoucherLineInput> { new(source.Id, Side.Debit, d.TotalAmount, Description: $"Chia cổ tức, lợi nhuận theo {d.Number}") };

@@ -346,13 +346,14 @@ public class AssetLifecycleTests
         }
         finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); foreach (var f in new[] { file, file + "-wal", file + "-shm" }) if (File.Exists(f)) File.Delete(f); }
 
-        // Hạ về Phase60 rồi nâng lại.
+        // Hạ về migration ngay trước đợt TSCĐ rồi nâng lại.
         var cards = await s.Db.LongTermAssets.AsNoTracking().OrderBy(a => a.Code).Select(a => new { a.Code, a.OriginalCost, a.SuspendedOn, a.Status }).ToListAsync();
         var migrator = Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>(s.Db);
         var migrations = s.Db.Database.GetMigrations().ToList();
-        var phase61 = migrations.FindIndex(m => m.EndsWith("_Phase61AssetLifecycle", StringComparison.Ordinal));
-        Assert.EndsWith("_Phase60AdvanceSettlements", migrations[phase61 - 1]);
-        await migrator.MigrateAsync(migrations[phase61 - 1]);
+        // Tên số thứ tự đổi khi nhánh khác vào main trước (Phase61 hay Phase62), nên tìm theo hậu tố và chỉ đòi đứng sau tạm ứng.
+        var lifecycle = migrations.FindIndex(m => m.EndsWith("AssetLifecycle", StringComparison.Ordinal));
+        Assert.True(lifecycle > migrations.FindIndex(m => m.EndsWith("_Phase60AdvanceSettlements", StringComparison.Ordinal)));
+        await migrator.MigrateAsync(migrations[lifecycle - 1]);
         Assert.Equal(cards.Count, await s.Db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS \"Value\" FROM long_term_assets").SingleAsync());
         HakDb.Migrate(s.Db);
         s.Db.ChangeTracker.Clear();

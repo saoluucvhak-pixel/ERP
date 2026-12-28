@@ -48,6 +48,7 @@ const AdvancesView = lazy(() => import('./Advances').then(m => ({ default: m.Adv
 const CashCountView = lazy(() => import('./Advances').then(m => ({ default: m.CashCountView })))
 const FormRecordsView = lazy(() => import('./FormRecords').then(m => ({ default: m.FormRecordsView })))
 const EquityView = lazy(() => import('./Equity').then(m => ({ default: m.EquityView })))
+const AllowancesView = lazy(() => import('./Allowances').then(m => ({ default: m.AllowancesView })))
 const SalesApprovalsView = lazy(() => import('./SalesApprovals').then(m => ({ default: m.SalesApprovalsView })))
 const ServiceAcceptancesView = lazy(() => import('./ServiceAcceptances').then(m => ({ default: m.ServiceAcceptancesView })))
 const SpecialJournalsView = lazy(() => import('./SpecialJournals').then(m => ({ default: m.SpecialJournalsView })))
@@ -103,6 +104,7 @@ const SCREENS = [
   { key: 'assetforms', label: 'Đánh giá lại TSCĐ', el: () => <FormRecordsView key="asset" area="asset" /> },
   { key: 'salesforms', label: 'Đại lý, thẻ quầy hàng', el: () => <FormRecordsView key="sales" area="sales" /> },
   { key: 'equity', label: 'Vốn góp, cổ tức', el: () => <EquityView /> },
+  { key: 'allowances', label: 'Dự phòng', el: () => <AllowancesView /> },
   { key: 'salesapproval', label: 'Phê duyệt bán hàng', el: () => <SalesApprovalsView /> },
   { key: 'services', label: 'Nghiệm thu dịch vụ', el: () => <ServiceAcceptancesView /> },
   { key: 'einvoice', label: 'Hóa đơn điện tử', el: () => <EInvoiceView /> },
@@ -197,6 +199,7 @@ const LAUNCHER = [
   { key: 'loans', group: 'Tổng hợp & Tài chính', label: 'Vay' },
   { key: 'equity', group: 'Tổng hợp & Tài chính', label: 'Vốn góp, cổ tức' },
   { key: 'fx', group: 'Tổng hợp & Tài chính', label: 'Ngoại tệ' },
+  { key: 'allowances', group: 'Tổng hợp & Tài chính', label: 'Dự phòng nợ khó đòi, hàng tồn kho' },
   { key: 'periods', group: 'Tổng hợp & Tài chính', label: 'Kỳ kế toán' },
   { key: 'reconciliation', group: 'Tổng hợp & Tài chính', label: 'Đối chiếu dữ liệu' },
   { key: 'reports', group: 'Tổng hợp & Tài chính', label: 'Báo cáo theo mẫu' },
