@@ -280,11 +280,11 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
         {type === 'Receipt' && lines.some(l => l.orderLine && l.amount && l.amount === l.auto?.amount) && <p className="muted">Giá trị đang tạm tính theo đơn giá mua chưa thuế của đơn, sửa được; chênh lệch với hóa đơn được xử lý khi ghi sổ hóa đơn.</p>}
         <p className="muted">Giá xuất kho do hệ thống tính theo phương pháp của kho; kho bình quân cuối tháng chỉ có giá trị sau khi chạy “Tính giá cuối tháng”.</p>
       </div>
-      <SmartFilter label="Phiếu kho" dateLabel="ngày ghi sổ" {...docs.bar} placeholder="Tìm số phiếu, diễn giải, đối tượng, vật tư; ví dụ >500tr" hint={'Tìm trong toàn bộ phiếu của khoảng ngày đã chọn; gõ nhiều từ, không cần dấu; "cụm từ" để khớp nguyên cụm; >500tr, <=2ty để lọc theo giá trị phiếu (cần quyền xem chứng từ).'}
+      <SmartFilter label="Phiếu kho" dateLabel="ngày ghi sổ" fields={['kh', 'vt', 'so']} {...docs.bar} placeholder="Tìm số phiếu, diễn giải, đối tượng, vật tư; ví dụ >500tr" hint={'Tìm trong toàn bộ phiếu của khoảng ngày đã chọn; gõ nhiều từ, không cần dấu; "cụm từ" để khớp nguyên cụm; >500tr, <=2ty để lọc theo giá trị phiếu (cần quyền xem chứng từ).'}
         selects={[{ key: 'type', label: 'Loại phiếu', options: Object.entries(TYPE_VI).map(([value, label]) => ({ value, label })) }, { key: 'warehouseId', label: 'Kho', options: warehouses.map(w => ({ value: w.id, label: whLabel(w) })) },
           { key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }, ...groupSelects(partnerGroups, itemGroups)]}
         chips={[{ key: 'Draft', label: 'Chưa ghi sổ' }]} />
-      <ErrorBox error={docs.error} />
+      <ErrorBox error={docs.error} retry={docs.reload} />
       <div className="toolbar">
         <ExportButton fileName={`Phieu_kho_${docs.f.from}_${docs.f.to}`} sheet="Phiếu kho" title="Danh sách phiếu kho" disabled={busy || !docs.ready || docs.list.length === 0} count={docs.total} subtitle={filterText()}
           load={async () => ({ rows: exportRows(await loadEveryPage((skip, take) => fetchPage(where, skip, take), d => d.id, { expected: docs.total })) })}

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { compareDecimal, datePresets, fold, inRange, matchesQuery, overlaps, parseAmount, parseQuery, plainText } from './filter.ts'
+import { compareDecimal, datePresets, fold, inRange, matchesParsed, matchesQuery, overlaps, parseAmount, parseQuery, plainText, type SearchField, type SearchFields } from './filter.ts'
 
 test('fold bỏ dấu và hoa thường', () => {
   assert.equal(fold('Khách Hàng Đại Hiệp'), 'khach hang dai hiep')
@@ -29,7 +29,8 @@ test('điều kiện số tiền với đơn vị k, tr, ty', () => {
 
 test('truy vấn rỗng khớp tất cả', () => {
   assert.ok(matchesQuery('bất kỳ', null, '   '))
-  assert.deepEqual(parseQuery(''), { words: [], amounts: [], errors: [] })
+  const empty = parseQuery('')
+  assert.deepEqual([empty.words, empty.amounts, empty.errors, empty.node], [[], [], [], null])
 })
 
 test('mốc ngày nhanh theo lịch địa phương (20/10/2026 là thứ Ba)', () => {
@@ -106,20 +107,26 @@ test('so sánh chuỗi thập phân', () => {
   assert.equal(compareDecimal('abc', '1'), null)
 })
 
-interface SearchCases { parse: { q: string; amounts: [string, string][] | null }[]; match: { q: string; text: string; amount: string | null; expect: boolean }[] }
+interface SearchCases {
+  parse: { q: string; allow?: SearchField[]; amounts: [string, string][] | null }[]
+  match: { q: string; text: string; amount?: string | null; amounts?: string[]; number?: string; allow?: SearchField[]; fields?: SearchFields; lines?: SearchFields[]; expect: boolean }[]
+}
 const shared = JSON.parse(readFileSync(new URL('../../tests/search-cases.json', import.meta.url), 'utf8')) as SearchCases
 
 test('bộ ca dùng chung với máy chủ: đọc điều kiện số tiền', () => {
   assert.ok(shared.parse.length >= 30)
   for (const c of shared.parse) {
-    const p = parseQuery(c.q)
+    const p = parseQuery(c.q, c.allow)
     if (c.amounts === null) assert.ok(p.errors.length > 0 && p.amounts.length === 0, `${c.q} phải báo lỗi`)
     else assert.deepEqual([p.errors, p.amounts.map(a => [a.op, a.value])], [[], c.amounts], c.q)
   }
 })
 
 test('bộ ca dùng chung với máy chủ: khớp dòng', () => {
-  for (const c of shared.match) assert.equal(matchesQuery(c.text, c.amount, c.q), c.expect, `${c.q} trên "${c.text}"`)
+  for (const c of shared.match) {
+    const hit = matchesParsed(parseQuery(c.q, c.allow), { text: c.text, number: c.number, amounts: c.amounts ?? [c.amount ?? null], fields: c.fields, lines: c.lines })
+    assert.equal(hit, c.expect, `${c.q} trên "${c.text}"`)
+  }
 })
 
 test('điều kiện viết sai báo lỗi, không thành từ khóa và không mở rộng kết quả', () => {

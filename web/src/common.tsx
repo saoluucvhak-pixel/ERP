@@ -1,3 +1,4 @@
+import { retriable } from './retry'
 import { navStore } from './nav'
 import { useAction } from './hooks'
 import { choices } from './active'
@@ -223,8 +224,10 @@ function SetupFix({ code }: { code: string }) {
   return <div style={{ marginTop: 6 }}>{may ? <button onClick={() => navStore.go?.('setup', undefined, { setupTab: tab })}>Mở chỗ khai</button> : 'Việc này cần người có quyền Thiết lập hệ thống.'}</div>
 }
 
-export function ErrorBox({ error }: { error: unknown }) {
+/** `retry`: tải lại danh sách hoặc màn khi lỗi đọc (mất mạng, máy chủ bận); chỉ hiện nút với lỗi thử lại có thể hết. Không dùng cho thao tác ghi. */
+export function ErrorBox({ error, retry }: { error: unknown; retry?: () => unknown }) {
   if (!error) return null
+  const again = retry && retriable(error) ? <div style={{ marginTop: 6 }}><button type="button" onClick={() => retry()}>Thử lại</button></div> : null
   if (error instanceof ApiError && error.code === UNCERTAIN_CODE)
     return (
       <div className="msg error" role="alert">
@@ -243,10 +246,11 @@ export function ErrorBox({ error }: { error: unknown }) {
           <ul>{error.errors.map((e, i) => <li key={i}>{e.lineNo ? `Dòng ${e.lineNo}: ` : ''}{e.message}</li>)}</ul>
         )}
         <SetupFix code={error.code} />
+        {again}
         {error.code && <div className="muted" style={{ marginTop: 4, fontSize: 12 }}>Mã lỗi: {error.code}</div>}
       </div>
     )
-  return <div className="msg error" role="alert">{String(error)}</div>
+  return <div className="msg error" role="alert">{String(error)}{again}</div>
 }
 
 /**

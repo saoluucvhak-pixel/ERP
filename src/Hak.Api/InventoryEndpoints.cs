@@ -115,7 +115,7 @@ public static class InventoryEndpoints
             var ordered = q.OrderByDescending(d => d.PostingDate).ThenByDescending(d => d.Number).ThenByDescending(d => d.Id);
             var rest = ListCursor.Parse(after) is { } c ? ordered.Where(d => d.PostingDate < c.Date || (d.PostingDate == c.Date && (string.Compare(d.Number, c.Number) < 0 || (d.Number == c.Number && d.Id.CompareTo(c.Id) < 0)))) : null;
             List<Guid>? hits = null;
-            var find = ListSearch.Parse(text).ThrowIfInvalid();
+            var find = ListSearch.Parse(text, ListSearch.Partner, ListSearch.Item, ListSearch.Number).ThrowIfInvalid();
             if (!find.IsEmpty)
             {
                 var (partners, items) = (await ListPages.PartnersAsync(db, ctx.CompanyId), await ListPages.ItemsAsync(db, ctx.CompanyId));
@@ -124,7 +124,8 @@ public static class InventoryEndpoints
                     throw new DomainException(ErrorCodes.ValidationFailed, "Tìm theo số tiền cần quyền xem chứng từ (xem giá trị phiếu kho). Bỏ điều kiện số tiền (như >500tr) để tìm theo số phiếu, diễn giải, đối tượng, vật tư.");
                 var amounts = find.HasAmount ? await stock.DocumentAmountsAsync(ctx, q) : [];
                 hits = (await ordered.Select(d => new { d.Id, d.Number, d.Description, d.PartnerId, Items = d.Lines.Select(l => l.ItemId).ToList() }).AsSplitQuery().ToListAsync())
-                    .Where(d => find.Matches(d.Number, [d.Description, partners.Text(d.PartnerId), .. d.Items.Select(i => items.Text(i))], amounts.TryGetValue(d.Id, out var v) ? [v] : [])).Select(d => d.Id).ToList();
+                    .Where(d => find.Matches(new SearchRow(d.Number, [d.Description, partners.Text(d.PartnerId), .. d.Items.Select(i => items.Text(i))], amounts.TryGetValue(d.Id, out var v) ? [v] : [],
+                        SearchRow.Of((ListSearch.Partner, partners.Text(d.PartnerId))), [.. d.Items.Select(i => SearchRow.Of((ListSearch.Item, items.Text(i))))]))).Select(d => d.Id).ToList();
             }
             var (docs, total, next) = await ListPages.PageAsync(ordered.Include(d => d.Lines), rest?.Include(d => d.Lines), hits, s, t, d => new ListCursor(d.PostingDate, d.Number, d.Id));
             return Results.Ok(new { items = docs.Select(Dto), total, hasMore = next is not null, next });

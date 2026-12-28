@@ -55,10 +55,10 @@ export function PastVouchers({ id, title, types, madeBy, accountId, reload }: { 
   return (
     <section className="panel" aria-label={title}>
       <h3>{title}</h3>
-      <SmartFilter label={title} state={f} patch={patch} clear={clear} dateLabel="ngày hạch toán" placeholder="Tìm số chứng từ, diễn giải; ví dụ >500tr" hint="Tìm theo số chứng từ hoặc diễn giải; >500tr, <=2ty để lọc theo số tiền (tổng bên Nợ)." shown={list.length} total={total}
+      <SmartFilter label={title} state={f} patch={patch} clear={clear} fields={['tk', 'kh', 'so']} dateLabel="ngày hạch toán" placeholder="Tìm số chứng từ, diễn giải; ví dụ >500tr" hint="Tìm theo số chứng từ hoặc diễn giải; >500tr, <=2ty để lọc theo số tiền (tổng bên Nợ)." shown={list.length} total={total}
         selects={[...(types && types.length > 1 ? [{ key: 'type', label: 'Loại', options: types.map(t => ({ value: t, label: TYPE_VI[t] ?? t })) }] : []),
           { key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([k, label]) => ({ value: k, label })) }]} />
-      <ErrorBox error={error} />
+      <ErrorBox error={error} retry={refresh} />
       <div className="scroll"><table className="grid">
         <thead><tr><th>Ngày HT</th><th>Số</th><th>Loại</th><th>Diễn giải</th><th className="num">Số tiền</th><th>Trạng thái</th></tr></thead>
         <tbody>{list.map(v => <PastRow key={v.id} v={v} open={v.id === openId} toggle={() => setOpenId(x => (x === v.id ? '' : v.id))} />)}
