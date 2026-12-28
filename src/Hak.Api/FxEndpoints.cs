@@ -6,6 +6,7 @@ namespace Hak.Api;
 public sealed record FxRevalueRequest(DateOnly Date, List<FxRate> Rates, string RateSource, List<FxExclusion>? Exclusions = null, string? Fingerprint = null, List<FxRefundable>? Refundable = null);
 public sealed record FxPreviewRequest(DateOnly Date, List<FxRate>? Rates, List<FxExclusion>? Exclusions = null, List<FxRefundable>? Refundable = null);
 
+public sealed record FxBankRequest(string? Bank);
 public sealed record CurrencyRequest(string Code, string Name, int DecimalPlaces);
 
 public static class FxEndpoints
@@ -44,6 +45,10 @@ public static class FxEndpoints
         app.MapDelete("/api/fx-quotes/{id:guid}", async (HttpContext http, Guid id, long rowVersion, FxQuoteService s) => { await s.DeleteAsync(await http.SessionAsync(), id, rowVersion); return Results.NoContent(); });
         app.MapGet("/api/fx-quotes/suggest", async (HttpContext http, string currency, DateOnly date, Hak.Domain.Trade.InvoiceKind side, FxQuoteService s) =>
             Results.Ok(await s.SuggestAsync(await http.SessionAsync(), currency, date, side)));
+        // Ngân hàng mặc định để lấy tỷ giá khi đánh giá lại, dự báo; gợi ý tỷ giá cho lần đánh giá lại.
+        app.MapGet("/api/fx-quotes/bank", async (HttpContext http, FxQuoteService s) => Results.Ok(await s.BankAsync(await http.SessionAsync())));
+        app.MapPut("/api/fx-quotes/bank", async (HttpContext http, FxBankRequest r, FxQuoteService s) => { await s.SetBankAsync(await http.SessionAsync(), r.Bank); return Results.NoContent(); });
+        app.MapGet("/api/fx-quotes/revaluation", async (HttpContext http, DateOnly date, FxQuoteService s) => Results.Ok(await s.RevaluationRatesAsync(await http.SessionAsync(), date)));
         var api = app.MapGroup("/api/fx");
         api.MapGet("/balances", async (HttpContext http, DateOnly asOf, FxService s) => Results.Ok(await s.BalancesAsync(await http.SessionAsync(), asOf)));
         api.MapGet("/revaluations", async (HttpContext http, FxService s) => Results.Ok(await s.RunsAsync(await http.SessionAsync())));

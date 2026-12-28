@@ -28,6 +28,8 @@ public sealed class Company
     public bool PayrollDeductionPerEmployee { get; set; }
     /// <summary>Chứng từ làm chi phí vượt ngân sách đã duyệt: nhắc (mặc định), chặn hoặc không kiểm tra.</summary>
     public Hak.Domain.Management.BudgetControl BudgetControl { get; set; }
+    /// <summary>Ngân hàng mặc định để lấy tỷ giá trong bảng tỷ giá khi đánh giá lại ngoại tệ và dự báo (trùng tên nguồn trong bảng). Trống = chưa chọn.</summary>
+    public string? FxQuoteBank { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
