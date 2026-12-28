@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 import { get, post, type OpenItem, type TrialBalanceRow } from './api'
 import { askText } from './ask'
 import { AccountSelect, BookExport, BookTable, ErrorBox, ExportButton, PartnerSelect } from './common'
+import { CostCenterSelect } from './CostCenterSelect'
+import { useCostCenters } from './costcenters'
 import { foreignBook, foreignForms, formLines, ledgerBook, ledgerForms, partnerBook, periodText, suggestForm, trialBalanceColumns, type BookHead, type ForeignForm, type Ledger, type LedgerForm, type PartnerBalances } from './bookform'
 import { PrintedAt } from './printedat'
 import { navStore } from './nav'
@@ -78,6 +80,8 @@ export function AccountLedgerView() {
   const [jump] = useState(() => navStore.intent?.ledger)
   const [accountId, setAccountId] = useState(jump?.accountId ?? '')
   const [partnerId, setPartnerId] = useState('')
+  const centers = useCostCenters()
+  const [centerId, setCenterId] = useState('')
   const [from, setFrom] = useState(jump?.from ?? firstOfMonth())
   const [to, setTo] = useState(jump?.to ?? today())
   // Mẫu sổ chọn từ ô tìm kiếm được giữ khi đổi tài khoản; mở theo cách khác thì mẫu theo loại tài khoản.
@@ -89,7 +93,7 @@ export function AccountLedgerView() {
   const [known, setKnown] = useState<{ accountId: string; currencies: string[] } | null>(null)
   const [wanted, setWanted] = useState('')
   const currencies = known?.accountId === accountId ? known.currencies : null, currency = !foreign || !currencies ? '' : currencies.includes(wanted) ? wanted : currencies[0] ?? ''
-  const key = `${accountId}|${partnerId}|${from}|${to}|${view === 'partners'}|${foreign ? currency : ''}`
+  const key = `${accountId}|${partnerId}|${centerId}|${from}|${to}|${view === 'partners'}|${foreign ? currency : ''}`
   const { value: data, ready, load: fetchData } = useFresh<{ ledger: Ledger | null; balances: PartnerBalances | null; head: BookHead }>(key)
   const { busy, error, run } = useAction()
   useEffect(() => {
@@ -101,6 +105,7 @@ export function AccountLedgerView() {
     const head = get<BookHead>(`/reports/book-head?asOf=${to}&accountId=${accountId}`)
     if (view === 'partners') return { ledger: null, balances: await get<PartnerBalances>(`/reports/partner-balances?${q}`), head: await head }
     if (partnerId) q.set('partnerId', partnerId)
+    if (centerId) q.set('costCenterId', centerId)
     return { ledger: await get<Ledger>(`/reports/account-ledger?${q}`), balances: null, head: await head }
   }))
   // Mở từ dòng bảng cân đối, từ chỉ tiêu báo cáo, hoặc từ một đối tượng ở bảng tổng hợp: hiện sổ ngay.
@@ -121,6 +126,7 @@ export function AccountLedgerView() {
           {Object.entries({ ...ledgerForms, ...foreignForms }).sort(([a], [b]) => a.localeCompare(b)).map(([k, name]) => <option key={k} value={k}>{k} – {name}</option>)}
           <option value="partners">Tổng hợp theo đối tượng</option></select></label>
         {view !== 'partners' && <label>Đối tượng<PartnerSelect partners={partners} value={partnerId} onChange={setPartnerId} /></label>}
+        {view !== 'partners' && centers.length > 0 && <label title="Chỉ các dòng gắn bộ phận này và bộ phận cấp dưới; số dư đầu kỳ cũng tính theo bộ phận">Bộ phận<CostCenterSelect centers={centers} value={centerId} onChange={setCenterId} ariaLabel="Lọc bộ phận" /></label>}
         {foreign && <label>Loại ngoại tệ<select value={currency} onChange={e => setWanted(e.target.value)}>{(currencies ?? []).map(c => <option key={c}>{c}</option>)}</select></label>}
         <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>

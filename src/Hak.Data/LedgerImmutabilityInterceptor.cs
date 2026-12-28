@@ -48,6 +48,7 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
         foreach (var entry in ctx.ChangeTracker.Entries())
         {
             if (entry.State is EntityState.Added or EntityState.Modified) CheckDecimals(entry);
+            if (ManagementModel.Problem(ctx, entry) is { } why) throw Immutable(why);
             switch (entry.Entity)
             {
                 case JournalEntry or JournalLine or AuditLog or VoucherHistory

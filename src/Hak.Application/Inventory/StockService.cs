@@ -171,10 +171,14 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     /// Dịch vụ (vận chuyển thuê, tư vấn…): không theo dõi kho. Khai tài khoản doanh thu (khi bán) và / hoặc tài khoản chi phí (khi mua) mặc định; bỏ trống thì bán lấy theo vai trò SALES_REVENUE,
     /// mua phải chọn tài khoản chi phí khi lập hóa đơn.
     /// </summary>
-    public async Task<Item> CreateServiceItemAsync(SessionContext ctx, string code, string name, string unit, string? revenueAccountCode, string? expenseAccountCode)
+    public async Task<Item> CreateServiceItemAsync(SessionContext ctx, string code, string name, string unit, string? revenueAccountCode, string? expenseAccountCode, bool isPassThroughFee = false, string? liabilityAccountCode = null)
     {
         ctx.Require(Permissions.CatalogManage);
         if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(unit)) throw new DomainException(ErrorCodes.ValidationFailed, "Mã, tên và đơn vị tính của dịch vụ bắt buộc.");
+        if (isPassThroughFee && (!string.IsNullOrWhiteSpace(revenueAccountCode) || !string.IsNullOrWhiteSpace(expenseAccountCode)))
+            throw new DomainException(ErrorCodes.ValidationFailed, "Khoản thu hộ không ghi doanh thu, chi phí; chỉ khai tài khoản phải trả thu hộ.");
+        if (!isPassThroughFee && !string.IsNullOrWhiteSpace(liabilityAccountCode))
+            throw new DomainException(ErrorCodes.ValidationFailed, "Tài khoản phải trả thu hộ chỉ khai cho khoản thu hộ.");
         return await db.InTransactionAsync(async () =>
         {
             if (await db.Items.AnyAsync(i => i.CompanyId == ctx.CompanyId && i.Code == code))
@@ -188,9 +192,10 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
                 return a.Id;
             }
             var item = new Item { Id = Ids.New(), CompanyId = ctx.CompanyId, Code = code.Trim(), Name = name.Trim(), Unit = unit.Trim(), IsService = true,
-                RevenueAccountId = await Acc(revenueAccountCode, "doanh thu"), ExpenseAccountId = await Acc(expenseAccountCode, "chi phí"), CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
+                RevenueAccountId = await Acc(revenueAccountCode, "doanh thu"), ExpenseAccountId = await Acc(expenseAccountCode, "chi phí"),
+                IsPassThroughFee = isPassThroughFee, LiabilityAccountId = await Acc(liabilityAccountCode, "phải trả thu hộ"), CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
             db.Items.Add(item);
-            await audit.AppendAsync(ctx.CompanyId, ctx, "item.create_service", "item", item.Id.ToString(), new { code, name, unit, revenueAccountCode, expenseAccountCode });
+            await audit.AppendAsync(ctx.CompanyId, ctx, "item.create_service", "item", item.Id.ToString(), new { code, name, unit, revenueAccountCode, expenseAccountCode, isPassThroughFee, liabilityAccountCode });
             await db.SaveChangesAsync();
             return item;
         });

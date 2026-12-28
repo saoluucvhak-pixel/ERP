@@ -22,7 +22,7 @@ public sealed record BusinessDocument(
     string? SourceSystem = null, string? SourceId = null, string? CounterpartyName = null, string? CounterpartyUnit = null, int? AttachedCount = null);
 
 public sealed record BusinessDocumentLine(decimal Amount, Guid? CounterAccountId = null, Guid? SettleJournalLineId = null,
-    string? Description = null, DateOnly? DueDate = null);
+    string? Description = null, DateOnly? DueDate = null, Guid? CostCenterId = null);
 
 public sealed class RuleDefinition
 {
@@ -222,7 +222,9 @@ public sealed partial class PostingRuleService(HakDbContext db, AuditService aud
                 result.Add(new VoucherLineInput(accountId, t.Side == "D" ? Side.Debit : Side.Credit, line.Amount,
                     t.Partner == "DOC:PARTNER" ? doc.PartnerId : null, Description: line.Description,
                     DueDate: t.DueDate == "LINE:DUE_DATE" ? line.DueDate : null,
-                    SettleJournalLineId: t.Settle == "LINE:SETTLE" ? line.SettleJournalLineId : null));
+                    SettleJournalLineId: t.Settle == "LINE:SETTLE" ? line.SettleJournalLineId : null,
+                    // Bộ phận chỉ theo tài khoản đối ứng (doanh thu, chi phí), không ghi lên dòng tiền.
+                    CostCenterId: t.Account.Contains("LINE:COUNTER_ACCOUNT") ? line.CostCenterId : null));
             }
         }
         return result;

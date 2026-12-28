@@ -2405,7 +2405,7 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         using var fx = await SetupAsync();
         var (h, s) = (fx.H, fx.S);
         await Phase2Fixture.ConfigureAsync(h, s);
-        var check = new Hak.Application.Setup.PeriodCloseChecklistService(s.Db, s.Stock, s.Settlement, s.Assets, s.Loans, fx.Inv, s.Setup, new Hak.Application.Tax.VatOffsetService(s.Db, s.Engine), s.Audit);
+        var check = new Hak.Application.Setup.PeriodCloseChecklistService(s.Db, s.Stock, s.Settlement, s.Assets, s.Loans, fx.Inv, s.Setup, new Hak.Application.Tax.VatOffsetService(s.Db, s.Engine, s.Audit, h.Clock), s.Audit);
         var march = await s.Db.AccountingPeriods.AsNoTracking().SingleAsync(p => p.PeriodNo == 3);
         string Sev(Hak.Application.Setup.PeriodCloseChecklist c, string code) => c.Items.Single(i => i.Code == code).Severity;
 

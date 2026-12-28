@@ -30,6 +30,8 @@ public sealed class EInvoiceRecord
     public decimal AmountBeforeVat { get; set; }
     public decimal VatAmount { get; set; }
     public decimal TotalPayment { get; set; }
+    /// <summary>Tiền phí thu hộ ghi riêng trên hóa đơn: nằm trong tổng thanh toán, không nằm trong tiền hàng trước thuế.</summary>
+    public decimal FeeAmount { get; set; }
     public EInvoiceStatus Status { get; set; }
     public EInvoiceAmountConvention AmountConvention { get; set; }
     public EInvoiceAdjustNature AdjustmentNature { get; set; }

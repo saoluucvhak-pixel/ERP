@@ -33,6 +33,7 @@ public static class DocumentKinds
         new("UNC", "UNC", "Ủy nhiệm chi (lệnh thanh toán)", "Tiền"), new("TU", "TU", "Đề nghị tạm ứng", "Tiền"), new("KKQ", "KKQ", "Biên bản kiểm kê quỹ", "Tiền"),
         new("KKNT", "KKNT", "Bảng kiểm kê quỹ ngoại tệ, vàng tiền tệ", "Tiền"), new("BKTT", "BKTT", "Bảng kê vàng tiền tệ", "Tiền"),
         V(VoucherTypes.LoanInterest, "Trích lãi vay", "Tiền"),
+        new("LPB", "LPB", "Lịch phân bổ doanh thu nhận trước, chi phí trả trước", "Tiền"),
         new("CTC", "CTC", "Phương án chia cổ tức, lợi nhuận", "Tiền"),
         // Mua hàng, bán hàng
         new("ORD-DMH", "DMH", "Đơn mua hàng", "Mua hàng"), new("ORD-DBH", "DBH", "Đơn bán hàng", "Bán hàng"),

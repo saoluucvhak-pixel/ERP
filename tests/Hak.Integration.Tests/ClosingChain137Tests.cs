@@ -145,7 +145,7 @@ public partial class ClosingChain137Tests
             await LedgerInvariants.AssertAsync(s.Db);
         }
 
-        public PeriodCloseChecklistService Check() => new(s.Db, s.Stock, s.Settlement, s.Assets, s.Loans, new InvoiceService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock), s.Setup, new VatOffsetService(s.Db, s.Engine), s.Audit);
+        public PeriodCloseChecklistService Check() => new(s.Db, s.Stock, s.Settlement, s.Assets, s.Loans, new InvoiceService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock), s.Setup, new VatOffsetService(s.Db, s.Engine, s.Audit, h.Clock), s.Audit);
         public void Dispose() { s.Dispose(); h.Dispose(); }
     }
 

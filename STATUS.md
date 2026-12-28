@@ -1,5 +1,12 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Thuế ngành, phân bổ GTGT dùng chung, thuế nhà thầu, lịch phân bổ, bộ phận và ngân sách — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — phí thu hộ trên hóa đơn bán (không vào doanh thu, không chịu GTGT); thuế tài nguyên theo nguồn khai thác, biểu giá do đơn vị khai, tổng hợp 01/TAIN, 02/TAIN; phân bổ thuế GTGT đầu vào dùng chung theo tỷ lệ doanh thu, quyết toán cả năm; gợi ý khoản điều chỉnh B4 (chỉ gợi ý); thuế nhà thầu NET, GROSS, bảng kê 01/NTNN, 06/TNCN; lịch phân bổ doanh thu nhận trước, chi phí trả trước theo kỳ; bộ phận trên dòng chứng từ, kết quả theo bộ phận; ngân sách có luồng duyệt, so sánh thực hiện, cảnh báo hoặc chặn. Migration `Phase61TaxBudget` (SQLite và PostgreSQL) sau `Phase60AdvanceSettlements`; sáu vai trò tài khoản tùy chọn mới, không quyền mới.
+
+Chi tiết: `docs/audit/2026-12-28-tax-budget.md`.
+
+
 ## Tìm kiếm, bộ lọc, tính toán: đợt 1 và 2 — 28/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — hợp đồng trừ giá trị đơn sau chiết khấu, trước thuế; hạn mức tín dụng và số tạm tính phiếu nhập làm tròn như hóa đơn; ô tìm hiểu đúng `> 500tr`, `> = 5tr`, số âm, `!=`, `≥`, khoảng, chữ có dấu ü, ñ; tìm theo số tiền ở đơn hàng, chứng từ, phiếu kho; "Tải thêm" theo dòng cuối không sót, lặp dòng khi danh sách đổi; bộ lọc nhớ tách theo người dùng và công ty; bộ lọc đã lưu có điều kiện không còn thì báo; báo danh sách chạm trần 5.000, khoảng ngày ngược; ngày theo giờ máy thay vì UTC. Không migration, không quyền mới, không đổi định khoản. Đợt 3 đến 8 chưa được duyệt.

@@ -106,6 +106,11 @@ public static class ServiceRegistration
         services.AddScoped<Hak.Application.Rules.YearResultTransferService>();
         services.AddScoped<TaxObligationService>();
         services.AddScoped<CitService>();
+        services.AddScoped<ResourceTaxService>();
+        services.AddScoped<WithholdingTaxService>();
+        services.AddScoped<Hak.Application.Management.CostCenterService>();
+        services.AddScoped<Hak.Application.Management.BudgetService>();
+        services.AddScoped<Hak.Application.Management.DeferredScheduleService>();
         services.AddScoped<PitService>();
         services.AddScoped<TaxDossierService>();
         services.AddScoped<TaxAppendixService>();
