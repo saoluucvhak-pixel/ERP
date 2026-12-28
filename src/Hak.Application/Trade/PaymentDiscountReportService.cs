@@ -75,7 +75,7 @@ public sealed class PaymentDiscountReportService(HakDbContext db, LedgerQuerySer
         return open.Where(o => invs.ContainsKey(o.VoucherId)).Select(o =>
         {
             var i = invs[o.VoucherId]; var p = partners[o.PartnerId];
-            return new SuspectDeductionRow(i.Id, i.Number, i.InvoiceNo, p.Code, p.Name, o.Amount, o.Allocated, o.Open, Math.Round(o.Open * 100m / o.Amount, 2), i.InvoiceDate);
+            return new SuspectDeductionRow(i.Id, i.Number, i.InvoiceNo, p.Code, p.Name, o.Amount, o.Allocated, o.Open, MoneyMath.Round(o.Open * 100m / o.Amount, 2), i.InvoiceDate);
         }).OrderByDescending(r => r.Open).ToList();
     }
 
@@ -94,7 +94,7 @@ public sealed class PaymentDiscountReportService(HakDbContext db, LedgerQuerySer
             var dim = DateTime.DaysInMonth(m.Year, m.Month);
             var turnover = invs.Where(i => i.PostingDate >= m && i.PostingDate <= end).Sum(i => i.Lines.Sum(l => l.FunctionalAmount + l.VatAmount));
             var bal = Math.Abs(await ledger.AccountBalanceAsync(ctx, acct.Value, end));
-            rows.Add(new DsoDpoRow($"{m.Year}-{m.Month:00}", bal, turnover, dim, turnover == 0 ? 0 : Math.Round(bal / turnover * dim, 1)));
+            rows.Add(new DsoDpoRow($"{m.Year}-{m.Month:00}", bal, turnover, dim, turnover == 0 ? 0 : MoneyMath.Round(bal / turnover * dim, 1)));
         }
         return rows;
     }
@@ -126,14 +126,14 @@ public sealed class PaymentDiscountReportService(HakDbContext db, LedgerQuerySer
             }
             var cash = settled - discount;
             var early = due is { } x ? x.DayNumber - v.PostingDate.DayNumber : (int?)null;
-            decimal? annual = early is > 0 && cash > 0 ? Math.Round(discount / cash * 365m / early.Value * 100m, 2) : null;
+            decimal? annual = early is > 0 && cash > 0 ? MoneyMath.Round(discount / cash * 365m / early.Value * 100m, 2) : null;
             var pid = settleLines.Select(l => l.PartnerId).FirstOrDefault(p => p is not null);
             var p = pid is { } g && partners.TryGetValue(g, out var pp) ? pp : null;
             rows.Add(new DiscountEffectRow(v.Number, v.PostingDate, p?.Code ?? "", p?.Name ?? "", settled, discount, cash, early, annual));
         }
         var totalDiscount = rows.Sum(r => r.Discount); var totalCash = rows.Sum(r => r.Cash);
         var weighted = rows.Where(r => r.DaysEarly is > 0).ToList();
-        decimal? w = weighted.Count == 0 ? null : Math.Round(weighted.Sum(r => r.Discount) / weighted.Sum(r => r.Cash * r.DaysEarly!.Value) * 365m * 100m, 2);   // CK ÷ (tiền × ngày) × 365
+        decimal? w = weighted.Count == 0 ? null : MoneyMath.Round(weighted.Sum(r => r.Discount) / weighted.Sum(r => r.Cash * r.DaysEarly!.Value) * 365m * 100m, 2);   // CK ÷ (tiền × ngày) × 365
         return new DiscountEffect(rows, totalDiscount, totalCash, w);
     }
 }

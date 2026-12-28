@@ -4,6 +4,12 @@
 
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Tính toán đợt 5: công thức báo cáo, phần lẻ giá vốn, làm tròn tỷ lệ — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chỉ tiêu báo cáo không tính được để trống thay vì 0, tràn số báo lỗi ở chỉ tiêu, công thức lồng tối đa 64 cấp và 1.000 phép tính; giá vốn một phiếu xuất chia nhiều hóa đơn cộng dồn rồi lấy hiệu, phần lẻ vào hóa đơn cuối (chỉ đổi báo cáo, không đổi sổ); 14 chỗ hiển thị tỷ lệ làm tròn chung qua `MoneyMath.Round`.
+
+Chi tiết: `docs/audit/2026-12-28-calc-5.md`.
+
 ## Tìm kiếm, bộ lọc: đợt 3 — 28/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — ô tìm hiểu OR, NOT (-từ), ngoặc, trường `kh:`, `tk:`, `vt:`, `so:`; tài khoản và đối tượng xét trên cùng một dòng chứng từ; danh sách không nhận trường thì báo rõ; ngày nhanh hôm qua, tuần trước, 7 và 30 ngày qua, cả tháng này; dòng "Đang lọc" diễn giải từng điều kiện; bộ lọc đã lưu đổi tên, nhân bản, ghim, đặt mặc định (vẫn lưu trên máy, chị chốt); nút Thử lại khi tải danh sách lỗi. Không migration, không quyền mới, không đổi định khoản. Đợt 4 đến 8 chưa được duyệt.
