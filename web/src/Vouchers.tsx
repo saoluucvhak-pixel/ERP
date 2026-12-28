@@ -1,3 +1,4 @@
+import { navStore } from './nav'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, put, type Voucher, session } from './api'
 import { askForm, askReversal, askText } from './ask'
@@ -33,7 +34,8 @@ const emptyLine = (side: 'D' | 'C'): LineDraft => ({ accountId: '', side, amount
 
 export function VouchersView() {
   const list0 = useListIntent()   // từ Tổng quan / bảng kiểm đóng kỳ: đúng trạng thái và khoảng ngày đã đếm
-  const [fs, patchFs, clearFs] = useFilterState('vouchers', list0 && { sel: { status: list0.status ?? '' }, from: list0.from ?? '', to: list0.to ?? '' })
+  const [typed] = useState(() => navStore.intent?.search)   // từ tìm nhanh Ctrl+K: mọi ngày, chữ đã gõ
+  const [fs, patchFs, clearFs] = useFilterState('vouchers', list0 ? { sel: { status: list0.status ?? '' }, from: list0.from ?? '', to: list0.to ?? '' } : typed ? { q: typed, from: '', to: '' } : undefined)
   const { from, to } = fs
   const status = fs.sel.status ?? ''
   const type = fs.sel.type ?? ''

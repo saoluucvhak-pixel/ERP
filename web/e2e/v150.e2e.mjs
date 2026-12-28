@@ -148,7 +148,7 @@ test('Phím "/", mũi tên, bấm chuột, mở gần đây; không cướp phí
 test('Lọc theo quyền: kế toán viên không thấy sao lưu, Enter khi không có kết quả thì không làm gì', { timeout: 60_000 }, async () => {
   const page = await open('ketoan')
   await page.keyboard.press('Control+k'); await field(page).fill('sao luu')
-  await visible(page, 'text=Không có chức năng nào khớp'); await page.keyboard.press('Enter'); assert.equal(await field(page).count(), 1)
+  await visible(page, 'text=Không có chức năng hay dữ liệu nào khớp'); await page.keyboard.press('Enter'); assert.equal(await field(page).count(), 1)
 })
 
 test('Điện thoại: hộp tìm vừa màn, không tràn ngang', { timeout: 60_000 }, async () => {

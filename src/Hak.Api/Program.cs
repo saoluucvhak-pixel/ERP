@@ -297,6 +297,7 @@ app.MapRegimeEndpoints();
 app.MapReconciliationEndpoints();
 app.MapManagementEndpoints();
 app.MapSectorTaxEndpoints();
+app.MapQuickSearchEndpoints();
 app.Logger.LogInformation("HAK API started. Environment={Env} Storage={Storage}", runtime.Environment, storage);
 app.Run();
 return 0;

@@ -102,7 +102,8 @@ export function TradeView() {
     return pg
   }, [addAdjusted])
   const fetchOne = useCallback(async (id: string) => { const i = await get<Invoice>(`/invoices/${id}`); await addAdjusted([i]); return i }, [addAdjusted])
-  const invoices = useServerList<Invoice>({ id: `invoices-${kind}`, init: intent && { sel: intent.status ? { status: intent.status } : {}, from: intent.from ?? '', to: intent.to ?? '' }, extra: { kind }, fetchPage, fetchOne, openId })
+  const [typed] = useState(() => navStore.intent?.search)   // từ tìm nhanh Ctrl+K: mọi ngày, chữ đã gõ
+  const invoices = useServerList<Invoice>({ id: `invoices-${kind}`, init: intent ? { sel: intent.status ? { status: intent.status } : {}, from: intent.from ?? '', to: intent.to ?? '' } : typed ? { q: typed, from: '', to: '' } : undefined, extra: { kind }, fetchPage, fetchOne, openId })
   const { reload } = invoices
   const [counts, countAll] = useCounts('Draft,Posted', useCallback(async (status: string) => (await get<ListPage<Invoice>>(`/invoices?${new URLSearchParams({ kind, status, page: '1', pageSize: '1' })}`)).total, [kind]))
   const load = useCallback(async () => { await Promise.all([reload(), countAll(), run(() => loadSources())]) }, [reload, countAll, run, loadSources])

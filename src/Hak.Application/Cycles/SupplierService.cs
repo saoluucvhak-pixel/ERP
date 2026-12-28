@@ -102,8 +102,8 @@ public sealed class SupplierService(HakDbContext db, OrderService orders, AuditS
                 ordered++;
                 if (d.DocumentDate <= dues.Min()) onTime++;
             }
-            decimal? acceptRate = received > 0 ? Math.Round(accepted / received * 100, 1) : null;
-            decimal? onTimeRate = ordered > 0 ? Math.Round((decimal)onTime / ordered * 100, 1) : null;
+            decimal? acceptRate = received > 0 ? MoneyMath.Round(accepted / received * 100, 1) : null;
+            decimal? onTimeRate = ordered > 0 ? MoneyMath.Round((decimal)onTime / ordered * 100, 1) : null;
             int? score = (acceptRate, onTimeRate) switch
             {
                 (null, null) => null,

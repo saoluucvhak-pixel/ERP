@@ -63,8 +63,8 @@ export function useCounts(keys: string, count: (key: string) => Promise<number>)
 }
 
 /** Bộ lọc cho danh sách máy chủ trả đủ một lần: nhớ điều kiện theo màn, lọc ngay trên máy. `keep` là dòng luôn hiện (dòng vừa lập, dòng được mở thẳng). */
-export function useListFilter<T>(id: string, rows: T[], rules: ListRules<T>, { allDates = true, keep }: { allDates?: boolean; keep?: (row: T) => boolean } = {}) {
-  const [f, patch, clear] = useFilterState(id, undefined, { allDates })
+export function useListFilter<T>(id: string, rows: T[], rules: ListRules<T>, { allDates = true, keep, init }: { allDates?: boolean; keep?: (row: T) => boolean; init?: Partial<FilterState> } = {}) {
+  const [f, patch, clear] = useFilterState(id, init, { allDates })
   const matched = new Set(filterRows(rows, f, rules))
   const shown = rows.filter(x => matched.has(x) || keep?.(x))
   return { f, shown, bar: { state: f, patch, clear, shown: shown.length, total: rows.length, note: cappedNote(rows.length) }, empty: rows.length === 0 ? null : 'Không có dòng khớp bộ lọc. Bấm Xóa lọc để xem tất cả.' }

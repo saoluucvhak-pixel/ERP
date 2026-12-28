@@ -78,7 +78,7 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
         return list.Select(x =>
         {
             var c = paid.GetValueOrDefault(x.s.Id);
-            return new ShareholderRow(x.s.Id, x.s.PartnerId, x.Code, x.Name, x.s.IsIndividual, x.s.IsActive, x.s.CommittedCapital, c, Math.Max(x.s.CommittedCapital - c, 0), total > 0 ? Math.Round(c / total * 100, 4) : null, pending.GetValueOrDefault(x.s.Id));
+            return new ShareholderRow(x.s.Id, x.s.PartnerId, x.Code, x.Name, x.s.IsIndividual, x.s.IsActive, x.s.CommittedCapital, c, Math.Max(x.s.CommittedCapital - c, 0), total > 0 ? MoneyMath.Round(c / total * 100, 4) : null, pending.GetValueOrDefault(x.s.Id));
         }).OrderByDescending(r => r.Contributed).ThenBy(r => r.PartnerCode, StringComparer.Ordinal).ToList();
     }
 
@@ -433,7 +433,7 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
         {
             var h = holders[l.ShareholderId];
             var v = l.PaymentVoucherId is { } vid && pv.TryGetValue(vid, out var x) && x.Status is not (VoucherStatus.Cancelled or VoucherStatus.Reversed) ? x : null;
-            return new DividendLineView(l.ShareholderId, h.Code, h.Name, h.IsIndividual, l.CapitalBasis, basis > 0 ? Math.Round(l.CapitalBasis / basis * 100, 4) : null, l.Gross, l.PitWithheld, l.Net, v?.Number, v is { Status: not VoucherStatus.Posted }, v is { Status: VoucherStatus.Posted });
+            return new DividendLineView(l.ShareholderId, h.Code, h.Name, h.IsIndividual, l.CapitalBasis, basis > 0 ? MoneyMath.Round(l.CapitalBasis / basis * 100, 4) : null, l.Gross, l.PitWithheld, l.Net, v?.Number, v is { Status: not VoucherStatus.Posted }, v is { Status: VoucherStatus.Posted });
         }).ToList();
         return new DividendView(row, d.DecisionNote, lines);
     }
