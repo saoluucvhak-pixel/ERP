@@ -67,8 +67,15 @@ public sealed partial class CatalogImportService
                 type = types[0] switch { "GJ" or "CHUNG" or "TONG HOP" => VoucherTypes.General, "CLS" or "KET CHUYEN" or "KẾT CHUYỂN" => VoucherTypes.Closing, _ => "" };
                 if (type.Length == 0) issues.Add(new(first.Line, "Loại chứng từ", $"Loại '{types[0]}' không hỗ trợ (GJ hoặc CLS – kết chuyển)."));
             }
-            var number = g.Select(r => Norm(r.Number)).FirstOrDefault(x => x is not null);
-            var text = g.Select(r => Norm(r.Description)).FirstOrDefault(x => x is not null);
+            // Số chứng từ gốc là thông tin chung: dòng sau được để trống, nhưng hai số khác nhau là hai chứng từ dùng chung một mã, không tự gộp.
+            var sourceNumbers = g.Where(r => Norm(r.Number) is not null).GroupBy(r => Norm(r.Number)!, StringComparer.Ordinal).ToList();
+            if (sourceNumbers.Count > 1)
+                issues.Add(new(sourceNumbers[1].Min(r => r.Line), "Số chứng từ gốc", $"Chứng từ {g.Key} có {sourceNumbers.Count} số gốc khác nhau: {string.Join(", ", sourceNumbers.Select(n => $"{n.Key} (dòng {string.Join(", ", n.Select(r => r.Line).Order())})"))}. Mỗi số gốc dùng một mã chứng từ riêng; không gộp."));
+            var number = sourceNumbers.FirstOrDefault()?.Key;
+            // Diễn giải: dòng đầu có chữ là diễn giải chứng từ; dòng có diễn giải khác (tệp chuyển từ phần mềm cũ hay ghi diễn giải theo dòng ở cột này) giữ chữ của mình trên dòng, không bị thay bằng dòng đầu.
+            var texts = g.Select(r => Norm(r.Description)).Where(x => x is not null).Distinct(StringComparer.Ordinal).ToList();
+            var text = texts.FirstOrDefault();
+            if (texts.Count > 1) notes.Add($"Chứng từ {g.Key}: {texts.Count} diễn giải khác nhau; diễn giải chứng từ lấy dòng {g.Where(r => Norm(r.Description) == text).Min(r => r.Line)}, các dòng khác giữ diễn giải của mình.");
             var description = $"{(number is null ? "" : $"[{number}] ")}{text ?? "Chứng từ chuyển từ hệ thống cũ"}";
 
             var lines = new List<VoucherLineInput>();
@@ -91,19 +98,12 @@ public sealed partial class CatalogImportService
                 else if ((debit > 0) == (credit > 0)) issues.Add(new(r.Line, "Số tiền", "Mỗi dòng ghi đúng một bên: Nợ hoặc Có."));
                 var amount = debit > 0 ? debit : credit;
                 if (amount > 0 && !MoneyMath.HasAtMostDecimals(amount, dp)) issues.Add(new(r.Line, "Số tiền", $"Số tiền {functional} tối đa {dp} chữ số thập phân."));
-                var currency = Norm(r.Currency)?.ToUpperInvariant();
-                if (currency == functional) currency = null;
-                decimal? foreign = null, rate = null;
-                if (currency is not null)
-                {
-                    foreign = Amount(r.ForeignAmount, r.Line, "Nguyên tệ", issues);
-                    if (!currencies.ContainsKey(currency)) issues.Add(new(r.Line, "Loại tiền", $"Loại tiền {currency} chưa khai báo."));
-                    else if (foreign <= 0) issues.Add(new(r.Line, "Nguyên tệ", "Dòng ngoại tệ phải có số nguyên tệ dương."));
-                    else if (amount > 0 && (rate = Domain.Fx.FxSettlementMath.ExactRate(foreign.Value, amount, dp)) is null)
-                        issues.Add(new(r.Line, "Nguyên tệ", $"Không có tỷ giá 6 chữ số nào quy đổi {foreign} {currency} ra đúng {amount}."));
-                }
+                var (currency, foreign, rate) = ReadForeign(r.Line, r.Currency, r.ForeignAmount, amount, functional, dp, currencies, issues);
                 if (issues.Count == lineBefore && acc is not null)
-                    lines.Add(new VoucherLineInput(acc.Id, debit > 0 ? Side.Debit : Side.Credit, amount, partner?.Id, currency, foreign, rate, Norm(r.LineDescription)));
+                {
+                    var own = Norm(r.LineDescription) ?? (Norm(r.Description) is { } lineText && lineText != text ? lineText : null);
+                    lines.Add(new VoucherLineInput(acc.Id, debit > 0 ? Side.Debit : Side.Credit, amount, partner?.Id, currency, foreign, rate, own));
+                }
             }
             if (issues.Count > before) continue;
             var d = lines.Where(l => l.Side == Side.Debit).Sum(l => l.Amount);

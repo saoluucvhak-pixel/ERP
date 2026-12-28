@@ -239,19 +239,7 @@ public sealed partial class CatalogImportService(HakDbContext db, SetupService s
             var amount = debit > 0 ? debit : credit;
             if (amount > 0 && !MoneyMath.HasAtMostDecimals(amount, dp)) issues.Add(new(r.Line, "Số tiền", $"Số tiền {functional} tối đa {dp} chữ số thập phân."));
 
-            var currency = Norm(r.Currency)?.ToUpperInvariant();
-            if (currency == functional) currency = null;
-            decimal? foreign = null, rate = null;
-            if (currency is not null)
-            {
-                foreign = Amount(r.ForeignAmount, r.Line, "Nguyên tệ", issues);
-                if (!currencies.TryGetValue(currency, out var fdp)) issues.Add(new(r.Line, "Loại tiền", $"Loại tiền {currency} chưa khai báo."));
-                else if (foreign <= 0) issues.Add(new(r.Line, "Nguyên tệ", "Dòng ngoại tệ phải có số nguyên tệ dương."));
-                else if (!MoneyMath.HasAtMostDecimals(foreign.Value, fdp)) issues.Add(new(r.Line, "Nguyên tệ", $"{currency} tối đa {fdp} chữ số thập phân."));
-                else if (amount > 0 && (rate = Domain.Fx.FxSettlementMath.ExactRate(foreign.Value, amount, dp)) is null)
-                    issues.Add(new(r.Line, "Nguyên tệ", $"Không có tỷ giá 6 chữ số nào quy đổi {foreign} {currency} ra đúng {amount}; tách dòng hoặc kiểm tra số liệu."));
-            }
-            else if (Norm(r.ForeignAmount) is not null) issues.Add(new(r.Line, "Loại tiền", "Có số nguyên tệ nhưng thiếu mã loại tiền."));
+            var (currency, foreign, rate) = ReadForeign(r.Line, r.Currency, r.ForeignAmount, amount, functional, dp, currencies, issues);
 
             DateOnly? due = null;
             if (Norm(r.DueDate) is { } d)
@@ -279,6 +267,34 @@ public sealed partial class CatalogImportService(HakDbContext db, SetupService s
     }
 
     // ---------------- helpers ----------------
+
+    /// <summary>
+    /// Nguyên tệ của một dòng nhập (số dư, chứng từ): cùng một quy tắc cho mọi luồng nhập. Có mã tiền khác tiền hạch toán thì phải có số nguyên tệ dương, đúng số lẻ của
+    /// đồng tiền và quy đổi đúng ra số tiền hạch toán bằng một tỷ giá 6 chữ số; có số nguyên tệ mà thiếu mã tiền (hoặc mã là tiền hạch toán) thì báo lỗi, không bỏ ngầm.
+    /// </summary>
+    private static (string? Currency, decimal? Foreign, decimal? Rate) ReadForeign(int line, string? currencyText, string? foreignText, decimal amount, string functional, int dp,
+        IReadOnlyDictionary<string, int> currencies, List<ImportIssue> issues)
+    {
+        var currency = Norm(currencyText)?.ToUpperInvariant();
+        var hasForeign = Norm(foreignText) is not null;
+        if (currency is null || currency == functional)
+        {
+            if (hasForeign) issues.Add(new(line, "Loại tiền", currency is null
+                ? "Có số nguyên tệ nhưng thiếu mã loại tiền."
+                : $"Loại tiền {functional} là tiền hạch toán, không ghi số nguyên tệ; dòng ngoại tệ ghi mã ngoại tệ."));
+            return (null, null, null);
+        }
+        var parsed = issues.Count;
+        var foreign = Amount(foreignText, line, "Nguyên tệ", issues);
+        decimal? rate = null;
+        if (issues.Count > parsed) return (currency, null, null);
+        if (!currencies.TryGetValue(currency, out var fdp)) issues.Add(new(line, "Loại tiền", $"Loại tiền {currency} chưa khai báo."));
+        else if (foreign <= 0) issues.Add(new(line, "Nguyên tệ", "Dòng ngoại tệ phải có số nguyên tệ dương."));
+        else if (!MoneyMath.HasAtMostDecimals(foreign, fdp)) issues.Add(new(line, "Nguyên tệ", $"{currency} tối đa {fdp} chữ số thập phân."));
+        else if (amount > 0 && (rate = Domain.Fx.FxSettlementMath.ExactRate(foreign, amount, dp)) is null)
+            issues.Add(new(line, "Nguyên tệ", $"Không có tỷ giá 6 chữ số nào quy đổi {foreign} {currency} ra đúng {amount}; tách dòng hoặc kiểm tra số liệu."));
+        return (currency, foreign, rate);
+    }
 
     private static void RequireSize(int count)
     {
