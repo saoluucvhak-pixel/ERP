@@ -138,3 +138,12 @@ test('chuẩn hóa chữ như máy chủ: dấu câu, khoảng trắng đặc bi
   assert.equal(plainText('  ĐẠI   hiệp. '), 'dai hiep')
   assert.equal(plainText('Go\u0302\u0303'), 'go')
 })
+
+test('dòng có nhiều số tiền: một số thỏa mọi điều kiện, riêng "khác" phải đúng với mọi số', () => {
+  assert.ok(matchesQuery('', ['1000000', '1100000'], '=1.100.000'))
+  assert.ok(!matchesQuery('', ['1000000', '1100000'], '>1.050.000 <1.060.000'))
+  assert.ok(!matchesQuery('', ['0', '10'], '!=0'))
+  assert.ok(matchesQuery('', ['5', null, '10'], '!=0'))
+  assert.ok(!matchesQuery('', [null], '>1'))
+  assert.ok(matchesQuery('gỗ', [], 'go'))
+})

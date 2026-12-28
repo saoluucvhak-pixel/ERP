@@ -141,7 +141,7 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
             var c = await LoadAsync(ctx, id);
             if (c.Status != ContractStatus.Active) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chỉ lập phụ lục cho hợp đồng đang hiệu lực; {c.Code} đang ở trạng thái {c.Status}.");
             if (newExpiration is { } ne && ne <= c.ExpirationDate) throw new DomainException(ErrorCodes.ValidationFailed, "Hạn mới phải sau hạn hiện tại.");
-            var ordered = await OrderedByItemAsync(c.Id);
+            var ordered = await OrderedByItemAsync(c);
             decimal fromLines = 0;
             foreach (var ch in lineChanges ?? [])
             {
@@ -200,6 +200,10 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
 
     // ------------------------------------------------------------ xem, báo cáo
 
+    /// <summary>Hợp đồng còn chọn được khi lập đơn: đang hiệu lực, chưa hết hạn. Lọc trước, không cắt số dòng, để hợp đồng cũ vẫn chọn được.</summary>
+    public async Task<IReadOnlyList<ContractRow>> UsableAsync(SessionContext ctx, InvoiceKind? kind = null)
+        => (await ListCoreAsync(ctx, kind, [ContractStatus.Active], null)).Where(r => !r.Expired).ToList();
+
     /// <summary>Danh sách hiển thị: tối đa 500 hợp đồng (mã giảm dần). KHÔNG dùng cho cảnh báo hay quyết định nghiệp vụ — dùng <see cref="ListCoreAsync"/> với đúng bộ lọc.</summary>
     public Task<IReadOnlyList<ContractRow>> ListAsync(SessionContext ctx, InvoiceKind? kind = null)
         => ListCoreAsync(ctx, kind, null, 500);
@@ -234,26 +238,27 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
         var c = await db.Contracts.AsNoTracking().Include(x => x.Lines).Include(x => x.Milestones).FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId)
                 ?? throw new DomainException(ErrorCodes.NotFound, "Hợp đồng không tồn tại.");
         var header = (await RowsAsync([c]))[0];
-        var ordered = await OrderedByItemAsync(c.Id, editingOrder);
+        var ordered = await OrderedByItemAsync(c, editingOrder);
         var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
         var lines = c.Lines.OrderBy(l => l.LineNo).Select(l =>
         {
             var o = ordered.GetValueOrDefault(l.ItemId);
             var it = items[l.ItemId];
             return new ContractLineView(l.Id, l.LineNo, l.ItemId, it.Code, it.Name, it.Unit, l.CommittedQty, l.UnitPrice, l.DiscountRate, l.TaxRate, l.NetPrice, l.CommittedAmount, o.Qty, o.Amount,
-                l.CommittedQty - o.Qty, l.CommittedQty > 0 ? Math.Round(o.Qty / l.CommittedQty * 100, 2) : null, l.Notes);
+                l.CommittedQty - o.Qty, l.CommittedQty > 0 ? MoneyMath.Round(o.Qty / l.CommittedQty * 100, 2) : null, l.Notes);
         }).ToList();
         var ms = c.Milestones.OrderBy(m => m.DueDate).Select(m => new ContractMilestoneView(m.Id, m.Name, m.Percentage, m.DueAmount, m.DueDate, m.PaidAmount, m.PaymentStatus(Today), m.LastPaidDate)).ToList();
         var am = await db.ContractAmendments.AsNoTracking().Where(a => a.ContractId == id).OrderBy(a => a.Code).Select(a => new ContractAmendmentView(a.Id, a.Code, a.AmendmentDate, a.Summary, a.ValueChange, a.NewExpirationDate)).ToListAsync();
         var docs = await db.ContractDocuments.AsNoTracking().Where(d => d.ContractId == id).OrderBy(d => d.UploadedAt).Select(d => new ContractDocumentView(d.Id, d.FileName, d.FilePath, d.FileType, d.UploadedAt)).ToListAsync();
+        var dp = (await ContractControl.DecimalsAsync(db))[c.Currency];
         var orders = await db.TradeOrders.AsNoTracking().Include(o => o.Lines).Where(o => o.ContractId == id).OrderBy(o => o.OrderDate).ToListAsync();
         return new ContractView(header, c.PaymentTerms, c.SignedDate, c.ExchangeRate, c.TaxAmount, c.StatusReason, lines, ms, am, docs,
-            orders.Select(o => new ContractOrderView(o.Id, o.Number, o.OrderDate, o.Status, o.Lines.Sum(l => l.Quantity * l.UnitPrice))).ToList());
+            orders.Select(o => new ContractOrderView(o.Id, o.Number, o.OrderDate, o.Status, o.Lines.Sum(l => LineMoney.Net(l.Quantity, l.UnitPrice, l.DiscountPercent, dp)))).ToList());
     }
 
     /// <summary>Tiến độ thực hiện: cam kết so với đã đặt qua đơn kế thừa, phần trăm hoàn thành và phần còn lại.</summary>
     public async Task<IReadOnlyList<ContractRow>> FulfilmentReportAsync(SessionContext ctx, InvoiceKind? kind = null)
-        => await ListCoreAsync(ctx, kind, [ContractStatus.Active, ContractStatus.Completed], 500);
+        => await ListCoreAsync(ctx, kind, [ContractStatus.Active, ContractStatus.Completed], null);
 
     public async Task<IReadOnlyList<MilestoneScheduleRow>> MilestoneScheduleAsync(SessionContext ctx, InvoiceKind? kind = null)
     {
@@ -284,9 +289,11 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
                 var ls = orders.Where(o => o.ContractId == c.Id).SelectMany(o => o.Lines).Where(x => x.ItemId == l.ItemId).ToList();
                 if (ls.Count == 0) continue;
                 var qty = ls.Sum(x => x.Quantity);
-                var avg = ls.Sum(x => x.Quantity * x.UnitPrice) / qty;
-                rows.Add(new PriceVarianceRow(c.Id, c.Code, items[l.ItemId].Code, items[l.ItemId].Name, l.NetPrice, qty, Math.Round(avg, 4), ls.Min(x => x.UnitPrice), ls.Max(x => x.UnitPrice),
-                    l.NetPrice == 0 ? 0 : Math.Round((avg - l.NetPrice) / l.NetPrice * 100, 2)));
+                // Giá hợp đồng là giá sau chiết khấu nên giá trên đơn cũng phải trừ chiết khấu mới so được.
+                static decimal Price(TradeOrderLine x) => x.UnitPrice * (100 - (x.DiscountPercent ?? 0)) / 100;
+                var avg = ls.Sum(x => x.Quantity * Price(x)) / qty;
+                rows.Add(new PriceVarianceRow(c.Id, c.Code, items[l.ItemId].Code, items[l.ItemId].Name, l.NetPrice, qty, MoneyMath.Round(avg, 4), ls.Min(Price), ls.Max(Price),
+                    l.NetPrice == 0 ? 0 : MoneyMath.Round((avg - l.NetPrice) / l.NetPrice * 100, 2)));
             }
         return rows.OrderByDescending(r => Math.Abs(r.VariancePercent)).ToList();
     }
@@ -378,11 +385,12 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
         => await db.Contracts.Include(c => c.Lines).Include(c => c.Milestones).FirstOrDefaultAsync(c => c.Id == id && c.CompanyId == ctx.CompanyId)
            ?? throw new DomainException(ErrorCodes.NotFound, "Hợp đồng không tồn tại.");
 
-    private async Task<Dictionary<Guid, (decimal Qty, decimal Amount)>> OrderedByItemAsync(Guid contractId, Guid? exceptOrder = null)
+    private async Task<Dictionary<Guid, (decimal Qty, decimal Amount)>> OrderedByItemAsync(Contract c, Guid? exceptOrder = null)
     {
+        var dp = (await ContractControl.DecimalsAsync(db))[c.Currency];
         var lines = await (from l in db.TradeOrderLines join o in db.TradeOrders on l.OrderId equals o.Id
-                           where o.ContractId == contractId && o.Status != OrderStatus.Cancelled && (exceptOrder == null || o.Id != exceptOrder) select new { l.ItemId, l.Quantity, l.UnitPrice }).AsNoTracking().ToListAsync();
-        return lines.GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => (g.Sum(x => x.Quantity), g.Sum(x => x.Quantity * x.UnitPrice)));
+                           where o.ContractId == c.Id && o.Status != OrderStatus.Cancelled && (exceptOrder == null || o.Id != exceptOrder) select new { l.ItemId, l.Quantity, l.UnitPrice, l.DiscountPercent }).AsNoTracking().ToListAsync();
+        return lines.GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => (g.Sum(x => x.Quantity), g.Sum(x => LineMoney.Net(x.Quantity, x.UnitPrice, x.DiscountPercent, dp))));
     }
 
     private async Task<IReadOnlyList<ContractRow>> RowsAsync(List<Contract> cs)
@@ -391,14 +399,15 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
         var ids = cs.Select(c => c.Id).ToList();
         var lines = await (from l in db.TradeOrderLines join o in db.TradeOrders on l.OrderId equals o.Id
                            where o.ContractId != null && ids.Contains(o.ContractId.Value) && o.Status != OrderStatus.Cancelled
-                           select new { o.ContractId, l.ItemId, l.Quantity, l.UnitPrice }).AsNoTracking().ToListAsync();
+                           select new { o.ContractId, l.ItemId, l.Quantity, l.UnitPrice, l.DiscountPercent }).AsNoTracking().ToListAsync();
+        var decimals = await ContractControl.DecimalsAsync(db);
         return cs.Select(c =>
         {
             var mine = lines.Where(l => l.ContractId == c.Id).ToList();
-            var amount = mine.Sum(l => l.Quantity * l.UnitPrice);
+            var amount = mine.Sum(l => LineMoney.Net(l.Quantity, l.UnitPrice, l.DiscountPercent, decimals[c.Currency]));
             decimal? pct = c.Category == ContractCategory.Quantity
-                ? (c.Lines.Sum(l => l.CommittedQty) is var tq && tq > 0 ? Math.Round(c.Lines.Sum(l => Math.Min(mine.Where(m => m.ItemId == l.ItemId).Sum(m => m.Quantity), l.CommittedQty)) / tq * 100, 2) : null)
-                : c.TotalAmount > 0 ? Math.Round(amount / c.TotalAmount * 100, 2) : null;
+                ? (c.Lines.Sum(l => l.CommittedQty) is var tq && tq > 0 ? MoneyMath.Round(c.Lines.Sum(l => Math.Min(mine.Where(m => m.ItemId == l.ItemId).Sum(m => m.Quantity), l.CommittedQty)) / tq * 100, 2) : null)
+                : c.TotalAmount > 0 ? MoneyMath.Round(amount / c.TotalAmount * 100, 2) : null;
             var p = partners[c.PartnerId];
             return new ContractRow(c.Id, c.Code, c.Name, c.Kind, c.Category, c.PartnerId, p.Code, p.Name, c.Currency, c.EffectiveDate, c.ExpirationDate, c.TotalAmount, amount, pct, c.Status,
                 c.Status == ContractStatus.Active && c.IsExpiredAt(Today), c.ExpirationDate.DayNumber - Today.DayNumber, c.Version);
@@ -411,6 +420,9 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
 /// <summary>Kiểm soát đơn kế thừa hợp đồng (giai đoạn 3–4): hợp đồng đang hiệu lực, chưa hết hạn, đúng đối tác và loại, vật tư có trong hợp đồng, không vượt số lượng / giá trị cam kết còn lại.</summary>
 public static class ContractControl
 {
+    /// <summary>Số chữ số lẻ của từng loại tiền.</summary>
+    internal static Task<Dictionary<string, int>> DecimalsAsync(HakDbContext db) => db.Currencies.AsNoTracking().ToDictionaryAsync(x => x.Code, x => x.DecimalPlaces);
+
     /// <summary>
     /// Đơn kế thừa phải cùng loại tiền với hợp đồng (VND để trống hay ghi VND đều là VND): chưa có quy tắc quy đổi giữa hai loại tiền nên chặn, không tự đổi.
     /// Giá trên hợp đồng đã là giá sau chiết khấu (<see cref="ContractLine.NetPrice"/>), nên dòng đơn của vật tư có chiết khấu trong hợp đồng không được giảm thêm lần nữa.
@@ -439,7 +451,7 @@ public static class ContractControl
         if (orderDate < c.EffectiveDate || orderDate > c.ExpirationDate)
             throw new DomainException(ErrorCodes.ContractExpired, $"Ngày đơn {orderDate:dd/MM/yyyy} nằm ngoài hiệu lực hợp đồng {c.Code} ({c.EffectiveDate:dd/MM/yyyy} – {c.ExpirationDate:dd/MM/yyyy}).");
         var prior = await (from l in db.TradeOrderLines join o in db.TradeOrders on l.OrderId equals o.Id
-                           where o.ContractId == contractId && o.Status != OrderStatus.Cancelled && o.Id != excludeOrderId select new { l.ItemId, l.Quantity, l.UnitPrice }).AsNoTracking().ToListAsync();
+                           where o.ContractId == contractId && o.Status != OrderStatus.Cancelled && o.Id != excludeOrderId select new { l.ItemId, l.Quantity, l.UnitPrice, l.DiscountPercent }).AsNoTracking().ToListAsync();
         var thisQty = lines.GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
         foreach (var itemId in thisQty.Keys)
             if (c.Category != ContractCategory.Value && c.Lines.All(l => l.ItemId != itemId))
@@ -453,7 +465,9 @@ public static class ContractControl
             }
         else if (c.Category == ContractCategory.Value)
         {
-            var used = prior.Sum(p => p.Quantity * p.UnitPrice) + lines.Sum(l => l.Quantity * l.UnitPrice);
+            // Giá trị cam kết so với giá trị đơn sau chiết khấu, chưa thuế (chị duyệt 28/12/2026).
+            var dp = (await DecimalsAsync(db))[c.Currency];
+            var used = prior.Sum(p => LineMoney.Net(p.Quantity, p.UnitPrice, p.DiscountPercent, dp)) + lines.Sum(l => LineMoney.Net(l.Quantity, l.UnitPrice, l.DiscountPercent, dp));
             if (used > c.TotalAmount) throw new DomainException(ErrorCodes.ContractLimitExceeded, $"Vượt giá trị cam kết của hợp đồng {c.Code}: {used.Vn(0)} / {c.TotalAmount.Vn(0)}.");
         }
     }

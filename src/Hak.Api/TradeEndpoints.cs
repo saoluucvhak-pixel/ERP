@@ -40,34 +40,20 @@ public static class TradeEndpoints
 
     private const int DefaultCap = 500, MaxPageSize = 200;
 
-    private static async Task<IResult> PagedAsync<T, R>(HttpContext http, IQueryable<T> ordered, Task<int> totalTask, int? page, int? pageSize, Func<T, R> map)
+    /// <summary><paramref name="hits"/>: các dòng khớp đã được chọn sẵn bằng ô tìm. <paramref name="rest"/>: các dòng sau dòng cuối đã tải (tham số `after`).</summary>
+    private static async Task<IResult> PagedAsync<T, R>(HttpContext http, IQueryable<T> ordered, IQueryable<T>? rest, List<Guid>? hits, int? page, int? pageSize, Func<T, ListCursor> keyOf, Func<T, R> map) where T : class
     {
-        var total = await totalTask;
-        if (page is null)
+        if (page is null && rest is null)
         {
-            var rows = await ordered.Take(DefaultCap).ToListAsync();
-            http.Response.Headers["X-Total-Count"] = total.ToString();
-            if (total > DefaultCap) http.Response.Headers["X-Truncated"] = "true";
+            var (rows, all, _) = await ListPages.PageAsync(ordered, null, hits, 0, DefaultCap, keyOf);
+            http.Response.Headers["X-Total-Count"] = all.ToString();
+            if (all > DefaultCap) http.Response.Headers["X-Truncated"] = "true";
             return Results.Ok(rows.Select(map));
         }
         var size = Math.Clamp(pageSize ?? 50, 1, MaxPageSize);
-        var no = Math.Max(page.Value, 1);
-        var items = await ordered.Skip((no - 1) * size).Take(size).ToListAsync();
-        return Results.Ok(new { items = items.Select(map), total, page = no, pageSize = size });
-    }
-
-    /// <summary>Như PagedAsync nhưng các dòng khớp đã được chọn sẵn bằng ô tìm.</summary>
-    private static async Task<IResult> HitsAsync<T, R>(HttpContext http, IQueryable<T> source, List<Guid> hits, int? page, int? pageSize, Func<T, Guid> idOf, Func<T, R> map) where T : class
-    {
-        if (page is null)
-        {
-            http.Response.Headers["X-Total-Count"] = hits.Count.ToString();
-            if (hits.Count > DefaultCap) http.Response.Headers["X-Truncated"] = "true";
-            return Results.Ok((await ListPages.RowsAsync(source, hits.Take(DefaultCap).ToList(), idOf)).Select(map));
-        }
-        var size = Math.Clamp(pageSize ?? 50, 1, MaxPageSize);
-        var no = Math.Max(page.Value, 1);
-        return Results.Ok(new { items = (await ListPages.RowsAsync(source, hits.Skip((no - 1) * size).Take(size).ToList(), idOf)).Select(map), total = hits.Count, page = no, pageSize = size });
+        var no = Math.Max(page ?? 1, 1);
+        var (items, total, next) = await ListPages.PageAsync(ordered, rest, hits, (no - 1) * size, size, keyOf);
+        return Results.Ok(new { items = items.Select(map), total, page = no, pageSize = size, next });
     }
 
     /// <summary>Khoản ứng trước áp cho hóa đơn trên URL: "mã dòng sổ cái:số nguyên tệ,…"; rỗng là không áp khoản nào, không gửi là chưa chọn.</summary>
@@ -80,7 +66,7 @@ public static class TradeEndpoints
         var api = app.MapGroup("/api");
         // Không có `page` → mảng như cũ (tối đa 500 dòng mới nhất; X-Total-Count / X-Truncated báo nếu bị cắt).
         // Có `page` (từ 1) → { items, total, page, pageSize } lọc và phân trang ở máy chủ.
-        api.MapGet("/invoices", async (HttpContext http, HakDbContext db, InvoiceKind? kind, InvoiceStatus? status, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "from")] DateOnly? dateFrom, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "to")] DateOnly? dateTo, string? search, int? page, int? pageSize,
+        api.MapGet("/invoices", async (HttpContext http, HakDbContext db, InvoiceKind? kind, InvoiceStatus? status, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "from")] DateOnly? dateFrom, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "to")] DateOnly? dateTo, string? search, int? page, int? pageSize, string? after,
             InvoicePurpose? purpose, Guid? partnerId, Guid? partnerGroupId, Guid? itemGroupId) =>
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
@@ -93,17 +79,18 @@ public static class TradeEndpoints
             if (partnerId is not null) q = q.Where(i => i.PartnerId == partnerId);
             if (partnerGroupId is { } pg) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Partner, pg); q = q.Where(i => of.Contains(i.PartnerId)); }
             if (itemGroupId is { } ig) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Item, ig); q = q.Where(i => i.Lines.Any(l => l.ItemId != null && of.Contains(l.ItemId.Value))); }
-            var ordered = q.OrderByDescending(i => i.PostingDate).ThenByDescending(i => i.Number);
+            var ordered = q.OrderByDescending(i => i.PostingDate).ThenByDescending(i => i.Number).ThenByDescending(i => i.Id);
+            var rest = ListCursor.Parse(after) is { } c ? ordered.Where(i => i.PostingDate < c.Date || (i.PostingDate == c.Date && (string.Compare(i.Number, c.Number) < 0 || (i.Number == c.Number && i.Id.CompareTo(c.Id) < 0)))) : null;
+            List<Guid>? hits = null;
             var find = ListSearch.Parse(search).ThrowIfInvalid();
             if (!find.IsEmpty)
             {
                 var (partners, items) = (await ListPages.PartnersAsync(db, ctx.CompanyId), await ListPages.ItemsAsync(db, ctx.CompanyId));
-                var hits = (await ordered.Select(i => new { i.Id, i.Number, i.InvoiceSeries, i.InvoiceNo, i.Description, i.PartnerId, i.Currency, Lines = i.Lines.Select(l => new { l.ItemId, l.Description, l.FunctionalAmount, l.VatAmount }).ToList() }).AsSplitQuery().ToListAsync())
+                hits = (await ordered.Select(i => new { i.Id, i.Number, i.InvoiceSeries, i.InvoiceNo, i.Description, i.PartnerId, i.Currency, Lines = i.Lines.Select(l => new { l.ItemId, l.Description, l.FunctionalAmount, l.VatAmount }).ToList() }).AsSplitQuery().ToListAsync())
                     .Where(i => find.Matches(i.Number, [$"{i.InvoiceSeries}/{i.InvoiceNo}", i.Description, i.Currency, partners.Text(i.PartnerId), .. i.Lines.Select(l => items.Text(l.ItemId)), .. i.Lines.Select(l => l.Description)],
                         i.Lines.Sum(l => l.FunctionalAmount), i.Lines.Sum(l => l.FunctionalAmount + l.VatAmount))).Select(i => i.Id).ToList();
-                return await HitsAsync(http, db.CommercialInvoices.AsNoTracking().Include(i => i.Lines), hits, page, pageSize, i => i.Id, i => Dto(i));
             }
-            return await PagedAsync(http, ordered.Include(i => i.Lines), q.CountAsync(), page, pageSize, i => Dto(i));
+            return await PagedAsync(http, ordered.Include(i => i.Lines), rest?.Include(i => i.Lines), hits, page, pageSize, i => new ListCursor(i.PostingDate, i.Number, i.Id), i => Dto(i));
         });
         // Giá trị SAU điều chỉnh của hóa đơn gốc đã ghi sổ: hóa đơn điều chỉnh (đã ghi sổ) điều chỉnh số liệu của hóa đơn gốc — trả hàng / giảm giá / chiết khấu trừ, điều chỉnh tăng cộng. Hóa đơn gốc không bị sửa.
         api.MapGet("/invoices/adjusted", async (HttpContext http, HakDbContext db, string ids) =>
@@ -161,7 +148,7 @@ public static class TradeEndpoints
             new AdjustmentInput(r.OriginalInvoiceId, r.Purpose, r.InvoiceSeries, r.InvoiceNo, r.InvoiceDate, r.PostingDate, r.Description, r.Lines, r.DiscountKind, AdjustmentReason: r.AdjustmentReason))));
         api.MapPost("/invoices/adjustments", async (HttpContext http, AdjustmentRequest r, InvoiceService s) => Results.Ok(Dto(await s.CreateAdjustmentAsync(await http.SessionAsync(),
             new AdjustmentInput(r.OriginalInvoiceId, r.Purpose, r.InvoiceSeries, r.InvoiceNo, r.InvoiceDate, r.PostingDate, r.Description, r.Lines, r.DiscountKind, AdjustmentReason: r.AdjustmentReason)))));
-        api.MapGet("/orders", async (HttpContext http, HakDbContext db, InvoiceKind? kind, OrderStatus? status, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "from")] DateOnly? dateFrom, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "to")] DateOnly? dateTo, string? search, int? page, int? pageSize,
+        api.MapGet("/orders", async (HttpContext http, HakDbContext db, InvoiceKind? kind, OrderStatus? status, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "from")] DateOnly? dateFrom, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "to")] DateOnly? dateTo, string? search, int? page, int? pageSize, string? after,
             Guid? partnerId, Guid? partnerGroupId, Guid? itemGroupId, bool? byContract) =>
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
@@ -174,16 +161,26 @@ public static class TradeEndpoints
             if (partnerId is not null) q = q.Where(o => o.PartnerId == partnerId);
             if (partnerGroupId is { } pg) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Partner, pg); q = q.Where(o => of.Contains(o.PartnerId)); }
             if (itemGroupId is { } ig) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Item, ig); q = q.Where(o => o.Lines.Any(l => of.Contains(l.ItemId))); }
-            var ordered = q.OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.Number);
+            var ordered = q.OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.Number).ThenByDescending(o => o.Id);
+            var rest = ListCursor.Parse(after) is { } c ? ordered.Where(o => o.OrderDate < c.Date || (o.OrderDate == c.Date && (string.Compare(o.Number, c.Number) < 0 || (o.Number == c.Number && o.Id.CompareTo(c.Id) < 0)))) : null;
+            List<Guid>? hits = null;
             var find = ListSearch.Parse(search).ThrowIfInvalid();
             if (!find.IsEmpty)
             {
                 var (partners, items) = (await ListPages.PartnersAsync(db, ctx.CompanyId), await ListPages.ItemsAsync(db, ctx.CompanyId));
-                var hits = (await ordered.Select(o => new { o.Id, o.Number, o.ContractNo, o.Description, o.PartnerId, o.Currency, Items = o.Lines.Select(l => l.ItemId).ToList() }).AsSplitQuery().ToListAsync())
-                    .Where(o => find.Matches(o.Number, [o.ContractNo, o.Description, o.Currency, partners.Text(o.PartnerId), .. o.Items.Select(i => items.Text(i))])).Select(o => o.Id).ToList();
-                return await HitsAsync(http, db.TradeOrders.AsNoTracking().Include(o => o.Lines), hits, page, pageSize, o => o.Id, OrderDto);
+                // Giá trị đơn tính như hóa đơn, theo loại tiền của đơn: sau chiết khấu chưa thuế, hoặc gồm thuế; một trong hai khớp là được.
+                var functional = await db.Companies.Where(x => x.Id == ctx.CompanyId).Select(x => x.FunctionalCurrency).FirstAsync();
+                var decimals = await db.Currencies.AsNoTracking().ToDictionaryAsync(x => x.Code, x => x.DecimalPlaces);
+                hits = (await ordered.Select(o => new { o.Id, o.Number, o.ContractNo, o.Description, o.PartnerId, o.Currency, Lines = o.Lines.Select(l => new { l.ItemId, l.Quantity, l.UnitPrice, l.DiscountPercent, l.VatRate }).ToList() }).AsSplitQuery().ToListAsync())
+                    .Where(o =>
+                    {
+                        var dp = decimals.GetValueOrDefault(o.Currency ?? functional, 2);
+                        var nets = o.Lines.Select(l => (Net: LineMoney.Net(l.Quantity, l.UnitPrice, l.DiscountPercent, dp), l.VatRate)).ToList();
+                        return find.Matches(o.Number, [o.ContractNo, o.Description, o.Currency, partners.Text(o.PartnerId), .. o.Lines.Select(l => items.Text(l.ItemId))],
+                            nets.Sum(n => n.Net), nets.Sum(n => n.Net + LineMoney.Tax(n.Net, n.VatRate, dp)));
+                    }).Select(o => o.Id).ToList();
             }
-            return await PagedAsync(http, ordered.Include(o => o.Lines), q.CountAsync(), page, pageSize, OrderDto);
+            return await PagedAsync(http, ordered.Include(o => o.Lines), rest?.Include(o => o.Lines), hits, page, pageSize, o => new ListCursor(o.OrderDate, o.Number, o.Id), OrderDto);
         });
         api.MapGet("/orders/{id:guid}", async (HttpContext http, Guid id, HakDbContext db) =>
         {

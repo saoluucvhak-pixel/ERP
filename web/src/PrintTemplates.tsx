@@ -3,7 +3,7 @@ import { get, post, put } from './api'
 import { askConfirm, askForm } from './ask'
 import { ErrorBox, Modal } from './common'
 import { useAction } from './hooks'
-import { formatDate, parseMoney, today } from './money'
+import { formatDate, localDay, parseMoney, today } from './money'
 import { usePermission } from './perms'
 import { BLANK_FORMS, blanksOf, templateKind } from './blankforms'
 import { FormSheet } from './FormPrint'
@@ -122,7 +122,7 @@ function Editor({ draft, title, onPreview, onClose, onSaved }: { draft: Draft; t
       <label>Số liên <select value={l.copies} onChange={e => set({ copies: Number(e.target.value) })}>{[1, 2, 3, 4, 5].map(n => <option key={n}>{n}</option>)}</select></label>
     </div>
     <div className="form-row">
-      <label>Logo <select value={l.logoId ?? ''} onChange={e => set({ logoId: e.target.value || null })}><option value="">Không in logo</option>{logos.map(x => <option key={x.id} value={x.id}>{x.name}, thêm {formatDate(x.createdAt.slice(0, 10))}</option>)}</select></label>
+      <label>Logo <select value={l.logoId ?? ''} onChange={e => set({ logoId: e.target.value || null })}><option value="">Không in logo</option>{logos.map(x => <option key={x.id} value={x.id}>{x.name}, thêm {formatDate(localDay(x.createdAt))}</option>)}</select></label>
       <label>Thêm tệp logo (PNG, JPEG, tối đa {LOGO_MAX / 1024} KB) <input type="file" accept="image/png,image/jpeg" disabled={busy} onChange={e => { addLogo(e.target.files?.[0]); e.target.value = '' }} /></label>
     </div>
     <p className="muted">Logo chỉ in trên mẫu nội bộ, không in trên báo cáo tài chính. Tệp đã thêm được giữ nguyên để chứng từ cũ in lại vẫn mang logo cũ.</p>

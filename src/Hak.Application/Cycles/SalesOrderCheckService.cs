@@ -44,9 +44,12 @@ public sealed class SalesOrderCheckService(HakDbContext db, SettlementService se
         var terms = await Hak.Application.Setup.GroupDefaults.PartnerTermsAsync(db, ctx.CompanyId, partner);
         var creditLimit = terms.CreditLimit;
 
-        // Estimated order value incl. VAT, in functional currency (VND, rounded per line). Foreign-currency orders are not compared with the VND limit.
+        // Estimated order value incl. VAT, rounded per line like the invoice. Foreign-currency orders are not compared with the VND limit.
         var drynessPct = await DrynessByItemAsync(ctx.CompanyId, today);
         var estimateNotes = new List<string>();
+        var functional = await db.Companies.Where(c => c.Id == ctx.CompanyId).Select(c => c.FunctionalCurrency).FirstAsync();
+        var code = order.Currency ?? functional;   // các đơn khác được cộng chỉ gồm đơn bằng tiền hạch toán, và chỉ khi đơn này cũng vậy
+        var dp = await db.Currencies.Where(c => c.Code == code).Select(c => c.DecimalPlaces).FirstAsync();
         decimal Money(TradeOrderLine l, decimal qty)
         {
             var basisQty = qty;
@@ -55,7 +58,8 @@ public sealed class SalesOrderCheckService(HakDbContext db, SettlementService se
                 if (drynessPct.TryGetValue(l.ItemId, out var pct)) basisQty = qty * pct / 100m;
                 else if (!estimateNotes.Contains("MT")) estimateNotes.Add("MT");
             }
-            return Math.Round(basisQty * l.UnitPrice * (100 - (l.DiscountPercent ?? 0)) / 100m * (1 + (l.VatRate ?? 0) / 100m), 0, MidpointRounding.AwayFromZero);   // giá trị đơn sau chiết khấu thương mại
+            var net = LineMoney.Net(basisQty, l.UnitPrice, l.DiscountPercent, dp);
+            return net + LineMoney.Tax(net, l.VatRate, dp);
         }
         // Đơn thu hồi rồi xác nhận lại: phần đã lập hóa đơn ghi sổ nằm trong phải thu, không cộng lần nữa vào giá trị đơn.
         var invoiced = (await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id

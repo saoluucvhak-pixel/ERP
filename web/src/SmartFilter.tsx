@@ -4,6 +4,7 @@ import { get, session, type Period } from './api'
 import { askText } from './ask'
 import { datePresets, parseQuery, sameRangeLastYear } from './filter'
 import { applySaved, describeFilter, putSaved, readSaved, savedKey, writeSaved, type SavedFilter } from './savedfilters'
+import { dateRangeProblem } from './listpages.ts'
 import { today } from './money'
 import { hasPermission } from './perms'
 
@@ -27,7 +28,7 @@ function filterContext() {
 }
 
 /** Bộ lọc cá nhân đã đặt tên của màn đang mở. */
-function SavedFilters({ label, state, patch, selects, chips, presets, user }: { label: string; state: FilterState; patch: (p: Partial<FilterState>) => void; selects: FilterSelect[]; chips: FilterChip[]; presets: ReturnType<typeof datePresets>; user: string }) {
+function SavedFilters({ label, state, patch, selects, chips, keys, presets, user }: { label: string; state: FilterState; patch: (p: Partial<FilterState>) => void; selects: FilterSelect[]; chips: FilterChip[]; keys: string[]; presets: ReturnType<typeof datePresets>; user: string }) {
   const key = savedKey(user, session.companyId ?? '', label)
   const [list, setList] = useState<SavedFilter[]>(() => readSaved(localStorage, key))
   const [name, setName] = useState('')
@@ -37,7 +38,7 @@ function SavedFilters({ label, state, patch, selects, chips, presets, user }: { 
     setName(n); setProblem('')
     const f = list.find(x => x.name === n)
     if (!f) return
-    const r = applySaved(f, presets, selects, chips)
+    const r = applySaved(f, presets, selects, chips, keys)
     if ('problem' in r) setProblem(r.problem); else patch(r.state)
   }
   return <>
@@ -55,14 +56,19 @@ function SavedFilters({ label, state, patch, selects, chips, presets, user }: { 
  * Thanh lọc dùng chung: ô tìm thông minh (không dấu, nhiều từ, "cụm", so sánh tiền như >500tr), danh sách chọn, nút lọc nhanh có số đếm,
  * nút Xóa lọc và bộ đếm kết quả. Việc lọc dữ liệu do màn hình gọi (matchesQuery trong filter.ts).
  */
-export function SmartFilter({ label, state, patch, clear, selects = [], chips = [], shown, total, placeholder, hint, dateLabel, allDates, noSearch }: {
+export function SmartFilter({ label, state, patch, clear, selects = [], chips = [], keys = [], shown, total, note, placeholder, hint, dateLabel, allDates, noSearch }: {
   dateLabel?: string; allDates?: boolean; noSearch?: boolean; label: string; state: FilterState; patch: (p: Partial<FilterState>) => void; clear: () => void
   selects?: FilterSelect[]; chips?: FilterChip[]; shown: number; total: number; placeholder?: string; hint?: string
+  /** Khóa điều kiện hợp lệ của màn không nằm trong `selects` (chọn bằng ô riêng), để bộ lọc đã lưu có khóa này vẫn áp được. */
+  keys?: string[]
+  /** Ghi chú về danh sách (ví dụ đã chạm trần số dòng), hiện dưới bộ lọc. */
+  note?: string | null
 }) {
   const [ctx, setCtx] = useState<{ user: string; fiscal: { from: string; to: string } | null } | null>(null)
   useEffect(() => { let live = true; filterContext().then(c => { if (live) setCtx(c) }).catch(() => { /* không có mốc niên độ và bộ lọc đã lưu; lọc vẫn dùng được */ }); return () => { live = false } }, [])
   const presets = datePresets(undefined, ctx?.fiscal)
-  const problems = noSearch ? [] : parseQuery(state.q).errors
+  const range = dateLabel ? dateRangeProblem(state.from, state.to) : null
+  const problems = [...(noSearch ? [] : parseQuery(state.q).errors), ...(range ? [range] : [])]
   return (
     <div className="smart-filter" role="search" aria-label={label}>
       <div className="sf-row">
@@ -79,7 +85,7 @@ export function SmartFilter({ label, state, patch, clear, selects = [], chips = 
         <span className="sf-count muted" aria-live="polite">{shown}/{total}</span>
         {isFiltering(state, !!dateLabel, allDates) && <button type="button" className="sf-clear" onClick={clear}>Xóa lọc</button>}
         {problems.length > 0 && <span className="msg error" role="alert">{problems.join(' ')}</span>}
-        {ctx && <SavedFilters key={`${ctx.user}|${session.companyId}`} label={label} state={state} patch={patch} selects={selects} chips={chips} presets={presets} user={ctx.user} />}
+        {ctx && <SavedFilters key={`${ctx.user}|${session.companyId}`} label={label} state={state} patch={patch} selects={selects} chips={chips} keys={keys} presets={presets} user={ctx.user} />}
       </div>
       {dateLabel && <div className="sf-dates" role="group" aria-label={`Khoảng ngày: ${dateLabel}`}>
         <label className="sf-date">Từ ngày<input type="date" aria-label="Từ ngày" value={state.from} max={state.to || undefined} onChange={e => patch({ from: e.target.value })} /></label>
@@ -88,6 +94,7 @@ export function SmartFilter({ label, state, patch, clear, selects = [], chips = 
         <button type="button" className="sf-chip sf-preset" disabled={!state.from && !state.to} title="Lùi cả hai ngày đang chọn đúng một năm" onClick={() => patch(sameRangeLastYear(state))}>Cùng kỳ năm trước</button>
         <span className="muted sf-hint">Theo {dateLabel}</span>
       </div>}
+      {note && <div className="muted sf-note" role="status">{note}</div>}
       {chips.length > 0 && <div className="sf-chips" role="group" aria-label="Lọc nhanh">
         {chips.map(c => <button type="button" key={c.key} className={`sf-chip${state.chip === c.key ? ' on' : ''}`} aria-pressed={state.chip === c.key}
           onClick={() => patch({ chip: state.chip === c.key ? null : c.key })}>{c.label}{c.count != null ? <span className="sf-n">{c.count}</span> : null}</button>)}

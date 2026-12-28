@@ -16,7 +16,7 @@ import { ResultTable } from './ReportResult'
 import { confirmLeave } from './unsaved'
 import { Narratives } from './Narratives'
 import { useFresh, useResetOnChange } from './fresh'
-import { formatDate, formatDateTime, formatMoney, today } from './money'
+import { formatDate, formatDateTime, formatMoney, localDay, today } from './money'
 import { useRemembered } from './remember'
 import { intentTab } from './opentarget'
 import { formsOf, yearToDate } from './reportpick'
@@ -274,7 +274,7 @@ function Definitions({ defs, updates, onCompare, reload, onEdit }: { defs: DefIn
               {update && update.state !== 'Pending' && <div className="form-row"><strong>{update.state === 'Newer' ? 'Có bản mới' : 'Khác bản đi kèm'}</strong>
                 <button aria-label={`Xem bản mới của ${d.code}`} onClick={() => { setInfo(''); onCompare(d.code) }}>Xem chỗ khác nhau</button></div>}</td><td>{d.category}</td>
             <td>{d.lineCount}</td><td>{d.snapshots}</td>
-            <td>{d.status === 'Verified' ? <span title={d.verificationNote ?? ''}>Đã xác minh {d.verifiedAt?.slice(0, 10)}</span>
+            <td>{d.status === 'Verified' ? <span title={d.verificationNote ?? ''}>Đã xác minh {formatDate(localDay(d.verifiedAt))}</span>
               : <div className="form-row"><span className="muted">Nháp</span>
                 <button disabled={busy} aria-label={`Xác minh ${d.code} v${d.version}`} onClick={() => { setInfo(''); setNote(''); setVerifying(d) }}>Xác minh…</button></div>}</td>
             <td><div className="form-row">
