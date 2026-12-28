@@ -22,7 +22,7 @@ public static class VoucherSearch
         if (find.UsesLines) return await ByLinesAsync(db, companyId, ordered, find);
         if (!find.HasAmount)
             return (await ordered.Select(v => new { v.Id, v.Number, v.Description }).ToListAsync()).Where(v => find.Matches(v.Number, [v.Description])).Select(v => v.Id).ToList();
-        // Số tiền là tổng Nợ lưu sẵn (Phase65), không đọc dòng; điều kiện số tiền bắt buộc lọc luôn ở CSDL.
+        // Số tiền là tổng Nợ lưu sẵn (Phase69), không đọc dòng; điều kiện số tiền bắt buộc lọc luôn ở CSDL.
         return (await ByAmount(ordered, find).Select(v => new { v.Id, v.Number, v.Description, v.TotalDebitStored }).ToListAsync())
             .Where(v => find.Matches(v.Number, [v.Description], v.TotalDebitStored)).Select(v => v.Id).ToList();
     }

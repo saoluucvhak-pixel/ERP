@@ -311,7 +311,7 @@ try
     await Time("Tìm chứng từ theo số (so:)", async db => (await VoucherSearch.FindIdsAsync(db, companyId, Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number), ListSearch.Parse("so:00123", VoucherSearch.Fields))).Count + " khớp");
     await Time("Tìm theo khoảng số tiền và chữ (100tr..200tr ban)", async db => (await VoucherSearch.FindIdsAsync(db, companyId, Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number), ListSearch.Parse("100tr..200tr ban", VoucherSearch.Fields))).Count + " khớp");
     await Time("Tìm tk: kèm số tiền (tk:ar >500tr)", async db => (await VoucherSearch.FindIdsAsync(db, companyId, Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number), ListSearch.Parse("tk:ar >500tr", VoucherSearch.Fields))).Count + " khớp");
-    // Cộng như màn Chứng từ (Endpoints /vouchers): tổng Nợ lưu sẵn (Phase65). Dòng "cách cũ" giữ lại để so.
+    // Cộng như màn Chứng từ (Endpoints /vouchers): tổng Nợ lưu sẵn (Phase69). Dòng "cách cũ" giữ lại để so.
     await Time("Cộng tổng Nợ mọi chứng từ khớp bộ lọc (tổng lưu sẵn)", async db => (await Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number)
         .Select(v => new { v.Id, v.TotalDebitStored }).ToListAsync()).Sum(v => v.TotalDebitStored).ToString("N0") + " đ");
     await Time("Cộng tổng Nợ mọi chứng từ khớp bộ lọc (cách cũ, cộng từ dòng)", async db => (await Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number)

@@ -45,7 +45,7 @@ public static class LedgerInvariants
         var multi = await db.StockValuations.AsNoTracking().Where(v => v.VoidedAt == null).GroupBy(v => v.MovementId).Where(g => g.Count() > 1).CountAsync();
         Assert.Equal(0, multi);
 
-        // 6. Tổng Nợ lưu sẵn của chứng từ (Phase65) bằng tổng bên Nợ cộng từ dòng, sau mọi luồng.
+        // 6. Tổng Nợ lưu sẵn của chứng từ (Phase69) bằng tổng bên Nợ cộng từ dòng, sau mọi luồng.
         Assert.Empty(await VoucherTotalsTests.MismatchesAsync(db));
     }
 }

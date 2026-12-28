@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Hak.Integration.Tests;
 
 /// <summary>
-/// Tổng Nợ lưu sẵn trên chứng từ (Phase65, 28/12/2026, chị duyệt migration tăng tốc tìm theo số tiền): cột luôn bằng tổng bên Nợ của các dòng,
+/// Tổng Nợ lưu sẵn trên chứng từ (Phase69, 28/12/2026, chị duyệt migration tăng tốc tìm theo số tiền): cột luôn bằng tổng bên Nợ của các dòng,
 /// khóa khi chứng từ đã ghi sổ ở cả hai CSDL, migration điền đúng số cho chứng từ cũ, và tìm theo số tiền cho đúng kết quả như cộng từ dòng.
 /// Chạy trên SQLite và PostgreSQL (HAK_TEST_PG).
 /// </summary>
@@ -113,7 +113,7 @@ public class VoucherTotalsTests
         {
             var migrator = s.Db.GetService<IMigrator>();
             var all = s.Db.Database.GetMigrations().ToList();
-            var before = all[all.FindIndex(m => m.EndsWith("_Phase65VoucherDebitTotal", StringComparison.Ordinal)) - 1];
+            var before = all[all.FindIndex(m => m.EndsWith("_Phase69VoucherDebitTotal", StringComparison.Ordinal)) - 1];
             await migrator.MigrateAsync(before);       // xóa cột, như CSDL đang dùng trước bản này
             await migrator.MigrateAsync();             // thêm cột và điền số từ dòng chứng từ
         }

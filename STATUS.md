@@ -1,6 +1,6 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
-## Tìm, cộng theo số tiền dùng tổng Nợ lưu sẵn (migration Phase65) — 28/12/2026
+## Tìm, cộng theo số tiền dùng tổng Nợ lưu sẵn (migration Phase69) — 28/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — chị duyệt migration 28/12/2026. Cột `vouchers.total_debit_stored` (bản sao tổng Nợ, không đổi sổ), interceptor giữ khớp, trigger khóa khi đã ghi sổ ở cả hai CSDL. Tìm `>500tr` SQLite 100k 831 → 25 ms, PG 10k 112 → 3 ms; dòng Cộng 933 → 133 ms. Test `VoucherTotalsTests` và bất biến 6 trong `LedgerInvariants` đạt trên SQLite và PostgreSQL.
 

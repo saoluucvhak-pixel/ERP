@@ -702,7 +702,7 @@ internal static class ImmutabilityTriggers
     }
 
     /// <summary>
-    /// Phase65 (28/12/2026): cột tổng Nợ lưu sẵn của chứng từ. Điền số cho chứng từ cũ (tạm tắt trigger khóa sổ vì chứng từ đã đảo khóa mọi cột),
+    /// Phase69 (28/12/2026): cột tổng Nợ lưu sẵn của chứng từ. Điền số cho chứng từ cũ (tạm tắt trigger khóa sổ vì chứng từ đã đảo khóa mọi cột),
     /// rồi khóa luôn cột này khi chứng từ đã ghi sổ, như SQLite.
     /// </summary>
     public static IEnumerable<string> VoucherTotalStatements()
@@ -731,7 +731,7 @@ internal static class ImmutabilityTriggers
             """;
     }
 
-    /// <summary>Trả hàm khóa sổ của chứng từ về như trước Phase65 (cột tổng bị xóa ngay sau đó).</summary>
+    /// <summary>Trả hàm khóa sổ của chứng từ về như trước Phase69 (cột tổng bị xóa ngay sau đó).</summary>
     public static IEnumerable<string> VoucherTotalDownStatements()
     {
         yield return """

@@ -5,7 +5,7 @@
 namespace Hak.Data.Postgres.Migrations
 {
     /// <inheritdoc />
-    public partial class Phase65VoucherDebitTotal : Migration
+    public partial class Phase69VoucherDebitTotal : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
