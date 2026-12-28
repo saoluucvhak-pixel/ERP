@@ -13,6 +13,7 @@ import { RolesEditor } from './Roles'
 import { LoginSettings, type AccessInfo } from './LoginSettings'
 import { RemoteAccess } from './RemoteAccess'
 import { TwoFactorPanel } from './TwoFactor'
+import { IntegrationStatus } from './IntegrationStatus'
 
 interface Me { id: string; userName: string; fullName: string; isSystemAdmin: boolean }
 interface Grant { companyId: string; companyCode: string; roleCode: string; roleName: string }
@@ -34,6 +35,7 @@ export function AdminView() {
   return (
     <>
       <div className="toolbar"><h2>Quản trị</h2></div>
+      {me?.isSystemAdmin && <IntegrationStatus />}
       {me?.isSystemAdmin && <TwoFactorPanel admin />}
       {me?.isSystemAdmin && <LoginSettings />}
       {me?.isSystemAdmin && <Regimes onChange={() => setRev(r => r + 1)} />}

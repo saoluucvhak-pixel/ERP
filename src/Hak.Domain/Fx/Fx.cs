@@ -101,3 +101,25 @@ public static class FxCalculator
             .Where(b => b.ForeignBalance != 0 || b.BookBalance != 0)
             .ToList();
 }
+
+/// <summary>Loại tỷ giá công bố: mua (chuyển khoản), bán, chuyển khoản, trung tâm của Ngân hàng Nhà nước.</summary>
+public enum FxQuoteKind { Buy = 1, Sell = 2, Transfer = 3, Central = 4 }
+
+/// <summary>
+/// Tỷ giá đã công bố của một nguồn (ngân hàng) cho một ngày, lưu để gợi ý khi lập chứng từ ngoại tệ. Chỉ là dữ liệu tham khảo:
+/// chứng từ lưu tỷ giá của chính nó, nên sửa hay xóa dòng ở đây không đổi chứng từ đã lập, đã ghi sổ.
+/// </summary>
+public sealed class FxQuote
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public string Currency { get; set; } = "";
+    public DateOnly Date { get; set; }
+    public string Source { get; set; } = "";
+    public FxQuoteKind Kind { get; set; }
+    public decimal ExchangeRate { get; set; }
+    public string? Note { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public Guid CreatedBy { get; set; }
+    public long RowVersion { get; set; }
+}
