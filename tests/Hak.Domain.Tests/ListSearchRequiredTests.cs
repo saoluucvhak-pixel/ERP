@@ -21,6 +21,23 @@ public class ListSearchRequiredTests
         Assert.Equal(partner, string.Join(",", q.Required(ListSearch.Partner)));
     }
 
+    /// <summary>Tăng tốc tìm theo số tiền (28/12/2026): chỉ điều kiện số tiền ở tầng AND ngoài cùng được lọc ở CSDL.</summary>
+    [Theory]
+    [InlineData(">5tr", ">5000000")]
+    [InlineData("ban >5tr <=1ty", ">5000000 <=1000000000")]
+    [InlineData("10tr..50tr", ">=10000000 <=50000000")]
+    [InlineData("!=300 tk:131", "!=300")]
+    [InlineData(">5tr OR <1tr", "")]
+    [InlineData("-(>5tr)", "")]
+    [InlineData("(>5tr OR keo) ban", "")]
+    [InlineData("ban hang", "")]
+    [InlineData(">5xx", "")]
+    public void RequiredAmounts_TakesOnlyTopLevelAndConditions(string query, string expected)
+    {
+        var q = ListSearch.Parse(query, Fields);
+        Assert.Equal(expected, string.Join(" ", q.RequiredAmounts().Select(a => $"{a.Op}{a.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}")));
+    }
+
     [Fact]
     public void FieldMatches_UsesTheSameRuleAsTheSearch()
     {

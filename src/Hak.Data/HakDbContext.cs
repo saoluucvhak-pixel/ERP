@@ -1577,6 +1577,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
 
         ManagementModel.SqliteMoney(b, money, moneyNullable);
         b.Entity<VoucherLine>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<Voucher>().Property(x => x.TotalDebitStored).HasConversion(money);   // so sánh, cộng ở CSDL như số tiền dòng
         b.Entity<VoucherLine>().Property(x => x.ForeignAmount).HasConversion(moneyNullable);
         b.Entity<JournalLine>().Property(x => x.Amount).HasConversion(money);
         b.Entity<JournalLine>().Property(x => x.ForeignAmount).HasConversion(moneyNullable);

@@ -18,7 +18,7 @@ public static class HakDb
         }.ToString();
         return new DbContextOptionsBuilder<HakDbContext>()
             .UseSqlite(cs)
-            .AddInterceptors([new LedgerImmutabilityInterceptor(), new UnicodeLowerInterceptor(), .. extraInterceptors])
+            .AddInterceptors([new VoucherTotalsInterceptor(), new LedgerImmutabilityInterceptor(), new UnicodeLowerInterceptor(), .. extraInterceptors])
             .Options;
     }
 
@@ -28,7 +28,7 @@ public static class HakDb
     public static DbContextOptions<HakDbContext> PostgresOptions(string connectionString, params IInterceptor[] extraInterceptors)
         => new DbContextOptionsBuilder<HakDbContext>()
             .UseNpgsql(connectionString, o => o.MigrationsAssembly(PostgresMigrationsAssembly))
-            .AddInterceptors([new LedgerImmutabilityInterceptor(), .. extraInterceptors])
+            .AddInterceptors([new VoucherTotalsInterceptor(), new LedgerImmutabilityInterceptor(), .. extraInterceptors])
             .Options;
 
     /// <summary>Applies migrations and enables WAL. Never deletes data.</summary>

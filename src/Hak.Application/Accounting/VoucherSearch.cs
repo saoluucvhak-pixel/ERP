@@ -14,15 +14,33 @@ public static class VoucherSearch
 {
     /// <summary>
     /// ID các chứng từ khớp, giữ thứ tự của <paramref name="ordered"/>. CSDL không bỏ dấu tiếng Việt được nên so ở máy chủ, chỉ đọc số và diễn giải; có điều kiện số tiền
-    /// thì đọc thêm số tiền của chứng từ (tổng bên Nợ, đúng số hiện ở danh sách).
+    /// thì đọc thêm số tiền của chứng từ (tổng bên Nợ lưu sẵn, đúng số hiện ở danh sách).
     /// </summary>
     public static async Task<List<Guid>> FindIdsAsync(HakDbContext db, Guid companyId, IQueryable<Voucher> ordered, ListSearch find)
     {
+        if (find.Errors.Count > 0) return [];
         if (find.UsesLines) return await ByLinesAsync(db, companyId, ordered, find);
         if (!find.HasAmount)
             return (await ordered.Select(v => new { v.Id, v.Number, v.Description }).ToListAsync()).Where(v => find.Matches(v.Number, [v.Description])).Select(v => v.Id).ToList();
-        return (await ordered.Select(v => new { v.Id, v.Number, v.Description, Debits = v.Lines.Where(l => l.Side == Hak.Domain.Vouchers.Side.Debit).Select(l => l.Amount).ToList() }).AsSplitQuery().ToListAsync())
-            .Where(v => find.Matches(v.Number, [v.Description], v.Debits.Sum(a => a))).Select(v => v.Id).ToList();
+        // Số tiền là tổng Nợ lưu sẵn (Phase69), không đọc dòng; điều kiện số tiền bắt buộc lọc luôn ở CSDL.
+        return (await ByAmount(ordered, find).Select(v => new { v.Id, v.Number, v.Description, v.TotalDebitStored }).ToListAsync())
+            .Where(v => find.Matches(v.Number, [v.Description], v.TotalDebitStored)).Select(v => v.Id).ToList();
+    }
+
+    /// <summary>Lọc ở CSDL theo các điều kiện số tiền bắt buộc (<see cref="ListSearch.RequiredAmounts"/>) trên tổng Nợ lưu sẵn; vẫn phải so đủ ở máy chủ sau đó.</summary>
+    private static IQueryable<Voucher> ByAmount(IQueryable<Voucher> q, ListSearch find)
+    {
+        foreach (var (op, value) in find.RequiredAmounts())
+            q = op switch
+            {
+                ">" => q.Where(v => v.TotalDebitStored > value),
+                ">=" => q.Where(v => v.TotalDebitStored >= value),
+                "<" => q.Where(v => v.TotalDebitStored < value),
+                "<=" => q.Where(v => v.TotalDebitStored <= value),
+                "!=" => q.Where(v => v.TotalDebitStored != value),
+                _ => q.Where(v => v.TotalDebitStored == value),
+            };
+        return q;
     }
 
     /// <summary>Trường ô tìm của danh sách chứng từ: tk:, kh: xét trên từng dòng chứng từ; so: theo số chứng từ.</summary>
@@ -45,8 +63,8 @@ public static class VoucherSearch
             var ids = partners.Where(p => ListSearch.FieldMatches(ListSearch.Partner, value, p.Value)).Select(p => (Guid?)p.Key).ToList();
             ordered = ordered.Where(v => v.Lines.Any(l => ids.Contains(l.PartnerId)));
         }
-        var rows = await ordered.Select(v => new { v.Id, v.Number, v.Description, Lines = v.Lines.Select(l => new { l.AccountId, l.PartnerId, l.Side, l.Amount }).ToList() }).AsSplitQuery().ToListAsync();
-        return rows.Where(v => find.Matches(new SearchRow(v.Number, [v.Description], [v.Lines.Where(l => l.Side == Side.Debit).Sum(l => l.Amount)], null,
+        var rows = await ByAmount(ordered, find).Select(v => new { v.Id, v.Number, v.Description, v.TotalDebitStored, Lines = v.Lines.Select(l => new { l.AccountId, l.PartnerId }).ToList() }).AsSplitQuery().ToListAsync();
+        return rows.Where(v => find.Matches(new SearchRow(v.Number, [v.Description], [v.TotalDebitStored], null,
                 [.. v.Lines.Select(l => SearchRow.Of((ListSearch.Account, accounts.GetValueOrDefault(l.AccountId)), (ListSearch.Partner, l.PartnerId is { } p ? partners.GetValueOrDefault(p) : null)))])))
             .Select(v => v.Id).ToList();
     }

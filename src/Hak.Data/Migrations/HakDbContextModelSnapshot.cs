@@ -15576,6 +15576,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("submitted_by");
 
+                    b.Property<long>("TotalDebitStored")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("total_debit_stored");
+
                     b.Property<DateOnly>("VoucherDate")
                         .HasColumnType("TEXT")
                         .HasColumnName("voucher_date");
