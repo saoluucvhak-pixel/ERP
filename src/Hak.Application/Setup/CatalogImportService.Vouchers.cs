@@ -162,8 +162,10 @@ public sealed partial class CatalogImportService
         ctx.RequireAny(Permissions.VoucherView, Permissions.VoucherSubmit, Permissions.VoucherApprove);
         var batches = await db.VoucherImportBatches.AsNoTracking().Where(b => b.CompanyId == ctx.CompanyId).OrderByDescending(b => b.CreatedAt).Take(200).ToListAsync();
         var ids = batches.Select(b => b.Id).ToList();
-        var members = await (from m in db.VoucherImportBatchLinks.AsNoTracking() join v in db.Vouchers.AsNoTracking() on m.VoucherId equals v.Id
-                             where m.CompanyId == ctx.CompanyId && ids.Contains(m.BatchId) select new { m.BatchId, v.PostingDate, v.TotalDebit, v.Status }).ToListAsync();
+        var rows = await (from m in db.VoucherImportBatchLinks.AsNoTracking() join v in db.Vouchers.AsNoTracking() on m.VoucherId equals v.Id
+                          where m.CompanyId == ctx.CompanyId && ids.Contains(m.BatchId) select new { m.BatchId, v.Id, v.PostingDate, v.Status }).ToListAsync();
+        var debits = await DebitTotalsAsync(rows.Select(r => r.Id).ToList());
+        var members = rows.Select(r => new { r.BatchId, r.PostingDate, TotalDebit = debits.GetValueOrDefault(r.Id), r.Status }).ToList();
         var people = batches.Select(b => b.CreatedBy).Distinct().ToList();
         var names = await db.Users.AsNoTracking().Where(u => people.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName);
         return batches.Select(b =>
@@ -189,8 +191,10 @@ public sealed partial class CatalogImportService
         if (scope.BatchId is { } b2) q = q.Where(v => db.VoucherImportBatchLinks.Any(m => m.BatchId == b2 && m.VoucherId == v.Id));
         q = action == ImportAction.Submit ? q.Where(v => v.Status == VoucherStatus.Draft && v.CreatedBy == ctx.UserId)
             : q.Where(v => v.Status == VoucherStatus.Submitted || v.Status == VoucherStatus.Approved);
-        var list = (await q.Select(v => new { v.Id, v.Number, v.PostingDate, v.TotalDebit, v.Status, v.RowVersion }).ToListAsync())
-            .OrderBy(v => v.PostingDate).ThenBy(v => v.Number, StringComparer.Ordinal).Select(v => new ImportScopeVoucher(v.Id, v.Number, v.PostingDate, v.TotalDebit, v.Status.ToString(), v.RowVersion)).ToList();
+        var found = await q.Select(v => new { v.Id, v.Number, v.PostingDate, v.Status, v.RowVersion }).ToListAsync();
+        var debits = await DebitTotalsAsync(found.Select(v => v.Id).ToList());
+        var list = found.OrderBy(v => v.PostingDate).ThenBy(v => v.Number, StringComparer.Ordinal)
+            .Select(v => new ImportScopeVoucher(v.Id, v.Number, v.PostingDate, debits.GetValueOrDefault(v.Id), v.Status.ToString(), v.RowVersion)).ToList();
         var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
             $"{action}|{scope.BatchId}|{scope.AllCompany}|" + string.Join(";", list.Select(v => $"{v.Id}:{v.RowVersion}:{v.Status}")))))[..32];
         return new(action, scope.BatchId, scope.AllCompany, list.Count, list.Count == 0 ? null : list[0].PostingDate, list.Count == 0 ? null : list[^1].PostingDate,
@@ -238,6 +242,16 @@ public sealed partial class CatalogImportService
         if (fingerprint is not null && fingerprint != preview.Fingerprint)
             throw new DomainException(ErrorCodes.ConcurrencyConflict, "Phạm vi lệnh đã khác lúc xem trước (có chứng từ đổi trạng thái hoặc được sửa); xem trước lại rồi mới chạy.");
         return preview;
+    }
+
+    /// <summary>Tổng Nợ của từng chứng từ, cộng ở máy chủ ứng dụng (tiền lưu dạng chữ trên SQLite nên không cộng trong câu truy vấn).</summary>
+    private async Task<Dictionary<Guid, decimal>> DebitTotalsAsync(List<Guid> ids)
+    {
+        var result = new Dictionary<Guid, decimal>();
+        foreach (var chunk in ids.Chunk(500))
+            foreach (var l in await db.VoucherLines.AsNoTracking().Where(l => chunk.Contains(l.VoucherId) && l.Side == Side.Debit).Select(l => new { l.VoucherId, l.Amount }).ToListAsync())
+                result[l.VoucherId] = result.GetValueOrDefault(l.VoucherId) + l.Amount;
+        return result;
     }
 
     private static ImportPostItem Item(ImportScopeVoucher v, string outcome, string? message) => new(v.Id, v.Number, v.PostingDate, v.Amount, outcome, message);

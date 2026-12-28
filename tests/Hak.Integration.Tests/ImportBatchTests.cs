@@ -13,7 +13,7 @@ public class ImportBatchTests
     private static VoucherImportRow[] Pair(string key, string date = "2026-01-05", string amount = "100000") =>
         [new(2, key, date, key, "Thử", "EXP", Debit: amount), new(3, key, date, key, null, "EQUITY", Credit: amount)];
 
-    private static async Task<Guid> Batch(Scope s, Hak.Application.Common.SessionContext who, params VoucherImportRow[][] vouchers)
+    private static async Task<Guid> Batch(Scope s, Hak.Application.Security.SessionContext who, params VoucherImportRow[][] vouchers)
     {
         var r = await s.CatalogImport.ImportVouchersAsync(who, vouchers.SelectMany(x => x).Select((x, i) => x with { Line = i + 2 }).ToList(), true, new("so-cai.xlsx", "Mới"));
         Assert.True(r.Committed, string.Join(" | ", r.Issues.Select(i => i.Message)));
@@ -27,7 +27,10 @@ public class ImportBatchTests
     {
         using var h = await TestHost.CreateAsync(); using var s = h.NewScope();
         var oldBatch = await Batch(s, h.Preparer, Pair("OLD"));
-        var newBatch = await Batch(s, h.Admin, Pair("NEW"));
+        var second = (await s.Setup.CreateUserAsync(h.AdminId, "ketoan2", "Kế toán thứ hai", TestHost.Password)).Id;
+        await s.Setup.GrantRoleAsync(h.AdminId, second, h.CompanyId, "GL_ACCOUNTANT");
+        var other = await s.Auth.ResolveContextAsync(second, h.CompanyId);
+        var newBatch = await Batch(s, other, Pair("NEW"));
         var view = await s.CatalogImport.ListImportBatchesAsync(h.Auditor);
         Assert.Equal([(newBatch, "so-cai.xlsx", 1), (oldBatch, "so-cai.xlsx", 1)], view.Select(b => (b.Id, b.FileName!, b.VoucherCount)));
 
@@ -36,7 +39,7 @@ public class ImportBatchTests
         var p = await s.CatalogImport.PreviewImportedAsync(h.Preparer, new(oldBatch), ImportAction.Submit);
         Assert.Equal((1, 100_000m, new DateOnly(2026, 1, 5)), (p.Count, p.Total, p.From!.Value));
         Assert.Equal(1, (await s.CatalogImport.SubmitImportedAsync(h.Preparer, new(oldBatch), p.Fingerprint)).Done);
-        await s.CatalogImport.SubmitImportedAsync(h.Admin, new(newBatch));
+        await s.CatalogImport.SubmitImportedAsync(other, new(newBatch));
 
         var approve = await s.CatalogImport.PreviewImportedAsync(h.Approver, new(oldBatch), ImportAction.ApproveAndPost);
         var done = await s.CatalogImport.ApproveAndPostImportedAsync(h.Approver, new(oldBatch), approve.Fingerprint);
