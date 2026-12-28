@@ -11,6 +11,12 @@ Chi tiết: `docs/audit/2026-12-28-search-filter-calc-1-2.md`.
 
 Chi tiết: `docs/audit/2026-12-28-data-entry-review.md`.
 
+## Kiểm soát tiền, kho, dự phòng, vốn — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — đối chiếu sao kê, lệnh chi, kiểm kê quỹ bằng ngoại tệ; khớp sao kê nhiều dòng; chuyển kho giữa các kho bình quân cuối tháng; chặn xuất hàng đang giữ; biên bản kiểm kê kho; xóa nợ ngoại tệ, sổ nợ khó đòi đã xử lý, trích lập và hoàn nhập dự phòng; chặn chia cổ tức vượt lợi nhuận; góp vốn bằng ngoại tệ, tài sản. Migration `Phase55StockControls` (SQLite và PostgreSQL), không quyền mới. Trên bản đã gộp `main` đến PR 176: 1113/1113 tích hợp trên SQLite và trên PostgreSQL 16, 218/218 domain, 435/435 giao diện, lint 0; E2E chạy trên CI.
+
+Chi tiết: `docs/audit/2026-12-27-cash-stock-allowance-controls.md`.
+
 ## Sửa bảy nghiệp vụ ghi sổ theo Thông tư 99 và 133 — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — chiết khấu thương mại mua hàng chia tồn kho và giá vốn; hóa đơn ngoại tệ có ứng trước ghi hai tỷ giá; ứng trước ngoại tệ không đánh giá lại; lương và cổ tức ghi đủ bên Có 334, 332; vật tư sản xuất qua 621 và đánh giá lại ngoại tệ thẳng 515, 635 ở năm theo TT99; cảnh báo hàng đại lý mới ghi một vế. Chỉ áp dụng cho chứng từ lập mới. Migration `Phase55InvoiceAdvanceDifference`, không quyền mới.

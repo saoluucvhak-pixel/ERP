@@ -10,7 +10,8 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # Bộ test SQLite chạy một lượt đã gần 40 phút (main 27/12: 39 phút 27 giây), cộng thêm ca của các nhánh là vượt: nới lên 60.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6

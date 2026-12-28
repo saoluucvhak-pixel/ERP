@@ -15,16 +15,19 @@ import { ListTail } from './ListTail'
 import { useCounts, useServerList, type ListPage } from './serverlist'
 import { afterParams } from './listpages.ts'
 import { groupSelects, useGroups } from './groupdata'
-import { addMoney, csvCell, formatDate, formatMoney, parseMoney, today } from './money'
+import { addMoney, csvCell, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
+import { CurrencySelect } from './CurrencySelect'
+import { QtyInput } from './QtyInput'
+import { groupMatches, matchTotals } from './bankmatch'
 import { MoneyInput } from './MoneyInput'
 import type { PartnerBank } from './BankAccounts'
 import { useFresh, useResetOnChange } from './fresh'
 import { useUnsavedGuard } from './unsaved'
 import { notPreparer } from './approval'
 
-interface PaymentOrder { id: string; rowVersion: number; number: string; bankAccountId: string; beneficiaryAccountNo: string | null; beneficiaryBank: string | null; beneficiaryName: string | null; partnerId: string; amount: string; requestedDate: string; description: string; status: string; executedDate: string | null; bankReference: string | null; voucherId: string | null }
+interface PaymentOrder { id: string; rowVersion: number; number: string; bankAccountId: string; beneficiaryAccountNo: string | null; beneficiaryBank: string | null; beneficiaryName: string | null; partnerId: string; amount: string; currency: string | null; requestedDate: string; description: string; status: string; executedDate: string | null; bankReference: string | null; voucherId: string | null }
 
-interface TransferFile { rows: { id: string; number: string; beneficiaryName: string; beneficiaryAccountNo: string; beneficiaryBank: string; amount: string; description: string; exportNo: number }[]; total: string; copy: boolean }
+interface TransferFile { rows: { id: string; number: string; beneficiaryName: string; beneficiaryAccountNo: string; beneficiaryBank: string; amount: string; description: string; exportNo: number }[]; total: string; copy: boolean; currency: string | null }
 
 const PO_STATUS: Record<string, string> = {
   Created: 'Đã lập', Approved: 'Đã duyệt', SentToBank: 'Đã gửi NH', ExecutedByBank: 'NH đã thực hiện', Posted: 'Đã hạch toán', Reconciled: 'Đã đối chiếu sao kê', Cancelled: 'Đã hủy',
@@ -48,7 +51,7 @@ function PaymentOrders() {
   const { accounts, partners } = useCatalog()
   const openId = useOpenTarget('paymentOrder')
   const [only, setOnly] = useState(useListIntent())   // đúng các lệnh vừa lập, hoặc theo trạng thái
-  const [form, setForm] = useState({ bankAccountId: '', partnerId: '', amount: '', requestedDate: today(), description: '', beneficiaryAccountNo: '', beneficiaryBank: '', beneficiaryName: '' })
+  const [form, setForm] = useState({ bankAccountId: '', partnerId: '', amount: '', currency: '', requestedDate: today(), description: '', beneficiaryAccountNo: '', beneficiaryBank: '', beneficiaryName: '' })
   const [info, setInfo] = useState<Info>(null)
   const [pbanks, setPbanks] = useState<PartnerBank[]>([])
   const [picked, setPicked] = useState<Set<string>>(new Set())
@@ -70,16 +73,17 @@ function PaymentOrders() {
   /** Chỉ lệnh đã duyệt (hoặc đã gửi, xuất lại thành bản sao) và đủ thông tin thụ hưởng mới vào được tệp chuyển tiền. */
   const transferable = (p: PaymentOrder) => ['Approved', 'SentToBank'].includes(p.status) && !!p.beneficiaryAccountNo && !!p.beneficiaryBank && !!p.beneficiaryName
   const blocked = chosen.filter(p => !transferable(p))
+  const currencies = [...new Set(chosen.map(p => p.currency ?? 'VND'))], mixed = currencies.length > 1   // một tệp chuyển tiền chỉ mang một loại tiền
   /** Máy chủ kiểm lại cả lô ngay lúc xuất: có lệnh vừa bị hủy, đổi hoặc chưa duyệt thì không có tệp nào. */
   const transferFile = async () => {
     const f = await post<TransferFile>('/payment-orders/transfer-file', { items: chosen.map(p => ({ id: p.id, rowVersion: p.rowVersion })) })
-    setInfo({ text: `Đã xuất tệp ${f.rows.length} lệnh, tổng ${formatMoney(f.total)}.${f.copy ? ' Đây là BẢN SAO: có lệnh đã nằm trong tệp xuất trước hoặc đã gửi ngân hàng, kiểm tra để không chuyển hai lần.' : ''} Trạng thái lệnh chưa đổi; nạp ngân hàng xong thì bấm "Đã gửi NH".` })
+    setInfo({ text: `Đã xuất tệp ${f.rows.length} lệnh, tổng ${formatMoney(f.total)} ${f.currency ?? 'VND'}.${f.copy ? ' Đây là BẢN SAO: có lệnh đã nằm trong tệp xuất trước hoặc đã gửi ngân hàng, kiểm tra để không chuyển hai lần.' : ''} Trạng thái lệnh chưa đổi; nạp ngân hàng xong thì bấm "Đã gửi NH".` })
     return f
   }
   const csv = () => run(async () => {
     const f = await transferFile()
     const q = csvCell
-    const body = ['STT;Số UNC;Tên người thụ hưởng;Số tài khoản;Ngân hàng;Số tiền;Nội dung'].concat(f.rows.map((p, i) => [i + 1, p.number, q(p.beneficiaryName), `'${p.beneficiaryAccountNo}`, q(p.beneficiaryBank), p.amount.replace('.', ','), q(p.description)].join(';')))
+    const body = ['STT;Số UNC;Tên người thụ hưởng;Số tài khoản;Ngân hàng;Số tiền;Loại tiền;Nội dung'].concat(f.rows.map((p, i) => [i + 1, p.number, q(p.beneficiaryName), `'${p.beneficiaryAccountNo}`, q(p.beneficiaryBank), p.amount.replace('.', ','), f.currency ?? 'VND', q(p.description)].join(';')))
     const url = URL.createObjectURL(new Blob(['\ufeff' + body.join('\r\n')], { type: 'text/csv;charset=utf-8' }))
     const a = document.createElement('a'); a.href = url; a.download = `Chuyen_tien_${today()}${f.copy ? '_BAN_SAO' : ''}.csv`; a.click(); URL.revokeObjectURL(url)
   })
@@ -107,7 +111,7 @@ function PaymentOrders() {
   const create = () => {
     const amount = parseMoney(form.amount)
     if (!amount) { setError(new Error('Số tiền không hợp lệ.')); return }
-    act(() => post('/payment-orders', { ...form, amount, settleJournalLineId: null, businessEvent: 'SUPPLIER_PAYMENT' }), (o: PaymentOrder) => { setForm(f => ({ ...f, partnerId: '', amount: '', description: '', beneficiaryAccountNo: '', beneficiaryBank: '', beneficiaryName: '' })); return `Đã lập lệnh thanh toán ${o.number}.` })
+    act(() => post('/payment-orders', { ...form, amount, currency: form.currency || null, settleJournalLineId: null, businessEvent: 'SUPPLIER_PAYMENT' }), (o: PaymentOrder) => { setForm(f => ({ ...f, partnerId: '', amount: '', description: '', beneficiaryAccountNo: '', beneficiaryBank: '', beneficiaryName: '' })); return `Đã lập lệnh thanh toán ${o.number}.` })
   }
 
   return (
@@ -126,6 +130,7 @@ function PaymentOrders() {
           <label>Tài khoản chi<AccountSelect accounts={accounts} value={form.bankAccountId} onChange={v => setForm(f => ({ ...f, bankAccountId: v }))} filter={a => a.cashKind === 'Bank'} /></label>
           <label>Nhà cung cấp<PartnerSelect partners={partners} value={form.partnerId} onChange={pickPartner} /></label>
           <label>Số tiền<MoneyInput value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} /></label>
+          <label>Loại tiền<CurrencySelect value={form.currency} onChange={currency => setForm(f => ({ ...f, currency }))} /></label>
           <label>Ngày đề nghị<input type="date" value={form.requestedDate} onChange={e => setForm(f => ({ ...f, requestedDate: e.target.value }))} /></label>
           {ownBanks.length > 1 && <label>Tài khoản đã khai<select aria-label="Tài khoản thụ hưởng đã khai" value={ownBanks.find(b => b.accountNo === form.beneficiaryAccountNo && bankOf(b).beneficiaryBank === form.beneficiaryBank)?.id ?? ''} onChange={e => setForm(f => ({ ...f, ...bankOf(ownBanks.find(b => b.id === e.target.value)) }))}>
             <option value="">— chọn tài khoản nhận tiền —</option>{ownBanks.map(b => <option key={b.id} value={b.id}>{b.accountNo} · {b.bankName} · {b.accountName}</option>)}</select></label>}
@@ -144,13 +149,14 @@ function PaymentOrders() {
         chips={[{ key: 'Created', label: 'Chờ duyệt', count: counts.Created }, { key: 'Approved', label: 'Chờ gửi ngân hàng', count: counts.Approved }, { key: 'SentToBank', label: 'Chờ ngân hàng chi', count: counts.SentToBank }]} />
       <ErrorBox error={orders.error} />
       <div className="toolbar">
-        <span className="muted">Đã chọn {chosen.length} lệnh · {formatMoney(addMoney(chosen.map(p => p.amount)))}</span>
+        <span className="muted">Đã chọn {chosen.length} lệnh · {currencies.map(c => `${formatMoney(addMoney(chosen.filter(p => (p.currency ?? 'VND') === c).map(p => p.amount)))} ${c}`).join(' · ') || '0'}</span>
+        {mixed && <span className="muted" style={{ color: 'var(--danger)' }}>Mỗi tệp chuyển tiền chỉ có một loại tiền: bỏ chọn bớt lệnh.</span>}
         {blocked.length > 0 && <span className="muted" style={{ color: 'var(--danger)' }}>Chưa đưa vào tệp chuyển tiền được: {blocked.map(p => p.number).join(', ')} (chưa duyệt, đã chi, hoặc thiếu tài khoản / tên người thụ hưởng)</span>}
-        <ExportButton fileName={`Chuyen_tien_${today()}`} sheet="Chuyển tiền" disabled={chosen.length === 0 || blocked.length > 0}
-          fetchRows={async () => (await transferFile()).rows.map((p, i) => [String(i + 1), p.number, p.beneficiaryName, p.beneficiaryAccountNo, p.beneficiaryBank, p.amount, p.description])}
-          columns={[{ header: 'STT', width: 6 }, { header: 'Số UNC', width: 16 }, { header: 'Tên người thụ hưởng', width: 34 }, { header: 'Số tài khoản', width: 20 }, { header: 'Ngân hàng', width: 28 }, { header: 'Số tiền', numeric: true, width: 18 }, { header: 'Nội dung', width: 40 }]}
-          rows={chosen.map((p, i) => [String(i + 1), p.number, p.beneficiaryName, p.beneficiaryAccountNo, p.beneficiaryBank, p.amount, p.description])} />
-        <button disabled={busy || chosen.length === 0 || blocked.length > 0} onClick={csv} title="CSV UTF-8, dấu ; ngăn cột — để nạp vào ngân hàng điện tử (mẫu từng ngân hàng khác nhau: đối chiếu trước khi nạp)">Xuất CSV</button>
+        <ExportButton fileName={`Chuyen_tien_${today()}`} sheet="Chuyển tiền" disabled={chosen.length === 0 || blocked.length > 0 || mixed}
+          fetchRows={async () => (await transferFile()).rows.map((p, i) => [String(i + 1), p.number, p.beneficiaryName, p.beneficiaryAccountNo, p.beneficiaryBank, p.amount, currencies[0] ?? 'VND', p.description])}
+          columns={[{ header: 'STT', width: 6 }, { header: 'Số UNC', width: 16 }, { header: 'Tên người thụ hưởng', width: 34 }, { header: 'Số tài khoản', width: 20 }, { header: 'Ngân hàng', width: 28 }, { header: 'Số tiền', numeric: true, width: 18 }, { header: 'Loại tiền', width: 10 }, { header: 'Nội dung', width: 40 }]}
+          rows={chosen.map((p, i) => [String(i + 1), p.number, p.beneficiaryName, p.beneficiaryAccountNo, p.beneficiaryBank, p.amount, p.currency ?? 'VND', p.description])} />
+        <button disabled={busy || chosen.length === 0 || blocked.length > 0 || mixed} onClick={csv} title="CSV UTF-8, dấu ; ngăn cột — để nạp vào ngân hàng điện tử (mẫu từng ngân hàng khác nhau: đối chiếu trước khi nạp)">Xuất CSV</button>
         <button disabled={chosen.length === 0} onClick={() => printUnc(chosen)}>In UNC đã chọn</button>
       </div>
       <div className="scroll">
@@ -161,12 +167,12 @@ function PaymentOrders() {
               <td><input type="checkbox" aria-label={`Chọn ${p.number}`} disabled={p.status === 'Cancelled'} checked={picked.has(p.id)} onChange={e => setPicked(s => { const n = new Set(s); if (e.target.checked) n.add(p.id); else n.delete(p.id); return n })} /></td>
               <td>{p.number}</td><td>{formatDate(p.requestedDate)}</td><td>{partnerName(p.partnerId)}</td>
               <td>{p.beneficiaryAccountNo ? <>{p.beneficiaryAccountNo}<div className="muted">{p.beneficiaryBank}</div>{p.beneficiaryName ? <div className="muted">{p.beneficiaryName}</div> : ['Created', 'Approved'].includes(p.status) && <button className="link" disabled={busy} onClick={() => confirmName(p)}>Xác nhận tên chủ tài khoản</button>}</> : <span className="muted" title="Khai báo ở Danh mục đối tượng › Ngân hàng">chưa có</span>}</td><td>{p.description}</td>
-              <td className="num">{formatMoney(p.amount)}</td><td><span className="badge">{PO_STATUS[p.status] ?? p.status}</span></td><td>{p.bankReference}</td>
+              <td className="num">{formatMoney(p.amount)}{p.currency && ` ${p.currency}`}</td><td><span className="badge">{PO_STATUS[p.status] ?? p.status}</span></td><td>{p.bankReference}</td>
               <td style={{ display: 'flex', gap: 4 }}>
                 {p.status === 'Created' && <button disabled={busy} onClick={() => act(() => post(`/payment-orders/${p.id}/approve?rowVersion=${p.rowVersion}`), `Đã duyệt ${p.number}.`)}>Duyệt</button>}
                 {p.status === 'Approved' && <button disabled={busy} onClick={() => act(() => post(`/payment-orders/${p.id}/send`), `Đã ghi nhận gửi ngân hàng ${p.number}.`)}>Đã gửi NH</button>}
                 {p.status === 'SentToBank' && <button onClick={async () => {
-                  const a = await askForm({ title: `Ngân hàng đã thực hiện ${p.number}`, note: `${formatMoney(p.amount)} cho ${p.beneficiaryName ?? partnerName(p.partnerId)}`, fields: [{ key: 'ref', label: 'Mã giao dịch ngân hàng' }, { key: 'date', label: 'Ngày ngân hàng thực hiện', type: 'date', initial: today() }] })
+                  const a = await askForm({ title: `Ngân hàng đã thực hiện ${p.number}`, note: `${formatMoney(p.amount)}${p.currency ? ` ${p.currency}` : ''} cho ${p.beneficiaryName ?? partnerName(p.partnerId)}`, fields: [{ key: 'ref', label: 'Mã giao dịch ngân hàng' }, { key: 'date', label: 'Ngày ngân hàng thực hiện', type: 'date', initial: today() }] })
                   if (a) act(() => post(`/payment-orders/${p.id}/execute`, { executedDate: a.date, bankReference: a.ref }),
                     (r: { voucher: { id: string; number: string } }) => ({ text: `Đã ghi nhận ngân hàng thực hiện ${p.number}; đã tạo báo Nợ ${r.voucher.number} (Nháp) — duyệt và ghi sổ ở màn hình Chứng từ.`, links: [voucherLink(r.voucher.id, r.voucher.number)] }))
                 }}>NH đã thực hiện</button>}
@@ -194,9 +200,9 @@ const refText = (r: string) => (r.startsWith('AUTO-') ? '(không có mã)' : r)
 
 interface StatementOnly { id: string; transactionDate: string; amount: string; bankReference: string; description: string; status: string; candidates: Candidate[] }
 interface BookOnly { journalLineId: string; voucherNumber: string; postingDate: string; signedAmount: string; description: string | null }
-interface Statement { id: string; fromDate: string; toDate: string; closingBalance: string; sourceName: string; importedAt: string; lines: number; openLines: number }
-interface Report { bookBalance: string; statementBalance: string | null; statementOnly: StatementOnly[]; bookOnly: BookOnly[]; unexplainedDifference: string | null }
-interface Match { id: string; origin: string; score: number; transactionDate: string; amount: string; bankReference: string; voucherNumber: string }
+interface Statement { id: string; fromDate: string; toDate: string; closingBalance: string; currency: string | null; sourceName: string; importedAt: string; lines: number; openLines: number }
+interface Report { bookBalance: string; statementBalance: string | null; statementOnly: StatementOnly[]; bookOnly: BookOnly[]; unexplainedDifference: string | null; currency: string | null; functionalBookBalance: string | null }
+interface Match { id: string; matchGroupId: string | null; statementLineId: string; journalLineId: string; currency: string | null; bookAmount: string; origin: string; score: number; transactionDate: string; amount: string; bankReference: string; voucherNumber: string }
 
 /** "yyyy-mm-dd;-12.000.000;REF;nội dung" → signed canonical amount; null when invalid. */
 function parseSigned(s: string): string | null {
@@ -212,28 +218,32 @@ function Reconciliation() {
   const list0 = useListIntent()
   const [asOf, setAsOf] = useState(list0?.to ?? today())
   const [csv, setCsv] = useState('')
-  const [hdr, setHdr] = useState({ fromDate: today().slice(0, 8) + '01', toDate: today(), opening: '0', closing: '0', sourceName: 'sao-ke.csv' })
-  const key = `${bankAccountId}|${asOf}`
+  const [hdr, setHdr] = useState({ fromDate: today().slice(0, 8) + '01', toDate: today(), opening: '0', closing: '0', sourceName: 'sao-ke.csv', currency: '' })
+  const [currency, setCurrency] = useState('')   // trống: loại tiền của sao kê mới nhất
+  const key = `${bankAccountId}|${asOf}|${currency}`
   const { value: view, ready, load: fetchView } = useFresh<{ report: Report; matches: Match[] }>(key)
-  const report = view?.report ?? null, matches = view?.matches ?? []
+  const report = view?.report ?? null, unit = report?.currency ?? 'VND', matches = groupMatches((view?.matches ?? []).filter(m => m.currency === (report?.currency ?? null)))
+  const [chosen, setChosen] = useState<{ statement: string[]; book: string[] }>({ statement: [], book: [] })   // ghép tay nhiều dòng với nhiều dòng
   const [info, setInfo] = useState<Info>(null)
-  const [draft, setDraft] = useState<{ lineId: string; accountId: string; description: string; reason: string } | null>(null)
+  const [draft, setDraft] = useState<{ lineId: string; accountId: string; description: string; reason: string; rate: string } | null>(null)
   const { busy, error, setError, run } = useAction()
   const [imported, setImported] = useState<{ id: string; name: string; lines: number } | null>(null)   // sao kê đã nhập nhưng chưa tự khớp xong
-  useResetOnChange(key, () => { setDraft(null); setInfo(null) })
+  useResetOnChange(key, () => { setDraft(null); setInfo(null); setChosen({ statement: [], book: [] }) })
   useResetOnChange(bankAccountId, () => setImported(null))
   useUnsavedGuard(!!csv.trim() || !!draft)
   // Đổi tài khoản khi còn sao kê đang nhập: nội dung đó thuộc tài khoản cũ, phải được bỏ (có xác nhận), không để nạp nhầm sang tài khoản mới.
   const changeAccount = async (id: string) => {
     if (id === bankAccountId) return
     if ((csv.trim() || draft) && !await askConfirm('Đổi tài khoản ngân hàng?', 'Sao kê hoặc chứng từ đang nhập thuộc tài khoản hiện tại và sẽ bị bỏ khi đổi tài khoản.', 'Đổi tài khoản', true)) return
-    setCsv(''); setHdr(h => ({ ...h, opening: '0', closing: '0', sourceName: 'sao-ke.csv' })); setBankAccountId(id)
+    setCsv(''); setHdr(h => ({ ...h, opening: '0', closing: '0', sourceName: 'sao-ke.csv', currency: '' })); setCurrency(''); setBankAccountId(id)
   }
 
-  const load = () => run(() => fetchView(async () => ({
-    report: await get<Report>(`/reports/bank-reconciliation?bankAccountId=${bankAccountId}&asOf=${asOf}`),
+  const toggle = (side: 'statement' | 'book', id: string, on: boolean) => setChosen(c => ({ ...c, [side]: on ? [...c[side], id] : c[side].filter(x => x !== id) }))
+  const picked = matchTotals((report?.statementOnly ?? []).filter(l => chosen.statement.includes(l.id)).map(l => l.amount), (report?.bookOnly ?? []).filter(b => chosen.book.includes(b.journalLineId)).map(b => b.signedAmount))
+  const load = () => run(() => fetchView(async () => { setChosen({ statement: [], book: [] }); return {
+    report: await get<Report>(`/reports/bank-reconciliation?bankAccountId=${bankAccountId}&asOf=${asOf}&currency=${currency}`),
     matches: await get<Match[]>(`/bank-reconciliation/matches?bankAccountId=${bankAccountId}`),
-  })))
+  } }))
 
   const { value: statements, load: fetchStatements } = useFresh<Statement[]>(bankAccountId)
   const loadStatements = useCallback(async () => { if (bankAccountId) await fetchStatements(() => get<Statement[]>(`/bank-statements?bankAccountId=${bankAccountId}`)) }, [bankAccountId, fetchStatements])
@@ -251,7 +261,7 @@ function Reconciliation() {
     const sum = addMoney([opening, ...lines.map(l => l.amount)])
     if (sum !== closing) { setError(new Error(`Số dư đầu + phát sinh = ${formatMoney(sum)} khác số dư cuối ${formatMoney(closing)}.`)); return }
     // Hai bước tách rời: nhập xong là sao kê đã nằm trong sổ. Bỏ nội dung đang nhập ngay lúc đó, để tự khớp có lỗi thì chỉ chạy lại tự khớp trên đúng sao kê này, không nhập lại tệp.
-    const st = await post<{ id: string }>('/bank-statements', { bankAccountId, fromDate: hdr.fromDate, toDate: hdr.toDate, openingBalance: opening, closingBalance: closing, sourceName: hdr.sourceName, sourceContent: csv, lines })
+    const st = await post<{ id: string }>('/bank-statements', { bankAccountId, fromDate: hdr.fromDate, toDate: hdr.toDate, openingBalance: opening, closingBalance: closing, sourceName: hdr.sourceName, sourceContent: csv, lines, currency: hdr.currency || null })
     setCsv(''); setImported({ id: st.id, name: hdr.sourceName, lines: lines.length })
     await loadStatements()
     await matchStatement(st.id, `Đã nhập ${lines.length} giao dịch. `)
@@ -273,6 +283,7 @@ function Reconciliation() {
       <div className="toolbar">
         <label>Tài khoản ngân hàng<AccountSelect accounts={accounts} value={bankAccountId} onChange={changeAccount} filter={a => a.cashKind === 'Bank'} /></label>
         <label>Đến ngày<input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
+        <label>Loại tiền<CurrencySelect value={currency} onChange={setCurrency} blank="Theo sao kê mới nhất" /></label>
         <button className="primary" onClick={load} disabled={busy || !bankAccountId}>Xem đối chiếu</button>
       </div>
       <details className="panel">
@@ -280,6 +291,7 @@ function Reconciliation() {
         <div className="form-row" style={{ marginTop: 8 }}>
           <label>Từ ngày<input type="date" value={hdr.fromDate} onChange={e => setHdr(h => ({ ...h, fromDate: e.target.value }))} /></label>
           <label>Đến ngày<input type="date" value={hdr.toDate} onChange={e => setHdr(h => ({ ...h, toDate: e.target.value }))} /></label>
+          <label>Loại tiền của sao kê<CurrencySelect label="Loại tiền của sao kê" value={hdr.currency} onChange={code => setHdr(h => ({ ...h, currency: code }))} /></label>
           <label>Số dư đầu<MoneyInput signed value={hdr.opening} onChange={e => setHdr(h => ({ ...h, opening: e.target.value }))} /></label>
           <label>Số dư cuối<MoneyInput signed value={hdr.closing} onChange={e => setHdr(h => ({ ...h, closing: e.target.value }))} /></label>
           <label>Tên file<input value={hdr.sourceName} onChange={e => setHdr(h => ({ ...h, sourceName: e.target.value }))} /></label>
@@ -290,55 +302,67 @@ function Reconciliation() {
       {statements && statements.length > 0 && <details className="panel" open={!!imported}>
         <summary>Sao kê đã nhập ({statements.length})</summary>
         <div className="scroll"><table className="grid"><thead><tr><th>Từ ngày</th><th>Đến ngày</th><th>Tệp</th><th className="num">Số giao dịch</th><th className="num">Chưa khớp</th><th className="num">Số dư cuối</th><th /></tr></thead>
-          <tbody>{statements.map(s => <tr key={s.id} className={s.id === imported?.id ? 'focus-row' : undefined}><td>{formatDate(s.fromDate)}</td><td>{formatDate(s.toDate)}</td><td>{s.sourceName}</td><td className="num">{s.lines}</td><td className="num">{s.openLines}</td><td className="num">{formatMoney(s.closingBalance)}</td>
+          <tbody>{statements.map(s => <tr key={s.id} className={s.id === imported?.id ? 'focus-row' : undefined}><td>{formatDate(s.fromDate)}</td><td>{formatDate(s.toDate)}</td><td>{s.sourceName}</td><td className="num">{s.lines}</td><td className="num">{s.openLines}</td><td className="num">{formatMoney(s.closingBalance)}{s.currency && ` ${s.currency}`}</td>
             <td>{s.openLines > 0 && <button disabled={busy} onClick={() => run(() => matchStatement(s.id))}>Chạy lại tự khớp</button>}</td></tr>)}</tbody></table></div>
       </details>}
       {report && (
         <>
           <div className={`msg ${report.unexplainedDifference === '0' ? 'ok' : 'error'}`}>
-            Số dư sổ: <strong>{formatMoney(report.bookBalance)}</strong> · Số dư sao kê: <strong>{report.statementBalance == null ? 'chưa có sao kê' : formatMoney(report.statementBalance)}</strong>
+            {report.currency && <>Theo {report.currency} · </>}Số dư sổ: <strong>{formatMoney(report.bookBalance)}</strong> · Số dư sao kê: <strong>{report.statementBalance == null ? 'chưa có sao kê' : formatMoney(report.statementBalance)}</strong>
             {report.unexplainedDifference != null && <> · Chênh lệch chưa giải thích: <strong>{formatMoney(report.unexplainedDifference)}</strong></>}
+            {report.currency && report.functionalBookBalance != null && <> · Giá trị ghi sổ: <strong>{formatMoney(report.functionalBookBalance)}</strong> VND</>}
           </div>
           <div className="panel">
             <strong>Giao dịch chỉ có trên sao kê ({report.statementOnly.length})</strong>
-            <table className="grid">
-              <thead><tr><th>Ngày</th><th>Mã GD</th><th>Nội dung</th><th className="num">Số tiền</th><th>Trạng thái / ứng viên</th></tr></thead>
+            <div className="scroll"><table className="grid">
+              <thead><tr><th>Chọn</th><th>Ngày</th><th>Mã GD</th><th>Nội dung</th><th className="num">Số tiền ({unit})</th><th>Trạng thái / ứng viên</th></tr></thead>
               <tbody>{report.statementOnly.map(l => (
-                <tr key={l.id}><td>{formatDate(l.transactionDate)}</td><td>{refText(l.bankReference)}</td><td>{l.description}</td><td className="num">{formatMoney(l.amount)}</td>
+                <tr key={l.id}><td>{l.status !== 'Matched' && <input type="checkbox" aria-label={`Chọn dòng sao kê ${refText(l.bankReference)} ${formatMoney(l.amount)}`} checked={chosen.statement.includes(l.id)} onChange={e => toggle('statement', l.id, e.target.checked)} />}</td><td>{formatDate(l.transactionDate)}</td><td>{refText(l.bankReference)}</td><td>{l.description}</td><td className="num">{formatMoney(l.amount)}</td>
                   <td>{l.status === 'Matched' ? <span className="muted">Đã khớp với bút toán ghi sổ sau ngày báo cáo</span> : <>{l.candidates.length === 0 ? <span className="muted">Chưa có bút toán tương ứng </span> : l.candidates.map(c => (
                     <button key={c.journalLineId} disabled={busy || !ready} onClick={() => run(async () => { await post('/bank-reconciliation/confirm', { statementLineId: l.id, journalLineId: c.journalLineId }); await load() })}>
                       Khớp {c.voucherNumber} ({formatDate(c.postingDate)}, điểm {c.score})</button>))}
                     <button disabled={busy || !ready} onClick={() => run(async () => {
                       const s = await get<{ accountId: string | null; reason: string }>(`/bank-statement-lines/${l.id}/suggestion`)
-                      setDraft({ lineId: l.id, accountId: s.accountId ?? '', description: l.description, reason: s.reason })
+                      setDraft({ lineId: l.id, accountId: s.accountId ?? '', description: l.description, reason: s.reason, rate: '' })
                     })}>Tạo chứng từ</button>
                     {draft?.lineId === l.id && <div className="form-row" style={{ marginTop: 6 }}>
                       <span className="muted">{draft.reason}</span>
                       <label>TK đối ứng<AccountSelect accounts={accounts} value={draft.accountId} onChange={id => setDraft(d => d && { ...d, accountId: id })} filter={a => a.id !== bankAccountId && !a.requiresPartner} /></label>
+                      {report.currency && !l.amount.startsWith('-') && <label>Tỷ giá ghi sổ<QtyInput className="num" size={10} value={draft.rate} onChange={e => setDraft(d => d && { ...d, rate: e.target.value })} /></label>}
+                      {report.currency && l.amount.startsWith('-') && <span className="muted">Tiền ra ghi theo tỷ giá bình quân gia quyền của tài khoản tại ngày giao dịch.</span>}
                       <label>Diễn giải<input value={draft.description} onChange={e => setDraft(d => d && { ...d, description: e.target.value })} /></label>
                       <button className="primary" disabled={busy || !ready || !draft.accountId} onClick={() => run(async () => {
-                        const v = await post<{ id: string; number: string }>(`/bank-statement-lines/${l.id}/voucher`, { counterAccountId: draft.accountId, description: draft.description || null })
+                        const rate = report.currency && !l.amount.startsWith('-') ? parseRate(draft.rate) : null
+                        if (report.currency && !l.amount.startsWith('-') && !rate) throw new Error(`Nhập tỷ giá ghi sổ của ${report.currency} tại ngày ngân hàng báo có.`)
+                        const v = await post<{ id: string; number: string }>(`/bank-statement-lines/${l.id}/voucher`, { counterAccountId: draft.accountId, description: draft.description || null, exchangeRate: rate })
                         setDraft(null); setInfo({ text: `Đã tạo chứng từ nháp ${v.number}. Gửi duyệt, ghi sổ ở màn hình Chứng từ, rồi bấm Xem đối chiếu và Khớp.`, links: [voucherLink(v.id, v.number)] })
                       })}>Tạo nháp</button>
                       <button onClick={() => setDraft(null)}>Hủy</button></div>}</>}</td></tr>))}
               </tbody>
-            </table>
+            </table></div>
           </div>
           <div className="panel">
             <strong>Bút toán chỉ có trên sổ ({report.bookOnly.length})</strong>
             <table className="grid">
-              <thead><tr><th>Ngày</th><th>Số CT</th><th>Diễn giải</th><th className="num">Số tiền</th></tr></thead>
-              <tbody>{report.bookOnly.map(b => <tr key={b.journalLineId}><td>{formatDate(b.postingDate)}</td><td>{b.voucherNumber}</td><td>{b.description}</td><td className="num">{formatMoney(b.signedAmount)}</td></tr>)}</tbody>
+              <thead><tr><th>Chọn</th><th>Ngày</th><th>Số CT</th><th>Diễn giải</th><th className="num">Số tiền ({unit})</th></tr></thead>
+              <tbody>{report.bookOnly.map(b => <tr key={b.journalLineId}><td><input type="checkbox" aria-label={`Chọn bút toán ${b.voucherNumber} ${formatMoney(b.signedAmount)}`} checked={chosen.book.includes(b.journalLineId)} onChange={e => toggle('book', b.journalLineId, e.target.checked)} /></td><td>{formatDate(b.postingDate)}</td><td>{b.voucherNumber}</td><td>{b.description}</td><td className="num">{formatMoney(b.signedAmount)}</td></tr>)}</tbody>
             </table>
           </div>
+          {(chosen.statement.length > 0 || chosen.book.length > 0) && <div className="panel toolbar" role="group" aria-label="Ghép nhiều dòng">
+            <span>Sao kê: {chosen.statement.length} dòng, <strong>{formatMoney(picked.statement)}</strong> · Sổ: {chosen.book.length} bút toán, <strong>{formatMoney(picked.book)}</strong> · Lệch <strong>{formatMoney(picked.gap)}</strong> {unit}</span>
+            <button className="primary" disabled={busy || !ready || !picked.ok} onClick={() => run(async () => { await post('/bank-reconciliation/confirm', { statementLineIds: chosen.statement, journalLineIds: chosen.book }); await load() })}>Ghép các dòng đã chọn</button>
+            <button onClick={() => setChosen({ statement: [], book: [] })}>Bỏ chọn</button>
+            {!picked.ok && <span className="muted">{picked.why}</span>}
+          </div>}
           <div className="panel">
             <strong>Đã đối chiếu của tài khoản, mọi ngày ({matches.length})</strong> <span className="muted">danh sách này không giới hạn theo “Đến ngày”; các số dư và hai bảng trên tính đến {formatDate(asOf)}</span>
             <div className="scroll"><table className="grid">
-              <thead><tr><th>Ngày</th><th>Mã GD</th><th>Số CT</th><th className="num">Số tiền</th><th>Cách khớp</th><th /></tr></thead>
+              <thead><tr><th>Ngày</th><th>Mã GD</th><th>Số CT</th><th className="num">Số tiền ({unit})</th><th>Cách khớp</th><th /></tr></thead>
               <tbody>{matches.map(m => (
-                <tr key={m.id}><td>{formatDate(m.transactionDate)}</td><td>{refText(m.bankReference)}</td><td>{m.voucherNumber}</td><td className="num">{formatMoney(m.amount)}</td>
-                  <td>{m.origin === 'Auto' ? `Tự động (điểm ${m.score})` : 'Thủ công'}</td>
-                  <td><button className="danger" disabled={busy || !ready} onClick={async () => { const reason = await askText('Lý do hủy đối chiếu:'); if (reason) run(async () => { await post(`/bank-reconciliation/${m.id}/unmatch`, { reason }); await load() }) }}>Hủy khớp</button></td></tr>))}
+                <tr key={m.id}><td>{m.statement.map(s => <div key={s.id}>{formatDate(s.date)}</div>)}</td><td>{m.statement.map(s => <div key={s.id}>{refText(s.reference)}</div>)}</td><td>{m.book.map(b => <div key={b.id}>{b.number}{m.book.length > 1 && ` (${formatMoney(b.amount)})`}</div>)}</td>
+                  <td className="num">{m.statement.map(s => <div key={s.id}>{formatMoney(s.amount)}</div>)}</td>
+                  <td>{m.origin === 'Auto' ? `Tự động (điểm ${m.score})` : m.grouped ? `Ghép ${m.statement.length} dòng sao kê với ${m.book.length} bút toán` : 'Thủ công'}</td>
+                  <td><button className="danger" disabled={busy || !ready} onClick={async () => { const reason = await askText(m.grouped ? 'Lý do hủy cả nhóm đối chiếu:' : 'Lý do hủy đối chiếu:'); if (reason) run(async () => { await post(`/bank-reconciliation/${m.id}/unmatch`, { reason }); await load() }) }}>{m.grouped ? 'Hủy cả nhóm' : 'Hủy khớp'}</button></td></tr>))}
               </tbody>
             </table></div>
           </div>

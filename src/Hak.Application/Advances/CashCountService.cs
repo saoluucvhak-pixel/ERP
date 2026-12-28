@@ -13,17 +13,17 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Application.Advances;
 
 public sealed record CashCountLineInput(decimal Denomination, int Quantity);
-public sealed record CashCountInput(Guid CashAccountId, DateOnly CountDate, IReadOnlyList<CashCountLineInput> Lines, string? Note = null, string? Participants = null);
+public sealed record CashCountInput(Guid CashAccountId, DateOnly CountDate, IReadOnlyList<CashCountLineInput> Lines, string? Note = null, string? Participants = null, string? Currency = null);
 
 public sealed record CashCountRow(Guid Id, string Number, Guid CashAccountId, string CashAccountCode, DateOnly CountDate, CashCountStatus Status, decimal CountedTotal,
-    decimal? BookBalance, decimal? Difference, string? AdjustmentVoucherNumber, bool AdjustmentPending, string? Note);
+    decimal? BookBalance, decimal? Difference, string? AdjustmentVoucherNumber, bool AdjustmentPending, string? Note, string? Currency = null, decimal? BookValue = null);
 public sealed record CashCountLineView(decimal Denomination, int Quantity, decimal Amount);
 public sealed record CashCountView(CashCountRow Row, string? Participants, string? CancelReason, IReadOnlyList<CashCountLineView> Lines, string? CreatedByName, string? ConfirmedByName);
 
 /// <summary>
 /// Kiểm kê quỹ tiền mặt: thủ quỹ đếm theo mệnh giá (Nháp), người khác xác nhận — lúc đó số dư sổ quỹ tại ngày kiểm kê được chốt và tính chênh lệch
 /// (thừa +, thiếu −). Xử lý chênh lệch bằng chứng từ nháp: thiếu → Nợ TK chờ xử lý thiếu (vai trò CASH_SHORTAGE) / Có quỹ; thừa → Nợ quỹ / Có TK chờ xử lý thừa
-/// (CASH_SURPLUS). Cuối cùng là việc ghi sổ chứng từ đó theo luồng duyệt thông thường. Biên bản in ở màn hình (mẫu 08a-TT).
+/// (CASH_SURPLUS). Quỹ ngoại tệ đếm và so theo nguyên tệ: thiếu ghi giảm theo tỷ giá bình quân của quỹ, thừa theo tỷ giá người lập nhập. Cuối cùng là việc ghi sổ chứng từ đó theo luồng duyệt thông thường. Biên bản in ở màn hình (mẫu 08a-TT).
 /// </summary>
 public sealed class CashCountService(HakDbContext db, AccountingEngine engine, LedgerQueryService ledger, AuditService audit, IClock clock)
 {
@@ -45,13 +45,13 @@ public sealed class CashCountService(HakDbContext db, AccountingEngine engine, L
             var c = new CashCount
             {
                 Id = Ids.New(), CompanyId = ctx.CompanyId, CashAccountId = acc.Id, CountDate = input.CountDate, Note = input.Note, Participants = input.Participants,
-                CreatedBy = ctx.UserId, CreatedAt = clock.UtcNow, CountedTotal = input.Lines.Sum(l => l.Denomination * l.Quantity),
+                Currency = await Fx.FxPaymentService.ForeignCodeAsync(db, ctx.CompanyId, input.Currency), CreatedBy = ctx.UserId, CreatedAt = clock.UtcNow, CountedTotal = input.Lines.Sum(l => l.Denomination * l.Quantity),
             };
             c.Number = await NextNumberAsync(ctx.CompanyId, input.CountDate);
             foreach (var l in input.Lines.Where(l => l.Quantity > 0))
                 c.Lines.Add(new CashCountLine { Id = Ids.New(), CashCountId = c.Id, Denomination = l.Denomination, Quantity = l.Quantity });
             db.CashCounts.Add(c);
-            await audit.AppendAsync(ctx.CompanyId, ctx, "cash_count.create", "cash_count", c.Id.ToString(), new { c.Number, acc = acc.Code, c.CountDate, c.CountedTotal });
+            await audit.AppendAsync(ctx.CompanyId, ctx, "cash_count.create", "cash_count", c.Id.ToString(), new { c.Number, acc = acc.Code, c.CountDate, c.Currency, c.CountedTotal });
             await db.SaveChangesAsync();
             return c;
         });
@@ -67,7 +67,11 @@ public sealed class CashCountService(HakDbContext db, AccountingEngine engine, L
             if (c.Status != CashCountStatus.Draft) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Biên bản {c.Number} không ở trạng thái nháp.");
             var company = await db.Companies.AsNoTracking().FirstAsync(x => x.Id == ctx.CompanyId);
             if (company.RequireDistinctApprover && c.CreatedBy == ctx.UserId) throw new DomainException(ErrorCodes.SodViolation, "Người xác nhận biên bản kiểm kê phải khác người đếm quỹ.");
-            c.BookBalance = await ledger.AccountBalanceAsync(ctx, c.CashAccountId, c.CountDate);
+            // Quỹ giữ nhiều loại tiền: mỗi biên bản chỉ so với phần sổ của đúng loại tiền đã đếm.
+            if (c.Currency is { } code) (c.BookBalance, c.BookValue) = await Fx.FxPaymentService.CashBalanceAsync(db, c.CashAccountId, code, c.CountDate);
+            else c.BookBalance = await ledger.AccountBalanceAsync(ctx, c.CashAccountId, c.CountDate)
+                - (await db.JournalLines.Where(l => l.CompanyId == ctx.CompanyId && l.AccountId == c.CashAccountId && l.ForeignCurrency != null && l.PostingDate <= c.CountDate)
+                    .GroupBy(l => l.Side).Select(g => new { g.Key, T = g.Sum(x => x.Amount) }).ToListAsync()).Sum(x => (int)x.Key * x.T);
             c.Difference = c.CountedTotal - c.BookBalance;
             c.Status = CashCountStatus.Confirmed; c.ConfirmedBy = ctx.UserId; c.ConfirmedAt = clock.UtcNow;
             await audit.AppendAsync(ctx.CompanyId, ctx, "cash_count.confirm", "cash_count", c.Id.ToString(), new { c.Number, c.CountedTotal, c.BookBalance, c.Difference });
@@ -76,7 +80,7 @@ public sealed class CashCountService(HakDbContext db, AccountingEngine engine, L
         });
     }
 
-    public async Task<Voucher> CreateAdjustmentVoucherAsync(SessionContext ctx, Guid id, DateOnly date)
+    public async Task<Voucher> CreateAdjustmentVoucherAsync(SessionContext ctx, Guid id, DateOnly date, decimal? exchangeRate = null)
     {
         ctx.Require(Permissions.CashDocument); ctx.Require(Permissions.VoucherCreate);
         return await db.InTransactionAsync(async () =>
@@ -90,10 +94,14 @@ public sealed class CashCountService(HakDbContext db, AccountingEngine engine, L
             var role = shortage ? ShortageRole : SurplusRole;
             var map = await db.AccountRoleMappings.AsNoTracking().FirstOrDefaultAsync(m => m.CompanyId == ctx.CompanyId && m.RoleCode == role)
                       ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, $"Chưa ánh xạ vai trò tài khoản {role} ({(shortage ? "chờ xử lý tài sản thiếu" : "chờ xử lý tài sản thừa")}).");
-            var amount = Math.Abs(c.Difference.Value);
+            var counted = Math.Abs(c.Difference.Value);
+            var (amount, rate) = c.Currency is null ? (counted, (decimal?)null)
+                : shortage ? await Fx.FxPaymentService.IssueValueAsync(db, ctx.CompanyId, c.CashAccountId, c.Currency, counted, date)
+                : (await Fx.FxPaymentService.ConvertAsync(db, ctx.CompanyId, c.Currency, counted, exchangeRate, "Quỹ thừa"), exchangeRate);
+            VoucherLineInput Cash(Side side, string text) => new(c.CashAccountId, side, amount, null, c.Currency, c.Currency is null ? null : counted, rate, text);
             var lines = shortage
-                ? new[] { new VoucherLineInput(map.AccountId, Side.Debit, amount, Description: $"Quỹ thiếu theo biên bản {c.Number}"), new VoucherLineInput(c.CashAccountId, Side.Credit, amount, Description: $"Quỹ thiếu {c.Number}") }
-                : new[] { new VoucherLineInput(c.CashAccountId, Side.Debit, amount, Description: $"Quỹ thừa {c.Number}"), new VoucherLineInput(map.AccountId, Side.Credit, amount, Description: $"Quỹ thừa theo biên bản {c.Number}") };
+                ? new[] { new VoucherLineInput(map.AccountId, Side.Debit, amount, Description: $"Quỹ thiếu theo biên bản {c.Number}"), Cash(Side.Credit, $"Quỹ thiếu {c.Number}") }
+                : new[] { Cash(Side.Debit, $"Quỹ thừa {c.Number}"), new VoucherLineInput(map.AccountId, Side.Credit, amount, Description: $"Quỹ thừa theo biên bản {c.Number}") };
             var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, $"Xử lý chênh lệch kiểm kê quỹ {c.Number} ngày {c.CountDate.Vn()} ({(shortage ? "thiếu" : "thừa")})", lines,
                 SourceSystem: Source, SourceId: await SourceKeys.NextAsync(db, ctx.CompanyId, Source, c.Id.ToString())));
             c.AdjustmentVoucherId = v.Id;
@@ -147,7 +155,7 @@ public sealed class CashCountService(HakDbContext db, AccountingEngine engine, L
         return list.Select(c =>
         {
             var v = c.AdjustmentVoucherId is { } id && vouchers.TryGetValue(id, out var x) && x.Status is not (VoucherStatus.Cancelled or VoucherStatus.Reversed) ? x : null;
-            return new CashCountRow(c.Id, c.Number, c.CashAccountId, accs[c.CashAccountId], c.CountDate, c.Status, c.CountedTotal, c.BookBalance, c.Difference, v?.Number, v is { Status: not VoucherStatus.Posted }, c.Note);
+            return new CashCountRow(c.Id, c.Number, c.CashAccountId, accs[c.CashAccountId], c.CountDate, c.Status, c.CountedTotal, c.BookBalance, c.Difference, v?.Number, v is { Status: not VoucherStatus.Posted }, c.Note, c.Currency, c.BookValue);
         }).ToList();
     }
 

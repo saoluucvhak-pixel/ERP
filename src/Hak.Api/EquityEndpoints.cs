@@ -27,6 +27,7 @@ public static class EquityEndpoints
         eq.MapPut("/shareholders/{id:guid}", async (HttpContext http, Guid id, ShareholderUpdateRequest r, EquityService s) => { await s.UpdateShareholderAsync(await http.SessionAsync(), id, r.CommittedCapital, r.IsIndividual, r.IsActive, r.Note); return Results.NoContent(); });
         eq.MapGet("/movements", async (HttpContext http, DateOnly? from, DateOnly? to, EquityService s) => Results.Ok(await s.MovementsAsync(await http.SessionAsync(), from, to)));
         eq.MapPost("/movements", async (HttpContext http, CapitalInput i, EquityService s) => { var v = await s.RecordMovementAsync(await http.SessionAsync(), i); return Results.Ok(new { v.Id, v.Number }); });
+        eq.MapGet("/movements/sources", async (HttpContext http, Hak.Domain.Equity.CapitalMovementKind kind, EquityService s) => Results.Ok(await s.SourceVouchersAsync(await http.SessionAsync(), kind)));
         eq.MapGet("/dividends", async (HttpContext http, EquityService s) => Results.Ok(await s.DividendsAsync(await http.SessionAsync())));
         eq.MapPost("/dividends", async (HttpContext http, DividendInput i, EquityService s) => Results.Ok(new { (await s.CreateDividendAsync(await http.SessionAsync(), i)).Id }));
         eq.MapGet("/dividends/{id:guid}", async (HttpContext http, Guid id, EquityService s) => Results.Ok(await s.DividendAsync(await http.SessionAsync(), id)));

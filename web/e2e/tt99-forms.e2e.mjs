@@ -65,15 +65,20 @@ test('01-VT, 02-VT, 05-VT, 07-VT: phiếu nhập, xuất, kiểm kê kho và b�
   await goScreen(page, 'vouchers'); await goScreen(page, 'stock', undefined, { open: { type: 'stockDocument', id: x.id } }); await visible(page, `text=${x.number}`)
   has(await print(page, page, 'In phiếu', '02-VT', 'PHIẾU XUẤT KHO'), 'Nợ: EXP', 'Có: RAW', 'Thực xuất', 'Người nhận hàng')
 
-  await page.getByRole('button', { name: 'Kiểm kê', exact: true }).click()
+  await page.getByRole('button', { name: 'Kiểm kê', exact: true }).click(); await page.getByRole('button', { name: 'Lập biên bản kiểm kê' }).click()
   await labelled(page, 'Kho').locator('select').selectOption(await warehouse('K-AVG')); await page.getByRole('button', { name: 'Lấy tồn sổ sách' }).click()
   const box = page.getByLabel('Thực tế GOKEO'); await box.waitFor()
   const book = (await api('GET', `/stock/quantities?asOf=${today}&warehouseId=${await warehouse('K-AVG')}`)).find(r => r.itemCode === 'GOKEO').closingQty
   await box.fill(String(Number(book)).replace('.', ',')); await box.blur()
   await box.fill(String(Number(book) - 1).replace('.', ',')); await box.blur()
   const value = (await api('GET', `/reports/inventory-summary?from=${today}&to=${today}`)).find(r => r.warehouseCode === 'K-AVG' && r.itemCode === 'GOKEO').closingValue
+  await page.getByLabel('Kém phẩm chất GOKEO').fill('1'); await page.getByLabel('Thành viên 1').fill('Nguyễn Văn A')
+  await page.getByRole('button', { name: 'Lưu biên bản' }).click(); await visible(page, 'text=Đã lưu biên bản')
+  await page.getByRole('table', { name: 'Biên bản kiểm kê kho' }).locator('tbody tr').first().getByRole('button', { name: 'Xem / In' }).click()
   const c = await print(page, page, 'In biên bản', '05-VT', 'BIÊN BẢN TỔNG HỢP KIỂM KÊ'); has(c, Number(value).toLocaleString('vi-VN'), 'Phẩm chất'); assert.ok(c.sizes.every(([w, h]) => w > h), 'bảng 16 cột in ngang')
   has(c, Math.round(Number(value) / Number(book)).toLocaleString('vi-VN'))   // thiếu 1 đơn vị: giá trị thiếu theo giá sổ
+  has(c, 'Nguyễn Văn A', 'BẢN NHÁP')
+  await page.locator('.modal').getByRole('button', { name: 'Đóng', exact: true }).last().click()
   await page.getByRole('button', { name: 'Nhập – xuất – tồn', exact: true }).click()
   const m = (await api('GET', `/voucher-forms/materials?month=${today.slice(0, 8)}01`)), exp = m.rows.find(r => r.code === 'EXP')
   has(await print(page, page, 'In bảng phân bổ vật liệu, dụng cụ', '07-VT', 'BẢNG PHÂN BỔ NGUYÊN LIỆU, VẬT LIỆU'), 'Tài khoản RAW', 'TK EXP', Number(Object.values(exp.amounts)[0]).toLocaleString('vi-VN'))

@@ -8,7 +8,8 @@ import { AccountSelect, ErrorBox, ExportButton, Modal, ModalClose, PartnerSelect
 import { useAction, useCatalog } from './hooks'
 import { type Info, voucherLink } from './done'
 import { focusRowProps, useOpenTarget, intentTab, wantsNew } from './opentarget'
-import { addMoney, formatDate, formatMoney, parseMoney, parseWholeNumber, shareOf, today } from './money'
+import { addMoney, formatDate, formatMoney, mulMoney, parseMoney, parseRate, parseWholeNumber, shareOf, today } from './money'
+import { CurrencySelect } from './CurrencySelect'
 import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { matchesQuery } from './filter'
@@ -52,7 +53,7 @@ const blankRequest = (): Request => ({ employeeId: '', department: '', purpose: 
 const blankLine = (): SettleLine => ({ kind: 'Expense', accountId: '', amount: '', description: '', documentNo: '', documentDate: '', partnerId: '', settleLineId: '', invoice: false, sellerName: '', sellerTaxCode: '', series: '', vatRate: '', vatAmount: '', vatAccountId: '' })
 /** Số ảnh, PDF đính kèm của các khoản tạm ứng và các đợt quyết toán, theo mã. */
 const fileCounts = async () => Object.assign({}, ...await Promise.all(['advance', 'advance_settlement'].map(t => get<Record<string, number>>(`/attachments/${t}/counts`)))) as Record<string, number>
-const blankCount = () => ({ cash: '', date: today(), qty: {}, note: '', people: '' })
+const blankCount = () => ({ cash: '', date: today(), currency: '', other: '', qty: {}, note: '', people: '' })
 const lineTotal = (l: SettleLine) => addMoney([parseMoney(l.amount) ?? '0', l.kind === 'Expense' && l.invoice ? parseMoney(l.vatAmount) ?? '0' : '0'])
 
 /** Khoản tạm ứng khác của cùng nhân viên còn giữ tiền: cảnh báo trong hộp đề nghị và hộp duyệt. */
@@ -356,11 +357,18 @@ function AdvanceDetail({ view, files, onFiles, onClose }: { view: View; files: R
 
 // ====================================================================== kiểm kê quỹ
 
-interface CRow { id: string; number: string; cashAccountId: string; cashAccountCode: string; countDate: string; status: 'Draft' | 'Confirmed' | 'Cancelled'; countedTotal: string; bookBalance: string | null; difference: string | null; adjustmentVoucherNumber: string | null; adjustmentPending: boolean; note: string | null }
+interface CRow { id: string; number: string; cashAccountId: string; cashAccountCode: string; countDate: string; status: 'Draft' | 'Confirmed' | 'Cancelled'; countedTotal: string; currency: string | null; bookValue: string | null; bookBalance: string | null; difference: string | null; adjustmentVoucherNumber: string | null; adjustmentPending: boolean; note: string | null }
 interface CView { row: CRow; participants: string | null; cancelReason: string | null; lines: { denomination: string; quantity: number; amount: string }[]; createdByName: string | null; confirmedByName: string | null }
 const DENOMS = ['500000', '200000', '100000', '50000', '20000', '10000', '5000', '2000', '1000', '500']
+/** Mệnh giá tiền giấy đang lưu hành của từng loại ngoại tệ; loại khác nhập thêm mệnh giá ở dòng trống. */
+const FOREIGN_DENOMS: Record<string, string[]> = { USD: ['100', '50', '20', '10', '5', '2', '1'], EUR: ['500', '200', '100', '50', '20', '10', '5'], CNY: ['100', '50', '20', '10', '5', '1'], JPY: ['10000', '5000', '2000', '1000'] }
+const denomsOf = (currency: string) => (currency ? FOREIGN_DENOMS[currency] ?? [] : DENOMS)
 const CSTATUS_VI = { Draft: 'Nháp (chờ xác nhận)', Confirmed: 'Đã xác nhận', Cancelled: 'Đã hủy' } as const
-const mul = (denom: string, qty: string) => String(BigInt(denom) * BigInt(parseWholeNumber(qty) ?? 0))
+const mul = (denom: string, qty: string) => mulMoney([denom, String(parseWholeNumber(qty) ?? 0)], 4) ?? '0'
+
+/** Tiền thừa bằng ngoại tệ chưa có giá trị trên sổ nên phải nhập tỷ giá; tiền thiếu dùng tỷ giá bình quân của quỹ. */
+const needRate = (r: CRow) => !!r.currency && !!r.difference && !r.difference.startsWith('-')
+const adjustRate = (text: string, currency: string) => { const r = parseRate(text); if (!r || r === '0') throw new Error(`Nhập tỷ giá ghi sổ của ${currency}.`); return r }
 
 /** Kiểm kê quỹ tiền mặt: đếm theo mệnh giá, xác nhận (người khác) chốt số dư sổ quỹ và chênh lệch, lập chứng từ xử lý chênh lệch, in biên bản. */
 export function CashCountView() {
@@ -368,9 +376,9 @@ export function CashCountView() {
   const cash = accounts.filter(a => a.cashKind === 'Cash')
   const [rows, setRows] = useState<CRow[]>([])
   const [f, pf, cf] = useFilterState('cashcount')
-  const [form, setForm] = useState<{ cash: string; date: string; qty: Record<string, string>; note: string; people: string } | null>(() => (wantsNew() ? blankCount() : null))
+  const [form, setForm] = useState<{ cash: string; date: string; currency: string; other: string; qty: Record<string, string>; note: string; people: string } | null>(() => (wantsNew() ? blankCount() : null))
   const [view, setView] = useState<CView | null>(null)
-  const [adjust, setAdjust] = useState<{ row: CRow; date: string } | null>(null)
+  const [adjust, setAdjust] = useState<{ row: CRow; date: string; rate: string } | null>(null)
   const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
   const dirty = useOpenGuard(form, form ? 'new' : null)
@@ -378,16 +386,19 @@ export function CashCountView() {
   useEffect(() => { load() }, [load])
   const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); await load(); setView(null) })
   const shown = rows.filter(r => (!f.chip || (f.chip === 'diff' ? !!r.difference && r.difference !== '0' : r.status === f.chip)) && matchesQuery(`${r.number} ${r.cashAccountCode} ${r.note ?? ''}`, null, f.q))
-  const total = form ? addMoney(DENOMS.map(d => mul(d, form.qty[d] ?? ''))) : '0'
+  // Mệnh giá không có trong danh sách (tiền xu, mệnh giá cũ): một dòng tự nhập.
+  const odd = form ? parseMoney(form.other) : null, denoms = form ? [...denomsOf(form.currency), ...(odd && odd !== '0' && !denomsOf(form.currency).includes(odd) ? [odd] : [])] : []
+  const total = form ? addMoney(denoms.map(d => mul(d, form.qty[d] ?? ''))) : '0'
   const save = () => run(async () => {
     if (!form) return
     const c = form.cash || cash[0]?.id
     if (!c) { setError(new Error('Chọn tài khoản quỹ.')); return }
-    const wrong = DENOMS.find(d => form.qty[d]?.trim() && parseWholeNumber(form.qty[d]) == null)
+    if (form.other.trim() && !odd) { setError(new Error('Mệnh giá khác không hợp lệ.')); return }
+    const wrong = denoms.find(d => form.qty[d]?.trim() && parseWholeNumber(form.qty[d]) == null)
     if (wrong) { setError(new Error(`Số tờ mệnh giá ${formatMoney(wrong)} phải là số nguyên (chỉ gồm chữ số).`)); return }
-    const lines = DENOMS.map(d => ({ denomination: d, quantity: parseWholeNumber(form.qty[d] ?? '') ?? 0 })).filter(l => l.quantity > 0)
+    const lines = denoms.map(d => ({ denomination: d, quantity: parseWholeNumber(form.qty[d] ?? '') ?? 0 })).filter(l => l.quantity > 0)
     if (lines.length === 0) { setError(new Error('Nhập số tờ ít nhất một mệnh giá.')); return }
-    await post('/cash-counts', { cashAccountId: c, countDate: form.date, lines, note: form.note || null, participants: form.people || null })
+    await post('/cash-counts', { cashAccountId: c, countDate: form.date, currency: form.currency || null, lines, note: form.note || null, participants: form.people || null })
     setForm(null); setInfo(`Đã lập biên bản kiểm kê quỹ (nháp) — ${who()} xác nhận để chốt số dư sổ quỹ.`); await load()
   })
 
@@ -403,13 +414,13 @@ export function CashCountView() {
           { key: 'diff', label: 'Có chênh lệch', count: rows.filter(r => r.difference && r.difference !== '0').length }]} />
       <div className="scroll"><table className="grid">
         <thead><tr><th>Số</th><th>Ngày</th><th>Quỹ</th><th className="num">Kiểm đếm</th><th className="num">Sổ quỹ</th><th className="num">Chênh lệch</th><th>Trạng thái</th><th /></tr></thead>
-        <tbody>{shown.map(r => <tr key={r.id}><td>{r.number}</td><td>{formatDate(r.countDate)}</td><td>{r.cashAccountCode}</td><td className="num">{formatMoney(r.countedTotal)}</td>
+        <tbody>{shown.map(r => <tr key={r.id}><td>{r.number}</td><td>{formatDate(r.countDate)}</td><td>{r.cashAccountCode}</td><td className="num">{formatMoney(r.countedTotal)}{r.currency && ` ${r.currency}`}</td>
           <td className="num">{r.bookBalance == null ? '' : formatMoney(r.bookBalance)}</td>
           <td className="num" style={{ color: r.difference && r.difference !== '0' ? 'var(--danger, #c0392b)' : undefined }}>{r.difference == null ? '' : r.difference === '0' ? 'Khớp' : `${r.difference.startsWith('-') ? 'Thiếu ' : 'Thừa '}${formatMoney(r.difference.replace('-', ''))}`}</td>
           <td>{CSTATUS_VI[r.status]}{r.adjustmentVoucherNumber ? ` · xử lý ${r.adjustmentVoucherNumber}${r.adjustmentPending ? ' (chờ ghi sổ)' : ''}` : ''}</td>
           <td style={{ whiteSpace: 'nowrap' }}>
             {r.status === 'Draft' && <button className="primary" disabled={busy} onClick={() => act('Đã xác nhận biên bản; số dư sổ quỹ đã chốt.', () => post(`/cash-counts/${r.id}/confirm`))}>Xác nhận</button>}
-            {r.status === 'Confirmed' && r.difference && r.difference !== '0' && !r.adjustmentVoucherNumber && <button disabled={busy} onClick={() => setAdjust({ row: r, date: r.countDate })}>Xử lý chênh lệch</button>}
+            {r.status === 'Confirmed' && r.difference && r.difference !== '0' && !r.adjustmentVoucherNumber && <button disabled={busy} onClick={() => setAdjust({ row: r, date: r.countDate, rate: '' })}>Xử lý chênh lệch</button>}
             {r.status !== 'Cancelled' && !r.adjustmentVoucherNumber && <button disabled={busy} onClick={async () => { const n = await askText('Lý do hủy biên bản:'); if (n?.trim()) act('Đã hủy biên bản.', () => post(`/cash-counts/${r.id}/cancel`, { reason: n.trim() })) }}>Hủy</button>}
             <button onClick={() => run(async () => setView(await get<CView>(`/cash-counts/${r.id}`)))}>Xem / In</button></td></tr>)}
           {shown.length === 0 && <tr><td colSpan={8} className="muted">Chưa có biên bản kiểm kê quỹ trong khoảng ngày.</td></tr>}</tbody>
@@ -418,23 +429,26 @@ export function CashCountView() {
       {form && <Modal title="Biên bản kiểm kê quỹ" onClose={() => setForm(null)} busy={busy} dirty={dirty}
         footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy} onClick={save}>Lưu biên bản</button></>}>
         <div className="form-row"><label>Quỹ<AccountSelect accounts={cash} value={form.cash || cash[0]?.id || ''} onChange={id => setForm({ ...form, cash: id })} /></label>
+          <label>Loại tiền<CurrencySelect value={form.currency} onChange={currency => setForm({ ...form, currency, qty: {}, other: '' })} /></label>
           <label>Ngày kiểm kê<input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label></div>
         <table className="grid"><thead><tr><th className="num">Mệnh giá</th><th className="num">Số tờ</th><th className="num">Thành tiền</th></tr></thead>
-          <tbody>{DENOMS.map(d => <tr key={d}><td className="num">{formatMoney(d)}</td>
+          <tbody>{denoms.map(d => <tr key={d}><td className="num">{formatMoney(d)}</td>
             <td className="num"><input className="num" aria-label={`Số tờ ${formatMoney(d)}`} inputMode="numeric" size={6} value={form.qty[d] ?? ''} onChange={e => setForm({ ...form, qty: { ...form.qty, [d]: e.target.value } })} /></td>
             <td className="num">{formatMoney(mul(d, form.qty[d] ?? ''))}</td></tr>)}</tbody>
-          <tfoot><tr><td colSpan={2}><b>Tổng kiểm đếm</b></td><td className="num"><b>{formatMoney(total)}</b></td></tr></tfoot></table>
+          <tfoot><tr><td colSpan={2}><b>Tổng kiểm đếm{form.currency && ` (${form.currency})`}</b></td><td className="num"><b>{formatMoney(total)}</b></td></tr></tfoot></table>
+        <label>Mệnh giá khác<MoneyInput size={10} value={form.other} onChange={e => setForm({ ...form, other: e.target.value })} /></label>
         <label style={{ display: 'block' }}>Thành phần kiểm kê<input style={{ width: '100%' }} value={form.people} placeholder="Thủ quỹ, kế toán trưởng, …" onChange={e => setForm({ ...form, people: e.target.value })} /></label>
         <label style={{ display: 'block' }}>Ghi chú<input style={{ width: '100%' }} value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
       </Modal>}
 
       {adjust && <Modal title={`Xử lý chênh lệch ${adjust.row.number}`} onClose={() => setAdjust(null)} busy={busy}
         footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy} onClick={() => run(async () => {
-          const v = await post<{ id: string; number: string }>(`/cash-counts/${adjust.row.id}/adjust`, { date: adjust.date })
+          const v = await post<{ id: string; number: string }>(`/cash-counts/${adjust.row.id}/adjust`, { date: adjust.date, exchangeRate: needRate(adjust.row) ? adjustRate(adjust.rate, adjust.row.currency!) : null })
           setAdjust(null); setInfo({ text: `Đã lập chứng từ xử lý chênh lệch ${v.number} (nháp) — duyệt và ghi sổ ở màn Chứng từ.`, links: [voucherLink(v.id, v.number)] }); await load()
         })}>Lập chứng từ</button></>}>
-        <p>Chênh lệch: <b>{adjust.row.difference?.startsWith('-') ? 'thiếu' : 'thừa'} {formatMoney((adjust.row.difference ?? '0').replace('-', ''))}</b>. Hạch toán qua vai trò tài khoản CASH_SHORTAGE (thiếu) / CASH_SURPLUS (thừa) — cần ánh xạ ở Thiết lập › Vai trò tài khoản.</p>
+        <p>Chênh lệch: <b>{adjust.row.difference?.startsWith('-') ? 'thiếu' : 'thừa'} {formatMoney((adjust.row.difference ?? '0').replace('-', ''))}{adjust.row.currency && ` ${adjust.row.currency}`}</b>. {adjust.row.currency && (needRate(adjust.row) ? 'Tiền thừa ghi theo tỷ giá nhập dưới đây. ' : 'Tiền thiếu ghi giảm theo tỷ giá bình quân gia quyền của quỹ. ')}Hạch toán qua vai trò tài khoản CASH_SHORTAGE (thiếu) / CASH_SURPLUS (thừa) — cần ánh xạ ở Thiết lập › Vai trò tài khoản.</p>
         <label>Ngày hạch toán<input type="date" value={adjust.date} onChange={e => setAdjust({ ...adjust, date: e.target.value })} /></label>
+        {needRate(adjust.row) && <label>Tỷ giá ghi sổ ({adjust.row.currency})<QtyInput className="num" size={10} value={adjust.rate} onChange={e => setAdjust({ ...adjust, rate: e.target.value })} /></label>}
       </Modal>}
 
       {view && <CashCountDetail view={view} onClose={() => setView(null)} />}
@@ -446,12 +460,12 @@ function CashCountDetail({ view, onClose }: { view: CView; onClose: () => void }
   const r = view.row
   const diff = r.difference
   return (
-    <Modal title={`Biên bản ${r.number}`} onClose={onClose} footer={<><FormButtons printLabel="In biên bản" label={`Bảng kiểm kê quỹ ${r.number}`} fileName={r.number} load={async () => { const data = await loadFormPrint('08a-TT', r.countDate); return { data, form: cashCountForm(view, data, r.status === 'Confirmed' ? undefined : CSTATUS_VI[r.status].toUpperCase()) } }} /><button onClick={onClose}>Đóng</button></>}>
-      <p>Quỹ <b>{r.cashAccountCode}</b> ngày {formatDate(r.countDate)} · {CSTATUS_VI[r.status]}{view.cancelReason ? ` · Lý do hủy: ${view.cancelReason}` : ''}</p>
+    <Modal title={`Biên bản ${r.number}`} onClose={onClose} footer={<><FormButtons printLabel="In biên bản" label={`Bảng kiểm kê quỹ ${r.number}`} fileName={r.number} load={async () => { const data = await loadFormPrint(r.currency ? '08b-TT' : '08a-TT', r.countDate); return { data, form: cashCountForm(view, data, r.status === 'Confirmed' ? undefined : CSTATUS_VI[r.status].toUpperCase()) } }} /><button onClick={onClose}>Đóng</button></>}>
+      <p>Quỹ <b>{r.cashAccountCode}</b>{r.currency && ` (${r.currency})`} ngày {formatDate(r.countDate)} · {CSTATUS_VI[r.status]}{view.cancelReason ? ` · Lý do hủy: ${view.cancelReason}` : ''}</p>
       <table className="grid"><thead><tr><th className="num">Mệnh giá</th><th className="num">Số tờ</th><th className="num">Thành tiền</th></tr></thead>
         <tbody>{view.lines.map(l => <tr key={l.denomination}><td className="num">{formatMoney(l.denomination)}</td><td className="num">{l.quantity}</td><td className="num">{formatMoney(l.amount)}</td></tr>)}</tbody>
         <tfoot><tr><td colSpan={2}><b>Tổng kiểm đếm</b></td><td className="num"><b>{formatMoney(r.countedTotal)}</b></td></tr></tfoot></table>
-      {r.bookBalance != null && <p>Số dư sổ quỹ: <b>{formatMoney(r.bookBalance)}</b> · Chênh lệch: <b>{diff === '0' ? 'khớp' : `${diff?.startsWith('-') ? 'thiếu' : 'thừa'} ${formatMoney((diff ?? '0').replace('-', ''))}`}</b></p>}
+      {r.bookBalance != null && <p>Số dư sổ quỹ: <b>{formatMoney(r.bookBalance)}{r.currency && ` ${r.currency}`}</b>{r.currency && r.bookValue != null && ` (giá trị ghi sổ ${formatMoney(r.bookValue)} VND)`} · Chênh lệch: <b>{diff === '0' ? 'khớp' : `${diff?.startsWith('-') ? 'thiếu' : 'thừa'} ${formatMoney((diff ?? '0').replace('-', ''))}`}</b></p>}
     </Modal>
   )
 }
