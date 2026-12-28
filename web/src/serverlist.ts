@@ -45,7 +45,7 @@ export function useServerList<T extends { id: string }>({ id, init, allDates, ex
   }))
   const rows = pinned && !list.some(x => x.id === pinned.id) ? [pinned, ...list] : list
   const { hasMore, changed } = pageState(value)
-  return { f, patch, clear, where, list, rows, pinned, pin, total, loaded: value !== null, ready, reload, more, busy, error, hasMore, changed, bar: { state: f, patch, clear, shown: list.length, total } }
+  return { f, patch, clear, where, list, rows, pinned, pin, total, sums: value?.sums ?? null, loaded: value !== null, ready, reload, more, busy, error, hasMore, changed, bar: { state: f, patch, clear, shown: list.length, total } }
 }
 
 /** Số dòng của từng nhóm đếm ở máy chủ, cho dải quy trình và nút lọc nhanh. Chỉ để tham khảo: đếm lỗi thì để trống, không báo đỏ. `count` phải ổn định (useCallback). */

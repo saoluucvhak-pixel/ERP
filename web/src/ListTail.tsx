@@ -11,3 +11,11 @@ export function ListTail({ list, cols, none }: {
     {list.changed && <tr><td colSpan={cols} className="muted">Danh sách vừa thay đổi trong lúc tải (đang hiển thị {list.list.length} dòng, nay có {list.total} dòng khớp bộ lọc). {list.reload && <button type="button" disabled={list.busy} onClick={() => list.reload!()}>Tải lại</button>}</td></tr>}
   </>
 }
+
+/**
+ * Dòng cộng của TOÀN BỘ kết quả lọc do máy chủ cộng (đợt 6), đặt ở chân bảng: hiện cả khi mới tải một phần, nên không bao giờ là tổng
+ * của riêng các dòng đang thấy. Không có tổng (máy chủ cũ) hoặc danh sách rỗng thì không hiện.
+ */
+export function ListSums({ text, cols, shown }: { text: string | null; cols: number; shown: number }) {
+  return text && shown > 0 ? <tfoot><tr className="list-sums"><td colSpan={cols}><b>{text}</b></td></tr></tfoot> : null
+}
