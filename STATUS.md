@@ -1,8 +1,20 @@
+# STATUS — theo Definition of Done (master prompt §48)
+
+## Tìm kiếm: đợt 4, tìm nhanh toàn hệ thống — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — Ctrl+K tìm cả chứng từ, hóa đơn, đối tượng, vật tư, tài khoản theo quyền xem hiện có (không tìm dữ liệu lương), mở thẳng đúng hồ sơ; số hiệu tài khoản có từ khóa và chỉ khớp từ đầu (lỗi 12); tô đậm chữ khớp; nhóm hay dùng; gợi ý khi gõ sai. Không migration, không quyền mới.
+
+Chi tiết: `docs/audit/2026-12-28-search-4.md`.
+
 ## Đánh giá lại ngoại tệ, dự báo lấy tỷ giá từ bảng tỷ giá — 28/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — chọn ngân hàng lấy tỷ giá trong Bảng tỷ giá; màn đánh giá lại điền sẵn tỷ giá mua cho số dư Nợ, tỷ giá bán cho số dư Có, tiền gửi lấy tỷ giá của ngân hàng mở tài khoản, thiếu ngày thì lấy ngày gần nhất trước và báo; dự báo ưu tiên bảng tỷ giá. Migration `Phase64FxQuoteBank`. Tài khoản hạch toán, cách hủy không đổi. Chi tiết: `docs/audit/2026-12-28-data-entry-review.md`.
 
-# STATUS — theo Definition of Done (master prompt §48)
+## Tính toán đợt 5: công thức báo cáo, phần lẻ giá vốn, làm tròn tỷ lệ — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chỉ tiêu báo cáo không tính được để trống thay vì 0, tràn số báo lỗi ở chỉ tiêu, công thức lồng tối đa 64 cấp và 1.000 phép tính; giá vốn một phiếu xuất chia nhiều hóa đơn cộng dồn rồi lấy hiệu, phần lẻ vào hóa đơn cuối (chỉ đổi báo cáo, không đổi sổ); 14 chỗ hiển thị tỷ lệ làm tròn chung qua `MoneyMath.Round`.
+
+Chi tiết: `docs/audit/2026-12-28-calc-5.md`.
 
 ## Tổng của toàn bộ kết quả lọc: đợt 6 — 28/12/2026
 

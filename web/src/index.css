@@ -220,6 +220,8 @@ kbd { font: inherit; font-size: 12px; border: 1px solid currentColor; border-rad
 .search-row[aria-selected=true] { background: var(--hover); outline: 2px solid var(--accent); outline-offset: -2px; }
 .search-label { flex: 1; min-width: 0; }
 .search-label small { display: block; color: var(--muted); }
+.search-label mark { background: transparent; color: inherit; font-weight: 700; text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 2px; }
+.search-wait { font-size: 12px; padding: 4px 8px; }
 .search-module { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .search-keys { margin: 0; font-size: 12px; }
 [data-section] { scroll-margin-top: 90px; }   /* chừa chỗ cho hàng tab dính ở đầu trang */

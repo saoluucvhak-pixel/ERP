@@ -1,3 +1,5 @@
+import { navStore } from './nav'
+import { focusRowProps, useOpenTarget } from './opentarget'
 import { UnitsPanel, type UnitRow } from './UnitsPanel'
 import { choices } from './active'
 import { askForm } from './ask'
@@ -270,7 +272,8 @@ function Stock() {
     text: i => `${i.code} ${i.name} ${i.unit} ${accounts.find(a => a.id === i.inventoryAccountId)?.code ?? ''}`, amount: i => i.salePrice || null,
     selects: { group: (i, v) => (v === NO_GROUP ? itemGroups.groupsOf(i.id).length === 0 : itemGroups.inGroup(i.id, v)), account: (i, v) => i.inventoryAccountId === v },
     chips: { goods: i => !i.isService, service: i => !!i.isService, dry: i => i.tracksDryness, inactive: i => !i.isActive },
-  }, { keep: i => i.code === added })
+  }, { keep: i => i.code === added, init: navStore.intent?.search ? { q: navStore.intent.search } : undefined })
+  const openItem = useOpenTarget('item')
   const stockAccounts = accounts.filter(a => items.some(i => i.inventoryAccountId === a.id))
   const groupChoices = itemGroups.options.filter(o => itemGroups.byId[o.value]?.isActive)
   const [info, setInfo] = useState('')
@@ -321,7 +324,7 @@ function Stock() {
           selects={[...(itemGroups.options.length ? [{ key: 'group', label: 'Nhóm', options: [{ value: NO_GROUP, label: '(chưa xếp nhóm)' }, ...itemGroups.options] }] : []), ...(stockAccounts.length > 1 ? [{ key: 'account', label: 'TK kho', options: stockAccounts.map(a => ({ value: a.id, label: `${a.code} – ${a.name}` })) }] : [])]}
           chips={[{ key: 'goods', label: 'Hàng hóa, vật tư', count: items.filter(i => !i.isService).length }, { key: 'service', label: 'Dịch vụ', count: items.filter(i => i.isService).length }, { key: 'dry', label: 'Đo độ khô', count: items.filter(i => i.tracksDryness).length }, { key: 'inactive', label: 'Ngừng dùng', count: items.filter(i => !i.isActive).length }]} />
         <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>ĐVT</th><th>TK kho</th><th className="num">Giá bán</th><th className="num">Thuế GTGT %</th><th className="num" title="Tồn dưới mức này thì vật tư vào danh mục cần đặt hàng">Tồn tối thiểu</th><th className="num">SL đặt tối ưu</th><th /><th>Đơn vị quy đổi cố định</th><th>Đo độ khô (MT/BDMT)</th><th title="Cách tính BDMT tạm cho phiếu xuất chưa có chứng thư">BDMT phiếu xuất</th><th title="Phiếu nhập từ nhà cung cấp / khách trả lại chỉ ghi sổ khi có biên bản kiểm nghiệm đạt toàn bộ số lượng">Bắt buộc kiểm tra chất lượng</th><th>Nhóm</th><th /></tr></thead>
-          <tbody>{lf.shown.map(i => <tr key={i.id}><td>{i.code}</td><td>{i.name}{!i.isActive && <span className="badge">Ngừng dùng</span>}</td><td>{i.unit}</td><td>{i.isPassThroughFee ? <span title={`Phí thu hộ: không vào doanh thu, không chịu thuế GTGT, ghi Có TK ${accounts.find(a => a.id === i.liabilityAccountId)?.code ?? 'theo vai trò PASSTHROUGH_FEE_PAYABLE'}`}>Phí thu hộ</span> : i.isService ? <span title={`Dịch vụ — không qua kho. TK doanh thu ${accounts.find(a => a.id === i.revenueAccountId)?.code ?? 'theo vai trò'}, TK chi phí ${accounts.find(a => a.id === i.expenseAccountId)?.code ?? '—'}`}>Dịch vụ</span> : accounts.find(a => a.id === i.inventoryAccountId)?.code}</td>
+          <tbody>{lf.shown.map(i => <tr key={i.id} {...focusRowProps(i.id, openItem)}><td>{i.code}</td><td>{i.name}{!i.isActive && <span className="badge">Ngừng dùng</span>}</td><td>{i.unit}</td><td>{i.isPassThroughFee ? <span title={`Phí thu hộ: không vào doanh thu, không chịu thuế GTGT, ghi Có TK ${accounts.find(a => a.id === i.liabilityAccountId)?.code ?? 'theo vai trò PASSTHROUGH_FEE_PAYABLE'}`}>Phí thu hộ</span> : i.isService ? <span title={`Dịch vụ — không qua kho. TK doanh thu ${accounts.find(a => a.id === i.revenueAccountId)?.code ?? 'theo vai trò'}, TK chi phí ${accounts.find(a => a.id === i.expenseAccountId)?.code ?? '—'}`}>Dịch vụ</span> : accounts.find(a => a.id === i.inventoryAccountId)?.code}</td>
             <ItemCommercialCells item={i} busy={busy} onSave={(body) => act(() => put(`/items/${i.id}/commercial`, body), `Đã lưu thông tin thương mại ${i.code}.`)} />
             <ItemAltUnitCell key={`${i.id}-${i.altUnit}-${i.altFactor}`} item={i} busy={busy} onSave={(altUnit, altFactor) => act(() => put(`/items/${i.id}/alt-unit`, { altUnit, altFactor }), `Đã lưu đơn vị quy đổi ${i.code}.`)} />
             <td><input type="checkbox" aria-label={`Đo độ khô ${i.code}`} checked={i.tracksDryness} disabled={busy}

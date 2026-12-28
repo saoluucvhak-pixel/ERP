@@ -148,7 +148,7 @@ export const CATALOG: readonly SearchItem[] = [
   report('ptc', 'Phân tích tài chính', 'analysis', 'pttc; chỉ số tài chính; các chỉ số phân tích tài chính cơ bản; khả năng thanh toán; khả năng sinh lời; cơ cấu tài chính'),
   report('dong-tien', 'Tổng quan, dự báo dòng tiền', 'home', 'dashboard; tổng quan; kế hoạch tiền; dự báo dòng tiền (Tổng quan)'),
   report('thekho', 'Thẻ kho, sổ chi tiết vật tư', 'stock', 'thẻ kho; s12; s12-dn; s10; s10-dn; sổ kho; sổ chi tiết vật tư hàng hóa (thẻ kho)', { intent: { stockTab: 'card' }, needs: SEE }),
-  report('nxt', 'Tổng hợp tồn kho (nhập – xuất – tồn)', 'stock', 'nxt; nhập xuất tồn; tồn kho; s11; s11-dn', { intent: { stockTab: 'summary' }, needs: SEE }),
+  report('nxt', 'Tổng hợp tồn kho (nhập – xuất – tồn)', 'stock', 'nxt; xnt; nhập xuất tồn; xuất nhập tồn; tồn kho; s11; s11-dn; 152; 153; 155; 156', { intent: { stockTab: 'summary' }, needs: SEE }),
   report('pb-vl', 'Bảng phân bổ nguyên liệu, vật liệu, dụng cụ', 'stock', '07-vt; mẫu 07; phân bổ vật liệu; phân bổ nguyên vật liệu', { intent: { stockTab: 'summary' }, note: 'Chọn tháng rồi bấm In hoặc Excel bảng phân bổ', needs: SEE }),
   report('dc-kho', 'Đối chiếu kho và sổ cái', 'stock', 'đối chiếu kho; lệch kho; đối chiếu kho – sổ cái', { intent: { stockTab: 'summary' }, note: 'Bấm Xem, kết quả đối chiếu nằm trên bảng', needs: SEE }),
   report('so-ts', 'Sổ tài sản cố định', 'assets', 's21; s21-dn; sổ tscđ', { intent: { tab: 'S21-DN' }, needs: SEE }),
@@ -167,7 +167,7 @@ export const CATALOG: readonly SearchItem[] = [
   report('tn-tu', 'Tuổi nợ tạm ứng', 'advances', 'tạm ứng quá hạn; 141; tuổi nợ tạm ứng, biên bản kiểm kê quỹ', { intent: { tab: 'aging' } }),
   report('cho-thu', 'Hàng chờ thu tiền', 'revenue', 'chờ thu tiền; đến hạn thu; hóa đơn chưa thu', { ...SALES, intent: { section: 'queue' } }),
   report('no-qh', 'Thông báo nợ quá hạn', 'revenue', 'nợ quá hạn; nhắc nợ; thư nhắc nợ', { ...SALES, intent: { section: 'overdue' } }),
-  report('ban-hang', 'Báo cáo bán hàng, giá vốn, lãi gộp', 'revenue', 'doanh thu theo khách hàng; doanh thu theo mặt hàng; phân tích tiêu thụ, giá vốn, lãi gộp; thu tiền bán hàng; lãi gộp', { ...SALES, intent: { section: 'reports' } }),
+  report('ban-hang', 'Báo cáo bán hàng, giá vốn, lãi gộp', 'revenue', 'doanh thu theo khách hàng; doanh thu theo mặt hàng; phân tích tiêu thụ, giá vốn, lãi gộp; thu tiền bán hàng; lãi gộp; 511; 632', { ...SALES, intent: { section: 'reports' } }),
   report('cho-tra', 'Hàng chờ thanh toán nhà cung cấp', 'procurement', 'chờ thanh toán; đến hạn trả; chấp nhận thanh toán; hàng chờ thanh toán theo ngày đáo hạn', { ...BUY, intent: { section: 'queue' } }),
   report('xh-ncc', 'Xếp hạng nhà cung cấp', 'procurement', 'duyệt nhà cung cấp; đánh giá nhà cung cấp', { ...BUY, intent: { section: 'suppliers' } }),
   report('hd-ban-tt', 'Tiến độ, lịch thanh toán hợp đồng bán', 'contracts', 'tiến độ hợp đồng; tiến độ, lịch thanh toán, chênh lệch giá hợp đồng', SALES),
@@ -228,7 +228,7 @@ export const CATALOG: readonly SearchItem[] = [
   catalog('fx', 'Đánh giá lại ngoại tệ', 'fx', 'ngoại tệ; tỷ giá; chênh lệch tỷ giá; 413', { intent: { section: 'revaluation' } }),
   catalog('lai-vay', 'Trích lãi vay', 'loans', 'lãi vay; tính lãi vay; chi phí lãi vay; 335', { intent: { section: 'interest' } }),
   catalog('csh', 'Chủ sở hữu, vốn cam kết', 'equity', 'cổ đông; thành viên góp vốn; 411', { intent: { tab: 'holders' } }),
-  catalog('vat', 'Thuế GTGT', 'vat', 'gtgt; vat; thuế giá trị gia tăng; 133; 3331'),
+  catalog('vat', 'Thuế GTGT', 'vat', 'gtgt; vat; thuế giá trị gia tăng; 133; 1331; 1332; 3331; thuế đầu vào; thuế đầu ra'),
   catalog('vat-kt', 'Khấu trừ thuế GTGT cuối kỳ', 'vat', 'khấu trừ thuế; bù trừ thuế; kết chuyển thuế gtgt', { intent: { tab: 'offset' } }),
   catalog('vat-nhap', 'Nhập dữ liệu hóa đơn điện tử', 'vat', 'nhập xml hóa đơn; tải hóa đơn thuế', { intent: { tab: 'import' } }),
   catalog('vat-dt', 'Dự thảo tờ khai GTGT', 'vat', 'số đã kê khai', { intent: { tab: 'decl' } }),
@@ -329,6 +329,8 @@ export function rank(i: SearchItem, query: string): number | null {
   if (phrases.length) {
     if (!phrases.every(p => [label, ...keys].some(f => ` ${f} `.includes(` ${p} `)))) return null
   } else if (!matchesQuery([i.label, ...i.keywords, moduleLabel(i), all].join(' '), null, query) && !matchesQuery(all, null, q)) return null
+  // Số hiệu (tài khoản, mẫu) chỉ khớp từ đầu một từ: gõ 331 không ra mục có 1331, 3331 (lỗi 12, 28/12/2026).
+  if (q.split(' ').some(w => /^\d+$/.test(w) && !` ${all}`.includes(` ${w}`))) return null
   const starts = (text: string) => ` ${text}`.includes(` ${q}`), words = q.split(' '), eachIn = (text: string) => words.every(w => ` ${text}`.includes(` ${w}`))
   if (label === q) return 0
   if (keys.includes(q)) return 1
@@ -342,13 +344,74 @@ export function rank(i: SearchItem, query: string): number | null {
 export const search = (items: readonly SearchItem[], query: string): SearchItem[] =>
   items.flatMap((i, n) => { const r = rank(i, query); return r === null ? [] : [{ i, r, n }] }).sort((a, b) => a.r - b.r || a.n - b.n).map(x => x.i)
 
+/** Khoảng cách sửa chữ (thêm, bớt, thay, đảo hai chữ cạnh nhau) giữa hai từ không dấu; dừng sớm khi đã vượt `limit`. */
+export function editDistance(a: string, b: string, limit = 2): number {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)))
+  for (let i = 1; i <= a.length; i++) {
+    let best = limit + 1
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1)
+      best = Math.min(best, d[i][j])
+    }
+    if (best > limit) return limit + 1
+  }
+  return d[a.length][b.length]
+}
+
+/**
+ * Gõ sai chữ (thiếu, thừa, sai, đảo một chữ; từ dài từ 7 chữ được sai hai) mà không ra mục nào: thay từ sai bằng từ gần nhất có trong tên, từ khóa của các mục.
+ * Trả truy vấn đã sửa cùng kết quả của nó; không sửa được hoặc vẫn không ra gì thì null. Số không sửa (gõ 1311 không thành 1331).
+ */
+export function didYouMean(items: readonly SearchItem[], query: string): { query: string; items: SearchItem[] } | null {
+  const words = plain(query).split(' ').filter(Boolean)
+  if (!words.length || search(items, query).length) return null
+  const freq = new Map<string, number>()
+  for (const w of items.flatMap(i => [i.label, ...i.keywords].flatMap(t => plain(t).split(' ')))) if (w.length > 1) freq.set(w, (freq.get(w) ?? 0) + 1)
+  // Mỗi từ sai thử các từ gần nhất, giữ từ cho kết quả khớp tốt nhất (bậc của mục đầu), hòa thì từ hay gặp hơn: "thuu" thành "thu" chứ không thành "huu".
+  const fixed = [...words]
+  let changed = false
+  words.forEach((w, n) => {
+    if (freq.has(w) || /\d/.test(w) || w.length < 3) return
+    const limit = w.length >= 7 ? 2 : 1
+    let best: { word: string; score: number; often: number } | null = null
+    for (const [v, often] of freq) {
+      if (editDistance(w, v, limit) > limit) continue
+      const q = [...fixed.slice(0, n), v, ...fixed.slice(n + 1)].join(' '), top = search(items, q)[0]
+      if (!top) continue
+      const score = rank(top, q) ?? 9
+      if (!best || score < best.score || (score === best.score && (often > best.often || (often === best.often && v < best.word)))) best = { word: v, score, often }
+    }
+    if (best) { fixed[n] = best.word; changed = true }
+  })
+  if (!changed) return null
+  const q = fixed.join(' '), found = search(items, q)
+  return found.length ? { query: q, items: found } : null
+}
+
 const RECENT = 6
 const recentKey = (companyId: string) => `hak.search.recent.${companyId}`
+const countKey = (companyId: string) => `hak.search.count.${companyId}`
 type Store = Pick<Storage, 'getItem' | 'setItem'>
+
+function counts(store: Store, companyId: string): Record<string, number> {
+  try { const v: unknown = JSON.parse(store.getItem(countKey(companyId)) ?? '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([, n]) => typeof n === 'number')) : {} } catch { return {} }
+}
+/** Mục hay dùng của một công ty trên máy này: mở từ 3 lần trở lên, nhiều lần nhất trước, tối đa 5 mục. */
+export function frequentIds(store: Store, companyId: string, min = 3, take = 5): string[] {
+  return Object.entries(counts(store, companyId)).filter(([, n]) => n >= min).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, take).map(([k]) => k)
+}
 /** Khóa các mục mở gần đây của một công ty, mới nhất trước. Không đọc được bộ nhớ trình duyệt thì coi như chưa có. */
 export function recentIds(store: Store, companyId: string): string[] {
   try { const v: unknown = JSON.parse(store.getItem(recentKey(companyId)) ?? '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(0, RECENT) : [] } catch { return [] }
 }
 export function keepRecent(store: Store, companyId: string, id: string) {
-  try { store.setItem(recentKey(companyId), JSON.stringify([id, ...recentIds(store, companyId).filter(x => x !== id)].slice(0, RECENT))) } catch { /* bộ nhớ đầy hoặc bị chặn: bỏ qua */ }
+  try {
+    store.setItem(recentKey(companyId), JSON.stringify([id, ...recentIds(store, companyId).filter(x => x !== id)].slice(0, RECENT)))
+    // Đếm số lần mở để có nhóm "Hay dùng"; giữ 100 mục nhiều nhất cho bộ nhớ khỏi phình.
+    const c = counts(store, companyId); c[id] = (c[id] ?? 0) + 1
+    store.setItem(countKey(companyId), JSON.stringify(Object.fromEntries(Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 100))))
+  } catch { /* bộ nhớ đầy hoặc bị chặn: bỏ qua */ }
 }
