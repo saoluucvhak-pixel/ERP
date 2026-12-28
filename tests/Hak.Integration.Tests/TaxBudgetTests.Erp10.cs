@@ -1,6 +1,7 @@
 using Hak.Application.Management;
 using Hak.Domain.Common;
 using Hak.Domain.Ledger;
+using Hak.Domain.Vouchers;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Integration.Tests;

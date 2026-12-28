@@ -19,10 +19,10 @@ export function descendants(all: CostCenter[], id: string): Set<string> {
   return out
 }
 
-export interface PnlRow { id: string | null; code: string; name: string; level: number; revenue: string; expense: string; profit: string; ownRevenue: string; ownExpense: string; productionCost: string }
-export interface PnlDetail { costCenterId: string | null; accountId: string; accountCode: string; accountName: string; section: 'Revenue' | 'Expense' | 'Production'; amount: string }
-export interface Pnl { from: string; to: string; rows: PnlRow[]; revenue: string; expense: string; profit: string; details: PnlDetail[]; notes: string[] }
-export const PNL_SECTION: Record<PnlDetail['section'], string> = { Revenue: 'Doanh thu, thu nhập', Expense: 'Chi phí', Production: 'Chi phí sản xuất đang tập hợp' }
+export interface PnlRow { id: string | null; code: string; name: string; level: number; revenue: string; expense: string; profit: string; ownRevenue: string; ownExpense: string; productionCost: string; unclassified?: string }
+export interface PnlDetail { costCenterId: string | null; accountId: string; accountCode: string; accountName: string; section: 'Revenue' | 'Expense' | 'Production' | 'Unclassified'; amount: string }
+export interface Pnl { from: string; to: string; rows: PnlRow[]; revenue: string; expense: string; profit: string; details: PnlDetail[]; notes: string[]; unclassified?: string; basis?: 'History' | 'Current' }
+export const PNL_SECTION: Record<PnlDetail['section'], string> = { Revenue: 'Doanh thu, thu nhập', Expense: 'Chi phí', Production: 'Chi phí sản xuất đang tập hợp', Unclassified: 'Chưa phân loại (Nợ trừ Có)' }
 
 // ---------------------------------------------------------------- ngân sách
 

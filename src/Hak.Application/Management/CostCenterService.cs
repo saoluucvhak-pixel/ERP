@@ -86,6 +86,8 @@ public sealed class CostCenterService(HakDbContext db, AuditService audit, ICloc
             if (id is null) db.CostCenterParentChanges.Add(new CostCenterParentChange { Id = Ids.New(), CompanyId = ctx.CompanyId, CostCenterId = c.Id, ParentId = input.ParentId, EffectiveFrom = DateOnly.MinValue, RecordedAt = clock.UtcNow, RecordedBy = ctx.UserId });
             else if (c.ParentId != input.ParentId)
             {
+                if (from == DateOnly.MinValue)
+                    throw new DomainException(ErrorCodes.ValidationFailed, "Cần ngày cấp trên mới có hiệu lực; không đổi cấp trên cho toàn bộ quá khứ.");
                 if (history.Count > 0 && from < history[^1].EffectiveFrom)
                     throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày đổi cấp trên {from.Vn()} trước lần đổi gần nhất ({history[^1].EffectiveFrom.Vn()}); không ghi lùi lịch sử cấp trên.");
                 if (history.Count == 0) db.CostCenterParentChanges.Add(new CostCenterParentChange { Id = Ids.New(), CompanyId = ctx.CompanyId, CostCenterId = c.Id, ParentId = c.ParentId, EffectiveFrom = DateOnly.MinValue, Assumed = true, RecordedAt = clock.UtcNow, RecordedBy = ctx.UserId });

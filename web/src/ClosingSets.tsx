@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { post, put, type Account } from './api'
 import { askConfirm } from './ask'
-import { EMPTY_STEP, RULE_STATUS_VI, TEMPLATES, canSaveSet, copySteps, setBody, stepForms, type RuleSet, type SetForm, type StepForm } from './closingrules'
+import { EMPTY_STEP, RESULT_GROUP_VI, RULE_STATUS_VI, TEMPLATES, canSaveSet, copySteps, setBody, stepForms, type RuleSet, type SetForm, type StepForm } from './closingrules'
 import { AccountSelect, ErrorBox } from './common'
 import { useAction } from './hooks'
 import { formatDate, today } from './money'
@@ -66,6 +66,9 @@ export function ClosingSets({ sets, accounts, reload }: { sets: RuleSet[]; accou
     await reload(text)
   })
   const addStep = () => setForm(f => ({ ...f, steps: [...f.steps, EMPTY_STEP] }))
+  // Nhóm báo cáo của bộ đã kích hoạt: chỉ dùng cho báo cáo kết quả theo bộ phận nên sửa được mà không lập phiên bản mới.
+  const [grouping, setGrouping] = useState<{ id: string; groups: string[] } | null>(null)
+  const saveGroups = () => grouping && run(async () => { await put(`/closing/rule-sets/${grouping.id}/result-groups`, { groups: grouping.groups.map(g => g || null) }); setGrouping(null); await reload('Đã lưu nhóm báo cáo. Báo cáo kết quả theo bộ phận dùng nhóm mới ngay.') })
   useFormShortcuts({ save, addLine: addStep, close: stop, busy, off: !allowed })
 
   return (
@@ -78,11 +81,14 @@ export function ClosingSets({ sets, accounts, reload }: { sets: RuleSet[]; accou
         {sets.length === 0 && <tr><td colSpan={6} className="muted">Chưa có bộ quy tắc kết chuyển.</td></tr>}
         {sets.map(s => { const name = `${s.code} phiên bản ${s.version}`
           return <tr key={s.id}><td>{s.code}</td><td className="num">{s.version}</td><td>{RULE_STATUS_VI[s.status] ?? s.status}</td><td>{formatDate(s.effectiveFrom)}{s.effectiveTo && ` đến ${formatDate(s.effectiveTo)}`}</td>
-            <td style={{ whiteSpace: 'normal' }}>{s.steps.map(x => <div key={x.sequence}>{x.sequence}. {x.description}: {x.sourcePrefixes} → {x.targetAccountCode}{x.debitTargetAccountCode && ` (dư Nợ thuần → ${x.debitTargetAccountCode})`}</div>)}</td>
+            <td style={{ whiteSpace: 'normal' }}>{s.steps.map(x => <div key={x.sequence}>{x.sequence}. {x.description}: {x.sourcePrefixes} → {x.targetAccountCode}{x.debitTargetAccountCode && ` (dư Nợ thuần → ${x.debitTargetAccountCode})`}<span className="muted"> · {x.resultGroup ? RESULT_GROUP_VI[x.resultGroup] ?? x.resultGroup : 'chưa phân loại'}</span></div>)}
+              {grouping?.id === s.id && <div className="form-row" aria-label={`Nhóm báo cáo ${name}`}>{s.steps.map((x, i) => <label key={x.sequence}>{x.sequence}. {x.description}<GroupSelect value={grouping.groups[i]} onChange={v => setGrouping({ ...grouping, groups: grouping.groups.map((g, j) => (j === i ? v : g)) })} label={`Nhóm báo cáo bước ${x.sequence}`} /></label>)}
+                <button className="primary" disabled={busy} onClick={saveGroups}>Lưu nhóm báo cáo</button><button disabled={busy} onClick={() => setGrouping(null)}>Thôi</button></div>}</td>
             <td>{allowed && <>
               {s.status === 'Draft' && <><button className="primary" disabled={busy} onClick={() => activate(s)} aria-label={`Kích hoạt ${name}`}>Kích hoạt</button>{' '}
                 <button disabled={busy} onClick={() => edit(s)} aria-label={`Sửa ${name}`}>Sửa</button>{' '}</>}
-              <button disabled={busy} onClick={() => copy(s)} aria-label={`Nhân bản ${name}`}>Nhân bản</button>
+              <button disabled={busy} onClick={() => copy(s)} aria-label={`Nhân bản ${name}`}>Nhân bản</button>{' '}
+              {s.status !== 'Draft' && <button disabled={busy} onClick={() => setGrouping({ id: s.id, groups: s.steps.map(x => x.resultGroup ?? '') })} aria-label={`Khai nhóm báo cáo ${name}`}>Khai nhóm báo cáo</button>}
               {s.status === 'Draft' && <>{' '}<button disabled={busy} onClick={() => remove(s)} aria-label={`Xóa nháp ${name}`}>Xóa</button></>}</>}</td></tr> })}
       </tbody></table></div>
 
@@ -98,12 +104,13 @@ export function ClosingSets({ sets, accounts, reload }: { sets: RuleSet[]; accou
             {TEMPLATES.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}</select></label>
         </div>
         <p className="muted">Mẫu chỉ điền sẵn biểu mẫu để bạn sửa. Hãy đối chiếu mã tài khoản với chế độ kế toán công ty đang áp dụng (TT99, TT133 hay TT200) trước khi lưu.</p>
-        <div className="scroll"><table className="grid"><thead><tr><th>Diễn giải</th><th>TK nguồn (đầu số)</th><th>TK đích</th><th>TK đích khi dư Nợ (không bắt buộc)</th><th /></tr></thead><tbody>
+        <div className="scroll"><table className="grid"><thead><tr><th>Diễn giải</th><th>TK nguồn (đầu số)</th><th>TK đích</th><th>TK đích khi dư Nợ (không bắt buộc)</th><th title="Dùng cho báo cáo kết quả theo bộ phận; không đổi bút toán kết chuyển">Nhóm báo cáo</th><th /></tr></thead><tbody>
           {form.steps.map((s, i) => <tr key={i}>
             <td><input aria-label="Diễn giải" value={s.description} onChange={e => setStep(i, { description: e.target.value })} style={{ width: '100%', minWidth: 200 }} /></td>
             <td><input aria-label="TK nguồn" value={s.sourcePrefixes} placeholder="VD: 511,515,711" onChange={e => setStep(i, { sourcePrefixes: e.target.value })} /></td>
             <td><AccountSelect accounts={accounts} value={s.targetId} onChange={v => setStep(i, { targetId: v })} ariaLabel="TK đích" /></td>
             <td><AccountSelect accounts={accounts} value={s.debitTargetId} onChange={v => setStep(i, { debitTargetId: v })} ariaLabel="TK đích khi dư Nợ" /></td>
+            <td><GroupSelect value={s.group} onChange={v => setStep(i, { group: v })} label="Nhóm báo cáo" /></td>
             <td><button disabled={form.steps.length === 1} onClick={() => patch({ steps: form.steps.filter((_, j) => j !== i) })}>Xóa</button></td></tr>)}
         </tbody></table></div>
         <div className="form-row" style={{ marginTop: 8 }}>
@@ -113,4 +120,10 @@ export function ClosingSets({ sets, accounts, reload }: { sets: RuleSet[]; accou
         </div></>}
     </section>
   )
+}
+
+/** Chọn nhóm báo cáo kết quả cho một bước kết chuyển; trống là chưa phân loại. */
+function GroupSelect({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  return <select aria-label={label} value={value} onChange={e => onChange(e.target.value)}><option value="">— chưa phân loại —</option>
+    {Object.entries(RESULT_GROUP_VI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
 }

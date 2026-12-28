@@ -60,10 +60,11 @@ test('Nhân bản bộ kết chuyển: đủ các bước, tài khoản không c
 })
 
 test('Gửi bộ kết chuyển: mã tài khoản lấy từ ô chọn, thiếu bước hoặc ngày ngược thì không lưu', () => {
-  const accounts = [account('911')], step = { description: ' DT ', sourcePrefixes: ' 511 ', targetId: 'id-911', debitTargetId: '' }
+  const accounts = [account('911')], step = { description: ' DT ', sourcePrefixes: ' 511 ', targetId: 'id-911', debitTargetId: '', group: '' }
   const f = { code: ' KC ', from: '2026-01-01', to: '', note: ' ', steps: [step] }
   assert.ok(canSaveSet(f))
-  assert.deepEqual(setBody(accounts, f), { code: 'KC', effectiveFrom: '2026-01-01', effectiveTo: null, description: null, steps: [{ description: 'DT', sourcePrefixes: '511', targetAccountCode: '911', debitTargetAccountCode: null }] })
+  assert.deepEqual(setBody(accounts, f), { code: 'KC', effectiveFrom: '2026-01-01', effectiveTo: null, description: null, steps: [{ description: 'DT', sourcePrefixes: '511', targetAccountCode: '911', debitTargetAccountCode: null, resultGroup: null }] })
+  assert.equal(setBody(accounts, { ...f, steps: [{ ...step, group: 'Revenue' }] }).steps[0].resultGroup, 'Revenue')
   assert.ok(!canSaveSet({ ...f, to: '2025-12-31' }) && !canSaveSet({ ...f, steps: [{ ...step, targetId: '' }] }) && !canSaveSet({ ...f, steps: [] }))
 })
 

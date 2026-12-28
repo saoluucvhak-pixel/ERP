@@ -12,7 +12,7 @@ import { ImportData } from './ImportData'
 import { CompanyBanks } from './BankAccounts'
 import { EntityGroupsButton } from './groupLib'
 import { useGroups } from './groupdata'
-import { formatDate, formatMoney, parseMoney } from './money'
+import { formatDate, formatMoney, parseMoney, today } from './money'
 import { QtyInput } from './QtyInput'
 import { matchesQuery } from './filter'
 import { SmartFilter } from './SmartFilter'
@@ -390,12 +390,16 @@ function CostCenters() {
     const r = await askForm({ title: `Sửa bộ phận ${c.code}`, ok: 'Lưu', note: 'Mã giữ nguyên. Số liệu đã gắn bộ phận không đổi.', fields: [{ key: 'name', label: 'Tên', initial: c.name }] })
     if (r) act(() => put(`/cost-centers/${c.id}`, body(c, { name: r.name })), `Đã sửa ${c.code}.`)
   }
-  const move = (c: CostCenter, parentId: string) => act(() => put(`/cost-centers/${c.id}`, body(c, { parentId: parentId || null })), `Đã đổi bộ phận cấp trên của ${c.code}.`)
+  // Đổi cấp trên có ngày hiệu lực: báo cáo kỳ trước ngày đó vẫn cộng vào cấp trên cũ.
+  const move = async (c: CostCenter, parentId: string) => {
+    const r = await askForm({ title: `Đổi bộ phận cấp trên của ${c.code}`, ok: 'Đổi', note: 'Số liệu trước ngày hiệu lực vẫn cộng vào bộ phận cấp trên cũ trong báo cáo theo cơ cấu lúc phát sinh.', fields: [{ key: 'from', label: 'Có hiệu lực từ ngày', type: 'date', initial: today() }] })
+    if (r) act(() => put(`/cost-centers/${c.id}`, { ...body(c, { parentId: parentId || null }), parentFrom: r.from || null }), `Đã đổi bộ phận cấp trên của ${c.code} từ ngày ${formatDate(r.from)}.`)
+  }
   return <>
     <ErrorBox error={error} />
     {info && !error && <div className="msg ok">{info}</div>}
     <section className="panel">
-      <p className="muted">Bộ phận dùng để xem kết quả, lập ngân sách theo nhà máy, trạm bơm, chi nhánh. Gắn bộ phận trên dòng chứng từ, phiếu thu chi, dòng hóa đơn (không bắt buộc); báo cáo của bộ phận cấp trên gồm cả bộ phận cấp dưới.</p>
+      <p className="muted">Bộ phận dùng để xem kết quả, lập ngân sách theo nhà máy, trạm bơm, chi nhánh. Gắn bộ phận trên dòng chứng từ, phiếu thu chi, dòng hóa đơn (không bắt buộc); báo cáo của bộ phận cấp trên gồm cả bộ phận cấp dưới vào ngày phát sinh (đổi cấp trên thì kỳ cũ vẫn thuộc cấp trên cũ).</p>
       <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>Thuộc bộ phận</th><th /></tr></thead>
         <tbody>{list.map(c => <tr key={c.id}><td>{'· '.repeat(c.level)}{c.code}</td><td>{c.name}{!c.isActive && <span className="badge">Ngừng dùng</span>}</td>
           <td><ItemSelect ariaLabel={`Bộ phận cấp trên của ${c.code}`} empty="— cấp cao nhất —" disabled={busy} value={c.parentId ?? ''} onChange={v => move(c, v)} items={centerChoices(list, c.parentId).filter(x => !descendants(list, c.id).has(x.id))} /></td>
