@@ -225,8 +225,8 @@ public static class Endpoints
             var sorted = newest == true ? q.OrderByDescending(v => v.PostingDate).ThenByDescending(v => v.Number).ThenByDescending(v => v.Id) : q.OrderBy(v => v.PostingDate).ThenBy(v => v.Number).ThenBy(v => v.Id);
             // Tải tiếp theo dòng cuối chỉ dùng cho danh sách mới nhất trước; màn Chứng từ lật trang theo số thứ tự.
             var rest = newest == true && ListCursor.Parse(after) is { } c ? sorted.Where(v => v.PostingDate < c.Date || (v.PostingDate == c.Date && (string.Compare(v.Number, c.Number) < 0 || (v.Number == c.Number && v.Id.CompareTo(c.Id) < 0)))) : null;
-            var find = ListSearch.Parse(text).ThrowIfInvalid();
-            var hits = find.IsEmpty ? null : await VoucherSearch.FindIdsAsync(sorted, find);   // tìm không phân biệt dấu; chỉ đọc đủ dòng của trang cần xem
+            var find = ListSearch.Parse(text, VoucherSearch.Fields).ThrowIfInvalid();
+            var hits = find.IsEmpty ? null : await VoucherSearch.FindIdsAsync(db, ctx.CompanyId, sorted, find);   // tìm không phân biệt dấu; chỉ đọc đủ dòng của trang cần xem
             var (page, total, next) = await ListPages.PageAsync(sorted.Include(v => v.Lines), rest?.Include(v => v.Lines), hits, offset, size, v => new ListCursor(v.PostingDate, v.Number, v.Id));
             return Results.Ok(new { items = page.Select(VoucherDto.From), total, skip = offset, take = size, next });
         });

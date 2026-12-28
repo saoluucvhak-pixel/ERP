@@ -32,7 +32,7 @@ test('bộ lọc đã lưu: mốc tương đối đi theo tháng, điều kiện
   assert.equal(rest.length, 0)
   assert.deepEqual(readSaved(store, savedKey('u2', 'c1', 'vouchers')), [], 'người khác không thấy')
   const selects = [{ key: 'status', label: 'Trạng thái', options: [{ value: 'Submitted' }] }]
-  assert.deepEqual(applySaved(got, april, selects, []), { state: { q: 'điện', sel: { status: 'Submitted' }, chip: null, from: '2026-04-01', to: '2026-04-05' } })
+  assert.deepEqual(applySaved(got, april, selects, []), { state: { q: 'điện', sel: { status: 'Submitted' }, chip: null, from: '2026-04-01', to: '2026-04-05', preset: 'month' } })
   assert.match((applySaved(got, april, [{ ...selects[0], options: [{ value: 'Draft' }] }], []) as { problem: string }).problem, /Trạng thái/)
 })
 
@@ -77,7 +77,7 @@ test('bộ lọc đã lưu có điều kiện mà màn không còn ô chọn th�
   const selects = [{ key: 'status', label: 'Trạng thái', options: [{ value: 'Draft' }] }]
   assert.match((applySaved(saved, april, selects, []) as { problem: string }).problem, /"group"/)
   assert.deepEqual(applySaved({ ...saved, sel: { status: 'Draft', account: 'a1' } }, april, selects, [], ['account']),
-    { state: { q: '', sel: { status: 'Draft', account: 'a1' }, chip: null, from: '2026-04-01', to: '2026-04-30' } })
+    { state: { q: '', sel: { status: 'Draft', account: 'a1' }, chip: null, from: '2026-04-01', to: '2026-04-30', preset: 'month' } })
   assert.match((applySaved({ ...saved, sel: { status: 'Draft' }, chip: 'cu' }, april, selects, [{ key: 'moi' }]) as { problem: string }).problem, /lọc nhanh/)
 })
 

@@ -345,12 +345,12 @@ export function TradeView() {
           {allocationPlan.rows.length === 0 && <tr><td colSpan={5}>Không có phân bổ cần chuyển.</td></tr>}
         </tbody></table>
       </Modal>}
-      <SmartFilter label={kind === 'Sales' ? 'Hóa đơn bán' : 'Hóa đơn mua'} dateLabel="ngày hạch toán" {...invoices.bar} placeholder="Tìm số hóa đơn, đối tượng, vật tư; ví dụ >500tr"
+      <SmartFilter label={kind === 'Sales' ? 'Hóa đơn bán' : 'Hóa đơn mua'} dateLabel="ngày hạch toán" fields={['kh', 'vt', 'so']} {...invoices.bar} placeholder="Tìm số hóa đơn, đối tượng, vật tư; ví dụ >500tr"
         hint={'Tìm trong toàn bộ hóa đơn của khoảng ngày đã chọn: số, ký hiệu, đối tượng, mã số thuế, vật tư, diễn giải; >500tr, <=2ty để lọc theo số tiền.'}
         selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) },
           { key: 'purpose', label: 'Loại hóa đơn', options: [{ value: 'Normal', label: 'Hóa đơn gốc' }, ...Object.entries(PURPOSE_VI).filter(([k]) => k !== 'Normal').map(([value, label]) => ({ value, label }))] }, ...groupSelects(partnerGroups, itemGroups, kind)]}
         chips={[{ key: 'Draft', label: 'Chưa ghi sổ' }]} />
-      <ErrorBox error={invoices.error} />
+      <ErrorBox error={invoices.error} retry={invoices.reload} />
       <div className="scroll" data-section="invoices">
         <table className="grid">
           <thead><tr><th>Số</th><th>Ký hiệu / Số HĐ</th><th>Ngày HĐ</th><th>Ngày HT</th><th>Đối tượng</th><th className="num">Tiền hàng (VND)</th><th className="num">Thuế</th><th>Trạng thái</th><th /></tr></thead>
