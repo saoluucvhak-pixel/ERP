@@ -19,7 +19,7 @@ public class PeriodCloseTests
     private static readonly DateOnly MarchEnd = new(2026, 3, 31);
 
     private static PeriodCloseChecklistService Check(Scope s, TestHost h) => new(s.Db, s.Stock, s.Settlement, s.Assets, s.Loans,
-        new InvoiceService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock), s.Setup, new VatOffsetService(s.Db, s.Engine), s.Audit);
+        new InvoiceService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock), s.Setup, new VatOffsetService(s.Db, s.Engine, s.Audit, h.Clock), s.Audit);
 
     private static Task<Guid> PeriodAsync(Scope s, int no) => s.Db.AccountingPeriods.Where(p => p.PeriodNo == no).Select(p => p.Id).SingleAsync();
 
@@ -169,7 +169,7 @@ public class PeriodCloseTests
         Assert.Equal("Ok", (await Item(2)).Severity);
         Assert.Contains("quý", (await Item(2)).Detail);
         Assert.Equal("Confirm", (await Item(3)).Severity);
-        var v = await new VatOffsetService(s.Db, s.Engine).GenerateAsync(h.Preparer, await PeriodAsync(s, 3), quarterly: true);
+        var v = await new VatOffsetService(s.Db, s.Engine, s.Audit, h.Clock).GenerateAsync(h.Preparer, await PeriodAsync(s, 3), quarterly: true);
         Assert.Equal("Confirm", (await Item(3)).Severity);
         await PostAsync(h, s, v.Id);
         Assert.Equal("Ok", (await Item(3)).Severity);

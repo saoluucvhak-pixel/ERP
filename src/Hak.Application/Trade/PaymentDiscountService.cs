@@ -143,7 +143,7 @@ public sealed class PaymentDiscountService(HakDbContext db, AccountingEngine eng
     internal static decimal ComputeDiscount(CommercialInvoice i, decimal itemAmount, decimal open, decimal percent)
     {
         var includesVat = PaymentTerms.From(i.PaymentDiscountPercent, i.PaymentDiscountDays, i.PaymentDiscountOptions).IncludesVat;
-        var goods = i.Lines.Sum(l => l.FunctionalAmount + (includesVat ? l.VatAmount : 0));
+        var goods = i.Lines.Where(l => !l.IsPassThroughFee).Sum(l => l.FunctionalAmount + (includesVat ? l.VatAmount : 0));
         var raw = goods * percent / 100m * (itemAmount == 0 ? 0 : open / itemAmount);
         return Math.Min(MoneyMath.Round(raw, 0), open);
     }

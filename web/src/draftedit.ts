@@ -26,7 +26,7 @@ export const stockEditLines = (lines: SavedStockLine[], copy = false): StockEdit
   orderLine: !copy && l.orderId ? `${l.orderId}:${l.orderLineNo}` : '', note: l.description ?? null }))
 
 export interface SavedInvoiceLine { lineNo: number; description?: string | null; stockDocumentId: string | null; stockLineNo: number | null; stockQuantity: string | null; basis: string; basisQuantity: string; unitPrice: string; accountId: string | null; vatRate: string | null
-  discountPercent?: string | null; discountAmount?: string | null; orderId?: string | null; orderLineNo?: number | null }
+  discountPercent?: string | null; discountAmount?: string | null; orderId?: string | null; orderLineNo?: number | null; itemId?: string | null; isPassThroughFee?: boolean; costCenterId?: string | null }
 /** Dòng hóa đơn nháp gắn lại đúng nguồn; nguồn không còn trong danh sách thì giữ khóa để màn hình báo, không âm thầm bỏ liên kết. */
 export const invoiceEditLines = (lines: SavedInvoiceLine[], candidates: Candidate[]): LineDraft[] => [...lines].sort((a, b) => a.lineNo - b.lineNo).map(l => {
   const c = l.stockDocumentId ? candidates.find(x => x.stock?.stockDocumentId === l.stockDocumentId && x.stock.lineNo === l.stockLineNo)
@@ -36,5 +36,6 @@ export const invoiceEditLines = (lines: SavedInvoiceLine[], candidates: Candidat
     candidate: c?.key ?? (linked ? `gone:${l.stockDocumentId ?? l.orderId}:${l.stockLineNo ?? l.orderLineNo}` : ''), basis: l.basis === 'Bdmt' ? 'Bdmt' : 'Quantity', price: formatMoney(l.unitPrice), vat: rate(l.vatRate),
     qty: formatMoney(l.stockDocumentId ? l.stockQuantity ?? l.basisQuantity : l.basisQuantity), accountId: linked ? '' : l.accountId ?? '', description: l.description ?? '',
     discPct: rate(l.discountPercent), discAmt: l.discountPercent == null && l.discountAmount && l.discountAmount !== '0' ? formatMoney(l.discountAmount) : '',
+    ...(!linked && l.isPassThroughFee && l.itemId ? { feeItemId: l.itemId, accountId: '' } : {}), ...(l.costCenterId ? { costCenterId: l.costCenterId } : {}),
   }
 })

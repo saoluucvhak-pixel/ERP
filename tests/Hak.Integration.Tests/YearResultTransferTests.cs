@@ -51,7 +51,7 @@ public class YearResultTransferTests
             var id = await S.Db.AccountingPeriods.Where(p => p.CompanyId == H.CompanyId && p.StartDate == new DateOnly(year, month, 1)).Select(p => p.Id).SingleAsync();
             return (await Checklist.ForPeriodAsync(H.Approver, id)).Items.SingleOrDefault(i => i.Code == "YEAR_RESULT");
         }
-        public PeriodCloseChecklistService Checklist => new(S.Db, S.Stock, S.Settlement, S.Assets, S.Loans, new Hak.Application.Trade.InvoiceService(S.Db, S.Engine, S.Stock, S.Audit, H.Clock), S.Setup, new VatOffsetService(S.Db, S.Engine), S.Audit);
+        public PeriodCloseChecklistService Checklist => new(S.Db, S.Stock, S.Settlement, S.Assets, S.Loans, new Hak.Application.Trade.InvoiceService(S.Db, S.Engine, S.Stock, S.Audit, H.Clock), S.Setup, new VatOffsetService(S.Db, S.Engine, S.Audit, H.Clock), S.Audit);
         public void Dispose() { S.Dispose(); H.Dispose(); }
     }
 

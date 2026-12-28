@@ -14,7 +14,7 @@ const names = (items: TabItem[]) => items.map(t => ('group' in t ? `${t.group.la
 test('thanh bên theo thứ tự: vận hành hằng ngày, thuế và tổng hợp, danh mục, thiết lập', () => {
   assert.deepEqual(MODULES.map(m => m.label), ['Tổng quan', 'Quỹ & Ngân hàng', 'Mua hàng', 'Bán hàng', 'Kho', 'Sản xuất', 'Tài sản, CCDC', 'Tiền lương', 'Thuế', 'Tổng hợp & Tài chính', 'Bảng dữ liệu', 'Danh mục', 'Thiết lập & Quản trị'])
   assert.deepEqual(module('money').screens, ['cash', 'bank', 'advances', 'cashcount', 'moneyforms'])
-  assert.deepEqual(module('catalogs').screens, ['accounts', 'catalog', 'items', 'companybanks', 'groups', 'import'])
+  assert.deepEqual(module('catalogs').screens, ['accounts', 'catalog', 'items', 'companybanks', 'costcenters', 'groups', 'import'])
   assert.deepEqual(module('system').screens, ['setup', 'opening', 'admin'])
 })
 test('mọi màn có đúng một phân hệ; chỉ các màn hai chiều mua, bán nằm ở cả Mua hàng và Bán hàng', () => {

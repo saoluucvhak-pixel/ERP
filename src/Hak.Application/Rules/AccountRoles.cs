@@ -88,6 +88,12 @@ public static class AccountRoles
         new("PAYROLL_UI_PAYABLE", "Lương", "Bảo hiểm thất nghiệp phải nộp"),
         new("PAYROLL_PIT_PAYABLE", "Lương", "Thuế TNCN khấu trừ phải nộp"),
         new("PAYROLL_UNION_PAYABLE", "Lương", "Kinh phí công đoàn phải nộp"),
+        new("PASSTHROUGH_FEE_PAYABLE", "Thuế và khoản thu hộ", "Phải trả khoản thu hộ trên hóa đơn bán: phí bảo vệ môi trường nước thải, tiền dịch vụ môi trường rừng", Optional: true),
+        new("RESOURCE_TAX_PAYABLE", "Thuế và khoản thu hộ", "Thuế tài nguyên phải nộp", Optional: true),
+        new("VAT_NON_DEDUCTIBLE_EXPENSE", "Thuế và khoản thu hộ", "Chi phí hoặc giá vốn nhận phần thuế GTGT đầu vào không được khấu trừ sau khi phân bổ", Optional: true),
+        new("TAX_PENALTY_EXPENSE", "Thuế và khoản thu hộ", "Chi phí tiền phạt vi phạm hành chính, chậm nộp thuế (gồm tài khoản con): dùng để gợi ý khoản không được trừ khi tính thuế TNDN", Optional: true),
+        new("FCT_VAT_PAYABLE", "Thuế và khoản thu hộ", "Thuế GTGT nhà thầu nước ngoài phải nộp", Optional: true),
+        new("FCT_CIT_PAYABLE", "Thuế và khoản thu hộ", "Thuế TNDN nhà thầu nước ngoài phải nộp", Optional: true),
         new("PAYROLL_OTHER_DEDUCTION", "Lương", "Các khoản khấu trừ khác từ lương (tài khoản theo dõi đối tượng như tạm ứng thì ghi riêng từng người)"),
     ];
 }

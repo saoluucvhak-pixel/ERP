@@ -137,6 +137,20 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Domain.Forms.FormRecord> FormRecords => Set<Domain.Forms.FormRecord>();
     public DbSet<Domain.Forms.FormRecordLine> FormRecordLines => Set<Domain.Forms.FormRecordLine>();
     public DbSet<Domain.Books.VatReliefEntry> VatReliefEntries => Set<Domain.Books.VatReliefEntry>();
+    public DbSet<Domain.Management.CostCenter> CostCenters => Set<Domain.Management.CostCenter>();
+    public DbSet<Domain.Management.Budget> Budgets => Set<Domain.Management.Budget>();
+    public DbSet<Domain.Management.BudgetLine> BudgetLines => Set<Domain.Management.BudgetLine>();
+    public DbSet<Domain.Management.DeferredSchedule> DeferredSchedules => Set<Domain.Management.DeferredSchedule>();
+    public DbSet<Domain.Management.DeferredScheduleRun> DeferredScheduleRuns => Set<Domain.Management.DeferredScheduleRun>();
+    public DbSet<Domain.Management.DeferredScheduleEntry> DeferredScheduleEntries => Set<Domain.Management.DeferredScheduleEntry>();
+    public DbSet<ResourceSource> ResourceSources => Set<ResourceSource>();
+    public DbSet<ResourceTaxRate> ResourceTaxRates => Set<ResourceTaxRate>();
+    public DbSet<ResourceTaxEntry> ResourceTaxEntries => Set<ResourceTaxEntry>();
+    public DbSet<WithholdingTaxTerm> WithholdingTaxTerms => Set<WithholdingTaxTerm>();
+    public DbSet<WithholdingTaxEntry> WithholdingTaxEntries => Set<WithholdingTaxEntry>();
+    public DbSet<CashPaymentThreshold> CashPaymentThresholds => Set<CashPaymentThreshold>();
+    public DbSet<TaxLineMark> TaxLineMarks => Set<TaxLineMark>();
+    public DbSet<VatApportionment> VatApportionments => Set<VatApportionment>();
     public DbSet<CitAdjustment> CitAdjustments => Set<CitAdjustment>();
     public DbSet<CitLoss> CitLosses => Set<CitLoss>();
     public DbSet<CitLossUse> CitLossUses => Set<CitLossUse>();
@@ -1411,6 +1425,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.ToTable(t => t.HasCheckConstraint("ck_loan_interest_entries_amount", "amount > 0"));
         });
 
+        ManagementModel.Configure(b);
         if (Database.IsSqlite()) ApplySqliteMoneyStorage(b);
         else ApplyExactDecimalPrecision(b);
         ApplySnakeCaseNames(b);
@@ -1428,6 +1443,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             v => v.HasValue ? MoneyMath.ToStorage(v.Value) : null,
             v => v.HasValue ? MoneyMath.FromStorage(v.Value) : null);
 
+        ManagementModel.SqliteMoney(b, money, moneyNullable);
         b.Entity<VoucherLine>().Property(x => x.Amount).HasConversion(money);
         b.Entity<VoucherLine>().Property(x => x.ForeignAmount).HasConversion(moneyNullable);
         b.Entity<JournalLine>().Property(x => x.Amount).HasConversion(money);

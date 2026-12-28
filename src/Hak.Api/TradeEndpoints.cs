@@ -27,7 +27,7 @@ public static class TradeEndpoints
         lines = i.Lines.OrderBy(l => l.LineNo).Select(l => new
         {
             l.LineNo, l.AdjustsLineNo, l.ItemId, l.StockDocumentId, l.StockLineNo, l.StockQuantity, l.AccountId, basis = l.Basis.ToString(), l.BasisQuantity, l.UnitPrice,
-            l.OrderId, l.OrderLineNo, l.Amount, l.FunctionalAmount, l.DiscountPercent, l.DiscountAmount, l.FunctionalDiscountAmount, l.VatRate, l.VatAmount, l.Description,
+            l.OrderId, l.OrderLineNo, l.Amount, l.FunctionalAmount, l.DiscountPercent, l.DiscountAmount, l.FunctionalDiscountAmount, l.VatRate, l.VatAmount, l.Description, l.IsPassThroughFee, l.CostCenterId,
         }),
     };
 

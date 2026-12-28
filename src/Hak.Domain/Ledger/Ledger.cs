@@ -38,6 +38,8 @@ public sealed class JournalLine
     public DateOnly? DueDate { get; set; }
     /// <summary>Cash-flow statement code copied from the voucher line (null = derived at report time).</summary>
     public string? CashFlowCode { get; set; }
+    /// <summary>Trung tâm chi phí chép từ dòng chứng từ; null với dữ liệu ghi trước khi có chiều này.</summary>
+    public Guid? CostCenterId { get; set; }
 }
 
 /// <summary>Signed-balance arithmetic (docs/01 §1, master prompt §36).</summary>

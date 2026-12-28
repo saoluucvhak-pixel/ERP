@@ -25,6 +25,10 @@ public sealed class Item
     /// <summary>Tài khoản doanh thu / chi phí mặc định của dịch vụ khi lập hóa đơn bán / mua (null = lấy theo vai trò SALES_REVENUE; mua phải khai).</summary>
     public Guid? RevenueAccountId { get; set; }
     public Guid? ExpenseAccountId { get; set; }
+    /// <summary>Khoản thu hộ, phí nhà nước (phí bảo vệ môi trường nước thải, tiền dịch vụ môi trường rừng): không phải doanh thu, không chịu thuế GTGT, ghi Có tài khoản phải trả thu hộ.</summary>
+    public bool IsPassThroughFee { get; set; }
+    /// <summary>Tài khoản phải trả của khoản thu hộ; null = theo vai trò PASSTHROUGH_FEE_PAYABLE.</summary>
+    public Guid? LiabilityAccountId { get; set; }
     /// <summary>Wood chips etc.: every receipt/issue line needs a dryness measurement to derive BDMT.</summary>
     public bool TracksDryness { get; set; }
     /// <summary>Hàng phải qua kiểm tra chất lượng (biên bản kiểm nghiệm đạt toàn bộ số lượng) trước khi ghi sổ phiếu nhập từ nhà cung cấp / khách trả lại.</summary>

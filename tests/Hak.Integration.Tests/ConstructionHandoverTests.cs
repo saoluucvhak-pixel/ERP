@@ -82,7 +82,7 @@ public class ConstructionHandoverTests
         Assert.Equal(300_000_000m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["2412"], D(3, 31)) + await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["2411"], D(3, 31)));
 
         // Chưa có thẻ thì bảng kiểm đóng kỳ báo lệch; tạo đủ thẻ thì khớp.
-        var check = new PeriodCloseChecklistService(s.Db, s.Stock, s.Settlement, s.Assets, s.Loans, new InvoiceService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock), s.Setup, new VatOffsetService(s.Db, s.Engine), s.Audit);
+        var check = new PeriodCloseChecklistService(s.Db, s.Stock, s.Settlement, s.Assets, s.Loans, new InvoiceService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock), s.Setup, new VatOffsetService(s.Db, s.Engine, s.Audit, h.Clock), s.Audit);
         var period = await s.Db.AccountingPeriods.Where(x => x.StartDate == D(3, 1)).Select(x => x.Id).SingleAsync();
         async Task<string> AssetGl() => (await check.ForPeriodAsync(h.Auditor, period)).Items.Single(i => i.Code == "ASSET_GL").Severity;
         var house = await s.Handovers.CreateCardAsync(h.Preparer, made.Id, 1, Card(h, "NX01", D(3, 5)));

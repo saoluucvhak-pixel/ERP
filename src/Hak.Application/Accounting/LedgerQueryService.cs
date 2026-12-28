@@ -142,7 +142,7 @@ public sealed partial class LedgerQueryService(HakDbContext db)
     /// each posted line with its counter-accounts and running balance, totals and closing balance.
     /// Có <paramref name="currency"/>: chỉ các dòng của loại ngoại tệ đó, kèm số nguyên tệ; dòng đánh giá lại chỉ đổi số quy đổi.
     /// </summary>
-    public async Task<AccountLedger> AccountLedgerAsync(SessionContext ctx, Guid accountId, DateOnly fromDate, DateOnly toDate, Guid? partnerId = null, string? currency = null)
+    public async Task<AccountLedger> AccountLedgerAsync(SessionContext ctx, Guid accountId, DateOnly fromDate, DateOnly toDate, Guid? partnerId = null, string? currency = null, Guid? costCenterId = null)
     {
         ctx.Require(Permissions.ReportView);
         var account = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == accountId && a.CompanyId == ctx.CompanyId)
@@ -152,6 +152,14 @@ public sealed partial class LedgerQueryService(HakDbContext db)
         var lineSet = db.JournalLines.Where(l => l.CompanyId == ctx.CompanyId && l.AccountId == accountId && l.PostingDate <= toDate);
         if (partnerId is not null) lineSet = lineSet.Where(l => l.PartnerId == partnerId);
         if (currency is not null) lineSet = lineSet.Where(l => l.ForeignCurrency == currency);
+        if (costCenterId is { } center)
+        {
+            // Bộ phận cha gồm cả các bộ phận cấp dưới, như báo cáo kết quả theo bộ phận.
+            var centers = await db.CostCenters.AsNoTracking().Where(c => c.CompanyId == ctx.CompanyId).ToListAsync();
+            if (centers.All(c => c.Id != center)) throw new DomainException(ErrorCodes.NotFound, "Bộ phận không tồn tại.");
+            var within = Management.CostCenterService.Subtree(centers, center);
+            lineSet = lineSet.Where(l => l.CostCenterId != null && within.Contains(l.CostCenterId.Value));
+        }
         var opening = (await SumBySideAsync(lineSet.Where(l => l.PostingDate < fromDate))).Sum(x => (int)x.Side * x.Total);
         // Cộng nguyên tệ ở máy chủ ứng dụng: trường có thể trống (dòng đánh giá lại).
         var openingForeign = currency is null ? 0 : (await lineSet.Where(l => l.PostingDate < fromDate && l.ForeignAmount != null).Select(l => new { l.Side, l.ForeignAmount }).ToListAsync()).Sum(x => (int)x.Side * x.ForeignAmount!.Value);

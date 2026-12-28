@@ -454,6 +454,46 @@ internal static class ImmutabilityTriggers
             yield return $"CREATE TRIGGER trg_{t}_append_only BEFORE UPDATE OR DELETE ON {t} FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
     }
 
+    /// <summary>Bộ phận, ngân sách, lịch phân bổ, thuế tài nguyên, thuế nhà thầu (Phase61). Danh sách cột chép vào đây, không lấy từ mã đang sửa để bản nâng cấp cũ không đổi.</summary>
+    public static IEnumerable<string> ManagementStatements()
+    {
+        const string Run = "EXECUTE FUNCTION hak_ledger_immutable();";
+        static string Changed(IEnumerable<string> columns) => string.Join(" OR ", columns.Select(c => $"NEW.{c} IS DISTINCT FROM OLD.{c}"));
+        foreach (var t in new[] { "withholding_tax_entries", "vat_apportionments" })
+            yield return $"CREATE TRIGGER trg_{t}_append_only BEFORE UPDATE OR DELETE ON {t} FOR EACH ROW {Run}";
+        foreach (var (t, columns) in ManagementFrozen)
+        {
+            yield return $"CREATE TRIGGER trg_{t}_no_delete BEFORE DELETE ON {t} FOR EACH ROW {Run}";
+            yield return $"CREATE TRIGGER trg_{t}_frozen BEFORE UPDATE ON {t} FOR EACH ROW WHEN (OLD.voided_at IS NOT NULL OR {Changed(columns)}) {Run}";
+        }
+        foreach (var t in new[] { "deferred_schedules", "deferred_schedule_runs", "budgets" })
+            yield return $"CREATE TRIGGER trg_{t}_no_delete BEFORE DELETE ON {t} FOR EACH ROW {Run}";
+        yield return "CREATE TRIGGER trg_deferred_schedules_frozen BEFORE UPDATE ON deferred_schedules FOR EACH ROW WHEN (OLD.status = 2 OR "
+            + Changed(["company_id", "number", "direction", "method", "journal_line_id", "total_amount", "start_date", "end_date", "deferred_account_id", "target_account_id", "cost_center_id"]) + $") {Run}";
+        yield return $"CREATE TRIGGER trg_deferred_schedule_runs_frozen BEFORE UPDATE ON deferred_schedule_runs FOR EACH ROW WHEN (OLD.status = 2 OR {Changed(["company_id", "period_id"])} OR (OLD.voucher_id IS NOT NULL AND NEW.voucher_id IS DISTINCT FROM OLD.voucher_id)) {Run}";
+        yield return """
+            CREATE OR REPLACE FUNCTION hak_budget_lines_draft() RETURNS trigger LANGUAGE plpgsql AS $$
+            DECLARE v_status integer;
+            BEGIN
+              SELECT status INTO v_status FROM budgets WHERE id = CASE WHEN TG_OP = 'INSERT' THEN NEW.budget_id ELSE OLD.budget_id END;
+              IF v_status <> 1 THEN RAISE EXCEPTION 'LEDGER_IMMUTABLE'; END IF;
+              IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+              RETURN NEW;
+            END $$;
+            CREATE TRIGGER trg_budget_lines_draft_only BEFORE INSERT OR UPDATE OR DELETE ON budget_lines FOR EACH ROW EXECUTE FUNCTION hak_budget_lines_draft();
+            """;
+    }
+
+    public static readonly (string Table, string[] Columns)[] ManagementFrozen =
+    [
+        ("resource_tax_rates", ["company_id", "source_id", "effective_from", "unit_price", "tax_percent", "legal_basis"]),
+        ("resource_tax_entries", ["company_id", "source_id", "period_id", "extracted_quantity", "commercial_quantity", "taxable_quantity", "unit_price", "tax_percent", "gross_tax", "relief", "tax"]),
+        ("withholding_tax_terms", ["company_id", "partner_id", "contract_no", "method", "vat_percent", "cit_percent", "vat_deductible", "expense_account_id"]),
+        ("cash_payment_thresholds", ["company_id", "effective_from", "amount", "legal_basis"]),
+        ("tax_line_marks", ["company_id", "journal_line_id", "kind"]),
+        ("deferred_schedule_entries", ["company_id", "schedule_id", "run_id", "period_end", "amount"]),
+    ];
+
     /// <summary>
     /// Phase 55: biên bản bàn giao công trình chỉ thêm; tham số lương, mức lương chỉ được hủy hoặc ghi ngày hết hiệu lực; bảng tính lương đã xác nhận (2) chỉ được hủy (3) hoặc mở lại bản mới (1, tăng version),
     /// dòng chỉ sửa khi còn nháp (1).

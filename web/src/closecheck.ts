@@ -24,6 +24,7 @@ export function checkLinks(code: string, screen: string, p: ClosePeriod): CheckL
     case 'ADVANCE_DRAFTS': return one({ list: { status: 'pending' } })
     case 'ADVANCE_OVERDUE': return one({ list: { status: 'overdue' } })
     case 'CLOSING_VOUCHER': case 'YEAR_RESULT': return []     // xem trước và tạo ngay ở màn đang mở
+    case 'DEFERRED_SCHEDULE': return one({ periodId: p.id })
     case 'CONSIGNMENT_HALF': return one({ tab: '01-BH' }, 'Sales')
     default: return one()
   }
