@@ -205,7 +205,7 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
     if (source.kind === 'preset') return source.sheet
     const s = source.book.sheets[sheetNo]
     const m = mapSheet(s.rows, k.fields, { picks, serial: source.kind === 'xlsx', date1904: source.book.date1904 })
-    if (!m) return { error: `Trang "${s.name}" không có dòng tiêu đề (cần ít nhất 2 cột trùng tên với tệp mẫu trong 10 dòng đầu).` }
+    if (!m) return { error: `Không tìm thấy dòng tiêu đề${source.book.sheets.length > 1 ? ` ở trang "${s.name}"` : ''} (cần ít nhất 2 cột trùng tên với tệp mẫu trong 10 dòng đầu).` }
     const formula = problemText(s)
     return formula ? { ...m, problems: [{ line: 0, field: '', message: formula }, ...m.problems] } : m
   }, [source, sheetNo, picks, k.fields])
@@ -282,7 +282,7 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
       </section>}
 
       {mapped && <section className="panel">
-        <h3>{fileName}{source && source.kind !== 'preset' ? ` · trang “${source.book.sheets[sheetNo].name}”` : ''}: {mapped.rows.length} dòng dữ liệu</h3>
+        <h3>{fileName}{source?.kind === 'xlsx' && source.book.sheets.length > 1 ? ` · trang “${source.book.sheets[sheetNo].name}”` : ''}: {mapped.rows.length} dòng dữ liệu</h3>
         {mapped.headerLine > 0 && <p className="muted">Dòng tiêu đề là dòng {mapped.headerLine}; sau tiêu đề có {mapped.total} dòng, nhận {mapped.rows.length} dòng{mapped.blank ? `, bỏ qua ${mapped.blank} dòng trống` : ''}.{source?.kind === 'xlsx' && source.book.date1904 ? ' Tệp dùng hệ ngày 1904; ngày đã đổi theo hệ này.' : ''}</p>}
         <p>Cột nhận ra: {k.fields.filter(f => mapped.map[f.key] !== undefined).map(f => f.label).join(', ')}
           {mapped.unknown.length > 0 && <> · <span className="muted">bỏ qua cột: {mapped.unknown.join(', ')}</span></>}</p>

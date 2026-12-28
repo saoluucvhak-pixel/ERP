@@ -78,7 +78,7 @@ export function xmlTags(xml: string): XmlTag[] {
   const scopes: Record<string, string>[] = [{ xml: NS_XML }]
   const lookup = (prefix: string) => { for (let i = scopes.length - 1; i >= 0; i--) if (prefix in scopes[i]) return scopes[i][prefix]; return prefix === '' ? '' : undefined }
   const clean = xml.replace(/<!--[\s\S]*?-->/g, '').replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '').replace(/<\?[\s\S]*?\?>/g, '').replace(/<!DOCTYPE[^>]*>/gi, '')
-  for (const m of clean.matchAll(/<(\/?)([A-Za-z_][\w.\-]*(?::[A-Za-z_][\w.\-]*)?)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g)) {
+  for (const m of clean.matchAll(/<(\/?)([A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g)) {
     if (m[1]) { if (scopes.length > 1) scopes.pop(); continue }
     const raw = [...m[3].matchAll(/([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(a => ({ qname: a[1], value: unescapeXml(a[2] ?? a[3] ?? '') }))
     const scope: Record<string, string> = {}
