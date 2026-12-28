@@ -1,5 +1,10 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Hồi quy toàn bộ: đợt 8 — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — bản ghép main (đợt 4, 5) với đợt 6 (PR 189) và đợt 7 (PR 190): build đạt, domain 237/237, tích hợp SQLite 1154/1154 và PostgreSQL 16 1154/1154, web 490/490, lint và build web đạt; e2e đạt trên CI của từng PR.
+
+Chi tiết: `docs/audit/2026-12-28-regression-8.md`.
 ## Hiệu năng tìm kiếm: đợt 7 — 28/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — đo ở 10.000 và 100.000 chứng từ trên SQLite và PostgreSQL; tìm `tk:`, `kh:` lọc bớt ở CSDL trước khi so (1,2 đến 1,6 giây còn 2 đến 237 ms với tìm cụ thể); không thêm chỉ mục, không migration; tìm theo số tiền 0,7 đến 0,8 giây ở 100.000 chứng từ, muốn nhanh hơn cần cột tổng lưu sẵn (để sau, xin duyệt riêng).
