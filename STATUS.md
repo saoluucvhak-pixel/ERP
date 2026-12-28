@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Rà soát nhập liệu giai đoạn 2: đơn vị tính, bảng tỷ giá, tình trạng tích hợp — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — danh mục đơn vị tính (vật tư mới phải dùng mã trong danh mục, vật tư cũ giữ chữ cũ tới khi xác nhận gộp, hệ số theo từng vật tư); bảng tỷ giá theo ngày, ngân hàng, loại, hóa đơn bán gợi ý tỷ giá mua, hóa đơn mua gợi ý tỷ giá bán; trang tình trạng tích hợp ở Quản trị. Migration `Phase63UnitsFxQuotes` (SQLite và PostgreSQL), không quyền mới, không đổi hạch toán.
+
+Chi tiết: `docs/audit/2026-12-28-data-entry-review.md`, phần giai đoạn 2.
+
 ## Rà soát nhập liệu đợt 1: chống sai số liệu — 28/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — sửa dự thảo hợp đồng lưu được trở lại và giữ đủ loại tiền, tỷ giá, ngày ký, tiền thuế, ghi chú dòng, % mốc; chặn hai người cùng sửa; đơn hàng có ô ngày giao dự kiến, loại tiền, chiết khấu, đơn kế thừa lấy loại tiền của hợp đồng, không giảm giá lần hai; danh mục loại tiền dùng chung; nút ghi nhận hóa đơn bán đã phát hành bên ngoài; nút kiểm tra bộ báo cáo; lối tắt Hợp đồng mua, bán. Không migration, không quyền mới, không đổi hạch toán. Giai đoạn 2, 3 của prompt rà soát chưa làm.

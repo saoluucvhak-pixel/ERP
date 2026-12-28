@@ -23,6 +23,8 @@ public sealed record RequiresQcRequest(bool Requires);
 /// <summary>Sửa tên / đơn vị / trạng thái dùng: gửi kèm giá trị đang xem để không ghi đè thay đổi của người khác.</summary>
 public sealed record CatalogBasicsRequest(CatalogBasics Seen, CatalogBasics Next);
 
+public sealed record UnitMapRequest(string From, string To, int SeenItems);
+
 public static class InventoryEndpoints
 {
     private static object Dto(StockDocument d) => new
@@ -34,6 +36,12 @@ public static class InventoryEndpoints
 
     public static void MapInventoryEndpoints(this WebApplication app)
     {
+        // Danh mục đơn vị tính: thêm, sửa tên, ngừng dùng; thống kê cách ghi trên vật tư; gộp cách ghi cũ vào mã danh mục khi người dùng xác nhận.
+        app.MapGet("/api/units", async (HttpContext http, Hak.Application.Setup.UnitService s) => Results.Ok(await s.ListAsync(await http.SessionAsync())));
+        app.MapPost("/api/units", async (HttpContext http, Hak.Application.Setup.UnitInput r, Hak.Application.Setup.UnitService s) => Results.Ok(new { (await s.SaveAsync(await http.SessionAsync(), null, r)).Id }));
+        app.MapPut("/api/units/{id:guid}", async (HttpContext http, Guid id, long? rowVersion, Hak.Application.Setup.UnitInput r, Hak.Application.Setup.UnitService s) => Results.Ok(new { (await s.SaveAsync(await http.SessionAsync(), id, r, rowVersion)).Id }));
+        app.MapGet("/api/units/usage", async (HttpContext http, Hak.Application.Setup.UnitService s) => Results.Ok(await s.UsageAsync(await http.SessionAsync())));
+        app.MapPost("/api/units/map", async (HttpContext http, UnitMapRequest r, Hak.Application.Setup.UnitService s) => Results.Ok(await s.MapAsync(await http.SessionAsync(), r.From, r.To, r.SeenItems)));
         var api = app.MapGroup("/api");
 
         api.MapGet("/warehouses", async (HttpContext http, HakDbContext db) =>

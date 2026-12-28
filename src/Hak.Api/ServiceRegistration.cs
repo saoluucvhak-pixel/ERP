@@ -95,6 +95,8 @@ public static class ServiceRegistration
         services.AddScoped<DiscountReportService>();
         services.AddScoped<NumberingService>();
         services.AddScoped<Hak.Application.Setup.GroupService>();
+        services.AddScoped<Hak.Application.Setup.UnitService>();
+        services.AddScoped<Hak.Application.Fx.FxQuoteService>();
         services.AddScoped<Hak.Application.Setup.SimilarNameService>();
         services.AddScoped<Hak.Application.Banking.BankAccountService>();
         services.AddScoped<Hak.Application.Equity.EquityService>();

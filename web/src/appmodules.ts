@@ -132,7 +132,7 @@ export const MODULES: AppModule[] = [
     key: 'catalogs', label: 'Danh mục', icon: '🗃️', screens: ['accounts', 'catalog', 'items', 'companybanks', 'groups', 'import'], title: 'DANH MỤC',
     flow: [{ label: 'Hệ thống tài khoản', icon: '📒', screen: 'accounts' }, { label: 'Khách hàng, nhà cung cấp, nhân viên', icon: '👤', screen: 'catalog' }, { label: 'Kho, vật tư, dịch vụ', icon: '🏬', screen: 'items' }, { label: 'Tài khoản ngân hàng', icon: '🏦', screen: 'companybanks' }, { label: 'Nhóm danh mục', icon: '🗂️', screen: 'groups' }, { label: 'Nhập từ Excel/CSV', icon: '📥', screen: 'import' }],
     reports: [{ label: 'Báo cáo theo nhóm danh mục', screen: 'groups' }],
-    catalogs: [],
+    catalogs: [{ label: 'Đơn vị tính', screen: 'items' }, { label: 'Tiền tệ và tỷ giá', screen: 'fx' }],
   },
   {
     key: 'system', label: 'Thiết lập & Quản trị', icon: '⚙️', screens: ['setup', 'opening', 'admin'], title: 'THIẾT LẬP, QUẢN TRỊ',

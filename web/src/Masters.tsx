@@ -1,3 +1,4 @@
+import { UnitsPanel, type UnitRow } from './UnitsPanel'
 import { choices } from './active'
 import { askForm } from './ask'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
@@ -252,6 +253,7 @@ const basics = (x: { name: string; unit?: string; isActive?: boolean }) => ({ na
 const NO_GROUP = 'none'
 
 function Stock() {
+  const [units, setUnits] = useState<UnitRow[]>([])
   const [whs, setWhs] = useState<Warehouse[]>([])
   const [items, setItems] = useState<Item[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -310,6 +312,7 @@ function Stock() {
         </div>
       </section>
       <DrynessMethods needed={items.some(i => i.tracksDryness)} />
+      <UnitsPanel onChange={setUnits} />
       <section className="panel">
         <h3>Vật tư, hàng hóa</h3>
         <SmartFilter label="Vật tư" {...lf.bar} placeholder="Tìm mã, tên, đơn vị tính, tài khoản kho"
@@ -332,7 +335,8 @@ function Stock() {
           {groupChoices.length > 0 && <label>Nhóm <select aria-label="Nhóm vật tư mới" value={item.groupId} onChange={e => { const id = e.target.value, d = id ? itemGroups.defaultsOf(id) : {}; setItem(x => ({ ...x, groupId: id, unit: d.unit ?? x.unit, inventoryAccountId: d.inventoryAccountId ?? x.inventoryAccountId })) }}><option value="">— không chọn —</option>{groupChoices.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>}
           <label>Mã <input value={item.code} onChange={e => setItem(x => ({ ...x, code: e.target.value.toUpperCase() }))} /></label>
           <label>Tên <input value={item.name} onChange={e => setItem(x => ({ ...x, name: e.target.value }))} /></label>
-          <label>ĐVT <input value={item.unit} onChange={e => setItem(x => ({ ...x, unit: e.target.value }))} size={6} /></label>
+          <label>ĐVT <input list="unit-codes" aria-label="Đơn vị tính vật tư mới" value={item.unit} onChange={e => setItem(x => ({ ...x, unit: e.target.value }))} size={6} />
+            <datalist id="unit-codes">{units.filter(u => u.isActive).map(u => <option key={u.id} value={u.code}>{u.name}</option>)}</datalist></label>
           <label>TK kho <AccountSelect accounts={accounts} value={item.inventoryAccountId} onChange={v => setItem(x => ({ ...x, inventoryAccountId: v }))}
             filter={a => a.cashKind === 'None' && a.openItemNature === 'None' && !a.requiresPartner} ariaLabel="TK kho" /></label>
           <label><input type="checkbox" checked={item.tracksDryness} onChange={e => setItem(x => ({ ...x, tracksDryness: e.target.checked }))} /> Đo độ khô</label>

@@ -123,6 +123,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             var i = await db.Items.FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Vật tư không tồn tại.");
             RequireUnchanged(seen, new(i.Name, i.Unit, i.IsActive), $"Vật tư {i.Code}");
             var unit = next.Unit.Trim();
+            if (unit != i.Unit) unit = await Hak.Application.Setup.UnitService.RequireAsync(db, ctx.CompanyId, unit);
             if (unit != i.Unit)
             {
                 if (await db.StockDocumentLines.AnyAsync(l => l.ItemId == id) || await db.TradeOrderLines.AnyAsync(l => l.ItemId == id) || await db.CommercialInvoiceLines.AnyAsync(l => l.ItemId == id)
@@ -162,6 +163,7 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                       ?? throw new DomainException(ErrorCodes.AccountNotFound, $"Tài khoản {inventoryAccountCode} không tồn tại.");
             if (!acc.IsPostable || acc.CashKind != CashKind.None || acc.OpenItemNature != OpenItemNature.None || acc.RequiresPartner)
                 throw new DomainException(ErrorCodes.ValidationFailed, $"Tài khoản {acc.Code} không dùng làm tài khoản hàng tồn kho (phải là TK chi tiết, không phải tiền/công nợ).");
+            unit = await Hak.Application.Setup.UnitService.RequireAsync(db, ctx.CompanyId, unit);
             var item = new Item { Id = Ids.New(), CompanyId = ctx.CompanyId, Code = code, Name = name, Unit = unit, InventoryAccountId = acc.Id, TracksDryness = tracksDryness, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
             db.Items.Add(item);
             await audit.AppendAsync(ctx.CompanyId, ctx, "item.create", "item", item.Id.ToString(), new { code, name, unit, inventoryAccountCode, tracksDryness });
@@ -190,7 +192,8 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
                     throw new DomainException(ErrorCodes.ValidationFailed, $"Tài khoản {a.Code} không dùng làm tài khoản {what} (phải là TK chi tiết đang dùng, không phải tiền / công nợ).");
                 return a.Id;
             }
-            var item = new Item { Id = Ids.New(), CompanyId = ctx.CompanyId, Code = code.Trim(), Name = name.Trim(), Unit = unit.Trim(), IsService = true,
+            unit = await Hak.Application.Setup.UnitService.RequireAsync(db, ctx.CompanyId, unit);
+            var item = new Item { Id = Ids.New(), CompanyId = ctx.CompanyId, Code = code.Trim(), Name = name.Trim(), Unit = unit, IsService = true,
                 RevenueAccountId = await Acc(revenueAccountCode, "doanh thu"), ExpenseAccountId = await Acc(expenseAccountCode, "chi phí"), CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
             db.Items.Add(item);
             await audit.AppendAsync(ctx.CompanyId, ctx, "item.create_service", "item", item.Id.ToString(), new { code, name, unit, revenueAccountCode, expenseAccountCode });
@@ -221,7 +224,9 @@ public sealed class StockService(HakDbContext db, AccountingEngine engine, Audit
             if (!clear && item.TracksDryness) throw new DomainException(ErrorCodes.ValidationFailed, $"{item.Code} theo dõi độ khô: đơn vị quy đổi là BDMT theo độ khô từng thời điểm, không khai báo hệ số cố định.");
             if (!clear && string.Equals(altUnit!.Trim(), item.Unit, StringComparison.OrdinalIgnoreCase)) throw new DomainException(ErrorCodes.ValidationFailed, "Đơn vị quy đổi phải khác đơn vị chính.");
             var old = new { item.AltUnit, item.AltFactor };
-            item.AltUnit = clear ? null : altUnit!.Trim(); item.AltFactor = clear ? null : factor;
+            var alt = clear ? null : await Hak.Application.Setup.UnitService.RequireAsync(db, ctx.CompanyId, altUnit!, "Đơn vị quy đổi");
+            if (alt is not null && string.Equals(alt, item.Unit, StringComparison.OrdinalIgnoreCase)) throw new DomainException(ErrorCodes.ValidationFailed, "Đơn vị quy đổi phải khác đơn vị chính.");
+            item.AltUnit = alt; item.AltFactor = clear ? null : factor;
             await audit.AppendAsync(ctx.CompanyId, ctx, "item.alt_unit", "item", item.Id.ToString(), new { old, item.AltUnit, item.AltFactor });
             await db.SaveChangesAsync();
             return item;

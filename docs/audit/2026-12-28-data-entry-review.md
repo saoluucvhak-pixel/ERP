@@ -29,3 +29,22 @@ Không đổi định khoản, số dư, phương pháp thuế, giá xuất kho.
 - Hợp đồng giá theo BDMT nhưng lượng theo MT: chưa quy đổi (đã nêu ở PR 182).
 - Giai đoạn 2 (danh mục Bộ phận, Trung tâm chi phí, Đơn vị tính, Tiền tệ và tỷ giá; đơn vị phụ theo vật tư; khởi tạo theo phân hệ; tình trạng tích hợp; lối tắt hợp đồng ở LAUNCHER) và giai đoạn 3 (lịch sử lô nhập, đối chiếu số dư ban đầu, bảng phụ thuộc cuối kỳ, kiểm thử xuyên suốt) chưa làm: mỗi phần cần migration và quyết định nghiệp vụ riêng, làm ở các PR sau.
 - Chưa chạy giao diện với từng vai trò thực tế, màn hẹp, chế độ sáng tối; chưa có ảnh màn hình.
+
+# Giai đoạn 2: danh mục và thiết lập (28/12/2026)
+
+Chị duyệt 28/12/2026 hai đề xuất: danh mục đơn vị tính và bảng tỷ giá. Bộ phận, trung tâm chi phí đã có ở PR 181 (`CostCenter`), không làm lại ở đây. Migration `Phase63UnitsFxQuotes` (SQLite và PostgreSQL), đặt số 63 để không trùng Phase61, Phase62 của PR 180, 181.
+
+## Đã làm
+
+1. **Đơn vị tính** (Danh mục → Kho, vật tư → Đơn vị tính; `UnitService`, bảng `units_of_measure`). Mã không trùng trong công ty kể cả chỉ khác hoa thường, dấu; mã không đổi sau khi lập; tên sửa được; ngừng dùng, dùng lại; mỗi thao tác ghi nhật ký. Công ty đã khai danh mục thì vật tư mới, vật tư đổi đơn vị chính hoặc đơn vị quy đổi phải dùng mã đang dùng trong danh mục (gõ "Tấn" được đưa về "tấn"); chưa khai thì như cũ. Bảng các cách ghi đơn vị trên vật tư đọc giống nhau hoặc chưa có trong danh mục; phần mềm không tự gộp, người dùng chọn đơn vị đích và xác nhận từng cách ghi (chỉ đổi chữ, không đổi số lượng, hệ số). Hệ số quy đổi vẫn theo từng vật tư: cùng mã "thùng", hàng A 12 cái, hàng B 24 cái. BDMT theo độ khô để riêng như trước.
+2. **Tiền tệ và tỷ giá** (Ngoại tệ → Bảng tỷ giá, có lối vào ở Danh mục; `FxQuoteService`, bảng `fx_quotes`). Tỷ giá theo loại tiền, ngày, nguồn (ngân hàng), loại (mua, bán, chuyển khoản, trung tâm). Hóa đơn bán gợi ý tỷ giá mua, hóa đơn mua gợi ý tỷ giá bán, lấy ngày công bố gần nhất không sau ngày hóa đơn; người lập bấm Dùng hoặc tự nhập. Không có tỷ giá đúng loại thì không gợi ý, không lấy loại khác thay. Chứng từ lưu tỷ giá riêng nên sửa, xóa dòng ở bảng không đổi chứng từ đã lập. Quản trị hệ thống thêm được loại tiền mới (`POST /api/currencies`, mã ISO 3 chữ).
+3. **Tình trạng tích hợp** (Quản trị, chỉ quản trị hệ thống): môi trường dữ liệu thật hay thử nghiệm, hóa đơn điện tử (nhà cung cấp, giả lập hay thật, hóa đơn bị từ chối, đang chờ, chưa ghi sổ), sao lưu tự động, truy cập từ xa và chứng chỉ; mỗi dòng có trạng thái, thời điểm, lỗi và nút mở đúng nơi sửa. Chỉ đọc, không lộ mật khẩu.
+
+Không đổi định khoản, số dư, phương pháp thuế, giá xuất kho. Không quyền mới (dùng `catalog.manage`, quản trị hệ thống).
+
+## Còn lại của giai đoạn 2
+
+- Nhập lô đơn vị tính, tỷ giá từ Excel; lịch sử từng dòng tỷ giá ngoài nhật ký chung.
+- Một vật tư nhiều đơn vị quy đổi (thùng và lốc); nhập chứng từ theo đơn vị quy đổi.
+- Dùng bảng tỷ giá cho dự báo dòng tiền (`CurrentRates`) và cho đánh giá lại cuối kỳ: đổi cách tính nên cần chị duyệt riêng.
+- Khởi tạo theo phân hệ (trạng thái cấu hình, người phụ trách), xem trước màn theo vai trò: chưa làm.
