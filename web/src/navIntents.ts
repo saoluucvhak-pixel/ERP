@@ -1,7 +1,7 @@
 /** Ý định mở màn hình từ "Thêm nhanh": chiều bán/mua + loại chứng từ cụ thể, để mỗi nút mở ĐÚNG form (không phụ thuộc màn đang mở hay mặc định của màn). */
 export type NavKind = 'Sales' | 'Purchase'
 /** Chứng từ cần mở thẳng (từ danh sách việc cần làm). */
-export type OpenType = 'voucher' | 'invoice' | 'stockDocument' | 'paymentOrder' | 'order' | 'contract' | 'advance' | 'serviceAcceptance' | 'productionOrder' | 'assetRequest' | 'assetRepair'
+export type OpenType = 'voucher' | 'invoice' | 'stockDocument' | 'paymentOrder' | 'order' | 'contract' | 'advance' | 'serviceAcceptance' | 'productionOrder' | 'assetRequest' | 'assetRepair' | 'partner' | 'item'
 export interface OpenTarget { type: OpenType; id: string }
 /** Nguồn để lập chứng từ mới ở màn đích. Chỉ mang khóa: màn đích tải lại nguồn theo phiên, công ty và quyền hiện tại, không tin số liệu của màn đi. */
 export type SourceRef =
@@ -39,6 +39,8 @@ export interface NavIntent {
   section?: string
   /** Mở sẵn biểu mẫu lập mới của màn (biểu mẫu nằm sau một nút bấm). */
   create?: boolean
+  /** Chữ điền sẵn vào ô tìm của danh sách ở màn đích (tìm nhanh Ctrl+K: "Xem tất cả", mở đối tượng, vật tư). Chỉ cho lần mở này. */
+  search?: string
   /** Báo cáo theo mẫu: họ mẫu cần mở (B01, B02, B03, B09) khi chưa biết mẫu công ty đang dùng. */
   reportForm?: string
   periodId?: string

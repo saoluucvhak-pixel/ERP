@@ -12,13 +12,16 @@ import { PartnerBankModal } from './BankAccounts'
 import { EntityGroupsButton } from './groupLib'
 import { useGroups } from './groupdata'
 import { confirmSimilar } from './similar'
+import { focusRowProps, useOpenTarget } from './opentarget'
+import { navStore } from './nav'
 
 /** Danh mục đối tượng: thêm, sửa tên / mã số thuế, ngừng sử dụng (không xóa đối tượng đã phát sinh). */
 export function CatalogView() {
   const [list, setList] = useState<Partner[]>([])
   const [edit, setEdit] = useState<Record<string, { name: string; taxCode: string; isActive: boolean; address: string; phone: string; email: string; creditLimit: string; terms: string; discPct: string; discDays: string; discOpts: string }>>({})
   const [nw, setNw] = useState({ code: '', name: '', taxCode: '', roles: 'Customer', groupId: '' })
-  const [fs, patchFs, clearFs] = useFilterState('catalog')
+  const openId = useOpenTarget('partner')
+  const [fs, patchFs, clearFs] = useFilterState('catalog', navStore.intent?.search ? { q: navStore.intent.search } : undefined)
   const [info, setInfo] = useState('')
   const [bankOf, setBankOf] = useState<Partner | null>(null)
   const groups = useGroups('Partner')
@@ -57,7 +60,7 @@ export function CatalogView() {
           const base = { name: p.name, taxCode: p.taxCode ?? '', isActive: p.isActive, address: p.address ?? '', phone: p.phone ?? '', email: p.email ?? '',
             creditLimit: p.creditLimit ? formatMoney(p.creditLimit) : '', terms: p.paymentTermsDays == null ? '' : String(p.paymentTermsDays), discPct: p.paymentDiscountPercent ? formatMoney(p.paymentDiscountPercent) : '', discDays: p.paymentDiscountDays == null ? '' : String(p.paymentDiscountDays), discOpts: p.paymentDiscountOptions ?? '' }
           const dirty = (Object.keys(base) as (keyof typeof base)[]).some(k => v[k] !== base[k])
-          return <tr key={p.id}><td>{p.code}</td>
+          return <tr key={p.id} {...focusRowProps(p.id, openId)}><td>{p.code}</td>
             <td><input aria-label="Tên" value={v.name} onChange={e => set(p, { name: e.target.value })} style={{ minWidth: 260 }} /></td>
             <td><input aria-label="Mã số thuế" value={v.taxCode} onChange={e => set(p, { taxCode: e.target.value })} /></td>
             <td><input aria-label="Địa chỉ" value={v.address} onChange={e => set(p, { address: e.target.value })} style={{ minWidth: 200 }} /></td>

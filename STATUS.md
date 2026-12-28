@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Tìm kiếm: đợt 4, tìm nhanh toàn hệ thống — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — Ctrl+K tìm cả chứng từ, hóa đơn, đối tượng, vật tư, tài khoản theo quyền xem hiện có (không tìm dữ liệu lương), mở thẳng đúng hồ sơ; số hiệu tài khoản có từ khóa và chỉ khớp từ đầu (lỗi 12); tô đậm chữ khớp; nhóm hay dùng; gợi ý khi gõ sai. Không migration, không quyền mới.
+
+Chi tiết: `docs/audit/2026-12-28-search-4.md`.
+
 ## Tìm kiếm, bộ lọc: đợt 3 — 28/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — ô tìm hiểu OR, NOT (-từ), ngoặc, trường `kh:`, `tk:`, `vt:`, `so:`; tài khoản và đối tượng xét trên cùng một dòng chứng từ; danh sách không nhận trường thì báo rõ; ngày nhanh hôm qua, tuần trước, 7 và 30 ngày qua, cả tháng này; dòng "Đang lọc" diễn giải từng điều kiện; bộ lọc đã lưu đổi tên, nhân bản, ghim, đặt mặc định (vẫn lưu trên máy, chị chốt); nút Thử lại khi tải danh sách lỗi. Không migration, không quyền mới, không đổi định khoản. Đợt 4 đến 8 chưa được duyệt.
