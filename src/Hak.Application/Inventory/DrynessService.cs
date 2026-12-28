@@ -243,7 +243,7 @@ public sealed class DrynessService(HakDbContext db, AuditService audit, IClock c
                 om, ob, im, ib, xm, xb, closingMt, ob + ib - xb,
                 g.Where(m => m.Quantity > 0 && !bdmt.ContainsKey(m.Id)).Sum(m => m.Quantity),
                 -g.Where(m => m.Quantity < 0 && !bdmt.ContainsKey(m.Id)).Sum(m => m.Quantity),
-                estIn, estOut, closingEst, closingMt > 0 ? Math.Round(closingEst / closingMt * 100, 2) : null);
+                estIn, estOut, closingEst, closingMt > 0 ? MoneyMath.Round(closingEst / closingMt * 100, 2) : null);
         }).OrderBy(r => r.WarehouseCode, StringComparer.Ordinal).ThenBy(r => r.ItemCode, StringComparer.Ordinal).ToList();
     }
 

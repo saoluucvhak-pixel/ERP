@@ -344,8 +344,8 @@ public sealed partial class AssetRepairService(HakDbContext db, StockService sto
             var hours = failures.Sum(r => (decimal)(r.EndTime!.Value - r.StartTime!.Value).TotalHours);
             var n = failures.Count;
             var a = assets[g.Key];
-            return new MaintenanceKpiRow(a.Id, a.Code, a.Name, dept.GetValueOrDefault(a.Id), n, Math.Round(hours, 2), n == 0 ? null : Math.Round(hours / n, 2),
-                n == 0 ? null : Math.Round((planned - hours) / n, 2), Math.Round(hours / planned * 100, 2), g.Sum(r => costs[r.Id].Labour), g.Sum(r => costs[r.Id].Material),
+            return new MaintenanceKpiRow(a.Id, a.Code, a.Name, dept.GetValueOrDefault(a.Id), n, MoneyMath.Round(hours, 2), n == 0 ? null : MoneyMath.Round(hours / n, 2),
+                n == 0 ? null : MoneyMath.Round((planned - hours) / n, 2), MoneyMath.Round(hours / planned * 100, 2), g.Sum(r => costs[r.Id].Labour), g.Sum(r => costs[r.Id].Material),
                 g.Sum(r => costs[r.Id].Total), g.Count(r => r.Type == RepairType.Preventive));
         }).OrderByDescending(r => r.TotalCost).ToList();
     }

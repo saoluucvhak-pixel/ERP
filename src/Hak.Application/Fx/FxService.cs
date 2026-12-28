@@ -177,7 +177,7 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
                 var provision = tt99 && !advance && acc.OpenItemNature == OpenItemNature.Receivable;
                 var skip = ex is not null && kept == openForeign;
                 FxRevaluationRow Row(decimal? rate, decimal? target, string? note) => new(item.JournalLineId, acc.Id, acc.Code, item.PartnerId, partners[item.PartnerId], item.VoucherNumber,
-                    item.OriginVoucherNumber, item.DueDate, cur, item.Side, sign * openForeign, sign * item.Open, openForeign == 0 ? null : Math.Round(item.Open / openForeign, 6), rate,
+                    item.OriginVoucherNumber, item.DueDate, cur, item.Side, sign * openForeign, sign * item.Open, openForeign == 0 ? null : MoneyMath.Round(item.Open / openForeign, 6), rate,
                     target is { } t ? sign * t : null, target is { } t2 ? sign * (t2 - item.Open) : null, advance, skip, note, kept, ProvisionAllowed: provision);
                 if (ex is not null && !advance && !(provision && ex.ForeignAmount is not null) && item.Open != 0 && !RoundsAway(item, cur))
                     throw new DomainException(ErrorCodes.ValidationFailed, provision

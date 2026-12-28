@@ -228,4 +228,30 @@ public class ReportFormulaTests
         Assert.True(ReportFormula.UsesYearToDate("1 - MAX0(-YTD(NET_C(REV)))"));
         Assert.False(ReportFormula.UsesYearToDate("NET_C(REV)"));
     }
+
+    /// <summary>Lỗi 11 (đợt 5, 28/12/2026): chỉ tiêu không tính được để trống, không trả 0; tràn số và công thức lồng quá sâu báo lỗi, không làm dừng máy chủ.</summary>
+    [Fact]
+    public void FailedLines_AreEmpty_OverflowAndDeepNesting_AreReported()
+    {
+        var (lines, checks) = ReportEvaluator.Evaluate(
+            [("10", "BAL_D(C*)"), ("20", "LINE(99)"), ("30", "LINE(20) + 1"), ("40", "79228162514264337593543950335 * 2"), ("50", "LINE(10) * 2")],
+            [("LINE(40) = 1", "tràn")], Facts());
+        Assert.Equal(100m, lines[0].Value);
+        Assert.Null(lines[1].Value);
+        Assert.Contains("Không có chỉ tiêu 99", lines[1].Error);
+        Assert.Null(lines[2].Value);                                 // dùng chỉ tiêu không tính được thì cũng để trống
+        Assert.Empty(lines[2].Contributions);
+        Assert.Null(lines[3].Value);
+        Assert.Contains("vượt giới hạn", lines[3].Error);
+        Assert.Equal(200m, lines[4].Value);
+        Assert.False(checks[0].Passed);
+        Assert.NotNull(checks[0].Error);
+
+        var deep = new string('(', 5000) + "1" + new string(')', 5000);
+        Assert.Contains("lồng quá", Assert.Throws<DomainException>(() => ReportFormula.Parse(deep)).Message);
+        Assert.Contains("lồng quá", Assert.Throws<DomainException>(() => ReportFormula.Parse(new string('-', 5000) + "1")).Message);
+        Assert.Contains("quá dài", Assert.Throws<DomainException>(() => ReportFormula.Parse(string.Join("+", Enumerable.Repeat("1", 5000)))).Message);
+        Assert.Equal(64m, ReportEvaluator.Evaluate([("1", new string('(', 60) + "64" + new string(')', 60))], [], Facts()).Lines[0].Value);
+        Assert.Contains("lồng quá", ReportEvaluator.Validate([("1", deep)], []).Single());
+    }
 }

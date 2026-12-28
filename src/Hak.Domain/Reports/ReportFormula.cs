@@ -110,10 +110,20 @@ public static class ReportFormula
     /// <summary>True when a formula (or check rule side) needs the figures from the start of the fiscal year.</summary>
     public static bool UsesYearToDate(string? text) => text is not null && text.Contains("YTD", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Số cấp ngoặc, dấu trừ, MAX0, YTD lồng nhau tối đa: công thức cố ý lồng hàng nghìn cấp không làm tràn ngăn xếp máy chủ (lỗi 11, 28/12/2026).</summary>
+    public const int MaxDepth = 64;
+
+    /// <summary>Số phép +, -, * tối đa trong một công thức.</summary>
+    public const int MaxOperations = 1000;
+
     private sealed class Parser(string text)
     {
         private bool inYearToDate;
         private int pos;
+        private int depth;
+        private int operations;
+
+        private void Count() { if (++operations > MaxOperations) throw Error($"Công thức quá dài (quá {MaxOperations} phép tính)"); }
 
         public FormulaNode ParseAll()
         {
@@ -135,8 +145,8 @@ public static class ReportFormula
             var left = Term();
             while (true)
             {
-                if (Eat('+')) left = new BinaryNode('+', left, Term());
-                else if (Eat('-')) left = new BinaryNode('-', left, Term());
+                if (Eat('+')) { Count(); left = new BinaryNode('+', left, Term()); }
+                else if (Eat('-')) { Count(); left = new BinaryNode('-', left, Term()); }
                 else return left;
             }
         }
@@ -144,11 +154,18 @@ public static class ReportFormula
         private FormulaNode Term()
         {
             var left = Factor();
-            while (Eat('*')) left = new BinaryNode('*', left, Factor());
+            while (Eat('*')) { Count(); left = new BinaryNode('*', left, Factor()); }
             return left;
         }
 
         private FormulaNode Factor()
+        {
+            if (++depth > MaxDepth) throw Error($"Công thức lồng quá {MaxDepth} cấp (ngoặc, dấu trừ, MAX0, YTD)");
+            try { return Single(); }
+            finally { depth--; }
+        }
+
+        private FormulaNode Single()
         {
             Skip();
             if (Eat('-')) return new NegateNode(Factor());
@@ -315,6 +332,8 @@ public sealed record CheckResult(string Rule, string Message, decimal Left, deci
 
 public static class ReportEvaluator
 {
+    private const string Overflow = "Số vượt giới hạn tính toán (kết quả quá lớn); xem lại hệ số nhân trong công thức";
+
     /// <summary>Evaluates every line (a line with no formula is a heading) and every check. Errors are per line, never thrown.</summary>
     /// <param name="yearToDate">Figures from the start of the fiscal year to the end of the period, for YTD(…); null = not known.</param>
     public static (IReadOnlyList<LineResult> Lines, IReadOnlyList<CheckResult> Checks) Evaluate(
@@ -331,16 +350,28 @@ public static class ReportEvaluator
         }
         var done = new Dictionary<string, (decimal Value, List<Contribution> Parts, string? Error)>(StringComparer.Ordinal);
         var visiting = new HashSet<string>(StringComparer.Ordinal);
+        // Chỉ tiêu không tính được (công thức sai, thiếu chỉ tiêu, vòng lặp, tràn số, thiếu năm tài chính, hoặc dùng chỉ tiêu như vậy): để trống, không hiện số 0.
+        // Lời nhắc khác (chứng từ chưa ghép được đối ứng, dòng tiền chưa phân loại) vẫn đi kèm số đã tính được.
+        var failed = new HashSet<string>(StringComparer.Ordinal);
+        var broken = false;   // phép tính đang chạy gặp chỗ không tính được
+
+        (decimal Value, List<Contribution> Parts, string? Error) Fail(string message) { broken = true; return (0, [], message); }
 
         (decimal Value, List<Contribution> Parts, string? Error) Line(string code)
         {
-            if (done.TryGetValue(code, out var r)) return r;
-            if (!parsed.ContainsKey(code)) return (0, [], $"Không có chỉ tiêu {code}");
-            if (parseErrors.TryGetValue(code, out var pe)) return done[code] = (0, [], pe);
-            if (!visiting.Add(code)) return (0, [], $"Vòng lặp tham chiếu tại chỉ tiêu {code}");
+            if (done.TryGetValue(code, out var r)) { if (failed.Contains(code)) broken = true; return r; }
+            if (!parsed.ContainsKey(code)) return Fail($"Không có chỉ tiêu {code}");
+            if (parseErrors.TryGetValue(code, out var pe)) { failed.Add(code); return done[code] = Fail(pe); }
+            if (!visiting.Add(code)) return Fail($"Vòng lặp tham chiếu tại chỉ tiêu {code}");
             var node = parsed[code];
-            var result = node is null ? (0m, new List<Contribution>(), (string?)null) : Eval(node);
-            visiting.Remove(code);
+            var outer = broken;
+            broken = false;
+            (decimal, List<Contribution>, string?) result;
+            try { result = node is null ? (0m, new List<Contribution>(), (string?)null) : Eval(node); }
+            catch (OverflowException) { result = Fail(Overflow); }   // nhân, cộng số quá lớn: báo ở chỉ tiêu, không làm hỏng cả báo cáo
+            finally { visiting.Remove(code); }
+            if (broken) failed.Add(code);
+            broken |= outer;
             return done[code] = result;
         }
 
@@ -381,7 +412,7 @@ public static class ReportEvaluator
                 }
                 case YearToDateNode y:
                 {
-                    if (yearToDate is null) return (0m, [], "Chưa xác định được năm tài chính chứa kỳ báo cáo nên không tính được số lũy kế từ đầu năm");
+                    if (yearToDate is null) return Fail("Chưa xác định được năm tài chính chứa kỳ báo cáo nên không tính được số lũy kế từ đầu năm");
                     facts = yearToDate;         // no LINE inside, so nothing evaluated here is cached for the period
                     try { return Eval(y.Inner); }
                     finally { facts = period; }
@@ -474,10 +505,12 @@ public static class ReportEvaluator
             return (contributions.Sum(c => c.Amount), contributions, null);
         }
 
+        // Chỉ tiêu lỗi để trống, không hiện số 0 dễ hiểu nhầm là đã tính ra 0 (lỗi 11, 28/12/2026); lời báo lỗi đi kèm.
         var results = lines.Select(l =>
         {
             var (v, parts, e) = Line(l.Code);
-            return new LineResult(l.Code, parsed[l.Code] is null && e is null ? null : v, parts, e);
+            var gone = failed.Contains(l.Code) || !parsed.ContainsKey(l.Code);
+            return new LineResult(l.Code, gone || (parsed[l.Code] is null && e is null) ? null : v, gone ? [] : parts, e);
         }).ToList();
 
         var checkResults = new List<CheckResult>();
@@ -491,6 +524,7 @@ public static class ReportEvaluator
                 checkResults.Add(new CheckResult(rule, message, lv, rv, le is null && re is null && lv == rv, le ?? re));
             }
             catch (DomainException ex) { checkResults.Add(new CheckResult(rule, message, 0, 0, false, ex.Message)); }
+            catch (OverflowException) { checkResults.Add(new CheckResult(rule, message, 0, 0, false, Overflow)); }
         }
         return (results, checkResults);
     }

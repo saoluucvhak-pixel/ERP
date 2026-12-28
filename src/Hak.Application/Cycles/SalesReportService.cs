@@ -85,8 +85,12 @@ public sealed class SalesReportService(HakDbContext db, SettlementService settle
     /// <summary>Hàng trả lại, giảm giá làm giảm doanh thu; điều chỉnh tăng cộng vào.</summary>
     internal static int Sign(InvoicePurpose p) => p is InvoicePurpose.Return or InvoicePurpose.Discount ? -1 : 1;
 
-    /// <summary>Hàm tra giá vốn của một dòng hóa đơn bán, dùng chung cho phân tích tiêu thụ và sổ chi tiết bán hàng.</summary>
-    internal static async Task<Func<Guid?, int?, decimal?, InvoicePurpose, (decimal Cost, bool Uncosted)>> CostLookupAsync(HakDbContext db, Guid companyId, IReadOnlyList<Guid> docIds)
+    /// <summary>
+    /// Hàm tra giá vốn của một dòng hóa đơn bán, dùng chung cho phân tích tiêu thụ và sổ chi tiết bán hàng. Nhận khóa dòng hóa đơn để chia đúng phần.
+    /// Một dòng phiếu xuất chia cho nhiều hóa đơn: phần của từng hóa đơn tính theo số lượng cộng dồn (theo ngày hạch toán, số hóa đơn, số dòng) rồi lấy hiệu,
+    /// nên tổng các phần bằng đúng giá trị dòng phiếu khi đã lập hóa đơn hết, phần lẻ dồn vào hóa đơn cuối (lỗi 13, 28/12/2026; chị duyệt: chỉ đổi báo cáo, không đổi sổ).
+    /// </summary>
+    internal static async Task<Func<Guid, Guid?, int?, decimal?, InvoicePurpose, (decimal Cost, bool Uncosted)>> CostLookupAsync(HakDbContext db, Guid companyId, IReadOnlyList<Guid> docIds)
     {
         // Giá vốn của dòng hóa đơn = giá trị đã tính của dòng phiếu kho liên kết × phần số lượng hóa đơn đó bao phủ (hàng trả lại trừ ngược). Chưa tính giá (bình quân cuối tháng chưa chạy) thì đếm riêng.
         var movs = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == companyId && docIds.Contains(m.DocumentId)).ToListAsync();
@@ -94,14 +98,29 @@ public sealed class SalesReportService(HakDbContext db, SettlementService settle
         var vals = (await db.StockValuations.AsNoTracking().Where(v => v.CompanyId == companyId && v.VoidedAt == null && movIds.Contains(v.MovementId)).ToListAsync())
             .GroupBy(v => v.MovementId).ToDictionary(g => g.Key, g => g.Sum(v => v.Value));
         var movByLine = movs.GroupBy(m => (m.DocumentId, m.LineNo)).ToDictionary(g => g.Key, g => g.ToList());
-        (decimal Cost, bool Uncosted) CostOf(Guid? doc, int? lineNo, decimal? qty, InvoicePurpose p)
+        // Các dòng hóa đơn bán đang ghi sổ cùng lấy một dòng phiếu kho, theo thứ tự lập hóa đơn: số lượng cộng dồn trước và sau từng dòng.
+        var covers = await (from l in db.CommercialInvoiceLines.AsNoTracking()
+                            join i in db.CommercialInvoices.AsNoTracking() on l.InvoiceId equals i.Id
+                            where i.CompanyId == companyId && i.Kind == InvoiceKind.Sales && i.Status == InvoiceStatus.Posted && l.StockDocumentId != null && docIds.Contains(l.StockDocumentId.Value)
+                                  && (i.Purpose == InvoicePurpose.Normal || i.Purpose == InvoicePurpose.Return)
+                            select new { l.Id, Doc = l.StockDocumentId!.Value, l.StockLineNo, l.StockQuantity, i.Purpose, i.PostingDate, i.Number, l.LineNo }).ToListAsync();
+        var span = new Dictionary<Guid, (decimal Before, decimal After)>();
+        foreach (var g in covers.Where(c => c.StockLineNo != null && c.StockQuantity is > 0).GroupBy(c => (c.Doc, c.StockLineNo, c.Purpose)))
+        {
+            var sum = 0m;
+            foreach (var c in g.OrderBy(c => c.PostingDate).ThenBy(c => c.Number, StringComparer.Ordinal).ThenBy(c => c.LineNo)) { span[c.Id] = (sum, sum + c.StockQuantity!.Value); sum += c.StockQuantity!.Value; }
+        }
+        (decimal Cost, bool Uncosted) CostOf(Guid invoiceLine, Guid? doc, int? lineNo, decimal? qty, InvoicePurpose p)
         {
             if (p is not (InvoicePurpose.Normal or InvoicePurpose.Return) || doc is null || lineNo is null || qty is null or 0) return (0, false);
             if (!movByLine.TryGetValue((doc.Value, lineNo.Value), out var ms)) return (0, true);
             var total = ms.Sum(m => Math.Abs(m.Quantity));
             if (total == 0 || ms.Any(m => !vals.ContainsKey(m.Id))) return (0, true);
             var value = ms.Sum(m => Math.Abs(vals[m.Id]));
-            return (Sign(p) * Math.Round(value * qty.Value / total, 0, MidpointRounding.AwayFromZero), false);
+            decimal Part(decimal q) => q >= total ? value : MoneyMath.Round(value * q / total, 0);
+            // Hóa đơn đã đảo, hủy không còn trong phần cộng dồn: tính riêng theo số lượng của nó như trước.
+            var cost = span.TryGetValue(invoiceLine, out var at) ? Part(at.After) - Part(at.Before) : MoneyMath.Round(value * qty.Value / total, 0);
+            return (Sign(p) * cost, false);
         }
         return CostOf;
     }
@@ -112,11 +131,11 @@ public sealed class SalesReportService(HakDbContext db, SettlementService settle
         var raw = await (from l in db.CommercialInvoiceLines.AsNoTracking()
                          join i in db.CommercialInvoices.AsNoTracking() on l.InvoiceId equals i.Id
                          where i.CompanyId == ctx.CompanyId && i.Kind == InvoiceKind.Sales && i.Status == InvoiceStatus.Posted && i.PostingDate >= fromDate && i.PostingDate <= toDate && !l.IsPassThroughFee
-                         select new { i.Id, i.PartnerId, i.PostingDate, i.Purpose, l.ItemId, l.StockQuantity, l.BasisQuantity, l.FunctionalAmount, l.AdvanceDifference, l.VatAmount, l.StockDocumentId, l.StockLineNo }).ToListAsync();
+                         select new { i.Id, LineId = l.Id, i.PartnerId, i.PostingDate, i.Purpose, l.ItemId, l.StockQuantity, l.BasisQuantity, l.FunctionalAmount, l.AdvanceDifference, l.VatAmount, l.StockDocumentId, l.StockLineNo }).ToListAsync();
         var CostOf = await CostLookupAsync(db, ctx.CompanyId, raw.Where(r => r.StockDocumentId != null).Select(r => r.StockDocumentId!.Value).Distinct().ToList());
         var items = await db.Items.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId).ToDictionaryAsync(x => x.Id);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id);
-        var lines = raw.Select(r => { var (c, u) = CostOf(r.StockDocumentId, r.StockLineNo, r.StockQuantity, r.Purpose);
+        var lines = raw.Select(r => { var (c, u) = CostOf(r.LineId, r.StockDocumentId, r.StockLineNo, r.StockQuantity, r.Purpose);
             return (r.Id, r.PartnerId, r.PostingDate, r.ItemId, Qty: Sign(r.Purpose) * (r.Purpose is InvoicePurpose.Normal or InvoicePurpose.Return ? r.StockQuantity ?? (r.StockDocumentId is null && r.ItemId is { } sid && items.TryGetValue(sid, out var si) && si.IsService ? r.BasisQuantity : 0) : 0),
             Rev: Sign(r.Purpose) * (r.FunctionalAmount + (r.AdvanceDifference ?? 0)), Vat: Sign(r.Purpose) * r.VatAmount, Cost: c, Uncosted: u); }).ToList();
 

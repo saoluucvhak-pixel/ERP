@@ -75,7 +75,7 @@ public sealed class DetailBookService(HakDbContext db)
             var reduces = SalesReportService.Sign(i.Purpose) < 0;
             var side = reduces ? Side.Credit : Side.Debit;
             var counters = string.Join(", ", entries[i.VoucherId!.Value].Where(e => e.Side == side).Select(e => labels[e.AccountId].Code).Distinct().OrderBy(c => c, StringComparer.Ordinal));
-            var (value, missing) = costOf(l.StockDocumentId, l.StockLineNo, l.StockQuantity, i.Purpose);
+            var (value, missing) = costOf(l.Id, l.StockDocumentId, l.StockLineNo, l.StockQuantity, i.Purpose);
             // Đơn giá ghi trên sổ là đơn giá thuần bằng tiền hạch toán, để số lượng nhân đơn giá ra thành tiền kể cả khi có chiết khấu trên hóa đơn hoặc hóa đơn ngoại tệ.
             decimal? quantity = i.Purpose == InvoicePurpose.Normal && l.BasisQuantity != 0 ? l.BasisQuantity : null;
             decimal? price = quantity is { } q ? (i.Currency is not null || l.AdvanceDifference is not null || l.DiscountAmount != 0 ? MoneyMath.Round(l.BookAmount / q, MoneyMath.StorageScale) : l.UnitPrice) : null;
