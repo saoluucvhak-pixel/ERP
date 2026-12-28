@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, type Account } from './api'
 import { askConfirm } from './ask'
 import { AccountSelect, ErrorBox } from './common'
 import { useAction } from './hooks'
 import { useFresh } from './fresh'
 import { formatDate, formatMoney, today } from './money'
-import { excelDate, headerKey, readSheetFile } from './sheetread'
+import { problemText, readSheetBook, type WorkbookData } from './sheetread'
+import { mapSheet, type ImportField, type MappedSheet } from './importmap'
 import { loadPart } from './loadpart'
 
-interface Field { key: string; label: string; aliases: string[]; required?: boolean; date?: boolean; numeric?: boolean }
+type Field = ImportField
 interface Kind { title: string; path: string; fields: Field[]; example: string[][]; help: string }
 
 // Header aliases are matched without diacritics (headerKey). The example rows use placeholder codes, not legal account codes.
@@ -176,38 +177,16 @@ function ImportedVoucherActions() {
 interface Issue { line: number; field: string; message: string }
 interface Result { committed: boolean; valid: number; skipped: number; issues: Issue[]; notes: string[]; voucherNumber?: string | null; totalDebit?: string; totalCredit?: string; documents?: string[] | null; suspects?: string[] | null }
 
-/** Maps the sheet's header row to fields: the first row (of the first 10) where at least two headers are recognised. */
-function mapSheet(grid: string[][], fields: Field[]) {
-  for (let h = 0; h < Math.min(10, grid.length); h++) {
-    const keys = grid[h].map(headerKey)
-    const map: Record<string, number> = {}
-    for (const f of fields) {
-      const i = keys.findIndex(k => f.aliases.includes(k) || k === headerKey(f.label))
-      if (i >= 0 && !Object.values(map).includes(i)) map[f.key] = i
-    }
-    if (Object.keys(map).length >= 2) {
-      const rows = grid.slice(h + 1).map((r, i) => ({ r, line: h + 2 + i })).filter(x => x.r.some(c => c.trim() !== ''))
-        .map(({ r, line }) => {
-          const o: Record<string, string | number | null> = { line }
-          for (const f of fields) {
-            const v = map[f.key] === undefined ? '' : (r[map[f.key]] ?? '').trim()
-            o[f.key] = v === '' ? null : f.date ? excelDate(v) : v
-          }
-          return o
-        })
-      return { map, rows, missing: fields.filter(f => f.required && map[f.key] === undefined).map(f => f.label), unknown: grid[h].filter((c, i) => c.trim() && !Object.values(map).includes(i)) }
-    }
-  }
-  return null
-}
-
 interface OpeningVoucher { number: string; postingDate: string; description: string; debits: { accountCode: string; amount: string; remaining: string }[] }
 
 /** Nhập danh mục và số dư đầu kỳ từ Excel/CSV: đọc tệp → kiểm tra (không ghi) → nhập (tất cả hoặc không gì cả). */
 export function ImportData({ initialKind = 'accounts' }: { initialKind?: string }) {
   const [kind, setKind] = useState<keyof typeof KINDS>(initialKind in KINDS ? initialKind : 'accounts')
   const [fileName, setFileName] = useState('')
-  const [sheet, setSheet] = useState<(NonNullable<ReturnType<typeof mapSheet>> & { id: number }) | null>(null)
+  // Tệp đã đọc (mọi trang) hoặc danh mục đề xuất; trang và cột người dùng chọn. Bảng đã ánh xạ tính lại mỗi khi đổi trang, đổi cột.
+  const [source, setSource] = useState<{ id: number; kind: 'xlsx' | 'csv'; book: WorkbookData } | { id: number; kind: 'preset'; sheet: MappedSheet } | null>(null)
+  const [sheetNo, setSheetNo] = useState(0)
+  const [picks, setPicks] = useState<Record<string, number>>({})
   const readSeq = useRef(0)   // chỉ nhận tệp được chọn sau cùng
   const [date, setDate] = useState(() => `${today().slice(0, 4)}-01-01`)
   const [description, setDescription] = useState('')
@@ -220,13 +199,23 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
   useEffect(() => { if (kind === 'assets') run(async () => setOpenings(await get<OpeningVoucher[]>('/import/opening-vouchers'))) }, [kind, run])
   const dated = kind === 'opening' || kind === 'stock'
   const k = KINDS[kind]
-  const reset = () => { readSeq.current++; setSheet(null); setFileName('') }
-  const payload = !sheet ? null : kind === 'opening' ? { date, description: description || null, rows: sheet.rows }
-    : kind === 'stock' ? { date, counterAccountCode: counter, description: description || null, rows: sheet.rows }
-    : kind === 'assets' ? { openingVoucherNumber: opb, rows: sheet.rows }
-    : { rows: sheet.rows }
-  // Kết quả kiểm tra gắn với toàn bộ nội dung sẽ gửi (loại, ngày, tài khoản, diễn giải, số OPB, từng dòng): đổi bất kỳ phần nào thì phải kiểm tra lại.
-  const checkKey = JSON.stringify([kind, sheet?.id, date, description, counter, opb])
+  const reset = () => { readSeq.current++; setSource(null); setFileName(''); setSheetNo(0); setPicks({}) }
+  const sheet = useMemo(() => {
+    if (!source) return null
+    if (source.kind === 'preset') return source.sheet
+    const s = source.book.sheets[sheetNo]
+    const m = mapSheet(s.rows, k.fields, { picks, serial: source.kind === 'xlsx', date1904: source.book.date1904 })
+    if (!m) return { error: `Không tìm thấy dòng tiêu đề${source.book.sheets.length > 1 ? ` ở trang "${s.name}"` : ''} (cần ít nhất 2 cột trùng tên với tệp mẫu trong 10 dòng đầu).` }
+    const formula = problemText(s)
+    return formula ? { ...m, problems: [{ line: 0, field: '', message: formula }, ...m.problems] } : m
+  }, [source, sheetNo, picks, k.fields])
+  const mapped = sheet && !('error' in sheet) ? sheet : null
+  const payload = !mapped ? null : kind === 'opening' ? { date, description: description || null, rows: mapped.rows }
+    : kind === 'stock' ? { date, counterAccountCode: counter, description: description || null, rows: mapped.rows }
+    : kind === 'assets' ? { openingVoucherNumber: opb, rows: mapped.rows }
+    : { rows: mapped.rows }
+  // Kết quả kiểm tra gắn với toàn bộ nội dung sẽ gửi (loại, tệp, trang, cột đã chọn, ngày, tài khoản, diễn giải, số OPB): đổi bất kỳ phần nào thì phải kiểm tra lại.
+  const checkKey = JSON.stringify([kind, source?.id, sheetNo, picks, date, description, counter, opb])
   const { value: result, ready, load, clear } = useFresh<Result>(checkKey)
 
   const send = (commit: boolean) => run(async () => {
@@ -252,7 +241,8 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
               const chart = await get<Record<string, string | number | null>[]>(`/regime-changes/chart?regime=${encodeURIComponent(years[0].regime)}`)
               if (mine !== readSeq.current) return
               if (chart.length === 0) throw new Error(`Phần mềm chưa kèm danh mục tài khoản cho chế độ ${years[0].regime}; nhập từ tệp.`)
-              setFileName(`Danh mục đề xuất theo ${years[0].regime}`); setSheet({ map: Object.fromEntries(k.fields.map((f, i) => [f.key, i])), rows: chart, missing: [], unknown: [], id: mine })
+              setFileName(`Danh mục đề xuất theo ${years[0].regime}`)
+              setSource({ id: mine, kind: 'preset', sheet: { map: Object.fromEntries(k.fields.map((f, i) => [f.key, i])), rows: chart, source: [], missing: [], unknown: [], conflicts: [], problems: [], headerLine: 0, total: chart.length, blank: 0 } })
             })
           }}>Lấy danh mục đề xuất của chế độ</button>}
           <label>Tệp dữ liệu (.xlsx, .csv) <input type="file" accept=".xlsx,.csv,.txt" onChange={e => {
@@ -262,11 +252,9 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
             reset(); clear()
             const mine = readSeq.current
             run(async () => {
-              const grid = await readSheetFile(f).catch((e: unknown) => { if (mine === readSeq.current) throw e; return null })
-              if (!grid || mine !== readSeq.current) return   // đã chọn tệp hoặc loại dữ liệu khác trong lúc đọc
-              const mapped = mapSheet(grid, k.fields)
-              if (!mapped) throw new Error('Không tìm thấy dòng tiêu đề (cần ít nhất 2 cột trùng tên với tệp mẫu trong 10 dòng đầu).')
-              setFileName(f.name); setSheet({ ...mapped, id: mine })
+              const read = await readSheetBook(f).catch((e: unknown) => { if (mine === readSeq.current) throw e; return null })
+              if (!read || mine !== readSeq.current) return   // đã chọn tệp hoặc loại dữ liệu khác trong lúc đọc
+              setFileName(f.name); setSheetNo(read.book.active); setSource({ id: mine, ...read })
             })
           }} /></label>
         </div>
@@ -284,18 +272,34 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
         </div>}
       </section>
 
-      {sheet && <section className="panel">
-        <h3>{fileName}: {sheet.rows.length} dòng dữ liệu</h3>
-        <p>Cột nhận ra: {k.fields.filter(f => sheet.map[f.key] !== undefined).map(f => f.label).join(', ')}
-          {sheet.unknown.length > 0 && <> · <span className="muted">bỏ qua cột: {sheet.unknown.join(', ')}</span></>}</p>
-        {sheet.missing.length > 0 && <div className="msg error">Thiếu cột bắt buộc: {sheet.missing.join(', ')}</div>}
+      {source && <section className="panel">
+        {source.kind !== 'preset' && source.book.sheets.length > 1 && <div className="form-row">
+          <label>Trang tính <select aria-label="Trang tính" value={sheetNo} onChange={e => { setSheetNo(Number(e.target.value)); setPicks({}) }}>
+            {source.book.sheets.map((s, i) => <option key={i} value={i}>{i + 1}. {s.name}{s.hidden ? ' (đang ẩn)' : ''} · {s.size.rows} dòng × {s.size.cols} cột{i === source.book.active ? ' · trang đang mở khi lưu' : ''}</option>)}</select></label>
+          <span className="muted">Tệp có {source.book.sheets.length} trang; đang đọc trang “{source.book.sheets[sheetNo].name}”.</span>
+        </div>}
+        {sheet && 'error' in sheet && <div className="msg error">{sheet.error}</div>}
+      </section>}
+
+      {mapped && <section className="panel">
+        <h3>{fileName}{source?.kind === 'xlsx' && source.book.sheets.length > 1 ? ` · trang “${source.book.sheets[sheetNo].name}”` : ''}: {mapped.rows.length} dòng dữ liệu</h3>
+        {mapped.headerLine > 0 && <p className="muted">Dòng tiêu đề là dòng {mapped.headerLine}; sau tiêu đề có {mapped.total} dòng, nhận {mapped.rows.length} dòng{mapped.blank ? `, bỏ qua ${mapped.blank} dòng trống` : ''}.{source?.kind === 'xlsx' && source.book.date1904 ? ' Tệp dùng hệ ngày 1904; ngày đã đổi theo hệ này.' : ''}</p>}
+        <p>Cột nhận ra: {k.fields.filter(f => mapped.map[f.key] !== undefined).map(f => f.label).join(', ')}
+          {mapped.unknown.length > 0 && <> · <span className="muted">bỏ qua cột: {mapped.unknown.join(', ')}</span></>}</p>
+        {mapped.conflicts.map(c => <div className="form-row" key={c.key}><label>Có {c.columns.length} cột cho “{c.label}” khác số liệu, dùng cột
+          <select aria-label={`Chọn cột ${c.label}`} value={picks[c.key] ?? ''} onChange={e => setPicks(p => ({ ...p, [c.key]: Number(e.target.value) }))}>
+            <option value="">— chọn —</option>{c.columns.map(x => <option key={x.index} value={x.index}>cột thứ {x.index + 1} ({x.header})</option>)}</select></label></div>)}
+        {mapped.missing.length > 0 && <div className="msg error">Thiếu cột bắt buộc: {mapped.missing.join(', ')}</div>}
+        {mapped.problems.length > 0 && <div className="msg error" role="status"><b>{mapped.problems.length} chỗ cần sửa trước khi kiểm tra</b> (chưa gửi gì lên máy chủ):
+          <ul>{mapped.problems.slice(0, 50).map((p, i) => <li key={i}>{p.line ? `Dòng ${p.line}` : 'Tệp'}{p.field ? `, ${p.field}` : ''}: {p.message}</li>)}</ul>{mapped.problems.length > 50 && <p>Còn {mapped.problems.length - 50} chỗ nữa.</p>}</div>}
         <div className="scroll" style={{ maxHeight: 260 }}><table className="grid">
           <thead><tr><th>Dòng</th>{k.fields.map(f => <th key={f.key}>{f.label}</th>)}</tr></thead>
-          <tbody>{sheet.rows.slice(0, 200).map(r => <tr key={String(r.line)}><td>{r.line}</td>
-            {k.fields.map(f => <td key={f.key} className={f.numeric ? 'num' : undefined}>{r[f.key] ?? ''}</td>)}</tr>)}</tbody></table></div>
-        {sheet.rows.length > 200 && <p className="muted">(hiển thị 200 dòng đầu)</p>}
+          <tbody>{mapped.rows.slice(0, 200).map((r, i) => <tr key={String(r.line)}><td>{r.line}</td>
+            {k.fields.map(f => { const v = r[f.key], raw = mapped.source[i]?.[f.key]
+              return <td key={f.key} className={f.numeric ? 'num' : undefined}>{f.date && typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDate(v) : v ?? ''}{raw && <div className="muted">ô gốc: {raw}</div>}</td> })}</tr>)}</tbody></table></div>
+        {mapped.rows.length > 200 && <p className="muted">(hiển thị 200 dòng đầu)</p>}
         <div className="toolbar">
-          <button disabled={busy || sheet.missing.length > 0 || sheet.rows.length === 0 || (kind === 'stock' && !counter) || (kind === 'assets' && !opb)} onClick={() => send(false)}>Kiểm tra</button>
+          <button disabled={busy || mapped.missing.length > 0 || mapped.problems.length > 0 || mapped.conflicts.length > 0 || mapped.rows.length === 0 || (kind === 'stock' && !counter) || (kind === 'assets' && !opb)} onClick={() => send(false)}>Kiểm tra</button>
           <button className="primary" disabled={busy || !ready || !result || result.committed || result.issues.length > 0} onClick={() => send(true)}
             title="Chỉ nhập khi lần kiểm tra không còn lỗi">{kind === 'vouchers' ? 'Tạo chứng từ (Nháp)' : kind === 'opening' ? 'Tạo chứng từ số dư (Nháp)' : kind === 'stock' ? 'Tạo phiếu nhập kho (Nháp)' : kind === 'assets' ? 'Tạo thẻ tài sản (Nháp)' : 'Nhập'}</button>
         </div>
