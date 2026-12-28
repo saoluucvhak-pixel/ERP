@@ -20,7 +20,8 @@ export function FxQuotesPanel() {
   const [f, setF] = useState({ currency: 'USD', date: today(), source: '', kind: 'Buy' as FxQuoteKind, rate: '', note: '' })
   const [info, setInfo] = useState('')
   const { busy, error, run, setError } = useAction()
-  const load = useCallback(() => run(async () => setRows(await get<FxQuote[]>(`/fx-quotes${cur ? `?currency=${cur}` : ''}`))), [run, cur])
+  const query = cur ? `?currency=${cur}` : ''
+  const load = useCallback(() => run(async () => setRows(await get<FxQuote[]>(`/fx-quotes${query}`))), [run, query])
   useEffect(() => { load() }, [load])
   const foreign = currencies.filter(c => c.code !== 'VND')
   const save = () => {
