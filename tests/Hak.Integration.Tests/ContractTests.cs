@@ -185,6 +185,54 @@ public class ContractTests
         Assert.Equal(360m, l.Quantity * l.UnitPrice * (100 - l.DiscountPercent!.Value) / 100);
     }
 
+    /// <summary>
+    /// Lỗi 1, 2 (28/12/2026): giá trị đơn trừ vào hợp đồng là sau chiết khấu, trước thuế, làm tròn như hóa đơn (chị duyệt). Trước đây hợp đồng 100 triệu chặn đơn 105 triệu
+    /// chiết khấu 10% (thực chỉ 94,5 triệu), và báo cáo chênh lệch giá so giá đơn chưa chiết khấu với giá hợp đồng đã chiết khấu.
+    /// </summary>
+    [Fact]
+    public async Task CallOff_IsMeasuredAfterDiscount_BeforeTax_LikeTheInvoice()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        h.Acc["INV"] = (await s.Setup.CreateAccountAsync(h.Admin, "INV", "Hàng tồn kho (thử)")).Id;
+        var dam = (await s.Stock.CreateItemAsync(h.Admin, "DAM", "Dăm gỗ", "tấn", "INV")).Id;
+        var contracts = new ContractService(s.Db, s.Audit, h.Clock);
+        var orders = new OrderService(s.Db, s.Audit, h.Clock);
+        h.Clock.UtcNow = new DateTime(2026, 3, 15, 8, 0, 0, DateTimeKind.Utc);
+
+        // Hợp đồng giá trị 100 triệu: đơn 105 triệu chiết khấu 10%, thuế 8% = 94,5 triệu trước thuế → được nhận.
+        var value = await contracts.CreateAsync(h.Preparer, new ContractInput(InvoiceKind.Sales, "HĐ khung giá trị", ContractCategory.Value, h.Partner["KH01"], new(2026, 1, 1), new(2026, 12, 31), [], TotalAmount: 100_000_000));
+        await contracts.SubmitAsync(h.Preparer, value.Id); await contracts.DecideAsync(h.Approver, value.Id, true, null);
+        OrderInput Sell(Guid contract, decimal qty, decimal price, decimal? discount) =>
+            new(InvoiceKind.Sales, h.Partner["KH01"], new(2026, 3, 15), "Đơn theo hợp đồng", [new(dam, qty, price, VatRate: 8, DiscountPercent: discount)], ContractId: contract);
+        var o1 = await orders.CreateAsync(h.Preparer, Sell(value.Id, 105, 1_000_000, 10));
+        var row = (await contracts.ListAsync(h.Auditor, InvoiceKind.Sales)).Single(r => r.Id == value.Id);
+        Assert.Equal((94_500_000m, 94.5m), (row.OrderedAmount, row.PercentDone));
+        Assert.Equal(94_500_000m, Assert.Single((await contracts.GetAsync(h.Auditor, value.Id)).Orders).Amount);
+        // Còn 5,5 triệu: đơn 6 triệu chiết khấu 10% (5,4 triệu) vừa đủ, thêm 1 đồng sau chiết khấu thì vượt.
+        Assert.Equal(ErrorCodes.ContractLimitExceeded, await CodeOf(() => orders.CreateAsync(h.Preparer, Sell(value.Id, 1, 6_112_223, 10))));   // 5.500.001
+        await orders.CreateAsync(h.Preparer, Sell(value.Id, 1, 6_111_111, 10));                                                          // 6.111.111 − 611.111 = 5.500.000
+        Assert.Equal(100m, (await contracts.ListAsync(h.Auditor, InvoiceKind.Sales)).Single(r => r.Id == value.Id).PercentDone);
+        // Sửa đơn đang có thì không tính chính nó hai lần.
+        await orders.UpdateDraftAsync(h.Preparer, o1.Id, o1.RowVersion, Sell(value.Id, 105, 1_000_000, 10));
+
+        // Làm tròn như hóa đơn: tròn tiền hàng, tròn chiết khấu rồi lấy hiệu. 3 × 333.333,5 = 1.000.000,5 → 1.000.001; chiết khấu 10% = 100.000,1 → 100.000; còn 900.001.
+        var round = await contracts.CreateAsync(h.Preparer, new ContractInput(InvoiceKind.Sales, "HĐ làm tròn", ContractCategory.Value, h.Partner["KH01"], new(2026, 1, 1), new(2026, 12, 31), [], TotalAmount: 900_001));
+        await contracts.SubmitAsync(h.Preparer, round.Id); await contracts.DecideAsync(h.Approver, round.Id, true, null);
+        await orders.CreateAsync(h.Preparer, Sell(round.Id, 3, 333_333.5m, 10));
+        Assert.Equal(900_001m, (await contracts.ListAsync(h.Auditor, InvoiceKind.Sales)).Single(r => r.Id == round.Id).OrderedAmount);
+
+        // Hợp đồng số lượng giá 2.000.000, không chiết khấu: đơn 2.000.000 chiết khấu 10% thực bán 1.800.000, báo cáo chênh lệch giá phải ra −10% (cách cũ so giá chưa chiết khấu, ra 0%);
+        // số tiền đã đặt cũng sau chiết khấu. (Vật tư có chiết khấu trong hợp đồng thì đơn không được giảm thêm, xem CallOff_MustUseTheContractCurrency_AndNotDiscountTwice.)
+        var qty = await contracts.CreateAsync(h.Preparer, new ContractInput(InvoiceKind.Sales, "HĐ số lượng", ContractCategory.Quantity, h.Partner["KH01"], new(2026, 1, 1), new(2026, 12, 31), [new(dam, 1000, 2_000_000, 0, 8)]));
+        await contracts.SubmitAsync(h.Preparer, qty.Id); await contracts.DecideAsync(h.Approver, qty.Id, true, null);
+        await orders.CreateAsync(h.Preparer, Sell(qty.Id, 100, 2_000_000, 10));
+        var pv = Assert.Single(await contracts.PriceVarianceAsync(h.Auditor, qty.Id));
+        Assert.Equal((2_000_000m, 1_800_000m, -10m), (pv.ContractPrice, pv.AveragePrice, pv.VariancePercent));
+        var line = Assert.Single((await contracts.GetAsync(h.Auditor, qty.Id)).Lines);
+        Assert.Equal((100m, 180_000_000m), (line.OrderedQty, line.OrderedAmount));
+    }
+
     private static OrderInput Call(TestHost h, Guid contractId, OrderLineInput line)
         => new(InvoiceKind.Sales, h.Partner["KH01"], new(2026, 3, 15), "Đơn kế thừa hợp đồng", [line], ContractId: contractId);
 }

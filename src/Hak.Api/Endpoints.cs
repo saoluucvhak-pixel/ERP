@@ -208,7 +208,7 @@ public static class Endpoints
         // ---- vouchers (Accounting Engine) ----
         // Paged list: filters by date, status, type, account and text (number / description); total is the full match count.
         api.MapGet("/vouchers", async (HttpContext http, HakDbContext db, DateOnly? from, DateOnly? to, string? status, string? type,
-            Guid? accountId, string? text, int? skip, int? take, string? madeBy, bool? newest) =>
+            Guid? accountId, string? text, int? skip, int? take, string? after, string? madeBy, bool? newest) =>
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
             var q = db.Vouchers.AsNoTracking().Where(v => v.CompanyId == ctx.CompanyId);
@@ -222,24 +222,13 @@ public static class Endpoints
             if (accountId is not null) q = q.Where(v => v.Lines.Any(l => l.AccountId == accountId));
             var size = Math.Clamp(take ?? 200, 1, 1000);
             var offset = Math.Max(skip ?? 0, 0);
-            int total; List<Voucher> page;
-            var words = VoucherSearch.Words(text);
-            if (words.Length > 0)
-            {
-                var hits = await VoucherSearch.FindIdsAsync(q, words);   // tìm không phân biệt dấu; chỉ đọc đủ dòng của trang cần xem
-                if (newest == true) hits.Reverse();
-                total = hits.Count;
-                var ids = hits.Skip(offset).Take(size).ToList();
-                var rows = await db.Vouchers.AsNoTracking().Include(v => v.Lines).Where(v => ids.Contains(v.Id)).ToDictionaryAsync(v => v.Id);
-                page = ids.Where(rows.ContainsKey).Select(id => rows[id]).ToList();
-            }
-            else
-            {
-                total = await q.CountAsync();
-                var sorted = newest == true ? q.OrderByDescending(v => v.PostingDate).ThenByDescending(v => v.Number) : q.OrderBy(v => v.PostingDate).ThenBy(v => v.Number);
-                page = await sorted.Include(v => v.Lines).Skip(offset).Take(size).ToListAsync();
-            }
-            return Results.Ok(new { items = page.Select(VoucherDto.From), total, skip = offset, take = size });
+            var sorted = newest == true ? q.OrderByDescending(v => v.PostingDate).ThenByDescending(v => v.Number).ThenByDescending(v => v.Id) : q.OrderBy(v => v.PostingDate).ThenBy(v => v.Number).ThenBy(v => v.Id);
+            // Tải tiếp theo dòng cuối chỉ dùng cho danh sách mới nhất trước; màn Chứng từ lật trang theo số thứ tự.
+            var rest = newest == true && ListCursor.Parse(after) is { } c ? sorted.Where(v => v.PostingDate < c.Date || (v.PostingDate == c.Date && (string.Compare(v.Number, c.Number) < 0 || (v.Number == c.Number && v.Id.CompareTo(c.Id) < 0)))) : null;
+            var find = ListSearch.Parse(text).ThrowIfInvalid();
+            var hits = find.IsEmpty ? null : await VoucherSearch.FindIdsAsync(sorted, find);   // tìm không phân biệt dấu; chỉ đọc đủ dòng của trang cần xem
+            var (page, total, next) = await ListPages.PageAsync(sorted.Include(v => v.Lines), rest?.Include(v => v.Lines), hits, offset, size, v => new ListCursor(v.PostingDate, v.Number, v.Id));
+            return Results.Ok(new { items = page.Select(VoucherDto.From), total, skip = offset, take = size, next });
         });
         // Đọc lại đúng các chứng từ đã chọn để in, xuất (POST vì danh sách khóa dài; không ghi gì). Khóa của công ty khác coi như không có.
         api.MapPost("/vouchers/pick", async (HttpContext http, VoucherPickRequest r, HakDbContext db) =>

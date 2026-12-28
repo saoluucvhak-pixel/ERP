@@ -5,7 +5,7 @@ import { askConfirm, askForm, askText } from './ask'
 import { DatabaseChoice } from './DatabaseChoice'
 import { ErrorBox } from './common'
 import { useAction } from './hooks'
-import { formatMoney } from './money'
+import { formatDate, formatMoney, localDay } from './money'
 import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { usePermission } from './perms'
@@ -78,7 +78,7 @@ function Regimes({ onChange }: { onChange: () => void }) {
           <td>{r.regime} – {r.regimeName}</td><td>{r.version}</td><td>{r.effectiveFrom}{r.effectiveTo ? ` → ${r.effectiveTo}` : ''}</td>
           <td>{r.sources.map((s, i) => <div key={i}>{s.ruleGroup}: {s.documentNo}{s.article ? `, ${s.article}` : ''}{s.issuedDate ? ` (${s.issuedDate})` : ''}</div>)}</td>
           <td>{r.status === 'Verified'
-            ? <span>Đã xác minh {r.verifiedAt?.slice(0, 10)} — {r.verificationNote}</span>
+            ? <span>Đã xác minh {formatDate(localDay(r.verifiedAt))} — {r.verificationNote}</span>
             : <div className="form-row"><span className="muted">CHƯA xác minh</span>
               <input aria-label={`Nội dung xác minh ${r.version}`} placeholder="Người đối chiếu, văn bản gốc, phạm vi" value={notes[r.id] ?? ''}
                 onChange={e => setNotes(n => ({ ...n, [r.id]: e.target.value }))} style={{ minWidth: 260 }} />

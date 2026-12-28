@@ -93,4 +93,14 @@ public class ListSearchTests
         Assert.Equal(ErrorCodes.ValidationFailed, ex.Code);
         Assert.Empty(ListSearch.Parse("=1000000000000").ThrowIfInvalid().Errors);   // 1.000 tỷ là số tiền hợp lệ
     }
+
+    /// <summary>"Khác 0" phải đúng với mọi số của dòng: hóa đơn tiền hàng 0, thuế 10 không được lọt nhờ số còn lại.</summary>
+    [Fact]
+    public void NotEqual_MustHoldForEveryAmountOfTheRow()
+    {
+        Assert.False(Hit("!=0", 0, 10));
+        Assert.True(Hit("!=0", 5, 10));
+        Assert.True(Hit(">1 !=5", 6, 10));
+        Assert.False(Hit(">1 !=5", 5, 10));
+    }
 }

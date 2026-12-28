@@ -5,7 +5,7 @@ import { DoneMsg, ErrorBox, ExportButton, Modal } from './common'
 import { useAction } from './hooks'
 import type { Done } from './done'
 import { useFresh, useResetOnChange } from './fresh'
-import { formatDate, formatDateTime, formatMoney, parseRate, parseSignedMoney, today } from './money'
+import { formatDate, formatDateTime, formatMoney, localDay, parseRate, parseSignedMoney, today } from './money'
 import { MoneyInput } from './MoneyInput'
 import { hasPermission, usePermissions } from './perms'
 import { canStep, isTime, mayTax, periodName, TAX_ACTION, TAX_FORMS, TAX_STATUS, taxPeriods, vnMoment } from './taxlib'
@@ -210,6 +210,6 @@ function Receipts({ id, canAdd }: { id: string; canAdd: boolean }) {
     link.href = url; link.download = a.fileName; link.click(); URL.revokeObjectURL(url)
   })
   return <section className="panel"><h3>Biên lai và thông báo của cơ quan thuế</h3><ErrorBox error={error} />
-    {list.length === 0 ? <p className="muted">Chưa có tệp nào.</p> : <ul>{list.map(a => <li key={a.id}><button className="link" disabled={busy} onClick={() => download(a)}>{a.caption ?? a.fileName}</button> <span className="muted">{a.fileName}, {formatDate(a.uploadedAt.slice(0, 10))}</span></li>)}</ul>}
+    {list.length === 0 ? <p className="muted">Chưa có tệp nào.</p> : <ul>{list.map(a => <li key={a.id}><button className="link" disabled={busy} onClick={() => download(a)}>{a.caption ?? a.fileName}</button> <span className="muted">{a.fileName}, {formatDate(localDay(a.uploadedAt))}</span></li>)}</ul>}
     {canAdd && <label>Đính kèm tệp PDF hoặc ảnh (tối đa 8 MB)<input type="file" accept=".pdf,image/jpeg,image/png,image/webp" disabled={busy} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void add(f) }} /></label>}</section>
 }

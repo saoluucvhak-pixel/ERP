@@ -3,7 +3,7 @@ import { get, post } from './api'
 import { ErrorBox, Modal } from './common'
 import { useAction } from './hooks'
 import { VoidRunDialog } from './VoidRunDialog'
-import { addMoney, formatDate, formatMoney, today } from './money'
+import { addMoney, formatDate, formatMoney, localDay, today } from './money'
 
 interface Agreement { id: string; code: string; toDate: string }
 interface History { id: string; parentRunId: string | null; sequence: number; amount: string; reason: string | null; voided: boolean; createdAt: string }
@@ -37,7 +37,7 @@ export function RebateAmendments({ agreement, onClose, onChanged, onProgress, on
     <p>Quyền lợi lũy kế đã lập (gồm nháp, không tính lần đã hủy): <b>{formatMoney(addMoney(history.filter(h => !h.voided).map(h => h.amount)))}</b>. Xem tiến độ từng lần để phân biệt số đã ghi sổ.</p>
     <p>Giữ nguyên các lần đã chốt. Lần mới chỉ xử lý chênh lệch theo điều khoản đã duyệt; người có quyền lập hóa đơn tạo nháp, người có quyền ghi sổ kiểm tra và ghi sổ theo quy trình phân nhiệm. Hoàn tất hóa đơn của lần trước rồi mới tính tiếp.</p>
     <table className="grid"><thead><tr><th>Lần</th><th>Ngày lập</th><th className="num">Bổ sung (+) / thu hồi (−)</th><th>Lý do</th><th>Thao tác</th></tr></thead><tbody>
-      {history.map(h => <tr key={h.id}><td>{h.parentRunId ? h.sequence : 'Gốc'}{h.voided ? ' · đã hủy' : ''}</td><td>{formatDate(h.createdAt.slice(0, 10))}</td><td className="num">{formatMoney(h.amount)}</td><td>{h.reason ?? 'Quyết toán ban đầu'}</td><td>
+      {history.map(h => <tr key={h.id}><td>{h.parentRunId ? h.sequence : 'Gốc'}{h.voided ? ' · đã hủy' : ''}</td><td>{formatDate(localDay(h.createdAt))}</td><td className="num">{formatMoney(h.amount)}</td><td>{h.reason ?? 'Quyết toán ban đầu'}</td><td>
         <button disabled={busy} onClick={() => onProgress(h.id)}>Tiến độ lần này</button>
         <button disabled={busy} onClick={() => onStatement(h.id)}>Bảng kê lần này</button>
         {!h.voided && <button disabled={busy} onClick={() => setVoiding(h)}>Hủy lần này</button>}

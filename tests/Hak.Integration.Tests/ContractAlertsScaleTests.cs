@@ -39,5 +39,11 @@ public class ContractAlertsScaleTests
         var p3 = await contracts.ListPageAsync(h.Auditor, null, 400, 200);
         Assert.Equal((101, 501, false), (p3.Items.Count, p3.Total, p3.HasMore));
         Assert.Contains(p3.Items, r => r.Id == first.Id);
+
+        // Lỗi 16 (28/12/2026): ô chọn hợp đồng khi lập đơn lấy danh sách hợp đồng còn dùng được, lọc trước rồi mới trả, không cắt 500 dòng.
+        Assert.Equal(first.Id, Assert.Single(await contracts.UsableAsync(h.Auditor, InvoiceKind.Sales)).Id);
+        Assert.Empty(await contracts.UsableAsync(h.Auditor, InvoiceKind.Purchase));
+        // Lỗi 17: báo cáo thực hiện hợp đồng không còn trần 500.
+        Assert.Contains(await contracts.FulfilmentReportAsync(h.Auditor), r => r.Id == first.Id);
     }
 }

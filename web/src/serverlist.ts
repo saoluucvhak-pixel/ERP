@@ -3,18 +3,19 @@ import { filterParams, useFilterState, type FilterState } from './filterstate'
 import { useFresh, useResetOnChange } from './fresh'
 import { useAction } from './hooks'
 import { filterRows, type ListRules } from './listrules'
-import { mergeById } from './mergeById'
+import { appendPage, cappedNote, pageState, type ListPage } from './listpages.ts'
 
-export interface ListPage<T> { items: T[]; total: number }
+export type { ListPage } from './listpages.ts'
 
 /**
  * Danh sách lọc, tìm và phân trang ở máy chủ, dùng chung cho đơn hàng, hóa đơn, phiếu kho, lệnh thanh toán. Đổi điều kiện thì bỏ ngay kết quả cũ (useFresh);
  * ô tìm chờ 350 ms sau phím cuối mới gọi. `fetchPage` nhận bộ điều kiện (chỉ gồm ô có giá trị), `extra` là điều kiện cố định của màn.
  * Dòng ghim (`openId` khi mở thẳng từ màn khác, `pin` cho dòng vừa lưu) luôn ở đầu bảng dù nằm ngoài bộ lọc, cho tới khi người dùng đổi điều kiện.
+ * Tải thêm gửi `after` = `next` của trang trước (vị trí dòng cuối), nên dòng mới hay dòng rời bộ lọc giữa hai lần tải không làm sót, lặp dòng; máy chủ chưa trả `next` thì gửi `skip`.
  */
 export function useServerList<T extends { id: string }>({ id, init, allDates, extra, fetchPage, fetchOne, openId, size = 100 }: {
   id: string; init?: Partial<FilterState>; allDates?: boolean; extra?: Record<string, string>; size?: number
-  fetchPage: (where: Record<string, string>, skip: number, take: number) => Promise<ListPage<T>>; fetchOne?: (id: string) => Promise<T | null>; openId?: string
+  fetchPage: (where: Record<string, string>, skip: number, take: number, after?: string) => Promise<ListPage<T>>; fetchOne?: (id: string) => Promise<T | null>; openId?: string
 }) {
   const [f, patch, clear] = useFilterState(id, init, { allDates })
   const [search, setSearch] = useState(f.q.trim())
@@ -38,12 +39,13 @@ export function useServerList<T extends { id: string }>({ id, init, allDates, ex
   useEffect(() => { reload() }, [reload])
   const list = value?.items ?? [], total = value?.total ?? 0
   const more = () => run(() => load(async () => {
-    // Danh sách có thể đổi thứ tự giữa hai lần tải (có chứng từ mới): gộp theo ID, không lặp dòng.
-    const next = await fetchPage(where, list.length, size)
-    return { items: mergeById(list, next.items), total: next.total }
+    // Trang sau bắt đầu sau dòng cuối đã tải; vẫn gộp theo ID phòng máy chủ chỉ hiểu số thứ tự.
+    const prev = value ?? { items: [], total: 0 }
+    return appendPage(prev, await fetchPage(where, list.length, size, prev.next ?? undefined))
   }))
   const rows = pinned && !list.some(x => x.id === pinned.id) ? [pinned, ...list] : list
-  return { f, patch, clear, where, list, rows, pinned, pin, total, loaded: value !== null, ready, reload, more, busy, error, hasMore: list.length < total, bar: { state: f, patch, clear, shown: list.length, total } }
+  const { hasMore, changed } = pageState(value)
+  return { f, patch, clear, where, list, rows, pinned, pin, total, loaded: value !== null, ready, reload, more, busy, error, hasMore, changed, bar: { state: f, patch, clear, shown: list.length, total } }
 }
 
 /** Số dòng của từng nhóm đếm ở máy chủ, cho dải quy trình và nút lọc nhanh. Chỉ để tham khảo: đếm lỗi thì để trống, không báo đỏ. `count` phải ổn định (useCallback). */
@@ -65,5 +67,5 @@ export function useListFilter<T>(id: string, rows: T[], rules: ListRules<T>, { a
   const [f, patch, clear] = useFilterState(id, undefined, { allDates })
   const matched = new Set(filterRows(rows, f, rules))
   const shown = rows.filter(x => matched.has(x) || keep?.(x))
-  return { f, shown, bar: { state: f, patch, clear, shown: shown.length, total: rows.length }, empty: rows.length === 0 ? null : 'Không có dòng khớp bộ lọc. Bấm Xóa lọc để xem tất cả.' }
+  return { f, shown, bar: { state: f, patch, clear, shown: shown.length, total: rows.length, note: cappedNote(rows.length) }, empty: rows.length === 0 ? null : 'Không có dòng khớp bộ lọc. Bấm Xóa lọc để xem tất cả.' }
 }
