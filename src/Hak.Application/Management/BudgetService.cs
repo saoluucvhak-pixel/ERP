@@ -186,7 +186,7 @@ public sealed class BudgetService(HakDbContext db, AuditService audit, IClock cl
         var periods = await db.AccountingPeriods.AsNoTracking().Where(p => p.FiscalYearId == year.Id).OrderBy(p => p.PeriodNo).ToListAsync();
         var last = throughPeriod is { } t ? periods.FirstOrDefault(p => p.PeriodNo == t) ?? throw new DomainException(ErrorCodes.PeriodNotFound, $"Năm này không có kỳ {t}.") : periods[^1];
         var scope = await ScopeAsync(db, ctx.CompanyId);
-        var wanted = costCenterId is { } only ? scope.Centers.Any(c => c.Id == only) ? CostCenterService.Subtree(scope.Centers, only) : throw new DomainException(ErrorCodes.NotFound, "Trung tâm chi phí không tồn tại.") : null;
+        var wanted = costCenterId is { } only ? scope.Centers.Any(c => c.Id == only) ? CostCenterService.Subtree(scope.Structure.TreeAt(last.EndDate), only) : throw new DomainException(ErrorCodes.NotFound, "Trung tâm chi phí không tồn tại.") : null;
         var lines = b.Lines.Where(l => (l.PeriodNo is null || l.PeriodNo <= last.PeriodNo) && (wanted is null || l.CostCenterId is { } c && wanted.Contains(c))).ToList();
         var sums = await ManagementLedger.SumsAsync(db, ctx.CompanyId, lines.SelectMany(l => scope.Family(l.AccountId)).Distinct().ToList(), last.EndDate, year.StartDate);
         var rows = lines.OrderBy(l => l.LineNo).Select(l =>
@@ -199,10 +199,10 @@ public sealed class BudgetService(HakDbContext db, AuditService audit, IClock cl
         return new(b.Id, b.Name, b.Version, Label(year), last.PeriodNo, last.EndDate, rows);
     }
 
-    private sealed record Scope(Dictionary<Guid, Domain.Catalog.Account> Accounts, List<CostCenter> Centers, ILookup<Guid?, Guid> Children)
+    /// <summary>Tài khoản, cây trung tâm theo thời gian: hạn mức của một trung tâm tính số của các trung tâm thuộc nó vào ngày phát sinh, như báo cáo kết quả theo bộ phận.</summary>
+    private sealed record Scope(Dictionary<Guid, Domain.Catalog.Account> Accounts, List<CostCenter> Centers, ILookup<Guid?, Guid> Children, CostCenterStructure Structure)
     {
         private readonly Dictionary<Guid, HashSet<Guid>> families = [];
-        private readonly Dictionary<Guid, HashSet<Guid>> trees = [];
 
         public HashSet<Guid> Family(Guid root)
         {
@@ -213,22 +213,22 @@ public sealed class BudgetService(HakDbContext db, AuditService audit, IClock cl
             return families[root] = result;
         }
 
-        public bool Covers(BudgetLine l, Guid account, Guid? center)
+        public bool Covers(BudgetLine l, Guid account, Guid? center, DateOnly date)
         {
             if (!Family(l.AccountId).Contains(account)) return false;
             if (l.CostCenterId is not { } root) return true;
-            if (!trees.TryGetValue(root, out var tree)) trees[root] = tree = CostCenterService.Subtree(Centers, root);
-            return center is { } c && tree.Contains(c);
+            return center is { } c && Structure.IsUnder(c, root, date);
         }
 
         public decimal Actual(IEnumerable<ManagementLedger.Sum> sums, BudgetLine l, DateOnly from, DateOnly to)
-            => sums.Where(s => s.PostingDate >= from && s.PostingDate <= to && Covers(l, s.AccountId, s.CostCenterId)).Sum(s => s.Debit - s.Credit);
+            => sums.Where(s => s.PostingDate >= from && s.PostingDate <= to && Covers(l, s.AccountId, s.CostCenterId, s.PostingDate)).Sum(s => s.Debit - s.Credit);
     }
 
     private static async Task<Scope> ScopeAsync(HakDbContext db, Guid companyId)
     {
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId).ToListAsync();
-        return new(accounts.ToDictionary(a => a.Id), await db.CostCenters.AsNoTracking().Where(c => c.CompanyId == companyId).ToListAsync(), accounts.ToLookup(a => a.ParentId, a => a.Id));
+        var structure = await CostCenterStructure.LoadAsync(db, companyId);
+        return new(accounts.ToDictionary(a => a.Id), structure.Centers.ToList(), accounts.ToLookup(a => a.ParentId, a => a.Id), structure);
     }
 
     /// <summary>Kiểm tra trước các khoản sắp ghi (form chứng từ, hóa đơn gọi khi đang nhập); chỉ trả lời, không ghi gì.</summary>
@@ -250,7 +250,7 @@ public sealed class BudgetService(HakDbContext db, AuditService audit, IClock cl
         var period = await db.AccountingPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.CompanyId == companyId && p.StartDate <= date && p.EndDate >= date);
         if (period is null) return [];
         var scope = await ScopeAsync(db, companyId);
-        var touched = budget.Lines.Where(l => l.PeriodNo is null || l.PeriodNo == period.PeriodNo).Select(l => (Line: l, Added: lines.Where(x => scope.Covers(l, x.AccountId, x.CostCenterId)).Sum(x => x.Amount))).Where(x => x.Added > 0).ToList();
+        var touched = budget.Lines.Where(l => l.PeriodNo is null || l.PeriodNo == period.PeriodNo).Select(l => (Line: l, Added: lines.Where(x => scope.Covers(l, x.AccountId, x.CostCenterId, date)).Sum(x => x.Amount))).Where(x => x.Added > 0).ToList();
         if (touched.Count == 0) return [];
         var year = await db.FiscalYears.AsNoTracking().FirstAsync(f => f.Id == budget.FiscalYearId);
         var sums = await ManagementLedger.SumsAsync(db, companyId, touched.SelectMany(x => scope.Family(x.Line.AccountId)).Distinct().ToList(), year.EndDate, year.StartDate);

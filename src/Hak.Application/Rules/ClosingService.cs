@@ -16,9 +16,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Application.Rules;
 
 /// <param name="DebitTargetAccountCode">Tài khoản nhận khi số dư thuần của cả bước là dư Nợ (lỗ). Dùng cho 413: lãi về 515, lỗ về 635. Trống = luôn về TargetAccountCode.</param>
-public sealed record ClosingStepInput(string Description, string SourcePrefixes, string TargetAccountCode, string? DebitTargetAccountCode = null);
+/// <param name="ResultGroup">Nhóm trong báo cáo kết quả theo bộ phận: Revenue, Deduction, OtherIncome, Expense, OtherExpense; trống là chưa phân loại.</param>
+public sealed record ClosingStepInput(string Description, string SourcePrefixes, string TargetAccountCode, string? DebitTargetAccountCode = null, string? ResultGroup = null);
 
-public sealed record ClosingStepInfo(int Sequence, string Description, string SourcePrefixes, string TargetAccountCode, string? DebitTargetAccountCode = null);
+public sealed record ClosingStepInfo(int Sequence, string Description, string SourcePrefixes, string TargetAccountCode, string? DebitTargetAccountCode = null, string? ResultGroup = null);
 
 /// <param name="Fingerprint">Dấu của nội dung đang xem; sửa, xóa hoặc kích hoạt bản nháp phải gửi lại dấu này để không làm trên bản người khác vừa sửa.</param>
 public sealed record ClosingRuleSetInfo(Guid Id, string Code, int Version, string Status, DateOnly EffectiveFrom, DateOnly? EffectiveTo, string? Description,
@@ -140,7 +141,7 @@ public sealed partial class ClosingService(HakDbContext db, AccountingEngine eng
                 if (used.FirstOrDefault(u => u.Prefix.StartsWith(prefix, StringComparison.Ordinal) || prefix.StartsWith(u.Prefix, StringComparison.Ordinal)) is { Prefix: not null } dup)
                     throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{s.Description}' lấy nguồn {prefix} trùng với bước '{dup.Step}' ({dup.Prefix}); mỗi tài khoản nguồn chỉ kết chuyển một lần.");
             used.AddRange(prefixes.Select(x => (x, s.Description)));
-            result.Add(new ClosingStep { Id = Ids.New(), RuleSetId = setId, Sequence = ++seq, Description = s.Description, SourcePrefixes = string.Join(",", prefixes), TargetAccountId = target.Id, DebitTargetAccountId = debitTarget?.Id });
+            result.Add(new ClosingStep { Id = Ids.New(), RuleSetId = setId, Sequence = ++seq, Description = s.Description, SourcePrefixes = string.Join(",", prefixes), TargetAccountId = target.Id, DebitTargetAccountId = debitTarget?.Id, ResultGroup = Group(s.ResultGroup, s.Description) });
         }
         return result;
 
@@ -163,6 +164,29 @@ public sealed partial class ClosingService(HakDbContext db, AccountingEngine eng
         }
     }
 
+    private static ResultGroup? Group(string? text, string step) => string.IsNullOrWhiteSpace(text) ? null
+        : Enum.TryParse<ResultGroup>(text.Trim(), true, out var g) && Enum.IsDefined(g) ? g : throw new DomainException(ErrorCodes.RuleInvalid, $"Bước '{step}': nhóm báo cáo '{text}' không hợp lệ.");
+
+    /// <summary>
+    /// Khai nhóm báo cáo kết quả (doanh thu, giảm trừ, chi phí…) cho từng bước của một bộ quy tắc, cả bộ đang hiệu lực: chỉ dùng cho báo cáo quản trị,
+    /// không đổi bút toán kết chuyển nên không cần lập phiên bản mới. Mỗi bước một giá trị, theo thứ tự bước; trống là chưa phân loại.
+    /// </summary>
+    public async Task SetResultGroupsAsync(SessionContext ctx, Guid ruleSetId, IReadOnlyList<string?> groups)
+    {
+        ctx.Require(Permissions.ConfigManage);
+        await db.InTransactionAsync(async () =>
+        {
+            var set = await db.ClosingRuleSets.Include(r => r.Steps).FirstOrDefaultAsync(r => r.Id == ruleSetId && r.CompanyId == ctx.CompanyId)
+                      ?? throw new DomainException(ErrorCodes.NotFound, "Bộ quy tắc không tồn tại.");
+            var steps = set.Steps.OrderBy(x => x.Sequence).ToList();
+            if (groups.Count != steps.Count) throw new DomainException(ErrorCodes.ValidationFailed, $"Bộ quy tắc có {steps.Count} bước, cần đúng {steps.Count} nhóm.");
+            var before = steps.Select(x => x.ResultGroup?.ToString()).ToList();
+            for (var i = 0; i < steps.Count; i++) steps[i].ResultGroup = Group(groups[i], steps[i].Description);
+            await audit.AppendAsync(ctx.CompanyId, ctx, "closing.result_groups", "closing_rule_set", set.Id.ToString(), new { set.Code, set.Version, before, after = steps.Select(x => x.ResultGroup?.ToString()) });
+            await db.SaveChangesAsync();
+        });
+    }
+
     /// <summary>All closing rule sets of the company (newest version first) with their steps, for the setup screen.</summary>
     public async Task<IReadOnlyList<ClosingRuleSetInfo>> ListRuleSetsAsync(SessionContext ctx)
     {
@@ -172,7 +196,7 @@ public sealed partial class ClosingService(HakDbContext db, AccountingEngine eng
         var accountIds = sets.SelectMany(r => r.Steps).SelectMany(x => new[] { x.TargetAccountId, x.DebitTargetAccountId ?? x.TargetAccountId }).Distinct().ToList();
         var codes = await db.Accounts.AsNoTracking().Where(a => accountIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Code);
         return sets.Select(r => new ClosingRuleSetInfo(r.Id, r.Code, r.Version, r.Status.ToString(), r.EffectiveFrom, r.EffectiveTo, r.Description,
-            r.Steps.OrderBy(x => x.Sequence).Select(x => new ClosingStepInfo(x.Sequence, x.Description, x.SourcePrefixes, codes.GetValueOrDefault(x.TargetAccountId, "?"), x.DebitTargetAccountId is { } d ? codes.GetValueOrDefault(d, "?") : null)).ToList(), Fingerprint(r))).ToList();
+            r.Steps.OrderBy(x => x.Sequence).Select(x => new ClosingStepInfo(x.Sequence, x.Description, x.SourcePrefixes, codes.GetValueOrDefault(x.TargetAccountId, "?"), x.DebitTargetAccountId is { } d ? codes.GetValueOrDefault(d, "?") : null, x.ResultGroup?.ToString())).ToList(), Fingerprint(r))).ToList();
     }
 
     /// <param name="fingerprint">Dấu của bản đang xem trên màn hình; null khi gọi nội bộ.</param>

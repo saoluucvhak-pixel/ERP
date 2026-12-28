@@ -15,7 +15,7 @@ public static class ManagementModel
 {
     private static readonly Type[] Types =
     [
-        typeof(CostCenter), typeof(Budget), typeof(BudgetLine), typeof(DeferredSchedule), typeof(DeferredScheduleRun), typeof(DeferredScheduleEntry),
+        typeof(CostCenter), typeof(CostCenterParentChange), typeof(Budget), typeof(BudgetLine), typeof(DeferredSchedule), typeof(DeferredScheduleRun), typeof(DeferredScheduleEntry),
         typeof(ResourceSource), typeof(ResourceTaxRate), typeof(ResourceTaxEntry), typeof(WithholdingTaxTerm), typeof(WithholdingTaxEntry),
         typeof(CashPaymentThreshold), typeof(TaxLineMark), typeof(VatApportionment),
     ];
@@ -28,6 +28,12 @@ public static class ManagementModel
             e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique();
             e.Property(x => x.Code).HasMaxLength(30); e.Property(x => x.Name).HasMaxLength(250);
             e.Property(x => x.RowVersion).IsConcurrencyToken();
+            e.HasOne<CostCenter>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<CostCenterParentChange>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.CostCenterId, x.EffectiveFrom });
+            e.HasOne<CostCenter>().WithMany().HasForeignKey(x => x.CostCenterId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<CostCenter>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<Budget>(e =>

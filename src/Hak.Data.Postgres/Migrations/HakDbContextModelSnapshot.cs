@@ -7013,6 +7013,56 @@ namespace Hak.Data.Postgres.Migrations
                     b.ToTable("cost_centers");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Management.CostCenterParentChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Assumed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("assumed");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<Guid>("CostCenterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_center_id");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_id");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid>("RecordedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recorded_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cost_center_parent_changes");
+
+                    b.HasIndex("CostCenterId")
+                        .HasDatabaseName("ix_cost_center_parent_changes_cost_center_id");
+
+                    b.HasIndex("ParentId")
+                        .HasDatabaseName("ix_cost_center_parent_changes_parent_id");
+
+                    b.HasIndex("CompanyId", "CostCenterId", "EffectiveFrom")
+                        .HasDatabaseName("ix_cost_center_parent_changes_company_id_cost_center_id_effect~");
+
+                    b.ToTable("cost_center_parent_changes");
+                });
+
             modelBuilder.Entity("Hak.Domain.Management.DeferredSchedule", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10276,6 +10326,10 @@ namespace Hak.Data.Postgres.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("description");
+
+                    b.Property<int?>("ResultGroup")
+                        .HasColumnType("integer")
+                        .HasColumnName("result_group");
 
                     b.Property<Guid>("RuleSetId")
                         .HasColumnType("uuid")
@@ -17348,6 +17402,29 @@ namespace Hak.Data.Postgres.Migrations
                         .HasForeignKey("ParentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_cost_centers_cost_centers_parent_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Management.CostCenterParentChange", b =>
+                {
+                    b.HasOne("Hak.Domain.Organization.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cost_center_parent_changes_companies_company_id");
+
+                    b.HasOne("Hak.Domain.Management.CostCenter", null)
+                        .WithMany()
+                        .HasForeignKey("CostCenterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cost_center_parent_changes_cost_centers_cost_center_id");
+
+                    b.HasOne("Hak.Domain.Management.CostCenter", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_cost_center_parent_changes_cost_centers_parent_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Management.DeferredSchedule", b =>

@@ -4,7 +4,7 @@ using Hak.Domain.Organization;
 
 namespace Hak.Api;
 
-public sealed record CostCenterRequest(string Code, string Name, Guid? ParentId = null, bool IsActive = true, long? RowVersion = null);
+public sealed record CostCenterRequest(string Code, string Name, Guid? ParentId = null, bool IsActive = true, long? RowVersion = null, DateOnly? ParentFrom = null);
 public sealed record BudgetSaveRequest(Guid FiscalYearId, string Name, List<BudgetLineInput>? Lines, string? Note = null, long? RowVersion = null);
 public sealed record BudgetStepRequest(long RowVersion, string? Reason = null);
 public sealed record BudgetControlRequest(BudgetControl Control);
@@ -20,8 +20,9 @@ public static class ManagementEndpoints
         var c = app.MapGroup("/api/cost-centers");
         c.MapGet("", async (HttpContext http, CostCenterService s) => Results.Ok(await s.ListAsync(await http.SessionAsync())));
         c.MapPost("", async (HttpContext http, CostCenterRequest r, CostCenterService s) => Results.Ok(new { (await s.SaveAsync(await http.SessionAsync(), null, new(r.Code, r.Name, r.ParentId, r.IsActive))).Id }));
-        c.MapPut("/{id:guid}", async (HttpContext http, Guid id, CostCenterRequest r, CostCenterService s) => Results.Ok(new { (await s.SaveAsync(await http.SessionAsync(), id, new(r.Code, r.Name, r.ParentId, r.IsActive), r.RowVersion ?? 0)).Id }));
-        c.MapGet("/pnl", async (HttpContext http, DateOnly from, DateOnly to, Guid? costCenterId, CostCenterService s) => Results.Ok(await s.PnlAsync(await http.SessionAsync(), from, to, costCenterId)));
+        c.MapPut("/{id:guid}", async (HttpContext http, Guid id, CostCenterRequest r, CostCenterService s) => Results.Ok(new { (await s.SaveAsync(await http.SessionAsync(), id, new(r.Code, r.Name, r.ParentId, r.IsActive, r.ParentFrom), r.RowVersion ?? 0)).Id }));
+        c.MapGet("/pnl", async (HttpContext http, DateOnly from, DateOnly to, Guid? costCenterId, string? basis, CostCenterService s) =>
+            Results.Ok(await s.PnlAsync(await http.SessionAsync(), from, to, costCenterId, basis == "current" ? CostCenterBasis.Current : CostCenterBasis.History)));
 
         var b = app.MapGroup("/api/budgets");
         b.MapGet("", async (HttpContext http, BudgetService s) => Results.Ok(await s.ListAsync(await http.SessionAsync())));

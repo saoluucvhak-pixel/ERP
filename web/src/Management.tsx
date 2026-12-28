@@ -15,16 +15,17 @@ import { intentTab } from './opentarget'
 
 const money = (v: string | null | undefined) => (v == null ? '' : formatMoney(v))
 
-/** Báo cáo kết quả (doanh thu, chi phí, lãi lỗ) theo bộ phận. Tài khoản doanh thu, chi phí lấy theo bộ kết chuyển đang hiệu lực; bộ phận cấp trên gồm cả cấp dưới. */
+/** Báo cáo kết quả (doanh thu, chi phí, lãi lỗ) theo bộ phận. Nhóm doanh thu, chi phí theo nhóm khai trên bước kết chuyển; bộ phận cấp trên gồm cả cấp dưới theo cơ cấu lúc phát sinh, hoặc theo cơ cấu hiện tại khi chọn. */
 export function CostCenterPnlView() {
   const centers = useCostCenters()
   const [from, setFrom] = useState(monthStart())
   const [to, setTo] = useState(today())
   const [center, setCenter] = useState('')
+  const [basis, setBasis] = useState<'history' | 'current'>('history')
   const [open, setOpen] = useState<string | null>(null)
-  const { value, ready, load } = useFresh<Pnl>(`${from}|${to}|${center}`)
+  const { value, ready, load } = useFresh<Pnl>(`${from}|${to}|${center}|${basis}`)
   const { busy, error, run } = useAction()
-  const show = () => { const q = new URLSearchParams({ from, to }); if (center) q.set('costCenterId', center); void run(() => load(() => get<Pnl>(`/cost-centers/pnl?${q}`))) }
+  const show = () => { const q = new URLSearchParams({ from, to }); if (center) q.set('costCenterId', center); if (basis === 'current') q.set('basis', 'current'); void run(() => load(() => get<Pnl>(`/cost-centers/pnl?${q}`))) }
   const rows = value?.rows ?? []
   const key = (id: string | null) => id ?? 'none'
   return <>
@@ -32,22 +33,23 @@ export function CostCenterPnlView() {
       <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
       <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
       <label>Bộ phận<CostCenterSelect centers={centers} value={center} onChange={setCenter} ariaLabel="Lọc bộ phận" /></label>
+      <label>Cơ cấu<select aria-label="Cơ cấu bộ phận" value={basis} onChange={e => setBasis(e.target.value as 'history' | 'current')}><option value="history">Lúc phát sinh</option><option value="current">Hiện tại</option></select></label>
       <button className="primary" disabled={busy} onClick={show}>Xem</button>
-      <ExportButton fileName={`Ket_qua_bo_phan_${from}_${to}`} sheet="Kết quả bộ phận" title="Kết quả hoạt động theo bộ phận" subtitle={`Từ ngày ${formatDate(from)} đến ngày ${formatDate(to)}`} disabled={!ready}
-        columns={[{ header: 'Mã' }, { header: 'Bộ phận', width: 36 }, { header: 'Doanh thu', numeric: true }, { header: 'Chi phí', numeric: true }, { header: 'Lãi, lỗ', numeric: true }, { header: 'Chi phí SX đang tập hợp', numeric: true }]}
-        rows={rows.map(r => [r.code, `${'  '.repeat(r.level)}${r.name}`, r.revenue, r.expense, r.profit, r.productionCost])}
-        totals={value ? [['', 'Cộng', value.revenue, value.expense, value.profit, '']] : undefined} />
+      <ExportButton fileName={`Ket_qua_bo_phan_${from}_${to}`} sheet="Kết quả bộ phận" title="Kết quả hoạt động theo bộ phận" subtitle={`Từ ngày ${formatDate(from)} đến ngày ${formatDate(to)} · cơ cấu bộ phận ${basis === 'current' ? 'hiện tại' : 'lúc phát sinh'}`} disabled={!ready} warnings={value?.notes}
+        columns={[{ header: 'Mã' }, { header: 'Bộ phận', width: 36 }, { header: 'Doanh thu', numeric: true }, { header: 'Chi phí', numeric: true }, { header: 'Lãi, lỗ', numeric: true }, { header: 'Chi phí SX đang tập hợp', numeric: true }, { header: 'Chưa phân loại', numeric: true }]}
+        rows={rows.map(r => [r.code, `${'  '.repeat(r.level)}${r.name}`, r.revenue, r.expense, r.profit, r.productionCost, r.unclassified ?? '0'])}
+        totals={value ? [['', 'Cộng', value.revenue, value.expense, value.profit, '', value.unclassified ?? '0']] : undefined} />
     </div>
     <ErrorBox error={error} />
     {value && <>
       {value.notes.map((n, i) => <div key={i} className="msg">{n}</div>)}
       <div className="scroll"><table className="grid" aria-label="Kết quả theo bộ phận">
-        <thead><tr><th>Mã</th><th>Bộ phận</th><th className="num">Doanh thu</th><th className="num">Chi phí</th><th className="num">Lãi, lỗ</th><th className="num" title="Chi phí sản xuất đang tập hợp, chưa kết chuyển vào giá vốn">Chi phí SX đang tập hợp</th><th /></tr></thead>
+        <thead><tr><th>Mã</th><th>Bộ phận</th><th className="num">Doanh thu</th><th className="num">Chi phí</th><th className="num">Lãi, lỗ</th><th className="num" title="Chi phí sản xuất đang tập hợp, chưa kết chuyển vào giá vốn">Chi phí SX đang tập hợp</th><th className="num" title="Tài khoản kết quả chưa khai nhóm doanh thu hay chi phí, chưa vào lãi lỗ">Chưa phân loại</th><th /></tr></thead>
         <tbody>{rows.map(r => <tr key={key(r.id)}><td>{'· '.repeat(r.level)}{r.code}</td><td>{r.name}</td><td className="num">{formatMoney(r.revenue)}</td><td className="num">{formatMoney(r.expense)}</td>
-          <td className="num" style={r.profit.startsWith('-') ? { color: 'var(--danger)' } : undefined}>{formatMoney(r.profit)}</td><td className="num">{formatMoney(r.productionCost)}</td>
+          <td className="num" style={r.profit.startsWith('-') ? { color: 'var(--danger)' } : undefined}>{formatMoney(r.profit)}</td><td className="num">{formatMoney(r.productionCost)}</td><td className="num">{formatMoney(r.unclassified ?? '0')}</td>
           <td><button onClick={() => setOpen(open === key(r.id) ? null : key(r.id))}>{open === key(r.id) ? 'Ẩn chi tiết' : 'Chi tiết'}</button></td></tr>)}
-          {rows.length === 0 && <tr><td colSpan={7} className="muted">Chưa có số liệu trong khoảng này.</td></tr>}
-          {rows.length > 0 && <tr><td /><td><b>Cộng</b></td><td className="num"><b>{formatMoney(value.revenue)}</b></td><td className="num"><b>{formatMoney(value.expense)}</b></td><td className="num"><b>{formatMoney(value.profit)}</b></td><td /><td /></tr>}</tbody>
+          {rows.length === 0 && <tr><td colSpan={8} className="muted">Chưa có số liệu trong khoảng này.</td></tr>}
+          {rows.length > 0 && <tr><td /><td><b>Cộng</b></td><td className="num"><b>{formatMoney(value.revenue)}</b></td><td className="num"><b>{formatMoney(value.expense)}</b></td><td className="num"><b>{formatMoney(value.profit)}</b></td><td /><td className="num"><b>{formatMoney(value.unclassified ?? '0')}</b></td><td /></tr>}</tbody>
       </table></div>
       {open && <section className="panel" aria-label="Chi tiết theo tài khoản"><h3>Chi tiết theo tài khoản: {rows.find(r => key(r.id) === open)?.name}</h3>
         <p className="muted">Chỉ gồm số ghi thẳng vào bộ phận này; số của bộ phận cấp dưới xem ở dòng của bộ phận đó.</p>
