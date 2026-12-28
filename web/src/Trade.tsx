@@ -24,7 +24,7 @@ import { useFormShortcuts } from './shortcuts'
 import { enterMoves } from './enternav'
 import { Uninvoiced } from './Uninvoiced'
 import { SmartFilter } from './SmartFilter'
-import { ListTail } from './ListTail'
+import { ListSums, ListTail } from './ListTail'
 import { sumsText } from './listpages'
 import { useCounts, useServerList, type ListPage } from './serverlist'
 import { groupSelects, useGroups } from './groupdata'
@@ -388,8 +388,9 @@ export function TradeView() {
                   if (a) act(() => post(`/invoices/${i.id}/reverse?rowVersion=${i.rowVersion}`, { reversalDate: a.date, reason: a.reason }), `Đã đảo ${i.number}.`, 'voucher.reverse')
                 }}>Đảo</button>}
               </td></tr>))}
-            <ListTail list={invoices} cols={9} none="Không có hóa đơn khớp bộ lọc." sums={sumsText(invoices.total, invoices.sums, { goods: 'tiền hàng (VND)', vat: 'thuế', foreign: 'tiền hàng nguyên tệ' })} />
+            <ListTail list={invoices} cols={9} none="Không có hóa đơn khớp bộ lọc." />
           </tbody>
+          <ListSums cols={9} shown={invoices.rows.length} text={sumsText(invoices.total, invoices.sums, { goods: 'tiền hàng (VND)', vat: 'thuế', foreign: 'tiền hàng nguyên tệ' })} />
         </table>
       </div>
       <Uninvoiced kind={kind} partners={partners} />

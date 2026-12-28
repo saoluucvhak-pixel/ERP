@@ -18,7 +18,7 @@ import { MoneyInput } from './MoneyInput'
 import { QtyInput } from './QtyInput'
 import { useOpenGuard } from './unsaved'
 import { useServerList, type ListPage } from './serverlist'
-import { ListTail } from './ListTail'
+import { ListSums, ListTail } from './ListTail'
 import { everyPage, sumsRows, sumsText } from './listpages'
 import { PhotosToggle } from './Photos'
 import { navStore } from './nav'
@@ -234,7 +234,8 @@ export function AdvancesView() {
               {owes(r) && !r.settlementPending && <button className="primary" disabled={busy} onClick={() => setPay({ row: r, cash: '', date: today(), viaOrder: false, extra: true })}>Chi bổ sung</button>}
               {(r.status === 'Requested' || (r.status === 'Approved' && !r.paymentPending)) && <button disabled={busy} onClick={async () => { const n = await askText('Lý do hủy:'); if (n) act('Đã hủy đề nghị.', () => post(`/advances/${r.id}/cancel?${vr(r)}`, { reason: n })) }}>Hủy</button>}
             </>}<button onClick={() => openView(r)}>Xem</button></td></tr>)}
-            <ListTail list={list} cols={8} none="Không có đề nghị tạm ứng khớp bộ lọc." sums={sumsText(list.total, list.sums, { amount: 'số tiền', outstanding: 'còn nợ' })} /></tbody>
+            <ListTail list={list} cols={8} none="Không có đề nghị tạm ứng khớp bộ lọc." /></tbody>
+          <ListSums cols={8} shown={list.rows.length} text={sumsText(list.total, list.sums, { amount: 'số tiền', outstanding: 'còn nợ' })} />
         </table></div>
       </>}
 

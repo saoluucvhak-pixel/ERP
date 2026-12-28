@@ -11,7 +11,7 @@ import { navStore } from './nav'
 import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { useListIntent, useOpenTarget, focusRowProps } from './opentarget'
 import { SmartFilter } from './SmartFilter'
-import { ListTail } from './ListTail'
+import { ListSums, ListTail } from './ListTail'
 import { useCounts, useServerList, type ListPage } from './serverlist'
 import { afterParams, sumsText } from './listpages.ts'
 import { groupSelects, useGroups } from './groupdata'
@@ -185,8 +185,9 @@ function PaymentOrders() {
                 }}>Hủy</button>}
               </td>
             </tr>))}
-            <ListTail list={orders} cols={10} none="Không có lệnh thanh toán khớp bộ lọc." sums={sumsText(orders.total, orders.sums, { amount: 'số tiền' })} />
+            <ListTail list={orders} cols={10} none="Không có lệnh thanh toán khớp bộ lọc." />
           </tbody>
+          <ListSums cols={10} shown={orders.rows.length} text={sumsText(orders.total, orders.sums, { amount: 'số tiền' })} />
         </table>
       </div>
       {printing && <UncPrint orders={printing} onDone={() => setPrinting(null)} />}
