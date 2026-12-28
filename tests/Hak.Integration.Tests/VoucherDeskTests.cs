@@ -43,7 +43,7 @@ public class VoucherDeskTests
     [InlineData("ban 0008", false)]
     [InlineData("ban 2", false)]
     public void Search_IgnoresAccents_AndNeedsEveryWord(string text, bool found)
-        => Assert.Equal(found, VoucherSearch.Matches(VoucherSearch.Words(text), "GJ2026-0007", "Thu tiền bán hàng"));
+        => Assert.Equal(found, ListSearch.Parse(text).Matches("GJ2026-0007", ["Thu tiền bán hàng"]));
 
     [Fact]
     public async Task Suspects_SameAccountsPartnerAndTotalWithinThreeDays_IsOnlyAReminder()

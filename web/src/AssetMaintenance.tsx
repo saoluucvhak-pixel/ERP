@@ -13,6 +13,7 @@ import { MoneyInput } from './MoneyInput'
 import { ItemSelect } from './ItemSelect'
 import { useFresh } from './fresh'
 import { SmartFilter } from './SmartFilter'
+import { cappedNote } from './listpages.ts'
 import { inRange } from './filter'
 import { useFilterState } from './filterstate'
 import { matchesQuery } from './filter'
@@ -124,7 +125,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
           <button className="primary" disabled={busy || !rq.assetId || !rq.description.trim()} onClick={() => act('Đã lập yêu cầu sửa chữa.', async () => { await post('/assets/maintenance/requests', rq); setRq({ ...rq, description: '' }) })}>Báo sự cố</button>
         </div>
         {rq.assetId && !plan && warnFor(rq.assetId)}
-        <SmartFilter label="Yêu cầu sửa chữa" dateLabel="ngày báo sự cố" state={fr} patch={pfr} clear={cfr} shown={shownReqs.length} total={reqs.length} placeholder="Tìm số, tài sản, hiện tượng"
+        <SmartFilter label="Yêu cầu sửa chữa" dateLabel="ngày báo sự cố" state={fr} patch={pfr} clear={cfr} shown={shownReqs.length} total={reqs.length} note={cappedNote(reqs.length)} placeholder="Tìm số, tài sản, hiện tượng"
           selects={[{ key: 'priority', label: 'Ưu tiên', options: Object.entries(PRIORITY_VI).map(([value, label]) => ({ value, label })) }, { key: 'status', label: 'Trạng thái', options: Object.entries(REQ_VI).map(([value, label]) => ({ value, label })) }]}
           chips={[{ key: 'urgent', label: 'Ưu tiên cao / khẩn cấp đang xử lý', count: reqs.filter(reqChips.urgent).length }, { key: 'noPlan', label: 'Chưa có phương án', count: reqs.filter(reqChips.noPlan).length }]} />
         <div className="scroll"><table className="grid"><thead><tr><th>Số</th><th>Tài sản</th><th>Ưu tiên</th><th>Hiện tượng</th><th>Báo lúc</th><th>Trạng thái</th><th /></tr></thead>
@@ -164,7 +165,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
             <button className="primary" disabled={busy || !plan.assetId || !plan.description.trim()} onClick={savePlan}>{plan.id ? 'Lưu phương án' : 'Lập phiếu'}</button>
             <button onClick={() => setPlan(null)}>Đóng</button></div>
         </div>}
-        <SmartFilter label="Phiếu thi công" dateLabel="ngày lập phiếu" state={fw} patch={pfw} clear={cfw} shown={shownWos.length} total={wos.length} placeholder="Tìm số, tài sản, nội dung, kỹ thuật viên; ví dụ: >5tr"
+        <SmartFilter label="Phiếu thi công" dateLabel="ngày lập phiếu" state={fw} patch={pfw} clear={cfw} shown={shownWos.length} total={wos.length} note={cappedNote(wos.length)} placeholder="Tìm số, tài sản, nội dung, kỹ thuật viên; ví dụ: >5tr"
           selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]}
           chips={[{ key: 'pending', label: 'Chờ duyệt', count: wos.filter(woChips.pending).length }, { key: 'doing', label: 'Đang thi công', count: wos.filter(woChips.doing).length },
             { key: 'testing', label: 'Chờ nghiệm thu', count: wos.filter(woChips.testing).length }, { key: 'preventive', label: 'Bảo trì định kỳ', count: wos.filter(woChips.preventive).length }]} />

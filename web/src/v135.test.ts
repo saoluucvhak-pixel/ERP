@@ -4,7 +4,7 @@ import { splitBatch } from './batch.ts'
 import { moveStep } from './enternav.ts'
 import { datePresets, sameRangeLastYear } from './filter.ts'
 import { readPaste, type PasteColumn } from './pastetable.ts'
-import { applySaved, describeFilter, putSaved, readSaved, savedKey, writeSaved } from './savedfilters.ts'
+import { applySaved, describeFilter, filterKey, putSaved, readSaved, savedKey, writeSaved } from './savedfilters.ts'
 
 test('Enter tới ô sau, Shift+Enter lùi; đang ghép dấu, ô nhiều dòng, nút thì không bắt phím', () => {
   const k = (x = {}) => ({ key: 'Enter', shiftKey: false, ...x })
@@ -69,4 +69,22 @@ test('dán số lượng "1.500": chặn cho tới khi chọn cách hiểu cho c
   assert.equal(read('thousand')[0].cells.qty.value, '1.500'); assert.equal(read('decimal')[0].cells.qty.value, '1,5')
   assert.equal(read('decimal')[0].cells.rate.value, '8,125'); assert.equal(read('decimal')[1].cells.qty.value, '2,5')
   assert.ok(read('decimal').every(r => !r.error))
+})
+
+test('bộ lọc đã lưu có điều kiện mà màn không còn ô chọn thì không áp, báo rõ; khóa hợp lệ ngoài ô chọn vẫn áp (lỗi 9)', () => {
+  const april = [{ key: 'month', from: '2026-04-01', to: '2026-04-30' }]
+  const saved = { name: 'Của tôi', q: '', sel: { status: 'Draft', group: 'g-cu' }, chip: null, preset: 'month', from: '', to: '' }
+  const selects = [{ key: 'status', label: 'Trạng thái', options: [{ value: 'Draft' }] }]
+  assert.match((applySaved(saved, april, selects, []) as { problem: string }).problem, /"group"/)
+  assert.deepEqual(applySaved({ ...saved, sel: { status: 'Draft', account: 'a1' } }, april, selects, [], ['account']),
+    { state: { q: '', sel: { status: 'Draft', account: 'a1' }, chip: null, from: '2026-04-01', to: '2026-04-30' } })
+  assert.match((applySaved({ ...saved, sel: { status: 'Draft' }, chip: 'cu' }, april, selects, [{ key: 'moi' }]) as { problem: string }).problem, /lọc nhanh/)
+})
+
+test('bộ lọc nhớ trên máy tách theo người dùng và công ty; chưa biết người dùng thì không nhớ (lỗi 6)', () => {
+  assert.equal(filterKey('u1', 'c1', 'orders'), 'hak.filter.u1.c1.orders')
+  assert.notEqual(filterKey('u1', 'c1', 'orders'), filterKey('u2', 'c1', 'orders'))
+  assert.notEqual(filterKey('u1', 'c1', 'orders'), filterKey('u1', 'c2', 'orders'))
+  assert.equal(filterKey(null, 'c1', 'orders'), null)
+  assert.equal(filterKey('u1', null, 'orders'), null)
 })

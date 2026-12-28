@@ -9,22 +9,20 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Application.Accounting;
 
-/// <summary>Tìm chứng từ theo số và diễn giải: nhiều từ (phải có đủ), không phân biệt dấu, hoa thường, dấu câu.</summary>
+/// <summary>Tìm chứng từ theo số, diễn giải và số tiền, cùng cách hiểu với các danh sách khác (<see cref="ListSearch"/>).</summary>
 public static class VoucherSearch
 {
-    public static string[] Words(string? text) => VnText.Plain(text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
-
-    public static bool Matches(string[] words, string number, string description)
+    /// <summary>
+    /// ID các chứng từ khớp, giữ thứ tự của <paramref name="ordered"/>. CSDL không bỏ dấu tiếng Việt được nên so ở máy chủ, chỉ đọc số và diễn giải; có điều kiện số tiền
+    /// thì đọc thêm số tiền của chứng từ (tổng bên Nợ, đúng số hiện ở danh sách).
+    /// </summary>
+    public static async Task<List<Guid>> FindIdsAsync(IQueryable<Voucher> ordered, ListSearch find)
     {
-        // Từ một, hai ký tự chỉ so với diễn giải: số chứng từ nào cũng có năm nên gõ "phòng 2" sẽ khớp cả "phòng 1" của 2026.
-        var (no, text) = (VnText.Plain(number), VnText.Plain(description));
-        return words.All(w => text.Contains(w) || (w.Length > 2 && no.Contains(w)));
+        if (!find.HasAmount)
+            return (await ordered.Select(v => new { v.Id, v.Number, v.Description }).ToListAsync()).Where(v => find.Matches(v.Number, [v.Description])).Select(v => v.Id).ToList();
+        return (await ordered.Select(v => new { v.Id, v.Number, v.Description, Debits = v.Lines.Where(l => l.Side == Hak.Domain.Vouchers.Side.Debit).Select(l => l.Amount).ToList() }).AsSplitQuery().ToListAsync())
+            .Where(v => find.Matches(v.Number, [v.Description], v.Debits.Sum(a => a))).Select(v => v.Id).ToList();
     }
-
-    /// <summary>ID các chứng từ khớp, theo ngày hạch toán rồi số. CSDL không bỏ dấu tiếng Việt được nên so ở máy chủ, chỉ đọc số và diễn giải.</summary>
-    public static async Task<List<Guid>> FindIdsAsync(IQueryable<Voucher> query, string[] words)
-        => (await query.OrderBy(v => v.PostingDate).ThenBy(v => v.Number).Select(v => new { v.Id, v.Number, v.Description }).ToListAsync())
-            .Where(v => Matches(words, v.Number, v.Description)).Select(v => v.Id).ToList();
 
     /// <summary>
     /// Chứng từ do một màn nhập liệu lập ra, để màn đó hiện lại các chứng từ cũ của mình. Thu, chi ngoại tệ có chiết khấu thanh toán mang nguồn của chiết khấu nên nhận theo cả khóa nguồn;

@@ -20,10 +20,33 @@ public static class VnText
         return string.Join(' ', sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
 
-    // The server runs with invariant globalization (no Unicode decomposition), so Vietnamese letters are folded by table.
+    // The server runs with invariant globalization (no Unicode decomposition), so every accented Latin letter is folded by table (generated from NFD), like fold() in web/src/filter.ts.
     private static readonly Dictionary<char, char> Fold = new[]
     {
-        ("àáạảãâầấậẩẫăằắặẳẵ", 'a'), ("èéẹẻẽêềếệểễ", 'e'), ("ìíịỉĩ", 'i'), ("òóọỏõôồốộổỗơờớợởỡ", 'o'),
-        ("ùúụủũưừứựửữ", 'u'), ("ỳýỵỷỹ", 'y'), ("đ", 'd'),
+        ("àáâãäåāăąǎǟǡǻȁȃȧḁạảấầẩẫậắằẳẵặ", 'a'),
+        ("ḃḅḇ", 'b'),
+        ("çćĉċčḉ", 'c'),
+        ("ďđḋḍḏḑḓ", 'd'),
+        ("èéêëēĕėęěȅȇȩḕḗḙḛḝẹẻẽếềểễệ", 'e'),
+        ("ḟ", 'f'),
+        ("ĝğġģǧǵḡ", 'g'),
+        ("ĥȟḣḥḧḩḫẖ", 'h'),
+        ("ìíîïĩīĭįǐȉȋḭḯỉị", 'i'),
+        ("ĵǰ", 'j'),
+        ("ķǩḱḳḵ", 'k'),
+        ("ĺļľḷḹḻḽ", 'l'),
+        ("ḿṁṃ", 'm'),
+        ("ñńņňǹṅṇṉṋ", 'n'),
+        ("òóôõöōŏőơǒǫǭȍȏȫȭȯȱṍṏṑṓọỏốồổỗộớờởỡợ", 'o'),
+        ("ṕṗ", 'p'),
+        ("ŕŗřȑȓṙṛṝṟ", 'r'),
+        ("śŝşšșṡṣṥṧṩ", 's'),
+        ("ţťțṫṭṯṱẗ", 't'),
+        ("ùúûüũūŭůűųưǔǖǘǚǜȕȗṳṵṷṹṻụủứừửữự", 'u'),
+        ("ṽṿ", 'v'),
+        ("ŵẁẃẅẇẉẘ", 'w'),
+        ("ẋẍ", 'x'),
+        ("ýÿŷȳẏẙỳỵỷỹ", 'y'),
+        ("źżžẑẓẕ", 'z'),
     }.SelectMany(p => p.Item1.Select(c => (c, p.Item2))).ToDictionary(p => p.c, p => p.Item2);
 }

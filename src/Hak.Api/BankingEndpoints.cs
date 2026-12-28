@@ -34,7 +34,7 @@ public static class BankingEndpoints
             var list = await db.PaymentOrders.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).OrderByDescending(p => p.Number).Take(500).ToListAsync();
             return Results.Ok(list.Select(Dto));
         });
-        api.MapGet("/payment-orders/page", async (HttpContext http, HakDbContext db, string? ids, string? status, int? skip, int? take, string? text, DateOnly? from, DateOnly? to, Guid? bankAccountId, Guid? partnerGroupId) =>
+        api.MapGet("/payment-orders/page", async (HttpContext http, HakDbContext db, string? ids, string? status, int? skip, int? take, string? after, string? text, DateOnly? from, DateOnly? to, Guid? bankAccountId, Guid? partnerGroupId) =>
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
             var q = db.PaymentOrders.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId);
@@ -47,18 +47,18 @@ public static class BankingEndpoints
             if (bankAccountId is not null) q = q.Where(p => p.BankAccountId == bankAccountId);
             if (partnerGroupId is { } pg) { var of = await Hak.Application.Setup.GroupScope.EntitiesAsync(db, ctx.CompanyId, Hak.Domain.Catalog.GroupDomain.Partner, pg); q = q.Where(p => of.Contains(p.PartnerId)); }
             var s = Math.Max(0, skip ?? 0); var t = Math.Clamp(take ?? 200, 1, 500);
+            var ordered = q.OrderByDescending(p => p.Number).ThenByDescending(p => p.Id);
+            var rest = ListCursor.Parse(after) is { } c ? ordered.Where(p => string.Compare(p.Number, c.Number) < 0 || (p.Number == c.Number && p.Id.CompareTo(c.Id) < 0)) : null;
+            List<Guid>? hits = null;
             var find = ListSearch.Parse(text).ThrowIfInvalid();
             if (!find.IsEmpty)
             {
                 var partners = await ListPages.PartnersAsync(db, ctx.CompanyId);
-                var hits = (await q.OrderByDescending(p => p.Number).Select(p => new { p.Id, p.Number, p.PartnerId, p.Description, p.BeneficiaryName, p.BeneficiaryAccountNo, p.BeneficiaryBank, p.BankReference, p.Amount }).ToListAsync())
+                hits = (await ordered.Select(p => new { p.Id, p.Number, p.PartnerId, p.Description, p.BeneficiaryName, p.BeneficiaryAccountNo, p.BeneficiaryBank, p.BankReference, p.Amount }).ToListAsync())
                     .Where(p => find.Matches(p.Number, [p.Description, partners.Text(p.PartnerId), p.BeneficiaryName, p.BeneficiaryAccountNo, p.BeneficiaryBank, p.BankReference], p.Amount)).Select(p => p.Id).ToList();
-                var found = await ListPages.RowsAsync(db.PaymentOrders.AsNoTracking(), hits.Skip(s).Take(t).ToList(), p => p.Id);
-                return Results.Ok(new { items = found.Select(Dto), total = hits.Count, hasMore = s + found.Count < hits.Count });
             }
-            var total = await q.CountAsync();
-            var rows = await q.OrderByDescending(p => p.Number).Skip(s).Take(t).ToListAsync();
-            return Results.Ok(new { items = rows.Select(Dto), total, hasMore = s + rows.Count < total });
+            var (rows, total, next) = await ListPages.PageAsync(ordered, rest, hits, s, t, p => new ListCursor(p.RequestedDate, p.Number, p.Id));
+            return Results.Ok(new { items = rows.Select(Dto), total, hasMore = next is not null, next });
         });
         api.MapPost("/payment-orders", async (HttpContext http, PaymentOrderInput r, PaymentOrderService s) => Results.Ok(Dto(await s.CreateAsync(await http.SessionAsync(), r))));
         api.MapPost("/payment-orders/transfer-file", async (HttpContext http, TransferFileRequest r, PaymentOrderService s) => Results.Ok(await s.TransferFileAsync(await http.SessionAsync(), r.Items)));
