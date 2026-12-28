@@ -107,6 +107,12 @@ public sealed class Voucher
 
     public List<VoucherLine> Lines { get; set; } = [];
 
+    /// <summary>
+    /// Tổng bên Nợ lưu sẵn (cột total_debit_stored), để tìm và cộng theo số tiền khỏi đọc từng dòng. Chỉ là bản sao của <see cref="TotalDebit"/>:
+    /// VoucherTotalsInterceptor tự ghi mỗi khi dòng chứng từ thay đổi, mã nghiệp vụ không gán tay; không tham gia ghi sổ, số dư hay báo cáo.
+    /// </summary>
+    public decimal TotalDebitStored { get; set; }
+
     public decimal TotalDebit => Lines.Where(l => l.Side == Side.Debit).Sum(l => l.Amount);
     public decimal TotalCredit => Lines.Where(l => l.Side == Side.Credit).Sum(l => l.Amount);
 

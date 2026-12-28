@@ -700,4 +700,57 @@ internal static class ImmutabilityTriggers
                      ("trg_stock_measurements_supersede_once", "stock_measurements") })
             yield return $"DROP TRIGGER IF EXISTS {trg} ON {tbl};";
     }
+
+    /// <summary>
+    /// Phase65 (28/12/2026): cột tổng Nợ lưu sẵn của chứng từ. Điền số cho chứng từ cũ (tạm tắt trigger khóa sổ vì chứng từ đã đảo khóa mọi cột),
+    /// rồi khóa luôn cột này khi chứng từ đã ghi sổ, như SQLite.
+    /// </summary>
+    public static IEnumerable<string> VoucherTotalStatements()
+    {
+        yield return "ALTER TABLE vouchers DISABLE TRIGGER trg_vouchers_posted_frozen;";
+        yield return "UPDATE vouchers v SET total_debit_stored = COALESCE((SELECT SUM(l.amount) FROM voucher_lines l WHERE l.voucher_id = v.id AND l.side = 1), 0);";
+        yield return "ALTER TABLE vouchers ENABLE TRIGGER trg_vouchers_posted_frozen;";
+        yield return """
+            CREATE OR REPLACE FUNCTION hak_vouchers_posted_frozen() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+              IF OLD.status IN (4, 5) AND NOT (
+                   OLD.status = 4 AND NEW.status IN (4, 5)
+                   AND NEW.company_id IS NOT DISTINCT FROM OLD.company_id AND NEW.number IS NOT DISTINCT FROM OLD.number
+                   AND NEW.voucher_type IS NOT DISTINCT FROM OLD.voucher_type AND NEW.posting_date IS NOT DISTINCT FROM OLD.posting_date
+                   AND NEW.voucher_date IS NOT DISTINCT FROM OLD.voucher_date AND NEW.description IS NOT DISTINCT FROM OLD.description
+                   AND NEW.currency_code IS NOT DISTINCT FROM OLD.currency_code AND NEW.fiscal_year_id IS NOT DISTINCT FROM OLD.fiscal_year_id
+                   AND NEW.posted_by IS NOT DISTINCT FROM OLD.posted_by AND NEW.posted_at IS NOT DISTINCT FROM OLD.posted_at
+                   AND NEW.business_event IS NOT DISTINCT FROM OLD.business_event AND NEW.posting_rule_id IS NOT DISTINCT FROM OLD.posting_rule_id
+                   AND NEW.posting_rule_version IS NOT DISTINCT FROM OLD.posting_rule_version AND NEW.main_account_id IS NOT DISTINCT FROM OLD.main_account_id
+                   AND NEW.partner_id IS NOT DISTINCT FROM OLD.partner_id
+                   AND NEW.total_debit_stored IS NOT DISTINCT FROM OLD.total_debit_stored) THEN
+                RAISE EXCEPTION 'LEDGER_IMMUTABLE';
+              END IF;
+              RETURN NEW;
+            END $$;
+            """;
+    }
+
+    /// <summary>Trả hàm khóa sổ của chứng từ về như trước Phase65 (cột tổng bị xóa ngay sau đó).</summary>
+    public static IEnumerable<string> VoucherTotalDownStatements()
+    {
+        yield return """
+            CREATE OR REPLACE FUNCTION hak_vouchers_posted_frozen() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+              IF OLD.status IN (4, 5) AND NOT (
+                   OLD.status = 4 AND NEW.status IN (4, 5)
+                   AND NEW.company_id IS NOT DISTINCT FROM OLD.company_id AND NEW.number IS NOT DISTINCT FROM OLD.number
+                   AND NEW.voucher_type IS NOT DISTINCT FROM OLD.voucher_type AND NEW.posting_date IS NOT DISTINCT FROM OLD.posting_date
+                   AND NEW.voucher_date IS NOT DISTINCT FROM OLD.voucher_date AND NEW.description IS NOT DISTINCT FROM OLD.description
+                   AND NEW.currency_code IS NOT DISTINCT FROM OLD.currency_code AND NEW.fiscal_year_id IS NOT DISTINCT FROM OLD.fiscal_year_id
+                   AND NEW.posted_by IS NOT DISTINCT FROM OLD.posted_by AND NEW.posted_at IS NOT DISTINCT FROM OLD.posted_at
+                   AND NEW.business_event IS NOT DISTINCT FROM OLD.business_event AND NEW.posting_rule_id IS NOT DISTINCT FROM OLD.posting_rule_id
+                   AND NEW.posting_rule_version IS NOT DISTINCT FROM OLD.posting_rule_version AND NEW.main_account_id IS NOT DISTINCT FROM OLD.main_account_id
+                   AND NEW.partner_id IS NOT DISTINCT FROM OLD.partner_id) THEN
+                RAISE EXCEPTION 'LEDGER_IMMUTABLE';
+              END IF;
+              RETURN NEW;
+            END $$;
+            """;
+    }
 }

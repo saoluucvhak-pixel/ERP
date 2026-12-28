@@ -15771,6 +15771,11 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("submitted_by");
 
+                    b.Property<decimal>("TotalDebitStored")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("total_debit_stored");
+
                     b.Property<DateOnly>("VoucherDate")
                         .HasColumnType("date")
                         .HasColumnName("voucher_date");

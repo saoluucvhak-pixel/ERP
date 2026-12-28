@@ -309,10 +309,15 @@ try
     await Time("Tìm chứng từ có dòng TK phải thu (tk:ar, 2/3 số chứng từ)", async db => (await VoucherSearch.FindIdsAsync(db, companyId, Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number), ListSearch.Parse("tk:ar", VoucherSearch.Fields))).Count + " khớp");
     await Time("Tìm chứng từ theo số tiền (>500tr)", async db => (await VoucherSearch.FindIdsAsync(db, companyId, Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number), ListSearch.Parse(">500tr", VoucherSearch.Fields))).Count + " khớp");
     await Time("Tìm chứng từ theo số (so:)", async db => (await VoucherSearch.FindIdsAsync(db, companyId, Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number), ListSearch.Parse("so:00123", VoucherSearch.Fields))).Count + " khớp");
-    await Time("Cộng tổng Nợ mọi chứng từ khớp bộ lọc (cách đợt 6)", async db => (await Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number)
+    await Time("Tìm theo khoảng số tiền và chữ (100tr..200tr ban)", async db => (await VoucherSearch.FindIdsAsync(db, companyId, Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number), ListSearch.Parse("100tr..200tr ban", VoucherSearch.Fields))).Count + " khớp");
+    await Time("Tìm tk: kèm số tiền (tk:ar >500tr)", async db => (await VoucherSearch.FindIdsAsync(db, companyId, Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number), ListSearch.Parse("tk:ar >500tr", VoucherSearch.Fields))).Count + " khớp");
+    // Cộng như màn Chứng từ (Endpoints /vouchers): tổng Nợ lưu sẵn (Phase65). Dòng "cách cũ" giữ lại để so.
+    await Time("Cộng tổng Nợ mọi chứng từ khớp bộ lọc (tổng lưu sẵn)", async db => (await Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number)
+        .Select(v => new { v.Id, v.TotalDebitStored }).ToListAsync()).Sum(v => v.TotalDebitStored).ToString("N0") + " đ");
+    await Time("Cộng tổng Nợ mọi chứng từ khớp bộ lọc (cách cũ, cộng từ dòng)", async db => (await Desk(db).OrderBy(v => v.PostingDate).ThenBy(v => v.Number)
         .Select(v => new { v.Id, Debit = v.Lines.Where(l => l.Side == Side.Debit).Select(l => l.Amount).ToList() }).ToListAsync()).Sum(v => v.Debit.Sum()).ToString("N0") + " đ");
-    await Time("Cộng tổng Nợ chứng từ 1 tháng (cách đợt 6)", async db => (await Desk(db).Where(v => v.PostingDate >= new DateOnly(2026, 6, 1) && v.PostingDate <= new DateOnly(2026, 6, 30)).OrderBy(v => v.PostingDate).ThenBy(v => v.Number)
-        .Select(v => new { v.Id, Debit = v.Lines.Where(l => l.Side == Side.Debit).Select(l => l.Amount).ToList() }).ToListAsync()).Sum(v => v.Debit.Sum()).ToString("N0") + " đ");
+    await Time("Cộng tổng Nợ chứng từ 1 tháng (tổng lưu sẵn)", async db => (await Desk(db).Where(v => v.PostingDate >= new DateOnly(2026, 6, 1) && v.PostingDate <= new DateOnly(2026, 6, 30)).OrderBy(v => v.PostingDate).ThenBy(v => v.Number)
+        .Select(v => new { v.Id, v.TotalDebitStored }).ToListAsync()).Sum(v => v.TotalDebitStored).ToString("N0") + " đ");
     await Time("Nhắc chứng từ nghi trùng trước khi lưu", async db => (await VoucherSuspects.FindAsync(db, viewer, new VoucherInput(VoucherTypes.General, new(2026, 6, 15), new(2026, 6, 15), "x",
         [new(acc["AR"], Side.Debit, 1_234_567, aPartner), new(acc["REV"], Side.Credit, 1_234_567)]))).Count + " nghi trùng");
     await Time("Số dư TK tiền tại cuối năm", async db => (await new LedgerQueryService(db).AccountBalanceAsync(viewer, acc["CASH"], new(2026, 12, 31))).ToString("N0") + " đ");

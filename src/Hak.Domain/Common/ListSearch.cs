@@ -59,6 +59,13 @@ public sealed partial class ListSearch
     /// </summary>
     public IReadOnlyList<string> Required(string field) => _root is null ? [] : Flat([_root]).OfType<FieldNode>().Where(f => f.Field == field).Select(f => f.Value).ToList();
 
+    /// <summary>
+    /// Điều kiện số tiền mà MỌI dòng khớp đều phải thỏa, khi dòng chỉ có MỘT số tiền (như số tiền của chứng từ): điều kiện đứng ở tầng AND ngoài cùng,
+    /// không nằm trong OR hay NOT (28/12/2026). Dùng để lọc bớt ở CSDL trước khi so đủ ở máy chủ; bỏ qua thì kết quả vẫn đúng, chỉ chậm hơn.
+    /// Dòng có nhiều số tiền thì không dùng được: ở đó mỗi điều kiện chỉ cần một trong các số thỏa.
+    /// </summary>
+    public IReadOnlyList<(string Op, decimal Value)> RequiredAmounts() => _root is null || _errors.Count > 0 ? [] : Flat([_root]).OfType<AmountNode>().Select(a => (a.Op, a.Value)).ToList();
+
     /// <summary>Một giá trị trường (đã bỏ dấu, như trong truy vấn) có khớp chữ <paramref name="text"/> không, theo đúng cách so của ô tìm.</summary>
     public static bool FieldMatches(string field, string value, string? text) => FieldHit(field, value, [text]);
 
