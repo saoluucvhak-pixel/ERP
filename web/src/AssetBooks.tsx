@@ -4,7 +4,7 @@ import { BookExport, BookTable, ErrorBox, Modal, ModalClose } from './common'
 import { assetCardBook, fixedAssetBook, locationBook, type AssetCard, type AssetProfile, type BookHead, type FixedAssetBook, type LocationBook } from './bookform'
 import { useFresh } from './fresh'
 import { useAction } from './hooks'
-import { formatMoney, parseMoney, parseWholeNumber, today } from './money'
+import { formatMoney, optionalDays, parseMoney, parseWholeNumber, today } from './money'
 import { MoneyInput } from './MoneyInput'
 import { QtyInput } from './QtyInput'
 import { useUnsavedWhenChanged } from './unsaved'
@@ -52,8 +52,9 @@ export function AssetCardPanel({ assetId, code, onClose }: { assetId: string; co
 }
 
 interface PartDraft { name: string; unit: string; quantity: string; value: string }
-interface Draft { specs: string; origin: string; madeYear: string; capacity: string; handoverNo: string; handoverDate: string; suspendedOn: string; suspendReason: string; parts: PartDraft[] }
+interface Draft { specs: string; origin: string; madeYear: string; capacity: string; handoverNo: string; handoverDate: string; suspendedOn: string; suspendReason: string; warrantyUntil: string; warrantyProvider: string; warrantyNote: string; taxCap: string; taxMonths: string; parts: PartDraft[] }
 const draftOf = (p: AssetProfile): Draft => ({ specs: p.specs ?? '', origin: p.origin ?? '', madeYear: p.madeYear ? `${p.madeYear}` : '', capacity: p.capacity ?? '', handoverNo: p.handoverNo ?? '', handoverDate: p.handoverDate ?? '', suspendedOn: p.suspendedOn ?? '', suspendReason: p.suspendReason ?? '',
+  warrantyUntil: p.warrantyUntil ?? '', warrantyProvider: p.warrantyProvider ?? '', warrantyNote: p.warrantyNote ?? '', taxCap: p.taxOriginalCostCap ? formatMoney(p.taxOriginalCostCap) : '', taxMonths: p.taxUsefulLifeMonths ? `${p.taxUsefulLifeMonths}` : '',
   parts: (p.accessories ?? []).map(x => ({ name: x.name, unit: x.unit ?? '', quantity: x.quantity ? formatMoney(x.quantity) : '', value: x.value ? formatMoney(x.value) : '' })) })
 const optional = (v: string, label: string) => { if (!v.trim()) return null; const n = parseMoney(v); if (n == null) throw new Error(`${label} không hợp lệ.`); return n }
 
@@ -70,12 +71,13 @@ export function AssetProfileEditor({ asset, onClose }: { asset: { id: string; co
   const dirty = JSON.stringify(start) !== JSON.stringify(draft), fixed = asset.class === 'FixedAsset'
   const set = (patch: Partial<Draft>) => setDraft(d => d && { ...d, ...patch })
   const part = (i: number, patch: Partial<PartDraft>) => setDraft(d => d && { ...d, parts: d.parts.map((x, k) => (k === i ? { ...x, ...patch } : x)) })
-  const text = (label: string, key: 'specs' | 'origin' | 'capacity' | 'handoverNo' | 'suspendReason', hint?: string) => draft && <label>{label}<input value={draft[key]} placeholder={hint} onChange={e => set({ [key]: e.target.value })} /></label>
+  const text = (label: string, key: 'specs' | 'origin' | 'capacity' | 'handoverNo' | 'suspendReason' | 'warrantyProvider' | 'warrantyNote', hint?: string) => draft && <label>{label}<input value={draft[key]} placeholder={hint} onChange={e => set({ [key]: e.target.value })} /></label>
   const save = () => run(async () => {
     if (!draft) return
     const year = draft.madeYear.trim() ? parseWholeNumber(draft.madeYear) : null
     if (draft.madeYear.trim() && year == null) throw new Error('Năm sản xuất không hợp lệ.')
     await put(`/assets/${asset.id}/profile`, { specs: draft.specs || null, origin: draft.origin || null, madeYear: year, capacity: draft.capacity || null, handoverNo: draft.handoverNo || null, handoverDate: draft.handoverDate || null, suspendedOn: draft.suspendedOn || null, suspendReason: draft.suspendReason || null,
+      warrantyUntil: draft.warrantyUntil || null, warrantyProvider: draft.warrantyProvider || null, warrantyNote: draft.warrantyNote || null, taxOriginalCostCap: optional(draft.taxCap, 'Nguyên giá tối đa khi tính thuế'), taxUsefulLifeMonths: optionalDays(draft.taxMonths, 'Số tháng khấu hao tối thiểu khi tính thuế'),
       accessories: draft.parts.map(x => ({ name: x.name, unit: x.unit || null, quantity: optional(x.quantity, 'Số lượng phụ tùng'), value: optional(x.value, 'Giá trị phụ tùng') })) })
     onClose(`Đã lưu thông tin ghi trên sổ của ${asset.code}.`)
   }, { exclusive: true })
@@ -90,7 +92,12 @@ export function AssetProfileEditor({ asset, onClose }: { asset: { id: string; co
         {text('Số biên bản giao nhận', 'handoverNo')}
         <label>Ngày biên bản<input type="date" value={draft.handoverDate} onChange={e => set({ handoverDate: e.target.value })} /></label>
         <label>Ngày đình chỉ sử dụng<input type="date" value={draft.suspendedOn} onChange={e => set({ suspendedOn: e.target.value })} /></label>
-        {text('Lý do đình chỉ', 'suspendReason')}</>}
+        {text('Lý do đình chỉ', 'suspendReason')}
+        <label title="Để trống nếu tính thuế theo đúng nguyên giá">Nguyên giá tối đa được trừ khi tính thuế TNDN<MoneyInput aria-label="Nguyên giá tối đa khi tính thuế" value={draft.taxCap} onChange={e => set({ taxCap: e.target.value })} /></label>
+        <label title="Để trống nếu tính thuế theo đúng thời gian khấu hao trên sổ">Số tháng khấu hao tối thiểu khi tính thuế<input inputMode="numeric" value={draft.taxMonths} onChange={e => set({ taxMonths: e.target.value })} /></label></>}
+      <label>Bảo hành đến hết ngày<input type="date" value={draft.warrantyUntil} onChange={e => set({ warrantyUntil: e.target.value })} /></label>
+      {text('Đơn vị bảo hành', 'warrantyProvider')}
+      {text('Điều kiện, ghi chú bảo hành', 'warrantyNote')}
     </div>}
     {draft && fixed && <>
       <h4>Dụng cụ, phụ tùng kèm theo</h4>

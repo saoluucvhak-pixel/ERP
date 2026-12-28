@@ -176,7 +176,8 @@ public sealed partial class ReconciliationCenterService
         var wrong = rows.Where(r => r.Difference != 0).ToList();
         foreach (var r in wrong)
             sheet.Add(ReconcileStatus.Difference, "Thẻ tài sản và sổ cái", $"TK {r.AccountCode} ({r.Kind.ToLowerInvariant()})", s.To, r.RegisterBalance, r.LedgerBalance, "Tổng trên các thẻ khác số dư tài khoản.", ReconcileTarget.Ledger(r.AccountId), difference: r.RegisterBalance - r.LedgerBalance);
-        await SuspectsAsync(s, sheet, wrong.Select(r => r.AccountId).ToList(), db.AssetCostSources.Where(c => c.CompanyId == s.Company).Select(c => c.JournalLineId), "thẻ tài sản");
+        await SuspectsAsync(s, sheet, wrong.Select(r => r.AccountId).ToList(), db.AssetCostSources.Where(c => c.CompanyId == s.Company).Select(c => c.JournalLineId)
+            .Concat(from x in db.AssetImprovementSources join i in db.AssetImprovements on x.ImprovementId equals i.Id where i.CompanyId == s.Company && i.VoidedAt == null select x.JournalLineId), "thẻ tài sản");
         sheet.Notes.Add(rows.Count == 0 ? "Chưa có thẻ tài sản nào trên sổ đến ngày này." : $"Đã so {rows.Count} tài khoản nguyên giá, hao mòn và giá trị còn phân bổ.");
 
         // Chi phí của kỳ: kỳ đã hết mà còn thẻ đang dùng nhưng chưa chạy khấu hao thì hao mòn và chi phí phân bổ đều thiếu.

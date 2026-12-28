@@ -161,7 +161,14 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
         });
         // TSCĐ, công cụ dụng cụ, chi phí trả trước là ba màn: thẻ chờ ghi tăng đếm ở đúng màn của nó; thẻ cũ chưa xác nhận loại nằm ở màn Công cụ dụng cụ.
         var draftCards = db.LongTermAssets.Where(a => a.CompanyId == cid && a.Status == AssetStatus.Draft);
-        await Add("assets", async () => { var n = await draftCards.CountAsync(a => a.Class == AssetClass.FixedAsset); return (n, $"{n} thẻ TSCĐ chờ ghi tăng"); });
+        await Add("assets", async () =>
+        {
+            var n = await draftCards.CountAsync(a => a.Class == AssetClass.FixedAsset);
+            var due = await Hak.Application.Assets.AssetComplianceService.DueAsync(db, cid, today, Hak.Application.Assets.AssetComplianceService.DefaultAlertDays);
+            int Of(string kind, bool expired) => due.Count(d => d.Kind == kind && d.DaysLeft < 0 == expired);
+            return (n + due.Count, Join((n, "thẻ TSCĐ chờ ghi tăng"), (Of("insurance", true), "bảo hiểm đã hết hạn"), (Of("insurance", false), "bảo hiểm sắp hết hạn"),
+                (Of("inspection", true), "kiểm định đã hết hạn"), (Of("inspection", false), "kiểm định sắp hết hạn")));
+        });
         await Add("tools", async () => { var n = await draftCards.CountAsync(a => a.Class == AssetClass.Tool && (a.AllocationKind == null || a.AllocationKind == AllocationKind.Tool)); return (n, $"{n} thẻ công cụ dụng cụ chờ ghi tăng"); });
         await Add("prepaid", async () => { var n = await draftCards.CountAsync(a => a.Class == AssetClass.Tool && a.AllocationKind == AllocationKind.Prepaid); return (n, $"{n} khoản chi phí trả trước chờ ghi tăng"); });
         await Add("assetcycle", async () =>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, DoneMsg } from './common'
@@ -15,6 +15,8 @@ import { AssetCardPanel, AssetProfileEditor, AssetYearBook } from './AssetBooks'
 import { ExpenseSplitEditor } from './AssetExpenseSplit'
 import { AllocationFields, AllocationInfoEditor } from './AssetAllocation'
 import { allocationBody, cardKindOf, kindText, type AllocationDraft, type CardKind } from './allocation'
+import { CARE_CHIPS, INSPECTION_VI, INSURANCE_VI, STATE_COLOR, WARRANTY_VI, careMatches, careNote, type CareRow } from './carestate'
+import { loadPart } from './loadpart'
 import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
 import { matchesQuery, toNumber } from './filter'
@@ -28,17 +30,23 @@ import { candidateView, pickedFrom } from './costcandidates'
 import { Who } from './approval'
 import { intentTab, wantsNew } from './opentarget'
 
+const AssetImproveModal = lazy(() => loadPart(import('./AssetImprove')).then(m => ({ default: m.AssetImproveModal })))
+const AssetSuspendModal = lazy(() => loadPart(import('./AssetSuspend')).then(m => ({ default: m.AssetSuspendModal })))
+
 interface RegisterRow {
   method?: 'StraightLine' | 'TimeBased' | 'UnitsOfProduction' | 'DecliningBalance'; frequency?: 'Monthly' | 'Quarterly' | 'Yearly'; totalUnits?: string | null; unitName?: string | null; scheduleEndDate?: string | null
   id: string; code: string; name: string; class: 'FixedAsset' | 'Tool'; status: 'Draft' | 'Active' | 'Disposed' | 'Cancelled'
   assetAccountCode: string; inServiceDate: string; scheduleStartDate: string; usefulLifeMonths: number; originalCost: string; accumulated: string; netBookValue: string; disposalDate: string | null
-  kind?: 'Tool' | 'Prepaid' | null; quantity?: string | null; quantityUnit?: string | null; contractRef?: string | null; supplierId?: string | null
+  kind?: 'Tool' | 'Prepaid' | null; quantity?: string | null; quantityUnit?: string | null; contractRef?: string | null; supplierId?: string | null; parentAssetId?: string | null; sourceRepairId?: string | null
 }
+/** Phiếu sửa chữa đã đóng mà thẻ phân bổ đại tu hoặc lần nâng cấp lập từ đó. */
+interface SourceRepair { id: string; number: string; assetId: string; assetCode: string; description: string }
 interface Candidate { journalLineId: string; voucherNumber: string; postingDate: string; accountCode: string; description: string | null; lineAmount: string; assigned: string }
 interface Detail {
   asset: { id: string; code: string; name: string; status?: string; method?: string; proration: string; allocationFrequency: string; scheduleStartDate: string; openingAccumulated: string; remainingLifeMonths: number | null }
   sources: { journalLineId: string; voucherNumber: string; postingDate: string; accountCode: string; lineAmount: string; amount: string }[]
   revaluations?: { date: string; voucherNumber: string; oldCost: string; oldWear: string; newCost: string; newWear: string; scheduleStart: string }[]
+  children?: { id: string; code: string; name: string; status: string; cost: string; allocated: string; sourceRepairId: string | null }[]
   schedule: { periodEnd: string; planned: string; cumulative: string; booked: string | null }[]
 }
 
@@ -82,7 +90,11 @@ export function AssetsView({ kind }: { kind: CardKind }) {
   const [infoFor, setInfoFor] = useState<RegisterRow | null>(null)
   const [splitFor, setSplitFor] = useState<RegisterRow | null>(null)
   const source = useSourceRef('assetRequest')   // lập thẻ cho đề nghị mua sắm đã duyệt: màn này tự tải lại đề nghị
-  const [creating, setCreating] = useState<{ request?: CardRequest } | null>(() => wantsNew() && !source ? {} : null)
+  const fromRepair = useSourceRef('assetRepair')   // phiếu sửa chữa đã đóng: lập thẻ đại tu (tab chi phí trả trước) hoặc nâng cấp (tab TSCĐ)
+  const [improving, setImproving] = useState<{ assetId: string; repairId?: string } | null>(null)
+  const [suspending, setSuspending] = useState<RegisterRow | null>(null)
+  const [care, setCare] = useState<Record<string, CareRow>>({})
+  const [creating, setCreating] = useState<{ request?: CardRequest; repair?: SourceRepair } | null>(() => wantsNew() && !source ? {} : null)
   const [disposing, setDisposing] = useState<RegisterRow | null>(null)
   const [info, setInfo] = useState<Info>(null)
   const { busy, error, run } = useAction()
@@ -92,8 +104,9 @@ export function AssetsView({ kind }: { kind: CardKind }) {
 
   const load = useCallback(() => run(async () => {
     await fetchRows(() => get<RegisterRow[]>(`/assets?asOf=${asOf}`))
+    if (kind !== 'Prepaid') setCare(Object.fromEntries((await get<CareRow[]>('/assets/care')).map(c => [c.assetId, c])))
     if (book) await fetchBook(() => get<RegisterRow[]>(`/assets/book?asOf=${asOf}`))
-  }), [run, fetchRows, fetchBook, asOf, book])
+  }), [run, fetchRows, fetchBook, asOf, book, kind])
   useEffect(() => { load() }, [load])
   useEffect(() => {
     if (source) run(async () => {
@@ -103,10 +116,19 @@ export function AssetsView({ kind }: { kind: CardKind }) {
     })
   }, [source, run])
 
+  useEffect(() => {
+    if (fromRepair) run(async () => {
+      const repair = (await get<SourceRepair[]>('/assets/repairs')).find(r => r.id === fromRepair.id)
+      if (!repair) throw new Error('Phiếu sửa chữa này không còn.')
+      if (kind === 'Prepaid') setCreating({ repair }); else setImproving({ assetId: repair.assetId, repairId: repair.id })
+    })
+  }, [fromRepair, kind, run])
+
   const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); setDetail(null); await load() })
   const assetChips = { active: (r: RegisterRow) => r.status === 'Active', fullyDepreciated: (r: RegisterRow) => r.status === 'Active' && toNumber(r.netBookValue) === 0, disposed: (r: RegisterRow) => r.status === 'Disposed', draft: (r: RegisterRow) => r.status === 'Draft' }
-  const shown = list.filter(r => (!f.sel.group || groups.inGroup(r.id, f.sel.group)) && (!f.sel.class || (r.kind ?? 'Unset') === f.sel.class) && (!f.sel.status || r.status === f.sel.status) && (!f.chip || assetChips[f.chip as keyof typeof assetChips]?.(r))
-    && matchesQuery(`${r.code} ${r.name} ${r.assetAccountCode} ${r.inServiceDate}`, r.originalCost, f.q))
+  const shown = list.filter(r => (!f.sel.group || groups.inGroup(r.id, f.sel.group)) && (!f.sel.class || (r.kind ?? 'Unset') === f.sel.class) && (!f.sel.status || r.status === f.sel.status) && (!f.chip || (f.chip in assetChips ? assetChips[f.chip as keyof typeof assetChips](r) : careMatches(f.chip, r.status, care[r.id])))
+    && matchesQuery(`${r.code} ${r.name} ${r.assetAccountCode} ${r.inServiceDate} ${care[r.id]?.department ?? ''} ${care[r.id]?.custodian ?? ''}`, r.originalCost, f.q))
+  const caring = kind !== 'Prepaid' && !book   // cột tình trạng là của hôm nay, không có ở sổ tại một ngày cũ
   const out = exportAll ? list : shown   // tập sẽ xuất và in
 
   const viewPicker = <label>Xem <select value={view} onChange={async e => { const next = e.target.value as View; if (await confirmLeave()) { setView(next); setDetail(null); setDisposing(null); setCardFor(null) } }}><option value="cards">Danh mục thẻ hiện hành</option><option value="book">Sổ tại ngày</option>{kind === 'FixedAsset' && <option value="S21-DN">S21-DN – Sổ tài sản cố định</option>}{kind !== 'Prepaid' && <option value="S22-DN">S22-DN – Sổ theo dõi tại nơi sử dụng</option>}</select></label>
@@ -129,27 +151,30 @@ export function AssetsView({ kind }: { kind: CardKind }) {
         {shown.length < list.length && <label>Xuất, in <select value={exportAll ? 'all' : 'shown'} onChange={e => setExportAll(e.target.value === 'all')}><option value="shown">{shown.length} thẻ đang lọc</option><option value="all">toàn bộ {list.length} thẻ</option></select></label>}
         <ExportButton disabled={book ? !bookReady : !ready} fileName={`${book ? 'So' : 'Danh_muc'}_${words.file}_${asOf}`} sheet={book ? 'Sổ tại ngày' : 'Danh mục thẻ'} title={book ? words.ledger : `Danh mục thẻ ${words.noun}`}
           subtitle={`${book ? 'Tại ngày' : `Trạng thái hiện hành, ${words.used.toLowerCase()} ghi đến ngày`} ${formatDate(asOf)}${out.length < list.length ? `, ${out.length} trong ${list.length} thẻ theo bộ lọc` : ''}`} columns={[{ header: 'Mã' }, { header: 'Tên', width: 30 }, { header: 'Loại' }, { header: 'Trạng thái' }, { header: 'TK' }, { header: 'Ngày sử dụng' },
-          { header: 'Số tháng', numeric: true }, { header: 'Nguyên giá', numeric: true }, { header: words.used, numeric: true }, { header: 'Còn lại', numeric: true }, { header: 'Ngày ghi giảm' }]}
-          rows={out.map(r => [r.code, r.name, kindText(r), STATUS_VI[r.status], r.assetAccountCode, r.inServiceDate, String(r.usefulLifeMonths), r.originalCost, r.accumulated, r.netBookValue, r.disposalDate])}
+          { header: 'Số tháng', numeric: true }, { header: 'Nguyên giá', numeric: true }, { header: words.used, numeric: true }, { header: 'Còn lại', numeric: true }, { header: 'Ngày ghi giảm' },
+          ...(caring ? [{ header: 'Bộ phận đang giữ' }, { header: 'Số lần sửa', numeric: true }, { header: 'Chi phí sửa chữa', numeric: true }, { header: '% nguyên giá', numeric: true }, { header: 'Bảo hiểm' }, { header: 'Bảo hành' }, { header: 'Kiểm định' }] : [])]}
+          rows={out.map(r => [r.code, r.name, kindText(r), STATUS_VI[r.status], r.assetAccountCode, r.inServiceDate, String(r.usefulLifeMonths), r.originalCost, r.accumulated, r.netBookValue, r.disposalDate, ...(caring ? careCells(care[r.id]) : [])])}
           totals={book ? [['Cộng', null, null, null, null, null, null, addMoney(out.map(r => r.originalCost)), addMoney(out.map(r => r.accumulated)), addMoney(out.map(r => r.netBookValue)), null]] : undefined} />
       </div>
       <p className="muted">Nguyên giá lấy từ bút toán đã ghi sổ (hóa đơn mua, chứng từ, số dư đầu) nên danh mục luôn khớp sổ cái; {kind === 'FixedAsset' ? 'chạy khấu hao' : 'chạy phân bổ'} hằng tháng ở tab <button className="link" onClick={() => navStore.go?.('depreciation')}>Khấu hao, phân bổ</button>. {book ? ' Đang xem sổ đúng như ngày đã chọn: thẻ ghi tăng sau ngày này không có, thẻ ghi giảm sau ngày này vẫn còn.' : ' Đang xem danh mục thẻ theo trạng thái hôm nay; muốn số của một ngày cũ thì chọn Sổ tại ngày.'} Phương pháp, kỳ ghi sổ và cách tính tháng đầu / cuối chọn theo từng thẻ{kind === 'FixedAsset' && ' (căn cứ: Thông tư 45/2013/TT-BTC, xem legal/KHAU-HAO)'}.</p>
       <div ref={notice}><ErrorBox error={error} />{!error && <DoneMsg done={info} />}</div>
       {unsettled > 0 && <p className="msg">Có {unsettled} thẻ cũ chưa xác nhận là công cụ dụng cụ hay chi phí trả trước, đang nằm ở tab <button className="link" onClick={() => navStore.go?.('tools')}>Công cụ dụng cụ</button>. Bấm "Xác nhận loại" ở đó để chuyển thẻ sang đúng tab.</p>}
-      {creating && <NewAsset key={creating.request?.id ?? 'new'} kind={kind} request={creating.request} accounts={accounts} groups={groups} onDone={done => { setCreating(null); if (done) { setInfo(done); load() } }} />}
+      {creating && <NewAsset key={creating.request?.id ?? creating.repair?.id ?? 'new'} kind={kind} request={creating.request} repair={creating.repair} accounts={accounts} groups={groups} onDone={done => { setCreating(null); if (done) { setInfo(done); load() } }} />}
       <SmartFilter label={words.ledger} state={f} patch={pf} clear={cf} shown={shown.length} total={list.length} placeholder="Tìm mã, tên, TK, ngày; ví dụ: may nghien >100tr"
         selects={[...(groups.options.length ? [{ key: 'group', label: 'Nhóm', options: groups.options }] : []), ...(tool ? [{ key: 'class', label: 'Loại', options: [{ value: 'Tool', label: 'Đã xác nhận CCDC' }, { value: 'Unset', label: 'Cần xác nhận loại' }] }] : []), { key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]}
         chips={[{ key: 'active', label: 'Đang dùng', count: list.filter(assetChips.active).length }, { key: 'fullyDepreciated', label: kind === 'FixedAsset' ? 'Đã khấu hao hết' : 'Đã phân bổ hết', count: list.filter(assetChips.fullyDepreciated).length },
-          { key: 'draft', label: 'Chưa ghi tăng', count: list.filter(assetChips.draft).length }, { key: 'disposed', label: 'Đã ghi giảm', count: list.filter(assetChips.disposed).length }]} />
+          { key: 'draft', label: 'Chưa ghi tăng', count: list.filter(assetChips.draft).length }, { key: 'disposed', label: 'Đã ghi giảm', count: list.filter(assetChips.disposed).length },
+          ...(caring ? CARE_CHIPS.map(c => ({ key: c.key, label: c.label, count: list.filter(r => careMatches(c.key, r.status, care[r.id])).length })) : [])]} />
       <div className="scroll"><table className="grid">
         <thead><tr><th>Mã</th><th>Tên</th><th>Nhóm</th>{tool && <th>Loại</th>}<th>Trạng thái</th><th>TK</th><th>Ngày sử dụng</th><th>Phương pháp, kỳ ghi sổ</th><th>Tháng</th>
-          <th className="num">Nguyên giá</th><th className="num">{words.used}</th><th className="num">Còn lại</th><th>Thao tác</th></tr></thead>
+          <th className="num">Nguyên giá</th><th className="num">{words.used}</th><th className="num">Còn lại</th>{caring && <><th>Bộ phận đang giữ</th><th className="num">Số lần sửa</th><th className="num">Chi phí sửa chữa</th><th className="num">% nguyên giá</th><th>Bảo hiểm</th><th>Bảo hành</th><th>Kiểm định</th></>}<th>Thao tác</th></tr></thead>
         <tbody>{shown.map(r => (
           <tr key={r.id}>
             <td>{r.code}</td><td>{r.name}</td><td><EntityGroupsButton g={groups} domain="Asset" entityId={r.id} title={r.name} onSaved={groups.reload} /></td>{tool && <td>{kindText(r)}</td>}
-            <td><span className={`badge ${r.status}`}>{STATUS_VI[r.status]}{r.disposalDate ? ` ${formatDate(r.disposalDate)}` : ''}</span></td>
+            <td><span className={`badge ${r.status}`}>{STATUS_VI[r.status]}{r.disposalDate ? ` ${formatDate(r.disposalDate)}` : ''}</span>{caring && r.status === 'Active' && care[r.id]?.underRepair && <> <span className="badge Submitted">Đang sửa chữa</span></>}{caring && r.status === 'Active' && care[r.id]?.suspended && <> <span className="badge Submitted">{care[r.id].depreciationPaused ? 'Ngừng trích khấu hao' : 'Tạm dừng'}</span></>}</td>
             <td>{r.assetAccountCode}</td><td>{formatDate(r.inServiceDate)}</td><td title={r.method === 'UnitsOfProduction' && r.totalUnits ? `Tổng sản lượng dự kiến ${formatMoney(r.totalUnits)} ${r.unitName ?? ''}` : r.method === 'TimeBased' && r.scheduleEndDate ? `Phân bổ đến ${formatDate(r.scheduleEndDate)}` : undefined}>{METHOD_VI[r.method ?? 'StraightLine']} · {FREQ_VI[r.frequency ?? 'Monthly']}</td><td>{r.method === 'UnitsOfProduction' ? '—' : r.usefulLifeMonths}</td>
             <td className="num">{formatMoney(r.originalCost)}</td><td className="num">{formatMoney(r.accumulated)}</td><td className="num">{formatMoney(r.netBookValue)}</td>
+            {caring && <CareCells c={r.status === 'Active' || r.status === 'Disposed' ? care[r.id] : undefined} live={r.status === 'Active'} />}
             <td style={{ display: 'flex', gap: 6 }}>
               {!book && <>
               <button onClick={() => run(async () => setDetail(await get<Detail>(`/assets/${r.id}`)))}>Chi tiết</button>
@@ -162,6 +187,8 @@ export function AssetsView({ kind }: { kind: CardKind }) {
               </>}
               {(r.status === 'Active' || r.status === 'Draft') && <button disabled={busy} onClick={() => { setSplitFor(r); setDetail(null); setJournalId(null) }}>Chia chi phí</button>}
               {r.class === 'Tool' && r.status !== 'Cancelled' && <button disabled={busy} onClick={() => { setInfoFor(r); setDetail(null); setJournalId(null) }}>{r.kind ? 'Loại, thông tin' : 'Xác nhận loại'}</button>}
+              {r.status === 'Active' && r.class === 'FixedAsset' && <button disabled={busy} onClick={() => setImproving({ assetId: r.id })}>Nâng cấp</button>}
+              {r.status === 'Active' && kind !== 'Prepaid' && <button disabled={busy} onClick={() => setSuspending(r)}>Tạm dừng</button>}
               {r.status === 'Active' && <button disabled={busy} onClick={async () => { if (await confirmLeave()) { setCreating(null); setDisposing(r) } }}>Ghi giảm</button>}
               {r.status === 'Disposed' && r.class === 'FixedAsset' && r.disposalDate && <DisposalButtons assetId={r.id} code={r.code} date={r.disposalDate} />}
               {r.status === 'Disposed' && <button disabled={busy} onClick={async () => {
@@ -171,7 +198,7 @@ export function AssetsView({ kind }: { kind: CardKind }) {
               </>}
             </td>
           </tr>))}
-          {shown.length === 0 && (book ? bookReady : ready) && <tr><td colSpan={tool ? 13 : 12} className="muted">{list.length ? 'Không có thẻ khớp bộ lọc.' : `Chưa có thẻ. Bấm ${words.add} để lập thẻ đầu tiên.`}</td></tr>}
+          {shown.length === 0 && (book ? bookReady : ready) && <tr><td colSpan={(tool ? 13 : 12) + (caring ? 7 : 0)} className="muted">{list.length ? 'Không có thẻ khớp bộ lọc.' : `Chưa có thẻ. Bấm ${words.add} để lập thẻ đầu tiên.`}</td></tr>}
           {book && shown.length > 0 && <tr><td colSpan={tool ? 9 : 8}><b>Cộng</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.originalCost)))}</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.accumulated)))}</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.netBookValue)))}</b></td><td /></tr>}
         </tbody>
       </table></div>
@@ -187,6 +214,11 @@ export function AssetsView({ kind }: { kind: CardKind }) {
       {cardFor && <AssetCardPanel key={cardFor.id} assetId={cardFor.id} code={cardFor.code} onClose={() => setCardFor(null)} />}
       {profileFor && <AssetProfileEditor key={profileFor.id} asset={profileFor} onClose={saved => { setProfileFor(null); if (saved) { setInfo(saved); setCardFor(null); load() } }} />}
       {journalId && <AssetJournal key={journalId} assetId={journalId} onClose={() => setJournalId(null)} />}
+
+      <Suspense fallback={null}>
+        {improving && <AssetImproveModal key={improving.assetId} assetId={improving.assetId} repairId={improving.repairId} onClose={() => setImproving(null)} onSaved={msg => { setImproving(null); setInfo(msg); setDetail(null); load() }} />}
+        {suspending && <AssetSuspendModal key={suspending.id} asset={suspending} onClose={() => setSuspending(null)} onChanged={load} />}
+      </Suspense>
 
       {detail && (
         <section className="panel">
@@ -204,6 +236,9 @@ export function AssetsView({ kind }: { kind: CardKind }) {
           {!!detail.revaluations?.length && <><h4>Đánh giá lại</h4>
             <div className="scroll"><table className="grid"><thead><tr><th>Chứng từ</th><th>Ngày</th><th className="num">Nguyên giá cũ</th><th className="num">Nguyên giá mới</th><th className="num">Hao mòn cũ</th><th className="num">Hao mòn mới</th><th>Khấu hao theo giá mới từ</th></tr></thead>
               <tbody>{detail.revaluations.map(x => <tr key={x.voucherNumber}><td>{x.voucherNumber}</td><td>{formatDate(x.date)}</td><td className="num">{formatMoney(x.oldCost)}</td><td className="num">{formatMoney(x.newCost)}</td><td className="num">{formatMoney(x.oldWear)}</td><td className="num">{formatMoney(x.newWear)}</td><td>{formatDate(x.scheduleStart)}</td></tr>)}</tbody></table></div></>}
+          {!!detail.children?.length && <><h4>Đại tu, chi phí trả trước của tài sản này</h4>
+            <table className="grid"><thead><tr><th>Mã thẻ</th><th>Nội dung</th><th className="num">Chi phí</th><th className="num">Đã phân bổ</th><th className="num">Còn lại</th></tr></thead>
+              <tbody>{detail.children.map(x => <tr key={x.id}><td>{x.code}</td><td>{x.name}</td><td className="num">{formatMoney(x.cost)}</td><td className="num">{formatMoney(x.allocated)}</td><td className="num">{formatMoney(addMoney([x.cost, '-' + x.allocated]))}</td></tr>)}</tbody></table></>}
           <h4>Kế hoạch khấu hao / phân bổ</h4>
           <table className="grid"><thead><tr><th>Tháng</th><th className="num">Kế hoạch</th><th className="num">Lũy kế</th><th className="num">Đã ghi sổ</th></tr></thead>
             <tbody>{detail.schedule.map(x => <tr key={x.periodEnd}><td>{formatMonth(x.periodEnd)}</td><td className="num">{formatMoney(x.planned)}</td>
@@ -212,6 +247,17 @@ export function AssetsView({ kind }: { kind: CardKind }) {
       )}
     </>
   )
+}
+
+const DUE = [['insurance', INSURANCE_VI, 'insuredUntil'], ['warranty', WARRANTY_VI, 'warrantyUntil'], ['inspection', INSPECTION_VI, 'inspectedUntil']] as const
+const careCells = (c: CareRow | undefined) => c ? [c.department, String(c.repairCount), c.totalCare, c.carePercent, ...DUE.map(([state, words, until]) => c[until] ? `${words[c[state]]} (${formatDate(c[until])})` : words[c[state]])] : [null, null, null, null, null, null, null]
+
+/** Bảy cột tình trạng của một tài sản. Thẻ đã ghi giảm chỉ còn phần chi phí, không nhắc hạn. */
+function CareCells({ c, live }: { c: CareRow | undefined; live: boolean }) {
+  if (!c) return <><td /><td /><td /><td /><td /><td /><td /></>
+  const note = careNote(c, formatMoney)
+  return <><td>{c.department ?? ''}{c.custodian ? <div className="muted">{c.custodian}</div> : null}</td><td className="num">{c.repairCount || ''}</td><td className="num" title={note || undefined}>{c.totalCare === '0' ? '' : formatMoney(c.totalCare)}{note && <div className="muted">có phần chưa khớp chứng từ</div>}</td><td className="num">{c.carePercent == null || c.carePercent === '0' ? '' : `${formatMoney(c.carePercent)}%`}</td>
+    {DUE.map(([state, words, until]) => <td key={state}>{live && <><span style={{ color: STATE_COLOR[c[state]] }}>{words[c[state]]}</span>{c[until] && <div className="muted">{formatDate(c[until])}</div>}</>}</td>)}</>
 }
 
 function Dispose({ row, accounts, busy, onSubmit, onCancel }: {
@@ -237,14 +283,14 @@ function Dispose({ row, accounts, busy, onSubmit, onCancel }: {
   )
 }
 
-function NewAsset({ accounts, groups, request, kind, onDone }: { request?: CardRequest; kind: CardKind; accounts: ReturnType<typeof useCatalog>['accounts']; groups: ReturnType<typeof useGroups>; onDone: (done?: Info) => void }) {
+function NewAsset({ accounts, groups, request, repair, kind, onDone }: { request?: CardRequest; repair?: SourceRepair; kind: CardKind; accounts: ReturnType<typeof useCatalog>['accounts']; groups: ReturnType<typeof useGroups>; onDone: (done?: Info) => void }) {
   const [groupId, setGroupId] = useState('')
   const [f, setF] = useState({
-    code: '', name: request?.name ?? '', class: (kind === 'FixedAsset' ? 'FixedAsset' : 'Tool') as 'FixedAsset' | 'Tool', assetAccountId: '', accumulatedAccountId: '', expenseAccountId: '',
+    code: '', name: request?.name ?? (repair ? `Đại tu ${repair.assetCode}: ${repair.description}`.slice(0, 200) : ''), class: (kind === 'FixedAsset' ? 'FixedAsset' : 'Tool') as 'FixedAsset' | 'Tool', assetAccountId: '', accumulatedAccountId: '', expenseAccountId: '',
     proration: 'FullMonth', frequency: 'Monthly', method: 'StraightLine', scheduleEndDate: '', decliningFactor: '', totalUnits: '', unitName: '', residualValue: '0', usefulLifeMonths: kind === 'Prepaid' ? '' : '60', inServiceDate: today(), note: '',
     takenOver: false, openingAccumulated: '0', remainingLifeMonths: '', scheduleStartDate: '',
   })
-  const [alloc, setAlloc] = useState<AllocationDraft>({ kind: kind === 'FixedAsset' ? '' : kind, quantity: '', quantityUnit: '', contractRef: '', supplierId: '' })
+  const [alloc, setAlloc] = useState<AllocationDraft>({ kind: kind === 'FixedAsset' ? '' : kind, quantity: '', quantityUnit: '', contractRef: '', supplierId: '', parentAssetId: repair?.assetId ?? '', sourceRepairId: repair?.id ?? '' })
   // Bút toán nguồn nguyên giá gắn với đúng tài khoản đang chọn: đổi tài khoản thì danh sách cũ mất ngay, phản hồi cũ về muộn bị bỏ (cả khi lỗi).
   const { value: candidates, load: loadCandidates } = useFresh<Candidate[]>(f.assetAccountId)
   const [candidateError, setCandidateError] = useState<{ accountId: string; message: string } | null>(null)
@@ -320,6 +366,7 @@ function NewAsset({ accounts, groups, request, kind, onDone }: { request?: CardR
       <h3 ref={heading}>{WORDS[kind].form}</h3>
       <ErrorBox error={error} />
       {request && <p className="msg ok">Lập thẻ cho đề nghị {request.number}{request.department ? ` của ${request.department}` : ''}, dự kiến {formatMoney(request.estimatedCost)}. Tên lấy từ đề nghị; nguyên giá phải chọn từ bút toán mua đã ghi sổ bên dưới, chỉ gán phần thuộc tài sản này.</p>}
+      {repair && <p className="msg ok">Lập thẻ phân bổ cho phiếu {repair.number} của {repair.assetCode}. Chọn tài khoản chi phí trả trước, rồi chọn bút toán đã tập hợp chi phí đại tu ở bảng bên dưới.</p>}
       <div className="form-grid">
         <label>Nhóm tài sản (điền sẵn mặc định)<select aria-label="Nhóm tài sản" value={groupId} onChange={e => {
           const id = e.target.value; setGroupId(id)

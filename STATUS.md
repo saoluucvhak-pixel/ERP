@@ -29,6 +29,12 @@ Chi tiết: `docs/audit/2026-12-28-data-entry-review.md`.
 
 Chi tiết: `docs/audit/2026-12-27-cash-stock-allowance-controls.md`.
 
+## TSCĐ: sửa chữa theo sổ cái, bảo hiểm, bảo hành, kiểm định, tạm dừng, khấu hao thuế, phân bổ 627, giá thành — 27/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chi phí sửa chữa theo giá xuất kho và chứng từ gắn kèm, ba hướng xử lý sau sửa chữa (chi phí, đại tu 242 gắn TSCĐ gốc, nâng cấp tăng nguyên giá); bảo hành, đơn bảo hiểm, giấy kiểm định có nhắc hạn; tạm dừng có và không ngừng trích; khấu hao tính thuế TNDN sang [B4]; chặn giá thành khi chưa khấu hao; phân bổ 627 cho nhiều đối tượng; mục đối chiếu `ASSET_REPAIRS`; danh sách TSCĐ 360 độ. Migration `Phase62AssetLifecycle` (SQLite và PostgreSQL, sau `Phase61TaxBudget`), không quyền mới. PR #180.
+
+Chi tiết: `docs/audit/2026-12-27-asset-lifecycle-insurance-costing.md`.
+
 ## Sửa bảy nghiệp vụ ghi sổ theo Thông tư 99 và 133 — 27/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — chiết khấu thương mại mua hàng chia tồn kho và giá vốn; hóa đơn ngoại tệ có ứng trước ghi hai tỷ giá; ứng trước ngoại tệ không đánh giá lại; lương và cổ tức ghi đủ bên Có 334, 332; vật tư sản xuất qua 621 và đánh giá lại ngoại tệ thẳng 515, 635 ở năm theo TT99; cảnh báo hàng đại lý mới ghi một vế. Chỉ áp dụng cho chứng từ lập mới. Migration `Phase55InvoiceAdvanceDifference`, không quyền mới.

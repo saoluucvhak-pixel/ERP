@@ -31,6 +31,7 @@ const AdminView = lazy(() => import('./Admin').then(m => ({ default: m.AdminView
 const PayrollCalcView = lazy(() => import('./PayrollCalc').then(m => ({ default: m.PayrollCalcView })))
 const AssetsView = lazy(() => import('./Assets').then(m => ({ default: m.AssetsView })))
 const AssetCycleView = lazy(() => import('./AssetCycle').then(m => ({ default: m.AssetCycleView })))
+const AssetCareView = lazy(() => import('./AssetCare').then(m => ({ default: m.AssetCareView })))
 const DepreciationView = lazy(() => import('./Depreciation').then(m => ({ default: m.DepreciationView })))
 const BankingView = lazy(() => import('./Banking').then(m => ({ default: m.BankingView })))
 const CashDocsView = lazy(() => import('./CashDocs').then(m => ({ default: m.CashDocsView })))
@@ -129,6 +130,7 @@ const SCREENS = [
   { key: 'depreciation', label: 'Khấu hao, phân bổ', el: () => <DepreciationView /> },
   { key: 'deferred', label: 'Lịch phân bổ', el: () => <DeferredView /> },
   { key: 'assetcycle', label: 'Mua sắm, bàn giao, kiểm kê', el: () => hasPermission('report.view') ? <AssetCycleView /> : <MaintenanceHome /> },
+  { key: 'assetcare', label: 'Bảo hiểm, kiểm định', el: () => <AssetCareView /> },
   { key: 'vouchers', label: 'Chứng từ kế toán', el: () => <VouchersView /> },
   { key: 'journal', label: 'Sổ Nhật ký chung', el: () => <GeneralJournalView /> },
   { key: 'specialjournals', label: 'Sổ nhật ký đặc biệt', el: () => <SpecialJournalsView /> },
@@ -196,6 +198,7 @@ const LAUNCHER = [
   { key: 'depreciation', group: 'Tài sản, CCDC', label: 'Khấu hao, phân bổ' },
   { key: 'deferred', group: 'Tài sản, CCDC', label: 'Lịch phân bổ doanh thu, chi phí' },
   { key: 'assetcycle', group: 'Tài sản, CCDC', label: 'Mua sắm, bàn giao, bảo trì, kiểm kê' },
+  { key: 'assetcare', group: 'Tài sản, CCDC', label: 'Bảo hiểm, kiểm định' },
   { key: 'assetforms', group: 'Tài sản, CCDC', label: 'Đánh giá lại TSCĐ' },
   { key: 'vat', group: 'Thuế', label: 'Thuế GTGT' },
   { key: 'tax', group: 'Thuế', label: 'Hồ sơ và nghĩa vụ thuế' },

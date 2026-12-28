@@ -138,6 +138,7 @@ function AssetPage({ code }: { code: string }) {
   const [repairs, setRepairs] = useState<Repair[]>([])
   const [form, setForm] = useState({ priority: 'Medium', description: '', files: [] as File[] })
   const [info, setInfo] = useState('')
+  const [warnings, setWarnings] = useState<string[]>([])   // còn hạn bảo hành: báo người lập phiếu hỏi hãng trước
   const [photos, setPhotos] = useState<{ id: string; number: string; items: PhotoItem[] } | null>(null)   // ảnh của phiếu vừa lập: ảnh nào đã nhận, ảnh nào còn thiếu
   const { busy, error, run, setError } = useAction()
   const pick = useRef<HTMLInputElement>(null)
@@ -150,6 +151,7 @@ function AssetPage({ code }: { code: string }) {
     setAssign((await get<Assign[]>('/assets/assignments')).find(x => x.assetId === a.id) ?? null)
     setReqs(await get<Req[]>(`/assets/maintenance/requests?assetId=${a.id}`))
     setRepairs((await get<Repair[]>(`/assets/repairs?assetId=${a.id}`)).filter(r => !['Closed', 'Cancelled', 'Rejected'].includes(r.status)))
+    setWarnings(await get<string[]>(`/assets/${a.id}/repair-warnings?date=${today()}`).catch(() => []))
   }), [run, code])
   useEffect(() => { load() }, [load])
 
@@ -180,6 +182,7 @@ function AssetPage({ code }: { code: string }) {
       </section>
       {canReport && <section className="panel">
         <h3>Báo sự cố</h3>
+        {warnings.map(w => <div key={w} className="msg" role="alert">{w}</div>)}
         <ErrorBox error={error} />
         {info && !error && <div className="msg ok">{info}</div>}
         {photos && <PhotoQueue items={photos.items} busy={busy} onRetry={() => run(async () => { await deliver(photos); await load() })} onDrop={() => setPhotos(null)} />}

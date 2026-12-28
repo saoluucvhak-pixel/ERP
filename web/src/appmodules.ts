@@ -85,14 +85,15 @@ export const MODULES: AppModule[] = [
     catalogs: [{ label: 'Định mức, tổ xưởng', screen: 'production' }, { label: 'Vật tư', screen: 'items' }, CAT_SETUP],
   },
   {
-    key: 'assets', label: 'Tài sản, CCDC', icon: '🏗️', screens: ['assets', 'tools', 'prepaid', 'depreciation', 'deferred', 'assetcycle', 'assetforms'],
-    groups: [{ label: 'Nghiệp vụ khác', screens: ['deferred', 'assetforms'] }], title: 'TÀI SẢN CỐ ĐỊNH, CÔNG CỤ DỤNG CỤ, CHI PHÍ TRẢ TRƯỚC',
+    key: 'assets', label: 'Tài sản, CCDC', icon: '🏗️', screens: ['assets', 'tools', 'prepaid', 'depreciation', 'deferred', 'assetcycle', 'assetcare', 'assetforms'],
+    // Hàng tab phải nằm trên một dòng ở 1366 px: lịch phân bổ, bảo hiểm, kiểm định và đánh giá lại gom vào nút nhóm.
+    groups: [{ label: 'Nghiệp vụ khác', screens: ['deferred', 'assetcare', 'assetforms'] }], title: 'TÀI SẢN CỐ ĐỊNH, CÔNG CỤ DỤNG CỤ, CHI PHÍ TRẢ TRƯỚC',
     flow: [
       { label: 'Đề nghị mua sắm', icon: '📝', screen: 'assetcycle' }, { label: 'Tài sản cố định', icon: '🏗️', screen: 'assets' }, { label: 'Công cụ dụng cụ', icon: '🧰', screen: 'tools' }, { label: 'Chi phí trả trước', icon: '🗓️', screen: 'prepaid' },
-      { label: 'Khấu hao, phân bổ', icon: '🧮', screen: 'depreciation' }, { label: 'Lịch phân bổ doanh thu, chi phí theo kỳ', icon: '🗓️', screen: 'deferred' }, { label: 'Bàn giao, bảo trì, kiểm kê', icon: '✅', screen: 'assetcycle' }, { label: 'Đánh giá lại TSCĐ', icon: '⚖️', screen: 'assetforms' },
+      { label: 'Khấu hao, phân bổ', icon: '🧮', screen: 'depreciation' }, { label: 'Lịch phân bổ doanh thu, chi phí theo kỳ', icon: '🗓️', screen: 'deferred' }, { label: 'Bàn giao, bảo trì, kiểm kê', icon: '✅', screen: 'assetcycle' }, { label: 'Bảo hiểm, kiểm định', icon: '🛡️', screen: 'assetcare' }, { label: 'Đánh giá lại TSCĐ', icon: '⚖️', screen: 'assetforms' },
     ],
     reports: [{ label: 'Sổ tài sản cố định', screen: 'assets' }, { label: 'Sổ công cụ dụng cụ', screen: 'tools' }, { label: 'Sổ chi phí trả trước', screen: 'prepaid' },
-      { label: 'Chi phí khấu hao, phân bổ theo bộ phận', screen: 'depreciation' }, { label: 'Đối chiếu thẻ và sổ cái', screen: 'depreciation' }],
+      { label: 'Chi phí khấu hao, phân bổ theo bộ phận', screen: 'depreciation' }, { label: 'Khấu hao tính thuế TNDN', screen: 'depreciation' }, { label: 'Đối chiếu thẻ và sổ cái', screen: 'depreciation' }],
     catalogs: [CAT_SETUP],
   },
   {

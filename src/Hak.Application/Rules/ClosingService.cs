@@ -1,6 +1,7 @@
 using Hak.Application.Accounting;
 using Hak.Application.Audit;
 using Hak.Application.Common;
+using Hak.Application.Production;
 using Hak.Application.Security;
 using Hak.Data;
 using Hak.Domain.Catalog;
@@ -40,7 +41,7 @@ public sealed record ClosingState(string? VoucherNumber, VoucherStatus? VoucherS
 /// Các bước có tài khoản nhận là tài khoản dở dang của một đối tượng tính giá thành (621, 622, 627 sang 154) lập được thành chứng từ riêng (<c>production</c>),
 /// vì tính giá thành phải nằm giữa bước đó và bước kết chuyển giá vốn: chuyển chi phí sản xuất, tính giá thành, rồi kết chuyển kết quả.
 /// </summary>
-public sealed class ClosingService(HakDbContext db, AccountingEngine engine, AuditService audit, IClock clock)
+public sealed partial class ClosingService(HakDbContext db, AccountingEngine engine, AuditService audit, IClock clock)
 {
     public const string SourceSystem = "HAK.CLOSING";
     /// <summary>Chứng từ chỉ chuyển chi phí sản xuất sang dở dang, lập trước khi tính giá thành.</summary>
@@ -269,10 +270,17 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
     {
         var sets = await ActiveSetsAsync(db, companyId, period);
         if (sets.Count != 1) return (new HashSet<Guid>(), []);
-        var steps = sets[0].Steps.Where(x => x.TargetAccountId == wipAccountId).ToList();
+        // Tài khoản chi phí chung chia cho nhiều đối tượng: là nguồn của mọi đối tượng có phần, không phải của riêng đích ghi trong quy tắc.
+        var plan = await SavedPlanAsync(db, companyId, period);
+        var wip = await WipAccountsAsync(db, companyId);
+        var steps = sets[0].Steps.Where(x => x.TargetAccountId == wipAccountId || (plan is not null && plan.Targets.Contains(wipAccountId) && wip.Contains(x.TargetAccountId))).ToList();
         var accounts = await SourceAccountsAsync(db, companyId, steps);
-        var pending = (await LinesAsync(db, companyId, period, steps)).Where(l => l.AccountId != wipAccountId)
-            .GroupBy(l => l.AccountId).Select(g => (accounts[g.Key], g.Sum(l => l.Side == Side.Credit ? l.Amount : -l.Amount))).OrderBy(x => x.Item1, StringComparer.Ordinal).ToList();
+        var own = await SourceAccountsAsync(db, companyId, steps.Where(x => x.TargetAccountId == wipAccountId).ToList());
+        foreach (var id in accounts.Keys.ToList())
+            if (plan is not null && plan.Accounts.Contains(id) ? !plan.Targets.Contains(wipAccountId) : !own.ContainsKey(id)) accounts.Remove(id);
+        var (_, moves) = await LinesAsync(db, companyId, period, steps, plan);
+        var pending = moves.Where(m => m.Target == wipAccountId && accounts.ContainsKey(m.Source))
+            .GroupBy(m => m.Source).Select(g => (Code: accounts[g.Key], Balance: g.Sum(m => m.Amount))).Where(x => x.Balance != 0).OrderBy(x => x.Code, StringComparer.Ordinal).ToList();
         return (accounts.Keys.ToHashSet(), pending);
     }
 
@@ -312,6 +320,12 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
 
     private static async Task<(ClosingRuleSet RuleSet, List<VoucherLineInput> Lines)> ComputeAsync(HakDbContext db, Guid companyId, AccountingPeriod period, bool production = false)
     {
+        var (set, lines, _) = await ComputeCoreAsync(db, companyId, period, production, await SavedPlanAsync(db, companyId, period));
+        return (set, lines);
+    }
+
+    private static async Task<(ClosingRuleSet RuleSet, List<VoucherLineInput> Lines, List<ClosingMove> Moves)> ComputeCoreAsync(HakDbContext db, Guid companyId, AccountingPeriod period, bool production, OverheadPlan? plan)
+    {
         var sets = await ActiveSetsAsync(db, companyId, period);
         if (sets.Count != 1)
             throw new DomainException(sets.Count == 0 ? ErrorCodes.RuleMissing : ErrorCodes.RuleAmbiguous,
@@ -329,12 +343,12 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
             if (unpriced.Count > 0)
                 throw new DomainException(ErrorCodes.CostingPending, $"Phiếu xuất vật tư chưa tính giá: {string.Join(", ", unpriced.Select(x => x.Number).Distinct().Take(5))}. Tính giá xuất kho {string.Join(", ", unpriced.Select(x => x.Warehouse).Distinct())} trước rồi mới chuyển chi phí sản xuất.");
         }
-        var lines = await LinesAsync(db, companyId, period, production ? costSteps : set.Steps);
+        var (lines, moves) = await LinesAsync(db, companyId, period, production ? costSteps : set.Steps, plan);
         // Chi phí ghi thêm sau khi đã tính giá thành: chuyển vào dở dang lúc này sẽ không nằm trong giá thành nào.
-        var late = production ? lines : await LinesAsync(db, companyId, period, costSteps);
+        var late = production ? lines : (await LinesAsync(db, companyId, period, costSteps, plan)).Lines;
         if (late.Count > 0)
             await RequireNotCostedAsync(db, companyId, late.Select(l => l.AccountId).ToHashSet(), period.EndDate, "chuyển thêm chi phí sản xuất của kỳ");
-        return (set, lines);
+        return (set, lines, moves);
     }
 
     /// <summary>Phiếu xuất ghi vào các tài khoản này mà chưa có giá (kho bình quân cuối tháng). Cặp xuất, đảo chưa tính giá tự triệt tiêu.</summary>
@@ -344,9 +358,9 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
                          && !db.StockValuations.Any(v => v.MovementId == m.Id && v.VoidedAt == null) && !db.StockMovements.Any(r => r.ReversesMovementId == m.Id)
                    orderby m.Sequence select new { d.Number, w.Code }).AsNoTracking().ToListAsync()).Select(x => (x.Number, x.Code)).ToList();
 
-    private static async Task<List<VoucherLineInput>> LinesAsync(HakDbContext db, Guid companyId, AccountingPeriod period, IReadOnlyCollection<ClosingStep> steps)
+    private static async Task<(List<VoucherLineInput> Lines, List<ClosingMove> Moves)> LinesAsync(HakDbContext db, Guid companyId, AccountingPeriod period, IReadOnlyCollection<ClosingStep> steps, OverheadPlan? plan)
     {
-        if (steps.Count == 0) return [];
+        if (steps.Count == 0) return ([], []);
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == companyId && a.IsPostable).ToListAsync();
         var sums = await db.JournalLines.Where(l => l.CompanyId == companyId && l.PostingDate <= period.EndDate)
             .GroupBy(l => new { l.AccountId, l.PartnerId, l.Side }).Select(g => new { g.Key.AccountId, g.Key.PartnerId, g.Key.Side, Total = g.Sum(x => x.Amount) })
@@ -355,6 +369,8 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
         var bal = sums.GroupBy(s => (s.AccountId, s.PartnerId)).ToDictionary(g => g.Key, g => g.Sum(s => (int)s.Side * s.Total));
 
         var lines = new List<VoucherLineInput>();
+        var moves = new List<ClosingMove>();
+        int? decimals = null;
         foreach (var step in steps.OrderBy(s => s.Sequence))
         {
             var prefixes = Prefixes(step.SourcePrefixes);
@@ -365,12 +381,18 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
             var target = step.DebitTargetAccountId is { } loss && bal.Where(b => sourceIds.Contains(b.Key.AccountId)).Sum(b => b.Value) > 0 ? loss : step.TargetAccountId;
             foreach (var acc in sources)
             {
+                if (plan is not null && plan.Accounts.Contains(acc.Id) && plan.Targets.Count > 0)
+                {
+                    await SplitAsync(step, acc);
+                    continue;
+                }
                 foreach (var key in bal.Keys.Where(k => k.AccountId == acc.Id).OrderBy(k => k.PartnerId).ToList())
                 {
                     var b = bal[key];
                     if (b == 0) continue;
                     var desc = $"{step.Description}: {acc.Code}";
                     lines.Add(new VoucherLineInput(acc.Id, b > 0 ? Side.Credit : Side.Debit, Math.Abs(b), key.PartnerId, Description: desc));
+                    moves.Add(new ClosingMove(acc.Id, target, b));
                     lines.Add(new VoucherLineInput(target, b > 0 ? Side.Debit : Side.Credit, Math.Abs(b), Description: desc));
                     bal[key] = 0;
                     var tKey = (target, (Guid?)null);
@@ -378,7 +400,33 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
                 }
             }
         }
-        return lines;
+        return (lines, moves);
+
+        // Chi phí sản xuất chung chia cho nhiều đối tượng: tất toán hết số dư tài khoản nguồn, phần nhận chia theo số dư lớn nhất nên tổng đúng từng đồng.
+        async Task SplitAsync(ClosingStep step, Account acc)
+        {
+            var desc = $"{step.Description}: {acc.Code}";
+            var total = 0m;
+            foreach (var key in bal.Keys.Where(k => k.AccountId == acc.Id && bal[k] != 0).OrderBy(k => k.PartnerId).ToList())
+            {
+                var b = bal[key];
+                lines.Add(new VoucherLineInput(acc.Id, b > 0 ? Side.Credit : Side.Debit, Math.Abs(b), key.PartnerId, Description: desc));
+                bal[key] = 0;
+                total += b;
+            }
+            if (total == 0) return;
+            var weights = await plan!.Weights();
+            decimals ??= await (from c in db.Companies join y in db.Currencies on c.FunctionalCurrency equals y.Code where c.Id == companyId select (int?)y.DecimalPlaces).FirstAsync();
+            var parts = ProductionCostService.Spread(total, weights.Select(w => w.Weight).ToList(), decimals!.Value);
+            for (var i = 0; i < parts.Length; i++)
+            {
+                if (parts[i] == 0) continue;
+                moves.Add(new ClosingMove(acc.Id, weights[i].Wip, parts[i]));
+                lines.Add(new VoucherLineInput(weights[i].Wip, parts[i] > 0 ? Side.Debit : Side.Credit, Math.Abs(parts[i]), Description: desc));
+                var key = (weights[i].Wip, (Guid?)null);
+                bal[key] = bal.GetValueOrDefault(key) + parts[i];
+            }
+        }
     }
 
     /// <summary>Tình trạng kết chuyển của một kỳ, dùng cho bảng kiểm và màn xem trước. Residual = tổng số dư nguồn còn phải kết chuyển theo quy tắc hiện hành (sau khi đã ghi sổ thì là phát sinh thêm).</summary>
@@ -388,7 +436,7 @@ public sealed class ClosingService(HakDbContext db, AccountingEngine engine, Aud
         try
         {
             var lines = (await ComputeAsync(db, companyId, period)).Lines;
-            return new ClosingState(live?.Number, live?.Status, lines.Count / 2, lines.Where(l => l.Side == Side.Debit).Sum(l => l.Amount), null, null);
+            return new ClosingState(live?.Number, live?.Status, lines.Select(l => l.Description).Distinct().Count(), lines.Where(l => l.Side == Side.Debit).Sum(l => l.Amount), null, null);
         }
         catch (DomainException e) { return new ClosingState(live?.Number, live?.Status, 0, 0, e.Code, e.Message); }
     }

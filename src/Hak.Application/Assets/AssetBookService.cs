@@ -22,20 +22,22 @@ public sealed record AssetLocationRow(string Department, Guid AssetId, AssetClas
 public sealed record AssetLocationBook(DateOnly From, DateOnly To, DateOnly YearEnd, IReadOnlyList<AssetLocationRow> Rows, int Unassigned);
 
 public sealed record AssetCardCost(string Number, DateOnly Date, string? Description, decimal Amount);
+/// <summary>Một lần tạm dừng sử dụng đã xảy ra đến ngày xem. Paused: ngừng trích khấu hao.</summary>
+public sealed record AssetCardStop(DateOnly From, DateOnly? Resumed, bool Paused, string? DocumentNo, string Reason);
 public sealed record AssetCardWear(string Year, decimal Amount, decimal Cumulative);
 /// <summary>Thẻ tài sản cố định (S23) tại một ngày.</summary>
 public sealed record AssetCard(Guid AssetId, string Code, string Name, AssetClass Class, AssetStatus Status, DateOnly InServiceDate, string? Department, AssetProfile Profile, IReadOnlyList<AssetCardCost> Costs, IReadOnlyList<AssetCardWear> Wear,
-    string? DisposalNumber, DateOnly? DisposalDate, string? DisposalReason);
+    string? DisposalNumber, DateOnly? DisposalDate, string? DisposalReason, IReadOnlyList<AssetCardStop> Stops);
 
 /// <summary>Số liệu cho sổ và thẻ tài sản theo Phụ lục III Thông tư 99/2025 (S21, S22, S23). Chỉ đọc, dựng từ thẻ, bút toán nguyên giá, khấu hao đã ghi và lần bàn giao.</summary>
 public sealed class AssetBookService(HakDbContext db)
 {
     private sealed record Doc(string Number, DateOnly DocumentDate, DateOnly PostingDate, string? Description);
     private sealed record Disposal(string? Number, DateOnly Date, string? Reason);
-    private sealed record Card(LongTermAsset Asset, List<(Doc Doc, decimal Amount)> Docs, List<AssetRevaluation> Revalued, Disposal? Disposal, int Decimals)
+    private sealed record Card(LongTermAsset Asset, List<(Doc Doc, decimal Amount)> Docs, AssetHistory History, decimal CostChange, decimal WearChange, Disposal? Disposal, int Decimals)
     {
-        /// <summary>Nguyên giá đang ghi sổ, sau các lần đánh giá lại.</summary>
-        public decimal Cost => Docs.Sum(d => d.Amount) + Revalued.Sum(r => r.CostChange);
+        /// <summary>Nguyên giá đang ghi sổ, sau các lần đánh giá lại, nâng cấp.</summary>
+        public decimal Cost => Docs.Sum(d => d.Amount) + CostChange;
     }
 
     public async Task<FixedAssetBook> FixedAssetsAsync(SessionContext ctx, DateOnly asOf)
@@ -53,15 +55,15 @@ public sealed class AssetBookService(HakDbContext db)
             decimal? rate = null, amount = own.Where(e => AssetService.PostedOn(e, a) >= from).Sum(e => e.Amount);
             if (a.Method == DepreciationMethod.StraightLine)
             {
-                var plan = AssetService.Stage(a, c.Revalued, asOf);
+                var plan = AssetService.Stage(a, c.History, asOf);
                 amount = Math.Min(plan.ScheduleBase, MoneyMath.Round(plan.ScheduleBase * 12m / plan.ScheduleMonths, c.Decimals));
-                // Sau đánh giá lại, mức khấu hao tính trên giá trị còn lại mới nên tỷ lệ là mức một năm trên nguyên giá mới.
-                rate = plan == a ? Math.Min(100m, MoneyMath.Round(1200m / a.UsefulLifeMonths, 2)) : plan.OriginalCost > 0 ? MoneyMath.Round(100m * amount.Value / plan.OriginalCost, 2) : null;
+                // Sau đánh giá lại hoặc nâng cấp, mức khấu hao tính trên giá trị còn lại mới nên tỷ lệ là mức một năm trên nguyên giá mới.
+                rate = !c.History.Changes.Any(r => r.ScheduleStart <= asOf) ? Math.Min(100m, MoneyMath.Round(1200m / a.UsefulLifeMonths, 2)) : plan.OriginalCost > 0 ? MoneyMath.Round(100m * amount.Value / plan.OriginalCost, 2) : null;
             }
             var account = labels[a.AssetAccountId];
             return new FixedAssetBookRow(a.Id, a.AssetAccountId, account.Code, account.Name, a.Code, a.Name, a.Specs, a.Origin, a.InServiceDate,
                 string.Join(", ", c.Docs.Select(d => d.Doc.Number).Distinct()), c.Docs.Max(d => d.Doc.DocumentDate), c.Cost, rate, amount,
-                c.Disposal is null ? null : a.OpeningAccumulated + c.Revalued.Sum(r => r.WearChange) + own.Sum(e => e.Amount), c.Disposal?.Number, c.Disposal?.Date, c.Disposal?.Reason);
+                c.Disposal is null ? null : a.OpeningAccumulated + c.WearChange + own.Sum(e => e.Amount), c.Disposal?.Number, c.Disposal?.Date, c.Disposal?.Reason);
         }).OrderBy(r => r.AccountCode, StringComparer.Ordinal).ThenBy(r => r.InServiceDate).ThenBy(r => r.Code, StringComparer.Ordinal).ToList();
         return new FixedAssetBook(from, asOf, end, rows);
     }
@@ -108,9 +110,14 @@ public sealed class AssetBookService(HakDbContext db)
         var docs = await DocsAsync([a]);
         var costs = a.CostSources.Select(s => (Doc: docs[s.JournalLineId], s.Amount)).Where(x => x.Doc.PostingDate <= asOf).OrderBy(x => x.Doc.DocumentDate).ThenBy(x => x.Doc.Number)
             .Select(x => new AssetCardCost(x.Doc.Number, x.Doc.DocumentDate, x.Doc.Description, x.Amount)).ToList();
-        var revalued = (await AssetService.RevaluationsAsync(db, ctx.CompanyId))[a.Id].Where(r => r.Date <= asOf).ToList();
+        var history = (await AssetService.HistoryAsync(db, ctx.CompanyId))[a.Id];
+        var revalued = history.Revaluations.Where(r => r.Date <= asOf).ToList();
         var numbers = await db.Vouchers.AsNoTracking().Where(v => revalued.Select(r => r.VoucherId).Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Number);
         costs.AddRange(revalued.Where(r => r.CostChange != 0).Select(r => new AssetCardCost(numbers[r.VoucherId], r.Date, "Đánh giá lại tài sản", r.CostChange)));
+        costs.AddRange((await (from x in db.AssetImprovementSources join i in db.AssetImprovements on x.ImprovementId equals i.Id join l in db.JournalLines on x.JournalLineId equals l.Id join e in db.JournalEntries on l.JournalEntryId equals e.Id
+                               where i.AssetId == a.Id && i.VoidedAt == null && l.PostingDate <= asOf orderby l.PostingDate, e.VoucherNumber select new { e.VoucherNumber, l.PostingDate, i.Description, x.Amount }).AsNoTracking().ToListAsync())
+            .Select(x => new AssetCardCost(x.VoucherNumber, x.PostingDate, $"Nâng cấp, cải tạo: {x.Description}", x.Amount)));
+        costs = costs.OrderBy(c => c.Date).ToList();
         var years = await db.FiscalYears.AsNoTracking().Where(y => y.CompanyId == ctx.CompanyId).ToListAsync();
         var wear = new List<AssetCardWear>();
         decimal total = 0;
@@ -123,8 +130,10 @@ public sealed class AssetBookService(HakDbContext db)
                      .Concat(revalued.Where(r => r.WearChange != 0).Select((r, i) => (Year: YearOf(r.Date), Order: i + 1, Label: $"Đánh giá lại {r.Date:dd/MM/yyyy}", Amount: r.WearChange))).OrderBy(x => x.Year).ThenBy(x => x.Order).ToList())
             wear.Add(new AssetCardWear(label, amount, total += amount));
         var place = await db.AssetAssignments.AsNoTracking().Where(x => x.AssetId == a.Id && x.StartDate <= asOf).OrderByDescending(x => x.StartDate).ThenByDescending(x => x.CreatedAt).Select(x => x.Department).FirstOrDefaultAsync();
+        var stops = (await db.AssetSuspensions.AsNoTracking().Where(x => x.AssetId == a.Id && x.CancelledAt == null && x.FromDate <= asOf).OrderBy(x => x.FromDate).ToListAsync())
+            .Select(x => new AssetCardStop(x.FromDate, x.ResumedDate <= asOf ? x.ResumedDate : null, x.PauseDepreciation, x.DocumentNo, x.Reason)).ToList();
         var gone = (await DisposalsAsync([a], asOf)).GetValueOrDefault(a.Id);
-        return new AssetCard(a.Id, a.Code, a.Name, a.Class, a.Status, a.InServiceDate, place, AssetProfile.Of(a), costs, wear, gone?.Number, gone?.Date, gone?.Reason);
+        return new AssetCard(a.Id, a.Code, a.Name, a.Class, a.Status, a.InServiceDate, place, AssetProfile.Of(a), costs, wear, gone?.Number, gone?.Date, gone?.Reason, stops);
     }
 
     private async Task<(DateOnly From, DateOnly End)> YearAsync(SessionContext ctx, DateOnly asOf)
@@ -142,8 +151,8 @@ public sealed class AssetBookService(HakDbContext db)
         var docs = await DocsAsync(assets);
         var gone = await DisposalsAsync(assets, asOf);
         var decimals = await (from c in db.Companies join y in db.Currencies on c.FunctionalCurrency equals y.Code where c.Id == ctx.CompanyId select y.DecimalPlaces).FirstAsync();
-        var revalued = await AssetService.RevaluationsAsync(db, ctx.CompanyId);
-        return assets.Select(a => new Card(a, a.CostSources.Select(s => (Doc: docs[s.JournalLineId], s.Amount)).Where(x => x.Doc.PostingDate <= asOf).OrderBy(x => x.Doc.DocumentDate).ThenBy(x => x.Doc.Number).ToList(), revalued[a.Id].Where(r => r.Date <= asOf).ToList(), gone.GetValueOrDefault(a.Id), decimals))
+        var history = await AssetService.HistoryAsync(db, ctx.CompanyId);
+        return assets.Select(a => new Card(a, a.CostSources.Select(s => (Doc: docs[s.JournalLineId], s.Amount)).Where(x => x.Doc.PostingDate <= asOf).OrderBy(x => x.Doc.DocumentDate).ThenBy(x => x.Doc.Number).ToList(), history[a.Id], history[a.Id].CostTo(asOf), history[a.Id].WearTo(asOf), gone.GetValueOrDefault(a.Id), decimals))
             .Where(c => c.Docs.Count > 0).ToList();
     }
 

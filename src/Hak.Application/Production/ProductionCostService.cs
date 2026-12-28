@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Hak.Application.Accounting;
+using Hak.Application.Assets;
 using Hak.Application.Audit;
 using Hak.Application.Common;
 using Hak.Application.Inventory;
@@ -117,6 +118,9 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
             var p = await ComputeAsync(ctx.CompanyId, obj, period, closingWip, capacity);
             if (expectedFingerprint is not null && expectedFingerprint != p.Fingerprint)
                 throw new DomainException(ErrorCodes.ConcurrencyConflict, $"Chi phí, công suất hoặc phiếu nhập thành phẩm đã đổi sau khi xem trước (nay tổng giá thành {p.ActualCost.Vn()}, đơn giá {p.UnitCost.Vn()}); xem trước lại rồi mới ghi sổ.");
+            // Khấu hao xét trước: chạy khấu hao làm đổi số phải chuyển, nên báo thiếu chuyển trước thì người dùng phải chuyển hai lần.
+            if (await UndepreciatedAsync(ctx.CompanyId, period) is { } forgotten)
+                throw new DomainException(ErrorCodes.DepreciationPending, forgotten);
             // Quy tắc nói các tài khoản này thuộc dở dang của đối tượng: tính khi chưa chuyển thì giá thành thiếu, và sau đó không chuyển thêm được nữa.
             if ((await ClosingService.ProductionSourcesAsync(db, ctx.CompanyId, obj.WipAccountId, period)).Pending is { Count: > 0 } left)
                 throw new DomainException(ErrorCodes.CostingPending, UntransferredText(left));
@@ -265,6 +269,7 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
             lines = lines.Select((l, i) => l with { Target = l.Value + adjust[i], Adjustment = adjust[i] }).ToList();
         }
         var warnings = new List<string>();
+        if (await UndepreciatedAsync(companyId, period) is { } forgotten) warnings.Add(forgotten);
         if (untransferred.Count > 0) warnings.Add(UntransferredText(untransferred));
         if (await ProductionOrderService.OpenWipWarningAsync(db, companyId, obj.Id, period.EndDate, closingWip) is { } openWip) warnings.Add(openWip);
         if (receipts.Count > 0 && lines.Any(l => l.Adjustment != 0))
@@ -299,26 +304,39 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
     /// <summary>Chi phí ngoài vật tư đã vào dở dang trong kỳ. Vật tư ghi qua 621 nằm trong bút toán chuyển nên phải trừ riêng.</summary>
     private async Task<decimal> ConversionCostAsync(Guid companyId, IReadOnlyList<CostSourceRow> sources, IReadOnlySet<Guid> costAccounts, AccountingPeriod period)
     {
+        // Tài khoản chi phí chung chia cho nhiều đối tượng là chi phí chế biến trọn vẹn, và vật tư ghi ở đó không thuộc riêng đối tượng này.
+        var direct = costAccounts.Except(await ClosingService.SharedAccountsAsync(db, companyId, period.Id)).ToList();
         var material = await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id
-                              where l.CompanyId == companyId && costAccounts.Contains(l.AccountId) && l.PostingDate >= period.StartDate && l.PostingDate <= period.EndDate
+                              where l.CompanyId == companyId && direct.Contains(l.AccountId) && l.PostingDate >= period.StartDate && l.PostingDate <= period.EndDate
                                   && (v.SourceSystem == StockService.StockSource || v.SourceSystem == StockService.CostingSource)
                               select new { l.Side, l.Amount }).AsNoTracking().ToListAsync();
         return sources.Where(s => s.Kind is CostSourceKind.Transfer or CostSourceKind.Depreciation or CostSourceKind.OtherCost or CostSourceKind.PriorCosting).Sum(s => s.Amount)
             - material.Sum(l => l.Side == Side.Debit ? l.Amount : -l.Amount);
     }
 
-    /// <summary>Số đã chuyển sang dở dang của đối tượng trong kỳ từ tài khoản chi phí chung cố định (vai trò <see cref="FixedOverheadRole"/>, gồm tài khoản con). 0 khi chưa ánh xạ hoặc ghi thẳng dở dang.</summary>
+    /// <summary>Lời nhắc khi còn thẻ TSCĐ, CCDC của sản xuất phải ghi khấu hao, phân bổ trong kỳ mà chưa chạy; null khi đủ. Thiếu khoản này thì giá thành thấp hơn thực tế.</summary>
+    private async Task<string?> UndepreciatedAsync(Guid companyId, AccountingPeriod period)
+    {
+        var accounts = await ClosingService.ProductionAccountsAsync(db, companyId);
+        var codes = await new AssetService(db, engine, audit, clock).PendingExpenseAsync(companyId, period, accounts);
+        return codes.Count == 0 ? null : $"Chưa chạy khấu hao TSCĐ / phân bổ CCDC kỳ {period.StartDate:MM/yyyy} cho các tài sản sản xuất: {string.Join(", ", codes.Take(5))}{(codes.Count > 5 ? $" và {codes.Count - 5} thẻ khác" : "")}. Hãy chạy khấu hao trước khi tính giá thành.";
+    }
+
+    /// <summary>
+    /// Chi phí chung cố định đã vào dở dang của đối tượng trong kỳ: phần chuyển từ tài khoản vai trò <see cref="FixedOverheadRole"/> (gồm tài khoản con), cộng khấu hao TSCĐ ghi thẳng vào dở dang.
+    /// </summary>
     private async Task<decimal> SuggestedFixedOverheadAsync(Guid companyId, CostObject obj, AccountingPeriod period)
     {
         var code = await (from m in db.AccountRoleMappings join a in db.Accounts on m.AccountId equals a.Id where m.CompanyId == companyId && m.RoleCode == FixedOverheadRole select a.Code).FirstOrDefaultAsync();
-        if (code is null) return 0;
+        var depreciation = await AssetService.DepreciationIntoAsync(db, companyId, obj.WipAccountId, period.StartDate, period.EndDate);
+        if (code is null) return depreciation;
         var lines = await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id join a in db.Accounts on l.AccountId equals a.Id
                            where l.CompanyId == companyId && v.SourceSystem == ClosingService.ProductionSourceSystem && l.PostingDate >= period.StartDate && l.PostingDate <= period.EndDate
                                && (l.AccountId == obj.WipAccountId || a.Code.StartsWith(code))
                            select new { v.Id, l.AccountId, l.Side, l.Amount, l.Description }).AsNoTracking().ToListAsync();
-        // Mỗi cặp nguồn – đích của bước chuyển mang cùng diễn giải, nên chỉ lấy phần đã về đúng tài khoản dở dang này.
-        var here = lines.Where(l => l.AccountId == obj.WipAccountId).Select(l => (l.Id, l.Description)).ToHashSet();
-        return Math.Max(0, lines.Where(l => l.AccountId != obj.WipAccountId && here.Contains((l.Id, l.Description))).Sum(l => l.Side == Side.Credit ? l.Amount : -l.Amount));
+        // Dòng nguồn và dòng đích của một tài khoản mang cùng diễn giải; lấy số ở dòng đích vì tài khoản nguồn có thể chia cho nhiều đối tượng.
+        var from = lines.Where(l => l.AccountId != obj.WipAccountId).Select(l => (l.Id, l.Description)).ToHashSet();
+        return depreciation + Math.Max(0, lines.Where(l => l.AccountId == obj.WipAccountId && from.Contains((l.Id, l.Description))).Sum(l => l.Side == Side.Debit ? l.Amount : -l.Amount));
     }
 
     /// <summary>
