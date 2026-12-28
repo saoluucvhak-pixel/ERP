@@ -44,6 +44,7 @@ public static class DocumentKinds
         new("INV-HDGG", "HDGG", "Hóa đơn bán giảm giá", "Bán hàng"), new("INV-HDDT", "HDDT", "Hóa đơn bán điều chỉnh tăng", "Bán hàng"),
         new("LBH", "LBH", "Lệnh bán hàng", "Bán hàng"), new("PGH", "PGH", "Phiếu giao hàng", "Bán hàng"),
         new("YCTH", "YCTH", "Yêu cầu trả hàng bán", "Bán hàng"), new("YCGG", "YCGG", "Yêu cầu giảm giá hàng bán", "Bán hàng"), new("XND", "XND", "Phiếu xóa nợ khó đòi", "Bán hàng"),
+        new("TLDP", "TLDP", "Bảng trích lập, hoàn nhập dự phòng", "Kế toán tổng hợp"),
         V(VoucherTypes.PurchaseInvoice, "Chứng từ ghi sổ hóa đơn mua", "Mua hàng"), V(VoucherTypes.SalesInvoice, "Chứng từ ghi sổ hóa đơn bán", "Bán hàng"),
         new("BBKN", "BBKN", "Biên bản kiểm nghiệm", "Mua hàng"),
         new("TBSS", "TBSS", "Thông báo sai sót hóa đơn điện tử (Mẫu 04/SS-HĐĐT)", "Bán hàng"),
@@ -54,7 +55,7 @@ public static class DocumentKinds
         new("STK-PN", "PN", "Phiếu nhập kho", "Kho"), new("STK-PX", "PX", "Phiếu xuất kho", "Kho"), new("STK-DC", "DC", "Phiếu điều chuyển kho", "Kho"), new("STK-DP", "DP", "Phiếu đảo (kho)", "Kho"),
         new("PBCP", "PBCP", "Bảng phân bổ chi phí mua hàng", "Kho"),
         V(VoucherTypes.InventoryReceipt, "Chứng từ ghi sổ nhập kho", "Kho"), V(VoucherTypes.InventoryIssue, "Chứng từ ghi sổ xuất kho", "Kho"), V(VoucherTypes.InventoryCosting, "Chứng từ tính giá xuất kho", "Kho"),
-        new("BKVT", "BKVT", "Bảng kê chi tiết vật tư còn lại cuối kỳ", "Kho"), new("BKMH", "BKMH", "Bảng kê mua hàng", "Kho"),
+        new("KKVT", "KKVT", "Biên bản kiểm kê vật tư, hàng hóa", "Kho"), new("BKVT", "BKVT", "Bảng kê chi tiết vật tư còn lại cuối kỳ", "Kho"), new("BKMH", "BKMH", "Bảng kê mua hàng", "Kho"),
         // Tiền lương
         new("BLNB", "BLNB", "Bảng tính lương", "Tiền lương"),
         new("CTBL", "CTBL", "Chi tiết bảng thanh toán tiền lương", "Tiền lương"), new("BTTH", "BTTH", "Bảng thanh toán tiền thưởng", "Tiền lương"), new("BTLG", "BTLG", "Bảng thanh toán tiền làm thêm giờ", "Tiền lương"),

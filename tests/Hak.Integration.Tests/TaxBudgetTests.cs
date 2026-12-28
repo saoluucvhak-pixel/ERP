@@ -283,6 +283,8 @@ public class TaxBudgetTests
         var eq = new EquityService(s.Db, s.Engine, s.Audit, h.Clock);
         var holder = await eq.AddShareholderAsync(h.Admin, new((await s.Setup.CreatePartnerAsync(h.Admin, "CD1", "Cổ đông A", Domain.Catalog.PartnerRoles.Other)).Id, 600_000_000, true));
         await fx.Post((await eq.RecordMovementAsync(h.Preparer, new(holder.Id, CapitalMovementKind.Contribution, D(1, 5), 600_000_000, h.Acc["CASH"]))).Id);
+        // Lợi nhuận chưa phân phối đầu năm: không có số dư Có LNST thì không chia được cổ tức.
+        await fx.Manual(D(1, 2), fx.L("CASH", Side.Debit, 200_000_000), fx.L("LNST", Side.Credit, 200_000_000));
         var d = await eq.CreateDividendAsync(h.Preparer, new(D(2, 1), "NQ 01", 100_000_000, 5));
         await eq.DecideDividendAsync(h.Approver, d.Id, true, null);
         await fx.Post((await eq.DeclareAsync(h.Preparer, d.Id, D(2, 1))).Id);

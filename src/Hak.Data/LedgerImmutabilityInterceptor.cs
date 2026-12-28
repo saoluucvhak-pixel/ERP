@@ -237,6 +237,26 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                         || entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue) && p.Metadata.Name is not ("VoidedAt" or "VoidedBy" or "VoidReason")))):
                     throw Immutable("Dòng theo dõi thuế được hoàn, miễn giảm chỉ được hủy một lần, không sửa, không xóa; ghi sai thì hủy rồi ghi lại.");
 
+                case Domain.Trade.AllowancePolicy or Domain.Trade.AllowanceRun or Domain.Trade.AllowanceLine or Domain.Trade.DebtRecovery when entry.State is EntityState.Modified or EntityState.Deleted:
+                    throw Immutable("Bậc trích dự phòng, lần trích dự phòng và khoản thu hồi nợ đã xóa chỉ được thêm, không sửa, không xóa.");
+
+                case Domain.Inventory.InventoryCount when entry.State == EntityState.Deleted:
+                    throw Immutable("Biên bản kiểm kê kho không được xóa; lập sai thì hủy kèm lý do.");
+
+                case Domain.Inventory.InventoryCount ic when entry.State == EntityState.Modified
+                                                             && (Domain.Inventory.InventoryCountStatus)entry.OriginalValues[nameof(Domain.Inventory.InventoryCount.Status)]! != Domain.Inventory.InventoryCountStatus.Draft:
+                    if (entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue)
+                            && p.Metadata.Name is not (nameof(Domain.Inventory.InventoryCount.Status) or nameof(Domain.Inventory.InventoryCount.CancelReason) or nameof(Domain.Inventory.InventoryCount.RowVersion))))
+                        throw Immutable($"Biên bản kiểm kê {ic.Number} đã xác nhận, không sửa được; hủy kèm lý do rồi lập biên bản mới.");
+                    break;
+
+                case Domain.Inventory.InventoryCountLine cl when entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted:
+                    var countEntry = ctx.ChangeTracker.Entries<Domain.Inventory.InventoryCount>().FirstOrDefault(c => c.Entity.Id == cl.CountId);
+                    var countStatus = countEntry is null ? ctx.Set<Domain.Inventory.InventoryCount>().AsNoTracking().Where(c => c.Id == cl.CountId).Select(c => (Domain.Inventory.InventoryCountStatus?)c.Status).FirstOrDefault()
+                        : countEntry.State == EntityState.Added ? null : (Domain.Inventory.InventoryCountStatus?)countEntry.OriginalValues[nameof(Domain.Inventory.InventoryCount.Status)];
+                    if (countStatus is not null && countStatus != Domain.Inventory.InventoryCountStatus.Draft) throw Immutable("Số đếm và số sổ của biên bản kiểm kê đã xác nhận không sửa được.");
+                    break;
+
                 case Domain.Forms.FormRecord when entry.State == EntityState.Deleted:
                     throw Immutable("Chứng từ ghi nhận số liệu không được xóa; ghi sai thì hủy kèm lý do.");
 

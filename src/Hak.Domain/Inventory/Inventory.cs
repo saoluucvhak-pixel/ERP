@@ -99,6 +99,8 @@ public sealed class StockDocument
     public Guid? VoucherId { get; set; }
     public Guid? ReversalVoucherId { get; set; }
     public Guid? ReversesDocumentId { get; set; }
+    /// <summary>Biên bản kiểm kê đã sinh ra phiếu điều chỉnh này.</summary>
+    public Guid? InventoryCountId { get; set; }
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
     public Guid? PostedBy { get; set; }
@@ -199,6 +201,8 @@ public sealed class CostingRun
     public DateOnly PeriodStart { get; set; }
     public DateOnly PeriodEnd { get; set; }
     public CostingRunStatus Status { get; set; } = CostingRunStatus.Active;
+    /// <summary>Các kho chuyển hàng qua lại trong tháng được tính giá cùng lúc và hủy cùng lúc; null = kho tính riêng.</summary>
+    public Guid? GroupId { get; set; }
     public Guid? VoucherId { get; set; }
     public string ResultJson { get; set; } = "";
     public DateTime CreatedAt { get; set; }

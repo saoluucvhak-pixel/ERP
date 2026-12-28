@@ -100,8 +100,8 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
         var undelivered = (await invoices.UninvoicedAsync(ctx, InvoiceKind.Sales, periodEnd)).Count;
         Add("DELIVERED_NOT_INVOICED", undelivered > 0 ? "CarryOver" : "Ok", "Hàng đã giao chưa lập hóa đơn", undelivered, null, undelivered > 0 ? "Chuyển kỳ hợp lệ nếu đúng điều khoản; theo dõi để lập hóa đơn." : "", "trade");
         var inTransit = await db.PaymentOrders.AsNoTracking().Where(o => o.CompanyId == ctx.CompanyId && (o.Status == PaymentOrderStatus.SentToBank || o.Status == PaymentOrderStatus.ExecutedByBank)).ToListAsync();
-        Add("PAYMENTS_IN_TRANSIT", inTransit.Count > 0 ? "CarryOver" : "Ok", "Lệnh chi đã gửi ngân hàng, chưa ghi sổ", inTransit.Count, inTransit.Sum(o => o.Amount),
-            inTransit.Count > 0 ? "Tiền đang đi: chuyển kỳ hợp lệ." : "", "bank");
+        Add("PAYMENTS_IN_TRANSIT", inTransit.Count > 0 ? "CarryOver" : "Ok", "Lệnh chi đã gửi ngân hàng, chưa ghi sổ", inTransit.Count, inTransit.Where(o => o.Currency is null).Sum(o => o.Amount),
+            inTransit.Count == 0 ? "" : "Tiền đang đi: chuyển kỳ hợp lệ." + string.Concat(inTransit.Where(o => o.Currency is not null).GroupBy(o => o.Currency).Select(g => $" Ngoài ra {g.Sum(o => o.Amount).Vn(2)} {g.Key}.")), "bank");
 
         // ---- việc cuối kỳ chưa làm (cần xác nhận, không chặn): khấu hao, lãi vay, khấu trừ GTGT, kết chuyển — mỗi mục dẫn tới màn hình để xử lý
         var cid = ctx.CompanyId;

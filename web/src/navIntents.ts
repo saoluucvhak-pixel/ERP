@@ -61,7 +61,7 @@ export const QUICK_GROUPS: QuickGroup[] = [
   { title: 'Kho', items: [
     { label: 'Nhập kho', screen: 'stock', intent: { stockTab: 'docs', stockType: 'Receipt' } },
     { label: 'Xuất kho', screen: 'stock', intent: { stockTab: 'docs', stockType: 'Issue' } },
-    { label: 'Kiểm kê', screen: 'stock', intent: { stockTab: 'count' } }] },
+    { label: 'Kiểm kê', screen: 'stock', intent: { stockTab: 'count', create: true } }] },
   { title: 'Sản xuất', items: [{ label: 'Lệnh sản xuất', screen: 'production' }] },
   { title: 'Tài sản, CCDC', items: [
     { label: 'Tài sản cố định', screen: 'assets', intent: { create: true } },

@@ -9,18 +9,18 @@ namespace Hak.Api;
 
 public sealed record ExecuteRequest(DateOnly ExecutedDate, string BankReference);
 public sealed record StatementRequest(Guid BankAccountId, DateOnly FromDate, DateOnly ToDate, decimal OpeningBalance, decimal ClosingBalance,
-    string SourceName, string SourceContent, List<StatementLineInput> Lines);
-public sealed record ConfirmMatchRequest(Guid StatementLineId, Guid JournalLineId);
+    string SourceName, string SourceContent, List<StatementLineInput> Lines, string? Currency = null);
+public sealed record ConfirmMatchRequest(Guid? StatementLineId, Guid? JournalLineId, List<Guid>? StatementLineIds = null, List<Guid>? JournalLineIds = null);
 
 public sealed record TransferFileRequest(IReadOnlyList<TransferFileItem> Items);
 public sealed record BeneficiaryRequest(string Name);
-public sealed record StatementVoucherRequest(Guid CounterAccountId, Guid? PartnerId, string? Description);
+public sealed record StatementVoucherRequest(Guid CounterAccountId, Guid? PartnerId, string? Description, decimal? ExchangeRate = null);
 
 public static class BankingEndpoints
 {
     private static object Dto(PaymentOrder p) => new
     {
-        p.Id, p.Number, p.BankAccountId, p.PartnerId, p.BusinessEvent, p.Amount, p.RequestedDate, p.Description, p.BeneficiaryAccountNo,
+        p.Id, p.Number, p.BankAccountId, p.PartnerId, p.BusinessEvent, p.Amount, p.Currency, p.RequestedDate, p.Description, p.BeneficiaryAccountNo,
         p.BeneficiaryBank, p.BeneficiaryName, status = p.Status.ToString(), p.ExecutedDate, p.BankReference, p.VoucherId, p.CancelReason, p.RowVersion,
     };
 
@@ -78,13 +78,13 @@ public static class BankingEndpoints
         {
             var ctx = await http.SessionAsync(); ctx.Require(Permissions.VoucherView);
             return Results.Ok(await db.BankStatements.AsNoTracking().Where(s => s.CompanyId == ctx.CompanyId && s.BankAccountId == bankAccountId)
-                .OrderByDescending(s => s.ToDate).Select(s => new { s.Id, s.FromDate, s.ToDate, s.OpeningBalance, s.ClosingBalance, s.SourceName, s.ImportedAt, lines = s.Lines.Count, openLines = s.Lines.Count(l => l.Status != StatementLineStatus.Matched) })
+                .OrderByDescending(s => s.ToDate).Select(s => new { s.Id, s.Currency, s.FromDate, s.ToDate, s.OpeningBalance, s.ClosingBalance, s.SourceName, s.ImportedAt, lines = s.Lines.Count, openLines = s.Lines.Count(l => l.Status != StatementLineStatus.Matched) })
                 .ToListAsync());
         });
         api.MapPost("/bank-statements", async (HttpContext http, StatementRequest r, BankReconciliationService s) =>
         {
             var st = await s.ImportAsync(await http.SessionAsync(),
-                new StatementInput(r.BankAccountId, r.FromDate, r.ToDate, r.OpeningBalance, r.ClosingBalance, r.SourceName, r.SourceContent, r.Lines));
+                new StatementInput(r.BankAccountId, r.FromDate, r.ToDate, r.OpeningBalance, r.ClosingBalance, r.SourceName, r.SourceContent, r.Lines, r.Currency));
             return Results.Ok(new { st.Id, lines = st.Lines.Count });
         }).LargeBody();
         api.MapPost("/bank-statements/{id:guid}/auto-match", async (HttpContext http, Guid id, int? toleranceDays, BankReconciliationService s) =>
@@ -93,13 +93,13 @@ public static class BankingEndpoints
             Results.Ok(await s.SuggestAsync(await http.SessionAsync(), id)));
         api.MapPost("/bank-statement-lines/{id:guid}/voucher", async (HttpContext http, Guid id, StatementVoucherRequest r, StatementVoucherService s) =>
         {
-            var v = await s.CreateDraftAsync(await http.SessionAsync(), id, r.CounterAccountId, r.PartnerId, r.Description);
+            var v = await s.CreateDraftAsync(await http.SessionAsync(), id, r.CounterAccountId, r.PartnerId, r.Description, r.ExchangeRate);
             return Results.Ok(new { v.Id, v.Number });
         });
         api.MapPost("/bank-reconciliation/confirm", async (HttpContext http, ConfirmMatchRequest r, BankReconciliationService s) =>
         {
-            var m = await s.ConfirmAsync(await http.SessionAsync(), r.StatementLineId, r.JournalLineId);
-            return Results.Ok(new { m.Id });
+            var matches = await s.ConfirmAsync(await http.SessionAsync(), r.StatementLineIds ?? (r.StatementLineId is { } sl ? [sl] : []), r.JournalLineIds ?? (r.JournalLineId is { } jl ? [jl] : []));
+            return Results.Ok(new { matches[0].Id, matches[0].MatchGroupId });
         });
         api.MapPost("/bank-reconciliation/{id:guid}/unmatch", async (HttpContext http, Guid id, ReasonRequest r, BankReconciliationService s) =>
         { await s.UnmatchAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
@@ -112,10 +112,10 @@ public static class BankingEndpoints
                                      join e in db.JournalEntries on jl.JournalEntryId equals e.Id
                                      where m.CompanyId == ctx.CompanyId && sl.BankAccountId == bankAccountId && m.VoidedAt == null
                                      orderby sl.TransactionDate
-                                     select new { m.Id, origin = m.Origin.ToString(), m.Score, sl.TransactionDate, sl.Amount, sl.BankReference, e.VoucherNumber, jl.PostingDate })
+                                     select new { m.Id, m.MatchGroupId, m.StatementLineId, m.JournalLineId, origin = m.Origin.ToString(), m.Score, sl.TransactionDate, sl.Amount, db.BankStatements.First(b => b.Id == sl.StatementId).Currency, bookAmount = (int)jl.Side * (jl.ForeignAmount ?? jl.Amount), sl.BankReference, e.VoucherNumber, jl.PostingDate })
                 .AsNoTracking().ToListAsync());
         });
-        api.MapGet("/reports/bank-reconciliation", async (HttpContext http, Guid bankAccountId, DateOnly asOf, BankReconciliationService s) =>
-            Results.Ok(await s.ReportAsync(await http.SessionAsync(), bankAccountId, asOf)));
+        api.MapGet("/reports/bank-reconciliation", async (HttpContext http, Guid bankAccountId, DateOnly asOf, string? currency, BankReconciliationService s) =>
+            Results.Ok(await s.ReportAsync(await http.SessionAsync(), bankAccountId, asOf, currency)));
     }
 }

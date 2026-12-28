@@ -68,6 +68,8 @@ public static class ErrorCodes
     public const string StatementDuplicate = "STATEMENT_DUPLICATE";
     public const string MatchInvalid = "MATCH_INVALID";
     public const string InsufficientStock = "INSUFFICIENT_STOCK";
+    /// <summary>Hàng đang giữ cho đơn bán, không xuất hoặc chuyển đi bằng phiếu khác được.</summary>
+    public const string StockReserved = "STOCK_RESERVED";
     public const string CostingPending = "COSTING_PENDING";
     public const string StockBackdated = "STOCK_BACKDATED";
     public const string PeriodCosted = "PERIOD_COSTED";

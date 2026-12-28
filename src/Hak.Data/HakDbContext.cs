@@ -206,6 +206,12 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<AdvanceSettlement> AdvanceSettlements => Set<AdvanceSettlement>();
     public DbSet<CashCount> CashCounts => Set<CashCount>();
     public DbSet<CashCountLine> CashCountLines => Set<CashCountLine>();
+    public DbSet<Domain.Inventory.InventoryCount> InventoryCounts => Set<Domain.Inventory.InventoryCount>();
+    public DbSet<Domain.Inventory.InventoryCountLine> InventoryCountLines => Set<Domain.Inventory.InventoryCountLine>();
+    public DbSet<Domain.Trade.AllowancePolicy> AllowancePolicies => Set<Domain.Trade.AllowancePolicy>();
+    public DbSet<Domain.Trade.AllowanceRun> AllowanceRuns => Set<Domain.Trade.AllowanceRun>();
+    public DbSet<Domain.Trade.AllowanceLine> AllowanceLines => Set<Domain.Trade.AllowanceLine>();
+    public DbSet<Domain.Trade.DebtRecovery> DebtRecoveries => Set<Domain.Trade.DebtRecovery>();
     public DbSet<AssetExpenseSplit> AssetExpenseSplits => Set<AssetExpenseSplit>();
     public DbSet<DepreciationEntrySplit> DepreciationEntrySplits => Set<DepreciationEntrySplit>();
     public DbSet<FxRevaluationRun> FxRevaluationRuns => Set<FxRevaluationRun>();
@@ -911,8 +917,10 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         });
         b.Entity<ReconciliationMatch>(e =>
         {
-            e.HasIndex(x => new { x.CompanyId, x.StatementLineId }).IsUnique().HasFilter("voided_at IS NULL");
-            e.HasIndex(x => new { x.CompanyId, x.JournalLineId }).IsUnique().HasFilter("voided_at IS NULL");
+            // Khớp nhóm có nhiều bản ghi cho một dòng; BankReconciliationService kiểm mỗi dòng chỉ nằm trong một lần khớp còn hiệu lực.
+            e.HasIndex(x => new { x.CompanyId, x.StatementLineId }).IsUnique().HasFilter("voided_at IS NULL AND match_group_id IS NULL");
+            e.HasIndex(x => new { x.CompanyId, x.JournalLineId }).IsUnique().HasFilter("voided_at IS NULL AND match_group_id IS NULL");
+            e.HasIndex(x => new { x.MatchGroupId, x.StatementLineId, x.JournalLineId }).IsUnique().HasFilter("match_group_id IS NOT NULL");
             e.HasOne<BankStatementLine>().WithMany().HasForeignKey(x => x.StatementLineId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<JournalLine>().WithMany().HasForeignKey(x => x.JournalLineId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -1177,6 +1185,37 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.CashCountId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<CashCountLine>(e => e.HasIndex(x => new { x.CashCountId, x.Denomination }).IsUnique());
+        b.Entity<Domain.Inventory.InventoryCount>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.Number }).IsUnique();
+            e.HasIndex(x => new { x.CompanyId, x.WarehouseId, x.CountDate });
+            e.HasOne<Domain.Inventory.Warehouse>().WithMany().HasForeignKey(x => x.WarehouseId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.CountId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+        });
+        b.Entity<Domain.Inventory.InventoryCountLine>(e =>
+        {
+            e.HasIndex(x => new { x.CountId, x.LineNo }).IsUnique();
+            e.HasIndex(x => new { x.CountId, x.ItemId }).IsUnique();
+            e.HasOne<Domain.Inventory.Item>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
+            e.Ignore(x => x.Difference);
+        });
+        b.Entity<Domain.Inventory.StockDocument>().HasIndex(x => x.InventoryCountId).HasFilter("inventory_count_id IS NOT NULL");
+        b.Entity<Domain.Trade.AllowancePolicy>(e => e.HasIndex(x => new { x.CompanyId, x.EffectiveFrom, x.CreatedAt }));
+        b.Entity<Domain.Trade.AllowanceRun>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.Number }).IsUnique();
+            e.HasIndex(x => new { x.CompanyId, x.Kind, x.AsOf });
+            e.HasOne<Voucher>().WithMany().HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<Domain.Trade.AllowanceLine>(e => e.HasIndex(x => new { x.RunId, x.LineNo }).IsUnique());
+        b.Entity<Domain.Trade.DebtRecovery>(e =>
+        {
+            e.HasIndex(x => x.WriteOffId);
+            e.HasOne<DebtWriteOff>().WithMany().HasForeignKey(x => x.WriteOffId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Voucher>().WithMany().HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Restrict);
+        });
         b.Entity<AssetUsage>(e =>
         {
             e.HasIndex(x => new { x.AssetId, x.PeriodId }).IsUnique();
@@ -1580,6 +1619,23 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<CashCount>().Property(x => x.BookBalance).HasConversion(moneyNullable);
         b.Entity<CashCount>().Property(x => x.Difference).HasConversion(moneyNullable);
         b.Entity<CashCountLine>().Property(x => x.Denomination).HasConversion(money);
+        b.Entity<CashCount>().Property(x => x.BookValue).HasConversion(moneyNullable);
+        b.Entity<Domain.Inventory.InventoryCountLine>().Property(x => x.BookQuantity).HasConversion(moneyNullable);
+        b.Entity<Domain.Inventory.InventoryCountLine>().Property(x => x.BookValue).HasConversion(moneyNullable);
+        b.Entity<Domain.Inventory.InventoryCountLine>().Property(x => x.CountedQuantity).HasConversion(money);
+        b.Entity<Domain.Inventory.InventoryCountLine>().Property(x => x.DamagedQuantity).HasConversion(money);
+        b.Entity<Domain.Inventory.InventoryCountLine>().Property(x => x.SurplusValue).HasConversion(moneyNullable);
+        b.Entity<Domain.Trade.AllowanceRun>().Property(x => x.Required).HasConversion(money);
+        b.Entity<Domain.Trade.AllowanceRun>().Property(x => x.Existing).HasConversion(money);
+        b.Entity<Domain.Trade.AllowanceLine>().Property(x => x.Quantity).HasConversion(moneyNullable);
+        b.Entity<Domain.Trade.AllowanceLine>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<Domain.Trade.AllowanceLine>().Property(x => x.Percent).HasConversion(moneyNullable);
+        b.Entity<Domain.Trade.AllowanceLine>().Property(x => x.NetRealizable).HasConversion(moneyNullable);
+        b.Entity<Domain.Trade.AllowanceLine>().Property(x => x.Required).HasConversion(money);
+        b.Entity<Domain.Trade.DebtRecovery>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<Domain.Trade.DebtRecovery>().Property(x => x.ForeignAmount).HasConversion(moneyNullable);
+        b.Entity<DebtWriteOffItem>().Property(x => x.ForeignAmount).HasConversion(moneyNullable);
+        b.Entity<CapitalMovement>().Property(x => x.ForeignAmount).HasConversion(moneyNullable);
         b.Entity<LongTermAsset>().Property(x => x.DecliningFactor).HasConversion(moneyNullable);
         b.Entity<LongTermAsset>().Property(x => x.TotalUnits).HasConversion(moneyNullable);
         b.Entity<LongTermAsset>().Property(x => x.Quantity).HasConversion(moneyNullable);
