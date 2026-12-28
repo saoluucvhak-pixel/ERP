@@ -89,7 +89,8 @@ public class ImportBatchTests
         await s.CatalogImport.SubmitImportedAsync(h.Preparer, new(batch));
         await s.Db.AccountingPeriods.Where(p => p.CompanyId == h.CompanyId && p.PeriodNo == 1).ExecuteUpdateAsync(x => x.SetProperty(p => p.Status, PeriodStatus.Locked));
         var r = await s.CatalogImport.ApproveAndPostImportedAsync(h.Approver, new(batch));
-        Assert.Equal([("FEB", "posted"), ("JAN", "approve_failed")], (await Task.WhenAll(r.Items!.Select(async i => (await s.Db.Vouchers.Where(v => v.Id == i.Id).Select(v => v.SourceId!).SingleAsync(), i.Outcome)))).OrderBy(x => x.Item1));
+        var keys = await s.Db.Vouchers.Where(v => r.Items!.Select(i => i.Id).Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.SourceId!);   // một truy vấn: DbContext không chạy song song
+        Assert.Equal([("FEB", "posted"), ("JAN", "approve_failed")], r.Items!.Select(i => (keys[i.Id], i.Outcome)).OrderBy(x => x.Item1));
         Assert.Equal(VoucherStatus.Submitted, await s.Db.Vouchers.Where(v => v.SourceId == "JAN").Select(v => v.Status).SingleAsync());
         await s.Db.AccountingPeriods.Where(p => p.CompanyId == h.CompanyId && p.PeriodNo == 1).ExecuteUpdateAsync(x => x.SetProperty(p => p.Status, PeriodStatus.Open));
         var rerun = await s.CatalogImport.ApproveAndPostImportedAsync(h.Approver, new(batch));
