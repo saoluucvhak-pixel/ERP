@@ -22,6 +22,7 @@ public sealed record AutoAllocateRequest(Guid AccountId, Guid PartnerId, DateOnl
 public sealed record ClosingRuleSetRequest(string Code, DateOnly EffectiveFrom, DateOnly? EffectiveTo, List<ClosingStepInput> Steps, string? Description, string? Fingerprint = null);
 public sealed record FingerprintRequest(string? Fingerprint);
 public sealed record PeriodRequest(Guid PeriodId, bool Production = false);
+public sealed record OverheadRequest(Guid PeriodId, OverheadAllocationInput Input, string? Fingerprint = null);
 public sealed record YearResultRequest(Guid FiscalYearId, string? Fingerprint);
 
 public static class Phase2Endpoints
@@ -150,6 +151,11 @@ public static class Phase2Endpoints
             Results.Ok(await s.PreviewInfoAsync(await http.SessionAsync(), periodId, production == true)));
         api.MapPost("/closing/generate", async (HttpContext http, PeriodRequest r, ClosingService s) =>
             Results.Ok(VoucherDto.From(await s.GenerateAsync(await http.SessionAsync(), r.PeriodId, r.Production))));
+        // Chia chi phí sản xuất chung cho nhiều đối tượng tính giá thành trước khi tính giá thành.
+        api.MapGet("/closing/overhead", async (HttpContext http, Guid periodId, ClosingService s) => Results.Ok(await s.OverheadOptionsAsync(await http.SessionAsync(), periodId)));
+        api.MapPost("/closing/overhead/preview", async (HttpContext http, OverheadRequest r, ClosingService s) => Results.Ok(await s.PreviewOverheadAsync(await http.SessionAsync(), r.PeriodId, r.Input)));
+        api.MapPost("/closing/overhead", async (HttpContext http, OverheadRequest r, ClosingService s) => Results.Ok(VoucherDto.From(await s.AllocateOverheadAsync(await http.SessionAsync(), r.PeriodId, r.Input, Seen.Require(r.Fingerprint)))));
+        api.MapPost("/closing/overhead/clear", async (HttpContext http, PeriodRequest r, ClosingService s) => { await s.ClearOverheadAsync(await http.SessionAsync(), r.PeriodId); return Results.NoContent(); });
         // Đầu năm mới: chuyển lãi, lỗ năm trước (4212 sang 4211).
         api.MapGet("/closing/year-result", async (HttpContext http, YearResultTransferService s) => Results.Ok(await s.ListAsync(await http.SessionAsync())));
         api.MapPost("/closing/year-result", async (HttpContext http, YearResultRequest r, YearResultTransferService s) =>

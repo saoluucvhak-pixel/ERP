@@ -1,8 +1,9 @@
 import { choices } from './active'
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { get, post, type Period } from './api'
 import { askText } from './ask'
 import { AccountSelect, ErrorBox } from './common'
+import { loadPart } from './loadpart'
 import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
 import { addMoney, formatDate, formatMoney, formatMonth, parseMoney } from './money'
@@ -10,6 +11,8 @@ import { MoneyInput } from './MoneyInput'
 import { ItemSelect } from './ItemSelect'
 import { readCapacity } from './capacity'
 import { QtyInput } from './QtyInput'
+
+const OverheadAllocationPanel = lazy(() => loadPart(import('./OverheadAllocation')).then(m => ({ default: m.OverheadAllocationPanel })))
 
 interface CostObject { id: string; code: string; name: string; itemId: string; wipAccountId: string; plannedUnitCost: string; isActive: boolean }
 interface Item { id: string; code: string; name: string; unit: string }
@@ -79,6 +82,8 @@ export function PeriodCostingView() {
         </div>
       </section>
 
+      {objects.length > 1 && <Suspense fallback={null}><OverheadAllocationPanel periods={periods} /></Suspense>}
+
       <section className="panel">
         <h3>Tính giá thành cuối kỳ</h3>
         <div className="form-row">
@@ -108,7 +113,7 @@ export function PeriodCostingView() {
             <tr><td>Chênh lệch so với giá kế hoạch (chia cho từng phiếu nhập ở bảng dưới)</td><td className="num">{formatMoney(preview.difference)}</td></tr>
           </tbody></table>
           {preview.suggestedFixedOverhead !== '0' && !preview.overhead && <div className="msg">Chi phí chung cố định đã chuyển trong kỳ: {formatMoney(preview.suggestedFixedOverhead)}. Nếu chạy dưới công suất, <button className="link" onClick={() => { setPick(p => ({ ...p, fixed: formatMoney(preview.suggestedFixedOverhead) })); setPreview(null) }}>dùng số này</button>, nhập công suất rồi xem trước lại.</div>}
-          {preview.warnings.map(w => <div key={w} className="msg">{w}</div>)}
+          {preview.warnings.map(w => <div key={w} className={/^Chưa chạy khấu hao/.test(w) ? 'msg error' : 'msg'}>{w}</div>)}
           <h4>Nguồn chi phí của tài khoản dở dang</h4>
           <div className="scroll"><table className="grid"><thead><tr><th>Loại</th><th>Chứng từ</th><th>Ngày</th><th>Diễn giải</th><th className="num">Số tiền</th></tr></thead>
             <tbody>{preview.sources.filter(x => x.kind !== 'IdleOverhead').map((x, i) => <tr key={i}><td>{SOURCE_VI[x.kind]}</td><td>{x.voucherNumber}</td><td>{x.date ? formatDate(x.date) : ''}</td><td style={{ whiteSpace: 'normal' }}>{x.description}</td><td className="num">{formatMoney(x.amount)}</td></tr>)}

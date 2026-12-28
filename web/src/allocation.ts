@@ -9,7 +9,8 @@ export type CardKind = 'FixedAsset' | AllocationKind
 export const cardKindOf = (a: { class: 'FixedAsset' | 'Tool'; kind?: AllocationKind | null }): CardKind => (a.class === 'FixedAsset' ? 'FixedAsset' : a.kind ?? 'Tool')
 export const CARD_TAB: Record<CardKind, string> = { FixedAsset: 'Tài sản cố định', Tool: 'Công cụ dụng cụ', Prepaid: 'Chi phí trả trước' }
 
-export interface AllocationDraft { kind: '' | AllocationKind; quantity: string; quantityUnit: string; contractRef: string; supplierId: string }
+export interface AllocationDraft { kind: '' | AllocationKind; quantity: string; quantityUnit: string; contractRef: string; supplierId: string
+  /** Tài sản cố định và phiếu sửa chữa mà khoản trả trước này thuộc về (đại tu, phí bảo hiểm). */ parentAssetId?: string; sourceRepairId?: string }
 
 export const kindText = (a: { class: 'FixedAsset' | 'Tool'; kind?: AllocationKind | null }) =>
   a.class === 'FixedAsset' ? 'TSCĐ' : a.kind === 'Tool' ? 'CCDC' : a.kind === 'Prepaid' ? 'Chi phí trả trước' : 'CCDC / trả trước (cần xác nhận)'
@@ -17,7 +18,7 @@ export const kindText = (a: { class: 'FixedAsset' | 'Tool'; kind?: AllocationKin
 /** Dữ liệu gửi máy chủ; ném lỗi khi chưa chọn loại hoặc số lượng sai. */
 export function allocationBody(d: AllocationDraft) {
   if (!d.kind) throw new Error('Chọn loại: công cụ dụng cụ hay chi phí trả trước.')
-  if (d.kind === 'Prepaid') return { kind: d.kind, contractRef: d.contractRef.trim() || null, supplierId: d.supplierId || null }
+  if (d.kind === 'Prepaid') return { kind: d.kind, contractRef: d.contractRef.trim() || null, supplierId: d.supplierId || null, parentAssetId: d.parentAssetId || null, sourceRepairId: d.sourceRepairId || null }
   const quantity = d.quantity.trim() ? parseMoney(d.quantity) : null
   if (d.quantity.trim() && quantity == null) throw new Error('Số lượng không hợp lệ.')
   return { kind: d.kind, quantity, quantityUnit: d.quantityUnit.trim() || null }

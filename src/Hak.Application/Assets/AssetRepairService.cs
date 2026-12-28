@@ -18,14 +18,20 @@ public sealed record RepairMaterialInput(Guid ItemId, decimal Quantity, decimal 
 public sealed record AssetRepairInput(Guid AssetId, RepairType Type, DateOnly ReportedDate, string Description, Guid? RequestId = null, Guid? ScheduleId = null, string? Vendor = null,
     string? AssignedTech = null, string? RootCause = null, string? SolutionPlan = null, decimal EstimatedLaborCost = 0, IReadOnlyList<RepairMaterialInput>? Materials = null);
 
-public sealed record RepairMaterialView(Guid Id, Guid ItemId, string ItemCode, string ItemName, string Unit, decimal QtyRequested, decimal QtyIssued, decimal UnitPrice, RepairMaterialStatus Status, string? StockDocumentNumber);
+public sealed record RepairMaterialView(Guid Id, Guid ItemId, string ItemCode, string ItemName, string Unit, decimal QtyRequested, decimal QtyIssued, decimal UnitPrice, RepairMaterialStatus Status, string? StockDocumentNumber,
+    decimal? Cost = null, RepairCostState? CostState = null, string? CostNote = null);
 
 public sealed record AssetRepairView(Guid Id, string Number, Guid AssetId, string AssetCode, string AssetName, RepairType Type, RepairStatus Status, DateOnly ReportedDate, string Description,
     string? RequestNumber, string? Vendor, string? AssignedTech, string? RootCause, string? SolutionPlan, decimal EstimatedLaborCost, decimal EstimatedMaterialCost, decimal EstimatedTotal,
-    decimal? ActualLaborCost, decimal ActualMaterialCost, decimal ActualTotal, DateTime? StartTime, DateTime? EndTime, string? Note, IReadOnlyList<RepairMaterialView> Materials, long RowVersion);
+    decimal? ActualLaborCost, decimal ActualMaterialCost, decimal ActualTotal, DateTime? StartTime, DateTime? EndTime, string? Note, IReadOnlyList<RepairMaterialView> Materials, long RowVersion,
+    RepairNature? Nature = null, decimal BookedCost = 0, decimal ProvisionalCost = 0, decimal DeclaredCost = 0, IReadOnlyList<RepairCostSourceRow>? CostSources = null, string? WarrantyWarning = null,
+    IReadOnlyList<RepairLink>? Links = null);
+
+/// <summary>Thẻ chi phí trả trước hoặc lần nâng cấp lập từ phiếu.</summary>
+public sealed record RepairLink(string Kind, Guid Id, string Label, decimal Amount);
 
 public sealed record MaintenanceRequestView(Guid Id, string Number, Guid AssetId, string AssetCode, string AssetName, MaintenancePriority Priority, string Description, DateTime ReportedAt,
-    MaintenanceRequestStatus Status, string? Note, string? WorkOrderNumber);
+    MaintenanceRequestStatus Status, string? Note, string? WorkOrderNumber, string? WarrantyWarning = null);
 
 public sealed record PreventiveScheduleView(Guid Id, Guid AssetId, string AssetCode, string AssetName, string TaskName, int FrequencyDays, DateOnly? LastPerformedAt, DateOnly NextDueDate, bool IsActive,
     int DaysToDue, bool Overdue);
@@ -35,9 +41,9 @@ public sealed record MaintenanceKpiRow(Guid AssetId, string AssetCode, string As
 
 /// <summary>
 /// Quản lý bảo trì &amp; sửa chữa tài sản (theo tệp phân tích CMMS chị gửi): yêu cầu sửa chữa (YCSC) → khảo sát, phương án và dự toán → duyệt → thi công (xuất vật tư) → nghiệm thu → đóng;
-/// lịch bảo trì phòng ngừa; KPI MTBF, MTTR, tỷ lệ dừng máy và chi phí theo máy. Không ghi Nhật ký: vật tư xuất bằng phiếu xuất kho (ghi sổ ở màn Kho), chi phí khác bằng hóa đơn / phiếu chi.
+/// lịch bảo trì phòng ngừa; KPI MTBF, MTTR, tỷ lệ dừng máy và chi phí theo máy. Không ghi Nhật ký: vật tư xuất bằng phiếu xuất kho (ghi sổ ở màn Kho), chi phí khác bằng hóa đơn / phiếu chi. Chi phí thực tế đọc từ sổ kho và sổ cái (AssetRepairCosts).
 /// </summary>
-public sealed class AssetRepairService(HakDbContext db, StockService stock, AuditService audit, IClock clock)
+public sealed partial class AssetRepairService(HakDbContext db, StockService stock, AuditService audit, IClock clock)
 {
     // ------------------------------------------------------------ yêu cầu sửa chữa (YCSC)
 
@@ -67,7 +73,8 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
         var ids = rows.Select(r => r.Id).ToList();
         var wos = (await db.AssetRepairs.AsNoTracking().Where(w => w.RequestId != null && ids.Contains(w.RequestId.Value) && w.Status != RepairStatus.Cancelled).ToListAsync())
             .GroupBy(w => w.RequestId!.Value).ToDictionary(g => g.Key, g => g.First().Number);
-        return rows.Select(r => new MaintenanceRequestView(r.Id, r.Number, r.AssetId, assets[r.AssetId].Code, assets[r.AssetId].Name, r.Priority, r.Description, r.ReportedAt, r.Status, r.Note, wos.GetValueOrDefault(r.Id))).ToList();
+        return rows.Select(r => new MaintenanceRequestView(r.Id, r.Number, r.AssetId, assets[r.AssetId].Code, assets[r.AssetId].Name, r.Priority, r.Description, r.ReportedAt, r.Status, r.Note, wos.GetValueOrDefault(r.Id),
+            WarrantyWarning(assets[r.AssetId], DateOnly.FromDateTime(r.ReportedAt)))).ToList();
     }
 
     public async Task<MaintenanceRequest> RejectRequestAsync(SessionContext ctx, Guid id, string reason)
@@ -165,7 +172,9 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
         {
             var r = await LoadAsync(ctx, id);
             if (r.Status != RepairStatus.InProgress) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {r.Number} chưa thi công hoặc đã chuyển nghiệm thu; không xuất vật tư.");
-            var pending = r.Materials.Where(m => m.Status == RepairMaterialStatus.Pending).ToList();
+            // Vật tư có phiếu xuất đã đảo hoặc hủy thì xuất lại được.
+            var dead = await DeadDocumentsAsync(r);
+            var pending = r.Materials.Where(m => m.Status == RepairMaterialStatus.Pending || m.Status == RepairMaterialStatus.Issued && dead.Contains(m.StockDocumentId ?? Guid.Empty)).ToList();
             if (pending.Count == 0) throw new DomainException(ErrorCodes.ValidationFailed, "Không còn vật tư chờ xuất.");
             var doc = await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Issue, warehouseId, date, date, $"Xuất vật tư sửa chữa theo phiếu {r.Number}",
                 pending.Select(m => new StockLineInput(m.ItemId, m.QtyRequested, CounterAccountId: counterAccountId)).ToList()));
@@ -200,9 +209,13 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
     });
 
     /// <summary>Đóng phiếu (người có quyền duyệt): yêu cầu gốc hoàn tất; phiếu bảo trì định kỳ cập nhật ngày thực hiện và hạn kế tiếp.</summary>
-    public Task<AssetRepair> CloseAsync(SessionContext ctx, Guid id) => Transition(ctx, id, Permissions.VoucherApprove, "asset_repair.close", async (r, _) =>
+    /// <param name="nature">Bản chất kế toán của chi phí. Prepaid242, Capitalize: lập thẻ chi phí trả trước hoặc lần nâng cấp gắn với phiếu, trước hay sau khi đóng đều được; còn thiếu thì màn Đối chiếu dữ liệu nhắc.</param>
+    public Task<AssetRepair> CloseAsync(SessionContext ctx, Guid id, RepairNature nature = RepairNature.Expense) => Transition(ctx, id, Permissions.VoucherApprove, "asset_repair.close", async (r, _) =>
     {
         r.Move(RepairStatus.Completed, RepairStatus.Closed); r.ClosedBy = ctx.UserId; r.ClosedAt = clock.UtcNow;
+        if (!Enum.IsDefined(nature)) throw new DomainException(ErrorCodes.ValidationFailed, "Chọn hướng xử lý chi phí sửa chữa.");
+        if (nature != RepairNature.Expense && !await db.LongTermAssets.AnyAsync(a => a.Id == r.AssetId && a.Class == AssetClass.FixedAsset)) throw new DomainException(ErrorCodes.ValidationFailed, "Chỉ tài sản cố định mới phân bổ chi phí đại tu hoặc tăng nguyên giá; công cụ dụng cụ chọn chi phí trong kỳ.");
+        r.Nature = nature;
         await SetRequestAsync(r, MaintenanceRequestStatus.Done);
         if (r.ScheduleId is { } sid)
         {
@@ -219,7 +232,11 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
         {
             if (r.Status is not (RepairStatus.Draft or RepairStatus.PendingApproval or RepairStatus.Approved or RepairStatus.InProgress))
                 throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {r.Number} không hủy được ở trạng thái hiện tại.");
-            if (r.Materials.Any(m => m.Status == RepairMaterialStatus.Issued)) throw new DomainException(ErrorCodes.InvalidStateTransition, "Đã lập phiếu xuất kho vật tư; hủy phiếu xuất kho trước.");
+            var dead = await DeadDocumentsAsync(r);
+            if (r.Materials.Any(m => m.Status == RepairMaterialStatus.Issued && !dead.Contains(m.StockDocumentId ?? Guid.Empty))) throw new DomainException(ErrorCodes.InvalidStateTransition, "Đã lập phiếu xuất kho vật tư; hủy phiếu xuất kho trước.");
+            if (await db.AssetRepairCostSources.AnyAsync(x => x.RepairId == r.Id)) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {r.Number} còn gắn chứng từ chi phí; bỏ gắn trước khi hủy.");
+            if (await db.LongTermAssets.Where(a => a.SourceRepairId == r.Id && a.Status != AssetStatus.Cancelled).Select(a => a.Code).FirstOrDefaultAsync() is { } card) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Thẻ chi phí trả trước {card} lập từ phiếu này; bỏ nối hoặc hủy thẻ trước.");
+            if (await db.AssetImprovements.AnyAsync(x => x.RepairId == r.Id && x.VoidedAt == null)) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {r.Number} là căn cứ của lần nâng cấp tăng nguyên giá; hủy lần nâng cấp trước.");
             r.Status = RepairStatus.Cancelled; r.Note = reason.Trim(); r.RowVersion++;
             await SetRequestAsync(r, MaintenanceRequestStatus.New);
         });
@@ -238,11 +255,30 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
         var docs = await db.StockDocuments.AsNoTracking().Where(d => docIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Number);
         var reqIds = rows.Where(r => r.RequestId != null).Select(r => r.RequestId!.Value).ToList();
         var reqs = await db.MaintenanceRequests.AsNoTracking().Where(x => reqIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Number);
+        var costs = await AssetRepairCosts.LoadAsync(db, rows);
+        var ids = rows.Select(r => r.Id).ToList();
+        var cards = await db.LongTermAssets.AsNoTracking().Where(a => a.SourceRepairId != null && ids.Contains(a.SourceRepairId.Value) && a.Status != AssetStatus.Cancelled).Select(a => new { R = a.SourceRepairId!.Value, Link = new RepairLink("prepaid", a.Id, a.Code, a.OriginalCost) }).ToListAsync();
+        var improved = await db.AssetImprovements.AsNoTracking().Where(x => x.RepairId != null && ids.Contains(x.RepairId.Value) && x.VoidedAt == null).ToListAsync();
+        var links = cards.Select(c => (c.R, c.Link)).Concat(improved.Select(x => (R: x.RepairId!.Value, Link: new RepairLink("improvement", x.Id, x.DocumentNo ?? x.Date.Vn(), x.CostChange)))).ToLookup(x => x.R, x => x.Link);
         return rows.Select(r => new AssetRepairView(r.Id, r.Number, r.AssetId, assets[r.AssetId].Code, assets[r.AssetId].Name, r.Type, r.Status, r.ReportedDate, r.Description,
             r.RequestId is { } q2 ? reqs.GetValueOrDefault(q2) : null, r.Vendor, r.AssignedTech, r.RootCause, r.SolutionPlan, r.EstimatedLaborCost, r.EstimatedMaterialCost, r.EstimatedTotal,
-            r.ActualLaborCost, r.ActualMaterialCost, r.ActualTotal, r.StartTime, r.EndTime, r.Note,
+            r.ActualLaborCost, costs[r.Id].Material, costs[r.Id].Total, r.StartTime, r.EndTime, r.Note,
             r.Materials.Select(m => new RepairMaterialView(m.Id, m.ItemId, items[m.ItemId].Code, items[m.ItemId].Name, items[m.ItemId].Unit, m.QtyRequested, m.QtyIssued, m.UnitPrice, m.Status,
-                m.StockDocumentId is { } d ? docs.GetValueOrDefault(d) : null)).ToList(), r.RowVersion)).ToList();
+                m.StockDocumentId is { } d ? docs.GetValueOrDefault(d) : null,
+                costs[r.Id].Materials.FirstOrDefault(x => x.MaterialId == m.Id)?.Amount, costs[r.Id].Materials.FirstOrDefault(x => x.MaterialId == m.Id)?.State, costs[r.Id].Materials.FirstOrDefault(x => x.MaterialId == m.Id)?.Note)).ToList(), r.RowVersion,
+            r.Nature, costs[r.Id].Booked, costs[r.Id].MaterialProvisional, costs[r.Id].Declared, costs[r.Id].Sources, WarrantyWarning(assets[r.AssetId], r.ReportedDate), links[r.Id].ToList())).ToList();
+    }
+
+    /// <summary>Lời nhắc khi báo hỏng trong hạn bảo hành; trống nếu hết hạn hoặc chưa khai bảo hành.</summary>
+    public static string? WarrantyWarning(LongTermAsset a, DateOnly reported) => a.WarrantyUntil is { } until && reported <= until
+        ? $"Tài sản còn trong hạn bảo hành đến ngày {until.Vn()}{(a.WarrantyProvider is null ? "" : $" ({a.WarrantyProvider})")} — kiểm tra yêu cầu hãng bảo hành trước khi duyệt chi phí" : null;
+
+    /// <summary>Kiểm tra trước khi lập yêu cầu hoặc phiếu: các lời nhắc cho tài sản tại ngày báo hỏng.</summary>
+    public async Task<IReadOnlyList<string>> WarningsAsync(SessionContext ctx, Guid assetId, DateOnly date)
+    {
+        ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
+        var a = await db.LongTermAssets.AsNoTracking().FirstOrDefaultAsync(x => x.Id == assetId && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Thẻ tài sản không tồn tại.");
+        return WarrantyWarning(a, date) is { } w ? [w] : [];
     }
 
     // ------------------------------------------------------------ lịch bảo trì phòng ngừa
@@ -299,6 +335,7 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
         var done = await db.AssetRepairs.AsNoTracking().Include(r => r.Materials).Where(r => r.CompanyId == ctx.CompanyId && (r.Status == RepairStatus.Completed || r.Status == RepairStatus.Closed)
             && r.EndTime != null && r.EndTime >= start && r.EndTime < end).ToListAsync();
         var assets = await AssetsAsync(done.Select(r => r.AssetId));
+        var costs = await AssetRepairCosts.LoadAsync(db, done);
         var dept = (await db.AssetAssignments.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && x.EndDate == null).ToListAsync()).ToDictionary(x => x.AssetId, x => x.Department);
         var planned = (decimal)(to.DayNumber - from.DayNumber + 1) * 24;
         return done.GroupBy(r => r.AssetId).Select(g =>
@@ -308,8 +345,8 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
             var n = failures.Count;
             var a = assets[g.Key];
             return new MaintenanceKpiRow(a.Id, a.Code, a.Name, dept.GetValueOrDefault(a.Id), n, Math.Round(hours, 2), n == 0 ? null : Math.Round(hours / n, 2),
-                n == 0 ? null : Math.Round((planned - hours) / n, 2), Math.Round(hours / planned * 100, 2), g.Sum(r => r.ActualLaborCost ?? 0), g.Sum(r => r.ActualMaterialCost),
-                g.Sum(r => r.ActualTotal), g.Count(r => r.Type == RepairType.Preventive));
+                n == 0 ? null : Math.Round((planned - hours) / n, 2), Math.Round(hours / planned * 100, 2), g.Sum(r => costs[r.Id].Labour), g.Sum(r => costs[r.Id].Material),
+                g.Sum(r => costs[r.Id].Total), g.Count(r => r.Type == RepairType.Preventive));
         }).OrderByDescending(r => r.TotalCost).ToList();
     }
 
@@ -360,6 +397,12 @@ public sealed class AssetRepairService(HakDbContext db, StockService stock, Audi
         if (r.RequestId is not { } rid) return;
         var q = await db.MaintenanceRequests.FirstAsync(x => x.Id == rid);
         q.Status = status; q.RowVersion++;
+    }
+
+    private async Task<HashSet<Guid>> DeadDocumentsAsync(AssetRepair r)
+    {
+        var docs = r.Materials.Where(m => m.StockDocumentId != null).Select(m => m.StockDocumentId!.Value).Distinct().ToList();
+        return (await db.StockDocuments.Where(d => docs.Contains(d.Id) && (d.Status == StockDocumentStatus.Reversed || d.Status == StockDocumentStatus.Cancelled)).Select(d => d.Id).ToListAsync()).ToHashSet();
     }
 
     private async Task<AssetRepair> LoadAsync(SessionContext ctx, Guid id)

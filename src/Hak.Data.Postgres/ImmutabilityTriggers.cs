@@ -533,6 +533,20 @@ internal static class ImmutabilityTriggers
         yield return "CREATE TRIGGER trg_asset_revaluations_append_only BEFORE UPDATE OR DELETE ON asset_revaluations FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
     }
 
+    private static readonly string[] ImprovementColumns = ["company_id", "asset_id", "date", "old_cost", "old_wear", "new_cost", "new_wear", "schedule_start", "remaining_months", "schedule_end", "remaining_units", "declining_factor", "repair_id", "document_no", "description"];
+    private static readonly string[] SuspensionColumns = ["company_id", "asset_id", "from_date", "pause_depreciation", "document_no", "reason"];
+
+    /// <summary>Phase 62 (AssetLifecycle): lần nâng cấp tăng nguyên giá chỉ được hủy một lần, nguồn của nó chỉ thêm; lần tạm dừng chỉ được ghi ngày dùng lại hoặc hủy.</summary>
+    public static IEnumerable<string> AssetLifecycleStatements()
+    {
+        static string Changed(string[] columns) => string.Join(" OR ", columns.Select(c => $"NEW.{c} IS DISTINCT FROM OLD.{c}"));
+        foreach (var t in new[] { "asset_improvements", "asset_suspensions" })
+            yield return $"CREATE TRIGGER trg_{t}_no_delete BEFORE DELETE ON {t} FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return $"CREATE TRIGGER trg_asset_improvements_frozen BEFORE UPDATE ON asset_improvements FOR EACH ROW WHEN (OLD.voided_at IS NOT NULL OR {Changed(ImprovementColumns)}) EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return $"CREATE TRIGGER trg_asset_suspensions_frozen BEFORE UPDATE ON asset_suspensions FOR EACH ROW WHEN (OLD.cancelled_at IS NOT NULL OR {Changed(SuspensionColumns)}) EXECUTE FUNCTION hak_ledger_immutable();";
+        yield return "CREATE TRIGGER trg_asset_improvement_sources_append_only BEFORE UPDATE OR DELETE ON asset_improvement_sources FOR EACH ROW EXECUTE FUNCTION hak_ledger_immutable();";
+    }
+
     /// <summary>Phase 52: chứng từ ghi nhận số liệu không xóa; đã chốt (2) chỉ được hủy, đã hủy (3) không sửa; dòng chỉ sửa khi còn nháp (1).</summary>
     public static IEnumerable<string> FormRecordStatements()
     {

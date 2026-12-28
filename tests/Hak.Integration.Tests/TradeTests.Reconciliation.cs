@@ -30,7 +30,7 @@ public partial class TradeTests
         var before = (await fx.S.Db.JournalLines.CountAsync(), await fx.S.Db.Vouchers.CountAsync(), await fx.S.Db.AuditLogs.CountAsync());
 
         var r = await ReconcileMarchAsync(fx);
-        Assert.Equal(14, r.Items.Count);
+        Assert.Equal(15, r.Items.Count);
         NoDifference(r);
         foreach (var code in new[] { "LEDGER", "INVENTORY", "SUBLEDGER", "ASSETS", "LOANS", "CASH", "EINVOICE", "PRODUCTION", "PAYROLL", "SALES" })
             Assert.True(Of(r, code).Status == ReconcileStatus.Matched, Dump(r));

@@ -1,12 +1,13 @@
 import { CARD_TAB, cardKindOf, type AllocationKind, type AllocationDraft, kindText, allocationBody } from './allocation'
-import { useState } from 'react'
-import { put, type Account } from './api'
+import { useEffect, useState } from 'react'
+import { get, put, type Account } from './api'
 import { ErrorBox, Modal, PartnerSelect } from './common'
 import { useAction, useCatalog } from './hooks'
-import { formatDate, formatMoney, formatMonth } from './money'
+import { ItemSelect } from './ItemSelect'
+import { formatDate, formatMoney, formatMonth, today } from './money'
 import { QtyInput } from './QtyInput'
 
-export interface AllocationAsset { id: string; code: string; name: string; class: 'FixedAsset' | 'Tool'; kind?: AllocationKind | null; quantity?: string | null; quantityUnit?: string | null; contractRef?: string | null; supplierId?: string | null }
+export interface AllocationAsset { id: string; code: string; name: string; class: 'FixedAsset' | 'Tool'; kind?: AllocationKind | null; quantity?: string | null; quantityUnit?: string | null; contractRef?: string | null; supplierId?: string | null; parentAssetId?: string | null; sourceRepairId?: string | null }
 /** `fixedKind`: form lập thẻ ở tab nào thì đúng loại của tab đó nên không hỏi lại. */
 export function AllocationFields({ value, onChange, fixedKind }: { value: AllocationDraft; fixedKind?: boolean; onChange: (v: AllocationDraft) => void }) {
   const { partners } = useCatalog()
@@ -19,13 +20,35 @@ export function AllocationFields({ value, onChange, fixedKind }: { value: Alloca
       <label>Đơn vị<input aria-label="Đơn vị CCDC" value={value.quantityUnit} maxLength={30} onChange={e => set({ quantityUnit: e.target.value })} /></label></>}
     {value.kind === 'Prepaid' && <>
       <label>Số hợp đồng / đơn bảo hiểm<input aria-label="Hợp đồng trả trước" value={value.contractRef} maxLength={100} onChange={e => set({ contractRef: e.target.value })} /></label>
-      <label>Nhà cung cấp<PartnerSelect partners={partners} value={value.supplierId} onChange={supplierId => set({ supplierId })} /></label></>}
+      <label>Nhà cung cấp<PartnerSelect partners={partners} value={value.supplierId} onChange={supplierId => set({ supplierId })} /></label>
+      <ParentFields value={value} set={set} /></>}
+  </>
+}
+
+/** Tài sản cố định mà khoản trả trước thuộc về, và phiếu sửa chữa đã tập hợp chi phí đại tu. Không bắt buộc. */
+function ParentFields({ value, set }: { value: AllocationDraft; set: (p: Partial<AllocationDraft>) => void }) {
+  const [assets, setAssets] = useState<{ id: string; code: string; name: string; class: string; status: string }[]>([])
+  const [repairs, setRepairs] = useState<{ owner: string; rows: { id: string; number: string; description: string; status: string }[] }>({ owner: '', rows: [] })
+  const { error, run } = useAction()
+  const parent = value.parentAssetId ?? ''
+  useEffect(() => { void run(async () => setAssets(await get(`/assets?asOf=${today()}`))) }, [run])
+  useEffect(() => {
+    if (!parent) return
+    let live = true
+    void run(async () => { const rows = await get<typeof repairs.rows>(`/assets/repairs?assetId=${parent}`); if (live) setRepairs({ owner: parent, rows }) })
+    return () => { live = false }
+  }, [parent, run])
+  return <>
+    <ErrorBox error={error} />
+    <label>Thuộc tài sản cố định (đại tu, bảo hiểm)<ItemSelect ariaLabel="Thuộc tài sản cố định" items={assets.filter(a => a.class === 'FixedAsset' && (a.status === 'Active' || a.id === parent))} value={parent} onChange={parentAssetId => set({ parentAssetId, sourceRepairId: '' })} empty="— không gắn —" /></label>
+    {parent && <label>Từ phiếu sửa chữa<select aria-label="Phiếu sửa chữa của khoản đại tu" value={value.sourceRepairId ?? ''} onChange={e => set({ sourceRepairId: e.target.value })}><option value="">— không gắn —</option>
+      {repairs.owner === parent && repairs.rows.filter(r => !['Cancelled', 'Rejected'].includes(r.status)).map(r => <option key={r.id} value={r.id}>{r.number} · {r.description}</option>)}</select></label>}
   </>
 }
 
 /** Xác nhận loại và bổ sung thông tin quản lý cho thẻ đã có. Không đổi số phân bổ, tài khoản hay thời gian. */
 export function AllocationInfoEditor({ asset, onClose }: { asset: AllocationAsset; onClose: (saved?: string) => void }) {
-  const [draft, setDraft] = useState<AllocationDraft>({ kind: asset.kind ?? '', quantity: asset.quantity ? formatMoney(asset.quantity) : '', quantityUnit: asset.quantityUnit ?? '', contractRef: asset.contractRef ?? '', supplierId: asset.supplierId ?? '' })
+  const [draft, setDraft] = useState<AllocationDraft>({ kind: asset.kind ?? '', quantity: asset.quantity ? formatMoney(asset.quantity) : '', quantityUnit: asset.quantityUnit ?? '', contractRef: asset.contractRef ?? '', supplierId: asset.supplierId ?? '', parentAssetId: asset.parentAssetId ?? '', sourceRepairId: asset.sourceRepairId ?? '' })
   const { busy, error, run } = useAction()
   return (
     <Modal title={`${asset.code} – ${asset.name}`} onClose={() => onClose()}>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { get, post, type Period } from './api'
 import { askText } from './ask'
 import { DepreciationPreviewTable, type DepreciationPreview } from './AssetAllocation'
@@ -9,10 +9,13 @@ import { type Info, doneOf, voucherLink, type DoneOf } from './done'
 import { MonthFormButtons } from './FormPrint'
 import { useFresh } from './fresh'
 import { useAction, useCatalog } from './hooks'
+import { loadPart } from './loadpart'
 import { formatMoney, formatMonth, today } from './money'
 import { navStore } from './nav'
 import { loadFormPrint } from './printdata'
 import { depreciationForm, type DepreciationPrint } from './voucherform'
+
+const TaxDepreciationPanel = lazy(() => loadPart(import('./TaxDepreciation')).then(m => ({ default: m.TaxDepreciationPanel })))
 
 interface Card { id: string; code: string; name: string; status: string; method?: string; unitName?: string | null; totalUnits?: string | null; scheduleStartDate: string }
 interface Run { id: string; periodStart: string; periodEnd: string; status: 'Active' | 'Reversed'; voucherId: string | null }
@@ -86,6 +89,8 @@ export function DepreciationView() {
       </section>
 
       <ExpenseAllocationReport />
+
+      {periods.length > 0 && <Suspense fallback={null}><TaxDepreciationPanel periods={periods} /></Suspense>}
 
       <section className="panel" data-section="recon">
         <div className="toolbar"><h3>Đối chiếu thẻ ↔ sổ cái</h3>

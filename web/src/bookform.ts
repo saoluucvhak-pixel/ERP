@@ -26,7 +26,8 @@ export interface LocationRow { department: string; assetId: string; kind: 'Fixed
   outNumber: string | null; outDate: string | null; outReason: string | null; note: string | null }
 export interface LocationBook { from: string; to: string; yearEnd: string; rows: LocationRow[]; unassigned: number }
 export interface AssetPart { name: string; unit: string | null; quantity: string | null; value: string | null }
-export interface AssetProfile { specs: string | null; origin: string | null; madeYear: number | null; capacity: string | null; handoverNo: string | null; handoverDate: string | null; suspendedOn: string | null; suspendReason: string | null; accessories: AssetPart[] | null }
+export interface AssetProfile { specs: string | null; origin: string | null; madeYear: number | null; capacity: string | null; handoverNo: string | null; handoverDate: string | null; suspendedOn: string | null; suspendReason: string | null; accessories: AssetPart[] | null
+  warrantyUntil?: string | null; warrantyProvider?: string | null; warrantyNote?: string | null; taxOriginalCostCap?: string | null; taxUsefulLifeMonths?: number | null }
 export interface AssetCard { code: string; name: string; inServiceDate: string; department: string | null; profile: AssetProfile; costs: { number: string; date: string; description: string | null; amount: string }[]; wear: { year: string; amount: string; cumulative: string }[]
   disposalNumber: string | null; disposalDate: string | null; disposalReason: string | null }
 export interface LoanBook { code: string; description: string; accountCode: string; accountName: string; lenderCode: string; lenderName: string; currency: string | null; startDate: string; annualRatePercent: string | null; openingBalance: string; totalDebit: string; totalCredit: string; closingBalance: string

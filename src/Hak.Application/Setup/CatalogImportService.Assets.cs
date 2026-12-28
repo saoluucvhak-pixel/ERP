@@ -36,7 +36,8 @@ public sealed partial class CatalogImportService
         var used = (await (from s in db.AssetCostSources
                            join a in db.LongTermAssets on s.AssetId equals a.Id
                            where a.CompanyId == ctx.CompanyId && a.Status != AssetStatus.Cancelled
-                           select new { s.JournalLineId, s.Amount }).AsNoTracking().ToListAsync()).ToLookup(x => x.JournalLineId, x => x.Amount);
+                           select new { s.JournalLineId, s.Amount }).Concat(from s in db.AssetImprovementSources join i in db.AssetImprovements on s.ImprovementId equals i.Id
+                                                                            where i.CompanyId == ctx.CompanyId && i.VoidedAt == null select new { s.JournalLineId, s.Amount }).AsNoTracking().ToListAsync()).ToLookup(x => x.JournalLineId, x => x.Amount);
         return lines.GroupBy(l => new { l.Number, l.PostingDate, l.Description }).OrderByDescending(g => g.Key.PostingDate).ThenByDescending(g => g.Key.Number, StringComparer.Ordinal)
             .Select(g => new OpeningVoucherRow(g.Key.Number, g.Key.PostingDate, g.Key.Description,
                 [.. g.GroupBy(l => l.Code).OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => new OpeningVoucherDebit(c.Key, c.Sum(l => l.Amount), c.Sum(l => l.Amount - used[l.Id].Sum())))])).ToList();
@@ -81,6 +82,8 @@ public sealed partial class CatalogImportService
                                  where ids.Contains(s.JournalLineId) && a.Status != AssetStatus.Cancelled
                                  group s by s.JournalLineId into g
                                  select new { g.Key, Total = g.Sum(x => x.Amount) }).ToDictionaryAsync(x => x.Key, x => x.Total);
+            foreach (var g in await (from s in db.AssetImprovementSources join i in db.AssetImprovements on s.ImprovementId equals i.Id where ids.Contains(s.JournalLineId) && i.VoidedAt == null select new { s.JournalLineId, s.Amount }).AsNoTracking().ToListAsync())
+                claimed[g.JournalLineId] = claimed.GetValueOrDefault(g.JournalLineId) + g.Amount;
             foreach (var l in lines.Where(l => l.Side == Side.Debit))
             {
                 if (!pools.TryGetValue(l.AccountId, out var pool)) pools[l.AccountId] = pool = [];

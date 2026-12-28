@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Hak.Application.Accounting;
+using Hak.Application.Assets;
 using Hak.Application.Audit;
 using Hak.Application.Common;
 using Hak.Application.Production;
@@ -386,7 +387,7 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
     private Task<Dictionary<Guid, decimal>> UsedAsync(Guid companyId, IReadOnlyList<Guid> lineIds, Guid? except = null) => AllocatedAsync(db, lineIds, except);
 
     private async Task<HashSet<Guid>> AssetLinesAsync(IReadOnlyList<Guid> lineIds)
-        => (await (from s in db.AssetCostSources.AsNoTracking() join a in db.LongTermAssets on s.AssetId equals a.Id where lineIds.Contains(s.JournalLineId) && (a.Status == AssetStatus.Active || a.Status == AssetStatus.Disposed) select s.JournalLineId).ToListAsync()).ToHashSet();
+        => (await AssetService.CapitalizedAsync(db, lineIds)).Keys.ToHashSet();
 
     private async Task<Dictionary<Guid, string>> PartnerNamesAsync(IEnumerable<Guid?> ids)
     {

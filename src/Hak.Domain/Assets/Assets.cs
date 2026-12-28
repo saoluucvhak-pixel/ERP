@@ -98,6 +98,17 @@ public sealed class LongTermAsset
     public string? SuspendReason { get; set; }
     /// <summary>Dụng cụ, phụ tùng kèm theo: danh sách tên, đơn vị, số lượng, giá trị.</summary>
     public string? AccessoriesJson { get; set; }
+    /// <summary>TSCĐ mà khoản chi phí trả trước này phục vụ: đại tu phân bổ nhiều kỳ, phí bảo hiểm. Chỉ khai cho chi phí trả trước; thông tin quản lý, không đổi số phân bổ.</summary>
+    public Guid? ParentAssetId { get; set; }
+    /// <summary>Phiếu sửa chữa (SCTS) đã tập hợp chi phí của khoản trả trước này.</summary>
+    public Guid? SourceRepairId { get; set; }
+    public DateOnly? WarrantyUntil { get; set; }
+    public string? WarrantyProvider { get; set; }
+    public string? WarrantyNote { get; set; }
+    /// <summary>Nguyên giá tối đa được tính khấu hao vào chi phí được trừ khi tính thuế TNDN (ví dụ ô tô chở người đến 9 chỗ). Do người dùng khai, không đổi khấu hao kế toán.</summary>
+    public decimal? TaxOriginalCostCap { get; set; }
+    /// <summary>Số tháng khấu hao tối thiểu theo quy định thuế; trống là theo kế toán.</summary>
+    public int? TaxUsefulLifeMonths { get; set; }
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
     public DateTime? ActivatedAt { get; set; }
@@ -114,8 +125,19 @@ public sealed class LongTermAsset
         : ScheduleMonths;
     public int ScheduleMonths => RemainingLifeMonths ?? UsefulLifeMonths;
 
-    /// <summary>Bản sao để tính khấu hao sau một lần đánh giá lại: nguyên giá, hao mòn mới và phần thời gian còn lại. Thẻ gốc không đổi; số đã ghi trước <see cref="ScheduleStartDate"/> của bản sao đã nằm trong hao mòn mới.</summary>
-    public LongTermAsset After(AssetRevaluation r)
+    /// <summary>Các khoảng ngừng trích khấu hao của thẻ, gắn vào bản sao khi tính (AssetService.Stage). Không lưu ở thẻ; lịch sử nằm ở <see cref="AssetSuspension"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<DepreciationPause> Pauses { get; private set; } = [];
+
+    public LongTermAsset With(IReadOnlyList<DepreciationPause> pauses)
+    {
+        var a = (LongTermAsset)MemberwiseClone();
+        a.Pauses = pauses;
+        return a;
+    }
+
+    /// <summary>Bản sao để tính khấu hao sau một lần đánh giá lại hoặc nâng cấp: nguyên giá, hao mòn mới và phần thời gian còn lại. Thẻ gốc không đổi; số đã ghi trước <see cref="ScheduleStartDate"/> của bản sao đã nằm trong hao mòn mới.</summary>
+    public LongTermAsset After(AssetValueChange r)
     {
         var a = (LongTermAsset)MemberwiseClone();
         (a.OriginalCost, a.OpeningAccumulated, a.ScheduleStartDate) = (r.NewCost, r.NewWear, r.ScheduleStart);
@@ -194,23 +216,24 @@ public static class DepreciationCalculator
     /// <summary>
     /// Depreciation that should have been booked from <paramref name="start"/> up to and including <paramref name="through"/>.
     /// </summary>
-    public static decimal CumulativeTarget(decimal scheduleBase, int months, DateOnly start, DateOnly through, ProrationPolicy proration, int decimals)
+    public static decimal CumulativeTarget(decimal scheduleBase, int months, DateOnly start, DateOnly through, ProrationPolicy proration, int decimals, IReadOnlyList<DepreciationPause>? pauses = null)
     {
         if (months <= 0) throw new DomainException(ErrorCodes.ValidationFailed, "Thời gian khấu hao phải lớn hơn 0 tháng.");
         if (scheduleBase <= 0 || through < start) return 0;
-        var (num, den) = Elapsed(start, through, proration);
+        var (num, den) = Elapsed(start, through, proration, pauses);
         // elapsed = num / den months; target = base × elapsed / months, computed as one exact division before rounding.
         if (num >= (long)months * den) return scheduleBase;
         return MoneyMath.Round(scheduleBase * num / (den * (decimal)months), decimals);
     }
 
     /// <summary>Theo thời gian: tỷ lệ số ngày đã qua (từ <paramref name="start"/> đến <paramref name="through"/>) trên tổng số ngày đến <paramref name="end"/>; một phép chia chính xác rồi mới làm tròn.</summary>
-    public static decimal CumulativeTargetByTime(decimal scheduleBase, DateOnly start, DateOnly end, DateOnly through, int decimals)
+    public static decimal CumulativeTargetByTime(decimal scheduleBase, DateOnly start, DateOnly end, DateOnly through, int decimals, IReadOnlyList<DepreciationPause>? pauses = null)
     {
         if (end < start) throw new DomainException(ErrorCodes.ValidationFailed, "Ngày kết thúc phân bổ không được trước ngày bắt đầu.");
         if (scheduleBase <= 0 || through < start) return 0;
-        if (through >= end) return scheduleBase;
-        long total = end.DayNumber - start.DayNumber + 1, elapsed = through.DayNumber - start.DayNumber + 1;
+        // Ngày tạm dừng không tính là đã qua, nên ngày kết thúc lùi đúng số ngày đã dừng.
+        long total = end.DayNumber - start.DayNumber + 1, elapsed = through.DayNumber - start.DayNumber + 1 - DepreciationPause.Days(pauses, start, through);
+        if (elapsed >= total) return scheduleBase;
         return MoneyMath.Round(scheduleBase * elapsed / total, decimals);
     }
 
@@ -255,10 +278,10 @@ public static class DepreciationCalculator
     }
 
     /// <summary>Số dư giảm dần: lũy kế đến <paramref name="through"/>; trong năm chia đều theo tháng (tháng đầu / cuối theo <paramref name="proration"/>).</summary>
-    public static decimal CumulativeTargetDeclining(decimal scheduleBase, int months, DateOnly start, DateOnly through, ProrationPolicy proration, decimal factor, int decimals)
+    public static decimal CumulativeTargetDeclining(decimal scheduleBase, int months, DateOnly start, DateOnly through, ProrationPolicy proration, decimal factor, int decimals, IReadOnlyList<DepreciationPause>? pauses = null)
     {
         if (scheduleBase <= 0 || through < start) return 0;
-        var (num, den) = Elapsed(start, through, proration);
+        var (num, den) = Elapsed(start, through, proration, pauses);
         if (num >= (long)months * den) return scheduleBase;
         var elapsed = (decimal)num / den;
         decimal cum = 0, covered = 0;
@@ -276,19 +299,19 @@ public static class DepreciationCalculator
     public static decimal Target(LongTermAsset a, DateOnly through, int decimals, decimal cumulativeUnits = 0) => a.Method switch
     {
         DepreciationMethod.TimeBased => CumulativeTargetByTime(a.ScheduleBase, a.ScheduleStartDate,
-            a.ScheduleEndDate ?? throw new DomainException(ErrorCodes.ValidationFailed, $"Thẻ {a.Code} chưa có ngày kết thúc phân bổ."), through, decimals),
+            a.ScheduleEndDate ?? throw new DomainException(ErrorCodes.ValidationFailed, $"Thẻ {a.Code} chưa có ngày kết thúc phân bổ."), through, decimals, a.Pauses),
         DepreciationMethod.UnitsOfProduction => CumulativeTargetByUnits(a.ScheduleBase,
             a.TotalUnits ?? throw new DomainException(ErrorCodes.ValidationFailed, $"Thẻ {a.Code} chưa có tổng sản lượng dự kiến."), cumulativeUnits, decimals),
         DepreciationMethod.DecliningBalance => CumulativeTargetDeclining(a.ScheduleBase, a.ScheduleMonths, a.ScheduleStartDate, through, a.Proration,
-            a.DecliningFactor ?? DefaultDecliningFactor(a.ScheduleMonths), decimals),
-        _ => CumulativeTarget(a.ScheduleBase, a.ScheduleMonths, a.ScheduleStartDate, through, a.Proration, decimals),
+            a.DecliningFactor ?? DefaultDecliningFactor(a.ScheduleMonths), decimals, a.Pauses),
+        _ => CumulativeTarget(a.ScheduleBase, a.ScheduleMonths, a.ScheduleStartDate, through, a.Proration, decimals, a.Pauses),
     };
 
     /// <summary>Số tháng của lịch còn lại từ ngày <paramref name="from"/>, làm tròn lên tháng; hết lịch thì 0. Chỉ cho đường thẳng và số dư giảm dần.</summary>
     public static int MonthsLeft(LongTermAsset a, DateOnly from)
     {
         if (from <= a.ScheduleStartDate) return a.ScheduleMonths;
-        var (num, den) = Elapsed(a.ScheduleStartDate, from.AddDays(-1), a.Proration);
+        var (num, den) = Elapsed(a.ScheduleStartDate, from.AddDays(-1), a.Proration, a.Pauses);
         return (int)Math.Max(0, a.ScheduleMonths - num / den);
     }
 
@@ -303,6 +326,37 @@ public static class DepreciationCalculator
         DepreciationMethod.UnitsOfProduction => new DateOnly(disposalDate.Year, disposalDate.Month, 1).AddDays(-1),
         _ => LastDepreciationDay(disposalDate, a.Proration),
     };
+
+    /// <summary>Số tháng đã trích (phân số đúng), đã bỏ phần tạm dừng: cách tròn tháng bỏ trọn các tháng từ tháng dừng đến trước tháng dùng lại; cách theo ngày bỏ đúng số ngày dừng của từng tháng.</summary>
+    internal static (long Num, long Den) Elapsed(DateOnly start, DateOnly through, ProrationPolicy proration, IReadOnlyList<DepreciationPause>? pauses)
+    {
+        var (num, den) = Elapsed(start, through, proration);
+        if (pauses is null || pauses.Count == 0) return (num, den);
+        if (proration == ProrationPolicy.FullMonth) return (num - DepreciationPause.WholeMonths(pauses, start, through), 1);
+        const long Common = 28L * 29 * 15 * 31;   // bội chung nhỏ nhất của 28, 29, 30, 31 là 377.580
+        long paused = 0;
+        for (var m = new DateOnly(start.Year, start.Month, 1); m <= through; m = m.AddMonths(1))
+        {
+            var last = m.AddMonths(1).AddDays(-1);
+            paused += DepreciationPause.Days(pauses, m > start ? m : start, last < through ? last : through) * (Common / last.Day);
+        }
+        if (paused == 0) return (num, den);
+        var (n, d) = (num * Common - paused * den, den * Common);
+        var g = Gcd(n, d);
+        return (n / g, d / g);
+    }
+
+    /// <summary>Số tháng (phân số) khấu hao của thẻ sau ngày <paramref name="before"/> đến hết <paramref name="through"/>, tính trong lịch đang áp dụng và đã bỏ phần tạm dừng.</summary>
+    public static decimal MonthsBetween(LongTermAsset a, DateOnly before, DateOnly through)
+    {
+        if (through < a.ScheduleStartDate) return 0;
+        var (n1, d1) = Elapsed(a.ScheduleStartDate, through, a.Proration, a.Pauses);
+        if (before < a.ScheduleStartDate) return (decimal)n1 / d1;
+        var (n0, d0) = Elapsed(a.ScheduleStartDate, before, a.Proration, a.Pauses);
+        return (decimal)n1 / d1 - (decimal)n0 / d0;
+    }
+
+    private static long Gcd(long a, long b) { while (b != 0) (a, b) = (b, a % b); return Math.Max(1, a); }
 
     /// <summary>Elapsed months as an exact fraction num/den.</summary>
     internal static (long Num, long Den) Elapsed(DateOnly start, DateOnly through, ProrationPolicy proration)

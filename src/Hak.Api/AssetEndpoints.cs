@@ -14,6 +14,10 @@ public sealed record PreventiveScheduleRequest(Guid? Id, Guid AssetId, string Ta
 public sealed record AssetUsageRequest(Guid PeriodId, decimal Quantity);
 public sealed record AssetFrequencyRequest(Hak.Domain.Assets.AllocationFrequency Frequency);
 public sealed record AssetAssignRequest(string Department, string? Custodian, string? Location, DateOnly Date, string? Note, string? DocumentNo = null);
+public sealed record RepairCloseRequest(Hak.Domain.Assets.RepairNature Nature = Hak.Domain.Assets.RepairNature.Expense);
+public sealed record AssetResumeRequest(DateOnly Date);
+public sealed record AssetImprovementRequest(ImprovementInput Input, string? Fingerprint = null);
+public sealed record TaxDepreciationRequest(Guid FiscalYearId, string LegalBasis, string? Fingerprint = null);
 public sealed record AssetCountCreateRequest(DateOnly Date, string? Note);
 
 public static class AssetEndpoints
@@ -26,7 +30,7 @@ public static class AssetEndpoints
             var ctx = await http.SessionAsync();
             var rows = await s.RegisterAsync(ctx, asOf);
             // Người bảo trì không xem báo cáo: chỉ nhận diện tài sản, không có nguyên giá và giá trị còn lại.
-            return ctx.Permissions.Contains(Hak.Domain.Security.Permissions.ReportView) ? Results.Ok(rows) : Results.Ok(rows.Select(r => new { r.Id, r.Code, r.Name, r.Class, r.Status }));
+            return ctx.Permissions.Contains(Hak.Domain.Security.Permissions.ReportView) ? Results.Ok(rows) : Results.Ok(rows.Select(r => new { r.Id, r.Code, r.Name, r.Class, r.Kind, r.Status }));
         });
         api.MapGet("/book", async (HttpContext http, DateOnly asOf, AssetService s) => Results.Ok(await s.BookAsync(await http.SessionAsync(), asOf)));
         // Sổ theo mẫu Phụ lục III Thông tư 99: S21, S22, S23.
@@ -92,7 +96,40 @@ public static class AssetEndpoints
         api.MapPost("/repairs/{id:guid}/issue", async (HttpContext http, Guid id, RepairIssueRequest r, AssetRepairService s) => Results.Ok(await s.IssueMaterialsAsync(await http.SessionAsync(), id, r.WarehouseId, r.CounterAccountId, r.Date)));
         api.MapPost("/repairs/{id:guid}/test", async (HttpContext http, Guid id, RepairTestRequest r, AssetRepairService s) => Results.Ok(await s.RequestAcceptanceAsync(await http.SessionAsync(), id, r.ActualLaborCost, r.Note)));
         api.MapPost("/repairs/{id:guid}/accept", async (HttpContext http, Guid id, RepairAcceptRequest r, AssetRepairService s) => Results.Ok(await s.AcceptAsync(await http.SessionAsync(), id, r.Passed, r.Note)));
-        api.MapPost("/repairs/{id:guid}/close", async (HttpContext http, Guid id, AssetRepairService s) => Results.Ok(await s.CloseAsync(await http.SessionAsync(), id)));
+        api.MapPost("/repairs/{id:guid}/close", async (HttpContext http, Guid id, [Microsoft.AspNetCore.Mvc.FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] RepairCloseRequest? r, AssetRepairService s) =>
+            Results.Ok(await s.CloseAsync(await http.SessionAsync(), id, r?.Nature ?? Hak.Domain.Assets.RepairNature.Expense)));
+        api.MapGet("/repairs/{id:guid}/cost-candidates", async (HttpContext http, Guid id, DateOnly from, DateOnly to, AssetRepairService s) => Results.Ok(await s.CostCandidatesAsync(await http.SessionAsync(), id, from, to)));
+        api.MapPut("/repairs/{id:guid}/cost-sources", async (HttpContext http, Guid id, long rowVersion, IReadOnlyList<AssetCostSourceInput> r, AssetRepairService s) => { await s.SetCostSourcesAsync(await http.SessionAsync(), id, r, rowVersion); return Results.NoContent(); });
+        api.MapGet("/{id:guid}/repair-warnings", async (HttpContext http, Guid id, DateOnly date, AssetRepairService s) => Results.Ok(await s.WarningsAsync(await http.SessionAsync(), id, date)));
+
+        // Nâng cấp tăng nguyên giá, tạm dừng.
+        api.MapGet("/improvements", async (HttpContext http, Guid? assetId, AssetImprovementService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), assetId)));
+        api.MapPost("/{id:guid}/improvements/preview", async (HttpContext http, Guid id, AssetImprovementRequest r, AssetImprovementService s) => Results.Ok(await s.PreviewAsync(await http.SessionAsync(), id, r.Input)));
+        api.MapPost("/{id:guid}/improvements", async (HttpContext http, Guid id, AssetImprovementRequest r, AssetImprovementService s) => { var x = await s.CreateAsync(await http.SessionAsync(), id, r.Input, Seen.Require(r.Fingerprint)); return Results.Ok(new { x.Id }); });
+        api.MapPost("/improvements/{id:guid}/void", async (HttpContext http, Guid id, ReasonRequest r, AssetImprovementService s) => { await s.VoidAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
+        api.MapPost("/{id:guid}/suspensions", async (HttpContext http, Guid id, SuspensionInput r, AssetService s) => { var x = await s.SuspendAsync(await http.SessionAsync(), id, r); return Results.Ok(new { x.Id }); });
+        api.MapPost("/suspensions/{id:guid}/resume", async (HttpContext http, Guid id, AssetResumeRequest r, AssetService s) => { await s.ResumeAsync(await http.SessionAsync(), id, r.Date); return Results.NoContent(); });
+        api.MapPost("/suspensions/{id:guid}/cancel", async (HttpContext http, Guid id, ReasonRequest r, AssetService s) => { await s.CancelSuspensionAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
+
+        // Bảo hiểm, bồi thường, kiểm định và hồ sơ chăm sóc tài sản.
+        api.MapGet("/care", async (HttpContext http, Guid? assetId, int? days, AssetComplianceService s) => Results.Ok(await s.CareAsync(await http.SessionAsync(), assetId, days ?? AssetComplianceService.DefaultAlertDays)));
+        api.MapGet("/due", async (HttpContext http, int? days, AssetComplianceService s) => Results.Ok(await s.AlertsAsync(await http.SessionAsync(), days ?? AssetComplianceService.DefaultAlertDays)));
+        api.MapGet("/insurance", async (HttpContext http, Guid? assetId, int? days, AssetComplianceService s) => Results.Ok(await s.PoliciesAsync(await http.SessionAsync(), assetId, days ?? AssetComplianceService.DefaultAlertDays)));
+        api.MapPost("/insurance", async (HttpContext http, InsurancePolicyInput r, AssetComplianceService s) => { var x = await s.SavePolicyAsync(await http.SessionAsync(), null, r); return Results.Ok(new { x.Id }); });
+        api.MapPut("/insurance/{id:guid}", async (HttpContext http, Guid id, long rowVersion, InsurancePolicyInput r, AssetComplianceService s) => { await s.SavePolicyAsync(await http.SessionAsync(), id, r, rowVersion); return Results.NoContent(); });
+        api.MapPost("/insurance/{id:guid}/cancel", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, AssetComplianceService s) => { await s.CancelPolicyAsync(await http.SessionAsync(), id, r.Reason, rowVersion); return Results.NoContent(); });
+        api.MapGet("/claims", async (HttpContext http, Guid? repairId, AssetComplianceService s) => Results.Ok(await s.ClaimsAsync(await http.SessionAsync(), repairId)));
+        api.MapGet("/repairs/{id:guid}/claim-receipts", async (HttpContext http, Guid id, AssetComplianceService s) => Results.Ok(await s.ReceiptOptionsAsync(await http.SessionAsync(), id)));
+        api.MapPost("/repairs/{id:guid}/claims", async (HttpContext http, Guid id, InsuranceClaimInput r, AssetComplianceService s) => { var x = await s.SaveClaimAsync(await http.SessionAsync(), id, null, r); return Results.Ok(new { x.Id }); });
+        api.MapPut("/repairs/{id:guid}/claims/{claimId:guid}", async (HttpContext http, Guid id, Guid claimId, long rowVersion, InsuranceClaimInput r, AssetComplianceService s) => { await s.SaveClaimAsync(await http.SessionAsync(), id, claimId, r, rowVersion); return Results.NoContent(); });
+        api.MapGet("/inspections", async (HttpContext http, Guid? assetId, int? days, AssetComplianceService s) => Results.Ok(await s.InspectionsAsync(await http.SessionAsync(), assetId, days ?? AssetComplianceService.DefaultAlertDays)));
+        api.MapPost("/inspections", async (HttpContext http, InspectionInput r, AssetComplianceService s) => { var x = await s.SaveInspectionAsync(await http.SessionAsync(), null, r); return Results.Ok(new { x.Id }); });
+        api.MapPut("/inspections/{id:guid}", async (HttpContext http, Guid id, long rowVersion, InspectionInput r, AssetComplianceService s) => { await s.SaveInspectionAsync(await http.SessionAsync(), id, r, rowVersion); return Results.NoContent(); });
+        api.MapPost("/inspections/{id:guid}/cancel", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, AssetComplianceService s) => { await s.CancelInspectionAsync(await http.SessionAsync(), id, r.Reason, rowVersion); return Results.NoContent(); });
+
+        // Khấu hao theo mức được trừ khi tính thuế TNDN.
+        api.MapGet("/tax-depreciation", async (HttpContext http, DateOnly from, DateOnly to, AssetTaxService s) => Results.Ok(await s.ReportAsync(await http.SessionAsync(), from, to)));
+        api.MapPost("/tax-depreciation/adjustment", async (HttpContext http, TaxDepreciationRequest r, AssetTaxService s) => Results.Ok(new { id = await s.SendToFinalizationAsync(await http.SessionAsync(), r.FiscalYearId, r.LegalBasis, Seen.Require(r.Fingerprint)) }));
         api.MapPost("/repairs/{id:guid}/cancel", async (HttpContext http, Guid id, ReasonRequest r, AssetRepairService s) => Results.Ok(await s.CancelAsync(await http.SessionAsync(), id, r.Reason)));
         api.MapGet("/maintenance/schedules", async (HttpContext http, DateOnly today, AssetRepairService s) => Results.Ok(await s.SchedulesAsync(await http.SessionAsync(), today)));
         api.MapPost("/maintenance/schedules", async (HttpContext http, PreventiveScheduleRequest r, AssetRepairService s) => Results.Ok(await s.SaveScheduleAsync(await http.SessionAsync(), r.Id, r.AssetId, r.TaskName, r.FrequencyDays, r.NextDueDate, r.IsActive)));
