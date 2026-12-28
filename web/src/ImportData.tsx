@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, type Account } from './api'
 import { askConfirm } from './ask'
-import { AccountSelect, ErrorBox } from './common'
+import { AccountSelect, ErrorBox, ExportButton } from './common'
 import { useAction } from './hooks'
 import { useFresh } from './fresh'
 import { formatDate, formatMoney, today } from './money'
@@ -155,27 +155,65 @@ const KINDS: Record<string, Kind> = {
   },
 }
 
-/** Bulk submit / approve-and-post of imported vouchers (each voucher keeps its own maker-checker checks). */
-function ImportedVoucherActions() {
-  const [info, setInfo] = useState('')
+interface Batch { id: string; createdAt: string; createdBy: string; fileName?: string | null; sheetName?: string | null; voucherCount: number; from?: string | null; to?: string | null; total: string; statuses: Record<string, number> }
+interface ScopePreview { action: string; count: number; from?: string | null; to?: string | null; total: string; statuses: Record<string, number>; vouchers: { id: string; number: string; postingDate: string; amount: string; status: string }[]; fingerprint: string }
+interface PostItem { number: string; postingDate: string; amount: string; outcome: string; message?: string | null }
+const STATUS_VI: Record<string, string> = { Draft: 'Nháp', Submitted: 'Chờ duyệt', Approved: 'Đã duyệt, chưa ghi sổ', Posted: 'Đã ghi sổ', Rejected: 'Bị trả lại', Cancelled: 'Đã hủy', Reversed: 'Đã đảo' }
+const OUTCOME_VI: Record<string, string> = { submitted: 'Đã gửi duyệt', posted: 'Đã ghi sổ', approved_not_posted: 'Đã duyệt, ghi sổ lỗi (chạy lại sẽ chỉ ghi sổ)', approve_failed: 'Duyệt lỗi, chưa đổi trạng thái', submit_failed: 'Gửi duyệt lỗi', changed: 'Đã khác lúc xem trước, bỏ qua' }
+const statusText = (s: Record<string, number>) => Object.entries(s).map(([k, n]) => `${STATUS_VI[k] ?? k} ${n}`).join(', ') || 'không còn chứng từ'
+
+/** Gửi duyệt, duyệt và ghi sổ hàng loạt theo lô nhập: mặc định lô vừa chọn, toàn công ty phải chọn rõ; xem trước phạm vi rồi mới chạy, máy chủ kiểm lại đúng phạm vi đã xem. */
+function ImportedVoucherActions({ latest }: { latest?: string | null }) {
+  const [batches, setBatches] = useState<Batch[]>([])
+  const [batch, setBatch] = useState('')
+  const [all, setAll] = useState(false)
+  const [preview, setPreview] = useState<ScopePreview | null>(null)
+  const [items, setItems] = useState<{ label: string; list: PostItem[] } | null>(null)
   const { busy, error, run } = useAction()
-  const act = (path: string, label: string) => run(async () => {
-    const r = await post<{ done: number; failures: string[] }>(path)
-    setInfo(`${label}: ${r.done} chứng từ.${r.failures.length ? ` Lỗi ${r.failures.length}: ${r.failures.slice(0, 10).join(' | ')}` : ''}`)
+  const load = useCallback(() => run(async () => { const list = await get<Batch[]>('/import/vouchers/batches'); setBatches(list); setBatch(b => (latest && list.some(x => x.id === latest) ? latest : b || list[0]?.id || '')) }), [run, latest])
+  useEffect(() => { load() }, [load])
+  const scope = { batchId: all ? null : batch || null, all }
+  const look = (action: 'submit' | 'approve-post') => run(async () => { setItems(null); setPreview(await post<ScopePreview>(`/import/vouchers/preview?action=${action === 'submit' ? 'submit' : 'approve'}`, scope)) })
+  const act = () => preview && run(async () => {
+    const path = preview.action === 'Submit' ? '/import/vouchers/submit' : '/import/vouchers/approve-post'
+    const r = await post<{ done: number; failures: string[]; items?: PostItem[] }>(path, { ...scope, fingerprint: preview.fingerprint })
+    setItems({ label: preview.action === 'Submit' ? 'Gửi duyệt' : 'Duyệt và ghi sổ', list: r.items ?? [] }); setPreview(null); load()
   })
+  const chosen = batches.find(b => b.id === batch)
+  const bad = items?.list.filter(i => i.outcome !== 'posted' && i.outcome !== 'submitted') ?? []
   return <section className="panel">
+    <h3>Gửi duyệt, duyệt và ghi sổ chứng từ đã nhập</h3>
     <ErrorBox error={error} />
-    {info && <div className={info.includes('Lỗi') ? 'msg error' : 'msg ok'}>{info}</div>}
-    <div className="toolbar">
-      <button disabled={busy} onClick={() => act('/import/vouchers/submit', 'Đã gửi duyệt')}>Gửi duyệt tất cả chứng từ đã nhập (người lập)</button>
-      <button className="primary" disabled={busy} onClick={() => act('/import/vouchers/approve-post', 'Đã duyệt và ghi sổ')}>Duyệt và ghi sổ tất cả (người duyệt)</button>
+    <div className="form-row">
+      <label>Lô nhập <select aria-label="Lô nhập" value={batch} disabled={all} onChange={e => { setBatch(e.target.value); setPreview(null) }}>
+        {batches.length === 0 && <option value="">Chưa có lô nhập nào</option>}
+        {batches.map(b => <option key={b.id} value={b.id}>{new Date(b.createdAt).toLocaleString('vi-VN')} · {b.createdBy} · {b.fileName ?? 'không rõ tệp'}{b.sheetName ? ` (${b.sheetName})` : ''} · {b.voucherCount} chứng từ</option>)}</select></label>
+      <label><input type="checkbox" checked={all} onChange={e => { setAll(e.target.checked); setPreview(null) }} /> Toàn bộ chứng từ nhập của công ty (mọi lô)</label>
     </div>
-    <p className="muted">Ghi sổ theo thứ tự ngày; chứng từ lỗi (kỳ đã khóa, số dư âm bị chặn…) được liệt kê, các chứng từ khác vẫn tiếp tục.</p>
+    {chosen && !all && <p className="muted">Lô này: {chosen.from ? `ngày ${formatDate(chosen.from)} đến ${formatDate(chosen.to!)}` : ''} · tổng {formatMoney(chosen.total)} · {statusText(chosen.statuses)}.</p>}
+    <div className="toolbar">
+      <button disabled={busy || (!batch && !all)} onClick={() => look('submit')}>Xem trước gửi duyệt (người lập)</button>
+      <button disabled={busy || (!batch && !all)} onClick={() => look('approve-post')}>Xem trước duyệt và ghi sổ (người duyệt)</button>
+    </div>
+    {preview && <div className="msg" role="status">
+      <b>{preview.action === 'Submit' ? 'Gửi duyệt' : 'Duyệt và ghi sổ'} {preview.count} chứng từ</b> {all ? 'của toàn công ty' : 'của lô đã chọn'}
+      {preview.count > 0 && <>: ngày {formatDate(preview.from!)} đến {formatDate(preview.to!)}, tổng {formatMoney(preview.total)}, {statusText(preview.statuses)}.</>}
+      {preview.statuses.Approved ? <p>{preview.statuses.Approved} chứng từ đã duyệt từ lần trước mà chưa ghi sổ: lần này chỉ ghi sổ, không duyệt lại.</p> : null}
+      <div className="toolbar"><button className="primary" disabled={busy || preview.count === 0} onClick={act}>{preview.action === 'Submit' ? `Gửi duyệt ${preview.count} chứng từ` : `Duyệt và ghi sổ ${preview.count} chứng từ`}</button><button onClick={() => setPreview(null)}>Bỏ</button></div>
+    </div>}
+    {items && <>
+      <div className={bad.length ? 'msg error' : 'msg ok'} role="status">{items.label}: {items.list.length - bad.length} chứng từ xong{bad.length ? `, ${bad.length} chứng từ chưa xong (danh sách bên dưới; sửa rồi xem trước và chạy lại, phần đã xong không bị làm lại)` : ''}.</div>
+      {items.list.length > 0 && <><div className="scroll" style={{ maxHeight: 320 }}><table className="grid" aria-label="Kết quả từng chứng từ"><thead><tr><th>Số</th><th>Ngày</th><th className="num">Số tiền</th><th>Kết quả</th><th>Lý do</th></tr></thead>
+        <tbody>{[...bad, ...items.list.filter(i => !bad.includes(i))].map(i => <tr key={i.number}><td>{i.number}</td><td>{formatDate(i.postingDate)}</td><td className="num">{formatMoney(i.amount)}</td><td>{OUTCOME_VI[i.outcome] ?? i.outcome}</td><td>{i.message ?? ''}</td></tr>)}</tbody></table></div>
+        <ExportButton fileName="ket-qua-chung-tu-nhap" sheet="Kết quả" title={`${items.label} chứng từ nhập`} columns={[{ header: 'Số' }, { header: 'Ngày' }, { header: 'Số tiền', numeric: true }, { header: 'Kết quả' }, { header: 'Lý do' }]}
+          rows={items.list.map(i => [i.number, formatDate(i.postingDate), i.amount, OUTCOME_VI[i.outcome] ?? i.outcome, i.message ?? ''])} /></>}
+    </>}
+    <p className="muted">Ghi sổ theo thứ tự ngày, mỗi chứng từ riêng một lần ghi; chứng từ lỗi (kỳ đã khóa, số dư âm bị chặn…) được liệt kê đủ, các chứng từ khác vẫn tiếp tục.</p>
   </section>
 }
 
 interface Issue { line: number; field: string; message: string }
-interface Result { committed: boolean; valid: number; skipped: number; issues: Issue[]; notes: string[]; voucherNumber?: string | null; totalDebit?: string; totalCredit?: string; documents?: string[] | null; suspects?: string[] | null }
+interface Result { batchId?: string | null; committed: boolean; valid: number; skipped: number; issues: Issue[]; notes: string[]; voucherNumber?: string | null; totalDebit?: string; totalCredit?: string; documents?: string[] | null; suspects?: string[] | null }
 
 interface OpeningVoucher { number: string; postingDate: string; description: string; debits: { accountCode: string; amount: string; remaining: string }[] }
 
@@ -213,6 +251,7 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
   const payload = !mapped ? null : kind === 'opening' ? { date, description: description || null, rows: mapped.rows }
     : kind === 'stock' ? { date, counterAccountCode: counter, description: description || null, rows: mapped.rows }
     : kind === 'assets' ? { openingVoucherNumber: opb, rows: mapped.rows }
+    : kind === 'vouchers' ? { rows: mapped.rows, fileName: fileName || null, sheetName: source?.kind === 'xlsx' ? source.book.sheets[sheetNo]?.name ?? null : null }
     : { rows: mapped.rows }
   // Kết quả kiểm tra gắn với toàn bộ nội dung sẽ gửi (loại, tệp, trang, cột đã chọn, ngày, tài khoản, diễn giải, số OPB): đổi bất kỳ phần nào thì phải kiểm tra lại.
   const checkKey = JSON.stringify([kind, source?.id, sheetNo, picks, date, description, counter, opb])
@@ -326,7 +365,7 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
           <thead><tr><th>Dòng</th><th>Cột</th><th>Lỗi</th></tr></thead>
           <tbody>{result.issues.map((i, n) => <tr key={n}><td>{i.line || '—'}</td><td>{i.field}</td><td>{i.message}</td></tr>)}</tbody></table></div>}
       </section>}
-      {kind === 'vouchers' && <ImportedVoucherActions />}
+      {kind === 'vouchers' && <ImportedVoucherActions latest={result?.committed ? result.batchId : null} />}
     </>
   )
 }

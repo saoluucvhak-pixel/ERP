@@ -43,6 +43,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Account> Accounts => Set<Account>();
     public DbSet<BusinessPartner> BusinessPartners => Set<BusinessPartner>();
     public DbSet<Voucher> Vouchers => Set<Voucher>();
+    public DbSet<VoucherImportBatch> VoucherImportBatches => Set<VoucherImportBatch>();
+    public DbSet<VoucherImportBatchLink> VoucherImportBatchLinks => Set<VoucherImportBatchLink>();
     public DbSet<VoucherLine> VoucherLines => Set<VoucherLine>();
     public DbSet<VoucherHistory> VoucherHistory => Set<VoucherHistory>();
     public DbSet<VoucherNumberSequence> VoucherNumberSequences => Set<VoucherNumberSequence>();
@@ -1539,6 +1541,20 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         });
 
         ManagementModel.Configure(b);
+        b.Entity<VoucherImportBatch>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.CreatedAt });
+            e.Property(x => x.Kind).HasMaxLength(30); e.Property(x => x.FileName).HasMaxLength(260); e.Property(x => x.SheetName).HasMaxLength(100);
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<VoucherImportBatchLink>(e =>
+        {
+            e.HasKey(x => new { x.BatchId, x.VoucherId });
+            e.HasIndex(x => x.VoucherId).IsUnique();
+            e.HasIndex(x => new { x.CompanyId, x.BatchId });
+            e.HasOne<VoucherImportBatch>().WithMany().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Voucher>().WithMany().HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Restrict);
+        });
         if (Database.IsSqlite()) ApplySqliteMoneyStorage(b);
         else ApplyExactDecimalPrecision(b);
         ApplySnakeCaseNames(b);
