@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Hồi quy toàn bộ: đợt 8 — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — bản ghép main (đợt 4, 5) với đợt 6 (PR 189) và đợt 7 (PR 190): build đạt, domain 237/237, tích hợp SQLite 1154/1154 và PostgreSQL 16 1154/1154, web 490/490, lint và build web đạt; e2e đạt trên CI của từng PR.
+
+Chi tiết: `docs/audit/2026-12-28-regression-8.md`.
+
 ## Tìm kiếm: đợt 4, tìm nhanh toàn hệ thống — 28/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — Ctrl+K tìm cả chứng từ, hóa đơn, đối tượng, vật tư, tài khoản theo quyền xem hiện có (không tìm dữ liệu lương), mở thẳng đúng hồ sơ; số hiệu tài khoản có từ khóa và chỉ khớp từ đầu (lỗi 12); tô đậm chữ khớp; nhóm hay dùng; gợi ý khi gõ sai. Không migration, không quyền mới.
