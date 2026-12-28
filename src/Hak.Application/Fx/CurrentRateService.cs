@@ -10,7 +10,8 @@ namespace Hak.Application.Fx;
 public sealed record CurrentRate(string Currency, decimal ReceivableRate, decimal PayableRate, DateOnly? Date, string Source);
 
 /// <summary>
-/// Tỷ giá hiện hành để dự báo (không dùng để ghi sổ). Phần mềm không có bảng tỷ giá và không lấy tỷ giá từ mạng, nên dùng tỷ giá có ngày mới nhất trong hai nguồn:
+/// Tỷ giá hiện hành để dự báo (không dùng để ghi sổ). Ưu tiên bảng tỷ giá (chị duyệt 28/12/2026): phải thu lấy tỷ giá mua, phải trả lấy tỷ giá bán của ngân hàng mặc định,
+/// ngày công bố gần nhất không sau ngày dự báo; chỉ dùng khi có cả hai. Bảng chưa có thì dùng tỷ giá có ngày mới nhất trong hai nguồn:
 /// lần đánh giá lại còn hiệu lực và hóa đơn ngoại tệ đã ghi sổ. Không lấy tỷ giá trên dòng thu, chi vì đó có thể là tỷ giá ghi sổ hoặc bình quân. Cùng ngày thì ưu tiên đánh giá lại.
 /// </summary>
 public static class CurrentRates
@@ -27,6 +28,14 @@ public static class CurrentRates
             .Select(i => new { Currency = i.Currency!, Rate = i.ExchangeRate!.Value, i.PostingDate, i.Number }).ToListAsync();
         foreach (var i in invoices.GroupBy(i => i.Currency).Select(g => g.OrderByDescending(i => i.PostingDate).ThenByDescending(i => i.Number, StringComparer.Ordinal).First()))
             Offer(new(i.Currency, i.Rate, i.Rate, i.PostingDate, $"hóa đơn {i.Number}"));
+        var bank = await db.Companies.AsNoTracking().Where(c => c.Id == companyId).Select(c => c.FxQuoteBank).FirstAsync();
+        var quotes = await db.FxQuotes.AsNoTracking().Where(x => x.CompanyId == companyId && x.Date <= asOf && (x.Kind == FxQuoteKind.Buy || x.Kind == FxQuoteKind.Sell)).ToListAsync();
+        foreach (var cur in quotes.Select(q => q.Currency).Distinct())
+            if (FxQuoteService.Pick(quotes, cur, FxQuoteKind.Buy, asOf, bank, out _) is { } buy && FxQuoteService.Pick(quotes, cur, FxQuoteKind.Sell, asOf, bank, out _) is { } sell)
+            {
+                var date = buy.Date < sell.Date ? buy.Date : sell.Date;
+                result[cur] = new(cur, buy.Rate, sell.Rate, date, buy.Source == sell.Source ? $"bảng tỷ giá {buy.Source}" : $"bảng tỷ giá {buy.Source}, {sell.Source}");
+            }
         return result;
     }
 }
