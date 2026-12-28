@@ -27,7 +27,8 @@ public sealed class VoucherTotalsInterceptor : SaveChangesInterceptor
             var touched = Touched(ctx);
             if (touched.Count > 0)
             {
-                var stored = await Stored(ctx, touched).ToListAsync(cancellationToken);
+                var existing = Existing(ctx, touched);
+                var stored = existing.Count == 0 ? [] : await Stored(ctx, existing).ToListAsync(cancellationToken);
                 await LoadMissingAsync(ctx, touched, cancellationToken);
                 Write(ctx, touched, stored);
             }
@@ -39,8 +40,8 @@ public sealed class VoucherTotalsInterceptor : SaveChangesInterceptor
     {
         var touched = Touched(ctx);
         if (touched.Count == 0) return;
-        var stored = read(touched);
-        foreach (var id in touched.Where(id => Tracked(ctx, id) is null)) ctx.Set<Voucher>().Find(id);
+        var stored = read(Existing(ctx, touched));
+        foreach (var id in Untracked(ctx, touched)) ctx.Set<Voucher>().Find(id);
         Write(ctx, touched, stored);
     }
 
@@ -64,16 +65,28 @@ public sealed class VoucherTotalsInterceptor : SaveChangesInterceptor
         return ids;
     }
 
+    /// <summary>Chứng từ đã có trong CSDL (chứng từ mới thêm thì chưa có dòng nào trong CSDL, khỏi đọc).</summary>
+    private static HashSet<Guid> Existing(DbContext ctx, HashSet<Guid> ids)
+    {
+        var added = ctx.ChangeTracker.Entries<Voucher>().Where(e => e.State == EntityState.Added).Select(e => e.Entity.Id).ToHashSet();
+        return ids.Where(id => !added.Contains(id)).ToHashSet();
+    }
+
     private static bool Changed(EntityEntry e, string property) => e.Property(property) is { IsModified: true } p && !Equals(p.OriginalValue, p.CurrentValue);
 
     private static IQueryable<StoredLine> Stored(DbContext ctx, HashSet<Guid> ids) =>
         ctx.Set<VoucherLine>().AsNoTracking().Where(l => ids.Contains(l.VoucherId)).Select(l => new StoredLine(l.Id, l.VoucherId, l.Side, l.Amount));
 
-    private static EntityEntry<Voucher>? Tracked(DbContext ctx, Guid id) => ctx.ChangeTracker.Entries<Voucher>().FirstOrDefault(e => e.Entity.Id == id);
+    /// <summary>Chứng từ có dòng thay đổi mà chính chứng từ chưa nạp: nạp để ghi được cột tổng.</summary>
+    private static List<Guid> Untracked(DbContext ctx, HashSet<Guid> ids)
+    {
+        var tracked = ctx.ChangeTracker.Entries<Voucher>().Select(e => e.Entity.Id).ToHashSet();
+        return ids.Where(id => !tracked.Contains(id)).ToList();
+    }
 
     private static async Task LoadMissingAsync(DbContext ctx, HashSet<Guid> ids, CancellationToken ct)
     {
-        foreach (var id in ids.Where(id => Tracked(ctx, id) is null).ToList()) await ctx.Set<Voucher>().FindAsync([id], ct);
+        foreach (var id in Untracked(ctx, ids)) await ctx.Set<Voucher>().FindAsync([id], ct);
     }
 
     /// <summary>Tổng = dòng đang theo dõi (trừ dòng đã xóa) + dòng trong CSDL chưa nạp. Chỉ gán khi khác để không chạm chứng từ không đổi.</summary>
@@ -81,11 +94,14 @@ public sealed class VoucherTotalsInterceptor : SaveChangesInterceptor
     {
         var lines = ctx.ChangeTracker.Entries<VoucherLine>().ToList();
         var seen = lines.Select(e => e.Entity.Id).ToHashSet();
-        foreach (var id in ids)
+        var tracked = lines.Where(e => e.State is not (EntityState.Deleted or EntityState.Detached) && e.Entity.Side == Side.Debit)
+            .GroupBy(e => e.Entity.VoucherId).ToDictionary(g => g.Key, g => g.Sum(e => e.Entity.Amount));
+        var fromDb = stored.Where(l => !seen.Contains(l.Id) && l.Side == Side.Debit).GroupBy(l => l.VoucherId).ToDictionary(g => g.Key, g => g.Sum(l => l.Amount));
+        var vouchers = ctx.ChangeTracker.Entries<Voucher>().Where(e => ids.Contains(e.Entity.Id) && e.State != EntityState.Deleted).ToList();
+        foreach (var voucher in vouchers)
         {
-            if (Tracked(ctx, id) is not { } voucher || voucher.State == EntityState.Deleted) continue;
-            var total = lines.Where(e => e.State is not (EntityState.Deleted or EntityState.Detached) && e.Entity.VoucherId == id && e.Entity.Side == Side.Debit).Sum(e => e.Entity.Amount)
-                + stored.Where(l => l.VoucherId == id && !seen.Contains(l.Id) && l.Side == Side.Debit).Sum(l => l.Amount);
+            var id = voucher.Entity.Id;
+            var total = tracked.GetValueOrDefault(id) + fromDb.GetValueOrDefault(id);
             if (voucher.Entity.TotalDebitStored != total) voucher.Entity.TotalDebitStored = total;
         }
     }
