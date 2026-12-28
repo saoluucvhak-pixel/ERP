@@ -86,7 +86,8 @@ public sealed class PrintDataService(HakDbContext db, PrintTemplateService templ
         var approved = p.ApprovedBy is not null;
         var (facts, frozen) = await FactsAsync(ctx, PrintDocumentTypes.Payment, p.Id, p.RequestedDate, new PrintKeys([p.PartnerId], [p.BankAccountId], PayerAccount: p.BankAccountId));
         return await BuildAsync(ctx, PrintDocumentTypes.Payment, p.Id, facts, frozen, approved, PrintCatalog.Payment, p.RequestedDate,
-            new PrintMoney(false, p.Amount, null, null, null, null), null, null, false);
+            p.Currency is { } code ? new PrintMoney(false, 0, code, await db.Currencies.Where(c => c.Code == code).Select(c => c.Name).FirstOrDefaultAsync() ?? code, p.Amount, null)
+                : new PrintMoney(false, p.Amount, null, null, null, null), null, null, false);
     }
 
     /// <summary>Đầu trang và cách trình bày của các bảng số liệu, danh sách: pháp nhân hiện nay, mẫu đang áp dụng.</summary>

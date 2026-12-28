@@ -9,7 +9,7 @@ using Hak.Domain.Vouchers;
 namespace Hak.Integration.Tests;
 
 /// <summary>Số tài khoản ngân hàng (đối tượng, công ty) và vốn góp, cổ tức.</summary>
-public class EquityTests
+public partial class EquityTests
 {
     private static async Task<string> CodeOf(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
 
@@ -98,12 +98,14 @@ public class EquityTests
         // Duyệt: người lập không tự duyệt; chưa duyệt thì chưa ghi nhận.
         Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => eq.DeclareAsync(h.Preparer, d.Id, new(2026, 6, 30))));
         await eq.DecideDividendAsync(h.Approver, d.Id, true, null);
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => eq.DeclareAsync(h.Preparer, d.Id, new(2026, 6, 30))));   // chưa có lợi nhuận
+        await ProfitAsync(h, s, 150_000_000, new(2026, 6, 30));
         var decl = await eq.DeclareAsync(h.Preparer, d.Id, new(2026, 6, 30));
         Assert.Equal(ErrorCodes.DuplicateSource, await CodeOf(() => eq.DeclareAsync(h.Preparer, d.Id, new(2026, 6, 30))));
         // Chi cổ tức chỉ sau khi chứng từ ghi nhận đã ghi sổ.
         Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => eq.CreatePaymentAsync(h.Preparer, d.Id, sa.Id, h.Acc["CASH"], new(2026, 7, 1))));
         await PostAsync(h, s, decl.Id);
-        Assert.Equal(100_000_001m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["LNST"], new(2026, 6, 30)));
+        Assert.Equal(-49_999_999m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["LNST"], new(2026, 6, 30)));
         // Khi công bố, toàn bộ cổ tức là khoản phải trả; thuế TNCN chỉ khấu trừ khi chi.
         Assert.Equal(0m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["PIT"], new(2026, 6, 30)));
         Assert.Equal(-100_000_001m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["CT"], new(2026, 6, 30)));

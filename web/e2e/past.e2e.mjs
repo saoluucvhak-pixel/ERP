@@ -59,7 +59,10 @@ test('Kiểm kê kho: thấy phiếu của các lần kiểm kê trước, khôn
   const wh = await warehouse('K-AVG')
   const itemId = (await call('GET', '/items', null, ctx.preparerToken, ctx.company)).find(i => !i.isService && !i.tracksDryness).id
   const normal = await stockIn(itemId, '5', '500000')
-  const [count] = await post('/stock-documents/count-adjustment', { warehouseId: wh, countDate: isoToday(), surplus: [{ itemId, quantity: '1', amount: '100000', counterAccountId: ctx.A('EXP') }], shortage: [] })
+  const book = (await call('GET', `/stock/quantities?asOf=${isoToday()}&warehouseId=${wh}`, null, ctx.preparerToken, ctx.company)).find(q => q.itemId === itemId).closingQty
+  const sheet = await post('/inventory-counts', { warehouseId: wh, countDate: isoToday(), members: [{ name: 'Nguyễn Văn A' }, { name: 'Trần Thị B' }], lines: [{ itemId, countedQuantity: String(Number(book) + 1), damagedQuantity: '0', surplusValue: '100000' }] })
+  const frozen = await call('POST', `/inventory-counts/${sheet.id}/confirm?rowVersion=${sheet.rowVersion}`, {}, await ctx.login('ktt'), ctx.company)
+  const [count] = await post(`/inventory-counts/${sheet.id}/adjust?rowVersion=${frozen.rowVersion}`, { surplusAccountId: ctx.A('EXP') })
   const page = await open('ketoan'); await goScreen(page, 'stock'); await page.locator('.toolbar button', { hasText: /^Kiểm kê$/ }).click()
   const past = table(page, 'Phiếu kiểm kê đã lập')
   await past.locator('tbody tr', { hasText: count.number }).click()

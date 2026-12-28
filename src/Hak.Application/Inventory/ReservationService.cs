@@ -24,7 +24,7 @@ public sealed record StockAvailability(Guid ItemId, string ItemCode, Guid? Wareh
 /// <summary>
 /// Giữ hàng theo kho cho đơn bán đã xác nhận (Đợt 2). Giữ hàng không tạo journal và không trừ tồn thực; thiếu tồn thì giữ phần có thể giữ và để phần chờ
 /// (chị xác nhận 21/10/2026). Xác nhận đơn tự giữ; giải phóng thủ công hoặc khi đóng / hủy đơn; xuất kho theo đơn trừ dần phần giữ.
-/// Chưa chặn xuất kho không gắn đơn lấy phần hàng đang giữ — khoảng trống đã ghi nhận ở docs/10.
+/// Phiếu khác không xuất, chuyển được phần đang giữ (<see cref="EnsureFreeAsync"/>).
 /// </summary>
 public sealed class ReservationService(HakDbContext db, AuditService audit, IClock clock)
 {
@@ -47,9 +47,9 @@ public sealed class ReservationService(HakDbContext db, AuditService audit, IClo
         var itemIds = order.Lines.Select(l => l.ItemId).Distinct().ToList();
         var items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
         var warehouses = warehouseId is { } w
-            ? await db.Warehouses.AsNoTracking().Where(x => x.Id == w && x.CompanyId == ctx.CompanyId).Select(x => x.Id).ToListAsync()
-            : await db.Warehouses.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId).Select(x => x.Id).ToListAsync();
-        if (warehouseId is not null && warehouses.Count == 0) throw new DomainException(ErrorCodes.NotFound, "Kho không tồn tại.");
+            ? await db.Warehouses.AsNoTracking().Where(x => x.Id == w && x.CompanyId == ctx.CompanyId && x.IsActive).Select(x => x.Id).ToListAsync()
+            : await db.Warehouses.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && x.IsActive).Select(x => x.Id).ToListAsync();
+        if (warehouseId is not null && warehouses.Count == 0) throw new DomainException(ErrorCodes.NotFound, "Kho không tồn tại hoặc ngừng sử dụng.");
 
         var moves = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && itemIds.Contains(m.ItemId)).Select(m => new { m.ItemId, m.WarehouseId, m.Quantity }).ToListAsync();
         var held = (await db.StockReservations.Where(r => r.CompanyId == ctx.CompanyId && itemIds.Contains(r.ItemId) && r.Status == ReservationStatus.Active).ToListAsync());
@@ -133,6 +133,33 @@ public sealed class ReservationService(HakDbContext db, AuditService audit, IClo
         var warehouses = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == companyId).ToDictionaryAsync(w => w.Id, w => w.Code);
         throw new DomainException(ErrorCodes.OrderMismatch,
             $"{who}: dòng {orderLineNo} của đơn đang giữ {string.Join(", ", elsewhere.GroupBy(r => r.WarehouseId).Select(g => $"{g.Sum(r => r.Remaining).Vn()} ở kho {warehouses[g.Key]}"))}; kho {warehouses[warehouseId]} chỉ còn được xuất {free.Vn()}. Xuất từ kho đang giữ, hoặc nhả giữ ở kho đó trước.");
+    }
+
+    /// <summary>
+    /// Phiếu xuất, chuyển kho không được lấy hàng đang giữ cho đơn khác ở kho xuất: tồn thực trừ lượng của phiếu phải còn đủ cho phần đang giữ.
+    /// Phiếu theo đơn được dùng phần giữ của chính dòng đơn đó. Phiếu vượt cả tồn thực thì để bước tính giá báo thiếu tồn.
+    /// </summary>
+    internal static async Task EnsureFreeAsync(HakDbContext db, StockDocument doc, IReadOnlyDictionary<Guid, Item> items)
+    {
+        var itemIds = doc.Lines.Select(l => l.ItemId).Distinct().ToList();
+        var held = (await db.StockReservations.AsNoTracking().Where(r => r.CompanyId == doc.CompanyId && r.WarehouseId == doc.WarehouseId && itemIds.Contains(r.ItemId)
+            && r.Status == ReservationStatus.Active).ToListAsync()).Where(r => r.Remaining > 0).ToList();
+        foreach (var g in doc.Lines.GroupBy(l => l.ItemId))
+        {
+            var reserved = held.Where(r => r.ItemId == g.Key).GroupBy(r => (Order: r.OrderId, Line: r.OrderLineNo)).Select(r => (r.Key.Order, Left: r.Sum(x => x.Remaining)
+                - Math.Min(r.Sum(x => x.Remaining), g.Where(l => l.OrderId == r.Key.Order && l.OrderLineNo == r.Key.Line).Sum(l => l.Quantity)))).Where(r => r.Left > 0).ToList();
+            if (reserved.Count == 0) continue;
+            var onHand = (await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == doc.CompanyId && m.WarehouseId == doc.WarehouseId && m.ItemId == g.Key).Select(m => m.Quantity).ToListAsync()).Sum();
+            var (taken, kept) = (g.Sum(l => l.Quantity), reserved.Sum(r => r.Left));
+            if (taken > onHand || onHand - taken >= kept) continue;
+            var orderIds = reserved.Select(r => r.Order).Distinct().ToList();
+            var numbers = await db.TradeOrders.AsNoTracking().Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Number);
+            var warehouse = await db.Warehouses.AsNoTracking().Where(w => w.Id == doc.WarehouseId).Select(w => w.Code).FirstAsync();
+            throw new DomainException(ErrorCodes.StockReserved,
+                $"Phiếu {doc.Number} lấy {taken.Vn()} {items[g.Key].Unit} {items[g.Key].Code} nhưng kho {warehouse} chỉ còn {Math.Max(0, onHand - kept).Vn()} chưa giữ: tồn thực {onHand.Vn()}, đang giữ {kept.Vn()} cho đơn "
+                + $"{string.Join(", ", reserved.GroupBy(r => numbers[r.Order]).OrderBy(r => r.Key, StringComparer.Ordinal).Select(r => $"{r.Key} ({r.Sum(x => x.Left).Vn()})"))}. "
+                + "Giảm số lượng, chọn kho khác, hoặc mở đơn đó và nhả giữ hàng (có ghi lý do) rồi ghi sổ lại.");
+        }
     }
 
     /// <summary>Phiếu xuất theo đơn ghi sổ: trừ dần phần đang giữ của dòng đơn tại đúng kho xuất (cũ nhất trước); hết thì đóng là đã dùng.</summary>

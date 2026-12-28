@@ -6,7 +6,9 @@ import { AccountSelect, ErrorBox, ExportButton, Modal, ModalClose, PartnerSelect
 import { PrintedAt } from './printedat'
 import { useAction, useCatalog } from './hooks'
 import { PrintCompany, PrintJob } from './print'
-import { addMoney, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
+import { addMoney, formatDate, formatMoney, mulMoney, parseMoney, parseRate, today } from './money'
+import { CurrencySelect } from './CurrencySelect'
+import type { OpenItem } from './api'
 import { QtyInput } from './QtyInput'
 import { MoneyInput } from './MoneyInput'
 import { confirmLeave, useDraftGuard, useOpenGuard, useUnsavedGuard, useUnsavedWhenChanged } from './unsaved'
@@ -17,7 +19,8 @@ import { notPreparer } from './approval'
 import { intentTab } from './opentarget'
 
 interface Holder { id: string; partnerId: string; partnerCode: string; partnerName: string; isIndividual: boolean; isActive: boolean; committedCapital: string; contributed: string; remaining: string; ownershipPercent: string | null; pending?: string }
-interface Move { id: string; shareholderId: string; partnerCode: string; partnerName: string; kind: 'Contribution' | 'Withdrawal'; date: string; amount: string; voucherNumber: string | null; voucherPending: boolean; note: string | null }
+interface Move { id: string; shareholderId: string; partnerCode: string; partnerName: string; kind: 'Contribution' | 'Withdrawal'; date: string; amount: string; voucherNumber: string | null; voucherPending: boolean; note: string | null; currency: string | null; foreignAmount: string | null; exchangeRate: string | null; counterAccountCode: string | null; evidence: string | null }
+interface SourceVoucher { voucherId: string; number: string; postingDate: string; description: string; remaining: string }
 type DStatus = 'Draft' | 'Approved' | 'Declared' | 'Cancelled'
 interface Div { id: string; number: string; resolutionDate: string; description: string; totalAmount: string; pitRatePercent: string; status: DStatus; declarationVoucherNumber: string | null; declarationPending: boolean; pitTotal: string; netTotal: string }
 interface DLine { shareholderId: string; partnerCode: string; partnerName: string; isIndividual: boolean; capitalBasis: string; percent: string | null; gross: string; pitWithheld: string; net: string; paymentVoucherNumber: string | null; paymentPending: boolean; paid: boolean }
@@ -92,12 +95,16 @@ function Holders() {
   )
 }
 
+type Way = 'cash' | 'account' | 'voucher'
+
 function Moves() {
   const { accounts } = useCatalog()
   const [holders, setHolders] = useState<Holder[]>([])
   const [rows, setRows] = useState<Move[]>([])
   const [f, pf, cf] = useFilterState('equity-moves')
-  const [form, setForm] = useState({ holder: '', kind: 'Contribution', date: today(), amount: '', cash: '', note: '' })
+  const [form, setForm] = useState({ holder: '', kind: 'Contribution', date: today(), way: 'cash' as Way, amount: '', currency: '', rate: '', cash: '', counter: '', settle: '', source: '', evidence: '', note: '' })
+  const [sources, setSources] = useState<SourceVoucher[]>([])
+  const [debts, setDebts] = useState<OpenItem[]>([])
   const [info, setInfo] = useState('')
   const { busy, error, run, setError } = useAction()
   const [, markSaved] = useDraftGuard(form)
@@ -106,6 +113,16 @@ function Moves() {
     setRows(await get<Move[]>(`/equity/movements?from=${f.from}&to=${f.to}`))
   }), [run, f.from, f.to])
   useEffect(() => { load() }, [load])
+  useEffect(() => { if (form.way === 'voucher') void run(async () => setSources(await get<SourceVoucher[]>(`/equity/movements/sources?kind=${form.kind}`))) }, [run, form.way, form.kind, rows])
+  // Chuyển nợ thành vốn: tài khoản đối ứng theo dõi công nợ thì chọn đúng khoản đang mở của chủ sở hữu.
+  const counter = accounts.find(a => a.id === form.counter), partnerId = holders.find(h => h.id === form.holder)?.partnerId, owes = form.way === 'account' && !!counter?.openItemNature && counter.openItemNature !== 'None' && !!partnerId
+  useEffect(() => {
+    if (!owes) return
+    let live = true
+    void run(async () => { const list = await get<OpenItem[]>(`/settlement/open-items?accountId=${form.counter}&partnerId=${partnerId}&asOf=${form.date}`); if (live) setDebts(list.filter(d => !d.foreignCurrency && d.side === (form.kind === 'Contribution' ? 'Credit' : 'Debit'))) })
+    return () => { live = false }
+  }, [run, owes, form.counter, form.date, form.kind, partnerId])
+  const pickWay = (way: Way) => setForm(s => ({ ...s, way, currency: '', rate: '', cash: '', counter: '', settle: '', source: '' }))
   const shown = rows.filter(r => (!f.chip || (f.chip === 'in' ? r.kind === 'Contribution' : r.kind === 'Withdrawal')) && matchesQuery(`${r.partnerCode} ${r.partnerName} ${r.voucherNumber ?? ''} ${r.note ?? ''}`, r.amount, f.q))
   return (
     <>
@@ -114,23 +131,34 @@ function Moves() {
       <div className="panel form-row">
         <label>Chủ sở hữu<select value={form.holder} onChange={e => setForm({ ...form, holder: e.target.value })}><option value="">— chọn —</option>{holders.filter(h => h.isActive).map(h => <option key={h.id} value={h.id}>{h.partnerCode} – {h.partnerName}</option>)}</select></label>
         <label>Loại<select value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value })}><option value="Contribution">Góp vốn</option><option value="Withdrawal">Rút vốn</option></select></label>
-        <label>Ngày<input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} /></label>
-        <label>Số tiền<MoneyInput value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} /></label>
-        <label>Tài khoản tiền<AccountSelect accounts={accounts} value={form.cash} onChange={id => setForm({ ...form, cash: id })} filter={a => a.cashKind === 'Cash' || a.cashKind === 'Bank'} /></label>
+        <label>Hình thức<select value={form.way} onChange={e => pickWay(e.target.value as Way)}><option value="cash">Bằng tiền</option><option value="account">Tài sản, chuyển nợ thành vốn</option><option value="voucher">Theo chứng từ đã ghi sổ</option></select></label>
+        <label>Ngày<input type="date" value={form.date} disabled={form.way === 'voucher'} onChange={e => setForm({ ...form, date: e.target.value, settle: '' })} /></label>
+        {form.way === 'voucher' && <label>Chứng từ<select value={form.source} onChange={e => { const s = sources.find(x => x.voucherId === e.target.value); setForm({ ...form, source: e.target.value, date: s?.postingDate ?? form.date, amount: s ? formatMoney(s.remaining) : '' }) }}><option value="">— chọn —</option>{sources.map(s => <option key={s.voucherId} value={s.voucherId}>{s.number} · {formatDate(s.postingDate)} · {formatMoney(s.remaining)} · {s.description}</option>)}</select></label>}
+        {form.way === 'cash' && <label>Loại tiền<CurrencySelect value={form.currency} onChange={currency => setForm({ ...form, currency, rate: '' })} /></label>}
+        <label>{form.currency ? `Số ${form.currency}` : form.way === 'account' ? 'Giá trị ghi nhận' : 'Số tiền'}<MoneyInput value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} /></label>
+        {form.currency && <label>Tỷ giá ghi vốn<QtyInput className="num" size={10} value={form.rate} onChange={e => setForm({ ...form, rate: e.target.value })} /></label>}
+        {form.way === 'cash' && <label>Tài khoản tiền<AccountSelect accounts={accounts} value={form.cash} onChange={id => setForm({ ...form, cash: id })} filter={a => a.cashKind === 'Cash' || a.cashKind === 'Bank'} /></label>}
+        {form.way === 'account' && <label>Tài khoản đối ứng<AccountSelect accounts={accounts} value={form.counter} onChange={id => setForm({ ...form, counter: id, settle: '' })} filter={a => a.cashKind !== 'Cash' && a.cashKind !== 'Bank'} /></label>}
+        {owes && <label>Khoản công nợ<select value={form.settle} onChange={e => setForm({ ...form, settle: e.target.value })}><option value="">— chọn khoản đang mở —</option>{debts.map(d => <option key={d.journalLineId} value={d.journalLineId}>{d.voucherNumber} · {formatDate(d.postingDate)} · còn {formatMoney(d.open)}</option>)}</select></label>}
+        {form.way !== 'cash' && <label style={{ flex: 1, minWidth: 200 }}>Biên bản định giá, hợp đồng<input value={form.evidence} onChange={e => setForm({ ...form, evidence: e.target.value })} /></label>}
         <label style={{ flex: 1, minWidth: 180 }}>Ghi chú<input value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
         <button className="primary" style={{ alignSelf: 'flex-end' }} disabled={busy} onClick={() => run(async () => {
           const amount = parseMoney(form.amount)
-          if (!form.holder || !form.cash || !amount) { setError(new Error('Chọn chủ sở hữu, tài khoản tiền và nhập số tiền.')); return }
-          const v = await post<{ number: string }>('/equity/movements', { shareholderId: form.holder, kind: form.kind, date: form.date, amount, cashAccountId: form.cash, note: form.note || null })
-          setInfo(`Đã lập chứng từ ${v.number} (nháp) — duyệt và ghi sổ ở màn Chứng từ; số thực góp chỉ tăng khi chứng từ còn hiệu lực.`); const next = { ...form, amount: '', note: '' }; setForm(next); markSaved(next); await load()
-        })}>Lập chứng từ</button>
+          if (!form.holder || !(form.way === 'cash' ? form.cash : form.way === 'account' ? form.counter : form.source) || !amount) { setError(new Error(`Chọn chủ sở hữu, ${form.way === 'cash' ? 'tài khoản tiền' : form.way === 'account' ? 'tài khoản đối ứng' : 'chứng từ'} và nhập số tiền.`)); return }
+          const rate = form.currency ? parseRate(form.rate) : null
+          if (form.currency && (!rate || rate === '0')) { setError(new Error(`Nhập tỷ giá ghi vốn của ${form.currency}.`)); return }
+          const v = await post<{ number: string }>('/equity/movements', { shareholderId: form.holder, kind: form.kind, date: form.date, amount: form.currency ? '0' : amount, currency: form.currency || null, foreignAmount: form.currency ? amount : null, exchangeRate: rate, cashAccountId: form.cash || null,
+            counterAccountId: form.counter || null, settleJournalLineId: form.settle || null, sourceVoucherId: form.source || null, evidence: form.evidence || null, note: form.note || null })
+          setInfo(form.way === 'voucher' ? `Đã nối chứng từ ${v.number} với chủ sở hữu; không ghi sổ thêm.` : `Đã lập chứng từ ${v.number} (nháp) — duyệt và ghi sổ ở màn Chứng từ; số thực góp chỉ tăng khi chứng từ còn hiệu lực.`); const next = { ...form, amount: '', rate: '', settle: '', source: '', evidence: '', note: '' }; setForm(next); markSaved(next); await load()
+        })}>{form.way === 'voucher' ? 'Nối chứng từ' : 'Lập chứng từ'}</button>
+        {form.currency && parseMoney(form.amount) && parseRate(form.rate) && <span className="muted">Ghi vốn: {formatMoney(mulMoney([parseMoney(form.amount)!, parseRate(form.rate)!], 0))} VND{form.kind === 'Withdrawal' && '; tiền xuất theo tỷ giá bình quân gia quyền của tài khoản, phần chênh ghi lãi hoặc lỗ tỷ giá'}.</span>}
       </div>
       <SmartFilter label="Góp / rút vốn" state={f} patch={pf} clear={cf} dateLabel="ngày góp / rút" shown={shown.length} total={rows.length} placeholder="Tìm chủ sở hữu, số chứng từ, số tiền"
         chips={[{ key: 'in', label: 'Góp vốn', count: rows.filter(r => r.kind === 'Contribution').length }, { key: 'out', label: 'Rút vốn', count: rows.filter(r => r.kind === 'Withdrawal').length }]} />
       <div className="scroll"><table className="grid">
         <thead><tr><th>Ngày</th><th>Chủ sở hữu</th><th>Loại</th><th className="num">Số tiền</th><th>Chứng từ</th><th>Ghi chú</th></tr></thead>
-        <tbody>{shown.map(r => <tr key={r.id}><td>{formatDate(r.date)}</td><td>{r.partnerCode} – {r.partnerName}</td><td>{r.kind === 'Contribution' ? 'Góp vốn' : 'Rút vốn'}</td><td className="num">{formatMoney(r.amount)}</td>
-          <td>{r.voucherNumber}{r.voucherPending ? ' (chờ ghi sổ)' : ''}</td><td>{r.note}</td></tr>)}
+        <tbody>{shown.map(r => <tr key={r.id}><td>{formatDate(r.date)}</td><td>{r.partnerCode} – {r.partnerName}</td><td>{r.kind === 'Contribution' ? 'Góp vốn' : 'Rút vốn'}</td><td className="num">{formatMoney(r.amount)}{r.currency && <div className="muted">{formatMoney(r.foreignAmount)} {r.currency} × {formatMoney(r.exchangeRate)}</div>}</td>
+          <td>{r.voucherNumber}{r.voucherPending ? ' (chờ ghi sổ)' : ''}</td><td>{[r.counterAccountCode && `Đối ứng ${r.counterAccountCode}`, r.evidence, r.note].filter(Boolean).join(' · ')}</td></tr>)}
           {shown.length === 0 && <tr><td colSpan={6} className="muted">Chưa có lần góp / rút vốn trong khoảng ngày.</td></tr>}</tbody>
       </table></div>
     </>
