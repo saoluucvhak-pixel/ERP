@@ -90,6 +90,28 @@ public sealed class ContractMilestone
         => PaidAmount >= DueAmount ? "PAID" : DueDate < today ? "OVERDUE" : PaidAmount > 0 ? "PARTIAL" : "PENDING";
 }
 
+/// <summary>
+/// Một lần thu / chi ghi nhận vào mốc thanh toán. Số đã trả và ngày trả gần nhất của mốc được tính lại từ các lần còn hiệu lực,
+/// nên nhập bù một lần có ngày sớm hơn không kéo lùi ngày trả gần nhất. Legacy: số đã cộng dồn trước khi có bảng này, dựng lại thành một lần.
+/// </summary>
+public sealed class ContractMilestonePayment
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public Guid ContractId { get; set; }
+    public Guid MilestoneId { get; set; }
+    public decimal Amount { get; set; }
+    public DateOnly PaidDate { get; set; }
+    public string? Note { get; set; }
+    public bool Legacy { get; set; }
+    public DateTime RecordedAt { get; set; }
+    public Guid RecordedBy { get; set; }
+    /// <summary>Lần ghi nhầm được hủy: vẫn giữ lại để xem, không còn tính vào số đã trả. Không đụng bút toán (ghi nhận mốc không sinh chứng từ).</summary>
+    public DateTime? CancelledAt { get; set; }
+    public Guid? CancelledBy { get; set; }
+    public string? CancelReason { get; set; }
+}
+
 /// <summary>Phụ lục điều chỉnh giá trị, số lượng hoặc gia hạn. Mã {mã hợp đồng}-A{số 2 chữ số}. Bất biến sau khi lập.</summary>
 public sealed class ContractAmendment
 {

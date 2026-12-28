@@ -188,6 +188,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Contract> Contracts => Set<Contract>();
     public DbSet<ContractLine> ContractLines => Set<ContractLine>();
     public DbSet<ContractMilestone> ContractMilestones => Set<ContractMilestone>();
+    public DbSet<ContractMilestonePayment> ContractMilestonePayments => Set<ContractMilestonePayment>();
     public DbSet<ContractAmendment> ContractAmendments => Set<ContractAmendment>();
     public DbSet<ContractDocument> ContractDocuments => Set<ContractDocument>();
     public DbSet<AssetRepair> AssetRepairs => Set<AssetRepair>();
@@ -1341,6 +1342,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<AssetExpenseSplit>(e =>
         {
             e.HasIndex(x => new { x.AssetId, x.EffectiveFrom, x.ExpenseAccountId, x.Label }).IsUnique();
+            e.HasOne<Hak.Domain.Management.CostCenter>().WithMany().HasForeignKey(x => x.CostCenterId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.EffectiveFrom).HasDefaultValue(DateOnly.MinValue);
             e.HasOne<LongTermAsset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Account>().WithMany().HasForeignKey(x => x.ExpenseAccountId).OnDelete(DeleteBehavior.Restrict);
@@ -1705,6 +1707,15 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<ContractMilestone>().Property(x => x.Percentage).HasConversion(moneyNullable);
         b.Entity<ContractMilestone>().Property(x => x.DueAmount).HasConversion(money);
         b.Entity<ContractMilestone>().Property(x => x.PaidAmount).HasConversion(money);
+        b.Entity<ContractMilestonePayment>(e =>
+        {
+            e.Property(x => x.Amount).HasConversion(money);
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.Property(x => x.CancelReason).HasMaxLength(500);
+            e.HasIndex(x => new { x.MilestoneId, x.PaidDate });
+            e.HasOne<ContractMilestone>().WithMany().HasForeignKey(x => x.MilestoneId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Contract>().WithMany().HasForeignKey(x => x.ContractId).OnDelete(DeleteBehavior.Restrict);
+        });
         b.Entity<ContractAmendment>().Property(x => x.ValueChange).HasConversion(money);
         b.Entity<AssetRepair>().Property(x => x.EstimatedLaborCost).HasConversion(money);
         b.Entity<AssetRepair>().Property(x => x.EstimatedMaterialCost).HasConversion(money);

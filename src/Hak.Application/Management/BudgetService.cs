@@ -14,8 +14,10 @@ namespace Hak.Application.Management;
 
 public sealed record BudgetLineInput(Guid AccountId, decimal Amount, Guid? CostCenterId = null, int? PeriodNo = null, string? Note = null);
 public sealed record BudgetInput(Guid FiscalYearId, string Name, IReadOnlyList<BudgetLineInput> Lines, string? Note = null);
-public sealed record BudgetLineView(Guid Id, int LineNo, Guid AccountId, string AccountCode, string AccountName, Guid? CostCenterId, string? CostCenterCode, string? CostCenterName, int? PeriodNo, decimal Amount, string? Note);
-public sealed record BudgetView(Guid Id, Guid FiscalYearId, string FiscalYear, int Version, string Name, string? Note, string Status, decimal Total, string CreatedBy, DateTime CreatedAt, string? ApprovedBy, DateTime? ApprovedAt, string? CloseReason, long RowVersion, IReadOnlyList<BudgetLineView> Lines);
+/// <param name="WithinLine">Số dòng của hạn mức chứa trọn dòng này (trần con); trần con không cộng vào tổng.</param>
+public sealed record BudgetLineView(Guid Id, int LineNo, Guid AccountId, string AccountCode, string AccountName, Guid? CostCenterId, string? CostCenterCode, string? CostCenterName, int? PeriodNo, decimal Amount, string? Note, int? WithinLine = null);
+/// <param name="Total">Tổng các hạn mức ngoài cùng (không cộng trần con); trống khi có hai dòng giao nhau mà không lồng nhau, xem <paramref name="TotalNotes"/>.</param>
+public sealed record BudgetView(Guid Id, Guid FiscalYearId, string FiscalYear, int Version, string Name, string? Note, string Status, decimal? Total, string CreatedBy, DateTime CreatedAt, string? ApprovedBy, DateTime? ApprovedAt, string? CloseReason, long RowVersion, IReadOnlyList<BudgetLineView> Lines, IReadOnlyList<string>? TotalNotes = null);
 
 /// <summary><c>UsedPercent</c> trống khi ngân sách bằng 0; <c>Over</c> là phần vượt, <c>Remaining</c> là phần còn lại (cả hai không âm).</summary>
 public sealed record BudgetActualRow(Guid AccountId, string AccountCode, string AccountName, Guid? CostCenterId, string? CostCenterCode, string? CostCenterName, int? PeriodNo, decimal Budget, decimal Actual, decimal? UsedPercent, decimal Over, decimal Remaining);
@@ -38,10 +40,58 @@ public sealed class BudgetService(HakDbContext db, AuditService audit, IClock cl
         var centers = await db.CostCenters.AsNoTracking().Where(c => c.CompanyId == ctx.CompanyId).ToDictionaryAsync(c => c.Id);
         var people = budgets.SelectMany(b => new[] { b.CreatedBy, b.ApprovedBy ?? b.CreatedBy }).Distinct().ToList();
         var names = await db.Users.AsNoTracking().Where(u => people.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName);
-        return budgets.OrderByDescending(b => years[b.FiscalYearId].StartDate).ThenByDescending(b => b.Version).Select(b => new BudgetView(b.Id, b.FiscalYearId, Label(years[b.FiscalYearId]), b.Version, b.Name, b.Note, b.Status.ToString(),
-            b.Lines.Sum(l => l.Amount), names.GetValueOrDefault(b.CreatedBy, ""), b.CreatedAt, b.ApprovedBy is { } who ? names.GetValueOrDefault(who) : null, b.ApprovedAt, b.CloseReason, b.RowVersion,
-            b.Lines.OrderBy(l => l.LineNo).Select(l => new BudgetLineView(l.Id, l.LineNo, l.AccountId, accounts[l.AccountId].Code, accounts[l.AccountId].Name, l.CostCenterId,
-                l.CostCenterId is { } c ? centers[c].Code : null, l.CostCenterId is { } c2 ? centers[c2].Name : null, l.PeriodNo, l.Amount, l.Note)).ToList())).ToList();
+        return budgets.OrderByDescending(b => years[b.FiscalYearId].StartDate).ThenByDescending(b => b.Version).Select(b =>
+        {
+            var nest = Nesting(b.Lines.OrderBy(l => l.LineNo).ToList(), id => accounts[id].ParentId, id => centers[id].ParentId, l => Describe(l, accounts, centers));
+            return new BudgetView(b.Id, b.FiscalYearId, Label(years[b.FiscalYearId]), b.Version, b.Name, b.Note, b.Status.ToString(),
+                nest.Total, names.GetValueOrDefault(b.CreatedBy, ""), b.CreatedAt, b.ApprovedBy is { } who ? names.GetValueOrDefault(who) : null, b.ApprovedAt, b.CloseReason, b.RowVersion,
+                b.Lines.OrderBy(l => l.LineNo).Select(l => new BudgetLineView(l.Id, l.LineNo, l.AccountId, accounts[l.AccountId].Code, accounts[l.AccountId].Name, l.CostCenterId,
+                    l.CostCenterId is { } c ? centers[c].Code : null, l.CostCenterId is { } c2 ? centers[c2].Name : null, l.PeriodNo, l.Amount, l.Note, nest.Within.GetValueOrDefault(l.LineNo))).ToList(), nest.Notes);
+        }).ToList();
+    }
+
+    private static string Describe(BudgetLine l, IReadOnlyDictionary<Guid, Domain.Catalog.Account> accounts, IReadOnlyDictionary<Guid, CostCenter> centers)
+        => $"dòng {l.LineNo} ({accounts[l.AccountId].Code}{(l.CostCenterId is { } c ? $", {centers[c].Code}" : "")}, {(l.PeriodNo is { } p ? $"kỳ {p}" : "cả năm")})";
+
+    internal sealed record BudgetNest(decimal? Total, IReadOnlyDictionary<int, int?> Within, IReadOnlyList<string> Notes);
+
+    /// <summary>
+    /// Quan hệ giữa các hạn mức của một bản ngân sách. Dòng B nằm trọn trong dòng A khi tài khoản của B là tài khoản của A hoặc tài khoản con,
+    /// bộ phận của B thuộc bộ phận của A (A không chọn bộ phận thì chứa mọi bộ phận) và kỳ của B nằm trong kỳ của A (A cả năm thì chứa mọi kỳ).
+    /// Trần con không cộng vào tổng. Hai dòng có phần chung mà không dòng nào chứa trọn dòng kia (kể cả hai dòng cùng phạm vi) thì không đưa ra số tổng.
+    /// Bộ phận xét theo cơ cấu hiện tại, vì ngân sách là kế hoạch lập theo cơ cấu đang dùng.
+    /// </summary>
+    internal static BudgetNest Nesting(IReadOnlyList<BudgetLine> lines, Func<Guid, Guid?> accountParent, Func<Guid, Guid?> centerParent, Func<BudgetLine, string> describe)
+    {
+        static bool Under(Guid id, Guid root, Func<Guid, Guid?> parent)
+        {
+            for (Guid? cur = id; cur is { } c; cur = parent(c)) if (c == root) return true;
+            return false;
+        }
+        bool Contains(BudgetLine a, BudgetLine b)
+            => Under(b.AccountId, a.AccountId, accountParent)
+               && (a.CostCenterId is not { } ac || b.CostCenterId is { } bc && Under(bc, ac, centerParent))
+               && (a.PeriodNo is null || a.PeriodNo == b.PeriodNo);
+        bool Meets(BudgetLine a, BudgetLine b)
+            => (Under(a.AccountId, b.AccountId, accountParent) || Under(b.AccountId, a.AccountId, accountParent))
+               && (a.CostCenterId is not { } ac || b.CostCenterId is not { } bc || Under(ac, bc, centerParent) || Under(bc, ac, centerParent))
+               && (a.PeriodNo is null || b.PeriodNo is null || a.PeriodNo == b.PeriodNo);
+        var within = new Dictionary<int, int?>();
+        var notes = new List<string>();
+        for (var i = 0; i < lines.Count; i++)
+            for (var j = 0; j < lines.Count; j++)
+            {
+                if (i == j) continue;
+                var (a, b) = (lines[i], lines[j]);
+                var (ab, ba) = (Contains(a, b), Contains(b, a));
+                if (ab && !ba) { if (!within.ContainsKey(b.LineNo)) within[b.LineNo] = a.LineNo; }
+                else if (i < j && !ba && Meets(a, b) || i < j && ab && ba)
+                    notes.Add(ab ? $"{describe(a)} và {describe(b)} cùng phạm vi; mỗi dòng vẫn là một hạn mức riêng, không cộng được tổng."
+                                 : $"{describe(a)} và {describe(b)} có phần chung nhưng không dòng nào nằm trọn trong dòng kia; mỗi dòng vẫn là một hạn mức riêng, không cộng được tổng.");
+            }
+        var total = notes.Count > 0 ? (decimal?)null : lines.Where(l => !within.ContainsKey(l.LineNo)).Sum(l => l.Amount);
+        if (total is not null && within.Count > 0) notes.Add($"Tổng chỉ cộng hạn mức ngoài cùng; {within.Count} dòng là trần con nằm trong dòng khác nên không cộng thêm.");
+        return new(total, within, notes);
     }
 
     private static string Label(FiscalYear y) => y.StartDate.Year == y.EndDate.Year ? y.StartDate.Year.ToString() : $"{y.StartDate.Vn()} đến {y.EndDate.Vn()}";

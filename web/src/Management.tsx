@@ -138,7 +138,7 @@ function BudgetList({ years, list, reload }: { years: FiscalYearChoice[]; list: 
     </section>
     <div className="scroll"><table className="grid" aria-label="Danh sách ngân sách"><thead><tr><th>Năm</th><th>Phiên bản</th><th>Tên</th><th>Trạng thái</th><th className="num">Tổng</th><th>Người lập, duyệt</th><th /></tr></thead>
       <tbody>{list.map(b => <tr key={b.id}><td>{b.fiscalYear}</td><td>{b.version}</td><td style={{ whiteSpace: 'normal' }}>{b.name}{b.note && <div className="muted">{b.note}</div>}</td>
-        <td>{BUDGET_STATUS[b.status]}{b.closeReason && <div className="muted">{b.closeReason}</div>}</td><td className="num">{formatMoney(b.total)}</td>
+        <td>{BUDGET_STATUS[b.status]}{b.closeReason && <div className="muted">{b.closeReason}</div>}</td><td className="num">{b.total == null ? <span className="muted" title={(b.totalNotes ?? []).join(' ')}>không cộng được</span> : formatMoney(b.total)}{(b.totalNotes ?? []).map((n, i) => <div key={i} className="muted" style={{ whiteSpace: 'normal', textAlign: 'left' }}>{n}</div>)}</td>
         <td style={{ whiteSpace: 'normal' }}>{b.createdBy} ({formatDateTime(b.createdAt)}){b.approvedBy && <div className="muted">Duyệt: {b.approvedBy} ({formatDateTime(b.approvedAt)})</div>}</td>
         <td><span style={{ display: 'flex', gap: 4 }}>{budgetSteps(b.status).map(s => <button key={s} disabled={busy || !!editing} onClick={() => (s === 'edit' ? start(b) : step(b, s))}>{label[s]}</button>)}</span></td></tr>)}
         {list.length === 0 && <tr><td colSpan={7} className="muted">Chưa có ngân sách nào.</td></tr>}</tbody></table></div>

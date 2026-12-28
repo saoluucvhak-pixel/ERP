@@ -84,4 +84,22 @@ public class ImportIntegrityTests
         var usd = await s.CatalogImport.ImportOpeningBalancesAsync(h.Preparer, new(2026, 1, 1), null, [rows[0] with { Currency = "USD" }, rows[1]], commit: false);
         Assert.Empty(usd.Issues);
     }
+
+    [Fact]
+    public async Task Erp10_CostCenterColumn_GoesOntoTheLine_UnknownOrInactiveCodeIsAnIssue()
+    {
+        using var h = await TestHost.CreateAsync(); using var s = h.NewScope();
+        var centers = new Hak.Application.Management.CostCenterService(s.Db, s.Audit, h.Clock);
+        var x1 = (await centers.SaveAsync(h.Admin, null, new("X1", "Xưởng 1"))).Id;
+        VoucherImportRow[] rows(string? code) => [new(2, "BP1", "2026-01-05", "PC01", "Chi xưởng", "EXP", Debit: "100000", CostCenterCode: code), new(3, "BP1", "2026-01-05", null, null, "EQUITY", Credit: "100000")];
+
+        var bad = await s.CatalogImport.ImportVouchersAsync(h.Preparer, rows("X9"), false);
+        Assert.Equal((2, "Mã bộ phận"), (Assert.Single(bad.Issues).Line, bad.Issues[0].Field));
+
+        var ok = await s.CatalogImport.ImportVouchersAsync(h.Preparer, rows(" x1 "), true);
+        Assert.True(ok.Committed, Text(ok));
+        var id = await s.Db.Vouchers.Where(v => v.SourceId == "BP1").Select(v => v.Id).SingleAsync();
+        var lines = await s.Db.VoucherLines.AsNoTracking().Where(l => l.VoucherId == id).ToListAsync();
+        Assert.Equal([x1, null], lines.OrderBy(l => l.LineNo).Select(l => l.CostCenterId));
+    }
 }

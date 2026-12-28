@@ -42,7 +42,7 @@ public sealed record AssetProfile(string? Specs = null, string? Origin = null, i
 public sealed record DepreciationPreviewRow(Guid AssetId, string Code, string Name, AssetClass Class, AllocationKind? Kind, DepreciationMethod Method, AllocationFrequency Frequency,
     decimal OriginalCost, decimal ResidualValue, decimal OpeningAccumulated, decimal ScheduleBase, decimal? UnitsThisPeriod, decimal Target, decimal Booked, decimal Amount, decimal RemainingAfter,
     string? Reason, IReadOnlyList<ExpensePart> Parts, bool AwaitingUnits = false);
-public sealed record ExpensePart(Guid AccountId, string? Label, decimal Amount);
+public sealed record ExpensePart(Guid AccountId, string? Label, decimal Amount, Guid? CostCenterId = null);
 /// <summary>Blocking: lý do chưa chạy được (thiếu sản lượng, chưa chạy kỳ trước…). Fingerprint gửi kèm khi chạy để từ chối nếu số đã đổi.</summary>
 public sealed record DepreciationPreview(Guid PeriodId, DateOnly PeriodStart, DateOnly PeriodEnd, IReadOnlyList<DepreciationPreviewRow> Rows, decimal Total, IReadOnlyList<string> Blocking, string Fingerprint);
 
@@ -66,9 +66,9 @@ public sealed record AssetRevaluationRow(DateOnly Date, string VoucherNumber, de
 
 public sealed record AssetUsageRow(Guid PeriodId, DateOnly PeriodStart, DateOnly PeriodEnd, decimal Quantity, decimal Cumulative, decimal? Remaining, bool Locked);
 
-public sealed record ExpenseSplitInput(Guid ExpenseAccountId, string? Label, decimal Percent);
+public sealed record ExpenseSplitInput(Guid ExpenseAccountId, string? Label, decimal Percent, Guid? CostCenterId = null);
 
-public sealed record ExpenseSplitView(Guid ExpenseAccountId, string AccountCode, string AccountName, string? Label, decimal Percent, DateOnly EffectiveFrom = default);
+public sealed record ExpenseSplitView(Guid ExpenseAccountId, string AccountCode, string AccountName, string? Label, decimal Percent, DateOnly EffectiveFrom = default, Guid? CostCenterId = null, string? CostCenterCode = null);
 
 /// <summary>Việc đặt tỷ lệ chia sẽ làm gì. Replaced: bộ bị thay hoặc xóa; Kept: các bộ đặt trước cho ngày sau, giữ nguyên (tỷ lệ mới chỉ áp dụng đến trước ngày đầu tiên trong số đó).</summary>
 public sealed record ExpenseSplitPlan(DateOnly From, DateOnly? Until, IReadOnlyList<ExpenseSplitView> Replaced, IReadOnlyList<ExpenseSplitView> Kept);
@@ -369,7 +369,7 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
                 var label = $"{(a.Class == AssetClass.FixedAsset ? "Khấu hao" : "Phân bổ")} {a.Code} {period.StartDate:MM/yyyy}";
                 foreach (var part in r.Parts)
                 {
-                    gl.Add(new VoucherLineInput(part.AccountId, Side.Debit, part.Amount, Description: part.Label is null ? label : $"{label} – {part.Label}"));
+                    gl.Add(new VoucherLineInput(part.AccountId, Side.Debit, part.Amount, Description: part.Label is null ? label : $"{label} – {part.Label}", CostCenterId: part.CostCenterId));
                     db.DepreciationEntrySplits.Add(new DepreciationEntrySplit { Id = Ids.New(), CompanyId = ctx.CompanyId, EntryId = entryId, ExpenseAccountId = part.AccountId, Label = part.Label, Amount = part.Amount });
                 }
                 gl.Add(new VoucherLineInput(a.AccumulatedAccountId ?? a.AssetAccountId, Side.Credit, r.Amount, Description: label));
@@ -482,7 +482,7 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
             {
                 foreach (var part in shares(plan, final, booked))
                 {
-                    gl.Add(new VoucherLineInput(part.AccountId, Side.Debit, part.Amount, Description: part.Label is null ? $"Khấu hao tháng ghi giảm {asset.Code}" : $"Khấu hao tháng ghi giảm {asset.Code} – {part.Label}"));
+                    gl.Add(new VoucherLineInput(part.AccountId, Side.Debit, part.Amount, Description: part.Label is null ? $"Khấu hao tháng ghi giảm {asset.Code}" : $"Khấu hao tháng ghi giảm {asset.Code} – {part.Label}", CostCenterId: part.CostCenterId));
                     db.DepreciationEntrySplits.Add(new DepreciationEntrySplit { Id = Ids.New(), CompanyId = ctx.CompanyId, EntryId = disposalId, ExpenseAccountId = part.AccountId, Label = part.Label, Amount = part.Amount });
                 }
                 gl.Add(new VoucherLineInput(credit, Side.Credit, final, Description: $"Khấu hao tháng ghi giảm {asset.Code}"));
@@ -834,6 +834,8 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
                 var acc = await PostableAccountAsync(ctx, x.ExpenseAccountId);
                 if (acc.CashKind != CashKind.None || acc.OpenItemNature != OpenItemNature.None || acc.RequiresPartner)
                     throw new DomainException(ErrorCodes.ValidationFailed, $"Tài khoản {acc.Code} là tài khoản tiền / công nợ, không dùng làm tài khoản chi phí chia.");
+                if (x.CostCenterId is { } cc && !await db.CostCenters.AnyAsync(c => c.Id == cc && c.CompanyId == ctx.CompanyId && c.IsActive))
+                    throw new DomainException(ErrorCodes.ValidationFailed, "Bộ phận nhận chi phí không tồn tại hoặc đã ngừng dùng.");
             }
             var from = await SplitStartAsync(ctx.CompanyId, asset, effectiveFrom);
             var existing = await db.AssetExpenseSplits.Where(x => x.AssetId == assetId).ToListAsync();
@@ -843,10 +845,10 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
             if (input.Count == 0 && existing.Any(x => x.EffectiveFrom < from)) input = [new ExpenseSplitInput(asset.ExpenseAccountId, null, 100m)];
             await db.SaveChangesAsync();
             foreach (var x in input)
-                db.AssetExpenseSplits.Add(new AssetExpenseSplit { Id = Ids.New(), CompanyId = ctx.CompanyId, AssetId = assetId, ExpenseAccountId = x.ExpenseAccountId, Label = string.IsNullOrWhiteSpace(x.Label) ? null : x.Label.Trim(), Percent = x.Percent, EffectiveFrom = from });
+                db.AssetExpenseSplits.Add(new AssetExpenseSplit { Id = Ids.New(), CompanyId = ctx.CompanyId, AssetId = assetId, ExpenseAccountId = x.ExpenseAccountId, Label = string.IsNullOrWhiteSpace(x.Label) ? null : x.Label.Trim(), Percent = x.Percent, CostCenterId = x.CostCenterId, EffectiveFrom = from });
             await audit.AppendAsync(ctx.CompanyId, ctx, "asset.expense_split", "asset", assetId.ToString(), new
             {
-                asset.Code, from, replaceLater, splits = input.Select(x => new { x.ExpenseAccountId, x.Label, x.Percent }),
+                asset.Code, from, replaceLater, splits = input.Select(x => new { x.ExpenseAccountId, x.Label, x.Percent, x.CostCenterId }),
                 replaced = replaced.OrderBy(x => x.EffectiveFrom).Select(x => new { x.EffectiveFrom, x.ExpenseAccountId, x.Label, x.Percent }),
             });
             await db.SaveChangesAsync();
@@ -885,8 +887,9 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
 
     private async Task<List<ExpenseSplitView>> SplitViewsAsync(Guid companyId, Guid assetId)
         => await (from x in db.AssetExpenseSplits join a in db.Accounts on x.ExpenseAccountId equals a.Id
+                      join c in db.CostCenters on x.CostCenterId equals c.Id into cs from c in cs.DefaultIfEmpty()
                       where x.AssetId == assetId && x.CompanyId == companyId orderby x.EffectiveFrom descending, a.Code, x.Label
-                      select new ExpenseSplitView(x.ExpenseAccountId, a.Code, a.Name, x.Label, x.Percent, x.EffectiveFrom)).AsNoTracking().ToListAsync();
+                      select new ExpenseSplitView(x.ExpenseAccountId, a.Code, a.Name, x.Label, x.Percent, x.EffectiveFrom, x.CostCenterId, c == null ? null : c.Code)).AsNoTracking().ToListAsync();
 
     /// <summary>Chi phí khấu hao / phân bổ đã ghi sổ theo tài khoản chi phí và bộ phận trong khoảng ngày, tính theo ngày ghi sổ (cuối kỳ của lần chạy, hoặc ngày ghi giảm) nên hai khoảng nối nhau không cộng trùng; không tính các dòng đã hủy.</summary>
     public async Task<IReadOnlyList<ExpenseAllocationRow>> ExpenseAllocationAsync(SessionContext ctx, DateOnly fromDate, DateOnly toDate)
@@ -932,7 +935,7 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
             }
             months.Add((SetOn(period.StartDate), booked + amount - reached));
             return months.GroupBy(m => m.Set).SelectMany(g => ExpensePartsFor(a, g.Sum(m => m.Amount), sets[a.Id].Where(x => x.EffectiveFrom == g.Key).ToList(), dp))
-                .GroupBy(p => (p.AccountId, p.Label)).Select(g => new ExpensePart(g.Key.AccountId, g.Key.Label, g.Sum(p => p.Amount))).Where(p => p.Amount != 0).ToList();
+                .GroupBy(p => (p.AccountId, p.Label, p.CostCenterId)).Select(g => new ExpensePart(g.Key.AccountId, g.Key.Label, g.Sum(p => p.Amount), g.Key.CostCenterId)).Where(p => p.Amount != 0).ToList();
         };
     }
 
@@ -1023,7 +1026,7 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
 
     private static List<ExpensePart> ExpensePartsFor(LongTermAsset a, decimal amount, List<AssetExpenseSplit> set, int dp)
         => set.Count == 0 ? [new(a.ExpenseAccountId, null, amount)]
-            : ExpenseSplitter.Split(amount, set.Select(x => x.Percent).ToList(), dp).Select(p => new ExpensePart(set[p.Index].ExpenseAccountId, set[p.Index].Label, p.Amount)).ToList();
+            : ExpenseSplitter.Split(amount, set.Select(x => x.Percent).ToList(), dp).Select(p => new ExpensePart(set[p.Index].ExpenseAccountId, set[p.Index].Label, p.Amount, set[p.Index].CostCenterId)).ToList();
 
     private async Task<LongTermAsset> LoadAsync(SessionContext ctx, Guid id, bool tracking)
     {

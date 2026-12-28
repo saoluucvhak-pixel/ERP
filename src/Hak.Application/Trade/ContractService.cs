@@ -26,7 +26,11 @@ public sealed record ContractLineChange(Guid ItemId, decimal QtyDelta);
 
 public sealed record ContractLineView(Guid Id, int LineNo, Guid ItemId, string ItemCode, string ItemName, string Unit, decimal CommittedQty, decimal UnitPrice, decimal DiscountRate, decimal TaxRate,
     decimal NetPrice, decimal CommittedAmount, decimal OrderedQty, decimal OrderedAmount, decimal RemainingQty, decimal? PercentDone, string? Notes);
-public sealed record ContractMilestoneView(Guid Id, string Name, decimal? Percentage, decimal DueAmount, DateOnly DueDate, decimal PaidAmount, string PaymentStatus, DateOnly? LastPaidDate);
+public sealed record ContractMilestoneView(Guid Id, string Name, decimal? Percentage, decimal DueAmount, DateOnly DueDate, decimal PaidAmount, string PaymentStatus, DateOnly? LastPaidDate,
+    IReadOnlyList<MilestonePaymentView>? Payments = null);
+/// <summary>Một lần thu / chi của mốc. Legacy: số cộng dồn từ trước khi lưu từng lần.</summary>
+public sealed record MilestonePaymentView(Guid Id, decimal Amount, DateOnly PaidDate, string? Note, bool Legacy, DateTime RecordedAt, string RecordedBy,
+    DateTime? CancelledAt = null, string? CancelledBy = null, string? CancelReason = null);
 public sealed record ContractAmendmentView(Guid Id, string Code, DateOnly AmendmentDate, string Summary, decimal ValueChange, DateOnly? NewExpirationDate);
 public sealed record ContractDocumentView(Guid Id, string FileName, string FilePath, string? FileType, DateTime UploadedAt);
 public sealed record ContractOrderView(Guid OrderId, string Number, DateOnly OrderDate, OrderStatus Status, decimal Amount);
@@ -165,8 +169,11 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
         });
     }
 
-    /// <summary>Ghi nhận số đã thu / chi của một mốc thanh toán (cộng dồn).</summary>
-    public async Task<ContractMilestone> RecordPaymentAsync(SessionContext ctx, Guid contractId, Guid milestoneId, decimal amount, DateOnly date)
+    /// <summary>
+    /// Ghi nhận một lần thu / chi vào mốc thanh toán. Mỗi lần lưu riêng; số đã trả là tổng các lần, ngày trả gần nhất là ngày lớn nhất trong các lần,
+    /// nên nhập bù một lần có ngày sớm hơn không kéo lùi ngày trả gần nhất. Mốc đã có số cộng dồn từ trước được dựng lại thành một lần (Legacy) trước khi thêm.
+    /// </summary>
+    public async Task<ContractMilestone> RecordPaymentAsync(SessionContext ctx, Guid contractId, Guid milestoneId, decimal amount, DateOnly date, string? note = null)
     {
         ctx.Require(Permissions.InvoiceDocument);
         if (amount <= 0 || !MoneyMath.HasAtMostDecimals(amount, MoneyMath.StorageScale)) throw new DomainException(ErrorCodes.AmountNotPositive, "Số tiền phải lớn hơn 0.");
@@ -176,8 +183,14 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
             if (c.Status is not (ContractStatus.Active or ContractStatus.Completed)) throw new DomainException(ErrorCodes.InvalidStateTransition, "Hợp đồng chưa hiệu lực.");
             var m = c.Milestones.FirstOrDefault(x => x.Id == milestoneId) ?? throw new DomainException(ErrorCodes.NotFound, "Mốc thanh toán không tồn tại.");
             if (m.PaidAmount + amount > m.DueAmount) throw new DomainException(ErrorCodes.ValidationFailed, "Tổng đã thanh toán vượt số phải thanh toán của mốc.");
-            m.PaidAmount += amount; m.LastPaidDate = date; c.RowVersion++;
-            await audit.AppendAsync(ctx.CompanyId, ctx, "contract.milestone_paid", "contract", c.Id.ToString(), new { c.Code, m.Name, amount, date }, c.RowVersion);
+            var payments = await db.ContractMilestonePayments.Where(p => p.MilestoneId == m.Id && p.CancelledAt == null).ToListAsync();
+            if (payments.Count == 0 && await db.ContractMilestonePayments.AnyAsync(p => p.MilestoneId == m.Id)) m.PaidAmount = 0;   // mọi lần đã hủy: không dựng lại số cũ
+            if (payments.Count == 0 && m.PaidAmount > 0)
+                payments.Add(Payment(ctx, m, m.PaidAmount, m.LastPaidDate ?? date, "Số đã ghi nhận trước khi lưu từng lần", legacy: true));
+            payments.Add(Payment(ctx, m, amount, date, string.IsNullOrWhiteSpace(note) ? null : note.Trim()[..Math.Min(note.Trim().Length, 500)], legacy: false));
+            foreach (var p in payments.Where(p => db.Entry(p).State == EntityState.Detached)) db.ContractMilestonePayments.Add(p);
+            Recompute(m, payments); c.RowVersion++;
+            await audit.AppendAsync(ctx.CompanyId, ctx, "contract.milestone_paid", "contract", c.Id.ToString(), new { c.Code, m.Name, amount, date, paid = m.PaidAmount, lastPaid = m.LastPaidDate }, c.RowVersion);
             await db.SaveChangesAsync();
             return m;
         });
@@ -247,7 +260,13 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
             return new ContractLineView(l.Id, l.LineNo, l.ItemId, it.Code, it.Name, it.Unit, l.CommittedQty, l.UnitPrice, l.DiscountRate, l.TaxRate, l.NetPrice, l.CommittedAmount, o.Qty, o.Amount,
                 l.CommittedQty - o.Qty, l.CommittedQty > 0 ? MoneyMath.Round(o.Qty / l.CommittedQty * 100, 2) : null, l.Notes);
         }).ToList();
-        var ms = c.Milestones.OrderBy(m => m.DueDate).Select(m => new ContractMilestoneView(m.Id, m.Name, m.Percentage, m.DueAmount, m.DueDate, m.PaidAmount, m.PaymentStatus(Today), m.LastPaidDate)).ToList();
+        var paid = await db.ContractMilestonePayments.AsNoTracking().Where(p => p.ContractId == id).ToListAsync();
+        var who = paid.Select(p => p.RecordedBy).Concat(paid.Where(p => p.CancelledBy != null).Select(p => p.CancelledBy!.Value)).Distinct().ToList();
+        var names = await db.Users.AsNoTracking().Where(u => who.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName);
+        var byMilestone = paid.ToLookup(p => p.MilestoneId);
+        var ms = c.Milestones.OrderBy(m => m.DueDate).Select(m => new ContractMilestoneView(m.Id, m.Name, m.Percentage, m.DueAmount, m.DueDate, m.PaidAmount, m.PaymentStatus(Today), m.LastPaidDate,
+            byMilestone[m.Id].OrderBy(p => p.PaidDate).ThenBy(p => p.RecordedAt).Select(p => new MilestonePaymentView(p.Id, p.Amount, p.PaidDate, p.Note, p.Legacy, p.RecordedAt, names.GetValueOrDefault(p.RecordedBy, ""),
+                p.CancelledAt, p.CancelledBy is { } x ? names.GetValueOrDefault(x) : null, p.CancelReason)).ToList())).ToList();
         var am = await db.ContractAmendments.AsNoTracking().Where(a => a.ContractId == id).OrderBy(a => a.Code).Select(a => new ContractAmendmentView(a.Id, a.Code, a.AmendmentDate, a.Summary, a.ValueChange, a.NewExpirationDate)).ToListAsync();
         var docs = await db.ContractDocuments.AsNoTracking().Where(d => d.ContractId == id).OrderBy(d => d.UploadedAt).Select(d => new ContractDocumentView(d.Id, d.FileName, d.FilePath, d.FileType, d.UploadedAt)).ToListAsync();
         var dp = (await ContractControl.DecimalsAsync(db))[c.Currency];
@@ -379,6 +398,42 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
         var k = 0;
         foreach (var m in ms)
             c.Milestones.Add(new ContractMilestone { Id = Ids.New(), ContractId = c.Id, CompanyId = ctx.CompanyId, LineNo = ++k, Name = m.Name.Trim(), Percentage = m.Percentage, DueAmount = m.DueAmount, DueDate = m.DueDate });
+    }
+
+    /// <summary>
+    /// Hủy một lần thu / chi ghi nhầm của mốc: lần đó vẫn giữ lại kèm lý do và người hủy, không còn tính vào số đã trả; số đã trả và ngày trả gần nhất tính lại từ các lần còn lại.
+    /// Ghi nhận mốc không sinh bút toán nên việc hủy không đụng sổ. Lần dựng lại từ số cộng dồn cũ (Legacy) cũng hủy được.
+    /// </summary>
+    public async Task<ContractMilestone> CancelPaymentAsync(SessionContext ctx, Guid contractId, Guid paymentId, string reason)
+    {
+        ctx.Require(Permissions.InvoiceDocument);
+        if (string.IsNullOrWhiteSpace(reason)) throw new DomainException(ErrorCodes.ReasonRequired, "Phải ghi lý do hủy.");
+        var why = reason.Trim()[..Math.Min(reason.Trim().Length, 500)];
+        return await db.InTransactionAsync(async () =>
+        {
+            var c = await LoadAsync(ctx, contractId);
+            if (c.Status is not (ContractStatus.Active or ContractStatus.Completed)) throw new DomainException(ErrorCodes.InvalidStateTransition, "Hợp đồng chưa hiệu lực.");
+            var p = await db.ContractMilestonePayments.FirstOrDefaultAsync(x => x.Id == paymentId && x.ContractId == c.Id && x.CompanyId == ctx.CompanyId)
+                    ?? throw new DomainException(ErrorCodes.NotFound, "Lần thanh toán không tồn tại.");
+            if (p.CancelledAt is not null) throw new DomainException(ErrorCodes.InvalidStateTransition, "Lần thanh toán này đã hủy.");
+            var m = c.Milestones.First(x => x.Id == p.MilestoneId);
+            p.CancelledAt = clock.UtcNow; p.CancelledBy = ctx.UserId; p.CancelReason = why;
+            var active = await db.ContractMilestonePayments.Where(x => x.MilestoneId == m.Id && x.CancelledAt == null && x.Id != p.Id).ToListAsync();
+            Recompute(m, active); c.RowVersion++;
+            await audit.AppendAsync(ctx.CompanyId, ctx, "contract.milestone_payment_cancel", "contract", c.Id.ToString(), new { c.Code, m.Name, p.Amount, p.PaidDate, reason = why, paid = m.PaidAmount, lastPaid = m.LastPaidDate }, c.RowVersion);
+            await db.SaveChangesAsync();
+            return m;
+        });
+    }
+
+    private ContractMilestonePayment Payment(SessionContext ctx, ContractMilestone m, decimal amount, DateOnly date, string? note, bool legacy)
+        => new() { Id = Ids.New(), CompanyId = ctx.CompanyId, ContractId = m.ContractId, MilestoneId = m.Id, Amount = amount, PaidDate = date, Note = note, Legacy = legacy, RecordedAt = clock.UtcNow, RecordedBy = ctx.UserId };
+
+    /// <summary>Số đã trả và ngày trả gần nhất của mốc, tính từ các lần còn hiệu lực.</summary>
+    private static void Recompute(ContractMilestone m, IReadOnlyCollection<ContractMilestonePayment> active)
+    {
+        m.PaidAmount = active.Sum(p => p.Amount);
+        m.LastPaidDate = active.Count == 0 ? null : active.Max(p => p.PaidDate);
     }
 
     private async Task<Contract> LoadAsync(SessionContext ctx, Guid id)
