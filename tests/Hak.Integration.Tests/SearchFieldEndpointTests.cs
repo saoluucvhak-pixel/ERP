@@ -8,7 +8,7 @@ namespace Hak.Integration.Tests;
 
 /// <summary>
 /// Đợt 3 tìm kiếm, bộ lọc (28/12/2026): ô tìm ở máy chủ hiểu OR, NOT (-từ), ngoặc, trường kh:, tk:, vt:, so:. Tài khoản và đối tượng trên chứng từ phải đúng
-/// trên cùng một dòng; danh sách không nhận trường nào thì báo lỗi rõ. Chạy trên SQLite và PostgreSQL (HAK_TEST_PG).
+/// trên cùng một dòng; danh sách không nhận trường nào thì báo lỗi rõ. Đợt 4: tìm nhanh dữ liệu theo quyền. Chạy trên SQLite và PostgreSQL (HAK_TEST_PG).
 /// </summary>
 public class SearchFieldEndpointTests
 {
@@ -106,5 +106,31 @@ public class SearchFieldEndpointTests
             Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);   // lỗi dữ liệu nhập như các điều kiện số tiền sai
         }
         Assert.Contains("không lọc theo tài khoản", await (await c.GetAsync(O("tk:131"))).Content.ReadAsStringAsync());
+
+        // ---- Đợt 4: tìm nhanh Ctrl+K tìm cả dữ liệu, theo quyền xem của từng danh sách.
+        await Id("/api/partners", new { code = "NV01", name = "Nhân viên Đại Phát", roles = "Employee", taxCode = (string?)null });
+        async Task<JsonNode> Quick(HttpClient who, string q) => await Json(await who.GetAsync($"/api/quick-search?q={Q(q)}"));
+        static string[] Codes(JsonNode r, string kind) => r[kind] is JsonObject g ? g["items"]!.AsArray().Select(x => (string)x!["code"]!).ToArray() : [];
+        var all = await Quick(c, "dai phat");
+        Assert.Equal(["KHA", "NV01"], Codes(all, "partners"));
+        Assert.Equal(new[] { "BD", "KEO" }, Codes(await Quick(c, "dam"), "items").Order().ToArray());
+        Assert.Equal(["1311"], Codes(await Quick(c, "131"), "accounts"));                    // số hiệu chỉ khớp từ đầu
+        Assert.Empty(Codes(await Quick(c, "311"), "accounts"));
+        Assert.Equal(2, Codes(await Quick(c, "ban dam"), "vouchers").Length);
+        var byWord = await Quick(c, "keo");
+        Assert.Single(Codes(byWord, "vouchers"));
+        Assert.Equal("Bán dăm keo", (string)byWord["vouchers"]!["items"]![0]!["name"]!);
+        Assert.Null(all["error"]);
+        Assert.NotNull((await Quick(c, "(keo"))["error"]);                                     // truy vấn sai: báo, không lỗi 4xx
+        Assert.Null((await Quick(c, "k"))["partners"]);                                        // một chữ: không tìm
+
+        // Thủ kho (chỉ quyền phiếu kho): thấy khách hàng, nhà cung cấp, vật tư; không thấy nhân viên, chứng từ, hóa đơn, tài khoản.
+        Assert.True((await admin.PostAsJsonAsync("/api/admin/roles", new { code = "KHO", name = "Thủ kho", permissions = new[] { "stock.document" } })).IsSuccessStatusCode);
+        var kuid = await FirstLogin.CreateUserAsync(admin, anon, "kho", "Thủ kho", Pw);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync("/api/admin/grants", new { userId = kuid, companyId = company, roleCode = "KHO" })).StatusCode);
+        var kho = await Quick(await As("kho", company), "dai phat");
+        Assert.Equal(["KHA"], Codes(kho, "partners"));
+        foreach (var kind in new[] { "vouchers", "invoices", "accounts" }) Assert.Null(kho[kind]);
+        Assert.Equal(2, Codes(await Quick(await As("kho", company), "dam"), "items").Length);
     }
 }
