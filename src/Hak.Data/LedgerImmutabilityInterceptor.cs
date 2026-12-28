@@ -393,6 +393,9 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                         throw Immutable("Bộ quy tắc kết chuyển đã kích hoạt không được sửa hoặc xóa; hãy tạo phiên bản mới.");
                     break;
 
+                // Nhóm báo cáo kết quả quản trị khai được cả khi bộ đã kích hoạt: không đổi bút toán kết chuyển.
+                case ClosingStep when entry.State == EntityState.Modified && entry.Properties.Where(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue)).All(p => p.Metadata.Name == nameof(ClosingStep.ResultGroup)):
+                    break;
                 case ClosingStep step when entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted:
                     var owner = ctx.ChangeTracker.Entries<ClosingRuleSet>().FirstOrDefault(e => e.Entity.Id == step.RuleSetId);
                     if (owner is null || (owner.State != EntityState.Added && (RuleStatus)owner.OriginalValues[nameof(ClosingRuleSet.Status)]! != RuleStatus.Draft))

@@ -59,3 +59,19 @@ public sealed class BudgetLine
     public decimal Amount { get; set; }
     public string? Note { get; set; }
 }
+
+/// <summary>
+/// Một lần đặt cấp trên của trung tâm chi phí, có hiệu lực từ <see cref="EffectiveFrom"/>. Chỉ thêm, không sửa: báo cáo kỳ cũ cộng theo cấp trên lúc phát sinh.
+/// <see cref="Assumed"/>: cấp trên trước lần đổi đầu tiên, ghi lại khi đổi vì trước đó chưa lưu lịch sử (áp cho mọi ngày trước lần đổi).
+/// </summary>
+public sealed class CostCenterParentChange
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public Guid CostCenterId { get; set; }
+    public Guid? ParentId { get; set; }
+    public DateOnly EffectiveFrom { get; set; }
+    public bool Assumed { get; set; }
+    public DateTime RecordedAt { get; set; }
+    public Guid RecordedBy { get; set; }
+}

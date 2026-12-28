@@ -156,6 +156,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Domain.Management.Budget> Budgets => Set<Domain.Management.Budget>();
     public DbSet<Domain.Management.BudgetLine> BudgetLines => Set<Domain.Management.BudgetLine>();
     public DbSet<Domain.Management.DeferredSchedule> DeferredSchedules => Set<Domain.Management.DeferredSchedule>();
+    public DbSet<Domain.Management.CostCenterParentChange> CostCenterParentChanges => Set<Domain.Management.CostCenterParentChange>();
     public DbSet<Domain.Management.DeferredScheduleRun> DeferredScheduleRuns => Set<Domain.Management.DeferredScheduleRun>();
     public DbSet<Domain.Management.DeferredScheduleEntry> DeferredScheduleEntries => Set<Domain.Management.DeferredScheduleEntry>();
     public DbSet<ResourceSource> ResourceSources => Set<ResourceSource>();
