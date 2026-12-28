@@ -24,7 +24,8 @@ import { useFormShortcuts } from './shortcuts'
 import { enterMoves } from './enternav'
 import { Uninvoiced } from './Uninvoiced'
 import { SmartFilter } from './SmartFilter'
-import { ListTail } from './ListTail'
+import { ListSums, ListTail } from './ListTail'
+import { sumsText } from './listpages'
 import { useCounts, useServerList, type ListPage } from './serverlist'
 import { groupSelects, useGroups } from './groupdata'
 import { AdjustDraft } from './AdjustDraft'
@@ -390,6 +391,7 @@ export function TradeView() {
               </td></tr>))}
             <ListTail list={invoices} cols={9} none="Không có hóa đơn khớp bộ lọc." />
           </tbody>
+          <ListSums cols={9} shown={invoices.rows.length} text={sumsText(invoices.total, invoices.sums, { goods: 'tiền hàng (VND)', vat: 'thuế', foreign: 'tiền hàng nguyên tệ' })} />
         </table>
       </div>
       <Uninvoiced kind={kind} partners={partners} />
