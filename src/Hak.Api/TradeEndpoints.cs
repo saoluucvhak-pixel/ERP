@@ -41,7 +41,9 @@ public static class TradeEndpoints
     private const int DefaultCap = 500, MaxPageSize = 200;
 
     /// <summary><paramref name="hits"/>: các dòng khớp đã được chọn sẵn bằng ô tìm. <paramref name="rest"/>: các dòng sau dòng cuối đã tải (tham số `after`).</summary>
-    private static async Task<IResult> PagedAsync<T, R>(HttpContext http, IQueryable<T> ordered, IQueryable<T>? rest, List<Guid>? hits, int? page, int? pageSize, Func<T, ListCursor> keyOf, Func<T, R> map) where T : class
+    /// <paramref name="sums"/>: tổng của toàn bộ kết quả lọc, chỉ tính khi xem theo trang (danh sách cũ trả mảng thì không có chỗ ghi).
+    private static async Task<IResult> PagedAsync<T, R>(HttpContext http, IQueryable<T> ordered, IQueryable<T>? rest, List<Guid>? hits, int? page, int? pageSize, Func<T, ListCursor> keyOf, Func<T, R> map,
+        Func<Task<List<ListSum>>>? sums = null) where T : class
     {
         if (page is null && rest is null)
         {
@@ -53,7 +55,7 @@ public static class TradeEndpoints
         var size = Math.Clamp(pageSize ?? 50, 1, MaxPageSize);
         var no = Math.Max(page ?? 1, 1);
         var (items, total, next) = await ListPages.PageAsync(ordered, rest, hits, (no - 1) * size, size, keyOf);
-        return Results.Ok(new { items = items.Select(map), total, page = no, pageSize = size, next });
+        return Results.Ok(new { items = items.Select(map), total, page = no, pageSize = size, next, sums = sums is null || rest is not null ? null : await sums() });   // tải tiếp: giao diện giữ tổng của lần đầu
     }
 
     /// <summary>Khoản ứng trước áp cho hóa đơn trên URL: "mã dòng sổ cái:số nguyên tệ,…"; rỗng là không áp khoản nào, không gửi là chưa chọn.</summary>
@@ -91,7 +93,15 @@ public static class TradeEndpoints
                         [i.Lines.Sum(l => l.FunctionalAmount), i.Lines.Sum(l => l.FunctionalAmount + l.VatAmount)],
                         SearchRow.Of((ListSearch.Partner, partners.Text(i.PartnerId))), [.. i.Lines.Select(l => SearchRow.Of((ListSearch.Item, items.Text(l.ItemId))))]))).Select(i => i.Id).ToList();
             }
-            return await PagedAsync(http, ordered.Include(i => i.Lines), rest?.Include(i => i.Lines), hits, page, pageSize, i => new ListCursor(i.PostingDate, i.Number, i.Id), i => Dto(i));
+            // Tổng toàn bộ kết quả lọc như cột trên màn: tiền hàng, thuế theo tiền ghi sổ; tiền hàng nguyên tệ mỗi loại tiền một dòng, không cộng chung.
+            async Task<List<ListSum>> Sums()
+            {
+                var all = await ordered.Select(i => new { i.Id, i.Currency, Lines = i.Lines.Select(l => new { l.Amount, l.FunctionalAmount, l.VatAmount }).ToList() }).AsSplitQuery().ToListAsync();
+                return ListSum.Of(ListSum.Matching(all, hits, i => i.Id),
+                    new("goods", i => i.Lines.Sum(l => l.FunctionalAmount)), new("vat", i => i.Lines.Sum(l => l.VatAmount)),
+                    new("foreign", i => i.Currency is null ? null : i.Lines.Sum(l => l.Amount), i => i.Currency));
+            }
+            return await PagedAsync(http, ordered.Include(i => i.Lines), rest?.Include(i => i.Lines), hits, page, pageSize, i => new ListCursor(i.PostingDate, i.Number, i.Id), i => Dto(i), Sums);
         });
         // Giá trị SAU điều chỉnh của hóa đơn gốc đã ghi sổ: hóa đơn điều chỉnh (đã ghi sổ) điều chỉnh số liệu của hóa đơn gốc — trả hàng / giảm giá / chiết khấu trừ, điều chỉnh tăng cộng. Hóa đơn gốc không bị sửa.
         api.MapGet("/invoices/adjusted", async (HttpContext http, HakDbContext db, string ids) =>

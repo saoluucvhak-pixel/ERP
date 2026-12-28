@@ -13,7 +13,7 @@ import { useListIntent, useOpenTarget, focusRowProps } from './opentarget'
 import { SmartFilter } from './SmartFilter'
 import { ListTail } from './ListTail'
 import { useCounts, useServerList, type ListPage } from './serverlist'
-import { afterParams } from './listpages.ts'
+import { afterParams, sumsText } from './listpages.ts'
 import { groupSelects, useGroups } from './groupdata'
 import { addMoney, csvCell, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { CurrencySelect } from './CurrencySelect'
@@ -185,7 +185,7 @@ function PaymentOrders() {
                 }}>Hủy</button>}
               </td>
             </tr>))}
-            <ListTail list={orders} cols={10} none="Không có lệnh thanh toán khớp bộ lọc." />
+            <ListTail list={orders} cols={10} none="Không có lệnh thanh toán khớp bộ lọc." sums={sumsText(orders.total, orders.sums, { amount: 'số tiền' })} />
           </tbody>
         </table>
       </div>

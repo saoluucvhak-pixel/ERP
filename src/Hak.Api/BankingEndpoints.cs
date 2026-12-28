@@ -59,7 +59,11 @@ public static class BankingEndpoints
                         SearchRow.Of((ListSearch.Partner, partners.Text(p.PartnerId)), (ListSearch.Partner, p.BeneficiaryName))))).Select(p => p.Id).ToList();
             }
             var (rows, total, next) = await ListPages.PageAsync(ordered, rest, hits, s, t, p => new ListCursor(p.RequestedDate, p.Number, p.Id));
-            return Results.Ok(new { items = rows.Select(Dto), total, hasMore = next is not null, next });
+            // Số tiền lệnh mỗi loại tiền một dòng (lệnh không ghi loại tiền là tiền ghi sổ), không cộng chung.
+            // Chỉ tính ở lần tải đầu; tải tiếp thì giao diện giữ tổng của lần đầu.
+            var amounts = rest is null && s == 0 ? await ordered.Select(p => new { p.Id, p.Currency, p.Amount }).ToListAsync() : null;
+            var sums = amounts is null ? null : ListSum.Of(ListSum.Matching(amounts, hits, p => p.Id), [new("amount", p => p.Amount, p => p.Currency)]);
+            return Results.Ok(new { items = rows.Select(Dto), total, hasMore = next is not null, next, sums });
         });
         api.MapPost("/payment-orders", async (HttpContext http, PaymentOrderInput r, PaymentOrderService s) => Results.Ok(Dto(await s.CreateAsync(await http.SessionAsync(), r))));
         api.MapPost("/payment-orders/transfer-file", async (HttpContext http, TransferFileRequest r, PaymentOrderService s) => Results.Ok(await s.TransferFileAsync(await http.SessionAsync(), r.Items)));

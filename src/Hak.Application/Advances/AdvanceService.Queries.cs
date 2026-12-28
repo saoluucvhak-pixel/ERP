@@ -72,7 +72,8 @@ public sealed record AdvanceAgingRow(Guid EmployeeId, string EmployeeCode, strin
 /// <param name="Status">Danh sách trạng thái cách nhau dấu phẩy, hoặc "overdue" (quá hạn quyết toán), "pending" (có chứng từ chờ ghi sổ).</param>
 public sealed record AdvanceQuery(DateOnly? AsOf = null, DateOnly? From = null, DateOnly? To = null, string? Status = null, Guid? EmployeeId = null, string? Text = null, int Skip = 0, int Take = 100);
 
-public sealed record AdvancePage(IReadOnlyList<AdvanceRow> Items, int Total, bool HasMore, IReadOnlyDictionary<string, int> Counts);
+/// <param name="Sums">Tổng số tiền đề nghị và còn nợ của toàn bộ kết quả lọc, không chỉ trang đang xem.</param>
+public sealed record AdvancePage(IReadOnlyList<AdvanceRow> Items, int Total, bool HasMore, IReadOnlyDictionary<string, int> Counts, IReadOnlyList<ListSum>? Sums = null);
 
 public sealed partial class AdvanceService
 {
@@ -116,7 +117,7 @@ public sealed partial class AdvanceService
         var ordered = rows.OrderByDescending(r => r.RequestDate).ThenByDescending(r => r.Number, StringComparer.Ordinal).ToList();
         var skip = Math.Max(0, query.Skip); var take = Math.Clamp(query.Take, 1, 500);
         var page = ordered.Skip(skip).Take(take).ToList();
-        return new AdvancePage(page, ordered.Count, skip + page.Count < ordered.Count, counts);
+        return new AdvancePage(page, ordered.Count, skip + page.Count < ordered.Count, counts, ListSum.Of(ordered, new("amount", r => r.Amount), new("outstanding", r => r.Outstanding)));
     }
 
     public async Task<AdvanceView> GetAsync(SessionContext ctx, Guid id, DateOnly? asOf = null)

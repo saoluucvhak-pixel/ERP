@@ -19,6 +19,7 @@ import { QtyInput } from './QtyInput'
 import { useOpenGuard } from './unsaved'
 import { useServerList, type ListPage } from './serverlist'
 import { ListTail } from './ListTail'
+import { everyPage, sumsRows, sumsText } from './listpages'
 import { PhotosToggle } from './Photos'
 import { navStore } from './nav'
 
@@ -101,6 +102,7 @@ export function AdvancesView() {
   }, [asOf])
   const fetchOne = useCallback(async (id: string) => (await get<View>(`/advances/${id}${asOf ? `?asOf=${asOf}` : ''}`)).row, [asOf])
   const [want] = useState(() => navStore.intent?.list?.status)   // từ bảng kiểm đóng kỳ, hàng việc: mở đúng nhóm đã đếm
+  const toCells = (r: Row) => [r.number, `${r.employeeCode} – ${r.employeeName}`, r.department ?? '', r.purpose, r.amount, r.requestDate, r.dueDate, stateText(r), r.paid, r.outstanding, String(r.overdueDays)]
   const list = useServerList<Row>({ id: 'advances', allDates: true, init: want ? { chip: want } : undefined, fetchPage, fetchOne, openId })
   const { reload, rows } = list
   const loadAging = useCallback(() => run(async () => setAging(await get<Aging[]>(`/advances/aging?asOf=${asOf || today()}`))), [run, asOf])
@@ -196,7 +198,10 @@ export function AdvancesView() {
         <button onClick={() => load()} disabled={busy || list.busy}>Tải lại</button>
         <ExportButton fileName={`Tam_ung_${asOf || today()}`} sheet="Tạm ứng" title="Sổ theo dõi tạm ứng" subtitle={`Tính đến ngày ${formatDate(asOf || today())}`} disabled={rows.length === 0}
           columns={[{ header: 'Số', width: 16 }, { header: 'Nhân viên', width: 24 }, { header: 'Bộ phận', width: 18 }, { header: 'Lý do', width: 36 }, { header: 'Số tiền', numeric: true, width: 16 }, { header: 'Ngày đề nghị', width: 14 }, { header: 'Hạn quyết toán', width: 14 }, { header: 'Trạng thái', width: 26 }, { header: 'Đã chi', numeric: true, width: 16 }, { header: 'Còn nợ', numeric: true, width: 16 }, { header: 'Quá hạn (ngày)', numeric: true, width: 12 }]}
-          rows={rows.map(r => [r.number, `${r.employeeCode} – ${r.employeeName}`, r.department ?? '', r.purpose, r.amount, r.requestDate, r.dueDate, stateText(r), r.paid, r.outstanding, String(r.overdueDays)])} />
+          rows={rows.map(toCells)} count={list.total}
+          // Excel và bản in lấy MỌI đề nghị khớp bộ lọc (không chỉ phần đã tải), dòng Cộng lấy đúng tổng máy chủ hiện ở chân danh sách.
+          load={async () => { const pages: Page[] = []; const all = await everyPage(async (_after, skip) => { const p = await fetchPage(list.where, skip, 500); pages.push(p); return p })
+            return { rows: all.map(toCells), totals: sumsRows(all.length, pages[0]?.sums, 11, { amount: 4, outstanding: 9 }) } }} />
         {!book && <button className="primary" onClick={() => setForm(blankRequest())}>Lập đề nghị tạm ứng</button>}
       </div>
       {book && <p className="msg" role="status">Đang xem sổ tại ngày {formatDate(asOf)}: chỉ đề nghị lập đến hết ngày này, số liệu theo chứng từ ghi sổ đến hết ngày này. Các thao tác tắt trong chế độ này.</p>}
@@ -229,7 +234,7 @@ export function AdvancesView() {
               {owes(r) && !r.settlementPending && <button className="primary" disabled={busy} onClick={() => setPay({ row: r, cash: '', date: today(), viaOrder: false, extra: true })}>Chi bổ sung</button>}
               {(r.status === 'Requested' || (r.status === 'Approved' && !r.paymentPending)) && <button disabled={busy} onClick={async () => { const n = await askText('Lý do hủy:'); if (n) act('Đã hủy đề nghị.', () => post(`/advances/${r.id}/cancel?${vr(r)}`, { reason: n })) }}>Hủy</button>}
             </>}<button onClick={() => openView(r)}>Xem</button></td></tr>)}
-            <ListTail list={list} cols={8} none="Không có đề nghị tạm ứng khớp bộ lọc." /></tbody>
+            <ListTail list={list} cols={8} none="Không có đề nghị tạm ứng khớp bộ lọc." sums={sumsText(list.total, list.sums, { amount: 'số tiền', outstanding: 'còn nợ' })} /></tbody>
         </table></div>
       </>}
 
