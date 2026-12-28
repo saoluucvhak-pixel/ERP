@@ -46,5 +46,20 @@ Không đổi định khoản, số dư, phương pháp thuế, giá xuất kho.
 
 - Nhập lô đơn vị tính, tỷ giá từ Excel; lịch sử từng dòng tỷ giá ngoài nhật ký chung.
 - Một vật tư nhiều đơn vị quy đổi (thùng và lốc); nhập chứng từ theo đơn vị quy đổi.
-- Dùng bảng tỷ giá cho dự báo dòng tiền (`CurrentRates`) và cho đánh giá lại cuối kỳ: đổi cách tính nên cần chị duyệt riêng.
+- ~~Dùng bảng tỷ giá cho dự báo dòng tiền (`CurrentRates`) và cho đánh giá lại cuối kỳ~~: chị duyệt 28/12/2026, làm ở phần dưới.
 - Khởi tạo theo phân hệ (trạng thái cấu hình, người phụ trách), xem trước màn theo vai trò: chưa làm.
+
+# Đánh giá lại ngoại tệ và dự báo lấy tỷ giá từ bảng tỷ giá (28/12/2026)
+
+Chị duyệt bốn điểm ngày 28/12/2026, ngân hàng mặc định chọn trong app. Migration `Phase64FxQuoteBank` (thêm cột `Company.FxQuoteBank`, SQLite và PostgreSQL).
+
+| Điểm | Cách làm | Bằng chứng |
+|---|---|---|
+| Loại tỷ giá | Số dư Nợ (tiền, phải thu) điền tỷ giá mua, số dư Có (phải trả) điền tỷ giá bán. Thiếu một loại thì để trống, không lấy loại kia thay. | `FxQuoteService.RevaluationRatesAsync`, `FxQuoteRevaluationTests` |
+| Ngân hàng | Thiết lập "Ngân hàng lấy tỷ giá" trong Bảng tỷ giá (quyền thiết lập hệ thống, có nhật ký). Chưa chọn thì chỉ lấy khi ngày đó bảng có đúng một ngân hàng. Tiền gửi (chế độ cho tỷ giá riêng, TT99) điền tỷ giá mua của ngân hàng mở tài khoản, nối tên ngân hàng không phân biệt dấu, hoa thường. | `SetBankAsync`, `SameBank` |
+| Ngày chưa có tỷ giá | Lấy ngày công bố gần nhất trước đó và hiện cảnh báo ghi rõ ngày đã lấy. | `Pick` |
+| Dự báo | `CurrentRates` ưu tiên bảng tỷ giá (phải thu theo mua, phải trả theo bán của ngân hàng mặc định), chỉ khi có cả hai; không có thì như cũ. | `CurrentRateService.cs` |
+
+Không đổi: tài khoản hạch toán chênh lệch (TT99 ghi thuần vào 515/635, TT133 qua 413), không tự hoàn nhập đầu kỳ sau, hủy bằng chức năng hủy lần đánh giá. Tỷ giá điền sẵn vẫn sửa được trước khi ghi sổ; nguồn tỷ giá tự ghi ngân hàng và ngày đã lấy. Lần đánh giá đã ghi sổ giữ tỷ giá đã lưu.
+
+Lưu ý: TT99 (TK 413 mục 1.5.1) nói tiền gửi dùng tỷ giá mua bán chuyển khoản trung bình của ngân hàng mở tài khoản. Theo điểm chị duyệt, phần mềm điền tỷ giá mua; người làm sửa được nếu cần dùng tỷ giá trung bình.

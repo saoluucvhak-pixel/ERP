@@ -7411,6 +7411,11 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("character varying(3)")
                         .HasColumnName("functional_currency");
 
+                    b.Property<string>("FxQuoteBank")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("fx_quote_bank");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");

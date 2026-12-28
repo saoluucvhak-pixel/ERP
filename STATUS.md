@@ -1,3 +1,7 @@
+## Đánh giá lại ngoại tệ, dự báo lấy tỷ giá từ bảng tỷ giá — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chọn ngân hàng lấy tỷ giá trong Bảng tỷ giá; màn đánh giá lại điền sẵn tỷ giá mua cho số dư Nợ, tỷ giá bán cho số dư Có, tiền gửi lấy tỷ giá của ngân hàng mở tài khoản, thiếu ngày thì lấy ngày gần nhất trước và báo; dự báo ưu tiên bảng tỷ giá. Migration `Phase64FxQuoteBank`. Tài khoản hạch toán, cách hủy không đổi. Chi tiết: `docs/audit/2026-12-28-data-entry-review.md`.
+
 # STATUS — theo Definition of Done (master prompt §48)
 
 ## Tìm kiếm: đợt 4, tìm nhanh toàn hệ thống — 28/12/2026
