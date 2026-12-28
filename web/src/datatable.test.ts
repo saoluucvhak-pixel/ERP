@@ -41,3 +41,12 @@ test('khoảng ngày nhiều năm được chia theo năm tài chính; bỏ tr�
   assert.deepEqual(wholeRange(years, '2026-03-01', '2026-03-31'), { from: '2026-03-01', to: '2026-03-31' })
   assert.equal(wholeRange(years, '0002-03-01', '2026-03-31'), null); assert.equal(wholeRange(years, '2026-04-01', '2026-03-31'), null); assert.equal(wholeRange([], '', ''), null)
 })
+
+test('ô tìm và sắp xếp so số tiền bằng chuỗi thập phân, không qua số thực (lỗi 8)', () => {
+  // Số thực chỉ giữ khoảng 15–16 chữ số: 999.999.999.999.999,9999 và 1.000.000.000.000.000 thành cùng một số.
+  const big = [row('2026-03-01', '131', 'A', '999999999999999.9999', '0'), row('2026-03-02', '131', 'B', '1000000000000000', '0'), row('2026-03-03', '131', 'C', '9007199254740993', '0')]
+  assert.deepEqual(viewRows(big, columns, [], { ...state, q: '=999.999.999.999.999,9999' }).map(r => r.text), ['A'])
+  assert.deepEqual(viewRows(big, columns, [], { ...state, q: '>999.999.999.999.999,9999' }).map(r => r.text), ['B', 'C'])
+  assert.deepEqual(sortRows([big[2], big[1], big[0]], columns[3], 'asc').map(r => r.text), ['A', 'B', 'C'])
+  assert.deepEqual(sortRows([row('', '', 'x', '9007199254740992', '0'), row('', '', 'y', '9007199254740993', '0')], columns[3], 'desc').map(r => r.text), ['y', 'x'])
+})

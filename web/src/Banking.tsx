@@ -13,6 +13,7 @@ import { useListIntent, useOpenTarget, focusRowProps } from './opentarget'
 import { SmartFilter } from './SmartFilter'
 import { ListTail } from './ListTail'
 import { useCounts, useServerList, type ListPage } from './serverlist'
+import { afterParams } from './listpages.ts'
 import { groupSelects, useGroups } from './groupdata'
 import { addMoney, csvCell, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { CurrencySelect } from './CurrencySelect'
@@ -57,8 +58,8 @@ function PaymentOrders() {
   const [printing, setPrinting] = useState<PaymentOrder[] | null>(null)
   const { busy, error, setError, run } = useAction()
   const partnerGroups = useGroups('Partner')
-  const fetchPage = useCallback(({ search, chip, status, ...rest }: Record<string, string>, skip: number, take: number) =>
-    get<ListPage<PaymentOrder>>(`/payment-orders/page?${new URLSearchParams({ ...rest, ...(search ? { text: search } : {}), ...(chip || status ? { status: chip || status } : {}), skip: String(skip), take: String(take) })}`), [])
+  const fetchPage = useCallback(({ search, chip, status, ...rest }: Record<string, string>, skip: number, take: number, after?: string) =>
+    get<ListPage<PaymentOrder>>(`/payment-orders/page?${new URLSearchParams({ ...rest, ...(search ? { text: search } : {}), ...(chip || status ? { status: chip || status } : {}), ...afterParams(after, skip), take: String(take) })}`), [])
   const fetchOne = useCallback(async (id: string) => (await get<ListPage<PaymentOrder>>(`/payment-orders/page?ids=${id}`)).items[0] ?? null, [])
   // Lệnh chờ duyệt, chờ gửi thường kéo sang tháng sau: mở ra với mọi ngày, người dùng tự thu hẹp.
   const orders = useServerList<PaymentOrder>({ id: 'payment-orders', allDates: true, extra: { ...(only?.ids ? { ids: only.ids.join(',') } : {}), ...(only?.status ? { status: only.status } : {}) }, fetchPage, fetchOne, openId, size: 200 })

@@ -97,7 +97,7 @@ public static class InventoryEndpoints
             return Results.Ok(docs.Select(Dto));
         });
         // Phân trang phía máy chủ (mới nhất trước) kèm tổng số và cờ còn thêm: giao diện tải được MỌI phiếu, không bị cắt 1000 như danh sách cũ.
-        api.MapGet("/stock-documents/page", async (HttpContext http, HakDbContext db, DateOnly? from, DateOnly? to, int? skip, int? take,
+        api.MapGet("/stock-documents/page", async (HttpContext http, HakDbContext db, DateOnly? from, DateOnly? to, int? skip, int? take, string? after, StockService stock,
             StockDocumentType? type, StockDocumentStatus? status, Guid? partnerId, bool? counted, string? text, Guid? warehouseId, Guid? partnerGroupId, Guid? itemGroupId) =>
         {
             var ctx = await http.SessionAsync(); ctx.RequireAny(Permissions.VoucherView, Permissions.StockDocument);
@@ -112,18 +112,22 @@ public static class InventoryEndpoints
             if (partnerGroupId is { } pg) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Partner, pg); q = q.Where(d => d.PartnerId != null && of.Contains(d.PartnerId.Value)); }
             if (itemGroupId is { } ig) { var of = await GroupScope.EntitiesAsync(db, ctx.CompanyId, GroupDomain.Item, ig); q = q.Where(d => d.Lines.Any(l => of.Contains(l.ItemId))); }
             var s = Math.Max(0, skip ?? 0); var t = Math.Clamp(take ?? 200, 1, 500);
+            var ordered = q.OrderByDescending(d => d.PostingDate).ThenByDescending(d => d.Number).ThenByDescending(d => d.Id);
+            var rest = ListCursor.Parse(after) is { } c ? ordered.Where(d => d.PostingDate < c.Date || (d.PostingDate == c.Date && (string.Compare(d.Number, c.Number) < 0 || (d.Number == c.Number && d.Id.CompareTo(c.Id) < 0)))) : null;
+            List<Guid>? hits = null;
             var find = ListSearch.Parse(text).ThrowIfInvalid();
             if (!find.IsEmpty)
             {
                 var (partners, items) = (await ListPages.PartnersAsync(db, ctx.CompanyId), await ListPages.ItemsAsync(db, ctx.CompanyId));
-                var hits = (await q.OrderByDescending(d => d.PostingDate).ThenByDescending(d => d.Number).Select(d => new { d.Id, d.Number, d.Description, d.PartnerId, Items = d.Lines.Select(l => l.ItemId).ToList() }).AsSplitQuery().ToListAsync())
-                    .Where(d => find.Matches(d.Number, [d.Description, partners.Text(d.PartnerId), .. d.Items.Select(i => items.Text(i))])).Select(d => d.Id).ToList();
-                var found = await ListPages.RowsAsync(db.StockDocuments.AsNoTracking().Include(d => d.Lines), hits.Skip(s).Take(t).ToList(), d => d.Id);
-                return Results.Ok(new { items = found.Select(Dto), total = hits.Count, hasMore = s + found.Count < hits.Count });
+                // Giá trị phiếu cần quyền xem chứng từ như màn xem giá trị; báo rõ thay vì lỗi thiếu quyền chung (người chỉ có quyền phiếu kho vẫn tìm theo chữ được).
+                if (find.HasAmount && !ctx.Permissions.Contains(Permissions.VoucherView))
+                    throw new DomainException(ErrorCodes.ValidationFailed, "Tìm theo số tiền cần quyền xem chứng từ (xem giá trị phiếu kho). Bỏ điều kiện số tiền (như >500tr) để tìm theo số phiếu, diễn giải, đối tượng, vật tư.");
+                var amounts = find.HasAmount ? await stock.DocumentAmountsAsync(ctx, q) : [];
+                hits = (await ordered.Select(d => new { d.Id, d.Number, d.Description, d.PartnerId, Items = d.Lines.Select(l => l.ItemId).ToList() }).AsSplitQuery().ToListAsync())
+                    .Where(d => find.Matches(d.Number, [d.Description, partners.Text(d.PartnerId), .. d.Items.Select(i => items.Text(i))], amounts.TryGetValue(d.Id, out var v) ? [v] : [])).Select(d => d.Id).ToList();
             }
-            var total = await q.CountAsync();
-            var docs = await q.Include(d => d.Lines).OrderByDescending(d => d.PostingDate).ThenByDescending(d => d.Number).Skip(s).Take(t).ToListAsync();
-            return Results.Ok(new { items = docs.Select(Dto), total, hasMore = s + docs.Count < total });
+            var (docs, total, next) = await ListPages.PageAsync(ordered.Include(d => d.Lines), rest?.Include(d => d.Lines), hits, s, t, d => new ListCursor(d.PostingDate, d.Number, d.Id));
+            return Results.Ok(new { items = docs.Select(Dto), total, hasMore = next is not null, next });
         });
         api.MapGet("/stock-documents/{id:guid}", async (HttpContext http, Guid id, HakDbContext db) =>
         {

@@ -66,9 +66,9 @@ export function OrdersView() {
   const setInfo = (text: string) => setDone({ text })
   const [contracts, setContracts] = useState<ContractRef[]>([])
   const partnerGroups = useGroups('Partner'), itemGroups = useGroups('Item')
-  const fetchPage = useCallback((w: Record<string, string>, skip: number, take: number) => {
+  const fetchPage = useCallback((w: Record<string, string>, skip: number, take: number, after?: string) => {
     const { chip, status, ...rest } = w
-    return get<ListPage<Order>>(`/orders?${new URLSearchParams({ ...rest, ...(status ? { status } : {}), ...(chip === 'byContract' ? { byContract: 'true' } : chip ? { status: chip } : {}), page: String(Math.floor(skip / take) + 1), pageSize: String(take) })}`)
+    return get<ListPage<Order>>(`/orders?${new URLSearchParams({ ...rest, ...(status ? { status } : {}), ...(chip === 'byContract' ? { byContract: 'true' } : chip ? { status: chip } : {}), page: String(Math.floor(skip / take) + 1), pageSize: String(take), ...(after ? { after } : {}) })}`)
   }, [])
   const fetchOne = useCallback((id: string) => get<Order>(`/orders/${id}`), [])
   const orders = useServerList<Order>({ id: 'orders', extra: { kind }, fetchPage, fetchOne })
@@ -95,14 +95,13 @@ export function OrdersView() {
   const applied = useRef(false)
   useEffect(() => {
     let live = true
-    get<ContractRef[]>(`/contracts?kind=${kind}`).then(all => {
+    get<ContractRef[]>(`/contracts?kind=${kind}&usable=true`).then(all => {
       if (!live) return
-      const usable = all.filter(x => x.status === 'Active' && !x.expired)
-      setContracts(usable)
+      setContracts(all)
       // Mở từ màn Hợp đồng: áp hợp đồng nguồn đúng một lần, ngay khi danh sách về.
       if (!fromContract || applied.current) return
       applied.current = true
-      const source = usable.find(c => c.id === fromContract.id)
+      const source = all.find(c => c.id === fromContract.id)
       if (source) attachContract(source, false)
       else setError(new Error('Hợp đồng vừa chọn không còn hiệu lực nên không lập đơn kế thừa được.'))
     }).catch(() => { if (live) setContracts([]) })
@@ -265,7 +264,7 @@ export function OrdersView() {
         </div>
       )}
       <div className="scroll">
-        <SmartFilter label="Đơn hàng" dateLabel="ngày đơn" {...orders.bar} placeholder="Tìm số đơn, đối tượng, hợp đồng, vật tư, diễn giải" hint={'Tìm trong toàn bộ đơn của khoảng ngày đã chọn; gõ nhiều từ, không cần dấu; "cụm từ" để khớp nguyên cụm.'}
+        <SmartFilter label="Đơn hàng" dateLabel="ngày đơn" {...orders.bar} placeholder="Tìm số đơn, đối tượng, hợp đồng, vật tư; ví dụ >500tr" hint={'Tìm trong toàn bộ đơn của khoảng ngày đã chọn; gõ nhiều từ, không cần dấu; "cụm từ" để khớp nguyên cụm; >500tr, <=2ty, 10tr..50tr để lọc theo giá trị đơn (sau chiết khấu, trước hoặc sau thuế).'}
           selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }, ...groupSelects(partnerGroups, itemGroups, kind)]}
           chips={[{ key: 'Draft', label: 'Chờ xác nhận', count: chipCounts.Draft }, { key: 'Confirmed', label: 'Đang thực hiện', count: chipCounts.Confirmed }, { key: 'byContract', label: 'Theo hợp đồng', count: chipCounts.byContract }]} />
         <ErrorBox error={orders.error} />
