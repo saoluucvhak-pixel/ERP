@@ -225,10 +225,15 @@ public class DrynessIntegrationTests
         await fx.S.Stock.ReverseDocumentAsync(fx.H.Approver, ship.Id, D(3, 4), "Xuất nhầm");
         var row = Assert.Single(await fx.S.Dryness.SummaryAsync(fx.H.Auditor, D(3, 1), D(3, 31)));
         Assert.Equal((110m, 50.2m, 45.64m), (row.ClosingMt, row.EstimatedClosingBdmt, row.ClosingDrynessPercent));
-        await fx.S.Stock.ReverseDocumentAsync(fx.H.Approver, r2.Id, D(3, 5), "Nhập nhầm");
+        Assert.Equal((10m, 0m), (row.UnmeasuredInMt, row.UnmeasuredOutMt));          // phiếu xuất đã đảo không còn ở cột chưa đo
+        // Phiếu nhập chỉ đảo được khi chưa có nghiệp vụ kho sau nó: nhập thêm một phiếu chưa đo rồi đảo chính phiếu đó.
+        var r3 = await fx.Receive(D(3, 5), 20, 30_000_000);                             // tạm tính 20 × 52% = 10,4
         row = Assert.Single(await fx.S.Dryness.SummaryAsync(fx.H.Auditor, D(3, 1), D(3, 31)));
-        Assert.Equal((100m, 45m, 45m), (row.ClosingMt, row.EstimatedClosingBdmt, row.ClosingDrynessPercent));
-        Assert.Equal((0m, 0m), (row.UnmeasuredInMt, row.UnmeasuredOutMt));
+        Assert.Equal((130m, 60.6m), (row.ClosingMt, row.EstimatedClosingBdmt));
+        await fx.S.Stock.ReverseDocumentAsync(fx.H.Approver, r3.Id, D(3, 6), "Nhập nhầm");
+        row = Assert.Single(await fx.S.Dryness.SummaryAsync(fx.H.Auditor, D(3, 1), D(3, 31)));
+        Assert.Equal((110m, 50.2m, 45.64m), (row.ClosingMt, row.EstimatedClosingBdmt, row.ClosingDrynessPercent));
+        Assert.Equal((10m, 0m), (row.UnmeasuredInMt, row.UnmeasuredOutMt));
     }
 
     [Fact]
