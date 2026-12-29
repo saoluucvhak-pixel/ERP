@@ -8,6 +8,7 @@ import { formatDate, formatMoney, today } from './money'
 import { problemText, readSheetBook, type WorkbookData } from './sheetread'
 import { mapSheet, type ImportField, type MappedSheet } from './importmap'
 import { loadPart } from './loadpart'
+import { navStore } from './nav'
 
 type Field = ImportField
 interface Kind { title: string; path: string; fields: Field[]; example: string[][]; help: string }
@@ -156,7 +157,50 @@ const KINDS: Record<string, Kind> = {
   },
 }
 
-interface Batch { id: string; createdAt: string; createdBy: string; fileName?: string | null; sheetName?: string | null; voucherCount: number; from?: string | null; to?: string | null; total: string; statuses: Record<string, number> }
+interface Batch { id: string; createdAt: string; createdBy: string; fileName?: string | null; sheetName?: string | null; voucherCount: number; from?: string | null; to?: string | null; total: string; statuses: Record<string, number>
+  status?: 'Committed' | 'Failed'; lineCount?: number; fileTotal?: string; issueCount?: number }
+interface BatchVoucher { id: string; number: string; postingDate: string; amount: string; status: string; sourceKey: string | null; sourceLine: number | null; lineCount: number | null }
+interface BatchDetail { batch: Batch; vouchers: BatchVoucher[]; issues: Issue[] }
+const ISSUE_COLUMNS = [{ header: 'Dòng' }, { header: 'Cột' }, { header: 'Lỗi', width: 70 }]
+const issueRows = (list: Issue[]) => list.map(i => [i.line ? String(i.line) : '', i.field, i.message])
+
+/**
+ * Lịch sử lô nhập chứng từ: mỗi lần bấm nhập là một lô, kể cả lần bị từ chối vì lỗi (không tạo gì, giữ danh sách lỗi để tải về).
+ * Mở lô để xem từng chứng từ với trạng thái hiện tại và dòng nguồn trong tệp. Chỉ đọc: chứng từ đã ghi sổ không xóa ở đây, sửa bằng chứng từ đảo ở màn Chứng từ.
+ */
+function ImportBatchHistory({ reload }: { reload: string }) {
+  const [batches, setBatches] = useState<Batch[]>([])
+  const [open, setOpen] = useState<BatchDetail | null>(null)
+  const { busy, error, run } = useAction()
+  const load = useCallback(() => run(async () => setBatches(await get<Batch[]>('/import/vouchers/batches'))), [run])
+  useEffect(() => { load() }, [load, reload])
+  const show = (id: string) => run(async () => setOpen(await get<BatchDetail>(`/import/vouchers/batches/${id}`)))
+  const failed = (b: Batch) => b.status === 'Failed'
+  return <section className="panel" data-section="import-history">
+    <div className="toolbar"><h3>Lịch sử lô nhập chứng từ</h3><button disabled={busy} onClick={load}>Tải lại</button></div>
+    <ErrorBox error={error} />
+    <div className="scroll" style={{ maxHeight: 320 }}><table className="grid" aria-label="Lịch sử lô nhập">
+      <thead><tr><th>Thời gian</th><th>Người nhập</th><th>Tệp</th><th className="num">Số dòng</th><th className="num">Chứng từ</th><th className="num">Tổng Nợ của tệp</th><th>Kết quả</th><th /></tr></thead>
+      <tbody>{batches.map(b => <tr key={b.id}><td>{new Date(b.createdAt).toLocaleString('vi-VN')}</td><td>{b.createdBy}</td><td>{b.fileName ?? 'không rõ tệp'}{b.sheetName ? ` (${b.sheetName})` : ''}</td>
+        <td className="num">{b.lineCount || ''}</td><td className="num">{b.voucherCount}</td><td className="num">{formatMoney(b.fileTotal && b.fileTotal !== '0' ? b.fileTotal : b.total)}</td>
+        <td>{failed(b) ? <span style={{ color: 'var(--danger)' }}>Lỗi, không tạo gì ({b.issueCount} lỗi)</span> : statusText(b.statuses)}</td>
+        <td><button disabled={busy} onClick={() => show(b.id)}>{failed(b) ? 'Xem lỗi' : 'Xem chứng từ'}</button></td></tr>)}
+        {!busy && batches.length === 0 && <tr><td colSpan={8} className="muted">Chưa có lô nhập nào.</td></tr>}</tbody></table></div>
+    {open && <div className="panel" aria-label="Chi tiết lô nhập">
+      <div className="toolbar"><b>Lô {new Date(open.batch.createdAt).toLocaleString('vi-VN')} · {open.batch.fileName ?? 'không rõ tệp'}</b><button onClick={() => setOpen(null)}>Đóng</button></div>
+      {open.issues.length > 0 && <>
+        <p>Lần nhập này bị từ chối, không tạo chứng từ nào. Sửa đúng các dòng dưới đây trong tệp rồi nhập lại; chứng từ đã nhập ở lô khác sẽ bị báo trùng mã, không tạo thêm.</p>
+        <div className="scroll" style={{ maxHeight: 280 }}><table className="grid"><thead><tr><th>Dòng</th><th>Cột</th><th>Lỗi</th></tr></thead>
+          <tbody>{open.issues.map((i, n) => <tr key={n}><td>{i.line || '—'}</td><td>{i.field}</td><td>{i.message}</td></tr>)}</tbody></table></div>
+        <ExportButton fileName="loi-nhap-chung-tu" sheet="Lỗi" title="Lỗi nhập chứng từ" columns={ISSUE_COLUMNS} rows={issueRows(open.issues)} />
+      </>}
+      {open.vouchers.length > 0 && <div className="scroll" style={{ maxHeight: 320 }}><table className="grid"><thead><tr><th>Dòng trong tệp</th><th>Mã trong tệp</th><th>Số chứng từ</th><th>Ngày</th><th className="num">Tổng Nợ</th><th>Trạng thái</th></tr></thead>
+        <tbody>{open.vouchers.map(v => <tr key={v.id}><td>{v.sourceLine ?? ''}{v.lineCount ? ` (${v.lineCount} dòng)` : ''}</td><td>{v.sourceKey}</td>
+          <td><button className="link" onClick={() => navStore.go?.('vouchers', undefined, { open: { type: 'voucher', id: v.id } })}>{v.number}</button></td>
+          <td>{formatDate(v.postingDate)}</td><td className="num">{formatMoney(v.amount)}</td><td>{STATUS_VI[v.status] ?? v.status}</td></tr>)}</tbody></table></div>}
+    </div>}
+  </section>
+}
 interface ScopePreview { action: string; count: number; from?: string | null; to?: string | null; total: string; statuses: Record<string, number>; vouchers: { id: string; number: string; postingDate: string; amount: string; status: string }[]; fingerprint: string }
 interface PostItem { number: string; postingDate: string; amount: string; outcome: string; message?: string | null }
 const STATUS_VI: Record<string, string> = { Draft: 'Nháp', Submitted: 'Chờ duyệt', Approved: 'Đã duyệt, chưa ghi sổ', Posted: 'Đã ghi sổ', Rejected: 'Bị trả lại', Cancelled: 'Đã hủy', Reversed: 'Đã đảo' }
@@ -365,8 +409,10 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
         {result.issues.length > 0 && <div className="scroll" style={{ maxHeight: 320 }}><table className="grid">
           <thead><tr><th>Dòng</th><th>Cột</th><th>Lỗi</th></tr></thead>
           <tbody>{result.issues.map((i, n) => <tr key={n}><td>{i.line || '—'}</td><td>{i.field}</td><td>{i.message}</td></tr>)}</tbody></table></div>}
+        {result.issues.length > 0 && <ExportButton fileName="loi-nhap" sheet="Lỗi" title={`Lỗi nhập ${fileName || 'tệp'}`} columns={ISSUE_COLUMNS} rows={issueRows(result.issues)} />}
       </section>}
       {kind === 'vouchers' && <ImportedVoucherActions latest={result?.committed ? result.batchId : null} />}
+      {kind === 'vouchers' && <ImportBatchHistory reload={result?.batchId ?? ''} />}
     </>
   )
 }

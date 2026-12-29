@@ -1547,7 +1547,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<VoucherImportBatch>(e =>
         {
             e.HasIndex(x => new { x.CompanyId, x.CreatedAt });
-            e.Property(x => x.Kind).HasMaxLength(30); e.Property(x => x.FileName).HasMaxLength(260); e.Property(x => x.SheetName).HasMaxLength(100);
+            e.Property(x => x.Kind).HasMaxLength(30); e.Property(x => x.FileName).HasMaxLength(260); e.Property(x => x.SheetName).HasMaxLength(100); e.Property(x => x.Status).HasMaxLength(20).HasDefaultValue(VoucherImportBatch.Committed);
             e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<VoucherImportBatchLink>(e =>

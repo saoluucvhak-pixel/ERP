@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ImportData } from './ImportData'
+import { OpeningReconcile } from './OpeningReconcile'
 
 const TILES: { kind: string; icon: string; title: string; desc: string }[] = [
   { kind: 'accounts', icon: '📒', title: 'Hệ thống tài khoản', desc: 'Nhập danh mục tài khoản từ Excel' },
@@ -27,6 +28,7 @@ export function OpeningBalancesView() {
         {TILES.map(t => <button key={t.kind} className="card-tile" onClick={() => setKind(t.kind)}>
           <span className="flow-icon" aria-hidden>{t.icon}</span><span className="card-title">{t.title}</span><span className="muted">{t.desc}</span></button>)}
       </div>
+      <OpeningReconcile />
     </>
   )
 }

@@ -1,3 +1,7 @@
+## Rà soát nhập liệu giai đoạn 3 (phần 1): lịch sử lô nhập, đối chiếu số dư ban đầu — 29/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — lịch sử lô nhập chứng từ ở màn Nhập Excel/CSV (người nhập, thời gian, tệp, số dòng, tổng Nợ, số chứng từ theo trạng thái, lần nhập lỗi kèm danh sách lỗi tải về được; mở lô xem từng chứng từ với dòng nguồn); nút tải lỗi ở kết quả kiểm tra; đối chiếu số dư ban đầu tại ngày cắt ở màn Số dư ban đầu (cùng ngày cắt, đã ghi sổ; TK trung gian tồn kho về 0, chỉ ra kho tính hai lần; ngoại tệ có nguyên tệ; công nợ, kho, tài sản và trả trước, tạm ứng, vay, quỹ so sổ cái). Migration `Phase70ImportBatchHistory`. Không quyền mới, không đổi hạch toán. Phần 2 (bảng phụ thuộc cuối kỳ, kịch bản khấu hao, kiểm thử xuyên suốt) làm ở PR sau.
+
 # STATUS — theo Definition of Done (master prompt §48)
 
 ## Tìm, cộng theo số tiền dùng tổng Nợ lưu sẵn (migration Phase69) — 28/12/2026
