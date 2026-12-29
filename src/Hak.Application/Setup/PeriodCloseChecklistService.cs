@@ -7,6 +7,7 @@ using Hak.Application.Settlement;
 using Hak.Application.Trade;
 using Hak.Data;
 using Hak.Domain.Banking;
+using Hak.Domain.Catalog;
 using Hak.Domain.Common;
 using Hak.Domain.Inventory;
 using Hak.Domain.Organization;
@@ -46,16 +47,27 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
         // ---- chứng từ chưa xử lý
         var pending = await db.Vouchers.CountAsync(v => v.CompanyId == ctx.CompanyId && v.PostingDate >= periodStart && v.PostingDate <= periodEnd && (v.Status == VoucherStatus.Submitted || v.Status == VoucherStatus.Approved));
         Add("VOUCHERS_PENDING", Sev(pending > 0, "Blocking"), "Chứng từ đã gửi duyệt hoặc đã duyệt nhưng chưa ghi sổ", pending, null, pending > 0 ? "Duyệt và ghi sổ, hoặc từ chối trước khi khóa kỳ." : "", "vouchers");
-        var drafts = await db.Vouchers.CountAsync(v => v.CompanyId == ctx.CompanyId && v.PostingDate >= periodStart && v.PostingDate <= periodEnd && v.Status == VoucherStatus.Draft);
+        // Dấu bảng kiểm gồm cả danh sách chứng từ (Id, phiên bản) của mục cần xác nhận: thay nháp A bằng nháp B mà số lượng không đổi thì vẫn phải xác nhận lại (quyết định 10).
+        var keys = new Dictionary<string, IReadOnlyList<string>>();
+        static List<string> Keys(IEnumerable<(Guid Id, long Version)> rows) => rows.Select(r => $"{r.Id:N}:{r.Version}").Order(StringComparer.Ordinal).ToList();
+        var draftKeys = Keys((await db.Vouchers.AsNoTracking().Where(v => v.CompanyId == ctx.CompanyId && v.PostingDate >= periodStart && v.PostingDate <= periodEnd && v.Status == VoucherStatus.Draft)
+            .Select(v => new { v.Id, v.RowVersion }).ToListAsync()).Select(v => (v.Id, v.RowVersion)));
+        var drafts = draftKeys.Count; keys["VOUCHERS_DRAFT"] = draftKeys;
         Add("VOUCHERS_DRAFT", Sev(drafts > 0, "Confirm"), "Chứng từ nháp trong kỳ", drafts, null, drafts > 0 ? "Sau khi khóa kỳ không ghi sổ được vào kỳ này; ghi sổ hoặc hủy nháp." : "", "vouchers");
-        var stockDrafts = await db.StockDocuments.CountAsync(d => d.CompanyId == ctx.CompanyId && d.PostingDate >= periodStart && d.PostingDate <= periodEnd && d.Status == StockDocumentStatus.Draft);
+        var stockKeys = Keys((await db.StockDocuments.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId && d.PostingDate >= periodStart && d.PostingDate <= periodEnd && d.Status == StockDocumentStatus.Draft)
+            .Select(d => new { d.Id, d.RowVersion }).ToListAsync()).Select(d => (d.Id, d.RowVersion)));
+        var stockDrafts = stockKeys.Count; keys["STOCK_DRAFT"] = stockKeys;
         Add("STOCK_DRAFT", Sev(stockDrafts > 0, "Confirm"), "Phiếu kho nháp trong kỳ", stockDrafts, null, stockDrafts > 0 ? "Phiếu nháp chưa tác động kho và sổ cái." : "", "stock");
-        var invoiceDrafts = await db.CommercialInvoices.CountAsync(i => i.CompanyId == ctx.CompanyId && i.PostingDate >= periodStart && i.PostingDate <= periodEnd && i.Status == InvoiceStatus.Draft);
+        var invoiceKeys = Keys((await db.CommercialInvoices.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId && i.PostingDate >= periodStart && i.PostingDate <= periodEnd && i.Status == InvoiceStatus.Draft)
+            .Select(i => new { i.Id, i.RowVersion }).ToListAsync()).Select(i => (i.Id, i.RowVersion)));
+        var invoiceDrafts = invoiceKeys.Count; keys["INVOICE_DRAFT"] = invoiceKeys;
         Add("INVOICE_DRAFT", Sev(invoiceDrafts > 0, "Confirm"), "Hóa đơn nháp trong kỳ", invoiceDrafts, null, invoiceDrafts > 0 ? "Hóa đơn nháp chưa vào công nợ, thuế và sổ cái." : "", "trade");
 
         // ---- tạm ứng: chứng từ chi, quyết toán, thu hoàn ứng, chi bổ sung còn nháp trong kỳ; khoản quá hạn quyết toán ở cuối kỳ
-        var advanceDrafts = await db.Vouchers.CountAsync(v => v.CompanyId == ctx.CompanyId && v.SourceSystem == Hak.Application.Advances.AdvanceService.Source && v.PostingDate >= periodStart && v.PostingDate <= periodEnd
-                                                              && (v.Status == VoucherStatus.Draft || v.Status == VoucherStatus.Submitted || v.Status == VoucherStatus.Approved));
+        var advanceKeys = Keys((await db.Vouchers.AsNoTracking().Where(v => v.CompanyId == ctx.CompanyId && v.SourceSystem == Hak.Application.Advances.AdvanceService.Source && v.PostingDate >= periodStart && v.PostingDate <= periodEnd
+                                                              && (v.Status == VoucherStatus.Draft || v.Status == VoucherStatus.Submitted || v.Status == VoucherStatus.Approved))
+            .Select(v => new { v.Id, v.RowVersion }).ToListAsync()).Select(v => (v.Id, v.RowVersion)));
+        var advanceDrafts = advanceKeys.Count; keys["ADVANCE_DRAFTS"] = advanceKeys;
         Add("ADVANCE_DRAFTS", Sev(advanceDrafts > 0, "Confirm"), "Chứng từ tạm ứng, quyết toán tạm ứng chưa ghi sổ", advanceDrafts, null,
             advanceDrafts > 0 ? "Còn phiếu chi tạm ứng, chứng từ quyết toán, phiếu thu hoàn ứng hoặc chi bổ sung chưa ghi sổ trong kỳ: số dư TK tạm ứng cuối kỳ chưa phản ánh các khoản này." : "", "advances");
         if (advances is not null)
@@ -70,6 +82,12 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
         var invDiff = inventory.Where(r => r.Difference != 0).ToList();
         Add("INVENTORY_GL", Sev(invDiff.Count > 0, "Blocking"), "Giá trị kho khớp sổ cái", invDiff.Count, invDiff.Sum(r => Math.Abs(r.Difference)),
             string.Join("; ", invDiff.Select(r => $"TK {r.AccountCode}: kho {r.StockValue} ≠ sổ {r.LedgerBalance}")), "stock");
+        // Bút toán ghi thẳng vào TK kho trong kỳ không qua phiếu kho: dù số dư cuối khớp vẫn cần xác minh; Cảnh báo kèm lý do, không chặn (quyết định 11, 14).
+        var invAccounts = inventory.Select(r => r.AccountId).ToList();
+        var direct = invAccounts.Count == 0 ? [] : await DirectPostings.Query(db, ctx.CompanyId, invAccounts, periodStart, periodEnd).ToListAsync();
+        Add("INVENTORY_DIRECT", Sev(direct.Count > 0, "Confirm"), "Bút toán vào TK kho không có phiếu kho", direct.Count, direct.Count > 0 ? direct.Sum(d => Math.Abs(d.Signed)) : null,
+            direct.Count > 0 ? $"Chứng từ: {string.Join(", ", direct.Select(d => d.Number).Distinct().Order(StringComparer.Ordinal).Take(10))}{(direct.Select(d => d.Number).Distinct().Count() > 10 ? " và các chứng từ khác" : "")}. Xác minh ở màn Đối chiếu dữ liệu." : "", "reconciliation");
+        keys["INVENTORY_DIRECT"] = direct.Select(d => d.LineId.ToString("N")).Order(StringComparer.Ordinal).ToList();
         // Đếm phiếu và dòng; số lượng ghi theo từng vật tư và đơn vị, không cộng tấn với cái, không đặt vào cột tiền.
         var pendingIssues = await stock.PendingIssuesAsync(ctx.CompanyId, periodEnd);
         var pendingDocs = pendingIssues.Select(p => p.DocumentId).Distinct().Count();
@@ -82,9 +100,17 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
         var sub = await settlement.ReconcileAsync(ctx, periodEnd);
         Add("SUBLEDGER_GL", Sev(!sub.IsReconciled, "Blocking"), "Sổ chi tiết công nợ khớp sổ cái", sub.Rows.Count, null,
             string.Join("; ", sub.Rows.Take(5).Select(r => $"TK {r.AccountCode}: {r.Issue ?? $"lệch {r.Difference}"}")), "arap");
-        var assetRows = (await assets.ReconcileAsync(ctx, periodEnd)).Where(r => r.Difference != 0).ToList();
+        var assetAll = await assets.ReconcileAsync(ctx, periodEnd);
+        var assetRows = assetAll.Where(r => !r.NoCards && r.Difference != 0).ToList();
+        var noCard = assetAll.Where(r => r.NoCards && r.LedgerBalance != 0).ToList();
+        // Tài khoản tài sản có số dư mà chưa có thẻ: Cảnh báo, không chặn; người khóa kỳ ghi lý do (quyết định 13, 14).
+        Add("ASSET_NO_CARD", Sev(noCard.Count > 0, "Confirm"), "Tài khoản tài sản có số dư nhưng chưa có thẻ", noCard.Count, noCard.Count > 0 ? noCard.Sum(r => Math.Abs(r.LedgerBalance)) : null,
+            string.Join("; ", noCard.Select(r => $"TK {r.AccountCode} ({r.Kind}): số dư {r.LedgerBalance.Vn()}")), "depreciation");
         Add("ASSET_GL", Sev(assetRows.Count > 0, "Blocking"), "Thẻ tài sản / CCDC khớp sổ cái", assetRows.Count, assetRows.Sum(r => Math.Abs(r.Difference)),
             string.Join("; ", assetRows.Select(r => $"TK {r.AccountCode} ({r.Kind}): thẻ {r.RegisterBalance} ≠ sổ {r.LedgerBalance}")), "depreciation");
+        var outsideLoans = await loans.OutsideContractsAsync(ctx, periodEnd);
+        Add("LOAN_UNLINKED", Sev(outsideLoans.Count > 0, "Confirm"), "Số dư tài khoản vay chưa gắn khế ước", outsideLoans.Count, outsideLoans.Count > 0 ? outsideLoans.Sum(r => Math.Abs(r.Balance)) : null,
+            string.Join("; ", outsideLoans.Select(r => $"TK {r.AccountCode}, {r.PartnerCode ?? "không có đối tượng"}: {r.Balance.Vn()}")), "loans");
         var loanRows = (await loans.ReconcileAsync(ctx, periodEnd)).Where(r => r.Difference != 0).ToList();
         Add("LOAN_GL", Sev(loanRows.Count > 0, "Blocking"), "Sổ vay khớp sổ cái", loanRows.Count, loanRows.Sum(r => Math.Abs(r.Difference)),
             string.Join("; ", loanRows.Select(r => $"TK {r.AccountCode} / {r.LenderCode}: sổ vay {r.RegisterBalance} ≠ sổ cái {r.LedgerBalance}")), "loans");
@@ -93,6 +119,16 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
         var unmatched = await (from l in db.BankStatementLines join st in db.BankStatements on l.StatementId equals st.Id
                                where st.CompanyId == ctx.CompanyId && l.TransactionDate >= periodStart && l.TransactionDate <= periodEnd && l.Status != StatementLineStatus.Matched select l.Id).CountAsync();
         Add("BANK_UNMATCHED", Sev(unmatched > 0, "Confirm"), "Dòng sao kê chưa khớp sổ", unmatched, null, unmatched > 0 ? "Đối chiếu ngân hàng là bước riêng; còn dòng chưa khớp (kể cả phí, lãi chờ xử lý)." : "", "bank");
+        // Tài khoản tiền gửi có phát sinh trong kỳ mà sao kê chưa phủ đến cuối kỳ: không chặn (khoản chuyển kỳ hợp lệ vẫn có), người khóa kỳ xác nhận kèm lý do (quyết định 7, 8).
+        var bankCodes = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.CashKind == CashKind.Bank).ToDictionaryAsync(a => a.Id, a => a.Code);
+        var bankActive = await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == ctx.CompanyId && l.PostingDate >= periodStart && l.PostingDate <= periodEnd && bankCodes.Keys.Contains(l.AccountId))
+            .Select(l => l.AccountId).Distinct().ToListAsync();
+        var coveredTo = await db.BankStatements.AsNoTracking().Where(b => b.CompanyId == ctx.CompanyId && b.FromDate <= periodEnd).GroupBy(b => b.BankAccountId)
+            .Select(g => new { g.Key, To = g.Max(b => b.ToDate) }).ToDictionaryAsync(x => x.Key, x => x.To);
+        var shortBanks = bankActive.Where(a => !coveredTo.TryGetValue(a, out var t) || t < periodEnd).OrderBy(a => bankCodes[a], StringComparer.Ordinal)
+            .Select(a => coveredTo.TryGetValue(a, out var t) ? $"TK {bankCodes[a]} (sao kê đến {t.Vn()})" : $"TK {bankCodes[a]} (chưa có sao kê)").ToList();
+        Add("BANK_STATEMENT_MISSING", Sev(shortBanks.Count > 0, "Confirm"), "Tài khoản tiền gửi thiếu sao kê đến cuối kỳ", shortBanks.Count, null,
+            shortBanks.Count > 0 ? $"Có phát sinh trong kỳ nhưng sao kê chưa đến {periodEnd.Vn()}: {string.Join("; ", shortBanks)}. Nhập sao kê, hoặc ghi lý do nếu vẫn khóa kỳ." : "", "bank");
 
         // ---- chuyển kỳ hợp lệ: không buộc bằng 0
         var grniAccount = (await db.AccountRoleMappings.AsNoTracking().FirstOrDefaultAsync(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "GRNI"))?.AccountId;
@@ -185,7 +221,7 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
         }
 
         var blocking = items.Count(i => i.Severity == "Blocking");
-        return new PeriodCloseChecklist(p.Id, p.PeriodNo, periodStart, periodEnd, p.Status.ToString(), blocking == 0 && p.Status == PeriodStatus.Open, items, Fingerprint(items));
+        return new PeriodCloseChecklist(p.Id, p.PeriodNo, periodStart, periodEnd, p.Status.ToString(), blocking == 0 && p.Status == PeriodStatus.Open, items, Fingerprint(items, keys));
     }
 
     private async Task VatOffsetItemAsync(SessionContext ctx, AccountingPeriod p, Action<string, string, string, int, decimal?, string, string> add)
@@ -218,8 +254,8 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
         catch (DomainException e) { add("VAT_OFFSET", "Confirm", title, 1, null, $"Không kiểm tra được: {e.Message}", "vat"); }
     }
 
-    private static string Fingerprint(IEnumerable<CloseCheckItem> items) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
-        items.Where(i => i.Severity != "Ok").Select(i => new { i.Code, i.Severity, i.Count, Amount = i.Amount?.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture), i.Detail }))))[..32];
+    private static string Fingerprint(IEnumerable<CloseCheckItem> items, IReadOnlyDictionary<string, IReadOnlyList<string>> keys) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+        items.Where(i => i.Severity != "Ok").Select(i => new { i.Code, i.Severity, i.Count, Amount = i.Amount?.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture), i.Detail, Keys = keys.GetValueOrDefault(i.Code) }))))[..32];
 
     /// <summary>
     /// Khóa kỳ theo bảng kiểm: không còn lỗi chặn, và mỗi mục cần xác nhận đều có lý do. Bảng kiểm chạy lại và khóa trong CÙNG một giao dịch ghi (khóa ghi duy nhất của SQLite / PostgreSQL),

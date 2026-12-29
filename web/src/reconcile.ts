@@ -5,7 +5,7 @@ import type { Cell, Column } from './cells.ts'
 export type ReconcileStatus = 'Matched' | 'CarryOver' | 'Warning' | 'Difference'
 export interface ReconcileTarget { screen: string; kind: NavKind | null; openType: OpenType | null; openId: string | null; tab: string | null; accountId: string | null; periodId: string | null; reportId: string | null; from: string | null }
 export interface ReconcileLine { status: ReconcileStatus; check: string; reference: string; date: string | null; left: string | null; right: string | null; difference: string | null; unit: string | null; note: string; target: ReconcileTarget }
-export interface ReconcileItem { code: string; group: number; title: string; status: ReconcileStatus; count: number; wrongCount: number; amount: string; pendingAmount: string; detail: string; lines: ReconcileLine[] }
+export interface ReconcileItem { code: string; group: number; title: string; status: ReconcileStatus; count: number; wrongCount: number; amount: string; pendingAmount: string; detail: string; lines: ReconcileLine[]; /** Số dòng Chờ xử lý, Cảnh báo trên đủ mọi dòng của mục (máy chủ đếm), vì lines có thể chỉ là phần đầu. */ carryOverCount?: number; warningCount?: number }
 export interface ReconcileReport { from: string; to: string; periodId: string | null; periodNo: number | null; overdueDays: number; matched: number; carryOver: number; warnings: number; differences: number; items: ReconcileItem[] }
 
 export const STATUS_VI: Record<ReconcileStatus, string> = { Matched: 'Khớp', CarryOver: 'Chờ xử lý, chuyển kỳ', Warning: 'Cảnh báo', Difference: 'Chênh lệch' }
@@ -28,7 +28,7 @@ export function visible(item: ReconcileItem, filter: Filter): boolean {
   if (filter === 'all') return true
   if (filter === 'matched') return item.status === 'Matched'
   if (filter === 'wrong') return wrong(item.status)
-  return item.status === 'CarryOver' || item.lines.some(l => l.status === 'CarryOver')
+  return item.status === 'CarryOver' || (item.carryOverCount ?? 0) > 0 || item.lines.some(l => l.status === 'CarryOver')
 }
 export const visibleLines = (lines: ReconcileLine[], filter: Filter) => lines.filter(l => linesOf[filter](l.status))
 

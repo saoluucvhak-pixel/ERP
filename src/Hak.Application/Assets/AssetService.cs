@@ -75,7 +75,8 @@ public sealed record ExpenseSplitPlan(DateOnly From, DateOnly? Until, IReadOnlyL
 
 public sealed record ExpenseAllocationRow(Guid ExpenseAccountId, string AccountCode, string AccountName, string? Label, decimal Amount);
 
-public sealed record AssetReconcileRow(Guid AccountId, string AccountCode, string Kind, decimal RegisterBalance, decimal LedgerBalance, decimal Difference);
+/// <param name="NoCards">Tài khoản không có thẻ nào trên sổ ở ngày xem: tài khoản mặc định khi lập thẻ, hoặc tài khoản thẻ cũ đã từng dùng. Có số dư thì là nguồn chưa gắn thẻ (Cảnh báo), không kết luận sai.</param>
+public sealed record AssetReconcileRow(Guid AccountId, string AccountCode, string Kind, decimal RegisterBalance, decimal LedgerBalance, decimal Difference, bool NoCards = false);
 
 /// <summary>Posted journal line on an asset account that is not yet (fully) assigned to an asset card.</summary>
 public sealed record AssetCostCandidate(Guid JournalLineId, string VoucherNumber, DateOnly PostingDate, string AccountCode, string? Description, decimal LineAmount, decimal Assigned);
@@ -711,18 +712,28 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
         foreach (var account in await (from l in db.ConstructionHandoverLines join h in db.ConstructionHandovers on l.HandoverId equals h.Id join v in db.Vouchers on h.VoucherId equals v.Id
                                        where h.CompanyId == ctx.CompanyId && h.Date <= asOf && v.Status == VoucherStatus.Posted select l.AssetAccountId).Distinct().ToListAsync()) Add(account, 0);
 
+        // Tài khoản mặc định khi lập thẻ và tài khoản thẻ từng dùng (kể cả thẻ đã thanh lý, chưa ghi tăng): có số dư mà không có thẻ nào thì là nguồn chưa gắn thẻ (quyết định 13).
+        var carded = register.Keys.ToHashSet();
+        var roles = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && (m.RoleCode == "ASSET_COST_DEFAULT" || m.RoleCode == "ASSET_ACCUMULATED_DEFAULT" || m.RoleCode == "TOOL_COST_DEFAULT"))
+            .Select(m => m.AccountId).ToListAsync();
+        var used = await db.LongTermAssets.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId).Select(a => new { a.AssetAccountId, a.AccumulatedAccountId }).ToListAsync();
+        var extra = roles.Concat(used.Select(u => u.AssetAccountId)).Concat(used.Where(u => u.AccumulatedAccountId != null).Select(u => u.AccumulatedAccountId!.Value)).Where(a => !carded.Contains(a)).Distinct().ToList();
+        foreach (var account in extra) Add(account, 0);
+        var accumulatedRoles = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "ASSET_ACCUMULATED_DEFAULT").Select(m => m.AccountId).ToListAsync();
+
         var accountIds = register.Keys.ToList();
         var sums = await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == ctx.CompanyId && accountIds.Contains(l.AccountId) && l.PostingDate <= asOf)
             .GroupBy(l => new { l.AccountId, l.Side }).Select(g => new { g.Key.AccountId, g.Key.Side, Total = g.Sum(x => x.Amount) }).ToListAsync();
         var accounts = await db.Accounts.AsNoTracking().Where(a => accountIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Code);
-        var accumulatedAccounts = assets.Where(a => a.AccumulatedAccountId is not null).Select(a => a.AccumulatedAccountId!.Value).ToHashSet();
+        var accumulatedAccounts = assets.Where(a => a.AccumulatedAccountId is not null).Select(a => a.AccumulatedAccountId!.Value)
+            .Concat(used.Where(u => u.AccumulatedAccountId != null).Select(u => u.AccumulatedAccountId!.Value)).Concat(accumulatedRoles).ToHashSet();
         return register.Select(r =>
         {
             var ledger = sums.Where(s => s.AccountId == r.Key).Sum(s => s.Side == Side.Debit ? s.Total : -s.Total);
             var kind = accumulatedAccounts.Contains(r.Key) ? "Hao mòn lũy kế"
                 : assets.Where(a => a.AssetAccountId == r.Key).ToList() is { Count: > 0 } on && on.All(a => a.Class == AssetClass.Tool) ? "Giá trị CCDC còn lại" : "Nguyên giá";
-            return new AssetReconcileRow(r.Key, accounts[r.Key], kind, r.Value, ledger, ledger - r.Value);
-        }).OrderBy(r => r.AccountCode, StringComparer.Ordinal).ToList();
+            return new AssetReconcileRow(r.Key, accounts[r.Key], kind, r.Value, ledger, ledger - r.Value, extra.Contains(r.Key));
+        }).Where(r => !r.NoCards || r.LedgerBalance != 0).OrderBy(r => r.AccountCode, StringComparer.Ordinal).ToList();
     }
 
     // ------------------------------------------------------------------ helpers

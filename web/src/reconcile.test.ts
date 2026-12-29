@@ -41,6 +41,14 @@ test('lọc: mục lệch gồm chênh lệch và cảnh báo; khoản chuyển 
   assert.deepEqual(visibleLines(mixed.lines, 'pending').map(l => l.status), ['CarryOver'])
 })
 
+test('lọc Chờ xử lý: mục có 101 dòng lệch và 1 dòng chờ ở phần chưa tải vẫn hiện, nhờ số đếm của máy chủ', () => {
+  const lines = Array.from({ length: 100 }, () => line('Difference'))
+  const cut = { ...item('A', 'Difference', lines, 102), carryOverCount: 1 }
+  assert.equal(visible(cut, 'pending'), true)
+  assert.equal(visible({ ...cut, carryOverCount: 0 }, 'pending'), false)
+  assert.equal(isCut(cut), true)
+})
+
 test('biên bản Excel: đủ cột, số giữ nguyên từ máy chủ, đơn vị ghi rõ, mục rút gọn được thay bằng bản đủ dòng', () => {
   const cut = item('A', 'Difference', [line('Difference')], 2), full = item('A', 'Difference', [line('Difference'), line('Warning', { unit: 'kg', left: '1234567890123.5' })])
   assert.ok(isCut(cut) && !isCut(full))
