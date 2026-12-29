@@ -254,6 +254,24 @@ export function optionalRate(input: string, label = 'Thuế suất'): string | n
   return parsed
 }
 
+/**
+ * Ô số tiền, số lượng tùy chọn: để trống là null; đã nhập mà sai định dạng ("100.000đ") hay còn hai cách hiểu ("1.200?")
+ * thì báo lỗi kèm tên ô, không lặng lẽ coi như để trống hay bằng 0.
+ */
+export function optionalAmount(input: string, label = 'Số tiền'): string | null {
+  if (input.trim() === '') return null
+  if (input.endsWith(AMBIGUOUS_MARK)) throw new Error(`${label} "${input.slice(0, -AMBIGUOUS_MARK.length).trim()}" có hai cách hiểu: chọn số đúng ngay tại ô trước khi lưu.`)
+  const parsed = parseMoney(input)
+  if (parsed == null) throw new Error(`${label} "${input.trim()}" không hợp lệ: chỉ nhập số (ví dụ 1.200 hoặc 12,5).`)
+  return parsed
+}
+
+/** Số lượng của một dòng được phép bỏ (lệnh bán, phiếu giao): để trống hoặc 0 là không lấy dòng (null); gõ sai thì báo lỗi như `optionalAmount`, không lặng lẽ bỏ dòng. */
+export function optionalQuantity(input: string, label = 'Số lượng'): string | null {
+  const parsed = optionalAmount(input, label)
+  return parsed != null && /^0(\.0+)?$/.test(parsed) ? null : parsed
+}
+
 /** Ngày yyyy-MM-dd lùi `days` ngày, hoặc null nếu chuỗi vào không phải ngày hợp lệ (ô ngày bị xóa trống). */
 export function daysBefore(iso: string, days: number): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)

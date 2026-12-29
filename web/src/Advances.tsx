@@ -8,7 +8,7 @@ import { AccountSelect, ErrorBox, ExportButton, Modal, ModalClose, PartnerSelect
 import { useAction, useCatalog } from './hooks'
 import { type Info, voucherLink } from './done'
 import { focusRowProps, useOpenTarget, intentTab, wantsNew } from './opentarget'
-import { addMoney, formatDate, formatMoney, mulMoney, parseMoney, parseRate, parseWholeNumber, shareOf, today } from './money'
+import { addMoney, formatDate, formatMoney, mulMoney, optionalAmount, optionalRate, parseMoney, parseRate, parseWholeNumber, shareOf, today } from './money'
 import { CurrencySelect } from './CurrencySelect'
 import { SmartFilter } from './SmartFilter'
 import { useFilterState } from './filterstate'
@@ -167,10 +167,12 @@ export function AdvancesView() {
   const handling = settle && choices.includes(settle.handling as Handling) ? settle.handling as Handling : choices[0]
   const doSettle = () => run(async () => {
     if (!settle) return
+    // Dòng có hóa đơn: thuế suất, tiền thuế gõ sai thì báo lỗi theo dòng, không lặng lẽ lưu trống hay 0 (thuế đầu vào sẽ không lên sổ).
     const lines = settle.lines.filter(l => l.accountId || l.amount).map(l => ({
       expenseAccountId: l.accountId, amount: parseMoney(l.amount), description: l.description || null, documentNo: l.documentNo || null, documentDate: l.documentDate || null, kind: l.kind,
       partnerId: l.kind === 'SupplierPayment' || l.invoice ? l.partnerId || null : null, settleJournalLineId: l.kind === 'SupplierPayment' ? l.settleLineId || null : null,
-      ...(l.kind === 'Expense' && l.invoice ? { sellerName: l.sellerName || null, sellerTaxCode: l.sellerTaxCode || null, invoiceSeries: l.series || null, vatRate: parseMoney(l.vatRate), vatAmount: parseMoney(l.vatAmount) ?? '0', vatAccountId: l.vatAccountId || null } : {}),
+      ...(l.kind === 'Expense' && l.invoice ? { sellerName: l.sellerName || null, sellerTaxCode: l.sellerTaxCode || null, invoiceSeries: l.series || null,
+        vatRate: optionalRate(l.vatRate, `Thuế suất dòng ${settle.lines.indexOf(l) + 1}`), vatAmount: optionalAmount(l.vatAmount, `Tiền thuế dòng ${settle.lines.indexOf(l) + 1}`) ?? '0', vatAccountId: l.vatAccountId || null } : {}),
     }))
     if (lines.some(l => !l.expenseAccountId || !l.amount)) { setError(new Error('Mỗi dòng cần tài khoản và số tiền hợp lệ.')); return }
     if (lines.length === 0 && handling !== 'REFUND_NOW') { setError(new Error('Đợt không có dòng chi chỉ dùng để nộp lại tiền tạm ứng.')); return }
