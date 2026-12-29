@@ -159,6 +159,21 @@ public sealed class RemoteAccess : IDisposable
             await http.Response.WriteAsJsonAsync(new { code = ErrorCodes.Forbidden, message = "Nơi lưu dữ liệu chỉ đổi được từ máy chủ hoặc mạng nội bộ, không đổi được khi vào từ internet." });
             return true;
         }
+        // Đăng ký mã xác thực lần hai chỉ làm trong công ty: người có mật khẩu bị lộ của một tài khoản chưa bật mã không tự gắn mã vào điện thoại của mình từ ngoài được.
+        if (IsFromInternet(http) && (http.Request.Path.StartsWithSegments("/api/me/totp/begin") || http.Request.Path.StartsWithSegments("/api/me/totp/confirm")))
+        {
+            http.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await http.Response.WriteAsJsonAsync(new { code = ErrorCodes.Forbidden, message = "Mã xác thực chỉ bật được từ máy chủ hoặc mạng nội bộ, không bật được khi vào từ internet. Vào mạng của công ty để bật mã rồi mới làm việc từ ngoài." });
+            return true;
+        }
+        // Thư mục chép bản sao lưu tự động (có thể là đường dẫn mạng \\máy\thư mục) và lệnh chạy sao lưu chép ra đó: như nơi lưu dữ liệu, chỉ đổi, chạy từ máy chủ hoặc mạng nội bộ,
+        // để người lấy được phiên quản trị từ ngoài không bắt máy chủ mở kết nối ra máy lạ hay dò máy, thư mục trong mạng.
+        if (IsFromInternet(http) && (http.Request.Path.StartsWithSegments("/api/admin/backups/auto-config") || http.Request.Path.StartsWithSegments("/api/admin/backups/auto-run")) && !HttpMethods.IsGet(http.Request.Method))
+        {
+            http.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await http.Response.WriteAsJsonAsync(new { code = ErrorCodes.Forbidden, message = "Sao lưu tự động chỉ đổi thiết lập và chạy được từ máy chủ hoặc mạng nội bộ, không làm được khi vào từ internet." });
+            return true;
+        }
         return false;
     }
 

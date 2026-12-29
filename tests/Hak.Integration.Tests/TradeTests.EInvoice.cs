@@ -400,6 +400,34 @@ public partial class TradeTests
         Assert.Empty(await svc.DueForWorkerAsync());
     }
 
+    /// <summary>Đợt rà mã 29/12/2026: người yêu cầu bị khóa sau khi bấm Phát hành thì dịch vụ nền không phát hành, ghi sổ bằng quyền của họ; lệnh lùi giờ chờ người khác gửi lại.</summary>
+    [Fact]
+    public async Task EInvoice_BackgroundWorker_SkipsALockedRequester_AndDefersTheItem()
+    {
+        var (fx, sim, svc, _) = await EInvoiceSetupAsync(); using var _fx = fx;
+        var inv = await AwaitingSaleAsync(fx);
+        sim.FailTransientCalls = 1;
+        var queued = await svc.IssueAsync(fx.H.Approver, inv.Id);
+        await fx.S.Setup.SetUserActiveAsync(fx.H.AdminId, fx.H.ApproverId, false, "Nghỉ việc");
+        fx.H.Clock.UtcNow = fx.H.Clock.UtcNow.AddMinutes(2);
+        Assert.Single(await svc.DueForWorkerAsync());
+
+        var ws = fx.H.NewScope();   // phạm vi riêng của dịch vụ nền, đóng sau lượt chạy
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped(services, _ => new EInvoiceIssueService(ws.Db, new InvoiceService(ws.Db, ws.Engine, ws.Stock, ws.Audit, fx.H.Clock), sim, ws.Audit, fx.H.Clock, new EInvoiceOptions("1")));
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped(services, _ => ws.Auth);
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped(services, _ => ws.Db);
+        var scopes = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services));
+        var worker = new Hak.Api.EInvoiceWorker(scopes, sim, new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Hak.Api.EInvoiceWorker>.Instance);
+
+        Assert.Equal(0, await worker.RunOnceAsync());
+        Assert.Equal(("Issuing", 0), ((await svc.ViewAsync(fx.H.Auditor, queued.Id)).Status, sim.AcceptedCount));
+        Assert.Equal(InvoiceStatus.Draft, (await fx.S.Db.CommercialInvoices.AsNoTracking().SingleAsync(i => i.Id == inv.Id)).Status);
+        Assert.Empty(await svc.DueForWorkerAsync());                                  // lùi giờ gửi lại, lỗi ghi ở hàng đợi
+        Assert.Contains("bị khóa", (await fx.S.Db.EInvoiceOutbox.AsNoTracking().SingleAsync(o => o.DocumentId == queued.Id)).LastError);
+    }
+
     private static EInvoiceInput SupplierInvoice(string no, EInvoiceStatus status, string? relatedNo, decimal before, decimal vat)
         => new(TaxDirection.Input, "0400111222", "Nhà cung cấp 1", "1C26TAA", no, D(3, 20), before, vat, before + vat, status, [new EInvoiceRateInput(10, before, vat)],
             BuyerTaxCode: "0312345678", RelatedSeries: relatedNo is null ? null : "1C26TAA", RelatedNumber: relatedNo,
