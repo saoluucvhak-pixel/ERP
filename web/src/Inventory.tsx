@@ -7,7 +7,7 @@ import { toAlt, toMain } from './units'
 import { api, get, post, put, type Period } from './api'
 import { askForm, askReversal, askText } from './ask'
 import { countStockDocs } from './stockdocs'
-import { AccountSelect, BookExport, BookTable, DoneMsg, ErrorBox, ExportButton, Modal, PartnerSelect, FlowStrip } from './common'
+import { AccountSelect, BookExport, BookTable, DoneMsg, ErrorBox, ExportButton, Modal, PartnerSelect, FlowStrip, ShowHint } from './common'
 import { itemTotalsBook, periodText, stockBook, stockForms, type BookHead, type ItemRow, type StockBook, type StockForm } from './bookform'
 import { navStore } from './nav'
 import { useAction, useCatalog } from './hooks'
@@ -421,6 +421,7 @@ function Summary() {
       {recon.map(r => <div key={r.accountCode} className={`msg ${r.difference === '0' ? 'ok' : 'error'}`}>
         TK {r.accountCode}: {r.difference === '0' ? 'sổ kho khớp sổ cái' : `sổ kho lệch sổ cái ${formatMoney(r.difference)}`}{r.pendingIssueLines > 0 ? ` · ${r.pendingIssueLines} dòng xuất chờ tính giá cuối tháng` : ''}</div>)}
       {book && <BookTable book={book} />}
+      {!error && <ShowHint shown={rows} />}
       {rows && !book && <div className="scroll"><table className="grid">
         <thead><tr><th>Kho</th><th>Vật tư</th><th>ĐVT</th><th className="num">Tồn đầu SL</th><th className="num">Tồn đầu GT</th><th className="num">Nhập SL</th><th className="num">Nhập GT</th><th className="num">Xuất SL</th><th className="num">Xuất GT</th><th className="num">Tồn cuối SL</th><th className="num" title="Tồn cuối theo đơn vị quy đổi cố định của vật tư (1 đơn vị quy đổi = hệ số × đơn vị chính)">Tồn quy đổi</th><th className="num">Tồn cuối GT</th><th className="num">Chờ tính giá</th></tr></thead>
         <tbody>{rows.map(r => <tr key={r.warehouseCode + r.itemCode}><td>{r.warehouseCode}</td><td>{r.itemCode} – {r.itemName}</td><td>{r.unit}</td>
@@ -477,6 +478,7 @@ function StockCard() {
         {book && <BookExport book={book} regime={data.head.regime} fileName={`${form.replace('-DN', '')}_${data.stock.warehouseCode}_${data.stock.itemCode}_${from}_${to}`} sheet={form} disabled={!ready} />}
       </div>
       <ErrorBox error={error} />
+      {!error && <ShowHint shown={book} need={!warehouseId ? 'kho và vật tư' : !itemId && 'vật tư'} />}
       {book && <BookTable book={book} extra={[...(selItem?.altUnit ? [{ header: `Tồn quy đổi (${selItem.altUnit})`, cell: (i: number) => altText(selItem, row(i).balanceQty) }] : []),
         { header: 'Giá xuất', cell: i => row(i).documentId && row(i).outQty !== '0' && <button disabled={busy} onClick={() => run(async () => setCost(await get<IssueCost>(`/reports/issue-cost?documentId=${row(i).documentId}&lineNo=${row(i).lineNo}`)))}>Cách tính giá</button> }]} />}
       {cost && <IssueCostModal cost={cost} onClose={() => setCost(null)} />}

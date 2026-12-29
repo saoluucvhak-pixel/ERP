@@ -277,6 +277,20 @@ public sealed partial class ClosingService(HakDbContext db, AccountingEngine eng
         var have = v.Lines.Select(l => Key(l.AccountId, l.PartnerId, l.Side, l.Amount)).Order(StringComparer.Ordinal).ToList();
         if (!want.SequenceEqual(have))
             errors.Add(new(ErrorCodes.ClosingOutOfDate, $"Chứng từ kết chuyển {v.Number} không còn khớp số dư hiện tại của kỳ (có biến động sau khi tạo nháp hoặc bộ quy tắc đã đổi). Hủy nháp và tạo lại."));
+        else if (await CountedLaterAsync(db, v.CompanyId, period, expected) is { } problem) errors.Add(new(ErrorCodes.ClosingOutOfDate, problem));
+    }
+
+    /// <summary>Kết chuyển tính lũy kế: kỳ sau đã kết chuyển cả phần của kỳ này thì kết chuyển bù kỳ này sẽ tính kết quả hai lần. Kỳ sau lập khi kỳ này đã kết chuyển (rồi kỳ này bị đảo) thì số dư vẫn còn, lập lại được.</summary>
+    private static async Task<string?> CountedLaterAsync(HakDbContext db, Guid companyId, AccountingPeriod period, IReadOnlyCollection<VoucherLineInput> lines)
+    {
+        if (await BalanceCover.LatestPostedAsync(db, companyId, [SourceSystem, ProductionSourceSystem], period.EndDate) is not { } later) return null;
+        var moved = lines.GroupBy(l => (l.AccountId, l.PartnerId)).ToDictionary(g => g.Key, g => g.Sum(l => (int)l.Side * l.Amount));
+        // Nguồn là tài khoản được đưa về 0; tài khoản nhận thì không xét.
+        var sources = (await BalanceCover.BalancesAsync(db, companyId, moved.Keys.Select(k => k.AccountId).ToHashSet(), period.EndDate))
+            .Where(b => b.Balance != 0 && moved.GetValueOrDefault((b.AccountId, b.PartnerId)) == -b.Balance).ToList();
+        return await BalanceCover.UncoveredAsync(db, companyId, sources, later.Date, byPartner: true) is { } code
+            ? $"Chứng từ kết chuyển {later.Number} ngày {later.Date.Vn()} đã gồm số dư tài khoản {code} của kỳ {period.StartDate:MM/yyyy}; kết chuyển thêm kỳ này sẽ tính hai lần. Đảo chứng từ kỳ sau rồi kết chuyển lần lượt từ kỳ trước."
+            : null;
     }
 
     /// <summary>Bút toán đưa chi phí sản xuất vào dở dang (chuyển riêng, hoặc nằm trong kết chuyển cả kỳ) là nguồn của giá thành: đã tính giá thành từ nó thì phải hủy lần tính trước, nếu không tài khoản dở dang âm.</summary>
@@ -484,6 +498,7 @@ public sealed partial class ClosingService(HakDbContext db, AccountingEngine eng
 
         var (set, lines) = await PreviewAsync(ctx, periodId, production);
         if (lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, production ? "Không còn chi phí sản xuất phải chuyển." : "Không có số dư cần kết chuyển.");
+        if (await CountedLaterAsync(db, ctx.CompanyId, period, lines) is { } problem) throw new DomainException(ErrorCodes.ClosingOutOfDate, problem);
         return await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.Closing, period.EndDate, period.EndDate,
             $"{(production ? "Chuyển chi phí sản xuất sang dở dang" : "Kết chuyển cuối")} kỳ {period.StartDate:MM/yyyy} theo {set.Code} v{set.Version}", lines,
             SourceSystem: source, SourceId: sourceId, SourceVersion: $"{set.Code}:{set.Version}"));

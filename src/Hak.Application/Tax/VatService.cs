@@ -245,7 +245,7 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
                     diffs.Add(new(TaxDiffType.VatDifference, e.Direction, label, e.AmountBeforeVat, aAmount, e.VatAmount, aVat, aVat - eVat, "Thuế GTGT của hóa đơn điều chỉnh trong sổ khác HĐĐT.", a.InvoiceId, e.Id));
                 if (BookTaxDate(a) < from || BookTaxDate(a) > to)
                     diffs.Add(new(TaxDiffType.PeriodDifference, e.Direction, label, e.AmountBeforeVat, aAmount, e.VatAmount, aVat, 0,
-                        $"Hóa đơn điều chỉnh lập ngày {e.IssueDate.Vn()} nhưng hạch toán ngày {a.PostingDate.Vn()}: xác định đúng kỳ kê khai [CẦN XÁC MINH quy định kê khai bổ sung].", a.InvoiceId, e.Id));
+                        $"Hóa đơn điều chỉnh lập ngày {e.IssueDate.Vn()} nhưng hạch toán ngày {a.PostingDate.Vn()}: xác định đúng kỳ kê khai, xem quy định kê khai bổ sung.", a.InvoiceId, e.Id));
                 continue;
             }
             if (normal.Count == 0)
@@ -265,7 +265,7 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
                     "Thuế GTGT trong sổ khác HĐĐT: kiểm tra thuế suất từng dòng.", b.InvoiceId, e.Id));
             if (BookTaxDate(b) < from || BookTaxDate(b) > to)
                 diffs.Add(new(TaxDiffType.PeriodDifference, e.Direction, label, e.AmountBeforeVat, b.AmountBeforeVat, e.VatAmount, b.VatAmount, 0,
-                    $"Hóa đơn lập ngày {e.IssueDate.Vn()} nhưng hạch toán ngày {b.PostingDate.Vn()}: xác định đúng kỳ kê khai [CẦN XÁC MINH quy định kê khai bổ sung].", b.InvoiceId, e.Id));
+                    $"Hóa đơn lập ngày {e.IssueDate.Vn()} nhưng hạch toán ngày {b.PostingDate.Vn()}: xác định đúng kỳ kê khai, xem quy định kê khai bổ sung.", b.InvoiceId, e.Id));
         }
 
         var einvoiceKeys = einvoices.Select(e => Key(e.Direction, e.SellerTaxCode, e.Series, e.Number)).ToHashSet();
@@ -328,7 +328,7 @@ public sealed class VatService(HakDbContext db, AuditService audit, IClock clock
                 var computed = Measure(inPeriod, l.Measure, l.VatRate);
                 if (computed != l.DeclaredAmount)
                     diffs.Add(new(TaxDiffType.DeclarationDifference, null, $"Chỉ tiêu {l.IndicatorCode} – {l.Label}", null, computed, null, null, computed - l.DeclaredAmount,
-                        "Số đã kê khai khác số trên sổ: kiểm tra kỳ kê khai, hóa đơn bổ sung; lập tờ khai bổ sung nếu cần [CẦN XÁC MINH]."));
+                        "Số đã kê khai khác số trên sổ: kiểm tra kỳ kê khai, hóa đơn bổ sung; lập tờ khai bổ sung nếu cần."));
             }
         }
         return new VatReconciliation(from, to, matched, diffs.OrderBy(d => d.Type).ThenBy(d => d.Key, StringComparer.Ordinal).ToList());

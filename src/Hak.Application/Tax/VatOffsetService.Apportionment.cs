@@ -96,9 +96,14 @@ public sealed partial class VatOffsetService
         Raise(outputs, owed, left);
     }
 
-    /// <summary>Doanh thu hoặc phần đánh dấu đổi sau khi lập nháp thì số phân bổ trên chứng từ không còn đúng.</summary>
+    /// <summary>Số thuế đã khác sau khi lập nháp (hóa đơn bị đảo, kỳ khác đã khấu trừ) thì ghi sổ nháp cũ là trừ quá số còn lại; doanh thu đổi thì số phân bổ không còn đúng.</summary>
     internal static async Task CheckVoucherAsync(HakDbContext db, Voucher v, List<ValidationError> errors)
     {
+        var taken = Taken(v.Lines.Select(l => (l.AccountId, l.Side, l.Amount, l.Description == v.Description)));
+        if (await BalanceCover.UncoveredAsync(db, v.CompanyId, taken, v.PostingDate, byPartner: false) is { } code)
+            errors.Add(new(ErrorCodes.ConcurrencyConflict, $"Số thuế GTGT trên tài khoản {code} đã thay đổi sau khi lập chứng từ này nên không còn đủ để khấu trừ; hủy nháp rồi lập lại."));
+        else if (await BalanceCover.LatestPostedAsync(db, v.CompanyId, [SourceSystem], v.PostingDate) is { } later && await BalanceCover.UncoveredAsync(db, v.CompanyId, taken, later.Date, byPartner: false) is not null)
+            errors.Add(new(ErrorCodes.ConcurrencyConflict, CountedLater(later.Number, later.Date)));
         var a = await db.VatApportionments.AsNoTracking().FirstOrDefaultAsync(x => x.VoucherId == v.Id);
         if (a is null) return;
         var now = await BasisAsync(db, v.CompanyId, a.PeriodFrom, a.PeriodTo, a.SharedVat == 0 && a.ExemptVat == 0 ? null : v.Lines.Select(l => l.AccountId).ToHashSet());

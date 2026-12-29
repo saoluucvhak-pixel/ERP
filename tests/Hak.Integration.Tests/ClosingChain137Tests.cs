@@ -194,6 +194,32 @@ public partial class ClosingChain137Tests
     }
 
     /// <summary>KC-B: kỳ trước chưa kết chuyển thì nói rõ số sẽ dồn sang; ghi thêm sau kết chuyển thì bảng kiểm báo cũ; B02 của kỳ không tính số của kỳ khác.</summary>
+    /// <summary>Kết chuyển tính lũy kế: tháng 3 đã kết chuyển cả phần của tháng 2 thì lập bù tháng 2 là tính lãi hai lần. Đảo riêng tháng 2 rồi lập lại thì vẫn được.</summary>
+    [Fact]
+    public async Task ClosingAnEarlierPeriodLate_DoesNotCountItsResultTwice()
+    {
+        using var b = await StartAsync(true);
+        await b.PostAsync(new(2026, 2, 10), b.D(b.Vnd, 5 * M, cf: "01"), b.C(b.Revenue, 5 * M));
+        await b.PostAsync(new(2026, 3, 10), b.D(b.Vnd, 60 * M, cf: "01"), b.C(b.Revenue, 60 * M));
+        var feb = await b.PeriodAsync(2);
+
+        // Nháp hai tháng cùng chờ: ghi sổ tháng 3 trước thì nháp tháng 2 không còn đúng.
+        var early = await b.S.Closing.GenerateAsync(b.H.Preparer, feb);
+        var late = await b.CloseAsync(3);
+        Assert.Equal(0m, await b.BalanceAsync(b.Revenue));
+        Assert.Equal(ErrorCodes.ClosingOutOfDate, await CodeOf(() => b.S.Engine.SubmitAsync(b.H.Preparer, early.Id)));
+        await b.S.Engine.CancelAsync(b.H.Preparer, early.Id, "Lập lại");
+        Assert.Equal(ErrorCodes.ClosingOutOfDate, await CodeOf(async () => await b.S.Closing.GenerateAsync(b.H.Preparer, feb)));
+
+        await b.S.Engine.ReverseAsync(b.H.Approver, late.Id, new(2026, 3, 31), "Lập lại theo thứ tự");
+        var first = await b.CloseAsync(2);
+        await b.CloseAsync(3);
+        await b.S.Engine.ReverseAsync(b.H.Approver, first.Id, new(2026, 2, 28), "Kiểm tra lại tháng 2");
+        await b.CloseAsync(2);   // tháng 3 không gồm phần của tháng 2 nên lập lại được
+        Assert.Equal(0m, await b.BalanceAsync(b.Revenue));
+        await LedgerInvariants.AssertAsync(b.S.Db);
+    }
+
     [Fact]
     public async Task PriorBalances_AreShownBeforeClosing_AndLateEntriesMarkTheClosingAsStale()
     {

@@ -59,7 +59,7 @@ export function PeriodCostingView() {
   return (
     <>
       <div className="toolbar"><h2>Giá thành sản xuất</h2><button onClick={() => load()}>Tải lại</button></div>
-      <p className="muted">Chi phí tập hợp vào TK dở dang của từng đối tượng (xuất nguyên liệu đối ứng TK dở dang; chi phí ghi ở 621, 622, 627 thì chuyển sang TK dở dang ở Kỳ kế toán, Xem trước kết chuyển, trước khi tính giá thành). Thành phẩm nhập kho trong kỳ theo giá kế hoạch (phiếu nhập đối ứng TK dở dang). Cuối kỳ nhập dở dang cuối kỳ [cách đánh giá CẦN XÁC MINH] → giá thành thực tế; chênh lệch so với giá kế hoạch: phần còn tồn vào tồn kho, phần đã xuất vào giá vốn.</p>
+      <p className="muted">Chi phí tập hợp vào TK dở dang của từng đối tượng (xuất nguyên liệu đối ứng TK dở dang; chi phí ghi ở 621, 622, 627 thì chuyển sang TK dở dang ở Kỳ kế toán, Xem trước kết chuyển, trước khi tính giá thành). Thành phẩm nhập kho trong kỳ theo giá kế hoạch (phiếu nhập đối ứng TK dở dang). Cuối kỳ nhập dở dang cuối kỳ (cách đánh giá do kế toán trưởng quyết định) → giá thành thực tế; chênh lệch so với giá kế hoạch: phần còn tồn vào tồn kho, phần đã xuất vào giá vốn.</p>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
 
@@ -82,7 +82,8 @@ export function PeriodCostingView() {
         </div>
       </section>
 
-      {objects.length > 1 && <Suspense fallback={null}><OverheadAllocationPanel periods={periods} /></Suspense>}
+      {objects.length > 1 ? <Suspense fallback={null}><OverheadAllocationPanel periods={periods} /></Suspense>
+        : <section className="panel" data-section="overhead"><h3>Phân bổ chi phí sản xuất chung cho nhiều sản phẩm</h3><p className="muted">Dùng khi có từ hai đối tượng tính giá thành trở lên. Khai thêm đối tượng ở trên thì phần này mở ra để chọn cách chia.</p></section>}
 
       <section className="panel">
         <h3>Tính giá thành cuối kỳ</h3>

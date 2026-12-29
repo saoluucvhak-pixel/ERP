@@ -14,7 +14,7 @@ export function UncPrint({ orders, onDone }: { orders: PrintedOrder[]; onDone: (
   const stamp = (status: string) => (status === 'Created' ? 'BẢN NHÁP, CHƯA DUYỆT, KHÔNG NỘP NGÂN HÀNG' : status === 'Cancelled' ? 'LỆNH ĐÃ HỦY, KHÔNG NỘP NGÂN HÀNG' : status === 'Approved' ? undefined : 'BẢN SAO, LỆNH ĐÃ GỬI NGÂN HÀNG')
   return <PrintJob onDone={onDone} load={() => Promise.all(orders.map(o => loadPrint('payment', o.id)))} label={orders.length === 1 ? `Ủy nhiệm chi ${orders[0].number}` : `Ủy nhiệm chi, ${orders.length} lệnh`}>{all => <>{orders.map((o, i) => {
     const d = all[i], pay = d.facts.payer, amount = d.money?.foreignAmount ?? d.money?.amount ?? o.amount, unit = d.money?.currency ? moneyUnit(d.money.currency, d.money.currencyName) : functionalUnit(d)
-    return <PrintDoc key={o.id} data={d} title="ỦY NHIỆM CHI" stamp={stamp(o.status)} note="chưa đối chiếu với mẫu ủy nhiệm chi của ngân hàng [CẦN XÁC MINH]"
+    return <PrintDoc key={o.id} data={d} title="ỦY NHIỆM CHI" stamp={stamp(o.status)} note="chưa đối chiếu với mẫu ủy nhiệm chi của ngân hàng"
       signers={[s('Người lập'), s('Kế toán trưởng'), s('Chủ tài khoản', STAMP)]} sub={<div className="center">Số: <b>{o.number}</b> · {longDate(o.requestedDate)}</div>}>
       <table><tbody>
         <tr><td><b>Đơn vị trả tiền</b></td><td>{pay?.accountName || d.facts.company.name}</td></tr>

@@ -42,6 +42,7 @@ public sealed class DomainExceptionMiddleware(RequestDelegate next, ILogger<Doma
 {
     public async Task InvokeAsync(HttpContext ctx)
     {
+        MissingFields.Keep(ctx.Request);
         try { await next(ctx); }
         catch (DomainException ex)
         {
@@ -64,6 +65,13 @@ public sealed class DomainExceptionMiddleware(RequestDelegate next, ILogger<Doma
         }
         catch (Exception ex)
         {
+            if (await MissingFields.FindAsync(ctx) is { Count: > 0 } missing)
+            {
+                log.LogWarning("Yêu cầu {Method} {Path} thiếu trường bắt buộc: {Fields}", ctx.Request.Method, ctx.Request.Path.Value, string.Join(", ", missing));
+                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await ctx.Response.WriteAsJsonAsync(new { code = ErrorCodes.ValidationFailed, message = $"Nội dung gửi lên thiếu: {string.Join(", ", missing)}." });
+                return;
+            }
             log.LogError(ex, "Unhandled error");
             ctx.Response.StatusCode = StatusCodes.Status500InternalServerError;
             await ctx.Response.WriteAsJsonAsync(new { code = "INTERNAL_ERROR", message = "Lỗi hệ thống; dữ liệu không bị thay đổi nếu thao tác chưa hoàn tất." });

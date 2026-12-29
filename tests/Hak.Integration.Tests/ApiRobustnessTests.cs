@@ -131,6 +131,30 @@ public class ApiRobustnessTests
     }
 
     [Fact]
+    public async Task EveryWrite_WithMissingFields_IsRefusedAsTheCallersMistake()
+    {
+        var (f, c) = await StartAsync(); await using var _ = f;
+        // Các thao tác đụng tới phiên đang dùng, tệp thiết lập của máy hoặc nơi lưu dữ liệu có test riêng.
+        string[] skip = ["/api/auth/", "/api/setup/", "/api/me/", "/api/admin/database", "/api/admin/remote", "/api/admin/backup", "/api/backup"];
+        var bad = new List<string>(); var calls = 0;
+        foreach (var (method, path, query, e) in Routes(f).Where(r => r.Method is "POST" or "PUT" && !skip.Any(s => r.Path.StartsWith(s, StringComparison.Ordinal))))
+            foreach (var body in new[] { "{}", """{"lines":[{}]}""", """{"lines":[null]}""" })
+            {
+                calls++;
+                var url = query.Length == 0 ? path : path + "?" + string.Join('&', query.Select(q => $"{q.Name}={Uri.EscapeDataString(Value(q.ParameterType, 0))}"));
+                using var m = new HttpRequestMessage(new HttpMethod(method), url) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+                var r = await c.SendAsync(m);
+                if ((int)r.StatusCode >= 500) bad.Add($"{(int)r.StatusCode} {method} {e.RoutePattern.RawText} {body}");
+            }
+        Assert.True(calls > 1000, $"chỉ gọi {calls} lần");
+        Assert.True(bad.Count == 0, $"{bad.Count} lời gọi trả lỗi hệ thống:\n" + string.Join('\n', bad));
+
+        var refused = await c.PostAsync("/api/vouchers", new StringContent("""{"voucherType":"GJ","voucherDate":"2026-06-01","postingDate":"2026-06-01"}""", Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("description, lines", (string)JsonNode.Parse(await refused.Content.ReadAsStringAsync())!["message"]!);
+    }
+
+    [Fact]
     public async Task ADateWithAMistypedYear_IsRefusedWithTheReason()
     {
         var (f, c) = await StartAsync(); await using var _ = f;

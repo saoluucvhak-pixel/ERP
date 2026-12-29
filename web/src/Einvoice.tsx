@@ -117,7 +117,7 @@ export function EInvoiceView() {
             {docs.length > 0 && lf.shown.length === 0 && <tr><td colSpan={8} className="muted">{lf.empty}</td></tr>}
             {docs.length === 0 && <tr><td colSpan={8} className="muted">{attention ? 'Không có hóa đơn nào cần xử lý.' : 'Chưa có hóa đơn phát hành từ ERP. Lập hóa đơn bán (chọn “lấy số từ nhà cung cấp”) rồi bấm Phát hành ở màn Hóa đơn.'}</td></tr>}</tbody>
         </table></div>
-        <p className="muted">Hóa đơn đã phát hành không sửa được: sai tiền / thuế / hàng hóa thì lập hóa đơn điều chỉnh hoặc thay thế (màn Hóa đơn); sai thông tin không đổi tiền thì “Điều chỉnh thông tin” (không bút toán) hoặc thông báo sai sót. Các trường hợp được phép do kế toán trưởng xác minh theo quy định hiện hành [CẦN XÁC MINH].</p>
+        <p className="muted">Hóa đơn đã phát hành không sửa được: sai tiền / thuế / hàng hóa thì lập hóa đơn điều chỉnh hoặc thay thế (màn Hóa đơn); sai thông tin không đổi tiền thì “Điều chỉnh thông tin” (không bút toán) hoặc thông báo sai sót. Các trường hợp được phép do kế toán trưởng xem xét theo quy định hiện hành.</p>
       </>}
 
       {tab === 'risk' && <RiskNotices configured={!!status?.configured} />}
@@ -158,7 +158,7 @@ export function EInvoiceView() {
           <label>Ghi sai<input value={adj.oldV} onChange={e => setAdj({ ...adj, oldV: e.target.value })} /></label>
           <label>Đúng là<input value={adj.newV} onChange={e => setAdj({ ...adj, newV: e.target.value })} /></label>
         </div>
-        <p className="muted">Chỉ dùng cho sai sót không làm đổi tiền hàng, thuế, người mua (mã số thuế) [CẦN XÁC MINH danh mục]. Sai tiền, thuế: lập hóa đơn điều chỉnh có tiền hoặc thay thế.</p>
+        <p className="muted">Chỉ dùng cho sai sót không làm đổi tiền hàng, thuế, người mua (mã số thuế); kế toán trưởng xem lại từng trường hợp theo quy định. Sai tiền, thuế: lập hóa đơn điều chỉnh có tiền hoặc thay thế.</p>
       </Modal>}
 
       {nf && <Modal title="Lập thông báo sai sót (04/SS-HĐĐT)" onClose={() => setNf(null)} busy={busy}

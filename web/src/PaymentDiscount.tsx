@@ -84,7 +84,7 @@ export function PaymentDiscountView() {
           <td>{r.voucherNumber ? `${r.voucherNumber}${r.voucherPending ? ' (chờ ghi sổ)' : ''}` : !r.expired && <button className="primary" disabled={busy} onClick={() => setDlg({ c: r, cash: '', date: asOf })}>{purchase ? 'Trả có chiết khấu' : 'Thu có chiết khấu'}</button>}</td></tr>)}
           {shown.length === 0 && <tr><td colSpan={9} className="muted">Không có hóa đơn có chiết khấu thanh toán đang mở. Điều khoản ghi ở hóa đơn (CK thanh toán % / trong N ngày) hoặc điền sẵn theo đối tượng ở Danh mục.</td></tr>}</tbody>
       </table></div>
-      <p className="muted">Chiết khấu = P% × tiền hàng chưa thuế (theo phần còn mở); thuế GTGT giữ nguyên số trên hóa đơn [CẦN XÁC MINH cách xử lý theo quy định thuế]. Cần ánh xạ vai trò PAYMENT_DISCOUNT_INCOME (mua) / PAYMENT_DISCOUNT_EXPENSE (bán).</p>
+      <p className="muted">Chiết khấu = P% × tiền hàng chưa thuế (theo phần còn mở); thuế GTGT giữ nguyên số trên hóa đơn (kế toán trưởng xem lại theo quy định thuế). Cần ánh xạ vai trò PAYMENT_DISCOUNT_INCOME (mua) / PAYMENT_DISCOUNT_EXPENSE (bán).</p>
 
       <PastVouchers id={`paydiscount-${kind}`} title="Chứng từ chiết khấu thanh toán đã lập" madeBy={purchase ? 'paydiscount-purchase' : 'paydiscount-sales'} reload={info} />
 

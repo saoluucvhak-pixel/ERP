@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Period } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton } from './common'
+import { AccountSelect, ErrorBox, ExportButton, ShowHint } from './common'
 import { CostCenterSelect } from './CostCenterSelect'
 import { useCostCenters } from './costcenters'
 import { useAction, useCatalog } from './hooks'
@@ -32,7 +32,7 @@ export function CostCenterPnlView() {
     <div className="toolbar"><h2>Kết quả theo bộ phận</h2>
       <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
       <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
-      <label>Bộ phận<CostCenterSelect centers={centers} value={center} onChange={setCenter} ariaLabel="Lọc bộ phận" /></label>
+      <label>Bộ phận<CostCenterSelect centers={centers} value={center} onChange={setCenter} ariaLabel="Lọc bộ phận" empty="Tất cả" /></label>
       <label>Cơ cấu<select aria-label="Cơ cấu bộ phận" value={basis} onChange={e => setBasis(e.target.value as 'history' | 'current')}><option value="history">Lúc phát sinh</option><option value="current">Hiện tại</option></select></label>
       <button className="primary" disabled={busy} onClick={show}>Xem</button>
       <ExportButton fileName={`Ket_qua_bo_phan_${from}_${to}`} sheet="Kết quả bộ phận" title="Kết quả hoạt động theo bộ phận" subtitle={`Từ ngày ${formatDate(from)} đến ngày ${formatDate(to)} · cơ cấu bộ phận ${basis === 'current' ? 'hiện tại' : 'lúc phát sinh'}`} disabled={!ready} warnings={value?.notes}
@@ -41,6 +41,7 @@ export function CostCenterPnlView() {
         totals={value ? [['', 'Cộng', value.revenue, value.expense, value.profit, '', value.unclassified ?? '0']] : undefined} />
     </div>
     <ErrorBox error={error} />
+    <ShowHint shown={value || busy || error} />
     {value && <>
       {value.notes.map((n, i) => <div key={i} className="msg">{n}</div>)}
       <div className="scroll"><table className="grid" aria-label="Kết quả theo bộ phận">
@@ -163,13 +164,14 @@ function BudgetCompare({ years, list }: { years: FiscalYearChoice[]; list: Budge
       <label>Năm<select value={year?.id ?? ''} onChange={e => { setYearId(e.target.value); setBudgetId(''); setThrough('') }}>{years.map(y => <option key={y.id} value={y.id}>{y.label}</option>)}</select></label>
       <label>Ngân sách<select value={budgetId} onChange={e => setBudgetId(e.target.value)}><option value="">Bản đã duyệt mới nhất{approvedOf(list, year?.id ?? '') ? ` (phiên bản ${approvedOf(list, year?.id ?? '')?.version})` : ''}</option>{options.map(b => <option key={b.id} value={b.id}>Phiên bản {b.version}: {b.name}</option>)}</select></label>
       <label>Lũy kế đến kỳ<select value={through} onChange={e => setThrough(e.target.value)}><option value="">kỳ hiện tại</option>{year?.periods.map(p => <option key={p.id} value={p.periodNo}>{p.periodNo} ({formatDate(p.endDate)})</option>)}</select></label>
-      <label>Bộ phận<CostCenterSelect centers={centers} value={center} onChange={setCenter} ariaLabel="Lọc bộ phận ngân sách" /></label>
+      <label>Bộ phận<CostCenterSelect centers={centers} value={center} onChange={setCenter} ariaLabel="Lọc bộ phận ngân sách" empty="Tất cả" /></label>
       <button className="primary" disabled={busy || !year} onClick={show}>So sánh</button>
       <ExportButton fileName={`Ngan_sach_thuc_hien_${c?.fiscalYear ?? ''}`} sheet="Thực hiện ngân sách" title="Thực hiện so với ngân sách" subtitle={c ? `${c.name}, phiên bản ${c.version}, lũy kế đến ${formatDate(c.through)}` : ''} disabled={!ready || !c}
         columns={[{ header: 'Tài khoản', width: 30 }, { header: 'Bộ phận', width: 24 }, { header: 'Kỳ' }, { header: 'Ngân sách', numeric: true }, { header: 'Thực hiện', numeric: true }, { header: '% sử dụng', numeric: true }, { header: 'Vượt', numeric: true }, { header: 'Còn lại', numeric: true }]}
         rows={(c?.rows ?? []).map(r => [`${r.accountCode} ${r.accountName}`, r.costCenterCode ? `${r.costCenterCode} ${r.costCenterName}` : '', r.periodNo == null ? 'cả năm' : String(r.periodNo), r.budget, r.actual, r.usedPercent, r.over, r.remaining])} />
     </div>
     <ErrorBox error={error} />
+    <ShowHint shown={value || busy || error} />
     {value && !c && <div className="msg">Năm này chưa có ngân sách đã duyệt nên chưa so sánh được. Lập và duyệt ở tab Lập, duyệt ngân sách.</div>}
     {c && <>
       <p className="muted">{c.name}, phiên bản {c.version}, năm {c.fiscalYear}. Thực hiện lũy kế đến kỳ {c.throughPeriod} ({formatDate(c.through)}); dòng ngân sách cả năm so với lũy kế, dòng theo kỳ so với đúng kỳ đó.</p>

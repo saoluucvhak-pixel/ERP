@@ -103,6 +103,7 @@ public sealed partial class VatOffsetService(HakDbContext db, AccountingEngine e
             }
         }
         if (offset > 0) { Allocate(outputs, Side.Debit); Allocate(inputs, Side.Credit); }
+        if (lines.Count > 0) await OrderProblemsAsync(ctx.CompanyId, end, lines, problems);
         var seen = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { period.Id, start, end, lines, apportionment })))[..32];
         return new VatOffsetPreview(period.Id, start, end, input, output, offset, outputOwed - offset, inputLeft - offset, lines,
             "Số dư lũy kế đến hết kỳ (gồm thuế đầu vào chuyển từ kỳ trước). Chưa tính điều chỉnh khác và không phải tờ khai chính thức.",
@@ -144,6 +145,22 @@ public sealed partial class VatOffsetService(HakDbContext db, AccountingEngine e
             return voucher;
         });
     }
+
+    /// <summary>Số khấu trừ tính lũy kế nên phải lập lần lượt: chứng từ khấu trừ khác còn chưa ghi sổ, hoặc kỳ sau đã trừ cả phần này, thì số của kỳ này bị tính hai lần.</summary>
+    private async Task OrderProblemsAsync(Guid companyId, DateOnly end, List<VatOffsetLine> lines, List<string> problems)
+    {
+        var waiting = await db.Vouchers.AsNoTracking().Where(v => v.CompanyId == companyId && v.SourceSystem == SourceSystem && v.PostingDate != end && (v.Status == VoucherStatus.Draft || v.Status == VoucherStatus.Submitted || v.Status == VoucherStatus.Approved))
+            .OrderBy(v => v.PostingDate).Select(v => new { v.Number, v.PostingDate }).FirstOrDefaultAsync();
+        if (waiting is not null) problems.Add($"Chứng từ khấu trừ thuế {waiting.Number} ngày {waiting.PostingDate.Vn()} chưa ghi sổ nên số dưới đây có thể gồm cả phần đó; ghi sổ hoặc hủy nháp đó rồi xem trước lại.");
+        if (await BalanceCover.LatestPostedAsync(db, companyId, [SourceSystem], end) is { } later && await BalanceCover.UncoveredAsync(db, companyId, Taken(lines.Select(l => (l.AccountId, l.Side, l.Amount, l.Kind == "Offset"))), later.Date, byPartner: false) is not null)
+            problems.Add(CountedLater(later.Number, later.Date));
+    }
+
+    /// <summary>Số thuần chuyển khỏi mỗi tài khoản có dòng khấu trừ, gồm cả phần phân bổ ghi trên cùng chứng từ (phân bổ lại cả năm trả thuế về tài khoản đầu vào rồi mới khấu trừ).</summary>
+    private static List<BalanceCover.Taken> Taken(IEnumerable<(Guid AccountId, Side Side, decimal Amount, bool Offset)> lines)
+        => lines.GroupBy(l => l.AccountId).Where(g => g.Any(l => l.Offset)).Select(g => new BalanceCover.Taken(g.Key, null, -g.Sum(l => (int)l.Side * l.Amount))).ToList();
+
+    private static string CountedLater(string number, DateOnly date) => $"Chứng từ khấu trừ thuế {number} ngày {date.Vn()} đã gồm số thuế của kỳ này; khấu trừ thêm sẽ tính hai lần. Đảo chứng từ kỳ sau rồi lập lần lượt từ kỳ trước.";
 
     /// <summary>Kỳ kê khai: tháng = chính kỳ được chọn; quý = quý dương lịch chứa kỳ đó, kết thúc ở kỳ kế toán cuối quý (dùng làm khóa chống tạo trùng).</summary>
     private async Task<(Domain.Organization.AccountingPeriod Period, DateOnly Start, DateOnly End)> ResolveAsync(SessionContext ctx, Guid periodId, bool quarterly)

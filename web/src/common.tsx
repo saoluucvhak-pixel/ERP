@@ -224,6 +224,11 @@ function SetupFix({ code }: { code: string }) {
   return <div style={{ marginTop: 6 }}>{may ? <button onClick={() => navStore.go?.('setup', undefined, { setupTab: tab })}>Mở chỗ khai</button> : 'Việc này cần người có quyền Thiết lập hệ thống.'}</div>
 }
 
+/** Lời chỉ dẫn ở màn chỉ hiện số liệu sau khi bấm Xem, để màn mới mở hoặc vừa đổi điều kiện không trống trơn. `need`: ô phải chọn trước. */
+export function ShowHint({ shown, need }: { shown: unknown; need?: string | false }) {
+  return shown ? null : <p className="muted show-hint">{need ? `Chọn ${need}, rồi bấm Xem.` : 'Chọn điều kiện ở trên, rồi bấm Xem.'}</p>
+}
+
 /** `retry`: tải lại danh sách hoặc màn khi lỗi đọc (mất mạng, máy chủ bận); chỉ hiện nút với lỗi thử lại có thể hết. Không dùng cho thao tác ghi. */
 export function ErrorBox({ error, retry }: { error: unknown; retry?: () => unknown }) {
   if (!error) return null
