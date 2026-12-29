@@ -64,8 +64,12 @@ public sealed partial class InvoiceService
             [new StockLineInput(issueLine.ItemId, quantity, value, issueLine.CounterAccountId, $"Trả lại từ {issue.Number}", SourceInvoiceId: orig.Id, SourceInvoiceLineNo: originalLineNo)], PartnerId: orig.PartnerId));
     }
 
-    /// <summary>Giá vốn của <paramref name="quantity"/> hàng bán trả lại, theo đúng giá trị phiếu xuất gốc đã ghi.</summary>
-    private async Task<(StockDocument Issue, StockDocumentLine Line, decimal Value)> ReturnCostAsync(Guid companyId, CommercialInvoiceLine line, decimal quantity)
+    /// <summary>
+    /// Giá vốn của <paramref name="quantity"/> hàng bán trả lại, theo đúng giá trị phiếu xuất gốc đã ghi. Tính theo lũy kế mọi lần trả của cùng dòng phiếu xuất
+    /// (kể cả từ các hóa đơn khác cùng dòng xuất): giá trị lũy kế làm tròn trừ giá trị đã nhận lại, nên trả hết thì nhận lại đúng giá gốc.
+    /// <paramref name="exceptReceipt"/>: dòng phiếu trả hàng nháp đang đổi số lượng, không tính vào phần đã trả.
+    /// </summary>
+    private async Task<(StockDocument Issue, StockDocumentLine Line, decimal Value)> ReturnCostAsync(Guid companyId, CommercialInvoiceLine line, decimal quantity, (Guid DocumentId, int LineNo)? exceptReceipt = null)
     {
         var issue = await db.StockDocuments.AsNoTracking().Include(d => d.Lines).FirstAsync(d => d.Id == line.StockDocumentId);
         var issueLine = issue.Lines.Single(l => l.LineNo == line.StockLineNo);
@@ -73,7 +77,28 @@ public sealed partial class InvoiceService
         var valuation = await db.StockValuations.AsNoTracking().Where(v => v.MovementId == movement.Id && v.VoidedAt == null).Select(v => (decimal?)v.Value).FirstOrDefaultAsync()
                         ?? throw new DomainException(ErrorCodes.CostingPending, $"Phiếu xuất {issue.Number} chưa được tính giá (bình quân cuối tháng); tính giá trước khi nhận hàng trả lại.");
         var dp = await (from c in db.Companies join x in db.Currencies on c.FunctionalCurrency equals x.Code where c.Id == companyId select x.DecimalPlaces).FirstAsync();
-        return (issue, issueLine, quantity == issueLine.Quantity ? -valuation : MoneyMath.Round(-valuation * quantity / issueLine.Quantity, dp));
+        var (returnedQty, returnedValue) = await ReturnedAsync(companyId, issue.Id, issueLine.LineNo, exceptReceipt);
+        var cumulative = returnedQty + quantity;
+        var cost = -valuation;
+        var value = cumulative >= issueLine.Quantity ? cost - returnedValue : MoneyMath.Round(cost * cumulative / issueLine.Quantity, dp) - returnedValue;
+        return (issue, issueLine, value);
+    }
+
+    /// <summary>Số lượng và giá trị đã nhận lại (phiếu trả hàng nháp hoặc đã ghi sổ, chưa hủy, chưa đảo) của một dòng phiếu xuất, qua mọi dòng hóa đơn gắn với dòng xuất đó.</summary>
+    private async Task<(decimal Quantity, decimal Value)> ReturnedAsync(Guid companyId, Guid issueId, int issueLineNo, (Guid DocumentId, int LineNo)? exceptReceipt)
+    {
+        var sold = await db.CommercialInvoiceLines.AsNoTracking().Where(l => l.CompanyId == companyId && l.StockDocumentId == issueId && l.StockLineNo == issueLineNo)
+            .Select(l => new { l.InvoiceId, l.LineNo }).ToListAsync();
+        if (sold.Count == 0) return (0, 0);
+        var invoiceIds = sold.Select(x => x.InvoiceId).Distinct().ToList();
+        var keys = sold.Select(x => (x.InvoiceId, x.LineNo)).ToHashSet();
+        var rows = await (from l in db.StockDocumentLines.AsNoTracking()
+                          join d in db.StockDocuments.AsNoTracking() on l.DocumentId equals d.Id
+                          where d.CompanyId == companyId && d.Type == StockDocumentType.Receipt && (d.Status == StockDocumentStatus.Draft || d.Status == StockDocumentStatus.Posted)
+                                && l.SourceInvoiceId != null && invoiceIds.Contains(l.SourceInvoiceId.Value)
+                          select new { l.DocumentId, l.LineNo, l.SourceInvoiceId, l.SourceInvoiceLineNo, l.Quantity, l.Amount }).ToListAsync();
+        var mine = rows.Where(r => keys.Contains((r.SourceInvoiceId!.Value, r.SourceInvoiceLineNo ?? 0)) && (exceptReceipt is not { } x || (r.DocumentId, r.LineNo) != x)).ToList();
+        return (mine.Sum(r => r.Quantity), mine.Sum(r => r.Amount ?? 0));
     }
 
     /// <summary>
@@ -186,7 +211,7 @@ public sealed partial class InvoiceService
             if (inv.Kind == InvoiceKind.Sales)
             {
                 var (_, line) = await OriginalLineAsync(ctx, inv.AdjustsInvoiceId!.Value, l.OriginalLineNo);
-                value = (await ReturnCostAsync(ctx.CompanyId, line, quantity)).Value;
+                value = (await ReturnCostAsync(ctx.CompanyId, line, quantity, (docId, lineNo))).Value;
             }
             await stock.ChangeReturnQuantityAsync(ctx, docId, lineNo, quantity, value);
         }

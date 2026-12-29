@@ -2,10 +2,10 @@
 
 #nullable disable
 
-namespace Hak.Data.Postgres.Migrations
+namespace Hak.Data.Migrations
 {
     /// <inheritdoc />
-    public partial class Phase70ImportBatchHistory : Migration
+    public partial class Phase71ImportBatchHistory : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -13,20 +13,20 @@ namespace Hak.Data.Postgres.Migrations
             migrationBuilder.AddColumn<string>(
                 name: "issues_json",
                 table: "voucher_import_batches",
-                type: "text",
+                type: "TEXT",
                 nullable: true);
 
             migrationBuilder.AddColumn<int>(
                 name: "line_count",
                 table: "voucher_import_batches",
-                type: "integer",
+                type: "INTEGER",
                 nullable: false,
                 defaultValue: 0);
 
             migrationBuilder.AddColumn<string>(
                 name: "status",
                 table: "voucher_import_batches",
-                type: "character varying(20)",
+                type: "TEXT",
                 maxLength: 20,
                 nullable: false,
                 defaultValue: "Committed");
@@ -34,22 +34,20 @@ namespace Hak.Data.Postgres.Migrations
             migrationBuilder.AddColumn<decimal>(
                 name: "total_debit",
                 table: "voucher_import_batches",
-                type: "numeric(19,4)",
-                precision: 19,
-                scale: 4,
+                type: "TEXT",
                 nullable: false,
                 defaultValue: 0m);
 
             migrationBuilder.AddColumn<int>(
                 name: "line_count",
                 table: "voucher_import_batch_links",
-                type: "integer",
+                type: "INTEGER",
                 nullable: true);
 
             migrationBuilder.AddColumn<int>(
                 name: "source_line",
                 table: "voucher_import_batch_links",
-                type: "integer",
+                type: "INTEGER",
                 nullable: true);
         }
 

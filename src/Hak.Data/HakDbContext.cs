@@ -88,6 +88,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<StockValuation> StockValuations => Set<StockValuation>();
     public DbSet<CostingRun> CostingRuns => Set<CostingRun>();
     public DbSet<StockValueAdjustment> StockValueAdjustments => Set<StockValueAdjustment>();
+    public DbSet<IssueCostAdjustment> IssueCostAdjustments => Set<IssueCostAdjustment>();
     public DbSet<LandedCost> LandedCosts => Set<LandedCost>();
     public DbSet<LandedCostSource> LandedCostSources => Set<LandedCostSource>();
     public DbSet<LandedCostTarget> LandedCostTargets => Set<LandedCostTarget>();
@@ -518,6 +519,15 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasIndex(x => new { x.CompanyId, x.WarehouseId, x.ItemId, x.Sequence });
             e.HasOne<StockMovement>().WithMany().HasForeignKey(x => x.TargetMovementId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_stock_value_adjustments_value", "value <> 0"));
+        });
+        b.Entity<IssueCostAdjustment>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.IssueDocumentId, x.IssueLineNo });
+            e.HasIndex(x => new { x.CompanyId, x.SourceId });
+            e.HasIndex(x => new { x.CompanyId, x.ItemId, x.AdjustmentDate });
+            e.Property(x => x.Reason).HasMaxLength(500);
+            e.HasOne<StockMovement>().WithMany().HasForeignKey(x => x.IssueMovementId).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t => t.HasCheckConstraint("ck_issue_cost_adjustments_amount", "amount <> 0"));
         });
         b.Entity<LandedCost>(e =>
         {
@@ -1622,6 +1632,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<StockValuation>().Property(x => x.Value).HasConversion(money);
         b.Entity<StockValueAdjustment>().Property(x => x.Value).HasConversion(money);
         b.Entity<StockValueAdjustment>().Property(x => x.QuantityInStock).HasConversion(money);
+        b.Entity<IssueCostAdjustment>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<IssueCostAdjustment>().Property(x => x.Quantity).HasConversion(money);
         b.Entity<LandedCostSource>().Property(x => x.Amount).HasConversion(money);
         b.Entity<LandedCostTarget>().Property(x => x.Amount).HasConversion(money);
         b.Entity<LandedCostTarget>().Property(x => x.InventoryPart).HasConversion(money);

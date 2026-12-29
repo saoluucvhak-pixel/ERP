@@ -79,9 +79,15 @@ public sealed partial class ReconciliationCenterService
     private async Task InventoryAsync(Scope s, Sheet sheet)
     {
         var rows = await stock.ReconcileAsync(s.Ctx, s.To);
-        var wrong = rows.Where(r => r.Difference != 0).ToList();
+        // Kho bình quân cuối tháng: sau lần tính giá, sổ kho giảm theo ngày xuất còn bút toán ghi ngày cuối kỳ. Phần chênh đúng bằng giá trị đó là chênh do thời điểm,
+        // tách thành dòng chuyển kỳ; phần còn lại (nếu có) vẫn là chênh lệch.
+        foreach (var r in rows.Where(r => r.UnpostedCostingValue != 0 && r.Difference != 0))
+            sheet.Add(ReconcileStatus.CarryOver, "Sổ kho và sổ cái", $"TK {r.AccountCode}, giá xuất bình quân cuối tháng", s.To, r.UnpostedCostingValue, 0,
+                "Đã tính giá xuất bình quân cuối tháng: sổ kho đã trừ theo ngày xuất, bút toán giá vốn ghi ngày cuối kỳ nên chưa có trong sổ cái ở ngày xem.", new("stock", Tab: "costing"));
+        var wrong = rows.Where(r => r.Difference - r.UnpostedCostingValue != 0).ToList();
         foreach (var r in wrong)
-            sheet.Add(ReconcileStatus.Difference, "Sổ kho và sổ cái", $"TK {r.AccountCode}", s.To, r.StockValue, r.LedgerBalance, "Giá trị tồn trên sổ kho khác số dư tài khoản.", ReconcileTarget.Ledger(r.AccountId));
+            sheet.Add(ReconcileStatus.Difference, "Sổ kho và sổ cái", $"TK {r.AccountCode}", s.To, r.StockValue - r.UnpostedCostingValue, r.LedgerBalance,
+                r.UnpostedCostingValue != 0 ? "Giá trị tồn trên sổ kho khác số dư tài khoản, ngoài phần chênh do tính giá bình quân cuối tháng." : "Giá trị tồn trên sổ kho khác số dư tài khoản.", ReconcileTarget.Ledger(r.AccountId));
         await SuspectsAsync(s, sheet, wrong.Select(r => r.AccountId).ToList(), null, "sổ kho");
         sheet.Notes.Add($"Tồn kho đến {s.To.Vn()}: sổ kho {rows.Sum(r => r.StockValue).Vn()}, sổ cái {rows.Sum(r => r.LedgerBalance).Vn()}.");
 

@@ -1,9 +1,15 @@
 ## Rà soát nhập liệu giai đoạn 3: lịch sử lô nhập, đối chiếu số dư ban đầu, bảng phụ thuộc cuối kỳ — 29/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — lịch sử lô nhập chứng từ ở màn Nhập Excel/CSV (người nhập, thời gian, tệp, số dòng, tổng Nợ, số chứng từ theo trạng thái, lần nhập lỗi kèm danh sách lỗi tải về được; mở lô xem từng chứng từ với dòng nguồn); nút tải lỗi ở kết quả kiểm tra; đối chiếu số dư ban đầu tại ngày cắt ở màn Số dư ban đầu (cùng ngày cắt, đã ghi sổ; TK trung gian tồn kho về 0, chỉ ra kho tính hai lần; ngoại tệ có nguyên tệ; công nợ, kho, tài sản và trả trước, tạm ứng, vay, quỹ so sổ cái). Bảng "Thứ tự việc cuối kỳ" ở màn Kỳ kế toán (11 bước theo phụ thuộc, dữ liệu đổi sau lần chạy, bước phải chạy lại, chỉ đọc). Kịch bản khấu hao 2 triệu chia 80/20 rồi 3/1 và kiểm thử xuyên suốt mua, bán, trả hàng, thu nhiều hóa đơn, chi phí đến muộn, khóa mở kỳ. Migration `Phase70ImportBatchHistory`. Không quyền mới, không đổi hạch toán. Chưa có đề nghị mua vật tư, hàng hóa (chỉ có đề nghị mua sắm tài sản).
+`AWAITING_REAL_DATA_VALIDATION` — lịch sử lô nhập chứng từ ở màn Nhập Excel/CSV (người nhập, thời gian, tệp, số dòng, tổng Nợ, số chứng từ theo trạng thái, lần nhập lỗi kèm danh sách lỗi tải về được; mở lô xem từng chứng từ với dòng nguồn); nút tải lỗi ở kết quả kiểm tra; đối chiếu số dư ban đầu tại ngày cắt ở màn Số dư ban đầu (cùng ngày cắt, đã ghi sổ; TK trung gian tồn kho về 0, chỉ ra kho tính hai lần; ngoại tệ có nguyên tệ; công nợ, kho, tài sản và trả trước, tạm ứng, vay, quỹ so sổ cái). Bảng "Thứ tự việc cuối kỳ" ở màn Kỳ kế toán (11 bước theo phụ thuộc, dữ liệu đổi sau lần chạy, bước phải chạy lại, chỉ đọc). Kịch bản khấu hao 2 triệu chia 80/20 rồi 3/1 và kiểm thử xuyên suốt mua, bán, trả hàng, thu nhiều hóa đơn, chi phí đến muộn, khóa mở kỳ. Migration `Phase71ImportBatchHistory`. Không quyền mới, không đổi hạch toán. Chưa có đề nghị mua vật tư, hàng hóa (chỉ có đề nghị mua sắm tài sản).
 
 # STATUS — theo Definition of Done (master prompt §48)
 
+
+## Giá vốn GV01 đến GV05 (migration Phase70) — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chị duyệt quyết định 19 đến 22 ngày 27/12/2026 và bảng mới ngày 28/12/2026. Trả hàng nhiều lần nhận lại đúng giá gốc; đối chiếu giữa tháng tách chênh do tính giá bình quân tháng; bảng kiểm khóa kỳ đếm phiếu, dòng, đơn vị; cước, chênh giá mua ghi sau khi bán hiện trên S35 và phân tích tiêu thụ qua bảng `issue_cost_adjustments`. Không đổi bút toán, phương pháp tính giá.
+
+Chi tiết: `docs/audit/2026-12-28-cost-of-goods-gv.md`.
 ## Tìm, cộng theo số tiền dùng tổng Nợ lưu sẵn (migration Phase69) — 28/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — chị duyệt migration 28/12/2026. Cột `vouchers.total_debit_stored` (bản sao tổng Nợ, không đổi sổ), interceptor giữ khớp, trigger khóa khi đã ghi sổ ở cả hai CSDL. Tìm `>500tr` SQLite 100k 831 → 25 ms, PG 10k 112 → 3 ms; dòng Cộng 933 → 133 ms. Test `VoucherTotalsTests` và bất biến 6 trong `LedgerInvariants` đạt trên SQLite và PostgreSQL.

@@ -70,8 +70,13 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
         var invDiff = inventory.Where(r => r.Difference != 0).ToList();
         Add("INVENTORY_GL", Sev(invDiff.Count > 0, "Blocking"), "Giá trị kho khớp sổ cái", invDiff.Count, invDiff.Sum(r => Math.Abs(r.Difference)),
             string.Join("; ", invDiff.Select(r => $"TK {r.AccountCode}: kho {r.StockValue} ≠ sổ {r.LedgerBalance}")), "stock");
-        var pendingIssue = inventory.Sum(r => r.PendingIssueQty);
-        Add("COSTING_PENDING", Sev(pendingIssue > 0, "Blocking"), "Xuất kho chờ tính giá (bình quân cuối tháng)", pendingIssue > 0 ? 1 : 0, pendingIssue, pendingIssue > 0 ? $"Còn {pendingIssue} chưa có giá vốn; tính giá kỳ trước khi khóa." : "", "stock");
+        // Đếm phiếu và dòng; số lượng ghi theo từng vật tư và đơn vị, không cộng tấn với cái, không đặt vào cột tiền.
+        var pendingIssues = await stock.PendingIssuesAsync(ctx.CompanyId, periodEnd);
+        var pendingDocs = pendingIssues.Select(p => p.DocumentId).Distinct().Count();
+        var byItem = pendingIssues.GroupBy(p => (p.ItemCode, p.Unit)).OrderBy(g => g.Key.ItemCode, StringComparer.Ordinal)
+            .Select(g => $"{g.Key.ItemCode} {g.Sum(x => x.Quantity).Vn()} {g.Key.Unit}").ToList();
+        Add("COSTING_PENDING", Sev(pendingIssues.Count > 0, "Blocking"), "Xuất kho chờ tính giá (bình quân cuối tháng)", pendingDocs, null,
+            pendingIssues.Count > 0 ? $"Còn {pendingDocs} phiếu, {pendingIssues.Count} dòng chưa có giá vốn ({string.Join("; ", byItem.Take(10))}{(byItem.Count > 10 ? $"; và {byItem.Count - 10} vật tư khác" : "")}); tính giá kỳ trước khi khóa." : "", "stock");
 
         // ---- công nợ, tài sản, vay – sổ cái
         var sub = await settlement.ReconcileAsync(ctx, periodEnd);

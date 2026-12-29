@@ -5346,6 +5346,90 @@ namespace Hak.Data.Postgres.Migrations
                     b.ToTable("inventory_count_lines");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Inventory.IssueCostAdjustment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("AdjustmentDate")
+                        .HasColumnType("date")
+                        .HasColumnName("adjustment_date");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("IssueDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("issue_document_id");
+
+                    b.Property<int>("IssueLineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("issue_line_no");
+
+                    b.Property<Guid>("IssueMovementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("issue_movement_id");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("ReceiptMovementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("receipt_movement_id");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_issue_cost_adjustments");
+
+                    b.HasIndex("IssueMovementId")
+                        .HasDatabaseName("ix_issue_cost_adjustments_issue_movement_id");
+
+                    b.HasIndex("CompanyId", "SourceId")
+                        .HasDatabaseName("ix_issue_cost_adjustments_company_id_source_id");
+
+                    b.HasIndex("CompanyId", "IssueDocumentId", "IssueLineNo")
+                        .HasDatabaseName("ix_issue_cost_adjustments_company_id_issue_document_id_issue_l~");
+
+                    b.HasIndex("CompanyId", "ItemId", "AdjustmentDate")
+                        .HasDatabaseName("ix_issue_cost_adjustments_company_id_item_id_adjustment_date");
+
+                    b.ToTable("issue_cost_adjustments", t =>
+                        {
+                            t.HasCheckConstraint("ck_issue_cost_adjustments_amount", "amount <> 0");
+                        });
+                });
+
             modelBuilder.Entity("Hak.Domain.Inventory.Item", b =>
                 {
                     b.Property<Guid>("Id")
@@ -17138,6 +17222,16 @@ namespace Hak.Data.Postgres.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_inventory_count_lines_items_item_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Inventory.IssueCostAdjustment", b =>
+                {
+                    b.HasOne("Hak.Domain.Inventory.StockMovement", null)
+                        .WithMany()
+                        .HasForeignKey("IssueMovementId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_issue_cost_adjustments_stock_movements_issue_movement_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Inventory.Item", b =>

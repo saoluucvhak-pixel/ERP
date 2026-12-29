@@ -66,7 +66,7 @@ Lưu ý: TT99 (TK 413 mục 1.5.1) nói tiền gửi dùng tỷ giá mua bán ch
 
 # Giai đoạn 3, phần 1: lịch sử lô nhập và đối chiếu số dư ban đầu (29/12/2026)
 
-Chị duyệt làm giai đoạn 3 ngày 29/12/2026. Phần này không đổi hạch toán, không thêm quyền. Migration `Phase70ImportBatchHistory` (SQLite và PostgreSQL): thêm cột trạng thái, số dòng, tổng Nợ, danh sách lỗi cho lô nhập; dòng nguồn, số dòng cho từng chứng từ của lô. Lô cũ hiện trạng thái đã nhập, số dòng và dòng nguồn để trống.
+Chị duyệt làm giai đoạn 3 ngày 29/12/2026. Phần này không đổi hạch toán, không thêm quyền. Migration `Phase71ImportBatchHistory` (SQLite và PostgreSQL): thêm cột trạng thái, số dòng, tổng Nợ, danh sách lỗi cho lô nhập; dòng nguồn, số dòng cho từng chứng từ của lô. Lô cũ hiện trạng thái đã nhập, số dòng và dòng nguồn để trống.
 
 | Yêu cầu | Cách làm | Bằng chứng |
 |---|---|---|
