@@ -167,6 +167,25 @@ public sealed class CashPaymentThreshold
     public string? VoidReason { get; set; }
 }
 
+/// <summary>
+/// Trần chi phí lãi vay được trừ khi tính thuế TNDN của doanh nghiệp có giao dịch liên kết, theo thời kỳ: tỷ lệ % trên lợi nhuận trước lãi vay, thuế, khấu hao (EBITDA)
+/// và số năm được chuyển phần vượt trần sang. Người dùng khai kèm căn cứ pháp lý, phần mềm không đặt sẵn số nào. Hủy rồi khai lại khi đổi.
+/// </summary>
+public sealed class InterestCapRule
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public DateOnly EffectiveFrom { get; set; }
+    public decimal CapPercent { get; set; }
+    public int CarryForwardYears { get; set; }
+    public string LegalBasis { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public Guid CreatedBy { get; set; }
+    public DateTime? VoidedAt { get; set; }
+    public Guid? VoidedBy { get; set; }
+    public string? VoidReason { get; set; }
+}
+
 public enum TaxLineMarkKind
 {
     /// <summary>Thuế GTGT đầu vào dùng chung cho hoạt động chịu thuế và không chịu thuế: khấu trừ theo tỷ lệ doanh thu.</summary>

@@ -160,11 +160,15 @@ export function withholdingInput(d: WithholdingDraft): { input?: Record<string, 
 
 // ---------------------------------------------------------------- gợi ý chỉ tiêu B4
 
-export interface CitSuggestion { source: string; voucherId: string; voucherNumber: string; date: string; description: string; amount: string; basis: string; evidence: string; alreadyAdded: boolean }
+export interface CitSuggestion { source: string; voucherId: string; voucherNumber: string; date: string; description: string; amount: string; basis: string; evidence: string; alreadyAdded: boolean; indicator: string }
 export interface CitSuggestions { year: number; indicator: string; items: CitSuggestion[]; notes: string[] }
 export interface CashThreshold { id: string; effectiveFrom: string; amount: string; legalBasis: string }
 export interface NoInvoiceRow { journalLineId: string; markId: string | null; voucherNumber: string; voucherId: string; postingDate: string; accountCode: string; accountName: string; partner: string | null; description: string | null; amount: string; note: string | null }
-export const SUGGESTION_SOURCE: Record<string, string> = { CashPayment: 'Trả tiền mặt từ ngưỡng', Penalty: 'Tiền phạt, chậm nộp', NoInvoice: 'Chi không có hóa đơn' }
+export const SUGGESTION_SOURCE: Record<string, string> = { CashPayment: 'Trả tiền mặt từ ngưỡng', Penalty: 'Tiền phạt, chậm nộp', NoInvoice: 'Chi không có hóa đơn', InterestCap: 'Lãi vay vượt trần', InterestCarry: 'Chuyển lãi vay vượt trần năm trước' }
+export interface InterestCapRule { id: string; effectiveFrom: string; capPercent: string; carryForwardYears: number; legalBasis: string }
+export interface InterestCarryRow { fromYear: number; excess: string; used: string; remaining: string; lastYear: number; suggestedUse: string; usedThisYear: string }
+export interface InterestCapSheet { year: number; applies: boolean; capPercent: string | null; carryForwardYears: number | null; legalBasis: string | null; profitBeforeTax: string | null; profitNote: string
+  interestExpense: string; interestIncome: string; netInterest: string; depreciation: string; ebitda: string | null; cap: string | null; excess: string | null; room: string | null; carried: InterestCarryRow[]; notes: string[] }
 
 // ---------------------------------------------------------------- năm tài chính
 

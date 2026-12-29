@@ -14,8 +14,8 @@ namespace Hak.Application.Tax;
 public sealed record CashThresholdInput(DateOnly EffectiveFrom, decimal Amount, string LegalBasis);
 public sealed record CashThresholdView(Guid Id, DateOnly EffectiveFrom, decimal Amount, string LegalBasis);
 
-/// <summary>Một khoản gợi ý đưa vào B4. <c>Evidence</c> là câu nhận dạng, ghi vào chứng cứ khi người dùng nhận gợi ý để lần quét sau biết đã đưa.</summary>
-public sealed record CitSuggestion(string Source, Guid VoucherId, string VoucherNumber, DateOnly Date, string Description, decimal Amount, string Basis, string Evidence, bool AlreadyAdded);
+/// <summary>Một khoản gợi ý đưa vào bảng điều chỉnh, mặc định chỉ tiêu B4; <c>Indicator</c> khác khi gợi ý thuộc chỉ tiêu khác (chuyển lãi vay vượt trần vào B12). <c>Evidence</c> là câu nhận dạng, ghi vào chứng cứ khi người dùng nhận gợi ý để lần quét sau biết đã đưa.</summary>
+public sealed record CitSuggestion(string Source, Guid VoucherId, string VoucherNumber, DateOnly Date, string Description, decimal Amount, string Basis, string Evidence, bool AlreadyAdded, string Indicator = "B4");
 public sealed record CitSuggestions(int Year, string Indicator, IReadOnlyList<CitSuggestion> Items, IReadOnlyList<string> Notes);
 public sealed record NoInvoiceRow(Guid JournalLineId, Guid? MarkId, string VoucherNumber, Guid VoucherId, DateOnly PostingDate, string AccountCode, string AccountName, string? Partner, string? Description, decimal Amount, string? Note);
 
@@ -72,11 +72,12 @@ public sealed partial class CitService
         bool Added(Guid voucher, string evidence) => taken.Any(a => a.VoucherId == voucher && (a.Evidence is null || !a.Evidence.StartsWith(EvidenceMark, StringComparison.Ordinal) || a.Evidence == evidence));
         var notes = new List<string>();
         var items = new List<CitSuggestion>();
-        void Add(string source, Guid voucher, string number, DateOnly date, string description, decimal amount, string basis, string what)
+        void AddTo(string indicator, string source, Guid voucher, string number, DateOnly date, string description, decimal amount, string basis, string what)
         {
             var evidence = $"{EvidenceMark}{what}, chứng từ {number}";
-            items.Add(new(source, voucher, number, date, description, amount, basis, evidence, Added(voucher, evidence)));
+            items.Add(new(source, voucher, number, date, description, amount, basis, evidence, Added(voucher, evidence), indicator));
         }
+        void Add(string source, Guid voucher, string number, DateOnly date, string description, decimal amount, string basis, string what) => AddTo(SuggestedIndicator, source, voucher, number, date, description, amount, basis, what);
         await CashPaidInvoicesAsync(ctx, from, to, Add, notes);
 
         var penalty = (await TaxAccrual.AccountsAsync(db, ctx.CompanyId, PenaltyRole)).ToHashSet();
@@ -97,6 +98,7 @@ public sealed partial class CitService
         // Dòng đã nằm ở nhóm tiền phạt thì không gợi ý hai lần.
         foreach (var g in marked.Where(m => !penalty.Contains(m.AccountId)).GroupBy(m => m.Id).OrderBy(g => g.First().PostingDate).ThenBy(g => g.First().Number, StringComparer.Ordinal))
             Add("NoInvoice", g.Key, g.First().Number, g.First().PostingDate, g.First().Description, g.Sum(m => m.Amount), g.Select(m => m.Note).FirstOrDefault(n => n is not null) ?? "Khoản chi đã đánh dấu không có hóa đơn hợp lệ", "chi không có hóa đơn");
+        await InterestCapSuggestionsAsync(ctx, year, AddTo, notes);
         return new(year, SuggestedIndicator, items, notes);
     }
 

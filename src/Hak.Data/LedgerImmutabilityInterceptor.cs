@@ -366,7 +366,9 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                 case Domain.Loans.LoanContract loan when entry.State == EntityState.Modified
                                                          && (Domain.Loans.LoanStatus)entry.OriginalValues[nameof(Domain.Loans.LoanContract.Status)]! != Domain.Loans.LoanStatus.Draft:
                     if (entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue)
-                            && p.Metadata.Name is not (nameof(Domain.Loans.LoanContract.Status) or nameof(Domain.Loans.LoanContract.RowVersion))))
+                            && p.Metadata.Name is not (nameof(Domain.Loans.LoanContract.Status) or nameof(Domain.Loans.LoanContract.RowVersion)
+                                or nameof(Domain.Loans.LoanContract.IsRelatedParty) or nameof(Domain.Loans.LoanContract.ConstructionProjectId) or nameof(Domain.Loans.LoanContract.CapitalizationAccountId)
+                                or nameof(Domain.Loans.LoanContract.CapitalizationPercent) or nameof(Domain.Loans.LoanContract.CapitalizeFrom) or nameof(Domain.Loans.LoanContract.CapitalizeTo))))
                         throw Immutable($"Khế ước {loan.Code} đã hiệu lực, không được sửa; lãi suất mới thêm bằng dòng lãi suất có ngày hiệu lực.");
                     break;
 

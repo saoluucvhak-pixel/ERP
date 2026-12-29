@@ -168,6 +168,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<WithholdingTaxTerm> WithholdingTaxTerms => Set<WithholdingTaxTerm>();
     public DbSet<WithholdingTaxEntry> WithholdingTaxEntries => Set<WithholdingTaxEntry>();
     public DbSet<CashPaymentThreshold> CashPaymentThresholds => Set<CashPaymentThreshold>();
+    public DbSet<InterestCapRule> InterestCapRules => Set<InterestCapRule>();
     public DbSet<TaxLineMark> TaxLineMarks => Set<TaxLineMark>();
     public DbSet<VatApportionment> VatApportionments => Set<VatApportionment>();
     public DbSet<CitAdjustment> CitAdjustments => Set<CitAdjustment>();
@@ -1418,6 +1419,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.Property(x => x.Code).HasMaxLength(30);
             e.Property(x => x.Currency).HasMaxLength(3);
             e.Property(x => x.RowVersion).IsConcurrencyToken();
+            // Công trình, tài khoản vốn hóa thêm sau (Phase75): không khai khóa ngoại để SQLite không dựng lại bảng làm mất trigger; dịch vụ kiểm tra khi lưu.
+            e.HasIndex(x => x.ConstructionProjectId);
             e.ToTable(t => t.HasCheckConstraint("ck_loan_contracts_dates", "maturity_date >= start_date AND contract_amount > 0"));
         });
         b.Entity<LoanRate>(e =>
@@ -1838,6 +1841,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<LoanRate>().Property(x => x.AnnualRatePercent).HasConversion(money);
         b.Entity<LoanInterestEntry>().Property(x => x.Amount).HasConversion(money);
         b.Entity<LoanInterestEntry>().Property(x => x.ForeignAmount).HasConversion(moneyNullable);
+        b.Entity<LoanInterestEntry>().Property(x => x.CapitalizedAmount).HasConversion(money);
+        b.Entity<LoanContract>().Property(x => x.CapitalizationPercent).HasConversion(moneyNullable);
         b.Entity<Domain.Books.ConstructionHandoverLine>().Property(x => x.Amount).HasConversion(money);
         // Mọi số thập phân của bộ tính lương dùng chung cách lưu; thêm cột mới không phải khai lại ở đây.
         foreach (var type in new[] { typeof(PayrollInsurancePolicy), typeof(EmployeeCompensation), typeof(InternalPayrollRun), typeof(InternalPayrollLine) })

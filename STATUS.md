@@ -1,3 +1,9 @@
+## Đợt 3: lịch trả nợ nâng cao, vốn hóa lãi vay, trần lãi vay TNDN (migration Phase75) — 29/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh yêu cầu ngày 29/12/2026. Lịch trả nợ gốc đều hoặc niên kim, kỳ ân hạn chỉ trả lãi, kỳ trả lãi riêng; vốn hóa lãi vay vào công trình (tài khoản, tỷ lệ, khoảng ngày do người dùng chọn, dừng sau ngày hoàn thành), tự phân loại vào S52, đảo khi hủy; đánh dấu vay bên liên kết, trần lãi vay trên EBITDA khai theo thời kỳ kèm căn cứ, gợi ý vượt trần vào B4 và chuyển phần còn hạn vào B12.
+
+Chi tiết: `docs/audit/2026-12-29-dot3-loans-capitalization-interest-cap.md`.
+
 ## Đợt 2: phế liệu thu hồi, định mức nhiều cấp, giá thành phân bước — 29/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — anh yêu cầu ngày 29/12/2026. Phiếu nhập phế liệu thu hồi của lệnh (Có dở dang, trừ khỏi giá thành, không vào sản lượng); chặn vòng lặp định mức ở mọi cấp; nổ định mức nhiều cấp so tồn khả dụng; công đoạn trước phải tính giá thành trước công đoạn nhận bán thành phẩm, hủy ngược lại, chênh lệch của bán thành phẩm đã xuất vào dở dang công đoạn sau. Không có migration.

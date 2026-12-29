@@ -37,6 +37,18 @@ public sealed class LoanContract
     public Guid? ActivatedBy { get; set; }
     public long RowVersion { get; set; }
     public List<LoanRate> Rates { get; set; } = [];
+
+    /// <summary>Khoản vay từ bên có quan hệ liên kết: dùng cho bảng tính trần chi phí lãi vay được trừ khi tính thuế TNDN. Sửa được cả khi khế ước đã hiệu lực.</summary>
+    public bool IsRelatedParty { get; set; }
+    /// <summary>
+    /// Vốn hóa chi phí đi vay vào công trình xây dựng cơ bản dở dang: công trình nhận, tài khoản ghi Nợ (thuộc nhóm xây dựng cơ bản dở dang), tỷ lệ % lãi được vốn hóa
+    /// và khoảng ngày đủ điều kiện. Ngày công trình hoàn thành chặn vốn hóa từ ngày sau đó. Sửa được cả khi khế ước đã hiệu lực; chỉ áp dụng cho các lần trích lãi sau.
+    /// </summary>
+    public Guid? ConstructionProjectId { get; set; }
+    public Guid? CapitalizationAccountId { get; set; }
+    public decimal? CapitalizationPercent { get; set; }
+    public DateOnly? CapitalizeFrom { get; set; }
+    public DateOnly? CapitalizeTo { get; set; }
 }
 
 /// <summary>Annual interest rate (percent) applying from a date until the next one. Append-only.</summary>
@@ -93,6 +105,8 @@ public sealed class LoanInterestEntry
     public DateOnly PeriodEnd { get; set; }
     public decimal Amount { get; set; }
     public decimal? ForeignAmount { get; set; }
+    /// <summary>Phần của <see cref="Amount"/> ghi Nợ tài khoản xây dựng cơ bản dở dang (vốn hóa), không vào chi phí tài chính. 0 khi không vốn hóa.</summary>
+    public decimal CapitalizedAmount { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? VoidedAt { get; set; }
 }
@@ -141,26 +155,72 @@ public sealed class LoanScheduleItem
 
 public sealed record ScheduleDraftItem(DateOnly DueDate, decimal PrincipalDue, decimal InterestDue);
 
-/// <summary>Sinh lịch trả gốc đều theo tháng: lãi kỳ = dư nợ đầu kỳ × lãi suất năm × số ngày ÷ cơ sở ngày (365 hoặc 360), làm tròn từng kỳ; kỳ cuối trả hết phần gốc còn lại.</summary>
+/// <summary>Cách trả nợ: gốc đều (lãi theo dư nợ giảm dần), hoặc niên kim (gốc + lãi bằng nhau mỗi kỳ).</summary>
+public enum RepaymentMethod { EqualPrincipal = 1, Annuity = 2 }
+
+/// <param name="Installments">Số kỳ trả gốc, sau các kỳ ân hạn.</param>
+/// <param name="GracePeriods">Số kỳ đầu chỉ trả lãi, chưa trả gốc.</param>
+/// <param name="PeriodMonths">Độ dài một kỳ trả gốc (tháng).</param>
+/// <param name="InterestMonths">Kỳ trả lãi riêng (tháng); null là trả lãi cùng kỳ gốc. Niên kim chỉ trả lãi cùng kỳ gốc.</param>
+public sealed record ScheduleOptions(RepaymentMethod Method, int Installments, DateOnly FirstDue, decimal? AnnualRatePercent = null, int GracePeriods = 0, int PeriodMonths = 1, int? InterestMonths = null);
+
+/// <summary>
+/// Sinh lịch trả nợ. Lãi kỳ = dư nợ từng ngày × lãi suất năm ÷ cơ sở ngày (365 hoặc 360), làm tròn từng kỳ. Gốc đều: mỗi kỳ trả gốc bằng nhau, kỳ cuối trả hết phần còn lại.
+/// Niên kim: số trả mỗi kỳ (gốc + lãi) tính theo lãi suất danh nghĩa của kỳ = lãi suất năm × số tháng của kỳ ÷ 12; lãi theo ngày thực tế, gốc là phần còn lại, kỳ cuối trả hết gốc.
+/// Ân hạn: các kỳ đầu chỉ trả lãi.
+/// </summary>
 public static class LoanScheduleCalculator
 {
     public static IReadOnlyList<ScheduleDraftItem> EqualPrincipal(decimal principal, int installments, DateOnly drawdown, DateOnly firstDue, decimal annualRatePercent, DayCountBasis basis, int decimals)
+        => Generate(principal, drawdown, new ScheduleOptions(RepaymentMethod.EqualPrincipal, installments, firstDue), annualRatePercent, basis, decimals);
+
+    public static IReadOnlyList<ScheduleDraftItem> Generate(decimal principal, DateOnly drawdown, ScheduleOptions o, decimal annualRatePercent, DayCountBasis basis, int decimals)
     {
         if (principal <= 0) throw new DomainException(ErrorCodes.AmountNotPositive, "Số tiền vay phải lớn hơn 0.");
-        if (installments is < 1 or > 600) throw new DomainException(ErrorCodes.ValidationFailed, "Số kỳ trả từ 1 đến 600.");
+        if (o.Installments < 1 || o.GracePeriods < 0 || o.Installments + o.GracePeriods > 600) throw new DomainException(ErrorCodes.ValidationFailed, "Số kỳ trả gốc từ 1, số kỳ ân hạn không âm, tổng tối đa 600 kỳ.");
+        if (o.PeriodMonths is < 1 or > 12 || o.InterestMonths is < 1 or > 12) throw new DomainException(ErrorCodes.ValidationFailed, "Kỳ trả gốc, kỳ trả lãi từ 1 đến 12 tháng.");
+        if (!Enum.IsDefined(o.Method)) throw new DomainException(ErrorCodes.ValidationFailed, "Chọn cách trả nợ: gốc đều hoặc niên kim.");
+        if (o.Method == RepaymentMethod.Annuity && o.InterestMonths is { } im && im != o.PeriodMonths) throw new DomainException(ErrorCodes.ValidationFailed, "Niên kim trả lãi cùng kỳ với gốc.");
         if (annualRatePercent < 0) throw new DomainException(ErrorCodes.ValidationFailed, "Lãi suất không được âm.");
-        if (firstDue <= drawdown) throw new DomainException(ErrorCodes.ValidationFailed, "Ngày trả đầu tiên phải sau ngày giải ngân.");
+        if (o.FirstDue <= drawdown) throw new DomainException(ErrorCodes.ValidationFailed, "Ngày trả đầu tiên phải sau ngày giải ngân.");
         var days = basis == DayCountBasis.Actual360 ? 360m : 365m;
-        var each = Math.Round(principal / installments, decimals, MidpointRounding.AwayFromZero);
-        var rows = new List<ScheduleDraftItem>();
-        var balance = principal; var previous = drawdown;
-        for (var i = 0; i < installments; i++)
+        decimal Round(decimal v) => Math.Round(v, decimals, MidpointRounding.AwayFromZero);
+        var periods = o.GracePeriods + o.Installments;
+        var principalDates = Enumerable.Range(0, periods).Select(k => o.FirstDue.AddMonths(k * o.PeriodMonths)).ToList();
+        var last = principalDates[^1];
+        var interestEvery = o.InterestMonths ?? o.PeriodMonths;
+        var interestDates = Enumerable.Range(0, 10_000).Select(k => o.FirstDue.AddMonths(k * interestEvery)).TakeWhile(d => d < last).Append(last).ToHashSet();
+        var dates = principalDates.Concat(interestDates).Distinct().Order().ToList();
+        decimal? payment = null;
+        if (o.Method == RepaymentMethod.Annuity)
         {
-            var due = firstDue.AddMonths(i);
-            var interest = Math.Round(balance * annualRatePercent / 100m * (due.DayNumber - previous.DayNumber) / days, decimals, MidpointRounding.AwayFromZero);
-            var part = i == installments - 1 ? balance : Math.Min(each, balance);
+            var r = annualRatePercent / 100m * o.PeriodMonths / 12m;
+            if (r == 0) payment = principal / o.Installments;
+            else
+            {
+                decimal growth = 1; for (var i = 0; i < o.Installments; i++) growth *= 1 + r;
+                payment = principal * r * growth / (growth - 1);
+            }
+            payment = Round(payment.Value);
+        }
+        var each = Round(principal / o.Installments);
+        var rows = new List<ScheduleDraftItem>();
+        var balance = principal; var previous = drawdown; decimal accrued = 0;
+        var principalIndex = principalDates.Select((d, i) => (d, i)).ToDictionary(x => x.d, x => x.i);
+        foreach (var due in dates)
+        {
+            accrued += balance * annualRatePercent / 100m * (due.DayNumber - previous.DayNumber) / days;
+            previous = due;
+            decimal part = 0;
+            var interest = interestDates.Contains(due) ? Round(accrued) : 0;
+            if (principalIndex.TryGetValue(due, out var k) && k >= o.GracePeriods)
+                part = k == periods - 1 ? balance
+                    : o.Method == RepaymentMethod.Annuity ? Math.Min(balance, Math.Max(0, payment!.Value - interest))
+                    : Math.Min(each, balance);
+            if (interestDates.Contains(due)) accrued = 0;
+            if (part == 0 && interest == 0) continue;
             rows.Add(new ScheduleDraftItem(due, part, interest));
-            balance -= part; previous = due;
+            balance -= part;
         }
         return rows;
     }

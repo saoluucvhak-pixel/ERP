@@ -47,6 +47,10 @@ public static class SectorTaxEndpoints
         c.MapPost("/thresholds/{id:guid}/void", async (HttpContext http, Guid id, ReasonRequest q, CitService s) => { await s.VoidThresholdAsync(await http.SessionAsync(), id, q.Reason); return Results.NoContent(); });
         c.MapGet("/no-invoice", async (HttpContext http, DateOnly from, DateOnly to, Guid? accountId, bool? markedOnly, CitService s) => Results.Ok(await s.NoInvoiceLinesAsync(await http.SessionAsync(), from, to, accountId, markedOnly ?? false)));
         c.MapPost("/no-invoice", async (HttpContext http, NoInvoiceMarkRequest q, CitService s) => { await s.MarkNoInvoiceAsync(await http.SessionAsync(), q.JournalLineId, q.Marked, q.Note); return Results.NoContent(); });
+        c.MapGet("/interest-cap", async (HttpContext http, int year, decimal? profit, CitService s) => Results.Ok(await s.InterestCapAsync(await http.SessionAsync(), year, profit)));
+        c.MapGet("/interest-cap/rules", async (HttpContext http, CitService s) => Results.Ok(await s.InterestCapRulesAsync(await http.SessionAsync())));
+        c.MapPost("/interest-cap/rules", async (HttpContext http, InterestCapRuleInput q, CitService s) => Results.Ok(new { id = await s.AddInterestCapRuleAsync(await http.SessionAsync(), q) }));
+        c.MapPost("/interest-cap/rules/{id:guid}/void", async (HttpContext http, Guid id, ReasonRequest q, CitService s) => { await s.VoidInterestCapRuleAsync(await http.SessionAsync(), id, q.Reason); return Results.NoContent(); });
     }
 
     private static (DateOnly From, DateOnly To) Range(TaxDeclareRequest q) => q is { From: { } from, To: { } to } ? (from, to)
