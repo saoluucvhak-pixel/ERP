@@ -10,7 +10,7 @@ import { DEP_COLOR, DEP_STATUS_VI, dependencyRows, type DependencyBoard } from '
 export function PeriodDependencies({ board, onClose }: { board: DependencyBoard; onClose: () => void }) {
   const locked = board.periodStatus !== 'Open'
   const bad = board.steps.filter(s => s.status === 'Stale' || s.status === 'Rerun' || s.status === 'NotRun' || s.status === 'Pending').length
-  return <div className="panel" data-section="period-dependencies" aria-label={`Thứ tự việc cuối kỳ ${board.periodNo}`}>
+  return <div className="panel" aria-label={`Thứ tự việc cuối kỳ ${board.periodNo}`}>
     <div className="toolbar"><strong>Thứ tự việc cuối kỳ {board.periodNo} ({formatDate(board.from)} – {formatDate(board.to)})</strong>
       <span style={{ color: bad ? 'var(--danger)' : 'var(--ok, #2f855a)' }}>{bad ? `${bad} bước chưa xong hoặc phải chạy lại.` : 'Các bước đã chạy theo đúng thứ tự, dữ liệu không đổi sau đó.'}</span>
       <ExportButton fileName={`viec-cuoi-ky-${board.periodNo}`} sheet="Việc cuối kỳ" title={`Thứ tự việc cuối kỳ ${board.periodNo}`}

@@ -30,10 +30,13 @@ export function PeriodsView() {
   const [yearResults, setYearResults] = useState<YearResultRow[]>([])
   const [preview, setPreview] = useState<{ period: Period; data: ClosingPreview; production: boolean } | null>(null)
   const [asked] = useState(() => navStore.intent?.section === 'year-result')
+  const [askedDeps] = useState(() => navStore.intent?.section === 'period-dependencies')
   const { busy, error, run } = useAction()
   const load = useCallback(() => run(async () => {
-    setPeriods(await get<Period[]>('/periods')); setYearResults(await get<YearResultRow[]>('/closing/year-result'))
-  }), [run])
+    const list = await get<Period[]>('/periods'); setPeriods(list); setYearResults(await get<YearResultRow[]>('/closing/year-result'))
+    // Mở từ ô tìm "Thứ tự việc cuối kỳ": xem luôn kỳ đang mở sớm nhất.
+    if (askedDeps && hasPermission('report.view')) { const open = list.find(p => p.status === 'Open') ?? list[list.length - 1]; if (open) setDeps(await get<DependencyBoard>(`/periods/${open.id}/dependencies`)) }
+  }), [run, askedDeps])
   useEffect(() => { load() }, [load])
   // Bảng kiểm nằm trên danh sách kỳ: mở từ một kỳ ở dưới thì cuộn tới để người dùng thấy.
   const checkRef = useRef<HTMLDivElement>(null)
@@ -58,7 +61,10 @@ export function PeriodsView() {
       {!error && <DoneMsg done={info} />}
       <YearResultPanel rows={yearResults} asked={asked} busy={busy} error={error} onCreate={r => act(() => post<Voucher>('/closing/year-result', { fiscalYearId: r.fiscalYearId, fingerprint: r.fingerprint }),
         (v: Voucher) => ({ text: `Đã tạo chứng từ chuyển lãi, lỗ năm trước ${v.number} (Nháp). Gửi duyệt và ghi sổ ở màn hình Chứng từ.`, links: [voucherLink(v.id, v.number)] }))} />
-      {deps && <PeriodDependencies board={deps} onClose={() => setDeps(null)} />}
+      {hasPermission('report.view') && <section data-section="period-dependencies" aria-label="Thứ tự việc cuối kỳ">
+        {deps ? <PeriodDependencies board={deps} onClose={() => setDeps(null)} />
+          : <p className="muted">Thứ tự việc cuối kỳ: bấm "Thứ tự việc cuối kỳ" ở dòng của kỳ để xem bước nào chưa chạy hoặc phải chạy lại.</p>}
+      </section>}
       {check && (
         <div className="panel" ref={checkRef} style={{ scrollMarginTop: 100 }}>
           <div className="toolbar"><strong>Bảng kiểm đóng kỳ {check.periodNo}</strong>
