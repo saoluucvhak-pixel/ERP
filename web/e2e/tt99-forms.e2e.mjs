@@ -74,7 +74,9 @@ test('01-VT, 02-VT, 05-VT, 07-VT: phiếu nhập, xuất, kiểm kê kho và b�
   const value = (await api('GET', `/reports/inventory-summary?from=${today}&to=${today}`)).find(r => r.warehouseCode === 'K-AVG' && r.itemCode === 'GOKEO').closingValue
   await page.getByLabel('Kém phẩm chất GOKEO').fill('1'); await page.getByLabel('Thành viên 1').fill('Nguyễn Văn A')
   await page.getByRole('button', { name: 'Lưu biên bản' }).click(); await visible(page, 'text=Đã lưu biên bản')
-  await page.getByRole('table', { name: 'Biên bản kiểm kê kho' }).locator('tbody tr').first().getByRole('button', { name: 'Xem / In' }).click()
+  // Mở đúng biên bản vừa lưu theo số của nó: tệp E2E khác (past.e2e.mjs) cũng lập biên bản cùng ngày, cùng kho nên dòng đầu bảng không chắc là của bài này.
+  const counted = (await page.locator('.msg.ok', { hasText: 'Đã lưu biên bản' }).first().innerText()).match(/KKVT\S+/)[0]
+  await page.getByRole('table', { name: 'Biên bản kiểm kê kho' }).locator('tbody tr', { hasText: counted }).getByRole('button', { name: 'Xem / In' }).click()
   const c = await print(page, page, 'In biên bản', '05-VT', 'BIÊN BẢN TỔNG HỢP KIỂM KÊ'); has(c, Number(value).toLocaleString('vi-VN'), 'Phẩm chất'); assert.ok(c.sizes.every(([w, h]) => w > h), 'bảng 16 cột in ngang')
   has(c, Math.round(Number(value) / Number(book)).toLocaleString('vi-VN'))   // thiếu 1 đơn vị: giá trị thiếu theo giá sổ
   has(c, 'Nguyễn Văn A', 'BẢN NHÁP')
