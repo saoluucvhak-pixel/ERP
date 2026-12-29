@@ -51,3 +51,12 @@ Chạy trên bản đã hòa `326fa03`; PR 201 hòa sau chỉ đổi một tệp
 - Kiểm kê, hàng thừa định giá theo đơn giá sổ: nếu sau khi xác nhận biên bản, số lượng sổ giữ nguyên nhưng giá trị sổ đến ngày kiểm kê đổi (đảo phiếu nhập rồi nhập lại giá khác, phân bổ chi phí mua, tính giá), lập phiếu điều chỉnh bị từ chối kèm giá trị cũ và mới; người dùng nhập giá trị hàng thừa thì lập được. Trước đây phiếu nhập hàng thừa lặng lẽ lấy đơn giá lúc xác nhận. Không đổi cách hạch toán.
 - Dán Excel vào bảng kiểm kê: đổi số đếm mà không kèm cột giá trị thì bỏ giá trị hàng thừa đã gõ cho lượng cũ, quay về đơn giá sổ; cùng số đếm thì giữ.
 - Ca kiểm thử thêm: hai biên bản cùng thấy một khoản thừa (điều chỉnh đúng một lần, tồn 12 tấn, 1.200.000 đồng); giá trị sổ đổi khi lượng giữ nguyên; hai kết nối cùng lập phiếu điều chỉnh một khoản thiếu (chỉ một người lập được); dán Excel đổi lượng thừa.
+
+## Sửa tiếp sau khi gộp PR 204: kết chuyển, khấu trừ GTGT vẫn tính hai lần được (29/12/2026)
+
+Lỗi do lần rà mã sau khi gộp tìm ra. `BalanceCover.UncoveredAsync` so số dư tại ngày chứng từ kỳ sau, nên khi có phát sinh ghi sổ sau chứng từ đó (hóa đơn ghi thêm ngày 31/3 sau khi đã kết chuyển hoặc khấu trừ tháng 3, hoặc kỳ sau nữa mới chỉ chuyển chi phí sản xuất) số dư lại đủ và lập bù kỳ trước vẫn qua.
+
+Thêm `BalanceCover.ConsumedAsync`, xét sau phép kiểm cũ: với mỗi tài khoản, lấy chứng từ kỳ sau đã ghi sổ muộn nhất có dòng trên tài khoản đó; chỉ phần số dư đến hết kỳ này ghi sổ từ lúc đó trở đi (ví dụ đảo riêng kỳ này rồi lập lại) mới còn chuyển được. Dùng ở kết chuyển (lúc lập và lúc ghi sổ) và khấu trừ GTGT (xem trước, lúc lập và lúc ghi sổ). Hai dòng ghi sổ cùng một thời điểm không coi là trước nhau, để không chặn nhầm. Không migration, không đổi cách hạch toán.
+
+Ca kiểm thử: `ClosingChain137Tests.ClosingAnEarlierPeriodLate_IsRefused_EvenWhenEntriesBookedAfterTheLaterClosingRefillTheAccount`, `…_WhenTheNewestLaterVoucherOnlyMovesProductionCosts`, `VatTests.PeriodEndOffset_IsNotCountedTwice_WhenInvoicesBookedAfterTheLaterOffsetRefillTheAccounts`.
+

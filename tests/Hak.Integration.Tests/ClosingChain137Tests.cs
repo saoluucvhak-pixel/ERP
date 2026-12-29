@@ -220,6 +220,48 @@ public partial class ClosingChain137Tests
         await LedgerInvariants.AssertAsync(b.S.Db);
     }
 
+    /// <summary>
+    /// Tháng 3 đã kết chuyển cả phần tháng 2, rồi ghi thêm doanh thu ngày 31/3: số dư cuối tháng 3 lại đủ nhưng phần tháng 2 đã chuyển rồi, lập bù tháng 2 vẫn bị chặn.
+    /// Đảo riêng tháng 2 (sau khi tháng 3 đã lập) thì phần đó ghi sổ sau chứng từ tháng 3 nên lập lại được.
+    /// </summary>
+    [Fact]
+    public async Task ClosingAnEarlierPeriodLate_IsRefused_EvenWhenEntriesBookedAfterTheLaterClosingRefillTheAccount()
+    {
+        using var b = await StartAsync(true);
+        void Tick() => b.H.Clock.UtcNow = b.H.Clock.UtcNow.AddMinutes(1);   // mỗi việc ở một thời điểm sau việc trước, như ngoài thực tế
+        await b.PostAsync(new(2026, 2, 10), b.D(b.Vnd, 5 * M, cf: "01"), b.C(b.Revenue, 5 * M)); Tick();
+        await b.PostAsync(new(2026, 3, 10), b.D(b.Vnd, 60 * M, cf: "01"), b.C(b.Revenue, 60 * M)); Tick();
+        var feb = await b.PeriodAsync(2);
+        var late = await b.CloseAsync(3); Tick();
+        await b.PostAsync(new(2026, 3, 31), b.D(b.Vnd, 100 * M, cf: "01"), b.C(b.Revenue, 100 * M)); Tick();
+        Assert.Equal(ErrorCodes.ClosingOutOfDate, await CodeOf(async () => await b.S.Closing.GenerateAsync(b.H.Preparer, feb)));
+
+        await b.S.Engine.ReverseAsync(b.H.Approver, late.Id, new(2026, 3, 31), "Lập lại theo thứ tự"); Tick();
+        var first = await b.CloseAsync(2); Tick();
+        await b.CloseAsync(3); Tick();
+        Assert.Equal(0m, await b.BalanceAsync(b.Revenue));
+        await b.S.Engine.ReverseAsync(b.H.Approver, first.Id, new(2026, 2, 28), "Kiểm tra lại tháng 2"); Tick();
+        await b.CloseAsync(2);
+        Assert.Equal(0m, await b.BalanceAsync(b.Revenue));
+        await LedgerInvariants.AssertAsync(b.S.Db);
+    }
+
+    /// <summary>Kỳ sau nữa chỉ mới chuyển chi phí sản xuất: chứng từ đó không chạm doanh thu, nên phần tháng 2 đã nằm trong kết chuyển tháng 3 vẫn được nhận ra.</summary>
+    [Fact]
+    public async Task ClosingAnEarlierPeriodLate_IsRefused_WhenTheNewestLaterVoucherOnlyMovesProductionCosts()
+    {
+        using var b = await StartAsync(true);
+        await b.CollectCostsAsync();
+        void Tick() => b.H.Clock.UtcNow = b.H.Clock.UtcNow.AddMinutes(1);
+        await b.PostAsync(new(2026, 2, 10), b.D(b.Vnd, 5 * M, cf: "01"), b.C(b.Revenue, 5 * M)); Tick();
+        await b.PostAsync(new(2026, 3, 10), b.D(b.Vnd, 60 * M, cf: "01"), b.C(b.Revenue, 60 * M)); Tick();
+        await b.CloseAsync(3); Tick();
+        await b.PostAsync(new(2026, 4, 15), b.D(b.Vnd, 10 * M, cf: "01"), b.C(b.Revenue, 10 * M)); Tick();
+        await b.PostAsync(new(2026, 4, 15), b.D("6271", 3 * M), b.C(b.Vnd, 3 * M, cf: "02")); Tick();
+        await b.CloseAsync(4, production: true); Tick();
+        Assert.Equal(ErrorCodes.ClosingOutOfDate, await CodeOf(async () => await b.S.Closing.GenerateAsync(b.H.Preparer, await b.PeriodAsync(2))));
+    }
+
     [Fact]
     public async Task PriorBalances_AreShownBeforeClosing_AndLateEntriesMarkTheClosingAsStale()
     {
