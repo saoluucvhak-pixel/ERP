@@ -105,6 +105,8 @@ public sealed class ContractMilestonePayment
     public DateOnly PaidDate { get; set; }
     public string? Note { get; set; }
     public bool Legacy { get; set; }
+    /// <summary>Chứng từ thu, chi đã ghi sổ mà lần thanh toán này lấy số từ đó. Trống: số nhập tay, chưa xác minh (quyết định 24).</summary>
+    public Guid? VoucherId { get; set; }
     public DateTime RecordedAt { get; set; }
     public Guid RecordedBy { get; set; }
     /// <summary>Lần ghi nhầm được hủy: vẫn giữ lại để xem, không còn tính vào số đã trả. Không đụng bút toán (ghi nhận mốc không sinh chứng từ).</summary>

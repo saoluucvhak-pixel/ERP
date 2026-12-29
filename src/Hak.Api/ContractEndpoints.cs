@@ -8,6 +8,7 @@ public sealed record ContractCompleteRequest(string? Note);
 public sealed record ContractAmendRequest(DateOnly Date, string Summary, decimal ValueChange, DateOnly? NewExpirationDate, IReadOnlyList<ContractLineChange>? LineChanges);
 public sealed record ContractPaymentRequest(decimal Amount, DateOnly Date, string? Note = null);
 public sealed record ContractPaymentCancelRequest(string? Reason);
+public sealed record ContractVoucherPaymentRequest(string VoucherNumber, decimal? Amount = null);
 public sealed record ContractDocumentRequest(string FileName, string FilePath, string? FileType);
 
 public static class ContractEndpoints
@@ -29,6 +30,8 @@ public static class ContractEndpoints
             Results.Ok(new { (await s.AmendAsync(await http.SessionAsync(), id, r.Date, r.Summary, r.ValueChange, r.NewExpirationDate, r.LineChanges)).Code }));
         api.MapPost("/{id:guid}/milestones/{milestoneId:guid}/pay", async (HttpContext http, Guid id, Guid milestoneId, ContractPaymentRequest r, ContractService s) =>
             Results.Ok(new { (await s.RecordPaymentAsync(await http.SessionAsync(), id, milestoneId, r.Amount, r.Date, r.Note)).Id }));
+        api.MapPost("/{id:guid}/milestones/{milestoneId:guid}/pay-from-voucher", async (HttpContext http, Guid id, Guid milestoneId, ContractVoucherPaymentRequest r, ContractService s) =>
+            Results.Ok(new { (await s.RecordPaymentFromVoucherAsync(await http.SessionAsync(), id, milestoneId, r.VoucherNumber, r.Amount)).Id }));
         api.MapPost("/{id:guid}/milestone-payments/{paymentId:guid}/cancel", async (HttpContext http, Guid id, Guid paymentId, ContractPaymentCancelRequest r, ContractService s) =>
             Results.Ok(new { (await s.CancelPaymentAsync(await http.SessionAsync(), id, paymentId, r.Reason ?? "")).Id }));
         api.MapPost("/{id:guid}/documents", async (HttpContext http, Guid id, ContractDocumentRequest r, ContractService s) =>
@@ -36,6 +39,7 @@ public static class ContractEndpoints
         api.MapGet("/reports/fulfilment", async (HttpContext http, InvoiceKind? kind, ContractService s) => Results.Ok(await s.FulfilmentReportAsync(await http.SessionAsync(), kind)));
         api.MapGet("/reports/milestones", async (HttpContext http, InvoiceKind? kind, ContractService s) => Results.Ok(await s.MilestoneScheduleAsync(await http.SessionAsync(), kind)));
         api.MapGet("/reports/price-variance", async (HttpContext http, Guid? contractId, InvoiceKind? kind, ContractService s) => Results.Ok(await s.PriceVarianceAsync(await http.SessionAsync(), contractId, kind)));
+        api.MapPost("/reports/profit", async (HttpContext http, Hak.Application.Cycles.ContractProfitInput i, Hak.Application.Cycles.ContractProfitService s) => Results.Ok(await s.RunAsync(await http.SessionAsync(), i)));
         api.MapGet("/alerts", async (HttpContext http, InvoiceKind? kind, ContractService s) => Results.Ok(await s.AlertsAsync(await http.SessionAsync(), kind)));
     }
 }
