@@ -36,6 +36,8 @@ public static class ImportEndpoints
             Results.Ok(await s.ImportVouchersAsync(await http.SessionAsync(), r.Rows, r.Commit, new(r.FileName, r.SheetName)))).LargeBody();
         app.MapGet("/api/import/vouchers/batches", async (HttpContext http, Hak.Application.Setup.CatalogImportService s) =>
             Results.Ok(await s.ListImportBatchesAsync(await http.SessionAsync())));
+        app.MapGet("/api/import/vouchers/batches/{id:guid}", async (HttpContext http, Guid id, Hak.Application.Setup.CatalogImportService s) =>
+            Results.Ok(await s.ImportBatchAsync(await http.SessionAsync(), id)));
         // Xem trước phạm vi rồi mới chạy: lệnh gửi duyệt, duyệt và ghi sổ phải chọn lô hoặc chọn rõ toàn công ty, và gửi dấu của lần xem trước.
         app.MapPost("/api/import/vouchers/preview", async (HttpContext http, ImportScopeRequest r, string action, Hak.Application.Setup.CatalogImportService s) =>
             Results.Ok(await s.PreviewImportedAsync(await http.SessionAsync(), new(r.BatchId, r.All), action == "submit" ? Hak.Application.Setup.ImportAction.Submit : Hak.Application.Setup.ImportAction.ApproveAndPost)));

@@ -106,6 +106,9 @@ public class ImportBatchTests
         var again = await s.CatalogImport.ImportVouchersAsync(h.Preparer, Pair("DUP"), true);
         Assert.False(again.Committed);
         Assert.Contains("đã được nhập trước đây", Assert.Single(again.Issues).Message);
-        Assert.Single(await s.CatalogImport.ListImportBatchesAsync(h.Auditor));
+        // Lần bấm nhập bị từ chối được ghi lại là lô lỗi (giai đoạn 3), không tạo chứng từ.
+        var list = await s.CatalogImport.ListImportBatchesAsync(h.Auditor);
+        Assert.Equal([VoucherImportBatch.Failed, VoucherImportBatch.Committed], list.Select(b => b.Status));
+        Assert.Equal(1, await s.Db.Vouchers.CountAsync(v => v.SourceId == "DUP"));
     }
 }

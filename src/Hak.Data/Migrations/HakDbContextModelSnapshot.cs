@@ -15781,16 +15781,36 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("file_name");
 
+                    b.Property<string>("IssuesJson")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("issues_json");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("TEXT")
                         .HasColumnName("kind");
 
+                    b.Property<int>("LineCount")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("line_count");
+
                     b.Property<string>("SheetName")
                         .HasMaxLength(100)
                         .HasColumnType("TEXT")
                         .HasColumnName("sheet_name");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Committed")
+                        .HasColumnName("status");
+
+                    b.Property<decimal>("TotalDebit")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("total_debit");
 
                     b.Property<int>("VoucherCount")
                         .HasColumnType("INTEGER")
@@ -15818,6 +15838,14 @@ namespace Hak.Data.Migrations
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("TEXT")
                         .HasColumnName("company_id");
+
+                    b.Property<int?>("LineCount")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("line_count");
+
+                    b.Property<int?>("SourceLine")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("source_line");
 
                     b.HasKey("BatchId", "VoucherId")
                         .HasName("pk_voucher_import_batch_links");

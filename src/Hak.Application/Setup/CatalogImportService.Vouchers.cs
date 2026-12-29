@@ -36,8 +36,15 @@ public sealed record ImportScopeVoucher(Guid Id, string Number, DateOnly Posting
 /// <summary>Xem trước phạm vi lệnh: số chứng từ, kỳ, tổng tiền, trạng thái, và dấu (fingerprint) phải gửi kèm lệnh ghi.</summary>
 public sealed record ImportScopePreview(ImportAction Action, Guid? BatchId, bool AllCompany, int Count, DateOnly? From, DateOnly? To, decimal Total,
     IReadOnlyDictionary<string, int> Statuses, IReadOnlyList<ImportScopeVoucher> Vouchers, string Fingerprint);
+/// <param name="Status">Committed: đã tạo chứng từ nháp; Failed: lần nhập bị từ chối vì lỗi, không tạo gì.</param>
+/// <param name="LineCount">Số dòng của tệp; 0 với lô nhập trước khi có cột này.</param>
+/// <param name="FileTotal">Tổng Nợ của tệp lúc nhập; <paramref name="Total"/> là tổng Nợ của các chứng từ hiện còn trong lô.</param>
 public sealed record ImportBatchView(Guid Id, DateTime CreatedAt, string CreatedBy, string? FileName, string? SheetName, int VoucherCount, DateOnly? From, DateOnly? To,
-    decimal Total, IReadOnlyDictionary<string, int> Statuses);
+    decimal Total, IReadOnlyDictionary<string, int> Statuses, string Status = VoucherImportBatch.Committed, int LineCount = 0, decimal FileTotal = 0, int IssueCount = 0, string Kind = "vouchers");
+/// <summary>Một chứng từ của lô: số, ngày, tổng Nợ, trạng thái hiện tại, mã chứng từ trong tệp và dòng đầu tiên của nó trong tệp.</summary>
+public sealed record ImportBatchVoucher(Guid Id, string Number, DateOnly PostingDate, decimal Amount, string Status, string? SourceKey, int? SourceLine, int? LineCount);
+/// <summary>Chi tiết một lô: chứng từ (lô đã nhập) hoặc danh sách lỗi (lần nhập lỗi).</summary>
+public sealed record ImportBatchDetail(ImportBatchView Batch, IReadOnlyList<ImportBatchVoucher> Vouchers, IReadOnlyList<ImportIssue> Issues);
 
 public sealed partial class CatalogImportService
 {
@@ -140,9 +147,24 @@ public sealed partial class CatalogImportService
         var result = new ImportResult(false, groups.Count, 0, Sorted(issues), notes, Suspects: suspects,
             TotalDebit: groups.Sum(g => g.Lines.Where(l => l.Side == Side.Debit).Sum(l => l.Amount)),
             TotalCredit: groups.Sum(g => g.Lines.Where(l => l.Side == Side.Credit).Sum(l => l.Amount)));
-        if (!commit || issues.Count > 0 || groups.Count == 0) return result;
+        if (!commit || (issues.Count == 0 && groups.Count == 0)) return result;
+        if (issues.Count > 0)
+        {
+            // Bấm nhập mà tệp còn lỗi: không tạo chứng từ, chỉ ghi lại lần nhập lỗi để xem lịch sử và tải danh sách lỗi.
+            var failed = new VoucherImportBatch { Id = Ids.New(), CompanyId = ctx.CompanyId, FileName = Trim(source?.FileName, 260), SheetName = Trim(source?.SheetName, 100), CreatedAt = audit.Clock.UtcNow, CreatedBy = ctx.UserId,
+                Status = VoucherImportBatch.Failed, LineCount = rows.Count, TotalDebit = rows.Sum(r => SafeAmount(r.Debit)), IssuesJson = System.Text.Json.JsonSerializer.Serialize(result.Issues.Take(MaxStoredIssues)) };
+            await db.InTransactionAsync(async () =>
+            {
+                db.VoucherImportBatches.Add(failed);
+                await audit.AppendAsync(ctx.CompanyId, ctx, "import.vouchers.failed", "import_batch", failed.Id.ToString(), new { issues = issues.Count, lines = rows.Count, failed.FileName, failed.SheetName });
+                await db.SaveChangesAsync();
+                return 0;
+            });
+            return result with { BatchId = failed.Id };
+        }
         var numbers = new List<string>();
-        var batch = new VoucherImportBatch { Id = Ids.New(), CompanyId = ctx.CompanyId, FileName = Trim(source?.FileName, 260), SheetName = Trim(source?.SheetName, 100), VoucherCount = groups.Count, CreatedAt = audit.Clock.UtcNow, CreatedBy = ctx.UserId };
+        var batch = new VoucherImportBatch { Id = Ids.New(), CompanyId = ctx.CompanyId, FileName = Trim(source?.FileName, 260), SheetName = Trim(source?.SheetName, 100), VoucherCount = groups.Count, CreatedAt = audit.Clock.UtcNow, CreatedBy = ctx.UserId,
+            LineCount = rows.Count, TotalDebit = result.TotalDebit };
         await db.InTransactionAsync(async () =>
         {
             db.VoucherImportBatches.Add(batch);
@@ -151,13 +173,19 @@ public sealed partial class CatalogImportService
                 var v = await WithLine(g.FirstLine, () => engine.CreateDraftAsync(ctx,
                     new VoucherInput(g.Type, g.Date, g.Date, g.Description, g.Lines, SourceSystem: ImportSource, SourceId: g.Key)));
                 numbers.Add(v.Number);
-                db.VoucherImportBatchLinks.Add(new VoucherImportBatchLink { BatchId = batch.Id, VoucherId = v.Id, CompanyId = ctx.CompanyId });
+                db.VoucherImportBatchLinks.Add(new VoucherImportBatchLink { BatchId = batch.Id, VoucherId = v.Id, CompanyId = ctx.CompanyId, SourceLine = g.FirstLine, LineCount = g.Lines.Count });
             }
             await audit.AppendAsync(ctx.CompanyId, ctx, "import.vouchers", "import_batch", batch.Id.ToString(), new { vouchers = groups.Count, lines = groups.Sum(g => g.Lines.Count), batch.FileName, batch.SheetName });
             await db.SaveChangesAsync();
         });
         return result with { Committed = true, Documents = numbers, BatchId = batch.Id };
     }
+
+    /// <summary>Số lỗi tối đa lưu cho một lần nhập lỗi.</summary>
+    public const int MaxStoredIssues = 1000;
+
+    /// <summary>Số Nợ của một dòng tệp để ghi tổng của lần nhập lỗi: đọc như khi kiểm tra, dòng đọc không được tính 0.</summary>
+    private static decimal SafeAmount(string? raw) => Norm(raw) is { } s && ParseAmount(s, out var error) is var v && error is null && v > 0 ? v : 0;
 
     private static string? Trim(string? s, int max) => string.IsNullOrWhiteSpace(s) ? null : s.Trim() is var t && t.Length > max ? t[..max] : s.Trim();
 
@@ -176,10 +204,32 @@ public sealed partial class CatalogImportService
         return batches.Select(b =>
         {
             var mine = members.Where(m => m.BatchId == b.Id).ToList();
-            return new ImportBatchView(b.Id, b.CreatedAt, names.GetValueOrDefault(b.CreatedBy, ""), b.FileName, b.SheetName, b.VoucherCount,
-                mine.Count == 0 ? null : mine.Min(m => m.PostingDate), mine.Count == 0 ? null : mine.Max(m => m.PostingDate), mine.Sum(m => m.TotalDebit),
-                mine.GroupBy(m => m.Status.ToString()).ToDictionary(g => g.Key, g => g.Count()));
+            return View(b, names.GetValueOrDefault(b.CreatedBy, ""), mine.Select(m => (m.PostingDate, m.TotalDebit, m.Status)).ToList());
         }).ToList();
+    }
+
+    private static ImportBatchView View(VoucherImportBatch b, string createdBy, IReadOnlyList<(DateOnly PostingDate, decimal TotalDebit, VoucherStatus Status)> mine)
+        => new(b.Id, b.CreatedAt, createdBy, b.FileName, b.SheetName, b.VoucherCount,
+            mine.Count == 0 ? null : mine.Min(m => m.PostingDate), mine.Count == 0 ? null : mine.Max(m => m.PostingDate), mine.Sum(m => m.TotalDebit),
+            mine.GroupBy(m => m.Status.ToString()).ToDictionary(g => g.Key, g => g.Count()), b.Status, b.LineCount, b.TotalDebit, IssuesOf(b).Count, b.Kind);
+
+    private static IReadOnlyList<ImportIssue> IssuesOf(VoucherImportBatch b)
+        => string.IsNullOrEmpty(b.IssuesJson) ? [] : System.Text.Json.JsonSerializer.Deserialize<List<ImportIssue>>(b.IssuesJson) ?? [];
+
+    /// <summary>Chi tiết một lô: từng chứng từ với trạng thái hiện tại và dòng nguồn trong tệp, hoặc danh sách lỗi của lần nhập lỗi. Chỉ đọc.</summary>
+    public async Task<ImportBatchDetail> ImportBatchAsync(SessionContext ctx, Guid batchId)
+    {
+        ctx.RequireAny(Permissions.VoucherView, Permissions.VoucherSubmit, Permissions.VoucherApprove);
+        var b = await db.VoucherImportBatches.AsNoTracking().FirstOrDefaultAsync(x => x.Id == batchId && x.CompanyId == ctx.CompanyId)
+                ?? throw new DomainException(ErrorCodes.NotFound, "Lô nhập không tồn tại ở công ty này.");
+        var rows = await (from m in db.VoucherImportBatchLinks.AsNoTracking() join v in db.Vouchers.AsNoTracking() on m.VoucherId equals v.Id
+                          where m.CompanyId == ctx.CompanyId && m.BatchId == b.Id
+                          select new { v.Id, v.Number, v.PostingDate, v.Status, v.SourceId, m.SourceLine, m.LineCount }).ToListAsync();
+        var debits = await DebitTotalsAsync(rows.Select(r => r.Id).ToList());
+        var name = await db.Users.AsNoTracking().Where(u => u.Id == b.CreatedBy).Select(u => u.FullName).FirstOrDefaultAsync() ?? "";
+        var vouchers = rows.OrderBy(r => r.SourceLine ?? int.MaxValue).ThenBy(r => r.PostingDate).ThenBy(r => r.Number, StringComparer.Ordinal)
+            .Select(r => new ImportBatchVoucher(r.Id, r.Number, r.PostingDate, debits.GetValueOrDefault(r.Id), r.Status.ToString(), r.SourceId, r.SourceLine, r.LineCount)).ToList();
+        return new ImportBatchDetail(View(b, name, rows.Select(r => (r.PostingDate, debits.GetValueOrDefault(r.Id), r.Status)).ToList()), vouchers, IssuesOf(b));
     }
 
     /// <summary>
