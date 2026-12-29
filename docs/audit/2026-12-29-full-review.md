@@ -44,3 +44,10 @@ Chạy trên bản đã hòa `326fa03`; PR 201 hòa sau chỉ đổi một tệp
 - Bảng dòng hóa đơn còn cuộn ngang ở 1366 px.
 - Vật tư đã xuất nhận thêm chi phí mua (landed cost) vẫn ghi theo cách cũ: đổi là đổi hạch toán, phải hỏi trước.
 - Kỳ sau đã kết chuyển gồm cả kỳ trước thì bảng kiểm khóa kỳ của kỳ trước vẫn ghi chưa có chứng từ kết chuyển (mức cần xác nhận, không chặn, không sai số).
+
+## Bổ sung khi tích hợp với main d9c7fba (29/12/2026)
+
+- Hòa main mới (đã có PR 203, migration Phase73) vào nhánh, không xung đột.
+- Kiểm kê, hàng thừa định giá theo đơn giá sổ: nếu sau khi xác nhận biên bản, số lượng sổ giữ nguyên nhưng giá trị sổ đến ngày kiểm kê đổi (đảo phiếu nhập rồi nhập lại giá khác, phân bổ chi phí mua, tính giá), lập phiếu điều chỉnh bị từ chối kèm giá trị cũ và mới; người dùng nhập giá trị hàng thừa thì lập được. Trước đây phiếu nhập hàng thừa lặng lẽ lấy đơn giá lúc xác nhận. Không đổi cách hạch toán.
+- Dán Excel vào bảng kiểm kê: đổi số đếm mà không kèm cột giá trị thì bỏ giá trị hàng thừa đã gõ cho lượng cũ, quay về đơn giá sổ; cùng số đếm thì giữ.
+- Ca kiểm thử thêm: hai biên bản cùng thấy một khoản thừa (điều chỉnh đúng một lần, tồn 12 tấn, 1.200.000 đồng); giá trị sổ đổi khi lượng giữ nguyên; hai kết nối cùng lập phiếu điều chỉnh một khoản thiếu (chỉ một người lập được); dán Excel đổi lượng thừa.

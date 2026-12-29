@@ -4,11 +4,12 @@ import { parseMoney, subMoney } from './money.ts'
 /** Một dòng bảng kiểm kê: tồn sổ sách tại ngày kiểm kê và số đếm thực tế người dùng nhập. */
 export interface CountRow { itemId: string; code: string; name: string; unit: string; bookQty: string; actual: string; surplusValue: string; /** Phần kém phẩm chất nằm trong số đếm. */ damaged: string; cause: string }
 
-/** Điền số đếm dán từ Excel vào đúng vật tư. Vật tư kho chưa có tồn sổ sách thì thêm dòng tồn 0 (hàng thừa). Vật tư không có trong bảng dán giữ nguyên. */
+/** Điền số đếm dán từ Excel vào đúng vật tư. Vật tư kho chưa có tồn sổ sách thì thêm dòng tồn 0 (hàng thừa). Vật tư không có trong bảng dán giữ nguyên.
+ *  Giá trị hàng thừa là tổng tiền của đúng lượng thừa đã gõ: dán số đếm khác mà không kèm giá trị thì bỏ giá trị cũ (quay về đơn giá sổ), không giữ tổng tiền của lượng cũ. */
 export function applyCount(rows: CountRow[], pasted: PasteRow[], items: { id: string; code: string; name: string; unit: string }[]): CountRow[] {
   const typed = new Map(pasted.map(r => [r.cells.item.value, { actual: r.cells.actual.value, value: r.cells.value?.value ?? '', damaged: r.cells.damaged?.value ?? '', cause: r.cells.cause?.value ?? '' }]))
   const known = new Set(rows.map(r => r.itemId))
-  return [...rows.map(r => { const t = typed.get(r.itemId); return t ? { ...r, actual: t.actual, surplusValue: t.value || r.surplusValue, damaged: t.damaged || r.damaged, cause: t.cause || r.cause } : r }),
+  return [...rows.map(r => { const t = typed.get(r.itemId); return t ? { ...r, actual: t.actual, surplusValue: t.value || (t.actual === r.actual ? r.surplusValue : ''), damaged: t.damaged || r.damaged, cause: t.cause || r.cause } : r }),
     ...items.filter(i => typed.has(i.id) && !known.has(i.id)).map(i => ({ itemId: i.id, code: i.code, name: i.name, unit: i.unit, bookQty: '0', actual: typed.get(i.id)!.actual, surplusValue: typed.get(i.id)!.value, damaged: typed.get(i.id)!.damaged, cause: typed.get(i.id)!.cause }))]
 }
 

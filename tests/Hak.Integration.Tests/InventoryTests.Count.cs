@@ -112,6 +112,76 @@ public partial class InventoryTests
         Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => x.S.Stock.PostDocumentAsync(x.H.Approver, doc.Id)));
     }
 
+    /// <summary>Hai biên bản cùng thấy một khoản thừa: điều chỉnh đúng một lần, tồn cuối 12 tấn, 1.200.000 đồng (theo đơn giá sổ 100.000).</summary>
+    [Fact]
+    public async Task InventoryCount_SurplusSeenByTwoCounts_IsAdjustedOnce()
+    {
+        using var x = await SetupAsync(); var svc = Counts(x);
+        await ReceiveAsync(x, x.Avg, D(3, 1), 10, 1_000_000);
+        async Task<InventoryCount> Confirmed(decimal counted)
+        {
+            var n = await svc.CreateAsync(x.H.Preparer, new(x.Avg, D(3, 20), [new(x.Dam, counted)], Committee));
+            return await svc.ConfirmAsync(x.H.Approver, n.Id, n.RowVersion);
+        }
+        var input = new InventoryCountAdjustInput(SurplusAccountId: x.H.Acc["REV"]);
+        var a = await Confirmed(12); var b = await Confirmed(12);
+        var doc = Assert.Single(await svc.AdjustAsync(x.H.Preparer, a.Id, a.RowVersion, input));
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => svc.AdjustAsync(x.H.Preparer, b.Id, b.RowVersion, input)));
+        await x.S.Stock.PostDocumentAsync(x.H.Approver, doc.Id);
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => svc.AdjustAsync(x.H.Preparer, b.Id, b.RowVersion, input)));
+        var row = (await x.S.Stock.SummaryAsync(x.H.Auditor, D(3, 31), D(3, 31))).Single(s => s.ItemCode == "DAM");
+        Assert.Equal((12m, 1_200_000m), (row.ClosingQty, row.ClosingValue));
+        Assert.Equal(-200_000m, await Balance(x, "REV", D(3, 31)));
+    }
+
+    /// <summary>Số lượng sổ giữ nguyên nhưng giá trị sổ đổi sau khi xác nhận (đảo phiếu nhập rồi nhập lại giá khác): không định giá hàng thừa theo đơn giá cũ.</summary>
+    [Fact]
+    public async Task InventoryCount_BookValueChangedWithSameQuantity_DoesNotValueTheSurplusAtTheOldPrice()
+    {
+        using var x = await SetupAsync(); var svc = Counts(x);
+        var r = await ReceiveAsync(x, x.Avg, D(3, 1), 10, 1_000_000);
+        var c = await svc.CreateAsync(x.H.Preparer, new(x.Avg, D(3, 31), [new(x.Dam, 12)], Committee));
+        c = await svc.ConfirmAsync(x.H.Approver, c.Id, c.RowVersion);
+        await x.S.Stock.ReverseDocumentAsync(x.H.Approver, r.Id, D(3, 2), "Sai giá");
+        await ReceiveAsync(x, x.Avg, D(3, 2), 10, 1_500_000);
+        var input = new InventoryCountAdjustInput(SurplusAccountId: x.H.Acc["REV"]);
+        var ex = await Assert.ThrowsAsync<DomainException>(() => svc.AdjustAsync(x.H.Preparer, c.Id, c.RowVersion, input));
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, ex.Code);
+        Assert.Contains("1.500.000", ex.Message);
+        Assert.Equal(0, await x.S.Db.StockDocuments.CountAsync(d => d.InventoryCountId == c.Id));
+
+        // Người dùng nhập giá trị hàng thừa thì lập được, theo đúng số đã nhập.
+        var doc = Assert.Single(await svc.AdjustAsync(x.H.Preparer, c.Id, c.RowVersion, input with { Lines = [new(x.Dam, 300_000)] }));
+        await x.S.Stock.PostDocumentAsync(x.H.Approver, doc.Id);
+        var row = (await x.S.Stock.SummaryAsync(x.H.Auditor, D(3, 31), D(3, 31))).Single(s => s.ItemCode == "DAM");
+        Assert.Equal((12m, 1_800_000m), (row.ClosingQty, row.ClosingValue));
+    }
+
+    /// <summary>Hai người lập phiếu điều chỉnh của hai biên bản cùng một khoản thiếu cùng lúc (hai kết nối): chỉ một người lập được.</summary>
+    [Fact]
+    public async Task InventoryCount_TwoSessionsAdjustingTheSameShortage_OnlyOneSucceeds()
+    {
+        using var x = await SetupAsync(); var svc = Counts(x);
+        await ReceiveAsync(x, x.Avg, D(3, 1), 10, 1_000_000);
+        var counts = new List<InventoryCount>();
+        for (var i = 0; i < 2; i++)
+        {
+            var n = await svc.CreateAsync(x.H.Preparer, new(x.Avg, D(3, 20), [new(x.Dam, 9)], Committee));
+            counts.Add(await svc.ConfirmAsync(x.H.Approver, n.Id, n.RowVersion));
+        }
+        var input = new InventoryCountAdjustInput(ShortageAccountId: x.H.Acc["EXP"]);
+        using var s1 = x.H.NewScope();
+        using var s2 = x.H.NewScope();
+        InventoryCountService In(Scope s) => new(s.Db, s.Stock, s.Audit, x.H.Clock);
+        var (ok, failed) = await ConcurrencyTests.RaceAsync(() => In(s1).AdjustAsync(x.H.Preparer, counts[0].Id, counts[0].RowVersion, input), () => In(s2).AdjustAsync(x.H.Preparer, counts[1].Id, counts[1].RowVersion, input));
+        Assert.Equal(1, ok);
+        Assert.IsType<DomainException>(Assert.Single(failed));
+        using var check = x.H.NewScope();
+        var doc = await check.Db.StockDocuments.AsNoTracking().SingleAsync(d => d.InventoryCountId != null);
+        await check.Stock.PostDocumentAsync(x.H.Approver, doc.Id);
+        Assert.Equal(9m, (await check.Stock.SummaryAsync(x.H.Auditor, D(3, 31), D(3, 31))).Single(s => s.ItemCode == "DAM").ClosingQty);
+    }
+
     [Fact]
     public async Task InventoryCount_MatchingTheBook_NeedsNoDocuments()
     {

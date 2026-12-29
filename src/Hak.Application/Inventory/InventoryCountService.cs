@@ -117,13 +117,21 @@ public sealed class InventoryCountService(HakDbContext db, StockService stock, A
                    ?? await db.AccountRoleMappings.Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == role).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync()
                    ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, $"Chưa ánh xạ vai trò tài khoản {role} ({what}). Khai vai trò hoặc chọn tài khoản xử lý chênh lệch.");
             List<StockLineInput> surplus = [], shortage = [];
+            Dictionary<Guid, (decimal Quantity, decimal? Value)>? book = null;
             foreach (var l in diff)
             {
                 var text = string.IsNullOrWhiteSpace(l.Cause) ? null : l.Cause;
                 if (l.Difference < 0) { shortage.Add(new StockLineInput(l.ItemId, -l.Difference!.Value, CounterAccountId: await AccountAsync(l, input.ShortageAccountId, ShortageRole, "hàng thiếu chờ xử lý"), Description: text)); continue; }
-                var value = special.GetValueOrDefault(l.ItemId)?.SurplusValue ?? l.SurplusValue
-                    ?? (l.BookQuantity > 0 && l.BookValue is { } v ? MoneyMath.Round(v / l.BookQuantity!.Value * l.Difference!.Value, dp)
-                        : throw new DomainException(ErrorCodes.ValidationFailed, $"{codes[l.ItemId]}: sổ kho không có đơn giá (chưa có tồn hoặc còn phiếu chưa tính giá). Nhập giá trị hàng thừa."));
+                var value = special.GetValueOrDefault(l.ItemId)?.SurplusValue ?? l.SurplusValue;
+                if (value is null && l.BookQuantity > 0 && l.BookValue is { } bv)
+                {
+                    // Số lượng đã xét ở RequireCurrentAsync; giá trị sổ có thể đổi riêng (đảo rồi nhập lại, phân bổ chi phí mua, tính giá) nên đơn giá lúc xác nhận không còn đúng.
+                    book ??= await BookAsync(ctx, c.WarehouseId, c.CountDate);
+                    var now = book.GetValueOrDefault(l.ItemId, (0m, 0m)).Value;
+                    if (now != bv) throw new DomainException(ErrorCodes.ConcurrencyConflict, $"{codes[l.ItemId]}: giá trị sổ kho đến ngày {c.CountDate.Vn()} đã đổi từ {bv.Vn()} thành {(now is { } n ? n.Vn() : "chưa tính được")} sau khi xác nhận biên bản {c.Number} (số lượng giữ nguyên), nên đơn giá tính hàng thừa không còn đúng. Nhập giá trị hàng thừa cho mặt hàng này, hoặc hủy biên bản rồi lập lại.");
+                }
+                value ??= l.BookQuantity > 0 && l.BookValue is { } v ? MoneyMath.Round(v / l.BookQuantity!.Value * l.Difference!.Value, dp)
+                        : throw new DomainException(ErrorCodes.ValidationFailed, $"{codes[l.ItemId]}: sổ kho không có đơn giá (chưa có tồn hoặc còn phiếu chưa tính giá). Nhập giá trị hàng thừa.");
                 surplus.Add(new StockLineInput(l.ItemId, l.Difference!.Value, value, await AccountAsync(l, input.SurplusAccountId, SurplusRole, "hàng thừa chờ xử lý"), text));
             }
             var docs = new List<StockDocument>();
