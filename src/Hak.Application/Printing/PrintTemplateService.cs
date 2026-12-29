@@ -68,6 +68,7 @@ public static class PrintCatalog
         new("debt", "Đối chiếu công nợ, nhắc nợ quá hạn", "Báo cáo, Bán hàng", "Internal", false, "Bố cục cố định."),
         new("equity", "Vốn góp, cổ tức", "Tài chính › Vốn góp", "Internal", false, "Bố cục cố định."),
         new("assetqr", "Nhãn QR tài sản", "Tài sản", "Internal", false, "Bố cục cố định."),
+        new("DNMH", "Phiếu đề nghị mua vật tư, hàng hóa", "Mua hàng › Đề nghị mua hàng", "Internal", true, "Mẫu nội bộ, không có trong Phụ lục I."),
         .. Forms.Select(f => new PrintCatalogEntry(f.No, $"Mẫu {f.No} {f.Name}", f.Where, "Voucher", true, f.No is "01-LĐTL" or "02-LĐTL" or "03-LĐTL" or "04-LĐTL" or "05-LĐTL" or "06-LĐTL" ? "Cần quyền xem thông tin nhạy cảm." : "")),
     ];
 

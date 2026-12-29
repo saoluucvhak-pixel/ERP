@@ -12,7 +12,7 @@ Chi tiết: `docs/audit/2026-12-29-survey-decisions-1-4.md`.
 
 ## Đề nghị mua vật tư, hàng hóa (migration Phase72) — 29/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — chị duyệt cách làm và cách 1 (không thêm quyền) ngày 29/12/2026. Phiếu `DNMH`: lập, gửi duyệt, duyệt một cấp khác người lập, từ chối có lý do về nháp; lập đơn mua nháp từng phần (một dòng chia nhiều đơn, tổng đặt không vượt số đề nghị); mỗi dòng hiện đã đặt, đã nhập, đã lập hóa đơn; hóa đơn hiện đã trả, còn nợ. Không ghi Nhật ký, không đổi hạch toán.
+`AWAITING_REAL_DATA_VALIDATION` — chị duyệt cách làm và cách 1 (không thêm quyền) ngày 29/12/2026. Phiếu `DNMH`: lập, gửi duyệt, duyệt một cấp khác người lập, từ chối có lý do về nháp; lập đơn mua nháp từng phần (một dòng chia nhiều đơn, tổng đặt không vượt số đề nghị); mỗi dòng hiện đã đặt, đã nhập, đã lập hóa đơn; hóa đơn hiện đã trả, còn nợ. Không ghi Nhật ký, không đổi hạch toán. Bổ sung cùng ngày: mẫu in phiếu đề nghị (mẫu nội bộ `DNMH`, sửa được ở Mẫu in) và nhóm "Đề nghị mua hàng" trong tìm nhanh Ctrl+K.
 
 Chi tiết: `docs/audit/2026-12-29-purchase-requests.md`.
 
