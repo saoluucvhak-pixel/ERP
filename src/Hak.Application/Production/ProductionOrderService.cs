@@ -577,9 +577,12 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
     private async Task<IReadOnlyList<ReturnableRow>> ReturnableCoreAsync(Guid orderId)
     {
         var posted = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id join m in db.StockMovements on d.Id equals m.DocumentId
-                            where i.OrderId == orderId && i.Kind != ProductionDocumentKind.Output && d.Status == StockDocumentStatus.Posted select new { m.Id, m.ItemId, m.Quantity }).AsNoTracking().ToListAsync();
+                            where i.OrderId == orderId && i.Kind != ProductionDocumentKind.Output && d.Status == StockDocumentStatus.Posted select new { m.Id, m.ItemId, m.Quantity, m.CounterAccountId }).AsNoTracking().ToListAsync();
         var ids = posted.Select(m => m.Id).ToList();
-        var values = (await db.StockValuations.AsNoTracking().Where(v => v.VoidedAt == null && ids.Contains(v.MovementId)).ToListAsync()).GroupBy(v => v.MovementId).ToDictionary(g => g.Key, g => g.Sum(v => v.Value));
+        var later = await IssueAdjustmentsAsync(db, posted.Select(m => (m.Id, m.CounterAccountId)).ToList(), null);
+        // Giá trị đã xuất cho lệnh gồm cả chi phí mua phân bổ về sau vào dở dang của lệnh: trả lại kho thì giảm đúng phần đó.
+        var values = (await db.StockValuations.AsNoTracking().Where(v => v.VoidedAt == null && ids.Contains(v.MovementId)).ToListAsync()).GroupBy(v => v.MovementId)
+            .ToDictionary(g => g.Key, g => g.Sum(v => v.Value) - later.GetValueOrDefault(g.Key));
         var drafts = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id join l in db.StockDocumentLines on d.Id equals l.DocumentId
                             where i.OrderId == orderId && i.Kind == ProductionDocumentKind.MaterialReturn && d.Status == StockDocumentStatus.Draft select new { l.ItemId, l.Quantity, l.Amount }).AsNoTracking().ToListAsync();
         var itemIds = posted.Select(m => m.ItemId).Distinct().ToList();
@@ -617,6 +620,7 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
         var moveIds = moves.Select(mv => mv.Id).ToList();
         var vals = (await db.StockValuations.AsNoTracking().Where(v => v.VoidedAt == null && moveIds.Contains(v.MovementId)).ToListAsync())
             .GroupBy(v => v.MovementId).ToDictionary(g => g.Key, g => g.Sum(v => v.Value));
+        var later = await IssueAdjustmentsAsync(db, moves.Select(mv => (mv.Id, mv.CounterAccountId)).ToList(), null);
         var uncosted = moves.Count(mv => !vals.ContainsKey(mv.Id));
         if (requireCosted && uncosted > 0)
             throw new DomainException(ErrorCodes.CostingPending, $"{uncosted} dòng xuất nguyên vật liệu chưa được tính giá xuất (chạy tính giá cuối tháng ở màn Kho) nên chưa tính được giá thành.");
@@ -628,7 +632,7 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
             var line = norm.FirstOrDefault(l => l.RawItemId == id);
             var mine = moves.Where(mv => mv.ItemId == id).ToList();
             var issuedQty = -mine.Sum(mv => mv.Quantity);   // phiếu trả mang dấu dương nên tự trừ
-            var cost = -mine.Sum(mv => vals.GetValueOrDefault(mv.Id));
+            var cost = -mine.Sum(mv => vals.GetValueOrDefault(mv.Id)) + mine.Sum(mv => later.GetValueOrDefault(mv.Id));
             var standard = line is null ? 0 : StandardQty(line, quantity);
             return new MaterialUsageRow(id, items[id].Code, items[id].Name, items[id].Unit, standard, issuedQty, issuedQty - standard, cost);
         }).OrderBy(r => r.Code, StringComparer.Ordinal).ToList();
@@ -679,10 +683,12 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
         var ids = open.Select(o => o.Id).ToList();
         var moves = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id join m in db.StockMovements on d.Id equals m.DocumentId
                            where ids.Contains(i.OrderId) && i.Kind != ProductionDocumentKind.Output && d.Status == StockDocumentStatus.Posted && m.MovementDate <= end
-                           select m.Id).ToListAsync();
-        var values = await db.StockValuations.AsNoTracking().Where(v => v.VoidedAt == null && moves.Contains(v.MovementId)).Select(v => new { v.MovementId, v.Value }).ToListAsync();
-        var unpriced = moves.Except(values.Select(v => v.MovementId)).Count();
-        var material = -values.Sum(v => v.Value);
+                           select new { m.Id, m.CounterAccountId }).ToListAsync();
+        var moveIds = moves.Select(m => m.Id).ToList();
+        var values = await db.StockValuations.AsNoTracking().Where(v => v.VoidedAt == null && moveIds.Contains(v.MovementId)).Select(v => new { v.MovementId, v.Value }).ToListAsync();
+        var unpriced = moveIds.Except(values.Select(v => v.MovementId)).Count();
+        var later = await IssueAdjustmentsAsync(db, moves.Select(m => (m.Id, m.CounterAccountId)).ToList(), end);
+        var material = -values.Sum(v => v.Value) + later.Values.Sum();
         var conversion = await db.ProductionConfirmations.AsNoTracking().Where(c => ids.Contains(c.OrderId) && c.VoidedAt == null && c.WorkDate <= end)
             .Select(c => new { c.LaborCost, c.OverheadCost }).ToListAsync();
         var applied = conversion.Sum(c => c.LaborCost + c.OverheadCost);
@@ -692,6 +698,20 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
         return $"Dở dang cuối kỳ nhập {closingWip.Vn()} khác chi phí của {open.Count} lệnh đang làm dở đến {end.Vn()} ({names}): vật tư {material.Vn()}, nhân công và sản xuất chung theo báo công {applied.Vn()}, cộng {total.Vn()}"
                + (unpriced > 0 ? $"; {unpriced} dòng xuất vật tư của các lệnh này chưa có giá xuất." : ".")
                + " Kiểm tra lại số dở dang hoặc tình trạng các lệnh trước khi tính giá thành.";
+    }
+
+    /// <summary>
+    /// Phần chênh lệch về sau (chi phí mua phân bổ, chênh giá hóa đơn) của từng dòng xuất mà chứng từ nguồn đã ghi vào chính tài khoản nhận hàng của dòng đó
+    /// (dở dang của lệnh, chi phí sửa chữa), mang dấu của chi phí tăng thêm. Phần đã vào giá vốn không thuộc chi phí của nơi nhận hàng nên không cộng.
+    /// </summary>
+    internal static async Task<Dictionary<Guid, decimal>> IssueAdjustmentsAsync(HakDbContext db, IReadOnlyList<(Guid Id, Guid? CounterAccountId)> moves, DateOnly? until)
+    {
+        if (moves.Count == 0) return [];
+        var ids = moves.Select(m => m.Id).ToList();
+        var account = moves.Where(m => m.CounterAccountId is not null).ToDictionary(m => m.Id, m => m.CounterAccountId!.Value);
+        var rows = await db.IssueCostAdjustments.AsNoTracking().Where(a => ids.Contains(a.IssueMovementId) && a.AccountId != null && (until == null || a.AdjustmentDate <= until))
+            .Select(a => new { a.IssueMovementId, a.AccountId, a.Amount }).ToListAsync();
+        return rows.Where(a => account.TryGetValue(a.IssueMovementId, out var to) && to == a.AccountId).GroupBy(a => a.IssueMovementId).ToDictionary(g => g.Key, g => g.Sum(a => a.Amount));
     }
 
     private Task<string> NextNumberAsync(Guid companyId, DateOnly date) => Numbering.NextAsync(db, companyId, date, "PROD-LSX");

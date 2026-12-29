@@ -81,8 +81,10 @@ public sealed partial class DiscountAgreementService
     internal static async Task OnSettlementPostedAsync(HakDbContext database, StockService stock, SessionContext ctx, Voucher voucher)
     {
         if (await RevaluedRunAsync(database, voucher) is not { } found) return;
+        // Phần của hàng đã xuất nằm ở tài khoản chiết khấu mua được hưởng (giảm giá vốn), như dòng bút toán của chứng từ quyết toán.
+        var discount = await database.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "PURCHASE_TRADE_DISCOUNT").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
         foreach (var v in found.Snapshot.Revaluations!)
-            await stock.AdjustReceiptValueAsync(ctx, v.ReceiptId, v.LineNo, v.Change, voucher.PostingDate, found.Run.Id, $"Chiết khấu thương mại theo chứng từ {voucher.Number}");
+            await stock.AdjustReceiptValueAsync(ctx, v.ReceiptId, v.LineNo, v.Change, voucher.PostingDate, found.Run.Id, $"Chiết khấu thương mại theo chứng từ {voucher.Number}", _ => discount);
     }
 
     /// <summary>Đảo chứng từ quyết toán: gỡ phần còn trong kho; phần đã theo hàng xuất sau đó chuyển từ tồn kho sang giá vốn (cùng quy tắc với đảo hóa đơn mua).</summary>

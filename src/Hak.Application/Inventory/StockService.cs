@@ -47,7 +47,8 @@ public sealed record IssueCostExplanation(string DocumentNumber, int LineNo, str
 /// <summary>Phần chênh giá vào tồn kho của một kho. <c>Moved</c>: hàng đã chuyển từ kho nhập sang.</summary>
 public sealed record PriceDifferenceStock(string WarehouseCode, decimal Quantity, decimal Amount, bool Moved);
 /// <summary>Phần hàng của một phiếu nhập đã xuất hẳn đi đâu, theo tài khoản đối ứng.</summary>
-public sealed record IssueDestination(string? AccountCode, string Name, decimal Quantity);
+/// <param name="Orders">Lệnh sản xuất đã nhận hàng qua nhóm này, kèm tình trạng: chênh lệch giá hóa đơn vào giá vốn nên giá thành của các lệnh không đổi.</param>
+public sealed record IssueDestination(string? AccountCode, string Name, decimal Quantity, string? Orders = null);
 public sealed record IssueLayer(string? ReceiptNumber, DateOnly? ReceiptDate, decimal Quantity, decimal Value);
 
 /// <summary>Một mặt hàng ở kho nhập trước xuất trước có giá trị các lớp hàng khác giá trị sổ kho.</summary>
@@ -860,11 +861,18 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     /// Writes the inventory part of a purchase price difference as value-only adjustments of the lots that hold the goods now, dated
     /// <paramref name="date"/>. Called inside the invoice-posting transaction; the GL entry is booked by the invoice (chuyển kho không đổi tài khoản tồn kho nên tổng là đủ).
     /// </summary>
+    /// <param name="issuedAccount">Tài khoản chứng từ nguồn ghi phần của hàng đã xuất, theo từng dòng xuất. Bỏ trống là cả phần đó vào giá vốn (vai trò COGS).</param>
+    /// <param name="issuedTotals">Số chứng từ nguồn đã ghi vào từng tài khoản ở trên; có thì phần của từng tài khoản khớp đúng dòng bút toán, không lệch do làm tròn.</param>
     internal async Task<PriceDifferenceSplit> AdjustReceiptValueAsync(SessionContext ctx, Guid receiptDocumentId, int lineNo, decimal difference, DateOnly date,
-        Guid sourceInvoiceId, string reason)
+        Guid sourceInvoiceId, string reason, Func<StockMovement, Guid?>? issuedAccount = null, IReadOnlyDictionary<Guid, decimal>? issuedTotals = null)
     {
         var (split, parts, issued, dp) = await SplitAsync(ctx.CompanyId, receiptDocumentId, lineNo, difference, date);
-        AddIssueCostAdjustments(ctx, split, issued, dp, date, sourceInvoiceId, reason);
+        if (issuedAccount is null && split.IssuedPart != 0)
+        {
+            var cogs = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "COGS").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
+            issuedAccount = _ => cogs;
+        }
+        AddIssueCostAdjustments(ctx, split, issued, dp, date, sourceInvoiceId, reason, issuedAccount ?? (_ => null), issuedTotals);
         if (split.InStockPart == 0) return split;
         await RequireOpenPeriodAsync(ctx.CompanyId, date);
         foreach (var (share, amount) in parts.Where(p => p.Amount != 0))
@@ -876,24 +884,36 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     /// Ghi lại phần của hàng đã xuất (<see cref="PriceDifferenceSplit.IssuedPart"/>) theo từng dòng phiếu xuất, chia theo lượng đã lấy của phiếu nhập, để sổ S35 và phân tích tiêu thụ
     /// thấy được khoản điều chỉnh giá vốn sau khi bán. Không tạo bút toán: chứng từ nguồn vẫn tự ghi sổ phần này như trước.
     /// </summary>
-    private void AddIssueCostAdjustments(SessionContext ctx, PriceDifferenceSplit split, List<(StockMovement Movement, decimal Quantity)> issued, int dp, DateOnly date, Guid sourceId, string reason)
+    private void AddIssueCostAdjustments(SessionContext ctx, PriceDifferenceSplit split, List<(StockMovement Movement, decimal Quantity)> issued, int dp, DateOnly date, Guid sourceId, string reason,
+        Func<StockMovement, Guid?> accountOf, IReadOnlyDictionary<Guid, decimal>? totals)
     {
         if (split.IssuedPart == 0) return;
         var byLine = issued.Where(x => x.Quantity > 0).GroupBy(x => x.Movement.Id).Select(g => (Movement: g.First().Movement, Quantity: g.Sum(x => x.Quantity)))
             .OrderBy(x => x.Movement.Sequence).ToList();
         if (byLine.Count == 0) return;
-        var amounts = Production.ProductionCostService.Spread(split.IssuedPart, byLine.Select(x => x.Quantity).ToList(), MoneyMath.HasAtMostDecimals(split.IssuedPart, dp) ? dp : MoneyMath.StorageScale);
+        var scale = MoneyMath.HasAtMostDecimals(split.IssuedPart, dp) ? dp : MoneyMath.StorageScale;
+        // Mỗi tài khoản một nhóm theo thứ tự dòng xuất đầu tiên; một tài khoản thì cả phần đã xuất chia thẳng theo dòng như trước.
+        var groups = byLine.GroupBy(x => accountOf(x.Movement)).Select(g => (Account: g.Key, Lines: g.ToList())).ToList();
+        var groupAmounts = groups.Count == 1 ? new[] { split.IssuedPart }
+            : totals is not null && groups.All(g => g.Account is { } a && totals.ContainsKey(a)) && groups.Sum(g => totals[g.Account!.Value]) == split.IssuedPart
+                ? groups.Select(g => totals[g.Account!.Value]).ToArray()
+                : Production.ProductionCostService.Spread(split.IssuedPart, groups.Select(g => g.Lines.Sum(x => x.Quantity)).ToList(), scale);
         var text = reason.Length > 500 ? reason[..500] : reason;
-        for (var i = 0; i < byLine.Count; i++)
+        for (var k = 0; k < groups.Count; k++)
         {
-            if (amounts[i] == 0) continue;
-            var m = byLine[i].Movement;
-            db.IssueCostAdjustments.Add(new IssueCostAdjustment
+            var lines = groups[k].Lines;
+            var amounts = Production.ProductionCostService.Spread(groupAmounts[k], lines.Select(x => x.Quantity).ToList(), MoneyMath.HasAtMostDecimals(groupAmounts[k], dp) ? dp : MoneyMath.StorageScale);
+            for (var i = 0; i < lines.Count; i++)
             {
-                Id = Ids.New(), CompanyId = ctx.CompanyId, SourceId = sourceId, AdjustmentDate = date, ReceiptMovementId = split.ReceiptMovementId, IssueMovementId = m.Id,
-                IssueDocumentId = m.DocumentId, IssueLineNo = m.LineNo, ItemId = m.ItemId, Quantity = MoneyMath.Round(byLine[i].Quantity, MoneyMath.StorageScale), Amount = amounts[i],
-                Reason = text, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
-            });
+                if (amounts[i] == 0) continue;
+                var m = lines[i].Movement;
+                db.IssueCostAdjustments.Add(new IssueCostAdjustment
+                {
+                    Id = Ids.New(), CompanyId = ctx.CompanyId, SourceId = sourceId, AdjustmentDate = date, ReceiptMovementId = split.ReceiptMovementId, IssueMovementId = m.Id,
+                    IssueDocumentId = m.DocumentId, IssueLineNo = m.LineNo, ItemId = m.ItemId, Quantity = MoneyMath.Round(lines[i].Quantity, MoneyMath.StorageScale), Amount = amounts[i],
+                    AccountId = groups[k].Account, Reason = text, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
+                });
+            }
         }
     }
 
@@ -902,7 +922,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     {
         var rows = await db.IssueCostAdjustments.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.SourceId == sourceId).ToListAsync();
         var text = reason.Length > 500 ? reason[..500] : reason;
-        foreach (var g in rows.GroupBy(a => (a.ReceiptMovementId, a.IssueMovementId)))
+        foreach (var g in rows.GroupBy(a => (a.ReceiptMovementId, a.IssueMovementId, a.AccountId)))
         {
             var left = g.Sum(a => a.Amount);
             if (left == 0) continue;
@@ -910,7 +930,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
             db.IssueCostAdjustments.Add(new IssueCostAdjustment
             {
                 Id = Ids.New(), CompanyId = ctx.CompanyId, SourceId = sourceId, AdjustmentDate = date, ReceiptMovementId = first.ReceiptMovementId, IssueMovementId = first.IssueMovementId,
-                IssueDocumentId = first.IssueDocumentId, IssueLineNo = first.IssueLineNo, ItemId = first.ItemId, Quantity = first.Quantity, Amount = -left,
+                IssueDocumentId = first.IssueDocumentId, IssueLineNo = first.IssueLineNo, ItemId = first.ItemId, Quantity = first.Quantity, Amount = -left, AccountId = first.AccountId,
                 Reason = text, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
             });
         }
@@ -1111,8 +1131,17 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
         var issued = await IssuedFromAsync(companyId, receiptMovementId, date);
         var ids = issued.Select(x => x.Movement.CounterAccountId).OfType<Guid>().Distinct().ToList();
         var accounts = await db.Accounts.AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id);
-        return issued.GroupBy(x => x.Movement.CounterAccountId).Select(g => (Id: g.Key, Quantity: MoneyMath.Round(g.Sum(x => x.Quantity), MoneyMath.StorageScale))).Where(g => g.Quantity > 0)
-            .Select(g => g.Id is { } id ? new IssueDestination(accounts[id].Code, accounts[id].Name, g.Quantity) : new IssueDestination(null, "Điều chuyển kho khác", g.Quantity))
+        var docs = issued.Select(x => x.Movement.DocumentId).Distinct().ToList();
+        var orders = (await (from i in db.ProductionOrderIssues.AsNoTracking() join o in db.ProductionOrders on i.OrderId equals o.Id where docs.Contains(i.StockDocumentId)
+                             select new { i.StockDocumentId, o.Number, o.Status }).ToListAsync()).ToLookup(x => x.StockDocumentId);
+        string? OrdersOf(IEnumerable<StockMovement> moves)
+        {
+            var list = moves.SelectMany(m => orders[m.DocumentId]).DistinctBy(x => x.Number).OrderBy(x => x.Number, StringComparer.Ordinal)
+                .Select(x => x.Status is Hak.Domain.Production.ProductionOrderStatus.Completed or Hak.Domain.Production.ProductionOrderStatus.Closed ? $"{x.Number} (đã chốt giá thành)" : x.Number).ToList();
+            return list.Count == 0 ? null : string.Join(", ", list);
+        }
+        return issued.GroupBy(x => x.Movement.CounterAccountId).Select(g => (Id: g.Key, Quantity: MoneyMath.Round(g.Sum(x => x.Quantity), MoneyMath.StorageScale), Orders: OrdersOf(g.Select(x => x.Movement)))).Where(g => g.Quantity > 0)
+            .Select(g => g.Id is { } id ? new IssueDestination(accounts[id].Code, accounts[id].Name, g.Quantity, g.Orders) : new IssueDestination(null, "Điều chuyển kho khác", g.Quantity))
             .OrderBy(d => d.AccountCode, StringComparer.Ordinal).ToList();
     }
 

@@ -5258,6 +5258,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("AccountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("account_id");
+
                     b.Property<DateOnly>("AdjustmentDate")
                         .HasColumnType("TEXT")
                         .HasColumnName("adjustment_date");

@@ -5353,6 +5353,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
                     b.Property<DateOnly>("AdjustmentDate")
                         .HasColumnType("date")
                         .HasColumnName("adjustment_date");

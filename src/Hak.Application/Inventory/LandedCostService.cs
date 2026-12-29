@@ -174,12 +174,15 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
                 throw new DomainException(ErrorCodes.ConcurrencyConflict, "Tồn kho, chi phí hoặc tài khoản nhận đã đổi sau khi xem trước; xem lại bảng chia rồi mới ghi sổ.");
 
             var gl = new List<VoucherLineInput>();
+            var (cogs, _) = await CogsAsync(ctx.CompanyId);
             var ids = p.Targets.Select(t => t.StockDocumentId).ToList();
             var inventory = (await (from l in db.StockDocumentLines.AsNoTracking() join i in db.Items on l.ItemId equals i.Id where ids.Contains(l.DocumentId) select new { l.DocumentId, l.LineNo, i.InventoryAccountId }).ToListAsync())
                 .ToDictionary(x => (x.DocumentId, x.LineNo), x => x.InventoryAccountId ?? throw new DomainException(ErrorCodes.ValidationFailed, "Vật tư chưa có tài khoản tồn kho."));
             foreach (var t in p.Targets)
             {
-                var split = await stock.AdjustReceiptValueAsync(ctx, t.StockDocumentId, t.StockLineNo, t.Amount, doc.PostingDate, doc.Id, $"Phân bổ chi phí mua {doc.Number}");
+                var accountOf = await IssuedAccountsAsync(ctx.CompanyId, t.StockDocumentId, t.StockLineNo, doc.PostingDate, cogs);
+                var split = await stock.AdjustReceiptValueAsync(ctx, t.StockDocumentId, t.StockLineNo, t.Amount, doc.PostingDate, doc.Id, $"Phân bổ chi phí mua {doc.Number}",
+                    accountOf, t.Issued.GroupBy(x => x.AccountId).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount)));
                 if (split.InStockPart != t.InventoryPart) throw new DomainException(ErrorCodes.ConcurrencyConflict, "Tồn kho đã đổi trong lúc ghi sổ; xem lại bảng chia.");
                 if (t.InventoryPart != 0) gl.Add(new(inventory[(t.StockDocumentId, t.StockLineNo)], Side.Debit, t.InventoryPart, Description: $"{doc.Number}: {t.ItemCode} còn tồn, phiếu {t.Number}"));
                 gl.AddRange(t.Issued.Select(x => new VoucherLineInput(x.AccountId, Side.Debit, x.Amount, x.PartnerId, Description: $"{doc.Number}: {t.ItemCode} đã xuất, phiếu {t.Number}")));
@@ -313,25 +316,46 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
     {
         var used = await stock.IssuedFromAsync(companyId, split.ReceiptMovementId, date);
         if (used.Sum(u => u.Quantity) == 0) used = [];
-        var docIds = used.Select(u => u.Movement.DocumentId).Distinct().ToList();
-        var returns = (await db.StockDocumentLines.AsNoTracking().Where(l => docIds.Contains(l.DocumentId) && l.SourceInvoiceId != null).Select(l => new { l.DocumentId, l.LineNo }).ToListAsync()).Select(x => (x.DocumentId, x.LineNo)).ToHashSet();
-        var grni = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == "GRNI").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
-        var done = (await (from i in db.ProductionOrderIssues.AsNoTracking() join o in db.ProductionOrders on i.OrderId equals o.Id
-                           where docIds.Contains(i.StockDocumentId) && (o.Status == ProductionOrderStatus.Completed || o.Status == ProductionOrderStatus.Closed) select i.StockDocumentId).ToListAsync()).ToHashSet();
-        var costed = await (from r in db.ProductionCostRuns.AsNoTracking() join o in db.CostObjects on r.CostObjectId equals o.Id where r.CompanyId == companyId && r.Status == ProductionRunStatus.Active select new { o.WipAccountId, r.PeriodEnd }).ToListAsync();
-        (Guid Account, Guid? Partner, string? Note) To(StockMovement m)
-        {
-            if (returns.Contains((m.DocumentId, m.LineNo)) || m.CounterAccountId == grni) return (cogs, null, "hàng đã trả nhà cung cấp");
-            if (done.Contains(m.DocumentId) || costed.Any(c => c.WipAccountId == m.CounterAccountId && c.PeriodEnd >= m.MovementDate)) return (cogs, null, "giá thành đã chốt");
-            return m.CounterAccountId is { } a ? (a, m.PartnerId, null) : (cogs, null, null);
-        }
-        var groups = used.GroupBy(u => To(u.Movement)).Select(g => (g.Key, Quantity: g.Sum(x => x.Quantity))).Where(g => g.Quantity > 0).ToList();
+        var to = await DestinationsAsync(companyId, used.Select(u => u.Movement).ToList(), cogs);
+        var groups = used.GroupBy(u => to[u.Movement.Id]).Select(g => (g.Key, Quantity: g.Sum(x => x.Quantity))).Where(g => g.Quantity > 0).ToList();
         if (groups.Count == 0) groups = [((cogs, null, null), 1)];
         var accountIds = groups.Select(g => g.Key.Account).ToList();
         var accounts = await db.Accounts.AsNoTracking().Where(a => accountIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id);
         var parts = ProductionCostService.Spread(split.IssuedPart, groups.Select(g => g.Quantity).ToList(), dp);
         return groups.Select((g, i) => new LandedCostIssuedPart(g.Key.Account, accounts[g.Key.Account].Code, accounts[g.Key.Account].RequiresPartner ? g.Key.Partner : null, parts[i], g.Key.Note))
             .Where(x => x.Amount != 0).OrderBy(x => x.AccountCode, StringComparer.Ordinal).ThenBy(x => x.Note, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
+    /// Nơi nhận phần chi phí của từng dòng xuất: tài khoản đã nhận hàng trên phiếu xuất; giá vốn khi hàng đã trả nhà cung cấp, hoặc khi lệnh sản xuất đã hoàn thành, kỳ giá thành đã chốt
+    /// (ghi chú kèm số lệnh để người ghi sổ biết vì sao giá thành của lệnh không đổi).
+    /// </summary>
+    private async Task<Dictionary<Guid, (Guid Account, Guid? Partner, string? Note)>> DestinationsAsync(Guid companyId, IReadOnlyList<StockMovement> moves, Guid cogs)
+    {
+        var docIds = moves.Select(m => m.DocumentId).Distinct().ToList();
+        var returns = (await db.StockDocumentLines.AsNoTracking().Where(l => docIds.Contains(l.DocumentId) && l.SourceInvoiceId != null).Select(l => new { l.DocumentId, l.LineNo }).ToListAsync()).Select(x => (x.DocumentId, x.LineNo)).ToHashSet();
+        var grni = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == "GRNI").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
+        var done = (await (from i in db.ProductionOrderIssues.AsNoTracking() join o in db.ProductionOrders on i.OrderId equals o.Id
+                           where docIds.Contains(i.StockDocumentId) && (o.Status == ProductionOrderStatus.Completed || o.Status == ProductionOrderStatus.Closed) select new { i.StockDocumentId, o.Number }).ToListAsync())
+            .GroupBy(x => x.StockDocumentId).ToDictionary(g => g.Key, g => string.Join(", ", g.Select(x => x.Number).Distinct().Order(StringComparer.Ordinal)));
+        var costed = await (from r in db.ProductionCostRuns.AsNoTracking() join o in db.CostObjects on r.CostObjectId equals o.Id where r.CompanyId == companyId && r.Status == ProductionRunStatus.Active select new { o.WipAccountId, r.PeriodEnd }).ToListAsync();
+        (Guid Account, Guid? Partner, string? Note) To(StockMovement m)
+        {
+            if (returns.Contains((m.DocumentId, m.LineNo)) || m.CounterAccountId == grni) return (cogs, null, "hàng đã trả nhà cung cấp");
+            if (done.TryGetValue(m.DocumentId, out var orders)) return (cogs, null, $"giá thành đã chốt, lệnh {orders}");
+            if (costed.Any(c => c.WipAccountId == m.CounterAccountId && c.PeriodEnd >= m.MovementDate)) return (cogs, null, "giá thành đã chốt");
+            return m.CounterAccountId is { } a ? (a, m.PartnerId, null) : (cogs, null, null);
+        }
+        return moves.DistinctBy(m => m.Id).ToDictionary(m => m.Id, To);
+    }
+
+    /// <summary>Tài khoản đã nhận phần chi phí của từng dòng xuất lúc ghi sổ, cùng cách chia với bảng xem trước, để lệnh sản xuất, phiếu sửa chữa cộng đúng phần đã vào tài khoản của mình.</summary>
+    private async Task<Func<StockMovement, Guid?>> IssuedAccountsAsync(Guid companyId, Guid receiptDocumentId, int lineNo, DateOnly date, Guid cogs)
+    {
+        var mv = await db.StockMovements.AsNoTracking().SingleAsync(m => m.CompanyId == companyId && m.DocumentId == receiptDocumentId && m.LineNo == lineNo && m.Quantity > 0);
+        var used = await stock.IssuedFromAsync(companyId, mv.Id, date);
+        var to = await DestinationsAsync(companyId, used.Select(u => u.Movement).ToList(), cogs);
+        return m => to.TryGetValue(m.Id, out var d) ? d.Account : cogs;
     }
 
     /// <summary>Giá trị hàng của dòng phiếu nhập trước chi phí mua: phần đã có hóa đơn theo tiền hàng trên hóa đơn, phần chưa có theo giá phiếu nhập.</summary>
