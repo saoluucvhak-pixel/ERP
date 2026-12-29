@@ -250,14 +250,16 @@ public partial class ClosingChain137Tests
     [Fact]
     public async Task ClosingAnEarlierPeriodLate_IsRefused_WhenTheNewestLaterVoucherOnlyMovesProductionCosts()
     {
-        using var b = await StartAsync(true);
+        using var b = await StartAsync(true); var (h, s) = (b.H, b.S);
         await b.CollectCostsAsync();
-        void Tick() => b.H.Clock.UtcNow = b.H.Clock.UtcNow.AddMinutes(1);
+        var product = (await s.Stock.CreateItemAsync(h.Admin, "TP", "Thành phẩm", "cái", "155")).Id;
+        await new ProductionCostService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock).CreateCostObjectAsync(h.Admin, new CostObjectInput("SX", "Sản xuất", product, b.A["154"], 5 * M));
+        void Tick() => h.Clock.UtcNow = h.Clock.UtcNow.AddMinutes(1);
         await b.PostAsync(new(2026, 2, 10), b.D(b.Vnd, 5 * M, cf: "01"), b.C(b.Revenue, 5 * M)); Tick();
         await b.PostAsync(new(2026, 3, 10), b.D(b.Vnd, 60 * M, cf: "01"), b.C(b.Revenue, 60 * M)); Tick();
         await b.CloseAsync(3); Tick();
         await b.PostAsync(new(2026, 4, 15), b.D(b.Vnd, 10 * M, cf: "01"), b.C(b.Revenue, 10 * M)); Tick();
-        await b.PostAsync(new(2026, 4, 15), b.D("6271", 3 * M), b.C(b.Vnd, 3 * M, cf: "02")); Tick();
+        await b.PostAsync(new(2026, 4, 15), b.D("622", 3 * M), b.C("334", 3 * M, b.Supplier)); Tick();
         await b.CloseAsync(4, production: true); Tick();
         Assert.Equal(ErrorCodes.ClosingOutOfDate, await CodeOf(async () => await b.S.Closing.GenerateAsync(b.H.Preparer, await b.PeriodAsync(2))));
     }
