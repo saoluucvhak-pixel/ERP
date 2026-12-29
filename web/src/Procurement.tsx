@@ -16,6 +16,7 @@ import { QtyInput } from './QtyInput'
 import { SmartFilter } from './SmartFilter'
 import { useListFilter } from './serverlist'
 import { groupSelects, useGroups } from './groupdata'
+import { PurchaseRequestPanel, type RequestPrefill } from './PurchaseRequests'
 
 interface QueueRow { invoiceId: string; number: string; invoiceSeries: string; invoiceNo: string; invoiceDate: string; dueDate: string | null; partnerId: string; partnerCode: string; partnerName: string
   total: string; open: string; hasReceiptLink: boolean; fromOrder: boolean; acceptanceId: string | null; settleJournalLineId?: string | null; stage: string; mismatchCount: number; matchNotes: string[] | null
@@ -41,7 +42,7 @@ const stageVi = (r: { stage: string; currency: string | null }) => r.currency &&
 
 /** Khâu của chu trình theo tệp phân tích ERP (mục V.2): "ghi Nhật ký" = khâu đó phát sinh bút toán. */
 const STEPS: { label: string; journal: boolean; screen?: string; note?: string }[] = [
-  { label: 'Yêu cầu mua hàng', journal: false },
+  { label: 'Đề nghị mua hàng', journal: false },
   { label: 'Đơn mua', journal: false, screen: 'orders' },
   { label: 'Nhận hàng, kiểm nghiệm, nhập kho', journal: true, screen: 'stock' },
   { label: 'Hóa đơn mua', journal: true, screen: 'trade' },
@@ -71,6 +72,8 @@ export function ProcurementView() {
   const [rating, setRating] = useState<Record<string, RatingRow>>({})
   const [policy, setPolicy] = useState(false)
   const [pick, setPick] = useState<Record<string, { qty: string; price: string }>>({})
+  const [requestWaiting, setRequestWaiting] = useState(0)
+  const [prefill, setPrefill] = useState<RequestPrefill[] | null>(null)
   const [orderSupplier, setOrderSupplier] = useState('')
   const [inspecting, setInspecting] = useState<{ r: ReceiptRow; inspector: string; conclusion: string; accepted: Record<number, string> } | null>(null)
   const [bank, setBank] = useState('')
@@ -93,7 +96,7 @@ export function ProcurementView() {
   const act = (label: DoneOf, fn: () => Promise<unknown>) => run(async () => { const r = await fn(); setInfo(doneOf(label, r)); await load() })
   const ask = (q: string) => askText(q)
   const count = (s: string) => queue.filter(r => r.stage === s).length
-  const stepCount: Record<number, number | null> = { 0: reorder.length, 2: receipts.filter(r => !r.inspection).length, 4: count('NOT_ACCEPTED'), 5: count('AWAITING_ORDER') + count('ORDER_CREATED'), 6: count('VOUCHER_PENDING') + count('ORDER_APPROVED') + count('SENT_TO_BANK') + count('BANK_EXECUTED') }
+  const stepCount: Record<number, number | null> = { 0: requestWaiting + reorder.length, 2: receipts.filter(r => !r.inspection).length, 4: count('NOT_ACCEPTED'), 5: count('AWAITING_ORDER') + count('ORDER_CREATED'), 6: count('VOUCHER_PENDING') + count('ORDER_APPROVED') + count('SENT_TO_BANK') + count('BANK_EXECUTED') }
 
   const more = (v: string | null) => v != null && v !== '0'
   const openVoucher = (r: { pendingVoucherId: string | null; pendingVoucherNumber: string | null }) =>
@@ -161,6 +164,8 @@ export function ProcurementView() {
         </div>}
       </div>
 
+      <PurchaseRequestPanel suppliers={suppliers} prefill={prefill} onChanged={() => load()} onCount={setRequestWaiting} />
+
       <div className="panel" data-section="reorder">
         <strong>Danh mục cần đặt hàng</strong>
         <span className="muted"> · vật tư có tồn hiện tại thấp hơn tồn tối thiểu (khai báo ở Danh mục → Kho, vật tư); số lượng đề xuất = số lượng đặt tối ưu, chưa trừ phần đã đặt chưa nhận</span>
@@ -185,7 +190,11 @@ export function ProcurementView() {
             if (lines.some(l => l.quantity == null || l.unitPrice == null)) throw new Error('Số lượng hoặc đơn giá không hợp lệ.')
             const o = await post<{ id: string; number: string }>('/cycles/procurement/reorder-list/create-order', { partnerId: orderSupplier, lines })
             setPick({}); setInfo({ text: `Đã tạo đơn mua nháp ${o.number}; ${who()} xác nhận ở màn Đơn hàng.`, links: [{ label: `Mở ${o.number}`, screen: 'orders', kind: 'Purchase', intent: { open: { type: 'order', id: o.id } } }] }); await load()
-          })}>Tạo đơn mua nháp từ các dòng đã chọn</button></div>}
+          })}>Tạo đơn mua nháp từ các dòng đã chọn</button>
+          <button disabled={busy} title="Lập đề nghị mua hàng nháp gồm các dòng đã chọn, để duyệt trước khi đặt" onClick={() => {
+            setPrefill(Object.entries(pick).map(([itemId, v]) => ({ itemId, quantity: v.qty, price: v.price }))); setPick({})
+            document.querySelector('[data-section="requests"]')?.scrollIntoView({ behavior: 'smooth' })
+          }}>Lập đề nghị mua hàng từ các dòng đã chọn</button></div>}
       </div>
 
       <div className="panel" data-section="suppliers">

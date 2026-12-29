@@ -55,6 +55,7 @@ public static class ServiceRegistration
         services.AddScoped<Hak.Application.Reports.ReportTagReviewService>();
         services.AddScoped<SalesOrderCheckService>();
         services.AddScoped<ReorderService>();
+        services.AddScoped<PurchaseRequestService>();
         services.AddScoped<SupplierService>();
         services.AddScoped<HomeService>();
         services.AddScoped<Hak.Application.Reports.FinancialAnalysisService>();

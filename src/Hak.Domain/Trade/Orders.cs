@@ -94,4 +94,6 @@ public sealed class TradeOrderLine
     public decimal? DiscountPercent { get; set; }
     public decimal? VatRate { get; set; }
     public string? Description { get; set; }
+    /// <summary>Dòng đề nghị mua hàng mà dòng đơn mua thực hiện (chỉ đơn mua); null = đơn lập không theo đề nghị.</summary>
+    public Guid? PurchaseRequestLineId { get; set; }
 }

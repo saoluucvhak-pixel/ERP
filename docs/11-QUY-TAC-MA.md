@@ -77,6 +77,7 @@ Quy ước chung: chữ hoa không dấu, chữ số và dấu `-`, tối đa 20
 
 | Tiền tố | Chứng từ | Khóa bộ đếm |
 |---|---|---|
+| `DNMH` | Đề nghị mua hàng (vật tư, hàng hóa) | `PUR-DNMH` |
 | `DMH` | Đơn mua hàng | `ORD-DMH` |
 | `HDKM` | Hợp đồng mua | `CTR-PUR` |
 | `HDM` | Hóa đơn mua | `INV-HDM` |
