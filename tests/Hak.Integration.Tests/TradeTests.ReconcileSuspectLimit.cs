@@ -23,6 +23,8 @@ public partial class TradeTests
         Assert.Equal(count, stray.Count);
         Assert.DoesNotContain("Còn hơn", item.Detail);
         Assert.All(stray, l => Assert.Null(l.Difference));                                             // gợi ý, không cộng vào tổng lệch
+        Assert.All(stray, l => Assert.Equal(ReconcileStatus.Warning, l.Status));                         // cần xem, không phải chênh lệch (quyết định 9)
+        Assert.Equal((ReconcileStatus.Difference, 1), (item.Status, item.WrongCount));                  // chỉ đếm TK kho lệch, không đếm 201 gợi ý
         var gap = Assert.Single(item.Lines, l => l.Check == "Sổ kho và sổ cái");
         Assert.Equal(-1_000m * count, gap.Difference);
         Assert.Equal(1_000m * count, item.Amount);                                                      // tổng lệch chỉ là dòng sổ kho và sổ cái

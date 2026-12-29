@@ -19,6 +19,7 @@ public partial class FxTests
         using var s = h.NewScope();
         h.Acc["BANKUSD"] = (await s.Setup.CreateAccountAsync(h.Admin, "BANKUSD", "Tiền gửi USD (mã thử)", cashKind: CashKind.Bank)).Id;
         h.Acc["LOANUSD"] = (await s.Setup.CreateAccountAsync(h.Admin, "LOANUSD", "Vay USD (mã thử)")).Id;
+        await s.Setup.SetAccountTagsAsync(h.Admin, h.Acc["LOANUSD"], FxService.MonetaryTag);   // TK vay chưa lập khế ước: khai là khoản mục tiền tệ (quyết định 15)
         h.Acc["FXDIFF"] = (await s.Setup.CreateAccountAsync(h.Admin, "FXDIFF", "Chênh lệch đánh giá lại (mã thử)")).Id;
         await s.Rules.SetRoleMappingAsync(h.Admin, "FX_REVALUATION", "FXDIFF");
         return h;
@@ -61,7 +62,7 @@ public partial class FxTests
         Assert.Equal(25_300m, after.Single(b => b.AccountId == h.Acc["BANKUSD"]).BookRate);
         Assert.Equal(1_500m, after.Single(b => b.AccountId == h.Acc["BANKUSD"]).ForeignBalance);
 
-        // Run vouchers belong to the FX module; a second run must be later than the last one.
+        // Run vouchers belong to the FX module; a second run the same day only adds new differences at the same rates (decision 18).
         Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => s.Engine.ReverseAsync(h.Approver, run.VoucherId!.Value, new(2026, 3, 31), "x")));
         Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => s.Fx.RevalueAsync(h.Approver, new(2026, 3, 31), [UsdRate(1, 1)], "x")));
         Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Fx.RevalueAsync(h.Approver, new(2026, 4, 30), [], "x")));

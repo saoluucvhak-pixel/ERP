@@ -189,7 +189,10 @@ public partial class TradeTests
         await Phase2Fixture.ConfigureAsync(h, s);
         await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, D(3, 1), D(3, 1), "Vốn", [new(fx.A("CASH"), Side.Debit, 5_000_000), new(fx.A("BANK"), Side.Debit, 9_000_000), new(fx.A("EQUITY"), Side.Credit, 14_000_000)]));
         var clean = await ReconcileMarchAsync(fx);
-        Assert.Equal((ReconcileStatus.Matched, ReconcileStatus.Matched, ReconcileStatus.Matched), (Of(clean, "LEDGER").Status, Of(clean, "SUBLEDGER").Status, Of(clean, "CASH").Status));
+        Assert.Equal((ReconcileStatus.Matched, ReconcileStatus.Matched), (Of(clean, "LEDGER").Status, Of(clean, "SUBLEDGER").Status));
+        // TK tiền gửi có phát sinh mà chưa có sao kê: không kiểm tra được thì là Cảnh báo, không phải Khớp (quyết định 7).
+        var noStatement = Assert.Single(Of(clean, "CASH").Lines);
+        Assert.Equal((ReconcileStatus.Warning, ReconcileStatus.Warning, "Thiếu sao kê", 9_000_000m), (Of(clean, "CASH").Status, noStatement.Status, noStatement.Check, noStatement.Right));
 
         // Chứng từ đã duyệt chưa ghi sổ.
         var waiting = await s.Engine.CreateDraftAsync(h.Preparer, new VoucherInput(VoucherTypes.General, D(3, 10), D(3, 10), "Chờ ghi sổ", [new(fx.A("EXP"), Side.Debit, 200_000), new(fx.A("CASH"), Side.Credit, 200_000)]));
@@ -200,7 +203,7 @@ public partial class TradeTests
         await s.Setup.CreateAccountAsync(h.Admin, "SHORT", "Thiếu quỹ (thử)");
         var counts = new CashCountService(s.Db, s.Engine, s.Ledger, s.Audit, h.Clock);
         var count = await counts.CreateAsync(h.Preparer, new(fx.A("CASH"), D(3, 31), [new(50_000, 105)], null));
-        Assert.Equal(ReconcileStatus.CarryOver, Assert.Single(Of(await ReconcileMarchAsync(fx), "CASH").Lines).Status);
+        Assert.Equal(ReconcileStatus.CarryOver, Assert.Single(Of(await ReconcileMarchAsync(fx), "CASH").Lines, l => l.Check == "Kiểm kê quỹ và sổ quỹ").Status);
         await s.Rules.SetRoleMappingAsync(h.Admin, CashCountService.ShortageRole, "SHORT");
         await counts.ConfirmAsync(h.Approver, count.Id);
         await s.BankRecon.ImportAsync(h.Approver, new StatementInput(fx.A("BANK"), D(3, 1), D(3, 31), 0, 8_978_000, "sk.csv", "sk", [new StatementLineInput(D(3, 1), 9_000_000, "VON01", "Gop von"), new StatementLineInput(D(3, 30), -22_000, "PHI01", "Phi dich vu")]));
@@ -214,6 +217,7 @@ public partial class TradeTests
         Assert.Contains(cash, l => l.Check == "Kiểm kê quỹ và sổ quỹ" && l.Difference == -50_000m && l.Status == ReconcileStatus.Difference && l.Target.Screen == "cashcount");
         Assert.Contains(cash, l => l.Check == "Sao kê và sổ tiền gửi" && l.Difference == -22_000m && l.Reference.Contains("PHI01") && l.Target.Tab == "recon");
         Assert.DoesNotContain(cash, l => l.Check == "Số dư sao kê và số dư sổ");
+        Assert.DoesNotContain(cash, l => l.Check == "Thiếu sao kê");                       // sao kê đã phủ cả kỳ
         // Lập chứng từ xử lý: chờ ghi sổ, ghi sổ rồi thì hết.
         var fix = await counts.CreateAdjustmentVoucherAsync(h.Preparer, count.Id, D(3, 31));
         Assert.Contains(Of(await ReconcileMarchAsync(fx), "CASH").Lines, l => l.Status == ReconcileStatus.CarryOver && l.Target.OpenId == fix.Id);

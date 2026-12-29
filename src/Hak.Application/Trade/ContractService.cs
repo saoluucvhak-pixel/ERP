@@ -146,6 +146,7 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
             if (c.Status != ContractStatus.Active) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chỉ lập phụ lục cho hợp đồng đang hiệu lực; {c.Code} đang ở trạng thái {c.Status}.");
             if (newExpiration is { } ne && ne <= c.ExpirationDate) throw new DomainException(ErrorCodes.ValidationFailed, "Hạn mới phải sau hạn hiện tại.");
             var ordered = await OrderedByItemAsync(c);
+            var dp = (await ContractControl.DecimalsAsync(db))[c.Currency];
             decimal fromLines = 0;
             foreach (var ch in lineChanges ?? [])
             {
@@ -153,7 +154,8 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
                 var qty = line.CommittedQty + ch.QtyDelta;
                 if (qty < 0 || !MoneyMath.HasAtMostDecimals(ch.QtyDelta, MoneyMath.StorageScale)) throw new DomainException(ErrorCodes.ValidationFailed, "Số lượng cam kết sau phụ lục không hợp lệ.");
                 if (qty < ordered.GetValueOrDefault(line.ItemId).Qty) throw new DomainException(ErrorCodes.ValidationFailed, "Số lượng cam kết không được thấp hơn số đã đặt hàng.");
-                line.CommittedQty = qty; fromLines += ch.QtyDelta * line.NetPrice;
+                var before = line.CommittedAmount(dp);
+                line.CommittedQty = qty; fromLines += line.CommittedAmount(dp) - before;
             }
             if (c.TotalAmount + valueChange + fromLines < 0) throw new DomainException(ErrorCodes.ValidationFailed, "Giá trị hợp đồng sau phụ lục không được âm.");
             c.TotalAmount += valueChange + fromLines;
@@ -251,13 +253,14 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
         var c = await db.Contracts.AsNoTracking().Include(x => x.Lines).Include(x => x.Milestones).FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId)
                 ?? throw new DomainException(ErrorCodes.NotFound, "Hợp đồng không tồn tại.");
         var header = (await RowsAsync([c]))[0];
+        var dp = (await ContractControl.DecimalsAsync(db))[c.Currency];
         var ordered = await OrderedByItemAsync(c, editingOrder);
         var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
         var lines = c.Lines.OrderBy(l => l.LineNo).Select(l =>
         {
             var o = ordered.GetValueOrDefault(l.ItemId);
             var it = items[l.ItemId];
-            return new ContractLineView(l.Id, l.LineNo, l.ItemId, it.Code, it.Name, it.Unit, l.CommittedQty, l.UnitPrice, l.DiscountRate, l.TaxRate, l.NetPrice, l.CommittedAmount, o.Qty, o.Amount,
+            return new ContractLineView(l.Id, l.LineNo, l.ItemId, it.Code, it.Name, it.Unit, l.CommittedQty, l.UnitPrice, l.DiscountRate, l.TaxRate, l.NetPrice, l.CommittedAmount(dp), o.Qty, o.Amount,
                 l.CommittedQty - o.Qty, l.CommittedQty > 0 ? MoneyMath.Round(o.Qty / l.CommittedQty * 100, 2) : null, l.Notes);
         }).ToList();
         var paid = await db.ContractMilestonePayments.AsNoTracking().Where(p => p.ContractId == id).ToListAsync();
@@ -269,7 +272,6 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
                 p.CancelledAt, p.CancelledBy is { } x ? names.GetValueOrDefault(x) : null, p.CancelReason)).ToList())).ToList();
         var am = await db.ContractAmendments.AsNoTracking().Where(a => a.ContractId == id).OrderBy(a => a.Code).Select(a => new ContractAmendmentView(a.Id, a.Code, a.AmendmentDate, a.Summary, a.ValueChange, a.NewExpirationDate)).ToListAsync();
         var docs = await db.ContractDocuments.AsNoTracking().Where(d => d.ContractId == id).OrderBy(d => d.UploadedAt).Select(d => new ContractDocumentView(d.Id, d.FileName, d.FilePath, d.FileType, d.UploadedAt)).ToListAsync();
-        var dp = (await ContractControl.DecimalsAsync(db))[c.Currency];
         var orders = await db.TradeOrders.AsNoTracking().Include(o => o.Lines).Where(o => o.ContractId == id).OrderBy(o => o.OrderDate).ToListAsync();
         return new ContractView(header, c.PaymentTerms, c.SignedDate, c.ExchangeRate, c.TaxAmount, c.StatusReason, lines, ms, am, docs,
             orders.Select(o => new ContractOrderView(o.Id, o.Number, o.OrderDate, o.Status, o.Lines.Sum(l => LineMoney.Net(l.Quantity, l.UnitPrice, l.DiscountPercent, dp)))).ToList());
@@ -371,7 +373,8 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
                       ?? throw new DomainException(ErrorCodes.PartnerWrongCompany, "Đối tượng không thuộc công ty.");
         var need = input.Kind == InvoiceKind.Sales ? PartnerRoles.Customer : PartnerRoles.Supplier;
         if (!partner.Roles.HasFlag(need)) throw new DomainException(ErrorCodes.ValidationFailed, $"Đối tượng {partner.Code} không phải {(need == PartnerRoles.Customer ? "khách hàng" : "nhà cung cấp")}.");
-        if (!await db.Currencies.AnyAsync(x => x.Code == currency)) throw new DomainException(ErrorCodes.ValidationFailed, $"Đồng tiền {currency} chưa khai báo.");
+        var decimals = await ContractControl.DecimalsAsync(db);
+        if (!decimals.ContainsKey(currency)) throw new DomainException(ErrorCodes.ValidationFailed, $"Đồng tiền {currency} chưa khai báo.");
         var ids = input.Lines.Select(l => l.ItemId).ToList();
         if (ids.Distinct().Count() != ids.Count) throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi vật tư chỉ một dòng trong hợp đồng.");
         var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId && ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
@@ -390,7 +393,7 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
         c.SignedDate = input.ClearSignedDate ? null : input.SignedDate ?? c.SignedDate; c.EffectiveDate = input.EffectiveDate; c.ExpirationDate = input.ExpirationDate;
         c.PaymentTerms = string.IsNullOrWhiteSpace(input.PaymentTerms) ? null : input.PaymentTerms.Trim();
         c.TaxAmount = taxAmount;
-        c.TotalAmount = input.Category == ContractCategory.Value ? input.TotalAmount ?? throw new DomainException(ErrorCodes.ValidationFailed, "Hợp đồng khung giá trị phải khai tổng giá trị.") : c.Lines.Sum(l => l.CommittedAmount);
+        c.TotalAmount = input.Category == ContractCategory.Value ? input.TotalAmount ?? throw new DomainException(ErrorCodes.ValidationFailed, "Hợp đồng khung giá trị phải khai tổng giá trị.") : c.Lines.Sum(l => l.CommittedAmount(decimals[currency]));
         if (c.TotalAmount < 0 || c.TaxAmount < 0) throw new DomainException(ErrorCodes.ValidationFailed, "Giá trị hợp đồng không được âm.");
         var ms = input.Milestones ?? [];
         if (ms.Any(m => string.IsNullOrWhiteSpace(m.Name) || m.DueAmount <= 0 || m.Percentage is < 0 or > 100)) throw new DomainException(ErrorCodes.ValidationFailed, "Mốc thanh toán: tên, số tiền (> 0) và % (0–100) không hợp lệ.");

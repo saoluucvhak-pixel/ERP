@@ -30,6 +30,8 @@ public sealed record LoanBook(string Code, string Description, string AccountCod
 
 public sealed record LoanCandidate(Guid JournalLineId, string VoucherNumber, DateOnly PostingDate, string Side, decimal Amount, decimal? ForeignAmount, string? Description);
 
+/// <summary>Phần trên tài khoản vay chưa gắn khế ước: đối tượng không có khế ước trên tài khoản đó, hoặc dòng không có đối tượng (PartnerId null).</summary>
+public sealed record LoanOutsideRow(Guid AccountId, string AccountCode, Guid? PartnerId, string? PartnerCode, decimal Balance, int Lines);
 public sealed record LoanReconcileRow(Guid AccountId, string AccountCode, Guid LenderId, string LenderCode, decimal LedgerBalance, decimal RegisterBalance,
     decimal RevaluationAdjustments, decimal Difference);
 
@@ -436,6 +438,28 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
     /// Principal account balance per lender (credit positive) against the contracts' linked lines. Revaluation lines of foreign
     /// loans are shown separately; any other difference is a posting on the loan account not linked to a contract.
     /// </summary>
+    /// <summary>
+    /// Số dư trên tài khoản vay (Có dương) của đối tượng không có khế ước nào trên tài khoản đó, hoặc của dòng không ghi đối tượng. Tài khoản xét là tài khoản gốc của các khế ước đã lập.
+    /// Đây là phần chưa phân loại: Cảnh báo, không gộp vào chênh lệch của khế ước (quyết định 12).
+    /// </summary>
+    public async Task<IReadOnlyList<LoanOutsideRow>> OutsideContractsAsync(SessionContext ctx, DateOnly asOf)
+    {
+        ctx.Require(Permissions.ReportView);
+        var groups = await db.LoanContracts.AsNoTracking().Where(l => l.CompanyId == ctx.CompanyId && (l.Status == LoanStatus.Active || l.Status == LoanStatus.Closed))
+            .Select(l => new { l.PrincipalAccountId, l.LenderId }).Distinct().ToListAsync();
+        var accountIds = groups.Select(g => g.PrincipalAccountId).Distinct().ToList();
+        if (accountIds.Count == 0) return [];
+        var sums = await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == ctx.CompanyId && accountIds.Contains(l.AccountId) && l.PostingDate <= asOf)
+            .GroupBy(l => new { l.AccountId, l.PartnerId }).Select(g => new { g.Key.AccountId, g.Key.PartnerId, Balance = g.Sum(x => x.Side == Side.Credit ? x.Amount : -x.Amount), Lines = g.Count() }).ToListAsync();
+        var known = groups.Select(g => (g.PrincipalAccountId, (Guid?)g.LenderId)).ToHashSet();
+        var outside = sums.Where(x => x.Balance != 0 && !known.Contains((x.AccountId, x.PartnerId))).ToList();
+        var accounts = await db.Accounts.AsNoTracking().Where(a => accountIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Code);
+        var partnerIds = outside.Where(x => x.PartnerId != null).Select(x => x.PartnerId!.Value).ToList();
+        var partners = await db.BusinessPartners.AsNoTracking().Where(p => partnerIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Code);
+        return outside.Select(x => new LoanOutsideRow(x.AccountId, accounts[x.AccountId], x.PartnerId, x.PartnerId is { } p ? partners[p] : null, x.Balance, x.Lines))
+            .OrderBy(r => r.AccountCode, StringComparer.Ordinal).ThenBy(r => r.PartnerCode ?? "", StringComparer.Ordinal).ToList();
+    }
+
     public async Task<IReadOnlyList<LoanReconcileRow>> ReconcileAsync(SessionContext ctx, DateOnly asOf)
     {
         ctx.Require(Permissions.ReportView);

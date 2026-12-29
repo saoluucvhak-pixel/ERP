@@ -31,8 +31,11 @@ public partial class ClosingChain137Tests
 
         await b.CloseAsync(3);
         var clean = await Run();
-        Assert.All(clean.Items, i => Assert.True(i.Status == ReconcileStatus.Matched, i.Code + "\n" + Dump(i)));
-        Assert.Equal((15, 0, 0, 0), (clean.Matched, clean.CarryOver, clean.Warnings, clean.Differences));
+        Assert.All(clean.Items.Where(i => i.Code != "CASH"), i => Assert.True(i.Status == ReconcileStatus.Matched, i.Code + "\n" + Dump(i)));
+        // Tiền gửi có phát sinh mà chưa nhập sao kê: không kiểm tra được nên là Cảnh báo, không phải Khớp (quyết định 7, 29/12/2026).
+        var cashItem = clean.Items.Single(i => i.Code == "CASH");
+        Assert.True(cashItem.Status == ReconcileStatus.Warning && cashItem.Lines.All(l => l.Check == "Thiếu sao kê"), Dump(cashItem));
+        Assert.Equal((14, 0, 1, 0), (clean.Matched, clean.CarryOver, clean.Warnings, clean.Differences));
 
         // Tài khoản tiền gửi mất Loại tiền (phần mềm không cho đổi khi đã có chứng từ, nên sửa thẳng cơ sở dữ liệu thử): B03 không còn thấy dòng tiền nào, các tài khoản tiền trên sổ cũng thiếu nó.
         var account = b.A[b.Vnd];

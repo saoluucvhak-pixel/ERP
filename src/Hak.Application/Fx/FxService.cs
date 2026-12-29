@@ -28,6 +28,12 @@ public sealed record FxRevaluationRow(Guid? JournalLineId, Guid AccountId, strin
 
 /// <summary>Khoản người lập không đánh giá lại, kèm lý do (bắt buộc khi ghi sổ): khoản ứng trước hoặc khách trả trước; phần nợ phải thu đã trích lập dự phòng khó đòi (phải ghi ForeignAmount, chỉ TT99);
 /// hoặc khoản không ghi được chênh lệch do làm tròn, để ghi nhận là ngoại lệ. ForeignAmount để trống = cả khoản.</summary>
+/// <summary>Kết quả kiểm lần đánh giá lại: Pending là tổng (lãi + lỗ) còn phải đánh giá theo đúng tỷ giá của lần đó; null kèm Problem khi không kiểm lại được (khoản đã chọn không còn mở…).</summary>
+public sealed record FxStaleness(Guid RunId, DateTime RunAt, decimal? Pending, IReadOnlyList<string> NewCurrencies, string? Problem)
+{
+    public bool Stale => Pending is not 0 || NewCurrencies.Count > 0 || Problem is not null;
+}
+
 public sealed record FxExclusion(Guid LineId, string? Reason, decimal? ForeignAmount = null);
 
 /// <summary>Khoản ứng trước cho người bán hoặc khách trả trước mà chắc chắn phải thu hồi, hoàn lại bằng tiền: chỉ khoản này mới là khoản mục tiền tệ và được đánh giá lại; bắt buộc ghi lý do.</summary>
@@ -78,13 +84,14 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
     {
         ctx.Require(Permissions.ReportView);
         var (buckets, accounts) = await BucketsAsync(ctx.CompanyId, asOf);
+        var monetary = await MonetaryAsync(ctx.CompanyId, accounts.Values);
         var partnerIds = buckets.Where(b => b.PartnerId is not null).Select(b => b.PartnerId!.Value).Distinct().ToList();
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => partnerIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Code);
         return buckets.Select(b =>
         {
             var acc = accounts[b.AccountId];
             return new FxBalanceRow(b.AccountId, acc.Code, b.PartnerId, b.PartnerId is { } p ? partners[p] : null, b.Currency, b.ForeignBalance, b.BookBalance,
-                b.BookRate, true, acc.OpenItemNature == OpenItemNature.None ? null : "Đánh giá lại theo từng hóa đơn còn mở");
+                b.BookRate, monetary.Contains(acc.Id), !monetary.Contains(acc.Id) ? NotMonetaryNote : acc.OpenItemNature == OpenItemNature.None ? null : "Đánh giá lại theo từng hóa đơn còn mở");
         }).OrderBy(r => r.AccountCode, StringComparer.Ordinal).ThenBy(r => r.PartnerCode).ThenBy(r => r.Currency).ToList();
     }
 
@@ -123,6 +130,7 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
         var company = await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId);
         var dp = await db.Currencies.Where(c => c.Code == company.FunctionalCurrency).Select(c => c.DecimalPlaces).FirstAsync();
         var (all, accounts) = await BucketsAsync(ctx.CompanyId, date);
+        var monetary = await MonetaryAsync(ctx.CompanyId, accounts.Values);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).Select(p => new { p.Id, p.Code }).ToDictionaryAsync(p => p.Id, p => p.Code);
         var byCurrency = rates.Where(r => r.AccountId is null).ToDictionary(r => r.Currency.ToUpperInvariant());
         var own = rates.Where(r => r.AccountId is not null).ToDictionary(r => (r.AccountId!.Value, r.Currency.ToUpperInvariant()));
@@ -143,6 +151,8 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
             var side = (b.ForeignBalance != 0 ? b.ForeignBalance : b.BookBalance) > 0 ? Side.Debit : Side.Credit;
             FxRevaluationRow Row(decimal? rate, decimal? target, decimal? adjustment, string? note) => new(null, b.AccountId, acc.Code, b.PartnerId,
                 b.PartnerId is { } pid ? partners[pid] : null, null, null, null, b.Currency, side, b.ForeignBalance, b.BookBalance, b.BookRate, rate, target, adjustment, false, false, note, OwnRateAllowed: OwnRate(b.AccountId));
+            // Doanh thu, chi phí, kho, nguyên giá… có ghi nguyên tệ chỉ để tra cứu: không phải khoản mục tiền tệ nên không đánh giá lại (quyết định 15, 16).
+            if (!monetary.Contains(b.AccountId)) { rows.Add(Row(null, null, null, NotMonetaryNote) with { Excluded = true }); continue; }
             var has = own.TryGetValue((b.AccountId, b.Currency), out var r) || byCurrency.TryGetValue(b.Currency, out r);
             if (b.ForeignBalance != 0 && !has) { rows.Add(Row(null, null, null, null)); continue; }
             var (target, adjustment) = FxCalculator.Revalue(b, r ?? new FxRate(b.Currency, 1, 1), dp);   // không có tỷ giá: chỉ còn trường hợp nguyên tệ = 0, giá trị mới = 0
@@ -251,9 +261,13 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
                          ?? throw new DomainException(ErrorCodes.PeriodNotFound, $"Không có kỳ kế toán chứa ngày {date.Vn()}.");
             if (period.Status == PeriodStatus.Locked) throw new DomainException(ErrorCodes.PeriodLocked, $"Kỳ {period.StartDate:MM/yyyy} đã khóa sổ.");
             var last = await LastActiveAsync(ctx.CompanyId);
-            if (last is not null && last.RevaluationDate >= date)
+            if (last is not null && last.RevaluationDate > date)
                 throw new DomainException(ErrorCodes.InvalidStateTransition,
                     $"Đã đánh giá lại tỷ giá ngày {last.RevaluationDate:dd/MM/yyyy}; hủy lần đó trước nếu cần đánh giá lại từ ngày sớm hơn.");
+            // Cùng ngày: lần chạy bổ sung phần chênh của chứng từ ghi sau lần trước (quyết định 18). Số dư đã đánh giá chỉ còn chênh của phần mới, nên phải dùng đúng bộ tỷ giá của lần trước.
+            if (last is not null && last.RevaluationDate == date && !SameRates(JsonSerializer.Deserialize<List<FxRate>>(last.RatesJson) ?? [], rates))
+                throw new DomainException(ErrorCodes.InvalidStateTransition,
+                    $"Đã đánh giá lại ngày {date:dd/MM/yyyy}: lần chạy bổ sung phải dùng đúng tỷ giá của lần đó. Muốn đổi tỷ giá thì hủy lần đó rồi chạy lại.");
             var counter = await CounterAsync(ctx.CompanyId, date);
             if (counter.Gain is not { } gain || counter.Loss is not { } loss) throw new DomainException(ErrorCodes.RuleRoleUnmapped, $"Chưa ánh xạ vai trò tài khoản {counter.Missing}.");
 
@@ -261,6 +275,8 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
             if (plan.MissingRates.Count > 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Thiếu tỷ giá cuối kỳ cho: {string.Join(", ", plan.MissingRates)}.");
             if (expectedFingerprint is not null && expectedFingerprint != plan.Fingerprint)
                 throw new DomainException(ErrorCodes.ConcurrencyConflict, "Số dư ngoại tệ hoặc tỷ giá đã khác bản xem trước; xem trước lại rồi mới ghi sổ.");
+            if (last is not null && last.RevaluationDate == date && plan.Gains + plan.Losses == 0)
+                throw new DomainException(ErrorCodes.InvalidStateTransition, $"Đã đánh giá lại ngày {date:dd/MM/yyyy} và không có chênh mới để chạy bổ sung.");
             if (plan.Rows.FirstOrDefault(r => r.Unresolved) is { } open)
                 throw new DomainException(ErrorCodes.ValidationFailed, $"{open.OriginVoucherNumber ?? open.VoucherNumber}: {open.Note}.");
             var run = new FxRevaluationRun
@@ -327,7 +343,53 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
 
     private Task<FxRevaluationRun?> LastActiveAsync(Guid companyId)
         => db.FxRevaluationRuns.AsNoTracking().Where(r => r.CompanyId == companyId && r.Status == FxRunStatus.Active)
-            .OrderByDescending(r => r.RevaluationDate).FirstOrDefaultAsync();
+            .OrderByDescending(r => r.RevaluationDate).ThenByDescending(r => r.CreatedAt).FirstOrDefaultAsync();
+
+    private static bool SameRates(IReadOnlyList<FxRate> a, IReadOnlyList<FxRate> b)
+    {
+        static IEnumerable<(string, Guid?, decimal, decimal)> Key(IEnumerable<FxRate> r) => r.Select(x => (x.Currency.ToUpperInvariant(), x.AccountId, x.DebitBalanceRate, x.CreditBalanceRate)).Order();
+        return Key(a).SequenceEqual(Key(b));
+    }
+
+    /// <summary>
+    /// Lần đánh giá lại tại <paramref name="date"/> đã cũ chưa: tính lại với đúng tỷ giá, khoản loại trừ, khoản ứng trước của lần chạy gần nhất ngày đó.
+    /// Còn chênh (Pending ≠ 0) nghĩa là có chứng từ ngoại tệ ghi sau lần chạy; bút toán của chính lần chạy đã nằm trong giá trị ghi sổ nên không bị tính là phát sinh mới.
+    /// Null: chưa có lần chạy nào ngày đó.
+    /// </summary>
+    public async Task<FxStaleness?> StalenessAsync(SessionContext ctx, DateOnly date)
+    {
+        ctx.Require(Permissions.ReportView);
+        var last = await db.FxRevaluationRuns.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId && r.Status == FxRunStatus.Active && r.RevaluationDate == date)
+            .OrderByDescending(r => r.CreatedAt).FirstOrDefaultAsync();
+        if (last is null) return null;
+        var rates = JsonSerializer.Deserialize<List<FxRate>>(last.RatesJson) ?? [];
+        var rows = string.IsNullOrEmpty(last.ResultJson) ? [] : JsonSerializer.Deserialize<List<FxRunRow>>(last.ResultJson) ?? [];
+        var exclusions = rows.Where(r => r.Excluded && r.LineId is not null && !(r.IsAdvance && r.Reason == AdvanceNote))
+            .Select(r => new FxExclusion(r.LineId!.Value, r.Reason, r.ExcludedForeign != 0 && r.ExcludedForeign != r.ForeignBalance ? r.ExcludedForeign : null)).ToList();
+        var refundable = rows.Where(r => r.IsAdvance && !r.Excluded && r.LineId is not null).Select(r => new FxRefundable(r.LineId!.Value, r.Reason)).ToList();
+        try
+        {
+            var (plan, _) = await PlanAsync(ctx, date, rates, exclusions, refundable);
+            return new(last.Id, last.CreatedAt, plan.Gains + plan.Losses, plan.MissingRates, null);
+        }
+        catch (DomainException e) { return new(last.Id, last.CreatedAt, null, [], e.Message); }
+    }
+
+    /// <summary>Nhãn khai trên tài khoản (Danh mục tài khoản, cột Nhãn) cho khoản mục tiền tệ không nhận ra được từ khai báo tiền, công nợ hay khế ước vay, ví dụ TK vay chưa lập khế ước.</summary>
+    public const string MonetaryTag = "KMTT";
+    internal const string NotMonetaryNote = "Chưa khai là khoản mục tiền tệ (tiền, phải thu, phải trả, vay): nguyên tệ trên dòng chỉ để tra cứu, không đánh giá lại. Nếu đúng là khoản mục tiền tệ, gắn nhãn KMTT cho tài khoản.";
+
+    /// <summary>
+    /// Khoản mục tiền tệ có gốc ngoại tệ được đánh giá lại: tài khoản tiền (tiền mặt, tiền gửi, tiền đang chuyển), tài khoản theo dõi công nợ phải thu, phải trả,
+    /// tài khoản gốc vay, lãi vay phải trả của khế ước, và tài khoản gắn nhãn KMTT. Xác định theo khai báo trên tài khoản, không theo mã ngoại tệ trên dòng (quyết định 15).
+    /// </summary>
+    private async Task<HashSet<Guid>> MonetaryAsync(Guid companyId, IEnumerable<Account> accounts)
+    {
+        var loans = await db.LoanContracts.AsNoTracking().Where(l => l.CompanyId == companyId).Select(l => new { l.PrincipalAccountId, l.AccruedInterestAccountId }).ToListAsync();
+        var loanAccounts = loans.Select(l => l.PrincipalAccountId).Concat(loans.Select(l => l.AccruedInterestAccountId)).ToHashSet();
+        return accounts.Where(a => a.CashKind != CashKind.None || a.OpenItemNature != OpenItemNature.None || loanAccounts.Contains(a.Id)
+                                   || (a.ReportTags ?? "").Split(',').Contains(MonetaryTag, StringComparer.Ordinal)).Select(a => a.Id).ToHashSet();
+    }
 
     private async Task<(List<FxBucket> Buckets, Dictionary<Guid, Account> Accounts)> BucketsAsync(Guid companyId, DateOnly asOf)
     {

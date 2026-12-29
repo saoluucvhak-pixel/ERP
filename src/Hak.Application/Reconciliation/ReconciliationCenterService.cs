@@ -39,7 +39,10 @@ public sealed record ReconcileLine(ReconcileStatus Status, string Check, string 
 /// <param name="WrongCount">Số chứng từ hoặc đối tượng có dòng Chênh lệch; một chứng từ lệch nhiều dòng chỉ đếm một lần.</param>
 /// <param name="Amount">Tổng giá trị tuyệt đối của các dòng Chênh lệch tính bằng tiền.</param>
 /// <param name="PendingAmount">Tổng giá trị tuyệt đối của các dòng chờ xử lý, chuyển kỳ và cảnh báo tính bằng tiền.</param>
-public sealed record ReconcileItem(string Code, int Group, string Title, ReconcileStatus Status, int Count, int WrongCount, decimal Amount, decimal PendingAmount, string Detail, IReadOnlyList<ReconcileLine> Lines);
+/// <param name="CarryOverCount">Số dòng Chờ xử lý, chuyển kỳ trên đủ mọi dòng của mục (Lines có thể chỉ là phần đầu), để lọc và xuất không sót mục.</param>
+/// <param name="WarningCount">Số dòng Cảnh báo trên đủ mọi dòng của mục.</param>
+public sealed record ReconcileItem(string Code, int Group, string Title, ReconcileStatus Status, int Count, int WrongCount, decimal Amount, decimal PendingAmount, string Detail, IReadOnlyList<ReconcileLine> Lines,
+    int CarryOverCount = 0, int WarningCount = 0);
 
 public sealed record ReconcileReport(DateOnly From, DateOnly To, Guid? PeriodId, int? PeriodNo, int OverdueDays, int Matched, int CarryOver, int Warnings, int Differences, IReadOnlyList<ReconcileItem> Items);
 
@@ -151,7 +154,8 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
         var lines = sheet.Lines.OrderByDescending(l => l.Status).ThenBy(l => l.Difference is null).ThenBy(l => l.Check, StringComparer.Ordinal).ThenBy(l => l.Date).ThenBy(l => l.Reference, StringComparer.Ordinal).ToList();
         decimal Sum(bool difference) => lines.Where(l => l.Unit is null && (l.Status == ReconcileStatus.Difference) == difference).Sum(l => Math.Abs(l.Difference ?? 0));
         return new(d.Code, d.Group, d.Title, lines.Count == 0 ? ReconcileStatus.Matched : lines[0].Status, lines.Count,
-            lines.Where(l => l.Status == ReconcileStatus.Difference).Select(l => l.Target.OpenId?.ToString() ?? l.Reference).Distinct().Count(), Sum(true), Sum(false), string.Join(" ", sheet.Notes), lines);
+            lines.Where(l => l.Status == ReconcileStatus.Difference).Select(l => l.Target.OpenId?.ToString() ?? l.Reference).Distinct().Count(), Sum(true), Sum(false), string.Join(" ", sheet.Notes), lines,
+            lines.Count(l => l.Status == ReconcileStatus.CarryOver), lines.Count(l => l.Status == ReconcileStatus.Warning));
     }
 
     private static string HomeOf(string code) => code switch
