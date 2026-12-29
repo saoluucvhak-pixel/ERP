@@ -104,6 +104,8 @@ public sealed partial class VatOffsetService
             errors.Add(new(ErrorCodes.ConcurrencyConflict, $"Số thuế GTGT trên tài khoản {code} đã thay đổi sau khi lập chứng từ này nên không còn đủ để khấu trừ; hủy nháp rồi lập lại."));
         else if (await BalanceCover.LatestPostedAsync(db, v.CompanyId, [SourceSystem], v.PostingDate) is { } later && await BalanceCover.UncoveredAsync(db, v.CompanyId, taken, later.Date, byPartner: false) is not null)
             errors.Add(new(ErrorCodes.ConcurrencyConflict, CountedLater(later.Number, later.Date)));
+        else if (await BalanceCover.ConsumedAsync(db, v.CompanyId, taken, [SourceSystem], v.PostingDate, byPartner: false) is { } used)
+            errors.Add(new(ErrorCodes.ConcurrencyConflict, CountedLater(used.Number, used.Date)));
         var a = await db.VatApportionments.AsNoTracking().FirstOrDefaultAsync(x => x.VoucherId == v.Id);
         if (a is null) return;
         var now = await BasisAsync(db, v.CompanyId, a.PeriodFrom, a.PeriodTo, a.SharedVat == 0 && a.ExemptVat == 0 ? null : v.Lines.Select(l => l.AccountId).ToHashSet());

@@ -293,6 +293,26 @@ public class VatTests
         Assert.Equal((0m, -600_000m), (await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["VATIN"], D(3, 31)), await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["VATOUT"], D(3, 31))));
     }
 
+    /// <summary>Tháng 3 đã khấu trừ cả phần tháng 2, rồi ghi thêm hóa đơn ngày 31/3: hai tài khoản thuế lại đủ số dư nhưng phần tháng 2 đã trừ rồi, không lập bù được.</summary>
+    [Fact]
+    public async Task PeriodEndOffset_IsNotCountedTwice_WhenInvoicesBookedAfterTheLaterOffsetRefillTheAccounts()
+    {
+        using var fx = await SetupAsync();
+        var (s, h) = (fx.S, fx.H);
+        var offset = new VatOffsetService(s.Db, s.Engine, s.Audit, h.Clock);
+        void Tick() => h.Clock.UtcNow = h.Clock.UtcNow.AddMinutes(1);   // mỗi việc ở một thời điểm sau việc trước, như ngoài thực tế
+        async Task<Guid> Period(int m) => await s.Db.AccountingPeriods.Where(p => p.CompanyId == h.CompanyId && p.StartDate == D(m, 1)).Select(p => p.Id).SingleAsync();
+        async Task PostAsync(Voucher v) { await s.Engine.SubmitAsync(h.Preparer, v.Id); await s.Engine.ApproveAsync(h.Approver, v.Id); await s.Engine.PostAsync(h.Approver, v.Id); }
+        await Book(fx, InvoiceKind.Purchase, fx.Sup, "1C26TAA", "0000951", 10_000_000, 10, D(2, 5));
+        await Book(fx, InvoiceKind.Sales, fx.Cus, "1C26TBB", "0000952", 20_000_000, 8, D(2, 10)); Tick();
+        var (feb, mar) = (await Period(2), await Period(3));
+        await PostAsync(await offset.GenerateAsync(h.Preparer, mar)); Tick();
+        await Book(fx, InvoiceKind.Purchase, fx.Sup, "1C26TAA", "0000953", 10_000_000, 10, D(3, 31));
+        await Book(fx, InvoiceKind.Sales, fx.Cus, "1C26TBB", "0000954", 20_000_000, 8, D(3, 31)); Tick();
+        Assert.Contains((await offset.PreviewAsync(h.Auditor, feb)).Problems, p => p.Contains("đã gồm số thuế"));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => offset.GenerateAsync(h.Preparer, feb)));
+    }
+
     /// <summary>Hóa đơn bị đảo sau khi lập nháp khấu trừ: ghi sổ nháp cũ sẽ trừ quá số thuế còn lại.</summary>
     [Fact]
     public async Task PeriodEndOffset_DraftIsRefused_WhenTheVatItOffsetsIsGone()
