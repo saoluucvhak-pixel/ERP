@@ -24,7 +24,7 @@ public sealed record CostObjectInput(string Code, string Name, Guid ItemId, Guid
 public sealed record ProductionReceiptLine(Guid DocumentId, string DocumentNumber, int LineNo, DateOnly Date, decimal Quantity, decimal Value, decimal Target = 0, decimal Adjustment = 0);
 
 /// <summary>Loại chi phí của một nguồn vào, ra tài khoản dở dang.</summary>
-public enum CostSourceKind { Opening = 0, Material = 1, MaterialReturn = 2, Depreciation = 3, OtherCost = 4, OtherCredit = 5, Output = 6, PriorCosting = 7, Transfer = 8, IdleOverhead = 9 }
+public enum CostSourceKind { Opening = 0, Material = 1, MaterialReturn = 2, Depreciation = 3, OtherCost = 4, OtherCredit = 5, Output = 6, PriorCosting = 7, Transfer = 8, IdleOverhead = 9, ScrapRecovery = 10 }
 
 /// <summary>Một chứng từ đã ghi vào tài khoản dở dang của đối tượng trong kỳ (Nợ dương, Có âm). VoucherId null = số dư đầu kỳ.</summary>
 public sealed record CostSourceRow(CostSourceKind Kind, Guid? VoucherId, string? VoucherNumber, DateOnly? Date, string Description, decimal Amount);
@@ -124,6 +124,7 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
             // Quy tắc nói các tài khoản này thuộc dở dang của đối tượng: tính khi chưa chuyển thì giá thành thiếu, và sau đó không chuyển thêm được nữa.
             if ((await ClosingService.ProductionSourcesAsync(db, ctx.CompanyId, obj.WipAccountId, period)).Pending is { Count: > 0 } left)
                 throw new DomainException(ErrorCodes.CostingPending, UntransferredText(left));
+            await RequireStepOrderAsync(ctx.CompanyId, obj, period);
             if (p.OutputQuantity == 0 && p.Difference != 0)
                 throw new DomainException(ErrorCodes.ValidationFailed,
                     $"Kỳ không có thành phẩm nhập kho; toàn bộ chi phí {p.WipBalanceBefore} là dở dang cuối kỳ (nhập đúng số này) hoặc kiểm tra phiếu nhập thành phẩm.");
@@ -141,19 +142,24 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
             if (idle != 0 || p.Receipts.Any(r => r.Adjustment != 0))
             {
                 var item = await db.Items.AsNoTracking().FirstAsync(i => i.Id == obj.ItemId);
-                decimal inStock = 0, issued = 0;
+                // Giá vốn chỉ cần khi có phần thành phẩm đã xuất vào giá vốn: chưa ánh xạ thì dùng khóa trống và báo khi thật sự phải ghi.
+                var cogs = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "COGS").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync() ?? Guid.Empty;
+                var dp = await DecimalsAsync(ctx.CompanyId);
+                decimal inStock = 0;
+                var issued = new Dictionary<Guid, decimal>();
                 foreach (var r in p.Receipts.Where(r => r.Adjustment != 0))
                 {
+                    var (accountOf, totals) = await StepIssuedAsync(db, stock, ctx.CompanyId, obj.Id, r.DocumentId, r.LineNo, r.Adjustment, period.EndDate, cogs, dp);
                     var split = await stock.AdjustReceiptValueAsync(ctx, r.DocumentId, r.LineNo, r.Adjustment, period.EndDate, run.Id,
-                        $"Giá thành thực tế {obj.Code} {period.StartDate:MM/yyyy}");
+                        $"Giá thành thực tế {obj.Code} {period.StartDate:MM/yyyy}", accountOf, totals);
                     inStock += split.InStockPart;
-                    issued += split.IssuedPart;
+                    foreach (var (account, amount) in totals) issued[account] = issued.GetValueOrDefault(account) + amount;
                 }
+                if (issued.GetValueOrDefault(Guid.Empty) != 0) await CogsAsync(ctx.CompanyId);
                 var label = $"Giá thành {obj.Code} {period.StartDate:MM/yyyy}";
                 var gl = new List<VoucherLineInput>();
                 if (inStock != 0) gl.Add(new VoucherLineInput(item.InventoryAccountId!.Value, inStock > 0 ? Side.Debit : Side.Credit, Math.Abs(inStock), Description: $"{label} – thành phẩm còn tồn"));
-                if (issued != 0)
-                    gl.Add(new VoucherLineInput(await CogsAsync(ctx.CompanyId), issued > 0 ? Side.Debit : Side.Credit, Math.Abs(issued), Description: $"{label} – thành phẩm đã xuất"));
+                gl.AddRange(await IssuedLinesAsync(db, ctx.CompanyId, issued, cogs, label));
                 if (p.Difference != 0) gl.Add(new VoucherLineInput(obj.WipAccountId, p.Difference > 0 ? Side.Credit : Side.Debit, Math.Abs(p.Difference), Description: $"{label} – kết chuyển chênh lệch so với giá kế hoạch"));
                 if (idle != 0)
                 {
@@ -182,6 +188,11 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
             var run = await db.ProductionCostRuns.FirstOrDefaultAsync(r => r.Id == runId && r.CompanyId == ctx.CompanyId)
                       ?? throw new DomainException(ErrorCodes.NotFound, "Lần tính giá thành không tồn tại.");
             if (run.Status != ProductionRunStatus.Active) throw new DomainException(ErrorCodes.InvalidStateTransition, "Lần tính giá thành đã bị hủy.");
+            var own = await db.CostObjects.AsNoTracking().FirstAsync(o => o.Id == run.CostObjectId);
+            var after = (await StepLinksAsync(db, ctx.CompanyId, run.PeriodStart, run.PeriodEnd)).Where(l => l.Upstream.Id == own.Id).Select(l => l.Downstream).DistinctBy(o => o.Id).ToList();
+            if (after.Count > 0 && await db.ProductionCostRuns.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId && r.Status == ProductionRunStatus.Active && r.PeriodStart == run.PeriodStart && after.Select(o => o.Id).Contains(r.CostObjectId))
+                    .Select(r => r.CostObjectId).ToListAsync() is { Count: > 0 } later)
+                throw new DomainException(ErrorCodes.PeriodCosted, $"Bán thành phẩm của {own.Code} đã vào giá thành {string.Join(", ", after.Where(o => later.Contains(o.Id)).Select(o => o.Code))} kỳ {run.PeriodStart:MM/yyyy}: hủy lần tính của công đoạn sau trước, rồi mới hủy {own.Code}.");
             if (await db.ProductionCostRuns.AnyAsync(r => r.CostObjectId == run.CostObjectId && r.Status == ProductionRunStatus.Active && r.PeriodStart > run.PeriodStart))
                 throw new DomainException(ErrorCodes.PeriodCosted, "Kỳ sau đã tính giá thành; hủy từ kỳ gần nhất trở về trước.");
             if (run.VoucherId is { } vid) await engine.ReverseCoreAsync(ctx, vid, run.PeriodEnd, $"Hủy tính giá thành: {reason}", allowModuleOwned: true);
@@ -214,6 +225,76 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
 
     // ------------------------------------------------------------------ helpers
 
+    /// <summary>
+    /// Các cặp công đoạn trong khoảng ngày (tính giá thành phân bước): thành phẩm của đối tượng <c>Upstream</c> (bán thành phẩm) đã xuất làm vật tư vào dở dang của đối tượng <c>Downstream</c>.
+    /// Phiếu xuất đã đảo không tính.
+    /// </summary>
+    internal static async Task<List<(CostObject Upstream, CostObject Downstream)>> StepLinksAsync(HakDbContext db, Guid companyId, DateOnly start, DateOnly end)
+    {
+        var objects = await db.CostObjects.AsNoTracking().Where(o => o.CompanyId == companyId).ToListAsync();
+        if (objects.Count < 2) return [];
+        var wips = objects.Select(o => o.WipAccountId).ToList();
+        var items = objects.Select(o => o.ItemId).Distinct().ToList();
+        var used = await db.StockMovements.AsNoTracking()
+            .Where(m => m.CompanyId == companyId && m.Quantity < 0 && m.ReversesMovementId == null && m.MovementDate >= start && m.MovementDate <= end && items.Contains(m.ItemId)
+                        && m.CounterAccountId != null && wips.Contains(m.CounterAccountId.Value) && !db.StockMovements.Any(r => r.ReversesMovementId == m.Id))
+            .Select(m => new { m.ItemId, Wip = m.CounterAccountId!.Value }).Distinct().ToListAsync();
+        return used.SelectMany(u => objects.Where(up => up.ItemId == u.ItemId).SelectMany(up => objects.Where(down => down.WipAccountId == u.Wip && down.Id != up.Id).Select(down => (up, down))))
+            .DistinctBy(x => (x.up.Id, x.down.Id)).OrderBy(x => x.up.Code, StringComparer.Ordinal).ThenBy(x => x.down.Code, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Thứ tự công đoạn sai trong kỳ: công đoạn trước chưa tính giá thành, hoặc công đoạn sau đã tính theo giá tạm. Null khi đúng thứ tự.</summary>
+    private async Task<string?> StepOrderProblemAsync(Guid companyId, CostObject obj, AccountingPeriod period)
+    {
+        var links = await StepLinksAsync(db, companyId, period.StartDate, period.EndDate);
+        if (links.Count == 0) return null;
+        var active = await db.ProductionCostRuns.AsNoTracking().Where(r => r.CompanyId == companyId && r.Status == ProductionRunStatus.Active && r.PeriodStart == period.StartDate).Select(r => r.CostObjectId).ToListAsync();
+        var before = links.Where(l => l.Downstream.Id == obj.Id && !active.Contains(l.Upstream.Id)).Select(l => l.Upstream.Code).Distinct().ToList();
+        if (before.Count > 0)
+            return $"Bán thành phẩm của {string.Join(", ", before)} đã xuất vào dở dang của {obj.Code} trong kỳ: tính giá thành {string.Join(", ", before)} kỳ {period.StartDate:MM/yyyy} trước, để {obj.Code} nhận giá thành thực tế của công đoạn trước.";
+        var after = links.Where(l => l.Upstream.Id == obj.Id && active.Contains(l.Downstream.Id)).Select(l => l.Downstream.Code).Distinct().ToList();
+        return after.Count == 0 ? null
+            : $"{string.Join(", ", after)} đã tính giá thành kỳ {period.StartDate:MM/yyyy} theo giá tạm của bán thành phẩm {obj.Code}: hủy lần tính của {string.Join(", ", after)} trước, tính {obj.Code} rồi tính lại.";
+    }
+
+    private async Task RequireStepOrderAsync(Guid companyId, CostObject obj, AccountingPeriod period)
+    {
+        if (await StepOrderProblemAsync(companyId, obj, period) is { } problem) throw new DomainException(ErrorCodes.CostingPending, problem);
+    }
+
+    /// <summary>
+    /// Phần chênh lệch giá thành của thành phẩm đã xuất đi theo nơi nhận: bán thành phẩm xuất vào dở dang của đối tượng tính giá thành khác mà công đoạn đó chưa tính giá thành kỳ của phiếu xuất
+    /// (và lệnh sản xuất nhận hàng chưa hoàn thành) thì vào dở dang đó, để công đoạn sau nhận giá thành thực tế; còn lại vào giá vốn như trước. Số của từng tài khoản khớp đúng dòng bút toán.
+    /// </summary>
+    internal static async Task<(Func<StockMovement, Guid?> AccountOf, Dictionary<Guid, decimal> Totals)> StepIssuedAsync(HakDbContext db, StockService stock, Guid companyId, Guid ownObjectId,
+        Guid receiptDocumentId, int lineNo, decimal difference, DateOnly date, Guid cogs, int dp)
+    {
+        var split = await stock.PriceDifferenceSplitAsync(companyId, receiptDocumentId, lineNo, difference, date);
+        if (split.IssuedPart == 0) return (_ => cogs, []);
+        var used = (await stock.IssuedFromAsync(companyId, split.ReceiptMovementId, date)).Where(u => u.Quantity > 0).ToList();
+        var others = await db.CostObjects.AsNoTracking().Where(o => o.CompanyId == companyId && o.Id != ownObjectId).ToDictionaryAsync(o => o.WipAccountId);
+        var costed = await db.ProductionCostRuns.AsNoTracking().Where(r => r.CompanyId == companyId && r.Status == ProductionRunStatus.Active).Select(r => new { r.CostObjectId, r.PeriodEnd }).ToListAsync();
+        var docs = used.Select(u => u.Movement.DocumentId).Distinct().ToList();
+        var done = (await (from i in db.ProductionOrderIssues.AsNoTracking() join o in db.ProductionOrders on i.OrderId equals o.Id
+                           where docs.Contains(i.StockDocumentId) && (o.Status == ProductionOrderStatus.Completed || o.Status == ProductionOrderStatus.Closed) select i.StockDocumentId).ToListAsync()).ToHashSet();
+        Guid? To(StockMovement m) => m.CounterAccountId is { } a && others.TryGetValue(a, out var next) && !done.Contains(m.DocumentId)
+                                     && !costed.Any(c => c.CostObjectId == next.Id && c.PeriodEnd >= m.MovementDate) ? a : cogs;
+        var groups = used.GroupBy(u => To(u.Movement)!.Value).Select(g => (Account: g.Key, Quantity: g.Sum(x => x.Quantity))).ToList();
+        var scale = MoneyMath.HasAtMostDecimals(split.IssuedPart, dp) ? dp : MoneyMath.StorageScale;
+        var parts = groups.Count <= 1 ? new[] { split.IssuedPart } : Spread(split.IssuedPart, groups.Select(g => g.Quantity).ToList(), scale);
+        var totals = groups.Count == 0 ? new Dictionary<Guid, decimal> { [cogs] = split.IssuedPart } : groups.Select((g, i) => (g.Account, Amount: parts[i])).ToDictionary(x => x.Account, x => x.Amount);
+        return (To, totals);
+    }
+
+    /// <summary>Dòng bút toán của phần thành phẩm đã xuất: giá vốn, hoặc dở dang của công đoạn sau (ghi rõ đối tượng nhận).</summary>
+    internal static async Task<List<VoucherLineInput>> IssuedLinesAsync(HakDbContext db, Guid companyId, IReadOnlyDictionary<Guid, decimal> issued, Guid cogs, string label)
+    {
+        var codes = await db.CostObjects.AsNoTracking().Where(o => o.CompanyId == companyId).ToDictionaryAsync(o => o.WipAccountId, o => o.Code);
+        return issued.Where(x => x.Value != 0).OrderBy(x => x.Key == cogs ? 0 : 1).ThenBy(x => codes.GetValueOrDefault(x.Key), StringComparer.Ordinal)
+            .Select(x => new VoucherLineInput(x.Key, x.Value > 0 ? Side.Debit : Side.Credit, Math.Abs(x.Value),
+                Description: x.Key == cogs ? $"{label} – thành phẩm đã xuất" : $"{label} – bán thành phẩm đã xuất cho công đoạn {codes[x.Key]}")).ToList();
+    }
+
     private async Task<Guid> CogsAsync(Guid companyId)
         => await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == "COGS").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync()
            ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, "Chưa ánh xạ vai trò tài khoản COGS.");
@@ -227,6 +308,8 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
                   where m.CompanyId == companyId && d.Type == StockDocumentType.Receipt && d.Status == StockDocumentStatus.Posted
                         && m.Quantity > 0 && m.ReversesMovementId == null && m.CounterAccountId == obj.WipAccountId && m.ItemId == obj.ItemId
                         && m.MovementDate >= start && m.MovementDate <= end
+                        // Phế liệu thu hồi đã ghi Có dở dang: là khoản giảm chi phí, không phải thành phẩm nên không vào sản lượng, không điều chỉnh giá thành.
+                        && !db.ProductionOrderIssues.Any(i => i.StockDocumentId == d.Id && i.Kind == ProductionDocumentKind.ScrapRecovery)
                   orderby m.Sequence
                   select new OutputMovement(m.Id, m.DocumentId, d.Number, m.LineNo, m.MovementDate, m.Quantity)).AsNoTracking().ToListAsync();
 
@@ -272,6 +355,7 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
         if (await UndepreciatedAsync(companyId, period) is { } forgotten) warnings.Add(forgotten);
         if (untransferred.Count > 0) warnings.Add(UntransferredText(untransferred));
         if (await ProductionOrderService.OpenWipWarningAsync(db, companyId, obj.Id, period.EndDate, closingWip) is { } openWip) warnings.Add(openWip);
+        if (await StepOrderProblemAsync(companyId, obj, period) is { } order) warnings.Add(order);
         if (receipts.Count > 0 && lines.Any(l => l.Adjustment != 0))
         {
             var after = 0m;
@@ -377,7 +461,7 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
             var stockDocument = v.SourceSystem == StockService.StockSource;
             rows.Add(new CostSourceRow(v.SourceSystem == ProductionSource ? CostSourceKind.PriorCosting
                 : v.VoucherType == VoucherTypes.InventoryIssue || (v.SourceSystem == StockService.CostingSource && amount > 0) ? CostSourceKind.Material
-                : v.VoucherType == VoucherTypes.InventoryReceipt && stockDocument ? await IsOutputAsync(v.Id, obj) ? CostSourceKind.Output : CostSourceKind.MaterialReturn
+                : v.VoucherType == VoucherTypes.InventoryReceipt && stockDocument ? await ReceiptKindAsync(v.Id, obj)
                 : v.VoucherType == VoucherTypes.Depreciation ? CostSourceKind.Depreciation
                 : amount > 0 ? CostSourceKind.OtherCost : CostSourceKind.OtherCredit, v.Id, v.Number, v.PostingDate, v.Description, amount));
         }
@@ -387,8 +471,13 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
     private static string UntransferredText(IReadOnlyList<(string Code, decimal Balance)> left)
         => $"Còn chi phí sản xuất chưa chuyển sang dở dang: {string.Join("; ", left.Select(x => $"{x.Code} {x.Balance.Vn()}"))}. Chuyển ở Kỳ kế toán (Xem trước kết chuyển, Chuyển chi phí sản xuất) và ghi sổ trước khi tính giá thành.";
 
-    private Task<bool> IsOutputAsync(Guid voucherId, CostObject obj)
-        => (from d in db.StockDocuments join m in db.StockMovements on d.Id equals m.DocumentId where d.VoucherId == voucherId && m.ItemId == obj.ItemId && m.CounterAccountId == obj.WipAccountId select m.Id).AnyAsync();
+    private async Task<CostSourceKind> ReceiptKindAsync(Guid voucherId, CostObject obj)
+    {
+        if (await (from d in db.StockDocuments join i in db.ProductionOrderIssues on d.Id equals i.StockDocumentId where d.VoucherId == voucherId && i.Kind == ProductionDocumentKind.ScrapRecovery select i.Id).AnyAsync())
+            return CostSourceKind.ScrapRecovery;
+        return await (from d in db.StockDocuments join m in db.StockMovements on d.Id equals m.DocumentId where d.VoucherId == voucherId && m.ItemId == obj.ItemId && m.CounterAccountId == obj.WipAccountId select m.Id).AnyAsync()
+            ? CostSourceKind.Output : CostSourceKind.MaterialReturn;
+    }
 
     /// <summary>Spreads <paramref name="total"/> by quantity with the largest-remainder method, so the shares add up exactly.
     /// Tính bằng số nguyên đơn vị tiền nhỏ nhất: số tiền có phần lẻ dưới đơn vị đó bị từ chối, và số đơn vị còn dư luôn ít hơn số phần nên phép chia chắc chắn dừng.</summary>

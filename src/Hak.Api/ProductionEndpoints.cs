@@ -10,6 +10,7 @@ public sealed record IssueRequest(DateOnly Date, IReadOnlyList<BomLineInput>? Li
 public sealed record ConfirmWorkRequest(Guid WorkCenterId, DateOnly Date, decimal LaborHours, decimal MachineHours, string? Note);
 public sealed record MaterialReturnRequest(IReadOnlyList<MaterialReturnLine> Lines, DateOnly Date);
 public sealed record OutputRequest(decimal Quantity, DateOnly Date);
+public sealed record ScrapRecoveryRequest(IReadOnlyList<ScrapLineInput> Lines, DateOnly Date, Guid? WarehouseId = null);
 public sealed record CompleteOrderRequest(decimal ActualQuantity, DateOnly Date);
 
 public static class ProductionEndpoints
@@ -42,6 +43,10 @@ public static class ProductionEndpoints
         api.MapGet("/orders/{id:guid}/returnable", async (HttpContext http, Guid id, ProductionOrderService s) => Results.Ok(await s.ReturnableAsync(await http.SessionAsync(), id)));
         api.MapPost("/orders/{id:guid}/returns", async (HttpContext http, Guid id, MaterialReturnRequest r, ProductionOrderService s) =>
             Results.Ok(await s.CreateReturnAsync(await http.SessionAsync(), id, r.Lines, r.Date)));
+        api.MapPost("/orders/{id:guid}/scrap", async (HttpContext http, Guid id, ScrapRecoveryRequest r, ProductionOrderService s) =>
+        { var d = await s.CreateScrapRecoveryAsync(await http.SessionAsync(), id, r.Lines, r.Date, r.WarehouseId); return Results.Ok(new { d.Id, d.Number }); });
+        api.MapGet("/boms/{itemId:guid}/explode", async (HttpContext http, Guid itemId, decimal quantity, Guid? warehouseId, ProductionOrderService s) =>
+            Results.Ok(await s.ExplodeBomAsync(await http.SessionAsync(), itemId, quantity, warehouseId)));
         api.MapPost("/orders/{id:guid}/outputs", async (HttpContext http, Guid id, OutputRequest r, ProductionOrderService s) =>
             Results.Ok(await s.CreateOutputAsync(await http.SessionAsync(), id, r.Quantity, r.Date)));
         api.MapGet("/orders/{id:guid}/confirmations", async (HttpContext http, Guid id, ProductionOrderService s) => Results.Ok(await s.ConfirmationsAsync(await http.SessionAsync(), id)));
