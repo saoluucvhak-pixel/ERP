@@ -116,4 +116,21 @@ public partial class ProductionCostTests
         Assert.Equal((500m, -1_000m), (await BalanceAsync(s, h.Acc["WIP1"]), await BalanceAsync(s, h.Acc["WIP2"])));   // về lại như trước khi tính
         await LedgerInvariants.AssertAsync(s.Db);
     }
+
+    /// <summary>Thành phẩm còn tồn hết thì lần tính giá thành không cần vai trò giá vốn; chỉ báo thiếu khi thật sự có phần đã xuất phải ghi vào giá vốn.</summary>
+    [Fact]
+    public async Task CostRun_AllOutputInStock_DoesNotNeedTheCogsRole()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var fx = await SetupAsync(s, h);
+        s.Db.AccountRoleMappings.RemoveRange(await s.Db.AccountRoleMappings.Where(m => m.CompanyId == h.CompanyId && m.RoleCode == "COGS").ToListAsync());
+        await s.Db.SaveChangesAsync();
+        var svc = new ProductionCostService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock);
+        await PostDocAsync(s, h, StockDocumentType.Receipt, fx.Wh, fx.Log, 100, 50_000_000, h.Acc["EQUITY"], D(3, 1));
+        await PostDocAsync(s, h, StockDocumentType.Issue, fx.Wh, fx.Log, 100, null, h.Acc["WIP"], D(3, 2));
+        await PostDocAsync(s, h, StockDocumentType.Receipt, fx.Wh, fx.Chip, 80, 56_000_000, h.Acc["WIP"], D(3, 20));
+        await svc.RunAsync(h.Approver, fx.Object, fx.March, 0, "Hết dở dang");
+        Assert.Equal((0m, 50_000_000m), (await BalanceAsync(s, h.Acc["WIP"]), await BalanceAsync(s, h.Acc["FG"])));
+    }
 }

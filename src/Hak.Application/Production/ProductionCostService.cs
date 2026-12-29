@@ -142,7 +142,8 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
             if (idle != 0 || p.Receipts.Any(r => r.Adjustment != 0))
             {
                 var item = await db.Items.AsNoTracking().FirstAsync(i => i.Id == obj.ItemId);
-                var cogs = await CogsAsync(ctx.CompanyId);
+                // Giá vốn chỉ cần khi có phần thành phẩm đã xuất vào giá vốn: chưa ánh xạ thì dùng khóa trống và báo khi thật sự phải ghi.
+                var cogs = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "COGS").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync() ?? Guid.Empty;
                 var dp = await DecimalsAsync(ctx.CompanyId);
                 decimal inStock = 0;
                 var issued = new Dictionary<Guid, decimal>();
@@ -154,6 +155,7 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
                     inStock += split.InStockPart;
                     foreach (var (account, amount) in totals) issued[account] = issued.GetValueOrDefault(account) + amount;
                 }
+                if (issued.GetValueOrDefault(Guid.Empty) != 0) await CogsAsync(ctx.CompanyId);
                 var label = $"Giá thành {obj.Code} {period.StartDate:MM/yyyy}";
                 var gl = new List<VoucherLineInput>();
                 if (inStock != 0) gl.Add(new VoucherLineInput(item.InventoryAccountId!.Value, inStock > 0 ? Side.Debit : Side.Credit, Math.Abs(inStock), Description: $"{label} – thành phẩm còn tồn"));
