@@ -9,9 +9,24 @@ concurrency:
   cancel-in-progress: true
 jobs:
   backend:
+    name: backend (${{ matrix.part }})
     runs-on: ubuntu-latest
     # Bộ test SQLite chạy một lượt đã gần 40 phút (main 27/12: 39 phút 27 giây), cộng thêm ca của các nhánh là vượt: nới lên 60.
+    # 29/12/2026: một lượt đã 59 phút 34 giây (PR 208) và PR 209 bị hủy ở phút 60, nên chia bốn phần chạy song song như backend-postgres.
+    # "other" là phần bù nên ca mới luôn nằm trong đúng một phần; kiểm tra gói có lỗ hổng chỉ chạy ở "other".
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: trade-1
+            filter: FullyQualifiedName~.TradeTests.P|FullyQualifiedName~.TradeTests.R|FullyQualifiedName~.TradeTests.D
+          - part: trade-2
+            filter: FullyQualifiedName~.TradeTests.&FullyQualifiedName!~.TradeTests.P&FullyQualifiedName!~.TradeTests.R&FullyQualifiedName!~.TradeTests.D
+          - part: closing-assets
+            filter: FullyQualifiedName~.ClosingChain137Tests.|FullyQualifiedName~.AssetTests.|FullyQualifiedName~.AssetLifecycleTests.
+          - part: other
+            filter: FullyQualifiedName!~.TradeTests.&FullyQualifiedName!~.ClosingChain137Tests.&FullyQualifiedName!~.AssetTests.&FullyQualifiedName!~.AssetLifecycleTests.
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -25,17 +40,20 @@ jobs:
       - run: dotnet restore
       - run: dotnet build --no-restore -c Release
       # Gói NuGet có lỗ hổng đã biết (kể cả gói gián tiếp) làm hỏng CI: `dotnet list` luôn thoát 0 nên phải đọc kết quả.
-      - run: |
+      - if: matrix.part == 'other'
+        run: |
           dotnet list HakAccounting.slnx package --vulnerable --include-transitive 2>&1 | tee vulnerable.txt
           if grep -qE '^\s+>\s' vulnerable.txt; then echo '::error::Có gói NuGet có lỗ hổng đã biết'; exit 1; fi
-      - run: dotnet test --no-build -c Release --logger trx --results-directory TestResults
+      - run: dotnet test --no-build -c Release --logger trx --results-directory TestResults --filter "$FILTER"
+        env:
+          FILTER: ${{ matrix.filter }}
       # Kết quả test (.trx) chỉ cần để điều tra khi có test hỏng: tải lên khi bước trước thất bại, giữ 3 ngày.
       # Hết dung lượng lưu artifact của tài khoản ("Artifact storage quota has been hit", 23/10) không được làm đỏ job khi test đã đạt.
       - uses: actions/upload-artifact@v7
         if: failure()
         continue-on-error: true
         with:
-          name: test-results
+          name: test-results-${{ matrix.part }}
           path: TestResults
           retention-days: 3
   # Cùng bộ test tích hợp nhưng chạy trên PostgreSQL (chế độ LAN); mỗi test tạo/xóa DB hak_test_<guid>.
