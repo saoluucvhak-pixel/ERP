@@ -19,6 +19,7 @@ public sealed record CostingPolicyRequest(Guid WarehouseId, CostingMethod Method
 public sealed record CostingRunRequest(Guid WarehouseId, Guid PeriodId);
 
 public sealed record RequiresQcRequest(bool Requires);
+public sealed record ItemTrackingRequest(bool TracksLot, bool TracksSerial, bool SpecificIdentification);
 
 /// <summary>Sửa tên / đơn vị / trạng thái dùng: gửi kèm giá trị đang xem để không ghi đè thay đổi của người khác.</summary>
 public sealed record CatalogBasicsRequest(CatalogBasics Seen, CatalogBasics Next);
@@ -31,7 +32,7 @@ public static class InventoryEndpoints
     {
         d.Id, d.Number, type = d.Type.ToString(), d.WarehouseId, d.ToWarehouseId, d.DocumentDate, d.PostingDate, d.Description, d.PartnerId,
         status = d.Status.ToString(), d.VoucherId, d.ReversesDocumentId, d.InventoryCountId, d.CreatedBy, d.RowVersion,
-        lines = d.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, l.Amount, l.CounterAccountId, l.Description, l.OrderId, l.OrderLineNo, l.SourceInvoiceId }),
+        lines = d.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, l.Amount, l.CounterAccountId, l.Description, l.OrderId, l.OrderLineNo, l.SourceInvoiceId, lots = StockService.LotsOf(l.LotsJson) }),
     };
 
     public static void MapInventoryEndpoints(this WebApplication app)
@@ -64,9 +65,9 @@ public static class InventoryEndpoints
             // Thủ kho không xem chứng từ: chỉ phần cần để chọn vật tư và tính đơn vị quy đổi, không có giá bán và tài khoản doanh thu / chi phí.
             if (!ctx.Permissions.Contains(Permissions.VoucherView))
                 return Results.Ok(await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).OrderBy(i => i.Code)
-                    .Select(i => new { i.Id, i.Code, i.Name, i.Unit, i.InventoryAccountId, i.IsService, i.IsPassThroughFee, i.LiabilityAccountId, i.IsActive, i.TracksDryness, i.RequiresQc, i.IssueDrynessBasis, i.AltUnit, i.AltFactor }).ToListAsync());
+                    .Select(i => new { i.Id, i.Code, i.Name, i.Unit, i.InventoryAccountId, i.IsService, i.IsPassThroughFee, i.LiabilityAccountId, i.IsActive, i.TracksDryness, i.RequiresQc, i.IssueDrynessBasis, i.AltUnit, i.AltFactor, i.TracksLot, i.TracksSerial, costingMethod = i.CostingMethod }).ToListAsync());
             return Results.Ok(await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).OrderBy(i => i.Code)
-                .Select(i => new { i.Id, i.Code, i.Name, i.Unit, i.InventoryAccountId, i.IsService, i.IsPassThroughFee, i.LiabilityAccountId, i.RevenueAccountId, i.ExpenseAccountId, i.IsActive, i.TracksDryness, i.RequiresQc, i.IssueDrynessBasis, i.AltUnit, i.AltFactor, i.SalePrice, i.DefaultVatRate, i.MinStock, i.ReorderQty }).ToListAsync());
+                .Select(i => new { i.Id, i.Code, i.Name, i.Unit, i.InventoryAccountId, i.IsService, i.IsPassThroughFee, i.LiabilityAccountId, i.RevenueAccountId, i.ExpenseAccountId, i.IsActive, i.TracksDryness, i.RequiresQc, i.IssueDrynessBasis, i.AltUnit, i.AltFactor, i.SalePrice, i.DefaultVatRate, i.MinStock, i.ReorderQty, i.TracksLot, i.TracksSerial, costingMethod = i.CostingMethod }).ToListAsync());
         });
         api.MapPut("/items/{id:guid}", async (HttpContext http, Guid id, CatalogBasicsRequest r, StockService s) => { await s.UpdateItemAsync(await http.SessionAsync(), id, r.Seen, r.Next); return Results.NoContent(); });
         api.MapPut("/warehouses/{id:guid}", async (HttpContext http, Guid id, CatalogBasicsRequest r, StockService s) => { await s.UpdateWarehouseAsync(await http.SessionAsync(), id, r.Seen, r.Next); return Results.NoContent(); });
@@ -74,6 +75,16 @@ public static class InventoryEndpoints
         { await s.UpdateItemCommercialAsync(await http.SessionAsync(), id, r.SalePrice, r.DefaultVatRate, r.MinStock, r.ReorderQty); return Results.NoContent(); });
         api.MapPut("/items/{id:guid}/alt-unit", async (HttpContext http, Guid id, ItemAltUnitRequest r, StockService s) =>
         { await s.SetItemAltUnitAsync(await http.SessionAsync(), id, r.AltUnit, r.AltFactor); return Results.NoContent(); });
+        api.MapPut("/items/{id:guid}/tracking", async (HttpContext http, Guid id, ItemTrackingRequest r, StockService s) =>
+        { await s.SetItemTrackingAsync(await http.SessionAsync(), id, r.TracksLot, r.TracksSerial, r.SpecificIdentification); return Results.NoContent(); });
+        // Lô, số sê-ri: tồn theo lô và hạn dùng, gợi ý lô xuất theo hạn gần nhất, cảnh báo lô hết hạn trên phiếu, tình trạng và lịch sử số sê-ri.
+        api.MapGet("/stock/lots", async (HttpContext http, DateOnly asOf, Guid? warehouseId, Guid? itemId, int? nearDays, bool? onlyNearExpiry, StockService s) =>
+            Results.Ok(await s.LotStockAsync(await http.SessionAsync(), asOf, warehouseId, itemId, nearDays ?? 30, onlyNearExpiry ?? false)));
+        api.MapGet("/stock/lots/suggest", async (HttpContext http, Guid warehouseId, Guid itemId, decimal quantity, DateOnly date, StockService s) =>
+            Results.Ok(await s.SuggestLotsAsync(await http.SessionAsync(), warehouseId, itemId, quantity, date)));
+        api.MapPost("/stock/lots/warnings", async (HttpContext http, StockDocumentInput input, StockService s) => Results.Ok(await s.LotWarningsAsync(await http.SessionAsync(), input)));
+        api.MapGet("/stock/serials", async (HttpContext http, Guid? itemId, string? search, StockService s) => Results.Ok(await s.SerialsAsync(await http.SessionAsync(), itemId, search)));
+        api.MapGet("/stock/serials/{id:guid}/history", async (HttpContext http, Guid id, StockService s) => Results.Ok(await s.SerialHistoryAsync(await http.SessionAsync(), id)));
         api.MapPost("/items/{id:guid}/requires-qc", async (HttpContext http, Guid id, RequiresQcRequest r, StockService s) => { await s.SetItemRequiresQcAsync(await http.SessionAsync(), id, r.Requires); return Results.NoContent(); });
         api.MapPost("/items/service", async (HttpContext http, ServiceItemRequest r, StockService s, GroupService g) =>
         {

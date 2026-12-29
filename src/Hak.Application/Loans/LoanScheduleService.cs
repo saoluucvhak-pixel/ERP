@@ -41,6 +41,16 @@ public sealed class LoanScheduleService(HakDbContext db, AuditService audit, ICl
         return LoanScheduleCalculator.EqualPrincipal(loan.ContractAmount, installments, loan.StartDate, firstDue, rate, loan.DayCount, await DecimalsAsync(ctx.CompanyId, loan));
     }
 
+    /// <summary>Xem trước lịch theo cách trả nợ (gốc đều, niên kim), số kỳ ân hạn gốc và kỳ trả lãi riêng; lưu bằng <see cref="SaveAsync"/>.</summary>
+    public async Task<IReadOnlyList<ScheduleDraftItem>> PreviewAsync(SessionContext ctx, Guid loanId, ScheduleOptions options)
+    {
+        ctx.Require(Permissions.ReportView);
+        var loan = await LoadAsync(ctx, loanId);
+        var rate = options.AnnualRatePercent ?? loan.Rates.Where(r => r.EffectiveFrom <= loan.StartDate).OrderBy(r => r.EffectiveFrom).LastOrDefault()?.AnnualRatePercent
+                   ?? throw new DomainException(ErrorCodes.ValidationFailed, "Khế ước chưa có lãi suất; nhập lãi suất để sinh lịch.");
+        return LoanScheduleCalculator.Generate(loan.ContractAmount, loan.StartDate, options, rate, loan.DayCount, await DecimalsAsync(ctx.CompanyId, loan));
+    }
+
     public async Task<IReadOnlyList<ScheduleRow>> SaveAsync(SessionContext ctx, Guid loanId, IReadOnlyList<ScheduleDraftItem> items)
     {
         ctx.Require(Permissions.LoanManage);

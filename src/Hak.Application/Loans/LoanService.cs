@@ -4,6 +4,7 @@ using Hak.Application.Audit;
 using Hak.Application.Common;
 using Hak.Application.Security;
 using Hak.Data;
+using Hak.Domain.Books;
 using Hak.Domain.Catalog;
 using Hak.Domain.Common;
 using Hak.Domain.Fx;
@@ -17,7 +18,14 @@ namespace Hak.Application.Loans;
 
 public sealed record LoanInput(string Code, string Description, Guid LenderId, Guid PrincipalAccountId, Guid InterestExpenseAccountId,
     Guid AccruedInterestAccountId, decimal ContractAmount, DateOnly StartDate, DateOnly MaturityDate, decimal AnnualRatePercent,
-    DayCountBasis DayCount = DayCountBasis.Actual365, string? Currency = null, DateOnly? InterestFrom = null);
+    DayCountBasis DayCount = DayCountBasis.Actual365, string? Currency = null, DateOnly? InterestFrom = null, bool IsRelatedParty = false);
+
+/// <summary>Vốn hóa lãi vay vào công trình xây dựng cơ bản dở dang: công trình, tài khoản ghi Nợ, tỷ lệ % lãi được vốn hóa, khoảng ngày đủ điều kiện (trống là không giới hạn đầu, cuối).</summary>
+/// <param name="Capitalized">Tổng lãi đã vốn hóa của các lần trích lãi còn hiệu lực.</param>
+public sealed record LoanTermsView(Guid Id, string Code, long RowVersion, bool IsRelatedParty, Guid? ConstructionProjectId, Guid? CapitalizationAccountId, decimal? CapitalizationPercent,
+    DateOnly? CapitalizeFrom, DateOnly? CapitalizeTo, decimal Capitalized);
+
+public sealed record CapitalizationInput(Guid ConstructionProjectId, Guid AccountId, decimal Percent, DateOnly? From = null, DateOnly? To = null);
 
 public sealed record LoanRegisterRow(Guid Id, string Code, string Description, string LenderCode, string AccountCode, string? Currency, LoanStatus Status,
     decimal ContractAmount, decimal Drawn, decimal Repaid, decimal Outstanding, decimal? OutstandingForeign, decimal? CurrentRatePercent,
@@ -80,7 +88,7 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
                 Id = Ids.New(), CompanyId = ctx.CompanyId, Code = code, Description = input.Description.Trim(), LenderId = input.LenderId,
                 PrincipalAccountId = principal.Id, InterestExpenseAccountId = input.InterestExpenseAccountId, AccruedInterestAccountId = input.AccruedInterestAccountId,
                 Currency = currency, ContractAmount = input.ContractAmount, StartDate = input.StartDate, MaturityDate = input.MaturityDate,
-                InterestFrom = interestFrom, DayCount = input.DayCount, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1,
+                InterestFrom = interestFrom, DayCount = input.DayCount, IsRelatedParty = input.IsRelatedParty, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1,
             };
             loan.Rates.Add(new LoanRate
             {
@@ -92,6 +100,49 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
             await db.SaveChangesAsync();
             return loan;
         });
+    }
+
+    /// <summary>
+    /// Khai khoản vay liên kết và vốn hóa lãi vay của khế ước (null là không vốn hóa). Làm được cả khi khế ước đã hiệu lực: chỉ áp dụng cho các lần trích lãi sau,
+    /// lần đã trích giữ phần đã vốn hóa của nó. Tài khoản nhận phải thuộc nhóm xây dựng cơ bản dở dang để sổ chi tiết công trình (S52) thấy được.
+    /// </summary>
+    public async Task<LoanContract> SetTermsAsync(SessionContext ctx, Guid loanId, bool isRelatedParty, CapitalizationInput? capitalization, long? expectedRowVersion = null)
+    {
+        ctx.Require(Permissions.LoanManage);
+        return await db.InTransactionAsync(async () =>
+        {
+            var loan = await LoadAsync(ctx, loanId, true);
+            RowVersionCheck.Require(expectedRowVersion, loan.RowVersion, $"Khế ước {loan.Code}");
+            if (loan.Status is LoanStatus.Cancelled or LoanStatus.Closed) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Khế ước {loan.Code} đã tất toán hoặc hủy.");
+            if (capitalization is { } c)
+            {
+                if (c.Percent <= 0 || c.Percent > 100 || !MoneyMath.HasAtMostDecimals(c.Percent, MoneyMath.StorageScale))
+                    throw new DomainException(ErrorCodes.ValidationFailed, "Tỷ lệ lãi vay được vốn hóa lớn hơn 0 và không quá 100% (tối đa 4 chữ số lẻ).");
+                if (c.From is { } f && c.To is { } t && t < f) throw new DomainException(ErrorCodes.ValidationFailed, "Ngày kết thúc vốn hóa không được trước ngày bắt đầu.");
+                var project = await db.ConstructionProjects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == c.ConstructionProjectId && p.CompanyId == ctx.CompanyId)
+                              ?? throw new DomainException(ErrorCodes.NotFound, "Công trình không tồn tại.");
+                if (project.CompletedOn is { } done && c.From is { } start && start > done)
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Công trình {project.Code} đã hoàn thành ngày {done.Vn()}; không vốn hóa lãi vay sau ngày đó.");
+                var account = await PostableAccountAsync(ctx, c.AccountId);
+                if (!(await Books.ConstructionService.FamilyAsync(db, clock, ctx.CompanyId, clock.Today())).Contains(account.Id))
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"TK {account.Code} không thuộc nhóm xây dựng cơ bản dở dang; chọn tài khoản chi phí xây dựng của công trình.");
+            }
+            loan.IsRelatedParty = isRelatedParty;
+            (loan.ConstructionProjectId, loan.CapitalizationAccountId, loan.CapitalizationPercent, loan.CapitalizeFrom, loan.CapitalizeTo) =
+                capitalization is { } x ? (x.ConstructionProjectId, x.AccountId, x.Percent, x.From, x.To) : ((Guid?)null, (Guid?)null, (decimal?)null, (DateOnly?)null, (DateOnly?)null);
+            loan.RowVersion++;
+            await audit.AppendAsync(ctx.CompanyId, ctx, "loan.terms", "loan", loan.Id.ToString(), new { loan.Code, isRelatedParty, capitalization }, loan.RowVersion);
+            await db.SaveChangesAsync();
+            return loan;
+        });
+    }
+
+    public async Task<LoanTermsView> TermsAsync(SessionContext ctx, Guid loanId)
+    {
+        ctx.Require(Permissions.ReportView);
+        var l = await LoadAsync(ctx, loanId, false);
+        var entries = await db.LoanInterestEntries.AsNoTracking().Where(e => e.LoanId == loanId && e.VoidedAt == null).Select(e => e.CapitalizedAmount).ToListAsync();
+        return new LoanTermsView(l.Id, l.Code, l.RowVersion, l.IsRelatedParty, l.ConstructionProjectId, l.CapitalizationAccountId, l.CapitalizationPercent, l.CapitalizeFrom, l.CapitalizeTo, entries.Sum());
     }
 
     public async Task<LoanContract> ActivateAsync(SessionContext ctx, Guid loanId)
@@ -290,6 +341,9 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
             var gl = new List<VoucherLineInput>();
             var result = new List<object>();
             var dues = await InterestDueDatesAsync(loans, period.EndDate);
+            var projectIds = loans.Where(l => l.ConstructionProjectId is not null).Select(l => l.ConstructionProjectId!.Value).Distinct().ToList();
+            var projects = await db.ConstructionProjects.AsNoTracking().Where(p => projectIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+            var capitalized = new List<(LoanContract Loan, string Label, decimal Amount)>();
             foreach (var loan in loans)
             {
                 var from = loan.InterestFrom > period.StartDate ? loan.InterestFrom : period.StartDate;
@@ -301,31 +355,60 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
                 decimal amount = interest;
                 decimal? foreign = null;
                 var label = $"Lãi vay {loan.Code} {from:dd/MM}–{period.EndDate:dd/MM/yyyy}";
+                var loanDp = loan.Currency is null ? funcDp : decimals[loan.Currency];
+                // Phần lãi của những ngày đủ điều kiện vốn hóa (trong khoảng đã khai, không sau ngày công trình hoàn thành) nhân tỷ lệ vốn hóa, tính bằng loại tiền của khế ước.
+                var capitalizedLoan = 0m;
+                ConstructionProject? project = null;
+                if (loan is { ConstructionProjectId: { } pid, CapitalizationAccountId: not null, CapitalizationPercent: { } pct } && projects.TryGetValue(pid, out project))
+                {
+                    var start = loan.CapitalizeFrom is { } cf && cf > from ? cf : from;
+                    var end = new[] { period.EndDate, loan.CapitalizeTo ?? period.EndDate, project.CompletedOn ?? period.EndDate }.Min();
+                    if (start <= end)
+                    {
+                        var eligible = start == from && end == period.EndDate ? interest
+                            : InterestCalculator.Accrue(own, loan.Rates.Select(r => (r.EffectiveFrom, r.AnnualRatePercent)).ToList(), start, end, loan.DayCount, loanDp);
+                        capitalizedLoan = Math.Min(interest, MoneyMath.Round(eligible * pct / 100m, loanDp));
+                    }
+                }
+                decimal? rate = null;
                 if (loan.Currency is { } cur)
                 {
                     if (!byCurrency.TryGetValue(cur, out var r)) throw new DomainException(ErrorCodes.ValidationFailed, $"Thiếu tỷ giá {cur} để quy đổi lãi vay khế ước {loan.Code}.");
                     foreign = interest;
+                    rate = r.CreditBalanceRate;
                     amount = MoneyMath.Convert(interest, r.CreditBalanceRate, funcDp);
-                    gl.Add(new VoucherLineInput(loan.InterestExpenseAccountId, Side.Debit, amount, Description: label));
-                    gl.Add(new VoucherLineInput(loan.AccruedInterestAccountId, Side.Credit, amount, loan.LenderId, cur, interest, r.CreditBalanceRate, label, due));
                 }
-                else
-                {
-                    gl.Add(new VoucherLineInput(loan.InterestExpenseAccountId, Side.Debit, amount, Description: label));
-                    gl.Add(new VoucherLineInput(loan.AccruedInterestAccountId, Side.Credit, amount, loan.LenderId, Description: label, DueDate: due));
-                }
+                var capital = capitalizedLoan == 0 ? 0 : capitalizedLoan == interest ? amount : Math.Min(amount, rate is { } x ? MoneyMath.Convert(capitalizedLoan, x, funcDp) : capitalizedLoan);
+                var capitalLabel = $"Vốn hóa lãi vay {loan.Code} {from:dd/MM}–{period.EndDate:dd/MM/yyyy} vào công trình {project?.Code}";
+                if (capital > 0) gl.Add(new VoucherLineInput(loan.CapitalizationAccountId!.Value, Side.Debit, capital, Description: capitalLabel));
+                if (amount - capital > 0) gl.Add(new VoucherLineInput(loan.InterestExpenseAccountId, Side.Debit, amount - capital, Description: label));
+                gl.Add(loan.Currency is { } code
+                    ? new VoucherLineInput(loan.AccruedInterestAccountId, Side.Credit, amount, loan.LenderId, code, interest, rate, label, due)
+                    : new VoucherLineInput(loan.AccruedInterestAccountId, Side.Credit, amount, loan.LenderId, Description: label, DueDate: due));
+                if (capital > 0) capitalized.Add((loan, capitalLabel, capital));
                 db.LoanInterestEntries.Add(new LoanInterestEntry
                 {
                     Id = Ids.New(), CompanyId = ctx.CompanyId, LoanId = loan.Id, RunId = run.Id, PeriodStart = from, PeriodEnd = period.EndDate,
-                    Amount = amount, ForeignAmount = foreign, CreatedAt = clock.UtcNow,
+                    Amount = amount, ForeignAmount = foreign, CapitalizedAmount = capital, CreatedAt = clock.UtcNow,
                 });
-                result.Add(new { loan = loan.Code, from, to = period.EndDate, interest, amount });
+                result.Add(new { loan = loan.Code, from, to = period.EndDate, interest, amount, capitalized = capital });
             }
             if (gl.Count > 0)
             {
                 var v = await engine.PostSystemVoucherAsync(ctx, new VoucherInput(VoucherTypes.LoanInterest, period.EndDate, period.EndDate,
                     $"Trích lãi vay kỳ {period.StartDate:MM/yyyy}", gl, SourceSystem: LoanSource, SourceId: run.Id.ToString()));
                 run.VoucherId = v.Id;
+                // Phần vốn hóa phân loại ngay vào công trình (nội dung chi khác) để sổ chi tiết công trình khớp sổ cái; hủy lần trích thì chứng từ đảo theo phân loại này.
+                if (capitalized.Count > 0)
+                {
+                    var lines = await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id where e.VoucherId == v.Id && l.Side == Side.Debit select l).AsNoTracking().ToListAsync();
+                    foreach (var (loan, text, capital) in capitalized)
+                    {
+                        var line = lines.First(l => l.AccountId == loan.CapitalizationAccountId && l.Description == text && l.Amount == capital);
+                        db.ConstructionCosts.Add(new ConstructionCost { Id = Ids.New(), CompanyId = ctx.CompanyId, JournalLineId = line.Id, ProjectId = loan.ConstructionProjectId!.Value,
+                            Kind = ConstructionCostKind.Other, Amount = capital, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId });
+                    }
+                }
             }
             await audit.AppendAsync(ctx.CompanyId, ctx, "loan.accrue", "loan_interest_run", run.Id.ToString(), new { period = period.StartDate, rates, result });
             await db.SaveChangesAsync();

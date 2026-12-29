@@ -46,6 +46,7 @@ export function LoansView() {
   const [rateFor, setRateFor] = useState<LoanRow | null>(null)
   const [bookFor, setBookFor] = useState<LoanRow | null>(null)
   const [scheduleFor, setScheduleFor] = useState<LoanRow | null>(null)
+  const [termsFor, setTermsFor] = useState<LoanRow | null>(null)
   const [periodId, setPeriodId] = useState(intent?.periodId ?? '')
   const [fxRates, setFxRates] = useState<Record<string, string>>({})
   const [info, setInfo] = useState<Info>(null)
@@ -122,6 +123,7 @@ export function LoansView() {
                 <button disabled={busy} onClick={() => run(async () => setLinking({ loan: r, items: await get<Candidate[]>(`/loans/${r.id}/candidates`), picked: [] }))}>Gắn giải ngân / trả nợ</button>
                 <button disabled={busy} onClick={() => setRateFor(r)}>Đổi lãi suất</button>
                 <button disabled={busy} onClick={() => setScheduleFor(r)}>Lịch trả nợ</button>
+                <button disabled={busy} onClick={() => setTermsFor(r)}>Vay liên kết, vốn hóa</button>
                 <button disabled={busy} onClick={async () => { if (await askConfirm(`Tất toán khế ước ${r.code}?`, 'Chỉ tất toán được khi khế ước hết dư nợ gốc và đã trích lãi đến kỳ trả gốc cuối.', 'Tất toán')) act(() => post(`/loans/${r.id}/close`), `Đã tất toán ${r.code}.`) }}>Tất toán</button>
               </>}
             </td>
@@ -148,6 +150,7 @@ export function LoansView() {
 
       {bookFor && <LoanBookPanel key={bookFor.id} loan={bookFor} onClose={() => setBookFor(null)} />}
       {scheduleFor && <SchedulePanel loan={scheduleFor} onClose={() => setScheduleFor(null)} />}
+      {termsFor && <TermsPanel key={termsFor.id} loan={termsFor} accounts={accounts} onClose={msg => { setTermsFor(null); if (msg) { setInfo(msg); load() } }} />}
 
       {rateFor && <RateForm loan={rateFor} busy={busy} onCancel={() => setRateFor(null)}
         onSubmit={(effectiveFrom, rate, note) => act(async () => { await post(`/loans/${rateFor.id}/rates`, { effectiveFrom, annualRatePercent: rate, note }); setRateFor(null) },
@@ -212,12 +215,13 @@ function NewLoan({ accounts, partners, onDone }: { accounts: ReturnType<typeof u
     code: '', description: '', lenderId: '', principalAccountId: '', interestExpenseAccountId: '', accruedInterestAccountId: '',
     currency: '', contractAmount: '', startDate: today(), maturityDate: '', annualRatePercent: '', dayCount: 'Actual365', interestFrom: '',
   })
+  const [related, setRelated] = useState(false)
   const { busy, error, run } = useAction()
   const set = (k: keyof typeof f, v: string) => setF(x => ({ ...x, [k]: v }))
   const submit = () => run(async () => {
     const amount = parseMoney(f.contractAmount), rate = parseMoney(f.annualRatePercent)
     if (!amount || rate == null) throw new Error('Hạn mức và lãi suất phải là số hợp lệ.')
-    const l = await post<{ code: string }>('/loans', { ...f, contractAmount: amount, annualRatePercent: rate, currency: f.currency || null, interestFrom: f.interestFrom || null })
+    const l = await post<{ code: string }>('/loans', { ...f, contractAmount: amount, annualRatePercent: rate, currency: f.currency || null, interestFrom: f.interestFrom || null, isRelatedParty: related })
     onDone(`Đã lập khế ước ${l.code} (Nháp). ${Who()} bấm "Duyệt" để khế ước có hiệu lực.`)
   })
   return (
@@ -238,11 +242,61 @@ function NewLoan({ accounts, partners, onDone }: { accounts: ReturnType<typeof u
         <label>Lãi suất %/năm <QtyInput inputMode="decimal" value={f.annualRatePercent} onChange={e => set('annualRatePercent', e.target.value)} /></label>
         <label>Cơ sở tính ngày <select value={f.dayCount} onChange={e => set('dayCount', e.target.value)}><option value="Actual365">Thực tế / 365</option><option value="Actual360">Thực tế / 360</option></select></label>
         <label>Tính lãi từ ngày (khế ước chuyển từ hệ thống cũ) <input type="date" value={f.interestFrom} onChange={e => set('interestFrom', e.target.value)} /></label>
+        <label><input type="checkbox" checked={related} onChange={e => setRelated(e.target.checked)} /> Vay bên có quan hệ liên kết (xét trần chi phí lãi vay khi quyết toán thuế TNDN)</label>
       </div>
       <div style={{ display: 'flex', gap: 8 }}>
         <button className="primary" disabled={busy || !f.code || !f.lenderId || !f.principalAccountId || !f.maturityDate} onClick={submit}>Lưu nháp</button>
         <button onClick={() => onDone()}>Hủy</button>
       </div>
+    </section>
+  )
+}
+
+const METHOD_VI = { EqualPrincipal: 'Gốc đều, lãi theo dư nợ', Annuity: 'Niên kim (gốc + lãi bằng nhau mỗi kỳ)' } as const
+
+interface Terms { id: string; code: string; rowVersion: number; isRelatedParty: boolean; constructionProjectId: string | null; capitalizationAccountId: string | null; capitalizationPercent: string | null; capitalizeFrom: string | null; capitalizeTo: string | null; capitalized: string }
+interface Project { id: string; code: string; name: string; completedOn: string | null }
+
+/** Vay bên liên kết (xét trần lãi vay khi quyết toán TNDN) và vốn hóa lãi vay vào công trình xây dựng cơ bản dở dang. Đổi điều khoản chỉ áp dụng cho các lần trích lãi sau. */
+function TermsPanel({ loan, accounts, onClose }: { loan: LoanRow; accounts: ReturnType<typeof useCatalog>['accounts']; onClose: (msg?: string) => void }) {
+  const [t, setT] = useState<Terms | null>(null)
+  const [projects, setProjects] = useState<Project[]>([])
+  const [f, setF] = useState({ related: false, capitalize: false, projectId: '', accountId: '', percent: '100', from: '', to: '' })
+  const { busy, error, run } = useAction()
+  useEffect(() => { void run(async () => {
+    const [terms, list] = await Promise.all([get<Terms>(`/loans/${loan.id}/terms`), get<Project[]>('/books/construction/projects')])
+    setT(terms); setProjects(list)
+    setF({ related: terms.isRelatedParty, capitalize: !!terms.constructionProjectId, projectId: terms.constructionProjectId ?? '', accountId: terms.capitalizationAccountId ?? '',
+      percent: terms.capitalizationPercent ? formatMoney(terms.capitalizationPercent) : '100', from: terms.capitalizeFrom ?? '', to: terms.capitalizeTo ?? '' })
+  }) }, [run, loan.id])
+  const project = projects.find(p => p.id === f.projectId)
+  const save = () => run(async () => {
+    if (!t) return
+    const percent = parseMoney(f.percent)
+    if (f.capitalize && (!f.projectId || !f.accountId || percent == null)) throw new Error('Chọn công trình, tài khoản xây dựng cơ bản dở dang và tỷ lệ vốn hóa.')
+    await put(`/loans/${loan.id}/terms?rowVersion=${t.rowVersion}`, { isRelatedParty: f.related,
+      capitalization: f.capitalize ? { constructionProjectId: f.projectId, accountId: f.accountId, percent, from: f.from || null, to: f.to || null } : null })
+    onClose(`Đã lưu điều khoản khế ước ${loan.code}; áp dụng từ lần trích lãi tới.`)
+  })
+  return (
+    <section className="panel" aria-label="Vay liên kết, vốn hóa lãi vay">
+      <div className="toolbar"><h3>Vay liên kết, vốn hóa lãi vay: {loan.code}</h3><button onClick={() => onClose()}>Đóng</button></div>
+      <ErrorBox error={error} />
+      {t && <>
+        <label><input type="checkbox" checked={f.related} onChange={e => setF({ ...f, related: e.target.checked })} /> Vay bên có quan hệ liên kết (lãi vay xét trần trên EBITDA khi quyết toán thuế TNDN)</label>
+        <label><input type="checkbox" checked={f.capitalize} onChange={e => setF({ ...f, capitalize: e.target.checked })} /> Vốn hóa lãi vay vào công trình xây dựng cơ bản dở dang</label>
+        {f.capitalize && <div className="form-grid">
+          <label>Công trình<select value={f.projectId} onChange={e => setF({ ...f, projectId: e.target.value })}><option value="">— chọn công trình —</option>
+            {projects.map(p => <option key={p.id} value={p.id}>{p.code} — {p.name}{p.completedOn ? ` (hoàn thành ${formatDate(p.completedOn)})` : ''}</option>)}</select></label>
+          <label>TK ghi Nợ phần vốn hóa <AccountSelect accounts={accounts} value={f.accountId} onChange={v => setF({ ...f, accountId: v })} ariaLabel="TK vốn hóa" /></label>
+          <label>Tỷ lệ lãi được vốn hóa (%)<QtyInput inputMode="decimal" value={f.percent} onChange={e => setF({ ...f, percent: e.target.value })} /></label>
+          <label>Vốn hóa từ ngày (trống = từ đầu)<input type="date" value={f.from} onChange={e => setF({ ...f, from: e.target.value })} /></label>
+          <label>Đến ngày (trống = đến khi công trình hoàn thành)<input type="date" value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></label>
+        </div>}
+        {f.capitalize && <p className="muted">Mỗi lần trích lãi, phần lãi của những ngày trong khoảng trên{project?.completedOn ? ` và không sau ngày hoàn thành ${formatDate(project.completedOn)}` : ''} nhân tỷ lệ ghi Nợ tài khoản đã chọn và vào sổ chi tiết công trình (nội dung chi khác); phần còn lại ghi chi phí lãi vay. Tài khoản phải thuộc nhóm xây dựng cơ bản dở dang.</p>}
+        <p className="muted">Lãi đã vốn hóa của các lần trích còn hiệu lực: {formatMoney(t.capitalized)}.</p>
+        <div className="toolbar"><button className="primary" disabled={busy} onClick={save}>Lưu</button></div>
+      </>}
     </section>
   )
 }
@@ -256,7 +310,7 @@ function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }
   const [draft, setDraft] = useState<ScheduleRow[] | null>(null)
   const [basis, setBasis] = useState('')        // thông số đã dùng để sinh bản xem trước
   const [edited, setEdited] = useState(false)   // bản xem trước đã được sửa tay
-  const [gen, setGen] = useState({ installments: '12', firstDue: today(), rate: '' })
+  const [gen, setGen] = useState({ installments: '12', firstDue: today(), rate: '', method: 'EqualPrincipal', grace: '0', months: '1', interestMonths: '' })
   const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
   const load = useCallback(() => run(async () => setRows(await get<ScheduleRow[]>(`/loans/${loan.id}/schedule?asOf=${today()}`))), [run, loan.id])
@@ -273,14 +327,22 @@ function SchedulePanel({ loan, onClose }: { loan: LoanRow; onClose: () => void }
       <ErrorBox error={error} />
       {!error && <DoneMsg done={info} />}
       <div className="form-row">
-        <label>Số kỳ (trả gốc đều theo tháng)<input inputMode="numeric" value={gen.installments} onChange={e => setGen({ ...gen, installments: e.target.value })} /></label>
+        <label>Cách trả<select value={gen.method} onChange={e => setGen({ ...gen, method: e.target.value, interestMonths: e.target.value === 'Annuity' ? '' : gen.interestMonths })}>
+          {Object.entries(METHOD_VI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <label>Số kỳ trả gốc<input inputMode="numeric" value={gen.installments} onChange={e => setGen({ ...gen, installments: e.target.value })} /></label>
+        <label>Mỗi kỳ (tháng)<input inputMode="numeric" value={gen.months} onChange={e => setGen({ ...gen, months: e.target.value })} /></label>
+        <label>Số kỳ ân hạn (chỉ trả lãi)<input inputMode="numeric" value={gen.grace} onChange={e => setGen({ ...gen, grace: e.target.value })} /></label>
+        {gen.method === 'EqualPrincipal' && <label>Kỳ trả lãi (tháng, trống = cùng kỳ gốc)<input inputMode="numeric" value={gen.interestMonths} onChange={e => setGen({ ...gen, interestMonths: e.target.value })} /></label>}
         <label>Ngày trả đầu tiên<input type="date" value={gen.firstDue} onChange={e => setGen({ ...gen, firstDue: e.target.value })} /></label>
         <label>Lãi suất %/năm (trống = theo khế ước)<QtyInput inputMode="decimal" value={gen.rate} onChange={e => setGen({ ...gen, rate: e.target.value })} /></label>
         <button disabled={busy} onClick={() => run(async () => {
           if (draft && edited && !await askConfirm('Sinh lại lịch trả nợ?', 'Lịch đang xem đã sửa tay. Sinh lại sẽ bỏ các số đã sửa.', 'Sinh lại', true)) return
           const rate = gen.rate.trim() ? parseRate(gen.rate) : null
           if (gen.rate.trim() && rate == null) throw new Error('Lãi suất không hợp lệ.')
-          const items = await post<{ dueDate: string; principalDue: string; interestDue: string }[]>(`/loans/${loan.id}/schedule/preview`, { installments: optionalDays(gen.installments, 'Số kỳ') ?? 0, firstDue: gen.firstDue, annualRatePercent: rate })
+          const items = await post<{ dueDate: string; principalDue: string; interestDue: string }[]>(`/loans/${loan.id}/schedule/preview`, {
+            installments: optionalDays(gen.installments, 'Số kỳ') ?? 0, firstDue: gen.firstDue, annualRatePercent: rate, method: gen.method,
+            gracePeriods: optionalDays(gen.grace, 'Số kỳ ân hạn') ?? 0, periodMonths: optionalDays(gen.months, 'Số tháng mỗi kỳ') ?? 1, interestMonths: optionalDays(gen.interestMonths, 'Kỳ trả lãi'),
+          })
           setDraft(items.map(x => ({ ...x, principalDue: formatMoney(x.principalDue), interestDue: formatMoney(x.interestDue) }))); setBasis(JSON.stringify(gen)); setEdited(false)
         })}>Sinh lịch xem trước</button>
       </div>

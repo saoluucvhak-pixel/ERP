@@ -7,7 +7,9 @@ public sealed record LoanRateRequest(DateOnly EffectiveFrom, decimal AnnualRateP
 public sealed record LoanLinkRequest(List<Guid> JournalLineIds);
 public sealed record LoanAccrueRequest(Guid PeriodId, List<FxRate>? Rates);
 
-public sealed record SchedulePreviewRequest(int Installments, DateOnly FirstDue, decimal? AnnualRatePercent);
+public sealed record SchedulePreviewRequest(int Installments, DateOnly FirstDue, decimal? AnnualRatePercent, Hak.Domain.Loans.RepaymentMethod Method = Hak.Domain.Loans.RepaymentMethod.EqualPrincipal,
+    int GracePeriods = 0, int PeriodMonths = 1, int? InterestMonths = null);
+public sealed record LoanTermsRequest(bool IsRelatedParty, CapitalizationInput? Capitalization);
 
 public static class LoanEndpoints
 {
@@ -23,7 +25,10 @@ public static class LoanEndpoints
         api.MapPost("/{id:guid}/rates", async (HttpContext http, Guid id, LoanRateRequest r, LoanService s) =>
             Results.Ok(await s.AddRateAsync(await http.SessionAsync(), id, r.EffectiveFrom, r.AnnualRatePercent, r.Note)));
         api.MapPost("/{id:guid}/schedule/preview", async (HttpContext http, Guid id, SchedulePreviewRequest r, Hak.Application.Loans.LoanScheduleService s) =>
-            Results.Ok(await s.PreviewEqualPrincipalAsync(await http.SessionAsync(), id, r.Installments, r.FirstDue, r.AnnualRatePercent)));
+            Results.Ok(await s.PreviewAsync(await http.SessionAsync(), id, new Hak.Domain.Loans.ScheduleOptions(r.Method, r.Installments, r.FirstDue, r.AnnualRatePercent, r.GracePeriods, r.PeriodMonths, r.InterestMonths))));
+        api.MapGet("/{id:guid}/terms", async (HttpContext http, Guid id, LoanService s) => Results.Ok(await s.TermsAsync(await http.SessionAsync(), id)));
+        api.MapPut("/{id:guid}/terms", async (HttpContext http, Guid id, long rowVersion, LoanTermsRequest r, LoanService s) =>
+        { await s.SetTermsAsync(await http.SessionAsync(), id, r.IsRelatedParty, r.Capitalization, rowVersion); return Results.Ok(await s.TermsAsync(await http.SessionAsync(), id)); });
         api.MapGet("/{id:guid}/schedule", async (HttpContext http, Guid id, DateOnly asOf, Hak.Application.Loans.LoanScheduleService s) => Results.Ok(await s.ListAsync(await http.SessionAsync(), id, asOf)));
         api.MapPut("/{id:guid}/schedule", async (HttpContext http, Guid id, List<Hak.Domain.Loans.ScheduleDraftItem> items, Hak.Application.Loans.LoanScheduleService s) =>
             Results.Ok(await s.SaveAsync(await http.SessionAsync(), id, items)));

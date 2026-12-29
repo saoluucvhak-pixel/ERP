@@ -47,6 +47,12 @@ public sealed class Item
     public decimal? DefaultVatRate { get; set; }
     public decimal? MinStock { get; set; }
     public decimal? ReorderQty { get; set; }
+    /// <summary>Theo dõi lô: mỗi dòng nhập, xuất, chuyển kho ghi mã lô, ngày sản xuất, hạn dùng; tồn từng lô không âm. Chỉ đổi được khi vật tư chưa có nghiệp vụ kho.</summary>
+    public bool TracksLot { get; set; }
+    /// <summary>Theo dõi số sê-ri: mỗi đơn vị một số duy nhất, lưu lịch sử nhập, xuất, chuyển, trả lại. Chỉ đổi được khi vật tư chưa có nghiệp vụ kho.</summary>
+    public bool TracksSerial { get; set; }
+    /// <summary>Cách tính giá riêng của vật tư, thay cho phương pháp của kho. Chỉ nhận <see cref="CostingMethod.SpecificIdentification"/> cho vật tư theo dõi lô hoặc số sê-ri; null là theo kho.</summary>
+    public CostingMethod? CostingMethod { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
@@ -61,6 +67,8 @@ public enum CostingMethod
     MovingAverage = 2,
     /// <summary>Bình quân gia quyền cuối tháng: issues are valued by a month-end costing run.</summary>
     MonthlyAverage = 3,
+    /// <summary>Thực tế đích danh: xuất theo giá của đúng lô, số sê-ri đã chọn. Khai trên vật tư theo dõi lô hoặc số sê-ri, không khai cho kho.</summary>
+    SpecificIdentification = 4,
 }
 
 /// <summary>Dated costing method of a warehouse. Changes take effect only from the start of a fiscal year.</summary>
@@ -128,6 +136,8 @@ public sealed class StockDocumentLine
     /// <summary>Hàng bán trả lại: dòng hóa đơn bán gốc mà phiếu nhập này nhận lại (để đối chiếu phạm vi đã duyệt trả hàng).</summary>
     public Guid? SourceInvoiceId { get; set; }
     public int? SourceInvoiceLineNo { get; set; }
+    /// <summary>Lô hoặc số sê-ri của dòng (JSON mảng <see cref="LotPick"/>), khi vật tư theo dõi lô, số sê-ri. Phiếu xuất, chuyển kho để trống thì lúc ghi sổ tự chọn theo hạn dùng gần nhất.</summary>
+    public string? LotsJson { get; set; }
 }
 
 /// <summary>Immutable quantity ledger row. Quantity is signed: + in, − out. Value lives in <see cref="StockValuation"/>.</summary>

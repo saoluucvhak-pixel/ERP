@@ -112,7 +112,7 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                         throw Immutable("Kết quả đối chiếu đã hủy, không sửa tiếp.");
                     break;
 
-                case Domain.Inventory.StockMovement or Domain.Inventory.StockValueAdjustment when entry.State is EntityState.Modified or EntityState.Deleted:
+                case Domain.Inventory.StockMovement or Domain.Inventory.StockValueAdjustment or Domain.Inventory.StockLot or Domain.Inventory.StockLotEntry when entry.State is EntityState.Modified or EntityState.Deleted:
                 case Domain.Inventory.StockValuation when entry.State == EntityState.Deleted:
                 case Domain.Inventory.CostingRun when entry.State == EntityState.Deleted:
                     throw Immutable("Sổ kho (số lượng, giá trị, lần tính giá) không được sửa hoặc xóa.");
@@ -366,7 +366,9 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                 case Domain.Loans.LoanContract loan when entry.State == EntityState.Modified
                                                          && (Domain.Loans.LoanStatus)entry.OriginalValues[nameof(Domain.Loans.LoanContract.Status)]! != Domain.Loans.LoanStatus.Draft:
                     if (entry.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue)
-                            && p.Metadata.Name is not (nameof(Domain.Loans.LoanContract.Status) or nameof(Domain.Loans.LoanContract.RowVersion))))
+                            && p.Metadata.Name is not (nameof(Domain.Loans.LoanContract.Status) or nameof(Domain.Loans.LoanContract.RowVersion)
+                                or nameof(Domain.Loans.LoanContract.IsRelatedParty) or nameof(Domain.Loans.LoanContract.ConstructionProjectId) or nameof(Domain.Loans.LoanContract.CapitalizationAccountId)
+                                or nameof(Domain.Loans.LoanContract.CapitalizationPercent) or nameof(Domain.Loans.LoanContract.CapitalizeFrom) or nameof(Domain.Loans.LoanContract.CapitalizeTo))))
                         throw Immutable($"Khế ước {loan.Code} đã hiệu lực, không được sửa; lãi suất mới thêm bằng dòng lãi suất có ngày hiệu lực.");
                     break;
 

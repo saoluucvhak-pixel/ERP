@@ -92,6 +92,8 @@ public static class AccountRoles
         new("RESOURCE_TAX_PAYABLE", "Thuế và khoản thu hộ", "Thuế tài nguyên phải nộp", Optional: true),
         new("VAT_NON_DEDUCTIBLE_EXPENSE", "Thuế và khoản thu hộ", "Chi phí hoặc giá vốn nhận phần thuế GTGT đầu vào không được khấu trừ sau khi phân bổ", Optional: true),
         new("TAX_PENALTY_EXPENSE", "Thuế và khoản thu hộ", "Chi phí tiền phạt vi phạm hành chính, chậm nộp thuế (gồm tài khoản con): dùng để gợi ý khoản không được trừ khi tính thuế TNDN", Optional: true),
+        new("CIT_INTEREST_EXPENSE", "Thuế và khoản thu hộ", "Chi phí lãi vay (gồm tài khoản con) dùng cho bảng trần chi phí lãi vay thuế TNDN; không khai thì lấy lãi đã trích ở phân hệ Vay (phần không vốn hóa)", Optional: true),
+        new("CIT_INTEREST_INCOME", "Thuế và khoản thu hộ", "Doanh thu lãi tiền gửi, lãi cho vay (gồm tài khoản con), trừ khi tính chi phí lãi vay thuần cho trần lãi vay thuế TNDN", Optional: true),
         new("FCT_VAT_PAYABLE", "Thuế và khoản thu hộ", "Thuế GTGT nhà thầu nước ngoài phải nộp", Optional: true),
         new("FCT_CIT_PAYABLE", "Thuế và khoản thu hộ", "Thuế TNDN nhà thầu nước ngoài phải nộp", Optional: true),
         new("PAYROLL_OTHER_DEDUCTION", "Lương", "Các khoản khấu trừ khác từ lương (tài khoản theo dõi đối tượng như tạm ứng thì ghi riêng từng người)"),
