@@ -4,7 +4,7 @@ import type { Voucher } from './api.ts'
 import type { PrintData } from './printdata.ts'
 import { localDay, shareOf } from './money.ts'
 import { STANDARD } from './printlayout.ts'
-import { advanceRequestForm, advanceSettleForm, assetCountForm, cashCountForm, contributionForm, departmentLine, depreciationForm, disposalForm, excelForm, expenseListForm, handoverForm, inspectionForm, materialForm, paymentRequestForm, payrollAllocationForm, payrollForm, receiptForm, repairForm, stockCountForm, stockForm, voucherForm, voucherHead, type AdvancePrint, type FormLine, type PayrollPrint, type PayrollTotalsPrint, type StockCountPrint } from './voucherform.ts'
+import { advanceRequestForm, advanceSettleForm, assetCountForm, cashCountForm, contributionForm, departmentLine, depreciationForm, disposalForm, excelForm, expenseListForm, handoverForm, inspectionForm, materialForm, paymentRequestForm, payrollAllocationForm, purchaseRequestForm, payrollForm, receiptForm, repairForm, stockCountForm, stockForm, voucherForm, voucherHead, type AdvancePrint, type FormLine, type PayrollPrint, type PayrollTotalsPrint, type StockCountPrint } from './voucherform.ts'
 
 const data = (o: Partial<PrintData> = {}): PrintData => ({ type: 'voucher', id: 'v', factsFrozen: true, legacy: false, capturedAt: null, functionalCurrency: 'VND', functionalCurrencyName: 'Đồng', money: null, attachedCount: 2, stockLines: null, valuesHidden: false, layout: STANDARD, layoutName: '', logo: null, personal: false,
   regime: 'TT99', debitAccounts: [], creditAccounts: [], facts: { company: { name: 'Công ty', taxCode: null, address: null }, partners: { p: { code: 'KH01', name: 'Khách A', taxCode: '01', address: 'Đà Nẵng' } }, payer: null, warehouses: { w: { code: 'K1', name: 'Kho gỗ' } },
@@ -168,4 +168,15 @@ test('07-LĐTL, 08-LĐTL: số trích nộp khớp cột Có 338 của bảng ph
   assert.deepEqual(paid.tables[0].rows[0].slice(2), [null, '320', '215', '105', '20', null, null])
   assert.equal(split.tables[0].rows.length, 3); assert.equal(split.tables[0].rows[2][1], 'TK 334 - x'); assert.deepEqual([2, 9, 11].map(i => split.tables[0].totals![0][i]), ['1000', '340', '1340'])
   assert.match(payrollAllocationForm({ ...p, voucherStatus: 'Draft' }, data()).stamp!, /CHƯA GHI SỔ/)
+})
+
+test('phiếu đề nghị mua hàng (mẫu nội bộ): thành tiền dự kiến = SL × giá, dòng không giá để trống, dấu theo trạng thái', () => {
+  const line = { lineNo: 1, itemCode: 'GO', itemName: 'Gỗ keo', unit: 'tấn', quantity: '2.5', estimatedPrice: '1000001', suggestedPartnerName: 'NCC A', note: null }
+  const r = { number: 'DNMH001', requestDate: '2026-03-01', neededDate: '2026-03-20', department: 'Phân xưởng', reason: 'Bổ sung', status: 'Approved', createdByName: 'Lan', approvedByName: 'Hà', lines: [line, { ...line, lineNo: 2, estimatedPrice: null, suggestedPartnerName: null }] }
+  const f = purchaseRequestForm(r, data())
+  assert.equal(f.no, null); assert.equal(f.stamp, undefined); assert.ok(wide(f)); assert.equal(letters(f), 'A B C D 1 2 3 E F')
+  assert.deepEqual(f.tables[0].rows.map(x => x[6]), ['2500003', null]); assert.equal(f.tables[0].totals![0][6], '2500003')
+  assert.deepEqual(titles(f), ['Người đề nghị', 'Trưởng bộ phận', 'Người duyệt'])
+  assert.ok(text(f.lines).includes('Cần trước ngày: 20/03/2026'))
+  assert.equal(purchaseRequestForm({ ...r, status: 'Submitted' }, data()).stamp, 'CHỜ DUYỆT')
 })

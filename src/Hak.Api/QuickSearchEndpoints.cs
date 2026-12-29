@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Api;
 
 /// <summary>
-/// Tìm nhanh dữ liệu nghiệp vụ cho hộp Ctrl+K (đợt 4 tìm kiếm, 28/12/2026): chứng từ, hóa đơn, đối tượng, vật tư, tài khoản của công ty đang mở,
+/// Tìm nhanh dữ liệu nghiệp vụ cho hộp Ctrl+K (đợt 4 tìm kiếm, 28/12/2026): chứng từ, hóa đơn, đối tượng, vật tư, tài khoản, đề nghị mua hàng (29/12/2026) của công ty đang mở,
 /// mỗi loại chỉ khi người dùng có quyền xem danh sách đó (cùng quyền với các danh sách tương ứng). Không tìm bảng lương, thuế TNCN từng người (chị chốt 28/12/2026).
 /// Cùng cách hiểu ô tìm với các danh sách (<see cref="ListSearch"/>); mỗi loại trả tối đa <see cref="Take"/> dòng và tổng số dòng khớp.
 /// </summary>
@@ -33,7 +33,7 @@ public static class QuickSearchEndpoints
             var stock = viewer || has(Permissions.StockDocument);
             var company = ctx.CompanyId;
 
-            Group? vouchers = null, invoices = null, partners = null, items = null, accounts = null;
+            Group? vouchers = null, invoices = null, partners = null, items = null, accounts = null, requests = null;
             if (viewer)
             {
                 var ordered = db.Vouchers.AsNoTracking().Where(v => v.CompanyId == company).OrderByDescending(v => v.PostingDate).ThenByDescending(v => v.Number).ThenByDescending(v => v.Id);
@@ -67,7 +67,18 @@ public static class QuickSearchEndpoints
                     .Where(a => digits ? a.Code.StartsWith(text, StringComparison.Ordinal) : find.Matches("", [a.Code, a.Name])).OrderBy(a => a.Code, StringComparer.Ordinal).ToList();
                 accounts = new Group(acs.Take(Take).Select(a => new Hit(a.Id, a.Code, a.Name, a.IsActive ? null : "Ngừng dùng")).ToList(), acs.Count);
             }
-            return Results.Ok(new { query = text, vouchers, invoices, partners, items, accounts });
+            if (has(Permissions.ReportView))
+            {
+                // Đề nghị mua hàng: cùng quyền với danh sách ở màn Mua hàng → Thanh toán; tìm theo số, lý do, bộ phận và mã, tên vật tư trên dòng.
+                var reqs = await db.PurchaseRequests.AsNoTracking().Where(r => r.CompanyId == company).OrderByDescending(r => r.RequestDate).ThenByDescending(r => r.Number)
+                    .Select(r => new { r.Id, r.Number, r.Reason, r.Department, r.RequestDate, r.Status }).ToListAsync();
+                var reqIds = reqs.Select(r => r.Id).ToList();
+                var goods = (await (from l in db.PurchaseRequestLines join i in db.Items on l.ItemId equals i.Id where reqIds.Contains(l.RequestId) select new { l.RequestId, i.Code, i.Name }).ToListAsync())
+                    .ToLookup(x => x.RequestId, x => $"{x.Code} {x.Name}");
+                var hit = reqs.Where(r => find.Matches(r.Number, [r.Number, r.Reason, r.Department, string.Join(" ", goods[r.Id])])).ToList();
+                requests = new Group(hit.Take(Take).Select(r => new Hit(r.Id, r.Number, r.Reason, r.RequestDate.ToString("dd/MM/yyyy"), r.Status.ToString())).ToList(), hit.Count);
+            }
+            return Results.Ok(new { query = text, vouchers, invoices, partners, items, accounts, requests });
         });
     }
 
