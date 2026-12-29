@@ -6427,6 +6427,22 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("activated_by");
 
+                    b.Property<Guid?>("CapitalizationAccountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("capitalization_account_id");
+
+                    b.Property<long?>("CapitalizationPercent")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("capitalization_percent");
+
+                    b.Property<DateOnly?>("CapitalizeFrom")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("capitalize_from");
+
+                    b.Property<DateOnly?>("CapitalizeTo")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("capitalize_to");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -6436,6 +6452,10 @@ namespace Hak.Data.Migrations
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("TEXT")
                         .HasColumnName("company_id");
+
+                    b.Property<Guid?>("ConstructionProjectId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("construction_project_id");
 
                     b.Property<long>("ContractAmount")
                         .HasColumnType("INTEGER")
@@ -6471,6 +6491,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("interest_from");
 
+                    b.Property<bool>("IsRelatedParty")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("is_related_party");
+
                     b.Property<Guid>("LenderId")
                         .HasColumnType("TEXT")
                         .HasColumnName("lender_id");
@@ -6502,6 +6526,9 @@ namespace Hak.Data.Migrations
                     b.HasIndex("AccruedInterestAccountId")
                         .HasDatabaseName("ix_loan_contracts_accrued_interest_account_id");
 
+                    b.HasIndex("ConstructionProjectId")
+                        .HasDatabaseName("ix_loan_contracts_construction_project_id");
+
                     b.HasIndex("InterestExpenseAccountId")
                         .HasDatabaseName("ix_loan_contracts_interest_expense_account_id");
 
@@ -6531,6 +6558,10 @@ namespace Hak.Data.Migrations
                     b.Property<long>("Amount")
                         .HasColumnType("INTEGER")
                         .HasColumnName("amount");
+
+                    b.Property<long>("CapitalizedAmount")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("capitalized_amount");
 
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("TEXT")
@@ -11982,6 +12013,70 @@ namespace Hak.Data.Migrations
                         .HasDatabaseName("ix_e_invoice_status_changes_e_invoice_id_at");
 
                     b.ToTable("e_invoice_status_changes");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Tax.InterestCapRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<long>("CapPercent")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("cap_percent");
+
+                    b.Property<int>("CarryForwardYears")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("carry_forward_years");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("effective_from");
+
+                    b.Property<string>("LegalBasis")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("legal_basis");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("void_reason");
+
+                    b.Property<DateTime?>("VoidedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("voided_at");
+
+                    b.Property<Guid?>("VoidedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("voided_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_interest_cap_rules");
+
+                    b.HasIndex("CompanyId", "EffectiveFrom")
+                        .IsUnique()
+                        .HasDatabaseName("ix_interest_cap_rules_company_id_effective_from")
+                        .HasFilter("voided_at IS NULL");
+
+                    b.ToTable("interest_cap_rules", t =>
+                        {
+                            t.HasCheckConstraint("ck_interest_cap_rules_values", "cap_percent > 0 AND carry_forward_years >= 0 AND carry_forward_years <= 20");
+                        });
                 });
 
             modelBuilder.Entity("Hak.Domain.Tax.PitDependant", b =>
@@ -18237,6 +18332,16 @@ namespace Hak.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_e_invoice_status_changes_e_invoice_records_e_invoice_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Tax.InterestCapRule", b =>
+                {
+                    b.HasOne("Hak.Domain.Organization.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_interest_cap_rules_companies_company_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Tax.PitDependant", b =>

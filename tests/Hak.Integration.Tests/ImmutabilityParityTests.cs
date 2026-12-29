@@ -93,6 +93,8 @@ public partial class ImmutabilityParityTests
     [InlineData("depreciation_entries")]
     [InlineData("vouchers")]
     [InlineData("loan_contracts")]
+    [InlineData("loan_interest_entries")]
+    [InlineData("interest_cap_rules")]
     [InlineData("stock_valuations")]
     [InlineData("settlement_allocations")]
     [InlineData("tax_dossiers")]
