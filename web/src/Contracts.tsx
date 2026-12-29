@@ -1,5 +1,6 @@
 import { choices } from './active'
 import { AcceptancePlanPanel } from './ContractServicePlan'
+import { ContractProfit } from './ContractProfit'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, put } from './api'
 import { askForm, askText } from './ask'
@@ -33,7 +34,7 @@ type CStatus = 'Draft' | 'PendingApproval' | 'Active' | 'Completed' | 'Cancelled
 interface Row { id: string; code: string; name: string; kind: Kind; category: 'Quantity' | 'Value' | 'Standard'; partnerId: string; partnerCode: string; partnerName: string; currency: string; effectiveDate: string; expirationDate: string; totalAmount: string; orderedAmount: string; percentDone: string | null; status: CStatus; expired: boolean; daysToExpire: number; version: number }
 interface LineV { id: string; lineNo: number; itemId: string; itemCode: string; itemName: string; unit: string; committedQty: string; unitPrice: string; discountRate: string; taxRate: string; netPrice: string; committedAmount: string; orderedQty: string; orderedAmount: string; remainingQty: string; percentDone: string | null; notes: string | null }
 interface MsV { id: string; name: string; percentage: string | null; dueAmount: string; dueDate: string; paidAmount: string; paymentStatus: 'PENDING' | 'PARTIAL' | 'PAID' | 'OVERDUE'; lastPaidDate: string | null; payments?: PayV[] | null }
-interface PayV { id: string; amount: string; paidDate: string; note: string | null; legacy: boolean; recordedAt: string; recordedBy: string; cancelledAt?: string | null; cancelledBy?: string | null; cancelReason?: string | null }
+interface PayV { id: string; amount: string; paidDate: string; note: string | null; legacy: boolean; recordedAt: string; recordedBy: string; cancelledAt?: string | null; cancelledBy?: string | null; cancelReason?: string | null; voucherId?: string | null; voucherNumber?: string | null; voucherReversed?: boolean }
 const PAGE = 200
 interface ContractPage { items: Row[]; total: number; hasMore: boolean }
 interface View { header: Row; paymentTerms: string | null; signedDate: string | null; exchangeRate: string; taxAmount: string; statusReason: string | null; lines: LineV[]; milestones: MsV[]
@@ -218,12 +219,16 @@ export function ContractsView() {
         <div className="scroll"><table className="grid"><thead><tr><th>Mốc</th><th>Hạn</th><th className="num">Phải thanh toán</th><th className="num">Đã thanh toán</th><th>Trả gần nhất</th><th>Tình trạng</th><th /></tr></thead>
           <tbody>{view.milestones.map(m => <Fragment key={m.id}><tr><td>{m.name}</td><td>{formatDate(m.dueDate)}</td><td className="num">{formatMoney(m.dueAmount)}</td><td className="num">{formatMoney(m.paidAmount)}</td><td>{m.lastPaidDate ? formatDate(m.lastPaidDate) : ''}</td><td>{PAY_VI[m.paymentStatus]}</td>
             <td>{['Active', 'Completed'].includes(h.status) && m.paymentStatus !== 'PAID' && <button disabled={busy} onClick={async () => {
-              const r = await askForm({ title: `Ghi nhận thanh toán: ${m.name}`, ok: 'Ghi nhận', note: 'Mỗi lần lưu riêng. Ngày trả gần nhất là ngày lớn nhất trong các lần, nên nhập bù lần cũ không làm lùi ngày.',
-                fields: [{ key: 'amount', label: 'Số tiền đã thanh toán đợt này', type: 'money', check: v => { const a = parseMoney(v); return a && a !== '0' ? null : 'Nhập số tiền lớn hơn 0.' } },
-                  { key: 'date', label: 'Ngày thanh toán', type: 'date', initial: today() }, { key: 'note', label: 'Ghi chú (số phiếu thu, chi)', optional: true }] })
-              const amt = r ? parseMoney(r.amount) : null
-              if (r && amt) act('Đã ghi nhận thanh toán.', () => post(`/contracts/${h.id}/milestones/${m.id}/pay`, { amount: amt, date: r.date, note: r.note.trim() || null })) }}>Ghi nhận thanh toán</button>}</td></tr>
-            {(m.payments ?? []).map(p => <tr key={p.id} className={p.cancelledAt ? 'muted' : ''}><td style={{ paddingLeft: 24 }}>{p.legacy ? 'Số cộng dồn trước đây' : 'Lần thanh toán'}{p.note ? `: ${p.note}` : ''}</td><td>{formatDate(p.paidDate)}</td><td /><td className="num">{p.cancelledAt ? <s>{formatMoney(p.amount)}</s> : formatMoney(p.amount)}</td>
+              const r = await askForm({ title: `Ghi nhận thanh toán: ${m.name}`, ok: 'Ghi nhận', note: 'Nhập số chứng từ thu, chi đã ghi sổ: số tiền và ngày lấy từ chứng từ, lần này là đã xác minh. Để trống số chứng từ thì nhập tay số tiền và ngày, lần này là chưa xác minh.',
+                fields: [{ key: 'voucher', label: 'Số chứng từ thu, chi đã ghi sổ', optional: true },
+                  { key: 'amount', label: 'Số tiền đợt này (để trống thì lấy phần còn lại của chứng từ)', type: 'money', optional: true, check: v => { if (!v.trim()) return null; const a = parseMoney(v); return a && a !== '0' ? null : 'Nhập số tiền lớn hơn 0.' } },
+                  { key: 'date', label: 'Ngày thanh toán (khi nhập tay)', type: 'date', initial: today() }, { key: 'note', label: 'Ghi chú (khi nhập tay)', optional: true }] })
+              if (!r) return
+              const amt = r.amount.trim() ? parseMoney(r.amount) : null
+              if (r.voucher.trim()) act('Đã ghi nhận thanh toán từ chứng từ.', () => post(`/contracts/${h.id}/milestones/${m.id}/pay-from-voucher`, { voucherNumber: r.voucher.trim(), amount: amt }))
+              else if (amt) act('Đã ghi nhận thanh toán (chưa xác minh).', () => post(`/contracts/${h.id}/milestones/${m.id}/pay`, { amount: amt, date: r.date, note: r.note.trim() || null }))
+              else setError('Nhập số chứng từ, hoặc nhập số tiền khi ghi tay.') }}>Ghi nhận thanh toán</button>}</td></tr>
+            {(m.payments ?? []).map(p => <tr key={p.id} className={p.cancelledAt ? 'muted' : ''}><td style={{ paddingLeft: 24 }}>{p.legacy ? 'Số cộng dồn trước đây' : 'Lần thanh toán'}{p.voucherNumber ? `: chứng từ ${p.voucherNumber}` : p.note ? `: ${p.note}` : ''}{p.voucherReversed ? ' (chứng từ đã đảo, không tính)' : p.voucherId ? '' : ' (chưa xác minh)'}</td><td>{formatDate(p.paidDate)}</td><td /><td className="num">{p.cancelledAt ? <s>{formatMoney(p.amount)}</s> : formatMoney(p.amount)}</td>
               <td colSpan={2} style={{ whiteSpace: 'normal' }}>{p.recordedBy}{p.cancelledAt && <div>Đã hủy{p.cancelledBy ? ` bởi ${p.cancelledBy}` : ''}: {p.cancelReason}</div>}</td>
               <td>{!p.cancelledAt && ['Active', 'Completed'].includes(h.status) && <button disabled={busy} aria-label={`Hủy lần thanh toán ${formatDate(p.paidDate)} ${formatMoney(p.amount)}`} onClick={async () => {
                 const why = await askText('Lý do hủy lần thanh toán này', '', { note: `Hủy ${formatMoney(p.amount)} ngày ${formatDate(p.paidDate)}. Lần này vẫn được giữ lại để xem, không còn tính vào số đã thanh toán; không đụng bút toán.` })
@@ -247,6 +252,7 @@ export function ContractsView() {
         <div className="scroll"><table className="grid"><thead><tr><th>Hợp đồng</th><th>Vật tư</th><th className="num">Giá cam kết (sau CK)</th><th className="num">SL đã đặt</th><th className="num">Giá bình quân thực tế</th><th className="num">Thấp nhất</th><th className="num">Cao nhất</th><th className="num">Chênh lệch %</th></tr></thead>
           <tbody>{variance.map((v, i) => <tr key={i}><td>{v.contractCode}</td><td>{v.itemCode} – {v.itemName}</td><td className="num">{formatMoney(v.contractPrice)}</td><td className="num">{formatMoney(v.orderedQty)}</td><td className="num">{formatMoney(v.averagePrice)}</td><td className="num">{formatMoney(v.minPrice)}</td><td className="num">{formatMoney(v.maxPrice)}</td><td className="num">{formatMoney(v.variancePercent)}</td></tr>)}
             {variance.length === 0 && <tr><td colSpan={8} className="muted">Chưa có đơn kế thừa để so giá.</td></tr>}</tbody></table></div>
+        {kind === 'Sales' && <ContractProfit />}
       </section>
     </>
   )

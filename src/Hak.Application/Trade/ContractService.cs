@@ -29,8 +29,13 @@ public sealed record ContractLineView(Guid Id, int LineNo, Guid ItemId, string I
 public sealed record ContractMilestoneView(Guid Id, string Name, decimal? Percentage, decimal DueAmount, DateOnly DueDate, decimal PaidAmount, string PaymentStatus, DateOnly? LastPaidDate,
     IReadOnlyList<MilestonePaymentView>? Payments = null);
 /// <summary>Một lần thu / chi của mốc. Legacy: số cộng dồn từ trước khi lưu từng lần.</summary>
+/// <param name="VoucherNumber">Chứng từ thu, chi đã gắn; trống là số nhập tay chưa xác minh.</param>
+/// <param name="VoucherReversed">Chứng từ đã gắn bị đảo: lần này không còn tính vào số đã thanh toán.</param>
 public sealed record MilestonePaymentView(Guid Id, decimal Amount, DateOnly PaidDate, string? Note, bool Legacy, DateTime RecordedAt, string RecordedBy,
-    DateTime? CancelledAt = null, string? CancelledBy = null, string? CancelReason = null);
+    DateTime? CancelledAt = null, string? CancelledBy = null, string? CancelReason = null, Guid? VoucherId = null, string? VoucherNumber = null, bool VoucherReversed = false)
+{
+    public bool Verified => VoucherId is not null && !VoucherReversed;
+}
 public sealed record ContractAmendmentView(Guid Id, string Code, DateOnly AmendmentDate, string Summary, decimal ValueChange, DateOnly? NewExpirationDate);
 public sealed record ContractDocumentView(Guid Id, string FileName, string FilePath, string? FileType, DateTime UploadedAt);
 public sealed record ContractOrderView(Guid OrderId, string Number, DateOnly OrderDate, OrderStatus Status, decimal Amount);
@@ -184,19 +189,77 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
             var c = await LoadAsync(ctx, contractId);
             if (c.Status is not (ContractStatus.Active or ContractStatus.Completed)) throw new DomainException(ErrorCodes.InvalidStateTransition, "Hợp đồng chưa hiệu lực.");
             var m = c.Milestones.FirstOrDefault(x => x.Id == milestoneId) ?? throw new DomainException(ErrorCodes.NotFound, "Mốc thanh toán không tồn tại.");
-            if (m.PaidAmount + amount > m.DueAmount) throw new DomainException(ErrorCodes.ValidationFailed, "Tổng đã thanh toán vượt số phải thanh toán của mốc.");
             var payments = await db.ContractMilestonePayments.Where(p => p.MilestoneId == m.Id && p.CancelledAt == null).ToListAsync();
             if (payments.Count == 0 && await db.ContractMilestonePayments.AnyAsync(p => p.MilestoneId == m.Id)) m.PaidAmount = 0;   // mọi lần đã hủy: không dựng lại số cũ
             if (payments.Count == 0 && m.PaidAmount > 0)
                 payments.Add(Payment(ctx, m, m.PaidAmount, m.LastPaidDate ?? date, "Số đã ghi nhận trước khi lưu từng lần", legacy: true));
+            var reversed = await ReversedAsync(payments.Where(p => p.VoucherId != null).Select(p => p.VoucherId!.Value).ToList());
+            if (payments.Where(p => p.VoucherId is not { } vid || !reversed.Contains(vid)).Sum(p => p.Amount) + amount > m.DueAmount)
+                throw new DomainException(ErrorCodes.ValidationFailed, "Tổng đã thanh toán vượt số phải thanh toán của mốc.");
             payments.Add(Payment(ctx, m, amount, date, string.IsNullOrWhiteSpace(note) ? null : note.Trim()[..Math.Min(note.Trim().Length, 500)], legacy: false));
             foreach (var p in payments.Where(p => db.Entry(p).State == EntityState.Detached)) db.ContractMilestonePayments.Add(p);
-            Recompute(m, payments); c.RowVersion++;
+            Recompute(m, payments.Where(p => p.VoucherId is not { } vid || !reversed.Contains(vid)).ToList()); c.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "contract.milestone_paid", "contract", c.Id.ToString(), new { c.Code, m.Name, amount, date, paid = m.PaidAmount, lastPaid = m.LastPaidDate }, c.RowVersion);
             await db.SaveChangesAsync();
             return m;
         });
     }
+
+    /// <summary>
+    /// Ghi nhận lần thanh toán của mốc từ chứng từ thu, chi đã ghi sổ (quyết định 24): số tiền lấy từ dòng công nợ của đúng đối tác (Có phải thu với hợp đồng bán, Nợ phải trả
+    /// với hợp đồng mua), bằng nguyên tệ khi hợp đồng không bằng đồng tiền hạch toán; ngày là ngày ghi sổ của chứng từ. Một chứng từ chia được cho nhiều mốc, tổng không vượt số của chứng từ.
+    /// Chứng từ chưa ghi sổ hoặc đã đảo thì từ chối. Lần thanh toán từ chứng từ là đã xác minh; lần nhập tay giữ là chưa xác minh.
+    /// </summary>
+    public async Task<ContractMilestone> RecordPaymentFromVoucherAsync(SessionContext ctx, Guid contractId, Guid milestoneId, string voucherNumber, decimal? amount = null)
+    {
+        ctx.Require(Permissions.InvoiceDocument);
+        if (string.IsNullOrWhiteSpace(voucherNumber)) throw new DomainException(ErrorCodes.ValidationFailed, "Nhập số chứng từ thu, chi.");
+        if (amount is { } a0 && (a0 <= 0 || !MoneyMath.HasAtMostDecimals(a0, MoneyMath.StorageScale))) throw new DomainException(ErrorCodes.AmountNotPositive, "Số tiền phải lớn hơn 0.");
+        return await db.InTransactionAsync(async () =>
+        {
+            var c = await LoadAsync(ctx, contractId);
+            if (c.Status is not (ContractStatus.Active or ContractStatus.Completed)) throw new DomainException(ErrorCodes.InvalidStateTransition, "Hợp đồng chưa hiệu lực.");
+            var m = c.Milestones.FirstOrDefault(x => x.Id == milestoneId) ?? throw new DomainException(ErrorCodes.NotFound, "Mốc thanh toán không tồn tại.");
+            var number = voucherNumber.Trim();
+            var v = await db.Vouchers.AsNoTracking().FirstOrDefaultAsync(x => x.CompanyId == ctx.CompanyId && x.Number == number)
+                    ?? throw new DomainException(ErrorCodes.NotFound, $"Không có chứng từ {number}.");
+            if (v.Status != VoucherStatus.Posted) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chứng từ {number} chưa ghi sổ.");
+            if (await ReversedAsync([v.Id]) is { Count: > 0 }) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chứng từ {number} đã bị đảo.");
+            var functional = await db.Companies.AsNoTracking().Where(x => x.Id == ctx.CompanyId).Select(x => x.FunctionalCurrency).FirstAsync();
+            var side = c.Kind == InvoiceKind.Sales ? Side.Credit : Side.Debit;
+            var lines = await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id join acc in db.Accounts on l.AccountId equals acc.Id
+                               where e.VoucherId == v.Id && l.PartnerId == c.PartnerId && acc.OpenItemNature != OpenItemNature.None
+                               select new { l.Side, l.Amount, l.ForeignCurrency, l.ForeignAmount }).AsNoTracking().ToListAsync();
+            var foreign = c.Currency != functional;
+            var total = lines.Where(l => !foreign || l.ForeignCurrency == c.Currency).Sum(l => (l.Side == side ? 1 : -1) * (foreign ? l.ForeignAmount ?? 0 : l.Amount));
+            if (total <= 0)
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Chứng từ {number} không có khoản {(c.Kind == InvoiceKind.Sales ? "thu của khách" : "trả cho nhà cung cấp")} này{(foreign ? $" bằng {c.Currency}" : "")} trên tài khoản công nợ.");
+            var used = await db.ContractMilestonePayments.Where(p => p.CompanyId == ctx.CompanyId && p.VoucherId == v.Id && p.CancelledAt == null).SumAsync(p => (decimal?)p.Amount) ?? 0;
+            var payments = await db.ContractMilestonePayments.Where(p => p.MilestoneId == m.Id && p.CancelledAt == null).ToListAsync();
+            if (payments.Count == 0 && await db.ContractMilestonePayments.AnyAsync(p => p.MilestoneId == m.Id)) m.PaidAmount = 0;
+            if (payments.Count == 0 && m.PaidAmount > 0)
+                payments.Add(Payment(ctx, m, m.PaidAmount, m.LastPaidDate ?? v.PostingDate, "Số đã ghi nhận trước khi lưu từng lần", legacy: true));
+            var reversed = await ReversedAsync(payments.Where(p => p.VoucherId != null).Select(p => p.VoucherId!.Value).ToList());
+            var paid = payments.Where(p => p.VoucherId is not { } vid || !reversed.Contains(vid)).Sum(p => p.Amount);
+            var take = amount ?? Math.Min(total - used, m.DueAmount - paid);
+            if (take <= 0) throw new DomainException(ErrorCodes.ValidationFailed, total - used <= 0 ? $"Chứng từ {number} đã gắn hết cho các mốc khác." : "Mốc đã thanh toán đủ.");
+            if (take > total - used) throw new DomainException(ErrorCodes.ValidationFailed, $"Chứng từ {number} còn {(total - used).Vn()} chưa gắn mốc, ít hơn số muốn ghi nhận.");
+            if (paid + take > m.DueAmount) throw new DomainException(ErrorCodes.ValidationFailed, "Tổng đã thanh toán vượt số phải thanh toán của mốc.");
+            var pay = Payment(ctx, m, take, v.PostingDate, v.Number, legacy: false);
+            pay.VoucherId = v.Id;
+            payments.Add(pay);
+            foreach (var p in payments.Where(p => db.Entry(p).State == EntityState.Detached)) db.ContractMilestonePayments.Add(p);
+            Recompute(m, payments.Where(p => p.VoucherId is not { } vid || !reversed.Contains(vid)).ToList()); c.RowVersion++;
+            await audit.AppendAsync(ctx.CompanyId, ctx, "contract.milestone_paid", "contract", c.Id.ToString(), new { c.Code, m.Name, amount = take, date = v.PostingDate, voucher = v.Number, paid = m.PaidAmount, lastPaid = m.LastPaidDate }, c.RowVersion);
+            await db.SaveChangesAsync();
+            return m;
+        });
+    }
+
+    /// <summary>Chứng từ trong danh sách đã có chứng từ đảo được ghi sổ.</summary>
+    private async Task<HashSet<Guid>> ReversedAsync(IReadOnlyCollection<Guid> ids)
+        => ids.Count == 0 ? [] : (await db.Vouchers.AsNoTracking().Where(r => r.ReversesVoucherId != null && ids.Contains(r.ReversesVoucherId!.Value) && r.Status == VoucherStatus.Posted)
+            .Select(r => r.ReversesVoucherId!.Value).ToListAsync()).ToHashSet();
 
     public async Task<ContractDocument> AddDocumentAsync(SessionContext ctx, Guid contractId, string fileName, string filePath, string? fileType)
     {
@@ -267,9 +330,15 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
         var who = paid.Select(p => p.RecordedBy).Concat(paid.Where(p => p.CancelledBy != null).Select(p => p.CancelledBy!.Value)).Distinct().ToList();
         var names = await db.Users.AsNoTracking().Where(u => who.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName);
         var byMilestone = paid.ToLookup(p => p.MilestoneId);
+        // Chứng từ đã gắn bị đảo sau khi ghi nhận: lần đó không còn tính vào số đã thanh toán và ngày trả gần nhất (chỉ trên bản xem, không ghi lại).
+        var reversed = await ReversedAsync(paid.Where(p => p.VoucherId != null).Select(p => p.VoucherId!.Value).Distinct().ToList());
+        var vnums = await db.Vouchers.AsNoTracking().Where(v => paid.Select(p => p.VoucherId).Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Number);
+        foreach (var m in c.Milestones.Where(m => byMilestone[m.Id].Any(p => p.VoucherId is { } vid && reversed.Contains(vid))))
+            Recompute(m, byMilestone[m.Id].Where(p => p.CancelledAt == null && (p.VoucherId is not { } vid || !reversed.Contains(vid))).ToList());
         var ms = c.Milestones.OrderBy(m => m.DueDate).Select(m => new ContractMilestoneView(m.Id, m.Name, m.Percentage, m.DueAmount, m.DueDate, m.PaidAmount, m.PaymentStatus(Today), m.LastPaidDate,
             byMilestone[m.Id].OrderBy(p => p.PaidDate).ThenBy(p => p.RecordedAt).Select(p => new MilestonePaymentView(p.Id, p.Amount, p.PaidDate, p.Note, p.Legacy, p.RecordedAt, names.GetValueOrDefault(p.RecordedBy, ""),
-                p.CancelledAt, p.CancelledBy is { } x ? names.GetValueOrDefault(x) : null, p.CancelReason)).ToList())).ToList();
+                p.CancelledAt, p.CancelledBy is { } x ? names.GetValueOrDefault(x) : null, p.CancelReason, p.VoucherId, p.VoucherId is { } vi ? vnums.GetValueOrDefault(vi) : null,
+                p.VoucherId is { } vr && reversed.Contains(vr))).ToList())).ToList();
         var am = await db.ContractAmendments.AsNoTracking().Where(a => a.ContractId == id).OrderBy(a => a.Code).Select(a => new ContractAmendmentView(a.Id, a.Code, a.AmendmentDate, a.Summary, a.ValueChange, a.NewExpirationDate)).ToListAsync();
         var docs = await db.ContractDocuments.AsNoTracking().Where(d => d.ContractId == id).OrderBy(d => d.UploadedAt).Select(d => new ContractDocumentView(d.Id, d.FileName, d.FilePath, d.FileType, d.UploadedAt)).ToListAsync();
         var orders = await db.TradeOrders.AsNoTracking().Include(o => o.Lines).Where(o => o.ContractId == id).OrderBy(o => o.OrderDate).ToListAsync();
@@ -422,7 +491,8 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
             var m = c.Milestones.First(x => x.Id == p.MilestoneId);
             p.CancelledAt = clock.UtcNow; p.CancelledBy = ctx.UserId; p.CancelReason = why;
             var active = await db.ContractMilestonePayments.Where(x => x.MilestoneId == m.Id && x.CancelledAt == null && x.Id != p.Id).ToListAsync();
-            Recompute(m, active); c.RowVersion++;
+            var gone = await ReversedAsync(active.Where(x => x.VoucherId != null).Select(x => x.VoucherId!.Value).ToList());
+            Recompute(m, active.Where(x => x.VoucherId is not { } vid || !gone.Contains(vid)).ToList()); c.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "contract.milestone_payment_cancel", "contract", c.Id.ToString(), new { c.Code, m.Name, p.Amount, p.PaidDate, reason = why, paid = m.PaidAmount, lastPaid = m.LastPaidDate }, c.RowVersion);
             await db.SaveChangesAsync();
             return m;

@@ -1,3 +1,9 @@
+## Mốc hợp đồng từ chứng từ thu chi, lãi lỗ theo hợp đồng (migration Phase73) — 29/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chị duyệt quyết định 24 đến 26 ngày 29/12/2026. Ghi nhận mốc thanh toán từ số chứng từ đã ghi sổ (đã xác minh, chia nhiều mốc, phiếu đảo thì thôi tính); số nhập tay hiện chưa xác minh. Báo cáo lãi lỗ theo hợp đồng bán, chia chi phí chung theo tiêu thức chọn, đơn chỉ có số hợp đồng gõ tay chờ gán. Không sinh bút toán.
+
+Chi tiết: `docs/audit/2026-12-29-contract-payments-profit.md`.
+
 ## Quyết định cuối của khảo sát: hợp đồng, đối chiếu, tỷ giá — 29/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — chị duyệt nhóm 1 đến 4 ngày 29/12/2026. Giá trị cam kết hợp đồng làm tròn như hóa đơn; thiếu sao kê, bút toán kho, vay, nguyên giá thiếu chứng từ gốc là Cảnh báo, khóa kỳ cần lý do; dấu bảng kiểm gồm chứng từ; chỉ đánh giá lại khoản mục tiền tệ (nhãn `KMTT` cho TK vay chưa có khế ước); lần đánh giá lại đã cũ cần lý do, chạy bổ sung cùng ngày; liệt kê phiếu chi ngoại tệ lệch giá bình quân do ghi lùi ngày. Không migration, không đổi hạch toán.

@@ -71,6 +71,7 @@ public static class ServiceRegistration
         services.AddScoped<GoodsInspectionService>();
         services.AddScoped<PurchaseMatchService>();
         services.AddScoped<SalesReportService>();
+        services.AddScoped<Hak.Application.Cycles.ContractProfitService>();
         services.AddScoped<CashPlanService>();
         services.AddScoped<BankReconciliationService>();
         services.AddScoped<StatementVoucherService>();

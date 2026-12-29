@@ -14588,11 +14588,21 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("recorded_by");
 
+                    b.Property<Guid?>("VoucherId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("voucher_id");
+
                     b.HasKey("Id")
                         .HasName("pk_contract_milestone_payments");
 
                     b.HasIndex("ContractId")
                         .HasDatabaseName("ix_contract_milestone_payments_contract_id");
+
+                    b.HasIndex("VoucherId")
+                        .HasDatabaseName("ix_contract_milestone_payments_voucher_id");
+
+                    b.HasIndex("CompanyId", "VoucherId")
+                        .HasDatabaseName("ix_contract_milestone_payments_company_id_voucher_id");
 
                     b.HasIndex("MilestoneId", "PaidDate")
                         .HasDatabaseName("ix_contract_milestone_payments_milestone_id_paid_date");
@@ -18693,6 +18703,12 @@ namespace Hak.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_contract_milestone_payments_contract_milestones_milestone_id");
+
+                    b.HasOne("Hak.Domain.Vouchers.Voucher", null)
+                        .WithMany()
+                        .HasForeignKey("VoucherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_contract_milestone_payments_vouchers_voucher_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Trade.DebtRecovery", b =>
