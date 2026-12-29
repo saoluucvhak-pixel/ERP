@@ -59,21 +59,32 @@ public sealed partial class ReconciliationCenterService
     private async Task SuspectsAsync(Scope s, Sheet sheet, IReadOnlyCollection<Guid> accounts, IQueryable<Guid>? linked, string module)
     {
         if (accounts.Count == 0) return;
-        var q = from l in db.JournalLines join a in db.Accounts on l.AccountId equals a.Id join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id
-                where l.CompanyId == s.Company && accounts.Contains(l.AccountId) && l.PostingDate <= s.To && v.Status == VoucherStatus.Posted && v.ReversesVoucherId == null
-                      && (v.SourceSystem == null || !v.SourceSystem.StartsWith("HAK."))
-                select new { LineId = l.Id, v.Id, v.Number, l.PostingDate, a.Code, l.Side, l.Amount };
-        if (linked is not null) q = q.Where(x => !linked.Contains(x.LineId));
         // Thứ tự ổn định (ngày, Id dòng) để mốc cắt không đổi giữa các lần chạy. Lấy thêm một dòng để biết còn nữa và ghi chú, không cắt im lặng.
         var limit = s.Full ? ListLimits.Rows : SuspectPreviewLimit;
-        var rows = await q.AsNoTracking().OrderByDescending(x => x.PostingDate).ThenBy(x => x.LineId).Take(limit + 1).ToListAsync();
+        var rows = await DirectPostings.Query(db, s.Company, accounts, null, s.To, linked).OrderByDescending(x => x.PostingDate).ThenBy(x => x.LineId).Take(limit + 1).ToListAsync();
         foreach (var x in rows.Take(limit))
-            sheet.Lines.Add(new(ReconcileStatus.Difference, "Bút toán không qua phân hệ", $"{x.Number}, TK {x.Code}", x.PostingDate, (int)x.Side * x.Amount, null, null, null,
-                $"Ghi thẳng vào TK {x.Code} mà {module} không có dòng tương ứng: khả năng là nguyên nhân gây lệch.", ReconcileTarget.Voucher(x.Id)));
+            // Gợi ý là danh sách cần xem, không phải chênh lệch đã xác định: mức Cảnh báo, không đếm vào số đối tượng lệch và tiền lệch (quyết định 9).
+            sheet.Lines.Add(new(ReconcileStatus.Warning, "Bút toán không qua phân hệ", $"{x.Number}, TK {x.AccountCode}", x.PostingDate, x.Signed, null, null, null,
+                $"Cần xem: ghi thẳng vào TK {x.AccountCode} mà {module} không có dòng tương ứng, có thể là nguyên nhân gây lệch.", ReconcileTarget.Voucher(x.VoucherId)));
         if (rows.Count > limit)
             sheet.Notes.Add(s.Full
-                ? $"Còn hơn {((decimal)limit).Vn()} bút toán ghi thẳng vào tài khoản lệch mà {module} không có: mới liệt kê {((decimal)limit).Vn()} bút toán mới nhất, chọn khoảng ngày ngắn hơn để xem tiếp."
+                ? $"Còn hơn {((decimal)limit).Vn()} bút toán ghi thẳng vào tài khoản lệch mà {module} không có: mới liệt kê {((decimal)limit).Vn()} bút toán mới nhất đến {s.To.Vn()}, chọn ngày kết thúc sớm hơn để xem tiếp các bút toán cũ hơn."
                 : $"Còn hơn {((decimal)limit).Vn()} bút toán ghi thẳng vào tài khoản lệch mà {module} không có: mới liệt kê {((decimal)limit).Vn()} bút toán mới nhất, mở xem đủ mục này để thấy hết.");
+    }
+
+    /// <summary>
+    /// Tài khoản đã khớp số dư cuối nhưng trong kỳ có bút toán ghi thẳng, không qua phân hệ (ví dụ Nợ kho rồi Có kho bằng chứng từ thường): dòng cần xác minh, mức Cảnh báo,
+    /// không cộng vào tiền lệch (quyết định 11 đến 13).
+    /// </summary>
+    private async Task StraysInPeriodAsync(Scope s, Sheet sheet, IReadOnlyCollection<Guid> accounts, IQueryable<Guid>? linked, string check, string note)
+    {
+        if (accounts.Count == 0) return;
+        var limit = s.Full ? ListLimits.Rows : SuspectPreviewLimit;
+        var rows = await DirectPostings.Query(db, s.Company, accounts, s.From, s.To, linked).OrderByDescending(x => x.PostingDate).ThenBy(x => x.LineId).Take(limit + 1).ToListAsync();
+        foreach (var x in rows.Take(limit))
+            sheet.Lines.Add(new(ReconcileStatus.Warning, check, $"{x.Number}, TK {x.AccountCode}", x.PostingDate, x.Signed, null, null, null, note, ReconcileTarget.Voucher(x.VoucherId)));
+        if (rows.Count > limit)
+            sheet.Notes.Add($"Còn hơn {((decimal)limit).Vn()} dòng \"{check}\" trong kỳ: {(s.Full ? "chọn khoảng ngày ngắn hơn để xem tiếp" : "mở xem đủ mục này để thấy hết")}.");
     }
 
     private async Task InventoryAsync(Scope s, Sheet sheet)
@@ -89,6 +100,8 @@ public sealed partial class ReconciliationCenterService
             sheet.Add(ReconcileStatus.Difference, "Sổ kho và sổ cái", $"TK {r.AccountCode}", s.To, r.StockValue - r.UnpostedCostingValue, r.LedgerBalance,
                 r.UnpostedCostingValue != 0 ? "Giá trị tồn trên sổ kho khác số dư tài khoản, ngoài phần chênh do tính giá bình quân cuối tháng." : "Giá trị tồn trên sổ kho khác số dư tài khoản.", ReconcileTarget.Ledger(r.AccountId));
         await SuspectsAsync(s, sheet, wrong.Select(r => r.AccountId).ToList(), null, "sổ kho");
+        await StraysInPeriodAsync(s, sheet, rows.Select(r => r.AccountId).Except(wrong.Select(r => r.AccountId)).ToList(), null, "Bút toán vào TK kho không có phiếu kho",
+            "Số dư cuối vẫn khớp, nhưng bút toán này ghi thẳng vào TK kho bằng chứng từ thường, không có phiếu nhập, xuất: cần xác minh có đúng nghiệp vụ kho không.");
         sheet.Notes.Add($"Tồn kho đến {s.To.Vn()}: sổ kho {rows.Sum(r => r.StockValue).Vn()}, sổ cái {rows.Sum(r => r.LedgerBalance).Vn()}.");
 
         // Xuất kho bình quân cuối tháng chưa tính giá: hàng đã ra khỏi kho theo số lượng nhưng chưa có giá vốn.
@@ -179,12 +192,15 @@ public sealed partial class ReconciliationCenterService
     private async Task AssetsAsync(Scope s, Sheet sheet)
     {
         var rows = await assets.ReconcileAsync(s.Ctx, s.To);
-        var wrong = rows.Where(r => r.Difference != 0).ToList();
+        foreach (var r in rows.Where(r => r.NoCards && r.LedgerBalance != 0))
+            sheet.Add(ReconcileStatus.Warning, "Tài khoản tài sản chưa gắn thẻ", $"TK {r.AccountCode} ({r.Kind.ToLowerInvariant()})", s.To, 0, r.LedgerBalance,
+                "Tài khoản có số dư nhưng chưa có thẻ tài sản nào trên sổ: nguồn chưa gắn thẻ. Lập thẻ cho số dư này, hoặc đảo bút toán nếu ghi nhầm tài khoản.", ReconcileTarget.Ledger(r.AccountId));
+        var wrong = rows.Where(r => !r.NoCards && r.Difference != 0).ToList();
         foreach (var r in wrong)
             sheet.Add(ReconcileStatus.Difference, "Thẻ tài sản và sổ cái", $"TK {r.AccountCode} ({r.Kind.ToLowerInvariant()})", s.To, r.RegisterBalance, r.LedgerBalance, "Tổng trên các thẻ khác số dư tài khoản.", ReconcileTarget.Ledger(r.AccountId), difference: r.RegisterBalance - r.LedgerBalance);
         await SuspectsAsync(s, sheet, wrong.Select(r => r.AccountId).ToList(), db.AssetCostSources.Where(c => c.CompanyId == s.Company).Select(c => c.JournalLineId)
             .Concat(from x in db.AssetImprovementSources join i in db.AssetImprovements on x.ImprovementId equals i.Id where i.CompanyId == s.Company && i.VoidedAt == null select x.JournalLineId), "thẻ tài sản");
-        sheet.Notes.Add(rows.Count == 0 ? "Chưa có thẻ tài sản nào trên sổ đến ngày này." : $"Đã so {rows.Count} tài khoản nguyên giá, hao mòn và giá trị còn phân bổ.");
+        sheet.Notes.Add(rows.Count(r => !r.NoCards) == 0 ? "Chưa có thẻ tài sản nào trên sổ đến ngày này." : $"Đã so {rows.Count(r => !r.NoCards)} tài khoản nguyên giá, hao mòn và giá trị còn phân bổ.");
 
         // Chi phí của kỳ: kỳ đã hết mà còn thẻ đang dùng nhưng chưa chạy khấu hao thì hao mòn và chi phí phân bổ đều thiếu.
         if (s.EndedPeriods.LastOrDefault() is { } p && await db.LongTermAssets.AnyAsync(a => a.CompanyId == s.Company && a.Status == Domain.Assets.AssetStatus.Active && a.ScheduleStartDate <= p.EndDate)
@@ -200,6 +216,10 @@ public sealed partial class ReconciliationCenterService
             sheet.Add(ReconcileStatus.Difference, "Khế ước vay và sổ cái", $"TK {r.AccountCode}, {r.LenderCode}", s.To, r.RegisterBalance + r.RevaluationAdjustments, r.LedgerBalance,
                 r.RevaluationAdjustments == 0 ? "Dư nợ gốc trên khế ước khác số dư tài khoản." : $"Dư nợ gốc trên khế ước {r.RegisterBalance.Vn()} cộng đánh giá lại tỷ giá {r.RevaluationAdjustments.Vn()} khác số dư tài khoản.", ReconcileTarget.Ledger(r.AccountId));
         await SuspectsAsync(s, sheet, wrong.Select(r => r.AccountId).Distinct().ToList(), db.LoanLinks.Where(l => l.CompanyId == s.Company).Select(l => l.JournalLineId), "khế ước vay");
+        foreach (var o in await loans.OutsideContractsAsync(s.Ctx, s.To))
+            sheet.Add(ReconcileStatus.Warning, "Tài khoản vay chưa gắn khế ước", o.PartnerCode is null ? $"TK {o.AccountCode}, không có đối tượng" : $"TK {o.AccountCode}, {o.PartnerCode}", s.To, 0, o.Balance,
+                o.PartnerCode is null ? $"{o.Lines} dòng trên TK vay không ghi đối tượng: chưa phân loại vào khế ước nào. Sửa đối tượng (đảo và lập lại) hoặc lập khế ước."
+                                      : $"Đối tượng {o.PartnerCode} có số dư trên TK vay nhưng chưa có khế ước trên tài khoản này: lập khế ước, hoặc đảo bút toán nếu ghi nhầm.", ReconcileTarget.Ledger(o.AccountId));
         sheet.Notes.Add(rows.Count == 0 ? "Chưa có khế ước vay nào đến ngày này." : $"Dư nợ gốc: khế ước {rows.Sum(r => r.RegisterBalance + r.RevaluationAdjustments).Vn()}, sổ cái {rows.Sum(r => r.LedgerBalance).Vn()}.");
     }
 
@@ -229,8 +249,12 @@ public sealed partial class ReconciliationCenterService
             foreach (var l in r.StatementOnly)
                 sheet.Add(ReconcileStatus.CarryOver, "Sao kê và sổ tiền gửi", $"TK {code}, {(l.BankReference.Length > 0 ? l.BankReference : l.Description)}", l.TransactionDate, l.Amount, 0,
                     l.Status == StatementLineStatus.PendingConfirmation ? "Dòng sao kê đã có gợi ý khớp, chờ xác nhận." : "Ngân hàng đã ghi nhưng sổ chưa có (phí, lãi, tiền về chưa hạch toán) hoặc chưa ghép.", new("bank", Tab: "recon"));
-            // Khoản ghi sổ sau ngày cuối của sao kê thì chưa có sao kê để so, không phải chênh lệch.
+            // Khoản ghi sổ sau ngày cuối của sao kê thì chưa có sao kê để so: không phải chênh lệch, nhưng chưa kiểm tra được nên là Cảnh báo (quyết định 7).
             var bookOnly = r.BookOnly.Where(l => l.PostingDate <= covered).ToList();
+            var after = r.BookOnly.Where(l => l.PostingDate > covered && l.PostingDate >= s.From).ToList();
+            if (after.Count > 0)
+                sheet.Add(ReconcileStatus.Warning, "Thiếu sao kê", $"TK {code}", s.To, null, after.Sum(l => l.SignedAmount),
+                    $"Sao kê mới đến {covered.Vn()}: {after.Count} giao dịch ghi sổ từ {after.Min(l => l.PostingDate).Vn()} đến {after.Max(l => l.PostingDate).Vn()} chưa có sao kê để đối chiếu. Nhập sao kê tiếp theo.", new("bank", Tab: "recon"));
             var lineIds = bookOnly.Select(l => l.JournalLineId).ToList();
             var vouchers = await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id where lineIds.Contains(l.Id) select new { l.Id, e.VoucherId }).ToDictionaryAsync(x => x.Id, x => x.VoucherId);
             foreach (var l in bookOnly)
@@ -238,9 +262,15 @@ public sealed partial class ReconciliationCenterService
             if (r.UnexplainedDifference is { } u && u != 0)
                 sheet.Add(ReconcileStatus.Difference, "Số dư sao kê và số dư sổ", $"TK {code}", s.To, r.StatementBalance, r.BookBalance, "Sau khi trừ các khoản chưa ghép vẫn còn chênh: sao kê thiếu ngày, sai số dư đầu hoặc số dư đầu kỳ trên sổ chưa đúng.", new("bank", Tab: "recon"), difference: u);
         }
-        var without = await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == s.Company && l.PostingDate >= s.From && l.PostingDate <= s.To && codes.Keys.Contains(l.AccountId)).Select(l => l.AccountId).Distinct().ToListAsync();
-        var missing = without.Where(a => statements.All(b => b.BankAccountId != a)).Select(a => codes[a]).Order(StringComparer.Ordinal).ToList();
-        if (missing.Count > 0) sheet.Notes.Add($"Chưa có sao kê để đối chiếu: TK {string.Join(", ", missing)}.");
+        // Tài khoản tiền gửi có phát sinh trong kỳ mà chưa có sao kê nào: không kiểm tra được thì là Cảnh báo, không phải Khớp (quyết định 7).
+        var active = await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == s.Company && l.PostingDate >= s.From && l.PostingDate <= s.To && codes.Keys.Contains(l.AccountId))
+            .GroupBy(l => l.AccountId).Select(g => new { AccountId = g.Key, Count = g.Count(), Net = g.Sum(l => (int)l.Side * l.Amount) }).ToListAsync();
+        foreach (var a in active.Where(a => statements.All(b => b.BankAccountId != a.AccountId)).OrderBy(a => codes[a.AccountId], StringComparer.Ordinal))
+            sheet.Add(ReconcileStatus.Warning, "Thiếu sao kê", $"TK {codes[a.AccountId]}", s.To, null, a.Net,
+                $"Chưa có sao kê để đối chiếu: {a.Count} dòng ghi sổ trong kỳ. Nhập sao kê của kỳ này.", new("bank", Tab: "recon"));
+        foreach (var x in await Hak.Application.Fx.FxPaymentService.AverageShiftsAsync(db, s.Company, s.From, s.To))
+            sheet.Add(ReconcileStatus.Warning, "Chi ngoại tệ và giá bình quân", $"{x.VoucherNumber}, TK {x.AccountCode} {x.Currency}", x.Date, x.Expected, x.Booked,
+                $"Có chứng từ ngoại tệ ghi lùi ngày sau khi phiếu chi {x.Foreign.Vn(2)} {x.Currency} đã ghi: theo đúng thứ tự, giá trị xuất quỹ là {x.Expected.Vn()} thay vì {x.Booked.Vn()}. Phiếu đã ghi không tự sửa; xử lý theo quy trình duyệt.", ReconcileTarget.Voucher(x.VoucherId));
         sheet.Notes.Add($"{counts.Count} biên bản kiểm kê quỹ trong kỳ.");
     }
 }

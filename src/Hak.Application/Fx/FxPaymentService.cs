@@ -38,6 +38,9 @@ public sealed record FxPaymentPreview(string Currency, decimal ForeignTotal, dec
 /// A receipt books the cash line at the payment rate entered; a payment books it at the cash account's moving weighted-average
 /// carrying rate (company decision 16/10/2026), so the realised difference is invoice carrying amount vs cash carrying amount.
 /// </summary>
+/// <summary>Một lần chi ngoại tệ đã ghi sổ có giá trị khác giá bình quân tính lại: Booked là số đã ghi, Expected là số theo đúng thứ tự, Difference = Expected − Booked (giá trị xuất quỹ).</summary>
+public sealed record FxAverageShift(Guid VoucherId, string VoucherNumber, DateOnly Date, Guid AccountId, string AccountCode, string Currency, decimal Foreign, decimal Booked, decimal Expected, decimal Difference);
+
 public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, AuditService audit, IClock clock)
 {
     public const string GainRole = "FX_REALIZED_GAIN";
@@ -280,6 +283,38 @@ public sealed class FxPaymentService(HakDbContext db, AccountingEngine engine, A
                 foreign -= paid; book -= cash.Amount;
             }
         }
+    }
+
+    /// <summary>
+    /// Phiếu chi ngoại tệ đã ghi sổ từ <paramref name="from"/> đến <paramref name="to"/> mà giá trị ghi sổ khác giá bình quân gia quyền di động tính lại theo đúng thứ tự
+    /// (ngày ghi sổ, rồi thứ tự ghi sổ trong ngày). Lệch là do có chứng từ thu, chi ngoại tệ ghi lùi ngày sau khi phiếu chi đã ghi. Chỉ liệt kê, không sửa phiếu đã ghi (quyết định 17).
+    /// </summary>
+    public static async Task<IReadOnlyList<FxAverageShift>> AverageShiftsAsync(HakDbContext db, Guid companyId, DateOnly from, DateOnly to)
+    {
+        var functional = await db.Companies.Where(c => c.Id == companyId).Select(c => c.FunctionalCurrency).FirstAsync();
+        var dp = await db.Currencies.Where(c => c.Code == functional).Select(c => c.DecimalPlaces).FirstAsync();
+        var lines = await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id join a in db.Accounts on l.AccountId equals a.Id
+                           where l.CompanyId == companyId && a.CashKind != CashKind.None && l.ForeignCurrency != null && l.ForeignCurrency != functional && l.PostingDate <= to
+                           select new { l.AccountId, a.Code, l.ForeignCurrency, l.Side, l.Amount, l.ForeignAmount, l.PostingDate, e.PostedAt, l.LineNo, e.VoucherId, e.VoucherNumber }).AsNoTracking().ToListAsync();
+        var shifts = new List<FxAverageShift>();
+        foreach (var g in lines.GroupBy(l => (l.AccountId, l.Code, Currency: l.ForeignCurrency!.ToUpperInvariant())))
+        {
+            decimal foreign = 0, book = 0;
+            foreach (var l in g.OrderBy(x => x.PostingDate).ThenBy(x => x.PostedAt).ThenBy(x => x.VoucherNumber, StringComparer.Ordinal).ThenBy(x => x.LineNo))
+            {
+                var f = l.ForeignAmount ?? 0;
+                if (l.Side == Side.Credit && f > 0)
+                {
+                    // Đi theo đúng thứ tự: giá trị đúng của lần chi này tính trên số dư đúng trước nó.
+                    var expected = foreign >= f && foreign > 0 ? FxSettlementMath.BookValue(foreign, book, f, dp) : l.Amount;
+                    if (expected != l.Amount && l.PostingDate >= from)
+                        shifts.Add(new FxAverageShift(l.VoucherId, l.VoucherNumber, l.PostingDate, l.AccountId, g.Key.Code, g.Key.Currency, f, l.Amount, expected, expected - l.Amount));
+                    foreign -= f; book -= expected;
+                }
+                else { foreign += (int)l.Side * f; book += (int)l.Side * l.Amount; }
+            }
+        }
+        return shifts.OrderBy(x => x.AccountCode, StringComparer.Ordinal).ThenBy(x => x.Currency, StringComparer.Ordinal).ThenBy(x => x.Date).ThenBy(x => x.VoucherNumber, StringComparer.Ordinal).ToList();
     }
 
     internal static async Task<(decimal Foreign, decimal Book)> CashBalanceAsync(HakDbContext db, Guid cashAccountId, string currency, DateOnly date)

@@ -1157,7 +1157,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         {
             e.HasIndex(x => new { x.ContractId, x.ItemId }).IsUnique();
             e.HasOne<Hak.Domain.Inventory.Item>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
-            e.Ignore(x => x.NetPrice); e.Ignore(x => x.CommittedAmount);
+            e.Ignore(x => x.NetPrice);
         });
         b.Entity<ContractAmendment>(e =>
         {

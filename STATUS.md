@@ -1,3 +1,9 @@
+## Quyết định cuối của khảo sát: hợp đồng, đối chiếu, tỷ giá — 29/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chị duyệt nhóm 1 đến 4 ngày 29/12/2026. Giá trị cam kết hợp đồng làm tròn như hóa đơn; thiếu sao kê, bút toán kho, vay, nguyên giá thiếu chứng từ gốc là Cảnh báo, khóa kỳ cần lý do; dấu bảng kiểm gồm chứng từ; chỉ đánh giá lại khoản mục tiền tệ (nhãn `KMTT` cho TK vay chưa có khế ước); lần đánh giá lại đã cũ cần lý do, chạy bổ sung cùng ngày; liệt kê phiếu chi ngoại tệ lệch giá bình quân do ghi lùi ngày. Không migration, không đổi hạch toán.
+
+Chi tiết: `docs/audit/2026-12-29-survey-decisions-1-4.md`.
+
 ## Đề nghị mua vật tư, hàng hóa (migration Phase72) — 29/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — chị duyệt cách làm và cách 1 (không thêm quyền) ngày 29/12/2026. Phiếu `DNMH`: lập, gửi duyệt, duyệt một cấp khác người lập, từ chối có lý do về nháp; lập đơn mua nháp từng phần (một dòng chia nhiều đơn, tổng đặt không vượt số đề nghị); mỗi dòng hiện đã đặt, đã nhập, đã lập hóa đơn; hóa đơn hiện đã trả, còn nợ. Không ghi Nhật ký, không đổi hạch toán.
