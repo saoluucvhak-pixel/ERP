@@ -208,7 +208,7 @@ function Dividends() {
           <label>Tổng số chia<MoneyInput value={form.total} onChange={e => setForm({ ...form, total: e.target.value })} /></label>
           <label>Thuế TNCN khấu trừ cổ đông cá nhân (%)<QtyInput className="num" size={6} value={form.pit} onChange={e => setForm({ ...form, pit: e.target.value })} /></label></div>
         <label style={{ display: 'block' }}>Căn cứ (số nghị quyết, kỳ lợi nhuận)<input style={{ width: '100%' }} value={form.desc} onChange={e => setForm({ ...form, desc: e.target.value })} /></label>
-        <p className="muted">Thuế suất do kế toán khai báo theo quy định hiện hành về thuế thu nhập cá nhân [CẦN XÁC MINH]; phần dư làm tròn dồn vào người góp nhiều nhất.</p>
+        <p className="muted">Thuế suất do kế toán khai báo theo quy định hiện hành về thuế thu nhập cá nhân; phần dư làm tròn dồn vào người góp nhiều nhất.</p>
       </Modal>}
 
       {view && v && <Modal title={`Phương án ${v.number}`} onClose={() => setView(null)} busy={busy}
@@ -261,7 +261,7 @@ function PrintDividend({ view }: { view: DView }) {
         <tbody>{view.lines.map((l, i) => <tr key={l.shareholderId}><td className="center">{i + 1}</td><td>{l.partnerName}</td><td className="num">{formatMoney(l.capitalBasis)}</td><td className="num">{l.percent == null ? '' : formatMoney(l.percent)}</td><td className="num">{formatMoney(l.gross)}</td><td className="num">{formatMoney(l.pitWithheld)}</td><td className="num">{formatMoney(l.net)}</td><td /></tr>)}</tbody>
         <tfoot><tr><td colSpan={4}><b>Cộng</b></td><td className="num"><b>{formatMoney(v.totalAmount)}</b></td><td className="num"><b>{formatMoney(v.pitTotal)}</b></td><td className="num"><b>{formatMoney(v.netTotal)}</b></td><td /></tr></tfoot></table>
       <div className="signs"><div><b>Người lập</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-      <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
+      <div className="foot">Mẫu in nội bộ {PRODUCT_NAME}, chưa đối chiếu mẫu theo chế độ kế toán. In lúc <PrintedAt />.</div>
     </PrintJob>}
   </>
 }

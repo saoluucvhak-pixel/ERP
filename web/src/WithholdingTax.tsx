@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post } from './api'
 import { askText } from './ask'
-import { AccountSelect, DoneMsg, ErrorBox, ExportButton, PartnerSelect } from './common'
+import { AccountSelect, DoneMsg, ErrorBox, ExportButton, PartnerSelect, ShowHint } from './common'
 import { CostCenterSelect } from './CostCenterSelect'
 import { useCostCenters } from './costcenters'
 import { type Info, voucherLink } from './done'
@@ -152,6 +152,7 @@ function Listing() {
         totals={l ? [['Cộng', '', '', '', '', '', '', null, null, null, null, l.vatTax, null, null, l.citTax, '']] : undefined} />
     </div>
     <ErrorBox error={error} />{info && !error && <div className="msg ok">{info}</div>}
+    <ShowHint shown={l || busy || error} />
     {l && <>
       {l.pending.length > 0 && <div className="msg">Còn {l.pending.length} chứng từ thuế nhà thầu chưa ghi sổ nên chưa vào bảng kê: {l.pending.map(p => `${p.voucherNumber} (${p.partner}, ${formatMoney(p.tax)})`).join('; ')}.</div>}
       <div className="scroll"><table className="grid" aria-label="Bảng kê thuế nhà thầu"><thead><tr><th>Ngày</th><th>Nhà thầu</th><th>Hợp đồng</th><th>Phương pháp</th><th className="num">Giá trị hợp đồng</th><th className="num">Thuế GTGT</th><th className="num">Thuế TNDN</th><th>Chứng từ</th></tr></thead>
@@ -182,6 +183,7 @@ function Pit() {
         rows={(p?.rows ?? []).map(r => [r.postingDate, r.partner, r.taxCode ?? '', r.resolution, r.income, r.tax, r.voucherNumber])} totals={p ? [['Cộng', `${p.people} người`, '', '', p.income, p.tax, '']] : undefined} />
     </div>
     <ErrorBox error={error} />{info && !error && <div className="msg ok">{info}</div>}
+    <ShowHint shown={p || busy || error} />
     {p && <>
       <div className="scroll"><table className="grid" aria-label="TNCN đầu tư vốn"><thead><tr><th>Ngày</th><th>Cá nhân</th><th>MST</th><th>Nghị quyết chia</th><th className="num">Thu nhập</th><th className="num">Thuế khấu trừ</th><th>Chứng từ</th></tr></thead>
         <tbody>{p.rows.map((r, i) => <tr key={i}><td>{formatDate(r.postingDate)}</td><td>{r.partner}</td><td>{r.taxCode}</td><td>{r.resolution}</td><td className="num">{formatMoney(r.income)}</td><td className="num">{formatMoney(r.tax)}</td><td>{r.voucherNumber}{r.reversal && ' (đảo)'}</td></tr>)}

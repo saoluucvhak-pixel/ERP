@@ -86,7 +86,7 @@ export function LoansView() {
           ...['Hạn mức', 'Đã giải ngân', 'Đã trả', 'Dư nợ', 'Dư nợ nguyên tệ', 'Lãi suất %'].map(h => ({ header: h, numeric: true })), { header: 'Đáo hạn' }, { header: 'Đến hạn ≤ 12 tháng' }, { header: 'Lãi đã trích', numeric: true }]}
           rows={rows.map(r => [r.code, r.description, r.lenderCode, r.accountCode, r.currency ?? 'VND', STATUS_VI[r.status], r.contractAmount, r.drawn, r.repaid, r.outstanding, r.outstandingForeign, r.currentRatePercent, r.maturityDate, r.dueWithin12Months ? 'Có' : '', r.interestAccrued])} />
       </div>
-      <p className="muted">Giải ngân / trả nợ hạch toán bằng chứng từ thông thường (Nợ tiền / Có TK vay chi tiết bên cho vay) rồi gắn vào khế ước. Lãi tính theo dư nợ từng ngày × lãi suất từng ngày ÷ số ngày cơ sở; ngày giải ngân tính lãi, ngày trả nợ không tính [CẦN XÁC MINH theo hợp đồng].</p>
+      <p className="muted">Giải ngân / trả nợ hạch toán bằng chứng từ thông thường (Nợ tiền / Có TK vay chi tiết bên cho vay) rồi gắn vào khế ước. Lãi tính theo dư nợ từng ngày × lãi suất từng ngày ÷ số ngày cơ sở; ngày giải ngân tính lãi, ngày trả nợ không tính. Hãy so với điều khoản tính lãi của hợp đồng vay.</p>
       <FlowStrip steps={[
         { label: `Khế ước (nháp → hiệu lực, ${who()} duyệt)`, journal: false, count: `${rows.filter(r => r.status === 'Draft').length} nháp · ${rows.filter(r => r.status === 'Active').length} hiệu lực` },
         { label: 'Giải ngân, trả nợ gốc (liên kết chứng từ)', journal: true, screen: 'cash', count: 'chứng từ thu / chi gắn khế ước' },

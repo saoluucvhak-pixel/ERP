@@ -1,7 +1,7 @@
 import { setDistinctApprover, useDistinctApprover } from './approval'
 import { AppearanceButton, PasswordButton, PrintPrefsButton, TwoFactorButton } from './DialogButton'
 import { AskHost } from './AskHost'
-import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { get, post, session, setForbiddenHandler, setSessionExpiredHandler } from './api'
 import { askConfirm } from './ask'
 import { FlowTab } from './Modules'
@@ -312,6 +312,8 @@ export default function App() {
       return true
     }
   }, [])
+  // Sang màn khác thì về đầu trang, nếu không thanh chọn của màn mới bị khuất. Chạy trước các hiệu ứng tự cuộn tới biểu mẫu, khối, dòng của màn.
+  useLayoutEffect(() => { window.scrollTo(0, 0) }, [moduleKey, tab, navSeq])
   // Khối cần xem trong màn dài (Sao lưu ở Quản trị, Kiểm kê ở Tài sản…).
   useEffect(() => { const s = navStore.intent?.section; return s ? followSection(s) : undefined }, [moduleKey, tab, navSeq])
   // Ý định gắn với màn đích: màn dùng lazy-load nên có thể dựng SAU lần commit này, không được xóa khi còn ở đúng màn đích;

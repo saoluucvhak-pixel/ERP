@@ -84,4 +84,29 @@ public partial class TaxBudgetTests
         Assert.Equal(100m, (await s.Ledger.AccountLedgerAsync(h.Auditor, h.Acc["EXP"], D(3, 1), D(4, 30), costCenterId: parent)).TotalDebit);
         Assert.Equal(100m, (await fx.Budgets.CompareAsync(h.Auditor, h.FiscalYearId, 4))!.Rows.Single().Actual);
     }
+
+    [Fact]
+    public async Task Reparent_WithInterleavedDates_CannotMakeTwoCentersEachOthersParentInThePast()
+    {
+        using var fx = await SetupAsync(); var (h, s) = (fx.H, fx.S);
+        var (parent, a, _) = await CentersAsync(fx);   // a thuộc parent
+        await RulesAsync(fx);
+        await fx.Manual(D(4, 6), fx.L("EXP", Side.Debit, 100, a), fx.L("EQUITY", Side.Credit, 100));
+        h.Clock.UtcNow = new DateTime(2026, 7, 15, 8, 0, 0, DateTimeKind.Utc);
+        async Task MoveAsync(Guid id, Guid? to, DateOnly from)
+        {
+            var c = await s.Db.CostCenters.AsNoTracking().SingleAsync(x => x.Id == id);
+            await fx.Centers.SaveAsync(h.Admin, id, new(c.Code, c.Name, to, true, from), c.RowVersion);
+        }
+        await MoveAsync(a, null, D(6, 1));                                                                       // a tách ra gốc từ 1/6
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => MoveAsync(parent, a, D(3, 1))));            // tháng 3 đến tháng 5 a vẫn thuộc parent
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => MoveAsync(parent, a, D(5, 31))));
+        await MoveAsync(parent, a, D(6, 1));                                                                     // đúng ngày đã tách thì được
+        foreach (var month in new[] { 4, 6 })
+        {
+            var pnl = await fx.Centers.PnlAsync(h.Auditor, D(4, 1), D(month, 30));
+            Assert.Equal(100m, pnl.Expense);
+            Assert.Equal(pnl.Expense, pnl.Rows.Sum(r => r.OwnExpense));   // mọi số trong tổng đều có dòng
+        }
+    }
 }

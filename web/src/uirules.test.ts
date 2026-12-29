@@ -108,3 +108,20 @@ test('không tự viết cách đọc số trên màn: "1.500" phải hiểu gi�
 test('số tháng, số kỳ người dùng gõ không đọc bằng Number (gõ sai thành trống hoặc thành 1)', () => {
   assert.deepEqual(files.filter(f => /Number\((f\.(usefulLifeMonths|remainingLifeMonths)|gen\.installments)\)/.test(source(f))), [])
 })
+
+test('chữ hiện cho người dùng không có dấu ghi nhớ của người viết phần mềm hay đường dẫn trong mã nguồn', () => {
+  const found: string[] = []
+  for (const f of files) {
+    const code = source(f)
+    visit(parseSync(f, code).program, [], n => {
+      const shown = n.type === 'JSXText' || n.type === 'Literal' && typeof n.value === 'string' ? String(n.value) : n.type === 'TemplateElement' ? String(n.value?.cooked) : ''
+      if (/CẦN XÁC MINH|legal\/|tệp mục/.test(shown)) found.push(`${at(f, code, n)} ${shown.trim().slice(0, 60)}`)
+    })
+  }
+  assert.deepEqual(found, [])
+})
+
+test('ô đánh dấu nằm cùng hàng với chữ của nó', () => {
+  const css = readFileSync(new URL('index.css', import.meta.url), 'utf8')
+  assert.match(css, /label:has\(> input\[type=checkbox\]\)[^{]*\{[^}]*flex-direction: row/)
+})

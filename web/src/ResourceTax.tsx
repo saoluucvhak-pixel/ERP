@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put, type Period } from './api'
 import { askForm, askText } from './ask'
-import { AccountSelect, DoneMsg, ErrorBox, ExportButton } from './common'
+import { AccountSelect, DoneMsg, ErrorBox, ExportButton, ShowHint } from './common'
 import { CostCenterSelect } from './CostCenterSelect'
 import { useCostCenters } from './costcenters'
 import { type Info, voucherLink } from './done'
@@ -177,6 +177,7 @@ function Fees() {
         rows={(f?.rows ?? []).map(r => [`${r.accountCode} ${r.accountName}`, r.item, r.quantity, r.amount, String(r.invoices)])} totals={f ? [['Cộng', '', null, f.total, null]] : undefined} />
     </div>
     <ErrorBox error={error} />{info && !error && <div className="msg ok">{info}</div>}
+    {!error && <ShowHint shown={f} />}
     {f && <>
       <table className="grid" aria-label="Phí thu hộ"><thead><tr><th>Tài khoản</th><th>Khoản phí</th><th className="num">Số lượng</th><th className="num">Số tiền</th><th className="num">Số hóa đơn</th></tr></thead>
         <tbody>{f.rows.map((r, i) => <tr key={i}><td>{r.accountCode} {r.accountName}</td><td>{r.item}</td><td className="num">{formatMoney(r.quantity)}</td><td className="num">{formatMoney(r.amount)}</td><td className="num">{r.invoices}</td></tr>)}

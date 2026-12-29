@@ -56,6 +56,14 @@ public sealed class CostCenterStructure
         return false;
     }
 
+    /// <summary>Ngày đầu tiên, tính từ <paramref name="from"/>, mà <paramref name="id"/> nằm dưới <paramref name="root"/>; trống nếu không có ngày nào.</summary>
+    public DateOnly? FirstUnder(Guid id, Guid root, DateOnly from)
+    {
+        foreach (var day in changes.Values.SelectMany(l => l).Select(x => x.EffectiveFrom).Where(d => d > from).Append(from).Distinct().Order())
+            if (IsUnder(id, root, day)) return day;
+        return null;
+    }
+
     /// <summary>Cây vào một ngày: cấp trên của từng trung tâm, để xếp dòng báo cáo.</summary>
     public List<CostCenter> TreeAt(DateOnly date) => centers.Values.Select(c => new CostCenter { Id = c.Id, CompanyId = c.CompanyId, Code = c.Code, Name = c.Name, IsActive = c.IsActive, ParentId = ParentAt(c.Id, date), RowVersion = c.RowVersion }).ToList();
 
