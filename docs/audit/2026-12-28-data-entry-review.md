@@ -79,4 +79,20 @@ Chị duyệt làm giai đoạn 3 ngày 29/12/2026. Phần này không đổi h�
 | Chỉ ra dòng tính hai lần và đường sửa | TK trung gian của tồn kho đầu kỳ phải về 0. Có lớn hơn Nợ: chứng từ số dư đầu kỳ ghi thẳng TK kho trong khi đã có phiếu nhập tồn, kho tính hai lần; cách sửa: đảo dòng kho, ghi vào TK trung gian. Nợ lớn hơn Có: còn thiếu phiếu nhập tồn. | cùng test trên |
 | Đối chiếu sổ cái với đối tác, ngoại tệ, kho, TSCĐ, trả trước | Ngoại tệ: dòng số dư đầu kỳ có loại tiền phải có nguyên tệ; tài khoản có phát sinh ngoại tệ sau ngày cắt mà số dư đầu kỳ không có nguyên tệ thì cảnh báo. Công nợ, kho, tài sản và trả trước, tạm ứng, vay, quỹ: chạy lại các mục của Đối chiếu dữ liệu tại ngày cắt. | `OpeningReconciliationService`, `GET /api/reconciliation/opening` |
 
-Chưa làm ở phần này: bảng phụ thuộc cuối kỳ, kịch bản khấu hao 2 triệu chia 80/20 rồi 3/1, kiểm thử xuyên suốt (phần 2).
+
+# Giai đoạn 3, phần 2: bảng phụ thuộc cuối kỳ, kịch bản khấu hao, kiểm thử xuyên suốt (29/12/2026)
+
+Không đổi hạch toán, không thêm quyền, không migration.
+
+| Yêu cầu | Cách làm | Bằng chứng |
+|---|---|---|
+| Bảng theo phụ thuộc thật của giá kho, khấu hao, phân bổ trả trước, lương, chi phí chung, sản xuất, giá vốn, tỷ giá, thuế, kết chuyển, báo cáo | Màn Kỳ kế toán, nút "Thứ tự việc cuối kỳ" của từng kỳ: 11 bước theo thứ tự, mỗi bước ghi bước phải làm trước. | `PeriodDependencyService`, `GET /api/periods/{id}/dependencies`, `PeriodDependencies.tsx` |
+| Trạng thái, số tiền, chứng từ nguồn, dữ liệu đổi sau lần chạy, tác vụ cần tính lại, người phụ trách, hành động đúng quyền | Trạng thái: đã chạy không đổi, chưa chạy, còn chứng từ chưa xong, dữ liệu đổi sau lần chạy, phải chạy lại, không áp dụng. Số tiền và chứng từ của lần chạy, người chạy lần cuối, số chứng từ ghi sổ vào kỳ sau lần chạy (kèm một số chứng từ), bước trước làm bước này phải chạy lại. Nút mở màn chạy chỉ hiện khi người xem có quyền chạy, không thì ghi quyền cần. Thuế và kết chuyển lấy từ bảng kiểm khóa kỳ. | `Depreciation2M_Split8020_Then31_MatchesTheLedger_ClosesOnce_AndTheBoardShowsWhatToRerun` |
+| Không tự động hạch toán từ bảng theo dõi | Bảng chỉ đọc, không có nút chạy hay ghi sổ; test kiểm số chứng từ không đổi khi xem bảng. | cùng test trên |
+| Máy khấu hao 2 triệu, 80% sản xuất, 20% quản lý; phần sản xuất chia 3/1 thành 1,2 và 0,4 triệu; khớp sổ, không nhân đôi khi kết chuyển | Thẻ chia chi phí 80/20 (6274 và 6424), chia 6274 theo sản lượng 3 và 1: đúng 1.200.000 và 400.000; giá thành A, B đúng số đó; kết chuyển chỉ đưa 400.000 chi phí quản lý vào kết quả, không có dòng 627 hay 154. Thẻ tài sản khớp sổ cái, sổ cân. | cùng test trên |
+| Sau điều chỉnh kỳ mở chỉ cảnh báo và chạy lại phần chịu ảnh hưởng; kỳ khóa theo quy trình có lý do và nhật ký | Ghi thêm 100.000 vào 6274 sau khi đã chạy: bước chia chi phí chung báo dữ liệu đổi (1 chứng từ), giá thành, kết chuyển, báo cáo báo phải chạy lại; khấu hao vẫn đạt; không có chứng từ nào tự lập. Khóa kỳ đi qua bảng kiểm với lý do cho từng mục còn mở; bảng phụ thuộc của kỳ đã khóa vẫn xem được. | cùng test trên |
+| Kiểm thử xuyên suốt, kiểm số trước và sau từng bước, tổng hợp bằng chi tiết, không lưu dở khi có lỗi | Một công ty thử: mua, trả hàng mua một phần, trả tiền và cấn hóa đơn, bán hai hóa đơn rồi thu một lần cho cả hai, chi phí đến muộn, khóa kỳ (còn chứng từ đã duyệt chưa ghi sổ thì không khóa được), ghi vào kỳ khóa bị từ chối không có bút toán dở, mở lại có lý do rồi ghi được. Sau mỗi bước: số dư đúng, sổ cái và chứng từ, công nợ chi tiết, kho khớp sổ cái, sổ cân. | `EndToEnd_PurchasePayReturn_SaleCollectTwo_LateCost_LockReopen_TiesOutAfterEachStep` |
+
+Các luồng xuyên suốt khác đã có ca kiểm tra riêng từ trước, không viết lại: nghiệm thu dịch vụ (`TradeTests.Acceptance32.cs`), sản xuất dở dang (`ClosingChain137Tests.*`), sửa chữa tài sản (`AssetLifecycleTests.cs`), lương (`PayrollTests*`), thuế GTGT khấu trừ (`ClosingChain137Tests.cs`, `GoLiveYearTests.cs`), lỗi giữa chừng không lưu dở (`TradeTests.CrossCycle.cs`).
+
+Khoảng trống phát hiện: phần mềm chỉ có đề nghị mua sắm tài sản (`AssetRequest`), chưa có đề nghị mua vật tư, hàng hóa nên luồng "đề nghị mua đến thanh toán" chỉ kiểm được từ bước mua. Làm đề nghị mua hàng là tính năng mới, cần chị duyệt riêng.

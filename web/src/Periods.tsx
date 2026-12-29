@@ -10,6 +10,8 @@ import { doneOf, voucherLink, type DoneOf, type Info } from './done'
 import { checkLinks, confirmationsOf } from './closecheck'
 import { YearResultPanel } from './YearResult'
 import type { YearResultRow } from './yearresults'
+import { PeriodDependencies } from './PeriodDependencies'
+import type { DependencyBoard } from './perioddeps'
 
 interface CheckItem { code: string; severity: string; title: string; count: number; amount: string | null; detail: string; screen: string }
 interface Checklist { periodId: string; from: string; to: string; periodNo: number; canLock: boolean; items: CheckItem[]; fingerprint: string }
@@ -24,6 +26,7 @@ export function PeriodsView() {
   const [info, setInfo] = useState<Info>(null)
   const [check, setCheck] = useState<Checklist | null>(null)
   const [reasons, setReasons] = useState<Record<string, string>>({})
+  const [deps, setDeps] = useState<DependencyBoard | null>(null)
   const [yearResults, setYearResults] = useState<YearResultRow[]>([])
   const [preview, setPreview] = useState<{ period: Period; data: ClosingPreview; production: boolean } | null>(null)
   const [asked] = useState(() => navStore.intent?.section === 'year-result')
@@ -39,6 +42,7 @@ export function PeriodsView() {
   const act = (fn: () => Promise<unknown>, msg: DoneOf) => run(async () => { const r = await fn(); setInfo(doneOf(msg, r)); await load() })
 
   const openCheck = (id: string) => run(async () => { setCheck(await get<Checklist>(`/periods/${id}/close-checklist`)); setReasons({}) })
+  const openDeps = (id: string) => run(async () => setDeps(await get<DependencyBoard>(`/periods/${id}/dependencies`)))
   const openPreview = (period: Period, production = false) => run(async () => setPreview({ period, production, data: await get<ClosingPreview>(`/closing/preview?periodId=${period.id}&production=${production}`) }))
   const generate = (p: Period, production: boolean) => act(async () => { const v = await post<Voucher>('/closing/generate', { periodId: p.id, production }); setPreview(null); return v },
     (v: Voucher) => ({ text: `Đã tạo chứng từ ${production ? 'chuyển chi phí sản xuất' : 'kết chuyển'} ${v.number} (Nháp). Duyệt và ghi sổ ở màn hình Chứng từ${production ? ', rồi tính giá thành trước khi kết chuyển kết quả' : ''}.`, links: [voucherLink(v.id, v.number)] }))
@@ -54,6 +58,7 @@ export function PeriodsView() {
       {!error && <DoneMsg done={info} />}
       <YearResultPanel rows={yearResults} asked={asked} busy={busy} error={error} onCreate={r => act(() => post<Voucher>('/closing/year-result', { fiscalYearId: r.fiscalYearId, fingerprint: r.fingerprint }),
         (v: Voucher) => ({ text: `Đã tạo chứng từ chuyển lãi, lỗ năm trước ${v.number} (Nháp). Gửi duyệt và ghi sổ ở màn hình Chứng từ.`, links: [voucherLink(v.id, v.number)] }))} />
+      {deps && <PeriodDependencies board={deps} onClose={() => setDeps(null)} />}
       {check && (
         <div className="panel" ref={checkRef} style={{ scrollMarginTop: 100 }}>
           <div className="toolbar"><strong>Bảng kiểm đóng kỳ {check.periodNo}</strong>
@@ -81,6 +86,7 @@ export function PeriodsView() {
             <td>{p.periodNo}</td><td>{formatDate(p.startDate)}</td><td>{formatDate(p.endDate)}</td>
             <td><span className={`badge ${p.status}`}>{p.status === 'Open' ? 'Mở' : 'Đã khóa'}</span></td>
             <td style={{ display: 'flex', gap: 6 }}>
+              {hasPermission('report.view') && <button disabled={busy} onClick={() => openDeps(p.id)}>Thứ tự việc cuối kỳ</button>}
               {p.status === 'Open' && <>
                 <button disabled={busy} onClick={() => openPreview(p)}>Xem trước kết chuyển</button>
                 <button disabled={busy} onClick={() => openCheck(p.id)}>Bảng kiểm và khóa sổ</button>
