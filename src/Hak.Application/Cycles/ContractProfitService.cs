@@ -92,7 +92,7 @@ public sealed class ContractProfitService(HakDbContext db)
             var ids = all.Where(a => picked.Contains(a.Id) || Under(a.ParentId)).Select(a => a.Id).ToList();
             // Không gồm kết chuyển cuối kỳ (627 sang 154, 641/642 sang 911) và đảo của kết chuyển, như TaxAppendixBuilder.NetDebitAsync:
             // nếu không, tháng đã kết chuyển có chi phí chung bằng 0 và cùng một tháng ra hai số trước, sau kết chuyển.
-            var rows = await (from l in db.JournalLines
+            var overheadLines = await (from l in db.JournalLines
                               join e in db.JournalEntries on l.JournalEntryId equals e.Id
                               join v in db.Vouchers on e.VoucherId equals v.Id
                               join o in db.Vouchers on v.ReversesVoucherId equals (Guid?)o.Id into os
@@ -100,7 +100,7 @@ public sealed class ContractProfitService(HakDbContext db)
                               where l.CompanyId == ctx.CompanyId && ids.Contains(l.AccountId) && l.PostingDate >= input.From && l.PostingDate <= input.To
                                     && e.VoucherType != VoucherTypes.Closing && (o == null || o.VoucherType != VoucherTypes.Closing)
                               select new { l.Side, l.Amount }).AsNoTracking().ToListAsync();
-            overheadTotal = rows.Sum(r => r.Side == Side.Debit ? r.Amount : -r.Amount);
+            overheadTotal = overheadLines.Sum(r => r.Side == Side.Debit ? r.Amount : -r.Amount);
         }
 
         // Trọng số theo tiêu thức; mẫu số bằng 0 hoặc không cùng đơn vị tính thì để chờ, không chia đại.
