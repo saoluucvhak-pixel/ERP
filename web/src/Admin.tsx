@@ -77,7 +77,7 @@ function Regimes({ onChange }: { onChange: () => void }) {
       {info && !error && <div className="msg ok">{info}</div>}
       <table className="grid"><thead><tr><th>Chế độ</th><th>Phiên bản</th><th>Hiệu lực</th><th>Căn cứ</th><th>Trạng thái</th></tr></thead>
         <tbody>{list.map(r => <tr key={r.id}>
-          <td>{r.regime} – {r.regimeName}</td><td>{r.version}</td><td>{r.effectiveFrom}{r.effectiveTo ? ` → ${r.effectiveTo}` : ''}</td>
+          <td>{r.regime} – {r.regimeName}</td><td>{r.version}</td><td>{formatDate(r.effectiveFrom)}{r.effectiveTo ? ` → ${formatDate(r.effectiveTo)}` : ''}</td>
           <td>{r.sources.map((s, i) => <div key={i}>{s.ruleGroup}: {s.documentNo}{s.article ? `, ${s.article}` : ''}{s.issuedDate ? ` (${s.issuedDate})` : ''}</div>)}</td>
           <td>{r.status === 'Verified'
             ? <span>Đã xác minh {formatDate(localDay(r.verifiedAt))} — {r.verificationNote}</span>
@@ -104,12 +104,12 @@ function Regimes({ onChange }: { onChange: () => void }) {
         {sources.length > 1 && <button onClick={() => setSources(x => x.filter((_, j) => j !== i))}>Bỏ</button>}
       </div>)}
       <div className="toolbar">
-        <button title="Chỉ điền form theo legal/TT99-2025/README.md — xem lại rồi tự bấm Khai báo; xác minh là bước riêng" onClick={() => {
+        <button title="Chỉ điền sẵn biểu mẫu; xem lại rồi tự bấm Khai báo, xác minh là bước riêng" onClick={() => {
           setF({ regimeCode: 'TT99', regimeName: 'Chế độ kế toán doanh nghiệp (Thông tư 99/2025/TT-BTC)', versionCode: '2025', effectiveFrom: '2026-01-01', effectiveTo: '' })
           setSources([['Hệ thống tài khoản', 'Điều 11, Phụ lục II'], ['Báo cáo tài chính', 'Điều 14–27, Phụ lục IV'], ['Chứng từ kế toán', 'Điều 8–10, Phụ lục I'],
             ['Sổ kế toán', 'Điều 12–13, Phụ lục III']].map(([ruleGroup, article]) => ({ ruleGroup, documentNo: '99/2025/TT-BTC', issuedDate: '2025-10-27', article, url: '' })))
         }}>Điền sẵn TT 99/2025</button>
-        <button title="Chỉ điền form theo legal/TT133-2016/README.md; xem lại rồi tự bấm Khai báo, xác minh là bước riêng" onClick={() => {
+        <button title="Chỉ điền sẵn biểu mẫu; xem lại rồi tự bấm Khai báo, xác minh là bước riêng" onClick={() => {
           setF({ regimeCode: 'TT133', regimeName: 'Chế độ kế toán doanh nghiệp nhỏ và vừa (Thông tư 133/2016/TT-BTC)', versionCode: '2016', effectiveFrom: '2017-01-01', effectiveTo: '' })
           setSources(REGIME_133.map(([ruleGroup, article]) => ({ ruleGroup, documentNo: '133/2016/TT-BTC', issuedDate: '2016-08-26', article, url: '' })))
         }}>Điền sẵn TT 133/2016</button>
@@ -156,7 +156,7 @@ function Companies({ reload, onChange }: { reload: number; onChange: () => void 
         <label>Mã số thuế <input value={f.taxCode} onChange={e => setF(x => ({ ...x, taxCode: e.target.value }))} /></label>
         <label>Đồng tiền hạch toán <select value={f.functionalCurrency} onChange={e => setF(x => ({ ...x, functionalCurrency: e.target.value }))}><option>VND</option><option>USD</option></select></label>
         <label>Chế độ kế toán <select value={f.regimeVersionId} onChange={e => setF(x => ({ ...x, regimeVersionId: e.target.value }))}><option value="">—</option>
-          {regimes.map(r => <option key={r.id} value={r.id}>{r.regime} {r.version} (từ {r.effectiveFrom}{r.status === 'Verified' ? ', đã xác minh' : ', CHƯA xác minh'})</option>)}</select></label>
+          {regimes.map(r => <option key={r.id} value={r.id}>{r.regime} {r.version} (từ {formatDate(r.effectiveFrom)}{r.status === 'Verified' ? ', đã xác minh' : ', CHƯA xác minh'})</option>)}</select></label>
         <button disabled={busy || !f.code || !f.name || !f.regimeVersionId} onClick={() => run(async () => {
           const created = await post<{ id: string }>('/admin/companies', { ...f, taxCode: f.taxCode || null })
           const code = f.code

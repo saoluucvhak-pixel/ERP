@@ -22,6 +22,11 @@ Chi tiết: `docs/audit/2026-12-29-purchase-requests.md`.
 
 # STATUS — theo Definition of Done (master prompt §48)
 
+## Rà soát toàn bộ phần mềm — 29/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — kết chuyển và khấu trừ thuế GTGT bù cho kỳ trước không còn tính hai lần khi kỳ sau đã gồm phần đó; kiểm kê kho không điều chỉnh một chênh lệch hai lần; 61 đường ghi báo rõ trường thiếu thay cho lỗi 500; sửa bố cục ô đánh dấu, nút, lời chỉ dẫn ở màn trống. Không migration, không đổi cách hạch toán.
+
+Chi tiết, kết quả kiểm tra: `docs/audit/2026-12-29-full-review.md`.
 
 ## Giá vốn GV01 đến GV05 (migration Phase70) — 28/12/2026
 

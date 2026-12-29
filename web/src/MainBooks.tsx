@@ -2,7 +2,7 @@ import { ItemSelect } from './ItemSelect'
 import { useEffect, useState } from 'react'
 import { get, type Account } from './api'
 import { journalBook, mainLedgerBook, type BookHead, type JournalBook, type MainLedger } from './bookform'
-import { BookExport, BookTable, ErrorBox } from './common'
+import { BookExport, BookTable, ErrorBox, ShowHint } from './common'
 import { useFresh } from './fresh'
 import { useAction, useCatalog } from './hooks'
 import { TYPE_VI } from './labels'
@@ -26,6 +26,7 @@ export function GeneralJournalView() {
         {book && <BookExport book={book} regime={data.head.regime} fileName={`So_nhat_ky_chung_${from}_${to}`} sheet="S03a-DN" disabled={!ready} />}
       </div>
       <ErrorBox error={error} />
+      <ShowHint shown={book || busy || error} />
       {book && rows.length === 0 && <p className="muted">Không có bút toán trong khoảng ngày.</p>}
       {book && <BookTable book={book} extra={[{ header: 'Đối tượng', cell: i => rows[i].partnerCode }, { header: 'Loại chứng từ', cell: i => TYPE_VI[rows[i].voucherType] ?? rows[i].voucherType }]} />}
       {book && <p className="muted">Số thứ tự dòng đếm từ ngày {formatDate(data.journal.yearStart)}; Sổ Cái dẫn về số này. Ghi sổ thêm chứng từ ở ngày trước thì số thứ tự các dòng sau thay đổi, nên in sổ khi kỳ đã khóa.</p>}
@@ -63,6 +64,7 @@ export function MainLedgerView() {
         {book && <BookExport book={book} regime={data.head.regime} fileName={`So_cai_${data.ledger.accountCode}_${from}_${to}`} sheet="S03b-DN" disabled={!ready} />}
       </div>
       <ErrorBox error={error} />
+      <ShowHint shown={book || busy || error} need={!accountId && 'tài khoản'} />
       {book && <BookTable book={book} />}
       {book && <p className="muted">Lũy kế từ đầu quý tính từ ngày {formatDate(data.ledger.quarterStart)}. Muốn có số dư cuối từng tháng thì xem từng tháng. Cột trang số của Nhật ký chung để trống, ghi tay sau khi in Nhật ký chung.</p>}
     </>

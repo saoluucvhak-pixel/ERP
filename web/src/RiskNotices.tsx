@@ -50,7 +50,7 @@ export function RiskNotices({ configured }: { configured: boolean }) {
             {r.status === 'Responded' && <button disabled={busy} onClick={() => run(async () => { await post(`/einvoice/risk-notices/${r.id}/close`, { rowVersion: r.rowVersion }); setInfo(`Đã đóng ${r.number}.`); await load() })}>Đóng</button>}</td></tr>)}
           {rows.length > 0 && lf.shown.length === 0 && <tr><td colSpan={6} className="muted">{lf.empty}</td></tr>}
           {rows.length === 0 && <tr><td colSpan={6} className="muted">Chưa có thông báo của cơ quan thuế. Ghi nhận khi nhận được văn bản; ERP theo dõi hạn và việc phản hồi, không tự đổi hóa đơn.</td></tr>}</tbody></table></div>
-      <p className="muted">✓ = hóa đơn phát hành từ ERP (tự ghép theo ký hiệu + số). Hạn phản hồi nhập theo nội dung thông báo [CẦN XÁC MINH thời hạn theo Thông tư 91/2026]. Sai sót phải sửa thì lập hóa đơn điều chỉnh / thay thế hoặc thông báo 04/SS rồi gắn vào phản hồi.</p>
+      <p className="muted">✓ = hóa đơn phát hành từ ERP (tự ghép theo ký hiệu + số). Hạn phản hồi nhập theo nội dung thông báo; phần mềm không tự tính hạn. Sai sót phải sửa thì lập hóa đơn điều chỉnh / thay thế hoặc thông báo 04/SS rồi gắn vào phản hồi.</p>
 
       {form && <Modal title="Ghi nhận thông báo 01/TB-RSĐT" onClose={() => setForm(null)} busy={busy}
         footer={<><button onClick={() => setForm(null)}>Đóng</button><button className="primary" disabled={busy || !form.no.trim() || !form.reason.trim()} onClick={() => run(async () => {

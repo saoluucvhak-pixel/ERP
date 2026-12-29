@@ -64,7 +64,7 @@ export function StockCounts({ warehouses, items, accounts, past }: Props) {
       ]} />
       <ErrorBox error={error} />
       {!error && <DoneMsg done={info} />}
-      {form && <CountForm key={form.id ?? 'new'} initial={form} warehouses={warehouses} items={items} onClose={() => setForm(null)} onSaved={n => { setForm(null); setInfo(`Đã lưu biên bản ${n} (nháp). Người xác nhận mở biên bản để chốt số sổ.`); load() }} />}
+      {form && <CountForm key={form.id ?? 'new'} initial={form} warehouses={warehouses} items={items} onClose={() => setForm(null)} onSaved={async n => { setForm(null); setInfo(null); await load(); setInfo(`Đã lưu biên bản ${n} (nháp). Người xác nhận mở biên bản để chốt số sổ.`) }} />}
       <SmartFilter label="Biên bản kiểm kê kho" state={f} patch={pf} clear={cf} dateLabel="ngày kiểm kê" shown={shown.length} total={rows.length} placeholder="Tìm số biên bản, kho, số phiếu, ghi chú"
         chips={[{ key: 'Draft', label: 'Chờ xác nhận', count: count(r => r.status === 'Draft') }, { key: 'open', label: 'Chờ lập phiếu', count: count(r => r.status === 'Confirmed' && r.surplus + r.shortage > 0) }, { key: 'Adjusted', label: 'Đã lập phiếu', count: count(r => r.status === 'Adjusted') }]} />
       <div className="scroll"><table className="grid" aria-label="Biên bản kiểm kê kho">

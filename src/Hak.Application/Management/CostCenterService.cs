@@ -92,6 +92,9 @@ public sealed class CostCenterService(HakDbContext db, AuditService audit, ICloc
                     throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày đổi cấp trên {from.Vn()} trước lần đổi gần nhất ({history[^1].EffectiveFrom.Vn()}); không ghi lùi lịch sử cấp trên.");
                 if (history.Count == 0) db.CostCenterParentChanges.Add(new CostCenterParentChange { Id = Ids.New(), CompanyId = ctx.CompanyId, CostCenterId = c.Id, ParentId = c.ParentId, EffectiveFrom = DateOnly.MinValue, Assumed = true, RecordedAt = clock.UtcNow, RecordedBy = ctx.UserId });
                 db.CostCenterParentChanges.Add(new CostCenterParentChange { Id = Ids.New(), CompanyId = ctx.CompanyId, CostCenterId = c.Id, ParentId = input.ParentId, EffectiveFrom = from, RecordedAt = clock.UtcNow.AddTicks(1), RecordedBy = ctx.UserId });
+                // Cây hiện tại không vòng chưa đủ: hai trung tâm đổi cấp trên ở hai ngày khác nhau có thể thành cấp trên của nhau trong một khoảng ngày, khi đó cả hai mất khỏi báo cáo của khoảng đó.
+                if (input.ParentId is { } above && (await CostCenterStructure.LoadAsync(db, ctx.CompanyId)).FirstUnder(above, c.Id, from) is { } day)
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày {day.Vn()}, cấp trên {all.First(x => x.Id == above).Code} vẫn còn thuộc {c.Code} nên không nhận {c.Code} làm cấp dưới được. Chọn ngày hiệu lực sau khi {all.First(x => x.Id == above).Code} đã tách ra.");
             }
             (c.Code, c.Name, c.ParentId, c.IsActive) = (code, name, input.ParentId, input.IsActive);
             c.RowVersion++;

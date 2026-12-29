@@ -92,7 +92,7 @@ function Roles() {
       <div className="toolbar"><button disabled={busy || roles.length === 0} onClick={suggest}>Gợi ý theo số hiệu tài khoản</button>
         {chosen.length > 0 && <button className="primary" disabled={busy} onClick={saveAll}>Lưu {chosen.length} vai trò đã chọn</button>}</div>
       <div className="scroll"><table className="grid"><thead><tr><th>Phân hệ</th><th>Vai trò</th><th>Ý nghĩa</th><th>Đang ánh xạ</th><th>Đổi thành</th><th /></tr></thead>
-        <tbody>{roles.map(r => <tr key={r.code}><td>{r.module}</td><td>{r.code}</td><td style={{ whiteSpace: 'normal' }}>{r.description}</td>
+        <tbody>{roles.map(r => <tr key={r.code}><td>{r.module}</td><td>{r.code}</td><td style={{ whiteSpace: 'normal', minWidth: 260 }}>{r.description}</td>
           <td>{r.account ?? <span className="muted">{r.optional ? 'tùy chọn (dùng vai trò chung)' : 'chưa ánh xạ'}</span>}</td>
           <td><AccountSelect accounts={accounts} value={pick[r.code] ?? ''} onChange={v => setPick(p => ({ ...p, [r.code]: v }))} ariaLabel={`TK cho ${r.code}`} /></td>
           <td>{pick[r.code] && <button disabled={busy} onClick={() => run(async () => {

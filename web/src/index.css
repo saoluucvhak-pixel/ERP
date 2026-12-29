@@ -34,6 +34,11 @@ input, select, textarea { font: inherit; padding: 4px 6px; border: 1px solid var
 input.num { text-align: right; font-variant-numeric: tabular-nums; }
 label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 12px; }
 label > input, label > select { color: var(--text); font-size: 14px; }
+/* Ô đánh dấu nằm cạnh chữ của nó, không nằm trên đầu như ô nhập. */
+label:has(> input[type=checkbox]), label:has(> input[type=radio]) { flex-direction: row; align-items: center; gap: 6px; color: var(--text); font-size: 14px; }
+.form-row > label:has(> input[type=checkbox]), .form-grid > label:has(> input[type=checkbox]), .toolbar > label:has(> input[type=checkbox]) { align-self: end; min-height: 31px; }
+.form-row > button, .form-grid > button { align-self: end; }
+.form-grid > button { justify-self: start; }
 
 .shell { display: grid; grid-template-columns: 210px 1fr; min-height: 100vh; }
 .sidebar { background: var(--sidebar); color: var(--sidebar-text); padding: 12px 0; }
@@ -59,7 +64,7 @@ label > input, label > select { color: var(--text); font-size: 14px; }
 .grid.book tr.clickable { cursor: pointer; }
 .grid tbody tr:nth-child(even) { background: var(--row-alt); }
 .grid tbody tr.selected { outline: 2px solid var(--accent); outline-offset: -2px; }
-.grid td.num, .grid th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.grid td.num, .grid th.num, .grid td:has(> input.num) { text-align: right; font-variant-numeric: tabular-nums; }
 .grid tfoot td { font-weight: 600; border-top: 2px solid var(--line); }
 .scroll { overflow: auto; max-height: calc(100vh - 210px); border: 1px solid var(--line); border-radius: 6px; }
 .form-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }

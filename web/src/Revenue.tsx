@@ -115,7 +115,7 @@ export function RevenueView() {
   const copies = (title: string, labels: string[], body: ReactNode) => (
     <>{labels.map((l, i) => <div className="copy" key={i}>
       <div><b><PrintCompany /></b></div><h1>{title}</h1><div className="center"><i>Liên {i + 1}: {l}</i></div>{body}
-      <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu mẫu theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div></div>)}</>)
+      <div className="foot">Mẫu in nội bộ {PRODUCT_NAME}, chưa đối chiếu mẫu theo chế độ kế toán. In lúc <PrintedAt />.</div></div>)}</>)
   const printDispatch = (d: Dispatch) => setPrint(copies('LỆNH BÁN HÀNG', ['Kho hàng (làm căn cứ xuất kho)', 'Bộ phận chuẩn bị hàng', 'Bộ phận lập hóa đơn', 'Khách hàng (thông báo chấp nhận đơn đặt hàng)'], <>
     <div className="center">Số: <b>{d.number}</b> · Ngày {d8(d.dispatchDate)} · Theo đơn đặt hàng {d.orderNumber}</div>
     <p>Khách hàng: <b>{d.partnerName}</b>{d.partnerAddress ? ` · ${d.partnerAddress}` : ''}</p><p>Nơi giao: {d.shipTo ?? '………………………………'} · Xuất từ kho: {d.warehouseCode}</p>
@@ -149,7 +149,7 @@ export function RevenueView() {
       {more(overdueTotals(n.invoices).functional) && <p>{n.invoices.some(i => i.currency) ? 'Phần bằng tiền Việt Nam, bằng chữ' : 'Bằng chữ'}: <i>{amountInWords(overdueTotals(n.invoices).functional)}</i></p>}
       <p>Đề nghị quý khách thanh toán trong thời gian sớm nhất hoặc liên hệ để thống nhất kế hoạch thanh toán. Nếu số liệu có chênh lệch, xin phản hồi để đối chiếu. Nếu quý khách đã thanh toán, xin bỏ qua thông báo này.</p>
       <div className="signs"><div><b>Kế toán công nợ</b><br /><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><br /><i>(Ký, họ tên)</i></div><div><b>Giám đốc</b><br /><i>(Ký, họ tên, đóng dấu)</i></div></div>
-      <div className="foot">Mẫu in nội bộ {PRODUCT_NAME} — chưa đối chiếu mẫu theo chế độ kế toán [CẦN XÁC MINH]. In lúc <PrintedAt />.</div>
+      <div className="foot">Mẫu in nội bộ {PRODUCT_NAME}, chưa đối chiếu mẫu theo chế độ kế toán. In lúc <PrintedAt />.</div>
     </div>)
 
   // ---- reports
@@ -267,7 +267,7 @@ export function RevenueView() {
       </div>
 
       <div className="panel" data-section="overdue">
-        <div className="toolbar"><strong>Nợ quá hạn theo khách hàng</strong><span className="muted">in thông báo gửi khách (tệp mục V.1.1.2.9)</span></div>
+        <div className="toolbar"><strong>Nợ quá hạn theo khách hàng</strong><span className="muted">in thông báo gửi khách</span></div>
         <div className="scroll"><table className="grid"><thead><tr><th>Khách hàng</th><th>Liên hệ</th><th className="num">Số hóa đơn</th><th className="num">Quá hạn lâu nhất (ngày)</th><th className="num">Tổng nợ quá hạn</th><th /></tr></thead>
           <tbody>{overdue.map(n => <tr key={n.partnerId}><td>{n.partnerCode} – {n.partnerName}</td><td>{[n.phone, n.email].filter(Boolean).join(' · ')}</td><td className="num">{n.invoices.length}</td>
             <td className="num" style={{ color: 'var(--danger)' }}>{n.maxDaysOverdue}</td><td className="num">{formatMoney(n.totalOpen)}{n.invoices.some(i => i.currency) && <div className="muted">{totalOwed(n).join(' + ')}</div>}</td><td><button onClick={() => printNotice(n)}>In thông báo</button></td></tr>)}

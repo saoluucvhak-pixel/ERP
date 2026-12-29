@@ -324,7 +324,7 @@ public sealed partial class DiscountAgreementService
             var stored = await db.Vouchers.AsNoTracking().Include(v => v.Lines).FirstAsync(v => v.Id == voucher.Id);
             run.SettlementSnapshot = JsonSerializer.Serialize(new SettlementSnapshot(3, old.FunctionalDecimalPlaces,
                 old.Statement with { TotalSales = statementRows.Sum(r => r.Sales), TotalDiscount = run.Amount, Percent = p.Plan.Percent, Rows = statementRows, Mode = "Bổ sung / thu hồi CKTM bằng hạch toán điều chỉnh",
-                    Warning = "Bổ sung / thu hồi bằng chứng từ hạch toán: không có hóa đơn điều chỉnh và không đổi thuế GTGT [CẦN XÁC MINH cách xử lý thuế]; dấu dương là bổ sung, âm là thu hồi." },
+                    Warning = "Bổ sung / thu hồi bằng chứng từ hạch toán: không có hóa đơn điều chỉnh và không đổi thuế GTGT (kế toán trưởng xem lại cách xử lý thuế); dấu dương là bổ sung, âm là thu hồi." },
                 new(id, p.Plan.Eligible, p.Plan.Percent, run.Amount, null, null, true, previewRows), old.Policy, sources,
                 stored.PostingDate, stored.Lines.Select(l => new FrozenAccountingLine(l.AccountId, l.Side, l.Amount, l.PartnerId, l.SettleJournalLineId)).ToList(), p.Target, revaluations));
             var agreement = await db.DiscountAgreements.SingleAsync(a => a.Id == id); agreement.RowVersion++;

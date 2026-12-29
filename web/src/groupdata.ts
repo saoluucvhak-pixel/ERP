@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { get } from './api'
 import type { CardKind } from './allocation'
+import { usePermission } from './perms'
 import { branchOf, effectiveDefaults, fitsKind, type ItemDefaults } from './grouptree'
 
 export type GroupDomain = 'Partner' | 'Item' | 'Asset' | 'Warehouse'
@@ -27,11 +28,13 @@ export function useGroups(domain: GroupDomain, kind?: CardKind) {
   const [all, setTree] = useState<GroupRow[]>([])
   const tree = useMemo(() => all.filter(g => fitsKind(g, kind)), [all, kind])
   const [links, setLinks] = useState<GroupLink[]>([])
+  const canView = usePermission('voucher.view')
   const reload = useCallback(async () => {
+    if (!canView) { setTree([]); setLinks([]); return }   // máy chủ đòi quyền này; vai trò hẹp (thủ kho) thì không hiện ô lọc theo nhóm
     try {
       setTree(await get<GroupRow[]>(`/groups/${domain}`)); setLinks(await get<GroupLink[]>(`/groups/${domain}/links`))
     } catch { setTree([]); setLinks([]) }
-  }, [domain])
+  }, [domain, canView])
   // oxlint-disable-next-line react/set-state-in-effect -- tải cây nhóm khi mở
   useEffect(() => { reload() }, [reload])
   const byId = useMemo(() => Object.fromEntries(all.map(g => [g.id, g])), [all])

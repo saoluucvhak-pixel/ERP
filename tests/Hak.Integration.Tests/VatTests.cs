@@ -260,6 +260,55 @@ public class VatTests
         Assert.Equal(ErrorCodes.DuplicateSource, await CodeOf(() => offset.GenerateAsync(fx.H.Preparer, period.Id)));
     }
 
+    /// <summary>Số khấu trừ tính lũy kế: kỳ sau đã khấu trừ cả phần của kỳ trước thì lập bù kỳ trước là trừ hai lần.</summary>
+    [Fact]
+    public async Task PeriodEndOffset_IsNotCountedTwice_WhenAnEarlierPeriodIsMadeAfterALaterOne()
+    {
+        using var fx = await SetupAsync();
+        var (s, h) = (fx.S, fx.H);
+        var offset = new VatOffsetService(s.Db, s.Engine, s.Audit, h.Clock);
+        async Task<Guid> Period(int m) => await s.Db.AccountingPeriods.Where(p => p.CompanyId == h.CompanyId && p.StartDate == D(m, 1)).Select(p => p.Id).SingleAsync();
+        async Task PostAsync(Voucher v) { await s.Engine.SubmitAsync(h.Preparer, v.Id); await s.Engine.ApproveAsync(h.Approver, v.Id); await s.Engine.PostAsync(h.Approver, v.Id); }
+        await Book(fx, InvoiceKind.Purchase, fx.Sup, "1C26TAA", "0000931", 10_000_000, 10, D(2, 5));
+        await Book(fx, InvoiceKind.Sales, fx.Cus, "1C26TBB", "0000932", 20_000_000, 8, D(2, 10));
+        var (feb, mar) = (await Period(2), await Period(3));
+
+        // Nháp tháng 2 còn treo: số của tháng 3 gồm cả phần đó nên chưa cho lập.
+        var early = await offset.GenerateAsync(h.Preparer, feb);
+        Assert.Contains((await offset.PreviewAsync(h.Auditor, mar)).Problems, p => p.Contains(early.Number));
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => offset.GenerateAsync(h.Preparer, mar)));
+        await s.Engine.CancelAsync(h.Preparer, early.Id, "Lập lại");
+
+        // Tháng 3 đã khấu trừ hết phần của tháng 2: không lập bù tháng 2 được nữa.
+        var late = await offset.GenerateAsync(h.Preparer, mar);
+        Assert.Contains((await offset.PreviewAsync(h.Auditor, feb)).Problems, p => p.Contains(late.Number));
+        await PostAsync(late);
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => offset.GenerateAsync(h.Preparer, feb)));
+        Assert.Equal((0m, -600_000m), (await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["VATIN"], D(3, 31)), await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["VATOUT"], D(3, 31))));
+
+        // Đảo chứng từ của tháng 3 thì lập lại được theo đúng thứ tự.
+        await s.Engine.ReverseAsync(h.Approver, late.Id, D(3, 31), "Lập lại theo thứ tự");
+        await PostAsync(await offset.GenerateAsync(h.Preparer, feb));
+        Assert.Equal(0m, (await offset.PreviewAsync(h.Auditor, mar)).OffsetAmount);
+        Assert.Equal((0m, -600_000m), (await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["VATIN"], D(3, 31)), await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["VATOUT"], D(3, 31))));
+    }
+
+    /// <summary>Hóa đơn bị đảo sau khi lập nháp khấu trừ: ghi sổ nháp cũ sẽ trừ quá số thuế còn lại.</summary>
+    [Fact]
+    public async Task PeriodEndOffset_DraftIsRefused_WhenTheVatItOffsetsIsGone()
+    {
+        using var fx = await SetupAsync();
+        var (s, h) = (fx.S, fx.H);
+        var offset = new VatOffsetService(s.Db, s.Engine, s.Audit, h.Clock);
+        var mar = await s.Db.AccountingPeriods.Where(p => p.CompanyId == h.CompanyId && p.StartDate == D(3, 1)).Select(p => p.Id).SingleAsync();
+        var purchase = await Book(fx, InvoiceKind.Purchase, fx.Sup, "1C26TAA", "0000941", 10_000_000, 10, D(3, 5));
+        await Book(fx, InvoiceKind.Sales, fx.Cus, "1C26TBB", "0000942", 20_000_000, 8, D(3, 10));
+        var draft = await offset.GenerateAsync(h.Preparer, mar);
+        var version = await s.Db.CommercialInvoices.AsNoTracking().Where(i => i.Id == purchase.Id).Select(i => i.RowVersion).SingleAsync();
+        await fx.Inv.ReverseAsync(h.Approver, purchase.Id, D(3, 20), "Hủy", version);
+        Assert.Equal(ErrorCodes.ConcurrencyConflict, await CodeOf(() => s.Engine.SubmitAsync(h.Preparer, draft.Id)));
+    }
+
     [Fact]
     public async Task PeriodEndOffset_UsesTheAccountsTheUserPicks_AndRejectsOverlap()
     {

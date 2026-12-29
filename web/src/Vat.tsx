@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { applySuggestions, type Suggestion } from './vatDraft'
 import { get, post, postRaw, put, type Period } from './api'
 import { askText } from './ask'
-import { AccountSelect, ErrorBox, ExportButton, FlowStrip } from './common'
+import { AccountSelect, ErrorBox, ExportButton, FlowStrip, ShowHint } from './common'
 import { useAction, useCatalog } from './hooks'
 import { navStore } from './nav'
 import { eInvoiceFromXml, type EInvoiceJson } from './einvoicexml'
@@ -67,6 +67,7 @@ function Reconciliation() {
         { label: 'Tờ khai GTGT (số đã kê khai)', journal: false, count: 'nộp thì khóa, bổ sung khi sai' },
       ]} />
       <ErrorBox error={error} />
+      {!error && !sum && <p className="muted">Chọn khoảng ngày, rồi bấm Đối chiếu.</p>}
       {sum && <div className={sum.netPayable == null ? 'msg error' : 'panel'}>Thuế phát sinh trong kỳ theo sổ: đầu ra <strong>{sum.outputVat == null ? 'chưa có dữ liệu' : formatMoney(sum.outputVat)}</strong>, đầu vào <strong>{sum.inputVat == null ? 'chưa có dữ liệu' : formatMoney(sum.inputVat)}</strong>, chênh lệch <strong>{sum.netPayable == null ? 'chưa tính được' : formatMoney(sum.netPayable)}</strong> <span className="muted">· {sum.note}</span></div>}
       {data && <>
         <div className={`msg ${data.isClean ? 'ok' : 'error'}`}>{data.isClean ? `Khớp hoàn toàn (${data.matched} hóa đơn).` : `${data.matched} hóa đơn khớp; ${data.differences.length} sai lệch cần xử lý.`}</div>
@@ -101,6 +102,7 @@ function Listing() {
           rows={(rows ?? []).flatMap(r => r.byRate.map(b => [r.series, r.invoiceNo, r.invoiceDate, r.postingDate, r.receivedDate ?? '', r.counterpartyTaxCode ?? '', r.counterpartyName, b.rate === 'KCT' ? 'KCT' : b.rate + '%', b.amount, b.vat]))} />
       </div>
       <ErrorBox error={error} />
+      <ShowHint shown={rows || busy || error} />
       {rows && <div className="scroll"><table className="grid">
         <thead><tr><th>Ký hiệu/Số HĐ</th><th>Ngày HĐ</th><th>Ngày HT</th><th>Ngày nhận CKTM NCC</th><th>MST</th><th>Tên</th><th>Thuế suất</th><th className="num">Tiền hàng</th><th className="num">Thuế</th></tr></thead>
         <tbody>{rows.flatMap(r => r.byRate.map(b => <tr key={r.invoiceId + b.rate}><td>{r.series}/{r.invoiceNo}{r.purpose !== 'Normal' ? ` (${r.purpose})` : ''}</td><td>{formatDate(r.invoiceDate)}</td><td>{formatDate(r.postingDate)}</td><td>{r.receivedDate ? formatDate(r.receivedDate) : '—'}</td>
@@ -154,7 +156,7 @@ function ImportEInvoices() {
               <td style={{ whiteSpace: 'normal', color: r.errors.length ? 'var(--danger)' : 'var(--ok)' }}>{r.errors.length ? r.errors.join(' ') : 'Đọc được'}</td></tr>)}</tbody>
           </table></div>
           <button className="primary" style={{ marginTop: 8 }} disabled={busy || !xmlRows.some(r => r.invoice)} onClick={sendXml}>Nhập {xmlRows.filter(r => r.invoice).length} hóa đơn đọc được</button>
-          <p className="muted">Hãy đối chiếu vài dòng với hóa đơn gốc trước khi nhập. Tệp lỗi không được nhập. Định dạng XML chưa được kiểm chứng trên tệp thật của nhà cung cấp HĐĐT của HAK [CẦN XÁC MINH].</p>
+          <p className="muted">Hãy đối chiếu vài dòng với hóa đơn gốc trước khi nhập. Tệp lỗi không được nhập. Định dạng XML chưa được kiểm chứng trên tệp thật của mọi nhà cung cấp hóa đơn điện tử.</p>
         </>}
       </div>
       <div className="panel">

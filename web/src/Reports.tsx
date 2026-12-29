@@ -4,7 +4,7 @@ import { PastVouchers } from './PastVouchers'
 import { useEffect, useRef, useState } from 'react'
 import { get, post, type OpenItem, type TrialBalanceRow } from './api'
 import { askText } from './ask'
-import { AccountSelect, BookExport, BookTable, ErrorBox, ExportButton, PartnerSelect } from './common'
+import { AccountSelect, BookExport, BookTable, ErrorBox, ExportButton, PartnerSelect, ShowHint } from './common'
 import { CostCenterSelect } from './CostCenterSelect'
 import { useCostCenters } from './costcenters'
 import { foreignBook, foreignForms, formLines, ledgerBook, ledgerForms, partnerBook, periodText, suggestForm, trialBalanceColumns, type BookHead, type ForeignForm, type Ledger, type LedgerForm, type PartnerBalances } from './bookform'
@@ -49,6 +49,7 @@ export function TrialBalanceView() {
           warnings={[...(data && !data.isBalanced ? ['Bảng KHÔNG cân đối, cần kiểm tra trước khi dùng.'] : []), ...(rollup ? ['Có dòng tài khoản tổng hợp đã gồm số của tài khoản chi tiết; dòng Cộng không cộng trùng.'] : [])]} />
       </div>
       <ErrorBox error={error} />
+      <ShowHint shown={data || busy || error} />
       {data && (
         <>
           <div className={`msg ${data.isBalanced ? 'ok' : 'error'}`}>{data.isBalanced ? 'Cân đối: tổng Nợ = tổng Có ở mọi cột.' : 'KHÔNG cân đối — cần kiểm tra ngay.'}</div>
@@ -126,7 +127,7 @@ export function AccountLedgerView() {
           {Object.entries({ ...ledgerForms, ...foreignForms }).sort(([a], [b]) => a.localeCompare(b)).map(([k, name]) => <option key={k} value={k}>{k} – {name}</option>)}
           <option value="partners">Tổng hợp theo đối tượng</option></select></label>
         {view !== 'partners' && <label>Đối tượng<PartnerSelect partners={partners} value={partnerId} onChange={setPartnerId} /></label>}
-        {view !== 'partners' && centers.length > 0 && <label title="Chỉ các dòng gắn bộ phận này và bộ phận cấp dưới; số dư đầu kỳ cũng tính theo bộ phận">Bộ phận<CostCenterSelect centers={centers} value={centerId} onChange={setCenterId} ariaLabel="Lọc bộ phận" /></label>}
+        {view !== 'partners' && centers.length > 0 && <label title="Chỉ các dòng gắn bộ phận này và bộ phận cấp dưới; số dư đầu kỳ cũng tính theo bộ phận">Bộ phận<CostCenterSelect centers={centers} value={centerId} onChange={setCenterId} ariaLabel="Lọc bộ phận" empty="Tất cả" /></label>}
         {foreign && <label>Loại ngoại tệ<select value={currency} onChange={e => setWanted(e.target.value)}>{(currencies ?? []).map(c => <option key={c}>{c}</option>)}</select></label>}
         <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
@@ -134,6 +135,7 @@ export function AccountLedgerView() {
         {book && <BookExport book={book} regime={data?.head.regime} fileName={`${view === 'partners' ? 'Tong_hop_doi_tuong' : view.replace('-DN', '')}_${account?.code ?? ''}_${from}_${to}`} sheet={view === 'partners' ? 'Tổng hợp đối tượng' : view} disabled={!ready} />}
       </div>
       <ErrorBox error={error} />
+      <ShowHint shown={book || busy || error || (foreign && currencies?.length === 0)} need={!accountId ? 'tài khoản' : foreign && !currency && 'loại tiền'} />
       {foreign && currencies?.length === 0 && <p className="muted">Đến ngày đã chọn, tài khoản này chưa có dòng nào ghi bằng ngoại tệ.</p>}
       {book && <BookTable book={book} onRow={view === 'partners' ? openPartner : undefined} />}
       {book && view === 'partners' && <p className="muted">Bấm một dòng để mở sổ chi tiết của đối tượng đó.</p>}
@@ -288,6 +290,7 @@ export function ReceivablesView() {
           rows={(aging?.rows ?? []).map(r => [r.partnerCode, r.partnerName, r.noDueDate, r.notDue, r.dueToday, ...r.buckets, r.openObligations, r.unappliedCredits, r.net])} />
       </div>
       <ErrorBox error={error} />
+      <ShowHint shown={view || busy || error} need={!accountId && 'tài khoản công nợ'} />
       {info && !error && <div className="msg ok">{info}</div>}
       {confirm && <DebtConfirmation ledger={confirm} partner={(() => { const p = partners.find(x => x.id === partnerId); return p ? `${p.code} – ${p.name}` : '' })()} from={`${asOf.slice(0, 4)}-01-01`} to={asOf} onDone={() => setConfirm(null)} />}
       {offsetting && partnerId && <DebtOffset partnerId={partnerId} date={asOf} onClose={() => setOffsetting(false)} />}
