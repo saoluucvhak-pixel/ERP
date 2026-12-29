@@ -268,6 +268,9 @@ public sealed partial class ReconciliationCenterService
         foreach (var a in active.Where(a => statements.All(b => b.BankAccountId != a.AccountId)).OrderBy(a => codes[a.AccountId], StringComparer.Ordinal))
             sheet.Add(ReconcileStatus.Warning, "Thiếu sao kê", $"TK {codes[a.AccountId]}", s.To, null, a.Net,
                 $"Chưa có sao kê để đối chiếu: {a.Count} dòng ghi sổ trong kỳ. Nhập sao kê của kỳ này.", new("bank", Tab: "recon"));
+        foreach (var x in await Hak.Application.Fx.FxPaymentService.AverageShiftsAsync(db, s.Company, s.From, s.To))
+            sheet.Add(ReconcileStatus.Warning, "Chi ngoại tệ và giá bình quân", $"{x.VoucherNumber}, TK {x.AccountCode} {x.Currency}", x.Date, x.Expected, x.Booked,
+                $"Có chứng từ ngoại tệ ghi lùi ngày sau khi phiếu chi {x.Foreign.Vn(2)} {x.Currency} đã ghi: theo đúng thứ tự, giá trị xuất quỹ là {x.Expected.Vn()} thay vì {x.Booked.Vn()}. Phiếu đã ghi không tự sửa; xử lý theo quy trình duyệt.", ReconcileTarget.Voucher(x.VoucherId));
         sheet.Notes.Add($"{counts.Count} biên bản kiểm kê quỹ trong kỳ.");
     }
 }

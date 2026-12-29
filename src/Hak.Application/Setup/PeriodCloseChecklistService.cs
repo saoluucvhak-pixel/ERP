@@ -32,7 +32,7 @@ public sealed record CloseConfirmation(string Code, string Reason);
 /// Chỉ đọc. Khóa kỳ theo bảng kiểm (<see cref="LockCheckedAsync"/>) từ chối khi còn lỗi chặn hoặc còn mục cần xác nhận mà chưa ghi lý do; bảng kiểm lúc khóa được lưu vào nhật ký.
 /// </summary>
 public sealed class PeriodCloseChecklistService(HakDbContext db, StockService stock, SettlementService settlement, AssetService assets, LoanService loans, InvoiceService invoices, SetupService setup, Hak.Application.Tax.VatOffsetService vat, Hak.Application.Audit.AuditService audit,
-    Hak.Application.Advances.AdvanceService? advances = null)
+    Hak.Application.Advances.AdvanceService? advances = null, Hak.Application.Fx.FxService? fx = null)
 {
     public async Task<PeriodCloseChecklist> ForPeriodAsync(SessionContext ctx, Guid periodId)
     {
@@ -119,6 +119,11 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
         var unmatched = await (from l in db.BankStatementLines join st in db.BankStatements on l.StatementId equals st.Id
                                where st.CompanyId == ctx.CompanyId && l.TransactionDate >= periodStart && l.TransactionDate <= periodEnd && l.Status != StatementLineStatus.Matched select l.Id).CountAsync();
         Add("BANK_UNMATCHED", Sev(unmatched > 0, "Confirm"), "Dòng sao kê chưa khớp sổ", unmatched, null, unmatched > 0 ? "Đối chiếu ngân hàng là bước riêng; còn dòng chưa khớp (kể cả phí, lãi chờ xử lý)." : "", "bank");
+        // Chi ngoại tệ đã ghi sổ mà giá bình quân đổi do chứng từ ghi lùi ngày: vẫn cho khóa kỳ, người khóa xác nhận kèm lý do, không tự sửa phiếu đã ghi (quyết định 17).
+        var shifts = await Hak.Application.Fx.FxPaymentService.AverageShiftsAsync(db, ctx.CompanyId, periodStart, periodEnd);
+        Add("FX_AVERAGE_SHIFT", Sev(shifts.Count > 0, "Confirm"), "Chi ngoại tệ lệch giá bình quân do chứng từ ghi lùi ngày", shifts.Count, shifts.Count > 0 ? shifts.Sum(x => Math.Abs(x.Difference)) : null,
+            shifts.Count > 0 ? $"{string.Join("; ", shifts.Take(10).Select(x => $"{x.VoucherNumber} TK {x.AccountCode} {x.Foreign.Vn(2)} {x.Currency}: đã ghi {x.Booked.Vn()}, theo thứ tự đúng {x.Expected.Vn()}"))}{(shifts.Count > 10 ? $"; và {shifts.Count - 10} phiếu khác" : "")}. Xử lý theo quy trình duyệt (đảo và lập lại, hoặc ghi lý do)." : "", "fx");
+        keys["FX_AVERAGE_SHIFT"] = shifts.Select(x => $"{x.VoucherId:N}:{x.Expected}").Order(StringComparer.Ordinal).ToList();
         // Tài khoản tiền gửi có phát sinh trong kỳ mà sao kê chưa phủ đến cuối kỳ: không chặn (khoản chuyển kỳ hợp lệ vẫn có), người khóa kỳ xác nhận kèm lý do (quyết định 7, 8).
         var bankCodes = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.CashKind == CashKind.Bank).ToDictionaryAsync(a => a.Id, a => a.Code);
         var bankActive = await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == ctx.CompanyId && l.PostingDate >= periodStart && l.PostingDate <= periodEnd && bankCodes.Keys.Contains(l.AccountId))
@@ -179,7 +184,14 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
             && await db.JournalLines.AnyAsync(l => l.CompanyId == cid && l.PostingDate <= periodEnd && l.ForeignAmount != null && l.ForeignAmount != 0))
         {
             var done = await db.FxRevaluationRuns.AnyAsync(r => r.CompanyId == cid && r.Status == Hak.Domain.Fx.FxRunStatus.Active && r.RevaluationDate == periodEnd);
-            Add("FX_REVALUATION", Sev(!done, "Confirm"), "Đánh giá lại ngoại tệ cuối năm đã chạy", done ? 0 : 1, null, done ? "" : "Sổ có phát sinh ngoại tệ nhưng chưa đánh giá lại tại ngày cuối năm tài chính.", "fx");
+            // Lần chạy đã cũ (có chứng từ ngoại tệ ghi sau đó): xác nhận kèm lý do, không chặn; xử lý bằng chạy bổ sung phần chênh cùng ngày (quyết định 18).
+            var stale = done && fx is not null ? await fx.StalenessAsync(ctx, periodEnd) : null;
+            if (stale is { Stale: true })
+                Add("FX_REVALUATION", "Confirm", "Đánh giá lại ngoại tệ cuối năm đã chạy", 1, stale.Pending is { } pend ? Math.Abs(pend) : null,
+                    stale.Problem is { } why ? $"Không kiểm lại được lần đánh giá lại ngày {periodEnd.Vn()}: {why} Xem lại ở màn Ngoại tệ."
+                    : $"Lần đánh giá lại ngày {periodEnd.Vn()} đã cũ: có chứng từ ngoại tệ ghi sau lần chạy{(stale.NewCurrencies.Count > 0 ? $" (thêm loại tiền {string.Join(", ", stale.NewCurrencies)})" : "")}, còn chênh {stale.Pending!.Value.Vn()} chưa đánh giá. Chạy bổ sung phần chênh cùng ngày với cùng tỷ giá, hoặc ghi lý do.", "fx");
+            else
+                Add("FX_REVALUATION", Sev(!done, "Confirm"), "Đánh giá lại ngoại tệ cuối năm đã chạy", done ? 0 : 1, null, done ? "" : "Sổ có phát sinh ngoại tệ nhưng chưa đánh giá lại tại ngày cuối năm tài chính.", "fx");
         }
         // Hóa đơn điện tử phát hành từ HAK trong kỳ: còn chờ nhà cung cấp, bị từ chối, hoặc đã phát hành nhưng chưa ghi sổ được thì kỳ không đóng được (sổ và hệ thống HĐĐT sẽ lệch).
         if (await db.EInvoiceDocuments.AnyAsync(d => d.CompanyId == cid && d.InvoiceId != null))
