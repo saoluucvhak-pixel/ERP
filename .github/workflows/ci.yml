@@ -39,7 +39,8 @@ jobs:
           path: TestResults
           retention-days: 3
   # Cùng bộ test tích hợp nhưng chạy trên PostgreSQL (chế độ LAN); mỗi test tạo/xóa DB hak_test_<guid>.
-  # Chia ba phần chạy song song vì TradeTests là một lớp (chạy tuần tự) và cả bộ đã sát 45 phút. "trade-2" và "other" là phần bù nên ca mới luôn nằm trong đúng một phần.
+  # Chia bốn phần chạy song song vì TradeTests là một lớp (chạy tuần tự) và cả bộ đã sát 45 phút. "trade-2" và "other" là phần bù nên ca mới luôn nằm trong đúng một phần.
+  # 29/12/2026: "other" chạm 45 phút nên tách kết chuyển, giá thành và tài sản (ClosingChain137Tests, AssetTests, AssetLifecycleTests) ra phần "closing-assets".
   backend-postgres:
     name: backend-postgres (${{ matrix.part }})
     runs-on: ubuntu-latest
@@ -52,8 +53,10 @@ jobs:
             filter: FullyQualifiedName~.TradeTests.P|FullyQualifiedName~.TradeTests.R|FullyQualifiedName~.TradeTests.D
           - part: trade-2
             filter: FullyQualifiedName~.TradeTests.&FullyQualifiedName!~.TradeTests.P&FullyQualifiedName!~.TradeTests.R&FullyQualifiedName!~.TradeTests.D
+          - part: closing-assets
+            filter: FullyQualifiedName~.ClosingChain137Tests.|FullyQualifiedName~.AssetTests.|FullyQualifiedName~.AssetLifecycleTests.
           - part: other
-            filter: FullyQualifiedName!~.TradeTests.
+            filter: FullyQualifiedName!~.TradeTests.&FullyQualifiedName!~.ClosingChain137Tests.&FullyQualifiedName!~.AssetTests.&FullyQualifiedName!~.AssetLifecycleTests.
     services:
       postgres:
         image: postgres:18
