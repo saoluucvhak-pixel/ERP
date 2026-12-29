@@ -26,7 +26,7 @@ import { matchesQuery } from './filter'
 import { notPreparer } from './approval'
 import { QtyInput } from './QtyInput'
 import { blankContract, contractBody, contractFormOf, contractLineUsed as used, emptyContractLine as emptyLine, type ContractForm as FormState, type ContractLineDraft as LineDraft, type ContractMsDraft as MsDraft } from './contractform'
-import { useCurrencies } from './currencies'
+import { currencyScale, useCurrencies } from './currencies'
 
 type Kind = 'Sales' | 'Purchase'
 type CStatus = 'Draft' | 'PendingApproval' | 'Active' | 'Completed' | 'Cancelled'
@@ -106,7 +106,7 @@ export function ContractsView() {
   const pasteColumns = useMemo<PasteColumn[]>(() => [
     { key: 'item', label: 'Mã vật tư', aliases: ['ma hang', 'vat tu', 'ma'], kind: 'code', codes: items, unique: true }, { key: 'qty', label: 'Số lượng', aliases: ['sl', 'so luong cam ket'], kind: 'quantity' }, { key: 'price', label: 'Đơn giá', aliases: ['gia'], kind: 'money' },
     { key: 'discount', label: 'Chiết khấu %', aliases: ['chiet khau', 'ck', 'ck %'], kind: 'rate' }, { key: 'tax', label: 'Thuế %', aliases: ['thue suat', 'thue', 'vat'], kind: 'rate' }], [items])
-  const totals = form && draftTotals(form.lines.filter(used).map(l => ({ quantity: parseMoney(l.qty), price: parseMoney(l.price), discount: l.discount.trim() ? parseMoney(l.discount) : '0', tax: l.tax.trim() ? parseMoney(l.tax) : '0', unit: items.find(i => i.id === l.itemId)?.unit })), 4)
+  const totals = form && draftTotals(form.lines.filter(used).map(l => ({ quantity: parseMoney(l.qty), price: parseMoney(l.price), discount: l.discount.trim() ? parseMoney(l.discount) : '0', tax: l.tax.trim() ? parseMoney(l.tax) : '0', unit: items.find(i => i.id === l.itemId)?.unit })), currencyScale(currencies, form.currency))
   const h = view?.header
   const chipTests: Record<string, (r: Row) => boolean> = {
     expiring: r => r.status === 'Active' && !r.expired && r.daysToExpire <= 60, expired: r => r.expired, nearLimit: r => r.status === 'Active' && Number(r.percentDone ?? 0) >= 90, pending: r => r.status === 'PendingApproval' }

@@ -16,3 +16,9 @@ export function useCurrencies(): CurrencyRef[] {
   }, [])
   return list
 }
+
+/** Số lẻ khi làm tròn tiền của một loại tiền, như hóa đơn ở máy chủ. Danh mục chưa tải xong thì đoán VND, JPY 0, loại khác 2. */
+export function currencyScale(list: CurrencyRef[], code: string | null | undefined): number {
+  const c = (code || 'VND').toUpperCase()
+  return list.find(x => x.code === c)?.decimalPlaces ?? (c === 'VND' || c === 'JPY' ? 0 : 2)
+}

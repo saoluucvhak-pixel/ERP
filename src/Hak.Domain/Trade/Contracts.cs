@@ -68,7 +68,8 @@ public sealed class ContractLine
 
     /// <summary>Đơn giá sau chiết khấu — giá áp cho đơn kế thừa.</summary>
     public decimal NetPrice => UnitPrice * (100 - DiscountRate) / 100;
-    public decimal CommittedAmount => CommittedQty * NetPrice;
+    /// <summary>Giá trị cam kết của dòng, làm tròn theo số lẻ của loại tiền như hóa đơn (<see cref="LineMoney.Net"/>): làm tròn tiền hàng, làm tròn chiết khấu rồi lấy hiệu.</summary>
+    public decimal CommittedAmount(int decimals) => LineMoney.Net(CommittedQty, UnitPrice, DiscountRate, decimals);
 }
 
 /// <summary>Mốc thanh toán / tạm ứng / nghiệm thu theo hợp đồng.</summary>
