@@ -1,3 +1,9 @@
+## Đợt 2: phế liệu thu hồi, định mức nhiều cấp, giá thành phân bước — 29/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh yêu cầu ngày 29/12/2026. Phiếu nhập phế liệu thu hồi của lệnh (Có dở dang, trừ khỏi giá thành, không vào sản lượng); chặn vòng lặp định mức ở mọi cấp; nổ định mức nhiều cấp so tồn khả dụng; công đoạn trước phải tính giá thành trước công đoạn nhận bán thành phẩm, hủy ngược lại, chênh lệch của bán thành phẩm đã xuất vào dở dang công đoạn sau. Không có migration.
+
+Chi tiết: `docs/audit/2026-12-29-dot2-scrap-multilevel-bom-step-costing.md`.
+
 ## Đợt 1: điều chỉnh giá vốn sau xuất cho lệnh sản xuất, phiếu sửa chữa (migration Phase74) — 29/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — anh yêu cầu ngày 29/12/2026. Chi phí mua phân bổ cho vật tư đã xuất vào dở dang của lệnh đang chạy (hoặc chi phí sửa chữa) nay cộng vào thẻ giá thành, vật tư trả lại được, cảnh báo dở dang và chi phí vật tư của phiếu sửa chữa; hoàn thành lệnh thì 154 về 0. Phần đã vào giá vốn (chênh giá hóa đơn mua theo quyết định 15/10/2026, lệnh đã chốt) không cộng; cảnh báo nêu số lệnh. Cột mới `issue_cost_adjustments.account_id`.

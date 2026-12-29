@@ -31,14 +31,17 @@ type OrderStatus = 'Draft' | 'Released' | 'InProgress' | 'Completed' | 'Closed' 
 interface Order { id: string; number: string; itemId: string; itemCode: string; itemName: string; unit: string; plannedQuantity: string; actualQuantity: string | null; plannedStart: string; completedDate: string | null; status: OrderStatus; totalCost: string; unitCost: string; receiptDocumentId: string | null; note: string | null }
 interface Requirement { rawItemId: string; code: string; name: string; unit: string; required: string; issued: string; remaining: string; onHand: string; shortage: string }
 interface Confirmation { id: string; workDate: string; workCenterCode: string; workCenterName: string; laborHours: string; machineHours: string; laborCost: string; overheadCost: string; note: string | null; voided: boolean; voidReason: string | null }
-interface Issue { stockDocumentId: string; number: string; status: string; date: string; kind: 'MaterialIssue' | 'MaterialReturn' | 'Output'; quantity: string | null; value: string | null }
+interface Issue { stockDocumentId: string; number: string; status: string; date: string; kind: 'MaterialIssue' | 'MaterialReturn' | 'Output' | 'ScrapRecovery'; quantity: string | null; value: string | null }
 interface Returnable { rawItemId: string; code: string; name: string; unit: string; quantity: string; value: string | null }
 interface Usage { rawItemId: string; code: string; name: string; unit: string; standardQuantity: string; issuedQuantity: string; variance: string; cost: string }
-interface Sheet { quantity: number | string; quantityIsActual: boolean; materialCost: string; laborCost: string; overheadCost: string; totalCost: string; unitCost: string; materials: Usage[]; laborHours: string; machineHours: string }
+interface ExplodedRow { level: number; parentCode: string; itemId: string; code: string; name: string; unit: string; required: string; isSemiFinished: boolean }
+interface ExplodedMaterial { itemId: string; code: string; name: string; unit: string; required: string; onHand: string; reserved: string; available: string; shortage: string }
+interface Explosion { code: string; name: string; unit: string; quantity: string; levels: ExplodedRow[]; materials: ExplodedMaterial[] }
+interface Sheet { quantity: number | string; quantityIsActual: boolean; materialCost: string; laborCost: string; overheadCost: string; totalCost: string; unitCost: string; materials: Usage[]; laborHours: string; machineHours: string; scrapRecovery?: string }
 
 const STATUS_VI: Record<OrderStatus, string> = { Draft: 'Đang lập', Released: 'Đã ban hành', InProgress: 'Đang sản xuất', Completed: 'Đã hoàn thành, chờ ghi sổ nhập kho', Closed: 'Đã đóng', Cancelled: 'Đã hủy' }
 const DOC_VI: Record<string, string> = { Draft: 'Nháp', Posted: 'Đã ghi sổ', Reversed: 'Đã đảo', Cancelled: 'Đã hủy' }
-const KIND_VI = { MaterialIssue: 'Xuất nguyên vật liệu', MaterialReturn: 'Trả nguyên vật liệu thừa', Output: 'Nhập thành phẩm từng đợt' }
+const KIND_VI = { MaterialIssue: 'Xuất nguyên vật liệu', MaterialReturn: 'Trả nguyên vật liệu thừa', Output: 'Nhập thành phẩm từng đợt', ScrapRecovery: 'Nhập phế liệu thu hồi' }
 const STEPS = [{ key: 'Draft', label: 'Lập' }, { key: 'Released', label: 'Ban hành' }, { key: 'InProgress', label: 'Sản xuất' }, { key: 'Completed', label: 'Hoàn thành' }, { key: 'Closed', label: 'Đóng' }]
 
 /** Chu trình sản xuất (tài liệu thiết kế chu trình sản xuất): định mức → lệnh sản xuất → xuất nguyên vật liệu → báo công → nhập thành phẩm và giá thành. */
@@ -155,12 +158,12 @@ function Orders() {
           {orders.length === 0 && <tr><td colSpan={8} className="muted">Chưa có lệnh sản xuất. Lập định mức ở tab &quot;Định mức &amp; tổ xưởng&quot; trước.</td></tr>}</tbody>
       </table></div>
 
-      {order && <OrderDetail key={order.id} order={order} centers={m.centers} busy={busy} act={act} ask={ask} onError={setError} dirtyRef={detailDirty} />}
+      {order && <OrderDetail key={order.id} order={order} centers={m.centers} items={m.items} busy={busy} act={act} ask={ask} onError={setError} dirtyRef={detailDirty} />}
     </>
   )
 }
 
-function OrderDetail({ order: o, centers, busy, act, ask, onError, dirtyRef }: { dirtyRef: { current: boolean }; order: Order; centers: WorkCenter[]; busy: boolean; act: (msg: DoneOf, fn: () => Promise<unknown>) => void; ask: (q: string) => Promise<string | null>; onError: (e: unknown) => void }) {
+function OrderDetail({ order: o, centers, items, busy, act, ask, onError, dirtyRef }: { dirtyRef: { current: boolean }; order: Order; centers: WorkCenter[]; items: Item[]; busy: boolean; act: (msg: DoneOf, fn: () => Promise<unknown>) => void; ask: (q: string) => Promise<string | null>; onError: (e: unknown) => void }) {
   const [reqs, setReqs] = useState<Requirement[]>([])
   const [confs, setConfs] = useState<Confirmation[]>([])
   const [issues, setIssues] = useState<Issue[]>([])
@@ -171,6 +174,7 @@ function OrderDetail({ order: o, centers, busy, act, ask, onError, dirtyRef }: {
   const [back, setBack] = useState<Record<string, string>>({})
   const [batch, setBatch] = useState('')
   const [docDate, setDocDate] = useState(today())
+  const [scrap, setScrap] = useState({ itemId: '', quantity: '', value: '' })
   useEffect(() => {
     let stop = false
     Promise.all([get<Requirement[]>(`/production/orders/${o.id}/requirements`), get<Confirmation[]>(`/production/orders/${o.id}/confirmations`), get<Issue[]>(`/production/orders/${o.id}/issues`), get<Sheet>(`/production/orders/${o.id}/cost-sheet`), get<Returnable[]>(`/production/orders/${o.id}/returnable`)])
@@ -178,7 +182,7 @@ function OrderDetail({ order: o, centers, busy, act, ask, onError, dirtyRef }: {
     return () => { stop = true }
   }, [o.id, o.status, o.totalCost, busy, onError])
   const running = o.status === 'Released' || o.status === 'InProgress'
-  const dirty = running && [conf.labor, conf.machine, conf.note, batch, actual, ...Object.values(back)].some(v => v.trim())
+  const dirty = running && [conf.labor, conf.machine, conf.note, batch, actual, scrap.quantity, scrap.value, ...Object.values(back)].some(v => v.trim())
   useUnsavedGuard(dirty)
   useEffect(() => { dirtyRef.current = dirty; return () => { dirtyRef.current = false } }, [dirtyRef, dirty])
   const received = addMoney(issues.filter(i => i.kind === 'Output' && i.status === 'Posted').map(i => i.quantity ?? '0'))
@@ -224,6 +228,17 @@ function OrderDetail({ order: o, centers, busy, act, ask, onError, dirtyRef }: {
           if (lines.some(l => !l.quantity)) { onError(new Error('Số lượng trả lại không hợp lệ.')); return }
           act(made('Đã lập phiếu trả nguyên vật liệu'), async () => { const d = await post(`/production/orders/${o.id}/returns`, { lines, date: docDate }); setBack({}); return d })
         }}>Lập phiếu trả nguyên vật liệu</button></details>}
+      {o.status === 'InProgress' && <details><summary>Nhập phế liệu, sản phẩm phụ thu hồi</summary>
+        <p className="muted">Giá trị thu hồi ước tính ghi Có dở dang của lệnh, trừ khỏi giá thành thành phẩm; không tính vào sản lượng thành phẩm.</p>
+        <div className="form-row">
+          <label>Phế liệu<ItemSelect ariaLabel="Phế liệu thu hồi" items={choices(items.filter(i => i.id !== o.itemId), scrap.itemId)} value={scrap.itemId} onChange={id => setScrap({ ...scrap, itemId: id })} /></label>
+          <label>Số lượng<QtyInput inputMode="decimal" value={scrap.quantity} onChange={e => setScrap({ ...scrap, quantity: e.target.value })} /></label>
+          <label>Giá trị thu hồi ước tính<MoneyInput value={scrap.value} onChange={e => setScrap({ ...scrap, value: e.target.value })} /></label>
+          <button disabled={busy || !scrap.itemId || !scrap.quantity || !scrap.value} onClick={() => {
+            const quantity = parseMoney(scrap.quantity), value = parseMoney(scrap.value)
+            if (!quantity || !value) { onError(new Error('Số lượng hoặc giá trị thu hồi không hợp lệ.')); return }
+            act(made('Đã lập phiếu nhập phế liệu thu hồi'), async () => { const d = await post(`/production/orders/${o.id}/scrap`, { lines: [{ itemId: scrap.itemId, quantity, value }], date: docDate }); setScrap({ itemId: '', quantity: '', value: '' }); return d })
+          }}>Lập phiếu nhập phế liệu</button></div></details>}
 
       <h4>Báo công</h4>
       <div className="scroll"><table className="grid"><thead><tr><th>Ngày</th><th>Tổ xưởng</th><th className="num">Giờ công</th><th className="num">Giờ máy</th><th className="num">CP nhân công</th><th className="num">CP máy, SXC</th><th>Ghi chú</th><th /></tr></thead>
@@ -250,6 +265,7 @@ function OrderDetail({ order: o, centers, busy, act, ask, onError, dirtyRef }: {
             <tr><td>Nguyên vật liệu trực tiếp</td><td className="num">{formatMoney(sheet.materialCost)}</td></tr>
             <tr><td>Nhân công trực tiếp ({sheet.laborHours} giờ)</td><td className="num">{formatMoney(sheet.laborCost)}</td></tr>
             <tr><td>Máy và sản xuất chung ({sheet.machineHours} giờ máy)</td><td className="num">{formatMoney(sheet.overheadCost)}</td></tr>
+            {sheet.scrapRecovery && sheet.scrapRecovery !== '0' && <tr><td>Trừ phế liệu thu hồi đã nhập kho</td><td className="num">−{formatMoney(sheet.scrapRecovery)}</td></tr>}
           </tbody>
           <tfoot><tr><td><b>Tổng chi phí dồn vào dở dang</b></td><td className="num"><b>{formatMoney(sheet.totalCost)}</b></td></tr>
             <tr><td><b>Giá thành đơn vị</b> (÷ {formatMoney(String(sheet.quantity))} {o.unit})</td><td className="num"><b>{formatMoney(sheet.unitCost)}</b></td></tr></tfoot></table>
@@ -281,6 +297,8 @@ function Master() {
   const [lines, setLines] = useState<BomLine[]>([blankLine()])
   const [bomNote, setBomNote] = useState('')
   const [wc, setWc] = useState(blankCenter)
+  const [explode, setExplode] = useState({ itemId: '', quantity: '' })
+  const [exploded, setExploded] = useState<Explosion | null>(null)
   const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
   const load = useCallback(() => run(async () => { await m.load() }), [run, m.load])  // eslint-disable-line react-hooks/exhaustive-deps
@@ -342,6 +360,25 @@ function Master() {
           <tbody>{m.boms.flatMap(b => b.lines.map((l, i) => <tr key={b.id + l.rawItemId}><td>{i === 0 ? `${b.itemCode} – ${b.itemName}` : ''}</td><td>{l.rawCode} – {l.rawName}</td><td className="num">{l.quantityPerUnit} {l.unit}</td><td className="num">{l.scrapRate}</td>
             <td>{i === 0 && <button onClick={() => edit(b)}>Sửa</button>}</td></tr>))}
             {m.boms.length === 0 && <tr><td colSpan={5} className="muted">Chưa có định mức.</td></tr>}</tbody></table>
+      </section>
+      <section className="panel" aria-label="Nổ định mức nhiều cấp">
+        <h3>Nổ định mức nhiều cấp <span className="muted">· bán thành phẩm có định mức riêng thì nổ tiếp đến vật tư gốc; so nhu cầu với tồn khả dụng (tồn thực trừ hàng đang giữ cho đơn)</span></h3>
+        <div className="form-row">
+          <label>Thành phẩm<ItemSelect ariaLabel="Thành phẩm cần nổ định mức" items={choices(m.items.filter(i => m.boms.some(b => b.itemId === i.id)), explode.itemId)} value={explode.itemId} onChange={id => setExplode({ ...explode, itemId: id })} /></label>
+          <label>Sản lượng kế hoạch<QtyInput inputMode="decimal" value={explode.quantity} onChange={e => setExplode({ ...explode, quantity: e.target.value })} /></label>
+          <button disabled={busy || !explode.itemId || !explode.quantity} onClick={() => {
+            const q = parseMoney(explode.quantity)
+            if (!q) { setError(new Error('Sản lượng kế hoạch không hợp lệ.')); return }
+            run(async () => setExploded(await get<Explosion>(`/production/boms/${explode.itemId}/explode?quantity=${encodeURIComponent(q)}`)))
+          }}>Nổ định mức</button></div>
+        {exploded && <>
+          <h4>{exploded.code} – {exploded.name}: {formatMoney(exploded.quantity)} {exploded.unit}</h4>
+          <table className="grid"><thead><tr><th className="num">Cấp</th><th>Của</th><th>Vật tư</th><th className="num">Nhu cầu</th><th>Loại</th></tr></thead>
+            <tbody>{exploded.levels.map((l, i) => <tr key={i}><td className="num">{l.level}</td><td>{l.parentCode}</td><td style={{ paddingLeft: `${(l.level - 1) * 1.2}em` }}>{l.code} – {l.name}</td><td className="num">{formatMoney(l.required)} {l.unit}</td><td>{l.isSemiFinished ? 'Bán thành phẩm' : 'Vật tư gốc'}</td></tr>)}</tbody></table>
+          <div className="scroll"><table className="grid"><thead><tr><th>Vật tư gốc</th><th className="num">Tổng nhu cầu</th><th className="num">Tồn thực</th><th className="num">Đang giữ</th><th className="num">Tồn khả dụng</th><th className="num">Thiếu</th></tr></thead>
+            <tbody>{exploded.materials.map(x => <tr key={x.itemId}><td>{x.code} – {x.name}</td><td className="num">{formatMoney(x.required)} {x.unit}</td><td className="num">{formatMoney(x.onHand)}</td><td className="num">{formatMoney(x.reserved)}</td><td className="num">{formatMoney(x.available)}</td>
+              <td className="num" style={{ color: x.shortage !== '0' ? 'var(--danger)' : undefined }}>{x.shortage !== '0' ? formatMoney(x.shortage) : ''}</td></tr>)}</tbody></table></div>
+        </>}
       </section>
       <section className="panel">
         <h3>Tổ xưởng <span className="muted">· đơn giá nhân công và máy + sản xuất chung theo giờ, chốt vào từng báo công</span></h3>

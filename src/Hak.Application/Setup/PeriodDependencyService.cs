@@ -197,6 +197,16 @@ public sealed class PeriodDependencyService(HakDbContext db, PeriodCloseChecklis
             if (open is { Severity: not "Ok" }) { s.Status = productionRuns.Count == 0 ? "NotRun" : s.ChangedAfter > 0 ? "Stale" : "NotRun"; s.Detail = open.Detail; }
             else if (productionRuns.Count > 0) { s.Status = s.ChangedAfter > 0 ? "Stale" : "Ok"; if (s.ChangedAfter > 0) s.Detail = "Có chi phí ghi vào dở dang sau lần tính giá thành: hủy lần tính rồi tính lại."; }
             else s.Detail = production.Count == 0 ? "Công ty không khai đối tượng tính giá thành." : "Kỳ không có chi phí dở dang cần tính giá thành.";
+            // Tính giá thành phân bước: công đoạn trước phải tính trước công đoạn nhận bán thành phẩm của nó; tính ngược thứ tự thì công đoạn sau phải tính lại.
+            var steps2 = await Hak.Application.Production.ProductionCostService.StepLinksAsync(db, cid, pStart, pEnd);
+            if (steps2.Count > 0)
+            {
+                var runAt = productionRuns.ToDictionary(r => r.CostObjectId, r => r.CreatedAt);
+                var wrong = steps2.Where(l => runAt.TryGetValue(l.Downstream.Id, out var down) && (!runAt.TryGetValue(l.Upstream.Id, out var up) || up > down)).ToList();
+                var order = "Thứ tự công đoạn: " + string.Join("; ", steps2.Select(l => $"{l.Upstream.Code} trước {l.Downstream.Code}")) + ".";
+                if (wrong.Count > 0) { s.Status = "Rerun"; s.RerunBecause.AddRange(wrong.Select(l => $"Giá thành {l.Upstream.Code}").Distinct()); }
+                s.Detail = string.IsNullOrEmpty(s.Detail) ? order : $"{s.Detail} {order}";
+            }
         }
 
         // 7. Giá vốn: kho tính giá bình quân cuối kỳ phải tính lại sau khi giá thành nhập kho thành phẩm.

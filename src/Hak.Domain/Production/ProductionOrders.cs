@@ -114,6 +114,11 @@ public enum ProductionDocumentKind
     MaterialReturn = 2,
     /// <summary>Nhập thành phẩm từng đợt theo giá thành kế hoạch, trước khi hoàn thành lệnh. Phiếu của lần hoàn thành nằm ở <see cref="ProductionOrder.ReceiptDocumentId"/>.</summary>
     Output = 3,
+    /// <summary>
+    /// Nhập kho phế liệu, sản phẩm phụ thu hồi từ lệnh theo giá trị thu hồi ước tính (Nợ tồn kho phế liệu / Có dở dang của đối tượng tính giá thành):
+    /// giảm chi phí của lệnh, không phải thành phẩm, không tính vào sản lượng.
+    /// </summary>
+    ScrapRecovery = 4,
 }
 
 /// <summary>Phiếu kho gắn với lệnh sản xuất: xuất, trả nguyên vật liệu và nhập thành phẩm từng đợt (bảng production_material_issues; số lượng, giá vốn lấy từ phiếu kho).</summary>

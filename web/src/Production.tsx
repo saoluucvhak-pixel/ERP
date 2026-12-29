@@ -23,8 +23,8 @@ interface Preview {
   sources: { kind: SourceKind; voucherId: string | null; voucherNumber: string | null; date: string | null; description: string; amount: string }[]
   warnings: string[]; fingerprint: string
 }
-type SourceKind = 'Opening' | 'Material' | 'MaterialReturn' | 'Depreciation' | 'OtherCost' | 'OtherCredit' | 'Output' | 'PriorCosting' | 'Transfer' | 'IdleOverhead'
-const SOURCE_VI: Record<SourceKind, string> = { Opening: 'Dở dang đầu kỳ', Material: 'Xuất vật tư', MaterialReturn: 'Trả lại vật tư', Depreciation: 'Khấu hao, phân bổ', OtherCost: 'Chi phí khác (lương, chi phí chung)', OtherCredit: 'Ghi giảm chi phí, thu hồi', Output: 'Thành phẩm đã nhập kho', PriorCosting: 'Bút toán tính giá thành', Transfer: 'Chuyển từ tài khoản tập hợp chi phí', IdleOverhead: 'Dưới công suất, vào thẳng giá vốn' }
+type SourceKind = 'Opening' | 'Material' | 'MaterialReturn' | 'Depreciation' | 'OtherCost' | 'OtherCredit' | 'Output' | 'PriorCosting' | 'Transfer' | 'IdleOverhead' | 'ScrapRecovery'
+const SOURCE_VI: Record<SourceKind, string> = { Opening: 'Dở dang đầu kỳ', Material: 'Xuất vật tư', MaterialReturn: 'Trả lại vật tư', Depreciation: 'Khấu hao, phân bổ', OtherCost: 'Chi phí khác (lương, chi phí chung)', OtherCredit: 'Ghi giảm chi phí, thu hồi', Output: 'Thành phẩm đã nhập kho', PriorCosting: 'Bút toán tính giá thành', Transfer: 'Chuyển từ tài khoản tập hợp chi phí', IdleOverhead: 'Dưới công suất, vào thẳng giá vốn', ScrapRecovery: 'Phế liệu thu hồi nhập kho' }
 interface Run { id: string; costObjectId: string; periodStart: string; outputQuantity: string; actualCost: string; unitCost: string; closingWip: string; difference: string; capacityPercent: string | null; unabsorbedOverhead: string; status: 'Active' | 'Reversed' }
 
 export function PeriodCostingView() {
