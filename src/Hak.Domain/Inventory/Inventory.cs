@@ -191,7 +191,7 @@ public sealed class StockValueAdjustment
 
 /// <summary>
 /// Phần chênh lệch giá trị của một dòng phiếu nhập (chi phí mua phân bổ, chênh giá hóa đơn mua, chiết khấu mua) thuộc hàng ĐÃ XUẤT lúc ghi điều chỉnh,
-/// chia cho từng dòng phiếu xuất theo lượng đã lấy. Chỉ dùng cho báo cáo (sổ S35, phân tích tiêu thụ): sổ cái giữ nguyên bút toán của chứng từ nguồn.
+/// chia cho từng dòng phiếu xuất theo lượng đã lấy. Dùng cho báo cáo (sổ S35, phân tích tiêu thụ) và cho chi phí vật tư của lệnh sản xuất, phiếu sửa chữa: sổ cái giữ nguyên bút toán của chứng từ nguồn.
 /// Chỉ ghi thêm; đảo chứng từ nguồn thì ghi dòng âm cùng nguồn. Có từ Phase70, các lần điều chỉnh trước đó không có dòng ở đây.
 /// </summary>
 public sealed class IssueCostAdjustment
@@ -209,6 +209,12 @@ public sealed class IssueCostAdjustment
     /// <summary>Lượng của phiếu nhập mà dòng xuất đã lấy, dùng làm trọng số chia.</summary>
     public decimal Quantity { get; set; }
     public decimal Amount { get; set; }
+    /// <summary>
+    /// Tài khoản sổ cái chứng từ nguồn đã ghi phần này: giá vốn (chênh giá hóa đơn mua, giá thành thực tế), tài khoản chiết khấu, hay tài khoản đã nhận hàng trên phiếu xuất
+    /// (dở dang của lệnh sản xuất, chi phí sửa chữa) với chi phí mua phân bổ. Lệnh sản xuất, phiếu sửa chữa chỉ cộng dòng ghi vào đúng tài khoản đã nhận hàng của phiếu xuất,
+    /// để thẻ giá thành khớp sổ cái. Null ở dòng ghi trước Phase74.
+    /// </summary>
+    public Guid? AccountId { get; set; }
     public string Reason { get; set; } = "";
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }

@@ -17,7 +17,7 @@ namespace Hak.Integration.Tests;
 /// Đợt TSCĐ 27/12/2026 (Phase62AssetLifecycle): chi phí sửa chữa theo sổ kho và chứng từ gắn kèm, đối chiếu phiếu sửa chữa, bảo hành, bảo hiểm, kiểm định,
 /// tạm dừng có và không ngừng trích, nâng cấp tăng nguyên giá, thẻ đại tu 242 của TSCĐ gốc, khấu hao tính thuế TNDN.
 /// </summary>
-public class AssetLifecycleTests
+public partial class AssetLifecycleTests
 {
     private const decimal M = 1_000_000;
     private static DateOnly D(int m, int d) => new(2026, m, d);
