@@ -208,7 +208,7 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
     /// <summary>
     /// Ghi nhận lần thanh toán của mốc từ chứng từ thu, chi đã ghi sổ (quyết định 24): số tiền lấy từ dòng công nợ của đúng đối tác (Có phải thu với hợp đồng bán, Nợ phải trả
     /// với hợp đồng mua), bằng nguyên tệ khi hợp đồng không bằng đồng tiền hạch toán; ngày là ngày ghi sổ của chứng từ. Một chứng từ chia được cho nhiều mốc, tổng không vượt số của chứng từ.
-    /// Chứng từ chưa ghi sổ hoặc đã đảo thì từ chối. Lần thanh toán từ chứng từ là đã xác minh; lần nhập tay giữ là chưa xác minh.
+    /// Chứng từ chưa ghi sổ, đã đảo, là chứng từ đảo, chứng từ của hóa đơn hoặc không có dòng tiền thì từ chối. Lần thanh toán từ chứng từ là đã xác minh; lần nhập tay giữ là chưa xác minh.
     /// </summary>
     public async Task<ContractMilestone> RecordPaymentFromVoucherAsync(SessionContext ctx, Guid contractId, Guid milestoneId, string voucherNumber, decimal? amount = null)
     {
@@ -225,6 +225,14 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
                     ?? throw new DomainException(ErrorCodes.NotFound, $"Không có chứng từ {number}.");
             if (v.Status != VoucherStatus.Posted) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chứng từ {number} chưa ghi sổ.");
             if (await ReversedAsync([v.Id]) is { Count: > 0 }) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chứng từ {number} đã bị đảo.");
+            // Chỉ chứng từ thu, chi tiền: chứng từ đảo, chứng từ của hóa đơn (trả hàng, giảm giá cũng ghi Có phải thu / Nợ phải trả) và chứng từ không có dòng tiền mặt, tiền gửi thì từ chối.
+            if (v.ReversesVoucherId is not null || v.VoucherType == VoucherTypes.Reversal)
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Chứng từ {number} là chứng từ đảo, không phải chứng từ thu, chi tiền.");
+            if (v.SourceSystem == InvoiceService.Source)
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Chứng từ {number} là chứng từ của hóa đơn (trả hàng, giảm giá...), không phải chứng từ thu, chi tiền.");
+            if (!await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id join acc in db.Accounts on l.AccountId equals acc.Id
+                        where e.VoucherId == v.Id && acc.CashKind != CashKind.None select l.Id).AnyAsync())
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Chứng từ {number} không có dòng tiền mặt, tiền gửi: chỉ ghi nhận mốc từ chứng từ thu, chi tiền.");
             var functional = await db.Companies.AsNoTracking().Where(x => x.Id == ctx.CompanyId).Select(x => x.FunctionalCurrency).FirstAsync();
             var side = c.Kind == InvoiceKind.Sales ? Side.Credit : Side.Debit;
             var lines = await (from l in db.JournalLines join e in db.JournalEntries on l.JournalEntryId equals e.Id join acc in db.Accounts on l.AccountId equals acc.Id

@@ -123,6 +123,34 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(7.5m, Assert.Single(await fx.S.Dryness.SummaryAsync(fx.H.Auditor, D(3, 1), D(3, 31))).EstimatedOutBdmt);   // 75 × 17 / 170
     }
 
+    /// <summary>Đợt rà mã 29/12/2026: trả dăm nhiều lần, BDMT và chiết khấu số tiền tính theo lũy kế, trả hết thì công nợ và BDMT tồn về đúng 0.</summary>
+    [Fact]
+    public async Task PurchaseReturn_InSeveralParts_SplitsBdmtAndDiscountCumulatively_AndTheLastPartTakesTheRemainder()
+    {
+        using var fx = await SetupAsync();
+        var first = await DraftReceiptAsync(fx, 7, D(3, 2));
+        await fx.S.Dryness.RecordAsync(fx.H.Preparer, new MeasurementInput(first.Id, 1, 44.87m, EvidenceType.InternalReport, "PĐ-7", D(3, 2)));   // 7 × 44,87% = 3,141 BDMT
+        var invoice = await fx.Inv.CreateAsync(fx.H.Preparer, Purchase(fx, "0000320", new InvoiceLineInput(3_000_000, first.Id, 1, Basis: PricingBasis.Bdmt, DiscountAmount: 1_000)));
+        await fx.Inv.PostAsync(fx.H.Approver, invoice.Id);
+        Assert.Equal(3.141m, invoice.Lines[0].BasisQuantity);
+
+        var parts = new List<CommercialInvoiceLine>();
+        foreach (var (mt, no) in new[] { (2m, "0000321"), (2m, "0000322"), (3m, "0000323") })
+        {
+            var issue = await fx.Inv.CreatePurchaseReturnIssueAsync(fx.H.Preparer, invoice.Id, 1, mt, D(3, 10));
+            var credit = await fx.Inv.CreateAdjustmentAsync(fx.H.Preparer, new AdjustmentInput(invoice.Id, InvoicePurpose.Return, "1C26TAA", no, D(3, 10), D(3, 10),
+                $"Trả {mt} MT", [new AdjustmentLineInput(1, issue.Id, 1)]));
+            await fx.Inv.PostAsync(fx.H.Approver, credit.Id);
+            parts.Add(Assert.Single(credit.Lines));
+        }
+        // Từng lần theo tỷ lệ riêng sẽ là 0,897 + 0,897 + 1,346 = 3,140 (còn dư 0,001 BDMT); lũy kế thì lần cuối nhận phần còn lại.
+        Assert.Equal([0.897m, 0.898m, 1.346m], parts.Select(p => p.BasisQuantity));
+        Assert.Equal([286m, 285m, 429m], parts.Select(p => p.DiscountAmount));
+        Assert.Equal(0m, await fx.Bal("AP", fx.H.Partner["NCC01"]));
+        var row = Assert.Single(await fx.S.Dryness.SummaryAsync(fx.H.Auditor, D(3, 1), D(3, 31)));
+        Assert.Equal((3.141m, 0m), (row.OutBdmt, row.ClosingBdmt));
+    }
+
     [Fact]
     public async Task PurchaseReturn_IssuedAtCost_CreditNoteClearsGrni_GapToCogs_AndSettlesAp()
     {
@@ -1461,6 +1489,26 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(24_696_000m, await fx.Bal("BANKUSD"));                                                      // 980 USD × 25.200
         Assert.Equal(-196_000m, await fx.Bal("FXGAIN"));                                                         // chênh lệch tỷ giá chỉ trên phần tiền thực thu
         await LedgerInvariants.AssertAsync(fx.S.Db);
+    }
+
+    /// <summary>Đợt rà mã 29/12/2026: chiết khấu thanh toán hóa đơn ngoại tệ tính trên tiền hàng, không gồm dòng phí thu hộ (như hóa đơn bằng đồng).</summary>
+    [Fact]
+    public async Task PaymentDiscount_ForeignCurrencyInvoice_LeavesPassThroughFeesOutOfTheBase()
+    {
+        using var fx = await SetupAsync();
+        var (h, s) = (fx.H, fx.S);
+        await MapPaymentDiscountExpenseAsync(fx);
+        foreach (var code in new[] { "FXGAIN", "FXLOSS", "PHI" }) h.Acc[code] = (await s.Setup.CreateAccountAsync(h.Admin, code, code + " (thử)")).Id;
+        h.Acc["BANKUSD"] = (await s.Setup.CreateAccountAsync(h.Admin, "BANKUSD", "Tiền gửi USD (thử)", cashKind: CashKind.Bank)).Id;
+        foreach (var (role, code) in new[] { ("FX_REALIZED_GAIN", "FXGAIN"), ("FX_REALIZED_LOSS", "FXLOSS"), ("PASSTHROUGH_FEE_PAYABLE", "PHI") }) await s.Rules.SetRoleMappingAsync(h.Admin, role, code);
+        var service = await s.Stock.CreateServiceItemAsync(h.Admin, "DV", "Bốc xếp", "lần", "SALESREV", null);
+        var fee = await s.Stock.CreateServiceItemAsync(h.Admin, "PHI-TH", "Phí thu hộ", "lần", null, null, isPassThroughFee: true);
+        var created = await fx.Inv.CreateAsync(h.Preparer, new InvoiceInput(InvoiceKind.Sales, h.Partner["KH01"], "1C26TXK", "0000802", D(3, 3), D(3, 3), "Bán USD có phí thu hộ",
+            [new InvoiceLineInput(10_000, Quantity: 1, VatRate: 0, ItemId: service.Id), new InvoiceLineInput(500, Quantity: 1, ItemId: fee.Id)], Currency: "USD", ExchangeRate: 25_000, PaymentDiscountPercent: 2, PaymentDiscountDays: 10));
+        await fx.Inv.PostAsync(h.Approver, created.Id);
+        var item = Assert.Single(await s.Settlement.OpenItemsAsync(h.Auditor, fx.A("AR"), h.Partner["KH01"], D(3, 10)));
+        var preview = await s.FxPayments.PreviewAsync(h.Preparer, new FxPaymentInput(D(3, 10), fx.A("BANKUSD"), 25_000, "Thu KH01 có chiết khấu", [new FxSettleItem(item.JournalLineId, 10_500, ApplyDiscount: true)]));
+        Assert.Equal((200m, 10_300m), (preview.DiscountForeign, preview.ForeignTotal));        // 2% × 10.000 USD tiền hàng; trước đây 210 (tính cả 500 USD thu hộ)
     }
 
     [Fact]

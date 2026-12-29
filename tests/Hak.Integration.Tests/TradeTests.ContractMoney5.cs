@@ -54,6 +54,13 @@ public partial class TradeTests
         Assert.Equal(0m, view.Milestones.Single(m => m.Id == ms[0].Id).PaidAmount);
         Assert.Contains(second.Payments!, p => p.VoucherReversed && !p.Verified);
 
+        // Đợt rà mã 29/12/2026: chứng từ có Có phải thu của khách nhưng không phải thu tiền (giảm trừ không qua tiền, chứng từ đảo một khoản ghi Nợ phải thu) thì từ chối.
+        var allowance = await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, D(3, 16), D(3, 16), "Giảm trừ công nợ", [new(fx.A("EXP"), Side.Debit, 3_000_000), new(fx.A("AR"), Side.Credit, 3_000_000, h.Partner["KH01"])]));
+        var billed = await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, D(3, 16), D(3, 16), "Ghi nợ khách", [new(fx.A("AR"), Side.Debit, 4_000_000, h.Partner["KH01"]), new(fx.A("REV"), Side.Credit, 4_000_000)]));
+        var undo = await s.Engine.ReverseAsync(h.Approver, billed.Id, D(3, 17), "Ghi nhầm");
+        foreach (var no in new[] { allowance.Number, undo.Number })
+            Assert.Equal(ErrorCodes.ValidationFailed, (await Assert.ThrowsAsync<DomainException>(() => contracts.RecordPaymentFromVoucherAsync(h.Preparer, id, ms[0].Id, no))).Code);
+
         // Số nhập tay vẫn được, nhưng là chưa xác minh.
         await contracts.RecordPaymentAsync(h.Preparer, id, ms[0].Id, 5_000_000, D(3, 21), "Khách báo đã chuyển");
         Assert.Contains((await contracts.GetAsync(h.Auditor, id)).Milestones.Single(m => m.Id == ms[0].Id).Payments!, p => !p.Verified && p.VoucherId is null);

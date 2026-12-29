@@ -26,4 +26,16 @@ public class DrynessTests
     [Fact]
     public void NonPositiveMt_IsRejected()
         => Assert.Throws<DomainException>(() => DrynessCalculator.Bdmt(0, 50, Method));
+
+    /// <summary>Đợt rà mã 29/12/2026: trả nhiều lần theo lũy kế, tổng các lần bằng BDMT gốc (từng lần theo tỷ lệ riêng thì 7 lần 1 MT cộng ra 3,143 thay vì 3,141).</summary>
+    [Fact]
+    public void ProRataPart_SplitsCumulatively_AndTheLastPartTakesTheRemainder()
+    {
+        decimal mt = 0, bdmt = 0;
+        var parts = new List<decimal>();
+        for (var i = 0; i < 7; i++) { var p = DrynessCalculator.ProRataPart(3.141m, 7, mt, bdmt, 1); parts.Add(p); mt += 1; bdmt += p; }
+        Assert.Equal(3.141m, parts.Sum());
+        Assert.Equal(DrynessCalculator.ProRata(3.141m, 7, 2), DrynessCalculator.ProRataPart(3.141m, 7, 0, 0, 2));   // lần đầu như cách cũ
+        Assert.Equal(1.346m, DrynessCalculator.ProRataPart(3.141m, 7, 4, 1.795m, 3));                              // trả hết: phần còn lại
+    }
 }

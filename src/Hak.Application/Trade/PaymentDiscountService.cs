@@ -46,7 +46,8 @@ public sealed class PaymentDiscountService(HakDbContext db, AccountingEngine eng
         if (terms.IncludesVat) throw new DomainException(ErrorCodes.ValidationFailed, "Hóa đơn ngoại tệ chỉ hỗ trợ chiết khấu thanh toán tính trên tiền hàng chưa thuế.");
         var ap = terms.Applicable(inv.InvoiceDate, payDate) ?? throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày {payDate.Vn()} quá hạn hưởng chiết khấu thanh toán của hóa đơn {inv.Number} ({terms.Last(inv.InvoiceDate).Deadline.Vn()}).");
         var dp = await db.Currencies.Where(c => c.Code == inv.Currency).Select(c => c.DecimalPlaces).FirstAsync();
-        var goods = inv.Lines.Sum(l => l.Amount);
+        // Cơ sở là tiền hàng: dòng phí thu hộ không phải doanh thu, loại ra như ComputeDiscount của hóa đơn bằng đồng.
+        var goods = inv.Lines.Where(l => !l.IsPassThroughFee).Sum(l => l.Amount);
         return Math.Min(MoneyMath.Round(goods * ap.Tier.Percent / 100m * (foreignPaid / itemForeign), dp), foreignPaid);
     }
 

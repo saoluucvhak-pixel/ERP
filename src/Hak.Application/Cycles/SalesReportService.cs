@@ -206,7 +206,8 @@ public sealed class SalesReportService(HakDbContext db, SettlementService settle
         ctx.Require(Permissions.ReportView);
         var ar = (await db.AccountRoleMappings.AsNoTracking().FirstOrDefaultAsync(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "AR_TRADE"))?.AccountId
                  ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, "Chưa ánh xạ vai trò tài khoản AR_TRADE.");
-        var discount = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "PAYMENT_DISCOUNT_INCOME").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
+        // Chiết khấu thanh toán cho khách (bên bán): vai trò PAYMENT_DISCOUNT_EXPENSE, như FxPaymentService và DiscountReportService.
+        var discount = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "PAYMENT_DISCOUNT_EXPENSE").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
         var (fxPay, payDisc) = (Fx.FxPaymentService.Source, Trade.PaymentDiscountService.Source);
         var raw = await (from v in db.Vouchers.AsNoTracking().Where(v => v.CompanyId == ctx.CompanyId)
                          join o in db.Vouchers.AsNoTracking() on v.ReversesVoucherId equals (Guid?)o.Id into os

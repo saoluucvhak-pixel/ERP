@@ -289,12 +289,17 @@ public sealed partial class InvoiceService
                 // Hàng trả lại giảm doanh thu đúng bằng số đã ghi (sau chiết khấu trên hóa đơn): mang theo tỷ lệ chiết khấu của dòng gốc;
                 // chiết khấu nhập bằng số tiền thì chia theo tỷ lệ số lượng (BDMT) trả lại.
                 line.DiscountPercent = ol.DiscountPercent;
+                // Trả nhiều lần: BDMT trả nhà cung cấp và chiết khấu nhập bằng số tiền tính theo lũy kế các lần trả của cùng dòng gốc
+                // (hóa đơn trả hàng khác còn hiệu lực + dòng đang dựng của hóa đơn này), lần trả hết nhận phần còn lại, không để dư 0,001 BDMT.
+                var before = await ReturnedBeforeAsync(orig.Id, ol.LineNo, self);
+                before = (before.Mt + own.Sum(x => x.StockQuantity ?? 0), before.Basis + own.Sum(x => x.BasisQuantity), before.Discount + own.Sum(x => x.DiscountAmount));
                 // Goods returned to a supplier are not re-measured: their BDMT is the original line's BDMT pro rata (company decision 16/10/2026).
                 line.BasisQuantity = ol.Basis != PricingBasis.Bdmt ? rl.Quantity
-                    : purchase ? DrynessCalculator.ProRata(ol.BasisQuantity, ol.StockQuantity!.Value, rl.Quantity)
+                    : purchase ? DrynessCalculator.ProRataPart(ol.BasisQuantity, ol.StockQuantity!.Value, before.Mt, before.Basis, rl.Quantity)
                     : await ActiveBdmtAsync(ctx.CompanyId, receipt.Id, receipt.Number, rl.LineNo);
                 if (ol.DiscountPercent is null && ol.DiscountAmount > 0 && ol.BasisQuantity > 0)
-                    line.DiscountAmount = line.BasisQuantity == ol.BasisQuantity ? ol.DiscountAmount : MoneyMath.Round(ol.DiscountAmount * line.BasisQuantity / ol.BasisQuantity, curDp);
+                    line.DiscountAmount = Math.Max(0, (before.Basis + line.BasisQuantity >= ol.BasisQuantity ? ol.DiscountAmount
+                        : MoneyMath.Round(ol.DiscountAmount * (before.Basis + line.BasisQuantity) / ol.BasisQuantity, curDp)) - before.Discount);
                 Price(line, rate, curDp, funcDp);
             }
             else
@@ -517,6 +522,16 @@ public sealed partial class InvoiceService
                    where i.AdjustsInvoiceId == originalInvoiceId && i.Purpose == InvoicePurpose.Increase && i.AdjustmentReason != InvoiceAdjustmentReason.CommercialRebate
                          && i.Status == InvoiceStatus.Posted && l.AdjustsLineNo == originalLineNo
                    select l.FunctionalAmount).ToListAsync()).Sum();
+
+    /// <summary>Số đã trả của một dòng hóa đơn gốc ở các hóa đơn trả hàng nháp hoặc đã ghi sổ (trừ <paramref name="exclude"/>): MT kho, số lượng tính giá (BDMT), chiết khấu số tiền.</summary>
+    private async Task<(decimal Mt, decimal Basis, decimal Discount)> ReturnedBeforeAsync(Guid originalInvoiceId, int originalLineNo, Guid? exclude)
+    {
+        var rows = await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
+                          where i.AdjustsInvoiceId == originalInvoiceId && i.Purpose == InvoicePurpose.Return && l.AdjustsLineNo == originalLineNo
+                                && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted) && i.Id != exclude
+                          select new { l.StockQuantity, l.BasisQuantity, l.DiscountAmount }).AsNoTracking().ToListAsync();
+        return (rows.Sum(r => r.StockQuantity ?? 0), rows.Sum(r => r.BasisQuantity), rows.Sum(r => r.DiscountAmount));
+    }
 
     private async Task<decimal> AdjustedAmountAsync(Guid originalInvoiceId, int originalLineNo, InvoicePurpose purpose, Guid? exclude = null)
     {
