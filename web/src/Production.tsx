@@ -82,7 +82,8 @@ export function PeriodCostingView() {
         </div>
       </section>
 
-      {objects.length > 1 && <Suspense fallback={null}><OverheadAllocationPanel periods={periods} /></Suspense>}
+      {objects.length > 1 ? <Suspense fallback={null}><OverheadAllocationPanel periods={periods} /></Suspense>
+        : <section className="panel" data-section="overhead"><h3>Phân bổ chi phí sản xuất chung cho nhiều sản phẩm</h3><p className="muted">Dùng khi có từ hai đối tượng tính giá thành trở lên. Khai thêm đối tượng ở trên thì phần này mở ra để chọn cách chia.</p></section>}
 
       <section className="panel">
         <h3>Tính giá thành cuối kỳ</h3>

@@ -88,6 +88,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<StockValuation> StockValuations => Set<StockValuation>();
     public DbSet<CostingRun> CostingRuns => Set<CostingRun>();
     public DbSet<StockValueAdjustment> StockValueAdjustments => Set<StockValueAdjustment>();
+    public DbSet<IssueCostAdjustment> IssueCostAdjustments => Set<IssueCostAdjustment>();
     public DbSet<LandedCost> LandedCosts => Set<LandedCost>();
     public DbSet<LandedCostSource> LandedCostSources => Set<LandedCostSource>();
     public DbSet<LandedCostTarget> LandedCostTargets => Set<LandedCostTarget>();
@@ -100,6 +101,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<CommercialInvoiceLine> CommercialInvoiceLines => Set<CommercialInvoiceLine>();
     public DbSet<TradeOrder> TradeOrders => Set<TradeOrder>();
     public DbSet<TradeOrderLine> TradeOrderLines => Set<TradeOrderLine>();
+    public DbSet<PurchaseRequest> PurchaseRequests => Set<PurchaseRequest>();
+    public DbSet<PurchaseRequestLine> PurchaseRequestLines => Set<PurchaseRequestLine>();
     public DbSet<EInvoiceDocument> EInvoiceDocuments => Set<EInvoiceDocument>();
     public DbSet<EInvoiceOutboxItem> EInvoiceOutbox => Set<EInvoiceOutboxItem>();
     public DbSet<EInvoiceMessage> EInvoiceMessages => Set<EInvoiceMessage>();
@@ -519,6 +522,15 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasOne<StockMovement>().WithMany().HasForeignKey(x => x.TargetMovementId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_stock_value_adjustments_value", "value <> 0"));
         });
+        b.Entity<IssueCostAdjustment>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.IssueDocumentId, x.IssueLineNo });
+            e.HasIndex(x => new { x.CompanyId, x.SourceId });
+            e.HasIndex(x => new { x.CompanyId, x.ItemId, x.AdjustmentDate });
+            e.Property(x => x.Reason).HasMaxLength(500);
+            e.HasOne<StockMovement>().WithMany().HasForeignKey(x => x.IssueMovementId).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t => t.HasCheckConstraint("ck_issue_cost_adjustments_amount", "amount <> 0"));
+        });
         b.Entity<LandedCost>(e =>
         {
             e.HasIndex(x => new { x.CompanyId, x.Number }).IsUnique();
@@ -610,6 +622,26 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasIndex(x => new { x.OrderId, x.LineNo }).IsUnique();
             e.HasOne<Item>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_trade_order_lines_quantity", "quantity > 0 AND unit_price >= 0"));
+            e.HasIndex(x => x.PurchaseRequestLineId);
+            e.HasOne<PurchaseRequestLine>().WithMany().HasForeignKey(x => x.PurchaseRequestLineId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<PurchaseRequest>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.Number }).IsUnique();
+            e.HasIndex(x => new { x.CompanyId, x.Status });
+            e.Property(x => x.Number).HasMaxLength(50);
+            e.Property(x => x.Department).HasMaxLength(200);
+            e.Property(x => x.Reason).HasMaxLength(2000);
+            e.HasOne<Hak.Domain.Management.CostCenter>().WithMany().HasForeignKey(x => x.CostCenterId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+        });
+        b.Entity<PurchaseRequestLine>(e =>
+        {
+            e.HasIndex(x => new { x.RequestId, x.LineNo }).IsUnique();
+            e.HasOne<Item>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<BusinessPartner>().WithMany().HasForeignKey(x => x.SuggestedPartnerId).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t => t.HasCheckConstraint("ck_purchase_request_lines_quantity", "quantity > 0 AND (estimated_price IS NULL OR estimated_price >= 0)"));
         });
         b.Entity<EInvoiceDocument>(e =>
         {
@@ -1547,7 +1579,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<VoucherImportBatch>(e =>
         {
             e.HasIndex(x => new { x.CompanyId, x.CreatedAt });
-            e.Property(x => x.Kind).HasMaxLength(30); e.Property(x => x.FileName).HasMaxLength(260); e.Property(x => x.SheetName).HasMaxLength(100);
+            e.Property(x => x.Kind).HasMaxLength(30); e.Property(x => x.FileName).HasMaxLength(260); e.Property(x => x.SheetName).HasMaxLength(100); e.Property(x => x.Status).HasMaxLength(20).HasDefaultValue(VoucherImportBatch.Committed);
             e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<VoucherImportBatchLink>(e =>
@@ -1622,6 +1654,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<StockValuation>().Property(x => x.Value).HasConversion(money);
         b.Entity<StockValueAdjustment>().Property(x => x.Value).HasConversion(money);
         b.Entity<StockValueAdjustment>().Property(x => x.QuantityInStock).HasConversion(money);
+        b.Entity<IssueCostAdjustment>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<IssueCostAdjustment>().Property(x => x.Quantity).HasConversion(money);
         b.Entity<LandedCostSource>().Property(x => x.Amount).HasConversion(money);
         b.Entity<LandedCostTarget>().Property(x => x.Amount).HasConversion(money);
         b.Entity<LandedCostTarget>().Property(x => x.InventoryPart).HasConversion(money);
@@ -1657,6 +1691,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<TradeOrder>().Property(x => x.OverDeliveryTolerancePercent).HasConversion(money);
         b.Entity<TradeOrderLine>().Property(x => x.Quantity).HasConversion(money);
         b.Entity<TradeOrderLine>().Property(x => x.UnitPrice).HasConversion(money);
+        b.Entity<PurchaseRequestLine>().Property(x => x.Quantity).HasConversion(money);
+        b.Entity<PurchaseRequestLine>().Property(x => x.EstimatedPrice).HasConversion(moneyNullable);
         b.Entity<EInvoiceRecord>().Property(x => x.AmountBeforeVat).HasConversion(money);
         b.Entity<EInvoiceRecord>().Property(x => x.VatAmount).HasConversion(money);
         b.Entity<EInvoiceRecord>().Property(x => x.TotalPayment).HasConversion(money);

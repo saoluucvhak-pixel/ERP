@@ -18,7 +18,9 @@ namespace Hak.Application.Trade;
 
 public sealed record OrderLineInput(Guid ItemId, decimal Quantity, decimal UnitPrice, PricingBasis Basis = PricingBasis.Quantity, decimal? VatRate = null, string? Description = null,
     /// <summary>Chiết khấu thương mại đã thỏa thuận trên dòng đơn (% trên tiền hàng); hóa đơn lập từ đơn mang theo tỷ lệ này.</summary>
-    decimal? DiscountPercent = null);
+    decimal? DiscountPercent = null,
+    /// <summary>Dòng đề nghị mua hàng mà dòng đơn mua thực hiện; sửa đơn nháp mà không gửi thì giữ liên kết cũ của dòng cùng vị trí, cùng vật tư.</summary>
+    Guid? PurchaseRequestLineId = null);
 
 public sealed record OrderInput(InvoiceKind Kind, Guid PartnerId, DateOnly OrderDate, string Description, IReadOnlyList<OrderLineInput> Lines,
     DateOnly? ExpectedDate = null, string? ContractNo = null, string? Currency = null, decimal OverDeliveryTolerancePercent = 0, Guid? ContractId = null);
@@ -91,7 +93,14 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
             if (order.Status != OrderStatus.Draft)
                 throw new DomainException(ErrorCodes.InvalidStateTransition, $"Đơn {order.Number} đang ở trạng thái {order.Status}; thu hồi xác nhận trước khi sửa.");
             if (input.Kind != order.Kind) throw new DomainException(ErrorCodes.ValidationFailed, "Không đổi được chiều mua / bán của đơn; hãy hủy và lập đơn mới.");
-            var (contractNo, fy, lines) = await BuildAsync(ctx, input, order.Id);
+            // Màn sửa đơn không gửi liên kết đề nghị: dòng cùng vị trí, cùng vật tư giữ liên kết cũ.
+            input = input with
+            {
+                Lines = [.. input.Lines.Select((l, i) => l.PurchaseRequestLineId is null && order.Lines.FirstOrDefault(o => o.LineNo == i + 1) is { PurchaseRequestLineId: { } keep } old && old.ItemId == l.ItemId
+                    ? l with { PurchaseRequestLineId = keep } : l)],
+            };
+            var kept = order.Lines.Where(l => l.PurchaseRequestLineId != null).Select(l => l.PurchaseRequestLineId!.Value).ToHashSet();
+            var (contractNo, fy, lines) = await BuildAsync(ctx, input, order.Id, kept);
             if (order.OrderDate < fy.StartDate || order.OrderDate > fy.EndDate)
                 throw new DomainException(ErrorCodes.ValidationFailed, "Không chuyển đơn sang năm tài chính khác (số đơn theo năm).");
             CheckAgainstUsed(order, input, lines, await UsedLinesAsync(order.Id));
@@ -108,7 +117,7 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
     }
 
     /// <summary>Kiểm tra đầu vào và dựng các dòng đơn; không đụng tới bản ghi nào để lỗi giữa chừng không để lại gì.</summary>
-    private async Task<(string? ContractNo, FiscalYear Year, List<TradeOrderLine> Lines)> BuildAsync(SessionContext ctx, OrderInput input, Guid? self)
+    private async Task<(string? ContractNo, FiscalYear Year, List<TradeOrderLine> Lines)> BuildAsync(SessionContext ctx, OrderInput input, Guid? self, IReadOnlySet<Guid>? keptLinks = null)
     {
         if (input.Lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Đơn hàng chưa có dòng.");
         if (string.IsNullOrWhiteSpace(input.Description)) throw new DomainException(ErrorCodes.ValidationFailed, "Diễn giải bắt buộc.");
@@ -142,8 +151,11 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
             {
                 Id = Ids.New(), CompanyId = ctx.CompanyId, LineNo = n, ItemId = l.ItemId, Quantity = l.Quantity, Basis = l.Basis,
                 UnitPrice = l.UnitPrice, VatRate = l.VatRate, Description = l.Description, DiscountPercent = l.DiscountPercent is > 0 ? l.DiscountPercent : null,
+                PurchaseRequestLineId = l.PurchaseRequestLineId,
             });
         }
+        await Hak.Application.Cycles.PurchaseRequestControl.ValidateAsync(db, ctx.CompanyId, input.Kind,
+            [.. lines.Where(l => l.PurchaseRequestLineId != null).Select(l => (l.LineNo, l.ItemId, l.Quantity, l.PurchaseRequestLineId!.Value))], self, keptLinks);
         return (contractNo, fy, lines);
     }
 
@@ -158,7 +170,7 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
     private static object Snapshot(TradeOrder o) => new
     {
         o.PartnerId, o.OrderDate, o.ExpectedDate, o.Currency, o.ContractId, o.Description, o.OverDeliveryTolerancePercent,
-        lines = o.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, l.UnitPrice, l.Basis, l.VatRate, l.DiscountPercent }).ToList(),
+        lines = o.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, l.UnitPrice, l.Basis, l.VatRate, l.DiscountPercent, l.PurchaseRequestLineId }).ToList(),
     };
 
     /// <summary>Lượng của từng dòng đơn đã nằm trên chứng từ còn hiệu lực (kể cả nháp). Hai bước nối tiếp (lệnh bán → phiếu xuất) cùng một lượng nên lấy số lớn nhất, không cộng.</summary>
@@ -221,7 +233,14 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
             await ContractControl.ValidateCallOffAsync(db, ctx.CompanyId, cid, o.Kind, o.PartnerId, o.OrderDate, ls, o.Id);
         }
         if (o.Kind == InvoiceKind.Purchase)
+        {
             RequireApprovedSupplier(await db.BusinessPartners.AsNoTracking().FirstAsync(p => p.Id == o.PartnerId));
+            // Đơn đã đóng thu hồi về nháp thì phần chưa nhận lại tính là đã đặt: kiểm lại trần của đề nghị mua hàng.
+            var links = await db.TradeOrderLines.AsNoTracking().Where(l => l.OrderId == o.Id && l.PurchaseRequestLineId != null)
+                .Select(l => new { l.LineNo, l.ItemId, l.Quantity, Link = l.PurchaseRequestLineId!.Value }).ToListAsync();
+            await Hak.Application.Cycles.PurchaseRequestControl.ValidateAsync(db, ctx.CompanyId, o.Kind, [.. links.Select(l => (l.LineNo, l.ItemId, l.Quantity, l.Link))], o.Id,
+                links.Select(l => l.Link).ToHashSet());
+        }
         if (o.Kind != InvoiceKind.Sales) return;
         var check = await new SalesOrderCheckService(db, new SettlementService(db, audit, clock), clock, new Hak.Application.Inventory.DrynessService(db, audit, clock)).ComputeAsync(ctx, o);
         // Xác nhận thành công thì giữ hàng ngay (cùng transaction; lỗi tín dụng phía dưới hoàn tác cả phần giữ). Thiếu tồn: giữ phần có thể giữ, phần còn lại là phần chờ.

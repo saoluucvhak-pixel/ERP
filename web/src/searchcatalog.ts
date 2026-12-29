@@ -257,6 +257,8 @@ export const CATALOG: readonly SearchItem[] = [
   catalog('vt', 'Kho, vật tư, hàng hóa, dịch vụ', 'items', 'kho & vật tư; vật tư; hàng hóa; vthh; danh mục kho; danh mục vật tư; 152; 156'),
   catalog('dvt', 'Đơn vị tính', 'items', 'đơn vị tính; dvt; đvt; đơn vị; gộp đơn vị; thùng; cái; tấn', { intent: { section: 'units' } }),
   catalog('tygia', 'Bảng tỷ giá theo ngày, ngân hàng', 'fx', 'tỷ giá; bảng tỷ giá; tỷ giá mua; tỷ giá bán; tỷ giá chuyển khoản; ngân hàng; tiền tệ', { intent: { section: 'rates' } }),
+  catalog('vieccuoiky', 'Thứ tự việc cuối kỳ', 'periods', 'việc cuối kỳ; thứ tự cuối kỳ; phụ thuộc; chạy lại; tính lại; giá kho; khấu hao; giá thành; kết chuyển', { intent: { section: 'period-dependencies' } }),
+  catalog('doichieudauky', 'Đối chiếu số dư ban đầu', 'opening', 'đối chiếu số dư ban đầu; số dư đầu kỳ; ngày cắt; tính hai lần; tồn đầu kỳ; công nợ đầu kỳ', { intent: { section: 'opening-reconcile' } }),
   catalog('nh-ty', 'Tài khoản ngân hàng', 'companybanks', 'số tài khoản ngân hàng; tài khoản ngân hàng (công ty, đối tượng)'),
   catalog('bo-phan', 'Bộ phận, trung tâm chi phí', 'costcenters', 'bộ phận; trung tâm chi phí; cost center; nhà máy; trạm bơm; chi nhánh'),
   catalog('nhom', 'Nhóm danh mục', 'groups', 'tạo nhóm mới; thêm nhóm; nhóm khách hàng; nhóm vật tư; nhóm tài sản; cây nhóm', { intent: { tab: 'tree' } }),

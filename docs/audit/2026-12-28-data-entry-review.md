@@ -63,3 +63,36 @@ Chị duyệt bốn điểm ngày 28/12/2026, ngân hàng mặc định chọn t
 Không đổi: tài khoản hạch toán chênh lệch (TT99 ghi thuần vào 515/635, TT133 qua 413), không tự hoàn nhập đầu kỳ sau, hủy bằng chức năng hủy lần đánh giá. Tỷ giá điền sẵn vẫn sửa được trước khi ghi sổ; nguồn tỷ giá tự ghi ngân hàng và ngày đã lấy. Lần đánh giá đã ghi sổ giữ tỷ giá đã lưu.
 
 Lưu ý: TT99 (TK 413 mục 1.5.1) nói tiền gửi dùng tỷ giá mua bán chuyển khoản trung bình của ngân hàng mở tài khoản. Theo điểm chị duyệt, phần mềm điền tỷ giá mua; người làm sửa được nếu cần dùng tỷ giá trung bình.
+
+# Giai đoạn 3, phần 1: lịch sử lô nhập và đối chiếu số dư ban đầu (29/12/2026)
+
+Chị duyệt làm giai đoạn 3 ngày 29/12/2026. Phần này không đổi hạch toán, không thêm quyền. Migration `Phase71ImportBatchHistory` (SQLite và PostgreSQL): thêm cột trạng thái, số dòng, tổng Nợ, danh sách lỗi cho lô nhập; dòng nguồn, số dòng cho từng chứng từ của lô. Lô cũ hiện trạng thái đã nhập, số dòng và dòng nguồn để trống.
+
+| Yêu cầu | Cách làm | Bằng chứng |
+|---|---|---|
+| Lịch sử lô theo công ty, người lập, thời gian, loại, tổng số dòng, tổng tiền | Bảng "Lịch sử lô nhập chứng từ" ở màn Nhập Excel/CSV, loại Chứng từ. Lô nhập đã có từ PR 195, bổ sung số dòng, tổng Nợ của tệp. | `ImportBatchHistory` (web), `ListImportBatchesAsync` |
+| Tách lỗi, nháp, chờ duyệt, đã ghi sổ, đảo | Lần bấm nhập bị từ chối được ghi là lô lỗi, không tạo chứng từ; lô đã nhập đếm chứng từ theo trạng thái hiện tại (Nháp, Chờ duyệt, Đã duyệt, Đã ghi sổ, Đã đảo, Đã hủy). | `ImportHistory_KeepsFailedAttempts_SourceLines_AndARetryNeverDuplicates` |
+| Mở tới dòng nguồn, tải lỗi, sửa riêng dòng sai | Mở lô: từng chứng từ có dòng đầu tiên trong tệp, mã trong tệp, nút mở chứng từ. Lô lỗi và kết quả kiểm tra có nút tải danh sách lỗi (dòng, cột, lỗi). Nhập vẫn là tất cả hoặc không gì cả: sửa đúng dòng sai rồi nhập lại; chứng từ đã nhập ở lô khác bị báo trùng mã. | `ImportBatchAsync`, `GET /api/import/vouchers/batches/{id}` |
+| Nhập lại sau mất kết nối không sinh trùng | Gửi lại đúng tệp đã nhập: mọi chứng từ bị báo "đã được nhập trước đây", không tạo thêm; CSDL có chỉ mục duy nhất theo mã nguồn. | cùng test trên |
+| Không xóa trực tiếp dữ liệu đã ghi sổ | Màn lịch sử chỉ đọc; sửa chứng từ đã ghi sổ bằng chứng từ đảo ở màn Chứng từ. | |
+| Số dư ban đầu: cùng ngày cắt, cùng công ty, cùng đơn vị tiền | Mục "Cùng ngày cắt dữ liệu, đã ghi sổ": chứng từ số dư đầu kỳ và phiếu nhập tồn đầu kỳ khác ngày cắt là chênh lệch, còn nháp là cảnh báo. Mọi số theo công ty đang chọn, tiền hạch toán của công ty. | `OpeningReconcile_FindsStockCountedTwice_OffDateOpening_AndClearsAfterTheFix` |
+| Chỉ ra dòng tính hai lần và đường sửa | TK trung gian của tồn kho đầu kỳ phải về 0. Có lớn hơn Nợ: chứng từ số dư đầu kỳ ghi thẳng TK kho trong khi đã có phiếu nhập tồn, kho tính hai lần; cách sửa: đảo dòng kho, ghi vào TK trung gian. Nợ lớn hơn Có: còn thiếu phiếu nhập tồn. | cùng test trên |
+| Đối chiếu sổ cái với đối tác, ngoại tệ, kho, TSCĐ, trả trước | Ngoại tệ: dòng số dư đầu kỳ có loại tiền phải có nguyên tệ; tài khoản có phát sinh ngoại tệ sau ngày cắt mà số dư đầu kỳ không có nguyên tệ thì cảnh báo. Công nợ, kho, tài sản và trả trước, tạm ứng, vay, quỹ: chạy lại các mục của Đối chiếu dữ liệu tại ngày cắt. | `OpeningReconciliationService`, `GET /api/reconciliation/opening` |
+
+
+# Giai đoạn 3, phần 2: bảng phụ thuộc cuối kỳ, kịch bản khấu hao, kiểm thử xuyên suốt (29/12/2026)
+
+Không đổi hạch toán, không thêm quyền, không migration.
+
+| Yêu cầu | Cách làm | Bằng chứng |
+|---|---|---|
+| Bảng theo phụ thuộc thật của giá kho, khấu hao, phân bổ trả trước, lương, chi phí chung, sản xuất, giá vốn, tỷ giá, thuế, kết chuyển, báo cáo | Màn Kỳ kế toán, nút "Thứ tự việc cuối kỳ" của từng kỳ: 11 bước theo thứ tự, mỗi bước ghi bước phải làm trước. | `PeriodDependencyService`, `GET /api/periods/{id}/dependencies`, `PeriodDependencies.tsx` |
+| Trạng thái, số tiền, chứng từ nguồn, dữ liệu đổi sau lần chạy, tác vụ cần tính lại, người phụ trách, hành động đúng quyền | Trạng thái: đã chạy không đổi, chưa chạy, còn chứng từ chưa xong, dữ liệu đổi sau lần chạy, phải chạy lại, không áp dụng. Số tiền và chứng từ của lần chạy, người chạy lần cuối, số chứng từ ghi sổ vào kỳ sau lần chạy (kèm một số chứng từ), bước trước làm bước này phải chạy lại. Nút mở màn chạy chỉ hiện khi người xem có quyền chạy, không thì ghi quyền cần. Thuế và kết chuyển lấy từ bảng kiểm khóa kỳ. | `Depreciation2M_Split8020_Then31_MatchesTheLedger_ClosesOnce_AndTheBoardShowsWhatToRerun` |
+| Không tự động hạch toán từ bảng theo dõi | Bảng chỉ đọc, không có nút chạy hay ghi sổ; test kiểm số chứng từ không đổi khi xem bảng. | cùng test trên |
+| Máy khấu hao 2 triệu, 80% sản xuất, 20% quản lý; phần sản xuất chia 3/1 thành 1,2 và 0,4 triệu; khớp sổ, không nhân đôi khi kết chuyển | Thẻ chia chi phí 80/20 (6274 và 6424), chia 6274 theo sản lượng 3 và 1: đúng 1.200.000 và 400.000; giá thành A, B đúng số đó; kết chuyển chỉ đưa 400.000 chi phí quản lý vào kết quả, không có dòng 627 hay 154. Thẻ tài sản khớp sổ cái, sổ cân. | cùng test trên |
+| Sau điều chỉnh kỳ mở chỉ cảnh báo và chạy lại phần chịu ảnh hưởng; kỳ khóa theo quy trình có lý do và nhật ký | Ghi thêm 100.000 vào 6274 sau khi đã chạy: bước chia chi phí chung báo dữ liệu đổi (1 chứng từ), giá thành, kết chuyển, báo cáo báo phải chạy lại; khấu hao vẫn đạt; không có chứng từ nào tự lập. Khóa kỳ đi qua bảng kiểm với lý do cho từng mục còn mở; bảng phụ thuộc của kỳ đã khóa vẫn xem được. | cùng test trên |
+| Kiểm thử xuyên suốt, kiểm số trước và sau từng bước, tổng hợp bằng chi tiết, không lưu dở khi có lỗi | Một công ty thử: mua, trả hàng mua một phần, trả tiền và cấn hóa đơn, bán hai hóa đơn rồi thu một lần cho cả hai, chi phí đến muộn, khóa kỳ (còn chứng từ đã duyệt chưa ghi sổ thì không khóa được), ghi vào kỳ khóa bị từ chối không có bút toán dở, mở lại có lý do rồi ghi được. Sau mỗi bước: số dư đúng, sổ cái và chứng từ, công nợ chi tiết, kho khớp sổ cái, sổ cân. | `EndToEnd_PurchasePayReturn_SaleCollectTwo_LateCost_LockReopen_TiesOutAfterEachStep` |
+
+Các luồng xuyên suốt khác đã có ca kiểm tra riêng từ trước, không viết lại: nghiệm thu dịch vụ (`TradeTests.Acceptance32.cs`), sản xuất dở dang (`ClosingChain137Tests.*`), sửa chữa tài sản (`AssetLifecycleTests.cs`), lương (`PayrollTests*`), thuế GTGT khấu trừ (`ClosingChain137Tests.cs`, `GoLiveYearTests.cs`), lỗi giữa chừng không lưu dở (`TradeTests.CrossCycle.cs`).
+
+Khoảng trống phát hiện: phần mềm chỉ có đề nghị mua sắm tài sản (`AssetRequest`), chưa có đề nghị mua vật tư, hàng hóa nên luồng "đề nghị mua đến thanh toán" chỉ kiểm được từ bước mua. Làm đề nghị mua hàng là tính năng mới, cần chị duyệt riêng.

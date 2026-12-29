@@ -395,11 +395,11 @@ function Summary() {
   const [from, setFrom] = useState(() => navStore.intent?.list?.from ?? today().slice(0, 8) + '01')
   const [to, setTo] = useState(() => navStore.intent?.list?.to ?? today())
   const [account, setAccount] = useState('')   // trống: bảng nhập xuất tồn; chọn tài khoản: bảng tổng hợp chi tiết S11
-  const { value: data, ready, load: fetchData } = useFresh<{ rows: SummaryRow[]; recon: { accountCode: string; difference: string; pendingIssueQty: string }[]; head: BookHead }>(`${from}|${to}`)
+  const { value: data, ready, load: fetchData } = useFresh<{ rows: SummaryRow[]; recon: { accountCode: string; difference: string; pendingIssueLines: number }[]; head: BookHead }>(`${from}|${to}`)
   const rows = data?.rows, recon = data?.recon ?? []
   const { busy, error, run } = useAction()
   const load = () => run(() => fetchData(async () => {
-    const [rows, recon, head] = await Promise.all([get<SummaryRow[]>(`/reports/inventory-summary?from=${from}&to=${to}`), get<{ accountCode: string; difference: string; pendingIssueQty: string }[]>(`/reports/inventory-reconciliation?asOf=${to}`), get<BookHead>(`/reports/book-head?asOf=${to}`)])
+    const [rows, recon, head] = await Promise.all([get<SummaryRow[]>(`/reports/inventory-summary?from=${from}&to=${to}`), get<{ accountCode: string; difference: string; pendingIssueLines: number }[]>(`/reports/inventory-reconciliation?asOf=${to}`), get<BookHead>(`/reports/book-head?asOf=${to}`)])
     return { rows, recon, head }
   }))
   const codes = [...new Set((rows ?? []).flatMap(r => r.accountCode ?? []))].sort(), book = rows && codes.includes(account) ? itemTotalsBook(rows, account, periodText(from, to)) : null
@@ -419,7 +419,7 @@ function Summary() {
       </div>
       <ErrorBox error={error} />
       {recon.map(r => <div key={r.accountCode} className={`msg ${r.difference === '0' ? 'ok' : 'error'}`}>
-        TK {r.accountCode}: {r.difference === '0' ? 'sổ kho khớp sổ cái' : `sổ kho lệch sổ cái ${formatMoney(r.difference)}`}{r.pendingIssueQty !== '0' ? ` · ${formatMoney(r.pendingIssueQty)} đơn vị xuất chờ tính giá cuối tháng` : ''}</div>)}
+        TK {r.accountCode}: {r.difference === '0' ? 'sổ kho khớp sổ cái' : `sổ kho lệch sổ cái ${formatMoney(r.difference)}`}{r.pendingIssueLines > 0 ? ` · ${r.pendingIssueLines} dòng xuất chờ tính giá cuối tháng` : ''}</div>)}
       {book && <BookTable book={book} />}
       {!error && <ShowHint shown={rows} />}
       {rows && !book && <div className="scroll"><table className="grid">

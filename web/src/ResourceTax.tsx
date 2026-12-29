@@ -96,7 +96,7 @@ function Month() {
   useEffect(() => { void run(async () => { const list = await get<Period[]>('/periods'); setPeriods(list); const now = today(); setPeriodId(p => p || (list.find(x => x.startDate <= now && now <= x.endDate) ?? list[0])?.id || '') }) }, [run])
   const show = useCallback(() => { if (periodId) void run(() => load(() => get<ResourceMonth>(`/resource-tax/month?periodId=${periodId}`))) }, [periodId, run, load])
   useEffect(() => { show() }, [show])
-  const act = (fn: () => Promise<unknown>, msg: Info | ((r: never) => Info)) => run(async () => { const r = await fn(); setInfo(typeof msg === 'function' ? msg(r as never) : msg); await load(() => get<ResourceMonth>(`/resource-tax/month?periodId=${periodId}`)) }, { exclusive: true })
+  const act = (fn: () => Promise<unknown>, msg: Info | ((r: never) => Info)) => run(async () => { const r = await fn(); await load(() => get<ResourceMonth>(`/resource-tax/month?periodId=${periodId}`)); setInfo(typeof msg === 'function' ? msg(r as never) : msg) }, { exclusive: true })
   const enter = async (r: ResourceRow) => {
     const a = await askForm({ title: `Sản lượng ${r.code} ${r.name}`, note: `Đơn vị ${r.unit}. Số thương phẩm chỉ cần khi nguồn tính thuế theo sản lượng thương phẩm. Miễn, giảm ghi số tiền thuế được miễn, giảm kèm căn cứ ở ghi chú.`, ok: 'Lưu sản lượng', fields: [
       { key: 'ex', label: 'Sản lượng khai thác thực tế', type: 'quantity', initial: r.extracted ?? '', check: v => (parseRate(v) === null ? 'Số lượng không hợp lệ.' : null) },
@@ -108,7 +108,7 @@ function Month() {
   const period = periods.find(p => p.id === periodId)
   return <>
     <div className="toolbar">
-      <label>Tháng<select value={periodId} onChange={e => setPeriodId(e.target.value)}>{[...periods].sort((a, b) => (a.startDate < b.startDate ? 1 : -1)).map(p => <option key={p.id} value={p.id}>{formatMonth(p.startDate)}{p.status === 'Locked' ? ' (đã khóa)' : ''}</option>)}</select></label>
+      <label>Tháng<select aria-label="Tháng" value={periodId} onChange={e => setPeriodId(e.target.value)}>{[...periods].sort((a, b) => (a.startDate < b.startDate ? 1 : -1)).map(p => <option key={p.id} value={p.id}>{formatMonth(p.startDate)}{p.status === 'Locked' ? ' (đã khóa)' : ''}</option>)}</select></label>
       <button disabled={busy || !periodId} onClick={show}>Tải lại</button>
       {m && !m.voucherId && <button className="primary" disabled={busy || resourceBlocked(m) || m.tax === '0'} title={resourceBlocked(m) ? 'Còn nguồn thiếu sản lượng hoặc biểu giá.' : undefined}
         onClick={() => act(() => post<{ id: string; number: string }>('/resource-tax/voucher', { periodId, fingerprint: m.fingerprint }), (r: { id: string; number: string }) => ({ text: `Đã lập chứng từ nháp ${r.number}: Nợ chi phí / Có thuế tài nguyên phải nộp. Gửi duyệt, ghi sổ ở Chứng từ kế toán.`, links: [voucherLink(r.id, r.number)] }))}>Lập chứng từ thuế tài nguyên</button>}
