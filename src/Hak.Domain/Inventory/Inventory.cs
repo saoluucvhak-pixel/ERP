@@ -189,6 +189,31 @@ public sealed class StockValueAdjustment
     public Guid CreatedBy { get; set; }
 }
 
+/// <summary>
+/// Phần chênh lệch giá trị của một dòng phiếu nhập (chi phí mua phân bổ, chênh giá hóa đơn mua, chiết khấu mua) thuộc hàng ĐÃ XUẤT lúc ghi điều chỉnh,
+/// chia cho từng dòng phiếu xuất theo lượng đã lấy. Chỉ dùng cho báo cáo (sổ S35, phân tích tiêu thụ): sổ cái giữ nguyên bút toán của chứng từ nguồn.
+/// Chỉ ghi thêm; đảo chứng từ nguồn thì ghi dòng âm cùng nguồn. Có từ Phase70, các lần điều chỉnh trước đó không có dòng ở đây.
+/// </summary>
+public sealed class IssueCostAdjustment
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    /// <summary>Chứng từ nguồn của điều chỉnh: bảng phân bổ chi phí mua, hóa đơn mua, lần quyết toán chiết khấu (cùng khóa với <see cref="StockValueAdjustment.SourceInvoiceId"/>).</summary>
+    public Guid SourceId { get; set; }
+    public DateOnly AdjustmentDate { get; set; }
+    public Guid ReceiptMovementId { get; set; }
+    public Guid IssueMovementId { get; set; }
+    public Guid IssueDocumentId { get; set; }
+    public int IssueLineNo { get; set; }
+    public Guid ItemId { get; set; }
+    /// <summary>Lượng của phiếu nhập mà dòng xuất đã lấy, dùng làm trọng số chia.</summary>
+    public decimal Quantity { get; set; }
+    public decimal Amount { get; set; }
+    public string Reason { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public Guid CreatedBy { get; set; }
+}
+
 public enum CostingRunStatus { Active = 1, Reversed = 2 }
 
 /// <summary>Month-end weighted-average costing of one warehouse and period, with the GL voucher it produced.</summary>

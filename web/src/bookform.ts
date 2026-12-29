@@ -287,7 +287,7 @@ export function specialBook(d: SpecialForm): Book {
 
 // ---------------------------------------------------------------- S35, S36, S37, S51, S52, S61, S62, S63
 
-export interface SalesBook { itemCode: string; itemName: string; unit: string; from: string; to: string; totalQuantity: string; totalAmount: string; totalDeduction: string; netRevenue: string; cost: string | null; grossProfit: string | null; whyNoCost: string | null; bdmtRows: number; noItemRevenue: string
+export interface SalesBook { itemCode: string; itemName: string; unit: string; from: string; to: string; totalQuantity: string; totalAmount: string; totalDeduction: string; netRevenue: string; cost: string | null; grossProfit: string | null; whyNoCost: string | null; bdmtRows: number; noItemRevenue: string; costAdjustment?: string
   rows: { postingDate: string; documentDate: string; documentNumber: string; voucherId: string; description: string; counterAccounts: string; quantity: string | null; unitPrice: string | null; amount: string | null; deduction: string | null }[] }
 interface CostSum { total: string; amounts: string[] | null; other: string | null }
 export interface CostBook { account: SpecialAccount; from: string; to: string; split: 'Child' | 'Counter'; columns: SpecialAccount[]; hasOther: boolean; opening: CostSum; totalDebit: CostSum; totalCredit: CostSum; closing: CostSum; choices: SpecialAccount[]; products: string[]
@@ -321,7 +321,8 @@ export function salesDetailBook(d: SalesBook): Book {
     columns: [...opened, num('1', 'Doanh thu', 'Số lượng'), num('2', 'Doanh thu', 'Đơn giá'), num('3', 'Doanh thu', 'Thành tiền'), num('4', 'Các khoản tính trừ', 'Thuế'), num('5', 'Các khoản tính trừ', 'Các khoản chiết khấu thương mại, giảm giá hàng bán, hàng bán bị trả lại')],
     rows: d.rows.map(r => [r.postingDate, r.documentNumber, r.documentDate, r.description, r.counterAccounts, r.quantity, r.unitPrice, r.amount, null, r.deduction]),
     totals: [line('Cộng số phát sinh', some(d.totalQuantity), null, d.totalAmount, null, some(d.totalDeduction)), one('- Doanh thu thuần', d.netRevenue), one('- Giá vốn hàng bán', d.cost), one('- Lãi gộp', d.grossProfit)],
-    after: [`Doanh thu không gồm thuế GTGT.${d.bdmtRows ? ` Số lượng tính theo BDMT ở ${d.bdmtRows} dòng.` : ` Đơn vị tính: ${d.unit}.`}`] })
+    after: [`Doanh thu không gồm thuế GTGT.${d.bdmtRows ? ` Số lượng tính theo BDMT ở ${d.bdmtRows} dòng.` : ` Đơn vị tính: ${d.unit}.`}`,
+      ...(d.costAdjustment && d.costAdjustment !== '0' ? [`Giá vốn hàng bán gồm ${formatMoney(d.costAdjustment)} điều chỉnh sau khi bán (chi phí mua phân bổ, chênh lệch giá mua của hàng đã xuất), tính theo ngày chứng từ điều chỉnh.`] : [])] })
 }
 
 /** S36. Bảy cột "Chia ra" là tài khoản con hoặc tài khoản đối ứng; nhiều hơn thì cột cuối gộp phần còn lại. */

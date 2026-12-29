@@ -125,6 +125,46 @@ public sealed class SalesReportService(HakDbContext db, SettlementService settle
         return CostOf;
     }
 
+    /// <summary>Một phần điều chỉnh giá vốn sau khi bán, đã gắn vào hóa đơn bán: ghi theo ngày của chứng từ điều chỉnh (quyết định 19, 28/12/2026).</summary>
+    internal sealed record CostAdjustmentShare(Guid InvoiceId, Guid PartnerId, Guid ItemId, DateOnly Date, decimal Amount);
+
+    /// <summary>
+    /// Điều chỉnh giá vốn của hàng đã bán trong khoảng ngày (chi phí mua phân bổ, chênh giá hóa đơn mua, chiết khấu mua ghi sau khi hàng đã xuất), theo bảng
+    /// <c>issue_cost_adjustments</c>. Phần của một dòng phiếu xuất chia cho các hóa đơn bán thường đang ghi sổ theo lượng hóa đơn; phần lượng chưa lập hóa đơn không tính.
+    /// Chỉ đọc, không đổi bút toán: dòng gốc giữ giá vốn ban đầu, khoản này là dòng điều chỉnh riêng.
+    /// </summary>
+    internal static async Task<List<CostAdjustmentShare>> CostAdjustmentsAsync(HakDbContext db, Guid companyId, DateOnly from, DateOnly to, Guid? itemId = null)
+    {
+        var adj = await db.IssueCostAdjustments.AsNoTracking()
+            .Where(a => a.CompanyId == companyId && a.AdjustmentDate >= from && a.AdjustmentDate <= to && (itemId == null || a.ItemId == itemId)).ToListAsync();
+        if (adj.Count == 0) return [];
+        var docIds = adj.Select(a => a.IssueDocumentId).Distinct().ToList();
+        var issueQty = (await db.StockDocumentLines.AsNoTracking().Where(l => docIds.Contains(l.DocumentId)).Select(l => new { l.DocumentId, l.LineNo, l.Quantity }).ToListAsync())
+            .ToDictionary(l => (l.DocumentId, l.LineNo), l => l.Quantity);
+        var sold = await (from l in db.CommercialInvoiceLines.AsNoTracking()
+                          join i in db.CommercialInvoices.AsNoTracking() on l.InvoiceId equals i.Id
+                          where i.CompanyId == companyId && i.Kind == InvoiceKind.Sales && i.Purpose == InvoicePurpose.Normal && i.Status == InvoiceStatus.Posted
+                                && l.StockDocumentId != null && docIds.Contains(l.StockDocumentId.Value) && l.StockQuantity > 0
+                          select new { i.Id, i.PartnerId, Doc = l.StockDocumentId!.Value, l.StockLineNo, Qty = l.StockQuantity!.Value, i.PostingDate, i.Number, l.LineNo }).ToListAsync();
+        var dp = await (from c in db.Companies join x in db.Currencies on c.FunctionalCurrency equals x.Code where c.Id == companyId select x.DecimalPlaces).FirstAsync();
+        var result = new List<CostAdjustmentShare>();
+        foreach (var g in adj.GroupBy(a => (a.IssueDocumentId, a.IssueLineNo, a.ItemId, a.AdjustmentDate, a.SourceId)))
+        {
+            var amount = g.Sum(a => a.Amount);
+            if (amount == 0) continue;
+            var cover = sold.Where(x => x.Doc == g.Key.IssueDocumentId && x.StockLineNo == g.Key.IssueLineNo)
+                .OrderBy(x => x.PostingDate).ThenBy(x => x.Number, StringComparer.Ordinal).ThenBy(x => x.LineNo).ToList();
+            if (cover.Count == 0) continue;
+            var weights = cover.Select(x => x.Qty).ToList();
+            var rest = issueQty.GetValueOrDefault((g.Key.IssueDocumentId, g.Key.IssueLineNo)) - weights.Sum();
+            if (rest > 0) weights.Add(rest);                                    // phần lượng chưa lập hóa đơn giữ phần của nó, không dồn vào hóa đơn đã lập
+            var parts = Production.ProductionCostService.Spread(amount, weights, MoneyMath.HasAtMostDecimals(amount, dp) ? dp : MoneyMath.StorageScale);
+            for (var i = 0; i < cover.Count; i++)
+                if (parts[i] != 0) result.Add(new(cover[i].Id, cover[i].PartnerId, g.Key.ItemId, g.Key.AdjustmentDate, parts[i]));
+        }
+        return result;
+    }
+
     public async Task<SalesAnalysis> AnalyseAsync(SessionContext ctx, DateOnly fromDate, DateOnly toDate)
     {
         ctx.Require(Permissions.ReportView);
@@ -138,6 +178,9 @@ public sealed class SalesReportService(HakDbContext db, SettlementService settle
         var lines = raw.Select(r => { var (c, u) = CostOf(r.LineId, r.StockDocumentId, r.StockLineNo, r.StockQuantity, r.Purpose);
             return (r.Id, r.PartnerId, r.PostingDate, r.ItemId, Qty: Sign(r.Purpose) * (r.Purpose is InvoicePurpose.Normal or InvoicePurpose.Return ? r.StockQuantity ?? (r.StockDocumentId is null && r.ItemId is { } sid && items.TryGetValue(sid, out var si) && si.IsService ? r.BasisQuantity : 0) : 0),
             Rev: Sign(r.Purpose) * (r.FunctionalAmount + (r.AdvanceDifference ?? 0)), Vat: Sign(r.Purpose) * r.VatAmount, Cost: c, Uncosted: u); }).ToList();
+        // Điều chỉnh giá vốn sau khi bán: dòng riêng theo ngày của chứng từ điều chỉnh, gắn vào hóa đơn, đối tượng, vật tư của hàng đã bán.
+        lines.AddRange((await CostAdjustmentsAsync(db, ctx.CompanyId, fromDate, toDate)).Select(a => (Id: a.InvoiceId, PartnerId: a.PartnerId, PostingDate: a.Date, ItemId: (Guid?)a.ItemId,
+            Qty: 0m, Rev: 0m, Vat: 0m, Cost: a.Amount, Uncosted: false)));
 
         static SalesAnalysisRow Row(string key, string name, IEnumerable<(Guid Id, Guid PartnerId, DateOnly PostingDate, Guid? ItemId, decimal Qty, decimal Rev, decimal Vat, decimal Cost, bool Uncosted)> g)
         {
