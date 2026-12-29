@@ -99,5 +99,13 @@ public partial class TradeTests
         // Nhập trọng số (ví dụ giờ công) 1 : 2.
         var manual = await profit.RunAsync(h.Auditor, new ContractProfitInput(D(3, 1), D(3, 31), ["EXP"], OverheadBasis.Manual, new Dictionary<Guid, decimal> { [a] = 1, [b] = 2 }));
         Assert.Equal([5_000_000m, 10_000_000m], manual.Rows.Select(x => x.Overhead));
+
+        // Kết chuyển cuối tháng ghi Có EXP: chi phí chung của tháng vẫn là 15 triệu (không về 0), đảo kết chuyển cũng không làm đổi số.
+        var cls = await h.PostedAsync(s, new VoucherInput(VoucherTypes.Closing, D(3, 31), D(3, 31), "Kết chuyển chi phí", [new(fx.A("RESULT"), Side.Debit, 15_000_000), new(fx.A("EXP"), Side.Credit, 15_000_000)]));
+        var closed = await profit.RunAsync(h.Auditor, new ContractProfitInput(D(3, 1), D(3, 31), ["EXP"]));
+        Assert.Equal((15_000_000m, 15_000_000m), (closed.OverheadTotal, closed.OverheadAllocated));
+        Assert.Equal([12_000_000m, 3_000_000m], closed.Rows.Select(x => x.Overhead));
+        await s.Engine.ReverseAsync(h.Approver, cls.Id, D(3, 31), "Kết chuyển lại");
+        Assert.Equal(15_000_000m, (await profit.RunAsync(h.Auditor, new ContractProfitInput(D(3, 1), D(3, 31), ["EXP"]))).OverheadTotal);
     }
 }
