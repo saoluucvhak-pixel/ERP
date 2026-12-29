@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
 import { DoneMsg, ErrorBox, PartnerSelect } from './common'
+import { FormButtons } from './FormPrint'
+import { loadFormPrint } from './printdata'
+import { purchaseRequestForm } from './voucherform'
 import { CostCenterSelect } from './CostCenterSelect'
 import { useCostCenters } from './costcenters'
 import type { Info } from './done'
@@ -228,6 +231,8 @@ function RequestRow({ r, focus, open, busy, onToggle, actions, children }: { r: 
         <tbody>{r.lines.map(l => <tr key={l.lineNo}><td>{l.lineNo}</td><td title={l.note ?? ''}>{l.itemCode} – {l.itemName}</td><td>{l.unit}</td><td className="num">{formatMoney(l.quantity)}</td>
           <td className="num">{formatMoney(l.ordered)}</td><td className="num">{formatMoney(l.remaining)}</td><td className="num">{formatMoney(l.received)}</td><td className="num">{formatMoney(l.invoiced)}</td>
           <td className="num">{formatMoney(l.estimatedPrice)}</td><td>{l.suggestedPartnerName ?? ''}</td></tr>)}</tbody></table></div>
+      <div style={{ marginTop: 4 }}><FormButtons printLabel="In phiếu đề nghị" label={`Đề nghị mua hàng ${r.number}`} fileName={r.number}
+        load={async () => { const data = await loadFormPrint('DNMH', r.requestDate); return { data, form: purchaseRequestForm({ ...r, department: r.costCenterName ?? r.department }, data) } }} /></div>
       {r.orders.length > 0 && <div style={{ marginTop: 4 }}>Đơn mua: {r.orders.map(o => <button key={o.orderId} className="link" title={`${o.partnerName}, ${formatDate(o.orderDate)}`}
         onClick={() => navStore.go?.('orders', 'Purchase', { open: { type: 'order', id: o.orderId } })}>{o.number} ({ORDER_VI[o.status]})</button>)}</div>}
       {r.invoices.length > 0 && <table className="grid" style={{ marginTop: 4 }}><thead><tr><th>Hóa đơn mua</th><th>Hạn trả</th><th className="num">Tổng tiền</th><th className="num">Đã trả, cấn trừ</th><th className="num">Còn nợ</th></tr></thead>

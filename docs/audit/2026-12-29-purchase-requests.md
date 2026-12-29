@@ -18,8 +18,12 @@ Chị duyệt cách làm và **cách 1: không thêm quyền** ngày 29/12/2026.
 - `TradeTests.PurchaseRequest_EndToEnd_RequestOrderReceiveInvoicePay_AndClosedOrderReleasesTheRest`: đề nghị → hai đơn mua → nhập kho → hóa đơn → chấp nhận thanh toán → lệnh chi → đã trả; đơn đóng khi mới nhận một phần trả phần còn lại cho đề nghị; mở lại đơn vượt trần thì không xác nhận được.
 - E2E `web/e2e/purchaserequest.e2e.mjs`: lập trên giao diện, gửi duyệt, người khác duyệt, lập đơn mua nháp 30 trên 50.
 
+## Bổ sung 29/12/2026 (PR sau)
+- Mẫu in "Phiếu đề nghị mua vật tư, hàng hóa" (mẫu nội bộ `DNMH`, không có trong Phụ lục I): nút "In phiếu đề nghị" ở dòng đề nghị; cột STT, tên, mã, ĐVT, số lượng, đơn giá dự kiến, thành tiền dự kiến (SL × giá, làm tròn đồng; dòng không giá để trống), NCC gợi ý, ghi chú; ký Người đề nghị, Trưởng bộ phận, Người duyệt. Nháp, chờ duyệt, đã hủy in kèm dấu trạng thái. Mẫu sửa được ở Mẫu in (`PrintCatalog.All`, không thuộc 29 mẫu Phụ lục I).
+- Tìm nhanh Ctrl+K có nhóm "Đề nghị mua hàng": tìm theo số, lý do, bộ phận, mã và tên vật tư trên dòng; cùng quyền xem danh sách (`report.view`); chọn dòng thì mở màn Mua hàng → Thanh toán với đề nghị đó mở sẵn.
+
 ## Chưa làm
-- Mẫu in phiếu đề nghị mua hàng; tìm nhanh Ctrl+K cho đề nghị; nhiều cấp duyệt hoặc hạn mức duyệt theo giá trị.
+- Nhiều cấp duyệt hoặc hạn mức duyệt theo giá trị.
 
 ## Quy tắc rút ra
 1. "Đã đặt" của dòng đề nghị chỉ tính ở `PurchaseRequestControl.OrderedAsync`; đã nhập, đã lập hóa đơn, đã trả lấy từ `OrderService.FulfilmentsAsync`, không viết công thức thứ hai.

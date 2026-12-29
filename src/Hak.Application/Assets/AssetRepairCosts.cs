@@ -52,6 +52,9 @@ public static class AssetRepairCosts
                                  Priced = db.StockValuations.Any(v => v.MovementId == m.Id && v.VoidedAt == null),
                                  Value = db.StockValuations.Where(v => v.MovementId == m.Id && v.VoidedAt == null).Sum(v => (decimal?)v.Value) ?? 0,
                                  Adjusted = db.StockValueAdjustments.Where(v => v.TargetMovementId == m.Id).Sum(v => (decimal?)v.Value) ?? 0,
+                                 // Chi phí mua phân bổ về sau cho lượng đã xuất mà chứng từ nguồn ghi vào chính tài khoản nhận vật tư của phiếu xuất (chi phí sửa chữa):
+                                 // mang dấu chi phí tăng thêm, nên trừ khỏi giá trị xuất (số âm). Phần đã vào giá vốn không thuộc chi phí sửa chữa.
+                                 Later = db.IssueCostAdjustments.Where(a => a.IssueMovementId == m.Id && a.AccountId != null && a.AccountId == m.CounterAccountId).Sum(a => (decimal?)a.Amount) ?? 0,
                              }).AsNoTracking().ToListAsync()).ToLookup(x => (x.DocumentId, x.ItemId));
         RepairMaterialCost Material(AssetRepairMaterial m)
         {
@@ -60,7 +63,7 @@ public static class AssetRepairCosts
             var rows = values[(doc.Id, m.ItemId)].ToList();
             return doc.Status != StockDocumentStatus.Posted || rows.Any(r => !r.Priced)
                 ? new(m.Id, MoneyMath.Round(m.QtyIssued * m.UnitPrice, MoneyMath.StorageScale), RepairCostState.Provisional, ProvisionalNote)
-                : new(m.Id, -rows.Sum(r => r.Value + r.Adjusted), RepairCostState.Booked, null);
+                : new(m.Id, -rows.Sum(r => r.Value + r.Adjusted - r.Later), RepairCostState.Booked, null);
         }
         var ids = repairs.Select(r => r.Id).ToList();
         var sources = (await (from s in db.AssetRepairCostSources join l in db.JournalLines on s.JournalLineId equals l.Id join e in db.JournalEntries on l.JournalEntryId equals e.Id join v in db.Vouchers on e.VoucherId equals v.Id join a in db.Accounts on l.AccountId equals a.Id

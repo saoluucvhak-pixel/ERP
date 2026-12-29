@@ -20,3 +20,8 @@ test('hàng đã chuyển kho: nêu phần chênh vào từng kho', () => {
   assert.match(priceConfirmation([w({ warehouses: [at('KHO1', false), at('KHO2', true)] })], '2026-03-03')!.note, /kho KHO1 15\.000 \(còn 4\), kho KHO2 15\.000/)
   assert.doesNotMatch(priceConfirmation([w({ warehouses: [at('KHO1', false)] })], '2026-03-03')!.note, /hàng đã chuyển/)
 })
+test('hàng đã vào lệnh sản xuất: nêu số lệnh, nói rõ giá thành các lệnh không đổi', () => {
+  const note = priceConfirmation([w({ destinations: [{ accountCode: '154', name: 'Chi phí SXKD dở dang', quantity: '4', orders: 'LSX-1 (đã chốt giá thành)' }] })], '2026-03-03')!.note
+  assert.match(note, /154 Chi phí SXKD dở dang 4 \(lệnh sản xuất LSX-1 \(đã chốt giá thành\)\)/); assert.match(note, /giá thành các lệnh không đổi/)
+  assert.doesNotMatch(priceConfirmation([w({ destinations: [{ accountCode: '632', name: 'Giá vốn', quantity: '4' }] })], '2026-03-03')!.note, /lệnh sản xuất/)
+})

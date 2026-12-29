@@ -55,4 +55,7 @@ test('dữ liệu máy chủ: chỉ nhóm có dòng và người dùng mở đư
   assert.deepEqual(QUICK_KINDS.accounts.open({ id: 'a1', code: '131', name: 'Phải thu' }, '2026-12-28').intent, { ledger: { accountId: 'a1', from: '2026-01-01', to: '2026-12-28' } })
   assert.deepEqual(QUICK_KINDS.partners.open({ id: 'p1', code: 'KH01', name: 'x' }, '2026-12-28').intent, { open: { type: 'partner', id: 'p1' }, search: 'KH01' })
   assert.equal(QUICK_KINDS.invoices.all, undefined, 'hóa đơn chia hai chiều mua, bán nên không có "Xem tất cả"')
+  assert.deepEqual(QUICK_KINDS.requests.open({ id: 'r1', code: 'DNMH001', name: 'Mua dăm' }, '2026-12-29'), { screen: 'procurement', intent: { open: { type: 'purchaseRequest', id: 'r1' }, section: 'requests' } })
+  const withRequests: QuickResult = { query: 'dam', vouchers: { items: [{ id: 'v1', code: 'PT-1', name: 'Thu' }], total: 1 }, requests: { items: [{ id: 'r1', code: 'DNMH001', name: 'Mua dăm' }], total: 1 }, items: { items: [{ id: 'i1', code: 'KEO', name: 'Dăm keo' }], total: 1 } }
+  assert.deepEqual(quickGroups(withRequests, () => true).map(g => g.kind), ['vouchers', 'requests', 'items'], 'đề nghị mua hàng đứng sau chứng từ, hóa đơn')
 })

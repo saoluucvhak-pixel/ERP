@@ -2,7 +2,7 @@ import type { Voucher } from './api.ts'
 import type { AssetCard } from './bookform.ts'
 import type { Cell, Column, Section } from './cells.ts'
 import { STATUS_VI, TYPE_VI } from './labels.ts'
-import { addMoney, amountInWords, formatDate, formatMoney, formatMonth, localDay, shareOf, subMoney } from './money.ts'
+import { addMoney, amountInWords, formatDate, formatMoney, formatMonth, localDay, mulMoney, shareOf, subMoney } from './money.ts'
 import { functionalUnit, longDate, type PrintData } from './printdata.ts'
 import { moneyUnit, type PrintSigner } from './printlayout.ts'
 
@@ -446,4 +446,19 @@ export function excelForm(f: VoucherForm, regime: string | null): { sheet: strin
   const info = { title: f.title, warnings: f.stamp ? [f.stamp] : [], sections, after: [...f.after.map(lineText), ...(f.signDate ? [HAND_DATE] : [])], tail: [...(f.tail ?? []).map(lineText), ...(f.tailSigners ? [HAND_DATE, f.tailSigners.map(x => `${x.title} (${x.note.toLowerCase()})`).join('        ')] : [])], form: head, department: departmentLine(f.no, f.department) }, sheet = f.no ?? f.title
   if (main) return { sheet, columns: main.columns, rows: main.rows, info: { ...info, totals: main.totals, subtitle: [f.date, refs, ...f.lines.map(lineText), f.unit && `Đơn vị tính tiền: ${f.unit}`].filter(Boolean).join('\n') } }
   return { sheet, columns: [{ header: 'Nội dung', width: 32 }, { header: 'Ghi trên phiếu', width: 60 }, { header: 'Số tiền', numeric: true }], rows: f.lines.map(l => (typeof l === 'string' ? [l, null, null] : [l.label, l.value, l.amount])), info: { ...info, subtitle: [f.date, refs].filter(Boolean).join('\n') } }
+}
+
+export interface PurchaseRequestPrint { number: string; requestDate: string; neededDate: string; department: string | null; reason: string; status: string; createdByName: string | null; approvedByName: string | null
+  lines: { lineNo: number; itemCode: string; itemName: string; unit: string; quantity: string; estimatedPrice: string | null; suggestedPartnerName: string | null; note: string | null }[] }
+const REQUEST_STAMP: Record<string, string> = { Draft: 'NHÁP, CHƯA GỬI DUYỆT', Submitted: 'CHỜ DUYỆT', Cancelled: 'ĐÃ HỦY' }
+
+/** Phiếu đề nghị mua vật tư, hàng hóa (DNMH): mẫu nội bộ, không có trong Phụ lục I. Thành tiền dự kiến = số lượng × đơn giá dự kiến, làm tròn đồng; dòng không có giá thì để trống. */
+export function purchaseRequestForm(r: PurchaseRequestPrint, d: PrintData): VoucherForm {
+  const rows = r.lines.map((l): Cell[] => [`${l.lineNo}`, l.itemName, l.itemCode, l.unit, l.quantity, l.estimatedPrice, l.estimatedPrice === null ? null : mulMoney([l.quantity, l.estimatedPrice], 0), l.suggestedPartnerName, l.note])
+  return { no: null, title: 'PHIẾU ĐỀ NGHỊ MUA VẬT TƯ, HÀNG HÓA', stamp: REQUEST_STAMP[r.status], date: longDate(r.requestDate), refs: [kv('Số', r.number, true)], unit: functionalUnit(d),
+    lines: [kv('Bộ phận đề nghị', r.department), kv('Người đề nghị', r.createdByName), kv('Lý do đề nghị', r.reason), kv('Cần trước ngày', formatDate(r.neededDate))],
+    tables: [{ name: 'Đề nghị mua', columns: [col('A', 'STT', NO), col('B', 'Tên vật tư, hàng hóa', NAME), col('C', 'Mã số', CODE), col('D', 'Đơn vị tính', UNIT), col('1', 'Số lượng', { numeric: true }),
+      col('2', 'Đơn giá dự kiến', { numeric: true }), col('3', 'Thành tiền dự kiến', { numeric: true }), col('E', 'Nhà cung cấp gợi ý', { width: 24 }), col('F', 'Ghi chú', { width: 20 })],
+      rows, totals: [[null, 'Cộng', 'x', 'x', 'x', 'x', sumOf(rows.map(x => x[6])), null, null]] }],
+    after: [], signers: [s('Người đề nghị'), s('Trưởng bộ phận'), s('Người duyệt')] }
 }

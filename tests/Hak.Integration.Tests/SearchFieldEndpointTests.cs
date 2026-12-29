@@ -124,13 +124,23 @@ public class SearchFieldEndpointTests
         Assert.NotNull((await Quick(c, "(keo"))["error"]);                                     // truy vấn sai: báo, không lỗi 4xx
         Assert.Null((await Quick(c, "k"))["partners"]);                                        // một chữ: không tìm
 
+        // Đề nghị mua hàng (29/12/2026): tìm theo số, lý do, bộ phận và vật tư trên dòng.
+        var dn = await Post("/api/cycles/procurement/requests", new { requestDate = "2026-03-12", neededDate = "2026-03-20", reason = "Bổ sung dăm cho lò sấy", department = "Phân xưởng",
+            lines = new[] { new { itemId = keo, quantity = "5", estimatedPrice = "1000000" } } });
+        var dnNo = (string)(await Json(await c.GetAsync($"/api/cycles/procurement/requests/{(string)dn["id"]!}")))["number"]!;
+        Assert.Equal([dnNo], Codes(await Quick(c, "lo say"), "requests"));
+        Assert.Equal([dnNo], Codes(await Quick(c, "phan xuong"), "requests"));
+        Assert.Equal([dnNo], Codes(await Quick(c, "keo"), "requests"));                         // vật tư trên dòng
+        Assert.Equal([dnNo], Codes(await Quick(c, dnNo), "requests"));
+        Assert.Empty(Codes(await Quick(c, "bach dan"), "requests"));
+
         // Thủ kho (chỉ quyền phiếu kho): thấy khách hàng, nhà cung cấp, vật tư; không thấy nhân viên, chứng từ, hóa đơn, tài khoản.
         Assert.True((await admin.PostAsJsonAsync("/api/admin/roles", new { code = "KHO", name = "Thủ kho", permissions = new[] { "stock.document" } })).IsSuccessStatusCode);
         var kuid = await FirstLogin.CreateUserAsync(admin, anon, "kho", "Thủ kho", Pw);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsJsonAsync("/api/admin/grants", new { userId = kuid, companyId = company, roleCode = "KHO" })).StatusCode);
         var kho = await Quick(await As("kho", company), "dai phat");
         Assert.Equal(["KHA"], Codes(kho, "partners"));
-        foreach (var kind in new[] { "vouchers", "invoices", "accounts" }) Assert.Null(kho[kind]);
+        foreach (var kind in new[] { "vouchers", "invoices", "accounts", "requests" }) Assert.Null(kho[kind]);
         Assert.Equal(2, Codes(await Quick(await As("kho", company), "dam"), "items").Length);
     }
 }

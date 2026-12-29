@@ -6,14 +6,15 @@ export interface PriceWarning {
   lineNo: number; receiptNumber: string; itemCode: string | null; receiptValue: string; difference: string; inventoryPart: string; cogsPart: string
   quantityInStock: string; receiptQuantity: string; issuedAfterDate: string
   warehouses?: { warehouseCode: string; quantity: string; amount: string; moved: boolean }[] | null
-  destinations: { accountCode: string | null; name: string; quantity: string }[] | null
+  destinations: { accountCode: string | null; name: string; quantity: string; orders?: string | null }[] | null
 }
 
 const priceText = (d: PriceWarning, postingDate: string) =>
   `Dòng ${d.lineNo} – phiếu ${d.receiptNumber}: chênh ${formatMoney(d.difference)} → tồn kho ${formatMoney(d.inventoryPart)} (còn ${formatMoney(d.quantityInStock)}/${formatMoney(d.receiptQuantity)}), giá vốn ${formatMoney(d.cogsPart)}`
   + (d.warehouses?.some(x => x.moved) ? `. Phần tồn kho theo hàng đã chuyển: ${d.warehouses.map(x => `kho ${x.warehouseCode} ${formatMoney(x.amount)} (còn ${formatMoney(x.quantity)})`).join(', ')}` : '')
   + (d.issuedAfterDate !== '0' ? `. Có ${formatMoney(d.issuedAfterDate)} xuất sau ngày ghi sổ ${formatDate(postingDate)}: phần giá vốn này ghi vào ngày hóa đơn, không vào kỳ xuất` : '')
-  + (d.destinations?.length ? `. Hàng của phiếu nhập này đã xuất: ${d.destinations.map(x => `${x.accountCode ? `${x.accountCode} ` : ''}${x.name} ${formatMoney(x.quantity)}`).join(', ')}` : '')
+  + (d.destinations?.length ? `. Hàng của phiếu nhập này đã xuất: ${d.destinations.map(x => `${x.accountCode ? `${x.accountCode} ` : ''}${x.name} ${formatMoney(x.quantity)}${x.orders ? ` (lệnh sản xuất ${x.orders})` : ''}`).join(', ')}` : '')
+  + (d.destinations?.some(x => x.orders) ? '. Phần giá vốn của hàng đã vào lệnh sản xuất ghi vào giá vốn, giá thành các lệnh không đổi' : '')
 
 const outsideText = (d: PriceWarning) =>
   `Phiếu ${d.receiptNumber} dòng ${d.lineNo} (${d.itemCode}): ${formatMoney(d.receiptQuantity)} chưa có hóa đơn, `

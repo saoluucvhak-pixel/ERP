@@ -288,9 +288,10 @@ public sealed partial class ClosingService(HakDbContext db, AccountingEngine eng
         // Nguồn là tài khoản được đưa về 0; tài khoản nhận thì không xét.
         var sources = (await BalanceCover.BalancesAsync(db, companyId, moved.Keys.Select(k => k.AccountId).ToHashSet(), period.EndDate))
             .Where(b => b.Balance != 0 && moved.GetValueOrDefault((b.AccountId, b.PartnerId)) == -b.Balance).ToList();
-        return await BalanceCover.UncoveredAsync(db, companyId, sources, later.Date, byPartner: true) is { } code
-            ? $"Chứng từ kết chuyển {later.Number} ngày {later.Date.Vn()} đã gồm số dư tài khoản {code} của kỳ {period.StartDate:MM/yyyy}; kết chuyển thêm kỳ này sẽ tính hai lần. Đảo chứng từ kỳ sau rồi kết chuyển lần lượt từ kỳ trước."
-            : null;
+        string Problem(string number, DateOnly date, string code) => $"Chứng từ kết chuyển {number} ngày {date.Vn()} đã gồm số dư tài khoản {code} của kỳ {period.StartDate:MM/yyyy}; kết chuyển thêm kỳ này sẽ tính hai lần. Đảo chứng từ kỳ sau rồi kết chuyển lần lượt từ kỳ trước.";
+        if (await BalanceCover.UncoveredAsync(db, companyId, sources, later.Date, byPartner: true) is { } code) return Problem(later.Number, later.Date, code);
+        // Số dư cuối kỳ sau có thể lại đủ nhờ phát sinh ghi sau chứng từ kỳ sau (hóa đơn ghi thêm ngày cuối kỳ, kỳ sau nữa chưa kết chuyển): xét phần đã ghi sổ trước chứng từ đó.
+        return await BalanceCover.ConsumedAsync(db, companyId, sources, [SourceSystem, ProductionSourceSystem], period.EndDate, byPartner: true) is { } taken ? Problem(taken.Number, taken.Date, taken.Code) : null;
     }
 
     /// <summary>Bút toán đưa chi phí sản xuất vào dở dang (chuyển riêng, hoặc nằm trong kết chuyển cả kỳ) là nguồn của giá thành: đã tính giá thành từ nó thì phải hủy lần tính trước, nếu không tài khoản dở dang âm.</summary>

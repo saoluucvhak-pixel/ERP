@@ -1,3 +1,9 @@
+## Đợt 1: điều chỉnh giá vốn sau xuất cho lệnh sản xuất, phiếu sửa chữa (migration Phase74) — 29/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh yêu cầu ngày 29/12/2026. Chi phí mua phân bổ cho vật tư đã xuất vào dở dang của lệnh đang chạy (hoặc chi phí sửa chữa) nay cộng vào thẻ giá thành, vật tư trả lại được, cảnh báo dở dang và chi phí vật tư của phiếu sửa chữa; hoàn thành lệnh thì 154 về 0. Phần đã vào giá vốn (chênh giá hóa đơn mua theo quyết định 15/10/2026, lệnh đã chốt) không cộng; cảnh báo nêu số lệnh. Cột mới `issue_cost_adjustments.account_id`.
+
+Chi tiết: `docs/audit/2026-12-29-dot1-issue-cost-to-production-repair.md`.
+
 ## Mốc hợp đồng từ chứng từ thu chi, lãi lỗ theo hợp đồng (migration Phase73) — 29/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — chị duyệt quyết định 24 đến 26 ngày 29/12/2026. Ghi nhận mốc thanh toán từ số chứng từ đã ghi sổ (đã xác minh, chia nhiều mốc, phiếu đảo thì thôi tính); số nhập tay hiện chưa xác minh. Báo cáo lãi lỗ theo hợp đồng bán, chia chi phí chung theo tiêu thức chọn, đơn chỉ có số hợp đồng gõ tay chờ gán. Không sinh bút toán.
@@ -12,7 +18,7 @@ Chi tiết: `docs/audit/2026-12-29-survey-decisions-1-4.md`.
 
 ## Đề nghị mua vật tư, hàng hóa (migration Phase72) — 29/12/2026
 
-`AWAITING_REAL_DATA_VALIDATION` — chị duyệt cách làm và cách 1 (không thêm quyền) ngày 29/12/2026. Phiếu `DNMH`: lập, gửi duyệt, duyệt một cấp khác người lập, từ chối có lý do về nháp; lập đơn mua nháp từng phần (một dòng chia nhiều đơn, tổng đặt không vượt số đề nghị); mỗi dòng hiện đã đặt, đã nhập, đã lập hóa đơn; hóa đơn hiện đã trả, còn nợ. Không ghi Nhật ký, không đổi hạch toán.
+`AWAITING_REAL_DATA_VALIDATION` — chị duyệt cách làm và cách 1 (không thêm quyền) ngày 29/12/2026. Phiếu `DNMH`: lập, gửi duyệt, duyệt một cấp khác người lập, từ chối có lý do về nháp; lập đơn mua nháp từng phần (một dòng chia nhiều đơn, tổng đặt không vượt số đề nghị); mỗi dòng hiện đã đặt, đã nhập, đã lập hóa đơn; hóa đơn hiện đã trả, còn nợ. Không ghi Nhật ký, không đổi hạch toán. Bổ sung cùng ngày: mẫu in phiếu đề nghị (mẫu nội bộ `DNMH`, sửa được ở Mẫu in) và nhóm "Đề nghị mua hàng" trong tìm nhanh Ctrl+K.
 
 Chi tiết: `docs/audit/2026-12-29-purchase-requests.md`.
 
