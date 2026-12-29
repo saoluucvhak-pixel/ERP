@@ -591,6 +591,8 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
             if (company.RequireDistinctApprover && doc.CreatedBy == ctx.UserId)
                 throw new DomainException(ErrorCodes.SodViolation, "Người ghi sổ phiếu kho không được trùng người lập.");
             await RequireOpenPeriodAsync(ctx.CompanyId, doc.PostingDate);
+            if (doc.InventoryCountId is { } countId)
+                await InventoryCountService.RequireCurrentAsync(db, await db.InventoryCounts.AsNoTracking().Include(c => c.Lines).FirstAsync(c => c.Id == countId), doc.Lines.Select(l => l.ItemId).ToHashSet(), drafts: false);
             foreach (var ol in doc.Lines.Where(l => l.OrderId is not null))
             {
                 var order = await db.TradeOrders.AsNoTracking().FirstAsync(o => o.Id == ol.OrderId);

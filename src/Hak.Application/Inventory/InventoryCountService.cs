@@ -108,6 +108,7 @@ public sealed class InventoryCountService(HakDbContext db, StockService stock, A
             if (date < c.CountDate) throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày phiếu điều chỉnh không được trước ngày kiểm kê {c.CountDate.Vn()}.");
             var diff = c.Lines.Where(l => l.Difference != 0).OrderBy(l => l.LineNo).ToList();
             if (diff.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Số đếm khớp sổ kho: không có chênh lệch để lập phiếu.");
+            await RequireCurrentAsync(db, c, diff.Select(l => l.ItemId).ToHashSet(), drafts: true);
             var codes = await db.Items.Where(i => i.CompanyId == ctx.CompanyId).Select(i => new { i.Id, i.Code }).ToDictionaryAsync(i => i.Id, i => i.Code);
             var special = (input.Lines ?? []).GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => g.Last());
             var dp = await new Settlement.SettlementService(db, audit, clock).FunctionalDecimalsAsync(ctx.CompanyId);
@@ -138,6 +139,29 @@ public sealed class InventoryCountService(HakDbContext db, StockService stock, A
             await db.SaveChangesAsync();
             return (IReadOnlyList<StockDocument>)docs;
         });
+    }
+
+    /// <summary>
+    /// Chênh lệch chỉ đúng khi số sổ tại ngày kiểm kê vẫn như lúc xác nhận (không kể phiếu điều chỉnh của chính biên bản) và chưa có biên bản khác điều chỉnh cùng mặt hàng;
+    /// nếu không thì một khoản thừa, thiếu bị điều chỉnh hai lần. Xét lúc lập phiếu điều chỉnh và lúc ghi sổ phiếu.
+    /// </summary>
+    internal static async Task RequireCurrentAsync(HakDbContext db, InventoryCount c, IReadOnlyCollection<Guid> items, bool drafts)
+    {
+        var codes = await db.Items.Where(i => items.Contains(i.Id)).Select(i => new { i.Id, i.Code }).ToDictionaryAsync(i => i.Id, i => i.Code);
+        // Phiếu của biên bản khác chưa ghi sổ, hoặc ghi vào ngày sau ngày kiểm kê này, chưa nằm trong số sổ bên dưới.
+        var other = (await (from d in db.StockDocuments.AsNoTracking() join l in db.StockDocumentLines.AsNoTracking() on d.Id equals l.DocumentId join o in db.InventoryCounts.AsNoTracking() on d.InventoryCountId equals (Guid?)o.Id
+                            where d.CompanyId == c.CompanyId && d.WarehouseId == c.WarehouseId && o.Id != c.Id && items.Contains(l.ItemId)
+                                  && ((drafts && d.Status == StockDocumentStatus.Draft) || (d.Status == StockDocumentStatus.Posted && d.PostingDate > c.CountDate))
+                            orderby d.Number select new { d.Number, Count = o.Number, l.ItemId }).ToListAsync()).FirstOrDefault();
+        if (other is not null) throw new DomainException(ErrorCodes.ConcurrencyConflict, $"{codes[other.ItemId]} đã được điều chỉnh ở phiếu {other.Number} theo biên bản {other.Count}; điều chỉnh thêm theo biên bản {c.Number} sẽ tính hai lần. Hủy hoặc đảo phiếu đó trước, hoặc hủy biên bản {c.Number}.");
+        var moves = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == c.CompanyId && m.WarehouseId == c.WarehouseId && items.Contains(m.ItemId) && m.MovementDate <= c.CountDate).Select(m => new { m.Id, m.ItemId, m.DocumentId, m.ReversesMovementId, m.Quantity }).ToListAsync();
+        var docs = (await db.StockDocuments.AsNoTracking().Where(d => d.InventoryCountId == c.Id).Select(d => d.Id).ToListAsync()).ToHashSet();
+        var own = moves.Where(m => docs.Contains(m.DocumentId)).Select(m => m.Id).ToHashSet();
+        foreach (var l in c.Lines.Where(l => items.Contains(l.ItemId)).OrderBy(l => l.LineNo))
+        {
+            var now = moves.Where(m => m.ItemId == l.ItemId && !own.Contains(m.Id) && !(m.ReversesMovementId is { } r && own.Contains(r))).Sum(m => m.Quantity);
+            if (now != (l.BookQuantity ?? 0)) throw new DomainException(ErrorCodes.ConcurrencyConflict, $"{codes[l.ItemId]}: số sổ kho đến ngày {c.CountDate.Vn()} đã đổi từ {(l.BookQuantity ?? 0).Vn()} thành {now.Vn()} sau khi xác nhận biên bản {c.Number}, nên chênh lệch trên biên bản không còn đúng. Hủy biên bản rồi lập lại theo số sổ mới.");
+        }
     }
 
     public async Task CancelAsync(SessionContext ctx, Guid id, long rowVersion, string reason)
