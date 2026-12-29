@@ -5230,6 +5230,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("line_no");
 
+                    b.Property<string>("LotsJson")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("lots_json");
+
                     b.Property<long?>("SurplusValue")
                         .HasColumnType("INTEGER")
                         .HasColumnName("surplus_value");
@@ -5361,6 +5365,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("company_id");
 
+                    b.Property<int?>("CostingMethod")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("costing_method");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("created_at");
@@ -5429,6 +5437,14 @@ namespace Hak.Data.Migrations
                     b.Property<bool>("TracksDryness")
                         .HasColumnType("INTEGER")
                         .HasColumnName("tracks_dryness");
+
+                    b.Property<bool>("TracksLot")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("tracks_lot");
+
+                    b.Property<bool>("TracksSerial")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("tracks_serial");
 
                     b.Property<string>("Unit")
                         .IsRequired()
@@ -5765,6 +5781,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("line_no");
 
+                    b.Property<string>("LotsJson")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("lots_json");
+
                     b.Property<Guid?>("OrderId")
                         .HasColumnType("TEXT")
                         .HasColumnName("order_id");
@@ -5801,6 +5821,138 @@ namespace Hak.Data.Migrations
                     b.ToTable("stock_document_lines", t =>
                         {
                             t.HasCheckConstraint("ck_stock_document_lines_quantity", "quantity > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Hak.Domain.Inventory.StockLot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("code");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("expiry_date");
+
+                    b.Property<bool>("IsSerial")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("is_serial");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("item_id");
+
+                    b.Property<DateOnly?>("ManufacturedDate")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("manufactured_date");
+
+                    b.HasKey("Id")
+                        .HasName("pk_stock_lots");
+
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_stock_lots_item_id");
+
+                    b.HasIndex("CompanyId", "ExpiryDate")
+                        .HasDatabaseName("ix_stock_lots_company_id_expiry_date");
+
+                    b.HasIndex("CompanyId", "ItemId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_stock_lots_company_id_item_id_code");
+
+                    b.ToTable("stock_lots", t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_lots_dates", "expiry_date IS NULL OR manufactured_date IS NULL OR expiry_date >= manufactured_date");
+                        });
+                });
+
+            modelBuilder.Entity("Hak.Domain.Inventory.StockLotEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AdjustmentId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("adjustment_id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateOnly>("EntryDate")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("entry_date");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("item_id");
+
+                    b.Property<Guid>("LotId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("lot_id");
+
+                    b.Property<Guid?>("MovementId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("movement_id");
+
+                    b.Property<long>("Quantity")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("quantity");
+
+                    b.Property<long>("Sequence")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("sequence");
+
+                    b.Property<long?>("Value")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("value");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_stock_lot_entries");
+
+                    b.HasIndex("AdjustmentId")
+                        .HasDatabaseName("ix_stock_lot_entries_adjustment_id");
+
+                    b.HasIndex("LotId")
+                        .HasDatabaseName("ix_stock_lot_entries_lot_id");
+
+                    b.HasIndex("MovementId")
+                        .HasDatabaseName("ix_stock_lot_entries_movement_id");
+
+                    b.HasIndex("CompanyId", "ItemId", "WarehouseId", "LotId", "Sequence")
+                        .HasDatabaseName("ix_stock_lot_entries_company_id_item_id_warehouse_id_lot_id_sequence");
+
+                    b.ToTable("stock_lot_entries", t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_lot_entries_source", "(movement_id IS NOT NULL AND quantity <> 0) OR (adjustment_id IS NOT NULL AND quantity = 0)");
                         });
                 });
 
@@ -17287,6 +17439,38 @@ namespace Hak.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_stock_document_lines_items_item_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Inventory.StockLot", b =>
+                {
+                    b.HasOne("Hak.Domain.Inventory.Item", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_stock_lots_items_item_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Inventory.StockLotEntry", b =>
+                {
+                    b.HasOne("Hak.Domain.Inventory.StockValueAdjustment", null)
+                        .WithMany()
+                        .HasForeignKey("AdjustmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_stock_lot_entries_stock_value_adjustments_adjustment_id");
+
+                    b.HasOne("Hak.Domain.Inventory.StockLot", null)
+                        .WithMany()
+                        .HasForeignKey("LotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_stock_lot_entries_stock_lots_lot_id");
+
+                    b.HasOne("Hak.Domain.Inventory.StockMovement", null)
+                        .WithMany()
+                        .HasForeignKey("MovementId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_stock_lot_entries_stock_movements_movement_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Inventory.StockMeasurement", b =>

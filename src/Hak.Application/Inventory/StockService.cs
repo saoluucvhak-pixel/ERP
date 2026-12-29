@@ -14,8 +14,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Application.Inventory;
 
+/// <param name="Lots">Lô hoặc số sê-ri của dòng khi vật tư theo dõi lô, số sê-ri. Phiếu nhập bắt buộc; phiếu xuất, chuyển kho để trống thì tự chọn theo hạn dùng gần nhất khi ghi sổ.</param>
 public sealed record StockLineInput(Guid ItemId, decimal Quantity, decimal? Amount = null, Guid? CounterAccountId = null, string? Description = null,
-    Guid? OrderId = null, int? OrderLineNo = null, Guid? SourceInvoiceId = null, int? SourceInvoiceLineNo = null);
+    Guid? OrderId = null, int? OrderLineNo = null, Guid? SourceInvoiceId = null, int? SourceInvoiceLineNo = null, IReadOnlyList<LotPick>? Lots = null);
 
 public sealed record StockDocumentInput(StockDocumentType Type, Guid WarehouseId, DateOnly DocumentDate, DateOnly PostingDate, string Description,
     IReadOnlyList<StockLineInput> Lines, Guid? ToWarehouseId = null, Guid? PartnerId = null);
@@ -268,6 +269,8 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     {
         ctx.Require(Permissions.ConfigManage);
         if (string.IsNullOrWhiteSpace(note)) throw new DomainException(ErrorCodes.ReasonRequired, "Phải ghi căn cứ/quyết định áp dụng phương pháp tính giá.");
+        if (method == CostingMethod.SpecificIdentification || !Enum.IsDefined(method))
+            throw new DomainException(ErrorCodes.ValidationFailed, "Kho chỉ chọn nhập trước xuất trước, bình quân tức thời hoặc bình quân cuối tháng. Thực tế đích danh khai trên từng vật tư theo dõi lô, số sê-ri.");
         return await db.InTransactionAsync(async () =>
         {
             await LoadWarehouseAsync(ctx, warehouseId);
@@ -301,7 +304,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
         var ids = moves.Select(m => m.ItemId).Distinct().ToList();
         var items = await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
         var wrong = new List<string>();
-        foreach (var g in moves.GroupBy(m => m.ItemId).OrderBy(g => items[g.Key].Code, StringComparer.Ordinal))
+        foreach (var g in moves.GroupBy(m => m.ItemId).Where(g => !Specific(items[g.Key])).OrderBy(g => items[g.Key].Code, StringComparer.Ordinal))
         {
             var costed = await CostedHistoryAsync(companyId, warehouseId, g.Key, g.ToList(), values);
             var (layers, book) = (CostingCalculator.FifoLayerValue(costed, dp), costed.Sum(m => m.Value ?? 0));
@@ -329,7 +332,8 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
             var values = await ActiveValuesAsync(moves.Select(m => m.Id).ToList());
             var ids = moves.Select(m => m.ItemId).Distinct().ToList();
             var codes = await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => i.Code);
-            foreach (var g in moves.GroupBy(m => m.ItemId).Where(g => g.All(m => values.ContainsKey(m.Id))).OrderBy(g => codes[g.Key], StringComparer.Ordinal))
+            var specific = (await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id) && i.CostingMethod == CostingMethod.SpecificIdentification).Select(i => i.Id).ToListAsync()).ToHashSet();
+            foreach (var g in moves.GroupBy(m => m.ItemId).Where(g => !specific.Contains(g.Key) && g.All(m => values.ContainsKey(m.Id))).OrderBy(g => codes[g.Key], StringComparer.Ordinal))
             {
                 var costed = await CostedHistoryAsync(companyId, wh.Id, g.Key, g.ToList(), values, asOf);
                 var (layers, book) = (CostingCalculator.FifoLayerValue(costed, dp), costed.Sum(m => m.Value ?? 0));
@@ -448,7 +452,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     private static object Snapshot(StockDocument d) => new
     {
         d.WarehouseId, d.ToWarehouseId, d.DocumentDate, d.PostingDate, d.PartnerId, d.Description,
-        lines = d.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, l.Amount, l.CounterAccountId, l.OrderId, l.OrderLineNo }).ToList(),
+        lines = d.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, l.Amount, l.CounterAccountId, l.OrderId, l.OrderLineNo, l.LotsJson }).ToList(),
     };
 
     /// <summary>Phụ thuộc của phiếu nháp: chứng từ khác đang dựa vào phiếu thì chỉ sửa được phần không làm lệch chứng từ đó.</summary>
@@ -482,7 +486,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
         {
             Id = Ids.New(), DocumentId = doc.Id, CompanyId = doc.CompanyId, LineNo = i + 1, ItemId = l.ItemId, Quantity = l.Quantity,
             Amount = l.Amount, CounterAccountId = l.CounterAccountId, Description = l.Description, OrderId = l.OrderId, OrderLineNo = l.OrderLineNo,
-            SourceInvoiceId = l.SourceInvoiceId, SourceInvoiceLineNo = l.SourceInvoiceLineNo,
+            SourceInvoiceId = l.SourceInvoiceId, SourceInvoiceLineNo = l.SourceInvoiceLineNo, LotsJson = LotsJsonOf(l.Lots),
         }).ToList();
     }
 
@@ -522,6 +526,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
                 if (counter.RequiresPartner && input.PartnerId is null)
                     throw new DomainException(ErrorCodes.PartnerRequired, $"Dòng {n}: tài khoản đối ứng {counter.Code} yêu cầu đối tượng.");
             }
+            ValidateLots(item, input.Type, l, n);
             if ((l.SourceInvoiceId is null) != (l.SourceInvoiceLineNo is null))
                 throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {n}: liên kết hóa đơn gốc phải có cả hóa đơn và dòng hóa đơn.");
             if (l.SourceInvoiceId is { } sid)
@@ -541,6 +546,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
         }
 
         if (input.Type == StockDocumentType.Issue) await EnsureReservedWarehouseAsync(ctx.CompanyId, input.WarehouseId, input.Lines.Select(l => (l.OrderId, l.OrderLineNo, l.Quantity)), "Phiếu xuất");
+        RequireUniqueSerials(items, input.Lines);
 
         return await db.FiscalYears.AsNoTracking().FirstOrDefaultAsync(f => f.CompanyId == ctx.CompanyId && f.StartDate <= input.PostingDate && f.EndDate >= input.PostingDate)
                  ?? throw new DomainException(ErrorCodes.FiscalYearNotFound, $"Không có năm tài chính chứa ngày {input.PostingDate.Vn()}.");
@@ -625,19 +631,24 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
                 switch (doc.Type)
                 {
                     case StockDocumentType.Receipt:
+                    {
                         await GuardOrderAsync(ctx.CompanyId, doc.WarehouseId, item.Id, doc.PostingDate);
-                        await AddMovementAsync(doc, line, doc.WarehouseId, line.Quantity, line.Amount!.Value, ++seq, line.CounterAccountId, doc.PartnerId);
+                        var mv = await AddMovementAsync(doc, line, doc.WarehouseId, line.Quantity, line.Amount!.Value, ++seq, line.CounterAccountId, doc.PartnerId);
+                        if (Tracked(item)) await ReceiveLotsAsync(ctx, doc, line, item, mv, dp);
                         AddGl(glLines, item.InventoryAccountId!.Value, via ?? line.CounterAccountId!.Value, doc.PartnerId, line.Amount.Value, line.Description);
                         if (via is { } back) AddGl(glLines, back, line.CounterAccountId!.Value, null, line.Amount.Value, line.Description);
                         break;
+                    }
 
                     case StockDocumentType.Issue:
                     {
                         var method = await GuardOrderAsync(ctx.CompanyId, doc.WarehouseId, item.Id, doc.PostingDate);
                         if (line.OrderId is { } reservedOrder && line.OrderLineNo is { } reservedLine)
                             await ReservationService.ConsumeAsync(db, ctx.CompanyId, reservedOrder, reservedLine, doc.WarehouseId, line.Quantity, ctx.UserId, clock.UtcNow);
-                        var value = await IssueValueAsync(ctx.CompanyId, doc.WarehouseId, item.Id, line.Quantity, method, dp);
-                        await AddMovementAsync(doc, line, doc.WarehouseId, -line.Quantity, value is null ? null : -value.Value, ++seq, line.CounterAccountId, doc.PartnerId);
+                        var picks = Tracked(item) ? await PickLotsAsync(ctx.CompanyId, doc, line, item, doc.WarehouseId, dp) : null;
+                        var value = picks is not null && Specific(item) ? picks.Sum(p => p.Value!.Value) : await IssueValueAsync(ctx.CompanyId, doc.WarehouseId, item.Id, line.Quantity, method, dp);
+                        var mv = await AddMovementAsync(doc, line, doc.WarehouseId, -line.Quantity, value is null ? null : -value.Value, ++seq, line.CounterAccountId, doc.PartnerId);
+                        if (picks is not null) AddLotEntries(mv, picks, -1);
                         if (value is { } v)
                         {
                             AddGl(glLines, via ?? line.CounterAccountId!.Value, item.InventoryAccountId!.Value, doc.PartnerId, v, line.Description, debitPartner: true);
@@ -651,12 +662,15 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
                         var method = await GuardOrderAsync(ctx.CompanyId, doc.WarehouseId, item.Id, doc.PostingDate);
                         var receiving = await GuardOrderAsync(ctx.CompanyId, doc.ToWarehouseId!.Value, item.Id, doc.PostingDate);
                         // Kho nhận tính giá ngay thì phải biết giá hàng về lúc ghi sổ; kho bình quân cuối tháng chỉ có giá khi tính giá cuối kỳ.
-                        if (method == CostingMethod.MonthlyAverage && receiving != CostingMethod.MonthlyAverage)
+                        if (method == CostingMethod.MonthlyAverage && receiving != CostingMethod.MonthlyAverage && !Specific(item))
                             throw new DomainException(ErrorCodes.ValidationFailed,
                                 "Kho xuất tính giá bình quân cuối tháng nên hàng chuyển đi chưa có giá, còn kho nhận cần giá ngay khi nhập. Chỉ chuyển được sang kho cũng tính bình quân cuối tháng.");
-                        var value = await IssueValueAsync(ctx.CompanyId, doc.WarehouseId, item.Id, line.Quantity, method, dp);   // null: hai chiều cùng chờ lần tính giá của kho xuất
-                        await AddMovementAsync(doc, line, doc.WarehouseId, -line.Quantity, value is null ? null : -value.Value, ++seq, null, null);
-                        await AddMovementAsync(doc, line, doc.ToWarehouseId!.Value, line.Quantity, value, ++seq, null, null);
+                        var picks = Tracked(item) ? await PickLotsAsync(ctx.CompanyId, doc, line, item, doc.WarehouseId, dp) : null;
+                        var value = picks is not null && Specific(item) ? picks.Sum(p => p.Value!.Value)
+                            : await IssueValueAsync(ctx.CompanyId, doc.WarehouseId, item.Id, line.Quantity, method, dp);   // null: hai chiều cùng chờ lần tính giá của kho xuất
+                        var outMv = await AddMovementAsync(doc, line, doc.WarehouseId, -line.Quantity, value is null ? null : -value.Value, ++seq, null, null);
+                        var inMv = await AddMovementAsync(doc, line, doc.ToWarehouseId!.Value, line.Quantity, value, ++seq, null, null);
+                        if (picks is not null) { AddLotEntries(outMv, picks, -1); AddLotEntries(inMv, picks, 1); }
                         // Same item ⇒ same inventory account on both sides: no GL entry needed.
                         break;
                     }
@@ -771,6 +785,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
                     ReversesMovementId = m.Id, RestoresLayers = m.Quantity < 0,
                 };
                 db.StockMovements.Add(mirror);
+                await MirrorLotEntriesAsync(m, mirror);
                 if (values.TryGetValue(m.Id, out var val))
                     db.StockValuations.Add(new StockValuation { Id = Ids.New(), CompanyId = ctx.CompanyId, MovementId = mirror.Id, Value = -val, CreatedAt = clock.UtcNow });
                 else
@@ -940,12 +955,14 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     private async Task AddValueAdjustmentAsync(SessionContext ctx, StockMovement lot, decimal value, DateOnly date, Guid sourceId, string reason, decimal? lotRemaining)
     {
         await GuardCostedAsync(ctx.CompanyId, lot.WarehouseId, CostedOn(date, lot.MovementDate));
-        db.StockValueAdjustments.Add(new StockValueAdjustment
+        var adjustment = new StockValueAdjustment
         {
             Id = Ids.New(), CompanyId = ctx.CompanyId, WarehouseId = lot.WarehouseId, ItemId = lot.ItemId, TargetMovementId = lot.Id,
             Sequence = await MaxSequenceAsync(ctx.CompanyId) + 1, AdjustmentDate = date, Value = value, SourceInvoiceId = sourceId,
             QuantityInStock = lotRemaining, Reason = reason, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
-        });
+        };
+        db.StockValueAdjustments.Add(adjustment);
+        if (await IsSpecificAsync(lot.ItemId)) await AllocateAdjustmentToLotsAsync(ctx.CompanyId, lot, adjustment);
     }
 
     /// <summary>Ngày một điều chỉnh giá trị có hiệu lực khi tính giá bình quân tháng: không sớm hơn ngày lô hàng về kho.</summary>
@@ -1056,6 +1073,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     /// </summary>
     private async Task<decimal> InStockQuantityAsync(Guid companyId, StockMovement mv, long? beforeSequence, DateOnly? pendingFrom)
     {
+        if (await IsSpecificAsync(mv.ItemId)) return (await LotRemainingAsync(companyId, mv, beforeSequence)).Sum(r => r.Remaining);
         var history = await db.StockMovements.AsNoTracking()
             .Where(m => m.CompanyId == companyId && m.WarehouseId == mv.WarehouseId && m.ItemId == mv.ItemId && (beforeSequence == null || m.Sequence < beforeSequence))
             .OrderBy(m => m.Sequence).ToListAsync();
@@ -1098,6 +1116,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     /// <summary>Các dòng xuất của chính kho đó (gồm chiều xuất của phiếu chuyển kho) đã lấy hàng của một lô.</summary>
     private async Task<List<(StockMovement Movement, decimal Quantity)>> ConsumedByAsync(Guid companyId, StockMovement mv, DateOnly? pendingFrom)
     {
+        if (await IsSpecificAsync(mv.ItemId)) return await LotConsumedAsync(companyId, mv);
         var history = await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == companyId && m.WarehouseId == mv.WarehouseId && m.ItemId == mv.ItemId).OrderBy(m => m.Sequence).ToListAsync();
         IReadOnlyList<(long Sequence, decimal Quantity)> taken;
         if (await MethodForAsync(companyId, mv.WarehouseId, mv.MovementDate) != CostingMethod.Fifo)
@@ -1372,14 +1391,18 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
         var item = await db.Items.AsNoTracking().FirstAsync(i => i.Id == mv.ItemId);
         var wh = await db.Warehouses.AsNoTracking().FirstAsync(w => w.Id == mv.WarehouseId);
         var valuation = await db.StockValuations.AsNoTracking().FirstOrDefaultAsync(v => v.MovementId == mv.Id && v.VoidedAt == null);
-        var method = await MethodForAsync(ctx.CompanyId, mv.WarehouseId, mv.MovementDate);
+        var method = Specific(item) ? CostingMethod.SpecificIdentification : await MethodForAsync(ctx.CompanyId, mv.WarehouseId, mv.MovementDate);
         var dp = await DecimalsAsync(await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId));
         var qty = -mv.Quantity;
         decimal? value = valuation is null ? null : -valuation.Value;
         decimal baseQty = 0, baseValue = 0;
         IReadOnlyList<IssueLayer> layers = [];
         var voucherId = doc.VoucherId;
-        if (method == CostingMethod.MonthlyAverage)
+        if (method == CostingMethod.SpecificIdentification)
+            // Đích danh: mỗi lô, số sê-ri xuất theo giá trị đang tồn của chính nó ở kho; dòng "lớp" là từng lô đã lấy.
+            layers = (await (from e in db.StockLotEntries.AsNoTracking() join l in db.StockLots on e.LotId equals l.Id where e.MovementId == mv.Id orderby l.Code select new { l.Code, l.ExpiryDate, e.Quantity, e.Value }).ToListAsync())
+                .Select(e => new IssueLayer($"{(item.TracksSerial ? "Số sê-ri" : "Lô")} {e.Code}", e.ExpiryDate, -e.Quantity, -(e.Value ?? 0))).ToList();
+        else if (method == CostingMethod.MonthlyAverage)
         {
             if (valuation?.CostingRunId is { } runId)
             {
@@ -1404,8 +1427,8 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
                 layers = used.Select(u => new IssueLayer(docs[bySeq[u.Sequence]].Number, docs[bySeq[u.Sequence]].PostingDate, u.Quantity, u.Value)).ToList();
             }
         }
-        var unit = value is { } val0 ? MoneyMath.Round(method == CostingMethod.Fifo || baseQty == 0 ? val0 / qty : baseValue / baseQty, 4) : (decimal?)null;
-        var rounding = value is { } val1 && method != CostingMethod.Fifo && baseQty != 0 ? MoneyMath.Round(val1 - baseValue * qty / baseQty, 4) : 0;
+        var unit = value is { } val0 ? MoneyMath.Round(method is CostingMethod.Fifo or CostingMethod.SpecificIdentification || baseQty == 0 ? val0 / qty : baseValue / baseQty, 4) : (decimal?)null;
+        var rounding = value is { } val1 && method is not (CostingMethod.Fifo or CostingMethod.SpecificIdentification) && baseQty != 0 ? MoneyMath.Round(val1 - baseValue * qty / baseQty, 4) : 0;
         var number = voucherId is null ? null : await db.Vouchers.Where(v => v.Id == voucherId).Select(v => v.Number).FirstOrDefaultAsync();
         return new IssueCostExplanation(doc.Number, lineNo, item.Code, item.Unit, wh.Code, method, qty, value, baseQty, baseValue, unit, rounding, layers, valuation?.CostingRunId, voucherId, number);
     }
@@ -1518,7 +1541,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
         return fifo.Value;
     }
 
-    private async Task AddMovementAsync(StockDocument doc, StockDocumentLine line, Guid warehouseId, decimal qty, decimal? value, long seq, Guid? counter, Guid? partner)
+    private async Task<StockMovement> AddMovementAsync(StockDocument doc, StockDocumentLine line, Guid warehouseId, decimal qty, decimal? value, long seq, Guid? counter, Guid? partner)
     {
         var m = new StockMovement
         {
@@ -1529,6 +1552,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
         if (value is { } v)
             db.StockValuations.Add(new StockValuation { Id = Ids.New(), CompanyId = doc.CompanyId, MovementId = m.Id, Value = v, CreatedAt = clock.UtcNow });
         await Task.CompletedTask;
+        return m;
     }
 
     /// <summary>Active valuation per movement, merging rows pending in this unit of work.</summary>

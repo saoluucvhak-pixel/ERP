@@ -1,3 +1,9 @@
+## Đợt 4: theo dõi lô, số sê-ri, giá thực tế đích danh (migration Phase76) — 29/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh yêu cầu ngày 29/12/2026, chọn lô hết hạn chỉ cảnh báo. Vật tư bật theo dõi lô (mã, ngày sản xuất, hạn dùng) hoặc số sê-ri trước nghiệp vụ đầu tiên; nhập bắt buộc ghi lô, xuất tự chọn lô hạn gần nhất khi để trống, tồn lô không âm; số sê-ri duy nhất, có tình trạng và lịch sử; giá thực tế đích danh khai trên vật tư, đi qua chuyển kho và chi phí mua phân bổ; kiểm kê theo lô; báo cáo tồn lô, sắp hết hạn. Vật tư thường giữ nguyên cách tính giá.
+
+Chi tiết: `docs/audit/2026-12-29-dot4-lots-serials-specific-identification.md`.
+
 ## Đợt 3: lịch trả nợ nâng cao, vốn hóa lãi vay, trần lãi vay TNDN (migration Phase75) — 29/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — anh yêu cầu ngày 29/12/2026. Lịch trả nợ gốc đều hoặc niên kim, kỳ ân hạn chỉ trả lãi, kỳ trả lãi riêng; vốn hóa lãi vay vào công trình (tài khoản, tỷ lệ, khoảng ngày do người dùng chọn, dừng sau ngày hoàn thành), tự phân loại vào S52, đảo khi hủy; đánh dấu vay bên liên kết, trần lãi vay trên EBITDA khai theo thời kỳ kèm căn cứ, gợi ý vượt trần vào B4 và chuyển phần còn hạn vào B12.

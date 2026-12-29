@@ -112,7 +112,7 @@ public sealed class LedgerImmutabilityInterceptor : SaveChangesInterceptor
                         throw Immutable("Kết quả đối chiếu đã hủy, không sửa tiếp.");
                     break;
 
-                case Domain.Inventory.StockMovement or Domain.Inventory.StockValueAdjustment when entry.State is EntityState.Modified or EntityState.Deleted:
+                case Domain.Inventory.StockMovement or Domain.Inventory.StockValueAdjustment or Domain.Inventory.StockLot or Domain.Inventory.StockLotEntry when entry.State is EntityState.Modified or EntityState.Deleted:
                 case Domain.Inventory.StockValuation when entry.State == EntityState.Deleted:
                 case Domain.Inventory.CostingRun when entry.State == EntityState.Deleted:
                     throw Immutable("Sổ kho (số lượng, giá trị, lần tính giá) không được sửa hoặc xóa.");

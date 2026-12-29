@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { formatLots, type LotPick } from './lots'
 import { get, post, put } from './api'
 import { askText } from './ask'
 import { AccountSelect, DoneMsg, ErrorBox, FlowStrip, Modal, ModalClose } from './common'
@@ -26,10 +27,10 @@ const STATUS: Record<Status, string> = { Draft: 'Nháp (chờ xác nhận)', Con
 const DOC: Record<string, string> = { Draft: 'nháp', Posted: 'đã ghi sổ', Cancelled: 'đã hủy', Reversed: 'đã đảo' }
 interface Member { name: string; title: string; role: string }
 interface Row { id: string; number: string; warehouseId: string; warehouseCode: string; warehouseName: string; countDate: string; status: Status; lines: number; surplus: number; shortage: number; documents: { id: string; number: string; type: string; status: string }[]; note: string | null; cancelReason: string | null; createdByName: string | null; confirmedByName: string | null; rowVersion: number }
-interface Line { lineNo: number; itemId: string; itemCode: string; itemName: string; unit: string; bookQuantity: string; bookValue: string | null; countedQuantity: string; difference: string; damagedQuantity: string; differenceValue: string | null; surplusValue: string | null; counterAccountId: string | null; cause: string | null }
+interface Line { lineNo: number; itemId: string; itemCode: string; itemName: string; unit: string; bookQuantity: string; bookValue: string | null; countedQuantity: string; difference: string; damagedQuantity: string; differenceValue: string | null; surplusValue: string | null; counterAccountId: string | null; cause: string | null; lots?: LotPick[] | null }
 interface View { row: Row; members: { name: string; title: string | null; role: string | null }[]; lines: Line[]; uncounted: string[]; pendingDocuments: string[] }
 interface Form { id: string | null; rowVersion: number; warehouseId: string; date: string; members: Member[]; note: string; rows: CountRow[] | null; loadedDate: string }
-interface Props { warehouses: { id: string; code: string; name: string; isActive?: boolean }[]; items: { id: string; code: string; name: string; unit: string; isService?: boolean }[]; accounts: Parameters<typeof AccountSelect>[0]['accounts']; past: (reload: unknown) => ReactNode }
+interface Props { warehouses: { id: string; code: string; name: string; isActive?: boolean }[]; items: { id: string; code: string; name: string; unit: string; isService?: boolean; tracksLot?: boolean; tracksSerial?: boolean }[]; accounts: Parameters<typeof AccountSelect>[0]['accounts']; past: (reload: unknown) => ReactNode }
 
 const live = (r: Row) => r.documents.filter(d => d.status === 'Draft' || d.status === 'Posted')
 const blankForm = (): Form => ({ id: null, rowVersion: 0, warehouseId: '', date: today(), members: [{ name: '', title: '', role: 'Trưởng ban' }, { name: '', title: '', role: 'Ủy viên' }, { name: '', title: '', role: 'Ủy viên' }], note: '', rows: null, loadedDate: '' })
@@ -49,7 +50,7 @@ export function StockCounts({ warehouses, items, accounts, past }: Props) {
   const edit = (r: Row) => run(async () => {
     const v = await get<View>(`/inventory-counts/${r.id}`)
     setForm({ id: r.id, rowVersion: v.row.rowVersion, warehouseId: r.warehouseId, date: r.countDate, note: r.note ?? '', loadedDate: r.countDate, members: v.members.map(m => ({ name: m.name, title: m.title ?? '', role: m.role ?? '' })),
-      rows: v.lines.map(l => ({ itemId: l.itemId, code: l.itemCode, name: l.itemName, unit: l.unit, bookQty: l.bookQuantity, actual: formatMoney(l.countedQuantity), surplusValue: formatMoney(l.surplusValue), damaged: l.damagedQuantity === '0' ? '' : formatMoney(l.damagedQuantity), cause: l.cause ?? '' })) })
+      rows: v.lines.map(l => ({ itemId: l.itemId, code: l.itemCode, name: l.itemName, unit: l.unit, bookQty: l.bookQuantity, actual: formatMoney(l.countedQuantity), surplusValue: formatMoney(l.surplusValue), damaged: l.damagedQuantity === '0' ? '' : formatMoney(l.damagedQuantity), cause: l.cause ?? '', ...(l.lots?.length ? { lots: formatLots(l.lots, !!items.find(i => i.id === l.itemId)?.tracksSerial), serial: !!items.find(i => i.id === l.itemId)?.tracksSerial } : {}) })) })
   })
   const act = (msg: string, fn: () => Promise<unknown>) => run(async () => { await fn(); setInfo(msg); setView(null); await load() })
   const shown = rows.filter(r => (!f.chip || (f.chip === 'open' ? r.status === 'Confirmed' && r.surplus + r.shortage > 0 : r.status === f.chip)) && matchesQuery(`${r.number} ${r.warehouseCode} ${r.warehouseName} ${r.note ?? ''} ${r.documents.map(d => d.number).join(' ')}`, null, f.q))
@@ -92,6 +93,7 @@ function CountForm({ initial, warehouses, items, onClose, onSaved }: { initial: 
   const patch = (p: Partial<Form>) => setForm(s => ({ ...s, ...p }))
   const { rows } = form, stale = rows != null && form.loadedDate !== form.date
   const goods = useMemo(() => items.filter(i => !i.isService), [items])
+  const tracked = useMemo(() => new Map(items.filter(i => i.tracksLot || i.tracksSerial).map(i => [i.id, !!i.tracksSerial])), [items])
   const take = () => run(async () => {
     const s = await get<{ itemId: string; itemCode: string; itemName: string; unit: string; closingQty: string }[]>(`/stock/quantities?asOf=${form.date}&warehouseId=${form.warehouseId}`)
     // Lấy lại tồn thì giữ số đếm đã nhập, kể cả mặt hàng không còn trên sổ ở ngày mới.
@@ -125,15 +127,17 @@ function CountForm({ initial, warehouses, items, onClose, onSaved }: { initial: 
       {stale && <div className="msg error">Tồn sổ sách đang hiện là của ngày {formatDate(form.loadedDate)}. Bấm "Lấy tồn sổ sách" để lấy tồn ngày {formatDate(form.date)}; số thực tế đã nhập được giữ lại.</div>}
       {rows && <>
         <div className="scroll"><table className="grid">
-          <thead><tr><th>Vật tư</th><th>ĐVT</th><th className="num">Tồn sổ sách</th><th className="num">Thực tế</th><th className="num">Chênh lệch</th><th className="num">Kém phẩm chất</th><th>Nguyên nhân</th><th className="num">Giá trị nhập (nếu thừa)</th></tr></thead>
+          <thead><tr><th>Vật tư</th><th>ĐVT</th><th className="num">Tồn sổ sách</th><th className="num">Thực tế</th><th className="num">Chênh lệch</th><th className="num">Kém phẩm chất</th><th>Nguyên nhân</th><th className="num">Giá trị nhập (nếu thừa)</th>{tracked.size > 0 && <th title="Số đếm từng lô: mã: số lượng (lô mới thêm ngày sản xuất, hạn dùng). Số sê-ri: các số đếm thấy, cách nhau dấu phẩy.">Đếm theo lô, số sê-ri</th>}</tr></thead>
           <tbody>{rows.map((r, i) => { const d = diff(r); return (
             <tr key={r.itemId}><td>{r.code} – {r.name}</td><td>{r.unit}</td><td className="num">{formatMoney(r.bookQty)}</td>
               <td><QtyInput className="num" size={10} aria-label={`Thực tế ${r.code}`} value={r.actual} onChange={e => upd(i, { actual: e.target.value })} /></td>
               <td className="num" style={{ color: d && d !== '0' ? 'var(--danger)' : undefined }}>{d == null ? '' : formatMoney(d)}</td>
               <td><QtyInput className="num" size={8} aria-label={`Kém phẩm chất ${r.code}`} value={r.damaged} onChange={e => upd(i, { damaged: e.target.value })} /></td>
               <td><input aria-label={`Nguyên nhân ${r.code}`} value={r.cause} onChange={e => upd(i, { cause: e.target.value })} /></td>
-              <td>{d && d !== '0' && !d.startsWith('-') && <MoneyInput aria-label={`Giá trị ${r.code}`} value={r.surplusValue} placeholder="theo đơn giá sổ" onChange={e => upd(i, { surplusValue: e.target.value })} />}</td></tr>) })}
-            {rows.length === 0 && <tr><td colSpan={8} className="muted">Kho chưa có vật tư phát sinh đến ngày này. Dán bảng đếm ở dưới để thêm mặt hàng.</td></tr>}</tbody>
+              <td>{d && d !== '0' && !d.startsWith('-') && <MoneyInput aria-label={`Giá trị ${r.code}`} value={r.surplusValue} placeholder="theo đơn giá sổ" onChange={e => upd(i, { surplusValue: e.target.value })} />}</td>
+              {tracked.size > 0 && <td>{tracked.has(r.itemId) && <input aria-label={`Đếm theo lô ${r.code}`} size={24} value={r.lots ?? ''} placeholder={tracked.get(r.itemId) ? 'S001, S002' : 'L01: 25; L02: 22'}
+                onChange={e => upd(i, { lots: e.target.value, serial: tracked.get(r.itemId) })} />}</td>}</tr>) })}
+            {rows.length === 0 && <tr><td colSpan={tracked.size > 0 ? 9 : 8} className="muted">Kho chưa có vật tư phát sinh đến ngày này. Dán bảng đếm ở dưới để thêm mặt hàng.</td></tr>}</tbody>
         </table></div>
         <PasteLines key={loads} columns={columns} disabled={busy || stale} onUndo={() => patch({ rows: undo.current })} onAdd={pasted => { undo.current = rows; patch({ rows: applyCount(rows, pasted, goods) }) }} />
         {counted < rows.length && <p className="muted">Còn {rows.length - counted} mặt hàng chưa nhập số thực tế: các dòng đó không vào biên bản. Đếm được 0 thì nhập 0.</p>}
