@@ -32,7 +32,7 @@ Chuỗi: **Yêu cầu mua hàng** → chọn/phê duyệt NCC → **Đơn đặt
 
 | Khâu (mục tệp) | Tập tin và trường theo tệp | Ghi Nhật ký? | Hiện trạng |
 |---|---|---|---|
-| Nhận biết nhu cầu (V.2.2) | Yêu cầu mua hàng + chi tiết (số yêu cầu); tự đưa vào danh mục cần đặt khi **tồn hiện tại < tồn tối thiểu**, số đặt = **số lượng đặt tối ưu** | Không | **Thiếu** |
+| Nhận biết nhu cầu (V.2.2) | Yêu cầu mua hàng + chi tiết (số yêu cầu); tự đưa vào danh mục cần đặt khi **tồn hiện tại < tồn tối thiểu**, số đặt = **số lượng đặt tối ưu** | Không | Có (29/12/2026): đề nghị mua hàng `DNMH`, duyệt một cấp, lập đơn mua từng phần; lập nhanh từ danh mục cần đặt hàng |
 | Chọn NCC (V.2.2) | Danh mục NCC thêm **xếp hạng uy tín** (cập nhật sau mỗi lần mua: chất lượng, giá, thanh toán, chiết khấu, hậu mãi); NCC chưa từng mua phải được cấp có thẩm quyền duyệt | Không | **Thiếu** |
 | Đặt hàng (V.2.2) | Đơn đặt hàng + chi tiết; in liên: NCC, **bộ phận nhận hàng**, **kế toán theo dõi thanh toán** | Không | Có đơn mua |
 | Nhận hàng, nhập kho (V.2.2) | Tập tin nhận hàng; **biên bản kiểm nghiệm**; phiếu nhập kho + chi tiết; TH_HANGHOA | **Có** | Có phiếu nhập theo đơn; **thiếu** biên bản kiểm nghiệm, số lượng thực nhận so với đặt |
@@ -83,7 +83,7 @@ Chỉ giới thiệu trong tệp. Hiện hệ thống nhận bảng lương JSON
 - **"Đã thanh toán" không lưu**: suy ra từ số còn lại của dòng công nợ và trạng thái lệnh, nên không bao giờ lệch sổ.
 - API `/api/cycles/...`; màn hình **Mua hàng → Thanh toán** (các khâu kèm cờ ghi Nhật ký, hàng chờ theo ngày đáo hạn, hộp thư thanh toán).
 - Test: 2 test tích hợp (chấp nhận không sinh bút toán; từ chối rồi chấp nhận lại; tạo lệnh; duyệt, gửi, chi, ghi sổ → đã thanh toán; ngân hàng mặc định tự tạo lệnh; rút chấp nhận hủy lệnh).
-- Chưa làm tiếp: yêu cầu mua hàng từ tồn tối thiểu, biên bản kiểm nghiệm, xếp hạng nhà cung cấp.
+- Chưa làm tiếp: yêu cầu mua hàng từ tồn tối thiểu, biên bản kiểm nghiệm, xếp hạng nhà cung cấp. (29/12/2026: đã có đề nghị mua hàng, xem `docs/audit/2026-12-29-purchase-requests.md`.)
 - 24/12/2026: hóa đơn mua ngoại tệ vào hàng chờ; sau khi chấp nhận thì chi ở màn Ngoại tệ (nguyên tệ) và phiếu chi (phần thuế), không lập lệnh thanh toán. Chi tiết `docs/audit/2026-12-24-v13-leftovers.md`.
 
 ## 9b. Đã làm đợt 2 (19/10/2026): danh mục theo tệp, kiểm tra đầu vào đơn bán, danh mục cần đặt hàng

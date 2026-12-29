@@ -12,6 +12,7 @@ public sealed record SupplierPolicyRequest(bool Require);
 public sealed record ReorderOrderRequest(Guid PartnerId, IReadOnlyList<ReorderOrderLine> Lines, DateOnly? ExpectedDate);
 public sealed record PayrollOrdersRequest(Guid BankAccountId, IReadOnlyList<Guid> JournalLineIds, DateOnly? AsOf, IReadOnlyDictionary<Guid, decimal>? Expected = null);
 public sealed record CreatePaymentOrderRequest(Guid BankAccountId);
+public sealed record PurchaseRequestDecisionRequest(string? Note);
 public sealed record DeliveryInvoiceRequest(string InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate);
 
 /// <summary>Bàn giao giữa các chu trình (docs/10). Hiện có: Cung ứng → Thanh toán.</summary>
@@ -60,6 +61,28 @@ public static class CycleEndpoints
             return Results.Ok(new { b.Id, b.Number });
         });
         api.MapGet("/procurement/invoices/{id:guid}/match", async (HttpContext http, Guid id, PurchaseMatchService s) => Results.Ok(await s.MatchAsync(await http.SessionAsync(), id)));
+
+        // Cung ứng: đề nghị mua vật tư, hàng hóa (không ghi Nhật ký) → duyệt → đơn mua nháp. Thao tác của người dùng gửi rowVersion của bản đang xem.
+        api.MapGet("/procurement/requests", async (HttpContext http, PurchaseRequestService s) => Results.Ok(await s.ListAsync(await http.SessionAsync())));
+        api.MapGet("/procurement/requests/{id:guid}", async (HttpContext http, Guid id, PurchaseRequestService s) => Results.Ok(await s.GetAsync(await http.SessionAsync(), id)));
+        api.MapPost("/procurement/requests", async (HttpContext http, PurchaseRequestInput r, PurchaseRequestService s) => Results.Ok(await s.CreateAsync(await http.SessionAsync(), r)));
+        api.MapPut("/procurement/requests/{id:guid}", async (HttpContext http, Guid id, long rowVersion, PurchaseRequestInput r, PurchaseRequestService s) =>
+            Results.Ok(await s.UpdateAsync(await http.SessionAsync(), id, rowVersion, r)));
+        api.MapPost("/procurement/requests/{id:guid}/submit", async (HttpContext http, Guid id, long rowVersion, PurchaseRequestService s) => Results.Ok(await s.SubmitAsync(await http.SessionAsync(), id, rowVersion)));
+        api.MapPost("/procurement/requests/{id:guid}/recall", async (HttpContext http, Guid id, long rowVersion, PurchaseRequestService s) => Results.Ok(await s.RecallAsync(await http.SessionAsync(), id, rowVersion)));
+        api.MapPost("/procurement/requests/{id:guid}/approve", async (HttpContext http, Guid id, long rowVersion, PurchaseRequestDecisionRequest r, PurchaseRequestService s) =>
+            Results.Ok(await s.DecideAsync(await http.SessionAsync(), id, rowVersion, true, r.Note)));
+        api.MapPost("/procurement/requests/{id:guid}/reject", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, PurchaseRequestService s) =>
+            Results.Ok(await s.DecideAsync(await http.SessionAsync(), id, rowVersion, false, r.Reason)));
+        api.MapPost("/procurement/requests/{id:guid}/cancel", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, PurchaseRequestService s) =>
+            Results.Ok(await s.CancelAsync(await http.SessionAsync(), id, rowVersion, r.Reason)));
+        api.MapPost("/procurement/requests/{id:guid}/close", async (HttpContext http, Guid id, long rowVersion, ReasonRequest r, PurchaseRequestService s) =>
+            Results.Ok(await s.CloseAsync(await http.SessionAsync(), id, rowVersion, r.Reason)));
+        api.MapPost("/procurement/requests/{id:guid}/create-order", async (HttpContext http, Guid id, PurchaseRequestOrderInput r, PurchaseRequestService s) =>
+        {
+            var o = await s.CreateOrderAsync(await http.SessionAsync(), id, r);
+            return Results.Ok(new { o.Id, o.Number });
+        });
 
         // Doanh thu: kiểm tra tín dụng và tồn kho khi nhận đơn bán. Cung ứng: danh mục cần đặt hàng từ tồn tối thiểu.
         api.MapGet("/revenue/orders/{id:guid}/check", async (HttpContext http, Guid id, SalesOrderCheckService s) => Results.Ok(await s.CheckAsync(await http.SessionAsync(), id)));

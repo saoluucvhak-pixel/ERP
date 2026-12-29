@@ -1,3 +1,9 @@
+## Đề nghị mua vật tư, hàng hóa (migration Phase72) — 29/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chị duyệt cách làm và cách 1 (không thêm quyền) ngày 29/12/2026. Phiếu `DNMH`: lập, gửi duyệt, duyệt một cấp khác người lập, từ chối có lý do về nháp; lập đơn mua nháp từng phần (một dòng chia nhiều đơn, tổng đặt không vượt số đề nghị); mỗi dòng hiện đã đặt, đã nhập, đã lập hóa đơn; hóa đơn hiện đã trả, còn nợ. Không ghi Nhật ký, không đổi hạch toán.
+
+Chi tiết: `docs/audit/2026-12-29-purchase-requests.md`.
+
 ## Rà soát nhập liệu giai đoạn 3: lịch sử lô nhập, đối chiếu số dư ban đầu, bảng phụ thuộc cuối kỳ — 29/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — lịch sử lô nhập chứng từ ở màn Nhập Excel/CSV (người nhập, thời gian, tệp, số dòng, tổng Nợ, số chứng từ theo trạng thái, lần nhập lỗi kèm danh sách lỗi tải về được; mở lô xem từng chứng từ với dòng nguồn); nút tải lỗi ở kết quả kiểm tra; đối chiếu số dư ban đầu tại ngày cắt ở màn Số dư ban đầu (cùng ngày cắt, đã ghi sổ; TK trung gian tồn kho về 0, chỉ ra kho tính hai lần; ngoại tệ có nguyên tệ; công nợ, kho, tài sản và trả trước, tạm ứng, vay, quỹ so sổ cái). Bảng "Thứ tự việc cuối kỳ" ở màn Kỳ kế toán (11 bước theo phụ thuộc, dữ liệu đổi sau lần chạy, bước phải chạy lại, chỉ đọc). Kịch bản khấu hao 2 triệu chia 80/20 rồi 3/1 và kiểm thử xuyên suốt mua, bán, trả hàng, thu nhiều hóa đơn, chi phí đến muộn, khóa mở kỳ. Migration `Phase71ImportBatchHistory`. Không quyền mới, không đổi hạch toán. Chưa có đề nghị mua vật tư, hàng hóa (chỉ có đề nghị mua sắm tài sản).

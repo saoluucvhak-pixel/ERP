@@ -36,7 +36,7 @@ public static class DocumentKinds
         new("LPB", "LPB", "Lịch phân bổ doanh thu nhận trước, chi phí trả trước", "Tiền"),
         new("CTC", "CTC", "Phương án chia cổ tức, lợi nhuận", "Tiền"),
         // Mua hàng, bán hàng
-        new("ORD-DMH", "DMH", "Đơn mua hàng", "Mua hàng"), new("ORD-DBH", "DBH", "Đơn bán hàng", "Bán hàng"),
+        new("PUR-DNMH", "DNMH", "Đề nghị mua hàng", "Mua hàng"), new("ORD-DMH", "DMH", "Đơn mua hàng", "Mua hàng"), new("ORD-DBH", "DBH", "Đơn bán hàng", "Bán hàng"),
         new("CTR-PUR", "HDKM", "Hợp đồng mua", "Mua hàng"), new("CTR-SAL", "HDKB", "Hợp đồng bán", "Bán hàng"),
         new("INV-HDM", "HDM", "Hóa đơn mua", "Mua hàng"), new("INV-HMTL", "HMTL", "Hóa đơn mua trả lại", "Mua hàng"),
         new("INV-HMGG", "HMGG", "Hóa đơn mua giảm giá", "Mua hàng"), new("INV-HMDT", "HMDT", "Hóa đơn mua điều chỉnh tăng", "Mua hàng"),

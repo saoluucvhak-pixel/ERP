@@ -86,7 +86,10 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
             var notAccepted = await Count(async () => (await acceptances.PayableQueueAsync(ctx, today)).Count(r => r.Stage == "NOT_ACCEPTED"));
             var awaiting = await Count(async () => (await acceptances.InboxAsync(ctx)).Count(r => r.Stage == "AWAITING_ORDER"));
             var low = (await reorder.ListAsync(ctx)).Count;
-            return (notAccepted + awaiting + low, Join((notAccepted, "hóa đơn mua chờ chấp nhận thanh toán"), (awaiting, "bàn giao chờ lập lệnh hoặc chứng từ chi"), (low, "vật tư dưới tồn tối thiểu")));
+            var toApprove = await db.PurchaseRequests.CountAsync(r => r.CompanyId == cid && r.Status == PurchaseRequestStatus.Submitted);
+            var toOrder = await PurchaseRequestControl.AwaitingOrderCountAsync(db, cid);
+            return (notAccepted + awaiting + low + toApprove + toOrder, Join((toApprove, "đề nghị mua hàng chờ duyệt"), (toOrder, "đề nghị mua hàng đã duyệt chờ đặt hàng"),
+                (notAccepted, "hóa đơn mua chờ chấp nhận thanh toán"), (awaiting, "bàn giao chờ lập lệnh hoặc chứng từ chi"), (low, "vật tư dưới tồn tối thiểu")));
         });
         foreach (var kind in new[] { InvoiceKind.Sales, InvoiceKind.Purchase })
         {
@@ -298,6 +301,16 @@ public sealed class HomeService(HakDbContext db, PaymentAcceptanceService accept
                 rows.Add(o.Status == ProductionOrderStatus.Draft
                     ? ("production", null, "productionOrder", o.Id, o.Number, o.Note ?? "", "Ban hành lệnh sản xuất", o.CreatedBy, o.PlannedStart, Need(o.Id, Permissions.VoucherApprove, "duyệt (ban hành lệnh)", o.CreatedBy, true))
                     : ("production", null, "productionOrder", o.Id, o.Number, o.Note ?? "", "Ghi sổ phiếu nhập thành phẩm và đóng lệnh", o.CreatedBy, o.PlannedStart, Need(o.Id, Permissions.ProductionManage, "quản lý sản xuất", o.CreatedBy, false)));
+        }
+        if (Can("procurement"))
+        {
+            var prs = await db.PurchaseRequests.AsNoTracking().Where(r => r.CompanyId == cid && r.Status == PurchaseRequestStatus.Submitted)
+                .OrderBy(r => r.NeededDate).ThenBy(r => r.Number).Take(Per).Select(r => new { r.Id, r.Number, r.Reason, r.RequestDate, r.NeededDate, r.CreatedBy }).ToListAsync();
+            foreach (var r in prs)
+            {
+                rows.Add(("procurement", null, "purchaseRequest", r.Id, r.Number, r.Reason, "Duyệt đề nghị mua hàng", r.CreatedBy, r.RequestDate, Need(r.Id, Permissions.VoucherApprove, "duyệt", r.CreatedBy, true)));
+                dues[r.Id] = r.NeededDate;
+            }
         }
         if (Can("assetcycle"))
         {
