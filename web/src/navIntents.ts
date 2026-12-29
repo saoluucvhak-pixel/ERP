@@ -32,7 +32,7 @@ export interface NavIntent {
   businessEvent?: string
   /** Kho: loại phiếu hoặc tab kiểm kê. */
   stockType?: 'Receipt' | 'Issue' | 'Transfer'
-  stockTab?: 'docs' | 'count' | 'summary' | 'card' | 'costing' | 'landed' | 'bdmt' | 'reserve'
+  stockTab?: 'docs' | 'count' | 'lots' | 'summary' | 'card' | 'costing' | 'landed' | 'bdmt' | 'reserve'
   /** Màn có nhiều tab / kỳ: tab và kỳ kế toán cần mở. */
   tab?: string
   /** Khối cần cuộn tới trong màn dài: giá trị `data-section` của khối. */

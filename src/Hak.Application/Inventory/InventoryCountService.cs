@@ -11,7 +11,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Application.Inventory;
 
 public sealed record CountMember(string Name, string? Title, string? Role);
-public sealed record InventoryCountLineInput(Guid ItemId, decimal CountedQuantity, decimal DamagedQuantity = 0, string? Cause = null, decimal? SurplusValue = null, Guid? CounterAccountId = null);
+/// <param name="Lots">Vật tư theo dõi lô, số sê-ri: số đếm từng lô (lô mới phát hiện thừa ghi kèm ngày sản xuất, hạn dùng), cộng bằng số đếm.</param>
+public sealed record InventoryCountLineInput(Guid ItemId, decimal CountedQuantity, decimal DamagedQuantity = 0, string? Cause = null, decimal? SurplusValue = null, Guid? CounterAccountId = null, IReadOnlyList<LotPick>? Lots = null);
 public sealed record InventoryCountInput(Guid WarehouseId, DateOnly CountDate, IReadOnlyList<InventoryCountLineInput> Lines, IReadOnlyList<CountMember>? Members = null, string? Note = null);
 /// <summary>Giá trị hàng thừa hoặc tài khoản xử lý của riêng một mặt hàng, dùng khi lập phiếu điều chỉnh.</summary>
 public sealed record CountResolution(Guid ItemId, decimal? SurplusValue = null, Guid? CounterAccountId = null);
@@ -24,7 +25,7 @@ public sealed record InventoryCountDocument(Guid Id, string Number, string Type,
 /// <param name="BookQuantity">Biên bản nháp: số sổ hiện thời, chưa chốt. Từ lúc xác nhận: số đã chốt.</param>
 /// <param name="BookValue">Trống khi còn hàng chưa tính giá hoặc người xem không có quyền xem giá trị.</param>
 public sealed record InventoryCountLineView(int LineNo, Guid ItemId, string ItemCode, string ItemName, string Unit, decimal BookQuantity, decimal? BookValue, decimal CountedQuantity, decimal Difference, decimal DamagedQuantity,
-    decimal? DifferenceValue, decimal? SurplusValue, Guid? CounterAccountId, string? Cause);
+    decimal? DifferenceValue, decimal? SurplusValue, Guid? CounterAccountId, string? Cause, IReadOnlyList<LotPick>? Lots = null);
 /// <param name="Uncounted">Mặt hàng còn tồn trên sổ nhưng không có trong biên bản (chỉ tính khi còn nháp).</param>
 /// <param name="PendingDocuments">Phiếu kho nháp của kho này đến ngày kiểm kê: chưa ghi sổ thì số sổ chưa đủ.</param>
 public sealed record InventoryCountView(InventoryCountRow Row, IReadOnlyList<CountMember> Members, IReadOnlyList<InventoryCountLineView> Lines, IReadOnlyList<string> Uncounted, IReadOnlyList<string> PendingDocuments);
@@ -106,7 +107,10 @@ public sealed class InventoryCountService(HakDbContext db, StockService stock, A
             if ((await LiveDocumentsAsync(c.Id)).FirstOrDefault() is { } live) throw new DomainException(ErrorCodes.DuplicateSource, $"Biên bản {c.Number} đã có phiếu điều chỉnh {live.Number}; hủy hoặc đảo phiếu đó trước khi lập lại.");
             var date = input.Date ?? c.CountDate;
             if (date < c.CountDate) throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày phiếu điều chỉnh không được trước ngày kiểm kê {c.CountDate.Vn()}.");
-            var diff = c.Lines.Where(l => l.Difference != 0).OrderBy(l => l.LineNo).ToList();
+            var lotDiffs = new Dictionary<Guid, (List<LotPick> Short, List<LotPick> Surplus)>();
+            foreach (var l in c.Lines.Where(l => !string.IsNullOrWhiteSpace(l.LotsJson)))
+                lotDiffs[l.Id] = await LotDifferencesAsync(ctx.CompanyId, c, l);
+            var diff = c.Lines.Where(l => l.Difference != 0 || (lotDiffs.TryGetValue(l.Id, out var ld) && (ld.Short.Count > 0 || ld.Surplus.Count > 0))).OrderBy(l => l.LineNo).ToList();
             if (diff.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Số đếm khớp sổ kho: không có chênh lệch để lập phiếu.");
             await RequireCurrentAsync(db, c, diff.Select(l => l.ItemId).ToHashSet(), drafts: true);
             var codes = await db.Items.Where(i => i.CompanyId == ctx.CompanyId).Select(i => new { i.Id, i.Code }).ToDictionaryAsync(i => i.Id, i => i.Code);
@@ -121,6 +125,21 @@ public sealed class InventoryCountService(HakDbContext db, StockService stock, A
             foreach (var l in diff)
             {
                 var text = string.IsNullOrWhiteSpace(l.Cause) ? null : l.Cause;
+                if (lotDiffs.TryGetValue(l.Id, out var lots))
+                {
+                    // Đếm theo lô: lô thiếu xuất ra, lô thừa nhập vào, kể cả khi tổng của mặt hàng khớp (nhầm lô). Giá hàng thừa theo đơn giá sổ của mặt hàng.
+                    if (lots.Short.Count > 0)
+                        shortage.Add(new StockLineInput(l.ItemId, lots.Short.Sum(x => x.Quantity), CounterAccountId: await AccountAsync(l, input.ShortageAccountId, ShortageRole, "hàng thiếu chờ xử lý"), Description: text, Lots: lots.Short));
+                    if (lots.Surplus.Count > 0)
+                    {
+                        var qty = lots.Surplus.Sum(x => x.Quantity);
+                        var given = special.GetValueOrDefault(l.ItemId)?.SurplusValue ?? l.SurplusValue;
+                        var unitValue = given ?? (l.BookQuantity > 0 && l.BookValue is { } bv0 ? MoneyMath.Round(bv0 / l.BookQuantity!.Value * qty, dp)
+                            : throw new DomainException(ErrorCodes.ValidationFailed, $"{codes[l.ItemId]}: sổ kho không có đơn giá (chưa có tồn hoặc còn phiếu chưa tính giá). Nhập giá trị hàng thừa."));
+                        surplus.Add(new StockLineInput(l.ItemId, qty, unitValue, await AccountAsync(l, input.SurplusAccountId, SurplusRole, "hàng thừa chờ xử lý"), text, Lots: lots.Surplus));
+                    }
+                    continue;
+                }
                 if (l.Difference < 0) { shortage.Add(new StockLineInput(l.ItemId, -l.Difference!.Value, CounterAccountId: await AccountAsync(l, input.ShortageAccountId, ShortageRole, "hàng thiếu chờ xử lý"), Description: text)); continue; }
                 var value = special.GetValueOrDefault(l.ItemId)?.SurplusValue ?? l.SurplusValue;
                 if (value is null && l.BookQuantity > 0 && l.BookValue is { } bv)
@@ -172,6 +191,26 @@ public sealed class InventoryCountService(HakDbContext db, StockService stock, A
         }
     }
 
+    /// <summary>Chênh lệch từng lô giữa số đếm và sổ lô tại ngày kiểm kê. Lô thừa chưa từng có trên sổ giữ ngày sản xuất, hạn dùng người đếm ghi.</summary>
+    private async Task<(List<LotPick> Short, List<LotPick> Surplus)> LotDifferencesAsync(Guid companyId, InventoryCount c, InventoryCountLine l)
+    {
+        var counted = StockService.LotsOf(l.LotsJson);
+        var book = await (from e in db.StockLotEntries.AsNoTracking() join lot in db.StockLots on e.LotId equals lot.Id
+                          where e.CompanyId == companyId && e.ItemId == l.ItemId && e.WarehouseId == c.WarehouseId && e.EntryDate <= c.CountDate
+                          group e by lot.Code into g select new { Code = g.Key, Qty = g.Sum(x => x.Quantity) }).ToListAsync();
+        var byCode = book.ToDictionary(b => b.Code.ToUpperInvariant(), b => b.Qty);
+        var shortList = new List<LotPick>(); var surplus = new List<LotPick>();
+        foreach (var p in counted)
+        {
+            var have = byCode.GetValueOrDefault(p.Code.Trim().ToUpperInvariant());
+            if (p.Quantity > have) surplus.Add(p with { Code = p.Code.Trim(), Quantity = p.Quantity - have });
+            else if (p.Quantity < have) shortList.Add(new LotPick(p.Code.Trim(), have - p.Quantity));
+        }
+        var countedCodes = counted.Select(p => p.Code.Trim().ToUpperInvariant()).ToHashSet();
+        foreach (var b in book.Where(b => b.Qty > 0 && !countedCodes.Contains(b.Code.ToUpperInvariant())).OrderBy(b => b.Code, StringComparer.Ordinal)) shortList.Add(new LotPick(b.Code, b.Qty));
+        return (shortList, surplus);
+    }
+
     public async Task CancelAsync(SessionContext ctx, Guid id, long rowVersion, string reason)
     {
         ctx.Require(Permissions.StockDocument);
@@ -210,7 +249,7 @@ public sealed class InventoryCountService(HakDbContext db, StockService stock, A
             var (quantity, value) = draft ? book.GetValueOrDefault(l.ItemId, (0m, 0m)) : (l.BookQuantity ?? 0, l.BookValue);
             var diff = l.CountedQuantity - quantity; var i = items[l.ItemId];
             decimal? worth = diff == 0 ? 0 : diff > 0 && l.SurplusValue is { } s ? s : quantity > 0 && value is { } v ? MoneyMath.Round(v / quantity * diff, dp) : null;
-            return new InventoryCountLineView(l.LineNo, l.ItemId, i.Code, i.Name, i.Unit, quantity, showValues ? value : null, l.CountedQuantity, diff, l.DamagedQuantity, showValues ? worth : null, l.SurplusValue, l.CounterAccountId, l.Cause);
+            return new InventoryCountLineView(l.LineNo, l.ItemId, i.Code, i.Name, i.Unit, quantity, showValues ? value : null, l.CountedQuantity, diff, l.DamagedQuantity, showValues ? worth : null, l.SurplusValue, l.CounterAccountId, l.Cause, StockService.LotsOf(l.LotsJson) is { Count: > 0 } lots ? lots : null);
         }).ToList();
         var listed = c.Lines.Select(l => l.ItemId).ToHashSet();
         var pending = draft ? await db.StockDocuments.AsNoTracking().Where(d => d.CompanyId == ctx.CompanyId && d.Status == StockDocumentStatus.Draft && d.PostingDate <= c.CountDate && (d.WarehouseId == c.WarehouseId || d.ToWarehouseId == c.WarehouseId))
@@ -237,6 +276,16 @@ public sealed class InventoryCountService(HakDbContext db, StockService stock, A
         if (await db.Items.CountAsync(i => i.CompanyId == ctx.CompanyId && ids.Contains(i.Id) && !i.IsService) != ids.Count) throw new DomainException(ErrorCodes.ValidationFailed, "Có mặt hàng không tồn tại hoặc là dịch vụ (không quản lý tồn kho).");
         var accounts = input.Lines.Where(l => l.CounterAccountId != null).Select(l => l.CounterAccountId!.Value).Distinct().ToList();
         if (await db.Accounts.CountAsync(a => a.CompanyId == ctx.CompanyId && accounts.Contains(a.Id)) != accounts.Count) throw new DomainException(ErrorCodes.AccountNotFound, "Tài khoản xử lý chênh lệch không tồn tại.");
+        var items = await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
+        foreach (var l in input.Lines.Where(l => l.Lots is { Count: > 0 }))
+        {
+            var item = items[l.ItemId];
+            if (!item.TracksLot && !item.TracksSerial) throw new DomainException(ErrorCodes.ValidationFailed, $"{item.Code} không theo dõi lô, số sê-ri; bỏ phần đếm theo lô.");
+            if (l.Lots!.Any(x => string.IsNullOrWhiteSpace(x.Code) || x.Quantity < 0 || !MoneyMath.HasAtMostDecimals(x.Quantity, 4) || (item.TracksSerial && x.Quantity is not (0 or 1))))
+                throw new DomainException(ErrorCodes.ValidationFailed, $"{item.Code}: mã lô không trống, số đếm từng lô không âm{(item.TracksSerial ? ", mỗi số sê-ri đếm 0 hoặc 1" : "")}.");
+            if (l.Lots!.GroupBy(x => x.Code.Trim(), StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1)) throw new DomainException(ErrorCodes.ValidationFailed, $"{item.Code}: một lô ghi hai lần.");
+            if (l.Lots!.Sum(x => x.Quantity) != l.CountedQuantity) throw new DomainException(ErrorCodes.ValidationFailed, $"{item.Code}: tổng số đếm theo lô khác số đếm của dòng.");
+        }
     }
 
     private static void Apply(InventoryCount c, InventoryCountInput input)
@@ -246,7 +295,7 @@ public sealed class InventoryCountService(HakDbContext db, StockService stock, A
         c.Lines = input.Lines.Select((l, i) => new InventoryCountLine
         {
             Id = Ids.New(), CountId = c.Id, CompanyId = c.CompanyId, LineNo = i + 1, ItemId = l.ItemId, CountedQuantity = l.CountedQuantity, DamagedQuantity = l.DamagedQuantity,
-            Cause = string.IsNullOrWhiteSpace(l.Cause) ? null : l.Cause.Trim(), SurplusValue = l.SurplusValue, CounterAccountId = l.CounterAccountId,
+            Cause = string.IsNullOrWhiteSpace(l.Cause) ? null : l.Cause.Trim(), SurplusValue = l.SurplusValue, CounterAccountId = l.CounterAccountId, LotsJson = StockService.LotsJsonOf(l.Lots),
         }).ToList();
     }
 

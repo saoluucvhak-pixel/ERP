@@ -54,6 +54,8 @@ public sealed class InventoryCountLine
     /// <summary>Tài khoản xử lý chênh lệch của riêng dòng này; trống thì theo vai trò tài khoản.</summary>
     public Guid? CounterAccountId { get; set; }
     public string? Cause { get; set; }
+    /// <summary>Vật tư theo dõi lô, số sê-ri: số đếm từng lô (JSON mảng <see cref="LotPick"/>), cộng bằng số đếm của dòng. Trống thì chênh lệch thiếu tự chọn lô khi ghi sổ.</summary>
+    public string? LotsJson { get; set; }
 
     public decimal? Difference => BookQuantity is { } b ? CountedQuantity - b : null;
 }

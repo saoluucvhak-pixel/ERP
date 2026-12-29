@@ -33,6 +33,8 @@ import { QtyInput } from './QtyInput'
 import { ItemSelect } from './ItemSelect'
 import { MoneyInput } from './MoneyInput'
 import { useFormShortcuts } from './shortcuts'
+import { parseLots, type LotPick } from './lots'
+import { StockLots } from './StockLots'
 import { enterMoves } from './enternav'
 import { PasteLines } from './PasteLines'
 import { StockCounts } from './StockCounts'
@@ -40,7 +42,7 @@ import { confirmStockNotDuplicate } from './suspects'
 import type { PasteColumn } from './pastetable'
 
 interface Warehouse { id: string; code: string; name: string; policies: { method: string; effectiveFrom: string }[] }
-interface Item { id: string; code: string; name: string; unit: string; tracksDryness?: boolean; altUnit?: string | null; altFactor?: string | null }
+interface Item { id: string; code: string; name: string; unit: string; tracksDryness?: boolean; altUnit?: string | null; altFactor?: string | null; tracksLot?: boolean; tracksSerial?: boolean }
 interface StockDoc { id: string; rowVersion: number; number: string; type: string; warehouseId: string; toWarehouseId: string | null; documentDate?: string; postingDate: string; description: string; partnerId?: string | null; status: string; voucherId: string | null; lines: SavedStockLine[] }
 
 const METHOD_VI: Record<string, string> = { Fifo: 'Nhập trước xuất trước', MovingAverage: 'Bình quân tức thời', MonthlyAverage: 'Bình quân cuối tháng' }
@@ -65,7 +67,7 @@ export function InventoryView() {
   useEffect(() => {
     Promise.all([countStockDocs({ status: 'Draft' }), countStockDocs({ status: 'Posted' }), get<unknown[]>('/measurements/pending').catch(() => [])]).then(([draft, posted, p]) => setCounts({ draft, posted, pending: p.length })).catch(() => undefined)
   }, [tab])
-  const tabs = { docs: 'Phiếu kho', count: 'Kiểm kê', summary: 'Nhập – xuất – tồn', card: 'Thẻ kho', costing: 'Tính giá cuối tháng', landed: 'Chi phí mua', bdmt: 'MT / BDMT', reserve: 'Giữ hàng' } as const
+  const tabs = { docs: 'Phiếu kho', count: 'Kiểm kê', lots: 'Lô, số sê-ri', summary: 'Nhập – xuất – tồn', card: 'Thẻ kho', costing: 'Tính giá cuối tháng', landed: 'Chi phí mua', bdmt: 'MT / BDMT', reserve: 'Giữ hàng' } as const
   // Báo cáo có giá trị và tính giá chỉ hiện với người xem được báo cáo; thủ kho làm phiếu, kiểm kê, đo và giữ hàng.
   const report = usePermission('report.view'), voucher = usePermission('voucher.view')
   // Công ty không có hàng đo độ khô thì không cần tab đo; chưa tải được danh mục thì vẫn để tab, không giấu việc.
@@ -88,6 +90,7 @@ export function InventoryView() {
       ]} />
       {tab === 'docs' && <StockDocs initialType={intent?.stockType} />}
       {tab === 'count' && <StockCount />}
+      {tab === 'lots' && <StockLots />}
       {tab === 'summary' && <Summary />}
       {tab === 'card' && <StockCard />}
       {tab === 'costing' && <Costing />}
@@ -112,6 +115,7 @@ const emptyLine = (): StockLineDraft => ({ itemId: '', quantity: '', amount: '',
 function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Transfer' }) {
   const { accounts, partners } = useCatalog()
   const { warehouses, items } = useStockCatalog()
+  const anyTracked = items.some(i => i.tracksLot || i.tracksSerial)
   const [type, setType] = useState<'Receipt' | 'Issue' | 'Transfer'>(initialType ?? 'Receipt')
   const [warehouseId, setWarehouseId] = useState('')
   const [toWarehouseId, setToWarehouseId] = useState('')
@@ -206,7 +210,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
       const d = await get<StockDoc>(`/stock-documents/${id}`)
       if (!copy && d.status !== 'Draft') throw new Error(`Phiếu ${d.number} không còn là nháp. Tải lại danh sách rồi thử lại.`)
       if (copy && d.lines.some(l => l.sourceInvoiceId)) throw new Error('Phiếu trả hàng gắn với hóa đơn gốc, không nhân bản được. Lập phiếu trả hàng mới từ hóa đơn gốc.')
-      const day = copy ? today() : d.postingDate, ls = stockEditLines(d.lines, copy)
+      const day = copy ? today() : d.postingDate, ls = stockEditLines(d.lines, copy, id => !!items.find(x => x.id === id)?.tracksSerial)
       setType(d.type as typeof type); setWarehouseId(d.warehouseId); setToWarehouseId(d.toWarehouseId ?? ''); setDate(day); setPartnerId(d.partnerId ?? ''); setDescription(d.description); setLines(ls)
       setEditing(copy ? null : { id: d.id, rowVersion: d.rowVersion, number: d.number, documentDate: d.documentDate ?? d.postingDate, postingDate: d.postingDate })
       markSaved(copy ? null : [day, d.partnerId ?? '', d.description, ls])
@@ -222,16 +226,26 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
     if (stop) { setError(new Error(stop)); return }
     const parsed = lines.map(l => ({ q: parseMoney(l.quantity), a: type === 'Receipt' ? parseMoney(l.amount || '0') : null }))
     if (parsed.some(p => !p.q || (type === 'Receipt' && p.a == null))) { setError(new Error('Số lượng/giá trị không hợp lệ.')); return }
+    const lotOf: (LotPick[] | null)[] = []
+    for (const [i, l] of lines.entries()) {
+      const it = items.find(x => x.id === l.itemId)
+      if (!it?.tracksLot && !it?.tracksSerial) { lotOf.push(null); continue }
+      const r = parseLots(l.lots ?? '', !!it.tracksSerial)
+      if ('error' in r) { setError(new Error(`Dòng ${i + 1}: ${r.error}`)); return }
+      lotOf.push(r.lots.length ? r.lots : null)
+    }
     const was = editing
     const body = {
       type, warehouseId, toWarehouseId: type === 'Transfer' ? toWarehouseId : null, documentDate: was && date === was.postingDate ? was.documentDate : date, postingDate: date, description,
       partnerId: type === 'Transfer' ? null : partnerId || null,
       lines: lines.map((l, i) => ({ itemId: l.itemId, quantity: parsed[i].q, amount: parsed[i].a, counterAccountId: type === 'Transfer' ? null : l.counterAccountId || null, description: l.note ?? null,
-        orderId: type !== 'Transfer' && l.orderLine ? l.orderLine.split(':')[0] : null, orderLineNo: type !== 'Transfer' && l.orderLine ? Number.parseInt(l.orderLine.split(':')[1], 10) : null })),
+        orderId: type !== 'Transfer' && l.orderLine ? l.orderLine.split(':')[0] : null, orderLineNo: type !== 'Transfer' && l.orderLine ? Number.parseInt(l.orderLine.split(':')[1], 10) : null, lots: lotOf[i] })),
     }
     if (!await confirmStockNotDuplicate(body, was?.id)) return
     const d = was ? await put<StockDoc>(`/stock-documents/${was.id}?rowVersion=${was.rowVersion}`, body) : await post<StockDoc>('/stock-documents', body)
-    setInfo(`${was ? 'Đã lưu sửa đổi' : 'Đã lập'} ${TYPE_VI[d.type]} ${d.number} (Nháp). ${Who()} có quyền ghi sổ sẽ ghi sổ phiếu.`)
+    // Lô hết hạn chỉ cảnh báo (anh chọn 29/12/2026): phiếu vẫn lưu và ghi sổ được.
+    const warnings = type !== 'Receipt' && lotOf.some((x, i) => x || items.find(it => it.id === lines[i].itemId)?.tracksLot) ? await post<{ message: string }[]>('/stock/lots/warnings', body).catch(() => []) : []
+    setInfo(`${was ? 'Đã lưu sửa đổi' : 'Đã lập'} ${TYPE_VI[d.type]} ${d.number} (Nháp). ${Who()} có quyền ghi sổ sẽ ghi sổ phiếu.${warnings.length ? ' Cảnh báo: ' + warnings.map(w => w.message).join(' ') : ''}`)
     if (was) reset()
     else { const ls = [emptyLine()]; setLines(ls); markSaved([date, partnerId, description, ls]) }
     docs.pin(d); setSelId(d.id)
@@ -257,7 +271,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
           <button className="primary" title="Phím tắt Ctrl+S" onClick={save} disabled={busy} style={{ alignSelf: 'flex-end' }}>{editing ? 'Lưu sửa đổi' : 'Lưu nháp'}</button>
         </div>
         <div className="scroll"><table className="grid">
-          <thead><tr><th>#</th><th>Vật tư</th><th className="num">Số lượng</th>{type === 'Receipt' && <th className="num">Giá trị</th>}{type !== 'Transfer' && <th>TK đối ứng</th>}{type !== 'Transfer' && <th>Theo đơn hàng</th>}<th /></tr></thead>
+          <thead><tr><th>#</th><th>Vật tư</th><th className="num">Số lượng</th>{type === 'Receipt' && <th className="num">Giá trị</th>}{type !== 'Transfer' && <th>TK đối ứng</th>}{type !== 'Transfer' && <th>Theo đơn hàng</th>}{anyTracked && <th title="Lô: mã: số lượng: ngày sản xuất: hạn dùng, các lô cách nhau dấu chấm phẩy. Số sê-ri: các số cách nhau dấu phẩy.">Lô, số sê-ri</th>}<th /></tr></thead>
           <tbody>{lines.map((l, i) => (
             <tr key={i}><td>{i + 1}</td>
               <td><ItemSelect ariaLabel="Vật tư" items={choices(items, l.itemId)} value={l.itemId} onChange={id => setLines(ls => ls.map((x, j) => (j === i ? changeItem(x, id, orderLines) : x)))} /></td>
@@ -270,6 +284,15 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
               {type !== 'Transfer' && <td><select aria-label="Theo đơn hàng" value={l.orderLine} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? pickOrderLine(x, byKey(e.target.value), type, counter) : x)))}><option value="">—</option>
                 {l.orderLine && !byKey(l.orderLine) && <option value={l.orderLine}>{orderReady ? 'Dòng đơn không còn hiệu lực — chọn lại' : 'Đang tải đơn hàng…'}</option>}
                 {orderLines.filter(o => !l.itemId || o.itemId === l.itemId || orderLineKey(o) === l.orderLine).map(o => <option key={orderLineKey(o)} value={orderLineKey(o)}>{o.orderNumber}/{o.orderLineNo} · {o.itemCode} · còn {formatMoney(o.outstanding)} / {formatMoney(o.ordered)} {o.unit}</option>)}</select></td>}
+              {anyTracked && <td>{(it => it && (it.tracksLot || it.tracksSerial) && <>
+                <input aria-label={`Lô, số sê-ri dòng ${i + 1}`} size={28} value={l.lots ?? ''} onChange={e => upd(i, { lots: e.target.value })}
+                  placeholder={it.tracksSerial ? 'S001, S002' : type === 'Receipt' ? 'L01: 60: 01/01/2026: 31/12/2027' : 'trống là tự chọn lô hạn gần nhất'} />
+                {type !== 'Receipt' && warehouseId && <button disabled={busy || !parseMoney(l.quantity)} onClick={() => run(async () => {
+                  const r = await get<{ lots: { code: string; quantity: string; expired: boolean }[]; shortfall: string }>(`/stock/lots/suggest?${new URLSearchParams({ warehouseId, itemId: it.id, quantity: parseMoney(l.quantity)!, date })}`)
+                  upd(i, { lots: it.tracksSerial ? r.lots.map(x => x.code).join(', ') : r.lots.map(x => `${x.code}: ${formatMoney(x.quantity)}`).join('; ') })
+                  if (r.shortfall !== '0') setError(new Error(`Dòng ${i + 1}: các lô còn tồn thiếu ${formatMoney(r.shortfall)} ${it.unit}.`))
+                  else if (r.lots.some(x => x.expired)) setInfo(`Dòng ${i + 1}: có lô đã hết hạn trong gợi ý (${r.lots.filter(x => x.expired).map(x => x.code).join(', ')}).`)
+                })}>Gợi ý lô</button>}</>)(items.find(x => x.id === l.itemId))}</td>}
               <td><button aria-label="Xóa dòng" onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>✕</button></td></tr>))}
           </tbody>
         </table></div>

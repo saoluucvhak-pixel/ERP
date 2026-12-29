@@ -249,8 +249,22 @@ function ItemAltUnitCell({ item, busy, onSave }: { item: Item; busy: boolean; on
     {dirty && <button className="primary" disabled={busy || (!!f.trim() && parseMoney(f) == null)} onClick={() => onSave(u.trim() || null, f.trim() ? parseMoney(f) : null)}>Lưu</button>}</td>
 }
 
-interface Item { id: string; code: string; name: string; unit: string; inventoryAccountId: string | null; isService?: boolean; isPassThroughFee?: boolean; liabilityAccountId?: string | null; revenueAccountId?: string | null; expenseAccountId?: string | null; isActive: boolean; tracksDryness: boolean; requiresQc?: boolean; issueDrynessBasis?: 'WarehouseAverage' | 'DailyRate'; altUnit?: string | null; altFactor?: string | null; salePrice?: string | null; defaultVatRate?: string | null; minStock?: string | null; reorderQty?: string | null }
+interface Item { id: string; code: string; name: string; unit: string; inventoryAccountId: string | null; isService?: boolean; isPassThroughFee?: boolean; liabilityAccountId?: string | null; revenueAccountId?: string | null; expenseAccountId?: string | null; isActive: boolean; tracksDryness: boolean; requiresQc?: boolean; issueDrynessBasis?: 'WarehouseAverage' | 'DailyRate'; altUnit?: string | null; altFactor?: string | null; salePrice?: string | null; defaultVatRate?: string | null; minStock?: string | null; reorderQty?: string | null; tracksLot?: boolean; tracksSerial?: boolean; costingMethod?: string | null }
 const METHOD_VI: Record<string, string> = { Fifo: 'Nhập trước xuất trước', MovingAverage: 'Bình quân tức thời', MonthlyAverage: 'Bình quân cuối tháng' }
+
+const TRACKING_VI = { none: 'Không theo dõi', lot: 'Theo lô, hạn dùng', serial: 'Theo số sê-ri' } as const
+
+/** Theo dõi lô hoặc số sê-ri và giá thực tế đích danh của một vật tư. Máy chủ chỉ cho đổi khi vật tư chưa có nghiệp vụ kho. */
+function ItemTrackingCell({ item, busy, onSave }: { item: Item; busy: boolean; onSave: (body: { tracksLot: boolean; tracksSerial: boolean; specificIdentification: boolean }) => void }) {
+  const mode: keyof typeof TRACKING_VI = item.tracksSerial ? 'serial' : item.tracksLot ? 'lot' : 'none'
+  const specific = item.costingMethod === 'SpecificIdentification'
+  const save = (m: keyof typeof TRACKING_VI, sp: boolean) => onSave({ tracksLot: m === 'lot', tracksSerial: m === 'serial', specificIdentification: m !== 'none' && sp })
+  return <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+    <select aria-label={`Theo dõi lô, số sê-ri ${item.code}`} value={mode} disabled={busy} onChange={e => save(e.target.value as keyof typeof TRACKING_VI, specific)}>
+      {Object.entries(TRACKING_VI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+    {mode !== 'none' && <label title="Xuất theo giá của đúng lô, số sê-ri đã chọn thay cho phương pháp của kho"><input type="checkbox" checked={specific} disabled={busy} onChange={e => save(mode, e.target.checked)} /> Giá đích danh</label>}
+  </span>
+}
 
 const basics = (x: { name: string; unit?: string; isActive?: boolean }) => ({ name: x.name, unit: x.unit ?? null, isActive: x.isActive !== false })
 
@@ -323,7 +337,7 @@ function Stock() {
         <SmartFilter label="Vật tư" {...lf.bar} placeholder="Tìm mã, tên, đơn vị tính, tài khoản kho"
           selects={[...(itemGroups.options.length ? [{ key: 'group', label: 'Nhóm', options: [{ value: NO_GROUP, label: '(chưa xếp nhóm)' }, ...itemGroups.options] }] : []), ...(stockAccounts.length > 1 ? [{ key: 'account', label: 'TK kho', options: stockAccounts.map(a => ({ value: a.id, label: `${a.code} – ${a.name}` })) }] : [])]}
           chips={[{ key: 'goods', label: 'Hàng hóa, vật tư', count: items.filter(i => !i.isService).length }, { key: 'service', label: 'Dịch vụ', count: items.filter(i => i.isService).length }, { key: 'dry', label: 'Đo độ khô', count: items.filter(i => i.tracksDryness).length }, { key: 'inactive', label: 'Ngừng dùng', count: items.filter(i => !i.isActive).length }]} />
-        <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>ĐVT</th><th>TK kho</th><th className="num">Giá bán</th><th className="num">Thuế GTGT %</th><th className="num" title="Tồn dưới mức này thì vật tư vào danh mục cần đặt hàng">Tồn tối thiểu</th><th className="num">SL đặt tối ưu</th><th /><th>Đơn vị quy đổi cố định</th><th>Đo độ khô (MT/BDMT)</th><th title="Cách tính BDMT tạm cho phiếu xuất chưa có chứng thư">BDMT phiếu xuất</th><th title="Phiếu nhập từ nhà cung cấp / khách trả lại chỉ ghi sổ khi có biên bản kiểm nghiệm đạt toàn bộ số lượng">Bắt buộc kiểm tra chất lượng</th><th>Nhóm</th><th /></tr></thead>
+        <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>ĐVT</th><th>TK kho</th><th className="num">Giá bán</th><th className="num">Thuế GTGT %</th><th className="num" title="Tồn dưới mức này thì vật tư vào danh mục cần đặt hàng">Tồn tối thiểu</th><th className="num">SL đặt tối ưu</th><th /><th>Đơn vị quy đổi cố định</th><th>Đo độ khô (MT/BDMT)</th><th title="Cách tính BDMT tạm cho phiếu xuất chưa có chứng thư">BDMT phiếu xuất</th><th title="Phiếu nhập từ nhà cung cấp / khách trả lại chỉ ghi sổ khi có biên bản kiểm nghiệm đạt toàn bộ số lượng">Bắt buộc kiểm tra chất lượng</th><th title="Chỉ đổi được trước nghiệp vụ kho đầu tiên của vật tư">Theo dõi lô, số sê-ri</th><th>Nhóm</th><th /></tr></thead>
           <tbody>{lf.shown.map(i => <tr key={i.id} {...focusRowProps(i.id, openItem)}><td>{i.code}</td><td>{i.name}{!i.isActive && <span className="badge">Ngừng dùng</span>}</td><td>{i.unit}</td><td>{i.isPassThroughFee ? <span title={`Phí thu hộ: không vào doanh thu, không chịu thuế GTGT, ghi Có TK ${accounts.find(a => a.id === i.liabilityAccountId)?.code ?? 'theo vai trò PASSTHROUGH_FEE_PAYABLE'}`}>Phí thu hộ</span> : i.isService ? <span title={`Dịch vụ — không qua kho. TK doanh thu ${accounts.find(a => a.id === i.revenueAccountId)?.code ?? 'theo vai trò'}, TK chi phí ${accounts.find(a => a.id === i.expenseAccountId)?.code ?? '—'}`}>Dịch vụ</span> : accounts.find(a => a.id === i.inventoryAccountId)?.code}</td>
             <ItemCommercialCells item={i} busy={busy} onSave={(body) => act(() => put(`/items/${i.id}/commercial`, body), `Đã lưu thông tin thương mại ${i.code}.`)} />
             <ItemAltUnitCell key={`${i.id}-${i.altUnit}-${i.altFactor}`} item={i} busy={busy} onSave={(altUnit, altFactor) => act(() => put(`/items/${i.id}/alt-unit`, { altUnit, altFactor }), `Đã lưu đơn vị quy đổi ${i.code}.`)} />
@@ -334,8 +348,9 @@ function Stock() {
               <option value="WarehouseAverage">Bình quân độ khô kho xuất</option><option value="DailyRate">Độ khô công bố theo ngày</option></select>}</td>
             <td><input type="checkbox" aria-label={`Bắt buộc kiểm tra chất lượng ${i.code}`} checked={!!i.requiresQc} disabled={busy}
               onChange={e => act(() => post(`/items/${i.id}/requires-qc`, { requires: e.target.checked }), 'Đã cập nhật yêu cầu kiểm tra chất lượng.')} /></td>
+            <td>{!i.isService && <ItemTrackingCell item={i} busy={busy} onSave={body => act(() => put(`/items/${i.id}/tracking`, body), `Đã lưu cách theo dõi lô, số sê-ri của ${i.code}.`)} />}</td>
             <td><EntityGroupsButton g={itemGroups} domain="Item" entityId={i.id} title={i.name} /></td><td>{basicButtons('items', i)}</td></tr>)}
-            {lf.shown.length === 0 && <tr><td colSpan={15} className="muted">{lf.empty ?? 'Chưa có vật tư. Thêm ở dưới hoặc nhập từ Excel.'}</td></tr>}</tbody></table></div>
+            {lf.shown.length === 0 && <tr><td colSpan={16} className="muted">{lf.empty ?? 'Chưa có vật tư. Thêm ở dưới hoặc nhập từ Excel.'}</td></tr>}</tbody></table></div>
         <div className="form-row" style={{ marginTop: 8 }}>
           {groupChoices.length > 0 && <label>Nhóm <select aria-label="Nhóm vật tư mới" value={item.groupId} onChange={e => { const id = e.target.value, d = id ? itemGroups.defaultsOf(id) : {}; setItem(x => ({ ...x, groupId: id, unit: d.unit ?? x.unit, inventoryAccountId: d.inventoryAccountId ?? x.inventoryAccountId })) }}><option value="">— không chọn —</option>{groupChoices.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>}
           <label>Mã <input value={item.code} onChange={e => setItem(x => ({ ...x, code: e.target.value.toUpperCase() }))} /></label>

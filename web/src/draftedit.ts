@@ -3,6 +3,7 @@ import type { Candidate, LineDraft } from './invoiceLines.ts'
 import { formatMoney } from './money.ts'
 import type { OrderLineDraft } from './orderLines.ts'
 import type { StockLineDraft } from './stockLines.ts'
+import { formatLots, type LotPick } from './lots.ts'
 
 /** Bản nháp đang sửa: lưu đúng ID và phiên bản đã mở. */
 export interface Editing { id: string; rowVersion: number; number: string; replaces?: boolean }
@@ -17,13 +18,13 @@ export const orderEditLines = (lines: SavedOrderLine[]): OrderEditLine[] => [...
 /** Đổi sang vật tư khác thì chiết khấu và diễn giải của vật tư cũ không còn đúng. */
 export const keptOf = (l: OrderEditLine) => (l.kept && l.kept.itemId === l.itemId ? { discountPercent: l.kept.discountPercent, description: l.kept.description } : { discountPercent: null, description: null })
 
-export interface SavedStockLine { lineNo: number; description?: string | null; itemId: string; quantity: string; amount?: string | null; counterAccountId?: string | null; orderId?: string | null; orderLineNo?: number | null; sourceInvoiceId?: string | null }
+export interface SavedStockLine { lineNo: number; description?: string | null; itemId: string; quantity: string; amount?: string | null; counterAccountId?: string | null; orderId?: string | null; orderLineNo?: number | null; sourceInvoiceId?: string | null; lots?: LotPick[] | null }
 /** Diễn giải dòng không có ô nhập trên màn phiếu kho nên được mang theo để lưu lại không mất. */
-export interface StockEditLine extends StockLineDraft { note?: string | null }
-/** `copy`: phiếu mới không mang theo liên kết đơn hàng (lượng còn lại của đơn đã khác). */
-export const stockEditLines = (lines: SavedStockLine[], copy = false): StockEditLine[] => [...lines].sort((a, b) => a.lineNo - b.lineNo).map(l => ({
+export interface StockEditLine extends StockLineDraft { note?: string | null; lots?: string }
+/** `copy`: phiếu mới không mang theo liên kết đơn hàng (lượng còn lại của đơn đã khác). `serialOf`: vật tư nào theo dõi số sê-ri, để hiện lại lô đúng dạng. */
+export const stockEditLines = (lines: SavedStockLine[], copy = false, serialOf: (itemId: string) => boolean = () => false): StockEditLine[] => [...lines].sort((a, b) => a.lineNo - b.lineNo).map(l => ({
   itemId: l.itemId, quantity: formatMoney(l.quantity), amount: l.amount ? formatMoney(l.amount) : '', counterAccountId: l.counterAccountId ?? '',
-  orderLine: !copy && l.orderId ? `${l.orderId}:${l.orderLineNo}` : '', note: l.description ?? null }))
+  orderLine: !copy && l.orderId ? `${l.orderId}:${l.orderLineNo}` : '', note: l.description ?? null, ...(l.lots?.length ? { lots: formatLots(l.lots, serialOf(l.itemId)) } : {}) }))
 
 export interface SavedInvoiceLine { lineNo: number; description?: string | null; stockDocumentId: string | null; stockLineNo: number | null; stockQuantity: string | null; basis: string; basisQuantity: string; unitPrice: string; accountId: string | null; vatRate: string | null
   discountPercent?: string | null; discountAmount?: string | null; orderId?: string | null; orderLineNo?: number | null; itemId?: string | null; isPassThroughFee?: boolean; costCenterId?: string | null }
