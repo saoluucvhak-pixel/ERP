@@ -152,8 +152,11 @@ public sealed partial class VatOffsetService(HakDbContext db, AccountingEngine e
         var waiting = await db.Vouchers.AsNoTracking().Where(v => v.CompanyId == companyId && v.SourceSystem == SourceSystem && v.PostingDate != end && (v.Status == VoucherStatus.Draft || v.Status == VoucherStatus.Submitted || v.Status == VoucherStatus.Approved))
             .OrderBy(v => v.PostingDate).Select(v => new { v.Number, v.PostingDate }).FirstOrDefaultAsync();
         if (waiting is not null) problems.Add($"Chứng từ khấu trừ thuế {waiting.Number} ngày {waiting.PostingDate.Vn()} chưa ghi sổ nên số dưới đây có thể gồm cả phần đó; ghi sổ hoặc hủy nháp đó rồi xem trước lại.");
-        if (await BalanceCover.LatestPostedAsync(db, companyId, [SourceSystem], end) is { } later && await BalanceCover.UncoveredAsync(db, companyId, Taken(lines.Select(l => (l.AccountId, l.Side, l.Amount, l.Kind == "Offset"))), later.Date, byPartner: false) is not null)
+        var taken = Taken(lines.Select(l => (l.AccountId, l.Side, l.Amount, l.Kind == "Offset")));
+        if (await BalanceCover.LatestPostedAsync(db, companyId, [SourceSystem], end) is { } later && await BalanceCover.UncoveredAsync(db, companyId, taken, later.Date, byPartner: false) is not null)
             problems.Add(CountedLater(later.Number, later.Date));
+        else if (await BalanceCover.ConsumedAsync(db, companyId, taken, [SourceSystem], end, byPartner: false) is { } used)
+            problems.Add(CountedLater(used.Number, used.Date));
     }
 
     /// <summary>Số thuần chuyển khỏi mỗi tài khoản có dòng khấu trừ, gồm cả phần phân bổ ghi trên cùng chứng từ (phân bổ lại cả năm trả thuế về tài khoản đầu vào rồi mới khấu trừ).</summary>
