@@ -259,6 +259,14 @@ test('S35: doanh thu thuần, giá vốn, lãi gộp ghi ở cột thành tiền
   assert.deepEqual(salesDetailBook({ ...d, cost: null, grossProfit: null }).totals.slice(2).map(r => r[7]), [null, null])
 })
 
+test('S35: giá vốn có điều chỉnh sau khi bán thì ghi chú số đó dưới sổ; không có thì không ghi', () => {
+  const d = { itemCode: 'DAM', itemName: 'Dăm gỗ', unit: 'tấn', from: '2026-03-01', to: '2026-03-31', totalQuantity: '4', totalAmount: '20000', totalDeduction: '0', netRevenue: '20000', cost: '4400', grossProfit: '15600', whyNoCost: null, bdmtRows: 0, noItemRevenue: '0', rows: [] }
+  assert.equal(salesDetailBook({ ...d, costAdjustment: '400' }).after!.length, 2)
+  assert.match(salesDetailBook({ ...d, costAdjustment: '400' }).after![1], /^Giá vốn hàng bán gồm 400 điều chỉnh sau khi bán/)
+  assert.equal(salesDetailBook({ ...d, costAdjustment: '0' }).after!.length, 1)
+  assert.equal(salesDetailBook(d).after!.length, 1)
+})
+
 test('S36: luôn đủ cột 1 đến 8; vượt bảy tài khoản thì cột 8 là Khác', () => {
   const sum = (total: string, amounts: string[] | null, other: string | null = null) => ({ total, amounts, other })
   const d = { account: acc('627'), from: '2026-03-01', to: '2026-03-31', split: 'Child' as const, columns: [acc('6271'), acc('6277')], hasOther: false, opening: sum('0', ['0', '0']), totalDebit: sum('30', ['10', '20']), totalCredit: sum('30', ['10', '20']), closing: sum('0', ['0', '0']), choices: [], products: [], rows: [{ ...doc1, total: '10', amounts: ['10', null], other: null }] }

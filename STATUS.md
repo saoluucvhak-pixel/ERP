@@ -1,5 +1,11 @@
 # STATUS — theo Definition of Done (master prompt §48)
 
+
+## Giá vốn GV01 đến GV05 (migration Phase70) — 28/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chị duyệt quyết định 19 đến 22 ngày 27/12/2026 và bảng mới ngày 28/12/2026. Trả hàng nhiều lần nhận lại đúng giá gốc; đối chiếu giữa tháng tách chênh do tính giá bình quân tháng; bảng kiểm khóa kỳ đếm phiếu, dòng, đơn vị; cước, chênh giá mua ghi sau khi bán hiện trên S35 và phân tích tiêu thụ qua bảng `issue_cost_adjustments`. Không đổi bút toán, phương pháp tính giá.
+
+Chi tiết: `docs/audit/2026-12-28-cost-of-goods-gv.md`.
 ## Tìm, cộng theo số tiền dùng tổng Nợ lưu sẵn (migration Phase69) — 28/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — chị duyệt migration 28/12/2026. Cột `vouchers.total_debit_stored` (bản sao tổng Nợ, không đổi sổ), interceptor giữ khớp, trigger khóa khi đã ghi sổ ở cả hai CSDL. Tìm `>500tr` SQLite 100k 831 → 25 ms, PG 10k 112 → 3 ms; dòng Cộng 933 → 133 ms. Test `VoucherTotalsTests` và bất biến 6 trong `LedgerInvariants` đạt trên SQLite và PostgreSQL.

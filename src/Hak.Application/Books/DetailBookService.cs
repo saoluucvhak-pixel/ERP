@@ -19,7 +19,8 @@ public sealed record BookAccount(Guid AccountId, string Code, string Name);
 
 public sealed record SalesBookRow(DateOnly PostingDate, DateOnly DocumentDate, string DocumentNumber, Guid VoucherId, string Description, string CounterAccounts, decimal? Quantity, decimal? UnitPrice, decimal? Amount, decimal? Deduction);
 /// <summary>S35. Cost null khi chưa đủ căn cứ tính giá vốn (WhyNoCost nêu lý do). Doanh thu không gồm thuế GTGT. BdmtRows: số dòng tính theo BDMT, không theo đơn vị của vật tư. NoItemRevenue: doanh thu thuần trong kỳ của các dòng hóa đơn không gắn vật tư, dịch vụ nên không nằm ở sổ nào.</summary>
-public sealed record SalesBook(string ItemCode, string ItemName, string Unit, DateOnly From, DateOnly To, IReadOnlyList<SalesBookRow> Rows, decimal TotalQuantity, decimal TotalAmount, decimal TotalDeduction, decimal NetRevenue, decimal? Cost, decimal? GrossProfit, string? WhyNoCost, int BdmtRows, decimal NoItemRevenue);
+/// <param name="CostAdjustment">Phần của <paramref name="Cost"/> là điều chỉnh giá vốn ghi sau khi bán (chi phí mua phân bổ, chênh giá mua), theo ngày chứng từ điều chỉnh.</param>
+public sealed record SalesBook(string ItemCode, string ItemName, string Unit, DateOnly From, DateOnly To, IReadOnlyList<SalesBookRow> Rows, decimal TotalQuantity, decimal TotalAmount, decimal TotalDeduction, decimal NetRevenue, decimal? Cost, decimal? GrossProfit, string? WhyNoCost, int BdmtRows, decimal NoItemRevenue, decimal CostAdjustment = 0);
 
 public enum CostSplit { Auto = 0, Child = 1, Counter = 2 }
 public sealed record CostBookSum(decimal Total, IReadOnlyList<decimal>? Amounts, decimal? Other);
@@ -99,7 +100,10 @@ public sealed class DetailBookService(HakDbContext db)
         var loose = await (from l in db.CommercialInvoiceLines.AsNoTracking() join i in db.CommercialInvoices.AsNoTracking() on l.InvoiceId equals i.Id
                            where i.CompanyId == ctx.CompanyId && i.Kind == InvoiceKind.Sales && i.Status == InvoiceStatus.Posted && l.ItemId == null && i.PostingDate >= @from && i.PostingDate <= to
                            select new { i.Purpose, l.FunctionalAmount, l.AdvanceDifference }).ToListAsync();
-        return new SalesBook(item.Code, item.Name, item.Unit, from, to, rows, rows.Sum(r => r.Quantity ?? 0), amount, deduction, net, why is null ? cost : null, why is null ? net - cost : null, why, bdmt, loose.Sum(x => SalesReportService.Sign(x.Purpose) * (x.FunctionalAmount + (x.AdvanceDifference ?? 0))));
+        var adjustment = (await SalesReportService.CostAdjustmentsAsync(db, ctx.CompanyId, from, to, item.Id)).Sum(a => a.Amount);
+        cost += adjustment;
+        return new SalesBook(item.Code, item.Name, item.Unit, from, to, rows, rows.Sum(r => r.Quantity ?? 0), amount, deduction, net, why is null ? cost : null, why is null ? net - cost : null, why, bdmt, loose.Sum(x => SalesReportService.Sign(x.Purpose) * (x.FunctionalAmount + (x.AdvanceDifference ?? 0))),
+            why is null ? adjustment : 0);
     }
 
     // ---------------------------------------------------------------- S36
