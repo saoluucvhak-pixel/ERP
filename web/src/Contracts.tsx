@@ -41,6 +41,7 @@ interface View { header: Row; paymentTerms: string | null; signedDate: string | 
   amendments: { id: string; code: string; amendmentDate: string; summary: string; valueChange: string; newExpirationDate: string | null }[]
   documents: { id: string; fileName: string; filePath: string; fileType: string | null; uploadedAt: string }[]
   orders: { orderId: string; number: string; orderDate: string; status: string; amount: string }[] }
+interface CloseCheck { contractId: string; code: string; items: { kind: string; message: string; orderId: string | null; invoiceId: string | null; amount: string | null }[] }
 interface Variance { contractId: string; contractCode: string; itemCode: string; itemName: string; contractPrice: string; orderedQty: string; averagePrice: string; minPrice: string; maxPrice: string; variancePercent: string }
 interface Sched { contractId: string; contractCode: string; kind: Kind; partnerName: string; milestoneId: string; name: string; dueDate: string; dueAmount: string; paidAmount: string; remaining: string; paymentStatus: string }
 interface Alert { contractId: string; contractCode: string; kind: string; message: string }
@@ -195,7 +196,16 @@ export function ContractsView() {
             <button disabled={busy} onClick={async () => { const note = await ask('Lý do từ chối:'); if (note) act(`Đã trả ${h.code} về nháp.`, () => post(`/contracts/${h.id}/decide?version=${h.version}`, { approve: false, note })) }}>Từ chối</button></>}
           {h.status === 'Active' && !h.expired && <button className="primary" disabled={busy} onClick={() => navStore.go?.('orders', kind, { from: { type: 'contract', id: h.id } })}>Lập đơn hàng</button>}
           {h.status === 'Active' && <><button disabled={busy} onClick={async () => { if (await confirmDiscard(amendDirty)) setAmend({ summary: '', value: '', expiry: '', qty: {} }) }}>Lập phụ lục</button>
-            <button disabled={busy} onClick={async () => { const note = await ask('Ghi chú thanh lý (đã thực hiện đủ / hết hiệu lực):'); if (note) act(`Đã thanh lý ${h.code}.`, () => post(`/contracts/${h.id}/complete?version=${h.version}`, { note })) }}>Thanh lý, đóng</button></>}
+            <button disabled={busy} onClick={async () => {
+              // Mục 41: xem bảng tồn đọng trước; còn việc dở thì cần quyền duyệt và lý do, thanh lý không xóa công nợ hay đóng đơn.
+              let check: CloseCheck
+              try { check = await get<CloseCheck>(`/contracts/${h.id}/close-check`) } catch (e) { setError(e as Error); return }
+              const r = await askForm({ title: `Thanh lý hợp đồng ${h.code}`, ok: 'Thanh lý', danger: check.items.length > 0,
+                note: check.items.length === 0 ? 'Không còn đơn mở, hàng chưa giao nhận, chưa lập hóa đơn, công nợ hay mốc chưa thanh toán.'
+                  : `Còn ${check.items.length} việc chưa xong:\n${check.items.slice(0, 12).map(i => `- ${i.message}`).join('\n')}${check.items.length > 12 ? `\n- … và ${check.items.length - 12} việc khác` : ''}\nThanh lý khi còn việc dở cần người có quyền duyệt và ghi lý do. Công nợ còn lại vẫn phải thu, phải trả; đơn mở vẫn mở.`,
+                fields: [{ key: 'note', label: check.items.length === 0 ? 'Ghi chú thanh lý (đã thực hiện đủ / hết hiệu lực)' : 'Lý do thanh lý khi còn việc dở', optional: check.items.length === 0 }] })
+              if (r) act(`Đã thanh lý ${h.code}.`, () => post(`/contracts/${h.id}/complete?version=${h.version}`, { note: r.note }))
+            }}>Thanh lý, đóng</button></>}
           {['Draft', 'PendingApproval', 'Active'].includes(h.status) && <button disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy hợp đồng:'); if (reason) act(`Đã hủy ${h.code}.`, () => post(`/contracts/${h.id}/cancel?version=${h.version}`, { reason })) }}>Hủy</button>}
           <button disabled={busy} onClick={async () => { const n = await ask('Tên tệp (VD: HD-da-ky.pdf):'); const pth = n && await ask('Đường dẫn lưu trữ tệp:'); if (n && pth) act('Đã đính kèm tài liệu.', () => post(`/contracts/${h.id}/documents`, { fileName: n, filePath: pth, fileType: n.split('.').pop() })) }}>Đính kèm tài liệu</button>
         </div>
