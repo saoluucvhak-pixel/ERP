@@ -163,8 +163,11 @@ public sealed partial class AssetRepairService(HakDbContext db, StockService sto
         await SetRequestAsync(r, MaintenanceRequestStatus.InProgress);
     });
 
-    /// <summary>Lập phiếu xuất kho Nháp cho các vật tư đã đề xuất (đối ứng TK chi phí chọn khi xuất). Ghi sổ phiếu ở màn Kho.</summary>
-    public async Task<StockDocument> IssueMaterialsAsync(SessionContext ctx, Guid id, Guid warehouseId, Guid counterAccountId, DateOnly date)
+    /// <summary>
+    /// Lập phiếu xuất kho Nháp cho các vật tư đã đề xuất (đối ứng TK chi phí chọn khi xuất). Ghi sổ phiếu ở màn Kho.
+    /// Bộ phận (anh duyệt 30/12/2026): chọn khi xuất thì lưu cho phiếu sửa chữa; không chọn thì theo phiếu sửa chữa, rồi bộ phận duy nhất của thẻ tài sản, rồi bộ phận của kho lúc ghi sổ.
+    /// </summary>
+    public async Task<StockDocument> IssueMaterialsAsync(SessionContext ctx, Guid id, Guid warehouseId, Guid counterAccountId, DateOnly date, Guid? costCenterId = null)
     {
         ctx.Require(Permissions.AssetManage);
         ctx.Require(Permissions.StockDocument);
@@ -176,8 +179,10 @@ public sealed partial class AssetRepairService(HakDbContext db, StockService sto
             var dead = await DeadDocumentsAsync(r);
             var pending = r.Materials.Where(m => m.Status == RepairMaterialStatus.Pending || m.Status == RepairMaterialStatus.Issued && dead.Contains(m.StockDocumentId ?? Guid.Empty)).ToList();
             if (pending.Count == 0) throw new DomainException(ErrorCodes.ValidationFailed, "Không còn vật tư chờ xuất.");
+            if (costCenterId is not null) { await Management.CostCenterService.RequireActiveAsync(db, ctx.CompanyId, [costCenterId]); r.CostCenterId = costCenterId; }
+            var center = r.CostCenterId ?? await AssetCenterAsync(ctx.CompanyId, r.AssetId, date);
             var doc = await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Issue, warehouseId, date, date, $"Xuất vật tư sửa chữa theo phiếu {r.Number}",
-                pending.Select(m => new StockLineInput(m.ItemId, m.QtyRequested, CounterAccountId: counterAccountId)).ToList()));
+                pending.Select(m => new StockLineInput(m.ItemId, m.QtyRequested, CounterAccountId: counterAccountId, CostCenterId: center)).ToList()));
             foreach (var m in pending) { m.Status = RepairMaterialStatus.Issued; m.QtyIssued = m.QtyRequested; m.StockDocumentId = doc.Id; }
             r.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "asset_repair.issue", "asset", r.AssetId.ToString(), new { r.Number, doc = doc.Number }, r.RowVersion);
@@ -424,4 +429,14 @@ public sealed partial class AssetRepairService(HakDbContext db, StockService sto
     private Task<string> NextNumberAsync(Guid companyId, DateOnly date, string prefix) => Numbering.NextAsync(db, companyId, date, "AST-" + prefix);
 
     private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    /// <summary>Bộ phận duy nhất trong bộ tỷ lệ chia chi phí đang hiệu lực của thẻ tài sản; thẻ chia cho nhiều bộ phận hoặc không gắn thì không có.</summary>
+    private async Task<Guid?> AssetCenterAsync(Guid companyId, Guid assetId, DateOnly date)
+    {
+        var splits = await db.AssetExpenseSplits.AsNoTracking().Where(x => x.CompanyId == companyId && x.AssetId == assetId && x.EffectiveFrom <= date).ToListAsync();
+        if (splits.Count == 0) return null;
+        var from = splits.Max(x => x.EffectiveFrom);
+        var centers = splits.Where(x => x.EffectiveFrom == from).Select(x => x.CostCenterId).Distinct().ToList();
+        return centers.Count == 1 ? centers[0] : null;
+    }
 }

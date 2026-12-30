@@ -13,6 +13,8 @@ import { MoneyInput } from './MoneyInput'
 import { ItemSelect } from './ItemSelect'
 import { useFresh } from './fresh'
 import { SmartFilter } from './SmartFilter'
+import { CostCenterSelect } from './CostCenterSelect'
+import { useCostCenters } from './costcenters'
 import { cappedNote } from './listpages.ts'
 import { inRange } from './filter'
 import { useFilterState } from './filterstate'
@@ -54,7 +56,8 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
   const kpi = kpiRows ?? []
   const [rq, setRq] = useState({ assetId: '', priority: 'Medium', description: '' })
   const [plan, setPlan] = useState<{ id: string | null; requestId: string | null; assetId: string; type: 'Emergency' | 'Preventive'; description: string; vendor: string; tech: string; cause: string; solution: string; labor: string; mats: MatLine[] } | null>(null)
-  const [issue, setIssue] = useState<{ id: string; number: string; warehouseId: string; accountId: string } | null>(null)
+  const [issue, setIssue] = useState<{ id: string; number: string; warehouseId: string; accountId: string; costCenterId?: string } | null>(null)
+  const centers = useCostCenters()
   const [test, setTest] = useState<{ id: string; number: string; labor: string; note: string } | null>(null)
   const [sf, setSf] = useState({ assetId: '', task: '', days: '30', due: today() })
   const openId = useOpenTarget('assetRepair')
@@ -200,7 +203,8 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
         {issue && <div className="form-row"><strong>{issue.number}</strong>
           <label>Kho xuất<select aria-label="Kho xuất vật tư" value={issue.warehouseId} onChange={e => setIssue({ ...issue, warehouseId: e.target.value })}>{choices(whs, issue.warehouseId).map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
           <label>TK chi phí sửa chữa <AccountSelect accounts={accounts} value={issue.accountId} onChange={v => setIssue({ ...issue, accountId: v })} filter={a => a.cashKind === 'None' && a.openItemNature === 'None' && !a.requiresPartner} ariaLabel="TK chi phí sửa chữa" /></label>
-          <button className="primary" disabled={busy || !issue.warehouseId || !issue.accountId} onClick={() => act(`Đã lập phiếu xuất kho Nháp cho ${issue.number}; ghi sổ ở màn Kho.`, async () => { await post(`/assets/repairs/${issue.id}/issue`, { warehouseId: issue.warehouseId, counterAccountId: issue.accountId, date: today() }); setIssue(null) })}>Lập phiếu xuất kho</button>
+          {centers.length > 0 && <label title="Để trống thì theo bộ phận đã chọn lần trước của phiếu, rồi bộ phận của thẻ tài sản, rồi của kho">Bộ phận<CostCenterSelect centers={centers} value={issue.costCenterId ?? ''} onChange={v => setIssue({ ...issue, costCenterId: v })} empty="— tự xác định —" /></label>}
+          <button className="primary" disabled={busy || !issue.warehouseId || !issue.accountId} onClick={() => act(`Đã lập phiếu xuất kho Nháp cho ${issue.number}; ghi sổ ở màn Kho.`, async () => { await post(`/assets/repairs/${issue.id}/issue`, { warehouseId: issue.warehouseId, counterAccountId: issue.accountId, date: today(), costCenterId: issue.costCenterId || null }); setIssue(null) })}>Lập phiếu xuất kho</button>
           <button onClick={() => setIssue(null)}>Đóng</button></div>}
         {test && <div className="form-row"><strong>{test.number}</strong>
           <label>Chi phí nhân công thực tế<MoneyInput aria-label="Chi phí nhân công thực tế" value={test.labor} onChange={e => setTest({ ...test, labor: e.target.value })} /></label>

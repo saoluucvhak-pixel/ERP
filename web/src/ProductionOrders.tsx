@@ -22,6 +22,8 @@ import { confirmDiscard, confirmLeave, useDraftGuard, useUnsavedGuard } from './
 import { SmartFilter } from './SmartFilter'
 import { useListFilter } from './serverlist'
 import { useGroups } from './groupdata'
+import { CostCenterSelect } from './CostCenterSelect'
+import { useCostCenters } from './costcenters'
 
 interface Item { id: string; code: string; name: string; unit: string }
 interface Warehouse { id: string; code: string; name: string }
@@ -77,9 +79,10 @@ function useMaster() {
   return { items, warehouses, objects, boms, centers, load }
 }
 
-const blankOrder = () => ({ itemId: '', costObjectId: '', warehouseId: '', qty: '', start: today(), note: '' })
+const blankOrder = () => ({ itemId: '', costObjectId: '', warehouseId: '', qty: '', start: today(), note: '', costCenterId: '' })
 
 function Orders() {
+  const centers = useCostCenters()
   const m = useMaster()
   const [orders, setOrders] = useState<Order[]>([])
   const openId = useOpenTarget('productionOrder')
@@ -111,7 +114,7 @@ function Orders() {
     if (!qty) { setError(new Error('Số lượng kế hoạch không hợp lệ.')); return }
     if (!await confirmDiscard(detailDirty.current)) return   // lập xong sẽ chuyển sang lệnh mới
     act(`Đã lập lệnh sản xuất; ${who()} ban hành.`, async () => {
-      const o = await post<{ id: string }>('/production/orders', { itemId: form.itemId, costObjectId: form.costObjectId, warehouseId: form.warehouseId, plannedQuantity: qty, plannedStart: form.start, note: form.note || null })
+      const o = await post<{ id: string }>('/production/orders', { itemId: form.itemId, costObjectId: form.costObjectId, warehouseId: form.warehouseId, plannedQuantity: qty, plannedStart: form.start, note: form.note || null, costCenterId: form.costCenterId || null })
       const next = { ...form, qty: '', note: '' }
       setSel(o.id); setForm(next); markSaved(next)
     })
@@ -142,6 +145,7 @@ function Orders() {
             <option value="">— chọn —</option>{choices(m.warehouses).map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
           <label>Số lượng kế hoạch<QtyInput inputMode="decimal" value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} /></label>
           <label>Ngày bắt đầu<input type="date" value={form.start} onChange={e => setForm({ ...form, start: e.target.value })} /></label>
+          {centers.length > 0 && <label title="Bộ phận nhận chi phí nguyên vật liệu xuất cho lệnh. Để trống thì theo bộ phận của kho.">Bộ phận<CostCenterSelect centers={centers} value={form.costCenterId} onChange={id => setForm({ ...form, costCenterId: id })} empty="— theo kho —" /></label>}
           <label>Ghi chú<input value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
           <button className="primary" title="Phím tắt Ctrl+S" disabled={busy || !form.itemId || !form.costObjectId || !form.warehouseId} onClick={save}>Lập lệnh</button>
         </div>

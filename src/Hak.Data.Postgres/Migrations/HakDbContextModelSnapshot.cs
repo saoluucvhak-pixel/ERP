@@ -1211,6 +1211,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
 
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_center_id");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -5868,6 +5872,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
 
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_center_id");
+
                     b.Property<Guid?>("CounterAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("counter_account_id");
@@ -6189,6 +6197,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
 
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_center_id");
+
                     b.Property<Guid?>("CounterAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("counter_account_id");
@@ -6482,6 +6494,10 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
+
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_center_id");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -7958,6 +7974,10 @@ namespace Hak.Data.Postgres.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("construction_project_id");
 
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_center_id");
+
                     b.Property<Guid?>("CostObjectId")
                         .HasColumnType("uuid")
                         .HasColumnName("cost_object_id");
@@ -8079,6 +8099,10 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<Guid?>("ConstructionProjectId")
                         .HasColumnType("uuid")
                         .HasColumnName("construction_project_id");
+
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_center_id");
 
                     b.Property<Guid?>("CostObjectId")
                         .HasColumnType("uuid")
@@ -8603,6 +8627,10 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<Guid?>("ConstructionProjectId")
                         .HasColumnType("uuid")
                         .HasColumnName("construction_project_id");
+
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_center_id");
 
                     b.Property<Guid?>("CostObjectId")
                         .HasColumnType("uuid")
@@ -9432,6 +9460,10 @@ namespace Hak.Data.Postgres.Migrations
                     b.Property<DateOnly?>("CompletedDate")
                         .HasColumnType("date")
                         .HasColumnName("completed_date");
+
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cost_center_id");
 
                     b.Property<Guid>("CostObjectId")
                         .HasColumnType("uuid")

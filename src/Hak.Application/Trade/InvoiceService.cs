@@ -400,6 +400,9 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                 {
                     var revenue = l.AccountId ?? Role("SALES_REVENUE");
                     gl.Add(new VoucherLineInput(revenue, Side.Credit, l.BookAmount, Description: l.Description, CostCenterId: l.CostCenterId));
+                    // Giá vốn theo bộ phận của dòng hóa đơn bán (anh duyệt 30/12/2026): chuyển phần giá vốn đã ghi theo bộ phận của phiếu xuất sang bộ phận của dòng này.
+                    if (l.StockDocumentId is { } issueId && l.StockLineNo is { } issueLine)
+                        gl.AddRange(await stock.CogsCenterShiftAsync(ctx.CompanyId, issueId, issueLine, l.StockQuantity ?? l.BasisQuantity, l.CostCenterId, $"Giá vốn theo bộ phận của HĐ {inv.InvoiceNo}"));
                 }
             }
             var vat = inv.Lines.Sum(x => x.VatAmount);

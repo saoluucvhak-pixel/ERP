@@ -85,6 +85,8 @@ public sealed class PayrollSheetLine
     public Guid? CostObjectId { get; set; }
     /// <summary>Công trình xây dựng cơ bản chịu chi phí của người này (chỉ nhóm công trình).</summary>
     public Guid? ConstructionProjectId { get; set; }
+    /// <summary>Bộ phận nhận chi phí lương, bảo hiểm doanh nghiệp đóng của người này.</summary>
+    public Guid? CostCenterId { get; set; }
     /// <summary>Khoản tạm ứng, phải thu đang mở của người này được trừ bằng <see cref="OtherDeduction"/>.</summary>
     public Guid? SettleJournalLineId { get; set; }
 

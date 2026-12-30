@@ -38,6 +38,8 @@ import { StockLots } from './StockLots'
 import { enterMoves } from './enternav'
 import { PasteLines } from './PasteLines'
 import { StockCounts } from './StockCounts'
+import { CostCenterSelect } from './CostCenterSelect'
+import { useCostCenters } from './costcenters'
 import { confirmStockNotDuplicate } from './suspects'
 import type { PasteColumn } from './pastetable'
 
@@ -123,6 +125,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
   const [partnerId, setPartnerId] = useState('')
   const [description, setDescription] = useState('')
   const [lines, setLines] = useState<StockEditLine[]>([emptyLine()])
+  const centers = useCostCenters()
   const [dirty, markSaved] = useDraftGuard([date, partnerId, description, lines])
   const [editing, setEditing] = useState<(Editing & { documentDate: string; postingDate: string }) | null>(null)
   const form = useRef<HTMLDivElement>(null)
@@ -239,7 +242,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
       type, warehouseId, toWarehouseId: type === 'Transfer' ? toWarehouseId : null, documentDate: was && date === was.postingDate ? was.documentDate : date, postingDate: date, description,
       partnerId: type === 'Transfer' ? null : partnerId || null,
       lines: lines.map((l, i) => ({ itemId: l.itemId, quantity: parsed[i].q, amount: parsed[i].a, counterAccountId: type === 'Transfer' ? null : l.counterAccountId || null, description: l.note ?? null,
-        orderId: type !== 'Transfer' && l.orderLine ? l.orderLine.split(':')[0] : null, orderLineNo: type !== 'Transfer' && l.orderLine ? Number.parseInt(l.orderLine.split(':')[1], 10) : null, lots: lotOf[i] })),
+        orderId: type !== 'Transfer' && l.orderLine ? l.orderLine.split(':')[0] : null, orderLineNo: type !== 'Transfer' && l.orderLine ? Number.parseInt(l.orderLine.split(':')[1], 10) : null, lots: lotOf[i], costCenterId: type === 'Transfer' ? null : l.costCenterId || null })),
     }
     if (!await confirmStockNotDuplicate(body, was?.id)) return
     const d = was ? await put<StockDoc>(`/stock-documents/${was.id}?rowVersion=${was.rowVersion}`, body) : await post<StockDoc>('/stock-documents', body)
@@ -271,7 +274,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
           <button className="primary" title="Phím tắt Ctrl+S" onClick={save} disabled={busy} style={{ alignSelf: 'flex-end' }}>{editing ? 'Lưu sửa đổi' : 'Lưu nháp'}</button>
         </div>
         <div className="scroll"><table className="grid">
-          <thead><tr><th>#</th><th>Vật tư</th><th className="num">Số lượng</th>{type === 'Receipt' && <th className="num">Giá trị</th>}{type !== 'Transfer' && <th>TK đối ứng</th>}{type !== 'Transfer' && <th>Theo đơn hàng</th>}{anyTracked && <th title="Lô: mã: số lượng: ngày sản xuất: hạn dùng, các lô cách nhau dấu chấm phẩy. Số sê-ri: các số cách nhau dấu phẩy.">Lô, số sê-ri</th>}<th /></tr></thead>
+          <thead><tr><th>#</th><th>Vật tư</th><th className="num">Số lượng</th>{type === 'Receipt' && <th className="num">Giá trị</th>}{type !== 'Transfer' && <th>TK đối ứng</th>}{type !== 'Transfer' && centers.length > 0 && <th title="Bộ phận nhận chi phí, giá vốn của dòng. Để trống thì theo bộ phận của kho (phiếu xuất).">Bộ phận</th>}{type !== 'Transfer' && <th>Theo đơn hàng</th>}{anyTracked && <th title="Lô: mã: số lượng: ngày sản xuất: hạn dùng, các lô cách nhau dấu chấm phẩy. Số sê-ri: các số cách nhau dấu phẩy.">Lô, số sê-ri</th>}<th /></tr></thead>
           <tbody>{lines.map((l, i) => (
             <tr key={i}><td>{i + 1}</td>
               <td><ItemSelect ariaLabel="Vật tư" items={choices(items, l.itemId)} value={l.itemId} onChange={id => setLines(ls => ls.map((x, j) => (j === i ? changeItem(x, id, orderLines) : x)))} /></td>
@@ -281,6 +284,7 @@ function StockDocs({ initialType }: { initialType?: 'Receipt' | 'Issue' | 'Trans
                   return <AltQuantity unit={it.altUnit} factor={it.altFactor} main={l.quantity} onMain={q => setQty(i, q)} /> })()}</td>
               {type === 'Receipt' && <td><MoneyInput aria-label="Giá trị" value={l.amount} onChange={e => upd(i, { amount: e.target.value })} /></td>}
               {type !== 'Transfer' && <td><AccountSelect accounts={accounts} value={l.counterAccountId} onChange={v => upd(i, { counterAccountId: v })} ariaLabel="TK đối ứng" /></td>}
+              {type !== 'Transfer' && centers.length > 0 && <td><CostCenterSelect centers={centers} value={l.costCenterId ?? ''} onChange={v => upd(i, { costCenterId: v || undefined })} ariaLabel="Bộ phận dòng" empty={type === 'Issue' ? '— theo kho —' : '— không gắn —'} /></td>}
               {type !== 'Transfer' && <td><select aria-label="Theo đơn hàng" value={l.orderLine} onChange={e => setLines(ls => ls.map((x, j) => (j === i ? pickOrderLine(x, byKey(e.target.value), type, counter) : x)))}><option value="">—</option>
                 {l.orderLine && !byKey(l.orderLine) && <option value={l.orderLine}>{orderReady ? 'Dòng đơn không còn hiệu lực — chọn lại' : 'Đang tải đơn hàng…'}</option>}
                 {orderLines.filter(o => !l.itemId || o.itemId === l.itemId || orderLineKey(o) === l.orderLine).map(o => <option key={orderLineKey(o)} value={orderLineKey(o)}>{o.orderNumber}/{o.orderLineNo} · {o.itemCode} · còn {formatMoney(o.outstanding)} / {formatMoney(o.ordered)} {o.unit}</option>)}</select></td>}

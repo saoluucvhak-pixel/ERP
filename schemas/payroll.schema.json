@@ -66,6 +66,7 @@
         },
         "cost_object_code": { "type": "string", "minLength": 1, "maxLength": 50, "description": "Tùy chọn: mã đối tượng tính giá thành, chỉ dùng cho nhóm PRODUCTION, DIRECT_LABOR, FACTORY_OVERHEAD." },
         "construction_project_code": { "type": "string", "minLength": 1, "maxLength": 50, "description": "Tùy chọn: mã công trình xây dựng cơ bản, chỉ dùng cho nhóm CONSTRUCTION." },
+        "cost_center_code": { "type": "string", "minLength": 1, "maxLength": 50, "description": "Tùy chọn: mã bộ phận (trung tâm chi phí) nhận chi phí lương của người này. Bỏ trống thì lấy bộ phận trên hồ sơ lương có hiệu lực trong kỳ." },
         "gross": { "$ref": "#/$defs/amount" },
         "deductions": {
           "type": "object",
