@@ -1,4 +1,5 @@
 import { choices } from './active'
+import { cappedNote } from './listpages'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
@@ -146,7 +147,7 @@ function Orders() {
         </div>
       </section>
 
-      <SmartFilter label="Lệnh sản xuất" dateLabel="ngày bắt đầu" allDates {...lf.bar} placeholder="Tìm số lệnh, thành phẩm, ghi chú"
+      <SmartFilter label="Lệnh sản xuất" dateLabel="ngày bắt đầu" allDates {...lf.bar} note={cappedNote(orders.length)} placeholder="Tìm số lệnh, thành phẩm, ghi chú"
         selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }, ...(itemGroups.options.length ? [{ key: 'group', label: 'Nhóm vật tư', options: itemGroups.options }] : [])]}
         chips={[{ key: 'running', label: 'Đang chạy', count: count('Released') + count('InProgress') }]} />
       <div className="scroll"><table className="grid">

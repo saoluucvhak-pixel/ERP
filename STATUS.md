@@ -1,3 +1,9 @@
+## N2, N3 của đợt rà soát 27/12 — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh duyệt N2 ngày 30/12/2026. Chọn nguyên giá tài sản không nhận chứng từ đảo (máy chủ cũng từ chối); năm danh sách chạm 5.000 dòng thì báo; danh sách chỉ nạp đơn, đối tượng, kho, vật tư cần dùng; thứ tự có khóa phụ. Không migration, không đổi hạch toán.
+
+Chi tiết: `docs/audit/2026-12-30-review-n2-n3.md`.
+
 ## Bảng tồn đọng khi thanh lý hợp đồng (mục 41 khảo sát) — 30/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — anh giao ngày 30/12/2026. Thanh lý hiện các việc dở (đơn mở, phiếu kho nháp, chưa nhận / giao, chưa lập hóa đơn, hóa đơn còn nợ, mốc chưa thanh toán); còn việc dở thì cần quyền duyệt chứng từ và lý do, ghi nhật ký. Không đóng đơn, không xóa công nợ, không migration, không quyền mới.
