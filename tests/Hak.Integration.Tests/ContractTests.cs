@@ -88,7 +88,15 @@ public class ContractTests
         // Tài liệu đính kèm và thanh lý.
         await contracts.AddDocumentAsync(h.Preparer, c.Id, "HD-da-ky.pdf", @"\\server\hopdong\2026\HD-da-ky.pdf", "pdf");
         Assert.Single((await contracts.GetAsync(h.Auditor, c.Id)).Documents);
-        Assert.Equal(ContractStatus.Completed, (await contracts.CompleteAsync(h.Preparer, c.Id, "Đã giao đủ")).Status);
+        // Mục 41: còn đơn nháp và mốc chưa thanh toán nên thanh lý cần lý do và quyền duyệt; bảng tồn đọng ghi vào nhật ký.
+        var check = await contracts.CloseCheckAsync(h.Auditor, c.Id);
+        Assert.Equal(2, check.Items.Count(i => i.Kind == "OPEN_ORDER"));
+        Assert.Equal(2, check.Items.Count(i => i.Kind == "MILESTONE_UNPAID"));
+        Assert.Equal(ErrorCodes.ReasonRequired, await CodeOf(() => contracts.CompleteAsync(h.Preparer, c.Id, " ")));
+        Assert.Equal(ErrorCodes.Forbidden, await CodeOf(() => contracts.CompleteAsync(h.Preparer, c.Id, "Khách dừng mua")));
+        Assert.Equal(ContractStatus.Completed, (await contracts.CompleteAsync(h.Approver, c.Id, "Khách dừng mua, phần còn lại không giao")).Status);
+        Assert.Equal(1, await s.Db.AuditLogs.CountAsync(a => a.Action == "contract.complete_outstanding"));
+        Assert.Equal(OrderStatus.Draft, (await s.Db.TradeOrders.AsNoTracking().SingleAsync(o => o.Id == o1.Id)).Status);   // thanh lý không đóng đơn
         Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => orders.CreateAsync(h.Preparer, Call(h, c.Id, line))));
     }
 

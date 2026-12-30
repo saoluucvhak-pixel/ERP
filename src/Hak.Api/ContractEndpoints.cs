@@ -24,6 +24,7 @@ public static class ContractEndpoints
         api.MapPut("/{id:guid}", async (HttpContext http, Guid id, int? version, ContractInput i, ContractService s) => Results.Ok(new { (await s.UpdateAsync(await http.SessionAsync(), id, i, version)).Id }));   // version = phiên bản nội dung đang sửa
         api.MapPost("/{id:guid}/submit", async (HttpContext http, Guid id, int version, ContractService s) => Results.Ok(new { (await s.SubmitAsync(await http.SessionAsync(), id, version)).Id }));   // version = phiên bản nội dung đã xem, bắt buộc
         api.MapPost("/{id:guid}/decide", async (HttpContext http, Guid id, int version, ContractDecisionRequest r, ContractService s) => Results.Ok(new { (await s.DecideAsync(await http.SessionAsync(), id, r.Approve, r.Note, version)).Id }));
+        api.MapGet("/{id:guid}/close-check", async (HttpContext http, Guid id, ContractService s) => Results.Ok(await s.CloseCheckAsync(await http.SessionAsync(), id)));
         api.MapPost("/{id:guid}/complete", async (HttpContext http, Guid id, int version, ContractCompleteRequest r, ContractService s) => Results.Ok(new { (await s.CompleteAsync(await http.SessionAsync(), id, r.Note, version)).Id }));
         api.MapPost("/{id:guid}/cancel", async (HttpContext http, Guid id, int version, ReasonRequest r, ContractService s) => Results.Ok(new { (await s.CancelAsync(await http.SessionAsync(), id, r.Reason, version)).Id }));
         api.MapPost("/{id:guid}/amend", async (HttpContext http, Guid id, ContractAmendRequest r, ContractService s) =>

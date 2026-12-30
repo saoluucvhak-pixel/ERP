@@ -1,3 +1,9 @@
+## Bảng tồn đọng khi thanh lý hợp đồng (mục 41 khảo sát) — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh giao ngày 30/12/2026. Thanh lý hiện các việc dở (đơn mở, phiếu kho nháp, chưa nhận / giao, chưa lập hóa đơn, hóa đơn còn nợ, mốc chưa thanh toán); còn việc dở thì cần quyền duyệt chứng từ và lý do, ghi nhật ký. Không đóng đơn, không xóa công nợ, không migration, không quyền mới.
+
+Chi tiết: `docs/audit/2026-12-30-contract-close-41.md`.
+
 ## Tỷ lệ thực hiện hợp đồng theo từng dòng (mục 40 khảo sát) — 30/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — anh giao ngày 30/12/2026. Hợp đồng khung số lượng có dòng khác đơn vị không cộng chung tỷ lệ; mỗi dòng hiện phần nháp, đã xác nhận, đã nhận / giao, đã lập hóa đơn; cảnh báo hạn mức theo dòng dùng nhiều nhất. Không migration, không đổi hạch toán, không đổi cách kiểm hạn mức.
