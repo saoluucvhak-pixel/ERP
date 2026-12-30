@@ -59,6 +59,7 @@ jobs:
   # Cùng bộ test tích hợp nhưng chạy trên PostgreSQL (chế độ LAN); mỗi test tạo/xóa DB hak_test_<guid>.
   # Chia bốn phần chạy song song vì TradeTests là một lớp (chạy tuần tự) và cả bộ đã sát 45 phút. "trade-2" và "other" là phần bù nên ca mới luôn nằm trong đúng một phần.
   # 29/12/2026: "other" chạm 45 phút nên tách kết chuyển, giá thành và tài sản (ClosingChain137Tests, AssetTests, AssetLifecycleTests) ra phần "closing-assets".
+  # 30/12/2026: "other" lại lên 42 phút (29 → 35 → 39 → 42 trong ngày 29/12) nên tách các lớp test bắt đầu bằng A đến L ra phần "other-a-l"; "other" vẫn là phần bù.
   backend-postgres:
     name: backend-postgres (${{ matrix.part }})
     runs-on: ubuntu-latest
@@ -73,8 +74,10 @@ jobs:
             filter: FullyQualifiedName~.TradeTests.&FullyQualifiedName!~.TradeTests.P&FullyQualifiedName!~.TradeTests.R&FullyQualifiedName!~.TradeTests.D
           - part: closing-assets
             filter: FullyQualifiedName~.ClosingChain137Tests.|FullyQualifiedName~.AssetTests.|FullyQualifiedName~.AssetLifecycleTests.
+          - part: other-a-l
+            filter: (FullyQualifiedName~Hak.Integration.Tests.A|FullyQualifiedName~Hak.Integration.Tests.B|FullyQualifiedName~Hak.Integration.Tests.C|FullyQualifiedName~Hak.Integration.Tests.D|FullyQualifiedName~Hak.Integration.Tests.E|FullyQualifiedName~Hak.Integration.Tests.F|FullyQualifiedName~Hak.Integration.Tests.G|FullyQualifiedName~Hak.Integration.Tests.H|FullyQualifiedName~Hak.Integration.Tests.I|FullyQualifiedName~Hak.Integration.Tests.J|FullyQualifiedName~Hak.Integration.Tests.K|FullyQualifiedName~Hak.Integration.Tests.L)&FullyQualifiedName!~.ClosingChain137Tests.&FullyQualifiedName!~.AssetTests.&FullyQualifiedName!~.AssetLifecycleTests.
           - part: other
-            filter: FullyQualifiedName!~.TradeTests.&FullyQualifiedName!~.ClosingChain137Tests.&FullyQualifiedName!~.AssetTests.&FullyQualifiedName!~.AssetLifecycleTests.
+            filter: FullyQualifiedName!~.TradeTests.&FullyQualifiedName!~Hak.Integration.Tests.A&FullyQualifiedName!~Hak.Integration.Tests.B&FullyQualifiedName!~Hak.Integration.Tests.C&FullyQualifiedName!~Hak.Integration.Tests.D&FullyQualifiedName!~Hak.Integration.Tests.E&FullyQualifiedName!~Hak.Integration.Tests.F&FullyQualifiedName!~Hak.Integration.Tests.G&FullyQualifiedName!~Hak.Integration.Tests.H&FullyQualifiedName!~Hak.Integration.Tests.I&FullyQualifiedName!~Hak.Integration.Tests.J&FullyQualifiedName!~Hak.Integration.Tests.K&FullyQualifiedName!~Hak.Integration.Tests.L
     services:
       postgres:
         image: postgres:18
