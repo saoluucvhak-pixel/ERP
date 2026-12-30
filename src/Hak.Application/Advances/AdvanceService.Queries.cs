@@ -221,10 +221,9 @@ public sealed partial class AdvanceService
         var account = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == Role).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
         var lines = account is { } acc && vouchers.Count > 0
             ? await AdvanceBook.LinesAsync(db, companyId, acc, day, list.Count <= 20 ? vouchers.Select(v => v.Id).ToList() : null) : new List<AdvanceLedgerLine>();
-        // Phần chi vượt: chỉ đọc dòng của chứng từ quyết toán, chi bổ sung của các khoản (TK phải trả phần chi vượt dùng chung với các khoản phải trả khác).
-        var excessAccount = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == ExcessRole).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
-        var overVouchers = vouchers.Where(v => v.Role is AdvanceVoucherRole.Settlement or AdvanceVoucherRole.Extra).Select(v => v.Id).Distinct().ToList();
-        var excess = excessAccount is { } ex && overVouchers.Count > 0 ? await AdvanceBook.LinesAsync(db, companyId, ex, day, overVouchers) : new List<AdvanceLedgerLine>();
+        // Phần chi vượt: chỉ đọc dòng của chứng từ quyết toán, chi bổ sung của các khoản (TK phải trả phần chi vượt dùng chung với các khoản phải trả khác),
+        // theo đúng tài khoản ghi trên chứng từ, không theo tài khoản đang gán vai trò (L10).
+        var excess = await ExcessLinesAsync(companyId, list, vouchers, account, day);
         var poIds = list.Where(a => a.PaymentOrderId != null).Select(a => a.PaymentOrderId!.Value).Concat(rounds.Where(r => r.PaymentOrderId != null).Select(r => r.PaymentOrderId!.Value)).ToList();
         var pos = poIds.Count == 0 ? new Dictionary<Guid, (string Number, PaymentOrderStatus Status)>()
             : await db.PaymentOrders.AsNoTracking().Where(p => poIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => (p.Number, p.Status));
@@ -246,6 +245,30 @@ public sealed partial class AdvanceService
                 PaymentOrderNumber = a.PaymentOrderId is { } po && pos.TryGetValue(po, out var o) ? o.Number : null, Rounds = f.Rounds, RowVersion = a.RowVersion,
             };
         }).ToList();
+    }
+
+    /// <summary>
+    /// Dòng phần chi vượt của các khoản, đọc theo đúng tài khoản ghi trên chứng từ, không theo tài khoản đang gán vai trò <see cref="ExcessRole"/>: đổi ánh xạ thì khoản đã quyết toán
+    /// trước đó vẫn còn số phải chi bổ sung (L10, rà 30/12/2026). Phần chi vượt là dòng Có của chứng từ quyết toán và dòng Nợ của chứng từ chi bổ sung, trên tài khoản công nợ phải trả
+    /// khác TK tạm ứng, đúng nhân viên của khoản; chứng từ đảo thì ngược chiều. Nhờ xét chiều, dòng Nợ phải trả người lao động (trừ lương) của chứng từ quyết toán không bị lẫn vào.
+    /// </summary>
+    private async Task<List<AdvanceLedgerLine>> ExcessLinesAsync(Guid companyId, IReadOnlyList<AdvanceRequest> list, IReadOnlyList<AdvanceVoucher> vouchers, Guid? advanceAccount, DateOnly day)
+    {
+        var over = vouchers.Where(v => v.Role is AdvanceVoucherRole.Settlement or AdvanceVoucherRole.Extra).ToList();
+        if (over.Count == 0) return [];
+        var ids = over.Select(v => v.Id).Distinct().ToList();
+        var employee = list.ToDictionary(a => a.Id, a => a.EmployeeId);
+        var rows = await (from l in db.JournalLines.AsNoTracking()
+                          join e in db.JournalEntries.AsNoTracking() on l.JournalEntryId equals e.Id
+                          join acc in db.Accounts.AsNoTracking() on l.AccountId equals acc.Id
+                          where l.CompanyId == companyId && ids.Contains(e.VoucherId) && l.PostingDate <= day && l.PartnerId != null
+                                && acc.OpenItemNature == Hak.Domain.Catalog.OpenItemNature.Payable && (advanceAccount == null || l.AccountId != advanceAccount)
+                          select new { l.Id, e.VoucherId, l.PartnerId, l.Side, l.Amount, l.PostingDate, l.LineNo }).ToListAsync();
+        var byId = over.ToLookup(v => v.Id);
+        // Quyết toán: Có; chi bổ sung: Nợ; chứng từ đảo của chúng: ngược lại.
+        static Side SideOf(AdvanceVoucher v) => (v.Role == AdvanceVoucherRole.Settlement) == (v.Reverses is null) ? Side.Credit : Side.Debit;
+        return rows.Where(r => byId[r.VoucherId].Any(v => employee.TryGetValue(v.AdvanceId, out var emp) && emp == r.PartnerId && r.Side == SideOf(v)))
+            .Select(r => new AdvanceLedgerLine(r.Id, r.VoucherId, r.PartnerId, r.Side, r.Amount, r.PostingDate, r.LineNo)).ToList();
     }
 
     // ------------------------------------------------------------------ đối chiếu, hàng chờ, đóng kỳ

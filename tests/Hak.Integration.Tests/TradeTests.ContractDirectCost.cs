@@ -19,8 +19,10 @@ public partial class TradeTests
         using var fx = await SetupAsync();
         var (h, s) = (fx.H, fx.S);
         h.Clock.UtcNow = new DateTime(2026, 3, 1, 8, 0, 0, DateTimeKind.Utc);
+        // Chi phí trực tiếp chỉ gắn vào tài khoản chi phí, giá vốn loại 6, 8 (L1, rà 30/12/2026): dùng TK 6421 thay cho TK "EXP" của bộ số liệu thử.
+        h.Acc["6421"] = (await s.Setup.CreateAccountAsync(h.Admin, "6421", "Chi phí bán hàng (thử)")).Id;
         var svc = await s.Stock.CreateServiceItemAsync(h.Admin, "DV", "Bốc xếp", "tấn", "SALESREV", null);
-        var freight = await s.Stock.CreateServiceItemAsync(h.Admin, "VC", "Vận chuyển thuê ngoài", "chuyến", null, "EXP");
+        var freight = await s.Stock.CreateServiceItemAsync(h.Admin, "VC", "Vận chuyển thuê ngoài", "chuyến", null, "6421");
         var a = await ActiveSalesContractAsync(fx, "HĐ A", svc.Id, 500_000_000);
         var b = await ActiveSalesContractAsync(fx, "HĐ B", svc.Id, 500_000_000);
         var orders = Orders(fx); var acc = new ServiceAcceptanceService(s.Db, s.Audit, h.Clock);
@@ -32,10 +34,10 @@ public partial class TradeTests
 
         // Chứng từ chi phí: dòng Nợ chi phí gắn hợp đồng A, 5 triệu; hợp đồng B chỉ có 1 triệu chi phí, chưa có doanh thu.
         VoucherInput Cost(string what, decimal amount, Guid contract, bool tagPayable = false) => new(VoucherTypes.General, D(3, 10), D(3, 10), what,
-            [new(fx.A("EXP"), Side.Debit, amount, SalesContractId: tagPayable ? null : contract), new(fx.A("AP"), Side.Credit, amount, h.Partner["NCC01"], SalesContractId: tagPayable ? contract : null)]);
+            [new(fx.A("6421"), Side.Debit, amount, SalesContractId: tagPayable ? null : contract), new(fx.A("AP"), Side.Credit, amount, h.Partner["NCC01"], SalesContractId: tagPayable ? contract : null)]);
         var commission = await h.PostedAsync(s, Cost("Hoa hồng môi giới HĐ A", 5_000_000, a));
         await h.PostedAsync(s, Cost("Khảo sát HĐ B", 1_000_000, b));
-        await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, D(3, 20), D(3, 20), "Chi phí chung", [new(fx.A("EXP"), Side.Debit, 15_000_000), new(fx.A("AP"), Side.Credit, 15_000_000, h.Partner["NCC01"])]));
+        await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, D(3, 20), D(3, 20), "Chi phí chung", [new(fx.A("6421"), Side.Debit, 15_000_000), new(fx.A("AP"), Side.Credit, 15_000_000, h.Partner["NCC01"])]));
         // Không gắn vào dòng công nợ (sẽ tính hai lần).
         await Assert.ThrowsAsync<DomainException>(() => h.PostedAsync(s, Cost("Gắn nhầm dòng công nợ", 1_000_000, a, tagPayable: true)));
 
@@ -47,7 +49,7 @@ public partial class TradeTests
             [new InvoiceLineInput(1, Quantity: 1, OrderId: o.Id, OrderLineNo: 1, SalesContractId: a)])))).Code);
 
         var profit = new ContractProfitService(s.Db);
-        var r = await profit.RunAsync(h.Auditor, new ContractProfitInput(D(3, 1), D(3, 31), ["EXP"]));
+        var r = await profit.RunAsync(h.Auditor, new ContractProfitInput(D(3, 1), D(3, 31), ["6421"]));
         var ra = r.Rows.Single(x => x.ContractId == a);
         // Chi phí chung chỉ là 15 triệu chưa gắn (không tính lại 5 + 1 + 2 triệu đã gắn); cả 15 triệu chia theo doanh thu cho A.
         Assert.Equal((120_000_000m, 7_000_000m, 15_000_000m, 98_000_000m), (ra.Revenue, ra.DirectCost, ra.Overhead, ra.Net));
@@ -57,6 +59,6 @@ public partial class TradeTests
 
         // Đảo chứng từ hoa hồng: chứng từ đảo ghi lại đúng dòng gốc nên chi phí trực tiếp của A còn 2 triệu.
         await s.Engine.ReverseAsync(h.Approver, commission.Id, D(3, 25), "Không phải chi phí của HĐ A");
-        Assert.Equal(2_000_000m, (await profit.RunAsync(h.Auditor, new ContractProfitInput(D(3, 1), D(3, 31), ["EXP"]))).Rows.Single(x => x.ContractId == a).DirectCost);
+        Assert.Equal(2_000_000m, (await profit.RunAsync(h.Auditor, new ContractProfitInput(D(3, 1), D(3, 31), ["6421"]))).Rows.Single(x => x.ContractId == a).DirectCost);
     }
 }
