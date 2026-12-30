@@ -144,12 +144,13 @@ public partial class TradeTests
 
         var shop = await s.Db.CostCenters.AsNoTracking().SingleAsync(x => x.Id == c.Shop);
         await c.Centers.SaveAsync(h.Admin, c.Shop, new CostCenterInput("BAN", "Bộ phận bán hàng", IsActive: false), shop.RowVersion);
-        var ret = await fx.Inv.CreateReturnReceiptAsync(h.Preparer, sale.Id, 1, 1, D(3, 21));
-        var credit = await fx.Inv.CreateAdjustmentAsync(h.Preparer, new AdjustmentInput(sale.Id, InvoicePurpose.Return, "1C26TBP", "0000733", D(3, 21), D(3, 21), "Khách trả 1 kg", [new AdjustmentLineInput(1, ret.Id, 1)]));
+        // Tháng 3 đã tính giá bình quân nên phiếu nhập trả lại lập sang tháng 4.
+        var ret = await fx.Inv.CreateReturnReceiptAsync(h.Preparer, sale.Id, 1, 1, D(4, 2));
+        var credit = await fx.Inv.CreateAdjustmentAsync(h.Preparer, new AdjustmentInput(sale.Id, InvoicePurpose.Return, "1C26TBP", "0000733", D(4, 2), D(4, 2), "Khách trả 1 kg", [new AdjustmentLineInput(1, ret.Id, 1)]));
         await fx.Inv.PostAsync(h.Approver, credit.Id);
         Assert.Equal(900_000m, await CenterBalanceAsync(fx, "COGS", c.Shop));
 
-        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Stock.CreateDocumentAsync(h.Preparer, new StockDocumentInput(StockDocumentType.Issue, fx.Wh, D(3, 22), D(3, 22), "Chọn bộ phận đã ngừng dùng",
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Stock.CreateDocumentAsync(h.Preparer, new StockDocumentInput(StockDocumentType.Issue, fx.Wh, D(4, 3), D(4, 3), "Chọn bộ phận đã ngừng dùng",
             [new StockLineInput(fx.Add, 1, CounterAccountId: fx.A("COGS"), CostCenterId: c.Shop)]))));
         await LedgerInvariants.AssertAsync(s.Db);
     }
