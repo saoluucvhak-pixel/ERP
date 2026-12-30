@@ -121,13 +121,17 @@ public sealed partial class StockService
         var c = code.Trim().ToUpperInvariant();
         var exact = code.Trim();
         // Khớp đúng mã trước (dùng chỉ mục); không có thì so không phân biệt hoa thường ở máy chủ, vì upper() của SQLite chỉ đổi chữ ASCII ("lô" ≠ "LÔ").
+        // L5: mã mới (phiếu nhập) không nạp mọi lô của vật tư: hai mã chỉ khác hoa thường có cùng số ký tự, nên CSDL lọc theo độ dài trước.
+        // Mã có ký tự ngoài mặt phẳng cơ bản (cặp surrogate) thì .NET và CSDL đếm độ dài khác nhau, khi đó mới nạp đủ lô của vật tư.
+        var candidates = db.StockLots.Where(l => l.CompanyId == companyId && l.ItemId == itemId);
+        if (!exact.Any(char.IsSurrogate)) candidates = candidates.Where(l => l.Code.Length == exact.Length);
         return db.StockLots.Local.FirstOrDefault(l => l.ItemId == itemId && l.Code.ToUpperInvariant() == c)
                ?? await db.StockLots.FirstOrDefaultAsync(l => l.CompanyId == companyId && l.ItemId == itemId && l.Code == exact)
-               ?? (await db.StockLots.Where(l => l.CompanyId == companyId && l.ItemId == itemId).ToListAsync()).FirstOrDefault(l => l.Code.ToUpperInvariant() == c);
+               ?? (await candidates.ToListAsync()).FirstOrDefault(l => l.Code.ToUpperInvariant() == c);
     }
 
     /// <summary>
-    /// Phiếu xuất, chuyển kho: lô đã ghi trên dòng, hoặc tự chọn lô có hạn dùng gần nhất (rồi lô nhập trước) khi dòng để trống. Tồn từng lô không âm.
+    /// Phiếu xuất, chuyển kho: lô đã ghi trên dòng, hoặc (chỉ vật tư theo lô) tự chọn lô có hạn dùng gần nhất (rồi lô nhập trước) khi dòng để trống; vật tư theo số sê-ri phải ghi số. Tồn từng lô không âm.
     /// Vật tư đích danh: mỗi lô xuất theo giá trị đang tồn của chính lô ở kho đó.
     /// </summary>
     private async Task<List<LotAlloc>> PickLotsAsync(Guid companyId, StockDocument doc, StockDocumentLine line, Item item, Guid warehouseId, int dp)
@@ -136,6 +140,9 @@ public sealed partial class StockService
         var picks = LotsOf(line.LotsJson);
         if (picks.Count == 0)
         {
+            // T12: số sê-ri trên phiếu phải là số thật của hàng xuất (khách trả lại theo đúng số đó), không tự gán. Vật tư theo lô vẫn tự chọn theo hạn dùng gần nhất.
+            if (item.TracksSerial)
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Phiếu {doc.Number} dòng {line.LineNo}: {item.Code} theo dõi số sê-ri; ghi đúng số sê-ri của hàng {(doc.Type == StockDocumentType.Transfer ? "chuyển kho" : "xuất")} trên dòng trước khi ghi sổ.");
             var auto = await SuggestCoreAsync(companyId, warehouseId, item.Id, line.Quantity, doc.PostingDate);
             if (auto.Shortfall > 0) throw new DomainException(ErrorCodes.InsufficientStock, $"Phiếu {doc.Number} dòng {line.LineNo}: các lô của {item.Code} ở kho chỉ đủ {(line.Quantity - auto.Shortfall).Vn()}, cần {line.Quantity.Vn()}.");
             picks = auto.Lots.Select(l => new LotPick(l.Code, l.Quantity)).ToList();
@@ -250,6 +257,60 @@ public sealed partial class StockService
         }
     }
 
+    // ------------------------------------------------------------------ lô của phiếu tự lập từ chứng từ gốc (T11)
+
+    /// <summary>
+    /// T11: lô, số sê-ri cho dòng phiếu kho tự lập từ một dòng sổ kho gốc (trả hàng bán theo phiếu xuất, trả nhà cung cấp theo phiếu nhập, trả nguyên vật liệu thừa theo phiếu xuất cho lệnh).
+    /// Phần còn lấy được của từng lô = lượng của lô trên các dòng sổ gốc trừ phần các phiếu trả khác (nháp hoặc đã ghi) đã ghi cho cùng nguồn; <paramref name="warehouseId"/> có thì không quá tồn của lô ở kho đó.
+    /// Người lập chọn lô thì kiểm trong phần còn lấy được. Không chọn: lấy trọn khi số trả bằng đúng phần còn lại, hoặc lô duy nhất còn đủ; còn lại là không biết lô nào nên báo rõ để người lập chọn.
+    /// Vật tư không theo dõi lô, số sê-ri thì trả null (không đọc sổ lô).
+    /// </summary>
+    internal async Task<IReadOnlyList<LotPick>?> SourceLotsAsync(Guid companyId, Guid itemId, IReadOnlyCollection<Guid> sourceMovementIds, IEnumerable<string?> usedLotsJson, decimal quantity,
+        IReadOnlyList<LotPick>? chosen, Guid? warehouseId, string who)
+    {
+        var item = await db.Items.AsNoTracking().FirstAsync(i => i.Id == itemId && i.CompanyId == companyId);
+        if (!Tracked(item))
+        {
+            if (chosen is { Count: > 0 }) throw new DomainException(ErrorCodes.ValidationFailed, $"{who}: {item.Code} không theo dõi lô, số sê-ri; bỏ phần lô.");
+            return null;
+        }
+        var what = item.TracksSerial ? "số sê-ri" : "lô";
+        var source = await (from e in db.StockLotEntries.AsNoTracking() join l in db.StockLots on e.LotId equals l.Id
+                            where e.CompanyId == companyId && e.MovementId != null && sourceMovementIds.Contains(e.MovementId.Value)
+                            select new { l.Id, l.Code, e.Quantity }).ToListAsync();
+        var available = source.GroupBy(x => (x.Id, x.Code)).Select(g => (g.Key.Id, g.Key.Code, Quantity: Math.Abs(g.Sum(x => x.Quantity)))).ToList();
+        if (available.Count == 0) throw new DomainException(ErrorCodes.ValidationFailed, $"{who}: chứng từ gốc của {item.Code} không ghi {what}; ghi {what} trên phiếu kho trước khi ghi sổ.");
+        var used = usedLotsJson.SelectMany(LotsOf).GroupBy(p => p.Code.Trim().ToUpperInvariant()).ToDictionary(g => g.Key, g => g.Sum(p => p.Quantity));
+        var left = new List<(string Code, decimal Quantity)>();
+        foreach (var a in available.OrderBy(x => x.Code, StringComparer.Ordinal))
+        {
+            var q = a.Quantity - used.GetValueOrDefault(a.Code.ToUpperInvariant());
+            if (warehouseId is { } w) q = Math.Min(q, (await OnHandAsync(companyId, itemId, a.Id, w)).Sum(x => x.Quantity));
+            if (q > 0) left.Add((a.Code, q));
+        }
+        string Remaining() => left.Count == 0 ? "không còn" : string.Join(", ", left.Select(l => item.TracksSerial ? l.Code : $"{l.Code} ({l.Quantity.Vn()})"));
+        if (chosen is { Count: > 0 })
+        {
+            foreach (var p in chosen)
+            {
+                var code = p.Code?.Trim() ?? "";
+                var have = left.FirstOrDefault(l => string.Equals(l.Code, code, StringComparison.OrdinalIgnoreCase));
+                if (have.Code is null || p.Quantity > have.Quantity)
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"{who}: {what} {code} của {item.Code} không thuộc chứng từ gốc hoặc vượt phần còn trả được (còn: {Remaining()}).");
+            }
+            return chosen.Select(p => new LotPick(left.First(l => string.Equals(l.Code, p.Code.Trim(), StringComparison.OrdinalIgnoreCase)).Code, p.Quantity)).ToList();
+        }
+        if (left.Sum(l => l.Quantity) == quantity) return left.Select(l => new LotPick(l.Code, l.Quantity)).ToList();
+        if (left.Count == 1 && left[0].Quantity >= quantity && !item.TracksSerial) return [new LotPick(left[0].Code, quantity)];
+        throw new DomainException(ErrorCodes.ValidationFailed,
+            $"{who}: {item.Code} theo dõi {what}; chứng từ gốc còn {Remaining()}, cần {quantity.Vn()}. Chọn {what} của hàng trả trên phiếu.");
+    }
+
+    /// <summary>Dòng sổ kho gốc của một dòng phiếu (dòng chính, không phải dòng đảo).</summary>
+    internal async Task<List<Guid>> SourceMovementIdsAsync(Guid companyId, Guid documentId, int? lineNo, Guid? itemId = null)
+        => await db.StockMovements.AsNoTracking().Where(m => m.CompanyId == companyId && m.DocumentId == documentId && (lineNo == null || m.LineNo == lineNo) && (itemId == null || m.ItemId == itemId) && m.ReversesMovementId == null)
+            .Select(m => m.Id).ToListAsync();
+
     // ------------------------------------------------------------------ thiết lập vật tư
 
     /// <summary>Bật, tắt theo dõi lô, số sê-ri và giá thực tế đích danh. Chỉ khi vật tư chưa có nghiệp vụ kho nào, để sổ lô luôn đủ từ đầu.</summary>
@@ -351,13 +412,27 @@ public sealed partial class StockService
         return rows.OrderBy(r => r.ItemCode, StringComparer.Ordinal).ThenBy(r => r.ExpiryDate is null).ThenBy(r => r.ExpiryDate).ThenBy(r => r.LotCode, StringComparer.Ordinal).ThenBy(r => r.WarehouseCode, StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>Danh sách số sê-ri và tình trạng hiện thời: còn trong kho (kho nào), đã xuất, đã nhận trả lại về kho.</summary>
-    public async Task<IReadOnlyList<SerialRow>> SerialsAsync(SessionContext ctx, Guid? itemId = null, string? search = null)
+    /// <summary>Số dòng tối đa một trang danh sách số sê-ri.</summary>
+    public const int MaxSerialPage = 2000;
+
+    /// <summary>
+    /// Danh sách số sê-ri và tình trạng hiện thời: còn trong kho (kho nào), đã xuất, đã nhận trả lại về kho.
+    /// L5: lọc vật tư, ô tìm và phân trang ở CSDL (theo mã vật tư rồi số sê-ri), chỉ đọc lịch sử của các số trong trang. Ô tìm không phân biệt hoa thường với chữ ASCII.
+    /// </summary>
+    public async Task<IReadOnlyList<SerialRow>> SerialsAsync(SessionContext ctx, Guid? itemId = null, string? search = null, int skip = 0, int take = 500)
     {
         ctx.RequireAny(Permissions.StockDocument, Permissions.VoucherView);
-        var q = db.StockLots.AsNoTracking().Where(l => l.CompanyId == ctx.CompanyId && l.IsSerial && (itemId == null || l.ItemId == itemId));
-        var lots = await q.ToListAsync();
-        if (!string.IsNullOrWhiteSpace(search)) lots = lots.Where(l => l.Code.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        if (skip < 0 || take < 1 || take > MaxSerialPage) throw new DomainException(ErrorCodes.ValidationFailed, $"Trang danh sách số sê-ri: bỏ qua từ 0, lấy từ 1 đến {MaxSerialPage} dòng.");
+        var q = from l in db.StockLots.AsNoTracking()
+                join i in db.Items.AsNoTracking() on l.ItemId equals i.Id
+                where l.CompanyId == ctx.CompanyId && l.IsSerial && (itemId == null || l.ItemId == itemId) && db.StockLotEntries.Any(e => e.LotId == l.Id && e.Quantity != 0)
+                select new { Lot = l, ItemCode = i.Code };
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToUpperInvariant();
+            q = q.Where(x => x.Lot.Code.ToUpper().Contains(term));
+        }
+        var lots = (await q.OrderBy(x => x.ItemCode).ThenBy(x => x.Lot.Code).ThenBy(x => x.Lot.Id).Skip(skip).Take(take).ToListAsync()).Select(x => x.Lot).ToList();
         var ids = lots.Select(l => l.Id).ToList();
         var history = (await HistoryAsync(ctx.CompanyId, ids)).ToLookup(h => h.LotId);
         var itemIds = lots.Select(l => l.ItemId).Distinct().ToList();

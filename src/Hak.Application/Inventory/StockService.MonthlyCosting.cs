@@ -63,8 +63,9 @@ public sealed partial class StockService
             var glLines = sheets.ToDictionary(s => s.WarehouseId, _ => new List<VoucherLineInput>());
             var results = sheets.ToDictionary(s => s.WarehouseId, _ => new List<object>());
             var via = await MaterialViaAsync(db, ctx.CompanyId, period.EndDate, sheets.SelectMany(s => s.Moves).Where(m => m.MovementDate >= period.StartDate && m.Quantity < 0 && m.CounterAccountId is not null).Select(m => m.DocumentId).Distinct().ToList());
-            // Giá vốn hàng bán theo bộ phận của dòng hóa đơn bán đã ghi sổ (anh duyệt 30/12/2026); chưa có hóa đơn thì theo bộ phận đã ghi trên dòng xuất.
-            var centers = await SalesInvoiceCentersAsync(ctx.CompanyId, sheets.SelectMany(s => s.Moves).Where(m => m.MovementDate >= period.StartDate && m.Quantity < 0).ToList());
+            // Giá vốn hàng bán theo bộ phận của dòng hóa đơn bán đã ghi sổ (anh duyệt 30/12/2026). T5: ghi theo bộ phận đã ghi trên dòng xuất rồi chuyển phần của từng dòng hóa đơn đã ghi sổ,
+            // phần chưa có hóa đơn ở lại bộ phận của dòng xuất để hóa đơn ghi sổ sau chuyển đúng từ đó; các dòng hóa đơn đã chuyển lưu vào kết quả lần tính.
+            var invoiced = await SalesInvoicePartsAsync(ctx.CompanyId, sheets.SelectMany(s => s.Moves).Where(m => m.MovementDate >= period.StartDate && m.Quantity < 0).ToList());
             void Value(CostingRun run, StockMovement m, decimal value)
                 => db.StockValuations.Add(new StockValuation { Id = Ids.New(), CompanyId = ctx.CompanyId, MovementId = m.Id, Value = value, CostingRunId = run.Id, CreatedAt = clock.UtcNow });
 
@@ -79,6 +80,7 @@ public sealed partial class StockService
                     var exchangedValue = cell.Exchanged.Sum(e => e.Value);
                     if (cell.Pending.Count == 0 && cell.Exchanged.Count == 0) continue;
                     var item = items[itemId];
+                    var invoiceLines = new List<Guid>();
                     var issueValues = CostingCalculator.MonthlyAverage(cell.OpeningQty, cell.OpeningValue, cell.ReceiptQty - exchangedQty, cell.ReceiptValue - exchangedValue,
                         cell.Pending.Select(m => -m.Quantity).ToList(), dp);
                     foreach (var (m, value) in cell.Pending.Zip(issueValues))
@@ -88,13 +90,15 @@ public sealed partial class StockService
                         else if (value > 0)
                         {
                             var direct = via.GetValueOrDefault(m.DocumentId);
-                            var center = centers.GetValueOrDefault(m.Id, m.CostCenterId);
-                            AddGl(glLines[w], direct ?? m.CounterAccountId!.Value, item.InventoryAccountId!.Value, m.PartnerId, value, $"Giá vốn xuất {item.Code}", debitPartner: true, debitCenter: center);
-                            if (direct is { } d) AddGl(glLines[w], m.CounterAccountId!.Value, d, null, value, $"Chuyển chi phí nguyên vật liệu trực tiếp {item.Code}", debitCenter: center, creditCenter: center);
+                            AddGl(glLines[w], direct ?? m.CounterAccountId!.Value, item.InventoryAccountId!.Value, m.PartnerId, value, $"Giá vốn xuất {item.Code}", debitPartner: true, debitCenter: m.CostCenterId);
+                            if (direct is { } d) AddGl(glLines[w], m.CounterAccountId!.Value, d, null, value, $"Chuyển chi phí nguyên vật liệu trực tiếp {item.Code}", debitCenter: m.CostCenterId, creditCenter: m.CostCenterId);
+                            if (invoiced.TryGetValue(m.Id, out var parts)) glLines[w].AddRange(CostingCenterMoves(m, value, parts, dp));
                         }
+                        // Dòng hóa đơn đã ghi sổ của dòng xuất này đã được tính ở đây (kể cả khi không phải chuyển): hủy lần tính, đảo hóa đơn dựa vào danh sách này.
+                        if (!arrivals.ContainsKey(m.Id) && invoiced.TryGetValue(m.Id, out var seen)) invoiceLines.AddRange(seen.Select(p => p.LineId));
                     }
                     foreach (var e in cell.Exchanged) { Value(runs[w], e.Out, -e.Value); Value(runs[w], e.In, e.Value); }
-                    results[w].Add(new { item = item.Code, totalQty = cell.Quantity, totalValue = cell.Value, issuedQty = -cell.Pending.Sum(m => m.Quantity) + exchangedQty, issuedValue = issueValues.Sum() + exchangedValue });
+                    results[w].Add(new { item = item.Code, totalQty = cell.Quantity, totalValue = cell.Value, issuedQty = -cell.Pending.Sum(m => m.Quantity) + exchangedQty, issuedValue = issueValues.Sum() + exchangedValue, invoiceLines });
                 }
             }
             if (results.Values.All(r => r.Count == 0)) throw new DomainException(ErrorCodes.VoucherNoLines, "Không có phiếu xuất nào chờ tính giá trong kỳ.");
@@ -104,9 +108,10 @@ public sealed partial class StockService
                 var run = runs[s.WarehouseId];
                 db.CostingRuns.Add(run);
                 run.ResultJson = JsonSerializer.Serialize(results[s.WarehouseId]);
+                // L2: bộ phận trên bút toán tính giá đều chép từ dòng xuất, dòng hóa đơn đã ghi sổ (kế thừa), đã ngừng dùng vẫn ghi được.
                 if (glLines[s.WarehouseId].Count > 0)
-                    run.VoucherId = (await engine.PostSystemVoucherAsync(ctx, new VoucherInput(VoucherTypes.InventoryCosting, period.EndDate, period.EndDate,
-                        $"Tính giá xuất kho bình quân tháng {period.StartDate:MM/yyyy} kho {s.Code}", glLines[s.WarehouseId], SourceSystem: CostingSource, SourceId: run.Id.ToString()))).Id;
+                    run.VoucherId = (await engine.WithInheritedCentersAsync(glLines[s.WarehouseId].Select(l => l.CostCenterId), () => engine.PostSystemVoucherAsync(ctx, new VoucherInput(VoucherTypes.InventoryCosting, period.EndDate, period.EndDate,
+                        $"Tính giá xuất kho bình quân tháng {period.StartDate:MM/yyyy} kho {s.Code}", glLines[s.WarehouseId], SourceSystem: CostingSource, SourceId: run.Id.ToString())))).Id;
                 await audit.AppendAsync(ctx.CompanyId, ctx, "costing.run", "costing_run", run.Id.ToString(), new { warehouseId = s.WarehouseId, period = period.StartDate, group = groupId, result = results[s.WarehouseId] });
             }
             await db.SaveChangesAsync();

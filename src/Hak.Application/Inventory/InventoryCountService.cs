@@ -108,7 +108,10 @@ public sealed class InventoryCountService(HakDbContext db, StockService stock, A
             var date = input.Date ?? c.CountDate;
             if (date < c.CountDate) throw new DomainException(ErrorCodes.ValidationFailed, $"Ngày phiếu điều chỉnh không được trước ngày kiểm kê {c.CountDate.Vn()}.");
             var lotDiffs = new Dictionary<Guid, (List<LotPick> Short, List<LotPick> Surplus)>();
-            foreach (var l in c.Lines.Where(l => !string.IsNullOrWhiteSpace(l.LotsJson)))
+            // Vật tư theo dõi lô, số sê-ri luôn điều chỉnh theo từng lô (đếm 0 thì mọi lô trên sổ là thiếu), để phiếu xuất hàng thiếu ghi đúng lô, số sê-ri.
+            var lineItems = c.Lines.Select(l => l.ItemId).Distinct().ToList();
+            var tracked = (await db.Items.AsNoTracking().Where(i => lineItems.Contains(i.Id) && (i.TracksLot || i.TracksSerial)).Select(i => i.Id).ToListAsync()).ToHashSet();
+            foreach (var l in c.Lines.Where(l => !string.IsNullOrWhiteSpace(l.LotsJson) || tracked.Contains(l.ItemId)))
                 lotDiffs[l.Id] = await LotDifferencesAsync(ctx.CompanyId, c, l);
             var diff = c.Lines.Where(l => l.Difference != 0 || (lotDiffs.TryGetValue(l.Id, out var ld) && (ld.Short.Count > 0 || ld.Surplus.Count > 0))).OrderBy(l => l.LineNo).ToList();
             if (diff.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Số đếm khớp sổ kho: không có chênh lệch để lập phiếu.");
@@ -277,6 +280,12 @@ public sealed class InventoryCountService(HakDbContext db, StockService stock, A
         var accounts = input.Lines.Where(l => l.CounterAccountId != null).Select(l => l.CounterAccountId!.Value).Distinct().ToList();
         if (await db.Accounts.CountAsync(a => a.CompanyId == ctx.CompanyId && accounts.Contains(a.Id)) != accounts.Count) throw new DomainException(ErrorCodes.AccountNotFound, "Tài khoản xử lý chênh lệch không tồn tại.");
         var items = await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
+        // L6: vật tư theo dõi lô, số sê-ri đếm theo từng lô ngay khi lưu biên bản, không để đến lúc lập phiếu điều chỉnh mới báo. Đếm 0 thì để trống: mọi lô trên sổ là thiếu.
+        if (input.Lines.FirstOrDefault(l => (items[l.ItemId].TracksLot || items[l.ItemId].TracksSerial) && l.CountedQuantity > 0 && l.Lots is not { Count: > 0 }) is { } bare)
+        {
+            var item = items[bare.ItemId];
+            throw new DomainException(ErrorCodes.ValidationFailed, $"{item.Code} theo dõi {(item.TracksSerial ? "số sê-ri" : "lô")}: ghi số đếm theo từng {(item.TracksSerial ? "số sê-ri" : "lô")}, tổng bằng số đếm của dòng.");
+        }
         foreach (var l in input.Lines.Where(l => l.Lots is { Count: > 0 }))
         {
             var item = items[l.ItemId];

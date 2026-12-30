@@ -11,7 +11,11 @@ namespace Hak.Application.Setup;
 
 public sealed record ItemImportRow(int Line, string? Code, string? Name, string? Unit = null, string? InventoryAccount = null);
 
-public sealed record OpeningStockRow(int Line, string? Warehouse, string? Item, string? Quantity, string? Value, string? Description = null);
+/// <param name="Lot">Vật tư theo dõi lô, số sê-ri (T11): mã lô hoặc số sê-ri của phần tồn trên dòng; mỗi lô một dòng, mỗi số sê-ri một dòng số lượng 1.</param>
+/// <param name="ManufacturedDate">Ngày sản xuất của lô (dd/MM/yyyy hoặc yyyy-MM-dd), tùy chọn.</param>
+/// <param name="ExpiryDate">Hạn dùng của lô, tùy chọn.</param>
+public sealed record OpeningStockRow(int Line, string? Warehouse, string? Item, string? Quantity, string? Value, string? Description = null,
+    string? Lot = null, string? ManufacturedDate = null, string? ExpiryDate = null);
 
 public sealed partial class CatalogImportService
 {
@@ -93,8 +97,8 @@ public sealed partial class CatalogImportService
         var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Code, StringComparer.Ordinal);
         var functional = await db.Companies.Where(c => c.Id == ctx.CompanyId).Select(c => c.FunctionalCurrency).FirstAsync();
         var dp = await db.Currencies.Where(c => c.Code == functional).Select(c => c.DecimalPlaces).FirstAsync();
-        var seen = new Dictionary<(string, string), int>();
-        var valid = new List<(int Line, Warehouse Wh, Item Item, decimal Qty, decimal Value, string? Description)>();
+        var seen = new Dictionary<(string, string, string), int>();
+        var valid = new List<(int Line, Warehouse Wh, Item Item, decimal Qty, decimal Value, string? Description, LotPick? Lot)>();
         foreach (var r in rows)
         {
             var before = issues.Count;
@@ -107,10 +111,30 @@ public sealed partial class CatalogImportService
             if (itemCode is null) issues.Add(new(r.Line, "Vật tư", "Thiếu mã vật tư."));
             else if (!items.TryGetValue(itemCode, out item)) issues.Add(new(r.Line, "Vật tư", $"Vật tư {itemCode} không tồn tại (nhập danh mục vật tư trước)."));
             else if (!item.IsActive) issues.Add(new(r.Line, "Vật tư", $"Vật tư {itemCode} đã ngừng sử dụng."));
+            // T11: vật tư theo dõi lô, số sê-ri: mỗi dòng một lô (mỗi số sê-ri một dòng); trùng xét theo kho, vật tư và lô.
+            var lotCode = Norm(r.Lot);
+            var tracked = item is { } it && (it.TracksLot || it.TracksSerial);
+            var what = item?.TracksSerial == true ? "số sê-ri" : "lô";
+            if (item is not null && tracked && lotCode is null) issues.Add(new(r.Line, "Lô, số sê-ri", $"{itemCode} theo dõi {what}: ghi {what} của phần tồn trên dòng."));
+            if (item is not null && !tracked && (lotCode is not null || Norm(r.ManufacturedDate) is not null || Norm(r.ExpiryDate) is not null))
+                issues.Add(new(r.Line, "Lô, số sê-ri", $"{itemCode} không theo dõi lô, số sê-ri; bỏ trống cột lô, ngày sản xuất, hạn dùng."));
+            if (lotCode is { Length: > 60 }) issues.Add(new(r.Line, "Lô, số sê-ri", "Mã lô, số sê-ri tối đa 60 ký tự."));
+            DateOnly? Day(string? raw, string field)
+            {
+                if (Norm(raw) is not { } t) return null;
+                if (TryDate(t, out var d)) return d;
+                issues.Add(new(r.Line, field, $"'{t}' không phải ngày (dd/MM/yyyy hoặc yyyy-MM-dd)."));
+                return null;
+            }
+            var made = Day(r.ManufacturedDate, "Ngày sản xuất");
+            var expiry = Day(r.ExpiryDate, "Hạn dùng");
+            if (made is { } m0 && expiry is { } e0 && e0 < m0) issues.Add(new(r.Line, "Hạn dùng", "Hạn dùng trước ngày sản xuất."));
             if (whCode is not null && itemCode is not null)
             {
-                if (seen.TryGetValue((whCode, itemCode), out var first)) issues.Add(new(r.Line, "Vật tư", $"{itemCode} tại kho {whCode} trùng với dòng {first}; gộp thành một dòng."));
-                else seen[(whCode, itemCode)] = r.Line;
+                var key = (whCode, itemCode, lotCode?.ToUpperInvariant() ?? "");
+                if (seen.TryGetValue(key, out var first))
+                    issues.Add(new(r.Line, "Vật tư", lotCode is null ? $"{itemCode} tại kho {whCode} trùng với dòng {first}; gộp thành một dòng." : $"{itemCode} {what} {lotCode} tại kho {whCode} trùng với dòng {first}; gộp thành một dòng."));
+                else seen[key] = r.Line;
             }
             var parseBefore = issues.Count;
             var qty = Amount(r.Quantity, r.Line, "Số lượng", issues);
@@ -118,9 +142,10 @@ public sealed partial class CatalogImportService
             if (issues.Count == parseBefore)
             {
                 if (qty <= 0 || !MoneyMath.HasAtMostDecimals(qty, MoneyMath.StorageScale)) issues.Add(new(r.Line, "Số lượng", "Số lượng phải lớn hơn 0, tối đa 4 chữ số thập phân."));
+                else if (item?.TracksSerial == true && qty != 1) issues.Add(new(r.Line, "Số lượng", "Mỗi số sê-ri là một đơn vị: mỗi dòng số lượng 1."));
                 if (value < 0 || !MoneyMath.HasAtMostDecimals(value, dp)) issues.Add(new(r.Line, "Giá trị", $"Giá trị ≥ 0, tối đa {dp} chữ số thập phân."));
             }
-            if (issues.Count == before) valid.Add((r.Line, wh!, item!, qty, value, Norm(r.Description)));
+            if (issues.Count == before) valid.Add((r.Line, wh!, item!, qty, value, Norm(r.Description), tracked ? new LotPick(lotCode!, qty, made, expiry) : null));
         }
         if (valid.Count == 0 && issues.Count == 0) issues.Add(new(0, "Tổng", "Không có dòng tồn kho nào."));
         var whIds = valid.Select(v => v.Wh.Id).Distinct().ToList();
@@ -140,7 +165,7 @@ public sealed partial class CatalogImportService
                 var wh = g.First().Wh;
                 var doc = await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Receipt, wh.Id, date, date,
                     Norm(description) ?? $"Tồn kho đầu kỳ {wh.Code} ngày {date:dd/MM/yyyy}",
-                    g.Select(v => new StockLineInput(v.Item.Id, v.Qty, v.Value, counter!.Id, v.Description ?? "Tồn đầu kỳ")).ToList()));
+                    g.Select(v => new StockLineInput(v.Item.Id, v.Qty, v.Value, counter!.Id, v.Description ?? "Tồn đầu kỳ", Lots: v.Lot is { } lot ? new List<LotPick> { lot } : null)).ToList()));
                 docs.Add(doc.Number);
             }
             await audit.AppendAsync(ctx.CompanyId, ctx, "import.opening_stock", "company", ctx.CompanyId.ToString(), new { date, counterCode, documents = docs, total });

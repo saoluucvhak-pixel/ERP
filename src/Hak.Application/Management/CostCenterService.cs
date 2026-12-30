@@ -123,16 +123,21 @@ public sealed class CostCenterService(HakDbContext db, AuditService audit, ICloc
         if (!c.IsActive) throw new DomainException(ErrorCodes.ValidationFailed, $"{what}: trung tâm chi phí {c.Code} đã ngừng dùng.");
     }
 
-    /// <summary>Bộ phận khai trên hồ sơ lương, kho, lệnh sản xuất, phiếu sửa chữa, dòng phiếu kho: phải thuộc công ty và đang dùng.</summary>
-    internal static async Task RequireActiveAsync(HakDbContext db, Guid companyId, IEnumerable<Guid?> ids)
+    /// <summary>
+    /// Bộ phận khai trên hồ sơ lương, kho, lệnh sản xuất, phiếu sửa chữa, dòng phiếu kho: phải thuộc công ty và đang dùng.
+    /// <paramref name="inherited"/> (L2): bộ phận kế thừa từ chứng từ gốc chỉ cần thuộc công ty, đã ngừng dùng vẫn được.
+    /// </summary>
+    internal static async Task RequireActiveAsync(HakDbContext db, Guid companyId, IEnumerable<Guid?> ids, IReadOnlySet<Guid>? inherited = null)
     {
         var used = ids.OfType<Guid>().Distinct().ToList();
         if (used.Count == 0) return;
-        var active = await db.CostCenters.AsNoTracking().CountAsync(c => used.Contains(c.Id) && c.CompanyId == companyId && c.IsActive);
-        if (active != used.Count) throw new DomainException(ErrorCodes.ValidationFailed, "Bộ phận không tồn tại ở công ty này hoặc đã ngừng dùng.");
+        var known = await db.CostCenters.AsNoTracking().Where(c => used.Contains(c.Id) && c.CompanyId == companyId).Select(c => new { c.Id, c.IsActive }).ToListAsync();
+        if (known.Count != used.Count || known.Any(c => !c.IsActive && inherited?.Contains(c.Id) != true))
+            throw new DomainException(ErrorCodes.ValidationFailed, "Bộ phận không tồn tại ở công ty này hoặc đã ngừng dùng.");
     }
 
-    internal static async Task CheckVoucherAsync(HakDbContext db, Voucher v, List<ValidationError> errors)
+    /// <param name="inherited">L2: bộ phận kế thừa từ chứng từ gốc của chứng từ hệ thống đang ghi; đã ngừng dùng vẫn ghi được (như dòng đảo).</param>
+    internal static async Task CheckVoucherAsync(HakDbContext db, Voucher v, List<ValidationError> errors, IReadOnlySet<Guid>? inherited = null)
     {
         var used = v.Lines.Where(l => l.CostCenterId is not null).Select(l => l.CostCenterId!.Value).Distinct().ToList();
         if (used.Count == 0) return;
@@ -141,7 +146,7 @@ public sealed class CostCenterService(HakDbContext db, AuditService audit, ICloc
         {
             if (!known.TryGetValue(l.CostCenterId!.Value, out var c)) errors.Add(new(ErrorCodes.NotFound, "Trung tâm chi phí không tồn tại ở công ty này.", l.LineNo));
             // Đảo phải ghi lại đúng dòng gốc, kể cả khi trung tâm đã ngừng dùng.
-            else if (!c.IsActive && v.VoucherType != VoucherTypes.Reversal) errors.Add(new(ErrorCodes.ValidationFailed, $"Trung tâm chi phí {c.Code} đã ngừng dùng.", l.LineNo));
+            else if (!c.IsActive && v.VoucherType != VoucherTypes.Reversal && inherited?.Contains(c.Id) != true) errors.Add(new(ErrorCodes.ValidationFailed, $"Trung tâm chi phí {c.Code} đã ngừng dùng.", l.LineNo));
         }
     }
 
