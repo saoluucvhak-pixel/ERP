@@ -1,3 +1,9 @@
+## Tỷ lệ thực hiện hợp đồng theo từng dòng (mục 40 khảo sát) — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh giao ngày 30/12/2026. Hợp đồng khung số lượng có dòng khác đơn vị không cộng chung tỷ lệ; mỗi dòng hiện phần nháp, đã xác nhận, đã nhận / giao, đã lập hóa đơn; cảnh báo hạn mức theo dòng dùng nhiều nhất. Không migration, không đổi hạch toán, không đổi cách kiểm hạn mức.
+
+Chi tiết: `docs/audit/2026-12-30-contract-lines-40.md`.
+
 ## Khóa đổi, bỏ hợp đồng của đơn đã phát sinh (mục 38 khảo sát) — 30/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — anh giao ngày 30/12/2026. Đơn đã có phiếu kho, lệnh xuất, nghiệm thu hoặc hóa đơn thì sửa nháp không đổi sang hợp đồng khác, không bỏ hợp đồng; đơn chưa phát sinh và đơn cũ chưa gắn hợp đồng vẫn sửa, gán được (gán vẫn kiểm cam kết). Không migration, không quyền mới, không đổi hạch toán.
