@@ -166,7 +166,8 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
         var orders = await db.TradeOrders.AsNoTracking().Include(o => o.Lines).Where(o => o.ContractId == c.Id && o.Status != OrderStatus.Cancelled).OrderBy(o => o.OrderDate).ThenBy(o => o.Number).ToListAsync();
         var itemIds = orders.SelectMany(o => o.Lines).Select(l => l.ItemId).Distinct().ToList();
         var codes = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => (i.Code, i.Unit, i.IsService));
-        var fulfil = orders.Count == 0 ? new Dictionary<Guid, OrderFulfilment>() : (await new OrderService(db, audit, clock).FulfilmentsAsync(ctx, orders)).ToDictionary(x => x.Key, x => x.Value);
+        // Thanh lý đã kiểm quyền thanh lý ở CompleteAsync (xem trước thì CloseCheckAsync kiểm quyền xem): tiến độ đơn lấy không qua quyền xem báo cáo (L4, rà 30/12/2026).
+        var fulfil = orders.Count == 0 ? new Dictionary<Guid, OrderFulfilment>() : (await new OrderService(db, audit, clock).FulfilmentsCoreAsync(ctx, orders)).ToDictionary(x => x.Key, x => x.Value);
         var ids = orders.Select(o => o.Id).ToList();
         var accepted = (await (from l in db.ServiceAcceptanceLines join a in db.ServiceAcceptances on l.AcceptanceId equals a.Id
                                where ids.Contains(a.OrderId) && a.Status == ApprovalStatus.Approved select new { a.OrderId, l.OrderLineNo, l.Quantity }).AsNoTracking().ToListAsync())
@@ -183,15 +184,35 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
                 if (f.StockDraft > 0) items.Add(new("DRAFT_STOCK", $"Đơn {o.Number} dòng {f.LineNo} ({code}) có phiếu kho nháp {f.StockDraft.Vn()} {unit}", o.Id));
                 if (o.Status == OrderStatus.Confirmed && f.Ordered - done > 0)
                     items.Add(new("NOT_DELIVERED", $"Đơn {o.Number} dòng {f.LineNo} ({code}) chưa {got} {(f.Ordered - done).Vn()} {unit}", o.Id));
-                if (!service && f.StockPosted - (f.Invoiced - f.ReturnedQty) > 0)
-                    items.Add(new("NOT_INVOICED", $"Đơn {o.Number} dòng {f.LineNo} ({code}) đã {got} {(f.StockPosted - (f.Invoiced - f.ReturnedQty)).Vn()} {unit} chưa lập hóa đơn", o.Id));
+                // StockPosted là số đã nhận / giao theo phiếu kho của đơn, KHÔNG trừ hàng trả lại (phiếu trả hàng không gắn đơn); Invoiced là hóa đơn thường, ReturnedQty là
+                // hóa đơn trả hàng. Hàng trả lại giảm cả hai phía như nhau, nên phần chưa lập hóa đơn = StockPosted − Invoiced (T7, rà 30/12/2026: trước trừ hàng trả lại hai lần).
+                var notInvoiced = f.StockPosted - f.Invoiced;
+                if (!service && notInvoiced > 0)
+                    items.Add(new("NOT_INVOICED", $"Đơn {o.Number} dòng {f.LineNo} ({code}) đã {got} {notInvoiced.Vn()} {unit} chưa lập hóa đơn", o.Id));
             }
         }
         foreach (var inv in fulfil.Values.SelectMany(f => f.Invoices).Where(i => i.Purpose == InvoicePurpose.Normal && i.Open > 0).GroupBy(i => i.InvoiceId).Select(g => g.First()))
             items.Add(new("OPEN_INVOICE", $"Hóa đơn {inv.Number} còn phải {give} {inv.Open.Vn(0)}", null, inv.InvoiceId, inv.Open));
-        foreach (var m in c.Milestones.OrderBy(m => m.DueDate).Where(m => m.DueAmount - m.PaidAmount > 0))
-            items.Add(new("MILESTONE_UNPAID", $"Mốc \"{m.Name}\" còn {(m.DueAmount - m.PaidAmount).Vn(0)} chưa thanh toán", null, null, m.DueAmount - m.PaidAmount));
+        // Số đã trả của mốc tính như màn xem (GetAsync): lần gắn chứng từ thu, chi đã bị đảo không còn tính (T8, rà 30/12/2026). Không ghi lại vào mốc.
+        var paid = await EffectivePaidAsync(c);
+        foreach (var m in c.Milestones.OrderBy(m => m.DueDate).Where(m => m.DueAmount - paid[m.Id] > 0))
+            items.Add(new("MILESTONE_UNPAID", $"Mốc \"{m.Name}\" còn {(m.DueAmount - paid[m.Id]).Vn(0)} chưa thanh toán", null, null, m.DueAmount - paid[m.Id]));
         return new ContractCloseCheck(c.Id, c.Code, items);
+    }
+
+    /// <summary>
+    /// Số đã thanh toán của từng mốc, bỏ các lần gắn chứng từ đã đảo, như <see cref="GetAsync"/>: mốc có lần gắn chứng từ đã đảo thì tính lại từ các lần còn hiệu lực;
+    /// mốc khác giữ số đã lưu (gồm số cộng dồn cũ chưa dựng thành từng lần). Chỉ đọc, không đổi mốc đang theo dõi.
+    /// </summary>
+    private async Task<Dictionary<Guid, decimal>> EffectivePaidAsync(Contract c)
+    {
+        var mids = c.Milestones.Select(m => m.Id).ToList();
+        var paid = await db.ContractMilestonePayments.AsNoTracking().Where(p => mids.Contains(p.MilestoneId)).ToListAsync();
+        var reversed = await ReversedAsync(paid.Where(p => p.VoucherId != null).Select(p => p.VoucherId!.Value).Distinct().ToList());
+        var byMilestone = paid.ToLookup(p => p.MilestoneId);
+        return c.Milestones.ToDictionary(m => m.Id, m => byMilestone[m.Id].Any(p => p.VoucherId is { } vid && reversed.Contains(vid))
+            ? byMilestone[m.Id].Where(p => p.CancelledAt == null && (p.VoucherId is not { } vid || !reversed.Contains(vid))).Sum(p => p.Amount)
+            : m.PaidAmount);
     }
 
     public async Task<Contract> CancelAsync(SessionContext ctx, Guid id, string reason, int? expectedVersion = null)
@@ -668,7 +689,8 @@ public static class ContractControl
 {
     /// <summary>
     /// Dòng chứng từ gắn hợp đồng bán làm chi phí trực tiếp (quyết định của anh 30/12/2026): hợp đồng bán của công ty, đã duyệt (đang hiệu lực hoặc đã thanh lý).
-    /// Không gắn vào dòng tiền hay dòng công nợ, vì phần đó không phải chi phí và sẽ bị tính hai lần. Chứng từ đảo ghi lại đúng dòng gốc nên không kiểm lại.
+    /// Chỉ gắn vào tài khoản chi phí, giá vốn (<see cref="IsDirectCostAccount"/>): dòng tiền, công nợ, hàng tồn kho, dở dang (154), chi phí trả trước (242), doanh thu
+    /// không phải chi phí của kỳ và sẽ bị tính hai lần hoặc ra số âm (L1, rà 30/12/2026). Chứng từ đảo ghi lại đúng dòng gốc nên không kiểm lại.
     /// </summary>
     internal static async Task CheckDirectCostsAsync(HakDbContext db, Voucher v, IReadOnlyDictionary<Guid, Hak.Domain.Catalog.Account> accounts, List<ValidationError> errors)
     {
@@ -684,8 +706,17 @@ public static class ContractControl
             else if (c.Status is not (ContractStatus.Active or ContractStatus.Completed)) errors.Add(new(ErrorCodes.InvalidStateTransition, $"Hợp đồng {c.Code} chưa duyệt hoặc đã hủy, chưa gắn chi phí được.", l.LineNo));
             if (accounts.TryGetValue(l.AccountId, out var a) && (a.CashKind != Hak.Domain.Catalog.CashKind.None || a.OpenItemNature != Hak.Domain.Catalog.OpenItemNature.None))
                 errors.Add(new(ErrorCodes.ValidationFailed, $"Tài khoản {a.Code} là tài khoản tiền hoặc công nợ; gắn hợp đồng bán vào dòng chi phí của chứng từ.", l.LineNo));
+            else if (a is not null && !IsDirectCostAccount(a.Code))
+                errors.Add(new(ErrorCodes.ValidationFailed, $"Tài khoản {a.Code} không phải tài khoản chi phí, giá vốn (loại 6, 8); chỉ gắn hợp đồng bán vào dòng chi phí. "
+                    + "Chi phí còn qua dở dang, tồn kho hoặc trả trước thì gắn khi kết chuyển, phân bổ vào chi phí.", l.LineNo));
         }
     }
+
+    /// <summary>
+    /// Tài khoản nhận được chi phí trực tiếp của hợp đồng bán: tài khoản chi phí, giá vốn theo hệ thống tài khoản (số hiệu bắt đầu bằng 6 hoặc 8: 632, 635, 641, 642, 811, …).
+    /// Cùng điều kiện ở màn Chứng từ (web/src/Vouchers.tsx).
+    /// </summary>
+    public static bool IsDirectCostAccount(string code) => code.TrimStart() is { Length: > 0 } c && c[0] is '6' or '8';
 
     /// <summary>Số chữ số lẻ của từng loại tiền.</summary>
     internal static Task<Dictionary<string, int>> DecimalsAsync(HakDbContext db) => db.Currencies.AsNoTracking().ToDictionaryAsync(x => x.Code, x => x.DecimalPlaces);
