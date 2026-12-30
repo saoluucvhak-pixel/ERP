@@ -76,6 +76,8 @@ public sealed class ProductionOrder
     public Guid CostObjectId { get; set; }
     /// <summary>Kho xuất nguyên vật liệu và nhập thành phẩm.</summary>
     public Guid WarehouseId { get; set; }
+    /// <summary>Bộ phận nhận chi phí nguyên vật liệu xuất cho lệnh; trống thì theo bộ phận của kho.</summary>
+    public Guid? CostCenterId { get; set; }
     public decimal PlannedQuantity { get; set; }
     public DateOnly PlannedStart { get; set; }
     public ProductionOrderStatus Status { get; set; } = ProductionOrderStatus.Draft;

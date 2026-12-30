@@ -123,6 +123,15 @@ public sealed class CostCenterService(HakDbContext db, AuditService audit, ICloc
         if (!c.IsActive) throw new DomainException(ErrorCodes.ValidationFailed, $"{what}: trung tâm chi phí {c.Code} đã ngừng dùng.");
     }
 
+    /// <summary>Bộ phận khai trên hồ sơ lương, kho, lệnh sản xuất, phiếu sửa chữa, dòng phiếu kho: phải thuộc công ty và đang dùng.</summary>
+    internal static async Task RequireActiveAsync(HakDbContext db, Guid companyId, IEnumerable<Guid?> ids)
+    {
+        var used = ids.OfType<Guid>().Distinct().ToList();
+        if (used.Count == 0) return;
+        var active = await db.CostCenters.AsNoTracking().CountAsync(c => used.Contains(c.Id) && c.CompanyId == companyId && c.IsActive);
+        if (active != used.Count) throw new DomainException(ErrorCodes.ValidationFailed, "Bộ phận không tồn tại ở công ty này hoặc đã ngừng dùng.");
+    }
+
     internal static async Task CheckVoucherAsync(HakDbContext db, Voucher v, List<ValidationError> errors)
     {
         var used = v.Lines.Where(l => l.CostCenterId is not null).Select(l => l.CostCenterId!.Value).Distinct().ToList();

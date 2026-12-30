@@ -1177,6 +1177,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("company_id");
 
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cost_center_id");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("created_at");
@@ -5761,6 +5765,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("company_id");
 
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cost_center_id");
+
                     b.Property<Guid?>("CounterAccountId")
                         .HasColumnType("TEXT")
                         .HasColumnName("counter_account_id");
@@ -6076,6 +6084,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("company_id");
 
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cost_center_id");
+
                     b.Property<Guid?>("CounterAccountId")
                         .HasColumnType("TEXT")
                         .HasColumnName("counter_account_id");
@@ -6363,6 +6375,10 @@ namespace Hak.Data.Migrations
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("TEXT")
                         .HasColumnName("company_id");
+
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cost_center_id");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT")
@@ -7824,6 +7840,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("construction_project_id");
 
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cost_center_id");
+
                     b.Property<Guid?>("CostObjectId")
                         .HasColumnType("TEXT")
                         .HasColumnName("cost_object_id");
@@ -7939,6 +7959,10 @@ namespace Hak.Data.Migrations
                     b.Property<Guid?>("ConstructionProjectId")
                         .HasColumnType("TEXT")
                         .HasColumnName("construction_project_id");
+
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cost_center_id");
 
                     b.Property<Guid?>("CostObjectId")
                         .HasColumnType("TEXT")
@@ -8419,6 +8443,10 @@ namespace Hak.Data.Migrations
                     b.Property<Guid?>("ConstructionProjectId")
                         .HasColumnType("TEXT")
                         .HasColumnName("construction_project_id");
+
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cost_center_id");
 
                     b.Property<Guid?>("CostObjectId")
                         .HasColumnType("TEXT")
@@ -9215,6 +9243,10 @@ namespace Hak.Data.Migrations
                     b.Property<DateOnly?>("CompletedDate")
                         .HasColumnType("TEXT")
                         .HasColumnName("completed_date");
+
+                    b.Property<Guid?>("CostCenterId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cost_center_id");
 
                     b.Property<Guid>("CostObjectId")
                         .HasColumnType("TEXT")

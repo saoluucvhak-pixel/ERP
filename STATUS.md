@@ -4,6 +4,12 @@
 
 Chi tiết: `docs/audit/2026-12-27-advances-settlement-upgrade.md`, mục "Chị chốt 30/12/2026".
 
+## Gắn bộ phận cho lương, xuất kho, giá vốn (migration Phase78) — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh duyệt quy tắc 1 ngày 30/12/2026. Hồ sơ lương có bộ phận theo ngày hiệu lực; kho có bộ phận mặc định của phiếu xuất; lệnh sản xuất, phiếu sửa chữa, dòng phiếu kho chọn được bộ phận; giá vốn hàng bán chuyển sang bộ phận của dòng hóa đơn bán. Chỉ chứng từ mới.
+
+Chi tiết: `docs/audit/2026-12-30-cost-center-defaults.md`.
+
 ## Chi phí trực tiếp theo hợp đồng bán (migration Phase77) — 30/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — anh duyệt phương án A ngày 30/12/2026. Ô "Hợp đồng bán" trên dòng chứng từ chi phí và dòng hóa đơn mua dịch vụ (hàng qua kho không gắn); Lãi lỗ theo hợp đồng trừ chi phí trực tiếp trước khi chia chi phí chung. Chỉ chứng từ mới, không đổi định khoản.
@@ -21,6 +27,12 @@ Chi tiết: `docs/audit/2026-12-30-review-n2-n3.md`.
 `AWAITING_REAL_DATA_VALIDATION` — anh giao ngày 30/12/2026. Thanh lý hiện các việc dở (đơn mở, phiếu kho nháp, chưa nhận / giao, chưa lập hóa đơn, hóa đơn còn nợ, mốc chưa thanh toán); còn việc dở thì cần quyền duyệt chứng từ và lý do, ghi nhật ký. Không đóng đơn, không xóa công nợ, không migration, không quyền mới.
 
 Chi tiết: `docs/audit/2026-12-30-contract-close-41.md`.
+
+## Chi phí mua sau khi vật tư đã xuất ghi theo nơi nhận hàng — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh duyệt phương án B ngày 30/12/2026, thay quyết định 15/10/2026 cho phần đã xuất vào sản xuất, sửa chữa. Chênh giá hóa đơn mua, hóa đơn điều chỉnh, chiết khấu thương mại mua của phần đã xuất: lệnh còn chạy vào dở dang của lệnh, sửa chữa vào chi phí phiếu, hàng đã bán vào giá vốn; lệnh đã chốt thì giá vốn và chặn đảo chứng từ nguồn. Không migration, chỉ chứng từ mới.
+
+Chi tiết: `docs/audit/2026-12-30-issued-cost-destination.md`.
 
 ## Tỷ lệ thực hiện hợp đồng theo từng dòng (mục 40 khảo sát) — 30/12/2026
 

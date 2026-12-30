@@ -270,4 +270,25 @@ public partial class PayrollTests
         Assert.Equal([(M(6, 1), null), (M(1, 1), M(5, 31))], (await s.NativePayroll.CompensationsAsync(maker)).Where(c => c.EmployeeCode == "NV01").Select(c => (c.Values.EffectiveFrom, c.Values.EffectiveTo)));
         Assert.Equal(ErrorCodes.Forbidden, await CodeOf(() => s.NativePayroll.CompensationsAsync(h.Preparer)));
     }
+
+    /// <summary>Anh duyệt 30/12/2026: chi phí lương ghi theo bộ phận trên hồ sơ lương có hiệu lực; mỗi bộ phận một dòng chi phí, hai người cùng nhóm khác bộ phận không gộp.</summary>
+    [Fact]
+    public async Task NativeRun_SplitsWageCostByTheCostCenterOnEachCompensationProfile()
+    {
+        var (h, s, maker, _) = await NativeAsync(); using var _h = h; using var _s = s;
+        var centers = new Hak.Application.Management.CostCenterService(s.Db, s.Audit, h.Clock);
+        var office = (await centers.SaveAsync(h.Admin, null, new("VP", "Văn phòng"))).Id;
+        var plant = (await centers.SaveAsync(h.Admin, null, new("XUONG", "Phân xưởng"))).Id;
+        await s.NativePayroll.AddCompensationsAsync(maker, [new(h.Partner["NV01"], M(3, 1), null, 60_000_000, 60_000_000, 0, 0, null, false, true, true, PayrollExpenseGroup.Admin, CostCenterId: office),
+            new(h.Partner["NV02"], M(3, 1), null, 20_800_000, 10_000_000, 0, 700_000, "Ăn giữa ca trong mức", false, true, true, PayrollExpenseGroup.Production, CostCenterId: plant)]);
+        var id = await s.NativePayroll.SaveAsync(maker, null, Run(h, 0, new(h.Partner["NV01"], 26), new(h.Partner["NV02"], 26)));
+        var v = await s.NativePayroll.GetAsync(maker, id);
+        var voucher = await s.NativePayroll.ConfirmAsync(maker, id, v.Run.RowVersion);
+        var lines = await s.Db.VoucherLines.AsNoTracking().Where(l => l.VoucherId == voucher.Id && l.Side == Side.Debit && l.CostCenterId != null).ToListAsync();
+        Assert.Equal((v.Lines[0].Line.Gross + v.Lines[0].Line.EmployerSocialInsurance + v.Lines[0].Line.EmployerHealthInsurance + v.Lines[0].Line.EmployerUnemploymentInsurance + v.Lines[0].Line.EmployerUnionFee),
+            lines.Where(l => l.CostCenterId == office).Sum(l => l.Amount));
+        Assert.Equal(v.Lines[1].Line.Gross + v.Lines[1].Line.EmployerSocialInsurance + v.Lines[1].Line.EmployerHealthInsurance + v.Lines[1].Line.EmployerUnemploymentInsurance + v.Lines[1].Line.EmployerUnionFee,
+            lines.Where(l => l.CostCenterId == plant).Sum(l => l.Amount));
+        Assert.All(await s.Db.InternalPayrollLines.AsNoTracking().Where(l => l.RunId == id).ToListAsync(), l => Assert.NotNull(l.CostCenterId));
+    }
 }
