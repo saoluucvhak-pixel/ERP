@@ -79,6 +79,7 @@ public sealed class TwoFactorService(HakDbContext db, AuditService audit, IClock
     /// <summary>Quản trị gỡ mã của người mất điện thoại và mất mã dự phòng; phiên đang mở đóng, đang bắt buộc thì lần sau phải bật lại.</summary>
     public async Task ResetAsync(Guid adminId, Guid userId)
     {
+        SessionContext.MarkSystemAdmin();
         if (!await db.Users.AnyAsync(u => u.Id == adminId && u.IsActive && u.IsSystemAdmin)) throw new DomainException(ErrorCodes.Forbidden, "Chỉ quản trị hệ thống được đặt lại mã xác thực.");
         if (adminId == userId) throw new DomainException(ErrorCodes.ValidationFailed, "Mã của chính mình thì tắt ở phần Mã xác thực lần hai, có nhập mật khẩu và mã.");
         await ClearAsync(adminId, userId, "user.totp_reset", keep: null);
@@ -86,6 +87,7 @@ public sealed class TwoFactorService(HakDbContext db, AuditService audit, IClock
 
     public async Task RequireForAllAsync(Guid adminId, bool required)
     {
+        SessionContext.MarkSystemAdmin();
         var admin = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == adminId && u.IsActive && u.IsSystemAdmin) ?? throw new DomainException(ErrorCodes.Forbidden, "Chỉ quản trị hệ thống được đổi yêu cầu này.");
         if (required && admin.TotpEnabledAt is null) throw new DomainException(ErrorCodes.ValidationFailed, "Bật mã xác thực cho tài khoản của mình trước, để chắc chắn mình vẫn vào được.");
         await db.InTransactionAsync(async () =>

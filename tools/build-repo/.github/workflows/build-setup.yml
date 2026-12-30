@@ -18,7 +18,17 @@ permissions:
 jobs:
   setup:
     runs-on: windows-latest
+    timeout-minutes: 60
+    # Gia tri nhap tay khong chen thang vao lenh PowerShell: dua qua bien moi truong va kiem dinh dang truoc khi dung.
+    env:
+      VERSION: ${{ inputs.version }}
+      REF: ${{ inputs.ref }}
     steps:
+      - name: Kiem tra phien ban va nhanh nhap tay
+        shell: pwsh
+        run: |
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw "Phien ban phai co dang so.so.so, vi du 1.0.0" }
+          if ($env:REF -notmatch '^[A-Za-z0-9._/-]+$' -or $env:REF.Contains('..')) { throw "Nhanh hoac tag chi gom chu, so, dau cham, gach ngang, gach duoi, gach cheo" }
       - name: Lay ma nguon tu repo rieng tu
         uses: actions/checkout@v7
         with:
@@ -46,7 +56,8 @@ jobs:
         working-directory: src-erp
         run: |
           $iscc = if (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") { "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" } else { (Get-Command iscc).Source }
-          & $iscc "/DAppVersion=${{ inputs.version }}" tools/package/HAK.iss
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw "Phien ban khong hop le" }
+          & $iscc "/DAppVersion=$env:VERSION" tools/package/HAK.iss
           if ($LASTEXITCODE) { throw "iscc loi" }
           $h = (Get-FileHash artifacts/HAK-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$h  HAK-Setup.exe" | Set-Content artifacts/HAK-Setup.exe.sha256 -Encoding ascii
@@ -56,5 +67,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "v${{ inputs.version }}-build${{ github.run_number }}"
-          gh release create $tag src-erp/artifacts/HAK-Setup.exe src-erp/artifacts/HAK-Setup.exe.sha256 --repo ${{ github.repository }} --title "HAK Setup ${{ inputs.version }} (build ${{ github.run_number }})" --notes "Build tu repo rieng tu, nhanh/tag: ${{ inputs.ref }}. Chua ky so: Windows SmartScreen se canh bao nha phat hanh khong xac dinh."
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw "Phien ban khong hop le" }
+          $tag = "v$($env:VERSION)-build$($env:GITHUB_RUN_NUMBER)"
+          gh release create $tag src-erp/artifacts/HAK-Setup.exe src-erp/artifacts/HAK-Setup.exe.sha256 --repo $env:GITHUB_REPOSITORY --title "HAK Setup $($env:VERSION) (build $($env:GITHUB_RUN_NUMBER))" --notes "Build tu repo rieng tu, nhanh/tag: $($env:REF). Chua ky so: Windows SmartScreen se canh bao nha phat hanh khong xac dinh."

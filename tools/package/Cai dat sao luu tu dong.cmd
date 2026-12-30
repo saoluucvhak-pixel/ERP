@@ -8,14 +8,13 @@ rem Bien dat bang setx chi tai khoan Windows nay doc duoc, dich vu khong thay.
 sc query HakErp >nul 2>nul && (echo ERP dang cai dang dich vu Windows. Cai sao luu trong phan mem: Quan tri, Sao luu, Cai dat sao luu tu dong. Khong doi gi. & pause & exit /b 1)
 echo.
 echo === CAI DAT SAO LUU TU DONG HAK ===
-set "PASS="
-for /f "usebackq delims=" %%p in (`powershell -NoProfile -Command "$s=Read-Host \"Mat khau sao luu (>=12 ky tu)\" -AsSecureString; [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))"`) do set "PASS=%%p"
-if "%PASS:~11,1%"=="" (echo Mat khau phai tu 12 ky tu. Khong thay doi gi. & pause & exit /b 1)
+rem Mat khau doc va ghi trong MOT lenh PowerShell, khong qua bien cmd: mat khau co dau nhay kep, dau va, dau mu hay dau phan tram van giu nguyen.
+powershell -NoProfile -Command "$s=Read-Host 'Mat khau sao luu (>=12 ky tu)' -AsSecureString; $b=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($s); try { $p=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }; if ($p.Length -lt 12) { exit 1 }; [Environment]::SetEnvironmentVariable('HAK_BACKUP_PASSPHRASE', $p, 'User'); exit 0"
+if errorlevel 1 (echo Mat khau phai tu 12 ky tu. Khong thay doi gi. & pause & exit /b 1)
 set "BTIME=22:00"
 set /p BTIME=Gio sao luu hang ngay HH:mm [22:00]: 
 set "COPY="
 set /p COPY=Thu muc chep them ra ngoai may nay (vd D:\SaoLuuHAK hoac \\may-chu\sao-luu), de trong neu chua co: 
-setx HAK_BACKUP_PASSPHRASE "%PASS%" >nul
 setx Hak__AutoBackup__Enabled true >nul
 setx Hak__AutoBackup__Time "%BTIME%" >nul
 if defined COPY setx Hak__AutoBackup__CopyPath "%COPY%" >nul

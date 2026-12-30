@@ -452,6 +452,7 @@ public sealed partial class SetupService(HakDbContext db, AuditService audit, IC
 
     private async Task RequireSystemAdminAsync(Guid userId)
     {
+        SessionContext.MarkSystemAdmin();
         if (!await db.Users.AnyAsync(u => u.Id == userId && u.IsActive && u.IsSystemAdmin))
             throw new DomainException(ErrorCodes.Forbidden, "Chỉ quản trị hệ thống được thực hiện thao tác này.");
     }

@@ -1,7 +1,7 @@
 // Đề nghị mua vật tư, hàng hóa (29/12/2026): lập trên giao diện → gửi duyệt → người khác duyệt → lập đơn mua nháp từng phần bằng nút trên dòng đề nghị.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, chooseItem, ctx, goScreen, labelled, newPartner, open, pick, visible } from './lib.mjs'
+import { call, capture, chooseItem, ctx, goScreen, labelled, newPartner, open, pick, printed, visible } from './lib.mjs'
 
 const api = path => call('GET', path, null, ctx.preparerToken, ctx.company)
 const cell = (page, name) => page.locator(`[aria-label="${name}"]`).first()
@@ -22,6 +22,20 @@ test('Đề nghị mua hàng: lập, gửi duyệt, duyệt, lập đơn mua nh�
   await visible(page, 'text=(nháp)')
   const req = (await api('/cycles/procurement/requests')).find(r => r.reason === 'Bổ sung dăm thử')
   assert.equal(req.status, 'Draft')
+
+  // In phiếu đọc lại đề nghị từ máy chủ: sửa lý do sau khi danh sách đã tải, bản in vẫn ra lý do mới.
+  const full = await api(`/cycles/procurement/requests/${req.id}`)
+  await call('PUT', `/cycles/procurement/requests/${req.id}?rowVersion=${full.rowVersion}`, { requestDate: full.requestDate, neededDate: full.neededDate, reason: 'Bổ sung dăm thử, sửa sau',
+    department: full.department, costCenterId: full.costCenterId, lines: full.lines.map(l => ({ itemId: l.itemId, quantity: l.quantity, estimatedPrice: l.estimatedPrice, suggestedPartnerId: l.suggestedPartnerId, note: l.note })) }, ctx.preparerToken, ctx.company)
+  const reread = page.waitForRequest(r => r.method() === 'GET' && r.url().endsWith(`/api/cycles/procurement/requests/${req.id}`))
+  await capture(page)
+  const toggle = page.locator('tr', { hasText: req.number }).first().getByRole('button', { name: req.number, exact: true })
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()   // mở chi tiết dòng (danh sách vẫn giữ lý do cũ)
+  await page.getByRole('button', { name: 'In phiếu đề nghị' }).click()
+  await reread
+  assert.match((await printed(page, 'de-nghi-mua')).text, /Bổ sung dăm thử, sửa sau/)
+  page = await open('ketoan')   // danh sách cũ giữ phiên bản trước lần sửa: mở lại trước khi gửi duyệt
+  await goScreen(page, 'procurement', undefined, { section: 'requests' })
 
   await page.locator('tr', { hasText: req.number }).first().getByRole('button', { name: 'Gửi duyệt' }).click()
   await visible(page, `text=Đã gửi duyệt ${req.number}`)

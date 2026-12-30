@@ -380,7 +380,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     public async Task<IReadOnlyList<DocumentSuspect>> SuspectsAsync(SessionContext ctx, StockDocumentInput input, Guid? excludeId = null)
     {
         ctx.Require(Permissions.StockDocument);
-        if (input.Lines.Count == 0) return [];
+        if (input.Lines.Count == 0 || input.PostingDate == default) return [];   // chưa có ngày thì chưa có gì để so
         var (from, to) = (input.PostingDate.AddDays(-VoucherSuspects.Days), input.PostingDate.AddDays(VoucherSuspects.Days));
         var near = await db.StockDocuments.AsNoTracking().Include(d => d.Lines)
             .Where(d => d.CompanyId == ctx.CompanyId && d.Type == input.Type && d.WarehouseId == input.WarehouseId && d.ToWarehouseId == input.ToWarehouseId && d.PartnerId == input.PartnerId
