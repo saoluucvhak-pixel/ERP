@@ -6,7 +6,7 @@ import { localDay, shareOf } from './money.ts'
 import { STANDARD } from './printlayout.ts'
 import { advanceRequestForm, advanceSettleForm, assetCountForm, cashCountForm, contributionForm, departmentLine, depreciationForm, disposalForm, excelForm, expenseListForm, handoverForm, inspectionForm, materialForm, paymentRequestForm, payrollAllocationForm, purchaseRequestForm, payrollForm, receiptForm, repairForm, stockCountForm, stockForm, voucherForm, voucherHead, type AdvancePrint, type FormLine, type PayrollPrint, type PayrollTotalsPrint, type StockCountPrint } from './voucherform.ts'
 
-const data = (o: Partial<PrintData> = {}): PrintData => ({ type: 'voucher', id: 'v', factsFrozen: true, legacy: false, capturedAt: null, functionalCurrency: 'VND', functionalCurrencyName: 'Đồng', money: null, attachedCount: 2, stockLines: null, valuesHidden: false, layout: STANDARD, layoutName: '', logo: null, personal: false,
+const data = (o: Partial<PrintData> = {}): PrintData => ({ type: 'voucher', id: 'v', factsFrozen: true, legacy: false, capturedAt: null, functionalCurrency: 'VND', functionalCurrencyName: 'Đồng', functionalCurrencyDecimals: 0, money: null, attachedCount: 2, stockLines: null, valuesHidden: false, layout: STANDARD, layoutName: '', logo: null, personal: false,
   regime: 'TT99', debitAccounts: [], creditAccounts: [], facts: { company: { name: 'Công ty', taxCode: null, address: null }, partners: { p: { code: 'KH01', name: 'Khách A', taxCode: '01', address: 'Đà Nẵng' } }, payer: null, warehouses: { w: { code: 'K1', name: 'Kho gỗ' } },
     items: { i: { code: 'GO', name: 'Gỗ keo', unit: 'tấn' } }, accounts: { cash: { code: '1111', name: 'Tiền', cash: true }, ar: { code: '131', name: 'Phải thu', cash: false }, fee: { code: '642', name: 'Phí', cash: false } } }, ...o })
 const voucher = (o: Partial<Voucher>) => ({ id: 'v', number: 'PT01', voucherType: 'CR', status: 'Posted', voucherDate: '2026-03-05', postingDate: '2026-03-05', description: 'Thu nợ', totalDebit: '1000', totalCredit: '1000', rowVersion: 1, reversesVoucherId: null, partnerId: 'p',
@@ -179,4 +179,7 @@ test('phiếu đề nghị mua hàng (mẫu nội bộ): thành tiền dự ki�
   assert.deepEqual(titles(f), ['Người đề nghị', 'Trưởng bộ phận', 'Người duyệt'])
   assert.ok(text(f.lines).includes('Cần trước ngày: 20/03/2026'))
   assert.equal(purchaseRequestForm({ ...r, status: 'Submitted' }, data()).stamp, 'CHỜ DUYỆT')
+  // Đồng tiền hạch toán có số lẻ (ví dụ USD 2 số lẻ): thành tiền dự kiến làm tròn theo số lẻ đó, không cắt về số nguyên.
+  const usd = purchaseRequestForm({ ...r, lines: [{ ...line, quantity: '2.5', estimatedPrice: '10.01' }] }, data({ functionalCurrency: 'USD', functionalCurrencyName: 'Đô la Mỹ', functionalCurrencyDecimals: 2 }))
+  assert.equal(usd.tables[0].rows[0][6], '25.03'); assert.equal(usd.tables[0].totals![0][6], '25.03')
 })

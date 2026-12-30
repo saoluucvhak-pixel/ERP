@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { get, post, put } from './api'
 import { askText } from './ask'
 import { DoneMsg, ErrorBox, PartnerSelect } from './common'
+import { PURCHASE_REQUEST_STATUS_VI } from './labels'
 import { FormButtons } from './FormPrint'
 import { loadFormPrint } from './printdata'
 import { purchaseRequestForm } from './voucherform'
@@ -36,7 +37,7 @@ export interface RequestPrefill { itemId: string; quantity: string; price: strin
 interface FormLine { itemId: string; qty: string; price: string; partnerId: string; note: string }
 interface Form { id: string | null; rowVersion: number; requestDate: string; neededDate: string; department: string; costCenterId: string; reason: string; lines: FormLine[] }
 
-const STATUS_VI: Record<Status, string> = { Draft: 'Nháp', Submitted: 'Chờ duyệt', Approved: 'Đã duyệt', Closed: 'Đã đóng', Cancelled: 'Đã hủy' }
+const STATUS_VI: Record<Status, string> = PURCHASE_REQUEST_STATUS_VI
 const PROGRESS_VI = { None: 'chưa đặt', Partial: 'đặt một phần', Full: 'đã đặt đủ' } as const
 const ORDER_VI = { Draft: 'nháp', Confirmed: 'đã xác nhận', Closed: 'đã đóng', Cancelled: 'đã hủy' } as const
 const emptyLine = (): FormLine => ({ itemId: '', qty: '', price: '', partnerId: '', note: '' })

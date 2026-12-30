@@ -1,3 +1,6 @@
+/** Trạng thái đề nghị mua hàng (`PurchaseRequestStatus`), dùng ở màn Mua hàng → Thanh toán và tìm nhanh Ctrl+K. */
+export const PURCHASE_REQUEST_STATUS_VI = { Draft: 'Nháp', Submitted: 'Chờ duyệt', Approved: 'Đã duyệt', Closed: 'Đã đóng', Cancelled: 'Đã hủy' } as const
+
 export const STATUS_VI: Record<string, string> = {
   Draft: 'Nháp', Submitted: 'Chờ duyệt', Approved: 'Đã duyệt', Posted: 'Đã ghi sổ', Reversed: 'Đã đảo', Cancelled: 'Đã hủy',
 }
