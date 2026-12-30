@@ -7,6 +7,8 @@ public sealed class Warehouse
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
     public bool IsActive { get; set; } = true;
+    /// <summary>Bộ phận mặc định của phiếu xuất kho này (xuất dùng, xuất bán): dòng xuất để trống bộ phận thì lấy bộ phận này (anh duyệt 30/12/2026).</summary>
+    public Guid? CostCenterId { get; set; }
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
 }
@@ -138,6 +140,8 @@ public sealed class StockDocumentLine
     public int? SourceInvoiceLineNo { get; set; }
     /// <summary>Lô hoặc số sê-ri của dòng (JSON mảng <see cref="LotPick"/>), khi vật tư theo dõi lô, số sê-ri. Phiếu xuất, chuyển kho để trống thì lúc ghi sổ tự chọn theo hạn dùng gần nhất.</summary>
     public string? LotsJson { get; set; }
+    /// <summary>Bộ phận nhận chi phí của dòng xuất (giá vốn, chi phí dùng, dở dang). Trống thì theo lệnh sản xuất, phiếu sửa chữa hoặc kho.</summary>
+    public Guid? CostCenterId { get; set; }
 }
 
 /// <summary>Immutable quantity ledger row. Quantity is signed: + in, − out. Value lives in <see cref="StockValuation"/>.</summary>
@@ -159,6 +163,8 @@ public sealed class StockMovement
     public Guid? ReversesMovementId { get; set; }
     /// <summary>Dòng đảo phiếu xuất trả hàng về đúng các lớp FIFO đã lấy. Dòng đảo ghi trước bản Phase43 là false: hàng đã xếp cuối hàng đợi và các phiếu xuất sau đó đã tính giá theo thứ tự ấy.</summary>
     public bool RestoresLayers { get; set; }
+    /// <summary>Bộ phận đã ghi cho dòng xuất lúc ghi sổ (dòng phiếu, lệnh, phiếu sửa chữa hoặc kho); tính giá cuối tháng ghi giá vốn theo bộ phận này.</summary>
+    public Guid? CostCenterId { get; set; }
 }
 
 /// <summary>

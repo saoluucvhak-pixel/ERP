@@ -7,7 +7,7 @@ public sealed record DisposeAssetRequest(DateOnly Date, Guid ResidualAccountId, 
 public sealed record AssetDecisionRequest(bool Approve, string? Note);
 public sealed record AssetLinkRequest(Guid AssetId);
 public sealed record MaintenanceRequestInput(Guid AssetId, Hak.Domain.Assets.MaintenancePriority Priority, string Description);
-public sealed record RepairIssueRequest(Guid WarehouseId, Guid CounterAccountId, DateOnly Date);
+public sealed record RepairIssueRequest(Guid WarehouseId, Guid CounterAccountId, DateOnly Date, Guid? CostCenterId = null);
 public sealed record RepairTestRequest(decimal ActualLaborCost, string? Note);
 public sealed record RepairAcceptRequest(bool Passed, string? Note);
 public sealed record PreventiveScheduleRequest(Guid? Id, Guid AssetId, string TaskName, int FrequencyDays, DateOnly NextDueDate, bool IsActive = true);
@@ -93,7 +93,7 @@ public static class AssetEndpoints
         api.MapPost("/repairs/{id:guid}/submit", async (HttpContext http, Guid id, long rowVersion, AssetRepairService s) => Results.Ok(await s.SubmitAsync(await http.SessionAsync(), id, rowVersion)));
         api.MapPost("/repairs/{id:guid}/decide", async (HttpContext http, Guid id, long rowVersion, AssetDecisionRequest r, AssetRepairService s) => Results.Ok(await s.DecideAsync(await http.SessionAsync(), id, r.Approve, r.Note, rowVersion)));
         api.MapPost("/repairs/{id:guid}/start", async (HttpContext http, Guid id, AssetRepairService s) => Results.Ok(await s.StartAsync(await http.SessionAsync(), id)));
-        api.MapPost("/repairs/{id:guid}/issue", async (HttpContext http, Guid id, RepairIssueRequest r, AssetRepairService s) => Results.Ok(await s.IssueMaterialsAsync(await http.SessionAsync(), id, r.WarehouseId, r.CounterAccountId, r.Date)));
+        api.MapPost("/repairs/{id:guid}/issue", async (HttpContext http, Guid id, RepairIssueRequest r, AssetRepairService s) => Results.Ok(await s.IssueMaterialsAsync(await http.SessionAsync(), id, r.WarehouseId, r.CounterAccountId, r.Date, r.CostCenterId)));
         api.MapPost("/repairs/{id:guid}/test", async (HttpContext http, Guid id, RepairTestRequest r, AssetRepairService s) => Results.Ok(await s.RequestAcceptanceAsync(await http.SessionAsync(), id, r.ActualLaborCost, r.Note)));
         api.MapPost("/repairs/{id:guid}/accept", async (HttpContext http, Guid id, RepairAcceptRequest r, AssetRepairService s) => Results.Ok(await s.AcceptAsync(await http.SessionAsync(), id, r.Passed, r.Note)));
         api.MapPost("/repairs/{id:guid}/close", async (HttpContext http, Guid id, [Microsoft.AspNetCore.Mvc.FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] RepairCloseRequest? r, AssetRepairService s) =>

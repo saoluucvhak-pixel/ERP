@@ -45,6 +45,8 @@ public sealed class AssetRepair
     /// <summary>SCTS{năm}-{số}.</summary>
     public string Number { get; set; } = "";
     public Guid AssetId { get; set; }
+    /// <summary>Bộ phận nhận chi phí vật tư xuất cho phiếu sửa chữa; trống thì theo bộ phận của kho.</summary>
+    public Guid? CostCenterId { get; set; }
     public Guid? RequestId { get; set; }
     public Guid? ScheduleId { get; set; }
     public RepairType Type { get; set; }

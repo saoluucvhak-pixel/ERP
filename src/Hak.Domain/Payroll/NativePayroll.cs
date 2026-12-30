@@ -77,6 +77,8 @@ public sealed class EmployeeCompensation
     public PayrollExpenseGroup ExpenseGroup { get; set; }
     public Guid? CostObjectId { get; set; }
     public Guid? ConstructionProjectId { get; set; }
+    /// <summary>Bộ phận nhận chi phí lương của người này từ ngày hiệu lực (anh duyệt 30/12/2026).</summary>
+    public Guid? CostCenterId { get; set; }
     public DateTime CreatedAt { get; set; }
     public Guid CreatedBy { get; set; }
     public DateTime? VoidedAt { get; set; }
@@ -128,6 +130,7 @@ public sealed class InternalPayrollLine
     public PayrollExpenseGroup ExpenseGroup { get; set; }
     public Guid? CostObjectId { get; set; }
     public Guid? ConstructionProjectId { get; set; }
+    public Guid? CostCenterId { get; set; }
 
     public decimal ActualDays { get; set; }
     public decimal OvertimeWeekdayHours { get; set; }

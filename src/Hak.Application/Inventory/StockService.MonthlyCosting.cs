@@ -63,6 +63,8 @@ public sealed partial class StockService
             var glLines = sheets.ToDictionary(s => s.WarehouseId, _ => new List<VoucherLineInput>());
             var results = sheets.ToDictionary(s => s.WarehouseId, _ => new List<object>());
             var via = await MaterialViaAsync(db, ctx.CompanyId, period.EndDate, sheets.SelectMany(s => s.Moves).Where(m => m.MovementDate >= period.StartDate && m.Quantity < 0 && m.CounterAccountId is not null).Select(m => m.DocumentId).Distinct().ToList());
+            // Giá vốn hàng bán theo bộ phận của dòng hóa đơn bán đã ghi sổ (anh duyệt 30/12/2026); chưa có hóa đơn thì theo bộ phận đã ghi trên dòng xuất.
+            var centers = await SalesInvoiceCentersAsync(ctx.CompanyId, sheets.SelectMany(s => s.Moves).Where(m => m.MovementDate >= period.StartDate && m.Quantity < 0).ToList());
             void Value(CostingRun run, StockMovement m, decimal value)
                 => db.StockValuations.Add(new StockValuation { Id = Ids.New(), CompanyId = ctx.CompanyId, MovementId = m.Id, Value = value, CostingRunId = run.Id, CreatedAt = clock.UtcNow });
 
@@ -86,8 +88,9 @@ public sealed partial class StockService
                         else if (value > 0)
                         {
                             var direct = via.GetValueOrDefault(m.DocumentId);
-                            AddGl(glLines[w], direct ?? m.CounterAccountId!.Value, item.InventoryAccountId!.Value, m.PartnerId, value, $"Giá vốn xuất {item.Code}", debitPartner: true);
-                            if (direct is { } d) AddGl(glLines[w], m.CounterAccountId!.Value, d, null, value, $"Chuyển chi phí nguyên vật liệu trực tiếp {item.Code}");
+                            var center = centers.GetValueOrDefault(m.Id, m.CostCenterId);
+                            AddGl(glLines[w], direct ?? m.CounterAccountId!.Value, item.InventoryAccountId!.Value, m.PartnerId, value, $"Giá vốn xuất {item.Code}", debitPartner: true, debitCenter: center);
+                            if (direct is { } d) AddGl(glLines[w], m.CounterAccountId!.Value, d, null, value, $"Chuyển chi phí nguyên vật liệu trực tiếp {item.Code}", debitCenter: center, creditCenter: center);
                         }
                     }
                     foreach (var e in cell.Exchanged) { Value(runs[w], e.Out, -e.Value); Value(runs[w], e.In, e.Value); }

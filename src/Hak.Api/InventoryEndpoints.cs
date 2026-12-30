@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Api;
 
 public sealed record WarehouseRequest(string Code, string Name);
+public sealed record CostCenterRef(Guid? CostCenterId);
 public sealed record ReserveRequest(Guid? WarehouseId);
 public sealed record ItemCommercialRequest(decimal? SalePrice, decimal? DefaultVatRate, decimal? MinStock, decimal? ReorderQty);
 public sealed record ItemAltUnitRequest(string? AltUnit, decimal? AltFactor);
@@ -32,7 +33,7 @@ public static class InventoryEndpoints
     {
         d.Id, d.Number, type = d.Type.ToString(), d.WarehouseId, d.ToWarehouseId, d.DocumentDate, d.PostingDate, d.Description, d.PartnerId,
         status = d.Status.ToString(), d.VoucherId, d.ReversesDocumentId, d.InventoryCountId, d.CreatedBy, d.RowVersion,
-        lines = d.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, l.Amount, l.CounterAccountId, l.Description, l.OrderId, l.OrderLineNo, l.SourceInvoiceId, lots = StockService.LotsOf(l.LotsJson) }),
+        lines = d.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, l.Amount, l.CounterAccountId, l.Description, l.OrderId, l.OrderLineNo, l.SourceInvoiceId, l.CostCenterId, lots = StockService.LotsOf(l.LotsJson) }),
     };
 
     public static void MapInventoryEndpoints(this WebApplication app)
@@ -52,7 +53,7 @@ public static class InventoryEndpoints
             var policies = await db.CostingPolicies.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToListAsync();
             return Results.Ok(whs.Select(w => new
             {
-                w.Id, w.Code, w.Name, w.IsActive,
+                w.Id, w.Code, w.Name, w.IsActive, w.CostCenterId,
                 policies = policies.Where(p => p.WarehouseId == w.Id).OrderBy(p => p.EffectiveFrom).Select(p => new { method = p.Method.ToString(), p.EffectiveFrom, p.Note }),
             }));
         });
@@ -70,6 +71,7 @@ public static class InventoryEndpoints
                 .Select(i => new { i.Id, i.Code, i.Name, i.Unit, i.InventoryAccountId, i.IsService, i.IsPassThroughFee, i.LiabilityAccountId, i.RevenueAccountId, i.ExpenseAccountId, i.IsActive, i.TracksDryness, i.RequiresQc, i.IssueDrynessBasis, i.AltUnit, i.AltFactor, i.SalePrice, i.DefaultVatRate, i.MinStock, i.ReorderQty, i.TracksLot, i.TracksSerial, costingMethod = i.CostingMethod }).ToListAsync());
         });
         api.MapPut("/items/{id:guid}", async (HttpContext http, Guid id, CatalogBasicsRequest r, StockService s) => { await s.UpdateItemAsync(await http.SessionAsync(), id, r.Seen, r.Next); return Results.NoContent(); });
+        api.MapPut("/warehouses/{id:guid}/cost-center", async (HttpContext http, Guid id, CostCenterRef r, StockService s) => { await s.SetWarehouseCostCenterAsync(await http.SessionAsync(), id, r.CostCenterId); return Results.NoContent(); });
         api.MapPut("/warehouses/{id:guid}", async (HttpContext http, Guid id, CatalogBasicsRequest r, StockService s) => { await s.UpdateWarehouseAsync(await http.SessionAsync(), id, r.Seen, r.Next); return Results.NoContent(); });
         api.MapPut("/items/{id:guid}/commercial", async (HttpContext http, Guid id, ItemCommercialRequest r, StockService s) =>
         { await s.UpdateItemCommercialAsync(await http.SessionAsync(), id, r.SalePrice, r.DefaultVatRate, r.MinStock, r.ReorderQty); return Results.NoContent(); });

@@ -1,3 +1,9 @@
+## Gắn bộ phận cho lương, xuất kho, giá vốn (migration Phase78) — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh duyệt quy tắc 1 ngày 30/12/2026. Hồ sơ lương có bộ phận theo ngày hiệu lực; kho có bộ phận mặc định của phiếu xuất; lệnh sản xuất, phiếu sửa chữa, dòng phiếu kho chọn được bộ phận; giá vốn hàng bán chuyển sang bộ phận của dòng hóa đơn bán. Chỉ chứng từ mới.
+
+Chi tiết: `docs/audit/2026-12-30-cost-center-defaults.md`.
+
 ## Chi phí trực tiếp theo hợp đồng bán (migration Phase77) — 30/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — anh duyệt phương án A ngày 30/12/2026. Ô "Hợp đồng bán" trên dòng chứng từ chi phí và dòng hóa đơn mua dịch vụ (hàng qua kho không gắn); Lãi lỗ theo hợp đồng trừ chi phí trực tiếp trước khi chia chi phí chung. Chỉ chứng từ mới, không đổi định khoản.
