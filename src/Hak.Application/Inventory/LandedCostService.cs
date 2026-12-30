@@ -213,33 +213,19 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
             var doc = await LoadAsync(ctx, id);
             RowVersionCheck.Require(expectedRowVersion, doc.RowVersion, $"Bảng phân bổ {doc.Number}");
             RequireStatus(doc, LandedCostStatus.Posted, "Chỉ đảo được bảng phân bổ đã ghi sổ.");
-            var lockedWip = await LockedWipIssueAdjustmentsAsync(ctx.CompanyId, doc.Id, doc.PostingDate);
-            Guid? cogsForReprice = null;
-            if (lockedWip.Count > 0) (cogsForReprice, _) = await CogsAsync(ctx.CompanyId);
-            var shifts = await stock.ReverseValueAdjustmentsAsync(ctx, doc.Id, reversalDate, $"Đảo phân bổ chi phí mua {doc.Number}",
-                lockedWip.Count == 0 ? null : a => a.AccountId is { } acc && lockedWip.ContainsKey((a.IssueMovementId, acc)) ? cogsForReprice : a.AccountId);
+            // Phần đã vào dở dang của lệnh nay đã hoàn thành, đóng, hoặc của kỳ giá thành đã chốt: chặn đảo, muốn đảo thì mở lại lệnh (chị chọn 30/12/2026, cùng quy tắc PR 221).
+            await stock.RequireNoLockedWipAsync(ctx.CompanyId, doc.Id, $"Bảng phân bổ chi phí mua {doc.Number}");
+            var shifts = await stock.ReverseValueAdjustmentsAsync(ctx, doc.Id, reversalDate, $"Đảo phân bổ chi phí mua {doc.Number}");
             var lines = new List<VoucherLineInput>();
             if (shifts.Any(s => s.Amount != 0))
             {
                 var items = shifts.Select(s => s.ItemId).ToList();
                 var accounts = await db.Items.AsNoTracking().Where(i => items.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => i.InventoryAccountId!.Value);
-                var cogs = cogsForReprice ?? (await CogsAsync(ctx.CompanyId)).Id;
+                var (cogs, _) = await CogsAsync(ctx.CompanyId);
                 var text = $"Đảo {doc.Number}: phần hàng đã xuất chuyển từ tồn kho sang giá vốn";
                 foreach (var g in shifts.GroupBy(s => accounts[s.ItemId]))
                 {
                     var amount = g.Sum(x => x.Amount);
-                    if (amount == 0) continue;
-                    lines.Add(new(g.Key, amount > 0 ? Side.Debit : Side.Credit, Math.Abs(amount), Description: text));
-                    lines.Add(new(cogs, amount > 0 ? Side.Credit : Side.Debit, Math.Abs(amount), Description: text));
-                }
-            }
-            if (lockedWip.Count > 0)
-            {
-                var cogs = cogsForReprice!.Value;
-                var text = $"Đảo {doc.Number}: phần nguyên vật liệu đã chốt giá thành chuyển từ dở dang sang giá vốn";
-                foreach (var g in lockedWip.GroupBy(kv => kv.Key.WipAccountId))
-                {
-                    var amount = g.Sum(x => x.Value);
                     if (amount == 0) continue;
                     lines.Add(new(g.Key, amount > 0 ? Side.Debit : Side.Credit, Math.Abs(amount), Description: text));
                     lines.Add(new(cogs, amount > 0 ? Side.Credit : Side.Debit, Math.Abs(amount), Description: text));
@@ -253,36 +239,6 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
             await db.SaveChangesAsync();
             return doc;
         });
-    }
-
-    /// <summary>
-    /// Các khoản điều chỉnh của bảng phân bổ đã ghi vào TK dở dang khi lệnh còn chạy, nhưng đến lúc đảo bảng phân bổ thì lệnh đã hoàn thành (hoặc kỳ giá thành đã chốt):
-    /// bút toán đảo sẽ ghi Có dở dang, nên cần bù Nợ dở dang / Có giá vốn để TK dở dang không treo âm và giá thành lệnh đã chốt giữ nguyên.
-    /// </summary>
-    private async Task<Dictionary<(Guid IssueMovementId, Guid WipAccountId), decimal>> LockedWipIssueAdjustmentsAsync(Guid companyId, Guid sourceId, DateOnly postingDate)
-    {
-        var rows = await db.IssueCostAdjustments.AsNoTracking().Where(a => a.CompanyId == companyId && a.SourceId == sourceId && a.AccountId != null).ToListAsync();
-        if (rows.Count == 0) return [];
-        var wipAccounts = (await db.CostObjects.AsNoTracking().Where(o => o.CompanyId == companyId).Select(o => o.WipAccountId).ToListAsync()).ToHashSet();
-        var wipRows = rows.Where(r => wipAccounts.Contains(r.AccountId!.Value)).ToList();
-        if (wipRows.Count == 0) return [];
-        var docIds = wipRows.Select(r => r.IssueDocumentId).Distinct().ToList();
-        var doneDocs = (await (from i in db.ProductionOrderIssues.AsNoTracking() join o in db.ProductionOrders on i.OrderId equals o.Id
-                               where docIds.Contains(i.StockDocumentId) && (o.Status == ProductionOrderStatus.Completed || o.Status == ProductionOrderStatus.Closed)
-                               select i.StockDocumentId).ToListAsync()).ToHashSet();
-        var costedWips = (await (from r in db.ProductionCostRuns.AsNoTracking() join o in db.CostObjects on r.CostObjectId equals o.Id
-                                 where r.CompanyId == companyId && r.Status == ProductionRunStatus.Active && r.PeriodEnd >= postingDate
-                                 select o.WipAccountId).ToListAsync()).ToHashSet();
-        var result = new Dictionary<(Guid IssueMovementId, Guid WipAccountId), decimal>();
-        foreach (var g in wipRows.GroupBy(r => (r.IssueMovementId, WipAccountId: r.AccountId!.Value)))
-        {
-            var amount = g.Sum(x => x.Amount);
-            if (amount == 0) continue;
-            var first = g.First();
-            if (doneDocs.Contains(first.IssueDocumentId) || costedWips.Contains(g.Key.WipAccountId))
-                result[g.Key] = amount;
-        }
-        return result;
     }
 
     // ------------------------------------------------------------------ chặn đảo chứng từ liên quan

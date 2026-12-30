@@ -956,7 +956,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     }
 
     /// <summary>Đảo chứng từ nguồn: ghi dòng âm cho mọi phần đã chia cho hàng đã xuất của nguồn đó, ngày đảo.</summary>
-    private async Task ReverseIssueCostAdjustmentsAsync(SessionContext ctx, Guid sourceId, DateOnly date, string reason, Func<IssueCostAdjustment, Guid?>? reversalAccountOf)
+    private async Task ReverseIssueCostAdjustmentsAsync(SessionContext ctx, Guid sourceId, DateOnly date, string reason)
     {
         var rows = await db.IssueCostAdjustments.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.SourceId == sourceId).ToListAsync();
         var text = reason.Length > 500 ? reason[..500] : reason;
@@ -968,8 +968,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
             db.IssueCostAdjustments.Add(new IssueCostAdjustment
             {
                 Id = Ids.New(), CompanyId = ctx.CompanyId, SourceId = sourceId, AdjustmentDate = date, ReceiptMovementId = first.ReceiptMovementId, IssueMovementId = first.IssueMovementId,
-                IssueDocumentId = first.IssueDocumentId, IssueLineNo = first.IssueLineNo, ItemId = first.ItemId, Quantity = first.Quantity, Amount = -left,
-                AccountId = reversalAccountOf is not null ? reversalAccountOf(first) : first.AccountId,
+                IssueDocumentId = first.IssueDocumentId, IssueLineNo = first.IssueLineNo, ItemId = first.ItemId, Quantity = first.Quantity, Amount = -left, AccountId = first.AccountId,
                 Reason = text, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
             });
         }
@@ -1050,10 +1049,9 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     /// attributable to stock STILL on hand comes off the stock ledger; the part already carried out by issued goods stays in those
     /// issues and is returned as a <see cref="RepriceShift"/> so the caller moves it from inventory to COGS in the ledger.
     /// </summary>
-    internal async Task<IReadOnlyList<RepriceShift>> ReverseValueAdjustmentsAsync(SessionContext ctx, Guid sourceInvoiceId, DateOnly date, string reason,
-        Func<IssueCostAdjustment, Guid?>? reversalAccountOf = null)
+    internal async Task<IReadOnlyList<RepriceShift>> ReverseValueAdjustmentsAsync(SessionContext ctx, Guid sourceInvoiceId, DateOnly date, string reason)
     {
-        await ReverseIssueCostAdjustmentsAsync(ctx, sourceInvoiceId, date, reason, reversalAccountOf);
+        await ReverseIssueCostAdjustmentsAsync(ctx, sourceInvoiceId, date, reason);
         var originals = await db.StockValueAdjustments.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.SourceInvoiceId == sourceInvoiceId).ToListAsync();
         // Tổng theo từng phiếu nhập, không theo cả nguồn: hai phiếu +20 và −20 vẫn là hai điều chỉnh phải gỡ.
         var groups = originals.GroupBy(a => (a.WarehouseId, a.ItemId, a.TargetMovementId)).Where(g => g.Sum(a => a.Value) != 0).ToList();

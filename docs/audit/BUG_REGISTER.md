@@ -128,3 +128,11 @@ Nguồn: `BAO-CAO-LUONG-VA-HIEU-SUAT.md`, `PROMPT-NANG-CAP-ERP.md` của chị. 
 | L29-08 | Ctrl+K không tìm được đề nghị mua hàng theo bộ phận khi bộ phận chọn theo trung tâm chi phí | `QuickSearchEndpoints` đưa mã, tên trung tâm chi phí của `CostCenterId` vào chữ đem so | `SearchFieldEndpointTests` (ca có `costCenterId`) |
 | L29-09 | Tệp CSV chuyển tiền thêm dấu nháy đơn trước số tài khoản thụ hưởng | `transferCsv` (`web/src/transfercsv.ts`) bọc số tài khoản trong ngoặc kép như ô chữ, không thêm dấu nháy | `transfercsv.test.ts` |
 | L29-10 | In phiếu đề nghị mua hàng lấy dòng danh sách đã tải, không đọc lại máy chủ | Nút in gọi `GET /cycles/procurement/requests/{id}` rồi dựng phiếu từ kết quả | e2e `purchaserequest.e2e.mjs` (sửa lý do sau khi tải danh sách, bản in ra lý do mới) |
+
+## Hậu kiểm Đợt 1–4 (PR 214) — SỬA ngày 30/12/2026
+| Mã | Nội dung | Cách sửa | Test |
+|---|---|---|---|
+| HK-01 | Đảo bảng phân bổ chi phí mua sau khi lệnh sản xuất nhận phần đó đã hoàn thành, đóng, hoặc kỳ giá thành đã chốt: bút toán đảo ghi Có dở dang của lệnh đã chốt, 154 treo số âm | Chặn đảo, nêu số lệnh (`StockService.RequireNoLockedWipAsync`, cùng quy tắc chênh giá hóa đơn mua của PR 221). Chị chọn 30/12/2026: muốn đảo thì mở lại lệnh, không tự chuyển sang giá vốn | `ProductionCostTests.ReversingLandedCost_AfterOrderCompleted_IsBlocked_AndChangesNothing` |
+| HK-02 | Phiếu nhập phế liệu thu hồi năm TT99 bị chuyển qua 621 (hoặc lỗi thiếu ánh xạ khi có nhiều TK 621 chi tiết) | `StockService.MaterialViaAsync` chỉ đưa phiếu xuất, trả vật tư qua 621; phế liệu thu hồi ghi thẳng Có 154 | `ProductionCostTests.ScrapRecovery_UnderTt99_CreditsWipDirectly_WithoutNeeding621Role` |
+| HK-03 | Vốn hóa lãi vay XDCB tính từ trước ngày khởi công; xóa được công trình đang gắn khế ước vay; phân loại tay được dòng 241 do trích lãi tự ghi | `LoanService` lấy ngày muộn hơn giữa ngày khởi công và ngày bắt đầu vốn hóa; `ConstructionService` chặn xóa, chặn phân loại tay hai trường hợp đó | `LoanTests.Capitalization_RespectsProjectStartedOn_AndProtectsProjectDeletionAndLineClassification` |
+| HK-04 | Tìm lô theo mã nạp mọi lô của vật tư rồi so trong bộ nhớ | Khớp đúng mã ở CSDL trước, không có mới so không phân biệt hoa thường (không dùng `upper()` của SQLite vì chỉ đổi chữ ASCII) | `InventoryLotTests.LotCode_WithVietnameseLetters_MatchesRegardlessOfCase` |
