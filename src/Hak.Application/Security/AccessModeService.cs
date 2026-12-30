@@ -185,6 +185,7 @@ public sealed class AccessModeService(HakDbContext db, AuditService audit, ICloc
 
     private async Task RequireAdminAsync(Guid userId)
     {
+        SessionContext.MarkSystemAdmin();
         if (!await db.Users.AsNoTracking().AnyAsync(u => u.Id == userId && u.IsActive && u.IsSystemAdmin)) throw new DomainException(ErrorCodes.Forbidden, "Chỉ quản trị hệ thống được đổi cách mở ERP.");
     }
 

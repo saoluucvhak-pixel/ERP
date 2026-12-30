@@ -15,11 +15,12 @@ import { ListSums, ListTail } from './ListTail'
 import { useCounts, useServerList, type ListPage } from './serverlist'
 import { afterParams, sumsText } from './listpages.ts'
 import { groupSelects, useGroups } from './groupdata'
-import { addMoney, csvCell, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
+import { addMoney, formatDate, formatMoney, parseMoney, parseRate, today } from './money'
 import { CurrencySelect } from './CurrencySelect'
 import { QtyInput } from './QtyInput'
 import { groupMatches, matchTotals } from './bankmatch'
 import { MoneyInput } from './MoneyInput'
+import { transferCsv } from './transfercsv.ts'
 import type { PartnerBank } from './BankAccounts'
 import { useFresh, useResetOnChange } from './fresh'
 import { useUnsavedGuard } from './unsaved'
@@ -82,9 +83,7 @@ function PaymentOrders() {
   }
   const csv = () => run(async () => {
     const f = await transferFile()
-    const q = csvCell
-    const body = ['STT;Số UNC;Tên người thụ hưởng;Số tài khoản;Ngân hàng;Số tiền;Loại tiền;Nội dung'].concat(f.rows.map((p, i) => [i + 1, p.number, q(p.beneficiaryName), `'${p.beneficiaryAccountNo}`, q(p.beneficiaryBank), p.amount.replace('.', ','), f.currency ?? 'VND', q(p.description)].join(';')))
-    const url = URL.createObjectURL(new Blob(['\ufeff' + body.join('\r\n')], { type: 'text/csv;charset=utf-8' }))
+    const url = URL.createObjectURL(new Blob(['\ufeff' + transferCsv(f.rows, f.currency)], { type: 'text/csv;charset=utf-8' }))
     const a = document.createElement('a'); a.href = url; a.download = `Chuyen_tien_${today()}${f.copy ? '_BAN_SAO' : ''}.csv`; a.click(); URL.revokeObjectURL(url)
   })
   /** In từ dữ liệu vừa đọc lại; lệnh đã đổi so với lúc chọn thì không in. */

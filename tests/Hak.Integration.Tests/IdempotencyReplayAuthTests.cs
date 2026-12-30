@@ -244,4 +244,73 @@ public class IdempotencyReplayAuthTests
         Assert.Equal(1, await worker.RunOnceAsync());
         _ = setupId;
     }
+    /// <summary>
+    /// Lệnh quản trị hệ thống không theo công ty (không gửi X-Company-Id): gửi lại cùng Idempotency-Key phải nhận lại đúng phản hồi cũ, không ghi lần hai.
+    /// Trước bản sửa, lần phát lại đòi phiên theo công ty nên bị 403 dù thao tác đã ghi. Mất quyền quản trị hệ thống thì không phát lại.
+    /// </summary>
+    [Fact]
+    public async Task SystemAdminCommands_ReplayWithoutCompanyHeader_AndRecheckAdminRight()
+    {
+        var dbPath = Path.Combine(TestHost.Root, $"idem-admin-{Guid.NewGuid():N}.db");
+        Directory.CreateDirectory(TestHost.Root);
+        using var pg = TestHost.PostgresServer is null ? null : ScratchPostgresDatabase.Create();
+        await using var f = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseSetting("Hak:Environment", "Test");
+            b.UseSetting("Hak:LoginRateLimitPerMinute", "0");
+            if (pg is null) b.UseSetting("Hak:DatabasePath", dbPath);
+            else { b.UseSetting("Hak:Provider", "PostgreSQL"); b.UseSetting("ConnectionStrings:Hak", pg.ConnectionString); }
+        });
+        var anon = f.CreateClient();
+        var adminId = (string)(await Json(await anon.PostAsJsonAsync("/api/setup/bootstrap", new { userName = "admin", fullName = "Admin", password = Pw })))["id"]!;
+        var admin = As(f, await Login(anon, "admin"));
+        async Task<HttpResponseMessage> Keyed(string path, string key, object payload)
+        {
+            var msg = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(payload) };
+            msg.Headers.Add("Idempotency-Key", key);
+            return await admin.SendAsync(msg);
+        }
+        async Task<string> Twice(string path, string key, object payload, HttpStatusCode expected)
+        {
+            var first = await Keyed(path, key, payload);
+            var body = await first.Content.ReadAsStringAsync();
+            Assert.True(first.StatusCode == expected, $"{path}: {(int)first.StatusCode} {body}");
+            Assert.False(first.Headers.Contains("Idempotent-Replay"));
+            var again = await Keyed(path, key, payload);
+            Assert.True(again.StatusCode == expected, $"{path} (gửi lại): {(int)again.StatusCode} {await again.Content.ReadAsStringAsync()}");
+            Assert.True(again.Headers.Contains("Idempotent-Replay"), path);
+            Assert.Equal(body, await again.Content.ReadAsStringAsync());
+            return body;
+        }
+        int CompaniesCount(JsonNode list) => list.AsArray().Count;
+
+        var regimeBody = await Twice("/api/admin/regime-versions", "adm-regime-0001", new
+        {
+            regimeCode = "TEST-REGIME", regimeName = "Kiểm thử", versionCode = "TEST-1", effectiveFrom = "2020-01-01", effectiveTo = (string?)null,
+            sources = new[] { new { ruleGroup = "TEST", documentNo = "TEST-FIXTURE" } },
+        }, HttpStatusCode.OK);
+        var regime = (string)JsonNode.Parse(regimeBody)!["id"]!;
+        var company = (string)JsonNode.Parse(await Twice("/api/admin/companies", "adm-company-0001",
+            new { code = "IDA01", name = "Công ty Idem", functionalCurrency = "VND", regimeVersionId = regime }, HttpStatusCode.OK))!["id"]!;
+        Assert.Equal(1, CompaniesCount(await Json(await admin.GetAsync("/api/admin/companies"))));
+        await Twice($"/api/admin/companies/{company}/solo-owner", "adm-solo-0001", new { allowSelfApproval = true }, HttpStatusCode.NoContent);
+        await Twice("/api/admin/roles", "adm-role-0001", new { code = "IDEM_VIEW", name = "Chỉ xem", permissions = new[] { "voucher.view" } }, HttpStatusCode.NoContent);
+        await Twice("/api/currencies", "adm-currency-0001", new { code = "THB", name = "Baht Thái", decimalPlaces = 2 }, HttpStatusCode.OK);
+        var userId = await FirstLogin.CreateUserAsync(admin, anon, "viewer", "viewer", Pw);
+        await Twice("/api/admin/grants", "adm-grant-0001", new { userId, companyId = company, roleCode = "IDEM_VIEW" }, HttpStatusCode.NoContent);
+
+        // Cùng khóa khác nội dung vẫn 422; mất quyền quản trị hệ thống thì không phát lại phản hồi cũ.
+        Assert.Equal((HttpStatusCode)422, (await Keyed("/api/currencies", "adm-currency-0001", new { code = "LAK", name = "Kíp Lào", decimalPlaces = 0 })).StatusCode);
+        using (var scope = f.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Hak.Data.HakDbContext>();
+            var id = Guid.Parse(adminId);
+            Assert.Equal(1, await db.Currencies.CountAsync(c => c.Code == "THB"));
+            Assert.Equal(1, await db.Roles.CountAsync(r => r.Code == "IDEM_VIEW"));
+            await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(x => x.SetProperty(u => u.IsSystemAdmin, false));
+        }
+        var revoked = await Keyed("/api/currencies", "adm-currency-0001", new { code = "THB", name = "Baht Thái", decimalPlaces = 2 });
+        Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
+        Assert.False(revoked.Headers.Contains("Idempotent-Replay"));
+    }
 }

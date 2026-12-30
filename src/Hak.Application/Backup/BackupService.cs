@@ -369,6 +369,7 @@ public sealed class BackupService(HakDbContext db, AuditService audit, IClock cl
 
     public async Task RequireSystemAdminAsync(Guid userId)
     {
+        Hak.Application.Security.SessionContext.MarkSystemAdmin();
         if (!await db.Users.AnyAsync(u => u.Id == userId && u.IsActive && u.IsSystemAdmin))
             throw new DomainException(ErrorCodes.Forbidden, "Chỉ quản trị hệ thống được sao lưu / khôi phục (bản sao lưu chứa dữ liệu mọi công ty).");
     }

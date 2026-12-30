@@ -65,9 +65,10 @@ public sealed class DomainExceptionMiddleware(RequestDelegate next, ILogger<Doma
         }
         catch (Exception ex)
         {
-            if (await MissingFields.FindAsync(ctx) is { Count: > 0 } missing)
+            // Chỉ lỗi null (do thiếu trường) mới có thể là lỗi của người gọi; lỗi hệ thống khác dù nội dung có thiếu trường vẫn là 500 để không che lỗi thật.
+            if (MissingFields.CanExplain(ex) && await MissingFields.FindAsync(ctx) is { Count: > 0 } missing)
             {
-                log.LogWarning("Yêu cầu {Method} {Path} thiếu trường bắt buộc: {Fields}", ctx.Request.Method, ctx.Request.Path.Value, string.Join(", ", missing));
+                log.LogWarning(ex, "Yêu cầu {Method} {Path} thiếu trường bắt buộc: {Fields}", ctx.Request.Method, ctx.Request.Path.Value, string.Join(", ", missing));
                 ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
                 await ctx.Response.WriteAsJsonAsync(new { code = ErrorCodes.ValidationFailed, message = $"Nội dung gửi lên thiếu: {string.Join(", ", missing)}." });
                 return;

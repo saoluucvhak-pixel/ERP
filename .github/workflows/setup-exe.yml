@@ -11,6 +11,7 @@ permissions:
 jobs:
   setup:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -30,7 +31,7 @@ jobs:
         shell: pwsh
         run: |
           $iscc = if (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") { "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" } else { (Get-Command iscc).Source }
-          & $iscc "/DAppVersion=1.0.${{ github.run_number }}" tools/package/HAK.iss
+          & $iscc "/DAppVersion=1.0.$($env:GITHUB_RUN_NUMBER)" tools/package/HAK.iss
           if ($LASTEXITCODE) { throw "iscc loi" }
           Get-FileHash artifacts/HAK-Setup.exe -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@v7

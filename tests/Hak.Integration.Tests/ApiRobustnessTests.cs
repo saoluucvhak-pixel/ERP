@@ -154,6 +154,21 @@ public class ApiRobustnessTests
         Assert.Contains("description, lines", (string)JsonNode.Parse(await refused.Content.ReadAsStringAsync())!["message"]!);
     }
 
+    /// <summary>Chỉ lỗi null mới được đổi thành 400 "thiếu trường"; lỗi hệ thống khác vẫn là 500 dù nội dung gửi lên có thiếu trường.</summary>
+    [Fact]
+    public void OnlyNullErrors_AreExplainedAsMissingFields()
+    {
+        Assert.True(Hak.Api.MissingFields.CanExplain(new NullReferenceException()));
+        Assert.True(Hak.Api.MissingFields.CanExplain(new ArgumentNullException("x")));
+        Assert.False(Hak.Api.MissingFields.CanExplain(new InvalidOperationException("Sequence contains no elements")));
+        Assert.False(Hak.Api.MissingFields.CanExplain(new TimeoutException()));
+        Assert.False(Hak.Api.MissingFields.CanExplain(new ArgumentException("x")));
+        // Cơ sở dữ liệu từ chối cột bắt buộc để trống: do thiếu trường. Lỗi ràng buộc khác (trùng khóa) hay lỗi lưu không có nguyên nhân: lỗi hệ thống.
+        Assert.True(Hak.Api.MissingFields.CanExplain(new Microsoft.EntityFrameworkCore.DbUpdateException("x", new Microsoft.Data.Sqlite.SqliteException("SQLite Error 19: 'NOT NULL constraint failed: warehouses.code'.", 19))));
+        Assert.False(Hak.Api.MissingFields.CanExplain(new Microsoft.EntityFrameworkCore.DbUpdateException("x", new Microsoft.Data.Sqlite.SqliteException("SQLite Error 19: 'UNIQUE constraint failed: warehouses.code'.", 19))));
+        Assert.False(Hak.Api.MissingFields.CanExplain(new Microsoft.EntityFrameworkCore.DbUpdateException("x")));
+    }
+
     [Fact]
     public async Task ADateWithAMistypedYear_IsRefusedWithTheReason()
     {

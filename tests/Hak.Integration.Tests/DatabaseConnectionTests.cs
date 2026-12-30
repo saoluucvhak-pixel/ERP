@@ -79,6 +79,22 @@ public sealed class DatabaseConnectionTests : IDisposable
         Assert.True(code == HttpStatusCode.OK, body?.ToJsonString());
     }
 
+    /// <summary>Để trống mật khẩu chỉ giữ mật khẩu đang lưu khi cách mã hóa đường truyền không yếu hơn bản đang lưu (Prefer &lt; Require &lt; VerifyFull).</summary>
+    [Fact]
+    public void SavedPassword_IsNotReusedWhenTheSslModeGetsWeaker()
+    {
+        var key = new Hak.Application.Security.MasterKey(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray());
+        Hak.Api.DatabaseSettings At(string ssl) => new("PostgreSQL", Host: "db.lan", Port: 5432, Database: "hak", UserName: "hak_app", SslMode: ssl);
+        var saved = At("Require") with { ProtectedPassword = key.Protect(First) };
+        Assert.Equal(First, Hak.Api.DatabaseConnection.PasswordFor(At("Require"), null, saved, key));
+        Assert.Equal(First, Hak.Api.DatabaseConnection.PasswordFor(At("VerifyFull"), "", saved, key));
+        var weaker = Assert.Throws<Hak.Domain.Common.DomainException>(() => Hak.Api.DatabaseConnection.PasswordFor(At("Prefer"), null, saved, key));
+        Assert.Contains("nhập lại mật khẩu", weaker.Message);
+        Assert.Equal(Second, Hak.Api.DatabaseConnection.PasswordFor(At("Prefer"), Second, saved, key));   // nhập lại thì hạ được
+        var strict = saved with { SslMode = "VerifyFull" };
+        Assert.Throws<Hak.Domain.Common.DomainException>(() => Hak.Api.DatabaseConnection.PasswordFor(At("Require"), null, strict, key));
+    }
+
     [Fact]
     public async Task OnSqlite_OrDeclaredInConfiguration_OrByAnotherUser_NothingCanBeChanged()
     {

@@ -133,6 +133,14 @@ public class SearchFieldEndpointTests
         Assert.Equal([dnNo], Codes(await Quick(c, "keo"), "requests"));                         // vật tư trên dòng
         Assert.Equal([dnNo], Codes(await Quick(c, dnNo), "requests"));
         Assert.Empty(Codes(await Quick(c, "bach dan"), "requests"));
+        // Bộ phận chọn theo trung tâm chi phí (chữ bộ phận để trống): tìm được theo mã, tên trung tâm chi phí.
+        var center = await Id("/api/cost-centers", new { code = "TBD9", name = "Tổ bảo dưỡng" });
+        var dn2 = await Post("/api/cycles/procurement/requests", new { requestDate = "2026-03-13", neededDate = "2026-03-21", reason = "Thay quạt hút", costCenterId = center,
+            lines = new[] { new { itemId = keo, quantity = "1", estimatedPrice = "500000" } } });
+        var dn2No = (string)(await Json(await c.GetAsync($"/api/cycles/procurement/requests/{(string)dn2["id"]!}")))["number"]!;
+        Assert.Equal([dn2No], Codes(await Quick(c, "bao duong"), "requests"));
+        Assert.Equal([dn2No], Codes(await Quick(c, "TBD9"), "requests"));
+        Assert.Empty(Codes(await Quick(c, "phan xuong quat"), "requests"));
 
         // Thủ kho (chỉ quyền phiếu kho): thấy khách hàng, nhà cung cấp, vật tư; không thấy nhân viên, chứng từ, hóa đơn, tài khoản.
         Assert.True((await admin.PostAsJsonAsync("/api/admin/roles", new { code = "KHO", name = "Thủ kho", permissions = new[] { "stock.document" } })).IsSuccessStatusCode);

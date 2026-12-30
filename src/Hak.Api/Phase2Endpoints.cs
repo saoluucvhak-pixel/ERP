@@ -59,6 +59,7 @@ public static class Phase2Endpoints
         api.MapPost("/rules/cash-defaults", async (HttpContext http, PostingRuleService s) => Results.Ok(await s.EnableCashDefaultsAsync(await http.SessionAsync())));
         api.MapPost("/rules", async (HttpContext http, RuleRequest r, PostingRuleService s) =>
         {
+            if (r.Definition.ValueKind == JsonValueKind.Undefined) throw new DomainException(ErrorCodes.ValidationFailed, "Nội dung gửi lên thiếu: definition.");
             var rule = await s.CreateDraftAsync(await http.SessionAsync(), r.Code, r.DocumentType, r.BusinessEvent, r.Priority, r.EffectiveFrom, r.EffectiveTo,
                 r.Definition.GetRawText(), r.TestCases.ValueKind == JsonValueKind.Undefined ? "[]" : r.TestCases.GetRawText(), r.Description);
             return Results.Ok(new { rule.Id, rule.Version });

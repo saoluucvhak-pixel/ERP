@@ -12,6 +12,7 @@ jobs:
   gen:
     if: contains(github.event.head_commit.message, '[gen-migration:')
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -23,16 +24,23 @@ jobs:
           MSG: ${{ github.event.head_commit.message }}
         run: |
           NAME=$(printf '%s' "$MSG" | grep -o '\[gen-migration:[A-Za-z0-9_]*\]' | head -1 | sed 's/\[gen-migration://; s/\]//')
-          test -n "$NAME"
+          printf '%s' "$NAME" | grep -Eq '^[A-Za-z][A-Za-z0-9_]{0,99}$'
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
       # dotnet-ef 10.0.13 đã khai báo trong dotnet-tools.json ở thư mục gốc.
       - run: dotnet tool restore
       - run: dotnet restore
-      - run: dotnet ef migrations add "${{ steps.name.outputs.name }}" --project src/Hak.Data --output-dir Migrations
-      - run: dotnet ef migrations add "${{ steps.name.outputs.name }}" --project src/Hak.Data.Postgres --startup-project src/Hak.Data.Postgres --output-dir Migrations
-      - run: |
+      # Tên migration đi qua biến môi trường, không chèn thẳng vào lệnh.
+      - run: dotnet ef migrations add "$NAME" --project src/Hak.Data --output-dir Migrations
+        env:
+          NAME: ${{ steps.name.outputs.name }}
+      - run: dotnet ef migrations add "$NAME" --project src/Hak.Data.Postgres --startup-project src/Hak.Data.Postgres --output-dir Migrations
+        env:
+          NAME: ${{ steps.name.outputs.name }}
+      - env:
+          NAME: ${{ steps.name.outputs.name }}
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add src/Hak.Data/Migrations src/Hak.Data.Postgres/Migrations
-          git commit -m "Migration ${{ steps.name.outputs.name }} (sinh bằng dotnet-ef trên GitHub Actions)"
+          git commit -m "Migration $NAME (sinh bằng dotnet-ef trên GitHub Actions)"
           git push

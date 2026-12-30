@@ -236,6 +236,7 @@ public static class DatabaseEndpoints
 
     internal static async Task<Guid> RequireAdminAsync(HttpContext http, HakDbContext db)
     {
+        SessionContext.MarkSystemAdmin();
         var id = (await http.AuthAsync()).User.Id;
         if (!await db.Users.AnyAsync(u => u.Id == id && u.IsActive && u.IsSystemAdmin)) throw new DomainException(ErrorCodes.Forbidden, "Chỉ quản trị hệ thống được làm việc này.");
         return id;

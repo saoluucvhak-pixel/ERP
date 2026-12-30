@@ -75,6 +75,7 @@ public static class Endpoints
 
     private static async Task<Guid> AdminAsync(HttpContext http)
     {
+        SessionContext.MarkSystemAdmin();
         var (user, _) = await http.AuthAsync();
         if (!user.IsSystemAdmin) throw new DomainException(ErrorCodes.Forbidden, "Chỉ quản trị hệ thống.");
         return user.Id;

@@ -74,7 +74,7 @@ public sealed partial class AssetRepairService(HakDbContext db, StockService sto
         var wos = (await db.AssetRepairs.AsNoTracking().Where(w => w.RequestId != null && ids.Contains(w.RequestId.Value) && w.Status != RepairStatus.Cancelled).ToListAsync())
             .GroupBy(w => w.RequestId!.Value).ToDictionary(g => g.Key, g => g.First().Number);
         return rows.Select(r => new MaintenanceRequestView(r.Id, r.Number, r.AssetId, assets[r.AssetId].Code, assets[r.AssetId].Name, r.Priority, r.Description, r.ReportedAt, r.Status, r.Note, wos.GetValueOrDefault(r.Id),
-            WarrantyWarning(assets[r.AssetId], DateOnly.FromDateTime(r.ReportedAt)))).ToList();
+            WarrantyWarning(assets[r.AssetId], r.ReportedAt.BusinessDate()))).ToList();
     }
 
     public async Task<MaintenanceRequest> RejectRequestAsync(SessionContext ctx, Guid id, string reason)
@@ -220,7 +220,7 @@ public sealed partial class AssetRepairService(HakDbContext db, StockService sto
         if (r.ScheduleId is { } sid)
         {
             var s = await db.PreventiveSchedules.FirstAsync(x => x.Id == sid);
-            var done = DateOnly.FromDateTime(r.EndTime ?? clock.UtcNow);
+            var done = (r.EndTime ?? clock.UtcNow).BusinessDate();
             s.LastPerformedAt = done; s.NextDueDate = done.AddDays(s.FrequencyDays); s.RowVersion++;
         }
     });
@@ -331,7 +331,7 @@ public sealed partial class AssetRepairService(HakDbContext db, StockService sto
     public async Task<IReadOnlyList<MaintenanceKpiRow>> KpiAsync(SessionContext ctx, DateOnly from, DateOnly to)
     {
         ctx.Require(Permissions.ReportView);
-        var start = from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc); var end = to.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var start = from.StartUtc(); var end = to.AddDays(1).StartUtc();   // ngày theo giờ Việt Nam
         var done = await db.AssetRepairs.AsNoTracking().Include(r => r.Materials).Where(r => r.CompanyId == ctx.CompanyId && (r.Status == RepairStatus.Completed || r.Status == RepairStatus.Closed)
             && r.EndTime != null && r.EndTime >= start && r.EndTime < end).ToListAsync();
         var assets = await AssetsAsync(done.Select(r => r.AssetId));

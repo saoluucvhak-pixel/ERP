@@ -15,7 +15,7 @@ public sealed partial class ReconciliationCenterService
     /// </summary>
     private async Task AssetRepairsAsync(Scope s, Sheet sheet)
     {
-        var until = s.To.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);   // PostgreSQL chỉ nhận mốc UTC
+        var until = s.To.AddDays(1).StartUtc();   // hết ngày theo giờ Việt Nam, đổi sang UTC (PostgreSQL chỉ nhận mốc UTC)
         var repairs = await db.AssetRepairs.AsNoTracking().Include(r => r.Materials).Where(r => r.CompanyId == s.Company && r.Status == RepairStatus.Closed && r.ClosedAt < until).ToListAsync();
         if (repairs.Count == 0) { sheet.Notes.Add("Chưa có phiếu sửa chữa đã đóng."); return; }
         var costs = await AssetRepairCosts.LoadAsync(db, repairs);
@@ -29,7 +29,7 @@ public sealed partial class ReconciliationCenterService
         {
             var cost = costs[r.Id];
             var target = new ReconcileTarget("assetcycle", OpenType: "assetRepair", OpenId: r.Id);
-            var date = r.EndTime is { } done ? DateOnly.FromDateTime(done) : r.ReportedDate;
+            var date = r.EndTime is { } done ? done.BusinessDate() : r.ReportedDate;
             // Một phiếu xuất gồm nhiều vật tư chỉ nêu một dòng.
             foreach (var g in cost.Materials.Where(m => m.State != RepairCostState.Booked).GroupBy(m => (r.Materials.First(x => x.Id == m.MaterialId).StockDocumentId, m.State)))
             {
