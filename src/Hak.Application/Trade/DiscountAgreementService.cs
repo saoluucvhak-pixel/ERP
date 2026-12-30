@@ -298,7 +298,7 @@ public sealed partial class DiscountAgreementService(HakDbContext db, InvoiceSer
 
     private async Task<string?> SettlementWarningAsync(Guid companyId, InvoiceKind kind, IReadOnlyList<Guid> invoiceIds)
         => kind == InvoiceKind.Purchase && invoiceIds.Count > 0 && await PurchaseDestinationProblemAsync(db, invoices.Stock, companyId, invoiceIds) is not null
-            ? "Một phần hàng mua đã đưa vào sản xuất, sửa chữa hoặc thành tài sản (kể cả sau khi chuyển kho). Quyết toán vẫn lập được, nhưng chiết khấu của phần đó sẽ ghi vào giá vốn, không vào dở dang, thành phẩm hay nguyên giá. Kiểm tra trước khi ghi sổ." : null;
+            ? "Một phần hàng mua đã đưa vào sản xuất, sửa chữa hoặc thành tài sản (kể cả sau khi chuyển kho). Quyết toán vẫn lập được: chiết khấu của phần vào lệnh sản xuất còn chạy ghi giảm dở dang của lệnh, phần sửa chữa ghi giảm chi phí của phiếu; phần đã thành tài sản, lệnh đã hoàn thành hoặc kỳ giá thành đã chốt ghi vào tài khoản chiết khấu (giảm giá vốn), không vào thành phẩm hay nguyên giá. Kiểm tra trước khi ghi sổ." : null;
 
     /// <summary>
     /// Bảng kê các hóa đơn gốc được chiết khấu (dùng đính kèm hóa đơn điều chỉnh / chứng từ điều chỉnh giảm — Mẫu 01/BK-ĐCTT theo cách gọi trong Thông tư 91/2026 [CẦN XÁC MINH các cột của mẫu chính thức]).

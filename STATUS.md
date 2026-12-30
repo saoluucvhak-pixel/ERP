@@ -1,3 +1,9 @@
+## Chi phí mua sau khi vật tư đã xuất ghi theo nơi nhận hàng — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh duyệt phương án B ngày 30/12/2026, thay quyết định 15/10/2026 cho phần đã xuất vào sản xuất, sửa chữa. Chênh giá hóa đơn mua, hóa đơn điều chỉnh, chiết khấu thương mại mua của phần đã xuất: lệnh còn chạy vào dở dang của lệnh, sửa chữa vào chi phí phiếu, hàng đã bán vào giá vốn; lệnh đã chốt thì giá vốn và chặn đảo chứng từ nguồn. Không migration, chỉ chứng từ mới.
+
+Chi tiết: `docs/audit/2026-12-30-issued-cost-destination.md`.
+
 ## N2, N3 của đợt rà soát 27/12 — 30/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — anh duyệt N2 ngày 30/12/2026. Chọn nguyên giá tài sản không nhận chứng từ đảo (máy chủ cũng từ chối); năm danh sách chạm 5.000 dòng thì báo; danh sách chỉ nạp đơn, đối tượng, kho, vật tư cần dùng; thứ tự có khóa phụ. Không migration, không đổi hạch toán.
