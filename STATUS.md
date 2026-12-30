@@ -1,3 +1,9 @@
+## Khóa đổi, bỏ hợp đồng của đơn đã phát sinh (mục 38 khảo sát) — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh giao ngày 30/12/2026. Đơn đã có phiếu kho, lệnh xuất, nghiệm thu hoặc hóa đơn thì sửa nháp không đổi sang hợp đồng khác, không bỏ hợp đồng; đơn chưa phát sinh và đơn cũ chưa gắn hợp đồng vẫn sửa, gán được (gán vẫn kiểm cam kết). Không migration, không quyền mới, không đổi hạch toán.
+
+Chi tiết: `docs/audit/2026-12-30-contract-lock-38.md`.
+
 ## Đợt 4: theo dõi lô, số sê-ri, giá thực tế đích danh (migration Phase76) — 29/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — anh yêu cầu ngày 29/12/2026, chọn lô hết hạn chỉ cảnh báo. Vật tư bật theo dõi lô (mã, ngày sản xuất, hạn dùng) hoặc số sê-ri trước nghiệp vụ đầu tiên; nhập bắt buộc ghi lô, xuất tự chọn lô hạn gần nhất khi để trống, tồn lô không âm; số sê-ri duy nhất, có tình trạng và lịch sử; giá thực tế đích danh khai trên vật tư, đi qua chuyển kho và chi phí mua phân bổ; kiểm kê theo lô; báo cáo tồn lô, sắp hết hạn. Vật tư thường giữ nguyên cách tính giá.
