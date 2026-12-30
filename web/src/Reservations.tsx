@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { cappedNote } from './listpages'
 import { get, post } from './api'
 import { askText } from './ask'
 import { ErrorBox } from './common'
@@ -50,7 +51,7 @@ export function ReservationsPanel() {
       <div className="panel">
         <div className="toolbar"><strong>Hàng đang giữ cho đơn bán</strong>
           <label><input type="checkbox" checked={activeOnly} onChange={e => setActiveOnly(e.target.checked)} /> Chỉ phần đang giữ</label></div>
-        <SmartFilter label="Hàng đang giữ" {...lf.bar} placeholder="Tìm số đơn, kho, vật tư" selects={[{ key: 'warehouse', label: 'Kho', options: [...new Set(rows.map(r => r.warehouseCode))].sort().map(c => ({ value: c, label: c })) }]} />
+        <SmartFilter label="Hàng đang giữ" {...lf.bar} note={cappedNote(rows.length)} placeholder="Tìm số đơn, kho, vật tư" selects={[{ key: 'warehouse', label: 'Kho', options: [...new Set(rows.map(r => r.warehouseCode))].sort().map(c => ({ value: c, label: c })) }]} />
         <div className="scroll"><table className="grid">
           <thead><tr><th>Đơn</th><th>Dòng</th><th>Kho</th><th>Vật tư</th><th className="num">Giữ</th><th className="num">Đã xuất</th><th className="num">Còn giữ</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{lf.shown.map(r => (

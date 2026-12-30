@@ -1,4 +1,5 @@
 import { FormButtons } from './FormPrint'
+import { cappedNote } from './listpages'
 import { loadFormPrint } from './printdata'
 import { inspectionForm } from './voucherform'
 import { useCallback, useEffect, useState } from 'react'
@@ -133,7 +134,7 @@ export function ProcurementView() {
       <div className="panel" data-section="receipts">
         <strong>Nhận hàng và biên bản kiểm nghiệm</strong>
         <span className="muted"> · biên bản ghi số lượng thực nhận đạt của từng dòng phiếu nhập (không ghi Nhật ký); hóa đơn vượt số lượng đạt hoặc lệch đơn giá đơn đặt hàng thì bị chặn chấp nhận thanh toán</span>
-        <SmartFilter label="Phiếu nhập chờ kiểm nghiệm" dateLabel="ngày phiếu" allDates {...got.bar} placeholder="Tìm số phiếu, nhà cung cấp, người kiểm nghiệm" chips={[{ key: 'none', label: 'Chưa có biên bản', count: receipts.filter(r => !r.inspection).length }, { key: 'rejected', label: 'Có hàng không đạt', count: receipts.filter(r => r.inspection?.lines.some(l => l.rejectedQty !== '0')).length }]} />
+        <SmartFilter label="Phiếu nhập chờ kiểm nghiệm" dateLabel="ngày phiếu" allDates {...got.bar} note={cappedNote(receipts.length)} placeholder="Tìm số phiếu, nhà cung cấp, người kiểm nghiệm" chips={[{ key: 'none', label: 'Chưa có biên bản', count: receipts.filter(r => !r.inspection).length }, { key: 'rejected', label: 'Có hàng không đạt', count: receipts.filter(r => r.inspection?.lines.some(l => l.rejectedQty !== '0')).length }]} />
         <div className="scroll"><table className="grid">
           <thead><tr><th>Phiếu nhập</th><th>Ngày</th><th>Nhà cung cấp</th><th className="num">Số lượng nhận</th><th>Biên bản kiểm nghiệm</th><th /></tr></thead>
           <tbody>{got.shown.slice(0, allGot ? undefined : 30).map(r => (

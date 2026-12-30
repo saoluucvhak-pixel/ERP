@@ -234,7 +234,7 @@ public sealed class SalesDispatchService(HakDbContext db, StockService stock, In
         var q = db.SalesDispatchOrders.AsNoTracking().Include(x => x.Lines).Where(x => x.CompanyId == ctx.CompanyId);
         if (orderId is { } o) q = q.Where(x => x.OrderId == o);
         if (!includeCancelled) q = q.Where(x => x.Status != DispatchOrderStatus.Cancelled);
-        var list = await q.OrderByDescending(x => x.Number).Take(ListLimits.Rows).ToListAsync();
+        var list = await q.OrderByDescending(x => x.Number).ThenBy(x => x.Id).Take(ListLimits.Rows).ToListAsync();
         var ids = list.Select(x => x.Id).ToList();
         var dels = await db.SalesDeliveries.AsNoTracking().Include(x => x.Lines).Where(x => ids.Contains(x.DispatchOrderId)).OrderBy(x => x.Number).ToListAsync();
         var docIds = dels.Select(x => x.StockDocumentId).ToList();
@@ -242,10 +242,15 @@ public sealed class SalesDispatchService(HakDbContext db, StockService stock, In
         var invLines = await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
                               where l.StockDocumentId != null && docIds.Contains(l.StockDocumentId.Value) && i.Status != InvoiceStatus.Cancelled && i.Purpose == InvoicePurpose.Normal
                               select new { DocId = l.StockDocumentId!.Value, i.Id, i.Number, i.Status }).AsNoTracking().ToListAsync();
-        var orders = await db.TradeOrders.AsNoTracking().Where(x => list.Select(d => d.OrderId).Contains(x.Id)).ToDictionaryAsync(x => x.Id);
-        var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id);
-        var whs = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == ctx.CompanyId).ToDictionaryAsync(w => w.Id);
-        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
+        // N3: chỉ nạp đơn, đối tượng, kho, vật tư mà các lệnh trong danh sách dùng, không nạp cả bảng của công ty.
+        var orderIds = list.Select(d => d.OrderId).Distinct().ToList();
+        var orders = await db.TradeOrders.AsNoTracking().Where(x => orderIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id);
+        var partnerIds = list.Select(d => d.PartnerId).Concat(orders.Values.Select(o => o.PartnerId)).Distinct().ToList();
+        var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && partnerIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+        var whIds = list.Select(d => d.WarehouseId).Distinct().ToList();
+        var whs = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == ctx.CompanyId && whIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id);
+        var itemIds = list.SelectMany(d => d.Lines).Select(l => l.ItemId).Concat(dels.SelectMany(d => d.Lines).Select(l => l.ItemId)).Distinct().ToList();
+        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId && itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
 
         return list.Select(d =>
         {

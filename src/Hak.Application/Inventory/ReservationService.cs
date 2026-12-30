@@ -188,10 +188,14 @@ public sealed class ReservationService(HakDbContext db, AuditService audit, IClo
         var q = db.StockReservations.AsNoTracking().Where(r => r.CompanyId == ctx.CompanyId);
         if (orderId is not null) q = q.Where(r => r.OrderId == orderId);
         if (activeOnly) q = q.Where(r => r.Status == ReservationStatus.Active);
-        var rows = await q.OrderByDescending(r => r.CreatedAt).Take(ListLimits.Rows).ToListAsync();
-        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id, i => i.Code);
-        var whs = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == ctx.CompanyId).ToDictionaryAsync(w => w.Id, w => w.Code);
-        var orders = await db.TradeOrders.AsNoTracking().Where(o => o.CompanyId == ctx.CompanyId).Select(o => new { o.Id, o.Number }).ToDictionaryAsync(o => o.Id, o => o.Number);
+        var rows = await q.OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id).Take(ListLimits.Rows).ToListAsync();
+        // N3: chỉ nạp vật tư, kho, đơn mà các dòng giữ hàng trong danh sách dùng.
+        var itemIds = rows.Select(r => r.ItemId).Distinct().ToList();
+        var whIds = rows.Select(r => r.WarehouseId).Distinct().ToList();
+        var orderIds = rows.Select(r => r.OrderId).Distinct().ToList();
+        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId && itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => i.Code);
+        var whs = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == ctx.CompanyId && whIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.Code);
+        var orders = await db.TradeOrders.AsNoTracking().Where(o => o.CompanyId == ctx.CompanyId && orderIds.Contains(o.Id)).Select(o => new { o.Id, o.Number }).ToDictionaryAsync(o => o.Id, o => o.Number);
         return rows.Select(r => new ReservationView(r.Id, r.WarehouseId, whs.GetValueOrDefault(r.WarehouseId, ""), r.ItemId, items.GetValueOrDefault(r.ItemId, ""), r.OrderId,
             orders.GetValueOrDefault(r.OrderId, ""), r.OrderLineNo, r.Quantity, r.ConsumedQuantity, r.Remaining, r.Status.ToString(), r.CreatedAt, r.ClosedAt, r.CloseReason)).ToList();
     }

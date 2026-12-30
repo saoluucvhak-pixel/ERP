@@ -1,4 +1,5 @@
 import { choices } from './active'
+import { cappedNote } from './listpages'
 import { PRODUCT_NAME } from './brand'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { get, post } from './api'
@@ -202,7 +203,7 @@ export function RevenueView() {
 
       <div className="panel" data-section="delivery">
         <strong>Lệnh bán hàng và phiếu giao hàng</strong>
-        <SmartFilter label="Lệnh bán hàng" dateLabel="ngày lệnh" allDates {...doc.bar} placeholder="Tìm số lệnh, đơn hàng, khách hàng, mặt hàng, vận đơn" selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]} />
+        <SmartFilter label="Lệnh bán hàng" dateLabel="ngày lệnh" allDates {...doc.bar} note={cappedNote(dispatches.length)} placeholder="Tìm số lệnh, đơn hàng, khách hàng, mặt hàng, vận đơn" selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]} />
         {doc.empty && doc.shown.length === 0 && <p className="muted">{doc.empty}</p>}
         {doc.shown.map(d => (
           <div key={d.id} style={{ borderTop: '1px solid var(--line)', marginTop: 8, paddingTop: 6 }}>

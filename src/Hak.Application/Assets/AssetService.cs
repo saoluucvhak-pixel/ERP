@@ -241,7 +241,7 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
                            join e in db.JournalEntries on l.JournalEntryId equals e.Id
                            join v in db.Vouchers on e.VoucherId equals v.Id
                            where ids.Contains(l.Id) && l.CompanyId == ctx.CompanyId
-                           select new { l.Id, l.AccountId, l.Side, l.Amount, v.Status, v.Number, v.SourceSystem }).AsNoTracking().ToListAsync();
+                           select new { l.Id, l.AccountId, l.Side, l.Amount, v.Status, v.Number, v.SourceSystem, v.ReversesVoucherId }).AsNoTracking().ToListAsync();
         var used = await CapitalizedAsync(db, ids, asset.Id);
         var landed = await Hak.Application.Inventory.LandedCostService.AllocatedAsync(db, ids);   // phần đã phân bổ vào giá hàng không còn để làm nguyên giá
         foreach (var s in asset.CostSources)
@@ -250,6 +250,8 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
                     ?? throw new DomainException(ErrorCodes.NotFound, "Dòng bút toán nguồn nguyên giá không tồn tại.");
             if (l.Status != VoucherStatus.Posted)
                 throw new DomainException(ErrorCodes.AssetCostMismatch, $"Chứng từ {l.Number} không còn hiệu lực (đã đảo); không dùng làm nguồn nguyên giá.");
+            if (l.ReversesVoucherId is not null)
+                throw new DomainException(ErrorCodes.AssetCostMismatch, $"Chứng từ {l.Number} là chứng từ đảo của chứng từ khác; không dùng làm nguồn nguyên giá.");
             if (l.SourceSystem == AssetRevaluationService.Source)
                 throw new DomainException(ErrorCodes.AssetCostMismatch, $"Chứng từ {l.Number} là phần tăng nguyên giá do đánh giá lại thẻ khác; không dùng làm nguồn nguyên giá.");
             if (l.AccountId != asset.AssetAccountId || l.Side != Side.Debit)
@@ -678,8 +680,11 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
                            join e in db.JournalEntries on l.JournalEntryId equals e.Id
                            join v in db.Vouchers on e.VoucherId equals v.Id
                            join acc in db.Accounts on l.AccountId equals acc.Id
-                           where l.CompanyId == ctx.CompanyId && l.AccountId == assetAccountId && l.Side == Side.Debit && v.Status == VoucherStatus.Posted && v.SourceSystem != AssetRevaluationService.Source
-                           orderby l.PostingDate, e.VoucherNumber, l.LineNo
+                           // N2 (anh duyệt 30/12/2026): chứng từ đã bị đảo (trạng thái Đã đảo) và chính chứng từ đảo không làm nguồn nguyên giá, vì cặp đó triệt tiêu nhau.
+                           // Ví dụ đảo một phát sinh Có tài khoản tài sản sinh ra dòng Nợ trông như một khoản mua mới.
+                           where l.CompanyId == ctx.CompanyId && l.AccountId == assetAccountId && l.Side == Side.Debit && v.Status == VoucherStatus.Posted && v.ReversesVoucherId == null
+                                 && v.SourceSystem != AssetRevaluationService.Source
+                           orderby l.PostingDate, e.VoucherNumber, l.LineNo, l.Id
                            select new { l.Id, e.VoucherNumber, l.PostingDate, acc.Code, l.Description, l.Amount }).AsNoTracking().ToListAsync();
         var ids = lines.Select(l => l.Id).ToList();
         var used = await CapitalizedAsync(db, ids);
