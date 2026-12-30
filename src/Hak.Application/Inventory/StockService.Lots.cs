@@ -119,7 +119,10 @@ public sealed partial class StockService
     private async Task<StockLot?> FindLotAsync(Guid companyId, Guid itemId, string code)
     {
         var c = code.Trim().ToUpperInvariant();
+        var exact = code.Trim();
+        // Khớp đúng mã trước (dùng chỉ mục); không có thì so không phân biệt hoa thường ở máy chủ, vì upper() của SQLite chỉ đổi chữ ASCII ("lô" ≠ "LÔ").
         return db.StockLots.Local.FirstOrDefault(l => l.ItemId == itemId && l.Code.ToUpperInvariant() == c)
+               ?? await db.StockLots.FirstOrDefaultAsync(l => l.CompanyId == companyId && l.ItemId == itemId && l.Code == exact)
                ?? (await db.StockLots.Where(l => l.CompanyId == companyId && l.ItemId == itemId).ToListAsync()).FirstOrDefault(l => l.Code.ToUpperInvariant() == c);
     }
 

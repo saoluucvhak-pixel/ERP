@@ -1622,7 +1622,10 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     /// </summary>
     internal static async Task<Dictionary<Guid, Guid?>> MaterialViaAsync(HakDbContext db, Guid companyId, DateOnly date, IReadOnlyCollection<Guid> documents)
     {
-        var ids = await db.ProductionOrderIssues.AsNoTracking().Where(i => i.CompanyId == companyId && documents.Contains(i.StockDocumentId) && i.Kind != Domain.Production.ProductionDocumentKind.Output).Select(i => i.StockDocumentId).Distinct().ToListAsync();
+        var ids = await db.ProductionOrderIssues.AsNoTracking()
+            .Where(i => i.CompanyId == companyId && documents.Contains(i.StockDocumentId)
+                        && (i.Kind == Domain.Production.ProductionDocumentKind.MaterialIssue || i.Kind == Domain.Production.ProductionDocumentKind.MaterialReturn))
+            .Select(i => i.StockDocumentId).Distinct().ToListAsync();
         if (ids.Count == 0 || Regime.RegimeChangeService.PackOf((await Regime.RegimeResolver.AtAsync(db, companyId, date)).Code) != "TT99") return [];
         var account = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == DirectMaterialRole).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
         if (account is null)   // chưa ánh xạ: dùng 621 khi chỉ có một tài khoản ghi sổ được

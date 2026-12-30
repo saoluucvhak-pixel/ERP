@@ -133,4 +133,27 @@ public partial class ProductionCostTests
         await svc.RunAsync(h.Approver, fx.Object, fx.March, 0, "Hết dở dang");
         Assert.Equal((0m, 50_000_000m), (await BalanceAsync(s, h.Acc["WIP"]), await BalanceAsync(s, h.Acc["FG"])));
     }
+
+    /// <summary>Phế liệu thu hồi ở chế độ TT99 ghi thẳng Nợ tồn kho phế liệu / Có TK dở dang, không vòng qua TK 621 và không đòi ánh xạ PROD_MATERIAL_DIRECT.</summary>
+    [Fact]
+    public async Task ScrapRecovery_UnderTt99_CreditsWipDirectly_WithoutNeeding621Role()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var fx = await SetupAsync(s, h);
+        // Mở hai TK 621x và bỏ ánh xạ PROD_MATERIAL_DIRECT: phiếu xuất NVL sẽ đòi ánh xạ, nhưng sau khi xuất xong mà bỏ ánh xạ thì phiếu thu hồi phế liệu vẫn ghi thẳng Có 154.
+        await s.Setup.CreateAccountAsync(h.Admin, "621A", "Chi phí NVL trực tiếp A", null);
+        await s.Setup.CreateAccountAsync(h.Admin, "621B", "Chi phí NVL trực tiếp B", null);
+        var (svc, order, _) = await RunningOrderAsync(fx, s);
+        s.Db.AccountRoleMappings.RemoveRange(await s.Db.AccountRoleMappings.Where(m => m.CompanyId == h.CompanyId && m.RoleCode == Hak.Application.Inventory.StockService.DirectMaterialRole).ToListAsync());
+        await s.Db.SaveChangesAsync();
+
+        var sawdust = (await s.Stock.CreateItemAsync(h.Admin, "MUN99", "Mùn cưa", "tấn", "RAW")).Id;
+        var doc = await svc.CreateScrapRecoveryAsync(h.Preparer, order.Id, [new(sawdust, 2, 500_000)], D(3, 6));
+        var posted = await s.Stock.PostDocumentAsync(h.Approver, doc.Id);
+        var lines = await (from l in s.Db.JournalLines join e in s.Db.JournalEntries on l.JournalEntryId equals e.Id where e.VoucherId == posted.VoucherId select l).ToListAsync();
+        Assert.Equal(2, lines.Count);
+        Assert.Contains(lines, l => l.AccountId == h.Acc["WIP"] && l.Side == Hak.Domain.Vouchers.Side.Credit && l.Amount == 500_000m);
+        await LedgerInvariants.AssertAsync(s.Db);
+    }
 }

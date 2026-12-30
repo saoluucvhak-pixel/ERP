@@ -89,8 +89,8 @@ public sealed class ConstructionService(HakDbContext db, AuditService audit, ICl
             var p = await db.ConstructionProjects.FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Công trình không tồn tại.");
             TaxText.Version(p.RowVersion, rowVersion);
             if (await db.ConstructionCosts.AnyAsync(c => c.ProjectId == id)) throw new DomainException(ErrorCodes.ValidationFailed, "Công trình đã có chi phí được phân loại, không xóa được. Bỏ phân loại các dòng đó trước.");
-            if (await db.ConstructionHandovers.AnyAsync(h => h.ProjectId == id) || await db.PayrollSheetLines.AnyAsync(l => l.ConstructionProjectId == id) || await db.EmployeeCompensations.AnyAsync(c => c.ConstructionProjectId == id) || await db.InternalPayrollLines.AnyAsync(l => l.ConstructionProjectId == id))
-                throw new DomainException(ErrorCodes.ValidationFailed, "Công trình đã có biên bản bàn giao hoặc đang dùng ở phân hệ lương, không xóa được.");
+            if (await db.ConstructionHandovers.AnyAsync(h => h.ProjectId == id) || await db.PayrollSheetLines.AnyAsync(l => l.ConstructionProjectId == id) || await db.EmployeeCompensations.AnyAsync(c => c.ConstructionProjectId == id) || await db.InternalPayrollLines.AnyAsync(l => l.ConstructionProjectId == id) || await db.LoanContracts.AnyAsync(l => l.ConstructionProjectId == id))
+                throw new DomainException(ErrorCodes.ValidationFailed, "Công trình đã có biên bản bàn giao, khế ước vay vốn hóa hoặc đang dùng ở phân hệ lương, không xóa được.");
             db.ConstructionProjects.Remove(p);
             await audit.AppendAsync(ctx.CompanyId, ctx, "construction.delete", "construction_project", id.ToString(), new { p.Code, p.Name });
             await db.SaveChangesAsync();
@@ -144,6 +144,7 @@ public sealed class ConstructionService(HakDbContext db, AuditService audit, ICl
             var l = (await LinesAsync(ctx, DateOnly.MaxValue)).FirstOrDefault(x => x.Line.Id == journalLineId) ?? throw new DomainException(ErrorCodes.NotFound, "Không có dòng này trên tài khoản xây dựng cơ bản dở dang.");
             if (l.Follows) throw new DomainException(ErrorCodes.ValidationFailed, "Chứng từ đảo theo phân loại của chứng từ gốc; sửa ở chứng từ gốc.");
             if (await db.Vouchers.AnyAsync(v => v.Id == l.Line.VoucherId && v.SourceSystem == ConstructionHandoverService.Source)) throw new DomainException(ErrorCodes.ValidationFailed, "Dòng này do biên bản bàn giao ghi, phân loại theo biên bản. Lập sai thì hủy bàn giao rồi lập lại.");
+            if (await db.Vouchers.AnyAsync(v => v.Id == l.Line.VoucherId && v.SourceSystem == Loans.LoanService.LoanSource)) throw new DomainException(ErrorCodes.ValidationFailed, "Dòng này do trích lãi vay vốn hóa tự động ghi vào công trình; hủy lần trích lãi nếu cần sửa.");
             if (parts.Any(p => p.Amount <= 0 || !MoneyMath.HasAtMostDecimals(p.Amount, MoneyMath.StorageScale))) throw new DomainException(ErrorCodes.AmountNotPositive, "Số tiền từng phần phải lớn hơn 0.");
             if (parts.Any(p => !Enum.IsDefined(p.Kind))) throw new DomainException(ErrorCodes.ValidationFailed, "Nội dung chi phí không hợp lệ.");
             if (parts.Any(p => p.Kind == ConstructionCostKind.Handover) && l.Line.Side == Side.Debit) throw new DomainException(ErrorCodes.ValidationFailed, "Bàn giao, quyết toán chỉ dùng cho dòng ghi Có.");

@@ -1,3 +1,4 @@
+using Hak.Domain.Common;
 using Hak.Application.Accounting;
 using Hak.Application.Inventory;
 using Hak.Application.Production;
@@ -134,6 +135,44 @@ public partial class ProductionCostTests
 
         Assert.Equal(66_000_000m, await BalanceAsync(s, h.Acc["WIP"]));
         Assert.Equal(66_000_000m, (await svc.CostSheetAsync(h.Auditor, order.Id)).MaterialCost);
+        await LedgerInvariants.AssertAsync(s.Db);
+    }
+
+    /// <summary>
+    /// Cước 15 triệu phân bổ khi lệnh còn chạy (11 triệu vào dở dang, 4 triệu vào tồn), sau đó lệnh hoàn thành (154 về 0, giá thành chốt 77 triệu).
+    /// Đảo bảng phân bổ lúc này sẽ ghi Có dở dang của lệnh đã chốt, nên bị chặn và nêu số lệnh (chị chọn 30/12/2026, cùng quy tắc chênh giá hóa đơn mua của PR 221);
+    /// sổ cái, thẻ giá thành, bảng phân bổ giữ nguyên.
+    /// </summary>
+    [Fact]
+    public async Task ReversingLandedCost_AfterOrderCompleted_IsBlocked_AndChangesNothing()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var fx = await SetupAsync(s, h);
+        var svc = new ProductionOrderService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock);
+        await svc.SaveBomAsync(h.Preparer, fx.Chip, [new(fx.Log, 1, 10)], null);
+        var (receipt, freight) = await SupplierReceiptAndFreightAsync(s, h, fx, 15_000_000, D(3, 4));
+        var order = await svc.CreateAsync(h.Preparer, new ProductionOrderInput(fx.Chip, fx.Object, fx.Wh, 100, D(3, 2)));
+        await svc.ReleaseAsync(h.Approver, order.Id);
+        var issue = await svc.CreateIssueAsync(h.Preparer, order.Id, null, D(3, 3));
+        await s.Stock.PostDocumentAsync(h.Approver, issue.Id);
+
+        var landed = await LandAsync(s, h, D(3, 5), receipt, freight, 15_000_000);
+        var done = await svc.CompleteAsync(h.Approver, order.Id, 100, D(3, 10));
+        await s.Stock.PostDocumentAsync(h.Preparer, done.ReceiptDocumentId!.Value);
+        Assert.Equal(0m, await BalanceAsync(s, h.Acc["WIP"]));
+        var cogsBefore = await BalanceAsync(s, h.Acc["COGS"]);
+
+        var landedSvc = new LandedCostService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock);
+        var blocked = await Assert.ThrowsAsync<DomainException>(() => landedSvc.ReverseAsync(h.Approver, landed.Id, D(3, 12), "Đảo cước sau khi hoàn thành lệnh", landed.RowVersion));
+        Assert.Equal(ErrorCodes.InvalidStateTransition, blocked.Code);
+        Assert.Contains(order.Number, blocked.Message);
+
+        s.Db.ChangeTracker.Clear();
+        Assert.Equal(LandedCostStatus.Posted, (await s.Db.LandedCosts.AsNoTracking().SingleAsync(x => x.Id == landed.Id)).Status);
+        Assert.Equal(0m, await BalanceAsync(s, h.Acc["WIP"]));
+        Assert.Equal(cogsBefore, await BalanceAsync(s, h.Acc["COGS"]));
+        Assert.Equal(77_000_000m, (await svc.CostSheetAsync(h.Auditor, order.Id)).MaterialCost);
         await LedgerInvariants.AssertAsync(s.Db);
     }
 }

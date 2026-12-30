@@ -362,6 +362,7 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
                 if (loan is { ConstructionProjectId: { } pid, CapitalizationAccountId: not null, CapitalizationPercent: { } pct } && projects.TryGetValue(pid, out project))
                 {
                     var start = loan.CapitalizeFrom is { } cf && cf > from ? cf : from;
+                    if (project.StartedOn is { } ps && ps > start) start = ps;
                     var end = new[] { period.EndDate, loan.CapitalizeTo ?? period.EndDate, project.CompletedOn ?? period.EndDate }.Min();
                     if (start <= end)
                     {

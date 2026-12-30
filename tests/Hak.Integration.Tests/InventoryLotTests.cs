@@ -92,6 +92,19 @@ public class InventoryLotTests
         await LedgerInvariants.AssertAsync(s.Db);
     }
 
+    /// <summary>Mã lô có chữ tiếng Việt: xuất ghi "LÔ-Đ1" vẫn nhận ra lô "lô-đ1" đã nhập (upper() của SQLite không đổi chữ có dấu).</summary>
+    [Fact]
+    public async Task LotCode_WithVietnameseLetters_MatchesRegardlessOfCase()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var fx = await SetupAsync(h, s, CostingMethod.Fifo);
+        await PostAsync(h, s, StockDocumentType.Receipt, fx.Wh, D(3, 1), In(fx.Item, 10, 1_000_000, h.Acc["AP"], new LotPick("lô-đ1", 10)));
+        await PostAsync(h, s, StockDocumentType.Issue, fx.Wh, D(3, 2), Out(fx.Item, 4, h.Acc["COGS"], new LotPick("LÔ-Đ1", 4)));
+        Assert.Single(await s.Db.StockLots.ToListAsync());
+        Assert.Equal([("lô-đ1", 6m)], (await s.Stock.LotStockAsync(h.Auditor, D(3, 31), fx.Wh)).Select(r => (r.LotCode, r.Quantity)));
+    }
+
     [Fact]
     public async Task UntrackedItems_RejectLots_AndKeepTheWarehouseMethod()
     {

@@ -213,6 +213,8 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
             var doc = await LoadAsync(ctx, id);
             RowVersionCheck.Require(expectedRowVersion, doc.RowVersion, $"Bảng phân bổ {doc.Number}");
             RequireStatus(doc, LandedCostStatus.Posted, "Chỉ đảo được bảng phân bổ đã ghi sổ.");
+            // Phần đã vào dở dang của lệnh nay đã hoàn thành, đóng, hoặc của kỳ giá thành đã chốt: chặn đảo, muốn đảo thì mở lại lệnh (chị chọn 30/12/2026, cùng quy tắc PR 221).
+            await stock.RequireNoLockedWipAsync(ctx.CompanyId, doc.Id, $"Bảng phân bổ chi phí mua {doc.Number}");
             var shifts = await stock.ReverseValueAdjustmentsAsync(ctx, doc.Id, reversalDate, $"Đảo phân bổ chi phí mua {doc.Number}");
             var lines = new List<VoucherLineInput>();
             if (shifts.Any(s => s.Amount != 0))
