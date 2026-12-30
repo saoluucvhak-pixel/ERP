@@ -514,7 +514,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
         if (dependents.Count > 0)
             throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} còn hóa đơn điều chỉnh đã ghi sổ ({string.Join(", ", dependents)}). Đảo các hóa đơn điều chỉnh trước.");
         // Chốt của chị 24/10/2026: hóa đơn gắn phiếu xuất NVL hoặc phiếu nhập thành phẩm của lệnh sản xuất đã hoàn thành (Completed/Closed) thì CHẶN đảo —
-        // giá thành của lệnh đã chốt trên giá kho hiện tại, đảo (tính lại đơn giá kho) sẽ làm giá thành lệch. Muốn đảo phải mở lại lệnh sản xuất theo quy trình riêng.
+        // giá thành của lệnh đã chốt trên giá kho hiện tại, đảo (tính lại đơn giá kho) sẽ làm giá thành lệch. Không có chức năng mở lại lệnh: sửa bằng hóa đơn điều chỉnh, chứng từ điều chỉnh.
         var stockDocIds = await db.CommercialInvoiceLines.AsNoTracking().Where(l => l.InvoiceId == inv.Id && l.StockDocumentId != null).Select(l => l.StockDocumentId!.Value).Distinct().ToListAsync();
         if (inv is { Kind: InvoiceKind.Purchase, Purpose: InvoicePurpose.Normal }) await LandedCostService.CheckReceiptsAsync(db, stockDocIds, $"Hàng trên hóa đơn {inv.Number}");
         if (stockDocIds.Count > 0)
@@ -528,7 +528,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                 throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} gắn phiếu kho của lệnh sản xuất đã hoàn thành ({string.Join(", ", finished)}); không đảo được khi giá thành đã chốt.");
         }
         // Hóa đơn MUA: đảo tính lại đơn giá kho (phần đã xuất chuyển sang giá vốn). Nếu vật tư đó đã xuất cho lệnh sản xuất ĐÃ HOÀN THÀNH từ ngày nhập trở đi thì giá thành đã chốt
-        // sẽ lệch → chặn (quy tắc thận trọng: không truy vết theo lô vì kho tính giá bình quân / FIFO theo kho; có thể chặn dư — muốn đảo phải mở lại lệnh sản xuất).
+        // sẽ lệch → chặn (quy tắc thận trọng: không truy vết theo lô vì kho tính giá bình quân / FIFO theo kho; có thể chặn dư — không có chức năng mở lại lệnh, sửa bằng chứng từ điều chỉnh).
         if (inv.Kind == InvoiceKind.Purchase && stockDocIds.Count > 0)
         {
             var receipts = await db.StockDocuments.AsNoTracking().Where(d => stockDocIds.Contains(d.Id)).Select(d => new { d.PostingDate }).ToListAsync();

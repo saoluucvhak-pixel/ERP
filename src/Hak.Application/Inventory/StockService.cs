@@ -759,6 +759,8 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
                 throw new DomainException(ErrorCodes.InvalidStateTransition, $"Lệnh sản xuất của phiếu {doc.Number} còn phiếu trả nguyên vật liệu nháp ({string.Join(", ", returns)}). Ghi sổ hoặc hủy phiếu trả trước.");
             if (reversalDate < doc.PostingDate) throw new DomainException(ErrorCodes.ValidationFailed, "Ngày đảo không được trước ngày ghi sổ phiếu.");
             await RequireOpenPeriodAsync(ctx.CompanyId, reversalDate);
+            // Chi phí ghi sau khi xuất (cước phân bổ, chênh giá hóa đơn, chiết khấu mua) đã vào nơi nhận hàng của phiếu này: đảo phiếu thì khoản đó treo ở nơi nhận.
+            await RequireNoIssueAdjustmentsAsync(ctx.CompanyId, doc.Id, doc.Number);
 
             await LandedCostService.CheckReceiptsAsync(db, [doc.Id], $"Phiếu {doc.Number}");
             await Trade.ConsignmentService.GuardMovementsAsync(db, ctx.CompanyId, db.StockMovements.Where(m => m.CompanyId == ctx.CompanyId && m.DocumentId == doc.Id), $"Phiếu {doc.Number}");

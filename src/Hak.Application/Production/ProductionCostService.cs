@@ -195,6 +195,8 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
                 throw new DomainException(ErrorCodes.PeriodCosted, $"Bán thành phẩm của {own.Code} đã vào giá thành {string.Join(", ", after.Where(o => later.Contains(o.Id)).Select(o => o.Code))} kỳ {run.PeriodStart:MM/yyyy}: hủy lần tính của công đoạn sau trước, rồi mới hủy {own.Code}.");
             if (await db.ProductionCostRuns.AnyAsync(r => r.CostObjectId == run.CostObjectId && r.Status == ProductionRunStatus.Active && r.PeriodStart > run.PeriodStart))
                 throw new DomainException(ErrorCodes.PeriodCosted, "Kỳ sau đã tính giá thành; hủy từ kỳ gần nhất trở về trước.");
+            // Chênh lệch của bán thành phẩm đã vào dở dang công đoạn sau: lệnh nhận hàng nay đã hoàn thành thì đã ghi Có 154 cả phần đó, hủy sẽ ghi Có lần nữa (cùng quy tắc HK-01).
+            await stock.RequireNoLockedWipAsync(ctx.CompanyId, run.Id, $"Lần tính giá thành {own.Code} kỳ {run.PeriodStart:MM/yyyy}");
             if (run.VoucherId is { } vid) await engine.ReverseCoreAsync(ctx, vid, run.PeriodEnd, $"Hủy tính giá thành: {reason}", allowModuleOwned: true);
             // Phần chênh lệch đã đi theo hàng xuất sau lần tính nằm trong giá vốn: chuyển phần đó từ tồn kho sang giá vốn để hai sổ cùng về giá trước khi tính.
             var shift = (await stock.ReverseValueAdjustmentsAsync(ctx, run.Id, run.PeriodEnd, $"Hủy tính giá thành: {reason}")).Sum(x => x.Amount);
@@ -263,7 +265,7 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
     }
 
     /// <summary>
-    /// Phần chênh lệch giá thành của thành phẩm đã xuất đi theo nơi nhận: bán thành phẩm xuất vào dở dang của đối tượng tính giá thành khác mà công đoạn đó chưa tính giá thành kỳ của phiếu xuất
+    /// Phần chênh lệch giá thành của thành phẩm đã xuất đi theo nơi nhận: bán thành phẩm xuất vào dở dang của đối tượng tính giá thành khác mà công đoạn đó chưa tính giá thành kỳ của phiếu xuất hay kỳ của ngày ghi phần chênh lệch
     /// (và lệnh sản xuất nhận hàng chưa hoàn thành) thì vào dở dang đó, để công đoạn sau nhận giá thành thực tế; còn lại vào giá vốn như trước. Số của từng tài khoản khớp đúng dòng bút toán.
     /// </summary>
     internal static async Task<(Func<StockMovement, Guid?> AccountOf, Dictionary<Guid, decimal> Totals)> StepIssuedAsync(HakDbContext db, StockService stock, Guid companyId, Guid ownObjectId,
@@ -278,7 +280,7 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
         var done = (await (from i in db.ProductionOrderIssues.AsNoTracking() join o in db.ProductionOrders on i.OrderId equals o.Id
                            where docs.Contains(i.StockDocumentId) && (o.Status == ProductionOrderStatus.Completed || o.Status == ProductionOrderStatus.Closed) select i.StockDocumentId).ToListAsync()).ToHashSet();
         Guid? To(StockMovement m) => m.CounterAccountId is { } a && others.TryGetValue(a, out var next) && !done.Contains(m.DocumentId)
-                                     && !costed.Any(c => c.CostObjectId == next.Id && c.PeriodEnd >= m.MovementDate) ? a : cogs;
+                                     && !costed.Any(c => c.CostObjectId == next.Id && (c.PeriodEnd >= m.MovementDate || c.PeriodEnd >= date)) ? a : cogs;
         var groups = used.GroupBy(u => To(u.Movement)!.Value).Select(g => (Account: g.Key, Quantity: g.Sum(x => x.Quantity))).ToList();
         var scale = MoneyMath.HasAtMostDecimals(split.IssuedPart, dp) ? dp : MoneyMath.StorageScale;
         var parts = groups.Count <= 1 ? new[] { split.IssuedPart } : Spread(split.IssuedPart, groups.Select(g => g.Quantity).ToList(), scale);
