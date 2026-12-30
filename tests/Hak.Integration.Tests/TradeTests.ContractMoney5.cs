@@ -54,6 +54,13 @@ public partial class TradeTests
         Assert.Equal(0m, view.Milestones.Single(m => m.Id == ms[0].Id).PaidAmount);
         Assert.Contains(second.Payments!, p => p.VoucherReversed && !p.Verified);
 
+        // Đợt rà mã 29/12/2026: chứng từ có Có phải thu của khách nhưng không phải thu tiền (giảm trừ không qua tiền, chứng từ đảo một khoản ghi Nợ phải thu) thì từ chối.
+        var allowance = await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, D(3, 16), D(3, 16), "Giảm trừ công nợ", [new(fx.A("EXP"), Side.Debit, 3_000_000), new(fx.A("AR"), Side.Credit, 3_000_000, h.Partner["KH01"])]));
+        var billed = await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, D(3, 16), D(3, 16), "Ghi nợ khách", [new(fx.A("AR"), Side.Debit, 4_000_000, h.Partner["KH01"]), new(fx.A("REV"), Side.Credit, 4_000_000)]));
+        var undo = await s.Engine.ReverseAsync(h.Approver, billed.Id, D(3, 17), "Ghi nhầm");
+        foreach (var no in new[] { allowance.Number, undo.Number })
+            Assert.Equal(ErrorCodes.ValidationFailed, (await Assert.ThrowsAsync<DomainException>(() => contracts.RecordPaymentFromVoucherAsync(h.Preparer, id, ms[0].Id, no))).Code);
+
         // Số nhập tay vẫn được, nhưng là chưa xác minh.
         await contracts.RecordPaymentAsync(h.Preparer, id, ms[0].Id, 5_000_000, D(3, 21), "Khách báo đã chuyển");
         Assert.Contains((await contracts.GetAsync(h.Auditor, id)).Milestones.Single(m => m.Id == ms[0].Id).Payments!, p => !p.Verified && p.VoucherId is null);
@@ -99,5 +106,13 @@ public partial class TradeTests
         // Nhập trọng số (ví dụ giờ công) 1 : 2.
         var manual = await profit.RunAsync(h.Auditor, new ContractProfitInput(D(3, 1), D(3, 31), ["EXP"], OverheadBasis.Manual, new Dictionary<Guid, decimal> { [a] = 1, [b] = 2 }));
         Assert.Equal([5_000_000m, 10_000_000m], manual.Rows.Select(x => x.Overhead));
+
+        // Kết chuyển cuối tháng ghi Có EXP: chi phí chung của tháng vẫn là 15 triệu (không về 0), đảo kết chuyển cũng không làm đổi số.
+        var cls = await h.PostedAsync(s, new VoucherInput(VoucherTypes.Closing, D(3, 31), D(3, 31), "Kết chuyển chi phí", [new(fx.A("RESULT"), Side.Debit, 15_000_000), new(fx.A("EXP"), Side.Credit, 15_000_000)]));
+        var closed = await profit.RunAsync(h.Auditor, new ContractProfitInput(D(3, 1), D(3, 31), ["EXP"]));
+        Assert.Equal((15_000_000m, 15_000_000m), (closed.OverheadTotal, closed.OverheadAllocated));
+        Assert.Equal([12_000_000m, 3_000_000m], closed.Rows.Select(x => x.Overhead));
+        await s.Engine.ReverseAsync(h.Approver, cls.Id, D(3, 31), "Kết chuyển lại");
+        Assert.Equal(15_000_000m, (await profit.RunAsync(h.Auditor, new ContractProfitInput(D(3, 1), D(3, 31), ["EXP"]))).OverheadTotal);
     }
 }

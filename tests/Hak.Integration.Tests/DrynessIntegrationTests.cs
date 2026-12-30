@@ -212,6 +212,30 @@ public class DrynessIntegrationTests
         Assert.Equal(4.16m, (await fx.S.Dryness.SummaryAsync(fx.H.Auditor, D(3, 1), D(3, 31))).Single(x => x.WarehouseCode == "CANG").ClosingBdmt);
     }
 
+    /// <summary>Đợt rà mã 29/12/2026: đảo phiếu xuất, phiếu nhập dăm chưa đo trả lại đúng số BDMT đã tạm tính, độ khô bình quân của kho không bị kéo xuống.</summary>
+    [Fact]
+    public async Task ReversingUnmeasuredLines_GivesBackTheEstimatedBdmt_AndLeavesTheWaitingColumns()
+    {
+        using var fx = await SetupAsync();
+        await fx.S.Dryness.SetDailyRateAsync(fx.H.Preparer, fx.Dam, D(3, 1), 52m, "Độ khô công bố ngày 1/3");
+        var r1 = await fx.Receive(D(3, 1), 100, 150_000_000);
+        await fx.Measure(r1, 45m, EvidenceType.InternalReport, "PĐ-1");                 // 45 BDMT
+        var r2 = await fx.Receive(D(3, 2), 10, 15_000_000);                             // chưa đo: tạm tính 10 × 52% = 5,2
+        var ship = await fx.Ship(D(3, 3), 10);                                          // chưa có chứng thư: tạm trừ 50,2 × 10 / 110 = 4,5636
+        await fx.S.Stock.ReverseDocumentAsync(fx.H.Approver, ship.Id, D(3, 4), "Xuất nhầm");
+        var row = Assert.Single(await fx.S.Dryness.SummaryAsync(fx.H.Auditor, D(3, 1), D(3, 31)));
+        Assert.Equal((110m, 50.2m, 45.64m), (row.ClosingMt, row.EstimatedClosingBdmt, row.ClosingDrynessPercent));
+        Assert.Equal((10m, 0m), (row.UnmeasuredInMt, row.UnmeasuredOutMt));          // phiếu xuất đã đảo không còn ở cột chưa đo
+        // Phiếu nhập chỉ đảo được khi chưa có nghiệp vụ kho sau nó: nhập thêm một phiếu chưa đo rồi đảo chính phiếu đó.
+        var r3 = await fx.Receive(D(3, 5), 20, 30_000_000);                             // tạm tính 20 × 52% = 10,4
+        row = Assert.Single(await fx.S.Dryness.SummaryAsync(fx.H.Auditor, D(3, 1), D(3, 31)));
+        Assert.Equal((130m, 60.6m), (row.ClosingMt, row.EstimatedClosingBdmt));
+        await fx.S.Stock.ReverseDocumentAsync(fx.H.Approver, r3.Id, D(3, 6), "Nhập nhầm");
+        row = Assert.Single(await fx.S.Dryness.SummaryAsync(fx.H.Auditor, D(3, 1), D(3, 31)));
+        Assert.Equal((110m, 50.2m, 45.64m), (row.ClosingMt, row.EstimatedClosingBdmt, row.ClosingDrynessPercent));
+        Assert.Equal((10m, 0m), (row.UnmeasuredInMt, row.UnmeasuredOutMt));
+    }
+
     [Fact]
     public async Task MethodRequired_Approved_AndItemMustTrackDryness()
     {

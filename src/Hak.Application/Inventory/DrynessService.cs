@@ -224,6 +224,9 @@ public sealed class DrynessService(HakDbContext db, AuditService audit, IClock c
         var dailyForIssue = tracked.Values.Where(i => i.IssueDrynessBasis == IssueDrynessBasis.DailyRate).Select(i => i.Id).ToHashSet();
         var estimate = EstimateAtTime(all, bdmt, rates, dailyForIssue);
         var moves = warehouseId is null ? all : all.Where(m => m.WarehouseId == warehouseId).ToList();
+        // Dòng đảo và dòng đã bị đảo không còn chờ đo: không vào cột nhập, xuất chưa đo.
+        var reversed = all.Where(m => m.ReversesMovementId != null).Select(m => m.ReversesMovementId!.Value).ToHashSet();
+        bool Waiting(StockMovement m) => !bdmt.ContainsKey(m.Id) && m.ReversesMovementId == null && !reversed.Contains(m.Id);
         var whs = await db.Warehouses.AsNoTracking().Where(w => w.CompanyId == companyId).ToDictionaryAsync(w => w.Id);
 
         return moves.GroupBy(m => (m.WarehouseId, m.ItemId)).Select(g =>
@@ -241,8 +244,8 @@ public sealed class DrynessService(HakDbContext db, AuditService audit, IClock c
             var closingMt = om + im - xm; var closingEst = ob + ib - xb + estBefore + estIn - estOut;
             return new DrynessSummaryRow(g.Key.WarehouseId, whs[g.Key.WarehouseId].Code, g.Key.ItemId, tracked[g.Key.ItemId].Code,
                 om, ob, im, ib, xm, xb, closingMt, ob + ib - xb,
-                g.Where(m => m.Quantity > 0 && !bdmt.ContainsKey(m.Id)).Sum(m => m.Quantity),
-                -g.Where(m => m.Quantity < 0 && !bdmt.ContainsKey(m.Id)).Sum(m => m.Quantity),
+                g.Where(m => m.Quantity > 0 && Waiting(m)).Sum(m => m.Quantity),
+                -g.Where(m => m.Quantity < 0 && Waiting(m)).Sum(m => m.Quantity),
                 estIn, estOut, closingEst, closingMt > 0 ? MoneyMath.Round(closingEst / closingMt * 100, 2) : null);
         }).OrderBy(r => r.WarehouseCode, StringComparer.Ordinal).ThenBy(r => r.ItemCode, StringComparer.Ordinal).ToList();
     }
@@ -263,6 +266,10 @@ public sealed class DrynessService(HakDbContext db, AuditService audit, IClock c
             var (mt, bd) = balance.GetValueOrDefault(key);
             decimal? signed = null;                                   // BDMT có dấu của dòng này
             if (measured.TryGetValue(m.Id, out var meas)) signed = meas;
+            else if (m.ReversesMovementId is { } original)
+            {   // dòng đảo (mang số phiếu đảo nên không khớp `carried`): trả lại đúng số tạm tính của dòng gốc với dấu ngược, gốc không tạm tính thì đảo cũng không
+                if (estimate.TryGetValue(original, out var e)) { signed = -e; estimate[m.Id] = signed.Value; }
+            }
             else if (m.Quantity < 0 && dailyForIssue.Contains(m.ItemId) && RateOn(rates, m.ItemId, m.MovementDate) is { } dr)
             {   // vật tư chọn tính xuất theo độ khô công bố trong ngày xuất (như tỷ giá)
                 var amount = Math.Round(-m.Quantity * dr / 100m, MoneyMath.StorageScale, MidpointRounding.AwayFromZero);
@@ -366,7 +373,7 @@ public sealed class DrynessService(HakDbContext db, AuditService audit, IClock c
                            join i in db.CommercialInvoices on l.SourceInvoiceId equals i.Id
                            join o in db.CommercialInvoiceLines on new { InvoiceId = i.Id, LineNo = l.SourceInvoiceLineNo!.Value } equals new { o.InvoiceId, o.LineNo }
                            where l.CompanyId == companyId && documentIds.Contains(l.DocumentId) && d.Type == StockDocumentType.Issue && i.Kind == InvoiceKind.Purchase
-                           select new { l.DocumentId, l.LineNo, l.Quantity, o.Basis, o.BasisQuantity, o.StockQuantity, ReceiptId = o.StockDocumentId, ReceiptLineNo = o.StockLineNo })
+                           select new { l.DocumentId, l.LineNo, l.Quantity, OriginalId = i.Id, OriginalLineNo = o.LineNo, o.Basis, o.BasisQuantity, o.StockQuantity, ReceiptId = o.StockDocumentId, ReceiptLineNo = o.StockLineNo })
             .AsNoTracking().ToListAsync();
         // Phiếu xuất lập tay ở màn Kho rồi mới gắn vào hóa đơn trả hàng thì không có liên kết dòng gốc: lấy đúng BDMT của dòng hóa đơn trả.
         foreach (var x in await (from l in db.CommercialInvoiceLines
@@ -376,6 +383,15 @@ public sealed class DrynessService(HakDbContext db, AuditService audit, IClock c
                                  select new { DocumentId = l.StockDocumentId!.Value, LineNo = l.StockLineNo!.Value, l.BasisQuantity }).AsNoTracking().ToListAsync())
             result[(x.DocumentId, x.LineNo)] = x.BasisQuantity;
         if (lines.Count == 0) return result;
+        // Phiếu chưa gắn hóa đơn trả hàng: BDMT theo lũy kế sau các lần trả đã lập hóa đơn của cùng dòng gốc (DrynessCalculator.ProRataPart),
+        // đúng số hóa đơn trả hàng tiếp theo sẽ ghi (InvoiceService.ReturnedBeforeAsync); phiếu đã gắn hóa đơn giữ số của hóa đơn.
+        var originals = lines.Where(l => l.Basis == PricingBasis.Bdmt).Select(l => l.OriginalId).Distinct().ToList();
+        var returned = (await (from l in db.CommercialInvoiceLines
+                               join i in db.CommercialInvoices on l.InvoiceId equals i.Id
+                               where l.CompanyId == companyId && i.AdjustsInvoiceId != null && originals.Contains(i.AdjustsInvoiceId.Value) && i.Purpose == InvoicePurpose.Return
+                                     && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted) && l.AdjustsLineNo != null
+                               select new { OriginalId = i.AdjustsInvoiceId!.Value, LineNo = l.AdjustsLineNo!.Value, l.StockQuantity, l.BasisQuantity }).AsNoTracking().ToListAsync())
+            .GroupBy(x => (x.OriginalId, x.LineNo)).ToDictionary(g => g.Key, g => (Mt: g.Sum(x => x.StockQuantity ?? 0), Bdmt: g.Sum(x => x.BasisQuantity)));
         var receiptIds = lines.Where(l => l.Basis != PricingBasis.Bdmt && l.ReceiptId != null).Select(l => l.ReceiptId!.Value).Distinct().ToList();
         var receipts = (await (from m in db.StockMeasurements
                                join r in db.StockDocumentLines on new { m.DocumentId, m.LineNo } equals new { r.DocumentId, r.LineNo }
@@ -386,7 +402,11 @@ public sealed class DrynessService(HakDbContext db, AuditService audit, IClock c
         {
             if (l.Basis == PricingBasis.Bdmt)
             {
-                if (l.StockQuantity is > 0) result[(l.DocumentId, l.LineNo)] = DrynessCalculator.ProRata(l.BasisQuantity, l.StockQuantity.Value, l.Quantity);
+                if (l.StockQuantity is > 0 && !result.ContainsKey((l.DocumentId, l.LineNo)))
+                {
+                    var before = returned.GetValueOrDefault((l.OriginalId, l.OriginalLineNo));
+                    result[(l.DocumentId, l.LineNo)] = DrynessCalculator.ProRataPart(l.BasisQuantity, l.StockQuantity.Value, before.Mt, before.Bdmt, l.Quantity);
+                }
             }
             else if (l.ReceiptId is { } rid && l.ReceiptLineNo is { } rln && receipts.TryGetValue((rid, rln), out var r) && r.Quantity > 0)
                 result[(l.DocumentId, l.LineNo)] = DrynessCalculator.ProRata(r.Bdmt, r.Quantity, l.Quantity);

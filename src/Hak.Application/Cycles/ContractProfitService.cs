@@ -4,6 +4,7 @@ using Hak.Data;
 using Hak.Domain.Common;
 using Hak.Domain.Security;
 using Hak.Domain.Trade;
+using Hak.Domain.Vouchers;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Application.Cycles;
@@ -89,8 +90,17 @@ public sealed class ContractProfitService(HakDbContext db)
             if (missing.Count > 0) throw new DomainException(ErrorCodes.AccountNotFound, $"Không có tài khoản {string.Join(", ", missing)}.");
             bool Under(Guid? parent) { while (parent is { } p) { if (picked.Contains(p)) return true; parent = all.First(a => a.Id == p).ParentId; } return false; }
             var ids = all.Where(a => picked.Contains(a.Id) || Under(a.ParentId)).Select(a => a.Id).ToList();
-            overheadTotal = await db.JournalLines.AsNoTracking().Where(l => l.CompanyId == ctx.CompanyId && ids.Contains(l.AccountId) && l.PostingDate >= input.From && l.PostingDate <= input.To)
-                .SumAsync(l => (decimal?)((int)l.Side * l.Amount)) ?? 0;
+            // Không gồm kết chuyển cuối kỳ (627 sang 154, 641/642 sang 911) và đảo của kết chuyển, như TaxAppendixBuilder.NetDebitAsync:
+            // nếu không, tháng đã kết chuyển có chi phí chung bằng 0 và cùng một tháng ra hai số trước, sau kết chuyển.
+            var overheadLines = await (from l in db.JournalLines
+                              join e in db.JournalEntries on l.JournalEntryId equals e.Id
+                              join v in db.Vouchers on e.VoucherId equals v.Id
+                              join o in db.Vouchers on v.ReversesVoucherId equals (Guid?)o.Id into os
+                              from o in os.DefaultIfEmpty()
+                              where l.CompanyId == ctx.CompanyId && ids.Contains(l.AccountId) && l.PostingDate >= input.From && l.PostingDate <= input.To
+                                    && e.VoucherType != VoucherTypes.Closing && (o == null || o.VoucherType != VoucherTypes.Closing)
+                              select new { l.Side, l.Amount }).AsNoTracking().ToListAsync();
+            overheadTotal = overheadLines.Sum(r => r.Side == Side.Debit ? r.Amount : -r.Amount);
         }
 
         // Trọng số theo tiêu thức; mẫu số bằng 0 hoặc không cùng đơn vị tính thì để chờ, không chia đại.

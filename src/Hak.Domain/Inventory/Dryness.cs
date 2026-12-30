@@ -102,4 +102,11 @@ public static class DrynessCalculator
     /// </summary>
     public static decimal ProRata(decimal originalBdmt, decimal originalMt, decimal returnedMt)
         => returnedMt == originalMt ? originalBdmt : MoneyMath.Round(originalBdmt * returnedMt / originalMt, 3);
+
+    /// <summary>
+    /// BDMT của một lần trả khi dòng gốc trả nhiều lần: tính theo lũy kế (<see cref="ProRata"/> của tổng MT đã trả kể cả lần này, trừ BDMT các lần trước),
+    /// nên lần trả hết nhận đúng phần còn lại và tổng các lần bằng BDMT gốc (đợt rà mã 29/12/2026). Lần trả đầu tiên cho kết quả như <see cref="ProRata"/>.
+    /// </summary>
+    public static decimal ProRataPart(decimal originalBdmt, decimal originalMt, decimal returnedMtBefore, decimal returnedBdmtBefore, decimal returnedMt)
+        => Math.Max(0, (returnedMtBefore + returnedMt >= originalMt ? originalBdmt : ProRata(originalBdmt, originalMt, returnedMtBefore + returnedMt)) - returnedBdmtBefore);
 }

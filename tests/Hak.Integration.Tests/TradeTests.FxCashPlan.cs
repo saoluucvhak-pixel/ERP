@@ -96,6 +96,33 @@ public partial class TradeTests
         Assert.Equal((0m, 2_500_000m, 2_500_000m), (row.OpenForeign, row.OpenFunctionalPart, row.Open));
     }
 
+    /// <summary>Đợt rà mã 29/12/2026: báo cáo thu tiền tính cả thu ngoại tệ theo hóa đơn, phiếu thu bị đảo thì bút toán đảo trừ lại vào ngày đảo.</summary>
+    [Fact]
+    public async Task Collections_CountForeignReceipts_AndReversedReceiptsAreTakenBackOnTheReversalDate()
+    {
+        using var fx = await FxQueueSetupAsync();
+        var (h, s) = (fx.H, fx.S);
+        await Phase2Fixture.ConfigureAsync(h, s);
+        await UsdSaleAsync(fx, "K1", 1_000);                                                // 1.000 USD ở 25.000 = 25.000.000
+        var reports = new SalesReportService(s.Db, s.Settlement);
+        var row = Assert.Single(await reports.ReceivableQueueAsync(h.Auditor, D(3, 31)));
+        await PostVoucherAsync(fx, (await s.FxPayments.CreateDraftAsync(h.Preparer, new(D(3, 10), fx.A("BANKUSD"), 25_000, "Thu USD", [new(row.SettleJournalLineId, 1_000)]))).Id);
+        var wrong = await Phase2Fixture.PostDocAsync(h, s, Phase2Fixture.Receipt(h, 500_000, D(3, 25)));
+        var late = await Phase2Fixture.PostDocAsync(h, s, Phase2Fixture.Receipt(h, 300_000, D(3, 27)));
+        var march = Assert.Single((await reports.CollectionsAsync(h.Auditor, D(3, 1), D(3, 31))).ByPartner);
+        Assert.Equal((25_800_000m, 3), (march.Collected, march.Receipts));
+
+        // Đảo trong tháng: phiếu 500.000 không còn tính. Đảo sang tháng 4: tháng 3 giữ 300.000, tháng 4 trừ lại.
+        await s.Engine.ReverseAsync(h.Approver, wrong.Id, D(3, 26), "Thu nhầm");
+        h.Clock.UtcNow = new DateTime(2026, 4, 5, 8, 0, 0, DateTimeKind.Utc);
+        await s.Engine.ReverseAsync(h.Approver, late.Id, D(4, 2), "Thu nhầm");
+        march = Assert.Single((await reports.CollectionsAsync(h.Auditor, D(3, 1), D(3, 31))).ByPartner);
+        Assert.Equal((25_300_000m, 2), (march.Collected, march.Receipts));
+        var april = await reports.CollectionsAsync(h.Auditor, D(4, 1), D(4, 30));
+        Assert.Equal((-300_000m, 0), Assert.Single(april.ByPartner) is var x ? (x.Collected, x.Receipts) : default);
+        Assert.Equal(25_000_000m, (await reports.CollectionsAsync(h.Auditor, D(3, 1), D(4, 30))).Total);
+    }
+
     [Fact]
     public async Task FxQueues_AfterRevaluation_KeepTheInvoiceAtTheNewRate_AndPointAtTheReopenedLine()
     {

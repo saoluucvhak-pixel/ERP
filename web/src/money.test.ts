@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addMoney, ambiguousChoices, AMBIGUOUS_MARK, parseSignedMoney, amountInWords, csvCell, daysBefore, formatMoney, optionalRate, parseMoney, parseRate, parseWholeNumber, today, formatDate, formatDateTime, formatMonth } from './money.ts'
+import { addMoney, ambiguousChoices, AMBIGUOUS_MARK, parseSignedMoney, amountInWords, csvCell, daysBefore, formatMoney, optionalAmount, optionalQuantity, optionalRate, parseMoney, parseRate, parseWholeNumber, today, formatDate, formatDateTime, formatMonth } from './money.ts'
 
 test('formatMoney groups with dots and uses comma decimals, never via Number', () => {
   assert.equal(formatMoney('1234567'), '1.234.567')
@@ -95,6 +95,21 @@ test('optionalRate: để trống là không có, nhập sai thì báo lỗi ch�
   assert.equal(optionalRate('8,5'), '8.5')
   assert.throws(() => optionalRate('10%'), /không hợp lệ/)
   assert.throws(() => optionalRate('abc', 'Dung sai'), /Dung sai/)
+})
+
+test('optionalAmount: tiền thuế gõ "100.000đ" hay còn hai cách hiểu thì báo lỗi theo dòng, không thành 0', () => {
+  assert.equal(optionalAmount(''), null)
+  assert.equal(optionalAmount('100.000'), '100000')
+  assert.throws(() => optionalAmount('100.000đ', 'Tiền thuế dòng 2'), /Tiền thuế dòng 2 "100\.000đ" không hợp lệ/)
+  assert.throws(() => optionalAmount('1.200' + AMBIGUOUS_MARK, 'Tiền thuế dòng 1'), /Tiền thuế dòng 1 "1\.200" có hai cách hiểu/)
+})
+
+test('optionalQuantity: ô trống hoặc 0 là bỏ dòng, gõ sai hay chưa chọn cách hiểu thì báo lỗi, không lặng lẽ bỏ dòng', () => {
+  for (const blank of ['', '  ', '0', '0,00']) assert.equal(optionalQuantity(blank), null)
+  assert.equal(optionalQuantity('12,5'), '12.5')
+  assert.equal(optionalQuantity('1.200'), '1200')
+  assert.throws(() => optionalQuantity('1.200' + AMBIGUOUS_MARK, 'Số lượng dòng 2'), /Số lượng dòng 2 "1\.200" có hai cách hiểu/)
+  for (const bad of ['12,5,0', '1.2.3', 'abc']) assert.throws(() => optionalQuantity(bad, 'Số lượng dòng 3'), /Số lượng dòng 3 .* không hợp lệ/)
 })
 
 test('daysBefore: ngày hợp lệ lùi đúng, ô ngày bị xóa thì null (không ném lỗi làm trắng màn hình)', () => {

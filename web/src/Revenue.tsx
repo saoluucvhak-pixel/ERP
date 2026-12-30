@@ -9,7 +9,7 @@ import { navStore } from './nav'
 import { useAction } from './hooks'
 import { PrintCompany, PrintJob } from './print'
 import { type Info, doneOf, type DoneOf } from './done'
-import { addMoney, amountInWords, formatMoney, parseMoney, today } from './money'
+import { addMoney, amountInWords, formatMoney, optionalQuantity, today } from './money'
 import { useFresh } from './fresh'
 import { type OverdueAmount, overdueTotals } from './overdue'
 import type { Order } from './Orders'
@@ -91,7 +91,8 @@ export function RevenueView() {
   const remaining = (lineNo: number, ordered: string) => { const r = addMoney([ordered, '-' + dispatched(lineNo)]); return r.startsWith('-') ? '0' : r }
   const createDispatch = () => run(async () => {
     if (!order) return
-    const lines = order.lines.map(l => ({ orderLineNo: l.lineNo, q: qty[l.lineNo] === undefined ? remaining(l.lineNo, l.quantity) : parseMoney(qty[l.lineNo]) })).filter(l => l.q && l.q !== '0')
+    // Ô trống hoặc 0 thì bỏ dòng; ô gõ sai hay còn hai cách hiểu thì báo lỗi, không lặng lẽ bỏ dòng.
+    const lines = order.lines.map(l => ({ orderLineNo: l.lineNo, q: qty[l.lineNo] === undefined ? remaining(l.lineNo, l.quantity) : optionalQuantity(qty[l.lineNo], `Số lượng dòng ${l.lineNo}`) })).filter(l => l.q && l.q !== '0')
     if (lines.length === 0) { setError(new Error('Chưa có dòng nào có số lượng.')); return }
     const res = await post<{ number: string }>('/cycles/revenue/dispatch-orders', { orderId, warehouseId, dispatchDate: today(), shipTo: shipTo || null, note: note || null, lines: lines.map(l => ({ orderLineNo: l.orderLineNo, quantity: l.q })) })
     setInfo(`Đã lập lệnh bán hàng ${res.number} (Đang lập). Phát hành để kho giao hàng.`); setQty({}); setNote(''); await load()
@@ -101,7 +102,7 @@ export function RevenueView() {
   const [delivering, setDelivering] = useState<{ d: Dispatch; qty: Record<number, string>; carrier: string; staff: string; waybill: string; date: string } | null>(null)
   const createDelivery = () => run(async () => {
     if (!delivering) return
-    const lines = delivering.d.lines.map(l => ({ dispatchLineNo: l.lineNo, q: delivering.qty[l.lineNo] === undefined ? l.outstanding : parseMoney(delivering.qty[l.lineNo]) })).filter(l => l.q && l.q !== '0')
+    const lines = delivering.d.lines.map(l => ({ dispatchLineNo: l.lineNo, q: delivering.qty[l.lineNo] === undefined ? l.outstanding : optionalQuantity(delivering.qty[l.lineNo], `Số lượng giao dòng ${l.lineNo}`) })).filter(l => l.q && l.q !== '0')
     if (lines.length === 0) { setError(new Error('Chưa có dòng nào có số lượng giao.')); return }
     const res = await post<{ number: string; stockDocumentId: string }>('/cycles/revenue/deliveries', { dispatchOrderId: delivering.d.id, deliveryDate: delivering.date, shipTo: null,
       carrier: delivering.carrier || null, deliveryStaff: delivering.staff || null, waybillNo: delivering.waybill || null, note: null, lines: lines.map(l => ({ dispatchLineNo: l.dispatchLineNo, quantity: l.q })) })

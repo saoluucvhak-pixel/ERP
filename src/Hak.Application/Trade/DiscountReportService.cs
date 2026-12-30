@@ -39,10 +39,12 @@ public sealed class DiscountReportService(HakDbContext db)
         foreach (var i in invs)
         {
             var r = Row(i.PartnerId);
-            var net = i.Lines.Sum(l => l.FunctionalAmount);
+            // Dòng phí thu hộ (IsPassThroughFee) không phải doanh thu, mua hàng: không vào doanh số gộp, thuần hay các cột giảm trừ.
+            var goods = i.Lines.Where(l => !l.IsPassThroughFee).ToList();
+            var net = goods.Sum(l => l.FunctionalAmount);
             switch (i.Purpose)
             {
-                case InvoicePurpose.Normal: r[0] += net + i.Lines.Sum(l => l.FunctionalDiscountAmount); r[1] += i.Lines.Sum(l => l.FunctionalDiscountAmount); break;
+                case InvoicePurpose.Normal: r[0] += net + goods.Sum(l => l.FunctionalDiscountAmount); r[1] += goods.Sum(l => l.FunctionalDiscountAmount); break;
                 case InvoicePurpose.Return: r[4] += net; break;
                 case InvoicePurpose.Increase when i.AdjustmentReason == InvoiceAdjustmentReason.CommercialRebate: r[2] -= net; break;
                 case InvoicePurpose.Increase: r[5] += net; break;

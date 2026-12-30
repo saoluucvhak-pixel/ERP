@@ -197,18 +197,53 @@ public sealed class SalesReportService(HakDbContext db, SettlementService settle
         return new SalesAnalysis(fromDate, toDate, byItem, byPartner, byMonth, lines.Sum(l => l.Rev), lines.Sum(l => l.Vat), lines.Sum(l => l.Cost), lines.Count(l => l.Uncosted), byType);
     }
 
-    /// <summary>Báo cáo thu tiền bán hàng: tiền khách đã trả (phiếu thu tiền mặt và báo có ngân hàng ghi bên Có của TK phải thu) theo khách hàng.</summary>
+    /// <summary>
+    /// Báo cáo thu tiền bán hàng: tiền khách đã trả (phiếu thu tiền mặt, báo có ngân hàng, thu ngoại tệ theo hóa đơn ở màn Ngoại tệ, ghi bên Có của TK phải thu) theo khách hàng.
+    /// Phiếu bị đảo: bút toán đảo (loại REV) trừ lại đúng số đó vào ngày đảo, nên đảo trong kỳ thì phiếu không còn tính. Thu ngoại tệ có chiết khấu thanh toán: phần chiết khấu không phải tiền thu.
+    /// </summary>
     public async Task<CollectionReport> CollectionsAsync(SessionContext ctx, DateOnly fromDate, DateOnly toDate)
     {
         ctx.Require(Permissions.ReportView);
         var ar = (await db.AccountRoleMappings.AsNoTracking().FirstOrDefaultAsync(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "AR_TRADE"))?.AccountId
                  ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, "Chưa ánh xạ vai trò tài khoản AR_TRADE.");
-        var rows = await (from e in db.JournalEntries.AsNoTracking().Where(e => e.CompanyId == ctx.CompanyId && (e.VoucherType == VoucherTypes.CashReceipt || e.VoucherType == VoucherTypes.BankReceipt))
-                          join l in db.JournalLines.AsNoTracking().Where(l => l.AccountId == ar && l.Side == Side.Credit && l.PostingDate >= fromDate && l.PostingDate <= toDate) on e.Id equals l.JournalEntryId
-                          select new { l.PartnerId, l.Amount, e.VoucherId }).ToListAsync();
+        // Chiết khấu thanh toán cho khách (bên bán): vai trò PAYMENT_DISCOUNT_EXPENSE, như FxPaymentService và DiscountReportService.
+        var discount = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "PAYMENT_DISCOUNT_EXPENSE").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
+        var (fxPay, payDisc) = (Fx.FxPaymentService.Source, Trade.PaymentDiscountService.Source);
+        var raw = await (from v in db.Vouchers.AsNoTracking().Where(v => v.CompanyId == ctx.CompanyId)
+                         join o in db.Vouchers.AsNoTracking() on v.ReversesVoucherId equals (Guid?)o.Id into os
+                         from o in os.DefaultIfEmpty()
+                         join e in db.JournalEntries.AsNoTracking() on v.Id equals e.VoucherId
+                         join l in db.JournalLines.AsNoTracking().Where(l => (l.AccountId == ar || l.AccountId == discount) && l.PostingDate >= fromDate && l.PostingDate <= toDate) on e.Id equals l.JournalEntryId
+                         where v.VoucherType == VoucherTypes.CashReceipt || v.VoucherType == VoucherTypes.BankReceipt || v.SourceSystem == fxPay || v.SourceSystem == payDisc || o != null
+                         select new
+                         {
+                             l.PartnerId, l.AccountId, l.Side, l.Amount, v.VoucherType, v.SourceSystem, v.SourceId, VoucherId = v.Id,
+                             Original = (Guid?)o.Id, OriginalType = o.VoucherType, OriginalSource = o.SourceSystem, OriginalSourceId = o.SourceId,
+                         }).ToListAsync();
+        // Thu ngoại tệ theo hóa đơn: nguồn HAK.FXPAY, hoặc HAK.PAYDISC có mã "FX:" khi có chiết khấu (chứng từ chiết khấu VND riêng không phải tiền thu).
+        static bool Collection(string? type, string? source, string? sourceId)
+            => type == VoucherTypes.CashReceipt || type == VoucherTypes.BankReceipt || source == Fx.FxPaymentService.Source
+               || source == Trade.PaymentDiscountService.Source && sourceId != null && sourceId.StartsWith("FX:", StringComparison.Ordinal);
+        var counted = new List<(Guid Receipt, Guid? PartnerId, decimal Amount)>();
+        foreach (var r in raw)
+        {
+            var reversal = r.Original is not null;
+            var (type, source, sourceId) = reversal ? (r.OriginalType, r.OriginalSource, r.OriginalSourceId) : (r.VoucherType, r.SourceSystem, r.SourceId);
+            if (!Collection(type, source, sourceId)) continue;
+            var fx = type != VoucherTypes.CashReceipt && type != VoucherTypes.BankReceipt;
+            // Gốc: Có TK phải thu cộng; thu ngoại tệ có chiết khấu thì Nợ TK chiết khấu trừ ra. Bút toán đảo đổi chiều mọi dòng nên xét chiều ngược lại, dấu ngược lại.
+            if (r.AccountId != ar && !fx) continue;
+            var (want, sign) = r.AccountId == ar ? (Side.Credit, 1m) : (Side.Debit, -1m);
+            if (reversal) (want, sign) = (want == Side.Debit ? Side.Credit : Side.Debit, -sign);
+            if (r.Side == want) counted.Add((r.Original ?? r.VoucherId, r.PartnerId, sign * r.Amount));
+        }
+        // Dòng chiết khấu không ghi đối tượng: lấy khách hàng của dòng phải thu cùng chứng từ (chứng từ thu ngoại tệ chỉ một khách hàng); dòng phải thu giữ đối tượng của chính nó.
+        var partnerOf = counted.Where(c => c.PartnerId != null).GroupBy(c => c.Receipt).ToDictionary(g => g.Key, g => g.First().PartnerId!.Value);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id);
-        var by = rows.Where(r => r.PartnerId != null).GroupBy(r => r.PartnerId!.Value)
-            .Select(g => new CollectionRow(partners[g.Key].Code, partners[g.Key].Name, g.Sum(x => x.Amount), g.Select(x => x.VoucherId).Distinct().Count()))
+        var by = counted.Select(c => (c.Receipt, Partner: c.PartnerId ?? partnerOf.GetValueOrDefault(c.Receipt), c.Amount)).Where(c => c.Partner != Guid.Empty).GroupBy(c => c.Partner)
+            .Select(g => new CollectionRow(partners[g.Key].Code, partners[g.Key].Name, g.Sum(x => x.Amount),
+                g.GroupBy(x => x.Receipt).Count(r => r.Sum(x => x.Amount) > 0)))
+            .Where(r => r.Collected != 0 || r.Receipts != 0)
             .OrderByDescending(r => r.Collected).ToList();
         return new CollectionReport(fromDate, toDate, by, by.Sum(r => r.Collected));
     }

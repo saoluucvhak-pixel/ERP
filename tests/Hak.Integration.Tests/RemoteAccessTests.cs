@@ -152,6 +152,12 @@ public sealed class RemoteAccessTests
         var probe = new { host = "127.0.0.1", port = 1, database = "erp", userName = "erp", password = "x" };
         foreach (var path in new[] { "/check", "/connection/check", "/connection", "/move", "/attachments" }) Assert.Contains("mạng nội bộ", await Refused(outside.PostAsJsonAsync("/api/admin/database" + path, probe)));
         Assert.Contains("internet", (string)(await Ok(outside.GetAsync("/api/admin/database")))["blocker"]!);
+        // Đợt rà mã 29/12/2026: từ internet không bật mã xác thực (tài khoản chưa có mã không tự gắn mã bằng mật khẩu bị lộ được),
+        // không đổi thư mục chép sao lưu tự động hay chạy sao lưu chép ra ngoài (đường dẫn mạng \\máy-lạ\x); xem trạng thái thì vẫn được.
+        foreach (var path in new[] { "/api/me/totp/begin", "/api/me/totp/confirm" }) Assert.Contains("mạng nội bộ", await Refused(outside.PostAsJsonAsync(path, new { password = Pw, code = "000000" })));
+        Assert.Contains("mạng nội bộ", await Refused(outside.PutAsJsonAsync("/api/admin/backups/auto-config", new { enabled = true, time = "02:00", copyPath = @"\\203.0.113.5\x", keepDays = 30 })));
+        Assert.Contains("mạng nội bộ", await Refused(outside.PostAsync("/api/admin/backups/auto-run", null)));
+        await Ok(outside.GetAsync("/api/admin/backups/auto-status"));
         var local = await Refused(http.PostAsJsonAsync("/api/admin/database/check", probe));
         Assert.Contains("Không kết nối được PostgreSQL", local); Assert.DoesNotContain("Failed to connect", local); Assert.DoesNotContain("(", local);
         Assert.Contains("giữ mã xác thực", await Refused(outside.PostAsJsonAsync("/api/admin/access-mode/totp", new { required = false })));

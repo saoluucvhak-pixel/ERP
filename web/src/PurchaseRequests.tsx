@@ -10,13 +10,14 @@ import { useCostCenters } from './costcenters'
 import type { Info } from './done'
 import { useAction } from './hooks'
 import { ItemSelect } from './ItemSelect'
-import { formatDate, formatMoney, parseMoney, today } from './money'
+import { formatDate, formatMoney, optionalRate, parseMoney, today } from './money'
 import { MoneyInput } from './MoneyInput'
 import { navStore } from './nav'
 import { focusRowProps, useOpenTarget } from './opentarget'
 import { QtyInput } from './QtyInput'
 import { SmartFilter } from './SmartFilter'
 import { useListFilter } from './serverlist'
+import { confirmDiscard, useOpenGuard } from './unsaved'
 import { who } from './approval'
 
 type Status = 'Draft' | 'Submitted' | 'Approved' | 'Closed' | 'Cancelled'
@@ -55,6 +56,12 @@ export function PurchaseRequestPanel({ suppliers, prefill, onChanged, onCount }:
   const [form, setForm] = useState<Form | null>(null)
   const [open, setOpen] = useState<string | null>(openId ?? null)
   const [order, setOrder] = useState<{ partnerId: string; lines: Record<number, { qty: string; price: string; vat: string }> } | null>(null)
+  // Biểu mẫu đang gõ dở thì hỏi trước khi đóng, mở bản khác hay nhận dòng lập sẵn; `formSeq` đổi mỗi lần mở để bản mới là mốc so sánh mới.
+  const [formSeq, setFormSeq] = useState(0)
+  const formDirty = useOpenGuard(form, form ? `${form.id ?? 'new'}:${formSeq}` : null)
+  const orderDirty = useOpenGuard(order, order ? open : null)
+  const openForm = async (next: Form | null) => { if (!await confirmDiscard(formDirty)) return; setFormSeq(n => n + 1); setForm(next) }
+  const leaveOrder = async () => confirmDiscard(orderDirty)
   const [info, setInfo] = useState<Info>(null)
   const { busy, error, run, setError } = useAction()
 
@@ -66,10 +73,14 @@ export function PurchaseRequestPanel({ suppliers, prefill, onChanged, onCount }:
   useEffect(() => { load() }, [load])
   // Dòng chọn ở danh mục cần đặt hàng: mở sẵn đề nghị mới gồm các dòng đó (mỗi lần bấm là một mảng mới).
   const [seen, setSeen] = useState(prefill)
+  const [incoming, setIncoming] = useState<Form | null>(null)
   if (prefill !== seen) {
     setSeen(prefill)
-    if (prefill?.length) setForm({ ...blank(), lines: prefill.map(p => ({ itemId: p.itemId, qty: p.quantity, price: p.price, partnerId: '', note: '' })) })
+    if (prefill?.length) setIncoming({ ...blank(), lines: prefill.map(p => ({ itemId: p.itemId, qty: p.quantity, price: p.price, partnerId: '', note: '' })) })
   }
+  // Đang gõ dở đề nghị khác thì hỏi trước khi thay bằng các dòng lập sẵn.
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- chỉ chạy khi có dòng lập sẵn mới
+  useEffect(() => { if (incoming) { setIncoming(null); void openForm(incoming) } }, [incoming])
 
   const shown = useListFilter('purchase-requests', list, {
     text: r => `${r.number} ${r.department ?? ''} ${r.costCenterName ?? ''} ${r.reason} ${r.lines.map(l => `${l.itemCode} ${l.itemName}`).join(' ')} ${r.orders.map(o => o.number).join(' ')}`,
@@ -97,19 +108,23 @@ export function PurchaseRequestPanel({ suppliers, prefill, onChanged, onCount }:
     })
   }
 
-  const edit = (r: PurchaseRequest) => setForm({
+  const edit = (r: PurchaseRequest) => openForm({
     id: r.id, rowVersion: r.rowVersion, requestDate: r.requestDate, neededDate: r.neededDate, department: r.department ?? '', costCenterId: r.costCenterId ?? '', reason: r.reason,
     lines: r.lines.map(l => ({ itemId: l.itemId, qty: formatMoney(l.quantity), price: formatMoney(l.estimatedPrice), partnerId: l.suggestedPartnerId ?? '', note: l.note ?? '' })),
   })
 
-  const startOrder = (r: PurchaseRequest) => {
+  const startOrder = async (r: PurchaseRequest) => {
+    if (!await leaveOrder()) return
     setOpen(r.id)
     const first = r.lines.find(l => l.suggestedPartnerId && l.remaining !== '0')?.suggestedPartnerId ?? ''
     setOrder({ partnerId: first, lines: Object.fromEntries(r.lines.filter(l => l.remaining !== '0').map(l => [l.lineNo, { qty: formatMoney(l.remaining), price: formatMoney(l.estimatedPrice), vat: '' }])) })
   }
   const createOrder = (r: PurchaseRequest) => {
     if (!order) return
-    const lines = Object.entries(order.lines).filter(([, v]) => v.qty.trim()).map(([no, v]) => ({ lineNo: Number(no), quantity: parseMoney(v.qty), unitPrice: parseMoney(v.price || '0'), vatRate: v.vat.trim() ? parseMoney(v.vat) : null }))
+    let lines: { lineNo: number; quantity: string | null; unitPrice: string | null; vatRate: string | null }[]
+    // Thuế suất gõ "10%" hay sai định dạng thì báo lỗi theo dòng, không lặng lẽ lập đơn không thuế.
+    try { lines = Object.entries(order.lines).filter(([, v]) => v.qty.trim()).map(([no, v]) => ({ lineNo: Number(no), quantity: parseMoney(v.qty), unitPrice: parseMoney(v.price || '0'), vatRate: optionalRate(v.vat, `Thuế suất dòng ${no}`) })) }
+    catch (e) { setError(e); return }
     if (lines.some(l => l.quantity == null || l.unitPrice == null)) { setError(new Error('Số lượng hoặc đơn giá không hợp lệ.')); return }
     run(async () => {
       const o = await post<{ id: string; number: string }>(`/cycles/procurement/requests/${r.id}/create-order`, { partnerId: order.partnerId, lines })
@@ -128,7 +143,7 @@ export function PurchaseRequestPanel({ suppliers, prefill, onChanged, onCount }:
       <span className="muted"> · không ghi Nhật ký; người duyệt khác người lập, từ chối trả về nháp kèm lý do. Đã duyệt thì lập đơn mua nháp, một dòng chia được nhiều đơn nhưng tổng đặt không vượt số đề nghị.</span>
       <ErrorBox error={error} />
       {!error && <DoneMsg done={info} />}
-      {!form && <div className="toolbar"><button className="primary" disabled={busy} onClick={() => setForm(blank())}>Lập đề nghị mua hàng</button></div>}
+      {!form && <div className="toolbar"><button className="primary" disabled={busy} onClick={() => openForm(blank())}>Lập đề nghị mua hàng</button></div>}
 
       {form && <div className="panel" data-section="request-form">
         <strong>{form.id ? 'Sửa đề nghị' : 'Đề nghị mới'}</strong>
@@ -155,7 +170,7 @@ export function PurchaseRequestPanel({ suppliers, prefill, onChanged, onCount }:
         <div className="toolbar">
           <button onClick={() => setForm({ ...form, lines: [...form.lines, emptyLine()] })}>Thêm dòng</button>
           <button className="primary" disabled={busy || !form.reason.trim() || !form.lines.some(l => l.itemId)} onClick={save}>Lưu nháp</button>
-          <button onClick={() => setForm(null)}>Đóng</button>
+          <button onClick={() => openForm(null)}>Đóng</button>
         </div>
       </div>}
 
@@ -164,7 +179,7 @@ export function PurchaseRequestPanel({ suppliers, prefill, onChanged, onCount }:
       <div className="scroll"><table className="grid">
         <thead><tr><th>Số</th><th>Ngày</th><th>Bộ phận</th><th>Cần trước</th><th>Lý do</th><th className="num">Dự kiến</th><th>Trạng thái</th><th /></tr></thead>
         <tbody>{shown.shown.map(r => <RequestRow key={r.id} r={r} focus={focusRowProps(r.id, openId)} open={open === r.id} busy={busy}
-          onToggle={() => { setOpen(open === r.id ? null : r.id); setOrder(null) }}
+          onToggle={async () => { if (!await leaveOrder()) return; setOpen(open === r.id ? null : r.id); setOrder(null) }}
           actions={<>
             {r.status === 'Draft' && <>
               <button disabled={busy} onClick={() => edit(r)}>Sửa</button>
@@ -189,10 +204,10 @@ export function PurchaseRequestPanel({ suppliers, prefill, onChanged, onCount }:
                 return <tr key={l.lineNo}><td>{l.lineNo}</td><td>{l.itemCode} – {l.itemName}</td><td className="num">{formatMoney(l.remaining)} {l.unit}</td>
                   <td className="num"><QtyInput aria-label={`SL đặt dòng ${l.lineNo}`} style={{ width: 90, textAlign: 'right' }} value={v.qty} onChange={e => set({ qty: e.target.value })} /></td>
                   <td className="num"><MoneyInput aria-label={`Đơn giá dòng ${l.lineNo}`} style={{ width: 110, textAlign: 'right' }} value={v.price} onChange={e => set({ price: e.target.value })} /></td>
-                  <td className="num"><input aria-label={`Thuế suất dòng ${l.lineNo}`} style={{ width: 60, textAlign: 'right' }} value={v.vat} onChange={e => set({ vat: e.target.value })} /></td></tr>
+                  <td className="num"><QtyInput aria-label={`Thuế suất dòng ${l.lineNo}`} style={{ width: 60, textAlign: 'right' }} value={v.vat} onChange={e => set({ vat: e.target.value })} /></td></tr>
               })}</tbody></table></div>
             <div className="muted">Để trống số lượng ở dòng nào thì dòng đó không vào đơn này. Đơn lập ra ở trạng thái nháp, ngày cần hàng theo đề nghị.</div>
-            <div className="toolbar"><button className="primary" disabled={busy || !order.partnerId} onClick={() => createOrder(r)}>Lập đơn mua nháp</button><button onClick={() => setOrder(null)}>Thôi</button></div>
+            <div className="toolbar"><button className="primary" disabled={busy || !order.partnerId} onClick={() => createOrder(r)}>Lập đơn mua nháp</button><button onClick={async () => { if (await leaveOrder()) setOrder(null) }}>Thôi</button></div>
           </div>}
         </RequestRow>)}
           {shown.shown.length === 0 && <tr><td colSpan={8} className="muted">{shown.empty ?? 'Chưa có đề nghị mua hàng.'}</td></tr>}</tbody>
