@@ -69,12 +69,12 @@ public partial class LoanTests
         var (project, loan) = await BuildingAsync(h, s);
 
         // Bàn giao một phần (chỉ phần xây lắp): công trình còn dở dang, tháng 2 vẫn vốn hóa trọn tháng.
-        await HandOverAsync(h, s, project, new(2026, 2, 5), new(ConstructionCostKind.Building, 100_000_000));
+        await HandOverAsync(h, s, project, new(2026, 2, 5), new HandoverPart(ConstructionCostKind.Building, 100_000_000));
         var feb = await s.Loans.AccrueAsync(h.Preparer, await PeriodAsync(h, s, 2));
         Assert.Equal(15_342_466m, (await s.Db.LoanInterestEntries.SingleAsync(e => e.RunId == feb.Id)).CapitalizedAmount);
 
         // Bàn giao nốt ngày 14/03 trước khi trích lãi tháng 3: 01–14/03 còn đủ điều kiện mà công trình đã thành tài sản thì chặn, không ghi treo vào 241.
-        await HandOverAsync(h, s, project, new(2026, 3, 14), new(ConstructionCostKind.Other, 16_986_301 + 15_342_466));
+        await HandOverAsync(h, s, project, new(2026, 3, 14), new HandoverPart(ConstructionCostKind.Other, 16_986_301 + 15_342_466));
         Assert.Equal(0m, await BalanceAsync(s, h.Acc["2412"]));
         var march = await PeriodAsync(h, s, 3);
         var ex = await Assert.ThrowsAsync<DomainException>(() => s.Loans.AccrueAsync(h.Preparer, march));
