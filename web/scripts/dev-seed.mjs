@@ -72,13 +72,14 @@ for (const a of [
   { code: 'PIT_PAY', name: 'Thuế TNCN phải nộp (thử)' }, { code: 'UNION_PAY', name: 'KPCĐ phải nộp (thử)' },
   { code: 'WIP', name: 'Chi phí SX dở dang – dăm (thử)' }, { code: 'RAW', name: 'Nguyên liệu gỗ (thử)' },
   { code: 'ADV', name: 'Tạm ứng (thử)', requiresPartner: true, balanceDisplay: 'GrossByPartner', openItemNature: 'Receivable' },
+  { code: 'ADV_OVER', name: 'Phải trả nhân viên chi vượt tạm ứng (thử)', requiresPartner: true, balanceDisplay: 'GrossByPartner', openItemNature: 'Payable' },
   { code: 'LOAN', name: 'Vay ngắn hạn (thử)' }, { code: 'INT_EXP', name: 'Chi phí lãi vay (thử)' }, { code: 'INT_ACC', name: 'Lãi vay phải trả (thử)' },
 ]) acc[a.code] = (await as('POST', '/accounts', { parentCode: null, ...a })).id
 const par = {}
 for (const p of [{ code: 'KH01', name: 'Khách hàng A', roles: 'Customer' }, { code: 'NCC01', name: 'Nhà cung cấp B', roles: 'Supplier' }, { code: 'VCB', name: 'Ngân hàng cho vay (thử)', roles: 'Other' }, { code: 'NV01', name: 'Nhân viên A (thử)', roles: 'Employee' }, { code: 'NV02', name: 'Nhân viên B (thử)', roles: 'Employee' }])
   par[p.code] = (await as('POST', '/partners', { taxCode: null, ...p })).id
 
-for (const [roleCode, accountCode] of [['AR_TRADE', 'AR'], ['AP_TRADE', 'AP'], ['CASH_DEFAULT', 'CASH'], ['GRNI', 'GRNI'], ['VAT_INPUT', 'VATIN'], ['VAT_OUTPUT', 'VATOUT'], ['SALES_REVENUE', 'SALESREV'], ['SALES_RETURNS', 'SALESRET'], ['SALES_DISCOUNT', 'SALESDISC'], ['COGS', 'COGS'], ['FX_REVALUATION', 'FXDIFF'], ['FX_REALIZED_GAIN', 'FXGAIN'], ['FX_REALIZED_LOSS', 'FXLOSS'], ['PAYROLL_EXPENSE_GENERAL', 'SAL_GEN'], ['PAYROLL_PAYABLE', 'SAL_PAY'], ['PAYROLL_SI_PAYABLE', 'SI_PAY'], ['PAYROLL_HI_PAYABLE', 'HI_PAY'], ['PAYROLL_UI_PAYABLE', 'UI_PAY'], ['PAYROLL_PIT_PAYABLE', 'PIT_PAY'], ['PAYROLL_UNION_PAYABLE', 'UNION_PAY'], ['ADVANCE', 'ADV']])
+for (const [roleCode, accountCode] of [['AR_TRADE', 'AR'], ['AP_TRADE', 'AP'], ['CASH_DEFAULT', 'CASH'], ['GRNI', 'GRNI'], ['VAT_INPUT', 'VATIN'], ['VAT_OUTPUT', 'VATOUT'], ['SALES_REVENUE', 'SALESREV'], ['SALES_RETURNS', 'SALESRET'], ['SALES_DISCOUNT', 'SALESDISC'], ['COGS', 'COGS'], ['FX_REVALUATION', 'FXDIFF'], ['FX_REALIZED_GAIN', 'FXGAIN'], ['FX_REALIZED_LOSS', 'FXLOSS'], ['PAYROLL_EXPENSE_GENERAL', 'SAL_GEN'], ['PAYROLL_PAYABLE', 'SAL_PAY'], ['PAYROLL_SI_PAYABLE', 'SI_PAY'], ['PAYROLL_HI_PAYABLE', 'HI_PAY'], ['PAYROLL_UI_PAYABLE', 'UI_PAY'], ['PAYROLL_PIT_PAYABLE', 'PIT_PAY'], ['PAYROLL_UNION_PAYABLE', 'UNION_PAY'], ['ADVANCE', 'ADV'], ['ADVANCE_EXCESS_PAYABLE', 'ADV_OVER']])
   await as('POST', '/rules/role-mappings', { roleCode, accountCode })
 
 const receipt = { lines: [{ side: 'D', account: 'DOC:MAIN_ACCOUNT|ROLE:CASH_DEFAULT' }, { side: 'C', account: 'ROLE:AR_TRADE', partner: 'DOC:PARTNER', settle: 'LINE:SETTLE' }] }

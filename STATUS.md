@@ -1,3 +1,9 @@
+## Tạm ứng: chi vượt sang 3388, trừ lương bắt buộc chọn khoản lương — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chị chốt ngày 30/12/2026 (giữ điểm 1, 4; đổi điểm 2, 3 của báo cáo tạm ứng). Chi vượt ghi Có TK vai trò mới `ADVANCE_EXCESS_PAYABLE` (3388), chi bổ sung Nợ 3388 (định khoản `CP-ADVX`, `BP-ADVX`); trừ lương phải chọn khoản lương phải trả. Không migration, không quyền mới; chứng từ cũ giữ nguyên. Công ty đang dùng phải khai vai trò rồi bấm "Khai định khoản" một lần.
+
+Chi tiết: `docs/audit/2026-12-27-advances-settlement-upgrade.md`, mục "Chị chốt 30/12/2026".
+
 ## Gắn bộ phận cho lương, xuất kho, giá vốn (migration Phase78) — 30/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — anh duyệt quy tắc 1 ngày 30/12/2026. Hồ sơ lương có bộ phận theo ngày hiệu lực; kho có bộ phận mặc định của phiếu xuất; lệnh sản xuất, phiếu sửa chữa, dòng phiếu kho chọn được bộ phận; giá vốn hàng bán chuyển sang bộ phận của dòng hóa đơn bán. Chỉ chứng từ mới.

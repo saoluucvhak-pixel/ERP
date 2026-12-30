@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Application.Advances;
 
 /// <param name="Paid">Số đã chi tạm ứng (chứng từ chi đã ghi sổ, trừ phần đã đảo) đến hết ngày xét.</param>
-/// <param name="Outstanding">Số dư TK tạm ứng của khoản tại ngày xét (âm: chi vượt, công ty còn phải trả nhân viên). Khớp sổ cái.</param>
+/// <param name="Outstanding">Số dư TK tạm ứng của khoản tại ngày xét (âm: chi vượt ghi Có TK tạm ứng theo cách làm cũ). Khớp sổ cái.</param>
 /// <param name="SpentAmount">Tổng đã quyết toán chi phí (các đợt còn hiệu lực đến ngày xét); trống khi chưa có đợt nào.</param>
 public sealed record AdvanceRow(Guid Id, string Number, Guid EmployeeId, string EmployeeCode, string EmployeeName, string Purpose, decimal Amount, DateOnly RequestDate, DateOnly DueDate,
     AdvanceStatus Status, string? PaymentVoucherNumber, string? SettlementVoucherNumber, bool PaymentPending, bool SettlementPending, decimal Outstanding, decimal? SpentAmount, int OverdueDays)
@@ -19,6 +19,8 @@ public sealed record AdvanceRow(Guid Id, string Number, Guid EmployeeId, string 
     public decimal Refunded { get; init; }
     public decimal Payroll { get; init; }
     public decimal ExtraPaid { get; init; }
+    /// <summary>Phần chi vượt công ty còn phải chi bổ sung cho nhân viên (TK phải trả phần chi vượt, hoặc số dư Có TK tạm ứng của dữ liệu cũ).</summary>
+    public decimal Owed { get; init; }
     public DateOnly? PaidDate { get; init; }
     public Guid? PaymentVoucherId { get; init; }
     public string? PaymentVoucherType { get; init; }
@@ -61,7 +63,10 @@ public sealed record AdvanceView(AdvanceRow Row, string? DecisionNote, IReadOnly
     public string? OverdueOverride { get; init; }
 }
 
-/// <summary>Số dư tạm ứng còn mở của từng nhân viên (tuổi nợ theo hạn quyết toán). <paramref name="Owed"/>: phần chi vượt công ty còn phải trả nhân viên; Total = phần còn giữ − Owed, khớp sổ cái.</summary>
+/// <summary>
+/// Số dư tạm ứng còn mở của từng nhân viên (tuổi nợ theo hạn quyết toán). <c>Owed</c>: phần chi vượt công ty còn phải trả nhân viên (trên TK phải trả phần chi vượt, và số dư Có
+/// TK tạm ứng của dữ liệu cũ). Total = số dư TK tạm ứng = phần còn giữ − phần chi vượt còn ghi Có TK tạm ứng (dữ liệu cũ), khớp sổ cái.
+/// </summary>
 public sealed record AdvanceAgingRow(Guid EmployeeId, string EmployeeCode, string EmployeeName, decimal NotDue, decimal Over1To30, decimal Over31To60, decimal Over60, decimal Total)
 {
     public decimal Owed { get; init; }
@@ -113,7 +118,7 @@ public sealed partial class AdvanceService
         var wanted = (query.Status ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (wanted.Length > 0)
             rows = rows.Where(r => wanted.Any(w => w == "overdue" ? r.OverdueDays > 0 : w == "pending" ? r.PaymentPending || r.SettlementPending
-                : w == "open" ? r.Outstanding != 0 : Enum.TryParse<AdvanceStatus>(w, out var s) && r.Status == s)).ToList();
+                : w == "open" ? r.Outstanding != 0 || r.Owed != 0 : Enum.TryParse<AdvanceStatus>(w, out var s) && r.Status == s)).ToList();
         var ordered = rows.OrderByDescending(r => r.RequestDate).ThenByDescending(r => r.Number, StringComparer.Ordinal).ToList();
         var skip = Math.Max(0, query.Skip); var take = Math.Clamp(query.Take, 1, 500);
         var page = ordered.Skip(skip).Take(take).ToList();
@@ -196,12 +201,12 @@ public sealed partial class AdvanceService
     /// <summary>Tuổi nợ tạm ứng theo hạn quyết toán tại ngày <paramref name="asOf"/>, mỗi nhân viên một dòng. Cộng cột Tổng khớp số dư sổ cái TK tạm ứng của các khoản tại ngày đó.</summary>
     public async Task<IReadOnlyList<AdvanceAgingRow>> AgingAsync(SessionContext ctx, DateOnly asOf)
     {
-        var rows = (await ListAsync(ctx, asOf)).Where(r => r.Outstanding != 0).ToList();
+        var rows = (await ListAsync(ctx, asOf)).Where(r => r.Outstanding != 0 || r.Owed != 0).ToList();
         return rows.GroupBy(r => (r.EmployeeId, r.EmployeeCode, r.EmployeeName)).Select(g =>
         {
             decimal Sum(Func<AdvanceRow, bool> f) => g.Where(r => r.Outstanding > 0).Where(f).Sum(r => r.Outstanding);
             return new AdvanceAgingRow(g.Key.EmployeeId, g.Key.EmployeeCode, g.Key.EmployeeName, Sum(r => r.OverdueDays <= 0), Sum(r => r.OverdueDays is >= 1 and <= 30),
-                Sum(r => r.OverdueDays is >= 31 and <= 60), Sum(r => r.OverdueDays > 60), g.Sum(r => r.Outstanding)) { Owed = -g.Where(r => r.Outstanding < 0).Sum(r => r.Outstanding) };
+                Sum(r => r.OverdueDays is >= 31 and <= 60), Sum(r => r.OverdueDays > 60), g.Sum(r => r.Outstanding)) { Owed = g.Where(r => r.Owed > 0).Sum(r => r.Owed) };
         }).OrderBy(r => r.EmployeeCode, StringComparer.Ordinal).ToList();
     }
 
@@ -216,6 +221,10 @@ public sealed partial class AdvanceService
         var account = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == Role).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
         var lines = account is { } acc && vouchers.Count > 0
             ? await AdvanceBook.LinesAsync(db, companyId, acc, day, list.Count <= 20 ? vouchers.Select(v => v.Id).ToList() : null) : new List<AdvanceLedgerLine>();
+        // Phần chi vượt: chỉ đọc dòng của chứng từ quyết toán, chi bổ sung của các khoản (TK phải trả phần chi vượt dùng chung với các khoản phải trả khác).
+        var excessAccount = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == ExcessRole).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
+        var overVouchers = vouchers.Where(v => v.Role is AdvanceVoucherRole.Settlement or AdvanceVoucherRole.Extra).Select(v => v.Id).Distinct().ToList();
+        var excess = excessAccount is { } ex && overVouchers.Count > 0 ? await AdvanceBook.LinesAsync(db, companyId, ex, day, overVouchers) : new List<AdvanceLedgerLine>();
         var poIds = list.Where(a => a.PaymentOrderId != null).Select(a => a.PaymentOrderId!.Value).Concat(rounds.Where(r => r.PaymentOrderId != null).Select(r => r.PaymentOrderId!.Value)).ToList();
         var pos = poIds.Count == 0 ? new Dictionary<Guid, (string Number, PaymentOrderStatus Status)>()
             : await db.PaymentOrders.AsNoTracking().Where(p => poIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => (p.Number, p.Status));
@@ -225,14 +234,14 @@ public sealed partial class AdvanceService
         var byAdvance = rounds.ToLookup(r => r.AdvanceId);
         return list.Select(a =>
         {
-            var f = AdvanceBook.Figures(a, vouchers, byAdvance[a.Id].ToList(), lines, statuses, day);
+            var f = AdvanceBook.Figures(a, vouchers, byAdvance[a.Id].ToList(), lines, statuses, day, excess);
             var status = AdvanceBook.StatusOf(a, f);
             var overdue = f.Outstanding > 0 ? Math.Max(day.DayNumber - a.DueDate.DayNumber, 0) : 0;
             var emp = emps[a.EmployeeId];
             return new AdvanceRow(a.Id, a.Number, a.EmployeeId, emp.Code, emp.Name, a.Purpose, a.Amount, a.RequestDate, a.DueDate, status, f.PaymentVoucher?.Number, f.LastSettlement?.Number,
                 f.PaymentPending, f.SettlementPending, f.Outstanding, f.Rounds > 0 || f.Spent > 0 ? f.Spent : (decimal?)null, overdue)
             {
-                Department = a.Department, Paid = f.Paid, Refunded = f.Refunded, Payroll = f.Payroll, ExtraPaid = f.ExtraPaid, PaidDate = f.PaidDate,
+                Department = a.Department, Paid = f.Paid, Refunded = f.Refunded, Payroll = f.Payroll, ExtraPaid = f.ExtraPaid, Owed = f.Owed, PaidDate = f.PaidDate,
                 PaymentVoucherId = f.PaymentVoucher?.Id, PaymentVoucherType = f.PaymentVoucher?.Type,
                 PaymentOrderNumber = a.PaymentOrderId is { } po && pos.TryGetValue(po, out var o) ? o.Number : null, Rounds = f.Rounds, RowVersion = a.RowVersion,
             };
@@ -274,6 +283,6 @@ public sealed partial class AdvanceService
         var list = await db.AdvanceRequests.AsNoTracking().Where(a => a.CompanyId == companyId && a.Status != AdvanceStatus.Rejected && a.Status != AdvanceStatus.Cancelled).ToListAsync();
         var requested = list.Count(a => a.Status == AdvanceStatus.Requested);
         var rows = await RowsCoreAsync(companyId, list.Where(a => a.Status != AdvanceStatus.Requested).ToList(), today);
-        return (requested, rows.Count(r => r.Status == AdvanceStatus.Approved && !r.PaymentPending), rows.Count(r => r.OverdueDays > 0), rows.Count(r => r.Outstanding < 0 && !r.SettlementPending));
+        return (requested, rows.Count(r => r.Status == AdvanceStatus.Approved && !r.PaymentPending), rows.Count(r => r.OverdueDays > 0), rows.Count(r => r.Owed > 0 && !r.SettlementPending));
     }
 }

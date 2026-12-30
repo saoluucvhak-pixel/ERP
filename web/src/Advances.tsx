@@ -26,7 +26,7 @@ import { navStore } from './nav'
 type AStatus = 'Requested' | 'Approved' | 'Paid' | 'PartiallySettled' | 'Settled' | 'Rejected' | 'Cancelled'
 interface Row { id: string; number: string; employeeId: string; employeeCode: string; employeeName: string; purpose: string; amount: string; requestDate: string; dueDate: string; status: AStatus
   paymentVoucherNumber: string | null; settlementVoucherNumber: string | null; paymentPending: boolean; settlementPending: boolean; outstanding: string; spentAmount: string | null; overdueDays: number
-  department: string | null; paid: string; refunded: string; payroll: string; extraPaid: string; paidDate: string | null; paymentVoucherId: string | null; paymentVoucherType: string | null; paymentOrderNumber: string | null; rounds: number; rowVersion: number }
+  department: string | null; paid: string; refunded: string; payroll: string; extraPaid: string; owed: string; paidDate: string | null; paymentVoucherId: string | null; paymentVoucherType: string | null; paymentOrderNumber: string | null; rounds: number; rowVersion: number }
 interface Line { lineNo: number; expenseAccountCode: string; amount: string; description: string | null; documentNo: string | null; documentDate: string | null; round: number | null; kind: 'Expense' | 'SupplierPayment'
   partnerCode: string | null; partnerName: string | null; sellerName: string | null; sellerTaxCode: string | null; invoiceSeries: string | null; vatRate: string | null; vatAmount: string; vatAccountCode: string | null }
 interface Round { id: string; roundNo: number; date: string; spent: string; refund: string; payroll: string; extra: string; handling: string; isFinal: boolean; live: boolean
@@ -44,7 +44,8 @@ interface Request { id?: string; rowVersion?: number; employeeId: string; depart
 
 const STATUS_VI: Record<AStatus, string> = { Requested: 'Chờ duyệt', Approved: 'Đã duyệt', Paid: 'Đã chi', PartiallySettled: 'Quyết toán một phần', Settled: 'Đã quyết toán', Rejected: 'Từ chối', Cancelled: 'Đã hủy' }
 const HANDLING_VI: Record<string, string> = { NONE: 'Khớp số tạm ứng', REFUND_NOW: 'Nộp lại tiền', KEEP: 'Giữ lại trên TK tạm ứng', PAYROLL: 'Trừ vào lương', EXTRA_NOW: 'Chi bổ sung ngay', EXTRA_LATER: 'Ghi nhận, chi bổ sung sau' }
-const owes = (r: Row) => r.outstanding.startsWith('-')
+/** Còn phần chi vượt chờ chi bổ sung (trên TK phải trả phần chi vượt, hoặc số dư Có TK tạm ứng của dữ liệu cũ). */
+const owes = (r: Row) => r.owed !== '0' && !r.owed.startsWith('-')
 const stateText = (r: Row) => r.status === 'Approved' && r.paymentPending ? `Đã duyệt · ${r.paymentOrderNumber ? `ủy nhiệm chi ${r.paymentOrderNumber}` : `chứng từ chi ${r.paymentVoucherNumber}`} chờ ghi sổ`
   : r.settlementPending ? `${STATUS_VI[r.status]} · quyết toán chờ ghi sổ` : owes(r) ? `${STATUS_VI[r.status]} · còn phải chi bổ sung` : STATUS_VI[r.status]
 const vr = (r: { rowVersion: number }) => `rowVersion=${r.rowVersion}`
@@ -177,10 +178,11 @@ export function AdvancesView() {
     if (lines.some(l => !l.expenseAccountId || !l.amount)) { setError(new Error('Mỗi dòng cần tài khoản và số tiền hợp lệ.')); return }
     if (lines.length === 0 && handling !== 'REFUND_NOW') { setError(new Error('Đợt không có dòng chi chỉ dùng để nộp lại tiền tạm ứng.')); return }
     if ((handling === 'REFUND_NOW' || handling === 'EXTRA_NOW') && !settle.cash) { setError(new Error('Chọn tài khoản tiền nhận lại hoặc chi bổ sung.')); return }
+    if (handling === 'PAYROLL' && !settle.payrollLineId) { setError(new Error('Trừ lương: chọn khoản lương phải trả của nhân viên để trừ.')); return }
     const cashNow = handling === 'REFUND_NOW' || handling === 'EXTRA_NOW'
     const m = await post<{ round: number; voucher: { id: string; number: string } | null; cashVoucher: { id: string; number: string } | null; paymentOrder: { number: string } | null }>(`/advances/${settle.row.id}/settle?${vr(settle.row)}`, {
       date: settle.date, lines, cashAccountId: cashNow ? settle.cash : null, refund: handling === 'REFUND_NOW' ? diff : '0', final: true, handling, viaPaymentOrder: handling === 'EXTRA_NOW' && settle.viaOrder && isBank(settle.cash), note: settle.note || null,
-      payrollJournalLineId: handling === 'PAYROLL' ? settle.payrollLineId || null : null,
+      payrollJournalLineId: handling === 'PAYROLL' ? settle.payrollLineId : null,
     })
     setSettle(null)
     const made = [m.voucher && `chứng từ quyết toán ${m.voucher.number}`, m.cashVoucher && `chứng từ tiền ${m.cashVoucher.number}`, m.paymentOrder && `ủy nhiệm chi ${m.paymentOrder.number}`].filter(Boolean).join(', ')
@@ -226,7 +228,7 @@ export function AdvancesView() {
             <td>{r.number}<div className="muted">{formatDate(r.requestDate)}</div></td><td>{r.employeeCode} – {r.employeeName}{r.department && <div className="muted">{r.department}</div>}</td><td>{r.purpose}</td>
             <td className="num">{formatMoney(r.amount)}</td><td>{formatDate(r.dueDate)}{r.overdueDays > 0 && <div style={{ color: 'var(--danger, #c0392b)' }}>quá {r.overdueDays} ngày</div>}</td>
             <td>{stateText(r)}{r.rounds > 0 && <div className="muted">{r.rounds} đợt quyết toán</div>}</td>
-            <td className="num">{r.outstanding === '0' ? '' : owes(r) ? <span title="Công ty còn phải chi bổ sung">({formatMoney(neg(r.outstanding))})</span> : formatMoney(r.outstanding)}</td>
+            <td className="num">{owes(r) ? <span title="Công ty còn phải chi bổ sung">({formatMoney(r.owed)})</span> : r.outstanding === '0' ? '' : formatMoney(r.outstanding)}</td>
             <td style={{ whiteSpace: 'nowrap' }}>{!book && <>
               {r.status === 'Requested' && <><button className="primary" disabled={busy} onClick={() => startDecide(r)}>Duyệt / từ chối</button>
                 <button disabled={busy} onClick={() => setForm({ id: r.id, rowVersion: r.rowVersion, employeeId: r.employeeId, department: r.department ?? '', purpose: r.purpose, amount: r.amount, date: r.requestDate, due: r.dueDate })}>Sửa</button></>}
@@ -247,7 +249,7 @@ export function AdvancesView() {
           {aging.length === 0 && <tr><td colSpan={7} className="muted">Không có khoản tạm ứng đang giữ.</td></tr>}</tbody>
         <tfoot>{aging.length > 0 && <tr><td><b>Cộng</b></td>{(['notDue', 'over1To30', 'over31To60', 'over60', 'owed', 'total'] as const).map(k => <td key={k} className="num"><b>{formatMoney(addMoney(aging.map(a => a[k])))}</b></td>)}</tr>}</tfoot>
       </table>
-        <p className="muted">Số dư TK tạm ứng của từng nhân viên tại ngày {formatDate(asOf || today())} bằng tổng các khoản còn giữ trừ phần công ty còn phải chi bổ sung; đối chiếu với sổ cái ở Trung tâm đối chiếu, mục Sổ theo dõi tạm ứng.</p></div>}
+        <p className="muted">Số dư TK tạm ứng của từng nhân viên tại ngày {formatDate(asOf || today())} bằng tổng các khoản còn giữ, trừ phần chi vượt còn ghi Có TK tạm ứng ở các khoản quyết toán trước 30/12/2026; đối chiếu với sổ cái ở Trung tâm đối chiếu, mục Sổ theo dõi tạm ứng. Phần chi vượt quyết toán từ 30/12/2026 nằm trên TK phải trả nhân viên phần chi vượt, chỉ hiện ở cột Công ty còn phải chi.</p></div>}
 
       {form && <Modal title={form.id ? 'Sửa đề nghị tạm ứng' : 'Đề nghị tạm ứng'} onClose={() => setForm(null)} busy={busy} dirty={formDirty} onSubmit={saveRequest}
         footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy} onClick={saveRequest}>{form.id ? 'Lưu' : 'Lập đề nghị'}</button></>}>
@@ -273,7 +275,7 @@ export function AdvancesView() {
 
       {pay && <Modal title={`${pay.extra ? 'Chi bổ sung' : 'Chi tạm ứng'} ${pay.row.number}`} onClose={() => setPay(null)} busy={busy} dirty={payDirty}
         footer={<><ModalClose disabled={busy} /><button className="primary" disabled={busy || !pay.cash} onClick={doPay}>{pay.viaOrder && isBank(pay.cash) ? 'Lập ủy nhiệm chi' : 'Lập chứng từ chi'}</button></>}>
-        <p>{pay.row.employeeName} nhận <b>{formatMoney(pay.extra ? neg(pay.row.outstanding) : pay.row.amount)}</b>. Tiền mặt lập phiếu chi 02-TT (lên sổ quỹ), tài khoản ngân hàng lập báo nợ hoặc ủy nhiệm chi.</p>
+        <p>{pay.row.employeeName} nhận <b>{formatMoney(pay.extra ? pay.row.owed : pay.row.amount)}</b>. Tiền mặt lập phiếu chi 02-TT (lên sổ quỹ), tài khoản ngân hàng lập báo nợ hoặc ủy nhiệm chi.</p>
         <div className="form-row"><label>Tài khoản tiền chi<AccountSelect accounts={cashAccounts} value={pay.cash} onChange={id => setPay({ ...pay, cash: id })} /></label>
           <label>Ngày chi<input type="date" value={pay.date} onChange={e => setPay({ ...pay, date: e.target.value })} /></label>
           {isBank(pay.cash) && <label><input type="checkbox" checked={pay.viaOrder} onChange={e => setPay({ ...pay, viaOrder: e.target.checked })} /> Chuyển khoản bằng ủy nhiệm chi</label>}</div>
@@ -321,9 +323,10 @@ export function AdvancesView() {
           {handling === 'EXTRA_NOW' && isBank(settle.cash) && <label><input type="checkbox" checked={settle.viaOrder} onChange={e => setSettle({ ...settle, viaOrder: e.target.checked })} /> Chuyển khoản bằng ủy nhiệm chi</label>}</div>}
         {handling === 'KEEP' && <p className="muted">Số còn lại vẫn trên TK tạm ứng của nhân viên, chuyển sang mục I.1 của đợt quyết toán sau.</p>}
         {handling === 'PAYROLL' && <><label>Trừ vào khoản lương phải trả<select aria-label="Khoản lương phải trả" value={settle.payrollLineId} onChange={e => setSettle({ ...settle, payrollLineId: e.target.value })}>
-          <option value="">(chưa ghép, trừ tay khi trả lương)</option>{wages.map(it => <option key={it.journalLineId} value={it.journalLineId}>{it.voucherNumber} · {formatDate(it.postingDate)} · còn {formatMoney(it.open)}</option>)}</select></label>
-          <p className="muted">Ghi Nợ TK phải trả người lao động / Có TK tạm ứng. Chọn khoản lương thì số chờ trả của khoản đó giảm ngay khi ghi sổ; không chọn thì hàng chờ trả lương vẫn hiện đủ số, kế toán phải tự trừ.</p></>}
-        {handling === 'EXTRA_LATER' && <p className="muted">Ghi Có TK tạm ứng phần vượt; sau đó bấm Chi bổ sung để lập phiếu chi hoặc ủy nhiệm chi.</p>}
+          <option value="">(chọn khoản lương)</option>{wages.map(it => <option key={it.journalLineId} value={it.journalLineId}>{it.voucherNumber} · {formatDate(it.postingDate)} · còn {formatMoney(it.open)}</option>)}</select></label>
+          {wages.length === 0 && <p className="msg error" role="status">Nhân viên chưa có khoản lương phải trả còn mở. Ghi sổ bảng lương trước, hoặc chọn nộp lại tiền, giữ lại trên TK tạm ứng.</p>}
+          <p className="muted">Ghi Nợ TK phải trả người lao động / Có TK tạm ứng, trừ thẳng vào khoản lương đã chọn: số chờ trả của khoản đó giảm ngay khi ghi sổ.</p></>}
+        {(handling === 'EXTRA_NOW' || handling === 'EXTRA_LATER') && <p className="muted">Phần chi vượt ghi Có TK phải trả nhân viên phần chi vượt (khai ở Thiết lập, tab Vai trò tài khoản), TK tạm ứng về 0.{handling === 'EXTRA_LATER' ? ' Sau đó bấm Chi bổ sung để lập phiếu chi hoặc ủy nhiệm chi.' : ''}</p>}
         <div className="form-row"><label>Ngày quyết toán<input type="date" value={settle.date} onChange={e => setSettle({ ...settle, date: e.target.value })} /></label>
           <label>Ghi chú<input value={settle.note} onChange={e => setSettle({ ...settle, note: e.target.value })} /></label></div>
       </Modal>}

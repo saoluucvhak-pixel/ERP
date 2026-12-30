@@ -21,11 +21,13 @@ public class CashRuleDefaultsTests
         await s.Rules.SetRoleMappingAsync(h.Admin, "AP_TRADE", "AP");
         h.Acc["ADV"] = (await s.Setup.CreateAccountAsync(h.Admin, "ADV", "Tạm ứng (thử)", null, true, true, BalanceDisplay.GrossByPartner, OpenItemNature.Receivable)).Id;
         await s.Rules.SetRoleMappingAsync(h.Admin, "ADVANCE", "ADV");
+        h.Acc["ADVX"] = (await s.Setup.CreateAccountAsync(h.Admin, "ADVX", "Phải trả nhân viên chi vượt tạm ứng (thử)", null, true, true, BalanceDisplay.GrossByPartner, OpenItemNature.Payable)).Id;
+        await s.Rules.SetRoleMappingAsync(h.Admin, "ADVANCE_EXCESS_PAYABLE", "ADVX");
         Assert.All(await s.Rules.CashDefaultsAsync(h.Preparer), r => Assert.Equal("Ready", r.State));
         Assert.Contains("Thiết lập", (await Fails(() => s.Rules.ResolveAsync(h.CompanyId, VoucherTypes.CashReceipt, "CUSTOMER_RECEIPT", Mar10))).Message);
 
         var rows = await s.Rules.EnableCashDefaultsAsync(h.Admin);
-        Assert.Equal(10, rows.Count);
+        Assert.Equal(12, rows.Count);
         Assert.All(rows, r => Assert.Equal("Active", r.State));
 
         async Task<string> Book(string type, string ev, string main, string? partner, string? counter)
@@ -41,9 +43,12 @@ public class CashRuleDefaultsTests
         Assert.Equal("Debit:AP* Credit:CASH", await Book(VoucherTypes.CashPayment, "SUPPLIER_PAYMENT", "CASH", "NCC01", null));
         Assert.Equal("Debit:AP* Credit:BANK", await Book(VoucherTypes.BankPayment, "SUPPLIER_PAYMENT", "BANK", "NCC01", null));
         Assert.Equal("Debit:BANK2 Credit:BANK", await Book(VoucherTypes.BankPayment, "INTERNAL_TRANSFER", "BANK", null, "BANK2"));
+        // Chi bổ sung phần chi vượt tạm ứng: Nợ TK phải trả nhân viên phần chi vượt theo nhân viên, không Nợ TK tạm ứng.
+        Assert.Equal("Debit:ADVX* Credit:CASH", await Book(VoucherTypes.CashPayment, "ADVANCE_EXTRA_PAYMENT", "CASH", "KH01", null));
+        Assert.Equal("Debit:ADVX* Credit:BANK", await Book(VoucherTypes.BankPayment, "ADVANCE_EXTRA_PAYMENT", "BANK", "KH01", null));
 
         await s.Rules.EnableCashDefaultsAsync(h.Admin);   // bấm lần hai không tạo thêm
-        Assert.Equal(10, await s.Db.PostingRules.CountAsync(r => r.CompanyId == h.CompanyId));
+        Assert.Equal(12, await s.Db.PostingRules.CountAsync(r => r.CompanyId == h.CompanyId));
     }
 
     [Fact]
@@ -53,8 +58,9 @@ public class CashRuleDefaultsTests
         using var s = h.NewScope();
         await s.Rules.SetRoleMappingAsync(h.Admin, "AR_TRADE", "AR");
         var rows = await s.Rules.EnableCashDefaultsAsync(h.Admin);
-        Assert.Equal(["Active", "Active", "Active", "Active"], rows.Where(r => r.BusinessEvent is not ("SUPPLIER_PAYMENT" or "ADVANCE_PAYMENT" or "ADVANCE_REFUND")).Select(r => r.State));
+        Assert.Equal(["Active", "Active", "Active", "Active"], rows.Where(r => r.BusinessEvent is not ("SUPPLIER_PAYMENT" or "ADVANCE_PAYMENT" or "ADVANCE_REFUND" or "ADVANCE_EXTRA_PAYMENT")).Select(r => r.State));
         Assert.All(rows.Where(r => r.BusinessEvent is "ADVANCE_PAYMENT" or "ADVANCE_REFUND"), r => { Assert.Equal("Blocked", r.State); Assert.Contains("ADVANCE", r.Problem); });
+        Assert.All(rows.Where(r => r.BusinessEvent == "ADVANCE_EXTRA_PAYMENT"), r => { Assert.Equal("Blocked", r.State); Assert.Contains("ADVANCE_EXCESS_PAYABLE", r.Problem); });
         Assert.All(rows.Where(r => r.BusinessEvent == "SUPPLIER_PAYMENT"), r => { Assert.Equal("Blocked", r.State); Assert.Contains("AP_TRADE", r.Problem); });
     }
 
