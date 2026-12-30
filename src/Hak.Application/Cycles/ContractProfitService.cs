@@ -19,8 +19,10 @@ public sealed record ContractProfitInput(DateOnly From, DateOnly To, IReadOnlyLi
 
 /// <param name="UncostedLines">Dòng hàng qua kho chưa có giá vốn (chờ tính giá).</param>
 /// <param name="NoStockLines">Dòng không gắn phiếu kho (dịch vụ, khác): giá vốn 0, cần xem chi phí trực tiếp có nằm ở chi phí chung không.</param>
+/// <param name="DirectCost">Chi phí trực tiếp: Nợ − Có của các dòng sổ cái gắn hợp đồng bán này (vận chuyển, thuê ngoài, hoa hồng…), không gồm kết chuyển cuối kỳ.
+/// <paramref name="Net"/> = doanh thu − giá vốn − chi phí trực tiếp − chi phí chung.</param>
 public sealed record ContractProfitRow(Guid? ContractId, string Code, string Name, string PartnerCode, decimal Revenue, decimal Cost, decimal Gross, decimal Overhead, decimal Net,
-    decimal? MarginPercent, decimal Quantity, string? Unit, int UncostedLines, int NoStockLines);
+    decimal? MarginPercent, decimal Quantity, string? Unit, int UncostedLines, int NoStockLines, decimal DirectCost = 0);
 
 /// <summary>Đơn chỉ có số hợp đồng gõ tay, chưa gắn hợp đồng trong phần mềm: chờ gán tay, không tự gán theo đối tác (quyết định 26).</summary>
 public sealed record TypedContractOrder(Guid OrderId, string Number, DateOnly OrderDate, string PartnerCode, string ContractNo);
@@ -64,7 +66,18 @@ public sealed class ContractProfitService(HakDbContext db)
         foreach (var a in await SalesReportService.CostAdjustmentsAsync(db, ctx.CompanyId, input.From, input.To))
             lines.Add((byInvoiceItem.GetValueOrDefault((a.InvoiceId, (Guid?)a.ItemId)), a.InvoiceId, a.ItemId, 0m, a.Amount, 0m, false, false));
 
-        var contractIds = lines.Where(l => l.Contract != null).Select(l => l.Contract!.Value).Distinct().ToList();
+        // Chi phí trực tiếp gắn hợp đồng bán trên dòng chứng từ, hóa đơn mua dịch vụ (quyết định của anh 30/12/2026). Không gồm kết chuyển cuối kỳ và đảo của kết chuyển,
+        // như chi phí chung bên dưới, để tháng đã kết chuyển không ra số khác.
+        var direct = (await (from l in db.JournalLines
+                             join e in db.JournalEntries on l.JournalEntryId equals e.Id
+                             join v in db.Vouchers on e.VoucherId equals v.Id
+                             join o in db.Vouchers on v.ReversesVoucherId equals (Guid?)o.Id into os
+                             from o in os.DefaultIfEmpty()
+                             where l.CompanyId == ctx.CompanyId && l.SalesContractId != null && l.PostingDate >= input.From && l.PostingDate <= input.To
+                                   && e.VoucherType != VoucherTypes.Closing && (o == null || o.VoucherType != VoucherTypes.Closing)
+                             select new { Contract = l.SalesContractId!.Value, l.Side, l.Amount }).AsNoTracking().ToListAsync())
+            .GroupBy(x => x.Contract).ToDictionary(g => g.Key, g => g.Sum(x => x.Side == Side.Debit ? x.Amount : -x.Amount));
+        var contractIds = lines.Where(l => l.Contract != null).Select(l => l.Contract!.Value).Concat(direct.Keys).Distinct().ToList();
         var contracts = await db.Contracts.AsNoTracking().Where(c => contractIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id);
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id, p => p.Code);
         ContractProfitRow Row(Guid? id, IEnumerable<(Guid? Contract, Guid InvoiceId, Guid? ItemId, decimal Rev, decimal Cost, decimal Qty, bool Uncosted, bool NoStock)> g, decimal overhead)
@@ -72,13 +85,18 @@ public sealed class ContractProfitService(HakDbContext db)
             var list = g.ToList();
             var units = list.Where(x => x.Qty != 0 && x.ItemId is { } it && items.ContainsKey(it)).Select(x => items[x.ItemId!.Value].Unit).Distinct().ToList();
             var (rev, cost) = (list.Sum(x => x.Rev), list.Sum(x => x.Cost));
-            var net = rev - cost - overhead;
+            var dc = id is { } did ? direct.GetValueOrDefault(did) : 0;
+            var net = rev - cost - dc - overhead;
             var c = id is { } cid ? contracts[cid] : null;
             return new ContractProfitRow(id, c?.Code ?? "", c?.Name ?? "Chưa gắn hợp đồng", c is null ? "" : partners.GetValueOrDefault(c.PartnerId, ""), rev, cost, rev - cost, overhead, net,
-                rev == 0 ? null : MoneyMath.Round(net / rev * 100, 2), units.Count == 1 ? list.Sum(x => x.Qty) : 0, units.Count == 1 ? units[0] : null, list.Count(x => x.Uncosted), list.Count(x => x.NoStock && x.Rev != 0));
+                rev == 0 ? null : MoneyMath.Round(net / rev * 100, 2), units.Count == 1 ? list.Sum(x => x.Qty) : 0, units.Count == 1 ? units[0] : null, list.Count(x => x.Uncosted), list.Count(x => x.NoStock && x.Rev != 0), dc);
         }
-        var groups = lines.Where(l => l.Contract != null).GroupBy(l => l.Contract!.Value).OrderBy(g => contracts[g.Key].Code, StringComparer.Ordinal).ToList();
-        var bare = groups.Select(g => Row(g.Key, g, 0)).ToList();
+        // Hợp đồng chỉ có chi phí trực tiếp trong kỳ (chưa có doanh thu) vẫn có dòng, để lãi lỗ thấy được chi phí đã bỏ ra.
+        var empty = new List<(Guid? Contract, Guid InvoiceId, Guid? ItemId, decimal Rev, decimal Cost, decimal Qty, bool Uncosted, bool NoStock)>();
+        var groups = lines.Where(l => l.Contract != null).GroupBy(l => l.Contract!.Value).Select(g => (g.Key, Items: g.ToList()))
+            .Concat(direct.Keys.Where(k => lines.All(l => l.Contract != k)).Select(k => (Key: k, Items: empty)))
+            .OrderBy(g => contracts[g.Key].Code, StringComparer.Ordinal).ToList();
+        var bare = groups.Select(g => Row(g.Key, g.Items, 0)).ToList();
 
         // Chi phí chung của kỳ: tổng Nợ − Có trên các tài khoản đã chọn và tài khoản con.
         decimal overheadTotal = 0;
@@ -97,7 +115,7 @@ public sealed class ContractProfitService(HakDbContext db)
                               join v in db.Vouchers on e.VoucherId equals v.Id
                               join o in db.Vouchers on v.ReversesVoucherId equals (Guid?)o.Id into os
                               from o in os.DefaultIfEmpty()
-                              where l.CompanyId == ctx.CompanyId && ids.Contains(l.AccountId) && l.PostingDate >= input.From && l.PostingDate <= input.To
+                              where l.CompanyId == ctx.CompanyId && ids.Contains(l.AccountId) && l.PostingDate >= input.From && l.PostingDate <= input.To && l.SalesContractId == null
                                     && e.VoucherType != VoucherTypes.Closing && (o == null || o.VoucherType != VoucherTypes.Closing)
                               select new { l.Side, l.Amount }).AsNoTracking().ToListAsync();
             overheadTotal = overheadLines.Sum(r => r.Side == Side.Debit ? r.Amount : -r.Amount);
@@ -121,7 +139,7 @@ public sealed class ContractProfitService(HakDbContext db)
             else shares = Hak.Application.Production.ProductionCostService.Spread(MoneyMath.Round(overheadTotal, dp), weights, dp);
         }
         if (pending is not null) shares = new decimal[bare.Count];
-        var rows = groups.Select((g, i) => Row(g.Key, g, shares[i])).ToList();
+        var rows = groups.Select((g, i) => Row(g.Key, g.Items, shares[i])).ToList();
         var unlinked = Row(null, lines.Where(l => l.Contract == null), 0);
 
         var typed = await (from o in db.TradeOrders.AsNoTracking() join p in db.BusinessPartners.AsNoTracking() on o.PartnerId equals p.Id

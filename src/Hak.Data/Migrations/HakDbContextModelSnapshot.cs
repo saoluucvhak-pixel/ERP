@@ -6527,6 +6527,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("posting_date");
 
+                    b.Property<Guid?>("SalesContractId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("sales_contract_id");
+
                     b.Property<int>("Side")
                         .HasColumnType("INTEGER")
                         .HasColumnName("side");
@@ -6551,6 +6555,9 @@ namespace Hak.Data.Migrations
 
                     b.HasIndex("CompanyId", "PartnerId", "AccountId")
                         .HasDatabaseName("ix_journal_lines_company_id_partner_id_account_id");
+
+                    b.HasIndex("CompanyId", "SalesContractId", "PostingDate")
+                        .HasDatabaseName("ix_journal_lines_company_id_sales_contract_id_posting_date");
 
                     b.ToTable("journal_lines", t =>
                         {
@@ -14244,6 +14251,10 @@ namespace Hak.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("receipt_value");
 
+                    b.Property<Guid?>("SalesContractId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("sales_contract_id");
+
                     b.Property<Guid?>("StockDocumentId")
                         .HasColumnType("TEXT")
                         .HasColumnName("stock_document_id");
@@ -16350,6 +16361,10 @@ namespace Hak.Data.Migrations
                     b.Property<Guid?>("PartnerId")
                         .HasColumnType("TEXT")
                         .HasColumnName("partner_id");
+
+                    b.Property<Guid?>("SalesContractId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("sales_contract_id");
 
                     b.Property<Guid?>("SettleJournalLineId")
                         .HasColumnType("TEXT")

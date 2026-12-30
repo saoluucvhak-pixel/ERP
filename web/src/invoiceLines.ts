@@ -18,7 +18,8 @@ export interface Candidate { key: string; label: string; partnerId: string | nul
 /** `auto` giữ giá trị đã điền từ nguồn: trường nào khác giá trị này là do người dùng tự sửa. */
 export interface LineDraft { candidate: string; basis: Basis; price: string; vat: string; qty: string; accountId: string; description: string; discPct: string; discAmt: string; auto?: Partial<Record<Inherited, string>>
   /** Khoản thu hộ (hóa đơn bán, không gắn phiếu kho): mặt hàng phí thu hộ; không chịu thuế GTGT, ghi Có tài khoản phải trả thu hộ. */ feeItemId?: string
-  /** Bộ phận nhận doanh thu, chi phí của dòng (không bắt buộc). */ costCenterId?: string }
+  /** Bộ phận nhận doanh thu, chi phí của dòng (không bắt buộc). */ costCenterId?: string
+  /** Hợp đồng bán nhận chi phí trực tiếp (chỉ dòng dịch vụ của hóa đơn mua, không qua kho). */ salesContractId?: string }
 type Inherited = 'price' | 'vat' | 'qty' | 'description'
 const FIELD_VI: Record<Inherited, string> = { price: 'đơn giá', vat: 'thuế suất', qty: 'số lượng', description: 'diễn giải' }
 const INHERITED = Object.keys(FIELD_VI) as Inherited[]
@@ -119,7 +120,7 @@ export function lineInput(l: LineDraft, index: number, all: LineDraft[], candida
   if ((l.discPct.trim() && discountPercent == null) || (l.discAmt.trim() && discountAmount == null)) throw new Error(`${at}: chiết khấu không hợp lệ.`)
   const qty = parseMoney(l.qty)
   if (!qty || qty === '0' || qty.startsWith('-')) throw new Error(`${at}: số lượng không hợp lệ.`)
-  const common = { unitPrice: price, vatRate: optionalRate(l.vat), description: l.description || null, discountPercent, discountAmount, ...(l.costCenterId ? { costCenterId: l.costCenterId } : {}) }
+  const common = { unitPrice: price, vatRate: optionalRate(l.vat), description: l.description || null, discountPercent, discountAmount, ...(l.costCenterId ? { costCenterId: l.costCenterId } : {}), ...(l.salesContractId && !c?.stock ? { salesContractId: l.salesContractId } : {}) }
   if (!c && l.feeItemId) {
     if (common.vatRate != null) throw new Error(`${at}: khoản thu hộ không chịu thuế GTGT, để trống thuế suất.`)
     return { ...common, basis: 'Quantity' as Basis, quantity: qty, accountId: null, itemId: l.feeItemId, isPassThroughFee: true }

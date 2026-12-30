@@ -40,6 +40,8 @@ public sealed class JournalLine
     public string? CashFlowCode { get; set; }
     /// <summary>Trung tâm chi phí chép từ dòng chứng từ; null với dữ liệu ghi trước khi có chiều này.</summary>
     public Guid? CostCenterId { get; set; }
+    /// <summary>Hợp đồng bán nhận chi phí trực tiếp, chép từ dòng chứng từ (chiều quản trị, không đổi số dư).</summary>
+    public Guid? SalesContractId { get; set; }
 }
 
 /// <summary>Signed-balance arithmetic (docs/01 §1, master prompt §36).</summary>

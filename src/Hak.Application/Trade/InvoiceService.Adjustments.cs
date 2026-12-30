@@ -253,7 +253,7 @@ public sealed partial class InvoiceService
             var line = new CommercialInvoiceLine
             {
                 Id = Ids.New(), InvoiceId = inv.Id, CompanyId = ctx.CompanyId, LineNo = ++n, AdjustsLineNo = ol.LineNo, ItemId = ol.ItemId,
-                AccountId = ol.AccountId, VatRate = ol.VatRate, Description = l.Description, IsPassThroughFee = ol.IsPassThroughFee, CostCenterId = ol.CostCenterId,
+                AccountId = ol.AccountId, VatRate = ol.VatRate, Description = l.Description, IsPassThroughFee = ol.IsPassThroughFee, CostCenterId = ol.CostCenterId, SalesContractId = ol.SalesContractId,
             };
             if (input.Purpose == InvoicePurpose.Return)
             {
@@ -494,7 +494,7 @@ public sealed partial class InvoiceService
                         Description: $"Điều chỉnh giá vốn hàng đã xuất theo {label}"));
             }
             else
-                gl.Add(new VoucherLineInput(ol.AccountId!.Value, change > 0 ? Side.Debit : Side.Credit, Math.Abs(change), Description: l.Description ?? label));
+                gl.Add(new VoucherLineInput(ol.AccountId!.Value, change > 0 ? Side.Debit : Side.Credit, Math.Abs(change), Description: l.Description ?? label, SalesContractId: ol.SalesContractId));
         }
         var vat = inv.Lines.Sum(x => x.VatAmount);
         if (vat > 0) gl.Add(new VoucherLineInput(role("VAT_INPUT"), reduces ? Side.Credit : Side.Debit, vat, Description: reduces ? "Giảm thuế GTGT đầu vào" : "Thuế GTGT đầu vào"));
