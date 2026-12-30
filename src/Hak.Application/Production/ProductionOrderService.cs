@@ -633,7 +633,7 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
     public async Task<IReadOnlyList<ProductionOrderRow>> ListAsync(SessionContext ctx)
     {
         ctx.Require(Permissions.ReportView);
-        var orders = await db.ProductionOrders.AsNoTracking().Where(o => o.CompanyId == ctx.CompanyId).OrderByDescending(o => o.CreatedAt).Take(ListLimits.Rows).ToListAsync();
+        var orders = await db.ProductionOrders.AsNoTracking().Where(o => o.CompanyId == ctx.CompanyId).OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.Number).ThenBy(o => o.Id).Take(ListLimits.Rows).ToListAsync();
         var ids = orders.Select(o => o.ItemId).Distinct().ToList();
         var items = await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
         return orders.Select(o => new ProductionOrderRow(o.Id, o.Number, o.ItemId, items[o.ItemId].Code, items[o.ItemId].Name, items[o.ItemId].Unit, o.PlannedQuantity, o.ActualQuantity,

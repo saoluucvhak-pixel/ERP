@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { cappedNote } from './listpages'
 import { get, post } from './api'
 import { askText } from './ask'
 import { ErrorBox, ExportButton, FlowStrip, Modal, ModalClose } from './common'
@@ -91,7 +92,7 @@ export function ServiceAcceptancesView() {
           <tbody>{cands.map(c => <tr key={`${c.orderId}-${c.orderLineNo}`}><td>{c.orderNumber}</td><td>{c.orderLineNo}</td><td>{c.itemCode} – {c.itemName}</td><td className="num">{formatMoney(c.ordered)}</td><td className="num">{formatMoney(c.accepted)}</td><td className="num">{formatMoney(c.invoiced)}</td><td className="num"><b>{formatMoney(c.remaining)}</b></td><td><button className="primary" onClick={() => navStore.go?.('trade', kind, { from: { type: 'order', id: c.orderId } })}>Lập hóa đơn</button></td></tr>)}
             {cands.length === 0 && <tr><td colSpan={8} className="muted">Không có dịch vụ nào chờ lập hóa đơn.</td></tr>}</tbody></table></div></section>
       <section className="panel"><h3>Biên bản nghiệm thu</h3>
-        <SmartFilter label="Biên bản nghiệm thu" dateLabel="ngày nghiệm thu" allDates {...lf.bar} placeholder="Tìm số biên bản, đơn hàng, đối tượng, dịch vụ" selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]} />
+        <SmartFilter label="Biên bản nghiệm thu" dateLabel="ngày nghiệm thu" allDates {...lf.bar} note={cappedNote(rows.length)} placeholder="Tìm số biên bản, đơn hàng, đối tượng, dịch vụ" selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]} />
         <div className="scroll"><table className="grid"><thead><tr><th>Số</th><th>Ngày</th><th>Đơn</th><th>Đối tượng</th><th>Dịch vụ nghiệm thu</th><th>Trạng thái</th><th /></tr></thead>
           <tbody>{lf.shown.map(r => <tr key={r.id} {...focusRowProps(r.id, openId)}><td>{r.number}</td><td>{formatDate(r.acceptanceDate)}</td><td>{r.orderNumber}</td><td>{r.partnerCode} – {r.partnerName}</td>
             <td>{r.lines.map(l => `${l.itemCode} × ${formatMoney(l.quantity)} ${l.unit} (dòng ${l.orderLineNo})`).join('; ')}{r.note ? <div className="muted">{r.note}</div> : null}</td>

@@ -198,6 +198,11 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
         if (used.Count == 0) return;
         if (input.PartnerId != order.PartnerId || input.Currency != order.Currency)
             throw new DomainException(ErrorCodes.OrderMismatch, $"Đơn {order.Number} đã có phiếu kho, nghiệm thu hoặc hóa đơn nên không đổi được đối tượng và loại tiền.");
+        // Mục 38 của khảo sát: phần đã thực hiện thuộc hợp đồng đang gắn, nên đơn đã phát sinh không đổi sang hợp đồng khác, không bỏ hợp đồng.
+        // Đơn cũ chưa gắn hợp đồng (chỉ có số gõ tay) vẫn gán được, và lần gán đó vẫn qua kiểm soát số lượng, giá trị cam kết của hợp đồng.
+        if (order.ContractId is { } had && input.ContractId != had)
+            throw new DomainException(ErrorCodes.OrderMismatch, $"Đơn {order.Number} đã có phiếu kho, nghiệm thu hoặc hóa đơn theo hợp đồng {order.ContractNo}, nên không đổi sang hợp đồng khác hay bỏ hợp đồng. "
+                + "Muốn chuyển, hủy hoặc trả lại các chứng từ đã thực hiện trước, hoặc đóng đơn này và lập đơn mới theo hợp đồng đúng.");
         var tolerance = 1 + input.OverDeliveryTolerancePercent / 100m;
         foreach (var (no, u) in used.OrderBy(x => x.Key))
         {

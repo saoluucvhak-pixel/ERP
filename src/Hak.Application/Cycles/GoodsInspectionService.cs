@@ -90,8 +90,11 @@ public sealed class GoodsInspectionService(HakDbContext db, AuditService audit, 
         var docs = await q.OrderByDescending(d => d.DocumentDate).ThenByDescending(d => d.Number).ThenBy(d => d.Id).Take(ListLimits.Rows).ToListAsync();
         var ids = docs.Select(d => d.Id).ToList();
         var bbs = await db.GoodsInspections.AsNoTracking().Include(i => i.Lines).Where(i => ids.Contains(i.StockDocumentId) && !i.IsCancelled).ToListAsync();
-        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
-        var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id);
+        // N3: chỉ nạp vật tư của các biên bản và nhà cung cấp của các phiếu trong danh sách.
+        var itemIds = bbs.SelectMany(i => i.Lines).Select(l => l.ItemId).Distinct().ToList();
+        var partnerIds = docs.Where(d => d.PartnerId != null).Select(d => d.PartnerId!.Value).Distinct().ToList();
+        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId && itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
+        var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && partnerIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
         var rows = docs.Select(d =>
         {
             var bb = bbs.FirstOrDefault(i => i.StockDocumentId == d.Id);
