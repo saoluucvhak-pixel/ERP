@@ -23,7 +23,9 @@ public sealed record InvoiceLineInput(decimal UnitPrice, Guid? StockDocumentId =
     /// <summary>Dịch vụ hoặc khoản thu hộ không gắn đơn hàng: tài khoản và loại dòng lấy theo mặt hàng.</summary>
     Guid? ItemId = null,
     /// <summary>Dòng thu hộ, phí nhà nước (chỉ hóa đơn bán): không chịu thuế GTGT, ghi Có tài khoản phải trả thu hộ.</summary>
-    bool IsPassThroughFee = false, Guid? CostCenterId = null);
+    bool IsPassThroughFee = false, Guid? CostCenterId = null,
+    /// <summary>Hóa đơn mua: dòng dịch vụ (không qua kho) là chi phí trực tiếp của hợp đồng bán này (vận chuyển, thuê ngoài, hoa hồng).</summary>
+    Guid? SalesContractId = null);
 
 public sealed record InvoiceInput(InvoiceKind Kind, Guid PartnerId, string InvoiceSeries, string InvoiceNo, DateOnly InvoiceDate, DateOnly PostingDate,
     string Description, IReadOnlyList<InvoiceLineInput> Lines, DateOnly? DueDate = null, string? Currency = null, decimal? ExchangeRate = null,
@@ -391,7 +393,8 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                         }
                     }
                     // GRNI is followed per supplier (company decision 16/10/2026: a 331 detail account), as the receipt posted it.
-                    gl.Add(new VoucherLineInput(debit, Side.Debit, l.BookAmount, l.StockDocumentId is null ? null : inv.PartnerId, Description: l.Description, CostCenterId: l.StockDocumentId is null ? l.CostCenterId : null));
+                    gl.Add(new VoucherLineInput(debit, Side.Debit, l.BookAmount, l.StockDocumentId is null ? null : inv.PartnerId, Description: l.Description, CostCenterId: l.StockDocumentId is null ? l.CostCenterId : null,
+                        SalesContractId: l.StockDocumentId is null ? l.SalesContractId : null));
                 }
                 else
                 {
@@ -598,9 +601,19 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
         var line = new CommercialInvoiceLine
         {
             Id = Ids.New(), InvoiceId = inv.Id, CompanyId = ctx.CompanyId, LineNo = lineNo, Basis = l.Basis, UnitPrice = l.UnitPrice,
-            VatRate = l.VatRate, AccountId = l.AccountId, Description = l.Description, CostCenterId = l.CostCenterId,
+            VatRate = l.VatRate, AccountId = l.AccountId, Description = l.Description, CostCenterId = l.CostCenterId, SalesContractId = l.SalesContractId,
         };
         await Management.CostCenterService.RequireAsync(db, ctx.CompanyId, l.CostCenterId, $"Dòng {lineNo}");
+        if (l.SalesContractId is { } scId)
+        {
+            // Hàng qua kho đã có giá vốn khi bán, gắn nữa là tính hai lần: chỉ dòng dịch vụ của hóa đơn mua.
+            if (inv.Kind != InvoiceKind.Purchase || l.StockDocumentId is not null)
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {lineNo}: chỉ gắn hợp đồng bán cho dòng dịch vụ (không qua kho) của hóa đơn mua.");
+            var sc = await db.Contracts.AsNoTracking().FirstOrDefaultAsync(c => c.Id == scId && c.CompanyId == ctx.CompanyId)
+                     ?? throw new DomainException(ErrorCodes.NotFound, $"Dòng {lineNo}: hợp đồng bán không tồn tại.");
+            if (sc.Kind != InvoiceKind.Sales || sc.Status is not (ContractStatus.Active or ContractStatus.Completed))
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Dòng {lineNo}: {sc.Code} không phải hợp đồng bán đã duyệt.");
+        }
 
         if (l.StockDocumentId is { } sd)
         {

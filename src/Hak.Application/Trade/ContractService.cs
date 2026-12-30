@@ -666,6 +666,27 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
 /// <summary>Kiểm soát đơn kế thừa hợp đồng (giai đoạn 3–4): hợp đồng đang hiệu lực, chưa hết hạn, đúng đối tác và loại, vật tư có trong hợp đồng, không vượt số lượng / giá trị cam kết còn lại.</summary>
 public static class ContractControl
 {
+    /// <summary>
+    /// Dòng chứng từ gắn hợp đồng bán làm chi phí trực tiếp (quyết định của anh 30/12/2026): hợp đồng bán của công ty, đã duyệt (đang hiệu lực hoặc đã thanh lý).
+    /// Không gắn vào dòng tiền hay dòng công nợ, vì phần đó không phải chi phí và sẽ bị tính hai lần. Chứng từ đảo ghi lại đúng dòng gốc nên không kiểm lại.
+    /// </summary>
+    internal static async Task CheckDirectCostsAsync(HakDbContext db, Voucher v, IReadOnlyDictionary<Guid, Hak.Domain.Catalog.Account> accounts, List<ValidationError> errors)
+    {
+        if (v.VoucherType == VoucherTypes.Reversal) return;
+        var tagged = v.Lines.Where(l => l.SalesContractId is not null).ToList();
+        if (tagged.Count == 0) return;
+        var ids = tagged.Select(l => l.SalesContractId!.Value).Distinct().ToList();
+        var known = await db.Contracts.AsNoTracking().Where(c => ids.Contains(c.Id) && c.CompanyId == v.CompanyId).ToDictionaryAsync(c => c.Id);
+        foreach (var l in tagged)
+        {
+            if (!known.TryGetValue(l.SalesContractId!.Value, out var c)) { errors.Add(new(ErrorCodes.NotFound, "Hợp đồng bán không tồn tại ở công ty này.", l.LineNo)); continue; }
+            if (c.Kind != InvoiceKind.Sales) errors.Add(new(ErrorCodes.ValidationFailed, $"{c.Code} là hợp đồng mua; chi phí trực tiếp chỉ gắn vào hợp đồng bán.", l.LineNo));
+            else if (c.Status is not (ContractStatus.Active or ContractStatus.Completed)) errors.Add(new(ErrorCodes.InvalidStateTransition, $"Hợp đồng {c.Code} chưa duyệt hoặc đã hủy, chưa gắn chi phí được.", l.LineNo));
+            if (accounts.TryGetValue(l.AccountId, out var a) && (a.CashKind != Hak.Domain.Catalog.CashKind.None || a.OpenItemNature != Hak.Domain.Catalog.OpenItemNature.None))
+                errors.Add(new(ErrorCodes.ValidationFailed, $"Tài khoản {a.Code} là tài khoản tiền hoặc công nợ; gắn hợp đồng bán vào dòng chi phí của chứng từ.", l.LineNo));
+        }
+    }
+
     /// <summary>Số chữ số lẻ của từng loại tiền.</summary>
     internal static Task<Dictionary<string, int>> DecimalsAsync(HakDbContext db) => db.Currencies.AsNoTracking().ToDictionaryAsync(x => x.Code, x => x.DecimalPlaces);
 

@@ -1,3 +1,9 @@
+## Chi phí trực tiếp theo hợp đồng bán (migration Phase77) — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh duyệt phương án A ngày 30/12/2026. Ô "Hợp đồng bán" trên dòng chứng từ chi phí và dòng hóa đơn mua dịch vụ (hàng qua kho không gắn); Lãi lỗ theo hợp đồng trừ chi phí trực tiếp trước khi chia chi phí chung. Chỉ chứng từ mới, không đổi định khoản.
+
+Chi tiết: `docs/audit/2026-12-30-contract-direct-cost.md`.
+
 ## N2, N3 của đợt rà soát 27/12 — 30/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — anh duyệt N2 ngày 30/12/2026. Chọn nguyên giá tài sản không nhận chứng từ đảo (máy chủ cũng từ chối); năm danh sách chạm 5.000 dòng thì báo; danh sách chỉ nạp đơn, đối tượng, kho, vật tư cần dùng; thứ tự có khóa phụ. Không migration, không đổi hạch toán.

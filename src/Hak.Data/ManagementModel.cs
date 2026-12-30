@@ -139,6 +139,7 @@ public static class ManagementModel
         });
         // Cột trung tâm chi phí trên các bảng đã có dữ liệu không khai khóa ngoại: SQLite phải dựng lại bảng để thêm khóa ngoại và làm mất trigger bất biến. Dịch vụ kiểm tra khi ghi.
         b.Entity<JournalLine>().HasIndex(x => new { x.CompanyId, x.CostCenterId, x.PostingDate });
+        b.Entity<JournalLine>().HasIndex(x => new { x.CompanyId, x.SalesContractId, x.PostingDate });
     }
 
     /// <summary>SQLite lưu số thập phân là số nguyên × 10^4; tỷ giá giữ dạng chữ như mọi bảng khác.</summary>

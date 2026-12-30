@@ -193,6 +193,8 @@ public sealed class VoucherLine
     public string? CashFlowCode { get; set; }
     /// <summary>Trung tâm chi phí (chiều quản trị, tùy chọn).</summary>
     public Guid? CostCenterId { get; set; }
+    /// <summary>Hợp đồng bán mà chi phí của dòng này là chi phí trực tiếp (vận chuyển, thuê ngoài, hoa hồng…); chỉ để báo cáo lãi lỗ theo hợp đồng, không đổi định khoản.</summary>
+    public Guid? SalesContractId { get; set; }
 }
 
 public sealed class VoucherHistory
