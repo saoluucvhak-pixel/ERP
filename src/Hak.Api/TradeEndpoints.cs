@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Api;
 
-public sealed record ReturnReceiptRequest(int OriginalLineNo, decimal Quantity, DateOnly Date, Guid? WarehouseId, string? Description);
+public sealed record ReturnReceiptRequest(int OriginalLineNo, decimal Quantity, DateOnly Date, Guid? WarehouseId, string? Description, IReadOnlyList<Hak.Domain.Inventory.LotPick>? Lots = null);
 
 public sealed record ConfirmOrderRequest(string? CreditOverrideReason);
 
@@ -144,12 +144,12 @@ public static class TradeEndpoints
         // Purchase return, step 1: a Draft issue back to the supplier (valued by the warehouse costing method when posted).
         api.MapPost("/invoices/{id:guid}/return-issue", async (HttpContext http, Guid id, ReturnReceiptRequest r, InvoiceService s) =>
         {
-            var d = await s.CreatePurchaseReturnIssueAsync(await http.SessionAsync(), id, r.OriginalLineNo, r.Quantity, r.Date, r.Description);
+            var d = await s.CreatePurchaseReturnIssueAsync(await http.SessionAsync(), id, r.OriginalLineNo, r.Quantity, r.Date, r.Description, r.Lots);
             return Results.Ok(new { d.Id, d.Number });
         });
         api.MapPost("/invoices/{id:guid}/return-receipt", async (HttpContext http, Guid id, ReturnReceiptRequest r, InvoiceService s) =>
         {
-            var d = await s.CreateReturnReceiptAsync(await http.SessionAsync(), id, r.OriginalLineNo, r.Quantity, r.Date, r.WarehouseId, r.Description);
+            var d = await s.CreateReturnReceiptAsync(await http.SessionAsync(), id, r.OriginalLineNo, r.Quantity, r.Date, r.WarehouseId, r.Description, r.Lots);
             return Results.Ok(new { d.Id, d.Number, value = d.Lines[0].Amount });
         });
         api.MapGet("/invoices/{id:guid}/return-options", async (HttpContext http, Guid id, InvoiceService s) => Results.Ok(await s.ReturnOptionsAsync(await http.SessionAsync(), id)));

@@ -9,9 +9,9 @@ public sealed record WorkCenterRequest(Guid? Id, string Code, string Name, decim
 public sealed record IssueRequest(DateOnly Date, IReadOnlyList<BomLineInput>? Lines);
 public sealed record ConfirmWorkRequest(Guid WorkCenterId, DateOnly Date, decimal LaborHours, decimal MachineHours, string? Note);
 public sealed record MaterialReturnRequest(IReadOnlyList<MaterialReturnLine> Lines, DateOnly Date);
-public sealed record OutputRequest(decimal Quantity, DateOnly Date);
+public sealed record OutputRequest(decimal Quantity, DateOnly Date, IReadOnlyList<Hak.Domain.Inventory.LotPick>? Lots = null);
 public sealed record ScrapRecoveryRequest(IReadOnlyList<ScrapLineInput> Lines, DateOnly Date, Guid? WarehouseId = null);
-public sealed record CompleteOrderRequest(decimal ActualQuantity, DateOnly Date);
+public sealed record CompleteOrderRequest(decimal ActualQuantity, DateOnly Date, IReadOnlyList<Hak.Domain.Inventory.LotPick>? Lots = null);
 
 public static class ProductionEndpoints
 {
@@ -48,7 +48,7 @@ public static class ProductionEndpoints
         api.MapGet("/boms/{itemId:guid}/explode", async (HttpContext http, Guid itemId, decimal quantity, Guid? warehouseId, ProductionOrderService s) =>
             Results.Ok(await s.ExplodeBomAsync(await http.SessionAsync(), itemId, quantity, warehouseId)));
         api.MapPost("/orders/{id:guid}/outputs", async (HttpContext http, Guid id, OutputRequest r, ProductionOrderService s) =>
-            Results.Ok(await s.CreateOutputAsync(await http.SessionAsync(), id, r.Quantity, r.Date)));
+            Results.Ok(await s.CreateOutputAsync(await http.SessionAsync(), id, r.Quantity, r.Date, r.Lots)));
         api.MapGet("/orders/{id:guid}/confirmations", async (HttpContext http, Guid id, ProductionOrderService s) => Results.Ok(await s.ConfirmationsAsync(await http.SessionAsync(), id)));
         api.MapPost("/orders/{id:guid}/confirmations", async (HttpContext http, Guid id, ConfirmWorkRequest r, ProductionOrderService s) =>
             Results.Ok(await s.ConfirmWorkAsync(await http.SessionAsync(), id, r.WorkCenterId, r.Date, r.LaborHours, r.MachineHours, r.Note)));
@@ -56,7 +56,7 @@ public static class ProductionEndpoints
         { await s.VoidConfirmationAsync(await http.SessionAsync(), id, r.Reason); return Results.NoContent(); });
         api.MapGet("/orders/{id:guid}/cost-sheet", async (HttpContext http, Guid id, ProductionOrderService s) => Results.Ok(await s.CostSheetAsync(await http.SessionAsync(), id)));
         api.MapPost("/orders/{id:guid}/complete", async (HttpContext http, Guid id, CompleteOrderRequest r, ProductionOrderService s) =>
-            Results.Ok(await s.CompleteAsync(await http.SessionAsync(), id, r.ActualQuantity, r.Date)));
+            Results.Ok(await s.CompleteAsync(await http.SessionAsync(), id, r.ActualQuantity, r.Date, r.Lots)));
         api.MapPost("/orders/{id:guid}/close", async (HttpContext http, Guid id, ProductionOrderService s) => Results.Ok(await s.CloseAsync(await http.SessionAsync(), id)));
 
         api.MapPost("/cost-runs/{id:guid}/reverse", async (HttpContext http, Guid id, ReasonRequest r, ProductionCostService s) =>

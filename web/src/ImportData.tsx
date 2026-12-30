@@ -81,15 +81,18 @@ const KINDS: Record<string, Kind> = {
     title: 'Tồn kho đầu kỳ', path: '/import/opening-stock',
     help: 'Mỗi kho tạo một phiếu nhập kho NHÁP: Nợ TK kho của vật tư / Có TK trung gian chọn bên dưới; ghi sổ phiếu ở màn hình Kho. ' +
       'Chứng từ số dư đầu kỳ (OPB) ghi Nợ đúng TK trung gian này (thay cho các TK hàng tồn kho) để TK trung gian về 0 — tránh tính tồn kho hai lần. ' +
-      'Kho phải đã có phương pháp tính giá trước khi ghi sổ.',
+      'Kho phải đã có phương pháp tính giá trước khi ghi sổ. Vật tư theo dõi lô, số sê-ri: mỗi lô một dòng (mỗi số sê-ri một dòng số lượng 1), ghi cột Lô, số sê-ri; vật tư khác để trống.',
     fields: [
       { key: 'warehouse', label: 'Mã kho', aliases: ['ma kho', 'kho', 'warehouse'], required: true },
       { key: 'item', label: 'Mã vật tư', aliases: ['ma vat tu', 'ma hang', 'vat tu', 'item'], required: true },
       { key: 'quantity', label: 'Số lượng', aliases: ['so luong', 'sl', 'luong ton', 'quantity'], required: true, numeric: true },
       { key: 'value', label: 'Giá trị', aliases: ['gia tri', 'thanh tien', 'gia tri ton', 'value'], required: true, numeric: true },
       { key: 'description', label: 'Diễn giải', aliases: ['dien giai', 'ghi chu', 'description'] },
+      { key: 'lot', label: 'Lô, số sê-ri', aliases: ['lo', 'ma lo', 'so lo', 'so se ri', 'se ri', 'serial', 'lot'] },
+      { key: 'manufacturedDate', label: 'Ngày sản xuất', aliases: ['ngay san xuat', 'nsx'], date: true },
+      { key: 'expiryDate', label: 'Hạn dùng', aliases: ['han dung', 'han su dung', 'hsd'], date: true },
     ],
-    example: [['KHO1', 'VT001', '100', '5000000', ''], ['KHO1', 'VT002', '12.5', '1250000', '']],
+    example: [['KHO1', 'VT001', '100', '5000000', '', '', '', ''], ['KHO1', 'VT002', '12.5', '1250000', '', '', '', ''], ['KHO1', 'THUOC', '30', '900000', '', 'L2401', '01/01/2026', '01/01/2027']],
   },
   assets: {
     title: 'TSCĐ, CCDC, chi phí trả trước đầu kỳ', path: '/import/assets',

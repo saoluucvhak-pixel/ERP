@@ -367,6 +367,8 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
 
             await CheckTotalsAgainstSourcesAsync(ctx.CompanyId, inv);
             var gl = new List<VoucherLineInput>();
+            var inherited = new List<Guid?>();   // L2: bộ phận đã ghi trên dòng xuất (phần chuyển giá vốn) là kế thừa, đã ngừng dùng vẫn ghi được
+            var runShifts = new Dictionary<Guid, List<VoucherLineInput>>();   // T5: giá do lần tính giá cuối tháng cho thì phần chuyển là chứng từ riêng của lần tính đó
             foreach (var l in inv.Lines.OrderBy(x => x.LineNo)) await RecheckLineAsync(ctx, inv, l);
             if (inv.Kind == InvoiceKind.Purchase) await PostDraftReceiptsAsync(ctx, inv, () => Role("GRNI"));
             var shares = inv.Kind == InvoiceKind.Purchase ? await ReceiptSharesAsync(inv) : [];
@@ -405,7 +407,19 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                     gl.Add(new VoucherLineInput(revenue, Side.Credit, l.BookAmount, Description: l.Description, CostCenterId: l.CostCenterId));
                     // Giá vốn theo bộ phận của dòng hóa đơn bán (anh duyệt 30/12/2026): chuyển phần giá vốn đã ghi theo bộ phận của phiếu xuất sang bộ phận của dòng này.
                     if (l.StockDocumentId is { } issueId && l.StockLineNo is { } issueLine)
-                        gl.AddRange(await stock.CogsCenterShiftAsync(ctx.CompanyId, issueId, issueLine, l.StockQuantity ?? l.BasisQuantity, l.CostCenterId, $"Giá vốn theo bộ phận của HĐ {inv.InvoiceNo}"));
+                    {
+                        var shift = await stock.CogsCenterShiftAsync(ctx.CompanyId, issueId, issueLine, l.StockQuantity ?? l.BasisQuantity, l.CostCenterId, $"Giá vốn theo bộ phận của HĐ {inv.InvoiceNo}");
+                        if (shift.CostingRunId is { } run)
+                        {
+                            if (!runShifts.TryGetValue(run, out var moves)) runShifts[run] = moves = [];
+                            moves.AddRange(shift.Lines);
+                        }
+                        else
+                        {
+                            gl.AddRange(shift.Lines);
+                            if (shift.Lines.Count == 2) inherited.Add(shift.Lines[1].CostCenterId);
+                        }
+                    }
                 }
             }
             var vat = inv.Lines.Sum(x => x.VatAmount);
@@ -422,9 +436,10 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             }
             gl.RemoveAll(x => x.Amount == 0);
 
-            var v = await engine.PostSystemVoucherAsync(ctx, new VoucherInput(inv.Kind == InvoiceKind.Purchase ? VoucherTypes.PurchaseInvoice : VoucherTypes.SalesInvoice,
-                inv.InvoiceDate, inv.PostingDate, $"{inv.Description} (HĐ {inv.InvoiceSeries}/{inv.InvoiceNo})", gl, SourceSystem: Source, SourceId: inv.Id.ToString()));
+            var v = await engine.WithInheritedCentersAsync(inherited, () => engine.PostSystemVoucherAsync(ctx, new VoucherInput(inv.Kind == InvoiceKind.Purchase ? VoucherTypes.PurchaseInvoice : VoucherTypes.SalesInvoice,
+                inv.InvoiceDate, inv.PostingDate, $"{inv.Description} (HĐ {inv.InvoiceSeries}/{inv.InvoiceNo})", gl, SourceSystem: Source, SourceId: inv.Id.ToString())));
             inv.VoucherId = v.Id;
+            foreach (var (run, moves) in runShifts.Where(x => x.Value.Count > 0)) await stock.PostRunCenterShiftAsync(ctx, run, inv, moves);
             await ReallocateReplacementAsync(ctx, inv, priorAllocations);
             inv.Status = InvoiceStatus.Posted;
             inv.PostedBy = ctx.UserId;
@@ -496,6 +511,8 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             var shifts = await stock.ReverseValueAdjustmentsAsync(ctx, inv.Id, reversalDate, $"Đảo hóa đơn {inv.InvoiceSeries}/{inv.InvoiceNo}");
             if (shifts.Count > 0) await PostRepriceShiftAsync(ctx, inv, shifts, reversalDate);
             await engine.ReverseCoreAsync(ctx, inv.VoucherId!.Value, reversalDate, $"Đảo hóa đơn {inv.InvoiceSeries}/{inv.InvoiceNo}: {reason}", allowModuleOwned: true);
+            // T5: phần giá vốn lần tính giá cuối tháng đã chuyển sang bộ phận của hóa đơn này không nằm trong bút toán hóa đơn: trả về bộ phận của dòng xuất.
+            await stock.RestoreCogsCentersAsync(ctx, inv, reversalDate, $"Đảo hóa đơn {inv.InvoiceSeries}/{inv.InvoiceNo}: {reason}");
             inv.Status = InvoiceStatus.Reversed;
             inv.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "invoice.reverse", "invoice", inv.Id.ToString(), new { inv.Number, reason }, inv.RowVersion);
