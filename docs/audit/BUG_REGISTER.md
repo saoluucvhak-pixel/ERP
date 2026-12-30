@@ -136,3 +136,25 @@ Nguồn: `BAO-CAO-LUONG-VA-HIEU-SUAT.md`, `PROMPT-NANG-CAP-ERP.md` của chị. 
 | HK-02 | Phiếu nhập phế liệu thu hồi năm TT99 bị chuyển qua 621 (hoặc lỗi thiếu ánh xạ khi có nhiều TK 621 chi tiết) | `StockService.MaterialViaAsync` chỉ đưa phiếu xuất, trả vật tư qua 621; phế liệu thu hồi ghi thẳng Có 154 | `ProductionCostTests.ScrapRecovery_UnderTt99_CreditsWipDirectly_WithoutNeeding621Role` |
 | HK-03 | Vốn hóa lãi vay XDCB tính từ trước ngày khởi công; xóa được công trình đang gắn khế ước vay; phân loại tay được dòng 241 do trích lãi tự ghi | `LoanService` lấy ngày muộn hơn giữa ngày khởi công và ngày bắt đầu vốn hóa; `ConstructionService` chặn xóa, chặn phân loại tay hai trường hợp đó | `LoanTests.Capitalization_RespectsProjectStartedOn_AndProtectsProjectDeletionAndLineClassification` |
 | HK-04 | Tìm lô theo mã nạp mọi lô của vật tư rồi so trong bộ nhớ | Khớp đúng mã ở CSDL trước, không có mới so không phân biệt hoa thường (không dùng `upper()` của SQLite vì chỉ đổi chữ ASCII) | `InventoryLotTests.LotCode_WithVietnameseLetters_MatchesRegardlessOfCase` |
+
+## Đợt rà mã 30/12/2026 (rà ở commit f5d3ef0) — SỬA ngày 30–31/12/2026, PR 224
+Chi tiết từng mã, cách sửa và test: `2026-12-31-sua-loi-gia-thanh-kho.md`, `2026-12-31-sua-loi-bo-phan-lo-seri.md`, `2026-12-31-sua-loi-hop-dong-tam-ung.md`, `2026-12-31-sua-loi-thue-vay.md`.
+| Mã | Mức | Nội dung | Trạng thái |
+|---|---|---|---|
+| C1 | Cao | Hủy giá thành công đoạn trước khi lệnh công đoạn sau đã hoàn thành làm 154 treo số âm | Chặn (`RequireNoLockedWipAsync`) |
+| C2 | Cao | Đảo phiếu xuất đã nhận phân bổ cước/chênh giá làm 154 dư | Chặn khi còn `IssueCostAdjustments` |
+| T1 | TB | Kiểm kỳ giá thành đã chốt theo ngày xuất, bút toán theo ngày chứng từ | Xét cả ngày chứng từ |
+| T2 | TB | Phần sau xuất của hàng gửi đại lý ghi Nợ 157, sổ hàng gửi không thấy | Về giá vốn |
+| T3 | TB | Đối chiếu sản xuất báo lệch giả (phế liệu, cước) | Sửa cách cộng |
+| T4 | TB | Phiếu sửa chữa đã đóng vẫn nhận phân bổ | Về giá vốn, chặn đảo nguồn |
+| T5 | TB | Giá vốn theo bộ phận tính hai lần ở kho bình quân cuối tháng | Chuyển từ bộ phận đã ghi |
+| T6 | TB | Hàng bán trả lại không gắn bộ phận | Mang bộ phận dòng hóa đơn gốc |
+| T7, T8 | TB | Thanh lý hợp đồng: hàng trả lại, mốc có phiếu thu đã đảo | Sửa |
+| T9 | TB | Lãi vay vượt trần năm trước khai vào B12 | Chuyển vào B11, đọc cả B12 cũ |
+| T10 | TB | Vốn hóa lãi vay sau khi công trình bàn giao hết | Cắt theo ngày bàn giao, chặn khi trích lãi muộn |
+| T11, T12 | TB | Luồng tự lập phiếu kho không truyền lô/sê-ri; sê-ri tự gán | Lấy lô theo phiếu gốc, bắt buộc ghi sê-ri |
+| T13 | TB | Tạm ứng: đảo quyết toán rồi quyết toán lại chi bổ sung hai lần | Trừ phần Nợ 3388 còn mở |
+| Q1, Q2 | — | Trần lãi vay (chị chốt 30/12/2026): áp cho toàn bộ lãi vay thuần của năm khai có giao dịch liên kết (bảng `cit_related_party_years`, migration Phase79); EBITDA từ lợi nhuận thuần HĐKD (mã 30) | Sửa |
+| L1–L7, L10–L12 | Thấp | Chi phí trực tiếp HĐ chỉ TK đầu 6, 8; bộ phận kế thừa đã ngừng dùng vẫn ghi sổ; hủy đơn theo khóa hợp đồng; thanh lý không đòi `report.view`; hiệu năng lô sê-ri; kiểm kê bắt lô; thông báo mở lại lệnh; 3388 theo TK dòng quyết toán; làm tròn đề nghị mua; bất biến lô | Sửa |
+| L8 | Thấp | Đảo hóa đơn/phân bổ khi hàng xuất cho lệnh sau ngày chứng từ: phần vào lệnh lại trừ 632 | **CHỜ QUYẾT**: đổi quy tắc tính lại đơn giá khi đảo (chốt 21/10) |
+| L9 | Thấp | Vật tư trả kho trước khi có cước vẫn tính là đã xuất | **CHƯA LÀM**: phải sửa hàm lõi chia tồn/đã xuất |
