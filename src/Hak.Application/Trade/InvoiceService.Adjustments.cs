@@ -105,7 +105,7 @@ public sealed partial class InvoiceService
                           where d.CompanyId == companyId && d.Type == StockDocumentType.Receipt && (d.Status == StockDocumentStatus.Draft || d.Status == StockDocumentStatus.Posted)
                                 && l.SourceInvoiceId != null && invoiceIds.Contains(l.SourceInvoiceId.Value)
                           select new { l.SourceInvoiceId, l.SourceInvoiceLineNo, l.LotsJson }).ToListAsync();
-        return rows.Where(r => keys.Contains((r.SourceInvoiceId!.Value, r.SourceInvoiceLineNo ?? 0))).Select(r => r.LotsJson).ToList();
+        return rows.Where(r => keys.Contains((r.SourceInvoiceId!.Value, r.SourceInvoiceLineNo ?? 0))).Select(r => (string?)r.LotsJson).ToList();
     }
 
     /// <summary>Số lượng và giá trị đã nhận lại (phiếu trả hàng nháp hoặc đã ghi sổ, chưa hủy, chưa đảo) của một dòng phiếu xuất, qua mọi dòng hóa đơn gắn với dòng xuất đó.</summary>

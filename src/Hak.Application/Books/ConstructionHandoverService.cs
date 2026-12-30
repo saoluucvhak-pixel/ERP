@@ -228,7 +228,7 @@ public sealed class ConstructionHandoverService(HakDbContext db, AccountingEngin
     internal static async Task<DateOnly?> HandedOverOnAsync(HakDbContext db, IClock clock, Guid companyId, Guid projectId)
     {
         var last = await (from h in db.ConstructionHandovers join v in db.Vouchers on h.VoucherId equals v.Id where h.CompanyId == companyId && h.ProjectId == projectId && v.Status == VoucherStatus.Posted
-                          orderby h.Date descending select (DateOnly?)h.Date).AsNoTracking().FirstOrDefaultAsync();
+                          orderby h.Date descending select (DateOnly?)h.Date).FirstOrDefaultAsync();
         if (last is not { } date) return null;
         var pool = await PoolAsync(db, clock, companyId, projectId, date, null, pending: false);
         return pool.Parts.Keys.Select(k => k.Account).Concat(pool.Loose.Keys).Distinct().All(a => pool.Account(a) <= 0) ? date : null;
