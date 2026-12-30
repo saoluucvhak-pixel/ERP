@@ -167,7 +167,9 @@ export interface NoInvoiceRow { journalLineId: string; markId: string | null; vo
 export const SUGGESTION_SOURCE: Record<string, string> = { CashPayment: 'Trả tiền mặt từ ngưỡng', Penalty: 'Tiền phạt, chậm nộp', NoInvoice: 'Chi không có hóa đơn', InterestCap: 'Lãi vay vượt trần', InterestCarry: 'Chuyển lãi vay vượt trần năm trước' }
 export interface InterestCapRule { id: string; effectiveFrom: string; capPercent: string; carryForwardYears: number; legalBasis: string }
 export interface InterestCarryRow { fromYear: number; excess: string; used: string; remaining: string; lastYear: number; suggestedUse: string; usedThisYear: string }
-export interface InterestCapSheet { year: number; applies: boolean; capPercent: string | null; carryForwardYears: number | null; legalBasis: string | null; profitBeforeTax: string | null; profitNote: string
+export interface RelatedPartyYear { id: string; year: number; hasRelatedParty: boolean; basis: string; createdAt: string }
+/** operatingProfit: lợi nhuận thuần từ hoạt động kinh doanh (mã 30 của B02), cơ sở tính EBITDA. relatedParty: lời khai năm có giao dịch liên kết, null khi chưa khai. */
+export interface InterestCapSheet { year: number; applies: boolean; relatedParty: boolean | null; relatedPartyBasis: string | null; capPercent: string | null; carryForwardYears: number | null; legalBasis: string | null; operatingProfit: string | null; profitNote: string
   interestExpense: string; interestIncome: string; netInterest: string; depreciation: string; ebitda: string | null; cap: string | null; excess: string | null; room: string | null; carried: InterestCarryRow[]; notes: string[] }
 
 // ---------------------------------------------------------------- năm tài chính

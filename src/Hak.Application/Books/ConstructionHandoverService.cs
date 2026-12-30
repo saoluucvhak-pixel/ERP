@@ -221,6 +221,19 @@ public sealed class ConstructionHandoverService(HakDbContext db, AccountingEngin
         throw new DomainException(ErrorCodes.InvalidStateTransition, $"Chi phí này đã được bàn giao thành tài sản theo biên bản {string.Join(", ", posted)}; hủy bàn giao trước.");
     }
 
+    /// <summary>
+    /// Ngày công trình đã bàn giao hết: ngày của biên bản đã ghi sổ muộn nhất mà chi phí tập hợp đến ngày đó trừ mọi biên bản đã ghi sổ không còn lại gì (cùng cách tính với <see cref="RequireCoveredAsync"/>).
+    /// Null khi chưa có biên bản đã ghi sổ hoặc công trình còn chi phí chưa bàn giao (bàn giao từng phần). Dùng để không vốn hóa thêm lãi vay vào công trình đã thành tài sản.
+    /// </summary>
+    internal static async Task<DateOnly?> HandedOverOnAsync(HakDbContext db, IClock clock, Guid companyId, Guid projectId)
+    {
+        var last = await (from h in db.ConstructionHandovers join v in db.Vouchers on h.VoucherId equals v.Id where h.CompanyId == companyId && h.ProjectId == projectId && v.Status == VoucherStatus.Posted
+                          orderby h.Date descending select (DateOnly?)h.Date).AsNoTracking().FirstOrDefaultAsync();
+        if (last is not { } date) return null;
+        var pool = await PoolAsync(db, clock, companyId, projectId, date, null, pending: false);
+        return pool.Parts.Keys.Select(k => k.Account).Concat(pool.Loose.Keys).Distinct().All(a => pool.Account(a) <= 0) ? date : null;
+    }
+
     /// <summary>Các công trình có chi phí phân loại trên một chứng từ.</summary>
     internal static Task<List<Guid>> ProjectsOfAsync(HakDbContext db, Guid voucherId)
         => (from c in db.ConstructionCosts join l in db.JournalLines on c.JournalLineId equals l.Id join e in db.JournalEntries on l.JournalEntryId equals e.Id
