@@ -29,7 +29,8 @@ test('Đề nghị mua hàng: lập, gửi duyệt, duyệt, lập đơn mua nh�
     department: full.department, costCenterId: full.costCenterId, lines: full.lines.map(l => ({ itemId: l.itemId, quantity: l.quantity, estimatedPrice: l.estimatedPrice, suggestedPartnerId: l.suggestedPartnerId, note: l.note })) }, ctx.preparerToken, ctx.company)
   const reread = page.waitForRequest(r => r.method() === 'GET' && r.url().endsWith(`/api/cycles/procurement/requests/${req.id}`))
   await capture(page)
-  await page.getByRole('button', { name: req.number, exact: true }).click()   // mở chi tiết dòng (danh sách vẫn giữ lý do cũ)
+  const toggle = page.locator('tr', { hasText: req.number }).first().getByRole('button', { name: req.number, exact: true })
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()   // mở chi tiết dòng (danh sách vẫn giữ lý do cũ)
   await page.getByRole('button', { name: 'In phiếu đề nghị' }).click()
   await reread
   assert.match((await printed(page, 'de-nghi-mua')).text, /Bổ sung dăm thử, sửa sau/)
