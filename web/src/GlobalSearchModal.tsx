@@ -5,7 +5,7 @@ import { marks } from './highlight'
 import { today } from './money'
 import { navStore } from './nav'
 import { hasPermission, usePermissions } from './perms'
-import { QUICK_KINDS, quickGroups, type QuickResult, type QuickTarget } from './quicksearch'
+import { QUICK_KINDS, quickGroups, quickSub, type QuickResult, type QuickTarget } from './quicksearch'
 import type { FormRef } from './reportpick'
 import { GROUPS, allowed, didYouMean, frequentIds, keepRecent, moduleLabel, recentIds, search, withForms, type SearchGroup, type SearchItem } from './searchcatalog'
 import { canOpenScreen } from './screenaccess'
@@ -66,7 +66,7 @@ export function GlobalSearchModal({ companyId, systemAdmin, onClose }: { company
   const now = today()
   const dataSections: Section[] = typed.length >= 2 ? quickGroups(fresh, s => canOpenScreen(s, hasPermission)).map(g => {
     const k = QUICK_KINDS[g.kind], all = k.all
-    const rows: Row[] = g.items.map(h => ({ key: `${g.kind}|${h.id}`, label: `${h.code} – ${h.name}`, sub: h.note, module: k.title, badge: 'Dữ liệu', go: () => open(k.open(h, now)) }))
+    const rows: Row[] = g.items.map(h => ({ key: `${g.kind}|${h.id}`, label: `${h.code} – ${h.name}`, sub: quickSub(g.kind, h), module: k.title, badge: 'Dữ liệu', go: () => open(k.open(h, now)) }))
     if (all && g.total > g.items.length) rows.push({ key: `${g.kind}|all`, label: `Xem tất cả ${g.total} ${k.title.toLowerCase()} khớp “${typed}”`, module: k.title, badge: 'Danh sách', go: () => open(all(typed)) })
     return { title: k.title, rows }
   }) : []

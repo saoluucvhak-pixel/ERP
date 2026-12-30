@@ -7,7 +7,7 @@ import { planTable, STANDARD } from './printlayout.ts'
 import { columnLabel } from './tablehead.ts'
 import type { FormLine } from './voucherform.ts'
 
-const data: PrintData = { type: 'voucher', id: '', factsFrozen: true, legacy: false, capturedAt: null, functionalCurrency: 'VND', functionalCurrencyName: 'Đồng', money: null, attachedCount: null, stockLines: null, valuesHidden: false, layout: STANDARD, layoutName: '', logo: null, personal: false,
+const data: PrintData = { type: 'voucher', id: '', factsFrozen: true, legacy: false, capturedAt: null, functionalCurrency: 'VND', functionalCurrencyName: 'Đồng', functionalCurrencyDecimals: 0, money: null, attachedCount: null, stockLines: null, valuesHidden: false, layout: STANDARD, layoutName: '', logo: null, personal: false,
   regime: 'TT99', debitAccounts: [], creditAccounts: [], facts: { company: { name: 'Công ty', taxCode: null, address: null }, partners: {}, payer: null, warehouses: {}, items: {}, accounts: {} } } as unknown as PrintData
 const forms = Object.keys(BLANK_FORMS).map(no => ({ key: no, f: BLANK_FORMS[no](data) }))
 const text = (l: FormLine) => (typeof l === 'string' ? l : `${l.label}: ${l.value}`)

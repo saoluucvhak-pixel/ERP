@@ -6,6 +6,8 @@ import { moneyUnit, pageName, type PrintLayout } from './printlayout.ts'
 /** Dữ liệu một bản in do máy chủ dựng: tên gọi đúng lúc ghi sổ hoặc duyệt, tiền thật vào ra, mẫu có hiệu lực vào ngày chứng từ. */
 export interface PrintData {
   type: string; id: string; factsFrozen: boolean; legacy: boolean; capturedAt: string | null; functionalCurrency: string; functionalCurrencyName: string
+  /** Số lẻ làm tròn của đồng tiền hạch toán, theo danh mục loại tiền (VND 0). */
+  functionalCurrencyDecimals: number
   facts: { company: { name: string; taxCode: string | null; address: string | null }
     partners: Record<string, { code: string; name: string; taxCode: string | null; address: string | null }>; accounts: Record<string, { code: string; name: string; cash: boolean }>
     items: Record<string, { code: string; name: string; unit: string }>; warehouses: Record<string, { code: string; name: string }>; payer: { bankName: string; accountNo: string; accountName: string } | null }

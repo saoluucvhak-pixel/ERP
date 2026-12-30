@@ -22,6 +22,10 @@ Chị duyệt cách làm và **cách 1: không thêm quyền** ngày 29/12/2026.
 - Mẫu in "Phiếu đề nghị mua vật tư, hàng hóa" (mẫu nội bộ `DNMH`, không có trong Phụ lục I): nút "In phiếu đề nghị" ở dòng đề nghị; cột STT, tên, mã, ĐVT, số lượng, đơn giá dự kiến, thành tiền dự kiến (SL × giá, làm tròn đồng; dòng không giá để trống), NCC gợi ý, ghi chú; ký Người đề nghị, Trưởng bộ phận, Người duyệt. Nháp, chờ duyệt, đã hủy in kèm dấu trạng thái. Mẫu sửa được ở Mẫu in (`PrintCatalog.All`, không thuộc 29 mẫu Phụ lục I).
 - Tìm nhanh Ctrl+K có nhóm "Đề nghị mua hàng": tìm theo số, lý do, bộ phận, mã và tên vật tư trên dòng; cùng quyền xem danh sách (`report.view`); chọn dòng thì mở màn Mua hàng → Thanh toán với đề nghị đó mở sẵn.
 
+## Bổ sung 30/12/2026 (sau rà PR 205)
+- Tìm nhanh Ctrl+K: dòng phụ của đề nghị mua hàng ghi ngày và trạng thái tiếng Việt ("12/03/2026 · Chờ duyệt"); máy chủ vẫn gửi mã trạng thái ở `kind`, giao diện đổi sang chữ qua `PURCHASE_REQUEST_STATUS_VI` (`labels.ts`, dùng chung với màn đề nghị).
+- Mẫu in `DNMH`: thành tiền dự kiến làm tròn theo số lẻ của đồng tiền hạch toán (`PrintData.FunctionalCurrencyDecimals`, lấy từ danh mục loại tiền), không cắt cố định về đồng.
+
 ## Chưa làm
 - Nhiều cấp duyệt hoặc hạn mức duyệt theo giá trị.
 

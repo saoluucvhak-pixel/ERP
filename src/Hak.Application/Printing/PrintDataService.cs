@@ -18,10 +18,10 @@ public sealed record PrintMoney(bool Inward, decimal Amount, string? Currency, s
 /// <summary>Value null: chưa tính giá, hoặc người in không có quyền xem giá trị (xem <see cref="PrintData.ValuesHidden"/>).</summary>
 public sealed record PrintStockLine(int LineNo, Guid ItemId, decimal Quantity, string? Description, string? OrderNumber, decimal? UnitPrice, decimal? Value);
 
-/// <summary>Regime: chế độ của năm chứa ngày chứng từ, chỉ năm theo TT99 mới in ký hiệu mẫu. DebitAccounts, CreditAccounts: tài khoản ghi Nợ, ghi Có của phiếu kho đã ghi sổ. Logo là ảnh của mẫu công ty có hiệu lực; Personal = khổ, cỡ chữ, màu, số liên có phần theo tùy chọn riêng của người in. Dữ liệu một bản in. FactsFrozen = false: thông tin danh mục lấy theo hiện nay vì chứng từ còn nháp, hoặc có trước khi phần mềm lưu bản chụp (Legacy).</summary>
+/// <summary>Regime: chế độ của năm chứa ngày chứng từ, chỉ năm theo TT99 mới in ký hiệu mẫu. DebitAccounts, CreditAccounts: tài khoản ghi Nợ, ghi Có của phiếu kho đã ghi sổ. FunctionalCurrencyDecimals: số lẻ làm tròn của đồng tiền hạch toán (danh mục loại tiền), cho số phiếu in tự tính. Logo là ảnh của mẫu công ty có hiệu lực; Personal = khổ, cỡ chữ, màu, số liên có phần theo tùy chọn riêng của người in. Dữ liệu một bản in. FactsFrozen = false: thông tin danh mục lấy theo hiện nay vì chứng từ còn nháp, hoặc có trước khi phần mềm lưu bản chụp (Legacy).</summary>
 public sealed record PrintData(string Type, Guid Id, PrintFacts Facts, bool FactsFrozen, bool Legacy, DateTime? CapturedAt, string FunctionalCurrency, string FunctionalCurrencyName,
     PrintMoney? Money, int? AttachedCount, IReadOnlyList<PrintStockLine>? StockLines, bool ValuesHidden, PrintLayout Layout, string LayoutName, string? Logo, bool Personal,
-    string? Regime, IReadOnlyList<string> DebitAccounts, IReadOnlyList<string> CreditAccounts);
+    string? Regime, IReadOnlyList<string> DebitAccounts, IReadOnlyList<string> CreditAccounts, int FunctionalCurrencyDecimals);
 
 public sealed class PrintDataService(HakDbContext db, PrintTemplateService templates, StockService stock)
 {
@@ -138,11 +138,11 @@ public sealed class PrintDataService(HakDbContext db, PrintTemplateService templ
     private async Task<PrintData> BuildAsync(SessionContext ctx, string type, Guid id, PrintFacts facts, DocumentPrintFacts? frozen, bool final, string kind, DateOnly date,
         PrintMoney? money, int? attached, IReadOnlyList<PrintStockLine>? lines, bool hidden, (IReadOnlyList<string> Debit, IReadOnlyList<string> Credit)? accounts = null)
     {
-        var currency = await (from c in db.Companies.AsNoTracking() join cur in db.Currencies on c.FunctionalCurrency equals cur.Code where c.Id == ctx.CompanyId select new { cur.Code, cur.Name }).FirstAsync();
+        var currency = await (from c in db.Companies.AsNoTracking() join cur in db.Currencies on c.FunctionalCurrency equals cur.Code where c.Id == ctx.CompanyId select new { cur.Code, cur.Name, cur.DecimalPlaces }).FirstAsync();
         var (layout, name) = await templates.ActiveAsync(ctx.CompanyId, kind, date);
         var mine = await templates.PersonalAsync(ctx, kind);
         return new PrintData(type, id, facts, frozen is not null, frozen is null && final, frozen?.CapturedAt, currency.Code, currency.Name, money, attached, lines, hidden,
             mine.Over(layout), name, await templates.LogoDataAsync(ctx.CompanyId, layout.LogoId), !mine.IsEmpty,
-            (await RegimeResolver.AtAsync(db, ctx.CompanyId, date)).Statements?.Family, accounts?.Debit ?? [], accounts?.Credit ?? []);
+            (await RegimeResolver.AtAsync(db, ctx.CompanyId, date)).Statements?.Family, accounts?.Debit ?? [], accounts?.Credit ?? [], currency.DecimalPlaces);
     }
 }

@@ -452,9 +452,9 @@ export interface PurchaseRequestPrint { number: string; requestDate: string; nee
   lines: { lineNo: number; itemCode: string; itemName: string; unit: string; quantity: string; estimatedPrice: string | null; suggestedPartnerName: string | null; note: string | null }[] }
 const REQUEST_STAMP: Record<string, string> = { Draft: 'NHÁP, CHƯA GỬI DUYỆT', Submitted: 'CHỜ DUYỆT', Cancelled: 'ĐÃ HỦY' }
 
-/** Phiếu đề nghị mua vật tư, hàng hóa (DNMH): mẫu nội bộ, không có trong Phụ lục I. Thành tiền dự kiến = số lượng × đơn giá dự kiến, làm tròn đồng; dòng không có giá thì để trống. */
+/** Phiếu đề nghị mua vật tư, hàng hóa (DNMH): mẫu nội bộ, không có trong Phụ lục I. Thành tiền dự kiến = số lượng × đơn giá dự kiến, làm tròn theo số lẻ của đồng tiền hạch toán (VND: đồng); dòng không có giá thì để trống. */
 export function purchaseRequestForm(r: PurchaseRequestPrint, d: PrintData): VoucherForm {
-  const rows = r.lines.map((l): Cell[] => [`${l.lineNo}`, l.itemName, l.itemCode, l.unit, l.quantity, l.estimatedPrice, l.estimatedPrice === null ? null : mulMoney([l.quantity, l.estimatedPrice], 0), l.suggestedPartnerName, l.note])
+  const rows = r.lines.map((l): Cell[] => [`${l.lineNo}`, l.itemName, l.itemCode, l.unit, l.quantity, l.estimatedPrice, l.estimatedPrice === null ? null : mulMoney([l.quantity, l.estimatedPrice], d.functionalCurrencyDecimals), l.suggestedPartnerName, l.note])
   return { no: null, title: 'PHIẾU ĐỀ NGHỊ MUA VẬT TƯ, HÀNG HÓA', stamp: REQUEST_STAMP[r.status], date: longDate(r.requestDate), refs: [kv('Số', r.number, true)], unit: functionalUnit(d),
     lines: [kv('Bộ phận đề nghị', r.department), kv('Người đề nghị', r.createdByName), kv('Lý do đề nghị', r.reason), kv('Cần trước ngày', formatDate(r.neededDate))],
     tables: [{ name: 'Đề nghị mua', columns: [col('A', 'STT', NO), col('B', 'Tên vật tư, hàng hóa', NAME), col('C', 'Mã số', CODE), col('D', 'Đơn vị tính', UNIT), col('1', 'Số lượng', { numeric: true }),

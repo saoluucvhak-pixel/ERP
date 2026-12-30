@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { marks } from './highlight.ts'
-import { QUICK_KINDS, quickGroups, type QuickResult } from './quicksearch.ts'
+import { QUICK_KINDS, quickGroups, quickSub, type QuickResult } from './quicksearch.ts'
 import { CATALOG, didYouMean, editDistance, frequentIds, keepRecent, search } from './searchcatalog.ts'
 
 // Đợt 4 tìm kiếm (28/12/2026): tìm nhanh Ctrl+K.
@@ -58,4 +58,8 @@ test('dữ liệu máy chủ: chỉ nhóm có dòng và người dùng mở đư
   assert.deepEqual(QUICK_KINDS.requests.open({ id: 'r1', code: 'DNMH001', name: 'Mua dăm' }, '2026-12-29'), { screen: 'procurement', intent: { open: { type: 'purchaseRequest', id: 'r1' }, section: 'requests' } })
   const withRequests: QuickResult = { query: 'dam', vouchers: { items: [{ id: 'v1', code: 'PT-1', name: 'Thu' }], total: 1 }, requests: { items: [{ id: 'r1', code: 'DNMH001', name: 'Mua dăm' }], total: 1 }, items: { items: [{ id: 'i1', code: 'KEO', name: 'Dăm keo' }], total: 1 } }
   assert.deepEqual(quickGroups(withRequests, () => true).map(g => g.kind), ['vouchers', 'requests', 'items'], 'đề nghị mua hàng đứng sau chứng từ, hóa đơn')
+  // Dòng phụ của đề nghị: ngày và trạng thái tiếng Việt, không hiện mã trạng thái tiếng Anh.
+  assert.equal(quickSub('requests', { id: 'r1', code: 'DNMH001', name: 'Mua dăm', note: '12/03/2026', kind: 'Submitted' }), '12/03/2026 · Chờ duyệt')
+  assert.equal(quickSub('requests', { id: 'r1', code: 'DNMH001', name: 'Mua dăm', note: '12/03/2026', kind: 'Cancelled' }), '12/03/2026 · Đã hủy')
+  assert.equal(quickSub('vouchers', { id: 'v1', code: 'PT-1', name: 'Thu', note: '01/03/2026' }), '01/03/2026')
 })
