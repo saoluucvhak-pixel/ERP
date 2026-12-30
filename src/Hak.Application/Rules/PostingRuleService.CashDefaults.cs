@@ -20,7 +20,7 @@ public sealed partial class PostingRuleService
     private static RuleLineTemplate Line(string side, string account, bool settle = false, string? constraint = null)
         => new() { Side = side, Account = account, Partner = settle ? "DOC:PARTNER" : null, Settle = settle ? "LINE:SETTLE" : null, Constraint = constraint };
 
-    /// <summary>Các nghiệp vụ thu, chi có định khoản mẫu: sáu nghiệp vụ của màn Thu, chi và bốn nghiệp vụ của màn Tạm ứng. Không ghi số hiệu tài khoản: lấy theo vai trò công ty đã gán và tài khoản người lập chọn.</summary>
+    /// <summary>Các nghiệp vụ thu, chi có định khoản mẫu: sáu nghiệp vụ của màn Thu, chi và sáu nghiệp vụ của màn Tạm ứng. Không ghi số hiệu tài khoản: lấy theo vai trò công ty đã gán và tài khoản người lập chọn.</summary>
     private static readonly IReadOnlyList<CashRule> CashRules =
     [
         new("CR-CUST", VoucherTypes.CashReceipt, "CUSTOMER_RECEIPT", "Phiếu thu, thu tiền khách hàng", CashKind.Cash, Line("D", Main), Line("C", "ROLE:AR_TRADE", settle: true)),
@@ -34,6 +34,9 @@ public sealed partial class PostingRuleService
         new("BP-ADV", VoucherTypes.BankPayment, "ADVANCE_PAYMENT", "Báo nợ, chi tạm ứng", CashKind.Bank, Advance("D"), Line("C", Main)),
         new("CR-ADV", VoucherTypes.CashReceipt, "ADVANCE_REFUND", "Phiếu thu, nhân viên nộp lại tạm ứng", CashKind.Cash, Line("D", Main), Line("C", "ROLE:ADVANCE", settle: true)),
         new("BR-ADV", VoucherTypes.BankReceipt, "ADVANCE_REFUND", "Báo có, nhân viên nộp lại tạm ứng", CashKind.Bank, Line("D", Main), Line("C", "ROLE:ADVANCE", settle: true)),
+        // Chi bổ sung phần chi vượt tạm ứng: Nợ TK phải trả nhân viên phần chi vượt (vai trò ADVANCE_EXCESS_PAYABLE, thường 3388) theo nhân viên, bù trừ dòng Có của quyết toán.
+        new("CP-ADVX", VoucherTypes.CashPayment, "ADVANCE_EXTRA_PAYMENT", "Phiếu chi, chi bổ sung phần chi vượt tạm ứng", CashKind.Cash, Line("D", "ROLE:ADVANCE_EXCESS_PAYABLE", settle: true), Line("C", Main)),
+        new("BP-ADVX", VoucherTypes.BankPayment, "ADVANCE_EXTRA_PAYMENT", "Báo nợ, chi bổ sung phần chi vượt tạm ứng", CashKind.Bank, Line("D", "ROLE:ADVANCE_EXCESS_PAYABLE", settle: true), Line("C", Main)),
     ];
 
     private static RuleLineTemplate Advance(string side) => new() { Side = side, Account = "ROLE:ADVANCE", Partner = "DOC:PARTNER", Settle = "LINE:SETTLE", DueDate = "LINE:DUE_DATE" };
@@ -41,6 +44,7 @@ public sealed partial class PostingRuleService
     private static readonly IReadOnlyDictionary<string, string> RoleNames = new Dictionary<string, string>
     {
         ["AR_TRADE"] = "phải thu khách hàng", ["AP_TRADE"] = "phải trả người bán", ["ADVANCE"] = "tạm ứng nhân viên, theo dõi theo đối tượng",
+        ["ADVANCE_EXCESS_PAYABLE"] = "phải trả nhân viên phần chi vượt tạm ứng, theo dõi theo đối tượng",
     };
 
     private static string CashRuleMissing(string documentType, string businessEvent, DateOnly date)

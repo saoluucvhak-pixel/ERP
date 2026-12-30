@@ -22,8 +22,11 @@ internal enum AdvanceVoucherRole { Payment = 1, Settlement = 2, Refund = 3, Extr
 internal sealed record AdvanceLedgerLine(Guid LineId, Guid VoucherId, Guid? PartnerId, Side Side, decimal Amount, DateOnly PostingDate, int LineNo = 0);
 
 /// <summary>Số liệu của một khoản tại một ngày, lấy từ chính các dòng sổ cái của khoản: số còn nợ luôn khớp sổ cái TK tạm ứng của nhân viên tại ngày đó.</summary>
+/// <param name="Owed">Phần chi vượt công ty còn phải chi bổ sung: số dư Có TK phải trả phần chi vượt (vai trò ADVANCE_EXCESS_PAYABLE) của khoản, cộng số dư Có TK tạm ứng
+/// của khoản quyết toán theo cách làm trước 30/12/2026 (chi vượt ghi Có TK tạm ứng).</param>
+/// <param name="ExtraOnAdvance">Phần chi bổ sung ghi Nợ TK tạm ứng (cách làm cũ).</param>
 internal sealed record AdvanceFigures(decimal Paid, decimal Spent, decimal Refunded, decimal Payroll, decimal ExtraPaid, decimal Outstanding, bool PaymentPending, bool SettlementPending,
-    AdvanceVoucher? PaymentVoucher, DateOnly? PaidDate, AdvanceVoucher? LastSettlement, int Rounds);
+    AdvanceVoucher? PaymentVoucher, DateOnly? PaidDate, AdvanceVoucher? LastSettlement, int Rounds, decimal Owed = 0, decimal ExtraOnAdvance = 0);
 
 /// <summary>
 /// Sổ theo dõi tạm ứng tính từ sổ cái. Chứng từ thuộc khoản: nguồn <c>HAK.ADVANCE</c> có khóa bắt đầu bằng mã khoản, chứng từ báo Nợ của lệnh thanh toán gắn với khoản hoặc với đợt,
@@ -119,17 +122,22 @@ internal static class AdvanceBook
         return (await q.ToListAsync()).Select(x => new AdvanceLedgerLine(x.Id, x.VoucherId, x.PartnerId, x.Side, x.Amount, x.PostingDate, x.LineNo)).ToList();
     }
 
+    /// <param name="lines">Dòng TK tạm ứng.</param>
+    /// <param name="excess">Dòng TK phải trả phần chi vượt (vai trò ADVANCE_EXCESS_PAYABLE); trống khi công ty chưa khai vai trò.</param>
     internal static AdvanceFigures Figures(AdvanceRequest a, IReadOnlyList<AdvanceVoucher> vouchers, IReadOnlyList<AdvanceSettlement> rounds, IReadOnlyList<AdvanceLedgerLine> lines,
-        IReadOnlyDictionary<Guid, PaymentOrderStatus> orders, DateOnly day)
+        IReadOnlyDictionary<Guid, PaymentOrderStatus> orders, DateOnly day, IReadOnlyList<AdvanceLedgerLine>? excess = null)
     {
         var mine = vouchers.Where(v => v.AdvanceId == a.Id).ToList();
         var role = mine.ToDictionary(v => v.Id);
         var ledger = lines.Where(l => l.PartnerId == a.EmployeeId && role.TryGetValue(l.VoucherId, out var rv) && rv.Owns(l)).ToList();
+        var over = (excess ?? []).Where(l => l.PartnerId == a.EmployeeId && role.TryGetValue(l.VoucherId, out var rv) && rv.Role is AdvanceVoucherRole.Settlement or AdvanceVoucherRole.Extra).ToList();
         decimal Net(Func<AdvanceVoucher, bool> f) => ledger.Where(l => f(role[l.VoucherId])).Sum(l => (int)l.Side * l.Amount);
         var paid = Net(v => v.Role == AdvanceVoucherRole.Payment);
-        var extra = Net(v => v.Role == AdvanceVoucherRole.Extra);
+        var extraOnAdvance = Net(v => v.Role == AdvanceVoucherRole.Extra);
+        var extra = extraOnAdvance + over.Where(l => role[l.VoucherId].Role == AdvanceVoucherRole.Extra).Sum(l => (int)l.Side * l.Amount);
         var refunded = -Net(v => v.Role == AdvanceVoucherRole.Refund);
         var outstanding = ledger.Sum(l => (int)l.Side * l.Amount);
+        var owed = Math.Max(-outstanding, 0) - over.Sum(l => (int)l.Side * l.Amount);
 
         // Đợt còn hiệu lực tại ngày xét: chứng từ quyết toán (nếu có) đã ghi sổ đến hết ngày đó và chưa bị đảo trước ngày đó.
         bool Booked(Guid? id) => id is { } v && role.TryGetValue(v, out var x) && x.Status is VoucherStatus.Posted or VoucherStatus.Reversed && x.PostingDate <= day
@@ -149,16 +157,16 @@ internal static class AdvanceBook
                                 || rounds.Any(r => r.AdvanceId == a.Id && r.PaymentOrderId is { } rpo && orders.TryGetValue(rpo, out var rs) && rs is not (PaymentOrderStatus.Posted or PaymentOrderStatus.Reconciled or PaymentOrderStatus.Cancelled));
         var paidDate = ledger.Where(l => role[l.VoucherId].Role == AdvanceVoucherRole.Payment && l.Side == Side.Debit).Select(l => (DateOnly?)l.PostingDate).Min();
         var lastRound = mine.Where(v => v.Role == AdvanceVoucherRole.Settlement && v.Reverses is null && Live(v.Status)).OrderByDescending(v => v.PostingDate).ThenByDescending(v => v.Number, StringComparer.Ordinal).FirstOrDefault();
-        return new(paid, spent, refunded, payroll, extra, outstanding, paymentPending, settlementPending, payment, paidDate, lastRound, rounds.Count(r => r.AdvanceId == a.Id));
+        return new(paid, spent, refunded, payroll, extra, outstanding, paymentPending, settlementPending, payment, paidDate, lastRound, rounds.Count(r => r.AdvanceId == a.Id), owed, extraOnAdvance);
     }
 
     /// <summary>Trạng thái tại ngày xét suy từ số liệu sổ cái: đề nghị chờ duyệt, từ chối, hủy giữ nguyên; còn lại theo số đã chi và số còn nợ.</summary>
     internal static AdvanceStatus StatusOf(AdvanceRequest a, AdvanceFigures f)
     {
         if (a.Status is AdvanceStatus.Requested or AdvanceStatus.Rejected or AdvanceStatus.Cancelled) return a.Status;
-        if (f.Paid <= 0 && f.ExtraPaid <= 0 && f.Outstanding == 0) return AdvanceStatus.Approved;
-        if (f.Outstanding == 0) return AdvanceStatus.Settled;
+        if (f.Paid <= 0 && f.ExtraPaid <= 0 && f.Outstanding == 0 && f.Owed == 0) return AdvanceStatus.Approved;
+        if (f.Outstanding == 0) return f.Owed == 0 ? AdvanceStatus.Settled : AdvanceStatus.PartiallySettled;   // còn phần chi vượt chờ chi bổ sung
         if (f.Outstanding < 0) return AdvanceStatus.PartiallySettled;
-        return f.Outstanding < f.Paid + f.ExtraPaid ? AdvanceStatus.PartiallySettled : AdvanceStatus.Paid;
+        return f.Outstanding < f.Paid + f.ExtraOnAdvance ? AdvanceStatus.PartiallySettled : AdvanceStatus.Paid;
     }
 }

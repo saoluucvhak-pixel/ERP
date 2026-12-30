@@ -27,7 +27,9 @@ public class AdvanceTests
         h.Acc["ADV"] = (await s.Setup.CreateAccountAsync(h.Admin, "ADV", "Tạm ứng (thử)", null, true, true, BalanceDisplay.GrossByPartner, OpenItemNature.Receivable)).Id;
         h.Acc["VATIN"] = (await s.Setup.CreateAccountAsync(h.Admin, "VATIN", "Thuế GTGT được khấu trừ (thử)")).Id;
         h.Acc["SALPAY"] = (await s.Setup.CreateAccountAsync(h.Admin, "SALPAY", "Phải trả người lao động (thử)", null, true, true, BalanceDisplay.GrossByPartner, OpenItemNature.Payable)).Id;
+        h.Acc["ADVX"] = (await s.Setup.CreateAccountAsync(h.Admin, "ADVX", "Phải trả nhân viên chi vượt tạm ứng (thử)", null, true, true, BalanceDisplay.GrossByPartner, OpenItemNature.Payable)).Id;
         await s.Rules.SetRoleMappingAsync(h.Admin, "ADVANCE", "ADV");
+        await s.Rules.SetRoleMappingAsync(h.Admin, "ADVANCE_EXCESS_PAYABLE", "ADVX");
         await s.Rules.SetRoleMappingAsync(h.Admin, "VAT_INPUT", "VATIN");
         await s.Rules.SetRoleMappingAsync(h.Admin, "PAYROLL_PAYABLE", "SALPAY");
         await s.Rules.EnableCashDefaultsAsync(h.Admin);
@@ -61,6 +63,7 @@ public class AdvanceTests
     }
 
     private static Task<decimal> LedgerAsync(TestHost h, Scope s, Guid emp, DateOnly day) => s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["ADV"], day, emp);
+    private static Task<decimal> ExcessAsync(TestHost h, Scope s, Guid emp, DateOnly day) => s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["ADVX"], day, emp);
 
     [Fact]
     public async Task Advance_Request_Approve_Pay_Settle_WithRefund()
@@ -120,38 +123,53 @@ public class AdvanceTests
         Assert.Empty(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["ADV"], emp, D(3, 31)));
     }
 
+    /// <summary>Chi vượt số tạm ứng ghi Có TK phải trả nhân viên phần chi vượt (3388), không ghi Có TK tạm ứng; chi bổ sung ghi Nợ tài khoản đó (chị chốt 30/12/2026).</summary>
     [Fact]
-    public async Task Overspend_PaidNowByPaymentVoucher_OrRecordedAndPaidLater_LeavesNoOpenItems()
+    public async Task Overspend_IsBookedToTheExcessPayable_PaidNowOrLater_LeavesNoOpenItems()
     {
         var (h, s, adv, emp) = await SetupAsync();
         using var _ = h; using var __ = s;
-        // Chi bổ sung ngay: chứng từ quyết toán ghi Có TK tạm ứng phần vượt, phiếu chi 02-TT riêng; ghi sổ xong hai dòng tự ghép.
+        // Chi bổ sung ngay: chứng từ quyết toán Có TK tạm ứng 4tr (số đang giữ) + Có TK phải trả phần chi vượt 1tr; phiếu chi 02-TT riêng Nợ TK đó; ghi sổ xong hai dòng tự ghép.
         var a = await PaidAsync(h, s, adv, emp, 4_000_000, D(3, 10), D(3, 15));
         var set = await adv.SettleAsync(h.Preparer, a.Id, D(3, 14), [new(h.Acc["EXP"], 5_000_000, "Vật tư")], h.Acc["CASH"]);
         Assert.Equal((AdvanceHandling.ExtraNow, 1_000_000m, VoucherTypes.CashPayment), (set.Round.Handling, set.Round.Extra, set.CashVoucher!.VoucherType));
+        Assert.Equal(4_000_000m, set.Voucher!.Lines.Where(l => l.AccountId == h.Acc["ADV"] && l.Side == Side.Credit).Sum(l => l.Amount));
+        Assert.Equal((1_000_000m, (Guid?)emp), set.Voucher.Lines.Where(l => l.AccountId == h.Acc["ADVX"]).Select(l => (l.Side == Side.Credit ? l.Amount : -l.Amount, l.PartnerId)).Single());
+        Assert.Equal((1_000_000m, (Guid?)emp), set.CashVoucher.Lines.Where(l => l.AccountId == h.Acc["ADVX"] && l.Side == Side.Debit).Select(l => (l.Amount, l.PartnerId)).Single());
+        Assert.DoesNotContain(set.CashVoucher.Lines, l => l.AccountId == h.Acc["ADV"]);
         await PostAsync(h, s, set.CashVoucher.Id);              // phiếu chi ghi sổ trước chứng từ quyết toán
-        await PostAsync(h, s, set.Voucher!.Id);
-        Assert.Equal(0m, await LedgerAsync(h, s, emp, D(3, 31)));
+        await PostAsync(h, s, set.Voucher.Id);
+        Assert.Equal((0m, 0m), (await LedgerAsync(h, s, emp, D(3, 14)), await ExcessAsync(h, s, emp, D(3, 31))));
         Assert.Equal(95_000_000m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["CASH"], D(3, 31)));   // chi 4tr tạm ứng + 1tr bổ sung
-        Assert.Equal(AdvanceStatus.Settled, (await adv.ListAsync(h.Auditor, D(3, 31))).Single().Status);
+        var done = (await adv.ListAsync(h.Auditor, D(3, 31))).Single();
+        Assert.Equal((AdvanceStatus.Settled, 0m, 0m, 1_000_000m), (done.Status, done.Outstanding, done.Owed, done.ExtraPaid));
         Assert.Empty(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["ADV"], emp, D(3, 31)));
+        Assert.Empty(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["ADVX"], emp, D(3, 31)));
 
-        // Ghi nhận để chi sau: còn phải trả nhân viên (số dư âm) cho tới khi lập lệnh, phiếu chi bổ sung.
+        // Ghi nhận để chi sau: TK tạm ứng về 0, phần vượt nằm trên TK phải trả cho tới khi lập lệnh, phiếu chi bổ sung.
         var b = await PaidAsync(h, s, adv, emp, 2_000_000, D(3, 10), D(3, 15));
         var later = await adv.SettleAsync(h.Preparer, b.Id, new AdvanceSettleInput(D(3, 14), [new(h.Acc["EXP"], 2_600_000, "Xăng xe")], Handling: AdvanceHandling.ExtraLater));
         Assert.Null(later.CashVoucher);
         await PostAsync(h, s, later.Voucher!.Id);
         var row = (await adv.ListAsync(h.Auditor, D(3, 20))).Single(r => r.Id == b.Id);
-        Assert.Equal((AdvanceStatus.PartiallySettled, -600_000m), (row.Status, row.Outstanding));
+        Assert.Equal((AdvanceStatus.PartiallySettled, 0m, 600_000m, 0, 0), (row.Status, row.Outstanding, row.Owed, row.OverdueDays, (await adv.HoldingsAsync(h.Auditor, emp, D(3, 20))).Count));
         var aging = (await adv.AgingAsync(h.Auditor, D(3, 20))).Single();
-        Assert.Equal((600_000m, -600_000m), (aging.Owed, aging.Total));
-        Assert.Equal(-600_000m, await LedgerAsync(h, s, emp, D(3, 20)));
+        Assert.Equal((600_000m, 0m), (aging.Owed, aging.Total));                                      // cột Tổng vẫn bằng số dư TK tạm ứng
+        Assert.Equal((0m, -600_000m), (await LedgerAsync(h, s, emp, D(3, 20)), await ExcessAsync(h, s, emp, D(3, 20))));
+        Assert.Equal(1, (await adv.PageAsync(h.Auditor, new AdvanceQuery(AsOf: D(3, 20), Status: "open"))).Total);
+        var recon = (await s.Reconciliation.RunAsync(h.Auditor, null, D(3, 1), D(3, 20))).Items.Single(i => i.Code == "ADVANCES");
+        Assert.DoesNotContain(recon.Lines, l => l.Status == ReconcileStatus.Difference);
+        Assert.Contains(recon.Lines, l => l.Status == ReconcileStatus.CarryOver && l.Left == -600_000m);
         var extra = await adv.PayExtraAsync(h.Preparer, b.Id, h.Acc["BANK"], D(3, 21));
         Assert.Equal(VoucherTypes.BankPayment, extra.CashVoucher!.VoucherType);
+        Assert.Equal(600_000m, extra.CashVoucher.Lines.Where(l => l.AccountId == h.Acc["ADVX"] && l.Side == Side.Debit && l.PartnerId == emp).Sum(l => l.Amount));
         await PostAsync(h, s, extra.CashVoucher.Id);
-        Assert.Equal(AdvanceStatus.Settled, (await adv.ListAsync(h.Auditor, D(3, 31))).Single(r => r.Id == b.Id).Status);
+        row = (await adv.ListAsync(h.Auditor, D(3, 31))).Single(r => r.Id == b.Id);
+        Assert.Equal((AdvanceStatus.Settled, 0m, 600_000m), (row.Status, row.Owed, row.ExtraPaid));
         Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => adv.PayExtraAsync(h.Preparer, b.Id, h.Acc["BANK"], D(3, 21))));
         Assert.Empty(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["ADV"], emp, D(3, 31)));
+        Assert.Empty(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["ADVX"], emp, D(3, 31)));
+        Assert.Equal(0m, await ExcessAsync(h, s, emp, D(3, 31)));
 
         // Chưa ánh xạ vai trò: không lập được chứng từ chi.
         var h2 = await TestHost.CreateAsync(); using var _h2 = h2; using var s3 = h2.NewScope();
@@ -161,6 +179,56 @@ public class AdvanceTests
         var c = await adv2.CreateAsync(h2.Preparer, new(emp2, "x", 1000, D(3, 10), D(3, 12)));
         await adv2.DecideAsync(h2.Approver, c.Id, true, null);
         Assert.Equal(ErrorCodes.RuleRoleUnmapped, await CodeOf(() => adv2.CreatePaymentVoucherAsync(h2.Preparer, c.Id, h2.Acc["CASH"], D(3, 10))));
+    }
+
+    /// <summary>Chưa khai TK phải trả phần chi vượt: quyết toán chi vượt báo thiếu vai trò, chỉ chỗ khai, không lập chứng từ nào. Quyết toán không chi vượt vẫn làm được.</summary>
+    [Fact]
+    public async Task Overspend_WithoutTheExcessRole_IsRefusedAndNamesTheRole()
+    {
+        var (h, s, adv, emp) = await SetupAsync();
+        using var _ = h; using var __ = s;
+        await s.Db.AccountRoleMappings.Where(m => m.CompanyId == h.CompanyId && m.RoleCode == AdvanceService.ExcessRole).ExecuteDeleteAsync();
+        var a = await PaidAsync(h, s, adv, emp, 1_000_000, D(3, 10), D(3, 15));
+        var e = await Assert.ThrowsAsync<DomainException>(() => adv.SettleAsync(h.Preparer, a.Id, new AdvanceSettleInput(D(3, 14), [new(h.Acc["EXP"], 1_200_000, "Vật tư")], Handling: AdvanceHandling.ExtraLater)));
+        Assert.Equal(ErrorCodes.RuleRoleUnmapped, e.Code);
+        Assert.Contains(AdvanceService.ExcessRole, e.Message);
+        Assert.Empty(await s.Db.AdvanceSettlements.Where(r => r.AdvanceId == a.Id).ToListAsync());
+        await PostRoundAsync(h, s, await adv.SettleAsync(h.Preparer, a.Id, D(3, 14), [new(h.Acc["EXP"], 1_000_000, "Vật tư")], null));
+        Assert.Equal(AdvanceStatus.Settled, (await adv.ListAsync(h.Auditor, D(3, 31))).Single().Status);
+    }
+
+    /// <summary>
+    /// Khoản quyết toán trước 30/12/2026 ghi phần chi vượt Có TK tạm ứng (số dư âm): vẫn hiện còn phải chi bổ sung, và Chi bổ sung vẫn ghi Nợ TK tạm ứng để TK tạm ứng về 0.
+    /// </summary>
+    [Fact]
+    public async Task LegacyOverspend_OnTheAdvanceAccount_IsStillPaidAgainstTheAdvanceAccount()
+    {
+        var (h, s, adv, emp) = await SetupAsync();
+        using var _ = h; using var __ = s;
+        var a = await PaidAsync(h, s, adv, emp, 2_000_000, D(3, 10), D(3, 15));
+        var pay = (await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["ADV"], emp, D(3, 10))).Single().JournalLineId;
+        // Dữ liệu kiểu cũ: chứng từ quyết toán Có TK tạm ứng cả phần chi vượt 600.000 (không bù trừ dòng nào).
+        var old = await s.Engine.CreateDraftAsync(h.Preparer, new VoucherInput(VoucherTypes.General, D(3, 14), D(3, 14), "Quyết toán tạm ứng (cách cũ)",
+            [new(h.Acc["EXP"], Side.Debit, 2_600_000), new(h.Acc["ADV"], Side.Credit, 2_000_000, emp, SettleJournalLineId: pay), new(h.Acc["ADV"], Side.Credit, 600_000, emp)],
+            SourceSystem: AdvanceService.Source, SourceId: $"{a.Id}:r1"));
+        s.Db.AdvanceSettlements.Add(new AdvanceSettlement
+        {
+            Id = Guid.NewGuid(), CompanyId = h.CompanyId, AdvanceId = a.Id, RoundNo = 1, SettlementDate = D(3, 14), Spent = 2_600_000, Extra = 600_000, Handling = AdvanceHandling.ExtraLater,
+            IsFinal = true, VoucherId = old.Id, CreatedBy = h.Preparer.UserId, CreatedAt = h.Clock.UtcNow,
+        });
+        await s.Db.SaveChangesAsync();
+        await PostAsync(h, s, old.Id);
+        var row = (await adv.ListAsync(h.Auditor, D(3, 20))).Single();
+        Assert.Equal((AdvanceStatus.PartiallySettled, -600_000m, 600_000m), (row.Status, row.Outstanding, row.Owed));
+        Assert.Equal((600_000m, -600_000m), (await adv.AgingAsync(h.Auditor, D(3, 20))).Select(x => (x.Owed, x.Total)).Single());
+        var extra = await adv.PayExtraAsync(h.Preparer, a.Id, h.Acc["CASH"], D(3, 21));
+        Assert.Equal(600_000m, extra.CashVoucher!.Lines.Where(l => l.AccountId == h.Acc["ADV"] && l.Side == Side.Debit).Sum(l => l.Amount));
+        Assert.DoesNotContain(extra.CashVoucher.Lines, l => l.AccountId == h.Acc["ADVX"]);
+        await PostAsync(h, s, extra.CashVoucher.Id);
+        row = (await adv.ListAsync(h.Auditor, D(3, 31))).Single();
+        Assert.Equal((AdvanceStatus.Settled, 0m, 0m), (row.Status, row.Outstanding, row.Owed));
+        Assert.Equal(0m, await LedgerAsync(h, s, emp, D(3, 31)));
+        Assert.Empty(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["ADV"], emp, D(3, 31)));
     }
 
     [Fact]
@@ -242,15 +310,39 @@ public class AdvanceTests
         Assert.Empty(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["AP"], h.Partner["NCC01"], D(3, 31)));      // công nợ nhà cung cấp đã tất toán
         Assert.Equal((AdvanceStatus.PartiallySettled, 2_000_000m), (await adv.ListAsync(h.Auditor, D(3, 12))).Select(r => (r.Status, r.Outstanding)).Single());
 
-        // Đợt cuối: chi thêm 500.000, phần còn lại 1.500.000 trừ vào lương phải trả.
-        var final = await adv.SettleAsync(h.Preparer, a.Id, new AdvanceSettleInput(D(3, 25), [new(h.Acc["EXP"], 500_000, "Ăn uống")], Handling: AdvanceHandling.Payroll));
+        // Đợt cuối: chi thêm 500.000, phần còn lại 1.500.000 trừ vào lương phải trả. Phải chọn khoản lương để trừ.
+        var noWage = await Assert.ThrowsAsync<DomainException>(() => adv.SettleAsync(h.Preparer, a.Id, new AdvanceSettleInput(D(3, 25), [new(h.Acc["EXP"], 500_000, "Ăn uống")], Handling: AdvanceHandling.Payroll)));
+        Assert.Equal(ErrorCodes.ValidationFailed, noWage.Code);
+        Assert.Contains("chọn khoản lương phải trả", noWage.Message);
+        await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, D(3, 25), D(3, 25), "Lương tháng 3", [new(h.Acc["EXP"], Side.Debit, 6_000_000), new(h.Acc["SALPAY"], Side.Credit, 6_000_000, emp)]));
+        var wage = (await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["SALPAY"], emp, D(3, 25))).Single().JournalLineId;
+        var final = await adv.SettleAsync(h.Preparer, a.Id, new AdvanceSettleInput(D(3, 25), [new(h.Acc["EXP"], 500_000, "Ăn uống")], Handling: AdvanceHandling.Payroll, PayrollJournalLineId: wage));
         Assert.Equal(1_500_000m, final.Round.Payroll);
         Assert.Equal(1_500_000m, final.Voucher!.Lines.Where(l => l.AccountId == h.Acc["SALPAY"] && l.Side == Side.Debit && l.PartnerId == emp).Sum(l => l.Amount));
         await PostRoundAsync(h, s, final);
         var row = (await adv.ListAsync(h.Auditor, D(3, 31))).Single();
         Assert.Equal((AdvanceStatus.Settled, 0m, 1_500_000m), (row.Status, row.Outstanding, row.Payroll));
         Assert.Equal(0m, await LedgerAsync(h, s, emp, D(3, 31)));
-        Assert.Equal(1_500_000m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["SALPAY"], D(3, 31), emp));
+        Assert.Equal(-4_500_000m, await s.Ledger.AccountBalanceAsync(h.Auditor, h.Acc["SALPAY"], D(3, 31), emp));    // lương 6tr còn phải trả 4,5tr
+        Assert.Equal(4_500_000m, Assert.Single(await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["SALPAY"], emp, D(3, 31))).Open);
+    }
+
+    /// <summary>Trừ lương chỉ trừ vào khoản lương phải trả của chính nhân viên, còn mở đủ số trừ; chọn sai thì báo lỗi rõ, không lập chứng từ.</summary>
+    [Fact]
+    public async Task PayrollDeduction_RefusesAWageItemOfSomeoneElse_OrTooSmall()
+    {
+        var (h, s, adv, emp) = await SetupAsync();
+        using var _ = h; using var __ = s;
+        var other = (await s.Setup.CreatePartnerAsync(h.Admin, "NV02", "Trần Thị B", PartnerRoles.Employee)).Id;
+        var a = await PaidAsync(h, s, adv, emp, 2_000_000, D(3, 10), D(3, 31));
+        await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, D(3, 31), D(3, 31), "Lương tháng 3",
+            [new(h.Acc["EXP"], Side.Debit, 9_000_000), new(h.Acc["SALPAY"], Side.Credit, 8_000_000, other), new(h.Acc["SALPAY"], Side.Credit, 1_000_000, emp)]));
+        var theirs = (await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["SALPAY"], other, D(3, 31))).Single().JournalLineId;
+        var small = (await s.Settlement.OpenItemsAsync(h.Auditor, h.Acc["SALPAY"], emp, D(3, 31))).Single().JournalLineId;
+        AdvanceSettleInput With(Guid line) => new(D(3, 31), [new(h.Acc["EXP"], 500_000, "Vé xe")], Handling: AdvanceHandling.Payroll, PayrollJournalLineId: line);
+        Assert.Contains("không phải khoản lương phải trả", (await Assert.ThrowsAsync<DomainException>(() => adv.SettleAsync(h.Preparer, a.Id, With(theirs)))).Message);
+        Assert.Contains("chỉ còn", (await Assert.ThrowsAsync<DomainException>(() => adv.SettleAsync(h.Preparer, a.Id, With(small)))).Message);   // trừ 1,5tr, khoản chỉ còn 1tr
+        Assert.Empty(await s.Db.AdvanceSettlements.Where(r => r.AdvanceId == a.Id).ToListAsync());
     }
 
     /// <summary>Trừ lương có chọn khoản lương phải trả: số còn chờ trả của khoản đó giảm đúng phần đã trừ, không trả thừa cho nhân viên.</summary>
