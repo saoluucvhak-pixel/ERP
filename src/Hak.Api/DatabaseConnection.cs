@@ -18,14 +18,29 @@ public sealed record ConnectionCheck(string Version, bool Older, DateTime? LastA
 /// </summary>
 public static class DatabaseConnection
 {
-    /// <summary>Mật khẩu sẽ dùng. Để trống là giữ mật khẩu đang lưu, nhưng chỉ khi máy chủ, cổng, tài khoản không đổi: không gửi mật khẩu cũ tới một máy chủ khác.</summary>
+    /// <summary>
+    /// Mật khẩu sẽ dùng. Để trống là giữ mật khẩu đang lưu, nhưng chỉ khi máy chủ, cổng, tài khoản không đổi và cách mã hóa đường truyền không yếu hơn bản đang lưu
+    /// (Prefer &lt; Require &lt; VerifyFull): không gửi mật khẩu cũ tới một máy chủ khác, cũng không gửi nó qua đường truyền kém an toàn hơn mà không hỏi lại.
+    /// </summary>
     public static string? PasswordFor(DatabaseSettings wanted, string? typed, DatabaseSettings saved, MasterKey key)
     {
         if (!string.IsNullOrEmpty(typed)) return typed;
         if (saved.ProtectedPassword is null) return null;
-        if (string.Equals(wanted.Host, saved.Host, StringComparison.OrdinalIgnoreCase) && wanted.Port == saved.Port && wanted.UserName == saved.UserName) return key.Reveal(saved.ProtectedPassword);
-        throw new DomainException(ErrorCodes.ValidationFailed, "Đổi máy chủ, cổng hoặc tài khoản thì phải nhập mật khẩu PostgreSQL.");
+        if (!(string.Equals(wanted.Host, saved.Host, StringComparison.OrdinalIgnoreCase) && wanted.Port == saved.Port && wanted.UserName == saved.UserName))
+            throw new DomainException(ErrorCodes.ValidationFailed, "Đổi máy chủ, cổng hoặc tài khoản thì phải nhập mật khẩu PostgreSQL.");
+        if (SslStrength(wanted.SslMode) < SslStrength(saved.SslMode))
+            throw new DomainException(ErrorCodes.ValidationFailed, "Hạ cách mã hóa đường truyền thì phải nhập lại mật khẩu PostgreSQL.");
+        return key.Reveal(saved.ProtectedPassword);
     }
+
+    /// <summary>Thứ tự độ an toàn của cách mã hóa đường truyền. Giá trị lạ (bản lưu cũ ghi tay) coi là mạnh nhất, để mọi thay đổi khỏi nó đều phải nhập lại mật khẩu.</summary>
+    public static int SslStrength(string? mode) => mode switch
+    {
+        null or "" or "Prefer" => 0,
+        "Require" => 1,
+        "VerifyFull" => 2,
+        _ => int.MaxValue,
+    };
 
     public static HakDbContext Open(DatabaseSettings s, string? password) => new(HakDb.PostgresOptions(DatabaseStore.ConnectionString(s, password)));
 

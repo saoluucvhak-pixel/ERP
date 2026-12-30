@@ -183,8 +183,8 @@ public sealed partial class ReconciliationCenterService
             .GroupBy(l => l.Side).Select(g => new { g.Key, T = g.Sum(x => x.Amount) }).ToListAsync();
         var ledger = ledgerTotal.Sum(x => (int)x.Key * x.T);
         var book = rows.Sum(r => r.Outstanding);
-        foreach (var r in rows.Where(r => r.Outstanding < 0 && !r.SettlementPending))
-            sheet.Add(ReconcileStatus.CarryOver, "Chi vượt tạm ứng chờ chi bổ sung", $"{r.Number}, {r.EmployeeCode} {r.EmployeeName}", s.To, r.Outstanding, r.Outstanding,
+        foreach (var r in rows.Where(r => r.Owed > 0 && !r.SettlementPending))
+            sheet.Add(ReconcileStatus.CarryOver, "Chi vượt tạm ứng chờ chi bổ sung", $"{r.Number}, {r.EmployeeCode} {r.EmployeeName}", s.To, -r.Owed, -r.Owed,
                 "Quyết toán ghi nhận phần chi vượt, công ty còn phải trả nhân viên: lập phiếu chi hoặc lệnh thanh toán chi bổ sung ở màn Tạm ứng.", new("advances", OpenType: "advance", OpenId: r.Id), 0);
         sheet.Notes.Add($"Đến {s.To.Vn()}: sổ theo dõi tạm ứng còn {book.Vn()} ({rows.Count(r => r.Outstanding > 0)} khoản đang giữ tiền, {rows.Count(r => r.OverdueDays > 0)} khoản quá hạn quyết toán); số dư sổ cái TK {code} {ledger.Vn()}.");
     }

@@ -134,4 +134,6 @@ public sealed class CommercialInvoiceLine
     public bool IsPassThroughFee { get; set; }
     /// <summary>Trung tâm chi phí của dòng, chép sang dòng doanh thu hoặc chi phí khi ghi sổ.</summary>
     public Guid? CostCenterId { get; set; }
+    /// <summary>Dòng hóa đơn mua dịch vụ (không qua kho) là chi phí trực tiếp của hợp đồng bán này; chép sang dòng chi phí khi ghi sổ.</summary>
+    public Guid? SalesContractId { get; set; }
 }

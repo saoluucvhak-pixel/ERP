@@ -24,8 +24,12 @@ public sealed record ContractInput(InvoiceKind Kind, string Name, ContractCatego
     decimal? TotalAmount = null, decimal? TaxAmount = null, IReadOnlyList<ContractMilestoneInput>? Milestones = null, bool ClearSignedDate = false);
 public sealed record ContractLineChange(Guid ItemId, decimal QtyDelta);
 
+/// <summary>Một dòng cam kết và tiến độ của nó (mục 40 khảo sát). <paramref name="OrderedQty"/> gồm cả đơn nháp vì đơn nháp đã giữ chỗ trong hạn mức;
+/// <paramref name="DraftQty"/> là phần giữ chỗ của đơn nháp, <paramref name="ConfirmedQty"/> phần của đơn đã xác nhận hoặc đã đóng.
+/// <paramref name="DeliveredQty"/>: hàng đã nhận / giao theo phiếu kho đã ghi sổ, dịch vụ đã nghiệm thu được xác nhận. <paramref name="InvoicedQty"/>: hóa đơn đã ghi sổ trừ hàng trả lại.</summary>
 public sealed record ContractLineView(Guid Id, int LineNo, Guid ItemId, string ItemCode, string ItemName, string Unit, decimal CommittedQty, decimal UnitPrice, decimal DiscountRate, decimal TaxRate,
-    decimal NetPrice, decimal CommittedAmount, decimal OrderedQty, decimal OrderedAmount, decimal RemainingQty, decimal? PercentDone, string? Notes);
+    decimal NetPrice, decimal CommittedAmount, decimal OrderedQty, decimal OrderedAmount, decimal RemainingQty, decimal? PercentDone, string? Notes,
+    decimal DraftQty = 0, decimal ConfirmedQty = 0, decimal DeliveredQty = 0, decimal InvoicedQty = 0);
 public sealed record ContractMilestoneView(Guid Id, string Name, decimal? Percentage, decimal DueAmount, DateOnly DueDate, decimal PaidAmount, string PaymentStatus, DateOnly? LastPaidDate,
     IReadOnlyList<MilestonePaymentView>? Payments = null);
 /// <summary>Một lần thu / chi của mốc. Legacy: số cộng dồn từ trước khi lưu từng lần.</summary>
@@ -39,8 +43,11 @@ public sealed record MilestonePaymentView(Guid Id, decimal Amount, DateOnly Paid
 public sealed record ContractAmendmentView(Guid Id, string Code, DateOnly AmendmentDate, string Summary, decimal ValueChange, DateOnly? NewExpirationDate);
 public sealed record ContractDocumentView(Guid Id, string FileName, string FilePath, string? FileType, DateTime UploadedAt);
 public sealed record ContractOrderView(Guid OrderId, string Number, DateOnly OrderDate, OrderStatus Status, decimal Amount);
+/// <param name="PercentDone">Tỷ lệ thực hiện chung. Hợp đồng khung số lượng có các dòng khác đơn vị tính thì không cộng chung được (tấn với cái): để trống, xem theo từng dòng.</param>
+/// <param name="MaxLinePercent">Hợp đồng khung số lượng: tỷ lệ của dòng dùng nhiều nhất, vì hạn mức kiểm theo từng dòng; cảnh báo "sắp hết hạn mức" dựa trên số này. Loại khác: bằng <paramref name="PercentDone"/>.</param>
 public sealed record ContractRow(Guid Id, string Code, string Name, InvoiceKind Kind, ContractCategory Category, Guid PartnerId, string PartnerCode, string PartnerName, string Currency,
-    DateOnly EffectiveDate, DateOnly ExpirationDate, decimal TotalAmount, decimal OrderedAmount, decimal? PercentDone, ContractStatus Status, bool Expired, int DaysToExpire, int Version);
+    DateOnly EffectiveDate, DateOnly ExpirationDate, decimal TotalAmount, decimal OrderedAmount, decimal? PercentDone, ContractStatus Status, bool Expired, int DaysToExpire, int Version,
+    decimal? MaxLinePercent = null);
 public sealed record ContractPage(IReadOnlyList<ContractRow> Items, int Total, bool HasMore);
 public sealed record ContractView(ContractRow Header, string? PaymentTerms, DateOnly? SignedDate, decimal ExchangeRate, decimal TaxAmount, string? StatusReason,
     IReadOnlyList<ContractLineView> Lines, IReadOnlyList<ContractMilestoneView> Milestones, IReadOnlyList<ContractAmendmentView> Amendments,
@@ -49,6 +56,14 @@ public sealed record ContractView(ContractRow Header, string? PaymentTerms, Date
 public sealed record PriceVarianceRow(Guid ContractId, string ContractCode, string ItemCode, string ItemName, decimal ContractPrice, decimal OrderedQty, decimal AveragePrice, decimal MinPrice, decimal MaxPrice, decimal VariancePercent);
 public sealed record MilestoneScheduleRow(Guid ContractId, string ContractCode, InvoiceKind Kind, string PartnerName, Guid MilestoneId, string Name, DateOnly DueDate, decimal DueAmount, decimal PaidAmount, decimal Remaining, string PaymentStatus);
 public sealed record ContractAlert(Guid ContractId, string ContractCode, string Kind, string Message, DateOnly? Date);
+
+/// <summary>Một việc còn dở của hợp đồng khi thanh lý (mục 41 khảo sát). Kind: OPEN_ORDER, DRAFT_STOCK, NOT_DELIVERED, NOT_INVOICED, OPEN_INVOICE, MILESTONE_UNPAID.</summary>
+public sealed record ContractOutstanding(string Kind, string Message, Guid? OrderId = null, Guid? InvoiceId = null, decimal? Amount = null);
+/// <summary>Bảng tồn đọng trước khi thanh lý. Có dòng nào thì thanh lý cần quyền duyệt và lý do; thanh lý không xóa công nợ hay đóng đơn.</summary>
+public sealed record ContractCloseCheck(Guid ContractId, string Code, IReadOnlyList<ContractOutstanding> Items)
+{
+    public bool Clean => Items.Count == 0;
+}
 
 /// <summary>
 /// Quản lý hợp đồng mua bán (tệp phân tích quản lý hợp đồng trong ERP): dự thảo → duyệt (người duyệt khác người lập) → hiệu lực → đơn kế thừa trừ lùi → phụ lục → thanh lý.
@@ -117,12 +132,67 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
         return Task.CompletedTask;
     }, expectedVersion);
 
-    /// <summary>Thanh lý / đóng hợp đồng đã thực hiện đủ hoặc hết hiệu lực.</summary>
-    public Task<Contract> CompleteAsync(SessionContext ctx, Guid id, string? note, int? expectedVersion = null) => TransitionAsync(ctx, id, Permissions.InvoiceDocument, "contract.complete", (c, _) =>
+    /// <summary>
+    /// Thanh lý / đóng hợp đồng đã thực hiện đủ hoặc hết hiệu lực (mục 41 khảo sát). Trước khi đóng, xét bảng tồn đọng (<see cref="CloseCheckAsync"/>): còn việc dở thì
+    /// cần quyền duyệt chứng từ và lý do, bảng tồn đọng lúc đó ghi vào nhật ký. Thanh lý không đụng đơn, chứng từ hay công nợ: công nợ còn lại vẫn phải thu, phải trả như cũ.
+    /// </summary>
+    public Task<Contract> CompleteAsync(SessionContext ctx, Guid id, string? note, int? expectedVersion = null) => TransitionAsync(ctx, id, Permissions.InvoiceDocument, "contract.complete", async (c, _) =>
     {
+        if (c.Status != ContractStatus.Active) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hợp đồng {c.Code} không ở trạng thái đang hiệu lực.");
+        var check = await CheckAsync(ctx, c);
+        if (!check.Clean)
+        {
+            if (string.IsNullOrWhiteSpace(note))
+                throw new DomainException(ErrorCodes.ReasonRequired, $"Hợp đồng {c.Code} còn {check.Items.Count} việc chưa xong ({string.Join("; ", check.Items.Take(3).Select(i => i.Message))}{(check.Items.Count > 3 ? "; …" : "")}). "
+                    + "Thanh lý khi còn việc dở cần người có quyền duyệt và ghi lý do.");
+            ctx.Require(Permissions.VoucherApprove);
+            await audit.AppendAsync(ctx.CompanyId, ctx, "contract.complete_outstanding", "contract", c.Id.ToString(), new { c.Code, reason = note!.Trim(), outstanding = check.Items }, c.RowVersion);
+        }
         c.Move(ContractStatus.Active, ContractStatus.Completed); c.StatusReason = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
-        return Task.CompletedTask;
     }, expectedVersion);
+
+    /// <summary>Bảng tồn đọng của hợp đồng để xem trước khi thanh lý; chỉ đọc.</summary>
+    public async Task<ContractCloseCheck> CloseCheckAsync(SessionContext ctx, Guid id)
+    {
+        ctx.Require(Permissions.ReportView);
+        var c = await db.Contracts.AsNoTracking().Include(x => x.Lines).Include(x => x.Milestones).FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId)
+                ?? throw new DomainException(ErrorCodes.NotFound, "Hợp đồng không tồn tại.");
+        return await CheckAsync(ctx, c);
+    }
+
+    private async Task<ContractCloseCheck> CheckAsync(SessionContext ctx, Contract c)
+    {
+        var items = new List<ContractOutstanding>();
+        var orders = await db.TradeOrders.AsNoTracking().Include(o => o.Lines).Where(o => o.ContractId == c.Id && o.Status != OrderStatus.Cancelled).OrderBy(o => o.OrderDate).ThenBy(o => o.Number).ToListAsync();
+        var itemIds = orders.SelectMany(o => o.Lines).Select(l => l.ItemId).Distinct().ToList();
+        var codes = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => (i.Code, i.Unit, i.IsService));
+        var fulfil = orders.Count == 0 ? new Dictionary<Guid, OrderFulfilment>() : (await new OrderService(db, audit, clock).FulfilmentsAsync(ctx, orders)).ToDictionary(x => x.Key, x => x.Value);
+        var ids = orders.Select(o => o.Id).ToList();
+        var accepted = (await (from l in db.ServiceAcceptanceLines join a in db.ServiceAcceptances on l.AcceptanceId equals a.Id
+                               where ids.Contains(a.OrderId) && a.Status == ApprovalStatus.Approved select new { a.OrderId, l.OrderLineNo, l.Quantity }).AsNoTracking().ToListAsync())
+            .GroupBy(x => (x.OrderId, x.OrderLineNo)).ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
+        var (got, give) = c.Kind == InvoiceKind.Sales ? ("giao", "thu") : ("nhận", "trả");
+        foreach (var o in orders)
+        {
+            if (o.Status is OrderStatus.Draft or OrderStatus.Confirmed)
+                items.Add(new("OPEN_ORDER", $"Đơn {o.Number} còn {(o.Status == OrderStatus.Draft ? "nháp" : "mở")}", o.Id));
+            foreach (var f in fulfil[o.Id].Lines)
+            {
+                var (code, unit, service) = codes[f.ItemId];
+                var done = f.StockPosted + accepted.GetValueOrDefault((o.Id, f.LineNo));
+                if (f.StockDraft > 0) items.Add(new("DRAFT_STOCK", $"Đơn {o.Number} dòng {f.LineNo} ({code}) có phiếu kho nháp {f.StockDraft.Vn()} {unit}", o.Id));
+                if (o.Status == OrderStatus.Confirmed && f.Ordered - done > 0)
+                    items.Add(new("NOT_DELIVERED", $"Đơn {o.Number} dòng {f.LineNo} ({code}) chưa {got} {(f.Ordered - done).Vn()} {unit}", o.Id));
+                if (!service && f.StockPosted - (f.Invoiced - f.ReturnedQty) > 0)
+                    items.Add(new("NOT_INVOICED", $"Đơn {o.Number} dòng {f.LineNo} ({code}) đã {got} {(f.StockPosted - (f.Invoiced - f.ReturnedQty)).Vn()} {unit} chưa lập hóa đơn", o.Id));
+            }
+        }
+        foreach (var inv in fulfil.Values.SelectMany(f => f.Invoices).Where(i => i.Purpose == InvoicePurpose.Normal && i.Open > 0).GroupBy(i => i.InvoiceId).Select(g => g.First()))
+            items.Add(new("OPEN_INVOICE", $"Hóa đơn {inv.Number} còn phải {give} {inv.Open.Vn(0)}", null, inv.InvoiceId, inv.Open));
+        foreach (var m in c.Milestones.OrderBy(m => m.DueDate).Where(m => m.DueAmount - m.PaidAmount > 0))
+            items.Add(new("MILESTONE_UNPAID", $"Mốc \"{m.Name}\" còn {(m.DueAmount - m.PaidAmount).Vn(0)} chưa thanh toán", null, null, m.DueAmount - m.PaidAmount));
+        return new ContractCloseCheck(c.Id, c.Code, items);
+    }
 
     public async Task<Contract> CancelAsync(SessionContext ctx, Guid id, string reason, int? expectedVersion = null)
     {
@@ -326,13 +396,17 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
         var header = (await RowsAsync([c]))[0];
         var dp = (await ContractControl.DecimalsAsync(db))[c.Currency];
         var ordered = await OrderedByItemAsync(c, editingOrder);
-        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
+        var itemIds = c.Lines.Select(l => l.ItemId).ToList();
+        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId && itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
+        var orders = await db.TradeOrders.AsNoTracking().Include(o => o.Lines).Where(o => o.ContractId == id).OrderBy(o => o.OrderDate).ToListAsync();
+        var progress = await ProgressByItemAsync(ctx, orders.Where(o => o.Status != OrderStatus.Cancelled && o.Id != editingOrder).ToList());
         var lines = c.Lines.OrderBy(l => l.LineNo).Select(l =>
         {
             var o = ordered.GetValueOrDefault(l.ItemId);
+            var g = progress.GetValueOrDefault(l.ItemId);
             var it = items[l.ItemId];
             return new ContractLineView(l.Id, l.LineNo, l.ItemId, it.Code, it.Name, it.Unit, l.CommittedQty, l.UnitPrice, l.DiscountRate, l.TaxRate, l.NetPrice, l.CommittedAmount(dp), o.Qty, o.Amount,
-                l.CommittedQty - o.Qty, l.CommittedQty > 0 ? MoneyMath.Round(o.Qty / l.CommittedQty * 100, 2) : null, l.Notes);
+                l.CommittedQty - o.Qty, LinePercent(o.Qty, l.CommittedQty), l.Notes, g.Draft, g.Confirmed, g.Delivered, g.Invoiced);
         }).ToList();
         var paid = await db.ContractMilestonePayments.AsNoTracking().Where(p => p.ContractId == id).ToListAsync();
         var who = paid.Select(p => p.RecordedBy).Concat(paid.Where(p => p.CancelledBy != null).Select(p => p.CancelledBy!.Value)).Distinct().ToList();
@@ -349,7 +423,6 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
                 p.VoucherId is { } vr && reversed.Contains(vr))).ToList())).ToList();
         var am = await db.ContractAmendments.AsNoTracking().Where(a => a.ContractId == id).OrderBy(a => a.Code).Select(a => new ContractAmendmentView(a.Id, a.Code, a.AmendmentDate, a.Summary, a.ValueChange, a.NewExpirationDate)).ToListAsync();
         var docs = await db.ContractDocuments.AsNoTracking().Where(d => d.ContractId == id).OrderBy(d => d.UploadedAt).Select(d => new ContractDocumentView(d.Id, d.FileName, d.FilePath, d.FileType, d.UploadedAt)).ToListAsync();
-        var orders = await db.TradeOrders.AsNoTracking().Include(o => o.Lines).Where(o => o.ContractId == id).OrderBy(o => o.OrderDate).ToListAsync();
         return new ContractView(header, c.PaymentTerms, c.SignedDate, c.ExchangeRate, c.TaxAmount, c.StatusReason, lines, ms, am, docs,
             orders.Select(o => new ContractOrderView(o.Id, o.Number, o.OrderDate, o.Status, o.Lines.Sum(l => LineMoney.Net(l.Quantity, l.UnitPrice, l.DiscountPercent, dp)))).ToList());
     }
@@ -406,7 +479,9 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
         {
             if (r.Expired) list.Add(new(r.Id, r.Code, "expired", $"Hợp đồng {r.Code} đã hết hạn từ {r.ExpirationDate:dd/MM/yyyy} nhưng chưa thanh lý.", r.ExpirationDate));
             else if (r.DaysToExpire <= 60) list.Add(new(r.Id, r.Code, r.DaysToExpire <= 30 ? "expiring30" : "expiring60", $"Hợp đồng {r.Code} còn {r.DaysToExpire} ngày đến hạn ({r.ExpirationDate:dd/MM/yyyy}).", r.ExpirationDate));
-            if (r.PercentDone is >= 90) list.Add(new(r.Id, r.Code, "limit", $"Hợp đồng {r.Code} đã dùng {r.PercentDone.Vn(2)}% hạn mức cam kết.", null));
+            if (r.Category == ContractCategory.Quantity && r.MaxLinePercent is >= 90 && r.PercentDone is not >= 90)
+                list.Add(new(r.Id, r.Code, "limit", $"Hợp đồng {r.Code} có dòng hàng đã dùng {r.MaxLinePercent.Vn(2)}% số lượng cam kết.", null));
+            else if (r.PercentDone is >= 90 || r.MaxLinePercent is >= 90) list.Add(new(r.Id, r.Code, "limit", $"Hợp đồng {r.Code} đã dùng {(r.PercentDone ?? r.MaxLinePercent).Vn(2)}% hạn mức cam kết.", null));
         }
         foreach (var m in (await MilestoneScheduleAsync(ctx, kind)).Where(m => m.PaymentStatus == "OVERDUE"))
             list.Add(new(m.ContractId, m.ContractCode, "milestone_overdue", $"Mốc \"{m.Name}\" của {m.ContractCode} quá hạn từ {m.DueDate:dd/MM/yyyy}, còn {m.Remaining.Vn(0)}.", m.DueDate));
@@ -537,17 +612,52 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
                            where o.ContractId != null && ids.Contains(o.ContractId.Value) && o.Status != OrderStatus.Cancelled
                            select new { o.ContractId, l.ItemId, l.Quantity, l.UnitPrice, l.DiscountPercent }).AsNoTracking().ToListAsync();
         var decimals = await ContractControl.DecimalsAsync(db);
+        var lineItems = cs.SelectMany(c => c.Lines).Select(l => l.ItemId).Distinct().ToList();
+        var units = await db.Items.AsNoTracking().Where(i => lineItems.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => i.Unit.Trim().ToLowerInvariant());
         return cs.Select(c =>
         {
             var mine = lines.Where(l => l.ContractId == c.Id).ToList();
             var amount = mine.Sum(l => LineMoney.Net(l.Quantity, l.UnitPrice, l.DiscountPercent, decimals[c.Currency]));
-            decimal? pct = c.Category == ContractCategory.Quantity
-                ? (c.Lines.Sum(l => l.CommittedQty) is var tq && tq > 0 ? MoneyMath.Round(c.Lines.Sum(l => Math.Min(mine.Where(m => m.ItemId == l.ItemId).Sum(m => m.Quantity), l.CommittedQty)) / tq * 100, 2) : null)
-                : c.TotalAmount > 0 ? MoneyMath.Round(amount / c.TotalAmount * 100, 2) : null;
+            decimal? pct, maxLine;
+            if (c.Category == ContractCategory.Quantity)
+            {
+                var used = c.Lines.Select(l => (Line: l, Qty: mine.Where(m => m.ItemId == l.ItemId).Sum(m => m.Quantity))).ToList();
+                // Cộng chung chỉ khi mọi dòng cùng đơn vị tính; khác đơn vị (tấn, cái) thì tỷ lệ chung vô nghĩa, xem theo từng dòng.
+                var oneUnit = c.Lines.Select(l => units.GetValueOrDefault(l.ItemId, "")).Distinct().Count() <= 1;
+                pct = oneUnit && c.Lines.Sum(l => l.CommittedQty) is var tq && tq > 0 ? MoneyMath.Round(used.Sum(u => Math.Min(u.Qty, u.Line.CommittedQty)) / tq * 100, 2) : null;
+                maxLine = used.Select(u => LinePercent(u.Qty, u.Line.CommittedQty)).Max();
+            }
+            else maxLine = pct = c.TotalAmount > 0 ? MoneyMath.Round(amount / c.TotalAmount * 100, 2) : null;
             var p = partners[c.PartnerId];
             return new ContractRow(c.Id, c.Code, c.Name, c.Kind, c.Category, c.PartnerId, p.Code, p.Name, c.Currency, c.EffectiveDate, c.ExpirationDate, c.TotalAmount, amount, pct, c.Status,
-                c.Status == ContractStatus.Active && c.IsExpiredAt(Today), c.ExpirationDate.DayNumber - Today.DayNumber, c.Version);
+                c.Status == ContractStatus.Active && c.IsExpiredAt(Today), c.ExpirationDate.DayNumber - Today.DayNumber, c.Version, maxLine);
         }).ToList();
+    }
+
+    private static decimal? LinePercent(decimal used, decimal committed) => committed > 0 ? MoneyMath.Round(used / committed * 100, 2) : null;
+
+    /// <summary>
+    /// Tiến độ theo vật tư của các đơn kế thừa (không gồm đơn hủy): phần của đơn nháp, của đơn đã xác nhận hoặc đã đóng, đã nhận / giao (phiếu kho đã ghi sổ; dịch vụ theo nghiệm thu
+    /// đã xác nhận), đã lập hóa đơn (hóa đơn thường đã ghi sổ trừ hàng trả lại). Cùng nguồn với tiến độ của đơn (<see cref="OrderService.FulfilmentsAsync"/>).
+    /// </summary>
+    private async Task<Dictionary<Guid, (decimal Draft, decimal Confirmed, decimal Delivered, decimal Invoiced)>> ProgressByItemAsync(SessionContext ctx, List<TradeOrder> orders)
+    {
+        var result = new Dictionary<Guid, (decimal Draft, decimal Confirmed, decimal Delivered, decimal Invoiced)>();
+        if (orders.Count == 0) return result;
+        var fulfil = await new OrderService(db, audit, clock).FulfilmentsAsync(ctx, orders);
+        var ids = orders.Select(o => o.Id).ToList();
+        var accepted = (await (from l in db.ServiceAcceptanceLines join a in db.ServiceAcceptances on l.AcceptanceId equals a.Id
+                               where ids.Contains(a.OrderId) && a.Status == ApprovalStatus.Approved select new { a.OrderId, l.OrderLineNo, l.Quantity }).AsNoTracking().ToListAsync())
+            .GroupBy(x => (x.OrderId, x.OrderLineNo)).ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
+        foreach (var o in orders)
+            foreach (var l in o.Lines)
+            {
+                var f = fulfil[o.Id].Lines.First(x => x.LineNo == l.LineNo);
+                var cur = result.GetValueOrDefault(l.ItemId);
+                result[l.ItemId] = (cur.Draft + (o.Status == OrderStatus.Draft ? l.Quantity : 0), cur.Confirmed + (o.Status == OrderStatus.Draft ? 0 : l.Quantity),
+                    cur.Delivered + f.StockPosted + accepted.GetValueOrDefault((o.Id, l.LineNo)), cur.Invoiced + f.Invoiced - f.ReturnedQty);
+            }
+        return result;
     }
 
     private Task<string> NextCodeAsync(Guid companyId, InvoiceKind kind, DateOnly date) => Numbering.NextAsync(db, companyId, date, kind == InvoiceKind.Sales ? "CTR-SAL" : "CTR-PUR");
@@ -556,6 +666,27 @@ public sealed class ContractService(HakDbContext db, AuditService audit, IClock 
 /// <summary>Kiểm soát đơn kế thừa hợp đồng (giai đoạn 3–4): hợp đồng đang hiệu lực, chưa hết hạn, đúng đối tác và loại, vật tư có trong hợp đồng, không vượt số lượng / giá trị cam kết còn lại.</summary>
 public static class ContractControl
 {
+    /// <summary>
+    /// Dòng chứng từ gắn hợp đồng bán làm chi phí trực tiếp (quyết định của anh 30/12/2026): hợp đồng bán của công ty, đã duyệt (đang hiệu lực hoặc đã thanh lý).
+    /// Không gắn vào dòng tiền hay dòng công nợ, vì phần đó không phải chi phí và sẽ bị tính hai lần. Chứng từ đảo ghi lại đúng dòng gốc nên không kiểm lại.
+    /// </summary>
+    internal static async Task CheckDirectCostsAsync(HakDbContext db, Voucher v, IReadOnlyDictionary<Guid, Hak.Domain.Catalog.Account> accounts, List<ValidationError> errors)
+    {
+        if (v.VoucherType == VoucherTypes.Reversal) return;
+        var tagged = v.Lines.Where(l => l.SalesContractId is not null).ToList();
+        if (tagged.Count == 0) return;
+        var ids = tagged.Select(l => l.SalesContractId!.Value).Distinct().ToList();
+        var known = await db.Contracts.AsNoTracking().Where(c => ids.Contains(c.Id) && c.CompanyId == v.CompanyId).ToDictionaryAsync(c => c.Id);
+        foreach (var l in tagged)
+        {
+            if (!known.TryGetValue(l.SalesContractId!.Value, out var c)) { errors.Add(new(ErrorCodes.NotFound, "Hợp đồng bán không tồn tại ở công ty này.", l.LineNo)); continue; }
+            if (c.Kind != InvoiceKind.Sales) errors.Add(new(ErrorCodes.ValidationFailed, $"{c.Code} là hợp đồng mua; chi phí trực tiếp chỉ gắn vào hợp đồng bán.", l.LineNo));
+            else if (c.Status is not (ContractStatus.Active or ContractStatus.Completed)) errors.Add(new(ErrorCodes.InvalidStateTransition, $"Hợp đồng {c.Code} chưa duyệt hoặc đã hủy, chưa gắn chi phí được.", l.LineNo));
+            if (accounts.TryGetValue(l.AccountId, out var a) && (a.CashKind != Hak.Domain.Catalog.CashKind.None || a.OpenItemNature != Hak.Domain.Catalog.OpenItemNature.None))
+                errors.Add(new(ErrorCodes.ValidationFailed, $"Tài khoản {a.Code} là tài khoản tiền hoặc công nợ; gắn hợp đồng bán vào dòng chi phí của chứng từ.", l.LineNo));
+        }
+    }
+
     /// <summary>Số chữ số lẻ của từng loại tiền.</summary>
     internal static Task<Dictionary<string, int>> DecimalsAsync(HakDbContext db) => db.Currencies.AsNoTracking().ToDictionaryAsync(x => x.Code, x => x.DecimalPlaces);
 

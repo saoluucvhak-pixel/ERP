@@ -36,6 +36,7 @@ public static class AccountRoles
         new("REBATE_RECEIVABLE", "Mua hàng", "Phải thu chiết khấu thương mại của nhà cung cấp đã trích trước (chiều mua; theo đối tượng) — Nợ khi trích trước, Có khi quyết toán bù trừ công nợ", Optional: true),
         new("COGS", "Kho / giá thành", "Giá vốn: chênh lệch giá mua phần đã xuất, chênh lệch trả hàng mua, chênh lệch giá thành phần đã xuất"),
         new("ADVANCE", "Tiền", "Tạm ứng cho nhân viên (theo từng người, theo dõi từng khoản để bù trừ khi quyết toán): phải theo dõi theo đối tượng và công nợ phải thu"),
+        new("ADVANCE_EXCESS_PAYABLE", "Tiền", "Phải trả nhân viên phần chi vượt số tạm ứng (thường là tài khoản chi tiết của 3388): Có khi quyết toán chi nhiều hơn số đang giữ, Nợ khi chi bổ sung; phải theo dõi theo đối tượng và công nợ phải trả. Cần khi có quyết toán chi vượt", Optional: true),
         new("CASH_SHORTAGE", "Tiền", "Tài sản thiếu chờ xử lý — đối ứng xử lý chênh lệch thiếu khi kiểm kê quỹ", Optional: true),
         new("CASH_SURPLUS", "Tiền", "Tài sản thừa chờ xử lý — đối ứng xử lý chênh lệch thừa khi kiểm kê quỹ", Optional: true),
         new("CAPITAL_CONTRIBUTED", "Vốn chủ sở hữu", "Vốn góp của chủ sở hữu (ghi nhận góp vốn: Nợ tiền / Có vốn góp; rút vốn ngược lại)"),

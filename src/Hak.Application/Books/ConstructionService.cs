@@ -103,11 +103,11 @@ public sealed class ConstructionService(HakDbContext db, AuditService audit, ICl
 
     /// <summary>Các tài khoản xây dựng cơ bản dở dang (241 và tài khoản con) tại một ngày.</summary>
     internal static async Task<HashSet<Guid>> FamilyAsync(HakDbContext db, IClock clock, Guid companyId, DateOnly at)
-        => (await RegimeResolver.LabelsAsync(db, companyId, at == DateOnly.MaxValue ? DateOnly.FromDateTime(clock.UtcNow) : at)).Where(l => l.Value.Code.StartsWith("241", StringComparison.Ordinal)).Select(l => l.Key).ToHashSet();
+        => (await RegimeResolver.LabelsAsync(db, companyId, at == DateOnly.MaxValue ? clock.Today() : at)).Where(l => l.Value.Code.StartsWith("241", StringComparison.Ordinal)).Select(l => l.Key).ToHashSet();
 
     internal static async Task<List<Classified>> ReadLinesAsync(HakDbContext db, IClock clock, Guid companyId, DateOnly to)
     {
-        var labels = await RegimeResolver.LabelsAsync(db, companyId, to == DateOnly.MaxValue ? DateOnly.FromDateTime(clock.UtcNow) : to);
+        var labels = await RegimeResolver.LabelsAsync(db, companyId, to == DateOnly.MaxValue ? clock.Today() : to);
         var family = (await FamilyAsync(db, clock, companyId, to)).ToList();
         if (family.Count == 0) return [];
         var entries = await BookEntries.ReadAsync(db, db.JournalLines.Where(l => l.CompanyId == companyId && l.PostingDate <= to && db.JournalLines.Any(x => x.JournalEntryId == l.JournalEntryId && family.Contains(x.AccountId))));

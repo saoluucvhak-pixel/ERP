@@ -17,6 +17,15 @@ public sealed record SessionContext(
     /// <summary>Nếu được đặt (bởi IdempotencyMiddleware), mọi quyền được đòi trong yêu cầu hiện tại được ghi vào đây để kiểm lại khi trả phản hồi đã lưu.</summary>
     public static readonly AsyncLocal<HashSet<string>?> Tracker = new();
 
+    /// <summary>
+    /// Dấu ghi vào <see cref="Tracker"/> khi yêu cầu đòi quyền quản trị hệ thống (thao tác không theo công ty, không có X-Company-Id).
+    /// Khi phát lại phản hồi đã lưu, IdempotencyMiddleware kiểm người gọi vẫn là quản trị hệ thống thay vì đòi phiên theo công ty.
+    /// </summary>
+    public const string SystemAdminMark = "@system-admin";
+
+    /// <summary>Gọi ở mọi chỗ kiểm quyền quản trị hệ thống (trước khi kiểm), để bản ghi chống gửi trùng biết cách kiểm lại khi phát lại.</summary>
+    public static void MarkSystemAdmin() => Tracker.Value?.Add(SystemAdminMark);
+
     public void Require(string permission)
     {
         Tracker.Value?.Add(permission);

@@ -22,6 +22,8 @@ import { explainTags } from './reporttags'
 import { useListFilter } from './serverlist'
 import { ItemSelect } from './ItemSelect'
 import { centerChoices, descendants, type CostCenter } from './taxbudget'
+import { CostCenterSelect } from './CostCenterSelect'
+import { useCostCenters } from './costcenters'
 
 const NATURE_VI: Record<string, string> = { None: '', Receivable: 'Phải thu', Payable: 'Phải trả' }
 const CASH_VI: Record<string, string> = { None: '', Cash: 'Tiền mặt', Bank: 'Tiền gửi', InTransit: 'Tiền đang chuyển' }
@@ -220,7 +222,7 @@ function EditAccountDialog({ account: a, list, onClose, onDone }: { account: Acc
   </Modal>
 }
 
-interface Warehouse { id: string; code: string; name: string; isActive: boolean; policies: { method: string; effectiveFrom: string; note: string }[] }
+interface Warehouse { id: string; code: string; name: string; isActive: boolean; costCenterId?: string | null; policies: { method: string; effectiveFrom: string; note: string }[] }
 /** Giá bán, thuế suất, tồn tối thiểu, số lượng đặt tối ưu của một vật tư (danh mục hàng hóa theo tệp phân tích ERP). */
 function ItemCommercialCells({ item, busy, onSave }: { item: Item; busy: boolean; onSave: (body: Record<string, string | null>) => void }) {
   const init = { salePrice: item.salePrice ? formatMoney(item.salePrice) : '', vat: item.defaultVatRate ? formatMoney(item.defaultVatRate) : '', min: item.minStock ? formatMoney(item.minStock) : '', reorder: item.reorderQty ? formatMoney(item.reorderQty) : '' }
@@ -279,6 +281,7 @@ function Stock() {
   const [policy, setPolicy] = useState({ warehouseId: '', method: 'MovingAverage', effectiveFrom: '', note: '' })
   const itemGroups = useGroups('Item')
   const warehouseGroups = useGroups('Warehouse')
+  const centers = useCostCenters()
   const [item, setItem] = useState({ groupId: '', code: '', name: '', unit: '', inventoryAccountId: '', tracksDryness: false })
   const [svc, setSvc] = useState({ groupId: '', code: '', name: '', unit: '', revenueAccountId: '', expenseAccountId: '', fee: false, liabilityAccountId: '' })
   const [added, setAdded] = useState('')   // vật tư vừa thêm luôn hiện, kể cả khi đang lọc nhóm khác
@@ -314,9 +317,10 @@ function Stock() {
       {info && !error && <div className="msg ok">{info}</div>}
       <section className="panel">
         <h3>Kho</h3>
-        <table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>Phương pháp tính giá xuất kho (hiệu lực từ)</th><th>Nhóm</th><th /></tr></thead>
-          <tbody>{whs.map(w => <tr key={w.id}><td>{w.code}</td><td>{w.name}{!w.isActive && <span className="badge">Ngừng dùng</span>}</td><td>{w.policies.map(p => `${METHOD_VI[p.method] ?? p.method} (từ ${formatDate(p.effectiveFrom)})`).join('; ') || <span className="muted">chưa thiết lập — chưa nhập xuất được</span>}</td><td><EntityGroupsButton g={warehouseGroups} domain="Warehouse" entityId={w.id} title={w.name} /></td><td>{basicButtons('warehouses', w)}</td></tr>)}
-            {whs.length === 0 && !busy && !error && <tr><td colSpan={5} className="muted">Chưa có kho. Nhập mã, tên ở dưới rồi bấm Thêm kho.</td></tr>}</tbody></table>
+        <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>Phương pháp tính giá xuất kho (hiệu lực từ)</th>{centers.length > 0 && <th title="Phiếu xuất ở kho này để trống bộ phận thì giá vốn, chi phí ghi cho bộ phận này. Chỉ áp cho phiếu ghi sổ sau khi đặt.">Bộ phận xuất kho</th>}<th>Nhóm</th><th /></tr></thead>
+          <tbody>{whs.map(w => <tr key={w.id}><td>{w.code}</td><td>{w.name}{!w.isActive && <span className="badge">Ngừng dùng</span>}</td><td>{w.policies.map(p => `${METHOD_VI[p.method] ?? p.method} (từ ${formatDate(p.effectiveFrom)})`).join('; ') || <span className="muted">chưa thiết lập — chưa nhập xuất được</span>}</td>{centers.length > 0 && <td><CostCenterSelect centers={centers} value={w.costCenterId ?? ''} disabled={busy} ariaLabel={`Bộ phận xuất kho ${w.code}`}
+            onChange={id => act(() => put(`/warehouses/${w.id}/cost-center`, { costCenterId: id || null }), id ? `Đã đặt bộ phận cho kho ${w.code}.` : `Đã bỏ bộ phận của kho ${w.code}.`)} /></td>}<td><EntityGroupsButton g={warehouseGroups} domain="Warehouse" entityId={w.id} title={w.name} /></td><td>{basicButtons('warehouses', w)}</td></tr>)}
+            {whs.length === 0 && !busy && !error && <tr><td colSpan={centers.length > 0 ? 6 : 5} className="muted">Chưa có kho. Nhập mã, tên ở dưới rồi bấm Thêm kho.</td></tr>}</tbody></table></div>
         <div className="form-row" style={{ marginTop: 8 }}>
           <label>Mã kho <input value={wh.code} onChange={e => setWh(x => ({ ...x, code: e.target.value.toUpperCase() }))} /></label>
           <label>Tên kho <input value={wh.name} onChange={e => setWh(x => ({ ...x, name: e.target.value }))} /></label>

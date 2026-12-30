@@ -1,6 +1,7 @@
 using Hak.Application.Accounting;
 using Hak.Application.Audit;
 using Hak.Application.Common;
+using Hak.Application.Management;
 using Hak.Application.Security;
 using Hak.Application.Settlement;
 using Hak.Application.Tax;
@@ -21,13 +22,13 @@ public sealed record PayrollPolicyInput(DateOnly EffectiveFrom, decimal Employee
     string LegalBasis, string OvertimeBasis);
 
 public sealed record CompensationInput(Guid EmployeeId, DateOnly EffectiveFrom, DateOnly? EffectiveTo, decimal AgreedSalary, decimal InsuranceSalary, decimal TaxableAllowance, decimal ExemptAllowance, string? ExemptBasis,
-    bool AllowanceByDays, bool JoinsSocialHealth, bool JoinsUnemployment, PayrollExpenseGroup ExpenseGroup, Guid? CostObjectId = null, Guid? ConstructionProjectId = null);
+    bool AllowanceByDays, bool JoinsSocialHealth, bool JoinsUnemployment, PayrollExpenseGroup ExpenseGroup, Guid? CostObjectId = null, Guid? ConstructionProjectId = null, Guid? CostCenterId = null);
 public sealed record CompensationView(Guid Id, string EmployeeCode, string EmployeeName, CompensationInput Values, string? VoidReason);
 
-/// <summary>Phần nhập của một dòng. Nhóm chi phí, đối tượng, công trình bỏ trống thì lấy theo hồ sơ lương.</summary>
+/// <summary>Phần nhập của một dòng. Nhóm chi phí, đối tượng, công trình bỏ trống thì lấy theo hồ sơ lương; bộ phận bỏ trống cũng lấy theo hồ sơ lương.</summary>
 public sealed record PayrollRunLineInput(Guid EmployeeId, decimal ActualDays, decimal OvertimeWeekdayHours = 0, decimal OvertimeWeekendHours = 0, decimal OvertimeHolidayHours = 0, decimal NightHours = 0, decimal Bonus = 0,
     decimal ExemptOther = 0, string? ExemptOtherBasis = null, decimal Deduction = 0, Guid? SettleJournalLineId = null, decimal? InsuranceBaseOverride = null, decimal? TaxOverride = null, string? AdjustReason = null,
-    PayrollExpenseGroup? ExpenseGroup = null, Guid? CostObjectId = null, Guid? ConstructionProjectId = null);
+    PayrollExpenseGroup? ExpenseGroup = null, Guid? CostObjectId = null, Guid? ConstructionProjectId = null, Guid? CostCenterId = null);
 public sealed record PayrollRunInput(DateOnly PeriodFrom, DateOnly PeriodTo, DateOnly PostingDate, DateOnly PayDate, string Description, decimal StandardDays, IReadOnlyList<PayrollRunLineInput> Lines, long RowVersion = 0);
 
 public sealed record PayrollRunRow(Guid Id, string Number, int Version, DateOnly PeriodFrom, DateOnly PeriodTo, DateOnly PostingDate, DateOnly PayDate, string Description, string Status, Guid? SheetId, Guid? VoucherId, string? VoucherNumber,
@@ -130,7 +131,7 @@ public sealed class NativePayrollService(HakDbContext db, PayrollService payroll
         ctx.Require(Permissions.SensitiveView);
         var rows = await (from c in db.EmployeeCompensations join p in db.BusinessPartners on c.EmployeeId equals p.Id where c.CompanyId == ctx.CompanyId && (includeVoided || c.VoidedAt == null) select new { c, p.Code, p.Name }).AsNoTracking().ToListAsync();
         return rows.OrderBy(r => r.Code, StringComparer.Ordinal).ThenByDescending(r => r.c.EffectiveFrom).Select(r => new CompensationView(r.c.Id, r.Code, r.Name, new CompensationInput(r.c.EmployeeId, r.c.EffectiveFrom, r.c.EffectiveTo, r.c.AgreedSalary,
-            r.c.InsuranceSalary, r.c.TaxableAllowance, r.c.ExemptAllowance, r.c.ExemptBasis, r.c.AllowanceByDays, r.c.JoinsSocialHealth, r.c.JoinsUnemployment, r.c.ExpenseGroup, r.c.CostObjectId, r.c.ConstructionProjectId), r.c.VoidReason)).ToList();
+            r.c.InsuranceSalary, r.c.TaxableAllowance, r.c.ExemptAllowance, r.c.ExemptBasis, r.c.AllowanceByDays, r.c.JoinsSocialHealth, r.c.JoinsUnemployment, r.c.ExpenseGroup, r.c.CostObjectId, r.c.ConstructionProjectId, r.c.CostCenterId), r.c.VoidReason)).ToList();
     }
 
     /// <summary>Khai mức lương mới cho một hoặc nhiều người. Mức đang mở của người đó tự đóng vào ngày trước; chồng thời gian khác thì từ chối cả lần khai.</summary>
@@ -157,10 +158,11 @@ public sealed class NativePayrollService(HakDbContext db, PayrollService payroll
                 {
                     Id = Ids.New(), CompanyId = ctx.CompanyId, EmployeeId = i.EmployeeId, EffectiveFrom = i.EffectiveFrom, EffectiveTo = i.EffectiveTo, AgreedSalary = i.AgreedSalary, InsuranceSalary = i.InsuranceSalary,
                     TaxableAllowance = i.TaxableAllowance, ExemptAllowance = i.ExemptAllowance, ExemptBasis = i.ExemptAllowance > 0 ? TaxText.Required(i.ExemptBasis, "căn cứ miễn thuế của phụ cấp", 500) : null, AllowanceByDays = i.AllowanceByDays,
-                    JoinsSocialHealth = i.JoinsSocialHealth, JoinsUnemployment = i.JoinsUnemployment, ExpenseGroup = i.ExpenseGroup, CostObjectId = i.CostObjectId, ConstructionProjectId = i.ConstructionProjectId, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
+                    JoinsSocialHealth = i.JoinsSocialHealth, JoinsUnemployment = i.JoinsUnemployment, ExpenseGroup = i.ExpenseGroup, CostObjectId = i.CostObjectId, ConstructionProjectId = i.ConstructionProjectId, CostCenterId = i.CostCenterId, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId,
                 });
             }
             await RequireReferencesAsync(ctx, added.Select((c, n) => (n + 1, c.ExpenseGroup, c.CostObjectId, c.ConstructionProjectId)));
+            await CostCenterService.RequireActiveAsync(db, ctx.CompanyId, added.Select(c => c.CostCenterId));
             db.EmployeeCompensations.AddRange(added);
             // Nhật ký chung không ghi tên và mức lương của từng người.
             await audit.AppendAsync(ctx.CompanyId, ctx, "payroll.compensation.add", "employee_compensation", added[0].Id.ToString(), new { count = added.Count });
@@ -273,9 +275,11 @@ public sealed class NativePayrollService(HakDbContext db, PayrollService payroll
                 line.AdjustReason = l.InsuranceBaseOverride is null && l.TaxOverride is null ? null : TaxText.Required(l.AdjustReason, $"lý do điều chỉnh ở dòng {n}", 500);
                 (line.ExpenseGroup, line.CostObjectId, line.ConstructionProjectId) = l.ExpenseGroup is { } g ? (g, l.CostObjectId, l.ConstructionProjectId)
                     : (profile?.ExpenseGroup ?? PayrollExpenseGroup.General, profile?.CostObjectId, profile?.ConstructionProjectId);
+                line.CostCenterId = l.CostCenterId ?? profile?.CostCenterId;
             }
             if (await db.BusinessPartners.CountAsync(p => p.CompanyId == ctx.CompanyId && ids.Contains(p.Id)) != ids.Count) throw Invalid("Có người không thuộc danh mục của công ty này.");
             await RequireReferencesAsync(ctx, run.Lines.Select(l => (l.LineNo, l.ExpenseGroup, l.CostObjectId, l.ConstructionProjectId)));
+            await CostCenterService.RequireActiveAsync(db, ctx.CompanyId, run.Lines.Select(l => l.CostCenterId));
             await ComputeAsync(run);
             await audit.AppendAsync(ctx.CompanyId, ctx, id is null ? "payroll.run.create" : "payroll.run.update", "payroll_run", run.Id.ToString(), new { run.Number, run.Version, employees = run.Lines.Count }, run.RowVersion);
             await db.SaveChangesAsync();
@@ -306,7 +310,7 @@ public sealed class NativePayrollService(HakDbContext db, PayrollService payroll
             };
             sheet.Lines = run.Lines.OrderBy(l => l.LineNo).Select(l => new PayrollSheetLine
             {
-                Id = Ids.New(), SheetId = sheet.Id, CompanyId = ctx.CompanyId, LineNo = l.LineNo, EmployeeId = l.EmployeeId, ExpenseGroup = l.ExpenseGroup, CostObjectId = l.CostObjectId, ConstructionProjectId = l.ConstructionProjectId,
+                Id = Ids.New(), SheetId = sheet.Id, CompanyId = ctx.CompanyId, LineNo = l.LineNo, EmployeeId = l.EmployeeId, ExpenseGroup = l.ExpenseGroup, CostObjectId = l.CostObjectId, ConstructionProjectId = l.ConstructionProjectId, CostCenterId = l.CostCenterId,
                 Gross = l.Gross, SocialInsurance = l.SocialInsurance, HealthInsurance = l.HealthInsurance, UnemploymentInsurance = l.UnemploymentInsurance, PersonalIncomeTax = l.PersonalIncomeTax, OtherDeduction = l.Deduction, Net = l.Net,
                 EmployerSocialInsurance = l.EmployerSocialInsurance, EmployerHealthInsurance = l.EmployerHealthInsurance, EmployerUnemploymentInsurance = l.EmployerUnemploymentInsurance, EmployerUnionFee = l.EmployerUnionFee,
                 SettleJournalLineId = l.SettleJournalLineId,

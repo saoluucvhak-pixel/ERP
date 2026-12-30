@@ -21,6 +21,15 @@ public static class MissingFields
         if (request.ContentLength is > 0 and <= MaxBody && request.HasJsonContentType()) request.EnableBuffering(MaxBody);
     }
 
+    /// <summary>
+    /// Thiếu trường chỉ giải thích được lỗi null: NullReferenceException, ArgumentNullException, hoặc cơ sở dữ liệu từ chối giá trị trống ở cột bắt buộc
+    /// (SQLite "NOT NULL constraint failed", PostgreSQL 23502). Lỗi khác là lỗi hệ thống thật, giữ 500 để không che lỗi.
+    /// </summary>
+    public static bool CanExplain(Exception ex) => ex is NullReferenceException or ArgumentNullException
+        || ex is Microsoft.EntityFrameworkCore.DbUpdateException { InnerException: var inner } && inner is not null
+           && (inner is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19 } && inner.Message.Contains("NOT NULL constraint failed", StringComparison.Ordinal)
+               || inner is Npgsql.PostgresException { SqlState: "23502" });
+
     public static async Task<IReadOnlyList<string>> FindAsync(HttpContext http)
     {
         var type = http.GetEndpoint()?.Metadata.GetMetadata<IAcceptsMetadata>()?.RequestType;

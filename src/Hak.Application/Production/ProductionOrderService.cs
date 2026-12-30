@@ -20,7 +20,8 @@ public sealed record BomLineInput(Guid RawItemId, decimal QuantityPerUnit, decim
 public sealed record BomView(Guid Id, Guid ItemId, string ItemCode, string ItemName, string? Note, IReadOnlyList<BomLineView> Lines);
 public sealed record BomLineView(Guid RawItemId, string RawCode, string RawName, string Unit, decimal QuantityPerUnit, decimal ScrapRate);
 
-public sealed record ProductionOrderInput(Guid ItemId, Guid CostObjectId, Guid WarehouseId, decimal PlannedQuantity, DateOnly PlannedStart, string? Note = null);
+/// <param name="CostCenterId">Bộ phận nhận chi phí của lệnh; trống thì theo bộ phận của kho.</param>
+public sealed record ProductionOrderInput(Guid ItemId, Guid CostObjectId, Guid WarehouseId, decimal PlannedQuantity, DateOnly PlannedStart, string? Note = null, Guid? CostCenterId = null);
 
 public sealed record RequirementRow(Guid RawItemId, string Code, string Name, string Unit, decimal Required, decimal Issued, decimal Remaining, decimal OnHand, decimal Shortage);
 
@@ -158,10 +159,11 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
             var obj = await db.CostObjects.AsNoTracking().FirstOrDefaultAsync(c => c.Id == input.CostObjectId && c.CompanyId == ctx.CompanyId && c.IsActive)
                       ?? throw new DomainException(ErrorCodes.NotFound, "Đối tượng tính giá thành không tồn tại.");
             if (obj.ItemId != input.ItemId) throw new DomainException(ErrorCodes.ValidationFailed, "Đối tượng tính giá thành thuộc thành phẩm khác.");
-            if (!await db.Warehouses.AnyAsync(w => w.Id == input.WarehouseId && w.CompanyId == ctx.CompanyId)) throw new DomainException(ErrorCodes.NotFound, "Kho không tồn tại.");
+            var warehouse = await db.Warehouses.AsNoTracking().FirstOrDefaultAsync(w => w.Id == input.WarehouseId && w.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Kho không tồn tại.");
+            await Management.CostCenterService.RequireActiveAsync(db, ctx.CompanyId, [input.CostCenterId]);
             var o = new ProductionOrder
             {
-                Id = Ids.New(), CompanyId = ctx.CompanyId, ItemId = input.ItemId, CostObjectId = input.CostObjectId, WarehouseId = input.WarehouseId,
+                Id = Ids.New(), CompanyId = ctx.CompanyId, ItemId = input.ItemId, CostObjectId = input.CostObjectId, WarehouseId = input.WarehouseId, CostCenterId = input.CostCenterId ?? warehouse.CostCenterId,
                 PlannedQuantity = input.PlannedQuantity, PlannedStart = input.PlannedStart, Note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note.Trim(),
                 CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId, RowVersion = 1, Number = await NextNumberAsync(ctx.CompanyId, input.PlannedStart),
             };
@@ -250,7 +252,7 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
             var bomItems = (await NormAsync(ctx.CompanyId, o)).Select(l => l.RawItemId).ToList();
             if (toIssue.Any(l => !bomItems.Contains(l.RawItemId))) throw new DomainException(ErrorCodes.ValidationFailed, "Chỉ xuất nguyên vật liệu có trong định mức của thành phẩm.");
             var doc = await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Issue, o.WarehouseId, date, date, $"Xuất nguyên vật liệu cho lệnh sản xuất {o.Number}",
-                toIssue.Select(l => new StockLineInput(l.RawItemId, l.Qty, CounterAccountId: wip)).ToList()));
+                toIssue.Select(l => new StockLineInput(l.RawItemId, l.Qty, CounterAccountId: wip, CostCenterId: o.CostCenterId)).ToList()));
             db.ProductionOrderIssues.Add(new ProductionOrderIssue { Id = Ids.New(), CompanyId = ctx.CompanyId, OrderId = o.Id, StockDocumentId = doc.Id });
             if (o.Status == ProductionOrderStatus.Released) { o.Status = ProductionOrderStatus.InProgress; }
             o.RowVersion++;
@@ -295,7 +297,7 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
                     throw new DomainException(ErrorCodes.ValidationFailed, $"Số trả lại {l.Quantity.Vn()} vượt số còn trả được {(r?.Quantity ?? 0).Vn()}{(r is null ? "" : $" {r.Unit} {r.Code}")} của lệnh {o.Number}.");
                 if (r.Value is not { } value)
                     throw new DomainException(ErrorCodes.CostingPending, $"{r.Code}: phiếu xuất cho lệnh chưa có giá xuất. Tính giá xuất kho tháng đó ở màn Kho rồi mới lập phiếu trả.");
-                input.Add(new StockLineInput(l.RawItemId, l.Quantity, l.Quantity == r.Quantity ? value : Math.Round(value * l.Quantity / r.Quantity, dp, MidpointRounding.AwayFromZero), wip));
+                input.Add(new StockLineInput(l.RawItemId, l.Quantity, l.Quantity == r.Quantity ? value : Math.Round(value * l.Quantity / r.Quantity, dp, MidpointRounding.AwayFromZero), wip, CostCenterId: o.CostCenterId));
             }
             var doc = await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Receipt, o.WarehouseId, date, date, $"Nhập lại nguyên vật liệu thừa của lệnh sản xuất {o.Number}", input));
             return await LinkAsync(ctx, o, doc, ProductionDocumentKind.MaterialReturn, "production_order.return");
@@ -319,7 +321,7 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
             var value = Math.Round(quantity * obj.PlannedUnitCost, await DecimalsAsync(ctx.CompanyId), MidpointRounding.AwayFromZero);
             if (value <= 0) throw new DomainException(ErrorCodes.ValidationFailed, $"Đối tượng {obj.Code} chưa có giá thành kế hoạch nên chưa có giá để nhập thành phẩm từng đợt. Hoàn thành lệnh một lần, hoặc dùng đối tượng có giá thành kế hoạch.");
             var doc = await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Receipt, o.WarehouseId, date, date, $"Nhập thành phẩm từng đợt lệnh sản xuất {o.Number}",
-                [new StockLineInput(o.ItemId, quantity, value, obj.WipAccountId)]));
+                [new StockLineInput(o.ItemId, quantity, value, obj.WipAccountId, CostCenterId: o.CostCenterId)]));
             return await LinkAsync(ctx, o, doc, ProductionDocumentKind.Output, "production_order.output");
         });
     }
@@ -435,7 +437,7 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
             StockDocument? receipt = null;
             if (last > 0)
                 receipt = await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Receipt, o.WarehouseId, date, date, $"Nhập thành phẩm lệnh sản xuất {o.Number}",
-                    [new StockLineInput(o.ItemId, last, shares[^1], obj.WipAccountId)]));
+                    [new StockLineInput(o.ItemId, last, shares[^1], obj.WipAccountId, CostCenterId: o.CostCenterId)]));
             o.ReceiptDocumentId = receipt?.Id ?? batches[^1].DocumentId;
             o.ActualQuantity = actualQuantity; o.CompletedDate = date;
             o.MaterialCost = sheet.MaterialCost; o.LaborCost = sheet.LaborCost; o.OverheadCost = sheet.OverheadCost; o.TotalCost = sheet.TotalCost;
@@ -579,7 +581,7 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
                 throw new DomainException(ErrorCodes.ValidationFailed, $"Giá trị phế liệu thu hồi {(pending + lines.Sum(l => l.Value)).Vn()} (gồm phiếu đã lập) vượt chi phí đã tập hợp của lệnh {o.Number} ({gross.Vn()}).");
             var wip = (await db.CostObjects.AsNoTracking().FirstAsync(c => c.Id == o.CostObjectId)).WipAccountId;
             var doc = await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Receipt, wh, date, date, $"Nhập phế liệu thu hồi của lệnh sản xuất {o.Number}",
-                lines.Select(l => new StockLineInput(l.ItemId, l.Quantity, l.Value, wip)).ToList()));
+                lines.Select(l => new StockLineInput(l.ItemId, l.Quantity, l.Value, wip, CostCenterId: o.CostCenterId)).ToList()));
             return await LinkAsync(ctx, o, doc, ProductionDocumentKind.ScrapRecovery, "production_order.scrap");
         });
     }
@@ -633,7 +635,7 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
     public async Task<IReadOnlyList<ProductionOrderRow>> ListAsync(SessionContext ctx)
     {
         ctx.Require(Permissions.ReportView);
-        var orders = await db.ProductionOrders.AsNoTracking().Where(o => o.CompanyId == ctx.CompanyId).OrderByDescending(o => o.CreatedAt).Take(ListLimits.Rows).ToListAsync();
+        var orders = await db.ProductionOrders.AsNoTracking().Where(o => o.CompanyId == ctx.CompanyId).OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.Number).ThenBy(o => o.Id).Take(ListLimits.Rows).ToListAsync();
         var ids = orders.Select(o => o.ItemId).Distinct().ToList();
         var items = await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
         return orders.Select(o => new ProductionOrderRow(o.Id, o.Number, o.ItemId, items[o.ItemId].Code, items[o.ItemId].Name, items[o.ItemId].Unit, o.PlannedQuantity, o.ActualQuantity,

@@ -201,6 +201,36 @@ public partial class AssetTests
         Assert.Equal(2, (await repairs.ListAsync(h.Auditor, asset.Id)).Count);
     }
 
+    /// <summary>
+    /// Ngày của phiếu sửa chữa theo giờ Việt Nam (rà mã 29/12/2026): nghiệm thu, đóng phiếu lúc 3–4 giờ sáng 01/3 giờ Việt Nam (tối 28/02 giờ UTC)
+    /// thì lịch bảo trì ghi ngày 01/3, KPI và Đối chiếu dữ liệu xếp phiếu vào tháng 3, không vào tháng 2.
+    /// </summary>
+    [Fact]
+    public async Task Maintenance_DatesFollowVietnamTime_NotUtc()
+    {
+        using var h = await HostAsync();
+        using var s = h.NewScope();
+        var repairs = new AssetRepairService(s.Db, s.Stock, s.Audit, h.Clock);
+        var line = await BuyAsync(h, s, "FA", 60_000_000, new(2026, 1, 10));
+        var asset = await ActiveAsync(h, s, FixedAsset(h, "TS030", line, 60_000_000, new(2026, 1, 15)));
+        var sch = await repairs.SaveScheduleAsync(h.Preparer, null, asset.Id, "Kiểm tra định kỳ", 30, new(2026, 2, 25));
+        var pm = await repairs.CreateFromScheduleAsync(h.Preparer, sch.Id, new(2026, 2, 26));
+        await repairs.SubmitAsync(h.Preparer, pm.Id); await repairs.DecideAsync(h.Approver, pm.Id, true, null);
+        h.Clock.UtcNow = new DateTime(2026, 2, 28, 18, 0, 0, DateTimeKind.Utc); await repairs.StartAsync(h.Preparer, pm.Id);            // 01:00 ngày 01/3 giờ Việt Nam
+        h.Clock.UtcNow = new DateTime(2026, 2, 28, 20, 0, 0, DateTimeKind.Utc); await repairs.RequestAcceptanceAsync(h.Preparer, pm.Id, 300_000, null);
+        await repairs.AcceptAsync(h.Preparer, pm.Id, true, null);
+        h.Clock.UtcNow = new DateTime(2026, 2, 28, 21, 0, 0, DateTimeKind.Utc); await repairs.CloseAsync(h.Approver, pm.Id);
+
+        var after = Assert.Single(await repairs.SchedulesAsync(h.Auditor, new(2026, 3, 2)));
+        Assert.Equal((new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 31)), (after.LastPerformedAt, after.NextDueDate));
+        Assert.Empty(await repairs.KpiAsync(h.Auditor, new(2026, 2, 1), new(2026, 2, 28)));
+        Assert.Equal(1, Assert.Single(await repairs.KpiAsync(h.Auditor, new(2026, 3, 1), new(2026, 3, 31))).PreventiveCount);
+
+        async Task<string> RepairsCheck(DateOnly from, DateOnly to) => (await s.Reconciliation.RunAsync(h.Auditor, null, from, to)).Items.Single(i => i.Code == "ASSET_REPAIRS").Detail;
+        Assert.Contains("Chưa có phiếu sửa chữa đã đóng", await RepairsCheck(new(2026, 2, 1), new(2026, 2, 28)));
+        Assert.Contains("1 phiếu sửa chữa đã đóng", await RepairsCheck(new(2026, 3, 1), new(2026, 3, 31)));
+    }
+
     [Fact]
     public async Task PrepaidCost_SplitAcrossDepartments_RoundingReportReverseAndDisposal()
     {

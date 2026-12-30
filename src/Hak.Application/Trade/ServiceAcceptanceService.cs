@@ -109,10 +109,14 @@ public sealed class ServiceAcceptanceService(HakDbContext db, AuditService audit
         var q = db.ServiceAcceptances.AsNoTracking().Include(a => a.Lines).Where(a => a.CompanyId == ctx.CompanyId);
         if (kind is { } k) q = q.Where(a => a.Kind == k);
         if (orderId is { } o) q = q.Where(a => a.OrderId == o);
-        var list = await q.OrderByDescending(a => a.CreatedAt).Take(ListLimits.Rows).ToListAsync();
-        var orders = await db.TradeOrders.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId).ToDictionaryAsync(x => x.Id, x => x.Number);
-        var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id);
-        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId).ToDictionaryAsync(i => i.Id);
+        var list = await q.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Number).ThenBy(a => a.Id).Take(ListLimits.Rows).ToListAsync();
+        // N3: chỉ nạp đơn, đối tượng, vật tư mà các biên bản trong danh sách dùng.
+        var orderIds = list.Select(a => a.OrderId).Distinct().ToList();
+        var partnerIds = list.Select(a => a.PartnerId).Distinct().ToList();
+        var itemIds = list.SelectMany(a => a.Lines).Select(l => l.ItemId).Distinct().ToList();
+        var orders = await db.TradeOrders.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && orderIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Number);
+        var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && partnerIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+        var items = await db.Items.AsNoTracking().Where(i => i.CompanyId == ctx.CompanyId && itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
         return list.Select(a => new ServiceAcceptanceRow(a.Id, a.Number, a.Kind, a.OrderId, orders.GetValueOrDefault(a.OrderId, ""), a.PartnerId, partners[a.PartnerId].Code, partners[a.PartnerId].Name,
             a.AcceptanceDate, a.Status, a.Note, a.DecisionNote, a.CreatedAt,
             a.Lines.OrderBy(l => l.OrderLineNo).Select(l => new ServiceAcceptanceLineView(l.OrderLineNo, l.ItemId, items[l.ItemId].Code, items[l.ItemId].Name, items[l.ItemId].Unit, l.Quantity, l.Note)).ToList())).ToList();

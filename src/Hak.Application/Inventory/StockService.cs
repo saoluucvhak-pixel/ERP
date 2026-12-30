@@ -16,7 +16,7 @@ namespace Hak.Application.Inventory;
 
 /// <param name="Lots">Lô hoặc số sê-ri của dòng khi vật tư theo dõi lô, số sê-ri. Phiếu nhập bắt buộc; phiếu xuất, chuyển kho để trống thì tự chọn theo hạn dùng gần nhất khi ghi sổ.</param>
 public sealed record StockLineInput(Guid ItemId, decimal Quantity, decimal? Amount = null, Guid? CounterAccountId = null, string? Description = null,
-    Guid? OrderId = null, int? OrderLineNo = null, Guid? SourceInvoiceId = null, int? SourceInvoiceLineNo = null, IReadOnlyList<LotPick>? Lots = null);
+    Guid? OrderId = null, int? OrderLineNo = null, Guid? SourceInvoiceId = null, int? SourceInvoiceLineNo = null, IReadOnlyList<LotPick>? Lots = null, Guid? CostCenterId = null);
 
 public sealed record StockDocumentInput(StockDocumentType Type, Guid WarehouseId, DateOnly DocumentDate, DateOnly PostingDate, string Description,
     IReadOnlyList<StockLineInput> Lines, Guid? ToWarehouseId = null, Guid? PartnerId = null);
@@ -86,6 +86,22 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
             var w = new Warehouse { Id = Ids.New(), CompanyId = ctx.CompanyId, Code = code, Name = name, CreatedAt = clock.UtcNow, CreatedBy = ctx.UserId };
             db.Warehouses.Add(w);
             await audit.AppendAsync(ctx.CompanyId, ctx, "warehouse.create", "warehouse", w.Id.ToString(), new { code, name });
+            await db.SaveChangesAsync();
+            return w;
+        });
+    }
+
+    /// <summary>Đặt bộ phận mặc định của phiếu xuất ở kho này (anh duyệt 30/12/2026). Chỉ áp cho phiếu ghi sổ sau đó; phiếu đã ghi sổ giữ nguyên.</summary>
+    public async Task SetWarehouseCostCenterAsync(SessionContext ctx, Guid id, Guid? costCenterId)
+    {
+        ctx.Require(Permissions.CatalogManage);
+        await db.InTransactionAsync(async () =>
+        {
+            var w = await db.Warehouses.FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == ctx.CompanyId) ?? throw new DomainException(ErrorCodes.NotFound, "Kho không tồn tại.");
+            await Management.CostCenterService.RequireActiveAsync(db, ctx.CompanyId, [costCenterId]);
+            var before = w.CostCenterId;
+            w.CostCenterId = costCenterId;
+            await audit.AppendAsync(ctx.CompanyId, ctx, "warehouse.cost_center", "warehouse", w.Id.ToString(), new { w.Code, before, after = costCenterId });
             await db.SaveChangesAsync();
             return w;
         });
@@ -380,7 +396,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     public async Task<IReadOnlyList<DocumentSuspect>> SuspectsAsync(SessionContext ctx, StockDocumentInput input, Guid? excludeId = null)
     {
         ctx.Require(Permissions.StockDocument);
-        if (input.Lines.Count == 0) return [];
+        if (input.Lines.Count == 0 || input.PostingDate == default) return [];   // chưa có ngày thì chưa có gì để so
         var (from, to) = (input.PostingDate.AddDays(-VoucherSuspects.Days), input.PostingDate.AddDays(VoucherSuspects.Days));
         var near = await db.StockDocuments.AsNoTracking().Include(d => d.Lines)
             .Where(d => d.CompanyId == ctx.CompanyId && d.Type == input.Type && d.WarehouseId == input.WarehouseId && d.ToWarehouseId == input.ToWarehouseId && d.PartnerId == input.PartnerId
@@ -486,7 +502,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
         {
             Id = Ids.New(), DocumentId = doc.Id, CompanyId = doc.CompanyId, LineNo = i + 1, ItemId = l.ItemId, Quantity = l.Quantity,
             Amount = l.Amount, CounterAccountId = l.CounterAccountId, Description = l.Description, OrderId = l.OrderId, OrderLineNo = l.OrderLineNo,
-            SourceInvoiceId = l.SourceInvoiceId, SourceInvoiceLineNo = l.SourceInvoiceLineNo, LotsJson = LotsJsonOf(l.Lots),
+            SourceInvoiceId = l.SourceInvoiceId, SourceInvoiceLineNo = l.SourceInvoiceLineNo, LotsJson = LotsJsonOf(l.Lots), CostCenterId = l.CostCenterId,
         }).ToList();
     }
 
@@ -496,6 +512,9 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
         if (input.Lines.Count == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Phiếu kho chưa có dòng.");
         if (string.IsNullOrWhiteSpace(input.Description)) throw new DomainException(ErrorCodes.ValidationFailed, "Diễn giải bắt buộc.");
         await LoadWarehouseAsync(ctx, input.WarehouseId);
+        if (input.Type == StockDocumentType.Transfer && input.Lines.Any(l => l.CostCenterId is not null))
+            throw new DomainException(ErrorCodes.ValidationFailed, "Phiếu chuyển kho không gắn bộ phận.");
+        await Management.CostCenterService.RequireActiveAsync(db, ctx.CompanyId, input.Lines.Select(l => l.CostCenterId));
         if (input.Type == StockDocumentType.Transfer)
         {
             if (input.ToWarehouseId is not { } to || to == input.WarehouseId)
@@ -623,6 +642,8 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
             if (doc.Type != StockDocumentType.Receipt) await ReservationService.EnsureFreeAsync(db, doc, items);
             var seq = await MaxSequenceAsync(ctx.CompanyId);
             var via = (await MaterialViaAsync(db, ctx.CompanyId, doc.PostingDate, [doc.Id])).GetValueOrDefault(doc.Id);
+            // Bộ phận của dòng (anh duyệt 30/12/2026): dòng ghi sẵn (lệnh sản xuất, phiếu sửa chữa, người lập chọn), không thì bộ phận của kho xuất. Chỉ ghi bên chi phí, không ghi bên tồn kho.
+            var warehouseCenter = doc.Type == StockDocumentType.Issue ? await db.Warehouses.AsNoTracking().Where(w => w.Id == doc.WarehouseId).Select(w => w.CostCenterId).FirstAsync() : null;
 
             var glLines = new List<VoucherLineInput>();
             foreach (var line in doc.Lines.OrderBy(l => l.LineNo))
@@ -634,9 +655,10 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
                     {
                         await GuardOrderAsync(ctx.CompanyId, doc.WarehouseId, item.Id, doc.PostingDate);
                         var mv = await AddMovementAsync(doc, line, doc.WarehouseId, line.Quantity, line.Amount!.Value, ++seq, line.CounterAccountId, doc.PartnerId);
+                        mv.CostCenterId = line.CostCenterId;
                         if (Tracked(item)) await ReceiveLotsAsync(ctx, doc, line, item, mv, dp);
-                        AddGl(glLines, item.InventoryAccountId!.Value, via ?? line.CounterAccountId!.Value, doc.PartnerId, line.Amount.Value, line.Description);
-                        if (via is { } back) AddGl(glLines, back, line.CounterAccountId!.Value, null, line.Amount.Value, line.Description);
+                        AddGl(glLines, item.InventoryAccountId!.Value, via ?? line.CounterAccountId!.Value, doc.PartnerId, line.Amount.Value, line.Description, creditCenter: line.CostCenterId);
+                        if (via is { } back) AddGl(glLines, back, line.CounterAccountId!.Value, null, line.Amount.Value, line.Description, debitCenter: line.CostCenterId, creditCenter: line.CostCenterId);
                         break;
                     }
 
@@ -648,11 +670,12 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
                         var picks = Tracked(item) ? await PickLotsAsync(ctx.CompanyId, doc, line, item, doc.WarehouseId, dp) : null;
                         var value = picks is not null && Specific(item) ? picks.Sum(p => p.Value!.Value) : await IssueValueAsync(ctx.CompanyId, doc.WarehouseId, item.Id, line.Quantity, method, dp);
                         var mv = await AddMovementAsync(doc, line, doc.WarehouseId, -line.Quantity, value is null ? null : -value.Value, ++seq, line.CounterAccountId, doc.PartnerId);
+                        mv.CostCenterId = line.CostCenterId ?? warehouseCenter;
                         if (picks is not null) AddLotEntries(mv, picks, -1);
                         if (value is { } v)
                         {
-                            AddGl(glLines, via ?? line.CounterAccountId!.Value, item.InventoryAccountId!.Value, doc.PartnerId, v, line.Description, debitPartner: true);
-                            if (via is { } direct) AddGl(glLines, line.CounterAccountId!.Value, direct, null, v, line.Description);
+                            AddGl(glLines, via ?? line.CounterAccountId!.Value, item.InventoryAccountId!.Value, doc.PartnerId, v, line.Description, debitPartner: true, debitCenter: mv.CostCenterId);
+                            if (via is { } direct) AddGl(glLines, line.CounterAccountId!.Value, direct, null, v, line.Description, debitCenter: mv.CostCenterId, creditCenter: mv.CostCenterId);
                         }
                         break;
                     }
@@ -1146,7 +1169,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     internal async Task<decimal> IssuedAfterAsync(Guid companyId, Guid receiptMovementId, DateOnly date)
         => MoneyMath.Round((await IssuedFromAsync(companyId, receiptMovementId, date)).Where(x => x.Movement.MovementDate > date).Sum(x => x.Quantity), MoneyMath.StorageScale);
 
-    /// <summary>Nơi nhận phần hàng của phiếu nhập này đã xuất hẳn. Chỉ để người ghi sổ thấy: phần chênh lệch giá của hàng đã xuất vẫn vào giá vốn (chị chốt 15/10/2026), kể cả khi hàng vào sản xuất hay sửa chữa.</summary>
+    /// <summary>Nơi nhận phần hàng của phiếu nhập này đã xuất hẳn, theo số lượng, để người ghi sổ thấy. Số tiền ghi vào từng nơi: <see cref="IssuedSharesAsync"/> (anh duyệt 30/12/2026).</summary>
     internal async Task<IReadOnlyList<IssueDestination>> IssueDestinationsAsync(Guid companyId, Guid receiptMovementId, DateOnly date)
     {
         var issued = await IssuedFromAsync(companyId, receiptMovementId, date);
@@ -1615,11 +1638,13 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
         return ids.ToDictionary(i => i, _ => account);
     }
 
-    private static void AddGl(List<VoucherLineInput> lines, Guid debitAccount, Guid creditAccount, Guid? partner, decimal amount, string? description, bool debitPartner = false)
+    /// <param name="debitCenter">Bộ phận của dòng Nợ (bên chi phí khi xuất); bên tồn kho không gắn bộ phận.</param>
+    private static void AddGl(List<VoucherLineInput> lines, Guid debitAccount, Guid creditAccount, Guid? partner, decimal amount, string? description, bool debitPartner = false,
+        Guid? debitCenter = null, Guid? creditCenter = null)
     {
         if (amount == 0) return;
-        lines.Add(new VoucherLineInput(debitAccount, Side.Debit, amount, debitPartner ? partner : null, Description: description));
-        lines.Add(new VoucherLineInput(creditAccount, Side.Credit, amount, debitPartner ? null : partner, Description: description));
+        lines.Add(new VoucherLineInput(debitAccount, Side.Debit, amount, debitPartner ? partner : null, Description: description, CostCenterId: debitCenter));
+        lines.Add(new VoucherLineInput(creditAccount, Side.Credit, amount, debitPartner ? null : partner, Description: description, CostCenterId: creditCenter));
     }
 
     private async Task<int> DecimalsAsync(Company company)

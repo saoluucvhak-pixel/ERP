@@ -71,11 +71,13 @@ public static class QuickSearchEndpoints
             {
                 // Đề nghị mua hàng: cùng quyền với danh sách ở màn Mua hàng → Thanh toán; tìm theo số, lý do, bộ phận và mã, tên vật tư trên dòng.
                 var reqs = await db.PurchaseRequests.AsNoTracking().Where(r => r.CompanyId == company).OrderByDescending(r => r.RequestDate).ThenByDescending(r => r.Number)
-                    .Select(r => new { r.Id, r.Number, r.Reason, r.Department, r.RequestDate, r.Status }).ToListAsync();
+                    .Select(r => new { r.Id, r.Number, r.Reason, r.Department, r.CostCenterId, r.RequestDate, r.Status }).ToListAsync();
                 var reqIds = reqs.Select(r => r.Id).ToList();
+                // Công ty dùng trung tâm chi phí thì bộ phận nằm ở CostCenterId, chữ Department để trống: tìm theo mã, tên trung tâm chi phí.
+                var centers = await db.CostCenters.AsNoTracking().Where(c => c.CompanyId == company).ToDictionaryAsync(c => c.Id, c => $"{c.Code} {c.Name}");
                 var goods = (await (from l in db.PurchaseRequestLines join i in db.Items on l.ItemId equals i.Id where reqIds.Contains(l.RequestId) select new { l.RequestId, i.Code, i.Name }).ToListAsync())
                     .ToLookup(x => x.RequestId, x => $"{x.Code} {x.Name}");
-                var hit = reqs.Where(r => find.Matches(r.Number, [r.Number, r.Reason, r.Department, string.Join(" ", goods[r.Id])])).ToList();
+                var hit = reqs.Where(r => find.Matches(r.Number, [r.Number, r.Reason, r.Department, r.CostCenterId is { } cc ? centers.GetValueOrDefault(cc) : null, string.Join(" ", goods[r.Id])])).ToList();
                 requests = new Group(hit.Take(Take).Select(r => new Hit(r.Id, r.Number, r.Reason, r.RequestDate.ToString("dd/MM/yyyy"), r.Status.ToString())).ToList(), hit.Count);
             }
             return Results.Ok(new { query = text, vouchers, invoices, partners, items, accounts, requests });

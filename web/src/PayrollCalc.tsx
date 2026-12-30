@@ -7,6 +7,9 @@ import { voucherLink, type Info } from './done'
 import { enterMoves } from './enternav'
 import { useAction, useCatalog } from './hooks'
 import { ItemSelect } from './ItemSelect'
+import { CostCenterSelect } from './CostCenterSelect'
+import { useCostCenters } from './costcenters'
+import type { CostCenter } from './taxbudget'
 import { STATUS_VI } from './labels'
 import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
 import { MoneyInput } from './MoneyInput'
@@ -182,6 +185,7 @@ function LineDetail({ line, result, advances, targets, readOnly, onClose }: { li
 
 function Compensations() {
   const [rows, setRows] = useState<CompensationRow[] | null>(null), [old, setOld] = useState(false), [adding, setAdding] = useState(false), [info, setInfo] = useState<string | null>(null)
+  const centers = useCostCenters(), centerCode = (id?: string | null) => centers.find(c => c.id === id)?.code
   const { busy, error, run } = useAction(), { partners } = useCatalog(), targets = useTargets(), may = usePermission('voucher.create'), staff = partners.filter(p => p.isEmployee && p.isActive)
   const load = useCallback(() => run(async () => setRows(await get<CompensationRow[]>('/payroll/compensations'))), [run])
   useEffect(() => { void load() }, [load])
@@ -193,33 +197,34 @@ function Compensations() {
   const yes = [{ id: 'yes', code: 'Có' }, { id: 'no', code: 'Không' }, { id: 'yes', code: 'x' }], groups = Object.entries(EXPENSE_GROUPS).flatMap(([id, name]) => [{ id, code: name }, { id, code: id }])
   const columns: PasteColumn[] = [{ ...code('employee', 'Mã nhân viên', ['Mã NV', 'Mã'], staff), unique: true }, { key: 'agreedSalary', label: 'Lương thỏa thuận', kind: 'money' }, { key: 'insuranceSalary', label: 'Lương đóng bảo hiểm', kind: 'money' },
     { key: 'taxableAllowance', label: 'Phụ cấp chịu thuế', kind: 'money', optional: true }, { key: 'exemptAllowance', label: 'Phụ cấp miễn thuế', kind: 'money', optional: true }, { key: 'exemptBasis', label: 'Căn cứ miễn thuế', kind: 'text', optional: true },
-    code('byDays', 'Phụ cấp theo ngày công', [], yes, true), code('social', 'Đóng BHXH, BHYT', [], yes, true), code('unemployment', 'Đóng BHTN', [], yes, true), code('group', 'Nhóm chi phí', [], groups, true)]
+    code('byDays', 'Phụ cấp theo ngày công', [], yes, true), code('social', 'Đóng BHXH, BHYT', [], yes, true), code('unemployment', 'Đóng BHTN', [], yes, true), code('group', 'Nhóm chi phí', [], groups, true),
+    ...(centers.length > 0 ? [code('center', 'Bộ phận', ['Mã bộ phận'], centers.filter(c => c.isActive), true)] : [])]
   const paste = async (pasted: PasteRow[]) => {
     const a = await askForm({ title: `Khai mức lương cho ${pasted.length} người`, note: 'Mức đang mở của từng người tự đóng vào ngày trước. Cột đóng bảo hiểm để trống là có đóng.', fields: [{ key: 'd', label: 'Hiệu lực từ', type: 'date', initial: `${day.slice(0, 8)}01` }] })
     if (a) await send(pasted.map(({ cells: c }) => ({ employeeId: c.employee.value, effectiveFrom: a.d, effectiveTo: null, agreedSalary: parseMoney(c.agreedSalary.value)!, insuranceSalary: parseMoney(c.insuranceSalary.value)!, taxableAllowance: parseMoney(c.taxableAllowance.value) ?? '0', exemptAllowance: parseMoney(c.exemptAllowance.value) ?? '0',
-      exemptBasis: c.exemptBasis.value || null, allowanceByDays: c.byDays.value === 'yes', joinsSocialHealth: c.social.value !== 'no', joinsUnemployment: c.unemployment.value !== 'no', expenseGroup: c.group.value || 'General' })))
+      exemptBasis: c.exemptBasis.value || null, allowanceByDays: c.byDays.value === 'yes', joinsSocialHealth: c.social.value !== 'no', joinsUnemployment: c.unemployment.value !== 'no', expenseGroup: c.group.value || 'General', costCenterId: c.center?.value || null })))
   }
   return <>
     {info && <DoneMsg done={info} />}<ErrorBox error={error} />
     <div className="toolbar">{may && <><button className="primary" disabled={busy} onClick={() => setAdding(true)}>Khai mức lương</button><PasteLines columns={columns} disabled={busy} onAdd={r => void paste(r)} /></>}<label><input type="checkbox" checked={old} onChange={e => setOld(e.target.checked)} /> Cả mức đã hết hiệu lực</label></div>
-    <div className="scroll"><table className="grid"><thead><tr><th>Nhân viên</th><th>Hiệu lực</th><th className="num">Lương thỏa thuận</th><th className="num">Lương đóng bảo hiểm</th><th className="num">Phụ cấp chịu thuế</th><th className="num">Phụ cấp miễn thuế</th><th>Bảo hiểm</th><th>Nhóm chi phí</th><th /></tr></thead>
+    <div className="scroll"><table className="grid"><thead><tr><th>Nhân viên</th><th>Hiệu lực</th><th className="num">Lương thỏa thuận</th><th className="num">Lương đóng bảo hiểm</th><th className="num">Phụ cấp chịu thuế</th><th className="num">Phụ cấp miễn thuế</th><th>Bảo hiểm</th><th>Nhóm chi phí</th>{centers.length > 0 && <th>Bộ phận</th>}<th /></tr></thead>
       <tbody>{shown?.map(({ values: v, ...r }) => <tr key={r.id}><td>{r.employeeCode} – {r.employeeName}</td><td>{formatDate(v.effectiveFrom)} đến {v.effectiveTo ? formatDate(v.effectiveTo) : 'nay'}</td><td className="num">{formatMoney(v.agreedSalary)}</td><td className="num">{formatMoney(v.insuranceSalary)}</td><td className="num">{formatMoney(v.taxableAllowance)}</td>
-        <td className="num" title={v.exemptBasis ?? undefined}>{formatMoney(v.exemptAllowance)}</td><td>{v.joinsSocialHealth ? v.joinsUnemployment ? 'Đủ' : 'BHXH, BHYT' : v.joinsUnemployment ? 'BHTN' : 'Không đóng'}</td><td>{EXPENSE_GROUPS[v.expenseGroup]}{target(v) && <div className="muted">{target(v)!.code} – {target(v)!.name}</div>}</td>
+        <td className="num" title={v.exemptBasis ?? undefined}>{formatMoney(v.exemptAllowance)}</td><td>{v.joinsSocialHealth ? v.joinsUnemployment ? 'Đủ' : 'BHXH, BHYT' : v.joinsUnemployment ? 'BHTN' : 'Không đóng'}</td><td>{EXPENSE_GROUPS[v.expenseGroup]}{target(v) && <div className="muted">{target(v)!.code} – {target(v)!.name}</div>}</td>{centers.length > 0 && <td>{centerCode(v.costCenterId) ?? ''}</td>}
         <td>{may && !v.effectiveTo && <button disabled={busy} onClick={() => end({ values: v, ...r })}>Hết hiệu lực…</button>} {may && <button disabled={busy} onClick={() => drop({ values: v, ...r })}>Hủy dòng…</button>}</td></tr>)}
-        {shown?.length === 0 && <tr><td colSpan={9} className="muted">Chưa có hồ sơ lương nào đang hiệu lực.</td></tr>}</tbody></table></div>
-    {adding && <CompensationModal staff={staff} rows={rows ?? []} targets={targets} busy={busy} error={error} onSave={v => void send([v])} onClose={() => setAdding(false)} />}
+        {shown?.length === 0 && <tr><td colSpan={centers.length > 0 ? 10 : 9} className="muted">Chưa có hồ sơ lương nào đang hiệu lực.</td></tr>}</tbody></table></div>
+    {adding && <CompensationModal staff={staff} rows={rows ?? []} targets={targets} centers={centers} busy={busy} error={error} onSave={v => void send([v])} onClose={() => setAdding(false)} />}
   </>
 }
 
-function CompensationModal({ staff, rows, targets, busy, error, onSave, onClose }: { staff: ReturnType<typeof useCatalog>['partners']; rows: CompensationRow[]; targets: Targets; busy: boolean; error: unknown; onSave: (v: Partial<Compensation>) => void; onClose: () => void }) {
-  const [d, setD] = useState({ employeeId: '', effectiveFrom: `${today().slice(0, 8)}01`, effectiveTo: '', agreedSalary: '', insuranceSalary: '', taxableAllowance: '', exemptAllowance: '', exemptBasis: '', allowanceByDays: false, joinsSocialHealth: true, joinsUnemployment: true, expenseGroup: 'General', costObjectId: '', constructionProjectId: '' })
+function CompensationModal({ staff, rows, targets, centers, busy, error, onSave, onClose }: { staff: ReturnType<typeof useCatalog>['partners']; rows: CompensationRow[]; targets: Targets; centers: CostCenter[]; busy: boolean; error: unknown; onSave: (v: Partial<Compensation>) => void; onClose: () => void }) {
+  const [d, setD] = useState({ employeeId: '', effectiveFrom: `${today().slice(0, 8)}01`, effectiveTo: '', agreedSalary: '', insuranceSalary: '', taxableAllowance: '', exemptAllowance: '', exemptBasis: '', allowanceByDays: false, joinsSocialHealth: true, joinsUnemployment: true, expenseGroup: 'General', costObjectId: '', constructionProjectId: '', costCenterId: '' })
   const set = (patch: Partial<typeof d>) => setD(x => ({ ...x, ...patch }))
   const choose = (employeeId: string) => { const last = rows.find(r => r.values.employeeId === employeeId)?.values   // mức gần nhất của người đó làm sẵn, đỡ gõ lại
     set({ employeeId, ...(last ? { agreedSalary: formatMoney(last.agreedSalary), insuranceSalary: formatMoney(last.insuranceSalary), taxableAllowance: formatMoney(last.taxableAllowance), exemptAllowance: formatMoney(last.exemptAllowance), exemptBasis: last.exemptBasis ?? '', allowanceByDays: last.allowanceByDays,
-      joinsSocialHealth: last.joinsSocialHealth, joinsUnemployment: last.joinsUnemployment, expenseGroup: last.expenseGroup, costObjectId: last.costObjectId ?? '', constructionProjectId: last.constructionProjectId ?? '' } : {}) }) }
+      joinsSocialHealth: last.joinsSocialHealth, joinsUnemployment: last.joinsUnemployment, expenseGroup: last.expenseGroup, costObjectId: last.costObjectId ?? '', constructionProjectId: last.constructionProjectId ?? '', costCenterId: last.costCenterId ?? '' } : {}) }) }
   const amount = (v: string) => parseMoney(v.trim() || '0'), values = { agreedSalary: parseMoney(d.agreedSalary), insuranceSalary: amount(d.insuranceSalary), taxableAllowance: amount(d.taxableAllowance), exemptAllowance: amount(d.exemptAllowance) }
   const ready = !!d.employeeId && !!d.effectiveFrom && Object.values(values).every(v => v !== null) && (values.exemptAllowance === '0' || !!d.exemptBasis.trim())
-  const save = () => { if (ready) onSave({ ...d, ...(values as Record<keyof typeof values, string>), effectiveTo: d.effectiveTo || null, exemptBasis: d.exemptBasis.trim() || null, costObjectId: d.costObjectId || null, constructionProjectId: d.constructionProjectId || null }) }
+  const save = () => { if (ready) onSave({ ...d, ...(values as Record<keyof typeof values, string>), effectiveTo: d.effectiveTo || null, exemptBasis: d.exemptBasis.trim() || null, costObjectId: d.costObjectId || null, constructionProjectId: d.constructionProjectId || null, costCenterId: d.costCenterId || null }) }
   const Money = (key: keyof typeof values, label: string) => <label>{label}<MoneyInput value={d[key]} onChange={e => set({ [key]: e.target.value })} /></label>
   const Check = (key: 'allowanceByDays' | 'joinsSocialHealth' | 'joinsUnemployment', label: string) => <label className="inline"><input type="checkbox" checked={d[key]} onChange={e => set({ [key]: e.target.checked })} /> {label}</label>
   return <Modal title="Khai mức lương" busy={busy} onClose={onClose} onSubmit={ready ? save : undefined} footer={<><ModalClose disabled={busy} /><button className="primary" disabled={!ready || busy} onClick={save}>Lưu</button></>}>
@@ -229,7 +234,8 @@ function CompensationModal({ staff, rows, targets, busy, error, onSave, onClose 
       {values.exemptAllowance !== '0' && <label>Căn cứ miễn thuế<input maxLength={500} value={d.exemptBasis} onChange={e => set({ exemptBasis: e.target.value })} /></label>}
       <label>Nhóm chi phí<select value={d.expenseGroup} onChange={e => set({ expenseGroup: e.target.value, costObjectId: '', constructionProjectId: '' })}>{Object.entries(EXPENSE_GROUPS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
       {targetOf(d.expenseGroup) === 'object' && <label>Đối tượng tập hợp chi phí<ItemSelect items={targets.objects} value={d.costObjectId} onChange={costObjectId => set({ costObjectId })} empty="Không gắn" /></label>}
-      {targetOf(d.expenseGroup) === 'project' && <label>Công trình<ItemSelect items={targets.projects} value={d.constructionProjectId} onChange={constructionProjectId => set({ constructionProjectId })} empty="Không gắn" /></label>}</div>
+      {targetOf(d.expenseGroup) === 'project' && <label>Công trình<ItemSelect items={targets.projects} value={d.constructionProjectId} onChange={constructionProjectId => set({ constructionProjectId })} empty="Không gắn" /></label>}
+      {centers.length > 0 && <label title="Chi phí lương, bảo hiểm doanh nghiệp đóng của người này ghi cho bộ phận này từ ngày hiệu lực">Bộ phận<CostCenterSelect centers={centers} value={d.costCenterId} onChange={costCenterId => set({ costCenterId })} /></label>}</div>
     {Check('allowanceByDays', 'Phụ cấp tính theo ngày công thực tế')}{Check('joinsSocialHealth', 'Đóng BHXH, BHYT')}{Check('joinsUnemployment', 'Đóng BHTN')}
   </Modal>
 }

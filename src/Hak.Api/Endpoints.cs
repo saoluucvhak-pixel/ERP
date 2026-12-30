@@ -34,7 +34,7 @@ public sealed record AccountRequest(string Code, string Name, string? ParentCode
 public sealed record PartnerFullUpdateRequest(long RowVersion, string Name, string? TaxCode, bool IsActive, string? Address, string? Phone, string? Email, decimal? CreditLimit, int? PaymentTermsDays, decimal? PaymentDiscountPercent = null, int? PaymentDiscountDays = null, string? PaymentDiscountOptions = null);
 public sealed record PartnerCommercialRequest(string? Address, string? Phone, string? Email, decimal? CreditLimit, int? PaymentTermsDays, decimal? PaymentDiscountPercent = null, int? PaymentDiscountDays = null, string? PaymentDiscountOptions = null);
 public sealed record PartnerRequest(string Code, string Name, PartnerRoles Roles, string? TaxCode, Guid? GroupId = null);
-public sealed record LineRequest(Guid AccountId, string Side, decimal Amount, Guid? PartnerId, string? ForeignCurrency, decimal? ForeignAmount, decimal? ExchangeRate, string? Description, string? CashFlowCode = null, Guid? CostCenterId = null);
+public sealed record LineRequest(Guid AccountId, string Side, decimal Amount, Guid? PartnerId, string? ForeignCurrency, decimal? ForeignAmount, decimal? ExchangeRate, string? Description, string? CashFlowCode = null, Guid? CostCenterId = null, Guid? SalesContractId = null);
 public sealed record VoucherRequest(string VoucherType, DateOnly VoucherDate, DateOnly PostingDate, string Description, List<LineRequest> Lines, Guid? BranchId = null, int? AttachedCount = null);
 public sealed record ReasonRequest(string Reason);
 
@@ -49,7 +49,7 @@ public sealed record VoucherPickRequest(List<Guid>? Ids);
 public sealed record ReverseRequest(DateOnly ReversalDate, string Reason);
 
 public sealed record LineDto(int LineNo, Guid AccountId, string Side, decimal Amount, Guid? PartnerId, string? ForeignCurrency, decimal? ForeignAmount, decimal? ExchangeRate, string? Description, string? CashFlowCode = null,
-    Guid? SettleJournalLineId = null, DateOnly? DueDate = null, Guid? CostCenterId = null);
+    Guid? SettleJournalLineId = null, DateOnly? DueDate = null, Guid? CostCenterId = null, Guid? SalesContractId = null);
 public sealed record VoucherDto(Guid Id, string Number, string VoucherType, string Status, DateOnly VoucherDate, DateOnly PostingDate, string Description,
     decimal TotalDebit, decimal TotalCredit, long RowVersion, Guid? ReversesVoucherId, Guid? AdjustsVoucherId, string? SourceSystem, string? SourceId, List<LineDto> Lines,
     string? BusinessEvent = null, Guid? MainAccountId = null, Guid? PartnerId = null, string? CounterpartyName = null, string? CounterpartyUnit = null, int? AttachedCount = null)
@@ -57,7 +57,7 @@ public sealed record VoucherDto(Guid Id, string Number, string VoucherType, stri
     public static VoucherDto From(Voucher v) => new(v.Id, v.Number, v.VoucherType, v.Status.ToString(), v.VoucherDate, v.PostingDate, v.Description,
         v.TotalDebit, v.TotalCredit, v.RowVersion, v.ReversesVoucherId, v.AdjustsVoucherId, v.SourceSystem, v.SourceId,
         v.Lines.OrderBy(l => l.LineNo).Select(l => new LineDto(l.LineNo, l.AccountId, l.Side == Side.Debit ? "D" : "C", l.Amount, l.PartnerId,
-            l.ForeignCurrency, l.ForeignAmount, l.ExchangeRate, l.Description, l.CashFlowCode, l.SettleJournalLineId, l.DueDate, l.CostCenterId)).ToList(),
+            l.ForeignCurrency, l.ForeignAmount, l.ExchangeRate, l.Description, l.CashFlowCode, l.SettleJournalLineId, l.DueDate, l.CostCenterId, l.SalesContractId)).ToList(),
         v.BusinessEvent, v.MainAccountId, v.PartnerId, v.CounterpartyName, v.CounterpartyUnit, v.AttachedCount);
 }
 
@@ -71,10 +71,11 @@ public static class Endpoints
             "D" => Side.Debit,
             "C" => Side.Credit,
             _ => throw new DomainException(ErrorCodes.ValidationFailed, $"Chiều '{l.Side}' không hợp lệ (D hoặc C)."),
-        }, l.Amount, l.PartnerId, l.ForeignCurrency, l.ForeignAmount, l.ExchangeRate, l.Description, CashFlowCode: l.CashFlowCode, CostCenterId: l.CostCenterId)).ToList(), r.BranchId, AttachedCount: r.AttachedCount);
+        }, l.Amount, l.PartnerId, l.ForeignCurrency, l.ForeignAmount, l.ExchangeRate, l.Description, CashFlowCode: l.CashFlowCode, CostCenterId: l.CostCenterId, SalesContractId: l.SalesContractId)).ToList(), r.BranchId, AttachedCount: r.AttachedCount);
 
     private static async Task<Guid> AdminAsync(HttpContext http)
     {
+        SessionContext.MarkSystemAdmin();
         var (user, _) = await http.AuthAsync();
         if (!user.IsSystemAdmin) throw new DomainException(ErrorCodes.Forbidden, "Chỉ quản trị hệ thống.");
         return user.Id;

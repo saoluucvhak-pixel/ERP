@@ -25,3 +25,8 @@ test('hàng đã vào lệnh sản xuất: nêu số lệnh, nói rõ giá thàn
   assert.match(note, /154 Chi phí SXKD dở dang 4 \(lệnh sản xuất LSX-1 \(đã chốt giá thành\)\)/); assert.match(note, /giá thành các lệnh không đổi/)
   assert.doesNotMatch(priceConfirmation([w({ destinations: [{ accountCode: '632', name: 'Giá vốn', quantity: '4' }] })], '2026-03-03')!.note, /lệnh sản xuất/)
 })
+test('hàng đã xuất theo nơi nhận: nêu từng tài khoản và lý do vào giá vốn', () => {
+  const note = priceConfirmation([w({ issuedTo: [{ accountCode: '154', amount: '15000' }, { accountCode: '632', amount: '5000', note: 'giá thành đã chốt, lệnh LSX-2' }],
+    destinations: [{ accountCode: '154', name: 'Chi phí SXKD dở dang', quantity: '4', orders: 'LSX-1, LSX-2 (đã chốt giá thành)' }] })], '2026-03-03')!.note
+  assert.match(note, /hàng đã xuất 20\.000 \(154 15\.000; 632 5\.000, giá thành đã chốt, lệnh LSX-2\)/); assert.doesNotMatch(note, /giá thành các lệnh không đổi/)
+})

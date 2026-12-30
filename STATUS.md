@@ -1,3 +1,51 @@
+## Tạm ứng: chi vượt sang 3388, trừ lương bắt buộc chọn khoản lương — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — chị chốt ngày 30/12/2026 (giữ điểm 1, 4; đổi điểm 2, 3 của báo cáo tạm ứng). Chi vượt ghi Có TK vai trò mới `ADVANCE_EXCESS_PAYABLE` (3388), chi bổ sung Nợ 3388 (định khoản `CP-ADVX`, `BP-ADVX`); trừ lương phải chọn khoản lương phải trả. Không migration, không quyền mới; chứng từ cũ giữ nguyên. Công ty đang dùng phải khai vai trò rồi bấm "Khai định khoản" một lần.
+
+Chi tiết: `docs/audit/2026-12-27-advances-settlement-upgrade.md`, mục "Chị chốt 30/12/2026".
+
+## Gắn bộ phận cho lương, xuất kho, giá vốn (migration Phase78) — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh duyệt quy tắc 1 ngày 30/12/2026. Hồ sơ lương có bộ phận theo ngày hiệu lực; kho có bộ phận mặc định của phiếu xuất; lệnh sản xuất, phiếu sửa chữa, dòng phiếu kho chọn được bộ phận; giá vốn hàng bán chuyển sang bộ phận của dòng hóa đơn bán. Chỉ chứng từ mới.
+
+Chi tiết: `docs/audit/2026-12-30-cost-center-defaults.md`.
+
+## Chi phí trực tiếp theo hợp đồng bán (migration Phase77) — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh duyệt phương án A ngày 30/12/2026. Ô "Hợp đồng bán" trên dòng chứng từ chi phí và dòng hóa đơn mua dịch vụ (hàng qua kho không gắn); Lãi lỗ theo hợp đồng trừ chi phí trực tiếp trước khi chia chi phí chung. Chỉ chứng từ mới, không đổi định khoản.
+
+Chi tiết: `docs/audit/2026-12-30-contract-direct-cost.md`.
+
+## N2, N3 của đợt rà soát 27/12 — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh duyệt N2 ngày 30/12/2026. Chọn nguyên giá tài sản không nhận chứng từ đảo (máy chủ cũng từ chối); năm danh sách chạm 5.000 dòng thì báo; danh sách chỉ nạp đơn, đối tượng, kho, vật tư cần dùng; thứ tự có khóa phụ. Không migration, không đổi hạch toán.
+
+Chi tiết: `docs/audit/2026-12-30-review-n2-n3.md`.
+
+## Bảng tồn đọng khi thanh lý hợp đồng (mục 41 khảo sát) — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh giao ngày 30/12/2026. Thanh lý hiện các việc dở (đơn mở, phiếu kho nháp, chưa nhận / giao, chưa lập hóa đơn, hóa đơn còn nợ, mốc chưa thanh toán); còn việc dở thì cần quyền duyệt chứng từ và lý do, ghi nhật ký. Không đóng đơn, không xóa công nợ, không migration, không quyền mới.
+
+Chi tiết: `docs/audit/2026-12-30-contract-close-41.md`.
+
+## Chi phí mua sau khi vật tư đã xuất ghi theo nơi nhận hàng — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh duyệt phương án B ngày 30/12/2026, thay quyết định 15/10/2026 cho phần đã xuất vào sản xuất, sửa chữa. Chênh giá hóa đơn mua, hóa đơn điều chỉnh, chiết khấu thương mại mua của phần đã xuất: lệnh còn chạy vào dở dang của lệnh, sửa chữa vào chi phí phiếu, hàng đã bán vào giá vốn; lệnh đã chốt thì giá vốn và chặn đảo chứng từ nguồn. Không migration, chỉ chứng từ mới.
+
+Chi tiết: `docs/audit/2026-12-30-issued-cost-destination.md`.
+
+## Tỷ lệ thực hiện hợp đồng theo từng dòng (mục 40 khảo sát) — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh giao ngày 30/12/2026. Hợp đồng khung số lượng có dòng khác đơn vị không cộng chung tỷ lệ; mỗi dòng hiện phần nháp, đã xác nhận, đã nhận / giao, đã lập hóa đơn; cảnh báo hạn mức theo dòng dùng nhiều nhất. Không migration, không đổi hạch toán, không đổi cách kiểm hạn mức.
+
+Chi tiết: `docs/audit/2026-12-30-contract-lines-40.md`.
+
+## Khóa đổi, bỏ hợp đồng của đơn đã phát sinh (mục 38 khảo sát) — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh giao ngày 30/12/2026. Đơn đã có phiếu kho, lệnh xuất, nghiệm thu hoặc hóa đơn thì sửa nháp không đổi sang hợp đồng khác, không bỏ hợp đồng; đơn chưa phát sinh và đơn cũ chưa gắn hợp đồng vẫn sửa, gán được (gán vẫn kiểm cam kết). Không migration, không quyền mới, không đổi hạch toán.
+
+Chi tiết: `docs/audit/2026-12-30-contract-lock-38.md`.
+
 ## Đợt 4: theo dõi lô, số sê-ri, giá thực tế đích danh (migration Phase76) — 29/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — anh yêu cầu ngày 29/12/2026, chọn lô hết hạn chỉ cảnh báo. Vật tư bật theo dõi lô (mã, ngày sản xuất, hạn dùng) hoặc số sê-ri trước nghiệp vụ đầu tiên; nhập bắt buộc ghi lô, xuất tự chọn lô hạn gần nhất khi để trống, tồn lô không âm; số sê-ri duy nhất, có tình trạng và lịch sử; giá thực tế đích danh khai trên vật tư, đi qua chuyển kho và chi phí mua phân bổ; kiểm kê theo lô; báo cáo tồn lô, sắp hết hạn. Vật tư thường giữ nguyên cách tính giá.

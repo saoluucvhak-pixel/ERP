@@ -83,7 +83,7 @@ public sealed partial class IdempotencyMiddleware(RequestDelegate next)
 
         if (replay is not null)
         {
-            await AuthorizeReplayAsync(http, replay);   // quyền HIỆN TẠI, trước mọi phản hồi đã lưu (kể cả 422 khóa dùng lại)
+            await AuthorizeReplayAsync(http, db, replay);   // quyền HIỆN TẠI, trước mọi phản hồi đã lưu (kể cả 422 khóa dùng lại)
             if (replay.RequestHash != hash)
             {
                 http.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
@@ -105,13 +105,24 @@ public sealed partial class IdempotencyMiddleware(RequestDelegate next)
     /// Phản hồi đã lưu chỉ được trả khi người gọi VẪN còn quyền: còn vai trò tại công ty và còn đủ các quyền yêu cầu gốc đã đòi. Không chạy lại thao tác ghi.
     /// Bản ghi trước Phase17 (RequiredPermissions = NULL) không biết quyền gốc đòi gì nên KHÔNG được phát lại payload; cũng không xóa rồi chạy lại
     /// (thao tác có thể đã commit). Giữ bản ghi làm dấu chống ghi trùng và trả mã yêu cầu đối soát. Bản ghi mới luôn có chuỗi (rỗng nếu không đòi quyền nào).
+    /// Thao tác quản trị hệ thống (dấu <see cref="SessionContext.SystemAdminMark"/>) không theo công ty: kiểm người gọi VẪN là quản trị hệ thống đang hoạt động,
+    /// không đòi X-Company-Id (trước đây gửi lại cùng khóa bị 403 dù thao tác đã ghi).
     /// </summary>
-    private static async Task AuthorizeReplayAsync(HttpContext http, IdempotencyRecord record)
+    private static async Task AuthorizeReplayAsync(HttpContext http, HakDbContext db, IdempotencyRecord record)
     {
+        var perms = (record.RequiredPermissions ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+        if (perms.Contains(SessionContext.SystemAdminMark, StringComparer.Ordinal))
+        {
+            var (user, _) = await http.AuthAsync();   // 401 nếu phiên hết hiệu lực
+            if (!await db.Users.AsNoTracking().AnyAsync(u => u.Id == user.Id && u.IsActive && u.IsSystemAdmin))
+                throw new DomainException(ErrorCodes.Forbidden, "Chỉ quản trị hệ thống.");
+            perms = perms.Where(p => p != SessionContext.SystemAdminMark).ToArray();
+            if (perms.Length == 0) return;
+        }
         var ctx = await http.SessionAsync();   // 401 nếu phiên hết hiệu lực, 403 nếu không còn vai trò nào tại công ty
         if (record.RequiredPermissions is null)
             throw new DomainException(LegacyCode, "Yêu cầu này đã được xử lý trước đợt nâng cấp bảo mật nên không thể phát lại kết quả. Mở danh sách để đối soát xem thao tác đã được ghi chưa; không gửi lại với cùng khóa.");
-        foreach (var p in record.RequiredPermissions.Split(',', StringSplitOptions.RemoveEmptyEntries)) ctx.Require(p);
+        foreach (var p in perms) ctx.Require(p);
     }
 
     /// <summary>

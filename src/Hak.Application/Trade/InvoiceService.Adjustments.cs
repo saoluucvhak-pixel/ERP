@@ -253,7 +253,7 @@ public sealed partial class InvoiceService
             var line = new CommercialInvoiceLine
             {
                 Id = Ids.New(), InvoiceId = inv.Id, CompanyId = ctx.CompanyId, LineNo = ++n, AdjustsLineNo = ol.LineNo, ItemId = ol.ItemId,
-                AccountId = ol.AccountId, VatRate = ol.VatRate, Description = l.Description, IsPassThroughFee = ol.IsPassThroughFee, CostCenterId = ol.CostCenterId,
+                AccountId = ol.AccountId, VatRate = ol.VatRate, Description = l.Description, IsPassThroughFee = ol.IsPassThroughFee, CostCenterId = ol.CostCenterId, SalesContractId = ol.SalesContractId,
             };
             if (input.Purpose == InvoicePurpose.Return)
             {
@@ -485,16 +485,15 @@ public sealed partial class InvoiceService
             {
                 var receipt = await db.StockDocuments.AsNoTracking().Include(d => d.Lines).FirstAsync(d => d.Id == receiptId);
                 var rl = receipt.Lines.Single(x => x.LineNo == ol.StockLineNo);
-                var split = await stock.AdjustReceiptValueAsync(ctx, receiptId, rl.LineNo, change, inv.PostingDate, inv.Id, $"{label}");
+                // Phần hàng đã xuất theo nơi nhận hàng (anh duyệt 30/12/2026), như hóa đơn mua lệch giá.
+                var (split, parts) = await AdjustReceiptToIssuedAsync(ctx, receiptId, rl.LineNo, change, inv.PostingDate, inv.Id, $"{label}", role("COGS"));
                 if (split.InStockPart != 0)
                     gl.Add(new VoucherLineInput(itemAccounts[rl.ItemId], split.InStockPart > 0 ? Side.Debit : Side.Credit, Math.Abs(split.InStockPart),
                         Description: $"Điều chỉnh giá trị tồn kho theo {label}"));
-                if (split.IssuedPart != 0)
-                    gl.Add(new VoucherLineInput(role("COGS"), split.IssuedPart > 0 ? Side.Debit : Side.Credit, Math.Abs(split.IssuedPart),
-                        Description: $"Điều chỉnh giá vốn hàng đã xuất theo {label}"));
+                gl.AddRange(IssuedLines(parts, $"hàng đã xuất theo {label}"));
             }
             else
-                gl.Add(new VoucherLineInput(ol.AccountId!.Value, change > 0 ? Side.Debit : Side.Credit, Math.Abs(change), Description: l.Description ?? label));
+                gl.Add(new VoucherLineInput(ol.AccountId!.Value, change > 0 ? Side.Debit : Side.Credit, Math.Abs(change), Description: l.Description ?? label, SalesContractId: ol.SalesContractId));
         }
         var vat = inv.Lines.Sum(x => x.VatAmount);
         if (vat > 0) gl.Add(new VoucherLineInput(role("VAT_INPUT"), reduces ? Side.Credit : Side.Debit, vat, Description: reduces ? "Giảm thuế GTGT đầu vào" : "Thuế GTGT đầu vào"));

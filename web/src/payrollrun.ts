@@ -45,7 +45,8 @@ export function policyBody(d: PolicyDraft): { body?: Record<string, unknown>; er
 // ---------------- hồ sơ lương ----------------
 
 export interface Compensation { employeeId: string; effectiveFrom: string; effectiveTo: string | null; agreedSalary: string; insuranceSalary: string; taxableAllowance: string; exemptAllowance: string; exemptBasis: string | null; allowanceByDays: boolean
-  joinsSocialHealth: boolean; joinsUnemployment: boolean; expenseGroup: string; costObjectId: string | null; constructionProjectId: string | null }
+  joinsSocialHealth: boolean; joinsUnemployment: boolean; expenseGroup: string; costObjectId: string | null; constructionProjectId: string | null
+  /** Bộ phận nhận chi phí lương từ ngày hiệu lực. */ costCenterId?: string | null }
 export interface CompensationRow { id: string; employeeCode: string; employeeName: string; values: Compensation; voidReason: string | null }
 
 // ---------------- bảng tính lương ----------------

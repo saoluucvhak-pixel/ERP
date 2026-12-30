@@ -232,6 +232,11 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
         var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Code);
         var objects = await db.CostObjects.AsNoTracking().Where(o => o.CompanyId == ctx.CompanyId).ToDictionaryAsync(o => o.Code, o => o.Id);
         var projects = await db.ConstructionProjects.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Code, p => p.Id);
+        var centers = await db.CostCenters.AsNoTracking().Where(c => c.CompanyId == ctx.CompanyId && c.IsActive).ToDictionaryAsync(c => c.Code, c => c.Id);
+        // Bộ phận theo hồ sơ lương có hiệu lực muộn nhất trong kỳ (anh duyệt 30/12/2026), khi gói không ghi bộ phận.
+        var profiles = errors.Count > 0 ? [] : (await db.EmployeeCompensations.AsNoTracking()
+                .Where(c => c.CompanyId == ctx.CompanyId && c.VoidedAt == null && c.EffectiveFrom <= sheet.PeriodTo && (c.EffectiveTo == null || c.EffectiveTo >= sheet.PeriodFrom)).ToListAsync())
+            .GroupBy(c => c.EmployeeId).ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.EffectiveFrom).First().CostCenterId);
         var functional = await db.Companies.Where(x => x.Id == ctx.CompanyId).Select(x => x.FunctionalCurrency).FirstAsync();
         var dp = await db.Currencies.Where(c => c.Code == functional).Select(c => c.DecimalPlaces).FirstAsync();
         var seen = new HashSet<string>();
@@ -263,6 +268,12 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
                 if (objects.TryGetValue(objectCode, out var o)) line.CostObjectId = o;
                 else errors.Add(new(ErrorCodes.ValidationFailed, $"Nhân viên {code}: không có đối tượng tính giá thành {objectCode}.", n));
             }
+            if ((string?)e["cost_center_code"] is { } centerCode)
+            {
+                if (centers.TryGetValue(centerCode, out var cc)) line.CostCenterId = cc;
+                else errors.Add(new(ErrorCodes.ValidationFailed, $"Nhân viên {code}: không có bộ phận {centerCode} đang dùng.", n));
+            }
+            else line.CostCenterId = profiles.GetValueOrDefault(p.Id);
             if ((string?)e["construction_project_code"] is { } projectCode)
             {
                 if (projects.TryGetValue(projectCode, out var pr)) line.ConstructionProjectId = pr;
@@ -350,17 +361,19 @@ public sealed class PayrollService(HakDbContext db, AccountingEngine engine, Aud
         var label = $"Lương {sheet.PeriodFrom:MM/yyyy}";
         var lines = new List<VoucherLineInput>();
         var projects = await db.ConstructionProjects.AsNoTracking().Where(p => p.CompanyId == companyId).Select(p => new { p.Id, p.Code }).ToDictionaryAsync(p => p.Id, p => p.Code);
+        // Lương công trình vào chi phí xây dựng dở dang của công trình (nguyên giá), không gắn bộ phận.
         foreach (var (project, amount, text) in ConstructionParts(sheet.Lines))
             lines.Add(new VoucherLineInput(Expense(PayrollExpenseGroup.Construction), Side.Debit, amount, Description: $"{label} – {text}, công trình {projects[project]}"));
 
         var accounts = await CostObjectAccountsAsync(companyId, sheet, Expense);
-        foreach (var g in sheet.Lines.Where(l => l.ConstructionProjectId is null).GroupBy(l => l.CostObjectId is { } o ? accounts[(o, l.ExpenseGroup)] : (Account: Expense(l.ExpenseGroup), Code: "")))
+        // Mỗi tài khoản chi phí (theo nhóm, đối tượng tính giá thành) và bộ phận một dòng.
+        foreach (var g in sheet.Lines.Where(l => l.ConstructionProjectId is null).GroupBy(l => (Target: l.CostObjectId is { } o ? accounts[(o, l.ExpenseGroup)] : (Account: Expense(l.ExpenseGroup), Code: ""), l.CostCenterId)))
         {
-            var suffix = g.Key.Code == "" ? "" : $", đối tượng {g.Key.Code}";
+            var suffix = g.Key.Target.Code == "" ? "" : $", đối tượng {g.Key.Target.Code}";
             var gross = g.Sum(l => l.Gross);
             var employer = g.Sum(l => l.EmployerContributions);
-            if (gross > 0) lines.Add(new VoucherLineInput(g.Key.Account, Side.Debit, gross, Description: $"{label} – {Wage}{suffix}"));
-            if (employer > 0) lines.Add(new VoucherLineInput(g.Key.Account, Side.Debit, employer, Description: $"{label} – {Contribution}{suffix}"));
+            if (gross > 0) lines.Add(new VoucherLineInput(g.Key.Target.Account, Side.Debit, gross, Description: $"{label} – {Wage}{suffix}", CostCenterId: g.Key.CostCenterId));
+            if (employer > 0) lines.Add(new VoucherLineInput(g.Key.Target.Account, Side.Debit, employer, Description: $"{label} – {Contribution}{suffix}", CostCenterId: g.Key.CostCenterId));
         }
         // Bên Có 334 là toàn bộ tiền lương phải trả, bảo hiểm và thuế khấu trừ của người lao động ghi Nợ 334 (TT99 TK 334, TK 3335; TT133 Điều 42). Lúc ghi sổ hai dòng của cùng một người tự khớp nhau.
         foreach (var l in sheet.Lines.Where(l => l.Gross > 0))

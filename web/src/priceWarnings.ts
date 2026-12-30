@@ -7,14 +7,20 @@ export interface PriceWarning {
   quantityInStock: string; receiptQuantity: string; issuedAfterDate: string
   warehouses?: { warehouseCode: string; quantity: string; amount: string; moved: boolean }[] | null
   destinations: { accountCode: string | null; name: string; quantity: string; orders?: string | null }[] | null
+  /** Phần chênh của hàng đã xuất theo nơi nhận hàng: dở dang của lệnh còn chạy, chi phí sửa chữa, giá vốn (kèm lý do khi lệnh đã chốt, hàng đã trả, đã thành tài sản). */
+  issuedTo?: { accountCode: string; amount: string; note?: string | null }[] | null
 }
 
+const issuedText = (d: PriceWarning) => d.issuedTo?.length
+  ? `hàng đã xuất ${formatMoney(d.cogsPart)} (${d.issuedTo.map(x => `${x.accountCode} ${formatMoney(x.amount)}${x.note ? `, ${x.note}` : ''}`).join('; ')})`
+  : `giá vốn ${formatMoney(d.cogsPart)}`
+
 const priceText = (d: PriceWarning, postingDate: string) =>
-  `Dòng ${d.lineNo} – phiếu ${d.receiptNumber}: chênh ${formatMoney(d.difference)} → tồn kho ${formatMoney(d.inventoryPart)} (còn ${formatMoney(d.quantityInStock)}/${formatMoney(d.receiptQuantity)}), giá vốn ${formatMoney(d.cogsPart)}`
+  `Dòng ${d.lineNo} – phiếu ${d.receiptNumber}: chênh ${formatMoney(d.difference)} → tồn kho ${formatMoney(d.inventoryPart)} (còn ${formatMoney(d.quantityInStock)}/${formatMoney(d.receiptQuantity)}), ${issuedText(d)}`
   + (d.warehouses?.some(x => x.moved) ? `. Phần tồn kho theo hàng đã chuyển: ${d.warehouses.map(x => `kho ${x.warehouseCode} ${formatMoney(x.amount)} (còn ${formatMoney(x.quantity)})`).join(', ')}` : '')
   + (d.issuedAfterDate !== '0' ? `. Có ${formatMoney(d.issuedAfterDate)} xuất sau ngày ghi sổ ${formatDate(postingDate)}: phần giá vốn này ghi vào ngày hóa đơn, không vào kỳ xuất` : '')
   + (d.destinations?.length ? `. Hàng của phiếu nhập này đã xuất: ${d.destinations.map(x => `${x.accountCode ? `${x.accountCode} ` : ''}${x.name} ${formatMoney(x.quantity)}${x.orders ? ` (lệnh sản xuất ${x.orders})` : ''}`).join(', ')}` : '')
-  + (d.destinations?.some(x => x.orders) ? '. Phần giá vốn của hàng đã vào lệnh sản xuất ghi vào giá vốn, giá thành các lệnh không đổi' : '')
+  + (!d.issuedTo?.length && d.destinations?.some(x => x.orders) ? '. Phần giá vốn của hàng đã vào lệnh sản xuất ghi vào giá vốn, giá thành các lệnh không đổi' : '')
 
 const outsideText = (d: PriceWarning) =>
   `Phiếu ${d.receiptNumber} dòng ${d.lineNo} (${d.itemCode}): ${formatMoney(d.receiptQuantity)} chưa có hóa đơn, `

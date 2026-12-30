@@ -31,8 +31,8 @@ import { currencyScale, useCurrencies } from './currencies'
 
 type Kind = 'Sales' | 'Purchase'
 type CStatus = 'Draft' | 'PendingApproval' | 'Active' | 'Completed' | 'Cancelled'
-interface Row { id: string; code: string; name: string; kind: Kind; category: 'Quantity' | 'Value' | 'Standard'; partnerId: string; partnerCode: string; partnerName: string; currency: string; effectiveDate: string; expirationDate: string; totalAmount: string; orderedAmount: string; percentDone: string | null; status: CStatus; expired: boolean; daysToExpire: number; version: number }
-interface LineV { id: string; lineNo: number; itemId: string; itemCode: string; itemName: string; unit: string; committedQty: string; unitPrice: string; discountRate: string; taxRate: string; netPrice: string; committedAmount: string; orderedQty: string; orderedAmount: string; remainingQty: string; percentDone: string | null; notes: string | null }
+interface Row { id: string; code: string; name: string; kind: Kind; category: 'Quantity' | 'Value' | 'Standard'; partnerId: string; partnerCode: string; partnerName: string; currency: string; effectiveDate: string; expirationDate: string; totalAmount: string; orderedAmount: string; percentDone: string | null; status: CStatus; expired: boolean; daysToExpire: number; version: number; maxLinePercent?: string | null }
+interface LineV { id: string; lineNo: number; itemId: string; itemCode: string; itemName: string; unit: string; committedQty: string; unitPrice: string; discountRate: string; taxRate: string; netPrice: string; committedAmount: string; orderedQty: string; orderedAmount: string; remainingQty: string; percentDone: string | null; notes: string | null; draftQty?: string; confirmedQty?: string; deliveredQty?: string; invoicedQty?: string }
 interface MsV { id: string; name: string; percentage: string | null; dueAmount: string; dueDate: string; paidAmount: string; paymentStatus: 'PENDING' | 'PARTIAL' | 'PAID' | 'OVERDUE'; lastPaidDate: string | null; payments?: PayV[] | null }
 interface PayV { id: string; amount: string; paidDate: string; note: string | null; legacy: boolean; recordedAt: string; recordedBy: string; cancelledAt?: string | null; cancelledBy?: string | null; cancelReason?: string | null; voucherId?: string | null; voucherNumber?: string | null; voucherReversed?: boolean }
 const PAGE = 200
@@ -41,6 +41,7 @@ interface View { header: Row; paymentTerms: string | null; signedDate: string | 
   amendments: { id: string; code: string; amendmentDate: string; summary: string; valueChange: string; newExpirationDate: string | null }[]
   documents: { id: string; fileName: string; filePath: string; fileType: string | null; uploadedAt: string }[]
   orders: { orderId: string; number: string; orderDate: string; status: string; amount: string }[] }
+interface CloseCheck { contractId: string; code: string; items: { kind: string; message: string; orderId: string | null; invoiceId: string | null; amount: string | null }[] }
 interface Variance { contractId: string; contractCode: string; itemCode: string; itemName: string; contractPrice: string; orderedQty: string; averagePrice: string; minPrice: string; maxPrice: string; variancePercent: string }
 interface Sched { contractId: string; contractCode: string; kind: Kind; partnerName: string; milestoneId: string; name: string; dueDate: string; dueAmount: string; paidAmount: string; remaining: string; paymentStatus: string }
 interface Alert { contractId: string; contractCode: string; kind: string; message: string }
@@ -110,7 +111,7 @@ export function ContractsView() {
   const totals = form && draftTotals(form.lines.filter(used).map(l => ({ quantity: parseMoney(l.qty), price: parseMoney(l.price), discount: l.discount.trim() ? parseMoney(l.discount) : '0', tax: l.tax.trim() ? parseMoney(l.tax) : '0', unit: items.find(i => i.id === l.itemId)?.unit })), currencyScale(currencies, form.currency))
   const h = view?.header
   const chipTests: Record<string, (r: Row) => boolean> = {
-    expiring: r => r.status === 'Active' && !r.expired && r.daysToExpire <= 60, expired: r => r.expired, nearLimit: r => r.status === 'Active' && Number(r.percentDone ?? 0) >= 90, pending: r => r.status === 'PendingApproval' }
+    expiring: r => r.status === 'Active' && !r.expired && r.daysToExpire <= 60, expired: r => r.expired, nearLimit: r => r.status === 'Active' && Number(r.maxLinePercent ?? r.percentDone ?? 0) >= 90, pending: r => r.status === 'PendingApproval' }
   // Số trên nút lọc nhanh đếm trong các dòng đang thỏa điều kiện khác, nên bấm vào là thấy đúng bấy nhiêu dòng.
   const others = rows.filter(r => overlaps(f, r.effectiveDate, r.expirationDate) && (!f.sel.status || (f.sel.status === 'Expired' ? r.expired : r.status === f.sel.status && !r.expired))
     && matchesQuery(`${r.code} ${r.name} ${r.partnerCode} ${r.partnerName}`, r.totalAmount, f.q)
@@ -179,7 +180,7 @@ export function ContractsView() {
             { key: 'nearLimit', label: 'Dùng ≥ 90% hạn mức', count: others.filter(chipTests.nearLimit).length }, { key: 'pending', label: 'Chờ duyệt', count: others.filter(chipTests.pending).length }]} />
         <div className="scroll"><table className="grid"><thead><tr><th>Mã</th><th>Tên</th><th>Đối tác</th><th>Loại</th><th>Hiệu lực</th><th className="num">Giá trị</th><th className="num">Đã đặt</th><th className="num">% thực hiện</th><th>Trạng thái</th></tr></thead>
           <tbody>{shownRows.map(r => <tr key={r.id}><td><button className="link" onClick={() => open(r.id)}>{r.code}</button></td><td>{r.name}</td><td>{r.partnerCode} – {r.partnerName}</td><td>{CATEGORY_VI[r.category]}</td>
-            <td>{formatDate(r.effectiveDate)} → {formatDate(r.expirationDate)}</td><td className="num">{formatMoney(r.totalAmount)}</td><td className="num">{formatMoney(r.orderedAmount)}</td><td className="num">{formatMoney(r.percentDone)}</td>
+            <td>{formatDate(r.effectiveDate)} → {formatDate(r.expirationDate)}</td><td className="num">{formatMoney(r.totalAmount)}</td><td className="num">{formatMoney(r.orderedAmount)}</td><td className="num">{r.percentDone != null ? formatMoney(r.percentDone) : r.maxLinePercent != null ? <span title="Các dòng khác đơn vị tính nên không cộng chung; số này là dòng dùng nhiều nhất">dòng cao nhất {formatMoney(r.maxLinePercent)}</span> : ''}</td>
             <td>{r.expired ? 'Hết hạn, chưa thanh lý' : STATUS_VI[r.status]}{r.version > 1 ? ` · v${r.version}` : ''}</td></tr>)}
             {shownRows.length === 0 && <tr><td colSpan={9} className="muted">{rows.length === 0 ? 'Chưa có hợp đồng.' : <>Không có hợp đồng khớp bộ lọc. <button type="button" onClick={() => pf({ from: '', to: '' })}>Xem tất cả ngày</button></>}</td></tr>}</tbody></table></div>
       </section>
@@ -195,7 +196,16 @@ export function ContractsView() {
             <button disabled={busy} onClick={async () => { const note = await ask('Lý do từ chối:'); if (note) act(`Đã trả ${h.code} về nháp.`, () => post(`/contracts/${h.id}/decide?version=${h.version}`, { approve: false, note })) }}>Từ chối</button></>}
           {h.status === 'Active' && !h.expired && <button className="primary" disabled={busy} onClick={() => navStore.go?.('orders', kind, { from: { type: 'contract', id: h.id } })}>Lập đơn hàng</button>}
           {h.status === 'Active' && <><button disabled={busy} onClick={async () => { if (await confirmDiscard(amendDirty)) setAmend({ summary: '', value: '', expiry: '', qty: {} }) }}>Lập phụ lục</button>
-            <button disabled={busy} onClick={async () => { const note = await ask('Ghi chú thanh lý (đã thực hiện đủ / hết hiệu lực):'); if (note) act(`Đã thanh lý ${h.code}.`, () => post(`/contracts/${h.id}/complete?version=${h.version}`, { note })) }}>Thanh lý, đóng</button></>}
+            <button disabled={busy} onClick={async () => {
+              // Mục 41: xem bảng tồn đọng trước; còn việc dở thì cần quyền duyệt và lý do, thanh lý không xóa công nợ hay đóng đơn.
+              let check: CloseCheck
+              try { check = await get<CloseCheck>(`/contracts/${h.id}/close-check`) } catch (e) { setError(e as Error); return }
+              const r = await askForm({ title: `Thanh lý hợp đồng ${h.code}`, ok: 'Thanh lý', danger: check.items.length > 0,
+                note: check.items.length === 0 ? 'Không còn đơn mở, hàng chưa giao nhận, chưa lập hóa đơn, công nợ hay mốc chưa thanh toán.'
+                  : `Còn ${check.items.length} việc chưa xong:\n${check.items.slice(0, 12).map(i => `- ${i.message}`).join('\n')}${check.items.length > 12 ? `\n- … và ${check.items.length - 12} việc khác` : ''}\nThanh lý khi còn việc dở cần người có quyền duyệt và ghi lý do. Công nợ còn lại vẫn phải thu, phải trả; đơn mở vẫn mở.`,
+                fields: [{ key: 'note', label: check.items.length === 0 ? 'Ghi chú thanh lý (đã thực hiện đủ / hết hiệu lực)' : 'Lý do thanh lý khi còn việc dở', optional: check.items.length === 0 }] })
+              if (r) act(`Đã thanh lý ${h.code}.`, () => post(`/contracts/${h.id}/complete?version=${h.version}`, { note: r.note }))
+            }}>Thanh lý, đóng</button></>}
           {['Draft', 'PendingApproval', 'Active'].includes(h.status) && <button disabled={busy} onClick={async () => { const reason = await ask('Lý do hủy hợp đồng:'); if (reason) act(`Đã hủy ${h.code}.`, () => post(`/contracts/${h.id}/cancel?version=${h.version}`, { reason })) }}>Hủy</button>}
           <button disabled={busy} onClick={async () => { const n = await ask('Tên tệp (VD: HD-da-ky.pdf):'); const pth = n && await ask('Đường dẫn lưu trữ tệp:'); if (n && pth) act('Đã đính kèm tài liệu.', () => post(`/contracts/${h.id}/documents`, { fileName: n, filePath: pth, fileType: n.split('.').pop() })) }}>Đính kèm tài liệu</button>
         </div>
@@ -211,10 +221,11 @@ export function ContractsView() {
             act('Đã lập phụ lục.', async () => { await post(`/contracts/${h.id}/amend`, { date: today(), summary: amend.summary, valueChange: value, newExpirationDate: amend.expiry || null, lineChanges: changes }); setAmend(null) })
           }}>Lưu phụ lục</button><button onClick={async () => { if (await confirmDiscard(amendDirty)) setAmend(null) }}>Đóng</button></div>}
         <h4>Hàng hóa cam kết và thực hiện (trừ lùi)</h4>
-        <div className="scroll"><table className="grid"><thead><tr><th>Vật tư</th><th className="num">Cam kết</th><th className="num">Đơn giá</th><th className="num">CK %</th><th className="num">Giá sau CK</th><th className="num">Đã đặt</th><th className="num">Còn lại</th><th className="num">%</th><th className="num">Giá trị cam kết</th></tr></thead>
+        {view.lines.length > 0 && <p className="muted">Đã đặt gồm cả đơn nháp, vì đơn nháp đã giữ chỗ trong số lượng cam kết. Tỷ lệ tính theo từng dòng; các dòng khác đơn vị tính thì không cộng chung.</p>}
+        <div className="scroll"><table className="grid"><thead><tr><th>Vật tư</th><th className="num">Cam kết</th><th className="num">Đơn giá</th><th className="num">CK %</th><th className="num">Giá sau CK</th><th className="num">Đã đặt</th><th className="num">Trong đó nháp</th><th className="num">Đã xác nhận</th><th className="num">{kind === 'Sales' ? 'Đã giao' : 'Đã nhận'}</th><th className="num">Đã lập hóa đơn</th><th className="num">Còn lại</th><th className="num">%</th><th className="num">Giá trị cam kết</th></tr></thead>
           <tbody>{view.lines.map(l => <tr key={l.id}><td>{l.itemCode} – {l.itemName}</td><td className="num">{formatMoney(l.committedQty)} {l.unit}</td><td className="num">{formatMoney(l.unitPrice)}</td><td className="num">{formatMoney(l.discountRate)}</td><td className="num">{formatMoney(l.netPrice)}</td>
-            <td className="num">{formatMoney(l.orderedQty)}</td><td className="num">{formatMoney(l.remainingQty)}</td><td className="num">{formatMoney(l.percentDone)}</td><td className="num">{formatMoney(l.committedAmount)}</td></tr>)}
-            {view.lines.length === 0 && <tr><td colSpan={9} className="muted">Hợp đồng khung giá trị: hạn mức {formatMoney(h.totalAmount)}, đã đặt {formatMoney(h.orderedAmount)}.</td></tr>}</tbody></table></div>
+            <td className="num">{formatMoney(l.orderedQty)}</td><td className="num">{formatMoney(l.draftQty ?? '0')}</td><td className="num">{formatMoney(l.confirmedQty ?? '0')}</td><td className="num">{formatMoney(l.deliveredQty ?? '0')}</td><td className="num">{formatMoney(l.invoicedQty ?? '0')}</td><td className="num">{formatMoney(l.remainingQty)}</td><td className="num">{formatMoney(l.percentDone)}</td><td className="num">{formatMoney(l.committedAmount)}</td></tr>)}
+            {view.lines.length === 0 && <tr><td colSpan={13} className="muted">Hợp đồng khung giá trị: hạn mức {formatMoney(h.totalAmount)}, đã đặt {formatMoney(h.orderedAmount)}.</td></tr>}</tbody></table></div>
         <h4>Mốc thanh toán</h4>
         <div className="scroll"><table className="grid"><thead><tr><th>Mốc</th><th>Hạn</th><th className="num">Phải thanh toán</th><th className="num">Đã thanh toán</th><th>Trả gần nhất</th><th>Tình trạng</th><th /></tr></thead>
           <tbody>{view.milestones.map(m => <Fragment key={m.id}><tr><td>{m.name}</td><td>{formatDate(m.dueDate)}</td><td className="num">{formatMoney(m.dueAmount)}</td><td className="num">{formatMoney(m.paidAmount)}</td><td>{m.lastPaidDate ? formatDate(m.lastPaidDate) : ''}</td><td>{PAY_VI[m.paymentStatus]}</td>
