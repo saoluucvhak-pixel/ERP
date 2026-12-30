@@ -80,6 +80,34 @@ public partial class LoanTests
     }
 
     [Fact]
+    public async Task Capitalization_RespectsProjectStartedOn_AndProtectsProjectDeletionAndLineClassification()
+    {
+        using var h = await HostAsync();
+        using var s = h.NewScope();
+        h.Acc["241"] = (await s.Setup.CreateAccountAsync(h.Admin, "241", "Xây dựng cơ bản dở dang (thử)", null, false)).Id;
+        h.Acc["2412"] = (await s.Setup.CreateAccountAsync(h.Admin, "2412", "Xây dựng cơ bản (thử)", "241")).Id;
+        var project = await s.Construction.SaveProjectAsync(h.Preparer, null, new ConstructionProjectInput("NX", "Nhà xưởng", StartedOn: new(2026, 1, 22), CompletedOn: new(2026, 2, 10)));
+        var loan = await s.Loans.CreateAsync(h.Preparer, Vnd(h));
+        await s.Loans.ActivateAsync(h.Approver, loan.Id);
+        await s.Loans.LinkAsync(h.Preparer, loan.Id, [await MoveAsync(h, s, new(2026, 1, 1), 2_000_000_000, drawdown: true)]);
+        await s.Loans.SetTermsAsync(h.Preparer, loan.Id, false, new(project, h.Acc["2412"], 100));
+
+        // Chưa trích lãi kỳ nào vẫn không xóa được công trình đang gắn với khế ước vay vốn hóa.
+        var pRow = await s.Db.ConstructionProjects.AsNoTracking().SingleAsync(x => x.Id == project);
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Construction.DeleteProjectAsync(h.Preparer, project, pRow.RowVersion)));
+
+        // Tháng 1 chỉ vốn hóa từ ngày khởi công 22/01 đến 31/01 (10 ngày): 2 tỷ × 10% × 10/365 = 5.479.452.
+        var jan = await s.Loans.AccrueAsync(h.Preparer, await PeriodAsync(h, s, 1));
+        Assert.Equal(5_479_452m, await BalanceAsync(s, h.Acc["2412"]));
+
+        // Không cho phép phân loại tay đè hoặc xóa phân loại của dòng 2412 do trích lãi vay vốn hóa tự ghi.
+        var capLineId = await (from l in s.Db.JournalLines join e in s.Db.JournalEntries on l.JournalEntryId equals e.Id
+                               where e.VoucherId == jan.VoucherId && l.AccountId == h.Acc["2412"] select l.Id).SingleAsync();
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => s.Construction.ClassifyAsync(h.Preparer, capLineId, [])));
+        await LedgerInvariants.AssertAsync(s.Db);
+    }
+
+    [Fact]
     public async Task Capitalization_StopsAfterTheProjectIsCompleted()
     {
         using var h = await HostAsync();

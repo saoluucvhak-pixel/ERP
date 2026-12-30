@@ -136,4 +136,34 @@ public partial class ProductionCostTests
         Assert.Equal(66_000_000m, (await svc.CostSheetAsync(h.Auditor, order.Id)).MaterialCost);
         await LedgerInvariants.AssertAsync(s.Db);
     }
+
+    /// <summary>
+    /// Cước 15 triệu phân bổ khi lệnh còn chạy (11 triệu vào dở dang, 4 triệu vào tồn), sau đó lệnh hoàn thành (154 về 0, giá thành chốt 77 triệu),
+    /// rồi kế toán mới đảo bảng phân bổ cước: phần 11 triệu đã kết chuyển theo lệnh không làm 154 bị âm mà chuyển sang giảm giá vốn, thẻ lệnh đã chốt giữ nguyên 77 triệu.
+    /// </summary>
+    [Fact]
+    public async Task ReversedLandedCost_AfterOrderCompleted_KeepsWipAtZero_AndShiftsToCogs()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var fx = await SetupAsync(s, h);
+        var svc = new ProductionOrderService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock);
+        await svc.SaveBomAsync(h.Preparer, fx.Chip, [new(fx.Log, 1, 10)], null);
+        var (receipt, freight) = await SupplierReceiptAndFreightAsync(s, h, fx, 15_000_000, D(3, 4));
+        var order = await svc.CreateAsync(h.Preparer, new ProductionOrderInput(fx.Chip, fx.Object, fx.Wh, 100, D(3, 2)));
+        await svc.ReleaseAsync(h.Approver, order.Id);
+        var issue = await svc.CreateIssueAsync(h.Preparer, order.Id, null, D(3, 3));
+        await s.Stock.PostDocumentAsync(h.Approver, issue.Id);
+
+        var landed = await LandAsync(s, h, D(3, 5), receipt, freight, 15_000_000);
+        var done = await svc.CompleteAsync(h.Approver, order.Id, 100, D(3, 10));
+        await s.Stock.PostDocumentAsync(h.Preparer, done.ReceiptDocumentId!.Value);
+        Assert.Equal(0m, await BalanceAsync(s, h.Acc["WIP"]));
+
+        await new LandedCostService(s.Db, s.Engine, s.Stock, s.Audit, h.Clock).ReverseAsync(h.Approver, landed.Id, D(3, 12), "Đảo cước sau khi hoàn thành lệnh", landed.RowVersion);
+        Assert.Equal(0m, await BalanceAsync(s, h.Acc["WIP"]));
+        Assert.Equal(-11_000_000m, await BalanceAsync(s, h.Acc["COGS"]));
+        Assert.Equal(77_000_000m, (await svc.CostSheetAsync(h.Auditor, order.Id)).MaterialCost);
+        await LedgerInvariants.AssertAsync(s.Db);
+    }
 }

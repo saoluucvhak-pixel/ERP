@@ -120,7 +120,7 @@ public sealed partial class StockService
     {
         var c = code.Trim().ToUpperInvariant();
         return db.StockLots.Local.FirstOrDefault(l => l.ItemId == itemId && l.Code.ToUpperInvariant() == c)
-               ?? (await db.StockLots.Where(l => l.CompanyId == companyId && l.ItemId == itemId).ToListAsync()).FirstOrDefault(l => l.Code.ToUpperInvariant() == c);
+               ?? await db.StockLots.FirstOrDefaultAsync(l => l.CompanyId == companyId && l.ItemId == itemId && l.Code.ToUpper() == c);
     }
 
     /// <summary>
