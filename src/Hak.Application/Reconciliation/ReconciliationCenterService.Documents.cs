@@ -226,11 +226,17 @@ public sealed partial class ReconciliationCenterService
         var objects = await db.CostObjects.AsNoTracking().Where(o => o.CompanyId == s.Company).ToListAsync();
         if (objects.Count == 0) { sheet.Notes.Add("Công ty chưa khai đối tượng tính giá thành."); return; }
         var orders = await db.ProductionOrders.AsNoTracking().Where(o => o.CompanyId == s.Company && o.Status != ProductionOrderStatus.Draft && o.Status != ProductionOrderStatus.Cancelled).ToListAsync();
-        // Giá trị thực của từng phiếu kho gắn lệnh: xuất là chi phí vào (dương), trả lại và nhập thành phẩm là ra khỏi dở dang (âm).
+        // Giá trị thực của từng phiếu kho gắn lệnh: xuất là chi phí vào (dương), trả lại, phế liệu thu hồi và nhập thành phẩm là ra khỏi dở dang (âm).
         var moves = await (from pi in db.ProductionOrderIssues join d in db.StockDocuments on pi.StockDocumentId equals d.Id join m in db.StockMovements on d.Id equals m.DocumentId join v in db.StockValuations on m.Id equals v.MovementId
                            where pi.CompanyId == s.Company && d.Status == StockDocumentStatus.Posted && d.PostingDate <= s.To && v.VoidedAt == null
-                           group v by new { pi.OrderId, pi.Kind } into g select new { g.Key.OrderId, g.Key.Kind, Value = g.Sum(v => v.Value) }).ToListAsync();
-        decimal Cost(Guid order, bool materialOnly) => -moves.Where(m => m.OrderId == order && (!materialOnly || m.Kind != ProductionDocumentKind.Output)).Sum(m => m.Value);
+                           select new { pi.OrderId, pi.Kind, MovementId = m.Id, m.CounterAccountId, v.Value }).ToListAsync();
+        // Chi phí ghi sau khi xuất (cước phân bổ, chênh giá hóa đơn) vào đúng dở dang của dòng xuất: thuộc chi phí vật tư của lệnh như thẻ giá thành (Đợt 1, PR 221).
+        var later = await Production.ProductionOrderService.IssueAdjustmentsAsync(db,
+            moves.Where(m => m.Kind == ProductionDocumentKind.MaterialIssue).Select(m => (Id: m.MovementId, m.CounterAccountId)).ToList(), s.To);
+        // Chi phí vật tư chỉ gồm phiếu xuất, phiếu trả vật tư; phế liệu thu hồi tính riêng (Đợt 2), không trừ vào chi phí vật tư của lệnh.
+        var materialKinds = new[] { ProductionDocumentKind.MaterialIssue, ProductionDocumentKind.MaterialReturn };
+        decimal Cost(Guid order, bool materialOnly) => -moves.Where(m => m.OrderId == order && (!materialOnly || materialKinds.Contains(m.Kind))).Sum(m => m.Value)
+                                                       + moves.Where(m => m.OrderId == order && m.Kind == ProductionDocumentKind.MaterialIssue).Sum(m => later.GetValueOrDefault(m.MovementId));
         var receiptIds = orders.Where(o => o.ReceiptDocumentId != null).Select(o => o.ReceiptDocumentId!.Value).ToList();
         var receipts = await db.StockDocuments.AsNoTracking().Where(d => receiptIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => new { d.Number, d.Status, d.PostingDate });
         var explained = objects.Select(o => o.WipAccountId).Distinct().ToDictionary(a => a, _ => 0m);
