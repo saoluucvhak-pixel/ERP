@@ -242,7 +242,7 @@ function NewLoan({ accounts, partners, onDone }: { accounts: ReturnType<typeof u
         <label>Lãi suất %/năm <QtyInput inputMode="decimal" value={f.annualRatePercent} onChange={e => set('annualRatePercent', e.target.value)} /></label>
         <label>Cơ sở tính ngày <select value={f.dayCount} onChange={e => set('dayCount', e.target.value)}><option value="Actual365">Thực tế / 365</option><option value="Actual360">Thực tế / 360</option></select></label>
         <label>Tính lãi từ ngày (khế ước chuyển từ hệ thống cũ) <input type="date" value={f.interestFrom} onChange={e => set('interestFrom', e.target.value)} /></label>
-        <label><input type="checkbox" checked={related} onChange={e => setRelated(e.target.checked)} /> Vay bên có quan hệ liên kết (xét trần chi phí lãi vay khi quyết toán thuế TNDN)</label>
+        <label><input type="checkbox" checked={related} onChange={e => setRelated(e.target.checked)} /> Vay bên có quan hệ liên kết (để tham khảo; trần lãi vay áp theo lời khai năm có giao dịch liên kết ở Thuế TNDN)</label>
       </div>
       <div style={{ display: 'flex', gap: 8 }}>
         <button className="primary" disabled={busy || !f.code || !f.lenderId || !f.principalAccountId || !f.maturityDate} onClick={submit}>Lưu nháp</button>
@@ -257,7 +257,7 @@ const METHOD_VI = { EqualPrincipal: 'Gốc đều, lãi theo dư nợ', Annuity:
 interface Terms { id: string; code: string; rowVersion: number; isRelatedParty: boolean; constructionProjectId: string | null; capitalizationAccountId: string | null; capitalizationPercent: string | null; capitalizeFrom: string | null; capitalizeTo: string | null; capitalized: string }
 interface Project { id: string; code: string; name: string; completedOn: string | null }
 
-/** Vay bên liên kết (xét trần lãi vay khi quyết toán TNDN) và vốn hóa lãi vay vào công trình xây dựng cơ bản dở dang. Đổi điều khoản chỉ áp dụng cho các lần trích lãi sau. */
+/** Vay bên liên kết (thông tin; trần lãi vay áp theo lời khai năm có giao dịch liên kết) và vốn hóa lãi vay vào công trình xây dựng cơ bản dở dang. Đổi điều khoản chỉ áp dụng cho các lần trích lãi sau. */
 function TermsPanel({ loan, accounts, onClose }: { loan: LoanRow; accounts: ReturnType<typeof useCatalog>['accounts']; onClose: (msg?: string) => void }) {
   const [t, setT] = useState<Terms | null>(null)
   const [projects, setProjects] = useState<Project[]>([])
@@ -283,7 +283,7 @@ function TermsPanel({ loan, accounts, onClose }: { loan: LoanRow; accounts: Retu
       <div className="toolbar"><h3>Vay liên kết, vốn hóa lãi vay: {loan.code}</h3><button onClick={() => onClose()}>Đóng</button></div>
       <ErrorBox error={error} />
       {t && <>
-        <label><input type="checkbox" checked={f.related} onChange={e => setF({ ...f, related: e.target.checked })} /> Vay bên có quan hệ liên kết (lãi vay xét trần trên EBITDA khi quyết toán thuế TNDN)</label>
+        <label><input type="checkbox" checked={f.related} onChange={e => setF({ ...f, related: e.target.checked })} /> Vay bên có quan hệ liên kết (để tham khảo; trần lãi vay áp cho toàn bộ lãi vay của năm đã khai có giao dịch liên kết)</label>
         <label><input type="checkbox" checked={f.capitalize} onChange={e => setF({ ...f, capitalize: e.target.checked })} /> Vốn hóa lãi vay vào công trình xây dựng cơ bản dở dang</label>
         {f.capitalize && <div className="form-grid">
           <label>Công trình<select value={f.projectId} onChange={e => setF({ ...f, projectId: e.target.value })}><option value="">— chọn công trình —</option>

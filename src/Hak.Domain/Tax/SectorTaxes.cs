@@ -186,6 +186,25 @@ public sealed class InterestCapRule
     public string? VoidReason { get; set; }
 }
 
+/// <summary>
+/// Người dùng khai năm tính thuế của công ty có giao dịch liên kết hay không (kể cả mua bán, vay mượn trong nhóm công ty). Có thì trần chi phí lãi vay áp cho toàn bộ
+/// chi phí lãi vay thuần của năm, kể cả vay ngân hàng. Mỗi năm một dòng còn hiệu lực; chỉ thêm, hủy một lần kèm lý do rồi khai lại.
+/// </summary>
+public sealed class CitRelatedPartyYear
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public int Year { get; set; }
+    public bool HasRelatedParty { get; set; }
+    /// <summary>Căn cứ của lời khai: các bên liên kết, loại giao dịch, phụ lục giao dịch liên kết đã lập.</summary>
+    public string Basis { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public Guid CreatedBy { get; set; }
+    public DateTime? VoidedAt { get; set; }
+    public Guid? VoidedBy { get; set; }
+    public string? VoidReason { get; set; }
+}
+
 public enum TaxLineMarkKind
 {
     /// <summary>Thuế GTGT đầu vào dùng chung cho hoạt động chịu thuế và không chịu thuế: khấu trừ theo tỷ lệ doanh thu.</summary>

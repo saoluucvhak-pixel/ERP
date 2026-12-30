@@ -343,6 +343,9 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
             var dues = await InterestDueDatesAsync(loans, period.EndDate);
             var projectIds = loans.Where(l => l.ConstructionProjectId is not null).Select(l => l.ConstructionProjectId!.Value).Distinct().ToList();
             var projects = await db.ConstructionProjects.AsNoTracking().Where(p => projectIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+            // Công trình đã bàn giao hết thành tài sản thì không vốn hóa thêm sau ngày bàn giao: phần đó không còn tài sản dở dang để nhận, sẽ nằm treo trên 241.
+            var handedOver = new Dictionary<Guid, DateOnly?>();
+            foreach (var built in projectIds) handedOver[built] = await Books.ConstructionHandoverService.HandedOverOnAsync(db, clock, ctx.CompanyId, built);
             var capitalized = new List<(LoanContract Loan, string Label, decimal Amount)>();
             foreach (var loan in loans)
             {
@@ -356,16 +359,21 @@ public sealed class LoanService(HakDbContext db, AccountingEngine engine, AuditS
                 decimal? foreign = null;
                 var label = $"Lãi vay {loan.Code} {from:dd/MM}–{period.EndDate:dd/MM/yyyy}";
                 var loanDp = loan.Currency is null ? funcDp : decimals[loan.Currency];
-                // Phần lãi của những ngày đủ điều kiện vốn hóa (trong khoảng đã khai, không sau ngày công trình hoàn thành) nhân tỷ lệ vốn hóa, tính bằng loại tiền của khế ước.
+                // Phần lãi của những ngày đủ điều kiện vốn hóa (trong khoảng đã khai, không sau ngày công trình hoàn thành hoặc đã bàn giao hết) nhân tỷ lệ vốn hóa, tính bằng loại tiền của khế ước.
                 var capitalizedLoan = 0m;
                 ConstructionProject? project = null;
                 if (loan is { ConstructionProjectId: { } pid, CapitalizationAccountId: not null, CapitalizationPercent: { } pct } && projects.TryGetValue(pid, out project))
                 {
                     var start = loan.CapitalizeFrom is { } cf && cf > from ? cf : from;
                     if (project.StartedOn is { } ps && ps > start) start = ps;
-                    var end = new[] { period.EndDate, loan.CapitalizeTo ?? period.EndDate, project.CompletedOn ?? period.EndDate }.Min();
+                    var handed = handedOver.GetValueOrDefault(pid);
+                    var end = new[] { period.EndDate, loan.CapitalizeTo ?? period.EndDate, project.CompletedOn ?? period.EndDate, handed ?? period.EndDate }.Min();
                     if (start <= end)
                     {
+                        // Còn ngày đủ điều kiện trước ngày bàn giao nhưng công trình đã thành tài sản: ghi vào 241 sẽ treo, ghi chi phí thì thiếu nguyên giá. Người dùng chọn cách xử lý.
+                        if (handed is { } handedOn)
+                            throw new DomainException(ErrorCodes.InvalidStateTransition, $"Công trình {project.Code} đã bàn giao hết thành tài sản ngày {handedOn:dd/MM/yyyy}; lãi vay khế ước {loan.Code} từ {start:dd/MM/yyyy} đến {end:dd/MM/yyyy} không còn chi phí dở dang để vốn hóa vào. "
+                                + $"Hủy bàn giao, trích lãi rồi lập lại biên bản; hoặc khai lại điều khoản vốn hóa của khế ước đến trước ngày {start:dd/MM/yyyy} để phần lãi này vào chi phí.");
                         var eligible = start == from && end == period.EndDate ? interest
                             : InterestCalculator.Accrue(own, loan.Rates.Select(r => (r.EffectiveFrom, r.AnnualRatePercent)).ToList(), start, end, loan.DayCount, loanDp);
                         capitalizedLoan = Math.Min(interest, MoneyMath.Round(eligible * pct / 100m, loanDp));

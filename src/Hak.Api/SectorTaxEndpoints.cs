@@ -51,6 +51,9 @@ public static class SectorTaxEndpoints
         c.MapGet("/interest-cap/rules", async (HttpContext http, CitService s) => Results.Ok(await s.InterestCapRulesAsync(await http.SessionAsync())));
         c.MapPost("/interest-cap/rules", async (HttpContext http, InterestCapRuleInput q, CitService s) => Results.Ok(new { id = await s.AddInterestCapRuleAsync(await http.SessionAsync(), q) }));
         c.MapPost("/interest-cap/rules/{id:guid}/void", async (HttpContext http, Guid id, ReasonRequest q, CitService s) => { await s.VoidInterestCapRuleAsync(await http.SessionAsync(), id, q.Reason); return Results.NoContent(); });
+        c.MapGet("/interest-cap/related-party", async (HttpContext http, CitService s) => Results.Ok(await s.RelatedPartyYearsAsync(await http.SessionAsync())));
+        c.MapPost("/interest-cap/related-party", async (HttpContext http, RelatedPartyYearInput q, CitService s) => Results.Ok(new { id = await s.AddRelatedPartyYearAsync(await http.SessionAsync(), q) }));
+        c.MapPost("/interest-cap/related-party/{id:guid}/void", async (HttpContext http, Guid id, ReasonRequest q, CitService s) => { await s.VoidRelatedPartyYearAsync(await http.SessionAsync(), id, q.Reason); return Results.NoContent(); });
     }
 
     private static (DateOnly From, DateOnly To) Range(TaxDeclareRequest q) => q is { From: { } from, To: { } to } ? (from, to)
