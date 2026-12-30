@@ -240,7 +240,7 @@ public sealed partial class DiscountAgreementService
         if (voucher.PostingDate != snapshot.VoucherPostingDate || voucher.Lines.Any(l => l.ForeignCurrency is not null)
             || expected.Count != actual.Count || expected.Any(kv => !actual.TryGetValue(kv.Key, out var amount) || amount != kv.Value))
             errors.Add(new(ErrorCodes.ValidationFailed, "Chứng từ CKTM bị đổi tài khoản/số tiền/ngày so với quyết toán đã lưu."));
-        await CheckRevaluationsAsync(stock, voucher, snapshot, errors);
+        await CheckRevaluationsAsync(database, stock, voucher, run, snapshot, errors);
         // Bổ sung / thu hồi chiều mua: hàng có thể đã vào sản xuất sau khi lập nháp, nên kiểm lại như khi ghi sổ bằng hóa đơn.
         if (run.ParentRunId is not null && snapshot.Policy.Kind == InvoiceKind.Purchase && await PurchaseDestinationProblemAsync(database, stock, run.CompanyId, snapshot.Sources.Select(x => x.InvoiceId).Distinct().ToList()) is { } used)
             errors.Add(new(ErrorCodes.InvalidStateTransition, used));

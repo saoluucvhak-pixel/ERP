@@ -1167,7 +1167,7 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     internal async Task<decimal> IssuedAfterAsync(Guid companyId, Guid receiptMovementId, DateOnly date)
         => MoneyMath.Round((await IssuedFromAsync(companyId, receiptMovementId, date)).Where(x => x.Movement.MovementDate > date).Sum(x => x.Quantity), MoneyMath.StorageScale);
 
-    /// <summary>Nơi nhận phần hàng của phiếu nhập này đã xuất hẳn. Chỉ để người ghi sổ thấy: phần chênh lệch giá của hàng đã xuất vẫn vào giá vốn (chị chốt 15/10/2026), kể cả khi hàng vào sản xuất hay sửa chữa.</summary>
+    /// <summary>Nơi nhận phần hàng của phiếu nhập này đã xuất hẳn, theo số lượng, để người ghi sổ thấy. Số tiền ghi vào từng nơi: <see cref="IssuedSharesAsync"/> (anh duyệt 30/12/2026).</summary>
     internal async Task<IReadOnlyList<IssueDestination>> IssueDestinationsAsync(Guid companyId, Guid receiptMovementId, DateOnly date)
     {
         var issued = await IssuedFromAsync(companyId, receiptMovementId, date);

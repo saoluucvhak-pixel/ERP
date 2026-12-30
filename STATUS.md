@@ -22,6 +22,12 @@ Chi tiết: `docs/audit/2026-12-30-review-n2-n3.md`.
 
 Chi tiết: `docs/audit/2026-12-30-contract-close-41.md`.
 
+## Chi phí mua sau khi vật tư đã xuất ghi theo nơi nhận hàng — 30/12/2026
+
+`AWAITING_REAL_DATA_VALIDATION` — anh duyệt phương án B ngày 30/12/2026, thay quyết định 15/10/2026 cho phần đã xuất vào sản xuất, sửa chữa. Chênh giá hóa đơn mua, hóa đơn điều chỉnh, chiết khấu thương mại mua của phần đã xuất: lệnh còn chạy vào dở dang của lệnh, sửa chữa vào chi phí phiếu, hàng đã bán vào giá vốn; lệnh đã chốt thì giá vốn và chặn đảo chứng từ nguồn. Không migration, chỉ chứng từ mới.
+
+Chi tiết: `docs/audit/2026-12-30-issued-cost-destination.md`.
+
 ## Tỷ lệ thực hiện hợp đồng theo từng dòng (mục 40 khảo sát) — 30/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — anh giao ngày 30/12/2026. Hợp đồng khung số lượng có dòng khác đơn vị không cộng chung tỷ lệ; mỗi dòng hiện phần nháp, đã xác nhận, đã nhận / giao, đã lập hóa đơn; cảnh báo hạn mức theo dòng dùng nhiều nhất. Không migration, không đổi hạch toán, không đổi cách kiểm hạn mức.
