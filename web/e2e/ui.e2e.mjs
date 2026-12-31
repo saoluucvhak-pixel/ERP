@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { answerConfirms, WEB, addUser, browser, call, creds, ctx, open, opened, selected, visible, pick, openTab, labelled, goScreen } from './lib.mjs'
+import { answerConfirms, isoToday, WEB, addUser, browser, call, creds, ctx, open, opened, selected, visible, pick, openTab, labelled, goScreen } from './lib.mjs'
 
 test('Retry ownership: server commits, response is lost, new login and reload do not replay the old write', async () => {
   const page = await open('ktt')
@@ -79,7 +79,7 @@ test('Safe retry button confirms the original server result without creating a s
 })
 
 test('CKTM: Tiến độ liên kết hóa đơn vào chứng từ đã ghi và không báo hồ sơ thuế hoàn tất', async () => {
-  const date = new Date().toISOString().slice(0, 10)
+  const date = isoToday()
   const chief = await ctx.login('ktt')
   const original = await call('POST', '/invoices', { kind: 'Sales', partnerId: ctx.P('KH01'), invoiceSeries: 'E2E', invoiceNo: 'LIFECYCLE27', invoiceDate: date, postingDate: date,
     description: 'E2E rebate lifecycle source', lines: [{ unitPrice: '1000000', quantity: '1', accountId: ctx.A('SALESREV'), vatRate: '10' }] }, ctx.preparerToken, ctx.company)
@@ -118,7 +118,7 @@ test('CKTM: Tiến độ liên kết hóa đơn vào chứng từ đã ghi và k
 })
 
 test('CKTM supplementary UI creates only the difference and keeps the original run visible', async () => {
-  const date = new Date().toISOString().slice(0, 10)
+  const date = isoToday()
   const chief = await ctx.login('ktt')
   const partner = await call('POST', '/partners', { code: 'AMEND28UI', name: 'Supplement UI fixture' }, chief, ctx.company)
   const sale = async (no, amount) => {
@@ -473,7 +473,7 @@ test('Hóa đơn điện tử: màn hình báo nhà cung cấp giả lập; form
 })
 
 test('Foreign replacement UI previews transferred foreign and book amounts before issue', async () => {
-  const date = new Date().toISOString().slice(0, 10)
+  const date = isoToday()
   const chief = await ctx.login('ktt')
   const original = await call('POST', '/invoices', { kind: 'Sales', partnerId: ctx.P('KH01'), invoiceSeries: '', invoiceNo: '', awaitIssue: true, currency: 'USD', exchangeRate: '25000', invoiceDate: date, postingDate: date, description: 'FX replacement UI source', lines: [{ unitPrice: '1000', quantity: '1', accountId: ctx.A('SALESREV'), vatRate: '10' }] }, ctx.preparerToken, ctx.company)
   const issued = await call('POST', `/einvoice/invoices/${original.id}/issue?rowVersion=${original.rowVersion}`, {}, chief, ctx.company)

@@ -8,6 +8,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+// Máy chủ tính "hôm nay" theo giờ Việt Nam (BusinessClock). Dữ liệu thử, test và trình duyệt chạy cùng múi giờ đó,
+// nếu không từ 0 giờ đến 7 giờ sáng giờ Việt Nam (máy CI chạy giờ UTC) năm tài chính dựng theo năm UTC lệch với ngày của máy chủ.
+process.env.TZ ??= 'Asia/Ho_Chi_Minh'
+
 const here = path.dirname(fileURLToPath(import.meta.url))
 const web = path.resolve(here, '..')
 const apiPort = process.env.E2E_API_PORT ?? '15080'
