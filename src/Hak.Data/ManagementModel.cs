@@ -17,7 +17,7 @@ public static class ManagementModel
     [
         typeof(CostCenter), typeof(CostCenterParentChange), typeof(Budget), typeof(BudgetLine), typeof(DeferredSchedule), typeof(DeferredScheduleRun), typeof(DeferredScheduleEntry),
         typeof(ResourceSource), typeof(ResourceTaxRate), typeof(ResourceTaxEntry), typeof(WithholdingTaxTerm), typeof(WithholdingTaxEntry),
-        typeof(CashPaymentThreshold), typeof(TaxLineMark), typeof(VatApportionment), typeof(InterestCapRule),
+        typeof(CashPaymentThreshold), typeof(TaxLineMark), typeof(VatApportionment), typeof(InterestCapRule), typeof(CitRelatedPartyYear),
     ];
 
     public static void Configure(ModelBuilder b)
@@ -126,6 +126,11 @@ public static class ManagementModel
             e.Property(x => x.LegalBasis).HasMaxLength(500); e.Property(x => x.VoidReason).HasMaxLength(500);
             e.ToTable(t => t.HasCheckConstraint("ck_interest_cap_rules_values", "cap_percent > 0 AND carry_forward_years >= 0 AND carry_forward_years <= 20"));
         });
+        b.Entity<CitRelatedPartyYear>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.Year }).IsUnique().HasFilter("voided_at IS NULL");
+            e.Property(x => x.Basis).HasMaxLength(500); e.Property(x => x.VoidReason).HasMaxLength(500);
+        });
         b.Entity<TaxLineMark>(e =>
         {
             e.HasIndex(x => new { x.JournalLineId, x.Kind }).IsUnique().HasFilter("voided_at IS NULL"); e.HasIndex(x => new { x.CompanyId, x.Kind });
@@ -161,7 +166,7 @@ public static class ManagementModel
         {
             case WithholdingTaxEntry or VatApportionment when !added:
                 return "Kết quả tính thuế đã gắn với chứng từ không được sửa hoặc xóa; tính sai thì hủy hoặc đảo chứng từ rồi tính lại.";
-            case ResourceTaxRate or ResourceTaxEntry or WithholdingTaxTerm or CashPaymentThreshold or InterestCapRule or TaxLineMark or DeferredScheduleEntry when !added
+            case ResourceTaxRate or ResourceTaxEntry or WithholdingTaxTerm or CashPaymentThreshold or InterestCapRule or CitRelatedPartyYear or TaxLineMark or DeferredScheduleEntry when !added
                 && (entry.State == EntityState.Deleted || entry.OriginalValues["VoidedAt"] is not null || Changed("VoidedAt", "VoidedBy", "VoidReason")):
                 return "Dòng đã ghi chỉ được hủy một lần kèm lý do, không sửa, không xóa; ghi sai thì hủy rồi ghi lại.";
             case DeferredScheduleRun when !added && (entry.State == EntityState.Deleted || (DeferredRunStatus)entry.OriginalValues["Status"]! == DeferredRunStatus.Reversed

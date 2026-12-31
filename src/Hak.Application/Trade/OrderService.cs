@@ -173,7 +173,10 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
         lines = o.Lines.OrderBy(l => l.LineNo).Select(l => new { l.LineNo, l.ItemId, l.Quantity, l.UnitPrice, l.Basis, l.VatRate, l.DiscountPercent, l.PurchaseRequestLineId }).ToList(),
     };
 
-    /// <summary>Lượng của từng dòng đơn đã nằm trên chứng từ còn hiệu lực (kể cả nháp). Hai bước nối tiếp (lệnh bán → phiếu xuất) cùng một lượng nên lấy số lớn nhất, không cộng.</summary>
+    /// <summary>
+    /// Lượng của từng dòng đơn đã nằm trên chứng từ còn hiệu lực (kể cả nháp; biên bản nghiệm thu đã từ chối hoặc đã hủy thì không tính). Hai bước nối tiếp (lệnh bán → phiếu xuất)
+    /// cùng một lượng nên lấy số lớn nhất, không cộng.
+    /// </summary>
     private async Task<Dictionary<int, (decimal Quantity, bool Invoiced)>> UsedLinesAsync(Guid orderId)
     {
         var stock = await (from l in db.StockDocumentLines join d in db.StockDocuments on l.DocumentId equals d.Id
@@ -182,7 +185,7 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
         var dispatched = await (from l in db.SalesDispatchLines join d in db.SalesDispatchOrders on l.DispatchOrderId equals d.Id
                                 where d.OrderId == orderId && d.Status != Hak.Domain.Cycles.DispatchOrderStatus.Cancelled select new { Line = l.OrderLineNo, l.Quantity }).ToListAsync();
         var accepted = await (from l in db.ServiceAcceptanceLines join a in db.ServiceAcceptances on l.AcceptanceId equals a.Id
-                              where a.OrderId == orderId && a.Status != ApprovalStatus.Rejected select new { Line = l.OrderLineNo, l.Quantity }).ToListAsync();
+                              where a.OrderId == orderId && a.Status != ApprovalStatus.Rejected && a.Status != ApprovalStatus.Cancelled select new { Line = l.OrderLineNo, l.Quantity }).ToListAsync();
         var invoiced = await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
                               where l.OrderId == orderId && l.OrderLineNo != null && i.Purpose == InvoicePurpose.Normal && (i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Posted)
                               select new { Line = l.OrderLineNo!.Value, Quantity = l.StockQuantity ?? l.BasisQuantity }).ToListAsync();
@@ -275,15 +278,19 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
             await Hak.Application.Inventory.ReservationService.ReleaseOrderAsync(db, ctx.CompanyId, o.Id, ctx.UserId, clock.UtcNow, "Đóng đơn: " + reason);
         });
 
-    /// <summary>Cancelling is refused once goods moved or an invoice exists; close the order instead.</summary>
+    /// <summary>
+    /// Hủy đơn bị từ chối khi đơn đã phát sinh: phiếu kho, hóa đơn, lệnh bán hàng chưa hủy hoặc biên bản nghiệm thu dịch vụ chưa bị từ chối, cùng tiêu chí "đã phát sinh"
+    /// với khóa sửa đơn (<see cref="UsedLinesAsync"/>, PR 215). Khi đó đóng đơn thay vì hủy, để phần đã thực hiện còn gắn với đơn và hợp đồng (L3, rà 30/12/2026).
+    /// </summary>
     public Task<TradeOrder> CancelAsync(SessionContext ctx, Guid id, string reason, long? expectedRowVersion = null)
         => TransitionAsync(ctx, id, Permissions.InvoiceDocument, "cancel", expectedRowVersion, async (o, _) =>
         {
             var used = await (from l in db.StockDocumentLines join d in db.StockDocuments on l.DocumentId equals d.Id
                               where l.OrderId == o.Id && d.Status != StockDocumentStatus.Cancelled select l.Id).AnyAsync()
                        || await (from l in db.CommercialInvoiceLines join i in db.CommercialInvoices on l.InvoiceId equals i.Id
-                                 where l.OrderId == o.Id && i.Status != InvoiceStatus.Cancelled select l.Id).AnyAsync();
-            if (used) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Đơn {o.Number} đã có phiếu kho/hóa đơn; dùng chức năng đóng đơn.");
+                                 where l.OrderId == o.Id && i.Status != InvoiceStatus.Cancelled select l.Id).AnyAsync()
+                       || (await UsedLinesAsync(o.Id)).Count > 0;
+            if (used) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Đơn {o.Number} đã có phiếu kho, lệnh bán hàng, nghiệm thu dịch vụ hoặc hóa đơn; dùng chức năng đóng đơn.");
             o.Cancel(reason);
             await Hak.Application.Inventory.ReservationService.ReleaseOrderAsync(db, ctx.CompanyId, o.Id, ctx.UserId, clock.UtcNow, "Hủy đơn: " + reason);
         });
@@ -300,6 +307,12 @@ public sealed class OrderService(HakDbContext db, AuditService audit, IClock clo
     internal async Task<IReadOnlyDictionary<Guid, OrderFulfilment>> FulfilmentsAsync(SessionContext ctx, IReadOnlyList<TradeOrder> list)
     {
         ctx.Require(Permissions.ReportView);
+        return await FulfilmentsCoreAsync(ctx, list);
+    }
+
+    /// <summary>Như <see cref="FulfilmentsAsync"/> nhưng không đòi quyền xem báo cáo: chỉ cho thao tác nghiệp vụ đã kiểm quyền của chính nó (thanh lý hợp đồng). Vẫn kiểm công ty.</summary>
+    internal async Task<IReadOnlyDictionary<Guid, OrderFulfilment>> FulfilmentsCoreAsync(SessionContext ctx, IReadOnlyList<TradeOrder> list)
+    {
         if (list.Any(o => o.CompanyId != ctx.CompanyId)) throw new DomainException(ErrorCodes.Forbidden, "Dữ liệu không thuộc phạm vi công ty của phiên làm việc.");
         var orderIds = list.Select(o => o.Id).ToList();
         var itemIds = list.SelectMany(o => o.Lines).Select(l => l.ItemId).Distinct().ToList();

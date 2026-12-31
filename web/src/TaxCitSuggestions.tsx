@@ -8,7 +8,7 @@ import { formatDate, formatMoney, parseMoney } from './money'
 import { hasPermission } from './perms'
 import { mayTax } from './taxlib'
 import { MoneyInput } from './MoneyInput'
-import { SUGGESTION_SOURCE, type CashThreshold, type CitSuggestions, type InterestCapRule, type InterestCapSheet, type NoInvoiceRow } from './taxbudget'
+import { SUGGESTION_SOURCE, type CashThreshold, type CitSuggestions, type InterestCapRule, type InterestCapSheet, type NoInvoiceRow, type RelatedPartyYear } from './taxbudget'
 
 /**
  * Gợi ý khoản điều chỉnh tăng lợi nhuận trước thuế (chỉ tiêu B4): hóa đơn mua trả tiền mặt từ ngưỡng, tiền phạt, chi không có hóa đơn.
@@ -51,12 +51,14 @@ export function CitSuggestionsPanel({ year, onAdded }: { year: number; onAdded: 
 }
 
 /**
- * Trần chi phí lãi vay được trừ khi doanh nghiệp vay bên liên kết: tỷ lệ trần trên EBITDA và số năm chuyển phần vượt trần do người dùng khai theo thời kỳ, kèm căn cứ pháp lý.
- * Bảng tính EBITDA chỉ để đối chiếu; khoản vượt trần, khoản chuyển tiếp hiện ở bảng gợi ý phía trên để kế toán tự đưa vào.
+ * Trần chi phí lãi vay được trừ của doanh nghiệp có giao dịch liên kết: người dùng khai từng năm có giao dịch liên kết hay không; có thì trần áp cho toàn bộ chi phí lãi vay thuần (kể cả vay ngân hàng).
+ * Tỷ lệ trần trên EBITDA và số năm chuyển phần vượt trần khai theo thời kỳ, kèm căn cứ pháp lý. EBITDA = lợi nhuận thuần từ hoạt động kinh doanh (mã 30) + lãi vay thuần + khấu hao.
+ * Bảng tính EBITDA chỉ để đối chiếu; khoản vượt trần (B4), khoản chuyển tiếp (B11) hiện ở bảng gợi ý phía trên để kế toán tự đưa vào.
  */
 function InterestCapPanel({ year, may, onChanged }: { year: number; may: boolean; onChanged: () => void }) {
   const [open, setOpen] = useState(false)
   const [rules, setRules] = useState<InterestCapRule[]>([])
+  const [declared, setDeclared] = useState<RelatedPartyYear[]>([])
   const [profit, setProfit] = useState('')          // số đã bấm Tính
   const [typing, setTyping] = useState('')
   const { value, load } = useFresh<InterestCapSheet>(`${year}|${profit}`)
@@ -64,8 +66,9 @@ function InterestCapPanel({ year, may, onChanged }: { year: number; may: boolean
   const { busy, error, run } = useAction()
   const show = useCallback(() => run(async () => {
     setRules(await get<InterestCapRule[]>('/tax/cit-suggestions/interest-cap/rules'))
+    setDeclared(await get<RelatedPartyYear[]>('/tax/cit-suggestions/interest-cap/related-party'))
     const typed = profit.trim() ? parseMoney(profit) : null
-    if (profit.trim() && typed === null) throw new Error('Lợi nhuận trước thuế không hợp lệ.')
+    if (profit.trim() && typed === null) throw new Error('Lợi nhuận thuần từ hoạt động kinh doanh không hợp lệ.')
     await load(() => get<InterestCapSheet>(`/tax/cit-suggestions/interest-cap?year=${year}${typed !== null ? `&profit=${typed}` : ''}`))
   }), [run, load, year, profit])
   useEffect(() => { if (open) show() }, [open, show])
@@ -76,19 +79,30 @@ function InterestCapPanel({ year, may, onChanged }: { year: number; may: boolean
         { key: 'years', label: 'Số năm được chuyển phần vượt trần', check: v => (/^\d+$/.test(v.trim()) ? null : 'Nhập số nguyên từ 0.') }, { key: 'basis', label: 'Căn cứ pháp lý' }] })
     if (a) void send(() => post('/tax/cit-suggestions/interest-cap/rules', { effectiveFrom: a.from, capPercent: parseMoney(a.cap), carryForwardYears: Number(a.years.trim()), legalBasis: a.basis }), 'Đã khai trần lãi vay.')
   }
-  if (!open) return <button onClick={() => setOpen(true)}>Trần chi phí lãi vay (vay bên liên kết)…</button>
+  const declare = async (has: boolean) => {
+    const a = await askForm({ title: has ? `Năm ${year} có giao dịch liên kết` : `Năm ${year} không có giao dịch liên kết`,
+      note: has ? 'Có giao dịch liên kết (mua bán, vay mượn, cung cấp dịch vụ với bên liên kết, kể cả trong nhóm công ty) thì trần áp cho toàn bộ chi phí lãi vay thuần của năm, kể cả vay ngân hàng. Khai sai thì hủy rồi khai lại.'
+        : 'Không áp trần chi phí lãi vay cho năm này. Khai sai thì hủy rồi khai lại.', ok: 'Lưu lời khai',
+      fields: [{ key: 'basis', label: has ? 'Căn cứ (các bên liên kết, loại giao dịch)' : 'Căn cứ (vì sao không có giao dịch liên kết)' }] })
+    if (a) void send(() => post('/tax/cit-suggestions/interest-cap/related-party', { year, hasRelatedParty: has, basis: a.basis }), 'Đã khai giao dịch liên kết.')
+  }
+  if (!open) return <button onClick={() => setOpen(true)}>Trần chi phí lãi vay (doanh nghiệp có giao dịch liên kết)…</button>
   const v = value
+  const mine = declared.find(d => d.year === year)
   return <div className="panel" aria-label="Trần chi phí lãi vay">
     <div className="toolbar"><strong>Trần chi phí lãi vay năm {year}</strong>
-      <label>Lợi nhuận trước thuế (khi báo cáo kết quả kinh doanh chưa tính được) <MoneyInput signed aria-label="Lợi nhuận trước thuế nhập tay" value={typing} onChange={e => setTyping(e.target.value)} /></label>
+      <label>Lợi nhuận thuần từ hoạt động kinh doanh (khi báo cáo kết quả kinh doanh chưa tính được) <MoneyInput signed aria-label="Lợi nhuận thuần từ hoạt động kinh doanh nhập tay" value={typing} onChange={e => setTyping(e.target.value)} /></label>
       <button disabled={busy} onClick={() => { if (typing === profit) show(); else setProfit(typing) }}>Tính</button>{may && <button disabled={busy} onClick={addRule}>Khai trần…</button>}<button onClick={() => setOpen(false)}>Đóng</button></div>
     <ErrorBox error={error} />{info && !error && <div className="msg ok">{info}</div>}
+    <div>Giao dịch liên kết năm {year}: {!mine ? <span className="muted">chưa khai</span> : <span className="year-chip" title={mine.basis}>{mine.hasRelatedParty ? 'có, áp trần cho toàn bộ lãi vay' : 'không, không áp trần'}
+      {may && <button className="link" aria-label={`Hủy lời khai giao dịch liên kết năm ${year}`} disabled={busy} onClick={async () => { const why = await askText('Lý do hủy lời khai giao dịch liên kết'); if (why) void send(() => post(`/tax/cit-suggestions/interest-cap/related-party/${mine.id}/void`, { reason: why }), 'Đã hủy lời khai.') }}>×</button>}</span>}
+      {may && !mine && <><button disabled={busy} onClick={() => declare(true)}>Khai có giao dịch liên kết…</button><button disabled={busy} onClick={() => declare(false)}>Khai không có…</button></>}</div>
     <div>Trần đã khai: {rules.length === 0 ? <span className="muted">chưa khai</span> : rules.map(r => <span key={r.id} className="year-chip" title={r.legalBasis}>{formatMoney(r.capPercent)}%, chuyển {r.carryForwardYears} năm, từ {formatDate(r.effectiveFrom)}
       {may && <button className="link" aria-label={`Hủy trần từ ${formatDate(r.effectiveFrom)}`} disabled={busy} onClick={async () => { const why = await askText('Lý do hủy trần lãi vay'); if (why) void send(() => post(`/tax/cit-suggestions/interest-cap/rules/${r.id}/void`, { reason: why }), 'Đã hủy trần.') }}>×</button>}</span>)}</div>
     {v && <>
       {v.notes.map((n, i) => <div key={i} className="msg">{n}</div>)}
       <table className="grid"><tbody>
-        <tr><td>Lợi nhuận trước thuế</td><td className="num">{v.profitBeforeTax === null ? <span className="muted">chưa có</span> : formatMoney(v.profitBeforeTax)}</td><td className="muted" style={{ whiteSpace: 'normal' }}>{v.profitNote}</td></tr>
+        <tr><td>Lợi nhuận thuần từ hoạt động kinh doanh (mã 30, không gồm thu nhập khác, chi phí khác)</td><td className="num">{v.operatingProfit === null ? <span className="muted">chưa có</span> : formatMoney(v.operatingProfit)}</td><td className="muted" style={{ whiteSpace: 'normal' }}>{v.profitNote}</td></tr>
         <tr><td>Chi phí lãi vay (không gồm phần vốn hóa)</td><td className="num">{formatMoney(v.interestExpense)}</td><td /></tr>
         <tr><td>Trừ lãi tiền gửi, lãi cho vay</td><td className="num">{formatMoney(v.interestIncome)}</td><td /></tr>
         <tr><td>Chi phí lãi vay thuần</td><td className="num">{formatMoney(v.netInterest)}</td><td /></tr>
@@ -96,7 +110,7 @@ function InterestCapPanel({ year, may, onChanged }: { year: number; may: boolean
         <tr><td><b>EBITDA</b></td><td className="num"><b>{v.ebitda === null ? '' : formatMoney(v.ebitda)}</b></td><td /></tr>
         <tr><td>Trần được trừ{v.capPercent ? ` (${formatMoney(v.capPercent)}%)` : ''}</td><td className="num">{v.cap === null ? '' : formatMoney(v.cap)}</td><td className="muted">{v.legalBasis}</td></tr>
         <tr><td>Vượt trần (chỉ tiêu B4)</td><td className="num">{v.excess === null ? '' : formatMoney(v.excess)}</td><td /></tr>
-        <tr><td>Còn dưới trần (để chuyển phần vượt trần năm trước, chỉ tiêu B12)</td><td className="num">{v.room === null ? '' : formatMoney(v.room)}</td><td /></tr>
+        <tr><td>Còn dưới trần (để chuyển phần vượt trần năm trước, chỉ tiêu B11)</td><td className="num">{v.room === null ? '' : formatMoney(v.room)}</td><td /></tr>
       </tbody></table>
       {v.carried.length > 0 && <div className="scroll"><table className="grid"><thead><tr><th>Năm vượt trần</th><th className="num">Số vượt trần</th><th className="num">Đã chuyển</th><th className="num">Còn lại</th><th>Được chuyển đến hết năm</th><th className="num">Gợi ý chuyển năm {year}</th></tr></thead>
         <tbody>{v.carried.map(c => <tr key={c.fromYear}><td>{c.fromYear}</td><td className="num">{formatMoney(c.excess)}</td><td className="num">{formatMoney(c.used)}</td><td className="num">{formatMoney(c.remaining)}</td><td>{c.lastYear}</td><td className="num">{formatMoney(c.suggestedUse)}</td></tr>)}</tbody></table></div>}

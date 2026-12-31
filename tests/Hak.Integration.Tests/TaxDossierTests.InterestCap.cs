@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hak.Integration.Tests;
 
-/// <summary>Đợt 3: trần chi phí lãi vay được trừ khi có vay bên liên kết. Tỷ lệ trần, số năm chuyển do người dùng khai; phần vượt trần gợi ý vào B4, năm sau còn dư địa thì gợi ý chuyển vào B12.</summary>
+/// <summary>Đợt 3: trần chi phí lãi vay được trừ của năm đã khai có giao dịch liên kết. Tỷ lệ trần, số năm chuyển do người dùng khai; phần vượt trần gợi ý vào B4, năm sau còn dư địa thì gợi ý chuyển vào B11.</summary>
 public sealed partial class TaxDossierTests
 {
     [Fact]
@@ -23,7 +23,7 @@ public sealed partial class TaxDossierTests
         await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, D(3, 1), D(3, 1), "Doanh thu", [new(h.Acc["BANK"], Side.Debit, 100_000_000), new(h.Acc["REV"], Side.Credit, 100_000_000)]));
         await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, D(4, 1), D(4, 1), "Chi phí", [new(h.Acc["EXP"], Side.Debit, 40_000_000), new(h.Acc["BANK"], Side.Credit, 40_000_000)]));
         await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, D(6, 30), D(6, 30), "Lãi vay ngoài khế ước", [new(h.Acc["INTX"], Side.Debit, 30_000_000), new(h.Acc["BANK"], Side.Credit, 30_000_000)]));
-        await s.Reports.SaveDraftAsync(h.Preparer, new ReportDefinitionInput("B02-DN", "KQKD thử", "T", null, [new("50", "Lợi nhuận trước thuế", "PS_C(REV) - PS_D(EXP) - PS_D(INTX)")]));
+        await s.Reports.SaveDraftAsync(h.Preparer, new ReportDefinitionInput("B02-DN", "KQKD thử", "T", null, [new("30", "Lợi nhuận thuần từ hoạt động kinh doanh", "PS_C(REV) - PS_D(EXP) - PS_D(INTX)"), new("50", "Lợi nhuận trước thuế", "LINE(30)")]));
 
         // Vay công ty mẹ từ 01/12, trích lãi tháng 12: 2 tỷ × 12% × 31/365 = 20.383.562.
         var loan = await s.Loans.CreateAsync(h.Preparer, new("KU-ME", "Vay công ty mẹ", h.Partner["ME"], h.Acc["LOANX"], h.Acc["INTX"], h.Acc["INTACC"], 2_000_000_000, D(12, 1), new(2027, 11, 30), 12m));
@@ -34,9 +34,10 @@ public sealed partial class TaxDossierTests
         await s.Loans.AccrueAsync(h.Preparer, await s.Db.AccountingPeriods.Where(p => p.CompanyId == h.CompanyId && p.StartDate == D(12, 1)).Select(p => p.Id).SingleAsync());
 
         var sheet = await k.Cit.InterestCapAsync(k.Maker, 2026);
-        Assert.False(sheet.Applies);                                                               // chưa đánh dấu vay bên liên kết
+        Assert.False(sheet.Applies);                                                               // chưa khai năm có giao dịch liên kết
         Assert.DoesNotContain((await k.Cit.SuggestAdjustmentsAsync(k.Maker, 2026)).Items, i => i.Source == "InterestCap");
-        await s.Loans.SetTermsAsync(h.Preparer, loan.Id, true, null);
+        await k.Cit.AddRelatedPartyYearAsync(k.Maker, new(2026, true, "Vay công ty mẹ"));
+        await k.Cit.AddRelatedPartyYearAsync(k.Maker, new(2027, true, "Vay công ty mẹ"));
         sheet = await k.Cit.InterestCapAsync(k.Maker, 2026);
         Assert.True(sheet.Applies);
         Assert.Null(sheet.Cap);                                                                    // chưa khai trần: không tự đặt số
@@ -50,7 +51,7 @@ public sealed partial class TaxDossierTests
 
         // EBITDA = 9.616.438 + 50.383.562 = 60.000.000; trần 30% = 18.000.000; vượt trần 32.383.562.
         sheet = await k.Cit.InterestCapAsync(k.Maker, 2026);
-        Assert.Equal((9_616_438m, 50_383_562m, 60_000_000m, 18_000_000m, 32_383_562m, 0m), (sheet.ProfitBeforeTax, sheet.NetInterest, sheet.Ebitda, sheet.Cap, sheet.Excess, sheet.Room));
+        Assert.Equal((9_616_438m, 50_383_562m, 60_000_000m, 18_000_000m, 32_383_562m, 0m), (sheet.OperatingProfit, sheet.NetInterest, sheet.Ebitda, sheet.Cap, sheet.Excess, sheet.Room));
         var found = (await k.Cit.SuggestAdjustmentsAsync(k.Maker, 2026)).Items.Single(i => i.Source == "InterestCap");
         Assert.Equal(("B4", 32_383_562m, false), (found.Indicator, found.Amount, found.AlreadyAdded));
         await k.Cit.AddAdjustmentAsync(k.Maker, new(2026, found.Indicator, found.Amount, found.Description, found.Basis, found.Evidence, found.VoucherId));
@@ -61,9 +62,10 @@ public sealed partial class TaxDossierTests
         var next = await k.Cit.InterestCapAsync(k.Maker, 2027, 50_000_000);
         var carry = Assert.Single(next.Carried);
         Assert.Equal((2026, 32_383_562m, 32_383_562m, 2031, 15_000_000m), (carry.FromYear, carry.Excess, carry.Remaining, carry.LastYear, carry.SuggestedUse));
-        await k.Cit.AddAdjustmentAsync(k.Maker, new(2027, "B12", 15_000_000, "Chuyển lãi vay vượt trần", "Căn cứ thử", "Theo gợi ý: chuyển lãi vay vượt trần năm 2026 sang năm 2027, chứng từ X"));
+        await k.Cit.AddAdjustmentAsync(k.Maker, new(2027, "B11", 15_000_000, "Chuyển lãi vay vượt trần", "Căn cứ thử", "Theo gợi ý: chuyển lãi vay vượt trần năm 2026 sang năm 2027, chứng từ X"));
         carry = Assert.Single((await k.Cit.InterestCapAsync(k.Maker, 2027, 50_000_000)).Carried);
         Assert.Equal((15_000_000m, 17_383_562m, 0m), (carry.UsedThisYear, carry.Remaining, carry.SuggestedUse));
+        await k.Cit.AddRelatedPartyYearAsync(k.Maker, new(2032, true, "Vay công ty mẹ"));
         carry = Assert.Single((await k.Cit.InterestCapAsync(k.Maker, 2032, 500_000_000)).Carried);
         Assert.Equal(0m, carry.SuggestedUse);                                                       // quá hạn chuyển
     }

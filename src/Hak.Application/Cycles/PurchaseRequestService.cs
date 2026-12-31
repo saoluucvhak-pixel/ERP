@@ -294,6 +294,8 @@ public sealed class PurchaseRequestService(HakDbContext db, AuditService audit, 
         var users = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName);
         var ccIds = requests.Where(r => r.CostCenterId != null).Select(r => r.CostCenterId!.Value).Distinct().ToList();
         var centers = await db.CostCenters.AsNoTracking().Where(c => ccIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name);
+        // Thành tiền dự kiến làm tròn từng dòng theo số lẻ của đồng tiền hạch toán, như phiếu in DNMH (PR 213); trước làm tròn 0 số lẻ nên lệch khi hạch toán USD (L11).
+        var dp = await Hak.Application.Management.ManagementLedger.DecimalsAsync(db, ctx.CompanyId);
 
         var byId = requests.Select(r =>
         {
@@ -317,7 +319,7 @@ public sealed class PurchaseRequestService(HakDbContext db, AuditService audit, 
                 ? lines.All(l => l.Ordered >= l.Quantity) ? "Full" : lines.Any(l => l.Ordered > 0) ? "Partial" : "None" : "None";
             return new PurchaseRequestView(r.Id, r.Number, r.RequestDate, r.NeededDate, r.Department, r.CostCenterId, r.CostCenterId is { } cc ? centers.GetValueOrDefault(cc) : null, r.Reason,
                 r.Status, progress, r.RejectNote, r.ApprovalNote, r.CloseReason, r.CreatedBy, users.GetValueOrDefault(r.CreatedBy), r.ApprovedBy is { } ab ? users.GetValueOrDefault(ab) : null,
-                r.CreatedAt, r.ApprovedAt, lines.Sum(l => MoneyMath.Round(l.Quantity * (l.EstimatedPrice ?? 0), 0)), r.RowVersion, lines, refsOut, invoices);
+                r.CreatedAt, r.ApprovedAt, lines.Sum(l => MoneyMath.Round(l.Quantity * (l.EstimatedPrice ?? 0), dp)), r.RowVersion, lines, refsOut, invoices);
         }).ToDictionary(v => v.Id);
         return ids.Where(byId.ContainsKey).Select(i => byId[i]).ToList();
     }

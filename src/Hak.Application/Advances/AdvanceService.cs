@@ -261,6 +261,17 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
             if (spent == 0 && refund == 0 && payroll == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Đợt quyết toán chưa có khoản chi, tiền nộp lại hay khấu trừ nào.");
             if (payroll > 0) await CheckPayrollLineAsync(ctx, a.EmployeeId, input.PayrollJournalLineId, payroll);
             var excess = extra > 0 ? await ExcessAccountAsync(ctx, advance.Id) : null;
+            // Đã chi bổ sung ở đợt trước mà chứng từ quyết toán của đợt đó bị đảo (phiếu chi bổ sung còn nguyên): dòng Nợ TK phải trả phần chi vượt còn mở, nhân viên đang
+            // nợ lại số đó. Chi bổ sung ngay chỉ chi phần chênh; đã chi đủ thì không chi nữa: ghi nhận để chi sau, khi ghi sổ chứng từ quyết toán tự bù trừ khoản đã chi (T13).
+            decimal prepaid = 0, payNow = extra;
+            if (extra > 0 && handling == AdvanceHandling.ExtraNow)
+            {
+                prepaid = (await OpenPrepaidExtraLinesAsync(ctx, a, excess!.Id)).Sum(o => o.Open);
+                payNow = extra - prepaid;
+                if (payNow <= 0)
+                    throw new DomainException(ErrorCodes.ValidationFailed, $"Khoản {a.Number} đã chi bổ sung {prepaid.Vn()} ở đợt quyết toán đã đảo, đủ phần chi vượt {extra.Vn()} của đợt này: không chi thêm. "
+                        + "Chọn \"Ghi nhận, chi bổ sung sau\": khi ghi sổ, chứng từ quyết toán tự bù trừ vào khoản đã chi.");
+            }
             Domain.Catalog.Account? cash = null;
             if (refund > 0 || (extra > 0 && handling == AdvanceHandling.ExtraNow))
             {
@@ -330,7 +341,7 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
                 round.CashVoucherId = money.Id;
             }
             if (extra > 0 && handling == AdvanceHandling.ExtraNow)
-                (money, po) = await ExtraPaymentAsync(ctx, a, row.EmployeeName, round, cash!, input.ViaPaymentOrder, extra, input.Date, null, ExtraEvent);
+                (money, po) = await ExtraPaymentAsync(ctx, a, row.EmployeeName, round, cash!, input.ViaPaymentOrder, payNow, input.Date, null, ExtraEvent);
 
             db.AdvanceSettlements.Add(round);
             var no = await db.AdvanceSettlementLines.Where(l => l.AdvanceId == a.Id).Select(l => (int?)l.LineNo).MaxAsync() ?? 0;
@@ -345,7 +356,7 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
             a.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "advance.settle", "advance", a.Id.ToString(), new
             {
-                a.Number, round = round.RoundNo, spent, refund, payroll, extra, handling = round.Handling, final, available,
+                a.Number, round = round.RoundNo, spent, refund, payroll, extra, prepaid, handling = round.Handling, final, available,
                 voucher = gj?.Number, cash = money?.Number, order = po?.Number,
             }, a.RowVersion);
             await db.SaveChangesAsync();
@@ -371,6 +382,10 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
             var excess = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == ExcessRole).Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync();
             var (owed, businessEvent) = legacy.Count > 0 || excess is null ? (legacy, PaymentEvent) : (await OpenExtraLinesAsync(ctx, a, excess.Value), ExtraEvent);
             var amount = owed.Sum(o => o.Open);
+            // Phần chi vượt đọc theo tài khoản đã ghi trên chứng từ quyết toán (L10): còn số mà không thấy trên tài khoản đang gán vai trò là đã đổi ánh xạ sau khi quyết toán.
+            if (amount <= 0 && row.Owed > 0)
+                throw new DomainException(ErrorCodes.InvalidStateTransition, $"Khoản {a.Number} còn {row.Owed.Vn()} chi vượt chờ chi bổ sung, ghi trên tài khoản khác tài khoản đang gán vai trò {ExcessRole} "
+                    + "(đã đổi ánh xạ sau khi quyết toán). Gán lại vai trò về tài khoản đã ghi trên chứng từ quyết toán rồi chi bổ sung.");
             if (amount <= 0) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Khoản {a.Number} không còn phần chi vượt chờ chi bổ sung (hoặc chứng từ quyết toán chưa ghi sổ).");
             var cash = await CashAccountAsync(ctx, cashAccountId);
             if (viaPaymentOrder && cash.CashKind != CashKind.Bank) throw new DomainException(ErrorCodes.ValidationFailed, "Lệnh thanh toán chỉ chi từ tài khoản tiền gửi ngân hàng.");
@@ -580,7 +595,17 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
         var acc = await db.Accounts.AsNoTracking().FirstAsync(a => a.Id == map.AccountId);
         if (acc.Id == advanceAccountId || !acc.IsPostable || !acc.RequiresPartner || acc.OpenItemNature != OpenItemNature.Payable)
             throw new DomainException(ErrorCodes.ValidationFailed, $"TK {acc.Code} (vai trò {ExcessRole}) phải là tài khoản chi tiết khác TK tạm ứng, theo dõi theo đối tượng và công nợ phải trả, để bù trừ khi chi bổ sung.");
+        if (await db.AccountRoleMappings.AsNoTracking().AnyAsync(m => m.CompanyId == ctx.CompanyId && m.RoleCode == PayrollRole && m.AccountId == acc.Id))
+            throw new DomainException(ErrorCodes.ValidationFailed, $"TK {acc.Code} đang gán cả vai trò {ExcessRole} và {PayrollRole} (phải trả người lao động): phần chi vượt tạm ứng sẽ lẫn với lương phải trả. Chọn tài khoản riêng (thường 3388).");
         return acc;
+    }
+
+    /// <summary>Dòng Nợ chi bổ sung (đã ghi sổ, chưa đảo) trên TK phải trả phần chi vượt còn mở: đã chi cho nhân viên mà không còn khoản chi vượt nào để bù (đợt quyết toán đã đảo).</summary>
+    private async Task<List<(Guid LineId, decimal Open)>> OpenPrepaidExtraLinesAsync(SessionContext ctx, AdvanceRequest a, Guid accountId)
+    {
+        var rounds = await db.AdvanceSettlements.AsNoTracking().Where(r => r.AdvanceId == a.Id).ToListAsync();
+        var vouchers = (await AdvanceBook.VouchersAsync(db, ctx.CompanyId, [a], rounds)).Where(v => v.Role == AdvanceVoucherRole.Extra && v.Reverses is null && v.Status == VoucherStatus.Posted).Select(v => v.Id).ToList();
+        return await OpenLinesAsync(ctx, a, accountId, vouchers, Side.Debit);
     }
 
     /// <summary>Các dòng Nợ chi tạm ứng (chứng từ chi, báo Nợ của lệnh thanh toán) đã ghi sổ còn mở, cũ nhất trước.</summary>

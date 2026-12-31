@@ -36,6 +36,20 @@ public sealed record VoucherInput(
 public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock clock, HakRuntimeOptions options)
 {
     private readonly SettlementService settlement = new(db, audit, clock);
+    private readonly HashSet<Guid> inheritedCenters = [];
+
+    /// <summary>
+    /// L2 (rà soát 30/12/2026): bộ phận kế thừa từ chứng từ gốc (dòng sổ kho, lệnh sản xuất, dòng hóa đơn đã ghi sổ) đã ngừng dùng vẫn được ghi trên chứng từ hệ thống sinh ra
+    /// trong lúc <see cref="WithInheritedCentersAsync"/> chạy; bộ phận người dùng chọn mới vẫn phải đang dùng.
+    /// </summary>
+    internal IReadOnlySet<Guid> InheritedCostCenters => inheritedCenters;
+
+    internal async Task<T> WithInheritedCentersAsync<T>(IEnumerable<Guid?> centers, Func<Task<T>> act)
+    {
+        var added = centers.OfType<Guid>().Distinct().Where(inheritedCenters.Add).ToList();
+        try { return await act(); }
+        finally { foreach (var c in added) inheritedCenters.Remove(c); }
+    }
 
     public Task<Voucher> CreateDraftAsync(SessionContext ctx, VoucherInput input, Guid? adjustsVoucherId = null)
     {
@@ -492,7 +506,7 @@ public sealed class AccountingEngine(HakDbContext db, AuditService audit, IClock
 
         await CheckSettlementsAsync(v, accounts, errors);
         await CheckNegativeBalancesAsync(v, accounts, errors);
-        await Management.CostCenterService.CheckVoucherAsync(db, v, errors);
+        await Management.CostCenterService.CheckVoucherAsync(db, v, errors, inheritedCenters);
         await Hak.Application.Trade.ContractControl.CheckDirectCostsAsync(db, v, accounts, errors);
         await Management.BudgetService.CheckVoucherAsync(db, v, company, errors);
         if (v.SourceSystem == Hak.Application.Tax.WithholdingTaxService.Source) await Hak.Application.Tax.WithholdingTaxService.CheckVoucherAsync(db, v, errors);

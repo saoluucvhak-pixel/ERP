@@ -46,10 +46,13 @@ const STATUS_VI: Record<AStatus, string> = { Requested: 'Chờ duyệt', Approve
 const HANDLING_VI: Record<string, string> = { NONE: 'Khớp số tạm ứng', REFUND_NOW: 'Nộp lại tiền', KEEP: 'Giữ lại trên TK tạm ứng', PAYROLL: 'Trừ vào lương', EXTRA_NOW: 'Chi bổ sung ngay', EXTRA_LATER: 'Ghi nhận, chi bổ sung sau' }
 /** Còn phần chi vượt chờ chi bổ sung (trên TK phải trả phần chi vượt, hoặc số dư Có TK tạm ứng của dữ liệu cũ). */
 const owes = (r: Row) => r.owed !== '0' && !r.owed.startsWith('-')
-const stateText = (r: Row) => r.status === 'Approved' && r.paymentPending ? `Đã duyệt · ${r.paymentOrderNumber ? `ủy nhiệm chi ${r.paymentOrderNumber}` : `chứng từ chi ${r.paymentVoucherNumber}`} chờ ghi sổ`
-  : r.settlementPending ? `${STATUS_VI[r.status]} · quyết toán chờ ghi sổ` : owes(r) ? `${STATUS_VI[r.status]} · còn phải chi bổ sung` : STATUS_VI[r.status]
+/** Số âm: đã chi bổ sung nhiều hơn phần chi vượt còn ghi nhận (thường do đảo chứng từ quyết toán sau khi chi bổ sung), nhân viên còn nợ lại trên TK phải trả phần chi vượt. */
+const employeeOwes = (r: Row) => r.owed.startsWith('-')
 const vr = (r: { rowVersion: number }) => `rowVersion=${r.rowVersion}`
 const neg = (v: string) => (v.startsWith('-') ? v.slice(1) : `-${v}`)
+const stateText = (r: Row) => (r.status === 'Approved' && r.paymentPending ? `Đã duyệt · ${r.paymentOrderNumber ? `ủy nhiệm chi ${r.paymentOrderNumber}` : `chứng từ chi ${r.paymentVoucherNumber}`} chờ ghi sổ`
+  : r.settlementPending ? `${STATUS_VI[r.status]} · quyết toán chờ ghi sổ` : owes(r) ? `${STATUS_VI[r.status]} · còn phải chi bổ sung` : STATUS_VI[r.status])
+  + (employeeOwes(r) ? ` · nhân viên còn nợ ${formatMoney(neg(r.owed))} đã chi bổ sung` : '')
 
 const blankRequest = (): Request => ({ employeeId: '', department: '', purpose: '', amount: '', date: today(), due: today() })
 const blankLine = (): SettleLine => ({ kind: 'Expense', accountId: '', amount: '', description: '', documentNo: '', documentDate: '', partnerId: '', settleLineId: '', invoice: false, sellerName: '', sellerTaxCode: '', series: '', vatRate: '', vatAmount: '', vatAccountId: '' })

@@ -456,9 +456,17 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
         if (await db.StockMeasurements.AnyAsync(m => m.DocumentId == doc.Id && m.LineNo == lineNo && m.SupersededAt == null)
             || await (from l in db.GoodsInspectionLines join i in db.GoodsInspections on l.InspectionId equals i.Id where i.StockDocumentId == doc.Id && l.StockLineNo == lineNo && !i.IsCancelled select l.Id).AnyAsync())
             throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {doc.Number} dòng {lineNo} đã đo độ khô hoặc đã kiểm nghiệm theo số lượng cũ; hủy hóa đơn và phiếu rồi lập lại.");
+        // T11: phiếu trả tự lập có lô của chứng từ gốc; một lô thì đổi theo số lượng mới, nhiều lô thì không biết bớt lô nào nên lập lại.
+        if (LotsOf(line.LotsJson) is { Count: > 0 } lots)
+        {
+            if (lots.Count > 1) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {doc.Number} dòng {lineNo} ghi nhiều lô, số sê-ri; hủy hóa đơn và phiếu rồi lập lại với số lượng mới.");
+            if (await db.Items.AsNoTracking().AnyAsync(i => i.Id == line.ItemId && i.TracksSerial) && quantity != lots[0].Quantity)
+                throw new DomainException(ErrorCodes.InvalidStateTransition, $"Phiếu {doc.Number} dòng {lineNo}: mỗi số sê-ri là một đơn vị; hủy hóa đơn và phiếu rồi lập lại.");
+        }
         var before = Snapshot(doc);
         line.Quantity = quantity;
         if (amount is not null) line.Amount = amount;
+        if (LotsOf(line.LotsJson) is [var only]) line.LotsJson = LotsJsonOf([only with { Quantity = quantity }]);
         doc.CreatedBy = ctx.UserId;
         doc.RowVersion++;
         await audit.AppendAsync(ctx.CompanyId, ctx, "stock.update", "stock_document", doc.Id.ToString(), new { doc.Number, before, after = Snapshot(doc), by = "invoice.adjustment.update" }, doc.RowVersion);
@@ -514,7 +522,8 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
         await LoadWarehouseAsync(ctx, input.WarehouseId);
         if (input.Type == StockDocumentType.Transfer && input.Lines.Any(l => l.CostCenterId is not null))
             throw new DomainException(ErrorCodes.ValidationFailed, "Phiếu chuyển kho không gắn bộ phận.");
-        await Management.CostCenterService.RequireActiveAsync(db, ctx.CompanyId, input.Lines.Select(l => l.CostCenterId));
+        // L2: bộ phận chép từ chứng từ gốc (lệnh sản xuất, dòng hóa đơn hoặc dòng xuất khi trả hàng) do phân hệ lập phiếu khai là kế thừa; đã ngừng dùng vẫn được.
+        await Management.CostCenterService.RequireActiveAsync(db, ctx.CompanyId, input.Lines.Select(l => l.CostCenterId), engine.InheritedCostCenters);
         if (input.Type == StockDocumentType.Transfer)
         {
             if (input.ToWarehouseId is not { } to || to == input.WarehouseId)
@@ -702,9 +711,9 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
 
             if (glLines.Count > 0)
             {
-                var v = await engine.PostSystemVoucherAsync(ctx, new VoucherInput(
+                var v = await engine.WithInheritedCentersAsync(await InheritedCentersAsync(doc), () => engine.PostSystemVoucherAsync(ctx, new VoucherInput(
                     doc.Type == StockDocumentType.Receipt ? VoucherTypes.InventoryReceipt : VoucherTypes.InventoryIssue,
-                    doc.DocumentDate, doc.PostingDate, $"{doc.Description} ({doc.Number})", glLines, SourceSystem: StockSource, SourceId: doc.Id.ToString()));
+                    doc.DocumentDate, doc.PostingDate, $"{doc.Description} ({doc.Number})", glLines, SourceSystem: StockSource, SourceId: doc.Id.ToString())));
                 doc.VoucherId = v.Id;
             }
             doc.Status = StockDocumentStatus.Posted;
@@ -759,6 +768,8 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
                 throw new DomainException(ErrorCodes.InvalidStateTransition, $"Lệnh sản xuất của phiếu {doc.Number} còn phiếu trả nguyên vật liệu nháp ({string.Join(", ", returns)}). Ghi sổ hoặc hủy phiếu trả trước.");
             if (reversalDate < doc.PostingDate) throw new DomainException(ErrorCodes.ValidationFailed, "Ngày đảo không được trước ngày ghi sổ phiếu.");
             await RequireOpenPeriodAsync(ctx.CompanyId, reversalDate);
+            // Chi phí ghi sau khi xuất (cước phân bổ, chênh giá hóa đơn, chiết khấu mua) đã vào nơi nhận hàng của phiếu này: đảo phiếu thì khoản đó treo ở nơi nhận.
+            await RequireNoIssueAdjustmentsAsync(ctx.CompanyId, doc.Id, doc.Number);
 
             await LandedCostService.CheckReceiptsAsync(db, [doc.Id], $"Phiếu {doc.Number}");
             await Trade.ConsignmentService.GuardMovementsAsync(db, ctx.CompanyId, db.StockMovements.Where(m => m.CompanyId == ctx.CompanyId && m.DocumentId == doc.Id), $"Phiếu {doc.Number}");
@@ -1236,6 +1247,8 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
             {
                 await GuardProductionUsesAsync(ctx.CompanyId, one);
                 await Trade.ConsignmentService.GuardMovementsAsync(db, ctx.CompanyId, from v in db.StockValuations join m in db.StockMovements on v.MovementId equals m.Id where v.CostingRunId == one.Id && v.VoidedAt == null select m, $"Lần tính giá {run.PeriodStart:MM/yyyy}");
+                // T5: đảo các chứng từ chuyển bộ phận của giá vốn dựa trên giá trị của lần tính này (hóa đơn ghi sổ sau khi tính giá, trả về khi đảo hóa đơn).
+                await UndoCostingCenterMovesAsync(ctx, one, $"Hủy tính giá: {reason}");
                 foreach (var v in await db.StockValuations.Where(v => v.CostingRunId == one.Id && v.VoidedAt == null).ToListAsync())
                     v.VoidedAt = clock.UtcNow;
                 if (one.VoucherId is { } vid) await engine.ReverseCoreAsync(ctx, vid, one.PeriodEnd, $"Hủy tính giá: {reason}", allowModuleOwned: true);

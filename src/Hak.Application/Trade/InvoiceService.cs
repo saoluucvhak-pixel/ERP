@@ -367,6 +367,8 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
 
             await CheckTotalsAgainstSourcesAsync(ctx.CompanyId, inv);
             var gl = new List<VoucherLineInput>();
+            var inherited = new List<Guid?>();   // L2: bộ phận đã ghi trên dòng xuất (phần chuyển giá vốn) là kế thừa, đã ngừng dùng vẫn ghi được
+            var runShifts = new Dictionary<Guid, List<VoucherLineInput>>();   // T5: giá do lần tính giá cuối tháng cho thì phần chuyển là chứng từ riêng của lần tính đó
             foreach (var l in inv.Lines.OrderBy(x => x.LineNo)) await RecheckLineAsync(ctx, inv, l);
             if (inv.Kind == InvoiceKind.Purchase) await PostDraftReceiptsAsync(ctx, inv, () => Role("GRNI"));
             var shares = inv.Kind == InvoiceKind.Purchase ? await ReceiptSharesAsync(inv) : [];
@@ -405,7 +407,19 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                     gl.Add(new VoucherLineInput(revenue, Side.Credit, l.BookAmount, Description: l.Description, CostCenterId: l.CostCenterId));
                     // Giá vốn theo bộ phận của dòng hóa đơn bán (anh duyệt 30/12/2026): chuyển phần giá vốn đã ghi theo bộ phận của phiếu xuất sang bộ phận của dòng này.
                     if (l.StockDocumentId is { } issueId && l.StockLineNo is { } issueLine)
-                        gl.AddRange(await stock.CogsCenterShiftAsync(ctx.CompanyId, issueId, issueLine, l.StockQuantity ?? l.BasisQuantity, l.CostCenterId, $"Giá vốn theo bộ phận của HĐ {inv.InvoiceNo}"));
+                    {
+                        var shift = await stock.CogsCenterShiftAsync(ctx.CompanyId, issueId, issueLine, l.StockQuantity ?? l.BasisQuantity, l.CostCenterId, $"Giá vốn theo bộ phận của HĐ {inv.InvoiceNo}");
+                        if (shift.CostingRunId is { } run)
+                        {
+                            if (!runShifts.TryGetValue(run, out var moves)) runShifts[run] = moves = [];
+                            moves.AddRange(shift.Lines);
+                        }
+                        else
+                        {
+                            gl.AddRange(shift.Lines);
+                            if (shift.Lines.Count == 2) inherited.Add(shift.Lines[1].CostCenterId);
+                        }
+                    }
                 }
             }
             var vat = inv.Lines.Sum(x => x.VatAmount);
@@ -422,9 +436,10 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             }
             gl.RemoveAll(x => x.Amount == 0);
 
-            var v = await engine.PostSystemVoucherAsync(ctx, new VoucherInput(inv.Kind == InvoiceKind.Purchase ? VoucherTypes.PurchaseInvoice : VoucherTypes.SalesInvoice,
-                inv.InvoiceDate, inv.PostingDate, $"{inv.Description} (HĐ {inv.InvoiceSeries}/{inv.InvoiceNo})", gl, SourceSystem: Source, SourceId: inv.Id.ToString()));
+            var v = await engine.WithInheritedCentersAsync(inherited, () => engine.PostSystemVoucherAsync(ctx, new VoucherInput(inv.Kind == InvoiceKind.Purchase ? VoucherTypes.PurchaseInvoice : VoucherTypes.SalesInvoice,
+                inv.InvoiceDate, inv.PostingDate, $"{inv.Description} (HĐ {inv.InvoiceSeries}/{inv.InvoiceNo})", gl, SourceSystem: Source, SourceId: inv.Id.ToString())));
             inv.VoucherId = v.Id;
+            foreach (var (run, moves) in runShifts.Where(x => x.Value.Count > 0)) await stock.PostRunCenterShiftAsync(ctx, run, inv, moves);
             await ReallocateReplacementAsync(ctx, inv, priorAllocations);
             inv.Status = InvoiceStatus.Posted;
             inv.PostedBy = ctx.UserId;
@@ -496,6 +511,8 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             var shifts = await stock.ReverseValueAdjustmentsAsync(ctx, inv.Id, reversalDate, $"Đảo hóa đơn {inv.InvoiceSeries}/{inv.InvoiceNo}");
             if (shifts.Count > 0) await PostRepriceShiftAsync(ctx, inv, shifts, reversalDate);
             await engine.ReverseCoreAsync(ctx, inv.VoucherId!.Value, reversalDate, $"Đảo hóa đơn {inv.InvoiceSeries}/{inv.InvoiceNo}: {reason}", allowModuleOwned: true);
+            // T5: phần giá vốn lần tính giá cuối tháng đã chuyển sang bộ phận của hóa đơn này không nằm trong bút toán hóa đơn: trả về bộ phận của dòng xuất.
+            await stock.RestoreCogsCentersAsync(ctx, inv, reversalDate, $"Đảo hóa đơn {inv.InvoiceSeries}/{inv.InvoiceNo}: {reason}");
             inv.Status = InvoiceStatus.Reversed;
             inv.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "invoice.reverse", "invoice", inv.Id.ToString(), new { inv.Number, reason }, inv.RowVersion);
@@ -514,7 +531,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
         if (dependents.Count > 0)
             throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} còn hóa đơn điều chỉnh đã ghi sổ ({string.Join(", ", dependents)}). Đảo các hóa đơn điều chỉnh trước.");
         // Chốt của chị 24/10/2026: hóa đơn gắn phiếu xuất NVL hoặc phiếu nhập thành phẩm của lệnh sản xuất đã hoàn thành (Completed/Closed) thì CHẶN đảo —
-        // giá thành của lệnh đã chốt trên giá kho hiện tại, đảo (tính lại đơn giá kho) sẽ làm giá thành lệch. Muốn đảo phải mở lại lệnh sản xuất theo quy trình riêng.
+        // giá thành của lệnh đã chốt trên giá kho hiện tại, đảo (tính lại đơn giá kho) sẽ làm giá thành lệch. Không có chức năng mở lại lệnh: sửa bằng hóa đơn điều chỉnh, chứng từ điều chỉnh.
         var stockDocIds = await db.CommercialInvoiceLines.AsNoTracking().Where(l => l.InvoiceId == inv.Id && l.StockDocumentId != null).Select(l => l.StockDocumentId!.Value).Distinct().ToListAsync();
         if (inv is { Kind: InvoiceKind.Purchase, Purpose: InvoicePurpose.Normal }) await LandedCostService.CheckReceiptsAsync(db, stockDocIds, $"Hàng trên hóa đơn {inv.Number}");
         if (stockDocIds.Count > 0)
@@ -528,7 +545,7 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
                 throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} gắn phiếu kho của lệnh sản xuất đã hoàn thành ({string.Join(", ", finished)}); không đảo được khi giá thành đã chốt.");
         }
         // Hóa đơn MUA: đảo tính lại đơn giá kho (phần đã xuất chuyển sang giá vốn). Nếu vật tư đó đã xuất cho lệnh sản xuất ĐÃ HOÀN THÀNH từ ngày nhập trở đi thì giá thành đã chốt
-        // sẽ lệch → chặn (quy tắc thận trọng: không truy vết theo lô vì kho tính giá bình quân / FIFO theo kho; có thể chặn dư — muốn đảo phải mở lại lệnh sản xuất).
+        // sẽ lệch → chặn (quy tắc thận trọng: không truy vết theo lô vì kho tính giá bình quân / FIFO theo kho; có thể chặn dư — không có chức năng mở lại lệnh, sửa bằng chứng từ điều chỉnh).
         if (inv.Kind == InvoiceKind.Purchase && stockDocIds.Count > 0)
         {
             var receipts = await db.StockDocuments.AsNoTracking().Where(d => stockDocIds.Contains(d.Id)).Select(d => new { d.PostingDate }).ToListAsync();

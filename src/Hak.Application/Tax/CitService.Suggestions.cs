@@ -14,7 +14,7 @@ namespace Hak.Application.Tax;
 public sealed record CashThresholdInput(DateOnly EffectiveFrom, decimal Amount, string LegalBasis);
 public sealed record CashThresholdView(Guid Id, DateOnly EffectiveFrom, decimal Amount, string LegalBasis);
 
-/// <summary>Một khoản gợi ý đưa vào bảng điều chỉnh, mặc định chỉ tiêu B4; <c>Indicator</c> khác khi gợi ý thuộc chỉ tiêu khác (chuyển lãi vay vượt trần vào B12). <c>Evidence</c> là câu nhận dạng, ghi vào chứng cứ khi người dùng nhận gợi ý để lần quét sau biết đã đưa.</summary>
+/// <summary>Một khoản gợi ý đưa vào bảng điều chỉnh, mặc định chỉ tiêu B4; <c>Indicator</c> khác khi gợi ý thuộc chỉ tiêu khác (chuyển lãi vay vượt trần vào B11). <c>Evidence</c> là câu nhận dạng, ghi vào chứng cứ khi người dùng nhận gợi ý để lần quét sau biết đã đưa.</summary>
 public sealed record CitSuggestion(string Source, Guid VoucherId, string VoucherNumber, DateOnly Date, string Description, decimal Amount, string Basis, string Evidence, bool AlreadyAdded, string Indicator = "B4");
 public sealed record CitSuggestions(int Year, string Indicator, IReadOnlyList<CitSuggestion> Items, IReadOnlyList<string> Notes);
 public sealed record NoInvoiceRow(Guid JournalLineId, Guid? MarkId, string VoucherNumber, Guid VoucherId, DateOnly PostingDate, string AccountCode, string AccountName, string? Partner, string? Description, decimal Amount, string? Note);

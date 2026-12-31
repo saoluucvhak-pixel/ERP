@@ -14,12 +14,12 @@
 - Khóa ngoại tới công trình, tài khoản không khai (SQLite sẽ dựng lại bảng `loan_contracts` và mất trigger); dịch vụ kiểm tra khi lưu.
 
 ## Trần chi phí lãi vay (thuế TNDN)
-- `LoanContract.IsRelatedParty` đánh dấu vay bên có quan hệ liên kết (khai khi lập khế ước hoặc ở điều khoản).
+- `LoanContract.IsRelatedParty` đánh dấu vay bên có quan hệ liên kết (khai khi lập khế ước hoặc ở điều khoản). Từ 31/12/2026 chỉ là thông tin: trần áp theo lời khai năm có giao dịch liên kết (`CitRelatedPartyYear`, xem `2026-12-31-sua-loi-thue-vay.md`).
 - `InterestCapRule` (bảng `interest_cap_rules`): tỷ lệ trần trên EBITDA, số năm được chuyển phần vượt trần, ngày áp dụng, căn cứ pháp lý. Chỉ thêm, hủy một lần. Không có số nào đặt sẵn.
-- `CitService.InterestCapAsync` (API `GET /api/tax/cit-suggestions/interest-cap?year=&profit=`): EBITDA = lợi nhuận trước thuế (mã 50 báo cáo kết quả kinh doanh; chưa tính được thì nhập tay) + chi phí lãi vay thuần + khấu hao trong năm.
+- `CitService.InterestCapAsync` (API `GET /api/tax/cit-suggestions/interest-cap?year=&profit=`): EBITDA = lợi nhuận thuần từ hoạt động kinh doanh (mã 30 báo cáo kết quả kinh doanh, từ 31/12/2026; trước đó dùng mã 50; chưa tính được thì nhập tay) + chi phí lãi vay thuần + khấu hao trong năm.
   Chi phí lãi vay lấy theo vai trò `CIT_INTEREST_EXPENSE`; chưa khai vai trò thì lấy từ các lần trích lãi của phân hệ Vay (phần không vốn hóa) và báo. Thu nhập lãi theo vai trò `CIT_INTEREST_INCOME`.
-- Gợi ý ở bảng gợi ý điều chỉnh TNDN: phần vượt trần vào B4; năm sau còn dưới trần thì gợi ý chuyển phần vượt trần còn hạn của năm trước vào B12, cũ trước. Phần vượt trần, phần đã chuyển theo dõi bằng chính các khoản đã nhận vào bảng điều chỉnh.
-- Chỉ áp dụng khi năm đó có khế ước vay liên kết còn hiệu lực.
+- Gợi ý ở bảng gợi ý điều chỉnh TNDN: phần vượt trần vào B4; năm sau còn dưới trần thì gợi ý chuyển phần vượt trần còn hạn của năm trước vào B11 (bản trước ghi nhầm B12, sửa 31/12/2026), cũ trước. Phần vượt trần, phần đã chuyển theo dõi bằng chính các khoản đã nhận vào bảng điều chỉnh.
+- Chỉ áp dụng khi năm đó đã khai có giao dịch liên kết (sửa 31/12/2026; bản trước xét khế ước vay liên kết còn hiệu lực).
 
 ## Migration Phase75
 - SQLite và PostgreSQL: cột mới của `loan_contracts`, `loan_interest_entries.capitalized_amount`, bảng `interest_cap_rules` với trigger chỉ thêm, hủy một lần.

@@ -292,7 +292,8 @@ function VoucherForm({ voucher, template, onDone }: { voucher: Voucher | null; t
 
   const update = (i: number, patch: Partial<LineDraft>) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)))
   /** Dòng chi phí, doanh thu được gắn hợp đồng bán; dòng tiền và dòng công nợ thì không. */
-  const contractable = (id: string) => { const a = accounts.find(x => x.id === id); return !!a && a.cashKind === 'None' && a.openItemNature === 'None' }
+  /** Chỉ dòng tài khoản chi phí, giá vốn (loại 6, 8) gắn được hợp đồng bán, như máy chủ kiểm (ContractControl.IsDirectCostAccount). */
+  const contractable = (id: string) => { const a = accounts.find(x => x.id === id); return !!a && a.cashKind === 'None' && a.openItemNature === 'None' && /^\s*[68]/.test(a.code) }
   const isCash = (id: string) => { const a = accounts.find(x => x.id === id); return !!a && (a.cashKind !== 'None' || (a.reportTags ?? '').split(',').includes('TDT')) }
 
   const save = async (another = false) => {

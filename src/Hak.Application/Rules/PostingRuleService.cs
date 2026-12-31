@@ -83,6 +83,13 @@ public sealed partial class PostingRuleService(HakDbContext db, AuditService aud
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true, WriteIndented = false };
 
+    /// <summary>Cặp vai trò không được gán cùng một tài khoản.</summary>
+    private static readonly IReadOnlyDictionary<string, string> ExclusiveRoles = new Dictionary<string, string>
+    {
+        [Hak.Application.Advances.AdvanceService.ExcessRole] = Hak.Application.Advances.AdvanceService.PayrollRole,
+        [Hak.Application.Advances.AdvanceService.PayrollRole] = Hak.Application.Advances.AdvanceService.ExcessRole,
+    };
+
     public async Task SetRoleMappingAsync(SessionContext ctx, string roleCode, string accountCode)
     {
         ctx.Require(Permissions.ConfigManage);
@@ -91,6 +98,11 @@ public sealed partial class PostingRuleService(HakDbContext db, AuditService aud
             var acc = await db.Accounts.FirstOrDefaultAsync(a => a.CompanyId == ctx.CompanyId && a.Code == accountCode)
                       ?? throw new DomainException(ErrorCodes.AccountNotFound, $"Tài khoản {accountCode} không tồn tại.");
             if (!acc.IsPostable) throw new DomainException(ErrorCodes.AccountNotPostable, $"Tài khoản {accountCode} không phải tài khoản chi tiết.");
+            // Phải trả nhân viên phần chi vượt tạm ứng và lương phải trả không dùng chung một tài khoản: số còn phải chi bổ sung đọc theo dòng của tài khoản, lẫn với lương thì sai (L10).
+            if (ExclusiveRoles.TryGetValue(roleCode, out var other)
+                && await db.AccountRoleMappings.AnyAsync(x => x.CompanyId == ctx.CompanyId && x.RoleCode == other && x.AccountId == acc.Id))
+                throw new DomainException(ErrorCodes.ValidationFailed, $"Tài khoản {accountCode} đang gán vai trò {other}; vai trò {roleCode} cần tài khoản riêng "
+                    + "(phải trả nhân viên phần chi vượt tạm ứng thường là 3388, khác 334 phải trả người lao động).");
             var m = await db.AccountRoleMappings.FirstOrDefaultAsync(x => x.CompanyId == ctx.CompanyId && x.RoleCode == roleCode);
             var old = m?.AccountId;
             if (m is null)

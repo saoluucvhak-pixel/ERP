@@ -38,7 +38,7 @@ public sealed class LoanContract
     public long RowVersion { get; set; }
     public List<LoanRate> Rates { get; set; } = [];
 
-    /// <summary>Khoản vay từ bên có quan hệ liên kết: dùng cho bảng tính trần chi phí lãi vay được trừ khi tính thuế TNDN. Sửa được cả khi khế ước đã hiệu lực.</summary>
+    /// <summary>Khoản vay từ bên có quan hệ liên kết: chỉ là thông tin (nhắc khai). Trần chi phí lãi vay áp theo lời khai năm có giao dịch liên kết (CitRelatedPartyYear), trên toàn bộ lãi vay. Sửa được cả khi khế ước đã hiệu lực.</summary>
     public bool IsRelatedParty { get; set; }
     /// <summary>
     /// Vốn hóa chi phí đi vay vào công trình xây dựng cơ bản dở dang: công trình nhận, tài khoản ghi Nợ (thuộc nhóm xây dựng cơ bản dở dang), tỷ lệ % lãi được vốn hóa

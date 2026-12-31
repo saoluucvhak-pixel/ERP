@@ -43,13 +43,15 @@ public sealed partial class InvoiceService
     /// Step 1 of a return: a Draft stock receipt of the returned quantity, valued at the original issue's cost
     /// (Dr inventory / Cr the issue's counter account, i.e. cost of goods sold is reduced by exactly what was booked).
     /// Dryness-tracked goods are then measured on this receipt like any other receipt.
+    /// T6: dòng nhập mang bộ phận của dòng hóa đơn gốc (không có thì bộ phận đã ghi trên dòng xuất), nên giá vốn giảm đúng bộ phận đã nhận giá vốn.
+    /// T11: vật tư theo dõi lô, số sê-ri nhận lại đúng lô của phiếu xuất gốc (<paramref name="lots"/> để trống thì lấy khi chỉ có một cách hiểu).
     /// </summary>
     public Task<StockDocument> CreateReturnReceiptAsync(SessionContext ctx, Guid originalInvoiceId, int originalLineNo, decimal quantity,
-        DateOnly date, Guid? warehouseId = null, string? description = null)
-        => db.InTransactionAsync(() => CreateReturnReceiptCoreAsync(ctx, originalInvoiceId, originalLineNo, quantity, date, warehouseId, description));
+        DateOnly date, Guid? warehouseId = null, string? description = null, IReadOnlyList<LotPick>? lots = null)
+        => db.InTransactionAsync(() => CreateReturnReceiptCoreAsync(ctx, originalInvoiceId, originalLineNo, quantity, date, warehouseId, description, lots));
 
     private async Task<StockDocument> CreateReturnReceiptCoreAsync(SessionContext ctx, Guid originalInvoiceId, int originalLineNo, decimal quantity,
-        DateOnly date, Guid? warehouseId, string? description)
+        DateOnly date, Guid? warehouseId, string? description, IReadOnlyList<LotPick>? lots)
     {
         ctx.Require(Permissions.InvoiceDocument);
         var (orig, line) = await OriginalLineAsync(ctx, originalInvoiceId, originalLineNo);
@@ -59,9 +61,15 @@ public sealed partial class InvoiceService
         await RequireAdjustmentApprovalAsync(ctx, orig.Id, originalLineNo, AdjustmentKind.Return, await SalesApprovalService.ReturnUsedAsync(db, orig.Id, originalLineNo) + quantity);
 
         var (issue, issueLine, value) = await ReturnCostAsync(ctx.CompanyId, line, quantity);
-        return await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Receipt, warehouseId ?? issue.WarehouseId, date, date,
+        var movement = await db.StockMovements.AsNoTracking().SingleAsync(m => m.DocumentId == issue.Id && m.LineNo == issueLine.LineNo && m.Quantity < 0 && m.ReversesMovementId == null);
+        var picks = await stock.SourceLotsAsync(ctx.CompanyId, issueLine.ItemId, [movement.Id], await ReturnedLotsAsync(ctx.CompanyId, issue.Id, issueLine.LineNo), quantity, lots, null,
+            $"Trả lại từ {issue.Number} dòng {issueLine.LineNo}");
+        // Bộ phận kế thừa từ chứng từ gốc (L2): đã ngừng dùng vẫn lập được phiếu trả.
+        var center = line.CostCenterId ?? movement.CostCenterId;
+        return await engine.WithInheritedCentersAsync([center], () => stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Receipt, warehouseId ?? issue.WarehouseId, date, date,
             description ?? $"Hàng bán bị trả lại theo HĐ {orig.InvoiceSeries}/{orig.InvoiceNo}",
-            [new StockLineInput(issueLine.ItemId, quantity, value, issueLine.CounterAccountId, $"Trả lại từ {issue.Number}", SourceInvoiceId: orig.Id, SourceInvoiceLineNo: originalLineNo)], PartnerId: orig.PartnerId));
+            [new StockLineInput(issueLine.ItemId, quantity, value, issueLine.CounterAccountId, $"Trả lại từ {issue.Number}", SourceInvoiceId: orig.Id, SourceInvoiceLineNo: originalLineNo, Lots: picks, CostCenterId: center)],
+            PartnerId: orig.PartnerId)));
     }
 
     /// <summary>
@@ -82,6 +90,22 @@ public sealed partial class InvoiceService
         var cost = -valuation;
         var value = cumulative >= issueLine.Quantity ? cost - returnedValue : MoneyMath.Round(cost * cumulative / issueLine.Quantity, dp) - returnedValue;
         return (issue, issueLine, value);
+    }
+
+    /// <summary>Lô đã ghi trên các phiếu trả hàng (nháp hoặc đã ghi sổ) của một dòng phiếu xuất, qua mọi dòng hóa đơn gắn với dòng xuất đó.</summary>
+    private async Task<List<string?>> ReturnedLotsAsync(Guid companyId, Guid issueId, int issueLineNo)
+    {
+        var sold = await db.CommercialInvoiceLines.AsNoTracking().Where(l => l.CompanyId == companyId && l.StockDocumentId == issueId && l.StockLineNo == issueLineNo)
+            .Select(l => new { l.InvoiceId, l.LineNo }).ToListAsync();
+        if (sold.Count == 0) return [];
+        var invoiceIds = sold.Select(x => x.InvoiceId).Distinct().ToList();
+        var keys = sold.Select(x => (x.InvoiceId, x.LineNo)).ToHashSet();
+        var rows = await (from l in db.StockDocumentLines.AsNoTracking()
+                          join d in db.StockDocuments.AsNoTracking() on l.DocumentId equals d.Id
+                          where d.CompanyId == companyId && d.Type == StockDocumentType.Receipt && (d.Status == StockDocumentStatus.Draft || d.Status == StockDocumentStatus.Posted)
+                                && l.SourceInvoiceId != null && invoiceIds.Contains(l.SourceInvoiceId.Value)
+                          select new { l.SourceInvoiceId, l.SourceInvoiceLineNo, l.LotsJson }).ToListAsync();
+        return rows.Where(r => keys.Contains((r.SourceInvoiceId!.Value, r.SourceInvoiceLineNo ?? 0))).Select(r => (string?)r.LotsJson).ToList();
     }
 
     /// <summary>Số lượng và giá trị đã nhận lại (phiếu trả hàng nháp hoặc đã ghi sổ, chưa hủy, chưa đảo) của một dòng phiếu xuất, qua mọi dòng hóa đơn gắn với dòng xuất đó.</summary>
@@ -106,12 +130,13 @@ public sealed partial class InvoiceService
     /// GRNI clearing account. The warehouse costing method values it when posted; the supplier's credit note then clears GRNI
     /// at that cost and the gap to the purchase price goes to COGS [CẦN XÁC MINH — chính sách chênh lệch khi trả hàng mua].
     /// </summary>
+    /// <param name="lots">T11: vật tư theo dõi lô, số sê-ri xuất trả đúng lô của phiếu nhập gốc (còn tồn ở kho); để trống thì lấy khi chỉ có một cách hiểu.</param>
     public Task<StockDocument> CreatePurchaseReturnIssueAsync(SessionContext ctx, Guid originalInvoiceId, int originalLineNo, decimal quantity,
-        DateOnly date, string? description = null)
-        => db.InTransactionAsync(() => CreatePurchaseReturnIssueCoreAsync(ctx, originalInvoiceId, originalLineNo, quantity, date, description));
+        DateOnly date, string? description = null, IReadOnlyList<LotPick>? lots = null)
+        => db.InTransactionAsync(() => CreatePurchaseReturnIssueCoreAsync(ctx, originalInvoiceId, originalLineNo, quantity, date, description, lots));
 
     private async Task<StockDocument> CreatePurchaseReturnIssueCoreAsync(SessionContext ctx, Guid originalInvoiceId, int originalLineNo, decimal quantity,
-        DateOnly date, string? description)
+        DateOnly date, string? description, IReadOnlyList<LotPick>? lots)
     {
         ctx.Require(Permissions.InvoiceDocument);
         var (orig, line) = await OriginalLineAsync(ctx, originalInvoiceId, originalLineNo, InvoiceKind.Purchase);
@@ -122,9 +147,16 @@ public sealed partial class InvoiceService
         var receiptLine = receipt.Lines.Single(l => l.LineNo == line.StockLineNo);
         var grni = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "GRNI").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync()
                    ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, "Chưa ánh xạ vai trò tài khoản GRNI.");
+        // T11: lô của phiếu nhập gốc, trừ phần các phiếu trả nhà cung cấp khác của cùng dòng hóa đơn đã ghi, không quá tồn của lô ở kho (không lấy lô có hạn gần nhất).
+        var used = await (from l in db.StockDocumentLines.AsNoTracking() join d in db.StockDocuments.AsNoTracking() on l.DocumentId equals d.Id
+                          where d.CompanyId == ctx.CompanyId && d.Type == StockDocumentType.Issue && (d.Status == StockDocumentStatus.Draft || d.Status == StockDocumentStatus.Posted)
+                                && l.SourceInvoiceId == orig.Id && l.SourceInvoiceLineNo == originalLineNo
+                          select l.LotsJson).ToListAsync();
+        var picks = await stock.SourceLotsAsync(ctx.CompanyId, receiptLine.ItemId, await stock.SourceMovementIdsAsync(ctx.CompanyId, receipt.Id, receiptLine.LineNo), used, quantity, lots, receipt.WarehouseId,
+            $"Trả lại hàng nhập {receipt.Number} dòng {receiptLine.LineNo}");
         return await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Issue, receipt.WarehouseId, date, date,
             description ?? $"Xuất trả nhà cung cấp theo HĐ {orig.InvoiceSeries}/{orig.InvoiceNo}",
-            [new StockLineInput(receiptLine.ItemId, quantity, null, grni, $"Trả lại hàng nhập {receipt.Number}", SourceInvoiceId: orig.Id, SourceInvoiceLineNo: originalLineNo)], PartnerId: orig.PartnerId));
+            [new StockLineInput(receiptLine.ItemId, quantity, null, grni, $"Trả lại hàng nhập {receipt.Number}", SourceInvoiceId: orig.Id, SourceInvoiceLineNo: originalLineNo, Lots: picks)], PartnerId: orig.PartnerId));
     }
 
     /// <summary>Hóa đơn điều chỉnh tiền giống bản sắp lập: cùng hóa đơn gốc, cùng loại, cùng các dòng gốc với cùng số tiền và ngày gần nhau. Trả hàng không cần hỏi vì mỗi dòng phiếu trả chỉ lập được một lần. Chỉ để nhắc.</summary>
@@ -402,8 +434,9 @@ public sealed partial class InvoiceService
             gl.Add(new VoucherLineInput(offset.RecognitionAccountId.Value, Side.Credit, offset.AlreadyRecognized, Description: "Bù trừ CKTM đã ghi nhận"));
         }
 
-        var v = await engine.PostSystemVoucherAsync(ctx, new VoucherInput(inv.Kind == InvoiceKind.Purchase ? VoucherTypes.PurchaseInvoice : VoucherTypes.SalesInvoice, inv.InvoiceDate, inv.PostingDate,
-            $"{inv.Description} ({label})", gl, SourceSystem: Source, SourceId: inv.Id.ToString()));
+        // L2: bộ phận của dòng điều chỉnh chép từ dòng hóa đơn gốc (kế thừa), đã ngừng dùng vẫn ghi sổ được.
+        var v = await engine.WithInheritedCentersAsync(inv.Lines.Select(l => l.CostCenterId), () => engine.PostSystemVoucherAsync(ctx, new VoucherInput(inv.Kind == InvoiceKind.Purchase ? VoucherTypes.PurchaseInvoice : VoucherTypes.SalesInvoice, inv.InvoiceDate, inv.PostingDate,
+            $"{inv.Description} ({label})", gl, SourceSystem: Source, SourceId: inv.Id.ToString())));
         inv.VoucherId = v.Id;
         inv.Status = InvoiceStatus.Posted;
         inv.PostedBy = ctx.UserId;

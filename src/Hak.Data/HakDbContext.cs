@@ -171,6 +171,7 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<WithholdingTaxEntry> WithholdingTaxEntries => Set<WithholdingTaxEntry>();
     public DbSet<CashPaymentThreshold> CashPaymentThresholds => Set<CashPaymentThreshold>();
     public DbSet<InterestCapRule> InterestCapRules => Set<InterestCapRule>();
+    public DbSet<CitRelatedPartyYear> CitRelatedPartyYears => Set<CitRelatedPartyYear>();
     public DbSet<TaxLineMark> TaxLineMarks => Set<TaxLineMark>();
     public DbSet<VatApportionment> VatApportionments => Set<VatApportionment>();
     public DbSet<CitAdjustment> CitAdjustments => Set<CitAdjustment>();

@@ -11743,6 +11743,63 @@ namespace Hak.Data.Postgres.Migrations
                     b.ToTable("cit_loss_uses");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Tax.CitRelatedPartyYear", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Basis")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("basis");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<bool>("HasRelatedParty")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_related_party");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("void_reason");
+
+                    b.Property<DateTime?>("VoidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("voided_at");
+
+                    b.Property<Guid?>("VoidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("voided_by");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cit_related_party_years");
+
+                    b.HasIndex("CompanyId", "Year")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cit_related_party_years_company_id_year")
+                        .HasFilter("voided_at IS NULL");
+
+                    b.ToTable("cit_related_party_years");
+                });
+
             modelBuilder.Entity("Hak.Domain.Tax.EInvoiceDocument", b =>
                 {
                     b.Property<Guid>("Id")
@@ -18836,6 +18893,16 @@ namespace Hak.Data.Postgres.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_cit_loss_uses_cit_losses_loss_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Tax.CitRelatedPartyYear", b =>
+                {
+                    b.HasOne("Hak.Domain.Organization.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cit_related_party_years_companies_company_id");
                 });
 
             modelBuilder.Entity("Hak.Domain.Tax.EInvoiceErrorNoticeLine", b =>

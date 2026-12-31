@@ -138,7 +138,7 @@ public sealed class StockDocumentLine
     /// <summary>Hàng bán trả lại: dòng hóa đơn bán gốc mà phiếu nhập này nhận lại (để đối chiếu phạm vi đã duyệt trả hàng).</summary>
     public Guid? SourceInvoiceId { get; set; }
     public int? SourceInvoiceLineNo { get; set; }
-    /// <summary>Lô hoặc số sê-ri của dòng (JSON mảng <see cref="LotPick"/>), khi vật tư theo dõi lô, số sê-ri. Phiếu xuất, chuyển kho để trống thì lúc ghi sổ tự chọn theo hạn dùng gần nhất.</summary>
+    /// <summary>Lô hoặc số sê-ri của dòng (JSON mảng <see cref="LotPick"/>), khi vật tư theo dõi lô, số sê-ri. Phiếu xuất, chuyển kho để trống thì lúc ghi sổ tự chọn lô theo hạn dùng gần nhất; vật tư theo số sê-ri phải ghi số sê-ri trước khi ghi sổ.</summary>
     public string? LotsJson { get; set; }
     /// <summary>Bộ phận nhận chi phí của dòng xuất (giá vốn, chi phí dùng, dở dang). Trống thì theo lệnh sản xuất, phiếu sửa chữa hoặc kho.</summary>
     public Guid? CostCenterId { get; set; }

@@ -85,7 +85,7 @@ public static class InventoryEndpoints
         api.MapGet("/stock/lots/suggest", async (HttpContext http, Guid warehouseId, Guid itemId, decimal quantity, DateOnly date, StockService s) =>
             Results.Ok(await s.SuggestLotsAsync(await http.SessionAsync(), warehouseId, itemId, quantity, date)));
         api.MapPost("/stock/lots/warnings", async (HttpContext http, StockDocumentInput input, StockService s) => Results.Ok(await s.LotWarningsAsync(await http.SessionAsync(), input)));
-        api.MapGet("/stock/serials", async (HttpContext http, Guid? itemId, string? search, StockService s) => Results.Ok(await s.SerialsAsync(await http.SessionAsync(), itemId, search)));
+        api.MapGet("/stock/serials", async (HttpContext http, Guid? itemId, string? search, int? skip, int? take, StockService s) => Results.Ok(await s.SerialsAsync(await http.SessionAsync(), itemId, search, skip ?? 0, take ?? 500)));
         api.MapGet("/stock/serials/{id:guid}/history", async (HttpContext http, Guid id, StockService s) => Results.Ok(await s.SerialHistoryAsync(await http.SessionAsync(), id)));
         api.MapPost("/items/{id:guid}/requires-qc", async (HttpContext http, Guid id, RequiresQcRequest r, StockService s) => { await s.SetItemRequiresQcAsync(await http.SessionAsync(), id, r.Requires); return Results.NoContent(); });
         api.MapPost("/items/service", async (HttpContext http, ServiceItemRequest r, StockService s, GroupService g) =>
