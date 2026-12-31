@@ -1025,6 +1025,8 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     /// <summary>
     /// Theo <paramref name="quantity"/> của một lô từ sau số thứ tự <paramref name="after"/>: hàng chuyển kho thì theo tiếp sang lô ở kho nhận (trộn với hàng khác trong lô thì chia theo tỷ lệ),
     /// hàng xuất hẳn thì vào <c>Issued</c>. Lô ở kho nhận luôn ghi sau nên xét theo số thứ tự, mỗi lô một lần, kể cả khi hàng đi vòng về kho cũ.
+    /// L9 (chị chốt 31/12/2026): hàng xuất cho lệnh sản xuất mà lệnh đã trả lại kho (phiếu trả vật tư đã ghi sổ, chưa đảo) thì phần trả lại theo tiếp sang lô của phiếu trả
+    /// (<see cref="ReturnedFromAsync"/>), như hàng về kho nhận của phiếu chuyển kho; chỉ phần lệnh còn dùng ở lại <c>Issued</c>.
     /// </summary>
     private async Task<LotTrace> TraceAsync(Guid companyId, StockMovement lot, decimal quantity, long after, DateOnly? pendingFrom)
     {
@@ -1042,10 +1044,24 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
             var docs = taken.Where(t => t.Movement.CounterAccountId is null).Select(t => t.Movement.DocumentId).Distinct().ToList();
             var arrivals = docs.Count == 0 ? [] : (await db.StockMovements.AsNoTracking()
                 .Where(m => m.CompanyId == companyId && docs.Contains(m.DocumentId) && m.Quantity > 0 && m.ReversesMovementId == null).ToListAsync()).ToDictionary(m => (m.DocumentId, m.LineNo));
+            // L9: dòng xuất cho lệnh sản xuất mà lệnh đã trả lại một phần về kho (phiếu trả đã ghi sổ, chưa đảo): phần trả lại về lô của phiếu trả, theo tiếp như hàng về kho nhận.
+            var returned = await ReturnedFromAsync(companyId, taken.Where(t => !arrivals.ContainsKey((t.Movement.DocumentId, t.Movement.LineNo))).Select(t => t.Movement).ToList());
+            void Arrive(StockMovement arrival, decimal part) => queue[arrival.Sequence] = (arrival, part + (queue.TryGetValue(arrival.Sequence, out var before) ? before.Share : 0), arrival.Quantity);
             foreach (var (m, q) in taken)
             {
-                if (!arrivals.TryGetValue((m.DocumentId, m.LineNo), out var arrival)) { issued.Add((m, Mine(q))); continue; }
-                queue[arrival.Sequence] = (arrival, Mine(q) + (queue.TryGetValue(arrival.Sequence, out var before) ? before.Share : 0), arrival.Quantity);
+                if (arrivals.TryGetValue((m.DocumentId, m.LineNo), out var arrival)) { Arrive(arrival, Mine(q)); continue; }
+                if (!returned.TryGetValue(m.Id, out var backs)) { issued.Add((m, Mine(q))); continue; }
+                // Phiếu trả lấy của dòng xuất theo tỷ lệ lượng (giá bình quân của phần lệnh còn giữ), nên phần của lô này trong dòng xuất về kho cùng tỷ lệ.
+                var traced = Mine(q);
+                var stays = traced;
+                foreach (var (back, rq) in backs)
+                {
+                    var part = traced * rq / -m.Quantity;
+                    if (part == 0) continue;
+                    Arrive(back, part);
+                    stays -= part;
+                }
+                if (MoneyMath.Round(stays, MoneyMath.StorageScale) > 0) issued.Add((m, stays));
             }
         }
         return new LotTrace(quantity, held, issued);
