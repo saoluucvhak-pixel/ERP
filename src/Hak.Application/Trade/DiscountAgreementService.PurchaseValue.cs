@@ -136,23 +136,14 @@ public sealed partial class DiscountAgreementService
         }
     }
 
-    /// <summary>Đảo chứng từ quyết toán: gỡ phần còn trong kho; phần đã theo hàng xuất sau đó chuyển từ tồn kho sang giá vốn (cùng quy tắc với đảo hóa đơn mua).</summary>
+    /// <summary>Đảo chứng từ quyết toán: gỡ phần còn trong kho; phần đã theo hàng xuất sau đó chuyển từ tồn kho sang nơi nhận (lệnh đang chạy, phiếu sửa chữa đang mở) hoặc tài khoản chiết khấu (cùng quy tắc với đảo hóa đơn mua).</summary>
     internal static async Task OnSettlementReversedAsync(HakDbContext database, AccountingEngine engine, StockService stock, SessionContext ctx, Voucher voucher, DateOnly date)
     {
         if (await RevaluedRunAsync(database, voucher) is not { } found) return;
         await stock.RequireNoLockedWipAsync(ctx.CompanyId, found.Run.Id, $"Chứng từ chiết khấu {voucher.Number}");
-        var shifts = await stock.ReverseValueAdjustmentsAsync(ctx, found.Run.Id, date, $"Đảo chiết khấu thương mại {voucher.Number}");
-        var items = shifts.Select(s => s.ItemId).ToList();
-        var accounts = await database.Items.AsNoTracking().Where(i => items.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => i.InventoryAccountId!.Value);
-        var text = $"Đảo {voucher.Number}: phần hàng đã xuất chuyển từ tồn kho sang giá vốn";
-        var lines = new List<VoucherLineInput>();
-        foreach (var g in shifts.GroupBy(s => accounts[s.ItemId]))
-        {
-            var amount = g.Sum(x => x.Amount);
-            if (amount == 0) continue;
-            lines.Add(new(g.Key, amount > 0 ? Side.Debit : Side.Credit, Math.Abs(amount), Description: text));
-            lines.Add(new(found.Run.RecognitionAccountId!.Value, amount > 0 ? Side.Credit : Side.Debit, Math.Abs(amount), Description: text));
-        }
+        // L8 (chị chốt 31/12/2026): phần đã theo vật tư xuất cho lệnh đang chạy, phiếu sửa chữa đang mở ghi vào đúng nơi nhận; còn lại vào tài khoản ghi nhận chiết khấu như cũ.
+        var shifts = await stock.ReverseValueAdjustmentsAsync(ctx, found.Run.Id, date, $"Đảo chiết khấu thương mại {voucher.Number}", $"Chứng từ chiết khấu {voucher.Number}");
+        var lines = await stock.RepriceShiftLinesAsync(shifts, found.Run.RecognitionAccountId!.Value, $"Đảo {voucher.Number}");
         if (lines.Count > 0)
             await engine.PostSystemVoucherAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, $"Tính lại giá vốn khi đảo chiết khấu {voucher.Number}", lines, SourceSystem: RepriceSource, SourceId: found.Run.Id.ToString()));
     }

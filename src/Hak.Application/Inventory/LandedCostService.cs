@@ -202,7 +202,7 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
         });
     }
 
-    /// <summary>Đảo: bút toán đảo, gỡ phần còn trong tồn kho; phần đã theo hàng xuất sau lần phân bổ chuyển từ tồn kho sang giá vốn (cùng quy tắc với đảo hóa đơn mua).</summary>
+    /// <summary>Đảo: bút toán đảo, gỡ phần còn trong tồn kho; phần đã theo hàng xuất sau lần phân bổ chuyển từ tồn kho sang nơi nhận (lệnh đang chạy, phiếu sửa chữa đang mở) hoặc giá vốn (cùng quy tắc với đảo hóa đơn mua).</summary>
     public async Task<LandedCost> ReverseAsync(SessionContext ctx, Guid id, DateOnly reversalDate, string reason, long expectedRowVersion)
     {
         ctx.Require(Permissions.VoucherReverse);
@@ -215,22 +215,9 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
             // Phần đã vào dở dang của lệnh nay đã hoàn thành, đóng, của kỳ giá thành đã chốt, hoặc chi phí của phiếu sửa chữa đã đóng: chặn đảo (chị chọn 30/12/2026, cùng quy tắc PR 221).
             // Không có chức năng mở lại lệnh: muốn sửa thì lập chứng từ điều chỉnh.
             await stock.RequireNoLockedWipAsync(ctx.CompanyId, doc.Id, $"Bảng phân bổ chi phí mua {doc.Number}");
-            var shifts = await stock.ReverseValueAdjustmentsAsync(ctx, doc.Id, reversalDate, $"Đảo phân bổ chi phí mua {doc.Number}");
-            var lines = new List<VoucherLineInput>();
-            if (shifts.Any(s => s.Amount != 0))
-            {
-                var items = shifts.Select(s => s.ItemId).ToList();
-                var accounts = await db.Items.AsNoTracking().Where(i => items.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => i.InventoryAccountId!.Value);
-                var (cogs, _) = await CogsAsync(ctx.CompanyId);
-                var text = $"Đảo {doc.Number}: phần hàng đã xuất chuyển từ tồn kho sang giá vốn";
-                foreach (var g in shifts.GroupBy(s => accounts[s.ItemId]))
-                {
-                    var amount = g.Sum(x => x.Amount);
-                    if (amount == 0) continue;
-                    lines.Add(new(g.Key, amount > 0 ? Side.Debit : Side.Credit, Math.Abs(amount), Description: text));
-                    lines.Add(new(cogs, amount > 0 ? Side.Credit : Side.Debit, Math.Abs(amount), Description: text));
-                }
-            }
+            // L8 (chị chốt 31/12/2026): phần đã theo vật tư xuất cho lệnh đang chạy, phiếu sửa chữa đang mở ghi Có đúng nơi nhận; lệnh đã hoàn thành, phiếu đã đóng, kỳ giá thành đã chốt thì chặn.
+            var shifts = await stock.ReverseValueAdjustmentsAsync(ctx, doc.Id, reversalDate, $"Đảo phân bổ chi phí mua {doc.Number}", $"Bảng phân bổ chi phí mua {doc.Number}");
+            var lines = shifts.Any(s => s.Amount != 0) ? await stock.RepriceShiftLinesAsync(shifts, (await CogsAsync(ctx.CompanyId)).Id, $"Đảo {doc.Number}") : new List<VoucherLineInput>();
             if (lines.Count > 0)
                 await engine.PostSystemVoucherAsync(ctx, new VoucherInput(VoucherTypes.InventoryCosting, reversalDate, reversalDate, $"Tính lại giá vốn khi đảo phân bổ {doc.Number}", lines, SourceSystem: Source, SourceId: doc.Id + ":reprice"));
             await engine.ReverseCoreAsync(ctx, doc.VoucherId!.Value, reversalDate, $"Đảo phân bổ chi phí mua {doc.Number}: {reason}", allowModuleOwned: true);
