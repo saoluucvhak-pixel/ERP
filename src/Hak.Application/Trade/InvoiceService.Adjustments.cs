@@ -108,6 +108,13 @@ public sealed partial class InvoiceService
         return rows.Where(r => keys.Contains((r.SourceInvoiceId!.Value, r.SourceInvoiceLineNo ?? 0))).Select(r => (string?)r.LotsJson).ToList();
     }
 
+    /// <summary>Lô đã ghi trên các phiếu xuất trả nhà cung cấp (nháp hoặc đã ghi sổ) của một dòng hóa đơn mua.</summary>
+    private Task<List<string?>> PurchaseReturnedLotsAsync(Guid companyId, Guid invoiceId, int lineNo)
+        => (from l in db.StockDocumentLines.AsNoTracking() join d in db.StockDocuments.AsNoTracking() on l.DocumentId equals d.Id
+            where d.CompanyId == companyId && d.Type == StockDocumentType.Issue && (d.Status == StockDocumentStatus.Draft || d.Status == StockDocumentStatus.Posted)
+                  && l.SourceInvoiceId == invoiceId && l.SourceInvoiceLineNo == lineNo
+            select l.LotsJson).ToListAsync();
+
     /// <summary>Số lượng và giá trị đã nhận lại (phiếu trả hàng nháp hoặc đã ghi sổ, chưa hủy, chưa đảo) của một dòng phiếu xuất, qua mọi dòng hóa đơn gắn với dòng xuất đó.</summary>
     private async Task<(decimal Quantity, decimal Value)> ReturnedAsync(Guid companyId, Guid issueId, int issueLineNo, (Guid DocumentId, int LineNo)? exceptReceipt)
     {
@@ -148,10 +155,7 @@ public sealed partial class InvoiceService
         var grni = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "GRNI").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync()
                    ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, "Chưa ánh xạ vai trò tài khoản GRNI.");
         // T11: lô của phiếu nhập gốc, trừ phần các phiếu trả nhà cung cấp khác của cùng dòng hóa đơn đã ghi, không quá tồn của lô ở kho (không lấy lô có hạn gần nhất).
-        var used = await (from l in db.StockDocumentLines.AsNoTracking() join d in db.StockDocuments.AsNoTracking() on l.DocumentId equals d.Id
-                          where d.CompanyId == ctx.CompanyId && d.Type == StockDocumentType.Issue && (d.Status == StockDocumentStatus.Draft || d.Status == StockDocumentStatus.Posted)
-                                && l.SourceInvoiceId == orig.Id && l.SourceInvoiceLineNo == originalLineNo
-                          select l.LotsJson).ToListAsync();
+        var used = await PurchaseReturnedLotsAsync(ctx.CompanyId, orig.Id, originalLineNo);
         var picks = await stock.SourceLotsAsync(ctx.CompanyId, receiptLine.ItemId, await stock.SourceMovementIdsAsync(ctx.CompanyId, receipt.Id, receiptLine.LineNo), used, quantity, lots, receipt.WarehouseId,
             $"Trả lại hàng nhập {receipt.Number} dòng {receiptLine.LineNo}");
         return await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Issue, receipt.WarehouseId, date, date,

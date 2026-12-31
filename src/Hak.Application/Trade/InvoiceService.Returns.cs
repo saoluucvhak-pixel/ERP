@@ -12,8 +12,9 @@ namespace Hak.Application.Trade;
 public sealed record ReturnStockLine(Guid DocumentId, string Number, int LineNo, DateOnly PostingDate, StockDocumentStatus Status, string WarehouseCode, decimal Quantity, decimal? Value, string Description, bool ForThisLine);
 
 /// <summary>Một dòng của hóa đơn gốc với phần đã trả, đang chờ và còn được trả (theo số lượng kho).</summary>
+/// <param name="Lots">Hàng theo dõi lô, số sê-ri: phần còn trả được của từng lô theo phiếu kho gốc (trả nhà cung cấp: không quá tồn của lô ở kho), để chọn lô khi lập phiếu trả; hàng thường là null.</param>
 public sealed record ReturnLineOption(int LineNo, Guid? ItemId, string? ItemCode, string? ItemName, string? Unit, string? Description, string? StockNumber, string? WarehouseCode, decimal UnitPrice, decimal Amount,
-    decimal? Quantity, decimal Returned, decimal Pending, decimal Remaining, IReadOnlyList<ReturnStockLine> StockLines);
+    decimal? Quantity, decimal Returned, decimal Pending, decimal Remaining, IReadOnlyList<ReturnStockLine> StockLines, bool TracksLot = false, bool TracksSerial = false, IReadOnlyList<LotPick>? Lots = null);
 
 public sealed partial class InvoiceService
 {
@@ -50,10 +51,16 @@ public sealed partial class InvoiceService
             var source = l.StockDocumentId is { } sid ? sources.GetValueOrDefault(sid) : null;
             var returned = posted.Where(p => p.AdjustsLineNo == l.LineNo).Sum(p => p.StockQuantity ?? 0);
             var used = source is null ? 0 : await SalesApprovalService.ReturnUsedAsync(db, inv.Id, l.LineNo);
+            // T11: lô còn trả được theo dòng sổ của phiếu gốc, cùng cách tính lúc lập phiếu trả (chỉ hàng theo dõi lô, số sê-ri).
+            var lots = source is null || item is null || !(item.TracksLot || item.TracksSerial) || l.StockLineNo is not { } stockLineNo ? null
+                : await stock.ReturnableLotsAsync(ctx.CompanyId, item.Id, await stock.SourceMovementIdsAsync(ctx.CompanyId, l.StockDocumentId!.Value, stockLineNo, item.Id),
+                    purchase ? await PurchaseReturnedLotsAsync(ctx.CompanyId, inv.Id, l.LineNo) : await ReturnedLotsAsync(ctx.CompanyId, l.StockDocumentId!.Value, stockLineNo),
+                    purchase ? source.WarehouseId : null);
             result.Add(new ReturnLineOption(l.LineNo, l.ItemId, item?.Code, item?.Name, item?.Unit, l.Description, source?.Number, source is null ? null : warehouses.GetValueOrDefault(source.WarehouseId), l.UnitPrice, l.Amount,
                 source is null ? null : l.StockQuantity, returned, used - returned, source is null ? 0 : (l.StockQuantity ?? 0) - used,
                 source is null ? [] : free.Where(f => f.ItemId == l.ItemId && (f.SourceInvoiceId is null || f.SourceInvoiceLineNo == l.LineNo)).OrderByDescending(f => f.SourceInvoiceId is not null).ThenBy(f => f.PostingDate).ThenBy(f => f.Number).ThenBy(f => f.LineNo)
-                    .Select(f => new ReturnStockLine(f.Id, f.Number, f.LineNo, f.PostingDate, f.Status, warehouses.GetValueOrDefault(f.WarehouseId, ""), f.Quantity, f.Amount, f.Description, f.SourceInvoiceId is not null)).ToList()));
+                    .Select(f => new ReturnStockLine(f.Id, f.Number, f.LineNo, f.PostingDate, f.Status, warehouses.GetValueOrDefault(f.WarehouseId, ""), f.Quantity, f.Amount, f.Description, f.SourceInvoiceId is not null)).ToList(),
+                item?.TracksLot ?? false, item?.TracksSerial ?? false, lots));
         }
         return result;
     }

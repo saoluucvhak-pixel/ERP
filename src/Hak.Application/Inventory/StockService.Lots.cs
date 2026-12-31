@@ -17,6 +17,8 @@ public sealed record SerialHistoryRow(DateOnly Date, string DocumentNumber, Guid
 /// <param name="Shortfall">Phần chưa đủ hàng trong các lô còn tồn.</param>
 public sealed record LotSuggestion(IReadOnlyList<LotSuggestionRow> Lots, decimal Shortfall);
 public sealed record LotSuggestionRow(string Code, decimal Quantity, decimal Available, DateOnly? ExpiryDate, bool Expired);
+/// <summary>Lô, số sê-ri người dùng ghi cho một vật tư trên phiếu kho do chức năng khác lập (xuất nguyên vật liệu cho lệnh sản xuất): tổng bằng số lượng dòng của vật tư đó.</summary>
+public sealed record ItemLotsInput(Guid ItemId, IReadOnlyList<LotPick> Lots);
 public sealed record LotWarning(int LineNo, string ItemCode, string LotCode, DateOnly ExpiryDate, string Message);
 
 /// <summary>
@@ -275,19 +277,8 @@ public sealed partial class StockService
             return null;
         }
         var what = item.TracksSerial ? "số sê-ri" : "lô";
-        var source = await (from e in db.StockLotEntries.AsNoTracking() join l in db.StockLots on e.LotId equals l.Id
-                            where e.CompanyId == companyId && e.MovementId != null && sourceMovementIds.Contains(e.MovementId.Value)
-                            select new { l.Id, l.Code, e.Quantity }).ToListAsync();
-        var available = source.GroupBy(x => (x.Id, x.Code)).Select(g => (g.Key.Id, g.Key.Code, Quantity: Math.Abs(g.Sum(x => x.Quantity)))).ToList();
-        if (available.Count == 0) throw new DomainException(ErrorCodes.ValidationFailed, $"{who}: chứng từ gốc của {item.Code} không ghi {what}; ghi {what} trên phiếu kho trước khi ghi sổ.");
-        var used = usedLotsJson.SelectMany(LotsOf).GroupBy(p => p.Code.Trim().ToUpperInvariant()).ToDictionary(g => g.Key, g => g.Sum(p => p.Quantity));
-        var left = new List<(string Code, decimal Quantity)>();
-        foreach (var a in available.OrderBy(x => x.Code, StringComparer.Ordinal))
-        {
-            var q = a.Quantity - used.GetValueOrDefault(a.Code.ToUpperInvariant());
-            if (warehouseId is { } w) q = Math.Min(q, (await OnHandAsync(companyId, itemId, a.Id, w)).Sum(x => x.Quantity));
-            if (q > 0) left.Add((a.Code, q));
-        }
+        var (sourceHasLots, left) = await LeftLotsAsync(companyId, itemId, sourceMovementIds, usedLotsJson, warehouseId);
+        if (!sourceHasLots) throw new DomainException(ErrorCodes.ValidationFailed, $"{who}: chứng từ gốc của {item.Code} không ghi {what}; ghi {what} trên phiếu kho trước khi ghi sổ.");
         string Remaining() => left.Count == 0 ? "không còn" : string.Join(", ", left.Select(l => item.TracksSerial ? l.Code : $"{l.Code} ({l.Quantity.Vn()})"));
         if (chosen is { Count: > 0 })
         {
@@ -304,6 +295,35 @@ public sealed partial class StockService
         if (left.Count == 1 && left[0].Quantity >= quantity && !item.TracksSerial) return [new LotPick(left[0].Code, quantity)];
         throw new DomainException(ErrorCodes.ValidationFailed,
             $"{who}: {item.Code} theo dõi {what}; chứng từ gốc còn {Remaining()}, cần {quantity.Vn()}. Chọn {what} của hàng trả trên phiếu.");
+    }
+
+    /// <summary>
+    /// Phần còn trả được của từng lô theo chứng từ gốc (cùng cách tính với <see cref="SourceLotsAsync"/>), để màn hình gợi ý lô cho người lập phiếu trả.
+    /// Vật tư không theo dõi lô, số sê-ri thì trả null; chứng từ gốc không ghi lô thì danh sách trống.
+    /// </summary>
+    internal async Task<IReadOnlyList<LotPick>?> ReturnableLotsAsync(Guid companyId, Guid itemId, IReadOnlyCollection<Guid> sourceMovementIds, IEnumerable<string?> usedLotsJson, Guid? warehouseId)
+    {
+        if (!await db.Items.AsNoTracking().AnyAsync(i => i.Id == itemId && i.CompanyId == companyId && (i.TracksLot || i.TracksSerial))) return null;
+        return (await LeftLotsAsync(companyId, itemId, sourceMovementIds, usedLotsJson, warehouseId)).Left.Select(l => new LotPick(l.Code, l.Quantity)).ToList();
+    }
+
+    /// <summary>Lượng của từng lô trên các dòng sổ gốc, trừ phần đã ghi trên các phiếu trả khác, không quá tồn của lô ở <paramref name="warehouseId"/> (nếu có); xếp theo mã lô.</summary>
+    private async Task<(bool SourceHasLots, List<(string Code, decimal Quantity)> Left)> LeftLotsAsync(Guid companyId, Guid itemId, IReadOnlyCollection<Guid> sourceMovementIds,
+        IEnumerable<string?> usedLotsJson, Guid? warehouseId)
+    {
+        var source = await (from e in db.StockLotEntries.AsNoTracking() join l in db.StockLots on e.LotId equals l.Id
+                            where e.CompanyId == companyId && e.MovementId != null && sourceMovementIds.Contains(e.MovementId.Value)
+                            select new { l.Id, l.Code, e.Quantity }).ToListAsync();
+        var available = source.GroupBy(x => (x.Id, x.Code)).Select(g => (g.Key.Id, g.Key.Code, Quantity: Math.Abs(g.Sum(x => x.Quantity)))).ToList();
+        var used = usedLotsJson.SelectMany(LotsOf).GroupBy(p => p.Code.Trim().ToUpperInvariant()).ToDictionary(g => g.Key, g => g.Sum(p => p.Quantity));
+        var left = new List<(string Code, decimal Quantity)>();
+        foreach (var a in available.OrderBy(x => x.Code, StringComparer.Ordinal))
+        {
+            var q = a.Quantity - used.GetValueOrDefault(a.Code.ToUpperInvariant());
+            if (warehouseId is { } w) q = Math.Min(q, (await OnHandAsync(companyId, itemId, a.Id, w)).Sum(x => x.Quantity));
+            if (q > 0) left.Add((a.Code, q));
+        }
+        return (available.Count > 0, left);
     }
 
     /// <summary>Dòng sổ kho gốc của một dòng phiếu (dòng chính, không phải dòng đảo).</summary>
