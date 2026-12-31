@@ -198,17 +198,17 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
             // Chênh lệch của bán thành phẩm đã vào dở dang công đoạn sau: lệnh nhận hàng nay đã hoàn thành thì đã ghi Có 154 cả phần đó, hủy sẽ ghi Có lần nữa (cùng quy tắc HK-01).
             await stock.RequireNoLockedWipAsync(ctx.CompanyId, run.Id, $"Lần tính giá thành {own.Code} kỳ {run.PeriodStart:MM/yyyy}");
             if (run.VoucherId is { } vid) await engine.ReverseCoreAsync(ctx, vid, run.PeriodEnd, $"Hủy tính giá thành: {reason}", allowModuleOwned: true);
-            // Phần chênh lệch đã đi theo hàng xuất sau lần tính nằm trong giá vốn: chuyển phần đó từ tồn kho sang giá vốn để hai sổ cùng về giá trước khi tính.
-            var shift = (await stock.ReverseValueAdjustmentsAsync(ctx, run.Id, run.PeriodEnd, $"Hủy tính giá thành: {reason}")).Sum(x => x.Amount);
-            if (shift != 0)
+            // Phần chênh lệch đã đi theo hàng xuất sau lần tính: chuyển phần đó từ tồn kho sang nơi nhận để hai sổ cùng về giá trước khi tính. Bán thành phẩm đã xuất cho lệnh công đoạn sau
+            // đang chạy thì ghi Có dở dang của lệnh đó (L8, chị chốt 31/12/2026); lệnh đó đã hoàn thành, kỳ giá thành đã chốt thì chặn; còn lại vào giá vốn.
+            var obj = await db.CostObjects.AsNoTracking().FirstAsync(o => o.Id == run.CostObjectId);
+            var shifts = await stock.ReverseValueAdjustmentsAsync(ctx, run.Id, run.PeriodEnd, $"Hủy tính giá thành: {reason}", $"Lần tính giá thành {own.Code} kỳ {run.PeriodStart:MM/yyyy}");
+            if (shifts.Any(x => x.Amount != 0))
             {
-                var obj = await db.CostObjects.AsNoTracking().FirstAsync(o => o.Id == run.CostObjectId);
-                var item = await db.Items.AsNoTracking().FirstAsync(i => i.Id == obj.ItemId);
-                var cogs = await CogsAsync(ctx.CompanyId);
-                var text = $"Hủy giá thành {obj.Code} {run.PeriodStart:MM/yyyy}: phần thành phẩm đã xuất chuyển từ tồn kho sang giá vốn";
-                await engine.PostSystemVoucherAsync(ctx, new VoucherInput(VoucherTypes.InventoryCosting, run.PeriodEnd, run.PeriodEnd, text,
-                    [new VoucherLineInput(item.InventoryAccountId!.Value, shift > 0 ? Side.Debit : Side.Credit, Math.Abs(shift), Description: text),
-                     new VoucherLineInput(cogs, shift > 0 ? Side.Credit : Side.Debit, Math.Abs(shift), Description: text)], SourceSystem: ProductionSource, SourceId: run.Id + ":reprice"));
+                var text = $"Hủy giá thành {obj.Code} {run.PeriodStart:MM/yyyy}";
+                var lines = await stock.RepriceShiftLinesAsync(shifts, await CogsAsync(ctx.CompanyId), text);
+                if (lines.Count > 0)
+                    await engine.PostSystemVoucherAsync(ctx, new VoucherInput(VoucherTypes.InventoryCosting, run.PeriodEnd, run.PeriodEnd, $"{text}: phần thành phẩm đã xuất", lines,
+                        SourceSystem: ProductionSource, SourceId: run.Id + ":reprice"));
             }
             run.Status = ProductionRunStatus.Reversed;
             run.ReversedAt = clock.UtcNow;

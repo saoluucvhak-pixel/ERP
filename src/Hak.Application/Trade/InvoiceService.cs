@@ -506,9 +506,9 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
             if (inv.Status != InvoiceStatus.Posted) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Hóa đơn {inv.Number} chưa ghi sổ hoặc đã đảo.");
             await EnsureReversalDependenciesAsync(ctx, inv);
             await stock.RequireNoLockedWipAsync(ctx.CompanyId, inv.Id, $"Hóa đơn {inv.Number}");
-            // Tính lại đơn giá khi đảo: phần giá trị hóa đơn đã nằm trong hàng xuất được chuyển từ tồn kho sang giá vốn TRƯỚC khi ghi bút toán đảo,
+            // Tính lại đơn giá khi đảo: phần giá trị hóa đơn đã nằm trong hàng xuất được chuyển từ tồn kho sang nơi nhận (dở dang của lệnh đang chạy, chi phí phiếu sửa chữa đang mở; L8) hoặc giá vốn TRƯỚC khi ghi bút toán đảo,
             // để tài khoản tồn kho (có thể chặn số dư âm) không âm giữa chừng. Sổ kho: chỉ gỡ phần còn thuộc hàng tồn (adjustments bất biến, không xóa).
-            var shifts = await stock.ReverseValueAdjustmentsAsync(ctx, inv.Id, reversalDate, $"Đảo hóa đơn {inv.InvoiceSeries}/{inv.InvoiceNo}");
+            var shifts = await stock.ReverseValueAdjustmentsAsync(ctx, inv.Id, reversalDate, $"Đảo hóa đơn {inv.InvoiceSeries}/{inv.InvoiceNo}", $"Hóa đơn {inv.Number}");
             if (shifts.Count > 0) await PostRepriceShiftAsync(ctx, inv, shifts, reversalDate);
             await engine.ReverseCoreAsync(ctx, inv.VoucherId!.Value, reversalDate, $"Đảo hóa đơn {inv.InvoiceSeries}/{inv.InvoiceNo}: {reason}", allowModuleOwned: true);
             // T5: phần giá vốn lần tính giá cuối tháng đã chuyển sang bộ phận của hóa đơn này không nằm trong bút toán hóa đơn: trả về bộ phận của dòng xuất.
@@ -590,24 +590,14 @@ public sealed partial class InvoiceService(HakDbContext db, AccountingEngine eng
 
     /// <summary>
     /// The mirror reversal credits inventory for the whole inventory part booked at posting. If some of that stock has since been issued
-    /// (its cost already went to COGS inside the issues), the over-credit on inventory is moved to COGS: Dr inventory / Cr COGS.
+    /// (its cost already went out inside the issues), the over-credit on inventory is moved to where the goods went: Dr inventory / Cr COGS,
+    /// or Cr dở dang của lệnh đang chạy, chi phí của phiếu sửa chữa đang mở (L8, chị chốt 31/12/2026; <see cref="StockService.RepriceShiftLinesAsync"/>).
     /// </summary>
     private async Task PostRepriceShiftAsync(SessionContext ctx, CommercialInvoice inv, IReadOnlyList<StockService.RepriceShift> shifts, DateOnly date)
     {
         var cogs = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == ctx.CompanyId && m.RoleCode == "COGS").Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync()
                    ?? throw new DomainException(ErrorCodes.RuleRoleUnmapped, "Chưa ánh xạ vai trò tài khoản COGS.");
-        var itemIds = shifts.Select(x => x.ItemId).Distinct().ToList();
-        var accounts = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => i.InventoryAccountId);
-        var lines = new List<VoucherLineInput>();
-        foreach (var g in shifts.GroupBy(x => x.ItemId))
-        {
-            var amount = g.Sum(x => x.Amount);
-            if (amount == 0) continue;
-            var inventory = accounts[g.Key] ?? throw new DomainException(ErrorCodes.ValidationFailed, "Vật tư chưa có tài khoản tồn kho.");
-            var text = $"Tính lại giá khi đảo HĐ {inv.InvoiceNo}: phần hàng đã xuất chuyển từ tồn kho sang giá vốn";
-            lines.Add(new VoucherLineInput(inventory, amount > 0 ? Side.Debit : Side.Credit, Math.Abs(amount), Description: text));
-            lines.Add(new VoucherLineInput(cogs, amount > 0 ? Side.Credit : Side.Debit, Math.Abs(amount), Description: text));
-        }
+        var lines = await stock.RepriceShiftLinesAsync(shifts, cogs, $"Tính lại giá khi đảo HĐ {inv.InvoiceNo}");
         if (lines.Count == 0) return;
         await engine.PostSystemVoucherAsync(ctx, new VoucherInput(VoucherTypes.General, date, date, $"Tính lại giá vốn khi đảo hóa đơn {inv.InvoiceSeries}/{inv.InvoiceNo}", lines,
             SourceSystem: "HAK.INVOICE", SourceId: inv.Id + ":reprice"));
