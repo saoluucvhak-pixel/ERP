@@ -6,7 +6,7 @@ public sealed record ProductionRunRequest(Guid CostObjectId, Guid PeriodId, deci
 
 public sealed record BomRequest(IReadOnlyList<BomLineInput> Lines, string? Note);
 public sealed record WorkCenterRequest(Guid? Id, string Code, string Name, decimal LaborRatePerHour, decimal OverheadRatePerHour, bool IsActive = true);
-public sealed record IssueRequest(DateOnly Date, IReadOnlyList<BomLineInput>? Lines);
+public sealed record IssueRequest(DateOnly Date, IReadOnlyList<BomLineInput>? Lines, IReadOnlyList<Hak.Application.Inventory.ItemLotsInput>? Lots = null);
 public sealed record ConfirmWorkRequest(Guid WorkCenterId, DateOnly Date, decimal LaborHours, decimal MachineHours, string? Note);
 public sealed record MaterialReturnRequest(IReadOnlyList<MaterialReturnLine> Lines, DateOnly Date);
 public sealed record OutputRequest(decimal Quantity, DateOnly Date, IReadOnlyList<Hak.Domain.Inventory.LotPick>? Lots = null);
@@ -39,7 +39,7 @@ public static class ProductionEndpoints
         api.MapGet("/orders/{id:guid}/requirements", async (HttpContext http, Guid id, ProductionOrderService s) => Results.Ok(await s.RequirementsAsync(await http.SessionAsync(), id)));
         api.MapGet("/orders/{id:guid}/issues", async (HttpContext http, Guid id, ProductionOrderService s) => Results.Ok(await s.IssuesAsync(await http.SessionAsync(), id)));
         api.MapPost("/orders/{id:guid}/issues", async (HttpContext http, Guid id, IssueRequest r, ProductionOrderService s) =>
-        { var d = await s.CreateIssueAsync(await http.SessionAsync(), id, r.Lines, r.Date); return Results.Ok(new { d.Id, d.Number }); });
+        { var d = await s.CreateIssueAsync(await http.SessionAsync(), id, r.Lines, r.Date, r.Lots); return Results.Ok(new { d.Id, d.Number }); });
         api.MapGet("/orders/{id:guid}/returnable", async (HttpContext http, Guid id, ProductionOrderService s) => Results.Ok(await s.ReturnableAsync(await http.SessionAsync(), id)));
         api.MapPost("/orders/{id:guid}/returns", async (HttpContext http, Guid id, MaterialReturnRequest r, ProductionOrderService s) =>
             Results.Ok(await s.CreateReturnAsync(await http.SessionAsync(), id, r.Lines, r.Date)));

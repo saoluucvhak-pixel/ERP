@@ -8,7 +8,7 @@ import { navStore } from './nav'
 import { useAction } from './hooks'
 import { doneOf, type DoneOf, type Info } from './done'
 import { focusRowProps, useOpenTarget, intentTab } from './opentarget'
-import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
+import { addMoney, formatDate, formatMoney, optionalQuantity, parseMoney, subMoney, today } from './money'
 import { PeriodCostingView } from './Production'
 import { who } from './approval'
 import { QtyInput } from './QtyInput'
@@ -24,18 +24,20 @@ import { useListFilter } from './serverlist'
 import { useGroups } from './groupdata'
 import { CostCenterSelect } from './CostCenterSelect'
 import { useCostCenters } from './costcenters'
+import { lineLots, tracksLots, typedQuantity, type LotPick } from './lots'
+import { LotField } from './LotField'
 
-interface Item { id: string; code: string; name: string; unit: string }
+interface Item { id: string; code: string; name: string; unit: string; tracksLot?: boolean; tracksSerial?: boolean }
 interface Warehouse { id: string; code: string; name: string }
 interface CostObject { id: string; code: string; name: string; itemId: string }
 interface Bom { id: string; itemId: string; itemCode: string; itemName: string; note: string | null; lines: { rawItemId: string; rawCode: string; rawName: string; unit: string; quantityPerUnit: string; scrapRate: string }[] }
 interface WorkCenter { id: string; code: string; name: string; laborRatePerHour: string; overheadRatePerHour: string; isActive: boolean }
 type OrderStatus = 'Draft' | 'Released' | 'InProgress' | 'Completed' | 'Closed' | 'Cancelled'
-interface Order { id: string; number: string; itemId: string; itemCode: string; itemName: string; unit: string; plannedQuantity: string; actualQuantity: string | null; plannedStart: string; completedDate: string | null; status: OrderStatus; totalCost: string; unitCost: string; receiptDocumentId: string | null; note: string | null }
+interface Order { id: string; number: string; itemId: string; itemCode: string; itemName: string; unit: string; plannedQuantity: string; actualQuantity: string | null; plannedStart: string; completedDate: string | null; status: OrderStatus; totalCost: string; unitCost: string; receiptDocumentId: string | null; note: string | null; warehouseId?: string | null }
 interface Requirement { rawItemId: string; code: string; name: string; unit: string; required: string; issued: string; remaining: string; onHand: string; shortage: string }
 interface Confirmation { id: string; workDate: string; workCenterCode: string; workCenterName: string; laborHours: string; machineHours: string; laborCost: string; overheadCost: string; note: string | null; voided: boolean; voidReason: string | null }
 interface Issue { stockDocumentId: string; number: string; status: string; date: string; kind: 'MaterialIssue' | 'MaterialReturn' | 'Output' | 'ScrapRecovery'; quantity: string | null; value: string | null }
-interface Returnable { rawItemId: string; code: string; name: string; unit: string; quantity: string; value: string | null }
+interface Returnable { rawItemId: string; code: string; name: string; unit: string; quantity: string; value: string | null; lots?: LotPick[] | null }
 interface Usage { rawItemId: string; code: string; name: string; unit: string; standardQuantity: string; issuedQuantity: string; variance: string; cost: string }
 interface ExplodedRow { level: number; parentCode: string; itemId: string; code: string; name: string; unit: string; required: string; isSemiFinished: boolean }
 interface ExplodedMaterial { itemId: string; code: string; name: string; unit: string; required: string; onHand: string; reserved: string; available: string; shortage: string }
@@ -179,7 +181,15 @@ function OrderDetail({ order: o, centers, items, busy, act, ask, onError, dirtyR
   const [back, setBack] = useState<Record<string, string>>({})
   const [batch, setBatch] = useState('')
   const [docDate, setDocDate] = useState(today())
-  const [scrap, setScrap] = useState({ itemId: '', quantity: '', value: '' })
+  const [scrap, setScrap] = useState({ itemId: '', quantity: '', value: '', lots: '' })
+  // Ô lô, số sê-ri (chỉ vật tư theo dõi lô, số sê-ri): xuất nguyên vật liệu theo từng vật tư, trả nguyên vật liệu, thành phẩm nhập đợt, phần nhập lúc hoàn thành.
+  const [issueLots, setIssueLots] = useState<Record<string, string>>({})
+  const [backLots, setBackLots] = useState<Record<string, string>>({})
+  const [batchLots, setBatchLots] = useState('')
+  const [actualLots, setActualLots] = useState('')
+  const itemOf = (id: string) => items.find(i => i.id === id)
+  const product = itemOf(o.itemId)
+  const toIssue = reqs.filter(r => r.remaining !== '0' && !r.remaining.startsWith('-'))
   useEffect(() => {
     let stop = false
     Promise.all([get<Requirement[]>(`/production/orders/${o.id}/requirements`), get<Confirmation[]>(`/production/orders/${o.id}/confirmations`), get<Issue[]>(`/production/orders/${o.id}/issues`), get<Sheet>(`/production/orders/${o.id}/cost-sheet`), get<Returnable[]>(`/production/orders/${o.id}/returnable`)])
@@ -187,7 +197,8 @@ function OrderDetail({ order: o, centers, items, busy, act, ask, onError, dirtyR
     return () => { stop = true }
   }, [o.id, o.status, o.totalCost, busy, onError])
   const running = o.status === 'Released' || o.status === 'InProgress'
-  const dirty = running && [conf.labor, conf.machine, conf.note, batch, actual, scrap.quantity, scrap.value, ...Object.values(back)].some(v => v.trim())
+  const lotCol = running && toIssue.some(r => tracksLots(itemOf(r.rawItemId)))
+  const dirty = running && [conf.labor, conf.machine, conf.note, batch, actual, scrap.quantity, scrap.value, scrap.lots, batchLots, actualLots, ...Object.values(back), ...Object.values(backLots), ...Object.values(issueLots)].some(v => v.trim())
   useUnsavedGuard(dirty)
   useEffect(() => { dirtyRef.current = dirty; return () => { dirtyRef.current = false } }, [dirtyRef, dirty])
   const received = addMoney(issues.filter(i => i.kind === 'Output' && i.status === 'Posted').map(i => i.quantity ?? '0'))
@@ -206,32 +217,48 @@ function OrderDetail({ order: o, centers, items, busy, act, ask, onError, dirtyR
       </div>
 
       <h4>Nhu cầu nguyên vật liệu theo định mức</h4>
-      <div className="scroll"><table className="grid"><thead><tr><th>Nguyên vật liệu</th><th className="num">Cần theo định mức</th><th className="num">Đã xuất</th><th className="num">Còn phải xuất</th><th className="num">Tồn kho</th><th className="num">Thiếu</th></tr></thead>
+      <div className="scroll"><table className="grid"><thead><tr><th>Nguyên vật liệu</th><th className="num">Cần theo định mức</th><th className="num">Đã xuất</th><th className="num">Còn phải xuất</th><th className="num">Tồn kho</th><th className="num">Thiếu</th>{lotCol && <th title="Vật tư theo số sê-ri phải ghi số; vật tư theo lô để trống thì lúc ghi sổ tự chọn lô hạn gần nhất">Lô, số sê-ri xuất</th>}</tr></thead>
         <tbody>{reqs.map(r => <tr key={r.rawItemId}><td>{r.code} – {r.name}</td><td className="num">{formatMoney(r.required)} {r.unit}</td><td className="num">{formatMoney(r.issued)}</td><td className="num">{formatMoney(r.remaining)}</td><td className="num">{formatMoney(r.onHand)}</td>
-          <td className="num" style={{ color: r.shortage !== '0' ? 'var(--danger)' : undefined }}>{r.shortage !== '0' ? formatMoney(r.shortage) : ''}</td></tr>)}</tbody></table></div>
+          <td className="num" style={{ color: r.shortage !== '0' ? 'var(--danger)' : undefined }}>{r.shortage !== '0' ? formatMoney(r.shortage) : ''}</td>
+          {lotCol && <td>{(it => it && tracksLots(it) && toIssue.includes(r) && <LotField item={it} use="issue" label={`Lô, số sê-ri xuất ${r.code}`} quantity={r.remaining} value={issueLots[r.rawItemId] ?? ''}
+            onChange={v => setIssueLots(x => ({ ...x, [r.rawItemId]: v }))} suggest={o.warehouseId ? { warehouseId: o.warehouseId, date: today() } : null} disabled={busy} onError={onError} />)(itemOf(r.rawItemId))}</td>}</tr>)}</tbody></table></div>
 
       <h4>Phiếu kho của lệnh</h4>
       <table className="grid"><thead><tr><th>Phiếu kho</th><th>Loại</th><th>Ngày</th><th className="num">Thành phẩm</th><th>Trạng thái</th></tr></thead>
         <tbody>{issues.map(i => <tr key={i.stockDocumentId}><td><a href="#kho" onClick={e => { e.preventDefault(); navStore.go?.('stock', undefined, { stockTab: 'docs', open: { type: 'stockDocument', id: i.stockDocumentId } }) }}>{i.number}</a></td><td>{KIND_VI[i.kind]}</td><td>{formatDate(i.date)}</td><td className="num">{i.quantity ? `${formatMoney(i.quantity)} ${o.unit}` : ''}</td><td>{DOC_VI[i.status] ?? i.status}{i.status === 'Draft' ? ' — ghi sổ ở màn Kho' : ''}</td></tr>)}
           {issues.length === 0 && <tr><td colSpan={5} className="muted">Chưa xuất nguyên vật liệu.</td></tr>}</tbody></table>
-      {running && <div className="toolbar"><button disabled={busy || reqs.every(r => r.remaining === '0')} onClick={() => act((d: { id: string; number: string }) => ({ text: `Đã lập phiếu xuất nguyên vật liệu ${d.number} (nháp) theo phần còn phải xuất; ghi sổ ở màn Kho.`, links: [{ label: `Mở ${d.number}`, screen: 'stock', intent: { stockTab: 'docs', open: { type: 'stockDocument', id: d.id } } }] }), () => post(`/production/orders/${o.id}/issues`, { date: today(), lines: null }))}>Lập phiếu xuất nguyên vật liệu theo định mức</button></div>}
+      {running && <div className="toolbar"><button disabled={busy || reqs.every(r => r.remaining === '0')} onClick={() => act((d: { id: string; number: string }) => ({ text: `Đã lập phiếu xuất nguyên vật liệu ${d.number} (nháp) theo phần còn phải xuất; ghi sổ ở màn Kho.`, links: [{ label: `Mở ${d.number}`, screen: 'stock', intent: { stockTab: 'docs', open: { type: 'stockDocument', id: d.id } } }] }), async () => {
+        const lots = toIssue.flatMap(r => { const l = lineLots(issueLots[r.rawItemId] ?? '', itemOf(r.rawItemId), r.remaining, 'issue', `Lô, số sê-ri xuất ${r.code}`); return l ? [{ itemId: r.rawItemId, lots: l }] : [] })
+        const d = await post(`/production/orders/${o.id}/issues`, { date: today(), lines: null, lots }); setIssueLots({}); return d
+      })}>Lập phiếu xuất nguyên vật liệu theo định mức</button></div>}
 
       {o.status === 'InProgress' && <div className="form-row">
         <label>Ngày phiếu<input type="date" aria-label="Ngày phiếu trả và phiếu nhập từng đợt" value={docDate} onChange={e => setDocDate(e.target.value)} /></label>
         <label>Thành phẩm nhập đợt này ({o.unit})<QtyInput inputMode="decimal" value={batch} onChange={e => setBatch(e.target.value)} /></label>
+        {tracksLots(product) && <label>{product!.tracksSerial ? 'Số sê-ri thành phẩm' : 'Lô thành phẩm'}<LotField item={product!} use="receipt" label="Lô, số sê-ri thành phẩm nhập đợt này" quantity={null} value={batchLots} onChange={setBatchLots} disabled={busy} /></label>}
         <button disabled={busy || !batch} title="Nhập theo giá thành kế hoạch; khi hoàn thành lệnh, các đợt được đưa về giá thành thực tế" onClick={() => {
           const q = parseMoney(batch)
           if (!q) { onError(new Error('Số lượng nhập đợt này không hợp lệ.')); return }
-          act(made('Đã lập phiếu nhập thành phẩm'), async () => { const d = await post(`/production/orders/${o.id}/outputs`, { quantity: q, date: docDate }); setBatch(''); return d })
+          act(made('Đã lập phiếu nhập thành phẩm'), async () => {
+            const lots = lineLots(batchLots, product, q, 'receipt', 'Lô, số sê-ri thành phẩm nhập đợt này')
+            const d = await post(`/production/orders/${o.id}/outputs`, { quantity: q, date: docDate, lots }); setBatch(''); setBatchLots(''); return d
+          })
         }}>Nhập thành phẩm một đợt</button></div>}
       {o.status === 'InProgress' && returnable.length > 0 && <details><summary>Trả nguyên vật liệu thừa về kho</summary>
-        <table className="grid"><thead><tr><th>Nguyên vật liệu</th><th className="num">Còn trả được</th><th className="num">Giá trị theo giá đã xuất</th><th className="num">Trả lại</th></tr></thead>
+        <table className="grid"><thead><tr><th>Nguyên vật liệu</th><th className="num">Còn trả được</th><th className="num">Giá trị theo giá đã xuất</th><th className="num">Trả lại</th>{returnable.some(r => tracksLots(itemOf(r.rawItemId))) && <th>Lô, số sê-ri trả</th>}</tr></thead>
           <tbody>{returnable.map(r => <tr key={r.rawItemId}><td>{r.code} – {r.name}</td><td className="num">{formatMoney(r.quantity)} {r.unit}</td><td className="num">{r.value === null ? 'chưa tính giá xuất' : formatMoney(r.value)}</td>
-            <td className="num"><QtyInput className="num" aria-label={`Trả lại ${r.code}`} disabled={r.value === null} value={back[r.rawItemId] ?? ''} onChange={e => setBack({ ...back, [r.rawItemId]: e.target.value })} /></td></tr>)}</tbody></table>
+            <td className="num"><QtyInput className="num" aria-label={`Trả lại ${r.code}`} disabled={r.value === null} value={back[r.rawItemId] ?? ''} onChange={e => setBack({ ...back, [r.rawItemId]: e.target.value })} /></td>
+            {returnable.some(x => tracksLots(itemOf(x.rawItemId))) && <td>{(it => it && tracksLots(it) && <LotField item={it} use="return" label={`Lô, số sê-ri trả ${r.code}`} quantity={typedQuantity(back[r.rawItemId] ?? '')} options={r.lots}
+              value={backLots[r.rawItemId] ?? ''} onChange={v => setBackLots(x => ({ ...x, [r.rawItemId]: v }))} disabled={busy || r.value === null} />)(itemOf(r.rawItemId))}</td>}</tr>)}</tbody></table>
         <button disabled={busy || !Object.values(back).some(v => v.trim())} onClick={() => {
-          const lines = Object.entries(back).filter(([, v]) => v.trim()).map(([rawItemId, v]) => ({ rawItemId, quantity: parseMoney(v) }))
-          if (lines.some(l => !l.quantity)) { onError(new Error('Số lượng trả lại không hợp lệ.')); return }
-          act(made('Đã lập phiếu trả nguyên vật liệu'), async () => { const d = await post(`/production/orders/${o.id}/returns`, { lines, date: docDate }); setBack({}); return d })
+          act(made('Đã lập phiếu trả nguyên vật liệu'), async () => {
+            const lines = Object.entries(back).filter(([, v]) => v.trim()).map(([rawItemId, v]) => {
+              const code = returnable.find(r => r.rawItemId === rawItemId)?.code ?? '', quantity = optionalQuantity(v, `Trả lại ${code}`)
+              if (!quantity) throw new Error(`Số lượng trả lại ${code} không hợp lệ.`)
+              return { rawItemId, quantity, lots: lineLots(backLots[rawItemId] ?? '', itemOf(rawItemId), quantity, 'return', `Lô, số sê-ri trả ${code}`) }
+            })
+            const d = await post(`/production/orders/${o.id}/returns`, { lines, date: docDate }); setBack({}); setBackLots({}); return d
+          })
         }}>Lập phiếu trả nguyên vật liệu</button></details>}
       {o.status === 'InProgress' && <details><summary>Nhập phế liệu, sản phẩm phụ thu hồi</summary>
         <p className="muted">Giá trị thu hồi ước tính ghi Có dở dang của lệnh, trừ khỏi giá thành thành phẩm; không tính vào sản lượng thành phẩm.</p>
@@ -239,10 +266,14 @@ function OrderDetail({ order: o, centers, items, busy, act, ask, onError, dirtyR
           <label>Phế liệu<ItemSelect ariaLabel="Phế liệu thu hồi" items={choices(items.filter(i => i.id !== o.itemId), scrap.itemId)} value={scrap.itemId} onChange={id => setScrap({ ...scrap, itemId: id })} /></label>
           <label>Số lượng<QtyInput inputMode="decimal" value={scrap.quantity} onChange={e => setScrap({ ...scrap, quantity: e.target.value })} /></label>
           <label>Giá trị thu hồi ước tính<MoneyInput value={scrap.value} onChange={e => setScrap({ ...scrap, value: e.target.value })} /></label>
+          {(it => it && tracksLots(it) && <label>{it.tracksSerial ? 'Số sê-ri' : 'Lô'}<LotField item={it} use="receipt" label="Lô, số sê-ri phế liệu" quantity={null} value={scrap.lots} onChange={v => setScrap({ ...scrap, lots: v })} disabled={busy} /></label>)(itemOf(scrap.itemId))}
           <button disabled={busy || !scrap.itemId || !scrap.quantity || !scrap.value} onClick={() => {
             const quantity = parseMoney(scrap.quantity), value = parseMoney(scrap.value)
             if (!quantity || !value) { onError(new Error('Số lượng hoặc giá trị thu hồi không hợp lệ.')); return }
-            act(made('Đã lập phiếu nhập phế liệu thu hồi'), async () => { const d = await post(`/production/orders/${o.id}/scrap`, { lines: [{ itemId: scrap.itemId, quantity, value }], date: docDate }); setScrap({ itemId: '', quantity: '', value: '' }); return d })
+            act(made('Đã lập phiếu nhập phế liệu thu hồi'), async () => {
+              const lots = lineLots(scrap.lots, itemOf(scrap.itemId), quantity, 'receipt', 'Lô, số sê-ri phế liệu')
+              const d = await post(`/production/orders/${o.id}/scrap`, { lines: [{ itemId: scrap.itemId, quantity, value, lots }], date: docDate }); setScrap({ itemId: '', quantity: '', value: '', lots: '' }); return d
+            })
           }}>Lập phiếu nhập phế liệu</button></div></details>}
 
       <h4>Báo công</h4>
@@ -281,10 +312,16 @@ function OrderDetail({ order: o, centers, items, busy, act, ask, onError, dirtyR
 
       {o.status === 'InProgress' && <div className="form-row">
         <label>{received !== '0' ? `Tổng thành phẩm của cả lệnh, gồm ${formatMoney(received)} đã nhập` : 'Số lượng thành phẩm thực nhập'} ({o.unit})<QtyInput inputMode="decimal" value={actual} onChange={e => setActual(e.target.value)} /></label>
+        {tracksLots(product) && <label title="Lô, số sê-ri của phần thành phẩm nhập thêm lúc hoàn thành (tổng trừ các đợt đã nhập)">{product!.tracksSerial ? 'Số sê-ri phần nhập thêm' : 'Lô phần nhập thêm'}<LotField item={product!} use="receipt" label="Lô, số sê-ri thành phẩm nhập lúc hoàn thành" quantity={null} value={actualLots} onChange={setActualLots} disabled={busy} /></label>}
         <button className="primary" disabled={busy || !actual} title="Ghi Nhật ký phân bổ chi phí chế biến và lập phiếu nhập thành phẩm Nháp" onClick={() => {
           const q = parseMoney(actual)
           if (!q) { onError(new Error('Số lượng thực nhập không hợp lệ.')); return }
-          act(q === received ? `Đã hoàn thành ${o.number}; thành phẩm đã nhập đủ theo các đợt.` : `Đã hoàn thành ${o.number}; phiếu nhập thành phẩm nháp chờ ${who()} ghi sổ ở màn Kho.`, () => post(`/production/orders/${o.id}/complete`, { actualQuantity: q, date: today() }))
+          const extra = subMoney(q, received)
+          act(q === received ? `Đã hoàn thành ${o.number}; thành phẩm đã nhập đủ theo các đợt.` : `Đã hoàn thành ${o.number}; phiếu nhập thành phẩm nháp chờ ${who()} ghi sổ ở màn Kho.`, async () => {
+            // Phần nhập thêm lúc hoàn thành mới có lô; đã nhập đủ qua các đợt thì không gửi lô (máy chủ báo nếu có).
+            const lots = extra === '0' || extra.startsWith('-') ? null : lineLots(actualLots, product, extra, 'receipt', 'Lô, số sê-ri thành phẩm nhập lúc hoàn thành')
+            await post(`/production/orders/${o.id}/complete`, { actualQuantity: q, date: today(), lots }); setActualLots('')
+          })
         }}>Hoàn thành lệnh</button>
         <span className="muted">Cần mọi phiếu kho của lệnh đã ghi sổ và nguyên vật liệu đã có giá xuất. Các đợt đã nhập được đưa về cùng giá thành thực tế: phần còn tồn vào tồn kho, phần đã xuất vào giá vốn.</span></div>}
     </section>

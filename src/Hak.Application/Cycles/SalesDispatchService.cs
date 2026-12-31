@@ -17,7 +17,8 @@ namespace Hak.Application.Cycles;
 
 public sealed record DispatchLineInput(int OrderLineNo, decimal Quantity);
 public sealed record DispatchInput(Guid OrderId, Guid WarehouseId, DateOnly DispatchDate, string? ShipTo, string? Note, IReadOnlyList<DispatchLineInput> Lines);
-public sealed record DeliveryLineInput(int DispatchLineNo, decimal Quantity);
+/// <param name="Lots">Hàng theo dõi lô, số sê-ri: lô, số sê-ri của hàng giao, ghi vào dòng phiếu xuất nháp (T12: hàng theo số sê-ri phải có số mới ghi sổ được; hàng theo lô để trống thì tự chọn lô hạn gần nhất lúc ghi sổ).</param>
+public sealed record DeliveryLineInput(int DispatchLineNo, decimal Quantity, IReadOnlyList<LotPick>? Lots = null);
 public sealed record DeliveryInput(Guid DispatchOrderId, DateOnly DeliveryDate, string? ShipTo, string? Carrier, string? DeliveryStaff, string? WaybillNo, string? Note,
     IReadOnlyList<DeliveryLineInput> Lines);
 
@@ -144,7 +145,7 @@ public sealed class SalesDispatchService(HakDbContext db, StockService stock, In
                 $"Giao hàng theo lệnh {d.Number}", lines.Select(l =>
                 {
                     var dl = d.Lines.First(x => x.LineNo == l.DispatchLineNo);
-                    return new StockLineInput(dl.ItemId, l.Quantity, CounterAccountId: cogs, OrderId: d.OrderId, OrderLineNo: dl.OrderLineNo);
+                    return new StockLineInput(dl.ItemId, l.Quantity, CounterAccountId: cogs, OrderId: d.OrderId, OrderLineNo: dl.OrderLineNo, Lots: l.Lots is { Count: > 0 } ? l.Lots : null);
                 }).ToList(), PartnerId: d.PartnerId));
 
             var del = new SalesDelivery

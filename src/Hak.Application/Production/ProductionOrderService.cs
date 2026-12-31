@@ -47,7 +47,7 @@ public sealed record ExplodedMaterial(Guid ItemId, string Code, string Name, str
 public sealed record BomExplosion(Guid ItemId, string Code, string Name, string Unit, decimal Quantity, Guid? WarehouseId, IReadOnlyList<ExplodedRow> Levels, IReadOnlyList<ExplodedMaterial> Materials);
 
 public sealed record ProductionOrderRow(Guid Id, string Number, Guid ItemId, string ItemCode, string ItemName, string Unit, decimal PlannedQuantity, decimal? ActualQuantity,
-    DateOnly PlannedStart, DateOnly? CompletedDate, ProductionOrderStatus Status, decimal TotalCost, decimal UnitCost, Guid? ReceiptDocumentId, string? Note);
+    DateOnly PlannedStart, DateOnly? CompletedDate, ProductionOrderStatus Status, decimal TotalCost, decimal UnitCost, Guid? ReceiptDocumentId, string? Note, Guid? WarehouseId = null);
 
 public sealed record ConfirmationRow(Guid Id, DateOnly WorkDate, string WorkCenterCode, string WorkCenterName, decimal LaborHours, decimal MachineHours, decimal LaborCost, decimal OverheadCost,
     string? Note, bool Voided, string? VoidReason);
@@ -56,7 +56,8 @@ public sealed record ConfirmationRow(Guid Id, DateOnly WorkDate, string WorkCent
 public sealed record OrderIssueRow(Guid StockDocumentId, string Number, StockDocumentStatus Status, DateOnly Date, ProductionDocumentKind Kind, decimal? Quantity, decimal? Value);
 
 /// <summary>Nguyên vật liệu còn trả lại kho được: đã xuất và ghi sổ trừ phần đã trả (kể cả phiếu trả nháp), giá trị tương ứng theo giá đã xuất cho lệnh.</summary>
-public sealed record ReturnableRow(Guid RawItemId, string Code, string Name, string Unit, decimal Quantity, decimal? Value);
+/// <param name="Lots">Nguyên vật liệu theo dõi lô, số sê-ri: phần còn trả được của từng lô (lô đã xuất cho lệnh trừ các phiếu trả nháp hoặc đã ghi); vật tư thường là null.</param>
+public sealed record ReturnableRow(Guid RawItemId, string Code, string Name, string Unit, decimal Quantity, decimal? Value, IReadOnlyList<LotPick>? Lots = null);
 /// <param name="Lots">Nguyên vật liệu theo dõi lô, số sê-ri: lô của hàng trả, trong các lô đã xuất cho lệnh (T11). Để trống thì lấy theo phiếu xuất khi chỉ có một cách hiểu.</param>
 public sealed record MaterialReturnLine(Guid RawItemId, decimal Quantity, IReadOnlyList<LotPick>? Lots = null);
 
@@ -237,7 +238,11 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
     }
 
     /// <summary>Lập phiếu xuất kho nguyên vật liệu Nháp cho lệnh: mặc định phần còn thiếu so với định mức, đối ứng TK dở dang của lệnh. Ghi sổ phiếu ở màn Kho.</summary>
-    public async Task<StockDocument> CreateIssueAsync(SessionContext ctx, Guid orderId, IReadOnlyList<BomLineInput>? lines, DateOnly date)
+    /// <param name="lots">
+    /// Nguyên vật liệu theo dõi lô, số sê-ri: lô, số sê-ri của hàng xuất theo từng vật tư, ghi vào dòng phiếu nháp (T12: vật tư theo số sê-ri phải có số mới ghi sổ được;
+    /// vật tư theo lô để trống thì lúc ghi sổ tự chọn lô hạn gần nhất). Tổng, số sê-ri do phiếu kho kiểm như phiếu lập tay.
+    /// </param>
+    public async Task<StockDocument> CreateIssueAsync(SessionContext ctx, Guid orderId, IReadOnlyList<BomLineInput>? lines, DateOnly date, IReadOnlyList<ItemLotsInput>? lots = null)
     {
         ctx.Require(Permissions.ProductionManage);
         ctx.Require(Permissions.StockDocument);
@@ -253,9 +258,10 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
             if (toIssue.Count == 0) throw new DomainException(ErrorCodes.ValidationFailed, "Đã xuất đủ nguyên vật liệu theo định mức.");
             var bomItems = (await NormAsync(ctx.CompanyId, o)).Select(l => l.RawItemId).ToList();
             if (toIssue.Any(l => !bomItems.Contains(l.RawItemId))) throw new DomainException(ErrorCodes.ValidationFailed, "Chỉ xuất nguyên vật liệu có trong định mức của thành phẩm.");
+            var lotOf = LotsByItem(lots, toIssue.Select(l => l.RawItemId).ToList());
             // L2: bộ phận của lệnh là kế thừa, đã ngừng dùng vẫn lập phiếu được.
             var doc = await engine.WithInheritedCentersAsync([o.CostCenterId], () => stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Issue, o.WarehouseId, date, date, $"Xuất nguyên vật liệu cho lệnh sản xuất {o.Number}",
-                toIssue.Select(l => new StockLineInput(l.RawItemId, l.Qty, CounterAccountId: wip, CostCenterId: o.CostCenterId)).ToList())));
+                toIssue.Select(l => new StockLineInput(l.RawItemId, l.Qty, CounterAccountId: wip, CostCenterId: o.CostCenterId, Lots: lotOf.GetValueOrDefault(l.RawItemId))).ToList())));
             db.ProductionOrderIssues.Add(new ProductionOrderIssue { Id = Ids.New(), CompanyId = ctx.CompanyId, OrderId = o.Id, StockDocumentId = doc.Id });
             if (o.Status == ProductionOrderStatus.Released) { o.Status = ProductionOrderStatus.InProgress; }
             o.RowVersion++;
@@ -265,11 +271,45 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
         });
     }
 
+    /// <summary>Lô theo vật tư của phiếu xuất: mỗi vật tư một lần, chỉ vật tư có trên phiếu, vật tư có hai dòng thì không biết lô thuộc dòng nào nên báo.</summary>
+    private static Dictionary<Guid, IReadOnlyList<LotPick>> LotsByItem(IReadOnlyList<ItemLotsInput>? lots, IReadOnlyList<Guid> lineItems)
+    {
+        var given = (lots ?? []).Where(l => l.Lots is { Count: > 0 }).ToList();
+        if (given.GroupBy(l => l.ItemId).Any(g => g.Count() > 1)) throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi nguyên vật liệu chỉ ghi lô, số sê-ri một lần.");
+        foreach (var l in given)
+        {
+            var n = lineItems.Count(i => i == l.ItemId);
+            if (n == 0) throw new DomainException(ErrorCodes.ValidationFailed, "Có lô, số sê-ri của nguyên vật liệu không có trên phiếu xuất.");
+            if (n > 1) throw new DomainException(ErrorCodes.ValidationFailed, "Nguyên vật liệu có hai dòng trên phiếu xuất; gộp thành một dòng rồi ghi lô, số sê-ri.");
+        }
+        return given.ToDictionary(l => l.ItemId, l => l.Lots);
+    }
+
     public async Task<IReadOnlyList<ReturnableRow>> ReturnableAsync(SessionContext ctx, Guid orderId)
     {
         ctx.Require(Permissions.ReportView);
-        await LoadAsync(ctx, orderId, tracking: false);
-        return await ReturnableCoreAsync(orderId);
+        var o = await LoadAsync(ctx, orderId, tracking: false);
+        var rows = await ReturnableCoreAsync(orderId);
+        // Nguyên vật liệu theo dõi lô, số sê-ri: kèm phần còn trả được của từng lô để màn hình gợi ý (cùng cách tính lúc lập phiếu trả).
+        var result = new List<ReturnableRow>(rows.Count);
+        foreach (var r in rows)
+        {
+            var (issued, returned) = await ReturnSourcesAsync(o.Id, r.RawItemId);
+            result.Add(r with { Lots = await stock.ReturnableLotsAsync(ctx.CompanyId, r.RawItemId, issued, returned, null) });
+        }
+        return result;
+    }
+
+    /// <summary>Dòng sổ xuất của nguyên vật liệu cho lệnh (đã ghi sổ, không phải dòng đảo) và lô đã ghi trên các phiếu trả nháp hoặc đã ghi của lệnh.</summary>
+    private async Task<(List<Guid> Issued, List<string?> Returned)> ReturnSourcesAsync(Guid orderId, Guid rawItemId)
+    {
+        var issued = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id join m in db.StockMovements on d.Id equals m.DocumentId
+                            where i.OrderId == orderId && i.Kind == ProductionDocumentKind.MaterialIssue && d.Status == StockDocumentStatus.Posted && m.ItemId == rawItemId && m.Quantity < 0 && m.ReversesMovementId == null
+                            select m.Id).ToListAsync();
+        var returned = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id join dl in db.StockDocumentLines on d.Id equals dl.DocumentId
+                              where i.OrderId == orderId && i.Kind == ProductionDocumentKind.MaterialReturn && (d.Status == StockDocumentStatus.Draft || d.Status == StockDocumentStatus.Posted) && dl.ItemId == rawItemId
+                              select dl.LotsJson).ToListAsync();
+        return (issued, returned);
     }
 
     /// <summary>
@@ -301,12 +341,7 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
                 if (r.Value is not { } value)
                     throw new DomainException(ErrorCodes.CostingPending, $"{r.Code}: phiếu xuất cho lệnh chưa có giá xuất. Tính giá xuất kho tháng đó ở màn Kho rồi mới lập phiếu trả.");
                 // T11: lô, số sê-ri của hàng trả lấy trong các lô đã xuất cho lệnh, trừ phần các phiếu trả trước đã ghi.
-                var issued = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id join m in db.StockMovements on d.Id equals m.DocumentId
-                                    where i.OrderId == o.Id && i.Kind == ProductionDocumentKind.MaterialIssue && d.Status == StockDocumentStatus.Posted && m.ItemId == l.RawItemId && m.Quantity < 0 && m.ReversesMovementId == null
-                                    select m.Id).ToListAsync();
-                var returned = await (from i in db.ProductionOrderIssues join d in db.StockDocuments on i.StockDocumentId equals d.Id join dl in db.StockDocumentLines on d.Id equals dl.DocumentId
-                                      where i.OrderId == o.Id && i.Kind == ProductionDocumentKind.MaterialReturn && (d.Status == StockDocumentStatus.Draft || d.Status == StockDocumentStatus.Posted) && dl.ItemId == l.RawItemId
-                                      select dl.LotsJson).ToListAsync();
+                var (issued, returned) = await ReturnSourcesAsync(o.Id, l.RawItemId);
                 var lots = await stock.SourceLotsAsync(ctx.CompanyId, l.RawItemId, issued, returned, l.Quantity, l.Lots, null, $"Lệnh {o.Number}, trả {r.Code}");
                 input.Add(new StockLineInput(l.RawItemId, l.Quantity, l.Quantity == r.Quantity ? value : Math.Round(value * l.Quantity / r.Quantity, dp, MidpointRounding.AwayFromZero), wip, CostCenterId: o.CostCenterId, Lots: lots));
             }
@@ -672,7 +707,7 @@ public sealed class ProductionOrderService(HakDbContext db, AccountingEngine eng
         var ids = orders.Select(o => o.ItemId).Distinct().ToList();
         var items = await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id);
         return orders.Select(o => new ProductionOrderRow(o.Id, o.Number, o.ItemId, items[o.ItemId].Code, items[o.ItemId].Name, items[o.ItemId].Unit, o.PlannedQuantity, o.ActualQuantity,
-            o.PlannedStart, o.CompletedDate, o.Status, o.TotalCost, o.UnitCost, o.ReceiptDocumentId, o.Note)).ToList();
+            o.PlannedStart, o.CompletedDate, o.Status, o.TotalCost, o.UnitCost, o.ReceiptDocumentId, o.Note, o.WarehouseId)).ToList();
     }
 
     public async Task<IReadOnlyList<ConfirmationRow>> ConfirmationsAsync(SessionContext ctx, Guid orderId)

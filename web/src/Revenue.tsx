@@ -19,6 +19,9 @@ import { QtyInput } from './QtyInput'
 import { SmartFilter } from './SmartFilter'
 import { useListFilter } from './serverlist'
 import { everyOrder } from './everytrade'
+import { lineLots, tracksLots, typedQuantity } from './lots'
+import { LotField } from './LotField'
+import { useTrackedItems } from './trackeditems'
 
 interface DLine { lineNo: number; orderLineNo: number; itemId: string; itemCode: string; itemName: string; unit: string; quantity: string; delivered: string; outstanding: string }
 interface DeliveryLine { lineNo: number; dispatchLineNo: number; itemCode: string; itemName: string; unit: string; quantity: string }
@@ -100,13 +103,15 @@ export function RevenueView() {
   })
 
   // ---- create delivery
-  const [delivering, setDelivering] = useState<{ d: Dispatch; qty: Record<number, string>; carrier: string; staff: string; waybill: string; date: string } | null>(null)
+  const [delivering, setDelivering] = useState<{ d: Dispatch; qty: Record<number, string>; lots?: Record<number, string>; carrier: string; staff: string; waybill: string; date: string } | null>(null)
+  const tracked = useTrackedItems()   // hàng theo dõi lô, số sê-ri: ô lô ở phiếu giao (T12: hàng theo số sê-ri phải ghi số mới ghi sổ phiếu xuất được)
   const createDelivery = () => run(async () => {
     if (!delivering) return
     const lines = delivering.d.lines.map(l => ({ dispatchLineNo: l.lineNo, q: delivering.qty[l.lineNo] === undefined ? l.outstanding : optionalQuantity(delivering.qty[l.lineNo], `Số lượng giao dòng ${l.lineNo}`) })).filter(l => l.q && l.q !== '0')
     if (lines.length === 0) { setError(new Error('Chưa có dòng nào có số lượng giao.')); return }
     const res = await post<{ number: string; stockDocumentId: string }>('/cycles/revenue/deliveries', { dispatchOrderId: delivering.d.id, deliveryDate: delivering.date, shipTo: null,
-      carrier: delivering.carrier || null, deliveryStaff: delivering.staff || null, waybillNo: delivering.waybill || null, note: null, lines: lines.map(l => ({ dispatchLineNo: l.dispatchLineNo, quantity: l.q })) })
+      carrier: delivering.carrier || null, deliveryStaff: delivering.staff || null, waybillNo: delivering.waybill || null, note: null, lines: lines.map(l => ({ dispatchLineNo: l.dispatchLineNo, quantity: l.q,
+        lots: lineLots(delivering.lots?.[l.dispatchLineNo] ?? '', tracked.get(delivering.d.lines.find(x => x.lineNo === l.dispatchLineNo)?.itemId ?? ''), l.q, 'issue', `Lô, số sê-ri giao dòng ${l.dispatchLineNo}`) })) })
     setInfo({ text: `Đã lập phiếu giao hàng ${res.number} và phiếu xuất kho Nháp. Ghi sổ phiếu xuất kho ở màn Kho (${who()} ghi sổ).`, links: [{ label: 'Mở phiếu xuất kho', screen: 'stock', intent: { stockTab: 'docs', open: { type: 'stockDocument', id: res.stockDocumentId } } }] }); setDelivering(null); await load()
   })
 
@@ -243,9 +248,12 @@ export function RevenueView() {
               <label>Nhân viên giao hàng<input value={delivering.staff} onChange={e => setDelivering(v => v && { ...v, staff: e.target.value })} /></label>
               <label>Vận đơn số<input value={delivering.waybill} onChange={e => setDelivering(v => v && { ...v, waybill: e.target.value })} /></label>
             </div>
-            <table className="grid"><thead><tr><th>Hàng</th><th className="num">Còn phải giao</th><th className="num">Giao lần này</th></tr></thead>
+            <table className="grid"><thead><tr><th>Hàng</th><th className="num">Còn phải giao</th><th className="num">Giao lần này</th>{delivering.d.lines.some(l => l.outstanding !== '0' && tracksLots(tracked.get(l.itemId))) && <th title="Hàng theo số sê-ri phải ghi số; hàng theo lô để trống thì lúc ghi sổ tự chọn lô hạn gần nhất">Lô, số sê-ri</th>}</tr></thead>
               <tbody>{delivering.d.lines.filter(l => l.outstanding !== '0').map(l => <tr key={l.lineNo}><td>{l.itemCode} – {l.itemName}</td><td className="num">{formatMoney(l.outstanding)}</td>
-                <td><QtyInput className="num" aria-label={`Giao dòng ${l.lineNo}`} value={delivering.qty[l.lineNo] ?? formatMoney(l.outstanding)} onChange={e => setDelivering(v => v && { ...v, qty: { ...v.qty, [l.lineNo]: e.target.value } })} /></td></tr>)}</tbody></table>
+                <td><QtyInput className="num" aria-label={`Giao dòng ${l.lineNo}`} value={delivering.qty[l.lineNo] ?? formatMoney(l.outstanding)} onChange={e => setDelivering(v => v && { ...v, qty: { ...v.qty, [l.lineNo]: e.target.value } })} /></td>
+                {delivering.d.lines.some(x => x.outstanding !== '0' && tracksLots(tracked.get(x.itemId))) && <td>{(it => it && <LotField item={it} use="issue" label={`Lô, số sê-ri giao dòng ${l.lineNo}`}
+                  quantity={delivering.qty[l.lineNo] === undefined ? l.outstanding : typedQuantity(delivering.qty[l.lineNo])} value={delivering.lots?.[l.lineNo] ?? ''}
+                  onChange={t => setDelivering(v => v && { ...v, lots: { ...v.lots, [l.lineNo]: t } })} suggest={{ warehouseId: delivering.d.warehouseId, date: delivering.date }} disabled={busy} onError={setError} />)(tracked.get(l.itemId))}</td>}</tr>)}</tbody></table>
             <div className="toolbar"><button className="primary" disabled={busy} onClick={createDelivery}>Lập phiếu giao hàng + phiếu xuất kho nháp</button><button onClick={() => setDelivering(null)}>Đóng</button></div>
           </div>)}
       </div>

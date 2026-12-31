@@ -14,6 +14,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Application.Assets;
 
 public sealed record RepairMaterialInput(Guid ItemId, decimal Quantity, decimal UnitPrice);
+/// <summary>Lô, số sê-ri của một vật tư đề xuất (theo Id dòng vật tư của phiếu sửa chữa) khi lập phiếu xuất kho: tổng bằng số lượng đề xuất.</summary>
+public sealed record RepairMaterialLotsInput(Guid MaterialId, IReadOnlyList<LotPick> Lots);
 
 public sealed record AssetRepairInput(Guid AssetId, RepairType Type, DateOnly ReportedDate, string Description, Guid? RequestId = null, Guid? ScheduleId = null, string? Vendor = null,
     string? AssignedTech = null, string? RootCause = null, string? SolutionPlan = null, decimal EstimatedLaborCost = 0, IReadOnlyList<RepairMaterialInput>? Materials = null);
@@ -167,7 +169,8 @@ public sealed partial class AssetRepairService(HakDbContext db, StockService sto
     /// Lập phiếu xuất kho Nháp cho các vật tư đã đề xuất (đối ứng TK chi phí chọn khi xuất). Ghi sổ phiếu ở màn Kho.
     /// Bộ phận (anh duyệt 30/12/2026): chọn khi xuất thì lưu cho phiếu sửa chữa; không chọn thì theo phiếu sửa chữa, rồi bộ phận duy nhất của thẻ tài sản, rồi bộ phận của kho lúc ghi sổ.
     /// </summary>
-    public async Task<StockDocument> IssueMaterialsAsync(SessionContext ctx, Guid id, Guid warehouseId, Guid counterAccountId, DateOnly date, Guid? costCenterId = null)
+    /// <param name="lots">Vật tư theo dõi lô, số sê-ri: lô, số sê-ri của hàng xuất theo từng dòng vật tư, ghi vào dòng phiếu nháp (T12: vật tư theo số sê-ri phải có số mới ghi sổ được).</param>
+    public async Task<StockDocument> IssueMaterialsAsync(SessionContext ctx, Guid id, Guid warehouseId, Guid counterAccountId, DateOnly date, Guid? costCenterId = null, IReadOnlyList<RepairMaterialLotsInput>? lots = null)
     {
         ctx.Require(Permissions.AssetManage);
         ctx.Require(Permissions.StockDocument);
@@ -179,10 +182,14 @@ public sealed partial class AssetRepairService(HakDbContext db, StockService sto
             var dead = await DeadDocumentsAsync(r);
             var pending = r.Materials.Where(m => m.Status == RepairMaterialStatus.Pending || m.Status == RepairMaterialStatus.Issued && dead.Contains(m.StockDocumentId ?? Guid.Empty)).ToList();
             if (pending.Count == 0) throw new DomainException(ErrorCodes.ValidationFailed, "Không còn vật tư chờ xuất.");
+            var given = (lots ?? []).Where(l => l.Lots is { Count: > 0 }).ToList();
+            if (given.GroupBy(l => l.MaterialId).Any(g => g.Count() > 1)) throw new DomainException(ErrorCodes.ValidationFailed, "Mỗi dòng vật tư chỉ ghi lô, số sê-ri một lần.");
+            if (given.Any(l => pending.All(m => m.Id != l.MaterialId))) throw new DomainException(ErrorCodes.ValidationFailed, $"Có lô, số sê-ri của vật tư không còn chờ xuất trên phiếu {r.Number}.");
+            var lotOf = given.ToDictionary(l => l.MaterialId, l => l.Lots);
             if (costCenterId is not null) { await Management.CostCenterService.RequireActiveAsync(db, ctx.CompanyId, [costCenterId]); r.CostCenterId = costCenterId; }
             var center = r.CostCenterId ?? await AssetCenterAsync(ctx.CompanyId, r.AssetId, date);
             var doc = await stock.CreateDocumentAsync(ctx, new StockDocumentInput(StockDocumentType.Issue, warehouseId, date, date, $"Xuất vật tư sửa chữa theo phiếu {r.Number}",
-                pending.Select(m => new StockLineInput(m.ItemId, m.QtyRequested, CounterAccountId: counterAccountId, CostCenterId: center)).ToList()));
+                pending.Select(m => new StockLineInput(m.ItemId, m.QtyRequested, CounterAccountId: counterAccountId, CostCenterId: center, Lots: lotOf.GetValueOrDefault(m.Id))).ToList()));
             foreach (var m in pending) { m.Status = RepairMaterialStatus.Issued; m.QtyIssued = m.QtyRequested; m.StockDocumentId = doc.Id; }
             r.RowVersion++;
             await audit.AppendAsync(ctx.CompanyId, ctx, "asset_repair.issue", "asset", r.AssetId.ToString(), new { r.Number, doc = doc.Number }, r.RowVersion);

@@ -21,6 +21,8 @@ import { useFilterState } from './filterstate'
 import { matchesQuery } from './filter'
 import { RepairButtons } from './AssetPrint'
 import { QtyInput } from './QtyInput'
+import { lineLots, tracksLots } from './lots'
+import { LotField } from './LotField'
 
 const RepairCostsModal = lazy(() => loadPart(import('./RepairCosts')).then(m => ({ default: m.RepairCostsModal })))
 
@@ -30,7 +32,7 @@ interface Repair extends Omit<CostRepair, 'status' | 'materials'> { type: 'Emerg
 interface Req { id: string; number: string; assetId: string; assetCode: string; assetName: string; priority: 'Low' | 'Medium' | 'High' | 'Urgent'; description: string; reportedAt: string; status: 'New' | 'Surveying' | 'Proposed' | 'Approved' | 'InProgress' | 'Done' | 'Rejected' | 'Cancelled'; note: string | null; workOrderNumber: string | null }
 interface Sched { id: string; assetId: string; assetCode: string; assetName: string; taskName: string; frequencyDays: number; lastPerformedAt: string | null; nextDueDate: string; isActive: boolean; daysToDue: number; overdue: boolean }
 interface Kpi { assetId: string; assetCode: string; assetName: string; department: string | null; failures: number; repairHours: string; mttr: string | null; mtbf: string | null; downtimeRate: string; laborCost: string; materialCost: string; totalCost: string; preventiveCount: number }
-interface ItemRef { id: string; code: string; name: string; unit: string }
+interface ItemRef { id: string; code: string; name: string; unit: string; tracksLot?: boolean; tracksSerial?: boolean }
 interface Wh { id: string; code: string; name: string }
 interface AssetRef { id: string; code: string; name: string; status: string }
 interface MatLine { itemId: string; qty: string; price: string }
@@ -56,7 +58,7 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
   const kpi = kpiRows ?? []
   const [rq, setRq] = useState({ assetId: '', priority: 'Medium', description: '' })
   const [plan, setPlan] = useState<{ id: string | null; requestId: string | null; assetId: string; type: 'Emergency' | 'Preventive'; description: string; vendor: string; tech: string; cause: string; solution: string; labor: string; mats: MatLine[] } | null>(null)
-  const [issue, setIssue] = useState<{ id: string; number: string; warehouseId: string; accountId: string; costCenterId?: string } | null>(null)
+  const [issue, setIssue] = useState<{ id: string; number: string; warehouseId: string; accountId: string; costCenterId?: string; lots?: Record<string, string> } | null>(null)
   const centers = useCostCenters()
   const [test, setTest] = useState<{ id: string; number: string; labor: string; note: string } | null>(null)
   const [sf, setSf] = useState({ assetId: '', task: '', days: '30', due: today() })
@@ -68,6 +70,9 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
   const [fw, pfw, cfw] = useFilterState('maint-orders')
   const [info, setInfo] = useState('')
   const { busy, error, run, setError } = useAction()
+  /** Vật tư chờ xuất của phiếu sửa chữa có theo dõi lô, số sê-ri: mỗi dòng một ô lô (T12: số sê-ri phải ghi mới ghi sổ phiếu xuất được). */
+  const issuePending = (repairId: string) => (wos.find(w => w.id === repairId)?.materials ?? []).filter(m => m.status === 'Pending')
+    .flatMap(m => { const it = items.find(i => i.id === m.itemId); return it && tracksLots(it) ? [{ m, it }] : [] })
 
   const load = useCallback(() => run(async () => {
     const w = await get<Repair[]>('/assets/repairs')
@@ -204,7 +209,13 @@ export function MaintenancePanels({ assets, onOpenCount }: { assets: AssetRef[];
           <label>Kho xuất<select aria-label="Kho xuất vật tư" value={issue.warehouseId} onChange={e => setIssue({ ...issue, warehouseId: e.target.value })}>{choices(whs, issue.warehouseId).map(w => <option key={w.id} value={w.id}>{w.code} – {w.name}</option>)}</select></label>
           <label>TK chi phí sửa chữa <AccountSelect accounts={accounts} value={issue.accountId} onChange={v => setIssue({ ...issue, accountId: v })} filter={a => a.cashKind === 'None' && a.openItemNature === 'None' && !a.requiresPartner} ariaLabel="TK chi phí sửa chữa" /></label>
           {centers.length > 0 && <label title="Để trống thì theo bộ phận đã chọn lần trước của phiếu, rồi bộ phận của thẻ tài sản, rồi của kho">Bộ phận<CostCenterSelect centers={centers} value={issue.costCenterId ?? ''} onChange={v => setIssue({ ...issue, costCenterId: v })} empty="— tự xác định —" /></label>}
-          <button className="primary" disabled={busy || !issue.warehouseId || !issue.accountId} onClick={() => act(`Đã lập phiếu xuất kho Nháp cho ${issue.number}; ghi sổ ở màn Kho.`, async () => { await post(`/assets/repairs/${issue.id}/issue`, { warehouseId: issue.warehouseId, counterAccountId: issue.accountId, date: today(), costCenterId: issue.costCenterId || null }); setIssue(null) })}>Lập phiếu xuất kho</button>
+          {(mats => mats.length > 0 && <div style={{ flexBasis: '100%' }}>{mats.map(({ m, it }) => <label key={m.id}>{m.itemCode} – {formatMoney(m.qtyRequested)} {m.unit}
+            <LotField item={it} use="issue" label={`Lô, số sê-ri ${m.itemCode}`} quantity={m.qtyRequested} value={issue.lots?.[m.id] ?? ''} onChange={v => setIssue({ ...issue, lots: { ...issue.lots, [m.id]: v } })}
+              suggest={issue.warehouseId ? { warehouseId: issue.warehouseId, date: today() } : null} disabled={busy} onError={setError} /></label>)}</div>)(issuePending(issue.id))}
+          <button className="primary" disabled={busy || !issue.warehouseId || !issue.accountId} onClick={() => act(`Đã lập phiếu xuất kho Nháp cho ${issue.number}; ghi sổ ở màn Kho.`, async () => {
+            const lots = issuePending(issue.id).flatMap(({ m, it }) => { const l = lineLots(issue.lots?.[m.id] ?? '', it, m.qtyRequested, 'issue', `Lô, số sê-ri ${m.itemCode}`); return l ? [{ materialId: m.id, lots: l }] : [] })
+            await post(`/assets/repairs/${issue.id}/issue`, { warehouseId: issue.warehouseId, counterAccountId: issue.accountId, date: today(), costCenterId: issue.costCenterId || null, lots }); setIssue(null)
+          })}>Lập phiếu xuất kho</button>
           <button onClick={() => setIssue(null)}>Đóng</button></div>}
         {test && <div className="form-row"><strong>{test.number}</strong>
           <label>Chi phí nhân công thực tế<MoneyInput aria-label="Chi phí nhân công thực tế" value={test.labor} onChange={e => setTest({ ...test, labor: e.target.value })} /></label>

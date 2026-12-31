@@ -34,9 +34,11 @@ import { AdjustDraft } from './AdjustDraft'
 import { PasteLines } from './PasteLines'
 import { confirmAdjustmentNotDuplicate, confirmInvoiceNotDuplicate } from './suspects'
 import type { PasteColumn, PasteRow } from './pastetable'
+import { lineLots, tracksLots, typedQuantity, type LotPick } from './lots'
+import { LotField } from './LotField'
 
 /** Dòng hóa đơn gốc và các dòng phiếu trả hàng chưa dùng, do máy chủ ghép (GET /invoices/{id}/return-options). */
-interface ReturnLine { lineNo: number; itemCode: string | null; itemName: string | null; unit: string | null; description: string | null; stockNumber: string | null; warehouseCode: string | null; unitPrice: string; amount: string
+interface ReturnLine { lineNo: number; itemId?: string | null; tracksLot?: boolean; tracksSerial?: boolean; lots?: LotPick[] | null; itemCode: string | null; itemName: string | null; unit: string | null; description: string | null; stockNumber: string | null; warehouseCode: string | null; unitPrice: string; amount: string
   quantity: string | null; returned: string; pending: string; remaining: string; stockLines: { documentId: string; number: string; lineNo: number; postingDate: string; warehouseCode: string; quantity: string; value: string | null; forThisLine: boolean }[] }
 interface Invoice { id: string; rowVersion: number; number: string; kind: string; purpose: string; invoiceSeries: string; invoiceNo: string; invoiceDate: string; postingDate: string; partnerId: string; currency: string | null; status: string; total: string; vat: string; tradeDiscount?: string; dueDate?: string | null; exchangeRate?: string | null; description: string; paymentDiscountPercent?: string | null; paymentDiscountDays?: number | null; partnerOverrideReason?: string | null; discountKind?: string | null; replacesInvoiceId?: string | null; lines?: SavedInvoiceLine[] }
 interface ReplacementAllocation { originalAllocationId: string; currency: string | null; amount: string; foreignAmount: string | null; unappliedAmount: string; unappliedForeign: string | null }
@@ -414,6 +416,7 @@ function Adjust({ invoice, onDone }: { invoice: Invoice; onDone: (msg?: string) 
   const [dkind, setDkind] = useState<'Trade' | 'Allowance'>('Trade')   // chiết khấu thương mại (sau bán, đạt doanh số…) hay giảm giá hàng (sai quy cách, kém chất lượng)
   const [lineNo, setLineNo] = useState<number | null>(null)
   const [qty, setQty] = useState('')
+  const [lotText, setLotText] = useState('')   // lô, số sê-ri của hàng trả (chỉ hàng theo dõi lô, số sê-ri), chọn trong các lô còn trả được của chứng từ gốc
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState(today())
   const [series, setSeries] = useState(invoice.invoiceSeries)
@@ -422,19 +425,21 @@ function Adjust({ invoice, onDone }: { invoice: Invoice; onDone: (msg?: string) 
   const [stockKey, setStockKey] = useState('')   // "phiếu:dòng" — luôn là một cặp, không suy ra dòng 1
   const [msg, setMsg] = useState('')
   const { busy, error, setError, run } = useAction()
-  const dirty = useUnsavedWhenChanged([purpose, qty, amount, no, stockKey])
+  const dirty = useUnsavedWhenChanged([purpose, qty, lotText, amount, no, stockKey])
   const loadOptions = useCallback(async () => { const o = await get<ReturnLine[]>(`/invoices/${invoice.id}/return-options`); setOptions(o); return o }, [invoice.id])
   useEffect(() => { run(async () => { const o = await loadOptions(); if (o.length === 1) setLineNo(o[0].lineNo) }) }, [run, loadOptions])
   const line = options?.find(o => o.lineNo === lineNo)
   const stock = line?.stockLines.find(s => `${s.documentId}:${s.lineNo}` === stockKey)
   /** Đổi dòng gốc hoặc loại điều chỉnh: bỏ phiếu, số lượng và số tiền của dòng cũ. */
-  const pick = (n: number) => { if (n === lineNo) return; setLineNo(n); setStockKey(''); setQty(''); setAmount(''); setMsg('') }
+  const pick = (n: number) => { if (n === lineNo) return; setLineNo(n); setStockKey(''); setQty(''); setLotText(''); setAmount(''); setMsg('') }
 
   const makeReceipt = () => run(async () => {
     if (!line) return
     const q = parseMoney(qty); if (!q || q === '0') { setError(new Error('Số lượng trả lại không hợp lệ.')); return }
+    const lots = lineLots(lotText, line, q, 'return', 'Lô, số sê-ri trả')
     try {
-      const r = await post<{ id: string; number: string; value?: string }>(`/invoices/${invoice.id}/${purchase ? 'return-issue' : 'return-receipt'}`, { originalLineNo: line.lineNo, quantity: q, date, warehouseId: null, description: null })
+      const r = await post<{ id: string; number: string; value?: string }>(`/invoices/${invoice.id}/${purchase ? 'return-issue' : 'return-receipt'}`, { originalLineNo: line.lineNo, quantity: q, date, warehouseId: null, description: null, lots })
+      setLotText('')
       setMsg(purchase
         ? `Đã lập phiếu xuất trả ${r.number} (nháp). Giá vốn tính theo phương pháp của kho khi ghi sổ; kho bình quân cuối tháng: ghi sổ phiếu và tính giá tháng trước khi ghi sổ hóa đơn trả hàng.`
         : `Đã lập ${r.number} (nháp), giá trị theo giá vốn gốc ${formatMoney(r.value)}. Nếu là dăm gỗ: ghi nhận độ khô ở Kho › MT/BDMT trước khi lập hóa đơn trả hàng.`)
@@ -481,6 +486,8 @@ function Adjust({ invoice, onDone }: { invoice: Invoice; onDone: (msg?: string) 
         <label>Ngày<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
         {purpose === 'Return' ? <>
           <label>SL trả lại{line?.unit ? ` (${line.unit})` : ''}<QtyInput className="num" value={qty} onChange={e => setQty(e.target.value)} disabled={!line} /></label>
+          {line && tracksLots(line) && <label>{line.tracksSerial ? 'Số sê-ri trả' : 'Lô trả'}<LotField item={{ id: line.itemId ?? '', tracksLot: line.tracksLot, tracksSerial: line.tracksSerial, unit: line.unit ?? undefined }} use="return" label="Lô, số sê-ri trả"
+            quantity={typedQuantity(qty)} options={line.lots} value={lotText} onChange={setLotText} disabled={busy} /></label>}
           <button style={{ alignSelf: 'flex-end' }} disabled={busy || !line || !qty.trim() || line.remaining === '0'} onClick={makeReceipt}>{purchase ? '1. Lập phiếu xuất trả NCC' : '1. Lập phiếu nhập trả lại'}</button>
           <label>{purchase ? 'Dòng phiếu xuất trả' : 'Dòng phiếu nhập trả lại'}<select value={stock ? stockKey : ''} disabled={!line} onChange={e => setStockKey(e.target.value)}><option value="">— chọn —</option>
             {line?.stockLines.map(x => <option key={`${x.documentId}:${x.lineNo}`} value={`${x.documentId}:${x.lineNo}`}>{x.number} dòng {x.lineNo} · {formatDate(x.postingDate)} · {formatMoney(x.quantity)} {line.unit} · kho {x.warehouseCode}{x.forThisLine ? '' : ' · phiếu lập tay'}</option>)}</select></label>
