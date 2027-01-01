@@ -1,4 +1,4 @@
-## ERP-28: TSCĐ, CCDC, chi phí trả trước (migration Phase81) — 01/01/2027
+## ERP-28: TSCĐ, CCDC, chi phí trả trước (migration Phase82) — 01/01/2027
 
 `AWAITING_REAL_DATA_VALIDATION` — chị giao nâng cấp theo đề bài ERP-28. Thông tin thẻ lưu phiên bản theo ngày hiệu lực; chi phí khấu hao tách theo trung tâm và từng thẻ; đối chiếu có chi tiết thẻ, bút toán chưa gắn thẻ, cầu nối đầu kỳ đến cuối kỳ; khấu hao tháng ghi giảm vào số gợi ý định phí; bảo hiểm, kiểm định xét ngày bắt đầu. **Đổi hành vi:** sửa thông tin thẻ đã ghi tăng cần quyền duyệt và lý do.
 
