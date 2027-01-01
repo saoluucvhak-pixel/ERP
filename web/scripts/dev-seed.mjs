@@ -47,8 +47,11 @@ for (const [userId, roleCode] of [[ketoan, 'GL_ACCOUNTANT'], [ktt, 'CHIEF_ACCOUN
 
 const k = (await call('POST', '/auth/login', { userName: 'ktt', password: creds.ktt })).token
 const as = (m, p, b) => call(m, p, b, k, company)
-const year = new Date().getFullYear()
-await as('POST', '/fiscal-years', { code: String(year), startDate: `${year}-01-01`, endDate: `${year}-12-31` })
+// Năm theo giờ Việt Nam như máy chủ: máy chạy thử giờ UTC còn ở 31/12 khi máy chủ đã sang năm mới.
+const year = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric' }).format(new Date()))
+// Mở cả năm trước và năm 2026 (nhiều bài thử e2e ghi ngày cố định năm 2026) tới năm hiện tại.
+for (let y = Math.min(2026, year - 1); y <= year; y++)
+  await as('POST', '/fiscal-years', { code: String(y), startDate: `${y}-01-01`, endDate: `${y}-12-31` })
 
 const acc = {}
 for (const a of [
