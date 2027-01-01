@@ -263,6 +263,9 @@ function ImportedVoucherActions({ latest }: { latest?: string | null }) {
 interface Issue { line: number; field: string; message: string }
 interface Result { batchId?: string | null; committed: boolean; valid: number; skipped: number; issues: Issue[]; notes: string[]; voucherNumber?: string | null; totalDebit?: string; totalCredit?: string; documents?: string[] | null; suspects?: string[] | null }
 
+/** Đợt chuyển số đầu kỳ (phần cần cho màn nhập). */
+export interface OpeningBatchLite { id: string; code: string; version: number; cutoff: string; status: string; noOpening: boolean; clearingAccountCode: string | null }
+
 interface OpeningVoucher { number: string; postingDate: string; description: string; debits: { accountCode: string; amount: string; remaining: string }[] }
 
 /** Nhập danh mục và số dư đầu kỳ từ Excel/CSV: đọc tệp → kiểm tra (không ghi) → nhập (tất cả hoặc không gì cả). */
@@ -278,12 +281,23 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
   const [description, setDescription] = useState('')
   const [counter, setCounter] = useState('')
   const [opb, setOpb] = useState('')
+  // Đợt chuyển số đầu kỳ (rà soát đợt 23): chọn đợt thì ngày số dư theo ngày cắt, TK trung gian theo đợt; gửi lại đúng cùng nội dung chỉ trả kết quả đã có.
+  const [batchId, setBatchId] = useState('')
+  const [reason, setReason] = useState('')
+  const [batches, setBatches] = useState<OpeningBatchLite[] | null>(null)
   const [accounts, setAccounts] = useState<Account[]>([])
   const { busy, error, run } = useAction()
   useEffect(() => { if (kind === 'stock' && accounts.length === 0) get<Account[]>('/accounts').then(setAccounts).catch(() => undefined) }, [kind, accounts.length])
   const [openings, setOpenings] = useState<OpeningVoucher[] | null>(null)
   useEffect(() => { if (kind === 'assets') run(async () => setOpenings(await get<OpeningVoucher[]>('/import/opening-vouchers'))) }, [kind, run])
   const dated = kind === 'opening' || kind === 'stock'
+  useEffect(() => { if (dated && batches === null) run(async () => setBatches((await get<OpeningBatchLite[]>('/opening-batches')).filter(b => !b.noOpening))) }, [dated, batches, run])
+  const batch = batches?.find(b => b.id === batchId)
+  const pickBatch = (id: string) => {
+    setBatchId(id)
+    const b = batches?.find(x => x.id === id)
+    if (b) { setDate(b.cutoff); if (kind === 'stock' && b.clearingAccountCode) setCounter(b.clearingAccountCode) }
+  }
   const k = KINDS[kind]
   const reset = () => { readSeq.current++; setSource(null); setFileName(''); setSheetNo(0); setPicks({}) }
   const sheet = useMemo(() => {
@@ -296,18 +310,19 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
     return formula ? { ...m, problems: [{ line: 0, field: '', message: formula }, ...m.problems] } : m
   }, [source, sheetNo, picks, k.fields])
   const mapped = sheet && !('error' in sheet) ? sheet : null
-  const payload = !mapped ? null : kind === 'opening' ? { date, description: description || null, rows: mapped.rows }
-    : kind === 'stock' ? { date, counterAccountCode: counter, description: description || null, rows: mapped.rows }
+  const control = { batchId: batchId || null, reason: reason.trim() || null }
+  const payload = !mapped ? null : kind === 'opening' ? { date, description: description || null, rows: mapped.rows, ...control }
+    : kind === 'stock' ? { date, counterAccountCode: counter, description: description || null, rows: mapped.rows, ...control }
     : kind === 'assets' ? { openingVoucherNumber: opb, rows: mapped.rows }
     : kind === 'vouchers' ? { rows: mapped.rows, fileName: fileName || null, sheetName: source?.kind === 'xlsx' ? source.book.sheets[sheetNo]?.name ?? null : null }
     : { rows: mapped.rows }
   // Kết quả kiểm tra gắn với toàn bộ nội dung sẽ gửi (loại, tệp, trang, cột đã chọn, ngày, tài khoản, diễn giải, số OPB): đổi bất kỳ phần nào thì phải kiểm tra lại.
-  const checkKey = JSON.stringify([kind, source?.id, sheetNo, picks, date, description, counter, opb])
+  const checkKey = JSON.stringify([kind, source?.id, sheetNo, picks, date, description, counter, opb, batchId, reason.trim()])
   const { value: result, ready, load, clear } = useFresh<Result>(checkKey)
 
   const send = (commit: boolean) => run(async () => {
     if (!payload) return
-    if (commit && result?.suspects?.length && !await askConfirm('Có chứng từ nghi nhập trùng', `${result.suspects.length} điểm cần xem ở danh sách bên dưới. Nếu là cùng một nghiệp vụ thì bỏ khỏi tệp rồi nhập lại. Hai khoản khác nhau thì vẫn nhập được.`, 'Vẫn nhập')) return
+    if (commit && kind !== 'opening' && kind !== 'stock' && result?.suspects?.length && !await askConfirm('Có chứng từ nghi nhập trùng', `${result.suspects.length} điểm cần xem ở danh sách bên dưới. Nếu là cùng một nghiệp vụ thì bỏ khỏi tệp rồi nhập lại. Hai khoản khác nhau thì vẫn nhập được.`, 'Vẫn nhập')) return
     await load(() => post<Result>(k.path, { ...payload, commit }))
   })
 
@@ -347,7 +362,10 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
         </div>
         <p className="muted">{k.help}</p>
         {dated && <div className="form-row">
-          <label>Ngày số dư (ngày ghi sổ) <input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+          <label>Đợt chuyển số <select aria-label="Đợt chuyển số" value={batchId} onChange={e => pickBatch(e.target.value)}>
+            <option value="">— không chọn đợt —</option>
+            {(batches ?? []).map(b => <option key={b.id} value={b.id} disabled={b.status !== 'Draft'}>{b.code} · ngày cắt {formatDate(b.cutoff)} · phiên bản {b.version}{b.status !== 'Draft' ? ' (đã kiểm, mở lại để nhập bổ sung)' : ''}</option>)}</select></label>
+          <label>Ngày số dư (ngày ghi sổ) <input type="date" value={date} disabled={!!batch} onChange={e => setDate(e.target.value)} /></label>
           {kind === 'stock' && <label>TK trung gian (Có) <AccountSelect accounts={accounts} filter={a => !a.requiresPartner} value={accounts.find(a => a.code === counter)?.id ?? ''} onChange={id => setCounter(accounts.find(a => a.id === id)?.code ?? '')} /></label>}
           <label style={{ flex: 1 }}>Diễn giải chứng từ <input value={description} onChange={e => setDescription(e.target.value)} placeholder={kind === 'stock' ? 'Tồn kho đầu kỳ' : 'Số dư đầu kỳ chuyển sang'} /></label>
         </div>}
@@ -406,8 +424,11 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
             : <div className="msg error">{result.issues.length} lỗi — chưa ghi gì. Sửa tệp rồi chọn lại.</div>}
         {(kind === 'opening' || kind === 'vouchers') && result.totalDebit !== undefined &&
           <p>Tổng Nợ <b>{formatMoney(result.totalDebit)}</b> · Tổng Có <b>{formatMoney(result.totalCredit)}</b></p>}
-        {!!result.suspects?.length && <div className="msg error" role="status"><b>{result.suspects.length} điểm nghi nhập trùng</b> (chỉ nhắc, không chặn):
-          <ul>{result.suspects.slice(0, 50).map(s => <li key={s}>{s}</li>)}</ul>{result.suspects.length > 50 && <p>Còn {result.suspects.length - 50} điểm nữa, xem lại tệp.</p>}</div>}
+        {!!result.suspects?.length && <div className="msg error" role="status"><b>{result.suspects.length} điểm nghi nhập trùng</b>{dated ? ':' : ' (chỉ nhắc, không chặn):'}
+          <ul>{result.suspects.slice(0, 50).map(s => <li key={s}>{s}</li>)}</ul>{result.suspects.length > 50 && <p>Còn {result.suspects.length - 50} điểm nữa, xem lại tệp.</p>}
+          {dated && !result.committed && <>
+            <p>Cùng số liệu đã nhập thì không nhập lại. Nếu đây là lô bổ sung hợp lệ, ghi lý do rồi bấm Kiểm tra lại; lý do ghi vào diễn giải chứng từ để người duyệt xem.</p>
+            <label style={{ display: 'flex' }}>Lý do nhập bổ sung <input style={{ flex: 1 }} aria-label="Lý do nhập bổ sung" value={reason} onChange={e => setReason(e.target.value)} /></label></>}</div>}
         {result.notes.length > 0 && <ul>{result.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
         {result.issues.length > 0 && <div className="scroll" style={{ maxHeight: 320 }}><table className="grid">
           <thead><tr><th>Dòng</th><th>Cột</th><th>Lỗi</th></tr></thead>

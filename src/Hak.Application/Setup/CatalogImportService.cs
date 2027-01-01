@@ -203,8 +203,13 @@ public sealed partial class CatalogImportService(HakDbContext db, SetupService s
 
     // ---------------- Opening balances ----------------
 
-    /// <summary>Validates the lines and (commit) creates one OPB draft voucher dated <paramref name="date"/>.</summary>
-    public async Task<ImportResult> ImportOpeningBalancesAsync(SessionContext ctx, DateOnly date, string? description, IReadOnlyList<OpeningImportRow> rows, bool commit)
+    /// <summary>
+    /// Validates the lines and (commit) creates one OPB draft voucher dated <paramref name="date"/>.
+    /// <paramref name="batchId"/>: đợt chuyển số (gửi lại đúng cùng nội dung vào cùng đợt chỉ trả chứng từ đã có). Tệp có dòng giống hệt chứng từ số dư đầu kỳ khác của năm
+    /// thì phải ghi <paramref name="reason"/> (lô bổ sung hợp lệ) mới nhập được; lý do ghi vào diễn giải để người duyệt thấy.
+    /// </summary>
+    public async Task<ImportResult> ImportOpeningBalancesAsync(SessionContext ctx, DateOnly date, string? description, IReadOnlyList<OpeningImportRow> rows, bool commit,
+        Guid? batchId = null, string? reason = null)
     {
         ctx.Require(Permissions.VoucherCreate);
         RequireSize(rows.Count);
@@ -258,14 +263,53 @@ public sealed partial class CatalogImportService(HakDbContext db, SetupService s
         if (issues.Count == 0 && totalDebit != totalCredit)
             issues.Add(new(0, "Tổng", $"Tổng Nợ {totalDebit} khác tổng Có {totalCredit} (chênh {totalDebit - totalCredit})."));
         if (lines.Count == 0 && issues.Count == 0) issues.Add(new(0, "Tổng", "Không có dòng số dư nào."));
-        if (await db.Vouchers.AnyAsync(v => v.CompanyId == ctx.CompanyId && v.VoucherType == VoucherTypes.OpeningBalance && v.Status != VoucherStatus.Cancelled && v.Status != VoucherStatus.Reversed))
-            notes.Add("Công ty đã có chứng từ số dư đầu kỳ (OPB) khác — kiểm tra để tránh nhập trùng.");
 
-        var result = new ImportResult(false, lines.Count, 0, Sorted(issues), notes, TotalDebit: totalDebit, TotalCredit: totalCredit);
-        if (!commit || issues.Count > 0) return result;
-        var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.OpeningBalance, date, date,
-            Norm(description) ?? $"Số dư đầu kỳ ngày {date:dd/MM/yyyy}", lines));
-        return result with { Committed = true, VoucherId = v.Id, VoucherNumber = v.Number };
+        var batch = await ImportBatchAsync(ctx, batchId, date, issues);
+        var why = Reason(reason);
+        // Lý do là một phần của yêu cầu: gửi lại đúng lô bổ sung (cùng nội dung, cùng lý do) chỉ trả kết quả đã có, còn lô bổ sung có lý do khác với lần nhập đầu là lần nhập mới.
+        var hash = Hash(lines.Select(LineKey).Append($"date|{date:yyyy-MM-dd}").Append($"reason|{why}"));
+        async Task<ImportResult> Check(bool final)
+        {
+            var found = issues.ToList();
+            var said = notes.ToList();
+            var (live, _) = batch is null || lines.Count == 0 ? ((OpeningBatchEntry?)null, (OpeningBatchEntry?)null) : await ExistingEntryAsync(batch.Id, OpeningBatchEntry.Balances, hash);
+            var existing = live?.VoucherId is { } ev ? await db.Vouchers.AsNoTracking().Where(v => v.Id == ev).Select(v => new { v.Id, v.Number }).FirstAsync() : null;
+            if (existing is not null)
+            {
+                said.Add($"Nội dung này đã nhập vào đợt {batch!.Code} ở lần trước (chứng từ {existing.Number}): gửi lại chỉ trả kết quả đã có, không tạo thêm chứng từ.");
+                return new ImportResult(true, lines.Count, 0, Sorted(found), said, VoucherId: existing.Id, VoucherNumber: existing.Number, TotalDebit: totalDebit, TotalCredit: totalCredit);
+            }
+            var (suspects, projection, others) = lines.Count == 0 ? ([], [], []) : await BalanceSuspectsAsync(ctx, date, lines, null, batch);
+            if (others.Count > 0) said.Add($"Năm này đã có chứng từ số dư đầu kỳ khác ({string.Join(", ", others)}) nhưng không có dòng nào giống tệp này.");
+            var flagged = suspects.Concat(suspects.Count > 0 ? projection : []).ToList();
+            if (suspects.Count == 0) said.AddRange(projection);
+            if (suspects.Count > 0 && why is null)
+                found.Add(new(0, "Nghi nhập trùng", $"Tệp có dòng giống hệt {suspects.Count} chứng từ số dư đầu kỳ đã có (xem danh sách nghi trùng). Nếu là cùng số liệu thì không nhập lại; "
+                    + "nếu là lô bổ sung hợp lệ thì ghi lý do rồi nhập, lý do ghi vào diễn giải để người duyệt xem."));
+            return new ImportResult(false, lines.Count, 0, Sorted(found), said, TotalDebit: totalDebit, TotalCredit: totalCredit, Suspects: flagged.Count > 0 ? flagged : null);
+        }
+        var result = await Check(false);
+        if (result.Committed || !commit || result.Issues.Count > 0) return result;
+        var text = Norm(description) ?? $"Số dư đầu kỳ ngày {date:dd/MM/yyyy}";
+        if (batch is not null) text = $"{text} (đợt {batch.Code})";
+        if (result.Suspects is { Count: > 0 } && why is not null) text = $"{text}. Lô bổ sung, lý do: {why}";
+        return await db.InTransactionAsync(async () =>
+        {
+            // Kiểm lại trong giao dịch ghi: hai phiên cùng gửi một nội dung vào cùng đợt thì phiên sau nhận kết quả của phiên trước.
+            var again = await Check(true);
+            if (again.Committed || again.Issues.Count > 0) return again;
+            if (batch is not null && (await ExistingEntryAsync(batch.Id, OpeningBatchEntry.Balances, hash)).Stale is { } stale) { stale.ReleasedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc); }
+            var v = await engine.CreateDraftAsync(ctx, new VoucherInput(VoucherTypes.OpeningBalance, date, date, text[..Math.Min(text.Length, 500)], lines));
+            if (batch is not null)
+            {
+                db.OpeningBatchEntries.Add(new OpeningBatchEntry { Id = Ids.New(), CompanyId = ctx.CompanyId, BatchId = batch.Id, Kind = OpeningBatchEntry.Balances, ContentHash = hash,
+                    VoucherId = v.Id, Reason = result.Suspects is { Count: > 0 } ? why : null, CreatedBy = ctx.UserId, CreatedAt = v.CreatedAt });
+                await db.SaveChangesAsync();
+            }
+            if (result.Suspects is { Count: > 0 })
+                await audit.AppendAsync(ctx.CompanyId, ctx, "import.opening_balances.supplement", "voucher", v.Id.ToString(), new { v.Number, batch = batch?.Code, reason = why, suspects = result.Suspects });
+            return again with { Committed = true, VoucherId = v.Id, VoucherNumber = v.Number };
+        });
     }
 
     // ---------------- helpers ----------------

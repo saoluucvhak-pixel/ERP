@@ -45,6 +45,10 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<Voucher> Vouchers => Set<Voucher>();
     public DbSet<VoucherImportBatch> VoucherImportBatches => Set<VoucherImportBatch>();
     public DbSet<VoucherImportBatchLink> VoucherImportBatchLinks => Set<VoucherImportBatchLink>();
+    public DbSet<OpeningBatch> OpeningBatches => Set<OpeningBatch>();
+    public DbSet<OpeningBatchTotal> OpeningBatchTotals => Set<OpeningBatchTotal>();
+    public DbSet<OpeningBatchWarehouse> OpeningBatchWarehouses => Set<OpeningBatchWarehouse>();
+    public DbSet<OpeningBatchEntry> OpeningBatchEntries => Set<OpeningBatchEntry>();
     public DbSet<VoucherLine> VoucherLines => Set<VoucherLine>();
     public DbSet<VoucherHistory> VoucherHistory => Set<VoucherHistory>();
     public DbSet<VoucherNumberSequence> VoucherNumberSequences => Set<VoucherNumberSequence>();
@@ -1625,6 +1629,39 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasOne<VoucherImportBatch>().WithMany().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Voucher>().WithMany().HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Restrict);
         });
+        b.Entity<OpeningBatch>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique();
+            e.HasIndex(x => new { x.CompanyId, x.Cutoff });
+            e.Property(x => x.Code).HasMaxLength(40); e.Property(x => x.Currency).HasMaxLength(3); e.Property(x => x.SourceSystem).HasMaxLength(120);
+            e.Property(x => x.NoOpeningReason).HasMaxLength(500); e.Property(x => x.Modules).HasMaxLength(200); e.Property(x => x.Note).HasMaxLength(500);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<FiscalYear>().WithMany().HasForeignKey(x => x.FiscalYearId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Account>().WithMany().HasForeignKey(x => x.ClearingAccountId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Totals).WithOne().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Warehouses).WithOne().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<OpeningBatchTotal>(e =>
+        {
+            e.HasIndex(x => new { x.BatchId, x.AccountId }).IsUnique();
+            e.HasOne<Account>().WithMany().HasForeignKey(x => x.AccountId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<OpeningBatchWarehouse>(e =>
+        {
+            e.HasKey(x => new { x.BatchId, x.WarehouseId });
+            e.HasOne<Warehouse>().WithMany().HasForeignKey(x => x.WarehouseId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<OpeningBatchEntry>(e =>
+        {
+            // Gửi lại đúng cùng nội dung vào cùng đợt chỉ có một lần nhập còn hiệu lực, kể cả hai phiên cùng bấm.
+            e.HasIndex(x => new { x.BatchId, x.Kind, x.ContentHash }).IsUnique().HasFilter("released_at IS NULL");
+            e.HasIndex(x => new { x.CompanyId, x.BatchId });
+            e.Property(x => x.Kind).HasMaxLength(10); e.Property(x => x.ContentHash).HasMaxLength(64); e.Property(x => x.Documents).HasMaxLength(500); e.Property(x => x.Reason).HasMaxLength(500);
+            e.HasOne<OpeningBatch>().WithMany().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Voucher>().WithMany().HasForeignKey(x => x.VoucherId).OnDelete(DeleteBehavior.Restrict);
+        });
         if (Database.IsSqlite()) ApplySqliteMoneyStorage(b);
         else ApplyExactDecimalPrecision(b);
         ApplySnakeCaseNames(b);
@@ -1644,6 +1681,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
 
         ManagementModel.SqliteMoney(b, money, moneyNullable);
         b.Entity<VoucherLine>().Property(x => x.Amount).HasConversion(money);
+        b.Entity<OpeningBatchTotal>().Property(x => x.Debit).HasConversion(money);
+        b.Entity<OpeningBatchTotal>().Property(x => x.Credit).HasConversion(money);
         b.Entity<Voucher>().Property(x => x.TotalDebitStored).HasConversion(money);   // so sánh, cộng ở CSDL như số tiền dòng
         b.Entity<VoucherLine>().Property(x => x.ForeignAmount).HasConversion(moneyNullable);
         b.Entity<JournalLine>().Property(x => x.Amount).HasConversion(money);

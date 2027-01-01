@@ -16066,6 +16066,254 @@ namespace Hak.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Hak.Domain.Vouchers.OpeningBatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("CheckedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("checked_at");
+
+                    b.Property<Guid?>("CheckedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("checked_by");
+
+                    b.Property<Guid?>("ClearingAccountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("clearing_account_id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("code");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("currency");
+
+                    b.Property<DateOnly>("Cutoff")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cutoff");
+
+                    b.Property<int?>("ExpectedLines")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("expected_lines");
+
+                    b.Property<Guid>("FiscalYearId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("fiscal_year_id");
+
+                    b.Property<string>("Modules")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("modules");
+
+                    b.Property<bool>("NoOpening")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("no_opening");
+
+                    b.Property<string>("NoOpeningReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("no_opening_reason");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("note");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("SourceSystem")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("source_system");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_opening_batches");
+
+                    b.HasIndex("ClearingAccountId")
+                        .HasDatabaseName("ix_opening_batches_clearing_account_id");
+
+                    b.HasIndex("FiscalYearId")
+                        .HasDatabaseName("ix_opening_batches_fiscal_year_id");
+
+                    b.HasIndex("CompanyId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_opening_batches_company_id_code");
+
+                    b.HasIndex("CompanyId", "Cutoff")
+                        .HasDatabaseName("ix_opening_batches_company_id_cutoff");
+
+                    b.ToTable("opening_batches");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Vouchers.OpeningBatchEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("batch_id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("company_id");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("content_hash");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Documents")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("documents");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTime?>("ReleasedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("released_at");
+
+                    b.Property<Guid?>("VoucherId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("voucher_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_opening_batch_entries");
+
+                    b.HasIndex("VoucherId")
+                        .HasDatabaseName("ix_opening_batch_entries_voucher_id");
+
+                    b.HasIndex("CompanyId", "BatchId")
+                        .HasDatabaseName("ix_opening_batch_entries_company_id_batch_id");
+
+                    b.HasIndex("BatchId", "Kind", "ContentHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_opening_batch_entries_batch_id_kind_content_hash")
+                        .HasFilter("released_at IS NULL");
+
+                    b.ToTable("opening_batch_entries");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Vouchers.OpeningBatchTotal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("account_id");
+
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("batch_id");
+
+                    b.Property<long>("Credit")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("credit");
+
+                    b.Property<long>("Debit")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("debit");
+
+                    b.HasKey("Id")
+                        .HasName("pk_opening_batch_totals");
+
+                    b.HasIndex("AccountId")
+                        .HasDatabaseName("ix_opening_batch_totals_account_id");
+
+                    b.HasIndex("BatchId", "AccountId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_opening_batch_totals_batch_id_account_id");
+
+                    b.ToTable("opening_batch_totals");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Vouchers.OpeningBatchWarehouse", b =>
+                {
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("batch_id");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("BatchId", "WarehouseId")
+                        .HasName("pk_opening_batch_warehouses");
+
+                    b.HasIndex("WarehouseId")
+                        .HasDatabaseName("ix_opening_batch_warehouses_warehouse_id");
+
+                    b.ToTable("opening_batch_warehouses");
+                });
+
             modelBuilder.Entity("Hak.Domain.Vouchers.Voucher", b =>
                 {
                     b.Property<Guid>("Id")
@@ -19330,6 +19578,79 @@ namespace Hak.Data.Migrations
                         .HasConstraintName("fk_trade_order_lines_purchase_request_lines_purchase_request_line_id");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Vouchers.OpeningBatch", b =>
+                {
+                    b.HasOne("Hak.Domain.Catalog.Account", null)
+                        .WithMany()
+                        .HasForeignKey("ClearingAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_opening_batches_accounts_clearing_account_id");
+
+                    b.HasOne("Hak.Domain.Organization.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_opening_batches_companies_company_id");
+
+                    b.HasOne("Hak.Domain.Organization.FiscalYear", null)
+                        .WithMany()
+                        .HasForeignKey("FiscalYearId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_opening_batches_fiscal_years_fiscal_year_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Vouchers.OpeningBatchEntry", b =>
+                {
+                    b.HasOne("Hak.Domain.Vouchers.OpeningBatch", null)
+                        .WithMany()
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_opening_batch_entries_opening_batches_batch_id");
+
+                    b.HasOne("Hak.Domain.Vouchers.Voucher", null)
+                        .WithMany()
+                        .HasForeignKey("VoucherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_opening_batch_entries_vouchers_voucher_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Vouchers.OpeningBatchTotal", b =>
+                {
+                    b.HasOne("Hak.Domain.Catalog.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_opening_batch_totals_accounts_account_id");
+
+                    b.HasOne("Hak.Domain.Vouchers.OpeningBatch", null)
+                        .WithMany("Totals")
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_opening_batch_totals_opening_batches_batch_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Vouchers.OpeningBatchWarehouse", b =>
+                {
+                    b.HasOne("Hak.Domain.Vouchers.OpeningBatch", null)
+                        .WithMany("Warehouses")
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_opening_batch_warehouses_opening_batches_batch_id");
+
+                    b.HasOne("Hak.Domain.Inventory.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_opening_batch_warehouses_warehouses_warehouse_id");
+                });
+
             modelBuilder.Entity("Hak.Domain.Vouchers.Voucher", b =>
                 {
                     b.HasOne("Hak.Domain.Vouchers.Voucher", null)
@@ -19635,6 +19956,13 @@ namespace Hak.Data.Migrations
             modelBuilder.Entity("Hak.Domain.Trade.TradeOrder", b =>
                 {
                     b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Vouchers.OpeningBatch", b =>
+                {
+                    b.Navigation("Totals");
+
+                    b.Navigation("Warehouses");
                 });
 
             modelBuilder.Entity("Hak.Domain.Vouchers.Voucher", b =>
