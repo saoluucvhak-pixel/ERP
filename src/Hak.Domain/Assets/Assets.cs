@@ -407,6 +407,40 @@ public sealed class DepreciationEntrySplit
     public Guid ExpenseAccountId { get; set; }
     public string? Label { get; set; }
     public decimal Amount { get; set; }
+    /// <summary>Trung tâm chi phí ghi trên dòng bút toán lúc chạy kỳ / ghi giảm. Chỉ tin khi <see cref="CenterRecorded"/>.</summary>
+    public Guid? CostCenterId { get; set; }
+    /// <summary>Sai với dòng ghi trước khi có cột trung tâm: trống nghĩa là chưa biết, không phải "không gắn trung tâm".</summary>
+    public bool CenterRecorded { get; set; }
+    /// <summary>Loại thẻ phân bổ (CCDC / trả trước) tại ngày ghi sổ; trống nếu thẻ chưa phân loại, là TSCĐ, hoặc dòng cũ.</summary>
+    public AllocationKind? AllocationKind { get; set; }
+}
+
+/// <summary>
+/// Một phiên bản thông tin quản lý của thẻ CCDC / chi phí trả trước (loại, số lượng, đơn vị, hợp đồng, liên kết đại tu). Chỉ thêm, không sửa, không xóa.
+/// Giá trị tại ngày D là phiên bản có <see cref="EffectiveFrom"/> không sau D, lấy ngày lớn nhất rồi số thứ tự lớn nhất. Ngày nhỏ nhất = từ đầu.
+/// </summary>
+public sealed class AssetInfoVersion
+{
+    public Guid Id { get; set; }
+    public Guid CompanyId { get; set; }
+    public Guid AssetId { get; set; }
+    public int Sequence { get; set; }
+    public DateOnly EffectiveFrom { get; set; }
+    public AllocationKind? AllocationKind { get; set; }
+    public decimal? Quantity { get; set; }
+    public string? QuantityUnit { get; set; }
+    public string? ContractRef { get; set; }
+    public Guid? SupplierId { get; set; }
+    public Guid? ParentAssetId { get; set; }
+    public Guid? SourceRepairId { get; set; }
+    /// <summary>Giá trị đang có trên thẻ trước lần sửa đầu tiên (chụp tự động).</summary>
+    public bool IsBaseline { get; set; }
+    /// <summary>Sửa nhầm (hồi tố), khác với thay đổi thực tế từ một ngày.</summary>
+    public bool IsCorrection { get; set; }
+    public string? Reason { get; set; }
+    public DateTime CreatedAt { get; set; }
+    /// <summary>Người có quyền duyệt đã ghi lần sửa.</summary>
+    public Guid CreatedBy { get; set; }
 }
 
 /// <summary>Chia một số tiền theo tỷ lệ phần trăm: mỗi phần làm tròn tới <c>decimals</c> chữ số, phần chênh do làm tròn dồn vào dòng có tỷ lệ lớn nhất (dòng đầu khi bằng nhau) nên tổng luôn đúng số gốc.

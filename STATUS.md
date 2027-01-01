@@ -1,3 +1,9 @@
+## ERP-28: TSCĐ, CCDC, chi phí trả trước (migration Phase82) — 01/01/2027
+
+`AWAITING_REAL_DATA_VALIDATION` — chị giao nâng cấp theo đề bài ERP-28. Thông tin thẻ lưu phiên bản theo ngày hiệu lực; chi phí khấu hao tách theo trung tâm và từng thẻ; đối chiếu có chi tiết thẻ, bút toán chưa gắn thẻ, cầu nối đầu kỳ đến cuối kỳ; khấu hao tháng ghi giảm vào số gợi ý định phí; bảo hiểm, kiểm định xét ngày bắt đầu. **Đổi hành vi:** sửa thông tin thẻ đã ghi tăng cần quyền duyệt và lý do.
+
+Chi tiết, phần chưa làm: `docs/audit/2027-01-01-erp28-asset-history-reconcile-insurance.md`.
+
 ## ERP 27 nhóm 3: cảnh báo và bảng giải trình tỷ giá — 01/01/2027
 
 `AWAITING_REAL_DATA_VALIDATION`. Hướng dẫn hủy rồi chạy lại khi thêm loại tiền hoặc đổi tỷ giá; bảng giải trình thêm phần giữ nguyên, phần được đánh giá, lũy kế, chiết khấu, làm tròn; danh sách chỉ đọc các dấu hiệu sai trong dữ liệu cũ. Không migration, không bút toán tự động.

@@ -49,7 +49,7 @@ public sealed record DepreciationPreview(Guid PeriodId, DateOnly PeriodStart, Da
 public sealed record AssetRegisterRow(Guid Id, string Code, string Name, AssetClass Class, AssetStatus Status, string AssetAccountCode,
     DateOnly InServiceDate, DateOnly ScheduleStartDate, int UsefulLifeMonths, decimal OriginalCost, decimal Accumulated, decimal NetBookValue, DateOnly? DisposalDate,
     DepreciationMethod Method = DepreciationMethod.StraightLine, AllocationFrequency Frequency = AllocationFrequency.Monthly, decimal? TotalUnits = null, string? UnitName = null, DateOnly? ScheduleEndDate = null,
-    AllocationKind? Kind = null, decimal? Quantity = null, string? QuantityUnit = null, string? ContractRef = null, Guid? SupplierId = null, Guid? ParentAssetId = null, Guid? SourceRepairId = null);
+    AllocationKind? Kind = null, decimal? Quantity = null, string? QuantityUnit = null, string? ContractRef = null, Guid? SupplierId = null, Guid? ParentAssetId = null, Guid? SourceRepairId = null, long RowVersion = 0);
 
 public sealed record AssetScheduleRow(DateOnly PeriodEnd, decimal Planned, decimal Cumulative, decimal? Booked);
 
@@ -73,10 +73,13 @@ public sealed record ExpenseSplitView(Guid ExpenseAccountId, string AccountCode,
 /// <summary>Việc đặt tỷ lệ chia sẽ làm gì. Replaced: bộ bị thay hoặc xóa; Kept: các bộ đặt trước cho ngày sau, giữ nguyên (tỷ lệ mới chỉ áp dụng đến trước ngày đầu tiên trong số đó).</summary>
 public sealed record ExpenseSplitPlan(DateOnly From, DateOnly? Until, IReadOnlyList<ExpenseSplitView> Replaced, IReadOnlyList<ExpenseSplitView> Kept);
 
-public sealed record ExpenseAllocationRow(Guid ExpenseAccountId, string AccountCode, string AccountName, string? Label, decimal Amount);
+/// <summary>CenterKnown sai: dòng ghi trước khi lưu trung tâm chi phí và bút toán không đủ để xác định.</summary>
+public sealed record ExpenseAllocationRow(Guid ExpenseAccountId, string AccountCode, string AccountName, string? Label, decimal Amount,
+    Guid? CostCenterId = null, string? CostCenterCode = null, bool CenterKnown = true);
 
 /// <param name="NoCards">Tài khoản không có thẻ nào trên sổ ở ngày xem: tài khoản mặc định khi lập thẻ, hoặc tài khoản thẻ cũ đã từng dùng. Có số dư thì là nguồn chưa gắn thẻ (Cảnh báo), không kết luận sai.</param>
-public sealed record AssetReconcileRow(Guid AccountId, string AccountCode, string Kind, decimal RegisterBalance, decimal LedgerBalance, decimal Difference, bool NoCards = false);
+public sealed record AssetReconcileRow(Guid AccountId, string AccountCode, string Kind, decimal RegisterBalance, decimal LedgerBalance, decimal Difference, bool NoCards = false,
+    IReadOnlyList<AssetReconcilePart>? Parts = null);
 
 /// <summary>Posted journal line on an asset account that is not yet (fully) assigned to an asset card.</summary>
 public sealed record AssetCostCandidate(Guid JournalLineId, string VoucherNumber, DateOnly PostingDate, string AccountCode, string? Description, decimal LineAmount, decimal Assigned);
@@ -360,6 +363,7 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
             db.DepreciationRuns.Add(run);
             var gl = new List<VoucherLineInput>();
             var result = new List<object>();
+            var info = await InfoAsync(db, ctx.CompanyId);
             foreach (var r in plan.Rows.Where(r => r.Amount != 0))
             {
                 var a = await db.LongTermAssets.AsNoTracking().FirstAsync(x => x.Id == r.AssetId);
@@ -373,7 +377,8 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
                 foreach (var part in r.Parts)
                 {
                     gl.Add(new VoucherLineInput(part.AccountId, Side.Debit, part.Amount, Description: part.Label is null ? label : $"{label} – {part.Label}", CostCenterId: part.CostCenterId));
-                    db.DepreciationEntrySplits.Add(new DepreciationEntrySplit { Id = Ids.New(), CompanyId = ctx.CompanyId, EntryId = entryId, ExpenseAccountId = part.AccountId, Label = part.Label, Amount = part.Amount });
+                    db.DepreciationEntrySplits.Add(new DepreciationEntrySplit { Id = Ids.New(), CompanyId = ctx.CompanyId, EntryId = entryId, ExpenseAccountId = part.AccountId, Label = part.Label, Amount = part.Amount,
+                        CostCenterId = part.CostCenterId, CenterRecorded = true, AllocationKind = info.At(a, period.EndDate).AllocationKind });
                 }
                 gl.Add(new VoucherLineInput(a.AccumulatedAccountId ?? a.AssetAccountId, Side.Credit, r.Amount, Description: label));
                 result.Add(new { asset = a.Code, amount = r.Amount, r.Target, r.Booked, method = a.Method.ToString(), units = r.UnitsThisPeriod });
@@ -472,6 +477,7 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
             var remaining = plan.OriginalCost - accumulated;
 
             var disposalId = Ids.New();
+            var disposedKind = (await InfoAsync(db, ctx.CompanyId)).At(asset, date).AllocationKind;
             var shares = await ExpenseSharesAsync(ctx.CompanyId, [plan], period, dp);
             if (final > 0)
                 db.DepreciationEntries.Add(new DepreciationEntry
@@ -486,7 +492,8 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
                 foreach (var part in shares(plan, final, booked))
                 {
                     gl.Add(new VoucherLineInput(part.AccountId, Side.Debit, part.Amount, Description: part.Label is null ? $"Khấu hao tháng ghi giảm {asset.Code}" : $"Khấu hao tháng ghi giảm {asset.Code} – {part.Label}", CostCenterId: part.CostCenterId));
-                    db.DepreciationEntrySplits.Add(new DepreciationEntrySplit { Id = Ids.New(), CompanyId = ctx.CompanyId, EntryId = disposalId, ExpenseAccountId = part.AccountId, Label = part.Label, Amount = part.Amount });
+                    db.DepreciationEntrySplits.Add(new DepreciationEntrySplit { Id = Ids.New(), CompanyId = ctx.CompanyId, EntryId = disposalId, ExpenseAccountId = part.AccountId, Label = part.Label, Amount = part.Amount,
+                        CostCenterId = part.CostCenterId, CenterRecorded = true, AllocationKind = disposedKind });
                 }
                 gl.Add(new VoucherLineInput(credit, Side.Credit, final, Description: $"Khấu hao tháng ghi giảm {asset.Code}"));
             }
@@ -560,7 +567,7 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
     private static AssetRegisterRow RegisterRow(LongTermAsset a, string accountCode, decimal cost, decimal accumulated)
         => new(a.Id, a.Code, a.Name, a.Class, a.Status, accountCode, a.InServiceDate, a.ScheduleStartDate, a.UsefulLifeMonths,
             cost, accumulated, cost - accumulated, a.DisposalDate, a.Method, a.AllocationFrequency, a.TotalUnits, a.UnitName, a.ScheduleEndDate,
-            a.AllocationKind, a.Quantity, a.QuantityUnit, a.ContractRef, a.SupplierId, a.ParentAssetId, a.SourceRepairId);
+            a.AllocationKind, a.Quantity, a.QuantityUnit, a.ContractRef, a.SupplierId, a.ParentAssetId, a.SourceRepairId, a.RowVersion);
 
     /// <summary>Ngày ghi sổ của một dòng khấu hao: cuối kỳ của lần chạy; dòng ghi nốt khi ghi giảm mang ngày ghi giảm (có thể sau ngày cuối còn tính khấu hao).</summary>
     internal static DateOnly PostedOn(DepreciationEntry e, LongTermAsset a) => e.IsDisposal && a.DisposalDate is { } d ? d : e.PeriodEnd;
@@ -573,8 +580,9 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
     {
         ctx.Require(Permissions.ReportView);
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId).ToDictionaryAsync(a => a.Id, a => a.Code);
+        var info = await InfoAsync(db, ctx.CompanyId);
         return (await OnBooksAsync(ctx.CompanyId, asOf)).Where(x => x.OnBooks).OrderBy(x => x.Asset.Code, StringComparer.Ordinal)
-            .Select(x => RegisterRow(x.Asset, accounts[x.Asset.AssetAccountId], x.Cost, x.Accumulated)
+            .Select(x => RegisterRow(info.Apply(x.Asset, asOf), accounts[x.Asset.AssetAccountId], x.Cost, x.Accumulated)
                 // Trạng thái tại ngày đó: việc ghi giảm sau ngày xem chưa xảy ra.
                 with { Status = AssetStatus.Active, DisposalDate = null }).ToList();
     }
@@ -707,10 +715,19 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
 
         var register = new Dictionary<Guid, decimal>();
         void Add(Guid account, decimal amount) => register[account] = register.GetValueOrDefault(account) + amount;
-        foreach (var (a, _, cost, accumulated) in books)
+        // Phần tách theo loại thẻ chỉ để xem: tổng của tài khoản vẫn so đúng một lần với sổ cái.
+        var info = await InfoAsync(db, ctx.CompanyId);
+        var parts = new Dictionary<(Guid Account, string Group), decimal>();
+        void Part(Guid account, string group, decimal amount) => parts[(account, group)] = parts.GetValueOrDefault((account, group)) + amount;
+        foreach (var (a, onBooks, cost, accumulated) in books)
         {
-            Add(a.AssetAccountId, a.AccumulatedAccountId is null ? cost - accumulated : cost);
+            var value = a.AccumulatedAccountId is null ? cost - accumulated : cost;
+            Add(a.AssetAccountId, value);
             if (a.AccumulatedAccountId is { } acc) Add(acc, -accumulated);
+            if (!onBooks) continue;
+            var group = GroupName(a.Class, info.At(a, asOf).AllocationKind);
+            Part(a.AssetAccountId, group, value);
+            if (a.AccumulatedAccountId is { } worn) Part(worn, group, -accumulated);
         }
 
         // Tài khoản nhận bàn giao công trình cũng phải đối chiếu khi chưa lập thẻ nào trên đó, nếu không phần đã bàn giao mà quên lập thẻ sẽ không ai thấy.
@@ -735,9 +752,11 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
         return register.Select(r =>
         {
             var ledger = sums.Where(s => s.AccountId == r.Key).Sum(s => s.Side == Side.Debit ? s.Total : -s.Total);
+            var on = assets.Where(a => a.AssetAccountId == r.Key).ToList();
             var kind = accumulatedAccounts.Contains(r.Key) ? "Hao mòn lũy kế"
-                : assets.Where(a => a.AssetAccountId == r.Key).ToList() is { Count: > 0 } on && on.All(a => a.Class == AssetClass.Tool) ? "Giá trị CCDC còn lại" : "Nguyên giá";
-            return new AssetReconcileRow(r.Key, accounts[r.Key], kind, r.Value, ledger, ledger - r.Value, extra.Contains(r.Key));
+                : on.Count > 0 && on.All(a => a.Class == AssetClass.Tool) ? UnallocatedName(on.Select(a => info.At(a, asOf).AllocationKind).ToList()) : "Nguyên giá";
+            return new AssetReconcileRow(r.Key, accounts[r.Key], kind, r.Value, ledger, ledger - r.Value, extra.Contains(r.Key),
+                parts.Where(p => p.Key.Account == r.Key).OrderBy(p => p.Key.Group, StringComparer.Ordinal).Select(p => new AssetReconcilePart(p.Key.Group, p.Value)).ToList());
         }).Where(r => !r.NoCards || r.LedgerBalance != 0).OrderBy(r => r.AccountCode, StringComparer.Ordinal).ToList();
     }
 
@@ -838,8 +857,8 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
         {
             if (input.Any(x => x.Percent <= 0 || x.Percent > 100 || !MoneyMath.HasAtMostDecimals(x.Percent, 4))) throw new DomainException(ErrorCodes.ValidationFailed, "Tỷ lệ chia phải lớn hơn 0, không quá 100 và tối đa 4 chữ số thập phân.");
             if (input.Sum(x => x.Percent) != 100m) throw new DomainException(ErrorCodes.ValidationFailed, $"Tổng tỷ lệ chia phải đúng 100% (hiện {input.Sum(x => x.Percent).Vn()}%).");
-            if (input.GroupBy(x => (x.ExpenseAccountId, Label: string.IsNullOrWhiteSpace(x.Label) ? null : x.Label.Trim().ToLowerInvariant())).Any(g => g.Count() > 1))
-                throw new DomainException(ErrorCodes.ValidationFailed, "Trùng tài khoản chi phí và bộ phận trong danh sách chia.");
+            if (input.GroupBy(x => (x.ExpenseAccountId, Label: string.IsNullOrWhiteSpace(x.Label) ? null : x.Label.Trim().ToLowerInvariant(), x.CostCenterId)).Any(g => g.Count() > 1))
+                throw new DomainException(ErrorCodes.ValidationFailed, "Trùng tài khoản chi phí, bộ phận và trung tâm chi phí trong danh sách chia.");
         }
         return await db.InTransactionAsync(async () =>
         {
@@ -907,19 +926,6 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
                       where x.AssetId == assetId && x.CompanyId == companyId orderby x.EffectiveFrom descending, a.Code, x.Label
                       select new ExpenseSplitView(x.ExpenseAccountId, a.Code, a.Name, x.Label, x.Percent, x.EffectiveFrom, x.CostCenterId, c == null ? null : c.Code)).AsNoTracking().ToListAsync();
 
-    /// <summary>Chi phí khấu hao / phân bổ đã ghi sổ theo tài khoản chi phí và bộ phận trong khoảng ngày, tính theo ngày ghi sổ (cuối kỳ của lần chạy, hoặc ngày ghi giảm) nên hai khoảng nối nhau không cộng trùng; không tính các dòng đã hủy.</summary>
-    public async Task<IReadOnlyList<ExpenseAllocationRow>> ExpenseAllocationAsync(SessionContext ctx, DateOnly fromDate, DateOnly toDate)
-    {
-        ctx.Require(Permissions.ReportView);
-        var rows = await (from sp in db.DepreciationEntrySplits join e in db.DepreciationEntries on sp.EntryId equals e.Id join a in db.Accounts on sp.ExpenseAccountId equals a.Id
-                          join t in db.LongTermAssets on e.AssetId equals t.Id
-                          let postedOn = e.IsDisposal && t.DisposalDate != null ? t.DisposalDate.Value : e.PeriodEnd
-                          where sp.CompanyId == ctx.CompanyId && e.VoidedAt == null && postedOn >= fromDate && postedOn <= toDate
-                          select new { sp.ExpenseAccountId, a.Code, a.Name, sp.Label, sp.Amount }).AsNoTracking().ToListAsync();
-        return rows.GroupBy(r => (r.ExpenseAccountId, r.Code, r.Name, r.Label)).OrderBy(g => g.Key.Code, StringComparer.Ordinal).ThenBy(g => g.Key.Label, StringComparer.Ordinal)
-            .Select(g => new ExpenseAllocationRow(g.Key.ExpenseAccountId, g.Key.Code, g.Key.Name, g.Key.Label, g.Sum(r => r.Amount))).ToList();
-    }
-
     /// <summary>
     /// Cách chia số khấu hao, phân bổ ghi ở <paramref name="period"/> cho các bộ phận. Thẻ ghi theo quý, năm dồn nhiều tháng thì mỗi tháng chia theo tỷ lệ có hiệu lực ở tháng đó
     /// (KH-B, chị chốt 25/12/2026); số của từng tháng là hiệu hai mốc lũy kế của kế hoạch, tháng cuối nhận phần còn lại nên tổng không đổi. Các tháng cùng bộ tỷ lệ gộp lại rồi mới chia để không sinh thêm số lẻ.
@@ -930,7 +936,7 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
         // Thứ tự theo mã tài khoản rồi tên bộ phận, không theo khóa: khi tỷ lệ bằng nhau, phần lẻ luôn về cùng một dòng dù lưu lại bao nhiêu lần.
         var sets = (await (from x in db.AssetExpenseSplits join a in db.Accounts on x.ExpenseAccountId equals a.Id
                            where ids.Contains(x.AssetId) && x.EffectiveFrom <= period.StartDate select new { Split = x, a.Code }).AsNoTracking().ToListAsync())
-            .OrderBy(x => x.Code, StringComparer.Ordinal).ThenBy(x => x.Split.Label, StringComparer.Ordinal).Select(x => x.Split).ToLookup(x => x.AssetId);
+            .OrderBy(x => x.Code, StringComparer.Ordinal).ThenBy(x => x.Split.Label, StringComparer.Ordinal).ThenBy(x => x.Split.CostCenterId).Select(x => x.Split).ToLookup(x => x.AssetId);
         // Thẻ theo sản lượng luôn ghi hàng tháng nên không có tháng dồn.
         var changing = assets.Where(a => a.Method != DepreciationMethod.UnitsOfProduction && sets[a.Id].Any(x => x.EffectiveFrom > DateOnly.MinValue)).Select(a => a.Id).ToHashSet();
         var before = changing.Count == 0 ? [] : await db.AccountingPeriods.AsNoTracking().Where(p => p.CompanyId == companyId && p.EndDate < period.StartDate).OrderBy(p => p.StartDate).ToListAsync();
@@ -953,23 +959,6 @@ public sealed partial class AssetService(HakDbContext db, AccountingEngine engin
             return months.GroupBy(m => m.Set).SelectMany(g => ExpensePartsFor(a, g.Sum(m => m.Amount), sets[a.Id].Where(x => x.EffectiveFrom == g.Key).ToList(), dp))
                 .GroupBy(p => (p.AccountId, p.Label, p.CostCenterId)).Select(g => new ExpensePart(g.Key.AccountId, g.Key.Label, g.Sum(p => p.Amount), g.Key.CostCenterId)).Where(p => p.Amount != 0).ToList();
         };
-    }
-
-    /// <summary>Phân loại và thông tin quản lý của thẻ CCDC / chi phí trả trước. Không ảnh hưởng số phân bổ, nên bổ sung được cho thẻ đang dùng (thẻ cũ chưa phân loại).</summary>
-    public async Task<LongTermAsset> SetAllocationInfoAsync(SessionContext ctx, Guid assetId, AllocationInfo info)
-    {
-        ctx.Require(Permissions.AssetManage);
-        return await db.InTransactionAsync(async () =>
-        {
-            var asset = await LoadAsync(ctx, assetId, tracking: true);
-            if (asset.Status == AssetStatus.Cancelled) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Thẻ {asset.Code} đã hủy.");
-            var old = new { asset.AllocationKind, asset.Quantity, asset.QuantityUnit, asset.ContractRef, asset.SupplierId, asset.ParentAssetId, asset.SourceRepairId };
-            await ApplyAllocationInfoAsync(ctx, asset, info);
-            asset.RowVersion++;
-            await audit.AppendAsync(ctx.CompanyId, ctx, "asset.allocation_info", "asset", asset.Id.ToString(), new { asset.Code, old, info }, asset.RowVersion);
-            await db.SaveChangesAsync();
-            return asset;
-        });
     }
 
     /// <summary>Ghi thông tin nhận dạng của thẻ. Không đổi nguyên giá, tài khoản hay số khấu hao nên làm được cả khi thẻ đang dùng hoặc đã ghi giảm.</summary>

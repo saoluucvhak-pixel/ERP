@@ -24,17 +24,57 @@ public sealed record ClaimReceiptOption(Guid JournalLineId, string VoucherNumber
 public sealed record InspectionInput(Guid AssetId, InspectionKind Kind, string CertNo, string? Issuer, DateOnly IssuedOn, DateOnly ExpiresOn, string? Note = null);
 public sealed record InspectionView(Guid Id, Guid AssetId, string AssetCode, string AssetName, InspectionKind Kind, string CertNo, string? Issuer, DateOnly IssuedOn, DateOnly ExpiresOn, DueState State, int DaysLeft, bool Superseded, string? Note, DateTime? CancelledAt, string? CancelReason, long RowVersion);
 
-/// <summary>None: chưa khai. Expiring: còn hạn nhưng hết trong số ngày nhắc.</summary>
-public enum DueState { None = 0, Valid = 1, Expiring = 2, Expired = 3 }
+/// <summary>None: chưa khai. Expiring: còn hạn nhưng hết trong số ngày nhắc. NotStarted: chỉ có đơn, giấy chưa đến ngày hiệu lực.</summary>
+public enum DueState { None = 0, Valid = 1, Expiring = 2, Expired = 3, NotStarted = 4 }
+
+/// <summary>
+/// Hiệu lực tại một ngày của các đơn (giấy) cùng loại trên một tài sản. Index: đơn quyết định Until. Các đơn nối tiếp, chồng lấn được tính liền;
+/// Gap là khoảng không có đơn nào phủ giữa ngày hết liên tục và đơn kế tiếp.
+/// </summary>
+public sealed record Coverage(DueState State, int Index, DateOnly Until, DateOnly? StartsOn, (DateOnly From, DateOnly To)? Gap)
+{
+    public string? Note => State == DueState.NotStarted ? $"chưa đến hiệu lực, từ {StartsOn!.Value.Vn()}" : Gap is { } g ? $"không có hiệu lực từ {g.From.Vn()} đến {g.To.Vn()}" : null;
+
+    public static Coverage? Of(IReadOnlyList<(DateOnly From, DateOnly To)> spans, DateOnly today, int days)
+    {
+        if (spans.Count == 0) return null;
+        int Longest(IEnumerable<int> set) => set.OrderByDescending(i => spans[i].To).ThenByDescending(i => i).First();
+        // Nối dài từ một ngày kết thúc qua mọi đơn bắt đầu không muộn hơn ngày liền sau.
+        int Chain(int last)
+        {
+            while (Enumerable.Range(0, spans.Count).Where(i => spans[i].From <= spans[last].To.AddDays(1) && spans[i].To > spans[last].To).ToList() is { Count: > 0 } next) last = Longest(next);
+            return last;
+        }
+        (DateOnly, DateOnly)? GapAfter(DateOnly end) => spans.Where(x => x.From > end.AddDays(1)).Select(x => (DateOnly?)x.From).Min() is { } next ? (end.AddDays(1), next.AddDays(-1)) : null;
+
+        var all = Enumerable.Range(0, spans.Count).ToList();
+        var current = all.Where(i => spans[i].From <= today && spans[i].To >= today).ToList();
+        if (current.Count > 0)
+        {
+            var end = Chain(Longest(current));
+            return new(AssetComplianceService.StateOf(spans[end].To, today, days), end, spans[end].To, null, GapAfter(spans[end].To));
+        }
+        var past = all.Where(i => spans[i].To < today).ToList();
+        if (past.Count > 0)
+        {
+            var last = Longest(past);
+            return new(DueState.Expired, last, spans[last].To, null, GapAfter(spans[last].To));
+        }
+        var first = all.OrderBy(i => spans[i].From).ThenByDescending(i => spans[i].To).First();
+        var chain = Chain(first);
+        return new(DueState.NotStarted, chain, spans[chain].To, spans[first].From, GapAfter(spans[chain].To));
+    }
+}
 
 /// <summary>Tình trạng 360 độ của một thẻ: ai giữ, sửa bao nhiêu lần, tốn bao nhiêu, còn hạn gì.</summary>
 /// <param name="RepairCost">Chi phí của các phiếu đã nghiệm thu, đọc từ sổ kho và sổ cái; gồm cả phần tạm tính và phần khai tay nêu riêng ở hai cột sau.</param>
 /// <param name="OverhaulCost">Tổng chi phí của các thẻ chi phí trả trước gắn với tài sản (đại tu), không gồm phí bảo hiểm.</param>
 /// <param name="TotalCare">Chi phí sửa chữa cộng đại tu, mỗi đồng chỉ tính một lần dù vừa nằm trên phiếu vừa nằm trên thẻ.</param>
 public sealed record AssetCareRow(Guid AssetId, string? Department, string? Custodian, int RepairCount, decimal RepairCost, decimal Provisional, decimal Declared, decimal OverhaulCost, decimal OverhaulAllocated, decimal TotalCare,
-    decimal Cost, decimal? CarePercent, DueState Insurance, DateOnly? InsuredUntil, DueState Warranty, DateOnly? WarrantyUntil, DueState Inspection, DateOnly? InspectedUntil, bool UnderRepair, bool Suspended, bool DepreciationPaused);
+    decimal Cost, decimal? CarePercent, DueState Insurance, DateOnly? InsuredUntil, DueState Warranty, DateOnly? WarrantyUntil, DueState Inspection, DateOnly? InspectedUntil, bool UnderRepair, bool Suspended, bool DepreciationPaused,
+    string? InsuranceNote = null, string? InspectionNote = null, int OpenRepairCount = 0, decimal MaterialCost = 0, decimal LabourCost = 0, decimal ClaimReceived = 0, decimal OverhaulRemaining = 0);
 
-public sealed record DueAlert(string Kind, Guid Id, Guid? AssetId, string Reference, string Assets, DateOnly Until, int DaysLeft);
+public sealed record DueAlert(string Kind, Guid Id, Guid? AssetId, string Reference, string Assets, DateOnly Until, int DaysLeft, string? Note = null);
 
 /// <summary>
 /// Bảo hiểm, yêu cầu bồi thường, kiểm định của tài sản và các hạn phải nhắc. Đây là hồ sơ quản lý, không lập bút toán: phí bảo hiểm ghi sổ bằng hóa đơn hoặc phiếu chi rồi phân bổ bằng thẻ
@@ -58,7 +98,7 @@ public sealed class AssetComplianceService(HakDbContext db, AuditService audit, 
         var names = await db.BusinessPartners.AsNoTracking().Where(p => partners.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name);
         var numbers = await db.Vouchers.AsNoTracking().Where(v => vouchers.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Number);
         return rows.Select(p => new InsurancePolicyView(p.Id, p.PolicyNo, p.Kind, p.InsurerPartnerId, p.InsurerPartnerId is { } i ? names.GetValueOrDefault(i, "") : p.InsurerName ?? "", p.FromDate, p.ToDate, p.SumInsured, p.Premium,
-            p.PrepaidAssetId, p.PrepaidAssetId is { } c ? assets[c].Code : null, p.VoucherId, p.VoucherId is { } v ? numbers.GetValueOrDefault(v) : null, p.Status, StateOf(p.ToDate, today, days), p.ToDate.DayNumber - today.DayNumber, p.Note,
+            p.PrepaidAssetId, p.PrepaidAssetId is { } c ? assets[c].Code : null, p.VoucherId, p.VoucherId is { } v ? numbers.GetValueOrDefault(v) : null, p.Status, p.FromDate > today ? DueState.NotStarted : StateOf(p.ToDate, today, days), p.ToDate.DayNumber - today.DayNumber, p.Note,
             p.Items.Select(x => new InsuranceItemView(x.AssetId, assets[x.AssetId].Code, assets[x.AssetId].Name, x.SumInsured)).OrderBy(x => x.AssetCode, StringComparer.Ordinal).ToList(), p.RowVersion)).ToList();
     }
 
@@ -192,10 +232,11 @@ public sealed class AssetComplianceService(HakDbContext db, AuditService audit, 
         var today = clock.Today();
         var rows = await (from c in db.AssetInspectionCerts join a in db.LongTermAssets on c.AssetId equals a.Id where c.CompanyId == ctx.CompanyId && (assetId == null || c.AssetId == assetId)
                           orderby c.ExpiresOn descending, a.Code select new { c, a.Code, a.Name }).AsNoTracking().Take(ListLimits.Rows).ToListAsync();
-        // Giấy mới hơn cùng loại của cùng tài sản đã thay giấy cũ: giấy cũ là lịch sử, không nhắc.
-        var latest = rows.Where(r => r.c.CancelledAt == null).GroupBy(r => (r.c.AssetId, r.c.Kind)).Select(g => g.OrderByDescending(r => r.c.ExpiresOn).ThenByDescending(r => r.c.CreatedAt).First().c.Id).ToHashSet();
-        return rows.Select(r => new InspectionView(r.c.Id, r.c.AssetId, r.Code, r.Name, r.c.Kind, r.c.CertNo, r.c.Issuer, r.c.IssuedOn, r.c.ExpiresOn, StateOf(r.c.ExpiresOn, today, days), r.c.ExpiresOn.DayNumber - today.DayNumber,
-            r.c.CancelledAt is null && !latest.Contains(r.c.Id), r.c.Note, r.c.CancelledAt, r.c.CancelReason, r.c.RowVersion)).ToList();
+        // Giấy cũ bị thay khi có giấy cùng loại ĐÃ đến ngày cấp với hạn dài hơn: giấy cấp cho tương lai không che giấy đang hiệu lực.
+        var started = rows.Where(r => r.c.CancelledAt == null && r.c.IssuedOn <= today).GroupBy(r => (r.c.AssetId, r.c.Kind)).ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.c.ExpiresOn).ThenByDescending(r => r.c.CreatedAt).First().c);
+        bool Superseded(AssetInspectionCert c) => c.CancelledAt is null && started.TryGetValue((c.AssetId, c.Kind), out var by) && by.Id != c.Id && by.ExpiresOn >= c.ExpiresOn;
+        return rows.Select(r => new InspectionView(r.c.Id, r.c.AssetId, r.Code, r.Name, r.c.Kind, r.c.CertNo, r.c.Issuer, r.c.IssuedOn, r.c.ExpiresOn, r.c.IssuedOn > today ? DueState.NotStarted : StateOf(r.c.ExpiresOn, today, days), r.c.ExpiresOn.DayNumber - today.DayNumber,
+            Superseded(r.c), r.c.Note, r.c.CancelledAt, r.c.CancelReason, r.c.RowVersion)).ToList();
     }
 
     public async Task<AssetInspectionCert> SaveInspectionAsync(SessionContext ctx, Guid? id, InspectionInput input, long? expectedRowVersion = null)
@@ -239,7 +280,7 @@ public sealed class AssetComplianceService(HakDbContext db, AuditService audit, 
 
     // ------------------------------------------------------------ hạn phải nhắc, tình trạng 360 độ
 
-    /// <summary>Bảo hiểm, kiểm định đã hết hạn hoặc sắp hết hạn của tài sản đang dùng. Đã có đơn hoặc giấy cùng loại hạn dài hơn thì không nhắc đơn, giấy cũ.</summary>
+    /// <summary>Bảo hiểm, kiểm định đã hết hạn, sắp hết hạn, chưa đến hiệu lực hoặc có khoảng trống của tài sản đang dùng. Đơn, giấy nối tiếp tính là còn hiệu lực liền.</summary>
     public async Task<IReadOnlyList<DueAlert>> AlertsAsync(SessionContext ctx, int days = DefaultAlertDays)
     {
         ctx.RequireAny(Permissions.ReportView, Permissions.AssetManage);
@@ -247,26 +288,42 @@ public sealed class AssetComplianceService(HakDbContext db, AuditService audit, 
         return await DueAsync(db, ctx.CompanyId, clock.Today(), days);
     }
 
-    /// <summary>Đơn bảo hiểm, giấy kiểm định mới nhất của tài sản đang dùng đã hết hạn hoặc sẽ hết trong số ngày nhắc.</summary>
     internal static async Task<IReadOnlyList<DueAlert>> DueAsync(HakDbContext db, Guid companyId, DateOnly today, int days)
     {
-        var limit = today.AddDays(days);
-        var (policies, certs) = await LatestAsync(db, companyId);
+        var (policies, certs) = await CoveragesAsync(db, companyId, today, days);
         var codes = await db.LongTermAssets.AsNoTracking().Where(a => a.CompanyId == companyId && a.Status == AssetStatus.Active).ToDictionaryAsync(a => a.Id, a => a.Code);
-        return policies.Where(p => p.Policy.ToDate <= limit).GroupBy(p => p.Policy.Id).Select(g => { var p = g.First().Policy; return new DueAlert("insurance", p.Id, g.Count() == 1 ? g.First().AssetId : null, p.PolicyNo, string.Join(", ", g.Select(x => codes[x.AssetId]).Order(StringComparer.Ordinal)), p.ToDate, p.ToDate.DayNumber - today.DayNumber); })
-            .Concat(certs.Where(c => c.ExpiresOn <= limit).Select(c => new DueAlert("inspection", c.Id, c.AssetId, c.CertNo, codes[c.AssetId], c.ExpiresOn, c.ExpiresOn.DayNumber - today.DayNumber)))
+        bool Due(Coverage c) => c.State != DueState.Valid || c.Gap is not null;
+        DateOnly Date(Coverage c) => c.State == DueState.NotStarted ? c.StartsOn!.Value : c.Until;
+        return policies.Where(p => Due(p.Cover)).GroupBy(p => (p.Policy.Id, At: Date(p.Cover), p.Cover.Note))
+                .Select(g => new DueAlert("insurance", g.Key.Id, g.Count() == 1 ? g.First().AssetId : null, g.First().Policy.PolicyNo, string.Join(", ", g.Select(x => codes[x.AssetId]).Order(StringComparer.Ordinal)), g.Key.At, g.Key.At.DayNumber - today.DayNumber, g.Key.Note))
+            .Concat(certs.Where(c => Due(c.Cover)).Select(c => new DueAlert("inspection", c.Cert.Id, c.Cert.AssetId, c.Cert.CertNo, codes[c.Cert.AssetId], Date(c.Cover), Date(c.Cover).DayNumber - today.DayNumber, c.Cover.Note)))
             .OrderBy(a => a.Until).ThenBy(a => a.Reference, StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>Đơn và giấy có hạn dài nhất của từng loại trên từng tài sản đang dùng.</summary>
-    private static async Task<(List<(Guid AssetId, AssetInsurancePolicy Policy)> Policies, List<AssetInspectionCert> Certs)> LatestAsync(HakDbContext db, Guid companyId)
+    /// <summary>Hiệu lực của từng loại bảo hiểm, kiểm định trên từng tài sản đang dùng, kèm đơn, giấy quyết định ngày hết hạn.</summary>
+    private static async Task<(List<(Guid AssetId, AssetInsurancePolicy Policy, Coverage Cover)> Policies, List<(AssetInspectionCert Cert, Coverage Cover)> Certs)> CoveragesAsync(HakDbContext db, Guid companyId, DateOnly today, int days)
     {
         var items = await (from i in db.AssetInsuranceItems join p in db.AssetInsurancePolicies on i.PolicyId equals p.Id join a in db.LongTermAssets on i.AssetId equals a.Id
                            where p.CompanyId == companyId && p.Status == InsurancePolicyStatus.Active && a.Status == AssetStatus.Active select new { i.AssetId, p }).AsNoTracking().ToListAsync();
         var certs = await (from c in db.AssetInspectionCerts join a in db.LongTermAssets on c.AssetId equals a.Id where c.CompanyId == companyId && c.CancelledAt == null && a.Status == AssetStatus.Active select c).AsNoTracking().ToListAsync();
-        return (items.GroupBy(x => (x.AssetId, x.p.Kind)).Select(g => (g.Key.AssetId, g.OrderByDescending(x => x.p.ToDate).ThenByDescending(x => x.p.CreatedAt).First().p)).ToList(),
-            certs.GroupBy(c => (c.AssetId, c.Kind)).Select(g => g.OrderByDescending(c => c.ExpiresOn).ThenByDescending(c => c.CreatedAt).First()).ToList());
+        var policies = items.GroupBy(x => (x.AssetId, x.p.Kind)).Select(g =>
+        {
+            var list = g.Select(x => x.p).OrderBy(p => p.CreatedAt).ToList();
+            var cover = Coverage.Of(list.Select(p => (p.FromDate, p.ToDate)).ToList(), today, days)!;
+            return (g.Key.AssetId, list[cover.Index], cover);
+        }).ToList();
+        var inspections = certs.GroupBy(c => (c.AssetId, c.Kind)).Select(g =>
+        {
+            var list = g.OrderBy(c => c.CreatedAt).ToList();
+            var cover = Coverage.Of(list.Select(c => (c.IssuedOn, c.ExpiresOn)).ToList(), today, days)!;
+            return (list[cover.Index], cover);
+        }).ToList();
+        return (policies, inspections);
     }
+
+    /// <summary>Nhiều loại thì nêu loại đáng lo nhất: quá hạn, chưa đến hiệu lực, sắp hết hạn, khoảng trống, còn hạn; cùng mức thì ngày sớm hơn.</summary>
+    private static Coverage? Worst(IEnumerable<Coverage> all)
+        => all.OrderByDescending(c => c.State switch { DueState.Expired => 4, DueState.NotStarted => 3, DueState.Expiring => 2, _ => 1 }).ThenByDescending(c => c.Gap is not null).ThenBy(c => c.Until).FirstOrDefault();
 
     public async Task<IReadOnlyList<AssetCareRow>> CareAsync(SessionContext ctx, Guid? assetId = null, int days = DefaultAlertDays)
     {
@@ -285,8 +342,11 @@ public sealed class AssetComplianceService(HakDbContext db, AuditService audit, 
         var spread = (await db.DepreciationEntries.AsNoTracking().Where(e => childIds.Contains(e.AssetId) && e.VoidedAt == null).Select(e => new { e.AssetId, e.Amount }).ToListAsync()).GroupBy(e => e.AssetId).ToDictionary(g => g.Key, g => g.Sum(e => e.Amount));
         var ofAsset = children.ToLookup(c => c.ParentAssetId!.Value);
         var pauses = (await db.AssetSuspensions.AsNoTracking().Where(s => s.CompanyId == ctx.CompanyId && s.CancelledAt == null && s.FromDate <= today && (s.ResumedDate == null || s.ResumedDate > today)).ToListAsync()).ToLookup(s => s.AssetId);
-        var (policies, certs) = await LatestAsync(db, ctx.CompanyId);
-        var insured = policies.ToLookup(p => p.AssetId, p => p.Policy.ToDate); var inspected = certs.ToLookup(c => c.AssetId, c => c.ExpiresOn);
+        var (policies, certs) = await CoveragesAsync(db, ctx.CompanyId, today, days);
+        var insured = policies.ToLookup(p => p.AssetId, p => p.Cover); var inspected = certs.ToLookup(c => c.Cert.AssetId, c => c.Cover);
+        // Tiền bồi thường đã nhận, theo phiếu sửa chữa của tài sản.
+        var paid = (await (from c in db.AssetInsuranceClaims join r in db.AssetRepairs on c.RepairId equals r.Id where c.CompanyId == ctx.CompanyId && c.Status == InsuranceClaimStatus.Paid select new { r.AssetId, c.ApprovedAmount }).AsNoTracking().ToListAsync())
+            .GroupBy(x => x.AssetId).ToDictionary(g => g.Key, g => g.Sum(x => x.ApprovedAmount ?? 0));
         return assets.Select(a =>
         {
             var mine = done.Where(r => r.AssetId == a.Id).ToList();
@@ -295,13 +355,15 @@ public sealed class AssetComplianceService(HakDbContext db, AuditService audit, 
             var linked = mine.Sum(r => Math.Max(costs[r.Id].Total, cards.Where(c => c.SourceRepairId == r.Id).Sum(c => c.OriginalCost)));
             var total = linked + cards.Where(c => mine.All(r => r.Id != c.SourceRepairId)).Sum(c => c.OriginalCost);
             var cost = a.OriginalCost + history[a.Id].CostTo(DateOnly.MaxValue);
-            DateOnly? First(ILookup<Guid, DateOnly> dates) => dates[a.Id].Any() ? dates[a.Id].Min() : null;   // nhiều loại thì theo loại hết hạn sớm nhất
-            var (insurance, inspection) = (First(insured), First(inspected));
+            var (insurance, inspection) = (Worst(insured[a.Id]), Worst(inspected[a.Id]));
+            var overhaul = cards.Sum(c => c.OriginalCost); var allocated = cards.Sum(c => c.OpeningAccumulated + spread.GetValueOrDefault(c.Id));
             var place = places[a.Id].FirstOrDefault();
             return new AssetCareRow(a.Id, place?.Department, place?.Custodian, mine.Count, mine.Sum(r => costs[r.Id].Total), mine.Sum(r => costs[r.Id].MaterialProvisional), mine.Sum(r => costs[r.Id].Declared),
-                cards.Sum(c => c.OriginalCost), cards.Sum(c => c.OpeningAccumulated + spread.GetValueOrDefault(c.Id)), total, cost, cost == 0 ? null : MoneyMath.Round(total * 100 / cost, 2),
-                StateOf(insurance, today, days), insurance, StateOf(a.WarrantyUntil, today, days), a.WarrantyUntil, StateOf(inspection, today, days), inspection,
-                byAsset[a.Id].Any(r => r.Status is RepairStatus.InProgress or RepairStatus.Testing), pauses[a.Id].Any(), pauses[a.Id].Any(s => s.PauseDepreciation));
+                overhaul, allocated, total, cost, cost == 0 ? null : MoneyMath.Round(total * 100 / cost, 2),
+                insurance?.State ?? DueState.None, insurance?.Until, StateOf(a.WarrantyUntil, today, days), a.WarrantyUntil, inspection?.State ?? DueState.None, inspection?.Until,
+                byAsset[a.Id].Any(r => r.Status is RepairStatus.InProgress or RepairStatus.Testing), pauses[a.Id].Any(), pauses[a.Id].Any(s => s.PauseDepreciation),
+                insurance?.Note, inspection?.Note, byAsset[a.Id].Count(r => r.Status is not (RepairStatus.Completed or RepairStatus.Closed)), mine.Sum(r => costs[r.Id].Material), mine.Sum(r => costs[r.Id].Labour),
+                paid.GetValueOrDefault(a.Id), overhaul - allocated);
         }).ToList();
     }
 

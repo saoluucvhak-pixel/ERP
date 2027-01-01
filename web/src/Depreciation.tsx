@@ -10,7 +10,7 @@ import { MonthFormButtons } from './FormPrint'
 import { useFresh } from './fresh'
 import { useAction, useCatalog } from './hooks'
 import { loadPart } from './loadpart'
-import { formatMoney, formatMonth, today } from './money'
+import { formatDate, formatMoney, formatMonth, today } from './money'
 import { navStore } from './nav'
 import { loadFormPrint } from './printdata'
 import { depreciationForm, type DepreciationPrint } from './voucherform'
@@ -19,7 +19,33 @@ const TaxDepreciationPanel = lazy(() => loadPart(import('./TaxDepreciation')).th
 
 interface Card { id: string; code: string; name: string; status: string; method?: string; unitName?: string | null; totalUnits?: string | null; scheduleStartDate: string }
 interface Run { id: string; periodStart: string; periodEnd: string; status: 'Active' | 'Reversed'; voucherId: string | null }
-interface ReconRow { accountId: string; accountCode: string; kind: string; registerBalance: string; ledgerBalance: string; difference: string }
+interface ReconRow { accountId: string; accountCode: string; kind: string; registerBalance: string; ledgerBalance: string; difference: string; parts?: { group: string; registerBalance: string }[] | null }
+
+interface ReconDetail { cards: { assetId: string; code: string; name: string; group: string; registerBalance: string; sourceAmount: string; missingSource: boolean }[]; unlinked: { voucherId: string; voucherNumber: string; postingDate: string; description: string | null; amount: string }[] }
+interface Bridge { accountId: string; accountCode: string; group: string; opening: string; increase: string; decrease: string; allocation: string; adjustment: string; closing: string; gap: string }
+
+/** Tách số theo thẻ của từng tài khoản: theo nhóm, từng thẻ, bút toán chưa gắn thẻ, và cầu nối đầu kỳ – cuối kỳ. */
+function ReconcileBreakdown({ rows, asOf }: { rows: ReconRow[]; asOf: string }) {
+  const { error, run } = useAction()
+  const [detail, setDetail] = useState<{ owner: string; code: string; data: ReconDetail } | null>(null)
+  const [from, setFrom] = useState(`${asOf.slice(0, 7)}-01`)
+  const { value: bridge, load: fetchBridge } = useFresh<Bridge[]>(`${from}|${asOf}`)
+  return <>
+    <ErrorBox error={error} />
+    <div className="toolbar">{rows.map(r => <button key={r.accountId} onClick={() => run(async () => setDetail({ owner: asOf, code: r.accountCode, data: await get<ReconDetail>(`/assets/reconciliation/accounts/${r.accountId}?asOf=${asOf}`) }))}>Từng thẻ TK {r.accountCode}</button>)}</div>
+    {rows.some(r => (r.parts?.length ?? 0) > 1) && <p className="muted">{rows.filter(r => (r.parts?.length ?? 0) > 1).map(r => `TK ${r.accountCode} gồm ${r.parts!.map(p => `${p.group} ${formatMoney(p.registerBalance)}`).join(', ')}`).join('; ')}. Tổng của tài khoản chỉ so một lần với sổ cái.</p>}
+    {detail?.owner === asOf && <>
+      <div className="scroll"><table className="grid" aria-label="Số theo từng thẻ"><thead><tr><th>Mã thẻ</th><th>Tên</th><th>Loại</th><th className="num">Số trên sổ thẻ TK {detail.code}</th><th className="num">Nguồn nguyên giá</th><th>Ghi chú</th></tr></thead>
+        <tbody>{detail.data.cards.map(c => <tr key={c.assetId}><td>{c.code}</td><td>{c.name}</td><td>{c.group}</td><td className="num">{formatMoney(c.registerBalance)}</td><td className="num">{formatMoney(c.sourceAmount)}</td><td>{c.missingSource ? 'Không gắn chứng từ nguồn' : ''}</td></tr>)}</tbody></table></div>
+      {detail.data.unlinked.length > 0 && <div className="scroll"><table className="grid" aria-label="Bút toán chưa gắn thẻ"><thead><tr><th>Chứng từ chưa gắn thẻ</th><th>Ngày ghi sổ</th><th>Diễn giải</th><th className="num">Số tiền (Nợ dương)</th></tr></thead>
+        <tbody>{detail.data.unlinked.map((u, i) => <tr key={i}><td>{u.voucherNumber}</td><td>{formatDate(u.postingDate)}</td><td>{u.description ?? ''}</td><td className="num">{formatMoney(u.amount)}</td></tr>)}</tbody></table></div>}
+    </>}
+    <div className="toolbar"><label>Cầu nối từ ngày <input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
+      <button disabled={!from || from > asOf} onClick={() => run(() => fetchBridge(() => get<Bridge[]>(`/assets/roll-forward?from=${from}&to=${asOf}`)))}>Lập cầu nối đầu kỳ – cuối kỳ</button></div>
+    {bridge && <div className="scroll"><table className="grid" aria-label="Cầu nối số dư theo thẻ"><thead><tr><th>TK</th><th>Loại</th><th className="num">Đầu kỳ</th><th className="num">Tăng</th><th className="num">Giảm</th><th className="num">Khấu hao, phân bổ</th><th className="num">Điều chỉnh</th><th className="num">Cuối kỳ</th><th className="num">Chưa giải thích</th></tr></thead>
+      <tbody>{bridge.map(b => <tr key={`${b.accountId}-${b.group}`} className={b.gap !== '0' ? 'warn' : ''}><td>{b.accountCode}</td><td>{b.group}</td><td className="num">{formatMoney(b.opening)}</td><td className="num">{formatMoney(b.increase)}</td><td className="num">{formatMoney(b.decrease)}</td><td className="num">{formatMoney(b.allocation)}</td><td className="num">{formatMoney(b.adjustment)}</td><td className="num">{formatMoney(b.closing)}</td><td className="num">{formatMoney(b.gap)}</td></tr>)}</tbody></table></div>}
+  </>
+}
 
 /** Khấu hao TSCĐ và phân bổ công cụ dụng cụ, chi phí trả trước: một lần chạy cho cả kỳ nên nằm ở một tab chung, không lặp ở từng danh mục thẻ. */
 export function DepreciationView() {
@@ -99,6 +125,7 @@ export function DepreciationView() {
         {recon && <table className="grid"><thead><tr><th>TK</th><th>Nội dung</th><th className="num">Theo thẻ</th><th className="num">Sổ cái</th><th className="num">Chênh lệch</th></tr></thead>
           <tbody>{recon.map(r => <tr key={r.accountId} className={r.difference !== '0' ? 'warn' : ''}><td>{r.accountCode}</td><td>{r.kind}</td>
             <td className="num">{formatMoney(r.registerBalance)}</td><td className="num">{formatMoney(r.ledgerBalance)}</td><td className="num">{formatMoney(r.difference)}</td></tr>)}</tbody></table>}
+        {recon && <ReconcileBreakdown rows={recon} asOf={asOf} />}
         {recon && <p className="muted">Số dương = dư Nợ, số âm = dư Có. Chênh lệch là bút toán trên TK tài sản/hao mòn chưa gắn với thẻ nào.</p>}
       </section>
     </>

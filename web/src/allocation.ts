@@ -23,3 +23,14 @@ export function allocationBody(d: AllocationDraft) {
   if (d.quantity.trim() && quantity == null) throw new Error('Số lượng không hợp lệ.')
   return { kind: d.kind, quantity, quantityUnit: d.quantityUnit.trim() || null }
 }
+
+/** Cách sửa thẻ đã ghi tăng: thay đổi thực tế từ một ngày, hoặc sửa nhầm (bỏ trống ngày = từ đầu). */
+export interface ChangeDraft { correction: boolean; effectiveFrom: string; reason: string }
+
+/** Phần gửi kèm khi sửa thẻ đã ghi tăng; ném lỗi khi thiếu lý do hoặc thiếu ngày của một thay đổi thực tế. */
+export function changeBody(c: ChangeDraft) {
+  const reason = c.reason.trim()
+  if (!reason) throw new Error('Ghi lý do sửa thông tin thẻ.')
+  if (!c.correction && !c.effectiveFrom) throw new Error('Chọn ngày hiệu lực của thay đổi.')
+  return { correction: c.correction, effectiveFrom: c.effectiveFrom || null, reason }
+}

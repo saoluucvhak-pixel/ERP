@@ -41,6 +41,13 @@ export function AssetJournal({ assetId, onClose }: { assetId: string; onClose: (
         <Due label="Bảo hiểm" text={INSURANCE_VI[care.insurance]} state={care.insurance} until={care.insuredUntil} />
         <Due label="Bảo hành" text={WARRANTY_VI[care.warranty]} state={care.warranty} until={care.warrantyUntil} />
         <Due label="Kiểm định" text={INSPECTION_VI[care.inspection]} state={care.inspection} until={care.inspectedUntil} />
+        {care.insuranceNote && <span className="muted">Bảo hiểm: {care.insuranceNote}</span>}
+        {care.inspectionNote && <span className="muted">Kiểm định: {care.inspectionNote}</span>}
+        {!!care.openRepairCount && <span>Phiếu đang xử lý <b>{care.openRepairCount}</b></span>}
+        {care.materialCost && care.materialCost !== '0' && <span>Vật tư <b>{formatMoney(care.materialCost)}</b></span>}
+        {care.labourCost && care.labourCost !== '0' && <span>Nhân công, chi ngoài <b>{formatMoney(care.labourCost)}</b></span>}
+        {care.claimReceived && care.claimReceived !== '0' && <span>Bồi thường đã nhận <b>{formatMoney(care.claimReceived)}</b></span>}
+        {care.overhaulRemaining && care.overhaulRemaining !== '0' && <span>Đại tu còn lại <b>{formatMoney(care.overhaulRemaining)}</b></span>}
         {care.underRepair && <span className="badge Submitted">Đang sửa chữa</span>}
         {care.suspended && <span className="badge Submitted">{care.depreciationPaused ? 'Đang tạm dừng, ngừng trích khấu hao' : 'Đang tạm dừng, vẫn trích khấu hao'}</span>}
       </section>}

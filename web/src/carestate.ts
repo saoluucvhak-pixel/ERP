@@ -1,9 +1,10 @@
 /** Tình trạng 360 độ của tài sản: phần không phụ thuộc giao diện. Mọi số tiền và hạn do máy chủ tính (`/assets/care`), ở đây chỉ đặt tên và lọc. */
-export type DueState = 'None' | 'Valid' | 'Expiring' | 'Expired'
+export type DueState = 'None' | 'Valid' | 'Expiring' | 'Expired' | 'NotStarted'
 export interface CareRow {
   assetId: string; department: string | null; custodian: string | null; repairCount: number; repairCost: string; provisional: string; declared: string; overhaulCost: string; overhaulAllocated: string
   totalCare: string; cost: string; carePercent: string | null; insurance: DueState; insuredUntil: string | null; warranty: DueState; warrantyUntil: string | null; inspection: DueState; inspectedUntil: string | null
   underRepair: boolean; suspended: boolean; depreciationPaused: boolean
+  insuranceNote?: string | null; inspectionNote?: string | null; openRepairCount?: number; materialCost?: string; labourCost?: string; claimReceived?: string; overhaulRemaining?: string
 }
 
 /** Chi phí sửa chữa từ mức này trên nguyên giá thì xếp vào "Chi phí sửa cao". */
@@ -11,8 +12,8 @@ export const HIGH_CARE_PERCENT = 30
 /** Số ngày nhắc trước khi hết hạn, cùng mức mặc định của máy chủ. */
 export const ALERT_DAYS = 30
 
-const STATE_VI: Record<DueState, string> = { None: 'Chưa khai', Valid: 'Còn hạn', Expiring: 'Sắp hết hạn', Expired: 'Quá hạn' }
-export const STATE_COLOR: Record<DueState, string> = { None: 'var(--muted)', Valid: 'var(--ok)', Expiring: 'var(--warn)', Expired: 'var(--danger)' }
+const STATE_VI: Record<DueState, string> = { None: 'Chưa khai', Valid: 'Còn hạn', Expiring: 'Sắp hết hạn', Expired: 'Quá hạn', NotStarted: 'Chưa đến hiệu lực' }
+export const STATE_COLOR: Record<DueState, string> = { None: 'var(--muted)', Valid: 'var(--ok)', Expiring: 'var(--warn)', Expired: 'var(--danger)', NotStarted: 'var(--warn)' }
 export const INSURANCE_VI: Record<DueState, string> = { ...STATE_VI, None: 'Chưa mua' }
 export const WARRANTY_VI: Record<DueState, string> = { ...STATE_VI, Expired: 'Hết bảo hành' }
 export const INSPECTION_VI: Record<DueState, string> = STATE_VI
@@ -31,6 +32,7 @@ const active = (status: string) => status === 'Active'
 /** Các nhóm lọc nhanh. Chỉ xét tài sản đang dùng: thẻ nháp hay đã ghi giảm thì không còn gì để nhắc. */
 export const CARE_CHIPS: { key: string; label: string; match: (c: CareRow) => boolean }[] = [
   { key: 'noInsurance', label: 'Chưa mua bảo hiểm', match: c => c.insurance === 'None' },
+  { key: 'uncovered', label: 'Chưa đến hiệu lực / có khoảng trống', match: c => c.insurance === 'NotStarted' || c.inspection === 'NotStarted' || !!c.insuranceNote || !!c.inspectionNote },
   { key: 'expiring', label: 'Bảo hiểm / Kiểm định sắp hết hạn', match: c => due(c.insurance) || due(c.inspection) },
   { key: 'underRepair', label: 'Đang sửa chữa', match: c => c.underRepair },
   { key: 'suspended', label: 'Đang tạm dừng', match: c => c.suspended },

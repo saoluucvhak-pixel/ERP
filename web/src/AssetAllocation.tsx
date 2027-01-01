@@ -1,4 +1,4 @@
-import { CARD_TAB, cardKindOf, type AllocationKind, type AllocationDraft, kindText, allocationBody } from './allocation'
+import { CARD_TAB, cardKindOf, type AllocationKind, type AllocationDraft, type ChangeDraft, kindText, allocationBody, changeBody } from './allocation'
 import { useEffect, useState } from 'react'
 import { get, put, type Account } from './api'
 import { ErrorBox, Modal, PartnerSelect } from './common'
@@ -6,8 +6,10 @@ import { useAction, useCatalog } from './hooks'
 import { ItemSelect } from './ItemSelect'
 import { formatDate, formatMoney, formatMonth, today } from './money'
 import { QtyInput } from './QtyInput'
+import { hasPermission } from './perms'
 
-export interface AllocationAsset { id: string; code: string; name: string; class: 'FixedAsset' | 'Tool'; kind?: AllocationKind | null; quantity?: string | null; quantityUnit?: string | null; contractRef?: string | null; supplierId?: string | null; parentAssetId?: string | null; sourceRepairId?: string | null }
+export interface AllocationAsset { id: string; code: string; name: string; class: 'FixedAsset' | 'Tool'; kind?: AllocationKind | null; quantity?: string | null; quantityUnit?: string | null; contractRef?: string | null; supplierId?: string | null; parentAssetId?: string | null; sourceRepairId?: string | null; status?: string; rowVersion?: number }
+interface HistoryRow { sequence: number; effectiveFrom: string | null; kind: AllocationKind | null; quantity: string | null; quantityUnit: string | null; contractRef: string | null; isBaseline: boolean; isCorrection: boolean; reason: string | null; createdAt: string; approvedBy: string | null }
 /** `fixedKind`: form lập thẻ ở tab nào thì đúng loại của tab đó nên không hỏi lại. */
 export function AllocationFields({ value, onChange, fixedKind }: { value: AllocationDraft; fixedKind?: boolean; onChange: (v: AllocationDraft) => void }) {
   const { partners } = useCatalog()
@@ -50,12 +52,32 @@ function ParentFields({ value, set }: { value: AllocationDraft; set: (p: Partial
 export function AllocationInfoEditor({ asset, onClose }: { asset: AllocationAsset; onClose: (saved?: string) => void }) {
   const [draft, setDraft] = useState<AllocationDraft>({ kind: asset.kind ?? '', quantity: asset.quantity ? formatMoney(asset.quantity) : '', quantityUnit: asset.quantityUnit ?? '', contractRef: asset.contractRef ?? '', supplierId: asset.supplierId ?? '', parentAssetId: asset.parentAssetId ?? '', sourceRepairId: asset.sourceRepairId ?? '' })
   const { busy, error, run } = useAction()
+  const loading = useAction()
+  const activated = !!asset.status && asset.status !== 'Draft'
+  const allowed = !activated || hasPermission('voucher.approve')
+  const [change, setChange] = useState<ChangeDraft>({ correction: false, effectiveFrom: today(), reason: '' })
+  const [history, setHistory] = useState<HistoryRow[]>([])
+  const load = loading.run
+  useEffect(() => { if (activated) void load(async () => setHistory(await get<HistoryRow[]>(`/assets/${asset.id}/allocation-history`))) }, [load, asset.id, activated])
   return (
     <Modal title={`${asset.code} – ${asset.name}`} onClose={() => onClose()}>
-      <p className="muted">Chỉ là thông tin quản lý: không đổi nguyên giá, tài khoản, thời gian hay số đã phân bổ.</p>
-      <ErrorBox error={error} />
-      <div className="form-grid"><AllocationFields value={draft} onChange={setDraft} /></div>
-      <button className="primary" disabled={busy || !draft.kind} onClick={() => run(async () => { await put(`/assets/${asset.id}/allocation-info`, allocationBody(draft)); onClose(`Đã lưu loại và thông tin của ${asset.code}.${draft.kind && draft.kind !== cardKindOf(asset) ? ` Thẻ đã chuyển sang tab ${CARD_TAB[draft.kind]}.` : ''}`) })}>Lưu</button>
+      <p className="muted">Chỉ là thông tin quản lý: không đổi nguyên giá, tài khoản, thời gian hay số đã phân bổ.{activated && ' Thẻ đã ghi tăng: giá trị cũ được giữ lại, sổ ở các ngày trước ngày hiệu lực không đổi.'}</p>
+      <ErrorBox error={error ?? loading.error} />
+      {!allowed && <p className="msg">Sửa thông tin thẻ đã ghi tăng cần quyền duyệt; bạn chỉ xem được.</p>}
+      <div className="form-grid"><AllocationFields value={draft} onChange={setDraft} />
+        {activated && <>
+          <label>Cách sửa<select aria-label="Cách sửa thông tin thẻ" value={change.correction ? 'fix' : 'change'} onChange={e => setChange({ ...change, correction: e.target.value === 'fix', effectiveFrom: e.target.value === 'fix' ? '' : today() })}>
+            <option value="change">Thay đổi thực tế từ một ngày</option><option value="fix">Sửa nhầm</option></select></label>
+          <label>Hiệu lực từ<input type="date" aria-label="Ngày hiệu lực thông tin thẻ" value={change.effectiveFrom} onChange={e => setChange({ ...change, effectiveFrom: e.target.value })} title={change.correction ? 'Để trống: sửa từ đầu' : undefined} /></label>
+          <label>Lý do<input aria-label="Lý do sửa thông tin thẻ" value={change.reason} maxLength={500} onChange={e => setChange({ ...change, reason: e.target.value })} /></label>
+        </>}
+      </div>
+      <button className="primary" disabled={busy || !draft.kind || !allowed} onClick={() => run(async () => {
+        await put(`/assets/${asset.id}/allocation-info`, { ...allocationBody(draft), ...(activated ? changeBody(change) : {}), rowVersion: asset.rowVersion })
+        onClose(`Đã lưu loại và thông tin của ${asset.code}.${draft.kind && draft.kind !== cardKindOf(asset) ? ` Thẻ đã chuyển sang tab ${CARD_TAB[draft.kind]}.` : ''}`) })}>Lưu</button>
+      {history.length > 0 && <div className="scroll"><table className="grid" aria-label="Lịch sử thông tin thẻ"><thead><tr><th>Hiệu lực từ</th><th>Loại</th><th className="num">Số lượng</th><th>Đơn vị</th><th>Hợp đồng</th><th>Lý do</th><th>Người duyệt</th></tr></thead>
+        <tbody>{history.map(h => <tr key={h.sequence}><td>{h.effectiveFrom ? formatDate(h.effectiveFrom) : 'từ đầu'}</td><td>{kindText({ class: asset.class, kind: h.kind })}</td><td className="num">{h.quantity ? formatMoney(h.quantity) : ''}</td><td>{h.quantityUnit ?? ''}</td><td>{h.contractRef ?? ''}</td>
+          <td>{h.isBaseline ? 'Giá trị trước lần sửa đầu tiên' : `${h.isCorrection ? 'Sửa nhầm: ' : ''}${h.reason ?? ''}`}</td><td>{h.approvedBy ?? ''}</td></tr>)}</tbody></table></div>}
     </Modal>
   )
 }
