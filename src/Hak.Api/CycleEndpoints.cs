@@ -69,6 +69,8 @@ public static class CycleEndpoints
             var b = await s.CancelAsync(await http.SessionAsync(), id, r.Reason);
             return Results.Ok(new { b.Id, b.Number });
         });
+        // ERP 22: phiếu nhập đã ghi sổ mà biên bản kiểm nghiệm nay thiếu, đạt thiếu, khác dòng, bị hủy hay bị thay sau khi ghi (chỉ đọc).
+        api.MapGet("/procurement/qc-audit", async (HttpContext http, QcPostingAuditService s) => Results.Ok(await s.ListAsync(await http.SessionAsync())));
         api.MapGet("/procurement/invoices/{id:guid}/match", async (HttpContext http, Guid id, PurchaseMatchService s) => Results.Ok(await s.MatchAsync(await http.SessionAsync(), id)));
 
         // Cung ứng: đề nghị mua vật tư, hàng hóa (không ghi Nhật ký) → duyệt → đơn mua nháp. Thao tác của người dùng gửi rowVersion của bản đang xem.

@@ -70,6 +70,7 @@ public static class ServiceRegistration
         services.AddScoped<SalesDispatchService>();
         services.AddScoped<GoodsReinspectionService>();
         services.AddScoped<GoodsInspectionService>();
+        services.AddScoped<QcPostingAuditService>();
         services.AddScoped<PurchaseMatchService>();
         services.AddScoped<SalesReportService>();
         services.AddScoped<Hak.Application.Cycles.ContractProfitService>();

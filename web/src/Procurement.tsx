@@ -12,6 +12,7 @@ import { type Info, doneOf, type DoneOf } from './done'
 import { PurchaseControlPanel } from './PurchaseControl'
 import { addMoney, formatDate, formatMoney, parseMoney, today } from './money'
 import { MoneyInput } from './MoneyInput'
+import { QcAuditPanel } from './QcAudit'
 import { who } from './approval'
 import { QtyInput } from './QtyInput'
 import { SmartFilter } from './SmartFilter'
@@ -337,6 +338,7 @@ export function ProcurementView() {
 
       <ReinspectionsPanel tick={reinspTick} />
       <PurchaseControlPanel />
+      <QcAuditPanel />
     </>
   )
 }

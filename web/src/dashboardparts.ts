@@ -35,3 +35,15 @@ export function balanceOf(tb: Part<{ rows: TbRowLite[] }> | null | undefined, ac
   const r = t.rows.find(x => x.accountId === accountId)
   return r ? addMoney([r.closingDebit, '-' + r.closingCredit]) : '0'
 }
+
+export interface PeriodLite { id: string; periodNo: number; startDate: string; endDate: string; status: string }
+
+/**
+ * ERP 22: tình trạng kỳ kế toán ở khối Kiểm soát của Tổng quan. Danh sách kỳ chưa tải, lỗi hay thiếu quyền thì chỉ có lời báo (không hiện "0 kỳ đang mở / 0 kỳ", không nói "chưa có kỳ",
+ * không cho mở Đối chiếu dữ liệu với kỳ đoán); đã tải thì kỳ chứa ngày xem, các kỳ đang mở.
+ */
+export function periodSummary<P extends PeriodLite>(p: Part<P[]> | null | undefined, asOf: string):
+  { ready: false; note: string; retry: boolean } | { ready: true; current: P | undefined; open: P[]; total: number } {
+  if (!p || p.state !== 'ready') return { ready: false, note: partNote(p, 'kỳ kế toán') ?? '', retry: p?.state === 'error' }
+  return { ready: true, current: p.value.find(x => x.startDate <= asOf && asOf <= x.endDate), open: p.value.filter(x => x.status === 'Open'), total: p.value.length }
+}
