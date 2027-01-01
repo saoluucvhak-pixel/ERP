@@ -17,6 +17,7 @@ import { useFilterState } from './filterstate'
 import { matchesQuery } from './filter'
 import { notPreparer } from './approval'
 import { intentTab } from './opentarget'
+import { useFresh } from './fresh'
 
 interface Holder { id: string; partnerId: string; partnerCode: string; partnerName: string; isIndividual: boolean; isActive: boolean; committedCapital: string; contributed: string; remaining: string; ownershipPercent: string | null; pending?: string }
 interface Move { id: string; shareholderId: string; partnerCode: string; partnerName: string; kind: 'Contribution' | 'Withdrawal'; date: string; amount: string; voucherNumber: string | null; voucherPending: boolean; note: string | null; currency: string | null; foreignAmount: string | null; exchangeRate: string | null; counterAccountCode: string | null; evidence: string | null }
@@ -46,15 +47,17 @@ export function EquityView() {
 
 function Holders() {
   const { partners } = useCatalog()
-  const [rows, setRows] = useState<Holder[]>([])
   const [asOf, setAsOf] = useState(today())
+  // Số liệu, tên tệp, tiêu đề xuất gắn với đúng một lần tải theo ngày: đổi ngày thì bỏ số cũ, phản hồi (kể cả lỗi) của ngày cũ về muộn bị bỏ.
+  const { value: seen, ready, load: fetchRows } = useFresh<{ asOf: string; rows: Holder[] }>(asOf)
+  const rows = seen?.rows ?? []
   const [f, pf, cf] = useFilterState('equity-holders')
   const [nw, setNw] = useState({ partnerId: '', committed: '', individual: true })
   const [edit, setEdit] = useState<Record<string, { committed: string; individual: boolean; active: boolean }>>({})
   const { busy, error, run, setError } = useAction()
   useUnsavedWhenChanged(nw)
   useUnsavedGuard(Object.keys(edit).length > 0)
-  const load = useCallback(() => run(async () => setRows(await get<Holder[]>(`/equity/shareholders?asOf=${asOf}`))), [run, asOf])
+  const load = useCallback(() => run(() => fetchRows(async () => ({ asOf, rows: await get<Holder[]>(`/equity/shareholders?asOf=${asOf}`) }))), [run, fetchRows, asOf])
   useEffect(() => { load() }, [load])
   const shown = rows.filter(r => matchesQuery(`${r.partnerCode} ${r.partnerName}`, r.contributed, f.q))
   const val = (r: Holder) => edit[r.id] ?? { committed: formatMoney(r.committedCapital), individual: r.isIndividual, active: r.isActive }
@@ -62,7 +65,7 @@ function Holders() {
     <>
       <ErrorBox error={error} />
       <div className="toolbar"><label>Tính đến ngày<input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
-        <ExportButton fileName={`Chu_so_huu_${asOf}`} sheet="Chủ sở hữu" title="Danh sách chủ sở hữu và vốn góp" subtitle={`Tính đến ngày ${formatDate(asOf)}`} disabled={shown.length === 0}
+        <ExportButton fileName={`Chu_so_huu_${seen?.asOf ?? asOf}`} sheet="Chủ sở hữu" title="Danh sách chủ sở hữu và vốn góp" subtitle={`Tính đến ngày ${formatDate(seen?.asOf ?? asOf)}`} disabled={!ready || shown.length === 0}
           columns={[{ header: 'Mã', width: 12 }, { header: 'Tên', width: 30 }, { header: 'Vốn cam kết', numeric: true, width: 18 }, { header: 'Thực góp', numeric: true, width: 18 }, { header: 'Còn phải góp', numeric: true, width: 18 }, { header: 'Tỷ lệ %', numeric: true, width: 10 }]}
           rows={shown.map(r => [r.partnerCode, r.partnerName, r.committedCapital, r.contributed, r.remaining, r.ownershipPercent])} /></div>
       <div className="panel form-row">
@@ -88,7 +91,7 @@ function Holders() {
             const c = parseMoney(v.committed); if (!c) { setError(new Error('Vốn cam kết không hợp lệ.')); return }
             await put(`/equity/shareholders/${r.id}`, { committedCapital: c, isIndividual: v.individual, isActive: v.active, note: null }); setEdit(s => { const n = { ...s }; delete n[r.id]; return n }); await load()
           })}>Lưu</button>}</td></tr> })}
-          {shown.length === 0 && <tr><td colSpan={9} className="muted">Chưa có chủ sở hữu.</td></tr>}</tbody>
+          {shown.length === 0 && <tr><td colSpan={9} className="muted">{seen ? 'Chưa có chủ sở hữu.' : busy ? 'Đang tải…' : 'Chưa có số liệu của ngày này.'}</td></tr>}</tbody>
         <tfoot>{shown.length > 0 && <tr><td colSpan={2}><b>Cộng</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.committedCapital)))}</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.contributed)))}</b></td><td className="num"><b>{formatMoney(addMoney(shown.map(r => r.remaining)))}</b></td><td colSpan={4} /></tr>}</tfoot>
       </table></div>
     </>
@@ -96,12 +99,15 @@ function Holders() {
 }
 
 type Way = 'cash' | 'account' | 'voucher'
+const NO_MOVES: Move[] = []
 
 function Moves() {
   const { accounts } = useCatalog()
   const [holders, setHolders] = useState<Holder[]>([])
-  const [rows, setRows] = useState<Move[]>([])
   const [f, pf, cf] = useFilterState('equity-moves')
+  // Danh sách góp, rút theo khoảng ngày của lần tải đang hiện: đổi khoảng ngày thì phản hồi của khoảng cũ về muộn bị bỏ.
+  const { value: moved, load: fetchMoves } = useFresh<Move[]>(`${f.from}|${f.to}`)
+  const rows = moved ?? NO_MOVES
   const [form, setForm] = useState({ holder: '', kind: 'Contribution', date: today(), way: 'cash' as Way, amount: '', currency: '', rate: '', cash: '', counter: '', settle: '', source: '', evidence: '', note: '' })
   const [sources, setSources] = useState<SourceVoucher[]>([])
   const [debts, setDebts] = useState<OpenItem[]>([])
@@ -110,8 +116,8 @@ function Moves() {
   const [, markSaved] = useDraftGuard(form)
   const load = useCallback(() => run(async () => {
     setHolders(await get<Holder[]>(`/equity/shareholders?asOf=${today()}`))
-    setRows(await get<Move[]>(`/equity/movements?from=${f.from}&to=${f.to}`))
-  }), [run, f.from, f.to])
+    await fetchMoves(() => get<Move[]>(`/equity/movements?from=${f.from}&to=${f.to}`))
+  }), [run, fetchMoves, f.from, f.to])
   useEffect(() => { load() }, [load])
   useEffect(() => { if (form.way === 'voucher') void run(async () => setSources(await get<SourceVoucher[]>(`/equity/movements/sources?kind=${form.kind}`))) }, [run, form.way, form.kind, rows])
   // Chuyển nợ thành vốn: tài khoản đối ứng theo dõi công nợ thì chọn đúng khoản đang mở của chủ sở hữu.

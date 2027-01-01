@@ -6,6 +6,7 @@ import { get, post, put, type OpenItem } from './api'
 import { askText } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, Modal, ModalClose, PartnerSelect, FlowStrip, DoneMsg } from './common'
 import { useAction, useCatalog } from './hooks'
+import { useFresh } from './fresh'
 import { type Info, voucherLink } from './done'
 import { focusRowProps, useOpenTarget, intentTab, wantsNew } from './opentarget'
 import { addMoney, formatDate, formatMoney, mulMoney, optionalAmount, optionalRate, parseMoney, parseRate, parseWholeNumber, shareOf, today } from './money'
@@ -70,6 +71,8 @@ function HoldingsNote({ list }: { list: Holding[] }) {
     {late.length > 0 && 'Duyệt khoản mới khi còn khoản quá hạn cần ghi lý do; lý do được lưu vào nhật ký.'}</div>
 }
 
+const NO_AGING: Aging[] = []
+
 /**
  * Tạm ứng và hoàn ứng: đề nghị → duyệt (người khác) → chi bằng phiếu chi 02-TT, báo nợ hoặc ủy nhiệm chi → quyết toán từng đợt (bảng kê chi, hóa đơn GTGT, trả hộ nhà cung cấp;
  * phần chênh lệch nộp lại, giữ lại, trừ lương hoặc chi bổ sung) → tuổi nợ theo hạn quyết toán. "Xem sổ tại ngày" cho số liệu theo chứng từ ghi sổ đến hết ngày đó.
@@ -79,7 +82,10 @@ export function AdvancesView() {
   const { accounts, partners } = useCatalog()
   const [tab, setTab] = useState(() => intentTab(['list', 'aging'], 'list'))
   const [asOf, setAsOf] = useState('')
-  const [aging, setAging] = useState<Aging[]>([])
+  // Tuổi nợ theo ngày xem sổ của lần tải đang hiện: đổi ngày thì phản hồi của ngày cũ về muộn bị bỏ.
+  const agingDay = asOf || today()
+  const { value: agingRows, load: fetchAging } = useFresh<Aging[]>(agingDay)
+  const aging = agingRows ?? NO_AGING
   const [counts, setCounts] = useState<Record<string, number>>({})
   const [form, setForm] = useState<Request | null>(() => (tab === 'list' && wantsNew() ? blankRequest() : null))
   const [held, setHeld] = useState<{ key: string; list: Holding[] }>({ key: '', list: [] })
@@ -109,7 +115,7 @@ export function AdvancesView() {
   const toCells = (r: Row) => [r.number, `${r.employeeCode} – ${r.employeeName}`, r.department ?? '', r.purpose, r.amount, r.requestDate, r.dueDate, stateText(r), r.paid, r.outstanding, String(r.overdueDays)]
   const list = useServerList<Row>({ id: 'advances', allDates: true, init: want ? { chip: want } : undefined, fetchPage, fetchOne, openId })
   const { reload, rows } = list
-  const loadAging = useCallback(() => run(async () => setAging(await get<Aging[]>(`/advances/aging?asOf=${asOf || today()}`))), [run, asOf])
+  const loadAging = useCallback(() => run(() => fetchAging(() => get<Aging[]>(`/advances/aging?asOf=${agingDay}`))), [run, fetchAging, agingDay])
   useEffect(() => { if (tab === 'aging') loadAging() }, [tab, loadAging])
   const load = useCallback(async () => { await reload(); if (tab === 'aging') await loadAging() }, [reload, loadAging, tab])
   const done = async (msg: Info) => { setInfo(msg); await load() }
@@ -249,7 +255,7 @@ export function AdvancesView() {
       {tab === 'aging' && <div className="scroll"><table className="grid">
         <thead><tr><th>Nhân viên</th><th className="num">Chưa đến hạn</th><th className="num">Quá 1–30 ngày</th><th className="num">Quá 31–60 ngày</th><th className="num">Quá 60 ngày</th><th className="num">Công ty còn phải chi</th><th className="num">Số dư TK tạm ứng</th></tr></thead>
         <tbody>{aging.map(a => <tr key={a.employeeId}><td>{a.employeeCode} – {a.employeeName}</td>{[a.notDue, a.over1To30, a.over31To60, a.over60, a.owed, a.total].map((v, i) => <td key={i} className="num">{v === '0' ? '' : formatMoney(v)}</td>)}</tr>)}
-          {aging.length === 0 && <tr><td colSpan={7} className="muted">Không có khoản tạm ứng đang giữ.</td></tr>}</tbody>
+          {aging.length === 0 && <tr><td colSpan={7} className="muted">{agingRows ? 'Không có khoản tạm ứng đang giữ.' : 'Chưa có số liệu của ngày này.'}</td></tr>}</tbody>
         <tfoot>{aging.length > 0 && <tr><td><b>Cộng</b></td>{(['notDue', 'over1To30', 'over31To60', 'over60', 'owed', 'total'] as const).map(k => <td key={k} className="num"><b>{formatMoney(addMoney(aging.map(a => a[k])))}</b></td>)}</tr>}</tfoot>
       </table>
         <p className="muted">Số dư TK tạm ứng của từng nhân viên tại ngày {formatDate(asOf || today())} bằng tổng các khoản còn giữ, trừ phần chi vượt còn ghi Có TK tạm ứng ở các khoản quyết toán trước 30/12/2026; đối chiếu với sổ cái ở Trung tâm đối chiếu, mục Sổ theo dõi tạm ứng. Phần chi vượt quyết toán từ 30/12/2026 nằm trên TK phải trả nhân viên phần chi vượt, chỉ hiện ở cột Công ty còn phải chi.</p></div>}
