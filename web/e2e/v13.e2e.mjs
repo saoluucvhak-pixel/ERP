@@ -1,7 +1,7 @@
 // Prompt V13 (23/12/2026): đường đi của dữ liệu giữa các màn mới nối (LT26, LT31, LT33) và hộp nhập trong phần mềm.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, confirmedOrder, ctx, goScreen, isoToday, labelled, newPartner, open, postedInvoice, postedJournal, stockDoc, stockIn, visible, warehouse, pick } from './lib.mjs'
+import { call, confirmedOrder, ctx, goScreen, isoToday, yearDay, labelled, newPartner, open, postedInvoice, postedJournal, stockDoc, stockIn, visible, warehouse, pick } from './lib.mjs'
 
 const api = (path) => call('GET', path, null, ctx.preparerToken, ctx.company)
 
@@ -119,12 +119,12 @@ test('FX05: đánh giá lại phải xem trước; tỷ giá bên Có không t�
 })
 
 test('Khóa sổ: mục cần xác nhận phải ghi lý do, khóa rồi mở lại được', async () => {
-  const feb = `${isoToday().slice(0, 4)}-02-10`
+  const feb = yearDay('02-10')
   await call('POST', '/vouchers', { voucherType: 'GJ', voucherDate: feb, postingDate: feb, description: 'Nháp tháng 2',
     lines: [{ accountId: ctx.A('CASH'), side: 'D', amount: '1000' }, { accountId: ctx.A('RETAINED'), side: 'C', amount: '1000' }] }, ctx.preparerToken, ctx.company)
   const page = await open('ktt')
   await goScreen(page, 'periods')
-  const row = page.locator('tbody tr').filter({ hasText: `28/02/` }).or(page.locator('tbody tr').filter({ hasText: `29/02/` })).first()
+  const row = page.locator('tbody tr').filter({ hasText: `28/02/${feb.slice(0, 4)}` }).or(page.locator('tbody tr').filter({ hasText: `29/02/${feb.slice(0, 4)}` })).first()   // tháng 2 năm nay, không phải năm trước
   await row.getByRole('button', { name: 'Bảng kiểm và khóa sổ' }).click()
   const lock = page.getByRole('button', { name: /^Khóa sổ kỳ/ })
   await lock.waitFor()

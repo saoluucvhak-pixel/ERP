@@ -105,7 +105,23 @@ export async function openTab(page, name) {
   const id = await item.locator('xpath=ancestor-or-self::*[@popover]').getAttribute('id')
   await page.locator(`.module-tabs [popovertarget="${id}"]`).click(); await item.click()
 }
-export const isoToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+// Ngày của test theo giờ Việt Nam như máy chủ (BusinessClock), không theo múi giờ của máy chạy test (CI chạy giờ UTC).
+// Test không ghi cứng năm: ngày nào phải nằm trong năm tài chính của dữ liệu thử (năm trước và năm nay, scripts/dev-seed.mjs) thì tính từ các hàm dưới đây.
+const VN_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' })
+/** Hôm nay theo giờ Việt Nam, dạng yyyy-mm-dd. */
+export const isoToday = () => VN_DAY.format(new Date())
+/** Năm hiện tại theo giờ Việt Nam (số). */
+export const thisYear = () => Number(isoToday().slice(0, 4))
+/** Cộng (trừ) số ngày vào ngày yyyy-mm-dd. */
+export const addDays = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+/** Ngày cách hôm nay `n` ngày về trước. */
+export const daysAgo = n => addDays(isoToday(), -n)
+/** Ngày đầu tháng của một ngày (mặc định hôm nay). */
+export const monthStart = (iso = isoToday()) => `${iso.slice(0, 8)}01`
+/** Ngày `mm-dd` của một năm (mặc định năm nay), ví dụ yearDay('01-15'). */
+export const yearDay = (mmdd, year = thisYear()) => `${year}-${mmdd}`
+/** yyyy-mm-dd → dd/mm/yyyy như giao diện hiện. */
+export const vnDate = iso => iso.split('-').reverse().join('/')
 /** Gửi duyệt → duyệt → ghi sổ một chứng từ đã lập, đúng phiên bản dòng ở từng bước. */
 export async function postVoucher(id) {
   const chief = await ctx.login('ktt')

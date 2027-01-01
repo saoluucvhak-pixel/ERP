@@ -1,7 +1,7 @@
 // Đợt 27/12/2026: ô tìm chức năng (Ctrl+K, "/"): đi thẳng tới màn, tab, mẫu báo cáo; giữ nội dung đang nhập dở.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { WEB, answerConfirms, browser, call, creds, ctx, labelled, open, opened, selected, visible } from './lib.mjs'
+import { WEB, answerConfirms, browser, call, creds, ctx, labelled, open, opened, selected, thisYear, visible } from './lib.mjs'
 
 const field = page => page.getByRole('combobox', { name: 'Tìm chức năng' })
 const options = page => page.locator('.search-list [role=option]')
@@ -32,7 +32,7 @@ test('Ctrl+K: "so cai", "phieu chi", "4212" mở đúng màn, đúng loại ch�
   await find(page, 'don ban', 'Đơn bán hàng'); await visible(page, '.main :text("Đơn bán")')
 })
 
-const YEAR = new Date().getFullYear()
+const YEAR = thisYear()
 /** Công ty theo TT99 chưa nạp mẫu báo cáo; quản trị hệ thống cũng là kế toán trưởng ở đây nên thấy cả phần sao lưu. */
 async function openTt99() {
   const root = await ctx.login('admin'), code = `TK${Date.now().toString(36).slice(-5)}`.toUpperCase()

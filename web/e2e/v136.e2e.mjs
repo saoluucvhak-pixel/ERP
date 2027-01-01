@@ -1,7 +1,7 @@
 // Đợt 24/12/2026: ô số hai cách hiểu, kiểm tra nhập liệu mất hiệu lực khi đổi điều kiện, phím tắt form chứng từ, hộp hỏi của ứng dụng, tiêu đề bảng bám dính.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { answerConfirms, call, ctx, goScreen, labelled, open, visible, pick } from './lib.mjs'
+import { addDays, answerConfirms, call, ctx, goScreen, isoToday, labelled, open, thisYear, visible, pick } from './lib.mjs'
 
 const box = page => page.locator('.modal').last()
 
@@ -10,7 +10,8 @@ test('Nhập số dư đầu kỳ: đổi ngày hoặc diễn giải sau bước
   await goScreen(page, 'opening'); await page.getByRole('button', { name: /Số dư tài khoản, công nợ/ }).click()
   await page.locator('input[type=file]').setInputFiles({ name: 'so-du.csv', mimeType: 'text/csv', buffer: Buffer.from('Mã TK;Dư Nợ;Dư Có\nCASH;1000000;\nRETAINED;;1000000\n') })
   const check = page.getByRole('button', { name: 'Kiểm tra', exact: true }), commit = page.getByRole('button', { name: 'Tạo chứng từ số dư (Nháp)' })
-  for (const change of [() => labelled(page, 'Ngày số dư').locator('input').fill('2026-02-01'), () => labelled(page, 'Diễn giải chứng từ').locator('input').fill('Đổi diễn giải')]) {
+  const balanceDay = labelled(page, 'Ngày số dư').locator('input')
+  for (const change of [async () => balanceDay.fill(addDays(await balanceDay.inputValue() || isoToday(), -1)), () => labelled(page, 'Diễn giải chứng từ').locator('input').fill('Đổi diễn giải')]) {
     await check.click()
     await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent === 'Tạo chứng từ số dư (Nháp)' && !b.disabled))
     await change()
@@ -43,7 +44,7 @@ test('Form chứng từ: phím tắt dùng nội dung mới nhất; Esc hỏi b�
 })
 
 test('Phụ lục hợp đồng: bớt "-1.500" phải chọn cách hiểu rồi mới gửi, gửi đúng số đã chọn', async () => {
-  const chief = await ctx.login('ktt'), y = new Date().getFullYear(), name = `Hợp đồng thử ${Date.now().toString(36)}`
+  const chief = await ctx.login('ktt'), y = thisYear(), name = `Hợp đồng thử ${Date.now().toString(36)}`
   const { id } = await call('POST', '/contracts', { kind: 'Sales', name, category: 'Quantity', partnerId: ctx.P('KH01'), effectiveDate: `${y}-01-01`, expirationDate: `${y + 1}-12-31`, paymentTerms: null, totalAmount: null, milestones: [],
     lines: [{ itemId: ctx.item('GOKEO'), committedQty: '5000', unitPrice: '1000', discountRate: '0', taxRate: '8' }] }, ctx.preparerToken, ctx.company)
   const version = async () => { const v = await call('GET', `/contracts/${id}`, null, chief, ctx.company); return v.header.version }

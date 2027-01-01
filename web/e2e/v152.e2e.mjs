@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { call, ctx, goScreen, isoToday, labelled, newPartner, open, visible } from './lib.mjs'
+import { addDays, call, ctx, goScreen, isoToday, labelled, monthStart, newPartner, open, visible } from './lib.mjs'
 
 const send = (method, url, body) => call(method, url, body, ctx.preparerToken, ctx.company)
 const chief = async (method, url, body) => call(method, url, body, await ctx.login('ktt'), ctx.company)
 const shot = async (page, name) => { if (process.env.E2E_OUT) { mkdirSync(process.env.E2E_OUT, { recursive: true }); await page.screenshot({ path: path.join(process.env.E2E_OUT, `${name}.png`) }) } }
 const tag = p => `${p}${Date.now().toString(36).slice(-6)}`.toUpperCase()
-const year = isoToday().slice(0, 4), oldDay = `${year}-01-05`
+const oldDay = addDays(monthStart(), -10)   // tháng trước: ngoài khoảng ngày mặc định (tháng này) của danh sách
 /** Người nào trong hai người thử có quyền quản lý danh mục thì dùng người đó. */
 const makeGroup = body => send('POST', '/groups', body).catch(() => chief('POST', '/groups', body))
 const addMembers = (id, entityIds) => send('POST', `/groups/by-id/${id}/members`, { entityIds }).catch(() => chief('POST', `/groups/by-id/${id}/members`, { entityIds }))
@@ -23,7 +23,7 @@ test('Hóa đơn: tìm không dấu trên toàn bộ sổ, lọc nhóm khách h�
   const page = await open('ketoan'); await goScreen(page, 'trade', 'Sales')
   const row = i => page.locator('table.grid tbody tr', { hasText: i.number })
   await row(now).waitFor(); await row(other).waitFor()
-  if (isoToday().slice(5, 7) !== '01') assert.equal(await row(old).count(), 0, 'mở ra là tháng này')
+  assert.equal(await row(old).count(), 0, 'mở ra là tháng này')
   await page.getByRole('searchbox').fill('go da nang'); await row(other).waitFor({ state: 'detached' }); await row(now).waitFor()
   await page.getByLabel('Từ ngày').first().fill(''); await page.getByLabel('Đến ngày').first().fill('')
   await row(old).waitFor()

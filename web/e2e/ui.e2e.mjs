@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { answerConfirms, isoToday, WEB, addUser, browser, call, creds, ctx, open, opened, selected, visible, pick, openTab, labelled, goScreen } from './lib.mjs'
+import { answerConfirms, daysAgo, isoToday, thisYear, vnDate, yearDay, WEB, addUser, browser, call, creds, ctx, open, opened, selected, visible, pick, openTab, labelled, goScreen } from './lib.mjs'
 
 test('Retry ownership: server commits, response is lost, new login and reload do not replay the old write', async () => {
   const page = await open('ktt')
@@ -177,7 +177,7 @@ test('R05: Thêm nhanh mở đúng loại phiếu, kể cả khi đang ở đún
 })
 
 test('R04: Kiểm tra chứng từ Nợ 100 / Có 90 hiện lỗi chi tiết, không bị thông báo chung ghi đè', async () => {
-  const today = new Date(); const d = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  const d = isoToday()
   const v = await call('POST', '/vouchers', { voucherType: 'GJ', voucherDate: d, postingDate: d, description: 'E2E lệch Nợ/Có',
     lines: [{ accountId: ctx.A('EXP'), side: 'D', amount: '100' }, { accountId: ctx.A('AP'), side: 'C', amount: '90', partnerId: ctx.P('NCC01') }] }, ctx.preparerToken, ctx.company)
   const errs = await call('POST', `/vouchers/${v.id}/validate`, null, ctx.preparerToken, ctx.company)
@@ -197,7 +197,7 @@ test('R04: Kiểm tra chứng từ Nợ 100 / Có 90 hiện lỗi chi tiết, kh
 })
 
 test('Worklist: người lập thấy việc duyệt bị chặn, người duyệt mở thẳng đúng chứng từ', async () => {
-  const v = await call('POST', '/vouchers', { voucherType: 'GJ', voucherDate: '2026-01-05', postingDate: '2026-01-05', description: 'E2E chờ duyệt',
+  const v = await call('POST', '/vouchers', { voucherType: 'GJ', voucherDate: yearDay('01-05'), postingDate: yearDay('01-05'), description: 'E2E chờ duyệt',
     lines: [{ accountId: ctx.A('EXP'), side: 'D', amount: '1000' }, { accountId: ctx.A('AP'), side: 'C', amount: '1000', partnerId: ctx.P('NCC01') }] }, ctx.preparerToken, ctx.company)
   await call('POST', `/vouchers/${v.id}/submit?rowVersion=${v.rowVersion}`, {}, ctx.preparerToken, ctx.company)
   const worklistRow = page => page.locator('section[aria-label="Việc cần làm theo chứng từ"] tbody tr', { hasText: v.number })
@@ -218,8 +218,7 @@ test('Worklist: người lập thấy việc duyệt bị chặn, người duy�
 })
 
 test('Chu trình mua / bán không lẫn: mỗi phân hệ chỉ có đơn của chiều mình và không còn nút chuyển', async () => {
-  const now = new Date()
-  const orderDate = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-')
+  const orderDate = isoToday()
   for (const [kind, partner, desc] of [['Sales', 'KH01', 'E2E đơn BÁN'], ['Purchase', 'NCC01', 'E2E đơn MUA']])
     await call('POST', '/orders', { kind, partnerId: ctx.P(partner), orderDate, description: desc, contractNo: null, contractId: null, overDeliveryTolerancePercent: '0', currency: null, expectedDate: null,
       lines: [{ itemId: ctx.item('GOKEO'), quantity: '5', unitPrice: '1000', basis: 'Quantity', vatRate: null, description: null }] }, ctx.preparerToken, ctx.company)
@@ -237,7 +236,7 @@ test('Chu trình mua / bán không lẫn: mỗi phân hệ chỉ có đơn của
 })
 
 test('Worklist: đề nghị mua sắm tài sản chờ duyệt mở thẳng và tô nổi đúng dòng', async () => {
-  const req = await call('POST', '/assets/requests', { class: 'FixedAsset', name: 'E2E máy xúc', department: 'Sản xuất', estimatedCost: '50000000', neededDate: '2026-12-31', reason: 'E2E' }, ctx.preparerToken, ctx.company)
+  const req = await call('POST', '/assets/requests', { class: 'FixedAsset', name: 'E2E máy xúc', department: 'Sản xuất', estimatedCost: '50000000', neededDate: yearDay('12-31'), reason: 'E2E' }, ctx.preparerToken, ctx.company)
   const page = await open('ktt')
   await page.click('[role=tab]:has-text("Quản lý chu trình")')
   const row = page.locator('section[aria-label="Việc cần làm theo chứng từ"] tbody tr', { hasText: req.number }); await row.waitFor()
@@ -308,10 +307,12 @@ test('data.export: người chỉ có quyền xem (kiểm toán nội bộ) khô
 
 test('Phân trang phía máy chủ: phiếu kho trả tổng số, cờ còn thêm và trang kế tiếp', async () => {
   const wh = (await call('GET', '/warehouses', null, ctx.preparerToken, ctx.company))[0].id
-  for (const day of ['2026-02-01', '2026-02-02', '2026-02-03'])
+  // Tháng 2 năm trước: không tệp E2E nào khác lập phiếu kho trong tháng đó.
+  const feb = mmdd => yearDay(mmdd, thisYear() - 1)
+  for (const day of [feb('02-01'), feb('02-02'), feb('02-03')])
     await call('POST', '/stock-documents', { type: 'Receipt', warehouseId: wh, documentDate: day, postingDate: day, description: 'E2E phân trang',
       lines: [{ itemId: ctx.item('DAM'), quantity: '1', amount: '1000', counterAccountId: ctx.A('GRNI') }] }, ctx.preparerToken, ctx.company)
-  const q = '/stock-documents/page?from=2026-02-01&to=2026-02-28'
+  const q = `/stock-documents/page?from=${feb('02-01')}&to=${feb('02-28')}`
   const first = await call('GET', `${q}&skip=0&take=2`, null, ctx.preparerToken, ctx.company)
   assert.equal(first.items.length, 2); assert.equal(first.total, 3); assert.equal(first.hasMore, true)
   assert.ok(first.items[0].postingDate >= first.items[1].postingDate, 'mới nhất trước')
@@ -326,12 +327,14 @@ test('Kiểm kê: đổi ngày thì phải lấy lại tồn (giữ số đã nh
   const as = (m, p2, b, t = ctx.preparerToken) => call(m, p2, b, t, ctx.company)
   const approver = await ctx.login('ktt')
   const wh = (await as('GET', '/warehouses')).find(w => w.code === 'K-AVG').id
-  // Vật tư riêng: các tệp E2E khác nhập xuất DAMSX, GOKEO ở ngày sau 10/12 nên không ghi lùi ngày được trên chúng.
+  // Vật tư riêng: các tệp E2E khác nhập xuất DAMSX, GOKEO ở ngày gần hôm nay nên không ghi lùi ngày được trên chúng.
+  // Ngày tính lùi từ hôm nay: lấy tồn trước ngày nhập, nhập, rồi lấy tồn hai lần ở hai ngày sau (đầu tháng thì lùi về tháng trước, năm trước).
+  const [before, received, second, counted] = [daysAgo(7), daysAgo(6), daysAgo(2), daysAgo(1)]
   const suffix = Date.now().toString(36).toUpperCase(), over = `KKT${suffix}`, short = `KKS${suffix}`, mine = new Set()
   for (const code of [over, short]) {
     const item = await as('POST', '/items', { code, name: `Vật tư kiểm kê ${code}`, unit: 'cái', inventoryAccountCode: 'INV' }, approver)
     mine.add(item.id)
-    const d = await as('POST', '/stock-documents', { type: 'Receipt', warehouseId: wh, documentDate: '2026-12-10', postingDate: '2026-12-10', description: 'E2E kiểm kê', partnerId: ctx.P('NCC01'),
+    const d = await as('POST', '/stock-documents', { type: 'Receipt', warehouseId: wh, documentDate: received, postingDate: received, description: 'E2E kiểm kê', partnerId: ctx.P('NCC01'),
       lines: [{ itemId: item.id, quantity: '10', amount: '1000000', counterAccountId: ctx.A('GRNI') }] })
     await as('POST', `/stock-documents/${d.id}/post?rowVersion=${d.rowVersion}`, {}, approver)
   }
@@ -341,14 +344,14 @@ test('Kiểm kê: đổi ngày thì phải lấy lại tồn (giữ số đã nh
   await page.click('.quick-add-btn'); await page.click('.quick-add-pop >> text="Kiểm kê"'); await visible(page, 'button.primary:has-text("Kiểm kê")')
   await page.getByRole('group', { name: 'Nhập biên bản kiểm kê kho' }).locator('select').first().selectOption(wh)
   const date = page.locator('label:has-text("Ngày kiểm kê") input')
-  await date.fill('2026-12-09'); await page.click('button:has-text("Lấy tồn sổ sách")')
+  await date.fill(before); await page.click('button:has-text("Lấy tồn sổ sách")')
   await visible(page, 'button:has-text("Lưu biên bản")')
-  await date.fill('2026-12-15')
-  await visible(page, 'text=Tồn sổ sách đang hiện là của ngày 09/12/2026')
+  await date.fill(second)
+  await visible(page, `text=Tồn sổ sách đang hiện là của ngày ${vnDate(before)}`)
   assert.ok(await page.locator('button:has-text("Lưu biên bản")').isDisabled(), 'tồn cũ thì không lưu được')
   await page.click('button:has-text("Lấy tồn sổ sách")')
   await page.getByLabel(`Thực tế ${over}`).fill('12'); await page.getByLabel(`Thực tế ${short}`).fill('7')
-  await date.fill('2026-12-16'); await page.click('button:has-text("Lấy tồn sổ sách")')
+  await date.fill(counted); await page.click('button:has-text("Lấy tồn sổ sách")')
   await page.locator('text=Tồn sổ sách đang hiện là của ngày').waitFor({ state: 'detached' })
   assert.equal(await page.getByLabel(`Thực tế ${over}`).inputValue(), '12', 'giữ số thực tế đã nhập')
   await page.getByLabel(`Giá trị ${over}`).fill('200000')
@@ -358,6 +361,8 @@ test('Kiểm kê: đổi ngày thì phải lấy lại tồn (giữ số đã nh
   await page.close()
   // Người khác xác nhận, chốt số sổ rồi lập phiếu.
   page = await open('ktt'); await goScreen(page, 'stock', undefined, { stockTab: 'count' })
+  // Danh sách mở ra với tháng này; biên bản ngày hôm qua có thể thuộc tháng trước.
+  await page.getByRole('group', { name: 'Khoảng ngày: ngày kiểm kê' }).getByLabel('Từ ngày').fill(before)
   const row = () => page.getByRole('table', { name: 'Biên bản kiểm kê kho' }).locator('tbody tr', { hasText: number })
   await row().getByRole('button', { name: 'Xem / In' }).click(); await page.click('button:text-is("Xác nhận")'); await visible(page, `text=Đã xác nhận biên bản ${number}`)
   await row().getByRole('button', { name: 'Xem / In' }).click()
@@ -369,16 +374,16 @@ test('Kiểm kê: đổi ngày thì phải lấy lại tồn (giữ số đã nh
   await page.click('button:has-text("Lập phiếu điều chỉnh")'); await visible(page, 'text=Đã lập phiếu điều chỉnh (nháp)')
   await row().filter({ hasText: 'Đã lập phiếu điều chỉnh' }).waitFor()
   const made = await drafts()
-  assert.deepEqual(made.map(d => [d.type, d.lines[0].quantity, d.postingDate]).sort(), [['Issue', '3', '2026-12-16'], ['Receipt', '2', '2026-12-16']])
+  assert.deepEqual(made.map(d => [d.type, d.lines[0].quantity, d.postingDate]).sort(), [['Issue', '3', counted], ['Receipt', '2', counted]])
   await page.close()
 })
 
 test('Quá 1.000 phiếu: thay kết quả đo của phiếu không nằm trong danh sách phiếu mới nhất', async () => {
   const as = (m, p2, b) => call(m, p2, b, ctx.preparerToken, ctx.company)
   const wh = (await as('GET', '/warehouses')).find(w => w.code === 'K-FIFO').id
-  const d = await as('POST', '/stock-documents', { type: 'Receipt', warehouseId: wh, documentDate: '2026-12-11', postingDate: '2026-12-11', description: 'E2E phiếu cũ', partnerId: ctx.P('NCC01'),
+  const d = await as('POST', '/stock-documents', { type: 'Receipt', warehouseId: wh, documentDate: daysAgo(20), postingDate: daysAgo(20), description: 'E2E phiếu cũ', partnerId: ctx.P('NCC01'),
     lines: [{ itemId: ctx.item('DAM'), quantity: '10', amount: '1000000', counterAccountId: ctx.A('GRNI') }] })
-  await as('POST', '/measurements', { documentId: d.id, lineNo: 1, drynessPercent: '50', evidenceType: 'InternalReport', evidenceNo: 'E2E-1', evidenceDate: '2026-12-11' })
+  await as('POST', '/measurements', { documentId: d.id, lineNo: 1, drynessPercent: '50', evidenceType: 'InternalReport', evidenceNo: 'E2E-1', evidenceDate: daysAgo(20) })
   const page = await open('ketoan')
   await page.route('**/api/stock-documents', r => r.request().method() === 'GET' ? r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }) : r.continue())   // phiếu đã trôi khỏi 1.000 phiếu mới nhất
   await page.click('.quick-add-btn'); await page.click('.quick-add-pop >> text="Kiểm kê"'); await visible(page, 'button.primary:has-text("Kiểm kê")')
@@ -411,7 +416,7 @@ test('Worklist: lệnh sản xuất nháp chờ ban hành mở thẳng và chọ
   await call('PUT', `/production/boms/${damsx}`, { lines: [{ rawItemId: gokeo, quantityPerUnit: '1', scrapRate: '0' }], note: 'E2E định mức' }, ctx.preparerToken, ctx.company)
   const objects = await call('GET', '/production/cost-objects', null, ctx.preparerToken, ctx.company)
   const wh = (await call('GET', '/warehouses', null, ctx.preparerToken, ctx.company))[0].id
-  const order = await call('POST', '/production/orders', { itemId: damsx, costObjectId: objects.find(o => o.code === 'SX-DAM').id, warehouseId: wh, plannedQuantity: '10', plannedStart: '2026-11-01', note: 'E2E lệnh sản xuất' }, ctx.preparerToken, ctx.company)
+  const order = await call('POST', '/production/orders', { itemId: damsx, costObjectId: objects.find(o => o.code === 'SX-DAM').id, warehouseId: wh, plannedQuantity: '10', plannedStart: daysAgo(60), note: 'E2E lệnh sản xuất' }, ctx.preparerToken, ctx.company)
   const page = await open('ktt')
   await page.click('[role=tab]:has-text("Quản lý chu trình")')
   const row = page.locator('section[aria-label="Việc cần làm theo chứng từ"] tbody tr', { hasText: order.number }); await row.waitFor()

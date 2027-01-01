@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { addUser, call, capture, chooseItem, ctx, goScreen, isoToday, newPartner, open, pick, postedJournal, printed, saveDownload, stockDoc, stockIn, warehouse } from './lib.mjs'
+import { addUser, call, capture, chooseItem, ctx, goScreen, isoToday, newPartner, yearDay, open, pick, postedJournal, printed, saveDownload, stockDoc, stockIn, warehouse } from './lib.mjs'
 
 const today = isoToday(), month = today.slice(0, 8)
 const api = async (method, path, body, user = 'ketoan') => call(method, path, body, user === 'ketoan' ? ctx.preparerToken : await ctx.login(user), ctx.company)
@@ -212,5 +212,5 @@ test('01-LĐTL: phần chi tiết gắn với bảng lương đã nhận, in đ�
   const file = await saveDownload(page, row.getByRole('button', { name: 'Xuất Excel', exact: true }), '01-chi-tiet'); assert.ok(readFileSync(await file.path(), 'utf8').includes('6280000'))
   await row.getByRole('button', { name: 'Chi tiết 01-LĐTL' }).click(); await editor(page).locator('h3', { hasText: 'đã chốt' }).waitFor(); assert.equal(await editor(page).getByRole('button', { name: 'Lưu nháp' }).count(), 0)
   const other = await open('ketoan'); await goScreen(other, 'payroll'); await other.locator('tr', { hasText: id }).first().waitFor(); assert.equal(await other.getByRole('button', { name: 'Chi tiết 01-LĐTL' }).count(), 0)
-  for (const path of ['/form-records?area=payroll&from=2026-01-01&to=2099-12-31', '/form-records/catalog?area=payroll', `/form-records/by-sheet/${ctx.company}`]) await assert.rejects(api('GET', path), /403/)
+  for (const path of [`/form-records?area=payroll&from=${yearDay('01-01')}&to=${yearDay('12-31')}`, '/form-records/catalog?area=payroll', `/form-records/by-sheet/${ctx.company}`]) await assert.rejects(api('GET', path), /403/)
 })

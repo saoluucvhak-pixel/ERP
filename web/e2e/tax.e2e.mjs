@@ -2,9 +2,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { answerConfirms, WEB, addUser, browser, call, ctx, goScreen, isoToday, opened, postedJournal, visible, pick } from './lib.mjs'
+import { addDays, answerConfirms, WEB, addUser, browser, call, ctx, goScreen, isoToday, monthStart, opened, postedJournal, visible, pick } from './lib.mjs'
 
 const YEAR = isoToday().slice(0, 4), MONTH = isoToday().slice(5, 7)
+// Kỳ trước (tháng trước hôm nay): hồ sơ ghi nhận đã nộp phải có ngày nộp sau ngày đầu kỳ, nên không dùng tháng đang chạy (ngày 1 hằng tháng là sai).
+const LAST = addDays(monthStart(), -1), LAST_YEAR = LAST.slice(0, 4), LAST_MONTH = LAST.slice(5, 7)
 let n = 0
 /** Người dùng thử với đúng các quyền đã nêu. */
 async function person(permissions) {
@@ -26,16 +28,17 @@ async function signIn(u, viewport) {
   await visible(page, '.quick-add-btn')
   return page
 }
-const openFirst = async page => { await goScreen(page, 'tax'); await page.locator('tr', { hasText: '01/GTGT' }).getByRole('button', { name: 'Mở' }).first().click(); await visible(page, '[aria-label="Chỉ tiêu 22"], td:has-text("[22]")') }
+const openFirst = async (page, year = YEAR) => { await goScreen(page, 'tax'); await page.getByLabel('Năm của kỳ tính thuế').selectOption(year); await page.locator('tr', { hasText: '01/GTGT' }).getByRole('button', { name: 'Mở' }).first().click(); await visible(page, '[aria-label="Chỉ tiêu 22"], td:has-text("[22]")') }
 
 test('Hồ sơ GTGT: lập, sửa có lý do, người khác soát và duyệt, ghi nhận nộp thì khóa; đưa vào sổ và nối chứng từ nộp', { timeout: 180000 }, async () => {
   const maker = await person(['report.view', 'voucher.view', 'tax.prepare']), checker = await person(['report.view', 'voucher.view', 'tax.review', 'tax.approve', 'tax.result'])
   const page = await signIn(maker)
   await goScreen(page, 'tax')
   assert.equal(await page.getByRole('button', { name: 'Bảng tính TNCN' }).count(), 0, 'không có quyền xem lương thì không có tab TNCN')
+  await page.getByLabel('Năm của kỳ tính thuế').selectOption(LAST_YEAR)
   await page.getByRole('button', { name: 'Lập hồ sơ' }).click()
   const box = page.getByRole('dialog')
-  await box.getByLabel('Kỳ tính thuế').selectOption(`M${Number(MONTH)}`)
+  await box.getByLabel('Kỳ tính thuế').selectOption(`M${Number(LAST_MONTH)}`)
   await page.waitForFunction(() => [...document.querySelectorAll('[role=dialog] select')].at(-1).value !== '')
   await box.getByRole('button', { name: 'Lập bản nháp' }).click()
   await visible(page, 'text=Dự thảo đối chiếu, chưa dùng để nộp')
@@ -49,7 +52,7 @@ test('Hồ sơ GTGT: lập, sửa có lý do, người khác soát và duyệt, 
   for (const name of ['Soát xong', 'Duyệt', 'Xuất Excel', 'Ghi nhận đã nộp…']) assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0, name)
 
   const p2 = await signIn(checker)
-  await openFirst(p2)
+  await openFirst(p2, LAST_YEAR)
   assert.equal(await p2.getByLabel('Chỉ tiêu 37', { exact: true }).count(), 0, 'người soát không sửa số')
   await p2.getByRole('button', { name: 'Soát xong' }).click()
   await p2.getByRole('button', { name: 'Duyệt', exact: true }).click()

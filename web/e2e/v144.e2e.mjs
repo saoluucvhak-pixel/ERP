@@ -1,7 +1,7 @@
 // Đợt 26/12/2026: sổ quỹ, sổ tiền gửi, sổ công nợ, sổ vật tư và thẻ kho theo Phụ lục III Thông tư 99/2025. Màn hình, bản in và Excel cùng một bộ cột.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { capture, chooseItem, ctx, enabledOption, goScreen, isoToday, labelled, newPartner, open, postedJournal, printed, saveDownload, stockIn, visible, pick } from './lib.mjs'
+import { addDays, capture, chooseItem, ctx, enabledOption, goScreen, isoToday, labelled, newPartner, open, postedJournal, printed, saveDownload, stockIn, visible, pick } from './lib.mjs'
 
 const D = (account, side, amount, partnerId) => ({ accountId: ctx.A(account), side, amount, partnerId })
 const today = isoToday(), first = today.slice(0, 8) + '01'
@@ -102,6 +102,7 @@ test('Sổ chi tiết vật tư và thẻ kho in được; bảng tổng hợp S
   await visible(page, 'text=Tên, quy cách vật liệu')
   await page.getByRole('button', { name: 'In', exact: true }).click()
   assert.ok((await printed(page, 's11')).text.includes('Mẫu số S11-DN'))
-  await labelled(page, 'Từ ngày').locator('input').fill(first === today ? `${today.slice(0, 4)}-01-01` : today)
+  const from = labelled(page, 'Từ ngày').locator('input')
+  await from.fill(addDays(await from.inputValue() || first, -1))   // ngày khác ngày đang xem (ngày 1/1 thì đầu tháng cũng là đầu năm)
   await page.waitForFunction(() => !document.querySelector('.grid.book'))
 })

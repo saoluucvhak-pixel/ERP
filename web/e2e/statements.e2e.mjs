@@ -1,9 +1,9 @@
 // V13.6 IN04: bản in trọn bộ báo cáo tài chính của từng chế độ giữ đúng nhãn cột, căn cứ ban hành và phần ký của mẫu trong Công báo.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { addUser, answerConfirms, browser, call, capture, creds, goScreen, labelled, opened, printed, saveDownload, visible, WEB } from './lib.mjs'
+import { addUser, answerConfirms, browser, call, capture, creds, goScreen, labelled, opened, printed, saveDownload, thisYear, visible, WEB } from './lib.mjs'
 
-const PW = 'E2e-Statement-Pass-1', YEAR = new Date().getFullYear(), LAST = YEAR - 1
+const PW = 'E2e-Statement-Pass-1', YEAR = thisYear(), LAST = YEAR - 1
 const admin = async () => (await call('POST', '/auth/login', { userName: 'admin', password: creds.users.admin })).token
 
 /** Công ty thử theo một chế độ: danh mục tài khoản đề xuất, hai niên độ và ít nghiệp vụ đủ để B01, B02, B03 có số. */

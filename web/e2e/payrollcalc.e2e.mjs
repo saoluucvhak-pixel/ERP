@@ -1,7 +1,7 @@
 // Đợt 27/12/2026: lập bảng lương trên phần mềm, giảm trừ TNCN từ thiện và hưu trí, bàn giao công trình thành thẻ tài sản.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, ctx, goScreen, isoToday, labelled, newPartner, open, pick, postedJournal, visible } from './lib.mjs'
+import { call, ctx, goScreen, isoToday, labelled, yearDay, newPartner, open, pick, postedJournal, visible } from './lib.mjs'
 
 const tag = Date.now().toString(36).slice(-5).toUpperCase(), day = isoToday()
 const shot = async (page, name) => { if (process.env.E2E_OUT) await page.screenshot({ path: `${process.env.E2E_OUT}/${name}.png`, fullPage: true }) }
@@ -14,12 +14,12 @@ async function account(code, name) {
 
 test('lương: khai tham số, hồ sơ, tính, sửa tay, xác nhận thành chứng từ nháp', { timeout: 180_000 }, async () => {
   const nv = await newPartner('Employee'), chief = await ctx.login('ktt')
-  await call('POST', '/tax/pit/profiles', { employeeId: nv.id, effectiveFrom: '2026-01-01', effectiveTo: null, resident: true, hasContract: true, authorizesSettlement: true, taxCode: null }, chief, ctx.company)
+  await call('POST', '/tax/pit/profiles', { employeeId: nv.id, effectiveFrom: yearDay('01-01'), effectiveTo: null, resident: true, hasContract: true, authorizesSettlement: true, taxCode: null }, chief, ctx.company)
   const page = await open('ktt'); await goScreen(page, 'payrollcalc', undefined, { tab: 'policy' })
   await visible(page, 'text=Chưa có tham số nào'); await page.getByRole('button', { name: 'Khai tham số mới' }).click()
   const save = box(page).getByRole('button', { name: 'Lưu' }); assert.ok(await save.isDisabled())
   assert.equal(await field(box(page), 'Mức trần lương đóng BHTN').inputValue(), '', 'phần mềm không tự đặt mức trần')
-  await labelled(box(page), 'Hiệu lực từ').locator('input').fill('2026-01-01')
+  await labelled(box(page), 'Hiệu lực từ').locator('input').fill(yearDay('01-01'))
   for (const [label, value] of [['Người lao động đóng BHXH', '8'], ['Người lao động đóng BHYT', '1,5'], ['Người lao động đóng BHTN', '1'], ['Doanh nghiệp đóng BHXH', '17,5'], ['Doanh nghiệp đóng BHYT', '3'], ['Doanh nghiệp đóng BHTN', '1'], ['Kinh phí công đoàn', '2'],
     ['Mức trần lương đóng BHXH', '20000000'], ['Mức trần lương đóng BHTN', '30000000'], ['Thuế suất người cư trú', '10'], ['Khấu trừ khi mỗi lần', '5000000'], ['Thuế suất người không', '20'], ['Số giờ làm việc', '8'], ['Làm thêm ngày thường', '150'], ['Làm thêm ngày nghỉ', '200'], ['Làm thêm ngày lễ', '300'], ['Trả thêm cho giờ', '30'],
     ['tối đa một tháng', '40'], ['tối đa một năm', '200'], ['Căn cứ pháp lý', 'Văn bản thử'], ['Căn cứ miễn thuế làm thêm', 'Điều 26 (thử)']]) await field(box(page), label).fill(value)
@@ -29,7 +29,7 @@ test('lương: khai tham số, hồ sơ, tính, sửa tay, xác nhận thành ch
 
   await page.getByRole('button', { name: 'Hồ sơ lương' }).click(); await page.getByRole('button', { name: 'Khai mức lương' }).click()
   await pick(labelled(box(page), 'Nhân viên'), nv.id, nv.code); await field(box(page), 'Lương thỏa thuận').fill('41600000'); await field(box(page), 'Lương đóng bảo hiểm').fill('41600000')
-  await labelled(box(page), 'Hiệu lực từ').locator('input').fill('2026-01-01'); await shot(page, 'pay-modal'); await save.click(); await visible(page, 'text=Đã khai mức lương cho 1 người.'); await visible(page, `text=${nv.code}`); await shot(page, 'pay')
+  await labelled(box(page), 'Hiệu lực từ').locator('input').fill(yearDay('01-01')); await shot(page, 'pay-modal'); await save.click(); await visible(page, 'text=Đã khai mức lương cho 1 người.'); await visible(page, `text=${nv.code}`); await shot(page, 'pay')
 
   await page.getByRole('button', { name: 'Bảng lương tháng', exact: true }).click(); await page.getByRole('button', { name: 'Lập bảng lương tháng' }).click()
   await page.getByRole('button', { name: /^Thêm tất cả người có hồ sơ lương \([1-9]/ }).click()

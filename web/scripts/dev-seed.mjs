@@ -47,9 +47,9 @@ for (const [userId, roleCode] of [[ketoan, 'GL_ACCOUNTANT'], [ktt, 'CHIEF_ACCOUN
 
 const k = (await call('POST', '/auth/login', { userName: 'ktt', password: creds.ktt })).token
 const as = (m, p, b) => call(m, p, b, k, company)
-// Hai năm tài chính: năm trước và năm nay (theo giờ máy, e2e/run.mjs đặt giờ Việt Nam). Test và dữ liệu thử có ngày lùi về năm trước
-// (đầu tháng 1, hoặc ngày cố định của năm trước) vẫn ghi sổ được; quy tắc và chính sách hiệu lực từ đầu năm trước.
-const year = new Date().getFullYear(), since = year - 1
+// Hai năm tài chính: năm trước và năm nay, năm tính theo giờ Việt Nam như máy chủ (BusinessClock), không theo giờ của máy chạy.
+// Test E2E có ngày lùi về năm trước (vài ngày trước hôm nay khi đang đầu tháng 1) vẫn ghi sổ được; quy tắc và chính sách hiệu lực từ đầu năm trước.
+const year = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric' }).format(new Date())), since = year - 1
 for (const y of [since, year]) await as('POST', '/fiscal-years', { code: String(y), startDate: `${y}-01-01`, endDate: `${y}-12-31` })
 
 const acc = {}
