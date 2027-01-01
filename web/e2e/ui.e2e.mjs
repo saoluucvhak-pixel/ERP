@@ -185,7 +185,9 @@ test('R04: Kiểm tra chứng từ Nợ 100 / Có 90 hiện lỗi chi tiết, kh
   const page = await open('ketoan')
   await page.click('.sidebar button:has-text("Tổng hợp")')
   await page.click('[role=tab]:has-text("Chứng từ kế toán")')
-  await page.locator('tr', { hasText: v.number }).first().click()
+  // Danh sách mỗi trang 200 chứng từ, xếp ngày tăng dần: khi bộ e2e lập hơn 200 chứng từ trong ngày, chứng từ mới nằm ở trang sau. Mở thẳng chứng từ thay vì tìm dòng.
+  await goScreen(page, 'vouchers', undefined, { open: { type: 'voucher', id: v.id } })
+  await page.locator('button:has-text("Kiểm tra")').first().waitFor()
   await page.click('button:has-text("Kiểm tra")')
   const msg = page.locator('.msg.error')
   await msg.first().waitFor({ state: 'visible' })
@@ -526,10 +528,16 @@ test('Sao lưu tự động: quản trị bật trên màn hình, chạy thử t
   await page.getByRole('button', { name: 'Chạy thử ngay', exact: true }).click()
   await visible(page, 'text=Đã sao lưu và kiểm tra hak-backup-')
   if (process.env.E2E_SHOT) await page.locator('section', { hasText: 'Sao lưu / khôi phục' }).screenshot({ path: process.env.E2E_SHOT })
-  const files = readdirSync(copy)
+  const files = readdirSync(copy).filter(f => f.endsWith('.hakbk'))   // nơi chép còn có tệp đánh dấu .hak-copy-target.json
   assert.equal(files.length, 1); assert.match(files[0], /^hak-backup-.*\.hakbk$/)
   await page.close()
   await assert.rejects(call('PUT', '/admin/backups/auto-config', { enabled: false, time: '21:15', keepDays: 30 }, await ctx.login('ktt')), /403/)
   await assert.rejects(call('POST', '/admin/backups/auto-run', {}, await ctx.login('ktt')), /403/)
+  // Các thao tác sao lưu, phục hồi mới cũng chỉ dành cho quản trị hệ thống, kiểm ở máy chủ.
+  const ktt = await ctx.login('ktt')
+  for (const [method, path, body] of [['GET', '/admin/backups/prune-preview'], ['GET', '/admin/backups/storage'], ['GET', '/admin/backups/external'],
+    ['GET', `/admin/backups/restore-check?file=${files[0]}`], ['GET', `/admin/backups/issues?file=${files[0]}`], ['POST', '/admin/backups/pin', { fileName: files[0], pinned: true, reason: 'x' }],
+    ['POST', '/admin/backups/import', { fileName: files[0] }], ['POST', '/admin/backups/restore-resume', { fileName: files[0] }], ['POST', '/admin/backups/restore-rollback', { fileName: files[0] }]])
+    await assert.rejects(call(method, path, body, ktt), /403/)
   rmSync(copy, { recursive: true })
 })

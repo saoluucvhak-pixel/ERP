@@ -30,6 +30,14 @@ public sealed partial class AttachmentCleanup(HakDbContext db, AttachmentStore s
 
     public async Task<AttachmentCleanupResult> RunAsync(TimeSpan grace, CancellationToken ct = default)
     {
+        // Đang sao lưu thì chờ: không chuyển tệp sang cách ly trong lúc bản sao lưu đọc tệp của bản chụp.
+        await store.Gate.WaitAsync(ct);
+        try { return await RunCoreAsync(grace, ct); }
+        finally { store.Gate.Release(); }
+    }
+
+    private async Task<AttachmentCleanupResult> RunCoreAsync(TimeSpan grace, CancellationToken ct)
+    {
         var before = DateTime.UtcNow - grace;
         var (completed, unknown) = await CompleteAsync(ct);
         var deleted = 0;
