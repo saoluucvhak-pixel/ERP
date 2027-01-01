@@ -601,8 +601,13 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
             throw new DomainException(ErrorCodes.QualityCheckRequired, $"Phiếu {doc.Number} có vật tư bắt buộc kiểm tra chất lượng ({string.Join(", ", needed.Select(l => items[l.ItemId].Code).Distinct())}); lập biên bản kiểm nghiệm đạt trước khi ghi sổ.");
         var lines = await db.GoodsInspectionLines.AsNoTracking().Where(l => l.InspectionId == bb.Id).ToDictionaryAsync(l => l.StockLineNo);
         foreach (var l in needed)
+        {
+            // ERP 22: biên bản lập cho dòng khác (phiếu nháp đã đổi vật tư của dòng sau khi kiểm nghiệm) không phải căn cứ cho dòng hiện tại.
+            if (lines.TryGetValue(l.LineNo, out var other) && other.ItemId != l.ItemId)
+                throw new DomainException(ErrorCodes.QualityCheckRequired, $"Dòng {l.LineNo} ({items[l.ItemId].Code}) đã đổi vật tư sau khi lập biên bản {bb.Number}; hủy biên bản và kiểm nghiệm lại.");
             if (!lines.TryGetValue(l.LineNo, out var il) || il.AcceptedQty < l.Quantity)
                 throw new DomainException(ErrorCodes.QualityCheckRequired, $"Dòng {l.LineNo} ({items[l.ItemId].Code}) chưa đạt kiểm tra chất lượng: đạt {(lines.TryGetValue(l.LineNo, out var x) ? x.AcceptedQty : 0)}/{l.Quantity}; chỉ nhập phần đạt (sửa số lượng phiếu) hoặc lập lại biên bản.");
+        }
     }
 
     public async Task SetItemRequiresQcAsync(SessionContext ctx, Guid itemId, bool requires)
