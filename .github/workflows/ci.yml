@@ -13,6 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     # Bộ test SQLite chạy một lượt đã gần 40 phút (main 27/12: 39 phút 27 giây), cộng thêm ca của các nhánh là vượt: nới lên 60.
     # 29/12/2026: một lượt đã 59 phút 34 giây (PR 208) và PR 209 bị hủy ở phút 60, nên chia bốn phần chạy song song như backend-postgres.
+    # 01/01/2027: "other" vẫn 26–41 phút (main 2bacb1d: 40,8 phút, riêng Hak.Integration.Tests 36 phút 54 giây). Đo từng lớp: 831 ca,
+    # tổng 169 phút máy; lớp A–L 85 phút, M–Z 84 phút, lớp nặng nhất (FxTests, ProductionCostTests) 9 phút. Tách lớp A–L ra "other-a-l"
+    # giống backend-postgres; "other" vẫn là phần bù (gồm cả Hak.Domain.Tests).
     # "other" là phần bù nên ca mới luôn nằm trong đúng một phần; kiểm tra gói có lỗ hổng chỉ chạy ở "other".
     timeout-minutes: 60
     strategy:
@@ -25,8 +28,10 @@ jobs:
             filter: FullyQualifiedName~.TradeTests.&FullyQualifiedName!~.TradeTests.P&FullyQualifiedName!~.TradeTests.R&FullyQualifiedName!~.TradeTests.D
           - part: closing-assets
             filter: FullyQualifiedName~.ClosingChain137Tests.|FullyQualifiedName~.AssetTests.|FullyQualifiedName~.AssetLifecycleTests.
+          - part: other-a-l
+            filter: (FullyQualifiedName~Hak.Integration.Tests.A|FullyQualifiedName~Hak.Integration.Tests.B|FullyQualifiedName~Hak.Integration.Tests.C|FullyQualifiedName~Hak.Integration.Tests.D|FullyQualifiedName~Hak.Integration.Tests.E|FullyQualifiedName~Hak.Integration.Tests.F|FullyQualifiedName~Hak.Integration.Tests.G|FullyQualifiedName~Hak.Integration.Tests.H|FullyQualifiedName~Hak.Integration.Tests.I|FullyQualifiedName~Hak.Integration.Tests.J|FullyQualifiedName~Hak.Integration.Tests.K|FullyQualifiedName~Hak.Integration.Tests.L)&FullyQualifiedName!~.ClosingChain137Tests.&FullyQualifiedName!~.AssetTests.&FullyQualifiedName!~.AssetLifecycleTests.
           - part: other
-            filter: FullyQualifiedName!~.TradeTests.&FullyQualifiedName!~.ClosingChain137Tests.&FullyQualifiedName!~.AssetTests.&FullyQualifiedName!~.AssetLifecycleTests.
+            filter: FullyQualifiedName!~.TradeTests.&FullyQualifiedName!~Hak.Integration.Tests.A&FullyQualifiedName!~Hak.Integration.Tests.B&FullyQualifiedName!~Hak.Integration.Tests.C&FullyQualifiedName!~Hak.Integration.Tests.D&FullyQualifiedName!~Hak.Integration.Tests.E&FullyQualifiedName!~Hak.Integration.Tests.F&FullyQualifiedName!~Hak.Integration.Tests.G&FullyQualifiedName!~Hak.Integration.Tests.H&FullyQualifiedName!~Hak.Integration.Tests.I&FullyQualifiedName!~Hak.Integration.Tests.J&FullyQualifiedName!~Hak.Integration.Tests.K&FullyQualifiedName!~Hak.Integration.Tests.L
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6

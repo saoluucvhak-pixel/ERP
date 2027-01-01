@@ -11,7 +11,6 @@ import { usePermission } from './perms'
 import { useDraftGuard } from './unsaved'
 import { SmartFilter } from './SmartFilter'
 import { useListFilter } from './serverlist'
-import { ReturnedFreightPanel } from './ReturnedFreight'
 
 interface Doc { id: string; number: string; status: 'Draft' | 'Posted' | 'Reversed' | 'Cancelled'; postingDate: string; basis: 'Value' | 'Quantity'; description: string; voucherId: string | null; rowVersion: number; total: string; inventoryPart: string
   sources: { journalLineId: string; amount: string }[]; targets: { stockDocumentId: string; stockLineNo: number }[] }
@@ -79,7 +78,6 @@ export function LandedCosts() {
           <td className="num">{formatMoney(t.amount)}</td><td className="num">{formatMoney(t.quantityInStock)}</td><td className="num">{formatMoney(t.inventoryPart)}{t.stock.some(x => x.moved) && t.stock.map(x => <div key={x.warehouseCode} className="muted">{x.warehouseCode}: {formatMoney(x.amount)}</div>)}</td>
           <td>{t.issued.map(x => <div key={x.accountCode + (x.note ?? '')}>{x.accountCode}: {formatMoney(x.amount)}{x.note && <span className="muted"> ({x.note})</span>}</div>)}</td></tr>)}</tbody></table></div>
     </Modal>}
-    <ReturnedFreightPanel />
   </div>
 }
 

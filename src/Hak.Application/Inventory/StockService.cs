@@ -966,16 +966,17 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
         }
     }
 
-    /// <summary>Đảo chứng từ nguồn: ghi dòng âm cho mọi phần đã chia cho hàng đã xuất của nguồn đó, ngày đảo.</summary>
-    /// <remarks>ERP 22: nhóm có trong <paramref name="returned"/> chỉ gỡ phần dòng xuất gốc còn giữ (<see cref="ReturnedIssueCost.Keep"/>); phần theo vật tư trả lại kho do
-    /// <see cref="ApplyReturnedIssueCostAsync"/> gỡ ở nơi hàng đang nằm.</remarks>
-    private async Task ReverseIssueCostAdjustmentsAsync(SessionContext ctx, Guid sourceId, DateOnly date, string reason, IReadOnlyDictionary<(Guid, Guid, Guid?), ReturnedIssueCost>? returned = null)
+    /// <summary>
+    /// Đảo chứng từ nguồn: ghi dòng âm cho mọi phần đã chia cho hàng đã xuất của nguồn đó, ngày đảo. <paramref name="carried"/>: phần phiếu trả vật tư ghi sau đã mang về kho
+    /// (<see cref="ReturnCarriedAsync"/>, ERP 16–21 mục 18), không gỡ ở dòng xuất gốc mà gỡ ở nơi hàng trả đang nằm.
+    /// </summary>
+    private async Task ReverseIssueCostAdjustmentsAsync(SessionContext ctx, Guid sourceId, DateOnly date, string reason, IReadOnlyDictionary<(Guid, Guid, Guid?), decimal>? carried = null)
     {
         var rows = await db.IssueCostAdjustments.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId && a.SourceId == sourceId).ToListAsync();
         var text = reason.Length > 500 ? reason[..500] : reason;
         foreach (var g in rows.GroupBy(a => (a.ReceiptMovementId, a.IssueMovementId, a.AccountId)))
         {
-            var left = returned is not null && returned.TryGetValue(g.Key, out var plan) ? plan.Keep : g.Sum(a => a.Amount);
+            var left = g.Sum(a => a.Amount) - (carried?.GetValueOrDefault(g.Key) ?? 0);
             if (left == 0) continue;
             var first = g.First();
             db.IssueCostAdjustments.Add(new IssueCostAdjustment
@@ -1009,7 +1010,8 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     /// <summary>Phần hàng đang theo dõi còn nằm trong một lô. <c>LotRemaining</c>: cả lô còn bao nhiêu, gồm hàng của phiếu nhập khác đã trộn vào khi chuyển kho.</summary>
     private sealed record LotShare(StockMovement Lot, decimal Quantity, decimal LotRemaining);
 
-    private sealed record LotTrace(decimal Total, List<LotShare> Held, List<(StockMovement Movement, decimal Quantity)> Issued)
+    /// <param name="Returned">Phần theo hàng đã về kho qua phiếu trả vật tư của lệnh (L9): dòng xuất gốc, lô của phiếu trả, lượng. Dùng khi đảo (<see cref="ReturnCarriedAsync"/>).</param>
+    private sealed record LotTrace(decimal Total, List<LotShare> Held, List<(StockMovement Movement, decimal Quantity)> Issued, List<(StockMovement Issue, StockMovement Return, decimal Quantity)> Returned)
     {
         /// <summary>Không có hàng nào xuất hẳn thì lấy đúng số gốc, bỏ phần lẻ do làm tròn từng lô.</summary>
         public decimal QuantityInStock { get; } = Held.Sum(h => h.Quantity) is var q && Issued.Count == 0 && Math.Abs(Total - q) <= 0.0001m * Held.Count ? Total : Math.Min(q, Total);
@@ -1030,11 +1032,12 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
     /// L9 (chị chốt 31/12/2026): hàng xuất cho lệnh sản xuất mà lệnh đã trả lại kho (phiếu trả vật tư đã ghi sổ, chưa đảo) thì phần trả lại theo tiếp sang lô của phiếu trả
     /// (<see cref="ReturnedFromAsync"/>), như hàng về kho nhận của phiếu chuyển kho; chỉ phần lệnh còn dùng ở lại <c>Issued</c>.
     /// </summary>
-    private async Task<LotTrace> TraceAsync(Guid companyId, StockMovement lot, decimal quantity, long after, DateOnly? pendingFrom, Dictionary<Guid, decimal>? lineShares = null)
+    private async Task<LotTrace> TraceAsync(Guid companyId, StockMovement lot, decimal quantity, long after, DateOnly? pendingFrom)
     {
         var queue = new SortedDictionary<long, (StockMovement Lot, decimal Share, decimal Size)> { [lot.Sequence] = (lot, quantity, quantity) };
         var held = new List<LotShare>();
         var issued = new List<(StockMovement, decimal)>();
+        var backs = new List<(StockMovement, StockMovement, decimal)>();
         while (queue.Count > 0)
         {
             var (seq, (current, share, size)) = queue.First();
@@ -1052,31 +1055,29 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
             foreach (var (m, q) in taken)
             {
                 if (arrivals.TryGetValue((m.DocumentId, m.LineNo), out var arrival)) { Arrive(arrival, Mine(q)); continue; }
-                if (lineShares is not null) lineShares[m.Id] = lineShares.GetValueOrDefault(m.Id) + Mine(q);
-                if (!returned.TryGetValue(m.Id, out var backs)) { issued.Add((m, Mine(q))); continue; }
+                if (!returned.TryGetValue(m.Id, out var returnsOf)) { issued.Add((m, Mine(q))); continue; }
                 // Phiếu trả lấy của dòng xuất theo tỷ lệ lượng (giá bình quân của phần lệnh còn giữ), nên phần của lô này trong dòng xuất về kho cùng tỷ lệ.
                 var traced = Mine(q);
                 var stays = traced;
-                foreach (var (back, rq) in backs)
+                foreach (var (back, rq) in returnsOf)
                 {
                     var part = traced * rq / -m.Quantity;
                     if (part == 0) continue;
                     Arrive(back, part);
+                    backs.Add((m, back, part));
                     stays -= part;
                 }
                 if (MoneyMath.Round(stays, MoneyMath.StorageScale) > 0) issued.Add((m, stays));
             }
         }
-        return new LotTrace(quantity, held, issued);
+        return new LotTrace(quantity, held, issued, backs);
     }
 
     /// <summary>
     /// Phần giá trị của chứng từ nguồn bị đảo mà hàng đã xuất ra khỏi kho sau lần điều chỉnh. <c>AccountId</c>: nơi nhận hàng phải ghi giảm (dở dang của lệnh đang chạy,
     /// chi phí của phiếu sửa chữa đang mở; L8, chị chốt 31/12/2026); null là phần người gọi chuyển sang giá vốn như quy tắc 21/10/2026. <c>Note</c>: số lệnh, số phiếu sửa chữa.
     /// </summary>
-    /// <remarks>ERP 22: <c>FromAccountId</c> có giá trị là phần chứng từ nguồn đã ghi vào nơi nhận của dòng xuất (dở dang lệnh A) mà hàng đã theo phiếu trả về kho; bút toán đảo đã ghi Có
-    /// cả phần đó ở <c>FromAccountId</c>, nên ghi Nợ lại đó và ghi Có nơi hàng đang nằm: tồn kho (<c>ToInventory</c>), nơi nhận mới (<c>AccountId</c>) hoặc giá vốn. <c>FromNote</c>: số lệnh A.</remarks>
-    public sealed record RepriceShift(Guid ItemId, decimal Amount, Guid? AccountId = null, Guid? PartnerId = null, string? Note = null, Guid? FromAccountId = null, bool ToInventory = false, string? FromNote = null);
+    public sealed record RepriceShift(Guid ItemId, decimal Amount, Guid? AccountId = null, Guid? PartnerId = null, string? Note = null);
 
     /// <summary>
     /// Offsets the value-only adjustments booked by an invoice or a production cost run that is being reversed (inside the reversal transaction), re-splitting
@@ -1095,19 +1096,12 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
         var groups = originals.GroupBy(a => (a.WarehouseId, a.ItemId, a.TargetMovementId)).Where(g => g.Sum(a => a.Value) != 0).ToList();
         var dp = await DecimalsAsync(await db.Companies.AsNoTracking().FirstAsync(c => c.Id == ctx.CompanyId));
         var periodStart = await PeriodStartAsync(ctx.CompanyId, date);
-        // ERP 22 (chị duyệt 01/01/2027): phần đã ghi vào lệnh A rồi theo vật tư A trả lại kho thì trừ ở nơi hàng đang nằm, không trừ cả ở A. Lập kế hoạch trước mọi thao tác ghi.
-        var returnedPlan = await ReturnedIssueCostAsync(ctx.CompanyId, sourceInvoiceId, periodStart, dp, what);
-        if (groups.Count == 0)
+        // ERP 16–21 mục 18 (anh chọn cách 1, 01/01/2027): phần đã vào dòng xuất cho lệnh mà phiếu trả vật tư ghi sau đã mang về kho theo giá phiếu trả.
+        var carried = await ReturnCarriedAsync(ctx.CompanyId, sourceInvoiceId, periodStart, dp);
+        if (groups.Count == 0 && carried.Count == 0)
         {
-            if (returnedPlan.Count == 0)
-            {
-                await ReverseIssueCostAdjustmentsAsync(ctx, sourceInvoiceId, date, reason);
-                return [];
-            }
-            await RequireOpenPeriodAsync(ctx.CompanyId, date);
-            var planTargets = await ReturnedTargetsAsync(ctx.CompanyId, returnedPlan, date, what);
-            await ReverseIssueCostAdjustmentsAsync(ctx, sourceInvoiceId, date, reason, returnedPlan);
-            return await ApplyReturnedIssueCostAsync(ctx, sourceInvoiceId, date, reason, returnedPlan, planTargets);
+            await ReverseIssueCostAdjustmentsAsync(ctx, sourceInvoiceId, date, reason);
+            return [];
         }
         await RequireOpenPeriodAsync(ctx.CompanyId, date);
         var back = new Dictionary<Guid, (StockMovement Lot, decimal Value)>();
@@ -1153,15 +1147,43 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
             // Phần không theo được tới dòng xuất nào (điều chỉnh ghi khi lô đã hết hàng): về giá vốn như quy tắc 21/10/2026.
             if (booked - keep - traced != 0) Gone(g.Key.ItemId, mv.Id, null, 0, booked - keep - traced);
         }
+        // Phần phiếu trả đã mang về kho: theo tiếp từ lô của phiếu trả như hàng về kho (L9): còn tồn thì gỡ khỏi giá trị lô, đã xuất tiếp thì theo nơi nhận mới, còn lại về giá vốn.
+        // Dòng xuất gốc không gỡ phần này (ReverseIssueCostAdjustmentsAsync trừ ra); bút toán đảo chứng từ nguồn đã ghi Có cả phần này ở nơi nhận của dòng xuất gốc, nên ghi Nợ lại nơi đó, Có tồn kho.
+        var undo = new List<(StockMovement Issue, Guid? Account, decimal Amount)>();
+        foreach (var c in carried)
+        {
+            undo.Add((c.Issue, c.Account, c.Amount));
+            var trace = await TraceAsync(ctx.CompanyId, c.Return, c.Quantity, c.Return.Sequence, periodStart);
+            decimal kept = 0, traced = 0;
+            foreach (var (share, amount) in trace.Allocate(c.Amount, dp))
+            {
+                kept += amount;
+                back[share.Lot.Id] = (share.Lot, amount + (back.TryGetValue(share.Lot.Id, out var x) ? x.Value : 0));
+            }
+            var issued = trace.Issued.Where(x => x.Quantity > 0).GroupBy(x => x.Movement.Id).Select(x => (Movement: x.First().Movement, Quantity: x.Sum(y => y.Quantity)))
+                .OrderBy(x => x.Movement.Sequence).ToList();
+            var left = c.Amount - kept;
+            if (left != 0 && issued.Count > 0)
+            {
+                var parts = Production.ProductionCostService.Spread(left, issued.Select(x => x.Quantity).ToList(), MoneyMath.HasAtMostDecimals(left, dp) ? dp : MoneyMath.StorageScale);
+                for (var i = 0; i < issued.Count; i++)
+                {
+                    if (parts[i] == 0) continue;
+                    Gone(c.Issue.ItemId, c.Return.Id, issued[i].Movement, issued[i].Quantity, parts[i]);
+                    traced += parts[i];
+                }
+            }
+            if (c.Amount - kept - traced != 0) Gone(c.Issue.ItemId, c.Return.Id, null, 0, c.Amount - kept - traced);
+        }
 
-        var moves = gone.Values.Where(x => x.Movement is not null).Select(x => x.Movement!).DistinctBy(m => m.Id).ToList();
+        var moves = gone.Values.Where(x => x.Movement is not null).Select(x => x.Movement!).Concat(undo.Select(u => u.Issue)).DistinctBy(m => m.Id).ToList();
         var targets = moves.Count == 0 ? new Dictionary<Guid, IssueTarget>() : await ReversalTargetsAsync(ctx.CompanyId, moves, date);
         // Nơi nhận đã chốt chi phí: chặn trước mọi thao tác ghi.
-        var locked = gone.Values.Where(x => x.Movement is not null && x.Amount != 0).Select(x => targets[x.Movement!.Id]).Where(t => t.Lock != IssueLock.None).ToList();
+        var locked = gone.Values.Where(x => x.Movement is not null && x.Amount != 0).Select(x => targets[x.Movement!.Id])
+            .Concat(undo.Where(u => u.Amount != 0).Select(u => targets[u.Issue.Id])).Where(t => t.Lock != IssueLock.None).ToList();
         if (locked.Count > 0) throw ReversalLocked(what, locked);
-        var returnedTargets = returnedPlan.Count == 0 ? [] : await ReturnedTargetsAsync(ctx.CompanyId, returnedPlan, date, what);
 
-        await ReverseIssueCostAdjustmentsAsync(ctx, sourceInvoiceId, date, reason, returnedPlan);
+        await ReverseIssueCostAdjustmentsAsync(ctx, sourceInvoiceId, date, reason, carried.GroupBy(c => (c.Receipt, c.Issue.Id, c.Account)).ToDictionary(g => g.Key, g => g.Sum(c => c.Amount)));
         var text = reason.Length > 500 ? reason[..500] : reason;
         var shifts = new List<RepriceShift>();
         foreach (var ((item, receipt, _), (m, quantity, amount)) in gone.OrderBy(x => x.Value.Movement?.Sequence ?? long.MaxValue))
@@ -1178,9 +1200,15 @@ public sealed partial class StockService(HakDbContext db, AccountingEngine engin
             });
             shifts.Add(new RepriceShift(item, amount, to.Account, to.Partner, to.Note));
         }
+        // Phần phiếu trả đã mang về kho: bút toán đảo ghi Có nơi nhận của dòng xuất gốc cả phần này, nên ghi Nợ lại đúng tài khoản đó, Có tồn kho (số âm của RepriceShift).
+        foreach (var (issue, account, amount) in undo)
+        {
+            if (amount == 0) continue;
+            var to = targets[issue.Id];
+            shifts.Add(account is not { } at ? new RepriceShift(issue.ItemId, -amount) : new RepriceShift(issue.ItemId, -amount, at, at == to.Account ? to.Partner : null, to.Note ?? "dòng xuất gốc"));
+        }
         foreach (var (lot, value) in back.Values.Where(x => x.Value != 0).OrderBy(x => x.Lot.Sequence))
             await AddValueAdjustmentAsync(ctx, lot, -value, date, sourceInvoiceId, reason, null);
-        if (returnedPlan.Count > 0) shifts.AddRange(await ApplyReturnedIssueCostAsync(ctx, sourceInvoiceId, date, reason, returnedPlan, returnedTargets));
         return shifts;
     }
 

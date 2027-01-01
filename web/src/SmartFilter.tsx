@@ -7,24 +7,14 @@ import { applySaved, defaultSaved, describeFilter, duplicateSaved, putSaved, rea
 import { dateRangeProblem } from './listpages.ts'
 import { today } from './money'
 import { hasPermission } from './perms'
+import { filterContexts, type FilterContext } from './filtercontext'
 
 export interface FilterSelect { key: string; label: string; /** Chữ của lựa chọn trống, mặc định "Tất cả". */ none?: string; options: { value: string; label: string }[] }
 export interface FilterChip { key: string; label: string; count?: number }
 
-/** Niên độ chứa ngày hôm nay và người dùng hiện tại, tải một lần cho mỗi phiên và công ty. Người không xem được kỳ kế toán (thủ kho) thì không hỏi, chỉ thiếu nút lọc theo năm tài chính. */
-const contexts = new Map<string, Promise<{ user: string; fiscal: { from: string; to: string } | null }>>()
+/** Mốc niên độ và người dùng hiện tại (`filtercontext.ts`): lỗi tạm thời của /periods không bị giữ thành "không có niên độ", lần mở sau hoặc nút Thử lại tải lại. */
 function filterContext() {
-  const key = `${session.ownerId}|${session.companyId}`
-  let c = contexts.get(key)
-  if (!c) {
-    c = Promise.all([get<{ id: string }>('/me'), hasPermission('voucher.view') ? get<Period[]>('/periods').catch(() => []) : []]).then(([me, periods]) => {
-      const now = today(), year = periods.find(p => p.startDate <= now && now <= p.endDate)?.fiscalYearId, mine = periods.filter(p => p.fiscalYearId === year)
-      return { user: me.id, fiscal: mine.length ? { from: mine.map(p => p.startDate).sort()[0], to: mine.map(p => p.endDate).sort().at(-1)! } : null }
-    })
-    c.catch(() => contexts.delete(key))
-    contexts.set(key, c)
-  }
-  return c
+  return filterContexts.get({ owner: session.ownerId, company: session.companyId, canSeePeriods: hasPermission('voucher.view'), today: today(), me: () => get<{ id: string }>('/me'), periods: () => get<Period[]>('/periods') })
 }
 
 /** Bộ lọc cá nhân đã đặt tên của màn đang mở: lưu, đổi tên, nhân bản, ghim, đặt mặc định, xóa. Lưu trên máy này (chị chốt 28/12/2026, không lưu trên máy chủ). */
@@ -110,8 +100,9 @@ export function SmartFilter({ label, state, patch, clear, selects = [], chips = 
   /** Trường ô tìm danh sách này nhận (kh:, tk:, vt:, so:), phải khớp với trường máy chủ khai cho danh sách. */
   fields?: SearchField[]
 }) {
-  const [ctx, setCtx] = useState<{ user: string; fiscal: { from: string; to: string } | null } | null>(null)
-  useEffect(() => { let live = true; filterContext().then(c => { if (live) setCtx(c) }).catch(() => { /* không có mốc niên độ và bộ lọc đã lưu; lọc vẫn dùng được */ }); return () => { live = false } }, [])
+  const [ctx, setCtx] = useState<FilterContext | null>(null)
+  const [tries, setTries] = useState(0)
+  useEffect(() => { let live = true; filterContext().then(c => { if (live) setCtx(c) }).catch(() => { /* không có mốc niên độ và bộ lọc đã lưu; lọc vẫn dùng được */ }); return () => { live = false } }, [tries])
   const presets = datePresets(undefined, ctx?.fiscal)
   const range = dateLabel ? dateRangeProblem(state.from, state.to) : null
   const parsed = noSearch ? null : parseQuery(state.q, fields)
@@ -146,6 +137,7 @@ export function SmartFilter({ label, state, patch, clear, selects = [], chips = 
       </div>}
       {!problems.length && <ActiveConditions state={state} patch={patch} selects={selects} chips={chips} node={parsed?.node} />}
       {note && <div className="muted sf-note" role="status">{note}</div>}
+      {ctx?.periodsFailed && <div className="muted sf-note" role="status">Chưa tải được danh sách kỳ kế toán nên tạm thiếu nút lọc theo năm tài chính. <button type="button" className="sf-clear" onClick={() => setTries(n => n + 1)}>Thử lại</button></div>}
       {chips.length > 0 && <div className="sf-chips" role="group" aria-label="Lọc nhanh">
         {chips.map(c => <button type="button" key={c.key} className={`sf-chip${state.chip === c.key ? ' on' : ''}`} aria-pressed={state.chip === c.key}
           onClick={() => patch({ chip: state.chip === c.key ? null : c.key })}>{c.label}{c.count != null ? <span className="sf-n">{c.count}</span> : null}</button>)}

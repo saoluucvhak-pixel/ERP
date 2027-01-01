@@ -115,21 +115,14 @@ public sealed partial class StockService
         var inventory = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => i.InventoryAccountId);
         var targetIds = shifts.Where(s => s.AccountId is not null).Select(s => s.AccountId!.Value).Distinct().ToList();
         var needsPartner = (await db.Accounts.AsNoTracking().Where(a => targetIds.Contains(a.Id) && a.RequiresPartner).Select(a => a.Id).ToListAsync()).ToHashSet();
-        var fromIds = shifts.Where(s => s.FromAccountId is not null).Select(s => s.FromAccountId!.Value).Distinct().ToList();
-        if (fromIds.Count > 0)
-            needsPartner.UnionWith(await db.Accounts.AsNoTracking().Where(a => fromIds.Contains(a.Id) && a.RequiresPartner).Select(a => a.Id).ToListAsync());
-        Guid InventoryOf(RepriceShift s) => inventory[s.ItemId] ?? throw new DomainException(ErrorCodes.ValidationFailed, "Vật tư chưa có tài khoản tồn kho.");
-        foreach (var g in shifts.GroupBy(s => (From: s.FromAccountId ?? InventoryOf(s), Target: s.ToInventory ? InventoryOf(s) : s.AccountId ?? defaultAccount,
-                     Partner: s.AccountId is { } a && needsPartner.Contains(a) ? s.PartnerId : null, s.Note, s.FromNote, Moved: s.FromAccountId is not null, s.ToInventory))
-                     .OrderBy(g => g.Key.Moved ? 1 : 0).ThenBy(g => g.Key.Note is null ? 0 : 1).ThenBy(g => g.Key.Note, StringComparer.Ordinal))
+        foreach (var g in shifts.GroupBy(s => (Inventory: inventory[s.ItemId] ?? throw new DomainException(ErrorCodes.ValidationFailed, "Vật tư chưa có tài khoản tồn kho."),
+                     Target: s.AccountId ?? defaultAccount, Partner: s.AccountId is { } a && needsPartner.Contains(a) ? s.PartnerId : null, s.Note))
+                     .OrderBy(g => g.Key.Note is null ? 0 : 1).ThenBy(g => g.Key.Note, StringComparer.Ordinal))
         {
             var amount = g.Sum(x => x.Amount);
             if (amount == 0) continue;
-            if (g.Key.From == g.Key.Target) continue;   // cùng một tài khoản: không cần bút toán chuyển
-            var text = g.Key.Moved
-                ? $"{what}: phần theo vật tư {g.Key.FromNote ?? "lệnh"} đã trả lại kho, ghi lại {g.Key.FromNote ?? "nơi nhận gốc"} và giảm ở {(g.Key.ToInventory ? "hàng trả lại còn trong kho" : g.Key.Note ?? "giá vốn")}"
-                : g.Key.Note is null ? $"{what}: phần hàng đã xuất chuyển từ tồn kho sang giá vốn" : $"{what}: phần vật tư đã xuất cho {g.Key.Note} ghi giảm chi phí của nơi nhận";
-            lines.Add(new VoucherLineInput(g.Key.From, amount > 0 ? Side.Debit : Side.Credit, Math.Abs(amount), Description: text));
+            var text = g.Key.Note is null ? $"{what}: phần hàng đã xuất chuyển từ tồn kho sang giá vốn" : $"{what}: phần vật tư đã xuất cho {g.Key.Note} ghi giảm chi phí của nơi nhận";
+            lines.Add(new VoucherLineInput(g.Key.Inventory, amount > 0 ? Side.Debit : Side.Credit, Math.Abs(amount), Description: text));
             lines.Add(new VoucherLineInput(g.Key.Target, amount > 0 ? Side.Credit : Side.Debit, Math.Abs(amount), g.Key.Partner, Description: text));
         }
         return lines;
