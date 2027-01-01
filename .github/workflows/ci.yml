@@ -1,6 +1,6 @@
 name: ci
+on:
   push: { branches: [main, claude/e2e-nam-2027] }   # TẠM: chạy CI khi đẩy nhánh sửa e2e năm 2027 (chưa có PR); bỏ trước khi mở PR
-  push: { branches: [main] }   # nhánh làm việc đã chạy qua pull_request; để trống thì mỗi lần đẩy chạy hai lượt
   pull_request:
 permissions:
   contents: read
