@@ -14,6 +14,7 @@ import { NumberingView } from './Numbering'
 import { PrintTemplates } from './PrintTemplates'
 import { SetupStart } from './SetupStart'
 import { confirmLeave } from './unsaved'
+import { forgetFilterContext } from './filtercontext'
 
 /** Thiết lập công ty: cách phần mềm hạch toán, duyệt, đánh số và in. Danh mục (tài khoản, kho, vật tư, ngân hàng) là các màn riêng ở phân hệ Danh mục. */
 export function SetupView() {
@@ -118,7 +119,7 @@ function Years() {
         <label>Mã năm <input value={y.code} onChange={e => setY(x => ({ ...x, code: e.target.value }))} placeholder="2027" /></label>
         <label>Từ ngày <input type="date" value={y.startDate} onChange={e => setY(x => ({ ...x, startDate: e.target.value }))} /></label>
         <label>Đến ngày <input type="date" value={y.endDate} onChange={e => setY(x => ({ ...x, endDate: e.target.value }))} /></label>
-        <button disabled={busy || !y.code || !y.startDate || !y.endDate} onClick={() => run(async () => { await post('/fiscal-years', y); setInfo(`Đã mở năm tài chính ${y.code}.`); setY({ code: '', startDate: '', endDate: '' }) })}>Mở năm</button>
+        <button disabled={busy || !y.code || !y.startDate || !y.endDate} onClick={() => run(async () => { await post('/fiscal-years', y); forgetFilterContext(); setInfo(`Đã mở năm tài chính ${y.code}.`); setY({ code: '', startDate: '', endDate: '' }) })}>Mở năm</button>
       </div>
     </section>
   )

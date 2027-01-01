@@ -47,6 +47,15 @@ for (const { s, dark } of looks)
     for (const b of hexes(bg)) assert.ok(contrast(hexes(fg)[0], b) >= 4.5, `${fg} trên ${bg}: ${contrast(hexes(fg)[0], b).toFixed(2)}`)
   })
 
+// R14 (01/01/2027): mục menu đang chọn có chữ đạt 4,5:1 trên nền của nó ở mọi kiểu, kể cả mặc định (nền đặc; kiểu kính dùng nền trong suốt pha màu, đo ở e2e).
+for (const { s, dark } of looks.filter(l => !l.s.glass))
+  test(`${s.name} ${dark ? 'tối' : 'sáng'}: mục menu đang chọn đạt tương phản 4,5:1`, () => {
+    const t = tokens(s.key, dark), bg = t['sidebar-active']
+    if (!bg || !/^#/.test(bg.trim())) return   // pha màu (color-mix): đo bằng trình duyệt
+    const fg = t['sidebar-active-text'] ?? t['sidebar-title']
+    assert.ok(contrast(hexes(fg)[0], hexes(bg)[0]) >= 4.5, `${fg} trên ${bg}: ${contrast(hexes(fg)[0], hexes(bg)[0]).toFixed(2)}`)
+  })
+
 test('kiểu kính có đủ ba ảnh nền nằm sẵn trong phần mềm và có nền đặc dự phòng', () => {
   const images = [...css.matchAll(/url\("([^"]+)"\)/g)].map(m => m[1])
   assert.equal(new Set(images).size, PHOTOS.length * 3)

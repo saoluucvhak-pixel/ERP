@@ -152,7 +152,7 @@ label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--t
 .statusbar .step { padding: 4px 14px 4px 18px; background: var(--row-alt); border: 1px solid var(--line); color: var(--muted); font-size: 13px; clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%, 10px 50%); margin-left: -6px; }
 .statusbar .step:first-child { margin-left: 0; clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%); padding-left: 12px; }
 .statusbar .step.done { color: var(--text); }
-.statusbar .step.current { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+.statusbar .step.current { background: var(--primary, var(--accent)); color: var(--primary-text, var(--accent-text)); border-color: var(--primary, var(--accent)); font-weight: 600; }
 .statusbar .step.stopped { background: var(--danger-solid); color: #fff; border-color: var(--danger); font-weight: 600; }
 .statusbar .actions { margin-left: auto; display: flex; gap: 6px; }
 
@@ -274,7 +274,8 @@ kbd { font: inherit; font-size: 12px; border: 1px solid currentColor; border-rad
 .sf-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .sf-chip { border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 999px; padding: 3px 12px; font-size: 13px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
 .sf-chip:hover { border-color: var(--accent); }
-.sf-chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+/* Nút lọc đang chọn dùng cùng cặp màu với nút chính (chữ trên nền màu đạt 4,5:1). */
+.sf-chip.on { background: var(--primary, var(--accent)); border-color: var(--primary, var(--accent)); color: var(--primary-text, var(--accent-text)); }
 .sf-n { background: rgba(0,0,0,.12); border-radius: 999px; padding: 0 6px; font-size: 11px; }
 .sf-chip.on .sf-n { background: rgba(255,255,255,.28); }
 .sf-dates { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-top: 8px; }
