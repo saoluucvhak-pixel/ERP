@@ -3767,6 +3767,152 @@ namespace Hak.Data.Postgres.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Hak.Domain.Cycles.GoodsReinspection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<string>("Conclusion")
+                        .HasColumnType("text")
+                        .HasColumnName("conclusion");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by");
+
+                    b.Property<string>("DecisionNote")
+                        .HasColumnType("text")
+                        .HasColumnName("decision_note");
+
+                    b.Property<DateOnly>("InspectionDate")
+                        .HasColumnType("date")
+                        .HasColumnName("inspection_date");
+
+                    b.Property<Guid>("InspectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("inspection_id");
+
+                    b.Property<string>("Inspector")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("inspector");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("number");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("row_version");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("StockDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("stock_document_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_goods_reinspections");
+
+                    b.HasIndex("InspectionId")
+                        .HasDatabaseName("ix_goods_reinspections_inspection_id");
+
+                    b.HasIndex("StockDocumentId")
+                        .HasDatabaseName("ix_goods_reinspections_stock_document_id");
+
+                    b.HasIndex("CompanyId", "InspectionId")
+                        .HasDatabaseName("ix_goods_reinspections_company_id_inspection_id");
+
+                    b.HasIndex("CompanyId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_goods_reinspections_company_id_number");
+
+                    b.HasIndex("CompanyId", "StockDocumentId")
+                        .HasDatabaseName("ix_goods_reinspections_company_id_stock_document_id");
+
+                    b.ToTable("goods_reinspections");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Cycles.GoodsReinspectionLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AcceptedQty")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("accepted_qty");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text")
+                        .HasColumnName("note");
+
+                    b.Property<decimal>("OriginalAcceptedQty")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("original_accepted_qty");
+
+                    b.Property<decimal>("ReceivedQty")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)")
+                        .HasColumnName("received_qty");
+
+                    b.Property<Guid>("ReinspectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reinspection_id");
+
+                    b.Property<int>("StockLineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("stock_line_no");
+
+                    b.HasKey("Id")
+                        .HasName("pk_goods_reinspection_lines");
+
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_goods_reinspection_lines_item_id");
+
+                    b.HasIndex("ReinspectionId", "StockLineNo")
+                        .IsUnique()
+                        .HasDatabaseName("ix_goods_reinspection_lines_reinspection_id_stock_line_no");
+
+                    b.ToTable("goods_reinspection_lines", t =>
+                        {
+                            t.HasCheckConstraint("ck_goods_reinspection_lines_qty", "accepted_qty >= 0 AND accepted_qty <= received_qty");
+                        });
+                });
+
             modelBuilder.Entity("Hak.Domain.Cycles.PaymentAcceptance", b =>
                 {
                     b.Property<Guid>("Id")
@@ -17767,6 +17913,40 @@ namespace Hak.Data.Postgres.Migrations
                         .HasConstraintName("fk_goods_inspection_lines_items_item_id");
                 });
 
+            modelBuilder.Entity("Hak.Domain.Cycles.GoodsReinspection", b =>
+                {
+                    b.HasOne("Hak.Domain.Cycles.GoodsInspection", null)
+                        .WithMany()
+                        .HasForeignKey("InspectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_goods_reinspections_goods_inspections_inspection_id");
+
+                    b.HasOne("Hak.Domain.Inventory.StockDocument", null)
+                        .WithMany()
+                        .HasForeignKey("StockDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_goods_reinspections_stock_documents_stock_document_id");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Cycles.GoodsReinspectionLine", b =>
+                {
+                    b.HasOne("Hak.Domain.Inventory.Item", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_goods_reinspection_lines_items_item_id");
+
+                    b.HasOne("Hak.Domain.Cycles.GoodsReinspection", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("ReinspectionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_goods_reinspection_lines_goods_reinspections_reinspection_id");
+                });
+
             modelBuilder.Entity("Hak.Domain.Cycles.PaymentAcceptance", b =>
                 {
                     b.HasOne("Hak.Domain.Trade.CommercialInvoice", null)
@@ -20103,6 +20283,11 @@ namespace Hak.Data.Postgres.Migrations
                 });
 
             modelBuilder.Entity("Hak.Domain.Cycles.GoodsInspection", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("Hak.Domain.Cycles.GoodsReinspection", b =>
                 {
                     b.Navigation("Lines");
                 });

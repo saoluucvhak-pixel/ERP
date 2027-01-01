@@ -76,6 +76,8 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
     public DbSet<PurchaseVarianceApproval> PurchaseVarianceApprovals => Set<PurchaseVarianceApproval>();
     public DbSet<GoodsInspection> GoodsInspections => Set<GoodsInspection>();
     public DbSet<GoodsInspectionLine> GoodsInspectionLines => Set<GoodsInspectionLine>();
+    public DbSet<GoodsReinspection> GoodsReinspections => Set<GoodsReinspection>();
+    public DbSet<GoodsReinspectionLine> GoodsReinspectionLines => Set<GoodsReinspectionLine>();
     public DbSet<SalesDispatchOrder> SalesDispatchOrders => Set<SalesDispatchOrder>();
     public DbSet<SalesDispatchLine> SalesDispatchLines => Set<SalesDispatchLine>();
     public DbSet<SalesDelivery> SalesDeliveries => Set<SalesDelivery>();
@@ -997,6 +999,22 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
             e.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.InspectionId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.RowVersion).IsConcurrencyToken();
         });
+        b.Entity<GoodsReinspection>(e =>
+        {
+            e.HasIndex(x => new { x.CompanyId, x.Number }).IsUnique();
+            e.HasIndex(x => new { x.CompanyId, x.InspectionId });
+            e.HasIndex(x => new { x.CompanyId, x.StockDocumentId });
+            e.HasOne<GoodsInspection>().WithMany().HasForeignKey(x => x.InspectionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<StockDocument>().WithMany().HasForeignKey(x => x.StockDocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.ReinspectionId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.RowVersion).IsConcurrencyToken();
+        });
+        b.Entity<GoodsReinspectionLine>(e =>
+        {
+            e.HasIndex(x => new { x.ReinspectionId, x.StockLineNo }).IsUnique();
+            e.HasOne<Item>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t => t.HasCheckConstraint("ck_goods_reinspection_lines_qty", "accepted_qty >= 0 AND accepted_qty <= received_qty"));
+        });
         b.Entity<GoodsInspectionLine>(e =>
         {
             e.HasIndex(x => new { x.InspectionId, x.StockLineNo }).IsUnique();
@@ -1696,6 +1714,9 @@ public sealed class HakDbContext(DbContextOptions<HakDbContext> options) : DbCon
         b.Entity<PurchaseMatchPolicy>().Property(x => x.QuantityPercent).HasConversion(money);
         b.Entity<GoodsInspectionLine>().Property(x => x.ReceivedQty).HasConversion(money);
         b.Entity<GoodsInspectionLine>().Property(x => x.AcceptedQty).HasConversion(money);
+        b.Entity<GoodsReinspectionLine>().Property(x => x.ReceivedQty).HasConversion(money);
+        b.Entity<GoodsReinspectionLine>().Property(x => x.OriginalAcceptedQty).HasConversion(money);
+        b.Entity<GoodsReinspectionLine>().Property(x => x.AcceptedQty).HasConversion(money);
         b.Entity<SalesDispatchLine>().Property(x => x.Quantity).HasConversion(money);
         b.Entity<SalesDeliveryLine>().Property(x => x.Quantity).HasConversion(money);
         b.Entity<BusinessPartner>().Property(x => x.CreditLimit).HasConversion(moneyNullable);
