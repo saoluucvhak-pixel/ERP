@@ -51,7 +51,9 @@ public sealed class ContractProfitService(HakDbContext db)
         var costOf = await SalesReportService.CostLookupAsync(db, ctx.CompanyId, raw.Where(r => r.StockDocumentId != null).Select(r => r.StockDocumentId!.Value).Distinct().ToList());
         var orderIds = raw.Where(r => r.OrderId != null).Select(r => r.OrderId!.Value).Distinct().ToList();
         var orderContract = await db.TradeOrders.AsNoTracking().Where(o => orderIds.Contains(o.Id) && o.ContractId != null).ToDictionaryAsync(o => o.Id, o => o.ContractId!.Value);
-        var items = await db.Items.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId).ToDictionaryAsync(x => x.Id);
+        // Chỉ vật tư có trên dòng hóa đơn của kỳ (trước: cả danh mục của công ty); Row chỉ đọc đơn vị tính của các vật tư này.
+        var itemIds = raw.Where(r => r.ItemId != null).Select(r => r.ItemId!.Value).Distinct().ToList();
+        var items = await db.Items.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && itemIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id);
         Guid? ContractOf(Guid? order) => order is { } o && orderContract.TryGetValue(o, out var c) ? c : null;
 
         var lines = raw.Select(r =>
@@ -79,7 +81,8 @@ public sealed class ContractProfitService(HakDbContext db)
             .GroupBy(x => x.Contract).ToDictionary(g => g.Key, g => g.Sum(x => x.Side == Side.Debit ? x.Amount : -x.Amount));
         var contractIds = lines.Where(l => l.Contract != null).Select(l => l.Contract!.Value).Concat(direct.Keys).Distinct().ToList();
         var contracts = await db.Contracts.AsNoTracking().Where(c => contractIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id);
-        var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId).ToDictionaryAsync(p => p.Id, p => p.Code);
+        var partnerIds = contracts.Values.Select(c => c.PartnerId).Distinct().ToList();
+        var partners = await db.BusinessPartners.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && partnerIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Code);
         ContractProfitRow Row(Guid? id, IEnumerable<(Guid? Contract, Guid InvoiceId, Guid? ItemId, decimal Rev, decimal Cost, decimal Qty, bool Uncosted, bool NoStock)> g, decimal overhead)
         {
             var list = g.ToList();
@@ -93,8 +96,9 @@ public sealed class ContractProfitService(HakDbContext db)
         }
         // Hợp đồng chỉ có chi phí trực tiếp trong kỳ (chưa có doanh thu) vẫn có dòng, để lãi lỗ thấy được chi phí đã bỏ ra.
         var empty = new List<(Guid? Contract, Guid InvoiceId, Guid? ItemId, decimal Rev, decimal Cost, decimal Qty, bool Uncosted, bool NoStock)>();
+        var withSales = lines.Where(l => l.Contract != null).Select(l => l.Contract!.Value).ToHashSet();
         var groups = lines.Where(l => l.Contract != null).GroupBy(l => l.Contract!.Value).Select(g => (g.Key, Items: g.ToList()))
-            .Concat(direct.Keys.Where(k => lines.All(l => l.Contract != k)).Select(k => (Key: k, Items: empty)))
+            .Concat(direct.Keys.Where(k => !withSales.Contains(k)).Select(k => (Key: k, Items: empty)))
             .OrderBy(g => contracts[g.Key].Code, StringComparer.Ordinal).ToList();
         var bare = groups.Select(g => Row(g.Key, g.Items, 0)).ToList();
 
@@ -106,7 +110,8 @@ public sealed class ContractProfitService(HakDbContext db)
             var picked = all.Where(a => codes.Contains(a.Code, StringComparer.OrdinalIgnoreCase)).Select(a => a.Id).ToHashSet();
             var missing = codes.Where(c => all.All(a => !string.Equals(a.Code, c, StringComparison.OrdinalIgnoreCase))).ToList();
             if (missing.Count > 0) throw new DomainException(ErrorCodes.AccountNotFound, $"Không có tài khoản {string.Join(", ", missing)}.");
-            bool Under(Guid? parent) { while (parent is { } p) { if (picked.Contains(p)) return true; parent = all.First(a => a.Id == p).ParentId; } return false; }
+            var parentOf = all.ToDictionary(a => a.Id, a => a.ParentId);
+            bool Under(Guid? parent) { while (parent is { } p) { if (picked.Contains(p)) return true; parent = parentOf.GetValueOrDefault(p); } return false; }
             var ids = all.Where(a => picked.Contains(a.Id) || Under(a.ParentId)).Select(a => a.Id).ToList();
             // Không gồm kết chuyển cuối kỳ (627 sang 154, 641/642 sang 911) và đảo của kết chuyển, như TaxAppendixBuilder.NetDebitAsync:
             // nếu không, tháng đã kết chuyển có chi phí chung bằng 0 và cùng một tháng ra hai số trước, sau kết chuyển.
