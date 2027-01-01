@@ -32,6 +32,23 @@ public sealed record LandedCostTargetPreview(int LineNo, Guid StockDocumentId, s
     decimal QuantityInStock, decimal InventoryPart, IReadOnlyList<LandedCostIssuedPart> Issued, IReadOnlyList<PriceDifferenceStock> Stock);
 public sealed record LandedCostPreview(Guid Id, string Number, decimal Total, decimal InventoryTotal, decimal IssuedTotal, IReadOnlyList<LandedCostTargetPreview> Targets, string Fingerprint);
 
+/// <summary>Loại dòng báo cáo phần cước theo vật tư trả lại (ERP 22).</summary>
+public enum ReturnedFreightKind
+{
+    /// <summary>Bảng phân bổ chưa đảo: đảo bây giờ thì phần này trừ ở nơi hàng đang nằm.</summary>
+    NotReversed,
+    /// <summary>Đã đảo theo cách cũ: lệnh bị trừ thừa đúng phần đã theo hàng trả lại (sai lệch đã đối chiếu).</summary>
+    Confirmed,
+    /// <summary>Không đối chiếu được phần đã rời lệnh với phiếu trả nào: cần kiểm tra chứng từ.</summary>
+    Suspect,
+}
+
+/// <param name="OnOrder">Số đã ghi vào lệnh (dòng xuất) lúc phân bổ.</param><param name="Moved">Phần đã theo vật tư trả lại ra khỏi lệnh.</param>
+/// <param name="ReversedOnOrder">Đã đảo: số đã gỡ ở lệnh (âm). Cách cũ gỡ cả <paramref name="OnOrder"/>, lệnh bị trừ thừa <paramref name="Moved"/>.</param>
+/// <param name="Where">Nơi phần đã rời lệnh đang nằm (theo tồn hiện tại).</param>
+public sealed record ReturnedFreightRow(Guid LandedCostId, string Number, string Status, DateOnly AllocatedOn, string? Order, string IssueNumber, int IssueLineNo, DateOnly IssueDate, string ItemCode,
+    decimal OnOrder, decimal Moved, decimal? ReversedOnOrder, IReadOnlyList<string> Returns, IReadOnlyList<string> Where, ReturnedFreightKind Kind, string? Problem);
+
 public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, StockService stock, AuditService audit, IClock clock)
 {
     public const string Source = "HAK.LANDED";
@@ -93,6 +110,47 @@ public sealed class LandedCostService(HakDbContext db, AccountingEngine engine, 
     {
         ctx.Require(Permissions.VoucherView);
         return await db.LandedCosts.AsNoTracking().Include(x => x.Sources).Include(x => x.Targets).AsSplitQuery().Where(x => x.CompanyId == ctx.CompanyId).OrderByDescending(x => x.PostingDate).ThenByDescending(x => x.Number).Take(ListLimits.Rows).ToListAsync();
+    }
+
+    // ------------------------------------------------------------------ ERP 22: báo cáo chỉ đọc
+
+    /// <summary>
+    /// ERP 22, nhóm 3: bảng phân bổ đã ghi sổ hoặc đã đảo mà phần cước đã vào lệnh (dở dang) rồi theo vật tư lệnh trả lại kho sau lần phân bổ, kể cả khi hàng trả lại không còn tồn.
+    /// Đã đảo theo cách cũ (gỡ cả ở lệnh) là sai lệch đã đối chiếu: lệnh bị trừ thừa đúng phần đã theo hàng trả lại, nơi hàng đang nằm còn giữ phần đó. Chưa đảo: đảo bây giờ sẽ chia
+    /// theo nơi nhận. Không đối chiếu được phiếu trả thì là nghi vấn, nêu chứng từ cần kiểm tra. Cần quyền xem báo cáo (có giá trị). Không ghi gì.
+    /// </summary>
+    public async Task<IReadOnlyList<ReturnedFreightRow>> ReturnedAfterAllocationAsync(SessionContext ctx, DateOnly asOf)
+    {
+        ctx.Require(Permissions.ReportView);
+        var docs = await db.LandedCosts.AsNoTracking().Where(x => x.CompanyId == ctx.CompanyId && (x.Status == LandedCostStatus.Posted || x.Status == LandedCostStatus.Reversed))
+            .OrderByDescending(x => x.PostingDate).ThenByDescending(x => x.Number).Take(ListLimits.Rows).ToListAsync();
+        var withIssued = await db.IssueCostAdjustments.AsNoTracking().Where(a => a.CompanyId == ctx.CompanyId).Select(a => a.SourceId).Distinct().ToListAsync();
+        var rows = new List<ReturnedFreightRow>();
+        foreach (var doc in docs.Where(d => withIssued.Contains(d.Id)))
+        {
+            foreach (var p in await stock.ReturnedIssueCostReportAsync(ctx.CompanyId, doc.Id, asOf))
+            {
+                var moved = p.Booked - p.Keep;
+                // Đã đảo đúng cách mới (chỉ gỡ phần lệnh còn giữ) thì không còn gì lệch.
+                if (p.Problem is null && p.ReversedOnOrder is { } r && r == -p.Keep) continue;
+                var kind = p.Problem is not null ? ReturnedFreightKind.Suspect : p.ReversedOnOrder is null ? ReturnedFreightKind.NotReversed : ReturnedFreightKind.Confirmed;
+                var issueDoc = await db.StockDocuments.AsNoTracking().Where(d => d.Id == p.First.IssueDocumentId).Select(d => new { d.Number, d.PostingDate }).FirstAsync();
+                var item = await db.Items.AsNoTracking().Where(i => i.Id == p.First.ItemId).Select(i => i.Code).FirstAsync();
+                var backIds = p.Returns.Select(x => x.Return.DocumentId).Distinct().ToList();
+                var backs = await db.StockDocuments.AsNoTracking().Where(d => backIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => $"{d.Number} ({d.PostingDate.Vn()})");
+                var issuedIds = p.Returns.SelectMany(x => x.Issued).Select(x => x.Movement.DocumentId).Distinct().ToList();
+                var issued = await db.StockDocuments.AsNoTracking().Where(d => issuedIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Number);
+                var where = new List<string>();
+                var inStock = p.Returns.SelectMany(x => x.Held).Sum(x => x.Value);
+                if (inStock != 0) where.Add($"còn trong kho {inStock.Vn()}");
+                foreach (var g in p.Returns.SelectMany(x => x.Issued).GroupBy(x => x.Movement.DocumentId)) where.Add($"phiếu xuất {issued[g.Key]} {g.Sum(x => x.Amount).Vn()}");
+                var rest = p.Returns.Sum(x => x.Rest);
+                if (rest != 0) where.Add($"không theo được tới dòng xuất (giá vốn) {rest.Vn()}");
+                rows.Add(new ReturnedFreightRow(doc.Id, doc.Number, doc.Status.ToString(), p.BookedOn, p.FromNote, issueDoc.Number, p.First.IssueLineNo, issueDoc.PostingDate, item,
+                    p.Booked, moved, p.ReversedOnOrder, p.Returns.Select(x => backs[x.Return.DocumentId]).Distinct().ToList(), where, kind, p.Problem));
+            }
+        }
+        return rows;
     }
 
     // ------------------------------------------------------------------ nháp

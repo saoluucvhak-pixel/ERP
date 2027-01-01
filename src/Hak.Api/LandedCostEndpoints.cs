@@ -1,4 +1,5 @@
 using Hak.Application.Inventory;
+using Hak.Domain.Common;
 using Hak.Domain.Inventory;
 
 namespace Hak.Api;
@@ -19,6 +20,8 @@ public static class LandedCostEndpoints
         var api = app.MapGroup("/api/landed-costs");
         api.MapGet("/", async (HttpContext http, LandedCostService s) => Results.Ok((await s.ListAsync(await http.SessionAsync())).Select(Dto)));
         api.MapGet("/sources", async (HttpContext http, Guid accountId, DateOnly from, DateOnly to, LandedCostService s) => Results.Ok(await s.SourceOptionsAsync(await http.SessionAsync(), accountId, from, to)));
+        // ERP 22: phần cước đã vào lệnh rồi theo vật tư trả lại kho sau lần phân bổ (chỉ đọc).
+        api.MapGet("/returned-after", async (HttpContext http, DateOnly? asOf, LandedCostService s, IClock clock) => Results.Ok(await s.ReturnedAfterAllocationAsync(await http.SessionAsync(), asOf ?? clock.Today())));
         api.MapGet("/receipts", async (HttpContext http, DateOnly from, DateOnly to, LandedCostService s) => Results.Ok(await s.ReceiptOptionsAsync(await http.SessionAsync(), from, to)));
         api.MapPost("/", async (HttpContext http, LandedCostInput r, LandedCostService s) => Results.Ok(Dto(await s.SaveDraftAsync(await http.SessionAsync(), r))));
         api.MapPut("/{id:guid}", async (HttpContext http, Guid id, long rowVersion, LandedCostInput r, LandedCostService s) => Results.Ok(Dto(await s.SaveDraftAsync(await http.SessionAsync(), r, id, rowVersion))));

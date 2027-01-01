@@ -66,7 +66,17 @@ public sealed partial class StockService
     /// Kế hoạch gỡ một nhóm điều chỉnh dòng xuất (cùng phiếu nhập, dòng xuất, tài khoản) mà một phần đã theo phiếu trả về kho sau lần ghi chứng từ nguồn.
     /// <c>Keep</c>: phần dòng xuất gốc (lệnh A) còn giữ, gỡ ở đó. <c>Returns</c>: phần của từng phiếu trả, với nơi hàng đó đang nằm lúc đảo.
     /// </summary>
-    internal sealed record ReturnedIssueCost(IssueCostAdjustment First, decimal Keep, string? FromNote, List<ReturnedPart> Returns);
+    internal sealed record ReturnedIssueCost(IssueCostAdjustment First, decimal Keep, string? FromNote, List<ReturnedPart> Returns)
+    {
+        /// <summary>Số đã ghi vào dòng xuất gốc (lúc ghi chứng từ nguồn). Chỉ dùng cho báo cáo.</summary>
+        public decimal Booked { get; init; }
+        /// <summary>Báo cáo: không đối chiếu được phần đã rời dòng xuất với phiếu trả nào (lời giải thích); lúc đảo thì dừng thay vì ghi.</summary>
+        public string? Problem { get; init; }
+        /// <summary>Báo cáo: phần đã gỡ ở dòng xuất gốc khi đảo (số âm); null nếu chưa đảo.</summary>
+        public decimal? ReversedOnOrder { get; init; }
+        /// <summary>Báo cáo: ngày ghi lúc ghi chứng từ nguồn.</summary>
+        public DateOnly BookedOn { get; init; }
+    }
 
     /// <summary>Phần của một phiếu trả: còn trong kho theo lô (<c>Held</c>), đã xuất tiếp theo dòng xuất (<c>Issued</c>), phần không theo được tới đâu về giá vốn (<c>Rest</c>).</summary>
     internal sealed record ReturnedPart(StockMovement Return, decimal Quantity, decimal Amount, List<(StockMovement Lot, decimal Value)> Held,
@@ -81,13 +91,17 @@ public sealed partial class StockService
     /// các phiếu trả ghi sau. Phần giảm đó ứng với các phiếu trả mới nhất của dòng xuất. Không đối chiếu được (phần giảm không có phiếu trả tương ứng) thì dừng, nêu chứng từ vướng.
     /// Chỉ đọc; không ghi gì.
     /// </summary>
-    private async Task<Dictionary<(Guid, Guid, Guid?), ReturnedIssueCost>> ReturnedIssueCostAsync(Guid companyId, Guid sourceId, DateOnly periodStart, int dp, string what)
+    /// <param name="report">Báo cáo chỉ đọc (cả nguồn đã đảo): tính theo các dòng ghi lúc ghi chứng từ nguồn, không dừng khi không đối chiếu được mà ghi vào <see cref="ReturnedIssueCost.Problem"/>.</param>
+    private async Task<Dictionary<(Guid, Guid, Guid?), ReturnedIssueCost>> ReturnedIssueCostAsync(Guid companyId, Guid sourceId, DateOnly periodStart, int dp, string what, bool report = false)
     {
         var plan = new Dictionary<(Guid, Guid, Guid?), ReturnedIssueCost>();
         var rows = await db.IssueCostAdjustments.AsNoTracking().Where(a => a.CompanyId == companyId && a.SourceId == sourceId).ToListAsync();
         foreach (var g in rows.GroupBy(a => (a.ReceiptMovementId, a.IssueMovementId, a.AccountId)))
         {
-            var left = g.Sum(a => a.Amount);
+            var firstDate = g.Min(a => a.AdjustmentDate);
+            var original = g.Where(a => a.AdjustmentDate == firstDate).ToList();
+            var left = report ? original.Sum(a => a.Amount) : g.Sum(a => a.Amount);
+            decimal? reversedOnOrder = report && g.Any(a => a.AdjustmentDate != firstDate) ? g.Where(a => a.AdjustmentDate != firstDate).Sum(a => a.Amount) : null;
             if (left == 0 || g.Key.AccountId is null) continue;
             var m = await db.StockMovements.AsNoTracking().SingleAsync(x => x.Id == g.Key.IssueMovementId);
             // Chỉ phần ghi vào chính tài khoản nhận hàng của dòng xuất mới vào giá phiếu trả; phần đã vào giá vốn (chênh giá hóa đơn mua của hàng đã xuất) không theo phiếu trả.
@@ -118,8 +132,10 @@ public sealed partial class StockService
             if (need > 0.0001m)
             {
                 var doc = await db.StockDocuments.AsNoTracking().Where(d => d.Id == m.DocumentId).Select(d => d.Number).FirstAsync();
+                var problem = $"không đối chiếu được phần vật tư của phiếu xuất {doc} dòng {m.LineNo} đã rời lệnh ({MoneyMath.Round(need, MoneyMath.StorageScale).Vn()} chưa khớp phiếu trả nào)";
+                if (report) { plan[g.Key] = new ReturnedIssueCost(g.First(), left, null, []) { Booked = left, Problem = problem, ReversedOnOrder = reversedOnOrder, BookedOn = firstDate }; continue; }
                 throw new DomainException(ErrorCodes.InvalidStateTransition,
-                    $"{what}: không đối chiếu được phần vật tư của phiếu xuất {doc} dòng {m.LineNo} đã rời lệnh ({MoneyMath.Round(need, MoneyMath.StorageScale).Vn()} chưa khớp phiếu trả nào); chưa đảo. Kiểm tra phiếu xuất, phiếu trả của lệnh, hoặc lập chứng từ điều chỉnh.");
+                    $"{what}: {problem}; chưa đảo. Kiểm tra phiếu xuất, phiếu trả của lệnh, hoặc lập chứng từ điều chỉnh.");
             }
             picked.Reverse();   // theo thứ tự ghi sổ của phiếu trả
             var parts = new List<ReturnedPart>();
@@ -149,9 +165,16 @@ public sealed partial class StockService
             }
             if (moved == 0) continue;
             var from = await (from i in db.ProductionOrderIssues.AsNoTracking() join o in db.ProductionOrders on i.OrderId equals o.Id where i.StockDocumentId == m.DocumentId select o.Number).FirstOrDefaultAsync();
-            plan[g.Key] = new ReturnedIssueCost(g.First(), left - moved, from is null ? null : "lệnh " + from, parts);
+            plan[g.Key] = new ReturnedIssueCost(g.First(), left - moved, from is null ? null : "lệnh " + from, parts) { Booked = left, ReversedOnOrder = reversedOnOrder, BookedOn = firstDate };
         }
         return plan;
+    }
+
+    /// <summary>Báo cáo chỉ đọc (ERP 22, nhóm 3): phần chứng từ nguồn đã ghi vào lệnh rồi theo vật tư trả lại kho sau đó, kể cả nguồn đã đảo; không ghi gì.</summary>
+    internal async Task<IReadOnlyList<ReturnedIssueCost>> ReturnedIssueCostReportAsync(Guid companyId, Guid sourceId, DateOnly asOf)
+    {
+        var dp = await DecimalsAsync(await db.Companies.AsNoTracking().FirstAsync(c => c.Id == companyId));
+        return (await ReturnedIssueCostAsync(companyId, sourceId, await PeriodStartAsync(companyId, asOf), dp, "", report: true)).Values.ToList();
     }
 
     /// <summary>Nơi nhận của các dòng xuất tiếp (lệnh B, phiếu bán) trong kế hoạch; nơi nhận đã chốt chi phí (lệnh đã hoàn thành, kỳ giá thành đã chốt) thì chặn đảo trước mọi thao tác ghi, như L8.</summary>

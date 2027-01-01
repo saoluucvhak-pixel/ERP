@@ -142,3 +142,54 @@ public partial class ProductionCostTests
         await L9BalancedAsync(s, h);
     }
 }
+
+/// <summary>ERP 22, nhóm 3: báo cáo chỉ đọc phần cước đã vào lệnh rồi theo vật tư trả lại kho sau lần phân bổ.</summary>
+public partial class ProductionCostTests
+{
+    [Fact]
+    public async Task R22_ReturnedFreightReport_ListsNotReversedAndOldReversals_SkipsCorrectOnes()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var fx = await SetupAsync(s, h);
+        var c = await L9ReturnedAsync(s, h, fx, CostingMethod.MovingAverage, 0);
+        var landed = await L9LandAsync(s, h, c, D(3, 10));
+        var svc = Landed(s, h);
+        Assert.Empty(await svc.ReturnedAfterAllocationAsync(h.Auditor, D(3, 31)));   // chưa trả gì: không có dòng
+        await s.Stock.PostDocumentAsync(h.Approver, (await c.Orders.CreateReturnAsync(h.Preparer, c.A.Id, [new(fx.Log, 40)], D(3, 11))).Id);
+        await L9SecondOrderAsync(s, h, fx, c, 40, D(3, 12));
+
+        // Chưa đảo: nêu phần 40.000 đã rời lệnh A, đang ở phiếu xuất của lệnh B.
+        var row = Assert.Single(await svc.ReturnedAfterAllocationAsync(h.Auditor, D(3, 31)));
+        Assert.Equal((ReturnedFreightKind.NotReversed, 100_000m, 40_000m, (decimal?)null), (row.Kind, row.OnOrder, row.Moved, row.ReversedOnOrder));
+        Assert.Single(row.Returns);
+        Assert.Contains(row.Where, w => w.Contains("40.000"));
+        Assert.Equal(ErrorCodes.Forbidden, (await Assert.ThrowsAsync<DomainException>(() => svc.ReturnedAfterAllocationAsync(h.Auditor with { Permissions = new HashSet<string>() }, D(3, 31)))).Code);
+
+        // Dữ liệu đảo theo cách cũ (gỡ cả 100.000 ở lệnh A, giả lập dòng cũ): sai lệch đã đối chiếu, lệnh bị trừ thừa 40.000.
+        using (var raw = h.NewScope())
+        {
+            var first = await raw.Db.IssueCostAdjustments.AsNoTracking().SingleAsync(a => a.SourceId == landed.Id && a.IssueMovementId == c.IssueA);
+            raw.Db.IssueCostAdjustments.Add(new IssueCostAdjustment { Id = Guid.NewGuid(), CompanyId = first.CompanyId, SourceId = first.SourceId, AdjustmentDate = D(3, 15), ReceiptMovementId = first.ReceiptMovementId,
+                IssueMovementId = first.IssueMovementId, IssueDocumentId = first.IssueDocumentId, IssueLineNo = first.IssueLineNo, ItemId = first.ItemId, Quantity = first.Quantity, Amount = -first.Amount,
+                AccountId = first.AccountId, Reason = "Đảo theo cách cũ (thử)", CreatedAt = DateTime.UtcNow, CreatedBy = first.CreatedBy });
+            await raw.Db.SaveChangesAsync();
+        }
+        using var v = h.NewScope();
+        var old = Assert.Single(await Landed(v, h).ReturnedAfterAllocationAsync(h.Auditor, D(3, 31)));
+        Assert.Equal((ReturnedFreightKind.Confirmed, 40_000m, (decimal?)-100_000m), (old.Kind, old.Moved, old.ReversedOnOrder));
+    }
+
+    [Fact]
+    public async Task R22_ReturnedFreightReport_AfterTheNewReversal_HasNothingLeft()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var fx = await SetupAsync(s, h);
+        var c = await L9ReturnedAsync(s, h, fx, CostingMethod.MovingAverage, 0);
+        var landed = await L9LandAsync(s, h, c, D(3, 10));
+        await s.Stock.PostDocumentAsync(h.Approver, (await c.Orders.CreateReturnAsync(h.Preparer, c.A.Id, [new(fx.Log, 40)], D(3, 11))).Id);
+        await Landed(s, h).ReverseAsync(h.Approver, landed.Id, D(3, 15), "Cước tính nhầm", landed.RowVersion);
+        Assert.Empty(await Landed(s, h).ReturnedAfterAllocationAsync(h.Auditor, D(3, 31)));
+    }
+}
