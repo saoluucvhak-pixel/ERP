@@ -27,7 +27,8 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); }
 button { font: inherit; padding: 5px 12px; border: 1px solid var(--field-line); background: var(--panel); color: var(--text); border-radius: 4px; cursor: pointer; }
-button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+/* Nút chính dùng cặp màu riêng nếu kiểu giao diện khai (--primary, --primary-text), không thì theo màu nhấn. Bản in không khai nên giữ màu gốc. */
+button.primary { background: var(--primary, var(--accent)); color: var(--primary-text, var(--accent-text)); border-color: var(--primary, var(--accent)); }
 button.danger { color: var(--danger); }
 button:disabled { opacity: .5; cursor: default; }
 input, select, textarea { font: inherit; padding: 4px 6px; border: 1px solid var(--field-line); border-radius: 4px; background: var(--panel); color: var(--text); }

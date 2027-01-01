@@ -37,6 +37,16 @@ for (const { s, dark } of looks.filter(l => l.s.key !== 'macdinh'))   // kiểu 
     assert.deepEqual(low, [])
   })
 
+// R14 (01/01/2027): nút chính của mọi kiểu, kể cả kiểu mặc định, đạt 4,5:1. Kiểu mặc định chỉ đổi riêng cặp màu nút (--primary), màu nhấn khác giữ nguyên.
+for (const { s, dark } of looks)
+  test(`${s.name} ${dark ? 'tối' : 'sáng'}: chữ trên nút chính đạt tương phản 4,5:1`, () => {
+    const t = tokens(s.key, dark)
+    // Cặp màu nút khai ở dòng sáng cũng áp cho chế độ tối (cùng bộ chọn thấp hơn), nên dòng tối phải khai lại.
+    if (dark && !s.darkOnly && tokens(s.key, false)['primary']) assert.ok(t['primary'] && t['primary-text'], 'dòng tối phải khai lại --primary, --primary-text')
+    const bg = t['primary'] ?? t['accent'], fg = t['primary-text'] ?? t['accent-text']
+    for (const b of hexes(bg)) assert.ok(contrast(hexes(fg)[0], b) >= 4.5, `${fg} trên ${bg}: ${contrast(hexes(fg)[0], b).toFixed(2)}`)
+  })
+
 test('kiểu kính có đủ ba ảnh nền nằm sẵn trong phần mềm và có nền đặc dự phòng', () => {
   const images = [...css.matchAll(/url\("([^"]+)"\)/g)].map(m => m[1])
   assert.equal(new Set(images).size, PHOTOS.length * 3)
