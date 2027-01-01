@@ -21,7 +21,7 @@ public sealed record FxBalanceRow(Guid AccountId, string AccountCode, Guid? Part
 /// <summary>Một dòng của bảng đánh giá lại. Số có dấu: Nợ dương. JournalLineId null = số dư tiền / vay gộp theo tài khoản; có giá trị = một khoản công nợ còn mở.
 /// IsAdvance: khoản ngược chiều bản chất tài khoản (ứng trước, khách trả trước) để người lập xem có phải khoản mục tiền tệ không.
 /// ExcludedForeign: phần nguyên tệ không đánh giá lại (không dấu). OwnRateAllowed: tiền gửi ngân hàng, được nhập tỷ giá riêng của ngân hàng đó. ProvisionAllowed: nợ phải thu, được loại phần đã trích lập dự phòng.
-/// KeptBook, KeptSince, KeptRevision, KeptReason: giá trị ghi sổ của phần không đánh giá lại, ngày bắt đầu giữ, lần đổi căn cứ và căn cứ; giữ nguyên qua các lần chạy. KeptIssue: chưa biết phần giữ còn bao nhiêu, người lập phải chọn một trong KeptOptions hoặc nhập lại.
+/// KeptBook, KeptSince, KeptRevision, KeptReason: giá trị ghi sổ của phần không đánh giá lại, ngày bắt đầu giữ, lần đổi căn cứ và căn cứ; giữ nguyên qua các lần chạy. KeptIssue: chưa biết phần giữ còn bao nhiêu, người lập phải nhập lại theo hồ sơ. KeptOptions: khoản nợ đã thu một phần, các cách trừ kế toán chọn được; chưa chọn thì đang tính theo tỷ lệ.
 /// Unresolved: không ghi được chênh lệch cho khoản này (giá trị quy đổi làm tròn về 0); phải ghi lý do thì mới hoàn tất được.</summary>
 public sealed record FxRevaluationRow(Guid? JournalLineId, Guid AccountId, string AccountCode, Guid? PartnerId, string? PartnerCode, string? VoucherNumber, string? OriginVoucherNumber,
     DateOnly? DueDate, string Currency, Side Side, decimal ForeignBalance, decimal BookBalance, decimal? BookRate, decimal? Rate, decimal? Target, decimal? Adjustment,
@@ -209,11 +209,11 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
                 FxRevaluationRow Row(decimal? rate, decimal? target, string? note) => new(item.JournalLineId, acc.Id, acc.Code, item.PartnerId, partners[item.PartnerId], item.VoucherNumber,
                     item.OriginVoucherNumber, item.DueDate, cur, item.Side, sign * openForeign, sign * item.Open, openForeign == 0 ? null : MoneyMath.Round(item.Open / openForeign, 6), rate,
                     target is { } t ? sign * t : null, target is { } t2 ? sign * (t2 - item.Open) : null, advance, skip, note, kept, ProvisionAllowed: provision,
-                    KeptBook: keptBook, KeptSince: part?.Since, KeptRevision: part?.Revision ?? 0, KeptReason: part?.Reason, KeptChanged: part?.Changed ?? false);
+                    KeptBook: keptBook, KeptSince: part?.Since, KeptRevision: part?.Revision ?? 0, KeptReason: part?.Reason, KeptChanged: part?.Changed ?? false, KeptOptions: part?.Options);
                 if (part is { Issue: not FxKeptIssue.None })
                 {
                     // Chưa biết phần giữ nguyên còn bao nhiêu: nêu ra để kế toán chọn, không tự tính và không cho ghi.
-                    rows.Add(Row(null, null, part.Note) with { Excluded = false, Unresolved = true, KeptIssue = part.Issue, KeptOptions = part.Options });
+                    rows.Add(Row(null, null, part.Note) with { Excluded = false, Unresolved = true, KeptIssue = part.Issue });
                     continue;
                 }
                 if (ex is not null && !advance && part is null && item.Open != 0 && !RoundsAway(item, cur))
@@ -292,8 +292,14 @@ public sealed class FxService(HakDbContext db, AccountingEngine engine, AuditSer
                 return new(to, book, b.Foreign == 0 ? date : b.Since, b.Revision + 1, ex.Reason?.Trim(), true, to == 0 ? "Không còn giữ nguyên phần đã trích lập dự phòng" : Text(to, book, b.Foreign == 0 ? date : b.Since));
             }
             if (issue == FxKeptIssue.Payment)
-                return new(0, 0, b.Since, b.Revision, b.Reason, false, $"Đang giữ nguyên {b.Foreign.Vn(2)} {currency} = {b.Book.Vn()}, khoản nợ đã thu một phần ({b.LineForeign.Vn(2)} còn {openForeign.Vn(2)} {currency}): chọn phần tiền đã thu trừ vào đâu")
-                    { Issue = issue, Options = FxKeptParts.Options(b, openForeign, dp, foreignDecimals.GetValueOrDefault(currency, 2)) };
+            {
+                // Chưa chọn cách trừ: mặc định theo tỷ lệ (kế toán trưởng quyết 01/01/2027). Vẫn kèm các cách khác để kế toán đổi, và nói rõ trên dòng.
+                var options = FxKeptParts.Options(b, openForeign, dp, foreignDecimals.GetValueOrDefault(currency, 2));
+                var o = options.Single(x => x.Allocation == FxKeptAllocation.Proportional);
+                if (ex?.ForeignAmount is { } typed && typed != o.Foreign)
+                    throw Bad($"khoản nợ đã thu một phần, đang giữ nguyên {o.Foreign.Vn(2)} {currency} theo tỷ lệ; muốn đổi thành {typed.Vn(2)} thì chọn đổi phần giữ nguyên và ghi quyết định.");
+                return new(o.Foreign, o.Book, b.Since, b.Revision + 1, b.Reason, false, $"{Text(o.Foreign, o.Book, b.Since)}; khoản nợ đã thu một phần, mặc định trừ theo tỷ lệ") { Options = options };
+            }
             if (issue == FxKeptIssue.Verify)
                 return new(0, 0, b.Since, b.Revision, b.Reason, false, $"Cần xác minh phần giữ nguyên (căn cứ ban đầu ngày {b.Since.Vn()}: {b.Foreign.Vn(2)} {currency} = {b.Book.Vn()}): {b.Problem}") { Issue = issue };
             if (b.Foreign == 0)

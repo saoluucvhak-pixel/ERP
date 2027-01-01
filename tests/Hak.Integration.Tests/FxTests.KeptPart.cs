@@ -87,21 +87,22 @@ public partial class FxTests
 
     private static async Task<Guid> LineAsync(TestHost h, Scope s, DateOnly date) => (await InvoiceItemAsync(h, s, date)).JournalLineId;
 
-    /// <summary>Thu 5.000 USD trên khoản 251.800.000: còn 5.000 USD, 125.900.000. Tiền thu trừ vào phần nào là lựa chọn của kế toán; chưa chọn thì không ghi được.</summary>
+    /// <summary>Thu 5.000 USD trên khoản 251.800.000: còn 5.000 USD, 125.900.000. Mặc định trừ theo tỷ lệ (chị quyết 01/01/2027); kế toán đổi được sang cách khác cho từng khoản.</summary>
     [Theory]
     [InlineData(FxKeptAllocation.Proportional, 2_000, 50_000_000, 0)]                       // 50.000.000 + 3.000 × 25.300 = 125.900.000
     [InlineData(FxKeptAllocation.UnprovisionedFirst, 4_000, 100_000_000, -600_000)]         // 100.000.000 + 1.000 × 25.300 = 125.300.000
     [InlineData(FxKeptAllocation.ProvisionedFirst, 0, 0, 600_000)]                          // 5.000 × 25.300 = 126.500.000
-    public async Task Kept_PartialReceipt_NeedsAnExplicitChoice(FxKeptAllocation how, decimal foreign, decimal book, decimal change)
+    public async Task Kept_PartialReceipt_DefaultsToProportional_AndCanBeChanged(FxKeptAllocation how, decimal foreign, decimal book, decimal change)
     {
         var (h, s) = await KeptAsync(); using var _ = h; using var __ = s;
         await CollectAsync(h, s, new(2026, 4, 10), 5_000);
         var row = (await PlanOf(h, s, Apr30, 25_300)).Rows.Single(r => r.AccountCode == "AR");
-        Assert.Equal((true, FxKeptIssue.Payment, null), (row.Unresolved, row.KeptIssue, row.Adjustment));
+        Assert.Equal((false, FxKeptIssue.None, 0m, 2_000m, 50_000_000m, Qd01), (row.Unresolved, row.KeptIssue, row.Adjustment, row.ExcludedForeign, row.KeptBook, row.KeptReason));
+        Assert.Contains("mặc định trừ theo tỷ lệ", row.Note);
         Assert.Contains(new FxKeptOption(how, foreign, book), row.KeptOptions!);
-        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => RunFxAsync(h, s, Apr30, 25_300)));
 
         var line = await LineAsync(h, s, Apr30);
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => PlanOf(h, s, Apr30, 25_300, new FxExclusion(line, Qd01, 4_000))));   // số cũ 4.000 không còn đúng
         await RunFxAsync(h, s, Apr30, 25_300, new FxExclusion(line, "QĐ 05: cách trừ tiền thu", Allocation: how));
         Assert.Equal(125_900_000m + change, (await InvoiceItemAsync(h, s, Apr30)).Open);
         Assert.False((await s.Fx.StalenessAsync(h.Auditor, Apr30))!.Stale);
@@ -111,14 +112,19 @@ public partial class FxTests
     }
 
     [Fact]
-    public async Task Kept_BackdatedPartialReceipt_MakesTheRunStaleWithTheReason_AndAZeroChangeChoiceIsSaved()
+    public async Task Kept_PartialReceiptWithoutAChoice_IsNotStale_AndRevaluesOnTheProportionalBasis()
     {
         var (h, s) = await KeptAsync(); using var _ = h; using var __ = s;
         await CollectAsync(h, s, Mar31, 5_000);
-        Assert.Contains("đã thu một phần", (await s.Fx.StalenessAsync(h.Auditor, Mar31))!.Problem);
-        var run = await RunFxAsync(h, s, Mar31, 25_300, new FxExclusion(await LineAsync(h, s, Mar31), "QĐ 05", Allocation: FxKeptAllocation.Proportional));
-        Assert.Null(run.VoucherId);                                                       // không có chênh lệch nhưng lựa chọn vẫn được lưu
-        Assert.False((await s.Fx.StalenessAsync(h.Auditor, Mar31))!.Stale);
+        var stale = (await s.Fx.StalenessAsync(h.Auditor, Mar31))!;
+        Assert.Equal((0m, null, false), (stale.Pending, stale.Problem, stale.Stale));      // đúng giá trị 125.900.000, không có gì phải ghi
+        Assert.Equal(ErrorCodes.InvalidStateTransition, await CodeOf(() => RunFxAsync(h, s, Mar31, 25_300)));
+
+        await RunFxAsync(h, s, Apr30, 25_500);                                             // 50.000.000 + 3.000 × 25.500
+        Assert.Equal(126_500_000m, (await InvoiceItemAsync(h, s, Apr30)).Open);
+        await CollectAsync(h, s, new(2026, 5, 10), 2_500);                                 // thu lần hai: còn giữ 1.000 USD = 25.000.000
+        var row = (await PlanOf(h, s, May31, 25_500)).Rows.Single(r => r.AccountCode == "AR");
+        Assert.Equal((0m, 1_000m, 25_000_000m), (row.Adjustment, row.ExcludedForeign, row.KeptBook));
     }
 
     [Fact]

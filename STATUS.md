@@ -1,6 +1,6 @@
 ## ERP 27 nhóm 1: phần nợ đã dự phòng giữ đúng giá trị khi đánh giá lại ngoại tệ — 01/01/2027
 
-`AWAITING_REAL_DATA_VALIDATION`. Phần giữ nguyên tự mang sang mọi lần đánh giá sau với đúng giá trị ghi sổ gốc; thu một phần thì kế toán chọn cách trừ; hồ sơ cũ thiếu cơ sở thì phải xác minh trước khi ghi. Không migration, không sửa bút toán cũ.
+`AWAITING_REAL_DATA_VALIDATION`. Phần giữ nguyên tự mang sang mọi lần đánh giá sau với đúng giá trị ghi sổ gốc; thu một phần thì mặc định trừ theo tỷ lệ, kế toán đổi được; hồ sơ cũ thiếu cơ sở thì phải xác minh trước khi ghi. Không migration, không sửa bút toán cũ.
 
 Chi tiết: `docs/audit/2027-01-01-erp27-1-phan-giu-nguyen.md`.
 
