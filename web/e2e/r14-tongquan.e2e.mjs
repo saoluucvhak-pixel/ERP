@@ -48,39 +48,51 @@ test('R14 P1: đổi 01/04 sang 02/04, phản hồi tuổi nợ của 01/04 về
   assert.ok(text.includes('@' + d2) && !text.includes('@' + d1), 'chi tiết tuổi nợ phải là của ngày đang chọn: ' + text.slice(0, 300))
 })
 
-test('R14 P1: bấm Tải lại cùng ngày thì tải lại tuổi nợ; chi tiết khớp tuổi nợ và sổ cái cùng ngày, cùng tài khoản', { timeout: 120_000 }, async () => {
+test('R14 P1: bấm Tải lại cùng ngày thì tải lại tuổi nợ; chi tiết trên màn khớp tuổi nợ máy chủ, phần tăng khớp sổ cái cùng ngày', { timeout: 120_000 }, async () => {
+  const today = isoToday()
+  const agingTotal = acc => { const rows = acc.report.rows; return [...rows.map(r => r.noDueDate), ...rows.map(r => r.notDue), ...rows.map(r => r.dueToday), ...rows.flatMap(r => r.buckets)].reduce((s, v) => s + BigInt(v.split('.')[0]), 0n) }
+  const arAging = async () => agingTotal((await api(`/reports/aging-all?asOf=${today}`)).find(a => a.code === 'AR'))
+  const arLedger = async () => { const l = (await api(`/reports/trial-balance?from=${today.slice(0, 4)}-01-01&to=${today}&rollup=false`)).rows.find(r => r.accountCode === 'AR'); return l ? BigInt(l.closingDebit.split('.')[0]) - BigInt(l.closingCredit.split('.')[0]) : 0n }
   const page = await open('ktt')
   let asked = 0
   page.on('request', r => { if (new URL(r.url()).pathname.endsWith('/reports/aging-all')) asked++ })
   await goScreen(page, 'home')
-  await dateBox(page).fill(isoToday())
-  await page.locator('[data-section=aging]').waitFor()
+  await dateBox(page).fill(today)
+  const details = page.locator('[data-section=aging]')
+  await details.waitFor()
+  await page.waitForFunction(() => !document.body.innerText.includes('Đang tải lại'))
+  const block = code => details.locator('div', { has: page.locator('.muted', { hasText: `${code} – ` }) }).last()
+  const shownOf = async code => (await block(code).locator('tbody td.num').allTextContents()).reduce((s, v) => s + num(v), 0n)
+  const shownNet = async code => (await block(code).locator('tr[data-kind=net] td.num').count()) ? num(await block(code).locator('tr[data-kind=net] td.num').textContent()) : shownOf(code)
+  const [agingBefore, ledgerBefore] = [await arAging(), await arLedger()]
+  assert.equal(await shownOf('AR'), agingBefore)
   const first = asked
-  // Máy khác (hoặc tab khác) ghi thêm một hóa đơn bán quá hạn.
+  // Máy khác (hoặc tab khác) ghi thêm một hóa đơn bán quá hạn 1.234.000 và một khoản trả trước người bán chưa đối trừ.
+  const ncc = await newPartner('Supplier')
+  await postedJournal('R14 trả trước người bán', [{ accountId: ctx.A('AP'), side: 'D', amount: '1000000', partnerId: ncc.id }, { accountId: ctx.A('BANK'), side: 'C', amount: '1000000' }])
   const kh = await newPartner('Customer')
   await postedInvoice({ kind: 'Sales', partnerId: kh.id, invoiceSeries: 'E2E', invoiceNo: `R14${kh.code}`, invoiceDate: pastDate('01-05'), postingDate: pastDate('01-05'), dueDate: pastDate('01-10'), description: 'R14 tuổi nợ',
     lines: [{ quantity: '1', unitPrice: '1234000', accountId: ctx.A('SALESREV'), vatRate: '0' }] })
   await reload(page)
   await page.waitForFunction(() => !document.body.innerText.includes('Đang tải lại'))
   assert.ok(asked > first, 'Tải lại cùng ngày phải gọi lại tuổi nợ')
-  // Cùng công ty, ngày, tài khoản: tổng các nhóm trên màn = tổng tuổi nợ máy chủ = số dư sổ cái của tài khoản đó.
-  const all = await api(`/reports/aging-all?asOf=${isoToday()}`)
-  const tb = await api(`/reports/trial-balance?from=${isoToday().slice(0, 4)}-01-01&to=${isoToday()}&rollup=false`)
-  const details = page.locator('[data-section=aging]')
-  await details.locator('summary').click()
+  // Cùng công ty, ngày, tài khoản: phần tăng của tuổi nợ, của chi tiết trên màn và của sổ cái đều đúng bằng hóa đơn mới.
+  assert.equal(await arAging() - agingBefore, 1234000n)
+  assert.equal(await arLedger() - ledgerBefore, 1234000n)
+  assert.equal(await shownOf('AR') - agingBefore, 1234000n, 'chi tiết trên màn đã cập nhật sau Tải lại')
+  // Mọi tài khoản: các nhóm hạn nợ trên màn = tổng nhóm của máy chủ; dòng "Sau đối trừ" (trừ trả trước chưa đối trừ) = số dư sổ cái cùng ngày.
+  const ledger = (await api(`/reports/trial-balance?from=${today.slice(0, 4)}-01-01&to=${today}&rollup=false`)).rows
+  const all = await api(`/reports/aging-all?asOf=${today}`)
+  assert.ok(all.find(a => a.code === 'AP').report.rows.some(r => r.unappliedCredits !== '0'), 'có khoản trả trước chưa đối trừ để thử')
+  assert.equal(await block('AP').locator('tr[data-kind=credits]').count(), 1, 'màn tách dòng trả trước chưa đối trừ')
   for (const acc of all) {
-    const rows = acc.report.rows
-    const server = [...rows.map(r => r.noDueDate), ...rows.map(r => r.notDue), ...rows.map(r => r.dueToday), ...rows.flatMap(r => r.buckets)].reduce((s, v) => s + BigInt(v.split('.')[0]), 0n)
-    const block = details.locator('div', { has: page.locator('.muted', { hasText: `${acc.code} – ` }) }).last()
-    const shown = (await block.locator('td.num').allInnerTexts()).reduce((s, v) => s + num(v), 0n)
-    assert.equal(shown, server, `${acc.code}: tổng trên màn bằng tổng tuổi nợ của máy chủ`)
-    const line = tb.rows.find(r => r.accountCode === acc.code)
-    if (line) {
-      const balance = BigInt(line.closingDebit.split('.')[0]) - BigInt(line.closingCredit.split('.')[0])
-      assert.equal(server, acc.nature === 'Receivable' ? balance : -balance, `${acc.code}: tuổi nợ bằng số dư sổ cái cùng ngày`)
-    }
+    assert.equal(await shownOf(acc.code), agingTotal(acc), `${acc.code}: tổng các nhóm trên màn bằng máy chủ`)
+    const net = acc.report.rows.reduce((s, r) => s + BigInt(r.net.split('.')[0]), 0n)
+    assert.equal(await shownNet(acc.code), net, `${acc.code}: sau đối trừ trên màn bằng máy chủ`)
+    const l = ledger.find(r => r.accountCode === acc.code), balance = l ? BigInt(l.closingDebit.split('.')[0]) - BigInt(l.closingCredit.split('.')[0]) : 0n
+    assert.equal(net, acc.nature === 'Receivable' ? balance : -balance, `${acc.code}: sau đối trừ khớp số dư sổ cái cùng ngày`)
   }
-  assert.match(await details.innerText(), new RegExp(`đến ngày ${isoToday().split('-').reverse().join('/')}`))
+  assert.match(await details.evaluate(e => e.textContent), new RegExp(`đến ngày ${today.split('-').reverse().join('/')}`))
 })
 
 test('R14: tải lại không xóa tỷ giá thử đang gõ; số đang hiện vẫn theo tỷ giá đã áp dụng', { timeout: 120_000 }, async () => {

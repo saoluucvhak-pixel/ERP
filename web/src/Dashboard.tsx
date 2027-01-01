@@ -15,7 +15,7 @@ import { maxAbs, pct } from './dashboardmath'
 import { addMoney, formatDate, formatMoney, parseRate, today } from './money'
 
 interface TbRow { accountId: string; accountCode: string; accountName: string; closingDebit: string; closingCredit: string }
-interface Aging { bucketLabels: string[]; rows: { notDue: string; dueToday: string; noDueDate: string; buckets: string[] }[] }
+interface Aging { bucketLabels: string[]; rows: { notDue: string; dueToday: string; noDueDate: string; buckets: string[]; unappliedCredits: string; net: string }[] }
 interface PlanBucket { label: string; inflow: string; inflowDocs: number; outflow: string; outflowAccepted: string; outflowDocs: number; net: string; closingCash: string; foreign: { currency: string; inflow: string; outflow: string }[] }
 interface PlanRate { currency: string; receivableRate: string; payableRate: string; date: string | null; source: string }
 interface Plan { openingCash: string; buckets: PlanBucket[]; totalInflow: string; totalOutflow: string; endingCash: string; notes: string[]; rates: PlanRate[] }
@@ -170,8 +170,12 @@ export function DashboardView() {
         {aging.map(x => {
           const cols = [{ label: 'Chưa có hạn', v: addMoney(x.data.rows.map(r => r.noDueDate)) }, { label: 'Chưa đến hạn', v: addMoney(x.data.rows.map(r => r.notDue)) }, { label: 'Đến hạn hôm nay', v: addMoney(x.data.rows.map(r => r.dueToday)) }, ...x.data.bucketLabels.map((l, i) => ({ label: `Quá hạn ${l} ngày`, v: addMoney(x.data.rows.map(r => r.buckets[i])) }))]
           const max = maxAbs(cols.map(c => c.v))
+          // Trả trước (ứng trước) chưa đối trừ không nằm trong nhóm hạn nợ nào: tách riêng để "Sau đối trừ" khớp số dư sổ cái của tài khoản cùng ngày.
+          const credits = addMoney(x.data.rows.map(r => r.unappliedCredits)), net = addMoney(x.data.rows.map(r => r.net))
           return <div key={x.code} style={{ marginTop: 8 }}><div className="muted">{x.code} – {x.name} ({x.nature === 'Receivable' ? 'phải thu' : 'phải trả'})</div>
-            <table className="grid"><tbody>{cols.map((c, i) => <tr key={i}><td style={{ width: 160 }}>{c.label}</td><td><Bar value={c.v} max={max} tone={i < 3 ? undefined : 'var(--danger)'} /></td><td className="num">{formatMoney(c.v)}</td></tr>)}</tbody></table></div>
+            <table className="grid"><tbody>{cols.map((c, i) => <tr key={i}><td style={{ width: 160 }}>{c.label}</td><td><Bar value={c.v} max={max} tone={i < 3 ? undefined : 'var(--danger)'} /></td><td className="num">{formatMoney(c.v)}</td></tr>)}</tbody>
+              {credits !== '0' && <tfoot><tr data-kind="credits"><td>{x.nature === 'Receivable' ? 'Khách trả trước, chưa đối trừ' : 'Trả trước người bán, chưa đối trừ'}</td><td /><td className="num">{formatMoney('-' + credits)}</td></tr>
+                <tr data-kind="net"><td>Sau đối trừ (khớp sổ cái)</td><td /><td className="num">{formatMoney(net)}</td></tr></tfoot>}</table></div>
         })}
       </details>}
 

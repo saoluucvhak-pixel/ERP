@@ -6,7 +6,7 @@ import { BarChart, Donut, Legend, LineChart } from './charts'
 import { CHART_COLORS } from './chartcolors'
 import { addMoney, formatDate, formatMoney } from './money'
 
-export interface AgingLite { nature: string; data: { rows: { notDue: string; dueToday: string; noDueDate: string; buckets: string[] }[] } }
+export interface AgingLite { nature: string; data: { rows: { notDue: string; dueToday: string; noDueDate: string; buckets: string[]; unappliedCredits?: string; net?: string }[] } }
 
 const mil = (v: string) => Number(v) / 1_000_000
 const milOrGap = (v: string | null) => (v === null ? null : mil(v))
@@ -45,7 +45,8 @@ export function OverviewCards({ data, aging, agingNote, vat, vatNote }: { data: 
   const debt = (n: 'Receivable' | 'Payable') => {
     const rows = (aging ?? []).filter(x => x.nature === n).flatMap(x => x.data.rows)
     const late = sum(rows.flatMap(r => r.buckets)); const inTerm = sum(rows.flatMap(r => [r.notDue, r.dueToday])); const undated = sum(rows.map(r => r.noDueDate)); const total = sum([late, inTerm, undated])
-    return { late, undated, inTerm, total, pct: Number(total) === 0 ? 0 : Math.min(100, Math.round((Number(late) / Number(total)) * 100)) }
+    const credits = sum(rows.map(r => r.unappliedCredits ?? '0'))
+    return { late, undated, inTerm, total, credits, net: sum(rows.map(r => r.net ?? '0')), pct: Number(total) === 0 ? 0 : Math.min(100, Math.round((Number(late) / Number(total)) * 100)) }
   }
   return (
     <>
@@ -77,6 +78,7 @@ export function OverviewCards({ data, aging, agingNote, vat, vatNote }: { data: 
             <div className="muted">Tổng</div><div className="ov-big">{milText(d.total)} <small>Triệu đồng</small></div>
             <div className="ov-two" style={{ marginTop: 8 }}><div><div className="muted">Quá hạn</div><b style={{ color: 'var(--warn)' }}>{milText(d.late)}</b></div><div style={{ textAlign: 'right' }}><div className="muted">Trong hạn</div><b>{milText(d.inTerm)}</b></div></div>
             {d.undated !== '0' && <div className="muted">Chưa có hạn thanh toán: <b>{milText(d.undated)}</b></div>}
+            {d.credits !== '0' && <div className="muted">Trả trước chưa đối trừ: <b>{milText(d.credits)}</b>, sau đối trừ <b>{milText(d.net)}</b></div>}
             <div className="debt-bar" aria-label={`Quá hạn ${d.pct}%`}><div style={{ width: `${d.pct}%` }} /></div></>}
           </Card>) })}
       </div>
