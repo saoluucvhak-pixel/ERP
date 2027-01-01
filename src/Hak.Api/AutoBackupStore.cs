@@ -4,7 +4,10 @@ using Hak.Application.Security;
 namespace Hak.Api;
 
 /// <summary>Lần chạy gần nhất, giữ qua các lần mở lại phần mềm.</summary>
-public sealed record AutoBackupState(DateTime? LastSuccessUtc = null, string? LastFile = null, bool? LastCopyOk = null, string? LastError = null, string? LastWarning = null, string? LastUnverifiedFile = null);
+/// <remarks>LastSuccessUtc (giữ tên cũ): lần gần nhất CSDL của bản lịch qua kiểm tra. LastFullUtc: lần gần nhất bản lịch đạt đủ (CSDL và hồ sơ đính kèm).
+/// LastCopyVerifiedUtc: lần gần nhất bản đã kiểm được chép ra ngoài và đọc lại đúng dấu vết kiểm tra (ERP 24).</remarks>
+public sealed record AutoBackupState(DateTime? LastSuccessUtc = null, string? LastFile = null, bool? LastCopyOk = null, string? LastError = null, string? LastWarning = null, string? LastUnverifiedFile = null,
+    DateTime? LastFullUtc = null, string? LastFullFile = null, DateTime? LastCopyVerifiedUtc = null, string? LastCopiedFile = null);
 
 /// <summary>Cấu hình đặt trên màn Quản trị. Passphrase mã hóa bằng khóa chủ, không bao giờ ở dạng rõ.</summary>
 public sealed record AutoBackupSettings(bool Enabled, string Time, int KeepDays, string? CopyPath, string? ProtectedPassphrase);

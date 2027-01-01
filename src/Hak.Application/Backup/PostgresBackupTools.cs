@@ -33,6 +33,24 @@ public sealed class PostgresBackupTools(string connectionString, string? toolsDi
     public async Task DumpAsync(string file)
         => await RunAsync("pg_dump", ["--format=custom", "--no-password", "--lock-wait-timeout=60000", "--file", file], target.Database!);
 
+    /// <summary>
+    /// Dump trong một bản chụp đã xuất (pg_export_snapshot) của giao dịch REPEATABLE READ chỉ đọc: <paramref name="readInSnapshot"/> đọc trên đúng bản chụp mà pg_dump dùng,
+    /// nên danh sách tệp đính kèm khớp từng dòng với dữ liệu trong bản dump (ERP 24).
+    /// </summary>
+    public async Task<T> DumpAsync<T>(string file, Func<NpgsqlConnection, Task<T>> readInSnapshot)
+    {
+        await RequireReadyAsync();
+        await using var c = await OpenAsync();
+        await using var tx = await c.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+        await using (var ro = new NpgsqlCommand("SET TRANSACTION READ ONLY", c, tx)) await ro.ExecuteNonQueryAsync();
+        string snapshot;
+        await using (var q = new NpgsqlCommand("SELECT pg_export_snapshot()", c, tx)) snapshot = (string)(await q.ExecuteScalarAsync())!;
+        var result = await readInSnapshot(c);
+        await RunAsync("pg_dump", ["--format=custom", "--no-password", "--lock-wait-timeout=60000", "--snapshot", snapshot, "--file", file], target.Database!);
+        await tx.CommitAsync();
+        return result;
+    }
+
     public async Task RestoreAsync(string file, string database)
         => await RunAsync("pg_restore", ["--no-password", "--no-owner", "--no-privileges", "--exit-on-error", "--single-transaction", "--dbname", database, file], database);
 

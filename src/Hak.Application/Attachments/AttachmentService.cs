@@ -23,6 +23,12 @@ public sealed class AttachmentStore(string root)
 
     public string Root { get; } = Path.GetFullPath(root);
 
+    /// <summary>Sao lưu giữ cổng này trong lúc đọc tệp của bản chụp; lượt dọn chờ tới khi xong, nên không có tệp nào bị chuyển sang cách ly giữa lúc chụp (ERP 24).</summary>
+    public SemaphoreSlim Gate { get; } = new(1, 1);
+
+    /// <summary>Đường dẫn đầy đủ của một tệp tương đối trong kho (chặn ../).</summary>
+    public string FullPath(string relative) => Resolve(relative);
+
     /// <summary>Ghi đủ nội dung xuống đĩa ở tên tạm rồi mới đổi sang tên cần: không bao giờ có tệp ghi dở mang tên thật.</summary>
     public async Task WriteAsync(string relative, byte[] data)
     {
