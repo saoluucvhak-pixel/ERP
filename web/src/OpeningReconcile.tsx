@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { get } from './api'
 import { ErrorBox, ExportButton } from './common'
 import { useAction } from './hooks'
 import { formatDate, formatMoney } from './money'
 import { navStore } from './nav'
-import { DETAIL_COLUMNS, STATUS_COLOR, STATUS_VI, detailRows, goTo, type ReconcileItem } from './reconcile'
+import { DETAIL_COLUMNS, STATUS_COLOR, STATUS_VI, detailRows, gaps, goTo, openingFull, type ReconcileItem } from './reconcile'
 
 interface OpeningVoucher { id: string; number: string; postingDate: string; status: string; debit: string }
 interface OpeningReport { cutoff: string | null; currency: string; openingVouchers: OpeningVoucher[]; matched: number; warnings: number; differences: number; items: ReconcileItem[] }
@@ -19,15 +19,30 @@ export function OpeningReconcile() {
   const [data, setData] = useState<OpeningReport | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const { busy, error, run } = useAction()
-  const load = useCallback((day: string) => { const query = day ? `?cutoff=${day}` : ''; return run(async () => setData(await get<OpeningReport>(`/reconciliation/opening${query}`))) }, [run])
+  // Chỉ nhận phản hồi của lần hỏi mới nhất; hỏi lỗi thì bỏ kết quả cũ để không xuất nhầm báo cáo của ngày cắt khác.
+  const asked = useRef(0)
+  const load = useCallback((day: string) => {
+    const query = day ? `?cutoff=${day}` : '', n = ++asked.current
+    return run(async () => { try { const r = await get<OpeningReport>(`/reconciliation/opening${query}`); if (n === asked.current) setData(r) } catch (e) { if (n === asked.current) setData(null); throw e } })
+  }, [run])
   useEffect(() => { load('') }, [load])
   const day = data?.cutoff ?? cutoff
   const range = { from: day, to: day }
+  // Đã đổi ngày cắt mà chưa chạy lại: báo cáo đang xem là của ngày cũ, không cho xuất.
+  const changed = !!data && !!cutoff && cutoff !== data.cutoff
+  // Xuất đủ dòng: mục dùng lại của trung tâm bị rút gọn thì tải đủ tại đúng ngày cắt; còn thiếu thì ghi rõ và bỏ chỗ ký.
+  const complete = async () => {
+    if (!data?.cutoff) return { rows: detailRows(data?.items ?? [], 'all') }
+    const all = await openingFull(data.items, data.cutoff, (code, day) => get<ReconcileItem>(`/reconciliation/item?code=${code}&asOf=${day}`))
+    const missing = gaps(all)
+    return { rows: detailRows(all, 'all'), warnings: missing, unsigned: missing.length > 0 }
+  }
   return <section className="panel" data-section="opening-reconcile" aria-label="Đối chiếu số dư ban đầu">
     <div className="toolbar"><h3>Đối chiếu số dư ban đầu</h3>
       <label>Ngày cắt dữ liệu <input type="date" value={cutoff || data?.cutoff || ''} onChange={e => setCutoff(e.target.value)} /></label>
       <button disabled={busy} onClick={() => load(cutoff)}>Đối chiếu</button>
-      {data && <ExportButton fileName="doi-chieu-so-du-ban-dau" sheet="Đối chiếu" title={`Đối chiếu số dư ban đầu ngày ${formatDate(data.cutoff)}`} columns={DETAIL_COLUMNS} rows={detailRows(data.items, 'all')} />}
+      {data && !changed && <ExportButton disabled={busy} fileName="doi-chieu-so-du-ban-dau" sheet="Đối chiếu" title={`Đối chiếu số dư ban đầu ngày ${formatDate(data.cutoff)}`} columns={DETAIL_COLUMNS} rows={detailRows(data.items, 'all')} load={complete} />}
+      {changed && <span className="muted" role="status">Đã đổi ngày cắt: bấm Đối chiếu để chạy lại trước khi xuất.</span>}
     </div>
     <ErrorBox error={error} />
     <p className="muted">So sổ cái tại ngày cắt với sổ chi tiết của từng phân hệ, cùng công ty, đơn vị tiền {data?.currency ?? ''}. Chỉ đọc: không sửa, không lập chứng từ.</p>
@@ -45,7 +60,7 @@ export function OpeningReconcile() {
           return <tr key={n}><td style={{ color: STATUS_COLOR[l.status], fontWeight: 600 }}>{STATUS_VI[l.status]}</td><td style={{ whiteSpace: 'normal' }}>{l.check}</td><td style={{ whiteSpace: 'normal' }}>{l.reference}</td>
             <td><button onClick={() => navStore.go?.(to.screen, to.kind, to.intent)}>Đi tới sửa</button></td><td>{formatDate(l.date)}</td>
             <td className="num">{cell(l.left)}</td><td className="num">{cell(l.right)}</td><td className="num"><b>{cell(l.difference)}</b></td><td style={{ whiteSpace: 'normal', minWidth: 200 }}>{l.note}</td></tr> })}</tbody>
-      </table>{i.lines.length < i.count && <p className="muted">Đang hiện {i.lines.length} trên {i.count} dòng; xem đủ ở màn Đối chiếu dữ liệu, chọn tại một ngày là ngày cắt.</p>}</div>)}
+      </table>{i.lines.length < i.count && <p className="muted">Đang hiện {i.lines.length} trên {i.count} dòng; Xuất Excel và In tải đủ dòng tại ngày cắt. Xem đủ trên màn ở màn Đối chiếu dữ liệu, chọn tại một ngày là ngày cắt.</p>}</div>)}
     </>}
   </section>
 }

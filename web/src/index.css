@@ -83,6 +83,7 @@ label:has(> input[type=checkbox]), label:has(> input[type=radio]) { flex-directi
 .msg { padding: 8px 12px; border-radius: 4px; margin-bottom: 10px; border: 1px solid; }
 .msg.error { color: var(--danger); border-color: var(--danger); }
 .msg.ok { color: var(--ok); border-color: var(--ok); }
+.msg.warn { color: var(--warn); border-color: var(--warn); }
 .msg ul { margin: 4px 0 0; padding-left: 18px; }
 .login { max-width: 360px; margin: 12vh auto; }
 .login .panel { display: flex; flex-direction: column; gap: 10px; }

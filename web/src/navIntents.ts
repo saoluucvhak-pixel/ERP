@@ -21,6 +21,8 @@ export interface NavIntent {
   from?: SourceRef
   /** Mở danh sách đúng tập hồ sơ (vd các lệnh chi vừa tạo) hoặc theo trạng thái. */
   list?: { ids?: string[]; status?: string; from?: string; to?: string }
+  /** Công nợ: tài khoản và đối tượng cần chọn sẵn (ngày xem lấy ở `list.to`). Chỉ mang mã; màn đích tải lại theo quyền hiện tại. */
+  debt?: { accountId: string; partnerId?: string }
   /** Sổ chi tiết: tài khoản và khoảng ngày. */
   ledger?: { accountId: string; from: string; to: string }
   /** Báo cáo theo mẫu: mẫu và kỳ cần chạy (màn đích tự chạy lại, không nhận số). */

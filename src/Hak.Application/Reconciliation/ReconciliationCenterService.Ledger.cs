@@ -144,6 +144,7 @@ public sealed partial class ReconciliationCenterService
             // Gợi ý là danh sách cần xem, không phải chênh lệch đã xác định: mức Cảnh báo, không đếm vào số đối tượng lệch và tiền lệch (quyết định 9).
             sheet.Lines.Add(new(ReconcileStatus.Warning, "Bút toán không qua phân hệ", $"{x.Number}, TK {x.AccountCode}", x.PostingDate, x.Signed, null, null, null,
                 $"Cần xem: ghi thẳng vào TK {x.AccountCode} mà {module} không có dòng tương ứng, có thể là nguyên nhân gây lệch.", ReconcileTarget.Voucher(x.VoucherId)));
+        if (rows.Count > limit) sheet.Truncated = true;
         if (rows.Count > limit)
             sheet.Notes.Add(s.Full
                 ? $"Còn hơn {((decimal)limit).Vn()} bút toán ghi thẳng vào tài khoản lệch mà {module} không có: mới liệt kê {((decimal)limit).Vn()} bút toán mới nhất đến {s.To.Vn()}, chọn ngày kết thúc sớm hơn để xem tiếp các bút toán cũ hơn."
@@ -161,6 +162,7 @@ public sealed partial class ReconciliationCenterService
         var rows = await DirectPostings.Query(db, s.Company, accounts, s.From, s.To, linked).OrderByDescending(x => x.PostingDate).ThenBy(x => x.LineId).Take(limit + 1).ToListAsync();
         foreach (var x in rows.Take(limit))
             sheet.Lines.Add(new(ReconcileStatus.Warning, check, $"{x.Number}, TK {x.AccountCode}", x.PostingDate, x.Signed, null, null, null, note, ReconcileTarget.Voucher(x.VoucherId)));
+        if (rows.Count > limit) sheet.Truncated = true;
         if (rows.Count > limit)
             sheet.Notes.Add($"Còn hơn {((decimal)limit).Vn()} dòng \"{check}\" trong kỳ: {(s.Full ? "chọn khoảng ngày ngắn hơn để xem tiếp" : "mở xem đủ mục này để thấy hết")}.");
     }
@@ -244,7 +246,7 @@ public sealed partial class ReconciliationCenterService
             foreach (var x in own.Where(x => receivable ? x.Balance < 0 : x.Balance > 0))
                 sheet.Add(ReconcileStatus.Warning, "Số dư ngược chiều", $"TK {a.Code}, {Who(x.PartnerId)}", s.To, x.Balance, null,
                     receivable ? "Tài khoản phải thu đang dư Có: đúng nếu khách trả trước, sai nếu thu tiền ghi nhầm người hoặc hóa đơn chưa ghi sổ." : "Tài khoản phải trả đang dư Nợ: đúng nếu ứng trước cho người bán, sai nếu chi tiền ghi nhầm người hoặc hóa đơn mua chưa ghi sổ.",
-                    new("arap", receivable ? "Sales" : "Purchase"));
+                    new("arap", receivable ? "Sales" : "Purchase", AccountId: a.Id, PartnerId: x.PartnerId));
         }
         sheet.Notes.Add($"Số dư sổ cái đến {s.To.Vn()}: phải thu {sums.Where(x => accounts.Any(a => a.Id == x.AccountId && a.OpenItemNature == OpenItemNature.Receivable)).Sum(x => x.Balance).Vn()}, phải trả {(-sums.Where(x => accounts.Any(a => a.Id == x.AccountId && a.OpenItemNature == OpenItemNature.Payable)).Sum(x => x.Balance)).Vn()}.");
     }
