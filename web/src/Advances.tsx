@@ -2,7 +2,9 @@ import { FormButtons } from './FormPrint'
 import { loadFormPrint } from './printdata'
 import { advanceRequestForm, advanceSettleForm, cashCountForm } from './voucherform'
 import { useCallback, useEffect, useState } from 'react'
-import { get, post, put, type OpenItem } from './api'
+import { get, post, put, session, type OpenItem } from './api'
+import { readyItems, useOpenItems, type OpenQuery } from './openitems'
+import { OpenItemState } from './OpenItemState'
 import { askText } from './ask'
 import { AccountSelect, ErrorBox, ExportButton, Modal, ModalClose, PartnerSelect, FlowStrip, DoneMsg } from './common'
 import { useAction, useCatalog } from './hooks'
@@ -60,6 +62,12 @@ const blankLine = (): SettleLine => ({ kind: 'Expense', accountId: '', amount: '
 /** Số ảnh, PDF đính kèm của các khoản tạm ứng và các đợt quyết toán, theo mã. */
 const fileCounts = async () => Object.assign({}, ...await Promise.all(['advance', 'advance_settlement'].map(t => get<Record<string, number>>(`/attachments/${t}/counts`)))) as Record<string, number>
 const blankCount = () => ({ cash: '', date: today(), currency: '', other: '', qty: {}, note: '', people: '' })
+/** Khoản còn mở để chọn khi quyết toán: trả hộ nhà cung cấp và trừ lương đều lấy khoản Có còn mở tại ngày quyết toán. */
+const fetchOpenCredits = async (q: OpenQuery) =>
+  (await get<OpenItem[]>(`/settlement/open-items?${new URLSearchParams({ accountId: q.accountId, partnerId: q.partnerId, asOf: q.asOf })}`)).filter(i => i.side === 'Credit' && i.open !== '0')
+const supplierQuery = (l: SettleLine, date: string): OpenQuery | null => (l.kind === 'SupplierPayment' ? { scope: 'advance-supplier', company: session.companyId ?? '', accountId: l.accountId, partnerId: l.partnerId, asOf: date } : null)
+/** Đổi ngày quyết toán: khoản phải trả, khoản lương đã chọn theo ngày cũ bỏ chọn, chọn lại từ danh sách của ngày mới. */
+const clearPicks = (s: Settle): Settle => ({ ...s, payrollLineId: '', lines: s.lines.map(l => (l.kind === 'SupplierPayment' ? { ...l, settleLineId: '' } : l)) })
 const lineTotal = (l: SettleLine) => addMoney([parseMoney(l.amount) ?? '0', l.kind === 'Expense' && l.invoice ? parseMoney(l.vatAmount) ?? '0' : '0'])
 
 /** Khoản tạm ứng khác của cùng nhân viên còn giữ tiền: cảnh báo trong hộp đề nghị và hộp duyệt. */
@@ -92,7 +100,7 @@ export function AdvancesView() {
   const [decide, setDecide] = useState<{ row: Row; holdings: Holding[]; note: string } | null>(null)
   const [pay, setPay] = useState<{ row: Row; cash: string; date: string; viaOrder: boolean; extra: boolean } | null>(null)
   const [settle, setSettle] = useState<Settle | null>(null)
-  const [open, setOpen] = useState<Record<string, OpenItem[]>>({})
+  const openItems = useOpenItems<OpenItem>(fetchOpenCredits)
   const [view, setView] = useState<View | null>(null)
   const [info, setInfo] = useState<Info>(null)
   const [roles, setRoles] = useState<Record<string, string>>({})   // vai trò tài khoản → tài khoản: gợi ý TK thuế đầu vào, tìm khoản lương phải trả
@@ -164,17 +172,19 @@ export function AdvancesView() {
       : { text: `Đã lập chứng từ chi ${v.number} (nháp): gửi duyệt và ghi sổ ở màn Chứng từ; ghi sổ xong khoản tạm ứng chuyển sang Đã chi.`, links: [voucherLink(v.id, v.number)] })
   })
 
-  const loadOpen = (accountId: string, partnerId: string, date: string) => {
-    const key = `${accountId}|${partnerId}`
-    if (!accountId || !partnerId || open[key]) return
-    get<OpenItem[]>(`/settlement/open-items?accountId=${accountId}&partnerId=${partnerId}&asOf=${date}`).then(x => setOpen(o => ({ ...o, [key]: x.filter(i => i.side === 'Credit' && i.open !== '0') }))).catch(() => setOpen(o => ({ ...o, [key]: [] })))
-  }
   const available = settle?.row.outstanding ?? '0'
   const spent = settle ? addMoney(settle.lines.map(lineTotal)) : '0'
   const diff = settle ? addMoney([available, neg(spent)]) : '0'
   const choices: Handling[] = diff === '0' ? ['NONE'] : diff.startsWith('-') ? ['EXTRA_NOW', 'EXTRA_LATER'] : ['REFUND_NOW', 'KEEP', 'PAYROLL']
-  const payrollKey = settle ? `${roles.PAYROLL_PAYABLE ?? ''}|${settle.row.employeeId}` : '', wages = open[payrollKey] ?? []
   const handling = settle && choices.includes(settle.handling as Handling) ? settle.handling as Handling : choices[0]
+  // ERP 25: khoản còn mở tải theo công ty, tài khoản, đối tượng, NGÀY quyết toán và loại nghiệp vụ; đổi bất kỳ điều kiện nào là tải lại, lựa chọn cũ không còn được coi là hợp lệ.
+  const payrollQuery: OpenQuery | null = settle && handling === 'PAYROLL' ? { scope: 'advance-payroll', company: session.companyId ?? '', accountId: roles.PAYROLL_PAYABLE ?? '', partnerId: settle.row.employeeId, asOf: settle.date } : null
+  const wagesLoad = openItems.get(payrollQuery), wages = readyItems(wagesLoad)
+  const settleId = settle ? `${settle.row.id}|${settle.row.rowVersion}` : ''
+  useEffect(() => { openItems.reset() }, [openItems, settleId])    // mở hộp quyết toán khác hoặc đóng hộp: bỏ số còn mở đã tải, lần sau lấy số mới
+  const wanted = settle ? [...settle.lines.map(l => supplierQuery(l, settle.date)), payrollQuery].filter((x): x is OpenQuery => !!x) : []
+  const wantedKey = JSON.stringify(wanted)
+  useEffect(() => { for (const x of JSON.parse(wantedKey) as OpenQuery[]) openItems.ensure(x) }, [openItems, wantedKey])
   const doSettle = () => run(async () => {
     if (!settle) return
     // Dòng có hóa đơn: thuế suất, tiền thuế gõ sai thì báo lỗi theo dòng, không lặng lẽ lưu trống hay 0 (thuế đầu vào sẽ không lên sổ).
@@ -188,6 +198,10 @@ export function AdvancesView() {
     if (lines.length === 0 && handling !== 'REFUND_NOW') { setError(new Error('Đợt không có dòng chi chỉ dùng để nộp lại tiền tạm ứng.')); return }
     if ((handling === 'REFUND_NOW' || handling === 'EXTRA_NOW') && !settle.cash) { setError(new Error('Chọn tài khoản tiền nhận lại hoặc chi bổ sung.')); return }
     if (handling === 'PAYROLL' && !settle.payrollLineId) { setError(new Error('Trừ lương: chọn khoản lương phải trả của nhân viên để trừ.')); return }
+    // Chỉ gửi khoản đã chọn khi đúng danh sách của ngày quyết toán đang hiện đã tải xong và còn chứa khoản đó (máy chủ kiểm lại lần nữa lúc lưu).
+    const unverified = settle.lines.findIndex(l => l.kind === 'SupplierPayment' && l.settleLineId && !openItems.verified(supplierQuery(l, settle.date), it => it.journalLineId === l.settleLineId))
+    if (unverified >= 0) { setError(new Error(`Dòng ${unverified + 1}: khoản phải trả đã chọn chưa được xác nhận còn mở tại ngày ${formatDate(settle.date)} (danh sách đang tải, tải lỗi hoặc điều kiện đã đổi). Chờ tải xong hoặc bấm Thử lại, rồi chọn lại khoản phải trả.`)); return }
+    if (handling === 'PAYROLL' && !openItems.verified(payrollQuery, it => it.journalLineId === settle.payrollLineId)) { setError(new Error(`Trừ lương: khoản lương đã chọn chưa được xác nhận còn mở tại ngày ${formatDate(settle.date)}. Chờ danh sách tải xong hoặc bấm Thử lại, rồi chọn lại khoản lương.`)); return }
     const cashNow = handling === 'REFUND_NOW' || handling === 'EXTRA_NOW'
     const m = await post<{ round: number; voucher: { id: string; number: string } | null; cashVoucher: { id: string; number: string } | null; paymentOrder: { number: string } | null }>(`/advances/${settle.row.id}/settle?${vr(settle.row)}`, {
       date: settle.date, lines, cashAccountId: cashNow ? settle.cash : null, refund: handling === 'REFUND_NOW' ? diff : '0', final: true, handling, viaPaymentOrder: handling === 'EXTRA_NOW' && settle.viaOrder && isBank(settle.cash), note: settle.note || null,
@@ -297,10 +311,10 @@ export function AdvancesView() {
           <thead><tr><th>Loại</th><th>Tài khoản</th><th className="num">Số tiền</th><th>Nội dung</th><th>Số chứng từ</th><th>Ngày</th><th /></tr></thead>
           <tbody>{settle.lines.map((l, i) => {
             const set = (p: Partial<SettleLine>) => setSettle({ ...settle, lines: settle.lines.map((x, j) => (j === i ? { ...x, ...p } : x)) })
-            const dues = open[`${l.accountId}|${l.partnerId}`] ?? []
+            const duesQuery = supplierQuery(l, settle.date), duesLoad = openItems.get(duesQuery), dues = readyItems(duesLoad)
             return [<tr key={i}>
               <td><select aria-label="Loại dòng" value={l.kind} onChange={e => set({ ...blankLine(), kind: e.target.value as SettleLine['kind'] })}><option value="Expense">Chi phí</option><option value="SupplierPayment">Trả nhà cung cấp</option></select></td>
-              <td><AccountSelect accounts={accounts} ariaLabel={l.kind === 'Expense' ? 'TK chi phí' : 'TK phải trả'} value={l.accountId} onChange={id => { set({ accountId: id, settleLineId: '' }); loadOpen(id, l.partnerId, settle.date) }}
+              <td><AccountSelect accounts={accounts} ariaLabel={l.kind === 'Expense' ? 'TK chi phí' : 'TK phải trả'} value={l.accountId} onChange={id => set({ accountId: id, settleLineId: '' })}
                 filter={l.kind === 'Expense' ? a => !a.requiresPartner && a.openItemNature === 'None' && a.cashKind === 'None' : a => a.requiresPartner && a.openItemNature === 'Payable'} /></td>
               <td><MoneyInput aria-label={l.invoice ? 'Tiền trước thuế' : 'Số tiền'} size={12} value={l.amount} onChange={e => set({ amount: e.target.value })} /></td>
               <td><input aria-label="Nội dung" value={l.description} onChange={e => set({ description: e.target.value })} /></td>
@@ -319,24 +333,27 @@ export function AdvancesView() {
                 <label>TK thuế<AccountSelect accounts={accounts} ariaLabel="TK thuế" value={l.vatAccountId || (roles.VAT_INPUT ?? '')} onChange={id => set({ vatAccountId: id })} filter={a => a.openItemNature === 'None' && a.cashKind === 'None'} /></label>
                 {l.vatRate && parseMoney(l.amount) && !l.vatAmount && <button type="button" onClick={() => { const a = parseMoney(l.amount), r = parseMoney(l.vatRate), v = a && r ? shareOf(a, r, '100') : null; if (v) set({ vatAmount: v }) }}>Tính thuế</button>}
               </div>}</> : <div className="form-row">
-                <label>Nhà cung cấp<PartnerSelect partners={suppliers} value={l.partnerId} onChange={id => { set({ partnerId: id, settleLineId: '' }); loadOpen(l.accountId, id, settle.date) }} /></label>
-                <label>Tất toán khoản phải trả<select aria-label="Khoản phải trả" value={l.settleLineId} onChange={e => { const it = dues.find(x => x.journalLineId === e.target.value); set({ settleLineId: e.target.value, ...(it && !l.amount ? { amount: it.open } : {}) }) }}>
-                  <option value="">(không chọn)</option>{dues.map(it => <option key={it.journalLineId} value={it.journalLineId}>{it.voucherNumber} · {formatDate(it.postingDate)} · còn {formatMoney(it.open)}</option>)}</select></label></div>}
+                <label>Nhà cung cấp<PartnerSelect partners={suppliers} value={l.partnerId} onChange={id => set({ partnerId: id, settleLineId: '' })} /></label>
+                <label>Tất toán khoản phải trả<select aria-label="Khoản phải trả" value={l.settleLineId} disabled={duesLoad?.status !== 'ready'} onChange={e => { const it = dues.find(x => x.journalLineId === e.target.value); set({ settleLineId: e.target.value, ...(it && !l.amount ? { amount: it.open } : {}) }) }}>
+                  <option value="">(không chọn)</option>{dues.map(it => <option key={it.journalLineId} value={it.journalLineId}>{it.voucherNumber} · {formatDate(it.postingDate)} · còn {formatMoney(it.open)}</option>)}</select></label>
+                <OpenItemState load={duesLoad} what="khoản phải trả" day={formatDate(settle.date)} onRetry={() => openItems.retry(duesQuery)} /></div>}
             </td></tr>]
           })}</tbody>
         </table></div>
         <button onClick={() => setSettle({ ...settle, lines: [...settle.lines, blankLine()] })}>+ Thêm dòng</button>
         <p>Đợt này chi <b>{formatMoney(spent)}</b> · {diff === '0' ? 'Khớp số đang giữ.' : diff.startsWith('-') ? <>Chi vượt <b>{formatMoney(neg(diff))}</b>.</> : <>Còn <b>{formatMoney(diff)}</b> chưa chi.</>}</p>
-        {diff !== '0' && <fieldset><legend>Phần chênh lệch</legend>{choices.map(h => <label key={h} style={{ marginRight: 12 }}><input type="radio" name="handling" checked={handling === h} onChange={() => { setSettle({ ...settle, handling: h }); if (h === 'PAYROLL') loadOpen(roles.PAYROLL_PAYABLE ?? '', settle.row.employeeId, settle.date) }} /> {HANDLING_VI[h]}</label>)}</fieldset>}
+        {diff !== '0' && <fieldset><legend>Phần chênh lệch</legend>{choices.map(h => <label key={h} style={{ marginRight: 12 }}><input type="radio" name="handling" checked={handling === h} onChange={() => setSettle({ ...settle, handling: h })} /> {HANDLING_VI[h]}</label>)}</fieldset>}
         {(handling === 'REFUND_NOW' || handling === 'EXTRA_NOW') && <div className="form-row"><label>Tài khoản tiền ({handling === 'REFUND_NOW' ? 'nhận lại' : 'chi bổ sung'})<AccountSelect accounts={cashAccounts} value={settle.cash} onChange={id => setSettle({ ...settle, cash: id })} /></label>
           {handling === 'EXTRA_NOW' && isBank(settle.cash) && <label><input type="checkbox" checked={settle.viaOrder} onChange={e => setSettle({ ...settle, viaOrder: e.target.checked })} /> Chuyển khoản bằng ủy nhiệm chi</label>}</div>}
         {handling === 'KEEP' && <p className="muted">Số còn lại vẫn trên TK tạm ứng của nhân viên, chuyển sang mục I.1 của đợt quyết toán sau.</p>}
-        {handling === 'PAYROLL' && <><label>Trừ vào khoản lương phải trả<select aria-label="Khoản lương phải trả" value={settle.payrollLineId} onChange={e => setSettle({ ...settle, payrollLineId: e.target.value })}>
+        {handling === 'PAYROLL' && <><label>Trừ vào khoản lương phải trả<select aria-label="Khoản lương phải trả" value={settle.payrollLineId} disabled={wagesLoad?.status !== 'ready'} onChange={e => setSettle({ ...settle, payrollLineId: e.target.value })}>
           <option value="">(chọn khoản lương)</option>{wages.map(it => <option key={it.journalLineId} value={it.journalLineId}>{it.voucherNumber} · {formatDate(it.postingDate)} · còn {formatMoney(it.open)}</option>)}</select></label>
-          {wages.length === 0 && <p className="msg error" role="status">Nhân viên chưa có khoản lương phải trả còn mở. Ghi sổ bảng lương trước, hoặc chọn nộp lại tiền, giữ lại trên TK tạm ứng.</p>}
+          {!roles.PAYROLL_PAYABLE && <p className="msg error" role="status">Chưa gán vai trò tài khoản phải trả người lao động (PAYROLL_PAYABLE) ở Thiết lập, tab Vai trò tài khoản.</p>}
+          <p><OpenItemState load={wagesLoad} what="khoản lương phải trả" day={formatDate(settle.date)} onRetry={() => openItems.retry(payrollQuery)}
+            empty={`Nhân viên chưa có khoản lương phải trả còn mở tại ngày ${formatDate(settle.date)}. Ghi sổ bảng lương trước, hoặc chọn nộp lại tiền, giữ lại trên TK tạm ứng.`} /></p>
           <p className="muted">Ghi Nợ TK phải trả người lao động / Có TK tạm ứng, trừ thẳng vào khoản lương đã chọn: số chờ trả của khoản đó giảm ngay khi ghi sổ.</p></>}
         {(handling === 'EXTRA_NOW' || handling === 'EXTRA_LATER') && <p className="muted">Phần chi vượt ghi Có TK phải trả nhân viên phần chi vượt (khai ở Thiết lập, tab Vai trò tài khoản), TK tạm ứng về 0.{handling === 'EXTRA_LATER' ? ' Sau đó bấm Chi bổ sung để lập phiếu chi hoặc ủy nhiệm chi.' : ''}</p>}
-        <div className="form-row"><label>Ngày quyết toán<input type="date" value={settle.date} onChange={e => setSettle({ ...settle, date: e.target.value })} /></label>
+        <div className="form-row"><label>Ngày quyết toán<input type="date" value={settle.date} onChange={e => setSettle(clearPicks({ ...settle, date: e.target.value }))} /></label>
           <label>Ghi chú<input value={settle.note} onChange={e => setSettle({ ...settle, note: e.target.value })} /></label></div>
       </Modal>}
 
