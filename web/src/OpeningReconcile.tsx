@@ -40,16 +40,19 @@ export function OpeningReconcile() {
   const stale = !!data && !!cutoff && cutoff !== (data.cutoff ?? '')
   // Xuất đủ dòng: mục dùng lại của trung tâm bị rút gọn thì tải đủ tại đúng ngày cắt; còn thiếu thì ghi rõ và bỏ chỗ ký (ERP 26).
   const complete = async () => {
-    if (!data?.cutoff) return { rows: detailRows(data?.items ?? [], 'all') }
+    if (!data?.cutoff) throw new Error('Chưa xác định ngày cắt.')
     const all = await openingFull(data.items, data.cutoff, (code, day) => get<ReconcileItem>(`/reconciliation/item?code=${code}&asOf=${day}`))
+    const latest = await get<OpeningReport>(`/reconciliation/opening?cutoff=${data.cutoff}`)
+    if (JSON.stringify(data) !== JSON.stringify(latest)) throw new Error('Dữ liệu hoặc đợt chuyển số đã thay đổi. Hãy đối chiếu lại.')
     const missing = gaps(all)
+    if (data.state === 'InsufficientData') missing.push('Chưa đủ căn cứ xác nhận số đầu kỳ.')
     return { rows: detailRows(all, 'all'), warnings: missing, unsigned: missing.length > 0 }
   }
   return <section className="panel" data-section="opening-reconcile" aria-label="Đối chiếu số dư ban đầu">
     <div className="toolbar"><h3>Đối chiếu số dư ban đầu</h3>
       <label>Ngày cắt dữ liệu <input type="date" value={cutoff || data?.cutoff || ''} onChange={e => setCutoff(e.target.value)} /></label>
       <button disabled={busy} onClick={() => load(cutoff)}>Đối chiếu</button>
-      {data && !stale && <ExportButton disabled={busy} fileName="doi-chieu-so-du-ban-dau" sheet="Đối chiếu" title={`Đối chiếu số dư ban đầu ngày ${formatDate(data.cutoff)}`} columns={DETAIL_COLUMNS} rows={detailRows(data.items, 'all')} load={complete} />}
+      {data && !stale && <ExportButton disabled={busy} fileName="doi-chieu-so-du-ban-dau" sheet="Đối chiếu" title={`Đối chiếu số dư ban đầu ngày ${formatDate(data.cutoff)}`} subtitle={`${data.currency} · ${STATE_VI[data.state] ?? data.state} · ${data.batch ? data.batch.code + ' v' + data.batch.version : 'Chưa có đợt chuyển số'}`} columns={DETAIL_COLUMNS} rows={detailRows(data.items, 'all')} load={complete} />}
     </div>
     <ErrorBox error={error} />
     {stale && <div className="msg error" role="status">{data.cutoff ? `Kết quả bên dưới là của ngày cắt ${formatDate(data.cutoff)}, khác ngày ${formatDate(cutoff)} vừa chọn.` : `Chưa có kết quả cho ngày ${formatDate(cutoff)} vừa chọn.`} Bấm Đối chiếu để xem ngày mới; trong lúc này không xuất Excel.</div>}

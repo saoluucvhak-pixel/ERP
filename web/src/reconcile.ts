@@ -103,9 +103,14 @@ const OPENING_FROM_CENTER = new Set(['SUBLEDGER', 'INVENTORY', 'ASSETS', 'ADVANC
  */
 export async function openingFull(items: ReconcileItem[], cutoff: string, fetchItem: (code: string, day: string) => Promise<ReconcileItem>): Promise<ReconcileItem[]> {
   const out: ReconcileItem[] = []
+  const changed = 'Dữ liệu đối chiếu đã thay đổi. Vui lòng chạy lại.'
+  const versions = new Set(items.map(i => i.dataVersion).filter(Boolean))
+  if (versions.size > 1) throw new Error(changed)
   for (const i of items) {
     const base = i.code.startsWith('OPENING_') ? i.code.slice('OPENING_'.length) : ''
-    if (i.lines.length < i.count && OPENING_FROM_CENTER.has(base)) { const f = await fetchItem(base, cutoff); out.push({ ...f, code: i.code, title: i.title }) } else out.push(i)
+    if (i.lines.length < i.count && OPENING_FROM_CENTER.has(base)) { const f = await fetchItem(base, cutoff)
+      if (f.count !== i.count || (i.dataVersion ?? null) !== (f.dataVersion ?? null)) throw new Error(changed)
+      out.push({ ...f, code: i.code, title: i.title }) } else out.push(i)
   }
   return out
 }

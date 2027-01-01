@@ -1,3 +1,4 @@
+import { ExportButton } from './common'
 import { useCallback, useEffect, useState } from 'react'
 import { get, post, put } from './api'
 import { askConfirm, askReversal, askText } from './ask'
@@ -60,6 +61,9 @@ export function LandedCosts() {
     <div className="toolbar"><h3>Phân bổ chi phí mua</h3>{canEdit && <button className="primary" onClick={() => setEditing('new')}>Lập bảng phân bổ</button>}<button onClick={load} disabled={busy}>Tải lại</button></div>
     <p className="muted">Lấy cước vận chuyển, bốc xếp, chi phí mua khác đã ghi sổ rồi chia vào giá các lô hàng đã nhập. Phần hàng còn trong kho tăng giá tồn, phần đã xuất vào tài khoản đã nhận hàng.</p>
     <ErrorBox error={error} />{info && <DoneMsg done={info} />}
+    <ExportButton showCurrency fileName="Bang_chi_phi_mua" sheet="Chi phí mua" title="Bảng theo dõi chi phí mua hàng" subtitle="Theo bộ lọc · Số liệu đã lưu"
+      columns={[{ header: 'Số' }, { header: 'Ngày' }, { header: 'Diễn giải' }, { header: 'Trạng thái' }, { header: 'Tổng tiền', numeric: true }, { header: 'Vào tồn', numeric: true }]}
+      rows={lf.shown.map(d => [d.number, d.postingDate, d.description, ({ Draft: 'Nháp', Posted: 'Đã ghi', Reversed: 'Đã đảo', Cancelled: 'Đã hủy' })[d.status], d.total, d.status === 'Draft' ? null : d.inventoryPart])} />
     <SmartFilter label="Bảng phân bổ chi phí mua" dateLabel="ngày ghi sổ" allDates {...lf.bar} placeholder="Tìm số, diễn giải; ví dụ >50tr" selects={[{ key: 'status', label: 'Trạng thái', options: Object.entries(STATUS_VI).map(([value, label]) => ({ value, label })) }]} />
     <div className="scroll"><table className="grid"><thead><tr><th>Số</th><th>Ngày</th><th>Diễn giải</th><th>Cách chia</th><th className="num">Chi phí</th><th className="num">Vào tồn kho</th><th>Trạng thái</th><th /></tr></thead>
       <tbody>{lf.shown.map(d => <tr key={d.id}><td>{d.number}</td><td>{formatDate(d.postingDate)}</td><td>{d.description}</td><td>{BASIS_VI[d.basis]}</td><td className="num">{formatMoney(d.total)}</td>
@@ -72,6 +76,13 @@ export function LandedCosts() {
     {viewing && <Modal title={`Bảng chia chi phí ${viewing.doc.number}`} busy={busy} onClose={() => setViewing(null)}
       footer={<><button onClick={() => setViewing(null)}>Đóng</button>{canPost && <button className="primary" disabled={busy} onClick={confirm}>Ghi sổ</button>}</>}>
       <ErrorBox error={error} />
+      <ExportButton showCurrency fileName={'Cuoc_' + viewing.doc.number} sheet="Phân bổ chi phí mua" title="Bảng phân bổ chi phí mua hàng"
+        subtitle={viewing.doc.number + ' · ' + viewing.doc.postingDate + ' · ' + (viewing.doc.basis === 'Value' ? 'Theo giá trị' : 'Theo số lượng') + ' · Xem trước'}
+        columns={[{ header: 'Phiếu nhập' }, { header: 'Kho' }, { header: 'Mã hàng' }, { header: 'ĐVT' }, { header: 'Số lượng', numeric: true }, { header: 'Trị giá', numeric: true }, { header: 'Phân bổ', numeric: true }, { header: 'Vào tồn', numeric: true }]}
+        rows={viewing.preview.targets.map(t => [t.number, t.warehouseCode, t.itemCode, t.unit, t.quantity, t.value, t.amount, t.inventoryPart])}
+        totals={[['Cộng', '', '', '', null, null, viewing.preview.total, viewing.preview.inventoryTotal]]}
+        sections={[{ name: 'Hàng đã xuất', columns: [{ header: 'Phiếu nhập' }, { header: 'Mã hàng' }, { header: 'Tài khoản' }, { header: 'Diễn giải' }, { header: 'Số tiền', numeric: true }],
+          rows: viewing.preview.targets.flatMap(t => t.issued.map(i => [t.number, t.itemCode, i.accountCode, i.note, i.amount])), totals: [['Cộng', '', '', '', viewing.preview.issuedTotal]] }]} />
       <p>Tổng {formatMoney(viewing.preview.total)}: vào tồn kho <b>{formatMoney(viewing.preview.inventoryTotal)}</b>, theo hàng đã xuất <b>{formatMoney(viewing.preview.issuedTotal)}</b>. <Who /> ghi sổ.</p>
       <div className="scroll"><table className="grid"><thead><tr><th>Phiếu nhập</th><th>Kho</th><th>Mặt hàng</th><th className="num">Số lượng</th><th className="num">Giá trị hàng</th><th className="num">Chi phí nhận</th><th className="num">Còn tồn</th><th className="num">Vào tồn kho</th><th>Phần đã xuất</th></tr></thead>
         <tbody>{viewing.preview.targets.map(t => <tr key={t.lineNo}><td>{t.number}</td><td>{t.warehouseCode}</td><td>{t.itemCode} – {t.itemName}</td><td className="num">{formatMoney(t.quantity)} {t.unit}</td><td className="num">{formatMoney(t.value)}</td>
@@ -95,7 +106,7 @@ function Editor({ doc, onDone }: { doc: Doc | null; onDone: (text?: string) => v
   const [dirty] = useDraftGuard([head, amounts, picked])
   const find = () => run(async () => {
     const q = `from=${range.from}&to=${range.to}`
-    const [s, r] = await Promise.all([range.accountId ? get<Source[]>(`/landed-costs/sources?accountId=${range.accountId}&${q}`) : Promise.resolve([]), get<Receipt[]>(`/landed-costs/receipts?${q}`)])
+    const [s, r] = await Promise.all([range.accountId ? get<Source[]>(`/landed-costs/sources?accountId=${range.accountId}&${q}`) : Promise.resolve([]), get<Receipt[]>(`/landed-costs/receipts?${q}&asOf=${head.postingDate}`)])
     setSources(s); setReceipts(r)
     setNames(n => ({ ...n, ...Object.fromEntries(s.map(x => [x.journalLineId, `${x.voucherNumber} · ${x.accountCode}`])), ...Object.fromEntries(r.map(x => [receiptKey(x), `${x.number} · ${x.itemCode}`])) }))
   })
@@ -114,7 +125,7 @@ function Editor({ doc, onDone }: { doc: Doc | null; onDone: (text?: string) => v
     footer={<><span className="muted">Đã chọn {chosen.length} khoản chi phí, tổng {total == null ? 'chưa đọc được' : formatMoney(total)}; {picked.length} dòng phiếu nhập.</span><ModalClose disabled={busy} /><button className="primary" disabled={busy || !chosen.length || !picked.length} onClick={save}>Lưu nháp</button></>}>
     <ErrorBox error={error} />
     <div className="form-row">
-      <label>Ngày hạch toán<input type="date" value={head.postingDate} onChange={e => setHead(h => ({ ...h, postingDate: e.target.value }))} /></label>
+      <label>Ngày hạch toán<input type="date" value={head.postingDate} onChange={e => { setReceipts([]); setHead(h => ({ ...h, postingDate: e.target.value })) }} /></label>
       <label>Cách chia<select value={head.basis} onChange={e => setHead(h => ({ ...h, basis: e.target.value as Doc['basis'] }))}><option value="Value">Theo giá trị hàng</option><option value="Quantity">Theo số lượng (cùng đơn vị tính)</option></select></label>
       <label style={{ flex: 1, minWidth: 220 }}>Diễn giải<input value={head.description} onChange={e => setHead(h => ({ ...h, description: e.target.value }))} /></label>
     </div>

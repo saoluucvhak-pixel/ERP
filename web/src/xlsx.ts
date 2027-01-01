@@ -2,7 +2,7 @@
 // Money stays a decimal string up to the file: numeric cells carry the exact decimal text in <v>, which Excel reads with a
 // dot decimal separator whatever the Windows locale (a CSV would be misread under Vietnamese settings).
 
-import { ISO_DATE, exportText, type Cell, type Column, type Section } from './cells.ts'
+import { dateColumn, ISO_DATE, exportText, type Cell, type Column, type Section } from './cells.ts'
 import { headRows } from './tablehead.ts'
 
 const enc = new TextEncoder()
@@ -90,7 +90,7 @@ function dataCell(st: Styles, ref: string, v: Cell, numeric: boolean, look: Look
   }
   const day = dates && !numeric ? dateSerial(v) : null
   if (day !== null) return `<c r="${ref}" s="${st.of({ ...look, fmt: 'dd/mm/yyyy' })}"><v>${day}</v></c>`
-  return textCell(ref, exportText(v), look.border || look.bold || look.wrap ? st.of(look) : 0)
+  return textCell(ref, dates ? exportText(v) : v, look.border || look.bold || look.wrap ? st.of(look) : 0)
 }
 
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -108,7 +108,7 @@ const colsXml = (w: number[]) => `<cols>${w.map((x, i) => `<col min="${i + 1}" m
 /** Trang dữ liệu: một hàng tiêu đề, mỗi dòng một bản ghi, không ô ghép, có bộ lọc, cố định hàng đầu và cột nhận dạng. */
 function dataSheet(st: Styles, columns: Column[], rows: Cell[][], w: number[], dates = true, filter = true): string {
   const head = st.of({ bold: true, fill: filter })
-  const body = rows.map((row, ri) => `<row r="${ri + 2}">${columns.map((c, ci) => dataCell(st, `${colName(ci)}${ri + 2}`, row[ci], !!c.numeric, {}, dates)).join('')}</row>`).join('')
+  const body = rows.map((row, ri) => `<row r="${ri + 2}">${columns.map((c, ci) => dataCell(st, `${colName(ci)}${ri + 2}`, !dates && dateColumn(c) ? exportText(row[ci] ?? "") : row[ci], !!c.numeric, {}, dates && dateColumn(c))).join('')}</row>`).join('')
   const pane = filter && columns.length > 1 ? '<pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/>' : '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
   return `${HEAD}<worksheet xmlns="${MAIN}"><sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>${colsXml(w)}` +
     `<sheetData><row r="1">${columns.map((c, i) => textCell(`${colName(i)}1`, c.header, head)).join('')}</row>${body}</sheetData>` +
@@ -116,6 +116,7 @@ function dataSheet(st: Styles, columns: Column[], rows: Cell[][], w: number[], d
 }
 
 export interface ReportInfo {
+  dataRows?: Cell[][]
   company: string; taxCode?: string | null; title: string; subtitle?: string
   /** Những điều người đọc phải biết trước khi dùng số: chưa đủ số, chưa khóa, chỉ là phần đã lọc… */
   warnings?: string[]
@@ -169,7 +170,7 @@ function shownSheet(st: Styles, columns: Column[], rows: Cell[][], w: number[], 
   }
   if (head.letters.length) headCells(head.letters)
   const headRow = r
-  const put = (cells: Cell[], bold: boolean) => { r++; row(columns.map((c, i) => dataCell(st, `${colName(i)}${r}`, cells[i], !!c.numeric, { border: true, bold, wrap: !c.numeric }, true))) }
+  const put = (cells: Cell[], bold: boolean) => { r++; row(columns.map((c, i) => dataCell(st, `${colName(i)}${r}`, cells[i], !!c.numeric, { border: true, bold, wrap: !c.numeric }, dateColumn(c)))) }
   for (const x of rows) put(x, false)
   for (const x of info.totals ?? []) put(x, true)
   for (const x of info.after ?? []) line(x, {})
@@ -190,7 +191,7 @@ function shownSheet(st: Styles, columns: Column[], rows: Cell[][], w: number[], 
     `<pane ySplit="${headRow}" topLeftCell="A${headRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${colsXml(w)}<sheetData>${out.join('')}</sheetData>` +
     (merges.length ? `<mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : '') +
     `<pageMargins left="0.4" right="0.4" top="0.55" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="${p.landscape ? 'landscape' : 'portrait'}" fitToWidth="${p.across}" fitToHeight="0"/>` +
-    `<headerFooter><oddFooter>&amp;L${esc(info.title.replace(/&/g, '&&')).slice(0, 120)}&amp;RTrang &amp;P/&amp;N</oddFooter></headerFooter></worksheet>`
+    `<headerFooter><oddFooter>&amp;L${esc(info.title.slice(0, 120).replace(/[\uD800-\uDBFF]$/, '').replace(/&/g, '&&'))}&amp;RTrang &amp;P/&amp;N</oddFooter></headerFooter></worksheet>`
   return { xml, headFrom, headRow, last: r }
 }
 
@@ -237,14 +238,23 @@ const MAX_ROWS = 1_048_576
 /** Tệp xuất báo cáo: một trang trình bày và một (hoặc nhiều) trang dữ liệu để lọc, tính, đối chiếu; cả hai lấy cùng một tập dòng. */
 export function buildReport(sheetName: string, columns: Column[], rows: Cell[][], info: ReportInfo, maxRows = MAX_ROWS): Uint8Array {
   const st = new Styles(), w = widths(columns, [...rows, ...(info.totals ?? [])])
+  if (maxRows < 2 || !Number.isInteger(maxRows)) throw new Error("Giới hạn trang Excel không hợp lệ.")
   const chunk = maxRows - 1, pieces: Cell[][][] = []
-  for (let i = 0; i === 0 || i < rows.length; i += chunk) pieces.push(rows.slice(i, i + chunk))
-  const extra = info.sections ?? []
+  const raw = info.dataRows ?? rows
+  for (let i = 0; i === 0 || i < raw.length; i += chunk) pieces.push(raw.slice(i, i + chunk))
+  const extra = (info.sections ?? []).flatMap(s => {
+    const sheets: Section[] = []
+    for (let i = 0; i === 0 || i < s.rows.length; i += chunk) sheets.push({ ...s, rows: s.rows.slice(i, i + chunk) })
+    return sheets
+  })
   const [shown, ...rest] = sheetNames([sheetName, ...pieces.map(() => 'Dữ liệu'), ...extra.map(s => s.name)]), names = rest.slice(0, pieces.length), extraNames = rest.slice(pieces.length)
-  const rounded = [...rows, ...(info.totals ?? [])].reduce((n, r) => n + columns.filter((c, i) => { const v = r[i]; return c.numeric && v != null && NUM.test(v) && !exact(canonical(v)) }).length, 0)
+  const countText = (cols: Column[], values: Cell[][]) => values.reduce((n, r) => n + cols.filter((c, i) => { const v = r[i]; return c.numeric && v != null && NUM.test(v) && !exact(canonical(v)) }).length, 0)
+  const rounded = countText(columns, rows) + countText(columns, info.totals ?? []) +
+    extra.reduce((sum, s) => sum + countText(s.columns, s.rows), 0)
   // Không đủ chỗ cho phần đầu và dòng cộng trên một trang thì trang trình bày chỉ liệt kê phạm vi, số liệu ở các trang dữ liệu.
   const split = pieces.length > 1 || rows.length + 40 > MAX_ROWS
-  const notes = [`Số dòng: ${rows.length}${info.at ? `. Tạo lúc ${info.at}` : ''}`,
+  const notes = [
+    ...(info.sections ?? []).flatMap(s => (s.totals ?? []).map(row => s.name + ' — ' + row.map((v, i) => v == null || v === '' ? '' : s.columns[i]?.numeric ? s.columns[i].header + ' ' + v : v).filter(Boolean).join(' · '))),`Số dòng: ${rows.length}${info.at ? `. Tạo lúc ${info.at}` : ''}`,
     ...(rounded ? [`${rounded} ô có hơn 15 chữ số có nghĩa được ghi nguyên văn dạng chữ, vì Excel chỉ giữ 15 chữ số; các ô này không vào phép cộng của Excel.`] : []),
     ...(split ? pieces.map((p, i) => `${names[i]}: dòng ${i * chunk + 1} đến ${i * chunk + p.length}`) : []),
     ...(extra.length ? [`Bảng phụ ở các trang: ${extra.map((s, i) => `${extraNames[i]} (${s.rows.length} dòng)`).join(', ')}`] : [])]

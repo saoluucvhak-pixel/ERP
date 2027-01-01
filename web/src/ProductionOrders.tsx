@@ -1,3 +1,4 @@
+import { ExportButton } from './common'
 import { choices } from './active'
 import { cappedNote } from './listpages'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -296,6 +297,11 @@ function OrderDetail({ order: o, centers, items, busy, act, ask, onError, dirtyR
 
       {sheet && <>
         <h4>Giá thành {sheet.quantityIsActual ? '(đã chốt)' : '(tạm tính theo số lượng kế hoạch)'}</h4>
+        <ExportButton showCurrency fileName={'Gia_thanh_' + o.number} sheet="Chi phí lệnh" title="Thẻ giá thành lệnh sản xuất"
+          subtitle={o.number + ' · ' + o.itemCode + (sheet.quantityIsActual ? ' · Đã chốt' : ' · Tạm tính')}
+          columns={[{ header: 'Khoản mục' }, { header: 'Số tiền', numeric: true }]}
+          rows={[['Nguyên vật liệu', sheet.materialCost], ['Nhân công', sheet.laborCost], ['Máy và chi phí chung', sheet.overheadCost], ['Phế liệu thu hồi', sheet.scrapRecovery && sheet.scrapRecovery !== '0' ? '-' + sheet.scrapRecovery : '0']]}
+          totals={[[ 'Tổng cộng', sheet.totalCost ]]} />
         <table className="grid"><thead><tr><th>Khoản mục</th><th className="num">Số tiền</th></tr></thead>
           <tbody>
             <tr><td>Nguyên vật liệu trực tiếp</td><td className="num">{formatMoney(sheet.materialCost)}</td></tr>

@@ -23,7 +23,15 @@ export async function loadEveryPage<T>(page: (skip: number, take: number) => Pro
     if (d.items.length === 0 && all.length < total) throw new Error(CHANGED)
     pages++
   } while (all.length < total)
-  if (pages > 1 && (await page(0, 1)).total !== total) throw new Error(CHANGED)
+  if (all.length !== total) throw new Error(CHANGED)
+  // Đọc lại từng trang để phát hiện thay đổi nội dung dù số dòng và mã vẫn giữ nguyên.
+  if (pages > 1) {
+    for (let offset = 0; offset < total;) {
+      const d = await page(offset, size)
+      if (d.total !== total || !d.items.length || JSON.stringify(d.items) !== JSON.stringify(all.slice(offset, offset + d.items.length))) throw new Error(CHANGED)
+      offset += d.items.length
+    }
+  }
   return all
 }
 

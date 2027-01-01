@@ -50,3 +50,10 @@ test('IN06: nhiều dòng đổi thì chỉ nêu vài số đầu và tổng s�
   const p = chosenNow(was, was.map(d => ({ ...d, rowVersion: 2 }))).problem!
   assert.match(p, /S0\./); assert.doesNotMatch(p, /S11\./); assert.match(p, /12/)
 })
+
+test('ERP31: không ghép hai phiên bản có cùng mã và số dòng', async () => {
+  let call = 0
+  await assert.rejects(loadEveryPage(async skip => ({
+    total: 2, items: [{ id: String(skip), value: ++call === 1 ? 100 : 200 }],
+  }), x => x.id, { size: 1 }), /thay đổi/)
+})

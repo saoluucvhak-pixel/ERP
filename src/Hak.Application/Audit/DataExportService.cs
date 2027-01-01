@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Application.Audit;
 
 /// <summary>Pháp nhân ghi trên tệp xuất, lấy từ máy chủ lúc xin phép chứ không từ màn hình.</summary>
-public sealed record ExportHead(string CompanyCode, string CompanyName, string? TaxCode);
+public sealed record ExportHead(string CompanyCode, string CompanyName, string? TaxCode, string FunctionalCurrency);
 
 /// <summary>
 /// Cho phép và ghi nhật ký một lần xuất Excel (SEC-02). Tệp được dựng ở trình duyệt từ số liệu người dùng đã xem, nên giao diện phải xin phép ở đây TRƯỚC khi tạo tệp:
@@ -28,6 +28,6 @@ public sealed class DataExportService(HakDbContext db, AuditService audit)
             await audit.AppendAsync(ctx.CompanyId, ctx, "data.export", "export", Cut(fileName), new { sheet = Cut(sheet), rows });
             await db.SaveChangesAsync();
         });
-        return await db.Companies.AsNoTracking().Where(c => c.Id == ctx.CompanyId).Select(c => new ExportHead(c.Code, c.Name, c.TaxCode)).FirstAsync();
+        return await db.Companies.AsNoTracking().Where(c => c.Id == ctx.CompanyId).Select(c => new ExportHead(c.Code, c.Name, c.TaxCode, c.FunctionalCurrency)).FirstAsync();
     }
 }

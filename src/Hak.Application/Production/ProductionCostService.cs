@@ -358,13 +358,27 @@ public sealed class ProductionCostService(HakDbContext db, AccountingEngine engi
         if (untransferred.Count > 0) warnings.Add(UntransferredText(untransferred));
         if (await ProductionOrderService.OpenWipWarningAsync(db, companyId, obj.Id, period.EndDate, closingWip) is { } openWip) warnings.Add(openWip);
         if (await StepOrderProblemAsync(companyId, obj, period) is { } order) warnings.Add(order);
+        var routes = new List<object>();
         if (receipts.Count > 0 && lines.Any(l => l.Adjustment != 0))
         {
             var after = 0m;
-            foreach (var r in receipts) after += await stock.IssuedAfterAsync(companyId, r.Id, period.EndDate);
+            var cogs = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == companyId && m.RoleCode == "COGS")
+                .Select(m => (Guid?)m.AccountId).FirstOrDefaultAsync() ?? Guid.Empty;
+            foreach (var line in lines.Where(l => l.Adjustment != 0).OrderBy(l => l.DocumentId).ThenBy(l => l.LineNo))
+            {
+                var (_, totals) = await StepIssuedAsync(db, stock, companyId, obj.Id, line.DocumentId, line.LineNo, line.Adjustment, period.EndDate, cogs, dp);
+                routes.Add(new { line.DocumentId, line.LineNo, Totals = totals.OrderBy(t => t.Key).ToArray() });
+            }
+            foreach (var r in receipts.OrderBy(r => r.Id))
+            {
+                var issues = await stock.IssuedFromAsync(companyId, r.Id, period.EndDate);
+                after += issues.Where(x => x.Movement.MovementDate > period.EndDate).Sum(x => x.Quantity);
+                foreach (var (m, qty) in issues.OrderBy(x => x.Movement.Id))
+                    routes.Add(new { Receipt = r.Id, m.Id, m.DocumentId, m.MovementDate, m.CounterAccountId, qty });
+            }
             if (after > 0) warnings.Add($"{after.Vn()} thành phẩm xuất sau ngày {period.EndDate.Vn()}: phần chênh lệch của số này vào giá vốn kỳ {period.StartDate:MM/yyyy}, không phải kỳ xuất.");
         }
-        var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { obj.Id, Period = period.Id, closingWip, Sources = sources, Receipts = lines, Overhead = overhead })))[..32];
+        var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { obj.Id, Period = period.Id, closingWip, Sources = sources, Receipts = lines, Overhead = overhead, routes, warnings })))[..32];
         return new ProductionCostPreview(obj.Id, period.StartDate, period.EndDate, balance, provisional, closingWip, quantity, actual,
             quantity == 0 ? 0 : MoneyMath.Round(actual / quantity, dp + 2), actual - provisional, lines, sources, warnings, fingerprint,
             overhead, await SuggestedFixedOverheadAsync(companyId, obj, period));
