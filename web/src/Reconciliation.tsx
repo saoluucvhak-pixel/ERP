@@ -6,7 +6,7 @@ import { formatDate, formatMoney, monthStart, optionalDays, today } from './mone
 import { navStore } from './nav'
 import { useFresh, useResetOnChange } from './fresh'
 import { useRemembered } from './remember'
-import { DETAIL_COLUMNS, FILTERS, GROUP_VI, ONE_DAY, STATUS_COLOR, STATUS_VI, SUMMARY_COLUMNS, detailRows, goTo, isCut, scopeQuery, summaryRows, visible, visibleLines, withFull, type Filter, type ReconcileItem, type ReconcileReport } from './reconcile'
+import { DETAIL_COLUMNS, FILTERS, GROUP_VI, ONE_DAY, STATUS_COLOR, STATUS_VI, SUMMARY_COLUMNS, detailRows, differs, gaps, goTo, isCut, scopeQuery, summaryRows, visible, visibleLines, withFull, type Filter, type Loaded, type ReconcileItem, type ReconcileReport } from './reconcile'
 
 interface Period { id: string; periodNo: number; startDate: string; endDate: string }
 const DEFAULT_DAYS = '30'
@@ -22,8 +22,9 @@ export function ReconciliationView() {
   const scope = scopeQuery(v)
   const key = `${scope}|${v.days}`
   const { value: data, ready, load: fetchData } = useFresh<ReconcileReport>(key)
-  const [full, setFull] = useState<Record<string, ReconcileItem>>({})
-  useResetOnChange(key, () => setFull({}))
+  const [full, setFull] = useState<Record<string, Loaded>>({})
+  const [stale, setStale] = useState('')
+  useResetOnChange(key, () => { setFull({}); setStale('') })
   const { busy, error, run } = useAction()
 
   useEffect(() => { void run(async () => {
@@ -36,24 +37,35 @@ export function ReconciliationView() {
     const days = optionalDays(v.days, 'Số ngày quá hạn hóa đơn')
     return `${scope}${days == null ? '' : `&overdueDays=${days}`}`
   }, [scope, v.days])
-  const load = useCallback(() => run(async () => { const q = query(); setFull({}); await fetchData(() => get<ReconcileReport>(`/reconciliation?${q}`)) }), [run, fetchData, query])
+  const load = useCallback(() => run(async () => { const q = query(); setFull({}); setStale(''); await fetchData(() => get<ReconcileReport>(`/reconciliation?${q}`)) }), [run, fetchData, query])
   // Quay lại từ màn xử lý, hoặc được màn khác mở kèm kỳ: tự chạy lại một lần để thấy số mới. Đổi điều kiện thì chờ bấm nút.
   const [auto] = useState(v.ran)
   useEffect(() => { if (auto) void load() }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   const fetchItem = async (code: string) => { const q = query(); return get<ReconcileItem>(`/reconciliation/item?code=${code}&${q}`) }
-  const loadItem = (code: string) => run(async () => { const item = await fetchItem(code); setFull(f => ({ ...f, [code]: item })) })
+  // Phản hồi mang theo phạm vi lúc hỏi: đổi kỳ trong lúc chờ thì bản cũ không thay vào kỳ mới. Dữ liệu đổi sau lần chạy thì báo chạy lại, không ghép.
+  const loadItem = (code: string) => run(async () => {
+    const asked = key, item = await fetchItem(code)
+    if (differs(item, data?.dataVersion)) { setStale(`Dữ liệu đã thay đổi sau lần chạy đối chiếu (mục ${item.title}). Bấm Chạy đối chiếu toàn bộ để xem số mới; không ghép số của hai thời điểm.`); return }
+    setFull(f => ({ ...f, [code]: { scope: asked, item } }))
+  })
 
-  const items = data ? withFull(data.items, full) : []
+  const items = data ? withFull(data.items, full, key, data.dataVersion) : []
   const shown = items.filter(i => visible(i, v.filter))
+  const count = (s: ReconcileItem['status']) => items.filter(i => i.status === s).length   // huy hiệu đếm từ đúng các mục đang hiện (kể cả mục đã tải đủ)
   const range = data && { from: data.from, to: data.to }
   const toggle = (code: string) => change({ open: v.open.includes(code) ? v.open.filter(c => c !== code) : [...v.open, code] })
   const subtitle = data ? `${data.periodNo ? `Kỳ ${data.periodNo}: ` : ''}từ ${formatDate(data.from)} đến ${formatDate(data.to)}` : ''
   // Biên bản luôn có đủ dòng: mục nào đang hiện rút gọn thì tải đủ trước khi tạo tệp.
   const complete = async () => {
-    const extra: Record<string, ReconcileItem> = {}
-    for (const i of shown.filter(isCut)) extra[i.code] = await fetchItem(i.code)
-    const all = withFull(shown, extra)
-    return { rows: summaryRows(all), sections: [{ name: 'Chi tiết', columns: DETAIL_COLUMNS, rows: detailRows(all, v.filter) }] }
+    const extra: Record<string, Loaded> = {}
+    for (const i of shown.filter(x => isCut(x) && x.lines.length < x.count)) {
+      const item = await fetchItem(i.code)
+      if (differs(item, data?.dataVersion)) throw new Error(`Dữ liệu đã thay đổi sau lần chạy đối chiếu (mục ${item.title}): chạy lại đối chiếu rồi mới xuất biên bản.`)
+      extra[i.code] = { scope: key, item }
+    }
+    const all = withFull(shown, extra, key, data?.dataVersion)
+    const missing = gaps(all)
+    return { rows: summaryRows(all, v.filter), sections: [{ name: 'Chi tiết', columns: DETAIL_COLUMNS, rows: detailRows(all, v.filter) }], warnings: missing, unsigned: missing.length > 0 }
   }
 
   return (
@@ -68,16 +80,17 @@ export function ReconciliationView() {
           <label>Đến ngày<input type="date" value={v.to} onChange={e => change({ to: e.target.value })} /></label></>}
         <label title="Hàng đã nhận hoặc đã giao quá số ngày này mà chưa có hóa đơn thì chuyển từ chờ xử lý thành cảnh báo">Quá hạn hóa đơn (ngày)<input inputMode="numeric" style={{ width: 60 }} value={v.days} onChange={e => change({ days: e.target.value })} /></label>
         <button className="primary" disabled={busy || (!v.periodId && !v.from) || ((!v.periodId || v.periodId === ONE_DAY) && !v.to)} onClick={() => { change({ ran: true }); void load() }}>Chạy đối chiếu toàn bộ</button>
-        {data && <ExportButton disabled={!ready} fileName={`Bien_ban_doi_chieu_${data.from}_${data.to}`} sheet="Tổng hợp" title="Biên bản đối chiếu dữ liệu" subtitle={subtitle} columns={SUMMARY_COLUMNS} rows={summaryRows(shown)} load={complete}
+        {data && <ExportButton disabled={!ready} fileName={`Bien_ban_doi_chieu_${data.from}_${data.to}`} sheet="Tổng hợp" title="Biên bản đối chiếu dữ liệu" subtitle={subtitle} columns={SUMMARY_COLUMNS} rows={summaryRows(shown, v.filter)} load={complete}
           warnings={v.filter === 'all' ? undefined : [`Biên bản chỉ gồm: ${FILTERS.find(f => f.key === v.filter)!.label}.`]} />}
       </div>
       <ErrorBox error={error} />
+      {stale && <p className="msg warn" role="alert">{stale}</p>}
       {!data && !busy && !error && <p className="muted">Chọn kỳ kế toán, một ngày hoặc khoảng ngày rồi bấm Chạy đối chiếu toàn bộ. Phần mềm chỉ so số liệu và chỉ ra chỗ lệch, không sửa sổ và không lập chứng từ.</p>}
       {busy && !data && v.ran && <p className="muted" role="status">Đang đối chiếu…</p>}
       {data && range && <>
         <div className="toolbar" role="status" aria-label="Tóm tắt đối chiếu">
           <span>{subtitle}:</span>
-          {([['Matched', data.matched, 'mục khớp'], ['Difference', data.differences, 'mục chênh lệch'], ['Warning', data.warnings, 'mục cảnh báo'], ['CarryOver', data.carryOver, 'mục chờ xử lý, chuyển kỳ']] as const).map(([s, n, text]) =>
+          {([['Matched', count('Matched'), 'mục khớp'], ['Difference', count('Difference'), 'mục chênh lệch'], ['Warning', count('Warning'), 'mục cảnh báo'], ['CarryOver', count('CarryOver'), 'mục chờ xử lý, chuyển kỳ']] as const).map(([s, n, text]) =>
             <span key={s} className="badge" style={{ fontSize: 14, padding: '3px 12px', ...(n > 0 ? { color: STATUS_COLOR[s], borderColor: STATUS_COLOR[s] } : {}) }}><b>{n}</b> {text}</span>)}
         </div>
         <div className="toolbar" role="group" aria-label="Lọc theo kết quả">
@@ -122,7 +135,8 @@ function Lines({ item, filter, range, busy, onMore }: { item: ReconcileItem; fil
             <td style={{ whiteSpace: 'normal', minWidth: 200 }}>{l.note}</td></tr>
         })}</tbody>
       </table></div>
-      {isCut(item) && <p className="muted">Đang hiện {item.lines.length} trên {item.count} dòng, dòng nặng hơn xếp trước. <button disabled={busy} onClick={onMore}>Tải đủ {item.count} dòng</button></p>}
+      {isCut(item) && item.lines.length < item.count && <p className="muted">Đang hiện {item.lines.length} trên {item.count} dòng, dòng nặng hơn xếp trước. <button disabled={busy} onClick={onMore}>Tải đủ {item.count} dòng</button></p>}
+      {item.truncated && item.lines.length >= item.count && <p className="msg warn">Máy chủ chưa liệt kê hết dòng của mục này vì chạm giới hạn an toàn: chọn khoảng ngày ngắn hơn. Biên bản xuất lúc này ghi rõ là chưa đủ dòng, không dùng để ký.</p>}
     </>
   )
 }

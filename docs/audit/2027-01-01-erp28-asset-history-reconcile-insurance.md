@@ -21,7 +21,7 @@ Cơ sở: main `8f08b6c0` (đề bài soát ở `a6f17cc95614`). Trước khi s�
 
 ## Migration `Phase81AssetInfoHistory` (SQLite, PostgreSQL)
 
-Một bảng mới có trigger chỉ ghi thêm; ba cột trên `depreciation_entry_splits`; chỉ mục duy nhất của tỷ lệ chia thêm trung tâm chi phí. Không ghi lại dữ liệu cũ. Quay lui: `Down` dựng lại chỉ mục cũ, **sẽ lỗi nếu đã có hai dòng cùng tài khoản, nhãn mà khác trung tâm**; phải gộp trước, hoặc khôi phục bản sao lưu. Các PR đang mở cũng đặt số Phase80, gộp sau cần sinh lại snapshot.
+Một bảng mới có trigger chỉ ghi thêm; ba cột trên `depreciation_entry_splits`; chỉ mục duy nhất của tỷ lệ chia thêm trung tâm chi phí. Không ghi lại dữ liệu cũ. Quay lui: `Down` dựng lại chỉ mục cũ, **sẽ lỗi nếu đã có hai dòng cùng tài khoản, nhãn mà khác trung tâm**; phải gộp trước, hoặc khôi phục bản sao lưu. Migration sinh sau `Phase80GoodsReinspections` trên nền `main`.
 
 ## Dữ liệu cũ không phục dựng được
 

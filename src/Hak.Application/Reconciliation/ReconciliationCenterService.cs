@@ -47,11 +47,18 @@ public sealed record ReconcileLine(ReconcileStatus Status, string Check, string 
 /// <param name="PendingAmount">Tổng giá trị tuyệt đối của các dòng chờ xử lý, chuyển kỳ và cảnh báo tính bằng tiền.</param>
 /// <param name="CarryOverCount">Số dòng Chờ xử lý, chuyển kỳ trên đủ mọi dòng của mục (Lines có thể chỉ là phần đầu), để lọc và xuất không sót mục.</param>
 /// <param name="WarningCount">Số dòng Cảnh báo trên đủ mọi dòng của mục.</param>
+/// <param name="Truncated">Máy chủ chưa liệt kê hết dòng của mục vì chạm giới hạn an toàn (kể cả khi xem đủ): phải thu hẹp khoảng ngày; biên bản xuất từ mục này chưa đủ.</param>
+/// <param name="DataVersion">Dấu phiên bản dữ liệu của lần chạy (xem <see cref="ReconcileReport.DataVersion"/>).</param>
 /// <param name="NetAmount">Chênh ròng của các sự cố Chênh lệch tính bằng tiền (vế trái trừ vế phải, có dấu); sai lệch ngược chiều giữa các sự cố không tự triệt tiêu ở <paramref name="Amount"/>.</param>
 public sealed record ReconcileItem(string Code, int Group, string Title, ReconcileStatus Status, int Count, int WrongCount, decimal Amount, decimal PendingAmount, string Detail, IReadOnlyList<ReconcileLine> Lines,
-    int CarryOverCount = 0, int WarningCount = 0, decimal NetAmount = 0);
+    int CarryOverCount = 0, int WarningCount = 0, decimal NetAmount = 0, bool Truncated = false, string? DataVersion = null);
 
-public sealed record ReconcileReport(DateOnly From, DateOnly To, Guid? PeriodId, int? PeriodNo, int OverdueDays, int Matched, int CarryOver, int Warnings, int Differences, IReadOnlyList<ReconcileItem> Items);
+/// <param name="DataVersion">
+/// Dấu phiên bản dữ liệu của công ty lúc chạy (số và mốc của bút toán, chứng từ, phiếu kho, phân bổ công nợ). Xem thêm một mục, xuất Excel hay in phải cùng dấu với tổng hợp;
+/// khác dấu nghĩa là dữ liệu đã đổi giữa hai lần đọc, phải chạy lại, không ghép số của hai thời điểm.
+/// </param>
+public sealed record ReconcileReport(DateOnly From, DateOnly To, Guid? PeriodId, int? PeriodNo, int OverdueDays, int Matched, int CarryOver, int Warnings, int Differences, IReadOnlyList<ReconcileItem> Items,
+    string? DataVersion = null);
 
 /// <summary>
 /// Đối chiếu dữ liệu liên phân hệ: mười lăm cặp giữa màn nghiệp vụ, sổ chi tiết, sổ cái, thuế và báo cáo tài chính ở một kỳ hoặc một khoảng ngày.
@@ -84,6 +91,8 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
         public List<string> Notes { get; } = [];
         /// <summary>Số tiền (trị tuyệt đối) và chênh ròng của từng sự cố có khóa <see cref="ReconcileLine.Incident"/>.</summary>
         public Dictionary<string, (decimal Amount, decimal Net)> Incidents { get; } = [];
+        /// <summary>Có danh sách chạm giới hạn an toàn nên chưa liệt kê hết.</summary>
+        public bool Truncated { get; set; }
         public void Add(ReconcileStatus status, string check, string reference, DateOnly? date, decimal? left, decimal? right, string note, ReconcileTarget target, decimal? difference = null, string? unit = null)
             => Lines.Add(new(status, check, reference, date, left, right, difference ?? (left is { } l && right is { } r ? l - r : null), unit, note, target));
     }
@@ -112,6 +121,7 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
     public async Task<ReconcileReport> RunAsync(SessionContext ctx, Guid? periodId, DateOnly? from, DateOnly? to, int overdueDays = DefaultOverdueDays, DateOnly? asOf = null)
     {
         var (scope, period) = await ScopeAsync(ctx, periodId, from, to, overdueDays, asOf);
+        var version = await DataVersionAsync(ctx.CompanyId);
         var items = new List<ReconcileItem>();
         foreach (var d in Definitions)
         {
@@ -119,7 +129,7 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
             items.Add(item with { Lines = item.Lines.Take(PreviewLines).ToList() });
         }
         int Of(ReconcileStatus s) => items.Count(i => i.Status == s);
-        return new(scope.From, scope.To, period?.Id, period?.PeriodNo, overdueDays, Of(ReconcileStatus.Matched), Of(ReconcileStatus.CarryOver), Of(ReconcileStatus.Warning), Of(ReconcileStatus.Difference), items);
+        return new(scope.From, scope.To, period?.Id, period?.PeriodNo, overdueDays, Of(ReconcileStatus.Matched), Of(ReconcileStatus.CarryOver), Of(ReconcileStatus.Warning), Of(ReconcileStatus.Difference), items, version);
     }
 
     /// <summary>Chạy lại một mục và trả đủ mọi dòng, để xem hết, xuất Excel hoặc kiểm tra lại sau khi xử lý.</summary>
@@ -127,7 +137,22 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
     {
         var (scope, _) = await ScopeAsync(ctx, periodId, from, to, overdueDays, asOf);
         var d = Definitions.FirstOrDefault(x => x.Code == code) ?? throw new DomainException(ErrorCodes.NotFound, $"Không có mục đối chiếu {code}.");
-        return await EvaluateAsync(d, scope with { Full = true });
+        var version = await DataVersionAsync(ctx.CompanyId);
+        return await EvaluateAsync(d, scope with { Full = true }) with { DataVersion = version };
+    }
+
+    /// <summary>
+    /// Dấu phiên bản dữ liệu: đếm và mốc lớn nhất của các bảng mà đối chiếu đọc. Chỉ để phát hiện dữ liệu đổi giữa hai lần đọc; không phải chữ ký, không lưu.
+    /// Mỗi lần ghi sổ, đảo, sửa chứng từ, phiếu kho hay phân bổ đều làm đổi ít nhất một thành phần.
+    /// </summary>
+    private async Task<string> DataVersionAsync(Guid company)
+    {
+        var entries = await db.JournalEntries.AsNoTracking().Where(e => e.CompanyId == company).GroupBy(_ => 1).Select(g => new { N = g.Count(), At = g.Max(e => e.PostedAt) }).FirstOrDefaultAsync();
+        var vouchers = await db.Vouchers.AsNoTracking().Where(v => v.CompanyId == company).GroupBy(_ => 1).Select(g => new { N = g.Count(), R = g.Sum(v => v.RowVersion) }).FirstOrDefaultAsync();
+        var stock = await db.StockDocuments.AsNoTracking().Where(d => d.CompanyId == company).GroupBy(_ => 1).Select(g => new { N = g.Count(), R = g.Sum(d => d.RowVersion) }).FirstOrDefaultAsync();
+        var allocs = await db.SettlementAllocations.AsNoTracking().Where(a => a.CompanyId == company).GroupBy(_ => 1).Select(g => new { N = g.Count(), V = g.Count(a => a.VoidedAt != null) }).FirstOrDefaultAsync();
+        var raw = $"{entries?.N}|{entries?.At:O}|{vouchers?.N}|{vouchers?.R}|{stock?.N}|{stock?.R}|{allocs?.N}|{allocs?.V}";
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(raw)))[..16];
     }
 
     private async Task<(Scope Scope, AccountingPeriod? Period)> ScopeAsync(SessionContext ctx, Guid? periodId, DateOnly? from, DateOnly? to, int overdueDays, DateOnly? asOf)
@@ -168,7 +193,7 @@ public sealed partial class ReconciliationCenterService(HakDbContext db, LedgerQ
         var pending = lines.Where(l => l.Unit is null && l.Status != ReconcileStatus.Difference).Sum(l => Math.Abs(l.Difference ?? 0));
         return new(d.Code, d.Group, d.Title, lines.Count == 0 ? ReconcileStatus.Matched : lines[0].Status, lines.Count,
             lines.Where(l => l.Status == ReconcileStatus.Difference).Select(l => l.Incident ?? l.Target.OpenId?.ToString() ?? l.Reference).Distinct().Count(), amount, pending, string.Join(" ", sheet.Notes), lines,
-            lines.Count(l => l.Status == ReconcileStatus.CarryOver), lines.Count(l => l.Status == ReconcileStatus.Warning), net);
+            lines.Count(l => l.Status == ReconcileStatus.CarryOver), lines.Count(l => l.Status == ReconcileStatus.Warning), net, sheet.Truncated);
     }
 
     private static string HomeOf(string code) => code switch

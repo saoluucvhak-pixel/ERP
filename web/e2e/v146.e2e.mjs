@@ -35,12 +35,12 @@ async function openCompany() {
   return page
 }
 
-test('Thiết lập ban đầu: tám việc đúng thứ tự, chọn kỳ thuế tại chỗ, nút đi thẳng tới chỗ xử lý', { timeout: 120_000 }, async () => {
+test('Thiết lập ban đầu: chín việc đúng thứ tự, chọn kỳ thuế tại chỗ, nút đi thẳng tới chỗ xử lý', { timeout: 120_000 }, async () => {
   const page = await openCompany()
   await goScreen(page, 'setup', undefined, { setupTab: 'start' })
   const row = key => page.locator(`tr[data-step=${key}]`)
   await row('regime').waitFor()
-  assert.deepEqual(await page.locator('tr[data-step]').evaluateAll(r => r.map(x => x.dataset.step)), ['regime', 'accounts', 'roles', 'stock', 'vat', 'closing', 'approval', 'opening'])
+  assert.deepEqual(await page.locator('tr[data-step]').evaluateAll(r => r.map(x => x.dataset.step)), ['regime', 'accounts', 'roles', 'stock', 'vat', 'closing', 'approval', 'operation', 'opening'])
   await row('regime').getByText('Chưa xong').waitFor(); await row('accounts').getByText('Đã xong').waitFor()
   await row('vat').getByText('Chưa xong').waitFor()
   assert.equal(await page.getByLabel('Kỳ kê khai thuế GTGT').inputValue(), '', 'chưa chọn thì không được hiện sẵn một kỳ')

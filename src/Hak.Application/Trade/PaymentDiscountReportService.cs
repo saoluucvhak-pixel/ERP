@@ -112,7 +112,7 @@ public sealed class PaymentDiscountReportService(HakDbContext db, LedgerQuerySer
         var rows = new List<DiscountEffectRow>();
         foreach (var v in vouchers.OrderBy(v => v.PostingDate).ThenBy(v => v.Number, StringComparer.Ordinal))
         {
-            var discount = v.Lines.Where(l => l.AccountId == acct && l.SettleJournalLineId == null).Sum(l => l.Amount);
+            var discount = PaymentDiscountService.IsFxSource(v.SourceId) ? PaymentDiscountService.FxDiscountLine(v.Lines, [acct.Value])?.Amount ?? 0 : v.Lines.Where(l => l.AccountId == acct && l.SettleJournalLineId == null).Sum(l => l.Amount);
             if (discount == 0) continue;                                          // chứng từ của chiều kia
             var settleLines = v.Lines.Where(l => l.SettleJournalLineId != null).ToList();
             var settled = settleLines.Sum(l => l.Amount);

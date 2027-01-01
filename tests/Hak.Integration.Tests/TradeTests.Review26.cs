@@ -132,3 +132,39 @@ public partial class TradeTests
         Assert.Contains("Không áp dụng", item.Detail);
     }
 }
+
+/// <summary>Rà soát ERP 26, nhóm 2: cờ còn dữ liệu ở ngưỡng xem nhanh và dấu phiên bản dữ liệu cho xem thêm, xuất.</summary>
+public partial class TradeTests
+{
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public async Task Review26_SuspectsAtThePreviewLimit_FlagMoreOnlyWhenThereIsMore(int beyond, bool truncated)
+    {
+        using var fx = await SetupAsync();
+        var count = ReconciliationCenterService.SuspectPreviewLimit + beyond;
+        var lines = Enumerable.Range(0, count).Select(_ => new VoucherLineInput(fx.A("INV"), Side.Debit, 1_000)).ToList();
+        lines.Add(new(fx.A("EQUITY"), Side.Credit, 1_000m * count));
+        await fx.H.PostedAsync(fx.S, new VoucherInput(VoucherTypes.General, D(3, 5), D(3, 5), "Ghi thẳng tồn kho nhiều dòng", lines));
+        var run = Of(await ReconcileMarchAsync(fx), "INVENTORY");
+        Assert.Equal(truncated, run.Truncated);
+        var item = await fx.S.Reconciliation.ItemAsync(fx.H.Auditor, "INVENTORY", null, D(3, 1), D(3, 31));
+        Assert.False(item.Truncated);                                                                   // xem đủ: dưới giới hạn an toàn 5.000 nên liệt kê hết
+        Assert.Equal(count, item.Lines.Count(l => l.Check == "Bút toán không qua phân hệ"));
+    }
+
+    [Fact]
+    public async Task Review26_DataVersion_IsTheSameForTheRunAndItsItems_AndChangesWhenTheBooksChange()
+    {
+        using var fx = await SetupAsync(); var (h, s) = (fx.H, fx.S);
+        await PostedReceiptAsync(fx, 100, 5_000_000, D(3, 2), fx.Add);
+        var run = await ReconcileMarchAsync(fx);
+        Assert.False(string.IsNullOrEmpty(run.DataVersion));
+        Assert.Equal(run.DataVersion, (await s.Reconciliation.ItemAsync(h.Auditor, "PURCHASE", null, D(3, 1), D(3, 31))).DataVersion);
+        Assert.Equal(run.DataVersion, (await ReconcileMarchAsync(fx)).DataVersion);                   // chỉ đọc: chạy lại không đổi dấu
+        await h.PostedAsync(s, new VoucherInput(VoucherTypes.General, D(3, 6), D(3, 6), "Vốn", [new(fx.A("CASH"), Side.Debit, 1_000), new(fx.A("EQUITY"), Side.Credit, 1_000)]));
+        Assert.NotEqual(run.DataVersion, (await s.Reconciliation.ItemAsync(h.Auditor, "PURCHASE", null, D(3, 1), D(3, 31))).DataVersion);
+        await h.UseNewCompanyAsync("R26V");
+        Assert.NotEqual(run.DataVersion, (await s.Reconciliation.RunAsync(h.Auditor, null, D(3, 1), D(3, 31))).DataVersion);
+    }
+}

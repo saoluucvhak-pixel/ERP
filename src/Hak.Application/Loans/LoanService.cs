@@ -40,8 +40,21 @@ public sealed record LoanCandidate(Guid JournalLineId, string VoucherNumber, Dat
 
 /// <summary>Phần trên tài khoản vay chưa gắn khế ước: đối tượng không có khế ước trên tài khoản đó, hoặc dòng không có đối tượng (PartnerId null).</summary>
 public sealed record LoanOutsideRow(Guid AccountId, string AccountCode, Guid? PartnerId, string? PartnerCode, decimal Balance, int Lines);
+/// <param name="Difference">Sổ cái trừ dư nợ gốc sau điều chỉnh tỷ giá (<see cref="AdjustedRegister"/>).</param>
 public sealed record LoanReconcileRow(Guid AccountId, string AccountCode, Guid LenderId, string LenderCode, decimal LedgerBalance, decimal RegisterBalance,
-    decimal RevaluationAdjustments, decimal Difference);
+    decimal RevaluationAdjustments, decimal Difference)
+{
+    /// <summary>Dư nợ gốc trên khế ước cộng điều chỉnh do đánh giá lại tỷ giá: số phải bằng sổ cái.</summary>
+    public decimal AdjustedRegister => RegisterBalance + RevaluationAdjustments;
+
+    /// <summary>
+    /// Một câu mô tả dùng chung cho trung tâm đối chiếu và bảng kiểm đóng kỳ: gốc, điều chỉnh tỷ giá, số sau điều chỉnh, sổ cái, chênh lệch.
+    /// Ví dụ gốc 100, điều chỉnh 5, sổ 108: chênh 3 (không phải 8).
+    /// </summary>
+    public string Describe() => RevaluationAdjustments == 0
+        ? $"TK {AccountCode}, {LenderCode}: dư nợ gốc trên khế ước {RegisterBalance.Vn()}, sổ cái {LedgerBalance.Vn()}, chênh {Difference.Vn()}"
+        : $"TK {AccountCode}, {LenderCode}: dư nợ gốc trên khế ước {RegisterBalance.Vn()}, điều chỉnh tỷ giá {RevaluationAdjustments.Vn()}, sau điều chỉnh {AdjustedRegister.Vn()}, sổ cái {LedgerBalance.Vn()}, chênh {Difference.Vn()}";
+}
 
 /// <summary>
 /// Loans (master prompt: LOAN). Drawdowns and repayments are posted vouchers linked to the contract, never booked twice. The

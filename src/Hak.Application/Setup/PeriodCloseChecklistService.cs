@@ -79,9 +79,11 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
 
         // ---- kho – sổ cái, định giá chờ
         var inventory = await stock.ReconcileAsync(ctx, periodEnd);
-        var invDiff = inventory.Where(r => r.Difference != 0).ToList();
-        Add("INVENTORY_GL", Sev(invDiff.Count > 0, "Blocking"), "Giá trị kho khớp sổ cái", invDiff.Count, invDiff.Sum(r => Math.Abs(r.Difference)),
-            string.Join("; ", invDiff.Select(r => $"TK {r.AccountCode}: kho {r.StockValue} ≠ sổ {r.LedgerBalance}")), "stock");
+        // Cùng quy tắc với trung tâm đối chiếu: phần chênh đúng bằng giá xuất bình quân cuối tháng đã tính mà bút toán ghi ngày cuối kỳ là chênh do thời điểm, không phải sai lệch.
+        var invDiff = inventory.Where(r => r.Difference - r.UnpostedCostingValue != 0).ToList();
+        Add("INVENTORY_GL", Sev(invDiff.Count > 0, "Blocking"), "Giá trị kho khớp sổ cái", invDiff.Count, invDiff.Sum(r => Math.Abs(r.Difference - r.UnpostedCostingValue)),
+            string.Join("; ", invDiff.Select(r => $"TK {r.AccountCode}: kho {(r.StockValue - r.UnpostedCostingValue).Vn()} ≠ sổ {r.LedgerBalance.Vn()}, chênh {(r.Difference - r.UnpostedCostingValue).Vn()}"
+                + (r.UnpostedCostingValue != 0 ? $" (ngoài {r.UnpostedCostingValue.Vn()} giá bình quân cuối tháng chờ hạch toán)" : ""))), "stock");
         // Bút toán ghi thẳng vào TK kho trong kỳ không qua phiếu kho: dù số dư cuối khớp vẫn cần xác minh; Cảnh báo kèm lý do, không chặn (quyết định 11, 14).
         var invAccounts = inventory.Select(r => r.AccountId).ToList();
         var direct = invAccounts.Count == 0 ? [] : await DirectPostings.Query(db, ctx.CompanyId, invAccounts, periodStart, periodEnd).ToListAsync();
@@ -98,8 +100,10 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
 
         // ---- công nợ, tài sản, vay – sổ cái
         var sub = await settlement.ReconcileAsync(ctx, periodEnd);
-        Add("SUBLEDGER_GL", Sev(!sub.IsReconciled, "Blocking"), "Sổ chi tiết công nợ khớp sổ cái", sub.Rows.Count, null,
-            string.Join("; ", sub.Rows.Take(5).Select(r => $"TK {r.AccountCode}: {r.Issue ?? $"lệch {r.Difference}"}")), "arap");
+        // Số tiền như trung tâm: chênh số dư theo trị tuyệt đối cộng phần phân bổ vượt (phân bổ vượt không làm lệch số dư nên không cộng trùng).
+        Add("SUBLEDGER_GL", Sev(!sub.IsReconciled, "Blocking"), "Sổ chi tiết công nợ khớp sổ cái", sub.Rows.Count, sub.Rows.Count > 0 ? sub.Rows.Sum(r => Math.Abs(r.Difference) + r.Overallocated) : null,
+            string.Join("; ", sub.Rows.Take(5).Select(r => $"TK {r.AccountCode}: {(r.Overallocated != 0 ? $"phân bổ vượt {r.Overallocated.Vn()}" : r.Issue ?? $"chi tiết {r.SubledgerBalance.Vn()} ≠ sổ {r.LedgerBalance.Vn()}, chênh {r.Difference.Vn()}")}"))
+            + (sub.Rows.Count > 5 ? $"; và {sub.Rows.Count - 5} dòng khác" : ""), "arap");
         var assetAll = await assets.ReconcileAsync(ctx, periodEnd);
         var assetRows = assetAll.Where(r => !r.NoCards && r.Difference != 0).ToList();
         var noCard = assetAll.Where(r => r.NoCards && r.LedgerBalance != 0).ToList();
@@ -107,13 +111,13 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
         Add("ASSET_NO_CARD", Sev(noCard.Count > 0, "Confirm"), "Tài khoản tài sản có số dư nhưng chưa có thẻ", noCard.Count, noCard.Count > 0 ? noCard.Sum(r => Math.Abs(r.LedgerBalance)) : null,
             string.Join("; ", noCard.Select(r => $"TK {r.AccountCode} ({r.Kind}): số dư {r.LedgerBalance.Vn()}")), "depreciation");
         Add("ASSET_GL", Sev(assetRows.Count > 0, "Blocking"), "Thẻ tài sản / CCDC khớp sổ cái", assetRows.Count, assetRows.Sum(r => Math.Abs(r.Difference)),
-            string.Join("; ", assetRows.Select(r => $"TK {r.AccountCode} ({r.Kind}): thẻ {r.RegisterBalance} ≠ sổ {r.LedgerBalance}")), "depreciation");
+            string.Join("; ", assetRows.Select(r => $"TK {r.AccountCode} ({r.Kind}): thẻ {r.RegisterBalance.Vn()} ≠ sổ {r.LedgerBalance.Vn()}, chênh {(r.RegisterBalance - r.LedgerBalance).Vn()}")), "depreciation");
         var outsideLoans = await loans.OutsideContractsAsync(ctx, periodEnd);
         Add("LOAN_UNLINKED", Sev(outsideLoans.Count > 0, "Confirm"), "Số dư tài khoản vay chưa gắn khế ước", outsideLoans.Count, outsideLoans.Count > 0 ? outsideLoans.Sum(r => Math.Abs(r.Balance)) : null,
             string.Join("; ", outsideLoans.Select(r => $"TK {r.AccountCode}, {r.PartnerCode ?? "không có đối tượng"}: {r.Balance.Vn()}")), "loans");
         var loanRows = (await loans.ReconcileAsync(ctx, periodEnd)).Where(r => r.Difference != 0).ToList();
         Add("LOAN_GL", Sev(loanRows.Count > 0, "Blocking"), "Sổ vay khớp sổ cái", loanRows.Count, loanRows.Sum(r => Math.Abs(r.Difference)),
-            string.Join("; ", loanRows.Select(r => $"TK {r.AccountCode} / {r.LenderCode}: sổ vay {r.RegisterBalance} ≠ sổ cái {r.LedgerBalance}")), "loans");
+            string.Join("; ", loanRows.Select(r => r.Describe())), "loans");
 
         // ---- sao kê ngân hàng
         var unmatched = await (from l in db.BankStatementLines join st in db.BankStatements on l.StatementId equals st.Id
@@ -189,7 +193,8 @@ public sealed class PeriodCloseChecklistService(HakDbContext db, StockService st
             if (stale is { Stale: true })
                 Add("FX_REVALUATION", "Confirm", "Đánh giá lại ngoại tệ cuối năm đã chạy", 1, stale.Pending is { } pend ? Math.Abs(pend) : null,
                     stale.Problem is { } why ? $"Không kiểm lại được lần đánh giá lại ngày {periodEnd.Vn()}: {why} Xem lại ở màn Ngoại tệ."
-                    : $"Lần đánh giá lại ngày {periodEnd.Vn()} đã cũ: có chứng từ ngoại tệ ghi sau lần chạy{(stale.NewCurrencies.Count > 0 ? $" (thêm loại tiền {string.Join(", ", stale.NewCurrencies)})" : "")}, còn chênh {stale.Pending!.Value.Vn()} chưa đánh giá. Chạy bổ sung phần chênh cùng ngày với cùng tỷ giá, hoặc ghi lý do.", "fx");
+                    : stale.NewCurrencies.Count > 0 ? $"Lần đánh giá lại ngày {periodEnd.Vn()} đã cũ: sổ có số dư {string.Join(", ", stale.NewCurrencies)} mà lần đó chưa nhập tỷ giá. {Hak.Application.Fx.FxService.RerunGuide(periodEnd)} Hoặc ghi lý do."
+                    : $"Lần đánh giá lại ngày {periodEnd.Vn()} đã cũ: có chứng từ ngoại tệ ghi sau lần chạy, còn chênh {stale.Pending!.Value.Vn()} chưa đánh giá. Chạy bổ sung phần chênh cùng ngày với cùng tỷ giá, hoặc ghi lý do.", "fx");
             else
                 Add("FX_REVALUATION", Sev(!done, "Confirm"), "Đánh giá lại ngoại tệ cuối năm đã chạy", done ? 0 : 1, null, done ? "" : "Sổ có phát sinh ngoại tệ nhưng chưa đánh giá lại tại ngày cuối năm tài chính.", "fx");
         }

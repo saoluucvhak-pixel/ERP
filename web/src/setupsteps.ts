@@ -24,6 +24,7 @@ export function stepTarget(key: string, hasFiscalYear: boolean): SetupTarget | n
     case 'stock': return { screen: 'items', label: 'Mở Kho, vật tư' }
     case 'closing': return { tab: 'auto', label: 'Mở Hạch toán tự động' }
     case 'approval': return { tab: 'approval', label: 'Mở Quy trình duyệt' }
+    case 'operation': return { screen: 'admin', label: 'Mở Quản trị' }   // cấp vai trò có quyền gửi duyệt, ghi sổ ở Người dùng và phân quyền
     case 'opening': return hasFiscalYear ? { screen: 'opening', label: 'Mở Số dư ban đầu' } : { tab: 'years', label: 'Mở Năm tài chính' }
     default: return null
   }
