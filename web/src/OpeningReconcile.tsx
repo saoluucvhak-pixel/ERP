@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { get } from './api'
 import { ErrorBox, ExportButton } from './common'
 import { useAction } from './hooks'
@@ -6,7 +6,7 @@ import { formatDate, formatMoney } from './money'
 import { navStore } from './nav'
 import { ACTION_NEEDS, missingText } from './openingaccess'
 import { hasPermission, usePermission } from './perms'
-import { DETAIL_COLUMNS, STATUS_COLOR, STATUS_VI, detailRows, goTo, type ReconcileItem } from './reconcile'
+import { DETAIL_COLUMNS, STATUS_COLOR, STATUS_VI, detailRows, gaps, goTo, openingFull, type ReconcileItem } from './reconcile'
 
 interface OpeningVoucher { id: string; number: string; postingDate: string; status: string; debit: string }
 interface OpeningReport { cutoff: string | null; currency: string; openingVouchers: OpeningVoucher[]; matched: number; warnings: number; differences: number; items: ReconcileItem[] }
@@ -21,7 +21,12 @@ export function OpeningReconcile() {
   const [data, setData] = useState<OpeningReport | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const { busy, error, run } = useAction()
-  const load = useCallback((day: string) => { const query = day ? `?cutoff=${day}` : ''; return run(async () => setData(await get<OpeningReport>(`/reconciliation/opening${query}`))) }, [run])
+  // Chỉ nhận phản hồi của lần hỏi mới nhất; hỏi lỗi thì bỏ kết quả cũ để không xuất nhầm báo cáo của ngày cắt khác.
+  const asked = useRef(0)
+  const load = useCallback((day: string) => {
+    const query = day ? `?cutoff=${day}` : '', n = ++asked.current
+    return run(async () => { try { const r = await get<OpeningReport>(`/reconciliation/opening${query}`); if (n === asked.current) setData(r) } catch (e) { if (n === asked.current) setData(null); throw e } })
+  }, [run])
   // Đối chiếu là báo cáo: người không có quyền xem báo cáo (thủ quỹ, người chỉ xem chứng từ) không tự gọi để nhận lỗi từ chối (rà soát đợt 23).
   const allowed = usePermission('report.view')
   useEffect(() => { if (allowed) load('') }, [load, allowed])
@@ -31,11 +36,18 @@ export function OpeningReconcile() {
   const range = { from: day, to: day }
   // Đổi ô ngày mà chưa bấm Đối chiếu: kết quả đang hiện là của ngày cũ, không cho xuất Excel với tiêu đề ngày cũ (rà soát đợt 23).
   const stale = !!data && !!cutoff && cutoff !== (data.cutoff ?? '')
+  // Xuất đủ dòng: mục dùng lại của trung tâm bị rút gọn thì tải đủ tại đúng ngày cắt; còn thiếu thì ghi rõ và bỏ chỗ ký (ERP 26).
+  const complete = async () => {
+    if (!data?.cutoff) return { rows: detailRows(data?.items ?? [], 'all') }
+    const all = await openingFull(data.items, data.cutoff, (code, day) => get<ReconcileItem>(`/reconciliation/item?code=${code}&asOf=${day}`))
+    const missing = gaps(all)
+    return { rows: detailRows(all, 'all'), warnings: missing, unsigned: missing.length > 0 }
+  }
   return <section className="panel" data-section="opening-reconcile" aria-label="Đối chiếu số dư ban đầu">
     <div className="toolbar"><h3>Đối chiếu số dư ban đầu</h3>
       <label>Ngày cắt dữ liệu <input type="date" value={cutoff || data?.cutoff || ''} onChange={e => setCutoff(e.target.value)} /></label>
       <button disabled={busy} onClick={() => load(cutoff)}>Đối chiếu</button>
-      {data && !stale && <ExportButton fileName="doi-chieu-so-du-ban-dau" sheet="Đối chiếu" title={`Đối chiếu số dư ban đầu ngày ${formatDate(data.cutoff)}`} columns={DETAIL_COLUMNS} rows={detailRows(data.items, 'all')} />}
+      {data && !stale && <ExportButton disabled={busy} fileName="doi-chieu-so-du-ban-dau" sheet="Đối chiếu" title={`Đối chiếu số dư ban đầu ngày ${formatDate(data.cutoff)}`} columns={DETAIL_COLUMNS} rows={detailRows(data.items, 'all')} load={complete} />}
     </div>
     <ErrorBox error={error} />
     {stale && <div className="msg error" role="status">{data.cutoff ? `Kết quả bên dưới là của ngày cắt ${formatDate(data.cutoff)}, khác ngày ${formatDate(cutoff)} vừa chọn.` : `Chưa có kết quả cho ngày ${formatDate(cutoff)} vừa chọn.`} Bấm Đối chiếu để xem ngày mới; trong lúc này không xuất Excel.</div>}
@@ -54,7 +66,7 @@ export function OpeningReconcile() {
           return <tr key={n}><td style={{ color: STATUS_COLOR[l.status], fontWeight: 600 }}>{STATUS_VI[l.status]}</td><td style={{ whiteSpace: 'normal' }}>{l.check}</td><td style={{ whiteSpace: 'normal' }}>{l.reference}</td>
             <td><button onClick={() => navStore.go?.(to.screen, to.kind, to.intent)}>Đi tới sửa</button></td><td>{formatDate(l.date)}</td>
             <td className="num">{cell(l.left)}</td><td className="num">{cell(l.right)}</td><td className="num"><b>{cell(l.difference)}</b></td><td style={{ whiteSpace: 'normal', minWidth: 200 }}>{l.note}</td></tr> })}</tbody>
-      </table>{i.lines.length < i.count && <p className="muted">Đang hiện {i.lines.length} trên {i.count} dòng; xem đủ ở màn Đối chiếu dữ liệu, chọn tại một ngày là ngày cắt.</p>}</div>)}
+      </table>{i.lines.length < i.count && <p className="muted">Đang hiện {i.lines.length} trên {i.count} dòng; Xuất Excel và In tải đủ dòng tại ngày cắt. Xem đủ trên màn ở màn Đối chiếu dữ liệu, chọn tại một ngày là ngày cắt.</p>}</div>)}
     </>}
   </section>
 }

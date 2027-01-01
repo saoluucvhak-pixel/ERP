@@ -54,7 +54,9 @@ export function FlowStrip({ steps }: { steps: FlowStep[] }) {
   )
 }
 
-export interface TableData { rows: Cell[][]; totals?: Cell[][]; /** Bảng phụ tải cùng lúc với bảng chính; không có thì dùng `sections` khai ở nút. */ sections?: Section[] }
+export interface TableData { rows: Cell[][]; totals?: Cell[][]; /** Bảng phụ tải cùng lúc với bảng chính; không có thì dùng `sections` khai ở nút. */ sections?: Section[]
+  /** Cảnh báo biết được lúc tải (ví dụ còn mục thiếu dòng), ghi thêm sau `warnings` của nút. */ warnings?: string[]
+  /** Bảng chưa đủ dòng: không in, không ghi chỗ ký xác nhận. */ unsigned?: boolean }
 
 /**
  * Nút "Xuất Excel" và "In" của một bảng. Hai nút dùng cùng một tập dòng, tên công ty, kỳ và cảnh báo.
@@ -85,7 +87,7 @@ export function ExportButton({ fileName, sheet, columns, rows, disabled, title, 
     const d = load ? await load() : { rows: fetchRows ? await fetchRows() : rows, totals }
     const head = await post<{ companyCode: string; companyName: string; taxCode: string | null }>('/exports', { fileName, sheet, rows: d.rows.length + (d.sections ?? sections ?? []).reduce((n, s) => n + s.rows.length, 0), sensitive })
     const file = exportFileName(head.companyCode, fileName, status)
-    downloadReport(file, sheet, columns, d.rows, { company: company ?? head.companyName, taxCode: head.taxCode, title: name, subtitle: period, warnings, totals: d.totals, signers: form ? BOOK_SIGNERS.map(s => s.title) : ['Người lập biểu', 'Kế toán trưởng', 'Giám đốc'], form: form ?? undefined, at: new Date().toLocaleString('vi-VN'), sections: d.sections ?? sections, after })
+    downloadReport(file, sheet, columns, d.rows, { company: company ?? head.companyName, taxCode: head.taxCode, title: name, subtitle: period, warnings: [...(warnings ?? []), ...(d.warnings ?? [])], totals: d.totals, signers: d.unsigned ? [] : form ? BOOK_SIGNERS.map(s => s.title) : ['Người lập biểu', 'Kế toán trưởng', 'Giám đốc'], form: form ?? undefined, at: new Date().toLocaleString('vi-VN'), sections: d.sections ?? sections, after })
     setInfo(`Đã tạo ${file}.xlsx, ${d.rows.length} dòng.`)
   }, { exclusive: true })
   const print = () => run(async () => { setInfo(''); setPrinting(load ? await load() : { rows, totals }) }, { exclusive: true })
@@ -93,7 +95,7 @@ export function ExportButton({ fileName, sheet, columns, rows, disabled, title, 
     {canExport && <button disabled={disabled || busy || n === 0} onClick={exportXlsx}>Xuất Excel{what}</button>}
     <button disabled={disabled || busy || n === 0} onClick={print} title="In bản có tên công ty, tiêu đề, chỗ ký">In{what}</button>
     {!chosen && count !== undefined && count > 0 && <span className="muted">{count} dòng</span>}
-    {printing && <TablePrint form={form} company={company} title={name} subtitle={period} warnings={warnings} columns={columns} data={printing} sections={printing.sections ?? sections} after={after} onDone={() => setPrinting(null)} />}
+    {printing && <TablePrint form={form} company={company} title={name} subtitle={period} warnings={[...(warnings ?? []), ...(printing.warnings ?? [])]} columns={columns} data={printing} sections={printing.sections ?? sections} after={after} onDone={() => setPrinting(null)} />}
     {info && !error && <span className="muted" role="status">{info}</span>}
     <ErrorBox error={error} />
   </>
@@ -130,7 +132,7 @@ function TablePrint({ form, company, title, subtitle, warnings, columns, data, s
       </table>
       {at === sheets.length - 1 && after.map(x => <div key={x}>{x}</div>)}
       <div className="close">{at === sheets.length - 1 && form && <>{formParts(form).pages && <><div>- Sổ này có …… trang, đánh số từ trang 01 đến trang ……</div><div>- Ngày mở sổ: ………………</div></>}<div style={{ textAlign: 'right' }}><i>Ngày …… tháng …… năm …………</i></div></>}
-      {at === sheets.length - 1 && <Signs signers={form ? BOOK_SIGNERS : d.layout.signers ?? TABLE_SIGNERS} />}
+      {at === sheets.length - 1 && !data.unsigned && <Signs signers={form ? BOOK_SIGNERS : d.layout.signers ?? TABLE_SIGNERS} />}
       {(at === sheets.length - 1 || (!t.name && !form)) && <div className="foot">{d.layout.footer && <div>{d.layout.footer}</div>}{PRODUCT_NAME} · {data.rows.length} dòng · in lúc <PrintedAt />.{!form && ' Mẫu in nội bộ, không phải mẫu sổ hay báo cáo pháp định.'}</div>}</div>
     </div>)
   }}</PrintJob>

@@ -190,9 +190,11 @@ export function ReceivablesView() {
   // Chiều do phân hệ đang mở quyết định: Bán hàng → công nợ phải thu, Mua hàng → công nợ phải trả (hai chu trình không lẫn trong một danh sách tài khoản).
   const [side] = useState(() => navStore.kind)
   const openAccounts = accounts.filter(a => side === 'Sales' ? a.openItemNature === 'Receivable' : side === 'Purchase' ? a.openItemNature === 'Payable' : a.openItemNature !== 'None')
-  const [accountId, setAccountId] = useState('')
+  // Mở từ màn khác (đối chiếu dữ liệu): chọn sẵn tài khoản, đối tượng và ngày rồi tự xem một lần. Chỉ là mã để chọn dòng; số liệu tải lại theo quyền hiện tại.
+  const [debt] = useState(() => navStore.intent?.debt)
+  const [accountId, setAccountId] = useState(debt?.accountId ?? '')
   const [asOf, setAsOf] = useState(() => navStore.intent?.list?.to ?? today())
-  const [partnerId, setPartnerId] = useState('')
+  const [partnerId, setPartnerId] = useState(debt?.partnerId ?? '')
   const [sel, setSel] = useState<string[]>([])
   const [anchor, setAnchor] = useState('')   // khoản gốc để chia cho nhiều chứng từ
   const [allocAmount, setAllocAmount] = useState('')
@@ -220,6 +222,7 @@ export function ReceivablesView() {
     })
     setSel([]); setAnchor(''); setAllocAmount(''); setAllocSkip(skip)
   })
+  useEffect(() => { if (debt?.accountId) void load() }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   const picked = items.filter(i => sel.includes(i.journalLineId))
   const anchorItem = items.find(i => i.journalLineId === anchor)
   const splitTargets = anchorItem ? picked.filter(i => i.side !== anchorItem.side && !i.foreignCurrency) : []
