@@ -109,18 +109,21 @@ function Years() {
   const [y, setY] = useState({ code: '', startDate: '', endDate: '' })
   const [info, setInfo] = useState('')
   const { busy, error, run } = useAction()
+  // Mở năm cần quyền thiết lập hệ thống ở máy chủ: thiếu quyền thì khóa cả biểu mẫu và nói rõ trước khi điền, không để điền xong mới bị từ chối (rà soát đợt 23).
+  const allowed = usePermission('config.manage')
   return (
     <section className="panel">
       <h3>Mở năm tài chính mới</h3>
       <p className="muted">Kỳ kế toán theo tháng được tạo tự động; khóa / mở kỳ ở màn hình Kỳ kế toán.</p>
       <ErrorBox error={error} />
       {info && !error && <div className="msg ok">{info}</div>}
-      <div className="form-row">
+      {!allowed && <p className="muted" role="status">Mở năm tài chính cần quyền thiết lập hệ thống (config.manage), thường thuộc vai trò quản trị công ty (ADMIN). Nhờ người có quyền này mở năm; các ô bên dưới đang khóa.</p>}
+      <fieldset disabled={!allowed} style={{ border: 0, padding: 0, margin: 0 }}><div className="form-row">
         <label>Mã năm <input value={y.code} onChange={e => setY(x => ({ ...x, code: e.target.value }))} placeholder="2027" /></label>
         <label>Từ ngày <input type="date" value={y.startDate} onChange={e => setY(x => ({ ...x, startDate: e.target.value }))} /></label>
         <label>Đến ngày <input type="date" value={y.endDate} onChange={e => setY(x => ({ ...x, endDate: e.target.value }))} /></label>
         <button disabled={busy || !y.code || !y.startDate || !y.endDate} onClick={() => run(async () => { await post('/fiscal-years', y); forgetFilterContext(); setInfo(`Đã mở năm tài chính ${y.code}.`); setY({ code: '', startDate: '', endDate: '' }) })}>Mở năm</button>
-      </div>
+      </div></fieldset>
     </section>
   )
 }

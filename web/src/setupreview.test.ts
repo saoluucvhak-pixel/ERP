@@ -77,7 +77,7 @@ test('Quy tắc hạch toán mẫu viết bằng lời, vai trò chưa ánh xạ
 })
 
 test('Danh sách thiết lập: mỗi việc có chỗ xử lý, số dư đầu kỳ đợi năm tài chính', () => {
-  for (const k of ['regime', 'accounts', 'roles', 'stock', 'closing', 'approval', 'opening']) assert.ok(stepTarget(k, true), k)
+  for (const k of ['regime', 'accounts', 'roles', 'stock', 'closing', 'approval', 'operation', 'opening']) assert.ok(stepTarget(k, true), k)
   assert.equal(stepTarget('vat', true), null)
   assert.deepEqual(stepTarget('opening', false), { tab: 'years', label: 'Mở Năm tài chính' })
   assert.deepEqual(stepTarget('opening', true), { screen: 'opening', label: 'Mở Số dư ban đầu' })
