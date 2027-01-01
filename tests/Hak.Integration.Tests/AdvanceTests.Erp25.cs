@@ -1,6 +1,7 @@
 using Hak.Application.Accounting;
 using Hak.Application.Advances;
 using Hak.Domain.Advances;
+using Hak.Domain.Catalog;
 using Hak.Domain.Common;
 using Hak.Domain.Vouchers;
 using Microsoft.EntityFrameworkCore;
