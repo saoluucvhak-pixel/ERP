@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { get, post, type Account } from './api'
+import { ApiError, get, post, type Account, type Period } from './api'
 import { askConfirm } from './ask'
 import { AccountSelect, ErrorBox, ExportButton } from './common'
 import { useAction } from './hooks'
@@ -9,6 +9,9 @@ import { problemText, readSheetBook, type WorkbookData } from './sheetread'
 import { mapSheet, type ImportField, type MappedSheet } from './importmap'
 import { loadPart } from './loadpart'
 import { navStore } from './nav'
+import { ACTION_NEEDS, IMPORT_NEEDS, missingText } from './openingaccess'
+import { suggestOpeningDate } from './openingdate'
+import { hasPermission, usePermissions } from './perms'
 
 type Field = ImportField
 interface Kind { title: string; path: string; fields: Field[]; example: string[][]; help: string }
@@ -229,6 +232,9 @@ function ImportedVoucherActions({ latest }: { latest?: string | null }) {
   })
   const chosen = batches.find(b => b.id === batch)
   const bad = items?.list.filter(i => i.outcome !== 'posted' && i.outcome !== 'submitted') ?? []
+  // Gửi duyệt cần voucher.submit; duyệt và ghi sổ hàng loạt cần cả voucher.approve và voucher.post (máy chủ kiểm từng bước). Được nhập không có nghĩa được ghi sổ.
+  usePermissions()
+  const noSubmit = missingText(ACTION_NEEDS.submit, hasPermission), noPost = missingText(ACTION_NEEDS.approvePost, hasPermission)
   return <section className="panel">
     <h3>Gửi duyệt, duyệt và ghi sổ chứng từ đã nhập</h3>
     <ErrorBox error={error} />
@@ -240,9 +246,10 @@ function ImportedVoucherActions({ latest }: { latest?: string | null }) {
     </div>
     {chosen && !all && <p className="muted">Lô này: {chosen.from ? `ngày ${formatDate(chosen.from)} đến ${formatDate(chosen.to!)}` : ''} · tổng {formatMoney(chosen.total)} · {statusText(chosen.statuses)}.</p>}
     <div className="toolbar">
-      <button disabled={busy || (!batch && !all)} onClick={() => look('submit')}>Xem trước gửi duyệt (người lập)</button>
-      <button disabled={busy || (!batch && !all)} onClick={() => look('approve-post')}>Xem trước duyệt và ghi sổ (người duyệt)</button>
+      <button disabled={busy || (!batch && !all) || !!noSubmit} title={noSubmit} onClick={() => look('submit')}>Xem trước gửi duyệt (người lập)</button>
+      <button disabled={busy || (!batch && !all) || !!noPost} title={noPost} onClick={() => look('approve-post')}>Xem trước duyệt và ghi sổ (người duyệt)</button>
     </div>
+    {(noSubmit || noPost) && <p className="muted">{noSubmit && `Gửi duyệt: ${noSubmit}`} {noPost && `Duyệt và ghi sổ: ${noPost}`}</p>}
     {preview && <div className="msg" role="status">
       <b>{preview.action === 'Submit' ? 'Gửi duyệt' : 'Duyệt và ghi sổ'} {preview.count} chứng từ</b> {all ? 'của toàn công ty' : 'của lô đã chọn'}
       {preview.count > 0 && <>: ngày {formatDate(preview.from!)} đến {formatDate(preview.to!)}, tổng {formatMoney(preview.total)}, {statusText(preview.statuses)}.</>}
@@ -265,6 +272,10 @@ interface Result { batchId?: string | null; committed: boolean; valid: number; s
 
 interface OpeningVoucher { number: string; postingDate: string; description: string; debits: { accountCode: string; amount: string; remaining: string }[] }
 
+const accountsProblem = (e: unknown) => e instanceof ApiError && e.status === 403
+  ? 'Bạn không có quyền xem danh mục tài khoản nên chưa chọn được TK trung gian. Nhờ người có quyền xem chứng từ hoặc báo cáo nhập phần này.'
+  : `Chưa tải được danh mục tài khoản${e instanceof Error ? ` (${e.message})` : ''}.`
+
 /** Nhập danh mục và số dư đầu kỳ từ Excel/CSV: đọc tệp → kiểm tra (không ghi) → nhập (tất cả hoặc không gì cả). */
 export function ImportData({ initialKind = 'accounts' }: { initialKind?: string }) {
   const [kind, setKind] = useState<keyof typeof KINDS>(initialKind in KINDS ? initialKind : 'accounts')
@@ -274,16 +285,33 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
   const [sheetNo, setSheetNo] = useState(0)
   const [picks, setPicks] = useState<Record<string, number>>({})
   const readSeq = useRef(0)   // chỉ nhận tệp được chọn sau cùng
-  const [date, setDate] = useState(() => `${today().slice(0, 4)}-01-01`)
+  // Ngày số dư gợi ý: ngày đầu năm tài chính chứa hôm nay (niên độ lệch, năm mở giữa chừng đều đúng); chưa có năm thì để trống cho người dùng chọn, không tự ép 01/01.
+  const [date, setDate] = useState('')
+  const [dateHint, setDateHint] = useState('')
   const [description, setDescription] = useState('')
   const [counter, setCounter] = useState('')
   const [opb, setOpb] = useState('')
-  const [accounts, setAccounts] = useState<Account[]>([])
+  const [accounts, setAccounts] = useState<Account[] | null>(null)
+  const [accountsError, setAccountsError] = useState<unknown>(null)
   const { busy, error, run } = useAction()
-  useEffect(() => { if (kind === 'stock' && accounts.length === 0) get<Account[]>('/accounts').then(setAccounts).catch(() => undefined) }, [kind, accounts.length])
+  // Danh mục tài khoản cho ô TK trung gian: tách lỗi tải, thiếu quyền và danh mục trống thay vì im lặng để ô chọn trống (rà soát đợt 23).
+  useEffect(() => { if (kind === 'stock' && accounts === null && accountsError === null) get<Account[]>('/accounts').then(setAccounts, setAccountsError) }, [kind, accounts, accountsError])
+  useEffect(() => {
+    if (kind !== 'opening' && kind !== 'stock') return
+    let live = true
+    get<Period[]>('/periods').then(periods => {
+      if (!live) return
+      const pick = suggestOpeningDate(periods, today())
+      setDate(d => d || pick.date); setDateHint(pick.hint)
+    }, () => { if (live) setDateHint('Chưa đọc được danh sách năm tài chính: chọn ngày số dư theo ngày cắt dữ liệu.') })
+    return () => { live = false }
+  }, [kind])
   const [openings, setOpenings] = useState<OpeningVoucher[] | null>(null)
   useEffect(() => { if (kind === 'assets') run(async () => setOpenings(await get<OpeningVoucher[]>('/import/opening-vouchers'))) }, [kind, run])
   const dated = kind === 'opening' || kind === 'stock'
+  // Mỗi loại dữ liệu nhập theo đúng quyền máy chủ đòi (rà soát đợt 23); thiếu quyền thì khóa nút và nói rõ, không để kiểm tra rồi bị từ chối.
+  usePermissions()
+  const denied = missingText(IMPORT_NEEDS[kind], hasPermission)
   const k = KINDS[kind]
   const reset = () => { readSeq.current++; setSource(null); setFileName(''); setSheetNo(0); setPicks({}) }
   const sheet = useMemo(() => {
@@ -317,7 +345,7 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
       <section className="panel">
         <div className="form-row">
           <label>Loại dữ liệu <select value={kind} onChange={e => { setKind(e.target.value as keyof typeof KINDS); reset() }}>
-            {Object.entries(KINDS).map(([key, v]) => <option key={key} value={key}>{v.title}</option>)}</select></label>
+            {Object.entries(KINDS).map(([key, v]) => { const why = missingText(IMPORT_NEEDS[key], hasPermission); return <option key={key} value={key}>{v.title}{why ? ' (thiếu quyền)' : ''}</option> })}</select></label>
           <button onClick={() => run(async () => { const { downloadXlsx } = await loadPart(import('./xlsx')); downloadXlsx(`mau-nhap-${kind}`, k.title, k.fields.map(f => ({ header: f.label, numeric: f.numeric })), k.example) })}>Tải tệp mẫu (.xlsx)</button>
           {kind === 'accounts' && <button disabled={busy} title="Chỉ điền bảng bên dưới để kiểm tra; chưa ghi gì" onClick={() => {
             reset(); clear()
@@ -345,10 +373,14 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
             })
           }} /></label>
         </div>
+        {denied && <div className="msg error" role="status">{k.title}: {denied} Vẫn đọc tệp, xem bảng được; kiểm tra và nhập do người có quyền này làm.</div>}
         <p className="muted">{k.help}</p>
+        {kind === 'stock' && accountsError !== null && <div className="msg error" role="alert">{accountsProblem(accountsError)} <button onClick={() => setAccountsError(null)}>Tải lại</button></div>}
+        {kind === 'stock' && accounts?.length === 0 && <div className="msg error" role="status">Công ty chưa có tài khoản nào: nhập hệ thống tài khoản trước khi nhập tồn kho.</div>}
+        {dated && dateHint && <p className="muted">{dateHint}</p>}
         {dated && <div className="form-row">
           <label>Ngày số dư (ngày ghi sổ) <input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
-          {kind === 'stock' && <label>TK trung gian (Có) <AccountSelect accounts={accounts} filter={a => !a.requiresPartner} value={accounts.find(a => a.code === counter)?.id ?? ''} onChange={id => setCounter(accounts.find(a => a.id === id)?.code ?? '')} /></label>}
+          {kind === 'stock' && <label>TK trung gian (Có) <AccountSelect accounts={accounts ?? []} filter={a => !a.requiresPartner} value={accounts?.find(a => a.code === counter)?.id ?? ''} onChange={id => setCounter(accounts?.find(a => a.id === id)?.code ?? '')} /></label>}
           <label style={{ flex: 1 }}>Diễn giải chứng từ <input value={description} onChange={e => setDescription(e.target.value)} placeholder={kind === 'stock' ? 'Tồn kho đầu kỳ' : 'Số dư đầu kỳ chuyển sang'} /></label>
         </div>}
         {kind === 'assets' && <div className="form-row">
@@ -386,8 +418,8 @@ export function ImportData({ initialKind = 'accounts' }: { initialKind?: string 
               return <td key={f.key} className={f.numeric ? 'num' : undefined}>{f.date && typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDate(v) : v ?? ''}{raw && <div className="muted">ô gốc: {raw}</div>}</td> })}</tr>)}</tbody></table></div>
         {mapped.rows.length > 200 && <p className="muted">(hiển thị 200 dòng đầu)</p>}
         <div className="toolbar">
-          <button disabled={busy || mapped.missing.length > 0 || mapped.problems.length > 0 || mapped.conflicts.length > 0 || mapped.rows.length === 0 || (kind === 'stock' && !counter) || (kind === 'assets' && !opb)} onClick={() => send(false)}>Kiểm tra</button>
-          <button className="primary" disabled={busy || !ready || !result || result.committed || result.issues.length > 0} onClick={() => send(true)}
+          <button disabled={busy || mapped.missing.length > 0 || mapped.problems.length > 0 || mapped.conflicts.length > 0 || mapped.rows.length === 0 || (kind === 'stock' && !counter) || (kind === 'assets' && !opb) || (dated && !date) || !!denied} title={denied} onClick={() => send(false)}>Kiểm tra</button>
+          <button className="primary" disabled={busy || !ready || !result || result.committed || result.issues.length > 0 || !!denied} onClick={() => send(true)}
             title="Chỉ nhập khi lần kiểm tra không còn lỗi">{kind === 'vouchers' ? 'Tạo chứng từ (Nháp)' : kind === 'opening' ? 'Tạo chứng từ số dư (Nháp)' : kind === 'stock' ? 'Tạo phiếu nhập kho (Nháp)' : kind === 'assets' ? 'Tạo thẻ tài sản (Nháp)' : 'Nhập'}</button>
         </div>
       </section>}

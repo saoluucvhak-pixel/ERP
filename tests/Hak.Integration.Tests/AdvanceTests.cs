@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Hak.Integration.Tests;
 
 /// <summary>Tạm ứng / hoàn ứng và kiểm kê quỹ.</summary>
-public class AdvanceTests
+public partial class AdvanceTests
 {
     private static async Task<string> CodeOf(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
     private static DateOnly D(int m, int d) => new(2026, m, d);

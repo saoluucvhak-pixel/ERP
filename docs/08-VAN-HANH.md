@@ -188,8 +188,10 @@ Khóa trao đổi (HMAC) trong CSDL được mã hóa AES-256-GCM bằng khóa c
 Mỗi lần chạy: tạo bản `.hakbk` mã hóa → giải mã kiểm tra toàn vẹn (cơ sở dữ liệu, chuỗi nhật ký kiểm toán) → chép sang thư mục thứ hai và so mã băm → dọn bản cũ.
 - **Máy tắt lúc đến giờ:** chạy bù khoảng 2 phút sau khi mở phần mềm. HAK phải đang chạy thì mới sao lưu được.
 - **Lỗi** thì thử lại sau 30 phút; nếu chỉ lỗi chép (chưa cắm USB, mất mạng) thì chỉ chép lại. Bản không qua kiểm tra không được tính là thành công, không chép ra ngoài, và chỉ giữ bản mới nhất.
-- **Dọn bản cũ** chỉ áp dụng cho bản tự động quá số ngày giữ, luôn còn ít nhất 7 bản. Bản làm tay không bao giờ tự xóa.
-- Quản trị → Sao lưu hiện lần chạy gần nhất, lần tới, lỗi, và cảnh báo khi quá 48 giờ không có bản nào.
+- **Dọn bản cũ** chỉ áp dụng cho bản theo lịch của chính máy này quá số ngày giữ. Luôn còn 7 bản lịch mới nhất, 7 bản đạt đủ mới nhất và bản đạt đủ gần nhất ở từng nơi. Bản làm tay, bản đã ghim, bản không rõ nguồn (do phiên bản trước 01/01/2027 tạo) không bao giờ tự xóa. Nguồn làm tay hay theo lịch do hệ thống ghi, không theo ghi chú. Xem trước danh sách dọn ở Quản trị → Sao lưu → *Dọn bản cũ và dung lượng*.
+- Quản trị → Sao lưu hiện riêng: bản tạo gần nhất, bản kiểm tra đầy đủ gần nhất (CSDL và từng tệp đính kèm khớp sổ), lần chép ra ngoài đã đọc lại khớp, lần diễn tập phục hồi; cảnh báo khi quá 48 giờ chưa có bản **đã kiểm tra đầy đủ** (bản mới tạo mà chưa kiểm tra không làm hết cảnh báo).
+- **Kết quả kiểm tra** tách ba câu hỏi: cơ sở dữ liệu đạt, hồ sơ đính kèm đủ và đúng, sẵn sàng phục hồi. CSDL đạt mà hồ sơ chưa đủ thì vẫn giữ bản để cứu sổ, có cảnh báo, không tính là bản đầy đủ; phục hồi khi đó chỉ được *Cứu riêng CSDL* (nhập lý do, ra vùng `rescue-*`).
+- **Sự cố mất máy, phục hồi sang máy sạch, quay lui:** xem `docs/15-PHUC-HOI-SAU-SU-CO.md`.
 - **Cất riêng hai thứ:** mật khẩu sao lưu và tệp `secret.key`. HAK không tự chép `secret.key` theo bản sao lưu; mất một trong hai thì không khôi phục được.
 - Đổi mật khẩu sao lưu: bản cũ vẫn mở bằng mật khẩu cũ.
 

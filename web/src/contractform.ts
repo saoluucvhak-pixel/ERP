@@ -16,7 +16,35 @@ export interface SavedContract {
 }
 
 export const emptyContractLine = (): ContractLineDraft => ({ itemId: '', qty: '', price: '', discount: '', tax: '' })
-export const contractLineUsed = (l: ContractLineDraft) => !!(l.itemId || l.qty.trim() || l.price.trim())
+const typed = (v: string | null | undefined) => !!v && v.trim() !== ''
+/**
+ * ERP 25: dòng hoàn toàn trắng (không vật tư, số lượng, đơn giá, chiết khấu, thuế, ghi chú). Một hàm dùng chung cho gõ tay, dán, tính tổng và lưu.
+ * Ô trắng khác số 0: gõ "0" ở thuế hay chiết khấu vẫn là dòng có nhập, thiếu vật tư thì báo, không lặng lẽ bỏ.
+ */
+export const contractLineBlank = (l: ContractLineDraft) => !l.itemId && !typed(l.qty) && !typed(l.price) && !typed(l.discount) && !typed(l.tax) && !typed(l.notes)
+export const contractLineUsed = (l: ContractLineDraft) => !contractLineBlank(l)
+
+export type ContractLineField = 'item' | 'qty' | 'price' | 'discount' | 'tax'
+export interface ContractLineProblem { row: number; field: ContractLineField; message: string }
+
+/** Lỗi theo từng dòng hợp đồng (dòng trắng bỏ qua). Có lỗi thì không gửi, bản nháp giữ nguyên để người dùng sửa đúng dòng. */
+export function contractLineProblems(lines: ContractLineDraft[]): ContractLineProblem[] {
+  const problems: ContractLineProblem[] = []
+  lines.forEach((l, i) => {
+    if (contractLineBlank(l)) return
+    const row = i + 1
+    if (!l.itemId) {
+      const has = [typed(l.qty) && `số lượng ${l.qty.trim()}`, typed(l.price) && `đơn giá ${l.price.trim()}`, typed(l.discount) && `chiết khấu ${l.discount.trim()}%`, typed(l.tax) && `thuế ${l.tax.trim()}%`, typed(l.notes) && 'ghi chú'].filter(Boolean).join(', ')
+      problems.push({ row, field: 'item', message: `Dòng ${row}: chưa chọn vật tư (dòng đã có ${has}). Chọn vật tư hoặc bấm "Bỏ" ở dòng đó.` })
+      return
+    }
+    if (!typed(l.qty) || parseMoney(l.qty) == null) problems.push({ row, field: 'qty', message: `Dòng ${row}: ${typed(l.qty) ? `số lượng "${l.qty.trim()}" không hợp lệ` : 'nhập số lượng cam kết'}.` })
+    if (!typed(l.price) || parseMoney(l.price) == null) problems.push({ row, field: 'price', message: `Dòng ${row}: ${typed(l.price) ? `đơn giá "${l.price.trim()}" không hợp lệ` : 'nhập đơn giá'}.` })
+    if (typed(l.discount) && parseMoney(l.discount) == null) problems.push({ row, field: 'discount', message: `Dòng ${row}: chiết khấu "${l.discount.trim()}" không hợp lệ.` })
+    if (typed(l.tax) && parseMoney(l.tax) == null) problems.push({ row, field: 'tax', message: `Dòng ${row}: thuế suất "${l.tax.trim()}" không hợp lệ.` })
+  })
+  return problems
+}
 export const blankContract = (today: string): ContractForm => ({ id: null, version: null, name: '', category: 'Quantity', partnerId: '', effective: today, expiration: '', terms: '', total: '',
   currency: 'VND', rate: '', signed: '', taxAmount: '', lines: [emptyContractLine()], ms: [] })
 
@@ -34,14 +62,14 @@ export const contractFormOf = (v: SavedContract): ContractForm => ({
 /** Nội dung gửi máy chủ, hoặc câu báo lỗi để người dùng sửa trước khi lưu. Bỏ trống tiền thuế là 0; hợp đồng VND tỷ giá là 1. */
 export function contractBody(form: ContractForm, kind: 'Sales' | 'Purchase'): { body: Record<string, unknown> } | { error: string } {
   if (!form.name.trim() || !form.partnerId || !form.expiration) return { error: 'Nhập đủ tên hợp đồng, đối tác và ngày hết hạn rồi lưu.' }
-  const noItem = form.lines.findIndex(l => !l.itemId && contractLineUsed(l)), noName = form.ms.findIndex(m => !m.name.trim() && m.amount.trim())
-  if (noItem >= 0) return { error: `Dòng ${noItem + 1} có số liệu nhưng chưa chọn vật tư.` }
+  const problems = contractLineProblems(form.lines), noName = form.ms.findIndex(m => !m.name.trim() && m.amount.trim())
+  if (problems.length) return { error: problems.map(p => p.message).join(' ') }
   if (noName >= 0) return { error: `Mốc thanh toán ${noName + 1} có số tiền nhưng chưa có tên.` }
   const money = (t: string) => (t.trim() ? parseMoney(t) : '0')
-  const lines = form.lines.filter(l => l.itemId).map(l => ({ itemId: l.itemId, committedQty: parseMoney(l.qty), unitPrice: parseMoney(l.price), discountRate: money(l.discount), taxRate: money(l.tax), notes: l.notes ?? null }))
+  const lines = form.lines.filter(contractLineUsed).map(l => ({ itemId: l.itemId, committedQty: parseMoney(l.qty), unitPrice: parseMoney(l.price), discountRate: money(l.discount), taxRate: money(l.tax), notes: l.notes ?? null }))
   const ms = form.ms.filter(m => m.name.trim()).map(m => ({ name: m.name, percentage: m.percentage ?? null, dueAmount: parseMoney(m.amount), dueDate: m.date }))
   const total = form.category === 'Value' ? parseMoney(form.total) : null
-  if (lines.some(l => l.committedQty == null || l.unitPrice == null || l.discountRate == null || l.taxRate == null) || ms.some(m => m.dueAmount == null || !m.dueDate) || (form.category === 'Value' && total == null))
+  if (ms.some(m => m.dueAmount == null || !m.dueDate) || (form.category === 'Value' && total == null))
     return { error: 'Có ô số hoặc ngày không hợp lệ.' }
   const currency = form.currency || 'VND', foreign = currency !== 'VND'
   const rate = foreign ? parseMoney(form.rate) : '1'

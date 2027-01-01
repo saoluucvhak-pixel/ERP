@@ -26,7 +26,7 @@ import { useFilterState } from './filterstate'
 import { matchesQuery } from './filter'
 import { notPreparer } from './approval'
 import { QtyInput } from './QtyInput'
-import { blankContract, contractBody, contractFormOf, contractLineUsed as used, emptyContractLine as emptyLine, type ContractForm as FormState, type ContractLineDraft as LineDraft, type ContractMsDraft as MsDraft } from './contractform'
+import { blankContract, contractBody, contractFormOf, contractLineProblems, contractLineUsed as used, emptyContractLine as emptyLine, type ContractForm as FormState, type ContractLineDraft as LineDraft, type ContractMsDraft as MsDraft } from './contractform'
 import { currencyScale, useCurrencies } from './currencies'
 
 type Kind = 'Sales' | 'Purchase'
@@ -109,6 +109,8 @@ export function ContractsView() {
     { key: 'item', label: 'Mã vật tư', aliases: ['ma hang', 'vat tu', 'ma'], kind: 'code', codes: items, unique: true }, { key: 'qty', label: 'Số lượng', aliases: ['sl', 'so luong cam ket'], kind: 'quantity' }, { key: 'price', label: 'Đơn giá', aliases: ['gia'], kind: 'money' },
     { key: 'discount', label: 'Chiết khấu %', aliases: ['chiet khau', 'ck', 'ck %'], kind: 'rate' }, { key: 'tax', label: 'Thuế %', aliases: ['thue suat', 'thue', 'vat'], kind: 'rate' }], [items])
   const totals = form && draftTotals(form.lines.filter(used).map(l => ({ quantity: parseMoney(l.qty), price: parseMoney(l.price), discount: l.discount.trim() ? parseMoney(l.discount) : '0', tax: l.tax.trim() ? parseMoney(l.tax) : '0', unit: items.find(i => i.id === l.itemId)?.unit })), currencyScale(currencies, form.currency))
+  // Dòng có dữ liệu (kể cả chỉ thuế, chiết khấu, ghi chú) mà chưa chọn vật tư: đánh dấu ô vật tư của đúng dòng.
+  const noItemRows = new Set(form ? contractLineProblems(form.lines).filter(p => p.field === 'item').map(p => p.row) : [])
   const h = view?.header
   const chipTests: Record<string, (r: Row) => boolean> = {
     expiring: r => r.status === 'Active' && !r.expired && r.daysToExpire <= 60, expired: r => r.expired, nearLimit: r => r.status === 'Active' && Number(r.maxLinePercent ?? r.percentDone ?? 0) >= 90, pending: r => r.status === 'PendingApproval' }
@@ -153,7 +155,7 @@ export function ContractsView() {
         </div>
         <div className="scroll"><table className="grid"><thead><tr><th>Vật tư, hàng hóa cam kết</th><th className="num">Số lượng cam kết</th><th className="num">Đơn giá</th><th className="num">Chiết khấu %</th><th className="num">Thuế %</th><th /></tr></thead>
           <tbody>{form.lines.map((l, i) => <tr key={i}>
-            <td><ItemSelect ariaLabel={`Vật tư HĐ ${i + 1}`} items={choices(items, l.itemId)} value={l.itemId} onChange={itemId => setLine(i, { itemId })} /></td>
+            <td data-invalid={noItemRows.has(i + 1) || undefined} style={noItemRows.has(i + 1) ? { outline: '2px solid var(--danger)', outlineOffset: -2 } : undefined} title={noItemRows.has(i + 1) ? 'Dòng có số liệu nhưng chưa chọn vật tư' : undefined}><ItemSelect ariaLabel={`Vật tư HĐ ${i + 1}`} items={choices(items, l.itemId)} value={l.itemId} onChange={itemId => setLine(i, { itemId })} /></td>
             <td><QtyInput className="num" aria-label={`Số lượng HĐ ${i + 1}`} value={l.qty} onChange={e => setLine(i, { qty: e.target.value })} size={9} /></td>
             <td><MoneyInput aria-label={`Đơn giá HĐ ${i + 1}`} value={l.price} onChange={e => setLine(i, { price: e.target.value })} size={11} /></td>
             <td><QtyInput className="num" aria-label={`Chiết khấu HĐ ${i + 1}`} value={l.discount} onChange={e => setLine(i, { discount: e.target.value })} size={4} /></td>
