@@ -42,7 +42,14 @@ public sealed record AgingAccountReport(Guid AccountId, string Code, string Name
 
 public sealed record AgingReport(Guid AccountId, string AccountCode, DateOnly AsOf, IReadOnlyList<string> BucketLabels, IReadOnlyList<AgingRow> Rows);
 
-public sealed record ReconcileRow(Guid AccountId, string AccountCode, Guid? PartnerId, decimal LedgerBalance, decimal SubledgerBalance, decimal Difference, string? Issue);
+/// <param name="Difference">Chênh số dư: sổ chi tiết trừ sổ cái (0 ở dòng phân bổ vượt, vì phân bổ vượt không làm lệch số dư).</param>
+/// <param name="Overallocated">Số phân bổ vượt của một dòng (dương); 0 ở dòng chênh số dư.</param>
+/// <param name="LineAmount">Số tiền của dòng bị phân bổ vượt.</param>
+/// <param name="Allocated">Tổng đã phân bổ cho dòng bị phân bổ vượt.</param>
+/// <param name="SubledgerDebit">Tổng các khoản Nợ còn mở của đối tượng (dòng chênh số dư).</param>
+/// <param name="SubledgerCredit">Tổng các khoản Có còn mở của đối tượng (dòng chênh số dư).</param>
+public sealed record ReconcileRow(Guid AccountId, string AccountCode, Guid? PartnerId, decimal LedgerBalance, decimal SubledgerBalance, decimal Difference, string? Issue,
+    decimal Overallocated = 0, decimal LineAmount = 0, decimal Allocated = 0, Guid? VoucherId = null, Guid? JournalLineId = null, decimal SubledgerDebit = 0, decimal SubledgerCredit = 0);
 
 public sealed record SubledgerReconciliation(DateOnly AsOf, IReadOnlyList<ReconcileRow> Rows)
 {
@@ -338,7 +345,8 @@ public sealed class SettlementService(HakDbContext db, AuditService audit, ICloc
         {
             var items = await OpenItemsCoreAsync(ctx.CompanyId, acc.Id, null, asOf);
             foreach (var over in items.Where(i => i.Open < 0))
-                rows.Add(new ReconcileRow(acc.Id, acc.Code, over.PartnerId, 0, 0, 0, $"Dòng {over.VoucherNumber} bị phân bổ vượt {-over.Open}."));
+                rows.Add(new ReconcileRow(acc.Id, acc.Code, over.PartnerId, 0, 0, 0, $"Dòng {over.VoucherNumber} bị phân bổ vượt {-over.Open}.",
+                    -over.Open, over.Amount, over.Allocated, over.VoucherId, over.JournalLineId));
 
             var ledger = await db.JournalLines.Where(l => l.CompanyId == ctx.CompanyId && l.AccountId == acc.Id && l.PostingDate <= asOf)
                 .GroupBy(l => new { l.PartnerId, l.Side }).Select(g => new { g.Key.PartnerId, g.Key.Side, Total = g.Sum(x => x.Amount) }).ToListAsync();
@@ -348,7 +356,8 @@ public sealed class SettlementService(HakDbContext db, AuditService audit, ICloc
                 var lb = ledger.Where(x => x.PartnerId == pid).Sum(x => (int)x.Side * x.Total);
                 var sb = items.Where(i => i.PartnerId == pid).Sum(i => (int)i.Side * i.Open);
                 if (lb != sb || pid is null)
-                    rows.Add(new ReconcileRow(acc.Id, acc.Code, pid, lb, sb, sb - lb, pid is null ? "Dòng sổ cái thiếu đối tượng trên TK theo dõi công nợ." : null));
+                    rows.Add(new ReconcileRow(acc.Id, acc.Code, pid, lb, sb, sb - lb, pid is null ? "Dòng sổ cái thiếu đối tượng trên TK theo dõi công nợ." : null,
+                        SubledgerDebit: items.Where(i => i.PartnerId == pid && i.Side == Side.Debit).Sum(i => i.Open), SubledgerCredit: items.Where(i => i.PartnerId == pid && i.Side == Side.Credit).Sum(i => i.Open)));
             }
         }
         return new SubledgerReconciliation(asOf, rows);

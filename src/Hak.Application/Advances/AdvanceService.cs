@@ -230,6 +230,7 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
             if (available <= 0) throw new DomainException(ErrorCodes.InvalidStateTransition, $"Khoản tạm ứng {a.Number} đã quyết toán hết.");
 
             var prepared = await PrepareLinesAsync(ctx, input.Lines);
+            await CheckSupplierTargetsAsync(ctx, input.Date, input.Lines);
             var spent = input.Lines.Sum(l => l.Amount + l.VatAmount);
             var refund = input.Refund;
             decimal payroll = 0, extra = 0;
@@ -259,7 +260,7 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
             if (extra == 0 && spent + refund + payroll > available)
                 throw new DomainException(ErrorCodes.ValidationFailed, $"Số quyết toán và nộp lại ({(spent + refund).Vn()}) vượt số tạm ứng còn lại {available.Vn()}.");
             if (spent == 0 && refund == 0 && payroll == 0) throw new DomainException(ErrorCodes.VoucherNoLines, "Đợt quyết toán chưa có khoản chi, tiền nộp lại hay khấu trừ nào.");
-            if (payroll > 0) await CheckPayrollLineAsync(ctx, a.EmployeeId, input.PayrollJournalLineId, payroll);
+            if (payroll > 0) await CheckPayrollLineAsync(ctx, a.EmployeeId, input.PayrollJournalLineId, payroll, input.Date);
             var excess = extra > 0 ? await ExcessAccountAsync(ctx, advance.Id) : null;
             // Đã chi bổ sung ở đợt trước mà chứng từ quyết toán của đợt đó bị đảo (phiếu chi bổ sung còn nguyên): dòng Nợ TK phải trả phần chi vượt còn mở, nhân viên đang
             // nợ lại số đó. Chi bổ sung ngay chỉ chi phần chênh; đã chi đủ thì không chi nữa: ghi nhận để chi sau, khi ghi sổ chứng từ quyết toán tự bù trừ khoản đã chi (T13).
@@ -560,6 +561,30 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
         return result;
     }
 
+    /// <summary>
+    /// ERP 25: dòng trả hộ nhà cung cấp chọn khoản phải trả cần tất toán thì máy chủ kiểm lại lúc lưu, không tin danh sách giao diện đã tải: khoản phải là dòng Có đã ghi sổ
+    /// của đúng TK phải trả và đúng nhà cung cấp trên dòng, ghi sổ không sau ngày quyết toán, và còn mở đủ số trả (cộng các dòng cùng chọn một khoản).
+    /// </summary>
+    private async Task CheckSupplierTargetsAsync(SessionContext ctx, DateOnly date, IReadOnlyList<AdvanceLineInput> lines)
+    {
+        var asked = new Dictionary<Guid, decimal>();
+        foreach (var (l, i) in lines.Select((l, i) => (l, i + 1)))
+        {
+            if (l.Kind != AdvanceLineKind.SupplierPayment || l.SettleJournalLineId is not { } id) continue;
+            var target = await db.JournalLines.AsNoTracking().FirstOrDefaultAsync(j => j.Id == id && j.CompanyId == ctx.CompanyId)
+                         ?? throw new DomainException(ErrorCodes.SettlementMismatch, $"Dòng {i}: khoản phải trả đã chọn không tồn tại hoặc chưa ghi sổ; chọn lại khoản phải trả.");
+            if (target.AccountId != l.ExpenseAccountId || target.PartnerId != l.PartnerId || target.Side != Side.Credit)
+                throw new DomainException(ErrorCodes.SettlementMismatch, $"Dòng {i}: khoản phải trả đã chọn không thuộc TK và nhà cung cấp của dòng; chọn lại khoản phải trả.");
+            if (target.PostingDate > date)
+                throw new DomainException(ErrorCodes.SettlementMismatch, $"Dòng {i}: khoản phải trả đã chọn ghi sổ ngày {target.PostingDate.Vn()}, sau ngày quyết toán {date.Vn()}; chọn khoản đã có tại ngày quyết toán.");
+            if (target.ForeignCurrency is not null) continue;      // khoản ngoại tệ: bộ kiểm chứng từ báo lỗi riêng
+            asked[id] = asked.GetValueOrDefault(id) + l.Amount;
+            var (_, open) = await settlement.OpenBothAsync(target);
+            if (asked[id] > open)
+                throw new DomainException(ErrorCodes.SettlementExceedsOpen, $"Dòng {i}: khoản phải trả đã chọn chỉ còn mở {open.Vn()}, không đủ trả {asked[id].Vn()}; tải lại danh sách khoản phải trả và chọn lại.");
+        }
+    }
+
     private async Task<(Guid Account, Guid? Partner)> PayrollAccountAsync(SessionContext ctx, Guid employeeId)
     {
         var map = await db.AccountRoleMappings.AsNoTracking().FirstOrDefaultAsync(m => m.CompanyId == ctx.CompanyId && m.RoleCode == PayrollRole)
@@ -572,7 +597,7 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
     /// Trừ lương phải chọn khoản lương phải trả để trừ: dòng Có TK phải trả người lao động của chính nhân viên, đã ghi sổ, còn mở đủ số trừ. Không cho để khoản trừ chưa ghép
     /// (kế toán dễ quên trừ khi trả lương; chị chốt 30/12/2026).
     /// </summary>
-    private async Task CheckPayrollLineAsync(SessionContext ctx, Guid employeeId, Guid? lineId, decimal amount)
+    private async Task CheckPayrollLineAsync(SessionContext ctx, Guid employeeId, Guid? lineId, decimal amount, DateOnly date)
     {
         if (lineId is not { } id)
             throw new DomainException(ErrorCodes.ValidationFailed, $"Trừ lương {amount.Vn()}: chọn khoản lương phải trả của nhân viên để trừ. Chưa có khoản lương nào còn mở thì ghi sổ bảng lương trước, hoặc chọn cách xử lý khác (nộp lại tiền, giữ lại trên TK tạm ứng).");
@@ -582,6 +607,9 @@ public sealed partial class AdvanceService(HakDbContext db, AccountingEngine eng
         var line = await db.JournalLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id && l.CompanyId == ctx.CompanyId);
         if (line is null || line.AccountId != payAcc || line.PartnerId != payPartner || line.Side != Side.Credit)
             throw new DomainException(ErrorCodes.ValidationFailed, "Khoản lương đã chọn không phải khoản lương phải trả (Có TK phải trả người lao động) của nhân viên này: chọn lại khoản lương.");
+        // ERP 25: giao diện có thể còn giữ khoản lương tải theo ngày khác; khoản ghi sổ sau ngày quyết toán chưa tồn tại tại ngày đó.
+        if (line.PostingDate > date)
+            throw new DomainException(ErrorCodes.ValidationFailed, $"Khoản lương đã chọn ghi sổ ngày {line.PostingDate.Vn()}, sau ngày quyết toán {date.Vn()}: chọn khoản lương đã có tại ngày quyết toán.");
         var (_, open) = await settlement.OpenBothAsync(line);
         if (open < amount)
             throw new DomainException(ErrorCodes.ValidationFailed, $"Khoản lương đã chọn chỉ còn {open.Vn()} chưa trả, không đủ trừ {amount.Vn()}: chọn khoản lương khác hoặc chọn cách xử lý khác.");

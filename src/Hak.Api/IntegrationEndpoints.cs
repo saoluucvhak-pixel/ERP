@@ -41,14 +41,13 @@ public static class IntegrationEndpoints
                 einvoice.Configured ? $"Nhà cung cấp {einvoice.Name}{(eMode == "Test" ? " (giả lập, không gửi cơ quan thuế)" : "")}." : "Chưa cấu hình nhà cung cấp: hóa đơn phát hành bên ngoài thì ghi nhận ở màn Hóa đơn.",
                 eProblem, "einvoice", null));
 
-            // Sao lưu tự động.
+            // Sao lưu: các mốc tách riêng; quá hạn tính theo bản đã kiểm tra đầy đủ, không theo bản mới nhất chỉ đọc phần đầu (ERP 24).
             var list = await backup.ListAsync((await http.AuthAsync()).User.Id);
-            var latest = list.OrderByDescending(b => b.CreatedAt).FirstOrDefault();
-            var stale = latest is null || (DateTime.UtcNow - latest.CreatedAt).TotalHours > 48;
-            rows.Add(new("backup", "Sao lưu tự động", auto.LastError is not null ? "Error" : !auto.Enabled ? "Off" : stale || auto.LastWarning is not null ? "Warn" : "Ok", auto.Enabled ? "Real" : "None",
-                auto.LastSuccessUtc ?? latest?.CreatedAt,
-                auto.Enabled ? $"Chạy lúc {auto.Time}, giữ {auto.KeepDays} ngày{(auto.CopyPath is null ? "" : ", có chép ra nơi khác")}." : $"Chưa bật. {auto.Reason}".Trim(),
-                auto.LastError ?? auto.LastWarning ?? (stale ? "Quá 48 giờ chưa có bản sao lưu nào." : null), "admin", "backup"));
+            var health = BackupHealth.Compute(list, auto, DateTime.UtcNow);
+            rows.Add(new("backup", "Sao lưu", health.State(auto), auto.Enabled ? "Real" : "None", health.LastFullCreatedUtc,
+                (auto.Enabled ? $"Tự động lúc {auto.Time}, giữ {auto.KeepDays} ngày{(auto.CopyPath is null ? ", chưa chép ra ngoài" : ", có chép ra nơi khác")}." : $"Tự động chưa bật. {auto.Reason}".Trim())
+                + $" Bản đủ gần nhất: {Stamp(health.LastFullCreatedUtc)}; chép ngoài đã kiểm: {Stamp(health.LastCopyVerifiedUtc)}; diễn tập phục hồi: {Stamp(health.LastDrillUtc)}.",
+                health.Problem(auto), "admin", "backup"));
 
             // Truy cập từ xa và chứng chỉ.
             var s = remote.Settings;
@@ -61,4 +60,6 @@ public static class IntegrationEndpoints
             return Results.Ok(rows);
         });
     }
+
+    private static string Stamp(DateTime? utc) => utc is { } t ? t.ToLocalTime().ToString("dd/MM/yyyy HH:mm") : "chưa có";
 }

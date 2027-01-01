@@ -2,6 +2,7 @@ using Hak.Application.Accounting;
 using Hak.Application.Audit;
 using Hak.Application.Common;
 using Hak.Application.Security;
+using Hak.Application.Settlement;
 using Hak.Data;
 using Hak.Domain.Catalog;
 using Hak.Domain.Common;
@@ -179,6 +180,8 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
                     throw new DomainException(ErrorCodes.ValidationFailed, $"Rút vốn {amount.Vn()} vượt số còn được rút {(net - waiting).Vn()} của {partner.Code} đến ngày {input.Date.Vn()} (thực góp đã ghi sổ {net.Vn()}, phiếu rút đang chờ {waiting.Vn()}).");
             }
 
+            if (input.SettleJournalLineId is { } settleId) await CheckSettleTargetAsync(ctx, settleId, input.CounterAccountId!.Value, partner, contribution, amount, input.Date);
+
             var id = Ids.New();
             Voucher v;
             if (input.SourceVoucherId is { } sourceId) v = await LinkedVoucherAsync(ctx, sourceId, capital, contribution, amount, input.Date);
@@ -204,6 +207,25 @@ public sealed class EquityService(HakDbContext db, AccountingEngine engine, Audi
             await db.SaveChangesAsync();
             return v;
         });
+    }
+
+    /// <summary>
+    /// ERP 25: chuyển nợ thành vốn có chọn khoản công nợ thì máy chủ kiểm lại lúc lưu, không tin danh sách giao diện đã tải theo ngày khác: khoản phải là dòng đã ghi sổ của đúng
+    /// TK đối ứng và đúng chủ sở hữu, đúng chiều (góp vốn tất toán khoản phải trả: dòng Có; rút vốn tất toán khoản phải thu: dòng Nợ), ghi sổ không sau ngày góp/rút, còn mở đủ số tiền.
+    /// </summary>
+    private async Task CheckSettleTargetAsync(SessionContext ctx, Guid lineId, Guid counterAccountId, BusinessPartner partner, bool contribution, decimal amount, DateOnly date)
+    {
+        var target = await db.JournalLines.AsNoTracking().FirstOrDefaultAsync(j => j.Id == lineId && j.CompanyId == ctx.CompanyId)
+                     ?? throw new DomainException(ErrorCodes.SettlementMismatch, "Khoản công nợ đã chọn không tồn tại hoặc chưa ghi sổ; chọn lại khoản công nợ.");
+        if (target.AccountId != counterAccountId || target.PartnerId != partner.Id || target.Side != (contribution ? Side.Credit : Side.Debit))
+            throw new DomainException(ErrorCodes.SettlementMismatch, $"Khoản công nợ đã chọn không phải khoản {(contribution ? "phải trả" : "phải thu")} của {partner.Code} trên tài khoản đối ứng; chọn lại khoản công nợ.");
+        if (target.PostingDate > date)
+            throw new DomainException(ErrorCodes.SettlementMismatch, $"Khoản công nợ đã chọn ghi sổ ngày {target.PostingDate.Vn()}, sau ngày {(contribution ? "góp" : "rút")} vốn {date.Vn()}; chọn khoản đã có tại ngày đó.");
+        if (target.ForeignCurrency is not null)
+            throw new DomainException(ErrorCodes.SettlementMismatch, "Khoản công nợ ngoại tệ không chuyển thành vốn ở đây: chọn khoản bằng đồng tiền hạch toán.");
+        var (_, open) = await new SettlementService(db, audit, clock).OpenBothAsync(target);
+        if (amount > open)
+            throw new DomainException(ErrorCodes.SettlementExceedsOpen, $"Khoản công nợ đã chọn chỉ còn mở {open.Vn()}, không đủ {amount.Vn()}; tải lại danh sách khoản công nợ và chọn lại.");
     }
 
     /// <summary>Dòng tiền: góp ngoại tệ ghi theo tỷ giá nhập; rút ngoại tệ xuất theo bình quân gia quyền di động của tài khoản.</summary>

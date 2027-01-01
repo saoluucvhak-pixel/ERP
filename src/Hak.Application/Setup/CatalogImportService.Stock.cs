@@ -108,6 +108,7 @@ public sealed partial class CatalogImportService
             Item? item = null;
             if (whCode is null) issues.Add(new(r.Line, "Kho", "Thiếu mã kho."));
             else if (!warehouses.TryGetValue(whCode, out wh)) issues.Add(new(r.Line, "Kho", $"Kho {whCode} không tồn tại."));
+            else if (!wh.IsActive) issues.Add(new(r.Line, "Kho", $"Kho {whCode} đã ngừng sử dụng; lưu sẽ bị từ chối. Dùng kho đang hoạt động hoặc mở lại kho ở Danh mục."));
             if (itemCode is null) issues.Add(new(r.Line, "Vật tư", "Thiếu mã vật tư."));
             else if (!items.TryGetValue(itemCode, out item)) issues.Add(new(r.Line, "Vật tư", $"Vật tư {itemCode} không tồn tại (nhập danh mục vật tư trước)."));
             else if (!item.IsActive) issues.Add(new(r.Line, "Vật tư", $"Vật tư {itemCode} đã ngừng sử dụng."));
@@ -152,6 +153,20 @@ public sealed partial class CatalogImportService
         var busy = await db.StockMovements.Where(m => m.CompanyId == ctx.CompanyId && whIds.Contains(m.WarehouseId)).Select(m => m.WarehouseId).Distinct().ToListAsync();
         foreach (var w in valid.Select(v => v.Wh).DistinctBy(w => w.Id).Where(w => busy.Contains(w.Id)))
             notes.Add($"Kho {w.Code} đã có phát sinh nhập/xuất — kiểm tra để tránh nhập trùng tồn đầu kỳ.");
+        // Cùng quy tắc với lúc lưu và ghi sổ: năm tài chính chứa ngày phải mở (bắt buộc để lưu nháp); phương pháp tính giá hiệu lực tại ngày chỉ bắt buộc khi ghi sổ phiếu.
+        if (await engine.DraftDateProblemAsync(ctx.CompanyId, date) is { } dateProblem)
+            issues.Add(new(0, "Ngày số dư", $"{dateProblem} Mở năm tài chính ở màn Thiết lập rồi kiểm tra lại."));
+        foreach (var w in valid.Select(v => v.Wh).DistinctBy(w => w.Id))
+        {
+            try { await stock.MethodForAsync(ctx.CompanyId, w.Id, date); }
+            catch (DomainException ex) when (ex.Code == ErrorCodes.CostingPolicyMissing)
+            {
+                var next = await db.CostingPolicies.AsNoTracking().Where(p => p.CompanyId == ctx.CompanyId && p.WarehouseId == w.Id && p.EffectiveFrom > date)
+                    .OrderBy(p => p.EffectiveFrom).Select(p => (DateOnly?)p.EffectiveFrom).FirstOrDefaultAsync();
+                notes.Add($"Kho {w.Code} chưa có phương pháp tính giá hiệu lực tại ngày {date:dd/MM/yyyy}" + (next is { } d ? $" (phương pháp đã khai áp dụng từ {d:dd/MM/yyyy})" : "")
+                    + ": phiếu nhập lưu nháp được nhưng chưa ghi sổ được. Khai phương pháp có hiệu lực từ ngày số dư trở về trước ở Danh mục, tab Kho, vật tư; không đổi lịch sử tính giá đã có.");
+            }
+        }
         var total = valid.Sum(v => v.Value);
         notes.Add($"Tổng giá trị tồn đầu kỳ {VietnameseNumber(total)}: chứng từ số dư đầu kỳ (OPB) phải ghi Nợ TK {counterCode} đúng số này thay cho các TK hàng tồn kho.");
         var result = new ImportResult(false, valid.Count, 0, Sorted(issues), notes, TotalDebit: total, TotalCredit: total);

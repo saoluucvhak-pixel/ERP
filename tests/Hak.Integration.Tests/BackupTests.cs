@@ -79,13 +79,15 @@ public class BackupTests
             Assert.Equal(new FileInfo(file).Length, new FileInfo(Path.Combine(copy, st.LastFile!)).Length);   // bản chép ngoài máy giống hệt
             Assert.True((await new BackupService(s.Db, s.Audit, h.Clock, options).VerifyAsync(h.AdminId, st.LastFile!, Pass)).IsValid);
 
-            // Dọn bản cũ: quá KeepDays vẫn giữ 7 bản mới nhất.
+            // Dọn bản cũ: quá KeepDays vẫn giữ 7 bản mới nhất. ERP 24: tuổi theo giờ tạo trong phần đầu tệp, nguồn lịch do hệ thống ghi (không theo tên, giờ ghi tệp).
+            var now = h.Clock.UtcNow;
+            var svcOld = new BackupService(s.Db, s.Audit, h.Clock, options);
             for (var i = 0; i < 9; i++)
             {
-                var old = Path.Combine(dir, $"hak-backup-2025010{i + 1}-000000.hakbk");
-                File.Copy(file, old); File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-40));
+                h.Clock.UtcNow = now.AddDays(-40 + i);
+                await svcOld.CreateScheduledAsync(h.AdminId, Pass);
             }
-            h.Clock.UtcNow = h.Clock.UtcNow.AddDays(1);                        // ngày hôm sau (tên tệp theo đồng hồ nghiệp vụ)
+            h.Clock.UtcNow = now.AddDays(1);                        // ngày hôm sau
             await w.RunOnceAsync();
             Assert.Null(st.LastError);
             var kept = Directory.GetFiles(dir, "*.hakbk");
@@ -155,12 +157,18 @@ public class BackupTests
         var photo = new byte[] { 0xFF, 0xD8, 0xFF, 1, 2, 3, 4, 5 };
         await store.WriteAsync("2026/10/a.jpg", photo);
         await store.WriteAsync("2026/10/b.jpg", [0xFF, 0xD8, 0xFF, 9]);
+        // ERP 24: gói chỉ mang tệp có dòng trong bản chụp CSDL, và dòng mang mã băm thật của tệp.
+        foreach (var (p, d) in new[] { ("2026/10/a.jpg", photo), ("2026/10/b.jpg", new byte[] { 0xFF, 0xD8, 0xFF, 9 }) })
+            s.Db.Add(new Hak.Domain.Attachments.FileAttachment { Id = Ids.New(), CompanyId = h.CompanyId, EntityType = "asset_repair", EntityId = Ids.New(), FileName = "x.jpg", ContentType = "image/jpeg",
+                SizeBytes = d.Length, Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(d)), StoragePath = p, UploadedAt = h.Clock.UtcNow, UploadedBy = h.AdminId });
+        await s.Db.SaveChangesAsync();
         var svc = new BackupService(s.Db, s.Audit, h.Clock, new BackupOptions { Directory = dir, Iterations = 1_000 }, store);
 
         var backup = await svc.CreateAsync(h.AdminId, Pass);
         var restored = await svc.VerifyAsync(h.AdminId, backup.FileName, Pass, restore: true);
         using var restoredDb = h.OpenRestored(restored);
         Assert.True(restored.IsValid);
+        Assert.True(restored.RecoveryReady);
         Assert.Equal(2, restored.AttachmentCount);
         Assert.NotNull(restored.RestoredAttachmentsPath);
         Assert.Equal(photo, await File.ReadAllBytesAsync(Path.Combine(restored.RestoredAttachmentsPath!, "2026", "10", "a.jpg")));
@@ -188,6 +196,10 @@ public class BackupTests
         var legacy = await svc.VerifyAsync(h.AdminId, "hak-backup-legacy.hakbk", Pass);
         Assert.True(legacy.IsValid);
         Assert.Equal(0, legacy.AttachmentCount);
+        // Gói chỉ có CSDL mà sổ có tệp: cứu được CSDL, hồ sơ chưa đủ (ERP 24).
+        Assert.True(legacy.DatabaseValid);
+        Assert.Equal(AttachmentStatuses.Incomplete, legacy.AttachmentStatus);
+        Assert.Contains(legacy.Issues, i => i.Kind == BackupIssueKinds.OldFormat);
     }
 
     [Fact]
