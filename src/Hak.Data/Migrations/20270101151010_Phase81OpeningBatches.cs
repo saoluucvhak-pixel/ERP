@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Hak.Data.Migrations
 {
     /// <inheritdoc />
-    public partial class Phase80OpeningBatches : Migration
+    public partial class Phase81OpeningBatches : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
