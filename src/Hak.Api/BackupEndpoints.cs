@@ -3,7 +3,8 @@ using Hak.Application.Backup;
 namespace Hak.Api;
 
 public sealed record BackupRequest(string Passphrase, string? Note);
-public sealed record BackupCheckRequest(string FileName, string Passphrase);
+/// <summary>RescueReason (ERP 24, chỉ cho /restore): gói có CSDL đạt nhưng hồ sơ đính kèm chưa đủ thì cứu riêng CSDL ra vùng cách ly, bắt buộc ghi lý do.</summary>
+public sealed record BackupCheckRequest(string FileName, string Passphrase, string? RescueReason = null);
 
 /// <summary>System-administrator endpoints (no company context): backups contain every company's data.</summary>
 public static class BackupEndpoints
@@ -36,6 +37,12 @@ public static class BackupEndpoints
         api.MapPost("/verify", async (HttpContext http, BackupCheckRequest r, BackupService s) =>
             Results.Ok(await s.VerifyAsync((await http.AuthAsync()).User.Id, r.FileName, r.Passphrase)));
         api.MapPost("/restore", async (HttpContext http, BackupCheckRequest r, BackupService s) =>
-            Results.Ok(await s.VerifyAsync((await http.AuthAsync()).User.Id, r.FileName, r.Passphrase, restore: true)));
+            Results.Ok(await s.VerifyAsync((await http.AuthAsync()).User.Id, r.FileName, r.Passphrase, restore: true, rescueReason: r.RescueReason)));
+        // Nguyên nhân của lần kiểm tra gần nhất, theo trang (ERP 24).
+        api.MapGet("/issues", async (HttpContext http, string file, int? skip, int? take, BackupService s) =>
+        {
+            var (total, items) = await s.IssuesAsync((await http.AuthAsync()).User.Id, file, skip ?? 0, take ?? BackupService.IssuePage);
+            return Results.Ok(new { total, items });
+        });
     }
 }

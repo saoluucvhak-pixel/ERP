@@ -117,7 +117,7 @@ public sealed class AutoBackupTests : IDisposable
         Assert.False(st.LastCopyOk); Assert.NotNull(st.LastError); Assert.NotNull(st.LastSuccessUtc);
         Assert.True(st.NextRunLocal < DateTime.Now.AddMinutes(31));
 
-        File.Delete(Copy);
+        File.Delete(Copy); Directory.CreateDirectory(Copy);   // cắm lại ổ: thư mục chép có mặt trở lại
         h.Clock.UtcNow = h.Clock.UtcNow.AddMinutes(30);
         await w.RunOnceAsync();
         Assert.Null(st.LastError); Assert.True(st.LastCopyOk);
@@ -162,6 +162,32 @@ public sealed class AutoBackupTests : IDisposable
         Assert.Empty(Directory.GetFiles(Copy));
     }
 
+    [Fact]
+    public async Task CopyRetry_AfterTheSourceWasCutShort_IsNotReportedAsCopied()
+    {
+        using var h = await TestHost.CreateAsync();
+        using var s = h.NewScope();
+        var st = new AutoBackupStatus(); var w = Worker(h, s, st);
+        await w.SaveSettingsAsync(h.AdminId, new(true, "22:00", 30, Copy, Pass));
+        Directory.Delete(Copy, true); await File.WriteAllTextAsync(Copy, "USB chưa cắm");
+        await w.RunOnceAsync();
+        Assert.False(st.LastCopyOk);
+        var first = st.LastFile!;
+        await File.WriteAllBytesAsync(Path.Combine(Dir, first), [1, 2, 3]);   // nguồn bị cắt còn 3 byte trước lần chép lại
+        File.Delete(Copy); Directory.CreateDirectory(Copy);
+        h.Clock.UtcNow = h.Clock.UtcNow.AddMinutes(30);
+        var st2 = new AutoBackupStatus(); var w2 = Worker(h, s, st2); w2.Configure();   // khởi động lại giữa hai lần chép
+        await w2.RunOnceAsync();
+        // Không có bản 3 byte nào được công bố ở nơi chép; nếu báo chép xong thì đó phải là một bản đã kiểm tra được.
+        Assert.DoesNotContain(Directory.GetFiles(Copy, "*.hakbk"), f => new FileInfo(f).Length == 3);
+        if (st2.LastCopyOk == true)
+        {
+            Assert.NotEqual(first, st2.LastFile);
+            Assert.True((await new BackupService(s.Db, s.Audit, h.Clock, Options).VerifyAsync(h.AdminId, st2.LastFile!, Pass)).IsValid);
+            Assert.True(File.Exists(Path.Combine(Copy, st2.LastFile!)));
+        }
+    }
+
     private static string Column(Scope s, string property)
     {
         var e = s.Db.Model.FindEntityType(typeof(Hak.Domain.Security.AuditLog))!;
@@ -176,12 +202,18 @@ public sealed class AutoBackupTests : IDisposable
         var store = new AttachmentStore(Path.Combine(root, "att"));
         await store.WriteAsync("2026/10/a.jpg", [1, 2, 3]);
         foreach (var p in new[] { "2026/10/a.jpg", "2026/10/may-khac.jpg" })
-            s.Db.Add(new FileAttachment { Id = Ids.New(), CompanyId = h.CompanyId, EntityType = "asset_repair", EntityId = Ids.New(), FileName = "x.jpg", ContentType = "image/jpeg", SizeBytes = 3, Sha256 = "00", StoragePath = p, UploadedAt = h.Clock.UtcNow, UploadedBy = h.AdminId });
+            s.Db.Add(new FileAttachment { Id = Ids.New(), CompanyId = h.CompanyId, EntityType = "asset_repair", EntityId = Ids.New(), FileName = "x.jpg", ContentType = "image/jpeg", SizeBytes = 3,
+                Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(new byte[] { 1, 2, 3 })), StoragePath = p, UploadedAt = h.Clock.UtcNow, UploadedBy = h.AdminId });   // mã băm thật (ERP 24)
         await s.Db.SaveChangesAsync();
         var svc = new BackupService(s.Db, s.Audit, h.Clock, Options, store);
         var v = await svc.VerifyAsync(h.AdminId, (await svc.CreateAsync(h.AdminId, Pass)).FileName, Pass);
         Assert.True(v.IsValid);
         Assert.Equal(1, v.MissingAttachments);
+        // ERP 24: cứu được CSDL nhưng hồ sơ chưa đủ, không phải bản đầy đủ.
+        Assert.True(v.DatabaseValid);
+        Assert.Equal(AttachmentStatuses.Incomplete, v.AttachmentStatus);
+        Assert.False(v.RecoveryReady);
+        Assert.Contains(v.Issues, i => i.Kind == BackupIssueKinds.Missing && i.Path == "2026/10/may-khac.jpg");
     }
 
     [Fact]
