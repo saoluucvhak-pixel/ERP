@@ -1,7 +1,7 @@
 // Nhóm P0 của prompt tổng thể (22/12/2026): số liệu, lựa chọn và nút thao tác không được sống lâu hơn bộ điều kiện đã sinh ra chúng.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { answerConfirms, call, ctx, goScreen, isoToday, open, postedInvoice, postedJournal, visible, pick, picked } from './lib.mjs'
+import { answerConfirms, call, ctx, goScreen, isoToday, open, pastDate, postedInvoice, postedJournal, visible, pick, picked } from './lib.mjs'
 
 const gone = (page, selector) => page.locator(selector).first().waitFor({ state: 'detached', timeout: 5000 })
 const label = (page, text) => page.locator(`label:has-text("${text}")`).first()
@@ -122,14 +122,14 @@ test('P0-06: đổi chiều bảng kê GTGT thì không xuất được số li�
   const from = label(page, 'Từ ngày').locator('input'); const original = await from.inputValue()
   const answered = page.waitForResponse('**/api/reports/special-journals**')
   await page.getByRole('button', { name: 'Xem', exact: true }).click()
-  await from.fill(`${isoToday().slice(0, 4)}-01-01`); await from.fill(original)
+  await from.fill(`${Number(isoToday().slice(0, 4)) - 1}-01-01`); await from.fill(original)
   release(); await answered
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent === 'Xem' && !b.disabled))
   assert.equal(await page.locator('text=Tổng Nhật ký (Nợ)').count(), 0, 'phản hồi của lần xem trước khi đổi điều kiện không được hiện')
 })
 
 test('P0-07: hóa đơn đã chọn thanh toán gộp mà hết hiệu lực theo ngày thì nêu rõ và không gửi ID ẩn', async () => {
-  const year = isoToday().slice(0, 4)
+  const asOf = pastDate('01-03'), year = asOf.slice(0, 4)
   const mk = (no, date) => postedInvoice({ kind: 'Sales', partnerId: ctx.P('KH01'), invoiceSeries: 'E2E', invoiceNo: no, invoiceDate: date, postingDate: date, description: `CKTT ${no}`, paymentDiscountPercent: '2', paymentDiscountDays: 365, lines: [{ unitPrice: '1000000', quantity: '1', accountId: ctx.A('SALESREV'), vatRate: '10' }] })
   await mk('PD-OLD', `${year}-01-02`); await mk('PD-NEW', isoToday())
   const page = await open('ktt')
@@ -137,7 +137,7 @@ test('P0-07: hóa đơn đã chọn thanh toán gộp mà hết hiệu lực the
   for (const no of ['PD-OLD', 'PD-NEW']) await page.locator('tbody tr', { hasText: no }).getByLabel('Chọn thanh toán gộp').check()
   const multi = page.getByRole('button', { name: /Thanh toán gộp/ })
   assert.ok(await multi.isEnabled())
-  await label(page, 'Tính đến ngày').locator('input').fill(`${year}-01-03`)
+  await label(page, 'Tính đến ngày').locator('input').fill(asOf)
   await visible(page, 'text=không còn đủ điều kiện')
   await visible(page, '.msg.error:has-text("PD-NEW")')
   assert.ok(await multi.isDisabled())

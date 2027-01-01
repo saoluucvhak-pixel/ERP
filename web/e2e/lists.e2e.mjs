@@ -1,13 +1,14 @@
 // Mục 3, 4 và P1-01…P1-04 của prompt tổng thể (22/12/2026): đi hết chuỗi bằng nút trên giao diện, kiểm tra ĐÚNG ID và đúng trường gửi lên máy chủ.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { call, ctx, goScreen, isoToday, labelled, newPartner, open, postedInvoice, visible, pick } from './lib.mjs'
+import { call, ctx, goScreen, isoToday, labelled, newPartner, open, pastDate, postedInvoice, visible, pick } from './lib.mjs'
 
 const api = path => call('GET', path, null, ctx.preparerToken, ctx.company)
 const cell = (page, name, row = 0) => page.locator(`[aria-label="${name}"]`).nth(row)
 
 test('P1-01: số ở Tổng quan và bảng kiểm đóng kỳ mở ra danh sách đúng bằng số đã đếm', async () => {
-  const old = await call('POST', '/vouchers', { voucherType: 'GJ', voucherDate: `${isoToday().slice(0, 4)}-01-15`, postingDate: `${isoToday().slice(0, 4)}-01-15`, description: 'Nháp tháng 1',
+  const jan = `${(await api('/periods'))[0].startDate.slice(0, 4)}-01-15`   // kỳ đầu tiên trong danh sách Kỳ kế toán
+  const old = await call('POST', '/vouchers', { voucherType: 'GJ', voucherDate: jan, postingDate: jan, description: 'Nháp tháng 1',
     lines: [{ accountId: ctx.A('CASH'), side: 'D', amount: '1000' }, { accountId: ctx.A('RETAINED'), side: 'C', amount: '1000' }] }, ctx.preparerToken, ctx.company)
   const count = (await api('/vouchers?status=Draft&take=1')).total
   const page = await open('ktt')
@@ -70,7 +71,7 @@ test('Mục 4: nhập sao kê xong mà tự khớp lỗi thì chỉ chạy lại
 })
 
 test('P1-04: số "sau điều chỉnh" có ở cả hóa đơn nằm ngoài trang đầu', { timeout: 240_000 }, async () => {
-  const kh = await newPartner('Customer'), line = p => [{ quantity: '1', unitPrice: p, accountId: ctx.A('SALESREV'), basis: 'Quantity' }], date = `${isoToday().slice(0, 4)}-02-02`
+  const kh = await newPartner('Customer'), line = p => [{ quantity: '1', unitPrice: p, accountId: ctx.A('SALESREV'), basis: 'Quantity' }], date = pastDate('02-02')
   const base = { kind: 'Sales', partnerId: kh.id, invoiceSeries: 'E2E', description: 'Hóa đơn thử' }
   const old = await postedInvoice({ ...base, invoiceNo: 'CU1', invoiceDate: date, postingDate: date, lines: line('5000000') })
   const adj = await call('POST', '/invoices/adjustments', { originalInvoiceId: old.id, purpose: 'Discount', discountKind: 'Allowance', adjustmentReason: 'PriceChange', invoiceSeries: 'E2E', invoiceNo: 'DC1', invoiceDate: date, postingDate: date, description: 'Giảm giá', lines: [{ originalLineNo: 1, amount: '1000000' }] }, ctx.preparerToken, ctx.company)
