@@ -12,7 +12,7 @@ test('R22 P0 kiểm nghiệm: tải lỗi thì không lưu được; ô trống 
   const code = `R22QC${Date.now().toString(36).toUpperCase()}`
   const item = await as('POST', '/items', { code, name: `Phụ gia R22 ${code}`, unit: 'kg', inventoryAccountCode: 'INV' }, chief)
   await as('POST', `/items/${item.id}/requires-qc`, { requires: true }, chief)
-  const supplier = await newPartner(['Supplier'])
+  const supplier = await newPartner('Supplier')
   const wh = await warehouse('K-AVG')
   const receipt = qty => stockDoc({ type: 'Receipt', warehouseId: wh, partnerId: supplier.id, description: `R22 kiểm nghiệm ${code}`, lines: [{ itemId: item.id, quantity: qty, amount: '5000000', counterAccountId: ctx.A('GRNI') }] }, false)
   const first = await receipt('100'), second = await receipt('100')
