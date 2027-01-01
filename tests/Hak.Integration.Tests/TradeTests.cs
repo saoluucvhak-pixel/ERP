@@ -1213,7 +1213,9 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         var bad = await insp.CreateAsync(fx.H.Preparer, new InspectionInput(doc.Id, D(3, 2), "Ban kiểm nghiệm", "Lô lẫn tạp chất", [new InspectionLineInput(1, 80)]));
         Assert.Equal(ErrorCodes.QualityCheckRequired, await CodeOf(() => fx.S.Stock.PostDocumentAsync(fx.H.Approver, doc.Id)));         // chỉ đạt 80/100
         await insp.CancelAsync(fx.H.Preparer, bad.Id, "Lập lại sau tuyển chọn");
-        await insp.CreateAsync(fx.H.Preparer, new InspectionInput(doc.Id, D(3, 3), "Ban kiểm nghiệm", "Đạt"));                            // không nêu dòng = đạt toàn bộ
+        // ERP 22: không nêu dòng không còn ngầm là đạt toàn bộ; xác nhận đạt toàn bộ phải nói rõ, kèm phiên bản phiếu đã xem.
+        Assert.Equal(ErrorCodes.ValidationFailed, await CodeOf(() => insp.CreateAsync(fx.H.Preparer, new InspectionInput(doc.Id, D(3, 3), "Ban kiểm nghiệm", "Đạt"))));
+        await insp.CreateAsync(fx.H.Preparer, new InspectionInput(doc.Id, D(3, 3), "Ban kiểm nghiệm", "Đạt", StockDocumentRowVersion: doc.RowVersion, ConfirmAllAccepted: true));
         Assert.Equal(StockDocumentStatus.Posted, (await fx.S.Stock.PostDocumentAsync(fx.H.Approver, doc.Id)).Status);
         // Vật tư không bắt buộc, hoặc phiếu không có đối tác (nhập thành phẩm, tồn đầu kỳ) thì không bị chặn.
         await PostedReceiptAsync(fx, 10, 15_000_000, D(3, 4), fx.Dam);
