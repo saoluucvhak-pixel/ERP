@@ -150,6 +150,18 @@ public sealed class PaymentDiscountService(HakDbContext db, AccountingEngine eng
     }
 
     /// <summary>
+    /// Dòng chiết khấu của chứng từ thu, chi ngoại tệ (nguồn "FX:…"): luôn lập ngay trước dòng lãi, lỗ tỷ giá và cùng bên với dòng tiền.
+    /// Dùng ở kiểm tra ghi sổ, giải trình tỷ giá và các báo cáo chiết khấu để lỗ tỷ giá trên cùng tài khoản không bị tính thành chiết khấu.
+    /// </summary>
+    internal static VoucherLine? FxDiscountLine(IReadOnlyCollection<VoucherLine> lines, IReadOnlyCollection<Guid> discountAccounts)
+    {
+        var settleSide = lines.FirstOrDefault(l => l.SettleJournalLineId is not null)?.Side;
+        return lines.Where(l => l.SettleJournalLineId is null && l.ForeignAmount is null && l.Side != settleSide && discountAccounts.Contains(l.AccountId)).OrderBy(l => l.LineNo).FirstOrDefault();
+    }
+
+    internal static bool IsFxSource(string? sourceId) => sourceId?.StartsWith("FX:", StringComparison.Ordinal) == true;
+
+    /// <summary>
     /// Kiểm tra lại điều kiện NGUỒN của chứng từ chiết khấu mỗi khi gửi duyệt / duyệt / ghi sổ (AccountingEngine gọi trong lúc kiểm tra chứng từ): hóa đơn còn hiệu lực,
     /// ngày hạch toán trong hạn hưởng chiết khấu (tính từ ngày hóa đơn), khoản công nợ đúng hóa đơn, số chiết khấu và số tiền thực trả/thu đúng công thức.
     /// Chứng từ nháp bị sửa số/ngày hoặc nguồn đổi sau khi lập thì không qua được.
@@ -186,7 +198,10 @@ public sealed class PaymentDiscountService(HakDbContext db, AccountingEngine eng
                 catch (DomainException ex) { Fail(ex.Message); return; }
             }
             var dRoles = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == v.CompanyId && (m.RoleCode == "PAYMENT_DISCOUNT_INCOME" || m.RoleCode == "PAYMENT_DISCOUNT_EXPENSE")).Select(m => m.AccountId).ToListAsync();
-            var bookDiscount = v.Lines.Where(l => l.SettleJournalLineId is null && l.ForeignAmount is null && dRoles.Contains(l.AccountId)).Sum(l => l.Amount);
+            // Lãi, lỗ tỷ giá có thể khai chung tài khoản với chiết khấu: dòng đó không phải chiết khấu; ngoài nó ra không được có dòng nào khác trên tài khoản chiết khấu.
+            var discountLine = FxDiscountLine(v.Lines, dRoles);
+            var realised = await db.AccountRoleMappings.AsNoTracking().Where(m => m.CompanyId == v.CompanyId && (m.RoleCode == "FX_REALIZED_GAIN" || m.RoleCode == "FX_REALIZED_LOSS")).Select(m => m.AccountId).ToListAsync();
+            var bookDiscount = (discountLine?.Amount ?? 0) + v.Lines.Where(l => l != discountLine && l.SettleJournalLineId is null && l.ForeignAmount is null && dRoles.Contains(l.AccountId) && !realised.Contains(l.AccountId)).Sum(l => l.Amount);
             if (bookDiscount != expBook) Fail($"Số chiết khấu {bookDiscount} không khớp công thức ({expBook}) theo điều khoản của hóa đơn ngoại tệ.");
             var cashForeign = v.Lines.Where(l => l.SettleJournalLineId is null && l.ForeignAmount is not null).Sum(l => l.ForeignAmount!.Value);
             if (cashForeign != paidForeign - expForeign) Fail($"Số tiền thực trả/thu {cashForeign} (nguyên tệ) không khớp (phải bằng {paidForeign} trừ chiết khấu {expForeign}).");

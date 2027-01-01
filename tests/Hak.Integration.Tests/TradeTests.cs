@@ -1493,6 +1493,37 @@ public partial class TradeTests(Xunit.Abstractions.ITestOutputHelper output)
         await LedgerInvariants.AssertAsync(fx.S.Db);
     }
 
+    /// <summary>ERP 27: thu gộp hai hóa đơn có chiết khấu, tỷ giá giảm: tiền thật = 1.960 USD, giảm nợ 2.000 USD, chiết khấu 40 USD, lỗ 196.000; khớp sổ cái cả khi lỗ tỷ giá dùng chung tài khoản với chiết khấu, và sau khi đảo.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PaymentDiscount_ForeignReceipt_TiesToTheLedger_WithSharedOrSeparateAccounts_AndAfterReversal(bool shared)
+    {
+        using var fx = await SetupAsync();
+        await ConfigureFx28Async(fx); await MapPaymentDiscountExpenseAsync(fx);
+        if (shared) await fx.S.Rules.SetRoleMappingAsync(fx.H.Admin, "FX_REALIZED_LOSS", "FINEXP");
+        foreach (var no in new[] { "0000811", "0000812" })
+            await fx.Inv.PostAsync(fx.H.Approver, (await fx.Inv.CreateAsync(fx.H.Preparer, new(InvoiceKind.Sales, fx.H.Partner["KH01"], "1C26TXK", no, D(3, 3), D(3, 3), "Dịch vụ USD",
+                [new(1_000, Quantity: 1, AccountId: fx.A("SALESREV"), VatRate: 0)], Currency: "USD", ExchangeRate: 25_000, PaymentDiscountPercent: 2, PaymentDiscountDays: 10))).Id);
+        var open = await fx.S.Settlement.OpenItemsAsync(fx.H.Auditor, fx.A("AR"), fx.H.Partner["KH01"], D(3, 10));
+        var v = await fx.S.FxPayments.CreateDraftAsync(fx.H.Preparer, new(D(3, 10), fx.A("BANKUSD"), 24_900, "Thu hai hóa đơn", open.Select(i => new FxSettleItem(i.JournalLineId, 1_000, true)).ToList()));
+        await PostVoucherAsync(fx, v.Id);
+        Assert.Equal((48_804_000m, 0m), (await fx.Bal("BANKUSD"), await fx.Bal("AR", fx.H.Partner["KH01"])));
+        Assert.Equal(1_196_000m, await fx.Bal("FINEXP") + await fx.Bal("FXLOSS"));
+        async Task Ties(DateOnly to, decimal loss)
+        {
+            var x = await fx.S.FxExplanation.GetAsync(fx.H.Auditor, D(3, 1), to);
+            Assert.Equal(-loss, x.Rows.Where(r => r.Kind != FxExplainKind.Revaluation).Sum(r => r.Difference));
+            Assert.All(x.Checks, c => Assert.Equal(0m, c.Difference));
+        }
+        await Ties(D(3, 31), 196_000);
+        Assert.Equal(1_000_000m, (await new DiscountReportService(fx.S.Db).ReportAsync(fx.H.Auditor, InvoiceKind.Sales, D(1, 1), D(3, 31))).Total.PaymentDiscount);   // lỗ tỷ giá không phải chiết khấu
+        await fx.S.Engine.ReverseAsync(fx.H.Approver, v.Id, D(4, 2), "Thu nhầm");
+        await Ties(D(4, 30), 0);
+        Assert.Equal((0m, 0m, 0m, 50_000_000m), (await fx.Bal("BANKUSD"), await fx.Bal("FINEXP"), await fx.Bal("FXLOSS"), await fx.Bal("AR", fx.H.Partner["KH01"])));
+        await LedgerInvariants.AssertAsync(fx.S.Db);
+    }
+
     /// <summary>Đợt rà mã 29/12/2026: chiết khấu thanh toán hóa đơn ngoại tệ tính trên tiền hàng, không gồm dòng phí thu hộ (như hóa đơn bằng đồng).</summary>
     [Fact]
     public async Task PaymentDiscount_ForeignCurrencyInvoice_LeavesPassThroughFeesOutOfTheBase()

@@ -69,7 +69,14 @@ public sealed class DiscountReportService(HakDbContext db)
                               join l in db.VoucherLines.AsNoTracking() on v.Id equals l.VoucherId
                               where v.CompanyId == ctx.CompanyId && v.SourceSystem == PaymentDiscountService.Source && v.Status == VoucherStatus.Posted
                                     && v.PostingDate >= fromDate && v.PostingDate <= toDate && l.AccountId == acct && l.SettleJournalLineId == null
-                              select new { v.Id, v.SourceId, l.Amount }).ToListAsync();
+                              select new { v.Id, v.SourceId, l.Amount, LineId = l.Id }).ToListAsync();
+            // Thu, chi ngoại tệ: chỉ lấy đúng dòng chiết khấu, bỏ dòng lãi, lỗ tỷ giá khi khai chung tài khoản.
+            var fxIds = rows.Where(x => PaymentDiscountService.IsFxSource(x.SourceId)).Select(x => x.Id).Distinct().ToList();
+            if (fxIds.Count > 0)
+            {
+                var keep = (await db.VoucherLines.AsNoTracking().Where(l => fxIds.Contains(l.VoucherId)).ToListAsync()).GroupBy(l => l.VoucherId).Select(g => PaymentDiscountService.FxDiscountLine(g.ToList(), [acct])?.Id).ToHashSet();
+                rows = rows.Where(x => !PaymentDiscountService.IsFxSource(x.SourceId) || keep.Contains(x.LineId)).ToList();
+            }
             // Chiết khấu độc lập (nguồn PARTNER:…) tính theo đối tượng ghi trong nguồn.
             foreach (var x in rows)
                 if (PaymentDiscountService.TryParsePartnerSource(x.SourceId, out var ppid, out _) && (await db.BusinessPartners.AsNoTracking().AnyAsync(p => p.Id == ppid && p.CompanyId == ctx.CompanyId))) Row(ppid)[6] += x.Amount;
