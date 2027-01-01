@@ -1,3 +1,9 @@
+## ERP-28: TSCĐ, CCDC, chi phí trả trước (migration Phase81) — 01/01/2027
+
+`AWAITING_REAL_DATA_VALIDATION` — chị giao nâng cấp theo đề bài ERP-28. Thông tin thẻ lưu phiên bản theo ngày hiệu lực; chi phí khấu hao tách theo trung tâm và từng thẻ; đối chiếu có chi tiết thẻ, bút toán chưa gắn thẻ, cầu nối đầu kỳ đến cuối kỳ; khấu hao tháng ghi giảm vào số gợi ý định phí; bảo hiểm, kiểm định xét ngày bắt đầu. **Đổi hành vi:** sửa thông tin thẻ đã ghi tăng cần quyền duyệt và lý do.
+
+Chi tiết, phần chưa làm: `docs/audit/2027-01-01-erp28-asset-history-reconcile-insurance.md`.
+
 ## Tạm ứng: chi vượt sang 3388, trừ lương bắt buộc chọn khoản lương — 30/12/2026
 
 `AWAITING_REAL_DATA_VALIDATION` — chị chốt ngày 30/12/2026 (giữ điểm 1, 4; đổi điểm 2, 3 của báo cáo tạm ứng). Chi vượt ghi Có TK vai trò mới `ADVANCE_EXCESS_PAYABLE` (3388), chi bổ sung Nợ 3388 (định khoản `CP-ADVX`, `BP-ADVX`); trừ lương phải chọn khoản lương phải trả. Không migration, không quyền mới; chứng từ cũ giữ nguyên. Công ty đang dùng phải khai vai trò rồi bấm "Khai định khoản" một lần.
