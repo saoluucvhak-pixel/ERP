@@ -197,7 +197,9 @@ test('R04: Kiểm tra chứng từ Nợ 100 / Có 90 hiện lỗi chi tiết, kh
 })
 
 test('Worklist: người lập thấy việc duyệt bị chặn, người duyệt mở thẳng đúng chứng từ', async () => {
-  const v = await call('POST', '/vouchers', { voucherType: 'GJ', voucherDate: yearDay('01-05'), postingDate: yearDay('01-05'), description: 'E2E chờ duyệt',
+  // Ngày sớm nhất của dữ liệu thử (đầu năm tài chính năm trước): hàng việc lấy chứng từ chờ theo ngày ghi sổ cũ nhất trước.
+  const day = yearDay('01-05', thisYear() - 1)
+  const v = await call('POST', '/vouchers', { voucherType: 'GJ', voucherDate: day, postingDate: day, description: 'E2E chờ duyệt',
     lines: [{ accountId: ctx.A('EXP'), side: 'D', amount: '1000' }, { accountId: ctx.A('AP'), side: 'C', amount: '1000', partnerId: ctx.P('NCC01') }] }, ctx.preparerToken, ctx.company)
   await call('POST', `/vouchers/${v.id}/submit?rowVersion=${v.rowVersion}`, {}, ctx.preparerToken, ctx.company)
   const worklistRow = page => page.locator('section[aria-label="Việc cần làm theo chứng từ"] tbody tr', { hasText: v.number })
